@@ -1,6 +1,6 @@
 /* Fjord Floatplane service worker: makes the sim installable and playable offline.
    Bump VERSION whenever you change index.html so phones pick up the new version. */
-const VERSION = 'fjord-v1';
+const VERSION = 'fjord-v2';
 const CORE = ["./", "./index.html", "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/maskable-512.png", "./icons/apple-touch-icon.png"];
 const LIBS = [
   "https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js",
@@ -28,7 +28,8 @@ self.addEventListener('install', event => {
 
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
-    for (const key of await caches.keys()) if (key !== VERSION) await caches.delete(key);
+    // only clear this game's old caches: every app on this domain shares one cache store
+    for (const key of await caches.keys()) if (key.startsWith('fjord-') && key !== VERSION) await caches.delete(key);
     await self.clients.claim();
   })());
 });
