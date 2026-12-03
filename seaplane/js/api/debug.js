@@ -1,0 +1,164 @@
+'use strict';
+/* sim.debug: deterministic control of the simulation for tests.
+   advance() runs the same flying frames as the real loop (input, fixed physics steps,
+   task update, events) but with an exact step count and no rendering.
+   Loaded after the core files it reads. */
+(function () {
+  const STEPS_PER_FRAME = 2; // a debug frame is 1/60 s: two 120 Hz physics steps
+  const FRAMES_PER_SECOND = 1 / (STEPS_PER_FRAME * FIXED);
+  const SETTLE_FRAMES_MAX = 60;
+
+  /**
+   * Fast-forwards the flight by `seconds` of simulated time. Only flying frames advance:
+   * it stops early when the task ends (result screen) and does nothing in the menu.
+   * Returns { frames, mode }.
+   */
+  function advance(seconds) {
+    const frames = Math.round(seconds * FRAMES_PER_SECOND);
+    let done = 0;
+    while (done < frames && mode === 'fly') {
+      flyFrameFixed(STEPS_PER_FRAME);
+      done++;
+    }
+    return { frames: done, mode: mode };
+  }
+
+  function zeroControls() {
+    ctrl.pitch = ctrl.roll = ctrl.yaw = 0;
+    input.pitch = input.roll = input.yaw = 0;
+  }
+
+  /**
+   * Puts the aircraft in a fully defined state and restarts the simulation clock, so that what
+   * follows is repeatable. On the water at rest by default; pass y (metres) and speed (m/s)
+   * to start airborne. { x, z, headingDeg, y, speed }
+   */
+  function reset(options) {
+    const o = options || {};
+    const x = o.x || 0;
+    const z = o.z || 0;
+    const heading = (o.headingDeg || 0) * D2R;
+    resetPlane(x, z, heading);
+    if (o.y != null) placeAirborne(new THREE.Vector3(x, o.y, z), heading, o.speed || 0);
+    st.time = 0;
+    st.ay = 0;
+    acc = 0;
+    events = [];
+    zeroControls();
+  }
+
+  /** fn(dt, plane) -> { pitch, roll, yaw, throttle, flaps } flies the aircraft; null hands it back. */
+  function setPilot(fn) {
+    debugPilot = fn || null;
+  }
+
+  /** Holds a fixed command { pitch, roll, yaw, throttle, flaps } until changed; null releases it. */
+  function setControls(command) {
+    setPilot(command ? function () {
+      return command;
+    } : null);
+  }
+
+  function setFlaps(notch) {
+    st.flaps = clamp(Math.round(notch), 0, 2);
+    updateFlapsUI();
+  }
+
+  /** Fixes the seed of ctx.rand for the tasks started from now on; null makes it random again. */
+  function setTaskSeed(seed) {
+    taskSeed = seed == null ? null : seed;
+  }
+
+  function lastTouchCopy() {
+    return st.lastTouch ? Object.assign({}, st.lastTouch) : null;
+  }
+
+  /** A plain-data copy of the flight state (safe to return from page.evaluate). Units as in docs/ARCHITECTURE.md. */
+  function snapshot() {
+    return {
+      mode: mode,
+      task: activeTask ? activeTask.id : null,
+      taskTime: taskTime,
+      time: st.time,
+      pos: st.pos.toArray(),
+      vel: st.vel.toArray(),
+      q: st.q.toArray(),
+      angVel: st.w.toArray(),
+      wind: st.wind.toArray(),
+      ias: st.ias,
+      kt: st.ias * 1.944,
+      gs: st.gs,
+      vs: st.vel.y,
+      altFt: planeView.altFt,
+      heading: st.heading,
+      pitch: st.pitch,
+      bank: st.bank,
+      throttle: st.throttle,
+      rpm: st.rpm,
+      flaps: st.flaps,
+      flapPos: st.flapPos,
+      massKg: st.mass,
+      onWater: st.onWater,
+      flying: st.flying,
+      airTime: st.airT,
+      waterTime: st.waterT,
+      stall: st.stall,
+      g: st.g,
+      crashed: st.crashed,
+      crashReason: st.crashReason,
+      lastTouch: lastTouchCopy(),
+      liftoff: st.liftoff ? Object.assign({}, st.liftoff) : null,
+    };
+  }
+
+  /** true: real frames advance the simulation (normal play). false: only advance() does. */
+  function setRealtime(on) {
+    loopControl.realtime = !!on;
+  }
+
+  /** false: nothing is drawn (and terrain does not stream) until switched back on. */
+  function setRendering(on) {
+    loopControl.rendering = !!on;
+  }
+
+  function terrainSettled() {
+    return pending.size === 0 && syncQueue.length === 0;
+  }
+
+  /**
+   * Draws at least `count` frames, waiting for terrain around the aircraft to load, then
+   * restores the previous rendering switch. Returns a promise of the number of frames drawn.
+   */
+  function renderFrames(count) {
+    const wanted = Math.max(1, count || 1);
+    const before = loopControl.rendering;
+    loopControl.rendering = true;
+    return new Promise(function (resolve) {
+      let drawn = 0;
+      const stop = SIM.on('render', function () {
+        drawn++;
+        const settled = terrainSettled() || drawn >= wanted + SETTLE_FRAMES_MAX;
+        if (drawn < wanted || !settled) return;
+        stop();
+        loopControl.rendering = before;
+        resolve(drawn);
+      });
+    });
+  }
+
+  SIM.debug = {
+    advance: advance,
+    reset: reset,
+    snapshot: snapshot,
+    setPilot: setPilot,
+    setControls: setControls,
+    setThrottle: setThrottle,
+    setFlaps: setFlaps,
+    setTaskSeed: setTaskSeed,
+    setRealtime: setRealtime,
+    setRendering: setRendering,
+    renderFrames: renderFrames,
+    stepsPerFrame: STEPS_PER_FRAME,
+    stepSeconds: FIXED,
+  };
+})();

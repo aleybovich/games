@@ -26,11 +26,17 @@
 
 <div class="hud" id="hud" hidden>
   <div class="tl">
-    <div class="inst"><div class="lbl">IAS</div><div class="val" id="h-ias">0<small>kt</small></div><div class="sub" id="h-gs">GS 0</div></div>
-    <div class="inst"><div class="lbl">ALT</div><div class="val" id="h-alt">0<small>ft</small></div><div class="sub" id="h-vs">VS 0</div></div>
+    <div class="tl-row">
+      <div class="inst"><div class="lbl">IAS</div><div class="val" id="h-ias">0<small>kt</small></div><div class="sub" id="h-gs">GS 0</div></div>
+      <div class="inst"><div class="lbl">ALT</div><div class="val" id="h-alt">0<small>ft</small></div><div class="sub" id="h-vs">VS 0</div></div>
+    </div>
+    <div class="slot slot-left" id="slot-left"></div>
   </div>
   <div class="tc">
-    <div class="hdg"><span id="h-hdg">360°</span><span class="brg" id="h-brg" hidden><i id="h-brgarrow"></i><span id="h-dist"></span></span></div>
+    <div class="tc-row">
+      <div class="hdg"><span id="h-hdg">360°</span><span class="brg" id="h-brg" hidden><i id="h-brgarrow"></i><span id="h-dist"></span></span></div>
+      <div class="slot slot-top-center" id="slot-top-center"></div>
+    </div>
     <div class="obj" id="obj" hidden><div class="t" id="obj-t"></div><div class="s" id="obj-s"></div><div class="bar" id="obj-barw" hidden><b id="obj-bar"></b></div></div>
   </div>
   <div class="tr">
@@ -47,6 +53,7 @@
     <div class="nav-m"><canvas id="nav-c"></canvas></div>
   </div>
   <div class="horizon" id="hz" hidden></div>
+  <div class="banner info" id="banner" hidden><div class="t" id="banner-t"></div><div class="s" id="banner-s" hidden></div></div>
   <div class="warn" id="warn" hidden>STALL</div>
   <div class="toast" id="toast"></div>
   <div class="marker" id="mk" hidden><div class="d"></div><div class="k" id="mk-k"></div></div>
@@ -54,6 +61,7 @@
   <div class="thr">
     <div class="track" id="thr" role="slider" aria-label="Throttle" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0"><div class="fill" id="thrfill"></div><div class="ghost" id="thrghost" hidden></div><div class="knob" id="thrknob"></div></div>
     <div class="rd"><span class="lbl">PWR</span><span class="v" id="h-thr">0%</span><span class="lbl" style="margin-top:6px">RPM</span><span class="v" id="h-rpm" style="font-size:18px;color:var(--ink)">700</span></div>
+    <div class="slot slot-bottom-left" id="slot-bottom-left"></div>
   </div>
   <div class="coach" id="coach" hidden><div class="pad"><span class="pl">NOSE DOWN</span><span class="pl b">NOSE UP</span><i class="ins" id="c-ins"></i><i class="you" id="c-you"></i></div><div class="cw" id="c-who">Instructor flying</div></div>
   <div class="br">
@@ -64,15 +72,17 @@
 </div>
 
 <div class="ov" id="menu" hidden>
-  <div class="panel">
+  <div class="panel menu-panel">
     <div class="brand">Fjord <span>Floatplane</span></div>
     <div class="tag">A single-engine bush plane on floats, an endless coastline of islands and inlets, and work to do out there.</div>
-    <div class="missions" id="missions"></div>
-    <div class="row"><span class="lab">Controls</span><div class="seg" id="seg-ctl"><button data-v="tilt" aria-pressed="false">Phone tilt</button><button data-v="stick" aria-pressed="false">Touch stick</button><button data-v="keys" aria-pressed="false">Keyboard</button></div></div>
-    <div class="row"><span class="lab">Graphics</span><div class="seg" id="seg-q"><button data-v="high" aria-pressed="false">High</button><button data-v="low" aria-pressed="false">Fast</button></div>
-      <span class="lab" style="margin-left:8px">Sound</span><div class="seg" id="seg-snd"><button data-v="on" aria-pressed="true">On</button><button data-v="off" aria-pressed="false">Off</button></div></div>
+    <!-- one pane shows at a time; features add tabs with sim.ui.addMenuSection and settings with sim.ui.addSetting -->
+    <div class="tabs" id="menu-tabs" role="tablist"></div>
+    <div class="tabpanes" id="menu-panes">
+      <div class="tabpane" id="pane-missions" data-tab="missions" data-title="Missions"><div class="missions" id="missions"></div></div>
+      <div class="tabpane" id="pane-settings" data-tab="settings" data-title="Settings"><div class="settings" id="settings"></div></div>
+      <div class="tabpane" id="pane-help" data-tab="help" data-title="Help"><div class="help" id="help"></div></div>
+    </div>
     <div class="row"><button class="go" id="b-go">Start engine</button><button class="btn" id="b-resume" hidden>Resume</button></div>
-    <div class="help" id="help"></div>
   </div>
 </div>
 
@@ -103,6 +113,10 @@
 <script src="js/api/aircraft.js"></script>
 <script src="js/api/map-layers.js"></script>
 <script src="js/api/create-sim.js"></script>
+<script src="js/api/menu.js"></script>
+<script src="js/api/settings.js"></script>
+<script src="js/api/hud.js"></script>
+<script src="js/api/ui.js"></script>
 <script src="js/core/util.js"></script>
 <script src="js/core/terrain.js"></script>
 <script src="js/core/waves.js"></script>
@@ -135,6 +149,9 @@
 <script src="js/core/hud.js"></script>
 <script src="js/core/nav-map.js"></script>
 <script src="js/core/main.js"></script>
+<script src="js/api/tasks.js"></script>
+<script src="js/api/world.js"></script>
+<script src="js/api/debug.js"></script>
 <script src="js/core/pwa.js"></script>
 </body>
 </html>

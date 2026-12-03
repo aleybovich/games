@@ -38,4 +38,4 @@ const settings = {
 };
 
 let autopilot=null,coachCmd=null;
-let mode='loading',running=false,activeTask=null,taskTime=0,selectedTask=lsGet('ff.task','first'),actionFn=null,targetPos=null;
+let mode='loading',running=false,activeTask=null,taskTime=0,selectedTask=lsGet('ff.task','first'),targetPos=null;

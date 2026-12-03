@@ -9,7 +9,7 @@ const ctx={
   placeAirborne(pos,hdg,speed){placeAirborne(pos,hdg,speed);},
   objective(t,s,prog){$('obj').hidden=false;$('obj-t').textContent=t;$('obj-s').textContent=s;if(prog==null){$('obj-barw').hidden=true;}else{$('obj-barw').hidden=false;$('obj-bar').style.width=(clamp(prog,0,1)*100)+'%';}},
   target(v){targetPos=v?v.clone?v.clone():new THREE.Vector3(v.x,v.y||0,v.z):null;},
-  action(label,fn){const b=$('b-act');if(!label){b.hidden=true;actionFn=null;return;}b.hidden=false;$('b-act-l').textContent=label;actionFn=fn;},
+  action(label,fn){SIM.ui.action(label,fn,'task');},
   toast(m){showToast(m);},
   complete(text,stats){finishTask(true,text,stats);},
   fail(text){finishTask(false,text,[]);}
@@ -17,22 +17,35 @@ const ctx={
 const planeView={
   get pos(){return st.pos;},get vel(){return st.vel;},get onWater(){return st.onWater;},get airTime(){return st.airT;},get waterTime(){return st.waterT;},
   get ias(){return st.ias;},get kt(){return st.ias*1.944;},get altFt(){return Math.max(0,(st.pos.y-2.2)*3.281);},get groundSpeed(){return Math.hypot(st.vel.x,st.vel.z);},
-  get throttle(){return st.throttle;},get flaps(){return st.flaps;},get heading(){return st.heading;},get lastTouch(){return st.lastTouch;},get crashed(){return st.crashed;},get bank(){return st.bank;},get pitch(){return st.pitch;}
+  get throttle(){return st.throttle;},get flaps(){return st.flaps;},get heading(){return st.heading;},get lastTouch(){return st.lastTouch;},get crashed(){return st.crashed;},get bank(){return st.bank;},get pitch(){return st.pitch;},
+  // added with the public API (units in docs/ARCHITECTURE.md)
+  get q(){return st.q;},get angVel(){return st.w;},get vs(){return st.vel.y;},get g(){return st.g;},get alpha(){return st.alpha;},get beta(){return st.beta;},
+  get stall(){return st.stall;},get rpm(){return st.rpm;},get flapPos(){return st.flapPos;},get time(){return st.time;},get wind(){return st.wind;},
+  get massKg(){return st.mass;},get flying(){return st.flying;},get crashReason(){return st.crashReason;}
 };
-let toastT=null;function showToast(m){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('on'),2600);}
-function pressAction(){if(actionFn&&mode==='fly')actionFn();}
+function showToast(m){SIM.ui.toast(m);}
+function pressAction(){if(mode==='fly')SIM.ui.pressAction();}
 $('b-act').addEventListener('click',pressAction);
+// seed for the next task's ctx.rand; tests fix it through sim.debug.setTaskSeed, normally it is random
+let taskSeed=null;
 function startTask(id){
   endTask();clearTaskObjects();
   const def=TASKS.find(t=>t.id===id)||TASKS[0];selectedTask=def.id;lsSet('ff.task',def.id);
   resetPlane(START.x,START.z,START.heading);
-  ctx.rand=mulberry32((Math.random()*1e9)|0);
+  ctx.rand=mulberry32(taskSeed!=null?taskSeed:(Math.random()*1e9)|0);
   activeTask=def;taskTime=0;targetPos=null;ctx.action(null);$('obj').hidden=true;
   try{def.start&&def.start(ctx);}catch(e){console.error(e);}
+  SIM.emit('task:start',{id:def.id,task:def});
 }
-function endTask(){if(activeTask&&activeTask.end){try{activeTask.end(ctx);}catch(e){console.error(e);}}activeTask=null;ctx.action(null);autopilot=null;coachCmd=null;$('coach').hidden=true;}
+function endTask(){
+  const ended=activeTask;
+  if(activeTask&&activeTask.end){try{activeTask.end(ctx);}catch(e){console.error(e);}}activeTask=null;ctx.action(null);autopilot=null;coachCmd=null;$('coach').hidden=true;
+  if(ended)SIM.emit('task:end',{id:ended.id,task:ended});
+}
 function finishTask(ok,text,stats){
-  if(!activeTask)return;const def=activeTask;endTask();
+  if(!activeTask)return;const def=activeTask;
+  SIM.emit(ok?'task:complete':'task:fail',{id:def.id,task:def,text,stats:stats||[]});
+  endTask();
   mode='result';
   $('r-title').className='brand '+(ok?'ok':'bad');
   $('r-title').innerHTML='';const a=document.createTextNode(ok?'Mission ':'');const s=document.createElement('span');s.textContent=ok?'complete':'Crashed';$('r-title').append(a,s);
@@ -43,4 +56,5 @@ function finishTask(ok,text,stats){
 }
 $('r-cont').onclick=()=>{$('result').hidden=true;mode='fly';$('hud').hidden=false;startFree(true);};
 $('r-menu').onclick=()=>{$('result').hidden=true;openMenu(false);};
-function startFree(keepPos){activeTask=TASKS.find(t=>t.id==='free');ctx.objective('Free flight','Fly anywhere. Menu → missions when you are ready.');targetPos=null;}
+function startFree(keepPos){activeTask=TASKS.find(t=>t.id==='free');ctx.objective('Free flight','Fly anywhere. Menu → missions when you are ready.');targetPos=null;
+  SIM.emit('task:start',{id:activeTask.id,task:activeTask,continued:true});}
