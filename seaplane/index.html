@@ -889,7 +889,7 @@ let worker=null;const syncQueue=[];
 try{worker=new Worker(URL.createObjectURL(new Blob([WORKER_SRC],{type:'text/javascript'})));worker.onmessage=e=>{if(e.data.map)onMapTile(e.data);else onChunkData(e.data);};
   worker.onerror=()=>{worker=null;for(const [k,p] of pending)syncQueue.push(p.msg);};}catch(e){worker=null;}
 const chunks=new Map(),pending=new Map();let reqId=0;
-const TREE_DENS=HQ?1:0.35;
+const TREE_DENS=HQ?1:0.55;
 function chunkKey(cx,cz){return cx+','+cz;}
 function lodFor(ring){
   if(HQ){if(ring<=1)return{segs:128,trees:2,rocks:1};if(ring===2)return{segs:64,trees:1,rocks:1};if(ring===3)return{segs:32,trees:1,rocks:0};if(ring===4)return{segs:32,trees:1,rocks:0};return{segs:16,trees:0,rocks:0};}
