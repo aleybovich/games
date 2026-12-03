@@ -6,6 +6,7 @@ const SUN_COL=new THREE.Vector3(1.0,0.86,0.70);
 const SUN_LIGHT=new THREE.Color(1.0,0.91,0.80);
 const HOR=[0.52,0.65,0.81],SUNHAZE=[1.0,0.80,0.58];
 const FOG_A=HQ?0.00017:0.00022,FOG_B=1/1100;
+SIM.env.fog.density=FOG_A; // the documented default follows the graphics quality
 const v3=a=>`vec3(${a.map(x=>(+x).toFixed(5)).join(',')})`;
 const FOG_GLSL=`
 #ifndef HAZE_DEFINED

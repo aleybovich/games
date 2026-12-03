@@ -83,6 +83,9 @@ test('a failing map layer is reported, restored and does not stop later layers',
   layers.drawLayers(g, {});
   assert.deepEqual(errors, ['bad layer']);
   assert.deepEqual(g.calls, ['save', 'restore', 'save', 'ok', 'restore']);
+  layers.drawLayers(g, {});
+  assert.deepEqual(errors, ['bad layer'], 'the map redraws many times a second: one report per layer');
+  assert.equal(g.calls.filter(call => call === 'ok').length, 2);
 });
 
 test('addLayer() returns a function that removes the layer', () => {

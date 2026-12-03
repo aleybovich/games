@@ -8,7 +8,7 @@
    physics and in the water shader).
    Defined here but not yet read by the renderer: the rest of `sea`, all of `sky` and
    `fog`. Their defaults mirror the constants in js/core/sky.js, lights.js and water.js
-   (tests/e2e/env-defaults.test.js keeps the two in step). */
+   (tests/e2e/world.test.js keeps the two in step). */
 (function () {
   /** Default wind sampler: still air everywhere. */
   function calmWind(x, y, z, timeS, out) {

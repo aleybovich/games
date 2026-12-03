@@ -31,6 +31,24 @@ function placeNav(){const el=$('nav');if(!MAP.pos||typeof MAP.pos.fx!=='number')
     const t=performance.now();if(t-lastTap<350){MAP.pos=null;lsSet('ff.mappos',null);placeNav();showToast('Map back in its corner');lastTap=0;}else lastTap=t;};
   bar.addEventListener('pointerup',end);bar.addEventListener('pointercancel',end);}
 const MAP_COL={red:'#e8482c',yellow:'#f5c02e',white:'#f2f2ee'};
+// What feature layers (sim.map.addLayer) get besides the 2D context; refreshed on every redraw.
+const mapView={
+  size:0,       // canvas width and height in canvas pixels (the map is square)
+  unit:1,       // canvas pixels per CSS pixel: multiply line widths and marker sizes by this
+  scale:1,      // canvas pixels per metre
+  radiusM:0,    // world distance from the centre to the edge of the map
+  centerX:0,centerZ:0, // world position at the centre (the aircraft)
+  headingRad:0, // aircraft heading; the map is drawn heading-up
+  cosH:1,sinH:0,
+  // world x,z -> [px,py] in canvas pixels; pass an array to reuse it
+  project(wx,wz,out){
+    const q=out||[0,0],dx=wx-this.centerX,dz=wz-this.centerZ;
+    q[0]=this.size/2+this.scale*(dx*this.cosH+dz*this.sinH);q[1]=this.size/2+this.scale*(-dx*this.sinH+dz*this.cosH);
+    return q;
+  },
+  // is the projected point on the map, at least margin canvas pixels from its edge?
+  inside(q,margin){const m=margin||0;return q[0]>m&&q[0]<this.size-m&&q[1]>m&&q[1]<this.size-m;}
+};
 function drawMap(){
   const cv=MAP.cv,g=MAP.g,cs=cv.clientWidth;if(!cs)return;
   const dpr=Math.min(window.devicePixelRatio||1,2),W=Math.round(cs*dpr);if(cv.width!==W)cv.width=cv.height=W;
@@ -61,6 +79,9 @@ function drawMap(){
     else if(m.k==='ring'){g.strokeStyle='#ff8a2a';g.lineWidth=1.6*u;g.beginPath();g.arc(q[0],q[1],3.4*u,0,6.2832);g.stroke();}
     else if(m.k==='gate'){g.fillStyle='#6fe0ff';g.beginPath();g.rect(q[0]-2.5*u,q[1]-2.5*u,5*u,5*u);g.fill();g.stroke();}
     else if(m.k==='fire'){if(m.f&&m.f.strength<0.02)continue;const s=(4.5+Math.sin(U.uTime.value*6)*0.8)*u;g.fillStyle='#ff6a1e';g.beginPath();g.moveTo(q[0],q[1]-s*1.2);g.lineTo(q[0]+s,q[1]+s*0.8);g.lineTo(q[0]-s,q[1]+s*0.8);g.closePath();g.fill();g.strokeStyle='#ffe08a';g.stroke();}}
+  // feature layers
+  mapView.size=W;mapView.unit=u;mapView.scale=k;mapView.radiusM=R;mapView.centerX=px;mapView.centerZ=pz;mapView.headingRad=hd;mapView.cosH=ch;mapView.sinH=sh;
+  SIM.map.drawLayers(g,mapView);
   // navigation target: course line, diamond, or an arrow on the rim when it is off the map
   if(targetPos){const q=P(targetPos.x,targetPos.z),mg=9*u;
     if(inside(q,mg)){g.strokeStyle='rgba(255,95,210,0.75)';g.lineWidth=1.5*u;g.setLineDash([4*u,3*u]);g.beginPath();g.moveTo(W/2,W/2);g.lineTo(q[0],q[1]);g.stroke();g.setLineDash([]);

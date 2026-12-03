@@ -47,6 +47,14 @@ thrEl.addEventListener('pointerup',e=>{if(e.pointerId===thrId)thrId=null;});
 thrEl.addEventListener('keydown',e=>{if(e.code==='ArrowUp'||e.code==='ArrowRight'){setThrottle(st.throttle+0.05);e.preventDefault();}if(e.code==='ArrowDown'||e.code==='ArrowLeft'){setThrottle(st.throttle-0.05);e.preventDefault();}});
 
 const userStick={pitch:0,roll:0};
+// Scripted pilot for tests (sim.debug.setPilot): (dt, plane) -> command, applied after any task autopilot.
+let debugPilot=null;
+// A pilot command {pitch, roll, yaw, throttle, flaps} from a task autopilot or the debug pilot replaces the stick.
+function applyPilotCommand(c){
+  input.pitch=c.pitch;input.roll=c.roll;input.yaw=c.yaw||0;
+  if(c.throttle!=null)setThrottle(c.throttle);
+  if(c.flaps!=null&&c.flaps!==st.flaps){st.flaps=c.flaps;updateFlapsUI();}
+}
 function readInput(dt){
   let p=0,r=0,y=0;
   const k=c=>keys[c]?1:0;
@@ -62,8 +70,8 @@ function readInput(dt){
   const ex=v=>{v=clamp(v,-1,1);return v*(0.45+0.55*v*v);};
   input.pitch=ex(p);input.roll=ex(r);input.yaw=clamp(y,-1,1);
   userStick.pitch=input.pitch;userStick.roll=input.roll;
-  if(autopilot){const c=autopilot(dt);input.pitch=c.pitch;input.roll=c.roll;input.yaw=c.yaw||0;
-    if(c.throttle!=null)setThrottle(c.throttle);if(c.flaps!=null&&c.flaps!==st.flaps){st.flaps=c.flaps;updateFlapsUI();}}
+  if(autopilot)applyPilotCommand(autopilot(dt));
+  if(debugPilot)applyPilotCommand(debugPilot(dt,planeView));
   const s=1-Math.exp(-dt*9);
   ctrl.pitch+=(input.pitch-ctrl.pitch)*s;ctrl.roll+=(input.roll-ctrl.roll)*s;ctrl.yaw+=(input.yaw-ctrl.yaw)*s;
 }

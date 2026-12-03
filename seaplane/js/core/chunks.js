@@ -1,5 +1,71 @@
 'use strict';
 /* js/core/chunks.js: Streamed terrain chunks and nav-map tiles, built in a worker. */
+/* ---- shoreline cabin placement (runs in the worker and, for queries without a worker, on the main thread) ---- */
+// Cabins are placed by sampling terrain on a fixed grid (the finest chunk detail), so a chunk has the
+// same cabin, or none, whatever level of detail it is built at and whatever the graphics quality.
+// NOTE: on this steep coastline the site rule below is almost never met (no cabin in 14,000 chunks
+// measured), so in practice the world has no cabins yet. findCabin() is the one place to change that.
+const CABIN_RULE={
+  gridSegs:128,     // terrain is sampled on the grid of the finest chunks
+  chance:0.35,      // share of chunks that try to place a cabin
+  attempts:80,      // random spots tried per chunk
+  minHeightM:1.8,   // ground height band of a usable spot
+  maxHeightM:5,
+  maxSlope:0.12,    // rise over run
+  waterProbeM:30,   // open water must lie this close, for the dock
+  waterDepthM:1.5,  // "open water" is terrain at least this far below sea level
+};
+
+// Bilinear terrain height on the cabin grid of chunk (cx,cz); x,z are metres from the chunk origin.
+// Grid heights are computed on first use. `grid` may be the height grid of a chunk built at
+// CABIN_RULE.gridSegs: it holds exactly these values already.
+function makeCabinGridSampler(cx,cz,S,grid){
+  const n=CABIN_RULE.gridSegs,step=S/n,ox=cx*S,oz=cz*S,W=n+3;
+  const H=grid||new Float32Array(W*W).fill(NaN);
+  const node=(i,j)=>{
+    const k=j*W+i;
+    if(H[k]!==H[k])H[k]=terrainHeight(ox+(i-1)*step,oz+(j-1)*step);
+    return H[k];
+  };
+  const hAt=(x,z)=>{
+    const fx=x/step+1,fz=z/step+1;const i0=Math.floor(fx),j0=Math.floor(fz);const tx=fx-i0,tz=fz-j0;
+    return lerp(lerp(node(i0,j0),node(i0+1,j0),tx),lerp(node(i0,j0+1),node(i0+1,j0+1),tx),tz);
+  };
+  const slopeAt=(x,z)=>{
+    const e=Math.max(step,6);
+    return (Math.abs(hAt(Math.min(S-0.1,x+e),z)-hAt(Math.max(0,x-e),z))+Math.abs(hAt(x,Math.min(S-0.1,z+e))-hAt(x,Math.max(0,z-e))))/(2*e);
+  };
+  return {hAt,slopeAt};
+}
+
+// Direction (radians, atan2(dz,dx) convention) from x,z toward the nearest open water, or -1 when there is none close by.
+function cabinWaterAngle(hAt,x,z,S){
+  for(let k=0;k<12;k++){
+    const a=k/12*Math.PI*2;
+    const px=clamp(x+Math.cos(a)*CABIN_RULE.waterProbeM,0,S-1),pz=clamp(z+Math.sin(a)*CABIN_RULE.waterProbeM,0,S-1);
+    if(hAt(px,pz)<-CABIN_RULE.waterDepthM)return a;
+  }
+  return -1;
+}
+
+// A cabin on a quiet shore now and then. Returns [x, groundHeight, z, angleToWater] in chunk-local metres, or null.
+// Depends only on the chunk coordinates: the worker, the main thread and every detail level agree.
+function findCabin(cx,cz,S,grid){
+  const rc=mulberry32(((cx*1103515245)^(cz*12345))>>>0);
+  if(rc()>=CABIN_RULE.chance)return null;
+  const {hAt,slopeAt}=makeCabinGridSampler(cx,cz,S,grid);
+  for(let t=0;t<CABIN_RULE.attempts;t++){
+    const x=60+rc()*(S-120),z=60+rc()*(S-120);
+    const h0=hAt(x,z);
+    if(h0<CABIN_RULE.minHeightM||h0>CABIN_RULE.maxHeightM)continue;
+    if(slopeAt(x,z)>CABIN_RULE.maxSlope)continue;
+    const toWater=cabinWaterAngle(hAt,x,z,S);
+    if(toWater<0)continue;
+    return [x,terrainHeight(cx*S+x,cz*S+z),z,toWater];
+  }
+  return null;
+}
+
 /* ---- streamed terrain chunks (built in a worker) ---- */
 function buildChunkData(cx,cz,n,S,treeMode,rocks,dens){
   const step=S/n,ox=cx*S,oz=cz*S,W=n+3;const H=new Float32Array(W*W);let hmax=-1e9;
@@ -50,11 +116,8 @@ function buildChunkData(cx,cz,n,S,treeMode,rocks,dens){
       const wx=ox+x,wz=oz+z;const h=terrainHeight(wx,wz);const s=(shore?0.5+rnd()*rnd()*3.2:1+rnd()*3.5);
       R.push(x,h-s*0.22,z,s,rnd()*6.28,rnd()*6.28,rnd()*0.5,0.75+rnd()*0.5);}
     out.rocks=new Float32Array(R);transfer.push(out.rocks.buffer);
-    // a cabin on a quiet shore now and then
-    const rc=mulberry32(((cx*1103515245)^(cz*12345))>>>0);
-    if(rc()<0.35){for(let t=0;t<80;t++){const x=60+rc()*(S-120),z=60+rc()*(S-120);const h0=hAt(x,z);if(h0<1.8||h0>5)continue;if(slopeAt(x,z)>0.12)continue;
-      let best=-1;for(let k=0;k<12;k++){const a=k/12*Math.PI*2;if(hAt(clamp(x+Math.cos(a)*30,0,S-1),clamp(z+Math.sin(a)*30,0,S-1))<-1.5){best=a;break;}}
-      if(best<0)continue;out.cabin=[x,terrainHeight(ox+x,oz+z),z,best];break;}}
+    const cabin=findCabin(cx,cz,S,n===CABIN_RULE.gridSegs?H:null);
+    if(cabin)out.cabin=cabin;
   }
   return {out,transfer};
 }
@@ -82,11 +145,13 @@ function buildMapTile(tx,tz,T,R){
 }
 const WORKER_SRC=['const clamp='+clamp.toString()+';','const lerp='+lerp.toString()+';','const smooth='+smooth.toString()+';',
   mulberry32.toString(),makeNoise.toString(),fbm.toString(),ridged.toString(),
-  'const N1=makeNoise(1337),N2=makeNoise(4242),N3=makeNoise(777),N4=makeNoise(9001);',terrainHeight.toString(),buildChunkData.toString(),buildMapTile.toString(),
-  'onmessage=e=>{const d=e.data;if(d.map){const px=buildMapTile(d.tx,d.tz,d.T,d.R);postMessage({map:1,tx:d.tx,tz:d.tz,px},[px.buffer]);return;}const r=buildChunkData(d.cx,d.cz,d.segs,d.size,d.trees,d.rocks,d.dens);r.out.id=d.id;postMessage(r.out,r.transfer);};'].join('\n');
+  'const N1=makeNoise(1337),N2=makeNoise(4242),N3=makeNoise(777),N4=makeNoise(9001);',terrainHeight.toString(),
+  'const CABIN_RULE='+JSON.stringify(CABIN_RULE)+';',
+  makeCabinGridSampler.toString(),cabinWaterAngle.toString(),findCabin.toString(),buildChunkData.toString(),buildMapTile.toString(),
+  'onmessage=e=>{const d=e.data;if(d.cabinQuery){postMessage({cabinQuery:1,cx:d.cx,cz:d.cz,cabin:findCabin(d.cx,d.cz,d.size,null)});return;}if(d.map){const px=buildMapTile(d.tx,d.tz,d.T,d.R);postMessage({map:1,tx:d.tx,tz:d.tz,px},[px.buffer]);return;}const r=buildChunkData(d.cx,d.cz,d.segs,d.size,d.trees,d.rocks,d.dens);r.out.id=d.id;postMessage(r.out,r.transfer);};'].join('\n');
 let worker=null;const syncQueue=[];
-try{worker=new Worker(URL.createObjectURL(new Blob([WORKER_SRC],{type:'text/javascript'})));worker.onmessage=e=>{if(e.data.map)onMapTile(e.data);else onChunkData(e.data);};
-  worker.onerror=()=>{worker=null;for(const [k,p] of pending)syncQueue.push(p.msg);};}catch(e){worker=null;}
+try{worker=new Worker(URL.createObjectURL(new Blob([WORKER_SRC],{type:'text/javascript'})));worker.onmessage=e=>{if(e.data.cabinQuery)onCabinAnswer(e.data);else if(e.data.map)onMapTile(e.data);else onChunkData(e.data);};
+  worker.onerror=()=>{worker=null;for(const [k,p] of pending)syncQueue.push(p.msg);answerCabinQueriesHere();};}catch(e){worker=null;}
 const chunks=new Map(),pending=new Map();let reqId=0;
 const TREE_DENS=HQ?1:0.55;
 function chunkKey(cx,cz){return cx+','+cz;}
@@ -122,12 +187,52 @@ function onChunkData(d){
     if(d.rocks&&d.rocks.length){const n=d.rocks.length/8;const im=new THREE.InstancedMesh(boundGeo(rockGeo,sphere),rockMat,n);const e=new THREE.Euler(),m4=new THREE.Matrix4(),q=new THREE.Quaternion(),sc=new THREE.Vector3(),ps=new THREE.Vector3(),col=new THREE.Color();
       for(let k=0;k<n;k++){const r=d.rocks,i=k*8;e.set(r[i+6],r[i+4],r[i+5]*0.3);q.setFromEuler(e);sc.set(r[i+3]*1.2,r[i+3],r[i+3]);ps.set(r[i],r[i+1],r[i+2]);m4.compose(ps,q,sc);im.setMatrixAt(k,m4);col.setScalar(r[i+7]);im.setColorAt(k,col);}
       im.instanceMatrix.needsUpdate=true;if(im.instanceColor)im.instanceColor.needsUpdate=true;im.castShadow=true;im.receiveShadow=true;group.add(im);rec.dispose.push(im);}
-    if(d.cabin){const c=buildCabin();c.position.set(d.cabin[0],d.cabin[1]-0.2,d.cabin[2]);c.rotation.y=Math.PI/2-d.cabin[3];group.add(c);rec.cabin={x:ox+d.cabin[0],z:oz+d.cabin[2]};}
+    if(d.cabin){const c=buildCabin();c.position.set(d.cabin[0],d.cabin[1]-0.2,d.cabin[2]);c.rotation.y=Math.PI/2-d.cabin[3];group.add(c);rec.cabin=cabinRecord(d.cx,d.cz,d.cabin);}
   }
   const old=chunks.get(key);if(old)disposeChunk(old);
   chunks.set(key,rec);scene.add(rec.group);hmBlit(rec);
+  SIM.emit('chunk:add',rec);
 }
-function disposeChunk(rec){scene.remove(rec.group);rec.dispose.forEach(d=>d.dispose());}
+function disposeChunk(rec){scene.remove(rec.group);rec.dispose.forEach(d=>d.dispose());SIM.emit('chunk:remove',rec);}
+
+/* ---- cabin lookups for the public API (sim.world.cabins / cabinInChunk) ---- */
+const CABIN_DOCK_REACH_M=20; // the dock runs from the cabin toward the water and ends this far out
+// World-space description of a cabin from the [x, y, z, angle] the placement code returns.
+function cabinRecord(cx,cz,c){
+  const x=cx*CH.size+c[0],z=cz*CH.size+c[2];
+  return {cx,cz,x,y:c[1],z,waterAngle:c[3],dockX:x+Math.cos(c[3])*CABIN_DOCK_REACH_M,dockZ:z+Math.sin(c[3])*CABIN_DOCK_REACH_M};
+}
+const CABIN_QUERY_CACHE_MAX=4000;
+const cabinQueries=new Map(); // chunk key -> {promise, resolve, cx, cz, done}
+// Resolves to the cabin of chunk (cx,cz), or null, without building the chunk. Answers are cached.
+function queryCabin(cx,cz){
+  const key=chunkKey(cx,cz);
+  let q=cabinQueries.get(key);
+  if(q)return q.promise;
+  if(cabinQueries.size>=CABIN_QUERY_CACHE_MAX)dropAnsweredCabinQueries();
+  q={cx,cz,done:false,resolve:null,promise:null};
+  q.promise=new Promise(resolve=>{q.resolve=resolve;});
+  cabinQueries.set(key,q);
+  if(worker)worker.postMessage({cabinQuery:1,cx,cz,size:CH.size});
+  else answerCabinQuery(q,findCabin(cx,cz,CH.size,null));
+  return q.promise;
+}
+function answerCabinQuery(q,cabin){
+  if(q.done)return;
+  q.done=true;
+  q.resolve(cabin?cabinRecord(q.cx,q.cz,cabin):null);
+}
+function onCabinAnswer(d){
+  const q=cabinQueries.get(chunkKey(d.cx,d.cz));
+  if(q)answerCabinQuery(q,d.cabin);
+}
+// the worker died: answer whatever is still waiting on the main thread
+function answerCabinQueriesHere(){
+  for(const q of cabinQueries.values())if(!q.done)answerCabinQuery(q,findCabin(q.cx,q.cz,CH.size,null));
+}
+function dropAnsweredCabinQueries(){
+  for(const [key,q] of cabinQueries)if(q.done)cabinQueries.delete(key);
+}
 function hmRecenter(ccx,ccz){const R=CH.radius;HM.cx=ccx;HM.cz=ccz;HM.ox=(ccx-R)*CH.size;HM.oz=(ccz-R)*CH.size;HM.data.fill(0);for(const [,rec] of chunks)hmBlit(rec);
   waterUniforms.uHM.value.set(HM.ox,HM.oz,HM.n*CH.size/64,1/HM.n);HM.dirty=true;}
 function hmBlit(rec){if(HM.cx==null||!rec.hm)return;const R=CH.radius;const ix=rec.cx-(HM.cx-R),iz=rec.cz-(HM.cz-R);if(ix<0||iz<0||ix>2*R||iz>2*R)return;

@@ -4,6 +4,12 @@
 const H={ias:$('h-ias'),gs:$('h-gs'),alt:$('h-alt'),vs:$('h-vs'),hdg:$('h-hdg'),brg:$('h-brg'),brgA:$('h-brgarrow'),dist:$('h-dist'),thr:$('h-thr'),rpm:$('h-rpm'),warn:$('warn'),mk:$('mk'),mkk:$('mk-k'),hz:$('hz')};
 let hudT=0;
 function setNum(el,v,unit){el.firstChild.nodeValue=v;}
+// Tachometer reading: idle is 890 rpm; below idle the engine is stopped or winding down and the needle falls to zero.
+function rpmReadout(){
+  const idle=0.12;
+  const rpm=st.rpm>=idle?700+st.rpm*1600:st.rpm/idle*(700+idle*1600);
+  return Math.round(rpm/10)*10;
+}
 function updateHUD(dt){
   hudT+=dt;if(hudT<0.066)return;hudT=0;
   H.ias.firstChild.nodeValue=String(Math.round(st.ias*1.944));
@@ -11,7 +17,7 @@ function updateHUD(dt){
   H.alt.firstChild.nodeValue=String(Math.max(0,Math.round((st.pos.y-2.2)*3.281/10)*10));
   const vsf=Math.round(st.vel.y*196.85/50)*50;H.vs.textContent='VS '+(vsf>0?'+':'')+vsf;
   H.hdg.textContent=String(Math.round(st.heading)).padStart(3,'0')+'°';
-  H.thr.textContent=Math.round(st.throttle*100)+'%';H.rpm.textContent=String(Math.round((700+st.rpm*1600)/10)*10);
+  H.thr.textContent=Math.round(st.throttle*100)+'%';H.rpm.textContent=String(rpmReadout());
   let w=null,red=false;
   if(!st.onWater&&st.stall&&st.airT>1)w='STALL';
   if(!st.onWater&&st.vel.y<-8&&st.pos.y-Math.max(0,terrainHeight(st.pos.x,st.pos.z))<120){w='PULL UP';red=true;}

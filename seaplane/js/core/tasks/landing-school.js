@@ -20,10 +20,6 @@ function addGate(pos,dir,w,h){const g=new THREE.Group();
   const m=new THREE.MeshStandardMaterial({color:lin(0x6fe0ff),emissive:lin(0x2fb8e0),emissiveIntensity:0.9,transparent:true,opacity:0.75,roughness:0.4});
   const t=0.7;[[0,h/2,w,t],[0,-h/2,w,t],[w/2,0,t,h],[-w/2,0,t,h]].forEach(([x,y,ww,hh])=>{const b=new THREE.Mesh(new THREE.BoxGeometry(ww,hh,t),m);b.position.set(x,y,0);g.add(b);});
   g.position.copy(pos);g.lookAt(_tmp.copy(pos).add(dir));MAP.marks.push({k:'gate',x:pos.x,z:pos.z,o:g});return track(g);}
-function placeAirborne(pos,hdg,speed){
-  st.pos.copy(pos);st.q.setFromAxisAngle(new THREE.Vector3(0,1,0),-hdg);st.vel.set(Math.sin(hdg),0,-Math.cos(hdg)).multiplyScalar(speed);
-  st.w.set(0,0,0);st.ias=speed;st.onWater=false;st.airT=10;st.airTLast=10;st.waterT=0;st.crashed=false;st.lastTouch=null;st.rpm=0.35;st.flaps=0;st.flapPos=0;updateFlapsUI();
-  spray.clear();foam.clear();camInit=false;updateChunks(st.pos,40);}
 function approachGeo(L){const rx=st.pos.x-L.td.x,rz=st.pos.z-L.td.z;const along=rx*L.dir.x+rz*L.dir.z;
   return {d:-along,xt:rx*L.side.x+rz*L.side.z,h:Math.max(0,st.pos.y-2.2),hT:Math.max(0,-along*Math.tan(GS_ANG))};}
 const wrapA=a=>{while(a>Math.PI)a-=2*Math.PI;while(a<-Math.PI)a+=2*Math.PI;return a;};

@@ -9,6 +9,7 @@
   function createMapLayers(reportError) {
     const report = reportError || logLayerError;
     let layers = [];
+    const reported = new WeakSet(); // layers whose failure has been logged; the map redraws many times a second
 
     /**
      * Adds draw(g, view), called every time the map is redrawn (about 15 times a second
@@ -24,14 +25,20 @@
       };
     }
 
-    /** Called by the core's map renderer. Each layer is isolated: canvas state is restored and errors are caught. */
+    function reportOnce(layer, err) {
+      if (reported.has(layer)) return;
+      reported.add(layer);
+      report(err);
+    }
+
+    /** Called by the core's map renderer. Each layer is isolated: canvas state is restored and errors are caught (and logged once per layer). */
     function drawLayers(g, view) {
       for (let i = 0; i < layers.length; i++) {
         g.save();
         try {
           layers[i](g, view);
         } catch (err) {
-          report(err);
+          reportOnce(layers[i], err);
         }
         g.restore();
       }

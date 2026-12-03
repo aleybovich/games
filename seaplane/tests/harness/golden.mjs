@@ -16,7 +16,7 @@ export const SCENARIOS = [
   {
     name: 'takeoff-and-climb',
     seconds: 60,
-    start: { x: 0, z: 0, headingDeg: 0 },
+    start: { x: 0, z: 0, headingDeg: 0 }, // level starts on heading 0 only: the raw replay sets attitude read-outs to zero
     pilot: `() => {
       const D2R = Math.PI / 180;
       let t = 0;
@@ -68,6 +68,16 @@ export function replayOnRawGlobals([scenario, frameDt, stepsPerFrame, sampleEver
   if (start.airborne) {
     placeAirborne(new THREE.Vector3(start.x, start.y, start.z), start.headingDeg * D2R, start.speed);
   }
+  // The original reset functions leave the derived read-outs (speeds, attitude angles) stale until the
+  // first physics step; define them, so a replay does not depend on whatever flew before it.
+  st.ias = start.airborne ? start.speed : 0;
+  st.vs = 0;
+  st.pitch = 0;
+  st.bank = 0;
+  st.heading = start.headingDeg;
+  st.alpha = 0;
+  st.beta = 0;
+  st.stall = false;
   st.time = 0;
   st.ay = 0;
   ctrl.pitch = ctrl.roll = ctrl.yaw = 0;

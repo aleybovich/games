@@ -1,28 +1,87 @@
 'use strict';
 /* js/core/physics.js: Flight and float physics: state, reset, crash, the fixed-step integrator. */
 /* ------------------------------ physics ------------------------------- */
-const PHY={mass:1900,S:23.2,CL0:0.28,CLa:4.9,aStall:15*D2R,CD0:0.036,K:0.048,Tmax:8400,I:new THREE.Vector3(6800,10500,7600),rho:1.225};
+// mass is not here: it comes from sim.aircraft (empty + payload + fuel) every step, see aircraftMassKg()
+const PHY={S:23.2,CL0:0.28,CLa:4.9,aStall:15*D2R,CD0:0.036,K:0.048,Tmax:8400,I:new THREE.Vector3(6800,10500,7600),rho:1.225};
 const toBody=(x,y,z)=>new THREE.Vector3(x,y,z).add(MO);
 const FLOAT_PTS=[];[-1.35,1.35].forEach(x=>{FLOAT_PTS.push(toBody(x,-2.15,-2.75),toBody(x,-2.30,-0.75),toBody(x,-2.12,1.45));});
 const HARD_PTS=[{p:toBody(-7.25,1.15,-0.6),n:'wingtip'},{p:toBody(7.25,1.15,-0.6),n:'wingtip'},{p:toBody(0,-0.66,-0.5),n:'fuselage'},
   {p:toBody(0,0.45,5.85),n:'tail'},{p:toBody(0,-1.36,-3.42),n:'propeller'},{p:toBody(0,-0.2,-3.35),n:'nose'},{p:toBody(0,2.15,5.4),n:'fin'}];
 const st={pos:new THREE.Vector3(),vel:new THREE.Vector3(),q:new THREE.Quaternion(),w:new THREE.Vector3(),
   throttle:0,rpm:0.12,flaps:0,flapPos:0,crashed:false,onWater:true,wet:0,airT:0,waterT:0,stall:false,alpha:0,beta:0,
-  lastTouch:null,touchVS:0,airTLast:0,ay:0,time:0,ias:0,vs:0,agl:0,bank:0,pitch:0,heading:0,crashReason:'',maxG:1,g:1};
+  lastTouch:null,touchVS:0,airTLast:0,ay:0,time:0,ias:0,vs:0,agl:0,bank:0,pitch:0,heading:0,crashReason:'',maxG:1,g:1,
+  // ias: speed through the air (m/s). gs: horizontal speed over the ground (m/s). wind: air velocity at the aircraft (m/s).
+  gs:0,wind:new THREE.Vector3(),mass:1900,
+  // flying: a take-off has been announced and no touchdown has followed yet. liftoff: where the floats last left the water.
+  flying:false,liftoff:null};
 const input={pitch:0,roll:0,yaw:0};
 const ctrl={pitch:0,roll:0,yaw:0}; // smoothed
 const _v=new THREE.Vector3(),_f=new THREE.Vector3(),_u=new THREE.Vector3(),_r=new THREE.Vector3(),_vb=new THREE.Vector3(),_qi=new THREE.Quaternion(),
-  F=new THREE.Vector3(),T=new THREE.Vector3(),_pw=new THREE.Vector3(),_rw=new THREE.Vector3(),_ww=new THREE.Vector3(),_vp=new THREE.Vector3(),_tmp=new THREE.Vector3(),_dq=new THREE.Quaternion(),_ax=new THREE.Vector3();
+  F=new THREE.Vector3(),T=new THREE.Vector3(),_va=new THREE.Vector3(),_pw=new THREE.Vector3(),_rw=new THREE.Vector3(),_ww=new THREE.Vector3(),_vp=new THREE.Vector3(),_tmp=new THREE.Vector3(),_dq=new THREE.Quaternion(),_ax=new THREE.Vector3();
 let events=[];
+// set when the aircraft crashes: {reason,kt,t}; the flight loop shows the result once t seconds of flying have passed
+let pendingCrash=null;
 
+// seconds the floats must stay clear of the water before a take-off is announced (a touchdown needs the same air time to count)
+const TAKEOFF_CONFIRM_S=1.5;
+
+// Puts the aircraft at rest on the water. heading in radians, clockwise from north.
 function resetPlane(x,z,heading){
   st.pos.set(x,2.3,z);st.vel.set(0,0,0);st.w.set(0,0,0);st.q.setFromAxisAngle(new THREE.Vector3(0,1,0),-heading);
   st.throttle=0;st.rpm=0.12;st.flaps=0;st.flapPos=0;st.crashed=false;st.onWater=true;st.airT=0;st.waterT=5;st.airTLast=0;st.lastTouch=null;st.crashReason='';st.maxG=1;
+  st.flying=false;st.liftoff=null;pendingCrash=null;events=[];
+  refreshDerivedState();
   spray.clear();foam.clear();setThrottle(0);updateFlapsUI();
+  SIM.emit('reset',{x,z,headingDeg:heading/D2R,airborne:false});
 }
-function crash(reason){if(st.crashed)return;st.crashed=true;st.crashReason=reason;events.push({type:'crash',reason});
+
+// Puts the aircraft in the air at pos, flying level along hdg (radians) at airspeed `speed` (m/s):
+// its ground velocity is that airspeed plus the wind at pos.
+function placeAirborne(pos,hdg,speed){
+  st.pos.copy(pos);st.q.setFromAxisAngle(new THREE.Vector3(0,1,0),-hdg);
+  st.vel.set(Math.sin(hdg),0,-Math.cos(hdg)).multiplyScalar(speed).add(sampleWind(st.wind));
+  st.w.set(0,0,0);st.onWater=false;st.airT=10;st.airTLast=10;st.waterT=0;st.crashed=false;st.lastTouch=null;st.rpm=0.35;st.flaps=0;st.flapPos=0;updateFlapsUI();
+  st.flying=true;st.liftoff=null;pendingCrash=null;
+  refreshDerivedState();
+  spray.clear();foam.clear();camInit=false;updateChunks(st.pos,40);
+  SIM.emit('reset',{x:pos.x,z:pos.z,headingDeg:hdg/D2R,airborne:true});
+}
+
+// physicsStep derives read-outs (speeds, attitude angles) at the end of each step. After the state has been
+// set by hand they are stale until the next step; this brings them in line at once, so task logic and
+// pilots never see values left over from the previous flight.
+function refreshDerivedState(){
+  _f.set(0,0,-1).applyQuaternion(st.q);_r.set(1,0,0).applyQuaternion(st.q);
+  st.ias=_va.copy(st.vel).sub(sampleWind(st.wind)).length();
+  st.gs=Math.hypot(st.vel.x,st.vel.z);st.vs=st.vel.y;
+  st.pitch=Math.asin(clamp(_f.y,-1,1));st.bank=-Math.asin(clamp(_r.y,-1,1));
+  st.heading=(Math.atan2(_f.x,-_f.z)/D2R+360)%360;
+  st.alpha=0;st.beta=0;st.stall=false;st.g=1;
+}
+
+function crash(reason){if(st.crashed)return;st.crashed=true;st.crashReason=reason;
+  events.push({type:'crash',reason,x:st.pos.x,y:st.pos.y,z:st.pos.z,ias:st.ias,gs:st.gs,vs:st.vel.y,time:st.time});
   for(let i=0;i<160;i++)spray.emit(st.pos.x+(Math.random()-0.5)*6,Math.max(st.pos.y,0.2),st.pos.z+(Math.random()-0.5)*6,(Math.random()-0.5)*14,4+Math.random()*12,(Math.random()-0.5)*14,1.2,4,1.6+Math.random(),0.92,0.95,0.97,0.8,9.8,0.6);
   sfx.splash(1);}
+
+// All-up mass (kg) and thrust multiplier for this step, from the values features may change (sim.aircraft).
+function aircraftMassKg(){return SeaplaneApi.aircraftTotalMassKg(SIM.aircraft);}
+function engineThrustScale(){return SeaplaneApi.aircraftThrustScale(SIM.aircraft);}
+
+// Air velocity at the aircraft, from the sampler in sim.env.wind. A sampler that throws
+// or returns nonsense counts as still air (and is reported once), so it cannot wreck the flight.
+let brokenWindSampler=null;
+function sampleWind(out){
+  const sampler=SIM.env.wind;
+  try{
+    sampler(st.pos.x,st.pos.y,st.pos.z,st.time,out);
+  }catch(err){
+    if(sampler!==brokenWindSampler){brokenWindSampler=sampler;console.error('[sim] sim.env.wind failed; using still air:',err);}
+    out.x=NaN;
+  }
+  if(!Number.isFinite(out.x+out.y+out.z))out.set(0,0,0);
+  return out;
+}
 
 function physicsStep(dt){
   st.time+=dt;
@@ -30,8 +89,11 @@ function physicsStep(dt){
     const wh=waveHeight(st.pos.x,st.pos.z,st.time);st.pos.y=lerp(st.pos.y,Math.max(wh-0.6,terrainHeight(st.pos.x,st.pos.z)+0.5),1-Math.exp(-1.5*dt));return;}
   const q=st.q;_qi.copy(q).invert();
   _f.set(0,0,-1).applyQuaternion(q);_u.set(0,1,0).applyQuaternion(q);_r.set(1,0,0).applyQuaternion(q);
-  _vb.copy(st.vel).applyQuaternion(_qi);
-  const V=st.vel.length(),uF=-_vb.z;
+  // aerodynamics work on velocity through the air; water and terrain contact below stay ground-relative
+  _va.copy(st.vel).sub(sampleWind(st.wind));
+  _vb.copy(_va).applyQuaternion(_qi);
+  const V=_va.length(),Vg=st.vel.length(),uF=-_vb.z;
+  const mass=aircraftMassKg();st.mass=mass;
   const alpha=V>2?Math.atan2(-_vb.y,Math.max(uF,0.5)):0;
   const beta=V>2?Math.atan2(_vb.x,Math.max(Math.abs(uF),1)):0;
   st.alpha=alpha;st.beta=beta;
@@ -46,18 +108,19 @@ function physicsStep(dt){
   else if(a<-12*D2R)CL=Math.min(-0.6,0.85*Math.sin(2*a));
   st.stall=a>aS-2.5*D2R;
   const CD=PHY.CD0+PHY.K*CL*CL+fp*0.022+(stalled?0.9*Math.sin(a)**2:0);
-  F.set(0,-PHY.mass*9.81,0);T.set(0,0,0);
+  F.set(0,-mass*9.81,0);T.set(0,0,0);
   if(V>0.5){
-    _v.copy(st.vel).divideScalar(V);
+    _v.copy(_va).divideScalar(V);
     _tmp.crossVectors(_r,_v).normalize();
     F.addScaledVector(_tmp,qd*PHY.S*CL);
     F.addScaledVector(_v,-qd*PHY.S*CD);
     F.addScaledVector(_r,-qd*PHY.S*0.85*beta);
   }
   // engine
-  const rpmT=0.12+0.88*st.throttle;st.rpm+=(rpmT-st.rpm)*(1-Math.exp(-dt/(rpmT>st.rpm?0.9:0.6)));
-  const r01=(st.rpm-0.12)/0.88;
-  const thrust=PHY.Tmax*(0.025+0.975*r01)*Math.max(0.12,1-Math.max(uF,0)/96);
+  const power=engineThrustScale(); // 0 when the engine is not running: the propeller winds down and there is no thrust
+  const rpmT=power>0?0.12+0.88*st.throttle:0;st.rpm+=(rpmT-st.rpm)*(1-Math.exp(-dt/(rpmT>st.rpm?0.9:0.6)));
+  const r01=Math.max(0,(st.rpm-0.12)/0.88);
+  const thrust=PHY.Tmax*(0.025+0.975*r01)*Math.max(0.12,1-Math.max(uF,0)/96)*power;
   F.addScaledVector(_f,thrust);
 
   // water contact (floats)
@@ -99,17 +162,24 @@ function physicsStep(dt){
   // airframe strike detection
   for(const hp of HARD_PTS){_rw.copy(hp.p).applyQuaternion(q);_pw.copy(_rw).add(st.pos);
     const g=terrainHeight(_pw.x,_pw.z);if(g>_pw.y){crash(hp.n==='wingtip'?'Wingtip hit the terrain':'Collided with terrain');return;}
-    const h=waveHeight(_pw.x,_pw.z,t);if(h>_pw.y+0.05&&V>6){crash(hp.n==='wingtip'?'Wingtip caught the water':hp.n==='propeller'?'Propeller struck the water':'Nosed into the water');return;}}
+    const h=waveHeight(_pw.x,_pw.z,t);if(h>_pw.y+0.05&&Vg>6){crash(hp.n==='wingtip'?'Wingtip caught the water':hp.n==='propeller'?'Propeller struck the water':'Nosed into the water');return;}}
 
   const wasAir=!st.onWater;
   st.onWater=wetPts>0;
   if(st.onWater){st.waterT+=dt;st.airT=0;}else{st.airT+=dt;st.waterT=0;}
-  if(st.onWater&&wasAir&&st.airTLast>1.5){
-    st.touchVS=st.vel.y;st.lastTouch={x:st.pos.x,z:st.pos.z,vs:st.vel.y,ias:V,time:st.time,pitch:st.pitch,bank:st.bank};
+  if(!st.onWater&&!wasAir)st.liftoff={x:st.pos.x,z:st.pos.z,time:st.time};
+  if(!st.onWater&&!st.flying&&st.airT>TAKEOFF_CONFIRM_S){
+    st.flying=true;
+    const lift=st.liftoff||{x:st.pos.x,z:st.pos.z,time:st.time};
+    events.push({type:'takeoff',x:lift.x,z:lift.z,time:lift.time,ias:V,gs:Math.hypot(st.vel.x,st.vel.z)});
+  }
+  if(st.onWater&&wasAir&&st.airTLast>TAKEOFF_CONFIRM_S){
+    st.flying=false;
+    st.touchVS=st.vel.y;st.lastTouch={x:st.pos.x,z:st.pos.z,vs:st.vel.y,ias:V,gs:Math.hypot(st.vel.x,st.vel.z),time:st.time,pitch:st.pitch,bank:st.bank};
     events.push({type:'touchdown',...st.lastTouch});
     sfx.splash(Math.min(1,-st.vel.y/3+0.3));
     if(st.vel.y<-4.2){crash('Hard landing — '+Math.round(-st.vel.y*196.85)+' ft/min');return;}
-    if(st.pitch<-5*D2R&&V>18){crash('Floats dug in — nose-down touchdown');return;}
+    if(st.pitch<-5*D2R&&Vg>18){crash('Floats dug in — nose-down touchdown');return;}
     for(let k=0;k<40;k++){const a=Math.random()*6.28;spray.emit(st.pos.x+Math.cos(a)*2,0.2,st.pos.z+Math.sin(a)*2,Math.cos(a)*3+st.vel.x*0.3,2+Math.random()*3,Math.sin(a)*3+st.vel.z*0.3,0.8,3,1.2,0.95,0.97,1,0.5,9.8,0.8);}
   }
   if(!st.onWater&&st.airT>0.02)st.airTLast=st.airT;
@@ -146,12 +216,12 @@ function physicsStep(dt){
   w.x+=dpx*dt;w.y+=dpy*dt;w.z+=dpz*dt;
   const wl=w.length();if(wl>1e-6){_ax.copy(w).divideScalar(wl);_dq.setFromAxisAngle(_ax,wl*dt);q.multiply(_dq).normalize();}
   // linear
-  const acc=_tmp.copy(F).divideScalar(PHY.mass);
+  const acc=_tmp.copy(F).divideScalar(mass);
   st.g=(acc.dot(_u)+9.81*_u.y)/9.81;st.ay+=(acc.y-st.ay)*Math.min(1,dt*20);
   st.vel.addScaledVector(acc,dt);
   st.pos.addScaledVector(st.vel,dt);
   if(st.pos.y>9000){st.pos.y=9000;st.vel.y=Math.min(0,st.vel.y);}
   // derived
-  st.ias=V;st.vs=st.vel.y;st.bank=bankR;st.pitch=Math.asin(clamp(_f.y,-1,1));
+  st.ias=V;st.gs=Math.hypot(st.vel.x,st.vel.z);st.vs=st.vel.y;st.bank=bankR;st.pitch=Math.asin(clamp(_f.y,-1,1));
   st.heading=(Math.atan2(_f.x,-_f.z)/D2R+360)%360;
 }

@@ -17,7 +17,7 @@ function makeWaterGeometry(R,n){
 }
 const reflRT=POST?new THREE.WebGLRenderTarget(512,512,{type:THREE.HalfFloatType,minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,generateMipmaps:false}):null;
 const waterUniforms={
-  uTime:{value:0},uSwell:{value:SWELLS.map(s=>new THREE.Vector4(s[0],s[1],s[2],s[3]))},
+  uTime:{value:0},uSwell:{value:SWELLS.map(s=>new THREE.Vector4(s[0],s[1],s[2],s[3]))},uSwellScale:{value:1},
   uSunDir:{value:SUN_DIR},uSunCol:{value:SUN_COL},tNoise:U.tNoise,uCloudT:U.uTime,
   tNormal:{value:TT.waterN},tHeight:{value:HM.tex},uHM:{value:new THREE.Vector4(0,0,1,1)},
   tRefl:{value:reflRT?reflRT.texture:null},uReflOn:{value:POST?1:0},uTexMat:{value:new THREE.Matrix4()}
@@ -26,12 +26,13 @@ const waterMat=new THREE.ShaderMaterial({
   uniforms:waterUniforms,transparent:true,depthWrite:true,
   vertexShader:`#include <common>
 #include <logdepthbuf_pars_vertex>
-uniform float uTime; uniform vec4 uSwell[4]; varying vec3 vWorld; varying float vSw;
+uniform float uTime; uniform vec4 uSwell[4]; uniform float uSwellScale; varying vec3 vWorld; varying float vSw;
 void main(){
   vec4 wp=modelMatrix*vec4(position,1.0);
   float fade=1.0-smoothstep(1500.0,4000.0,length(wp.xz-cameraPosition.xz));
   float h=0.0;
   for(int i=0;i<4;i++){vec4 s=uSwell[i];h+=s.w*sin(s.z*dot(s.xy,wp.xz)-sqrt(9.81*s.z)*uTime+float(i)*1.7);}
+  h*=uSwellScale; // sim.env.sea.swellScale, the same factor waveHeight() uses
   wp.y+=h*fade; vWorld=wp.xyz; vSw=h;
   gl_Position=projectionMatrix*viewMatrix*wp;
 #include <logdepthbuf_vertex>
@@ -44,7 +45,7 @@ vec3 skyBaseW(vec3 d){float y=max(d.y,0.0);vec3 mid=vec3(0.15,0.32,0.66),zen=vec
   vec3 c=mix(FOG_HOR,mid,pow(y,0.5));c=mix(c,zen,smoothstep(0.3,1.0,y));float s=max(dot(d,uSunDir),0.0);
   c=mix(c,FOG_SUNC,pow(1.0-y,6.0)*pow(s,5.0)*0.55);c+=uSunCol*(pow(s,10.0)*0.20);return c;}
 #include <logdepthbuf_pars_fragment>
-uniform float uTime; uniform vec4 uSwell[4]; uniform sampler2D tNormal; uniform sampler2D tHeight; uniform vec4 uHM;
+uniform float uTime; uniform vec4 uSwell[4]; uniform float uSwellScale; uniform sampler2D tNormal; uniform sampler2D tHeight; uniform vec4 uHM;
 uniform sampler2D tRefl; uniform float uReflOn; uniform mat4 uTexMat;
 varying vec3 vWorld; varying float vSw;
 void main(){
@@ -52,6 +53,7 @@ void main(){
   vec2 p=vWorld.xz; vec3 toC=cameraPosition-vWorld; float dist=length(toC); vec3 V=toC/dist;
   vec2 g=vec2(0.0);float sf=1.0-smoothstep(1500.0,4000.0,dist);
   for(int i=0;i<4;i++){vec4 s=uSwell[i];g+=s.w*s.z*cos(s.z*dot(s.xy,p)-sqrt(9.81*s.z)*uTime+float(i)*1.7)*s.xy*sf;}
+  g*=uSwellScale;
   vec2 n1=texture2D(tNormal,p/19.0+vec2(uTime*0.021,uTime*0.009)).xy*2.0-1.0;
   vec2 n2=texture2D(tNormal,p/7.3+vec2(-uTime*0.030,uTime*0.026)).xy*2.0-1.0;
   vec2 n3=texture2D(tNormal,p/57.0+vec2(uTime*0.006,-uTime*0.011)).xy*2.0-1.0;

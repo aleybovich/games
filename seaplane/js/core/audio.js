@@ -17,7 +17,9 @@ const sfx=(()=>{let ac=null,master,eng,eng2,engF,engG,wind,windF,windG,wat,watG,
     eng.start();eng2.start();ns.start();ns2.start();horn.start();}
   function update(){if(!ac)return;const t=ac.currentTime;const r=st.rpm;
     const f=34+r*118;eng.frequency.setTargetAtTime(f,t,0.05);eng2.frequency.setTargetAtTime(f*0.5,t,0.05);
-    engF.frequency.setTargetAtTime(260+r*1500,t,0.08);engG.gain.setTargetAtTime(st.crashed?0:(0.05+r*0.17)*(mode==='fly'?1:0.35),t,0.1);
+    engF.frequency.setTargetAtTime(260+r*1500,t,0.08);
+    const turning=Math.min(1,r/0.12); // below idle rpm the engine is stopped or winding down: fade it out
+    engG.gain.setTargetAtTime(st.crashed?0:(0.05+r*0.17)*turning*(mode==='fly'?1:0.35),t,0.1);
     const v=st.ias;windG.gain.setTargetAtTime(Math.min(0.5,(v/70)**2*0.45),t,0.2);windF.frequency.setTargetAtTime(400+v*14,t,0.2);
     const gs=Math.hypot(st.vel.x,st.vel.z);watG.gain.setTargetAtTime(st.onWater&&!st.crashed?Math.min(0.35,gs/30*0.35):0,t,0.08);
     hornG.gain.setTargetAtTime(st.stall&&!st.onWater&&!st.crashed&&mode==='fly'?0.06:0,t,0.03);}
