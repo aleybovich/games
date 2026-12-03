@@ -107,20 +107,30 @@ set of **environment and aircraft values** that features are allowed to write, e
 **events**, and hosts a **service registry** so features can cooperate without imports.
 
 ### 4.1 Values the core reads (features write)
-- `sim.env.wind`: a sampler `(x, y, z, timeS, out) -> out` giving wind velocity in m/s
-  (world axes, y up). Default: zero wind.
+Exact fields, defaults and units: `docs/ARCHITECTURE.md` section 4.4 and 4.5.
+- `sim.env.wind`: a sampler `(x, y, z, timeS, out) -> out` giving the velocity of the air in m/s
+  (world axes: +x east, +y up, -z north; the direction the wind blows *to*). Default: zero wind.
 - `sim.env.sea`: `{ swellScale, chop, whitecaps, windDirX, windDirZ }` driving wave height
   (physics and shader agree) and water shading.
-- `sim.env.sky`: sun direction and colour, sky and horizon colours, cloud cover,
-  ambient level, `daylight` 0..1.
+- `sim.env.sky`: `sunDir`, `sunColor`, `sunLightColor`, `sunLightIntensity`, `zenithColor`,
+  `midColor`, `horizonColor`, `sunHazeColor`, `cloudCover`, `ambient`, `ambientSkyColor`,
+  `ambientGroundColor`, `daylight` 0..1. Colours are linear `{ r, g, b }`.
 - `sim.env.fog`: `{ density, heightFalloff, color }`.
-- `sim.aircraft`: `{ emptyMassKg, payloadKg, fuelKg, fuelCapacityKg, engine: { running, powerScale } }`.
+- `sim.aircraft`: `{ emptyMassKg, payloadKg, fuelKg, fuelCapacityKg, engine: { running, powerScale } }`
+  plus `totalMassKg()` and `thrustScale()`.
   Physics uses total mass and scales thrust by `engine.running ? powerScale : 0`.
 
+Wired into the core so far: `wind`, `sea.swellScale`, all of `sim.aircraft`. The rest of
+`sea`, `sky` and `fog` are defined with today's values but not yet read by the renderer
+(phase 0 item 3, rendering half).
+
 ### 4.2 Events
-Core emits: `frame(dt)`, `physics(dt)`, `task:start`, `task:end`, `task:complete`,
-`task:fail`, `takeoff`, `touchdown(info)`, `crash(info)`, `reset`, `chunk:add(rec)`,
-`chunk:remove(rec)`, `menu:open`, `menu:close`.
+`sim.on(name, fn)` returns an unsubscribe function; `sim.off`, `sim.emit`. Payloads are in
+`docs/ARCHITECTURE.md` section 5.
+Core emits: `frame(dt)`, `physics(dt)`, `render(dt)`, `task:start`, `task:end`,
+`task:complete`, `task:fail`, `takeoff(info)`, `touchdown(info)`, `crash(info)`, `reset(info)`,
+`chunk:add(rec)`, `chunk:remove(rec)`, `menu:open`, `menu:close`, `tasks:changed`,
+`service:added`, `features:ready`.
 Features may emit their own, namespaced: `landing:graded`, `cabin:discovered`,
 `job:accepted`, `job:done`, `wind:changed`, `time:changed`, `weather:changed`.
 
@@ -137,12 +147,27 @@ Callers must handle `null`.
 | `career` | career | `cabins()` discovered list; `nearestCabin(pos)`; `money()`; `earn(amount, reason)`; `spend(amount, reason)` → boolean |
 
 ### 4.4 UI extension points
-- `sim.ui.addSetting({ id, label, options, default, onChange })` → a segmented control in the menu, persisted.
-- `sim.ui.addHudWidget({ id, slot, element })` with a few fixed slots that are safe on phones.
-- `sim.ui.addMenuSection({ id, title, render })` for larger panels (job board, logbook).
-- `sim.ui.toast`, `sim.ui.banner` (short-lived centre message), `sim.ui.action(label, fn)`.
-- `sim.map.addLayer(drawFn)` to draw on the nav map with a world-to-map projector.
-- `sim.registerTask(def)` as today.
+Signatures and layout budgets: `docs/ARCHITECTURE.md` sections 4.8, 4.9 and 6.
+- `sim.ui.addSetting({ id, label, options, default, onChange, storeKey })` → a segmented control
+  in the menu's Settings tab, persisted. Returns `{ get(), set(value), element }`.
+- `sim.ui.addHudWidget({ id, slot, element })` with the slots `left`, `top-center` and
+  `bottom-left`, which are safe on phones. Returns `{ element, remove() }`.
+- `sim.ui.addMenuSection({ id, title, render })` for larger panels (job board, logbook): each
+  gets its own menu tab. Returns `{ element, refresh(), select(), setTitle(), remove() }`.
+- `sim.ui.toast(text)`, `sim.ui.banner(title, { text, kind, seconds })` (short-lived centre
+  message), `sim.ui.action(label, fn, owner)` (the shared action button; one action per owner).
+- `sim.map.addLayer(draw(g, view))` to draw on the nav map; `view.project(x, z)` is the
+  world-to-map projector. Returns a remove function.
+- `sim.registerTask(def)` as today; `sim.startTask(id)`, `sim.tasks`, `sim.plane`, `sim.mode()`.
+
+### 4.5 World and debug
+- `sim.world`: the task helpers (`heightAt`, `waveAt`, `findWater`, `addBuoy`, `addDock`,
+  `track`, ...) plus `scene`, `add(object)`, `prepObj`, `chunkSize`, `home`, `cabins()` and
+  the async `cabinInChunk(cx, cz)` (deterministic, independent of level of detail).
+  **Known gap:** the current cabin placement rule finds no sites on this coastline, so the
+  world has no cabins yet; section 1.2 needs a new rule in `findCabin()` (`js/core/chunks.js`).
+- `sim.debug`: `advance(seconds)` (fixed-step, no rendering), `reset`, `snapshot`, `setPilot`,
+  `setControls`, `setTaskSeed`, `renderFrames`, used by the test harness.
 
 ## 5. Phases
 
