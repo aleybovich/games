@@ -1,0 +1,180 @@
+// Test harness: runs the real game in headless Chromium and drives it through
+// `window.SeaplaneSim` (see docs/ARCHITECTURE.md, "Testing").
+//
+//   const game = await launchGame();          // boots to the menu, sim frozen
+//   await game.startTask('free', { seed: 1 });
+//   await game.advance(20);                   // 20 simulated seconds, no rendering
+//   const s = await game.snapshot();
+//   game.assertNoErrors();
+//   await game.close();
+//
+// Headless Chromium renders with software GL (about one frame per second), so the
+// harness freezes the real-time loop after boot and tests fast-forward the
+// simulation with `advance()`. Rendering is switched on only for screenshots.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { installRoutes, GAME_URL } from './routes.mjs';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+
+export const SIZES = {
+  desktop: { width: 1100, height: 620 },
+  phone: { width: 844, height: 390 },
+};
+
+const BOOT_TIMEOUT_MS = 180000;
+// Fast graphics and no sound; touch-stick steering so a touch context does not wait for tilt sensors.
+const DEFAULT_STORAGE = { 'ff.q': '"low"', 'ff.snd': 'false' };
+const TOUCH_STORAGE = { 'ff.ctl': '"stick"' };
+
+/**
+ * Launches a browser, opens the game and (by default) waits until the menu is up.
+ * Options:
+ *   size       'desktop' | 'phone' | { width, height }   (default 'desktop')
+ *   storage    extra localStorage entries, raw strings, set before the game loads
+ *              (only when the key is not there yet, so reloads keep what the game saved)
+ *   touch      emulate a touch device (default false)
+ *   boot       wait for the menu and freeze the sim (default true)
+ *   serviceWorkers  'block' (default) or 'allow'
+ */
+export async function launchGame(options = {}) {
+  const game = new Game(options);
+  await game.open();
+  if (options.boot !== false) await game.boot();
+  return game;
+}
+
+export class Game {
+  constructor(options = {}) {
+    this.options = options;
+    this.errors = [];
+    this.net = { offline: false };
+    this.browser = null;
+    this.context = null;
+    this.page = null;
+  }
+
+  async open() {
+    const viewport = resolveSize(this.options.size || 'desktop');
+    this.browser = await chromium.launch();
+    this.context = await this.browser.newContext({
+      viewport,
+      hasTouch: !!this.options.touch,
+      serviceWorkers: this.options.serviceWorkers || 'block',
+    });
+    await installRoutes(this.context, this.net);
+    const storage = { ...DEFAULT_STORAGE, ...(this.options.touch ? TOUCH_STORAGE : {}), ...(this.options.storage || {}) };
+    await this.context.addInitScript(entries => {
+      for (const [key, value] of Object.entries(entries)) {
+        if (localStorage.getItem(key) === null) localStorage.setItem(key, value);
+      }
+    }, storage);
+    this.page = await this.context.newPage();
+    this.watchErrors(this.page);
+  }
+
+  watchErrors(page) {
+    page.on('console', msg => {
+      if (msg.type() === 'error') this.errors.push(msg.text());
+    });
+    page.on('pageerror', err => this.errors.push(`pageerror: ${err.message}`));
+  }
+
+  /** Loads the game and waits for the menu. Freezes the real-time loop unless `realtime` is set. */
+  async boot({ realtime = false } = {}) {
+    await this.page.goto(GAME_URL, { waitUntil: 'load', timeout: BOOT_TIMEOUT_MS });
+    await this.waitForMenu();
+    if (!realtime) await this.freeze(true);
+  }
+
+  async reload({ realtime = false } = {}) {
+    await this.page.reload({ waitUntil: 'load', timeout: BOOT_TIMEOUT_MS });
+    await this.waitForMenu();
+    if (!realtime) await this.freeze(true);
+  }
+
+  async waitForMenu() {
+    await this.page.waitForFunction(
+      () => document.getElementById('loading').hidden
+        && window.SeaplaneSim && (!window.SeaplaneSim.features || window.SeaplaneSim.features.ready),
+      null,
+      { timeout: BOOT_TIMEOUT_MS },
+    );
+  }
+
+  /** Stops (or restarts) the real-time loop: no physics from real frames and no rendering. */
+  freeze(on = true) {
+    return this.page.evaluate(frozen => {
+      const debug = window.SeaplaneSim.debug;
+      debug.setRealtime(!frozen);
+      debug.setRendering(!frozen);
+    }, on);
+  }
+
+  /** Starts a mission as the Start button would, optionally with a fixed random seed. Returns a snapshot. */
+  startTask(id, { seed = null } = {}) {
+    return this.page.evaluate(async ([taskId, taskSeed]) => {
+      const sim = window.SeaplaneSim;
+      sim.debug.setTaskSeed(taskSeed);
+      await sim.startTask(taskId);
+      return sim.debug.snapshot();
+    }, [id, seed]);
+  }
+
+  /** Fast-forwards the simulation; returns `{ frames, mode }`. */
+  advance(seconds) {
+    return this.page.evaluate(s => window.SeaplaneSim.debug.advance(s), seconds);
+  }
+
+  snapshot() {
+    return this.page.evaluate(() => window.SeaplaneSim.debug.snapshot());
+  }
+
+  /** Runs a function in the page. `sim` is available there as `window.SeaplaneSim`. */
+  evaluate(fn, arg) {
+    return this.page.evaluate(fn, arg);
+  }
+
+  async setSize(size) {
+    // starting a task on a touch device goes fullscreen, and a fullscreen window cannot be resized
+    await this.page.evaluate(() => (document.fullscreenElement ? document.exitFullscreen() : null));
+    await this.page.setViewportSize(resolveSize(size));
+  }
+
+  /**
+   * Renders the current state and saves a PNG. Rendering is switched on for a few
+   * frames (so terrain can stream in and the HUD refreshes) and off again.
+   */
+  async screenshot(file, { frames = 3 } = {}) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    await this.page.evaluate(n => window.SeaplaneSim.debug.renderFrames(n), frames);
+    await this.page.screenshot({ path: file });
+    return file;
+  }
+
+  /** Fails when the page logged console errors or threw since the last clearErrors(). */
+  assertNoErrors() {
+    assert.deepEqual(this.errors, [], 'the page logged errors');
+  }
+
+  /** Forgets the errors seen so far (after a test that provokes one on purpose); returns them. */
+  clearErrors() {
+    return this.errors.splice(0);
+  }
+
+  async close() {
+    if (this.browser) await this.browser.close();
+    this.browser = null;
+  }
+}
+
+function resolveSize(size) {
+  if (typeof size === 'string') {
+    assert.ok(SIZES[size], `unknown size "${size}"`);
+    return SIZES[size];
+  }
+  return size;
+}
