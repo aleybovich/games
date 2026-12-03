@@ -1,0 +1,28 @@
+'use strict';
+/* js/core/audio.js: Engine, wind, water and stall-horn sound. */
+/* ------------------------------- audio -------------------------------- */
+const sfx=(()=>{let ac=null,master,eng,eng2,engF,engG,wind,windF,windG,wat,watG,horn,hornG,noiseBuf;
+  function init(){if(ac)return;try{ac=new (window.AudioContext||window.webkitAudioContext)();}catch(e){return;}
+    master=ac.createGain();master.gain.value=settings.sound?0.7:0;master.connect(ac.destination);
+    noiseBuf=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate);const d=noiseBuf.getChannelData(0);let b=0;for(let i=0;i<d.length;i++){const w=Math.random()*2-1;b=0.97*b+0.03*w;d[i]=w*0.5+b*2;}
+    eng=ac.createOscillator();eng.type='sawtooth';eng2=ac.createOscillator();eng2.type='square';
+    engF=ac.createBiquadFilter();engF.type='lowpass';engF.frequency.value=500;engF.Q.value=2;engG=ac.createGain();engG.gain.value=0;
+    const g2=ac.createGain();g2.gain.value=0.35;eng.connect(engF);eng2.connect(g2);g2.connect(engF);engF.connect(engG);engG.connect(master);
+    const ns=ac.createBufferSource();ns.buffer=noiseBuf;ns.loop=true;
+    windF=ac.createBiquadFilter();windF.type='bandpass';windF.frequency.value=700;windF.Q.value=0.6;windG=ac.createGain();windG.gain.value=0;
+    ns.connect(windF);windF.connect(windG);windG.connect(master);
+    const ns2=ac.createBufferSource();ns2.buffer=noiseBuf;ns2.loop=true;ns2.playbackRate.value=0.7;
+    const wf=ac.createBiquadFilter();wf.type='highpass';wf.frequency.value=900;watG=ac.createGain();watG.gain.value=0;ns2.connect(wf);wf.connect(watG);watG.connect(master);
+    horn=ac.createOscillator();horn.type='square';horn.frequency.value=430;hornG=ac.createGain();hornG.gain.value=0;const hf=ac.createBiquadFilter();hf.type='lowpass';hf.frequency.value=1500;horn.connect(hf);hf.connect(hornG);hornG.connect(master);
+    eng.start();eng2.start();ns.start();ns2.start();horn.start();}
+  function update(){if(!ac)return;const t=ac.currentTime;const r=st.rpm;
+    const f=34+r*118;eng.frequency.setTargetAtTime(f,t,0.05);eng2.frequency.setTargetAtTime(f*0.5,t,0.05);
+    engF.frequency.setTargetAtTime(260+r*1500,t,0.08);engG.gain.setTargetAtTime(st.crashed?0:(0.05+r*0.17)*(mode==='fly'?1:0.35),t,0.1);
+    const v=st.ias;windG.gain.setTargetAtTime(Math.min(0.5,(v/70)**2*0.45),t,0.2);windF.frequency.setTargetAtTime(400+v*14,t,0.2);
+    const gs=Math.hypot(st.vel.x,st.vel.z);watG.gain.setTargetAtTime(st.onWater&&!st.crashed?Math.min(0.35,gs/30*0.35):0,t,0.08);
+    hornG.gain.setTargetAtTime(st.stall&&!st.onWater&&!st.crashed&&mode==='fly'?0.06:0,t,0.03);}
+  function splash(s){if(!ac)return;const src=ac.createBufferSource();src.buffer=noiseBuf;const g=ac.createGain();const f=ac.createBiquadFilter();f.type='lowpass';f.frequency.value=1800;
+    g.gain.setValueAtTime(0.5*s,ac.currentTime);g.gain.exponentialRampToValueAtTime(0.001,ac.currentTime+1.2);src.connect(f);f.connect(g);g.connect(master);src.start();src.stop(ac.currentTime+1.3);}
+  function setOn(on){if(master)master.gain.setTargetAtTime(on?0.7:0,ac.currentTime,0.05);}
+  function resume(){if(ac&&ac.state==='suspended')ac.resume();}
+  return {init,update,splash,setOn,resume};})();
