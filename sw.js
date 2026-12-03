@@ -2,7 +2,7 @@
    Each game folder also has its own sw.js; both can run side by side.
    When you add a game: add its files to GAMES_FILES and bump VERSION. */
 const PREFIX = 'games-hub-';
-const VERSION = PREFIX + 'v1';
+const VERSION = PREFIX + 'v2';
 const HUB = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png', './icons/apple-touch-icon.png'];
 const GAMES_FILES = [
   './seaplane/', './seaplane/index.html', './seaplane/manifest.webmanifest', './seaplane/cover.jpg', './seaplane/cover-640.jpg',

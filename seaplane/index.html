@@ -40,7 +40,7 @@ canvas#gl{position:fixed;inset:0;width:100%;height:100%;display:block}
 .tl,.tr,.tc{position:absolute;top:calc(10px + env(safe-area-inset-top,0px))}
 .tl{left:calc(12px + env(safe-area-inset-left,0px));display:flex;gap:8px}
 .tr{right:calc(12px + env(safe-area-inset-right,0px));display:flex;gap:8px;align-items:flex-start}
-.tc{left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;max-width:min(560px,60vw)}
+.tc{z-index:4;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;max-width:min(560px,60vw)}
 .inst{background:var(--glass);border:1px solid var(--line);border-radius:6px;padding:4px 10px 5px;min-width:74px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
 .inst .lbl{font:600 11px/1 var(--f-num);letter-spacing:.14em;color:var(--ink-dim);text-transform:uppercase}
 .inst .val{font:600 30px/1.05 var(--f-num);font-variant-numeric:tabular-nums;letter-spacing:.01em}
@@ -54,9 +54,9 @@ canvas#gl{position:fixed;inset:0;width:100%;height:100%;display:block}
 .obj .s{font:500 15px/1.3 var(--f-text);margin-top:4px;text-wrap:balance}
 .obj .bar{height:3px;background:rgba(255,255,255,.12);border-radius:2px;margin-top:6px;overflow:hidden}
 .obj .bar b{display:block;height:100%;width:0;background:var(--sel);transition:width .2s}
-.warn{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);font:700 28px/1 var(--f-num);letter-spacing:.2em;color:var(--caution);text-shadow:0 0 12px rgba(0,0,0,.6);padding:4px 14px;border:2px solid currentColor;border-radius:4px;background:rgba(0,0,0,.28)}
+.warn{z-index:4;position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);font:700 28px/1 var(--f-num);letter-spacing:.2em;color:var(--caution);text-shadow:0 0 12px rgba(0,0,0,.6);padding:4px 14px;border:2px solid currentColor;border-radius:4px;background:rgba(0,0,0,.28)}
 .warn.red{color:var(--warn)}
-.toast{position:absolute;left:50%;bottom:calc(24% + env(safe-area-inset-bottom,0px));transform:translateX(-50%);font:600 18px/1.2 var(--f-num);letter-spacing:.06em;background:var(--glass-strong);border:1px solid var(--line);border-radius:6px;padding:6px 14px;opacity:0;transition:opacity .35s;white-space:nowrap}
+.toast{z-index:4;position:absolute;left:50%;bottom:calc(24% + env(safe-area-inset-bottom,0px));transform:translateX(-50%);font:600 18px/1.2 var(--f-num);letter-spacing:.06em;background:var(--glass-strong);border:1px solid var(--line);border-radius:6px;padding:6px 14px;opacity:0;transition:opacity .35s;white-space:nowrap}
 .toast.on{opacity:1}
 .btn{pointer-events:auto;cursor:pointer;background:var(--glass);border:1px solid var(--line);color:var(--ink);border-radius:8px;font:600 13px/1 var(--f-num);letter-spacing:.12em;text-transform:uppercase;padding:9px 11px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);touch-action:none}
 .btn:focus-visible{outline:2px solid var(--sel);outline-offset:2px}
@@ -99,13 +99,17 @@ canvas#gl{position:fixed;inset:0;width:100%;height:100%;display:block}
 .horizon:before,.horizon:after{content:"";position:absolute;top:0;width:16px;height:2px;background:var(--ink)}
 .horizon:before{left:-6px}.horizon:after{right:-6px}
 
-/* nav panel: moving map on glass. Touches fall through to the flight stick; only its buttons take input */
+/* nav panel: moving map on glass. Drag the title bar to move it; touches on the map itself fall through to the flight stick */
 .btn[aria-pressed="true"]{border-color:rgba(111,224,255,.6);color:var(--sel)}
 .nav{position:absolute;z-index:3;right:calc(12px + env(safe-area-inset-right,0px));top:calc(54px + env(safe-area-inset-top,0px));pointer-events:none;display:flex;flex-direction:column;gap:5px;padding:6px;
   background:var(--glass);border:1px solid var(--line);border-radius:10px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:0 6px 22px rgba(0,0,0,.28);--ms:clamp(140px,27vh,210px)}
 .nav.lg{--ms:clamp(170px,min(calc(100vh - 205px),42vw),520px)}
-.nav-h{display:flex;align-items:center;gap:5px;padding:0 1px 0 3px}
-.nav-h .lbl{font:600 11px/1 var(--f-num);letter-spacing:.16em;text-transform:uppercase;color:var(--ink-dim);margin-right:auto}
+.nav-h{display:flex;align-items:center;gap:5px;padding:0 1px 0 3px;pointer-events:auto;cursor:grab;touch-action:none}
+.nav.drag{box-shadow:0 10px 30px rgba(0,0,0,.45);border-color:rgba(111,224,255,.5)}
+.nav.drag .nav-h{cursor:grabbing}
+.nav-h .lbl{display:flex;align-items:center;gap:6px;font:600 11px/1 var(--f-num);letter-spacing:.16em;text-transform:uppercase;color:var(--ink-dim);margin-right:auto}
+.nav-h .lbl b{font-weight:600}
+.nav-h .grip{width:10px;height:14px;opacity:.75;background:radial-gradient(circle,currentColor 1.1px,transparent 1.5px) 0 0/5px 5px}
 .nav-h button{pointer-events:auto;cursor:pointer;width:26px;height:22px;padding:0;display:grid;place-items:center;border:1px solid var(--line);border-radius:5px;background:rgba(255,255,255,.05);color:var(--ink);font:600 16px/1 var(--f-num);touch-action:none}
 .nav-h button:active{background:rgba(111,224,255,.22)}
 .nav-h button:focus-visible{outline:2px solid var(--sel);outline-offset:1px}
@@ -114,7 +118,7 @@ canvas#gl{position:fixed;inset:0;width:100%;height:100%;display:block}
 .nav-m canvas{display:block;width:100%;height:100%}
 /* on tall screens the enlarged map drops below the objective box instead of covering it */
 @media (min-height:560px){.nav.lg{top:calc(126px + env(safe-area-inset-top,0px));--ms:clamp(170px,min(calc(100vh - 276px),42vw),520px)}}
-@media (pointer:coarse){.nav-h button{width:32px;height:28px}}
+@media (pointer:coarse){.nav-h button{width:30px;height:28px}.nav-h .lbl b{display:none}.nav{--ms:clamp(150px,27vh,210px)}}
 @media (orientation:landscape){.hud.map-on .tc{max-width:min(560px,calc(100vw - 400px))}}
 @media (orientation:portrait) and (pointer:coarse){.nav{top:calc(104px + env(safe-area-inset-top,0px));--ms:120px}}
 
@@ -191,9 +195,10 @@ kbd{font:600 12px/1 var(--f-num);border:1px solid var(--line);border-bottom-widt
     <button class="btn" id="b-menu" aria-label="Pause and open menu">Menu</button>
   </div>
   <div class="nav" id="nav">
-    <div class="nav-h"><span class="lbl">Nav</span>
+    <div class="nav-h" id="nav-h" aria-label="Map title bar: drag to move the map, double-tap to put it back"><span class="lbl"><i class="grip"></i><b>Nav</b></span>
       <button id="nav-out" aria-label="Zoom map out">&minus;</button><button id="nav-in" aria-label="Zoom map in">+</button>
-      <button id="nav-big" aria-label="Enlarge or shrink the map"><svg viewBox="0 0 12 12"><path d="M7.5 1.5h3v3M10.5 1.5 7 5M4.5 10.5h-3v-3M1.5 10.5 5 7"/></svg></button></div>
+      <button id="nav-big" aria-label="Enlarge or shrink the map"><svg viewBox="0 0 12 12"><path d="M7.5 1.5h3v3M10.5 1.5 7 5M4.5 10.5h-3v-3M1.5 10.5 5 7"/></svg></button>
+      <button id="nav-x" aria-label="Hide the map"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button></div>
     <div class="nav-m"><canvas id="nav-c"></canvas></div>
   </div>
   <div class="horizon" id="hz" hidden></div>
@@ -2001,14 +2006,14 @@ function renderHelp(){const h=$('help');const c=settings.control;
   h.innerHTML=c==='keys'?'<b>Keyboard.</b> <kbd>↑</kbd><kbd>↓</kbd> pitch, <kbd>←</kbd><kbd>→</kbd> roll and water steering, <kbd>A</kbd><kbd>D</kbd> rudder, <kbd>W</kbd><kbd>S</kbd> throttle, <kbd>F</kbd> flaps, <kbd>C</kbd> camera, <kbd>M</kbd> map (<kbd>-</kbd><kbd>=</kbd> zoom), <kbd>Space</kbd> action, <kbd>Esc</kbd> menu.'
   :c==='tilt'?'<b>Phone tilt.</b> Hold the phone sideways like a yoke. Tilt it like a steering wheel to bank and steer on the water; tip the top edge away to lower the nose, toward you to raise it. Drag the power lever on the left. Tap <b>Level</b> to re-centre. If your browser blocks motion sensors the touch stick takes over.'
   :'<b>Touch stick.</b> Drag anywhere on the right half of the screen: left and right bank and steer, down raises the nose, up lowers it. Power lever on the left, flaps bottom right.';
-  if(c!=='keys')h.innerHTML+=' <b>Map</b> (top right) shows or hides the moving map; the magenta diamond is where you are headed.';
+  if(c!=='keys')h.innerHTML+=' <b>Map</b> (top right) shows or hides the moving map; drag its title bar to move it. The magenta diamond is where you are headed.';
   h.innerHTML+=' <br><b>Flaps</b> make the wing curve more, so it lifts more at low speed and adds drag. Use 15° for take-off, 30° to land, 0° to cruise. New to this? Start with <b>Landing school</b>. <br><b>Flying tip.</b> Flaps 15 for take-off, full power, ease back at 55 kt. Land at 60 kt with flaps 30 and a slight nose-up attitude.';}
 segInit('seg-ctl','control',()=>renderHelp());
 segInit('seg-q','quality',()=>{showToast('Restarting with new graphics…');setTimeout(()=>location.reload(),350);});
 segInit('seg-snd','sound',v=>sfx.setOn(v));
 
 function openMenu(paused){mode='menu';$('menu').hidden=false;$('hud').hidden=true;$('b-resume').hidden=!running;$('b-go').textContent=running?'Start mission':'Start engine';renderMissions();renderHelp();}
-function resume(){$('menu').hidden=true;$('hud').hidden=false;mode='fly';sfx.resume();}
+function resume(){$('menu').hidden=true;$('hud').hidden=false;mode='fly';sfx.resume();placeNav();}
 async function go(){
   sfx.init();sfx.resume();
   tilt.on=false;$('b-cal').hidden=true;$('stickzone').hidden=true;
@@ -2088,7 +2093,7 @@ function updateHUD(dt){
       const s=Math.min((W/2-m)/Math.abs(vx||1e-6),(Hh/2-m)/Math.abs(vy||1e-6));sx=W/2+vx*s;sy=Hh/2+vy*s;H.mk.style.setProperty('--a',(Math.atan2(vy,vx)/D2R+90)+'deg');}
     H.mk.hidden=false;H.mk.classList.toggle('edge',edge);H.mk.style.transform=`translate(${sx}px,${sy}px) translate(-50%,-50%)`;H.mkk.textContent=H.dist.textContent;
   } else {H.brg.hidden=true;H.mk.hidden=true;}
-  if(MAP.on)drawMap();
+  if(MAP.on){if(MAP.pos&&MAP.vk!==innerWidth+'x'+innerHeight+(MAP.big?'L':''))placeNav();drawMap();}
 }
 
 /* ------------------------------ nav map ------------------------------- */
@@ -2101,11 +2106,26 @@ function onMapTile(d){const k=d.tx+','+d.tz;MAP.pending.delete(k);
 function mapTileReq(tx,tz){const k=tx+','+tz;if(MAP.tiles.has(k)||MAP.pending.has(k))return;
   if(worker){if(MAP.pending.size>=4)return;MAP.pending.set(k,1);worker.postMessage({map:1,tx,tz,T:MAP.T,R:MAP.R});}
   else if(!MAP.busy){MAP.busy=true;MAP.pending.clear();onMapTile({tx,tz,px:buildMapTile(tx,tz,MAP.T,MAP.R)});}}
-function setMap(on){MAP.on=!!on;lsSet('ff.map',MAP.on);$('nav').hidden=!MAP.on;$('b-map').setAttribute('aria-pressed',String(MAP.on));$('hud').classList.toggle('map-on',MAP.on);if(MAP.on)drawMap();}
+function setMap(on){MAP.on=!!on;lsSet('ff.map',MAP.on);$('nav').hidden=!MAP.on;$('b-map').setAttribute('aria-pressed',String(MAP.on));$('hud').classList.toggle('map-on',MAP.on);if(MAP.on){placeNav();drawMap();}}
 function zoomMap(d){const z=clamp(MAP.z+d,0,MAP.zooms.length-1);if(z===MAP.z)return;MAP.z=z;lsSet('ff.mapz',z);drawMap();}
 $('b-map').addEventListener('click',()=>setMap(!MAP.on));
 $('nav-out').addEventListener('click',()=>zoomMap(1));$('nav-in').addEventListener('click',()=>zoomMap(-1));
-$('nav-big').addEventListener('click',()=>{MAP.big=!MAP.big;$('nav').classList.toggle('lg',MAP.big);drawMap();});
+$('nav-big').addEventListener('click',()=>{MAP.big=!MAP.big;$('nav').classList.toggle('lg',MAP.big);placeNav();drawMap();});
+$('nav-x').addEventListener('click',()=>{setMap(false);showToast(isTouch?'Map hidden. Tap MAP to bring it back':'Map hidden. Press M to bring it back');});
+// The panel can be dragged by its title bar. Its place is stored as a fraction of the free space, so it survives rotation and resizing.
+MAP.pos=lsGet('ff.mappos',null);
+function placeNav(){const el=$('nav');if(!MAP.pos||typeof MAP.pos.fx!=='number'){el.style.left=el.style.top=el.style.right='';return;}
+  const r=el.getBoundingClientRect();if(!r.width)return;const m=6,fw=Math.max(0,innerWidth-r.width-2*m),fh=Math.max(0,innerHeight-r.height-2*m);
+  el.style.right='auto';el.style.left=(m+clamp(MAP.pos.fx,0,1)*fw)+'px';el.style.top=(m+clamp(MAP.pos.fy,0,1)*fh)+'px';MAP.vk=innerWidth+'x'+innerHeight+(MAP.big?'L':'');}
+{const el=$('nav'),bar=$('nav-h');let d=null,lastTap=0;
+  bar.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;const r=el.getBoundingClientRect();d={id:e.pointerId,ox:e.clientX-r.left,oy:e.clientY-r.top,moved:false,x0:e.clientX,y0:e.clientY};bar.setPointerCapture(e.pointerId);e.preventDefault();});
+  bar.addEventListener('pointermove',e=>{if(!d||e.pointerId!==d.id)return;if(!d.moved&&Math.hypot(e.clientX-d.x0,e.clientY-d.y0)<4)return;d.moved=true;el.classList.add('drag');
+    const r=el.getBoundingClientRect(),m=6,fw=Math.max(1,innerWidth-r.width-2*m),fh=Math.max(1,innerHeight-r.height-2*m);
+    MAP.pos={fx:clamp((e.clientX-d.ox-m)/fw,0,1),fy:clamp((e.clientY-d.oy-m)/fh,0,1)};placeNav();});
+  const end=e=>{if(!d||e.pointerId!==d.id)return;const moved=d.moved;d=null;el.classList.remove('drag');
+    if(moved){lsSet('ff.mappos',MAP.pos);return;}
+    const t=performance.now();if(t-lastTap<350){MAP.pos=null;lsSet('ff.mappos',null);placeNav();showToast('Map back in its corner');lastTap=0;}else lastTap=t;};
+  bar.addEventListener('pointerup',end);bar.addEventListener('pointercancel',end);}
 const MAP_COL={red:'#e8482c',yellow:'#f5c02e',white:'#f2f2ee'};
 function drawMap(){
   const cv=MAP.cv,g=MAP.g,cs=cv.clientWidth;if(!cs)return;
@@ -2160,7 +2180,7 @@ function resize(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);c
   if(composer){composer.setSize(w,h);fxaa.material.uniforms.resolution.value.set(1/(w*PIXEL_RATIO),1/(h*PIXEL_RATIO));}
   if(reflRT)reflRT.setSize(Math.round(w*PIXEL_RATIO*0.5),Math.round(h*PIXEL_RATIO*0.5));
   const sc=renderer.domElement.height/(2*Math.tan(camera.fov*D2R/2));[spray,foam,smoke,embers].forEach(p=>p.mat.uniforms.uScale.value=sc);}
-addEventListener('resize',resize);
+addEventListener('resize',resize);addEventListener('resize',()=>placeNav());
 let last=performance.now(),acc=0;const FIXED=1/120;
 function frame(now){
   requestAnimationFrame(frame);

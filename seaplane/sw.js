@@ -1,6 +1,6 @@
 /* Fjord Floatplane service worker: makes the sim installable and playable offline.
    Bump VERSION whenever you change index.html so phones pick up the new version. */
-const VERSION = 'fjord-v2';
+const VERSION = 'fjord-v3';
 const CORE = ["./", "./index.html", "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/maskable-512.png", "./icons/apple-touch-icon.png"];
 const LIBS = [
   "https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js",
