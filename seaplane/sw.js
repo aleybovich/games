@@ -28,7 +28,8 @@ self.addEventListener('install', event => {
 
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
-    for (const key of await caches.keys()) if (key !== VERSION) await caches.delete(key);
+    // only clear this game's old caches: every app on this domain shares one cache store
+    for (const key of await caches.keys()) if (key.startsWith('fjord-') && key !== VERSION) await caches.delete(key);
     await self.clients.claim();
   })());
 });
