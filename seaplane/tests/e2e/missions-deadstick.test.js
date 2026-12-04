@@ -1,6 +1,6 @@
 // Dead stick in the browser: the engine quits in cruise, the marked water is within a real glide,
-// the mission can be completed, a firm landing scores lower than a gentle one, a crash fails it,
-// and the engine runs again whenever the mission ends.
+// the mission can be completed, a firm landing scores lower than a gentle one, a crash fails it
+// (after the crash screen, which offers a rewind), and the engine runs again whenever the mission ends.
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { launchGame } from '../harness/game.mjs';
@@ -142,7 +142,7 @@ test('dead stick can be completed; a firm landing scores lower than a gentle one
   game.assertNoErrors();
 });
 
-test('flying into the hills fails the mission, and the engine is restored', async () => {
+test('flying into the hills crashes; the engine stays dead for a rewind and comes back when the pilot gives up', async () => {
   const plan = await startDeadStick(8);
   await game.advance(plan.delayS + 0.5);
   await game.evaluate(() => window.SeaplaneSim.debug.setControls({ pitch: -1, roll: 0, yaw: 0, throttle: 0, flaps: 0 }));
@@ -151,6 +151,10 @@ test('flying into the hills fails the mission, and the engine is restored', asyn
   const result = await resultScreen();
   assert.equal(result.hidden, false);
   assert.match(result.title, /Crashed/);
+  // the mission waits behind the crash screen: a rewind flies the same dead-stick glide again
+  assert.equal(await game.evaluate(() => window.SeaplaneSim.canRewind()), true);
+  assert.equal((await engineState()).running, false);
+  await game.evaluate(() => document.getElementById('r-menu').click());
   assert.equal((await engineState()).running, true);
   game.assertNoErrors();
 });
