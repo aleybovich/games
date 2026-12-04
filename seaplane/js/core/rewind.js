@@ -133,7 +133,7 @@ function showHoldCountdown(){
   const count=Math.ceil(rewindHold.leftS);
   if(count===rewindHold.shown)return;
   rewindHold.shown=count;
-  SIM.ui.banner('Resuming in '+count+'…',{kind:'info',seconds:REWIND.countBannerS});
+  SIM.ui.banner('Resuming in '+count+'…',{kind:'info',seconds:REWIND.countBannerS,onTap:endRewindHold});
 }
 
 function startRewindHold(){
@@ -149,7 +149,7 @@ function finishRewindHold(){
   SIM.ui.banner(null);
 }
 
-// Ends the wait early (sim.debug.advance); nothing to do when there is none.
+// Ends the wait early (a tap on the countdown banner, sim.debug.advance); nothing to do when there is none.
 function endRewindHold(){
   if(rewindHold.leftS>0)finishRewindHold();
 }

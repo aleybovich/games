@@ -254,7 +254,7 @@ not a crash, e.g. "Search called off"; both optional).
   `sim.addRewindState`.
 - *Right after.* The aircraft is restored exactly; the throttle lever, flaps button and HUD show the restored
   values, spray and foam are cleared and the camera is where it was. The flight then waits 3 s
-  (`REWIND.holdS`, real time) with a banner "Resuming in 3…" counting down to 1 (it closes when the flight goes on), so the pilot can see the picture,
+  (`REWIND.holdS`, real time) with a banner "Resuming in 3…" counting down to 1 (it closes when the flight goes on; tapping it goes on at once), so the pilot can see the picture,
   set the throttle and (with tilt steering) settle the phone before the same approach comes at them again;
   tilt is re-centred meanwhile. During the wait nothing moves and `frame` is emitted with dt 0. Pausing pauses
   the wait. `sim.debug.advance()` ends the wait and flies at once.
@@ -393,7 +393,8 @@ selectMenuTab(id)
 addHudWidget({ id, slot, element }) -> { element, remove() }
 hudSlots  -> ['left', 'top-center', 'bottom-left']
 toast(text, seconds = 2.6)
-banner(title, { text, kind: 'info' | 'good' | 'warn' | 'bad', seconds = 3 })   banner(null) hides it; the pilot closes it with a tap
+banner(title, { text, kind: 'info' | 'good' | 'warn' | 'bad', seconds = 3, onTap })   banner(null) hides it; the pilot closes it with a tap
+                                                     (onTap runs then, not on a timeout or a replacement)
 action(label, fn, owner = 'feature')    action(null, null, owner) removes that owner's action
 pressAction() -> true when an action ran
 resultNote(owner, text | element | null) -> the note element, or null   a note on the result screen

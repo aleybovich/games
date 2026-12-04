@@ -59,18 +59,23 @@
     /* ---- banner: a short-lived message in the middle of the view ---- */
     let bannerTimer = null;
 
+    let bannerOnTap = null; // what the shown banner asked to run when the pilot taps it away
+
     /**
-     * banner('Smooth landing', { text: '-120 fpm', kind: 'good', seconds: 4 }).
+     * banner('Smooth landing', { text: '-120 fpm', kind: 'good', seconds: 4, onTap }).
      * kind: 'info' (default), 'good', 'warn' or 'bad'. A new banner replaces the current one;
-     * banner(null) hides it.
+     * banner(null) hides it. onTap runs when the pilot taps the banner to close it (not when it
+     * times out or is replaced).
      */
     function banner(title, options) {
       clearTimeout(bannerTimer);
+      bannerOnTap = null;
       if (!title) {
         dom.banner.hidden = true;
         return;
       }
       const opts = options || {};
+      bannerOnTap = typeof opts.onTap === 'function' ? opts.onTap : null;
       const kind = BANNER_KINDS.indexOf(opts.kind) >= 0 ? opts.kind : 'info';
       dom.bannerTitle.textContent = title;
       dom.bannerText.textContent = opts.text || '';
@@ -84,7 +89,14 @@
 
     // a tap or click anywhere on the banner (its × included) closes it early
     function closeBannerOnTap() {
+      const onTap = bannerOnTap;
       banner(null);
+      if (!onTap) return;
+      try {
+        onTap();
+      } catch (err) {
+        console.error('[sim] banner onTap failed:', err);
+      }
     }
     dom.banner.addEventListener('click', closeBannerOnTap);
 
