@@ -39,7 +39,7 @@ export function flyTakeoff(maxSeconds = 90) {
 
 /**
  * Flies a straight-in approach and landing on `headingDeg` from 900 m out and 40 m up
- * (flaps 30, flare at 6 m, idle on the water), then lets the aircraft run out.
+ * (flaps 30, 28% power, flare at 6 m, idle on the water with the stick held back), then lets the aircraft run out.
  * technique: 'straight' ignores any crosswind; 'wing-low' holds the ground track with bank
  * and the nose along the track with rudder, as a pilot does in a crosswind.
  * Returns { touchdown, rollOutM, crashed, crashReason, state }; touchdown is null when the
@@ -53,6 +53,8 @@ export function flyLanding([headingDeg, technique]) {
   const START_HEIGHT_M = 40;
   const APPROACH_MS = 36;
   const FLARE_HEIGHT_M = 6;
+  const APPROACH_THROTTLE = 0.28; // a powered approach on a shallow path down to the flare (about 52 kt at touchdown)
+  const RUN_OUT_PITCH = 0.5; // stick held well back on the water, so the nose does not dig in at speed
   const SLOW_MS = 3;
   const clamp = (value, limit) => Math.max(-limit, Math.min(limit, value));
   const offBy = (deg, wanted) => ((deg - wanted + 540) % 360) - 180;
@@ -67,9 +69,10 @@ export function flyLanding([headingDeg, technique]) {
   sim.debug.setPilot((dt, plane) => {
     const height = plane.pos.y - 2.2;
     const headingOff = offBy(plane.heading, headingDeg);
-    if (plane.onWater) return { pitch: 0.1, roll: 0, yaw: clamp(-headingOff * 0.1, 1), throttle: 0, flaps: 2 };
+    if (plane.onWater) return { pitch: RUN_OUT_PITCH, roll: 0, yaw: clamp(-headingOff * 0.1, 1), throttle: 0, flaps: 2 };
     const attitude = (height < FLARE_HEIGHT_M ? 5 : 1) * D2R;
-    const command = { pitch: clamp((attitude - plane.pitch) * 3, 0.5), roll: 0, yaw: 0, throttle: height < FLARE_HEIGHT_M ? 0 : 0.22, flaps: 2 };
+    const throttle = height < FLARE_HEIGHT_M ? 0 : APPROACH_THROTTLE;
+    const command = { pitch: clamp((attitude - plane.pitch) * 3, 0.5), roll: 0, yaw: 0, throttle, flaps: 2 };
     if (technique === 'wing-low') {
       const trackOff = offBy(Math.atan2(plane.vel.x, -plane.vel.z) / D2R, headingDeg);
       command.roll = clamp(-trackOff * 0.06, 0.35);

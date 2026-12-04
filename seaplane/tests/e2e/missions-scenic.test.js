@@ -127,6 +127,7 @@ test('rough flying costs the passenger far more than gentle flying on the same t
 });
 
 test('a passenger shaken down to zero ends the flight, and nothing is left behind', async () => {
+  await game.startTask('free', { seed: 1 }); // whatever an earlier test left running ends before the service is watched
   const calls = await game.evaluate(() => {
     const sim = window.SeaplaneSim;
     window.__atmosphere = [];

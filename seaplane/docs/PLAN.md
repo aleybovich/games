@@ -70,6 +70,17 @@ and progress that carries over. This file is the brief every contributor works f
   it under 300"): sink, attitude, bank, speed, flaps, power, a stall, a dive, rising ground, shallows,
   boats. Crash, understand why, rewind, try again. Always on.
 
+### 1.7 Flight model realism
+The aircraft flies like a Beaver-class floatplane, not a clean landplane. Floats, struts and a
+radial engine make it draggy (parasite drag coefficient 0.055), and at idle the propeller
+windmills and brakes instead of pushing (the small idle push stays only at taxi speeds, so taxiing
+and docking feel the same); with the engine dead it windmills just the same. Targets at 1,900 kg in
+still air, measured by `tools/measure-idle-energy.mjs`: best glide about 8.7:1 at 64 to 68 kt clean,
+idle or engine dead; at idle in level flight 100 to 60 kt in about 17 s clean (12 s with full flaps),
+so cutting the power really slows it down; about 117 kt level at full power; about 1,100 ft/min climb
+at 70 kt. No ground effect (a high wing on floats). The aircraft is speed-stable: with the stick
+centred it settles at its trimmed speed, about 90 kt clean.
+
 ## 2. Engineering rules
 
 These apply to all new code and to any existing code we touch.
@@ -228,6 +239,7 @@ Rules for a piece:
 | 10 | Integration: jobs with load, fuel, weather and wind modifiers; balance | features that feed each other | |
 | 12 | Rewind 30 s after a crash (1.6) | train a failed landing again at once | on main |
 | 13 | Crash debrief (1.6) | know why it crashed | on main |
+| 14 | Realistic drag and propeller | glides and slows like a floatplane | done |
 | 11 | Final review: correctness, code quality, play-through on phone and desktop sizes | | |
 
 Small fixes made between pieces (closable banner, tilt centring, control switch on resume,

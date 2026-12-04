@@ -2,7 +2,21 @@
 /* js/core/physics.js: Flight and float physics: state, reset, crash, the fixed-step integrator. */
 /* ------------------------------ physics ------------------------------- */
 // mass is not here: it comes from sim.aircraft (empty + payload + fuel) every step, see aircraftMassKg()
-const PHY={S:23.2,CL0:0.28,CLa:4.9,aStall:15*D2R,CD0:0.036,K:0.048,Tmax:8400,I:new THREE.Vector3(6800,10500,7600),rho:1.225};
+const PHY={
+  S:23.2,            // wing area, m^2
+  CL0:0.28,          // lift coefficient at zero angle of attack, flaps up
+  CLa:4.9,           // lift slope, per radian
+  aStall:15*D2R,     // stalling angle of attack, flaps up, rad
+  CD0:0.055,         // parasite drag coefficient: airframe with floats, struts and a radial engine
+  K:0.048,           // induced drag factor: CD = CD0 + K * CL^2
+  Tmax:8400,         // static thrust at full power, N
+  I:new THREE.Vector3(6800,10500,7600), // moments of inertia (pitch, yaw, roll), kg m^2
+  rho:1.225,         // air density, kg/m^3
+  idleThrustShare:0.025,  // share of Tmax the idling propeller still pushes at taxi speeds
+  idleThrustFullMs:10,    // airspeed up to which that idle push is whole, m/s (above any taxi speed)
+  idleThrustGoneMs:25,    // airspeed from which the idling propeller no longer pushes at all, m/s
+  propDragAreaM2:0.32,    // drag area of a windmilling propeller (idle or engine dead), m^2; fades out with power
+};
 const toBody=(x,y,z)=>new THREE.Vector3(x,y,z).add(MO);
 const FLOAT_PTS=[];[-1.35,1.35].forEach(x=>{FLOAT_PTS.push(toBody(x,-2.15,-2.75),toBody(x,-2.30,-0.75),toBody(x,-2.12,1.45));});
 const HARD_PTS=[{p:toBody(-7.25,1.15,-0.6),n:'wingtip'},{p:toBody(7.25,1.15,-0.6),n:'wingtip'},{p:toBody(0,-0.66,-0.5),n:'fuselage'},
@@ -103,6 +117,21 @@ function waterWindage(wet){
   return WATER_WIND.weathervane*speed*towardRight*wet;
 }
 
+// Propeller push along the nose, N. uF: airspeed along the nose (m/s); r01: engine speed above idle, 0..1;
+// power: the thrust multiplier of sim.aircraft. The small push of an idling propeller is kept only at taxi
+// speeds: in flight an idling propeller does not pull, it drags (propellerDragAreaM2).
+function propellerThrustN(uF,r01,power){
+  const taxiShare=1-smooth(PHY.idleThrustFullMs,PHY.idleThrustGoneMs,uF);
+  const share=r01+PHY.idleThrustShare*(1-r01)*taxiShare; // at full power the idle push makes no difference
+  return PHY.Tmax*share*Math.max(0.12,1-Math.max(uF,0)/96)*power;
+}
+
+// Drag area (m^2) of the propeller disc: an idling or dead engine's propeller windmills in the airflow and
+// brakes the aircraft. Under power it pulls instead, so the drag fades out as the engine speeds up.
+function propellerDragAreaM2(r01){
+  return PHY.propDragAreaM2*(1-r01);
+}
+
 function physicsStep(dt){
   st.time+=dt;
   if(st.crashed){st.vel.multiplyScalar(Math.exp(-2*dt));st.w.multiplyScalar(Math.exp(-3*dt));st.pos.addScaledVector(st.vel,dt);
@@ -140,8 +169,8 @@ function physicsStep(dt){
   const power=engineThrustScale(); // 0 when the engine is not running: the propeller winds down and there is no thrust
   const rpmT=power>0?0.12+0.88*st.throttle:0;st.rpm+=(rpmT-st.rpm)*(1-Math.exp(-dt/(rpmT>st.rpm?0.9:0.6)));
   const r01=Math.max(0,(st.rpm-0.12)/0.88);
-  const thrust=PHY.Tmax*(0.025+0.975*r01)*Math.max(0.12,1-Math.max(uF,0)/96)*power;
-  F.addScaledVector(_f,thrust);
+  F.addScaledVector(_f,propellerThrustN(uF,r01,power));
+  if(V>0.5)F.addScaledVector(_v,-qd*propellerDragAreaM2(r01)); // _v: unit air velocity, set with the aerodynamics above
 
   // water contact (floats)
   let wetPts=0;const t=st.time;
