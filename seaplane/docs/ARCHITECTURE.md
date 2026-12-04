@@ -233,6 +233,9 @@ home                           { x, z, heading } where every task starts (headin
 cabins()                       -> cabin records of the chunks loaded right now (near the aircraft)
 cabinInChunk(cx, cz)           -> Promise of the cabin record of that chunk, or null
 cabinsWithin(x, z, radiusM)    -> Promise of the cabin records within radiusM of x, z, nearest first
+crash(reason)                  ends the flight as if the aircraft hit something: `reason` (no full
+                               stop) goes on the result screen and in the `crash` event. Only in mode
+                               'fly' and not crashed already; returns whether it crashed
 ```
 
 **Cabin record.** One per chunk at most, a plain object (JSON-safe). World metres, headings in
@@ -470,6 +473,13 @@ remove(id)  clearSpawned()   take hand-placed things away again
   and drawn within 900 m of the aircraft. All birds are instances of three meshes (wings up,
   gliding, down; `wildlife:birds`); a gull flaps in bursts, an eagle mostly soars. Birds are
   scenery: they cannot be hit.
+- **Collisions** (`collision-model.js`): touching a boat, a ferry or the back of a surfaced whale
+  ends the flight through `sim.world.crash` with "Collided with a fishing boat" / "a ferry" /
+  "a whale". The aircraft is 22 probe points (along the floats, nose, cabin, tail, fin, and the
+  wing every 1.2 m to the tips) turned by `sim.plane.q`, each 0.65 m round; a boat is three solid
+  boxes (hull to the gunwale, wheelhouse, mast) placed as its model draws them, a ferry one box
+  up to its bridge, a whale the middle of its body up to its back. So a wing can pass over a
+  boat's stern but not its wheelhouse. Birds cannot be hit. Checked once per frame in mode 'fly'.
 - Every model in the scene carries `userData.entityId` (the id the service reports).
 - Constants (radii, caps, densities, sizes, speeds) are in `js/features/wildlife/config.js`.
 

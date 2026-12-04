@@ -1,6 +1,6 @@
 // Fishing boats and ferries: where they start, how they steer and when they stop.
 // Pure. Headings are radians clockwise from north; forward is (sin h, -cos h) in (x, z).
-import { BOAT, FERRY } from './config.js';
+import { BOAT, BOAT_SHAPE, FERRY } from './config.js';
 
 const TWO_PI = Math.PI * 2;
 
@@ -67,6 +67,31 @@ function placeOnRoute(boat, clockS, phase) {
   boat.speed = boat.cruiseMps;
 }
 
+/** Which wheelhouse layout (an index into BOAT_SHAPE.layouts) boat variant n has. */
+export function boatLayout(variant) {
+  return Math.floor(variant / BOAT_SHAPE.hullColors) % BOAT_SHAPE.layouts.length;
+}
+
+/**
+ * The solid boxes of a boat of the given variant, for collision-model.js: the hull up to the
+ * gunwale, the wheelhouse and the mast. aheadM: the box's middle, forward of the hull's middle.
+ */
+export function boatSolids(variant) {
+  const layout = BOAT_SHAPE.layouts[boatLayout(variant)];
+  const house = BOAT_SHAPE.house;
+  const mast = BOAT_SHAPE.mast;
+  return [
+    { aheadM: 0, halfLengthM: BOAT.halfLengthM, halfBeamM: BOAT.halfBeamM, topM: BOAT_SHAPE.gunwaleM },
+    { aheadM: -(layout.houseFrontZ + house.lengthM / 2), halfLengthM: house.lengthM / 2, halfBeamM: house.halfWidthM, topM: BOAT.topM },
+    { aheadM: -layout.mastZ, halfLengthM: mast.halfWidthM, halfBeamM: mast.halfWidthM, topM: mast.topM },
+  ];
+}
+
+/** A ferry is one solid box, up to the top of its bridge. */
+function ferrySolids() {
+  return [{ aheadM: 0, halfLengthM: FERRY.halfLengthM, halfBeamM: FERRY.halfBeamM, topM: FERRY.topM }];
+}
+
 /**
  * A fishing boat from its spec (spawn-model.js). With a route it shuttles along it and is
  * placed where the clock says it should be by now; without one it drifts at its spot.
@@ -88,7 +113,8 @@ export function createBoat(spec, clockS) {
     variant: spec.variant,
     halfLengthM: BOAT.halfLengthM,
     halfBeamM: BOAT.halfBeamM,
-    topM: BOAT.topM,
+    topM: BOAT_SHAPE.mast.topM,
+    solids: boatSolids(spec.variant),
     brakeMps2: BOAT.brakeMps2,
     givingWay: false,
     distanceM: 0,
@@ -170,6 +196,7 @@ export function createFerry(spec, clockS) {
     halfLengthM: FERRY.halfLengthM,
     halfBeamM: FERRY.halfBeamM,
     topM: FERRY.topM,
+    solids: ferrySolids(),
     brakeMps2: FERRY.brakeMps2,
     givingWay: false,
     distanceM: 0,

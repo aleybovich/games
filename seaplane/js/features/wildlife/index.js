@@ -1,9 +1,9 @@
 // Living world (PLAN 1.5): fishing boats, ferries, whales and birds around the aircraft.
 // Wiring only: the setting, the world model (world-model.js and the models it uses), one view
 // per kind, the nav-map layer and the 'wildlife' service.
-import { RESET_CLEAR_RADIUS_M, SETTING } from './config.js';
+import { CRASH_REASONS, RESET_CLEAR_RADIUS_M, SETTING } from './config.js';
 import {
-  clearAround, clearManual, createLivingWorld, removeManual, setWorldEnabled, spawnManual, updateWorld,
+  clearAround, clearManual, createLivingWorld, findCollision, removeManual, setWorldEnabled, spawnManual, updateWorld,
 } from './world-model.js';
 import { MANUAL_KINDS, manualSpec } from './manual-model.js';
 import { countEntities, describeKind, nearestOfKind } from './query-model.js';
@@ -17,6 +17,8 @@ import { createMapLayer } from './map-view.js';
 
 /** The Graphics setting's value for Fast. */
 const GRAPHICS_FAST = 'low';
+/** The mode in which the aircraft is being flown (sim.mode()). */
+const MODE_FLY = 'fly';
 
 function graphicsQuality(sim) {
   return sim.ui.getSetting('graphics') === GRAPHICS_FAST ? 'fast' : 'high';
@@ -34,7 +36,7 @@ export function install(sim) {
     flock: createBirdViews({ world: sim.world, quality, capacity: birdCapacity(world.caps) }),
   };
   const wakes = createWakeViews({ world: sim.world, env: sim.env, capacity: world.caps.wakeSamples });
-  const aircraft = { x: 0, y: 0, z: 0 };
+  const aircraft = { x: 0, y: 0, z: 0, q: null };
 
   const setting = sim.ui.addSetting({
     id: SETTING.id,
@@ -77,12 +79,21 @@ export function install(sim) {
     aircraft.x = pos.x;
     aircraft.y = pos.y;
     aircraft.z = pos.z;
+    aircraft.q = sim.plane.q;
+  }
+
+  // hitting a boat, a ferry or a surfaced whale ends the flight, with what was hit as the reason
+  function checkCollision() {
+    if (sim.mode() !== MODE_FLY || sim.plane.crashed) return;
+    const hit = findCollision(world, aircraft);
+    if (hit) sim.world.crash(CRASH_REASONS[hit.kind]);
   }
 
   function onFrame(dt) {
     if (!world.enabled) return;
     readAircraft();
     updateWorld(world, dt, aircraft);
+    checkCollision();
     views.boat.update();
     views.ferry.update();
     views.pod.update();

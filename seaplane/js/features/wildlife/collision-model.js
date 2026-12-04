@@ -1,6 +1,9 @@
 // Can the aircraft hit this, and is the aircraft in this vessel's way?
-// Pure. The aircraft is an upright cylinder (config AIRCRAFT), a vessel or a surfaced whale
-// is a box lying along its heading. Headings are radians clockwise from north.
+// Pure. The aircraft is a set of probe points (config AIRCRAFT) turned by its attitude; a vessel
+// is one or more solid boxes lying along its heading (vessel-model.js `solids`), a surfaced whale
+// the middle of its body. A probe touches a box when it comes within the probe radius of it
+// across the water and is no higher than the box's top plus that radius. Headings are radians
+// clockwise from north; forward is (sin h, -cos h).
 import { AIRCRAFT, GIVE_WAY, WHALE_HIT_HALF_LENGTH_SHARE, WHALE_SOLID_M } from './config.js';
 
 /**
@@ -24,28 +27,87 @@ export function floatHeight(aircraft) {
   return aircraft.y - AIRCRAFT.floatDepthM;
 }
 
-/** vessel: { x, z, heading, halfLengthM, halfBeamM, topM }. */
-export function aircraftHitsVessel(aircraft, vessel) {
-  if (floatHeight(aircraft) > vessel.topM) return false;
-  return circleHitsBox(
-    aircraft.x, aircraft.z, AIRCRAFT.radiusM,
-    vessel.x, vessel.z, vessel.heading, vessel.halfLengthM, vessel.halfBeamM,
-  );
+/** Room for the aircraft's probe points in world space: { count, x, y, z, lowestY }. */
+export function createProbes() {
+  const count = AIRCRAFT.probes.length;
+  return { count, x: new Float64Array(count), y: new Float64Array(count), z: new Float64Array(count), lowestY: 0 };
 }
 
 /**
- * pose: from whale-model.js (bodyX, bodyZ, heading, backY); config: HUMPBACK or ORCA. The part
- * of the body around its middle can be hit while the back is out of the water, by floats that
- * are no higher than the back.
+ * Writes where the aircraft's probe points are now into probes. aircraft: { x, y, z, q } with q
+ * its attitude quaternion { x, y, z, w } (level, nose north, when q is missing).
  */
-export function aircraftHitsWhale(aircraft, pose, config) {
+export function placeProbes(aircraft, probes) {
+  const q = aircraft.q;
+  const qx = q ? q.x : 0;
+  const qy = q ? q.y : 0;
+  const qz = q ? q.z : 0;
+  const qw = q ? q.w : 1;
+  probes.lowestY = Infinity;
+  for (let i = 0; i < probes.count; i++) {
+    const p = AIRCRAFT.probes[i];
+    // v' = v + w t + q x t, with t = 2 (q x v)
+    const tx = 2 * (qy * p[2] - qz * p[1]);
+    const ty = 2 * (qz * p[0] - qx * p[2]);
+    const tz = 2 * (qx * p[1] - qy * p[0]);
+    probes.x[i] = aircraft.x + p[0] + qw * tx + (qy * tz - qz * ty);
+    probes.y[i] = aircraft.y + p[1] + qw * ty + (qz * tx - qx * tz);
+    probes.z[i] = aircraft.z + p[2] + qw * tz + (qx * ty - qy * tx);
+    if (probes.y[i] < probes.lowestY) probes.lowestY = probes.y[i];
+  }
+  return probes;
+}
+
+/**
+ * Does any probe touch a solid box? The box lies along headingRad round (x, z), its middle
+ * aheadM toward the bow; it reaches from below the water to topM.
+ * solid: { aheadM, halfLengthM, halfBeamM, topM }.
+ */
+export function probesHitSolid(probes, x, z, headingRad, solid) {
+  const r = AIRCRAFT.probeRadiusM;
+  if (probes.lowestY > solid.topM + r) return false;
+  const sin = Math.sin(headingRad);
+  const cos = Math.cos(headingRad);
+  const midX = x + sin * solid.aheadM;
+  const midZ = z - cos * solid.aheadM;
+  for (let i = 0; i < probes.count; i++) {
+    if (probes.y[i] > solid.topM + r) continue;
+    const dx = probes.x[i] - midX;
+    const dz = probes.z[i] - midZ;
+    const overAlong = Math.max(0, Math.abs(dx * sin - dz * cos) - solid.halfLengthM);
+    const overAcross = Math.max(0, Math.abs(dx * cos + dz * sin) - solid.halfBeamM);
+    if (overAlong * overAlong + overAcross * overAcross < r * r) return true;
+  }
+  return false;
+}
+
+/**
+ * Does the aircraft touch the vessel? probes: placed by placeProbes for this aircraft.
+ * vessel: { x, z, heading, halfLengthM, halfBeamM, solids }.
+ */
+export function aircraftHitsVessel(aircraft, probes, vessel) {
+  const near = circleHitsBox(aircraft.x, aircraft.z, AIRCRAFT.reachM, vessel.x, vessel.z, vessel.heading, vessel.halfLengthM, vessel.halfBeamM);
+  if (!near) return false;
+  for (let i = 0; i < vessel.solids.length; i++) {
+    if (probesHitSolid(probes, vessel.x, vessel.z, vessel.heading, vessel.solids[i])) return true;
+  }
+  return false;
+}
+
+// the part of a whale that can be hit, rewritten for each test so nothing is allocated
+const whaleSolid = { aheadM: 0, halfLengthM: 0, halfBeamM: 0, topM: 0 };
+
+/**
+ * pose: from whale-model.js (bodyX, bodyZ, heading, backY); config: HUMPBACK or ORCA. The part
+ * of the body around its middle can be hit while the back is out of the water.
+ */
+export function aircraftHitsWhale(aircraft, probes, pose, config) {
   if (pose.backY < WHALE_SOLID_M) return false;
-  if (floatHeight(aircraft) > pose.backY) return false;
-  return circleHitsBox(
-    aircraft.x, aircraft.z, AIRCRAFT.radiusM,
-    pose.bodyX, pose.bodyZ, pose.heading,
-    config.lengthM * WHALE_HIT_HALF_LENGTH_SHARE, config.bodyRadiusM,
-  );
+  whaleSolid.halfLengthM = config.lengthM * WHALE_HIT_HALF_LENGTH_SHARE;
+  whaleSolid.halfBeamM = config.bodyRadiusM;
+  whaleSolid.topM = pose.backY;
+  const near = circleHitsBox(aircraft.x, aircraft.z, AIRCRAFT.reachM, pose.bodyX, pose.bodyZ, pose.heading, whaleSolid.halfLengthM, whaleSolid.halfBeamM);
+  return near && probesHitSolid(probes, pose.bodyX, pose.bodyZ, pose.heading, whaleSolid);
 }
 
 /**

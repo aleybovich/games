@@ -2,18 +2,17 @@
 // wheelhouse, a mast and a derrick, in one of a few muted hull colours. One shared geometry per
 // variant and one material for all, so a boat is a single draw call. The boat rides the swell
 // near the aircraft and sits level farther out.
-import { BOAT, BOB_RADIUS_M } from './config.js';
+import { BOAT, BOAT_SHAPE, BOB_RADIUS_M } from './config.js';
 import {
   addBar, addBlock, addBox, addHull, addPrism, buildGeometry, createKit, createPaintMaterial, linearColor,
 } from './geometry-kit.js';
 import { createRider, rideSwell } from './ride-view.js';
+import { boatLayout } from './vessel-model.js';
 
 const THREE = globalThis.THREE;
 
 /** Hull colours (sRGB) chosen from the same muted coast palette as the cabins. */
 const HULL_COLORS = [0x8c3a2e, 0x34503f, 0x2f4058, 0xd9d4c6, 0x3b3c3a, 0x5e7682];
-/** Wheelhouse placements: 0 amidships (a coastal cutter), 1 aft (a small sjark). */
-const LAYOUTS = 2;
 
 const PAINT = {
   stripe: 0xe4ddcb,
@@ -31,8 +30,8 @@ const PAINT = {
 
 /** Sizes of the parts, metres. The hull itself fills BOAT.halfLengthM by BOAT.halfBeamM. */
 const LOOK = {
-  houseHalfWidthM: 1.0,
-  houseLengthM: 2.2,
+  houseHalfWidthM: BOAT_SHAPE.house.halfWidthM,
+  houseLengthM: BOAT_SHAPE.house.lengthM,
   houseBottomM: 1.3,
   houseTopM: BOAT.topM - 0.2,
   roofThicknessM: 0.2,
@@ -42,7 +41,7 @@ const LOOK = {
   windowInsetM: 0.15,
   windowProudM: 0.03,
   mastRadiusM: 0.07,
-  mastTopM: 6.2,
+  mastTopM: BOAT_SHAPE.mast.topM,
   derrickFromM: 4.6,
   derrickReachM: 2.6,
   derrickLowM: 2.3,
@@ -51,9 +50,6 @@ const LOOK = {
   crateHeightM: 0.45,
   drumRadiusM: 0.45,
   radarSizeM: 0.35,
-  /** Wheelhouse front, from the middle of the hull (negative: toward the bow), per layout. */
-  houseFrontZ: [-1.8, 0.9],
-  mastZ: [-3.0, -2.2],
 };
 
 /** Hull stations from bow to stern: gunwale, stripe line, chine, keel. */
@@ -120,13 +116,14 @@ function addDeckGear(kit, c, layout) {
 
 /** The geometry of variant n (0..BOAT.variants-1): hull colour and wheelhouse layout. */
 function buildBoatGeometry(variant, detailed) {
-  const c = colorsOf(HULL_COLORS[variant % HULL_COLORS.length]);
-  const layout = Math.floor(variant / HULL_COLORS.length) % LAYOUTS;
+  const c = colorsOf(HULL_COLORS[variant % BOAT_SHAPE.hullColors]);
+  const layoutIndex = boatLayout(variant);
+  const layout = BOAT_SHAPE.layouts[layoutIndex];
   const kit = createKit();
   addHull(kit, HULL_STATIONS, [c.stripe, c.hull, c.antifouling], c.deck);
-  addWheelhouse(kit, c, LOOK.houseFrontZ[layout], detailed);
-  addRig(kit, c, LOOK.mastZ[layout]);
-  if (detailed) addDeckGear(kit, c, layout);
+  addWheelhouse(kit, c, layout.houseFrontZ, detailed);
+  addRig(kit, c, layout.mastZ);
+  if (detailed) addDeckGear(kit, c, layoutIndex);
   return buildGeometry(kit);
 }
 

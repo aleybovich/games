@@ -22,7 +22,9 @@ import {
   WHALE_DRAW_RADIUS_M,
   WORLD_SEED,
 } from './config.js';
-import { aircraftHitsVessel, aircraftHitsWhale, aircraftIsOnTheWater, floatHeight, isInTheWay } from './collision-model.js';
+import {
+  aircraftHitsVessel, aircraftHitsWhale, aircraftIsOnTheWater, createProbes, isInTheWay, placeProbes,
+} from './collision-model.js';
 import { createFlock, moveFlockHome, stepFlock } from './flock-model.js';
 import { homeKeepOut } from './placement-model.js';
 import { cellIndex, cellKey, createCellPlan, isPlanComplete, planNextStage } from './spawn-model.js';
@@ -78,6 +80,8 @@ export function createLivingWorld(options) {
     listeners: { spawn: null, despawn: null, giveWay: null },
     manualCount: 0,
     hit: { kind: '', id: '', entity: null },
+    /** Where the aircraft's probe points are (collision-model.js), rewritten by findCollision. */
+    probes: createProbes(),
     /** The aircraft, for whales to keep clear of while it is on the water (reused every frame). */
     whaleAvoid: { x: 0, z: 0, active: false },
   };
@@ -299,7 +303,7 @@ function stepVessel(world, vessel, index, dt, aircraft, aircraftIsLow) {
   const stepS = vessel.pendingS;
   vessel.pendingS = 0;
   const heading = travelHeading(vessel);
-  const aircraftAhead = aircraftIsLow && isInTheWay(vessel, heading, aircraft.x, aircraft.z, AIRCRAFT.radiusM);
+  const aircraftAhead = aircraftIsLow && isInTheWay(vessel, heading, aircraft.x, aircraft.z, AIRCRAFT.halfSpanM);
   if (vessel.kind === 'boat') {
     stepBoat(vessel, stepS, world.clockS, aircraftAhead || ferryIsInTheWay(world, vessel, heading));
   } else {
@@ -373,7 +377,7 @@ function reportHit(world, kind, entity) {
 function vesselHit(world, kind, aircraft) {
   const list = world.lists[kind];
   for (let i = 0; i < list.length; i++) {
-    if (aircraftHitsVessel(aircraft, list[i])) return reportHit(world, kind, list[i]);
+    if (aircraftHitsVessel(aircraft, world.probes, list[i])) return reportHit(world, kind, list[i]);
   }
   return null;
 }
@@ -384,7 +388,7 @@ function whaleHit(world, aircraft) {
     const pod = pods[i];
     if (!pod.near) continue;
     for (let j = 0; j < pod.whales.length; j++) {
-      if (aircraftHitsWhale(aircraft, pod.whales[j].pose, pod.config)) return reportHit(world, 'whale', pod);
+      if (aircraftHitsWhale(aircraft, world.probes, pod.whales[j].pose, pod.config)) return reportHit(world, 'whale', pod);
     }
   }
   return null;
@@ -393,9 +397,11 @@ function whaleHit(world, aircraft) {
 /**
  * What the aircraft is touching right now: { kind: 'boat' | 'ferry' | 'whale', id, entity }
  * (the same object every time, valid until the next call) or null.
+ * aircraft: { x, y, z, q } (q: its attitude quaternion, see collision-model.js placeProbes).
  */
 export function findCollision(world, aircraft) {
-  if (!world.enabled || floatHeight(aircraft) > FERRY.topM) return null;
+  if (!world.enabled || aircraft.y - AIRCRAFT.reachM > FERRY.topM) return null;
+  placeProbes(aircraft, world.probes);
   return vesselHit(world, 'boat', aircraft) || vesselHit(world, 'ferry', aircraft) || whaleHit(world, aircraft);
 }
 

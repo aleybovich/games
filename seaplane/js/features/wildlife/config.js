@@ -116,7 +116,7 @@ export const BIRD_GROUND_CLEARANCE_M = 14;
 export const BOAT = {
   halfLengthM: 4.9,
   halfBeamM: 1.6,
-  /** Height of the wheelhouse roof above the water; the mast above it is not solid. */
+  /** Height of the wheelhouse roof above the water. */
   topM: 3.3,
   cruiseMinMps: 2.6,
   cruiseMaxMps: 4.2,
@@ -132,6 +132,24 @@ export const BOAT = {
   driftSwingPeriodS: 70,
   /** Hull colours and deck layouts to choose from (see boat-view.js). */
   variants: 12,
+};
+
+/**
+ * The solid parts of a fishing boat, which the view draws and the collision test uses. Along the
+ * hull, z is measured from the middle toward the stern (the bow is at -BOAT.halfLengthM).
+ * Variant n has hull colour n % hullColors and layout floor(n / hullColors) % layouts.length.
+ */
+export const BOAT_SHAPE = {
+  hullColors: 6,
+  /** Height of the gunwale above the water. */
+  gunwaleM: 1.5,
+  house: { halfWidthM: 1.0, lengthM: 2.2 },
+  mast: { halfWidthM: 0.1, topM: 6.2 },
+  /** 0: wheelhouse amidships (a coastal cutter); 1: wheelhouse aft (a small sjark). */
+  layouts: [
+    { houseFrontZ: -1.8, mastZ: -3.0 },
+    { houseFrontZ: 0.9, mastZ: -2.2 },
+  ],
 };
 
 export const FERRY = {
@@ -278,11 +296,29 @@ export const BIRD_ACTIVE_RADIUS_M = 900;
 
 /* ------------------------------- collisions ---------------------------- */
 
-/** The aircraft as an upright cylinder: fuselage and floats, not the wingtips. */
+/**
+ * The aircraft as points that can touch things: along both floats, the nose and propeller, the
+ * cabin, the tail and fin, and along the wing every 1.2 m out to the tips. Metres from the
+ * aircraft's reference point (sim.plane.pos) in its own axes: x right, y up, z toward the tail.
+ * A point touches what comes within probeRadiusM of it.
+ */
 export const AIRCRAFT = {
-  radiusM: 4,
-  /** The floats hang this far below the aircraft's reference point. */
+  /** The floats hang this far below the reference point. */
   floatDepthM: 2.3,
+  probeRadiusM: 0.65,
+  /** No probe, with its radius, reaches farther than this from the reference point across the water. */
+  reachM: 7.9,
+  /** Half width of the aircraft for vessels giving way (the wingtips). */
+  halfSpanM: 7.25,
+  probes: [
+    [-1.35, -1.9, -2.75], [1.35, -1.9, -2.75],
+    [-1.35, -2.45, 0.2], [1.35, -2.45, 0.2],
+    [-1.35, -2.0, 4.8], [1.35, -2.0, 4.8],
+    [0, -0.4, -2.6], [0, 0.6, 0.5], [0, 0.3, 6.8], [0, 2.0, 6.35],
+    [-1.2, 1.0, 0.35], [1.2, 1.0, 0.35], [-2.4, 1.0, 0.35], [2.4, 1.0, 0.35],
+    [-3.6, 1.0, 0.35], [3.6, 1.0, 0.35], [-4.8, 1.0, 0.35], [4.8, 1.0, 0.35],
+    [-6.0, 1.0, 0.35], [6.0, 1.0, 0.35], [-7.25, 1.0, 0.35], [7.25, 1.0, 0.35],
+  ],
 };
 
 export const CRASH_REASONS = {
