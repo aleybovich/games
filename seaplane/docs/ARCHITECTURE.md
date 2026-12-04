@@ -24,19 +24,22 @@ seaplane/
   js/core/                 the simulator, classic scripts sharing one global scope
     util.js terrain.js waves.js renderer.js sky.js textures.js lights.js water.js
     terrain-material.js scenery.js cabin-sites.js cabin-view.js chunks.js postfx.js particles.js aircraft-model.js
+    trim-model.js          elevator trim, pure logic (unit-tested in Node); trim.js wires it (setting, keys, HUD)
     physics.js input.js audio.js task-helpers.js tasks.js tasks/*.js task-runtime.js
-    menu.js camera.js hud.js nav-map.js rewind-history.js rewind.js main.js pwa.js
+    menu.js trim.js camera.js hud.js nav-map.js rewind-history.js rewind.js main.js pwa.js
   js/features/index.js     loads every feature (ES module)
   js/features/loader.js    installs features, isolating failures (pure)
   js/features/<name>/index.js   wind, aircraft, flightlog, missions, wildlife, debrief (done); atmosphere, career (stubs)
   sw.js                    service worker; VERSION and CORE are generated
   tools/gen-precache.mjs   regenerates the offline lists in seaplane/sw.js and ../sw.js
-  tools/calibrate-takeoff.mjs   measures take-off runs in the physics, compares the aircraft estimate
+  tools/calibrate-takeoff.mjs   measures take-off runs in the physics, compares the aircraft estimate, fits its constants
+  tools/measure-idle-energy.mjs measures the flight model: glide polar, idle deceleration, level speeds, climbs, take-off runs
+  tools/record-golden.mjs       re-records tests/fixtures/golden.json (only for an intended change to the flight model)
   tests/unit/              node --test, no browser
   tests/e2e/               node --test + headless Chromium through tests/harness
   tests/harness/           game.mjs (launch, step, snapshot, screenshot), routes.mjs, three-cache.mjs,
                            golden.mjs, flights.mjs
-  tests/fixtures/golden.json   reference trajectories recorded from the original single-file game
+  tests/fixtures/golden.json   reference trajectories of two scripted flights (recorded with the piece 14 flight model)
   docs/                    PLAN.md, ARCHITECTURE.md
   package.json             test scripts only; there are no dependencies and no build step
 ```
@@ -167,7 +170,8 @@ thrustScale()  -> engine.running ? max(0, powerScale) : 0
 ```
 Physics reads the total mass and the thrust scale on every step (default 1900 kg and full
 thrust, exactly as before). The moments of inertia are fixed; load does not change them. With the engine off the
-propeller slows to a stop, the RPM read-out goes to 0 and the engine sound fades out.
+propeller slows, the RPM read-out goes to 0 and the engine sound fades out; in the air the propeller still
+windmills and drags like an idling one (`propellerDragAreaM2` in `js/core/physics.js`, PLAN 1.7).
 `plane.massKg` is the mass physics used on the last step.
 
 ### 4.6 Tasks and flight state
@@ -210,6 +214,7 @@ keep or change them.
 | `crashed`, `crashReason` | boolean, string | |
 | `wind` | m/s | air velocity sampled at the aircraft on the last step (THREE.Vector3) |
 | `massKg` | kg | mass used by physics |
+| `trim` | -1..1 | elevator trim: -1 full nose-down, 0 take-off trim, +1 full nose-up (Elevator trim, below) |
 | `time` | s | simulation time |
 
 Task context `ctx` (unchanged from the original game, plus `ctx.world` additions):
@@ -227,7 +232,8 @@ not a crash, e.g. "Search called off"; both optional).
   (`REWIND.recordEveryS`), the flight is copied into the next of 81 preallocated snapshots (40 s,
   `REWIND.depthS`; the oldest is reused, nothing is allocated): every field of the flight state (position,
   velocity, attitude, angular velocity, throttle, rpm, flaps and flap travel, air and water timers, the
-  touchdown and lift-off records, `flying`, the read-outs, the wind at the aircraft, the clock), the smoothed
+  touchdown and lift-off records, `flying`, the read-outs, the wind at the aircraft, the clock), the elevator
+  trim (`trimState`: position and what Auto has taken over, `REWIND_TRIM_FIELDS`), the smoothed
   controls, the task clock (`ctx.time`), the camera, and every state registered with `sim.addRewindState`.
   Nothing is recorded in the menu, on a result screen or once crashed. A `reset` (task start, `placeAirborne`,
   `sim.debug.reset`) and every `task:start` begin a new history.
@@ -264,6 +270,33 @@ not a crash, e.g. "Search called off"; both optional).
   time goes back. The Real sea state is not rolled back (it eases slowly anyway).
 - *Exact.* With the same controls, a rewound flight flies the same trajectory again bit for bit (checked in
   `tests/e2e/rewind.test.js`, still air).
+
+**Elevator trim** (PLAN 1.7, `js/core/trim-model.js` pure and unit-tested, wired by `js/core/trim.js`).
+- *What it does.* In the air the stick commands a pitch rate that is balanced by the wing's angle of
+  attack away from a stick-neutral angle (`physics.js`, the `PITCH` constants); the trim shifts that
+  stick-neutral angle (`trimAlphaRad(position)` is added to it), so it sets the speed the aircraft settles at
+  hands-off. Position -1 .. 0 .. +1: 0 is take-off trim (the original aircraft, about 78 kt hands-off with
+  flaps 15, about 90 clean), +1 adds 0.15 rad (about 61 kt hands-off clean, stall + 5 kt), -1 takes away
+  0.04 rad (about 110 kt). The wheel runs at 0.2 positions/s (`ratePerS`; neutral to a stop in 5 s), by hand
+  or by Auto. Every `reset` (task start, `placeAirborne`, `sim.debug.reset`) puts it back to take-off trim.
+- *Setting* **Trim: Auto / Manual** (store key `set.trim`, default Auto). *Auto* plays the pilot trimming off
+  the stick pressure: while the pitch input stays within 0.04 of where it was for 1.6 s (`autoHoldS`), the
+  wheel runs that way at its own rate and the controls get the input less what the trim has taken over
+  (`trimAbsorbed`), so the aircraft keeps the same angle of attack and the stick can go back to centre.
+  Inputs under 0.02 count as centred; centring or easing the stick never trims back, and reversing it drops
+  what was taken over. It trims only once the aircraft has settled on the stick (its angle of attack within
+  0.015 rad of what the input holds, `autoSettledAlphaRad`: not in a zoom, a pull-up, a flare or at the
+  stall), only in the air, 3 s after lift-off and above 26 m/s (`TRIM_AUTO`), never on the water or the
+  take-off run, and not while a task's autopilot flies (the landing school instructor). Back on the water
+  below 8 m/s it runs the wheel back to take-off trim, ready for the next take-off.
+  It works on what any control scheme (tilt, touch stick, keys) or a `sim.debug` pilot sends. *Manual*: the
+  ▲ ▼ buttons under the power read-out (hold to run) and the keys **]** nose-up, **[** nose-down.
+- *HUD.* Under PWR / RPM: TRIM (plus AUTO in Auto), a small bar with the position (top nose-up) and the
+  read-out `T/O`, `▲ n` or `▼ n` in tenths of the travel; the buttons show in Manual only.
+- *State.* `trimState` `{ position, absorbed, holdS, heldInput }` goes back with a rewind; `sim.plane.trim`
+  and `sim.debug.snapshot().trim` / `.trimAbsorbed` read it; `sim.debug.setTrim(position)` sets it.
+  The golden flights are flown with the trim on Manual at take-off trim (their scripted pilots hold steady
+  inputs), so the trim leaves them unchanged.
 
 ### 4.7 World: `sim.world`
 
@@ -414,10 +447,11 @@ reset({ x, z, headingDeg, y, speed })  aircraft at rest on the water, or airborn
                                        speed (airspeed, m/s) are given; sim clock back to 0
 snapshot()                             plain-data copy of the state (JSON-safe), fields as sim.plane plus
                                        mode, task, taskTime, pos/vel/q/angVel/wind as arrays, gs, liftoff,
-                                       rewindHoldS (real seconds the flight still waits after a rewind)
+                                       rewindHoldS (real seconds the flight still waits after a rewind),
+                                       trimAbsorbed (pitch input Auto trim has taken over)
 setPilot(fn(dt, plane) | null)         scripted pilot returning a control command each frame
 setControls(command | null)            hold one command
-setThrottle(0..1)  setFlaps(notch)
+setThrottle(0..1)  setFlaps(notch)  setTrim(-1..1)   setTrim also clears what Auto has taken over
 setTaskSeed(seed | null)               fix ctx.rand for the tasks started from now on
 setRealtime(bool)  setRendering(bool)  freeze / unfreeze the real-time loop and drawing
 renderFrames(count) -> Promise         draw frames (and let terrain stream in), e.g. before a screenshot
@@ -549,7 +583,8 @@ that much (or the rest). A task's own action keeps the button (4.8).
 **Take-off estimate.** A small model (`takeoff-model.js`) fitted to 36 take-offs measured in
 the flight physics by `tools/calibrate-takeoff.mjs`: 1700 to 2700 kg, every flap notch, 3 m/s
 tailwind to 8 m/s headwind, flown at full throttle, rotating at 55 kt and holding 8 degrees
-nose-up (`measureTakeoff` in `tests/harness/flights.mjs`). Mean error 3.5%, worst 10%. The
+nose-up (`measureTakeoff` in `tests/harness/flights.mjs`); the tailwind exponent is the square
+law rather than fitted. Mean error 5.1%, worst 13% (the runs on the home swell scatter). The
 headwind is the component of `sim.plane.wind` along the heading, smoothed over 3 s, so it works
 with or without the wind feature. Run the tool again after any change to the physics.
 
@@ -642,15 +677,16 @@ passenger's mood, or a hint ("Shallower turns") while points are going. At 0 the
 landing and the flight time; the best score is kept. With the `atmosphere` service the flight is
 flown at golden hour (`override({ time: 19.25 })`, cleared at the end); without it nothing changes.
 
-**Dead stick** (`deadstick`, Hard). The flight starts in cruise (84 kt, 60% power, `ctx.setThrottle`)
+**Dead stick** (`deadstick`, Hard). The flight starts in cruise (84 kt, 49% power, `ctx.setThrottle`)
 520 to 760 m up, over land 1.8 to 5.2 km from home, heading 50 to 150 degrees away from the water
 that will save it; after 3 to 9 s the engine quits (`aircraft.failEngine({ reason: 'failure' })`, or
 `sim.aircraft.engine.running = false` without the service: `shared/engine.js`). The set-up is kept
 only when the glide-range check (`glide-model.js`) passes: from the failure point, after the turn
-(26 m of height per radian), a straight glide at 7.5:1 to landable water (220 m clear all round, a
+(31 m of height per radian), a straight glide at 6.3:1 to landable water (220 m clear all round, a
 700 m lane) arrives with at least 160 m to spare and never comes within 70 m of the ground, and
-not with more than 580 m (too easy). The aircraft really glides about 11.5:1 at 72 to 80 kt clean
-(measured by `tests/e2e/missions-deadstick.test.js`, which also flies the glide). That water is
+not with more than 580 m (too easy). The aircraft really glides about 8.7:1 at 64 to 68 kt clean,
+engine dead or idling (`tools/measure-idle-energy.mjs`; `tests/e2e/missions-deadstick.test.js` checks the
+glide at the advertised 68 kt against the plan, that 49% power holds 84 kt level, and flies the glide). That water is
 marked with a buoy, the HUD target and a ring on the map ("Safe water 3.1 km west, or pick your
 own"). Land on any water and stop. Score out of 100: 60 for the landing (its flight-log score, or
 the sink rate) and 40 for the water chosen (full with 120 m of open water all round the touchdown,
@@ -688,7 +724,8 @@ average. Every straight run across it (both ways, 45 m off the beaches) is check
 then 60 m of transition, a straight climb to 20 m, one climbing turn (280 m radius, the climb
 flattened by a quarter) onto an exit heading (straight on, or turns of 30 to 150 degrees either
 way) and a straight climb, at a gradient fitted to climbs measured in the flight physics
-(625 / mass - 0.166 at flaps 30, full power, 11 degrees nose-up) times 0.85; the path must clear
+(554 / mass - 0.131 at flaps 30, full power, 11 degrees nose-up; measured by
+`tools/measure-idle-energy.mjs`) times 0.85; the path must clear
 the ground 45 m either side of it by 18 m out to 2.6 km. In wind (`wind.report()`, the strongest
 gust) a headwind is not counted on and a tailwind is planned 1.3 times as strong, also flattening
 the climb over the ground. The heaviest load in whole crates that is sure to get out this way is
@@ -699,7 +736,7 @@ sure to get out (an open cove) is used only when nothing tighter is found. The b
 the lake from the start of the best run, and the objective names the lowest way out ("the lowest
 way out is south-east"). The take-off read-out (4.13) shows run against water ahead: with the
 offered load it is red with flaps up and green with flaps 30. Without the aircraft service there
-is no load (the run is planned at the default 236 m). `tests/e2e/missions-shortlake.test.js` flies
+is no load (the run is planned at the default 241 m). `tests/e2e/missions-shortlake.test.js` flies
 the planned departure with the full offered load at each lake near home (it gets out) and the same
 load with flaps up (it does not).
 
@@ -855,6 +892,9 @@ and on desktop; `tests/e2e/ui.test.js` checks this with two widgets in every slo
 | `top-center` | a row to the right of the heading box | the top bar is at most 60% of the width; keep to two short chips | wind, clock |
 | `bottom-left` | a row to the right of the power read-out, wrapping upward | `max(120px, 45vw - 170px)` wide | money, timers |
 
+The throttle column holds the core's read-outs: PWR, RPM and the trim indicator (with its ▲ ▼ buttons
+on Manual, 34x30 px, 4.6).
+
 Ready-made classes: `.inst` / `.inst.sm` (instrument box with `.lbl`, `.val`, `.sub`) and
 `.chip` (one-line pill with an optional `.lbl`). Slots ignore pointer events; a widget that
 must be tappable sets `pointer-events: auto` itself. An empty slot takes no room.
@@ -951,7 +991,7 @@ contexts use the touch stick. `tests/harness/flights.mjs` has page-side helpers
 
 What exists: API unit tests; boot without errors; every built-in task starts and survives
 20 simulated seconds; scripted take-off; events; **golden trajectories** (two scripted
-flights compared sample by sample with the original game, tolerance 0); the wind, mass,
+flights compared sample by sample with a recording, tolerance 0); the wind, mass,
 engine and swell seams; settings, menu, HUD slots, banner, action button, map layers; world
 and cabins (`tests/unit/cabin-sites.test.js`: the rule on made-up coasts and the real one;
 `tests/e2e/cabins.test.js`: model, clearing, glow, map); default values of `sim.env`; offline start
@@ -967,11 +1007,16 @@ every model, planning on the real coast; `tests/e2e/wildlife.test.js`: spawning,
 flight, the setting, the map); the crash
 debrief (`tests/unit/debrief-analysis.test.js`: a synthetic flight for every cause, the record, the limits;
 `tests/e2e/debrief.test.js`: a dive, a nose-down touchdown, a stall and a hillside flown into, rewind and a
-second crash, result notes, phone size).
+second crash, result notes, phone size); the elevator trim (`tests/unit/trim-model.test.js`: limits, rate, the
+Auto state machine; `tests/e2e/trim.test.js`: hands-off speeds at every trim, keys and buttons, Auto on a held
+tilt, the flare, the take-off run, task start, rewind, the setting, screenshots).
 
-The golden fixture (`tests/fixtures/golden.json`) was recorded from the original
-single-file game. With still air and the default aircraft the trajectory must stay
-identical. Re-record only when a physics change is intended, and say so in the commit.
+The golden fixture (`tests/fixtures/golden.json`) was first recorded from the original
+single-file game; since piece 14 (PLAN 1.7) it holds the trajectories of the realistic drag and
+propeller model, re-recorded with `node tools/record-golden.mjs "<what>"`. With still air and the
+default aircraft the trajectory must stay identical (the debug-API replay sets Trim to Manual: its
+scripted pilots hold steady inputs that Auto would take over). Re-record only when a change to the flight
+model is intended, and say so in the commit.
 
 ## 9. Offline
 

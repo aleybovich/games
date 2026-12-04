@@ -104,6 +104,8 @@ function readInput(dt){
   userStick.pitch=input.pitch;userStick.roll=input.roll;
   if(autopilot)applyPilotCommand(autopilot(dt));
   if(debugPilot)applyPilotCommand(debugPilot(dt,planeView));
+  // the elevator trim (trim.js): Manual turns the wheel; Auto takes over a held pitch input
+  input.pitch=trimPitchInput(input.pitch,dt,!!autopilot&&!debugPilot);
   const s=1-Math.exp(-dt*9);
   ctrl.pitch+=(input.pitch-ctrl.pitch)*s;ctrl.roll+=(input.roll-ctrl.roll)*s;ctrl.yaw+=(input.yaw-ctrl.yaw)*s;
 }

@@ -15,9 +15,13 @@ before(async () => {
 });
 after(() => game && game.close());
 
-/** Page-side: flies a scenario with sim.debug only and samples it once per simulated second. */
+/** Page-side: flies a scenario with sim.debug only and samples it once per simulated second.
+ *  Trim Manual: the scripted pilot holds steady inputs, which Auto trim would (rightly) take over;
+ *  the golden flights were recorded with the trim left at take-off trim. */
 function replayThroughDebugApi([scenario, sampleSeconds]) {
   const sim = window.SeaplaneSim;
+  const manual = [...document.querySelectorAll('#settings [data-setting="trim"] button')].find(b => b.textContent === 'Manual');
+  manual.click();
   sim.startTask('free');
   sim.debug.reset(scenario.start);
   sim.debug.setPilot((0, eval)(`(${scenario.pilot})`)());

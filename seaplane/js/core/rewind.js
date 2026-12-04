@@ -19,6 +19,7 @@ const REWIND_ST_FIELDS=['throttle','rpm','flaps','flapPos','onWater','wet','airT
   'touchVS','airTLast','ay','time','ias','vs','agl','bank','pitch','heading','maxG','g','gs','mass','flying'];
 const REWIND_TOUCH_FIELDS=['x','z','vs','ias','gs','time','pitch','bank'];
 const REWIND_LIFTOFF_FIELDS=['x','z','time'];
+const REWIND_TRIM_FIELDS=['position','absorbed','holdS','heldInput']; // the elevator trim (trim-model.js)
 
 // States that features keep for rewinding: { create, capture, restore } (sim.addRewindState).
 const rewindParts=[];
@@ -42,6 +43,7 @@ function createFlightSlot(){
     touch:fieldsObject(REWIND_TOUCH_FIELDS),hasTouch:false,
     liftoff:fieldsObject(REWIND_LIFTOFF_FIELDS),hasLiftoff:false,
     ctrl:{pitch:0,roll:0,yaw:0},
+    trim:createTrimState(),
     taskTime:0,
     camPos:new THREE.Vector3(),camLook:new THREE.Vector3(),camInit:false,
     parts:rewindParts.map(part=>part.create()), // one per registered state, in the same order
@@ -64,6 +66,7 @@ function captureAircraft(slot){
   slot.hasLiftoff=!!st.liftoff;
   if(st.liftoff)copyFields(REWIND_LIFTOFF_FIELDS,st.liftoff,slot.liftoff);
   slot.ctrl.pitch=ctrl.pitch;slot.ctrl.roll=ctrl.roll;slot.ctrl.yaw=ctrl.yaw;
+  copyFields(REWIND_TRIM_FIELDS,trimState,slot.trim);
 }
 
 function captureView(slot){
@@ -98,6 +101,7 @@ function restoreAircraft(slot){
   st.lastTouch=slot.hasTouch?Object.assign({},slot.touch):null;
   st.liftoff=slot.hasLiftoff?Object.assign({},slot.liftoff):null;
   ctrl.pitch=input.pitch=slot.ctrl.pitch;ctrl.roll=input.roll=slot.ctrl.roll;ctrl.yaw=input.yaw=slot.ctrl.yaw;
+  copyFields(REWIND_TRIM_FIELDS,slot.trim,trimState);
   events=[];pendingCrash=null;acc=0;
 }
 

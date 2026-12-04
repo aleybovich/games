@@ -46,7 +46,7 @@ function flyTouchdown({ heightM, speed, pitchDeg = 4, sinkMs = null, throttle, f
 
 test('a gentle landing is graded well, announced, logged and emitted', async () => {
   await game.startTask('free', { seed: 1 });
-  const flown = await game.evaluate(flyTouchdown, { heightM: 20, speed: 30, sinkMs: 0.5, throttle: 0.3 });
+  const flown = await game.evaluate(flyTouchdown, { heightM: 20, speed: 30, sinkMs: 0.5, throttle: 0.4 });
   assert.ok(flown.graded && !flown.crashed, 'landed');
   const result = await game.evaluate(() => {
     const sim = window.SeaplaneSim;
