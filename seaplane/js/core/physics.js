@@ -117,6 +117,41 @@ function waterWindage(wet){
   return WATER_WIND.weathervane*speed*towardRight*wet;
 }
 
+// Pitch control in the air (physicsStep, dpx): the stick commands a pitch rate, and an angle-of-attack stiffness
+// pulls the nose back toward the stick-neutral angle of attack, so a steady stick holds a steady angle of attack.
+const PITCH={
+  fullControlQ:1200,  // dynamic pressure (Pa) at which the controls have their full authority
+  controlMax:1.8,     // ... and the most authority they get at high speed (share of that)
+  washPerRpm:0.38,    // extra elevator authority from the propeller slipstream at full engine speed (share)
+  ratePerInput:0.42,  // pitch rate commanded by full stick, rad/s
+  rateGain:5.5,       // how hard the elevator chases the commanded pitch rate, 1/s
+  rateGainMax:1.2,    // the most of that the slipstream and speed can give (share)
+  alphaStiffness:1.2, // pitching back toward the stick-neutral angle of attack, 1/s^2 per rad at full authority
+  neutralAlphaRad:0.03,        // stick-neutral angle of attack with the flaps up at take-off trim, rad
+  neutralAlphaPerFlapRad:0.035,// ... less this per unit of flap travel (0..2), rad
+};
+
+// The angle of attack the nose settles at with the stick centred, rad: flaps and the elevator trim (trim.js).
+function stickNeutralAlphaRad(flapPos){
+  return PITCH.neutralAlphaRad-flapPos*PITCH.neutralAlphaPerFlapRad+trimAlphaRad(trimState.position,TRIM_CFG);
+}
+
+// How far the angle of attack is now beyond the stick-neutral one, rad (Auto trim: is the aircraft settled?).
+function alphaBeyondNeutralRad(){
+  return st.alpha-stickNeutralAlphaRad(st.flapPos);
+}
+
+// Angle of attack (rad) that one unit of steady pitch input holds in the air beyond the stick-neutral one: the
+// commanded pitch rate balanced by the stiffness (dpx in physicsStep). From the state now; Auto trim needs it.
+function pitchAlphaPerInput(){
+  const qd=0.5*PHY.rho*st.ias*st.ias;
+  const eff=Math.min(qd/PITCH.fullControlQ,PITCH.controlMax);
+  if(!(eff>0))return 0;
+  const r01=Math.max(0,(st.rpm-0.12)/0.88);
+  const effT=eff+r01*PITCH.washPerRpm;
+  return PITCH.ratePerInput*PITCH.rateGain*Math.min(effT,PITCH.rateGainMax)/(PITCH.alphaStiffness*eff);
+}
+
 // Propeller push along the nose, N. uF: airspeed along the nose (m/s); r01: engine speed above idle, 0..1;
 // power: the thrust multiplier of sim.aircraft. The small push of an idling propeller is kept only at taxi
 // speeds: in flight an idling propeller does not pull, it drags (propellerDragAreaM2).
@@ -236,8 +271,8 @@ function physicsStep(dt){
   if(st.onWater&&st.waterT>2)st.airTLast=0;
 
   // angular dynamics (body frame)
-  const eff=Math.min(qd/1200,1.8);
-  const wash=r01*0.38;const effT=eff+wash;
+  const eff=Math.min(qd/PITCH.fullControlQ,PITCH.controlMax);
+  const wash=r01*PITCH.washPerRpm;const effT=eff+wash;
   const effD=Math.min(Math.sqrt(qd)/35,1.6)+0.06;
   const onW=st.onWater?1:0;
   const pc=ctrl.pitch,rc=ctrl.roll;let yc=ctrl.yaw;
@@ -245,14 +280,14 @@ function physicsStep(dt){
   const w=st.w;
   const bankR=-Math.asin(clamp(_r.y,-1,1));
   let dpx;
-  const trimA=0.03-fp*0.035;
+  const trimA=stickNeutralAlphaRad(fp);
   if(st.onWater){dpx=pc*3.75*effT-7.0*(alpha-trimA)*eff-3.4*w.x*effD;}
   else{
     // in the air the stick commands pitch rate (holds attitude when centred), with turn compensation and a real stall break
     const bk=clamp(bankR,-1.2,1.2);
-    const qT=pc*0.42+9.81/Math.max(V,20)*Math.sin(bk)*Math.tan(bk);
+    const qT=pc*PITCH.ratePerInput+9.81/Math.max(V,20)*Math.sin(bk)*Math.tan(bk);
     const aOver=a-(aS-0.5*D2R),aUnder=-12*D2R-a;
-    dpx=(qT-w.x)*5.5*Math.min(effT,1.2)-1.2*(alpha-trimA)*eff-(aOver>0?14*aOver*eff:0)+(aUnder>0?10*aUnder*eff:0)-0.6*w.x*effD;
+    dpx=(qT-w.x)*PITCH.rateGain*Math.min(effT,PITCH.rateGainMax)-PITCH.alphaStiffness*(alpha-trimA)*eff-(aOver>0?14*aOver*eff:0)+(aUnder>0?10*aUnder*eff:0)-0.6*w.x*effD;
   }
   // roll: stick/tilt commands a bank angle (assisted), physics does the rest
   const bankT=st.onWater?0:rc*60*D2R;

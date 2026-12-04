@@ -24,8 +24,9 @@ seaplane/
   js/core/                 the simulator, classic scripts sharing one global scope
     util.js terrain.js waves.js renderer.js sky.js textures.js lights.js water.js
     terrain-material.js scenery.js cabin-sites.js cabin-view.js chunks.js postfx.js particles.js aircraft-model.js
+    trim-model.js          elevator trim, pure logic (unit-tested in Node); trim.js wires it (setting, keys, HUD)
     physics.js input.js audio.js task-helpers.js tasks.js tasks/*.js task-runtime.js
-    menu.js camera.js hud.js nav-map.js rewind-history.js rewind.js main.js pwa.js
+    menu.js trim.js camera.js hud.js nav-map.js rewind-history.js rewind.js main.js pwa.js
   js/features/index.js     loads every feature (ES module)
   js/features/loader.js    installs features, isolating failures (pure)
   js/features/<name>/index.js   wind, aircraft, flightlog, missions, wildlife, debrief (done); atmosphere, career (stubs)
@@ -213,6 +214,7 @@ keep or change them.
 | `crashed`, `crashReason` | boolean, string | |
 | `wind` | m/s | air velocity sampled at the aircraft on the last step (THREE.Vector3) |
 | `massKg` | kg | mass used by physics |
+| `trim` | -1..1 | elevator trim: -1 full nose-down, 0 take-off trim, +1 full nose-up (Elevator trim, below) |
 | `time` | s | simulation time |
 
 Task context `ctx` (unchanged from the original game, plus `ctx.world` additions):
@@ -230,7 +232,8 @@ not a crash, e.g. "Search called off"; both optional).
   (`REWIND.recordEveryS`), the flight is copied into the next of 81 preallocated snapshots (40 s,
   `REWIND.depthS`; the oldest is reused, nothing is allocated): every field of the flight state (position,
   velocity, attitude, angular velocity, throttle, rpm, flaps and flap travel, air and water timers, the
-  touchdown and lift-off records, `flying`, the read-outs, the wind at the aircraft, the clock), the smoothed
+  touchdown and lift-off records, `flying`, the read-outs, the wind at the aircraft, the clock), the elevator
+  trim (`trimState`: position and what Auto has taken over, `REWIND_TRIM_FIELDS`), the smoothed
   controls, the task clock (`ctx.time`), the camera, and every state registered with `sim.addRewindState`.
   Nothing is recorded in the menu, on a result screen or once crashed. A `reset` (task start, `placeAirborne`,
   `sim.debug.reset`) and every `task:start` begin a new history.
@@ -267,6 +270,33 @@ not a crash, e.g. "Search called off"; both optional).
   time goes back. The Real sea state is not rolled back (it eases slowly anyway).
 - *Exact.* With the same controls, a rewound flight flies the same trajectory again bit for bit (checked in
   `tests/e2e/rewind.test.js`, still air).
+
+**Elevator trim** (PLAN 1.7, `js/core/trim-model.js` pure and unit-tested, wired by `js/core/trim.js`).
+- *What it does.* In the air the stick commands a pitch rate that is balanced by the wing's angle of
+  attack away from a stick-neutral angle (`physics.js`, the `PITCH` constants); the trim shifts that
+  stick-neutral angle (`trimAlphaRad(position)` is added to it), so it sets the speed the aircraft settles at
+  hands-off. Position -1 .. 0 .. +1: 0 is take-off trim (the original aircraft, about 78 kt hands-off with
+  flaps 15, about 90 clean), +1 adds 0.15 rad (about 61 kt hands-off clean, stall + 5 kt), -1 takes away
+  0.04 rad (about 110 kt). The wheel runs at 0.2 positions/s (`ratePerS`; neutral to a stop in 5 s), by hand
+  or by Auto. Every `reset` (task start, `placeAirborne`, `sim.debug.reset`) puts it back to take-off trim.
+- *Setting* **Trim: Auto / Manual** (store key `set.trim`, default Auto). *Auto* plays the pilot trimming off
+  the stick pressure: while the pitch input stays within 0.04 of where it was for 1.6 s (`autoHoldS`), the
+  wheel runs that way at its own rate and the controls get the input less what the trim has taken over
+  (`trimAbsorbed`), so the aircraft keeps the same angle of attack and the stick can go back to centre.
+  Inputs under 0.02 count as centred; centring or easing the stick never trims back, and reversing it drops
+  what was taken over. It trims only once the aircraft has settled on the stick (its angle of attack within
+  0.015 rad of what the input holds, `autoSettledAlphaRad`: not in a zoom, a pull-up, a flare or at the
+  stall), only in the air, 3 s after lift-off and above 26 m/s (`TRIM_AUTO`), never on the water or the
+  take-off run, and not while a task's autopilot flies (the landing school instructor). Back on the water
+  below 8 m/s it runs the wheel back to take-off trim, ready for the next take-off.
+  It works on what any control scheme (tilt, touch stick, keys) or a `sim.debug` pilot sends. *Manual*: the
+  ▲ ▼ buttons under the power read-out (hold to run) and the keys **]** nose-up, **[** nose-down.
+- *HUD.* Under PWR / RPM: TRIM (plus AUTO in Auto), a small bar with the position (top nose-up) and the
+  read-out `T/O`, `▲ n` or `▼ n` in tenths of the travel; the buttons show in Manual only.
+- *State.* `trimState` `{ position, absorbed, holdS, heldInput }` goes back with a rewind; `sim.plane.trim`
+  and `sim.debug.snapshot().trim` / `.trimAbsorbed` read it; `sim.debug.setTrim(position)` sets it.
+  The golden flights are flown with the trim on Manual at take-off trim (their scripted pilots hold steady
+  inputs), so the trim leaves them unchanged.
 
 ### 4.7 World: `sim.world`
 
@@ -417,10 +447,11 @@ reset({ x, z, headingDeg, y, speed })  aircraft at rest on the water, or airborn
                                        speed (airspeed, m/s) are given; sim clock back to 0
 snapshot()                             plain-data copy of the state (JSON-safe), fields as sim.plane plus
                                        mode, task, taskTime, pos/vel/q/angVel/wind as arrays, gs, liftoff,
-                                       rewindHoldS (real seconds the flight still waits after a rewind)
+                                       rewindHoldS (real seconds the flight still waits after a rewind),
+                                       trimAbsorbed (pitch input Auto trim has taken over)
 setPilot(fn(dt, plane) | null)         scripted pilot returning a control command each frame
 setControls(command | null)            hold one command
-setThrottle(0..1)  setFlaps(notch)
+setThrottle(0..1)  setFlaps(notch)  setTrim(-1..1)   setTrim also clears what Auto has taken over
 setTaskSeed(seed | null)               fix ctx.rand for the tasks started from now on
 setRealtime(bool)  setRendering(bool)  freeze / unfreeze the real-time loop and drawing
 renderFrames(count) -> Promise         draw frames (and let terrain stream in), e.g. before a screenshot
@@ -861,6 +892,9 @@ and on desktop; `tests/e2e/ui.test.js` checks this with two widgets in every slo
 | `top-center` | a row to the right of the heading box | the top bar is at most 60% of the width; keep to two short chips | wind, clock |
 | `bottom-left` | a row to the right of the power read-out, wrapping upward | `max(120px, 45vw - 170px)` wide | money, timers |
 
+The throttle column holds the core's read-outs: PWR, RPM and the trim indicator (with its ▲ ▼ buttons
+on Manual, 34x30 px, 4.6).
+
 Ready-made classes: `.inst` / `.inst.sm` (instrument box with `.lbl`, `.val`, `.sub`) and
 `.chip` (one-line pill with an optional `.lbl`). Slots ignore pointer events; a widget that
 must be tappable sets `pointer-events: auto` itself. An empty slot takes no room.
@@ -973,12 +1007,15 @@ every model, planning on the real coast; `tests/e2e/wildlife.test.js`: spawning,
 flight, the setting, the map); the crash
 debrief (`tests/unit/debrief-analysis.test.js`: a synthetic flight for every cause, the record, the limits;
 `tests/e2e/debrief.test.js`: a dive, a nose-down touchdown, a stall and a hillside flown into, rewind and a
-second crash, result notes, phone size).
+second crash, result notes, phone size); the elevator trim (`tests/unit/trim-model.test.js`: limits, rate, the
+Auto state machine; `tests/e2e/trim.test.js`: hands-off speeds at every trim, keys and buttons, Auto on a held
+tilt, the flare, the take-off run, task start, rewind, the setting, screenshots).
 
 The golden fixture (`tests/fixtures/golden.json`) was first recorded from the original
 single-file game; since piece 14 (PLAN 1.7) it holds the trajectories of the realistic drag and
 propeller model, re-recorded with `node tools/record-golden.mjs "<what>"`. With still air and the
-default aircraft the trajectory must stay identical. Re-record only when a change to the flight
+default aircraft the trajectory must stay identical (the debug-API replay sets Trim to Manual: its
+scripted pilots hold steady inputs that Auto would take over). Re-record only when a change to the flight
 model is intended, and say so in the commit.
 
 ## 9. Offline

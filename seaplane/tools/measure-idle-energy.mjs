@@ -361,7 +361,8 @@ async function performanceSummary(game, run, cd0) {
 }
 
 const all = [];
-const game = await launchGame();
+// Trim Manual at take-off trim: the scripted pilots measure the flight model itself, not what Auto trim adds.
+const game = await launchGame({ storage: { 'ff.set.trim': '"manual"' } });
 try {
   await game.startTask('free', { seed: 1 });
   const run = async spec => { const r = await game.evaluate(flyCase, spec); all.push(r); return r; };

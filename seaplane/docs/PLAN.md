@@ -79,7 +79,10 @@ still air, measured by `tools/measure-idle-energy.mjs`: best glide about 8.7:1 a
 idle or engine dead; at idle in level flight 100 to 60 kt in about 17 s clean (12 s with full flaps),
 so cutting the power really slows it down; about 117 kt level at full power; about 1,100 ft/min climb
 at 70 kt. No ground effect (a high wing on floats). The aircraft is speed-stable: with the stick
-centred it settles at its trimmed speed, about 90 kt clean.
+centred it settles at its trimmed speed, about 90 kt clean at take-off trim. An elevator trim moves that
+speed from about 61 kt (stall + 5 kt) to about 110 kt; the Trim setting is Auto (a pitch input held steady
+for a couple of seconds is trimmed off, so the pilot can let go and keep the speed) or Manual (trim
+buttons and keys). It goes back to take-off trim at every task start; a rewind restores it with the flight.
 
 ## 2. Engineering rules
 
@@ -240,6 +243,7 @@ Rules for a piece:
 | 12 | Rewind 30 s after a crash (1.6) | train a failed landing again at once | on main |
 | 13 | Crash debrief (1.6) | know why it crashed | on main |
 | 14 | Realistic drag and propeller | glides and slows like a floatplane | done |
+| 15 | Elevator trim, Auto / Manual | fly any speed hands-off | done |
 | 11 | Final review: correctness, code quality, play-through on phone and desktop sizes | | |
 
 Small fixes made between pieces (closable banner, tilt centring, control switch on resume,

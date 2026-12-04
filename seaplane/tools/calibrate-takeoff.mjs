@@ -136,7 +136,8 @@ function fit(rows) {
   console.log(`  ${errors.length} runs: mean error ${percent(errors.reduce((a, b) => a + b, 0) / errors.length)}, worst ${percent(Math.max(...errors))}`);
 }
 
-const game = await launchGame();
+// Trim Manual at take-off trim: the scripted pilots measure the flight model itself, not what Auto trim adds.
+const game = await launchGame({ storage: { 'ff.set.trim': '"manual"' } });
 try {
   await game.startTask('free', { seed: 1 });
   const rows = await measureAll(game);
