@@ -156,8 +156,8 @@ test('the plan screen: trip fuel, reserve, cost at the pump, mass and the take-o
   assert.equal(plan.slider.max, 16, 'up to the 260 kg tank in 5 kg steps');
   assert.match(plan.mass, /^[\d,]+ kg \/ 2,310 kg$/);
   assert.equal(plan.checks.length, 2);
-  assert.match(plan.checks[0], /^Take-off here · run \d+ m · water [\d.]+ km · flaps 15 (OK|Marginal|Short)$/i);
-  assert.match(plan.checks[1], /^.+, unloaded · run \d+ m · water [\d.]+ k?m · flaps 15 (OK|Marginal|Short)$/i);
+  assert.match(plan.checks[0], /^Take-off here · run \d+ m of [\d.]+ km (OK|Marginal|Short)$/i);
+  assert.match(plan.checks[1], /^flaps 15 there, unloaded · run \d+ m of [\d.]+ k?m (OK|Marginal|Short)$/i);
   assert.match(plan.range, /^Range \d+ km$/i);
   assert.equal(plan.go, 'Go');
 
@@ -309,7 +309,7 @@ test('the take-off check warns of an overweight load at a cabin with short water
   assert.notEqual(plan.verdicts[0], 'OK', plan.checks[0]);
   assert.ok(plan.warnings.some(text => /^Over the maximum take-off mass by \d+ kg$/.test(text)), plan.warnings.join('|'));
   assert.ok(plan.warnings.some(text => /^Take-off here: (not enough water|little water to spare)$/.test(text)), plan.warnings.join('|'));
-  assert.match(plan.checks[0], new RegExp('water ' + (shortest.runwayM < 1000 ? Math.round(shortest.runwayM) + ' m' : '')));
+  assert.match(plan.checks[0], new RegExp(' of ' + Math.round(shortest.runwayM) + ' m '));
   assert.equal(plan.go, 'Go', 'a warning, not a block');
   await screenshotBoth('career-plan-warning', () => {
     const sim = window.SeaplaneSim;

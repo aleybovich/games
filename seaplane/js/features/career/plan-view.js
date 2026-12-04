@@ -41,14 +41,14 @@ function massRow() {
   return { node, fill, mark, value };
 }
 
-/** A take-off check: the label on the first row only ("Take-off"), where and the figures, the verdict. */
+/** A take-off check: "Take-off" labels the first row, the flaps the second; where and the figures, the verdict. */
 function checkRow(first) {
   const node = el('div', 'wk-pcheck');
   const label = el('span', 'wk-plbl', first ? 'Take-off' : '');
   const text = el('span', 'wk-ptext');
   const verdict = el('em', 'wk-verdict');
   node.append(label, text, verdict);
-  return { node, text, verdict };
+  return { node, label, text, verdict, first };
 }
 
 /**
@@ -105,6 +105,7 @@ export function createPlanView(heightAt, actions) {
       const data = model.checks[i];
       check.node.hidden = !data;
       if (!data) return;
+      if (!check.first) check.label.textContent = 'flaps ' + data.flapDeg;
       check.text.textContent = data.text;
       check.verdict.textContent = data.verdictText;
       check.verdict.className = 'wk-verdict wk-' + data.verdict;

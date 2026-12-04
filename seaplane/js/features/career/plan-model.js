@@ -90,14 +90,16 @@ function massPart(facts, fuel) {
   };
 }
 
-/** where: "here", "Loon Cove, unloaded"; label: how a warning names it ("Take-off here"). */
+/** where: "here", "there, unloaded" (short: the title names the destination); label: how a warning names it. */
 function checkRow(where, label, check) {
   return {
     label,
     where,
     verdict: check.verdict,
     verdictText: VERDICT_TEXT[check.verdict],
-    text: where + ' · run ' + distanceText(check.runM) + ' · water ' + distanceText(check.waterM) + ' · flaps ' + check.flapDeg,
+    /** "here · run 707 m of 975 m": the run against the straight water. */
+    text: where + ' · run ' + distanceText(check.runM) + ' of ' + distanceText(check.waterM),
+    flapDeg: check.flapDeg,
     runM: check.runM,
     waterM: check.waterM,
   };
@@ -112,7 +114,7 @@ function checks(facts, fuel, mass, estimateRun) {
     const massThere = mass.massKg - facts.job.kg - (facts.fuelReal ? fuel.tripKg : 0);
     const dest = facts.job.dest;
     const there = takeoffCheck({ massKg: massThere, waterM: dest.waterM, waterHeadingDeg: dest.waterHeadingDeg }, facts.forecast, estimateRun);
-    rows.push(checkRow(dest.name + ', unloaded', 'Take-off at ' + dest.name, there));
+    rows.push(checkRow('there, unloaded', 'Take-off at ' + dest.name, there));
   }
   return rows;
 }

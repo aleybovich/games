@@ -108,8 +108,9 @@ test('plan: the suggested fuel holds trip and reserve, costs what the pump asks,
   assert.equal(plan.checks.length, 2);
   assert.equal(plan.checks[0].label, 'Take-off here');
   assert.equal(plan.checks[1].label, 'Take-off at Loon Cove');
-  assert.equal(plan.checks[1].where, 'Loon Cove, unloaded');
-  assert.equal(plan.checks[0].text, 'here · run ' + Math.round(plan.checks[0].runM) + ' m · water 720 m · flaps 15');
+  assert.equal(plan.checks[1].where, 'there, unloaded');
+  assert.equal(plan.checks[1].flapDeg, 15);
+  assert.equal(plan.checks[0].text, 'here · run ' + Math.round(plan.checks[0].runM) + ' m of 720 m');
   assert.ok(plan.checks[1].runM < plan.checks[0].runM, 'lighter there: the load is off and the trip burned');
   const more = planModel(facts({ fuelStopIndex: plan.fuel.stops.length - 1 }), estimate);
   assert.equal(more.fuel.plannedKg, 260);
