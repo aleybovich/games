@@ -110,7 +110,15 @@
       lastTouch: lastTouchCopy(),
       liftoff: st.liftoff ? Object.assign({}, st.liftoff) : null,
       rewindHoldS: Math.max(0, rewindHold.leftS),
+      trim: trimState.position,
+      trimAbsorbed: trimState.absorbed,
     };
+  }
+
+  /** Sets the elevator trim position, -1 (full nose-down) .. 0 (take-off) .. 1 (full nose-up). */
+  function setTrim(position) {
+    trimState.position = clampTrimPosition(Number(position) || 0);
+    trimState.absorbed = 0;
   }
 
   /** true: real frames advance the simulation (normal play). false: only advance() does. */
@@ -156,6 +164,7 @@
     setControls: setControls,
     setThrottle: setThrottle,
     setFlaps: setFlaps,
+    setTrim: setTrim,
     setTaskSeed: setTaskSeed,
     setRealtime: setRealtime,
     setRendering: setRendering,

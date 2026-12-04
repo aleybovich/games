@@ -49,19 +49,20 @@ export const ENGINE_REASON_DEFAULT = 'failure';
 /* ---- take-off estimate ----
    Fitted to 36 runs measured in the flight physics by tools/calibrate-takeoff.mjs (1700 to 2700 kg,
    every flap notch, 3 m/s tailwind to 8 m/s headwind; full throttle, rotate at 55 kt, hold 8 degrees
-   nose-up): mean error 3.5%, worst 10%. Run the tool again after a change to the physics. */
+   nose-up; the tailwind exponent is not fitted but the square law): mean error 5.1%, worst 13%. Refitted for
+   the piece 14 flight model (floatplane drag, windmilling propeller). Run the tool again after a change to the physics. */
 /** Mass the reference figures below are quoted at. */
 export const TAKEOFF_REF_MASS_KG = 1900;
 /** Still-air take-off run at the reference mass and full power, by flap notch (0, 15, 30 degrees). */
-export const TAKEOFF_REF_RUN_M = [442, 285, 236];
+export const TAKEOFF_REF_RUN_M = [486, 305, 241];
 /** Airspeed at which the floats leave the water at the reference mass, by flap notch. */
-export const LIFTOFF_AIRSPEED_MS = [40.5, 34.6, 31.7];
+export const LIFTOFF_AIRSPEED_MS = [40.8, 35.4, 31.6];
 /** The run grows with (mass / reference mass) to this power, before the thrust margin below. */
-export const TAKEOFF_MASS_EXPONENT = 1.25;
+export const TAKEOFF_MASS_EXPONENT = 1.35;
 /** All-up mass that full power can only just keep accelerating: thrust equals water plus air drag. */
-export const THRUST_LIMIT_MASS_KG = 3520;
+export const THRUST_LIMIT_MASS_KG = 3500;
 /** How strongly the wind changes the run: run ~ (1 - headwind / lift-off speed) ^ exponent. */
-export const TAKEOFF_HEADWIND_EXPONENT = 1.63;
+export const TAKEOFF_HEADWIND_EXPONENT = 1.6;
 export const TAKEOFF_TAILWIND_EXPONENT = 2.0;
 /** A tailwind or headwind never changes the estimate by more than these factors. */
 export const TAKEOFF_WIND_FACTOR_MIN = 0.1;

@@ -24,7 +24,8 @@ const planeView={
   // added with the public API (units in docs/ARCHITECTURE.md)
   get q(){return st.q;},get angVel(){return st.w;},get vs(){return st.vel.y;},get g(){return st.g;},get alpha(){return st.alpha;},get beta(){return st.beta;},
   get stall(){return st.stall;},get rpm(){return st.rpm;},get flapPos(){return st.flapPos;},get time(){return st.time;},get wind(){return st.wind;},
-  get massKg(){return st.mass;},get flying(){return st.flying;},get crashReason(){return st.crashReason;}
+  get massKg(){return st.mass;},get flying(){return st.flying;},get crashReason(){return st.crashReason;},
+  get trim(){return trimState.position;} // elevator trim, -1 full nose-down .. 0 take-off .. +1 full nose-up
 };
 function showToast(m){SIM.ui.toast(m);}
 function pressAction(){if(mode==='fly')SIM.ui.pressAction();}

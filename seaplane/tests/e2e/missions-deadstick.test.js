@@ -4,6 +4,7 @@
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { launchGame } from '../harness/game.mjs';
+import { DEADSTICK } from '../../js/features/missions/config.js';
 
 const ID = 'deadstick';
 let game;
@@ -34,11 +35,11 @@ const engineState = () => game.evaluate(() => ({
  * Page side: a competent pilot's glide straight at the marked water at best glide speed, flaps
  * up. Returns the height above the water on arriving overhead (or null when it never got there).
  */
-function glideToSafeWater(safe) {
+function glideToSafeWater([safe, bestGlideKt]) {
   const sim = window.SeaplaneSim;
   const D2R = Math.PI / 180;
   const clamp = (value, limit) => Math.max(-limit, Math.min(limit, value));
-  const BEST_GLIDE_MS = 72 / 1.944;
+  const BEST_GLIDE_MS = bestGlideKt / 1.944;
   sim.debug.setPilot((dt, plane) => {
     const bearing = Math.atan2(safe.x - plane.pos.x, -(safe.z - plane.pos.z)) / D2R;
     const off = ((bearing - plane.heading + 540) % 360) - 180;
@@ -91,6 +92,37 @@ function resultScreen() {
   }));
 }
 
+/**
+ * Page side: the figures the mission plans with, flown in the physics high above everything.
+ * Engine dead at the advertised best glide speed (flaps up): the glide ratio over 40 s once settled.
+ * Then at cruise power, height held: the airspeed it settles at.
+ */
+function measureGlideAndCruise([bestGlideKt, cruiseThrottle, cruiseMs]) {
+  const sim = window.SeaplaneSim;
+  const clamp = (value, limit) => Math.max(-limit, Math.min(limit, value));
+  const HIGH_M = 2500;
+  const glideMs = bestGlideKt / 1.944;
+  sim.debug.reset({ x: 0, z: 0, headingDeg: 0, y: HIGH_M, speed: glideMs });
+  sim.service('aircraft').failEngine({ reason: 'failure' });
+  sim.debug.setPilot((dt, plane) => ({
+    pitch: clamp(-(glideMs - plane.ias) * 0.08 - plane.angVel.x * 0.5, 0.5), roll: clamp(-plane.bank * 2, 0.5), yaw: 0, throttle: 0, flaps: 0,
+  }));
+  sim.debug.advance(15);
+  const from = { x: sim.plane.pos.x, y: sim.plane.pos.y, z: sim.plane.pos.z };
+  sim.debug.advance(40);
+  const glideRatio = Math.hypot(sim.plane.pos.x - from.x, sim.plane.pos.z - from.z) / (from.y - sim.plane.pos.y);
+  const glideKt = sim.plane.kt;
+  sim.service('aircraft').restoreEngine();
+  sim.debug.reset({ x: 0, z: 0, headingDeg: 0, y: HIGH_M, speed: cruiseMs });
+  sim.debug.setPilot((dt, plane) => ({
+    pitch: clamp(((HIGH_M - plane.pos.y) * 0.5 - plane.vs) * 0.12 - plane.angVel.x * 0.4, 1), roll: clamp(-plane.bank * 2, 0.5), yaw: 0, throttle: cruiseThrottle, flaps: 0,
+  }));
+  sim.debug.advance(120);
+  const cruiseKt = sim.plane.kt;
+  sim.debug.setPilot(null);
+  return { glideRatio, glideKt, cruiseKt };
+}
+
 const scoreOf = result => Number(/Score(\d+)/.exec(result.stats.find(s => s.startsWith('Score')))[1]);
 
 test('dead stick starts in cruise at several seeds and the engine quits after a few seconds', async () => {
@@ -99,7 +131,7 @@ test('dead stick starts in cruise at several seeds and the engine quits after a 
     const started = await game.snapshot();
     assert.equal(started.onWater, false, 'starts in the air');
     assert.ok(started.pos[1] > 400, `at ${started.pos[1]} m`);
-    assert.ok(started.throttle > 0.5, 'at cruise power');
+    assert.ok(Math.abs(started.throttle - DEADSTICK.CRUISE_THROTTLE) < 0.01, `at cruise power: ${started.throttle}`);
     assert.equal((await engineState()).running, true);
     await game.advance(plan.delayS + 0.5);
     const engine = await engineState();
@@ -117,10 +149,21 @@ test('the marked water is within a real glide: a straight glide at best glide sp
   for (const seed of [4, 5, 6]) {
     const plan = await startDeadStick(seed);
     await game.advance(plan.delayS + 0.5);
-    const glide = await game.evaluate(glideToSafeWater, plan.safe);
+    const glide = await game.evaluate(glideToSafeWater, [plan.safe, DEADSTICK.BEST_GLIDE_KT]);
     assert.equal(glide.crashed, false, `seed ${seed}`);
     assert.ok(glide.arrival > 150, `seed ${seed}: arrived ${glide.arrival} m above the water`);
   }
+  game.assertNoErrors();
+});
+
+test('the planning figures are fair: the real glide beats the planned ratio by a margin, cruise power holds cruise speed', async () => {
+  await game.startTask('free', { seed: 1 });
+  const measured = await game.evaluate(measureGlideAndCruise, [DEADSTICK.BEST_GLIDE_KT, DEADSTICK.CRUISE_THROTTLE, DEADSTICK.CRUISE_SPEED_MS]);
+  assert.ok(Math.abs(measured.glideKt - DEADSTICK.BEST_GLIDE_KT) < 3, `glide flown at ${measured.glideKt} kt`);
+  assert.ok(measured.glideRatio > DEADSTICK.FAIR_GLIDE_RATIO * 1.25, `glide ${measured.glideRatio}:1 against the planned ${DEADSTICK.FAIR_GLIDE_RATIO}:1`);
+  assert.ok(measured.glideRatio < DEADSTICK.FAIR_GLIDE_RATIO * 1.6, `glide ${measured.glideRatio}:1: the plan is not needlessly cautious`);
+  const cruiseKt = DEADSTICK.CRUISE_SPEED_MS * 1.944;
+  assert.ok(Math.abs(measured.cruiseKt - cruiseKt) < 3, `cruise power holds ${measured.cruiseKt} kt level, not ${cruiseKt}`);
   game.assertNoErrors();
 });
 

@@ -68,7 +68,10 @@
   <div class="stickzone" id="stickzone" hidden><div class="stick" id="stick" hidden><i id="stickknob"></i></div></div>
   <div class="thr">
     <div class="track" id="thr" role="slider" aria-label="Throttle" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0"><div class="fill" id="thrfill"></div><div class="ghost" id="thrghost" hidden></div><div class="knob" id="thrknob"></div></div>
-    <div class="rd"><span class="lbl">PWR</span><span class="v" id="h-thr">0%</span><span class="lbl" style="margin-top:6px">RPM</span><span class="v" id="h-rpm" style="font-size:18px;color:var(--ink)">700</span></div>
+    <div class="rd"><span class="lbl">PWR</span><span class="v" id="h-thr">0%</span><span class="lbl" style="margin-top:6px">RPM</span><span class="v" id="h-rpm" style="font-size:18px;color:var(--ink)">700</span>
+      <div class="trim" id="trim"><span class="lbl">TRIM <i id="trim-mode"></i></span>
+        <div class="trim-ind"><div class="trim-bar" aria-hidden="true"><i id="trim-mark"></i></div><span class="trim-v" id="h-trim">T/O</span></div>
+        <div class="trim-btns"><button class="btn" id="b-trim-up" aria-label="Trim nose up" title="Trim nose up ( ] )">▲</button><button class="btn" id="b-trim-dn" aria-label="Trim nose down" title="Trim nose down ( [ )">▼</button></div></div></div>
     <div class="slot slot-bottom-left" id="slot-bottom-left"></div>
   </div>
   <div class="coach" id="coach" hidden><div class="pad"><span class="pl">NOSE DOWN</span><span class="pl b">NOSE UP</span><i class="ins" id="c-ins"></i><i class="you" id="c-you"></i></div><div class="cw" id="c-who">Instructor flying</div></div>
@@ -145,6 +148,7 @@
 <script src="js/core/postfx.js"></script>
 <script src="js/core/particles.js"></script>
 <script src="js/core/aircraft-model.js"></script>
+<script src="js/core/trim-model.js"></script>
 <script src="js/core/physics.js"></script>
 <script src="js/core/input.js"></script>
 <script src="js/core/audio.js"></script>
@@ -159,6 +163,7 @@
 <script src="js/core/tasks/spot-landing.js"></script>
 <script src="js/core/task-runtime.js"></script>
 <script src="js/core/menu.js"></script>
+<script src="js/core/trim.js"></script>
 <script src="js/core/camera.js"></script>
 <script src="js/core/hud.js"></script>
 <script src="js/core/nav-map.js"></script>

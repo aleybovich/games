@@ -31,9 +31,9 @@ const near = (actual, expected, tolerance, label) =>
   assert.ok(Math.abs(actual - expected) <= tolerance, `${label}: ${actual} vs ${expected}`);
 
 test('the climb gradient falls with weight, matches the measured climbs and stops at zero', () => {
-  near(climbGradient(1900), 0.163, 0.01, '1900 kg');
-  near(climbGradient(2300), 0.114, 0.01, '2300 kg');
-  near(climbGradient(2500), 0.084, 0.01, '2500 kg');
+  near(climbGradient(1900), 0.161, 0.01, '1900 kg');
+  near(climbGradient(2300), 0.111, 0.01, '2300 kg');
+  near(climbGradient(2500), 0.091, 0.01, '2500 kg');
   assert.ok(climbGradient(2100) < climbGradient(2000));
   assert.equal(climbGradient(5000), 0);
 });

@@ -129,9 +129,9 @@ export const DEADSTICK = Object.freeze({
   CRUISE_MIN_M: 520,
   CRUISE_MAX_M: 760,
   GROUND_MARGIN_M: 260,
-  /** cruise airspeed (m/s, about 84 kt) and the power that holds it level (0..1) */
+  /** cruise airspeed (m/s, about 84 kt) and the power that holds it level (0..1; measured by tools/measure-idle-energy.mjs) */
   CRUISE_SPEED_MS: 43,
-  CRUISE_THROTTLE: 0.6,
+  CRUISE_THROTTLE: 0.49,
   /** the engine quits after a delay in this band (s) */
   DELAY_MIN_S: 3,
   DELAY_MAX_S: 9,
@@ -149,12 +149,13 @@ export const DEADSTICK = Object.freeze({
   OFF_COURSE_MAX_DEG: 150,
   PROBES: 220,
   /* The glide-range check is for a competent pilot rather than a perfect one: it plans with a
-     glide ratio well below the aircraft's best (measured in the flight physics by
-     tests/e2e/missions-deadstick.test.js), so a headwind or a wide pattern still leaves height. */
-  FAIR_GLIDE_RATIO: 7.5,
-  BEST_GLIDE_KT: 72,
-  /** height lost per radian of turn at 30 degrees of bank and best glide speed (m) */
-  TURN_LOSS_M_PER_RAD: 26,
+     glide ratio well below the aircraft's best (8.7:1 at 64 to 68 kt, flaps up, engine dead or idling;
+     measured by tools/measure-idle-energy.mjs and checked by tests/e2e/missions-deadstick.test.js),
+     so a headwind or a wide pattern still leaves height. */
+  FAIR_GLIDE_RATIO: 6.3,
+  BEST_GLIDE_KT: 68,
+  /** height lost per radian of turn at 30 degrees of bank and best glide speed (m; about 35 m measured) */
+  TURN_LOSS_M_PER_RAD: 31,
   /** height that must be left on arriving over the water, for the pattern and the flare (m) */
   ARRIVAL_RESERVE_M: 160,
   /** the glide path must clear the ground by this much (m) */
@@ -306,13 +307,14 @@ export const SHORTLAKE = Object.freeze({
      full power); without the aircraft feature there is no cargo and the lake is planned with
      FALLBACK_RUN_M, that estimate for the default aircraft in still air. */
   FLAP_NOTCH: 2,
-  FALLBACK_RUN_M: 236,
+  FALLBACK_RUN_M: 241,
   FALLBACK_MASS_KG: 1900,
   /** climb gradient after lift-off (flaps 30, full power, 11 degrees nose-up): numerator / mass - offset.
-      Measured in the flight physics: 0.163 at 1900 kg, 0.141 at 2100, 0.114 at 2300, 0.084 at 2500
-      (8 degrees nose-up: 0.141, 0.120, 0.096, 0.060); the fit is a little low in between */
-  CLIMB_GRADIENT_NUMERATOR_KG: 625,
-  CLIMB_GRADIENT_OFFSET: 0.166,
+      Measured in the flight physics by tools/measure-idle-energy.mjs (take-off from open water, 5 to 25 s
+      after lift-off, about 64 kt): 0.161 at 1900 kg, 0.134 at 2100, 0.111 at 2300, 0.091 at 2500
+      (8 degrees nose-up: 0.140, 0.117, 0.096, 0.078); the fit is within 0.001 of each */
+  CLIMB_GRADIENT_NUMERATOR_KG: 554,
+  CLIMB_GRADIENT_OFFSET: 0.131,
   /** airspeed in that climb (m/s, about 65 kt): a tailwind flattens the climb over the ground by airspeed / (airspeed + tailwind) */
   CLIMB_AIRSPEED_MS: 33,
   /** distance from lift-off to an established climb (m) */

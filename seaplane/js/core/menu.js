@@ -12,6 +12,7 @@ function renderHelp(){const h=$('help');const c=settings.control;
   :'<b>Touch stick.</b> Drag anywhere on the right half of the screen: left and right bank and steer, down raises the nose, up lowers it. Power lever on the left, flaps bottom right.';
   if(c!=='keys')h.innerHTML+=' <b>Map</b> (top right) shows or hides the moving map; drag its title bar to move it. The magenta diamond is where you are headed.';
   h.innerHTML+=' <br><b>Rewind.</b> Crashed a landing? <b>Rewind 30 s</b> on the crash screen puts you back where you were half a minute earlier, mission and all, to fly it again. It is in this menu too while you fly.';
+  h.innerHTML+=' <br><b>Trim</b> sets the speed the aircraft flies with the stick centred. On <b>Auto</b> it takes over a pitch input you hold steady for a couple of seconds, so you can let go and keep that speed; on <b>Manual</b> use the ▲ ▼ buttons under the power read-out or <kbd>]</kbd> nose up and <kbd>[</kbd> nose down.';
   h.innerHTML+=' <br><b>Flaps</b> make the wing curve more, so it lifts more at low speed and adds drag. Use 15° for take-off, 30° to land, 0° to cruise. New to this? Start with <b>Landing school</b>. <br><b>Flying tip.</b> Flaps 15 for take-off, full power, ease back at 55 kt. Land at 60 kt with flaps 30 and a slight nose-up attitude.';}
 // The three original settings use the same extension point as feature settings (sim.ui.addSetting).
 // They keep their old storage keys, so existing players keep their choices.
