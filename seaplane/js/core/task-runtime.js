@@ -80,6 +80,8 @@ function showResult(ok,text,stats,def,headline){
   // after a crash, "Rewind 30 s" is the main way on and "Fly again" steps back
   const rewindOffered=!!crashResult&&canRewind();
   $('r-rewind').hidden=!rewindOffered;$('r-retry').className=rewindOffered?'btn':'go';
+  // features add their notes (sim.ui.resultNote) now; the notes of the last result screen were cleared first
+  SIM.emit('result:show',{id:def.id,ok:!!ok,crashed:!!crashResult,title:$('r-title').textContent,text});
 }
 $('r-cont').onclick=()=>{$('result').hidden=true;mode='fly';$('hud').hidden=false;startFree(true);};
 $('r-menu').onclick=()=>{$('result').hidden=true;endTask();openMenu(false);};

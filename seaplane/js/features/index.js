@@ -6,7 +6,7 @@
 import { sim } from '../api/sim.js';
 import { installFeatures } from './loader.js';
 
-const FEATURE_NAMES = ['wind', 'atmosphere', 'aircraft', 'flightlog', 'career', 'missions', 'wildlife'];
+const FEATURE_NAMES = ['wind', 'atmosphere', 'aircraft', 'flightlog', 'career', 'missions', 'wildlife', 'debrief'];
 
 const features = FEATURE_NAMES.map(name => ({
   name,

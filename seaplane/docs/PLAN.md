@@ -65,6 +65,10 @@ and progress that carries over. This file is the brief every contributor works f
 - **Rewind after a crash**: the crash screen offers "Rewind 30 s". The flight goes back to
   where it was 30 seconds before the crash (or as far back as the flight goes), mission and
   all, so a failed landing can be flown again straight away and as often as wanted.
+- **Crash debrief**: the crash screen says why it crashed, in one heading and a few lines with the
+  measured values, what is safe and a tip ("Why: too fast and steep on final", "Sink 1,150 ft/min — keep
+  it under 300"): sink, attitude, bank, speed, flaps, power, a stall, a dive, rising ground, shallows,
+  boats. Crash, understand why, rewind, try again. Always on.
 
 ## 2. Engineering rules
 
@@ -147,11 +151,11 @@ Wired into the core so far: `wind`, `sea.swellScale`, all of `sim.aircraft`. The
 `sim.on(name, fn)` returns an unsubscribe function; `sim.off`, `sim.emit`. Payloads are in
 `docs/ARCHITECTURE.md` section 5.
 Core emits: `frame(dt)`, `physics(dt)`, `render(dt)`, `task:start`, `task:end`,
-`task:complete`, `task:fail`, `takeoff(info)`, `touchdown(info)`, `crash(info)`, `reset(info)`, `rewind(info)`,
+`task:complete`, `task:fail`, `result:show`, `takeoff(info)`, `touchdown(info)`, `crash(info)`, `reset(info)`, `rewind(info)`,
 `chunk:add(rec)`, `chunk:remove(rec)`, `menu:open`, `menu:close`, `tasks:changed`,
 `service:added`, `features:ready`.
 Features may emit their own, namespaced: `landing:graded`, `cabin:discovered`,
-`job:accepted`, `job:done`, `wind:changed`, `time:changed`, `weather:changed`.
+`job:accepted`, `job:done`, `wind:changed`, `time:changed`, `weather:changed`, `debrief:ready`.
 
 ### 4.3 Services
 `sim.provide(name, api)` registers; `sim.service(name)` returns the api or `null`.
@@ -163,6 +167,7 @@ Callers must handle `null`.
 | `atmosphere` | atmosphere | `time()` hours 0–24; `setTime(h)`; `setRate(gameHoursPerRealHour)`; `weather()`; `setWeather('clear'|'haze'|'overcast'|'fog')`; `daylight()` 0..1; `minutesToDark()`; `override({ time, weather, rate })`, `clearOverride()` |
 | `aircraft` | aircraft | `level()` → `'off'|'real'` (Fuel & weight setting); `load({ kg, label, fixed })`, `unload(part)` → what came off; `payload()`; `fuel()` → `{ kg, capacityKg, enduranceMin, ... }`; `refuel(kg)` → kg added; `setFuel(kg)`; `failEngine({ reason })`, `restoreEngine()`, `engine()`; `takeoffRun()` → metres estimate for current weight, flaps and wind; `takeoffOutlook()` adds the water ahead. Details: ARCHITECTURE 4.13 |
 | `flightlog` | flightlog | `entries(limit)`; `totals()`; `lastLanding()` → grade info; `record({ type, title, detail, time, data })` for other features' entries. Listens to core events, grades every landing, emits `landing:graded`. Details: ARCHITECTURE 4.14 |
+| `debrief` | debrief | `last()` → the last crash's debrief `{ known, cause, heading, lines }` or null; `summary()`. Details: ARCHITECTURE 4.16 |
 | `career` | career | `cabins()` discovered list; `nearestCabin(pos)`; `money()`; `earn(amount, reason)`; `spend(amount, reason)` → boolean |
 
 ### 4.4 UI extension points
@@ -174,7 +179,8 @@ Signatures and layout budgets: `docs/ARCHITECTURE.md` sections 4.8, 4.9 and 6.
 - `sim.ui.addMenuSection({ id, title, render })` for larger panels (job board, logbook): each
   gets its own menu tab. Returns `{ element, refresh(), select(), setTitle(), remove() }`.
 - `sim.ui.toast(text)`, `sim.ui.banner(title, { text, kind, seconds })` (short-lived centre
-  message), `sim.ui.action(label, fn, owner)` (the shared action button; one action per owner).
+  message), `sim.ui.action(label, fn, owner)` (the shared action button; one action per owner),
+  `sim.ui.resultNote(owner, content)` (a note on the result screen, added on `result:show`).
 - `sim.map.addLayer(draw(g, view))` to draw on the nav map; `view.project(x, z)` is the
   world-to-map projector. Returns a remove function.
 - `sim.registerTask(def)` as today; `sim.startTask(id)`, `sim.tasks`, `sim.plane`, `sim.mode()`.
@@ -220,6 +226,7 @@ Rules for a piece:
 | 9 | Career: discover cabins, jobs, money, fuel caches | a reason to keep flying | |
 | 10 | Integration: jobs with load, fuel, weather and wind modifiers; balance | features that feed each other | |
 | 12 | Rewind 30 s after a crash (1.6) | train a failed landing again at once | on main |
+| 13 | Crash debrief (1.6) | know why it crashed | done |
 | 11 | Final review: correctness, code quality, play-through on phone and desktop sizes | | |
 
 Small fixes made between pieces (closable banner, tilt centring, control switch on resume,
