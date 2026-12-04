@@ -173,3 +173,75 @@ export const DEADSTICK = Object.freeze({
   /** the objective changes to the landing advice below this height above the water (m) */
   FINAL_HEIGHT_M: 150,
 });
+
+/* --------------------------- Search and rescue --------------------------- */
+export const RESCUE = Object.freeze({
+  ID: 'rescue',
+  /** distance bands the tip can name, from home (km) */
+  BANDS_KM: Object.freeze([Object.freeze([3, 5]), Object.freeze([4, 6])]),
+  /** the party is never closer to home than this (m): out of sight from the start */
+  MIN_HOME_DISTANCE_M: 2800,
+  /** the tip names one of eight compass sectors; this is its full width (degrees) */
+  SECTOR_WIDTH_DEG: 45,
+  /** random probes spent looking for a place in the search area */
+  PROBES: 500,
+  /** how often the party is camped on a shore rather than adrift in a boat (0..1) */
+  SHORE_CHANCE: 0.65,
+  /* a shore camp: ground in this height band (m) with deep water close by */
+  CAMP_MIN_HEIGHT_M: 1.2,
+  CAMP_MAX_HEIGHT_M: 14,
+  CAMP_WATER_MAX_M: 130,
+  CAMP_PROBE_STEP_M: 15,
+  CAMP_SPOKES: 12,
+  /** the pickup point lies this far past the first deep water (m) */
+  PICKUP_PAST_SHORE_M: 35,
+  /* landable water next to the target: a clear circle and a straight lane (m) */
+  LANDING_SEARCH_M: 420,
+  LANDING_CLEAR_RADIUS_M: 110,
+  LANDING_LANE_M: 650,
+  LANDING_LANE_HALF_WIDTH_M: 40,
+  LANDING_LANE_STEP_M: 50,
+  LANDING_HEADINGS: 12,
+  /** the straight taxi from the landing water to the pickup: half its width and its sampling step (m) */
+  TAXI_LANE_HALF_WIDTH_M: 12,
+  TAXI_LANE_STEP_M: 20,
+  /** a drifting boat needs this much open water around it (m) */
+  BOAT_CLEAR_RADIUS_M: 260,
+  /** the boat drifts at this speed (m/s), at most this far (m): it stays well inside its clear water */
+  BOAT_DRIFT_MS: 0.35,
+  BOAT_DRIFT_MAX_M: 120,
+  /** the target can be made out from this far (m) with a clear line of sight */
+  SPOT_RANGE_SMOKE_M: 2300,
+  SPOT_RANGE_BOAT_M: 1500,
+  /** the line of sight is drawn to this height above the target (m): the top of the smoke, or the boat's flare */
+  SMOKE_SIGHT_HEIGHT_M: 60,
+  BOAT_SIGHT_HEIGHT_M: 12,
+  LOS_STEP_M: 40,
+  /** line of sight is checked this often (s) */
+  SPOT_CHECK_S: 0.4,
+  /** the pilot's eye is this far above plane.pos (m) */
+  EYE_HEIGHT_M: 1.5,
+  /** stop within this distance of the pickup point (m) */
+  PICKUP_RADIUS_M: 60,
+  /** the search is called off after this long (s); the objective warns from this much left (s) */
+  TIME_LIMIT_S: 15 * 60,
+  TIME_WARNING_S: 3 * 60,
+  /** how often the tip is given from a named summit instead of home (0..1) */
+  LANDMARK_CHANCE: 0.4,
+  /** that summit: at least this high, this far from the target (m) */
+  LANDMARK_MIN_HEIGHT_M: 160,
+  LANDMARK_MAX_DISTANCE_M: 2600,
+  LANDMARK_MIN_DISTANCE_M: 500,
+  LANDMARK_PROBES: 40,
+  /** a tip from a landmark names a band this wide (km) */
+  LANDMARK_BAND_KM: 2,
+  SUMMIT_STEP_M: 70,
+  SUMMIT_STEPS: 30,
+  /* scoring, out of 100: speed (full up to the par time, none at the slow time) and the landing */
+  TIME_POINTS: 50,
+  LANDING_POINTS: 50,
+  PAR_TIME_S: 4 * 60,
+  SLOW_TIME_S: 14 * 60,
+  /** below this wind (kt) the tip calls the air calm */
+  CALM_KT: 3,
+});

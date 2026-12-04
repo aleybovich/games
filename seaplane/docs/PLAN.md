@@ -213,7 +213,7 @@ Rules for a piece:
 | 4 | Rendering groundwork: sun, sky, fog and sea surface adjustable at run time | nothing visible yet | first step on main; the rest in progress |
 | 5 | Wind on the water: streaks, whitecaps, calm lee, glassy water | read the wind from the water | |
 | 6 | Weather and time of day: moving sun, dusk, fog banks, overcast | atmosphere and a clock | |
-| 7 | Missions: scenic flight, search and rescue, dead stick, short lake | four new missions | in progress: scenic flight, dead stick done |
+| 7 | Missions: scenic flight, search and rescue, dead stick, short lake | four new missions | in progress: scenic flight, search and rescue, dead stick done |
 | 8 | Living world: boats, ferries, whales, birds; Traffic & wildlife On / Off | a world that is not empty | in progress |
 | 9 | Career: discover cabins, jobs, money, fuel caches | a reason to keep flying | |
 | 10 | Integration: jobs with load, fuel, weather and wind modifiers; balance | features that feed each other | |

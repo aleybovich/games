@@ -595,6 +595,22 @@ the sink rate) and 40 for the water chosen (full with 120 m of open water all ro
 none below 25 m). A crash fails as usual. `end` restarts the engine however the mission ends
 (completed, failed or replaced by another task).
 
+**Search and rescue** (`rescue`, Medium). The pilot gets a tip in words only, in the objective panel
+before take-off and in short form after: a compass sector (45 degrees wide) and a distance band
+from home ("Smoke reported north of home, 4 to 6 km out, near the shore. Wind from the west at
+8 kt.") or, two times in five, a 2 km band from a named summit near the party, which the nav map
+shows with home. The wind is mentioned when the Wind setting is on (`wind.report()`).
+`search-model.js` puts the party inside that area, 2.8 to 6 km from home (out of sight from the
+start): camped on low ground (1.2 to 14 m) just behind a shore with a signal fire, or (one time
+in three) adrift in a skiff with a hand flare in water clear for 260 m, drifting 0.35 m/s for at
+most 120 m. Either way landable water (110 m clear, a 650 m lane) lies within 420 m with a straight
+taxi to the pickup point. The smoke (`smoke-view.js`: sprites that rise, grow, fade and lean with
+`sim.env.wind`) is the only clue; there is no marker until the party is in sight: within 2.3 km
+(the flare: 1.5 km) of the pilot's eye with nothing in the way, checked against the terrain every
+0.4 s. Then the HUD target and the map show them. Land, taxi to within 60 m of the pickup and stop.
+Score out of 100: 50 for time (full up to 4 min, none from 14 min) and 50 for the landing. After
+15 minutes the search is called off (fail, headline "Search called off").
+
 ## 5. Events
 
 | Event | Payload | When |
