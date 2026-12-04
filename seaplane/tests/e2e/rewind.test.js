@@ -318,6 +318,24 @@ test('after a rewind the flight waits for a countdown in real time; advance() go
   assert.equal(flying.banner, false, 'the countdown banner closes when the flight goes on');
 });
 
+test('when the countdown runs out by itself, the banner closes and the flight goes on', async () => {
+  await startTestTask();
+  await game.evaluate(() => window.rw.flyUntil('hold', 5));
+  await game.evaluate(() => window.SeaplaneSim.rewind(2));
+  // the frame loop's own path (not advance(), which ends the wait early): three 1 s frames, then one more
+  const seen = await game.evaluate(() => {
+    const shown = () => (document.getElementById('banner').hidden ? null : document.getElementById('banner-t').textContent);
+    const steps = [];
+    for (let i = 0; i < 4; i++) steps.push({ waiting: holdAfterRewind(1), banner: shown() });
+    return steps;
+  });
+  assert.deepEqual(seen.map(step => step.waiting), [true, true, true, false]);
+  assert.deepEqual(seen.slice(0, 2).map(step => step.banner), ['Resuming in 2…', 'Resuming in 1…']);
+  assert.equal(seen[2].banner, null, 'the banner closes when the countdown ends');
+  assert.equal(seen[3].banner, null);
+  assert.equal(await game.evaluate(() => window.SeaplaneSim.debug.snapshot().rewindHoldS), 0);
+});
+
 test('with Fuel & weight Real the fuel comes back, and an engine that ran dry runs again', async () => {
   assert.equal(await game.evaluate(setFuelLevel, 'real'), 'real');
   await startTestTask();
