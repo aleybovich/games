@@ -11,9 +11,17 @@ const hitGeo = new THREE.SphereGeometry(0.95, 8, 6);
 const chargeGeo = new THREE.TorusGeometry(0.72, 0.022, 6, 48);
 const hitMat = new THREE.MeshBasicMaterial({ visible: false });
 const bondMat = new THREE.MeshStandardMaterial({ color: 0xb8c4d4, roughness: 0.35, metalness: 0.2 });
-const elementMats = {};
-for (const [el, def] of Object.entries(ELEMENTS)) {
-  elementMats[el] = new THREE.MeshPhysicalMaterial({ color: def.color, roughness: 0.28, metalness: 0.05, clearcoat: 0.8, clearcoatRoughness: 0.2 });
+/** How far each element's colour leans toward the molecule's key colour: carbons carry the
+ *  identity (the colour coding players learn), oxygens stay recognisably red. */
+const TINT = { C: 0.75, O: 0.3, H: 0.25, P: 0.15, N: 0.4 };
+const atomMats = new Map();
+function atomMaterial(kind, el) {
+  const key = kind + ':' + el;
+  if (!atomMats.has(key)) {
+    const color = new THREE.Color(ELEMENTS[el].color).lerp(new THREE.Color(molecule(kind).color), TINT[el] ?? 0.4);
+    atomMats.set(key, new THREE.MeshPhysicalMaterial({ color, roughness: 0.28, metalness: 0.05, clearcoat: 0.8, clearcoatRoughness: 0.2 }));
+  }
+  return atomMats.get(key);
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -27,7 +35,7 @@ export function buildMolecule(kind) {
   const body = new THREE.Group();
   group.add(body);
   for (const [el, x, y, z] of s.atoms) {
-    const m = new THREE.Mesh(atomGeo, elementMats[el]);
+    const m = new THREE.Mesh(atomGeo, atomMaterial(kind, el));
     m.position.set(x, y, z);
     m.scale.setScalar(ELEMENTS[el].r);
     body.add(m);

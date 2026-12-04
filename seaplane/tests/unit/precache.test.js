@@ -56,7 +56,8 @@ test('the hub saves every game file plus the cover pictures', () => {
   const hub = new Set(listIn(fs.readFileSync(path.join(GAME_DIR, '..', 'sw.js'), 'utf8'), 'GAMES_FILES'));
   for (const url of listIn(read('sw.js'), 'CORE')) assert.ok(hub.has('./seaplane/' + url.slice(2)), `${url} is saved by the hub`);
   assert.ok(hub.has('./seaplane/cover.jpg') && hub.has('./seaplane/cover-640.jpg'));
-  assert.equal(hub.size, listHubFilesOfGame().length + 1);
+  const ours = [...hub].filter(url => url.startsWith('./seaplane/'));
+  assert.equal(ours.length, listHubFilesOfGame().length + 1);
 });
 
 test('toUrls() lists the folder first, then each file', () => {

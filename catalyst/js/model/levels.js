@@ -8,7 +8,24 @@
 //   decay     stability lost per second (cell upkeep); `toxicDrain` per free toxic molecule per second
 //   env       temperature (deg C) and pH; away from an enzyme's optimum it slows down
 
-export const BOUNDS = Object.freeze({ x: 7.2, y: 3.9, z: 1.2 });
+/** The play area (half-sizes, world units) for wide and tall screens. Levels are written for
+ *  landscape; on a tall screen the layout turns a quarter turn (see placeEnzyme). */
+export const LAYOUTS = Object.freeze({
+  landscape: Object.freeze({ x: 7.2, y: 3.9 }),
+  portrait: Object.freeze({ x: 3.3, y: 6.2 }),
+});
+export const BOUNDS = LAYOUTS.landscape;
+
+/** Where an enzyme written at landscape `at` goes in `layout`: left-to-right becomes top-to-bottom. */
+export function placeEnzyme(at, layout = 'landscape') {
+  const [x, y, z] = at;
+  return layout === 'portrait' ? { x: -y, y: -x * 0.85, z } : { x, y, z };
+}
+
+/** Picks a layout for a screen of this aspect ratio (width / height). */
+export function layoutFor(aspect) {
+  return aspect < 0.85 ? 'portrait' : 'landscape';
+}
 
 export const LEVELS = [
   {

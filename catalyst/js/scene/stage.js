@@ -8,11 +8,12 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createRng } from '../model/rng.js';
 import { glowTexture } from './textures.js';
 
-/** The play area must fit on screen: this half-width and half-height (world units at z = 0). */
-const VIEW_HALF = { x: 8.2, y: 4.8 };
+/** Space kept around the play area (world units): room for labels and the HUD. */
+const VIEW_MARGIN = { landscape: { x: 1.0, y: 0.9 }, portrait: { x: 0.7, y: 1.9 } };
 const FOV = 36;
 
 export function createStage(canvas, { quality = 'high' } = {}) {
+  const view = { half: { x: 8.2, y: 4.8 } };
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: quality !== 'low', powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, quality === 'low' ? 1 : 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -60,7 +61,7 @@ export function createStage(canvas, { quality = 'high' } = {}) {
     camera.aspect = w / h;
     // back the camera off until the whole play area fits, in landscape or portrait
     const tanV = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
-    const dist = Math.max(VIEW_HALF.y / tanV, VIEW_HALF.x / (tanV * camera.aspect));
+    const dist = Math.max(view.half.y / tanV, view.half.x / (tanV * camera.aspect));
     camera.userData.dist = dist;
     camera.updateProjectionMatrix();
   }
@@ -77,7 +78,14 @@ export function createStage(canvas, { quality = 'high' } = {}) {
 
   function render() { composer.render(); }
 
-  return { renderer, scene, camera, composer, resize, update, render, pointer };
+  /** Frames the camera on a play area of these half-sizes, in this layout. */
+  function frame(bounds, layout) {
+    const m = VIEW_MARGIN[layout] || VIEW_MARGIN.landscape;
+    view.half = { x: bounds.x + m.x, y: bounds.y + m.y };
+    resize();
+  }
+
+  return { renderer, scene, camera, composer, resize, update, render, frame, pointer };
 }
 
 /* ---------- backdrop: cytoplasm, floating particles, far-off proteins, a membrane arc ---------- */

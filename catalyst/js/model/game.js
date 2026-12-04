@@ -5,7 +5,7 @@
 import { createRng } from './rng.js';
 import { molecule, enzyme } from './catalog.js';
 import { checkFit, sitePosition, enzymeSpeed } from './fit.js';
-import { LEVELS, BOUNDS } from './levels.js';
+import { LEVELS, LAYOUTS, placeEnzyme } from './levels.js';
 import { rejectText, convertText, cofactorText, expireText, slowText, TEXT } from './copy.js';
 
 export const TICK = 1 / 60;
@@ -23,7 +23,7 @@ const STREAK_STEP = 0.5;
 const STREAK_CAP = 6;
 const STABILITY_MAX = 100;
 
-export function createGame({ levels = LEVELS, seed = 1 } = {}) {
+export function createGame({ levels = LEVELS, seed = 1, layout = 'landscape' } = {}) {
   const listeners = new Map();
   let rng = createRng(seed);
   let nextId = 1;
@@ -36,7 +36,9 @@ export function createGame({ levels = LEVELS, seed = 1 } = {}) {
     made: {}, enzymes: [], molecules: [], heldId: 0,
     message: { text: TEXT.intro, tone: 'info', id: 0 },
     nextSpawn: 0, spawnIndex: 0, toxicWarned: false, speed: 1,
+    layout, bounds: LAYOUTS[layout],
   };
+  const B = () => state.bounds;
 
   /* ---------- events ---------- */
 
@@ -73,8 +75,8 @@ export function createGame({ levels = LEVELS, seed = 1 } = {}) {
     });
     if (wave === 0) { state.score = 0; state.streak = 0; state.bestStreak = 0; }
     state.enzymes = level.enzymes.map(e => ({
-      id: nextId++, kind: e.kind,
-      home: { x: e.at[0], y: e.at[1], z: e.at[2] }, pos: { x: e.at[0], y: e.at[1], z: e.at[2] },
+      id: nextId++, kind: e.kind, at: e.at,
+      home: placeEnzyme(e.at, state.layout), pos: placeEnzyme(e.at, state.layout),
       phase: 'open', phaseT: 0, boundId: 0, closed: 0,
       needsCofactor: !!e.needsCofactor, cofactorLoaded: false, cofactorId: 0,
       speed: enzymeSpeed(e.kind, level.env), reactions: 0,
@@ -86,6 +88,15 @@ export function createGame({ levels = LEVELS, seed = 1 } = {}) {
   }
 
   function restart() { start(0); }
+
+  /** Switches between the wide and tall play areas; enzymes move to their new homes at once. */
+  function setLayout(next) {
+    if (!LAYOUTS[next] || next === state.layout) return;
+    state.layout = next;
+    state.bounds = LAYOUTS[next];
+    for (const enz of state.enzymes) enz.home = placeEnzyme(enz.at, next);
+    emit('layout', { layout: next, bounds: state.bounds });
+  }
   function nextWave() {
     if (state.wave + 1 < levels.length) start(state.wave + 1);
   }
@@ -113,10 +124,11 @@ export function createGame({ levels = LEVELS, seed = 1 } = {}) {
   function spawnIncoming(kind) {
     // enter from a random edge, aimed roughly at the middle
     const side = rng.int(0, 3);
-    const x = side === 0 ? -BOUNDS.x - 1.2 : side === 1 ? BOUNDS.x + 1.2 : rng.range(-BOUNDS.x * 0.8, BOUNDS.x * 0.8);
-    const y = side === 2 ? BOUNDS.y + 1.2 : side === 3 ? -BOUNDS.y - 1.2 : rng.range(-BOUNDS.y * 0.7, BOUNDS.y * 0.7);
+    const b = B();
+    const x = side === 0 ? -b.x - 1.2 : side === 1 ? b.x + 1.2 : rng.range(-b.x * 0.8, b.x * 0.8);
+    const y = side === 2 ? b.y + 1.2 : side === 3 ? -b.y - 1.2 : rng.range(-b.y * 0.7, b.y * 0.7);
     const z = rng.range(-0.6, 0.9);
-    const tx = rng.range(-3, 3), ty = rng.range(-1.5, 1.5);
+    const tx = rng.range(-b.x, b.x) * 0.4, ty = rng.range(-b.y, b.y) * 0.4;
     const d = Math.hypot(tx - x, ty - y) || 1;
     const speed = rng.range(1.2, 1.7);
     return spawn(kind, { x, y, z }, { x: (tx - x) / d * speed, y: (ty - y) / d * speed, z: 0 });
@@ -155,7 +167,8 @@ export function createGame({ levels = LEVELS, seed = 1 } = {}) {
   function moveHeld(x, y) {
     const m = byId(state.heldId);
     if (!m) return;
-    const nx = clamp(x, -BOUNDS.x - 0.5, BOUNDS.x + 0.5), ny = clamp(y, -BOUNDS.y - 0.5, BOUNDS.y + 0.5);
+    const b = B();
+    const nx = clamp(x, -b.x - 0.5, b.x + 0.5), ny = clamp(y, -b.y - 0.5, b.y + 0.5);
     // remember the hand's speed, so a release keeps a little momentum
     m.vel.x = (nx - m.pos.x) * 6; m.vel.y = (ny - m.pos.y) * 6;
     m.pos.x = nx; m.pos.y = ny; m.pos.z = HOLD_LIFT;
@@ -354,10 +367,11 @@ export function createGame({ levels = LEVELS, seed = 1 } = {}) {
       v.x += out * 2.5 * dt;
     } else {
       // soft walls bring strays (and newcomers) back into the play area
-      if (p.x > BOUNDS.x) v.x -= (p.x - BOUNDS.x) * 3 * dt;
-      if (p.x < -BOUNDS.x) v.x -= (p.x + BOUNDS.x) * 3 * dt;
-      if (p.y > BOUNDS.y) v.y -= (p.y - BOUNDS.y) * 3 * dt;
-      if (p.y < -BOUNDS.y) v.y -= (p.y + BOUNDS.y) * 3 * dt;
+      const b = B();
+      if (p.x > b.x) v.x -= (p.x - b.x) * 3 * dt;
+      if (p.x < -b.x) v.x -= (p.x + b.x) * 3 * dt;
+      if (p.y > b.y) v.y -= (p.y - b.y) * 3 * dt;
+      if (p.y < -b.y) v.y -= (p.y + b.y) * 3 * dt;
     }
     for (const enz of state.enzymes) {
       const dx = p.x - enz.pos.x, dy = p.y - enz.pos.y;
@@ -381,7 +395,7 @@ export function createGame({ levels = LEVELS, seed = 1 } = {}) {
     v.x *= 1 - drag * dt; v.y *= 1 - drag * dt; v.z *= 1 - 1.5 * dt;
     if (m.state !== 'bounce') limitSpeed(v, m.state === 'leaving' ? MAX_SPEED * 1.5 : MAX_SPEED);
     integrate(p, v, dt);
-    if (m.state === 'leaving' && Math.abs(p.x) > BOUNDS.x + 2.5) {
+    if (m.state === 'leaving' && Math.abs(p.x) > B().x + 2.5) {
       if (m.role === 'substrate') { breakStreak(); say(expireText(m.kind), 'warn'); }
       emit('expire', m);
       remove(m);
@@ -431,7 +445,7 @@ export function createGame({ levels = LEVELS, seed = 1 } = {}) {
   }
 
   return {
-    state, on, off, start, restart, nextWave, pause, step, tick,
+    state, on, off, start, restart, nextWave, pause, step, tick, setLayout,
     hold, moveHeld, release, preview, isPickable, byId, enzymeById,
     sitePosition: enz => sitePosition(enz), goalMet,
     /** Test and debug helper: put a molecule anywhere. */

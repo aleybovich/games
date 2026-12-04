@@ -1,26 +1,32 @@
 // Boots the game: model, stage, views, input, HUD, and the frame loop.
 // Exposes window.Catalyst for tests and debugging (see docs/ARCHITECTURE.md).
 import { createGame } from './model/game.js';
-import { LEVELS } from './model/levels.js';
+import { LEVELS, layoutFor } from './model/levels.js';
 import { createStage } from './scene/stage.js';
 import { createEnzymeLayer } from './scene/enzyme-view.js';
 import { createMoleculeLayer } from './scene/molecule-view.js';
 import { createEffects } from './scene/effects.js';
 import { createInput } from './scene/input.js';
 import { createHud } from './ui/hud.js';
+import { createAudio } from './ui/audio.js';
 
 const params = new URLSearchParams(location.search);
 const seed = Number(params.get('seed')) || 1;
 const quality = params.get('q') === 'low' ? 'low' : 'high';
 
 const canvas = document.getElementById('view');
-const game = createGame({ seed });
+const aspect = () => (canvas.clientWidth || innerWidth) / (canvas.clientHeight || innerHeight);
+const game = createGame({ seed, layout: layoutFor(aspect()) });
 const stage = createStage(canvas, { quality });
 const enzymes = createEnzymeLayer(stage.scene, game);
 const molecules = createMoleculeLayer(stage.scene, game);
 const effects = createEffects(stage.scene, game);
 const input = createInput(canvas, stage, game, molecules);
 const hud = createHud(game, stage, input);
+const audio = createAudio(game);
+const soundButton = document.getElementById('btn-sound');
+soundButton.setAttribute('aria-pressed', String(audio.enabled));
+soundButton.addEventListener('click', () => soundButton.setAttribute('aria-pressed', String(audio.toggle())));
 
 game.on('wave-start', () => { enzymes.reset(); molecules.reset(); });
 
@@ -54,12 +60,24 @@ function loop(now) {
   if (!frozen) frame(dt);
 }
 
-window.addEventListener('resize', stage.resize);
-stage.resize();
+function fitScreen() {
+  game.setLayout(layoutFor(aspect()));
+  document.documentElement.dataset.layout = game.state.layout;
+  stage.frame(game.state.bounds, game.state.layout);
+}
+window.addEventListener('resize', fitScreen);
+const KEYS = { r: 'btn-restart', p: 'btn-pause', l: 'btn-labels', n: 'btn-next', m: 'btn-sound' };
+window.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const id = KEYS[e.key.toLowerCase()];
+  if (id) document.getElementById(id)?.click();
+  if (e.key === 'Enter' && !document.getElementById('intro').hidden) document.getElementById('btn-start').click();
+});
+fitScreen();
 requestAnimationFrame(loop);
 
 window.Catalyst = {
-  game, stage, input, hud, levels: LEVELS, ready: true,
+  game, stage, input, hud, audio, levels: LEVELS, ready: true,
   debug: {
     /** Stops the real-time loop (tests drive time with advance). */
     freeze(on = true) { frozen = on; last = performance.now(); },

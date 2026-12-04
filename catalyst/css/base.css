@@ -112,6 +112,7 @@ button { font: inherit; color: inherit; }
 
 /* ---------- small screens ---------- */
 @media (max-width: 760px) {
+  #btn-sound { display: none; }
   .brand small, .meter-label, .score span { display: none; }
   .buttons button { padding: 7px 9px; font-size: 12px; }
   #btn-next { display: none; }
@@ -132,4 +133,12 @@ button { font: inherit; color: inherit; }
   .card { padding: 16px 20px; }
   .steps { line-height: 1.4; }
 }
+/* tall screens: the objective becomes one strip under the top bar */
+[data-layout="portrait"] .objective { top: 104px; bottom: auto; left: 8px; right: 8px; width: auto; max-width: none; padding: 6px 10px; display: flex; align-items: center; gap: 10px; }
+[data-layout="portrait"] .objective small, [data-layout="portrait"] .env { display: none; }
+[data-layout="portrait"] .objective h2 { margin: 0; font-size: 13px; white-space: nowrap; }
+[data-layout="portrait"] #goals { display: flex; gap: 10px; flex-wrap: wrap; }
+[data-layout="portrait"] #goals li { grid-template-columns: 10px auto auto; gap: 5px; padding-bottom: 0; font-size: 12px; }
+[data-layout="portrait"] #goals li span { display: none; }
+[data-layout="portrait"] #goals li em, [data-layout="portrait"] #goals li::after { display: none; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
