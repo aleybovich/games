@@ -61,13 +61,24 @@ function restoreAfterWarmUp(changed){
   for(let i=changed.length-1;i>=0;i--){const [o,key,value]=changed[i];o[key]=value;}
 }
 
+// The shadow cameras keep where they were: the cascades place themselves from their last position (snapped to whole
+// shadow-map texels), so an extra shadow pass would shift every later shadow edge by a fraction of a texel.
+function withShadowCamerasKept(fn){
+  const kept=[];
+  scene.traverse(o=>{if(o.isLight&&o.shadow&&o.shadow.camera)kept.push([o.shadow.camera,o.shadow.camera.position.clone(),o.shadow.camera.quaternion.clone()]);});
+  try{fn();}
+  finally{for(const [cam,p,q] of kept){cam.position.copy(p);cam.quaternion.copy(q);cam.updateMatrixWorld(true);}}
+}
+
 // The passes of a real frame, without the post-processing (compiled at start-up) and without touching the screen.
 function drawWarmUpPasses(){
   if(POST)renderReflection();
-  renderer.shadowMap.needsUpdate=true;
-  renderer.setRenderTarget(warmUpTarget());
-  renderer.render(scene,camera);
-  renderer.setRenderTarget(null);
+  withShadowCamerasKept(()=>{
+    renderer.shadowMap.needsUpdate=true;
+    renderer.setRenderTarget(warmUpTarget());
+    renderer.render(scene,camera);
+    renderer.setRenderTarget(null);
+  });
 }
 
 // Draws every registered object once (see the top of this file) and forgets them. Returns how many were drawn.
