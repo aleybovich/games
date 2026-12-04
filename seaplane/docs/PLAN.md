@@ -376,7 +376,8 @@ Core emits: `frame(dt)`, `physics(dt)`, `render(dt)`, `task:start`, `task:end`,
 `chunk:add(rec)`, `chunk:remove(rec)`, `menu:open`, `menu:close`, `tasks:changed`,
 `service:added`, `features:ready`.
 Features may emit their own, namespaced: `landing:graded`, `cabin:discovered`,
-`job:accepted`, `job:done`, `wind:changed`, `time:changed`, `weather:changed`, `debrief:ready`.
+`job:accepted`, `job:done`, `job:lost`, `career:money`, `wind:changed`, `time:changed`, `weather:changed`,
+`debrief:ready`.
 
 ### 4.3 Services
 `sim.provide(name, api)` registers; `sim.service(name)` returns the api or `null`.
@@ -390,7 +391,7 @@ Callers must handle `null`.
 | `flightlog` | flightlog | `entries(limit)`; `totals()`; `lastLanding()` → grade info; `record({ type, title, detail, time, data })` for other features' entries. Listens to core events, grades every landing, emits `landing:graded`. Details: ARCHITECTURE 4.14 |
 | `wildlife` | wildlife | `enabled()`; `vessels()`, `whales()`, `birds()` → positions and kinds; `nearest(kind, pos)`; `counts()`; `spawn(kind, options)` to place one by hand (tests, screenshots, missions), `remove(id)`, `clearSpawned()`. Details: ARCHITECTURE 4.16 |
 | `debrief` | debrief | `last()` → the last crash's debrief `{ known, cause, situation, heading, lines, atImpact, timeline, recipe }` or null; `summary()`. Details: ARCHITECTURE 4.17 |
-| `career` | career | W1: `cabins()` the discovered cabins (records with `name`, `discoveredAt`); `nearestCabin(pos)` → the nearest discovered one with `distanceM`; `isDiscovered(id)`; `cabinName(cabinOrId)` for any cabin; `berthed()` → the cabin whose berth the aircraft sits at; `whenLoaded()`. Planned for W2: `money()`; `earn(amount, reason)`; `spend(amount, reason)` → boolean. Details: ARCHITECTURE 4.18 |
+| `career` | career | W1: `cabins()` the discovered cabins (records with `name`, `discoveredAt`); `nearestCabin(pos)` → the nearest discovered one with `distanceM`; `isDiscovered(id)`; `cabinName(cabinOrId)` for any cabin; `berthed()` → the cabin whose berth the aircraft sits at; `whenLoaded()`. W2: `started()`, `working()`; `money()`; `earn(amount, reason)`; `spend(amount, reason)` → boolean; `clock()` → `{ hours, hourOfDay, day, text }`; `job()` the job in the one slot; `dock()` the dock the aircraft sits at; `board(dockId)` → Promise of `{ dock, open, gone }`; `accept(jobId)`; `unload()` → the pay slip; `dropJob()`; `slips()`; emits `job:accepted`, `job:done`, `job:lost`, `career:money`. Details: ARCHITECTURE 4.18 and 4.19 |
 
 ### 4.4 UI extension points
 Signatures and layout budgets: `docs/ARCHITECTURE.md` sections 4.8, 4.9 and 6.
@@ -398,8 +399,10 @@ Signatures and layout budgets: `docs/ARCHITECTURE.md` sections 4.8, 4.9 and 6.
   in the menu's Settings tab, persisted. Returns `{ get(), set(value), element }`.
 - `sim.ui.addHudWidget({ id, slot, element })` with the slots `left`, `top-center` and
   `bottom-left`, which are safe on phones. Returns `{ element, remove() }`.
-- `sim.ui.addMenuSection({ id, title, render })` for larger panels (job board, logbook): each
-  gets its own menu tab. Returns `{ element, refresh(), select(), setTitle(), remove() }`.
+- `sim.ui.addMenuSection({ id, title, render, start })` for larger panels (job board, logbook): each
+  gets its own menu tab; `start` optionally takes over the Start button while the tab shows. Returns
+  `{ element, refresh(), select(), setTitle(), remove() }`. `sim.ui.openMenu(tabId)` and `sim.ui.closeMenu()`
+  pause on a tab and go back, as the Menu and Resume buttons do.
 - `sim.ui.toast(text)`, `sim.ui.banner(title, { text, kind, seconds })` (short-lived centre
   message), `sim.ui.action(label, fn, owner)` (the shared action button; one action per owner),
   `sim.ui.resultNote(owner, content)` (a note on the result screen, added on `result:show`).
@@ -446,7 +449,7 @@ Rules for a piece:
 | 7 | Missions: scenic flight, search and rescue, dead stick, short lake | four new missions | on main |
 | 8 | Living world: boats, ferries, whales, birds; Traffic & wildlife On / Off | a world that is not empty | on main |
 | W1 | Work mode (1.2), MVP, S. Cabins with names and discovery: names from ids, land and taxi up to discover, kept between sessions, names on the nav map, `career.cabins()` / `nearestCabin()`, cabins found in the logbook. Needs: none | exploring has a point; the coast gets places | on main |
-| W2 | Work mode, MVP, M. Shell and first jobs: the continuous `career` task, save anywhere and resume where you were (`ctx.placeOnWater`, `aircraft.setCrew`), money, a board at every dock with supply runs and passengers (fare only), accept, load, fly, UNLOAD, pay slip, the work game clock (runs with flight, shown on the board; `atmosphere` drives it later), jobs leaving the board when their time runs out, one slot. Needs: W1 | the core loop: earn by flying dock to dock | |
+| W2 | Work mode, MVP, M. Shell and first jobs: the continuous `career` task, save anywhere and resume where you were (`ctx.placeOnWater`, `aircraft.setCrew`), money, a board at every dock with supply runs and passengers (fare only), accept, load, fly, UNLOAD, pay slip, the work game clock (runs with flight, shown on the board; `atmosphere` drives it later), jobs leaving the board when their time runs out, one slot. Needs: W1 | the core loop: earn by flying dock to dock | done, awaiting merge |
 | W3 | Work mode, MVP, M. Fuel, costs and the plan screen: fuel priced by place, fuel and cargo kept between jobs, upkeep per km and take-off, take-off checks here and at the destination, trip fuel and reserve, range ring, emergency fuel by boat; Work economy Relaxed / Standard. Needs: W2 (at Fuel & weight Off: weight only) | every flight is a decision; money has somewhere to go | |
 | W4 | Work mode, M. Hangar I: mods with no physics hook (radio, GPS map, aux tanks, stretcher, hatches, comfort interior, paint, overhaul); inspections by take-offs and km. Needs: W3 | first things to buy | |
 | W5 | Work mode, M. Job variety I: mail rounds, medevac (smooth, direct, gentle landing), passengers with comfort tips, stacking jobs. Needs: W2 (W4 for the stretcher) | variety and skill in every job | |
