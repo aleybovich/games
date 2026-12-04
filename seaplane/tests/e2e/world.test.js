@@ -19,7 +19,7 @@ test('sim.world offers the task helpers plus scene access', async () => {
     w.scene.remove(marker);
     return {
       functions: ['heightAt', 'waveAt', 'findWater', 'findShoreWater', 'findLand', 'addBuoy', 'addDock', 'addRing',
-        'addFire', 'addGate', 'track', 'add', 'prepObj', 'cabins', 'cabinInChunk', 'cabinsWithin', 'shelterAt',
+        'addFire', 'addGate', 'track', 'add', 'prepObj', 'cabins', 'cabinInChunk', 'cabinsWithin', 'shelterAt', 'crash',
       ].filter(name => typeof w[name] !== 'function'),
       isScene: w.scene instanceof THREE.Scene,
       inScene,
@@ -233,6 +233,30 @@ test('sim.env and sim.aircraft start with the values the core has always used', 
   assert.equal(values.mass, 1900);
   assert.equal(values.thrustScale, 1);
   assert.equal(values.physicsMass, 1900);
+});
+
+test('sim.world.crash ends a flight with the reason given, once, and only while flying', async () => {
+  await game.startTask('free', { seed: 1 });
+  const seen = await game.evaluate(() => {
+    const sim = window.SeaplaneSim;
+    const events = [];
+    const onCrash = event => events.push(event.reason);
+    sim.on('crash', onCrash);
+    const first = sim.world.crash('Hit a test object');
+    const second = sim.world.crash('Hit it again');
+    sim.debug.advance(3);
+    sim.off('crash', onCrash);
+    return { first, second, events, reason: sim.plane.crashReason, mode: sim.mode() };
+  });
+  assert.equal(seen.first, true);
+  assert.equal(seen.second, false, 'one crash per flight');
+  assert.deepEqual(seen.events, ['Hit a test object']);
+  assert.equal(seen.reason, 'Hit a test object');
+  assert.equal(seen.mode, 'result', 'the result screen follows');
+  const shown = await game.evaluate(() => document.body.innerText.includes('Hit a test object.'));
+  assert.equal(shown, true, 'the reason is on the result screen');
+  const afterwards = await game.evaluate(() => window.SeaplaneSim.world.crash('Hit a test object'));
+  assert.equal(afterwards, false, 'nothing to crash outside a flight');
 });
 
 test('no unexpected errors were logged', () => game.assertNoErrors());

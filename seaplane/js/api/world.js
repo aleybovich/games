@@ -11,6 +11,20 @@
     return list;
   }
 
+  // The core's crash() (physics.js) under another name, so the API's own `crash` below can call it.
+  const coreCrash = crash;
+
+  /**
+   * Ends the flight in a crash with the given reason (shown on the result screen), as if the
+   * aircraft had hit something: for features whose objects can be hit. Only while flying a task
+   * and not crashed already; returns whether it crashed.
+   */
+  function crashAircraft(reason) {
+    if (mode !== 'fly' || st.crashed) return false;
+    coreCrash(String(reason));
+    return true;
+  }
+
   Object.assign(ctx.world, {
     /** Adds an object to the scene for good (ctx.world.track() objects are removed when the task ends). */
     add: function (object) {
@@ -33,6 +47,7 @@
     chunkSize: CH.size,
     /** Where every task starts: { x, z, heading } (heading in radians). */
     home: START,
+    crash: crashAircraft,
   });
   Object.defineProperty(ctx.world, 'scene', {
     enumerable: true,

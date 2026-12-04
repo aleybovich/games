@@ -5,7 +5,7 @@ building and the rules; this file says how the code is laid out and what the pub
 If the code and this file disagree, that is a bug: fix one of them in the same change.
 
 Contents: 1 file map, 2 load order, 3 conventions and units, 4 the public API (4.12: the wind service, 4.13: the aircraft service,
-4.14: the flight log, 4.15: the missions),
+4.14: the flight log, 4.15: the missions, 4.16: the wildlife service),
 5 events, 6 HUD and menu, 7 adding a feature, 8 tests, 9 offline, 10 gotchas.
 
 ## 1. File map
@@ -28,7 +28,7 @@ seaplane/
     menu.js camera.js hud.js nav-map.js rewind-history.js rewind.js main.js pwa.js
   js/features/index.js     loads every feature (ES module)
   js/features/loader.js    installs features, isolating failures (pure)
-  js/features/<name>/index.js   wind, aircraft, flightlog, missions (done); atmosphere, career, wildlife (stubs)
+  js/features/<name>/index.js   wind, aircraft, flightlog, missions, wildlife (done); atmosphere, career (stubs)
   sw.js                    service worker; VERSION and CORE are generated
   tools/gen-precache.mjs   regenerates the offline lists in seaplane/sw.js and ../sw.js
   tools/calibrate-takeoff.mjs   measures take-off runs in the physics, compares the aircraft estimate
@@ -284,6 +284,9 @@ home                           { x, z, heading } where every task starts (headin
 cabins()                       -> cabin records of the chunks loaded right now (near the aircraft)
 cabinInChunk(cx, cz)           -> Promise of the cabin record of that chunk, or null
 cabinsWithin(x, z, radiusM)    -> Promise of the cabin records within radiusM of x, z, nearest first
+crash(reason)                  ends the flight as if the aircraft hit something: `reason` (no full
+                               stop) goes on the result screen and in the `crash` event. Only in mode
+                               'fly' and not crashed already; returns whether it crashed
 ```
 
 **Cabin record.** One per chunk at most, a plain object (JSON-safe). World metres, headings in
@@ -694,6 +697,74 @@ is no load (the run is planned at the default 236 m). `tests/e2e/missions-shortl
 the planned departure with the full offered load at each lake near home (it gets out) and the same
 load with flaps up (it does not).
 
+### 4.16 Living world: `sim.service('wildlife')`
+
+Provided by `js/features/wildlife/` (may be `null` if that feature failed to load). Fishing boats
+and ferries with wakes, whales, and birds around the aircraft.
+
+```
+enabled()                    -> true while the setting Traffic & wildlife is On (store key `set.wildlife`)
+vessels()                    -> [{ id, kind: 'boat' | 'ferry', x, z, headingDeg, speedMps, lengthM, givingWay }]
+whales()                     -> [{ id, kind: 'whale', species: 'humpback' | 'orca', x, z, count, surfaced }]
+birds()                      -> [{ id, kind: 'birds', species: 'gull' | 'eagle', x, y, z, count }]
+nearest(kind, pos, maxM)     -> the nearest 'boat' | 'ferry' | 'vessel' | 'whale' | 'birds' to { x, z }
+                                (its description plus distanceM), or null
+counts()                     -> { boats, ferries, whales (groups), flocks, birds }
+kinds                        -> what spawn() takes: 'boat', 'ferry', 'humpback', 'orcas', 'gulls', 'eagle'
+spawn(kind, options)         -> id or null: places one thing by hand (tests, screenshots, missions)
+                                boat { x, z, headingDeg, to: { x, z }, speedMps, variant, gulls }   drifts unless `to`
+                                ferry { x, z, to }   humpback / orcas { x, z, radiusM, count, surfaced }
+                                gulls { x, z, count, floorM }   eagle { x, z, floorM }
+remove(id)  clearSpawned()   take hand-placed things away again
+```
+- **Setting** Traffic & wildlife: Off / On, default On (PLAN rule 11: it is scenery; the only
+  difficulty is not to hit it). Off removes everything at once, hand-placed things too.
+- **Where things are**: the world is cut into 2 km cells. What a cell holds (boats with a route
+  along the shore or drifting over a fishing spot, a ferry crossing, a whale group, gull flocks,
+  an eagle) depends only on the cell and a fixed seed, so a bay has the same traffic when the
+  pilot comes back. Cells are planned one stage per 50 ms as the aircraft approaches
+  (`spawn-model.js`, `placement-model.js`); a thing appears within `SPAWN_RADIUS_M` of the aircraft
+  and goes beyond `DESPAWN_RADIUS_M`, under the caps in `CAPS` (fewer on Fast graphics). Boats
+  need water 4 m deep with no shore within 45 m. Nothing that can be hit is placed within 1 km
+  of `sim.world.home` or in the take-off lane ahead of it (3.2 km by 800 m), and a `reset`
+  clears boats and whales within 320 m of the aircraft until it has left the area; so does a `rewind`
+  (boats and whales are not rolled back), so the pilot is never put back inside one.
+- **Hand-placed** things count toward the caps (the farthest automatic one of the kind makes room)
+  and stay until removed or the setting goes Off.
+- Views: one THREE mesh per vessel (one shared geometry per variant, one draw call), named
+  `wildlife:<kind>` in the scene; wakes are ribbons through the points the stern left behind
+  (`wake-model.js`), following `waveAt` near the aircraft. A ferry is a double-ended car ferry
+  that shuttles between two shore points across open water (a straight line with water 10 m deep
+  60 m to either side, at least 1.2 km long), waits 30 s at each end and carries navigation lights
+  that brighten as `sim.env.sky.daylight` falls. The nav map shows boats as dots, ferries as
+  short bars and their crossings as dashed lines.
+- **Whales** (`whale-model.js`) live in water 30 m deep, 260 m from any shore: a humpback, or an
+  orca pod of three or four. A group circles its spot; each whale dives for half a minute or so,
+  then rolls through the surface three or four times (a blow at the start of each roll; a humpback
+  often lifts its flukes on the last). The body travels along a vertical arc, so it comes up head
+  first and goes down tail last; the pose gives the body's position and pitch, which the view
+  draws and the collision test uses. A whale that is down stays down while the aircraft is on the
+  water within 110 m of it. Whales are not on the nav map.
+- **Birds** (`flock-model.js`): gull flocks over the water by the shore, a few gulls circling low
+  round some fishing boats, and now and then an eagle soaring high over a mountainside. Each bird
+  steers round its own circle about a slowly wandering centre, keeps apart from the others and
+  turns and climbs no faster than its kind can, so a flock wheels loosely. Flocks are only moved
+  and drawn within 900 m of the aircraft. All birds are instances of three meshes (wings up,
+  gliding, down; `wildlife:birds`); a gull flaps in bursts, an eagle mostly soars. Birds are
+  scenery: they cannot be hit.
+- **Collisions** (`collision-model.js`): touching a boat, a ferry or the back of a surfaced whale
+  ends the flight through `sim.world.crash` with "Collided with a fishing boat" / "a ferry" /
+  "a whale". The aircraft is 22 probe points (along the floats, nose, cabin, tail, fin, and the
+  wing every 1.2 m to the tips) turned by `sim.plane.q`, each 0.65 m round; a boat is three solid
+  boxes (hull to the gunwale, wheelhouse, mast) placed as its model draws them, a ferry one box
+  up to its bridge, a whale the middle of its body up to its back. So a wing can pass over a
+  boat's stern but not its wheelhouse. Birds cannot be hit. Checked once per frame in mode 'fly'.
+- **Sounds** (`sound-view.js`, its own small WebAudio graph): a ferry sounds its horn when it
+  stops for the aircraft (at most every 14 s), and gulls within 160 m now and then call. Nothing
+  is made or heard while the Sound setting is Off.
+- Every model in the scene carries `userData.entityId` (the id the service reports).
+- Constants (radii, caps, densities, sizes, speeds) are in `js/features/wildlife/config.js`.
+
 ## 5. Events
 
 | Event | Payload | When |
@@ -846,7 +917,9 @@ firm and crash landings, logbook, reload) features; rewind (`tests/unit/rewind-h
 buffer; `tests/e2e/rewind.test.js`: crash screen, exact restore and replay, rewinding again, short flights,
 pause menu, the countdown, fuel); the four missions (`tests/unit/missions-*.test.js`:
 every model on made-up terrain and the real one; `tests/e2e/missions-*.test.js`: start at several
-seeds, completion, every failure, scores that react, the engine, overrides and cargo put back after).
+seeds, completion, every failure, scores that react, the engine, overrides and cargo put back after); the living world (`tests/unit/wildlife/`:
+every model, planning on the real coast; `tests/e2e/wildlife.test.js`: spawning, caps on a long
+flight, the setting, the map).
 
 The golden fixture (`tests/fixtures/golden.json`) was recorded from the original
 single-file game. With still air and the default aircraft the trajectory must stay
