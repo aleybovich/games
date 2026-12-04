@@ -419,7 +419,7 @@ sampleAt(pos, out)           -> air velocity in m/s at { x, y, z } now, written 
 ### 4.13 Living world: `sim.service('wildlife')`
 
 Provided by `js/features/wildlife/` (may be `null` if that feature failed to load). Fishing boats
-and ferries with wakes, around the aircraft.
+and ferries with wakes, and whales, around the aircraft.
 
 ```
 enabled()                    -> true while the setting Traffic & wildlife is On (store key `set.wildlife`)
@@ -456,6 +456,14 @@ remove(id)  clearSpawned()   take hand-placed things away again
   60 m to either side, at least 1.2 km long), waits 30 s at each end and carries navigation lights
   that brighten as `sim.env.sky.daylight` falls. The nav map shows boats as dots, ferries as
   short bars and their crossings as dashed lines.
+- **Whales** (`whale-model.js`) live in water 30 m deep, 260 m from any shore: a humpback, or an
+  orca pod of three or four. A group circles its spot; each whale dives for half a minute or so,
+  then rolls through the surface three or four times (a blow at the start of each roll; a humpback
+  often lifts its flukes on the last). The body travels along a vertical arc, so it comes up head
+  first and goes down tail last; the pose gives the body's position and pitch, which the view
+  draws and the collision test uses. A whale that is down stays down while the aircraft is on the
+  water within 110 m of it. Whales are not on the nav map.
+- Every model in the scene carries `userData.entityId` (the id the service reports).
 - Constants (radii, caps, densities, sizes, speeds) are in `js/features/wildlife/config.js`.
 
 ## 5. Events

@@ -10,6 +10,7 @@ import { countEntities, describeKind, nearestOfKind } from './query-model.js';
 import { createBoatViews } from './boat-view.js';
 import { createFerryViews } from './ferry-view.js';
 import { createNavLightMaterials } from './lights-view.js';
+import { createWhaleViews } from './whale-view.js';
 import { createWakeViews } from './wake-view.js';
 import { createMapLayer } from './map-view.js';
 
@@ -28,6 +29,7 @@ export function install(sim) {
   const views = {
     boat: createBoatViews({ world: sim.world, quality }),
     ferry: createFerryViews({ world: sim.world, quality, lights }),
+    pod: createWhaleViews({ world: sim.world, quality }),
   };
   const wakes = createWakeViews({ world: sim.world, env: sim.env, capacity: world.caps.wakeSamples });
   const aircraft = { x: 0, y: 0, z: 0 };
@@ -81,6 +83,7 @@ export function install(sim) {
     updateWorld(world, dt, aircraft);
     views.boat.update();
     views.ferry.update();
+    views.pod.update();
     wakes.update(world.clockS, aircraft.x, aircraft.z);
     lights.update(sim.env.sky.daylight);
   }

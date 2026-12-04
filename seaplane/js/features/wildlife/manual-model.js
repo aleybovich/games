@@ -4,8 +4,8 @@ import { BOAT, FERRY, GULL, HUMPBACK, ORCA, POD_RADIUS_MIN_M } from './config.js
 
 const TWO_PI = Math.PI * 2;
 const DEG_TO_RAD = Math.PI / 180;
-/** A whale spawned "surfaced" is this far into its first roll. */
-const SURFACED_ROLL_SHARE = 0.3;
+/** A whale spawned "surfaced" is this far into its first roll (its back is just out of the water). */
+const SURFACED_ROLL_SHARE = 0.45;
 
 function positiveShare(value) {
   return ((value % 1) + 1) % 1;

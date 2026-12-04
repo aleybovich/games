@@ -142,6 +142,35 @@ test('a ferry crosses on its route with its model, wake and lights', async () =>
   game.assertNoErrors();
 });
 
+test('a whale surfaces, blows and dives; it is drawn only while it is up', async () => {
+  const seen = await game.evaluate(() => {
+    const sim = window.SeaplaneSim;
+    sim.debug.reset({ x: 0, z: 0, headingDeg: 0 });
+    const service = sim.service('wildlife');
+    const id = service.spawn('humpback', { x: 600, z: 900, surfaced: true });
+    const frames = [];
+    for (let i = 0; i < 160; i++) {
+      sim.debug.advance(0.25);
+      const whale = service.whales().find(item => item.id === id);
+      const mine = name => sim.world.scene.children.find(child => child.name === name && child.userData.entityId === id);
+      const model = mine('wildlife:whale');
+      const blow = mine('wildlife:blow');
+      frames.push({ surfaced: whale.surfaced, drawn: model.visible, blowing: blow.visible, y: model.position.y });
+    }
+    service.remove(id);
+    const left = sim.world.scene.children.filter(child => child.userData.entityId === id);
+    return { frames, left: left.length };
+  });
+  const { frames } = seen;
+  assert.equal(frames[0].surfaced, true, 'placed surfaced');
+  assert.ok(frames.some(frame => frame.blowing), 'it blows');
+  assert.ok(frames.some(frame => !frame.drawn), 'and dives out of sight');
+  assert.ok(frames.every(frame => frame.drawn || !frame.surfaced), 'never up without its model');
+  assert.ok(frames.filter(frame => frame.surfaced).length > 10, 'up for a few seconds at a time');
+  assert.equal(seen.left, 0, 'removed with the whale');
+  game.assertNoErrors();
+});
+
 test('vessels are drawn on the nav map without errors', async () => {
   const drawn = await game.evaluate(async () => {
     /* global MAP, setMap, drawMap */

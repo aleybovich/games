@@ -126,6 +126,48 @@ export function addHull(kit, stations, colors, deckColor) {
   }
 }
 
+function ringPoint(station, angle) {
+  return [Math.cos(angle) * station.rx, station.y + Math.sin(angle) * station.ry, station.z];
+}
+
+/**
+ * A rounded body lofted through elliptical rings from front (-z) to back: stations are
+ * { z, y, rx, ry } (centre height and half axes of the ring), `sides` faces round. colorAt(angle)
+ * paints each band of faces by the angle of its middle (0 = starboard, PI/2 = top, -PI/2 = belly).
+ * The ends are closed with a point.
+ */
+export function addLoft(kit, stations, sides, colorAt) {
+  for (let s = 0; s + 1 < stations.length; s++) {
+    const fore = stations[s];
+    const aft = stations[s + 1];
+    for (let i = 0; i < sides; i++) {
+      const a0 = (i / sides) * Math.PI * 2;
+      const a1 = ((i + 1) / sides) * Math.PI * 2;
+      const color = colorAt(Math.atan2(Math.sin((a0 + a1) / 2), Math.cos((a0 + a1) / 2)));
+      addQuad(kit, color, ringPoint(fore, a0), ringPoint(fore, a1), ringPoint(aft, a1), ringPoint(aft, a0));
+    }
+  }
+  const front = stations[0];
+  const back = stations[stations.length - 1];
+  for (let i = 0; i < sides; i++) {
+    const a0 = (i / sides) * Math.PI * 2;
+    const a1 = ((i + 1) / sides) * Math.PI * 2;
+    const color = colorAt(Math.atan2(Math.sin((a0 + a1) / 2), Math.cos((a0 + a1) / 2)));
+    addTriangle(kit, color, [0, front.y, front.z], ringPoint(front, a1), ringPoint(front, a0));
+    addTriangle(kit, color, [0, back.y, back.z], ringPoint(back, a0), ringPoint(back, a1));
+  }
+}
+
+/** A thin upright fin (in a y-z plane): a triangle a, b, c with some thickness across x. */
+export function addFin(kit, color, a, b, c, halfThickness) {
+  const offset = (p, sign) => [p[0] + sign * halfThickness, p[1], p[2]];
+  addTriangle(kit, color, offset(a, 1), offset(b, 1), offset(c, 1));
+  addTriangle(kit, color, offset(a, -1), offset(c, -1), offset(b, -1));
+  addQuad(kit, color, offset(a, -1), offset(b, -1), offset(b, 1), offset(a, 1));
+  addQuad(kit, color, offset(b, -1), offset(c, -1), offset(c, 1), offset(b, 1));
+  addQuad(kit, color, offset(c, -1), offset(a, -1), offset(a, 1), offset(c, 1));
+}
+
 /** The kit as one flat-shaded geometry with a colour per vertex. */
 export function buildGeometry(kit) {
   const geometry = new THREE.BufferGeometry();

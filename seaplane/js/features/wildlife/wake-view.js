@@ -75,6 +75,7 @@ export function createWakeViews(options) {
 
   function add(vessel) {
     const ribbon = createRibbon(rows, material, foam);
+    ribbon.mesh.userData.entityId = vessel.id;
     world.scene.add(ribbon.mesh);
     shown.set(vessel, ribbon);
   }

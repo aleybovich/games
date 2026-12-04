@@ -1,14 +1,7 @@
 // Can the aircraft hit this, and is the aircraft in this vessel's way?
 // Pure. The aircraft is an upright cylinder (config AIRCRAFT), a vessel or a surfaced whale
 // is a box lying along its heading. Headings are radians clockwise from north.
-import {
-  AIRCRAFT,
-  GIVE_WAY,
-  WHALE_HIT_HALF_BEAM_SHARE,
-  WHALE_HIT_HALF_LENGTH_SHARE,
-  WHALE_HIT_MAX_FLOAT_HEIGHT_M,
-  WHALE_SOLID_ABOVE,
-} from './config.js';
+import { AIRCRAFT, GIVE_WAY, WHALE_HIT_HALF_LENGTH_SHARE, WHALE_SOLID_M } from './config.js';
 
 /**
  * Does a circle at (px, pz) touch a box centred at (boxX, boxZ) that lies along headingRad
@@ -40,14 +33,18 @@ export function aircraftHitsVessel(aircraft, vessel) {
   );
 }
 
-/** pose: { x, z, heading, surface } from whale-model.js; lengthM: the whale's length. */
-export function aircraftHitsWhale(aircraft, pose, lengthM) {
-  if (pose.surface < WHALE_SOLID_ABOVE) return false;
-  if (floatHeight(aircraft) > WHALE_HIT_MAX_FLOAT_HEIGHT_M) return false;
+/**
+ * pose: from whale-model.js (bodyX, bodyZ, heading, backY); config: HUMPBACK or ORCA. The part
+ * of the body around its middle can be hit while the back is out of the water, by floats that
+ * are no higher than the back.
+ */
+export function aircraftHitsWhale(aircraft, pose, config) {
+  if (pose.backY < WHALE_SOLID_M) return false;
+  if (floatHeight(aircraft) > pose.backY) return false;
   return circleHitsBox(
     aircraft.x, aircraft.z, AIRCRAFT.radiusM,
-    pose.x, pose.z, pose.heading,
-    lengthM * WHALE_HIT_HALF_LENGTH_SHARE, lengthM * WHALE_HIT_HALF_BEAM_SHARE,
+    pose.bodyX, pose.bodyZ, pose.heading,
+    config.lengthM * WHALE_HIT_HALF_LENGTH_SHARE, config.bodyRadiusM,
   );
 }
 

@@ -156,6 +156,7 @@ export function createBoatViews(options) {
     mesh.receiveShadow = true;
     mesh.rotation.order = 'YXZ';
     mesh.name = 'wildlife:boat';
+    mesh.userData.entityId = boat.id;
     world.add(mesh);
     shown.set(boat, { mesh, rider: createRider() });
   }

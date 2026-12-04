@@ -5,7 +5,7 @@ import {
   aircraftHitsVessel, aircraftHitsWhale, aircraftIsOnTheWater, circleHitsBox, floatHeight, isInTheWay,
 } from '../../../js/features/wildlife/collision-model.js';
 import {
-  AIRCRAFT, BOAT, FERRY, GIVE_WAY, HUMPBACK, WHALE_HIT_MAX_FLOAT_HEIGHT_M, WHALE_SOLID_ABOVE,
+  AIRCRAFT, BOAT, FERRY, GIVE_WAY, HUMPBACK, WHALE_HIT_HALF_LENGTH_SHARE, WHALE_SOLID_M,
 } from '../../../js/features/wildlife/config.js';
 
 const NORTH = 0;
@@ -51,14 +51,17 @@ test('a ferry is tall and long: a low pass over a boat still hits a ferry', () =
   assert.equal(aircraftHitsVessel({ ...low, x: FERRY.halfLengthM + AIRCRAFT.radiusM + 1 }, ferry), false);
 });
 
-test('a whale can be hit only while its back is out, close to it and at water level', () => {
-  const pose = { x: 0, z: 0, heading: NORTH, surface: 1 };
-  const afloat = { x: 0, y: ON_WATER_Y, z: 0 };
-  assert.equal(aircraftHitsWhale(afloat, pose, HUMPBACK.lengthM), true);
-  assert.equal(aircraftHitsWhale(afloat, { ...pose, surface: WHALE_SOLID_ABOVE - 0.01 }, HUMPBACK.lengthM), false, 'under water');
-  assert.equal(aircraftHitsWhale({ ...afloat, x: 8 }, pose, HUMPBACK.lengthM), false, 'beside it');
-  assert.equal(aircraftHitsWhale({ ...afloat, z: -7 }, pose, HUMPBACK.lengthM), true, 'over its head');
-  assert.equal(aircraftHitsWhale({ ...afloat, y: ON_WATER_Y + WHALE_HIT_MAX_FLOAT_HEIGHT_M + 0.1 }, pose, HUMPBACK.lengthM), false, 'skimming over it');
+test('a whale can be hit only where its body is, while its back is out, at water level', () => {
+  // the body's middle is 5 m ahead of its place on the circle, as on its arc
+  const pose = { x: 0, z: 0, bodyX: 0, bodyZ: -5, heading: NORTH, backY: 0.9 };
+  const afloat = { x: 0, y: ON_WATER_Y, z: -5 };
+  assert.equal(aircraftHitsWhale(afloat, pose, HUMPBACK), true);
+  assert.equal(aircraftHitsWhale(afloat, { ...pose, backY: WHALE_SOLID_M - 0.01 }, HUMPBACK), false, 'under water');
+  assert.equal(aircraftHitsWhale({ ...afloat, x: HUMPBACK.bodyRadiusM + AIRCRAFT.radiusM + 0.5 }, pose, HUMPBACK), false, 'beside it');
+  const reach = HUMPBACK.lengthM * WHALE_HIT_HALF_LENGTH_SHARE + AIRCRAFT.radiusM;
+  assert.equal(aircraftHitsWhale({ ...afloat, z: -5 - reach + 0.5 }, pose, HUMPBACK), true, 'over its head');
+  assert.equal(aircraftHitsWhale({ ...afloat, z: -5 + reach + 0.5 }, pose, HUMPBACK), false, 'clear of its tail');
+  assert.equal(aircraftHitsWhale({ ...afloat, y: ON_WATER_Y + pose.backY + 0.1 }, pose, HUMPBACK), false, 'skimming over it');
 });
 
 test('a point is in the way only ahead of the bow, inside the lane, within stopping distance plus margin', () => {

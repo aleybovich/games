@@ -78,6 +78,8 @@ export function createLivingWorld(options) {
     listeners: { spawn: null, despawn: null, giveWay: null },
     manualCount: 0,
     hit: { kind: '', id: '', entity: null },
+    /** The aircraft, for whales to keep clear of while it is on the water (reused every frame). */
+    whaleAvoid: { x: 0, z: 0, active: false },
   };
 }
 
@@ -316,13 +318,17 @@ function stepVessels(world, dt, aircraft) {
   for (let i = 0; i < ferries.length; i++) stepVessel(world, ferries[i], i, dt, aircraft, aircraftIsLow);
 }
 
-function stepPods(world, aircraft) {
+function stepPods(world, dt, aircraft) {
   const pods = world.lists.pod;
+  const avoid = world.whaleAvoid;
+  avoid.x = aircraft.x;
+  avoid.z = aircraft.z;
+  avoid.active = aircraftIsOnTheWater(aircraft);
   for (let i = 0; i < pods.length; i++) {
     const pod = pods[i];
     pod.distanceM = Math.hypot(pod.x - aircraft.x, pod.z - aircraft.z);
     pod.near = pod.distanceM < WHALE_DRAW_RADIUS_M;
-    if (pod.near) updatePod(pod, world.clockS);
+    if (pod.near) updatePod(pod, world.clockS, dt, avoid);
   }
 }
 
@@ -351,7 +357,7 @@ export function updateWorld(world, dt, aircraft) {
     populate(world, aircraft);
   }
   stepVessels(world, dt, aircraft);
-  stepPods(world, aircraft);
+  stepPods(world, dt, aircraft);
   stepFlocks(world, dt, aircraft);
 }
 
@@ -378,7 +384,7 @@ function whaleHit(world, aircraft) {
     const pod = pods[i];
     if (!pod.near) continue;
     for (let j = 0; j < pod.whales.length; j++) {
-      if (aircraftHitsWhale(aircraft, pod.whales[j].pose, pod.config.lengthM)) return reportHit(world, 'whale', pod);
+      if (aircraftHitsWhale(aircraft, pod.whales[j].pose, pod.config)) return reportHit(world, 'whale', pod);
     }
   }
   return null;

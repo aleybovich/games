@@ -172,11 +172,17 @@ export const WAKE = {
 
 /* --------------------------------- whales ------------------------------ */
 
+/**
+ * A rolling whale's body travels along a vertical arc of arcRadiusM, turning through rollArcRad
+ * either side of the top, so it comes up head first, shows its back and goes down tail last; at
+ * the top of the arc its back is emergeM out of the water. bodyRadiusM: the body's half
+ * thickness (the back is this far above the body's axis).
+ */
 export const HUMPBACK = {
   lengthM: 13,
-  /** Radius of the body's arc as it rolls through the surface. */
-  arcRadiusM: 9.5,
-  /** Height of the back above the water at the top of a roll. */
+  bodyRadiusM: 1.35,
+  arcRadiusM: 20,
+  rollArcRad: 0.72,
   emergeM: 0.95,
   rollS: 5.2,
   rollsMin: 3,
@@ -192,7 +198,9 @@ export const HUMPBACK = {
 
 export const ORCA = {
   lengthM: 7,
-  arcRadiusM: 5.2,
+  bodyRadiusM: 0.8,
+  arcRadiusM: 10,
+  rollArcRad: 0.75,
   emergeM: 0.7,
   rollS: 3.4,
   rollsMin: 3,
@@ -214,13 +222,14 @@ export const POD_SPACING_M = 9;
 export const POD_STAGGER_S = 2.2;
 /** A blow hangs in the air this long. */
 export const BLOW_S = 2.6;
-/** The back must be this far out (0..1 of a full roll) before a whale can be hit. */
-export const WHALE_SOLID_ABOVE = 0.3;
-/** The part of a surfaced whale that can be hit, as shares of its length: half its length and half its width. */
-export const WHALE_HIT_HALF_LENGTH_SHARE = 0.3;
-export const WHALE_HIT_HALF_BEAM_SHARE = 0.1;
-/** Floats higher than this above the water clear a surfaced whale. */
-export const WHALE_HIT_MAX_FLOAT_HEIGHT_M = 1.6;
+/** A whale can be hit while its back is at least this far out of the water. */
+export const WHALE_SOLID_M = 0.2;
+/** The part of a surfaced whale that can be hit: this share of its length either side of the middle of its body. */
+export const WHALE_HIT_HALF_LENGTH_SHARE = 0.32;
+/** A whale that has dived stays down while an aircraft is on (or just above) the water this close, as a whale keeps clear of a boat. */
+export const WHALE_AVOID_RADIUS_M = 110;
+/** While diving, the body is drawn (and taken to be) this far below the surface. */
+export const WHALE_DIVE_DEPTH_M = 20;
 
 /* --------------------------------- birds ------------------------------- */
 

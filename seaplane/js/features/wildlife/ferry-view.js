@@ -187,6 +187,7 @@ export function createFerryViews(options) {
   function add(ferry) {
     const group = new THREE.Group();
     group.name = 'wildlife:ferry';
+    group.userData.entityId = ferry.id;
     group.rotation.order = 'YXZ';
     const mesh = new THREE.Mesh(geometry, material);
     mesh.castShadow = detailed;
