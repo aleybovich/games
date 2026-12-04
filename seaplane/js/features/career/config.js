@@ -1,5 +1,6 @@
-// Work mode (career) tunables, W1: cabin names and discovery. Units are in the names:
-// _M metres, _MPS metres per second, _S seconds, _PX CSS pixels (times the map's view.unit).
+// Work mode (career) tunables, W1: cabin names and discovery; W2: the work loop (clock, boards,
+// jobs, pay, saving). Units are in the names: _M metres, _MPS metres per second, _S seconds,
+// _H game hours, _KG kilograms, _USD dollars, _PX CSS pixels (times the map's view.unit).
 
 /* ------------------------------- saving ------------------------------- */
 
@@ -100,6 +101,103 @@ export const MAP_MARK = {
   outline: 'rgba(8,14,18,0.78)',
   font: '"Barlow Condensed","Arial Narrow",sans-serif',
 };
+
+/* ------------------------------ work (W2) ----------------------------- */
+
+/** The task id of the work mode (the menu tab "Work"; PLAN 1.2: the code name stays `career`). */
+export const WORK_TASK_ID = 'career';
+/** The menu section (tab) of the work mode. */
+export const WORK_TAB_ID = 'career';
+export const WORK_TAB_TITLE = 'Work';
+/** Version of the work part of the save (`work` inside the career object). */
+export const WORK_VERSION = 1;
+
+/** Money at the first start: enough for a tank of fuel and some slack once fuel is sold (W3). */
+export const START_MONEY_USD = 1000;
+/** Work flies the pilot alone (the default crew of 160 kg is pilot and one); passengers come aboard as fixed loads. */
+export const CREW_KG = 80;
+/** One passenger with hand luggage. */
+export const PASSENGER_KG = 85;
+
+/**
+ * The game clock (PLAN 1.2 rule 4): hour of day, running only while the work task flies (not in the
+ * menu), CLOCK_RATE game seconds per simulated second. The first start is at CLOCK_START_HOUR.
+ * Nothing is paid or charged by time; the clock only moves the boards (and, later, the sun).
+ */
+export const CLOCK_RATE = 4;
+export const CLOCK_START_HOUR = 8;
+
+/** Home: the dock every task starts from (sim.world.home), a site with a board like any cabin. */
+export const HOME_SITE_ID = 'home';
+export const HOME_SITE_NAME = 'Home dock';
+
+/**
+ * Boards (PLAN 1.2 rule 10). A board has BOARD_LANES places. Lane i posts one job per slot of
+ * BOARD_SLOT_H game hours; the lanes' slots are staggered by BOARD_SLOT_H / BOARD_LANES, so jobs
+ * come and go one at a time. The first BOARD_STEADY_LANES lanes always hold a job (it stays the
+ * whole slot and the next one is posted as it goes), so a board shows at least that many; each of
+ * the others posts with BOARD_EXTRA_CHANCE, up to BOARD_EXTRA_DELAY_H into its slot, and stays at
+ * least BOARD_EXTRA_MIN_OPEN_H, never past the slot's end. So 3 to 6 jobs, each "open" up to 4 h.
+ * Every job is drawn from (career seed, site id, lane, slot): a reload or a rewind never rerolls it.
+ */
+export const BOARD_LANES = 6;
+export const BOARD_STEADY_LANES = 3;
+export const BOARD_SLOT_H = 4;
+export const BOARD_EXTRA_CHANCE = 0.6;
+export const BOARD_EXTRA_DELAY_H = 1.5;
+export const BOARD_EXTRA_MIN_OPEN_H = 1;
+/** Share of passenger jobs; the rest are supply runs. */
+export const BOARD_PASSENGER_SHARE = 0.4;
+/** Jobs that left the board this recently are still listed, greyed, as "taken by another operator". */
+export const BOARD_TAKEN_SHOWN_H = 0.5;
+export const BOARD_TAKEN_SHOWN_MAX = 2;
+
+/**
+ * Where a board's jobs go: the cabins (found or not) and home, between these distances of the dock
+ * (berth to berth). 7 km asks the core for 15 x 15 chunks (about a second in the terrain worker), once
+ * per dock and session. With about one cabin per 11 km2 of coast that is 5 to 15 destinations.
+ */
+export const DESTINATION_RADIUS_M = 7000;
+export const DESTINATION_MIN_M = 1000;
+
+/** Supply runs: kg in steps, and what is carried. */
+export const SUPPLY_MIN_KG = 60;
+export const SUPPLY_MAX_KG = 320;
+export const SUPPLY_STEP_KG = 10;
+export const SUPPLY_GOODS = ['Groceries', 'Propane', 'Timber', 'Hardware', 'Paint and tools', 'Feed and seed'];
+/** Passenger jobs: seats, and who flies (one, many). */
+export const PASSENGER_MIN_SEATS = 1;
+export const PASSENGER_MAX_SEATS = 4;
+export const PASSENGER_KINDS = [
+  ['an angler', 'anglers'], ['a hiker', 'hikers'], ['a weekender', 'weekenders'], ['a carpenter', 'carpenters'],
+];
+/** Cargo labels on the aircraft (aircraft.load / unload by label). */
+export const SUPPLY_CARGO_LABEL = 'Supplies';
+export const PASSENGER_CARGO_LABEL = 'Passengers';
+
+/**
+ * Pay (PLAN 1.2, Economy; W2 has neither multipliers nor bonuses):
+ * typeBase + rate * direct km * load factor (kg / 100 for supplies, seats for passengers).
+ * A supply run of 220 kg over 8 km pays 60 + 9 * 8 * 2.2 = $218; two passengers over 8 km, 40 + 10 * 8 * 2 = $200.
+ */
+export const PAY_SUPPLY_BASE_USD = 60;
+export const PAY_SUPPLY_PER_KM_PER_100KG_USD = 9;
+export const PAY_PASSENGER_BASE_USD = 40;
+export const PAY_PASSENGER_PER_KM_PER_SEAT_USD = 10;
+
+/** Saved at every board visit, acceptance, delivery and pause, and every this many seconds of work flight. */
+export const SAVE_EVERY_S = 10;
+/** Resuming in the air: at least this airspeed (66 kt, clean stall 56 kt) and this height above the surface. */
+export const RESUME_MIN_AIRSPEED_MPS = 34;
+export const RESUME_MIN_CLEARANCE_M = 20;
+
+/** The pay slip card stays this long; the last SLIPS_KEPT slips are kept in the save. */
+export const SLIP_SHOW_S = 5;
+export const SLIPS_KEPT = 10;
+/** Closer than this to the destination the objective says how to finish ("land and taxi to the berth"). */
+export const OBJECTIVE_NEAR_M = 1500;
+/** Logbook entry type of a job delivered or lost (flightlog `record`). */
+export const JOB_LOG_TYPE = 'job';
 
 /** Both lists in one, the shorter one's entries spaced evenly through the longer one's. */
 function spreadEvenly(longer, shorter) {

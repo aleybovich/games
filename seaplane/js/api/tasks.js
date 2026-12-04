@@ -13,6 +13,24 @@
     return go(id);
   }
 
+  /** Pauses the flight and opens the menu, as the Menu button does, on tab `tabId` when given. Only while flying. */
+  function openMenuFromApi(tabId) {
+    if (mode !== 'fly') return false;
+    openMenu(true);
+    if (tabId) SIM.ui.selectMenuTab(tabId);
+    return true;
+  }
+
+  /** Back to the paused flight, as the Resume button does. Only from the pause menu. */
+  function closeMenuFromApi() {
+    if (mode !== 'menu' || !running) return false;
+    resume();
+    return true;
+  }
+
+  SIM.ui.openMenu = openMenuFromApi;
+  SIM.ui.closeMenu = closeMenuFromApi;
+
   Object.assign(SIM, {
     registerTask: registerTask,
     tasks: TASKS,

@@ -220,6 +220,13 @@ export function install(sim) {
     return takeCargoOff(filter, false);
   }
 
+  /** The crew weight in kg (default 160, pilot and one); cargo stays aboard. Until the next task start. */
+  function setCrew(kg) {
+    const crewKg = systems.setCrew(kg);
+    refreshHud();
+    return crewKg;
+  }
+
   /* ---- the pilot's own unload action ---- */
 
   function collectUnloadFacts() {
@@ -346,6 +353,7 @@ export function install(sim) {
     level: () => systems.level(),
     load,
     unload,
+    setCrew,
     payload: systems.payload,
     fuel: systems.fuel,
     refuel,

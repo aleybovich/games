@@ -4,7 +4,7 @@ function renderMissions(){const box=$('missions');if(!box)return;box.innerHTML='
   TASKS.forEach(t=>{const b=document.createElement('button');b.className='mis';b.setAttribute('aria-pressed',String(t.id===selectedTask));
     const h=document.createElement('div');h.className='h';const n=document.createElement('span');n.textContent=t.title;const em=document.createElement('em');em.textContent=t.tag||'';h.append(n,em);
     const p=document.createElement('div');p.className='p';p.textContent=t.brief||'';b.append(h,p);
-    b.onclick=()=>{selectedTask=t.id;renderMissions();};b.ondblclick=()=>go();box.append(b);});}
+    b.onclick=()=>{selectedTask=t.id;renderMissions();};b.ondblclick=()=>go(t.id);box.append(b);});}
 SIM.on('tasks:changed',renderMissions);
 function renderHelp(){const h=$('help');const c=settings.control;
   h.innerHTML=c==='keys'?'<b>Keyboard.</b> <kbd>↑</kbd><kbd>↓</kbd> pitch, <kbd>←</kbd><kbd>→</kbd> roll and water steering, <kbd>A</kbd><kbd>D</kbd> rudder, <kbd>W</kbd><kbd>S</kbd> throttle, <kbd>F</kbd> flaps, <kbd>C</kbd> camera, <kbd>M</kbd> map (<kbd>-</kbd><kbd>=</kbd> zoom), <kbd>Space</kbd> action, <kbd>Esc</kbd> menu, <kbd>R</kbd> rewind 30 s (after a crash or in the menu).'
@@ -26,8 +26,16 @@ SIM.ui.addSetting({id:'sound',label:'Sound',storeKey:'snd',default:settings.soun
   options:[{value:true,label:'On'},{value:false,label:'Off'}],
   onChange:v=>{settings.sound=v;sfx.setOn(v);}});
 
-function openMenu(paused){mode='menu';$('menu').hidden=false;$('hud').hidden=true;$('b-resume').hidden=!running;$('b-go').textContent=running?'Start mission':'Start engine';renderMissions();renderHelp();
+function openMenu(paused){mode='menu';$('menu').hidden=false;$('hud').hidden=true;$('b-resume').hidden=!running;updateStartButton();renderMissions();renderHelp();
   SIM.emit('menu:open',{paused:running});}
+// The Start button starts the mission picked in the Missions list, unless the tab showing has a Start of its own
+// (sim.ui.addMenuSection's `start`, e.g. the Work tab's "Continue work"); that one hides it while its label is null.
+function updateStartButton(){
+  const own=SIM.ui.menuStart(),b=$('b-go');
+  if(own){const label=own.label();b.hidden=!label;b.textContent=label||'';b.onclick=()=>own.run();return;}
+  b.hidden=false;b.textContent=running?'Start mission':'Start engine';b.onclick=()=>go(selectedTask);
+}
+SIM.on('menu:tab',updateStartButton);
 // Leaves the menu for the cockpit; announces it only when the menu was actually showing.
 function closeMenu(){
   const wasOpen=!$('menu').hidden;
@@ -58,7 +66,7 @@ async function go(taskId){
   running=true;$('result').hidden=true;closeMenu();startTask(taskId);
   enterFullscreenOnTouch();
 }
-$('b-go').onclick=()=>go(selectedTask);$('b-resume').onclick=resume;$('b-menu').onclick=()=>openMenu(true);
+$('b-resume').onclick=resume;$('b-menu').onclick=()=>openMenu(true);
 $('b-cal').onclick=()=>{calibrate();showToast('Tilt re-centred');};
 function cycleFlaps(){if(autopilot){showToast('Instructor has control. Tap HELP to take it back');return;}st.flaps=(st.flaps+1)%3;updateFlapsUI();
   showToast(['Flaps up: clean wing for cruise','Flaps 15°: extra lift for take-off and slowing down','Flaps 30°: slowest flying, steep landing approach'][st.flaps]);}

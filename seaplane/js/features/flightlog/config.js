@@ -87,6 +87,9 @@ export const MAX_ENTRIES = 200;
 export const SHOWN_ENTRIES = 60;
 /** A flight cut short by a restart is logged only when it lasted this long. */
 export const MIN_ABANDONED_FLIGHT_S = 30;
-/** Tasks whose failure is not worth a line of its own (the crash is already in the flight entry). */
-export const UNLOGGED_FAIL_TASK_IDS = ['free'];
+/**
+ * Tasks whose failure is not worth a line of its own (the crash is already in the flight entry): free
+ * flight, and work (the work mode logs the job lost itself).
+ */
+export const UNLOGGED_FAIL_TASK_IDS = ['free', 'career'];
 export const MENU_SECTION_ID = 'logbook';

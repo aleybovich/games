@@ -42,8 +42,8 @@ test('window.SeaplaneSim exposes the documented API', async () => {
   }
   assert.deepEqual(shape.env, ['fog', 'sea', 'shelterRule', 'sky', 'wind']);
   assert.deepEqual(shape.ui, [
-    'action', 'addHudWidget', 'addMenuSection', 'addSetting', 'banner', 'getSetting',
-    'hudSlots', 'pressAction', 'resultNote', 'selectMenuTab', 'toast',
+    'action', 'activeMenuTab', 'addHudWidget', 'addMenuSection', 'addSetting', 'banner', 'closeMenu', 'getSetting',
+    'hudSlots', 'menuStart', 'openMenu', 'pressAction', 'resultNote', 'selectMenuTab', 'toast',
   ]);
   assert.deepEqual(shape.hudSlots, ['left', 'top-center', 'bottom-left']);
   for (const fn of ['advance', 'reset', 'snapshot', 'setPilot', 'setControls', 'setThrottle', 'setFlaps',
