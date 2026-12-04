@@ -19,7 +19,7 @@ test('sim.world offers the task helpers plus scene access', async () => {
     w.scene.remove(marker);
     return {
       functions: ['heightAt', 'waveAt', 'findWater', 'findShoreWater', 'findLand', 'addBuoy', 'addDock', 'addRing',
-        'addFire', 'addGate', 'track', 'add', 'prepObj', 'cabins', 'cabinInChunk'].filter(name => typeof w[name] !== 'function'),
+        'addFire', 'addGate', 'track', 'add', 'prepObj', 'cabins', 'cabinInChunk', 'shelterAt'].filter(name => typeof w[name] !== 'function'),
       isScene: w.scene instanceof THREE.Scene,
       inScene,
       chunkSize: w.chunkSize,
@@ -144,10 +144,10 @@ test('the cabin sampler reads the same heights from a finest-detail chunk grid a
 
 test('sim.env and sim.aircraft start with the values the core has always used', async () => {
   const values = await game.evaluate(() => {
-    /* global SUN_DIR, SUN_COL, SUN_LIGHT, HOR, SUNHAZE, FOG_A, FOG_B, hemi, sun, st */
+    /* global ENV_BLOCK, ENV_AT, hemi, sun, st */
     const sim = window.SeaplaneSim;
     const wind = sim.env.wind(100, 50, -200, 12, { x: 9, y: 9, z: 9 });
-    const length = Math.hypot(sim.env.sky.sunDir.x, sim.env.sky.sunDir.y, sim.env.sky.sunDir.z);
+    const block = (name, size) => Array.from(ENV_BLOCK.slice(ENV_AT[name], ENV_AT[name] + size));
     return {
       wind,
       sea: sim.env.sea,
@@ -157,16 +157,21 @@ test('sim.env and sim.aircraft start with the values the core has always used', 
       mass: sim.aircraft.totalMassKg(),
       thrustScale: sim.aircraft.thrustScale(),
       physicsMass: st.mass,
+      // what the renderer has taken over from sim.env: the uniform block and the lights
       core: {
-        sunDir: [SUN_DIR.x, SUN_DIR.y, SUN_DIR.z],
-        sunDirFromEnv: [sim.env.sky.sunDir.x / length, sim.env.sky.sunDir.y / length, sim.env.sky.sunDir.z / length],
-        sunColor: [SUN_COL.x, SUN_COL.y, SUN_COL.z],
-        sunLight: [SUN_LIGHT.r, SUN_LIGHT.g, SUN_LIGHT.b],
+        sunDir: block('SUN_DIR', 3),
+        sunColor: block('SUN_COLOR', 3),
+        zenith: block('SKY_ZENITH', 3),
+        mid: block('SKY_MID', 3),
+        horizon: block('SKY_HORIZON', 3),
+        sunHaze: block('SUN_HAZE', 3),
+        fogColor: block('FOG_COLOR', 3),
+        fogDensity: block('FOG_DENSITY', 1)[0],
+        fogFalloff: block('FOG_FALLOFF', 1)[0],
+        cloudEdge: block('CLOUD_EDGE', 1)[0],
+        light: block('LIGHT', 3),
+        sunLight: [sun.color.r, sun.color.g, sun.color.b],
         sunIntensity: sun.intensity,
-        horizon: HOR,
-        sunHaze: SUNHAZE,
-        fogDensity: FOG_A,
-        fogFalloff: FOG_B,
         ambient: hemi.intensity,
         ambientSky: [hemi.color.r, hemi.color.g, hemi.color.b],
         ambientGround: [hemi.groundColor.r, hemi.groundColor.g, hemi.groundColor.b],
@@ -175,21 +180,43 @@ test('sim.env and sim.aircraft start with the values the core has always used', 
   });
   const rgb = c => [c.r, c.g, c.b];
   const close = (a, b, label) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < 1e-6, `${label}[${i}]: ${v} vs ${b[i]}`));
+  const sunLength = Math.hypot(-0.55, 0.40, -0.73);
   assert.deepEqual(values.wind, { x: 0, y: 0, z: 0 });
   assert.deepEqual(values.sea, { swellScale: 1, chop: 1, whitecaps: 0, windDirX: 0, windDirZ: 0 });
-  close(values.core.sunDirFromEnv, values.core.sunDir, 'sunDir');
-  close(rgb(values.sky.sunColor), values.core.sunColor, 'sunColor');
-  close(rgb(values.sky.sunLightColor), values.core.sunLight, 'sunLightColor');
-  assert.equal(values.sky.sunLightIntensity, values.core.sunIntensity);
-  close(rgb(values.sky.horizonColor), values.core.horizon, 'horizonColor');
-  close(rgb(values.sky.sunHazeColor), values.core.sunHaze, 'sunHazeColor');
-  assert.equal(values.sky.ambient, values.core.ambient);
-  close(rgb(values.sky.ambientSkyColor), values.core.ambientSky, 'ambientSkyColor');
-  close(rgb(values.sky.ambientGroundColor), values.core.ambientGround, 'ambientGroundColor');
+  // the original sun, sky and haze ...
+  close([values.sky.sunDir.x, values.sky.sunDir.y, values.sky.sunDir.z], [-0.55, 0.40, -0.73], 'sunDir');
+  close(rgb(values.sky.sunColor), [1.0, 0.86, 0.70], 'sunColor');
+  close(rgb(values.sky.sunLightColor), [1.0, 0.91, 0.80], 'sunLightColor');
+  assert.equal(values.sky.sunLightIntensity, 2.8);
+  close(rgb(values.sky.zenithColor), [0.05, 0.14, 0.42], 'zenithColor');
+  close(rgb(values.sky.midColor), [0.15, 0.32, 0.66], 'midColor');
+  close(rgb(values.sky.horizonColor), [0.52, 0.65, 0.81], 'horizonColor');
+  close(rgb(values.sky.sunHazeColor), [1.0, 0.80, 0.58], 'sunHazeColor');
+  assert.equal(values.sky.horizonGlow, 0);
+  assert.equal(values.sky.cloudCover, 0.5);
+  assert.equal(values.sky.ambient, 0.52);
+  close(rgb(values.sky.ambientSkyColor), [0.52, 0.64, 0.85], 'ambientSkyColor');
+  close(rgb(values.sky.ambientGroundColor), [0.27, 0.25, 0.20], 'ambientGroundColor');
   assert.equal(values.sky.daylight, 1);
-  assert.equal(values.fog.density, values.core.fogDensity, 'fog density follows the graphics quality');
-  assert.equal(values.fog.heightFalloff, values.core.fogFalloff);
-  close(rgb(values.fog.color), values.core.horizon, 'fog colour is the horizon colour');
+  assert.equal(values.fog.density, 0.00022, 'fog density follows the graphics quality (Fast here)');
+  assert.equal(values.fog.heightFalloff, 1 / 1100);
+  close(rgb(values.fog.color), rgb(values.sky.horizonColor), 'fog colour is the horizon colour');
+  // ... and the renderer uses exactly these
+  close(values.core.sunDir, [-0.55 / sunLength, 0.40 / sunLength, -0.73 / sunLength], 'applied sunDir');
+  close(values.core.sunColor, rgb(values.sky.sunColor), 'applied sunColor');
+  close(values.core.zenith, rgb(values.sky.zenithColor), 'applied zenithColor');
+  close(values.core.mid, rgb(values.sky.midColor), 'applied midColor');
+  close(values.core.horizon, rgb(values.sky.horizonColor), 'applied horizonColor');
+  close(values.core.sunHaze, rgb(values.sky.sunHazeColor), 'applied sunHazeColor');
+  close(values.core.fogColor, rgb(values.fog.color), 'applied fog colour');
+  close([values.core.fogDensity, values.core.fogFalloff], [values.fog.density, values.fog.heightFalloff], 'applied fog');
+  close([values.core.cloudEdge], [0.53], 'cloud threshold of the original sky');
+  assert.deepEqual(values.core.light, [1, 1, 1], 'the default day is the reference for unlit surfaces');
+  close(values.core.sunLight, rgb(values.sky.sunLightColor), 'applied sunLightColor');
+  assert.equal(values.core.sunIntensity, values.sky.sunLightIntensity);
+  assert.equal(values.core.ambient, values.sky.ambient);
+  close(values.core.ambientSky, rgb(values.sky.ambientSkyColor), 'applied ambientSkyColor');
+  close(values.core.ambientGround, rgb(values.sky.ambientGroundColor), 'applied ambientGroundColor');
   assert.deepEqual(values.aircraft, {
     emptyMassKg: 1560, payloadKg: 160, fuelKg: 180, fuelCapacityKg: 260, engine: { running: true, powerScale: 1 },
   });
