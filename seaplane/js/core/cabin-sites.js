@@ -350,6 +350,16 @@ function createCabinSiteSearch(heightAt) {
     return blocked / RULE.shelterRays;
   }
 
+  /** Which way a moored aircraft points: along the dock head (across the dock), turned the way it comes in. */
+  function berthDirection(dockDir, inbound) {
+    const QUARTER_TURN_DEG = 90;
+    const right = rotated(dockDir, QUARTER_TURN_DEG);
+    const left = rotated(dockDir, -QUARTER_TURN_DEG);
+    const rightward = right.dx * inbound.dx + right.dz * inbound.dz;
+    const leftward = left.dx * inbound.dx + left.dz * inbound.dz;
+    return leftward > rightward ? left : right;
+  }
+
   function insideChunk(x, z, cx, cz, sizeM) {
     const localX = x - cx * sizeM;
     const localZ = z - cz * sizeM;
@@ -397,8 +407,11 @@ function createCabinSiteSearch(heightAt) {
     };
     const runway = longestRunway(approach.x, approach.z);
     if (runway.lengthM < RULE.minRunwayM) return null;
+    const inbound = { dx: -lane.dir.dx, dz: -lane.dir.dz };
+    const moored = berthDirection(dir, inbound);
 
     return {
+      id: cx + ',' + cz,
       cx,
       cz,
       x: pad.x,
@@ -413,11 +426,13 @@ function createCabinSiteSearch(heightAt) {
       dockX: dockEnd.x,
       dockZ: dockEnd.z,
       dockLengthM: dockLength,
+      deckY: RULE.dockDeckM,
       berthX: berth.x,
       berthZ: berth.z,
+      berthHeadingDeg: headingDeg(moored.dx, moored.dz),
       approachX: approach.x,
       approachZ: approach.z,
-      approachHeadingDeg: headingDeg(-lane.dir.dx, -lane.dir.dz),
+      approachHeadingDeg: headingDeg(inbound.dx, inbound.dz),
       openWaterM: lane.lengthM,
       runwayM: runway.lengthM,
       runwayHeadingDeg: headingDeg(runway.dir.dx, runway.dir.dz),

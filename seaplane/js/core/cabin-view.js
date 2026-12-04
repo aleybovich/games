@@ -42,7 +42,7 @@ const CABIN_LOOK={
 const CABIN_GLOW={
   offAboveDaylight:0.5,    // windows are dark in daylight brighter than this
   fullBelowDaylight:0.2,   // and fully lit below this
-  emissiveIntensity:3.4,   // of the window panes and the lantern when fully lit
+  emissiveIntensity:1.7,   // of the window panes and the lantern when fully lit
   haloOpacity:0.85,        // of the soft glow around the dock lamp
 };
 
@@ -69,7 +69,7 @@ const cabinMats={
   timber:new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.86}),
   roof:new THREE.MeshStandardMaterial({color:lin(0x3b4146),roughness:0.55,metalness:0.4}),
   // window panes and the lantern: dark glass by day, warm light at dusk (emissiveIntensity follows the daylight)
-  glass:new THREE.MeshStandardMaterial({color:lin(0x20282c),roughness:0.1,metalness:0.6,emissive:lin(0xffb866),emissiveIntensity:0}),
+  glass:new THREE.MeshStandardMaterial({color:lin(0x20282c),roughness:0.1,metalness:0.6,emissive:lin(0xff9a48),emissiveIntensity:0}),
   halo:new THREE.SpriteMaterial({map:cabinHaloTexture(),blending:THREE.AdditiveBlending,depthWrite:false,transparent:true,fog:true,opacity:0,visible:false}),
 };
 [cabinMats.timber,cabinMats.roof,cabinMats.glass].forEach(prepMat);

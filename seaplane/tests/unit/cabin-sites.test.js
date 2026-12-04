@@ -70,6 +70,13 @@ function siteProblems(site, heightAt, rule) {
   expect(along(site.berthX, site.berthZ) > along(site.dockX, site.dockZ), 'the berth is not beyond the dock');
   expect(Math.abs(heightAt(site.shoreX, site.shoreZ)) < 0.3, 'shoreX/shoreZ is not on the waterline');
   expect(Math.abs(Math.atan2(dock.dz, dock.dx) - site.waterAngle) < 1e-6, 'waterAngle and dockHeadingDeg disagree');
+  expect(site.id === `${site.cx},${site.cz}`, `id ${site.id} is not "cx,cz"`);
+  expect(site.deckY === rule.dockDeckM, 'deckY is not the dock deck height');
+
+  // a moored aircraft lies along the dock head, turned toward the side it comes in from
+  const moored = headingVector(site.berthHeadingDeg);
+  expect(Math.abs(moored.dx * dock.dx + moored.dz * dock.dz) < 1e-6, 'berthHeadingDeg is not across the dock');
+  expect(moored.dx * inbound.dx + moored.dz * inbound.dz >= -1e-6, 'berthHeadingDeg turns away from the approach');
 
   // the dock: ends in deep water, not absurdly long
   expect(heightAt(site.dockX, site.dockZ) < -rule.floatDepthM, 'the dock end stands in shallow water');

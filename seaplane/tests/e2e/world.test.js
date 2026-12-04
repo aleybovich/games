@@ -112,9 +112,10 @@ test('cabinInChunk answers without loading the chunk, the same every time, on bo
 test('a cabin record says where the cabin, its dock, the berth and the way in are', async () => {
   const cabin = await game.evaluate(() => window.SeaplaneSim.world.cabinInChunk(1, -1));
   const numbers = ['cx', 'cz', 'x', 'y', 'z', 'floorY', 'padReliefM', 'waterAngle', 'dockHeadingDeg', 'shoreX', 'shoreZ', 'dockX',
-    'dockZ', 'dockLengthM', 'berthX', 'berthZ', 'approachX', 'approachZ', 'approachHeadingDeg', 'openWaterM', 'runwayM',
-    'runwayHeadingDeg', 'shelter'];
-  assert.deepEqual(Object.keys(cabin).sort(), numbers.slice().sort(), 'the documented fields, no more and no less');
+    'dockZ', 'dockLengthM', 'deckY', 'berthX', 'berthZ', 'berthHeadingDeg', 'approachX', 'approachZ', 'approachHeadingDeg',
+    'openWaterM', 'runwayM', 'runwayHeadingDeg', 'shelter'];
+  assert.deepEqual(Object.keys(cabin).sort(), numbers.concat('id').sort(), 'the documented fields, no more and no less');
+  assert.equal(cabin.id, '1,-1', 'id is "cx,cz"');
   numbers.forEach(name => assert.ok(Number.isFinite(cabin[name]), name));
   assert.equal(cabin.cx, 1);
   assert.equal(cabin.cz, -1);

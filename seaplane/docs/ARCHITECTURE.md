@@ -22,7 +22,7 @@ seaplane/
     sim.js                 ES module: `export const sim = window.SeaplaneSim`
   js/core/                 the simulator, classic scripts sharing one global scope
     util.js terrain.js waves.js renderer.js sky.js textures.js lights.js water.js
-    terrain-material.js scenery.js chunks.js postfx.js particles.js aircraft-model.js
+    terrain-material.js scenery.js cabin-sites.js cabin-view.js chunks.js postfx.js particles.js aircraft-model.js
     physics.js input.js audio.js task-helpers.js tasks.js tasks/*.js task-runtime.js
     menu.js camera.js hud.js nav-map.js main.js pwa.js
   js/features/index.js     loads every feature (ES module)
@@ -232,15 +232,69 @@ chunkSize                      1000 (m)
 home                           { x, z, heading } where every task starts (heading in radians)
 cabins()                       -> cabin records of the chunks loaded right now (near the aircraft)
 cabinInChunk(cx, cz)           -> Promise of the cabin record of that chunk, or null
+cabinsWithin(x, z, radiusM)    -> Promise of the cabin records within radiusM of x, z, nearest first
 ```
-Cabin record: `{ cx, cz, x, y, z, waterAngle, dockX, dockZ }`. `x, y, z` is the cabin (y =
-ground height), `waterAngle` the direction toward open water (radians, `atan2(dz, dx)`),
-`dockX, dockZ` the outer end of its dock, 20 m toward the water.
+
+**Cabin record.** One per chunk at most, a plain object (JSON-safe). World metres, headings in
+degrees (0 = north = -z, 90 = east = +x, section 3):
+
+| Field | Meaning |
+|---|---|
+| `id` | `"cx,cz"`: stable between sessions and versions of the same rule; use it to save discoveries |
+| `cx`, `cz` | the chunk that owns the cabin, its dock and its berth (all lie 45 m or more inside it) |
+| `x`, `y`, `z` | centre of the cabin; `y` is the ground height there |
+| `floorY` | height of the cabin floor above the sea (posts make up the difference; at most 9 m) |
+| `padReliefM` | highest minus lowest ground under the cabin (at most 3 m: not a cliff) |
+| `waterAngle` | direction from the cabin to the water along the dock, radians, `atan2(dz, dx)` |
+| `dockHeadingDeg` | the same direction as a heading |
+| `shoreX`, `shoreZ` | where the dock line crosses the waterline |
+| `dockX`, `dockZ` | outer end of the dock (centre of its head), over water at least 2 m deep |
+| `dockLengthM` | from the porch to `dockX, dockZ` (at most 46 m) |
+| `deckY` | dock deck height above the sea (1.1 m) |
+| `berthX`, `berthZ` | where a floatplane stops: on the dock line, 6 m beyond the dock end, usable water 9 m all round |
+| `berthHeadingDeg` | which way a moored floatplane points: across the dock, along its head, turned toward the side the approach comes from |
+| `approachX`, `approachZ` | a point 150 m out on the water from which to taxi straight to the berth |
+| `approachHeadingDeg` | the heading from the approach point to the berth (within 60 degrees of straight in) |
+| `openWaterM` | length of that clear lane (50 m wide, measured up to 900 m) |
+| `runwayM`, `runwayHeadingDeg` | the longest straight run of usable water through the approach point (at least 700 m, measured up to 4,000 m) and one of its two directions |
+| `shelter` | 0..1, the share of 16 directions from the berth that meet land within 800 m (1: a closed cove) |
+
+"Usable water" means sea bed at least 1.5 m down (`heightAt < -1.5`). Cabin, shore, dock end
+and berth lie on one straight line, in that order.
+
+**Placement rule** (`createCabinSiteSearch` in `js/core/cabin-sites.js`, constants in its `RULE`):
+1. A chunk may hold a cabin when a hash of its coordinates beats those of its four edge
+   neighbours: one chunk in five, never two side by side.
+2. Such a chunk's waterline is found on a 50 m grid (a crossing on every grid edge with land at
+   one end and sea at the other, refined to 0.1 m). At every crossing the site is laid out at
+   right angles to the shore, downhill: the cabin as close behind the waterline as dry, level
+   enough ground allows (8 to 34 m), the dock to just past the first water 2 m deep, the berth
+   beyond it.
+3. A layout is kept only when the cabin ground is at least 1.5 m above the sea with at most 3 m
+   of relief, the floor at most 9 m up, the walk down to the water has no bluff, the dock is at
+   most 46 m, the berth is clear, a lane of at least 150 m by 50 m leads to it (tried straight out
+   and up to 60 degrees to either side) and at least 700 m of straight water runs through the
+   approach point.
+4. Of the layouts kept, the best scored wins: shelter first, then low relief, a low floor, a short
+   dock, a long lane.
+
+Measured around home (41 x 41 chunks): 89 cabins per 1,000 chunks, one per 8.6 chunks that
+contain shoreline; the nearest five at 1.4, 2.3, 2.9, 3.8 and 4.0 km from home, eleven within
+6 km. A searched chunk takes about 6 ms on average (55 ms at worst) in Node.
 
 `cabinInChunk` is deterministic, cached, does not load the chunk and is independent of the
-level of detail and graphics quality: the worker and the main thread run the same
-`findCabin()` in `js/core/chunks.js`. **See gotcha 10.1: today the placement rule finds
-essentially no cabins.**
+level of detail and graphics quality: the rule reads only the exact `terrainHeight`, and the
+terrain worker gets the very same factory as source text (`createCabinSiteSearch.toString()`),
+so both threads run identical code. Change the rule only in `cabin-sites.js`; it must stay
+self-contained (no outside names but its `heightAt` argument).
+
+The model (`js/core/cabin-view.js`) is built for every loaded chunk of 32 segments or finer and
+fitted to the ground as drawn: floor levelled on braced posts, porch, steps down to the dock,
+dock head on piles, a lamp. In cabin chunks the trees and boulders that would stand in the
+cabin, on the dock or in the berth are left out (`keepsClearOfSite`); no other chunk changes.
+Windows and the dock lamp light up as `sim.env.sky.daylight` falls below 0.5 and are fully lit
+at 0.2 (`CABIN_GLOW`; one shared material, updated once per drawn frame). The nav map draws each
+cabin of a loaded chunk as a square with a tick along its dock.
 
 ### 4.8 UI: `sim.ui`
 
@@ -500,7 +554,8 @@ What exists: API unit tests; boot without errors; every built-in task starts and
 20 simulated seconds; scripted take-off; events; **golden trajectories** (two scripted
 flights compared sample by sample with the original game, tolerance 0); the wind, mass,
 engine and swell seams; settings, menu, HUD slots, banner, action button, map layers; world
-and cabins; default values of `sim.env`; offline start through both service workers;
+and cabins (`tests/unit/cabin-sites.test.js`: the rule on made-up coasts and the real one;
+`tests/e2e/cabins.test.js`: model, clearing, glow, map); default values of `sim.env`; offline start through both service workers;
 precache lists up to date.
 
 The golden fixture (`tests/fixtures/golden.json`) was recorded from the original
@@ -525,13 +580,14 @@ both workers.
 
 ## 10. Gotchas
 
-1. **There are effectively no cabins yet.** The original placement rule (ground 1.8 to 5 m
-   high, slope at most 0.12, open water within 30 m) contradicts itself on this steep coast:
-   no cabin was found in 14,641 chunks, at any detail level, in the original game or now.
-   `sim.world.cabins()` / `cabinInChunk()` work and are tested, but return nothing until
-   `findCabin()` / `CABIN_RULE` in `js/core/chunks.js` get a rule that finds sites (it runs in
-   the worker and on the main thread, so change it only there). Relaxing the slope alone is
-   not enough: random points rarely land on the shoreline (see the commit message).
+1. **Cabins are searched along the shoreline, not at random points.** The original rule (ground
+   1.8 to 5 m, slope at most 0.12, open water within 30 m, at random points) found no cabin in
+   14,641 chunks of this steep coast. The rule in `js/core/cabin-sites.js` (section 4.7) walks
+   the waterline instead and lays the whole site out from it. It runs in the terrain worker as
+   source text: it must not use any name from outside `createCabinSiteSearch`, and a change to it
+   changes every cabin record (and so the `id`s players have saved), so treat it like a save
+   format. The worker agrees with the main thread only because both call `terrainHeight`; never
+   feed it a chunk's mesh or a level-of-detail grid.
 2. Function hoisting does not cross script files (section 2).
 3. `sim.debug.advance()` does not render and does not stream terrain. Physics does not need
    loaded chunks (it samples terrain height directly), but anything that looks at chunk

@@ -39,8 +39,10 @@ function buildChunkData(cx,cz,n,S,treeMode,rocks,dens){
   for(let j=0;j<64;j++)for(let i=0;i<64;i++){const fx=i*n/64+1,fz=j*n/64+1;const i0=Math.floor(fx),j0=Math.floor(fz),tx=fx-i0,tz=fz-j0;
     const h=lerp(lerp(H[j0*W+i0],H[j0*W+i0+1],tx),lerp(H[(j0+1)*W+i0],H[(j0+1)*W+i0+1],tx),tz);hm[j*64+i]=clamp(Math.round((h+24)/32*255),0,255);}
   const out={cx,cz,n,hmax,hm,empty:hmax<-50};const transfer=[hm.buffer];
+  // before the empty test, which depends on the level of detail: the record never does
+  const cabin=findCabin(cx,cz,S);
+  if(cabin)out.cabin=cabin;
   if(out.empty)return {out,transfer};
-  const cabin=findCabin(cx,cz,S);if(cabin)out.cabin=cabin;
   const vc=(n+1)*(n+1),sk=4*(n+1),V=vc+sk;
   const pos=new Float32Array(V*3),nor=new Float32Array(V*3),spl=new Uint8Array(V*3);
   for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){const k=j*(n+1)+i,hi=(j+1)*W+(i+1),h=H[hi];
@@ -152,8 +154,8 @@ function onChunkData(d){
     if(d.rocks&&d.rocks.length){const n=d.rocks.length/8;const im=new THREE.InstancedMesh(boundGeo(rockGeo,sphere),rockMat,n);const e=new THREE.Euler(),m4=new THREE.Matrix4(),q=new THREE.Quaternion(),sc=new THREE.Vector3(),ps=new THREE.Vector3(),col=new THREE.Color();
       for(let k=0;k<n;k++){const r=d.rocks,i=k*8;e.set(r[i+6],r[i+4],r[i+5]*0.3);q.setFromEuler(e);sc.set(r[i+3]*1.2,r[i+3],r[i+3]);ps.set(r[i],r[i+1],r[i+2]);m4.compose(ps,q,sc);im.setMatrixAt(k,m4);col.setScalar(r[i+7]);im.setColorAt(k,col);}
       im.instanceMatrix.needsUpdate=true;if(im.instanceColor)im.instanceColor.needsUpdate=true;im.castShadow=true;im.receiveShadow=true;group.add(im);rec.dispose.push(im);}
-    if(d.cabin)addCabinToChunk(rec,d);
   }
+  if(d.cabin)addCabinToChunk(rec,d);
   const old=chunks.get(key);if(old)disposeChunk(old);
   chunks.set(key,rec);scene.add(rec.group);hmBlit(rec);
   SIM.emit('chunk:add',rec);
@@ -179,7 +181,7 @@ function chunkMeshGround(d){
 // Gives a newly built chunk its cabin: the record always, the model when the chunk is detailed enough.
 function addCabinToChunk(rec,d){
   rec.cabin=d.cabin;
-  if(d.n<CABIN_MODEL_MIN_SEGS)return;
+  if(d.empty||d.n<CABIN_MODEL_MIN_SEGS)return;
   const ox=rec.cx*CH.size,oz=rec.cz*CH.size;
   const meshGround=chunkMeshGround(d);
   const cabin=buildCabin(d.cabin,(x,z)=>meshGround(x-ox,z-oz));
