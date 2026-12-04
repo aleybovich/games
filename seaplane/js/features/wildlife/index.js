@@ -40,6 +40,11 @@ export function install(sim) {
   };
   const wakes = createWakeViews({ world: sim.world, env: sim.env, capacity: world.caps.wakeSamples });
   const aircraft = { x: 0, y: 0, z: 0, q: null };
+  // one stand-in of every model drawn by itself (the birds' meshes are always in the scene): drawn once off
+  // screen while the game loads, so no shader is compiled when the first boat or whale comes into view
+  for (const view of [views.boat, views.ferry, views.pod, wakes]) {
+    for (const object of view.warmUpObjects()) sim.world.warmUp(object);
+  }
   const sounds = createSounds({ soundOn: () => sim.ui.getSetting('sound') === SOUND_ON });
   /** When each ferry last sounded its horn (world clock seconds), by id. */
   const hornedAtS = new Map();

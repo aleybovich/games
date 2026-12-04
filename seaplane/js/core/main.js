@@ -130,6 +130,7 @@ function updateBlobShadow(){
 
 // Moves the visuals to the simulation state (as interpolated for this frame: RENDER_POSE) and draws the scene.
 function renderFrame(dt){
+  if(warmUpPending())runWarmUp(); // models registered since the last frame (sim.world.warmUp)
   updateRenderPose();
   const pose=RENDER_POSE;
   // aircraft visuals
@@ -174,6 +175,7 @@ resize();resetPlane(START.x,START.z,START.heading);updateFlapsUI();
     if(r.missing>0&&performance.now()-t0<60000){setTimeout(stepB,120);return;}
     HM.tex.needsUpdate=true;
     try{renderer.compile(scene,camera);}catch(e){}
+    runWarmUp();
     $('loading').hidden=true;openMenu(false);requestAnimationFrame(t=>{last=t;frame(t);});};
   stepB();
 })();
