@@ -219,7 +219,7 @@ Rules for a piece:
 | 8 | Living world: boats, ferries, whales, birds; Traffic & wildlife On / Off | a world that is not empty | in progress |
 | 9 | Career: discover cabins, jobs, money, fuel caches | a reason to keep flying | |
 | 10 | Integration: jobs with load, fuel, weather and wind modifiers; balance | features that feed each other | |
-| 12 | Rewind 30 s after a crash (1.6) | train a failed landing again at once | in progress |
+| 12 | Rewind 30 s after a crash (1.6) | train a failed landing again at once | on main |
 | 11 | Final review: correctness, code quality, play-through on phone and desktop sizes | | |
 
 Small fixes made between pieces (closable banner, tilt centring, control switch on resume,
