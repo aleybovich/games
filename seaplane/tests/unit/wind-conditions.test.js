@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CALM_BELOW_KT, LEVEL_BANDS, LEVEL_CHALLENGING, LEVEL_EASY } from '../../js/features/wind/config.js';
+import { CALM_BELOW_KT, LEVEL_BANDS, LEVEL_REAL, LEVEL_EASY } from '../../js/features/wind/config.js';
 import {
   calmConditions, forecastOf, normalizeDeg, overrideConditions, pickBand, rollConditions, seededRandom,
 } from '../../js/features/wind/conditions-model.js';
@@ -27,7 +27,7 @@ test('the weights of every level add up to one and the bands do not overlap', ()
 });
 
 test('pickBand follows the weights and never falls off the end', () => {
-  const bands = LEVEL_BANDS[LEVEL_CHALLENGING];
+  const bands = LEVEL_BANDS[LEVEL_REAL];
   assert.equal(pickBand(bands, 0).name, 'calm');
   assert.equal(pickBand(bands, 0.19).name, 'calm');
   assert.equal(pickBand(bands, 0.21).name, 'light');
@@ -37,9 +37,9 @@ test('pickBand follows the weights and never falls off the end', () => {
 });
 
 test('the same seed gives the same conditions, another seed gives others', () => {
-  const a = rollConditions(LEVEL_CHALLENGING, seededRandom(42));
-  const b = rollConditions(LEVEL_CHALLENGING, seededRandom(42));
-  const c = rollConditions(LEVEL_CHALLENGING, seededRandom(43));
+  const a = rollConditions(LEVEL_REAL, seededRandom(42));
+  const b = rollConditions(LEVEL_REAL, seededRandom(42));
+  const c = rollConditions(LEVEL_REAL, seededRandom(43));
   assert.deepEqual(a, b);
   assert.notDeepEqual(a, c);
 });
@@ -54,9 +54,9 @@ test('Easy is light and steady: 0 to 8 kt with small gusts and small shifts', ()
   }
 });
 
-test('Challenging is a wider range: calm, light, moderate and strong days all occur with the stated odds', () => {
-  const flights = rollMany(LEVEL_CHALLENGING, 2);
-  for (const band of LEVEL_BANDS[LEVEL_CHALLENGING]) {
+test('Real is a wider range: calm, light, moderate and strong days all occur with the stated odds', () => {
+  const flights = rollMany(LEVEL_REAL, 2);
+  for (const band of LEVEL_BANDS[LEVEL_REAL]) {
     const seen = share(flights, flight => flight.band === band.name);
     assert.ok(Math.abs(seen - band.weight) < 0.03, `${band.name}: ${seen} of flights, configured ${band.weight}`);
   }
@@ -72,8 +72,8 @@ test('Challenging is a wider range: calm, light, moderate and strong days all oc
   assert.ok(Math.max(...gusts) > 25 && Math.max(...gusts) <= 30, `strongest gust ${Math.max(...gusts)} kt`);
 });
 
-test('in Challenging stronger days are gustier and shift more', () => {
-  const flights = rollMany(LEVEL_CHALLENGING, 3);
+test('in Real stronger days are gustier and shift more', () => {
+  const flights = rollMany(LEVEL_REAL, 3);
   const mean = (list, pick) => list.reduce((sum, item) => sum + pick(item), 0) / list.length;
   const light = flights.filter(flight => flight.band === 'light');
   const strong = flights.filter(flight => flight.band === 'strong');
@@ -85,7 +85,7 @@ test('in Challenging stronger days are gustier and shift more', () => {
 });
 
 test('directions cover the whole compass', () => {
-  const flights = rollMany(LEVEL_CHALLENGING, 4);
+  const flights = rollMany(LEVEL_REAL, 4);
   for (let quadrant = 0; quadrant < 4; quadrant++) {
     const seen = share(flights, flight => Math.floor(flight.fromDeg / 90) === quadrant);
     assert.ok(Math.abs(seen - 0.25) < 0.04, `quadrant ${quadrant}: ${seen}`);

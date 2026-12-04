@@ -7,10 +7,10 @@ and progress that carries over. This file is the brief every contributor works f
 ## 1. What we are building
 
 ### 1.1 Wind and water reading
-- Menu setting **Wind: Off / Easy / Challenging** (persisted).
+- Menu setting **Wind: Off / Easy / Real** (persisted).
   - **Off**: exactly today's behaviour. Still air, today's swell.
   - **Easy**: light and steady. Roughly 0–8 kt, gentle gusts, slow shifts, mild terrain effects.
-  - **Challenging**: a *wider range*, not "always strong". Any flight can be dead calm
+  - **Real**: the *wider, realistic range*, not "always strong". Any flight can be dead calm
     (glassy water), a moderate breeze, or a gusty 20–25 kt day with real shear behind ridges.
     Conditions are rolled per flight and drift over time.
 - Wind field: base wind + gusts + terrain effects (shelter in the lee of high ground,
@@ -21,7 +21,7 @@ and progress that carries over. This file is the brief every contributor works f
   The pilot can read wind direction and strength from the water.
 - **Glassy water**: in a dead calm the surface is a mirror and height is hard to judge.
 - Aids: windsock at docks, smoke drift, a HUD wind readout (always on in Easy, coarse or
-  delayed in Challenging so reading the water matters).
+  delayed in Real so reading the water matters).
 
 ### 1.2 Cabin network and career
 - Shoreline cabins become persistent places with names. Land and taxi up to one to
@@ -140,7 +140,7 @@ Callers must handle `null`.
 
 | Service | Owner | Interface |
 |---|---|---|
-| `wind` | wind | `level()` → `'off'|'easy'|'challenging'`; `roll(rand)` new conditions for a flight; `override({ speedKt, fromDeg, gustKt })` and `clearOverride()` for missions (ignored when level is off); `report()` → `{ speedKt, fromDeg, gustKt, calm }`; `forecast()` → what the pilot was told; `sampleAt(pos, out)`. Details: ARCHITECTURE 4.12 |
+| `wind` | wind | `level()` → `'off'|'easy'|'real'`; `roll(rand)` new conditions for a flight; `override({ speedKt, fromDeg, gustKt })` and `clearOverride()` for missions (ignored when level is off); `report()` → `{ speedKt, fromDeg, gustKt, calm }`; `forecast()` → what the pilot was told; `sampleAt(pos, out)`. Details: ARCHITECTURE 4.12 |
 | `atmosphere` | atmosphere | `time()` hours 0–24; `setTime(h)`; `setRate(gameHoursPerRealHour)`; `weather()`; `setWeather('clear'|'haze'|'overcast'|'fog')`; `daylight()` 0..1; `minutesToDark()`; `override({ time, weather, rate })`, `clearOverride()` |
 | `aircraft` | aircraft-systems | `load({ kg, label })`, `unload()` → what was aboard; `payload()`; `fuel()` → `{ kg, capacityKg, enduranceMin }`; `refuel(kg)`; `failEngine()`, `restoreEngine()`; `takeoffRun()` → metres estimate for current weight and wind |
 | `flightlog` | flightlog | `entries()`; `totals()`; `lastLanding()` → grade info. Listens to core events, grades every landing, emits `landing:graded` |
@@ -186,7 +186,7 @@ Rules for a piece:
 | # | Piece | Gives the player | Status |
 |---|---|---|---|
 | 0 | Foundation: split into files, public API, test harness, offline lists | nothing visible; same game, tabbed menu | done |
-| 1 | Wind core: Off / Easy / Challenging, gusts, terrain effects, swell, HUD read-out, windsock | wind to fly in | next |
+| 1 | Wind core: Off / Easy / Real, gusts, terrain effects, swell, HUD read-out, windsock | wind to fly in | next |
 | 2 | Cabins: placement that finds usable shores, cabin on a slope, map marks | cabins in the world | started |
 | 3 | Aircraft systems and logbook: payload, fuel, engine failure, take-off read-out, landing grades | weight and fuel matter; every landing graded | started |
 | 4 | Rendering groundwork: sun, sky, fog and sea surface adjustable at run time | nothing visible yet | started |

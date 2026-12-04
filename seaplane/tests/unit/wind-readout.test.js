@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LEVEL_CHALLENGING, LEVEL_EASY } from '../../js/features/wind/config.js';
+import { LEVEL_REAL, LEVEL_EASY } from '../../js/features/wind/config.js';
 import {
   arrowRotationDeg, briefing, compassName, forecastText, liveText, windFromVector,
 } from '../../js/features/wind/readout-model.js';
@@ -41,24 +41,24 @@ test('the arrow shows where the air goes, seen from the cockpit', () => {
   assert.equal(arrowRotationDeg(1, 182, 5), 0, 'never 360');
 });
 
-test('the start-of-flight message: exact in Easy, a forecast in Challenging', () => {
+test('the start-of-flight message: exact in Easy, a forecast in Real', () => {
   const report = { calm: false, fromDeg: 270, speedKt: 6.2, gustKt: 7 };
   const forecast = { calm: false, fromDeg: 270, minKt: 5, maxKt: 10, gustKt: null };
   assert.deepEqual(briefing(LEVEL_EASY, forecast, report), {
     title: 'Wind W 6 kt', text: 'Light and steady. Take off and land into the wind.', kind: 'info',
   });
-  const light = briefing(LEVEL_CHALLENGING, forecast, report);
+  const light = briefing(LEVEL_REAL, forecast, report);
   assert.equal(light.title, 'Wind W 5–10 kt');
   assert.equal(light.kind, 'info');
   assert.ok(!light.text.includes('Gusts'));
 });
 
 test('the message warns on a strong day, mentions gusts, and says so when it is calm', () => {
-  const strong = briefing(LEVEL_CHALLENGING, { calm: false, fromDeg: 45, minKt: 15, maxKt: 20, gustKt: 25 }, null);
+  const strong = briefing(LEVEL_REAL, { calm: false, fromDeg: 45, minKt: 15, maxKt: 20, gustKt: 25 }, null);
   assert.equal(strong.title, 'Wind NE 15–20 kt');
   assert.equal(strong.kind, 'warn');
   assert.ok(strong.text.startsWith('Gusts to 25 kt.'));
-  const calm = briefing(LEVEL_CHALLENGING, { calm: true, fromDeg: 0, minKt: 0, maxKt: 5, gustKt: null }, null);
+  const calm = briefing(LEVEL_REAL, { calm: true, fromDeg: 0, minKt: 0, maxKt: 5, gustKt: null }, null);
   assert.equal(calm.title, 'Wind calm');
   assert.ok(calm.text.includes('Glassy'));
   assert.equal(briefing(LEVEL_EASY, null, { calm: true, fromDeg: 0, speedKt: 1, gustKt: 1 }).title, 'Wind calm');

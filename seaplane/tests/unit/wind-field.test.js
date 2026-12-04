@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { KT_PER_MS, LEVEL_CHALLENGING, LEVEL_EASY } from '../../js/features/wind/config.js';
+import { KT_PER_MS, LEVEL_REAL, LEVEL_EASY } from '../../js/features/wind/config.js';
 import { calmConditions, overrideConditions, rollConditions, seededRandom } from '../../js/features/wind/conditions-model.js';
 import { createWindField } from '../../js/features/wind/wind-field-model.js';
 
@@ -43,14 +43,14 @@ test('a steady wind from the west blows toward +x, from the north toward +z', ()
 });
 
 test('sample writes into out, returns it and allocates nothing else', () => {
-  const field = fieldWith(rollConditions(LEVEL_CHALLENGING, seededRandom(5)));
+  const field = fieldWith(rollConditions(LEVEL_REAL, seededRandom(5)));
   const out = { x: 0, y: 0, z: 0 };
   assert.equal(field.sample(1, 2, 3, 4, out), out);
   assert.deepEqual(Object.keys(out), ['x', 'y', 'z']);
 });
 
 test('the same conditions give the same wind; it is a function of place and time only', () => {
-  const conditions = rollConditions(LEVEL_CHALLENGING, seededRandom(77));
+  const conditions = rollConditions(LEVEL_REAL, seededRandom(77));
   const a = fieldWith(conditions);
   const b = fieldWith(conditions);
   const outA = { x: 0, y: 0, z: 0 };
@@ -87,7 +87,7 @@ test('gusts swing the direction a little, more on a gustier day', () => {
 });
 
 test('the wind never changes abruptly from one physics step to the next', () => {
-  const field = fieldWith(rollConditions(LEVEL_CHALLENGING, seededRandom(8)));
+  const field = fieldWith(rollConditions(LEVEL_REAL, seededRandom(8)));
   const out = { x: 0, y: 0, z: 0 };
   let previous = { ...field.sample(0, 0, 0, 0, out) };
   let largest = 0;

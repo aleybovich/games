@@ -7,12 +7,12 @@ export const KT_PER_MS = 1.944;
 /* ---- the setting ---- */
 export const LEVEL_OFF = 'off';
 export const LEVEL_EASY = 'easy';
-export const LEVEL_CHALLENGING = 'challenging';
+export const LEVEL_REAL = 'real';
 export const DEFAULT_LEVEL = LEVEL_OFF;
 export const LEVEL_OPTIONS = [
   { value: LEVEL_OFF, label: 'Off' },
   { value: LEVEL_EASY, label: 'Easy' },
-  { value: LEVEL_CHALLENGING, label: 'Challenging' },
+  { value: LEVEL_REAL, label: 'Real' },
 ];
 
 /** Below this mean speed the air counts as calm (glassy water, "Calm" in the read-out). */
@@ -29,9 +29,9 @@ export const LEVEL_BANDS = {
   [LEVEL_EASY]: [
     { name: 'light', weight: 1, minKt: 1, maxKt: 8, gustFractionMin: 0.08, gustFractionMax: 0.18, shiftDeg: 8, speedDriftFraction: 0.1 },
   ],
-  // "Challenging" is a wider range, not "always strong": one flight in five is a dead calm,
+  // "Real" is the full, realistic range, not "always strong": one flight in five is a dead calm,
   // one in four a strong, gusty day.
-  [LEVEL_CHALLENGING]: [
+  [LEVEL_REAL]: [
     { name: 'calm', weight: 0.2, minKt: 0, maxKt: 1.5, gustFractionMin: 0, gustFractionMax: 0, shiftDeg: 0, speedDriftFraction: 0 },
     { name: 'light', weight: 0.25, minKt: 4, maxKt: 9, gustFractionMin: 0.12, gustFractionMax: 0.25, shiftDeg: 12, speedDriftFraction: 0.15 },
     { name: 'moderate', weight: 0.3, minKt: 10, maxKt: 16, gustFractionMin: 0.18, gustFractionMax: 0.3, shiftDeg: 18, speedDriftFraction: 0.15 },
@@ -43,7 +43,7 @@ export const LEVEL_BANDS = {
 export const LEVEL_TERRAIN_SCALE = {
   [LEVEL_OFF]: 0,
   [LEVEL_EASY]: 0.4,
-  [LEVEL_CHALLENGING]: 1,
+  [LEVEL_REAL]: 1,
 };
 
 /* ---- slow drift of the mean wind during a flight ---- */
@@ -62,7 +62,7 @@ export const GUST = {
   maxOverrideFraction: 1, // an override may ask for gusts up to this fraction of the mean
 };
 
-/* ---- the forecast a pilot is given in Challenging ---- */
+/* ---- the forecast a pilot is given in Real ---- */
 export const FORECAST = {
   speedStepKt: 5, // speeds are given as a band this wide: "10-15 kt"
   compassPoints: 8, // directions are given to the nearest of this many points: N, NE, E ...

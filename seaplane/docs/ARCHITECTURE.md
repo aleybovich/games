@@ -318,7 +318,7 @@ It is deterministic: the same script gives the same trajectory bit for bit.
 Provided by `js/features/wind/` (may be `null` if that feature failed to load).
 
 ```
-level()                      -> 'off' | 'easy' | 'challenging' (the Wind setting, store key `set.wind`)
+level()                      -> 'off' | 'easy' | 'real' (the Wind setting, store key `set.wind`)
 roll(rand)                   new conditions for this flight; rand() in 0..1, default Math.random. -> report()
 override({ speedKt, fromDeg, gustKt })   fix the wind (fromDeg: where it comes from; gustKt defaults to speedKt,
                              a steady wind). No drift. Lasts until clearOverride() or the end of the task.
@@ -431,7 +431,7 @@ export function install(sim) {
   const field = createWindField();
   const level = sim.ui.addSetting({
     id: 'wind', label: 'Wind', default: 'off',
-    options: [{ value: 'off', label: 'Off' }, { value: 'easy', label: 'Easy' }, { value: 'hard', label: 'Challenging' }],
+    options: [{ value: 'off', label: 'Off' }, { value: 'easy', label: 'Easy' }, { value: 'real', label: 'Real' }],
     onChange: value => field.setLevel(value),
   });
   field.setLevel(level.get());

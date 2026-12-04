@@ -1,6 +1,6 @@
 // Words and angles for the wind read-outs: the HUD chip and the start-of-flight message.
 // Pure: no DOM, no sim.
-import { BRIEFING, KT_PER_MS, LEVEL_CHALLENGING } from './config.js';
+import { BRIEFING, KT_PER_MS, LEVEL_REAL } from './config.js';
 import { normalizeDeg } from './conditions-model.js';
 
 const COMPASS_NAMES = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
@@ -26,7 +26,7 @@ export function windFromVector(x, z, out) {
   return out;
 }
 
-/** 'W 10–15 kt', or 'Calm': the forecast as given in Challenging. */
+/** 'W 10–15 kt', or 'Calm': the forecast as given in Real. */
 export function forecastText(forecast) {
   if (forecast.calm) return 'Calm';
   return `${compassName(forecast.fromDeg)} ${forecast.minKt}${RANGE_DASH}${forecast.maxKt} kt`;
@@ -48,7 +48,7 @@ export function arrowRotationDeg(fromDeg, headingDeg, stepDeg) {
   return normalizeDeg(Math.round(relative / stepDeg) * stepDeg);
 }
 
-function challengingBriefing(forecast) {
+function realBriefing(forecast) {
   if (forecast.calm) {
     return { title: 'Wind calm', text: 'Glassy water: height is hard to judge.', kind: 'info' };
   }
@@ -68,8 +68,8 @@ function easyBriefing(report) {
 
 /**
  * The message at the start of a flight: { title, text, kind } for sim.ui.banner.
- * Challenging gets the forecast, Easy the wind as it is.
+ * Real gets the forecast, Easy the wind as it is.
  */
 export function briefing(level, forecast, report) {
-  return level === LEVEL_CHALLENGING ? challengingBriefing(forecast) : easyBriefing(report);
+  return level === LEVEL_REAL ? realBriefing(forecast) : easyBriefing(report);
 }

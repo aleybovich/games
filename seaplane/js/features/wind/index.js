@@ -1,7 +1,7 @@
 // Wind (PLAN 1.1): the Wind setting, the wind field behind sim.env.wind, the HUD read-out and
 // the 'wind' service. Wiring only: the logic is in the *-model.js files, the DOM in *-view.js.
 import {
-  BRIEFING, CALM_BELOW_KT, DEFAULT_LEVEL, LEVEL_CHALLENGING, LEVEL_OFF, LEVEL_OPTIONS, LEVEL_TERRAIN_SCALE, READOUT,
+  BRIEFING, CALM_BELOW_KT, DEFAULT_LEVEL, LEVEL_REAL, LEVEL_OFF, LEVEL_OPTIONS, LEVEL_TERRAIN_SCALE, READOUT,
 } from './config.js';
 import { calmConditions, forecastOf, overrideConditions, rollConditions, seededRandom } from './conditions-model.js';
 import { createTerrainEffects, createTerrainTracker } from './terrain-model.js';
@@ -154,7 +154,7 @@ export function install(sim) {
     state.readoutInS -= dt;
     if (state.readoutInS > 0) return;
     state.readoutInS = READOUT.refreshS;
-    if (level() === LEVEL_CHALLENGING) showForecast();
+    if (level() === LEVEL_REAL) showForecast();
     else showLiveWind();
   }
 
@@ -189,7 +189,7 @@ export function install(sim) {
   sim.on('frame', updateReadout);
 
   sim.provide('wind', {
-    /** 'off' | 'easy' | 'challenging' */
+    /** 'off' | 'easy' | 'real' */
     level,
     /** New conditions for this flight; rand() in 0..1 (default Math.random). Returns report(). */
     roll,

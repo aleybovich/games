@@ -64,7 +64,7 @@ test('Off is the default: still air, the core sampler untouched, no read-out', a
       coreSampler: sim.env.wind === window.SeaplaneApi.calmWind,
     };
   });
-  assert.deepEqual(found.labels, ['Off', 'Easy', 'Challenging']);
+  assert.deepEqual(found.labels, ['Off', 'Easy', 'Real']);
   assert.deepEqual(found.pressed, ['true', 'false', 'false']);
   assert.equal(found.level, 'off');
   assert.equal(found.coreSampler, true);
@@ -123,8 +123,8 @@ test('the conditions of a flight repeat for a seed and differ between seeds', as
   assert.notDeepEqual(first, other);
 });
 
-test('Challenging: a wider range across flights, and the HUD shows only the forecast', async () => {
-  assert.equal(await game.evaluate(clickWindLevel, 'Challenging'), 'challenging');
+test('Real: a wider range across flights, and the HUD shows only the forecast', async () => {
+  assert.equal(await game.evaluate(clickWindLevel, 'Real'), 'real');
   const flights = await game.evaluate(async () => {
     const sim = window.SeaplaneSim;
     const seen = [];
@@ -156,7 +156,7 @@ test('Challenging: a wider range across flights, and the HUD shows only the fore
   assert.ok(flights.some(flight => flight.chip === 'Calm'));
 });
 
-test('Challenging: on a strong day the aircraft feels gusts and lulls within the range of the day', async () => {
+test('Real: on a strong day the aircraft feels gusts and lulls within the range of the day', async () => {
   await game.startTask('free', { seed: 1 });
   await game.evaluate(() => window.SeaplaneSim.service('wind').override({ speedKt: 20, fromDeg: 0, gustKt: 26 }));
   const felt = await game.evaluate(feelWind, 120);
@@ -175,8 +175,8 @@ test('the setting survives a reload', async () => {
       .map(button => button.getAttribute('aria-pressed')),
     windBeforeTheFirstFlight: window.SeaplaneSim.service('wind').report(),
   }));
-  assert.equal(found.level, 'challenging');
-  assert.equal(found.stored, '"challenging"');
+  assert.equal(found.level, 'real');
+  assert.equal(found.stored, '"real"');
   assert.deepEqual(found.pressed, ['false', 'false', 'true']);
   assert.equal(found.windBeforeTheFirstFlight.speedKt, 0, 'the air is still behind the menu until a flight starts');
 });
@@ -277,7 +277,7 @@ function surveyTerrainEffects() {
 }
 
 test('terrain: calm water in the lee of land, full wind on open water, lift and sink around the ridges', async () => {
-  assert.equal(await game.evaluate(clickWindLevel, 'Challenging'), 'challenging');
+  assert.equal(await game.evaluate(clickWindLevel, 'Real'), 'real');
   await game.startTask('free', { seed: 1 });
   const survey = await game.evaluate(surveyTerrainEffects);
   assert.ok(survey.lee, 'there is sheltered water somewhere');

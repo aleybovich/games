@@ -47,7 +47,7 @@ function between(min, max, r) {
 }
 
 /**
- * New conditions for a flight at `level` ('easy' | 'challenging'; anything else is still air).
+ * New conditions for a flight at `level` ('easy' | 'real'; anything else is still air).
  * rand() must return numbers in 0..1; the same series gives the same conditions.
  */
 export function rollConditions(level, rand) {
