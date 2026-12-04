@@ -3,7 +3,7 @@
 // the body is on its arc through the surface (whale-model.js); the water hides what is under
 // it. At the end of a fluke-up dive the tail rises clear and the flukes lift. Each roll starts
 // with a blow: a soft plume of spray that rises and drifts away.
-import { BLOW_S, HUMPBACK, ORCA } from './config.js';
+import { BLOW_S, HUMPBACK, ORCA, RENDER_ORDER } from './config.js';
 import { addBox, addFin, addLoft, addQuad, addTriangle, buildGeometry, createKit, createPaintMaterial, linearColor } from './geometry-kit.js';
 import { blowholePosition } from './whale-model.js';
 
@@ -171,6 +171,7 @@ export function createWhaleViews(options) {
     });
     const blow = new THREE.Sprite(blowMaterial);
     blow.name = 'wildlife:blow';
+    blow.renderOrder = RENDER_ORDER.glow;
     blow.visible = false;
     return { group, flukePivot, blow };
   }

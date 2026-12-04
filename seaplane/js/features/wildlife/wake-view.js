@@ -3,7 +3,7 @@
 // propeller wash down the middle, so it reads as the V of a wake from the air. Near the aircraft it follows the swell vertex by
 // vertex; farther out it lies just above the highest crest. One mesh per moving vessel.
 import {
-  SWELL_CREST_M, WAKE, WAKE_DRAW_RADIUS_M, WAKE_LIFT_M, WAKE_LOOK, WAKE_WAVE_RADIUS_M,
+  RENDER_ORDER, SWELL_CREST_M, WAKE, WAKE_DRAW_RADIUS_M, WAKE_LIFT_M, WAKE_LOOK, WAKE_WAVE_RADIUS_M,
 } from './config.js';
 import { trailSlot } from './wake-model.js';
 import { linearColor } from './geometry-kit.js';
@@ -49,7 +49,7 @@ function createRibbon(rows, material, foam) {
   geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1);
   const mesh = new THREE.Mesh(geometry, material);
   mesh.frustumCulled = false;
-  mesh.renderOrder = 1;
+  mesh.renderOrder = RENDER_ORDER.wake;
   mesh.name = 'wildlife:wake';
   return { mesh, positions, colors, rows };
 }

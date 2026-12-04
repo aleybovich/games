@@ -1,7 +1,7 @@
 // Living world (PLAN 1.5): fishing boats, ferries, whales and birds around the aircraft.
 // Wiring only: the setting, the world model (world-model.js and the models it uses), one view
 // per kind, the nav-map layer and the 'wildlife' service.
-import { CRASH_REASONS, RESET_CLEAR_RADIUS_M, SETTING } from './config.js';
+import { CRASH_REASONS, GULL_CRY, HORN, RESET_CLEAR_RADIUS_M, SETTING } from './config.js';
 import {
   clearAround, clearManual, createLivingWorld, findCollision, removeManual, setWorldEnabled, spawnManual, updateWorld,
 } from './world-model.js';
@@ -14,9 +14,12 @@ import { createWhaleViews } from './whale-view.js';
 import { birdCapacity, createBirdViews } from './bird-view.js';
 import { createWakeViews } from './wake-view.js';
 import { createMapLayer } from './map-view.js';
+import { createSounds } from './sound-view.js';
 
 /** The Graphics setting's value for Fast. */
 const GRAPHICS_FAST = 'low';
+/** The Sound setting's value for On. */
+const SOUND_ON = true;
 /** The mode in which the aircraft is being flown (sim.mode()). */
 const MODE_FLY = 'fly';
 
@@ -37,6 +40,9 @@ export function install(sim) {
   };
   const wakes = createWakeViews({ world: sim.world, env: sim.env, capacity: world.caps.wakeSamples });
   const aircraft = { x: 0, y: 0, z: 0, q: null };
+  const sounds = createSounds({ soundOn: () => sim.ui.getSetting('sound') === SOUND_ON });
+  /** When each ferry last sounded its horn (world clock seconds), by id. */
+  const hornedAtS = new Map();
 
   const setting = sim.ui.addSetting({
     id: SETTING.id,
@@ -67,9 +73,34 @@ export function install(sim) {
   }
 
   function onDespawn(entity) {
+    hornedAtS.delete(entity.id);
     const view = views[entity.kind];
     if (view) view.remove(entity);
     if (hasWake(entity)) wakes.remove(entity);
+  }
+
+  /* ---- sounds ---- */
+
+  // a ferry stopping for the aircraft sounds its horn, but not again for a while
+  function onGiveWay(ferry) {
+    const last = hornedAtS.get(ferry.id);
+    if (last !== undefined && world.clockS - last < HORN.minIntervalS) return;
+    hornedAtS.set(ferry.id, world.clockS);
+    sounds.horn(ferry.distanceM);
+  }
+
+  function gullNotes() {
+    return GULL_CRY.notesMin + Math.floor(Math.random() * (GULL_CRY.notesMax - GULL_CRY.notesMin + 1));
+  }
+
+  // gulls close by now and then call
+  function maybeCry(dt) {
+    const flocks = world.lists.flock;
+    for (let i = 0; i < flocks.length; i++) {
+      const flock = flocks[i];
+      if (flock.species !== 'gull' || flock.distanceM > GULL_CRY.rangeM) continue;
+      if (Math.random() < GULL_CRY.chancePerS * dt) sounds.cry(flock.distanceM, gullNotes());
+    }
   }
 
   /* ---- every frame ---- */
@@ -100,6 +131,7 @@ export function install(sim) {
     views.flock.update(world.clockS);
     wakes.update(world.clockS, aircraft.x, aircraft.z);
     lights.update(sim.env.sky.daylight);
+    if (sim.mode() === MODE_FLY) maybeCry(dt);
   }
 
   function onReset(event) {
@@ -117,6 +149,7 @@ export function install(sim) {
 
   world.listeners.spawn = onSpawn;
   world.listeners.despawn = onDespawn;
+  world.listeners.giveWay = onGiveWay;
   applySetting();
   sim.on('frame', onFrame);
   sim.on('reset', onReset);

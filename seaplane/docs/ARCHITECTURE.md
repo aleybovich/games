@@ -480,6 +480,9 @@ remove(id)  clearSpawned()   take hand-placed things away again
   boxes (hull to the gunwale, wheelhouse, mast) placed as its model draws them, a ferry one box
   up to its bridge, a whale the middle of its body up to its back. So a wing can pass over a
   boat's stern but not its wheelhouse. Birds cannot be hit. Checked once per frame in mode 'fly'.
+- **Sounds** (`sound-view.js`, its own small WebAudio graph): a ferry sounds its horn when it
+  stops for the aircraft (at most every 14 s), and gulls within 160 m now and then call. Nothing
+  is made or heard while the Sound setting is Off.
 - Every model in the scene carries `userData.entityId` (the id the service reports).
 - Constants (radii, caps, densities, sizes, speeds) are in `js/features/wildlife/config.js`.
 

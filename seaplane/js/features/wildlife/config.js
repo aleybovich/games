@@ -359,6 +359,12 @@ export const SWELL_CREST_M = 0.62;
 export const WHALE_DRAW_RADIUS_M = 2800;
 
 /** Navigation lights: colours (linear), glow size, and how bright they are in full daylight (1 at night). */
+/**
+ * Draw order of see-through things. The sea is drawn at renderOrder 1 after everything solid,
+ * so anything see-through over it must come later, or the sea paints over it.
+ */
+export const RENDER_ORDER = { wake: 2, glow: 3 };
+
 export const NAV_LIGHTS = { redHex: 0xff2a1a, greenHex: 0x2aff5a, whiteHex: 0xfff4e0, sizeM: 2.4, dayOpacity: 0.35 };
 
 /* ---------------------------------- sound ------------------------------- */
@@ -372,4 +378,18 @@ export const HORN = {
   lowHz: 138,
   highHz: 174,
   gain: 0.16,
+};
+
+/** Gulls near the aircraft now and then cry: a few short falling calls. */
+export const GULL_CRY = {
+  rangeM: 160,
+  /** Chance per second that a flock in range calls. */
+  chancePerS: 0.12,
+  startHz: 2300,
+  endHz: 1350,
+  noteS: 0.2,
+  gapS: 0.07,
+  notesMin: 2,
+  notesMax: 4,
+  gain: 0.05,
 };

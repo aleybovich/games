@@ -157,7 +157,7 @@ export function createBirdViews(options) {
   function remove(flock) {
     shown.delete(flock);
     // with nothing left (the setting turned Off), no further update clears the last frame's birds
-    if (shown.size === 0) for (const mesh of meshes) mesh.count = 0;
+    if (shown.size === 0) meshes.forEach(mesh => (mesh.count = 0));
   }
 
   function poseOf(flock, i, clockS) {
@@ -182,17 +182,21 @@ export function createBirdViews(options) {
     mesh.count++;
   }
 
-  function drawFlock(flock, clockS) {
+  // the clock of the frame being drawn, so drawFlock can be handed to forEach as it is
+  let drawClockS = 0;
+
+  function drawFlock(flock) {
     if (!flock.active) return;
-    for (let i = 0; i < flock.count; i++) drawBird(flock, i, clockS);
+    for (let i = 0; i < flock.count; i++) drawBird(flock, i, drawClockS);
   }
 
   function update(clockS) {
-    for (const mesh of meshes) mesh.count = 0;
-    for (const flock of shown) drawFlock(flock, clockS);
-    for (const mesh of meshes) {
-      mesh.instanceMatrix.needsUpdate = true;
-      mesh.instanceColor.needsUpdate = true;
+    drawClockS = clockS;
+    for (let i = 0; i < meshes.length; i++) meshes[i].count = 0;
+    shown.forEach(drawFlock);
+    for (let i = 0; i < meshes.length; i++) {
+      meshes[i].instanceMatrix.needsUpdate = true;
+      meshes[i].instanceColor.needsUpdate = true;
     }
   }
 

@@ -1,6 +1,6 @@
 // Navigation lights: a soft glow sprite per light, in shared materials whose brightness follows
 // the daylight (faint by day, bright at dusk), the way the aircraft's own lights are drawn.
-import { NAV_LIGHTS } from './config.js';
+import { NAV_LIGHTS, RENDER_ORDER } from './config.js';
 
 const THREE = globalThis.THREE;
 const GLOW_TEXTURE_PX = 64;
@@ -59,6 +59,7 @@ export function addNavLight(parent, material, x, y, z) {
   const sprite = new THREE.Sprite(material);
   sprite.position.set(x, y, z);
   sprite.scale.setScalar(NAV_LIGHTS.sizeM);
+  sprite.renderOrder = RENDER_ORDER.glow;
   parent.add(sprite);
   return sprite;
 }

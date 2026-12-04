@@ -214,7 +214,8 @@ function entityZ(entity) {
 }
 
 function retireFarEntities(world, aircraft) {
-  for (const kind of KINDS) {
+  for (let k = 0; k < KINDS.length; k++) {
+    const kind = KINDS[k];
     const list = world.lists[kind];
     for (let i = list.length - 1; i >= 0; i--) {
       const entity = list[i];

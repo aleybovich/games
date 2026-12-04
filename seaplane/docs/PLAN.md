@@ -208,7 +208,7 @@ Rules for a piece:
 | 5 | Wind on the water: streaks, whitecaps, calm lee, glassy water | read the wind from the water | |
 | 6 | Weather and time of day: moving sun, dusk, fog banks, overcast, cabin lights | atmosphere and a clock | |
 | 7 | Missions: sightseeing, search and rescue, dead-stick, short lake | four new missions | started |
-| 8 | Living world: boats, ferries, whales, birds | a world that is not empty | started |
+| 8 | Living world: boats, ferries, whales, birds | a world that is not empty | done |
 | 9 | Career: discover cabins, jobs, money, fuel caches | a reason to keep flying | |
 | 10 | Integration: jobs with load, fuel, weather and wind modifiers; balance | features that feed each other | |
 | 11 | Final review: correctness, code quality, play-through on phone and desktop sizes | | |
