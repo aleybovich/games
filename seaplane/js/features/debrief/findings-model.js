@@ -1,9 +1,10 @@
 // The things that can be wrong in the seconds before a crash, each measured against what is safe.
-// A finding is { id, weight, text, safe, tip }: weight 0..2 says how far past the safe value it went
-// (1: as bad as the flight log's worst), text is the measured value, safe what it should have been,
-// tip one practical thing to do. Every function takes the facts (facts-model.js) and returns a
+// A finding is { id, weight, text, also, safe, tip }: weight 0..2 says how far past the safe value it went
+// (1: as bad as the flight log's worst), text is the measured value, also the figures that go with it
+// (speed, angle, sink: "at 84 kt, nose 1° up"), safe what it should have been, tip one practical correction. Every function takes the facts (facts-model.js) and returns a
 // finding or null when that thing was fine. Pure: no DOM, no THREE, no sim.
 import {
+  APPROACH_POWER_SHARE,
   APPROACH_SINK_FPM,
   BANK_SAFE_DEG,
   BANK_SPIRAL_WORST_DEG,
@@ -12,24 +13,26 @@ import {
   COLLISION_WORST_KT,
   DESCENT_NOTABLE_FPM,
   DIVE_WORST_FPM,
-  GLIDE_SPEED_TEXT,
+  BEST_GLIDE_KT,
+  FAIR_GLIDE_RATIO,
+  FLAPS_15_BELOW_KT,
+  FLAPS_30_BELOW_KT,
+  FLARE_HEIGHT_FT,
   GROUNDING_SPEED_KT,
   GROUND_RISE_NOTABLE_M,
   LANDING_FLAPS,
-  LANDING_SPEED_KT,
   LOW_TURN_BANK_DEG,
   M_TO_FT,
   MAX_TAKEOFF_MASS_KG,
   PITCH_ADVICE,
+  PITCH_FLARE_DEG,
   PITCH_DIG_IN_DEG,
   PITCH_SAFE_MIN_DEG,
   POWER_HIGH_SHARE,
   SLOW_POWER_SHARE,
   SINK_BREAK_FPM,
   SINK_SAFE_FPM,
-  SPEED_SAFE_KT,
   SPEED_WORST_KT,
-  STALL_ADVICE_KT,
   STALL_MIN_WARNING_S,
   STEEP_APPROACH_FPM,
   STEEP_BANK_DEG,
@@ -45,10 +48,13 @@ import {
   formatFlaps,
   formatFpm,
   formatPercent,
+  formatPercentNear,
   formatPitch,
   formatSeconds,
   formatWhole,
+  formatWind,
 } from './format-model.js';
+import { approachSpeedKt, minFlyingSpeedKt, touchdownBandKt, touchdownLimitKt } from './speeds-model.js';
 
 /** How far value went past safe, as a share of the way to worst: 0 at safe, 1 at worst, at most WEIGHT.severityMax. */
 export function severity(value, safe, worst) {
@@ -65,8 +71,22 @@ function noseAtWater(pitchDeg) {
   return 'Nose level at the water';
 }
 
-function finding(id, weight, text, safe, tip) {
-  return { id, weight, text, safe, tip };
+function finding(id, weight, text, safe, tip, also) {
+  return { id, weight, text, also: also || '', safe, tip };
+}
+
+/* ---- the figures that go with a finding: "at 84 kt, nose 1° up" ---- */
+
+function noseWords(pitchDeg) {
+  return 'nose ' + formatPitch(pitchDeg).replace('nose-', '');
+}
+
+function sinkWords(sinkFpm) {
+  return 'sink ' + formatFpm(Math.max(0, sinkFpm)) + ' ft/min';
+}
+
+function atSpeed(speedKt, ...more) {
+  return ['at ' + formatWhole(speedKt) + ' kt'].concat(more.filter(Boolean)).join(', ');
 }
 
 /* ---- the touchdown ---- */
@@ -75,14 +95,17 @@ export function sinkFinding(facts) {
   if (!(facts.sinkFpm > SINK_SAFE_FPM)) return null;
   return finding('sink', severity(facts.sinkFpm, SINK_SAFE_FPM, SINK_BREAK_FPM),
     'Sink ' + formatFpm(facts.sinkFpm) + ' ft/min', 'keep it under ' + SINK_SAFE_FPM,
-    'Start the flare earlier and keep a little power on.');
+    'Come down at about ' + APPROACH_SINK_FPM + ' ft/min, then flare from ' + FLARE_HEIGHT_FT + ' ft.',
+    atSpeed(facts.speedKt, noseWords(facts.pitchDeg)));
 }
 
 export function noseLowFinding(facts) {
   if (!(facts.pitchDeg < PITCH_SAFE_MIN_DEG)) return null;
-  const tip = facts.pitchDeg < 0 ? 'Ease the stick back as the water comes up.' : 'Land on the heels of the floats.';
+  const tip = facts.pitchDeg < 0
+    ? 'Ease the stick back as the water comes up, to ' + PITCH_FLARE_DEG + '° nose-up.'
+    : 'Land on the heels of the floats: ' + PITCH_FLARE_DEG + '° nose-up.';
   return finding('nose', severity(PITCH_SAFE_MIN_DEG - facts.pitchDeg, 0, PITCH_SAFE_MIN_DEG - PITCH_DIG_IN_DEG),
-    noseAtWater(facts.pitchDeg), 'flare to ' + PITCH_ADVICE, tip);
+    noseAtWater(facts.pitchDeg), 'flare to ' + PITCH_ADVICE, tip, atSpeed(facts.speedKt, sinkWords(facts.sinkFpm)));
 }
 
 export function bankFinding(facts) {
@@ -90,21 +113,25 @@ export function bankFinding(facts) {
   if (!(bank > BANK_SAFE_DEG)) return null;
   return finding('bank', severity(bank, BANK_SAFE_DEG, BANK_WORST_DEG),
     'Bank ' + formatBank(facts.bankDeg) + ' at the water', 'wings level, under ' + BANK_SAFE_DEG + '°',
-    'Level the wings before the floats touch.');
+    'Level the wings before the floats touch.', atSpeed(facts.speedKt, sinkWords(facts.sinkFpm)));
 }
 
 export function fastFinding(facts) {
-  if (!(facts.speedKt > SPEED_SAFE_KT)) return null;
-  return finding('fast', severity(facts.speedKt, SPEED_SAFE_KT, SPEED_WORST_KT),
-    'Airspeed ' + formatWhole(facts.speedKt) + ' kt', 'land at about ' + LANDING_SPEED_KT,
-    'Power back and slow down before final.');
+  const limit = touchdownLimitKt(facts.massKg);
+  if (!(facts.speedKt > limit)) return null;
+  const band = touchdownBandKt(facts.massKg);
+  return finding('fast', severity(facts.speedKt, limit, Math.max(SPEED_WORST_KT, limit + 1)),
+    'Airspeed ' + formatWhole(facts.speedKt) + ' kt', 'land at ' + band.low + '–' + band.high + ' kt',
+    'Power back to about ' + formatPercentNear(APPROACH_POWER_SHARE) + ' and slow to ' + approachSpeedKt(facts.massKg) + ' kt before final.',
+    'with ' + formatFlaps(facts.flaps) + ', ' + noseWords(facts.pitchDeg));
 }
 
 export function steepApproachFinding(facts) {
   if (!(facts.approachSinkFpm > STEEP_APPROACH_FPM)) return null;
   return finding('steep', severity(facts.approachSinkFpm, APPROACH_SINK_FPM, 2 * STEEP_APPROACH_FPM - APPROACH_SINK_FPM),
     'Descending ' + formatFpm(facts.approachSinkFpm) + ' ft/min on final', 'about ' + APPROACH_SINK_FPM,
-    'Start down earlier, on a shallower path.');
+    'Start down earlier: about ' + APPROACH_SINK_FPM + ' ft/min at ' + approachSpeedKt(facts.massKg) + ' kt.',
+    facts.approachSpeedKt != null ? atSpeed(facts.approachSpeedKt) : '');
 }
 
 function landingFlaps(facts) {
@@ -116,14 +143,14 @@ export function flapsFinding(facts) {
   if (!(notch < LANDING_FLAPS)) return null;
   return finding('flaps', notch === 0 ? WEIGHT.flapsUp : WEIGHT.flapsHalf,
     capitalise(formatFlaps(notch)) + ' to land', 'flaps 30',
-    'Full flaps let you fly slower and sink less.');
+    'Flaps 15 below ' + FLAPS_15_BELOW_KT + ' kt, flaps 30 below ' + FLAPS_30_BELOW_KT + ' kt.');
 }
 
 export function powerFinding(facts) {
   if (!(facts.throttle > POWER_HIGH_SHARE)) return null;
   return finding('power', severity(facts.throttle, POWER_HIGH_SHARE / 2, 1),
     'Power ' + formatPercent(facts.throttle) + ' at the water', 'idle in the flare',
-    'Close the throttle as you flare.');
+    'Close the throttle as you flare, from ' + FLARE_HEIGHT_FT + ' ft.');
 }
 
 export function tailwindFinding(facts) {
@@ -131,7 +158,7 @@ export function tailwindFinding(facts) {
   if (!(tailwind >= TAILWIND_NOTABLE_KT)) return null;
   return finding('tailwind', severity(tailwind, 0, TAILWIND_WORST_KT),
     'Tailwind ' + formatWhole(tailwind) + ' kt', 'land into the wind',
-    'Check the wind read-out and turn to face it.');
+    facts.wind ? 'Land facing the wind: ' + formatWind(facts.wind) + '.' : 'Check the wind read-out and turn to face it.');
 }
 
 /* ---- in flight ---- */
@@ -144,12 +171,14 @@ export function stallFinding(facts) {
   if (!hasStalled(facts)) return null;
   const tip = 'At STALL: nose down and full power, then level off.';
   const stallKt = facts.stallSpeedKt;
+  const keep = minFlyingSpeedKt(facts.flaps, facts.massKg);
+  const also = 'with ' + [formatFlaps(facts.flaps), noseWords(facts.pitchDeg), sinkWords(facts.sinkFpm)].join(', ');
   if (facts.minSpeedKt != null && stallKt != null && facts.minSpeedKt < stallKt + 3) {
     return finding('stall', 1, 'Airspeed fell to ' + formatWhole(facts.minSpeedKt) + ' kt',
-      'stall is about ' + formatWhole(stallKt) + ' kt; keep ' + STALL_ADVICE_KT + ' or more', tip);
+      'stall is about ' + formatWhole(stallKt) + ' kt; keep ' + keep + ' or more', tip, also);
   }
   return finding('stall', 1, 'Stall warning for ' + formatSeconds(facts.stallWarningS),
-    'keep ' + STALL_ADVICE_KT + ' kt or more and turn gently', tip);
+    'keep ' + keep + ' kt or more and turn gently', tip, also);
 }
 
 /** Power left low while the airspeed ran down to the stall. */
@@ -173,13 +202,14 @@ export function steepBankFinding(facts) {
   if (!(bank > STEEP_BANK_DEG)) return null;
   return finding('steep-bank', severity(bank, LOW_TURN_BANK_DEG, BANK_SPIRAL_WORST_DEG),
     'Bank ' + formatBank(facts.maxBankDeg), 'under ' + STEEP_BANK_DEG + '°, ' + LOW_TURN_BANK_DEG + '° low down',
-    'Level the wings first, then raise the nose.');
+    'Level the wings first, then raise the nose.', atSpeed(facts.speedKt, sinkWords(facts.sinkFpm)));
 }
 
 export function diveFinding(facts) {
   return finding('dive', Math.max(0.5, severity(facts.sinkFpm, SINK_BREAK_FPM, DIVE_WORST_FPM)),
     'Sink ' + formatFpm(facts.sinkFpm) + ' ft/min, nose ' + formatPitch(facts.pitchDeg).replace('nose-', ''),
-    'level off well above the water', 'Ease the nose up early and take off power.');
+    'level off well above the water', 'Power to idle, wings level, then ease the nose up.',
+    atSpeed(facts.speedKt, Math.abs(facts.bankDeg) >= 15 ? 'bank ' + formatBank(facts.bankDeg) : ''));
 }
 
 export function lowTurnFinding(facts) {
@@ -187,7 +217,7 @@ export function lowTurnFinding(facts) {
   if (!(bank > LOW_TURN_BANK_DEG)) return null;
   return finding('low-turn', severity(bank, LOW_TURN_BANK_DEG, BANK_SPIRAL_WORST_DEG) + 0.5,
     'Bank ' + formatBank(facts.bankDeg) + ' close to the ground', 'under ' + LOW_TURN_BANK_DEG + '° low down',
-    'Turn away early, with height to spare.');
+    'Turn away early, with height to spare.', atSpeed(facts.speedKt, formatFeet(facts.aglFt) + ' ft up'));
 }
 
 /* ---- terrain ---- */
@@ -196,7 +226,7 @@ export function descentFinding(facts) {
   if (!(facts.descentFpm > DESCENT_NOTABLE_FPM)) return null;
   return finding('descent', severity(facts.descentFpm, 0, SINK_BREAK_FPM) + 0.3,
     'Descending ' + formatFpm(facts.descentFpm) + ' ft/min', 'stay ' + TERRAIN_CLEARANCE_FT + ' ft above the ground',
-    'Level off as soon as the ground comes up.');
+    'Level off as soon as the ground comes up.', atSpeed(facts.speedKt, noseWords(facts.pitchDeg)));
 }
 
 export function risingGroundFinding(facts) {
@@ -205,7 +235,8 @@ export function risingGroundFinding(facts) {
   const climb = climbFt >= 1 ? 'you climbed ' + formatFeet(climbFt) + ' ft' : 'you did not climb';
   return finding('rising', severity(facts.groundRiseM - Math.max(0, facts.climbM), 0, 100) + 0.3,
     'Ground rose ' + formatFeet(facts.groundRiseM * M_TO_FT) + ' ft in ' + TERRAIN_LOOKBACK_S + ' s; ' + climb,
-    'climb before the ridge', 'Climb earlier at full power, or turn toward the water.');
+    'climb before the ridge', 'Climb earlier at full power, or turn toward the water.',
+    atSpeed(facts.speedKt, 'power ' + formatPercent(facts.throttle)));
 }
 
 export function clearanceFinding(facts) {
@@ -220,7 +251,7 @@ export function clearanceFinding(facts) {
 export function shallowsFinding(facts) {
   return finding('shallows', Math.max(0.5, severity(facts.groundSpeedKt, GROUNDING_SPEED_KT, COLLISION_WORST_KT)),
     formatWhole(facts.groundSpeedKt) + ' kt into the shallows', 'under ' + GROUNDING_SPEED_KT + ' kt near the shore',
-    'Keep clear of the shore; taxi slowly in shallow water.');
+    'Keep clear of the shore; taxi slowly in shallow water.', 'power ' + formatPercent(facts.throttle));
 }
 
 const COLLISION_TIPS = {
@@ -233,7 +264,7 @@ export function collisionFinding(facts) {
   const where = facts.onWater ? 'on the water' : 'in the air';
   return finding('collision', Math.max(0.5, severity(facts.groundSpeedKt, GROUNDING_SPEED_KT, COLLISION_WORST_KT)),
     formatWhole(facts.groundSpeedKt) + ' kt ' + where, 'under ' + GROUNDING_SPEED_KT + ' kt near boats',
-    COLLISION_TIPS[facts.kind] || COLLISION_TIPS.boat);
+    COLLISION_TIPS[facts.kind] || COLLISION_TIPS.boat, 'power ' + formatPercent(facts.throttle));
 }
 
 /* ---- context ---- */
@@ -241,7 +272,8 @@ export function collisionFinding(facts) {
 export function engineFinding(facts) {
   if (facts.engineOn) return null;
   const text = facts.engineReason === 'fuel' ? 'Engine stopped: out of fuel' : 'Engine off';
-  return finding('engine', WEIGHT.engineOut, text, 'glide at ' + GLIDE_SPEED_TEXT, 'Pick your water early, within gliding range.');
+  return finding('engine', WEIGHT.engineOut, text, 'glide at ' + BEST_GLIDE_KT + ' kt, flaps up',
+    'Pick water within ' + Math.floor(FAIR_GLIDE_RATIO) + ' times your height, early.');
 }
 
 export function heavyFinding(facts) {

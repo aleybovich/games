@@ -58,3 +58,49 @@ export function formatPercent(share) {
 export function formatSeconds(seconds) {
   return (seconds < 10 ? Math.round(seconds * 10) / 10 : Math.round(seconds)) + ' s';
 }
+
+/** A share of full power to the nearest 5%: 0.23 -> "25%". */
+export function formatPercentNear(share) {
+  return Math.round(share * 20) * 5 + '%';
+}
+
+/** A compass direction the wind comes from, to the nearest 10°: 238 -> "240°", 2 -> "360°" (as pilots say it). */
+export function formatFromDeg(fromDeg) {
+  const tens = Math.round((((fromDeg % 360) + 360) % 360) / 10) * 10;
+  const degrees = tens === 0 ? 360 : tens;
+  return (degrees < 100 ? '0' : '') + degrees + '°';
+}
+
+/** The wind as the pilot is told it: "from 240° at 12 kt", or "calm" below 1 kt. */
+export function formatWind(wind) {
+  if (!wind || !(wind.speedKt >= 1)) return 'calm';
+  return 'from ' + formatFromDeg(wind.fromDeg) + ' at ' + Math.round(wind.speedKt) + ' kt';
+}
+
+/** Seconds before the impact as the timeline shows them, with a real minus sign: 12 -> "−12 s", 1.5 -> "−1.5 s", 0 -> "now". */
+export function formatBefore(seconds) {
+  const magnitude = Math.abs(seconds);
+  const shown = magnitude < 3 ? Math.round(magnitude * 10) / 10 : Math.round(magnitude);
+  return shown === 0 ? 'now' : '−' + shown + ' s';
+}
+
+/** A vertical speed in words: "sink 1,800 ft/min", "climbing 500 ft/min", or "level" within levelFpm. */
+export function formatVertical(vsFpm, levelFpm) {
+  if (vsFpm <= -levelFpm) return 'sink ' + formatFpm(-vsFpm) + ' ft/min';
+  if (vsFpm >= levelFpm) return 'climbing ' + formatFpm(vsFpm) + ' ft/min';
+  return 'level';
+}
+
+/** A nose attitude in short: "5° up", "3° down", "level". */
+export function formatNose(pitchDeg) {
+  const degrees = Math.round(pitchDeg);
+  if (degrees > 0) return degrees + '° up';
+  if (degrees < 0) return -degrees + '° down';
+  return 'level';
+}
+
+/** A bank in short: "13° right", "8° left", "level". */
+export function formatBankShort(bankDeg) {
+  const bank = formatBank(bankDeg);
+  return bank === 'wings level' ? 'level' : bank;
+}

@@ -1,19 +1,93 @@
-/* Styles for the crash debrief (js/features/debrief/): a box on the crash screen under the stats.
-   Reuse the variables of base.css. Compact enough that Rewind 30 s stays in view at 844x390. */
-.debrief{border:1px solid var(--line);border-left:3px solid var(--caution);border-radius:6px;background:var(--glass-strong);padding:8px 12px 9px;max-width:520px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+/* Styles for the crash debrief (js/features/debrief/): a box on the crash screen with four sections
+   (Why, At impact, What happened, Next time). Reuses the variables of base.css.
+   Layout: on a landscape screen the crash screen with a debrief becomes two columns: title, reason, stats and the
+   buttons on the left (always in view), the debrief on the right, scrolling on its own when it is too tall.
+   Narrow screens keep the column of base.css, where the notes scroll and the buttons stay below them. */
+
+/* ---- the crash screen around it ---- */
+@media (min-width:640px){
+  .result .panel:has(.debrief){
+    width:min(1120px,100%);height:100%;display:grid;align-content:start;column-gap:18px;row-gap:12px;
+    grid-template-columns:minmax(190px,250px) minmax(0,1fr);
+    grid-template-rows:auto auto auto auto 1fr;
+    grid-template-areas:"title notes" "text notes" "stats notes" "buttons notes" ". notes";
+    margin-block:0;
+  }
+  .result .panel:has(.debrief) > #r-title{grid-area:title}
+  .result .panel:has(.debrief) > #r-text{grid-area:text}
+  .result .panel:has(.debrief) > #r-stats{grid-area:stats}
+  .result .panel:has(.debrief) > .r-notes{grid-area:notes;max-height:100%;align-self:start}
+  .result .panel:has(.debrief) > .row{grid-area:buttons}
+  .result .panel:has(.debrief) > .row .go{flex:1 1 100%}
+  .result .panel:has(.debrief) > .row .btn{flex:1 1 0;min-height:38px;white-space:nowrap;padding-inline:8px}
+  .result .panel:has(.debrief) .stats{gap:10px 16px}
+}
+
+/* ---- the box ---- */
+.debrief{border:1px solid var(--line);border-left:3px solid var(--caution);border-radius:6px;background:var(--glass-strong);
+  padding:9px 12px 10px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
+  display:flex;flex-direction:column;gap:10px}
 .debrief.db-unknown{border-left-color:var(--ink-dim)}
+.db-col{display:flex;flex-direction:column;gap:10px;min-width:0}
+.db-sec[hidden]{display:none}
+@media (min-width:760px){
+  .debrief{flex-direction:row;gap:16px}
+  .db-col{flex:1 1 0}
+  .db-col:first-child{flex-grow:1.15}
+  .db-col + .db-col{border-left:1px solid var(--line);padding-left:14px}
+}
+
+/* section titles, like the instrument labels */
+.db-sh{font:600 11px/1 var(--f-num);letter-spacing:.14em;text-transform:uppercase;color:var(--ink-dim);margin-bottom:5px}
+
+/* why */
 .db-h{font:600 18px/1.15 var(--f-num);letter-spacing:.04em;text-transform:uppercase;color:var(--caution)}
 .db-unknown .db-h{color:var(--ink-dim)}
-.db-lines{list-style:none;margin:5px 0 0;padding:0;display:flex;flex-direction:column;gap:4px}
+.db-lines{list-style:none;margin:5px 0 0;padding:0;display:flex;flex-direction:column;gap:5px}
 .db-line{font:400 13px/1.3 var(--f-text);color:var(--ink-dim)}
 .db-val{font:600 15px/1.2 var(--f-num);letter-spacing:.02em;color:var(--ink);font-variant-numeric:tabular-nums}
-.db-tip{color:var(--ink)}
-.db-tip::before{content:" · ";color:var(--ink-dim)}
+.db-also{font:500 14px/1.2 var(--f-num);color:var(--ink);font-variant-numeric:tabular-nums}
+.db-tip{display:block;color:var(--ink)}
+.db-tip::before{content:"→ ";color:var(--sel)}
 
+/* at impact: mark, label, value, target */
+.db-facts{border-collapse:collapse;width:100%;font:500 14px/1.25 var(--f-num);font-variant-numeric:tabular-nums}
+.db-fact > *{padding:1px 0;vertical-align:baseline;text-align:left}
+.db-mark{width:20px;font:700 13px/1 var(--f-text);text-align:center}
+.db-fl{font-weight:500;color:var(--ink-dim);padding-right:8px;white-space:nowrap}
+.db-fv{font-weight:600;color:var(--ink);padding-right:8px;white-space:nowrap}
+.db-ft{color:var(--ink-dim)}
+.db-fact[data-status="ok"] .db-mark{color:var(--good)}
+.db-fact[data-status="marginal"] .db-mark,.db-fact[data-status="marginal"] .db-fv{color:var(--caution)}
+.db-fact[data-status="bad"] .db-mark,.db-fact[data-status="bad"] .db-fv{color:var(--warn)}
+.db-fact[data-status="info"] .db-mark{color:var(--ink-dim)}
+
+/* what happened */
+.db-timeline{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:3px}
+.db-moment{display:flex;gap:8px;font:500 14px/1.25 var(--f-num);font-variant-numeric:tabular-nums;color:var(--ink)}
+.db-when{flex:0 0 46px;color:var(--sel);font-weight:600;white-space:nowrap}
+.db-moment[data-moment="impact"] .db-when{color:var(--warn);text-transform:uppercase;font-size:12px;letter-spacing:.06em;line-height:1.45}
+
+/* next time */
+.db-intro{font:600 13px/1.3 var(--f-text);color:var(--ink);margin-bottom:3px}
+.db-steps{margin:0;padding:0 0 0 20px;display:flex;flex-direction:column;gap:4px}
+.db-step{font:400 13px/1.32 var(--f-text);color:var(--ink-dim);padding-left:2px}
+.db-step::marker{color:var(--sel);font:600 13px var(--f-num)}
+.db-step.db-focus{color:var(--ink);font-weight:600}
+.db-step.db-focus::marker{color:var(--caution)}
+
+@media (min-width:640px) and (max-height:430px){
+  .result .panel:has(.debrief){grid-template-columns:minmax(180px,214px) minmax(0,1fr);column-gap:14px;row-gap:9px}
+  .result .panel:has(.debrief) .brand{font-size:34px}
+  .result .panel:has(.debrief) .tag{font-size:14px;line-height:1.3}
+  .result .panel:has(.debrief) .stats{font-size:18px}
+}
 @media (max-height:430px){
-  .debrief{padding:6px 10px 7px}
+  .debrief{padding:7px 10px 8px;gap:8px}
+  .db-col{gap:8px}
   .db-h{font-size:16px}
-  .db-lines{margin-top:3px;gap:2px}
-  .db-line{font-size:12px;line-height:1.25}
+  .db-lines{margin-top:3px;gap:3px}
+  .db-line,.db-step,.db-intro{font-size:12px;line-height:1.28}
   .db-val{font-size:14px}
+  .db-also,.db-facts,.db-moment{font-size:13px}
 }

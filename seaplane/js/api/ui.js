@@ -57,6 +57,7 @@
         note.remove();
       });
       notes.clear();
+      container.scrollTop = 0; // a long note scrolls (css: .r-notes); the next screen starts at its top
     }
     return { set: set, clear: clear };
   })(byId('r-notes'));

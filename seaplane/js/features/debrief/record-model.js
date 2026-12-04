@@ -10,12 +10,13 @@
 //   flaps       selected notch 0/1/2   throttle 0..1   rpm 0..1
 //   stall       stall warning     onWater   floats in the water     engineOn  engine running
 //   massKg      all-up mass       headwindKt  wind component against the heading (negative: tailwind)
+//   driftKt     sideways speed over the ground or water (positive: to the right)
 
 /** A sample with every field at rest. */
 export function createSample() {
   return {
     t: 0, iasKt: 0, gsKt: 0, vsFpm: 0, pitchDeg: 0, bankDeg: 0, aglFt: 0, groundM: 0, altM: 0,
-    flaps: 0, throttle: 0, rpm: 0, stall: false, onWater: false, engineOn: true, massKg: 0, headwindKt: 0,
+    flaps: 0, throttle: 0, rpm: 0, stall: false, onWater: false, engineOn: true, massKg: 0, headwindKt: 0, driftKt: 0,
   };
 }
 

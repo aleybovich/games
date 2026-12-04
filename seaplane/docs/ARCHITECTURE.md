@@ -422,8 +422,10 @@ resultNote(owner, text | element | null) -> the note element, or null   a note o
 - **Result notes**: a box under the stats of the result screen (crash, mission complete or failed),
   above its buttons; one note per owner, `null` removes it. Every time the result screen comes up the
   notes of the last one are cleared and then `result:show` is emitted (section 5), so a feature adds its
-  note from a `result:show` listener (the crash debrief, 4.17, does). Keep a note short: at 844x390 the
-  title, reason, stats, about four lines of notes and the buttons share the height.
+  note from a `result:show` listener (the crash debrief, 4.17, does). The screen never grows past the view:
+  a note too long for it scrolls (the notes box, scrolled back to the top each time) while the title and the
+  buttons stay put; at 844x390 the title, reason, stats, about four lines of notes and the buttons share the
+  height, so keep an ordinary note short. The crash debrief has a two-column crash screen of its own (4.17).
 - HUD slots are described in section 6.
 
 ### 4.9 Nav map: `sim.map`
@@ -828,40 +830,116 @@ remove(id)  clearSpawned()   take hand-placed things away again
 ### 4.17 Crash debrief: `sim.service('debrief')`
 
 Provided by `js/features/debrief/` (may be `null`). A training aid next to Rewind 30 s (PLAN 1.6), always on:
-after a crash the crash screen says why, so the pilot can rewind and fly it again knowing what to change.
+after a crash the crash screen says why, what the aircraft was doing against what it should have been doing,
+what happened in the last seconds and how to fly it next time, so the pilot can rewind and fly it again knowing
+what to change.
 
 ```
 last()      -> the debrief of the last crash (a copy), or null (none since the last reset, task start or rewind)
 summary()   -> "too fast and steep on final (sink 1,150 ft/min)", or '' (none, or the cause is not known)
 ```
-A debrief is `{ known, cause, heading, lines: [{ id, text, safe, tip }], facts }`: `heading` "Why: too fast and
-steep on final" (or "At impact" when the reason is not known), the first line for the main cause and up to two
-contributing factors, each with the measured value (`text` "Sink 1,150 ft/min"), what is safe (`safe` "keep it
-under 300") and one practical `tip`. `facts` holds the figures it was judged by. `debrief:ready` (the debrief)
-is emitted at every crash; the crash screen shows it as a result note (4.8) under the reason and stats.
+A debrief is
+```
+{ known, cause, situation, heading,
+  lines:    [{ id, text, also, safe, tip }],          the main cause first, then up to two contributing factors
+  atImpact: [{ id, label, value, target, status }],   status 'ok' | 'marginal' | 'bad' | 'info' (not judged)
+  timeline: [{ id, atS, when, text }],                 'start' | 'change' | 'flare' | 'impact', oldest first
+  recipe:   { situation, title, intro, steps: [{ id, text, focus }] },
+  facts }                                              the figures it was all worked out from
+```
+For a fast, steep landing (the e2e test's) the crash screen reads:
+```
+WHY: TOO FAST AND STEEP ON FINAL
+Sink 1,020 ft/min at 102 kt, nose 4° down — keep it under 300
+  → Come down at about 500 ft/min, then flare from 20 ft.
+Airspeed 102 kt with flaps up, nose 4° down — land at 55–65 kt
+  → Power back to about 25% and slow to 63 kt before final.
+Descending 1,020 ft/min on final at 93 kt — about 500
+  → Start down earlier: about 500 ft/min at 63 kt.
+AT IMPACT · TARGET
+✗ Airspeed  102 kt        55–65 kt, flaps 30
+✗ Sink      1,020 ft/min  under 300
+✗ Nose      4° down       5° up (2–11°)
+✓ Bank      level         level, under 3°
+✓ Drift     none          under 3 kt
+✗ Flaps     up            30
+! Power     45%           idle in the flare
+✓ Mass      1,900 kg      at most 2,310
+WHAT HAPPENED
+−11 s   87 kt, 200 ft up, level, flaps up, power 45%
+−7 s    sink built up: 93 kt, 140 ft up, sink 1,210 ft/min
+IMPACT  102 kt, sink 1,020 ft/min, nose 4° down
+NEXT TIME: HOW TO LAND
+Rewind 30 s and try:
+1. By 850 ft: flaps 15 below 82 kt, flaps 30 below 74, slow to 63 kt (hold the nose there a moment:
+   Auto trim takes it over).                                                         (stressed: too fast)
+2. Power about 25%, sink about 500 ft/min, wings level, into the wind (from 240° at 12 kt).   (Wind on)
+3. At 20 ft: power to idle, ease the nose up to about 5°.
+4. Hold it off; let it settle under 300 ft/min at 55–65 kt.
+5. Faster than 73 kt or sinking over 1,000 ft/min at 300 ft? Go around: full power, climb, try again.
+```
+`heading` is "Why: …", or "Cause not known" (no lines then: a crash whose reason is not known gets no made-up
+cause, only the facts at impact, the timeline and a general recipe). `debrief:ready` (the debrief) is emitted at
+every crash; the crash screen shows it as a result note (4.8) beside or under the reason and stats.
 
 - *Recording* (`record-model.js`): on `frame`, while flying and not crashed, every 0.25 s of simulation time
   into a ring of 62 preallocated samples (15 s): airspeed, ground speed, vertical speed, pitch, bank, height
   above the ground or water (`world.heightAt`), the ground height, flaps, throttle, rpm, stall warning, on the
-  water, engine running, mass and the head- or tailwind (from `sim.plane.wind`). Nothing is allocated. Cleared on
-  `reset` and `task:start`; a `rewind` drops the samples after the moment rewound to and the debrief.
-- *Analysis* (`facts-model.js`, `findings-model.js`, `debrief-model.js`, pure): at the `crash` event, from the
+  water, engine running, mass, the head- or tailwind (from `sim.plane.wind`) and the sideways drift over the
+  ground (from `sim.plane.vel`). Nothing is allocated. Cleared on `reset` and `task:start`; a `rewind` drops the
+  samples after the moment rewound to and the debrief.
+- *Cause* (`facts-model.js`, `findings-model.js`, `debrief-model.js`, pure): at the `crash` event, from the
   record plus the moment of impact (the attitude and controls then, the speeds of the crash event, whether the
-  crash came with a touchdown, the engine and the maximum take-off mass from the aircraft service). The reason is
+  crash came with a touchdown, the engine and the maximum take-off mass from the aircraft service, the wind
+  report when the Wind setting is on, the Trim setting, whether a rewind is possible). The reason is
   read for its kind (hard landing, nose-down touchdown, propeller or nose into the water, wingtip in the water,
-  aground, bottom, terrain, wingtip into terrain, boat, ferry, whale); any other reason gets the facts at impact
-  and no cause. A stall (0.5 s of stall warning in the last 8 s), a spiral (bank over 45° and sink over
-  1,500 ft/min) or a dive (sink over 2,000 ft/min, or 8° nose-down at 95 kt) explains a water or terrain crash
-  first. Otherwise a landing is judged by the flight log's own limits (sink 300 ft/min, nose 2° up, bank 3°,
-  airspeed 68 kt; the floats break at 827 ft/min and dig in below 5° nose-down) plus a steep final (over
+  aground, bottom, terrain, wingtip into terrain, boat, ferry, whale). A stall (0.5 s of stall warning in the
+  last 8 s), a spiral (bank over 45° and sink over 1,500 ft/min) or a dive (sink over 2,000 ft/min, or 8°
+  nose-down at 95 kt) explains a water or terrain crash first. Otherwise a landing is judged by the flight log's
+  own limits (sink 300 ft/min, nose 2° up, bank 3°, airspeed 68 kt or the top of the touchdown band when
+  heavier; the floats break at 827 ft/min and dig in below 5° nose-down) plus a steep final (over
   1,000 ft/min, twice Landing school's 500), flaps not at 30, power over 50% at the water and a tailwind of 5 kt;
   flying into terrain by the ground rising under the aircraft, the descent and the height above the ground 5 s
   before (250 ft: Ridge run's rings sit 75 m above the ground), or a turn over 30° close to it; the floats running
   aground while flying count as terrain; on the water by the speed (the floats break on the ground above 8 kt).
-  Engine off and a mass over the maximum are named as context. Stall speeds follow the physics' lift curve:
-  56, 52 and 50 kt at 1,900 kg with flaps up, 15 and 30, growing with the square root of the mass. Every
-  limit and where it comes from is in `js/features/debrief/config.js`; `tests/unit/debrief-analysis.test.js`
-  checks that those shared with the flight log, the physics and the aircraft agree.
+  Engine off and a mass over the maximum are named as context. Each line carries the figures that go with it
+  (`also`: "at 102 kt, nose 4° down") and a correction with numbers.
+- *Situation* (`situation-model.js`): landing (also a stall that began in the flare), stall, dive (or spiral),
+  terrain (also a steep turn low over the water), water (taxiing, shallows, boats), deadstick (engine off, unless
+  the accident was on the water), or flight (cause not known, in the air). It picks the targets and the recipe.
+- *At impact* (`targets-model.js`, `speeds-model.js`): the figures at the impact against targets for the
+  situation, each ok, marginal (missed by less than half the way to the worst) or bad. On a touchdown: airspeed
+  in the band 60 ± 5 kt with flaps 30 (the help text), sink under 300 (marginal to the flight log's hard 550),
+  nose 5° up (2 to 11°, the flight log's free band), bank under 3°, drift under 3 kt, flaps 30, power idle
+  (25% marginal, over 50% bad). In the air: airspeed from the slowest safe speed (60 kt scaled, at least the
+  stall + 5 kt, the trim's slowest hands-off speed) to 117 kt (top speed level), sink under 500 (under 300,
+  "level or climbing", near terrain), nose −4 to +12°, bank under 30° low down or 45°, the height 5 s before
+  (250 ft, 300 ft for a stall), power (full to recover from a stall, idle in a dive), the lowest speed before a
+  stall. On the water: speed under 8 kt near shore or boats. Then the wind along the heading (Wind on), the
+  engine when off, the mass against the maximum. The stall and every target speed grow with the square root of
+  the mass: stall 56, 52 and 50 kt at 1,900 kg with flaps up, 15 and 30 (the physics' lift curve; unchanged by
+  the drag and propeller of PLAN 1.7), touchdown band 55 to 65 kt, approach 63 kt (Landing school), climb 70 kt.
+- *What happened* (`timeline-model.js`): from the last 12 s of the record, three or four moments: the start of
+  the window, the biggest change (a stall warning always; otherwise the largest of a sink building up or a dive,
+  a speed lost or gained, a bank, the power or flaps moved, the ground rising), the flare or level-off in the last
+  4 s (the sink eased by 300 ft/min), the impact; moments less than 1 s apart give way to the more important one
+  and a second change fills in when fewer than three are left.
+- *Next time* (`recipe-model.js`): 3 to 5 steps per situation (How to land, Staying clear of the stall, Out of a
+  dive, Clear of the ground, On the water, Engine out: glide and land, Flying it safely), filled with this
+  flight's numbers (the speeds for its mass and flaps, the wind, Auto or Manual trim, Landing school's 850 ft,
+  25% power and 20 ft flare; the Dead stick mission's 68 kt glide and its planning ratio of about 6), the step
+  that fixes the main cause stressed; "Rewind 30 s and try:" when a rewind is possible.
+- *View* (`debrief-view.js`, `css/debrief.css`): four sections (Why, At impact, What happened, Next time) in two
+  columns from 760 px wide. A status has a symbol (✓ ! ✗ ·) as well as a colour. On a landscape screen from
+  640 px wide the crash screen with a debrief becomes two columns: title, reason, stats and the buttons on the
+  left, always in view; the debrief on the right, scrolling on its own when it does not fit (at 844x390 the
+  cause, the timeline and the recipe show at once, the rest of the figures a scroll away). Narrower, the result
+  screen stays one column, the notes scroll and the buttons stay below them (base.css).
+
+Every limit and where it comes from is in `js/features/debrief/config.js`; `tests/unit/debrief-analysis.test.js`
+checks that those shared with the flight log, the physics, the aircraft, Landing school, the help text, the trim
+and the Dead stick mission agree; `tests/unit/debrief-guidance.test.js` covers the targets, the timeline and the
+recipe for every cause.
 
 ## 5. Events
 
@@ -1023,8 +1101,10 @@ seeds, completion, every failure, scores that react, the engine, overrides and c
 every model, planning on the real coast; `tests/e2e/wildlife.test.js`: spawning, caps on a long
 flight, the setting, the map); the crash
 debrief (`tests/unit/debrief-analysis.test.js`: a synthetic flight for every cause, the record, the limits;
-`tests/e2e/debrief.test.js`: a dive, a nose-down touchdown, a stall and a hillside flown into, rewind and a
-second crash, result notes, phone size); the elevator trim (`tests/unit/trim-model.test.js`: limits, rate, the
+`tests/unit/debrief-guidance.test.js`: the figures at impact and the recipe for every cause, targets per mass and
+flaps, the timeline's key moments; `tests/e2e/debrief.test.js`: a fast and steep landing, a dive, a nose-down
+touchdown, a stall and a hillside flown into, rewind and a second crash, result notes, the phone layout with its
+buttons in view and the debrief scrolling); the elevator trim (`tests/unit/trim-model.test.js`: limits, rate, the
 Auto state machine; `tests/e2e/trim.test.js`: hands-off speeds at every trim, keys and buttons, Auto on a held
 tilt, the flare, the take-off run, task start, rewind, the setting, screenshots); smooth frames
 (`tests/e2e/smooth.test.js`: no shader compiled when wildlife first comes into view on Fast and High, new terrain
