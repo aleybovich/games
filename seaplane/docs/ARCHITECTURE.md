@@ -133,7 +133,7 @@ original game exactly.
 | Field | Meaning | Default | Read by the core today |
 |---|---|---|---|
 | `wind` | sampler `(x, y, z, timeS, out) -> out`, air velocity in m/s written to `out.x/y/z` | still air | yes: flight physics, once per step at the aircraft |
-| `sea.swellScale` | multiplies swell height (physics and water shader agree) | 1 | yes |
+| `sea.swellScale` | multiplies swell height (physics and water shader agree); 0 is flat water | 1 | yes |
 | `sea.chop` | strength of the small ripples | 1 | no |
 | `sea.whitecaps` | 0..1 breaking crests | 0 | no |
 | `sea.windDirX`, `sea.windDirZ` | unit vector the wind blows toward, for streaks | 0, 0 | no |
@@ -319,6 +319,7 @@ Provided by `js/features/wind/` (may be `null` if that feature failed to load).
 
 ```
 level()                      -> 'off' | 'easy' | 'real' (the Wind setting, store key `set.wind`)
+waves()                      -> 'easy' | 'real' (the Waves setting, store key `set.waves`)
 roll(rand)                   new conditions for this flight; rand() in 0..1, default Math.random. -> report()
 override({ speedKt, fromDeg, gustKt })   fix the wind (fromDeg: where it comes from; gustKt defaults to speedKt,
                              a steady wind). No drift. Lasts until clearOverride() or the end of the task.
@@ -333,8 +334,19 @@ sampleAt(pos, out)           -> air velocity in m/s at { x, y, z } now, written 
   starts the air is still, so the aircraft idles in peace behind the menu.
 - A mission that wants a particular wind calls `override` in its `start(ctx)`; the override is
   dropped on `task:end`.
-- Off: the feature hands `sim.env.wind` back to the core's still-air sampler and writes nothing
-  to `sim.env`, so the game behaves exactly as without the feature.
+- Wind Off: the feature hands `sim.env.wind` back to the core's still-air sampler.
+- **Waves** (`sea-model.js`, `sea-wiring.js`) is a separate setting that owns `sim.env.sea`:
+  Easy, the default, is the original sea (`swellScale` 1, `chop` 1, `whitecaps` 0) whatever
+  the wind; Real follows the
+  mean wind through the tables in `SEA` (calm 0.2, 10 kt 1, 22 kt 1.75, eased over about 25 s;
+  set at once when a flight starts), or, with the wind off, a sea of the day rolled per flight
+  from the task seed (flat 25%, slight 45%, moderate 30%). `sea.windDirX/Z` show the mean wind
+  direction whenever the wind blows, at every waves level.
+- With Wind Off and Waves Easy (the defaults) the feature writes nothing to `sim.env`, so the
+  game behaves exactly as without it; leaving that state it drives `sim.env.sea` every frame,
+  coming back to it it restores the original values once.
+- The start-of-flight banner tells the wind when Wind is on and the sea when Waves is Real;
+  there is none when every flight is the same (Wind Off and Waves Easy).
 - `wind:changed` `{ level, reason: 'roll' | 'override', report, forecast }` is emitted when the
   level changes, conditions are rolled and an override is set or cleared (not for the slow drift).
 - Terrain bends the wind (`terrain-model.js`): near the surface the wind drops in the lee of

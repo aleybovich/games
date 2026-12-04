@@ -1,5 +1,6 @@
-// Wind (PLAN 1.1): the Wind setting, the wind field behind sim.env.wind, the HUD read-out and
-// the 'wind' service. Wiring only: the logic is in the *-model.js files, the DOM in *-view.js.
+// Wind and waves (PLAN 1.1): the Wind setting, the wind field behind sim.env.wind, the HUD
+// read-out, the start-of-flight message and the 'wind' service; the Waves setting is wired in
+// sea-wiring.js. Wiring only: the logic is in the *-model.js files, the DOM in *-view.js.
 import {
   BRIEFING, CALM_BELOW_KT, DEFAULT_LEVEL, LEVEL_REAL, LEVEL_OFF, LEVEL_OPTIONS, LEVEL_TERRAIN_SCALE, READOUT,
 } from './config.js';
@@ -8,8 +9,10 @@ import { createTerrainEffects, createTerrainTracker } from './terrain-model.js';
 import { createWindField } from './wind-field-model.js';
 import { arrowRotationDeg, briefing, forecastText, liveText, windFromVector } from './readout-model.js';
 import { createWindChip } from './hud-view.js';
+import { installSea } from './sea-wiring.js';
 
 const ROLL_SEED_SALT = 0x57494e44; // keeps the wind's random series apart from the task's own
+const SEA_SEED_SALT = 0x53454153; // and the sea's apart from both
 const STILL_REPORT = Object.freeze({ speedKt: 0, fromDeg: 0, gustKt: 0, calm: true });
 
 /** Called once by js/features/index.js with the public API (docs/ARCHITECTURE.md). */
@@ -102,11 +105,12 @@ export function install(sim) {
 
   /* ---- start-of-flight message ---- */
 
+  // Tells the pilot the wind when it is on and the sea when it follows the weather; nothing when
+  // every flight is the same anyway (no wind and the standard sea).
   function showBriefing() {
     state.briefingDue = false;
-    if (isOff()) return;
-    const message = briefing(level(), state.forecast, report());
-    sim.ui.banner(message.title, { text: message.text, kind: message.kind, seconds: BRIEFING.seconds });
+    const message = briefing({ windLevel: level(), forecast: state.forecast, report: report(), seaWords: sea.words() });
+    if (message) sim.ui.banner(message.title, { text: message.text, kind: message.kind, seconds: BRIEFING.seconds });
   }
 
   /* ---- HUD read-out ---- */
@@ -164,16 +168,18 @@ export function install(sim) {
     connectSampler();
     placeChip();
     state.override = null;
-    if (!isOff() && !state.flightStarted) return; // conditions are rolled when the first flight starts
-    roll(Math.random);
-    state.briefingDue = !isOff();
+    if (isOff() || state.flightStarted) roll(Math.random); // otherwise conditions are rolled when the first flight starts
+    sea.settle();
+    state.briefingDue = !isOff() && state.flightStarted;
   }
 
   function onTaskStart(event) {
     if (event.continued) return; // free flight going on after a mission keeps its weather
     state.flightStarted = true;
     connectSampler();
-    roll(Number.isFinite(event.seed) ? seededRandom(event.seed ^ ROLL_SEED_SALT) : Math.random);
+    const seeded = Number.isFinite(event.seed);
+    roll(seeded ? seededRandom(event.seed ^ ROLL_SEED_SALT) : Math.random);
+    sea.startFlight(seeded ? seededRandom(event.seed ^ SEA_SEED_SALT) : Math.random);
     showBriefing();
   }
 
@@ -181,6 +187,7 @@ export function install(sim) {
     if (state.briefingDue) showBriefing();
   }
 
+  const sea = installSea(sim, { level, report });
   connectSampler();
   placeChip();
   sim.on('task:start', onTaskStart);
@@ -189,8 +196,10 @@ export function install(sim) {
   sim.on('frame', updateReadout);
 
   sim.provide('wind', {
-    /** 'off' | 'easy' | 'real' */
+    /** 'off' | 'easy' | 'real': the Wind setting */
     level,
+    /** 'easy' | 'real': the Waves setting */
+    waves: sea.level,
     /** New conditions for this flight; rand() in 0..1 (default Math.random). Returns report(). */
     roll,
     /** Fixes the wind: { speedKt, fromDeg, gustKt }. Lasts until clearOverride() or the end of the task. False when the level is off. */

@@ -4,13 +4,18 @@
 
 export const KT_PER_MS = 1.944;
 
-/* ---- the setting ---- */
+/* ---- the settings: Wind is Off / Easy / Real, Waves is Easy / Real ---- */
 export const LEVEL_OFF = 'off';
 export const LEVEL_EASY = 'easy';
 export const LEVEL_REAL = 'real';
-export const DEFAULT_LEVEL = LEVEL_OFF;
+export const DEFAULT_LEVEL = LEVEL_OFF; // wind
+export const DEFAULT_WAVES_LEVEL = LEVEL_EASY; // the original swell
 export const LEVEL_OPTIONS = [
   { value: LEVEL_OFF, label: 'Off' },
+  { value: LEVEL_EASY, label: 'Easy' },
+  { value: LEVEL_REAL, label: 'Real' },
+];
+export const WAVES_OPTIONS = [
   { value: LEVEL_EASY, label: 'Easy' },
   { value: LEVEL_REAL, label: 'Real' },
 ];
@@ -115,4 +120,27 @@ export const TERRAIN = {
 export const TERRAIN_BUDGET = {
   refreshS: 0.1, // a new look at the terrain this often (simulation time)
   jumpM: 200, // a move this large between two looks (a reset) starts afresh instead of blending
+};
+
+/* ---- sea state (the Waves setting) ----
+   Fields are those of sim.env.sea: swellScale multiplies the swell height (1 = the original
+   sea), chop is the strength of the small ripples (1 = original), whitecaps is 0..1. */
+export const SEA = {
+  // what the core starts with, and what Waves: Easy keeps whatever the wind does
+  original: Object.freeze({ swellScale: 1, chop: 1, whitecaps: 0, windDirX: 0, windDirZ: 0 }),
+  // Waves: Real follows the mean wind speed. [knots, value] points, joined by straight lines.
+  swellScaleByKt: [[0, 0.2], [5, 0.55], [10, 1], [16, 1.4], [22, 1.75], [30, 2]],
+  chopByKt: [[0, 0.1], [4, 0.6], [8, 1], [20, 1.8]],
+  whitecapsFromKt: 8, // the first breaking crests
+  whitecapsFullKt: 25, // white all over
+  settleS: 25, // the sea takes about this long to follow a change of the wind
+  // Waves: Real with the wind off rolls the sea of the day as the wind that would raise it.
+  // Bands as for the wind: pick one by weight, then a speed inside it.
+  rollBands: [
+    { name: 'flat', weight: 0.25, minKt: 0, maxKt: 2 },
+    { name: 'slight', weight: 0.45, minKt: 3, maxKt: 9 },
+    { name: 'moderate', weight: 0.3, minKt: 10, maxKt: 16 },
+  ],
+  // words for the start-of-flight message, by swell scale: the first entry the scale is below
+  names: [[0.45, 'smooth sea'], [0.8, 'light swell'], [1.2, 'moderate swell'], [1.6, 'heavy swell'], [Infinity, 'rough sea']],
 };

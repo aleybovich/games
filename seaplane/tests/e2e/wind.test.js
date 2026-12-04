@@ -231,7 +231,7 @@ test('service: override, clearOverride, sampleAt and the wind:changed event', as
     stop();
     return { rolled, accepted, fixed, sample, sameObject: returned === reused, cleared, rerolled, events, keys: Object.keys(wind).sort() };
   });
-  assert.deepEqual(seen.keys, ['clearOverride', 'forecast', 'level', 'override', 'report', 'roll', 'sampleAt']);
+  assert.deepEqual(seen.keys, ['clearOverride', 'forecast', 'level', 'override', 'report', 'roll', 'sampleAt', 'waves']);
   assert.equal(seen.accepted, true);
   assert.deepEqual(seen.fixed, { speedKt: 12, fromDeg: 270, gustKt: 12, calm: false });
   assert.ok(Math.abs(seen.sample.x - 12 / KT_PER_MS) < 1e-6 && Math.abs(seen.sample.z) < 1e-6, JSON.stringify(seen.sample));

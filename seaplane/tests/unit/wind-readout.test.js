@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LEVEL_REAL, LEVEL_EASY } from '../../js/features/wind/config.js';
+import { LEVEL_EASY, LEVEL_OFF, LEVEL_REAL } from '../../js/features/wind/config.js';
 import {
   arrowRotationDeg, briefing, compassName, forecastText, liveText, windFromVector,
 } from '../../js/features/wind/readout-model.js';
@@ -44,22 +44,38 @@ test('the arrow shows where the air goes, seen from the cockpit', () => {
 test('the start-of-flight message: exact in Easy, a forecast in Real', () => {
   const report = { calm: false, fromDeg: 270, speedKt: 6.2, gustKt: 7 };
   const forecast = { calm: false, fromDeg: 270, minKt: 5, maxKt: 10, gustKt: null };
-  assert.deepEqual(briefing(LEVEL_EASY, forecast, report), {
-    title: 'Wind W 6 kt', text: 'Light and steady. Take off and land into the wind.', kind: 'info',
+  assert.deepEqual(briefing({ windLevel: LEVEL_EASY, forecast, report, seaWords: null }), {
+    title: 'Wind W 6 kt', text: 'Light and steady: take off and land into it.', kind: 'info',
   });
-  const light = briefing(LEVEL_REAL, forecast, report);
-  assert.equal(light.title, 'Wind W 5–10 kt');
+  const light = briefing({ windLevel: LEVEL_REAL, forecast, report, seaWords: null });
+  assert.equal(light.title, 'Wind W 5\u201310 kt');
   assert.equal(light.kind, 'info');
-  assert.ok(!light.text.includes('Gusts'));
+  assert.equal(light.text, 'Forecast only: read the water and the windsock.');
 });
 
 test('the message warns on a strong day, mentions gusts, and says so when it is calm', () => {
-  const strong = briefing(LEVEL_REAL, { calm: false, fromDeg: 45, minKt: 15, maxKt: 20, gustKt: 25 }, null);
-  assert.equal(strong.title, 'Wind NE 15–20 kt');
+  const strongDay = { calm: false, fromDeg: 45, minKt: 15, maxKt: 20, gustKt: 25 };
+  const strong = briefing({ windLevel: LEVEL_REAL, forecast: strongDay, report: null, seaWords: null });
+  assert.equal(strong.title, 'Wind NE 15\u201320 kt');
   assert.equal(strong.kind, 'warn');
   assert.ok(strong.text.startsWith('Gusts to 25 kt.'));
-  const calm = briefing(LEVEL_REAL, { calm: true, fromDeg: 0, minKt: 0, maxKt: 5, gustKt: null }, null);
+  const calmDay = { calm: true, fromDeg: 0, minKt: 0, maxKt: 5, gustKt: null };
+  const calm = briefing({ windLevel: LEVEL_REAL, forecast: calmDay, report: null, seaWords: null });
   assert.equal(calm.title, 'Wind calm');
-  assert.ok(calm.text.includes('Glassy'));
-  assert.equal(briefing(LEVEL_EASY, null, { calm: true, fromDeg: 0, speedKt: 1, gustKt: 1 }).title, 'Wind calm');
+  assert.equal(calm.kind, 'info');
+  const stillAir = { calm: true, fromDeg: 0, speedKt: 1, gustKt: 1 };
+  assert.equal(briefing({ windLevel: LEVEL_EASY, forecast: null, report: stillAir, seaWords: null }).title, 'Wind calm');
+});
+
+test('the sea is mentioned when there are words for it, the wind only when the wind is on', () => {
+  const report = { calm: false, fromDeg: 270, speedKt: 6.2, gustKt: 7 };
+  const forecast = { calm: false, fromDeg: 270, minKt: 15, maxKt: 20, gustKt: 25 };
+  const easy = briefing({ windLevel: LEVEL_EASY, forecast, report, seaWords: 'light swell' });
+  assert.equal(easy.text, 'Light and steady: take off and land into it. Light swell.');
+  const real = briefing({ windLevel: LEVEL_REAL, forecast, report, seaWords: 'heavy swell' });
+  assert.equal(real.text, 'Gusts to 25 kt. Heavy swell. Forecast only: read the water and the windsock.');
+  assert.deepEqual(briefing({ windLevel: LEVEL_OFF, forecast: null, report: null, seaWords: 'smooth sea' }), {
+    title: 'Smooth sea', text: '', kind: 'info',
+  });
+  assert.equal(briefing({ windLevel: LEVEL_OFF, forecast: null, report: null, seaWords: null }), null, 'nothing to tell');
 });

@@ -8,11 +8,19 @@ and progress that carries over. This file is the brief every contributor works f
 
 ### 1.1 Wind and water reading
 - Menu setting **Wind: Off / Easy / Real** (persisted).
-  - **Off**: exactly today's behaviour. Still air, today's swell.
+  - **Off**: exactly today's behaviour. Still air.
   - **Easy**: light and steady. Roughly 0–8 kt, gentle gusts, slow shifts, mild terrain effects.
   - **Real**: the *wider, realistic range*, not "always strong". Any flight can be dead calm
     (glassy water), a moderate breeze, or a gusty 20–25 kt day with real shear behind ridges.
     Conditions are rolled per flight and drift over time.
+- Menu setting **Waves: Easy / Real** (persisted), separate from the wind, so a beginner
+  can train on a sea that never changes and switch each on in turn.
+  - **Easy** (the default): exactly today's swell, constant, whatever the wind.
+  - **Real**: the sea follows the wind (calm: low and glassy; strong: clearly rougher but
+    landable; smooth changes). With the wind off it rolls a sea of the day per flight,
+    from flat calm to a moderate swell.
+- The general rule: nothing that makes flying harder is hardcoded. Every such thing is
+  driven by a menu option, and its Off is truly off.
 - Wind field: base wind + gusts + terrain effects (shelter in the lee of high ground,
   downdraft on the lee side of ridges, lift on the windward side).
 - Flight physics use air-relative velocity: crosswind drift, groundspeed vs airspeed,
@@ -140,7 +148,7 @@ Callers must handle `null`.
 
 | Service | Owner | Interface |
 |---|---|---|
-| `wind` | wind | `level()` → `'off'|'easy'|'real'`; `roll(rand)` new conditions for a flight; `override({ speedKt, fromDeg, gustKt })` and `clearOverride()` for missions (ignored when level is off); `report()` → `{ speedKt, fromDeg, gustKt, calm }`; `forecast()` → what the pilot was told; `sampleAt(pos, out)`. Details: ARCHITECTURE 4.12 |
+| `wind` | wind | `level()` → `'off'|'easy'|'real'` (Wind setting); `waves()` → `'easy'|'real'` (Waves setting); `roll(rand)` new conditions for a flight; `override({ speedKt, fromDeg, gustKt })` and `clearOverride()` for missions (ignored when level is off); `report()` → `{ speedKt, fromDeg, gustKt, calm }`; `forecast()` → what the pilot was told; `sampleAt(pos, out)`. Details: ARCHITECTURE 4.12 |
 | `atmosphere` | atmosphere | `time()` hours 0–24; `setTime(h)`; `setRate(gameHoursPerRealHour)`; `weather()`; `setWeather('clear'|'haze'|'overcast'|'fog')`; `daylight()` 0..1; `minutesToDark()`; `override({ time, weather, rate })`, `clearOverride()` |
 | `aircraft` | aircraft-systems | `load({ kg, label })`, `unload()` → what was aboard; `payload()`; `fuel()` → `{ kg, capacityKg, enduranceMin }`; `refuel(kg)`; `failEngine()`, `restoreEngine()`; `takeoffRun()` → metres estimate for current weight and wind |
 | `flightlog` | flightlog | `entries()`; `totals()`; `lastLanding()` → grade info. Listens to core events, grades every landing, emits `landing:graded` |
