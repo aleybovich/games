@@ -122,6 +122,27 @@ export function replaceVersion(source, value) {
   return source.replace(pattern, (whole, before, after) => before + value + after);
 }
 
+/* ---------- merge conflicts ---------- */
+// Parallel branches all regenerate VERSION, so merging them conflicts on that line. The tool regenerates it
+// anyway, so a conflict whose two sides are each just a VERSION line is settled by keeping either one. Any other
+// conflict marker is left for a person and makes the tool fail: a service worker that does not parse breaks
+// offline play without any other sign.
+const CONFLICT_HUNK = /^<<<<<<< [^\n]*\n([\s\S]*?)^=======\n([\s\S]*?)^>>>>>>> [^\n]*\n/gm;
+const VERSION_LINE_ONLY = /^const VERSION = [^\n]*\n$/;
+const CONFLICT_MARKER = /^(<<<<<<<|=======|>>>>>>>)( |$)/m;
+
+/** Settles conflicts that are only about the generated VERSION line (keeps the first side). */
+export function resolveVersionConflicts(source) {
+  return source.replace(CONFLICT_HUNK, (hunk, ours, theirs) => {
+    const bothVersion = VERSION_LINE_ONLY.test(ours) && VERSION_LINE_ONLY.test(theirs);
+    return bothVersion ? ours : hunk;
+  });
+}
+
+export function hasConflictMarkers(source) {
+  return CONFLICT_MARKER.test(source);
+}
+
 function renderGameWorker(source) {
   const files = listGameFiles();
   const withList = replaceRegion(source, 'precache', `const CORE = [\n${formatList(toUrls(files))}\n];`);
@@ -140,8 +161,9 @@ function renderHubWorker(source) {
 
 function update(file, render, checkOnly) {
   const before = fs.readFileSync(file, 'utf8');
-  const after = render(before);
   const label = path.relative(HUB_DIR, file);
+  const after = render(resolveVersionConflicts(before));
+  if (hasConflictMarkers(after)) throw new Error(`${label}: unresolved merge conflict; resolve it by hand, then run the tool again`);
   if (after === before) {
     console.log(`${label}: up to date`);
     return false;
@@ -157,9 +179,14 @@ function update(file, render, checkOnly) {
 
 function main(args) {
   const checkOnly = args.includes('--check');
-  const gameChanged = update(GAME_SW, renderGameWorker, checkOnly);
-  const hubChanged = update(HUB_SW, renderHubWorker, checkOnly);
-  if (checkOnly && (gameChanged || hubChanged)) process.exitCode = 1;
+  try {
+    const gameChanged = update(GAME_SW, renderGameWorker, checkOnly);
+    const hubChanged = update(HUB_SW, renderHubWorker, checkOnly);
+    if (checkOnly && (gameChanged || hubChanged)) process.exitCode = 1;
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main(process.argv.slice(2));
