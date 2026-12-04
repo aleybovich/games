@@ -1,0 +1,83 @@
+// Tunables of the wind feature. Units are in the names: KT knots, MS metres per second,
+// M metres, S seconds, DEG degrees. Wind directions are "from" (as a pilot says them),
+// clockwise from north; vectors are where the air goes (docs/ARCHITECTURE.md section 3).
+
+export const KT_PER_MS = 1.944;
+
+/* ---- the setting ---- */
+export const LEVEL_OFF = 'off';
+export const LEVEL_EASY = 'easy';
+export const LEVEL_CHALLENGING = 'challenging';
+export const DEFAULT_LEVEL = LEVEL_OFF;
+export const LEVEL_OPTIONS = [
+  { value: LEVEL_OFF, label: 'Off' },
+  { value: LEVEL_EASY, label: 'Easy' },
+  { value: LEVEL_CHALLENGING, label: 'Challenging' },
+];
+
+/** Below this mean speed the air counts as calm (glassy water, "Calm" in the read-out). */
+export const CALM_BELOW_KT = 2;
+
+/* ---- conditions rolled for each flight ----
+   A level is a list of bands. A flight picks one band with probability `weight` (weights of
+   a level add up to 1), then a mean speed uniformly inside the band and a direction anywhere
+   on the compass.
+     gustFractionMin/Max  gusts and lulls reach this fraction of the mean speed above and below it
+     shiftDeg             the mean direction wanders this far to either side during a long flight
+     speedDriftFraction   the mean speed wanders by this fraction during a long flight */
+export const LEVEL_BANDS = {
+  [LEVEL_EASY]: [
+    { name: 'light', weight: 1, minKt: 1, maxKt: 8, gustFractionMin: 0.08, gustFractionMax: 0.18, shiftDeg: 8, speedDriftFraction: 0.1 },
+  ],
+  // "Challenging" is a wider range, not "always strong": one flight in five is a dead calm,
+  // one in four a strong, gusty day.
+  [LEVEL_CHALLENGING]: [
+    { name: 'calm', weight: 0.2, minKt: 0, maxKt: 1.5, gustFractionMin: 0, gustFractionMax: 0, shiftDeg: 0, speedDriftFraction: 0 },
+    { name: 'light', weight: 0.25, minKt: 4, maxKt: 9, gustFractionMin: 0.12, gustFractionMax: 0.25, shiftDeg: 12, speedDriftFraction: 0.15 },
+    { name: 'moderate', weight: 0.3, minKt: 10, maxKt: 16, gustFractionMin: 0.18, gustFractionMax: 0.3, shiftDeg: 18, speedDriftFraction: 0.15 },
+    { name: 'strong', weight: 0.25, minKt: 17, maxKt: 22, gustFractionMin: 0.2, gustFractionMax: 0.32, shiftDeg: 25, speedDriftFraction: 0.12 },
+  ],
+};
+
+/** How strongly terrain bends the wind (lift, sink, lee turbulence), per level. */
+export const LEVEL_TERRAIN_SCALE = {
+  [LEVEL_OFF]: 0,
+  [LEVEL_EASY]: 0.4,
+  [LEVEL_CHALLENGING]: 1,
+};
+
+/* ---- slow drift of the mean wind during a flight ---- */
+export const DRIFT = {
+  periodS: 240, // the mean wanders from one value to the next in about this time
+  easeInS: 60, // no drift at the moment of the forecast; it fades in over this time
+};
+
+/* ---- gusts: smooth noise that travels with the wind ---- */
+export const GUST = {
+  lengthM: 120, // size of a gust cell along the wind
+  widthM: 150, // and across it
+  evolveS: 20, // a cell changes shape in about this time, so gusts come and go even in a calm
+  detailGain: 0.5, // strength of the second, half-size layer of cells
+  veerDegPerGustFraction: 40, // a day with 30% gusts swings 12 degrees to either side in them
+  maxOverrideFraction: 1, // an override may ask for gusts up to this fraction of the mean
+};
+
+/* ---- the forecast a pilot is given in Challenging ---- */
+export const FORECAST = {
+  speedStepKt: 5, // speeds are given as a band this wide: "10-15 kt"
+  compassPoints: 8, // directions are given to the nearest of this many points: N, NE, E ...
+  gustyAboveKt: 6, // gusts this far above the mean are worth mentioning
+};
+
+/* ---- HUD read-out ---- */
+export const READOUT = {
+  refreshS: 0.5, // the chip is recomputed this often
+  smoothingS: 2, // the live speed is averaged over about this time so the digits do not flicker
+  arrowStepDeg: 5, // the arrow turns in steps of this size
+};
+
+/* ---- start-of-flight message ---- */
+export const BRIEFING = {
+  seconds: 5,
+  strongFromKt: 17, // from this mean speed the message is shown as a caution
+};

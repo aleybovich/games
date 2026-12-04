@@ -4,7 +4,7 @@ This is the reference for everyone who adds to the game. `docs/PLAN.md` says wha
 building and the rules; this file says how the code is laid out and what the public API is.
 If the code and this file disagree, that is a bug: fix one of them in the same change.
 
-Contents: 1 file map, 2 load order, 3 conventions and units, 4 the public API,
+Contents: 1 file map, 2 load order, 3 conventions and units, 4 the public API (4.12: the wind service),
 5 events, 6 HUD and menu, 7 adding a feature, 8 tests, 9 offline, 10 gotchas.
 
 ## 1. File map
@@ -313,6 +313,33 @@ It is deterministic: the same script gives the same trajectory bit for bit.
 
 `{ ready, loaded: [names], failed: [names] }`, filled in when the loader is done.
 
+### 4.12 Wind: `sim.service('wind')`
+
+Provided by `js/features/wind/` (may be `null` if that feature failed to load).
+
+```
+level()                      -> 'off' | 'easy' | 'challenging' (the Wind setting, store key `set.wind`)
+roll(rand)                   new conditions for this flight; rand() in 0..1, default Math.random. -> report()
+override({ speedKt, fromDeg, gustKt })   fix the wind (fromDeg: where it comes from; gustKt defaults to speedKt,
+                             a steady wind). No drift. Lasts until clearOverride() or the end of the task.
+                             -> false and no effect when the level is off
+clearOverride()              back to the rolled conditions
+report()                     -> { speedKt, fromDeg, gustKt, calm }: the mean wind now, without gusts and terrain
+forecast()                   -> { calm, fromDeg, minKt, maxKt, gustKt | null, text }: what the pilot was told
+sampleAt(pos, out)           -> air velocity in m/s at { x, y, z } now, written to out (or a new object)
+```
+- Conditions are rolled on every `task:start` (not on `continued`) from the task seed, so a
+  fixed seed gives the same weather. They drift slowly during a flight. Until the first flight
+  starts the air is still, so the aircraft idles in peace behind the menu.
+- A mission that wants a particular wind calls `override` in its `start(ctx)`; the override is
+  dropped on `task:end`.
+- Off: the feature hands `sim.env.wind` back to the core's still-air sampler and writes nothing
+  to `sim.env`, so the game behaves exactly as without the feature.
+- `wind:changed` `{ level, reason: 'roll' | 'override', report, forecast }` is emitted when the
+  level changes, conditions are rolled and an override is set or cleared (not for the slow drift).
+- The level tables (speed bands and their odds), gust and read-out constants are in
+  `js/features/wind/config.js`.
+
 ## 5. Events
 
 | Event | Payload | When |
@@ -321,7 +348,7 @@ It is deterministic: the same script gives the same trajectory bit for bit.
 | `physics` | `dt` = 1/120 | after every physics step in flight |
 | `render` | `dt` | after a frame was drawn |
 | `reset` | `{ x, z, headingDeg, airborne }` | the aircraft was put somewhere (task start, `placeAirborne`, debug reset). A reset on the water is followed by another with `airborne: true` when a task starts in the air |
-| `task:start` | `{ id, task, continued? }` | after `def.start(ctx)`. `continued: true` when free flight goes on after a finished mission |
+| `task:start` | `{ id, task, seed, continued? }` | after `def.start(ctx)`. `seed` is the integer `ctx.rand` was seeded with (fixed by `sim.debug.setTaskSeed`): derive your own repeatable series from it rather than drawing from `ctx.rand`. `continued: true` (no `seed`) when free flight goes on after a finished mission |
 | `task:end` | `{ id, task }` | a task was ended or replaced |
 | `task:complete`, `task:fail` | `{ id, task, text, stats }` | the result screen is about to show; followed by `task:end` |
 | `takeoff` | `{ x, z, time, ias, gs }` | the floats have been clear of the water for 1.5 s; position, time and speeds are those of the lift-off moment |

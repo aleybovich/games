@@ -140,7 +140,7 @@ Callers must handle `null`.
 
 | Service | Owner | Interface |
 |---|---|---|
-| `wind` | wind | `level()` → `'off'|'easy'|'challenging'`; `roll(rand)` new conditions for a flight; `override({ speedKt, fromDeg, gustKt })` and `clearOverride()` for missions (ignored when level is off); `report()` → `{ speedKt, fromDeg, gustKt, calm }`; `sampleAt(pos)` |
+| `wind` | wind | `level()` → `'off'|'easy'|'challenging'`; `roll(rand)` new conditions for a flight; `override({ speedKt, fromDeg, gustKt })` and `clearOverride()` for missions (ignored when level is off); `report()` → `{ speedKt, fromDeg, gustKt, calm }`; `forecast()` → what the pilot was told; `sampleAt(pos, out)`. Details: ARCHITECTURE 4.12 |
 | `atmosphere` | atmosphere | `time()` hours 0–24; `setTime(h)`; `setRate(gameHoursPerRealHour)`; `weather()`; `setWeather('clear'|'haze'|'overcast'|'fog')`; `daylight()` 0..1; `minutesToDark()`; `override({ time, weather, rate })`, `clearOverride()` |
 | `aircraft` | aircraft-systems | `load({ kg, label })`, `unload()` → what was aboard; `payload()`; `fuel()` → `{ kg, capacityKg, enduranceMin }`; `refuel(kg)`; `failEngine()`, `restoreEngine()`; `takeoffRun()` → metres estimate for current weight and wind |
 | `flightlog` | flightlog | `entries()`; `totals()`; `lastLanding()` → grade info. Listens to core events, grades every landing, emits `landing:graded` |

@@ -32,10 +32,12 @@ function startTask(id){
   endTask();clearTaskObjects();
   const def=TASKS.find(t=>t.id===id)||TASKS[0];selectedTask=def.id;lsSet('ff.task',def.id);
   resetPlane(START.x,START.z,START.heading);
-  ctx.rand=mulberry32(taskSeed!=null?taskSeed:(Math.random()*1e9)|0);
+  // the seed of this start: ctx.rand runs on it, and features get it with task:start to derive their own repeatable series
+  const seed=taskSeed!=null?taskSeed:(Math.random()*1e9)|0;
+  ctx.rand=mulberry32(seed);
   activeTask=def;taskTime=0;targetPos=null;ctx.action(null);$('obj').hidden=true;
   try{def.start&&def.start(ctx);}catch(e){console.error(e);}
-  SIM.emit('task:start',{id:def.id,task:def});
+  SIM.emit('task:start',{id:def.id,task:def,seed});
 }
 function endTask(){
   const ended=activeTask;
