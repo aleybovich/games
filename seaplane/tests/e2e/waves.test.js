@@ -55,7 +55,8 @@ test('Waves sits next to Wind in the settings, Easy by default, and leaves the s
       sea: { ...sim.env.sea },
     };
   });
-  assert.deepEqual(found.rows.slice(-2), ['wind', 'waves']);
+  const windRow = found.rows.indexOf('wind');
+  assert.deepEqual(found.rows.slice(windRow, windRow + 2), ['wind', 'waves']);
   assert.deepEqual(found.labels, ['Easy', 'Real']);
   assert.deepEqual(found.pressed, ['true', 'false']);
   assert.equal(found.waves, 'easy');

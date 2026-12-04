@@ -1,0 +1,312 @@
+// Aircraft systems (js/features/aircraft): the Fuel & weight setting, payload, fuel, engine,
+// the take-off read-out and leaving cargo on the water.
+import test, { after, afterEach, before } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { launchGame } from '../harness/game.mjs';
+import { measureTakeoff, restoreDefaults } from '../harness/flights.mjs';
+
+const ARTIFACTS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'artifacts');
+const BUILT_IN_TASKS = ['free', 'first', 'school', 'rings', 'precision', 'cargo', 'fire'];
+
+let game;
+before(async () => {
+  game = await launchGame();
+});
+afterEach(async () => {
+  await game.evaluate(setLevel, 'off');
+  await game.evaluate(restoreDefaults);
+});
+after(() => game && game.close());
+
+/** Page-side: clicks the Fuel & weight setting to 'off' or 'real'. */
+function setLevel(value) {
+  const row = document.querySelector('#settings [data-setting="fuel"]');
+  const index = value === 'real' ? 1 : 0;
+  row.querySelectorAll('.seg button')[index].click();
+  return window.SeaplaneSim.service('aircraft').level();
+}
+
+/** Page-side: what the aircraft panel shows. */
+function readPanel() {
+  const panel = document.querySelector('#slot-left .ac-panel');
+  if (!panel) return { hidden: true };
+  const box = name => {
+    const element = panel.querySelector('.' + name);
+    return element.hidden ? null : element.textContent;
+  };
+  return { hidden: panel.hidden, fuel: box('ac-fuel'), load: box('ac-load'), status: box('ac-status'), className: panel.querySelector('.ac-status').className };
+}
+
+/** Page-side: the label on the action button, or null. */
+function actionLabel() {
+  const button = document.getElementById('b-act');
+  return button.hidden ? null : document.getElementById('b-act-l').textContent;
+}
+
+test('the Fuel & weight setting is there, Off by default, and the service reports it', async () => {
+  const found = await game.evaluate(() => {
+    const row = document.querySelector('#settings [data-setting="fuel"]');
+    return {
+      label: row.querySelector('.lab').textContent,
+      options: [...row.querySelectorAll('.seg button')].map(button => button.textContent),
+      level: window.SeaplaneSim.service('aircraft').level(),
+    };
+  });
+  assert.deepEqual(found, { label: 'Fuel & weight', options: ['Off', 'Real'], level: 'off' });
+});
+
+test('Off: nothing burns, the mass stays 1900 kg and the HUD shows nothing new', async () => {
+  await game.startTask('free', { seed: 1 });
+  await game.evaluate(() => window.SeaplaneSim.debug.setControls({ pitch: 0, roll: 0, yaw: 0, throttle: 1 }));
+  await game.advance(20);
+  const state = await game.evaluate(() => {
+    const sim = window.SeaplaneSim;
+    return { fuel: sim.aircraft.fuelKg, mass: sim.plane.massKg, fuelReport: sim.service('aircraft').fuel() };
+  });
+  assert.equal(state.fuel, 180);
+  assert.equal(state.mass, 1900);
+  assert.equal(state.fuelReport.burning, false);
+  assert.equal(state.fuelReport.enduranceMin, Infinity, 'nothing burns');
+  assert.equal((await game.evaluate(readPanel)).hidden, true);
+  assert.equal(await game.evaluate(() => window.SeaplaneSim.service('aircraft').refuel(50)), 0);
+});
+
+test('Real: fuel burns with power and the panel shows fuel, load and the take-off read-out', async () => {
+  assert.equal(await game.evaluate(setLevel, 'real'), 'real');
+  await game.startTask('free', { seed: 1 });
+  await game.advance(1);
+  const onWater = await game.evaluate(readPanel);
+  assert.equal(onWater.hidden, false);
+  assert.match(onWater.fuel, /^Fuel180kg/);
+  assert.match(onWater.load, /^Load160kg.*1900/);
+  assert.match(onWater.status, /^Take-off\d+m.*of/);
+  await game.evaluate(() => window.SeaplaneSim.debug.setControls({ pitch: 0, roll: 0, yaw: 0, throttle: 1 }));
+  await game.advance(60);
+  const burned = await game.evaluate(() => 180 - window.SeaplaneSim.aircraft.fuelKg);
+  // a minute at (nearly) full power: about 96 kg/h -> 1.6 kg
+  assert.ok(burned > 1.2 && burned < 1.7, `burned ${burned} kg in a minute`);
+  const mass = await game.evaluate(() => window.SeaplaneSim.plane.massKg);
+  assert.ok(Math.abs(mass - (1900 - burned)) < 0.01, `mass ${mass} kg`);
+  const fuel = await game.evaluate(() => window.SeaplaneSim.service('aircraft').fuel());
+  assert.ok(fuel.enduranceMin > 100 && fuel.enduranceMin < 140, `endurance ${fuel.enduranceMin} min`);
+  game.assertNoErrors();
+});
+
+test('Real: an empty tank stops the engine, with a banner and an event; refuelling restarts it', async () => {
+  await game.evaluate(setLevel, 'real');
+  await game.startTask('free', { seed: 1 });
+  const result = await game.evaluate(() => {
+    const sim = window.SeaplaneSim;
+    const service = sim.service('aircraft');
+    const events = [];
+    const off = sim.on('aircraft:engine', report => events.push(report));
+    const lowEvents = [];
+    const offLow = sim.on('aircraft:fuel-low', info => lowEvents.push(info));
+    service.setFuel(0.05);
+    sim.debug.setControls({ pitch: 0, roll: 0, yaw: 0, throttle: 1 });
+    sim.debug.advance(5);
+    const dry = { running: sim.aircraft.engine.running, engine: service.engine(), banner: document.getElementById('banner-t').textContent };
+    const added = service.refuel(30);
+    off();
+    offLow();
+    return { dry, added, running: sim.aircraft.engine.running, events, lowEvents: lowEvents.length };
+  });
+  assert.equal(result.dry.running, false);
+  assert.deepEqual(result.dry.engine, { running: false, failed: true, reason: 'fuel' });
+  assert.equal(result.dry.banner, 'Engine out');
+  assert.equal(result.added, 30);
+  assert.equal(result.running, true);
+  assert.deepEqual(result.events.map(event => event.running), [false, true]);
+  assert.equal(result.lowEvents, 1);
+});
+
+test('engine failure API: fail, read, restore; works at Off too', async () => {
+  await game.startTask('free', { seed: 1 });
+  const result = await game.evaluate(() => {
+    const sim = window.SeaplaneSim;
+    const service = sim.service('aircraft');
+    sim.debug.reset({ x: 0, z: 0, headingDeg: 0, y: 500, speed: 45 });
+    const failed = service.failEngine({ reason: 'oil pressure' });
+    sim.debug.advance(3);
+    const out = { engine: service.engine(), rpm: sim.plane.rpm, banner: document.getElementById('banner-t').textContent };
+    const panel = document.querySelector('.ac-panel .ac-status').textContent;
+    const restored = service.restoreEngine();
+    return { failed, out, panel, restored, running: sim.aircraft.engine.running };
+  });
+  assert.equal(result.failed, true);
+  assert.deepEqual(result.out.engine, { running: false, failed: true, reason: 'oil pressure' });
+  assert.ok(result.out.rpm < 0.5, 'propeller winding down');
+  assert.equal(result.out.banner, 'Engine out');
+  assert.match(result.panel, /OUT.*oil pressure/);
+  assert.equal(result.restored, true);
+  assert.equal(result.running, true);
+});
+
+test('every built-in task starts with the default aircraft, whatever the last flight left', async () => {
+  await game.evaluate(setLevel, 'real');
+  for (const id of BUILT_IN_TASKS) {
+    await game.evaluate(() => {
+      const service = window.SeaplaneSim.service('aircraft');
+      service.load({ kg: 250, label: 'Leftovers' });
+      service.setFuel(12);
+      service.failEngine({ reason: 'test' });
+    });
+    await game.startTask(id, { seed: 2 });
+    const state = await game.evaluate(() => {
+      const sim = window.SeaplaneSim;
+      return { payload: sim.aircraft.payloadKg, fuel: sim.aircraft.fuelKg, running: sim.aircraft.engine.running, cargo: sim.service('aircraft').payload().kg };
+    });
+    assert.deepEqual(state, { payload: 160, fuel: 180, running: true, cargo: 0 }, id);
+  }
+});
+
+/** Page-side: registers a test mission that loads cargo and sets the fuel in its start(). */
+function registerLoadedMission() {
+  const sim = window.SeaplaneSim;
+  sim.registerTask({
+    id: 'test-loaded', title: 'Loaded', tag: 'Test', brief: 'Cargo from the start.',
+    start() {
+      const service = sim.service('aircraft');
+      service.load({ kg: 300, label: 'Mail' });
+      service.setFuel(100);
+    },
+    update() {},
+  });
+}
+
+for (const level of ['off', 'real']) {
+  test(`${level}: a mission's own load (in start) and the career's (on task:start) are aboard and weigh`, async () => {
+    await game.evaluate(setLevel, level);
+    await game.evaluate(registerLoadedMission);
+    await game.startTask('test-loaded', { seed: 1 });
+    await game.advance(0.5);
+    const mission = await game.evaluate(() => {
+      const sim = window.SeaplaneSim;
+      return { cargo: sim.service('aircraft').payload(), fuel: sim.aircraft.fuelKg, mass: sim.plane.massKg, panel: document.querySelector('.ac-load').hidden };
+    });
+    assert.equal(mission.cargo.kg, 300);
+    assert.equal(mission.cargo.label, 'Mail');
+    const fuelWanted = level === 'real' ? 100 : 180; // the fuel is the setting's business
+    assert.ok(Math.abs(mission.fuel - fuelWanted) < 0.1, `fuel ${mission.fuel} kg`);
+    assert.ok(Math.abs(mission.mass - (1560 + 160 + 300 + mission.fuel)) < 0.01, `mass ${mission.mass} kg`);
+    assert.equal(mission.panel, false, 'the load box shows whenever cargo is aboard');
+
+    const career = await game.evaluate(async () => {
+      const sim = window.SeaplaneSim;
+      const off = sim.on('task:start', info => {
+        if (!info.continued) sim.service('aircraft').load({ kg: 120, label: 'Groceries' });
+      });
+      await sim.startTask('free');
+      off();
+      return sim.service('aircraft').payload();
+    });
+    assert.equal(career.kg, 120);
+    assert.equal(career.label, 'Groceries');
+  });
+}
+
+test('Real: a heavier load gives a longer measured take-off run and the estimate tracks it', async () => {
+  await game.evaluate(setLevel, 'real');
+  await game.startTask('free', { seed: 1 });
+  const runs = [];
+  for (const cargoKg of [0, 400]) runs.push(await game.evaluate(measureTakeoff, { flaps: 1, cargoKg }));
+  const [light, heavy] = runs;
+  assert.ok(light && heavy, 'both took off');
+  assert.equal(light.massKg > 1890 && light.massKg <= 1900, true, `light ${light.massKg}`);
+  assert.ok(heavy.massKg > 2290, `heavy ${heavy.massKg}`);
+  assert.ok(heavy.runM > light.runM * 1.5, `heavy ${heavy.runM} m vs ${light.runM} m`);
+  for (const run of runs) {
+    const error = Math.abs(run.estimateM / run.runM - 1);
+    assert.ok(error < 0.15, `estimate ${run.estimateM} m vs measured ${run.runM} m`);
+  }
+});
+
+test('the take-off read-out reads the water ahead and colours the margin', async () => {
+  await game.evaluate(setLevel, 'real');
+  await game.startTask('free', { seed: 1 });
+  await game.advance(0.5);
+  const result = await game.evaluate(() => {
+    const sim = window.SeaplaneSim;
+    const service = sim.service('aircraft');
+    const open = service.takeoffOutlook();
+    // a shore 200 m ahead of a heavy aircraft
+    const realHeight = sim.world.heightAt;
+    const home = sim.world.home;
+    const dirX = Math.sin(home.heading);
+    const dirZ = -Math.cos(home.heading);
+    sim.world.heightAt = (x, z) => ((x - home.x) * dirX + (z - home.z) * dirZ > 200 ? 5 : realHeight(x, z));
+    sim.debug.reset({ x: home.x + 20, z: home.z, headingDeg: home.heading * 180 / Math.PI });
+    service.load({ kg: 500, label: 'Rocks' });
+    sim.debug.advance(0.5);
+    const blocked = service.takeoffOutlook();
+    const className = document.querySelector('.ac-status').className;
+    sim.world.heightAt = realHeight;
+    return { open, blocked, className };
+  });
+  assert.ok(result.open.waterM > result.open.runM, `open water ${result.open.waterM} m for a ${result.open.runM} m run`);
+  assert.ok(result.blocked.waterM <= 200, `${result.blocked.waterM}`);
+  assert.equal(result.blocked.margin, 'short');
+  assert.match(result.className, /ac-to-short/);
+});
+
+test('cargo is left on the water with two presses; a task\'s own action keeps the button', async () => {
+  await game.startTask('free', { seed: 1 });
+  const steps = await game.evaluate(() => {
+    const sim = window.SeaplaneSim;
+    const service = sim.service('aircraft');
+    const label = () => {
+      const button = document.getElementById('b-act');
+      return button.hidden ? null : document.getElementById('b-act-l').textContent;
+    };
+    service.load({ kg: 70, label: 'Mail' });
+    sim.debug.advance(3);
+    const seen = [label()];
+    sim.ui.pressAction();
+    seen.push(label());
+    sim.ui.pressAction();
+    seen.push(label(), service.payload().kg);
+    sim.ui.pressAction();
+    sim.debug.advance(5); // the confirmation runs out
+    seen.push(label());
+    sim.ui.pressAction();
+    sim.ui.pressAction();
+    seen.push(label(), service.payload().kg);
+    return seen;
+  });
+  assert.deepEqual(steps, ['UNLOAD 50 KG', 'SURE? LEAVE 50 KG', 'UNLOAD 20 KG', 20, 'UNLOAD 20 KG', null, 0]);
+
+  await game.startTask('school', { seed: 3 });
+  const withTask = await game.evaluate(() => {
+    const sim = window.SeaplaneSim;
+    sim.service('aircraft').load({ kg: 70 });
+    sim.debug.advance(3);
+    const button = document.getElementById('b-act');
+    return button.hidden ? null : document.getElementById('b-act-l').textContent;
+  });
+  assert.notEqual(withTask, null);
+  assert.doesNotMatch(withTask, /UNLOAD/, 'the task\'s action wins');
+  game.assertNoErrors();
+});
+
+test('screenshots: the aircraft panel on the water and in the air, desktop and phone', async () => {
+  await game.evaluate(setLevel, 'real');
+  for (const size of ['desktop', 'phone']) {
+    await game.setSize(size);
+    await game.startTask('free', { seed: 1 });
+    await game.evaluate(() => window.SeaplaneSim.service('aircraft').load({ kg: 180, label: 'Mail' }));
+    await game.advance(3);
+    await game.screenshot(path.join(ARTIFACTS, `aircraft-water-${size}.png`));
+    await game.evaluate(() => {
+      const sim = window.SeaplaneSim;
+      sim.debug.reset({ x: 0, z: 0, headingDeg: 0, y: 300, speed: 45 });
+      sim.service('aircraft').load({ kg: 180, label: 'Mail' });
+      sim.service('aircraft').failEngine({ reason: 'failure' });
+    });
+    await game.advance(0.5);
+    await game.screenshot(path.join(ARTIFACTS, `aircraft-air-${size}.png`));
+  }
+  await game.setSize('desktop');
+  game.assertNoErrors();
+});

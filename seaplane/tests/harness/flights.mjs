@@ -111,12 +111,12 @@ export function restoreDefaults() {
 /**
  * Measures a take-off run from rest at the home dock, flown like flyTakeoff (full throttle,
  * rotate at 55 kt, hold 8 degrees nose-up) with the flap notch given, at an all-up mass
- * (payload adjusted, default fuel) and in a steady wind blowing straight down the run
+ * (payload adjusted, default fuel; or cargoKg put aboard through the aircraft service) and in a steady wind blowing straight down the run
  * (headwindMs > 0 into the nose, < 0 from behind). Leaves the steady wind installed.
  * Returns { runM, ias, gs, massKg, estimateM } or null when it never lifted off; estimateM
  * is the aircraft service's takeoffRun() at the start (null without the service).
  */
-export function measureTakeoff({ massKg, flaps = 1, headwindMs = 0, maxSeconds = 150 }) {
+export function measureTakeoff({ massKg, cargoKg, flaps = 1, headwindMs = 0, maxSeconds = 150 }) {
   const sim = window.SeaplaneSim;
   const D2R = Math.PI / 180;
   const ROTATE_KT = 55;
@@ -133,6 +133,7 @@ export function measureTakeoff({ massKg, flaps = 1, headwindMs = 0, maxSeconds =
   };
   sim.debug.reset({ x: home.x, z: home.z, headingDeg: headingRad / D2R });
   if (massKg) sim.aircraft.payloadKg = massKg - sim.aircraft.emptyMassKg - sim.aircraft.fuelKg;
+  if (cargoKg) sim.service('aircraft').load({ kg: cargoKg, label: 'Test cargo' });
   sim.debug.setControls({ pitch: 0, roll: 0, yaw: 0, throttle: 0, flaps });
   sim.debug.advance(1); // flaps out, wind read at the aircraft
   const service = sim.service('aircraft');

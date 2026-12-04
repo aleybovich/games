@@ -94,6 +94,11 @@ export function createSystems(aircraft) {
     return leavableKg(manifest);
   }
 
+  /** Everything in the hold, kg. Allocates nothing. */
+  function cargoAboardKg() {
+    return cargoKg(manifest);
+  }
+
   /* ---- level ---- */
 
   function burning() {
@@ -234,6 +239,7 @@ export function createSystems(aircraft) {
     unload,
     payload,
     leavableCargoKg,
+    cargoKg: cargoAboardKg,
     fuel,
     refuel,
     setFuel,
