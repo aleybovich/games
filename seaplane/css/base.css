@@ -59,7 +59,7 @@ canvas#gl{position:fixed;inset:0;width:100%;height:100%;display:block}
 .banner.good{border-left-color:var(--good)}.banner.good .t{color:var(--good)}
 .banner.warn{border-left-color:var(--caution)}.banner.warn .t{color:var(--caution)}
 .banner.bad{border-left-color:var(--warn)}.banner.bad .t{color:var(--warn)}
-.warn{z-index:4;position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);font:700 28px/1 var(--f-num);letter-spacing:.2em;color:var(--caution);text-shadow:0 0 12px rgba(0,0,0,.6);padding:4px 14px;border:2px solid currentColor;border-radius:4px;background:rgba(0,0,0,.28)}
+.warn:not(.banner){z-index:4;position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);font:700 28px/1 var(--f-num);letter-spacing:.2em;color:var(--caution);text-shadow:0 0 12px rgba(0,0,0,.6);padding:4px 14px;border:2px solid currentColor;border-radius:4px;background:rgba(0,0,0,.28)}
 .warn.red{color:var(--warn)}
 .toast{z-index:4;position:absolute;left:50%;bottom:calc(24% + env(safe-area-inset-bottom,0px));transform:translateX(-50%);font:600 18px/1.2 var(--f-num);letter-spacing:.06em;background:var(--glass-strong);border:1px solid var(--line);border-radius:6px;padding:6px 14px;opacity:0;transition:opacity .35s;white-space:nowrap}
 .toast.on{opacity:1}
