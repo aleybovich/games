@@ -34,8 +34,9 @@ seaplane/
      physics steps; adaptive-resolution.js lowers the pixel ratio under load; perf-overlay.js is the ?perf read-out)
   js/features/index.js     loads every feature (ES module)
   js/features/loader.js    installs features, isolating failures (pure)
-  js/features/<name>/index.js   wind, aircraft, flightlog, missions, wildlife, debrief (done); career (W1 and W2 of the
-                           work mode: cabin names and discovery, 4.18; the work loop, 4.19); atmosphere (stub)
+  js/features/<name>/index.js   wind, aircraft, flightlog, missions, wildlife, debrief (done); career (W1 to W3 of the
+                           work mode: cabin names and discovery, 4.18; the work loop, 4.19; fuel, costs and
+                           the plan screen, 4.20); atmosphere (stub)
   sw.js                    service worker; VERSION and CORE are generated
   tools/gen-precache.mjs   regenerates the offline lists in seaplane/sw.js and ../sw.js
   tools/calibrate-takeoff.mjs   measures take-off runs in the physics, compares the aircraft estimate, fits its constants
@@ -1031,16 +1032,16 @@ A **job**: `{ id "site/lane/slot", kind 'supply' | 'passengers', origin, dest ({
 distanceKm (direct, 0.1 km), kg, seats (passengers; 85 kg each), goods ("Propane", "2 anglers"), label
 ('Supplies' | 'Passengers', the aircraft cargo label), fixed (passengers), pay, postedH, closesH }`; in the slot
 also `aboardKg` and `acceptedH`. A **pay slip**: `{ jobId, title, lines: [{ id, label, usd }], totalUsd, at,
-clockH }`; the lines add up to the total, so W3 (fuel, upkeep) and later pieces add lines without changing the
-view or the save.
+clockH }`; the lines add up to the total, so W3 (upkeep, the economy line) and later pieces add lines without
+changing the view or the save. W3 adds `fuel: { kg, usd }` (burned since the last slip) and `netUsd` (4.20).
 
 - **The task** (`work-task.js`): Start work (first time) begins at the home berth with $1,000
   (`START_MONEY_USD`), the pilot alone (`aircraft.setCrew(80)`), the clock at 08:00. Continue work puts the
   aircraft back where the journey was left: at rest on the water with `ctx.placeOnWater`, or level in the air at
   the saved height, heading, airspeed and throttle with `ctx.placeAirborne` (never lower than 20 m above the
   surface below, never slower than 34 m/s; flaps up). The job's cargo goes back aboard and, at Fuel & weight
-  Real, the saved fuel. There is no result screen: jobs are objectives inside the task. Until W3 sells fuel the
-  tank is topped up to the default free at every dock.
+  Real, the saved fuel. There is no result screen: jobs are objectives inside the task. Since W3 fuel and cargo
+  are kept between jobs and fuel is bought on the plan screen (4.20).
 - **Docks** (`dock-wiring.js`): a cabin's berth, nose out (approach heading + 180), and home. Arriving is the
   berth rule of 4.18 (afloat, within 25 m, under 5 kt for 1.5 s), for home on a watch of its own. A visit holds
   while the flight is paused (the board is open). At a dock the action button reads BOARD (opens the Work tab,
@@ -1053,8 +1054,8 @@ view or the save.
   1 to 7 km from the dock (found or not, named with `cabinName`) and home (`sim.world.cabinsWithin`, looked up
   once per dock and session). Supplies 60 to 320 kg (steps of 10), passengers 1 to 4 seats; 40 % passengers.
   Jobs the player took are left out by id until their slot closes.
-- **Pay** (`pay-model.js`): supplies $60 + $9 per km per 100 kg, passengers $40 + $10 per km per seat (direct
-  distance, rounded to whole dollars). The slip shows Base, "6.9 km × 120 kg" and the total; supplies the pilot
+- **Pay** (`pay-model.js`): supplies $100 + $25 per km per 100 kg, passengers $70 + $22 per km per seat (direct
+  distance, rounded to whole dollars; W2 had $60 + $9 and $40 + $10, recalibrated in W3, 4.20). The slip shows Base, "6.9 km × 120 kg" and the total; supplies the pilot
   left behind (the aircraft's own UNLOAD 50 KG) are paid pro rata in a "Delivered x of y kg" line; leaving all
   of it loses the job.
 - **The clock** (`clock-model.js`): game hours run 4 × the simulated time (`CLOCK_RATE`) while the work task
@@ -1087,6 +1088,8 @@ view or the save.
   (the Work tab, chip, slip), `work-task.js`. Pure models: `rand-model.js`, `clock-model.js`, `format-model.js`,
   `job-model.js`, `board-model.js`, `pay-model.js`, `pose-model.js`, `work-model.js`, `objective-model.js`,
   `menu-model.js`. Views: `board-view.js`, `hud-view.js`.
+- **W3 changed** this: a card's Accept is now Plan (the plan screen's Go accepts, 4.20), the free top-up at every
+  dock is gone, and boards price their jobs at the Work economy.
 - Tests: `tests/unit/career-board.test.js` (determinism, 3 to 6 jobs, staggered expiry, taken jobs, gone list,
   jobs and loads), `career-pay.test.js` (formula, slip lines, pro rata, formats, clock), `career-work.test.js`
   (the journey state, accept, deliver, lose, crash outcome, restore, poses), `career-menu.test.js` (the Work tab);
@@ -1094,6 +1097,167 @@ view or the save.
   logbook and event, save and resume in the air after a reload, the same board after a reload, expiry on the
   clock, crash with rewind and giving up, free flight and a mission left alone; screenshots
   `career-board-*.png`, `career-objective-*.png`, `career-slip-*.png` at desktop and phone).
+
+### 4.20 Fuel, costs and the plan screen (W3)
+
+**W3** makes each flight a decision. Fuel is bought at docks at their own price, and fuel and cargo stay aboard
+between jobs. Upkeep is charged per km and per take-off. The **plan screen** (the Work tab's **Board | Plan**
+switch) shows trip fuel, reserve, cost, mass and take-off checks before **Go**.
+
+Fuel follows the Fuel & weight setting (PLAN 1.2 decision 3). At Off, fuel is free and fixed at 180 kg. Nothing is
+bought, there is no range ring and no fuel by boat, and loads still weigh. Nothing is blocked except what the
+pump, the tank, the hold and the money allow. The service of 4.18 and 4.19 adds:
+
+```
+economy()        -> 'relaxed' | 'standard' (the Work economy setting, store key `set.workEconomy`)
+pump()           -> { sells, usdPerKg } of the dock the aircraft sits at while working (at the economy), or null
+buyFuel(kg)      -> { kg, usd } bought at that pump (no more than the tank takes), or null (not at a pump, Fuel &
+                    weight Off, past the overdraft limit). Emits career:money (reason 'fuel')
+range()          -> km the fuel lasts before the reserve (from the aircraft now), or null (not working, Off)
+boatOffered()    -> true while out of fuel and stopped on the water, working, not at a dock with a pump
+callBoat()       -> { kg, usd } that a boat brought (charged even into the red; reason 'boat'), or null
+costs()          -> the ledger: { pendingKm, pendingTakeoffs, pendingFuelKg (since the last slip), km, takeoffs,
+                    kmSinceInspection, takeoffsSinceInspection (for W4), fuelKg, fuelUsd, upkeepUsd, boatCalls }
+plan(jobId?)     -> the plan screen's model (plan-model.js) at the dock the aircraft sits at, or null. jobId first
+                    chooses a job on this board (as its card's Plan button does); null chooses none (fuel only)
+```
+
+A pay slip gains two fields:
+- `fuel: { kg, usd }`: the fuel burned since the last slip, valued at the tank's average price. It was paid at
+  the pump, so the slip shows it but does not charge it again.
+- `netUsd`: the total less that fuel.
+
+Its lines can now include `economy` ("Relaxed economy +30%") and `upkeep` ("Upkeep · 6.1 km, 1 take-off").
+
+- **Work economy** (`economy-model.js`, `economy-wiring.js`; PLAN 1.2 difficulty table): a setting in the
+  Settings tab, **Relaxed** or **Standard**. Relaxed is the default, in the order the PLAN table gives them.
+  - Relaxed pays 30 % more: boards price their jobs with `payFactor` 1.3, an accepted job keeps the pay it was
+    accepted at, and the slip shows the difference as the economy line.
+  - Relaxed charges 70 % of every cost: pump prices, upkeep and fuel by boat.
+  - There is no overdraft fee yet at either level. Owner-operator comes later.
+- **Fuel by place** (`economy-model.js`). All prices are at Standard, following PLAN (town $3.0, hamlet $3.6,
+  remote $5 to $6), and each is deterministic, so the same cabin always asks the same price.
+  - Home (the town) sells at $3.00/kg.
+  - A cabin sells fuel when a hash of its id (`FUEL_SEED`) falls below 0.6, so about 40 % of cabins sell none.
+  - A cabin's price is $3.60, plus $0.25 for every km its berth lies beyond 2 km from home, plus or minus up to
+    $0.20 from a second hash. The price is at most $6.00, in 10-cent steps.
+  - The line under the board's heading shows the price ("Fuel $3.80/kg · Wind W 10–15 kt", "No fuel sold
+    here", "Fuel free (Fuel & weight Off)").
+- **Fuel kept between jobs**: W2's free top-up at every dock is gone. The first start has the default 180 kg
+  aboard, valued at the home price. The fuel aboard is saved (`work.fuelKg`) and comes back on resume. A
+  purchase moves the tank's average price (`work.tankUsdPerKg`).
+- **Plan screen** (`plan-model.js`, `plan-view.js`, `chart-view.js`, `plan-wiring.js`). A card's **Plan** button
+  (class `wk-accept`) opens it with that job. With a job in the slot it plans that job; with none it plans fuel
+  only.
+  - Left column: a mini chart, the range and **Go**. The chart is north up, with land and water sampled from
+    `sim.world.heightAt` on a 56 x 56 grid, once per dock, destination and scale. It shows the dock as a square,
+    the destination as a ring, the route, the range ring at the planned fuel (with the reserve as a band inside
+    it when it fits) and the forecast wind as an arrow.
+  - Right column, the load sheet:
+    - The fuel slider. Its stops are the fuel aboard, then every 5 kg up to the tank or up to what the money and
+      the overdraft limit buy. Fuel is never taken out. It starts at the first stop that holds trip and reserve.
+    - The fuel line: "trip 6 kg + reserve 41 kg · buy 80 kg · $240".
+    - The load ("Propane, 120 kg · pilot 80 kg").
+    - The mass bar with an MTOW mark, red when over.
+    - The two take-off checks with their verdicts.
+    - Warnings: fuel below trip and reserve, over MTOW, a check that is not OK, an overdraft after the fuel.
+  - **Go** accepts the chosen job (which loads it), buys the planned fuel, closes the menu and toasts "Loaded:
+    Propane for Heron Arm · fuel 80 kg". If the job left the board meanwhile, Go sends the pilot back to the
+    board.
+  - The slider is built once and updated in place, so dragging it stays smooth.
+- **Trip fuel and reserve** (`fuel-plan-model.js`), measured on the aircraft as flown with the harness
+  (`flyTakeoff`, then a 120 s cruise at 80 % power at 1,500 m):
+  - Cruise: 54.7 m/s and 81.6 kg/h, so 0.415 kg/km.
+  - Taxi: 0.6 kg for 60 s at 15 % power.
+  - Take-off: 0.5 kg.
+  - Climb to 150 m: 1.1 kg over 1.9 km.
+
+  A leg is therefore `3 kg + direct km × 1.2 × 0.42 kg`, where 1.2 allows for the route as flown. The reserve is
+  30 minutes of cruise, 40.8 kg. The range to the reserve is `(fuel − reserve − 3 kg) / 0.42` km from the water,
+  and `(fuel − reserve − 1 kg) / 0.42` km in the air.
+- **Take-off check** (`takeoff-check-model.js`). It calls `aircraft.estimateRun({ massKg, flapNotch: 1, headwindMs,
+  powerScale: 1 })` at the planned mass, flaps 15 and full power.
+  - The headwind is the low end of the forecast (`wind.forecast().minKt`) along the site's water, into the wind
+    either way. It is 0 when calm or when Wind is Off.
+  - The run is compared with the site's straight water. A cabin has `runwayM` and `runwayHeadingDeg` (4.7). Docks
+    and job destinations now carry these as `waterM` and `waterHeadingDeg`; a saved job without them reads 700 m,
+    the least the rule allows.
+  - Home has no cabin record, so `water-model.js` measures its straight water by the cabin rule's own measure:
+    through the home berth, along the home heading both ways, sea bed 1.5 m down, 10 m steps, up to 4 km each
+    way.
+  - Water at least 1.5 × the run is OK, at least 1.1 × is Marginal, and less is Short. These are the aircraft
+    read-out's thresholds.
+  - At the destination the load is off and the trip fuel burned.
+- **Upkeep** (`costs-model.js`, `costs-wiring.js`). It counts two things since the last slip, and the next slip
+  charges them as one line: $8 per km plus $50 per take-off at Standard.
+  - Km flown in the air: the horizontal distance per frame while off the water, working and not crashed. A jump of
+    more than 200 m in one frame is a reset, not flight.
+  - Take-offs: the core's `takeoff` event.
+
+  Flying without a job is charged on the next delivery. The same counters also run as totals and as totals since
+  an inspection (W4 resets the latter). The fuel burned is counted from `sim.aircraft.fuelKg` per frame; a drop of
+  more than 0.5 kg in one frame is fuel set by hand, not burned. The counters go back with a rewind
+  (`sim.addRewindState`). The journey's `addSlipStep(fn)` lets this, and later pieces, add to a slip.
+- **Range ring** (`range-view.js`, a `sim.map.addLayer` layer): while working at Fuel & weight Real, a dashed circle
+  around the aircraft at the range to the reserve, with "RANGE 2.6 KM" above it, amber under 5 km. It is drawn
+  only while part of it is on the map; with a full tank the range is hundreds of km, and the plan screen gives
+  the figure.
+- **Fuel by boat** (`fuel-wiring.js`). It is offered while working, out of fuel (under 0.5 kg) and stopped (under
+  1.5 m/s) on the water, away from a dock with its own pump.
+  - A banner shows "Out of fuel" with "A boat brings 40 kg for $630: press FUEL BY BOAT."
+  - The action button reads **FUEL BY BOAT**. UNLOAD at the job's destination comes first, then this, then BOARD.
+  - The boat brings 40 kg at $12/kg + $150 (Standard; PLAN's emergency price), charged even into the red.
+    Refuelling restarts the engine, and the logbook gets an entry "Fuel by boat".
+  - No crash, no game over, and no time passes.
+- **Money below zero** (`work-model.js` `charge`, `money-wiring.js`). Upkeep and fuel by boat are charged whatever
+  the balance. Fuel at a pump can be bought down to -$1,500 (`OVERDRAFT_LIMIT_USD`), where the slider stops. There
+  are no fees or other limits yet; `charge(work, usd, floorUsd)` is the seam W6's overdraft rules build on.
+- **Saved** in `work` (still version 1; older saves read the defaults): `tankUsdPerKg` and `ledger` (above).
+
+**The economy, calibrated.** The owner's goal, at Standard: early jobs gross a few hundred dollars, and a typical job
+nets 55 to 70 % of its gross after fuel and upkeep.
+
+Fuel per job is small. The measured aircraft burns about 5.5 kg on a 5 km job: 3 kg for the take-off, climb,
+approach, landing and taxi, and 2.5 kg in cruise. At PLAN's $3/kg that is $17, so fuel alone could never be a third
+of a few hundred dollars. PLAN's upkeep of about $0.5/km + $5 would add only $8, making costs 7 % of the gross.
+
+Upkeep therefore carries the operating cost: $50 per take-off (a cycle of floats, engine at full power, wear) and
+$8 per km flown. Pay rose so that a job grosses a few hundred. A typical early supply run is 190 kg over 5 km, about
+6 km flown with one take-off:
+
+| | Standard | Relaxed |
+|---|---|---|
+| Gross: $100 + $25 × 5 km × 1.9 | $338 | $439 (+30 %) |
+| Upkeep: 6 km × $8 + 1 × $50 | -$98 | -$69 |
+| Fuel used: 5.5 kg at home ($3.00 / $2.10) | -$17 | -$12 |
+| Net | $223 (66 %) | $358 (82 %) |
+
+- With fuel bought at a remote pump ($6/kg), the same job nets $207 (61 %).
+- Two passengers over 5 km gross $290.
+- The shortest, lightest job (1 km, 60 kg) grosses $115 and nets about $45, because the take-off fee dominates.
+- The longest, heaviest job (7 km, 320 kg) grosses $660 and nets about $520 (79 %).
+- The starting $1,000 fills the tank at home several times over. Fuel by boat ($630) costs about three typical jobs'
+  net.
+
+`tests/unit/career-economy.test.js` checks the 55 to 70 % band at $3, $4.50 and $6 a kg.
+
+- Every number is in `js/features/career/config.js` (the W3 block).
+  - Wiring: `economy-wiring.js`, `costs-wiring.js`, `fuel-wiring.js`, `plan-wiring.js` and `money-wiring.js` (earn,
+    spend and charge, split out of `journey-wiring.js`).
+  - Pure models: `economy-model.js`, `fuel-plan-model.js`, `takeoff-check-model.js`, `water-model.js`,
+    `costs-model.js`, `plan-model.js`.
+  - Views: `plan-view.js`, `chart-view.js`, `range-view.js`.
+- Tests:
+  - `tests/unit/career-economy.test.js`: levels, prices by place, the boat, upkeep and the ledger, the slip with
+    costs, the calibration, boards at an economy, the overdraft seam, saving.
+  - `career-plan.test.js`: reserve, trip, range, the slider's stops, headwind and verdicts, straight water, and
+    the plan model with an overweight load at short water, no pump, the job aboard, fuel only, an overdraft and
+    Fuel & weight Off.
+  - `tests/e2e/career-fuel.test.js`: the plan screen's values and Go buying fuel at home, upkeep on the slip after a
+    real take-off, the range ring, fuel by boat into the red and a pump purchase in the overdraft, the warning at
+    the shortest water near home with an overweight load, Relaxed against Standard, and Fuel & weight Off.
+    Screenshots `career-plan-*.png`, `career-plan-warning-*.png`, `career-slip-costs-*.png` and
+    `career-range-*.png` at 1280x720 and 844x390.
 
 ## 5. Events
 
@@ -1126,7 +1290,7 @@ immediately before the `crash`.
 Events of the features so far: `wind:changed` (4.12), `aircraft:engine`, `aircraft:fuel-low`,
 `aircraft:loaded`, `aircraft:unloaded`, `aircraft:refuelled` (4.13), `landing:graded`,
 `flightlog:entry` (4.14), `mission:planned` (4.15), `debrief:ready` (4.17), `cabin:discovered` (4.18),
-`job:accepted`, `job:done`, `job:lost`, `career:money` (4.19).
+`job:accepted`, `job:done`, `job:lost`, `career:money` (4.19; since W3 its reasons also include `fuel` and `boat`).
 
 Features emit their own namespaced events (`landing:graded`, `cabin:discovered`,
 `wind:changed`, ...; PLAN 4.2).
@@ -1268,8 +1432,9 @@ tilt, the flare, the take-off run, task start, rewind, the setting, screenshots)
 (`tests/e2e/smooth.test.js`: no shader compiled when wildlife first comes into view on Fast and High, new terrain
 joining a few chunks a frame nearest first and uploaded before a turn shows it, adaptive resolution down and up,
 the `?perf` overlay); the work mode (`tests/unit/career-*.test.js`: names, the berth watch, the saved sites, the
-queries, boards, pay, the journey, the Work tab; `tests/e2e/career-cabins.test.js`: discovery, missions left alone,
-the service, the map, a reload; `tests/e2e/career-work.test.js`: the work loop end to end, 4.19).
+queries, boards, pay, the journey, the Work tab, the economy and costs, the plan; `tests/e2e/career-cabins.test.js`:
+discovery, missions left alone, the service, the map, a reload; `tests/e2e/career-work.test.js`: the work loop end to
+end, 4.19; `tests/e2e/career-fuel.test.js`: fuel, costs and the plan screen, 4.20).
 
 The golden fixture (`tests/fixtures/golden.json`) was first recorded from the original
 single-file game; since piece 14 (PLAN 1.7) it holds the trajectories of the realistic drag and

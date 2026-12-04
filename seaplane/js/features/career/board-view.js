@@ -1,5 +1,6 @@
-// The Work tab (a menu section): heading with clock and money, the job in the slot, the dock's board
-// with an Accept button per card, the jobs just taken by another operator, the last pay slip.
+// The Work tab (a menu section): heading with clock and money and, at a dock, the Board | Plan switch and
+// the pump and wind; the job in the slot, the dock's board with a Plan button per card, the jobs just taken
+// by another operator, the last pay slip; or the plan screen (plan-view.js, put in by the caller).
 // DOM only; what to show comes from menu-model.js.
 
 /** Small line icons for the card kinds (static markup, no user text). */
@@ -26,9 +27,27 @@ function icon(kind) {
   return node;
 }
 
-function heading(model) {
+const VIEWS = [['board', 'Board'], ['plan', 'Plan']];
+
+/** The Board | Plan switch (a .seg control). */
+function viewSwitch(current, onView) {
+  const seg = el('div', 'seg wk-switch');
+  for (const [id, label] of VIEWS) {
+    const button = el('button', null, label);
+    button.type = 'button';
+    button.dataset.view = id;
+    button.setAttribute('aria-pressed', String(id === current));
+    button.addEventListener('click', () => onView(id));
+    seg.append(button);
+  }
+  return seg;
+}
+
+function heading(model, onView) {
   const head = el('div', 'wk-head');
-  head.append(el('div', 'wk-title', model.title), el('div', 'wk-meta', model.meta));
+  head.append(el('div', 'wk-title', model.title));
+  if (model.canSwitch) head.append(viewSwitch(model.view, onView));
+  head.append(el('div', 'wk-meta', model.meta));
   return head;
 }
 
@@ -59,7 +78,7 @@ function card(item, onAccept) {
   main.append(top, bottom);
   node.append(icon(item.kind), main);
   if (item.canAccept) {
-    const accept = el('button', 'go wk-accept', 'Accept');
+    const accept = el('button', 'go wk-accept', 'Plan');
     accept.type = 'button';
     accept.addEventListener('click', () => onAccept(item.id));
     node.append(accept);
@@ -79,10 +98,16 @@ function lastSlipLine(slip) {
   return el('p', 'wk-note wk-last', 'Last job: ' + slip.title + ', paid ' + slip.total + ' · ' + slip.jobsDone + ' done');
 }
 
-/** Fills the (emptied) pane. model: menu-model.js paneModel(); actions: { accept(jobId), drop() }. */
+/**
+ * Fills the (emptied) pane. model: menu-model.js paneModel(); actions: { accept(jobId) (the card's Plan
+ * button), drop(), view(id), renderPlan(container) -> false when there is no plan to show }.
+ */
 export function renderWorkPane(container, model, actions) {
   const pane = el('div', 'work');
-  pane.append(heading(model));
+  pane.append(heading(model, actions.view));
+  if (model.info) pane.append(el('p', 'wk-info', model.info));
+  container.append(pane);
+  if (model.view === 'plan' && actions.renderPlan(pane)) return;
   if (model.status) pane.append(el('p', 'wk-note', model.status));
   if (model.job) pane.append(jobBox(model.job, actions.drop));
   if (model.note) pane.append(el('p', 'wk-note wk-board-note', model.note));
@@ -93,5 +118,4 @@ export function renderWorkPane(container, model, actions) {
     pane.append(list);
   }
   if (model.lastSlip) pane.append(lastSlipLine(model.lastSlip));
-  container.append(pane);
 }

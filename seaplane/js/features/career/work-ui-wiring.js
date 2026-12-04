@@ -1,21 +1,26 @@
-// The work mode's screens wired to the sim: the Work tab (board, job, Start button), the HUD chip and
-// the pay slip. Wiring only: menu-model.js says what to show, board-view.js and hud-view.js draw it.
+// The work mode's screens wired to the sim: the Work tab (Board | Plan, job, Start button), the HUD chip
+// and the pay slip. Wiring only: menu-model.js says what to show, board-view.js and hud-view.js draw it,
+// plan-wiring.js runs the plan screen.
 import { SLIP_SHOW_S, WORK_TAB_ID, WORK_TAB_TITLE, WORK_TASK_ID } from './config.js';
 import { renderWorkPane } from './board-view.js';
 import { createMoneyChip, createSlipCard } from './hud-view.js';
 import { paneModel, startLabel } from './menu-model.js';
+import { createPlanScreen } from './plan-wiring.js';
 
 const CHIP_SLOT = 'bottom-left';
 const CHIP_ID = 'career-money';
 
-/** journey: journey-wiring.js, docks: dock-wiring.js. Returns { setChip, hideSlip, refresh, openBoard }. */
-export function createWorkUi(sim, journey, docks) {
+/** journey, docks, fuel: journey-wiring.js, dock-wiring.js, fuel-wiring.js. Returns { setChip, hideSlip, refresh, openBoard, plan }. */
+export function createWorkUi(sim, journey, docks, fuel) {
   const work = journey.work;
   const plane = sim.plane;
   const chip = createMoneyChip();
   const slip = createSlipCard();
+  const plan = createPlanScreen(sim, journey, docks, fuel, planDone);
   let chipWidget = null;
   let slipLeftS = 0;
+  /** The Work tab shows the board or the plan screen. */
+  let view = 'board';
 
   /* ---- the Work tab ---- */
 
@@ -38,18 +43,41 @@ export function createWorkUi(sim, journey, docks) {
       where: work.where,
       nearestDock: docks.nearest(x, z),
       lastSlip: work.slips[0] || null,
+      view,
+      pump: dock ? fuel.pump(dock) : null,
+      fuelReal: fuel.fuelReal(),
+      windText: windText(),
     };
   }
 
-  /** Accepting loads the aircraft and goes straight back to the flight: the objective shows the way. */
-  function accept(jobId) {
-    const job = journey.accept(jobId);
-    if (!job) {
+  function windText() {
+    const wind = sim.service('wind');
+    const forecast = wind && wind.forecast();
+    return forecast && forecast.text ? 'Wind ' + forecast.text : null;
+  }
+
+  function showView(id) {
+    view = id;
+    if (id === 'board') plan.reset();
+    section.refresh();
+  }
+
+  /** A card's Plan button: that job on the plan screen. */
+  function choose(jobId) {
+    plan.choose(jobId);
+    showView('plan');
+  }
+
+  /** After Go: back to the flight (the objective shows the way), or the board again when the job had gone. */
+  function planDone(text, ok) {
+    view = 'board';
+    if (!ok) {
       section.refresh();
+      if (text) sim.ui.toast(text);
       return;
     }
     sim.ui.closeMenu();
-    sim.ui.toast('Loaded: ' + job.goods + ' for ' + job.dest.name);
+    if (text) sim.ui.toast(text);
   }
 
   function drop() {
@@ -60,7 +88,7 @@ export function createWorkUi(sim, journey, docks) {
 
   function render(container) {
     const now = facts();
-    renderWorkPane(container, paneModel(now), { accept, drop });
+    renderWorkPane(container, paneModel(now), { accept: choose, drop, view: showView, renderPlan: pane => plan.render(pane) });
     // the destinations of a dock come from the terrain worker: draw the board again once they are in
     if (now.working && now.dock && !now.board) docks.destinations(now.dock).then(() => section.refresh());
   }
@@ -77,6 +105,8 @@ export function createWorkUi(sim, journey, docks) {
 
   /** BOARD: saved (a board visit) and the menu opens on the Work tab, the flight paused behind it. */
   function openBoard() {
+    view = 'board';
+    plan.reset();
     journey.saveHere();
     sim.ui.openMenu(WORK_TAB_ID);
   }
@@ -118,5 +148,5 @@ export function createWorkUi(sim, journey, docks) {
   sim.on('menu:open', hideSlip);
   sim.on('result:show', hideSlip);
 
-  return { setChip, hideSlip, refresh: () => section.refresh(), openBoard };
+  return { setChip, hideSlip, refresh: () => section.refresh(), openBoard, plan };
 }
