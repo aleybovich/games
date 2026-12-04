@@ -171,6 +171,53 @@ test('a whale surfaces, blows and dives; it is drawn only while it is up', async
   game.assertNoErrors();
 });
 
+test('gulls wheel over the water and an eagle soars, drawn as instances that go with the setting', async () => {
+  const seen = await game.evaluate(() => {
+    const sim = window.SeaplaneSim;
+    sim.debug.reset({ x: 0, z: 0, headingDeg: 0 });
+    const service = sim.service('wildlife');
+    const gullsId = service.spawn('gulls', { x: 200, z: -300, count: 4 });
+    const eagleId = service.spawn('eagle', { x: -300, z: 200, floorM: 0 });
+    const meshes = sim.world.scene.children.filter(child => child.name === 'wildlife:birds');
+    const drawn = () => meshes.reduce((sum, mesh) => sum + mesh.count, 0);
+    const where = () => {
+      const flock = service.birds().find(item => item.id === gullsId);
+      return { x: flock.x, y: flock.y, z: flock.z };
+    };
+    const positions = [];
+    for (let i = 0; i < 20; i++) {
+      sim.debug.advance(0.5);
+      const point = { x: 0, y: 0, z: 0 };
+      const first = meshes.find(mesh => mesh.count > 0);
+      if (first) {
+        const m = first.instanceMatrix.array;
+        point.x = m[12];
+        point.y = m[13];
+        point.z = m[14];
+      }
+      positions.push(point);
+    }
+    const flockAt = where();
+    const onSetting = drawn();
+    const birds = service.birds().filter(item => item.id === gullsId || item.id === eagleId);
+    const click = label => [...document.querySelectorAll('#settings [data-setting="wildlife"] .seg button')]
+      .find(button => button.textContent === label).click();
+    click('Off');
+    const offDrawn = drawn();
+    click('On');
+    return { meshes: meshes.length, onSetting, offDrawn, positions, flockAt, birds };
+  });
+  assert.equal(seen.meshes, 3, 'one mesh per wing pose');
+  assert.ok(seen.onSetting >= 5, `four gulls and an eagle drawn (${seen.onSetting})`);
+  assert.equal(seen.birds.length, 2);
+  assert.ok(seen.birds.find(item => item.species === 'eagle').y > seen.birds.find(item => item.species === 'gull').y, 'the eagle flies higher');
+  const moved = seen.positions.slice(1).some((point, i) => Math.hypot(point.x - seen.positions[i].x, point.z - seen.positions[i].z) > 1);
+  assert.ok(moved, 'they fly');
+  assert.ok(seen.positions.every(point => point.y > 1), 'in the air');
+  assert.equal(seen.offDrawn, 0, 'Off clears them at once');
+  game.assertNoErrors();
+});
+
 test('vessels are drawn on the nav map without errors', async () => {
   const drawn = await game.evaluate(async () => {
     /* global MAP, setMap, drawMap */

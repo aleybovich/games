@@ -11,6 +11,7 @@ import { createBoatViews } from './boat-view.js';
 import { createFerryViews } from './ferry-view.js';
 import { createNavLightMaterials } from './lights-view.js';
 import { createWhaleViews } from './whale-view.js';
+import { birdCapacity, createBirdViews } from './bird-view.js';
 import { createWakeViews } from './wake-view.js';
 import { createMapLayer } from './map-view.js';
 
@@ -30,6 +31,7 @@ export function install(sim) {
     boat: createBoatViews({ world: sim.world, quality }),
     ferry: createFerryViews({ world: sim.world, quality, lights }),
     pod: createWhaleViews({ world: sim.world, quality }),
+    flock: createBirdViews({ world: sim.world, quality, capacity: birdCapacity(world.caps) }),
   };
   const wakes = createWakeViews({ world: sim.world, env: sim.env, capacity: world.caps.wakeSamples });
   const aircraft = { x: 0, y: 0, z: 0 };
@@ -84,6 +86,7 @@ export function install(sim) {
     views.boat.update();
     views.ferry.update();
     views.pod.update();
+    views.flock.update(world.clockS);
     wakes.update(world.clockS, aircraft.x, aircraft.z);
     lights.update(sim.env.sky.daylight);
   }

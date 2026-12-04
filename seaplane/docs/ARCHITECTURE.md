@@ -419,7 +419,7 @@ sampleAt(pos, out)           -> air velocity in m/s at { x, y, z } now, written 
 ### 4.13 Living world: `sim.service('wildlife')`
 
 Provided by `js/features/wildlife/` (may be `null` if that feature failed to load). Fishing boats
-and ferries with wakes, and whales, around the aircraft.
+and ferries with wakes, whales, and birds around the aircraft.
 
 ```
 enabled()                    -> true while the setting Traffic & wildlife is On (store key `set.wildlife`)
@@ -463,6 +463,13 @@ remove(id)  clearSpawned()   take hand-placed things away again
   first and goes down tail last; the pose gives the body's position and pitch, which the view
   draws and the collision test uses. A whale that is down stays down while the aircraft is on the
   water within 110 m of it. Whales are not on the nav map.
+- **Birds** (`flock-model.js`): gull flocks over the water by the shore, a few gulls circling low
+  round some fishing boats, and now and then an eagle soaring high over a mountainside. Each bird
+  steers round its own circle about a slowly wandering centre, keeps apart from the others and
+  turns and climbs no faster than its kind can, so a flock wheels loosely. Flocks are only moved
+  and drawn within 900 m of the aircraft. All birds are instances of three meshes (wings up,
+  gliding, down; `wildlife:birds`); a gull flaps in bursts, an eagle mostly soars. Birds are
+  scenery: they cannot be hit.
 - Every model in the scene carries `userData.entityId` (the id the service reports).
 - Constants (radii, caps, densities, sizes, speeds) are in `js/features/wildlife/config.js`.
 

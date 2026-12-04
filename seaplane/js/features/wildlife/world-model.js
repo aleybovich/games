@@ -462,6 +462,7 @@ export function spawnManual(world, spec) {
   world.manualCount++;
   spec.id = `manual:${spec.kind}:${world.manualCount}`;
   spec.manual = true;
+  if (spec.kind === 'flock') spec.count = Math.min(spec.count, world.caps.gullsPerFlock);
   return spawnFromSpec(world, spec);
 }
 
