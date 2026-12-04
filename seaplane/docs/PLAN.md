@@ -163,6 +163,7 @@ Callers must handle `null`.
 | `atmosphere` | atmosphere | `time()` hours 0–24; `setTime(h)`; `setRate(gameHoursPerRealHour)`; `weather()`; `setWeather('clear'|'haze'|'overcast'|'fog')`; `daylight()` 0..1; `minutesToDark()`; `override({ time, weather, rate })`, `clearOverride()` |
 | `aircraft` | aircraft | `level()` → `'off'|'real'` (Fuel & weight setting); `load({ kg, label, fixed })`, `unload(part)` → what came off; `payload()`; `fuel()` → `{ kg, capacityKg, enduranceMin, ... }`; `refuel(kg)` → kg added; `setFuel(kg)`; `failEngine({ reason })`, `restoreEngine()`, `engine()`; `takeoffRun()` → metres estimate for current weight, flaps and wind; `takeoffOutlook()` adds the water ahead. Details: ARCHITECTURE 4.13 |
 | `flightlog` | flightlog | `entries(limit)`; `totals()`; `lastLanding()` → grade info; `record({ type, title, detail, time, data })` for other features' entries. Listens to core events, grades every landing, emits `landing:graded`. Details: ARCHITECTURE 4.14 |
+| `wildlife` | wildlife | `enabled()`; `vessels()`, `whales()`, `birds()` → positions and kinds; `nearest(kind, pos)`; `counts()`; `spawn(kind, options)` to place one by hand (tests, screenshots, missions), `remove(id)`, `clearSpawned()`. Details: ARCHITECTURE 4.16 |
 | `career` | career | `cabins()` discovered list; `nearestCabin(pos)`; `money()`; `earn(amount, reason)`; `spend(amount, reason)` → boolean |
 
 ### 4.4 UI extension points
@@ -216,7 +217,7 @@ Rules for a piece:
 | 5 | Wind on the water: streaks, whitecaps, calm lee, glassy water | read the wind from the water | |
 | 6 | Weather and time of day: moving sun, dusk, fog banks, overcast | atmosphere and a clock | |
 | 7 | Missions: scenic flight, search and rescue, dead stick, short lake | four new missions | on main |
-| 8 | Living world: boats, ferries, whales, birds; Traffic & wildlife On / Off | a world that is not empty | in progress |
+| 8 | Living world: boats, ferries, whales, birds; Traffic & wildlife On / Off | a world that is not empty | on main |
 | 9 | Career: discover cabins, jobs, money, fuel caches | a reason to keep flying | |
 | 10 | Integration: jobs with load, fuel, weather and wind modifiers; balance | features that feed each other | |
 | 12 | Rewind 30 s after a crash (1.6) | train a failed landing again at once | on main |
