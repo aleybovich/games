@@ -132,7 +132,7 @@
   }
 
   function terrainSettled() {
-    return pending.size === 0 && syncQueue.length === 0;
+    return pending.size === 0 && syncQueue.length === 0 && chunkArrivalsWaiting() === 0;
   }
 
   /**

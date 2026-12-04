@@ -34,6 +34,11 @@
     },
     /** Makes an object's materials receive the cascaded sun shadows; call it for anything added to the scene directly. */
     prepObj: prepObj,
+    /**
+     * Registers a stand-in of a model that will appear later (a throwaway object using its real materials): it is
+     * drawn once off screen, behind the loading screen or at the next frame, so its shaders never compile mid-flight.
+     */
+    warmUp: addWarmUpObject,
     /** Wind shelter 0..1 at (x, z) for a wind blowing toward (windDirX, windDirZ): the rule the water shader draws. */
     shelterAt: function (x, z, windDirX, windDirZ) {
       return window.SeaplaneApi.shelterFactor(terrainHeight, x, z, windDirX, windDirZ);

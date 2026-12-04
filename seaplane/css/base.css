@@ -214,3 +214,6 @@ kbd{font:600 12px/1 var(--f-num);border:1px solid var(--line);border-bottom-widt
   .obj .s{font-size:13px}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+/* performance overlay (?perf): js/core/perf-overlay.js */
+.perf-overlay .sub{white-space:pre;font-size:11px;line-height:1.25}
+.perf-overlay canvas{display:block;margin-top:3px}

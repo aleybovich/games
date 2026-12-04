@@ -224,5 +224,16 @@ export function createFerryViews(options) {
     shown.forEach(place);
   }
 
-  return { add, remove, update };
+  /** A ferry with its lights that is never shown, for sim.world.warmUp. */
+  function warmUpObjects() {
+    const group = new THREE.Group();
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.castShadow = detailed;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+    addLights(group, lights);
+    return [group];
+  }
+
+  return { add, remove, update, warmUpObjects };
 }

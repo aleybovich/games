@@ -240,5 +240,12 @@ export function createWhaleViews(options) {
     shown.forEach(placePod);
   }
 
-  return { add, remove, update };
+  /** A whale and its blow that are never shown, for sim.world.warmUp. */
+  function warmUpObjects() {
+    const view = createWhaleView('humpback', geometries.humpback);
+    view.blow.visible = true;
+    return [view.group, view.blow];
+  }
+
+  return { add, remove, update, warmUpObjects };
 }

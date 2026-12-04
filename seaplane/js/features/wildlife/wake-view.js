@@ -202,5 +202,10 @@ export function createWakeViews(options) {
     shown.forEach(draw);
   }
 
-  return { add, remove, update };
+  /** A wake that is never shown, for sim.world.warmUp. */
+  function warmUpObjects() {
+    return [createRibbon(rows, material, foam).mesh];
+  }
+
+  return { add, remove, update, warmUpObjects };
 }

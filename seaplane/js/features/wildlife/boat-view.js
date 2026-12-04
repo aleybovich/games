@@ -180,5 +180,13 @@ export function createBoatViews(options) {
     return shown.size;
   }
 
-  return { add, remove, update, count };
+  /** A boat that is never shown, for sim.world.warmUp: its shaders compile while the game loads. */
+  function warmUpObjects() {
+    const mesh = new THREE.Mesh(geometryFor(0), material);
+    mesh.castShadow = detailed;
+    mesh.receiveShadow = true;
+    return [mesh];
+  }
+
+  return { add, remove, update, count, warmUpObjects };
 }
