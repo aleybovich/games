@@ -1,6 +1,7 @@
 'use strict';
 /* Tasks and flight state on the public API: sim.registerTask, sim.tasks, sim.startTask,
-   sim.plane, sim.mode(), sim.activeTaskId(). Loaded after the core files it reads. */
+   sim.plane, sim.mode(), sim.activeTaskId(), and rewinding the flight: sim.rewind, sim.canRewind,
+   sim.addRewindState. Loaded after the core files it reads. */
 (function () {
   /**
    * Starts a task exactly as the Start button does: sound on, steering set up, menu closed,
@@ -25,5 +26,11 @@
     activeTaskId: function () {
       return activeTask ? activeTask.id : null;
     },
+    /** Rewind (PLAN 1.6): seconds back from the crash, or from now; -> { fromTime, toTime, seconds, crashed } or null */
+    rewind: rewindFlight,
+    /** true while a rewind is possible: a task with recorded flight, flying, on the crash screen or paused */
+    canRewind: canRewind,
+    /** { create() -> slot, capture(slot), restore(slot) }: a feature's state that goes back with a rewind -> remove() */
+    addRewindState: addRewindState,
   });
 })();

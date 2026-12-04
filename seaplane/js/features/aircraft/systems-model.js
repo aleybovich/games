@@ -218,6 +218,31 @@ export function createSystems(aircraft) {
     return true;
   }
 
+  /* ---- rewind (sim.addRewindState) ---- */
+
+  /** What a rewind brings back: the fuel and whether the low-fuel warning was given. */
+  function createRewindSlot() {
+    return { fuelKg: 0, lowFuelTold: false };
+  }
+
+  function captureRewind(slot) {
+    slot.fuelKg = aircraft.fuelKg;
+    slot.lowFuelTold = lowFuelTold;
+  }
+
+  /**
+   * Back to the fuel of the snapshot (at level 'off' the fuel stays the default). An engine that
+   * starved comes back to life with that fuel; one a mission failed stays failed: that failure is
+   * the mission's progress, like the cargo aboard, which a rewind leaves as it is.
+   */
+  function restoreRewind(slot) {
+    if (burning()) {
+      aircraft.fuelKg = clampFuelKg(slot.fuelKg, aircraft.fuelCapacityKg);
+      lowFuelTold = slot.lowFuelTold;
+    }
+    settleEngine();
+  }
+
   /* ---- task start ---- */
 
   /** Default crew, empty hold, default fuel, engine running: the aircraft every task starts with. */
@@ -253,5 +278,8 @@ export function createSystems(aircraft) {
     engineReason,
     takeLowFuelNotice,
     restoreDefaults,
+    createRewindSlot,
+    captureRewind,
+    restoreRewind,
   };
 }

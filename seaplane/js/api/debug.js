@@ -16,6 +16,7 @@
   function advance(seconds) {
     const frames = Math.round(seconds * FRAMES_PER_SECOND);
     let done = 0;
+    endRewindHold(); // scripted flying goes on at once after a rewind
     while (done < frames && mode === 'fly') {
       flyFrameFixed(STEPS_PER_FRAME);
       done++;
@@ -108,6 +109,7 @@
       crashReason: st.crashReason,
       lastTouch: lastTouchCopy(),
       liftoff: st.liftoff ? Object.assign({}, st.liftoff) : null,
+      rewindHoldS: Math.max(0, rewindHold.leftS),
     };
   }
 

@@ -39,8 +39,13 @@ function startTask(id){
   try{def.start&&def.start(ctx);}catch(e){console.error(e);}
   SIM.emit('task:start',{id:def.id,task:def,seed});
 }
+// While the crash screen is up the crashed task is still the active one, so "Rewind 30 s" can put the pilot back
+// into it: { text, stats } of the crash, or null. The task fails only when it is ended from there (Fly again, Missions).
+let crashResult=null;
 function endTask(){
   const ended=activeTask;
+  if(ended&&crashResult)SIM.emit('task:fail',{id:ended.id,task:ended,text:crashResult.text,stats:crashResult.stats});
+  crashResult=null;
   if(activeTask&&activeTask.end){try{activeTask.end(ctx);}catch(e){console.error(e);}}activeTask=null;ctx.action(null);autopilot=null;coachCmd=null;$('coach').hidden=true;
   if(ended)SIM.emit('task:end',{id:ended.id,task:ended});
 }
@@ -48,6 +53,20 @@ function finishTask(ok,text,stats){
   if(!activeTask)return;const def=activeTask;
   SIM.emit(ok?'task:complete':'task:fail',{id:def.id,task:def,text,stats:stats||[]});
   endTask();
+  showResult(ok,text,stats,def);
+}
+// The crash screen: like a failed task's, but the task stays active behind it (see crashResult).
+function crashTask(text,stats){
+  if(!activeTask)return;
+  crashResult={text,stats:stats||[]};
+  showResult(false,text,stats,activeTask);
+}
+// Back from the crash screen into the flight (after a rewind): the crash no longer counts as the task's failure.
+function withdrawCrashResult(){
+  crashResult=null;
+  $('result').hidden=true;$('hud').hidden=false;mode='fly';
+}
+function showResult(ok,text,stats,def){
   mode='result';
   $('r-title').className='brand '+(ok?'ok':'bad');
   $('r-title').innerHTML='';const a=document.createTextNode(ok?'Mission ':'');const s=document.createElement('span');s.textContent=ok?'complete':'Crashed';$('r-title').append(a,s);
@@ -55,8 +74,11 @@ function finishTask(ok,text,stats){
   const box=$('r-stats');box.innerHTML='';(stats||[]).forEach(([k,v])=>{const d=document.createElement('div');const sm=document.createElement('small');sm.textContent=k;d.append(sm,document.createTextNode(v));box.append(d);});
   $('r-cont').hidden=!ok;$('result').hidden=false;$('hud').hidden=true;
   $('r-retry').onclick=()=>{$('result').hidden=true;startTask(def.id);mode='fly';$('hud').hidden=false;};
+  // after a crash, "Rewind 30 s" is the main way on and "Fly again" steps back
+  const rewindOffered=!!crashResult&&canRewind();
+  $('r-rewind').hidden=!rewindOffered;$('r-retry').className=rewindOffered?'btn':'go';
 }
 $('r-cont').onclick=()=>{$('result').hidden=true;mode='fly';$('hud').hidden=false;startFree(true);};
-$('r-menu').onclick=()=>{$('result').hidden=true;openMenu(false);};
+$('r-menu').onclick=()=>{$('result').hidden=true;endTask();openMenu(false);};
 function startFree(keepPos){activeTask=TASKS.find(t=>t.id==='free');ctx.objective('Free flight','Fly anywhere. Menu → missions when you are ready.');targetPos=null;
   SIM.emit('task:start',{id:activeTask.id,task:activeTask,continued:true});}

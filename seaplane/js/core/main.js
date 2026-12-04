@@ -37,7 +37,7 @@ function tickPendingCrash(dt){
   pendingCrash.t-=dt;
   if(pendingCrash.t>0)return;
   const c=pendingCrash;pendingCrash=null;
-  if(mode==='fly'&&st.crashed)finishTask(false,c.reason+'.',[['Airspeed at impact',c.kt+' kt']]);
+  if(mode==='fly'&&st.crashed)crashTask(c.reason+'.',[['Airspeed at impact',c.kt+' kt']]);
 }
 
 // What a flying frame does after its physics steps: task logic, physics events, crash result.
@@ -50,6 +50,7 @@ function finishFlyFrame(dt){
 
 // A flying frame driven by the clock: as many fixed steps as the elapsed time holds.
 function flyFrame(dt){
+  recordRewindPoint();
   readInput(dt);acc+=dt;let n=0;
   while(acc>=FIXED&&n<MAX_STEPS_PER_FRAME){flyStep();acc-=FIXED;n++;}
   if(n>=MAX_STEPS_PER_FRAME)acc=0;
@@ -59,6 +60,7 @@ function flyFrame(dt){
 // A flying frame of exactly `steps` physics steps, independent of the clock (sim.debug.advance).
 function flyFrameFixed(steps){
   const dt=steps*FIXED;
+  recordRewindPoint();
   readInput(dt);
   for(let i=0;i<steps;i++)flyStep();
   finishFlyFrame(dt);
@@ -67,6 +69,8 @@ function flyFrameFixed(steps){
 
 // Advances the simulation by one real frame, whatever the mode.
 function updateSim(dt){
+  // after a rewind the flight waits a moment, counting down: nothing moves and features get frame(0)
+  if(mode==='fly'&&holdAfterRewind(dt)){SIM.emit('frame',0);return;}
   if(mode==='fly'){
     flyFrame(dt);
   } else if(mode==='menu'||mode==='result'||mode==='loading'){

@@ -89,7 +89,7 @@
       <div class="tabpane" id="pane-settings" data-tab="settings" data-title="Settings"><div class="settings" id="settings"></div></div>
       <div class="tabpane" id="pane-help" data-tab="help" data-title="Help"><div class="help" id="help"></div></div>
     </div>
-    <div class="row"><button class="go" id="b-go">Start engine</button><button class="btn" id="b-resume" hidden>Resume</button></div>
+    <div class="row"><button class="go" id="b-go">Start engine</button><button class="btn" id="b-resume" hidden>Resume</button><button class="btn" id="b-rewind" hidden>Rewind 30 s</button></div>
   </div>
 </div>
 
@@ -98,7 +98,7 @@
     <div class="brand" id="r-title">Mission <span>complete</span></div>
     <div class="tag" id="r-text"></div>
     <div class="stats" id="r-stats"></div>
-    <div class="row"><button class="go" id="r-retry">Fly again</button><button class="btn" id="r-cont">Keep flying</button><button class="btn" id="r-menu">Missions</button></div>
+    <div class="row"><button class="go" id="r-rewind" hidden>Rewind 30 s</button><button class="go" id="r-retry">Fly again</button><button class="btn" id="r-cont">Keep flying</button><button class="btn" id="r-menu">Missions</button></div>
   </div>
 </div>
 
@@ -159,6 +159,8 @@
 <script src="js/core/camera.js"></script>
 <script src="js/core/hud.js"></script>
 <script src="js/core/nav-map.js"></script>
+<script src="js/core/rewind-history.js"></script>
+<script src="js/core/rewind.js"></script>
 <script src="js/core/main.js"></script>
 <script src="js/api/tasks.js"></script>
 <script src="js/api/world.js"></script>
