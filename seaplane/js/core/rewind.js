@@ -9,8 +9,7 @@ const REWIND={
   depthS:40,        // how far back the history reaches: the 30 s offered plus a margin
   defaultS:30,      // what the buttons and the R key rewind by
   holdS:3,          // real seconds the flight waits after a rewind, counting down, before it goes on
-  doneBannerS:1.5,  // how long "You have control" stays up when the countdown is over
-  countBannerS:60,  // the countdown banner outlasts any slow frame rate: the end of the wait replaces it
+  countBannerS:60,  // the countdown banner outlasts any slow frame rate: the end of the wait closes it
 };
 const REWIND_TIME_EPS_S=1e-6; // simulation time is a sum of 1/120 s steps: compare with a little slack
 
@@ -53,7 +52,7 @@ function createFlightSlot(){
 
 const flightHistory=createRewindHistory(Math.ceil(REWIND.depthS/REWIND.recordEveryS)+1,createFlightSlot);
 let rewindCrashTimeS=0; // simulation time of the last crash: a rewind from a crash counts back from there
-const rewindHold={leftS:0,shown:0,rewoundS:0};
+const rewindHold={leftS:0,shown:0};
 
 /* ---- recording ---- */
 
@@ -126,20 +125,15 @@ function returnToFlight(){
 
 /* ---- the countdown after a rewind ---- */
 
-function rewoundTitle(){
-  return 'Rewound '+Math.round(rewindHold.rewoundS)+' s';
-}
-
 function showHoldCountdown(){
   const count=Math.ceil(rewindHold.leftS);
   if(count===rewindHold.shown)return;
   rewindHold.shown=count;
-  SIM.ui.banner(rewoundTitle(),{text:'Flying in '+count+'…',kind:'info',seconds:REWIND.countBannerS});
+  SIM.ui.banner('Resuming in '+count+'…',{kind:'info',seconds:REWIND.countBannerS});
 }
 
-function startRewindHold(rewoundS){
+function startRewindHold(){
   rewindHold.leftS=REWIND.holdS;
-  rewindHold.rewoundS=rewoundS;
   rewindHold.shown=0;
   showHoldCountdown();
 }
@@ -148,7 +142,7 @@ function endRewindHold(){
   if(rewindHold.leftS<=0)return;
   rewindHold.leftS=0;
   acc=0;
-  SIM.ui.banner(rewoundTitle(),{text:'You have control',kind:'good',seconds:REWIND.doneBannerS});
+  SIM.ui.banner(null);
 }
 
 // Called by the frame loop while flying: true while the flight still waits after a rewind (nothing moves).
@@ -185,7 +179,7 @@ function rewindFlight(seconds){
   restoreCockpit(slot);
   restoreParts(slot);
   returnToFlight();
-  startRewindHold(fromTime-toTime);
+  startRewindHold();
   const info={fromTime,toTime,seconds:fromTime-toTime,crashed};
   SIM.emit('rewind',info);
   return info;
