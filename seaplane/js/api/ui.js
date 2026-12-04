@@ -8,7 +8,10 @@
     return document.getElementById(id);
   };
 
-  const menu = api.createMenuUi(byId('menu-tabs'), byId('menu-panes'));
+  // every tab shown or redrawn is announced, so the core's Start button can follow a section's own (addMenuSection's start)
+  const menu = api.createMenuUi(byId('menu-tabs'), byId('menu-panes'), function (id) {
+    sim.emit('menu:tab', { id: id });
+  });
   const settings = api.createSettingsUi(byId('settings'), sim.store);
   const hud = api.createHudUi({
     slots: {
@@ -68,6 +71,8 @@
     getSetting: settings.getSetting,
     addMenuSection: menu.addSection,
     selectMenuTab: menu.select,
+    activeMenuTab: menu.activeTab,
+    menuStart: menu.activeStart,
     addHudWidget: hud.addHudWidget,
     hudSlots: hud.slots,
     toast: hud.toast,

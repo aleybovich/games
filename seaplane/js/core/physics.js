@@ -72,6 +72,14 @@ function placeAirborne(pos,hdg,speed){
   SIM.emit('reset',{x:pos.x,z:pos.z,headingDeg:hdg/D2R,airborne:true});
 }
 
+// Puts the aircraft at rest on the water at pos ({ x, z }), its nose along hdg (radians): the water twin of
+// placeAirborne, for a task that starts or resumes somewhere other than home. The same reset as a task start
+// (the aircraft feature then gives the default load), with the camera and the terrain around the new place.
+function placeOnWater(pos,hdg){
+  resetPlane(pos.x,pos.z,hdg);
+  camInit=false;updateChunks(st.pos);
+}
+
 // physicsStep derives read-outs (speeds, attitude angles) at the end of each step. After the state has been
 // set by hand they are stale until the next step; this brings them in line at once, so task logic and
 // pilots never see values left over from the previous flight.

@@ -5,7 +5,7 @@ building and the rules; this file says how the code is laid out and what the pub
 If the code and this file disagree, that is a bug: fix one of them in the same change.
 
 Contents: 1 file map, 2 load order, 3 conventions and units, 4 the public API (4.12: the wind service, 4.13: the aircraft service,
-4.14: the flight log, 4.15: the missions, 4.16: the wildlife service, 4.17: the crash debrief, 4.18: the work mode),
+4.14: the flight log, 4.15: the missions, 4.16: the wildlife service, 4.17: the crash debrief, 4.18: the work mode, 4.19: the work loop),
 5 events, 6 HUD and menu, 7 adding a feature, 8 tests, 9 offline, 10 gotchas.
 
 ## 1. File map
@@ -34,8 +34,8 @@ seaplane/
      physics steps; adaptive-resolution.js lowers the pixel ratio under load; perf-overlay.js is the ?perf read-out)
   js/features/index.js     loads every feature (ES module)
   js/features/loader.js    installs features, isolating failures (pure)
-  js/features/<name>/index.js   wind, aircraft, flightlog, missions, wildlife, debrief (done); career (W1 of the work
-                           mode: cabin names and discovery, 4.18); atmosphere (stub)
+  js/features/<name>/index.js   wind, aircraft, flightlog, missions, wildlife, debrief (done); career (W1 and W2 of the
+                           work mode: cabin names and discovery, 4.18; the work loop, 4.19); atmosphere (stub)
   sw.js                    service worker; VERSION and CORE are generated
   tools/gen-precache.mjs   regenerates the offline lists in seaplane/sw.js and ../sw.js
   tools/calibrate-takeoff.mjs   measures take-off runs in the physics, compares the aircraft estimate, fits its constants
@@ -228,6 +228,8 @@ Task context `ctx` (unchanged from the original game, plus `ctx.world` additions
 `ctx.world` (same object as `sim.world`), `ctx.objective(title, text, progress)`,
 `ctx.target(pos | null)`, `ctx.action(label, fn)`, `ctx.toast(text)`, `ctx.autopilot(fn | null)`,
 `ctx.coach(cmd | null)`, `ctx.placeAirborne(pos, headingRad, airspeed)`,
+`ctx.placeOnWater(pos, headingRad)` (its water twin: at rest on the water at `pos` { x, z }, e.g. to start or
+resume at a dock; emits `reset` with `airborne: false` and so restores the default aircraft, 4.13),
 `ctx.setThrottle(0..1)` (moves the power lever, e.g. to cruise power after `placeAirborne`; the
 pilot can move it again at once), `ctx.complete(text, stats)`, `ctx.fail(text, stats, headline)`
 (`stats` as for `complete`; `headline` replaces the result title "Crashed" for a failure that is
@@ -398,8 +400,12 @@ found and a "?" beside the others (4.18).
 ```
 addSetting({ id, label, options, default, onChange, storeKey }) -> { get(), set(value), element }
 getSetting(id) -> current value or undefined
-addMenuSection({ id, title, render(container) }) -> { element, refresh(), select(), setTitle(t), remove() }
+addMenuSection({ id, title, render(container), start }) -> { element, refresh(), select(), setTitle(t), remove() }
 selectMenuTab(id)
+activeMenuTab() -> the id of the tab showing
+menuStart() -> the `start` of the tab showing, or null
+openMenu(tabId) -> true when it paused the flight and opened the menu (on that tab), as the Menu button does; only while flying
+closeMenu() -> true when it went back to the paused flight, as Resume does
 addHudWidget({ id, slot, element }) -> { element, remove() }
 hudSlots  -> ['left', 'top-center', 'bottom-left']
 toast(text, seconds = 2.6)
@@ -417,6 +423,9 @@ resultNote(owner, text | element | null) -> the note element, or null   a note o
 - **Menu sections**: each gets a tab next to Missions / Settings / Help. `render(container)`
   is called with the emptied pane every time the tab is shown, when the menu opens on it and
   on `handle.refresh()`. The pane scrolls; the tab bar and the Start button stay visible.
+  `start: { label() -> text | null, run() }` (optional) takes over the Start button while the tab shows:
+  its text from `label()` (`null` hides the button) and `run()` on a press (the Work tab's Start work /
+  Continue work). Showing a tab emits `menu:tab { id }`.
 - **Action button**: one big button (Space on a keyboard) shared by the running task
   (`ctx.action`, owner `'task'`) and features. Each owner has at most one action. The running
   task's action is always on the button; without one, the action set last is, and removing it
@@ -553,6 +562,8 @@ fuel()                     -> { kg, capacityKg, enduranceMin, cruiseEnduranceMin
                               state: 'ok' | 'low' | 'critical' | 'empty'
 refuel(kg)                 -> kg actually added (no kg: fill up). 0 at Off
 setFuel(kg)                -> the fuel aboard afterwards (limited to the tank). Ignored at Off
+setCrew(kg)                -> the crew weight afterwards (default 160 kg, pilot and one; work flies the pilot
+                              alone, 80 kg). Cargo stays aboard; back to the default at the next reset on the water
 failEngine({ reason })     -> true when it was running. Never random: only missions call it
 restoreEngine()            -> true when running afterwards (a tank run dry stays dry)
 engine()                   -> { running, failed, reason }   reason 'fuel' when it ran dry
@@ -586,7 +597,7 @@ defaults()                 -> { payloadKg, fuelKg } every task starts with
 
 **When the aircraft is reset.** Every reset on the water (`reset` with `airborne: false`)
 gives the default aircraft: crew only, 180 kg fuel, engine running. That is every task start
-(the core puts the aircraft at home before it calls the task's `start(ctx)`) and
+(the core puts the aircraft at home before it calls the task's `start(ctx)`), `ctx.placeOnWater` and
 `sim.debug.reset`. A free flight that goes on after a mission (`task:start` with
 `continued: true`) keeps everything. So:
 - a **mission** sets its own load, fuel or engine failure in its `start(ctx)` (or later in
@@ -993,6 +1004,97 @@ whenLoaded()         -> Promise, resolved (to the number of cabins) once the cab
   a reload; screenshots `career-found-desktop.png`, `career-map-desktop.png`, `career-map-phone.png`,
   `career-map-phone-large.png`).
 
+### 4.19 Work loop (W2): the `career` task, boards, jobs and pay
+
+**W2, the shell and first jobs**: one continuous task `career` (menu tab **Work**), money, a game clock, a job
+board at every dock (home and every cabin), one job at a time, UNLOAD for pay, a pay slip, and save anywhere.
+The service of 4.18 grows by:
+
+```
+started()          -> true once work was started (the first Start work)
+working()          -> true while the career task is the active task
+money()            -> dollars (whole numbers)
+earn(usd, reason)  -> boolean (usd > 0); spend(usd, reason) -> boolean (false when short). Both save and emit career:money
+clock()            -> { hours (game hours since work began, at 08:00), hourOfDay 0..24, day (0 on the first), text "08:40" }
+job()              -> the job in the slot (a copy, below) or null
+dock()             -> the dock whose berth the aircraft sits at while working ({ id, name, x, z, headingDeg }), or null
+board(dockId?)     -> Promise of { dock, open, gone } for that dock ('home' or a cabin id; default the dock the
+                      aircraft sits at while working; null when there is none). open: jobs with hoursLeft;
+                      gone: up to 2 jobs that closed in the last half hour ("Taken by another operator")
+accept(jobId)      -> the job, or null (not working, not at that board's dock, a job already in the slot, not open)
+unload()           -> the pay slip, or null (not at the job's destination berth). What UNLOAD does
+dropJob()          -> the job handed back (its cargo comes off), or null
+slips()            -> the last 10 pay slips, newest first
+taskId             -> 'career'
+```
+A **job**: `{ id "site/lane/slot", kind 'supply' | 'passengers', origin, dest ({ id, name, x, z }: the berth),
+distanceKm (direct, 0.1 km), kg, seats (passengers; 85 kg each), goods ("Propane", "2 anglers"), label
+('Supplies' | 'Passengers', the aircraft cargo label), fixed (passengers), pay, postedH, closesH }`; in the slot
+also `aboardKg` and `acceptedH`. A **pay slip**: `{ jobId, title, lines: [{ id, label, usd }], totalUsd, at,
+clockH }`; the lines add up to the total, so W3 (fuel, upkeep) and later pieces add lines without changing the
+view or the save.
+
+- **The task** (`work-task.js`): Start work (first time) begins at the home berth with $1,000
+  (`START_MONEY_USD`), the pilot alone (`aircraft.setCrew(80)`), the clock at 08:00. Continue work puts the
+  aircraft back where the journey was left: at rest on the water with `ctx.placeOnWater`, or level in the air at
+  the saved height, heading, airspeed and throttle with `ctx.placeAirborne` (never lower than 20 m above the
+  surface below, never slower than 34 m/s; flaps up). The job's cargo goes back aboard and, at Fuel & weight
+  Real, the saved fuel. There is no result screen: jobs are objectives inside the task. Until W3 sells fuel the
+  tank is topped up to the default free at every dock.
+- **Docks** (`dock-wiring.js`): a cabin's berth, nose out (approach heading + 180), and home. Arriving is the
+  berth rule of 4.18 (afloat, within 25 m, under 5 kt for 1.5 s), for home on a watch of its own. A visit holds
+  while the flight is paused (the board is open). At a dock the action button reads BOARD (opens the Work tab,
+  flight paused, as the Menu button does) or UNLOAD at the job's destination. Every dock arrival saves.
+- **Boards** (`board-model.js`, pure): 6 lanes; lane i posts at most one job per 4-game-hour slot, the slots
+  staggered by i × 40 min so jobs come and go one at a time. Lanes 0 to 2 always post, for the whole slot;
+  lanes 3 to 5 post with chance 0.6, up to 1.5 h into the slot and open for at least 1 h: 3 to 6 jobs open. A
+  job is drawn from `mulberry32(mix(career seed, hash(site id), lane, slot))`, so the board at a moment is a
+  pure function of (seed, site, clock) and never rerolls on a reload or a rewind. Destinations: the cabins
+  1 to 7 km from the dock (found or not, named with `cabinName`) and home (`sim.world.cabinsWithin`, looked up
+  once per dock and session). Supplies 60 to 320 kg (steps of 10), passengers 1 to 4 seats; 40 % passengers.
+  Jobs the player took are left out by id until their slot closes.
+- **Pay** (`pay-model.js`): supplies $60 + $9 per km per 100 kg, passengers $40 + $10 per km per seat (direct
+  distance, rounded to whole dollars). The slip shows Base, "6.9 km × 120 kg" and the total; supplies the pilot
+  left behind (the aircraft's own UNLOAD 50 KG) are paid pro rata in a "Delivered x of y kg" line; leaving all
+  of it loses the job.
+- **The clock** (`clock-model.js`): game hours run 4 × the simulated time (`CLOCK_RATE`) while the work task
+  flies, not in the menu or a mission. It is saved, goes back with a rewind (`sim.addRewindState`) and comes
+  back with the pose on resume. It drives the boards now and `atmosphere` later.
+- **HUD** (`hud-view.js`): the objective panel ("Supplies · Heron Arm", "6.1 km NW · Groceries, 220 kg"), the
+  nav target at the destination berth, a chip in the bottom-left slot ("$1,240 · 6.1 km"), and the pay slip for
+  5 s after UNLOAD where banners go (below the objective panel, clear of the throttle, stick, flaps and action
+  button; touches pass through it).
+- **Crash**: the crash screen as everywhere, with Rewind. A rewind keeps the job. Leaving the crash screen any
+  other way (or closing the page on it) loses the job and its cargo (`job:lost`, reason `crash`, a logbook
+  entry) and the journey goes on at the last dock visited. No repair bill or reputation yet
+  (`crashOutcome` in `work-model.js` is the W6 seam).
+- **Free flight and the missions** never touch the work: the clock stands still, money and job stay, and the
+  aircraft is the default one. Starting one while working saves the work pose; Continue work goes back to it.
+- **Saved** under the same store key `career`, beside `sites`, as `work: { v: 1, started, seed, money, clockH,
+  fuelKg, job, taken: { jobId: closesH }, lastDock, where: { kind: 'water', x, z, headingDeg } | { kind: 'air',
+  x, y, z, headingDeg, airspeedMps, throttle } | null, crashPending, slips, jobsDone }` (`work-model.js`,
+  tolerant of damaged fields). Saved at every board visit, accept, delivery, pause and every 10 s of work flight.
+- **Logbook**: one entry per job (type `job`): "Supplies · Heron Arm", "Propane, 120 kg from Home dock · 6.9 km
+  · paid $135"; a lost job as "Job lost · ...". A crash in work is not logged as a failed task (it is the job
+  entry), as in free flight.
+- **Events**: `job:accepted { job }`, `job:done { job, slip, money }`, `job:lost { job, reason: 'crash' | 'dropped'
+  | 'left' }`, `career:money { money, change, reason }`.
+- **API added for it** (small and general): `ctx.placeOnWater(pos, headingRad)` (4.6), `aircraft.setCrew(kg)`
+  (4.13), `sim.ui.openMenu(tabId)`, `sim.ui.closeMenu()`, `sim.ui.activeMenuTab()`, `sim.ui.menuStart()`, a menu
+  section's `start` (4.8), the `menu:tab` event (section 5).
+- Every number is in `js/features/career/config.js`. Wiring: `index.js` (the service), `discovery-wiring.js`
+  (W1), `dock-wiring.js`, `journey-wiring.js` (clock, money, slot, cargo, saving, crash), `work-ui-wiring.js`
+  (the Work tab, chip, slip), `work-task.js`. Pure models: `rand-model.js`, `clock-model.js`, `format-model.js`,
+  `job-model.js`, `board-model.js`, `pay-model.js`, `pose-model.js`, `work-model.js`, `objective-model.js`,
+  `menu-model.js`. Views: `board-view.js`, `hud-view.js`.
+- Tests: `tests/unit/career-board.test.js` (determinism, 3 to 6 jobs, staggered expiry, taken jobs, gone list,
+  jobs and loads), `career-pay.test.js` (formula, slip lines, pro rata, formats, clock), `career-work.test.js`
+  (the journey state, accept, deliver, lose, crash outcome, restore, poses), `career-menu.test.js` (the Work tab);
+  `tests/e2e/career-work.test.js` (start at home, board, accept, objective and target, UNLOAD with money, slip,
+  logbook and event, save and resume in the air after a reload, the same board after a reload, expiry on the
+  clock, crash with rewind and giving up, free flight and a mission left alone; screenshots
+  `career-board-*.png`, `career-objective-*.png`, `career-slip-*.png` at desktop and phone).
+
 ## 5. Events
 
 | Event | Payload | When |
@@ -1012,6 +1114,7 @@ whenLoaded()         -> Promise, resolved (to the number of cabins) once the cab
 | `chunk:add`, `chunk:remove` | chunk record `{ cx, cz, lod, group, cabin? }` | a terrain chunk entered / left the scene. `group` is its THREE.Group (local origin at the chunk corner) |
 | `menu:open` | `{ paused }` | the menu came up (`paused`: a flight is waiting behind it) |
 | `menu:close` | - | the menu was left for the cockpit |
+| `menu:tab` | `{ id }` | a menu tab was shown (opened on, selected, or refreshed) |
 | `tasks:changed` | `{ id }` | a task was registered or replaced |
 | `service:added` | `{ name }` | `sim.provide` was called |
 | `features:ready` | `{ loaded, failed }` | every feature is installed |
@@ -1022,7 +1125,8 @@ immediately before the `crash`.
 
 Events of the features so far: `wind:changed` (4.12), `aircraft:engine`, `aircraft:fuel-low`,
 `aircraft:loaded`, `aircraft:unloaded`, `aircraft:refuelled` (4.13), `landing:graded`,
-`flightlog:entry` (4.14), `mission:planned` (4.15), `debrief:ready` (4.17), `cabin:discovered` (4.18).
+`flightlog:entry` (4.14), `mission:planned` (4.15), `debrief:ready` (4.17), `cabin:discovered` (4.18),
+`job:accepted`, `job:done`, `job:lost`, `career:money` (4.19).
 
 Features emit their own namespaced events (`landing:graded`, `cabin:discovered`,
 `wind:changed`, ...; PLAN 4.2).
@@ -1051,6 +1155,8 @@ The centre of the screen belongs to `sim.ui.banner` (upper third) and the toast 
 On touch devices the stick zone is the right 55% of the screen below the top 22%; the
 top-center slot lets touches through. The banner does not: a tap anywhere on it (or on its x)
 closes it early, so the pilot can always clear it out of the view. Keep banners short.
+The work mode's pay slip (4.19) also takes the upper third, below the objective panel, for 5 s after UNLOAD;
+it lets touches through.
 
 The menu is a column: title, tab bar, one scrolling pane, Start row. At 844x390 the tag line
 is hidden and the pane gets about 240 px of height. Put long content in your own tab.
@@ -1162,7 +1268,8 @@ tilt, the flare, the take-off run, task start, rewind, the setting, screenshots)
 (`tests/e2e/smooth.test.js`: no shader compiled when wildlife first comes into view on Fast and High, new terrain
 joining a few chunks a frame nearest first and uploaded before a turn shows it, adaptive resolution down and up,
 the `?perf` overlay); the work mode (`tests/unit/career-*.test.js`: names, the berth watch, the saved sites, the
-queries; `tests/e2e/career-cabins.test.js`: discovery, missions left alone, the service, the map, a reload).
+queries, boards, pay, the journey, the Work tab; `tests/e2e/career-cabins.test.js`: discovery, missions left alone,
+the service, the map, a reload; `tests/e2e/career-work.test.js`: the work loop end to end, 4.19).
 
 The golden fixture (`tests/fixtures/golden.json`) was first recorded from the original
 single-file game; since piece 14 (PLAN 1.7) it holds the trajectories of the realistic drag and

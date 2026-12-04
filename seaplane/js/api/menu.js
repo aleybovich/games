@@ -9,9 +9,10 @@
   /**
    * tabBar: element that receives the tab buttons. paneHost: element holding the panes.
    * Existing children of paneHost with data-tab / data-title become the built-in tabs.
+   * onShown(id): optional, called after a tab was shown or redrawn (the menu's Start button follows it).
    */
-  function createMenuUi(tabBar, paneHost) {
-    const tabs = new Map(); // id -> { id, title, button, pane, render }
+  function createMenuUi(tabBar, paneHost, onShown) {
+    const tabs = new Map(); // id -> { id, title, button, pane, render, start }
     let activeId = null;
 
     function addTab(id, title, pane, render) {
@@ -40,13 +41,15 @@
     }
 
     function renderTab(tab) {
-      if (!tab.render) return;
-      tab.pane.textContent = '';
-      try {
-        tab.render(tab.pane);
-      } catch (err) {
-        console.error('[sim] menu section "' + tab.id + '" failed to render:', err);
+      if (tab.render) {
+        tab.pane.textContent = '';
+        try {
+          tab.render(tab.pane);
+        } catch (err) {
+          console.error('[sim] menu section "' + tab.id + '" failed to render:', err);
+        }
       }
+      if (onShown) onShown(tab.id);
     }
 
     /** Shows one pane. Sections with a render function are drawn afresh each time they are shown. */
@@ -80,7 +83,9 @@
     /**
      * Adds a tab with its own pane. render(container) fills the (emptied) pane; it runs
      * whenever the tab is shown, when the menu opens on it, and on handle.refresh().
-     * Registering an id again replaces the earlier section.
+     * start: optional { label() -> text | null, run() }: while this tab shows, the menu's Start
+     * button reads label() and calls run() (hidden while label() is null); otherwise it starts the
+     * mission picked in the Missions list. Registering an id again replaces the earlier section.
      */
     function addSection(spec) {
       if (!spec || !spec.id || typeof spec.render !== 'function') {
@@ -92,6 +97,7 @@
       pane.id = 'pane-' + spec.id;
       paneHost.appendChild(pane);
       const tab = addTab(spec.id, spec.title || spec.id, pane, spec.render);
+      tab.start = validStart(spec.start);
       return {
         element: pane,
         refresh: function () {
@@ -110,6 +116,12 @@
       };
     }
 
+    /** A section's own Start button { label() -> text or null, run() }, or null when it has none (or a bad one). */
+    function validStart(start) {
+      if (!start || typeof start.label !== 'function' || typeof start.run !== 'function') return null;
+      return start;
+    }
+
     adoptBuiltInPanes();
     select(FIRST_TAB);
 
@@ -119,6 +131,11 @@
       refreshActive: refreshActive,
       activeTab: function () {
         return activeId;
+      },
+      /** The Start button of the tab showing ({ label, run } from addSection's `start`), or null. */
+      activeStart: function () {
+        const tab = tabs.get(activeId);
+        return tab && tab.start ? tab.start : null;
       },
     };
   }

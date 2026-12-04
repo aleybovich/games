@@ -49,6 +49,22 @@ test('loading above the maximum take-off mass is allowed but reported', () => {
   assert.equal(systems.payload().overweight, true);
 });
 
+test('setCrew changes the crew weight and keeps the cargo; restoreDefaults brings the default crew back', () => {
+  const { aircraft, systems } = setUp('off');
+  systems.load({ kg: 200, label: 'Groceries' });
+  assert.equal(systems.setCrew(80), 80);
+  assert.equal(aircraft.payloadKg, 280);
+  const payload = systems.payload();
+  assert.equal(payload.crewKg, 80);
+  assert.equal(payload.kg, 200);
+  assert.equal(payload.totalKg, 280);
+  assert.equal(systems.setCrew(-5), 0, 'a negative weight reads as none');
+  assert.equal(systems.setCrew(Number.NaN), 0);
+  systems.restoreDefaults();
+  assert.equal(systems.payload().crewKg, 160);
+  assert.equal(aircraft.payloadKg, 160);
+});
+
 test('a payload written straight into the aircraft is picked up', () => {
   const { aircraft, systems } = setUp('off');
   aircraft.payloadKg = 300;

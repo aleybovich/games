@@ -72,6 +72,17 @@ export function createSystems(aircraft) {
     return removed;
   }
 
+  /**
+   * Sets the crew weight (pilot and anyone else who is not cargo), e.g. 80 kg for a pilot flying
+   * alone; the cargo stays aboard. Until the next task start. Returns the crew weight now.
+   */
+  function setCrew(kg) {
+    reconcile();
+    crewKg = kg > 0 ? kg : 0; // also catches NaN
+    writePayload();
+    return crewKg;
+  }
+
   function payload() {
     reconcile();
     const cargo = describeCargo(manifest);
@@ -262,6 +273,7 @@ export function createSystems(aircraft) {
     reconcile,
     load,
     unload,
+    setCrew,
     payload,
     leavableCargoKg,
     cargoKg: cargoAboardKg,

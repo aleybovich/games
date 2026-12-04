@@ -7,6 +7,8 @@ const ctx={
   autopilot(fn){autopilot=fn||null;},
   coach(c){coachCmd=c||null;if(!c)$('coach').hidden=true;},
   placeAirborne(pos,hdg,speed){placeAirborne(pos,hdg,speed);},
+  // at rest on the water at pos ({ x, z }), nose along hdg (radians), e.g. at a cabin's berth
+  placeOnWater(pos,hdg){placeOnWater(pos,hdg);},
   // moves the power lever (0..1), e.g. to cruise power after placeAirborne; the pilot can move it again at once
   setThrottle(v){setThrottle(v);},
   objective(t,s,prog){$('obj').hidden=false;$('obj-t').textContent=t;$('obj-s').textContent=s;if(prog==null){$('obj-barw').hidden=true;}else{$('obj-barw').hidden=false;$('obj-bar').style.width=(clamp(prog,0,1)*100)+'%';}},
