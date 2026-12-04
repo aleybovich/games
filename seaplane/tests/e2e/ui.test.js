@@ -426,6 +426,26 @@ test('the action button is shared: the latest owner is on the button and removin
   assert.equal(result.pressedNothing, false);
 });
 
+test("the running task's action stays on the button whatever features set after it", async () => {
+  await game.startTask('free');
+  const steps = await game.evaluate(() => {
+    const sim = window.SeaplaneSim;
+    const button = document.getElementById('b-act');
+    const label = () => (button.hidden ? null : document.getElementById('b-act-l').textContent);
+    const calls = [];
+    sim.ui.action('DROP', () => calls.push('drop'), 'task');
+    sim.ui.action('UNLOAD', () => calls.push('unload'), 'aircraft');
+    const seen = [label()];
+    sim.ui.pressAction();
+    sim.ui.action(null, null, 'task');
+    seen.push(label());
+    sim.ui.pressAction();
+    sim.ui.action(null, null, 'aircraft');
+    return { seen, calls };
+  });
+  assert.deepEqual(steps, { seen: ['DROP', 'UNLOAD'], calls: ['drop', 'unload'] });
+});
+
 test("a task's ctx.action still drives the button and is cleared when the task ends", async () => {
   await game.startTask('school', { seed: 3 });
   await game.advance(0.5);

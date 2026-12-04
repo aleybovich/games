@@ -107,3 +107,58 @@ export function restoreDefaults() {
   sim.aircraft.engine.powerScale = 1;
   sim.debug.setPilot(null);
 }
+
+/**
+ * Measures a take-off run from rest at the home dock, flown like flyTakeoff (full throttle,
+ * rotate at 55 kt, hold 8 degrees nose-up) with the flap notch given, at an all-up mass
+ * (payload adjusted, default fuel; or cargoKg put aboard through the aircraft service) and in a steady wind blowing straight down the run
+ * (headwindMs > 0 into the nose, < 0 from behind). Leaves the steady wind installed.
+ * Returns { runM, ias, gs, massKg, estimateM } or null when it never lifted off; estimateM
+ * is the aircraft service's takeoffRun() at the start (null without the service).
+ */
+export function measureTakeoff({ massKg, cargoKg, flaps = 1, headwindMs = 0, maxSeconds = 150 }) {
+  const sim = window.SeaplaneSim;
+  const D2R = Math.PI / 180;
+  const ROTATE_KT = 55;
+  const CLIMB_PITCH = 8 * D2R;
+  const home = sim.world.home;
+  const headingRad = home.heading;
+  const airX = -Math.sin(headingRad) * headwindMs;
+  const airZ = Math.cos(headingRad) * headwindMs;
+  sim.env.wind = (x, y, z, t, out) => {
+    out.x = airX;
+    out.y = 0;
+    out.z = airZ;
+    return out;
+  };
+  sim.debug.reset({ x: home.x, z: home.z, headingDeg: headingRad / D2R });
+  if (massKg) sim.aircraft.payloadKg = massKg - sim.aircraft.emptyMassKg - sim.aircraft.fuelKg;
+  if (cargoKg) sim.service('aircraft').load({ kg: cargoKg, label: 'Test cargo' });
+  sim.debug.setControls({ pitch: 0, roll: 0, yaw: 0, throttle: 0, flaps });
+  sim.debug.advance(1); // flaps out, wind read at the aircraft
+  const service = sim.service('aircraft');
+  const estimateM = service ? service.takeoffRun() : null;
+  sim.debug.setControls(null);
+  const start = { x: sim.plane.pos.x, z: sim.plane.pos.z };
+  let takeoff = null;
+  const stopListening = sim.on('takeoff', event => {
+    takeoff = event;
+  });
+  let rotated = false;
+  sim.debug.setPilot((dt, plane) => {
+    if (plane.kt > ROTATE_KT) rotated = true;
+    const pitch = rotated ? Math.max(-0.5, Math.min(0.5, (CLIMB_PITCH - plane.pitch) * 3)) : 0;
+    return { pitch, roll: 0, yaw: 0, throttle: 1, flaps };
+  });
+  for (let t = 0; t < maxSeconds && !takeoff && sim.mode() === 'fly'; t += 0.5) sim.debug.advance(0.5);
+  stopListening();
+  sim.debug.setPilot(null);
+  if (!takeoff) return null;
+  return {
+    runM: Math.hypot(takeoff.x - start.x, takeoff.z - start.z),
+    ias: takeoff.ias,
+    gs: takeoff.gs,
+    massKg: sim.plane.massKg,
+    estimateM,
+  };
+}

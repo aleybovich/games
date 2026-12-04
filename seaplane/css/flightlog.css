@@ -1,1 +1,24 @@
 /* Styles for the flightlog feature (js/features/flightlog/). Reuse the variables and classes of base.css. */
+
+/* Logbook tab: totals at the top, entries below. The pane itself scrolls (base.css .tabpanes). */
+.logbook .lb-totals{gap:10px 18px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.logbook .lb-totals div{min-width:54px}
+.lb-list{display:flex;flex-direction:column;gap:6px}
+.lb-entry{border:1px solid var(--line);border-left:3px solid var(--ink-dim);border-radius:6px;background:rgba(255,255,255,.04);padding:6px 10px 7px}
+.lb-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.lb-title{font:600 16px/1.2 var(--f-num);letter-spacing:.04em;text-transform:uppercase}
+.lb-when{font:500 12px/1.2 var(--f-num);letter-spacing:.06em;color:var(--ink-dim);white-space:nowrap}
+.lb-detail{font:400 13px/1.35 var(--f-text);color:var(--ink-dim);margin-top:2px}
+
+/* the left edge tells the kind of entry at a glance: grade colours for landings, cyan for missions */
+.lb-grade-A,.lb-grade-B{border-left-color:var(--good)}
+.lb-grade-C{border-left-color:var(--ink)}
+.lb-grade-D{border-left-color:var(--caution)}
+.lb-grade-F,.lb-type-crash{border-left-color:var(--warn)}
+.lb-type-mission{border-left-color:var(--sel)}
+
+@media (max-height:430px){
+  .logbook .lb-totals{font-size:16px;gap:6px 12px;padding-bottom:8px}
+  .logbook .lb-totals div{min-width:0}
+  .lb-title{font-size:15px}
+}
