@@ -117,7 +117,7 @@ const WORKER_SRC=['const clamp='+clamp.toString()+';','const lerp='+lerp.toStrin
   buildChunkData.toString(),buildMapTile.toString(),
   'onmessage=e=>{const d=e.data;if(d.cabinQuery){postMessage({cabinQuery:1,cx:d.cx,cz:d.cz,cabin:findCabin(d.cx,d.cz,d.size)});return;}if(d.map){const px=buildMapTile(d.tx,d.tz,d.T,d.R);postMessage({map:1,tx:d.tx,tz:d.tz,px},[px.buffer]);return;}const r=buildChunkData(d.cx,d.cz,d.segs,d.size,d.trees,d.rocks,d.dens);r.out.id=d.id;postMessage(r.out,r.transfer);};'].join('\n');
 let worker=null;const syncQueue=[];
-try{worker=new Worker(URL.createObjectURL(new Blob([WORKER_SRC],{type:'text/javascript'})));worker.onmessage=e=>{if(e.data.cabinQuery)onCabinAnswer(e.data);else if(e.data.map)onMapTile(e.data);else onChunkData(e.data);};
+try{worker=new Worker(URL.createObjectURL(new Blob([WORKER_SRC],{type:'text/javascript'})));worker.onmessage=e=>{if(e.data.cabinQuery)onCabinAnswer(e.data);else if(e.data.map)onMapTile(e.data);else queueArrivedChunk(e.data);};
   worker.onerror=()=>{worker=null;for(const [k,p] of pending)syncQueue.push(p.msg);answerCabinQueriesHere();};}catch(e){worker=null;}
 const chunks=new Map(),pending=new Map();let reqId=0;
 const TREE_DENS=HQ?1:0.55;
@@ -129,8 +129,10 @@ const lodKey=l=>l.segs+'/'+l.trees+'/'+l.rocks;
 function requestChunk(cx,cz,lod){const id=++reqId;const msg={id,cx,cz,segs:lod.segs,size:CH.size,trees:lod.trees,rocks:lod.rocks,dens:TREE_DENS};
   pending.set(chunkKey(cx,cz),{id,lod,msg});if(worker)worker.postMessage(msg);else syncQueue.push(msg);}
 function boundGeo(base,sphere){const g=new THREE.BufferGeometry();g.index=base.index;for(const k in base.attributes)g.setAttribute(k,base.attributes[k]);g.boundingSphere=sphere;return g;}
+// Turns a chunk's data from the worker into meshes and puts them in the scene (js/core/chunk-arrivals.js decides
+// when). Returns the chunk record, or null when the data is no longer wanted.
 function onChunkData(d){
-  const key=chunkKey(d.cx,d.cz);const p=pending.get(key);if(!p||p.id!==d.id)return;pending.delete(key);
+  const key=chunkKey(d.cx,d.cz);const p=pending.get(key);if(!p||p.id!==d.id)return null;pending.delete(key);
   const S=CH.size,ox=d.cx*S,oz=d.cz*S;const group=new THREE.Group();group.position.set(ox,0,oz);
   const rec={cx:d.cx,cz:d.cz,lod:p.lod,group,hm:d.hm,dispose:[]};
   if(!d.empty){
@@ -159,6 +161,7 @@ function onChunkData(d){
   const old=chunks.get(key);if(old)disposeChunk(old);
   chunks.set(key,rec);scene.add(rec.group);hmBlit(rec);
   SIM.emit('chunk:add',rec);
+  return rec;
 }
 function disposeChunk(rec){scene.remove(rec.group);rec.dispose.forEach(d=>d.dispose());SIM.emit('chunk:remove',rec);}
 
@@ -178,16 +181,23 @@ function chunkMeshGround(d){
   };
 }
 
-// Gives a newly built chunk its cabin: the record always, the model when the chunk is detailed enough.
+// Gives a newly built chunk its cabin: the record at once, the model (when the chunk is detailed enough) as a job
+// of its own a little later (js/core/chunk-arrivals.js).
 function addCabinToChunk(rec,d){
   rec.cabin=d.cabin;
   if(d.empty||d.n<CABIN_MODEL_MIN_SEGS)return;
+  cabinJobs.push({rec,d});
+}
+// Builds the cabin model of a chunk that is still in the scene; returns its group, or null.
+function buildCabinModel(rec,d){
+  if(chunks.get(chunkKey(rec.cx,rec.cz))!==rec)return null;
   const ox=rec.cx*CH.size,oz=rec.cz*CH.size;
   const meshGround=chunkMeshGround(d);
   const cabin=buildCabin(d.cabin,(x,z)=>meshGround(x-ox,z-oz));
   cabin.group.position.set(d.cabin.x-ox,0,d.cabin.z-oz);
   rec.group.add(cabin.group);
   cabin.geometries.forEach(g=>rec.dispose.push(g));
+  return cabin.group;
 }
 
 /* ---- cabin lookups for the public API (sim.world.cabins / cabinInChunk / cabinsWithin) ---- */
@@ -248,6 +258,6 @@ function updateChunks(center){
   req.sort((a,b)=>a.d-b.d).forEach(r=>requestChunk(r.cx,r.cz,r.lod));
   for(const [k,rec] of chunks){if(!keep.has(k)){disposeChunk(rec);chunks.delete(k);}}
   for(const k of [...pending.keys()])if(!keep.has(k))pending.delete(k);
-  if(!worker&&syncQueue.length){const t0=performance.now();while(syncQueue.length&&performance.now()-t0<12){const m=syncQueue.shift();const r=buildChunkData(m.cx,m.cz,m.segs,m.size,m.trees,m.rocks,m.dens);r.out.id=m.id;onChunkData(r.out);}}
+  if(!worker&&syncQueue.length){const t0=performance.now();while(syncQueue.length&&performance.now()-t0<12){const m=syncQueue.shift();const r=buildChunkData(m.cx,m.cz,m.segs,m.size,m.trees,m.rocks,m.dens);r.out.id=m.id;queueArrivedChunk(r.out);}}
   return {missing,total:(2*R+1)*(2*R+1)};
 }

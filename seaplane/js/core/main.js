@@ -142,6 +142,7 @@ function renderFrame(dt){
   plane.elevP.rotation.x=-ctrl.pitch*20*D2R;plane.rudP.rotation.y=clamp(ctrl.yaw+(st.onWater?ctrl.roll*0.9:ctrl.roll*0.22),-1,1)*22*D2R;
   // world following
   if((chunkTick++%8)===0)updateChunks(st.pos);
+  integrateArrivedChunks(CHUNK_ARRIVALS.frameBudgetMs);
   if(HM.dirty){HM.t+=dt;if(HM.t>0.25){HM.tex.needsUpdate=true;HM.dirty=false;HM.t=0;}}
   followWithWater(pose.pos);
   applyEnv(dt);U.uTime.value+=dt;
@@ -171,8 +172,8 @@ function renderFrame(dt){
 resize();resetPlane(START.x,START.z,START.heading);updateFlapsUI();
 (function boot(){
   const t0=performance.now();
-  const stepB=()=>{const r=updateChunks(st.pos);const done=r.total-r.missing;$('loadbar').style.width=(done/r.total*100)+'%';
-    if(r.missing>0&&performance.now()-t0<60000){setTimeout(stepB,120);return;}
+  const stepB=()=>{integrateArrivedChunks(CHUNK_ARRIVALS.bootBudgetMs);const r=updateChunks(st.pos);const done=r.total-r.missing;$('loadbar').style.width=(done/r.total*100)+'%';
+    if((r.missing>0||chunkArrivalsWaiting()>0)&&performance.now()-t0<60000){setTimeout(stepB,120);return;}
     HM.tex.needsUpdate=true;
     try{renderer.compile(scene,camera);}catch(e){}
     runWarmUp();
