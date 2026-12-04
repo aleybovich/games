@@ -1,5 +1,5 @@
 'use strict';
-/* js/core/scenery.js: Trees, boulders and shoreline cabin models placed on terrain chunks. */
+/* js/core/scenery.js: Trees and boulders placed on terrain chunks (the cabin model is js/core/cabin-view.js). */
 /* ---- trees: layered branch cards (near), low-poly (far) ---- */
 function treeAtlas(){
   const S=512,c=document.createElement('canvas');c.width=c.height=S;const x=c.getContext('2d');const r=mulberry32(77);
@@ -113,16 +113,3 @@ vec4 triRockR(vec3 P,vec3 N,float s){vec3 w=pow(abs(N),vec3(4.0));w/=dot(w,vec3(
     .replace('#include <map_fragment>','vec3 rwn=inverseTransformDirection(normalize(vNormal),viewMatrix);vec4 rk=triRockR(vFogWorld,rwn,0.22);diffuseColor.rgb*=rk.rgb*1.25*mix(0.5,1.0,smoothstep(-0.5,1.5,vFogWorld.y));')
     .replace('#include <lights_fragment_end>','#include <lights_fragment_end>\n{float cs=cloudShadow(vFogWorld);reflectedLight.directDiffuse*=cs;reflectedLight.directSpecular*=cs;}');};
 rockMat.customProgramCacheKey=()=>'rocks';prepMat(rockMat);
-// shoreline cabins
-const cabinMats={wall:new THREE.MeshStandardMaterial({color:lin(0x6e4a2e),roughness:0.85}),roof:new THREE.MeshStandardMaterial({color:lin(0x3b4146),roughness:0.55,metalness:0.4}),
-  trim:new THREE.MeshStandardMaterial({color:lin(0xe8e2d4),roughness:0.7}),dock:new THREE.MeshStandardMaterial({color:lin(0x7a6248),roughness:0.9}),win:new THREE.MeshStandardMaterial({color:lin(0x20282c),roughness:0.1,metalness:0.6})};
-Object.values(cabinMats).forEach(prepMat);
-function buildCabin(){const g=new THREE.Group();
-  const w=new THREE.Mesh(new THREE.BoxGeometry(6,3.2,5),cabinMats.wall);w.position.y=1.6;g.add(w);
-  const roof=new THREE.Mesh(new THREE.CylinderGeometry(0.001,4.6,2.2,4,1),cabinMats.roof);roof.rotation.y=Math.PI/4;roof.scale.set(1.05,1,0.85);roof.position.y=4.3;g.add(roof);
-  const ch=new THREE.Mesh(new THREE.BoxGeometry(0.6,2.2,0.6),cabinMats.trim);ch.position.set(1.6,4.6,-0.8);g.add(ch);
-  for(const sx of [-1.6,1.6]){const wn=new THREE.Mesh(new THREE.BoxGeometry(1.1,0.9,0.08),cabinMats.win);wn.position.set(sx,1.9,2.52);g.add(wn);}
-  const door=new THREE.Mesh(new THREE.BoxGeometry(0.9,2.0,0.08),cabinMats.trim);door.position.set(0,1.0,2.52);g.add(door);
-  const deck=new THREE.Mesh(new THREE.BoxGeometry(2.4,0.25,16),cabinMats.dock);deck.position.set(0,0.35,12);g.add(deck);
-  for(let i=0;i<4;i++)for(const sx of [-1.1,1.1]){const p=new THREE.Mesh(new THREE.CylinderGeometry(0.12,0.12,3,6),cabinMats.dock);p.position.set(sx,-0.9,6+i*4.5);g.add(p);}
-  g.traverse(c=>{if(c.isMesh){c.castShadow=true;c.receiveShadow=true;}});return g;}

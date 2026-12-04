@@ -177,9 +177,9 @@ Signatures and layout budgets: `docs/ARCHITECTURE.md` sections 4.8, 4.9 and 6.
 ### 4.5 World and debug
 - `sim.world`: the task helpers (`heightAt`, `waveAt`, `findWater`, `addBuoy`, `addDock`,
   `track`, ...) plus `scene`, `add(object)`, `prepObj`, `chunkSize`, `home`, `cabins()` and
-  the async `cabinInChunk(cx, cz)` (deterministic, independent of level of detail).
-  **Known gap:** the current cabin placement rule finds no sites on this coastline, so the
-  world has no cabins yet; section 1.2 needs a new rule in `findCabin()` (`js/core/chunks.js`).
+  the async `cabinInChunk(cx, cz)` and `cabinsWithin(x, z, radiusM)` (deterministic,
+  independent of level of detail). A cabin record has the dock, the berth where a floatplane
+  stops and the approach over open water (ARCHITECTURE 4.7).
 - `sim.debug`: `advance(seconds)` (fixed-step, no rendering), `reset`, `snapshot`, `setPilot`,
   `setControls`, `setTaskSeed`, `renderFrames`, used by the test harness.
 

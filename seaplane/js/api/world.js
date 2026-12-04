@@ -2,7 +2,7 @@
 /* sim.world: the helpers tasks already had (ctx.world) plus scene access and cabin lookups
    for features. Loaded after the core files it reads. */
 (function () {
-  /** Cabins of the terrain chunks that are loaded right now (those near the aircraft). */
+  /** Cabin records (docs/ARCHITECTURE.md 4.7) of the terrain chunks that are loaded right now (those around the aircraft). */
   function loadedCabins() {
     const list = [];
     for (const rec of chunks.values()) {
@@ -27,6 +27,8 @@
     cabins: loadedCabins,
     /** Promise of the cabin in chunk (cx, cz), or null: same answer the terrain builder gives, without loading the chunk. */
     cabinInChunk: queryCabin,
+    /** Promise of the cabin records within radiusM of world x, z, nearest first; chunks need not be loaded. */
+    cabinsWithin: queryCabinsWithin,
     /** Edge length of a terrain chunk in metres; chunk (cx, cz) covers x in [cx*size, (cx+1)*size). */
     chunkSize: CH.size,
     /** Where every task starts: { x, z, heading } (heading in radians). */
