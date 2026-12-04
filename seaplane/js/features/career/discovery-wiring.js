@@ -53,8 +53,9 @@ export function createDiscovery(sim, state, save) {
 
   /* ---- where the aircraft is ---- */
 
+  /** Free flight or work is the task (flying or paused on the menu or a board). */
   function discoveryApplies() {
-    return sim.mode() === MODE_FLY && DISCOVERY_TASK_IDS.indexOf(sim.activeTaskId()) >= 0;
+    return DISCOVERY_TASK_IDS.indexOf(sim.activeTaskId()) >= 0;
   }
 
   /** Keeps `here.cabin` the cabin of the aircraft's chunk; the lookup is cached by the core, so cheap. */
@@ -100,6 +101,8 @@ export function createDiscovery(sim, state, save) {
   }
 
   function onFrame(dt) {
+    // paused (the menu, a board): a visit holds, so the board of the berth the aircraft sits at stays open
+    if (sim.mode() !== MODE_FLY) return;
     // only afloat in free flight or work; the chunk is followed only then (no lookups in the air)
     if (!discoveryApplies() || !plane.onWater) {
       resetBerthWatch(watch);
