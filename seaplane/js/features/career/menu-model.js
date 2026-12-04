@@ -12,7 +12,7 @@ const INTRO = 'Fly jobs from dock to dock: take one off a dock’s board, fly it
 const AWAY_TEXT = 'No board here. Land at a dock and taxi up to its berth for work.';
 const EMPTY_TEXT = 'No work posted here right now.';
 const LOADING_TEXT = 'Reading the board…';
-const ONE_SLOT_TEXT = 'One job at a time: deliver yours first.';
+const ONE_SLOT_TEXT = 'One job at a time: deliver yours first (Plan buys fuel).';
 
 /** The Start button of the Work tab: null (hidden) while working, else "Start work" or "Continue work". */
 export function startLabel(started, working) {
@@ -56,6 +56,17 @@ function jobCard(job, working) {
   };
 }
 
+/** "Fuel $3.00/kg · Wind W 10–15 kt": the dock's pump and the forecast, under the heading of a board. */
+function dockInfo(facts) {
+  if (!facts.working || !facts.dock) return null;
+  const parts = [];
+  if (!facts.fuelReal) parts.push('Fuel free (Fuel & weight Off)');
+  else if (facts.pump && facts.pump.sells) parts.push('Fuel $' + facts.pump.usdPerKg.toFixed(2) + '/kg');
+  else parts.push('No fuel sold here');
+  if (facts.windText) parts.push(facts.windText);
+  return parts.join(' · ');
+}
+
 /** The status line under the heading, or null. */
 function statusOf(facts) {
   if (!facts.started) return INTRO;
@@ -86,12 +97,17 @@ function boardPart(facts) {
 /**
  * facts: { started, working, x, z (the aircraft), dock (the berth it sits at, or null), job, board
  * ({ open, gone } or null while loading), moneyUsd, clockH, jobsDone, where (saved pose), nearestDock,
- * lastSlip }. -> { title, meta, status, job, cards, gone, note, lastSlip }.
+ * lastSlip, view ('board' | 'plan'), pump, fuelReal, windText }. -> { title, meta, info, view, canSwitch,
+ * status, job, cards, gone, note, lastSlip }. The plan view is only at a dock while working.
  */
 export function paneModel(facts) {
   const board = boardPart(facts);
   const slip = facts.lastSlip;
+  const canSwitch = !!(facts.working && facts.dock);
   return {
+    view: canSwitch && facts.view === 'plan' ? 'plan' : 'board',
+    canSwitch,
+    info: dockInfo(facts),
     title: facts.working && facts.dock ? facts.dock.name : WORK_TITLE,
     meta: facts.started ? clockText(hourOfDay(facts.clockH)) + ' · ' + money(facts.moneyUsd) : '',
     status: statusOf(facts),

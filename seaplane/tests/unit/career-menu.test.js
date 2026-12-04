@@ -57,7 +57,7 @@ test('with a job in the slot: the job, the board without Accept, and why', () =>
   const model = paneModel(facts({ job: JOB, board: { open: [PEOPLE], gone: [JOB] } }));
   assert.deepEqual(model.job, { title: 'Supplies · Heron Arm', detail: 'Groceries, 200 kg · 1.4 km from Home dock', pay: '$85', canDrop: true });
   assert.equal(model.cards[0].canAccept, false);
-  assert.equal(model.note, 'One job at a time: deliver yours first.');
+  assert.equal(model.note, 'One job at a time: deliver yours first (Plan buys fuel).');
   assert.deepEqual(model.gone, [{ id: 'home/1/0', kind: 'supply', title: 'Heron Arm', detail: 'Taken by another operator' }]);
 });
 
@@ -76,4 +76,19 @@ test('loading, an empty board, away from a dock, not working, never started', ()
   const fresh = paneModel(facts({ started: false, working: false, dock: null, board: null }));
   assert.equal(fresh.meta, '');
   assert.match(fresh.status, /^Fly jobs from dock to dock/);
+});
+
+test('W3: the Board | Plan switch at a dock, the pump and the wind under the heading', () => {
+  const pump = { sells: true, usdPerKg: 2.1 };
+  const board = paneModel(facts({ pump, fuelReal: true, windText: 'Wind W 10–15 kt' }));
+  assert.equal(board.canSwitch, true);
+  assert.equal(board.view, 'board');
+  assert.equal(board.info, 'Fuel $2.10/kg · Wind W 10–15 kt');
+  assert.equal(paneModel(facts({ view: 'plan', pump, fuelReal: true })).view, 'plan');
+  assert.equal(paneModel(facts({ pump: { sells: false, usdPerKg: 0 }, fuelReal: true })).info, 'No fuel sold here');
+  assert.equal(paneModel(facts({ pump, fuelReal: false })).info, 'Fuel free (Fuel & weight Off)');
+  const away = paneModel(facts({ dock: null, view: 'plan' }));
+  assert.equal(away.canSwitch, false, 'no plan away from a dock');
+  assert.equal(away.view, 'board');
+  assert.equal(away.info, null);
 });

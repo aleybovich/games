@@ -55,9 +55,16 @@ function otherSites(site, destinations) {
   return destinations.filter(dest => dest.id !== site.id);
 }
 
+/** The pay at the board's economy (board.payFactor, default 1: Standard), whole dollars. */
+function priced(job, payFactor) {
+  if (Number.isFinite(payFactor) && payFactor !== 1) job.pay = Math.round(job.pay * payFactor);
+  return job;
+}
+
 /**
- * The job lane `lane` posts in `slot` at `site`, or null. board: { seed, site, destinations }:
- * the career seed, the dock ({ id, name, x, z }) and where its jobs may go (the same shape).
+ * The job lane `lane` posts in `slot` at `site`, or null. board: { seed, site, destinations, payFactor }:
+ * the career seed, the dock ({ id, name, x, z }), where its jobs may go (the same shape) and the Work
+ * economy's pay factor (default 1).
  */
 export function postingAt(board, lane, slot) {
   const destinations = otherSites(board.site, board.destinations);
@@ -66,7 +73,7 @@ export function postingAt(board, lane, slot) {
   const times = postingTimes(rand, lane, slot);
   if (!times) return null;
   const posting = { id: jobId(board.site.id, lane, slot), origin: board.site, destinations, postedH: times.postedH, closesH: times.closesH };
-  return drawJob(rand, posting);
+  return priced(drawJob(rand, posting), board.payFactor);
 }
 
 function wasTaken(taken, id) {
@@ -94,7 +101,7 @@ function collectLane(board, lane, out) {
 }
 
 /**
- * The board of a dock now. board: { seed, site, destinations, clockH, taken } (taken: { jobId: closesH }
+ * The board of a dock now. board: { seed, site, destinations, clockH, taken, payFactor } (taken: { jobId: closesH }
  * of the jobs the player accepted). -> { open: jobs with hoursLeft, in lane order; gone: up to
  * BOARD_TAKEN_SHOWN_MAX jobs that just closed, the latest first }.
  */

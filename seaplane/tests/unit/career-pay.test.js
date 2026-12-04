@@ -14,8 +14,9 @@ const SUPPLY = {
 const PEOPLE = Object.assign({}, SUPPLY, { kind: 'passengers', kg: 170, seats: 2, goods: '2 anglers' });
 
 test('pay: base plus a rate per km and load unit, whole dollars (the worked examples)', () => {
-  assert.deepEqual(quotePay('supply', 8, 220, 0), { baseUsd: 60, distanceUsd: 158, totalUsd: 218 });
-  assert.deepEqual(quotePay('passengers', 8, 170, 2), { baseUsd: 40, distanceUsd: 160, totalUsd: 200 });
+  assert.deepEqual(quotePay('supply', 8, 220, 0), { baseUsd: 100, distanceUsd: 440, totalUsd: 540 });
+  assert.deepEqual(quotePay('passengers', 8, 170, 2), { baseUsd: 70, distanceUsd: 352, totalUsd: 422 });
+  assert.equal(quotePay('supply', 5, 190, 0).totalUsd, 338, 'the typical early job of ARCHITECTURE 4.20');
   assert.equal(loadFactor('supply', 150, 0), 1.5);
   assert.equal(loadFactor('passengers', 255, 3), 3);
   assert.ok(quotePay('supply', 2, 60, 0).totalUsd < quotePay('supply', 6, 60, 0).totalUsd, 'farther pays more');
@@ -27,21 +28,21 @@ test('a pay slip lists base and distance and adds up to the quote', () => {
   assert.equal(slip.jobId, 'home/0/0');
   assert.equal(slip.title, 'Supplies · Heron Arm');
   assert.deepEqual(slip.lines, [
-    { id: 'base', label: 'Base', usd: 60 },
-    { id: 'distance', label: '8.0 km × 220 kg', usd: 158 },
+    { id: 'base', label: 'Base', usd: 100 },
+    { id: 'distance', label: '8.0 km × 220 kg', usd: 440 },
   ]);
-  assert.equal(slip.totalUsd, 218);
-  assert.equal(sumLines(slip.lines), 218);
+  assert.equal(slip.totalUsd, 540);
+  assert.equal(sumLines(slip.lines), 540);
   const people = deliverySlip(PEOPLE, 0, 'Passengers');
   assert.equal(people.lines[1].label, '8.0 km × 2 seats');
-  assert.equal(people.totalUsd, 200, 'passengers are always all delivered');
+  assert.equal(people.totalUsd, 422, 'passengers are always all delivered');
 });
 
 test('cargo left behind is paid pro rata on a line of its own', () => {
   const slip = deliverySlip(SUPPLY, 110, 'x');
   assert.equal(slip.lines.length, 3);
-  assert.deepEqual(slip.lines[2], { id: 'short', label: 'Delivered 110 of 220 kg', usd: -109 });
-  assert.equal(slip.totalUsd, 109);
+  assert.deepEqual(slip.lines[2], { id: 'short', label: 'Delivered 110 of 220 kg', usd: -270 });
+  assert.equal(slip.totalUsd, 270);
   assert.equal(deliverySlip(SUPPLY, 0, 'x').totalUsd, 0);
   assert.equal(deliverySlip(SUPPLY, 219.8, 'x').lines.length, 2, 'rounding dust is not a shortfall');
 });

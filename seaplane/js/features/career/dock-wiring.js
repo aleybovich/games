@@ -11,10 +11,14 @@ import {
 import { berthedCabinId, createBerthWatch, resetBerthWatch, updateBerthWatch } from './berth-model.js';
 import { cabinName, parseCabinId } from './names-model.js';
 import { nearestRecord } from './query-model.js';
+import { straightWater } from './water-model.js';
 
 const RAD_TO_DEG = 180 / Math.PI;
 
-/** A dock as the work loop uses it: { id, name, x, z (the berth), headingDeg (nose out to open water) }. */
+/**
+ * A dock as the work loop uses it: { id, name, x, z (the berth), headingDeg (nose out to open water),
+ * waterM, waterHeadingDeg (the straight water to take off on: the cabin record's runway) }.
+ */
 export function dockOfCabin(cabin) {
   return {
     id: cabin.id,
@@ -22,11 +26,16 @@ export function dockOfCabin(cabin) {
     x: cabin.berthX,
     z: cabin.berthZ,
     headingDeg: (cabin.approachHeadingDeg + 180) % 360,
+    waterM: cabin.runwayM,
+    waterHeadingDeg: cabin.runwayHeadingDeg,
   };
 }
 
-function homeDock(home) {
-  return { id: HOME_SITE_ID, name: HOME_SITE_NAME, x: home.x, z: home.z, headingDeg: ((home.heading * RAD_TO_DEG) % 360 + 360) % 360 };
+/** Home as a dock; its straight water is measured along the home heading (water-model.js). */
+function homeDock(home, heightAt) {
+  const headingDeg = ((home.heading * RAD_TO_DEG) % 360 + 360) % 360;
+  const water = straightWater(heightAt, home.x, home.z, headingDeg);
+  return { id: HOME_SITE_ID, name: HOME_SITE_NAME, x: home.x, z: home.z, headingDeg, waterM: water.waterM, waterHeadingDeg: water.waterHeadingDeg };
 }
 
 /**
@@ -35,7 +44,7 @@ function homeDock(home) {
  */
 export function createDocks(sim, discovery) {
   const plane = sim.plane;
-  const home = homeDock(sim.world.home);
+  const home = homeDock(sim.world.home, sim.world.heightAt);
   /** Home as a record for the berth watch (which reads id, berthX, berthZ). */
   const homeBerth = { id: home.id, berthX: home.x, berthZ: home.z };
   const homeWatch = createBerthWatch();
