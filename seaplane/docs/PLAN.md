@@ -242,8 +242,8 @@ Rules for a piece:
 | 10 | Integration: jobs with load, fuel, weather and wind modifiers; balance | features that feed each other | |
 | 12 | Rewind 30 s after a crash (1.6) | train a failed landing again at once | on main |
 | 13 | Crash debrief (1.6) | know why it crashed | on main |
-| 14 | Realistic drag and propeller | glides and slows like a floatplane | done |
-| 15 | Elevator trim, Auto / Manual | fly any speed hands-off | done |
+| 14 | Realistic drag and propeller | glides and slows like a floatplane | on main |
+| 15 | Elevator trim, Auto / Manual | fly any speed hands-off | on main |
 | 11 | Final review: correctness, code quality, play-through on phone and desktop sizes | | |
 
 Small fixes made between pieces (closable banner, tilt centring, control switch on resume,
