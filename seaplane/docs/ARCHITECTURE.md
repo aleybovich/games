@@ -5,7 +5,7 @@ building and the rules; this file says how the code is laid out and what the pub
 If the code and this file disagree, that is a bug: fix one of them in the same change.
 
 Contents: 1 file map, 2 load order, 3 conventions and units, 4 the public API (4.12: the wind service, 4.13: the aircraft service,
-4.14: the flight log, 4.15: the missions, 4.16: the wildlife service, 4.17: the crash debrief),
+4.14: the flight log, 4.15: the missions, 4.16: the wildlife service, 4.17: the crash debrief, 4.18: the work mode),
 5 events, 6 HUD and menu, 7 adding a feature, 8 tests, 9 offline, 10 gotchas.
 
 ## 1. File map
@@ -34,7 +34,8 @@ seaplane/
      physics steps; adaptive-resolution.js lowers the pixel ratio under load; perf-overlay.js is the ?perf read-out)
   js/features/index.js     loads every feature (ES module)
   js/features/loader.js    installs features, isolating failures (pure)
-  js/features/<name>/index.js   wind, aircraft, flightlog, missions, wildlife, debrief (done); atmosphere, career (stubs)
+  js/features/<name>/index.js   wind, aircraft, flightlog, missions, wildlife, debrief (done); career (W1 of the work
+                           mode: cabin names and discovery, 4.18); atmosphere (stub)
   sw.js                    service worker; VERSION and CORE are generated
   tools/gen-precache.mjs   regenerates the offline lists in seaplane/sw.js and ../sw.js
   tools/calibrate-takeoff.mjs   measures take-off runs in the physics, compares the aircraft estimate, fits its constants
@@ -389,7 +390,8 @@ dock head on piles, a lamp. In cabin chunks the trees and boulders that would st
 cabin, on the dock or in the berth are left out (`keepsClearOfSite`); no other chunk changes.
 Windows and the dock lamp light up as `sim.env.sky.daylight` falls below 0.5 and are fully lit
 at 0.2 (`CABIN_GLOW`; one shared material, updated once per drawn frame). The nav map draws each
-cabin of a loaded chunk as a square with a tick along its dock.
+cabin of a loaded chunk as a square with a tick along its dock; the career layer adds the names of the cabins
+found and a "?" beside the others (4.18).
 
 ### 4.8 UI: `sim.ui`
 
@@ -941,6 +943,56 @@ checks that those shared with the flight log, the physics, the aircraft, Landing
 and the Dead stick mission agree; `tests/unit/debrief-guidance.test.js` covers the targets, the timeline and the
 recipe for every cause.
 
+### 4.18 Work mode (career): `sim.service('career')`
+
+Provided by `js/features/career/` (may be `null`). The work mode of PLAN 1.2 is built in pieces W1 to W18; this
+section grows with them. **W1, cabins with names and discovery**, is what exists so far.
+
+```
+cabins()             -> the discovered cabins, in the order found: copies of their cabin records (4.7) plus
+                        { name, discovered: true, discoveredAt (ms since 1970) }
+nearestCabin(pos)    -> the discovered cabin nearest to pos ({ x, z }; default the aircraft), as above plus
+                        distanceM, or null
+isDiscovered(id)     -> boolean
+cabinName(cabinOrId) -> the name of any cabin, found or not: a record or an id "cx,cz" ('' for anything else)
+berthed()            -> the cabin whose berth the aircraft has taxied up to and still sits at, as cabins(),
+                        or null (only where discovery runs: free flight and work)
+whenLoaded()         -> Promise, resolved (to the number of cabins) once the cabins found in earlier sessions
+                        are listed by cabins() and drawn on the map (their records are looked up again at load)
+```
+- **Names** (`names-model.js`) come from the cabin id alone, so they are never saved and are the same in every
+  save: a root and a suffix, "Heron Arm", "Lindvik Cabin". 48 words of the coast take a water suffix (Arm, Cove,
+  Bay, Bight, Inlet, Narrows, Point, Reach, Sound, Haven), 32 old farm names a homestead suffix (Cabin, Landing,
+  Dock, Camp). Both come from one lattice number `n = (cx + 89 cz) mod 320`: the root is `n mod 80` and the suffix
+  is the root's own pick (a hash of the root) moved on by `floor(n / 80)`. Unlike a hash, the lattice guarantees
+  that two chunks at most 9 chunks apart never share a root (no two cabins within 8 km) and the very same name
+  recurs only more than 18 chunks away. Changing the word lists or the numbers renames every cabin.
+- **Discovery** (`berth-model.js`): in free flight and the work task (`DISCOVERY_TASK_IDS`; never in a mission,
+  which keeps its view and objectives to itself), a cabin is discovered when the aircraft is afloat, not crashed,
+  within 25 m of its berth and slower than 2.6 m/s (5 kt) over the ground for 1.5 s (`BERTH_*` in `config.js`),
+  so taxiing past does not count and stopping at the dock does. A visit is counted once; leaving the berth ends
+  it, as do a reset, a rewind and a task start. Only the cabin of the chunk the aircraft floats in is checked (a
+  berth lies 45 m or more inside its chunk): it is looked up with `sim.world.cabinInChunk` when the aircraft is on
+  the water in a new chunk, and at once after a `reset`, so it does not depend on loaded terrain.
+- **When a cabin is found**: a banner (`sim.ui.banner`, the name and "Cabin found · the 3rd on your map", 4.5 s),
+  a logbook entry through the flight log's `record` (type `cabin`, "Cabin found · Heron Arm", detail "1.4 km NE of
+  home · the 3rd cabin found", `data: { id, name, x, z }`), the event `cabin:discovered` (the record as
+  `cabins()` gives it) and a save.
+- **Saved** under store key `career` as `{ v: 1, sites: { "<cabin id>": { discovered: true, discoveredAt } } }`
+  (`sites-model.js`). Damaged sites are dropped one by one, a missing time reads as 0, and fields this version does
+  not know (later pieces' sites and company) are kept. A saved id the placement rule no longer puts there stays
+  saved but is not listed.
+- **Nav map** (`map-view.js`, a `sim.map.addLayer` layer): every discovered cabin on the map gets an amber ring
+  (and the core's square when its chunk is not loaded) and its name; the cabins of loaded chunks not yet found get
+  a small "?". Names never overlap each other or the aircraft symbol: the nearest are placed first, right of the
+  ring, else left, else a line up or down, and a name with no room is left out until the map is zoomed in.
+- Every constant (thresholds, word lists, lattice numbers, map sizes and colours) is in `js/features/career/config.js`.
+- Tests: `tests/unit/career-names.test.js` (format, determinism, both radii over a wide area, the real coast),
+  `career-berth.test.js`, `career-sites.test.js`, `career-query.test.js`; `tests/e2e/career-cabins.test.js`
+  (discovery at a berth with banner, store, logbook and event; a mission left alone; the service; the map labels;
+  a reload; screenshots `career-found-desktop.png`, `career-map-desktop.png`, `career-map-phone.png`,
+  `career-map-phone-large.png`).
+
 ## 5. Events
 
 | Event | Payload | When |
@@ -970,7 +1022,7 @@ immediately before the `crash`.
 
 Events of the features so far: `wind:changed` (4.12), `aircraft:engine`, `aircraft:fuel-low`,
 `aircraft:loaded`, `aircraft:unloaded`, `aircraft:refuelled` (4.13), `landing:graded`,
-`flightlog:entry` (4.14), `mission:planned` (4.15), `debrief:ready` (4.17).
+`flightlog:entry` (4.14), `mission:planned` (4.15), `debrief:ready` (4.17), `cabin:discovered` (4.18).
 
 Features emit their own namespaced events (`landing:graded`, `cabin:discovered`,
 `wind:changed`, ...; PLAN 4.2).
@@ -1109,7 +1161,8 @@ Auto state machine; `tests/e2e/trim.test.js`: hands-off speeds at every trim, ke
 tilt, the flare, the take-off run, task start, rewind, the setting, screenshots); smooth frames
 (`tests/e2e/smooth.test.js`: no shader compiled when wildlife first comes into view on Fast and High, new terrain
 joining a few chunks a frame nearest first and uploaded before a turn shows it, adaptive resolution down and up,
-the `?perf` overlay).
+the `?perf` overlay); the work mode (`tests/unit/career-*.test.js`: names, the berth watch, the saved sites, the
+queries; `tests/e2e/career-cabins.test.js`: discovery, missions left alone, the service, the map, a reload).
 
 The golden fixture (`tests/fixtures/golden.json`) was first recorded from the original
 single-file game; since piece 14 (PLAN 1.7) it holds the trajectories of the realistic drag and
