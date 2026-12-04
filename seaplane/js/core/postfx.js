@@ -3,7 +3,15 @@
 /* ---- reflections ---- */
 const mirrorCam=new THREE.PerspectiveCamera();mirrorCam.layers.set(0);
 const clipPlane=new THREE.Plane(new THREE.Vector3(0,1,0),0.4);
-const _rf=new THREE.Vector3(),_ru=new THREE.Vector3();
+// With the reflection on, the scene is drawn twice a frame: mirrored, cut at the water by clipPlane, and as seen.
+// A shader program depends on the number of clip planes, so going from one plane to none and back made three.js
+// re-derive the program of every material seen in both views, twice a frame (about 20 a frame, 65 KB of garbage).
+// The view as seen therefore carries one plane too, placed so far below the water that it never cuts anything.
+const NO_CUT_PLANE_DEPTH_M=1e6;
+const MIRROR_CLIP_PLANES=[clipPlane];
+const VIEW_CLIP_PLANES=[new THREE.Plane(new THREE.Vector3(0,1,0),NO_CUT_PLANE_DEPTH_M)];
+if(reflRT)renderer.clippingPlanes=VIEW_CLIP_PLANES;
+const _rf=new THREE.Vector3(),_ru=new THREE.Vector3(),_skyAt=new THREE.Vector3();
 function renderReflection(){
   if(!reflRT)return;
   mirrorCam.position.set(camera.position.x,-camera.position.y,camera.position.z);
@@ -11,9 +19,9 @@ function renderReflection(){
   mirrorCam.up.copy(_ru);mirrorCam.lookAt(mirrorCam.position.x+_rf.x,mirrorCam.position.y+_rf.y,mirrorCam.position.z+_rf.z);
   mirrorCam.projectionMatrix.copy(camera.projectionMatrix);mirrorCam.projectionMatrixInverse.copy(camera.projectionMatrixInverse);mirrorCam.updateMatrixWorld();
   waterUniforms.uTexMat.value.set(0.5,0,0,0.5,0,0.5,0,0.5,0,0,0.5,0.5,0,0,0,1).multiply(mirrorCam.projectionMatrix).multiply(mirrorCam.matrixWorldInverse);
-  const sp=sky.position.clone();sky.position.copy(mirrorCam.position);
-  renderer.clippingPlanes=[clipPlane];renderer.setRenderTarget(reflRT);renderer.clear();renderer.render(scene,mirrorCam);renderer.setRenderTarget(null);renderer.clippingPlanes=[];
-  sky.position.copy(sp);
+  _skyAt.copy(sky.position);sky.position.copy(mirrorCam.position);
+  renderer.clippingPlanes=MIRROR_CLIP_PLANES;renderer.setRenderTarget(reflRT);renderer.clear();renderer.render(scene,mirrorCam);renderer.setRenderTarget(null);renderer.clippingPlanes=VIEW_CLIP_PLANES;
+  sky.position.copy(_skyAt);
 }
 
 /* ---- post-processing ---- */
