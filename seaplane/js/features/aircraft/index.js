@@ -86,6 +86,11 @@ export function install(sim) {
     return estimateTakeoffRunM(collectTakeoffFacts());
   }
 
+  /** The run for other facts, e.g. a heavier load: facts left out ({ massKg, flapNotch, headwindMs, powerScale }) are the present ones. */
+  function estimateRun(facts) {
+    return estimateTakeoffRunM(Object.assign({}, collectTakeoffFacts(), facts));
+  }
+
   function takeoffOutlook() {
     return Object.assign({}, outlook.update(collectTakeoffFacts()));
   }
@@ -349,6 +354,7 @@ export function install(sim) {
     restoreEngine,
     engine: systems.engine,
     takeoffRun,
+    estimateRun,
     takeoffOutlook,
     defaults: () => Object.assign({}, systems.defaults),
   });

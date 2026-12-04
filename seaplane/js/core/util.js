@@ -15,7 +15,8 @@
    (heightAt, waveAt, findWater, findShoreWater, findLand, addBuoy, addDock,
    addRing, addFire), ctx.objective(title, text, progress0to1), ctx.target(vec3|null),
    ctx.action(label|null, onPress), ctx.toast(msg), ctx.complete(text, stats),
-   ctx.fail(text), ctx.rand() (seeded per attempt), ctx.time (seconds since start).
+   ctx.fail(text, stats, headline), ctx.setThrottle(0..1), ctx.rand() (seeded per attempt),
+   ctx.time (seconds since start). Full reference: docs/ARCHITECTURE.md 4.6.
    ===================================================================== */
 
 // the public API object, created by js/api/create-sim.js before the core loads
