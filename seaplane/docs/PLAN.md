@@ -169,39 +169,36 @@ Signatures and layout budgets: `docs/ARCHITECTURE.md` sections 4.8, 4.9 and 6.
 - `sim.debug`: `advance(seconds)` (fixed-step, no rendering), `reset`, `snapshot`, `setPilot`,
   `setControls`, `setTaskSeed`, `renderFrames`, used by the test harness.
 
-## 5. Phases
+## 5. How the work is delivered
 
-### Phase 0: foundation (one agent, then verified)
-1. Split the inline script and styles out of `index.html` into `css/base.css` and
-   `js/core/*.js` with no behaviour change. Verify by screenshot and by a scripted flight.
-2. Build `js/api/`: events, service registry, store, env, aircraft values, UI extension
-   points, map layers, debug stepping. Document it in `docs/ARCHITECTURE.md`.
-3. Add the seams in the core, defaulting to today's behaviour:
-   physics uses air-relative velocity, total mass and engine state; waves use `env.sea`;
-   sun, haze, fog and cloud values become uniforms driven by `env.sky` and `env.fog`.
-4. Test harness: serve from disk, three.js from an npm copy, fast-forward the sim without
-   rendering, screenshots on demand. Unit and e2e runners. Smoke test for every existing mission.
-5. `tools/gen-precache.mjs` and updated service workers.
-6. Feature loader with one empty, loading stub per planned feature.
+One agent at a time. The work is cut into **pieces**; each piece is finished, tested,
+merged into the working branch and pushed before the next one starts. The branch is
+playable after every piece, so stopping at any point leaves a working game with
+everything finished so far.
 
-### Phase 1: features (parallel agents, one git worktree each)
-| Agent | Owns | Delivers |
-|---|---|---|
-| wind | `js/features/wind/`, wind parts of core physics and water shader | 1.1 |
-| atmosphere | `js/features/atmosphere/`, sky/fog/light driving | 1.4 |
-| aircraft-systems | `js/features/aircraft/`, `js/features/flightlog/` | 1.3, engine failure system, landing grades |
-| career | `js/features/career/` | 1.2 |
-| missions | `js/features/missions/` | sightseeing, SAR, dead-stick, short lake |
-| living-world | `js/features/wildlife/` | whales, boats, ferries, birds |
+Rules for a piece:
+- It works on its own. A missing later piece must not break it.
+- Inside a piece, work in small steps. Every commit keeps the game playable and the tests
+  green, so an interrupted piece can still be merged up to its last commit.
+- Done means: unit and browser tests pass, the full suite passes, screenshots were looked
+  at on desktop and phone sizes, the precache lists are regenerated, the docs match.
 
-### Phase 2: integration (one agent)
-Merge, then connect the features: jobs carry payload, fuel and weather/time/wind
-modifiers; fuel caches at cabins; logbook shows grades and earnings; menu and HUD are
-coherent on a phone; precache lists regenerated; README updated; balance pass.
+| # | Piece | Gives the player | Status |
+|---|---|---|---|
+| 0 | Foundation: split into files, public API, test harness, offline lists | nothing visible; same game, tabbed menu | done |
+| 1 | Wind core: Off / Easy / Challenging, gusts, terrain effects, swell, HUD read-out, windsock | wind to fly in | next |
+| 2 | Cabins: placement that finds usable shores, cabin on a slope, map marks | cabins in the world | started |
+| 3 | Aircraft systems and logbook: payload, fuel, engine failure, take-off read-out, landing grades | weight and fuel matter; every landing graded | started |
+| 4 | Rendering groundwork: sun, sky, fog and sea surface adjustable at run time | nothing visible yet | started |
+| 5 | Wind on the water: streaks, whitecaps, calm lee, glassy water | read the wind from the water | |
+| 6 | Weather and time of day: moving sun, dusk, fog banks, overcast, cabin lights | atmosphere and a clock | |
+| 7 | Missions: sightseeing, search and rescue, dead-stick, short lake | four new missions | started |
+| 8 | Living world: boats, ferries, whales, birds | a world that is not empty | started |
+| 9 | Career: discover cabins, jobs, money, fuel caches | a reason to keep flying | |
+| 10 | Integration: jobs with load, fuel, weather and wind modifiers; balance | features that feed each other | |
+| 11 | Final review: correctness, code quality, play-through on phone and desktop sizes | | |
 
-### Phase 3: review and fix
-Independent reviews (correctness, code quality against section 2, play-through on desktop
-and phone sizes), fixes, full test run, final verification.
+"Started" pieces have unfinished work parked on local branches from an earlier parallel run.
 
 ## 6. Definition of done
 - Wind Off reproduces the old flight behaviour.
