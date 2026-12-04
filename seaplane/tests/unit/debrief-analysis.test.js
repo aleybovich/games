@@ -5,34 +5,12 @@ import { readFileSync } from 'node:fs';
 import * as debriefConfig from '../../js/features/debrief/config.js';
 import * as flightlogConfig from '../../js/features/flightlog/config.js';
 import { MAX_TAKEOFF_MASS_KG as AIRCRAFT_MAX_TAKEOFF_MASS_KG } from '../../js/features/aircraft/config.js';
+import * as missionsConfig from '../../js/features/missions/config.js';
 import { analyseCrash, debriefSummary } from '../../js/features/debrief/debrief-model.js';
 import { crashKind, stallSpeedKt } from '../../js/features/debrief/facts-model.js';
 import { formatFpm, groupThousands } from '../../js/features/debrief/format-model.js';
 import { createFlightRecord, createSample, sampleDue } from '../../js/features/debrief/record-model.js';
-
-const EVERY_S = debriefConfig.RECORD_EVERY_S;
-const CRASH_T = 100;
-
-/**
- * A synthetic flight: samples every 0.25 s for `seconds` before the crash at CRASH_T. shape(secondsBefore) returns the
- * fields that differ from a steady glide (63 kt, 500 ft/min down, 3° nose-up, flaps 30, power 30%).
- */
-function flight(seconds, shape) {
-  const history = [];
-  for (let before = seconds; before > 1e-9; before -= EVERY_S) history.push(sampleAt(CRASH_T - before, before, shape));
-  return history;
-}
-
-function sampleAt(t, before, shape) {
-  return Object.assign(createSample(), {
-    t, iasKt: 63, gsKt: 63, vsFpm: -500, pitchDeg: 3, bankDeg: 0, aglFt: 40 + before * 8, groundM: 0, altM: 12 + before * 2.5,
-    flaps: 2, throttle: 0.3, rpm: 0.4, stall: false, onWater: false, engineOn: true, massKg: 1900, headwindKt: 0,
-  }, shape ? shape(before) : {});
-}
-
-function impactSample(fields) {
-  return sampleAt(CRASH_T, 0, () => fields);
-}
+import { CRASH_T, flight, impactSample, sampleAt } from './helpers/debrief-flights.js';
 
 const lineIds = debrief => debrief.lines.map(line => line.id);
 
@@ -50,7 +28,12 @@ test('hard landing, too fast and steep on final: sink first, then speed and the 
   assert.equal(debrief.lines[0].safe, 'keep it under 300');
   assert.match(debrief.lines[1].text, /^Airspeed 84 kt$/);
   assert.match(debrief.lines[2].text, /^Descending 1,400 ft\/min on final$/);
-  for (const line of debrief.lines) assert.ok(line.tip.length > 10 && line.tip.length < 60, line.tip);
+  for (const line of debrief.lines) assert.ok(line.tip.length > 10 && line.tip.length < 70, line.tip);
+  assert.equal(debrief.lines[0].also, 'at 84 kt, nose 1° up', 'the speed and the angle go with the sink');
+  assert.equal(debrief.lines[1].also, 'with flaps up, nose 1° up');
+  assert.equal(debrief.lines[1].safe, 'land at 55–65 kt');
+  assert.equal(debrief.lines[1].tip, 'Power back to about 25% and slow to 63 kt before final.');
+  assert.equal(debrief.lines[2].also, 'at 86 kt');
   assert.equal(debriefSummary(debrief), 'too fast and steep on final (sink 1,150 ft/min)');
 });
 
@@ -232,14 +215,25 @@ test('collisions with a boat, a ferry and a whale', () => {
 
 /* ---- unknown and edge cases ---- */
 
-test('an unknown reason gets the facts at impact and no made-up cause', () => {
+test('an unknown reason gets the facts at impact, the timeline and a general recipe, and no made-up cause', () => {
   const history = flight(5, () => ({}));
   const debrief = analyseCrash('Struck by lightning', history, impactSample({ iasKt: 72, vsFpm: -400, pitchDeg: 3, bankDeg: 5 }), {});
   assert.equal(debrief.known, false);
   assert.equal(debrief.cause, null);
-  assert.equal(debrief.heading, 'At impact');
-  assert.deepEqual(debrief.lines.map(line => line.text), ['72 kt, sink 400 ft/min, 3° nose-up, bank 5° right']);
-  assert.equal(debrief.lines[0].tip, '');
+  assert.equal(debrief.heading, 'Cause not known');
+  assert.deepEqual(debrief.lines, [], 'no made-up cause');
+  assert.equal(debrief.situation, 'flight');
+  const rows = Object.fromEntries(debrief.atImpact.map(row => [row.id, row]));
+  assert.deepEqual(Object.keys(rows).slice(0, 4), ['speed', 'sink', 'nose', 'bank']);
+  assert.equal(rows.speed.value, '72 kt');
+  assert.equal(rows.sink.value, '400 ft/min');
+  assert.equal(rows.nose.value, '3° up');
+  assert.equal(rows.bank.value, '5° right');
+  assert.ok(debrief.atImpact.every(row => ['ok', 'marginal', 'bad', 'info'].includes(row.status)));
+  assert.equal(debrief.recipe.title, 'Flying it safely');
+  assert.equal(debrief.recipe.steps.length, 4);
+  assert.ok(debrief.recipe.steps.every(item => !item.focus), 'nothing to stress');
+  assert.ok(debrief.timeline.length >= 2);
   assert.equal(debriefSummary(debrief), '');
 });
 
@@ -250,7 +244,9 @@ test('works without any history and with missing fields', () => {
   assert.equal(debrief.lines[0].text, 'Sink 1,000 ft/min');
   const odd = analyseCrash(undefined, undefined, { t: 0 }, undefined);
   assert.equal(odd.known, false);
-  assert.match(odd.lines[0].text, /^0 kt/);
+  assert.equal(odd.atImpact[0].value, '0 kt');
+  assert.deepEqual(odd.timeline.map(moment => moment.id), ['impact']);
+  assert.ok(odd.recipe.steps.length >= 3);
 });
 
 test('samples newer than the impact are ignored', () => {
@@ -289,6 +285,37 @@ test('the limits agree with the flight log, the physics and the aircraft', () =>
   assert.equal(debriefConfig.MAX_TAKEOFF_MASS_KG, AIRCRAFT_MAX_TAKEOFF_MASS_KG);
   assert.equal(Math.round(4.2 * debriefConfig.MS_TO_FPM), debriefConfig.SINK_BREAK_FPM, 'physics: hard landing above 4.2 m/s');
   assert.equal(Math.floor(4.5 * debriefConfig.MS_TO_KT), debriefConfig.GROUNDING_SPEED_KT, 'physics: aground above 4.5 m/s');
+  // the targets of the "At impact" panel
+  assert.equal(debriefConfig.SINK_HARD_FPM, flightlogConfig.SINK_HARD_FPM);
+  assert.equal(debriefConfig.PITCH_SAFE_MAX_DEG, flightlogConfig.PITCH_HIGH_FREE_DEG);
+  assert.equal(debriefConfig.PITCH_HIGH_WORST_DEG, flightlogConfig.PITCH_HIGH_WORST_DEG);
+  assert.equal(debriefConfig.DRIFT_SAFE_KT, flightlogConfig.DRIFT_FREE_KT);
+  assert.equal(debriefConfig.DRIFT_WORST_KT, flightlogConfig.DRIFT_WORST_KT);
+  assert.equal(flightlogConfig.PITCH_ADVICE, 'about ' + debriefConfig.PITCH_FLARE_DEG + '° nose-up');
+  assert.equal(debriefConfig.BEST_GLIDE_KT, missionsConfig.DEADSTICK.BEST_GLIDE_KT, 'the glide speed the Dead stick mission tells');
+  assert.equal(debriefConfig.FAIR_GLIDE_RATIO, missionsConfig.DEADSTICK.FAIR_GLIDE_RATIO);
+});
+
+test('the advice agrees with Landing school, the help text, the trim and the physics', () => {
+  const school = readFileSync(new URL('../../js/core/tasks/landing-school.js', import.meta.url), 'utf8');
+  assert.match(school, new RegExp('V_APP=' + debriefConfig.APPROACH_SPEED_KT + '\\b'));
+  assert.match(school, new RegExp('P_APP=' + debriefConfig.APPROACH_POWER_SHARE + '\\b'));
+  assert.match(school, new RegExp('st\\.flaps<1&&kt>' + debriefConfig.FLAPS_15_BELOW_KT + '\\b'));
+  assert.match(school, new RegExp('st\\.flaps<2&&kt>' + debriefConfig.FLAPS_30_BELOW_KT + '\\b'));
+  assert.match(school, new RegExp('kt>tgt\\+' + debriefConfig.APPROACH_FAST_MARGIN_KT + '\\b'));
+  assert.match(school, /GS_ANG=4\.5\*D2R/);
+  assert.match(school, /s=-3300;/);
+  const glidePathFt = 3300 * Math.tan(4.5 * Math.PI / 180) * debriefConfig.M_TO_FT;
+  assert.ok(Math.abs(glidePathFt - debriefConfig.FINAL_START_FT) < 10, 'joins the glide path at ' + glidePathFt + ' ft');
+  const flareM = Number(school.match(/g\.h<(\d+)&&/)[1]);
+  assert.equal(Math.round(flareM * debriefConfig.M_TO_FT / 10) * 10, debriefConfig.FLARE_HEIGHT_FT, 'Landing school flares below 6 m');
+  const help = readFileSync(new URL('../../js/core/menu.js', import.meta.url), 'utf8');
+  assert.ok(help.includes('Land at ' + debriefConfig.LANDING_SPEED_KT + ' kt with flaps 30'));
+  const trim = readFileSync(new URL('../../js/core/trim-model.js', import.meta.url), 'utf8');
+  assert.ok(trim.includes('stall + ' + debriefConfig.STALL_MARGIN_KT + ' kt'), 'the trim\'s slowest hands-off speed');
+  const physics = readFileSync(new URL('../../js/core/physics.js', import.meta.url), 'utf8');
+  assert.ok(physics.includes('aStall:' + debriefConfig.NOSE_HIGH_WORST_DEG + '*D2R'), 'the wing stalls at 15°');
+  assert.ok(debriefConfig.STALL_KT_BY_FLAPS[2] + debriefConfig.STALL_MARGIN_KT <= debriefConfig.LANDING_SPEED_KT);
 });
 
 test('stall speeds follow the physics lift curve and the mass', () => {

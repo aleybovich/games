@@ -66,9 +66,14 @@ and progress that carries over. This file is the brief every contributor works f
   where it was 30 seconds before the crash (or as far back as the flight goes), mission and
   all, so a failed landing can be flown again straight away and as often as wanted.
 - **Crash debrief**: the crash screen says why it crashed, in one heading and a few lines with the
-  measured values, what is safe and a tip ("Why: too fast and steep on final", "Sink 1,150 ft/min — keep
-  it under 300"): sink, attitude, bank, speed, flaps, power, a stall, a dive, rising ground, shallows,
-  boats. Crash, understand why, rewind, try again. Always on.
+  measured values, what is safe and a correction ("Why: too fast and steep on final", "Sink 1,150 ft/min at
+  84 kt, nose 1° up — keep it under 300"): sink, attitude, bank, speed, flaps, power, a stall, a dive, rising
+  ground, shallows, boats. Beside it the full picture: the aircraft's figures at impact (airspeed, sink, nose,
+  bank, flaps, power, drift, wind, height before) each against its target for the situation and the mass,
+  marked ok / marginal / bad; what happened in the last seconds in three or four moments; and how to do it next
+  time, a short recipe for the situation filled with this flight's numbers ("Rewind 30 s and try: ..."). On a
+  phone the buttons stay in view and the debrief scrolls beside them. Crash, understand why, rewind, try again.
+  Always on.
 
 ### 1.7 Flight model realism
 The aircraft flies like a Beaver-class floatplane, not a clean landplane. Floats, struts and a
@@ -182,7 +187,7 @@ Callers must handle `null`.
 | `aircraft` | aircraft | `level()` → `'off'|'real'` (Fuel & weight setting); `load({ kg, label, fixed })`, `unload(part)` → what came off; `payload()`; `fuel()` → `{ kg, capacityKg, enduranceMin, ... }`; `refuel(kg)` → kg added; `setFuel(kg)`; `failEngine({ reason })`, `restoreEngine()`, `engine()`; `takeoffRun()` → metres estimate for current weight, flaps and wind; `takeoffOutlook()` adds the water ahead. Details: ARCHITECTURE 4.13 |
 | `flightlog` | flightlog | `entries(limit)`; `totals()`; `lastLanding()` → grade info; `record({ type, title, detail, time, data })` for other features' entries. Listens to core events, grades every landing, emits `landing:graded`. Details: ARCHITECTURE 4.14 |
 | `wildlife` | wildlife | `enabled()`; `vessels()`, `whales()`, `birds()` → positions and kinds; `nearest(kind, pos)`; `counts()`; `spawn(kind, options)` to place one by hand (tests, screenshots, missions), `remove(id)`, `clearSpawned()`. Details: ARCHITECTURE 4.16 |
-| `debrief` | debrief | `last()` → the last crash's debrief `{ known, cause, heading, lines }` or null; `summary()`. Details: ARCHITECTURE 4.17 |
+| `debrief` | debrief | `last()` → the last crash's debrief `{ known, cause, situation, heading, lines, atImpact, timeline, recipe }` or null; `summary()`. Details: ARCHITECTURE 4.17 |
 | `career` | career | `cabins()` discovered list; `nearestCabin(pos)`; `money()`; `earn(amount, reason)`; `spend(amount, reason)` → boolean |
 
 ### 4.4 UI extension points
@@ -244,6 +249,7 @@ Rules for a piece:
 | 13 | Crash debrief (1.6) | know why it crashed | on main |
 | 14 | Realistic drag and propeller | glides and slows like a floatplane | on main |
 | 15 | Elevator trim, Auto / Manual | fly any speed hands-off | on main |
+| 17 | Crash debrief, full: facts vs targets, timeline, how to do it next time | learn from every crash | done |
 | 11 | Final review: correctness, code quality, play-through on phone and desktop sizes | | |
 
 Small fixes made between pieces (closable banner, tilt centring, control switch on resume,
