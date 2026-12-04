@@ -1,8 +1,179 @@
-// Cabin network and bush-pilot career (PLAN 1.2): discovery, jobs, money. Provides the 'career' service.
-// Stub: loads and does nothing yet. Keep this file to wiring only; put logic in
-// *-model.js (pure, unit-tested) and THREE / DOM / audio in *-view.js.
+// Work mode (PLAN 1.2), W1: cabins with names and discovery. Provides the 'career' service and
+// emits 'cabin:discovered' (docs/ARCHITECTURE.md 4.18). Wiring only: the berth watch
+// (berth-model.js), the saved discoveries (sites-model.js), names (names-model.js), the words and
+// queries (query-model.js) and the nav-map layer (map-view.js).
+import { DISCOVERY_BANNER_S, DISCOVERY_TASK_IDS, LOG_ENTRY_TYPE, STORE_KEY } from './config.js';
+import { berthedCabinId, createBerthWatch, resetBerthWatch, updateBerthWatch } from './berth-model.js';
+import { cabinName, parseCabinId } from './names-model.js';
+import { describeCabin, discoveryReport, nearestRecord } from './query-model.js';
+import {
+  discoveredCount, discoveredIds, isDiscovered, markDiscovered, restoreSites, serializeSites,
+} from './sites-model.js';
+import { createCabinLayer } from './map-view.js';
+
+/** The mode in which the aircraft is being flown (sim.mode()). */
+const MODE_FLY = 'fly';
 
 /** Called once by js/features/index.js with the public API (docs/ARCHITECTURE.md). */
 export function install(sim) {
-  void sim;
+  const plane = sim.plane;
+  const state = restoreSites(sim.store.get(STORE_KEY, null));
+  /** Discovered cabins whose records have come back from sim.world.cabinInChunk, by id. */
+  const known = new Map();
+  /** Cabins of the terrain chunks loaded now, by id (kept from chunk:add / chunk:remove). */
+  const loaded = new Map();
+  const watch = createBerthWatch();
+  /** The cabin of the chunk the aircraft floats in (a berth lies 45 m or more inside its chunk). */
+  const here = { cx: NaN, cz: NaN, cabin: null };
+  const aircraft = { x: 0, z: 0, onWater: false, crashed: false, speedMps: 0 };
+  const loading = loadKnownCabins();
+
+  /* ---- records ---- */
+
+  function loadKnownCabin(id) {
+    const chunk = parseCabinId(id);
+    return sim.world.cabinInChunk(chunk.cx, chunk.cz).then(record => {
+      // a cabin the placement rule no longer puts there stays saved but is not shown
+      if (record && record.id === id) known.set(id, record);
+    });
+  }
+
+  /** Brings back the records of the cabins found in earlier sessions; resolves when all are in. */
+  function loadKnownCabins() {
+    return Promise.all(discoveredIds(state).map(loadKnownCabin)).then(() => known.size);
+  }
+
+  function onChunkAdd(chunk) {
+    if (chunk.cabin) loaded.set(chunk.cabin.id, chunk.cabin);
+  }
+
+  function onChunkRemove(chunk) {
+    if (chunk.cabin) loaded.delete(chunk.cabin.id);
+  }
+
+  /* ---- where the aircraft is ---- */
+
+  function discoveryApplies() {
+    return sim.mode() === MODE_FLY && DISCOVERY_TASK_IDS.indexOf(sim.activeTaskId()) >= 0;
+  }
+
+  /** Keeps `here.cabin` the cabin of the aircraft's chunk; the lookup is cached by the core, so cheap. */
+  function followChunk() {
+    const size = sim.world.chunkSize;
+    const cx = Math.floor(plane.pos.x / size);
+    const cz = Math.floor(plane.pos.z / size);
+    if (cx === here.cx && cz === here.cz) return;
+    here.cx = cx;
+    here.cz = cz;
+    here.cabin = null;
+    sim.world.cabinInChunk(cx, cz).then(record => {
+      if (here.cx === cx && here.cz === cz) here.cabin = record;
+    });
+  }
+
+  function readAircraft() {
+    aircraft.x = plane.pos.x;
+    aircraft.z = plane.pos.z;
+    aircraft.onWater = plane.onWater;
+    aircraft.crashed = plane.crashed;
+    aircraft.speedMps = plane.groundSpeed;
+  }
+
+  /* ---- discovery ---- */
+
+  function save() {
+    sim.store.set(STORE_KEY, serializeSites(state));
+  }
+
+  function announce(record) {
+    const report = discoveryReport(record, discoveredCount(state), sim.world.home);
+    sim.ui.banner(report.banner.title, { text: report.banner.text, kind: 'good', seconds: DISCOVERY_BANNER_S });
+    const log = sim.service('flightlog');
+    if (log) {
+      const data = { id: record.id, name: cabinName(record), x: record.x, z: record.z };
+      log.record({ type: LOG_ENTRY_TYPE, title: report.log.title, detail: report.log.detail, data });
+    }
+  }
+
+  function discover(record) {
+    if (!markDiscovered(state, record.id, Date.now())) return;
+    known.set(record.id, record);
+    save();
+    announce(record);
+    sim.emit('cabin:discovered', describeCabin(record, state.sites[record.id]));
+  }
+
+  function onFrame(dt) {
+    // only afloat in free flight or work; the chunk is followed only then (no lookups in the air)
+    if (!discoveryApplies() || !plane.onWater) {
+      resetBerthWatch(watch);
+      return;
+    }
+    followChunk();
+    readAircraft();
+    const arrived = updateBerthWatch(watch, dt, aircraft, here.cabin);
+    if (arrived) discover(arrived);
+  }
+
+  /** The aircraft went back in time or a task started: any visit under way is over. */
+  function forgetVisit() {
+    resetBerthWatch(watch);
+  }
+
+  /**
+   * The aircraft was put somewhere else: the visit is over, and the cabin of the new place is looked
+   * up at once, so a pilot (or a test) put at a berth does not wait a frame for the answer.
+   */
+  function onReset() {
+    forgetVisit();
+    followChunk();
+  }
+
+  /* ---- the service ---- */
+
+  function describeKnown(record, distanceM) {
+    return describeCabin(record, state.sites[record.id], distanceM);
+  }
+
+  function listCabins() {
+    const list = [];
+    for (const id of discoveredIds(state)) {
+      if (known.has(id)) list.push(describeKnown(known.get(id)));
+    }
+    return list;
+  }
+
+  function nearestCabin(pos) {
+    const from = pos || plane.pos;
+    const nearest = nearestRecord(known.values(), from.x, from.z);
+    return nearest ? describeKnown(nearest.record, nearest.distanceM) : null;
+  }
+
+  function berthed() {
+    const id = discoveryApplies() ? berthedCabinId(watch) : null;
+    return id && here.cabin && here.cabin.id === id ? describeKnown(here.cabin) : null;
+  }
+
+  for (const record of sim.world.cabins()) loaded.set(record.id, record);
+  sim.on('chunk:add', onChunkAdd);
+  sim.on('chunk:remove', onChunkRemove);
+  sim.on('frame', onFrame);
+  sim.on('reset', onReset);
+  sim.on('rewind', forgetVisit);
+  sim.on('task:start', forgetVisit);
+  sim.map.addLayer(createCabinLayer({ known, loaded, nameOf: cabinName }));
+
+  sim.provide('career', {
+    /** The discovered cabins (records with name, discovered, discoveredAt), in the order found. */
+    cabins: listCabins,
+    /** The discovered cabin nearest to pos ({ x, z }; default the aircraft), with distanceM, or null. */
+    nearestCabin,
+    isDiscovered: id => isDiscovered(state, id),
+    /** The name of any cabin, discovered or not: a record or an id "cx,cz". */
+    cabinName,
+    /** The cabin whose berth the aircraft has taxied up to and still sits at (free flight, work), or null. */
+    berthed,
+    /** Resolves (to the number of cabins) once the cabins found in earlier sessions are listed. */
+    whenLoaded: () => loading,
+  });
 }

@@ -149,8 +149,9 @@ pay = (typeBase + ratePerKm[type] * directKm * loadFactor)     loadFactor: kg / 
   suggest targets ("Heron Arm needs 3 more supply runs to become a hamlet"), never quests.
 
 **The living coast.**
-- **Discovery**: cabins are named from their id (the missions' name generator). Land and taxi up to
-  one to discover it; discovered cabins stay on the map between sessions and are where work happens.
+- **Discovery**: cabins are named from their id (the career's own word lists in the missions' tone, on a
+  lattice so no two cabins within 8 km share a name; ARCHITECTURE 4.18). Land and taxi up to one to
+  discover it; discovered cabins stay on the map between sessions and are where work happens.
 - Every cabin becomes a **settlement** with a kind chosen from the terrain and its id (cabin
   household, fish camp, lodge, research station, rarely a village), a **tier** 1 to 5 (cabin,
   homestead, lodge or camp, hamlet, village) and **needs**. Deliveries of what it needs add
@@ -389,7 +390,7 @@ Callers must handle `null`.
 | `flightlog` | flightlog | `entries(limit)`; `totals()`; `lastLanding()` → grade info; `record({ type, title, detail, time, data })` for other features' entries. Listens to core events, grades every landing, emits `landing:graded`. Details: ARCHITECTURE 4.14 |
 | `wildlife` | wildlife | `enabled()`; `vessels()`, `whales()`, `birds()` → positions and kinds; `nearest(kind, pos)`; `counts()`; `spawn(kind, options)` to place one by hand (tests, screenshots, missions), `remove(id)`, `clearSpawned()`. Details: ARCHITECTURE 4.16 |
 | `debrief` | debrief | `last()` → the last crash's debrief `{ known, cause, situation, heading, lines, atImpact, timeline, recipe }` or null; `summary()`. Details: ARCHITECTURE 4.17 |
-| `career` | career | `cabins()` discovered list; `nearestCabin(pos)`; `money()`; `earn(amount, reason)`; `spend(amount, reason)` → boolean |
+| `career` | career | W1: `cabins()` the discovered cabins (records with `name`, `discoveredAt`); `nearestCabin(pos)` → the nearest discovered one with `distanceM`; `isDiscovered(id)`; `cabinName(cabinOrId)` for any cabin; `berthed()` → the cabin whose berth the aircraft sits at; `whenLoaded()`. Planned for W2: `money()`; `earn(amount, reason)`; `spend(amount, reason)` → boolean. Details: ARCHITECTURE 4.18 |
 
 ### 4.4 UI extension points
 Signatures and layout budgets: `docs/ARCHITECTURE.md` sections 4.8, 4.9 and 6.
@@ -444,7 +445,7 @@ Rules for a piece:
 | 6 | Weather and time of day: moving sun, dusk, fog banks, overcast | atmosphere and a clock | |
 | 7 | Missions: scenic flight, search and rescue, dead stick, short lake | four new missions | on main |
 | 8 | Living world: boats, ferries, whales, birds; Traffic & wildlife On / Off | a world that is not empty | on main |
-| W1 | Work mode (1.2), MVP, S. Cabins with names and discovery: names from ids, land and taxi up to discover, kept between sessions, names on the nav map, `career.cabins()` / `nearestCabin()`, cabins found in the logbook. Needs: none | exploring has a point; the coast gets places | |
+| W1 | Work mode (1.2), MVP, S. Cabins with names and discovery: names from ids, land and taxi up to discover, kept between sessions, names on the nav map, `career.cabins()` / `nearestCabin()`, cabins found in the logbook. Needs: none | exploring has a point; the coast gets places | on main |
 | W2 | Work mode, MVP, M. Shell and first jobs: the continuous `career` task, save anywhere and resume where you were (`ctx.placeOnWater`, `aircraft.setCrew`), money, a board at every dock with supply runs and passengers (fare only), accept, load, fly, UNLOAD, pay slip, the work game clock (runs with flight, shown on the board; `atmosphere` drives it later), jobs leaving the board when their time runs out, one slot. Needs: W1 | the core loop: earn by flying dock to dock | |
 | W3 | Work mode, MVP, M. Fuel, costs and the plan screen: fuel priced by place, fuel and cargo kept between jobs, upkeep per km and take-off, take-off checks here and at the destination, trip fuel and reserve, range ring, emergency fuel by boat; Work economy Relaxed / Standard. Needs: W2 (at Fuel & weight Off: weight only) | every flight is a decision; money has somewhere to go | |
 | W4 | Work mode, M. Hangar I: mods with no physics hook (radio, GPS map, aux tanks, stretcher, hatches, comfort interior, paint, overhaul); inspections by take-offs and km. Needs: W3 | first things to buy | |
