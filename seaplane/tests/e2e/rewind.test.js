@@ -336,6 +336,27 @@ test('when the countdown runs out by itself, the banner closes and the flight go
   assert.equal(await game.evaluate(() => window.SeaplaneSim.debug.snapshot().rewindHoldS), 0);
 });
 
+test('tapping the countdown banner goes on at once', async () => {
+  await startTestTask();
+  await game.evaluate(() => window.rw.flyUntil('hold', 5));
+  await game.evaluate(() => window.SeaplaneSim.rewind(2));
+  const after = await game.evaluate(() => {
+    document.getElementById('banner').click();
+    return {
+      hold: window.SeaplaneSim.debug.snapshot().rewindHoldS,
+      banner: !document.getElementById('banner').hidden,
+      waiting: holdAfterRewind(0.1),
+      mode: window.SeaplaneSim.mode(),
+    };
+  });
+  assert.deepEqual(after, { hold: 0, banner: false, waiting: false, mode: 'fly' });
+  // a banner that only timed out or was replaced does not end anything
+  await game.evaluate(() => window.SeaplaneSim.rewind(2));
+  await game.evaluate(() => window.SeaplaneSim.ui.banner('Something else', { seconds: 1 }));
+  assert.ok(await game.evaluate(() => window.SeaplaneSim.debug.snapshot().rewindHoldS) > 0);
+  await game.evaluate(() => window.SeaplaneSim.debug.advance(0.1));
+});
+
 test('with Fuel & weight Real the fuel comes back, and an engine that ran dry runs again', async () => {
   assert.equal(await game.evaluate(setFuelLevel, 'real'), 'real');
   await startTestTask();
