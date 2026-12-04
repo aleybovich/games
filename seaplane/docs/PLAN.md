@@ -185,34 +185,37 @@ Signatures and layout budgets: `docs/ARCHITECTURE.md` sections 4.8, 4.9 and 6.
 
 ## 5. How the work is delivered
 
-One agent at a time. The work is cut into **pieces**; each piece is finished, tested,
-merged into the working branch and pushed before the next one starts. The branch is
-playable after every piece, so stopping at any point leaves a working game with
-everything finished so far.
+At most two agents at a time, on pieces that do not touch the same files. The work is cut
+into **pieces**; each piece is finished, tested, merged into the working branch
+(`feature/jolly-edison-jr4hgw`) and pushed. Every piece that is done and keeps the game usable
+is then squash-merged to `main`, one commit per piece. Both branches are playable after every
+piece, so stopping at any point leaves a working game with everything finished so far.
 
 Rules for a piece:
 - It works on its own. A missing later piece must not break it.
 - Inside a piece, work in small steps. Every commit keeps the game playable and the tests
   green, so an interrupted piece can still be merged up to its last commit.
-- Done means: unit and browser tests pass, the full suite passes, screenshots were looked
-  at on desktop and phone sizes, the precache lists are regenerated, the docs match.
+- Done means: unit and browser tests pass, the full suite passes on the piece merged onto the
+  current branch, screenshots were looked at on desktop and phone sizes, the precache lists
+  are regenerated, the docs match.
 
 | # | Piece | Gives the player | Status |
 |---|---|---|---|
-| 0 | Foundation: split into files, public API, test harness, offline lists | nothing visible; same game, tabbed menu | done |
-| 1 | Wind core: Off / Easy / Real, gusts, terrain effects, swell, HUD read-out, windsock | wind to fly in | next |
-| 2 | Cabins: placement that finds usable shores, cabin on a slope, map marks | cabins in the world | started |
-| 3 | Aircraft systems and logbook: payload, fuel, engine failure, take-off read-out, landing grades | weight and fuel matter (Fuel & weight: Off / Real); every landing graded | done |
-| 4 | Rendering groundwork: sun, sky, fog and sea surface adjustable at run time | nothing visible yet | started |
+| 0 | Foundation: split into files, public API, test harness, offline lists | nothing visible; same game, tabbed menu | on main |
+| 1 | Wind core: Wind Off / Easy / Real, Waves Easy / Real, gusts, terrain effects, on-water handling, HUD read-out | wind to fly in | on main, except the windsock (in progress) |
+| 2 | Cabins: placement that finds usable shores, cabin on a slope, dock and berth, glow at dusk, map marks | cabins in the world | on main |
+| 3 | Aircraft systems and logbook: Fuel & weight Off / Real, cargo, engine failure, take-off read-out, landing grades, logbook | weight and fuel matter; every landing graded | on main |
+| 4 | Rendering groundwork: sun, sky, fog and sea surface adjustable at run time | nothing visible yet | first step on main; the rest in progress |
 | 5 | Wind on the water: streaks, whitecaps, calm lee, glassy water | read the wind from the water | |
-| 6 | Weather and time of day: moving sun, dusk, fog banks, overcast, cabin lights | atmosphere and a clock | |
-| 7 | Missions: sightseeing, search and rescue, dead-stick, short lake | four new missions | started |
-| 8 | Living world: boats, ferries, whales, birds | a world that is not empty | started |
+| 6 | Weather and time of day: moving sun, dusk, fog banks, overcast | atmosphere and a clock | |
+| 7 | Missions: scenic flight, search and rescue, dead stick, short lake | four new missions | in progress |
+| 8 | Living world: boats, ferries, whales, birds; Traffic & wildlife On / Off | a world that is not empty | in progress |
 | 9 | Career: discover cabins, jobs, money, fuel caches | a reason to keep flying | |
 | 10 | Integration: jobs with load, fuel, weather and wind modifiers; balance | features that feed each other | |
 | 11 | Final review: correctness, code quality, play-through on phone and desktop sizes | | |
 
-"Started" pieces have unfinished work parked on local branches from an earlier parallel run.
+Small fixes made between pieces (closable banner, tilt centring, control switch on resume,
+offline-tool conflict check) went to `main` with the next squash.
 
 ## 6. Definition of done
 - Wind Off reproduces the old flight behaviour.
