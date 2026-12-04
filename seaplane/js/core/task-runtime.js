@@ -42,6 +42,7 @@ function startTask(id){
   activeTask=def;taskTime=0;targetPos=null;ctx.action(null);$('obj').hidden=true;
   try{def.start&&def.start(ctx);}catch(e){console.error(e);}
   SIM.emit('task:start',{id:def.id,task:def,seed});
+  carryWithAirMass(); // this flight's wind was chosen on task:start: an aircraft placed in the air flies on in it
 }
 // While the crash screen is up the crashed task is still the active one, so "Rewind 30 s" can put the pilot back
 // into it: { text, stats } of the crash, or null. The task fails only when it is ended from there (Fly again, Missions).

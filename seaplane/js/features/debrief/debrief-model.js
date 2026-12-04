@@ -1,8 +1,11 @@
-// Why did it crash? From the facts of a crash (facts-model.js) picks the main cause and up to two
-// contributing factors (findings-model.js) and words the debrief:
-//   { known, cause, heading, lines: [{ id, text, safe, tip }], facts }
-// heading: "Why: too fast and steep on final"; the first line belongs to the main cause.
-// A crash whose reason is not known gets the facts at impact and no made-up cause.
+// Why did it crash, and how to do it next time? From the facts of a crash (facts-model.js) picks the main cause and
+// up to two contributing factors (findings-model.js) and puts the debrief together:
+//   { known, cause, situation, heading, lines: [{ id, text, also, safe, tip }],
+//     atImpact: [{ id, label, value, target, status }], timeline: [{ id, atS, when, text }],
+//     recipe: { situation, title, intro, steps: [{ id, text, focus }] }, facts }
+// heading: "Why: too fast and steep on final"; the first line belongs to the main cause. atImpact (targets-model.js),
+// timeline (timeline-model.js) and recipe (recipe-model.js) are always there. A crash whose reason is not known
+// gets no made-up cause: no lines, the facts at impact, the timeline and a general recipe.
 // Pure: no DOM, no THREE, no sim.
 import {
   DIVE_PITCH_DEG,
@@ -17,7 +20,7 @@ import {
   STALL_RECOVERY_FT,
   STEEP_BANK_DEG,
 } from './config.js';
-import { crashFacts } from './facts-model.js';
+import { crashFacts, seriesUpTo } from './facts-model.js';
 import {
   bankFinding,
   clearanceFinding,
@@ -43,6 +46,10 @@ import {
   steepBankFinding,
   tailwindFinding,
 } from './findings-model.js';
+import { recipeFor } from './recipe-model.js';
+import { situationOf } from './situation-model.js';
+import { impactRows } from './targets-model.js';
+import { keyMoments } from './timeline-model.js';
 
 const WATER_KINDS = ['hard-landing', 'nose-down', 'nose-water', 'wingtip-water'];
 const TERRAIN_KINDS = ['terrain', 'wingtip-terrain'];
@@ -201,31 +208,54 @@ export function contributingFactors(facts, chosen) {
     .slice(0, MAX_CONTRIBUTING);
 }
 
+/** The heading of a crash whose cause the record cannot tell. */
+export const UNKNOWN_HEADING = 'Cause not known';
+
 function asLine(item) {
-  return { id: item.id, text: item.text, safe: item.safe, tip: item.tip };
+  return { id: item.id, text: item.text, also: item.also || '', safe: item.safe, tip: item.tip };
 }
 
-function unknownDebrief(facts) {
-  return { known: false, cause: null, heading: 'At impact', lines: [asLine(impactFinding(facts))], facts };
-}
-
-/** The debrief for the facts of a crash. */
-export function debriefFromFacts(facts) {
-  const chosen = mainCause(facts);
-  if (!chosen) return unknownDebrief(facts);
+/** The lines: the main cause first, then the contributing factors; the facts at impact when there is nothing else. */
+function causeLines(facts, chosen) {
+  if (!chosen) return [];
   const lines = [];
   if (chosen.main) lines.push(asLine(chosen.main));
   for (const item of contributingFactors(facts, chosen)) lines.push(asLine(item));
   if (!lines.length) lines.push(asLine(impactFinding(facts)));
-  return { known: true, cause: chosen.id, heading: 'Why: ' + chosen.title, lines, facts };
+  return lines;
+}
+
+/** The ids the recipe looks at for the step to stress: what the heading names first, then the lines. */
+function focusOrder(chosen, lines) {
+  const featured = chosen ? chosen.featured : [];
+  return featured.concat(lines.map(line => line.id));
+}
+
+/** The debrief for the facts of a crash and the samples before it (oldest first, the impact last; may be empty). */
+export function debriefFromFacts(facts, series) {
+  const chosen = mainCause(facts);
+  const cause = chosen ? chosen.id : null;
+  const lines = causeLines(facts, chosen);
+  const situation = situationOf(facts, cause);
+  return {
+    known: !!chosen,
+    cause,
+    situation,
+    heading: chosen ? 'Why: ' + chosen.title : UNKNOWN_HEADING,
+    lines,
+    atImpact: impactRows(facts, situation),
+    timeline: keyMoments(series || []),
+    recipe: recipeFor(situation, facts, cause, focusOrder(chosen, lines)),
+    facts,
+  };
 }
 
 /**
  * Analyses a crash. reason: the crash reason; history: the samples before it, oldest first; impact: a sample taken at
- * the crash; context: { touchdown, engineReason, maxTakeoffMassKg } (facts-model.js).
+ * the crash; context: { touchdown, engineReason, maxTakeoffMassKg, wind, trimMode, canRewind } (facts-model.js).
  */
 export function analyseCrash(reason, history, impact, context) {
-  return debriefFromFacts(crashFacts(reason, history, impact, context));
+  return debriefFromFacts(crashFacts(reason, history, impact, context), seriesUpTo(history, impact));
 }
 
 /** A one-line summary for a log: "too fast and steep on final (sink 1,150 ft/min)". */

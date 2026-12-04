@@ -9,11 +9,12 @@ import {
   CLEARANCE_LOOKBACK_S,
   DESCENT_LOOKBACK_S,
   RECORD_EVERY_S,
-  REFERENCE_MASS_KG,
-  STALL_KT_BY_FLAPS,
   STALL_LOOKBACK_S,
   TERRAIN_LOOKBACK_S,
 } from './config.js';
+import { stallSpeedKt } from './speeds-model.js';
+
+export { stallSpeedKt };
 
 /** How the core's (and features') crash reasons read, first match wins. Anything else is 'unknown'. */
 const REASON_KINDS = [
@@ -38,13 +39,6 @@ export function crashKind(reason) {
   const text = String(reason || '').toLowerCase();
   const match = REASON_KINDS.find(entry => text.indexOf(entry.hint) >= 0);
   return match ? match.kind : 'unknown';
-}
-
-/** 1 g stall speed in kt for a flap notch and mass (config STALL_KT_BY_FLAPS). */
-export function stallSpeedKt(flaps, massKg) {
-  const notch = Math.max(0, Math.min(STALL_KT_BY_FLAPS.length - 1, Math.round(flaps) || 0));
-  const mass = massKg > 0 ? massKg : REFERENCE_MASS_KG;
-  return STALL_KT_BY_FLAPS[notch] * Math.sqrt(mass / REFERENCE_MASS_KG);
 }
 
 function finiteOr(value, fallback) {
@@ -147,6 +141,24 @@ function impactFigures(impact) {
     massKg: finiteOr(impact.massKg, 0),
     engineOn: impact.engineOn !== false,
     headwindKt: finiteOr(impact.headwindKt, 0),
+    driftKt: finiteOr(impact.driftKt, 0),
+  };
+}
+
+/** The samples up to the impact, oldest first, the impact last (newer samples are left out). */
+export function seriesUpTo(history, impact) {
+  return (history || []).filter(sample => sample.t <= impact.t + 1e-6).concat([impact]);
+}
+
+/** What the pilot had set and was told: the wind (null when off), the trim setting, whether a rewind is on offer. */
+function settingsFigures(extra) {
+  const wind = extra.wind;
+  return {
+    wind: wind && Number.isFinite(wind.speedKt)
+      ? { speedKt: wind.speedKt, fromDeg: finiteOr(wind.fromDeg, 0) }
+      : null,
+    trimMode: extra.trimMode === 'manual' ? 'manual' : 'auto',
+    canRewind: extra.canRewind !== false,
   };
 }
 
@@ -155,11 +167,12 @@ function impactFigures(impact) {
  *   reason      the crash reason
  *   history     samples before the crash, oldest first (any length, also none)
  *   impact      a sample taken at the crash
- *   context     { touchdown: the crash came with a touchdown, engineReason, maxTakeoffMassKg } (all optional)
+ *   context     { touchdown: the crash came with a touchdown, engineReason, maxTakeoffMassKg,
+ *                 wind: { speedKt, fromDeg } or null (Wind off), trimMode 'auto' | 'manual', canRewind } (all optional)
  */
 export function crashFacts(reason, history, impact, context) {
   const extra = context || {};
-  const series = (history || []).filter(sample => sample.t <= impact.t + 1e-6).concat([impact]);
+  const series = seriesUpTo(history, impact);
   return Object.assign(
     { reason: String(reason || ''), kind: crashKind(reason), touchdown: !!extra.touchdown },
     impactFigures(impact),
@@ -168,5 +181,6 @@ export function crashFacts(reason, history, impact, context) {
     approachFigures(series, impact.t),
     terrainFigures(series, impact),
     { engineReason: extra.engineReason || null, maxTakeoffMassKg: finiteOr(extra.maxTakeoffMassKg, null) },
+    settingsFigures(extra),
   );
 }

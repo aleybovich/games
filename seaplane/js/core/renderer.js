@@ -16,4 +16,4 @@ let renderPixelRatio=PIXEL_RATIO; // what is drawn now: PIXEL_RATIO, or less whi
 const scene=new THREE.Scene();
 const camera=new THREE.PerspectiveCamera(60,1,0.2,40000);camera.layers.enable(1);
 function lin(hex){return new THREE.Color(hex).convertSRGBToLinear();}
-const U={uTime:{value:0},tNoise:{value:null}};
+const U={uTime:{value:0},tNoise:{value:null},uCloudShift:{value:new THREE.Vector2()}}; // uCloudShift: how far the clouds have drifted (m), sky.js

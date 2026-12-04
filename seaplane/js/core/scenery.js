@@ -91,7 +91,7 @@ vec3 ip=vec3(0.0);
 #endif
 float sw=sin(uTime*1.1+ip.x*0.05+ip.z*0.07)*0.012+sin(uTime*2.3+ip.z*0.11+ip.x*0.03)*0.005;
 transformed.x+=sw*transformed.y*transformed.y;transformed.z+=sw*0.7*transformed.y*transformed.y;vTreeH=transformed.y;`;
-function treeHook(cards){return sh=>{sh.uniforms.tNoise=U.tNoise;sh.uniforms.uTime=U.uTime;
+function treeHook(cards){return sh=>{sh.uniforms.tNoise=U.tNoise;sh.uniforms.uTime=U.uTime;sh.uniforms.uCloudShift=U.uCloudShift;
   sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nuniform float uTime;varying float vTreeH;').replace('#include <begin_vertex>',TREE_WIND);
   sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying float vTreeH;\n'+FOG_GLSL+CLOUD_GLSL)
     .replace('#include <normal_fragment_begin>','float faceDirection=1.0;vec3 normal=normalize(vNormal);vec3 geometryNormal=normal;')
@@ -107,7 +107,7 @@ const rockGeo=(()=>{const g=new THREE.IcosahedronGeometry(1,2);const p=g.attribu
   for(let i=0;i<p.count;i++){const v=new THREE.Vector3(p.getX(i),p.getY(i),p.getZ(i));const k=1+0.28*n(v.x*1.3+v.z*0.7,v.y*1.3)+0.12*n(v.x*3.1,v.z*3.1+v.y);v.multiplyScalar(k);v.y*=0.62;p.setXYZ(i,v.x,v.y,v.z);}
   g.computeVertexNormals();return g;})();
 const rockMat=new THREE.MeshStandardMaterial({color:0xffffff,roughness:0.9,metalness:0,envMapIntensity:0.5});
-rockMat.onBeforeCompile=sh=>{sh.uniforms.tRock={value:TT.rock};sh.uniforms.tNoise=U.tNoise;sh.uniforms.uTime=U.uTime;
+rockMat.onBeforeCompile=sh=>{sh.uniforms.tRock={value:TT.rock};sh.uniforms.tNoise=U.tNoise;sh.uniforms.uTime=U.uTime;sh.uniforms.uCloudShift=U.uCloudShift;
   sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\n'+FOG_GLSL+CLOUD_GLSL+`uniform sampler2D tRock;
 vec4 triRockR(vec3 P,vec3 N,float s){vec3 w=pow(abs(N),vec3(4.0));w/=dot(w,vec3(1.0));return texture2D(tRock,P.zy*s)*w.x+texture2D(tRock,P.xz*s)*w.y+texture2D(tRock,P.xy*s)*w.z;}`)
     .replace('#include <map_fragment>','vec3 rwn=inverseTransformDirection(normalize(vNormal),viewMatrix);vec4 rk=triRockR(vFogWorld,rwn,0.22);diffuseColor.rgb*=rk.rgb*1.25*mix(0.5,1.0,smoothstep(-0.5,1.5,vFogWorld.y));')

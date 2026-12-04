@@ -19,6 +19,8 @@ import { createFlightRecord, createSample, sampleDue } from './record-model.js';
 
 const NOTE_OWNER = 'debrief';
 const MODE_FLY = 'fly';
+const WIND_OFF = 'off';
+const TRIM_SETTING = 'trim';
 
 function finiteOr(value, fallback) {
   return Number.isFinite(value) ? value : fallback;
@@ -50,6 +52,14 @@ export function install(sim) {
     return -along * MS_TO_KT;
   }
 
+  /** Sideways speed over the ground or water, kt (positive: to the right of the nose). */
+  function driftKt() {
+    const vel = plane.vel;
+    if (!vel) return 0;
+    const heading = plane.heading / RAD_TO_DEG;
+    return (vel.x * Math.cos(heading) + vel.z * Math.sin(heading)) * MS_TO_KT;
+  }
+
   /** Writes the flight state now into a sample (allocates nothing). */
   function fill(sample) {
     const groundM = groundBelowM();
@@ -71,6 +81,7 @@ export function install(sim) {
     sample.engineOn = !!sim.aircraft.engine.running;
     sample.massKg = plane.massKg;
     sample.headwindKt = headwindKt();
+    sample.driftKt = driftKt();
     return sample;
   }
 
@@ -83,6 +94,14 @@ export function install(sim) {
 
   /* ---- the crash ---- */
 
+  /** The wind the pilot had: { speedKt, fromDeg }, or null with the Wind setting off (or no wind feature). */
+  function windReport() {
+    const wind = sim.service('wind');
+    if (!wind || wind.level() === WIND_OFF) return null;
+    const report = wind.report();
+    return report ? { speedKt: report.speedKt, fromDeg: report.fromDeg } : null;
+  }
+
   function crashContext(crash) {
     const touch = plane.lastTouch;
     const aircraft = sim.service('aircraft');
@@ -92,6 +111,9 @@ export function install(sim) {
       touchdown: !!touch && Math.abs(touch.time - crash.time) < SAME_MOMENT_S,
       engineReason: engine && !engine.running ? engine.reason : null,
       maxTakeoffMassKg: payload ? payload.maxTakeoffMassKg : null,
+      wind: windReport(),
+      trimMode: sim.ui.getSetting(TRIM_SETTING) === 'manual' ? 'manual' : 'auto',
+      canRewind: sim.canRewind ? sim.canRewind() : true,
     };
   }
 
