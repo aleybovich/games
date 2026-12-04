@@ -19,7 +19,7 @@ test('sim.world offers the task helpers plus scene access', async () => {
     w.scene.remove(marker);
     return {
       functions: ['heightAt', 'waveAt', 'findWater', 'findShoreWater', 'findLand', 'addBuoy', 'addDock', 'addRing',
-        'addFire', 'addGate', 'track', 'add', 'prepObj', 'cabins', 'cabinInChunk'].filter(name => typeof w[name] !== 'function'),
+        'addFire', 'addGate', 'track', 'add', 'prepObj', 'cabins', 'cabinInChunk', 'cabinsWithin'].filter(name => typeof w[name] !== 'function'),
       isScene: w.scene instanceof THREE.Scene,
       inScene,
       chunkSize: w.chunkSize,
@@ -79,67 +79,75 @@ test('terrain streaming emits chunk:add and chunk:remove with the chunk record',
   assert.ok(seen.removed.some(rec => rec.cx === 0 && rec.cz === 0), 'the chunk at home was let go');
 });
 
-test('cabinInChunk answers without loading the chunk, the same every time, and agrees with the terrain builder', async () => {
+test('cabinInChunk answers without loading the chunk, the same every time, on both threads and at every detail level', async () => {
   const result = await game.evaluate(async () => {
-    /* global findCabin, buildChunkData, CH, cabinRecord */
+    /* global findCabin, buildChunkData, CH, worker */
     const sim = window.SeaplaneSim;
     const coords = [];
-    for (let cx = 100; cx < 106; cx++) for (let cz = -53; cz < -47; cz++) coords.push([cx, cz]);
+    for (let cx = -3; cx <= 3; cx++) for (let cz = -4; cz <= 2; cz++) coords.push([cx, cz]);
     const first = await Promise.all(coords.map(([cx, cz]) => sim.world.cabinInChunk(cx, cz)));
-    const samePromise = sim.world.cabinInChunk(100, -53) === sim.world.cabinInChunk(100, -53);
-    const onMainThread = coords.map(([cx, cz]) => {
-      const found = findCabin(cx, cz, CH.size, null);
-      return found ? cabinRecord(cx, cz, found) : null;
-    });
-    // the chunk builder must report the same cabin at every level of detail
-    const built = coords.slice(0, 6).map(([cx, cz]) => [128, 64, 32].map(segs => {
-      const cabin = buildChunkData(cx, cz, segs, CH.size, 0, 1, 1).out.cabin;
-      return cabin ? cabinRecord(cx, cz, Array.from(cabin)) : null;
+    const samePromise = sim.world.cabinInChunk(1, -1) === sim.world.cabinInChunk(1, -1);
+    const onMainThread = coords.map(([cx, cz]) => findCabin(cx, cz, CH.size));
+    // the chunk builder must report the same cabin at every level of detail, with or without trees and rocks
+    const withCabin = coords.filter((c, i) => first[i]).slice(0, 3);
+    const without = coords.filter((c, i) => !first[i]).slice(0, 2);
+    const built = withCabin.concat(without).map(([cx, cz]) => ({
+      asked: first[coords.findIndex(c => c[0] === cx && c[1] === cz)],
+      levels: [[128, 2, 1], [64, 1, 1], [32, 1, 0], [16, 0, 0]].map(([segs, trees, rocks]) =>
+        buildChunkData(cx, cz, segs, CH.size, trees, rocks, 1).out.cabin || null),
     }));
-    return { first, samePromise, onMainThread, built, loaded: sim.world.cabins() };
+    return { first, samePromise, onMainThread, built, workerAlive: worker !== null, loaded: sim.world.cabins() };
   });
+  assert.equal(result.workerAlive, true, 'the answers came from the terrain worker');
   assert.equal(result.samePromise, true, 'answers are cached');
   assert.deepEqual(result.first, result.onMainThread, 'worker and main thread agree');
-  result.built.forEach((levels, i) => {
-    levels.forEach(cabin => assert.deepEqual(cabin, result.first[i], 'same cabin at every detail level'));
-  });
+  assert.ok(result.first.filter(Boolean).length >= 3, 'the chunks around home hold cabins');
+  assert.equal(result.built.length, 5);
+  for (const chunk of result.built) {
+    chunk.levels.forEach(cabin => assert.deepEqual(cabin, chunk.asked, 'same cabin at every detail level'));
+  }
   assert.ok(Array.isArray(result.loaded));
 });
 
-test('a cabin record gives world coordinates and the end of its dock', async () => {
-  const record = await game.evaluate(() => cabinRecord(3, -2, [400, 2.5, 250, Math.PI / 2]));
-  assert.equal(record.cx, 3);
-  assert.equal(record.cz, -2);
-  assert.equal(record.x, 3400);
-  assert.equal(record.y, 2.5);
-  assert.equal(record.z, -1750);
-  assert.equal(record.waterAngle, Math.PI / 2);
-  assert.ok(Math.abs(record.dockX - 3400) < 1e-9, 'water angle pi/2 points along +z');
-  assert.ok(Math.abs(record.dockZ - (-1750 + 20)) < 1e-9);
+test('a cabin record says where the cabin, its dock, the berth and the way in are', async () => {
+  const cabin = await game.evaluate(() => window.SeaplaneSim.world.cabinInChunk(1, -1));
+  const numbers = ['cx', 'cz', 'x', 'y', 'z', 'floorY', 'padReliefM', 'waterAngle', 'dockHeadingDeg', 'shoreX', 'shoreZ', 'dockX',
+    'dockZ', 'dockLengthM', 'berthX', 'berthZ', 'approachX', 'approachZ', 'approachHeadingDeg', 'openWaterM', 'runwayM',
+    'runwayHeadingDeg', 'shelter'];
+  assert.deepEqual(Object.keys(cabin).sort(), numbers.slice().sort(), 'the documented fields, no more and no less');
+  numbers.forEach(name => assert.ok(Number.isFinite(cabin[name]), name));
+  assert.equal(cabin.cx, 1);
+  assert.equal(cabin.cz, -1);
+  assert.ok(cabin.x > 1000 && cabin.x < 2000 && cabin.z > -1000 && cabin.z < 0, 'world coordinates inside chunk (1, -1)');
+  const heights = await game.evaluate(c => {
+    const w = window.SeaplaneSim.world;
+    return { cabin: w.heightAt(c.x, c.z), shore: w.heightAt(c.shoreX, c.shoreZ), dock: w.heightAt(c.dockX, c.dockZ), berth: w.heightAt(c.berthX, c.berthZ), approach: w.heightAt(c.approachX, c.approachZ) };
+  }, cabin);
+  assert.equal(heights.cabin, cabin.y, 'y is the ground height at the cabin');
+  assert.ok(cabin.floorY > cabin.y && cabin.floorY < 9, 'the floor is levelled above the ground, not far above the sea');
+  assert.ok(Math.abs(heights.shore) < 0.3, 'shoreX/shoreZ is on the waterline');
+  assert.ok(heights.dock < -1.5 && heights.berth < -1.5 && heights.approach < -1.5, 'dock end, berth and approach point are on deep water');
+  // heading convention: 0 = north = -z, 90 = east = +x; waterAngle is atan2(dz, dx) of the same direction
+  const rad = cabin.dockHeadingDeg * Math.PI / 180;
+  assert.ok(Math.abs(Math.cos(cabin.waterAngle) - Math.sin(rad)) < 1e-9 && Math.abs(Math.sin(cabin.waterAngle) + Math.cos(rad)) < 1e-9);
+  const toBerth = Math.atan2(cabin.berthX - cabin.approachX, -(cabin.berthZ - cabin.approachZ)) * 180 / Math.PI;
+  assert.ok(Math.abs(((toBerth - cabin.approachHeadingDeg + 540) % 360) - 180) < 1e-6, 'approachHeadingDeg leads from the approach point to the berth');
 });
 
-test('the cabin sampler reads the same heights from a finest-detail chunk grid as it computes itself', async () => {
-  const difference = await game.evaluate(() => {
-    /* global makeCabinGridSampler, terrainHeight, CABIN_RULE */
-    const S = CH.size;
-    const n = CABIN_RULE.gridSegs;
-    const step = S / n;
-    const W = n + 3;
-    const cx = 7;
-    const cz = -3;
-    const grid = new Float32Array(W * W); // laid out as buildChunkData does
-    for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) grid[j * W + i] = terrainHeight(cx * S + (i - 1) * step, cz * S + (j - 1) * step);
-    const fromGrid = makeCabinGridSampler(cx, cz, S, grid);
-    const lazy = makeCabinGridSampler(cx, cz, S, null);
-    let worst = 0;
-    for (let k = 0; k < 400; k++) {
-      const x = 60 + ((k * 7919) % 880);
-      const z = 60 + ((k * 104729) % 880);
-      worst = Math.max(worst, Math.abs(fromGrid.hAt(x, z) - lazy.hAt(x, z)), Math.abs(fromGrid.slopeAt(x, z) - lazy.slopeAt(x, z)));
-    }
-    return worst;
+test('cabinsWithin lists the cabins around a point, nearest first; three or more lie within 6 km of home', async () => {
+  const result = await game.evaluate(async () => {
+    const w = window.SeaplaneSim.world;
+    const near = await w.cabinsWithin(w.home.x, w.home.z, 6000);
+    const one = await w.cabinInChunk(near[0].cx, near[0].cz);
+    const none = await w.cabinsWithin(w.home.x, w.home.z, 200);
+    return { near, one, none };
   });
-  assert.equal(difference, 0);
+  const distances = result.near.map(cabin => Math.hypot(cabin.x, cabin.z));
+  assert.ok(result.near.length >= 3, `cabins within 6 km of home: ${result.near.length}`);
+  assert.ok(distances.every(d => d <= 6000));
+  assert.deepEqual(distances, distances.slice().sort((a, b) => a - b), 'nearest first');
+  assert.deepEqual(result.one, result.near[0], 'the same records cabinInChunk gives');
+  assert.deepEqual(result.none, [], 'none on the open water at home');
 });
 
 test('sim.env and sim.aircraft start with the values the core has always used', async () => {

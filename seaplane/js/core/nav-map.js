@@ -49,6 +49,21 @@ const mapView={
   // is the projected point on the map, at least margin canvas pixels from its edge?
   inside(q,margin){const m=margin||0;return q[0]>m&&q[0]<this.size-m&&q[1]>m&&q[1]<this.size-m;}
 };
+// Shoreline cabins of the loaded chunks: a small square on the cabin and a tick along its dock.
+const MAP_CABIN_HALF_PX=2.5; // half the side of the square, in CSS pixels
+function drawMapCabins(g,project,inside,unit){
+  const half=MAP_CABIN_HALF_PX*unit;
+  g.fillStyle='rgba(244,232,206,0.95)';g.strokeStyle='rgba(20,24,28,0.85)';g.lineWidth=unit;
+  for(const rec of chunks.values()){
+    const cabin=rec.cabin;
+    if(!cabin)continue;
+    const q=project(cabin.x,cabin.z);
+    if(!inside(q,0))continue;
+    const dockEnd=project(cabin.dockX,cabin.dockZ);
+    g.beginPath();g.moveTo(q[0],q[1]);g.lineTo(dockEnd[0],dockEnd[1]);g.stroke();
+    g.beginPath();g.rect(q[0]-half,q[1]-half,2*half,2*half);g.fill();g.stroke();
+  }
+}
 function drawMap(){
   const cv=MAP.cv,g=MAP.g,cs=cv.clientWidth;if(!cs)return;
   const dpr=Math.min(window.devicePixelRatio||1,2),W=Math.round(cs*dpr);if(cv.width!==W)cv.width=cv.height=W;
@@ -67,9 +82,7 @@ function drawMap(){
   g.strokeStyle='rgba(238,244,246,0.30)';g.lineWidth=u;g.setLineDash([3*u,4*u]);g.beginPath();g.arc(W/2,W/2,W/4,0,6.2832);g.stroke();g.setLineDash([]);
   const rl=R/2>=1000?(R/2000)+' km':(R/2)+' m';g.font=`600 ${10*u}px "Barlow Condensed","Arial Narrow",sans-serif`;g.textAlign='left';g.textBaseline='middle';
   g.fillStyle='rgba(238,244,246,0.62)';g.fillText(rl,W/2+W/4*0.72+3*u,W/2+W/4*0.72+5*u);
-  // shoreline cabins
-  g.fillStyle='rgba(244,232,206,0.9)';g.strokeStyle='rgba(20,24,28,0.8)';g.lineWidth=u;
-  for(const [,rec] of chunks){if(!rec.cabin)continue;const q=P(rec.cabin.x,rec.cabin.z);if(!inside(q,0))continue;g.beginPath();g.rect(q[0]-2*u,q[1]-2*u,4*u,4*u);g.fill();g.stroke();}
+  drawMapCabins(g,P,inside,u);
   // home water
   {const q=P(START.x,START.z);if(inside(q,0)){g.strokeStyle='rgba(111,224,255,0.95)';g.lineWidth=1.5*u;g.beginPath();g.arc(q[0],q[1],4.5*u,0,6.2832);g.stroke();g.beginPath();g.moveTo(q[0],q[1]-2.5*u);g.lineTo(q[0],q[1]+2.5*u);g.moveTo(q[0]-2.5*u,q[1]);g.lineTo(q[0]+2.5*u,q[1]);g.stroke();}}
   // task objects
