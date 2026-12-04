@@ -31,13 +31,210 @@ and progress that carries over. This file is the brief every contributor works f
 - Aids: windsock at docks, smoke drift, a HUD wind readout (always on in Easy, coarse or
   delayed in Real so reading the water matters).
 
-### 1.2 Cabin network and career
-- Shoreline cabins become persistent places with names. Land and taxi up to one to
-  **discover** it; discovered cabins stay on the map between sessions.
-- A **Bush pilot** career mode: cabins post jobs (mail and cargo, passenger pickup,
-  medevac on a clock). Jobs pay money; money buys fuel, repairs and a few upgrades.
-- A **logbook**: flights, hours, landings with grades, cabins found, earnings.
-- Reputation tiers unlock harder job types.
+### 1.2 Work mode: cabins, jobs and a growing coast
+Design notes with the reasoning and the worked numbers: `docs/career-design.md`. Where they differ,
+this section wins. The menu tab is **Work**; the code name stays `career` (feature, service, store key).
+
+**Decided** (by the owner):
+1. **One continuous journey.** Work mode is one long flight from dock to dock: land, taxi, unload,
+   pick the next job, fly on, until the player leaves. Save anywhere; resuming puts you back where you were.
+2. **Rewind** is allowed, but the job flown with a rewind loses its quality bonus. Setting
+   **Rewinds in work: Free / Paid / Off** (Free, the default: only the bonus is lost; Paid: a fee as well).
+3. **Fuel follows the Fuel & weight setting.** At Off fuel is free, loads still weigh; the first start
+   suggests Real.
+4. **No clock and no time-based pay.** No work clock, no time tracking, no deadlines, on-time bonuses,
+   urgency timers, hourly upkeep or spoilage. Pay comes from load, distance, quality and conditions.
+   The world has no calendar: settlements grow by deliveries served, not by days.
+5. **The coast is endless**, with soft limits: discovery, reputation, fuel logistics.
+6. **A crash** costs reputation and a paid repair; the job and its cargo are lost. No write-off, no
+   game over. A player who cannot pay goes into a gentle overdraft.
+7. **Aircraft:** modifications now, one bigger aircraft much later.
+8. **Growth is visible:** settlements get buildings in the world, in stages.
+9. **No passive income** for now (no hired pilots, nothing earns while you are away).
+10. **Competition is implicit:** a job nobody takes is "taken by another operator" after the player
+    has flown a few other jobs (below).
+11. **Missions are check rides:** a mission flown to a stated standard grants a rating in the active career.
+
+**The loop.** At a dock the board offers 3 to 6 jobs. Pick one (or stack two going the same way),
+plan fuel and load, press Go, fly, land, taxi to the berth, UNLOAD, read the pay slip; the board of
+*this* dock is next. Every job is a short flight (3 to 8 min) with a decision before it (fuel against
+payload against water length; fly into the gusts or take the sheltered job first) and a craft to it
+(smooth ride, soft landing, neat docking), and pays by how well it went. Money buys fuel, repairs and
+modifications that open new work; the places served grow and ask for more, which pulls the player
+further along the coast.
+
+**Job types** (each: client, origin, destination(s), load with kg, seats and `fixed` or leavable,
+requirements, base pay, the bonuses that apply; no deadlines). Roughly in unlock order:
+- **Supply run** (start): groceries, propane, timber to a cabin. Load to the limit within the reserve,
+  land at exposed docks, dock gently. Pays by kg and distance, more for remote, exposed or long-unserved cabins.
+- **Passengers** (start): weekenders, anglers, a carpenter with tools. Fare per seat plus a tip from
+  the comfort score (scenic `comfort-model`) and the landing; luggage is leavable, people are `fixed`.
+- **Mail round**: 3 to 5 docks, a small sack each, outgoing mail to pick up. Paid per stop plus a round
+  bonus for all stops and for a route flown close to the shortest one (distance, not time).
+- **Medevac** (Stretcher kit): fly to a cabin, load patient and companion, fly to the clinic. Paid
+  for a smooth, direct flight and a gentle landing: comfort at low tolerance, landing grade, and
+  *directness* (direct distance over distance flown). Declining costs a little reputation, nothing else.
+- **Fresh catch**: fish from a camp or from a fishing boat at sea (land ahead of it into the wind, come
+  alongside) to a market. No spoilage: paid per kg at the market's price, which falls as that market
+  fills and differs between markets; a hard landing or rough flying bruises a share of the catch.
+- **Tours** (lodges): two to four named sights (`sights-model`), comfort tip, an optional whale pass
+  outside the whale distance rule.
+- **Lake camp** (Short field rating or STOL kit): fly a team and gear into a small lake; the second
+  part (the cores out) is posted after a few other jobs. The short-lake puzzle (`lake-model`,
+  `departure-model`): leaving crates for a second trip is legitimate, paid per kg out.
+- **Survey lines** (Camera hatch): straight lines at a set height and heading; paid per good line.
+- **Air drop** (Drop hatch): a parcel to a cabin or ridge camp with no usable water; paid by miss
+  distance and the parcel surviving (the water bomber's impact prediction as a pure model).
+- **Fuel haul**: drums to a cache, for a client or the player's own depot.
+- **Events**: ferry relief (a fixed number of people waiting at a laid-up ferry's ramps, paid per
+  passenger), search and rescue (the rescue mission's search and tips, a fixed coastguard fee),
+  fire contracts (Scoop kit and Fire rating; paid per effective drop and for putting it out).
+- **Charter** (mid game): a booking of several legs mixing the above; paid per leg plus a booking
+  fee, and the client's mood carries across legs.
+
+**Economy.** A job pays a few hundred early and about a thousand late; the first modification costs
+about ten jobs (worked numbers: design notes, appendix A).
+```
+pay = (typeBase + ratePerKm[type] * directKm * loadFactor)     loadFactor: kg / 100, or seats
+      * repMultiplier(region, client)                         0.85 .. 1.30
+      * needMultiplier(destination)                           0.9 .. 1.4, falls as a place is served
+    + landing grade      A +10%, B +5%, C 0, D -5%              (no quality bonus after a rewind)
+    + comfort tip        passengers, tours, medevac, up to +25%
+    + directness         medevac and some charters, up to +15% (flown close to the direct distance)
+    + conditions         measured at the landing, not the menu: wind > 12 kt +10%, > 20 kt +20%,
+                         moderate sea +10%, fog +25%
+    + extras by type     per stop, round bonus, per good line, per kg delivered
+```
+- Distance is always the direct distance between the sites, so a detour never pays. Partial
+  deliveries are paid pro rata (not passengers). A crash pays nothing.
+- **Costs**: fuel bought at docks, priced by place (town $3.0/kg, a hamlet's pump $3.6, remote caches
+  $5 to $6, own depot at cost plus the haul, emergency fuel by boat $12/kg + $150); upkeep per km flown
+  and per take-off (about $0.5/km + $5); an inspection every 60 take-offs or 1,500 km, whichever comes
+  first ($400, at the town or a base); repairs (hard landings and crashes); optional insurance as a
+  premium on each pay slip (about 4% of the pay), paying repairs less an excess. No dock fees.
+- **Reputation**: stars 0 to 5 per region and per client kind (cabin owners, fish co-op, lodges,
+  health service, research institute, forest service, coastguard). Earned by undamaged, comfortable
+  deliveries; lost by abandoned jobs, damage, crashes (more with people aboard), frightened passengers.
+  Declining a job never costs reputation (except a little for medevac and search and rescue). It sets
+  the pay multiplier, which clients ask for you, contracts, and where you may build a depot.
+- **Competition**: each job card shows how many more jobs the player may fly before it is "taken by
+  another operator" (3 to 5; medevac and rescue: 1). A region the player ignores keeps a slightly lower need.
+- **No grind, no runaway wealth**: boards always mix kinds and distances (one or two visibly locked
+  jobs point at the next purchase); prices rise with capability, not with play time; demand is finite
+  (served places pay less, others more); upkeep and insurance scale with the aircraft; big sinks at
+  the top; no passive income, no interest, no trading loops.
+- **Regulars and contracts**: named regulars who book again; at reputation 3+ a standing contract (for
+  example 6 mail rounds, the next posted after every few other jobs, a bonus for the full set; a round
+  taken by another operator loses the set bonus, nothing more).
+
+**Progression.** Money, ratings and reputation are separate: money buys, ratings are flown, reputation opens.
+- **Modifications** (hangar, fitted at the town or a base; before/after figures on the plan screen).
+  No physics hook: drop hatch $600, stretcher kit $1,500, dispatch radio (jobs offered in flight,
+  boards of docks within 15 km) $2,000, GPS moving map (names, range ring, route) $2,500, camera hatch
+  $2,500, aux tanks (260 to 380 kg) $3,000, comfort interior $3,500, engine overhaul $8,000, paint and
+  name $300. With a hook on `sim.aircraft` (default 1.0, golden flights unchanged, the take-off estimate
+  reads it): three-blade propeller $4,500, STOL kit $6,000, autopilot (wing leveller, altitude hold)
+  $5,000, bigger floats $12,000, gross weight increase to 2,450 kg $9,000, scoop kit $15,000, turbine $45,000.
+- **Ratings** (check rides; decision 11): Commercial passengers (5 cargo jobs, no landing below C),
+  Short field (short lake mission, 80% of the load out), Search and rescue (rescue mission, landing B
+  or better), Fire (water bomber, direct hit in two drops), Emergency procedures (dead stick, score
+  70+), Survey (scenic flight, comfort 90+), Heavy (a type check in the bigger aircraft after 150 jobs).
+- **Late goals**: own fuel depots, a second base at a grown village, community projects (dock light,
+  windsock, longer dock, cold store, clinic) that change the world, and one bigger aircraft
+  (Otter-class, about 10 seats; per-aircraft physics and a calibration run). Optional company goals
+  suggest targets ("Heron Arm needs 3 more supply runs to become a hamlet"), never quests.
+
+**The living coast.**
+- **Discovery**: cabins are named from their id (the missions' name generator). Land and taxi up to
+  one to discover it; discovered cabins stay on the map between sessions and are where work happens.
+- Every cabin becomes a **settlement** with a kind chosen from the terrain and its id (cabin
+  household, fish camp, lodge, research station, rarely a village), a **tier** 1 to 5 (cabin,
+  homestead, lodge or camp, hamlet, village) and **needs**. Deliveries of what it needs add
+  prosperity; thresholds raise the tier, which adds buildings in the world in stages (shed, second
+  house, pump and sign, longer dock, lit windows, a boat), more and better-paid jobs and services
+  (a pump at tier 4, a clinic at 5). Needs refill a little with every job flown anywhere, so the coast
+  never runs dry and nothing depends on a calendar. A settlement never loses tiers.
+- New site kinds instead of tighter cabins (every cabin has 700 m of water; changing that is a save
+  break): lake camps, sea pickups, ferry ramps, drop zones.
+- **Regions** of about 8 x 8 km named after their largest water. A region opens when a cabin in it is
+  discovered; it starts at reputation 0 with high need. No hard walls: range is the limit (aux tanks,
+  depots, bases).
+- **Events** (storm backlog, laid-up ferry, fire, missing kayaker, festival, fish run) are posted by
+  the number of jobs flown, not by date, and follow the settings (rule 11). No seasons.
+- **Weather jobs** come with the weather half of piece 6: fog and low cloud pay their conditions bonus,
+  and fog that keeps boats in harbour posts extra supply and passenger work. Dusk and night work (lights,
+  a dusk rating) waits for a time-of-day piece that makes it worthwhile.
+
+**Failure and risk** (no game over at any setting).
+- **Hard landing** (grade D, sink over 600 ft/min): a float check on the slip ($150 to $600), fragile
+  cargo damaged pro rata, no tip.
+- **Crash**: the job and its cargo are lost, reputation drops (more with people aboard), and the repair
+  bill follows the debrief's severity and facts ("Floats: sink 1,150 ft/min. Repair $3,400, insurance
+  pays $2,400"), salvage included. The aircraft is towed to the nearest dock, repaired, and the journey
+  goes on from there.
+- **Out of fuel**: the engine stops (exists); a dead-stick landing (the glide model can show the nearest
+  water), then fuel by boat at the emergency price.
+- **Overweight** take-off is allowed with the warning that exists; Regulations Real fines it at a ramp check.
+- **Money below zero**: an overdraft up to a limit, a small fee on each pay slip while overdrawn;
+  past the limit only paying jobs and fuel, repairs go on credit. The player can always keep flying.
+
+**Difficulty options** (rule 11; chosen at the first start, changeable any time, the company screen
+shows them, no penalty). The global Wind, Waves, Fuel & weight, Traffic & wildlife and Trim settings
+apply as they are.
+
+| Setting | Levels (default first) | What changes |
+|---|---|---|
+| Work economy | Relaxed / Standard / Owner-operator | Relaxed: pay +30%, costs -30%, no overdraft fee. Owner-operator: tighter margins, dearer repairs, larger reputation losses (still no game over) |
+| Rewinds in work | Free / Paid / Off | Free: the job loses its quality bonus. Paid: a fee too ($150). Off: no rewind in work |
+| Engine failures | Off / Rare | Rare: a small chance per take-off, raised by wear and an overdue inspection; never where no water is in gliding reach |
+| Regulations | Relaxed / Real | Real: fuel reserve, ramp checks for overweight, the whale distance rule, inspections enforced. Relaxed: warnings only |
+
+**Phone UI** (844x390 first; nothing covers the throttle, stick zone, flaps or action button).
+- A menu section **Work** with a switch **Board | Plan | Hangar | Chart | Company**; at a berth the action
+  button offers **BOARD**, which opens it (the flight pauses as in the menu today).
+- **Job board**: the dock's name, tier, fuel price and wind; two-line cards (icon, destination,
+  distance, load, pay, "taken after 3 more jobs"), risk marks (exposed dock, short water, fog), locked
+  jobs with their requirement.
+- **Plan screen**: a mini chart (route, stops, range ring with the reserve inside, wind) beside the load
+  sheet: fuel slider in 5 kg steps showing trip fuel, reserve (30 min cruise, about 40 kg) and cost;
+  the load; the mass bar against MTOW; the **take-off check** here and at the destination
+  (`aircraft.estimateRun` at the planned mass, flaps and the forecast headwind against the site's
+  water, the lake's sure load for a lake); **Go** loads and fuels.
+- **In flight**: objective panel ("Supplies · Heron Arm · 6.1 km NW"), a bottom-left chip with money
+  and distance to go, the comfort line for passengers, a map layer with destinations, route and range ring.
+- **Pay slip**: a card for 5 s after UNLOAD (base, landing, tip, conditions, fuel and upkeep, net,
+  the settlement's prosperity gain), kept in the board's history.
+- **Hangar**: mods with price, effect in numbers, requirement, Fit. **Company**: money, income and
+  costs, reputation, ratings, inspection due (in take-offs and km), settings, goals. **Chart**: the network
+  (settlements by kind and tier, routes by trips, depots, bases, regions with stars).
+
+**Persistence.** Store key `career`, one versioned object per slot (three slots and an active
+pointer): settings, company (money, overdraft, insurance, stats), aircraft (mods, take-offs and km
+since inspection, engine wear, damage, fuel, cargo with job ids, where: a berth or a pose), sites
+(only discovered or served: kind, tier, prosperity, needs, depot, regulars), regions, clients,
+ratings, accepted jobs, the last 50 slips, contracts, routes, and the jobs-flown counter. Saved at
+every board visit, delivery and purchase and every 10 s of flight. Resume puts the aircraft back at
+rest on the water or level in the air at the saved height, heading and airspeed (the rewind history
+is not saved). Boards are seeded from (career seed, site id, jobs flown), so reloading or rewinding
+never rerolls them. Free flight and the missions stay as they are and never touch the career's money
+or aircraft; starting a mission saves the work pose and "Continue work" restores it. The flight log
+adds one entry per job.
+
+**Technical shape.** `js/features/career/`: pure models (`economy`, `job`, `board`, `plan`,
+`settlement`, `region`, `rep`, `route`, `save`) and views (board, plan, hangar, chart, HUD chip, map
+layer, site buildings). One long-running `career` task like free flight; jobs are objectives inside
+it, so they chain with no result screen; a crash still shows the crash screen. Mission models are
+reached through a small `planners` service from the missions feature (or a shared `js/lib/`), never
+by importing a feature. API additions, each small, general and documented in ARCHITECTURE:
+- **MVP**: `ctx.placeOnWater(pos, headingRad)`, the water twin of `ctx.placeAirborne`, to start or
+  resume at any dock; `aircraft.setCrew(kg)`, so work flies the pilot alone (80 kg, not the default
+  160) and boards passengers as `fixed` loads.
+- **Later**: performance hooks on `sim.aircraft` (`maxTakeoffMassKg`, `liftScale`, `thrustScale` above
+  1, `dragScale`, water crash limits; the take-off estimate reads them) for W11; site buildings by tier
+  on `chunk:add` through `sim.world.add` with a ground check (W9); the career rolls `wind.roll(rand)`
+  from its own seeded series so a resume continues the journey's weather; boards built incrementally
+  (a few chunk searches per frame) with known sites cached in the save, since `cabinsWithin` over 10 to
+  15 km is a few hundred searches.
 
 ### 1.3 Payload and fuel
 - Cargo and passengers have weight; weight changes take-off run, climb and stall speed.
@@ -50,8 +247,8 @@ and progress that carries over. This file is the brief every contributor works f
 - Time of day with a moving sun: morning, midday, golden hour, dusk. Cabin windows and
   aircraft lights matter at dusk.
 - Weather: clear, haze, overcast, fog banks that sit low in the fjords.
-- Both are selectable in the menu and usable as **job modifiers** ("deliver before dark",
-  "medevac in fog").
+- Both are selectable in the menu and usable as **job modifiers** ("medevac in fog"; work mode
+  has no clock, so time-of-day jobs come only later, see 1.2).
 
 ### 1.5 Missions and character
 - **Sightseeing**: a passenger scored on smoothness (g, bank, sink rate), not speed.
@@ -243,7 +440,24 @@ Rules for a piece:
 | 6 | Weather and time of day: moving sun, dusk, fog banks, overcast | atmosphere and a clock | |
 | 7 | Missions: scenic flight, search and rescue, dead stick, short lake | four new missions | on main |
 | 8 | Living world: boats, ferries, whales, birds; Traffic & wildlife On / Off | a world that is not empty | on main |
-| 9 | Career: discover cabins, jobs, money, fuel caches | a reason to keep flying | |
+| W1 | Work mode (1.2), MVP, S. Cabins with names and discovery: names from ids, land and taxi up to discover, kept between sessions, names on the nav map, `career.cabins()` / `nearestCabin()`, cabins found in the logbook. Needs: none | exploring has a point; the coast gets places | |
+| W2 | Work mode, MVP, M. Shell and first jobs: the continuous `career` task, save anywhere and resume where you were (`ctx.placeOnWater`, `aircraft.setCrew`), money, a board at every dock with supply runs and passengers (fare only), accept, load, fly, UNLOAD, pay slip, jobs taken by another operator, one slot. Needs: W1 | the core loop: earn by flying dock to dock | |
+| W3 | Work mode, MVP, M. Fuel, costs and the plan screen: fuel priced by place, fuel and cargo kept between jobs, upkeep per km and take-off, take-off checks here and at the destination, trip fuel and reserve, range ring, emergency fuel by boat; Work economy Relaxed / Standard. Needs: W2 (at Fuel & weight Off: weight only) | every flight is a decision; money has somewhere to go | |
+| W4 | Work mode, M. Hangar I: mods with no physics hook (radio, GPS map, aux tanks, stretcher, hatches, comfort interior, paint, overhaul); inspections by take-offs and km. Needs: W3 | first things to buy | |
+| W5 | Work mode, M. Job variety I: mail rounds, medevac (smooth, direct, gentle landing), passengers with comfort tips, stacking jobs. Needs: W2 (W4 for the stretcher) | variety and skill in every job | |
+| W6 | Work mode, M. Risk: damage from hard landings and crashes (from the debrief), repairs and tow to the nearest dock, reputation loss, insurance, overdraft, Rewinds in work Free / Paid / Off, Regulations. Needs: W3 | stakes; landings matter in money | |
+| W7 | Work mode, M. Reputation, clients, regulars, contracts; ratings through the missions as check rides. Needs: W5 | relationships; skill-gated work | |
+| W8 | Work mode, S. Company screen and network chart, suggested goals. Needs: W2 (better after W9) | see what you built | |
+| W9 | Work mode, L. Living settlements: kinds, tiers, growth by deliveries, need-based pay, regions with names and stars; first on the map and board, then buildings in the world. Needs: W7, site buildings API | the world responds | |
+| W10 | Work mode, L (two M). Job variety II: fresh catch (boat rendezvous, market prices), tours, lake camps, air drops, fuel hauls and own depots. Needs: W9, `planners` service | every existing system becomes work | |
+| W11 | Work mode, M. Hangar II, performance mods: propeller, STOL kit, bigger floats, gross weight, autopilot, scoop kit, turbine. Needs: core hooks on `sim.aircraft`, take-off re-calibration | mods you feel in the air | |
+| W12 | Work mode, M. Events by jobs flown, no calendar: storm backlogs, ferry relief, search and rescue call-outs, fire contracts, festivals, fish runs. Needs: W9, W10 (fire: water bomber as a model) | reasons to fly somewhere new | |
+| W13 | Work mode, S. Weather jobs: fog and low-cloud conditions on the board and the slip, fog-bound boats making work. Needs: piece 6 (weather half) | weather matters | |
+| W14 | Work mode, S. Wind and sea at docks: conditions bonus from measured wind and sea, exposed docks rough on windy days, too-rough advisories. Needs: piece 5, rest of piece 1 | reading the water pays | |
+| W15 | Work mode, S. Engine failures Off / Rare and wear by take-offs and km. Needs: W4, W6 | maintenance means something | |
+| W16 | Work mode, M. Bases and community projects (dock light, cold store, clinic). Needs: W9 | big goals at the top | |
+| W17 | Work mode, L. A second, bigger aircraft, switched at a base. Needs: W16, per-aircraft physics | the long-term purchase | |
+| W18 | Work mode, later and only if wanted: dusk and night work (lights, dusk rating) once a time-of-day piece is worth it; own-account freight; external loads. Needs: piece 6 (time of day) for dusk | | |
 | 10 | Integration: jobs with load, fuel, weather and wind modifiers; balance | features that feed each other | |
 | 12 | Rewind 30 s after a crash (1.6) | train a failed landing again at once | on main |
 | 13 | Crash debrief (1.6) | know why it crashed | on main |
@@ -252,6 +466,10 @@ Rules for a piece:
 | 16 | Smooth frames: no hitches when turning, adaptive resolution | steady frame rate on phones | on main |
 | 17 | Crash debrief, full: facts vs targets, timeline, how to do it next time | learn from every crash | on main |
 | 11 | Final review: correctness, code quality, play-through on phone and desktop sizes | | |
+
+Rows W1 to W18 replace the former piece 9 (Career); they are the work mode of 1.2 in phases. W1 to
+W3 are the minimum viable work mode. Sizes: S a few days, M about a week, L more. W4 and W5, and W6
+and W8, can be built in parallel. Piece 10 stays as the pass that balances the features against each other.
 
 Small fixes made between pieces (closable banner, tilt centring, control switch on resume,
 offline-tool conflict check) went to `main` with the next squash.
