@@ -1,0 +1,491 @@
+// sim.ui and sim.map: settings, menu sections, HUD slots, toast, banner, action button, map layers.
+import test, { after, before } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { launchGame, SIZES } from '../harness/game.mjs';
+
+const ARTIFACTS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'artifacts');
+
+let game;
+before(async () => {
+  game = await launchGame({ size: 'phone', touch: true });
+});
+after(() => game && game.close());
+
+/* ---------- settings ---------- */
+
+test('the three original settings are registered through addSetting and keep their storage keys', async () => {
+  const found = await game.evaluate(() => {
+    const sim = window.SeaplaneSim;
+    const rows = [...document.querySelectorAll('#settings .setting')];
+    return {
+      ids: rows.map(row => row.dataset.setting),
+      labels: rows.map(row => row.querySelector('.lab').textContent),
+      graphics: sim.ui.getSetting('graphics'),
+      sound: sim.ui.getSetting('sound'),
+      stored: [localStorage.getItem('ff.q'), localStorage.getItem('ff.snd')],
+    };
+  });
+  assert.deepEqual(found.ids.slice(0, 3), ['controls', 'graphics', 'sound']);
+  assert.equal(found.graphics, 'low');
+  assert.equal(found.sound, false);
+  assert.deepEqual(found.stored, ['"low"', 'false']);
+});
+
+test('a setting added late shows up, calls onChange on a click and survives a reload', async () => {
+  const register = () => {
+    const sim = window.SeaplaneSim;
+    window.testChanges = [];
+    const handle = sim.ui.addSetting({
+      id: 'test-wind',
+      label: 'Wind',
+      options: [{ value: 'off', label: 'Off' }, { value: 'easy', label: 'Easy' }, { value: 'hard', label: 'Challenging' }],
+      default: 'off',
+      onChange: value => window.testChanges.push(value),
+    });
+    window.testSetting = handle;
+    return handle.get();
+  };
+  assert.equal(await game.evaluate(register), 'off');
+
+  const clicked = await game.evaluate(() => {
+    const row = document.querySelector('#settings [data-setting="test-wind"]');
+    const buttons = [...row.querySelectorAll('.seg button')];
+    buttons[2].click();
+    buttons[2].click(); // a second click on the same value changes nothing
+    return {
+      labels: buttons.map(button => button.textContent),
+      pressed: buttons.map(button => button.getAttribute('aria-pressed')),
+      changes: window.testChanges,
+      value: window.SeaplaneSim.ui.getSetting('test-wind'),
+      stored: window.SeaplaneSim.store.get('set.test-wind'),
+    };
+  });
+  assert.deepEqual(clicked.labels, ['Off', 'Easy', 'Challenging']);
+  assert.deepEqual(clicked.pressed, ['false', 'false', 'true']);
+  assert.deepEqual(clicked.changes, ['hard']);
+  assert.equal(clicked.value, 'hard');
+  assert.equal(clicked.stored, 'hard');
+
+  await game.reload();
+  assert.equal(await game.evaluate(register), 'hard', 'the saved value wins over the default');
+  assert.deepEqual(await game.evaluate(() => window.testChanges), [], 'onChange does not fire at registration');
+});
+
+test('the built-in settings persist across a reload too', async () => {
+  await game.evaluate(() => {
+    const row = document.querySelector('#settings [data-setting="sound"]');
+    row.querySelectorAll('.seg button')[0].click();
+  });
+  const before = await game.evaluate(() => window.SeaplaneSim.ui.getSetting('sound'));
+  await game.reload();
+  const afterReload = await game.evaluate(() => window.SeaplaneSim.ui.getSetting('sound'));
+  assert.equal(afterReload, before);
+  assert.notEqual(afterReload, false);
+  await game.evaluate(() => {
+    document.querySelector('#settings [data-setting="sound"]').querySelectorAll('.seg button')[1].click();
+  });
+  assert.equal(await game.evaluate(() => window.SeaplaneSim.ui.getSetting('sound')), false);
+});
+
+/* ---------- menu ---------- */
+
+test('the menu has Missions, Settings and Help tabs and shows one pane at a time', async () => {
+  const menu = await game.evaluate(() => {
+    const tabs = [...document.querySelectorAll('#menu-tabs .tab')];
+    const visible = () => [...document.querySelectorAll('#menu-panes .tabpane')].filter(p => !p.hidden).map(p => p.id);
+    const first = visible();
+    tabs[1].click();
+    const second = visible();
+    tabs[0].click();
+    return {
+      titles: tabs.map(tab => tab.textContent),
+      first,
+      second,
+      missions: document.querySelectorAll('#missions .mission, #missions > *').length,
+    };
+  });
+  assert.deepEqual(menu.titles.slice(0, 3), ['Missions', 'Settings', 'Help']);
+  assert.deepEqual(menu.first, ['pane-missions']);
+  assert.deepEqual(menu.second, ['pane-settings']);
+  assert.ok(menu.missions >= 7, 'the mission list is there');
+});
+
+test('a menu section added after the first render gets a tab and is redrawn when shown', async () => {
+  const result = await game.evaluate(() => {
+    const sim = window.SeaplaneSim;
+    let renders = 0;
+    const section = sim.ui.addMenuSection({
+      id: 'test-log',
+      title: 'Logbook',
+      render: container => {
+        renders++;
+        const line = document.createElement('p');
+        line.className = 'test-line';
+        line.textContent = 'render ' + renders;
+        container.appendChild(line);
+      },
+    });
+    const tab = document.querySelector('#menu-tabs [data-tab="test-log"]');
+    const beforeSelect = renders;
+    tab.click();
+    const shown = !section.element.hidden;
+    const text1 = section.element.textContent;
+    section.refresh();
+    const text2 = section.element.textContent;
+    document.querySelector('#menu-tabs [data-tab="missions"]').click();
+    section.refresh(); // not showing: nothing to redraw
+    const hiddenRenders = renders;
+    section.setTitle('Log');
+    const title = tab.textContent;
+    section.select();
+    const text3 = section.element.textContent;
+    section.remove();
+    return {
+      beforeSelect, shown, text1, text2, hiddenRenders, title, text3,
+      tabGone: !document.querySelector('#menu-tabs [data-tab="test-log"]'),
+      back: [...document.querySelectorAll('#menu-panes .tabpane')].filter(p => !p.hidden).map(p => p.id),
+    };
+  });
+  assert.equal(result.beforeSelect, 0, 'render waits until the tab is shown');
+  assert.equal(result.shown, true);
+  assert.equal(result.text1, 'render 1');
+  assert.equal(result.text2, 'render 2');
+  assert.equal(result.hiddenRenders, 2);
+  assert.equal(result.title, 'Log');
+  assert.equal(result.text3, 'render 3');
+  assert.equal(result.tabGone, true);
+  assert.deepEqual(result.back, ['pane-missions'], 'removing the showing section falls back to Missions');
+});
+
+test('the menu fits the screen at phone and desktop sizes with a feature tab and extra settings', async () => {
+  await game.evaluate(() => {
+    const sim = window.SeaplaneSim;
+    sim.ui.addMenuSection({
+      id: 'test-jobs',
+      title: 'Job board',
+      render: container => {
+        for (let i = 0; i < 12; i++) {
+          const row = document.createElement('p');
+          row.textContent = 'Job ' + i + ': mail to a cabin';
+          container.appendChild(row);
+        }
+      },
+    });
+    sim.ui.addSetting({ id: 'test-time', label: 'Time of day', options: ['Morning', 'Noon', 'Dusk'] });
+    sim.ui.addSetting({ id: 'test-weather', label: 'Weather', options: ['Clear', 'Haze', 'Overcast', 'Fog'] });
+  });
+  for (const size of ['phone', 'desktop']) {
+    await game.setSize(size);
+    for (const tab of ['missions', 'settings', 'test-jobs']) {
+      const box = await game.evaluate(id => {
+        window.SeaplaneSim.ui.selectMenuTab(id);
+        const rect = el => {
+          const r = el.getBoundingClientRect();
+          return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+        };
+        return {
+          panel: rect(document.querySelector('.menu-panel')),
+          go: rect(document.getElementById('b-go')),
+          tabs: rect(document.getElementById('menu-tabs')),
+          view: { width: innerWidth, height: innerHeight },
+        };
+      }, tab);
+      const label = `${size} / ${tab}`;
+      assert.ok(box.panel.top >= 0 && box.panel.bottom <= box.view.height + 0.5, `${label}: panel inside the screen`);
+      assert.ok(box.go.bottom <= box.view.height && box.go.top >= box.tabs.bottom, `${label}: start button visible`);
+      assert.ok(box.tabs.left >= 0 && box.tabs.right <= box.view.width, `${label}: tabs inside the screen`);
+      await game.screenshot(path.join(ARTIFACTS, `menu-${size}-${tab}.png`), { frames: 1 });
+    }
+  }
+  await game.evaluate(() => window.SeaplaneSim.ui.selectMenuTab('missions'));
+  await game.setSize('phone');
+});
+
+/* ---------- HUD ---------- */
+
+/** Page-side: fills every HUD slot with widgets of the size features are expected to add. */
+function addSampleWidgets() {
+  const sim = window.SeaplaneSim;
+  const instrument = (label, value, sub) => {
+    const el = document.createElement('div');
+    el.className = 'inst sm';
+    el.innerHTML = `<div class="lbl">${label}</div><div class="val">${value}</div><div class="sub">${sub}</div>`;
+    return el;
+  };
+  const chip = (label, value) => {
+    const el = document.createElement('div');
+    el.className = 'chip';
+    el.innerHTML = `<span class="lbl">${label}</span><span>${value}</span>`;
+    return el;
+  };
+  window.testWidgets = [
+    sim.ui.addHudWidget({ id: 'test-fuel', slot: 'left', element: instrument('FUEL', '180<small>kg</small>', '1 h 40') }),
+    sim.ui.addHudWidget({ id: 'test-load', slot: 'left', element: instrument('LOAD', '160<small>kg</small>', 'T/O 420 m') }),
+    sim.ui.addHudWidget({ id: 'test-wind', slot: 'top-center', element: chip('WIND', '270° 12 kt') }),
+    sim.ui.addHudWidget({ id: 'test-clock', slot: 'top-center', element: chip('', '18:40') }),
+    sim.ui.addHudWidget({ id: 'test-money', slot: 'bottom-left', element: chip('$', '1 250') }),
+    sim.ui.addHudWidget({ id: 'test-job', slot: 'bottom-left', element: chip('JOB', '12:30') }),
+  ];
+  sim.ui.action('UNLOAD', () => {}, 'test');
+}
+
+/** Page-side: rectangles of the widgets and of everything they must stay clear of. */
+function measureHud() {
+  const rect = el => {
+    const r = el.getBoundingClientRect();
+    return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+  };
+  const shown = el => el && !el.hidden && el.getClientRects().length > 0;
+  const fixed = {};
+  const selectors = {
+    throttle: '#thr', power: '.thr .rd', flaps: '#b-flaps', action: '#b-act', objective: '#obj', navMap: '#nav',
+    buttons: '.tr', instruments: '.tl-row', heading: '.hdg', stickZone: '#stickzone', coach: '#coach', stall: '#warn',
+  };
+  for (const [name, selector] of Object.entries(selectors)) {
+    const el = document.querySelector(selector);
+    if (shown(el)) fixed[name] = rect(el);
+  }
+  const widgets = {};
+  document.querySelectorAll('[data-widget]').forEach(el => {
+    widgets[el.dataset.widget] = { slot: el.parentElement.id, ...rect(el) };
+  });
+  return { fixed, widgets, view: { width: innerWidth, height: innerHeight } };
+}
+
+function overlaps(a, b) {
+  return a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+}
+
+/** Controls a widget may share space with: the stick zone covers the whole right half on touch devices. */
+const MAY_OVERLAP = { 'slot-top-center': ['stickZone'] };
+
+function assertWidgetsClear(layout, label) {
+  const names = Object.keys(layout.widgets);
+  assert.equal(names.length, 6, `${label}: all widgets are laid out`);
+  for (const name of names) {
+    const widget = layout.widgets[name];
+    assert.ok(widget.width > 0 && widget.height > 0, `${label}: ${name} is visible`);
+    assert.ok(
+      widget.left >= 0 && widget.top >= 0 && widget.right <= layout.view.width && widget.bottom <= layout.view.height,
+      `${label}: ${name} is inside the screen`,
+    );
+    for (const [fixedName, fixedRect] of Object.entries(layout.fixed)) {
+      if ((MAY_OVERLAP[widget.slot] || []).includes(fixedName)) continue;
+      assert.ok(!overlaps(widget, fixedRect), `${label}: ${name} overlaps ${fixedName}`);
+    }
+    for (const other of names) {
+      if (other !== name) assert.ok(!overlaps(widget, layout.widgets[other]), `${label}: ${name} overlaps ${other}`);
+    }
+  }
+}
+
+test('addHudWidget rejects unknown slots and replaces a widget registered twice', async () => {
+  const result = await game.evaluate(() => {
+    const sim = window.SeaplaneSim;
+    let error = null;
+    try {
+      sim.ui.addHudWidget({ id: 'x', slot: 'middle', element: document.createElement('div') });
+    } catch (err) {
+      error = err.message;
+    }
+    const first = sim.ui.addHudWidget({ id: 'dup', slot: 'left', element: document.createElement('div') });
+    const second = sim.ui.addHudWidget({ id: 'dup', slot: 'top-center', element: document.createElement('div') });
+    const count = document.querySelectorAll('[data-widget="dup"]').length;
+    const firstGone = !first.element.isConnected;
+    second.remove();
+    return { error, slots: sim.ui.hudSlots, count, firstGone, left: document.querySelectorAll('[data-widget="dup"]').length };
+  });
+  assert.match(result.error, /unknown HUD slot "middle"/);
+  assert.deepEqual(result.slots, ['left', 'top-center', 'bottom-left']);
+  assert.equal(result.count, 1);
+  assert.equal(result.firstGone, true);
+  assert.equal(result.left, 0);
+});
+
+for (const size of ['phone', 'desktop']) {
+  test(`HUD widgets in every slot stay clear of the controls at ${size} size (${SIZES[size].width}x${SIZES[size].height})`, async () => {
+    await game.setSize(size);
+    // the water bomber shows the objective panel, a bearing in the heading box and the action button
+    await game.startTask('fire', { seed: 7 });
+    await game.evaluate(addSampleWidgets);
+    await game.advance(1);
+    const layout = await game.evaluate(measureHud);
+    for (const needed of ['throttle', 'flaps', 'action', 'objective', 'navMap', 'stickZone', 'heading', 'instruments']) {
+      assert.ok(layout.fixed[needed], `${size}: ${needed} is on screen for the check`);
+    }
+    assertWidgetsClear(layout, size);
+    await game.screenshot(path.join(ARTIFACTS, `hud-widgets-${size}.png`));
+
+    // the large map and the instructor's stick display are the other things that take room
+    await game.startTask('school', { seed: 7 });
+    await game.evaluate(() => document.getElementById('nav-big').click());
+    await game.advance(1);
+    const school = await game.evaluate(measureHud);
+    assertWidgetsClear(school, `${size} (landing school, large map)`);
+    await game.screenshot(path.join(ARTIFACTS, `hud-widgets-${size}-school.png`));
+    await game.evaluate(() => {
+      document.getElementById('nav-big').click();
+      window.testWidgets.forEach(widget => widget.remove());
+      window.SeaplaneSim.ui.action(null, null, 'test');
+    });
+    assert.equal(await game.evaluate(() => document.querySelectorAll('[data-widget]').length), 0);
+  });
+}
+
+test('empty slots take no room', async () => {
+  const sizes = await game.evaluate(() => ['slot-left', 'slot-top-center', 'slot-bottom-left'].map(id => {
+    const r = document.getElementById(id).getBoundingClientRect();
+    return r.width * r.height;
+  }));
+  assert.deepEqual(sizes, [0, 0, 0]);
+});
+
+test('toast and banner show their text; the banner takes a kind and can be hidden', async () => {
+  await game.setSize('phone');
+  await game.startTask('free');
+  const result = await game.evaluate(() => {
+    const sim = window.SeaplaneSim;
+    sim.ui.toast('Cabin discovered');
+    sim.ui.banner('Smooth landing', { text: '-120 fpm, on the centreline', kind: 'good', seconds: 60 });
+    const banner = document.getElementById('banner');
+    const toast = document.getElementById('toast');
+    const r = banner.getBoundingClientRect();
+    const shown = {
+      toast: toast.textContent,
+      toastOn: toast.classList.contains('on'),
+      title: document.getElementById('banner-t').textContent,
+      text: document.getElementById('banner-s').textContent,
+      className: banner.className,
+      hidden: banner.hidden,
+      rect: { left: r.left, top: r.top, right: r.right, bottom: r.bottom },
+      view: { width: innerWidth, height: innerHeight },
+    };
+    return shown;
+  });
+  assert.equal(result.toast, 'Cabin discovered');
+  assert.equal(result.toastOn, true);
+  assert.equal(result.title, 'Smooth landing');
+  assert.equal(result.text, '-120 fpm, on the centreline');
+  assert.equal(result.className, 'banner good');
+  assert.equal(result.hidden, false);
+  assert.ok(result.rect.left >= 0 && result.rect.right <= result.view.width && result.rect.bottom < result.view.height * 0.7);
+  await game.screenshot(path.join(ARTIFACTS, 'hud-banner-phone.png'));
+  const after = await game.evaluate(() => {
+    window.SeaplaneSim.ui.banner(null);
+    return document.getElementById('banner').hidden;
+  });
+  assert.equal(after, true);
+});
+
+test('the pilot can close the banner: it takes taps, and a tap on it or on its × hides it', async () => {
+  await game.setSize('phone');
+  await game.startTask('free');
+  const result = await game.evaluate(() => {
+    const sim = window.SeaplaneSim;
+    const banner = document.getElementById('banner');
+    const show = () => sim.ui.banner('Wind NW 15-20 kt', { text: 'Gusts to 25 kt.', kind: 'warn', seconds: 60 });
+    show();
+    const takesTaps = getComputedStyle(banner).pointerEvents !== 'none';
+    document.getElementById('banner-x').click();
+    const closedByX = banner.hidden;
+    show();
+    document.getElementById('banner-t').click();
+    const closedByBody = banner.hidden;
+    return { takesTaps, closedByX, closedByBody };
+  });
+  assert.deepEqual(result, { takesTaps: true, closedByX: true, closedByBody: true });
+});
+
+test('the action button is shared: the latest owner is on the button and removing it reveals the one below', async () => {
+  await game.startTask('free');
+  const result = await game.evaluate(() => {
+    const sim = window.SeaplaneSim;
+    const button = document.getElementById('b-act');
+    const label = () => (button.hidden ? null : document.getElementById('b-act-l').textContent);
+    const calls = [];
+    const steps = [label()];
+    sim.ui.action('REFUEL', () => calls.push('refuel'), 'aircraft');
+    steps.push(label());
+    sim.ui.action('UNLOAD', () => calls.push('unload'), 'career');
+    steps.push(label());
+    button.click();
+    sim.ui.action('LOAD', () => calls.push('load'), 'career'); // same owner: replaces its own
+    steps.push(label());
+    sim.ui.pressAction();
+    sim.ui.action(null, null, 'career');
+    steps.push(label());
+    sim.ui.pressAction();
+    sim.ui.action(null, null, 'aircraft');
+    steps.push(label());
+    return { steps, calls, pressedNothing: sim.ui.pressAction() };
+  });
+  assert.deepEqual(result.steps, [null, 'REFUEL', 'UNLOAD', 'LOAD', 'REFUEL', null]);
+  assert.deepEqual(result.calls, ['unload', 'load', 'refuel']);
+  assert.equal(result.pressedNothing, false);
+});
+
+test("a task's ctx.action still drives the button and is cleared when the task ends", async () => {
+  await game.startTask('school', { seed: 3 });
+  await game.advance(0.5);
+  const during = await game.evaluate(() => {
+    const button = document.getElementById('b-act');
+    return button.hidden ? null : document.getElementById('b-act-l').textContent;
+  });
+  assert.equal(during, 'TRY IT', 'landing school offers to hand over the controls');
+  await game.startTask('free');
+  const afterwards = await game.evaluate(() => document.getElementById('b-act').hidden);
+  assert.equal(afterwards, true);
+});
+
+/* ---------- nav map ---------- */
+
+test('a map layer is drawn with a 2D context and a view that projects world positions', async () => {
+  await game.startTask('free');
+  const result = await game.evaluate(async () => {
+    const sim = window.SeaplaneSim;
+    const seen = [];
+    const remove = sim.map.addLayer((g, view) => {
+      const ahead = view.project(sim.plane.pos.x, sim.plane.pos.z - 500, [0, 0]);
+      const east = view.project(sim.plane.pos.x + 500, sim.plane.pos.z, [0, 0]);
+      const self = view.project(sim.plane.pos.x, sim.plane.pos.z, [0, 0]);
+      const far = view.project(sim.plane.pos.x + 1e6, sim.plane.pos.z, [0, 0]);
+      seen.push({
+        isContext: g instanceof CanvasRenderingContext2D,
+        size: view.size, unit: view.unit, scale: view.scale, radiusM: view.radiusM,
+        centerX: view.centerX, centerZ: view.centerZ, headingRad: view.headingRad,
+        ahead: [...ahead], east: [...east], self: [...self],
+        selfInside: view.inside(self, 0), farInside: view.inside(far, 0),
+      });
+      g.fillStyle = '#ff00ff';
+      g.fillRect(self[0] - 3 * view.unit, self[1] - 3 * view.unit, 6 * view.unit, 6 * view.unit);
+    });
+    sim.map.addLayer(() => {
+      throw new Error('layer bug');
+    });
+    await sim.debug.renderFrames(8);
+    const count = seen.length;
+    remove();
+    await sim.debug.renderFrames(8);
+    return { view: seen[0], count, countAfterRemove: seen.length };
+  });
+  assert.ok(result.count >= 1, 'the layer was drawn');
+  assert.equal(result.countAfterRemove, result.count, 'a removed layer is not drawn again');
+  const view = result.view;
+  assert.equal(view.isContext, true);
+  const mid = view.size / 2;
+  assert.ok(Math.abs(view.self[0] - mid) < 1e-6 && Math.abs(view.self[1] - mid) < 1e-6, 'the aircraft is at the centre');
+  // heading-up map, aircraft pointing north: north is up, east is right
+  assert.ok(Math.abs(view.ahead[0] - mid) < 1e-6 && view.ahead[1] < mid, 'ahead is up');
+  assert.ok(view.east[0] > mid && Math.abs(view.east[1] - mid) < 1e-6, 'east is right');
+  assert.ok(Math.abs((mid - view.ahead[1]) - 500 * view.scale) < 1e-6, 'scale is pixels per metre');
+  assert.ok(Math.abs(view.radiusM * view.scale - mid) < 1e-6, 'radiusM is the distance to the map edge');
+  assert.equal(view.selfInside, true);
+  assert.equal(view.farInside, false);
+  const errors = game.clearErrors();
+  assert.equal(errors.length, 1, 'a failing layer is reported once');
+  assert.match(errors[0], /map layer/);
+});
+
+test('no unexpected errors were logged', () => game.assertNoErrors());

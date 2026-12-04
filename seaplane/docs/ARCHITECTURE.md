@@ -1,0 +1,567 @@
+# Fjord Floatplane: architecture and API reference
+
+This is the reference for everyone who adds to the game. `docs/PLAN.md` says what we are
+building and the rules; this file says how the code is laid out and what the public API is.
+If the code and this file disagree, that is a bug: fix one of them in the same change.
+
+Contents: 1 file map, 2 load order, 3 conventions and units, 4 the public API (4.12: the wind service),
+5 events, 6 HUD and menu, 7 adding a feature, 8 tests, 9 offline, 10 gotchas.
+
+## 1. File map
+
+```
+seaplane/
+  index.html               markup only: HUD, menu, <link> and <script> tags (the load order)
+  css/base.css             all core styles (glass-cockpit look, HUD slots, menu tabs)
+  css/<feature>.css        one file per feature (empty stubs today), already linked
+  js/api/                  the public API, window.SeaplaneSim
+    events.js services.js store.js env.js aircraft.js map-layers.js   pure parts (unit-tested in Node)
+    create-sim.js          builds window.SeaplaneSim from the pure parts
+    menu.js settings.js hud.js ui.js                                  sim.ui (DOM only)
+    tasks.js world.js debug.js                                        bridges into the core, loaded after it
+    sim.js                 ES module: `export const sim = window.SeaplaneSim`
+  js/core/                 the simulator, classic scripts sharing one global scope
+    util.js terrain.js waves.js renderer.js sky.js textures.js lights.js water.js
+    terrain-material.js scenery.js chunks.js postfx.js particles.js aircraft-model.js
+    physics.js input.js audio.js task-helpers.js tasks.js tasks/*.js task-runtime.js
+    menu.js camera.js hud.js nav-map.js main.js pwa.js
+  js/features/index.js     loads every feature (ES module)
+  js/features/loader.js    installs features, isolating failures (pure)
+  js/features/<name>/index.js   wind, atmosphere, aircraft, flightlog, career, missions, wildlife (stubs)
+  sw.js                    service worker; VERSION and CORE are generated
+  tools/gen-precache.mjs   regenerates the offline lists in seaplane/sw.js and ../sw.js
+  tests/unit/              node --test, no browser
+  tests/e2e/               node --test + headless Chromium through tests/harness
+  tests/harness/           game.mjs (launch, step, snapshot, screenshot), routes.mjs, three-cache.mjs,
+                           golden.mjs, flights.mjs
+  tests/fixtures/golden.json   reference trajectories recorded from the original single-file game
+  docs/                    PLAN.md, ARCHITECTURE.md
+  package.json             test scripts only; there are no dependencies and no build step
+```
+
+The site is static (GitHub Pages, `.nojekyll`). three.js r128 comes from the CDN.
+
+## 2. Load order
+
+`index.html` loads, in this order:
+
+1. three.js and its add-ons (CDN, classic scripts, global `THREE`).
+2. `js/api/` pure parts, then `create-sim.js`: `window.SeaplaneSim` exists with `on/off/emit`,
+   `provide/service`, `store`, `env`, `aircraft`, `map`, `features`.
+3. `js/api/menu.js settings.js hud.js ui.js`: `sim.ui` exists (it needs only the DOM).
+4. `js/core/*.js` in dependency order. The core reads `sim.env` / `sim.aircraft`, emits events
+   and registers its own settings and tasks through the same API features use.
+5. `js/api/tasks.js world.js debug.js`: `sim.registerTask`, `sim.tasks`, `sim.startTask`,
+   `sim.plane`, `sim.mode`, `sim.world`, `sim.debug`.
+6. `js/core/pwa.js` (service worker registration).
+7. `<script type="module" src="js/features/index.js">`: modules run after all classic scripts,
+   so a feature's `install(sim)` always sees the complete API. When every feature is installed
+   `sim.features.ready` becomes true and `features:ready` is emitted.
+
+Rules that follow from this:
+- Core files are classic scripts with `'use strict'`. Top-level `const` / `let` / `function`
+  are shared between them, but **function hoisting does not cross files**: a file may call
+  another file's function at load time only if that file is earlier in the list. When load-time
+  order is a problem, use an event (the menu redraws on `tasks:changed`) instead of reordering.
+- API files are IIFEs that export factories on `window.SeaplaneApi`, so their local names never
+  collide with core globals. Only `window.SeaplaneSim` is public.
+- Features are ES modules and must use only `sim` (import it from `js/api/sim.js` or use the
+  argument of `install`). They must not touch core globals. If something is missing, extend
+  the API in `js/api/` and document it here.
+
+## 3. Conventions and units
+
+- **World axes**: right-handed, **+x east, +y up, -z north** (so +z is south). Sea level is y = 0.
+- **Heading**: degrees, clockwise from north, 0 to 360. `heading = atan2(forward.x, -forward.z)`.
+  Heading 0 looks along -z, heading 90 along +x. The aircraft model's nose is its local -Z.
+  `resetPlane`, `ctx.placeAirborne` and `sim.world.home.heading` take **radians**; the API
+  (`sim.debug.reset({ headingDeg })`, events, `sim.plane.heading`) uses **degrees**.
+- **Angles** other than heading are radians: `pitch` (nose up positive), `bank` (right wing
+  down positive), `alpha`, `beta`.
+- **Speeds are m/s** everywhere inside. Knots = m/s x 1.944 (`plane.kt` is the indicated
+  airspeed in knots). Feet = m x 3.281. Vertical speed in ft/min = m/s x 196.85.
+- **Airspeed and ground speed**: `plane.ias` is the speed through the air (true airspeed, the
+  game does not model instrument error); `plane.groundSpeed` is the horizontal speed over the
+  ground. They differ only when `sim.env.wind` is not zero.
+- **Wind** is the velocity of the air, i.e. where it blows **to**, in world axes. A wind
+  "from 270 degrees at 10 m/s" is `{ x: +10, y: 0, z: 0 }`.
+- **Time**: `plane.time` is simulation time in seconds (advances only in flight). Physics runs
+  at a fixed 120 Hz (`sim.debug.stepSeconds`).
+- **Terrain chunks**: square, `sim.world.chunkSize` metres (1000). Chunk (cx, cz) covers
+  x in [cx*size, (cx+1)*size) and the same in z.
+- **Storage**: everything goes through `sim.store`, keys get the `ff.` prefix, values are JSON.
+- **Control commands** (task autopilot, debug pilot): `{ pitch, roll, yaw, throttle, flaps }`
+  with pitch/roll/yaw in -1..1 (pitch +1 = stick back = nose up, roll +1 = right, yaw +1 = right),
+  throttle 0..1, flaps notch 0, 1 or 2 (0, 15, 30 degrees).
+
+## 4. The public API
+
+`window.SeaplaneSim`, called `sim` below. In a module: `import { sim } from '../../api/sim.js'`.
+
+### 4.1 Events
+
+```
+sim.on(name, fn)   -> unsubscribe()      fn(payload)
+sim.off(name, fn)
+sim.emit(name, payload)                  for features' own, namespaced events
+```
+A listener that throws is caught and logged (`[sim] listener for "<name>" failed`); the other
+listeners and the simulation carry on. `emit` allocates nothing. Payloads are in section 5.
+
+### 4.2 Services
+
+```
+sim.provide(name, api)    registers (or replaces) a service; emits service:added { name }
+sim.service(name)         -> the api, or null. Callers must handle null.
+```
+The planned services and their interfaces are listed in PLAN.md section 4.3.
+
+### 4.3 Store
+
+```
+sim.store.get(key, fallback)   -> the saved value, or fallback (missing, unreadable, storage blocked)
+sim.store.set(key, value)      -> true when saved
+sim.store.remove(key)
+```
+Never throws. Save one versioned object per feature (PLAN rule 6), e.g. key `career`.
+
+### 4.4 Environment: `sim.env` (features write, the core reads)
+
+Plain objects; change fields in place (or replace `sim.env.wind`). Defaults reproduce the
+original game exactly.
+
+| Field | Meaning | Default | Read by the core today |
+|---|---|---|---|
+| `wind` | sampler `(x, y, z, timeS, out) -> out`, air velocity in m/s written to `out.x/y/z` | still air | yes: flight physics, once per step at the aircraft |
+| `sea.swellScale` | multiplies swell height (physics and water shader agree); 0 is flat water | 1 | yes |
+| `sea.chop` | strength of the small ripples | 1 | no |
+| `sea.whitecaps` | 0..1 breaking crests | 0 | no |
+| `sea.windDirX`, `sea.windDirZ` | unit vector the wind blows toward, for streaks | 0, 0 | no |
+| `sky.sunDir` | `{x,y,z}` toward the sun (need not be unit length) | (-0.55, 0.40, -0.73) | no |
+| `sky.sunColor`, `sky.sunLightColor`, `sky.sunLightIntensity` | sun disc / direct light | (1, .86, .70), (1, .91, .80), 2.8 | no |
+| `sky.zenithColor`, `sky.midColor`, `sky.horizonColor`, `sky.sunHazeColor` | sky gradient and haze | see `js/api/env.js` | no |
+| `sky.cloudCover` | 0 clear .. 1 overcast | 0.5 | no |
+| `sky.ambient`, `sky.ambientSkyColor`, `sky.ambientGroundColor` | fill light | 0.52, ... | no |
+| `sky.daylight` | 0 night .. 1 day, for features that react to darkness | 1 | no |
+| `fog.density` | extinction per metre at sea level | 0.00017 (0.00022 on Fast graphics) | no |
+| `fog.heightFalloff` | 1/m | 1/1100 | no |
+| `fog.color` | haze colour | horizon colour | no |
+
+Colours are `{ r, g, b }`, linear, 0..1. The fields marked "no" are defined and documented so
+features can be written against them; wiring them into the shaders and lights is the
+rendering half of phase 0 item 3. `tests/e2e/world.test.js` checks that the defaults equal
+the constants the renderer uses.
+
+The wind sampler runs 120 times a second: keep it cheap and allocation-free, and write into
+`out`. If it throws or returns a non-finite value the core uses still air and logs once.
+
+### 4.5 Aircraft: `sim.aircraft` (features write, the core reads)
+
+```
+emptyMassKg: 1560, payloadKg: 160, fuelKg: 180, fuelCapacityKg: 260,
+engine: { running: true, powerScale: 1 },
+totalMassKg()  -> empty + payload + fuel (never below 800)
+thrustScale()  -> engine.running ? max(0, powerScale) : 0
+```
+Physics reads the total mass and the thrust scale on every step (default 1900 kg and full
+thrust, exactly as before). The moments of inertia are fixed; load does not change them. With the engine off the
+propeller slows to a stop, the RPM read-out goes to 0 and the engine sound fades out.
+`plane.massKg` is the mass physics used on the last step.
+
+### 4.6 Tasks and flight state
+
+```
+sim.registerTask(def)        def: { id, title, tag, brief, start(ctx), update(ctx, dt), end(ctx) }; same id replaces
+sim.tasks                    the live array of task definitions
+sim.startTask(id)            -> Promise. Does what the Start button does: sound on, steering set up,
+                             menu closed, aircraft reset at home, def.start(ctx). Throws RangeError for an
+                             unknown id. The task has started when the call returns, unless tilt steering
+                             still has to ask for the motion sensors (then await the promise).
+sim.mode()                   'loading' | 'menu' | 'fly' | 'result'
+sim.activeTaskId()           id of the running task, or null
+sim.plane                    live, read-only view of the flight state (below)
+```
+
+`sim.plane` (also `ctx.plane` in tasks). Vectors are live THREE objects: read them, do not
+keep or change them.
+
+| Field | Unit | Meaning |
+|---|---|---|
+| `pos`, `vel` | m, m/s | position and velocity over the ground (THREE.Vector3, world axes) |
+| `q`, `angVel` | -, rad/s | attitude quaternion; angular velocity in body axes |
+| `ias`, `kt` | m/s, kt | airspeed |
+| `groundSpeed` | m/s | horizontal speed over the ground |
+| `vs` | m/s | vertical speed (up positive) |
+| `altFt` | ft | height of the floats above sea level |
+| `heading` | degrees | 0..360 clockwise from north |
+| `pitch`, `bank`, `alpha`, `beta` | rad | attitude and flow angles |
+| `g` | g | load factor along the aircraft's up axis |
+| `stall` | boolean | wing is stalled |
+| `throttle`, `rpm` | 0..1 | lever position; engine speed as a fraction (0.12 idle, 0 stopped) |
+| `flaps`, `flapPos` | notch, 0..2 | selected notch 0/1/2; actual flap travel, moving gradually toward the notch |
+| `onWater`, `flying` | boolean | floats touching water now; a take-off was announced and no touchdown since |
+| `airTime`, `waterTime` | s | time since leaving / touching the water |
+| `lastTouch` | object or null | last touchdown: `{ x, z, vs, ias, gs, time, pitch, bank }` |
+| `crashed`, `crashReason` | boolean, string | |
+| `wind` | m/s | air velocity sampled at the aircraft on the last step (THREE.Vector3) |
+| `massKg` | kg | mass used by physics |
+| `time` | s | simulation time |
+
+Task context `ctx` (unchanged from the original game, plus `ctx.world` additions):
+`ctx.plane`, `ctx.time` (seconds in this task), `ctx.rand()` (seeded per task start),
+`ctx.world` (same object as `sim.world`), `ctx.objective(title, text, progress)`,
+`ctx.target(pos | null)`, `ctx.action(label, fn)`, `ctx.toast(text)`, `ctx.autopilot(fn | null)`,
+`ctx.coach(cmd | null)`, `ctx.placeAirborne(pos, headingRad, airspeed)`,
+`ctx.complete(text, stats)`, `ctx.fail(text)`.
+
+### 4.7 World: `sim.world`
+
+```
+heightAt(x, z)                 terrain height in m (negative = sea bed)
+waveAt(x, z)                   water surface height now, in m (includes sea.swellScale)
+findWater(cx, cz, minR, maxR, clearM, rand)        -> { x, z } open water near a point, or null
+findShoreWater(cx, cz, minR, maxR, rand)           -> water close to a shore
+findLand(cx, cz, minR, maxR, hMin, hMax, rand)     -> land in a height band
+addBuoy(x, z, color, scale)  addDock(x, z, facing)  addRing(pos, dir, radius)  addFire(x, z)
+addGate(pos, dir, width, height)   (these five add task objects: they are tracked, see below)
+track(object)                  adds to the scene; removed automatically when the current task ends
+add(object)                    adds to the scene for good (a feature's own objects)
+prepObj(object)                makes materials receive the cascaded sun shadows (add/track call it)
+scene                          the THREE.Scene
+chunkSize                      1000 (m)
+home                           { x, z, heading } where every task starts (heading in radians)
+cabins()                       -> cabin records of the chunks loaded right now (near the aircraft)
+cabinInChunk(cx, cz)           -> Promise of the cabin record of that chunk, or null
+```
+Cabin record: `{ cx, cz, x, y, z, waterAngle, dockX, dockZ }`. `x, y, z` is the cabin (y =
+ground height), `waterAngle` the direction toward open water (radians, `atan2(dz, dx)`),
+`dockX, dockZ` the outer end of its dock, 20 m toward the water.
+
+`cabinInChunk` is deterministic, cached, does not load the chunk and is independent of the
+level of detail and graphics quality: the worker and the main thread run the same
+`findCabin()` in `js/core/chunks.js`. **See gotcha 10.1: today the placement rule finds
+essentially no cabins.**
+
+### 4.8 UI: `sim.ui`
+
+```
+addSetting({ id, label, options, default, onChange, storeKey }) -> { get(), set(value), element }
+getSetting(id) -> current value or undefined
+addMenuSection({ id, title, render(container) }) -> { element, refresh(), select(), setTitle(t), remove() }
+selectMenuTab(id)
+addHudWidget({ id, slot, element }) -> { element, remove() }
+hudSlots  -> ['left', 'top-center', 'bottom-left']
+toast(text, seconds = 2.6)
+banner(title, { text, kind: 'info' | 'good' | 'warn' | 'bad', seconds = 3 })   banner(null) hides it; the pilot closes it with a tap
+action(label, fn, owner = 'feature')    action(null, null, owner) removes that owner's action
+pressAction() -> true when an action ran
+```
+- **Settings**: a labelled segmented control in the Settings tab. `options` are values or
+  `{ value, label }`. The value is saved under store key `set.<id>` (or `storeKey`) and restored
+  on the next visit. `onChange(value)` fires on a change, not at registration: read the start
+  value with `handle.get()`. Works at any time, also after the menu was first drawn. The
+  three original settings are registered this way (`controls`, `graphics`, `sound`).
+- **Menu sections**: each gets a tab next to Missions / Settings / Help. `render(container)`
+  is called with the emptied pane every time the tab is shown, when the menu opens on it and
+  on `handle.refresh()`. The pane scrolls; the tab bar and the Start button stay visible.
+- **Action button**: one big button (Space on a keyboard) shared by the running task
+  (`ctx.action`, owner `'task'`) and features. Each owner has at most one action; the one set
+  last is on the button, and removing it reveals the one below.
+- HUD slots are described in section 6.
+
+### 4.9 Nav map: `sim.map`
+
+```
+sim.map.addLayer(draw(g, view)) -> remove()
+```
+`draw` runs on every map redraw (about 15 times a second while the map is visible), after
+terrain and task marks and before the navigation target. `g` is the 2D context (state is
+saved and restored around each layer). `view`:
+
+```
+size        canvas width = height, in canvas pixels
+unit        canvas pixels per CSS pixel: multiply line widths and marker sizes by it
+scale       canvas pixels per metre
+radiusM     world distance from the centre to the map edge
+centerX, centerZ, headingRad   the map is centred on the aircraft and drawn heading-up
+project(wx, wz, out) -> [px, py]    world position to canvas pixels (pass an array to reuse)
+inside(point, margin) -> boolean    is a projected point on the map, margin pixels from the edge
+```
+A layer that throws is logged once and skipped; other layers still draw.
+
+### 4.10 Debug and tests: `sim.debug`
+
+```
+advance(seconds) -> { frames, mode }   fast-forward the flight; no rendering. Only in mode 'fly';
+                                       stops early when the task ends.
+reset({ x, z, headingDeg, y, speed })  aircraft at rest on the water, or airborne when y (m) and
+                                       speed (airspeed, m/s) are given; sim clock back to 0
+snapshot()                             plain-data copy of the state (JSON-safe), fields as sim.plane plus
+                                       mode, task, taskTime, pos/vel/q/angVel/wind as arrays, gs, liftoff
+setPilot(fn(dt, plane) | null)         scripted pilot returning a control command each frame
+setControls(command | null)            hold one command
+setThrottle(0..1)  setFlaps(notch)
+setTaskSeed(seed | null)               fix ctx.rand for the tasks started from now on
+setRealtime(bool)  setRendering(bool)  freeze / unfreeze the real-time loop and drawing
+renderFrames(count) -> Promise         draw frames (and let terrain stream in), e.g. before a screenshot
+stepsPerFrame = 2, stepSeconds = 1/120
+```
+A debug frame is exactly two physics steps (1/60 s): input, physics, task update, events.
+It is deterministic: the same script gives the same trajectory bit for bit.
+
+### 4.11 Feature status: `sim.features`
+
+`{ ready, loaded: [names], failed: [names] }`, filled in when the loader is done.
+
+### 4.12 Wind: `sim.service('wind')`
+
+Provided by `js/features/wind/` (may be `null` if that feature failed to load).
+
+```
+level()                      -> 'off' | 'easy' | 'real' (the Wind setting, store key `set.wind`)
+waves()                      -> 'easy' | 'real' (the Waves setting, store key `set.waves`)
+roll(rand)                   new conditions for this flight; rand() in 0..1, default Math.random. -> report()
+override({ speedKt, fromDeg, gustKt })   fix the wind (fromDeg: where it comes from; gustKt defaults to speedKt,
+                             a steady wind). No drift. Lasts until clearOverride() or the end of the task.
+                             -> false and no effect when the level is off
+clearOverride()              back to the rolled conditions
+report()                     -> { speedKt, fromDeg, gustKt, calm }: the mean wind now, without gusts and terrain
+forecast()                   -> { calm, fromDeg, minKt, maxKt, gustKt | null, text }: what the pilot was told
+sampleAt(pos, out)           -> air velocity in m/s at { x, y, z } now, written to out (or a new object)
+```
+- Conditions are rolled on every `task:start` (not on `continued`) from the task seed, so a
+  fixed seed gives the same weather. They drift slowly during a flight. Until the first flight
+  starts the air is still, so the aircraft idles in peace behind the menu.
+- A mission that wants a particular wind calls `override` in its `start(ctx)`; the override is
+  dropped on `task:end`.
+- Wind Off: the feature hands `sim.env.wind` back to the core's still-air sampler.
+- **Waves** (`sea-model.js`, `sea-wiring.js`) is a separate setting that owns `sim.env.sea`:
+  Easy, the default, is the original sea (`swellScale` 1, `chop` 1, `whitecaps` 0) whatever
+  the wind; Real follows the
+  mean wind through the tables in `SEA` (calm 0.2, 10 kt 1, 22 kt 1.75, eased over about 25 s;
+  set at once when a flight starts), or, with the wind off, a sea of the day rolled per flight
+  from the task seed (flat 25%, slight 45%, moderate 30%). `sea.windDirX/Z` show the mean wind
+  direction whenever the wind blows, at every waves level.
+- With Wind Off and Waves Easy (the defaults) the feature writes nothing to `sim.env`, so the
+  game behaves exactly as without it; leaving that state it drives `sim.env.sea` every frame,
+  coming back to it it restores the original values once.
+- The start-of-flight banner tells the wind when Wind is on and the sea when Waves is Real;
+  there is none when every flight is the same (Wind Off and Waves Easy).
+- `wind:changed` `{ level, reason: 'roll' | 'override', report, forecast }` is emitted when the
+  level changes, conditions are rolled and an override is set or cleared (not for the slow drift).
+- Terrain bends the wind (`terrain-model.js`): near the surface the wind drops in the lee of
+  land, by the shelter rule in `SHELTER_RULE` (look upwind at 60, 150, 350, 700 and 1200 m; terrain
+  height capped to 0..8 m over the distance; the largest ratio through smoothstep(0.002, 0.025)).
+  When the core offers `sim.world.shelterAt(x, z, windDirX, windDirZ)` the feature uses that
+  instead of its own copy of the rule. Windward slopes lift, lee slopes sink and are turbulent;
+  this is scaled by the wind speed and by the level (0.4 in Easy) and vanishes at the surface.
+- Cost: the aircraft's sampler looks at the terrain ten times a second (about ten height
+  samples) and blends in between; measured 0.8 microseconds per call in headless Chromium, i.e.
+  under 0.1 ms per simulated second. `sampleAt` looks at the terrain on every call (about
+  3 microseconds): fine for a windsock, not for hundreds of particles a frame.
+- The level tables (speed bands and their odds), gust, terrain and read-out constants are in
+  `js/features/wind/config.js`.
+
+## 5. Events
+
+| Event | Payload | When |
+|---|---|---|
+| `frame` | `dt` (s) | once per simulated frame, after physics, the task update and the events below. Emitted in every mode (in the menu too); not while the loop is frozen by `sim.debug` |
+| `physics` | `dt` = 1/120 | after every physics step in flight |
+| `render` | `dt` | after a frame was drawn |
+| `reset` | `{ x, z, headingDeg, airborne }` | the aircraft was put somewhere (task start, `placeAirborne`, debug reset). A reset on the water is followed by another with `airborne: true` when a task starts in the air |
+| `task:start` | `{ id, task, seed, continued? }` | after `def.start(ctx)`. `seed` is the integer `ctx.rand` was seeded with (fixed by `sim.debug.setTaskSeed`): derive your own repeatable series from it rather than drawing from `ctx.rand`. `continued: true` (no `seed`) when free flight goes on after a finished mission |
+| `task:end` | `{ id, task }` | a task was ended or replaced |
+| `task:complete`, `task:fail` | `{ id, task, text, stats }` | the result screen is about to show; followed by `task:end` |
+| `takeoff` | `{ x, z, time, ias, gs }` | the floats have been clear of the water for 1.5 s; position, time and speeds are those of the lift-off moment |
+| `touchdown` | `{ x, z, vs, ias, gs, time, pitch, bank }` | first water contact after at least 1.5 s in the air (same object as `plane.lastTouch`) |
+| `crash` | `{ reason, x, y, z, ias, gs, vs, time }` | once per crash. `task:fail` follows 1.8 s of flying time later |
+| `chunk:add`, `chunk:remove` | chunk record `{ cx, cz, lod, group, cabin? }` | a terrain chunk entered / left the scene. `group` is its THREE.Group (local origin at the chunk corner) |
+| `menu:open` | `{ paused }` | the menu came up (`paused`: a flight is waiting behind it) |
+| `menu:close` | - | the menu was left for the cockpit |
+| `tasks:changed` | `{ id }` | a task was registered or replaced |
+| `service:added` | `{ name }` | `sim.provide` was called |
+| `features:ready` | `{ loaded, failed }` | every feature is installed |
+
+`takeoff`, `touchdown` and `crash` are collected during the physics steps and emitted once
+per frame, after the task's `update`. A water crash usually produces a `touchdown`
+immediately before the `crash`.
+
+Features emit their own namespaced events (`landing:graded`, `cabin:discovered`,
+`wind:changed`, ...; PLAN 4.2).
+
+## 6. HUD and menu layout
+
+Three slots take feature widgets. They are sized so that nothing covers the throttle, the
+stick zone, the flaps and action buttons, the objective panel or the nav map at 844x390
+and on desktop; `tests/e2e/ui.test.js` checks this with two widgets in every slot.
+
+| Slot | Where | Room | Use |
+|---|---|---|---|
+| `left` | a column under the IAS / ALT instruments | 196 px wide; about 130 px high on a phone (two `.inst.sm`) | small instruments: fuel, load |
+| `top-center` | a row to the right of the heading box | the top bar is at most 60% of the width; keep to two short chips | wind, clock |
+| `bottom-left` | a row to the right of the power read-out, wrapping upward | `max(120px, 45vw - 170px)` wide | money, timers |
+
+Ready-made classes: `.inst` / `.inst.sm` (instrument box with `.lbl`, `.val`, `.sub`) and
+`.chip` (one-line pill with an optional `.lbl`). Slots ignore pointer events; a widget that
+must be tappable sets `pointer-events: auto` itself. An empty slot takes no room.
+Update a widget's text only when the value changes (PLAN rule 8).
+
+The centre of the screen belongs to `sim.ui.banner` (upper third) and the toast (bottom).
+On touch devices the stick zone is the right 55% of the screen below the top 22%; the
+top-center slot lets touches through. The banner does not: a tap anywhere on it (or on its x)
+closes it early, so the pilot can always clear it out of the view. Keep banners short.
+
+The menu is a column: title, tab bar, one scrolling pane, Start row. At 844x390 the tag line
+is hidden and the pane gets about 240 px of height. Put long content in your own tab.
+
+## 7. Adding a feature
+
+1. Code goes in `js/features/<name>/`: `config.js` (named constants with units),
+   `*-model.js` (pure logic: no DOM, no THREE, no `sim`), `*-view.js` (THREE, DOM, audio),
+   `index.js` exporting `install(sim)` that wires them together. Styles go in
+   `css/<name>.css` (already linked from `index.html`).
+2. A new feature name is added to `FEATURE_NAMES` in `js/features/index.js` and gets a
+   `<link>` for its stylesheet. The seven planned ones are already there.
+3. Talk to the core only through `sim`. Talk to other features only through
+   `sim.service(name)` (handle `null`) and events. Never import another feature.
+4. `install` may be async. If it throws, the loader logs it, lists the feature in
+   `sim.features.failed` and carries on with the others.
+5. Per-frame work: subscribe to `frame` (once per frame) or `physics` (120 Hz, keep it tiny).
+   Allocate nothing there.
+6. Persist through `sim.store` with one versioned object.
+7. Tests: unit tests for every model file in `tests/unit/`, at least one browser test in
+   `tests/e2e/` (section 8).
+8. After adding, removing or changing any file the game loads, run
+   `node tools/gen-precache.mjs` (section 9). The unit suite fails if you forget.
+
+Sketch:
+
+```js
+// js/features/wind/index.js
+import { createWindField } from './wind-model.js';
+export function install(sim) {
+  const field = createWindField();
+  const level = sim.ui.addSetting({
+    id: 'wind', label: 'Wind', default: 'off',
+    options: [{ value: 'off', label: 'Off' }, { value: 'easy', label: 'Easy' }, { value: 'real', label: 'Real' }],
+    onChange: value => field.setLevel(value),
+  });
+  field.setLevel(level.get());
+  sim.env.wind = (x, y, z, timeS, out) => field.sample(x, y, z, timeS, out);
+  sim.on('task:start', () => field.roll(Math.random));
+  sim.provide('wind', { level: () => level.get(), report: () => field.report() });
+}
+```
+
+## 8. Tests
+
+Run from `seaplane/`:
+
+```
+npm run test:unit      node --test "tests/unit/**/*.test.js"            (a second, no browser)
+npm run test:e2e       node --test --test-concurrency=2 "tests/e2e/**/*.test.js"   (about two minutes)
+npm test               both
+node --test tests/e2e/seams.test.js    one file
+```
+Nothing is installed by these commands. The e2e suite needs the globally installed
+Playwright with Chromium; the harness loads it with `createRequire`. three.js is fetched
+once with `npm pack three@0.128.0` into `tests/.cache/` (git-ignored). Screenshots go to
+`tests/artifacts/` (git-ignored).
+
+**Unit tests** import ES modules directly (feature model files) or load the classic API
+files with `tests/unit/helpers/load-classic.js`.
+
+**E2E tests** use `tests/harness/game.mjs`. There is no web server: every request is
+intercepted and answered from disk (`https://game.test/` is the repository, the CDN is the
+npm copy of three.js, fonts are stubbed, anything else is refused). Headless Chromium
+renders at about one frame per second, so the harness freezes the real-time loop and tests
+fast-forward with `advance()`. Use `game.evaluate(() => element.click())`, not `page.click()`.
+
+```js
+import { launchGame } from '../harness/game.mjs';
+const game = await launchGame();                 // { size: 'desktop' | 'phone' | {width,height}, touch, storage, boot, serviceWorkers }
+await game.startTask('free', { seed: 1 });       // -> snapshot
+await game.advance(20);                          // 20 simulated seconds -> { frames, mode }
+const state = await game.snapshot();
+const value = await game.evaluate(fn, arg);      // run in the page; window.SeaplaneSim is the API
+await game.setSize('phone');                     // 844x390; 'desktop' is 1100x620
+await game.screenshot('tests/artifacts/x.png');  // renders a few frames first
+await game.reload();
+game.assertNoErrors();                           // console errors and page errors collected since launch
+game.clearErrors();                              // after provoking one on purpose; returns them
+await game.close();
+```
+Defaults: Fast graphics and sound off (`ff.q`, `ff.snd`), service workers blocked, touch
+contexts use the touch stick. `tests/harness/flights.mjs` has page-side helpers
+(`flyTakeoff`, `restoreDefaults`).
+
+What exists: API unit tests; boot without errors; every built-in task starts and survives
+20 simulated seconds; scripted take-off; events; **golden trajectories** (two scripted
+flights compared sample by sample with the original game, tolerance 0); the wind, mass,
+engine and swell seams; settings, menu, HUD slots, banner, action button, map layers; world
+and cabins; default values of `sim.env`; offline start through both service workers;
+precache lists up to date.
+
+The golden fixture (`tests/fixtures/golden.json`) was recorded from the original
+single-file game. With still air and the default aircraft the trajectory must stay
+identical. Re-record only when a physics change is intended, and say so in the commit.
+
+## 9. Offline
+
+`sw.js` (this game) and `../sw.js` (the games hub) save the game for offline play. Because
+the game is many files, both follow the same rule: a version is saved whole and straight
+from the server, and the page is answered from that saved version just like its files, so
+page and files always match. Each `VERSION` is a content hash of the files in its list; the
+browser installs the new worker when it changes. `js/core/pwa.js` reloads the page when a
+new version takes over while the menu is showing (never during a flight).
+
+`node tools/gen-precache.mjs` rewrites `CORE` and `VERSION` in `seaplane/sw.js` and the
+seaplane part of `GAMES_FILES` and `VERSION` in `../sw.js` from the files present (everything
+under `seaplane/` except `tests/`, `tools/`, `docs/`, hidden files, `package.json`, the
+README and `sw.js` itself; the cover pictures go to the hub only). It is idempotent;
+`--check` only reports. Do not edit the lists by hand. CDN libraries are listed in `LIBS` in
+both workers.
+
+## 10. Gotchas
+
+1. **There are effectively no cabins yet.** The original placement rule (ground 1.8 to 5 m
+   high, slope at most 0.12, open water within 30 m) contradicts itself on this steep coast:
+   no cabin was found in 14,641 chunks, at any detail level, in the original game or now.
+   `sim.world.cabins()` / `cabinInChunk()` work and are tested, but return nothing until
+   `findCabin()` / `CABIN_RULE` in `js/core/chunks.js` get a rule that finds sites (it runs in
+   the worker and on the main thread, so change it only there). Relaxing the slope alone is
+   not enough: random points rarely land on the shoreline (see the commit message).
+2. Function hoisting does not cross script files (section 2).
+3. `sim.debug.advance()` does not render and does not stream terrain. Physics does not need
+   loaded chunks (it samples terrain height directly), but anything that looks at chunk
+   records (cabins of loaded chunks, map tiles) needs `renderFrames()` first.
+4. `frame` is not emitted while the loop is frozen by `sim.debug.setRealtime(false)`, except
+   from `advance()`.
+5. Timers: the simulation clock is `plane.time` / `ctx.time`. Do not use `setTimeout` for
+   gameplay; it does not advance in `advance()`. (The built-in fire mission still uses one
+   for a cosmetic effect.)
+6. `ctx.rand` is reseeded at every task start (`sim.debug.setTaskSeed` fixes it); use it, not
+   `Math.random`, for anything a test should reproduce.
+7. After `resetPlane` / `placeAirborne` the read-outs (`ias`, `pitch`, `heading`, ...) are
+   valid immediately. (In the original they were stale until the first physics step; the
+   golden fixture was recorded with them refreshed.)
+8. `placeAirborne(pos, heading, speed)`: `speed` is airspeed; the wind at that point is added
+   to get the ground velocity.
+9. Ground-relative things stay ground-relative with wind: water drag on the floats, the
+   crash checks, touchdown `vs`. Aerodynamics (lift, drag, stall, `alpha`, `beta`, control
+   authority) use the air-relative velocity. On the water two more effects of the wind are
+   added (`WATER_WIND` / `waterWindage()` in `js/core/physics.js`): its push on the airframe,
+   so the aircraft sails downwind at idle once the wind passes about 12 kt, and a
+   weathervane moment, so the nose swings into the wind and holding a heading across a
+   strong wind takes rudder and power. Both are products of the wind vector and exactly
+   zero in still air (the golden flights are unchanged).
+10. The result screen after a crash comes 1.8 s of flying time later (it was a wall-clock
+    timer before), so `advance()` covers it.
+11. Cabins, rocks and trees exist only on chunks near the aircraft; `chunk:add` fires again
+    when a chunk is rebuilt at another level of detail.
+12. `sim.env.fog.density` is set by the core at load to match the graphics quality.
+13. The unit test "both service workers are up to date" fails after any change to a game
+    file until `node tools/gen-precache.mjs` is run. That is on purpose.
+14. `sim.startTask` goes fullscreen on touch devices, like the Start button. In tests call
+    `game.setSize()` (it leaves fullscreen first) rather than resizing the page directly.

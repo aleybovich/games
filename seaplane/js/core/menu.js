@@ -1,0 +1,67 @@
+'use strict';
+/* js/core/menu.js: Menu: mission list, settings, help text, start and resume, flaps and camera buttons. */
+function renderMissions(){const box=$('missions');if(!box)return;box.innerHTML='';
+  TASKS.forEach(t=>{const b=document.createElement('button');b.className='mis';b.setAttribute('aria-pressed',String(t.id===selectedTask));
+    const h=document.createElement('div');h.className='h';const n=document.createElement('span');n.textContent=t.title;const em=document.createElement('em');em.textContent=t.tag||'';h.append(n,em);
+    const p=document.createElement('div');p.className='p';p.textContent=t.brief||'';b.append(h,p);
+    b.onclick=()=>{selectedTask=t.id;renderMissions();};b.ondblclick=()=>go();box.append(b);});}
+SIM.on('tasks:changed',renderMissions);
+function renderHelp(){const h=$('help');const c=settings.control;
+  h.innerHTML=c==='keys'?'<b>Keyboard.</b> <kbd>↑</kbd><kbd>↓</kbd> pitch, <kbd>←</kbd><kbd>→</kbd> roll and water steering, <kbd>A</kbd><kbd>D</kbd> rudder, <kbd>W</kbd><kbd>S</kbd> throttle, <kbd>F</kbd> flaps, <kbd>C</kbd> camera, <kbd>M</kbd> map (<kbd>-</kbd><kbd>=</kbd> zoom), <kbd>Space</kbd> action, <kbd>Esc</kbd> menu.'
+  :c==='tilt'?'<b>Phone tilt.</b> Hold the phone sideways like a yoke. Tilt it like a steering wheel to bank and steer on the water; tip the top edge away to lower the nose, toward you to raise it. Drag the power lever on the left. The angle you hold the phone at when a flight starts or resumes counts as level, so hold it comfortably; tap <b>Level</b> to re-centre any time. If your browser blocks motion sensors the touch stick takes over.'
+  :'<b>Touch stick.</b> Drag anywhere on the right half of the screen: left and right bank and steer, down raises the nose, up lowers it. Power lever on the left, flaps bottom right.';
+  if(c!=='keys')h.innerHTML+=' <b>Map</b> (top right) shows or hides the moving map; drag its title bar to move it. The magenta diamond is where you are headed.';
+  h.innerHTML+=' <br><b>Flaps</b> make the wing curve more, so it lifts more at low speed and adds drag. Use 15° for take-off, 30° to land, 0° to cruise. New to this? Start with <b>Landing school</b>. <br><b>Flying tip.</b> Flaps 15 for take-off, full power, ease back at 55 kt. Land at 60 kt with flaps 30 and a slight nose-up attitude.';}
+// The three original settings use the same extension point as feature settings (sim.ui.addSetting).
+// They keep their old storage keys, so existing players keep their choices.
+SIM.ui.addSetting({id:'controls',label:'Controls',storeKey:'ctl',default:settings.control,
+  options:[{value:'tilt',label:'Phone tilt'},{value:'stick',label:'Touch stick'},{value:'keys',label:'Keyboard'}],
+  onChange:v=>{settings.control=v;renderHelp();}});
+SIM.ui.addSetting({id:'graphics',label:'Graphics',storeKey:'q',default:settings.quality,
+  options:[{value:'high',label:'High'},{value:'low',label:'Fast'}],
+  onChange:v=>{settings.quality=v;showToast('Restarting with new graphics…');setTimeout(()=>location.reload(),350);}});
+SIM.ui.addSetting({id:'sound',label:'Sound',storeKey:'snd',default:settings.sound,
+  options:[{value:true,label:'On'},{value:false,label:'Off'}],
+  onChange:v=>{settings.sound=v;sfx.setOn(v);}});
+
+function openMenu(paused){mode='menu';$('menu').hidden=false;$('hud').hidden=true;$('b-resume').hidden=!running;$('b-go').textContent=running?'Start mission':'Start engine';renderMissions();renderHelp();
+  SIM.emit('menu:open',{paused:running});}
+// Leaves the menu for the cockpit; announces it only when the menu was actually showing.
+function closeMenu(){
+  const wasOpen=!$('menu').hidden;
+  $('menu').hidden=true;$('hud').hidden=false;mode='fly';
+  if(wasOpen)SIM.emit('menu:close');
+}
+// Back to the flight. Steering is set up again, so a control scheme changed in the menu takes effect now and the
+// tilt-only parts (Level button, sensor messages, re-centring) appear only when tilt is the chosen scheme.
+function resume(){applyControlScheme();closeMenu();sfx.resume();placeNav();}
+// Requests fullscreen on phones (it needs a user gesture; a refusal is fine).
+function enterFullscreenOnTouch(){
+  if(!isTouch||!document.documentElement.requestFullscreen||document.fullscreenElement)return;
+  try{document.documentElement.requestFullscreen().catch(()=>{});}catch(e){}
+}
+// Sets up steering as chosen in the settings: tilt (asks for the motion sensors the first time), the touch stick, or keys.
+async function applyControlScheme(){
+  tilt.on=false;$('b-cal').hidden=true;$('stickzone').hidden=true;
+  if(settings.control==='tilt'){const ok=tilt.got||await enableTilt();if(ok){tilt.on=true;recentreTilt();$('b-cal').hidden=false;}else{showToast('Motion sensors are blocked here — using the touch stick');$('stickzone').hidden=false;}}
+  else if(settings.control==='stick'||isTouch)$('stickzone').hidden=false;
+}
+// What the Start button and sim.startTask do: sound on, steering set up, into the cockpit, task started.
+// Everything happens before this returns unless tilt steering has to ask for permission first.
+async function go(taskId){
+  sfx.init();sfx.resume();
+  const tiltNeedsPermission=settings.control==='tilt'&&!tilt.got;
+  const controlsReady=applyControlScheme();
+  if(tiltNeedsPermission)await controlsReady;
+  running=true;$('result').hidden=true;closeMenu();startTask(taskId);
+  enterFullscreenOnTouch();
+}
+$('b-go').onclick=()=>go(selectedTask);$('b-resume').onclick=resume;$('b-menu').onclick=()=>openMenu(true);
+$('b-cal').onclick=()=>{calibrate();showToast('Tilt re-centred');};
+function cycleFlaps(){if(autopilot){showToast('Instructor has control. Tap HELP to take it back');return;}st.flaps=(st.flaps+1)%3;updateFlapsUI();
+  showToast(['Flaps up: clean wing for cruise','Flaps 15°: extra lift for take-off and slowing down','Flaps 30°: slowest flying, steep landing approach'][st.flaps]);}
+function updateFlapsUI(){$('h-flaps').textContent=['0°','15°','30°'][st.flaps];}
+$('b-flaps').addEventListener('click',cycleFlaps);
+let camMode=0;const CAMS=['Chase','','Wide']; // outside views only
+function cycleCam(){camMode=camMode===0?2:0;showToast(CAMS[camMode]+' view');}
+$('b-cam').addEventListener('click',cycleCam);

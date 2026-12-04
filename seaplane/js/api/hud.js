@@ -1,0 +1,138 @@
+'use strict';
+/* HUD extension points: widget slots, toast, banner and the shared action button
+   (sim.ui.addHudWidget / toast / banner / action). Works on the DOM only. */
+(function () {
+  const TOAST_SECONDS = 2.6;
+  const BANNER_SECONDS = 3;
+  const BANNER_KINDS = ['info', 'good', 'warn', 'bad'];
+
+  /**
+   * dom: { slots: { name: element }, toast, banner, bannerTitle, bannerText, actionButton, actionLabel }
+   */
+  function createHudUi(dom) {
+    /* ---- widget slots ---- */
+    const widgets = new Map(); // id -> element
+
+    /**
+     * Puts `element` into one of the fixed HUD slots (see docs/ARCHITECTURE.md, "HUD slots").
+     * spec: { id, slot, element }. Registering an id again replaces the earlier widget.
+     * Returns { element, remove() }.
+     */
+    function addHudWidget(spec) {
+      if (!spec || !spec.id || !spec.element) throw new TypeError('sim.ui.addHudWidget needs { id, slot, element }');
+      const slot = dom.slots[spec.slot];
+      if (!slot) {
+        throw new RangeError('unknown HUD slot "' + spec.slot + '"; use one of: ' + Object.keys(dom.slots).join(', '));
+      }
+      removeWidget(spec.id);
+      spec.element.dataset.widget = spec.id;
+      slot.appendChild(spec.element);
+      widgets.set(spec.id, spec.element);
+      return {
+        element: spec.element,
+        remove: function () {
+          removeWidget(spec.id);
+        },
+      };
+    }
+
+    function removeWidget(id) {
+      const element = widgets.get(id);
+      if (!element) return;
+      element.remove();
+      widgets.delete(id);
+    }
+
+    /* ---- toast: one short line near the bottom ---- */
+    let toastTimer = null;
+
+    function toast(message, seconds) {
+      dom.toast.textContent = message;
+      dom.toast.classList.add('on');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(function () {
+        dom.toast.classList.remove('on');
+      }, (seconds || TOAST_SECONDS) * 1000);
+    }
+
+    /* ---- banner: a short-lived message in the middle of the view ---- */
+    let bannerTimer = null;
+
+    /**
+     * banner('Smooth landing', { text: '-120 fpm', kind: 'good', seconds: 4 }).
+     * kind: 'info' (default), 'good', 'warn' or 'bad'. A new banner replaces the current one;
+     * banner(null) hides it.
+     */
+    function banner(title, options) {
+      clearTimeout(bannerTimer);
+      if (!title) {
+        dom.banner.hidden = true;
+        return;
+      }
+      const opts = options || {};
+      const kind = BANNER_KINDS.indexOf(opts.kind) >= 0 ? opts.kind : 'info';
+      dom.bannerTitle.textContent = title;
+      dom.bannerText.textContent = opts.text || '';
+      dom.bannerText.hidden = !opts.text;
+      dom.banner.className = 'banner ' + kind;
+      dom.banner.hidden = false;
+      bannerTimer = setTimeout(function () {
+        dom.banner.hidden = true;
+      }, (opts.seconds || BANNER_SECONDS) * 1000);
+    }
+
+    // a tap or click anywhere on the banner (its × included) closes it early
+    function closeBannerOnTap() {
+      banner(null);
+    }
+    dom.banner.addEventListener('click', closeBannerOnTap);
+
+    /* ---- action button: one big button, shared by the current task and by features ---- */
+    // Each owner has at most one action; the most recently set one is on the button.
+    let actions = []; // { owner, label, fn }
+
+    function showTopAction() {
+      const top = actions[actions.length - 1];
+      dom.actionButton.hidden = !top;
+      if (top) dom.actionLabel.textContent = top.label;
+    }
+
+    /**
+     * action('DROP', fn, owner) shows the action button (Space on a keyboard) and calls fn
+     * when it is pressed; action(null, null, owner) takes that owner's action away again.
+     * owner defaults to 'feature'; the running task uses 'task' through ctx.action.
+     */
+    function action(label, fn, owner) {
+      const who = owner || 'feature';
+      actions = actions.filter(function (entry) {
+        return entry.owner !== who;
+      });
+      if (label && typeof fn === 'function') actions.push({ owner: who, label: String(label), fn: fn });
+      showTopAction();
+    }
+
+    /** Runs the action that is on the button, if any. Returns true when one ran. */
+    function pressAction() {
+      const top = actions[actions.length - 1];
+      if (!top) return false;
+      try {
+        top.fn();
+      } catch (err) {
+        console.error('[sim] action "' + top.label + '" failed:', err);
+      }
+      return true;
+    }
+
+    return {
+      addHudWidget: addHudWidget,
+      toast: toast,
+      banner: banner,
+      action: action,
+      pressAction: pressAction,
+      slots: Object.keys(dom.slots),
+    };
+  }
+
+  window.SeaplaneApi = window.SeaplaneApi || {};
+  window.SeaplaneApi.createHudUi = createHudUi;
+})();

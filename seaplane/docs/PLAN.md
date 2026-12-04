@@ -1,0 +1,222 @@
+# Fjord Floatplane: from simulator to game
+
+Work plan for turning the flight sim into a game with stakes, a world that pushes back,
+and progress that carries over. This file is the brief every contributor works from.
+`docs/ARCHITECTURE.md` (written in phase 0) is the definitive API reference.
+
+## 1. What we are building
+
+### 1.1 Wind and water reading
+- Menu setting **Wind: Off / Easy / Real** (persisted).
+  - **Off**: exactly today's behaviour. Still air.
+  - **Easy**: light and steady. Roughly 0–8 kt, gentle gusts, slow shifts, mild terrain effects.
+  - **Real**: the *wider, realistic range*, not "always strong". Any flight can be dead calm
+    (glassy water), a moderate breeze, or a gusty 20–25 kt day with real shear behind ridges.
+    Conditions are rolled per flight and drift over time.
+- Menu setting **Waves: Easy / Real** (persisted), separate from the wind, so a beginner
+  can train on a sea that never changes and switch each on in turn.
+  - **Easy** (the default): exactly today's swell, constant, whatever the wind.
+  - **Real**: the sea follows the wind (calm: low and glassy; strong: clearly rougher but
+    landable; smooth changes). With the wind off it rolls a sea of the day per flight,
+    from flat calm to a moderate swell.
+- The general rule: nothing that makes flying harder is hardcoded. Every such thing is
+  driven by a menu option, and its Off is truly off.
+- Wind field: base wind + gusts + terrain effects (shelter in the lee of high ground,
+  downdraft on the lee side of ridges, lift on the windward side).
+- Flight physics use air-relative velocity: crosswind drift, groundspeed vs airspeed,
+  longer or shorter take-off runs, weathervaning and drift while taxiing and docking.
+- Sea state follows the wind: swell height, whitecaps, wind streaks, calm patches in the lee.
+  The pilot can read wind direction and strength from the water.
+- **Glassy water**: in a dead calm the surface is a mirror and height is hard to judge.
+- Aids: windsock at docks, smoke drift, a HUD wind readout (always on in Easy, coarse or
+  delayed in Real so reading the water matters).
+
+### 1.2 Cabin network and career
+- Shoreline cabins become persistent places with names. Land and taxi up to one to
+  **discover** it; discovered cabins stay on the map between sessions.
+- A **Bush pilot** career mode: cabins post jobs (mail and cargo, passenger pickup,
+  medevac on a clock). Jobs pay money; money buys fuel, repairs and a few upgrades.
+- A **logbook**: flights, hours, landings with grades, cabins found, earnings.
+- Reputation tiers unlock harder job types.
+
+### 1.3 Payload and fuel
+- Cargo and passengers have weight; weight changes take-off run, climb and stall speed.
+- Fuel burns with power, limits range, and weighs something. Refuel at home and at cabins
+  with a fuel cache.
+- The classic puzzle: you got into a small lake, can you get out with this load?
+  Show an estimated take-off run; let the pilot leave cargo behind and make two trips.
+
+### 1.4 Weather and time of day
+- Time of day with a moving sun: morning, midday, golden hour, dusk. Cabin windows and
+  aircraft lights matter at dusk.
+- Weather: clear, haze, overcast, fog banks that sit low in the fjords.
+- Both are selectable in the menu and usable as **job modifiers** ("deliver before dark",
+  "medevac in fog").
+
+### 1.5 Missions and character
+- **Sightseeing**: a passenger scored on smoothness (g, bank, sink rate), not speed.
+- **Search and rescue**: a vague tip ("smoke somewhere north of Raven Sound"); find and land.
+- **Engine failure**: dead-stick glide to the nearest usable water.
+- **Short lake**: get in and out of a small tree-ringed lake with a load.
+- **Landing grade** for every landing, shown on touchdown and stored in the logbook.
+- **Living world**: whales, fishing boats and ferries with wakes, birds. Collisions matter.
+
+## 2. Engineering rules
+
+These apply to all new code and to any existing code we touch.
+
+1. **Small, named functions.** One job each. If a function needs a comment to explain
+   its second half, split it. No 200-character one-liners; one statement per line.
+2. **Modules with one responsibility.** New features live in `js/features/<feature>/`
+   as ES modules. A feature is split into:
+   - `model` files: pure logic, no DOM, no THREE, no globals. Unit-testable in Node.
+   - `view` files: THREE objects, DOM, audio.
+   - `index.js`: wires model and view into the sim through the public API. Nothing else.
+3. **No reaching into core internals.** Features talk to the core only through the API in
+   `docs/ARCHITECTURE.md`. If the API lacks something, extend the API (small, documented,
+   general) rather than poking at a global.
+4. **Features do not import each other.** They cooperate through services and events
+   (section 4). A feature must work when another feature is missing or switched off.
+5. **Named constants, no magic numbers** in gameplay code. Tunables sit in a `config.js`
+   per feature, with units in the name or a comment (`GUST_MAX_KT`).
+6. **State is explicit.** One state object per feature, saved through `sim.store`.
+   Saved data carries a version number and survives missing or older fields.
+7. **Tests.** Every model file has unit tests. Every feature has at least one browser
+   smoke test using the harness. Tests must pass before a feature is called done.
+8. **Performance.** The game runs on phones. No per-frame allocation in hot paths, no
+   per-frame DOM writes that do not change, respect the Fast graphics setting.
+9. **UI.** Reuse the existing glass-cockpit look (CSS variables, `.inst`, `.btn`, `.seg`).
+   Check every new panel at phone landscape size (844×390) and on desktop.
+   Touch controls must stay usable: nothing may cover the throttle, stick zone or flaps.
+10. **Offline.** Everything the game loads must be in the service worker precache list
+    (generated by `tools/gen-precache.mjs`; do not hand-edit the lists).
+
+11. **Difficulty is always an option.** Nothing that makes flying harder is hardcoded.
+    Wind, waves, weather, fuel and weight, engine failures, traffic: each is a menu setting
+    with levels (Off / Easy / Real where a range makes sense), Off is truly off, and the
+    defaults are gentle. A beginner can train with everything off and switch each one on
+    separately. "Real" means the full realistic range, calm days included, not "always hard".
+
+## 3. Code layout (target)
+
+```
+seaplane/
+  index.html              markup only: HUD, menu, script and style tags
+  css/                    base.css (existing styles) + one file per feature
+  js/core/                the existing sim, split by subsystem (classic scripts, load order matters)
+  js/api/                 the public API: events, env, aircraft, services, store, ui, map, debug
+  js/features/<name>/     ES modules: config.js, *-model.js, *-view.js, index.js
+  js/features/index.js    loads every feature
+  tests/unit/             node --test, pure model tests
+  tests/e2e/              node --test + headless Chromium through tests/harness
+  tests/harness/          serves the game from disk, steps the sim without rendering
+  tools/gen-precache.mjs  regenerates the precache lists in both service workers
+  docs/                   PLAN.md, ARCHITECTURE.md
+```
+
+## 4. Contracts between parts
+
+The core owns the frame loop, physics, rendering and the task runner. It reads a small
+set of **environment and aircraft values** that features are allowed to write, emits
+**events**, and hosts a **service registry** so features can cooperate without imports.
+
+### 4.1 Values the core reads (features write)
+Exact fields, defaults and units: `docs/ARCHITECTURE.md` section 4.4 and 4.5.
+- `sim.env.wind`: a sampler `(x, y, z, timeS, out) -> out` giving the velocity of the air in m/s
+  (world axes: +x east, +y up, -z north; the direction the wind blows *to*). Default: zero wind.
+- `sim.env.sea`: `{ swellScale, chop, whitecaps, windDirX, windDirZ }` driving wave height
+  (physics and shader agree) and water shading.
+- `sim.env.sky`: `sunDir`, `sunColor`, `sunLightColor`, `sunLightIntensity`, `zenithColor`,
+  `midColor`, `horizonColor`, `sunHazeColor`, `cloudCover`, `ambient`, `ambientSkyColor`,
+  `ambientGroundColor`, `daylight` 0..1. Colours are linear `{ r, g, b }`.
+- `sim.env.fog`: `{ density, heightFalloff, color }`.
+- `sim.aircraft`: `{ emptyMassKg, payloadKg, fuelKg, fuelCapacityKg, engine: { running, powerScale } }`
+  plus `totalMassKg()` and `thrustScale()`.
+  Physics uses total mass and scales thrust by `engine.running ? powerScale : 0`.
+
+Wired into the core so far: `wind`, `sea.swellScale`, all of `sim.aircraft`. The rest of
+`sea`, `sky` and `fog` are defined with today's values but not yet read by the renderer
+(phase 0 item 3, rendering half).
+
+### 4.2 Events
+`sim.on(name, fn)` returns an unsubscribe function; `sim.off`, `sim.emit`. Payloads are in
+`docs/ARCHITECTURE.md` section 5.
+Core emits: `frame(dt)`, `physics(dt)`, `render(dt)`, `task:start`, `task:end`,
+`task:complete`, `task:fail`, `takeoff(info)`, `touchdown(info)`, `crash(info)`, `reset(info)`,
+`chunk:add(rec)`, `chunk:remove(rec)`, `menu:open`, `menu:close`, `tasks:changed`,
+`service:added`, `features:ready`.
+Features may emit their own, namespaced: `landing:graded`, `cabin:discovered`,
+`job:accepted`, `job:done`, `wind:changed`, `time:changed`, `weather:changed`.
+
+### 4.3 Services
+`sim.provide(name, api)` registers; `sim.service(name)` returns the api or `null`.
+Callers must handle `null`.
+
+| Service | Owner | Interface |
+|---|---|---|
+| `wind` | wind | `level()` → `'off'|'easy'|'real'` (Wind setting); `waves()` → `'easy'|'real'` (Waves setting); `roll(rand)` new conditions for a flight; `override({ speedKt, fromDeg, gustKt })` and `clearOverride()` for missions (ignored when level is off); `report()` → `{ speedKt, fromDeg, gustKt, calm }`; `forecast()` → what the pilot was told; `sampleAt(pos, out)`. Details: ARCHITECTURE 4.12 |
+| `atmosphere` | atmosphere | `time()` hours 0–24; `setTime(h)`; `setRate(gameHoursPerRealHour)`; `weather()`; `setWeather('clear'|'haze'|'overcast'|'fog')`; `daylight()` 0..1; `minutesToDark()`; `override({ time, weather, rate })`, `clearOverride()` |
+| `aircraft` | aircraft-systems | `load({ kg, label })`, `unload()` → what was aboard; `payload()`; `fuel()` → `{ kg, capacityKg, enduranceMin }`; `refuel(kg)`; `failEngine()`, `restoreEngine()`; `takeoffRun()` → metres estimate for current weight and wind |
+| `flightlog` | flightlog | `entries()`; `totals()`; `lastLanding()` → grade info. Listens to core events, grades every landing, emits `landing:graded` |
+| `career` | career | `cabins()` discovered list; `nearestCabin(pos)`; `money()`; `earn(amount, reason)`; `spend(amount, reason)` → boolean |
+
+### 4.4 UI extension points
+Signatures and layout budgets: `docs/ARCHITECTURE.md` sections 4.8, 4.9 and 6.
+- `sim.ui.addSetting({ id, label, options, default, onChange, storeKey })` → a segmented control
+  in the menu's Settings tab, persisted. Returns `{ get(), set(value), element }`.
+- `sim.ui.addHudWidget({ id, slot, element })` with the slots `left`, `top-center` and
+  `bottom-left`, which are safe on phones. Returns `{ element, remove() }`.
+- `sim.ui.addMenuSection({ id, title, render })` for larger panels (job board, logbook): each
+  gets its own menu tab. Returns `{ element, refresh(), select(), setTitle(), remove() }`.
+- `sim.ui.toast(text)`, `sim.ui.banner(title, { text, kind, seconds })` (short-lived centre
+  message), `sim.ui.action(label, fn, owner)` (the shared action button; one action per owner).
+- `sim.map.addLayer(draw(g, view))` to draw on the nav map; `view.project(x, z)` is the
+  world-to-map projector. Returns a remove function.
+- `sim.registerTask(def)` as today; `sim.startTask(id)`, `sim.tasks`, `sim.plane`, `sim.mode()`.
+
+### 4.5 World and debug
+- `sim.world`: the task helpers (`heightAt`, `waveAt`, `findWater`, `addBuoy`, `addDock`,
+  `track`, ...) plus `scene`, `add(object)`, `prepObj`, `chunkSize`, `home`, `cabins()` and
+  the async `cabinInChunk(cx, cz)` (deterministic, independent of level of detail).
+  **Known gap:** the current cabin placement rule finds no sites on this coastline, so the
+  world has no cabins yet; section 1.2 needs a new rule in `findCabin()` (`js/core/chunks.js`).
+- `sim.debug`: `advance(seconds)` (fixed-step, no rendering), `reset`, `snapshot`, `setPilot`,
+  `setControls`, `setTaskSeed`, `renderFrames`, used by the test harness.
+
+## 5. How the work is delivered
+
+One agent at a time. The work is cut into **pieces**; each piece is finished, tested,
+merged into the working branch and pushed before the next one starts. The branch is
+playable after every piece, so stopping at any point leaves a working game with
+everything finished so far.
+
+Rules for a piece:
+- It works on its own. A missing later piece must not break it.
+- Inside a piece, work in small steps. Every commit keeps the game playable and the tests
+  green, so an interrupted piece can still be merged up to its last commit.
+- Done means: unit and browser tests pass, the full suite passes, screenshots were looked
+  at on desktop and phone sizes, the precache lists are regenerated, the docs match.
+
+| # | Piece | Gives the player | Status |
+|---|---|---|---|
+| 0 | Foundation: split into files, public API, test harness, offline lists | nothing visible; same game, tabbed menu | done |
+| 1 | Wind core: Off / Easy / Real, gusts, terrain effects, swell, HUD read-out, windsock | wind to fly in | next |
+| 2 | Cabins: placement that finds usable shores, cabin on a slope, map marks | cabins in the world | started |
+| 3 | Aircraft systems and logbook: payload, fuel, engine failure, take-off read-out, landing grades | weight and fuel matter; every landing graded | started |
+| 4 | Rendering groundwork: sun, sky, fog and sea surface adjustable at run time | nothing visible yet | started |
+| 5 | Wind on the water: streaks, whitecaps, calm lee, glassy water | read the wind from the water | |
+| 6 | Weather and time of day: moving sun, dusk, fog banks, overcast, cabin lights | atmosphere and a clock | |
+| 7 | Missions: sightseeing, search and rescue, dead-stick, short lake | four new missions | started |
+| 8 | Living world: boats, ferries, whales, birds | a world that is not empty | started |
+| 9 | Career: discover cabins, jobs, money, fuel caches | a reason to keep flying | |
+| 10 | Integration: jobs with load, fuel, weather and wind modifiers; balance | features that feed each other | |
+| 11 | Final review: correctness, code quality, play-through on phone and desktop sizes | | |
+
+"Started" pieces have unfinished work parked on local branches from an earlier parallel run.
+
+## 6. Definition of done
+- Wind Off reproduces the old flight behaviour.
+- All tests pass; every mission, old and new, starts and can be completed in the harness.
+- No console errors in a ten-minute scripted session.
+- Works offline after first visit (precache complete).
+- Code follows section 2.
