@@ -6,8 +6,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
 import {
-  formatList, hashFiles, listGameFiles, listHubFilesOfGame, localFilesNamedIn, replaceRegion, replaceVersion, toUrls,
+  formatList, hashFiles, hasConflictMarkers, listGameFiles, listHubFilesOfGame, localFilesNamedIn, replaceRegion,
+  replaceVersion, resolveVersionConflicts, toUrls,
 } from '../../tools/gen-precache.mjs';
 
 const GAME_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -105,4 +107,21 @@ test('hashFiles() depends on names and contents, not on the order given', () => 
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('both service workers are valid JavaScript with no merge-conflict markers', () => {
+  for (const file of [path.join(GAME_DIR, 'sw.js'), path.join(GAME_DIR, '..', 'sw.js')]) {
+    const source = fs.readFileSync(file, 'utf8');
+    assert.equal(hasConflictMarkers(source), false, `${file} has conflict markers`);
+    assert.doesNotThrow(() => new vm.Script(source, { filename: file }), `${file} does not parse`);
+  }
+});
+
+test('a conflict that is only about the generated VERSION line is settled; any other one is kept', () => {
+  const versionOnly = "a\n<<<<<<< HEAD\nconst VERSION = 'x1';\n=======\nconst VERSION = 'x2';\n>>>>>>> other\nb\n";
+  assert.equal(resolveVersionConflicts(versionOnly), "a\nconst VERSION = 'x1';\nb\n");
+  const real = "<<<<<<< HEAD\nconst HUB = [1];\n=======\nconst HUB = [2];\n>>>>>>> other\n";
+  assert.equal(resolveVersionConflicts(real), real);
+  assert.equal(hasConflictMarkers(real), true);
+  assert.equal(hasConflictMarkers("const VERSION = 'x';\n"), false);
 });

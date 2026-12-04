@@ -40,7 +40,7 @@ test('window.SeaplaneSim exposes the documented API', async () => {
   for (const obj of ['store', 'env', 'aircraft', 'ui', 'map', 'world', 'plane', 'tasks', 'debug', 'features']) {
     assert.equal(shape.kinds[obj], 'object', `sim.${obj}`);
   }
-  assert.deepEqual(shape.env, ['fog', 'sea', 'sky', 'wind']);
+  assert.deepEqual(shape.env, ['fog', 'sea', 'shelterRule', 'sky', 'wind']);
   assert.deepEqual(shape.ui, [
     'action', 'addHudWidget', 'addMenuSection', 'addSetting', 'banner', 'getSetting',
     'hudSlots', 'pressAction', 'selectMenuTab', 'toast',
