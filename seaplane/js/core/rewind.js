@@ -133,7 +133,7 @@ function showHoldCountdown(){
   const count=Math.ceil(rewindHold.leftS);
   if(count===rewindHold.shown)return;
   rewindHold.shown=count;
-  SIM.ui.banner('Resuming in '+count+'…',{kind:'info',seconds:REWIND.countBannerS});
+  SIM.ui.banner('Resuming in '+count+'…',{kind:'info',seconds:REWIND.countBannerS,onTap:endRewindHold});
 }
 
 function startRewindHold(){
@@ -142,18 +142,23 @@ function startRewindHold(){
   showHoldCountdown();
 }
 
-function endRewindHold(){
-  if(rewindHold.leftS<=0)return;
+// The wait is over: the countdown banner goes and the flight goes on from a clean step.
+function finishRewindHold(){
   rewindHold.leftS=0;
   acc=0;
   SIM.ui.banner(null);
+}
+
+// Ends the wait early (a tap on the countdown banner, sim.debug.advance); nothing to do when there is none.
+function endRewindHold(){
+  if(rewindHold.leftS>0)finishRewindHold();
 }
 
 // Called by the frame loop while flying: true while the flight still waits after a rewind (nothing moves).
 function holdAfterRewind(dt){
   if(rewindHold.leftS<=0)return false;
   rewindHold.leftS-=dt;
-  if(rewindHold.leftS<=0)endRewindHold();
+  if(rewindHold.leftS<=0)finishRewindHold();
   else showHoldCountdown();
   return true;
 }

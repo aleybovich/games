@@ -92,6 +92,8 @@ test('a crash is graded F and counted as a crash', async () => {
   assert.equal(flown.graded.grade, 'F');
   assert.equal(flown.graded.crashed, true);
   assert.match(flown.graded.feedback, /^Crashed/);
+  const banner = await game.evaluate(() => (document.getElementById('banner').hidden ? null : document.getElementById('banner-t').textContent));
+  assert.ok(!banner || !/crash/i.test(banner), `no grade banner over the view after a crash (the crash screen explains it): ${banner}`);
   const totals = await game.evaluate(() => window.SeaplaneSim.service('flightlog').totals());
   assert.equal(totals.crashes, before.crashes + 1);
   assert.equal(totals.landings, before.landings);
