@@ -622,7 +622,8 @@ The feedback is one line about the costliest fault: what happened and what to do
 `js/features/flightlog/config.js`.
 
 The grade shows as a banner for 4.5 s (a tap closes it), except in Landing school, which coaches
-its own landings (`QUIET_TASK_IDS`); it is logged there too. `landing:graded` carries the facts
+its own landings (`QUIET_TASK_IDS`; it is logged there too), and after a crash, which the crash
+screen's debrief explains (4.17). `landing:graded` carries the facts
 (`sinkFpm`, `pitchDeg`, `bankDeg`, `speedKt`, `groundSpeedKt`, `driftKt`, `crosswindKt`,
 `bounces`, `crashed`, `crashReason`, `touchAndGo`, `x`, `z`, `time`) plus `score`, `grade`,
 `title`, `feedback`, `deductions: [{ factor, points }]`, `taskId` and `at` (ms since 1970).

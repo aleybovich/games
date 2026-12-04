@@ -55,9 +55,10 @@ export function install(sim) {
     renderLogbook(container, summarizeTotals(log.totals), entries, log.entries.length - entries.length);
   }
 
+  // A crash gets no banner: the crash screen comes up and its debrief says why (docs/ARCHITECTURE.md 4.17).
   function showGrade(result) {
-    if (QUIET_TASK_IDS.indexOf(sim.activeTaskId()) >= 0) return;
-    const title = result.crashed ? result.title : result.title + ' · ' + result.grade + ' ' + result.score;
+    if (result.crashed || QUIET_TASK_IDS.indexOf(sim.activeTaskId()) >= 0) return;
+    const title = result.title + ' · ' + result.grade + ' ' + result.score;
     sim.ui.banner(title, { text: result.feedback, kind: BANNER_KIND[result.grade], seconds: GRADE_BANNER_S });
   }
 
