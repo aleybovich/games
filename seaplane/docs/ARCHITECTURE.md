@@ -252,7 +252,7 @@ selectMenuTab(id)
 addHudWidget({ id, slot, element }) -> { element, remove() }
 hudSlots  -> ['left', 'top-center', 'bottom-left']
 toast(text, seconds = 2.6)
-banner(title, { text, kind: 'info' | 'good' | 'warn' | 'bad', seconds = 3 })   banner(null) hides it
+banner(title, { text, kind: 'info' | 'good' | 'warn' | 'bad', seconds = 3 })   banner(null) hides it; the pilot closes it with a tap
 action(label, fn, owner = 'feature')    action(null, null, owner) removes that owner's action
 pressAction() -> true when an action ran
 ```
@@ -408,8 +408,9 @@ must be tappable sets `pointer-events: auto` itself. An empty slot takes no room
 Update a widget's text only when the value changes (PLAN rule 8).
 
 The centre of the screen belongs to `sim.ui.banner` (upper third) and the toast (bottom).
-On touch devices the stick zone is the right 55% of the screen below the top 22%; the banner
-and the top-center slot let touches through.
+On touch devices the stick zone is the right 55% of the screen below the top 22%; the
+top-center slot lets touches through. The banner does not: a tap anywhere on it (or on its x)
+closes it early, so the pilot can always clear it out of the view. Keep banners short.
 
 The menu is a column: title, tab bar, one scrolling pane, Start row. At 844x390 the tag line
 is hidden and the pane gets about 240 px of height. Put long content in your own tab.

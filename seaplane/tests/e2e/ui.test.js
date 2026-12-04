@@ -379,6 +379,25 @@ test('toast and banner show their text; the banner takes a kind and can be hidde
   assert.equal(after, true);
 });
 
+test('the pilot can close the banner: it takes taps, and a tap on it or on its × hides it', async () => {
+  await game.setSize('phone');
+  await game.startTask('free');
+  const result = await game.evaluate(() => {
+    const sim = window.SeaplaneSim;
+    const banner = document.getElementById('banner');
+    const show = () => sim.ui.banner('Wind NW 15-20 kt', { text: 'Gusts to 25 kt.', kind: 'warn', seconds: 60 });
+    show();
+    const takesTaps = getComputedStyle(banner).pointerEvents !== 'none';
+    document.getElementById('banner-x').click();
+    const closedByX = banner.hidden;
+    show();
+    document.getElementById('banner-t').click();
+    const closedByBody = banner.hidden;
+    return { takesTaps, closedByX, closedByBody };
+  });
+  assert.deepEqual(result, { takesTaps: true, closedByX: true, closedByBody: true });
+});
+
 test('the action button is shared: the latest owner is on the button and removing it reveals the one below', async () => {
   await game.startTask('free');
   const result = await game.evaluate(() => {
