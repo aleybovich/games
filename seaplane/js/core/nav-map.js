@@ -53,15 +53,23 @@ const mapView={
 const MAP_CABIN_HALF_PX=2.5; // half the side of the square, in CSS pixels
 function drawMapCabins(g,project,inside,unit){
   const half=MAP_CABIN_HALF_PX*unit;
-  g.fillStyle='rgba(244,232,206,0.95)';g.strokeStyle='rgba(20,24,28,0.85)';g.lineWidth=unit;
+  g.fillStyle='rgba(244,232,206,0.95)';
+  g.strokeStyle='rgba(20,24,28,0.85)';
+  g.lineWidth=unit;
   for(const rec of chunks.values()){
     const cabin=rec.cabin;
     if(!cabin)continue;
     const q=project(cabin.x,cabin.z);
     if(!inside(q,0))continue;
     const dockEnd=project(cabin.dockX,cabin.dockZ);
-    g.beginPath();g.moveTo(q[0],q[1]);g.lineTo(dockEnd[0],dockEnd[1]);g.stroke();
-    g.beginPath();g.rect(q[0]-half,q[1]-half,2*half,2*half);g.fill();g.stroke();
+    g.beginPath();
+    g.moveTo(q[0],q[1]);
+    g.lineTo(dockEnd[0],dockEnd[1]);
+    g.stroke();
+    g.beginPath();
+    g.rect(q[0]-half,q[1]-half,2*half,2*half);
+    g.fill();
+    g.stroke();
   }
 }
 function drawMap(){

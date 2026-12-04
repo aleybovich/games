@@ -11,6 +11,16 @@
 /* ---- sizes that are only about looks (the footprint and the dock height are part of the site rule) ---- */
 const CABIN_LOOK={
   wallHeightM:3.2,
+  doorWidthM:0.9,
+  doorHeightM:2,
+  chimneyM:{x0:1.3,x1:1.9,z0:-1.1,z1:-0.5,bottom:3.5,top:5.7}, // above the floor, in model space
+  windowWidthM:1.1,
+  windowHeightM:0.9,
+  windowFrameM:0.1,
+  windowSillM:1.45,        // above the floor
+  frontWindowOffsetM:1.6,  // the two front windows sit this far either side of the door
+  paneDepthM:0.06,         // panes and frames stand this far proud of the wall
+  frameDepthM:0.03,
   floorThicknessM:0.25,
   floorOverhangM:0.3,      // the floor reaches this far past the walls
   groundClearanceM:0.15,   // floor above the highest drawn ground under the cabin
@@ -23,6 +33,11 @@ const CABIN_LOOK={
   railThicknessM:0.09,
   stepsGapHalfWidthM:0.9,  // opening in the porch rail where the steps leave
   porchRoofDropM:0.55,     // the porch roof slopes down this much from the wall to its outer edge
+  porchRoofOverhangM:0.3,  // past the porch front
+  porchRoofSideOverhangM:0.35, // past each side wall
+  porchRoofThicknessM:0.1,
+  porchRoofBelowEavesM:0.15, // the lean-to meets the wall this far below the eaves (under the hip roof)
+  porchPostBelowEavesM:0.2,
   walkWidthM:1.6,          // steps and dock deck
   treadDepthM:0.3,
   stairSlope:0.65,         // rise over run of the steps
@@ -35,6 +50,8 @@ const CABIN_LOOK={
   pileAboveDeckM:0.8,
   lampPoleHeightM:2.4,
   lampSizeM:0.28,
+  lampPoleHalfM:0.06,      // half the thickness of the pole
+  lampInsetM:{x:0.5,z:0.15}, // from the shoreward corner of the dock head
   lampHaloSizeM:2.6,
 };
 
@@ -176,48 +193,51 @@ function addCabinCrossBrace(parts,frame,ax,az,bx,bz,top){
   cabinBeam(parts,cabinColors.post,ax,head,az,bx,foot,bz,L.braceThicknessM);
 }
 function addCabinWalls(parts,frame){
-  const y=frame.floorY;
-  cabinBox(parts,cabinColors.wall,-frame.halfWidth,frame.halfWidth,y,y+CABIN_LOOK.wallHeightM,-frame.halfDepth,frame.halfDepth);
+  const L=CABIN_LOOK,y=frame.floorY,chimney=L.chimneyM;
+  cabinBox(parts,cabinColors.wall,-frame.halfWidth,frame.halfWidth,y,y+L.wallHeightM,-frame.halfDepth,frame.halfDepth);
   // door, in the middle of the front wall
-  cabinBox(parts,cabinColors.trim,-0.45,0.45,y,y+2,frame.halfDepth,frame.halfDepth+0.06);
-  // chimney
-  cabinBox(parts,cabinColors.trim,1.3,1.9,y+3.5,y+5.7,-1.1,-0.5);
+  const halfDoor=L.doorWidthM/2;
+  cabinBox(parts,cabinColors.trim,-halfDoor,halfDoor,y,y+L.doorHeightM,frame.halfDepth,frame.halfDepth+L.paneDepthM);
+  cabinBox(parts,cabinColors.trim,chimney.x0,chimney.x1,y+chimney.bottom,y+chimney.top,chimney.z0,chimney.z1);
 }
 // Window panes go to the glowing material, their frames to the timber. Two on the front, one on each side.
 function addCabinWindows(timber,glass,frame){
-  const WIDTH=1.1,HEIGHT=0.9,FRAME=0.1,SILL=1.45;
-  const y0=frame.floorY+SILL,y1=y0+HEIGHT;
+  const L=CABIN_LOOK,half=L.windowWidthM/2,rim=L.windowFrameM;
+  const y0=frame.floorY+L.windowSillM,y1=y0+L.windowHeightM;
   const front=frame.halfDepth,side=frame.halfWidth;
-  for(const x of [-1.6,1.6]){
-    cabinBox(glass,null,x-WIDTH/2,x+WIDTH/2,y0,y1,front,front+0.06);
-    cabinBox(timber,cabinColors.trim,x-WIDTH/2-FRAME,x+WIDTH/2+FRAME,y0-FRAME,y1+FRAME,front,front+0.03);
+  for(const x of [-L.frontWindowOffsetM,L.frontWindowOffsetM]){
+    cabinBox(glass,null,x-half,x+half,y0,y1,front,front+L.paneDepthM);
+    cabinBox(timber,cabinColors.trim,x-half-rim,x+half+rim,y0-rim,y1+rim,front,front+L.frameDepthM);
   }
   for(const sign of [-1,1]){
-    const inner=Math.min(sign*side,sign*(side+0.06)),outer=Math.max(sign*side,sign*(side+0.06));
-    const innerFrame=Math.min(sign*side,sign*(side+0.03)),outerFrame=Math.max(sign*side,sign*(side+0.03));
-    cabinBox(glass,null,inner,outer,y0,y1,-WIDTH/2,WIDTH/2);
-    cabinBox(timber,cabinColors.trim,innerFrame,outerFrame,y0-FRAME,y1+FRAME,-WIDTH/2-FRAME,WIDTH/2+FRAME);
+    const pane=[sign*side,sign*(side+L.paneDepthM)].sort((a,b)=>a-b);
+    const trim=[sign*side,sign*(side+L.frameDepthM)].sort((a,b)=>a-b);
+    cabinBox(glass,null,pane[0],pane[1],y0,y1,-half,half);
+    cabinBox(timber,cabinColors.trim,trim[0],trim[1],y0-rim,y1+rim,-half-rim,half+rim);
   }
 }
 // The hipped roof of the original cabin, plus a lean-to over the porch.
+const CABIN_HIP_ROOF={baseRadiusM:4.6,heightM:2.2,stretchX:1.05,stretchZ:0.85}; // the original cabin's roof: a stretched four-sided cone
 function addCabinRoof(roofing,frame){
-  const L=CABIN_LOOK,eaves=frame.floorY+L.wallHeightM;
-  const hip=new THREE.CylinderGeometry(0.001,4.6,2.2,4,1);
+  const L=CABIN_LOOK,R=CABIN_HIP_ROOF,eaves=frame.floorY+L.wallHeightM;
+  const APEX_RADIUS_M=0.001;
+  const hip=new THREE.CylinderGeometry(APEX_RADIUS_M,R.baseRadiusM,R.heightM,4,1);
   hip.rotateY(Math.PI/4);
-  hip.scale(1.05,1,0.85);
-  hip.translate(0,eaves+1.1,0);
+  hip.scale(R.stretchX,1,R.stretchZ);
+  hip.translate(0,eaves+R.heightM/2,0);
   roofing.push([hip,null]);
-  const depth=frame.porchFrontZ-frame.halfDepth+0.3;
-  const leanTo=new THREE.BoxGeometry(2*frame.halfWidth+0.7,0.1,Math.hypot(depth,L.porchRoofDropM));
+  const depth=frame.porchFrontZ-frame.halfDepth+L.porchRoofOverhangM;
+  const width=2*(frame.halfWidth+L.porchRoofSideOverhangM);
+  const leanTo=new THREE.BoxGeometry(width,L.porchRoofThicknessM,Math.hypot(depth,L.porchRoofDropM));
   leanTo.rotateX(Math.atan2(L.porchRoofDropM,depth));
-  leanTo.translate(0,eaves-0.15-L.porchRoofDropM/2,frame.halfDepth+depth/2);
+  leanTo.translate(0,eaves-L.porchRoofBelowEavesM-L.porchRoofDropM/2,frame.halfDepth+depth/2);
   roofing.push([leanTo,null]);
 }
 // Corner posts carrying the porch roof, and a rail around the porch with an opening for the steps.
 function addCabinPorch(parts,frame){
   const L=CABIN_LOOK,y=frame.floorY,t=L.railThicknessM;
   const x=frame.halfWidth+L.floorOverhangM-t,z=frame.porchFrontZ-t;
-  const roofY=y+L.wallHeightM-0.2-L.porchRoofDropM;
+  const roofY=y+L.wallHeightM-L.porchPostBelowEavesM-L.porchRoofDropM;
   const railY=y+L.railHeightM;
   for(const sign of [-1,1]){
     cabinBox(parts,cabinColors.post,sign*x-t,sign*x+t,y,roofY,z-t,z+t);
@@ -284,10 +304,10 @@ function addDockHead(parts,frame){
 // Where the dock lamp hangs: on a pole at the shoreward corner of the head, clear of a moored aircraft's wing.
 function dockLampPosition(frame){
   const L=CABIN_LOOK;
-  return new THREE.Vector3(-L.headWidthM/2+0.5,frame.deckY+L.lampPoleHeightM,frame.dockEndZ-L.headDepthM/2+0.15);
+  return new THREE.Vector3(-L.headWidthM/2+L.lampInsetM.x,frame.deckY+L.lampPoleHeightM,frame.dockEndZ-L.headDepthM/2+L.lampInsetM.z);
 }
 function addDockLamp(timber,glass,lamp){
-  const L=CABIN_LOOK,pole=0.06,half=L.lampSizeM/2;
+  const L=CABIN_LOOK,pole=L.lampPoleHalfM,half=L.lampSizeM/2;
   cabinBox(timber,cabinColors.post,lamp.x-pole,lamp.x+pole,lamp.y-L.lampPoleHeightM,lamp.y-half,lamp.z-pole,lamp.z+pole);
   cabinBox(glass,null,lamp.x-half,lamp.x+half,lamp.y-half,lamp.y+half,lamp.z-half,lamp.z+half);
 }
