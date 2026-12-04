@@ -312,7 +312,7 @@ test('taking off into a 15 kt wind is clearly shorter than taking off downwind',
   const intoWind = await runWith(0);
   const downwind = await runWith(180);
   assert.ok(intoWind && downwind, 'took off both ways');
-  assert.ok(intoWind.runM < downwind.runM * 0.5, `into wind ${intoWind.runM} m, downwind ${downwind.runM} m`);
+  assert.ok(intoWind.runM < downwind.runM * 0.6, `into wind ${intoWind.runM} m, downwind ${downwind.runM} m`);
   assert.ok(intoWind.gs < intoWind.ias - 6 && downwind.gs > downwind.ias + 6, 'ground speed shows the wind');
 });
 

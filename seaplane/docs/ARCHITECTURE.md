@@ -549,7 +549,12 @@ both workers.
    to get the ground velocity.
 9. Ground-relative things stay ground-relative with wind: water drag on the floats, the
    crash checks, touchdown `vs`. Aerodynamics (lift, drag, stall, `alpha`, `beta`, control
-   authority) use the air-relative velocity.
+   authority) use the air-relative velocity. On the water two more effects of the wind are
+   added (`WATER_WIND` / `waterWindage()` in `js/core/physics.js`): its push on the airframe,
+   so the aircraft sails downwind at idle once the wind passes about 12 kt, and a
+   weathervane moment, so the nose swings into the wind and holding a heading across a
+   strong wind takes rudder and power. Both are products of the wind vector and exactly
+   zero in still air (the golden flights are unchanged).
 10. The result screen after a crash comes 1.8 s of flying time later (it was a wall-clock
     timer before), so `advance()` covers it.
 11. Cabins, rocks and trees exist only on chunks near the aircraft; `chunk:add` fires again
