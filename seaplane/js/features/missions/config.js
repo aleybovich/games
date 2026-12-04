@@ -117,3 +117,59 @@ export const COMFORT = Object.freeze({
     Object.freeze([0, 'Wants out']),
   ]),
 });
+
+/* ------------------------------- Dead stick ------------------------------ */
+export const DEADSTICK = Object.freeze({
+  ID: 'deadstick',
+  /** the flight starts this far from home (m), over ground at least this high (m) */
+  START_MIN_M: 1800,
+  START_MAX_M: 5200,
+  START_GROUND_MIN_M: 15,
+  /** cruise height above sea level (m): picked in this band, and above the ground by the margin */
+  CRUISE_MIN_M: 520,
+  CRUISE_MAX_M: 760,
+  GROUND_MARGIN_M: 260,
+  /** cruise airspeed (m/s, about 84 kt) and the power that holds it level (0..1) */
+  CRUISE_SPEED_MS: 43,
+  CRUISE_THROTTLE: 0.6,
+  /** the engine quits after a delay in this band (s) */
+  DELAY_MIN_S: 3,
+  DELAY_MAX_S: 9,
+  /** the marked water lies this far from the start (m) */
+  WATER_MIN_M: 1500,
+  WATER_MAX_M: 3600,
+  /** the marked water: a clear circle and a lane for the landing run (m) */
+  SAFE_RADIUS_M: 220,
+  SAFE_LANE_M: 700,
+  SAFE_LANE_HALF_WIDTH_M: 50,
+  SAFE_LANE_STEP_M: 50,
+  SAFE_HEADINGS: 12,
+  /** the first heading is this far off the direct course to the water (degrees) */
+  OFF_COURSE_MIN_DEG: 50,
+  OFF_COURSE_MAX_DEG: 150,
+  PROBES: 220,
+  /* The glide-range check is for a competent pilot rather than a perfect one: it plans with a
+     glide ratio well below the aircraft's best (measured in the flight physics by
+     tests/e2e/missions-deadstick.test.js), so a headwind or a wide pattern still leaves height. */
+  FAIR_GLIDE_RATIO: 7.5,
+  BEST_GLIDE_KT: 72,
+  /** height lost per radian of turn at 30 degrees of bank and best glide speed (m) */
+  TURN_LOSS_M_PER_RAD: 26,
+  /** height that must be left on arriving over the water, for the pattern and the flare (m) */
+  ARRIVAL_RESERVE_M: 160,
+  /** the glide path must clear the ground by this much (m) */
+  TERRAIN_CLEARANCE_M: 70,
+  GLIDE_STEP_M: 60,
+  /** a set-up is also thrown out when it is too easy: more spare height than this on arrival (m) */
+  ARRIVAL_SPARE_MAX_M: 420,
+  /* scoring, out of 100: the landing (its 0..100 score scaled) and the water it was put down in */
+  LANDING_POINTS: 60,
+  WATER_POINTS: 40,
+  /** open water all round the touchdown: full water points from this much room (m), none below the least (m) */
+  ROOM_FULL_M: 120,
+  ROOM_NONE_M: 25,
+  ROOM_SPOKES: 12,
+  ROOM_STEP_M: 10,
+  /** the objective changes to the landing advice below this height above the water (m) */
+  FINAL_HEIGHT_M: 150,
+});

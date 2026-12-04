@@ -580,6 +580,21 @@ passenger's mood, or a hint ("Shallower turns") while points are going. At 0 the
 landing and the flight time; the best score is kept. With the `atmosphere` service the flight is
 flown at golden hour (`override({ time: 19.25 })`, cleared at the end); without it nothing changes.
 
+**Dead stick** (`deadstick`, Hard). The flight starts in cruise (84 kt, 60% power, `ctx.setThrottle`)
+520 to 760 m up, over land 1.8 to 5.2 km from home, heading 50 to 150 degrees away from the water
+that will save it; after 3 to 9 s the engine quits (`aircraft.failEngine({ reason: 'failure' })`, or
+`sim.aircraft.engine.running = false` without the service: `shared/engine.js`). The set-up is kept
+only when the glide-range check (`glide-model.js`) passes: from the failure point, after the turn
+(26 m of height per radian), a straight glide at 7.5:1 to landable water (220 m clear all round, a
+700 m lane) arrives with at least 160 m to spare and never comes within 70 m of the ground, and
+not with more than 580 m (too easy). The aircraft really glides about 11.5:1 at 72 to 80 kt clean
+(measured by `tests/e2e/missions-deadstick.test.js`, which also flies the glide). That water is
+marked with a buoy, the HUD target and a ring on the map ("Safe water 3.1 km west, or pick your
+own"). Land on any water and stop. Score out of 100: 60 for the landing (its flight-log score, or
+the sink rate) and 40 for the water chosen (full with 120 m of open water all round the touchdown,
+none below 25 m). A crash fails as usual. `end` restarts the engine however the mission ends
+(completed, failed or replaced by another task).
+
 ## 5. Events
 
 | Event | Payload | When |
