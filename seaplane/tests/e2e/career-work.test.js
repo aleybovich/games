@@ -91,6 +91,13 @@ function pressAction() {
   return window.SeaplaneSim.ui.pressAction();
 }
 
+/** A card's Plan button, then Go on the plan screen (W3): the job is taken and loaded. */
+async function takeFirstJob() {
+  await game.evaluate(() => document.querySelector('.wk-accept').click());
+  await game.page.waitForSelector('.wk-plan', { timeout: 30000 });
+  await game.evaluate(() => document.querySelector('.wk-go').click());
+}
+
 /** The boxes of the work HUD and of the controls nothing may cover. */
 function layout() {
   const rect = selector => {
@@ -176,7 +183,7 @@ test('BOARD pauses on the board: 3 to 6 jobs with destination, distance, load, p
   for (const card of board.cards) {
     assert.match(card, /\d+\.\d km · (\d+ kg|\d seats?) · .+ · open (\d+ min|\d h( 30)?)/, card);
     assert.match(card, /\$\d+/, card);
-    assert.match(card, /ACCEPT/i, card);
+    assert.match(card, /PLAN$/i, card);
   }
   const service = await game.evaluate(async () => (await window.SeaplaneSim.service('career').board()).open.length);
   assert.equal(service, board.cards.length, 'the service sees the same board');
@@ -184,8 +191,8 @@ test('BOARD pauses on the board: 3 to 6 jobs with destination, distance, load, p
 });
 
 let accepted;
-test('Accept loads the job and goes back to the flight with an objective, a target and the chip', async () => {
-  await game.evaluate(() => document.querySelector('.wk-accept').click());
+test('Plan and Go load the job and go back to the flight with an objective, a target and the chip', async () => {
+  await takeFirstJob();
   const state = await game.evaluate(report);
   accepted = state.job;
   assert.equal(state.mode, 'fly');
@@ -231,13 +238,16 @@ test('UNLOAD at the destination berth pays, shows the pay slip, logs the job; BO
   await game.evaluate(pressAction);
   await game.advance(0.1);
   const paid = await game.evaluate(report);
-  assert.equal(paid.money, START_MONEY_USD + accepted.pay);
+  const slip = await game.evaluate(() => window.SeaplaneSim.service('career').slips()[0]);
+  assert.equal(slip.totalUsd, accepted.pay + slip.lines.filter(line => line.id === 'upkeep').reduce((sum, line) => sum + line.usd, 0),
+    'the pay as accepted less the upkeep (W3)');
+  assert.equal(paid.money, START_MONEY_USD + slip.totalUsd);
   assert.equal(paid.job, null);
   assert.equal(paid.payload.kg, 0, 'the hold is empty');
   assert.equal(paid.action, 'BOARD', "this dock's board is next");
   assert.match(paid.slip, /PAY SLIP/i);
   assert.match(paid.slip, /Base\s+\+\$\d+/);
-  assert.match(paid.slip, new RegExp('Total\\s+\\$' + accepted.pay));
+  assert.match(paid.slip, new RegExp('Total\\s+\\$' + slip.totalUsd));
   assert.match(paid.slip, /BALANCE \$1,\d{3}/i);
   assert.equal(paid.work.money, paid.money, 'saved at the delivery');
   assert.equal(paid.work.slips[0].jobId, accepted.id);
@@ -246,7 +256,7 @@ test('UNLOAD at the destination berth pays, shows the pay slip, logs the job; BO
   const log = await game.evaluate(() => window.SeaplaneSim.service('flightlog').entries(1)[0]);
   assert.equal(log.type, 'job');
   assert.match(log.title, new RegExp(accepted.dest.name));
-  assert.match(log.detail, new RegExp('from Home dock · \\d+\\.\\d km · paid \\$' + accepted.pay));
+  assert.match(log.detail, new RegExp('from Home dock · \\d+\\.\\d km · paid \\$' + slip.totalUsd));
 
   await game.evaluate(() => window.SeaplaneSim.debug.renderFrames(2));
   await game.page.screenshot({ path: path.join(ARTIFACTS, 'career-slip-desktop.png') });
@@ -268,7 +278,7 @@ test('save anywhere: a reload and Continue work put the aircraft back level in t
   await game.evaluate(pressAction);
   await game.page.waitForSelector('.wk-accept', { timeout: 30000 });
   assert.equal(await game.evaluate(() => document.querySelector('.wk-title').textContent), accepted.dest.name);
-  await game.evaluate(() => document.querySelector('.wk-accept').click());
+  await takeFirstJob();
   const job = (await game.evaluate(report)).job;
   assert.equal(job.origin.id, accepted.dest.id, "a job from this dock's board");
 

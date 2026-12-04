@@ -2,8 +2,9 @@
 // A job is plain data (it is saved while accepted):
 // { id, kind: 'supply' | 'passengers', origin: site, dest: site, distanceKm, kg, seats, goods,
 //   label, fixed, pay, postedH, closesH }
-// where a site is { id, name, x, z } (x, z: the berth) and kg is the whole load (passengers: seats
-// times PASSENGER_KG). label is the cargo label on the aircraft; passengers are `fixed`.
+// where a site is { id, name, x, z, waterM?, waterHeadingDeg? } (x, z: the berth; its straight water for
+// the take-off check, W3) and kg is the whole load (passengers: seats times PASSENGER_KG). pay is at the
+// Work economy the board showed (W3). label is the cargo label on the aircraft; passengers are `fixed`.
 import {
   BOARD_PASSENGER_SHARE,
   PASSENGER_CARGO_LABEL,
@@ -28,9 +29,12 @@ export function distanceKm(from, to) {
   return Math.round(Math.hypot(to.x - from.x, to.z - from.z) / (METRES_PER_KM / 10)) / 10;
 }
 
-/** A copy of a site with only what a job keeps. */
+/** A copy of a site with only what a job keeps: also its straight water when known (W3's take-off check). */
 function siteOf(site) {
-  return { id: site.id, name: site.name, x: site.x, z: site.z };
+  const out = { id: site.id, name: site.name, x: site.x, z: site.z };
+  if (Number.isFinite(site.waterM)) out.waterM = site.waterM;
+  if (Number.isFinite(site.waterHeadingDeg)) out.waterHeadingDeg = site.waterHeadingDeg;
+  return out;
 }
 
 function drawSupplyLoad(rand) {

@@ -1,12 +1,16 @@
 // The work mode's journey: money, the clock, the job in the one slot, the last dock, where the
 // aircraft is, and what happens on accepting, delivering and crashing. Pure.
 // Saved inside the career object as `work` (sites-model.js keeps it, and anything it does not know):
-// { v, started, seed, money, clockH, fuelKg, job, taken, lastDock, where, crashPending, slips, jobsDone }
+// { v, started, seed, money, clockH, fuelKg, job, taken, lastDock, where, crashPending, slips, jobsDone,
+//   tankUsdPerKg, ledger }
 //   job:      the accepted job (job-model.js) plus { aboardKg, acceptedH }, or null
 //   taken:    { jobId: closesH } of jobs accepted, so their board never shows them again (pruned once closed)
 //   lastDock: { id, name, x, z, headingDeg } the berth where the journey goes on after a crash
 //   where:    the pose to resume (pose-model.js), or null for home
-import { SLIPS_KEPT, START_MONEY_USD, WORK_VERSION } from './config.js';
+//   tankUsdPerKg: what the fuel in the tank cost on average (W3; the slip values the fuel burned at it)
+//   ledger:   km, take-offs and fuel since the last slip and in all (costs-model.js, W3)
+import { FUEL_HOME_USD_PER_KG, SLIPS_KEPT, START_MONEY_USD, WORK_VERSION } from './config.js';
+import { createLedger, restoreLedger } from './costs-model.js';
 import { dockPose, validPose } from './pose-model.js';
 
 /** A journey that has not begun: no money yet, the clock at its start. */
@@ -25,6 +29,8 @@ export function createWork() {
     crashPending: false,
     slips: [],
     jobsDone: 0,
+    tankUsdPerKg: FUEL_HOME_USD_PER_KG,
+    ledger: createLedger(),
   };
 }
 
@@ -83,6 +89,8 @@ export function restoreWork(saved) {
     crashPending: saved.crashPending === true,
     slips: Array.isArray(saved.slips) ? saved.slips.filter(isPlainObject).slice(0, SLIPS_KEPT) : [],
     jobsDone: Math.max(0, Math.floor(finiteOr(saved.jobsDone, 0))),
+    tankUsdPerKg: Math.max(0, finiteOr(saved.tankUsdPerKg, FUEL_HOME_USD_PER_KG)),
+    ledger: restoreLedger(saved.ledger),
   });
   return work;
 }
@@ -171,7 +179,19 @@ export function earn(work, usd) {
   return true;
 }
 
-/** Takes money when there is enough (no overdraft before W6). Returns whether it was paid. */
+/**
+ * Takes money that must be paid even into the red (upkeep, fuel by boat), or, with floorUsd, only while the
+ * balance stays at or above it (fuel at a pump: -OVERDRAFT_LIMIT_USD). The seam for W6's overdraft rules.
+ * Returns whether it was paid.
+ */
+export function charge(work, usd, floorUsd) {
+  if (!(usd > 0)) return false;
+  if (Number.isFinite(floorUsd) && work.money - usd < floorUsd) return false;
+  work.money -= usd;
+  return true;
+}
+
+/** Takes money when there is enough (never into the red). Returns whether it was paid. */
 export function spend(work, usd) {
   if (!(usd > 0) || work.money < usd) return false;
   work.money -= usd;

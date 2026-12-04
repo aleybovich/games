@@ -1,6 +1,6 @@
 // The `career` task (menu tab "Work"): one long-running flight from dock to dock, no end screen.
 // Starting it begins the journey or puts the aircraft back where it was left; every frame it notices
-// a dock reached, keeps the action button (BOARD / UNLOAD), the objective, the target and the chip
+// a dock reached, keeps the action button (BOARD / UNLOAD / FUEL BY BOAT), the objective, the target and the chip
 // up to date. Wiring only: the journey is journey-wiring.js, the screens work-ui-wiring.js.
 import { WORK_TASK_ID } from './config.js';
 import { objectiveFor, chipText } from './objective-model.js';
@@ -11,9 +11,10 @@ const HUD_EVERY_S = 0.25;
 const SEED_RANGE = 4294967296;
 const ACTION_BOARD = 'BOARD';
 const ACTION_UNLOAD = 'UNLOAD';
+const ACTION_BOAT = 'FUEL BY BOAT';
 
-/** journey, docks, ui: journey-wiring.js, dock-wiring.js, work-ui-wiring.js. Returns the task definition. */
-export function createWorkTask(sim, journey, docks, ui) {
+/** journey, docks, ui, fuel: journey-wiring.js, dock-wiring.js, work-ui-wiring.js, fuel-wiring.js. Returns the task definition. */
+export function createWorkTask(sim, journey, docks, ui, fuel) {
   const work = journey.work;
   /** What the HUD shows now, so it is written only when it changes. */
   const shown = { dockId: null, action: null, objective: '', targetJobId: undefined, sinceHudS: 0 };
@@ -50,28 +51,26 @@ export function createWorkTask(sim, journey, docks, ui) {
 
   /* ---- at a dock ---- */
 
-  function arrive(dock) {
-    const fuelKg = journey.arrive(dock);
-    if (fuelKg > 0) sim.ui.toast('Fuel topped up: ' + Math.round(fuelKg) + ' kg');
-  }
-
   function unload() {
     // the slip comes up on job:done (work-ui-wiring.js), however the job was delivered
     if (journey.deliver()) shown.sinceHudS = HUD_EVERY_S; // the objective and chip at once, not a quarter second later
   }
 
-  /** UNLOAD at the job's destination, BOARD at any other dock, nothing away from a dock. */
+  /** UNLOAD at the job's destination; FUEL BY BOAT when out of fuel and stopped; BOARD at any other dock. */
   function actionFor(dock) {
-    if (!dock) return null;
-    return work.job && work.job.dest.id === dock.id ? ACTION_UNLOAD : ACTION_BOARD;
+    if (dock && work.job && work.job.dest.id === dock.id) return ACTION_UNLOAD;
+    if (fuel.boatOffered()) return ACTION_BOAT;
+    return dock ? ACTION_BOARD : null;
   }
+
+  const ACTIONS = { [ACTION_UNLOAD]: unload, [ACTION_BOARD]: () => ui.openBoard(), [ACTION_BOAT]: () => fuel.callBoat() };
 
   function showAction(ctx, dock) {
     const label = actionFor(dock);
     if (label === shown.action) return;
     shown.action = label;
     if (!label) ctx.action(null);
-    else ctx.action(label, label === ACTION_UNLOAD ? unload : ui.openBoard);
+    else ctx.action(label, ACTIONS[label]);
   }
 
   /* ---- objective, target, chip ---- */
@@ -103,7 +102,7 @@ export function createWorkTask(sim, journey, docks, ui) {
     if (dockId !== shown.dockId) {
       shown.dockId = dockId;
       shown.sinceHudS = HUD_EVERY_S;
-      if (dock) arrive(dock);
+      if (dock) journey.arrive(dock);
     }
     showAction(ctx, dock);
     showTarget(ctx);
