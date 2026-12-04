@@ -43,12 +43,34 @@ vec3 applyHaze(vec3 col,vec3 ro,vec3 wp){
 `;
 
 /* ---- clouds: one layer at 1700 m, drawn on the sky dome and casting shadows on the world ---- */
+// The cloud layer travels with the wind: the air at the aircraft (sim.env.wind, so gusts and the lee of
+// hills included) times a little more for the stronger wind aloft, smoothed so gusts do not show. In still
+// air (or with Wind Off) it keeps the slow drift it always had.
+const CLOUD_DRIFT={
+  stillAirMs:[-5,-1.8], // cloud velocity (x, z) in still air, m/s: towards the west-north-west
+  aloftFactor:1.4,      // the wind at 1700 m is this much stronger than at the aircraft
+  fullWindMs:4,         // from this wind speed (m/s) on the clouds go purely with the wind
+  smoothS:20,           // time constant of following a change in the wind, s
+};
+const cloudVelocity={x:CLOUD_DRIFT.stillAirMs[0],z:CLOUD_DRIFT.stillAirMs[1]};
+// Moves the clouds (U.uCloudShift) for dt seconds of frame time. Allocates nothing.
+function driftClouds(dt){
+  const wind=st.wind,speed=Math.hypot(wind.x,wind.z);
+  const share=clamp(speed/CLOUD_DRIFT.fullWindMs,0,1);
+  const targetX=lerp(CLOUD_DRIFT.stillAirMs[0],wind.x*CLOUD_DRIFT.aloftFactor,share);
+  const targetZ=lerp(CLOUD_DRIFT.stillAirMs[1],wind.z*CLOUD_DRIFT.aloftFactor,share);
+  const follow=1-Math.exp(-dt/CLOUD_DRIFT.smoothS);
+  cloudVelocity.x+=(targetX-cloudVelocity.x)*follow;
+  cloudVelocity.z+=(targetZ-cloudVelocity.z)*follow;
+  U.uCloudShift.value.x+=cloudVelocity.x*dt;
+  U.uCloudShift.value.y+=cloudVelocity.z*dt;
+}
 const CLOUD_GLSL=`
 #ifndef CLOUD_DEFINED
 #define CLOUD_DEFINED
-uniform sampler2D tNoise; uniform float uTime;
+uniform sampler2D tNoise; uniform float uTime; uniform vec2 uCloudShift;
 float cloudDensity(vec2 p){
-  p+=vec2(uTime*5.0,uTime*1.8);
+  p-=uCloudShift;
   return texture2D(tNoise,p*0.00011).r*0.55+texture2D(tNoise,p*0.00034+0.3).g*0.30+texture2D(tNoise,p*0.0011+0.7).b*0.15;
 }
 float cloudCover(float n){
@@ -150,7 +172,7 @@ function makeSkyMaterial(withClouds){
     ?'vec4 cl=cloudLayer(cameraPosition,d);\n  c+=sunDisc(d)*(1.0-cl.a);\n  c=mix(c,cl.rgb,cl.a);'
     :'c=skyUnderCloudDeck(c,d);';
   return new THREE.ShaderMaterial({
-    uniforms:{uEnv:ENV_UNIFORM,tNoise:U.tNoise,uTime:U.uTime},side:THREE.BackSide,depthWrite:false,fog:false,
+    uniforms:{uEnv:ENV_UNIFORM,tNoise:U.tNoise,uTime:U.uTime,uCloudShift:U.uCloudShift},side:THREE.BackSide,depthWrite:false,fog:false,
     vertexShader:`#include <common>
 #include <logdepthbuf_pars_vertex>
 varying vec3 vDir;

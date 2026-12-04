@@ -49,6 +49,17 @@ function resetPlane(x,z,heading){
   SIM.emit('reset',{x,z,headingDeg:heading/D2R,airborne:false});
 }
 
+// An aircraft in the air moves with the air around it. When the wind is chosen after the aircraft was put in the
+// air (a task places it, then the wind feature picks this flight's wind on task:start), carry it along with the new
+// air so it keeps its airspeed and heading instead of meeting a sudden crosswind. Nothing changes on the water.
+const _windBefore=new THREE.Vector3();
+function carryWithAirMass(){
+  if(st.onWater||st.crashed)return;
+  _windBefore.copy(st.wind);
+  st.vel.add(sampleWind(st.wind)).sub(_windBefore);
+  refreshDerivedState();
+}
+
 // Puts the aircraft in the air at pos, flying level along hdg (radians) at airspeed `speed` (m/s):
 // its ground velocity is that airspeed plus the wind at pos.
 function placeAirborne(pos,hdg,speed){

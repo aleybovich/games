@@ -495,6 +495,12 @@ sampleAt(pos, out)           -> air velocity in m/s at { x, y, z } now, written 
   starts the air is still, so the aircraft idles in peace behind the menu.
 - A mission that wants a particular wind calls `override` in its `start(ctx)`; the override is
   dropped on `task:end`.
+- Because the wind is rolled on `task:start`, after the task's `start(ctx)`, an aircraft that `start`
+  put in the air is then carried along with the new air (`carryWithAirMass`, physics.js): it keeps its
+  airspeed and heading instead of meeting a sudden crosswind. On the water nothing changes.
+- The cloud layer and its shadows travel with the air at the aircraft (1.4 times faster for the wind
+  aloft, smoothed over 20 s; `driftClouds`, sky.js). In still air they keep a slow drift to the
+  west-north-west.
 - Wind Off: the feature hands `sim.env.wind` back to the core's still-air sampler.
 - **Waves** (`sea-model.js`, `sea-wiring.js`) is a separate setting that owns `sim.env.sea`:
   Easy, the default, is the original sea (`swellScale` 1, `chop` 1, `whitecaps` 0) whatever
