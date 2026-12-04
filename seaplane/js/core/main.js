@@ -1,10 +1,10 @@
 'use strict';
 /* js/core/main.js: Main loop and boot. */
 /* ------------------------------ main loop ----------------------------- */
-function resize(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.fov=w<h?72:60;camera.updateProjectionMatrix();
+function resize(){const w=innerWidth,h=innerHeight,pr=renderPixelRatio;renderer.setPixelRatio(pr);renderer.setSize(w,h,false);camera.aspect=w/h;camera.fov=w<h?72:60;camera.updateProjectionMatrix();
   if(csm)csm.updateFrustums();
-  if(composer){composer.setSize(w,h);fxaa.material.uniforms.resolution.value.set(1/(w*PIXEL_RATIO),1/(h*PIXEL_RATIO));}
-  if(reflRT)reflRT.setSize(Math.round(w*PIXEL_RATIO*0.5),Math.round(h*PIXEL_RATIO*0.5));
+  if(composer){composer.setPixelRatio(pr);composer.setSize(w,h);fxaa.material.uniforms.resolution.value.set(1/(w*pr),1/(h*pr));}
+  if(reflRT)reflRT.setSize(Math.round(w*pr*0.5),Math.round(h*pr*0.5));
   const sc=renderer.domElement.height/(2*Math.tan(camera.fov*D2R/2));[spray,foam,smoke,embers].forEach(p=>p.mat.uniforms.uScale.value=sc);}
 addEventListener('resize',resize);addEventListener('resize',()=>placeNav());
 let last=performance.now(),acc=0;const FIXED=1/120;
@@ -89,7 +89,9 @@ function updateSim(dt){
 
 function frame(now){
   requestAnimationFrame(frame);
-  let dt=Math.min(0.1,(now-last)/1000);last=now;
+  const deltaMs=now-last;
+  let dt=Math.min(0.1,deltaMs/1000);last=now;
+  if(loopControl.realtime&&loopControl.rendering){adaptResolution(deltaMs);}
   if(loopControl.realtime)updateSim(dt);
   if(loopControl.rendering)renderFrame(dt);
 }

@@ -100,3 +100,34 @@ test('new terrain joins a few chunks a frame, nearest first, and is on the GPU b
   assert.equal(await game.evaluate(turnAround), 0, 'turning round uploads no geometry');
   game.assertNoErrors();
 });
+
+/** Page side: feeds the adaptive resolution made-up frame times and reports the pixel ratio after each phase. */
+function frameTimesToResolution() {
+  const feed = (ms, seconds) => {
+    for (let t = 0; t < seconds * 1000; t += ms) adaptResolution(ms);
+    return renderPixelRatio;
+  };
+  const full = PIXEL_RATIO;
+  const settled = feed(1000 / 60, 3);
+  const slow = feed(30, 6);
+  const drawing = renderer.getPixelRatio();
+  const reflection = reflRT ? reflRT.width : null;
+  const back = feed(1000 / 60, 60);
+  const pauses = feed(400, 5); // pauses (tab hidden, loading) do not count
+  const result = { full, settled, slow, drawing, reflection, back, pauses, expectedReflection: Math.round(innerWidth * slow * 0.5) };
+  setResolutionLevel(0);
+  return result;
+}
+
+test('the resolution steps down while frames run long and back up when they are quick again', async () => {
+  const game = await launch('high');
+  const r = await game.evaluate(frameTimesToResolution);
+  assert.equal(r.settled, r.full, 'at 60 fps the setting\'s own pixel ratio is kept');
+  assert.ok(r.slow < r.full, `at 33 fps it went down to ${r.slow}`);
+  assert.ok(r.slow >= Math.min(r.full, 0.75), 'not below the floor');
+  assert.equal(r.drawing, r.slow, 'the renderer draws at the new ratio');
+  if (r.reflection !== null) assert.equal(r.reflection, r.expectedReflection, 'the reflection follows');
+  assert.equal(r.back, r.full, 'back to full once frames are quick');
+  assert.equal(r.pauses, r.full, 'long pauses do not lower it');
+  game.assertNoErrors();
+});
