@@ -1,7 +1,9 @@
 # Fjord Floatplane: Work mode (career) design
 
-> Design notes behind PLAN §1.2. Where they differ, PLAN §1.2 and its Decided list win (no clock,
-> no time-based pay, crash = reputation + repairs). Parts the decisions overrule are marked
+> Design notes behind PLAN §1.2. Where they differ, PLAN §1.2 and its Decided list win (a game
+> clock, but pay per job and no penalty for being slow; jobs left on a board expire on the clock,
+> urgent ones fast; crash = reputation + repairs). Notes below marked "Dropped: no clock" were
+> written before the owner allowed a clock: read them as "no deadlines or time pay", not "no clock". Parts the decisions overrule are marked
 > "(Dropped: ...)" or "(Changed: ...)" below; section 14 records each decision.
 
 Status: discussion draft. Nothing here is implemented. It extends PLAN.md §1.2 (cabin network and

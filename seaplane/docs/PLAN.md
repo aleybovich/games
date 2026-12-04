@@ -42,8 +42,10 @@ this section wins. The menu tab is **Work**; the code name stays `career` (featu
    **Rewinds in work: Free / Paid / Off** (Free, the default: only the bonus is lost; Paid: a fee as well).
 3. **Fuel follows the Fuel & weight setting.** At Off fuel is free, loads still weigh; the first start
    suggests Real.
-4. **No clock and no time-based pay.** No work clock, no time tracking, no deadlines, on-time bonuses,
-   urgency timers, hourly upkeep or spoilage. Pay comes from load, distance, quality and conditions.
+4. **A clock, but pay per job, never by time.** Work mode has a game clock (hour of day, on the
+   atmosphere clock once piece 6 lands). A job is paid by load, distance, quality and conditions, never
+   per hour, and an accepted job is never penalized for being slow: no deadlines, on-time bonuses,
+   late fees, hourly upkeep or spoilage. Only jobs still on a board run out (rule 10).
    The world has no calendar: settlements grow by deliveries served, not by days.
 5. **The coast is endless**, with soft limits: discovery, reputation, fuel logistics.
 6. **A crash** costs reputation and a paid repair; the job and its cargo are lost. No write-off, no
@@ -51,8 +53,10 @@ this section wins. The menu tab is **Work**; the code name stays `career` (featu
 7. **Aircraft:** modifications now, one bigger aircraft much later.
 8. **Growth is visible:** settlements get buildings in the world, in stages.
 9. **No passive income** for now (no hired pilots, nothing earns while you are away).
-10. **Competition is implicit:** a job nobody takes is "taken by another operator" after the player
-    has flown a few other jobs (below).
+10. **Competition is implicit:** a job left on a board is "taken by another operator" when its time
+    on the board runs out on the game clock. Urgent jobs (medevac, rescue) go fast, about 20 to 30 game
+    minutes; ordinary jobs stay a few game hours. The card shows the time left ("open 2 h"). Once
+    accepted, a job is the player's and never expires.
 11. **Missions are check rides:** a mission flown to a stated standard grants a rating in the active career.
 
 **The loop.** At a dock the board offers 3 to 6 jobs. Pick one (or stack two going the same way),
@@ -193,7 +197,7 @@ apply as they are.
 - A menu section **Work** with a switch **Board | Plan | Hangar | Chart | Company**; at a berth the action
   button offers **BOARD**, which opens it (the flight pauses as in the menu today).
 - **Job board**: the dock's name, tier, fuel price and wind; two-line cards (icon, destination,
-  distance, load, pay, "taken after 3 more jobs"), risk marks (exposed dock, short water, fog), locked
+  distance, load, pay, time left on the board: "open 2 h", "open 25 min"), risk marks (exposed dock, short water, fog), locked
   jobs with their requirement.
 - **Plan screen**: a mini chart (route, stops, range ring with the reserve inside, wind) beside the load
   sheet: fuel slider in 5 kg steps showing trip fuel, reserve (30 min cruise, about 40 kg) and cost;
@@ -212,11 +216,11 @@ apply as they are.
 pointer): settings, company (money, overdraft, insurance, stats), aircraft (mods, take-offs and km
 since inspection, engine wear, damage, fuel, cargo with job ids, where: a berth or a pose), sites
 (only discovered or served: kind, tier, prosperity, needs, depot, regulars), regions, clients,
-ratings, accepted jobs, the last 50 slips, contracts, routes, and the jobs-flown counter. Saved at
+ratings, accepted jobs, the last 50 slips, contracts, routes, the game clock and the jobs-flown counter. Saved at
 every board visit, delivery and purchase and every 10 s of flight. Resume puts the aircraft back at
 rest on the water or level in the air at the saved height, heading and airspeed (the rewind history
-is not saved). Boards are seeded from (career seed, site id, jobs flown), so reloading or rewinding
-never rerolls them. Free flight and the missions stay as they are and never touch the career's money
+is not saved). Boards are seeded from (career seed, site id, posting slot on the game clock), and a
+rewind or reload restores the clock with the pose, so neither rerolls them. Free flight and the missions stay as they are and never touch the career's money
 or aircraft; starting a mission saves the work pose and "Continue work" restores it. The flight log
 adds one entry per job.
 
@@ -247,8 +251,8 @@ by importing a feature. API additions, each small, general and documented in ARC
 - Time of day with a moving sun: morning, midday, golden hour, dusk. Cabin windows and
   aircraft lights matter at dusk.
 - Weather: clear, haze, overcast, fog banks that sit low in the fjords.
-- Both are selectable in the menu and usable as **job modifiers** ("medevac in fog"; work mode
-  has no clock, so time-of-day jobs come only later, see 1.2).
+- Both are selectable in the menu and usable as **job modifiers** ("medevac in fog"). Work mode's
+  game clock (1.2, rule 4) drives this sun once both exist; dusk and night work stays later (W18).
 
 ### 1.5 Missions and character
 - **Sightseeing**: a passenger scored on smoothness (g, bank, sink rate), not speed.
@@ -441,7 +445,7 @@ Rules for a piece:
 | 7 | Missions: scenic flight, search and rescue, dead stick, short lake | four new missions | on main |
 | 8 | Living world: boats, ferries, whales, birds; Traffic & wildlife On / Off | a world that is not empty | on main |
 | W1 | Work mode (1.2), MVP, S. Cabins with names and discovery: names from ids, land and taxi up to discover, kept between sessions, names on the nav map, `career.cabins()` / `nearestCabin()`, cabins found in the logbook. Needs: none | exploring has a point; the coast gets places | |
-| W2 | Work mode, MVP, M. Shell and first jobs: the continuous `career` task, save anywhere and resume where you were (`ctx.placeOnWater`, `aircraft.setCrew`), money, a board at every dock with supply runs and passengers (fare only), accept, load, fly, UNLOAD, pay slip, jobs taken by another operator, one slot. Needs: W1 | the core loop: earn by flying dock to dock | |
+| W2 | Work mode, MVP, M. Shell and first jobs: the continuous `career` task, save anywhere and resume where you were (`ctx.placeOnWater`, `aircraft.setCrew`), money, a board at every dock with supply runs and passengers (fare only), accept, load, fly, UNLOAD, pay slip, the work game clock (runs with flight, shown on the board; `atmosphere` drives it later), jobs leaving the board when their time runs out, one slot. Needs: W1 | the core loop: earn by flying dock to dock | |
 | W3 | Work mode, MVP, M. Fuel, costs and the plan screen: fuel priced by place, fuel and cargo kept between jobs, upkeep per km and take-off, take-off checks here and at the destination, trip fuel and reserve, range ring, emergency fuel by boat; Work economy Relaxed / Standard. Needs: W2 (at Fuel & weight Off: weight only) | every flight is a decision; money has somewhere to go | |
 | W4 | Work mode, M. Hangar I: mods with no physics hook (radio, GPS map, aux tanks, stretcher, hatches, comfort interior, paint, overhaul); inspections by take-offs and km. Needs: W3 | first things to buy | |
 | W5 | Work mode, M. Job variety I: mail rounds, medevac (smooth, direct, gentle landing), passengers with comfort tips, stacking jobs. Needs: W2 (W4 for the stretcher) | variety and skill in every job | |
