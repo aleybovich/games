@@ -1,7 +1,10 @@
 // Wind (PLAN 1.1): the Wind setting, the wind field behind sim.env.wind, the HUD read-out and
 // the 'wind' service. Wiring only: the logic is in the *-model.js files, the DOM in *-view.js.
-import { BRIEFING, CALM_BELOW_KT, DEFAULT_LEVEL, LEVEL_CHALLENGING, LEVEL_OFF, LEVEL_OPTIONS, READOUT } from './config.js';
+import {
+  BRIEFING, CALM_BELOW_KT, DEFAULT_LEVEL, LEVEL_CHALLENGING, LEVEL_OFF, LEVEL_OPTIONS, LEVEL_TERRAIN_SCALE, READOUT,
+} from './config.js';
 import { calmConditions, forecastOf, overrideConditions, rollConditions, seededRandom } from './conditions-model.js';
+import { createTerrainEffects, createTerrainTracker } from './terrain-model.js';
 import { createWindField } from './wind-field-model.js';
 import { arrowRotationDeg, briefing, forecastText, liveText, windFromVector } from './readout-model.js';
 import { createWindChip } from './hud-view.js';
@@ -11,7 +14,10 @@ const STILL_REPORT = Object.freeze({ speedKt: 0, fromDeg: 0, gustKt: 0, calm: tr
 
 /** Called once by js/features/index.js with the public API (docs/ARCHITECTURE.md). */
 export function install(sim) {
-  const field = createWindField();
+  // sim.world.shelterAt (the rule the water shader draws its calm patches with) is used when the core has it
+  const terrainEffects = createTerrainEffects({ heightAt: sim.world.heightAt, shelterAt: sim.world.shelterAt });
+  const aircraftTerrain = createTerrainTracker(terrainEffects);
+  const field = createWindField({ terrain: { tracked: aircraftTerrain.at, exact: terrainEffects.evaluate } });
   const stillAir = sim.env.wind; // the core's default sampler; Off hands the air back to it
   const chip = createWindChip(document);
   const state = {
@@ -64,7 +70,7 @@ export function install(sim) {
 
   function applyConditions(reason) {
     const conditions = state.override || state.rolled;
-    field.setConditions(conditions, sim.plane.time);
+    field.setConditions(conditions, sim.plane.time, LEVEL_TERRAIN_SCALE[level()]);
     state.forecast = forecastOf(conditions);
     resetReadout();
     sim.emit('wind:changed', { level: level(), reason, report: report(), forecast: currentForecast() });
@@ -91,7 +97,7 @@ export function install(sim) {
 
   function sampleAt(pos, out) {
     const target = out || { x: 0, y: 0, z: 0 };
-    return sim.env.wind(pos.x, pos.y || 0, pos.z, sim.plane.time, target);
+    return field.sampleExact(pos.x, pos.y || 0, pos.z, sim.plane.time, target);
   }
 
   /* ---- start-of-flight message ---- */
@@ -107,7 +113,7 @@ export function install(sim) {
 
   function resetReadout() {
     const pos = sim.plane.pos;
-    field.sample(pos.x, pos.y, pos.z, sim.plane.time, scratch);
+    field.sampleExact(pos.x, pos.y, pos.z, sim.plane.time, scratch);
     state.smoothX = scratch.x;
     state.smoothZ = scratch.z;
     state.readoutInS = 0;

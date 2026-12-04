@@ -222,7 +222,7 @@ test('service: override, clearOverride, sampleAt and the wind:changed event', as
     const rolled = wind.report();
     const accepted = wind.override({ speedKt: 12, fromDeg: 270, gustKt: 12 });
     const fixed = wind.report();
-    const sample = wind.sampleAt({ x: 100, y: 50, z: -200 });
+    const sample = wind.sampleAt({ x: 100, y: 3000, z: -200 }); // high above the terrain and its effects
     const reused = { x: 0, y: 0, z: 0 };
     const returned = wind.sampleAt(sim.plane.pos, reused);
     wind.clearOverride();
@@ -234,7 +234,8 @@ test('service: override, clearOverride, sampleAt and the wind:changed event', as
   assert.deepEqual(seen.keys, ['clearOverride', 'forecast', 'level', 'override', 'report', 'roll', 'sampleAt']);
   assert.equal(seen.accepted, true);
   assert.deepEqual(seen.fixed, { speedKt: 12, fromDeg: 270, gustKt: 12, calm: false });
-  assert.ok(Math.abs(seen.sample.x - 12 / KT_PER_MS) < 1e-9 && Math.abs(seen.sample.z) < 1e-9 && seen.sample.y === 0);
+  assert.ok(Math.abs(seen.sample.x - 12 / KT_PER_MS) < 1e-6 && Math.abs(seen.sample.z) < 1e-6, JSON.stringify(seen.sample));
+  assert.ok(Math.abs(seen.sample.y) < 0.01, `vertical ${seen.sample.y} m/s`);
   assert.equal(seen.sameObject, true);
   assert.deepEqual(seen.cleared, seen.rolled);
   assert.ok(seen.rerolled.speedKt > 7 && seen.rerolled.speedKt <= 8, 'roll(rand) uses the given random source');
@@ -248,6 +249,58 @@ test('an override ends with the task that had it', async () => {
   await game.startTask('free', { seed: 3 });
   const report = await game.evaluate(() => window.SeaplaneSim.service('wind').report());
   assert.ok(report.speedKt <= 8, `back to the rolled wind: ${report.speedKt} kt`);
+});
+
+/** Page-side: surveys a 16 km square of the world in a steady 20 kt west wind. */
+function surveyTerrainEffects() {
+  const sim = window.SeaplaneSim;
+  const wind = sim.service('wind');
+  wind.override({ speedKt: 20, fromDeg: 270 });
+  const out = { x: 0, y: 0, z: 0 };
+  const speedKtAt = (x, y, z) => Math.hypot(wind.sampleAt({ x, y, z }, out).x, out.z) * 1.944;
+  const survey = { lee: null, open: null, strongestLift: 0, strongestSink: 0, verticalOnWater: 0 };
+  for (let x = -8000; x <= 8000; x += 400) {
+    for (let z = -8000; z <= 8000; z += 400) {
+      const ground = sim.world.heightAt(x, z);
+      if (ground < -2) {
+        const kt = speedKtAt(x, 2, z);
+        survey.verticalOnWater = Math.max(survey.verticalOnWater, Math.abs(out.y));
+        if (kt < 8 && !survey.lee) survey.lee = { x, z, kt, aloftKt: speedKtAt(x, 400, z) };
+        if (kt > 19.5 && !survey.open) survey.open = { x, z, kt };
+      }
+      const vertical = wind.sampleAt({ x, y: Math.max(0, ground) + 150, z }, out).y;
+      survey.strongestLift = Math.max(survey.strongestLift, vertical);
+      survey.strongestSink = Math.min(survey.strongestSink, vertical);
+    }
+  }
+  return survey;
+}
+
+test('terrain: calm water in the lee of land, full wind on open water, lift and sink around the ridges', async () => {
+  assert.equal(await game.evaluate(clickWindLevel, 'Challenging'), 'challenging');
+  await game.startTask('free', { seed: 1 });
+  const survey = await game.evaluate(surveyTerrainEffects);
+  assert.ok(survey.lee, 'there is sheltered water somewhere');
+  assert.ok(survey.open, 'and open water with the full wind');
+  assert.ok(survey.lee.aloftKt > 17, `400 m above the sheltered water the wind is back: ${survey.lee.aloftKt} kt`);
+  assert.ok(survey.strongestLift > 1 && survey.strongestLift < 5, `lift up to ${survey.strongestLift} m/s`);
+  assert.ok(survey.strongestSink < -1 && survey.strongestSink > -6, `sink down to ${survey.strongestSink} m/s`);
+  assert.ok(survey.verticalOnWater < 0.15, `next to no vertical wind at the water surface: ${survey.verticalOnWater} m/s`);
+
+  // the aircraft, sitting in that lee, feels what the survey found
+  const felt = await game.evaluate(lee => {
+    const sim = window.SeaplaneSim;
+    sim.debug.reset({ x: lee.x, z: lee.z, headingDeg: 270 });
+    sim.debug.advance(2);
+    return Math.hypot(sim.plane.wind.x, sim.plane.wind.z) * 1.944;
+  }, survey.lee);
+  assert.ok(Math.abs(felt - survey.lee.kt) < 2, `aircraft feels ${felt} kt, the survey said ${survey.lee.kt} kt`);
+
+  // Easy has the same shelter but milder lift and sink
+  assert.equal(await game.evaluate(clickWindLevel, 'Easy'), 'easy');
+  const easy = await game.evaluate(surveyTerrainEffects);
+  assert.ok(Math.abs(easy.lee.kt - survey.lee.kt) < 1e-6, 'shelter is the same in Easy');
+  assert.ok(Math.abs(easy.strongestLift - survey.strongestLift * 0.4) < 1e-6, `Easy lift ${easy.strongestLift} m/s`);
 });
 
 test('taking off into a 15 kt wind is clearly shorter than taking off downwind', async () => {

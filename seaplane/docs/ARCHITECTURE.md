@@ -337,7 +337,17 @@ sampleAt(pos, out)           -> air velocity in m/s at { x, y, z } now, written 
   to `sim.env`, so the game behaves exactly as without the feature.
 - `wind:changed` `{ level, reason: 'roll' | 'override', report, forecast }` is emitted when the
   level changes, conditions are rolled and an override is set or cleared (not for the slow drift).
-- The level tables (speed bands and their odds), gust and read-out constants are in
+- Terrain bends the wind (`terrain-model.js`): near the surface the wind drops in the lee of
+  land, by the shelter rule in `SHELTER_RULE` (look upwind at 60, 150, 350, 700 and 1200 m; terrain
+  height capped to 0..8 m over the distance; the largest ratio through smoothstep(0.002, 0.025)).
+  When the core offers `sim.world.shelterAt(x, z, windDirX, windDirZ)` the feature uses that
+  instead of its own copy of the rule. Windward slopes lift, lee slopes sink and are turbulent;
+  this is scaled by the wind speed and by the level (0.4 in Easy) and vanishes at the surface.
+- Cost: the aircraft's sampler looks at the terrain ten times a second (about ten height
+  samples) and blends in between; measured 0.8 microseconds per call in headless Chromium, i.e.
+  under 0.1 ms per simulated second. `sampleAt` looks at the terrain on every call (about
+  3 microseconds): fine for a windsock, not for hundreds of particles a frame.
+- The level tables (speed bands and their odds), gust, terrain and read-out constants are in
   `js/features/wind/config.js`.
 
 ## 5. Events

@@ -81,3 +81,38 @@ export const BRIEFING = {
   seconds: 5,
   strongFromKt: 17, // from this mean speed the message is shown as a caution
 };
+
+/* ---- terrain: shelter ----
+   The surface shelter rule, shared with the water rendering so that the calm patches seen
+   on the water are the ones the aircraft feels. Look upwind from a point at each of
+   distancesM; at every probe take the terrain height, counted from sea level and capped at
+   heightCapM, and divide it by the probe distance. The largest of these ratios, passed
+   through smoothstep(ratioOpen, ratioCalm), is the shelter factor: 0 open water, 1 full lee.
+   (sim.world.shelterAt, when the core provides it, follows the same rule and is used instead.) */
+export const SHELTER_RULE = Object.freeze({
+  distancesM: Object.freeze([60, 150, 350, 700, 1200]),
+  heightCapM: 8,
+  ratioOpen: 0.002,
+  ratioCalm: 0.025,
+});
+
+/* ---- terrain: what high ground does to the wind ---- */
+export const TERRAIN = {
+  shelterMaxReduction: 0.7, // in a full lee the wind at the surface drops by this fraction
+  shelterFullBelowM: 10, // shelter is complete up to this height above the surface
+  shelterGoneAboveM: 60, // and has faded out at this height
+  slopeProbesM: [150, 450], // the slope along the wind is measured over these distances either side
+  slopeLimit: 0.5, // slopes steeper than this (rise over run) count as this
+  liftPerSlope: 0.7, // vertical air speed per unit of slope, as a fraction of the wind speed
+  liftBuildUpM: 30, // no vertical wind at the surface; it builds up over this height above the ground
+  liftDecayM: 300, // and dies away with this scale height above the ground
+  leeTurbulenceFraction: 0.3, // gusts added in the lee of a steep ridge, as a fraction of the wind speed
+};
+
+/* ---- terrain: sampling budget for the aircraft's sampler ----
+   Looking at the terrain costs about ten height samples. The aircraft's sampler does it this
+   often and blends between two looks, instead of on each of the 120 steps a second. */
+export const TERRAIN_BUDGET = {
+  refreshS: 0.1, // a new look at the terrain this often (simulation time)
+  jumpM: 200, // a move this large between two looks (a reset) starts afresh instead of blending
+};
