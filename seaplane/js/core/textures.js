@@ -1,5 +1,5 @@
 'use strict';
-/* js/core/textures.js: Procedural tileable textures generated on the GPU, and the sky environment map. */
+/* js/core/textures.js: Procedural tileable textures generated on the GPU. */
 /* ---- procedural textures on the GPU (tileable) ---- */
 const GEN_LIB=`precision highp float; varying vec2 vUv;
 float h12(vec2 p){vec3 p3=fract(vec3(p.xyx)*.1031);p3+=dot(p3,p3.yzx+33.33);return fract((p3.x+p3.y)*p3.z);}
@@ -57,11 +57,3 @@ const TT={
     vec3 n=normalize(vec3((hl-hr)*16.0,1.0,(hd-hu)*16.0));gl_FragColor=vec4(n.x*0.5+0.5,n.z*0.5+0.5,n.y,1.0);}`)
 };
 U.tNoise.value=TT.noise;
-
-// environment map from the sky (paint, glass and aluminium reflect it)
-(function(){
-  const pm=new THREE.PMREMGenerator(renderer);const s2=new THREE.Scene();
-  s2.add(new THREE.Mesh(new THREE.SphereGeometry(100,32,16),makeSkyMaterial(false)));
-  const lower=new THREE.Mesh(new THREE.SphereGeometry(95,32,16,0,Math.PI*2,Math.PI*0.52,Math.PI*0.48),new THREE.MeshBasicMaterial({color:new THREE.Color(0.035,0.06,0.07),side:THREE.BackSide}));
-  s2.add(lower);scene.environment=pm.fromScene(s2,0.02,0.1,500).texture;pm.dispose();
-})();
