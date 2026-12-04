@@ -1,0 +1,12 @@
+{
+  "name": "catalyst-cellular-balance",
+  "private": true,
+  "description": "Catalyst: Cellular Balance. Test and tool scripts only; the game is a static site with no build step.",
+  "type": "module",
+  "scripts": {
+    "test": "npm run test:unit && npm run test:e2e",
+    "test:unit": "node --test \"tests/unit/**/*.test.js\"",
+    "test:e2e": "node --test --test-concurrency=1 \"tests/e2e/**/*.test.js\"",
+    "shot": "node tools/shot.mjs"
+  }
+}
