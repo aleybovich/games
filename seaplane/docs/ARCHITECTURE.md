@@ -5,7 +5,7 @@ building and the rules; this file says how the code is laid out and what the pub
 If the code and this file disagree, that is a bug: fix one of them in the same change.
 
 Contents: 1 file map, 2 load order, 3 conventions and units, 4 the public API (4.12: the wind service, 4.13: the aircraft service,
-4.14: the flight log),
+4.14: the flight log, 4.15: the missions),
 5 events, 6 HUD and menu, 7 adding a feature, 8 tests, 9 offline, 10 gotchas.
 
 ## 1. File map
@@ -28,7 +28,7 @@ seaplane/
     menu.js camera.js hud.js nav-map.js main.js pwa.js
   js/features/index.js     loads every feature (ES module)
   js/features/loader.js    installs features, isolating failures (pure)
-  js/features/<name>/index.js   wind, aircraft, flightlog (done); atmosphere, career, missions, wildlife (stubs)
+  js/features/<name>/index.js   wind, aircraft, flightlog, missions (done); atmosphere, career, wildlife (stubs)
   sw.js                    service worker; VERSION and CORE are generated
   tools/gen-precache.mjs   regenerates the offline lists in seaplane/sw.js and ../sw.js
   tools/calibrate-takeoff.mjs   measures take-off runs in the physics, compares the aircraft estimate
@@ -214,7 +214,10 @@ Task context `ctx` (unchanged from the original game, plus `ctx.world` additions
 `ctx.world` (same object as `sim.world`), `ctx.objective(title, text, progress)`,
 `ctx.target(pos | null)`, `ctx.action(label, fn)`, `ctx.toast(text)`, `ctx.autopilot(fn | null)`,
 `ctx.coach(cmd | null)`, `ctx.placeAirborne(pos, headingRad, airspeed)`,
-`ctx.complete(text, stats)`, `ctx.fail(text)`.
+`ctx.setThrottle(0..1)` (moves the power lever, e.g. to cruise power after `placeAirborne`; the
+pilot can move it again at once), `ctx.complete(text, stats)`, `ctx.fail(text, stats, headline)`
+(`stats` as for `complete`; `headline` replaces the result title "Crashed" for a failure that is
+not a crash, e.g. "Search called off"; both optional).
 
 ### 4.7 World: `sim.world`
 
@@ -539,6 +542,44 @@ The Logbook tab (menu section `logbook`) shows the totals and the newest 60 entr
 any type shows its title, time and detail. `flightlog:entry` (the entry) is emitted for every
 new entry.
 
+### 4.15 Missions: `js/features/missions/`
+
+Four more tasks (PLAN 1.5), registered with `sim.registerTask` by a thin `index.js`. Each mission
+has its own folder: pure `*-model.js` files (terrain questions asked of a height function, scores;
+unit-tested with made-up terrain in `tests/unit/helpers/fake-terrain.js` and with the real terrain),
+`*-view.js` files (markers, map layer, HUD widgets) and a `*-task.js` that wires them to the task
+runner. `shared/` holds what they share: geometry, terrain probes, place names, formats, landings,
+personal bests, the engine helper, a world marker and map-drawing helpers. Every tunable is in
+`config.js`. A mission keeps its state in one object created in `start(ctx)` and dropped in
+`end(ctx)`; its world objects go through `sim.world.track()`, and its map layer, HUD widget and
+event listeners are removed in `end`, however the task ends.
+
+- **Landings.** With the flight log a mission scores a landing by its grade (`landing:graded`);
+  without it, by the touchdown's sink rate (`shared/landing-model.js`), so it works either way.
+- **Personal bests** are saved under store key `missions` as `{ v: 1, best: { <mission id>: number } }`;
+  damaged or missing data reads as no bests.
+- `mission:planned` `{ id, ... }` is emitted at the end of `start(ctx)` with the layout the mission
+  chose (JSON-safe). Tests use it to fly the mission; another feature could use it to log or show it.
+- Difficulty (PLAN rule 11): the missions fly in whatever Wind, Waves and Fuel & weight the player
+  chose and never set those. Only the mission's own challenge is imposed.
+
+**Scenic flight** (`scenic`, Easy). Three or four sights are found in the terrain 1.4 to 3.8 km from
+home (`sights-model.js`: a summit of 140 to 520 m, a fjord 110 to 600 m wide between walls, a small
+island, a sea cliff rising 150 m behind the shore; at least 900 m apart, named, ordered into one
+sweep round home; a wider search and then plain viewpoints if the terrain offers too few). A sight
+counts as shown when the aircraft passes within 520 m of it and no more than 280 m above it, in any
+order. Then land near the yellow buoy at home and stop within 450 m of it. A floating marker hangs
+over every sight still to be shown (the next one bright) and the nav map numbers them.
+Passenger comfort (`comfort-model.js`) starts at 100 and only loses points beyond what a passenger
+tolerates: load factor beyond 1 +- 0.3 g (smoothed over 0.3 s, so a single bump of turbulence is
+not a pull-up), bank beyond 30 degrees, climb beyond 1500 or sink beyond 1100 ft/min, roll rates
+beyond 24 and pitch rates beyond 9 degrees per second (abrupt inputs), stall warnings, and every
+landing graded below 88. Gentle flying keeps all 100. The left HUD slot shows the score with the
+passenger's mood, or a hint ("Shallower turns") while points are going. At 0 the mission fails
+("Passenger airsick"). The result lists the score, the mood, the three costliest causes, the
+landing and the flight time; the best score is kept. With the `atmosphere` service the flight is
+flown at golden hour (`override({ time: 19.25 })`, cleared at the end); without it nothing changes.
+
 ## 5. Events
 
 | Event | Payload | When |
@@ -566,7 +607,7 @@ immediately before the `crash`.
 
 Events of the features so far: `wind:changed` (4.12), `aircraft:engine`, `aircraft:fuel-low`,
 `aircraft:loaded`, `aircraft:unloaded`, `aircraft:refuelled` (4.13), `landing:graded`,
-`flightlog:entry` (4.14).
+`flightlog:entry` (4.14), `mission:planned` (4.15).
 
 Features emit their own namespaced events (`landing:graded`, `cabin:discovered`,
 `wind:changed`, ...; PLAN 4.2).

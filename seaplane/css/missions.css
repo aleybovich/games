@@ -1,1 +1,12 @@
 /* Styles for the missions feature (js/features/missions/). Reuse the variables and classes of base.css. */
+
+/* Scenic flight: the passenger-comfort box in the left HUD slot (js/features/missions/scenic/comfort-view.js) */
+.mis-comfort{border-left-width:3px;max-width:196px}
+.mis-comfort .sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px}
+.mis-comfort-good{border-left-color:var(--good)}
+.mis-comfort-good .val{color:var(--good)}
+.mis-comfort-caution{border-left-color:var(--caution)}
+.mis-comfort-caution .val{color:var(--caution)}
+.mis-comfort-warn{border-color:var(--warn)}
+.mis-comfort-warn .val{color:var(--warn)}
+.mis-comfort-hint .sub{color:var(--caution)}

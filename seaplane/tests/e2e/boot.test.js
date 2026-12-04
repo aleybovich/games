@@ -56,15 +56,17 @@ test('window.SeaplaneSim exposes the documented API', async () => {
   }
 });
 
-test('the seven built-in missions are listed in their original order', async () => {
+test('the seven built-in missions come first, in their original order, then the feature missions', async () => {
   const listed = await game.evaluate(() => ({
     api: window.SeaplaneSim.tasks.map(task => task.id),
     cards: [...document.querySelectorAll('#missions .mis .h span')].map(el => el.textContent),
   }));
-  assert.deepEqual(listed.api, ['free', 'school', 'first', 'rings', 'cargo', 'fire', 'precision']);
-  assert.deepEqual(listed.cards, [
+  assert.deepEqual(listed.api.slice(0, 7), ['free', 'school', 'first', 'rings', 'cargo', 'fire', 'precision']);
+  assert.deepEqual(listed.cards.slice(0, 7), [
     'Free flight', 'Landing school', 'First solo', 'Ridge run', 'Supply run', 'Water bomber', 'Spot landing',
   ]);
+  assert.ok(listed.api.includes('scenic'), 'the missions feature adds its own');
+  assert.equal(listed.cards.length, listed.api.length, 'one card per task');
 });
 
 test('every feature stub was loaded and installed', async () => {
@@ -75,12 +77,15 @@ test('every feature stub was loaded and installed', async () => {
 });
 
 test('registering a task after the menu has rendered adds its card', async () => {
-  const cards = await game.evaluate(() => {
+  const { cards, tasks } = await game.evaluate(() => {
     window.SeaplaneSim.registerTask({ id: 'late-task', title: 'Late task', tag: 'Test', brief: 'Registered after boot.' });
-    return [...document.querySelectorAll('#missions .mis .h span')].map(el => el.textContent);
+    return {
+      cards: [...document.querySelectorAll('#missions .mis .h span')].map(el => el.textContent),
+      tasks: window.SeaplaneSim.tasks.length,
+    };
   });
   assert.equal(cards[cards.length - 1], 'Late task');
-  assert.equal(cards.length, 8);
+  assert.equal(cards.length, tasks);
 });
 
 test('no errors were logged', () => game.assertNoErrors());

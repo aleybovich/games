@@ -1,8 +1,9 @@
-// Extra missions (PLAN 1.5): sightseeing, search and rescue, engine failure, short lake.
-// Stub: loads and does nothing yet. Keep this file to wiring only; put logic in
-// *-model.js (pure, unit-tested) and THREE / DOM / audio in *-view.js.
+// Extra missions (PLAN 1.5): scenic flight, search and rescue, dead stick, short lake.
+// Wiring only: every mission lives in its own folder (<mission>-task.js wires its pure
+// *-model.js files and its *-view.js files to the task runner); shared/ has what they share.
+import { createScenicTask } from './scenic/scenic-task.js';
 
 /** Called once by js/features/index.js with the public API (docs/ARCHITECTURE.md). */
 export function install(sim) {
-  void sim;
+  sim.registerTask(createScenicTask(sim));
 }
