@@ -19,6 +19,7 @@ test('a described cabin is a copy of the record with its name and discovery', ()
   assert.equal(described.berthX, CABIN.berthX);
   assert.notEqual(described, CABIN, 'a copy');
   assert.equal(CABIN.name, undefined, 'the record is untouched');
+  assert.equal(describeCabin(CABIN, { discovered: false, tier: 1 }).discovered, false, 'a site saved but not found');
   const unknown = describeCabin(CABIN, undefined);
   assert.equal(unknown.discovered, false);
   assert.equal(unknown.discoveredAt, null);

@@ -4,16 +4,19 @@ import { cabinName } from './names-model.js';
 const COMPASS_POINTS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 const DEGREES_PER_POINT = 360 / COMPASS_POINTS.length;
 const METRES_PER_KM = 1000;
+/** Closer to home than this reads "at home". */
+const AT_HOME_M = 50;
 
 /**
- * A copy of a cabin record with what the career knows about it: name, discovered, discoveredAt
- * (ms since 1970, or null), and distanceM when a distance is given.
+ * A copy of a cabin record with what the career knows about it (site: its saved site, if any): name,
+ * discovered, discoveredAt (ms since 1970, or null), and distanceM when a distance is given.
  */
 export function describeCabin(record, site, distanceM) {
+  const discovered = !!site && site.discovered === true;
   const described = Object.assign({}, record, {
     name: cabinName(record),
-    discovered: !!site,
-    discoveredAt: site ? site.discoveredAt : null,
+    discovered,
+    discoveredAt: discovered ? site.discoveredAt : null,
   });
   if (Number.isFinite(distanceM)) described.distanceM = distanceM;
   return described;
@@ -51,7 +54,7 @@ export function ordinal(n) {
 /** "2.4 km NE of home", or "at home" when it is closer than 50 m. */
 export function whereFromHome(record, home) {
   const distanceM = Math.hypot(record.x - home.x, record.z - home.z);
-  if (distanceM < 50) return 'at home';
+  if (distanceM < AT_HOME_M) return 'at home';
   const km = (distanceM / METRES_PER_KM).toFixed(1);
   return km + ' km ' + compassPoint(home.x, home.z, record.x, record.z) + ' of home';
 }
