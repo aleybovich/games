@@ -81,6 +81,12 @@
       }, (opts.seconds || BANNER_SECONDS) * 1000);
     }
 
+    // a tap or click anywhere on the banner (its × included) closes it early
+    function closeBannerOnTap() {
+      banner(null);
+    }
+    dom.banner.addEventListener('click', closeBannerOnTap);
+
     /* ---- action button: one big button, shared by the current task and by features ---- */
     // Each owner has at most one action; the most recently set one is on the button.
     let actions = []; // { owner, label, fn }

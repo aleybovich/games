@@ -83,6 +83,26 @@ function sampleWind(out){
   return out;
 }
 
+// Wind on an aircraft that sits on the water. The flight aerodynamics are tuned for flying speeds and give next to
+// nothing at taxi speeds, so two effects of the wind are added here:
+//   dragAreaM2   the wind's push on floats, struts, fuselage and the idling propeller disc, as a drag area in m^2:
+//                at idle the aircraft sails downwind once the wind passes about 12 kt
+//   weathervane  yaw acceleration in rad/s^2 per (m/s)^2 of wind across the nose: the fin swings the tail downwind,
+//                and at idle the water rudder alone cannot hold a heading across a strong wind
+const WATER_WIND={dragAreaM2:8,weathervane:0.003};
+// Adds the wind's push to the force F and returns the yaw acceleration (rad/s^2, positive = nose left) that turns
+// the nose into the wind. wet: 0..1, the share of the float points in the water. Both effects are products of the
+// wind vector, so they are exactly zero in still air.
+function waterWindage(wet){
+  const wx=st.wind.x,wz=st.wind.z;
+  const speed=Math.hypot(wx,wz);
+  const push=0.5*PHY.rho*WATER_WIND.dragAreaM2*speed*wet;
+  F.x+=push*wx;
+  F.z+=push*wz;
+  const towardRight=wx*_r.x+wz*_r.z; // wind component blowing toward the aircraft's right: it comes from the left
+  return WATER_WIND.weathervane*speed*towardRight*wet;
+}
+
 function physicsStep(dt){
   st.time+=dt;
   if(st.crashed){st.vel.multiplyScalar(Math.exp(-2*dt));st.w.multiplyScalar(Math.exp(-3*dt));st.pos.addScaledVector(st.vel,dt);
@@ -164,6 +184,7 @@ function physicsStep(dt){
     const g=terrainHeight(_pw.x,_pw.z);if(g>_pw.y){crash(hp.n==='wingtip'?'Wingtip hit the terrain':'Collided with terrain');return;}
     const h=waveHeight(_pw.x,_pw.z,t);if(h>_pw.y+0.05&&Vg>6){crash(hp.n==='wingtip'?'Wingtip caught the water':hp.n==='propeller'?'Propeller struck the water':'Nosed into the water');return;}}
 
+  const windYaw=wetPts>0?waterWindage(wetPts/FLOAT_PTS.length):0;
   const wasAir=!st.onWater;
   st.onWater=wetPts>0;
   if(st.onWater){st.waterT+=dt;st.airT=0;}else{st.airT+=dt;st.waterT=0;}
@@ -210,6 +231,7 @@ function physicsStep(dt){
 
   let dpy=-yc*1.5*effT-3.6*beta*eff-2.6*w.y*effD;
   if(st.onWater){const steer=clamp(ctrl.yaw+ctrl.roll*0.9,-1,1);const gsp=Math.hypot(st.vel.x,st.vel.z);dpy+=-steer*0.95*Math.min(1,0.25+gsp/6)*(gsp<20?1:0.4);}
+  dpy+=windYaw;
   // torques from water / ground
   _tmp.copy(T).applyQuaternion(_qi);
   dpx+=_tmp.x/PHY.I.x;dpy+=_tmp.y/PHY.I.y;dpz+=_tmp.z/PHY.I.z;

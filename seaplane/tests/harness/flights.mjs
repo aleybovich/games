@@ -37,6 +37,63 @@ export function flyTakeoff(maxSeconds = 90) {
   };
 }
 
+/**
+ * Flies a straight-in approach and landing on `headingDeg` from 900 m out and 40 m up
+ * (flaps 30, flare at 6 m, idle on the water), then lets the aircraft run out.
+ * technique: 'straight' ignores any crosswind; 'wing-low' holds the ground track with bank
+ * and the nose along the track with rudder, as a pilot does in a crosswind.
+ * Returns { touchdown, rollOutM, crashed, crashReason, state }; touchdown is null when the
+ * aircraft never reached the water in 70 s, rollOutM is the distance from touchdown to
+ * walking pace (null when it never slowed down).
+ */
+export function flyLanding([headingDeg, technique]) {
+  const sim = window.SeaplaneSim;
+  const D2R = Math.PI / 180;
+  const START_BACK_M = 900;
+  const START_HEIGHT_M = 40;
+  const APPROACH_MS = 36;
+  const FLARE_HEIGHT_M = 6;
+  const SLOW_MS = 3;
+  const clamp = (value, limit) => Math.max(-limit, Math.min(limit, value));
+  const offBy = (deg, wanted) => ((deg - wanted + 540) % 360) - 180;
+  const headingRad = headingDeg * D2R;
+  sim.debug.reset({
+    x: -Math.sin(headingRad) * START_BACK_M, z: Math.cos(headingRad) * START_BACK_M, headingDeg, y: START_HEIGHT_M, speed: APPROACH_MS,
+  });
+  let touchdown = null;
+  const stopListening = sim.on('touchdown', event => {
+    touchdown = touchdown || { ...event, heading: sim.plane.heading };
+  });
+  sim.debug.setPilot((dt, plane) => {
+    const height = plane.pos.y - 2.2;
+    const headingOff = offBy(plane.heading, headingDeg);
+    if (plane.onWater) return { pitch: 0.1, roll: 0, yaw: clamp(-headingOff * 0.1, 1), throttle: 0, flaps: 2 };
+    const attitude = (height < FLARE_HEIGHT_M ? 5 : 1) * D2R;
+    const command = { pitch: clamp((attitude - plane.pitch) * 3, 0.5), roll: 0, yaw: 0, throttle: height < FLARE_HEIGHT_M ? 0 : 0.22, flaps: 2 };
+    if (technique === 'wing-low') {
+      const trackOff = offBy(Math.atan2(plane.vel.x, -plane.vel.z) / D2R, headingDeg);
+      command.roll = clamp(-trackOff * 0.06, 0.35);
+      command.yaw = clamp(-headingOff * 0.2, 1);
+    }
+    return command;
+  });
+  let stoppedAt = null;
+  for (let t = 0; t < 70 && sim.mode() === 'fly'; t += 0.25) {
+    sim.debug.advance(0.25);
+    if (touchdown && !stoppedAt && sim.plane.groundSpeed < SLOW_MS) stoppedAt = { x: sim.plane.pos.x, z: sim.plane.pos.z };
+  }
+  stopListening();
+  sim.debug.setPilot(null);
+  const state = sim.debug.snapshot();
+  return {
+    touchdown,
+    rollOutM: touchdown && stoppedAt ? Math.hypot(stoppedAt.x - touchdown.x, stoppedAt.z - touchdown.z) : null,
+    crashed: state.crashed,
+    crashReason: state.crashReason,
+    state,
+  };
+}
+
 /** Puts every environment and aircraft value back to its default (still air, 1900 kg, engine running). */
 export function restoreDefaults() {
   const sim = window.SeaplaneSim;

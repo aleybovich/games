@@ -54,12 +54,17 @@ canvas#gl{position:fixed;inset:0;width:100%;height:100%;display:block}
 .inst.sm .sub{font-size:12px}
 /* short-lived message in the middle of the view (sim.ui.banner) */
 .banner{z-index:4;position:absolute;left:50%;top:max(31%,126px);transform:translateX(-50%);text-align:center;max-width:min(520px,70vw);background:var(--glass-strong);border:1px solid var(--line);border-left:3px solid var(--ink);border-radius:6px;padding:7px 16px 8px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+/* the banner can be closed: a tap anywhere on it dismisses it (the × is the visible hint) */
+.banner{pointer-events:auto;cursor:pointer;padding-right:34px;padding-left:34px;touch-action:manipulation}
+.banner-x{position:absolute;top:3px;right:3px;width:28px;height:28px;padding:0;display:grid;place-items:center;border:0;border-radius:5px;background:transparent;color:var(--ink-dim);font:400 22px/1 var(--f-text);cursor:pointer}
+.banner-x:hover,.banner-x:focus-visible{color:var(--ink);background:rgba(255,255,255,.08)}
+.banner-x:focus-visible{outline:2px solid var(--sel);outline-offset:1px}
 .banner .t{font:700 24px/1.05 var(--f-num);letter-spacing:.08em;text-transform:uppercase}
 .banner .s{font:500 14px/1.3 var(--f-text);color:var(--ink-dim);margin-top:3px}
 .banner.good{border-left-color:var(--good)}.banner.good .t{color:var(--good)}
 .banner.warn{border-left-color:var(--caution)}.banner.warn .t{color:var(--caution)}
 .banner.bad{border-left-color:var(--warn)}.banner.bad .t{color:var(--warn)}
-.warn{z-index:4;position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);font:700 28px/1 var(--f-num);letter-spacing:.2em;color:var(--caution);text-shadow:0 0 12px rgba(0,0,0,.6);padding:4px 14px;border:2px solid currentColor;border-radius:4px;background:rgba(0,0,0,.28)}
+.warn:not(.banner){z-index:4;position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);font:700 28px/1 var(--f-num);letter-spacing:.2em;color:var(--caution);text-shadow:0 0 12px rgba(0,0,0,.6);padding:4px 14px;border:2px solid currentColor;border-radius:4px;background:rgba(0,0,0,.28)}
 .warn.red{color:var(--warn)}
 .toast{z-index:4;position:absolute;left:50%;bottom:calc(24% + env(safe-area-inset-bottom,0px));transform:translateX(-50%);font:600 18px/1.2 var(--f-num);letter-spacing:.06em;background:var(--glass-strong);border:1px solid var(--line);border-radius:6px;padding:6px 14px;opacity:0;transition:opacity .35s;white-space:nowrap}
 .toast.on{opacity:1}
