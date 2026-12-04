@@ -1,21 +1,22 @@
 // Take-off performance: estimated run, headwind component, water available ahead and the
-// margin between the two. Pure: no DOM, no THREE, no sim. The terrain is passed in as a function.
+// margin between them. Pure: no DOM, no THREE, no sim. The terrain is passed in as a function.
 //
 // The run estimate is a small physical model fitted to runs measured in the real flight physics
-// (tools/calibrate-takeoff.mjs prints the comparison; mean error about 5%, see docs/ARCHITECTURE.md):
-//   - the lift-off speed grows with the square root of the mass, so the distance to reach it
-//     grows with the mass (v squared) ...
-//   - ... and the mean acceleration is (thrust - drag) / mass, with a drag that also grows with
-//     the mass (the floats sit deeper), which makes heavy take-offs disproportionately long;
-//   - a headwind lowers the ground speed needed at lift-off.
+// (tools/calibrate-takeoff.mjs measures them and prints the comparison; see config.js):
+//   - the run grows a little faster than the mass (the lift-off speed grows with its square root) ...
+//   - ... and with the thrust margin: (thrust limit - mass) shrinks as the floats sit deeper and
+//     the drag grows, which makes heavy take-offs disproportionately long;
+//   - a headwind lowers the ground speed needed at lift-off, a tailwind raises it.
 import {
   LIFTOFF_AIRSPEED_MS,
   MIN_WATER_DEPTH_M,
   TAKEOFF_MARGIN_MARGINAL,
   TAKEOFF_MARGIN_OK,
   TAKEOFF_REF_MASS_KG,
+  TAKEOFF_HEADWIND_EXPONENT,
+  TAKEOFF_MASS_EXPONENT,
   TAKEOFF_REF_RUN_M,
-  TAKEOFF_WIND_EXPONENT,
+  TAKEOFF_TAILWIND_EXPONENT,
   TAKEOFF_WIND_FACTOR_MAX,
   TAKEOFF_WIND_FACTOR_MIN,
   THRUST_LIMIT_MASS_KG,
@@ -46,7 +47,7 @@ export function stillAirRunM(massKg, flapNotch, powerScale) {
   if (!(thrustMarginKg > 0)) return Infinity; // also catches NaN and a stopped engine
   const massRatio = massKg / TAKEOFF_REF_MASS_KG;
   const refMarginKg = THRUST_LIMIT_MASS_KG - TAKEOFF_REF_MASS_KG;
-  return TAKEOFF_REF_RUN_M[flapIndex(flapNotch)] * massRatio * massRatio * (refMarginKg / thrustMarginKg);
+  return TAKEOFF_REF_RUN_M[flapIndex(flapNotch)] * Math.pow(massRatio, TAKEOFF_MASS_EXPONENT) * (refMarginKg / thrustMarginKg);
 }
 
 /** Factor a headwind (m/s, negative = tailwind) applies to the still-air run. */
@@ -54,7 +55,8 @@ export function windRunFactor(headwindMs, liftoffMs) {
   const wind = Number.isFinite(headwindMs) ? headwindMs : 0;
   const groundSpeedShare = 1 - wind / liftoffMs;
   if (groundSpeedShare <= 0) return TAKEOFF_WIND_FACTOR_MIN;
-  const factor = Math.pow(groundSpeedShare, TAKEOFF_WIND_EXPONENT);
+  const exponent = wind >= 0 ? TAKEOFF_HEADWIND_EXPONENT : TAKEOFF_TAILWIND_EXPONENT;
+  const factor = Math.pow(groundSpeedShare, exponent);
   return Math.min(TAKEOFF_WIND_FACTOR_MAX, Math.max(TAKEOFF_WIND_FACTOR_MIN, factor));
 }
 
