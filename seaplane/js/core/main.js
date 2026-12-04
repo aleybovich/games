@@ -103,6 +103,15 @@ function applyEnv(dt){
   updateEnvMap(dt);
 }
 
+// The water mesh is centred on the aircraft and moves with it continuously. Its vertices grow farther apart away from
+// the centre, so snapping it to a grid (as it once did, every 40 m) re-sampled the swell at new points and made the
+// waves in the distance jump by up to half a metre each time; gliding with the aircraft changes them by millimetres
+// per frame. The shading is computed from world positions, so the pattern on the water stays put either way.
+function followWithWater(pos){
+  water.position.set(pos.x,0,pos.z);
+  seaFloor.position.x=pos.x;seaFloor.position.z=pos.z;
+}
+
 // The aircraft's soft shadow on open water: cast along the direct light, fainter with height and with a weaker sun.
 const BLOB_SHADOW={opacity:0.55,maxHeightM:140,minLightElevation:0.15,minDirectShare:0.01};
 function updateBlobShadow(){
@@ -133,7 +142,7 @@ function renderFrame(dt){
   // world following
   if((chunkTick++%8)===0)updateChunks(st.pos);
   if(HM.dirty){HM.t+=dt;if(HM.t>0.25){HM.tex.needsUpdate=true;HM.dirty=false;HM.t=0;}}
-  water.position.set(Math.round(pose.pos.x/40)*40,0,Math.round(pose.pos.z/40)*40);seaFloor.position.x=pose.pos.x;seaFloor.position.z=pose.pos.z;
+  followWithWater(pose.pos);
   applyEnv(dt);U.uTime.value+=dt;
   for(const b of bobbers){const h=waveHeight(b.position.x,b.position.z,pose.time);b.position.y=h-0.1;b.rotation.x=Math.sin(pose.time*1.3+b.position.x)*0.08;b.rotation.z=Math.cos(pose.time*1.1+b.position.z)*0.08;}
   for(const f of fires){if(f.strength>0.01&&Math.random()<f.strength*1.4){const r=()=>(Math.random()-0.5)*30;
