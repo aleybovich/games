@@ -305,8 +305,6 @@ export const WAKE_LOOK = {
   centreShare: 0.3,
   /** The propeller wash right behind the stern settles over this many seconds. */
   washS: 6,
-  /** Depth offset against the water surface (negative: drawn in front). */
-  polygonOffset: -2,
   /** The stern shows full foam from this multiple of WAKE.minSpeedMps. */
   fullAtSpeedShare: 2.5,
 };
@@ -314,6 +312,9 @@ export const WAKE_LOOK = {
 export const SWELL_CREST_M = 0.62;
 /** Whales farther than this are not drawn. */
 export const WHALE_DRAW_RADIUS_M = 2800;
+
+/** Navigation lights: colours (linear), glow size, and how bright they are in full daylight (1 at night). */
+export const NAV_LIGHTS = { redHex: 0xff2a1a, greenHex: 0x2aff5a, whiteHex: 0xfff4e0, sizeM: 2.4, dayOpacity: 0.35 };
 
 /* ---------------------------------- sound ------------------------------- */
 

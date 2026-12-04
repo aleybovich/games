@@ -1,5 +1,5 @@
 // The living world in the running game: traffic around the aircraft, gone behind it, under the
-// caps on a long flight, never on land or in the take-off lane, the setting, and the map layer.
+// caps on a long flight, never on land or in the take-off lane, ferries, the setting, the map layer.
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { launchGame } from '../harness/game.mjs';
@@ -15,11 +15,12 @@ after(() => game && game.close());
 function census() {
   const sim = window.SeaplaneSim;
   const service = sim.service('wildlife');
-  const named = prefix => sim.world.scene.children.filter(child => child.name === prefix).length;
+  const named = name => sim.world.scene.children.filter(child => child.name === name).length;
   return {
     counts: service.counts(),
     vessels: service.vessels(),
     boatMeshes: named('wildlife:boat'),
+    ferryModels: named('wildlife:ferry'),
     wakeMeshes: named('wildlife:wake'),
     home: sim.world.home,
   };
@@ -93,6 +94,7 @@ test('on a long flight things come and go, and the caps always hold', async () =
   const end = await game.evaluate(census);
   assert.equal(end.vessels.some(vessel => startIds.has(vessel.id)), false, 'the home traffic is gone');
   assert.equal(end.boatMeshes, end.counts.boats, 'models follow');
+  assert.equal(end.ferryModels, end.counts.ferries);
   assert.ok(track.some(counts => counts.boats + counts.whales + counts.flocks > 0), 'something along the way');
   game.assertNoErrors();
 });
@@ -105,7 +107,7 @@ test('Off removes everything at once; On brings it back', async () => {
   assert.equal(await game.evaluate(chooseSetting, 'Off'), 'off');
   const off = await game.evaluate(census);
   assert.deepEqual(off.counts, { boats: 0, ferries: 0, whales: 0, flocks: 0, birds: 0 });
-  assert.equal(off.boatMeshes + off.wakeMeshes, 0, 'no models left in the scene');
+  assert.equal(off.boatMeshes + off.ferryModels + off.wakeMeshes, 0, 'no models left in the scene');
   await game.advance(10);
   assert.equal((await game.evaluate(census)).counts.boats, 0, 'nothing comes back while off');
   const spawned = await game.evaluate(() => window.SeaplaneSim.service('wildlife').spawn('boat', { x: 0, z: -300 }));
@@ -116,12 +118,37 @@ test('Off removes everything at once; On brings it back', async () => {
   game.assertNoErrors();
 });
 
+test('a ferry crosses on its route with its model, wake and lights', async () => {
+  const seen = await game.evaluate(() => {
+    const sim = window.SeaplaneSim;
+    sim.debug.reset({ x: 0, z: 0, headingDeg: 0 });
+    const service = sim.service('wildlife');
+    const id = service.spawn('ferry', { x: -1500, z: 1500, to: { x: 1500, z: 1500 } });
+    const start = service.vessels().find(vessel => vessel.id === id);
+    sim.debug.advance(20);
+    const later = service.vessels().find(vessel => vessel.id === id);
+    const group = sim.world.scene.children.find(child => child.name === 'wildlife:ferry');
+    const sprites = group ? group.children.filter(child => child.isSprite).length : 0;
+    service.remove(id);
+    return { start, later, hasModel: !!group, sprites, gone: !sim.world.scene.children.includes(group) };
+  });
+  assert.equal(seen.start.kind, 'ferry');
+  assert.ok(Math.abs(seen.start.headingDeg - 90) < 1, 'heading east');
+  assert.ok(seen.later.x > seen.start.x + 60, 'under way');
+  assert.ok(Math.abs(seen.later.z - 1500) < 0.5, 'on its line');
+  assert.equal(seen.hasModel, true);
+  assert.equal(seen.sprites, 5, 'side lights, masthead and both end lights');
+  assert.equal(seen.gone, true, 'removed with the ferry');
+  game.assertNoErrors();
+});
+
 test('vessels are drawn on the nav map without errors', async () => {
   const drawn = await game.evaluate(async () => {
     /* global MAP, setMap, drawMap */
     const sim = window.SeaplaneSim;
     setMap(true);
     sim.service('wildlife').spawn('boat', { x: 150, z: -200 });
+    sim.service('wildlife').spawn('ferry', { x: -400, z: -600, to: { x: 400, z: -600 } });
     await sim.debug.renderFrames(2);
     drawMap();
     return MAP.on;

@@ -419,7 +419,7 @@ sampleAt(pos, out)           -> air velocity in m/s at { x, y, z } now, written 
 ### 4.13 Living world: `sim.service('wildlife')`
 
 Provided by `js/features/wildlife/` (may be `null` if that feature failed to load). Fishing boats
-with wakes, around the aircraft.
+and ferries with wakes, around the aircraft.
 
 ```
 enabled()                    -> true while the setting Traffic & wildlife is On (store key `set.wildlife`)
@@ -451,7 +451,11 @@ remove(id)  clearSpawned()   take hand-placed things away again
   and stay until removed or the setting goes Off.
 - Views: one THREE mesh per vessel (one shared geometry per variant, one draw call), named
   `wildlife:<kind>` in the scene; wakes are ribbons through the points the stern left behind
-  (`wake-model.js`), following `waveAt` near the aircraft. The nav map shows boats as dots.
+  (`wake-model.js`), following `waveAt` near the aircraft. A ferry is a double-ended car ferry
+  that shuttles between two shore points across open water (a straight line with water 10 m deep
+  60 m to either side, at least 1.2 km long), waits 30 s at each end and carries navigation lights
+  that brighten as `sim.env.sky.daylight` falls. The nav map shows boats as dots, ferries as
+  short bars and their crossings as dashed lines.
 - Constants (radii, caps, densities, sizes, speeds) are in `js/features/wildlife/config.js`.
 
 ## 5. Events

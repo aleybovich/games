@@ -8,6 +8,8 @@ import {
 import { MANUAL_KINDS, manualSpec } from './manual-model.js';
 import { countEntities, describeKind, nearestOfKind } from './query-model.js';
 import { createBoatViews } from './boat-view.js';
+import { createFerryViews } from './ferry-view.js';
+import { createNavLightMaterials } from './lights-view.js';
 import { createWakeViews } from './wake-view.js';
 import { createMapLayer } from './map-view.js';
 
@@ -22,8 +24,10 @@ function graphicsQuality(sim) {
 export function install(sim) {
   const quality = graphicsQuality(sim);
   const world = createLivingWorld({ heightAt: sim.world.heightAt, quality, home: sim.world.home });
+  const lights = createNavLightMaterials();
   const views = {
     boat: createBoatViews({ world: sim.world, quality }),
+    ferry: createFerryViews({ world: sim.world, quality, lights }),
   };
   const wakes = createWakeViews({ world: sim.world, env: sim.env, capacity: world.caps.wakeSamples });
   const aircraft = { x: 0, y: 0, z: 0 };
@@ -76,7 +80,9 @@ export function install(sim) {
     readAircraft();
     updateWorld(world, dt, aircraft);
     views.boat.update();
-    wakes.update(world.clockS);
+    views.ferry.update();
+    wakes.update(world.clockS, aircraft.x, aircraft.z);
+    lights.update(sim.env.sky.daylight);
   }
 
   function onReset(event) {

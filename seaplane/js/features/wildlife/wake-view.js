@@ -69,12 +69,9 @@ export function createWakeViews(options) {
     depthWrite: false,
     toneMapped: false,
     fog: true,
-    polygonOffset: true,
-    polygonOffsetFactor: WAKE_LOOK.polygonOffset,
-    polygonOffsetUnits: WAKE_LOOK.polygonOffset,
   });
   const shown = new Map();
-  const frame = { clockS: 0, farY: 0 };
+  const frame = { clockS: 0, farY: 0, crestM: 0, centerX: 0, centerZ: 0 };
 
   function add(vessel) {
     const ribbon = createRibbon(rows, material, foam);
@@ -90,8 +87,16 @@ export function createWakeViews(options) {
     shown.delete(vessel);
   }
 
-  function surfaceY(x, z, followSwell) {
-    return followSwell ? world.waveAt(x, z) + WAKE_LIFT_M : frame.farY;
+  // The water mesh is centred on the aircraft and coarser farther out, so the drawn swell strays
+  // from waveAt there: the ribbon rises from just above the true surface near the aircraft to
+  // above the highest crest at WAKE_WAVE_RADIUS_M, where it goes flat.
+  function liftAt(x, z) {
+    const share = Math.min(1, Math.hypot(x - frame.centerX, z - frame.centerZ) / WAKE_WAVE_RADIUS_M);
+    return WAKE_LIFT_M + frame.crestM * share;
+  }
+
+  function surfaceY(x, z, lift, followSwell) {
+    return followSwell ? world.waveAt(x, z) + lift : frame.farY;
   }
 
   // where each column lies (share of the half width) and how bright it is, for one row
@@ -120,13 +125,14 @@ export function createWakeViews(options) {
     const sideZ = dirX * halfWidth;
     const p = ribbon.positions;
     const c = ribbon.colors;
+    const lift = followSwell ? liftAt(x, z) : 0;
     for (let col = 0; col < ACROSS; col++) {
       const share = across.shares[col];
       const vx = x + sideX * share;
       const vz = z + sideZ * share;
       const vertex = row * ACROSS + col;
       p[vertex * FLOATS_PER_POSITION] = vx;
-      p[vertex * FLOATS_PER_POSITION + 1] = surfaceY(vx, vz, followSwell);
+      p[vertex * FLOATS_PER_POSITION + 1] = surfaceY(vx, vz, lift, followSwell);
       p[vertex * FLOATS_PER_POSITION + 2] = vz;
       c[vertex * FLOATS_PER_COLOR + 3] = alpha * across.brightness[col];
     }
@@ -185,10 +191,13 @@ export function createWakeViews(options) {
     geometry.attributes.color.needsUpdate = true;
   }
 
-  /** Redraws every wake for the living world's clock (s). */
-  function update(clockS) {
+  /** Redraws every wake for the living world's clock (s); the aircraft is at (centerX, centerZ). */
+  function update(clockS, centerX, centerZ) {
     frame.clockS = clockS;
-    frame.farY = SWELL_CREST_M * env.sea.swellScale + WAKE_LIFT_M;
+    frame.centerX = centerX;
+    frame.centerZ = centerZ;
+    frame.crestM = SWELL_CREST_M * env.sea.swellScale;
+    frame.farY = frame.crestM + WAKE_LIFT_M;
     shown.forEach(draw);
   }
 
