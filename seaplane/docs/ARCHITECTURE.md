@@ -4,7 +4,8 @@ This is the reference for everyone who adds to the game. `docs/PLAN.md` says wha
 building and the rules; this file says how the code is laid out and what the public API is.
 If the code and this file disagree, that is a bug: fix one of them in the same change.
 
-Contents: 1 file map, 2 load order, 3 conventions and units, 4 the public API (4.12: the wind service),
+Contents: 1 file map, 2 load order, 3 conventions and units, 4 the public API (4.12: the wind service, 4.13: the aircraft service,
+4.14: the flight log),
 5 events, 6 HUD and menu, 7 adding a feature, 8 tests, 9 offline, 10 gotchas.
 
 ## 1. File map
@@ -27,9 +28,10 @@ seaplane/
     menu.js camera.js hud.js nav-map.js main.js pwa.js
   js/features/index.js     loads every feature (ES module)
   js/features/loader.js    installs features, isolating failures (pure)
-  js/features/<name>/index.js   wind, atmosphere, aircraft, flightlog, career, missions, wildlife (stubs)
+  js/features/<name>/index.js   wind, aircraft, flightlog (done); atmosphere, career, missions, wildlife (stubs)
   sw.js                    service worker; VERSION and CORE are generated
   tools/gen-precache.mjs   regenerates the offline lists in seaplane/sw.js and ../sw.js
+  tools/calibrate-takeoff.mjs   measures take-off runs in the physics, compares the aircraft estimate
   tests/unit/              node --test, no browser
   tests/e2e/               node --test + headless Chromium through tests/harness
   tests/harness/           game.mjs (launch, step, snapshot, screenshot), routes.mjs, three-cache.mjs,
@@ -319,8 +321,9 @@ pressAction() -> true when an action ran
   is called with the emptied pane every time the tab is shown, when the menu opens on it and
   on `handle.refresh()`. The pane scrolls; the tab bar and the Start button stay visible.
 - **Action button**: one big button (Space on a keyboard) shared by the running task
-  (`ctx.action`, owner `'task'`) and features. Each owner has at most one action; the one set
-  last is on the button, and removing it reveals the one below.
+  (`ctx.action`, owner `'task'`) and features. Each owner has at most one action. The running
+  task's action is always on the button; without one, the action set last is, and removing it
+  reveals the one below.
 - HUD slots are described in section 6.
 
 ### 4.9 Nav map: `sim.map`
@@ -416,6 +419,126 @@ sampleAt(pos, out)           -> air velocity in m/s at { x, y, z } now, written 
 - The level tables (speed bands and their odds), gust, terrain and read-out constants are in
   `js/features/wind/config.js`.
 
+### 4.13 Aircraft systems: `sim.service('aircraft')`
+
+Provided by `js/features/aircraft/` (may be `null`). It owns `sim.aircraft.payloadKg`,
+`fuelKg` and `engine.running` (not `emptyMassKg` or `engine.powerScale`).
+
+```
+level()                    -> 'off' | 'real' (the Fuel & weight setting, store key `set.fuel`)
+load({ kg, label, fixed }) -> { loadedKg, refusedKg, cargoKg, overweight }. Cargo goes on top of the crew
+                              (the default 160 kg); the hold takes at most 600 kg, the rest is refused.
+                              Above the maximum take-off mass (2310 kg) the pilot is warned, nothing is blocked.
+                              fixed: passengers and the like, never offered to the pilot to leave behind
+unload(part)               -> what came off { kg, label, items }. unload() everything; unload(50) 50 kg, last
+                              loaded first; unload({ kg, label, leavableOnly }) a part of one kind
+payload()                  -> { kg, label, items, crewKg, totalKg, leavableKg, maxCargoKg, massKg,
+                              maxTakeoffMassKg, overweight }   (kg and label: the cargo; totalKg: crew + cargo)
+fuel()                     -> { kg, capacityKg, enduranceMin, cruiseEnduranceMin, flowKgPerH, state, burning }
+                              enduranceMin at the present flow (at least cruise flow); Infinity at Off.
+                              state: 'ok' | 'low' | 'critical' | 'empty'
+refuel(kg)                 -> kg actually added (no kg: fill up). 0 at Off
+setFuel(kg)                -> the fuel aboard afterwards (limited to the tank). Ignored at Off
+failEngine({ reason })     -> true when it was running. Never random: only missions call it
+restoreEngine()            -> true when running afterwards (a tank run dry stays dry)
+engine()                   -> { running, failed, reason }   reason 'fuel' when it ran dry
+takeoffRun()               -> metres from rest to lift-off for the present mass, flaps, power and headwind
+                              (Infinity: it will not fly)
+takeoffOutlook()           -> { runM, waterM, capped, margin, headwindMs, massKg, flapNotch }
+                              waterM: open water straight ahead (capped: none found within 2.5 km);
+                              margin 'ok' (water >= 1.5 x run) | 'marginal' (>= 1.1 x) | 'short'
+defaults()                 -> { payloadKg, fuelKg } every task starts with
+```
+
+**The Fuel & weight setting** (PLAN rule 11), Off by default.
+- **Off** is the original game: nothing burns, the fuel stays at 180 kg (`refuel` and `setFuel`
+  change nothing), no low-fuel caution, no exhaustion, and no new instruments in the HUD. With
+  nothing loaded the feature writes nothing to `sim.aircraft`, so the golden trajectories are
+  unchanged.
+- **Real**: fuel burns with engine power (24 kg/h at idle to 96 kg/h at full power; a full
+  260 kg tank lasts about 3 h 10 in cruise) and its weight goes with it, a low-fuel banner
+  comes at 40 kg, an empty tank stops the engine (reason `'fuel'`; refuelling restarts it).
+  The left HUD slot shows fuel (kg and endurance), load (payload and all-up mass) and, on the
+  water below 15 kt, the take-off read-out.
+- **Explicit loads count at both levels.** Cargo a mission or the career puts aboard with
+  `load()` is aboard and weighs at Off too: carrying it is the job the pilot took on, like an
+  engine failure a mission asks for. The fuel is the setting's business: at Off a mission
+  cannot change it. A mission that wants to know can ask `level()`. While cargo is aboard
+  the HUD shows the load box and the take-off read-out at either level.
+- Switching to Off puts the default fuel back aboard (and restarts an engine that ran dry).
+
+**When the aircraft is reset.** Every reset on the water (`reset` with `airborne: false`)
+gives the default aircraft: crew only, 180 kg fuel, engine running. That is every task start
+(the core puts the aircraft at home before it calls the task's `start(ctx)`) and
+`sim.debug.reset`. A free flight that goes on after a mission (`task:start` with
+`continued: true`) keeps everything. So:
+- a **mission** sets its own load, fuel or engine failure in its `start(ctx)` (or later in
+  `update`);
+- **another feature** (the career) sets them on `task:start` when `continued` is not set,
+  which comes after `start(ctx)`;
+- nothing set this way is undone until the next task start.
+
+**Leaving cargo on the water.** Stopped on the water (under 1.5 m/s, throttle below 10%, at
+least 2 s on the water) with cargo that is not `fixed`, the action button (owner
+`'aircraft'`) offers `UNLOAD 50 KG`; a second press within 4 s (`SURE? LEAVE 50 KG`) leaves
+that much (or the rest). A task's own action keeps the button (4.8).
+
+**Take-off estimate.** A small model (`takeoff-model.js`) fitted to 36 take-offs measured in
+the flight physics by `tools/calibrate-takeoff.mjs`: 1700 to 2700 kg, every flap notch, 3 m/s
+tailwind to 8 m/s headwind, flown at full throttle, rotating at 55 kt and holding 8 degrees
+nose-up (`measureTakeoff` in `tests/harness/flights.mjs`). Mean error 3.5%, worst 10%. The
+headwind is the component of `sim.plane.wind` along the heading, smoothed over 3 s, so it works
+with or without the wind feature. Run the tool again after any change to the physics.
+
+Events: `aircraft:engine` `{ running, failed, reason }` when the engine stops or starts;
+`aircraft:fuel-low` `{ kg, cruiseEnduranceMin }` once per low spell; `aircraft:loaded`
+`{ kg, label, cargoKg, massKg }`; `aircraft:unloaded` `{ kg, label, items, remainingKg, x, z,
+byPilot }`; `aircraft:refuelled` `{ kg, fuelKg }`.
+
+### 4.14 Flight log: `sim.service('flightlog')`
+
+Provided by `js/features/flightlog/` (may be `null`). It listens to the core's `takeoff`,
+`touchdown`, `crash`, `reset`, `frame`, `task:complete` and `task:fail`; nobody has to feed it.
+
+```
+entries(limit)       -> logbook entries, newest first: { type, title, detail, time, data? }
+totals()             -> { flights, flightSeconds, hours, distanceKm, landings, averageScore, averageGrade,
+                          bestScore, bestGrade, crashes, missionsCompleted, missionsFailed }
+                        (averages and bests are null before the first landing)
+lastLanding()        -> the last landing:graded payload (a copy), or null
+record(entry)        -> adds another feature's entry { type, title, detail, time?, data? } (type required;
+                        time defaults to now, ms since 1970). Returns the stored entry, or null
+```
+
+**Landing grades.** A landing is followed from the `touchdown` until the floats have stayed on
+the water for 2 s (settled), the aircraft flew off again for 5 s (a touch-and-go), or it
+crashed. Leaving the water for 0.3 s or more counts as a bounce, and a harder second contact
+raises the sink rate. Points come off 100 for: sink rate (free to 150 ft/min, all 45 points at
+800), a flat or nose-down attitude (free from 2 degrees nose-up, 30 points at -5) or a very high
+one (12 points), bank (20), airspeed (15, from 68 kt), sideways drift (15) and bounces (10 each,
+at most 30). A crosswind component (from `sim.plane.wind`, so zero with the wind off) widens what
+bank and drift are allowed. A crash is an F with score 0. Letters: A from 90, B 75, C 60, D 40.
+The feedback is one line about the costliest fault: what happened and what to do
+("Firm: 520 ft/min. Hold the nose up and let it settle."). Every constant is in
+`js/features/flightlog/config.js`.
+
+The grade shows as a banner for 4.5 s (a tap closes it), except in Landing school, which coaches
+its own landings (`QUIET_TASK_IDS`); it is logged there too. `landing:graded` carries the facts
+(`sinkFpm`, `pitchDeg`, `bankDeg`, `speedKt`, `groundSpeedKt`, `driftKt`, `crosswindKt`,
+`bounces`, `crashed`, `crashReason`, `touchAndGo`, `x`, `z`, `time`) plus `score`, `grade`,
+`title`, `feedback`, `deductions: [{ factor, points }]`, `taskId` and `at` (ms since 1970).
+
+**The logbook.** A flight runs from the `takeoff` (or an airborne reset) to its landing, crash
+or the next reset (logged then only when it lasted 30 s). Its entry carries duration, distance
+over the ground, highest altitude and the landing grade. Touch-and-goes, crashes on the water
+and mission results (`task:complete` / `task:fail`; failures of free flight are left out, the
+crash is already logged) get entries of their own. The newest 200 entries are kept; the totals
+are kept separately and stay exact. Saved under store key `flightlog` as
+`{ v: 1, totals, entries }` after every change; missing or damaged fields read as empty.
+The Logbook tab (menu section `logbook`) shows the totals and the newest 60 entries; an entry of
+any type shows its title, time and detail. `flightlog:entry` (the entry) is emitted for every
+new entry.
+
 ## 5. Events
 
 | Event | Payload | When |
@@ -441,6 +564,10 @@ sampleAt(pos, out)           -> air velocity in m/s at { x, y, z } now, written 
 per frame, after the task's `update`. A water crash usually produces a `touchdown`
 immediately before the `crash`.
 
+Events of the features so far: `wind:changed` (4.12), `aircraft:engine`, `aircraft:fuel-low`,
+`aircraft:loaded`, `aircraft:unloaded`, `aircraft:refuelled` (4.13), `landing:graded`,
+`flightlog:entry` (4.14).
+
 Features emit their own namespaced events (`landing:graded`, `cabin:discovered`,
 `wind:changed`, ...; PLAN 4.2).
 
@@ -452,7 +579,7 @@ and on desktop; `tests/e2e/ui.test.js` checks this with two widgets in every slo
 
 | Slot | Where | Room | Use |
 |---|---|---|---|
-| `left` | a column under the IAS / ALT instruments | 196 px wide; about 130 px high on a phone (two `.inst.sm`) | small instruments: fuel, load |
+| `left` | a column under the IAS / ALT instruments | 196 px wide; about 130 px high on a phone (two `.inst.sm`) | small instruments: the aircraft panel (fuel, load, take-off or engine out) takes one row |
 | `top-center` | a row to the right of the heading box | the top bar is at most 60% of the width; keep to two short chips | wind, clock |
 | `bottom-left` | a row to the right of the power read-out, wrapping upward | `max(120px, 45vw - 170px)` wide | money, timers |
 
@@ -555,8 +682,11 @@ What exists: API unit tests; boot without errors; every built-in task starts and
 flights compared sample by sample with the original game, tolerance 0); the wind, mass,
 engine and swell seams; settings, menu, HUD slots, banner, action button, map layers; world
 and cabins (`tests/unit/cabin-sites.test.js`: the rule on made-up coasts and the real one;
-`tests/e2e/cabins.test.js`: model, clearing, glow, map); default values of `sim.env`; offline start through both service workers;
-precache lists up to date.
+`tests/e2e/cabins.test.js`: model, clearing, glow, map); default values of `sim.env`; offline start
+through both service workers; precache lists up to date; the wind and waves (`wind*.test.js`,
+`waves.test.js`), aircraft systems (`aircraft.test.js`: Fuel & weight Off and Real, loads, fuel, engine,
+take-off estimate against measured runs, unload action) and flight log (`flightlog.test.js`: gentle,
+firm and crash landings, logbook, reload) features.
 
 The golden fixture (`tests/fixtures/golden.json`) was recorded from the original
 single-file game. With still air and the default aircraft the trajectory must stay
