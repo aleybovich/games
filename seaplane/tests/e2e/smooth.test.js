@@ -131,3 +131,19 @@ test('the resolution steps down while frames run long and back up when they are 
   assert.equal(r.pauses, r.full, 'long pauses do not lower it');
   game.assertNoErrors();
 });
+
+test('the performance overlay is off by default and on with ?perf', async () => {
+  const plain = await launch('low');
+  assert.equal(await plain.evaluate(() => !!document.querySelector('[data-widget="perf"]')), false);
+  const game = await launchGame({ size: SMALL, storage: { 'ff.perf': 'true' } });
+  games.push(game);
+  await game.startTask('free', { seed: 1 });
+  const text = await game.evaluate(() => {
+    for (let i = 0; i < 40; i++) notePerfFrame(1000 / 60);
+    return document.querySelector('[data-widget="perf"]').textContent;
+  });
+  assert.match(text, /\d+ fps · worst \d+ ms/);
+  assert.match(text, /chunks \d+\/s, \d+ waiting · prog \d+/);
+  assert.match(text, /px \d\.\d\d \/ \d\.\d\d/);
+  game.assertNoErrors();
+});

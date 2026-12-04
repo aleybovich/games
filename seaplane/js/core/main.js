@@ -91,7 +91,7 @@ function frame(now){
   requestAnimationFrame(frame);
   const deltaMs=now-last;
   let dt=Math.min(0.1,deltaMs/1000);last=now;
-  if(loopControl.realtime&&loopControl.rendering){adaptResolution(deltaMs);}
+  if(loopControl.realtime&&loopControl.rendering){adaptResolution(deltaMs);notePerfFrame(deltaMs);}
   if(loopControl.realtime)updateSim(dt);
   if(loopControl.rendering)renderFrame(dt);
 }
