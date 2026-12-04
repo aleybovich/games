@@ -1,0 +1,131 @@
+// The `career` task (menu tab "Work"): one long-running flight from dock to dock, no end screen.
+// Starting it begins the journey or puts the aircraft back where it was left; every frame it notices
+// a dock reached, keeps the action button (BOARD / UNLOAD), the objective, the target and the chip
+// up to date. Wiring only: the journey is journey-wiring.js, the screens work-ui-wiring.js.
+import { WORK_TASK_ID } from './config.js';
+import { objectiveFor, chipText } from './objective-model.js';
+import { resumePlan } from './pose-model.js';
+
+/** The objective, chip and target are worked out this often (s); the action button every frame. */
+const HUD_EVERY_S = 0.25;
+const SEED_RANGE = 4294967296;
+const ACTION_BOARD = 'BOARD';
+const ACTION_UNLOAD = 'UNLOAD';
+
+/** journey, docks, ui: journey-wiring.js, dock-wiring.js, work-ui-wiring.js. Returns the task definition. */
+export function createWorkTask(sim, journey, docks, ui) {
+  const work = journey.work;
+  /** What the HUD shows now, so it is written only when it changes. */
+  const shown = { dockId: null, action: null, objective: '', targetJobId: undefined, sinceHudS: 0 };
+
+  /* ---- where the flight begins ---- */
+
+  /** Back where the journey was left (at home on the first start: the task runner put it there). */
+  function place(ctx) {
+    const where = work.where;
+    const plan = where && resumePlan(where, sim.world.heightAt(where.x, where.z));
+    if (!plan) return;
+    if (plan.kind === 'water') {
+      ctx.placeOnWater({ x: plan.x, z: plan.z }, plan.headingRad);
+      return;
+    }
+    ctx.placeAirborne({ x: plan.x, y: plan.y, z: plan.z }, plan.headingRad, plan.airspeedMps);
+    ctx.setThrottle(plan.throttle);
+  }
+
+  function start(ctx) {
+    journey.begin(Math.floor(ctx.rand() * SEED_RANGE));
+    docks.forget();
+    place(ctx);
+    journey.equip();
+    journey.restoreFuel();
+    docks.destinations(work.lastDock || docks.home); // most often the board asked for first: look its destinations up now
+    shown.dockId = null;
+    shown.action = null;
+    shown.objective = '';
+    shown.targetJobId = undefined;
+    shown.sinceHudS = HUD_EVERY_S;
+    journey.saveHere();
+  }
+
+  /* ---- at a dock ---- */
+
+  function arrive(dock) {
+    const fuelKg = journey.arrive(dock);
+    if (fuelKg > 0) sim.ui.toast('Fuel topped up: ' + Math.round(fuelKg) + ' kg');
+  }
+
+  function unload() {
+    // the slip comes up on job:done (work-ui-wiring.js), however the job was delivered
+    if (journey.deliver()) shown.sinceHudS = HUD_EVERY_S; // the objective and chip at once, not a quarter second later
+  }
+
+  /** UNLOAD at the job's destination, BOARD at any other dock, nothing away from a dock. */
+  function actionFor(dock) {
+    if (!dock) return null;
+    return work.job && work.job.dest.id === dock.id ? ACTION_UNLOAD : ACTION_BOARD;
+  }
+
+  function showAction(ctx, dock) {
+    const label = actionFor(dock);
+    if (label === shown.action) return;
+    shown.action = label;
+    if (!label) ctx.action(null);
+    else ctx.action(label, label === ACTION_UNLOAD ? unload : ui.openBoard);
+  }
+
+  /* ---- objective, target, chip ---- */
+
+  function showTarget(ctx) {
+    const jobId = work.job ? work.job.id : null;
+    if (jobId === shown.targetJobId) return;
+    shown.targetJobId = jobId;
+    ctx.target(work.job ? { x: work.job.dest.x, y: 0, z: work.job.dest.z } : null);
+  }
+
+  function showObjective(ctx, dock) {
+    const plane = ctx.plane;
+    const facts = { x: plane.pos.x, z: plane.pos.z, job: work.job, dock, nearestDock: work.job ? null : docks.nearest(plane.pos.x, plane.pos.z) };
+    const next = objectiveFor(facts);
+    const key = next.title + '\n' + next.text;
+    if (key !== shown.objective) {
+      shown.objective = key;
+      ctx.objective(next.title, next.text);
+    }
+    const toGo = work.job ? Math.hypot(work.job.dest.x - plane.pos.x, work.job.dest.z - plane.pos.z) : null;
+    ui.setChip(chipText(work.money, toGo));
+  }
+
+  function update(ctx, dt) {
+    docks.update(dt);
+    const dock = docks.current();
+    const dockId = dock ? dock.id : null;
+    if (dockId !== shown.dockId) {
+      shown.dockId = dockId;
+      shown.sinceHudS = HUD_EVERY_S;
+      if (dock) arrive(dock);
+    }
+    showAction(ctx, dock);
+    showTarget(ctx);
+    shown.sinceHudS += dt;
+    if (shown.sinceHudS < HUD_EVERY_S) return;
+    shown.sinceHudS = 0;
+    showObjective(ctx, dock);
+  }
+
+  function end() {
+    journey.end();
+    ui.setChip(null);
+    ui.hideSlip();
+  }
+
+  return {
+    id: WORK_TASK_ID,
+    title: 'Work',
+    tag: 'Open',
+    brief: 'Fly supplies and passengers from dock to dock and earn. Your journey is saved; it goes on where you left it.',
+    start,
+    update,
+    end,
+  };
+}
