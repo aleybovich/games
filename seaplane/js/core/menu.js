@@ -32,7 +32,9 @@ function closeMenu(){
   $('menu').hidden=true;$('hud').hidden=false;mode='fly';
   if(wasOpen)SIM.emit('menu:close');
 }
-function resume(){closeMenu();sfx.resume();placeNav();}
+// Back to the flight. Steering is set up again, so a control scheme changed in the menu takes effect now and the
+// tilt-only parts (Level button, sensor messages, re-centring) appear only when tilt is the chosen scheme.
+function resume(){applyControlScheme();closeMenu();sfx.resume();placeNav();}
 // Requests fullscreen on phones (it needs a user gesture; a refusal is fine).
 function enterFullscreenOnTouch(){
   if(!isTouch||!document.documentElement.requestFullscreen||document.fullscreenElement)return;

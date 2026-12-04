@@ -61,3 +61,21 @@ test('Level re-centres at once on the current angle', async () => {
   await game.evaluate(() => document.getElementById('b-cal').click());
   assert.ok(Math.abs((await centre()) - pitchForBeta(40)) < 0.02);
 });
+
+test('switching to the touch stick in the menu turns tilt off when the flight resumes', async () => {
+  await game.evaluate(() => openMenu(true));
+  await game.evaluate(() => {
+    const button = [...document.querySelectorAll('button')].find(b => b.textContent === 'Touch stick');
+    button.click();
+  });
+  await game.evaluate(() => resume());
+  const state = await game.evaluate(() => ({
+    tiltOn: tilt.on,
+    levelHidden: document.getElementById('b-cal').hidden,
+    stickShown: !document.getElementById('stickzone').hidden,
+  }));
+  assert.deepEqual(state, { tiltOn: false, levelHidden: true, stickShown: true });
+  await setBeta(10); // the phone moves a lot: no steering from it now
+  await wait(100);
+  assert.equal(await pitchInput(), 0);
+});
