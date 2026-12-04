@@ -84,6 +84,31 @@ function frame(now){
   if(loopControl.rendering)renderFrame(dt);
 }
 
+// Copies sim.env into the renderer, once per frame and without allocating: the uniform block every material
+// reads, the lights, the sea surface and (rarely, when the sky has changed enough) the environment map.
+function applyEnv(dt){
+  applyEnvUniforms(SIM.env);
+  applyEnvLights(SIM.env.sky);
+  applySea(SIM.env.sea,st.time,dt);
+  updateEnvMap(dt);
+}
+
+// The aircraft's soft shadow on open water: cast along the direct light, fainter with height and with a weaker sun.
+const BLOB_SHADOW={opacity:0.55,maxHeightM:140,minLightElevation:0.15,minDirectShare:0.01};
+function updateBlobShadow(){
+  const light=ENV_STATE.lightDir;
+  const reach=Math.max(0,st.pos.y)/Math.max(BLOB_SHADOW.minLightElevation,light.y);
+  const bx=st.pos.x-light.x*reach,bz=st.pos.z-light.z*reach;
+  const overWater=terrainHeight(bx,bz)<-0.6;
+  const agl=st.pos.y-2.2;
+  blob.visible=overWater&&agl<BLOB_SHADOW.maxHeightM&&ENV_STATE.directShare>BLOB_SHADOW.minDirectShare;
+  if(!blob.visible)return;
+  blob.position.set(bx,waveHeight(bx,bz,st.time)+0.22,bz);
+  blob.rotation.y=-st.heading*D2R;
+  blob.material.opacity=BLOB_SHADOW.opacity*(1-smooth(4,BLOB_SHADOW.maxHeightM,agl))*ENV_STATE.directShare;
+  blob.scale.setScalar(1+agl*0.006);
+}
+
 // Moves the visuals to the current simulation state and draws the scene.
 function renderFrame(dt){
   // aircraft visuals
@@ -97,7 +122,7 @@ function renderFrame(dt){
   if((chunkTick++%8)===0)updateChunks(st.pos);
   if(HM.dirty){HM.t+=dt;if(HM.t>0.25){HM.tex.needsUpdate=true;HM.dirty=false;HM.t=0;}}
   water.position.set(Math.round(st.pos.x/40)*40,0,Math.round(st.pos.z/40)*40);seaFloor.position.x=st.pos.x;seaFloor.position.z=st.pos.z;
-  waterUniforms.uTime.value=st.time;waterUniforms.uSwellScale.value=SIM.env.sea.swellScale;U.uTime.value+=dt;
+  applyEnv(dt);U.uTime.value+=dt;
   for(const b of bobbers){const h=waveHeight(b.position.x,b.position.z,st.time);b.position.y=h-0.1;b.rotation.x=Math.sin(st.time*1.3+b.position.x)*0.08;b.rotation.z=Math.cos(st.time*1.1+b.position.z)*0.08;}
   for(const f of fires){if(f.strength>0.01&&Math.random()<f.strength*1.4){const r=()=>(Math.random()-0.5)*30;
       smoke.emit(f.x+r(),f.y+6,f.z+r(),2+Math.random()*2,5+Math.random()*4,1+Math.random()*2,14,90,13+Math.random()*6,0.18,0.17,0.16,0.55,0,0.05);
@@ -107,15 +132,11 @@ function renderFrame(dt){
   // strobes and beacon
   {const tt=U.uTime.value;const fl=(tt%1.3)<0.06||((tt%1.3)>0.16&&(tt%1.3)<0.2);plane.strobes.forEach(s=>{s.m.visible=fl;s.sp.scale.setScalar(fl?1.0:0.01);});
    const bc=Math.max(0,Math.sin(tt*5.5))**8;plane.beacon.sp.scale.setScalar(0.12+bc*0.6);plane.beacon.m.material.color.copy(plane.beacon.base).multiplyScalar(0.15+bc);}
-  // aircraft shadow on open water
-  {const h=Math.max(0,st.pos.y);const k=h/Math.max(0.15,SUN_DIR.y);const bx=st.pos.x-SUN_DIR.x*k,bz=st.pos.z-SUN_DIR.z*k;
-   const overWater=terrainHeight(bx,bz)<-0.6;const agl=st.pos.y-2.2;
-   blob.visible=overWater&&agl<140;if(blob.visible){blob.position.set(bx,waveHeight(bx,bz,st.time)+0.22,bz);blob.rotation.y=-st.heading*D2R;
-     blob.material.opacity=0.55*(1-smooth(4,140,agl));blob.scale.setScalar(1+agl*0.006);}}
+  updateBlobShadow();
   updateCamera(dt);
   sky.position.copy(camera.position);
   camera.updateMatrixWorld();
-  if(csm)csm.update();else{sun.position.copy(st.pos).addScaledVector(SUN_DIR,400);sun.target.position.copy(st.pos);}
+  placeSunLight(st.pos);
   if(mode==='fly')updateHUD(dt);
   sfx.update();
   if(POST)renderReflection();

@@ -57,6 +57,48 @@ test('each createEnv() call returns independent objects', () => {
   assert.equal(b.sky.sunDir.y, 0.40);
 });
 
+test('the shelter rule has the documented constants and cannot be changed', () => {
+  const rule = api.createEnv().shelterRule;
+  assert.deepEqual([...rule.distancesM], [60, 150, 350, 700, 1200]);
+  assert.equal(rule.heightCapM, 8);
+  assert.equal(rule.ratioOpen, 0.002);
+  assert.equal(rule.ratioCalm, 0.025);
+  assert.ok(Object.isFrozen(rule) && Object.isFrozen(rule.distancesM));
+  assert.equal(api.createEnv().shelterRule, rule, 'one shared rule');
+});
+
+test('shelter: open water gives 0, land close upwind gives 1, and only upwind land counts', () => {
+  const island = (x, z) => (Math.hypot(x, z) < 100 ? 50 : -30); // a 50 m high island of radius 100 m at the origin
+  const sea = () => -30;
+  // wind blowing toward +x: the lee is on the +x side of the island
+  assert.equal(api.shelterFactor(sea, 0, 0, 1, 0), 0);
+  assert.equal(api.shelterFactor(island, 200, 0, 1, 0), 1, '150 m probe hits the island: 8 / 150 is above ratioCalm');
+  assert.equal(api.shelterFactor(island, -200, 0, 1, 0), 0, 'the windward side is exposed');
+  assert.equal(api.shelterFactor(island, 0, 200, 1, 0), 0, 'beside the island is exposed');
+  assert.equal(api.shelterFactor(island, 200, 0, 0, 0), 0, 'no wind, no shelter');
+  assert.equal(api.shelterFactor(island, 200, 0, 25, 0), 1, 'the wind vector may have any length');
+});
+
+test('shelter fades with distance from the land and with low land, following the documented formula', () => {
+  const smoothstep = (a, b, x) => {
+    const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+    return t * t * (3 - 2 * t);
+  };
+  const island = (x, z) => (Math.hypot(x, z) < 100 ? 50 : -30);
+  // 700 m downwind only the 700 m probe (and no nearer one) lands on the island: ratio 8 / 700
+  const far = api.shelterFactor(island, 700, 0, 1, 0);
+  assert.ok(Math.abs(far - smoothstep(0.002, 0.025, 8 / 700)) < 1e-12);
+  assert.ok(far > 0.2 && far < 0.5);
+  assert.equal(api.shelterFactor(island, 2000, 0, 1, 0), 0, 'beyond the last probe');
+  // a 2 m skerry counts with its own height, not the cap
+  const skerry = (x, z) => (Math.hypot(x, z) < 100 ? 2 : -30);
+  const low = api.shelterFactor(skerry, 200, 0, 1, 0);
+  assert.ok(Math.abs(low - smoothstep(0.002, 0.025, 2 / 150)) < 1e-12);
+  // a diagonal wind looks diagonally upwind
+  const d = 150 / Math.SQRT2;
+  assert.equal(api.shelterFactor(island, d, d, 1, 1), 1);
+});
+
 function fakeContext() {
   const calls = [];
   return { calls, save: () => calls.push('save'), restore: () => calls.push('restore') };

@@ -20,6 +20,10 @@
     },
     /** Makes an object's materials receive the cascaded sun shadows; call it for anything added to the scene directly. */
     prepObj: prepObj,
+    /** Wind shelter 0..1 at (x, z) for a wind blowing toward (windDirX, windDirZ): the rule the water shader draws. */
+    shelterAt: function (x, z, windDirX, windDirZ) {
+      return window.SeaplaneApi.shelterFactor(terrainHeight, x, z, windDirX, windDirZ);
+    },
     cabins: loadedCabins,
     /** Promise of the cabin in chunk (cx, cz), or null: same answer the terrain builder gives, without loading the chunk. */
     cabinInChunk: queryCabin,

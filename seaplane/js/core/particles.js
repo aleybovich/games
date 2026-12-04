@@ -13,23 +13,35 @@ class Particles{
     this.aAlpha=new THREE.BufferAttribute(this.alpha,1).setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('position',this.aPos);g.setAttribute('aColor',this.aCol);g.setAttribute('aSize',this.aSize);g.setAttribute('aAlpha',this.aAlpha);
     g.setDrawRange(0,0);this.geo=g;
+    // particles that glow (additive blending: embers) keep their colour; the others are lit by the day's light
+    const glows=blending===THREE.AdditiveBlending;
     this.mat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending,
-      uniforms:{uScale:{value:500},tNoise:U.tNoise},
+      uniforms:{uScale:{value:500},tNoise:U.tNoise,uEnv:ENV_UNIFORM},
       vertexShader:`#include <common>
 #include <logdepthbuf_pars_vertex>
-attribute vec3 aColor; attribute float aSize; attribute float aAlpha; uniform float uScale; varying vec3 vC; varying float vA; varying vec3 vW; varying float vR;
-void main(){ vec4 mv=modelViewMatrix*vec4(position,1.0); gl_PointSize=aSize*uScale/max(-mv.z,0.5); vW=position; vC=aColor; vA=aAlpha; vR=fract(position.x*0.37+position.z*0.73); gl_Position=projectionMatrix*mv;
+attribute vec3 aColor; attribute float aSize; attribute float aAlpha;
+uniform float uScale;
+varying vec3 vC; varying float vA; varying vec3 vW; varying float vR;
+void main(){
+  vec4 mv=modelViewMatrix*vec4(position,1.0);
+  gl_PointSize=aSize*uScale/max(-mv.z,0.5);
+  vW=position; vC=aColor; vA=aAlpha;
+  vR=fract(position.x*0.37+position.z*0.73);
+  gl_Position=projectionMatrix*mv;
 #include <logdepthbuf_vertex>
 }`,
       fragmentShader:`${FOG_GLSL}
 #include <logdepthbuf_pars_fragment>
-uniform sampler2D tNoise; varying vec3 vC; varying float vA; varying vec3 vW; varying float vR;
+uniform sampler2D tNoise;
+varying vec3 vC; varying float vA; varying vec3 vW; varying float vR;
 void main(){
 #include <logdepthbuf_fragment>
-vec2 q=gl_PointCoord-0.5; float d=length(q); float n=texture2D(tNoise,gl_PointCoord*0.5+vR).a;
-float a=smoothstep(0.5,0.08,d+(n-0.5)*0.35)*vA; if(a<0.004) discard;
-vec3 c=applyHaze(vC*(0.85+0.3*n),cameraPosition,vW);
-gl_FragColor=vec4(c,a);
+  float d=length(gl_PointCoord-0.5);
+  float n=texture2D(tNoise,gl_PointCoord*0.5+vR).a;
+  float a=smoothstep(0.5,0.08,d+(n-0.5)*0.35)*vA;
+  if(a<0.004)discard;
+  vec3 c=vC*(0.85+0.3*n)${glows?'':'*ENV_LIGHT'};
+  gl_FragColor=vec4(applyHaze(c,cameraPosition,vW),a);
 #include <tonemapping_fragment>
 #include <encodings_fragment>
 }`});
