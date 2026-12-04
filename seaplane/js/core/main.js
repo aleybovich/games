@@ -15,8 +15,9 @@ const CRASH_RESULT_DELAY_S=1.8; // flying time between the crash and the result 
 // sim.debug.advance() is the only thing that does; with rendering off, nothing is drawn.
 const loopControl={realtime:true,rendering:true};
 
-// One fixed physics step while flying, announced to features.
+// One fixed physics step while flying, announced to features. The pose before it is kept for drawing (render-pose.js).
 function flyStep(){
+  rememberPoseBeforeStep();
   physicsStep(FIXED);
   SIM.emit('physics',FIXED);
 }
@@ -54,6 +55,7 @@ function flyFrame(dt){
   readInput(dt);acc+=dt;let n=0;
   while(acc>=FIXED&&n<MAX_STEPS_PER_FRAME){flyStep();acc-=FIXED;n++;}
   if(n>=MAX_STEPS_PER_FRAME)acc=0;
+  setRenderPoseAlpha(acc/FIXED);
   finishFlyFrame(dt);
 }
 
@@ -63,6 +65,7 @@ function flyFrameFixed(steps){
   recordRewindPoint();
   readInput(dt);
   for(let i=0;i<steps;i++)flyStep();
+  setRenderPoseAlpha(1);
   finishFlyFrame(dt);
   SIM.emit('frame',dt);
 }
@@ -73,9 +76,12 @@ function updateSim(dt){
   if(mode==='fly'&&holdAfterRewind(dt)){SIM.emit('frame',0);return;}
   if(mode==='fly'){
     flyFrame(dt);
-  } else if(mode==='menu'||mode==='result'||mode==='loading'){
-    // idle bobbing while the menu is up
-    if(!running&&!st.crashed&&mode!=='result'){const tmpT=st.throttle;st.throttle=0;physicsStep(Math.min(dt,1/60));st.throttle=tmpT;}
+  } else {
+    forgetPreviousPose(); // outside flight the physics moves by whole frames: draw the state as it is
+    if(mode==='menu'||mode==='result'||mode==='loading'){
+      // idle bobbing while the menu is up
+      if(!running&&!st.crashed&&mode!=='result'){const tmpT=st.throttle;st.throttle=0;physicsStep(Math.min(dt,1/60));st.throttle=tmpT;}
+    }
   }
   if(mode==='result'&&st.crashed)physicsStep(dt);
   SIM.emit('frame',dt);
@@ -93,30 +99,32 @@ function frame(now){
 function applyEnv(dt){
   applyEnvUniforms(SIM.env);
   applyEnvLights(SIM.env.sky);
-  applySea(SIM.env.sea,st.time,dt);
+  applySea(SIM.env.sea,RENDER_POSE.time,dt);
   updateEnvMap(dt);
 }
 
 // The aircraft's soft shadow on open water: cast along the direct light, fainter with height and with a weaker sun.
 const BLOB_SHADOW={opacity:0.55,maxHeightM:140,minLightElevation:0.15,minDirectShare:0.01};
 function updateBlobShadow(){
-  const light=ENV_STATE.lightDir;
-  const reach=Math.max(0,st.pos.y)/Math.max(BLOB_SHADOW.minLightElevation,light.y);
-  const bx=st.pos.x-light.x*reach,bz=st.pos.z-light.z*reach;
+  const light=ENV_STATE.lightDir,pos=RENDER_POSE.pos;
+  const reach=Math.max(0,pos.y)/Math.max(BLOB_SHADOW.minLightElevation,light.y);
+  const bx=pos.x-light.x*reach,bz=pos.z-light.z*reach;
   const overWater=terrainHeight(bx,bz)<-0.6;
-  const agl=st.pos.y-2.2;
+  const agl=pos.y-2.2;
   blob.visible=overWater&&agl<BLOB_SHADOW.maxHeightM&&ENV_STATE.directShare>BLOB_SHADOW.minDirectShare;
   if(!blob.visible)return;
-  blob.position.set(bx,waveHeight(bx,bz,st.time)+0.22,bz);
+  blob.position.set(bx,waveHeight(bx,bz,RENDER_POSE.time)+0.22,bz);
   blob.rotation.y=-st.heading*D2R;
   blob.material.opacity=BLOB_SHADOW.opacity*(1-smooth(4,BLOB_SHADOW.maxHeightM,agl))*ENV_STATE.directShare;
   blob.scale.setScalar(1+agl*0.006);
 }
 
-// Moves the visuals to the current simulation state and draws the scene.
+// Moves the visuals to the simulation state (as interpolated for this frame: RENDER_POSE) and draws the scene.
 function renderFrame(dt){
+  updateRenderPose();
+  const pose=RENDER_POSE;
   // aircraft visuals
-  plane.root.position.copy(st.pos);plane.root.quaternion.copy(st.q);
+  plane.root.position.copy(pose.pos);plane.root.quaternion.copy(pose.q);
   const propSpd=st.crashed?0:(st.rpm*95);plane.prop.rotation.z+=propSpd*dt*(1);
   const blur=clamp((st.rpm-0.3)/0.4,0,1);plane.disc.material.opacity=blur*0.9;plane.blades.forEach(b=>b.visible=blur<0.85);
   const fd=st.flapPos/2*32*D2R;plane.sFL.rotation.x=fd+ctrl.roll*12*D2R*0;plane.sFR.rotation.x=fd;
@@ -125,9 +133,9 @@ function renderFrame(dt){
   // world following
   if((chunkTick++%8)===0)updateChunks(st.pos);
   if(HM.dirty){HM.t+=dt;if(HM.t>0.25){HM.tex.needsUpdate=true;HM.dirty=false;HM.t=0;}}
-  water.position.set(Math.round(st.pos.x/40)*40,0,Math.round(st.pos.z/40)*40);seaFloor.position.x=st.pos.x;seaFloor.position.z=st.pos.z;
+  water.position.set(Math.round(pose.pos.x/40)*40,0,Math.round(pose.pos.z/40)*40);seaFloor.position.x=pose.pos.x;seaFloor.position.z=pose.pos.z;
   applyEnv(dt);U.uTime.value+=dt;
-  for(const b of bobbers){const h=waveHeight(b.position.x,b.position.z,st.time);b.position.y=h-0.1;b.rotation.x=Math.sin(st.time*1.3+b.position.x)*0.08;b.rotation.z=Math.cos(st.time*1.1+b.position.z)*0.08;}
+  for(const b of bobbers){const h=waveHeight(b.position.x,b.position.z,pose.time);b.position.y=h-0.1;b.rotation.x=Math.sin(pose.time*1.3+b.position.x)*0.08;b.rotation.z=Math.cos(pose.time*1.1+b.position.z)*0.08;}
   for(const f of fires){if(f.strength>0.01&&Math.random()<f.strength*1.4){const r=()=>(Math.random()-0.5)*30;
       smoke.emit(f.x+r(),f.y+6,f.z+r(),2+Math.random()*2,5+Math.random()*4,1+Math.random()*2,14,90,13+Math.random()*6,0.18,0.17,0.16,0.55,0,0.05);
       if(Math.random()<0.6)embers.emit(f.x+r()*0.6,f.y+2,f.z+r()*0.6,(Math.random()-0.5)*3,6+Math.random()*8,(Math.random()-0.5)*3,1.2,0.4,1.5+Math.random(),1.0,0.45,0.1,0.9,-1,0.2);}
@@ -140,7 +148,7 @@ function renderFrame(dt){
   updateCamera(dt);
   sky.position.copy(camera.position);
   camera.updateMatrixWorld();
-  placeSunLight(st.pos);
+  placeSunLight(pose.pos);
   if(mode==='fly')updateHUD(dt);
   sfx.update();
   if(POST)renderReflection();
