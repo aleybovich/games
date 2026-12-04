@@ -33,3 +33,6 @@
 .ac-engine-out{border-color:var(--warn);background:rgba(90,12,12,.62)}
 .ac-engine-out .lbl,.ac-engine-out .val{color:var(--warn)}
 .ac-engine-out .sub{color:var(--ink)}
+
+/* the setting's label is longer than the others: two lines in the same column keep the controls aligned */
+.setting[data-setting="fuel"] .lab{max-width:76px;line-height:1.25}

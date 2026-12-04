@@ -157,7 +157,7 @@ Callers must handle `null`.
 | `wind` | wind | `level()` → `'off'|'easy'|'real'` (Wind setting); `waves()` → `'easy'|'real'` (Waves setting); `roll(rand)` new conditions for a flight; `override({ speedKt, fromDeg, gustKt })` and `clearOverride()` for missions (ignored when level is off); `report()` → `{ speedKt, fromDeg, gustKt, calm }`; `forecast()` → what the pilot was told; `sampleAt(pos, out)`. Details: ARCHITECTURE 4.12 |
 | `atmosphere` | atmosphere | `time()` hours 0–24; `setTime(h)`; `setRate(gameHoursPerRealHour)`; `weather()`; `setWeather('clear'|'haze'|'overcast'|'fog')`; `daylight()` 0..1; `minutesToDark()`; `override({ time, weather, rate })`, `clearOverride()` |
 | `aircraft` | aircraft | `level()` → `'off'|'real'` (Fuel & weight setting); `load({ kg, label, fixed })`, `unload(part)` → what came off; `payload()`; `fuel()` → `{ kg, capacityKg, enduranceMin, ... }`; `refuel(kg)` → kg added; `setFuel(kg)`; `failEngine({ reason })`, `restoreEngine()`, `engine()`; `takeoffRun()` → metres estimate for current weight, flaps and wind; `takeoffOutlook()` adds the water ahead. Details: ARCHITECTURE 4.13 |
-| `flightlog` | flightlog | `entries()`; `totals()`; `lastLanding()` → grade info. Listens to core events, grades every landing, emits `landing:graded` |
+| `flightlog` | flightlog | `entries(limit)`; `totals()`; `lastLanding()` → grade info; `record({ type, title, detail, time, data })` for other features' entries. Listens to core events, grades every landing, emits `landing:graded`. Details: ARCHITECTURE 4.14 |
 | `career` | career | `cabins()` discovered list; `nearestCabin(pos)`; `money()`; `earn(amount, reason)`; `spend(amount, reason)` → boolean |
 
 ### 4.4 UI extension points
@@ -202,7 +202,7 @@ Rules for a piece:
 | 0 | Foundation: split into files, public API, test harness, offline lists | nothing visible; same game, tabbed menu | done |
 | 1 | Wind core: Off / Easy / Real, gusts, terrain effects, swell, HUD read-out, windsock | wind to fly in | next |
 | 2 | Cabins: placement that finds usable shores, cabin on a slope, map marks | cabins in the world | started |
-| 3 | Aircraft systems and logbook: payload, fuel, engine failure, take-off read-out, landing grades | weight and fuel matter; every landing graded | started |
+| 3 | Aircraft systems and logbook: payload, fuel, engine failure, take-off read-out, landing grades | weight and fuel matter (Fuel & weight: Off / Real); every landing graded | done |
 | 4 | Rendering groundwork: sun, sky, fog and sea surface adjustable at run time | nothing visible yet | started |
 | 5 | Wind on the water: streaks, whitecaps, calm lee, glassy water | read the wind from the water | |
 | 6 | Weather and time of day: moving sun, dusk, fog banks, overcast, cabin lights | atmosphere and a clock | |

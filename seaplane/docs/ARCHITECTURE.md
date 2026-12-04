@@ -4,7 +4,8 @@ This is the reference for everyone who adds to the game. `docs/PLAN.md` says wha
 building and the rules; this file says how the code is laid out and what the public API is.
 If the code and this file disagree, that is a bug: fix one of them in the same change.
 
-Contents: 1 file map, 2 load order, 3 conventions and units, 4 the public API (4.12: the wind service, 4.13: the aircraft service),
+Contents: 1 file map, 2 load order, 3 conventions and units, 4 the public API (4.12: the wind service, 4.13: the aircraft service,
+4.14: the flight log),
 5 events, 6 HUD and menu, 7 adding a feature, 8 tests, 9 offline, 10 gotchas.
 
 ## 1. File map
@@ -27,7 +28,7 @@ seaplane/
     menu.js camera.js hud.js nav-map.js main.js pwa.js
   js/features/index.js     loads every feature (ES module)
   js/features/loader.js    installs features, isolating failures (pure)
-  js/features/<name>/index.js   wind, atmosphere, aircraft, flightlog, career, missions, wildlife (stubs)
+  js/features/<name>/index.js   wind, aircraft, flightlog (done); atmosphere, career, missions, wildlife (stubs)
   sw.js                    service worker; VERSION and CORE are generated
   tools/gen-precache.mjs   regenerates the offline lists in seaplane/sw.js and ../sw.js
   tools/calibrate-takeoff.mjs   measures take-off runs in the physics, compares the aircraft estimate
@@ -440,6 +441,50 @@ Events: `aircraft:engine` `{ running, failed, reason }` when the engine stops or
 `{ kg, label, cargoKg, massKg }`; `aircraft:unloaded` `{ kg, label, items, remainingKg, x, z,
 byPilot }`; `aircraft:refuelled` `{ kg, fuelKg }`.
 
+### 4.14 Flight log: `sim.service('flightlog')`
+
+Provided by `js/features/flightlog/` (may be `null`). It listens to the core's `takeoff`,
+`touchdown`, `crash`, `reset`, `frame`, `task:complete` and `task:fail`; nobody has to feed it.
+
+```
+entries(limit)       -> logbook entries, newest first: { type, title, detail, time, data? }
+totals()             -> { flights, flightSeconds, hours, distanceKm, landings, averageScore, averageGrade,
+                          bestScore, bestGrade, crashes, missionsCompleted, missionsFailed }
+                        (averages and bests are null before the first landing)
+lastLanding()        -> the last landing:graded payload (a copy), or null
+record(entry)        -> adds another feature's entry { type, title, detail, time?, data? } (type required;
+                        time defaults to now, ms since 1970). Returns the stored entry, or null
+```
+
+**Landing grades.** A landing is followed from the `touchdown` until the floats have stayed on
+the water for 2 s (settled), the aircraft flew off again for 5 s (a touch-and-go), or it
+crashed. Leaving the water for 0.3 s or more counts as a bounce, and a harder second contact
+raises the sink rate. Points come off 100 for: sink rate (free to 150 ft/min, all 45 points at
+800), a flat or nose-down attitude (free from 2 degrees nose-up, 30 points at -5) or a very high
+one (12 points), bank (20), airspeed (15, from 68 kt), sideways drift (15) and bounces (10 each,
+at most 30). A crosswind component (from `sim.plane.wind`, so zero with the wind off) widens what
+bank and drift are allowed. A crash is an F with score 0. Letters: A from 90, B 75, C 60, D 40.
+The feedback is one line about the costliest fault: what happened and what to do
+("Firm: 520 ft/min. Hold the nose up and let it settle."). Every constant is in
+`js/features/flightlog/config.js`.
+
+The grade shows as a banner for 4.5 s (a tap closes it), except in Landing school, which coaches
+its own landings (`QUIET_TASK_IDS`); it is logged there too. `landing:graded` carries the facts
+(`sinkFpm`, `pitchDeg`, `bankDeg`, `speedKt`, `groundSpeedKt`, `driftKt`, `crosswindKt`,
+`bounces`, `crashed`, `crashReason`, `touchAndGo`, `x`, `z`, `time`) plus `score`, `grade`,
+`title`, `feedback`, `deductions: [{ factor, points }]`, `taskId` and `at` (ms since 1970).
+
+**The logbook.** A flight runs from the `takeoff` (or an airborne reset) to its landing, crash
+or the next reset (logged then only when it lasted 30 s). Its entry carries duration, distance
+over the ground, highest altitude and the landing grade. Touch-and-goes, crashes on the water
+and mission results (`task:complete` / `task:fail`; failures of free flight are left out, the
+crash is already logged) get entries of their own. The newest 200 entries are kept; the totals
+are kept separately and stay exact. Saved under store key `flightlog` as
+`{ v: 1, totals, entries }` after every change; missing or damaged fields read as empty.
+The Logbook tab (menu section `logbook`) shows the totals and the newest 60 entries; an entry of
+any type shows its title, time and detail. `flightlog:entry` (the entry) is emitted for every
+new entry.
+
 ## 5. Events
 
 | Event | Payload | When |
@@ -464,6 +509,10 @@ byPilot }`; `aircraft:refuelled` `{ kg, fuelKg }`.
 `takeoff`, `touchdown` and `crash` are collected during the physics steps and emitted once
 per frame, after the task's `update`. A water crash usually produces a `touchdown`
 immediately before the `crash`.
+
+Events of the features so far: `wind:changed` (4.12), `aircraft:engine`, `aircraft:fuel-low`,
+`aircraft:loaded`, `aircraft:unloaded`, `aircraft:refuelled` (4.13), `landing:graded`,
+`flightlog:entry` (4.14).
 
 Features emit their own namespaced events (`landing:graded`, `cabin:discovered`,
 `wind:changed`, ...; PLAN 4.2).
@@ -579,7 +628,10 @@ What exists: API unit tests; boot without errors; every built-in task starts and
 flights compared sample by sample with the original game, tolerance 0); the wind, mass,
 engine and swell seams; settings, menu, HUD slots, banner, action button, map layers; world
 and cabins; default values of `sim.env`; offline start through both service workers;
-precache lists up to date.
+precache lists up to date; the wind and waves (`wind*.test.js`, `waves.test.js`), aircraft systems
+(`aircraft.test.js`: Fuel & weight Off and Real, loads, fuel, engine, take-off estimate against measured
+runs, unload action) and flight log (`flightlog.test.js`: gentle, firm and crash landings, logbook,
+reload) features.
 
 The golden fixture (`tests/fixtures/golden.json`) was recorded from the original
 single-file game. With still air and the default aircraft the trajectory must stay
