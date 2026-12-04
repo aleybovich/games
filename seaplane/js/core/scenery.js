@@ -96,7 +96,7 @@ function treeHook(cards){return sh=>{sh.uniforms.tNoise=U.tNoise;sh.uniforms.uTi
   sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying float vTreeH;\n'+FOG_GLSL+CLOUD_GLSL)
     .replace('#include <normal_fragment_begin>','float faceDirection=1.0;vec3 normal=normalize(vNormal);vec3 geometryNormal=normal;')
     .replace('#include <color_fragment>','#include <color_fragment>\ndiffuseColor.rgb*=mix(0.45,1.0,smoothstep(0.0,0.75,vTreeH));')
-    .replace('#include <lights_fragment_end>','#include <lights_fragment_end>\n{float cs=cloudShadow(vFogWorld);reflectedLight.directDiffuse*=cs;reflectedLight.directSpecular*=cs*0.08;reflectedLight.indirectSpecular*=0.15;reflectedLight.indirectDiffuse+=diffuseColor.rgb*0.06*cs;}');};}
+    .replace('#include <lights_fragment_end>','#include <lights_fragment_end>\n{float cs=cloudShadow(vFogWorld);reflectedLight.directDiffuse*=cs;reflectedLight.directSpecular*=cs*0.08;reflectedLight.indirectSpecular*=0.15;reflectedLight.indirectDiffuse+=diffuseColor.rgb*0.06*cs*ENV_LIGHT;}');};}
 const treeMat=new THREE.MeshStandardMaterial({map:ATLAS,alphaTest:0.42,side:THREE.DoubleSide,roughness:0.86,metalness:0,envMapIntensity:0.45});
 treeMat.onBeforeCompile=treeHook(true);treeMat.customProgramCacheKey=()=>'treecards';prepMat(treeMat);
 const treeDepth=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,map:ATLAS,alphaTest:0.42,side:THREE.DoubleSide});
