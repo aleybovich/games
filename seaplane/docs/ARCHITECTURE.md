@@ -447,6 +447,9 @@ restoreEngine()            -> true when running afterwards (a tank run dry stays
 engine()                   -> { running, failed, reason }   reason 'fuel' when it ran dry
 takeoffRun()               -> metres from rest to lift-off for the present mass, flaps, power and headwind
                               (Infinity: it will not fly)
+estimateRun(facts)         -> the same estimate for other facts { massKg, flapNotch, headwindMs, powerScale }
+                              (headwind m/s, negative: tailwind); facts left out are the present ones.
+                              For planning ahead, e.g. a mission sizing a load before it is aboard
 takeoffOutlook()           -> { runM, waterM, capped, margin, headwindMs, massKg, flapNotch }
                               waterM: open water straight ahead (capped: none found within 2.5 km);
                               margin 'ok' (water >= 1.5 x run) | 'marginal' (>= 1.1 x) | 'short'
@@ -558,8 +561,10 @@ event listeners are removed in `end`, however the task ends.
   without it, by the touchdown's sink rate (`shared/landing-model.js`), so it works either way.
 - **Personal bests** are saved under store key `missions` as `{ v: 1, best: { <mission id>: number } }`;
   damaged or missing data reads as no bests.
-- `mission:planned` `{ id, ... }` is emitted at the end of `start(ctx)` with the layout the mission
-  chose (JSON-safe). Tests use it to fly the mission; another feature could use it to log or show it.
+- `mission:planned` `{ id, ... }` is emitted with the layout the mission chose (JSON-safe): at the
+  end of `start(ctx)`, or on the first update by a mission that plans with this flight's wind (the
+  wind feature rolls it on `task:start`, just after `start`). Tests use it to fly the mission;
+  another feature could use it to log or show it.
 - Difficulty (PLAN rule 11): the missions fly in whatever Wind, Waves and Fuel & weight the player
   chose and never set those. Only the mission's own challenge is imposed.
 
@@ -610,6 +615,36 @@ taxi to the pickup point. The smoke (`smoke-view.js`: sprites that rise, grow, f
 0.4 s. Then the HUD target and the map show them. Land, taxi to within 60 m of the pickup and stop.
 Score out of 100: 50 for time (full up to 4 min, none from 14 min) and 50 for the landing. After
 15 minutes the search is called off (fail, headline "Search called off").
+
+**Short lake** (`shortlake`, Hard). Fly to a small lake or tight cove in the hills, land, stop at
+the yellow buoy for 2.5 s and a load of drill cores comes aboard (`aircraft.load`, in 50 kg crates
+the pilot may leave with the UNLOAD action); then get out: airborne, 1.3 km from the middle of the
+lake and 25 m above the ground below. Score: the share of the load that made it out (the best is
+kept). Getting out with no crates left fails ("Load left behind"); a crash fails as usual; `end`
+takes this mission's cargo off however it ends.
+Choosing the lake (`lake-model.js`): probes on a 200 m grid 1.3 to 6.2 km from home (about 0.15 s,
+run once per session: the terrain never changes) find water with land within 950 m along at least
+13 of 16 spokes, 420 to 1000 m across, its rim 180 m back from the shore at least 35 m high on
+average. Every straight run across it (both ways, 45 m off the beaches) is checked by
+`departure-model.js` at increasing loads: the take-off run is the aircraft service's own estimate
+(`estimateRun`, flaps 30, at this flight's mass) times 1.12, and it needs deep water all the way;
+then 60 m of transition, a straight climb to 20 m, one climbing turn (280 m radius, the climb
+flattened by a quarter) onto an exit heading (straight on, or turns of 30 to 150 degrees either
+way) and a straight climb, at a gradient fitted to climbs measured in the flight physics
+(625 / mass - 0.166 at flaps 30, full power, 11 degrees nose-up) times 0.85; the path must clear
+the ground 45 m either side of it by 18 m out to 2.6 km. In wind (`wind.report()`, the strongest
+gust) a headwind is not counted on and a tailwind is planned 1.3 times as strong, also flattening
+the climb over the ground. The heaviest load in whole crates that is sure to get out this way is
+the lake's sure load; the buoy offers 100 kg more (never above the hold or the maximum take-off
+mass), so the pilot has a decision to make: full length, flaps 30 and the right way out, or leave
+crates. A lake where the sure load is under 100 kg is not used; one where even the full hold is
+sure to get out (an open cove) is used only when nothing tighter is found. The buoy is 20 m into
+the lake from the start of the best run, and the objective names the lowest way out ("the lowest
+way out is south-east"). The take-off read-out (4.13) shows run against water ahead: with the
+offered load it is red with flaps up and green with flaps 30. Without the aircraft service there
+is no load (the run is planned at the default 236 m). `tests/e2e/missions-shortlake.test.js` flies
+the planned departure with the full offered load at each lake near home (it gets out) and the same
+load with flaps up (it does not).
 
 ## 5. Events
 
@@ -758,7 +793,9 @@ and cabins (`tests/unit/cabin-sites.test.js`: the rule on made-up coasts and the
 through both service workers; precache lists up to date; the wind and waves (`wind*.test.js`,
 `waves.test.js`), aircraft systems (`aircraft.test.js`: Fuel & weight Off and Real, loads, fuel, engine,
 take-off estimate against measured runs, unload action) and flight log (`flightlog.test.js`: gentle,
-firm and crash landings, logbook, reload) features.
+firm and crash landings, logbook, reload) features; the four missions (`tests/unit/missions-*.test.js`:
+every model on made-up terrain and the real one; `tests/e2e/missions-*.test.js`: start at several
+seeds, completion, every failure, scores that react, the engine, overrides and cargo put back after).
 
 The golden fixture (`tests/fixtures/golden.json`) was recorded from the original
 single-file game. With still air and the default aircraft the trajectory must stay

@@ -106,6 +106,30 @@ test('search and rescue starts at several seeds with a tip in words and no marke
   game.assertNoErrors();
 });
 
+test('the tip gives this flight\'s wind, rolled after the mission starts', async () => {
+  const clickWind = value => {
+    const row = document.querySelector('#settings [data-setting="wind"]');
+    const index = { off: 0, easy: 1, real: 2 }[value];
+    row.querySelectorAll('.seg button')[index].click();
+  };
+  await game.evaluate(clickWind, 'real');
+  try {
+    for (const seed of [11, 12, 13]) {
+      await startRescue(seed);
+      await game.advance(0.1);
+      const flight = await game.evaluate(() => {
+        const report = window.SeaplaneSim.service('wind').report();
+        return { report, text: document.getElementById('obj-s').textContent };
+      });
+      const words = flight.report.calm || flight.report.speedKt < 3 ? /calm/ : new RegExp('at ' + Math.round(flight.report.speedKt) + ' kt');
+      assert.match(flight.text, words, JSON.stringify(flight));
+    }
+  } finally {
+    await game.evaluate(clickWind, 'off');
+  }
+  game.assertNoErrors();
+});
+
 test('the party is spotted only close by with a clear line of sight', async () => {
   const plan = await startRescue(5);
   await game.evaluate(lookFrom, [plan.target, 3500, 400]);

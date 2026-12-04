@@ -14,7 +14,10 @@ import { describeTip, shortTip } from './tip-model.js';
 
 const TITLE = 'Search and rescue';
 
-/** The wind for the tip, from the wind service when the wind is on; null keeps it out. */
+/**
+ * The wind for the tip, from the wind service when the wind is on; null keeps it out. Read on the
+ * first update: the wind feature rolls this flight's conditions just after the task's start().
+ */
 function windReport(sim) {
   const wind = sim.service('wind');
   if (!wind || !wind.level || wind.level() === 'off') return null;
@@ -43,7 +46,7 @@ export function createRescueTask(sim) {
     const plan = planRescue(world.heightAt, world.home, ctx.rand) || fallbackPlan(world.home);
     const target = plan.target;
     const landmark = plan.landmark ? Object.assign({ name: uniquePlaceName('peak', ctx.rand, []) }, plan.landmark) : null;
-    const tip = { kind: target.kind, sector: plan.area.sector, bandKm: plan.area.bandKm, referenceName: landmark && landmark.name, wind: windReport(sim) };
+    const tip = { kind: target.kind, sector: plan.area.sector, bandKm: plan.area.bandKm, referenceName: landmark && landmark.name, wind: null };
     const position = { x: target.x, z: target.z };
     run = {
       target,
@@ -52,6 +55,7 @@ export function createRescueTask(sim) {
       position,
       pickup: target.kind === 'boat' ? position : target.pickup,
       drift: ctx.rand() * Math.PI * 2,
+      windRead: false,
       tookOff: false,
       spotted: false,
       spottedAt: null,
@@ -141,6 +145,10 @@ export function createRescueTask(sim) {
 
   function update(ctx) {
     if (!run) return;
+    if (!run.windRead) {
+      run.tip.wind = windReport(sim);
+      run.windRead = true;
+    }
     moveParty(ctx);
     lookOut(ctx);
     if (isPickedUp(ctx.plane)) {

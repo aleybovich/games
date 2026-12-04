@@ -245,3 +245,97 @@ export const RESCUE = Object.freeze({
   /** below this wind (kt) the tip calls the air calm */
   CALM_KT: 3,
 });
+
+/* ------------------------------- Short lake ------------------------------ */
+export const SHORTLAKE = Object.freeze({
+  ID: 'shortlake',
+  /* Finding lakes: probes on a square grid over this ring around home (m). The terrain is
+     fixed, so the survey runs once per session and is kept. */
+  SEARCH_MIN_M: 1300,
+  SEARCH_MAX_M: 6200,
+  GRID_STEP_M: 200,
+  /** probes that land within this of each other are the same lake (m); each lake is planned
+      from at most this many of them (they recentre to slightly different middles) */
+  LAKE_SPACING_M: 500,
+  CENTRES_PER_LAKE: 3,
+  /* a lake: land within reach in (nearly) every direction */
+  COARSE_SPOKES: 8,
+  COARSE_OPEN_MAX: 2,
+  COARSE_STEP_M: 110,
+  SPOKES: 16,
+  PROBE_STEP_M: 25,
+  PROBE_MAX_M: 950,
+  /** a probe is moved to the middle of its longest stretch this many times */
+  RECENTRE_PASSES: 2,
+  /** at most this many of the spokes may run off into open water: the mouth of a cove */
+  OPEN_SPOKES_MAX: 3,
+  /** the longest straight stretch across the lake must be in this band (m) */
+  LENGTH_MIN_M: 420,
+  LENGTH_MAX_M: 1000,
+  /** the shore is never closer than this to the middle (m) */
+  HALF_WIDTH_MIN_M: 60,
+  /** ground this far behind the shore, averaged round the lake, must be this high: rising ground (m) */
+  RIM_BACK_M: 180,
+  RIM_MIN_MEAN_M: 35,
+  /** stay this far off the beach at both ends of a run (m) */
+  SHORE_KEEP_OFF_M: 45,
+  LANE_HALF_WIDTH_M: 18,
+  LANE_STEP_M: 20,
+
+  /* the load */
+  /** the cargo is sized in steps of this (kg): the aircraft feature's unload step */
+  CRATE_KG: 50,
+  /** the most the hold takes (kg): the aircraft feature's maxCargoKg */
+  CARGO_MAX_KG: 600,
+  /** a lake that is not sure to let this much out is not used (kg) */
+  CARGO_MIN_KG: 100,
+  /** waiting at the buoy on top of what is sure to get out: the pilot's decision (kg) */
+  CARGO_TEMPTATION_KG: 100,
+  CARGO_LABEL: 'drill cores',
+  /** time stopped at the buoy before the load is aboard (s) */
+  LOADING_S: 2.5,
+  /** stop within this distance of the pickup buoy (m) */
+  PICKUP_RADIUS_M: 45,
+  /** the buoy lies this far into the lake from the start of the planned run (m) */
+  BUOY_INTO_LAKE_M: 20,
+  /** "out": this far from the middle of the lake, and this high above the ground below (m) */
+  EXIT_DISTANCE_M: 1300,
+  EXIT_CLEARANCE_M: 25,
+
+  /* Planning the departure. The run comes from the aircraft service's estimateRun() (flaps 30,
+     full power); without the aircraft feature there is no cargo and the lake is planned with
+     FALLBACK_RUN_M, that estimate for the default aircraft in still air. */
+  FLAP_NOTCH: 2,
+  FALLBACK_RUN_M: 236,
+  FALLBACK_MASS_KG: 1900,
+  /** climb gradient after lift-off (flaps 30, full power, 11 degrees nose-up): numerator / mass - offset.
+      Measured in the flight physics: 0.163 at 1900 kg, 0.141 at 2100, 0.114 at 2300, 0.084 at 2500
+      (8 degrees nose-up: 0.141, 0.120, 0.096, 0.060); the fit is a little low in between */
+  CLIMB_GRADIENT_NUMERATOR_KG: 625,
+  CLIMB_GRADIENT_OFFSET: 0.166,
+  /** airspeed in that climb (m/s, about 65 kt): a tailwind flattens the climb over the ground by airspeed / (airspeed + tailwind) */
+  CLIMB_AIRSPEED_MS: 33,
+  /** distance from lift-off to an established climb (m) */
+  TRANSITION_M: 60,
+  /** margins that make the plan the cautious one */
+  RUN_MARGIN: 1.12,
+  CLIMB_MARGIN: 0.85,
+  /** a headwind is not counted on (it may drop); a tailwind is planned this much stronger (gusts, shifts) */
+  TAILWIND_GUST_FACTOR: 1.3,
+  /** the wind is read this high above the lake (m) */
+  WIND_SAMPLE_HEIGHT_M: 20,
+  /** the climb-out must clear the ground by this much (m), checked this far out and this wide */
+  DEPARTURE_CLEARANCE_M: 18,
+  DEPARTURE_CHECK_M: 2600,
+  DEPARTURE_HALF_WIDTH_M: 45,
+  DEPARTURE_STEP_M: 40,
+  /** only the runs with the most water ahead are tried */
+  RUNS_TRIED: 8,
+  /** a climbing turn may start at this height (m); its radius (m); and how much it flattens the climb */
+  TURN_MIN_HEIGHT_M: 20,
+  TURN_RADIUS_M: 280,
+  TURN_CLIMB_FACTOR: 0.75,
+  /** exits are tried straight ahead and in steps to either side, up to the largest turn (degrees) */
+  EXIT_TURN_STEP_DEG: 30,
+  EXIT_TURN_MAX_DEG: 150,
+});
