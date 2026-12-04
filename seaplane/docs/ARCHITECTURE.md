@@ -248,7 +248,7 @@ not a crash, e.g. "Search called off"; both optional).
   `sim.addRewindState`.
 - *Right after.* The aircraft is restored exactly; the throttle lever, flaps button and HUD show the restored
   values, spray and foam are cleared and the camera is where it was. The flight then waits 3 s
-  (`REWIND.holdS`, real time) with a banner "Rewound 30 s · Flying in 3…", so the pilot can see the picture,
+  (`REWIND.holdS`, real time) with a banner "Resuming in 3…" counting down to 1 (it closes when the flight goes on), so the pilot can see the picture,
   set the throttle and (with tilt steering) settle the phone before the same approach comes at them again;
   tilt is re-centred meanwhile. During the wait nothing moves and `frame` is emitted with dt 0. Pausing pauses
   the wait. `sim.debug.advance()` ends the wait and flies at once.
