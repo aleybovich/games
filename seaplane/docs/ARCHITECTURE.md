@@ -23,10 +23,15 @@ seaplane/
     sim.js                 ES module: `export const sim = window.SeaplaneSim`
   js/core/                 the simulator, classic scripts sharing one global scope
     util.js terrain.js waves.js renderer.js sky.js textures.js lights.js water.js
-    terrain-material.js scenery.js cabin-sites.js cabin-view.js chunks.js postfx.js particles.js aircraft-model.js
+    terrain-material.js scenery.js cabin-sites.js cabin-view.js chunks.js chunk-arrivals.js postfx.js particles.js
+    warmup.js aircraft-model.js
     trim-model.js          elevator trim, pure logic (unit-tested in Node); trim.js wires it (setting, keys, HUD)
     physics.js input.js audio.js task-helpers.js tasks.js tasks/*.js task-runtime.js
-    menu.js trim.js camera.js hud.js nav-map.js rewind-history.js rewind.js main.js pwa.js
+    menu.js trim.js render-pose.js camera.js hud.js nav-map.js rewind-history.js rewind.js
+    adaptive-resolution.js perf-overlay.js main.js pwa.js
+    (smooth frames, PLAN piece 16: chunk-arrivals.js joins built terrain a few chunks a frame and uploads it;
+     warmup.js compiles every shader while loading; render-pose.js gives the drawn frame a pose between two
+     physics steps; adaptive-resolution.js lowers the pixel ratio under load; perf-overlay.js is the ?perf read-out)
   js/features/index.js     loads every feature (ES module)
   js/features/loader.js    installs features, isolating failures (pure)
   js/features/<name>/index.js   wind, aircraft, flightlog, missions, wildlife, debrief (done); atmosphere, career (stubs)
@@ -317,6 +322,9 @@ home                           { x, z, heading } where every task starts (headin
 cabins()                       -> cabin records of the chunks loaded right now (near the aircraft)
 cabinInChunk(cx, cz)           -> Promise of the cabin record of that chunk, or null
 cabinsWithin(x, z, radiusM)    -> Promise of the cabin records within radiusM of x, z, nearest first
+warmUp(object)                 registers a model a feature will show later (a boat, a whale, a stand-in with the
+                               same materials): it is drawn once off screen, behind the loading screen or at the
+                               next frame, so its shaders compile then and never in the middle of a flight
 crash(reason)                  ends the flight as if the aircraft hit something: `reason` (no full
                                stop) goes on the result screen and in the `crash` event. Only in mode
                                'fly' and not crashed already; returns whether it crashed
@@ -454,7 +462,8 @@ setControls(command | null)            hold one command
 setThrottle(0..1)  setFlaps(notch)  setTrim(-1..1)   setTrim also clears what Auto has taken over
 setTaskSeed(seed | null)               fix ctx.rand for the tasks started from now on
 setRealtime(bool)  setRendering(bool)  freeze / unfreeze the real-time loop and drawing
-renderFrames(count) -> Promise         draw frames (and let terrain stream in), e.g. before a screenshot
+renderFrames(count) -> Promise         draw frames (and let terrain stream in and join the scene), e.g. before
+                                       a screenshot
 stepsPerFrame = 2, stepSeconds = 1/120
 ```
 A debug frame is exactly two physics steps (1/60 s): input, physics, task update, events.
@@ -1009,7 +1018,10 @@ debrief (`tests/unit/debrief-analysis.test.js`: a synthetic flight for every cau
 `tests/e2e/debrief.test.js`: a dive, a nose-down touchdown, a stall and a hillside flown into, rewind and a
 second crash, result notes, phone size); the elevator trim (`tests/unit/trim-model.test.js`: limits, rate, the
 Auto state machine; `tests/e2e/trim.test.js`: hands-off speeds at every trim, keys and buttons, Auto on a held
-tilt, the flare, the take-off run, task start, rewind, the setting, screenshots).
+tilt, the flare, the take-off run, task start, rewind, the setting, screenshots); smooth frames
+(`tests/e2e/smooth.test.js`: no shader compiled when wildlife first comes into view on Fast and High, new terrain
+joining a few chunks a frame nearest first and uploaded before a turn shows it, adaptive resolution down and up,
+the `?perf` overlay).
 
 The golden fixture (`tests/fixtures/golden.json`) was first recorded from the original
 single-file game; since piece 14 (PLAN 1.7) it holds the trajectories of the realistic drag and
@@ -1078,3 +1090,19 @@ both workers.
     file until `node tools/gen-precache.mjs` is run. That is on purpose.
 14. `sim.startTask` goes fullscreen on touch devices, like the Start button. In tests call
     `game.setSize()` (it leaves fullscreen first) rather than resizing the page directly.
+15. **Draw from `RENDER_POSE`, not `st`.** Physics steps at 1/120 s and the screen at whatever the device
+    gives; drawing the last physics state made turns judder. `js/core/render-pose.js` keeps the pose before
+    the last step and `renderFrame` draws the aircraft, the camera, the water's position and its clock at
+    the point between the two steps that the frame's time reaches (`acc / FIXED`). Debug frames
+    (`advance`, `renderFrames`) end on a whole step, so they draw `st` exactly. Physics and the golden
+    flights do not change. The water mesh follows the drawn pose continuously (it used to jump on a 40 m
+    grid, which re-sampled the swell).
+16. Terrain chunks do not join the scene when the worker answers: they wait in a queue
+    (`js/core/chunk-arrivals.js`) that each frame works through for 3 ms, nearest and in-front first, cabin
+    models as separate jobs. Look at `chunks` only after `renderFrames()` (which waits for the queue), not
+    after a bare timeout.
+17. A new kind of model shown mid-flight compiles its shaders on the frame it first appears (a visible
+    hitch on a phone). Register it, or a stand-in with the same materials, with `sim.world.warmUp`.
+    `renderer.info.programs.length` must not grow in flight; the `?perf` overlay shows it.
+18. Adaptive resolution counts only real-time frames, so tests and screenshots always draw at the
+    setting's own pixel ratio. `renderPixelRatio` is what is drawn now; `PIXEL_RATIO` is the setting's.

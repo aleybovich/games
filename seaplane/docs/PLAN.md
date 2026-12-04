@@ -244,6 +244,7 @@ Rules for a piece:
 | 13 | Crash debrief (1.6) | know why it crashed | on main |
 | 14 | Realistic drag and propeller | glides and slows like a floatplane | on main |
 | 15 | Elevator trim, Auto / Manual | fly any speed hands-off | on main |
+| 16 | Smooth frames: no hitches when turning, adaptive resolution | steady frame rate on phones | done |
 | 11 | Final review: correctness, code quality, play-through on phone and desktop sizes | | |
 
 Small fixes made between pieces (closable banner, tilt centring, control switch on resume,
