@@ -25,7 +25,7 @@ seaplane/
     util.js terrain.js waves.js renderer.js sky.js textures.js lights.js water.js
     terrain-material.js scenery.js cabin-sites.js cabin-view.js chunks.js postfx.js particles.js aircraft-model.js
     physics.js input.js audio.js task-helpers.js tasks.js tasks/*.js task-runtime.js
-    menu.js camera.js hud.js nav-map.js main.js pwa.js
+    menu.js camera.js hud.js nav-map.js rewind-history.js rewind.js main.js pwa.js
   js/features/index.js     loads every feature (ES module)
   js/features/loader.js    installs features, isolating failures (pure)
   js/features/<name>/index.js   wind, aircraft, flightlog (done); atmosphere, career, missions, wildlife (stubs)
@@ -182,6 +182,9 @@ sim.startTask(id)            -> Promise. Does what the Start button does: sound 
 sim.mode()                   'loading' | 'menu' | 'fly' | 'result'
 sim.activeTaskId()           id of the running task, or null
 sim.plane                    live, read-only view of the flight state (below)
+sim.rewind(seconds = 30)     -> { fromTime, toTime, seconds, crashed } or null. Rewind (below)
+sim.canRewind()              -> true while a rewind is possible
+sim.addRewindState({ create, capture, restore }) -> remove()   a feature's state that goes back with a rewind
 ```
 
 `sim.plane` (also `ctx.plane` in tasks). Vectors are live THREE objects: read them, do not
@@ -215,6 +218,49 @@ Task context `ctx` (unchanged from the original game, plus `ctx.world` additions
 `ctx.target(pos | null)`, `ctx.action(label, fn)`, `ctx.toast(text)`, `ctx.autopilot(fn | null)`,
 `ctx.coach(cmd | null)`, `ctx.placeAirborne(pos, headingRad, airspeed)`,
 `ctx.complete(text, stats)`, `ctx.fail(text)`.
+
+**Rewind** (PLAN 1.6, `js/core/rewind.js`; the ring buffer is `js/core/rewind-history.js`, pure).
+- *Recording.* At the start of every flying frame, at most every 0.5 s of simulation time
+  (`REWIND.recordEveryS`), the flight is copied into the next of 81 preallocated snapshots (40 s,
+  `REWIND.depthS`; the oldest is reused, nothing is allocated): every field of the flight state (position,
+  velocity, attitude, angular velocity, throttle, rpm, flaps and flap travel, air and water timers, the
+  touchdown and lift-off records, `flying`, the read-outs, the wind at the aircraft, the clock), the smoothed
+  controls, the task clock (`ctx.time`), the camera, and every state registered with `sim.addRewindState`.
+  Nothing is recorded in the menu, on a result screen or once crashed. A `reset` (task start, `placeAirborne`,
+  `sim.debug.reset`) and every `task:start` begin a new history.
+- *When.* `canRewind()` is true during a task that has recorded something, while flying, on the crash
+  screen or in the pause menu; not after a mission ended. The crash screen offers **Rewind 30 s** (the main
+  button) next to Fly again and Missions; the pause menu has **Rewind 30 s** next to Resume; **R** does the same
+  on both screens. It is a training aid, always there, not a setting.
+- *Where to.* `seconds` before the crash (its `crash` event time; the wreck's sinking afterwards does not
+  count), or before now when there was none: the newest snapshot at or before that time, the oldest when the
+  flight is shorter. Snapshots after it are dropped, so rewinding again after the next crash counts from the
+  new crash and can reach further back.
+- *The task goes on.* A crash no longer ends the task: the crash screen comes up 1.8 s of flying time later
+  with the task still active behind it (its `update` is not run while crashed). A rewind puts the pilot back
+  into it: objective panel, target marker, action button, autopilot and coach are as the task left them, and
+  the task's own progress (rings passed, comfort, a mission's engine failure, cargo) stays as it was at the
+  crash. Only ending the task from the crash screen (Fly again, Missions, or any new task start) fails it:
+  `task:fail` then `task:end`. A task that wants its own state to go back registers it with
+  `sim.addRewindState`.
+- *Right after.* The aircraft is restored exactly; the throttle lever, flaps button and HUD show the restored
+  values, spray and foam are cleared and the camera is where it was. The flight then waits 3 s
+  (`REWIND.holdS`, real time) with a banner "Rewound 30 s · Flying in 3…", so the pilot can see the picture,
+  set the throttle and (with tilt steering) settle the phone before the same approach comes at them again;
+  tilt is re-centred meanwhile. During the wait nothing moves and `frame` is emitted with dt 0. Pausing pauses
+  the wait. `sim.debug.advance()` ends the wait and flies at once.
+- *Features.* `sim.addRewindState({ create() -> slot, capture(slot), restore(slot) })`: `create` is called
+  once per snapshot when registering (so capturing allocates nothing), `capture` fills a slot 2 times a second,
+  `restore` gets the slot rewound to, after the core state is back and before `rewind` is emitted. Registering
+  clears the history (register at install). Errors are caught and logged. Then `rewind` `{ fromTime, toTime,
+  seconds, crashed }` is emitted for everything else that wants to react (sim times in s). The aircraft
+  feature registers the fuel (an engine that ran dry since runs again; at Fuel & weight Off the fuel stays the
+  default; a mission's engine failure and the cargo stay as they are); the flight log treats a rewind like a
+  reset where the aircraft is now (a landing being judged is dropped; the crash stays logged). The wind needs
+  nothing: gusts and drift are functions of the sim time, and its terrain look-up starts afresh when the
+  time goes back. The Real sea state is not rolled back (it eases slowly anyway).
+- *Exact.* With the same controls, a rewound flight flies the same trajectory again bit for bit (checked in
+  `tests/e2e/rewind.test.js`, still air).
 
 ### 4.7 World: `sim.world`
 
@@ -350,11 +396,13 @@ A layer that throws is logged once and skipped; other layers still draw.
 
 ```
 advance(seconds) -> { frames, mode }   fast-forward the flight; no rendering. Only in mode 'fly';
-                                       stops early when the task ends.
+                                       stops early when the task ends (or the crash screen comes up).
+                                       Ends the wait after a rewind.
 reset({ x, z, headingDeg, y, speed })  aircraft at rest on the water, or airborne when y (m) and
                                        speed (airspeed, m/s) are given; sim clock back to 0
 snapshot()                             plain-data copy of the state (JSON-safe), fields as sim.plane plus
-                                       mode, task, taskTime, pos/vel/q/angVel/wind as arrays, gs, liftoff
+                                       mode, task, taskTime, pos/vel/q/angVel/wind as arrays, gs, liftoff,
+                                       rewindHoldS (real seconds the flight still waits after a rewind)
 setPilot(fn(dt, plane) | null)         scripted pilot returning a control command each frame
 setControls(command | null)            hold one command
 setThrottle(0..1)  setFlaps(notch)
@@ -543,16 +591,17 @@ new entry.
 
 | Event | Payload | When |
 |---|---|---|
-| `frame` | `dt` (s) | once per simulated frame, after physics, the task update and the events below. Emitted in every mode (in the menu too); not while the loop is frozen by `sim.debug` |
+| `frame` | `dt` (s) | once per simulated frame, after physics, the task update and the events below. Emitted in every mode (in the menu too); not while the loop is frozen by `sim.debug`. With dt 0 while the flight waits after a rewind |
 | `physics` | `dt` = 1/120 | after every physics step in flight |
 | `render` | `dt` | after a frame was drawn |
 | `reset` | `{ x, z, headingDeg, airborne }` | the aircraft was put somewhere (task start, `placeAirborne`, debug reset). A reset on the water is followed by another with `airborne: true` when a task starts in the air |
 | `task:start` | `{ id, task, seed, continued? }` | after `def.start(ctx)`. `seed` is the integer `ctx.rand` was seeded with (fixed by `sim.debug.setTaskSeed`): derive your own repeatable series from it rather than drawing from `ctx.rand`. `continued: true` (no `seed`) when free flight goes on after a finished mission |
 | `task:end` | `{ id, task }` | a task was ended or replaced |
-| `task:complete`, `task:fail` | `{ id, task, text, stats }` | the result screen is about to show; followed by `task:end` |
+| `task:complete`, `task:fail` | `{ id, task, text, stats }` | the result screen is about to show; followed by `task:end`. After a crash `task:fail` comes only when the pilot ends the task from the crash screen (Fly again, Missions, another task start), immediately before `task:end`; a rewind instead means no failure (4.6) |
 | `takeoff` | `{ x, z, time, ias, gs }` | the floats have been clear of the water for 1.5 s; position, time and speeds are those of the lift-off moment |
 | `touchdown` | `{ x, z, vs, ias, gs, time, pitch, bank }` | first water contact after at least 1.5 s in the air (same object as `plane.lastTouch`) |
-| `crash` | `{ reason, x, y, z, ias, gs, vs, time }` | once per crash. `task:fail` follows 1.8 s of flying time later |
+| `crash` | `{ reason, x, y, z, ias, gs, vs, time }` | once per crash. The crash screen follows 1.8 s of flying time later, the task still active behind it |
+| `rewind` | `{ fromTime, toTime, seconds, crashed }` | the flight went back from `fromTime` (the crash, or now) to `toTime` (sim seconds), after the core and every `sim.addRewindState` state were restored (4.6) |
 | `chunk:add`, `chunk:remove` | chunk record `{ cx, cz, lod, group, cabin? }` | a terrain chunk entered / left the scene. `group` is its THREE.Group (local origin at the chunk corner) |
 | `menu:open` | `{ paused }` | the menu came up (`paused`: a flight is waiting behind it) |
 | `menu:close` | - | the menu was left for the cockpit |
@@ -686,7 +735,9 @@ and cabins (`tests/unit/cabin-sites.test.js`: the rule on made-up coasts and the
 through both service workers; precache lists up to date; the wind and waves (`wind*.test.js`,
 `waves.test.js`), aircraft systems (`aircraft.test.js`: Fuel & weight Off and Real, loads, fuel, engine,
 take-off estimate against measured runs, unload action) and flight log (`flightlog.test.js`: gentle,
-firm and crash landings, logbook, reload) features.
+firm and crash landings, logbook, reload) features; rewind (`tests/unit/rewind-history.test.js`, the ring
+buffer; `tests/e2e/rewind.test.js`: crash screen, exact restore and replay, rewinding again, short flights,
+pause menu, the countdown, fuel).
 
 The golden fixture (`tests/fixtures/golden.json`) was recorded from the original
 single-file game. With still air and the default aircraft the trajectory must stay
@@ -743,7 +794,8 @@ both workers.
    strong wind takes rudder and power. Both are products of the wind vector and exactly
    zero in still air (the golden flights are unchanged).
 10. The result screen after a crash comes 1.8 s of flying time later (it was a wall-clock
-    timer before), so `advance()` covers it.
+    timer before), so `advance()` covers it. The task is still active then (`sim.activeTaskId()`); it
+    fails and ends only when the pilot leaves the crash screen without rewinding.
 11. Cabins, rocks and trees exist only on chunks near the aircraft; `chunk:add` fires again
     when a chunk is rebuilt at another level of detail.
 12. `sim.env.fog.density` is set by the core at load to match the graphics quality.

@@ -132,6 +132,14 @@ export function install(sim) {
     if (info.airborne) startFlight(0);
   }
 
+  /**
+   * The flight went back in time (sim.rewind): like a reset where the aircraft is now. A landing being judged did not
+   * happen and the flight under way ends; what is aloft is a new flight. A crash that is being undone stays logged.
+   */
+  function onRewind() {
+    onReset({ airborne: plane.flying });
+  }
+
   function onFrame(seconds) {
     if (sim.mode() !== 'fly') return;
     flight.sample(seconds, plane.pos.x, plane.pos.z, plane.altFt);
@@ -152,6 +160,7 @@ export function install(sim) {
   sim.on('touchdown', onTouchdown);
   sim.on('crash', onCrash);
   sim.on('reset', onReset);
+  sim.on('rewind', onRewind);
   sim.on('frame', onFrame);
   sim.on('task:complete', result => onTaskResult(true, result));
   sim.on('task:fail', result => onTaskResult(false, result));

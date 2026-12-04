@@ -286,6 +286,13 @@ export function install(sim) {
     return running;
   }
 
+  /** After a rewind: the fuel of that moment, an engine that starved since then running again. */
+  function restoreForRewind(slot) {
+    systems.restoreRewind(slot);
+    announceEngineChange(true);
+    refreshHud();
+  }
+
   /* ---- events ---- */
 
   function onLevelChanged(value) {
@@ -324,6 +331,11 @@ export function install(sim) {
   sim.on('reset', onReset);
   sim.on('frame', onFrame);
   sim.on('task:start', refreshHud);
+  sim.addRewindState({
+    create: systems.createRewindSlot,
+    capture: systems.captureRewind,
+    restore: restoreForRewind,
+  });
 
   sim.provide('aircraft', {
     level: () => systems.level(),

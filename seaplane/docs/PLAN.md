@@ -61,6 +61,11 @@ and progress that carries over. This file is the brief every contributor works f
 - **Landing grade** for every landing, shown on touchdown and stored in the logbook.
 - **Living world**: whales, fishing boats and ferries with wakes, birds. Collisions matter.
 
+### 1.6 Training aids
+- **Rewind after a crash**: the crash screen offers "Rewind 30 s". The flight goes back to
+  where it was 30 seconds before the crash (or as far back as the flight goes), mission and
+  all, so a failed landing can be flown again straight away and as often as wanted.
+
 ## 2. Engineering rules
 
 These apply to all new code and to any existing code we touch.
@@ -142,7 +147,7 @@ Wired into the core so far: `wind`, `sea.swellScale`, all of `sim.aircraft`. The
 `sim.on(name, fn)` returns an unsubscribe function; `sim.off`, `sim.emit`. Payloads are in
 `docs/ARCHITECTURE.md` section 5.
 Core emits: `frame(dt)`, `physics(dt)`, `render(dt)`, `task:start`, `task:end`,
-`task:complete`, `task:fail`, `takeoff(info)`, `touchdown(info)`, `crash(info)`, `reset(info)`,
+`task:complete`, `task:fail`, `takeoff(info)`, `touchdown(info)`, `crash(info)`, `reset(info)`, `rewind(info)`,
 `chunk:add(rec)`, `chunk:remove(rec)`, `menu:open`, `menu:close`, `tasks:changed`,
 `service:added`, `features:ready`.
 Features may emit their own, namespaced: `landing:graded`, `cabin:discovered`,
@@ -173,6 +178,8 @@ Signatures and layout budgets: `docs/ARCHITECTURE.md` sections 4.8, 4.9 and 6.
 - `sim.map.addLayer(draw(g, view))` to draw on the nav map; `view.project(x, z)` is the
   world-to-map projector. Returns a remove function.
 - `sim.registerTask(def)` as today; `sim.startTask(id)`, `sim.tasks`, `sim.plane`, `sim.mode()`.
+- `sim.rewind(seconds)`, `sim.canRewind()`, `sim.addRewindState({ create, capture, restore })` for a
+  feature's state that must go back with a rewind (ARCHITECTURE 4.6).
 
 ### 4.5 World and debug
 - `sim.world`: the task helpers (`heightAt`, `waveAt`, `findWater`, `addBuoy`, `addDock`,
@@ -212,6 +219,7 @@ Rules for a piece:
 | 8 | Living world: boats, ferries, whales, birds; Traffic & wildlife On / Off | a world that is not empty | in progress |
 | 9 | Career: discover cabins, jobs, money, fuel caches | a reason to keep flying | |
 | 10 | Integration: jobs with load, fuel, weather and wind modifiers; balance | features that feed each other | |
+| 12 | Rewind 30 s after a crash (1.6) | train a failed landing again at once | on main |
 | 11 | Final review: correctness, code quality, play-through on phone and desktop sizes | | |
 
 Small fixes made between pieces (closable banner, tilt centring, control switch on resume,

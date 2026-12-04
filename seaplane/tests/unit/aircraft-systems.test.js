@@ -123,3 +123,48 @@ test('a mission failure stays until restored; restoreDefaults gives the aircraft
   assert.equal(systems.payload().kg, 0);
   assert.equal(systems.restore(), true);
 });
+
+test('a rewind brings the fuel back and restarts an engine that starved since', () => {
+  const { aircraft, systems } = setUp('real');
+  systems.setFuel(1);
+  const slot = systems.createRewindSlot();
+  systems.captureRewind(slot);
+  for (let i = 0; i < 600 && aircraft.engine.running; i++) systems.burn(1, 1);
+  assert.equal(aircraft.engine.running, false);
+  assert.equal(systems.engine().reason, 'fuel');
+  systems.restoreRewind(slot);
+  assert.equal(aircraft.fuelKg, 1);
+  assert.equal(aircraft.engine.running, true);
+});
+
+test("a rewind leaves a mission's engine failure and the cargo as they are", () => {
+  const { aircraft, systems } = setUp('real');
+  const slot = systems.createRewindSlot();
+  systems.captureRewind(slot);
+  systems.load({ kg: 100, label: 'Mail' });
+  systems.fail('failure');
+  systems.burn(0.5, 60);
+  systems.restoreRewind(slot);
+  assert.equal(aircraft.fuelKg, 180);
+  assert.equal(aircraft.engine.running, false);
+  assert.equal(systems.cargoKg(), 100);
+});
+
+test('a rewind brings back whether the low-fuel warning was given', () => {
+  const { systems } = setUp('real');
+  systems.setFuel(60);
+  const slot = systems.createRewindSlot();
+  systems.captureRewind(slot);
+  systems.setFuel(30);
+  assert.equal(systems.takeLowFuelNotice(), true);
+  systems.restoreRewind(slot);
+  systems.setFuel(30);
+  assert.equal(systems.takeLowFuelNotice(), true, 'warned again when the fuel runs low again');
+});
+
+test('at Fuel & weight Off a rewind keeps the default fuel', () => {
+  const { aircraft, systems } = setUp('off');
+  systems.restoreRewind({ fuelKg: 12, lowFuelTold: true });
+  assert.equal(aircraft.fuelKg, 180);
+  assert.equal(aircraft.engine.running, true);
+});
