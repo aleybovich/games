@@ -223,6 +223,30 @@ test('Real: a heavier load gives a longer measured take-off run and the estimate
   }
 });
 
+test('estimateRun plans a run for other facts and matches takeoffRun for the present ones', async () => {
+  await game.startTask('free', { seed: 1 });
+  await game.advance(0.5);
+  const runs = await game.evaluate(() => {
+    const service = window.SeaplaneSim.service('aircraft');
+    const massKg = service.payload().massKg;
+    return {
+      present: service.takeoffRun(),
+      same: service.estimateRun({}),
+      flaps: service.estimateRun({ flapNotch: 2, headwindMs: 0 }),
+      heavy: service.estimateRun({ massKg: massKg + 400, flapNotch: 2, headwindMs: 0 }),
+      headwind: service.estimateRun({ massKg: massKg + 400, flapNotch: 2, headwindMs: 6 }),
+      tailwind: service.estimateRun({ massKg: massKg + 400, flapNotch: 2, headwindMs: -4 }),
+      massAfter: service.payload().massKg,
+      massBefore: massKg,
+    };
+  });
+  assert.equal(runs.same, runs.present);
+  assert.ok(runs.flaps < runs.present, `flaps 30 ${runs.flaps} m vs clean ${runs.present} m`);
+  assert.ok(runs.heavy > runs.flaps, `${runs.heavy} m heavy vs ${runs.flaps} m`);
+  assert.ok(runs.headwind < runs.heavy && runs.tailwind > runs.heavy, JSON.stringify(runs));
+  assert.equal(runs.massAfter, runs.massBefore, 'planning puts nothing aboard');
+});
+
 test('the take-off read-out reads the water ahead and colours the margin', async () => {
   await game.evaluate(setLevel, 'real');
   await game.startTask('free', { seed: 1 });

@@ -5,7 +5,7 @@ building and the rules; this file says how the code is laid out and what the pub
 If the code and this file disagree, that is a bug: fix one of them in the same change.
 
 Contents: 1 file map, 2 load order, 3 conventions and units, 4 the public API (4.12: the wind service, 4.13: the aircraft service,
-4.14: the flight log),
+4.14: the flight log, 4.15: the missions),
 5 events, 6 HUD and menu, 7 adding a feature, 8 tests, 9 offline, 10 gotchas.
 
 ## 1. File map
@@ -28,7 +28,7 @@ seaplane/
     menu.js camera.js hud.js nav-map.js rewind-history.js rewind.js main.js pwa.js
   js/features/index.js     loads every feature (ES module)
   js/features/loader.js    installs features, isolating failures (pure)
-  js/features/<name>/index.js   wind, aircraft, flightlog (done); atmosphere, career, missions, wildlife (stubs)
+  js/features/<name>/index.js   wind, aircraft, flightlog, missions (done); atmosphere, career, wildlife (stubs)
   sw.js                    service worker; VERSION and CORE are generated
   tools/gen-precache.mjs   regenerates the offline lists in seaplane/sw.js and ../sw.js
   tools/calibrate-takeoff.mjs   measures take-off runs in the physics, compares the aircraft estimate
@@ -217,7 +217,10 @@ Task context `ctx` (unchanged from the original game, plus `ctx.world` additions
 `ctx.world` (same object as `sim.world`), `ctx.objective(title, text, progress)`,
 `ctx.target(pos | null)`, `ctx.action(label, fn)`, `ctx.toast(text)`, `ctx.autopilot(fn | null)`,
 `ctx.coach(cmd | null)`, `ctx.placeAirborne(pos, headingRad, airspeed)`,
-`ctx.complete(text, stats)`, `ctx.fail(text)`.
+`ctx.setThrottle(0..1)` (moves the power lever, e.g. to cruise power after `placeAirborne`; the
+pilot can move it again at once), `ctx.complete(text, stats)`, `ctx.fail(text, stats, headline)`
+(`stats` as for `complete`; `headline` replaces the result title "Crashed" for a failure that is
+not a crash, e.g. "Search called off"; both optional).
 
 **Rewind** (PLAN 1.6, `js/core/rewind.js`; the ring buffer is `js/core/rewind-history.js`, pure).
 - *Recording.* At the start of every flying frame, at most every 0.5 s of simulation time
@@ -492,6 +495,9 @@ restoreEngine()            -> true when running afterwards (a tank run dry stays
 engine()                   -> { running, failed, reason }   reason 'fuel' when it ran dry
 takeoffRun()               -> metres from rest to lift-off for the present mass, flaps, power and headwind
                               (Infinity: it will not fly)
+estimateRun(facts)         -> the same estimate for other facts { massKg, flapNotch, headwindMs, powerScale }
+                              (headwind m/s, negative: tailwind); facts left out are the present ones.
+                              For planning ahead, e.g. a mission sizing a load before it is aboard
 takeoffOutlook()           -> { runM, waterM, capped, margin, headwindMs, massKg, flapNotch }
                               waterM: open water straight ahead (capped: none found within 2.5 km);
                               margin 'ok' (water >= 1.5 x run) | 'marginal' (>= 1.1 x) | 'short'
@@ -587,6 +593,107 @@ The Logbook tab (menu section `logbook`) shows the totals and the newest 60 entr
 any type shows its title, time and detail. `flightlog:entry` (the entry) is emitted for every
 new entry.
 
+### 4.15 Missions: `js/features/missions/`
+
+Four more tasks (PLAN 1.5), registered with `sim.registerTask` by a thin `index.js`. Each mission
+has its own folder: pure `*-model.js` files (terrain questions asked of a height function, scores;
+unit-tested with made-up terrain in `tests/unit/helpers/fake-terrain.js` and with the real terrain),
+`*-view.js` files (markers, map layer, HUD widgets) and a `*-task.js` that wires them to the task
+runner. `shared/` holds what they share: geometry, terrain probes, place names, formats, landings,
+personal bests, the engine helper, a world marker and map-drawing helpers. Every tunable is in
+`config.js`. A mission keeps its state in one object created in `start(ctx)` and dropped in
+`end(ctx)`; its world objects go through `sim.world.track()`, and its map layer, HUD widget and
+event listeners are removed in `end`, however the task ends.
+
+- **Landings.** With the flight log a mission scores a landing by its grade (`landing:graded`);
+  without it, by the touchdown's sink rate (`shared/landing-model.js`), so it works either way.
+- **Personal bests** are saved under store key `missions` as `{ v: 1, best: { <mission id>: number } }`;
+  damaged or missing data reads as no bests.
+- `mission:planned` `{ id, ... }` is emitted with the layout the mission chose (JSON-safe): at the
+  end of `start(ctx)`, or on the first update by a mission that plans with this flight's wind (the
+  wind feature rolls it on `task:start`, just after `start`). Tests use it to fly the mission;
+  another feature could use it to log or show it.
+- Difficulty (PLAN rule 11): the missions fly in whatever Wind, Waves and Fuel & weight the player
+  chose and never set those. Only the mission's own challenge is imposed.
+
+**Scenic flight** (`scenic`, Easy). Three or four sights are found in the terrain 1.4 to 3.8 km from
+home (`sights-model.js`: a summit of 140 to 520 m, a fjord 110 to 600 m wide between walls, a small
+island, a sea cliff rising 150 m behind the shore; at least 900 m apart, named, ordered into one
+sweep round home; a wider search and then plain viewpoints if the terrain offers too few). A sight
+counts as shown when the aircraft passes within 520 m of it and no more than 280 m above it, in any
+order. Then land near the yellow buoy at home and stop within 450 m of it. A floating marker hangs
+over every sight still to be shown (the next one bright) and the nav map numbers them.
+Passenger comfort (`comfort-model.js`) starts at 100 and only loses points beyond what a passenger
+tolerates: load factor beyond 1 +- 0.3 g (smoothed over 0.3 s, so a single bump of turbulence is
+not a pull-up), bank beyond 30 degrees, climb beyond 1500 or sink beyond 1100 ft/min, roll rates
+beyond 24 and pitch rates beyond 9 degrees per second (abrupt inputs), stall warnings, and every
+landing graded below 88. Gentle flying keeps all 100. The left HUD slot shows the score with the
+passenger's mood, or a hint ("Shallower turns") while points are going. At 0 the mission fails
+("Passenger airsick"). The result lists the score, the mood, the three costliest causes, the
+landing and the flight time; the best score is kept. With the `atmosphere` service the flight is
+flown at golden hour (`override({ time: 19.25 })`, cleared at the end); without it nothing changes.
+
+**Dead stick** (`deadstick`, Hard). The flight starts in cruise (84 kt, 60% power, `ctx.setThrottle`)
+520 to 760 m up, over land 1.8 to 5.2 km from home, heading 50 to 150 degrees away from the water
+that will save it; after 3 to 9 s the engine quits (`aircraft.failEngine({ reason: 'failure' })`, or
+`sim.aircraft.engine.running = false` without the service: `shared/engine.js`). The set-up is kept
+only when the glide-range check (`glide-model.js`) passes: from the failure point, after the turn
+(26 m of height per radian), a straight glide at 7.5:1 to landable water (220 m clear all round, a
+700 m lane) arrives with at least 160 m to spare and never comes within 70 m of the ground, and
+not with more than 580 m (too easy). The aircraft really glides about 11.5:1 at 72 to 80 kt clean
+(measured by `tests/e2e/missions-deadstick.test.js`, which also flies the glide). That water is
+marked with a buoy, the HUD target and a ring on the map ("Safe water 3.1 km west, or pick your
+own"). Land on any water and stop. Score out of 100: 60 for the landing (its flight-log score, or
+the sink rate) and 40 for the water chosen (full with 120 m of open water all round the touchdown,
+none below 25 m). A crash fails as usual. `end` restarts the engine however the mission ends
+(completed, failed or replaced by another task).
+
+**Search and rescue** (`rescue`, Medium). The pilot gets a tip in words only, in the objective panel
+before take-off and in short form after: a compass sector (45 degrees wide) and a distance band
+from home ("Smoke reported north of home, 4 to 6 km out, near the shore. Wind from the west at
+8 kt.") or, two times in five, a 2 km band from a named summit near the party, which the nav map
+shows with home. The wind is mentioned when the Wind setting is on (`wind.report()`).
+`search-model.js` puts the party inside that area, 2.8 to 6 km from home (out of sight from the
+start): camped on low ground (1.2 to 14 m) just behind a shore with a signal fire, or (one time
+in three) adrift in a skiff with a hand flare in water clear for 260 m, drifting 0.35 m/s for at
+most 120 m. Either way landable water (110 m clear, a 650 m lane) lies within 420 m with a straight
+taxi to the pickup point. The smoke (`smoke-view.js`: sprites that rise, grow, fade and lean with
+`sim.env.wind`) is the only clue; there is no marker until the party is in sight: within 2.3 km
+(the flare: 1.5 km) of the pilot's eye with nothing in the way, checked against the terrain every
+0.4 s. Then the HUD target and the map show them. Land, taxi to within 60 m of the pickup and stop.
+Score out of 100: 50 for time (full up to 4 min, none from 14 min) and 50 for the landing. After
+15 minutes the search is called off (fail, headline "Search called off").
+
+**Short lake** (`shortlake`, Hard). Fly to a small lake or tight cove in the hills, land, stop at
+the yellow buoy for 2.5 s and a load of drill cores comes aboard (`aircraft.load`, in 50 kg crates
+the pilot may leave with the UNLOAD action); then get out: airborne, 1.3 km from the middle of the
+lake and 25 m above the ground below. Score: the share of the load that made it out (the best is
+kept). Getting out with no crates left fails ("Load left behind"); a crash fails as usual; `end`
+takes this mission's cargo off however it ends.
+Choosing the lake (`lake-model.js`): probes on a 200 m grid 1.3 to 6.2 km from home (about 0.15 s,
+run once per session: the terrain never changes) find water with land within 950 m along at least
+13 of 16 spokes, 420 to 1000 m across, its rim 180 m back from the shore at least 35 m high on
+average. Every straight run across it (both ways, 45 m off the beaches) is checked by
+`departure-model.js` at increasing loads: the take-off run is the aircraft service's own estimate
+(`estimateRun`, flaps 30, at this flight's mass) times 1.12, and it needs deep water all the way;
+then 60 m of transition, a straight climb to 20 m, one climbing turn (280 m radius, the climb
+flattened by a quarter) onto an exit heading (straight on, or turns of 30 to 150 degrees either
+way) and a straight climb, at a gradient fitted to climbs measured in the flight physics
+(625 / mass - 0.166 at flaps 30, full power, 11 degrees nose-up) times 0.85; the path must clear
+the ground 45 m either side of it by 18 m out to 2.6 km. In wind (`wind.report()`, the strongest
+gust) a headwind is not counted on and a tailwind is planned 1.3 times as strong, also flattening
+the climb over the ground. The heaviest load in whole crates that is sure to get out this way is
+the lake's sure load; the buoy offers 100 kg more (never above the hold or the maximum take-off
+mass), so the pilot has a decision to make: full length, flaps 30 and the right way out, or leave
+crates. A lake where the sure load is under 100 kg is not used; one where even the full hold is
+sure to get out (an open cove) is used only when nothing tighter is found. The buoy is 20 m into
+the lake from the start of the best run, and the objective names the lowest way out ("the lowest
+way out is south-east"). The take-off read-out (4.13) shows run against water ahead: with the
+offered load it is red with flaps up and green with flaps 30. Without the aircraft service there
+is no load (the run is planned at the default 236 m). `tests/e2e/missions-shortlake.test.js` flies
+the planned departure with the full offered load at each lake near home (it gets out) and the same
+load with flaps up (it does not).
+
 ## 5. Events
 
 | Event | Payload | When |
@@ -615,7 +722,7 @@ immediately before the `crash`.
 
 Events of the features so far: `wind:changed` (4.12), `aircraft:engine`, `aircraft:fuel-low`,
 `aircraft:loaded`, `aircraft:unloaded`, `aircraft:refuelled` (4.13), `landing:graded`,
-`flightlog:entry` (4.14).
+`flightlog:entry` (4.14), `mission:planned` (4.15).
 
 Features emit their own namespaced events (`landing:graded`, `cabin:discovered`,
 `wind:changed`, ...; PLAN 4.2).
@@ -737,7 +844,9 @@ through both service workers; precache lists up to date; the wind and waves (`wi
 take-off estimate against measured runs, unload action) and flight log (`flightlog.test.js`: gentle,
 firm and crash landings, logbook, reload) features; rewind (`tests/unit/rewind-history.test.js`, the ring
 buffer; `tests/e2e/rewind.test.js`: crash screen, exact restore and replay, rewinding again, short flights,
-pause menu, the countdown, fuel).
+pause menu, the countdown, fuel); the four missions (`tests/unit/missions-*.test.js`:
+every model on made-up terrain and the real one; `tests/e2e/missions-*.test.js`: start at several
+seeds, completion, every failure, scores that react, the engine, overrides and cargo put back after).
 
 The golden fixture (`tests/fixtures/golden.json`) was recorded from the original
 single-file game. With still air and the default aircraft the trajectory must stay

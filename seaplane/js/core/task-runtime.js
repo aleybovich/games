@@ -7,12 +7,15 @@ const ctx={
   autopilot(fn){autopilot=fn||null;},
   coach(c){coachCmd=c||null;if(!c)$('coach').hidden=true;},
   placeAirborne(pos,hdg,speed){placeAirborne(pos,hdg,speed);},
+  // moves the power lever (0..1), e.g. to cruise power after placeAirborne; the pilot can move it again at once
+  setThrottle(v){setThrottle(v);},
   objective(t,s,prog){$('obj').hidden=false;$('obj-t').textContent=t;$('obj-s').textContent=s;if(prog==null){$('obj-barw').hidden=true;}else{$('obj-barw').hidden=false;$('obj-bar').style.width=(clamp(prog,0,1)*100)+'%';}},
   target(v){targetPos=v?v.clone?v.clone():new THREE.Vector3(v.x,v.y||0,v.z):null;},
   action(label,fn){SIM.ui.action(label,fn,'task');},
   toast(m){showToast(m);},
   complete(text,stats){finishTask(true,text,stats);},
-  fail(text){finishTask(false,text,[]);}
+  // headline replaces the result title "Crashed" for failures that are not crashes ("Search called off")
+  fail(text,stats,headline){finishTask(false,text,stats||[],headline);}
 };
 const planeView={
   get pos(){return st.pos;},get vel(){return st.vel;},get onWater(){return st.onWater;},get airTime(){return st.airT;},get waterTime(){return st.waterT;},
@@ -49,11 +52,11 @@ function endTask(){
   if(activeTask&&activeTask.end){try{activeTask.end(ctx);}catch(e){console.error(e);}}activeTask=null;ctx.action(null);autopilot=null;coachCmd=null;$('coach').hidden=true;
   if(ended)SIM.emit('task:end',{id:ended.id,task:ended});
 }
-function finishTask(ok,text,stats){
+function finishTask(ok,text,stats,headline){
   if(!activeTask)return;const def=activeTask;
   SIM.emit(ok?'task:complete':'task:fail',{id:def.id,task:def,text,stats:stats||[]});
   endTask();
-  showResult(ok,text,stats,def);
+  showResult(ok,text,stats,def,headline);
 }
 // The crash screen: like a failed task's, but the task stays active behind it (see crashResult).
 function crashTask(text,stats){
@@ -66,10 +69,10 @@ function withdrawCrashResult(){
   crashResult=null;
   $('result').hidden=true;$('hud').hidden=false;mode='fly';
 }
-function showResult(ok,text,stats,def){
+function showResult(ok,text,stats,def,headline){
   mode='result';
   $('r-title').className='brand '+(ok?'ok':'bad');
-  $('r-title').innerHTML='';const a=document.createTextNode(ok?'Mission ':'');const s=document.createElement('span');s.textContent=ok?'complete':'Crashed';$('r-title').append(a,s);
+  $('r-title').innerHTML='';const a=document.createTextNode(ok?'Mission ':'');const s=document.createElement('span');s.textContent=ok?'complete':(headline||'Crashed');$('r-title').append(a,s);
   $('r-text').textContent=text;
   const box=$('r-stats');box.innerHTML='';(stats||[]).forEach(([k,v])=>{const d=document.createElement('div');const sm=document.createElement('small');sm.textContent=k;d.append(sm,document.createTextNode(v));box.append(d);});
   $('r-cont').hidden=!ok;$('result').hidden=false;$('hud').hidden=true;
