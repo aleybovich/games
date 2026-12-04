@@ -158,6 +158,7 @@ Callers must handle `null`.
 | `atmosphere` | atmosphere | `time()` hours 0–24; `setTime(h)`; `setRate(gameHoursPerRealHour)`; `weather()`; `setWeather('clear'|'haze'|'overcast'|'fog')`; `daylight()` 0..1; `minutesToDark()`; `override({ time, weather, rate })`, `clearOverride()` |
 | `aircraft` | aircraft-systems | `load({ kg, label })`, `unload()` → what was aboard; `payload()`; `fuel()` → `{ kg, capacityKg, enduranceMin }`; `refuel(kg)`; `failEngine()`, `restoreEngine()`; `takeoffRun()` → metres estimate for current weight and wind |
 | `flightlog` | flightlog | `entries()`; `totals()`; `lastLanding()` → grade info. Listens to core events, grades every landing, emits `landing:graded` |
+| `wildlife` | wildlife | `enabled()`; `vessels()`, `whales()`, `birds()` → positions and kinds; `nearest(kind, pos)`; `counts()`; `spawn(kind, options)` to place one by hand (tests, screenshots, missions), `remove(id)`, `clearSpawned()`. Details: ARCHITECTURE 4.13 |
 | `career` | career | `cabins()` discovered list; `nearestCabin(pos)`; `money()`; `earn(amount, reason)`; `spend(amount, reason)` → boolean |
 
 ### 4.4 UI extension points

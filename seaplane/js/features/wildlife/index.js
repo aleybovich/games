@@ -1,8 +1,124 @@
-// Living world (PLAN 1.5): whales, boats, ferries, birds.
-// Stub: loads and does nothing yet. Keep this file to wiring only; put logic in
-// *-model.js (pure, unit-tested) and THREE / DOM / audio in *-view.js.
+// Living world (PLAN 1.5): fishing boats, ferries, whales and birds around the aircraft.
+// Wiring only: the setting, the world model (world-model.js and the models it uses), one view
+// per kind, the nav-map layer and the 'wildlife' service.
+import { RESET_CLEAR_RADIUS_M, SETTING } from './config.js';
+import {
+  clearAround, clearManual, createLivingWorld, removeManual, setWorldEnabled, spawnManual, updateWorld,
+} from './world-model.js';
+import { MANUAL_KINDS, manualSpec } from './manual-model.js';
+import { countEntities, describeKind, nearestOfKind } from './query-model.js';
+import { createBoatViews } from './boat-view.js';
+import { createWakeViews } from './wake-view.js';
+import { createMapLayer } from './map-view.js';
+
+/** The Graphics setting's value for Fast. */
+const GRAPHICS_FAST = 'low';
+
+function graphicsQuality(sim) {
+  return sim.ui.getSetting('graphics') === GRAPHICS_FAST ? 'fast' : 'high';
+}
 
 /** Called once by js/features/index.js with the public API (docs/ARCHITECTURE.md). */
 export function install(sim) {
-  void sim;
+  const quality = graphicsQuality(sim);
+  const world = createLivingWorld({ heightAt: sim.world.heightAt, quality, home: sim.world.home });
+  const views = {
+    boat: createBoatViews({ world: sim.world, quality }),
+  };
+  const wakes = createWakeViews({ world: sim.world, env: sim.env, capacity: world.caps.wakeSamples });
+  const aircraft = { x: 0, y: 0, z: 0 };
+
+  const setting = sim.ui.addSetting({
+    id: SETTING.id,
+    label: SETTING.label,
+    options: SETTING.options,
+    default: SETTING.default,
+    onChange: applySetting,
+  });
+
+  function isOn() {
+    return setting.get() === SETTING.on;
+  }
+
+  function applySetting() {
+    setWorldEnabled(world, isOn());
+  }
+
+  /* ---- model to views ---- */
+
+  function hasWake(entity) {
+    return entity.kind === 'boat' || entity.kind === 'ferry';
+  }
+
+  function onSpawn(entity) {
+    const view = views[entity.kind];
+    if (view) view.add(entity);
+    if (hasWake(entity)) wakes.add(entity);
+  }
+
+  function onDespawn(entity) {
+    const view = views[entity.kind];
+    if (view) view.remove(entity);
+    if (hasWake(entity)) wakes.remove(entity);
+  }
+
+  /* ---- every frame ---- */
+
+  function readAircraft() {
+    const pos = sim.plane.pos;
+    aircraft.x = pos.x;
+    aircraft.y = pos.y;
+    aircraft.z = pos.z;
+  }
+
+  function onFrame(dt) {
+    if (!world.enabled) return;
+    readAircraft();
+    updateWorld(world, dt, aircraft);
+    views.boat.update();
+    wakes.update(world.clockS);
+  }
+
+  function onReset(event) {
+    clearAround(world, event.x, event.z, RESET_CLEAR_RADIUS_M);
+  }
+
+  /* ---- the service ---- */
+
+  function spawn(kind, options) {
+    const spec = manualSpec(kind, options, world.clockS);
+    if (!spec) return null;
+    const entity = spawnManual(world, spec);
+    return entity ? entity.id : null;
+  }
+
+  world.listeners.spawn = onSpawn;
+  world.listeners.despawn = onDespawn;
+  applySetting();
+  sim.on('frame', onFrame);
+  sim.on('reset', onReset);
+  sim.map.addLayer(createMapLayer(world.lists));
+
+  sim.provide('wildlife', {
+    /** true while the Traffic & wildlife setting is On. */
+    enabled: isOn,
+    /** Boats and ferries now: [{ id, kind: 'boat' | 'ferry', x, z, headingDeg, speedMps, lengthM, givingWay }]. */
+    vessels: () => describeKind(world, 'vessel'),
+    /** Whale groups now: [{ id, kind: 'whale', species, x, z, count, surfaced }]. */
+    whales: () => describeKind(world, 'whale'),
+    /** Bird flocks now: [{ id, kind: 'birds', species, x, y, z, count }]. */
+    birds: () => describeKind(world, 'birds'),
+    /** The nearest 'boat' | 'ferry' | 'vessel' | 'whale' | 'birds' to pos { x, z } (+ distanceM), or null. */
+    nearest: (kind, pos, maxDistanceM) => nearestOfKind(world, kind, pos, maxDistanceM),
+    /** { boats, ferries, whales, flocks, birds }: how many exist now. */
+    counts: () => countEntities(world),
+    /** The kinds spawn() takes. */
+    kinds: MANUAL_KINDS.slice(),
+    /** Places one thing by hand (tests, screenshots, missions): see manual-model.js. Returns its id or null. */
+    spawn,
+    /** Removes something placed with spawn(). */
+    remove: id => removeManual(world, id),
+    /** Removes everything placed with spawn(). */
+    clearSpawned: () => clearManual(world),
+  });
 }

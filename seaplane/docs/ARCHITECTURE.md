@@ -4,8 +4,8 @@ This is the reference for everyone who adds to the game. `docs/PLAN.md` says wha
 building and the rules; this file says how the code is laid out and what the public API is.
 If the code and this file disagree, that is a bug: fix one of them in the same change.
 
-Contents: 1 file map, 2 load order, 3 conventions and units, 4 the public API (4.12: the wind service),
-5 events, 6 HUD and menu, 7 adding a feature, 8 tests, 9 offline, 10 gotchas.
+Contents: 1 file map, 2 load order, 3 conventions and units, 4 the public API (4.12: the wind service,
+4.13: the wildlife service), 5 events, 6 HUD and menu, 7 adding a feature, 8 tests, 9 offline, 10 gotchas.
 
 ## 1. File map
 
@@ -416,6 +416,44 @@ sampleAt(pos, out)           -> air velocity in m/s at { x, y, z } now, written 
 - The level tables (speed bands and their odds), gust, terrain and read-out constants are in
   `js/features/wind/config.js`.
 
+### 4.13 Living world: `sim.service('wildlife')`
+
+Provided by `js/features/wildlife/` (may be `null` if that feature failed to load). Fishing boats
+with wakes, around the aircraft.
+
+```
+enabled()                    -> true while the setting Traffic & wildlife is On (store key `set.wildlife`)
+vessels()                    -> [{ id, kind: 'boat' | 'ferry', x, z, headingDeg, speedMps, lengthM, givingWay }]
+whales()                     -> [{ id, kind: 'whale', species: 'humpback' | 'orca', x, z, count, surfaced }]
+birds()                      -> [{ id, kind: 'birds', species: 'gull' | 'eagle', x, y, z, count }]
+nearest(kind, pos, maxM)     -> the nearest 'boat' | 'ferry' | 'vessel' | 'whale' | 'birds' to { x, z }
+                                (its description plus distanceM), or null
+counts()                     -> { boats, ferries, whales (groups), flocks, birds }
+kinds                        -> what spawn() takes: 'boat', 'ferry', 'humpback', 'orcas', 'gulls', 'eagle'
+spawn(kind, options)         -> id or null: places one thing by hand (tests, screenshots, missions)
+                                boat { x, z, headingDeg, to: { x, z }, speedMps, variant, gulls }   drifts unless `to`
+                                ferry { x, z, to }   humpback / orcas { x, z, radiusM, count, surfaced }
+                                gulls { x, z, count, floorM }   eagle { x, z, floorM }
+remove(id)  clearSpawned()   take hand-placed things away again
+```
+- **Setting** Traffic & wildlife: Off / On, default On (PLAN rule 11: it is scenery; the only
+  difficulty is not to hit it). Off removes everything at once, hand-placed things too.
+- **Where things are**: the world is cut into 2 km cells. What a cell holds (boats with a route
+  along the shore or drifting over a fishing spot, a ferry crossing, a whale group, gull flocks,
+  an eagle) depends only on the cell and a fixed seed, so a bay has the same traffic when the
+  pilot comes back. Cells are planned one stage per 50 ms as the aircraft approaches
+  (`spawn-model.js`, `placement-model.js`); a thing appears within `SPAWN_RADIUS_M` of the aircraft
+  and goes beyond `DESPAWN_RADIUS_M`, under the caps in `CAPS` (fewer on Fast graphics). Boats
+  need water 4 m deep with no shore within 45 m. Nothing that can be hit is placed within 1 km
+  of `sim.world.home` or in the take-off lane ahead of it (3.2 km by 800 m), and a `reset`
+  clears boats and whales within 320 m of the aircraft until it has left the area.
+- **Hand-placed** things count toward the caps (the farthest automatic one of the kind makes room)
+  and stay until removed or the setting goes Off.
+- Views: one THREE mesh per vessel (one shared geometry per variant, one draw call), named
+  `wildlife:<kind>` in the scene; wakes are ribbons through the points the stern left behind
+  (`wake-model.js`), following `waveAt` near the aircraft. The nav map shows boats as dots.
+- Constants (radii, caps, densities, sizes, speeds) are in `js/features/wildlife/config.js`.
+
 ## 5. Events
 
 | Event | Payload | When |
@@ -555,7 +593,9 @@ What exists: API unit tests; boot without errors; every built-in task starts and
 flights compared sample by sample with the original game, tolerance 0); the wind, mass,
 engine and swell seams; settings, menu, HUD slots, banner, action button, map layers; world
 and cabins (`tests/unit/cabin-sites.test.js`: the rule on made-up coasts and the real one;
-`tests/e2e/cabins.test.js`: model, clearing, glow, map); default values of `sim.env`; offline start through both service workers;
+`tests/e2e/cabins.test.js`: model, clearing, glow, map); the living world (`tests/unit/wildlife/`:
+every model, planning on the real coast; `tests/e2e/wildlife.test.js`: spawning, caps on a long
+flight, the setting, the map); default values of `sim.env`; offline start through both service workers;
 precache lists up to date.
 
 The golden fixture (`tests/fixtures/golden.json`) was recorded from the original
