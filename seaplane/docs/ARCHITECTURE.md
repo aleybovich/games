@@ -5,7 +5,7 @@ building and the rules; this file says how the code is laid out and what the pub
 If the code and this file disagree, that is a bug: fix one of them in the same change.
 
 Contents: 1 file map, 2 load order, 3 conventions and units, 4 the public API (4.12: the wind service, 4.13: the aircraft service,
-4.14: the flight log, 4.15: the missions, 4.16: the wildlife service),
+4.14: the flight log, 4.15: the missions, 4.16: the wildlife service, 4.17: the crash debrief),
 5 events, 6 HUD and menu, 7 adding a feature, 8 tests, 9 offline, 10 gotchas.
 
 ## 1. File map
@@ -28,7 +28,7 @@ seaplane/
     menu.js camera.js hud.js nav-map.js rewind-history.js rewind.js main.js pwa.js
   js/features/index.js     loads every feature (ES module)
   js/features/loader.js    installs features, isolating failures (pure)
-  js/features/<name>/index.js   wind, aircraft, flightlog, missions, wildlife (done); atmosphere, career (stubs)
+  js/features/<name>/index.js   wind, aircraft, flightlog, missions, wildlife, debrief (done); atmosphere, career (stubs)
   sw.js                    service worker; VERSION and CORE are generated
   tools/gen-precache.mjs   regenerates the offline lists in seaplane/sw.js and ../sw.js
   tools/calibrate-takeoff.mjs   measures take-off runs in the physics, compares the aircraft estimate
@@ -363,6 +363,7 @@ toast(text, seconds = 2.6)
 banner(title, { text, kind: 'info' | 'good' | 'warn' | 'bad', seconds = 3 })   banner(null) hides it; the pilot closes it with a tap
 action(label, fn, owner = 'feature')    action(null, null, owner) removes that owner's action
 pressAction() -> true when an action ran
+resultNote(owner, text | element | null) -> the note element, or null   a note on the result screen
 ```
 - **Settings**: a labelled segmented control in the Settings tab. `options` are values or
   `{ value, label }`. The value is saved under store key `set.<id>` (or `storeKey`) and restored
@@ -376,6 +377,11 @@ pressAction() -> true when an action ran
   (`ctx.action`, owner `'task'`) and features. Each owner has at most one action. The running
   task's action is always on the button; without one, the action set last is, and removing it
   reveals the one below.
+- **Result notes**: a box under the stats of the result screen (crash, mission complete or failed),
+  above its buttons; one note per owner, `null` removes it. Every time the result screen comes up the
+  notes of the last one are cleared and then `result:show` is emitted (section 5), so a feature adds its
+  note from a `result:show` listener (the crash debrief, 4.17, does). Keep a note short: at 844x390 the
+  title, reason, stats, about four lines of notes and the buttons share the height.
 - HUD slots are described in section 6.
 
 ### 4.9 Nav map: `sim.map`
@@ -765,6 +771,44 @@ remove(id)  clearSpawned()   take hand-placed things away again
 - Every model in the scene carries `userData.entityId` (the id the service reports).
 - Constants (radii, caps, densities, sizes, speeds) are in `js/features/wildlife/config.js`.
 
+### 4.17 Crash debrief: `sim.service('debrief')`
+
+Provided by `js/features/debrief/` (may be `null`). A training aid next to Rewind 30 s (PLAN 1.6), always on:
+after a crash the crash screen says why, so the pilot can rewind and fly it again knowing what to change.
+
+```
+last()      -> the debrief of the last crash (a copy), or null (none since the last reset, task start or rewind)
+summary()   -> "too fast and steep on final (sink 1,150 ft/min)", or '' (none, or the cause is not known)
+```
+A debrief is `{ known, cause, heading, lines: [{ id, text, safe, tip }], facts }`: `heading` "Why: too fast and
+steep on final" (or "At impact" when the reason is not known), the first line for the main cause and up to two
+contributing factors, each with the measured value (`text` "Sink 1,150 ft/min"), what is safe (`safe` "keep it
+under 300") and one practical `tip`. `facts` holds the figures it was judged by. `debrief:ready` (the debrief)
+is emitted at every crash; the crash screen shows it as a result note (4.8) under the reason and stats.
+
+- *Recording* (`record-model.js`): on `frame`, while flying and not crashed, every 0.25 s of simulation time
+  into a ring of 62 preallocated samples (15 s): airspeed, ground speed, vertical speed, pitch, bank, height
+  above the ground or water (`world.heightAt`), the ground height, flaps, throttle, rpm, stall warning, on the
+  water, engine running, mass and the head- or tailwind (from `sim.plane.wind`). Nothing is allocated. Cleared on
+  `reset` and `task:start`; a `rewind` drops the samples after the moment rewound to and the debrief.
+- *Analysis* (`facts-model.js`, `findings-model.js`, `debrief-model.js`, pure): at the `crash` event, from the
+  record plus the moment of impact (the attitude and controls then, the speeds of the crash event, whether the
+  crash came with a touchdown, the engine and the maximum take-off mass from the aircraft service). The reason is
+  read for its kind (hard landing, nose-down touchdown, propeller or nose into the water, wingtip in the water,
+  aground, bottom, terrain, wingtip into terrain, boat, ferry, whale); any other reason gets the facts at impact
+  and no cause. A stall (0.5 s of stall warning in the last 8 s), a spiral (bank over 45° and sink over
+  1,500 ft/min) or a dive (sink over 2,000 ft/min, or 8° nose-down at 95 kt) explains a water or terrain crash
+  first. Otherwise a landing is judged by the flight log's own limits (sink 300 ft/min, nose 2° up, bank 3°,
+  airspeed 68 kt; the floats break at 827 ft/min and dig in below 5° nose-down) plus a steep final (over
+  1,000 ft/min, twice Landing school's 500), flaps not at 30, power over 50% at the water and a tailwind of 5 kt;
+  flying into terrain by the ground rising under the aircraft, the descent and the height above the ground 5 s
+  before (250 ft: Ridge run's rings sit 75 m above the ground), or a turn over 30° close to it; the floats running
+  aground while flying count as terrain; on the water by the speed (the floats break on the ground above 8 kt).
+  Engine off and a mass over the maximum are named as context. Stall speeds follow the physics' lift curve:
+  56, 52 and 50 kt at 1,900 kg with flaps up, 15 and 30, growing with the square root of the mass. Every
+  limit and where it comes from is in `js/features/debrief/config.js`; `tests/unit/debrief-analysis.test.js`
+  checks that those shared with the flight log, the physics and the aircraft agree.
+
 ## 5. Events
 
 | Event | Payload | When |
@@ -779,6 +823,7 @@ remove(id)  clearSpawned()   take hand-placed things away again
 | `takeoff` | `{ x, z, time, ias, gs }` | the floats have been clear of the water for 1.5 s; position, time and speeds are those of the lift-off moment |
 | `touchdown` | `{ x, z, vs, ias, gs, time, pitch, bank }` | first water contact after at least 1.5 s in the air (same object as `plane.lastTouch`) |
 | `crash` | `{ reason, x, y, z, ias, gs, vs, time }` | once per crash. The crash screen follows 1.8 s of flying time later, the task still active behind it |
+| `result:show` | `{ id, ok, crashed, title, text }` | the result screen came up (`crashed`: the crash screen, the task waiting behind it). The result notes were cleared just before (4.8) |
 | `rewind` | `{ fromTime, toTime, seconds, crashed }` | the flight went back from `fromTime` (the crash, or now) to `toTime` (sim seconds), after the core and every `sim.addRewindState` state were restored (4.6) |
 | `chunk:add`, `chunk:remove` | chunk record `{ cx, cz, lod, group, cabin? }` | a terrain chunk entered / left the scene. `group` is its THREE.Group (local origin at the chunk corner) |
 | `menu:open` | `{ paused }` | the menu came up (`paused`: a flight is waiting behind it) |
@@ -793,7 +838,7 @@ immediately before the `crash`.
 
 Events of the features so far: `wind:changed` (4.12), `aircraft:engine`, `aircraft:fuel-low`,
 `aircraft:loaded`, `aircraft:unloaded`, `aircraft:refuelled` (4.13), `landing:graded`,
-`flightlog:entry` (4.14), `mission:planned` (4.15).
+`flightlog:entry` (4.14), `mission:planned` (4.15), `debrief:ready` (4.17).
 
 Features emit their own namespaced events (`landing:graded`, `cabin:discovered`,
 `wind:changed`, ...; PLAN 4.2).
@@ -919,7 +964,10 @@ pause menu, the countdown, fuel); the four missions (`tests/unit/missions-*.test
 every model on made-up terrain and the real one; `tests/e2e/missions-*.test.js`: start at several
 seeds, completion, every failure, scores that react, the engine, overrides and cargo put back after); the living world (`tests/unit/wildlife/`:
 every model, planning on the real coast; `tests/e2e/wildlife.test.js`: spawning, caps on a long
-flight, the setting, the map).
+flight, the setting, the map); the crash
+debrief (`tests/unit/debrief-analysis.test.js`: a synthetic flight for every cause, the record, the limits;
+`tests/e2e/debrief.test.js`: a dive, a nose-down touchdown, a stall and a hillside flown into, rewind and a
+second crash, result notes, phone size).
 
 The golden fixture (`tests/fixtures/golden.json`) was recorded from the original
 single-file game. With still air and the default aircraft the trajectory must stay

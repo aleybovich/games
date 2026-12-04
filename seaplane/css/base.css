@@ -174,6 +174,9 @@ kbd{font:600 12px/1 var(--f-num);border:1px solid var(--line);border-bottom-widt
 .result .brand.ok span{color:var(--good)}
 .stats{display:flex;flex-wrap:wrap;gap:16px;font:600 20px/1.1 var(--f-num);font-variant-numeric:tabular-nums}
 .stats div small{display:block;font:600 11px/1 var(--f-num);letter-spacing:.14em;color:var(--ink-dim);text-transform:uppercase;margin-bottom:4px}
+/* notes features add to the result screen (sim.ui.resultNote); an empty box takes no room */
+.r-notes{display:flex;flex-direction:column;gap:8px}
+.r-notes:empty{display:none}
 .loading{position:fixed;inset:0;z-index:9;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:#0b1418;font:600 14px/1 var(--f-num);letter-spacing:.18em;text-transform:uppercase;color:var(--ink-dim)}
 .loading .pb{width:220px;height:3px;background:rgba(255,255,255,.1);border-radius:2px;overflow:hidden}
 .loading .pb b{display:block;height:100%;width:0;background:var(--sel)}
