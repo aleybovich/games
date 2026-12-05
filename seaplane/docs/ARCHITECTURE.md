@@ -30,10 +30,11 @@ seaplane/
     menu.js trim.js render-pose.js camera.js hud.js nav-map.js nav-map-input.js rewind-history.js rewind.js
     map-view-model.js map-gesture-model.js   the nav map's camera and gestures, pure logic (unit-tested in Node);
                            nav-map.js draws the map, nav-map-input.js wires its buttons and gestures (4.9)
-    adaptive-resolution.js perf-overlay.js main.js pwa.js
+    frame-budget-model.js adaptive-resolution.js perf-overlay.js main.js pwa.js
     (smooth frames, PLAN piece 16: chunk-arrivals.js joins built terrain a few chunks a frame and uploads it;
      warmup.js compiles every shader while loading; render-pose.js gives the drawn frame a pose between two
-     physics steps; adaptive-resolution.js lowers the pixel ratio under load; perf-overlay.js is the ?perf read-out)
+     physics steps; frame-budget-model.js (pure, unit-tested) and adaptive-resolution.js shed details and then
+     lower the pixel ratio under load, 4.4.3; perf-overlay.js is the ?perf read-out)
   js/features/index.js     loads every feature (ES module)
   js/features/loader.js    installs features, isolating failures (pure)
   js/features/<name>/index.js   wind, aircraft, flightlog, missions, wildlife, debrief (done); career (the work mode:
@@ -241,6 +242,62 @@ texture reads, one more for the lanes on High, nothing allocated).
   shows at once if the sky was quiet before. `ENV_MAP.rebuilds` counts bakes.
 - The shared uniform block is uploaded with each material as three.js binds it; the apply
   step itself is a few dozen float writes and allocates nothing.
+
+#### 4.4.3 Frame budget, resolution and the canvas size (core internals)
+
+Browsers expose no GPU temperature or clock, so a slow frame is the only sign of a throttling (or too slow)
+device. `js/core/frame-budget-model.js` (pure, `tests/unit/frame-budget-model.test.js`) is a ladder;
+`js/core/adaptive-resolution.js` wires it in. The time between real-time frames (`requestAnimationFrame`;
+never the harness's frames, never pauses over 250 ms) is smoothed (0.5 s). Above 20.5 ms for 2 s the ladder
+goes one rung down; below 17.6 ms for 3 s one rung up; after any change it waits 1.5 s; a step up undone
+within 6 s doubles the wait before the next one (up to 40 s). Level 0 is the full picture, the levels below
+first shed **details**, in this order, and only then (on Adaptive) lower the **pixel ratio**:
+
+| Rung | Detail shed | Saves (measured, see below) | How it switches |
+|---|---|---|---|
+| 1 | `envMapRate`: the environment map is baked a quarter as often | a bake (about a quarter of a frame) at most every 16 s instead of 4 s while the sky changes; nothing in a steady sky | interval x4; nothing to see |
+| 2 | `farShadows` (High only): the far shadow cascades are redrawn every third frame | draw calls 1236 to 931, triangles 7.1 M to 5.4 M (shadow passes) | `CSM_LAZY.farEvery` 3 (`js/core/lights.js`); a skipped cascade keeps its map and its light position together, so nothing swims |
+| 3 | `wakeFoam`: the wake's foam sprites | about a fifth of the frame in the take-off run (large overlapping sprites: fill rate) | `uFade` of the foam particles fades out over 0.6 s, then they are hidden |
+| 4 | `bloom` (High only): the glow around bright light | a further fifth of what is left (13 passes over the screen and its mips) | the bloom strength fades out over 0.6 s, then the pass is off |
+| 5 | `reflection` (High only): the water mirrors the sky instead of the scene | draw calls 917 to 691, triangles 5.4 M to 4.3 M (the mirrored scene pass) | `uReflOn` fades 1 to 0 over 0.6 s, then the mirror pass is skipped |
+| 6.. | the pixel ratio, x0.9 a step (Adaptive only) | pixels: 1.5 to 1.125 is 44 % fewer (fill rate on a real GPU) | one resize per step |
+
+Measured with `renderer.info` and software GL on a 3x phone in portrait, High, in the take-off run with spray and
+foam (the times are software times, only their proportions mean anything): all five details together take the
+frame from 1236 draw calls and 7.1 M triangles to 691 and 4.3 M, and the frame time to about a third. The
+picture keeps the aircraft, the terrain, the water surface, spray and shadows near the camera, at full resolution.
+The rendering groundwork (4.4.1) did not make frames heavier: 1213 calls and 7.10 M triangles before it, 1236 and
+7.11 M now (the difference is features added since, such as the windsock), and in a steady sky the environment map
+is never baked again.
+
+Climbing back up restores them in the reverse order; at level 0 every value is the graphics setting's own and
+the picture is the same to the bit (`tests/e2e/frame-budget.test.js`). The plane, the terrain, the water surface,
+spray, the near shadows and FXAA are never shed. The `?perf` overlay shows `rung n/top mode -detail -detail`.
+
+**Floors.** Resolution steps never go below `max(minRatio, minShare x the setting's ratio)` (and never above
+that ratio): High 1.1 and 0.75, so a 3x phone (High ratio 1.5) goes down to 1.125 at most and a 1x screen never
+lowers; Fast 0.85 and 0.65. The ladder used to lower the ratio alone, by 0.85 a step after 1 s, to 0.75: on a 3x
+phone a quarter of the screen's pixels in each direction, which was the soft, blurred picture.
+
+**The Resolution setting** (`ff.res`): **Sharp** never lowers the resolution (it still sheds the details);
+**Adaptive** sheds the details and then lowers the resolution to the floor. Default: Sharp on High (chosen for
+the picture; on a phone a lower ratio is what looks soft), Adaptive on Fast (chosen for a steady frame rate).
+Switching to Sharp restores the full ratio at once; no reload.
+
+**Canvas size** (`resize()` and `VIEW` in `js/core/main.js`). The canvas's CSS size is set from the visible
+viewport (`innerWidth`/`innerHeight`, or the visual viewport when larger, at zoom 1), not left to
+`height:100%`: on iPhones a fixed element's `100%` is the height with the browser bars shown, which left a dark
+band at the bottom in portrait once the bars were hidden. It is resized on `resize`, `visualViewport` resize and
+`orientationchange` (again 150 ms and 600 ms later), and the frame loop compares the window size every
+`VIEW.checkEveryFrames` frames for changes no event reported. The drawing buffer is whole pixels
+(`floor(css x ratio)`); the composer (pixel ratio 1), FXAA's texel size, bloom and the reflection (half size) are
+derived from that buffer, so they always match it (they used to get fractional sizes such as 589.5).
+
+**Foam streaks.** The wake's foam sprites are drawn face-on at one depth, so the water nearer the camera cut
+each one along a straight horizontal line, and a wake of overlapping sprites became horizontal streaks (very
+visible in portrait). Foam is an `onWater` particle system (`js/core/particles.js`): a fragment below the sea as
+seen from the camera takes the depth where its view ray meets the sea (lifted 0.2 m), so the water no longer
+cuts it while the floats still hide it.
 
 #### 4.4.2 Wind shelter (water shader and physics agree)
 
@@ -531,7 +588,8 @@ resultNote(owner, text | element | null) -> the note element, or null   a note o
   `{ value, label }`. The value is saved under store key `set.<id>` (or `storeKey`) and restored
   on the next visit. `onChange(value)` fires on a change, not at registration: read the start
   value with `handle.get()`. Works at any time, also after the menu was first drawn. The
-  three original settings are registered this way (`controls`, `graphics`, `sound`).
+  three original settings are registered this way (`controls`, `graphics`, `sound`), and so is
+  `resolution` (Sharp / Adaptive, `js/core/adaptive-resolution.js`, 4.4.3).
 - **Menu sections**: each gets a tab next to Missions / Settings / Help. `render(container)`
   is called with the emptied pane every time the tab is shown, when the menu opens on it and
   on `handle.refresh()`. The pane scrolls; the tab bar and the Start button stay visible.
@@ -1588,7 +1646,9 @@ Auto state machine; `tests/e2e/trim.test.js`: hands-off speeds at every trim, ke
 tilt, the flare, the take-off run, task start, rewind, the setting, screenshots); smooth frames
 (`tests/e2e/smooth.test.js`: no shader compiled when wildlife first comes into view on Fast and High, new terrain
 joining a few chunks a frame nearest first and uploaded before a turn shows it, adaptive resolution down and up,
-the `?perf` overlay); the work mode (`tests/unit/career-*.test.js`: names, the berth watch, the saved sites, the
+the `?perf` overlay); the frame budget (`tests/unit/frame-budget-model.test.js`: order, floors, Sharp, hysteresis,
+fades; `tests/e2e/frame-budget.test.js`: details before resolution, rungs restored, level 0 unchanged to the bit,
+render targets and FXAA following the ratio, the canvas filling the viewport at phone sizes); the work mode (`tests/unit/career-*.test.js`: names, the berth watch, the saved sites, the
 queries, boards, pay, the journey, the Work tab, the hangar; `tests/e2e/career-cabins.test.js`:
 discovery, missions left alone, the service, the map, a reload; `tests/e2e/career-work.test.js`: the work loop end to
 end; `tests/e2e/career-hangar.test.js`: upgrades and the second aircraft, 4.18); time of day and weather
@@ -1678,8 +1738,10 @@ both workers.
 17. A new kind of model shown mid-flight compiles its shaders on the frame it first appears (a visible
     hitch on a phone). Register it, or a stand-in with the same materials, with `sim.world.warmUp`.
     `renderer.info.programs.length` must not grow in flight; the `?perf` overlay shows it.
-18. Adaptive resolution counts only real-time frames, so tests and screenshots always draw at the
-    setting's own pixel ratio. `renderPixelRatio` is what is drawn now; `PIXEL_RATIO` is the setting's.
+18. The frame budget (4.4.3) counts only real-time frames, so tests and screenshots always draw level 0: the
+    setting's own pixel ratio and every detail. `renderPixelRatio` is what is drawn now; `PIXEL_RATIO` is the
+    setting's. Tests move the ladder with `setFrameBudgetLevel(level)` and `applyFrameBudget(1)` (finishes the
+    fades), and feed made-up frame times to `adaptResolution(ms)`.
 19. The shared uniform block (4.4.1) relies on three.js r128 handing typed-array uniform values on by
     reference when it copies a uniform list (`UniformsUtils.clone`). The CDN version is pinned; if
     three.js is ever upgraded, the test "a material created later, with its own shader hook, reads the
