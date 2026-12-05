@@ -16,4 +16,4 @@ registerTask({id:'precision',title:'Spot landing',tag:'Hard',brief:'Land inside 
         ctx.toast('In the lane but too firm: '+fpm(lt.vs)+' fpm. Go around.');
       } else ctx.toast('Outside the lane. Go around and try again.');}
     const msg=p.onWater&&p.airTime===0&&!lt?'Take off, fly a circuit, then land between the buoys from the yellow end.':!p.onWater?'Approach over the yellow buoys. Touch down softer than 400 fpm.':'Take off again and set up another approach.';
-    ctx.objective('Spot landing',msg,null);ctx.target(p.onWater?this.c:this.approach);}});
+    ctx.objective('Spot landing',msg,null);ctx.target(p.onWater?this.c:this.approach,p.onWater?'Spot':'Approach');}});

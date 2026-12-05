@@ -85,7 +85,7 @@ export function createWorkTask(sim, journey, docks, ui) {
     const jobId = work.job ? work.job.id : null;
     if (jobId === shown.targetJobId) return;
     shown.targetJobId = jobId;
-    ctx.target(work.job ? { x: work.job.dest.x, y: 0, z: work.job.dest.z } : null);
+    ctx.target(work.job ? { x: work.job.dest.x, y: 0, z: work.job.dest.z } : null, work.job && work.job.dest.name);
   }
 
   function showObjective(ctx, dock) {

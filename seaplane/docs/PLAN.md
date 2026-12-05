@@ -277,7 +277,8 @@ Signatures and layout budgets: `docs/ARCHITECTURE.md` sections 4.8, 4.9 and 6.
   message), `sim.ui.action(label, fn, owner)` (the shared action button; one action per owner),
   `sim.ui.resultNote(owner, content)` (a note on the result screen, added on `result:show`).
 - `sim.map.addLayer(draw(g, view))` to draw on the nav map; `view.project(x, z)` is the
-  world-to-map projector. Returns a remove function.
+  world-to-map projector. Returns a remove function. `sim.map.setTarget({ x, z, label }, owner)` / `clearTarget(owner)`
+  show where the pilot is flying to (marker, course line, bearing, distance, edge arrow; ARCHITECTURE 4.9).
 - `sim.registerTask(def)` as today; `sim.startTask(id)`, `sim.tasks`, `sim.plane`, `sim.mode()`.
 - `sim.rewind(seconds)`, `sim.canRewind()`, `sim.addRewindState({ create, capture, restore })` for a
   feature's state that must go back with a rewind (ARCHITECTURE 4.6).
@@ -326,6 +327,7 @@ Rules for a piece:
 | 15 | Elevator trim, Auto / Manual | fly any speed hands-off | on main |
 | 16 | Smooth frames: no hitches when turning, adaptive resolution | steady frame rate on phones | on main |
 | 17 | Crash debrief, full: facts vs targets, timeline, how to do it next time | learn from every crash | on main |
+| 18 | Nav map fix: drag the panel from anywhere, pinch and two-finger pan, zoom to 150 m across with finer terrain, re-centre, the navigation target with line, bearing, distance and edge arrow (`sim.map.setTarget`) | a map that works on the phone and shows where to go | done, awaiting merge |
 | 11 | Final review: correctness, code quality, play-through on phone and desktop sizes | | |
 
 Row W replaces the former piece 9 (Career) and the earlier W1 to W18 phases, which were dropped for the

@@ -13,9 +13,9 @@ function roundProgress(progress) {
   return Math.round(progress / COMMON.PROGRESS_STEP) * COMMON.PROGRESS_STEP;
 }
 
-/** createObjective(ctx) -> { show(title, text, progress), target(point | null) } */
+/** createObjective(ctx) -> { show(title, text, progress), target(point | null, label) } */
 export function createObjective(ctx) {
-  const shown = { title: null, text: null, progress: undefined, target: undefined };
+  const shown = { title: null, text: null, progress: undefined, target: undefined, label: '' };
 
   function show(title, text, progress) {
     const rounded = roundProgress(progress);
@@ -26,11 +26,13 @@ export function createObjective(ctx) {
     ctx.objective(title, text, rounded);
   }
 
-  /** point: { x, y, z } (y 0: on the water) or null. */
-  function target(point) {
-    if (sameTarget(point, shown.target)) return;
+  /** point: { x, y, z } (y 0: on the water) or null; label: what the nav map calls it (optional). */
+  function target(point, label) {
+    const name = label || '';
+    if (sameTarget(point, shown.target) && name === shown.label) return;
     shown.target = point ? { x: point.x, y: point.y || 0, z: point.z } : null;
-    ctx.target(shown.target);
+    shown.label = name;
+    ctx.target(shown.target, name);
   }
 
   return { show, target };

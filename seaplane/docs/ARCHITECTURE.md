@@ -16,7 +16,7 @@ seaplane/
   css/base.css             all core styles (glass-cockpit look, HUD slots, menu tabs)
   css/<feature>.css        one file per feature (empty stubs today), already linked
   js/api/                  the public API, window.SeaplaneSim
-    events.js services.js store.js env.js aircraft.js map-layers.js   pure parts (unit-tested in Node)
+    events.js services.js store.js env.js aircraft.js map-layers.js map-target.js   pure parts (unit-tested in Node)
     create-sim.js          builds window.SeaplaneSim from the pure parts
     menu.js settings.js hud.js ui.js                                  sim.ui (DOM only)
     tasks.js world.js debug.js                                        bridges into the core, loaded after it
@@ -27,7 +27,9 @@ seaplane/
     warmup.js aircraft-model.js
     trim-model.js          elevator trim, pure logic (unit-tested in Node); trim.js wires it (setting, keys, HUD)
     physics.js input.js audio.js task-helpers.js tasks.js tasks/*.js task-runtime.js
-    menu.js trim.js render-pose.js camera.js hud.js nav-map.js rewind-history.js rewind.js
+    menu.js trim.js render-pose.js camera.js hud.js nav-map.js nav-map-input.js rewind-history.js rewind.js
+    map-view-model.js map-gesture-model.js   the nav map's camera and gestures, pure logic (unit-tested in Node);
+                           nav-map.js draws the map, nav-map-input.js wires its buttons and gestures (4.9)
     adaptive-resolution.js perf-overlay.js main.js pwa.js
     (smooth frames, PLAN piece 16: chunk-arrivals.js joins built terrain a few chunks a frame and uploads it;
      warmup.js compiles every shader while loading; render-pose.js gives the drawn frame a pose between two
@@ -320,7 +322,7 @@ keep or change them.
 Task context `ctx` (unchanged from the original game, plus `ctx.world` additions):
 `ctx.plane`, `ctx.time` (seconds in this task), `ctx.rand()` (seeded per task start),
 `ctx.world` (same object as `sim.world`), `ctx.objective(title, text, progress)`,
-`ctx.target(pos | null)`, `ctx.action(label, fn)`, `ctx.toast(text)`, `ctx.autopilot(fn | null)`,
+`ctx.target(pos | null, label)` (where to fly: the task's navigation target with an optional name, 4.9), `ctx.action(label, fn)`, `ctx.toast(text)`, `ctx.autopilot(fn | null)`,
 `ctx.coach(cmd | null)`, `ctx.placeAirborne(pos, headingRad, airspeed)`,
 `ctx.placeOnWater(pos, headingRad)` (its water twin: at rest on the water at `pos` { x, z }, e.g. to start or
 resume at a dock; emits `reset` with `airborne: false` and so restores the default aircraft, 4.13),
@@ -538,21 +540,89 @@ resultNote(owner, text | element | null) -> the note element, or null   a note o
 
 ```
 sim.map.addLayer(draw(g, view)) -> remove()
+sim.map.setTarget({ x, z, y?, label? }, owner = 'feature')   where the pilot is flying to now (world m; y 0: on the water)
+sim.map.clearTarget(owner = 'feature')
+sim.map.target() -> { x, y, z, label, owner } | null          the target shown (a copy)
 ```
-`draw` runs on every map redraw (about 15 times a second while the map is visible), after
-terrain and task marks and before the navigation target. `g` is the 2D context (state is
-saved and restored around each layer). `view`:
+
+**Layers.** `draw` runs on every map redraw (about 15 times a second while the map is visible, and on the next
+animation frame during a gesture), after terrain and task marks and before the navigation target. `g` is the 2D
+context (state is saved and restored around each layer). `view`:
 
 ```
 size        canvas width = height, in canvas pixels
 unit        canvas pixels per CSS pixel: multiply line widths and marker sizes by it
 scale       canvas pixels per metre
-radiusM     world distance from the centre to the map edge
-centerX, centerZ, headingRad   the map is centred on the aircraft and drawn heading-up
+radiusM     world distance from the centre to the map edge (75 .. 6400)
+centerX, centerZ   world position at the centre: the aircraft, unless the pilot has panned the map
+headingRad  the heading that points up: the aircraft's heading while the map follows it, frozen while panned
+following   true while the map is centred on the aircraft and turns with it
+planeX, planeY   the aircraft on the canvas (canvas px; off the canvas when the map is panned far away)
 project(wx, wz, out) -> [px, py]    world position to canvas pixels (pass an array to reuse)
 inside(point, margin) -> boolean    is a projected point on the map, margin pixels from the edge
 ```
-A layer that throws is logged once and skipped; other layers still draw.
+A layer that throws is logged once and skipped; other layers still draw. Draw anything that belongs to the aircraft
+at `planeX, planeY`, not at `size / 2`.
+
+**The navigation target** (`js/api/map-target.js`, pure). One target is shown at a time: a magenta diamond with a
+dashed course line from the aircraft, or, when it is off the map, the line runs to an arrow on the map's edge (and
+when even the line misses the map, an arrow on the edge still points to it). Its label, bearing (degrees from the
+aircraft, true) and distance sit in the map's lower-left corner. The HUD shows the same target: bearing and
+distance in the heading box and a marker in the 3D view.
+- Each owner holds at most one target. The one shown is the one whose owner set it most recently *from nothing*,
+  so a target that only moves (set again every frame) does not take over from another owner's.
+- The running task's target is the owner `'task'`, set by `ctx.target(pos, label)` (4.6).
+- Every target is cleared when the task ends (`task:end`): a feature sets its target during the flight it belongs
+  to (on `task:start`, say) and clears it when it is done.
+- Setting the same target again changes nothing and allocates nothing. When the target shown changes, `map:target`
+  is emitted with it (a live object: read it, do not keep or change it) or with null.
+
+Who sets one: every built-in task with a destination (supply run "<name> dock", ridge run "Ring n", water bomber
+"Fire", first solo "Start buoy", spot landing "Approach" / "Spot"; the landing school's glide-path point, without a
+label), the missions through their shared objective (`objective.target(point, label)`: rescue "Rescue", short lake
+the lake's name, scenic the sight's name and "Home buoy", dead stick "Safe water") and the work mode (the job's
+destination cabin, by name). A feature that is not a task calls, e.g., `sim.map.setTarget({ x, z, label: 'Touchdown' },
+'school')` and `sim.map.clearTarget('school')`.
+
+**Zoom and detail.** The radius (centre to edge) runs continuously from 75 m (150 m across: docks, cabins and the
+shoreline of a small cove) to 6400 m (12.8 km across) and is saved (`ff.mapr`). Terrain tiles come from the terrain
+worker (`buildMapTile`) at five levels: 1600 m tiles of 96 px (16.7 m a pixel), then 800, 400, 200 and 100 m tiles of
+128 px (6.3 down to 0.8 m a pixel). The coarsest level no more than 2.3 times coarser than the screen is drawn
+(`mapTileLevel`, judged as if the canvas were at most 600 px wide), over the 1600 m level until all its tiles are in.
+Tiles are cached per level (280 coarse, 64 of each fine level); the nearest missing ones are asked for, four at a
+time, the coarse level first. Zoomed in far enough, the cabins of loaded chunks are drawn at their real size (cabin
+6 x 5 m, the walk 1.6 m wide, the dock head 7 x 2.6 m). A range ring at a round distance (1, 2, 2.5 or 5 times a
+power of ten, near half the radius) is drawn around the aircraft.
+
+**Gestures** (`js/core/map-gesture-model.js`, pure, constants in `defaultMapGestureConfig()`; wired by
+`js/core/nav-map-input.js`). The whole panel takes its pointers (`touch-action: none`, pointer capture), so a touch on
+it never reaches the stick zone, the throttle or the page. On iOS the panel's `touchmove`, a multi-touch
+`touchstart` and Safari's `gesture*` events are cancelled as well; a lone touch on a button is left alone while it is
+still a tap, so it clicks.
+- One finger, or the left mouse button, anywhere on the panel moves the panel once it has moved more than 8 px
+  (4 px for a mouse: `tapSlopTouchPx`, `tapSlopMousePx`); less is a tap, and a tap on a button is its click. A drag
+  that began on a button does not press it. The place is saved as a share of the free space (`ff.mappos`), so the
+  panel stays on screen after a rotation or resize. A double tap on the title bar puts it back in its corner.
+- Two fingers: spreading or closing by 6 % (`pinchStartRatio`) starts a pinch, which zooms about the fingers'
+  midpoint (the point between them stays under them) and pans with the midpoint. The midpoint moving 10 px first
+  (`panStartPx`) starts a two-finger pan instead, which becomes a pinch when the fingers spread or close by 15 %
+  (`pinchFromPanRatio`). A second finger cancels a panel move already begun (the panel goes back), and the finger
+  left behind after a two-finger gesture does nothing until all are up: two fingers never move the panel. A third
+  finger is ignored.
+- Mouse: the wheel zooms about the cursor (`wheelZoomPerPx`: one notch is about 1.28 times; Ctrl + wheel, a trackpad
+  pinch, zooms the map and not the page); a drag with the right or middle button, or with Shift, Alt, Ctrl or Cmd
+  held, pans. The keys `-` and `=` and the panel's - and + buttons halve or double the radius about the centre.
+
+**Following** (`js/core/map-view-model.js`, pure, constants in `defaultMapViewConfig()`). The map follows the
+aircraft, heading-up. A pan, or a zoom about a point more than 4 px from the centre (`keepFollowingPx`), lets go:
+the map stays where it was put with its rotation frozen, the aircraft is drawn where it is (an arrow on the edge
+when it is off the map) and a re-centre button shows in the map's lower-right corner. The button, or 12 s without
+touching the map (`followResumeS`), glides it back to the aircraft in 0.35 s (`recentreS`). A pinch about the middle
+of a following map only zooms and keeps following. A `reset` (task start, debug reset) follows again at once.
+
+Performance: a redraw allocates nothing (tile keys are small integers; scratch points, the request list and the
+fonts are made once; the target's texts are rebuilt only when they change). During a gesture the map is redrawn on
+the next animation frame, otherwise with the HUD.
 
 ### 4.10 Debug and tests: `sim.debug`
 
@@ -1212,6 +1282,7 @@ lastSlip(), jobsDone(), streak(), taskId
 | `tasks:changed` | `{ id }` | a task was registered or replaced |
 | `service:added` | `{ name }` | `sim.provide` was called |
 | `features:ready` | `{ loaded, failed }` | every feature is installed |
+| `map:target` | the target shown `{ x, y, z, label, owner }`, or null | the navigation target shown changed (4.9): another owner, a move, a new label, or none |
 
 `takeoff`, `touchdown` and `crash` are collected during the physics steps and emitted once
 per frame, after the task's `update`. A water crash usually produces a `touchdown`
@@ -1246,7 +1317,8 @@ must be tappable sets `pointer-events: auto` itself. An empty slot takes no room
 Update a widget's text only when the value changes (PLAN rule 8).
 
 The centre of the screen belongs to `sim.ui.banner` (upper third) and the toast (bottom).
-On touch devices the stick zone is the right 55% of the screen below the top 22%; the
+On touch devices the stick zone is the right 55% of the screen below the top 22% (the nav map panel above it
+takes its own touches, 4.9); the
 top-center slot lets touches through. The banner does not: a tap anywhere on it (or on its x)
 closes it early, so the pilot can always clear it out of the view. Keep banners short.
 The work mode's pay slip (4.18) also takes the upper third, below the objective panel, for 6 s after UNLOAD;
@@ -1346,7 +1418,10 @@ renderer or of a sky preset, and to compare the default picture before and after
 What exists: API unit tests; boot without errors; every built-in task starts and survives
 20 simulated seconds; scripted take-off; events; **golden trajectories** (two scripted
 flights compared sample by sample with a recording, tolerance 0); the wind, mass,
-engine and swell seams; settings, menu, HUD slots, banner, action button, map layers; world
+engine and swell seams; settings, menu, HUD slots, banner, action button, map layers; the nav map (`tests/unit/map-view-model.test.js`,
+`tests/unit/map-gesture-model.test.js`, `tests/unit/api-map-target.test.js`: camera, gestures, the target store;
+`tests/e2e/nav-map.test.js`: real multi-touch through CDP `Input.dispatchTouchEvent`, the mouse, nothing reaching the
+flight controls, the target and its edge arrow, pictures at 1280x720 and 844x390); world
 and cabins (`tests/unit/cabin-sites.test.js`: the rule on made-up coasts and the real one;
 `tests/e2e/cabins.test.js`: model, clearing, glow, map); default values of `sim.env` and their arrival in the renderer (`world.test.js`); the picture
 follows sun, sky colours, fog, cloud cover and sea state, the uniform block reaches materials created
