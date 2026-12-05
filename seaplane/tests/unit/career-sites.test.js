@@ -1,4 +1,4 @@
-// Work mode W1: the saved discoveries (js/features/career/sites-model.js).
+// Work mode: the saved discoveries (js/features/career/sites-model.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SAVE_VERSION } from '../../js/features/career/config.js';

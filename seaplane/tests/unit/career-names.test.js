@@ -1,4 +1,4 @@
-// Work mode W1: cabin names from cabin ids (js/features/career/names-model.js).
+// Work mode: cabin names from cabin ids (js/features/career/names-model.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {

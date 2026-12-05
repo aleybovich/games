@@ -1,4 +1,4 @@
-// Work mode W1 in the running game: taxiing up to a cabin's berth discovers it (banner, store,
+// Work mode in the running game: taxiing up to a cabin's berth discovers it (banner, store,
 // logbook, the 'career' service and the cabin:discovered event), missions are left alone, a reload
 // keeps what was found, and the nav map names the cabins found and marks the others nearby.
 import test, { after, before } from 'node:test';
