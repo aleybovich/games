@@ -28,7 +28,8 @@ and progress that carries over. This file is the brief every contributor works f
 - Sea state follows the wind: swell height, whitecaps, wind streaks, calm patches in the lee.
   The pilot can read wind direction and strength from the water.
 - **Glassy water**: in a dead calm the surface is a mirror and height is hard to judge.
-- Aids: windsock at docks, smoke drift, a HUD wind readout (always on in Easy, coarse or
+- Aids: a windsock beside the start (built; docks and cabins can get theirs through
+  `wind.addWindsock`), smoke drift, a HUD wind readout (always on in Easy, coarse or
   delayed in Real so reading the water matters).
 
 ### 1.2 Work mode: pick a job, fly it, get paid
@@ -252,7 +253,7 @@ Callers must handle `null`.
 
 | Service | Owner | Interface |
 |---|---|---|
-| `wind` | wind | `level()` → `'off'|'easy'|'real'` (Wind setting); `waves()` → `'easy'|'real'` (Waves setting); `roll(rand)` new conditions for a flight; `override({ speedKt, fromDeg, gustKt })` and `clearOverride()` for missions (ignored when level is off); `report()` → `{ speedKt, fromDeg, gustKt, calm }`; `forecast()` → what the pilot was told; `sampleAt(pos, out)`. Details: ARCHITECTURE 4.12 |
+| `wind` | wind | `level()` → `'off'|'easy'|'real'` (Wind setting); `waves()` → `'easy'|'real'` (Waves setting); `roll(rand)` new conditions for a flight; `override({ speedKt, fromDeg, gustKt })` and `clearOverride()` for missions (ignored when level is off); `report()` → `{ speedKt, fromDeg, gustKt, calm }`; `forecast()` → what the pilot was told; `sampleAt(pos, out)`; `addWindsock({ x, z, y })` → `{ object, position, remove() }` a windsock on a pontoon (no `y`) or on a post on the ground; `windsocks()`. Details: ARCHITECTURE 4.12 |
 | `atmosphere` | atmosphere | `time()` hours 0–24; `setTime(h)`; `setRate(gameHoursPerRealHour)`; `weather()`; `setWeather('clear'|'haze'|'overcast'|'fog')`; `daylight()` 0..1; `minutesToDark()`; `override({ time, weather, rate })`, `clearOverride()` |
 | `aircraft` | aircraft | `level()` → `'off'|'real'` (Fuel & weight setting); `load({ kg, label, fixed })`, `unload(part)` → what came off; `payload()`; `fuel()` → `{ kg, capacityKg, enduranceMin, ... }`; `refuel(kg)` → kg added; `setFuel(kg)`; `failEngine({ reason })`, `restoreEngine()`, `engine()`; `takeoffRun()` → metres estimate for current weight, flaps and wind; `takeoffOutlook()` adds the water ahead; `setCrew(kg)`; `fit(spec)` another airframe (masses, limits, power, lift and drag scales) until the next reset, `defaultFit()`. Details: ARCHITECTURE 4.13 |
 | `flightlog` | flightlog | `entries(limit)`; `totals()`; `lastLanding()` → grade info; `record({ type, title, detail, time, data })` for other features' entries. Listens to core events, grades every landing, emits `landing:graded`. Details: ARCHITECTURE 4.14 |
@@ -307,7 +308,7 @@ Rules for a piece:
 | # | Piece | Gives the player | Status |
 |---|---|---|---|
 | 0 | Foundation: split into files, public API, test harness, offline lists | nothing visible; same game, tabbed menu | on main |
-| 1 | Wind core: Wind Off / Easy / Real, Waves Easy / Real, gusts, terrain effects, on-water handling, HUD read-out | wind to fly in | on main, except the windsock (in progress) |
+| 1 | Wind core: Wind Off / Easy / Real, Waves Easy / Real, gusts, terrain effects, on-water handling, HUD read-out | wind to fly in | on main: the windsock floats beside the start; windsocks at docks and cabins and drifting fire smoke are still to do |
 | 2 | Cabins: placement that finds usable shores, cabin on a slope, dock and berth, glow at dusk, map marks | cabins in the world | on main |
 | 3 | Aircraft systems and logbook: Fuel & weight Off / Real, cargo, engine failure, take-off read-out, landing grades, logbook | weight and fuel matter; every landing graded | on main |
 | 4 | Rendering groundwork: sun, sky, fog and sea surface adjustable at run time | nothing visible yet | first step on main; the rest in progress |
