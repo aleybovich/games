@@ -4,6 +4,9 @@
 //
 // The presets are also worked examples for features that drive sim.env (time of day,
 // weather, wind): every one of them was looked at on Fast and High graphics.
+// The wind-* presets are the sea that Waves: Real settles to in each wind band, computed from
+// the wind feature's own tables (js/features/wind/config.js SEA), so they follow any retuning.
+import { seaTarget, writeWindDirection } from '../../js/features/wind/sea-model.js';
 
 export const LOOK_VIEWS = {
   water: { x: 0, z: 0, headingDeg: 0 }, // afloat at home, looking north
@@ -12,7 +15,18 @@ export const LOOK_VIEWS = {
   high: { x: 0, z: 0, headingDeg: 40, y: 900, speed: 45 }, // high above the fjords
   west: { x: 0, z: 0, headingDeg: 285, y: 120, speed: 45 }, // low, toward the evening sun of the presets
   lee: { x: 900, z: 900, headingDeg: 315, y: 350, speed: 45 }, // over the home bay, looking at its western shore
+  open: { x: 1200, z: -500, headingDeg: 0 }, // afloat on open water east of home, out of the lee of a westerly
+  'air-1500': { x: 0, z: 0, headingDeg: 40, y: 457, speed: 45 }, // 1,500 ft, where a pilot reads the wind off the water
 };
+
+/** The settled sea of Waves: Real in a wind of speedKt from fromDeg, as a preset. */
+function windOnTheWater(speedKt, fromDeg) {
+  const sea = seaTarget('real', speedKt, {});
+  writeWindDirection(fromDeg, speedKt, sea);
+  return { sea };
+}
+
+const WESTERLY_DEG = 285; // the direction of the windy preset: over the home bay toward its eastern shore
 
 const EVENING_SUN = { x: -0.80, z: -0.45 }; // the evening presets put the sun in the west-north-west
 
@@ -119,6 +133,13 @@ export const LOOK_PRESETS = {
   windy: {
     sea: { chop: 1.6, whitecaps: 0.7, swellScale: 1.5, windDirX: 1, windDirZ: 0.25 },
   },
+
+  // the wind bands a pilot reads off the water (PLAN 1.1), each at a typical speed
+  'wind-calm': windOnTheWater(1, WESTERLY_DEG), // 0-3 kt: glassy, a little ripple
+  'wind-light': windOnTheWater(7, WESTERLY_DEG), // 4-10 kt: ripples, no whitecaps
+  'wind-moderate': windOnTheWater(14, WESTERLY_DEG), // 11-16 kt: small waves, scattered whitecaps
+  'wind-fresh': windOnTheWater(19, WESTERLY_DEG), // 17-21 kt: many whitecaps, streaks along the wind
+  'wind-strong': windOnTheWater(25, WESTERLY_DEG), // 22 kt and more: foam everywhere
 };
 
 // ---- page-side helpers: each is passed to game.evaluate(), so it must be self-contained ----

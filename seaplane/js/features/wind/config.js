@@ -129,10 +129,16 @@ export const SEA = {
   // what the core starts with, and what Waves: Easy keeps whatever the wind does
   original: Object.freeze({ swellScale: 1, chop: 1, whitecaps: 0, windDirX: 0, windDirZ: 0 }),
   // Waves: Real follows the mean wind speed. [knots, value] points, joined by straight lines.
+  // Tuned so that a pilot reads the wind band off the water (PLAN 1.1; look-book presets wind-calm .. wind-strong):
+  //   calm 0-3 kt      glassy with a little ripple           chop 0.1-0.3, no whitecaps
+  //   light 4-10 kt    ripples, no whitecaps                 chop 0.4-1.1
+  //   moderate 11-16   small waves, scattered whitecaps      whitecaps 0.1-0.35
+  //   fresh 17-21      many whitecaps, streaks along the wind whitecaps 0.45-0.7 (the shader blows foam into streaks from 0.45)
+  //   strong 22+       foam everywhere                       whitecaps 0.75-1
+  // Chop never goes below 0.1: on High a perfectly flat sea mirrors the sun as a hard white disc.
   swellScaleByKt: [[0, 0.2], [5, 0.55], [10, 1], [16, 1.4], [22, 1.75], [30, 2]],
-  chopByKt: [[0, 0.1], [4, 0.6], [8, 1], [20, 1.8]],
-  whitecapsFromKt: 8, // the first breaking crests
-  whitecapsFullKt: 25, // white all over
+  chopByKt: [[0, 0.1], [3, 0.3], [6, 0.75], [10, 1.1], [16, 1.45], [22, 1.75], [30, 2]],
+  whitecapsByKt: [[10, 0], [11, 0.1], [16, 0.35], [21, 0.7], [26, 1]],
   settleS: 25, // the sea takes about this long to follow a change of the wind
   // Waves: Real with the wind off rolls the sea of the day as the wind that would raise it.
   // Bands as for the wind: pick one by weight, then a speed inside it.

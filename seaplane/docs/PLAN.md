@@ -315,11 +315,11 @@ Rules for a piece:
 | # | Piece | Gives the player | Status |
 |---|---|---|---|
 | 0 | Foundation: split into files, public API, test harness, offline lists | nothing visible; same game, tabbed menu | on main |
-| 1 | Wind core: Wind Off / Easy / Real, Waves Easy / Real, gusts, terrain effects, on-water handling, HUD read-out | wind to fly in | on main: the windsock floats beside the start; windsocks at docks and cabins and drifting fire smoke are still to do |
+| 1 | Wind core: Wind Off / Easy / Real, Waves Easy / Real, gusts, terrain effects, on-water handling, HUD read-out | wind to fly in | on main: the windsock floats beside the start; windsocks at docks and cabins are still to do (fire smoke drifts with the wind since piece 5) |
 | 2 | Cabins: placement that finds usable shores, cabin on a slope, dock and berth, glow at dusk, map marks | cabins in the world | on main |
 | 3 | Aircraft systems and logbook: Fuel & weight Off / Real, cargo, engine failure, take-off read-out, landing grades, logbook | weight and fuel matter; every landing graded | on main |
 | 4 | Rendering groundwork: sun, sky, fog and sea surface adjustable at run time | nothing visible yet (the water already follows Waves Real: ripples, whitecaps, calm lee) | on main |
-| 5 | Wind on the water: streaks, whitecaps, calm lee, glassy water | read the wind from the water | |
+| 5 | Wind on the water: streaks, whitecaps, calm lee, glassy water | read the wind from the water | on main: the sea of each wind band, broken foam lanes, fire smoke drifts with the wind |
 | 6 | Weather and time of day: moving sun, dusk, moonlit night, haze, overcast, fog banks; settings Time of day, Day length, Weather | atmosphere and a clock | on main |
 | 7 | Missions: scenic flight, search and rescue, dead stick, short lake | four new missions | on main |
 | 8 | Living world: boats, ferries, whales, birds; Traffic & wildlife On / Off | a world that is not empty | on main |
