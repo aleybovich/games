@@ -10,7 +10,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchGame } from './game.mjs';
-import { LOOK_PRESETS, LOOK_VIEWS } from './look-presets.mjs';
+import { LOOK_PRESETS, LOOK_VIEWS, prepareLook, placeView, applyPreset, settleFrame } from './look-presets.mjs';
 
 const SEAPLANE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const CLOUD_CLOCK_S = 100; // every picture is taken at the same cloud and tree-sway time
@@ -34,42 +34,6 @@ function pick(table, names, what) {
   return list;
 }
 
-/** Page side: puts the aircraft (and so the chase camera) where the view says and lets terrain load. */
-async function placeView(view) {
-  /* global camInit:writable */
-  const sim = window.SeaplaneSim;
-  sim.debug.reset(view);
-  camInit = false; // the chase camera jumps to the new place instead of easing toward it
-  await sim.debug.renderFrames(8);
-}
-
-/** Page side: resets sim.env to its defaults, then applies a preset (a plain nested object). */
-function applyPreset(preset) {
-  const sim = window.SeaplaneSim;
-  const assign = (target, source) => {
-    for (const key of Object.keys(source)) {
-      const value = source[key];
-      if (value && typeof value === 'object' && !Array.isArray(value) && target[key] && typeof target[key] === 'object') assign(target[key], value);
-      else target[key] = value;
-    }
-  };
-  const fresh = window.SeaplaneApi.createEnv();
-  fresh.fog.density = window.__lookDefaultFogDensity;
-  delete fresh.wind;
-  delete fresh.shelterRule;
-  assign(sim.env, fresh);
-  assign(sim.env, preset);
-}
-
-/** Page side: draws the final frames at a fixed cloud time. */
-async function settleFrame(clock) {
-  /* global U */
-  const sim = window.SeaplaneSim;
-  await sim.debug.renderFrames(3);
-  U.uTime.value = clock;
-  await sim.debug.renderFrames(1);
-}
-
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const presets = pick(LOOK_PRESETS, args.presets, 'preset');
@@ -78,11 +42,7 @@ async function main() {
   const game = await launchGame({ storage: { 'ff.q': JSON.stringify(args.quality) } });
   try {
     await game.startTask('free', { seed: 1 });
-    await game.evaluate(() => {
-      /* global ENV_MAP */
-      window.__lookDefaultFogDensity = window.SeaplaneSim.env.fog.density;
-      ENV_MAP.minIntervalS = 0; // every preset gets its own environment map at once
-    });
+    await game.evaluate(prepareLook);
     for (const viewName of views) {
       await game.evaluate(placeView, LOOK_VIEWS[viewName]);
       for (const presetName of presets) {

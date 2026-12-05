@@ -77,7 +77,7 @@ float windShelter(vec2 p,float stretch){
 ${SHELTER_PROBES_GLSL}
   return smoothstep(${SHELTER_RULE.ratioOpen.toFixed(5)},${SHELTER_RULE.ratioCalm.toFixed(5)},steepest);
 }
-// share of the surface under foam from breaking crests: flecks close by, a pale veil with foam lanes far away
+// share of the surface under foam from breaking crests: single flecks close by, foam lanes from far away
 float whitecapCover(vec2 q,float amount,float lanes,float dist){
   vec2 carried=q-vec2(dot(SEA_RIPPLE_DRIFT,SEA_WIND_DIR)*1.6,0.0);
   float crests=texture2D(tNoise,vec2(carried.x*0.023,carried.y*0.0085)).b;
@@ -85,9 +85,9 @@ float whitecapCover(vec2 q,float amount,float lanes,float dist){
   float field=crests*0.60+patches*0.30+lanes*0.14+clamp(vSw,-0.4,0.4)*0.10;
   float edge=mix(0.70,0.585,amount);
   float flecks=smoothstep(edge,edge+0.035,field);
-  float veil=amount*(0.05+0.22*smoothstep(0.45,0.80,lanes*0.6+patches*0.4));
+  float streaks=amount*0.26*smoothstep(0.56,0.80,lanes*0.55+patches*0.45);
   float distant=smoothstep(250.0,900.0,dist);
-  return smoothstep(0.0,0.12,amount)*mix(flecks,veil,distant);
+  return smoothstep(0.0,0.12,amount)*mix(flecks,streaks,distant);
 }
 `;
 const waterMat=new THREE.ShaderMaterial({
@@ -124,6 +124,7 @@ varying vec3 vWorld; varying float vSw;
 #define SEA_WIND_ON uSea.z
 #define SEA_WIND_DIR uSeaWind.xy
 #define SEA_RIPPLE_DRIFT uSeaWind.zw
+#define ROUGH_WATER_DARKENING 0.3
 
 // slope of the swell surface; "fade" flattens it far from the camera, as the vertex shader does
 vec2 swellSlope(vec2 p,float fade){
@@ -162,10 +163,14 @@ vec3 bodyColor(float absorb,float cs,vec3 V){
   body+=vec3(0.010,0.070,0.060)*through*cs*ENV_SUN_ABOVE;
   return body*ENV_LIGHT;
 }
-// the sun mirrored in the ripples; fog thick enough to hide the sun puts it out
-vec3 sunGlitter(vec3 R,float cs){
+// the sun mirrored in the water: a broad glitter path on ripples (chop 1 and more), tightening to the sun's own
+// image as the water falls calm; fog thick enough to hide the sun puts it out
+vec3 sunGlitter(vec3 R,float cs,float chop,float fres){
   float rs=max(dot(R,ENV_SUN_DIR),0.0);
-  vec3 glitter=ENV_SUN_COLOR*cs*ENV_SUN_ABOVE*(pow(rs,1100.0)*${POST?'90.0':'30.0'}+pow(rs,110.0)*0.9);
+  float path=pow(rs,1100.0)*${POST?'90.0':'30.0'}+pow(rs,110.0)*0.9;
+  // with a rendered reflection (High) the sun's image is already in it
+  float image=${POST?'0.0':'(smoothstep(0.99950,0.99972,rs)*14.0+pow(rs,250.0)*0.7)*(0.15+0.85*fres)'};
+  vec3 glitter=ENV_SUN_COLOR*cs*ENV_SUN_ABOVE*mix(image,path,clamp(chop,0.0,1.0));
   if(ENV_SKY_FOG>0.0)glitter*=exp(-hazeOpticalDepth(vWorld,vWorld+ENV_SUN_DIR*${SKY_RADIUS_M.toFixed(1)},ENV_SKY_FOG));
   return glitter;
 }
@@ -203,6 +208,7 @@ void main(){
   // what the surface mirrors
   float ndv=max(dot(N,V),0.0);
   float fres=0.02+0.98*pow(1.0-ndv,5.0);
+  fres*=1.0-ROUGH_WATER_DARKENING*clamp(chop-1.0,0.0,1.0);
   vec3 R=reflect(-V,N);
   vec3 refl;
   if(uReflOn>0.5){
@@ -218,7 +224,7 @@ void main(){
   float absorb=1.0-exp(-depth*0.20);
   float cs=cloudShadow(vec3(vWorld.x,0.0,vWorld.z));
   vec3 col=mix(bodyColor(absorb,cs,V),refl,fres);
-  col+=sunGlitter(R,cs);
+  col+=sunGlitter(R,cs,chop,fres);
 
   // foam: at the shore and, in wind, on breaking crests
   vec3 foamColor=vec3(0.80,0.85,0.88)*(0.40+0.60*cs)*ENV_LIGHT;
