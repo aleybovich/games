@@ -1,1 +1,3 @@
-/* Styles for the wind feature (js/features/wind/). Reuse the variables and classes of base.css. */
+/* Wind feature: the HUD read-out. */
+.wind-chip .wind-arrow{width:16px;height:16px;flex:none;fill:var(--sel)}
+.wind-chip .wind-text{min-width:3.4em}

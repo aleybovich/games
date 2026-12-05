@@ -4,7 +4,8 @@ This is the reference for everyone who adds to the game. `docs/PLAN.md` says wha
 building and the rules; this file says how the code is laid out and what the public API is.
 If the code and this file disagree, that is a bug: fix one of them in the same change.
 
-Contents: 1 file map, 2 load order, 3 conventions and units, 4 the public API,
+Contents: 1 file map, 2 load order, 3 conventions and units, 4 the public API (4.12: the wind service, 4.13: the aircraft service,
+4.14: the flight log, 4.15: the missions, 4.16: the wildlife service, 4.17: the crash debrief, 4.18: the work mode, 4.19: the work loop),
 5 events, 6 HUD and menu, 7 adding a feature, 8 tests, 9 offline, 10 gotchas.
 
 ## 1. File map
@@ -22,19 +23,30 @@ seaplane/
     sim.js                 ES module: `export const sim = window.SeaplaneSim`
   js/core/                 the simulator, classic scripts sharing one global scope
     util.js terrain.js waves.js renderer.js sky.js textures.js lights.js water.js
-    terrain-material.js scenery.js chunks.js postfx.js particles.js aircraft-model.js
+    terrain-material.js scenery.js cabin-sites.js cabin-view.js chunks.js chunk-arrivals.js postfx.js particles.js
+    warmup.js aircraft-model.js
+    trim-model.js          elevator trim, pure logic (unit-tested in Node); trim.js wires it (setting, keys, HUD)
     physics.js input.js audio.js task-helpers.js tasks.js tasks/*.js task-runtime.js
-    menu.js camera.js hud.js nav-map.js main.js pwa.js
+    menu.js trim.js render-pose.js camera.js hud.js nav-map.js rewind-history.js rewind.js
+    adaptive-resolution.js perf-overlay.js main.js pwa.js
+    (smooth frames, PLAN piece 16: chunk-arrivals.js joins built terrain a few chunks a frame and uploads it;
+     warmup.js compiles every shader while loading; render-pose.js gives the drawn frame a pose between two
+     physics steps; adaptive-resolution.js lowers the pixel ratio under load; perf-overlay.js is the ?perf read-out)
   js/features/index.js     loads every feature (ES module)
   js/features/loader.js    installs features, isolating failures (pure)
-  js/features/<name>/index.js   wind, atmosphere, aircraft, flightlog, career, missions, wildlife (stubs)
+  js/features/<name>/index.js   wind, aircraft, flightlog, missions, wildlife, debrief (done); career (W1 to W3 of the
+                           work mode: cabin names and discovery, 4.18; the work loop, 4.19; fuel, costs and
+                           the plan screen, 4.20); atmosphere (stub)
   sw.js                    service worker; VERSION and CORE are generated
   tools/gen-precache.mjs   regenerates the offline lists in seaplane/sw.js and ../sw.js
+  tools/calibrate-takeoff.mjs   measures take-off runs in the physics, compares the aircraft estimate, fits its constants
+  tools/measure-idle-energy.mjs measures the flight model: glide polar, idle deceleration, level speeds, climbs, take-off runs
+  tools/record-golden.mjs       re-records tests/fixtures/golden.json (only for an intended change to the flight model)
   tests/unit/              node --test, no browser
   tests/e2e/               node --test + headless Chromium through tests/harness
   tests/harness/           game.mjs (launch, step, snapshot, screenshot), routes.mjs, three-cache.mjs,
                            golden.mjs, flights.mjs
-  tests/fixtures/golden.json   reference trajectories recorded from the original single-file game
+  tests/fixtures/golden.json   reference trajectories of two scripted flights (recorded with the piece 14 flight model)
   docs/                    PLAN.md, ARCHITECTURE.md
   package.json             test scripts only; there are no dependencies and no build step
 ```
@@ -133,7 +145,7 @@ original game exactly.
 | Field | Meaning | Default | Read by the core today |
 |---|---|---|---|
 | `wind` | sampler `(x, y, z, timeS, out) -> out`, air velocity in m/s written to `out.x/y/z` | still air | yes: flight physics, once per step at the aircraft |
-| `sea.swellScale` | multiplies swell height (physics and water shader agree) | 1 | yes |
+| `sea.swellScale` | multiplies swell height (physics and water shader agree); 0 is flat water | 1 | yes |
 | `sea.chop` | strength of the small ripples | 1 | no |
 | `sea.whitecaps` | 0..1 breaking crests | 0 | no |
 | `sea.windDirX`, `sea.windDirZ` | unit vector the wind blows toward, for streaks | 0, 0 | no |
@@ -165,7 +177,8 @@ thrustScale()  -> engine.running ? max(0, powerScale) : 0
 ```
 Physics reads the total mass and the thrust scale on every step (default 1900 kg and full
 thrust, exactly as before). The moments of inertia are fixed; load does not change them. With the engine off the
-propeller slows to a stop, the RPM read-out goes to 0 and the engine sound fades out.
+propeller slows, the RPM read-out goes to 0 and the engine sound fades out; in the air the propeller still
+windmills and drags like an idling one (`propellerDragAreaM2` in `js/core/physics.js`, PLAN 1.7).
 `plane.massKg` is the mass physics used on the last step.
 
 ### 4.6 Tasks and flight state
@@ -180,6 +193,9 @@ sim.startTask(id)            -> Promise. Does what the Start button does: sound 
 sim.mode()                   'loading' | 'menu' | 'fly' | 'result'
 sim.activeTaskId()           id of the running task, or null
 sim.plane                    live, read-only view of the flight state (below)
+sim.rewind(seconds = 30)     -> { fromTime, toTime, seconds, crashed } or null. Rewind (below)
+sim.canRewind()              -> true while a rewind is possible
+sim.addRewindState({ create, capture, restore }) -> remove()   a feature's state that goes back with a rewind
 ```
 
 `sim.plane` (also `ctx.plane` in tasks). Vectors are live THREE objects: read them, do not
@@ -205,6 +221,7 @@ keep or change them.
 | `crashed`, `crashReason` | boolean, string | |
 | `wind` | m/s | air velocity sampled at the aircraft on the last step (THREE.Vector3) |
 | `massKg` | kg | mass used by physics |
+| `trim` | -1..1 | elevator trim: -1 full nose-down, 0 take-off trim, +1 full nose-up (Elevator trim, below) |
 | `time` | s | simulation time |
 
 Task context `ctx` (unchanged from the original game, plus `ctx.world` additions):
@@ -212,7 +229,83 @@ Task context `ctx` (unchanged from the original game, plus `ctx.world` additions
 `ctx.world` (same object as `sim.world`), `ctx.objective(title, text, progress)`,
 `ctx.target(pos | null)`, `ctx.action(label, fn)`, `ctx.toast(text)`, `ctx.autopilot(fn | null)`,
 `ctx.coach(cmd | null)`, `ctx.placeAirborne(pos, headingRad, airspeed)`,
-`ctx.complete(text, stats)`, `ctx.fail(text)`.
+`ctx.placeOnWater(pos, headingRad)` (its water twin: at rest on the water at `pos` { x, z }, e.g. to start or
+resume at a dock; emits `reset` with `airborne: false` and so restores the default aircraft, 4.13),
+`ctx.setThrottle(0..1)` (moves the power lever, e.g. to cruise power after `placeAirborne`; the
+pilot can move it again at once), `ctx.complete(text, stats)`, `ctx.fail(text, stats, headline)`
+(`stats` as for `complete`; `headline` replaces the result title "Crashed" for a failure that is
+not a crash, e.g. "Search called off"; both optional).
+
+**Rewind** (PLAN 1.6, `js/core/rewind.js`; the ring buffer is `js/core/rewind-history.js`, pure).
+- *Recording.* At the start of every flying frame, at most every 0.5 s of simulation time
+  (`REWIND.recordEveryS`), the flight is copied into the next of 81 preallocated snapshots (40 s,
+  `REWIND.depthS`; the oldest is reused, nothing is allocated): every field of the flight state (position,
+  velocity, attitude, angular velocity, throttle, rpm, flaps and flap travel, air and water timers, the
+  touchdown and lift-off records, `flying`, the read-outs, the wind at the aircraft, the clock), the elevator
+  trim (`trimState`: position and what Auto has taken over, `REWIND_TRIM_FIELDS`), the smoothed
+  controls, the task clock (`ctx.time`), the camera, and every state registered with `sim.addRewindState`.
+  Nothing is recorded in the menu, on a result screen or once crashed. A `reset` (task start, `placeAirborne`,
+  `sim.debug.reset`) and every `task:start` begin a new history.
+- *When.* `canRewind()` is true during a task that has recorded something, while flying, on the crash
+  screen or in the pause menu; not after a mission ended. The crash screen offers **Rewind 30 s** (the main
+  button) next to Fly again and Missions; the pause menu has **Rewind 30 s** next to Resume; **R** does the same
+  on both screens. It is a training aid, always there, not a setting.
+- *Where to.* `seconds` before the crash (its `crash` event time; the wreck's sinking afterwards does not
+  count), or before now when there was none: the newest snapshot at or before that time, the oldest when the
+  flight is shorter. Snapshots after it are dropped, so rewinding again after the next crash counts from the
+  new crash and can reach further back.
+- *The task goes on.* A crash no longer ends the task: the crash screen comes up 1.8 s of flying time later
+  with the task still active behind it (its `update` is not run while crashed). A rewind puts the pilot back
+  into it: objective panel, target marker, action button, autopilot and coach are as the task left them, and
+  the task's own progress (rings passed, comfort, a mission's engine failure, cargo) stays as it was at the
+  crash. Only ending the task from the crash screen (Fly again, Missions, or any new task start) fails it:
+  `task:fail` then `task:end`. A task that wants its own state to go back registers it with
+  `sim.addRewindState`.
+- *Right after.* The aircraft is restored exactly; the throttle lever, flaps button and HUD show the restored
+  values, spray and foam are cleared and the camera is where it was. The flight then waits 3 s
+  (`REWIND.holdS`, real time) with a banner "Resuming in 3…" counting down to 1 (it closes when the flight goes on; tapping it goes on at once), so the pilot can see the picture,
+  set the throttle and (with tilt steering) settle the phone before the same approach comes at them again;
+  tilt is re-centred meanwhile. During the wait nothing moves and `frame` is emitted with dt 0. Pausing pauses
+  the wait. `sim.debug.advance()` ends the wait and flies at once.
+- *Features.* `sim.addRewindState({ create() -> slot, capture(slot), restore(slot) })`: `create` is called
+  once per snapshot when registering (so capturing allocates nothing), `capture` fills a slot 2 times a second,
+  `restore` gets the slot rewound to, after the core state is back and before `rewind` is emitted. Registering
+  clears the history (register at install). Errors are caught and logged. Then `rewind` `{ fromTime, toTime,
+  seconds, crashed }` is emitted for everything else that wants to react (sim times in s). The aircraft
+  feature registers the fuel (an engine that ran dry since runs again; at Fuel & weight Off the fuel stays the
+  default; a mission's engine failure and the cargo stay as they are); the flight log treats a rewind like a
+  reset where the aircraft is now (a landing being judged is dropped; the crash stays logged). The wind needs
+  nothing: gusts and drift are functions of the sim time, and its terrain look-up starts afresh when the
+  time goes back. The Real sea state is not rolled back (it eases slowly anyway).
+- *Exact.* With the same controls, a rewound flight flies the same trajectory again bit for bit (checked in
+  `tests/e2e/rewind.test.js`, still air).
+
+**Elevator trim** (PLAN 1.7, `js/core/trim-model.js` pure and unit-tested, wired by `js/core/trim.js`).
+- *What it does.* In the air the stick commands a pitch rate that is balanced by the wing's angle of
+  attack away from a stick-neutral angle (`physics.js`, the `PITCH` constants); the trim shifts that
+  stick-neutral angle (`trimAlphaRad(position)` is added to it), so it sets the speed the aircraft settles at
+  hands-off. Position -1 .. 0 .. +1: 0 is take-off trim (the original aircraft, about 78 kt hands-off with
+  flaps 15, about 90 clean), +1 adds 0.15 rad (about 61 kt hands-off clean, stall + 5 kt), -1 takes away
+  0.04 rad (about 110 kt). The wheel runs at 0.2 positions/s (`ratePerS`; neutral to a stop in 5 s), by hand
+  or by Auto. Every `reset` (task start, `placeAirborne`, `sim.debug.reset`) puts it back to take-off trim.
+- *Setting* **Trim: Auto / Manual** (store key `set.trim`, default Auto). *Auto* plays the pilot trimming off
+  the stick pressure: while the pitch input stays within 0.04 of where it was for 1.6 s (`autoHoldS`), the
+  wheel runs that way at its own rate and the controls get the input less what the trim has taken over
+  (`trimAbsorbed`), so the aircraft keeps the same angle of attack and the stick can go back to centre.
+  Inputs under 0.02 count as centred; centring or easing the stick never trims back, and reversing it drops
+  what was taken over. It trims only once the aircraft has settled on the stick (its angle of attack within
+  0.015 rad of what the input holds, `autoSettledAlphaRad`: not in a zoom, a pull-up, a flare or at the
+  stall), only in the air, 3 s after lift-off and above 26 m/s (`TRIM_AUTO`), never on the water or the
+  take-off run, and not while a task's autopilot flies (the landing school instructor). Back on the water
+  below 8 m/s it runs the wheel back to take-off trim, ready for the next take-off.
+  It works on what any control scheme (tilt, touch stick, keys) or a `sim.debug` pilot sends. *Manual*: the
+  ▲ ▼ buttons under the power read-out (hold to run) and the keys **]** nose-up, **[** nose-down.
+- *HUD.* Under PWR / RPM: TRIM (plus AUTO in Auto), a small bar with the position (top nose-up) and the
+  read-out `T/O`, `▲ n` or `▼ n` in tenths of the travel; the buttons show in Manual only.
+- *State.* `trimState` `{ position, absorbed, holdS, heldInput }` goes back with a rewind; `sim.plane.trim`
+  and `sim.debug.snapshot().trim` / `.trimAbsorbed` read it; `sim.debug.setTrim(position)` sets it.
+  The golden flights are flown with the trim on Manual at take-off trim (their scripted pilots hold steady
+  inputs), so the trim leaves them unchanged.
 
 ### 4.7 World: `sim.world`
 
@@ -232,29 +325,96 @@ chunkSize                      1000 (m)
 home                           { x, z, heading } where every task starts (heading in radians)
 cabins()                       -> cabin records of the chunks loaded right now (near the aircraft)
 cabinInChunk(cx, cz)           -> Promise of the cabin record of that chunk, or null
+cabinsWithin(x, z, radiusM)    -> Promise of the cabin records within radiusM of x, z, nearest first
+warmUp(object)                 registers a model a feature will show later (a boat, a whale, a stand-in with the
+                               same materials): it is drawn once off screen, behind the loading screen or at the
+                               next frame, so its shaders compile then and never in the middle of a flight
+crash(reason)                  ends the flight as if the aircraft hit something: `reason` (no full
+                               stop) goes on the result screen and in the `crash` event. Only in mode
+                               'fly' and not crashed already; returns whether it crashed
 ```
-Cabin record: `{ cx, cz, x, y, z, waterAngle, dockX, dockZ }`. `x, y, z` is the cabin (y =
-ground height), `waterAngle` the direction toward open water (radians, `atan2(dz, dx)`),
-`dockX, dockZ` the outer end of its dock, 20 m toward the water.
+
+**Cabin record.** One per chunk at most, a plain object (JSON-safe). World metres, headings in
+degrees (0 = north = -z, 90 = east = +x, section 3):
+
+| Field | Meaning |
+|---|---|
+| `id` | `"cx,cz"`: stable between sessions and versions of the same rule; use it to save discoveries |
+| `cx`, `cz` | the chunk that owns the cabin, its dock and its berth (all lie 45 m or more inside it) |
+| `x`, `y`, `z` | centre of the cabin; `y` is the ground height there |
+| `floorY` | height of the cabin floor above the sea (posts make up the difference; at most 9 m) |
+| `padReliefM` | highest minus lowest ground under the cabin (at most 3 m: not a cliff) |
+| `waterAngle` | direction from the cabin to the water along the dock, radians, `atan2(dz, dx)` |
+| `dockHeadingDeg` | the same direction as a heading |
+| `shoreX`, `shoreZ` | where the dock line crosses the waterline |
+| `dockX`, `dockZ` | outer end of the dock (centre of its head), over water at least 2 m deep |
+| `dockLengthM` | from the porch to `dockX, dockZ` (at most 46 m) |
+| `deckY` | dock deck height above the sea (1.1 m) |
+| `berthX`, `berthZ` | where a floatplane stops: on the dock line, 6 m beyond the dock end, usable water 9 m all round |
+| `berthHeadingDeg` | which way a moored floatplane points: across the dock, along its head, turned toward the side the approach comes from |
+| `approachX`, `approachZ` | a point 150 m out on the water from which to taxi straight to the berth |
+| `approachHeadingDeg` | the heading from the approach point to the berth (within 60 degrees of straight in) |
+| `openWaterM` | length of that clear lane (50 m wide, measured up to 900 m) |
+| `runwayM`, `runwayHeadingDeg` | the longest straight run of usable water through the approach point (at least 700 m, measured up to 4,000 m) and one of its two directions |
+| `shelter` | 0..1, the share of 16 directions from the berth that meet land within 800 m (1: a closed cove) |
+
+"Usable water" means sea bed at least 1.5 m down (`heightAt < -1.5`). Cabin, shore, dock end
+and berth lie on one straight line, in that order.
+
+**Placement rule** (`createCabinSiteSearch` in `js/core/cabin-sites.js`, constants in its `RULE`):
+1. A chunk may hold a cabin when a hash of its coordinates beats those of its four edge
+   neighbours: one chunk in five, never two side by side.
+2. Such a chunk's waterline is found on a 50 m grid (a crossing on every grid edge with land at
+   one end and sea at the other, refined to 0.1 m). At every crossing the site is laid out at
+   right angles to the shore, downhill: the cabin as close behind the waterline as dry, level
+   enough ground allows (8 to 34 m), the dock to just past the first water 2 m deep, the berth
+   beyond it.
+3. A layout is kept only when the cabin ground is at least 1.5 m above the sea with at most 3 m
+   of relief, the floor at most 9 m up, the walk down to the water has no bluff, the dock is at
+   most 46 m, the berth is clear, a lane of at least 150 m by 50 m leads to it (tried straight out
+   and up to 60 degrees to either side) and at least 700 m of straight water runs through the
+   approach point.
+4. Of the layouts kept, the best scored wins: shelter first, then low relief, a low floor, a short
+   dock, a long lane.
+
+Measured around home (41 x 41 chunks): 89 cabins per 1,000 chunks, one per 8.6 chunks that
+contain shoreline; the nearest five at 1.4, 2.3, 2.9, 3.8 and 4.0 km from home, eleven within
+6 km. A searched chunk takes about 6 ms on average (55 ms at worst) in Node.
 
 `cabinInChunk` is deterministic, cached, does not load the chunk and is independent of the
-level of detail and graphics quality: the worker and the main thread run the same
-`findCabin()` in `js/core/chunks.js`. **See gotcha 10.1: today the placement rule finds
-essentially no cabins.**
+level of detail and graphics quality: the rule reads only the exact `terrainHeight`, and the
+terrain worker gets the very same factory as source text (`createCabinSiteSearch.toString()`),
+so both threads run identical code. Change the rule only in `cabin-sites.js`; it must stay
+self-contained (no outside names but its `heightAt` argument).
+
+The model (`js/core/cabin-view.js`) is built for every loaded chunk of 32 segments or finer and
+fitted to the ground as drawn: floor levelled on braced posts, porch, steps down to the dock,
+dock head on piles, a lamp. In cabin chunks the trees and boulders that would stand in the
+cabin, on the dock or in the berth are left out (`keepsClearOfSite`); no other chunk changes.
+Windows and the dock lamp light up as `sim.env.sky.daylight` falls below 0.5 and are fully lit
+at 0.2 (`CABIN_GLOW`; one shared material, updated once per drawn frame). The nav map draws each
+cabin of a loaded chunk as a square with a tick along its dock; the career layer adds the names of the cabins
+found and a "?" beside the others (4.18).
 
 ### 4.8 UI: `sim.ui`
 
 ```
 addSetting({ id, label, options, default, onChange, storeKey }) -> { get(), set(value), element }
 getSetting(id) -> current value or undefined
-addMenuSection({ id, title, render(container) }) -> { element, refresh(), select(), setTitle(t), remove() }
+addMenuSection({ id, title, render(container), start }) -> { element, refresh(), select(), setTitle(t), remove() }
 selectMenuTab(id)
+activeMenuTab() -> the id of the tab showing
+menuStart() -> the `start` of the tab showing, or null
+openMenu(tabId) -> true when it paused the flight and opened the menu (on that tab), as the Menu button does; only while flying
+closeMenu() -> true when it went back to the paused flight, as Resume does
 addHudWidget({ id, slot, element }) -> { element, remove() }
 hudSlots  -> ['left', 'top-center', 'bottom-left']
 toast(text, seconds = 2.6)
-banner(title, { text, kind: 'info' | 'good' | 'warn' | 'bad', seconds = 3 })   banner(null) hides it
+banner(title, { text, kind: 'info' | 'good' | 'warn' | 'bad', seconds = 3, onTap })   banner(null) hides it; the pilot closes it with a tap
+                                                     (onTap runs then, not on a timeout or a replacement)
 action(label, fn, owner = 'feature')    action(null, null, owner) removes that owner's action
 pressAction() -> true when an action ran
+resultNote(owner, text | element | null) -> the note element, or null   a note on the result screen
 ```
 - **Settings**: a labelled segmented control in the Settings tab. `options` are values or
   `{ value, label }`. The value is saved under store key `set.<id>` (or `storeKey`) and restored
@@ -264,9 +424,20 @@ pressAction() -> true when an action ran
 - **Menu sections**: each gets a tab next to Missions / Settings / Help. `render(container)`
   is called with the emptied pane every time the tab is shown, when the menu opens on it and
   on `handle.refresh()`. The pane scrolls; the tab bar and the Start button stay visible.
+  `start: { label() -> text | null, run() }` (optional) takes over the Start button while the tab shows:
+  its text from `label()` (`null` hides the button) and `run()` on a press (the Work tab's Start work /
+  Continue work). Showing a tab emits `menu:tab { id }`.
 - **Action button**: one big button (Space on a keyboard) shared by the running task
-  (`ctx.action`, owner `'task'`) and features. Each owner has at most one action; the one set
-  last is on the button, and removing it reveals the one below.
+  (`ctx.action`, owner `'task'`) and features. Each owner has at most one action. The running
+  task's action is always on the button; without one, the action set last is, and removing it
+  reveals the one below.
+- **Result notes**: a box under the stats of the result screen (crash, mission complete or failed),
+  above its buttons; one note per owner, `null` removes it. Every time the result screen comes up the
+  notes of the last one are cleared and then `result:show` is emitted (section 5), so a feature adds its
+  note from a `result:show` listener (the crash debrief, 4.17, does). The screen never grows past the view:
+  a note too long for it scrolls (the notes box, scrolled back to the top each time) while the title and the
+  buttons stay put; at 844x390 the title, reason, stats, about four lines of notes and the buttons share the
+  height, so keep an ordinary note short. The crash debrief has a two-column crash screen of its own (4.17).
 - HUD slots are described in section 6.
 
 ### 4.9 Nav map: `sim.map`
@@ -293,17 +464,21 @@ A layer that throws is logged once and skipped; other layers still draw.
 
 ```
 advance(seconds) -> { frames, mode }   fast-forward the flight; no rendering. Only in mode 'fly';
-                                       stops early when the task ends.
+                                       stops early when the task ends (or the crash screen comes up).
+                                       Ends the wait after a rewind.
 reset({ x, z, headingDeg, y, speed })  aircraft at rest on the water, or airborne when y (m) and
                                        speed (airspeed, m/s) are given; sim clock back to 0
 snapshot()                             plain-data copy of the state (JSON-safe), fields as sim.plane plus
-                                       mode, task, taskTime, pos/vel/q/angVel/wind as arrays, gs, liftoff
+                                       mode, task, taskTime, pos/vel/q/angVel/wind as arrays, gs, liftoff,
+                                       rewindHoldS (real seconds the flight still waits after a rewind),
+                                       trimAbsorbed (pitch input Auto trim has taken over)
 setPilot(fn(dt, plane) | null)         scripted pilot returning a control command each frame
 setControls(command | null)            hold one command
-setThrottle(0..1)  setFlaps(notch)
+setThrottle(0..1)  setFlaps(notch)  setTrim(-1..1)   setTrim also clears what Auto has taken over
 setTaskSeed(seed | null)               fix ctx.rand for the tasks started from now on
 setRealtime(bool)  setRendering(bool)  freeze / unfreeze the real-time loop and drawing
-renderFrames(count) -> Promise         draw frames (and let terrain stream in), e.g. before a screenshot
+renderFrames(count) -> Promise         draw frames (and let terrain stream in and join the scene), e.g. before
+                                       a screenshot
 stepsPerFrame = 2, stepSeconds = 1/120
 ```
 A debug frame is exactly two physics steps (1/60 s): input, physics, task update, events.
@@ -313,23 +488,797 @@ It is deterministic: the same script gives the same trajectory bit for bit.
 
 `{ ready, loaded: [names], failed: [names] }`, filled in when the loader is done.
 
+### 4.12 Wind: `sim.service('wind')`
+
+Provided by `js/features/wind/` (may be `null` if that feature failed to load).
+
+```
+level()                      -> 'off' | 'easy' | 'real' (the Wind setting, store key `set.wind`)
+waves()                      -> 'easy' | 'real' (the Waves setting, store key `set.waves`)
+roll(rand)                   new conditions for this flight; rand() in 0..1, default Math.random. -> report()
+override({ speedKt, fromDeg, gustKt })   fix the wind (fromDeg: where it comes from; gustKt defaults to speedKt,
+                             a steady wind). No drift. Lasts until clearOverride() or the end of the task.
+                             -> false and no effect when the level is off
+clearOverride()              back to the rolled conditions
+report()                     -> { speedKt, fromDeg, gustKt, calm }: the mean wind now, without gusts and terrain
+forecast()                   -> { calm, fromDeg, minKt, maxKt, gustKt | null, text }: what the pilot was told
+sampleAt(pos, out)           -> air velocity in m/s at { x, y, z } now, written to out (or a new object)
+```
+- Conditions are rolled on every `task:start` (not on `continued`) from the task seed, so a
+  fixed seed gives the same weather. They drift slowly during a flight. Until the first flight
+  starts the air is still, so the aircraft idles in peace behind the menu.
+- A mission that wants a particular wind calls `override` in its `start(ctx)`; the override is
+  dropped on `task:end`.
+- Because the wind is rolled on `task:start`, after the task's `start(ctx)`, an aircraft that `start`
+  put in the air is then carried along with the new air (`carryWithAirMass`, physics.js): it keeps its
+  airspeed and heading instead of meeting a sudden crosswind. On the water nothing changes.
+- The cloud layer and its shadows travel with the air at the aircraft (1.4 times faster for the wind
+  aloft, smoothed over 20 s; `driftClouds`, sky.js). In still air they keep a slow drift to the
+  west-north-west.
+- Wind Off: the feature hands `sim.env.wind` back to the core's still-air sampler.
+- **Waves** (`sea-model.js`, `sea-wiring.js`) is a separate setting that owns `sim.env.sea`:
+  Easy, the default, is the original sea (`swellScale` 1, `chop` 1, `whitecaps` 0) whatever
+  the wind; Real follows the
+  mean wind through the tables in `SEA` (calm 0.2, 10 kt 1, 22 kt 1.75, eased over about 25 s;
+  set at once when a flight starts), or, with the wind off, a sea of the day rolled per flight
+  from the task seed (flat 25%, slight 45%, moderate 30%). `sea.windDirX/Z` show the mean wind
+  direction whenever the wind blows, at every waves level.
+- With Wind Off and Waves Easy (the defaults) the feature writes nothing to `sim.env`, so the
+  game behaves exactly as without it; leaving that state it drives `sim.env.sea` every frame,
+  coming back to it it restores the original values once.
+- The start-of-flight banner tells the wind when Wind is on and the sea when Waves is Real;
+  there is none when every flight is the same (Wind Off and Waves Easy).
+- `wind:changed` `{ level, reason: 'roll' | 'override', report, forecast }` is emitted when the
+  level changes, conditions are rolled and an override is set or cleared (not for the slow drift).
+- Terrain bends the wind (`terrain-model.js`): near the surface the wind drops in the lee of
+  land, by the shelter rule in `SHELTER_RULE` (look upwind at 60, 150, 350, 700 and 1200 m; terrain
+  height capped to 0..8 m over the distance; the largest ratio through smoothstep(0.002, 0.025)).
+  When the core offers `sim.world.shelterAt(x, z, windDirX, windDirZ)` the feature uses that
+  instead of its own copy of the rule. Windward slopes lift, lee slopes sink and are turbulent;
+  this is scaled by the wind speed and by the level (0.4 in Easy) and vanishes at the surface.
+- Cost: the aircraft's sampler looks at the terrain ten times a second (about ten height
+  samples) and blends in between; measured 0.8 microseconds per call in headless Chromium, i.e.
+  under 0.1 ms per simulated second. `sampleAt` looks at the terrain on every call (about
+  3 microseconds): fine for a windsock, not for hundreds of particles a frame.
+- The level tables (speed bands and their odds), gust, terrain and read-out constants are in
+  `js/features/wind/config.js`.
+
+### 4.13 Aircraft systems: `sim.service('aircraft')`
+
+Provided by `js/features/aircraft/` (may be `null`). It owns `sim.aircraft.payloadKg`,
+`fuelKg` and `engine.running` (not `emptyMassKg` or `engine.powerScale`).
+
+```
+level()                    -> 'off' | 'real' (the Fuel & weight setting, store key `set.fuel`)
+load({ kg, label, fixed }) -> { loadedKg, refusedKg, cargoKg, overweight }. Cargo goes on top of the crew
+                              (the default 160 kg); the hold takes at most 600 kg, the rest is refused.
+                              Above the maximum take-off mass (2310 kg) the pilot is warned, nothing is blocked.
+                              fixed: passengers and the like, never offered to the pilot to leave behind
+unload(part)               -> what came off { kg, label, items }. unload() everything; unload(50) 50 kg, last
+                              loaded first; unload({ kg, label, leavableOnly }) a part of one kind
+payload()                  -> { kg, label, items, crewKg, totalKg, leavableKg, maxCargoKg, massKg,
+                              maxTakeoffMassKg, overweight }   (kg and label: the cargo; totalKg: crew + cargo)
+fuel()                     -> { kg, capacityKg, enduranceMin, cruiseEnduranceMin, flowKgPerH, state, burning }
+                              enduranceMin at the present flow (at least cruise flow); Infinity at Off.
+                              state: 'ok' | 'low' | 'critical' | 'empty'
+refuel(kg)                 -> kg actually added (no kg: fill up). 0 at Off
+setFuel(kg)                -> the fuel aboard afterwards (limited to the tank). Ignored at Off
+setCrew(kg)                -> the crew weight afterwards (default 160 kg, pilot and one; work flies the pilot
+                              alone, 80 kg). Cargo stays aboard; back to the default at the next reset on the water
+failEngine({ reason })     -> true when it was running. Never random: only missions call it
+restoreEngine()            -> true when running afterwards (a tank run dry stays dry)
+engine()                   -> { running, failed, reason }   reason 'fuel' when it ran dry
+takeoffRun()               -> metres from rest to lift-off for the present mass, flaps, power and headwind
+                              (Infinity: it will not fly)
+estimateRun(facts)         -> the same estimate for other facts { massKg, flapNotch, headwindMs, powerScale }
+                              (headwind m/s, negative: tailwind); facts left out are the present ones.
+                              For planning ahead, e.g. a mission sizing a load before it is aboard
+takeoffOutlook()           -> { runM, waterM, capped, margin, headwindMs, massKg, flapNotch }
+                              waterM: open water straight ahead (capped: none found within 2.5 km);
+                              margin 'ok' (water >= 1.5 x run) | 'marginal' (>= 1.1 x) | 'short'
+defaults()                 -> { payloadKg, fuelKg } every task starts with
+```
+
+**The Fuel & weight setting** (PLAN rule 11), Off by default.
+- **Off** is the original game: nothing burns, the fuel stays at 180 kg (`refuel` and `setFuel`
+  change nothing), no low-fuel caution, no exhaustion, and no new instruments in the HUD. With
+  nothing loaded the feature writes nothing to `sim.aircraft`, so the golden trajectories are
+  unchanged.
+- **Real**: fuel burns with engine power (24 kg/h at idle to 96 kg/h at full power; a full
+  260 kg tank lasts about 3 h 10 in cruise) and its weight goes with it, a low-fuel banner
+  comes at 40 kg, an empty tank stops the engine (reason `'fuel'`; refuelling restarts it).
+  The left HUD slot shows fuel (kg and endurance), load (payload and all-up mass) and, on the
+  water below 15 kt, the take-off read-out.
+- **Explicit loads count at both levels.** Cargo a mission or the career puts aboard with
+  `load()` is aboard and weighs at Off too: carrying it is the job the pilot took on, like an
+  engine failure a mission asks for. The fuel is the setting's business: at Off a mission
+  cannot change it. A mission that wants to know can ask `level()`. While cargo is aboard
+  the HUD shows the load box and the take-off read-out at either level.
+- Switching to Off puts the default fuel back aboard (and restarts an engine that ran dry).
+
+**When the aircraft is reset.** Every reset on the water (`reset` with `airborne: false`)
+gives the default aircraft: crew only, 180 kg fuel, engine running. That is every task start
+(the core puts the aircraft at home before it calls the task's `start(ctx)`), `ctx.placeOnWater` and
+`sim.debug.reset`. A free flight that goes on after a mission (`task:start` with
+`continued: true`) keeps everything. So:
+- a **mission** sets its own load, fuel or engine failure in its `start(ctx)` (or later in
+  `update`);
+- **another feature** (the career) sets them on `task:start` when `continued` is not set,
+  which comes after `start(ctx)`;
+- nothing set this way is undone until the next task start.
+
+**Leaving cargo on the water.** Stopped on the water (under 1.5 m/s, throttle below 10%, at
+least 2 s on the water) with cargo that is not `fixed`, the action button (owner
+`'aircraft'`) offers `UNLOAD 50 KG`; a second press within 4 s (`SURE? LEAVE 50 KG`) leaves
+that much (or the rest). A task's own action keeps the button (4.8).
+
+**Take-off estimate.** A small model (`takeoff-model.js`) fitted to 36 take-offs measured in
+the flight physics by `tools/calibrate-takeoff.mjs`: 1700 to 2700 kg, every flap notch, 3 m/s
+tailwind to 8 m/s headwind, flown at full throttle, rotating at 55 kt and holding 8 degrees
+nose-up (`measureTakeoff` in `tests/harness/flights.mjs`); the tailwind exponent is the square
+law rather than fitted. Mean error 5.1%, worst 13% (the runs on the home swell scatter). The
+headwind is the component of `sim.plane.wind` along the heading, smoothed over 3 s, so it works
+with or without the wind feature. Run the tool again after any change to the physics.
+
+Events: `aircraft:engine` `{ running, failed, reason }` when the engine stops or starts;
+`aircraft:fuel-low` `{ kg, cruiseEnduranceMin }` once per low spell; `aircraft:loaded`
+`{ kg, label, cargoKg, massKg }`; `aircraft:unloaded` `{ kg, label, items, remainingKg, x, z,
+byPilot }`; `aircraft:refuelled` `{ kg, fuelKg }`.
+
+### 4.14 Flight log: `sim.service('flightlog')`
+
+Provided by `js/features/flightlog/` (may be `null`). It listens to the core's `takeoff`,
+`touchdown`, `crash`, `reset`, `frame`, `task:complete` and `task:fail`; nobody has to feed it.
+
+```
+entries(limit)       -> logbook entries, newest first: { type, title, detail, time, data? }
+totals()             -> { flights, flightSeconds, hours, distanceKm, landings, averageScore, averageGrade,
+                          bestScore, bestGrade, crashes, missionsCompleted, missionsFailed }
+                        (averages and bests are null before the first landing)
+lastLanding()        -> the last landing:graded payload (a copy), or null
+record(entry)        -> adds another feature's entry { type, title, detail, time?, data? } (type required;
+                        time defaults to now, ms since 1970). Returns the stored entry, or null
+```
+
+**Landing grades.** A landing is followed from the `touchdown` until the floats have stayed on
+the water for 2 s (settled), the aircraft flew off again for 5 s (a touch-and-go), or it
+crashed. Leaving the water for 0.3 s or more counts as a bounce, and a harder second contact
+raises the sink rate. Points come off 100 for: sink rate (free to 150 ft/min, all 45 points at
+800), a flat or nose-down attitude (free from 2 degrees nose-up, 30 points at -5) or a very high
+one (12 points), bank (20), airspeed (15, from 68 kt), sideways drift (15) and bounces (10 each,
+at most 30). A crosswind component (from `sim.plane.wind`, so zero with the wind off) widens what
+bank and drift are allowed. A crash is an F with score 0. Letters: A from 90, B 75, C 60, D 40.
+The feedback is one line about the costliest fault: what happened and what to do
+("Firm: 520 ft/min. Hold the nose up and let it settle."). Every constant is in
+`js/features/flightlog/config.js`.
+
+The grade shows as a banner for 4.5 s (a tap closes it), except in Landing school, which coaches
+its own landings (`QUIET_TASK_IDS`; it is logged there too), and after a crash, which the crash
+screen's debrief explains (4.17). `landing:graded` carries the facts
+(`sinkFpm`, `pitchDeg`, `bankDeg`, `speedKt`, `groundSpeedKt`, `driftKt`, `crosswindKt`,
+`bounces`, `crashed`, `crashReason`, `touchAndGo`, `x`, `z`, `time`) plus `score`, `grade`,
+`title`, `feedback`, `deductions: [{ factor, points }]`, `taskId` and `at` (ms since 1970).
+
+**The logbook.** A flight runs from the `takeoff` (or an airborne reset) to its landing, crash
+or the next reset (logged then only when it lasted 30 s). Its entry carries duration, distance
+over the ground, highest altitude and the landing grade. Touch-and-goes, crashes on the water
+and mission results (`task:complete` / `task:fail`; failures of free flight are left out, the
+crash is already logged) get entries of their own. The newest 200 entries are kept; the totals
+are kept separately and stay exact. Saved under store key `flightlog` as
+`{ v: 1, totals, entries }` after every change; missing or damaged fields read as empty.
+The Logbook tab (menu section `logbook`) shows the totals and the newest 60 entries; an entry of
+any type shows its title, time and detail. `flightlog:entry` (the entry) is emitted for every
+new entry.
+
+### 4.15 Missions: `js/features/missions/`
+
+Four more tasks (PLAN 1.5), registered with `sim.registerTask` by a thin `index.js`. Each mission
+has its own folder: pure `*-model.js` files (terrain questions asked of a height function, scores;
+unit-tested with made-up terrain in `tests/unit/helpers/fake-terrain.js` and with the real terrain),
+`*-view.js` files (markers, map layer, HUD widgets) and a `*-task.js` that wires them to the task
+runner. `shared/` holds what they share: geometry, terrain probes, place names, formats, landings,
+personal bests, the engine helper, a world marker and map-drawing helpers. Every tunable is in
+`config.js`. A mission keeps its state in one object created in `start(ctx)` and dropped in
+`end(ctx)`; its world objects go through `sim.world.track()`, and its map layer, HUD widget and
+event listeners are removed in `end`, however the task ends.
+
+- **Landings.** With the flight log a mission scores a landing by its grade (`landing:graded`);
+  without it, by the touchdown's sink rate (`shared/landing-model.js`), so it works either way.
+- **Personal bests** are saved under store key `missions` as `{ v: 1, best: { <mission id>: number } }`;
+  damaged or missing data reads as no bests.
+- `mission:planned` `{ id, ... }` is emitted with the layout the mission chose (JSON-safe): at the
+  end of `start(ctx)`, or on the first update by a mission that plans with this flight's wind (the
+  wind feature rolls it on `task:start`, just after `start`). Tests use it to fly the mission;
+  another feature could use it to log or show it.
+- Difficulty (PLAN rule 11): the missions fly in whatever Wind, Waves and Fuel & weight the player
+  chose and never set those. Only the mission's own challenge is imposed.
+
+**Scenic flight** (`scenic`, Easy). Three or four sights are found in the terrain 1.4 to 3.8 km from
+home (`sights-model.js`: a summit of 140 to 520 m, a fjord 110 to 600 m wide between walls, a small
+island, a sea cliff rising 150 m behind the shore; at least 900 m apart, named, ordered into one
+sweep round home; a wider search and then plain viewpoints if the terrain offers too few). A sight
+counts as shown when the aircraft passes within 520 m of it and no more than 280 m above it, in any
+order. Then land near the yellow buoy at home and stop within 450 m of it. A floating marker hangs
+over every sight still to be shown (the next one bright) and the nav map numbers them.
+Passenger comfort (`comfort-model.js`) starts at 100 and only loses points beyond what a passenger
+tolerates: load factor beyond 1 +- 0.3 g (smoothed over 0.3 s, so a single bump of turbulence is
+not a pull-up), bank beyond 30 degrees, climb beyond 1500 or sink beyond 1100 ft/min, roll rates
+beyond 24 and pitch rates beyond 9 degrees per second (abrupt inputs), stall warnings, and every
+landing graded below 88. Gentle flying keeps all 100. The left HUD slot shows the score with the
+passenger's mood, or a hint ("Shallower turns") while points are going. At 0 the mission fails
+("Passenger airsick"). The result lists the score, the mood, the three costliest causes, the
+landing and the flight time; the best score is kept. With the `atmosphere` service the flight is
+flown at golden hour (`override({ time: 19.25 })`, cleared at the end); without it nothing changes.
+
+**Dead stick** (`deadstick`, Hard). The flight starts in cruise (84 kt, 49% power, `ctx.setThrottle`)
+520 to 760 m up, over land 1.8 to 5.2 km from home, heading 50 to 150 degrees away from the water
+that will save it; after 3 to 9 s the engine quits (`aircraft.failEngine({ reason: 'failure' })`, or
+`sim.aircraft.engine.running = false` without the service: `shared/engine.js`). The set-up is kept
+only when the glide-range check (`glide-model.js`) passes: from the failure point, after the turn
+(31 m of height per radian), a straight glide at 6.3:1 to landable water (220 m clear all round, a
+700 m lane) arrives with at least 160 m to spare and never comes within 70 m of the ground, and
+not with more than 580 m (too easy). The aircraft really glides about 8.7:1 at 64 to 68 kt clean,
+engine dead or idling (`tools/measure-idle-energy.mjs`; `tests/e2e/missions-deadstick.test.js` checks the
+glide at the advertised 68 kt against the plan, that 49% power holds 84 kt level, and flies the glide). That water is
+marked with a buoy, the HUD target and a ring on the map ("Safe water 3.1 km west, or pick your
+own"). Land on any water and stop. Score out of 100: 60 for the landing (its flight-log score, or
+the sink rate) and 40 for the water chosen (full with 120 m of open water all round the touchdown,
+none below 25 m). A crash fails as usual. `end` restarts the engine however the mission ends
+(completed, failed or replaced by another task).
+
+**Search and rescue** (`rescue`, Medium). The pilot gets a tip in words only, in the objective panel
+before take-off and in short form after: a compass sector (45 degrees wide) and a distance band
+from home ("Smoke reported north of home, 4 to 6 km out, near the shore. Wind from the west at
+8 kt.") or, two times in five, a 2 km band from a named summit near the party, which the nav map
+shows with home. The wind is mentioned when the Wind setting is on (`wind.report()`).
+`search-model.js` puts the party inside that area, 2.8 to 6 km from home (out of sight from the
+start): camped on low ground (1.2 to 14 m) just behind a shore with a signal fire, or (one time
+in three) adrift in a skiff with a hand flare in water clear for 260 m, drifting 0.35 m/s for at
+most 120 m. Either way landable water (110 m clear, a 650 m lane) lies within 420 m with a straight
+taxi to the pickup point. The smoke (`smoke-view.js`: sprites that rise, grow, fade and lean with
+`sim.env.wind`) is the only clue; there is no marker until the party is in sight: within 2.3 km
+(the flare: 1.5 km) of the pilot's eye with nothing in the way, checked against the terrain every
+0.4 s. Then the HUD target and the map show them. Land, taxi to within 60 m of the pickup and stop.
+Score out of 100: 50 for time (full up to 4 min, none from 14 min) and 50 for the landing. After
+15 minutes the search is called off (fail, headline "Search called off").
+
+**Short lake** (`shortlake`, Hard). Fly to a small lake or tight cove in the hills, land, stop at
+the yellow buoy for 2.5 s and a load of drill cores comes aboard (`aircraft.load`, in 50 kg crates
+the pilot may leave with the UNLOAD action); then get out: airborne, 1.3 km from the middle of the
+lake and 25 m above the ground below. Score: the share of the load that made it out (the best is
+kept). Getting out with no crates left fails ("Load left behind"); a crash fails as usual; `end`
+takes this mission's cargo off however it ends.
+Choosing the lake (`lake-model.js`): probes on a 200 m grid 1.3 to 6.2 km from home (about 0.15 s,
+run once per session: the terrain never changes) find water with land within 950 m along at least
+13 of 16 spokes, 420 to 1000 m across, its rim 180 m back from the shore at least 35 m high on
+average. Every straight run across it (both ways, 45 m off the beaches) is checked by
+`departure-model.js` at increasing loads: the take-off run is the aircraft service's own estimate
+(`estimateRun`, flaps 30, at this flight's mass) times 1.12, and it needs deep water all the way;
+then 60 m of transition, a straight climb to 20 m, one climbing turn (280 m radius, the climb
+flattened by a quarter) onto an exit heading (straight on, or turns of 30 to 150 degrees either
+way) and a straight climb, at a gradient fitted to climbs measured in the flight physics
+(554 / mass - 0.131 at flaps 30, full power, 11 degrees nose-up; measured by
+`tools/measure-idle-energy.mjs`) times 0.85; the path must clear
+the ground 45 m either side of it by 18 m out to 2.6 km. In wind (`wind.report()`, the strongest
+gust) a headwind is not counted on and a tailwind is planned 1.3 times as strong, also flattening
+the climb over the ground. The heaviest load in whole crates that is sure to get out this way is
+the lake's sure load; the buoy offers 100 kg more (never above the hold or the maximum take-off
+mass), so the pilot has a decision to make: full length, flaps 30 and the right way out, or leave
+crates. A lake where the sure load is under 100 kg is not used; one where even the full hold is
+sure to get out (an open cove) is used only when nothing tighter is found. The buoy is 20 m into
+the lake from the start of the best run, and the objective names the lowest way out ("the lowest
+way out is south-east"). The take-off read-out (4.13) shows run against water ahead: with the
+offered load it is red with flaps up and green with flaps 30. Without the aircraft service there
+is no load (the run is planned at the default 241 m). `tests/e2e/missions-shortlake.test.js` flies
+the planned departure with the full offered load at each lake near home (it gets out) and the same
+load with flaps up (it does not).
+
+### 4.16 Living world: `sim.service('wildlife')`
+
+Provided by `js/features/wildlife/` (may be `null` if that feature failed to load). Fishing boats
+and ferries with wakes, whales, and birds around the aircraft.
+
+```
+enabled()                    -> true while the setting Traffic & wildlife is On (store key `set.wildlife`)
+vessels()                    -> [{ id, kind: 'boat' | 'ferry', x, z, headingDeg, speedMps, lengthM, givingWay }]
+whales()                     -> [{ id, kind: 'whale', species: 'humpback' | 'orca', x, z, count, surfaced }]
+birds()                      -> [{ id, kind: 'birds', species: 'gull' | 'eagle', x, y, z, count }]
+nearest(kind, pos, maxM)     -> the nearest 'boat' | 'ferry' | 'vessel' | 'whale' | 'birds' to { x, z }
+                                (its description plus distanceM), or null
+counts()                     -> { boats, ferries, whales (groups), flocks, birds }
+kinds                        -> what spawn() takes: 'boat', 'ferry', 'humpback', 'orcas', 'gulls', 'eagle'
+spawn(kind, options)         -> id or null: places one thing by hand (tests, screenshots, missions)
+                                boat { x, z, headingDeg, to: { x, z }, speedMps, variant, gulls }   drifts unless `to`
+                                ferry { x, z, to }   humpback / orcas { x, z, radiusM, count, surfaced }
+                                gulls { x, z, count, floorM }   eagle { x, z, floorM }
+remove(id)  clearSpawned()   take hand-placed things away again
+```
+- **Setting** Traffic & wildlife: Off / On, default On (PLAN rule 11: it is scenery; the only
+  difficulty is not to hit it). Off removes everything at once, hand-placed things too.
+- **Where things are**: the world is cut into 2 km cells. What a cell holds (boats with a route
+  along the shore or drifting over a fishing spot, a ferry crossing, a whale group, gull flocks,
+  an eagle) depends only on the cell and a fixed seed, so a bay has the same traffic when the
+  pilot comes back. Cells are planned one stage per 50 ms as the aircraft approaches
+  (`spawn-model.js`, `placement-model.js`); a thing appears within `SPAWN_RADIUS_M` of the aircraft
+  and goes beyond `DESPAWN_RADIUS_M`, under the caps in `CAPS` (fewer on Fast graphics). Boats
+  need water 4 m deep with no shore within 45 m. Nothing that can be hit is placed within 1 km
+  of `sim.world.home` or in the take-off lane ahead of it (3.2 km by 800 m), and a `reset`
+  clears boats and whales within 320 m of the aircraft until it has left the area; so does a `rewind`
+  (boats and whales are not rolled back), so the pilot is never put back inside one.
+- **Hand-placed** things count toward the caps (the farthest automatic one of the kind makes room)
+  and stay until removed or the setting goes Off.
+- Views: one THREE mesh per vessel (one shared geometry per variant, one draw call), named
+  `wildlife:<kind>` in the scene; wakes are ribbons through the points the stern left behind
+  (`wake-model.js`), following `waveAt` near the aircraft. A ferry is a double-ended car ferry
+  that shuttles between two shore points across open water (a straight line with water 10 m deep
+  60 m to either side, at least 1.2 km long), waits 30 s at each end and carries navigation lights
+  that brighten as `sim.env.sky.daylight` falls. The nav map shows boats as dots, ferries as
+  short bars and their crossings as dashed lines.
+- **Whales** (`whale-model.js`) live in water 30 m deep, 260 m from any shore: a humpback, or an
+  orca pod of three or four. A group circles its spot; each whale dives for half a minute or so,
+  then rolls through the surface three or four times (a blow at the start of each roll; a humpback
+  often lifts its flukes on the last). The body travels along a vertical arc, so it comes up head
+  first and goes down tail last; the pose gives the body's position and pitch, which the view
+  draws and the collision test uses. A whale that is down stays down while the aircraft is on the
+  water within 110 m of it. Whales are not on the nav map.
+- **Birds** (`flock-model.js`): gull flocks over the water by the shore, a few gulls circling low
+  round some fishing boats, and now and then an eagle soaring high over a mountainside. Each bird
+  steers round its own circle about a slowly wandering centre, keeps apart from the others and
+  turns and climbs no faster than its kind can, so a flock wheels loosely. Flocks are only moved
+  and drawn within 900 m of the aircraft. All birds are instances of three meshes (wings up,
+  gliding, down; `wildlife:birds`); a gull flaps in bursts, an eagle mostly soars. Birds are
+  scenery: they cannot be hit.
+- **Collisions** (`collision-model.js`): touching a boat, a ferry or the back of a surfaced whale
+  ends the flight through `sim.world.crash` with "Collided with a fishing boat" / "a ferry" /
+  "a whale". The aircraft is 22 probe points (along the floats, nose, cabin, tail, fin, and the
+  wing every 1.2 m to the tips) turned by `sim.plane.q`, each 0.65 m round; a boat is three solid
+  boxes (hull to the gunwale, wheelhouse, mast) placed as its model draws them, a ferry one box
+  up to its bridge, a whale the middle of its body up to its back. So a wing can pass over a
+  boat's stern but not its wheelhouse. Birds cannot be hit. Checked once per frame in mode 'fly'.
+- **Sounds** (`sound-view.js`, its own small WebAudio graph): a ferry sounds its horn when it
+  stops for the aircraft (at most every 14 s), and gulls within 160 m now and then call. Nothing
+  is made or heard while the Sound setting is Off.
+- Every model in the scene carries `userData.entityId` (the id the service reports).
+- Constants (radii, caps, densities, sizes, speeds) are in `js/features/wildlife/config.js`.
+
+### 4.17 Crash debrief: `sim.service('debrief')`
+
+Provided by `js/features/debrief/` (may be `null`). A training aid next to Rewind 30 s (PLAN 1.6), always on:
+after a crash the crash screen says why, what the aircraft was doing against what it should have been doing,
+what happened in the last seconds and how to fly it next time, so the pilot can rewind and fly it again knowing
+what to change.
+
+```
+last()      -> the debrief of the last crash (a copy), or null (none since the last reset, task start or rewind)
+summary()   -> "too fast and steep on final (sink 1,150 ft/min)", or '' (none, or the cause is not known)
+```
+A debrief is
+```
+{ known, cause, situation, heading,
+  lines:    [{ id, text, also, safe, tip }],          the main cause first, then up to two contributing factors
+  atImpact: [{ id, label, value, target, status }],   status 'ok' | 'marginal' | 'bad' | 'info' (not judged)
+  timeline: [{ id, atS, when, text }],                 'start' | 'change' | 'flare' | 'impact', oldest first
+  recipe:   { situation, title, intro, steps: [{ id, text, focus }] },
+  facts }                                              the figures it was all worked out from
+```
+For a fast, steep landing (the e2e test's) the crash screen reads:
+```
+WHY: TOO FAST AND STEEP ON FINAL
+Sink 1,020 ft/min at 102 kt, nose 4° down — keep it under 300
+  → Come down at about 500 ft/min, then flare from 20 ft.
+Airspeed 102 kt with flaps up, nose 4° down — land at 55–65 kt
+  → Power back to about 25% and slow to 63 kt before final.
+Descending 1,020 ft/min on final at 93 kt — about 500
+  → Start down earlier: about 500 ft/min at 63 kt.
+AT IMPACT · TARGET
+✗ Airspeed  102 kt        55–65 kt, flaps 30
+✗ Sink      1,020 ft/min  under 300
+✗ Nose      4° down       5° up (2–11°)
+✓ Bank      level         level, under 3°
+✓ Drift     none          under 3 kt
+✗ Flaps     up            30
+! Power     45%           idle in the flare
+✓ Mass      1,900 kg      at most 2,310
+WHAT HAPPENED
+−11 s   87 kt, 200 ft up, level, flaps up, power 45%
+−7 s    sink built up: 93 kt, 140 ft up, sink 1,210 ft/min
+IMPACT  102 kt, sink 1,020 ft/min, nose 4° down
+NEXT TIME: HOW TO LAND
+Rewind 30 s and try:
+1. By 850 ft: flaps 15 below 82 kt, flaps 30 below 74, slow to 63 kt (hold the nose there a moment:
+   Auto trim takes it over).                                                         (stressed: too fast)
+2. Power about 25%, sink about 500 ft/min, wings level, into the wind (from 240° at 12 kt).   (Wind on)
+3. At 20 ft: power to idle, ease the nose up to about 5°.
+4. Hold it off; let it settle under 300 ft/min at 55–65 kt.
+5. Faster than 73 kt or sinking over 1,000 ft/min at 300 ft? Go around: full power, climb, try again.
+```
+`heading` is "Why: …", or "Cause not known" (no lines then: a crash whose reason is not known gets no made-up
+cause, only the facts at impact, the timeline and a general recipe). `debrief:ready` (the debrief) is emitted at
+every crash; the crash screen shows it as a result note (4.8) beside or under the reason and stats.
+
+- *Recording* (`record-model.js`): on `frame`, while flying and not crashed, every 0.25 s of simulation time
+  into a ring of 62 preallocated samples (15 s): airspeed, ground speed, vertical speed, pitch, bank, height
+  above the ground or water (`world.heightAt`), the ground height, flaps, throttle, rpm, stall warning, on the
+  water, engine running, mass, the head- or tailwind (from `sim.plane.wind`) and the sideways drift over the
+  ground (from `sim.plane.vel`). Nothing is allocated. Cleared on `reset` and `task:start`; a `rewind` drops the
+  samples after the moment rewound to and the debrief.
+- *Cause* (`facts-model.js`, `findings-model.js`, `debrief-model.js`, pure): at the `crash` event, from the
+  record plus the moment of impact (the attitude and controls then, the speeds of the crash event, whether the
+  crash came with a touchdown, the engine and the maximum take-off mass from the aircraft service, the wind
+  report when the Wind setting is on, the Trim setting, whether a rewind is possible). The reason is
+  read for its kind (hard landing, nose-down touchdown, propeller or nose into the water, wingtip in the water,
+  aground, bottom, terrain, wingtip into terrain, boat, ferry, whale). A stall (0.5 s of stall warning in the
+  last 8 s), a spiral (bank over 45° and sink over 1,500 ft/min) or a dive (sink over 2,000 ft/min, or 8°
+  nose-down at 95 kt) explains a water or terrain crash first. Otherwise a landing is judged by the flight log's
+  own limits (sink 300 ft/min, nose 2° up, bank 3°, airspeed 68 kt or the top of the touchdown band when
+  heavier; the floats break at 827 ft/min and dig in below 5° nose-down) plus a steep final (over
+  1,000 ft/min, twice Landing school's 500), flaps not at 30, power over 50% at the water and a tailwind of 5 kt;
+  flying into terrain by the ground rising under the aircraft, the descent and the height above the ground 5 s
+  before (250 ft: Ridge run's rings sit 75 m above the ground), or a turn over 30° close to it; the floats running
+  aground while flying count as terrain; on the water by the speed (the floats break on the ground above 8 kt).
+  Engine off and a mass over the maximum are named as context. Each line carries the figures that go with it
+  (`also`: "at 102 kt, nose 4° down") and a correction with numbers.
+- *Situation* (`situation-model.js`): landing (also a stall that began in the flare), stall, dive (or spiral),
+  terrain (also a steep turn low over the water), water (taxiing, shallows, boats), deadstick (engine off, unless
+  the accident was on the water), or flight (cause not known, in the air). It picks the targets and the recipe.
+- *At impact* (`targets-model.js`, `speeds-model.js`): the figures at the impact against targets for the
+  situation, each ok, marginal (missed by less than half the way to the worst) or bad. On a touchdown: airspeed
+  in the band 60 ± 5 kt with flaps 30 (the help text), sink under 300 (marginal to the flight log's hard 550),
+  nose 5° up (2 to 11°, the flight log's free band), bank under 3°, drift under 3 kt, flaps 30, power idle
+  (25% marginal, over 50% bad). In the air: airspeed from the slowest safe speed (60 kt scaled, at least the
+  stall + 5 kt, the trim's slowest hands-off speed) to 117 kt (top speed level), sink under 500 (under 300,
+  "level or climbing", near terrain), nose −4 to +12°, bank under 30° low down or 45°, the height 5 s before
+  (250 ft, 300 ft for a stall), power (full to recover from a stall, idle in a dive), the lowest speed before a
+  stall. On the water: speed under 8 kt near shore or boats. Then the wind along the heading (Wind on), the
+  engine when off, the mass against the maximum. The stall and every target speed grow with the square root of
+  the mass: stall 56, 52 and 50 kt at 1,900 kg with flaps up, 15 and 30 (the physics' lift curve; unchanged by
+  the drag and propeller of PLAN 1.7), touchdown band 55 to 65 kt, approach 63 kt (Landing school), climb 70 kt.
+- *What happened* (`timeline-model.js`): from the last 12 s of the record, three or four moments: the start of
+  the window, the biggest change (a stall warning always; otherwise the largest of a sink building up or a dive,
+  a speed lost or gained, a bank, the power or flaps moved, the ground rising), the flare or level-off in the last
+  4 s (the sink eased by 300 ft/min), the impact; moments less than 1 s apart give way to the more important one
+  and a second change fills in when fewer than three are left.
+- *Next time* (`recipe-model.js`): 3 to 5 steps per situation (How to land, Staying clear of the stall, Out of a
+  dive, Clear of the ground, On the water, Engine out: glide and land, Flying it safely), filled with this
+  flight's numbers (the speeds for its mass and flaps, the wind, Auto or Manual trim, Landing school's 850 ft,
+  25% power and 20 ft flare; the Dead stick mission's 68 kt glide and its planning ratio of about 6), the step
+  that fixes the main cause stressed; "Rewind 30 s and try:" when a rewind is possible.
+- *View* (`debrief-view.js`, `css/debrief.css`): four sections (Why, At impact, What happened, Next time) in two
+  columns from 760 px wide. A status has a symbol (✓ ! ✗ ·) as well as a colour. On a landscape screen from
+  640 px wide the crash screen with a debrief becomes two columns: title, reason, stats and the buttons on the
+  left, always in view; the debrief on the right, scrolling on its own when it does not fit (at 844x390 the
+  cause, the timeline and the recipe show at once, the rest of the figures a scroll away). Narrower, the result
+  screen stays one column, the notes scroll and the buttons stay below them (base.css).
+
+Every limit and where it comes from is in `js/features/debrief/config.js`; `tests/unit/debrief-analysis.test.js`
+checks that those shared with the flight log, the physics, the aircraft, Landing school, the help text, the trim
+and the Dead stick mission agree; `tests/unit/debrief-guidance.test.js` covers the targets, the timeline and the
+recipe for every cause.
+
+### 4.18 Work mode (career): `sim.service('career')`
+
+Provided by `js/features/career/` (may be `null`). The work mode of PLAN 1.2 is built in pieces W1 to W18; this
+section grows with them. **W1, cabins with names and discovery**, is what exists so far.
+
+```
+cabins()             -> the discovered cabins, in the order found: copies of their cabin records (4.7) plus
+                        { name, discovered: true, discoveredAt (ms since 1970) }
+nearestCabin(pos)    -> the discovered cabin nearest to pos ({ x, z }; default the aircraft), as above plus
+                        distanceM, or null
+isDiscovered(id)     -> boolean
+cabinName(cabinOrId) -> the name of any cabin, found or not: a record or an id "cx,cz" ('' for anything else)
+berthed()            -> the cabin whose berth the aircraft has taxied up to and still sits at, as cabins(),
+                        or null (only where discovery runs: free flight and work)
+whenLoaded()         -> Promise, resolved (to the number of cabins) once the cabins found in earlier sessions
+                        are listed by cabins() and drawn on the map (their records are looked up again at load)
+```
+- **Names** (`names-model.js`) come from the cabin id alone, so they are never saved and are the same in every
+  save: a root and a suffix, "Heron Arm", "Lindvik Cabin". 48 words of the coast take a water suffix (Arm, Cove,
+  Bay, Bight, Inlet, Narrows, Point, Reach, Sound, Haven), 32 old farm names a homestead suffix (Cabin, Landing,
+  Dock, Camp). Both come from one lattice number `n = (cx + 89 cz) mod 320`: the root is `n mod 80` and the suffix
+  is the root's own pick (a hash of the root) moved on by `floor(n / 80)`. Unlike a hash, the lattice guarantees
+  that two chunks at most 9 chunks apart never share a root (no two cabins within 8 km) and the very same name
+  recurs only more than 18 chunks away. Changing the word lists or the numbers renames every cabin.
+- **Discovery** (`berth-model.js`): in free flight and the work task (`DISCOVERY_TASK_IDS`; never in a mission,
+  which keeps its view and objectives to itself), a cabin is discovered when the aircraft is afloat, not crashed,
+  within 25 m of its berth and slower than 2.6 m/s (5 kt) over the ground for 1.5 s (`BERTH_*` in `config.js`),
+  so taxiing past does not count and stopping at the dock does. A visit is counted once; leaving the berth ends
+  it, as do a reset, a rewind and a task start. Only the cabin of the chunk the aircraft floats in is checked (a
+  berth lies 45 m or more inside its chunk): it is looked up with `sim.world.cabinInChunk` when the aircraft is on
+  the water in a new chunk, and at once after a `reset`, so it does not depend on loaded terrain.
+- **When a cabin is found**: a banner (`sim.ui.banner`, the name and "Cabin found · the 3rd on your map", 4.5 s),
+  a logbook entry through the flight log's `record` (type `cabin`, "Cabin found · Heron Arm", detail "1.4 km NE of
+  home · the 3rd cabin found", `data: { id, name, x, z }`), the event `cabin:discovered` (the record as
+  `cabins()` gives it) and a save.
+- **Saved** under store key `career` as `{ v: 1, sites: { "<cabin id>": { discovered: true, discoveredAt } } }`
+  (`sites-model.js`). Damaged sites are dropped one by one, a missing time reads as 0, and fields this version does
+  not know (later pieces' sites and company) are kept. A saved id the placement rule no longer puts there stays
+  saved but is not listed.
+- **Nav map** (`map-view.js`, a `sim.map.addLayer` layer): every discovered cabin on the map gets an amber ring
+  (and the core's square when its chunk is not loaded) and its name; the cabins of loaded chunks not yet found get
+  a small "?". Names never overlap each other or the aircraft symbol: the nearest are placed first, right of the
+  ring, else left, else a line up or down, and a name with no room is left out until the map is zoomed in.
+- Every constant (thresholds, word lists, lattice numbers, map sizes and colours) is in `js/features/career/config.js`.
+- Tests: `tests/unit/career-names.test.js` (format, determinism, both radii over a wide area, the real coast),
+  `career-berth.test.js`, `career-sites.test.js`, `career-query.test.js`; `tests/e2e/career-cabins.test.js`
+  (discovery at a berth with banner, store, logbook and event; a mission left alone; the service; the map labels;
+  a reload; screenshots `career-found-desktop.png`, `career-map-desktop.png`, `career-map-phone.png`,
+  `career-map-phone-large.png`).
+
+### 4.19 Work loop (W2): the `career` task, boards, jobs and pay
+
+**W2, the shell and first jobs**: one continuous task `career` (menu tab **Work**), money, a game clock, a job
+board at every dock (home and every cabin), one job at a time, UNLOAD for pay, a pay slip, and save anywhere.
+The service of 4.18 grows by:
+
+```
+started()          -> true once work was started (the first Start work)
+working()          -> true while the career task is the active task
+money()            -> dollars (whole numbers)
+earn(usd, reason)  -> boolean (usd > 0); spend(usd, reason) -> boolean (false when short). Both save and emit career:money
+clock()            -> { hours (game hours since work began, at 08:00), hourOfDay 0..24, day (0 on the first), text "08:40" }
+job()              -> the job in the slot (a copy, below) or null
+dock()             -> the dock whose berth the aircraft sits at while working ({ id, name, x, z, headingDeg }), or null
+board(dockId?)     -> Promise of { dock, open, gone } for that dock ('home' or a cabin id; default the dock the
+                      aircraft sits at while working; null when there is none). open: jobs with hoursLeft;
+                      gone: up to 2 jobs that closed in the last half hour ("Taken by another operator")
+accept(jobId)      -> the job, or null (not working, not at that board's dock, a job already in the slot, not open)
+unload()           -> the pay slip, or null (not at the job's destination berth). What UNLOAD does
+dropJob()          -> the job handed back (its cargo comes off), or null
+slips()            -> the last 10 pay slips, newest first
+taskId             -> 'career'
+```
+A **job**: `{ id "site/lane/slot", kind 'supply' | 'passengers', origin, dest ({ id, name, x, z }: the berth),
+distanceKm (direct, 0.1 km), kg, seats (passengers; 85 kg each), goods ("Propane", "2 anglers"), label
+('Supplies' | 'Passengers', the aircraft cargo label), fixed (passengers), pay, postedH, closesH }`; in the slot
+also `aboardKg` and `acceptedH`. A **pay slip**: `{ jobId, title, lines: [{ id, label, usd }], totalUsd, at,
+clockH }`; the lines add up to the total, so W3 (upkeep, the economy line) and later pieces add lines without
+changing the view or the save. W3 adds `fuel: { kg, usd }` (burned since the last slip) and `netUsd` (4.20).
+
+- **The task** (`work-task.js`): Start work (first time) begins at the home berth with $1,000
+  (`START_MONEY_USD`), the pilot alone (`aircraft.setCrew(80)`), the clock at 08:00. Continue work puts the
+  aircraft back where the journey was left: at rest on the water with `ctx.placeOnWater`, or level in the air at
+  the saved height, heading, airspeed and throttle with `ctx.placeAirborne` (never lower than 20 m above the
+  surface below, never slower than 34 m/s; flaps up). The job's cargo goes back aboard and, at Fuel & weight
+  Real, the saved fuel. There is no result screen: jobs are objectives inside the task. Since W3 fuel and cargo
+  are kept between jobs and fuel is bought on the plan screen (4.20).
+- **Docks** (`dock-wiring.js`): a cabin's berth, nose out (approach heading + 180), and home. Arriving is the
+  berth rule of 4.18 (afloat, within 25 m, under 5 kt for 1.5 s), for home on a watch of its own. A visit holds
+  while the flight is paused (the board is open). At a dock the action button reads BOARD (opens the Work tab,
+  flight paused, as the Menu button does) or UNLOAD at the job's destination. Every dock arrival saves.
+- **Boards** (`board-model.js`, pure): 6 lanes; lane i posts at most one job per 4-game-hour slot, the slots
+  staggered by i × 40 min so jobs come and go one at a time. Lanes 0 to 2 always post, for the whole slot;
+  lanes 3 to 5 post with chance 0.6, up to 1.5 h into the slot and open for at least 1 h: 3 to 6 jobs open. A
+  job is drawn from `mulberry32(mix(career seed, hash(site id), lane, slot))`, so the board at a moment is a
+  pure function of (seed, site, clock) and never rerolls on a reload or a rewind. Destinations: the cabins
+  1 to 7 km from the dock (found or not, named with `cabinName`) and home (`sim.world.cabinsWithin`, looked up
+  once per dock and session). Supplies 60 to 320 kg (steps of 10), passengers 1 to 4 seats; 40 % passengers.
+  Jobs the player took are left out by id until their slot closes.
+- **Pay** (`pay-model.js`): supplies $100 + $25 per km per 100 kg, passengers $70 + $22 per km per seat (direct
+  distance, rounded to whole dollars; W2 had $60 + $9 and $40 + $10, recalibrated in W3, 4.20). The slip shows Base, "6.9 km × 120 kg" and the total; supplies the pilot
+  left behind (the aircraft's own UNLOAD 50 KG) are paid pro rata in a "Delivered x of y kg" line; leaving all
+  of it loses the job.
+- **The clock** (`clock-model.js`): game hours run 4 × the simulated time (`CLOCK_RATE`) while the work task
+  flies, not in the menu or a mission. It is saved, goes back with a rewind (`sim.addRewindState`) and comes
+  back with the pose on resume. It drives the boards now and `atmosphere` later.
+- **HUD** (`hud-view.js`): the objective panel ("Supplies · Heron Arm", "6.1 km NW · Groceries, 220 kg"), the
+  nav target at the destination berth, a chip in the bottom-left slot ("$1,240 · 6.1 km"), and the pay slip for
+  5 s after UNLOAD where banners go (below the objective panel, clear of the throttle, stick, flaps and action
+  button; touches pass through it).
+- **Crash**: the crash screen as everywhere, with Rewind. A rewind keeps the job. Leaving the crash screen any
+  other way (or closing the page on it) loses the job and its cargo (`job:lost`, reason `crash`, a logbook
+  entry) and the journey goes on at the last dock visited. No repair bill or reputation yet
+  (`crashOutcome` in `work-model.js` is the W6 seam).
+- **Free flight and the missions** never touch the work: the clock stands still, money and job stay, and the
+  aircraft is the default one. Starting one while working saves the work pose; Continue work goes back to it.
+- **Saved** under the same store key `career`, beside `sites`, as `work: { v: 1, started, seed, money, clockH,
+  fuelKg, job, taken: { jobId: closesH }, lastDock, where: { kind: 'water', x, z, headingDeg } | { kind: 'air',
+  x, y, z, headingDeg, airspeedMps, throttle } | null, crashPending, slips, jobsDone }` (`work-model.js`,
+  tolerant of damaged fields). Saved at every board visit, accept, delivery, pause and every 10 s of work flight.
+- **Logbook**: one entry per job (type `job`): "Supplies · Heron Arm", "Propane, 120 kg from Home dock · 6.9 km
+  · paid $135"; a lost job as "Job lost · ...". A crash in work is not logged as a failed task (it is the job
+  entry), as in free flight.
+- **Events**: `job:accepted { job }`, `job:done { job, slip, money }`, `job:lost { job, reason: 'crash' | 'dropped'
+  | 'left' }`, `career:money { money, change, reason }`.
+- **API added for it** (small and general): `ctx.placeOnWater(pos, headingRad)` (4.6), `aircraft.setCrew(kg)`
+  (4.13), `sim.ui.openMenu(tabId)`, `sim.ui.closeMenu()`, `sim.ui.activeMenuTab()`, `sim.ui.menuStart()`, a menu
+  section's `start` (4.8), the `menu:tab` event (section 5).
+- Every number is in `js/features/career/config.js`. Wiring: `index.js` (the service), `discovery-wiring.js`
+  (W1), `dock-wiring.js`, `journey-wiring.js` (clock, money, slot, cargo, saving, crash), `work-ui-wiring.js`
+  (the Work tab, chip, slip), `work-task.js`. Pure models: `rand-model.js`, `clock-model.js`, `format-model.js`,
+  `job-model.js`, `board-model.js`, `pay-model.js`, `pose-model.js`, `work-model.js`, `objective-model.js`,
+  `menu-model.js`. Views: `board-view.js`, `hud-view.js`.
+- **W3 changed** this: a card's Accept is now Plan (the plan screen's Go accepts, 4.20), the free top-up at every
+  dock is gone, and boards price their jobs at the Work economy.
+- Tests: `tests/unit/career-board.test.js` (determinism, 3 to 6 jobs, staggered expiry, taken jobs, gone list,
+  jobs and loads), `career-pay.test.js` (formula, slip lines, pro rata, formats, clock), `career-work.test.js`
+  (the journey state, accept, deliver, lose, crash outcome, restore, poses), `career-menu.test.js` (the Work tab);
+  `tests/e2e/career-work.test.js` (start at home, board, accept, objective and target, UNLOAD with money, slip,
+  logbook and event, save and resume in the air after a reload, the same board after a reload, expiry on the
+  clock, crash with rewind and giving up, free flight and a mission left alone; screenshots
+  `career-board-*.png`, `career-objective-*.png`, `career-slip-*.png` at desktop and phone).
+
+### 4.20 Fuel, costs and the plan screen (W3)
+
+**W3** makes each flight a decision. Fuel is bought at docks at their own price, and fuel and cargo stay aboard
+between jobs. Upkeep is charged per km and per take-off. The **plan screen** (the Work tab's **Board | Plan**
+switch) shows trip fuel, reserve, cost, mass and take-off checks before **Go**.
+
+Fuel follows the Fuel & weight setting (PLAN 1.2 decision 3). At Off, fuel is free and fixed at 180 kg. Nothing is
+bought, there is no range ring and no fuel by boat, and loads still weigh. Nothing is blocked except what the
+pump, the tank, the hold and the money allow. The service of 4.18 and 4.19 adds:
+
+```
+economy()        -> 'relaxed' | 'standard' (the Work economy setting, store key `set.workEconomy`)
+pump()           -> { sells, usdPerKg } of the dock the aircraft sits at while working (at the economy), or null
+buyFuel(kg)      -> { kg, usd } bought at that pump (no more than the tank takes), or null (not at a pump, Fuel &
+                    weight Off, past the overdraft limit). Emits career:money (reason 'fuel')
+range()          -> km the fuel lasts before the reserve (from the aircraft now), or null (not working, Off)
+boatOffered()    -> true while out of fuel and stopped on the water, working, not at a dock with a pump
+callBoat()       -> { kg, usd } that a boat brought (charged even into the red; reason 'boat'), or null
+costs()          -> the ledger: { pendingKm, pendingTakeoffs, pendingFuelKg (since the last slip), km, takeoffs,
+                    kmSinceInspection, takeoffsSinceInspection (for W4), fuelKg, fuelUsd, upkeepUsd, boatCalls }
+plan(jobId?)     -> the plan screen's model (plan-model.js) at the dock the aircraft sits at, or null. jobId first
+                    chooses a job on this board (as its card's Plan button does); null chooses none (fuel only)
+```
+
+A pay slip gains two fields:
+- `fuel: { kg, usd }`: the fuel burned since the last slip, valued at the tank's average price. It was paid at
+  the pump, so the slip shows it but does not charge it again.
+- `netUsd`: the total less that fuel.
+
+Its lines can now include `economy` ("Relaxed economy +30%") and `upkeep` ("Upkeep · 6.1 km, 1 take-off").
+
+- **Work economy** (`economy-model.js`, `economy-wiring.js`; PLAN 1.2 difficulty table): a setting in the
+  Settings tab, **Relaxed** or **Standard**. Relaxed is the default, in the order the PLAN table gives them.
+  - Relaxed pays 30 % more: boards price their jobs with `payFactor` 1.3, an accepted job keeps the pay it was
+    accepted at, and the slip shows the difference as the economy line.
+  - Relaxed charges 70 % of every cost: pump prices, upkeep and fuel by boat.
+  - There is no overdraft fee yet at either level. Owner-operator comes later.
+- **Fuel by place** (`economy-model.js`). All prices are at Standard, following PLAN (town $3.0, hamlet $3.6,
+  remote $5 to $6), and each is deterministic, so the same cabin always asks the same price.
+  - Home (the town) sells at $3.00/kg.
+  - A cabin sells fuel when a hash of its id (`FUEL_SEED`) falls below 0.6, so about 40 % of cabins sell none.
+  - A cabin's price is $3.60, plus $0.25 for every km its berth lies beyond 2 km from home, plus or minus up to
+    $0.20 from a second hash. The price is at most $6.00, in 10-cent steps.
+  - The line under the board's heading shows the price ("Fuel $3.80/kg · Wind W 10–15 kt", "No fuel sold
+    here", "Fuel free (Fuel & weight Off)").
+- **Fuel kept between jobs**: W2's free top-up at every dock is gone. The first start has the default 180 kg
+  aboard, valued at the home price. The fuel aboard is saved (`work.fuelKg`) and comes back on resume. A
+  purchase moves the tank's average price (`work.tankUsdPerKg`).
+- **Plan screen** (`plan-model.js`, `plan-view.js`, `chart-view.js`, `plan-wiring.js`). A card's **Plan** button
+  (class `wk-accept`) opens it with that job. With a job in the slot it plans that job; with none it plans fuel
+  only.
+  - Left column: a mini chart, the range and **Go**. The chart is north up, with land and water sampled from
+    `sim.world.heightAt` on a 56 x 56 grid, once per dock, destination and scale. It shows the dock as a square,
+    the destination as a ring, the route, the range ring at the planned fuel (with the reserve as a band inside
+    it when it fits) and the forecast wind as an arrow.
+  - Right column, the load sheet:
+    - The fuel slider. Its stops are the fuel aboard, then every 5 kg up to the tank or up to what the money and
+      the overdraft limit buy. Fuel is never taken out. It starts at the first stop that holds trip and reserve.
+    - The fuel line: "trip 6 kg + reserve 41 kg · buy 80 kg · $240".
+    - The load ("Propane, 120 kg · pilot 80 kg").
+    - The mass bar with an MTOW mark, red when over.
+    - The two take-off checks with their verdicts.
+    - Warnings: fuel below trip and reserve, over MTOW, a check that is not OK, an overdraft after the fuel.
+  - **Go** accepts the chosen job (which loads it), buys the planned fuel, closes the menu and toasts "Loaded:
+    Propane for Heron Arm · fuel 80 kg". If the job left the board meanwhile, Go sends the pilot back to the
+    board.
+  - The slider is built once and updated in place, so dragging it stays smooth.
+- **Trip fuel and reserve** (`fuel-plan-model.js`), measured on the aircraft as flown with the harness
+  (`flyTakeoff`, then a 120 s cruise at 80 % power at 1,500 m):
+  - Cruise: 54.7 m/s and 81.6 kg/h, so 0.415 kg/km.
+  - Taxi: 0.6 kg for 60 s at 15 % power.
+  - Take-off: 0.5 kg.
+  - Climb to 150 m: 1.1 kg over 1.9 km.
+
+  A leg is therefore `3 kg + direct km × 1.2 × 0.42 kg`, where 1.2 allows for the route as flown. The reserve is
+  30 minutes of cruise, 40.8 kg. The range to the reserve is `(fuel − reserve − 3 kg) / 0.42` km from the water,
+  and `(fuel − reserve − 1 kg) / 0.42` km in the air.
+- **Take-off check** (`takeoff-check-model.js`). It calls `aircraft.estimateRun({ massKg, flapNotch: 1, headwindMs,
+  powerScale: 1 })` at the planned mass, flaps 15 and full power.
+  - The headwind is the low end of the forecast (`wind.forecast().minKt`) along the site's water, into the wind
+    either way. It is 0 when calm or when Wind is Off.
+  - The run is compared with the site's straight water. A cabin has `runwayM` and `runwayHeadingDeg` (4.7). Docks
+    and job destinations now carry these as `waterM` and `waterHeadingDeg`; a saved job without them reads 700 m,
+    the least the rule allows.
+  - Home has no cabin record, so `water-model.js` measures its straight water by the cabin rule's own measure:
+    through the home berth, along the home heading both ways, sea bed 1.5 m down, 10 m steps, up to 4 km each
+    way.
+  - Water at least 1.5 × the run is OK, at least 1.1 × is Marginal, and less is Short. These are the aircraft
+    read-out's thresholds.
+  - At the destination the load is off and the trip fuel burned.
+- **Upkeep** (`costs-model.js`, `costs-wiring.js`). It counts two things since the last slip, and the next slip
+  charges them as one line: $8 per km plus $50 per take-off at Standard.
+  - Km flown in the air: the horizontal distance per frame while off the water, working and not crashed. A jump of
+    more than 200 m in one frame is a reset, not flight.
+  - Take-offs: the core's `takeoff` event.
+
+  Flying without a job is charged on the next delivery. The same counters also run as totals and as totals since
+  an inspection (W4 resets the latter). The fuel burned is counted from `sim.aircraft.fuelKg` per frame; a drop of
+  more than 0.5 kg in one frame is fuel set by hand, not burned. The counters go back with a rewind
+  (`sim.addRewindState`). The journey's `addSlipStep(fn)` lets this, and later pieces, add to a slip.
+- **Range ring** (`range-view.js`, a `sim.map.addLayer` layer): while working at Fuel & weight Real, a dashed circle
+  around the aircraft at the range to the reserve, with "RANGE 2.6 KM" above it, amber under 5 km. It is drawn
+  only while part of it is on the map; with a full tank the range is hundreds of km, and the plan screen gives
+  the figure.
+- **Fuel by boat** (`fuel-wiring.js`). It is offered while working, out of fuel (under 0.5 kg) and stopped (under
+  1.5 m/s) on the water, away from a dock with its own pump.
+  - A banner shows "Out of fuel" with "A boat brings 40 kg for $630: press FUEL BY BOAT."
+  - The action button reads **FUEL BY BOAT**. UNLOAD at the job's destination comes first, then this, then BOARD.
+  - The boat brings 40 kg at $12/kg + $150 (Standard; PLAN's emergency price), charged even into the red.
+    Refuelling restarts the engine, and the logbook gets an entry "Fuel by boat".
+  - No crash, no game over, and no time passes.
+- **Money below zero** (`work-model.js` `charge`, `money-wiring.js`). Upkeep and fuel by boat are charged whatever
+  the balance. Fuel at a pump can be bought down to -$1,500 (`OVERDRAFT_LIMIT_USD`), where the slider stops. There
+  are no fees or other limits yet; `charge(work, usd, floorUsd)` is the seam W6's overdraft rules build on.
+- **Saved** in `work` (still version 1; older saves read the defaults): `tankUsdPerKg` and `ledger` (above).
+
+**The economy, calibrated.** The owner's goal, at Standard: early jobs gross a few hundred dollars, and a typical job
+nets 55 to 70 % of its gross after fuel and upkeep.
+
+Fuel per job is small. The measured aircraft burns about 5.5 kg on a 5 km job: 3 kg for the take-off, climb,
+approach, landing and taxi, and 2.5 kg in cruise. At PLAN's $3/kg that is $17, so fuel alone could never be a third
+of a few hundred dollars. PLAN's upkeep of about $0.5/km + $5 would add only $8, making costs 7 % of the gross.
+
+Upkeep therefore carries the operating cost: $50 per take-off (a cycle of floats, engine at full power, wear) and
+$8 per km flown. Pay rose so that a job grosses a few hundred. A typical early supply run is 190 kg over 5 km, about
+6 km flown with one take-off:
+
+| | Standard | Relaxed |
+|---|---|---|
+| Gross: $100 + $25 × 5 km × 1.9 | $338 | $439 (+30 %) |
+| Upkeep: 6 km × $8 + 1 × $50 | -$98 | -$69 |
+| Fuel used: 5.5 kg at home ($3.00 / $2.10) | -$17 | -$12 |
+| Net | $223 (66 %) | $358 (82 %) |
+
+- With fuel bought at a remote pump ($6/kg), the same job nets $207 (61 %).
+- Two passengers over 5 km gross $290.
+- The shortest, lightest job (1 km, 60 kg) grosses $115 and nets about $45, because the take-off fee dominates.
+- The longest, heaviest job (7 km, 320 kg) grosses $660 and nets about $520 (79 %).
+- The starting $1,000 fills the tank at home several times over. Fuel by boat ($630) costs about three typical jobs'
+  net.
+
+`tests/unit/career-economy.test.js` checks the 55 to 70 % band at $3, $4.50 and $6 a kg.
+
+- Every number is in `js/features/career/config.js` (the W3 block).
+  - Wiring: `economy-wiring.js`, `costs-wiring.js`, `fuel-wiring.js`, `plan-wiring.js` and `money-wiring.js` (earn,
+    spend and charge, split out of `journey-wiring.js`).
+  - Pure models: `economy-model.js`, `fuel-plan-model.js`, `takeoff-check-model.js`, `water-model.js`,
+    `costs-model.js`, `plan-model.js`.
+  - Views: `plan-view.js`, `chart-view.js`, `range-view.js`.
+- Tests:
+  - `tests/unit/career-economy.test.js`: levels, prices by place, the boat, upkeep and the ledger, the slip with
+    costs, the calibration, boards at an economy, the overdraft seam, saving.
+  - `career-plan.test.js`: reserve, trip, range, the slider's stops, headwind and verdicts, straight water, and
+    the plan model with an overweight load at short water, no pump, the job aboard, fuel only, an overdraft and
+    Fuel & weight Off.
+  - `tests/e2e/career-fuel.test.js`: the plan screen's values and Go buying fuel at home, upkeep on the slip after a
+    real take-off, the range ring, fuel by boat into the red and a pump purchase in the overdraft, the warning at
+    the shortest water near home with an overweight load, Relaxed against Standard, and Fuel & weight Off.
+    Screenshots `career-plan-*.png`, `career-plan-warning-*.png`, `career-slip-costs-*.png` and
+    `career-range-*.png` at 1280x720 and 844x390.
+
 ## 5. Events
 
 | Event | Payload | When |
 |---|---|---|
-| `frame` | `dt` (s) | once per simulated frame, after physics, the task update and the events below. Emitted in every mode (in the menu too); not while the loop is frozen by `sim.debug` |
+| `frame` | `dt` (s) | once per simulated frame, after physics, the task update and the events below. Emitted in every mode (in the menu too); not while the loop is frozen by `sim.debug`. With dt 0 while the flight waits after a rewind |
 | `physics` | `dt` = 1/120 | after every physics step in flight |
 | `render` | `dt` | after a frame was drawn |
 | `reset` | `{ x, z, headingDeg, airborne }` | the aircraft was put somewhere (task start, `placeAirborne`, debug reset). A reset on the water is followed by another with `airborne: true` when a task starts in the air |
-| `task:start` | `{ id, task, continued? }` | after `def.start(ctx)`. `continued: true` when free flight goes on after a finished mission |
+| `task:start` | `{ id, task, seed, continued? }` | after `def.start(ctx)`. `seed` is the integer `ctx.rand` was seeded with (fixed by `sim.debug.setTaskSeed`): derive your own repeatable series from it rather than drawing from `ctx.rand`. `continued: true` (no `seed`) when free flight goes on after a finished mission |
 | `task:end` | `{ id, task }` | a task was ended or replaced |
-| `task:complete`, `task:fail` | `{ id, task, text, stats }` | the result screen is about to show; followed by `task:end` |
+| `task:complete`, `task:fail` | `{ id, task, text, stats }` | the result screen is about to show; followed by `task:end`. After a crash `task:fail` comes only when the pilot ends the task from the crash screen (Fly again, Missions, another task start), immediately before `task:end`; a rewind instead means no failure (4.6) |
 | `takeoff` | `{ x, z, time, ias, gs }` | the floats have been clear of the water for 1.5 s; position, time and speeds are those of the lift-off moment |
 | `touchdown` | `{ x, z, vs, ias, gs, time, pitch, bank }` | first water contact after at least 1.5 s in the air (same object as `plane.lastTouch`) |
-| `crash` | `{ reason, x, y, z, ias, gs, vs, time }` | once per crash. `task:fail` follows 1.8 s of flying time later |
+| `crash` | `{ reason, x, y, z, ias, gs, vs, time }` | once per crash. The crash screen follows 1.8 s of flying time later, the task still active behind it |
+| `result:show` | `{ id, ok, crashed, title, text }` | the result screen came up (`crashed`: the crash screen, the task waiting behind it). The result notes were cleared just before (4.8) |
+| `rewind` | `{ fromTime, toTime, seconds, crashed }` | the flight went back from `fromTime` (the crash, or now) to `toTime` (sim seconds), after the core and every `sim.addRewindState` state were restored (4.6) |
 | `chunk:add`, `chunk:remove` | chunk record `{ cx, cz, lod, group, cabin? }` | a terrain chunk entered / left the scene. `group` is its THREE.Group (local origin at the chunk corner) |
 | `menu:open` | `{ paused }` | the menu came up (`paused`: a flight is waiting behind it) |
 | `menu:close` | - | the menu was left for the cockpit |
+| `menu:tab` | `{ id }` | a menu tab was shown (opened on, selected, or refreshed) |
 | `tasks:changed` | `{ id }` | a task was registered or replaced |
 | `service:added` | `{ name }` | `sim.provide` was called |
 | `features:ready` | `{ loaded, failed }` | every feature is installed |
@@ -337,6 +1286,11 @@ It is deterministic: the same script gives the same trajectory bit for bit.
 `takeoff`, `touchdown` and `crash` are collected during the physics steps and emitted once
 per frame, after the task's `update`. A water crash usually produces a `touchdown`
 immediately before the `crash`.
+
+Events of the features so far: `wind:changed` (4.12), `aircraft:engine`, `aircraft:fuel-low`,
+`aircraft:loaded`, `aircraft:unloaded`, `aircraft:refuelled` (4.13), `landing:graded`,
+`flightlog:entry` (4.14), `mission:planned` (4.15), `debrief:ready` (4.17), `cabin:discovered` (4.18),
+`job:accepted`, `job:done`, `job:lost`, `career:money` (4.19; since W3 its reasons also include `fuel` and `boat`).
 
 Features emit their own namespaced events (`landing:graded`, `cabin:discovered`,
 `wind:changed`, ...; PLAN 4.2).
@@ -349,9 +1303,12 @@ and on desktop; `tests/e2e/ui.test.js` checks this with two widgets in every slo
 
 | Slot | Where | Room | Use |
 |---|---|---|---|
-| `left` | a column under the IAS / ALT instruments | 196 px wide; about 130 px high on a phone (two `.inst.sm`) | small instruments: fuel, load |
+| `left` | a column under the IAS / ALT instruments | 196 px wide; about 130 px high on a phone (two `.inst.sm`) | small instruments: the aircraft panel (fuel, load, take-off or engine out) takes one row |
 | `top-center` | a row to the right of the heading box | the top bar is at most 60% of the width; keep to two short chips | wind, clock |
 | `bottom-left` | a row to the right of the power read-out, wrapping upward | `max(120px, 45vw - 170px)` wide | money, timers |
+
+The throttle column holds the core's read-outs: PWR, RPM and the trim indicator (with its ▲ ▼ buttons
+on Manual, 34x30 px, 4.6).
 
 Ready-made classes: `.inst` / `.inst.sm` (instrument box with `.lbl`, `.val`, `.sub`) and
 `.chip` (one-line pill with an optional `.lbl`). Slots ignore pointer events; a widget that
@@ -359,8 +1316,11 @@ must be tappable sets `pointer-events: auto` itself. An empty slot takes no room
 Update a widget's text only when the value changes (PLAN rule 8).
 
 The centre of the screen belongs to `sim.ui.banner` (upper third) and the toast (bottom).
-On touch devices the stick zone is the right 55% of the screen below the top 22%; the banner
-and the top-center slot let touches through.
+On touch devices the stick zone is the right 55% of the screen below the top 22%; the
+top-center slot lets touches through. The banner does not: a tap anywhere on it (or on its x)
+closes it early, so the pilot can always clear it out of the view. Keep banners short.
+The work mode's pay slip (4.19) also takes the upper third, below the objective panel, for 5 s after UNLOAD;
+it lets touches through.
 
 The menu is a column: title, tab bar, one scrolling pane, Start row. At 844x390 the tag line
 is hidden and the pane gets about 240 px of height. Put long content in your own tab.
@@ -394,7 +1354,7 @@ export function install(sim) {
   const field = createWindField();
   const level = sim.ui.addSetting({
     id: 'wind', label: 'Wind', default: 'off',
-    options: [{ value: 'off', label: 'Off' }, { value: 'easy', label: 'Easy' }, { value: 'hard', label: 'Challenging' }],
+    options: [{ value: 'off', label: 'Off' }, { value: 'easy', label: 'Easy' }, { value: 'real', label: 'Real' }],
     onChange: value => field.setLevel(value),
   });
   field.setLevel(level.get());
@@ -448,14 +1408,40 @@ contexts use the touch stick. `tests/harness/flights.mjs` has page-side helpers
 
 What exists: API unit tests; boot without errors; every built-in task starts and survives
 20 simulated seconds; scripted take-off; events; **golden trajectories** (two scripted
-flights compared sample by sample with the original game, tolerance 0); the wind, mass,
+flights compared sample by sample with a recording, tolerance 0); the wind, mass,
 engine and swell seams; settings, menu, HUD slots, banner, action button, map layers; world
-and cabins; default values of `sim.env`; offline start through both service workers;
-precache lists up to date.
+and cabins (`tests/unit/cabin-sites.test.js`: the rule on made-up coasts and the real one;
+`tests/e2e/cabins.test.js`: model, clearing, glow, map); default values of `sim.env`; offline start
+through both service workers; precache lists up to date; the wind and waves (`wind*.test.js`,
+`waves.test.js`), aircraft systems (`aircraft.test.js`: Fuel & weight Off and Real, loads, fuel, engine,
+take-off estimate against measured runs, unload action) and flight log (`flightlog.test.js`: gentle,
+firm and crash landings, logbook, reload) features; rewind (`tests/unit/rewind-history.test.js`, the ring
+buffer; `tests/e2e/rewind.test.js`: crash screen, exact restore and replay, rewinding again, short flights,
+pause menu, the countdown, fuel); the four missions (`tests/unit/missions-*.test.js`:
+every model on made-up terrain and the real one; `tests/e2e/missions-*.test.js`: start at several
+seeds, completion, every failure, scores that react, the engine, overrides and cargo put back after); the living world (`tests/unit/wildlife/`:
+every model, planning on the real coast; `tests/e2e/wildlife.test.js`: spawning, caps on a long
+flight, the setting, the map); the crash
+debrief (`tests/unit/debrief-analysis.test.js`: a synthetic flight for every cause, the record, the limits;
+`tests/unit/debrief-guidance.test.js`: the figures at impact and the recipe for every cause, targets per mass and
+flaps, the timeline's key moments; `tests/e2e/debrief.test.js`: a fast and steep landing, a dive, a nose-down
+touchdown, a stall and a hillside flown into, rewind and a second crash, result notes, the phone layout with its
+buttons in view and the debrief scrolling); the elevator trim (`tests/unit/trim-model.test.js`: limits, rate, the
+Auto state machine; `tests/e2e/trim.test.js`: hands-off speeds at every trim, keys and buttons, Auto on a held
+tilt, the flare, the take-off run, task start, rewind, the setting, screenshots); smooth frames
+(`tests/e2e/smooth.test.js`: no shader compiled when wildlife first comes into view on Fast and High, new terrain
+joining a few chunks a frame nearest first and uploaded before a turn shows it, adaptive resolution down and up,
+the `?perf` overlay); the work mode (`tests/unit/career-*.test.js`: names, the berth watch, the saved sites, the
+queries, boards, pay, the journey, the Work tab, the economy and costs, the plan; `tests/e2e/career-cabins.test.js`:
+discovery, missions left alone, the service, the map, a reload; `tests/e2e/career-work.test.js`: the work loop end to
+end, 4.19; `tests/e2e/career-fuel.test.js`: fuel, costs and the plan screen, 4.20).
 
-The golden fixture (`tests/fixtures/golden.json`) was recorded from the original
-single-file game. With still air and the default aircraft the trajectory must stay
-identical. Re-record only when a physics change is intended, and say so in the commit.
+The golden fixture (`tests/fixtures/golden.json`) was first recorded from the original
+single-file game; since piece 14 (PLAN 1.7) it holds the trajectories of the realistic drag and
+propeller model, re-recorded with `node tools/record-golden.mjs "<what>"`. With still air and the
+default aircraft the trajectory must stay identical (the debug-API replay sets Trim to Manual: its
+scripted pilots hold steady inputs that Auto would take over). Re-record only when a change to the flight
+model is intended, and say so in the commit.
 
 ## 9. Offline
 
@@ -475,13 +1461,14 @@ both workers.
 
 ## 10. Gotchas
 
-1. **There are effectively no cabins yet.** The original placement rule (ground 1.8 to 5 m
-   high, slope at most 0.12, open water within 30 m) contradicts itself on this steep coast:
-   no cabin was found in 14,641 chunks, at any detail level, in the original game or now.
-   `sim.world.cabins()` / `cabinInChunk()` work and are tested, but return nothing until
-   `findCabin()` / `CABIN_RULE` in `js/core/chunks.js` get a rule that finds sites (it runs in
-   the worker and on the main thread, so change it only there). Relaxing the slope alone is
-   not enough: random points rarely land on the shoreline (see the commit message).
+1. **Cabins are searched along the shoreline, not at random points.** The original rule (ground
+   1.8 to 5 m, slope at most 0.12, open water within 30 m, at random points) found no cabin in
+   14,641 chunks of this steep coast. The rule in `js/core/cabin-sites.js` (section 4.7) walks
+   the waterline instead and lays the whole site out from it. It runs in the terrain worker as
+   source text: it must not use any name from outside `createCabinSiteSearch`, and a change to it
+   changes every cabin record (and so the `id`s players have saved), so treat it like a save
+   format. The worker agrees with the main thread only because both call `terrainHeight`; never
+   feed it a chunk's mesh or a level-of-detail grid.
 2. Function hoisting does not cross script files (section 2).
 3. `sim.debug.advance()` does not render and does not stream terrain. Physics does not need
    loaded chunks (it samples terrain height directly), but anything that looks at chunk
@@ -500,9 +1487,15 @@ both workers.
    to get the ground velocity.
 9. Ground-relative things stay ground-relative with wind: water drag on the floats, the
    crash checks, touchdown `vs`. Aerodynamics (lift, drag, stall, `alpha`, `beta`, control
-   authority) use the air-relative velocity.
+   authority) use the air-relative velocity. On the water two more effects of the wind are
+   added (`WATER_WIND` / `waterWindage()` in `js/core/physics.js`): its push on the airframe,
+   so the aircraft sails downwind at idle once the wind passes about 12 kt, and a
+   weathervane moment, so the nose swings into the wind and holding a heading across a
+   strong wind takes rudder and power. Both are products of the wind vector and exactly
+   zero in still air (the golden flights are unchanged).
 10. The result screen after a crash comes 1.8 s of flying time later (it was a wall-clock
-    timer before), so `advance()` covers it.
+    timer before), so `advance()` covers it. The task is still active then (`sim.activeTaskId()`); it
+    fails and ends only when the pilot leaves the crash screen without rewinding.
 11. Cabins, rocks and trees exist only on chunks near the aircraft; `chunk:add` fires again
     when a chunk is rebuilt at another level of detail.
 12. `sim.env.fog.density` is set by the core at load to match the graphics quality.
@@ -510,3 +1503,19 @@ both workers.
     file until `node tools/gen-precache.mjs` is run. That is on purpose.
 14. `sim.startTask` goes fullscreen on touch devices, like the Start button. In tests call
     `game.setSize()` (it leaves fullscreen first) rather than resizing the page directly.
+15. **Draw from `RENDER_POSE`, not `st`.** Physics steps at 1/120 s and the screen at whatever the device
+    gives; drawing the last physics state made turns judder. `js/core/render-pose.js` keeps the pose before
+    the last step and `renderFrame` draws the aircraft, the camera, the water's position and its clock at
+    the point between the two steps that the frame's time reaches (`acc / FIXED`). Debug frames
+    (`advance`, `renderFrames`) end on a whole step, so they draw `st` exactly. Physics and the golden
+    flights do not change. The water mesh follows the drawn pose continuously (it used to jump on a 40 m
+    grid, which re-sampled the swell).
+16. Terrain chunks do not join the scene when the worker answers: they wait in a queue
+    (`js/core/chunk-arrivals.js`) that each frame works through for 3 ms, nearest and in-front first, cabin
+    models as separate jobs. Look at `chunks` only after `renderFrames()` (which waits for the queue), not
+    after a bare timeout.
+17. A new kind of model shown mid-flight compiles its shaders on the frame it first appears (a visible
+    hitch on a phone). Register it, or a stand-in with the same materials, with `sim.world.warmUp`.
+    `renderer.info.programs.length` must not grow in flight; the `?perf` overlay shows it.
+18. Adaptive resolution counts only real-time frames, so tests and screenshots always draw at the
+    setting's own pixel ratio. `renderPixelRatio` is what is drawn now; `PIXEL_RATIO` is the setting's.

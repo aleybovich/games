@@ -163,6 +163,7 @@ export async function settleFrame(clock) {
   const sim = window.SeaplaneSim;
   await sim.debug.renderFrames(3);
   U.uTime.value = clock;
+  U.uCloudShift.value.set(-5 * clock, -1.8 * clock); // where the still-air drift has carried the clouds by then
   await sim.debug.renderFrames(1);
 }
 
@@ -176,6 +177,7 @@ export function samplePicture(clock) {
   const sim = window.SeaplaneSim;
   const grid = { columns: 22, rows: 12 };
   U.uTime.value = clock;
+  U.uCloudShift.value.set(-5 * clock, -1.8 * clock);
   return new Promise(resolve => {
     const stop = sim.on('render', () => {
       stop();

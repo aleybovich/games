@@ -2,6 +2,8 @@
 /* js/core/tasks/landing-school.js: Built-in task: landing school (instructor autopilot and live coaching). */
 /* ---------------- Landing school: instructor autopilot + live coaching ---------------- */
 const GS_ANG=4.5*D2R, V_APP=63;
+// power (0..1) that holds V_APP down the glide path with full flaps: the instructor's speed hold starts from it
+const P_APP=0.23;
 function findApproach(r){
   for(let t=0;t<80;t++){
     const c=findWater(START.x,START.z,600,4500,90,r);if(!c)continue;
@@ -35,7 +37,7 @@ function instructor(L,s,dt){
   if(s.hHold==null)s.hHold=g.h;
   if(!s.captured&&g.h>=g.hT-4&&g.d<4000)s.captured=true;
   let vt=null,thr=null;
-  const spdHold=Vt=>{s.i=clamp((s.i||0)+(Vt-kt)*0.006*dt,-0.3,0.3);return clamp(0.3+(Vt-kt)*0.05+s.i,0.05,0.95);};
+  const spdHold=Vt=>{s.i=clamp((s.i||0)+(Vt-kt)*0.006*dt,-0.3,0.3);return clamp(P_APP+(Vt-kt)*0.05+s.i,0.05,0.95);};
   if(st.onWater){
     o.stage=gsp<3.5?'stopped':'rollout';thr=0;o.pitch=clamp((2*D2R-st.pitch)*3,-0.3,0.3);
     o.doTxt=gsp<3.5?'Stopped. Nicely done.':'Power at idle, stick a touch back. Let the water slow you down.';

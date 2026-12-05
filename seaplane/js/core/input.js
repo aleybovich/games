@@ -18,8 +18,40 @@ function onOrient(e){if(e.beta==null||e.gamma==null)return;tilt.got=true;
   const ang=((screen.orientation&&screen.orientation.angle)||window.orientation||0)*D2R;
   const sx=ux*Math.cos(ang)-uy*Math.sin(ang),sy=ux*Math.sin(ang)+uy*Math.cos(ang);
   const roll=Math.atan2(-sx,Math.hypot(sy,uz));const pitch=Math.atan2(uz,sy);
-  tilt.raw.r=roll;tilt.raw.p=pitch;if(tilt.zPitch==null)calibrate();}
-function calibrate(){tilt.zRoll=0;tilt.zPitch=tilt.raw.p;}
+  tilt.raw.r=roll;tilt.raw.p=pitch;sampleTiltCentre(pitch);}
+function calibrate(){tilt.zRoll=0;tilt.zPitch=tilt.raw.p;tiltCentre.active=false;}
+
+/* Tilt centre: the angle the pilot holds the phone at counts as "nose neutral" (bank stays relative to true
+   level, like a steering wheel). It is measured again whenever a flight starts or resumes, as the average over
+   a short window that begins once the hand has settled, so the tap on the Start button does not set it. Until
+   the window is over, tilt gives no pitch or roll input. */
+const TILT_CENTRE={settleS:0.4,sampleS:0.6};
+const tiltCentre={active:false,startMs:0,sumSin:0,sumCos:0,samples:0};
+function recentreTilt(){
+  if(!tilt.on)return;
+  tilt.zPitch=null;
+  tiltCentre.active=true;
+  tiltCentre.startMs=performance.now();
+  tiltCentre.sumSin=0;
+  tiltCentre.sumCos=0;
+  tiltCentre.samples=0;
+}
+function sampleTiltCentre(pitch){
+  if(!tiltCentre.active)return;
+  const ageS=(performance.now()-tiltCentre.startMs)/1000;
+  if(ageS<TILT_CENTRE.settleS)return;
+  tiltCentre.sumSin+=Math.sin(pitch);
+  tiltCentre.sumCos+=Math.cos(pitch);
+  tiltCentre.samples++;
+  if(ageS>=TILT_CENTRE.settleS+TILT_CENTRE.sampleS)finishTiltCentre();
+}
+function finishTiltCentre(){
+  tilt.zRoll=0;
+  tilt.zPitch=Math.atan2(tiltCentre.sumSin,tiltCentre.sumCos); // mean angle, safe across the ±180° seam
+  tiltCentre.active=false;
+}
+SIM.on('task:start',recentreTilt);
+SIM.on('menu:close',recentreTilt);
 async function enableTilt(){
   try{if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function'){const r=await DeviceOrientationEvent.requestPermission();if(r!=='granted')return false;}}catch(e){return false;}
   addEventListener('deviceorientation',onOrient);
@@ -72,6 +104,8 @@ function readInput(dt){
   userStick.pitch=input.pitch;userStick.roll=input.roll;
   if(autopilot)applyPilotCommand(autopilot(dt));
   if(debugPilot)applyPilotCommand(debugPilot(dt,planeView));
+  // the elevator trim (trim.js): Manual turns the wheel; Auto takes over a held pitch input
+  input.pitch=trimPitchInput(input.pitch,dt,!!autopilot&&!debugPilot);
   const s=1-Math.exp(-dt*9);
   ctrl.pitch+=(input.pitch-ctrl.pitch)*s;ctrl.roll+=(input.roll-ctrl.roll)*s;ctrl.yaw+=(input.yaw-ctrl.yaw)*s;
 }

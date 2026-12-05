@@ -2,7 +2,21 @@
 /* js/core/physics.js: Flight and float physics: state, reset, crash, the fixed-step integrator. */
 /* ------------------------------ physics ------------------------------- */
 // mass is not here: it comes from sim.aircraft (empty + payload + fuel) every step, see aircraftMassKg()
-const PHY={S:23.2,CL0:0.28,CLa:4.9,aStall:15*D2R,CD0:0.036,K:0.048,Tmax:8400,I:new THREE.Vector3(6800,10500,7600),rho:1.225};
+const PHY={
+  S:23.2,            // wing area, m^2
+  CL0:0.28,          // lift coefficient at zero angle of attack, flaps up
+  CLa:4.9,           // lift slope, per radian
+  aStall:15*D2R,     // stalling angle of attack, flaps up, rad
+  CD0:0.055,         // parasite drag coefficient: airframe with floats, struts and a radial engine
+  K:0.048,           // induced drag factor: CD = CD0 + K * CL^2
+  Tmax:8400,         // static thrust at full power, N
+  I:new THREE.Vector3(6800,10500,7600), // moments of inertia (pitch, yaw, roll), kg m^2
+  rho:1.225,         // air density, kg/m^3
+  idleThrustShare:0.025,  // share of Tmax the idling propeller still pushes at taxi speeds
+  idleThrustFullMs:10,    // airspeed up to which that idle push is whole, m/s (above any taxi speed)
+  idleThrustGoneMs:25,    // airspeed from which the idling propeller no longer pushes at all, m/s
+  propDragAreaM2:0.32,    // drag area of a windmilling propeller (idle or engine dead), m^2; fades out with power
+};
 const toBody=(x,y,z)=>new THREE.Vector3(x,y,z).add(MO);
 const FLOAT_PTS=[];[-1.35,1.35].forEach(x=>{FLOAT_PTS.push(toBody(x,-2.15,-2.75),toBody(x,-2.30,-0.75),toBody(x,-2.12,1.45));});
 const HARD_PTS=[{p:toBody(-7.25,1.15,-0.6),n:'wingtip'},{p:toBody(7.25,1.15,-0.6),n:'wingtip'},{p:toBody(0,-0.66,-0.5),n:'fuselage'},
@@ -35,6 +49,17 @@ function resetPlane(x,z,heading){
   SIM.emit('reset',{x,z,headingDeg:heading/D2R,airborne:false});
 }
 
+// An aircraft in the air moves with the air around it. When the wind is chosen after the aircraft was put in the
+// air (a task places it, then the wind feature picks this flight's wind on task:start), carry it along with the new
+// air so it keeps its airspeed and heading instead of meeting a sudden crosswind. Nothing changes on the water.
+const _windBefore=new THREE.Vector3();
+function carryWithAirMass(){
+  if(st.onWater||st.crashed)return;
+  _windBefore.copy(st.wind);
+  st.vel.add(sampleWind(st.wind)).sub(_windBefore);
+  refreshDerivedState();
+}
+
 // Puts the aircraft in the air at pos, flying level along hdg (radians) at airspeed `speed` (m/s):
 // its ground velocity is that airspeed plus the wind at pos.
 function placeAirborne(pos,hdg,speed){
@@ -45,6 +70,14 @@ function placeAirborne(pos,hdg,speed){
   refreshDerivedState();
   spray.clear();foam.clear();camInit=false;updateChunks(st.pos,40);
   SIM.emit('reset',{x:pos.x,z:pos.z,headingDeg:hdg/D2R,airborne:true});
+}
+
+// Puts the aircraft at rest on the water at pos ({ x, z }), its nose along hdg (radians): the water twin of
+// placeAirborne, for a task that starts or resumes somewhere other than home. The same reset as a task start
+// (the aircraft feature then gives the default load), with the camera and the terrain around the new place.
+function placeOnWater(pos,hdg){
+  resetPlane(pos.x,pos.z,hdg);
+  camInit=false;updateChunks(st.pos);
 }
 
 // physicsStep derives read-outs (speeds, attitude angles) at the end of each step. After the state has been
@@ -81,6 +114,76 @@ function sampleWind(out){
   }
   if(!Number.isFinite(out.x+out.y+out.z))out.set(0,0,0);
   return out;
+}
+
+// Wind on an aircraft that sits on the water. The flight aerodynamics are tuned for flying speeds and give next to
+// nothing at taxi speeds, so two effects of the wind are added here:
+//   dragAreaM2   the wind's push on floats, struts, fuselage and the idling propeller disc, as a drag area in m^2:
+//                at idle the aircraft sails downwind once the wind passes about 12 kt
+//   weathervane  yaw acceleration in rad/s^2 per (m/s)^2 of wind across the nose: the fin swings the tail downwind,
+//                and at idle the water rudder alone cannot hold a heading across a strong wind
+const WATER_WIND={dragAreaM2:8,weathervane:0.003};
+// Adds the wind's push to the force F and returns the yaw acceleration (rad/s^2, positive = nose left) that turns
+// the nose into the wind. wet: 0..1, the share of the float points in the water. Both effects are products of the
+// wind vector, so they are exactly zero in still air.
+function waterWindage(wet){
+  const wx=st.wind.x,wz=st.wind.z;
+  const speed=Math.hypot(wx,wz);
+  const push=0.5*PHY.rho*WATER_WIND.dragAreaM2*speed*wet;
+  F.x+=push*wx;
+  F.z+=push*wz;
+  const towardRight=wx*_r.x+wz*_r.z; // wind component blowing toward the aircraft's right: it comes from the left
+  return WATER_WIND.weathervane*speed*towardRight*wet;
+}
+
+// Pitch control in the air (physicsStep, dpx): the stick commands a pitch rate, and an angle-of-attack stiffness
+// pulls the nose back toward the stick-neutral angle of attack, so a steady stick holds a steady angle of attack.
+const PITCH={
+  fullControlQ:1200,  // dynamic pressure (Pa) at which the controls have their full authority
+  controlMax:1.8,     // ... and the most authority they get at high speed (share of that)
+  washPerRpm:0.38,    // extra elevator authority from the propeller slipstream at full engine speed (share)
+  ratePerInput:0.42,  // pitch rate commanded by full stick, rad/s
+  rateGain:5.5,       // how hard the elevator chases the commanded pitch rate, 1/s
+  rateGainMax:1.2,    // the most of that the slipstream and speed can give (share)
+  alphaStiffness:1.2, // pitching back toward the stick-neutral angle of attack, 1/s^2 per rad at full authority
+  neutralAlphaRad:0.03,        // stick-neutral angle of attack with the flaps up at take-off trim, rad
+  neutralAlphaPerFlapRad:0.035,// ... less this per unit of flap travel (0..2), rad
+};
+
+// The angle of attack the nose settles at with the stick centred, rad: flaps and the elevator trim (trim.js).
+function stickNeutralAlphaRad(flapPos){
+  return PITCH.neutralAlphaRad-flapPos*PITCH.neutralAlphaPerFlapRad+trimAlphaRad(trimState.position,TRIM_CFG);
+}
+
+// How far the angle of attack is now beyond the stick-neutral one, rad (Auto trim: is the aircraft settled?).
+function alphaBeyondNeutralRad(){
+  return st.alpha-stickNeutralAlphaRad(st.flapPos);
+}
+
+// Angle of attack (rad) that one unit of steady pitch input holds in the air beyond the stick-neutral one: the
+// commanded pitch rate balanced by the stiffness (dpx in physicsStep). From the state now; Auto trim needs it.
+function pitchAlphaPerInput(){
+  const qd=0.5*PHY.rho*st.ias*st.ias;
+  const eff=Math.min(qd/PITCH.fullControlQ,PITCH.controlMax);
+  if(!(eff>0))return 0;
+  const r01=Math.max(0,(st.rpm-0.12)/0.88);
+  const effT=eff+r01*PITCH.washPerRpm;
+  return PITCH.ratePerInput*PITCH.rateGain*Math.min(effT,PITCH.rateGainMax)/(PITCH.alphaStiffness*eff);
+}
+
+// Propeller push along the nose, N. uF: airspeed along the nose (m/s); r01: engine speed above idle, 0..1;
+// power: the thrust multiplier of sim.aircraft. The small push of an idling propeller is kept only at taxi
+// speeds: in flight an idling propeller does not pull, it drags (propellerDragAreaM2).
+function propellerThrustN(uF,r01,power){
+  const taxiShare=1-smooth(PHY.idleThrustFullMs,PHY.idleThrustGoneMs,uF);
+  const share=r01+PHY.idleThrustShare*(1-r01)*taxiShare; // at full power the idle push makes no difference
+  return PHY.Tmax*share*Math.max(0.12,1-Math.max(uF,0)/96)*power;
+}
+
+// Drag area (m^2) of the propeller disc: an idling or dead engine's propeller windmills in the airflow and
+// brakes the aircraft. Under power it pulls instead, so the drag fades out as the engine speeds up.
+function propellerDragAreaM2(r01){
+  return PHY.propDragAreaM2*(1-r01);
 }
 
 function physicsStep(dt){
@@ -120,8 +223,8 @@ function physicsStep(dt){
   const power=engineThrustScale(); // 0 when the engine is not running: the propeller winds down and there is no thrust
   const rpmT=power>0?0.12+0.88*st.throttle:0;st.rpm+=(rpmT-st.rpm)*(1-Math.exp(-dt/(rpmT>st.rpm?0.9:0.6)));
   const r01=Math.max(0,(st.rpm-0.12)/0.88);
-  const thrust=PHY.Tmax*(0.025+0.975*r01)*Math.max(0.12,1-Math.max(uF,0)/96)*power;
-  F.addScaledVector(_f,thrust);
+  F.addScaledVector(_f,propellerThrustN(uF,r01,power));
+  if(V>0.5)F.addScaledVector(_v,-qd*propellerDragAreaM2(r01)); // _v: unit air velocity, set with the aerodynamics above
 
   // water contact (floats)
   let wetPts=0;const t=st.time;
@@ -164,6 +267,7 @@ function physicsStep(dt){
     const g=terrainHeight(_pw.x,_pw.z);if(g>_pw.y){crash(hp.n==='wingtip'?'Wingtip hit the terrain':'Collided with terrain');return;}
     const h=waveHeight(_pw.x,_pw.z,t);if(h>_pw.y+0.05&&Vg>6){crash(hp.n==='wingtip'?'Wingtip caught the water':hp.n==='propeller'?'Propeller struck the water':'Nosed into the water');return;}}
 
+  const windYaw=wetPts>0?waterWindage(wetPts/FLOAT_PTS.length):0;
   const wasAir=!st.onWater;
   st.onWater=wetPts>0;
   if(st.onWater){st.waterT+=dt;st.airT=0;}else{st.airT+=dt;st.waterT=0;}
@@ -186,8 +290,8 @@ function physicsStep(dt){
   if(st.onWater&&st.waterT>2)st.airTLast=0;
 
   // angular dynamics (body frame)
-  const eff=Math.min(qd/1200,1.8);
-  const wash=r01*0.38;const effT=eff+wash;
+  const eff=Math.min(qd/PITCH.fullControlQ,PITCH.controlMax);
+  const wash=r01*PITCH.washPerRpm;const effT=eff+wash;
   const effD=Math.min(Math.sqrt(qd)/35,1.6)+0.06;
   const onW=st.onWater?1:0;
   const pc=ctrl.pitch,rc=ctrl.roll;let yc=ctrl.yaw;
@@ -195,14 +299,14 @@ function physicsStep(dt){
   const w=st.w;
   const bankR=-Math.asin(clamp(_r.y,-1,1));
   let dpx;
-  const trimA=0.03-fp*0.035;
+  const trimA=stickNeutralAlphaRad(fp);
   if(st.onWater){dpx=pc*3.75*effT-7.0*(alpha-trimA)*eff-3.4*w.x*effD;}
   else{
     // in the air the stick commands pitch rate (holds attitude when centred), with turn compensation and a real stall break
     const bk=clamp(bankR,-1.2,1.2);
-    const qT=pc*0.42+9.81/Math.max(V,20)*Math.sin(bk)*Math.tan(bk);
+    const qT=pc*PITCH.ratePerInput+9.81/Math.max(V,20)*Math.sin(bk)*Math.tan(bk);
     const aOver=a-(aS-0.5*D2R),aUnder=-12*D2R-a;
-    dpx=(qT-w.x)*5.5*Math.min(effT,1.2)-1.2*(alpha-trimA)*eff-(aOver>0?14*aOver*eff:0)+(aUnder>0?10*aUnder*eff:0)-0.6*w.x*effD;
+    dpx=(qT-w.x)*PITCH.rateGain*Math.min(effT,PITCH.rateGainMax)-PITCH.alphaStiffness*(alpha-trimA)*eff-(aOver>0?14*aOver*eff:0)+(aUnder>0?10*aUnder*eff:0)-0.6*w.x*effD;
   }
   // roll: stick/tilt commands a bank angle (assisted), physics does the rest
   const bankT=st.onWater?0:rc*60*D2R;
@@ -210,6 +314,7 @@ function physicsStep(dt){
 
   let dpy=-yc*1.5*effT-3.6*beta*eff-2.6*w.y*effD;
   if(st.onWater){const steer=clamp(ctrl.yaw+ctrl.roll*0.9,-1,1);const gsp=Math.hypot(st.vel.x,st.vel.z);dpy+=-steer*0.95*Math.min(1,0.25+gsp/6)*(gsp<20?1:0.4);}
+  dpy+=windYaw;
   // torques from water / ground
   _tmp.copy(T).applyQuaternion(_qi);
   dpx+=_tmp.x/PHY.I.x;dpy+=_tmp.y/PHY.I.y;dpz+=_tmp.z/PHY.I.z;

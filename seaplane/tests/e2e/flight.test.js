@@ -101,7 +101,7 @@ test('a landing emits touchdown with the touch information', async () => {
   }
 });
 
-test('flying into the water emits crash, then task:fail after 1.8 s of flying time', async () => {
+test('flying into the water emits crash; the crash screen comes 1.8 s of flying time later; task:fail when the pilot gives up', async () => {
   await game.startTask('free');
   await takeLog();
   const result = await game.evaluate(() => {
@@ -114,29 +114,33 @@ test('flying into the water emits crash, then task:fail after 1.8 s of flying ti
     sim.debug.advance(1.5);
     steps.push({ mode: sim.mode() });
     sim.debug.advance(0.5);
-    steps.push({ mode: sim.mode(), resultShown: !document.getElementById('result').hidden });
+    steps.push({ mode: sim.mode(), resultShown: !document.getElementById('result').hidden, task: sim.activeTaskId() });
     sim.debug.setControls(null);
     return steps;
   });
   assert.deepEqual(result, [
     { crashed: true, mode: 'fly' },
     { mode: 'fly' },
-    { mode: 'result', resultShown: true },
+    { mode: 'result', resultShown: true, task: 'free' },
   ]);
-  // hitting the water counts as a (very hard) touchdown first, then the crash
+  // hitting the water counts as a (very hard) touchdown first, then the crash; the task waits behind the crash screen
   const log = await takeLog();
-  assert.deepEqual(log.map(entry => entry.name), ['reset', 'reset', 'touchdown', 'crash', 'task:fail', 'task:end']);
+  assert.deepEqual(log.map(entry => entry.name), ['reset', 'reset', 'touchdown', 'crash']);
   const crash = log[3].payload;
   assert.equal(typeof crash.reason, 'string');
   assert.ok(crash.reason.length > 0);
   for (const key of ['x', 'y', 'z', 'ias', 'gs', 'vs', 'time']) assert.equal(typeof crash[key], 'number', key);
-  assert.equal(log[4].payload.id, 'free');
-  assert.ok(log[4].payload.text.startsWith(crash.reason));
+  // giving up (Missions) fails the task, then ends it
+  await game.evaluate(() => document.getElementById('r-menu').click());
+  const givenUp = await takeLog();
+  assert.deepEqual(givenUp.map(entry => entry.name), ['task:fail', 'task:end', 'menu:open']);
+  assert.equal(givenUp[0].payload.id, 'free');
+  assert.ok(givenUp[0].payload.text.startsWith(crash.reason));
 });
 
 test('advance() does nothing outside a flight', async () => {
   const run = await game.advance(5);
-  assert.deepEqual(run, { frames: 0, mode: 'result' });
+  assert.deepEqual(run, { frames: 0, mode: 'menu' });
 });
 
 test('opening and leaving the menu emits menu:open and menu:close', async () => {

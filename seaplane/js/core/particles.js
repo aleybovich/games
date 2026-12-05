@@ -12,6 +12,7 @@ class Particles{
     this.aSize=new THREE.BufferAttribute(this.size,1).setUsage(THREE.DynamicDrawUsage);
     this.aAlpha=new THREE.BufferAttribute(this.alpha,1).setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('position',this.aPos);g.setAttribute('aColor',this.aCol);g.setAttribute('aSize',this.aSize);g.setAttribute('aAlpha',this.aAlpha);
+    this.attributes=[this.aPos,this.aCol,this.aSize,this.aAlpha];
     g.setDrawRange(0,0);this.geo=g;
     // particles that glow (additive blending: embers) keep their colour; the others are lit by the day's light
     const glows=blending===THREE.AdditiveBlending;
@@ -67,7 +68,19 @@ void main(){
       this.alpha[i]=this.a0[i]*(t<0.1?t/0.1:1)*(1-t)*(1-t*0.3);
     }
     this.geo.setDrawRange(0,this.n);
-    this.aPos.needsUpdate=this.aCol.needsUpdate=this.aSize.needsUpdate=this.aAlpha.needsUpdate=true;
+    this.uploadLiveParticles();
+  }
+  // Sends only the live particles to the GPU (nothing is drawn past them), and nothing at all when there are none:
+  // re-sending the whole buffers every frame moved about 190 KB per frame for nothing.
+  uploadLiveParticles(){
+    if(this.n===0)return;
+    const attributes=this.attributes;
+    for(let i=0;i<attributes.length;i++){
+      const a=attributes[i];
+      a.updateRange.offset=0;
+      a.updateRange.count=this.n*a.itemSize;
+      a.needsUpdate=true;
+    }
   }
   clear(){this.n=0;this.geo.setDrawRange(0,0);}
 }

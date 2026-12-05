@@ -7,12 +7,17 @@ const ctx={
   autopilot(fn){autopilot=fn||null;},
   coach(c){coachCmd=c||null;if(!c)$('coach').hidden=true;},
   placeAirborne(pos,hdg,speed){placeAirborne(pos,hdg,speed);},
+  // at rest on the water at pos ({ x, z }), nose along hdg (radians), e.g. at a cabin's berth
+  placeOnWater(pos,hdg){placeOnWater(pos,hdg);},
+  // moves the power lever (0..1), e.g. to cruise power after placeAirborne; the pilot can move it again at once
+  setThrottle(v){setThrottle(v);},
   objective(t,s,prog){$('obj').hidden=false;$('obj-t').textContent=t;$('obj-s').textContent=s;if(prog==null){$('obj-barw').hidden=true;}else{$('obj-barw').hidden=false;$('obj-bar').style.width=(clamp(prog,0,1)*100)+'%';}},
   target(v){targetPos=v?v.clone?v.clone():new THREE.Vector3(v.x,v.y||0,v.z):null;},
   action(label,fn){SIM.ui.action(label,fn,'task');},
   toast(m){showToast(m);},
   complete(text,stats){finishTask(true,text,stats);},
-  fail(text){finishTask(false,text,[]);}
+  // headline replaces the result title "Crashed" for failures that are not crashes ("Search called off")
+  fail(text,stats,headline){finishTask(false,text,stats||[],headline);}
 };
 const planeView={
   get pos(){return st.pos;},get vel(){return st.vel;},get onWater(){return st.onWater;},get airTime(){return st.airT;},get waterTime(){return st.waterT;},
@@ -21,7 +26,8 @@ const planeView={
   // added with the public API (units in docs/ARCHITECTURE.md)
   get q(){return st.q;},get angVel(){return st.w;},get vs(){return st.vel.y;},get g(){return st.g;},get alpha(){return st.alpha;},get beta(){return st.beta;},
   get stall(){return st.stall;},get rpm(){return st.rpm;},get flapPos(){return st.flapPos;},get time(){return st.time;},get wind(){return st.wind;},
-  get massKg(){return st.mass;},get flying(){return st.flying;},get crashReason(){return st.crashReason;}
+  get massKg(){return st.mass;},get flying(){return st.flying;},get crashReason(){return st.crashReason;},
+  get trim(){return trimState.position;} // elevator trim, -1 full nose-down .. 0 take-off .. +1 full nose-up
 };
 function showToast(m){SIM.ui.toast(m);}
 function pressAction(){if(mode==='fly')SIM.ui.pressAction();}
@@ -32,29 +38,56 @@ function startTask(id){
   endTask();clearTaskObjects();
   const def=TASKS.find(t=>t.id===id)||TASKS[0];selectedTask=def.id;lsSet('ff.task',def.id);
   resetPlane(START.x,START.z,START.heading);
-  ctx.rand=mulberry32(taskSeed!=null?taskSeed:(Math.random()*1e9)|0);
+  // the seed of this start: ctx.rand runs on it, and features get it with task:start to derive their own repeatable series
+  const seed=taskSeed!=null?taskSeed:(Math.random()*1e9)|0;
+  ctx.rand=mulberry32(seed);
   activeTask=def;taskTime=0;targetPos=null;ctx.action(null);$('obj').hidden=true;
   try{def.start&&def.start(ctx);}catch(e){console.error(e);}
-  SIM.emit('task:start',{id:def.id,task:def});
+  SIM.emit('task:start',{id:def.id,task:def,seed});
+  carryWithAirMass(); // this flight's wind was chosen on task:start: an aircraft placed in the air flies on in it
 }
+// While the crash screen is up the crashed task is still the active one, so "Rewind 30 s" can put the pilot back
+// into it: { text, stats } of the crash, or null. The task fails only when it is ended from there (Fly again, Missions).
+let crashResult=null;
 function endTask(){
   const ended=activeTask;
+  if(ended&&crashResult)SIM.emit('task:fail',{id:ended.id,task:ended,text:crashResult.text,stats:crashResult.stats});
+  crashResult=null;
   if(activeTask&&activeTask.end){try{activeTask.end(ctx);}catch(e){console.error(e);}}activeTask=null;ctx.action(null);autopilot=null;coachCmd=null;$('coach').hidden=true;
   if(ended)SIM.emit('task:end',{id:ended.id,task:ended});
 }
-function finishTask(ok,text,stats){
+function finishTask(ok,text,stats,headline){
   if(!activeTask)return;const def=activeTask;
   SIM.emit(ok?'task:complete':'task:fail',{id:def.id,task:def,text,stats:stats||[]});
   endTask();
+  showResult(ok,text,stats,def,headline);
+}
+// The crash screen: like a failed task's, but the task stays active behind it (see crashResult).
+function crashTask(text,stats){
+  if(!activeTask)return;
+  crashResult={text,stats:stats||[]};
+  showResult(false,text,stats,activeTask);
+}
+// Back from the crash screen into the flight (after a rewind): the crash no longer counts as the task's failure.
+function withdrawCrashResult(){
+  crashResult=null;
+  $('result').hidden=true;$('hud').hidden=false;mode='fly';
+}
+function showResult(ok,text,stats,def,headline){
   mode='result';
   $('r-title').className='brand '+(ok?'ok':'bad');
-  $('r-title').innerHTML='';const a=document.createTextNode(ok?'Mission ':'');const s=document.createElement('span');s.textContent=ok?'complete':'Crashed';$('r-title').append(a,s);
+  $('r-title').innerHTML='';const a=document.createTextNode(ok?'Mission ':'');const s=document.createElement('span');s.textContent=ok?'complete':(headline||'Crashed');$('r-title').append(a,s);
   $('r-text').textContent=text;
   const box=$('r-stats');box.innerHTML='';(stats||[]).forEach(([k,v])=>{const d=document.createElement('div');const sm=document.createElement('small');sm.textContent=k;d.append(sm,document.createTextNode(v));box.append(d);});
   $('r-cont').hidden=!ok;$('result').hidden=false;$('hud').hidden=true;
   $('r-retry').onclick=()=>{$('result').hidden=true;startTask(def.id);mode='fly';$('hud').hidden=false;};
+  // after a crash, "Rewind 30 s" is the main way on and "Fly again" steps back
+  const rewindOffered=!!crashResult&&canRewind();
+  $('r-rewind').hidden=!rewindOffered;$('r-retry').className=rewindOffered?'btn':'go';
+  // features add their notes (sim.ui.resultNote) now; the notes of the last result screen were cleared first
+  SIM.emit('result:show',{id:def.id,ok:!!ok,crashed:!!crashResult,title:$('r-title').textContent,text});
 }
 $('r-cont').onclick=()=>{$('result').hidden=true;mode='fly';$('hud').hidden=false;startFree(true);};
-$('r-menu').onclick=()=>{$('result').hidden=true;openMenu(false);};
+$('r-menu').onclick=()=>{$('result').hidden=true;endTask();openMenu(false);};
 function startFree(keepPos){activeTask=TASKS.find(t=>t.id==='free');ctx.objective('Free flight','Fly anywhere. Menu → missions when you are ready.');targetPos=null;
   SIM.emit('task:start',{id:activeTask.id,task:activeTask,continued:true});}

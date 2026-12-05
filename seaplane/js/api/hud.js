@@ -5,6 +5,7 @@
   const TOAST_SECONDS = 2.6;
   const BANNER_SECONDS = 3;
   const BANNER_KINDS = ['info', 'good', 'warn', 'bad'];
+  const TASK_OWNER = 'task'; // the owner ctx.action uses
 
   /**
    * dom: { slots: { name: element }, toast, banner, bannerTitle, bannerText, actionButton, actionLabel }
@@ -58,18 +59,23 @@
     /* ---- banner: a short-lived message in the middle of the view ---- */
     let bannerTimer = null;
 
+    let bannerOnTap = null; // what the shown banner asked to run when the pilot taps it away
+
     /**
-     * banner('Smooth landing', { text: '-120 fpm', kind: 'good', seconds: 4 }).
+     * banner('Smooth landing', { text: '-120 fpm', kind: 'good', seconds: 4, onTap }).
      * kind: 'info' (default), 'good', 'warn' or 'bad'. A new banner replaces the current one;
-     * banner(null) hides it.
+     * banner(null) hides it. onTap runs when the pilot taps the banner to close it (not when it
+     * times out or is replaced).
      */
     function banner(title, options) {
       clearTimeout(bannerTimer);
+      bannerOnTap = null;
       if (!title) {
         dom.banner.hidden = true;
         return;
       }
       const opts = options || {};
+      bannerOnTap = typeof opts.onTap === 'function' ? opts.onTap : null;
       const kind = BANNER_KINDS.indexOf(opts.kind) >= 0 ? opts.kind : 'info';
       dom.bannerTitle.textContent = title;
       dom.bannerText.textContent = opts.text || '';
@@ -81,12 +87,33 @@
       }, (opts.seconds || BANNER_SECONDS) * 1000);
     }
 
+    // a tap or click anywhere on the banner (its × included) closes it early
+    function closeBannerOnTap() {
+      const onTap = bannerOnTap;
+      banner(null);
+      if (!onTap) return;
+      try {
+        onTap();
+      } catch (err) {
+        console.error('[sim] banner onTap failed:', err);
+      }
+    }
+    dom.banner.addEventListener('click', closeBannerOnTap);
+
     /* ---- action button: one big button, shared by the current task and by features ---- */
-    // Each owner has at most one action; the most recently set one is on the button.
+    // Each owner has at most one action. The running task's action (owner 'task') is always on
+    // the button; without one, the most recently set action is.
     let actions = []; // { owner, label, fn }
 
+    function topAction() {
+      for (let i = actions.length - 1; i >= 0; i--) {
+        if (actions[i].owner === TASK_OWNER) return actions[i];
+      }
+      return actions[actions.length - 1];
+    }
+
     function showTopAction() {
-      const top = actions[actions.length - 1];
+      const top = topAction();
       dom.actionButton.hidden = !top;
       if (top) dom.actionLabel.textContent = top.label;
     }
@@ -94,7 +121,8 @@
     /**
      * action('DROP', fn, owner) shows the action button (Space on a keyboard) and calls fn
      * when it is pressed; action(null, null, owner) takes that owner's action away again.
-     * owner defaults to 'feature'; the running task uses 'task' through ctx.action.
+     * owner defaults to 'feature'; the running task uses 'task' through ctx.action, and its
+     * action stays on the button whatever features set afterwards.
      */
     function action(label, fn, owner) {
       const who = owner || 'feature';
@@ -107,7 +135,7 @@
 
     /** Runs the action that is on the button, if any. Returns true when one ran. */
     function pressAction() {
-      const top = actions[actions.length - 1];
+      const top = topAction();
       if (!top) return false;
       try {
         top.fn();

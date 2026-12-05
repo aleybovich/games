@@ -379,6 +379,25 @@ test('toast and banner show their text; the banner takes a kind and can be hidde
   assert.equal(after, true);
 });
 
+test('the pilot can close the banner: it takes taps, and a tap on it or on its × hides it', async () => {
+  await game.setSize('phone');
+  await game.startTask('free');
+  const result = await game.evaluate(() => {
+    const sim = window.SeaplaneSim;
+    const banner = document.getElementById('banner');
+    const show = () => sim.ui.banner('Wind NW 15-20 kt', { text: 'Gusts to 25 kt.', kind: 'warn', seconds: 60 });
+    show();
+    const takesTaps = getComputedStyle(banner).pointerEvents !== 'none';
+    document.getElementById('banner-x').click();
+    const closedByX = banner.hidden;
+    show();
+    document.getElementById('banner-t').click();
+    const closedByBody = banner.hidden;
+    return { takesTaps, closedByX, closedByBody };
+  });
+  assert.deepEqual(result, { takesTaps: true, closedByX: true, closedByBody: true });
+});
+
 test('the action button is shared: the latest owner is on the button and removing it reveals the one below', async () => {
   await game.startTask('free');
   const result = await game.evaluate(() => {
@@ -405,6 +424,26 @@ test('the action button is shared: the latest owner is on the button and removin
   assert.deepEqual(result.steps, [null, 'REFUEL', 'UNLOAD', 'LOAD', 'REFUEL', null]);
   assert.deepEqual(result.calls, ['unload', 'load', 'refuel']);
   assert.equal(result.pressedNothing, false);
+});
+
+test("the running task's action stays on the button whatever features set after it", async () => {
+  await game.startTask('free');
+  const steps = await game.evaluate(() => {
+    const sim = window.SeaplaneSim;
+    const button = document.getElementById('b-act');
+    const label = () => (button.hidden ? null : document.getElementById('b-act-l').textContent);
+    const calls = [];
+    sim.ui.action('DROP', () => calls.push('drop'), 'task');
+    sim.ui.action('UNLOAD', () => calls.push('unload'), 'aircraft');
+    const seen = [label()];
+    sim.ui.pressAction();
+    sim.ui.action(null, null, 'task');
+    seen.push(label());
+    sim.ui.pressAction();
+    sim.ui.action(null, null, 'aircraft');
+    return { seen, calls };
+  });
+  assert.deepEqual(steps, { seen: ['DROP', 'UNLOAD'], calls: ['drop', 'unload'] });
 });
 
 test("a task's ctx.action still drives the button and is cleared when the task ends", async () => {

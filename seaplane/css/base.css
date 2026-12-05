@@ -54,12 +54,17 @@ canvas#gl{position:fixed;inset:0;width:100%;height:100%;display:block}
 .inst.sm .sub{font-size:12px}
 /* short-lived message in the middle of the view (sim.ui.banner) */
 .banner{z-index:4;position:absolute;left:50%;top:max(31%,126px);transform:translateX(-50%);text-align:center;max-width:min(520px,70vw);background:var(--glass-strong);border:1px solid var(--line);border-left:3px solid var(--ink);border-radius:6px;padding:7px 16px 8px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+/* the banner can be closed: a tap anywhere on it dismisses it (the × is the visible hint) */
+.banner{pointer-events:auto;cursor:pointer;padding-right:34px;padding-left:34px;touch-action:manipulation}
+.banner-x{position:absolute;top:3px;right:3px;width:28px;height:28px;padding:0;display:grid;place-items:center;border:0;border-radius:5px;background:transparent;color:var(--ink-dim);font:400 22px/1 var(--f-text);cursor:pointer}
+.banner-x:hover,.banner-x:focus-visible{color:var(--ink);background:rgba(255,255,255,.08)}
+.banner-x:focus-visible{outline:2px solid var(--sel);outline-offset:1px}
 .banner .t{font:700 24px/1.05 var(--f-num);letter-spacing:.08em;text-transform:uppercase}
 .banner .s{font:500 14px/1.3 var(--f-text);color:var(--ink-dim);margin-top:3px}
 .banner.good{border-left-color:var(--good)}.banner.good .t{color:var(--good)}
 .banner.warn{border-left-color:var(--caution)}.banner.warn .t{color:var(--caution)}
 .banner.bad{border-left-color:var(--warn)}.banner.bad .t{color:var(--warn)}
-.warn{z-index:4;position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);font:700 28px/1 var(--f-num);letter-spacing:.2em;color:var(--caution);text-shadow:0 0 12px rgba(0,0,0,.6);padding:4px 14px;border:2px solid currentColor;border-radius:4px;background:rgba(0,0,0,.28)}
+.warn:not(.banner){z-index:4;position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);font:700 28px/1 var(--f-num);letter-spacing:.2em;color:var(--caution);text-shadow:0 0 12px rgba(0,0,0,.6);padding:4px 14px;border:2px solid currentColor;border-radius:4px;background:rgba(0,0,0,.28)}
 .warn.red{color:var(--warn)}
 .toast{z-index:4;position:absolute;left:50%;bottom:calc(24% + env(safe-area-inset-bottom,0px));transform:translateX(-50%);font:600 18px/1.2 var(--f-num);letter-spacing:.06em;background:var(--glass-strong);border:1px solid var(--line);border-radius:6px;padding:6px 14px;opacity:0;transition:opacity .35s;white-space:nowrap}
 .toast.on{opacity:1}
@@ -81,6 +86,17 @@ canvas#gl{position:fixed;inset:0;width:100%;height:100%;display:block}
 .thr .rd{display:flex;flex-direction:column;gap:2px}
 .thr .rd .lbl{font:600 11px/1 var(--f-num);letter-spacing:.14em;color:var(--ink-dim)}
 .thr .rd .v{font:600 24px/1 var(--f-num);font-variant-numeric:tabular-nums;color:var(--sel)}
+/* elevator trim (js/core/trim.js): indicator in both modes, wheel buttons in Manual */
+.thr .trim{display:flex;flex-direction:column;gap:3px;margin-top:6px}
+.thr .trim .lbl i{font-style:normal;color:var(--sel);letter-spacing:.08em}
+.trim-ind{display:flex;align-items:center;gap:8px}
+.trim-bar{position:relative;width:8px;height:30px;margin:2px 4px;border-radius:4px;background:rgba(8,14,18,.55);border:1px solid rgba(255,255,255,.35)}
+.trim-bar:before{content:"";position:absolute;left:-4px;right:-4px;top:50%;height:1px;background:var(--ink-dim)}
+.trim-bar i{position:absolute;left:-5px;right:-5px;height:5px;margin-top:-3px;border-radius:2px;background:var(--sel);box-shadow:0 0 0 1px rgba(0,0,0,.5)}
+.trim-v{font:600 17px/1 var(--f-num);font-variant-numeric:tabular-nums;color:var(--ink);white-space:nowrap}
+.trim-btns{display:flex;gap:4px}
+.trim-btns .btn{width:34px;height:30px;padding:0;font-size:13px;letter-spacing:0}
+.trim-btns .btn[hidden]{display:none}
 .coach{position:absolute;left:50%;bottom:calc(10px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:4px;pointer-events:none}
 .coach .pad{position:relative;width:86px;height:86px;border-radius:10px;background:var(--glass);border:1px solid var(--line);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
 .coach .pad:before,.coach .pad:after{content:"";position:absolute;background:rgba(255,255,255,.14)}
@@ -169,6 +185,13 @@ kbd{font:600 12px/1 var(--f-num);border:1px solid var(--line);border-bottom-widt
 .result .brand.ok span{color:var(--good)}
 .stats{display:flex;flex-wrap:wrap;gap:16px;font:600 20px/1.1 var(--f-num);font-variant-numeric:tabular-nums}
 .stats div small{display:block;font:600 11px/1 var(--f-num);letter-spacing:.14em;color:var(--ink-dim);text-transform:uppercase;margin-bottom:4px}
+/* notes features add to the result screen (sim.ui.resultNote); an empty box takes no room. The screen never grows
+   past the view: long notes scroll, the title and the buttons stay put */
+.result .panel{max-height:100%}
+.result .panel > *{flex-shrink:0}
+.r-notes{display:flex;flex-direction:column;gap:8px}
+.result .panel > .r-notes{flex-shrink:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+.r-notes:empty{display:none}
 .loading{position:fixed;inset:0;z-index:9;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:#0b1418;font:600 14px/1 var(--f-num);letter-spacing:.18em;text-transform:uppercase;color:var(--ink-dim)}
 .loading .pb{width:220px;height:3px;background:rgba(255,255,255,.1);border-radius:2px;overflow:hidden}
 .loading .pb b{display:block;height:100%;width:0;background:var(--sel)}
@@ -195,3 +218,6 @@ kbd{font:600 12px/1 var(--f-num);border:1px solid var(--line);border-bottom-widt
   .obj .s{font-size:13px}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+/* performance overlay (?perf): js/core/perf-overlay.js */
+.perf-overlay .sub{white-space:pre;font-size:11px;line-height:1.25}
+.perf-overlay canvas{display:block;margin-top:3px}

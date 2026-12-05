@@ -1,8 +1,369 @@
-// Aircraft systems (PLAN 1.3): payload, fuel burn, engine failure, take-off run estimate. Provides the 'aircraft' service.
-// Stub: loads and does nothing yet. Keep this file to wiring only; put logic in
-// *-model.js (pure, unit-tested) and THREE / DOM / audio in *-view.js.
+// Aircraft systems (PLAN 1.3): payload, fuel burn, engine failure, take-off run estimate, and
+// the Fuel & weight setting. Provides the 'aircraft' service (docs/ARCHITECTURE.md 4.13). This
+// file only wires the pure models (systems, take-off, unload prompt, read-out) and the HUD panel
+// to the simulator.
+import {
+  ACTION_OWNER,
+  DEFAULT_LEVEL,
+  ENGINE_BANNER_S,
+  ENGINE_REASON_DEFAULT,
+  ENGINE_REASON_FUEL,
+  FUEL_BANNER_S,
+  LEVEL_OPTIONS,
+  LEVEL_REAL,
+  SETTING_ID,
+  SETTING_LABEL,
+  TAKEOFF_READOUT_MAX_SPEED_MS,
+  WIND_SMOOTHING_S,
+} from './config.js';
+import { createAircraftPanel } from './aircraft-view.js';
+import { displayEnduranceMin, fuelLevel } from './fuel-model.js';
+import { isOverweight, overweightKg } from './load-model.js';
+import { panelContent, roundDistanceM } from './readout-model.js';
+import { createSystems } from './systems-model.js';
+import { createTakeoffOutlook, estimateTakeoffRunM, headwindMs } from './takeoff-model.js';
+import { canLeaveCargo, createUnloadPrompt, pressPrompt, promptLabel, updatePrompt } from './unload-model.js';
+
+const WIDGET_ID = 'aircraft';
+const ENGINE_OUT_TEXT = {
+  [ENGINE_REASON_FUEL]: 'Out of fuel. Glide to open water and land.',
+  [ENGINE_REASON_DEFAULT]: 'Power lost. Pick open water and glide to it.',
+};
+const ENGINE_RUNNING_BANNER_S = 2;
 
 /** Called once by js/features/index.js with the public API (docs/ARCHITECTURE.md). */
 export function install(sim) {
-  void sim;
+  const aircraft = sim.aircraft;
+  const plane = sim.plane;
+  const systems = createSystems(aircraft);
+  const outlook = createTakeoffOutlook((x, z) => sim.world.heightAt(x, z));
+  const prompt = createUnloadPrompt();
+  const panel = createAircraftPanel();
+  // reused every frame, so the per-frame work allocates nothing
+  const takeoffFacts = { x: 0, z: 0, headingDeg: 0, massKg: 0, flapNotch: 0, powerScale: 1, headwindMs: 0 };
+  const unloadFacts = { onWater: false, crashed: false, groundSpeedMs: 0, throttle: 0, waterTimeS: 0, leavableKg: 0 };
+  const panelFacts = { real: false, cargoKg: 0, engineRunning: true, takeoffWanted: false };
+  const content = { fuel: false, load: false, status: 'hidden' };
+  let smoothedHeadwindMs = 0;
+  let widget = null; // the HUD widget handle while the panel has something to show
+  let engineWasRunning = aircraft.engine.running;
+
+  const setting = sim.ui.addSetting({
+    id: SETTING_ID,
+    label: SETTING_LABEL,
+    options: LEVEL_OPTIONS,
+    default: DEFAULT_LEVEL,
+    onChange: onLevelChanged,
+  });
+
+  const isFlying = () => sim.mode() === 'fly';
+  const isReal = () => systems.level() === LEVEL_REAL;
+
+  /* ---- wind and take-off ---- */
+
+  function headwindNowMs() {
+    const wind = plane.wind;
+    return wind ? headwindMs(wind.x, wind.z, plane.heading) : 0;
+  }
+
+  function smoothHeadwind(seconds) {
+    const blend = Math.min(1, seconds / WIND_SMOOTHING_S);
+    smoothedHeadwindMs += (headwindNowMs() - smoothedHeadwindMs) * blend;
+  }
+
+  function collectTakeoffFacts() {
+    takeoffFacts.x = plane.pos.x;
+    takeoffFacts.z = plane.pos.z;
+    takeoffFacts.headingDeg = plane.heading;
+    takeoffFacts.massKg = aircraft.totalMassKg();
+    takeoffFacts.flapNotch = plane.flaps;
+    takeoffFacts.powerScale = aircraft.thrustScale();
+    takeoffFacts.headwindMs = smoothedHeadwindMs;
+    return takeoffFacts;
+  }
+
+  function takeoffRun() {
+    return estimateTakeoffRunM(collectTakeoffFacts());
+  }
+
+  /** The run for other facts, e.g. a heavier load: facts left out ({ massKg, flapNotch, headwindMs, powerScale }) are the present ones. */
+  function estimateRun(facts) {
+    return estimateTakeoffRunM(Object.assign({}, collectTakeoffFacts(), facts));
+  }
+
+  function takeoffOutlook() {
+    return Object.assign({}, outlook.update(collectTakeoffFacts()));
+  }
+
+  /* ---- HUD ---- */
+
+  function takeoffReadoutWanted() {
+    return plane.onWater && !plane.crashed && plane.groundSpeed < TAKEOFF_READOUT_MAX_SPEED_MS;
+  }
+
+  function decidePanel() {
+    panelFacts.real = isReal();
+    panelFacts.cargoKg = systems.cargoKg();
+    panelFacts.engineRunning = aircraft.engine.running;
+    panelFacts.takeoffWanted = takeoffReadoutWanted();
+    return panelContent(panelFacts, content);
+  }
+
+  function showFuel() {
+    const fuelKg = aircraft.fuelKg;
+    const endurance = displayEnduranceMin(systems.currentEnduranceMin());
+    panel.showFuel(Math.round(fuelKg), endurance, fuelLevel(fuelKg));
+  }
+
+  function showLoad() {
+    const massKg = aircraft.totalMassKg();
+    panel.showLoad(Math.round(aircraft.payloadKg), Math.round(massKg), isOverweight(massKg));
+  }
+
+  function showTakeoff() {
+    const now = outlook.update(collectTakeoffFacts());
+    panel.showTakeoff(roundDistanceM(now.runM), roundDistanceM(now.waterM), now.capped, now.margin);
+  }
+
+  function showStatus(status) {
+    if (status === 'engine') panel.showEngineOut(systems.engineReason() || ENGINE_REASON_DEFAULT);
+    else if (status === 'takeoff') showTakeoff();
+    else panel.hideStatus();
+  }
+
+  /** The panel sits in the left slot only while it shows something: an empty slot takes no room. */
+  function placeWidget() {
+    const wanted = !panel.element.hidden;
+    if (wanted && !widget) widget = sim.ui.addHudWidget({ id: WIDGET_ID, slot: 'left', element: panel.element });
+    if (!wanted && widget) {
+      widget.remove();
+      widget = null;
+    }
+  }
+
+  function refreshHud() {
+    const shown = decidePanel();
+    panel.showBoxes(shown.fuel, shown.load);
+    if (shown.fuel) showFuel();
+    if (shown.load) showLoad();
+    showStatus(shown.status);
+    placeWidget();
+  }
+
+  /* ---- announcements ---- */
+
+  function showEngineBanner(report) {
+    if (report.running) {
+      sim.ui.banner('Engine running', { kind: 'good', seconds: ENGINE_RUNNING_BANNER_S });
+      return;
+    }
+    const text = ENGINE_OUT_TEXT[report.reason] || ENGINE_OUT_TEXT[ENGINE_REASON_DEFAULT];
+    sim.ui.banner('Engine out', { text, kind: 'bad', seconds: ENGINE_BANNER_S });
+  }
+
+  /** Tells listeners (and, unless quiet, the pilot) when the engine has stopped or started. */
+  function announceEngineChange(quiet) {
+    if (aircraft.engine.running === engineWasRunning) return;
+    engineWasRunning = aircraft.engine.running;
+    const report = systems.engine();
+    sim.emit('aircraft:engine', report);
+    if (!quiet && isFlying()) showEngineBanner(report);
+  }
+
+  function announceLowFuel() {
+    if (!systems.takeLowFuelNotice()) return;
+    const state = systems.fuel();
+    sim.emit('aircraft:fuel-low', { kg: state.kg, cruiseEnduranceMin: state.cruiseEnduranceMin });
+    const minutes = Math.floor(state.cruiseEnduranceMin);
+    sim.ui.banner('Low fuel', { text: 'About ' + minutes + ' minutes left at cruise power.', kind: 'warn', seconds: FUEL_BANNER_S });
+  }
+
+  function warnIfOverweight() {
+    const over = overweightKg(aircraft.totalMassKg());
+    if (over > 0) sim.ui.toast('Overweight by ' + Math.round(over) + ' kg: expect a long take-off run');
+  }
+
+  /* ---- load ---- */
+
+  /** Puts cargo aboard: { kg, label, fixed }. */
+  function load(spec) {
+    const result = systems.load(spec);
+    if (result.loadedKg > 0) {
+      const now = systems.payload();
+      sim.emit('aircraft:loaded', { kg: result.loadedKg, label: now.label, cargoKg: now.kg, massKg: now.massKg });
+      warnIfOverweight();
+    }
+    refreshHud();
+    return result;
+  }
+
+  function takeCargoOff(filter, byPilot) {
+    const removed = systems.unload(filter);
+    if (removed.kg > 0) {
+      sim.emit('aircraft:unloaded', {
+        kg: removed.kg,
+        label: removed.label,
+        items: removed.items,
+        remainingKg: systems.payload().kg,
+        x: plane.pos.x,
+        z: plane.pos.z,
+        byPilot,
+      });
+    }
+    refreshHud();
+    return removed;
+  }
+
+  /** unload() takes everything off, unload(100) or unload({ kg, label, leavableOnly }) a part. */
+  function unload(part) {
+    const filter = typeof part === 'number' ? { kg: part } : part;
+    return takeCargoOff(filter, false);
+  }
+
+  /** The crew weight in kg (default 160, pilot and one); cargo stays aboard. Until the next task start. */
+  function setCrew(kg) {
+    const crewKg = systems.setCrew(kg);
+    refreshHud();
+    return crewKg;
+  }
+
+  /* ---- the pilot's own unload action ---- */
+
+  function collectUnloadFacts() {
+    unloadFacts.onWater = plane.onWater;
+    unloadFacts.crashed = plane.crashed;
+    unloadFacts.groundSpeedMs = plane.groundSpeed;
+    unloadFacts.throttle = plane.throttle;
+    unloadFacts.waterTimeS = plane.waterTime;
+    unloadFacts.leavableKg = systems.leavableCargoKg();
+    return unloadFacts;
+  }
+
+  function showPrompt() {
+    sim.ui.action(promptLabel(prompt), onUnloadPressed, ACTION_OWNER);
+  }
+
+  function updateUnloadOffer(seconds) {
+    const facts = collectUnloadFacts();
+    if (updatePrompt(prompt, canLeaveCargo(facts), facts.leavableKg, seconds)) showPrompt();
+  }
+
+  function withdrawUnloadOffer() {
+    if (updatePrompt(prompt, false, 0, 0)) showPrompt();
+  }
+
+  function leaveCargoBehind(kg) {
+    const removed = takeCargoOff({ kg, leavableOnly: true }, true);
+    const left = Math.round(systems.cargoKg());
+    const rest = left > 0 ? left + ' kg of cargo still aboard.' : 'The hold is empty.';
+    sim.ui.toast('Left ' + Math.round(removed.kg) + ' kg behind. ' + rest);
+  }
+
+  function onUnloadPressed() {
+    const outcome = pressPrompt(prompt);
+    if (outcome === 'confirmed') leaveCargoBehind(prompt.stepKg);
+    updateUnloadOffer(0);
+    showPrompt();
+  }
+
+  /* ---- fuel and engine ---- */
+
+  function refuel(kg) {
+    const added = systems.refuel(kg);
+    if (added > 0) sim.emit('aircraft:refuelled', { kg: added, fuelKg: aircraft.fuelKg });
+    announceEngineChange(false);
+    refreshHud();
+    return added;
+  }
+
+  function setFuel(kg) {
+    const now = systems.setFuel(kg);
+    announceEngineChange(false);
+    refreshHud();
+    return now;
+  }
+
+  /** Stops the engine (missions only: failures are never random). options: { reason }. */
+  function failEngine(options) {
+    const wasRunning = systems.fail(options && options.reason);
+    announceEngineChange(false);
+    refreshHud();
+    return wasRunning;
+  }
+
+  function restoreEngine() {
+    const running = systems.restore();
+    announceEngineChange(false);
+    refreshHud();
+    return running;
+  }
+
+  /** After a rewind: the fuel of that moment, an engine that starved since then running again. */
+  function restoreForRewind(slot) {
+    systems.restoreRewind(slot);
+    announceEngineChange(true);
+    refreshHud();
+  }
+
+  /* ---- events ---- */
+
+  function onLevelChanged(value) {
+    systems.setLevel(value);
+    announceEngineChange(true);
+    refreshHud();
+  }
+
+  /**
+   * A reset on the water (every task start, before the task's start(), and sim.debug.reset) gives
+   * the default aircraft; whatever a mission or the career wants differently it sets afterwards.
+   */
+  function onReset(info) {
+    if (!info.airborne) {
+      systems.restoreDefaults();
+      withdrawUnloadOffer();
+      announceEngineChange(true);
+    }
+    smoothedHeadwindMs = headwindNowMs();
+    refreshHud();
+  }
+
+  function onFrame(seconds) {
+    if (!isFlying()) return;
+    systems.reconcile();
+    systems.burn(plane.rpm, seconds);
+    announceLowFuel();
+    announceEngineChange(false);
+    smoothHeadwind(seconds);
+    updateUnloadOffer(seconds);
+    refreshHud();
+  }
+
+  systems.setLevel(setting.get());
+  refreshHud();
+  sim.on('reset', onReset);
+  sim.on('frame', onFrame);
+  sim.on('task:start', refreshHud);
+  sim.addRewindState({
+    create: systems.createRewindSlot,
+    capture: systems.captureRewind,
+    restore: restoreForRewind,
+  });
+
+  sim.provide('aircraft', {
+    level: () => systems.level(),
+    load,
+    unload,
+    setCrew,
+    payload: systems.payload,
+    fuel: systems.fuel,
+    refuel,
+    setFuel,
+    failEngine,
+    restoreEngine,
+    engine: systems.engine,
+    takeoffRun,
+    estimateRun,
+    takeoffOutlook,
+    defaults: () => Object.assign({}, systems.defaults),
+  });
 }
