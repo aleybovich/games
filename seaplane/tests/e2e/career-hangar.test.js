@@ -132,6 +132,73 @@ test('Buy fits an upgrade at once: the money goes, the aircraft and the boards c
   game.assertNoErrors();
 });
 
+test('the Otter: bought with no job aboard, a heavier and stronger airframe that flies a job; Fly changes back', async () => {
+  await game.evaluate(() => window.SeaplaneSim.service('career').earn(20000, 'test'));
+  const jobId = await game.evaluate(async () => (await window.SeaplaneSim.service('career').board()).jobs[0].id);
+  await game.evaluate(id => window.SeaplaneSim.service('career').accept(id), jobId);
+  assert.equal(await game.evaluate(() => window.SeaplaneSim.service('career').buy('otter')), 'loaded', 'not with a job aboard');
+  await game.evaluate(() => window.SeaplaneSim.service('career').dropJob());
+
+  const hangar = await game.evaluate(openHangar);
+  assert.match(hangar.rows.find(row => row.id === 'otter').text, /^Otter \$15,000 800 kg or 8 seats/i);
+  await game.evaluate(() => document.querySelector('.wk-card[data-item="otter"] .wk-buy').click());
+  const shown = await game.evaluate(() => ({
+    aircraft: document.querySelector('.wk-aircraft').textContent,
+    otter: document.querySelector('.wk-card[data-item="otter"]').innerText.replace(/\s+/g, ' '),
+    beaver: document.querySelector('.wk-card[data-item="beaver"] .wk-buy').textContent,
+  }));
+  assert.equal(shown.aircraft, 'Otter · 950 kg or 8 seats · 5 jobs a board');
+  assert.match(shown.otter, /^Otter FLYING/i);
+  assert.equal(shown.beaver, 'Fly');
+  await screenshotBoth('career-hangar-otter');
+  await game.evaluate(() => window.SeaplaneSim.ui.closeMenu());
+  const otter = await game.evaluate(aircraftNow);
+  assert.equal(otter.money, START_MONEY_USD + 40000 - UPGRADES_USD - 15000);
+  assert.equal(otter.hangar.plane, 'otter');
+  assert.deepEqual([otter.emptyMassKg, otter.maxTakeoffMassKg, otter.maxCargoKg, otter.lift], [2000, 3300, 1150, 1.1 * 1.15]);
+  assert.ok(Math.abs(otter.power - 1.36 * 1.12) < 1e-9 && Math.abs(otter.drag - 0.85 * 0.85) < 1e-9);
+
+  // a job aboard: the Otter gets off the water and climbs away
+  const flown = await game.evaluate(async () => {
+    const sim = window.SeaplaneSim;
+    const service = sim.service('career');
+    const jobs = (await service.board()).jobs;
+    service.accept(jobs[0].id);
+    const rotateKt = 55 * Math.sqrt(sim.aircraft.totalMassKg() / 1900 / sim.aircraft.liftScale);
+    let lifted = false;
+    const stop = sim.on('takeoff', () => { lifted = true; });
+    let rotated = false;
+    sim.debug.setPilot((dt, plane) => {
+      if (plane.kt > rotateKt) rotated = true;
+      const pitch = rotated ? Math.max(-0.5, Math.min(0.5, (8 * Math.PI / 180 - plane.pitch) * 3)) : 0;
+      return { pitch, roll: 0, yaw: 0, throttle: 1, flaps: 1 };
+    });
+    sim.debug.advance(50);
+    sim.debug.setPilot(null);
+    stop();
+    return { lifted, crashed: sim.plane.crashed, cargoKg: sim.service('aircraft').payload().kg, job: !!service.job() };
+  });
+  assert.deepEqual(flown, { lifted: true, crashed: false, cargoKg: flown.cargoKg, job: true });
+  assert.ok(flown.cargoKg > 0);
+
+  // back at the home dock: hand the job back, change to the Beaver; the upgrades stay
+  await game.evaluate(() => {
+    const sim = window.SeaplaneSim;
+    sim.debug.reset({ x: sim.world.home.x, z: sim.world.home.z, headingDeg: sim.world.home.heading * 180 / Math.PI });
+  });
+  await game.advance(SETTLE_S);
+  assert.equal(await game.evaluate(() => window.SeaplaneSim.service('career').fly('beaver')), 'loaded');
+  await game.evaluate(() => window.SeaplaneSim.service('career').dropJob());
+  await game.evaluate(openHangar);
+  await game.evaluate(() => document.querySelector('.wk-card[data-item="beaver"] .wk-buy').click());
+  await game.evaluate(() => window.SeaplaneSim.ui.closeMenu());
+  const beaver = await game.evaluate(aircraftNow);
+  assert.deepEqual(beaver.hangar.planes, ['beaver', 'otter']);
+  assert.deepEqual([beaver.emptyMassKg, beaver.power, beaver.lift, beaver.drag, beaver.maxTakeoffMassKg], [1560, 1.12, 1.15, 0.85, 2460]);
+  assert.equal(beaver.money, otter.money, 'changing aircraft is free');
+  game.assertNoErrors();
+});
+
 test('away from a dock nothing is sold; with too little money neither', async () => {
   await game.evaluate(() => {
     const sim = window.SeaplaneSim;

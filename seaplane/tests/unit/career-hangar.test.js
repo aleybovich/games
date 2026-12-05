@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { BOARD_JOBS } from '../../js/features/career/config.js';
 import { PLANES, START_PLANE, UPGRADES } from '../../js/features/career/hangar-config.js';
 import {
-  buy, buyBlock, capacityOf, createHangar, fitOf, priceOf, restoreHangar,
+  buy, buyBlock, capacityOf, createHangar, fitOf, fly, flyBlock, priceOf, restoreHangar,
 } from '../../js/features/career/hangar-model.js';
 import { hangarModel } from '../../js/features/career/menu-model.js';
 
@@ -63,6 +63,35 @@ test('buying: at a dock, with the money, once', () => {
   assert.equal(buy(hangar, 'radio'), 1200);
   assert.deepEqual(hangar.upgrades, ['radio']);
   assert.equal(buyBlock(hangar, 'radio', AT_DOCK), 'owned');
+});
+
+test('the Otter: bought and flown at a dock with no job aboard; carries twice the load; upgrades stay fitted', () => {
+  const hangar = hangarWith('pod');
+  assert.equal(priceOf('otter'), 15000);
+  assert.equal(buyBlock(hangar, 'otter', { moneyUsd: 14999, atDock: true, hasJob: false }), 'money');
+  assert.equal(buyBlock(hangar, 'otter', { moneyUsd: 15000, atDock: true, hasJob: true }), 'loaded');
+  assert.equal(buyBlock(hangar, 'otter', { moneyUsd: 15000, atDock: false, hasJob: false }), 'away');
+  assert.equal(flyBlock(hangar, 'otter', AT_DOCK), 'unknown', 'not owned yet');
+  assert.equal(buy(hangar, 'otter'), 15000);
+  assert.deepEqual(hangar, { plane: 'otter', planes: [START_PLANE, 'otter'], upgrades: ['pod'] });
+  assert.deepEqual(capacityOf(hangar), { cargoKg: 950, seats: 8, boardJobs: BOARD_JOBS });
+  const otter = fitOf(hangar, STANDARD);
+  assert.deepEqual(otter, { emptyMassKg: 2000, fuelCapacityKg: 260, maxTakeoffMassKg: 3300, maxCargoKg: 1150, powerScale: 1.36, liftScale: 1.1, dragScale: 0.85 });
+  assert.ok(otter.emptyMassKg + 80 + 260 + 950 <= otter.maxTakeoffMassKg, 'a full load and full tanks stay within the weight limit');
+
+  assert.equal(flyBlock(hangar, 'otter', AT_DOCK), 'flying');
+  assert.equal(flyBlock(hangar, START_PLANE, { moneyUsd: 0, atDock: true, hasJob: true }), 'loaded');
+  assert.equal(flyBlock(hangar, START_PLANE, { moneyUsd: 0, atDock: false, hasJob: false }), 'away');
+  assert.equal(flyBlock(hangar, START_PLANE, { moneyUsd: 0, atDock: true, hasJob: false }), null, 'changing back is free');
+  fly(hangar, START_PLANE);
+  assert.equal(hangar.plane, START_PLANE);
+  assert.equal(fitOf(hangar, STANDARD).emptyMassKg, 1560);
+  assert.deepEqual(restoreHangar(JSON.parse(JSON.stringify(hangar))), hangar);
+
+  const rows = hangarModel(hangar, AT_DOCK).planes;
+  assert.deepEqual(rows.map(row => [row.id, row.state, row.button]), [[START_PLANE, 'flying', null], ['otter', 'fly', 'Fly']]);
+  const fresh = hangarModel(createHangar(), AT_DOCK).planes[1];
+  assert.deepEqual([fresh.state, fresh.button, fresh.price], ['buy', 'Buy', '$15,000']);
 });
 
 test('restoring: unknown and repeated ids are dropped; the starting aircraft is always owned', () => {

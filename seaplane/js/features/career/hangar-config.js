@@ -6,6 +6,9 @@
  * Aircraft types. cargoKg and seats are what a board offers the type (the heaviest supply load, the
  * most passengers). fit is what differs from the standard airframe (aircraft.fit, ARCHITECTURE 4.13):
  * nothing for the Beaver, which is the aircraft every other mode flies.
+ * The Otter carries twice the load and cruises faster, but is heavy: fully loaded it needs about a
+ * third more water than a loaded Beaver (measured: 640 m against 480 m, flaps 15, still air), so the
+ * short bays want a lighter job, more flap or a headwind. It keeps the Beaver's tank.
  */
 export const PLANES = {
   beaver: {
@@ -16,6 +19,15 @@ export const PLANES = {
     seats: 4,
     effect: '400 kg or 4 seats. Gets out of the shortest bays.',
     fit: {},
+  },
+  otter: {
+    id: 'otter',
+    name: 'Otter',
+    priceUsd: 15000,
+    cargoKg: 800,
+    seats: 8,
+    effect: '800 kg or 8 seats, 13 kt faster. Needs a third more water.',
+    fit: { emptyMassKg: 2000, maxTakeoffMassKg: 3150, maxCargoKg: 1000, powerScale: 1.36, liftScale: 1.1, dragScale: 0.85 },
   },
 };
 /** The aircraft a journey starts with. */
