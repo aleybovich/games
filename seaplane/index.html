@@ -24,6 +24,7 @@
 <link rel="stylesheet" href="css/missions.css">
 <link rel="stylesheet" href="css/wildlife.css">
 <link rel="stylesheet" href="css/debrief.css">
+<link rel="stylesheet" href="css/flash.css">
 </head>
 <body>
 
@@ -63,6 +64,7 @@
   </div>
   <div class="horizon" id="hz" hidden></div>
   <div class="banner info" id="banner" role="status" title="Tap to close" hidden><button class="banner-x" id="banner-x" aria-label="Close message">&times;</button><div class="t" id="banner-t"></div><div class="s" id="banner-s" hidden></div></div>
+  <div class="flash" id="flash" aria-hidden="true" hidden><span id="flash-m"></span></div>
   <div class="warn" id="warn" hidden>STALL</div>
   <div class="toast" id="toast"></div>
   <div class="marker" id="mk" hidden><div class="d"></div><div class="k" id="mk-k"></div></div>
@@ -157,6 +159,7 @@
 <script src="js/core/input.js"></script>
 <script src="js/core/audio.js"></script>
 <script src="js/core/task-helpers.js"></script>
+<script src="js/core/ring-model.js"></script>
 <script src="js/core/tasks.js"></script>
 <script src="js/core/tasks/free.js"></script>
 <script src="js/core/tasks/landing-school.js"></script>
