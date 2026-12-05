@@ -513,6 +513,7 @@ resultNote(owner, text | element | null) -> the note element, or null   a note o
 textSize() -> 'small' | 'medium'          the Text size setting (store key `set.textSize`, default Small)
 textPx(px) -> px + 0 at Small, px + 2 at Medium   size of text that is `px` CSS pixels at Small (canvas text)
 setTextSize(size)                         what the setting calls; emits nothing (the setting emits `ui:text-size`)
+textSizeStoreKey -> 'set.textSize'        where the setting is saved (read by sim.ui before the core loads)
 ```
 - **Settings**: a labelled segmented control in the Settings tab. `options` are values or
   `{ value, label }`. The value is saved under store key `set.<id>` (or `storeKey`) and restored
