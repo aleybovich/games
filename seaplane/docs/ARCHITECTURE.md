@@ -35,7 +35,8 @@ seaplane/
   js/features/index.js     loads every feature (ES module)
   js/features/loader.js    installs features, isolating failures (pure)
   js/features/<name>/index.js   wind, aircraft, flightlog, missions, wildlife, debrief (done); career (the work mode:
-                           cabin names and discovery, the work loop, the hangar, 4.18); atmosphere (stub)
+                           cabin names and discovery, the work loop, the hangar, 4.18); atmosphere (time of day
+                           and weather, 4.19)
   sw.js                    service worker; VERSION and CORE are generated
   tools/gen-precache.mjs   regenerates the offline lists in seaplane/sw.js and ../sw.js
   tools/calibrate-takeoff.mjs   measures take-off runs in the physics, compares the aircraft estimate, fits its constants
@@ -45,6 +46,7 @@ seaplane/
   tests/e2e/               node --test + headless Chromium through tests/harness
   tests/harness/           game.mjs (launch, step, snapshot, screenshot), routes.mjs, three-cache.mjs,
                            golden.mjs, flights.mjs, lookbook.mjs + look-presets.mjs (pictures of sim.env presets),
+                           atmosphere-shots.mjs (pictures of every time of day and weather),
                            render-env-suite.mjs (the rendering tests, run once per graphics setting)
   tests/fixtures/golden.json   reference trajectories of two scripted flights (recorded with the piece 14 flight model)
   docs/                    PLAN.md, ARCHITECTURE.md
@@ -168,7 +170,9 @@ write a value and the next frame shows it. Writing is free; do it every frame if
 | `fog.color` | haze colour away from the sun | horizon colour |
 
 Who writes today: the wind feature owns `sim.env.wind` and, through its Waves setting,
-`sim.env.sea` (4.12). Nothing writes `sky` and `fog` yet (the `atmosphere` feature is a stub).
+`sim.env.sea` (4.12). The atmosphere feature owns `sim.env.sky` and `sim.env.fog` (4.19): it writes them
+only when the time or the weather changes, so with its default settings (Midday, Clear) they stay as the
+core made them and a test or the look book can set them by hand.
 
 Colours are `{ r, g, b }`, linear, 0..1 (cloud and sun colours may exceed 1). Values are
 display-referred: there is no exposure control, so pick dusk colours as they should look.
@@ -1189,6 +1193,105 @@ lastSlip(), jobsDone(), streak(), taskId
   untouched). Screenshots `career-board-*`, `career-objective-*`, `career-slip-*`, `career-crash-*`,
   `career-hangar-*` at 1280x720 and 844x390.
 
+### 4.19 Time of day and weather: `sim.service('atmosphere')`
+
+Provided by `js/features/atmosphere/` (may be `null`): PLAN 1.4. A game clock moves the sun (and at night
+the moon) along a path; four kinds of weather change the sky of the hour. The feature owns `sim.env.sky`
+and `sim.env.fog` and nothing else; the wind and the sea stay with the wind feature.
+
+```
+time()                       -> hours on the game clock, 0 (inclusive) .. 24
+setTime(hours)               puts the clock there (wrapped into 0..24) -> false for a non-number
+rate()                       -> game hours per real hour of flying (24 = a day per hour); 0: the clock stands
+setRate(gameHoursPerRealHour)   negative counts as 0 -> false for a non-number
+weather()                    -> 'clear' | 'haze' | 'overcast' | 'fog': the weather in force, or the one coming in
+setWeather(kind, { seconds })   blends to it over `seconds` (default 20; 0 at once) -> false for an unknown kind
+weatherChanging()            -> true while one weather is still blending into the next
+daylight()                   -> 0 night .. 1 full day: what the feature wrote to sim.env.sky.daylight
+phase()                      -> 'night' | 'dawn' | 'morning' | 'day' | 'golden' | 'dusk'
+minutesToDark()              -> real minutes of flying until dark (the sun 4 degrees down); 0 in the dark;
+                                Infinity while the clock stands by day
+visibility()                 -> metres one can see level at the aircraft's height (5% contrast left; at most 50,000)
+override({ time, weather, rate })   each optional. Fixes them until clearOverride() or the end of the task
+clearOverride()
+overridden()                 -> true while an override is in force
+```
+
+- **Settings** (Settings tab, persisted as `set.time`, `set.daylength`, `set.weather`):
+  **Time of day** Morning / **Midday** / Golden / Dusk / Night / Cycle; **Day length** 30 min / **1 h** / 3 h
+  (real time for 24 game hours; the row shows only with Cycle); **Weather** **Clear** / Haze / Overcast / Fog /
+  Changing. The defaults (bold) are the picture the game always had, and with them the feature writes nothing
+  to `sim.env` at all: the Midday sun is the core's default sun, Clear changes nothing to the last bit
+  (unit-tested), and at start-up nothing is written. Nothing here makes flying harder unless chosen (PLAN rule 11).
+- **The sun's path** (`sun-model.js`). A tilted circle, as the real sun's: built from the core's default sun
+  direction, which is where the sun stands at 12:00, and the length of the day (`SUN.halfDayH`: sunrise 05:30,
+  sunset 18:30). It rises in the east-north-east, passes through the north-north-west at 24 degrees and sets
+  in the south-west (a southern fjord). The fixed choices are clock times: Morning 08:30 (sun 15 degrees up),
+  Midday 12:00, Golden 17:00 (8 degrees), Dusk 18:30 (on the horizon), Night 22:00.
+- **The clear sky** (`sky-model.js`, numbers in `config.js`). Six keys by the sun's height (the y of its unit
+  vector): the day (the core's default sky, read at start-up, so its haze follows the graphics quality), golden,
+  dusk, twilight (4 degrees down), the hand-over (9 degrees down) and night. Between two keys the sky is a
+  straight blend of every colour and light value; `sunColor` is dimmed toward dusk for the bloom, and
+  `daylight` falls 1 / 0.8 / 0.45 / 0.15 / 0, so cabin windows, dock lamps and boat lights come on at dusk.
+- **Night** is moonlit, dark but flyable. A full moon stands opposite the sun: it rises as the sun sets and is
+  18 degrees up at midnight. Once the sun is 9 degrees down, `sky.sunDir` points at the moon instead: at that
+  sun height (the hand-over key) the disc colour, the direct light and the dusk glow are all zero, so the change
+  of direction shows nowhere. From there the "sun" of `sim.env` fades in as a pale blue-white disc with cool
+  direct light (intensity 0.75 against the day's 2.8), shadows and glitter on the water; the fill light stays at
+  0.22 and the sky at a dark blue, never black. The aircraft's, the boats' and the cabins' lights do the rest.
+- **The clock** (`clock-model.js`) runs only while flying (`frame` in mode `fly`): the day stands still behind
+  the menu, as the flight does. While the sun is lower than the hand-over it runs `CLOCK.nightRateFactor` (3)
+  times faster, so a cycle is mostly day. A running clock shows as a chip `Time 14:35` in the `top-center` HUD
+  slot (steps of 5 game minutes); a clock that stands shows nothing. With Cycle the time is saved (store key
+  `atmosphere`, `{ v: 1, hours }`: every 30 s of flying, when the menu opens and at the end of a task) and the
+  next visit goes on from there; a first cycle starts at 12:00. A rewind takes the clock back with the flight
+  (`sim.addRewindState`).
+- **Weather** (`weather-model.js`). Each kind is a row of numbers in `WEATHER` (`config.js`) applied to the clear
+  sky of the hour: cloud cover, a scale and an addition to the day's haze density (so Fast and High keep their
+  difference), the thickness of the layer, how far sky, clouds and sun are pulled to an overcast grey, factors
+  for the direct light, the disc, the fill light and `daylight`, and how far the haze colour goes to fog white.
+  The greys are given for noon and dimmed with the hour by the brightness of the clear horizon, so overcast
+  and fog also work at dusk and at night.
+
+  | Kind | Sight on the water | What it looks like |
+  |---|---|---|
+  | `clear` | about 14 km (18 km on High) | the sky of the hour, untouched |
+  | `haze` | about 4 km (5 km on High) | pale distance, softer sun, fewer clouds |
+  | `overcast` | about 8 km (10 km on High) | a closed grey deck, a third of the direct light, more fill light, lamps on earlier |
+  | `fog` | about 600 m | a bank 55 m thick (1/e) in the fjords: thin by 150 m, clear air and sun above 300 m |
+
+  Fog is the core's height fog (`fog.density` 0.005, `heightFalloff` 1/55), so it lies in the fjords and
+  the ridges stand out of it; `visibility()` gives the sight at the aircraft's height by the same formula. The
+  nav map is not affected.
+- **Blends, never pops.** A change of weather blends the numbers of one kind into those of the next with an
+  ease in and out, from wherever the blend is at that moment: 2.5 s for a choice in the menu (it also runs
+  behind the menu), 20 s for `setWeather` unless told otherwise, 80 s for the Changing weather. Only an
+  `override` and the start of a flight cut. The time of day is a jump when it is set (a choice, `setTime`, an
+  override) and otherwise only moves with the clock.
+- **Weather: Changing** rolls a kind per flight (`CHANGING.weight`: clear 42%, haze 26%, overcast 20%, fog 12%;
+  repeatable from the task seed) and lets another drift in every 3 to 7 minutes of flying, with a toast
+  ("Fog is rolling into the fjords"). `setWeather` works under it; the next drift goes on from there.
+- **Overrides** are for missions that need a look ("medevac in fog"): `override({ time: 18.5, weather: 'fog' })`
+  in the task's `start`. A given `time` stops the clock there unless `rate` is given too; without `time` the
+  day runs on and the clock is handed back where it got to. The settings are not touched; `setTime`,
+  `setRate` and `setWeather` act behind the override and show when it ends. It ends with `clearOverride()` or at
+  `task:end` (the weather then blends back over 20 s). Free flight and the work mode simply fly in whatever
+  the settings give.
+- **Events.** `time:changed` `{ hours, phase, daylight, reason }` when the clock is put somewhere (`reason`
+  `'setting'`, `'set'`, `'override'`) and when the running clock enters another phase (`'phase'`), never every
+  frame. `weather:changed` `{ weather, previous, reason, seconds }` when a change starts (`reason` `'setting'`,
+  `'set'`, `'override'`, `'changing'`; `seconds` is how long the blend takes).
+- **Cost.** A look (about 50 numbers) is computed and written only when the clock moved or a blend is running:
+  nothing per frame with a fixed time and settled weather, and no allocation per frame in any case. The
+  environment map follows through the core's own throttle (4.4.1): a cycle of 1 h moves the sun a degree in 10 s.
+- **Wind.** Nothing here reads or changes the wind. A feature that wants gusty overcast days can listen to
+  `weather:changed` or ask `weather()`.
+- **Files.** `config.js` (settings, sun, sky keys, weathers, blend times), `sun-model.js`, `clock-model.js`,
+  `sky-model.js`, `weather-model.js` (pure, unit-tested), `hud-view.js` (the clock chip), `index.js` (wiring).
+  `css/atmosphere.css` also gives the unboxed throttle read-outs a text shadow, so they stay readable over fog.
+- **Tests.** Unit: `atmosphere-sun-clock`, `atmosphere-sky-weather`. Browser: `tests/e2e/atmosphere.test.js`.
+  Pictures: `node tests/harness/atmosphere-shots.mjs` (section 8).
+
 ## 5. Events
 
 | Event | Payload | When |
@@ -1220,7 +1323,8 @@ immediately before the `crash`.
 Events of the features so far: `wind:changed` (4.12), `aircraft:engine`, `aircraft:fuel-low`,
 `aircraft:loaded`, `aircraft:unloaded`, `aircraft:refuelled` (4.13), `landing:graded`,
 `flightlog:entry` (4.14), `mission:planned` (4.15), `debrief:ready` (4.17), `cabin:discovered` (4.18),
-`job:accepted`, `job:done`, `job:lost`, `career:money`, `career:bought` (4.18).
+`job:accepted`, `job:done`, `job:lost`, `career:money`, `career:bought` (4.18), `time:changed`,
+`weather:changed` (4.19).
 
 Features emit their own namespaced events (`landing:graded`, `cabin:discovered`,
 `wind:changed`, ...; PLAN 4.2).
@@ -1342,6 +1446,9 @@ renders the presets and camera views of `tests/harness/look-presets.mjs` to
 renderer or of a sky preset, and to compare the default picture before and after.
 `look-presets.mjs` also exports the page-side helpers the rendering tests use (`applyPreset`,
 `placeView`, `samplePicture`: a coarse read-back of the canvas).
+`node tests/harness/atmosphere-shots.mjs [--size desktop|phone] [--looks dusk,midday-fog] [--views water,air,high] [--out dir]`
+renders the times of day and the weathers through the `atmosphere` service (1280x720 on High, or a
+844x390 touch phone on Fast) to `tests/artifacts/atmosphere/<size>-<look>-<view>.png`.
 
 What exists: API unit tests; boot without errors; every built-in task starts and survives
 20 simulated seconds; scripted take-off; events; **golden trajectories** (two scripted
@@ -1375,7 +1482,10 @@ joining a few chunks a frame nearest first and uploaded before a turn shows it, 
 the `?perf` overlay); the work mode (`tests/unit/career-*.test.js`: names, the berth watch, the saved sites, the
 queries, boards, pay, the journey, the Work tab, the hangar; `tests/e2e/career-cabins.test.js`:
 discovery, missions left alone, the service, the map, a reload; `tests/e2e/career-work.test.js`: the work loop end to
-end; `tests/e2e/career-hangar.test.js`: upgrades and the second aircraft, 4.18).
+end; `tests/e2e/career-hangar.test.js`: upgrades and the second aircraft, 4.18); time of day and weather
+(`tests/unit/atmosphere-sun-clock.test.js`, `atmosphere-sky-weather.test.js`: the sun's path, the clock, the sky
+keys, every weather, blends, the Changing roll; `tests/e2e/atmosphere.test.js`: the three settings, a whole cycle
+without a jump, blends without a pop, fog in the picture, overrides, rewind, a reload, the phone layout, 4.19).
 
 The golden fixture (`tests/fixtures/golden.json`) was first recorded from the original
 single-file game; since piece 14 (PLAN 1.7) it holds the trajectories of the realistic drag and

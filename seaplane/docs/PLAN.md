@@ -121,6 +121,10 @@ airframe, for which all hooks multiply by exactly 1, so the other modes fly as b
   aircraft lights matter at dusk.
 - Weather: clear, haze, overcast, fog banks that sit low in the fjords.
 - Both are selectable in the menu and usable as **job modifiers** ("medevac in fog").
+- Built (ARCHITECTURE 4.19): settings **Time of day** Morning / Midday / Golden / Dusk / Night / Cycle,
+  **Day length** 30 min / 1 h / 3 h (with Cycle) and **Weather** Clear / Haze / Overcast / Fog / Changing.
+  The defaults, Midday and Clear, are the original picture. Night is moonlit: dark but flyable. Missions
+  fix a look with `atmosphere.override`; job modifiers are piece 10.
 
 ### 1.5 Missions and character
 - **Sightseeing**: a passenger scored on smoothness (g, bank, sink rate), not speed.
@@ -256,7 +260,7 @@ Callers must handle `null`.
 | Service | Owner | Interface |
 |---|---|---|
 | `wind` | wind | `level()` → `'off'|'easy'|'real'` (Wind setting); `waves()` → `'easy'|'real'` (Waves setting); `roll(rand)` new conditions for a flight; `override({ speedKt, fromDeg, gustKt })` and `clearOverride()` for missions (ignored when level is off); `report()` → `{ speedKt, fromDeg, gustKt, calm }`; `forecast()` → what the pilot was told; `sampleAt(pos, out)`; `addWindsock({ x, z, y })` → `{ object, position, remove() }` a windsock on a pontoon (no `y`) or on a post on the ground; `windsocks()`. Details: ARCHITECTURE 4.12 |
-| `atmosphere` | atmosphere | `time()` hours 0–24; `setTime(h)`; `setRate(gameHoursPerRealHour)`; `weather()`; `setWeather('clear'|'haze'|'overcast'|'fog')`; `daylight()` 0..1; `minutesToDark()`; `override({ time, weather, rate })`, `clearOverride()` |
+| `atmosphere` | atmosphere | `time()` hours 0–24; `setTime(h)`; `rate()`, `setRate(gameHoursPerRealHour)`; `weather()`; `setWeather('clear'|'haze'|'overcast'|'fog', { seconds })` blends, never pops; `weatherChanging()`; `daylight()` 0..1; `phase()` → `'night'|'dawn'|'morning'|'day'|'golden'|'dusk'`; `minutesToDark()` real minutes of flying; `visibility()` metres at the aircraft's height; `override({ time, weather, rate })` for missions, `clearOverride()` (also at the end of the task), `overridden()`; emits `time:changed`, `weather:changed`. Settings Time of day, Day length, Weather. Details: ARCHITECTURE 4.19 |
 | `aircraft` | aircraft | `level()` → `'off'|'real'` (Fuel & weight setting); `load({ kg, label, fixed })`, `unload(part)` → what came off; `payload()`; `fuel()` → `{ kg, capacityKg, enduranceMin, ... }`; `refuel(kg)` → kg added; `setFuel(kg)`; `failEngine({ reason })`, `restoreEngine()`, `engine()`; `takeoffRun()` → metres estimate for current weight, flaps and wind; `takeoffOutlook()` adds the water ahead; `setCrew(kg)`; `fit(spec)` another airframe (masses, limits, power, lift and drag scales) until the next reset, `defaultFit()`. Details: ARCHITECTURE 4.13 |
 | `flightlog` | flightlog | `entries(limit)`; `totals()`; `lastLanding()` → grade info; `record({ type, title, detail, time, data })` for other features' entries. Listens to core events, grades every landing, emits `landing:graded`. Details: ARCHITECTURE 4.14 |
 | `wildlife` | wildlife | `enabled()`; `vessels()`, `whales()`, `birds()` → positions and kinds; `nearest(kind, pos)`; `counts()`; `spawn(kind, options)` to place one by hand (tests, screenshots, missions), `remove(id)`, `clearSpawned()`. Details: ARCHITECTURE 4.16 |
@@ -315,7 +319,7 @@ Rules for a piece:
 | 3 | Aircraft systems and logbook: Fuel & weight Off / Real, cargo, engine failure, take-off read-out, landing grades, logbook | weight and fuel matter; every landing graded | on main |
 | 4 | Rendering groundwork: sun, sky, fog and sea surface adjustable at run time | nothing visible yet (the water already follows Waves Real: ripples, whitecaps, calm lee) | on main |
 | 5 | Wind on the water: streaks, whitecaps, calm lee, glassy water | read the wind from the water | |
-| 6 | Weather and time of day: moving sun, dusk, fog banks, overcast | atmosphere and a clock | |
+| 6 | Weather and time of day: moving sun, dusk, moonlit night, haze, overcast, fog banks; settings Time of day, Day length, Weather | atmosphere and a clock | done, awaiting merge |
 | 7 | Missions: scenic flight, search and rescue, dead stick, short lake | four new missions | on main |
 | 8 | Living world: boats, ferries, whales, birds; Traffic & wildlife On / Off | a world that is not empty | on main |
 | W | Work mode (1.2): cabins with names and discovery; boards, jobs, pay slip, automatic fuel, repair and tow; the hangar with five upgrades and the Otter. Build list and what is planned next: 1.2 | pick a job, fly it, get paid, buy upgrades and a bigger aircraft | done on the work branch (WA to WD of 1.2) |
