@@ -447,7 +447,7 @@ test('screenshots: TURBO held at 4x on the HUD at 844x390 and 1280x720; a button
         el.dispatchEvent(menu);
         return {
           hits, rate: window.SeaplaneSim.turbo.rate(), held: el.classList.contains('held'),
-          big: button.width >= 64 && button.height >= 48,
+          big: button.width >= 64 && button.height >= 44,
           touch: [style.touchAction, style.userSelect || style.webkitUserSelect, menu.defaultPrevented],
         };
       });

@@ -123,7 +123,8 @@ export function createRescueTask(sim) {
 
   function showObjective(ctx) {
     const plane = ctx.plane;
-    if (!plane.onWater) run.tookOff = true;
+    // a take-off the core announced, not a float clear of the water for a moment: a task can start in a swell's trough
+    if (plane.flying) run.tookOff = true;
     if (!run.spotted && !run.tookOff) {
       run.objective.show(TITLE + ' · the tip', describeTip(run.tip) + ' Take off and search.', null);
       return;

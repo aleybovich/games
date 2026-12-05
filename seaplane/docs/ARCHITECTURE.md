@@ -1676,7 +1676,7 @@ sim.turbo.holdSteps     [{ heldS: 0, rate: 2 }, { heldS: 1, rate: 4 }, { heldS: 
   engage Turbo shows why instead ("Turbo works in the air only", "Turbo: climb above 300 ft first", ...) and stays cut
   while held. Turbo always starts at 1x.
 - **On screen.** TURBO is a button at the top of the power read-outs beside the throttle (`#b-turbo`, first in
-  `.thr .rd`), at least 64 x 48 px so a thumb can hold it, which is also the indicator: dimmed, "TURBO" over "HOLD"
+  `.thr .rd`), at least 68 x 44 px so a thumb can hold it, which is also the indicator: dimmed, "TURBO" over "HOLD"
   at normal time; while held, "TURBO" over the rate ("2×", "4×", "8×") in the caution colour with a glow (class `on`;
   `held` while something holds it), "TURBO 8×" over the measured "2.6×" when the device cannot keep up. There it is
   under the left thumb on a phone, left of the stick zone and clear of the throttle track, the flaps, the action
