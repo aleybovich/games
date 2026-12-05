@@ -100,6 +100,9 @@ function crash(reason){if(st.crashed)return;st.crashed=true;st.crashReason=reaso
 // All-up mass (kg) and thrust multiplier for this step, from the values features may change (sim.aircraft).
 function aircraftMassKg(){return SeaplaneApi.aircraftTotalMassKg(SIM.aircraft);}
 function engineThrustScale(){return SeaplaneApi.aircraftThrustScale(SIM.aircraft);}
+// Lift and parasite-drag multipliers of the airframe (sim.aircraft.liftScale, dragScale): exactly 1 for the default aircraft.
+function wingLiftScale(){return SeaplaneApi.aircraftLiftScale(SIM.aircraft);}
+function airframeDragScale(){return SeaplaneApi.aircraftDragScale(SIM.aircraft);}
 
 // Air velocity at the aircraft, from the sampler in sim.env.wind. A sampler that throws
 // or returns nonsense counts as still air (and is reported once), so it cannot wreck the flight.
@@ -209,8 +212,9 @@ function physicsStep(dt){
   let CL=CLlin;const stalled=a>aS;
   if(stalled)CL=Math.max(CLmax-(a-aS)*3.4,0.85*Math.sin(2*a));
   else if(a<-12*D2R)CL=Math.min(-0.6,0.85*Math.sin(2*a));
+  CL*=wingLiftScale();
   st.stall=a>aS-2.5*D2R;
-  const CD=PHY.CD0+PHY.K*CL*CL+fp*0.022+(stalled?0.9*Math.sin(a)**2:0);
+  const CD=PHY.CD0*airframeDragScale()+PHY.K*CL*CL+fp*0.022+(stalled?0.9*Math.sin(a)**2:0);
   F.set(0,-mass*9.81,0);T.set(0,0,0);
   if(V>0.5){
     _v.copy(_va).divideScalar(V);

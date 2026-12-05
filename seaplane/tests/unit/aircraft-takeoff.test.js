@@ -102,3 +102,15 @@ test('the outlook rescans only after moving or turning', () => {
   assert.equal(outlook.update(facts), first, 'the same object every time');
   assert.ok(first.runM > firstRunM, 'the run follows the weight at once');
 });
+
+test('a fit: more lift flies slower and shortens the run; power above the rated one counts in part', () => {
+  close(stillAirRunM(2220, 1, 1, 1), stillAirRunM(2220, 1, 1), 0, 'liftScale 1 is the standard wing');
+  close(stillAirRunM(2220, 1, 1, 1.15), stillAirRunM(2220, 1, 1) / 1.15, 1e-9, 'run');
+  close(liftoffAirspeedMs(2220, 1, 1.15), liftoffAirspeedMs(2220, 1) / Math.sqrt(1.15), 1e-9, 'lift-off speed');
+  assert.equal(liftoffAirspeedMs(2220, 1, 0), liftoffAirspeedMs(2220, 1), 'a bad scale reads as 1');
+  // measured with tools/measure-fit.mjs: 480 m at 2220 kg; 407 m with 12 % more power; 396 m with 15 % more lift
+  const base = estimateTakeoffRunM({ massKg: 2220, flapNotch: 1, headwindMs: 0, powerScale: 1 });
+  close(estimateTakeoffRunM({ massKg: 2220, flapNotch: 1, headwindMs: 0, powerScale: 1.12 }) / base, 407 / 480, 0.08, 'propeller');
+  close(estimateTakeoffRunM({ massKg: 2220, flapNotch: 1, headwindMs: 0, powerScale: 1, liftScale: 1.15 }) / base, 396 / 480, 0.08, 'STOL');
+  close(estimateTakeoffRunM({ massKg: 3060, flapNotch: 1, headwindMs: 0, powerScale: 1.36, liftScale: 1.1 }), 639, 50, 'a loaded Otter');
+});
