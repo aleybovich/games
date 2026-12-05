@@ -326,6 +326,7 @@ Rules for a piece:
 | 15 | Elevator trim, Auto / Manual | fly any speed hands-off | on main |
 | 16 | Smooth frames: no hitches when turning, adaptive resolution | steady frame rate on phones | on main |
 | 17 | Crash debrief, full: facts vs targets, timeline, how to do it next time | learn from every crash | on main |
+| 18 | Sharp on phones: a frame budget that sheds details (sky map rate, reflection, wake foam, bloom) before it lowers the resolution, with a crisp floor; Resolution Sharp / Adaptive; the canvas fills the screen in portrait; no foam streaks | a sharp picture on High on a phone, a steady frame rate | done, awaiting merge |
 | 11 | Final review: correctness, code quality, play-through on phone and desktop sizes | | |
 
 Row W replaces the former piece 9 (Career) and the earlier W1 to W18 phases, which were dropped for the
