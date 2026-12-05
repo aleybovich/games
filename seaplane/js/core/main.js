@@ -70,10 +70,21 @@ function flyFrameFixed(steps){
   SIM.emit('frame',dt);
 }
 
-// Advances the simulation by one real frame, whatever the mode.
+// Advances the simulation by one real frame, whatever the mode. With Turbo (turbo.js) a flying real frame runs
+// several simulation frames in a row, each exactly an ordinary one of dt, as long as the CPU budget allows; the
+// auto-off rules, checked on each one's `frame` event, can stop it after any of them.
 function updateSim(dt){
   // after a rewind the flight waits a moment, counting down: nothing moves and features get frame(0)
   if(mode==='fly'&&holdAfterRewind(dt)){SIM.emit('frame',0);return;}
+  if(mode!=='fly'){simFrame(dt);return;}
+  const t0=performance.now();
+  let n=0;
+  do{simFrame(dt);n++;}while(mode==='fly'&&turboFramesWanted(n,performance.now()-t0,dt));
+  turboFramesRan(n,dt);
+}
+
+// One simulation frame of dt, whatever the mode.
+function simFrame(dt){
   if(mode==='fly'){
     flyFrame(dt);
   } else {

@@ -1,0 +1,10 @@
+/* Turbo (js/core/turbo.js): a small button at the top of the power read-outs, beside the throttle, which is also the
+   indicator. Two short lines, TURBO over the rate; lit in the caution colour while time runs faster. When the device
+   cannot keep up, the rate chosen moves into the label and the rate measured shows below it ("TURBO 8×" over "2.6×").
+   It stays left of the stick zone and clear of the throttle track, the flaps and the action button. */
+.thr .rd .btn.turbo{align-self:flex-start;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;margin-bottom:8px;padding:4px 9px 3px;min-width:56px;touch-action:manipulation;text-shadow:none}
+.btn.turbo .lbl{font:600 9px/1 var(--f-num);letter-spacing:.14em;color:var(--ink-dim);white-space:nowrap}
+.btn.turbo .val{font:700 17px/1 var(--f-num);letter-spacing:.02em;font-variant-numeric:tabular-nums;color:var(--ink)}
+.btn.turbo:active{background:rgba(255,178,62,.22)}
+.btn.turbo.on{border-color:var(--caution);background:rgba(255,178,62,.16);box-shadow:0 0 10px rgba(255,178,62,.35)}
+.btn.turbo.on .lbl,.btn.turbo.on .val{color:var(--caution)}
