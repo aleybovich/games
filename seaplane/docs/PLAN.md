@@ -174,6 +174,9 @@ buttons and keys). It goes back to take-off trim at every task start; a rewind r
 - **Ring feedback** in the ridge run: a quick translucent green ✓ and a chime through a ring, a red ✗ and a low buzz
   for a ring missed or skipped (`sim.ui.flash`, for any mission to use).
 
+Status: done, awaiting merge. Merged with the current feature branch (map, weather, wind on the water); the full suite
+passes on the merge (569 unit, 292 browser), golden run unchanged, phone screenshots looked at.
+
 ## 2. Engineering rules
 
 These apply to all new code and to any existing code we touch.
