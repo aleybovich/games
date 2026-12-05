@@ -47,7 +47,9 @@ const mapView={
     return q;
   },
   // is the projected point on the map, at least margin canvas pixels from its edge?
-  inside(q,margin){const m=margin||0;return q[0]>m&&q[0]<this.size-m&&q[1]>m&&q[1]<this.size-m;}
+  inside(q,margin){const m=margin||0;return q[0]>m&&q[0]<this.size-m&&q[1]>m&&q[1]<this.size-m;},
+  // font size in canvas pixels for map text that is px CSS pixels at Small (follows the Text size setting)
+  fontPx(px){return SIM.ui.textPx(px)*this.unit;}
 };
 // Shoreline cabins of the loaded chunks: a small square on the cabin and a tick along its dock.
 const MAP_CABIN_HALF_PX=2.5; // half the side of the square, in CSS pixels
@@ -88,7 +90,7 @@ function drawMap(){
   const inside=(q,m)=>q[0]>m&&q[0]<W-m&&q[1]>m&&q[1]<W-m;
   // range ring at half the map radius
   g.strokeStyle='rgba(238,244,246,0.30)';g.lineWidth=u;g.setLineDash([3*u,4*u]);g.beginPath();g.arc(W/2,W/2,W/4,0,6.2832);g.stroke();g.setLineDash([]);
-  const rl=R/2>=1000?(R/2000)+' km':(R/2)+' m';g.font=`600 ${10*u}px "Barlow Condensed","Arial Narrow",sans-serif`;g.textAlign='left';g.textBaseline='middle';
+  const rl=R/2>=1000?(R/2000)+' km':(R/2)+' m';g.font=`600 ${SIM.ui.textPx(10)*u}px "Barlow Condensed","Arial Narrow",sans-serif`;g.textAlign='left';g.textBaseline='middle';
   g.fillStyle='rgba(238,244,246,0.62)';g.fillText(rl,W/2+W/4*0.72+3*u,W/2+W/4*0.72+5*u);
   drawMapCabins(g,P,inside,u);
   // home water
@@ -113,7 +115,7 @@ function drawMap(){
   // compass rose on the rim
   g.textAlign='center';g.textBaseline='middle';const rr=W/2-9*u;
   [['N',0],['E',90],['S',180],['W',270]].forEach(([t,a])=>{const an=a*D2R-hd,x=W/2+Math.sin(an)*rr,y=W/2-Math.cos(an)*rr;const n=t==='N';
-    g.font=`700 ${(n?12:10)*u}px "Barlow Condensed","Arial Narrow",sans-serif`;g.lineWidth=3*u;g.strokeStyle='rgba(8,14,18,0.7)';g.strokeText(t,x,y);g.fillStyle=n?'#ffb23e':'rgba(238,244,246,0.8)';g.fillText(t,x,y);});
+    g.font=`700 ${SIM.ui.textPx(n?12:10)*u}px "Barlow Condensed","Arial Narrow",sans-serif`;g.lineWidth=3*u;g.strokeStyle='rgba(8,14,18,0.7)';g.strokeText(t,x,y);g.fillStyle=n?'#ffb23e':'rgba(238,244,246,0.8)';g.fillText(t,x,y);});
   // own aircraft
   g.save();g.translate(W/2,W/2);g.scale(u,u);g.fillStyle='#fff';g.strokeStyle='rgba(8,14,18,0.9)';g.lineWidth=1.4;g.lineJoin='round';
   g.beginPath();g.moveTo(0,-9);g.lineTo(1.7,-3.4);g.lineTo(9,-1.2);g.lineTo(9,1.2);g.lineTo(1.7,1.4);g.lineTo(1.2,6);g.lineTo(4,7.4);g.lineTo(4,8.8);g.lineTo(0,8.2);g.lineTo(-4,8.8);g.lineTo(-4,7.4);g.lineTo(-1.2,6);g.lineTo(-1.7,1.4);g.lineTo(-9,1.2);g.lineTo(-9,-1.2);g.lineTo(-1.7,-3.4);g.closePath();g.stroke();g.fill();g.restore();

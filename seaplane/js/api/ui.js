@@ -4,6 +4,7 @@
 (function () {
   const api = window.SeaplaneApi;
   const sim = window.SeaplaneSim;
+  const TEXT_SIZE_STORE_KEY = 'set.textSize';
   const byId = function (id) {
     return document.getElementById(id);
   };
@@ -13,6 +14,10 @@
     sim.emit('menu:tab', { id: id });
   });
   const settings = api.createSettingsUi(byId('settings'), sim.store);
+  // the Text size setting's row is added by the core (js/core/menu.js, after Sound); the saved size is put on
+  // <html> already here, before anything is drawn
+  const textSize = api.createTextSize(document.documentElement);
+  textSize.set(sim.store.get(TEXT_SIZE_STORE_KEY, 'small'));
   const hud = api.createHudUi({
     slots: {
       left: byId('slot-left'),
@@ -80,5 +85,10 @@
     action: hud.action,
     pressAction: hud.pressAction,
     resultNote: resultNotes.set,
+    // Text size: 'small' | 'medium'. textPx(n) is the size of text that is n CSS px at Small (for canvas text)
+    textSize: textSize.get,
+    setTextSize: textSize.set,
+    textPx: textSize.px,
+    textSizeStoreKey: TEXT_SIZE_STORE_KEY,
   };
 })();

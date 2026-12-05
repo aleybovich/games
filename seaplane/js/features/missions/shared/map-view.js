@@ -1,5 +1,5 @@
 // Drawing helpers for the missions' nav-map layers (sim.map.addLayer, docs/ARCHITECTURE.md 4.9).
-// Canvas 2D only. Sizes are CSS pixels, multiplied by view.unit.
+// Canvas 2D only. Sizes are CSS pixels, multiplied by view.unit (font sizes through view.fontPx, the Text size setting).
 
 const FONT = '"Barlow Condensed","Arial Narrow",sans-serif';
 const OUTLINE = 'rgba(8,14,18,0.85)';
@@ -21,7 +21,7 @@ export function projectOnMap(view, x, z, marginPx) {
 /** A small text label to the right of a point. */
 export function drawLabel(g, view, point, text, color) {
   const unit = view.unit;
-  g.font = `700 ${LABEL_SIZE_PX * unit}px ${FONT}`;
+  g.font = `700 ${view.fontPx(LABEL_SIZE_PX)}px ${FONT}`;
   g.textAlign = 'left';
   g.textBaseline = 'middle';
   g.lineWidth = LABEL_OUTLINE_PX * unit;

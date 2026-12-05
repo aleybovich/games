@@ -326,6 +326,7 @@ Rules for a piece:
 | 15 | Elevator trim, Auto / Manual | fly any speed hands-off | on main |
 | 16 | Smooth frames: no hitches when turning, adaptive resolution | steady frame rate on phones | on main |
 | 17 | Crash debrief, full: facts vs targets, timeline, how to do it next time | learn from every crash | on main |
+| 18 | Readability: a Text size setting (Small / Medium: +2 px on all UI text, map labels too) | text that reads on a phone | done, awaiting merge |
 | 11 | Final review: correctness, code quality, play-through on phone and desktop sizes | | |
 
 Row W replaces the former piece 9 (Career) and the earlier W1 to W18 phases, which were dropped for the

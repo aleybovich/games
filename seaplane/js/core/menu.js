@@ -25,6 +25,11 @@ SIM.ui.addSetting({id:'graphics',label:'Graphics',storeKey:'q',default:settings.
 SIM.ui.addSetting({id:'sound',label:'Sound',storeKey:'snd',default:settings.sound,
   options:[{value:true,label:'On'},{value:false,label:'Off'}],
   onChange:v=>{settings.sound=v;sfx.setOn(v);}});
+// Text size: Small is the original look, Medium adds 2 px to all UI text (js/api/text-size.js, ARCHITECTURE 4.8).
+// sim.ui put the saved size on the page before the core loaded; this is its row in Settings.
+SIM.ui.addSetting({id:'textSize',label:'Text size',storeKey:SIM.ui.textSizeStoreKey,default:'small',
+  options:[{value:'small',label:'Small'},{value:'medium',label:'Medium'}],
+  onChange:v=>{SIM.ui.setTextSize(v);SIM.emit('ui:text-size',{size:SIM.ui.textSize()});}});
 
 function openMenu(paused){mode='menu';$('menu').hidden=false;$('hud').hidden=true;$('b-resume').hidden=!running;updateStartButton();renderMissions();renderHelp();
   SIM.emit('menu:open',{paused:running});}

@@ -68,7 +68,7 @@
   <div class="stickzone" id="stickzone" hidden><div class="stick" id="stick" hidden><i id="stickknob"></i></div></div>
   <div class="thr">
     <div class="track" id="thr" role="slider" aria-label="Throttle" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0"><div class="fill" id="thrfill"></div><div class="ghost" id="thrghost" hidden></div><div class="knob" id="thrknob"></div></div>
-    <div class="rd"><span class="lbl">PWR</span><span class="v" id="h-thr">0%</span><span class="lbl" style="margin-top:6px">RPM</span><span class="v" id="h-rpm" style="font-size:18px;color:var(--ink)">700</span>
+    <div class="rd"><span class="lbl">PWR</span><span class="v" id="h-thr">0%</span><span class="lbl" style="margin-top:6px">RPM</span><span class="v" id="h-rpm" style="font-size:calc(18px + var(--tx));color:var(--ink)">700</span>
       <div class="trim" id="trim"><span class="lbl">TRIM <i id="trim-mode"></i></span>
         <div class="trim-ind"><div class="trim-bar" aria-hidden="true"><i id="trim-mark"></i></div><span class="trim-v" id="h-trim">T/O</span></div>
         <div class="trim-btns"><button class="btn" id="b-trim-up" aria-label="Trim nose up" title="Trim nose up ( ] )">▲</button><button class="btn" id="b-trim-dn" aria-label="Trim nose down" title="Trim nose down ( [ )">▼</button></div></div></div>
@@ -128,6 +128,7 @@
 <script src="js/api/create-sim.js"></script>
 <script src="js/api/menu.js"></script>
 <script src="js/api/settings.js"></script>
+<script src="js/api/text-size.js"></script>
 <script src="js/api/hud.js"></script>
 <script src="js/api/ui.js"></script>
 <script src="js/core/util.js"></script>

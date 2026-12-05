@@ -6,9 +6,14 @@
 .ac-panel{display:flex;gap:4px;align-items:stretch;max-width:196px}
 .ac-panel .inst.sm{min-width:0;padding:3px 6px 4px}
 .ac-panel .inst .lbl{letter-spacing:.1em;white-space:nowrap}
-.ac-panel .inst.sm .val{font-size:19px;white-space:nowrap}
-.ac-panel .inst .val small{font-size:11px;margin-left:2px}
-.ac-panel .inst.sm .sub{font-size:11px;white-space:nowrap}
+.ac-panel .inst.sm .val{font-size:calc(19px + var(--tx));white-space:nowrap}
+.ac-panel .inst .val small{font-size:calc(11px + var(--tx));margin-left:2px}
+.ac-panel .inst.sm .sub{font-size:calc(11px + var(--tx));white-space:nowrap}
+/* Text size Medium (ARCHITECTURE 4.8): the three boxes stay in one row, tighter, in the 20 px wider left slot */
+html[data-text-size="medium"] .ac-panel{gap:3px;max-width:216px}
+html[data-text-size="medium"] .ac-panel .inst.sm{padding:3px 3px 4px 4px}
+html[data-text-size="medium"] .ac-panel .inst .lbl{letter-spacing:.03em}
+html[data-text-size="medium"] .ac-panel .inst .val small{margin-left:1px}
 
 /* fuel: amber when low, red when nearly or completely dry */
 .ac-low{border-color:var(--caution)}

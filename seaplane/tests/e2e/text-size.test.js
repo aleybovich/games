@@ -1,0 +1,259 @@
+// The Text size setting (ARCHITECTURE 4.8): Small / Medium in Settings, saved, Medium adds 2 px to every UI font
+// size (CSS through --tx on <html>, canvas text through sim.ui.textPx and the map view's fontPx), and at Medium on a
+// phone in landscape the HUD, the work HUD and the pay slip stay clear of each other and of the controls.
+import test, { after, before } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { launchGame } from '../harness/game.mjs';
+
+const ARTIFACTS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'artifacts');
+/** CSS pixels Medium adds to every font size. */
+const MEDIUM_EXTRA_PX = 2;
+/** Longer than the time the aircraft has to sit at a berth before BOARD / UNLOAD (career BERTH_DWELL_S). */
+const SETTLE_S = 2.5;
+
+let game;
+before(async () => {
+  game = await launchGame({ size: 'phone', touch: true, storage: { 'ff.set.fuel': '"real"' } });
+});
+after(() => game && game.close());
+
+/* ---------- page-side helpers ---------- */
+
+/** Computed font sizes (px) of text across the menu and the HUD; hidden elements are measured all the same. */
+function fontSizes() {
+  const selectors = [
+    '.brand', '.tab', '.seg button', '#settings .lab', '.help', '.mis .h', '.mis .p', '.go',
+    '.inst .lbl', '.inst .val', '.inst .sub', '.hdg', '.hdg .brg', '.obj .t', '.obj .s', '.thr .rd .lbl', '.thr .rd .v',
+    '#h-rpm', '.trim-v', '.big b', '.banner .t', '.banner .s', '.toast', '.marker .k', '.btn', '.stats', '.tag',
+  ];
+  const out = {};
+  for (const selector of selectors) {
+    const el = document.querySelector(selector);
+    if (el) out[selector] = parseFloat(getComputedStyle(el).fontSize);
+  }
+  return out;
+}
+
+function clickTextSize(label) {
+  const row = document.querySelector('#settings [data-setting="textSize"]');
+  [...row.querySelectorAll('.seg button')].find(button => button.textContent === label).click();
+}
+
+function textSizeState() {
+  const sim = window.SeaplaneSim;
+  const row = document.querySelector('#settings [data-setting="textSize"]');
+  return {
+    value: sim.ui.getSetting('textSize'),
+    size: sim.ui.textSize(),
+    stored: localStorage.getItem('ff.set.textSize'),
+    attr: document.documentElement.dataset.textSize,
+    step: getComputedStyle(document.documentElement).getPropertyValue('--tx').trim(),
+    label: row.querySelector('.lab').textContent,
+    buttons: [...row.querySelectorAll('.seg button')].map(button => button.textContent + ':' + button.getAttribute('aria-pressed')),
+    order: [...document.querySelectorAll('#settings .setting')].map(r => r.dataset.setting).slice(0, 4),
+    textPx: sim.ui.textPx(10),
+  };
+}
+
+/**
+ * Rectangles of the HUD's parts and of the controls nothing may cover (the stick zone is left out: the top bar,
+ * the banner and the pay slip sit over it by design), and any HUD text that is cut off.
+ */
+function measureHud() {
+  const rect = el => {
+    const r = el.getBoundingClientRect();
+    return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+  };
+  const shown = el => el && !el.hidden && !el.closest('[hidden]') && el.getClientRects().length > 0;
+  const selectors = {
+    instruments: '.tl-row', leftSlot: '#slot-left', heading: '.hdg', topCenter: '#slot-top-center', objective: '#obj',
+    buttons: '.tr', navMap: '#nav', throttle: '#thr', power: '.thr .rd', bottomLeft: '#slot-bottom-left',
+    action: '#b-act', flaps: '#b-flaps', banner: '#banner', slip: '.wk-slip',
+  };
+  const boxes = {};
+  for (const [name, selector] of Object.entries(selectors)) {
+    const el = document.querySelector(selector);
+    if (shown(el)) {
+      const box = rect(el);
+      if (box.width > 0 && box.height > 0) boxes[name] = box;
+    }
+  }
+  // text that spills out of its box (an instrument, chip, button or panel) or off the screen
+  const BOX = '.inst, .chip, .btn, .obj, .hdg, .banner, .wk-slip, .toast';
+  const clipped = [];
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const el = node.parentElement;
+    if (!node.textContent.trim() || !el.closest('#hud, .wk-slip') || el.closest('#nav') || !shown(el)) continue;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const text = range.getBoundingClientRect();
+    if (!text.width) continue;
+    const box = el.closest(BOX);
+    const room = box ? box.getBoundingClientRect() : { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
+    if (text.left < room.left - 0.5 || text.right > room.right + 0.5 || text.top < Math.max(0, room.top) - 0.5 || text.bottom > Math.min(innerHeight, room.bottom) + 0.5) {
+      clipped.push(`"${node.textContent.trim()}" in ${box ? box.className : 'the screen'}`);
+    }
+  }
+  return { boxes, clipped, view: { width: innerWidth, height: innerHeight } };
+}
+
+function overlaps(a, b) {
+  return a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+}
+
+function assertHudClear(layout, label, needed) {
+  for (const name of needed) assert.ok(layout.boxes[name], `${label}: ${name} is on screen for the check`);
+  const names = Object.keys(layout.boxes);
+  for (const name of names) {
+    const box = layout.boxes[name];
+    assert.ok(box.left >= -0.5 && box.top >= -0.5 && box.right <= layout.view.width + 0.5 && box.bottom <= layout.view.height + 0.5,
+      `${label}: ${name} is inside the screen (${JSON.stringify(box)})`);
+    for (const other of names) {
+      if (other <= name) continue;
+      assert.ok(!overlaps(box, layout.boxes[other]), `${label}: ${name} overlaps ${other}`);
+    }
+  }
+  assert.deepEqual(layout.clipped, [], `${label}: no text is cut off`);
+}
+
+/* ---------- the tests ---------- */
+
+test('Text size is a setting after Sound: Small by default, which is the original look', async () => {
+  const state = await game.evaluate(textSizeState);
+  assert.deepEqual(state.order, ['controls', 'graphics', 'sound', 'textSize']);
+  assert.equal(state.label, 'Text size');
+  assert.deepEqual(state.buttons, ['Small:true', 'Medium:false']);
+  assert.equal(state.value, 'small');
+  assert.equal(state.size, 'small');
+  assert.equal(state.attr, 'small');
+  assert.equal(state.step, '0px');
+  assert.equal(state.textPx, 10);
+  const sizes = await game.evaluate(fontSizes);
+  // a few of the original sizes at 844x390 (base.css), unchanged at Small
+  assert.equal(sizes['.inst .lbl'], 11);
+  assert.equal(sizes['.inst .val'], 24);
+  assert.equal(sizes['.hdg'], 22);
+  assert.equal(sizes['.tab'], 14);
+  assert.equal(sizes['#h-rpm'], 18);
+});
+
+let smallSizes;
+test('Medium makes every UI text 2 px larger, the canvas text too, and Small puts it back', async () => {
+  smallSizes = await game.evaluate(fontSizes);
+  assert.ok(Object.keys(smallSizes).length >= 25, Object.keys(smallSizes).join(' '));
+  await game.evaluate(() => {
+    window.textSizeEvents = [];
+    window.SeaplaneSim.on('ui:text-size', payload => window.textSizeEvents.push(payload.size));
+  });
+  await game.evaluate(clickTextSize, 'Medium');
+  const state = await game.evaluate(textSizeState);
+  assert.equal(state.value, 'medium');
+  assert.equal(state.attr, 'medium');
+  assert.equal(state.step, '2px');
+  assert.equal(state.textPx, 12);
+  assert.deepEqual(state.buttons, ['Small:false', 'Medium:true']);
+  assert.deepEqual(await game.evaluate(() => window.textSizeEvents), ['medium']);
+  const medium = await game.evaluate(fontSizes);
+  for (const [selector, px] of Object.entries(smallSizes)) {
+    assert.equal(medium[selector], px + MEDIUM_EXTRA_PX, `${selector}: ${px} -> ${medium[selector]}`);
+  }
+
+  // the nav map: layers get the size of their labels from the view
+  await game.startTask('free', { seed: 1 });
+  const map = await game.evaluate(async () => {
+    const sim = window.SeaplaneSim;
+    let seen = null;
+    const remove = sim.map.addLayer((g, view) => {
+      seen = { unit: view.unit, fontPx: view.fontPx(11) };
+    });
+    await sim.debug.renderFrames(3);
+    remove();
+    return seen;
+  });
+  assert.ok(map, 'the map was drawn');
+  assert.equal(map.fontPx, 13 * map.unit);
+
+  await game.evaluate(() => window.SeaplaneSim.ui.openMenu('settings'));
+  await game.evaluate(clickTextSize, 'Small');
+  assert.deepEqual(await game.evaluate(fontSizes), smallSizes);
+  assert.equal((await game.evaluate(textSizeState)).step, '0px');
+  await game.evaluate(clickTextSize, 'Medium');
+});
+
+test('the setting survives a reload and is on the page before the menu shows', async () => {
+  await game.reload();
+  const state = await game.evaluate(textSizeState);
+  assert.equal(state.value, 'medium');
+  assert.equal(state.stored, '"medium"');
+  assert.equal(state.attr, 'medium');
+  assert.equal(state.step, '2px');
+  const sizes = await game.evaluate(fontSizes);
+  for (const [selector, px] of Object.entries(smallSizes)) assert.equal(sizes[selector], px + MEDIUM_EXTRA_PX, selector);
+  await game.screenshot(path.join(ARTIFACTS, 'text-size-medium-phone-settings.png'), { frames: 1 });
+});
+
+test('at Medium on a phone the HUD stays clear of itself and the controls: a mission with an objective and a target', async () => {
+  // the water bomber: objective panel, a bearing in the heading box, the in-world marker and the action button
+  await game.startTask('fire', { seed: 7 });
+  await game.evaluate(() => window.SeaplaneSim.ui.action('UNLOAD', () => {}, 'test'));
+  await game.advance(1);
+  assertHudClear(await game.evaluate(measureHud), 'fire', ['instruments', 'heading', 'objective', 'buttons', 'navMap', 'throttle', 'power', 'action', 'flaps']);
+  await game.evaluate(() => window.SeaplaneSim.ui.banner('Fuel low', { text: 'Twenty minutes left: head for a dock.', kind: 'warn', seconds: 30 }));
+  assertHudClear(await game.evaluate(measureHud), 'fire with a banner', ['banner']);
+  await game.screenshot(path.join(ARTIFACTS, 'text-size-medium-phone-fire.png'));
+  await game.evaluate(() => {
+    window.SeaplaneSim.ui.banner(null);
+    window.SeaplaneSim.ui.action(null, null, 'test');
+  });
+});
+
+test('at Medium on a phone the work HUD, the aircraft panel and the pay slip stay clear', async () => {
+  await game.evaluate(() => {
+    window.SeaplaneSim.debug.setTaskSeed(7);
+    window.SeaplaneSim.ui.openMenu('career');
+  });
+  await game.evaluate(() => window.SeaplaneSim.ui.selectMenuTab('career'));
+  await game.evaluate(() => document.getElementById('b-go').click());
+  await game.advance(SETTLE_S);
+  assert.equal(await game.evaluate(() => window.SeaplaneSim.ui.pressAction()), true, 'BOARD');
+  await game.page.waitForSelector('.wk-accept', { timeout: 30000 });
+  await game.screenshot(path.join(ARTIFACTS, 'text-size-medium-phone-board.png'), { frames: 1 });
+  await game.evaluate(() => document.querySelector('.wk-accept').click());
+
+  // on the way: objective, distance, the money chip
+  await game.evaluate(() => {
+    const sim = window.SeaplaneSim;
+    const dest = sim.service('career').job().dest;
+    const x = dest.x / 2;
+    const z = dest.z / 2;
+    let ground = 0;
+    for (let i = 0; i <= 20; i++) ground = Math.max(ground, sim.world.heightAt(x + (dest.x - x) * i / 20, z + (dest.z - z) * i / 20));
+    const headingDeg = (Math.atan2(dest.x - x, -(dest.z - z)) * 180 / Math.PI + 360) % 360;
+    sim.debug.reset({ x, z, y: ground + 250, speed: 50, headingDeg });
+    sim.debug.setThrottle(0.6);
+  });
+  await game.advance(1);
+  assertHudClear(await game.evaluate(measureHud), 'work, in flight', ['heading', 'objective', 'bottomLeft', 'leftSlot']);
+  await game.screenshot(path.join(ARTIFACTS, 'text-size-medium-phone-work.png'));
+
+  // at the destination's berth: the aircraft panel shows fuel, load and the take-off read-out, then the pay slip
+  await game.evaluate(async () => {
+    const sim = window.SeaplaneSim;
+    const [cx, cz] = sim.service('career').job().dest.id.split(',').map(Number);
+    const record = await sim.world.cabinInChunk(cx, cz);
+    sim.debug.reset({ x: record.berthX, z: record.berthZ, headingDeg: (record.approachHeadingDeg + 180) % 360 });
+    sim.service('aircraft').setFuel(240);
+  });
+  await game.advance(SETTLE_S);
+  const berth = await game.evaluate(measureHud);
+  assertHudClear(berth, 'work, at the berth', ['action', 'leftSlot']);
+  assert.ok(berth.boxes.leftSlot.bottom < berth.boxes.power.top, 'the aircraft panel stays one row above the power read-out');
+  assert.equal(await game.evaluate(() => window.SeaplaneSim.ui.pressAction()), true, 'UNLOAD');
+  await game.advance(0.1);
+  assertHudClear(await game.evaluate(measureHud), 'the pay slip', ['slip', 'action']);
+  await game.screenshot(path.join(ARTIFACTS, 'text-size-medium-phone-slip.png'));
+  game.assertNoErrors();
+});
