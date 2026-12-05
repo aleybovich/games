@@ -21,7 +21,7 @@ function defaultDockConfig(){
       plankWidthM:0.2,
       plankGapM:0.025,
       plankThicknessM:0.06,
-      tones:[0xa39582,0x8b7c68,0xb0a28d,0x7c6e5c,0x978872,0xa8977d], // weathered, silvering timber
+      tones:[0xa4835f,0x8c6d4f,0xb08f6a,0x7d6046,0x987657,0xa98a66], // weathered timber, warm brown to grey-brown
     },
     stringer:{widthM:0.12,heightM:0.22,insetM:0.2,tone:0x5e5044}, // inset: from the deck edge to the stringer centre
     cap:{heightM:0.18,overhangM:0.12,widthM:0.22,tone:0x564a3f},  // the beam across the top of a pair of piles
@@ -42,7 +42,7 @@ function defaultDockConfig(){
       pileRows:2,          // piles under the head: rows (across the depth) by columns (along the width)
       pileColumns:4,
     },
-    fascia:{heightM:0.3,thicknessM:0.05,tone:0x9a8b76},    // the edge board along the berth face and the ends
+    fascia:{heightM:0.3,thicknessM:0.05,tone:0x8f7458},    // the edge board along the berth face and the ends
     fender:{sizeM:0.14,spacingM:1.8,bottomM:-0.2,tone:0xdcd8cf}, // upright rubbing posts on the berth face, painted white: the face reads from afar
     bollard:{radiusM:0.17,sides:8,aboveDeckM:0.5,capM:0.06,insetM:0.25,tone:0x4f443a,capTone:0x2a2c2e},
     cleat:{lengthM:0.42,widthM:0.09,heightM:0.12,baseM:0.16,offsetM:2.1,insetM:0.22,tone:0x2a2c2e}, // offsetM: either side of the middle

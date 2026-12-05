@@ -61,7 +61,7 @@ const cabinColors={
   wall:lin(0x6e4a2e),
   trim:lin(0xe8e2d4),
   deck:lin(0x7a6248),
-  tread:lin(0x8a7d6b),     // weathered, as the dock's planks
+  tread:lin(0x947658),     // weathered, as the dock's planks
   post:lin(0x5c4330),
 };
 function cabinHaloTexture(){

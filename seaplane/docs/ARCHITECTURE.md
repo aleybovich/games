@@ -55,6 +55,7 @@ seaplane/
   tests/harness/           game.mjs (launch, step, snapshot, screenshot), routes.mjs, three-cache.mjs,
                            golden.mjs, flights.mjs, lookbook.mjs + look-presets.mjs (pictures of sim.env presets),
                            atmosphere-shots.mjs (pictures of every time of day and weather),
+                           dock-shots.mjs (pictures of the docks and of the target marker in view and behind terrain),
                            render-env-suite.mjs (the rendering tests, run once per graphics setting)
   tests/fixtures/golden.json   reference trajectories of two scripted flights (recorded with the piece 14 flight model)
   docs/                    PLAN.md, ARCHITECTURE.md
@@ -591,7 +592,7 @@ trees and boulders that would stand in the cabin, on the dock or in the berth ar
 (`keepsClearOfSite`); no other chunk changes.
 
 **Docks** (`js/core/dock-model.js`, pure, constants in `defaultDockConfig()`; drawn by `js/core/dock-view.js`).
-One look for every dock: a deck of weathered planks (1.8 m wide, 20 cm planks 2.5 cm apart, six tones picked by a
+One look for every dock: a deck of weathered brown planks (1.8 m wide, 20 cm planks 2.5 cm apart, six tones picked by a
 hash so a dock always looks the same) on two stringers, on caps across pairs of piles every 2.6 m. Piles stand
 0.6 m into the ground or the sea bed (drawn no deeper than -3 m) and are dark and wet up to 0.35 m. The deck top is
 the record's `deckY` (1.1 m): the pier from the foot of the steps, then the head, 9.6 m along the shore (a Beaver,
@@ -691,7 +692,7 @@ inside(point, margin) -> boolean    is a projected point on the map, margin pixe
 A layer that throws is logged once and skipped; other layers still draw. Draw anything that belongs to the aircraft
 at `planeX, planeY`, not at `size / 2`.
 
-**The navigation target** (`js/api/map-target.js`, pure). One target is shown at a time: a magenta diamond with a
+**The navigation target** (`js/api/map-target.js`, pure). One target is shown at a time: a yellow diamond with a
 dashed course line from the aircraft, or, when it is off the map, the line runs to an arrow on the map's edge (and
 when even the line misses the map, an arrow on the edge still points to it). Its label, bearing (degrees from the
 aircraft, true) and distance sit in the map's lower-left corner. The HUD shows the same target: bearing and
@@ -713,11 +714,15 @@ shows again once the line clears everything by 1.5 m, so a line grazing a ridge 
 four times a second while a target shows, and at once for a new target (moved more than 25 m) or an aircraft put
 somewhere else (more than 150 m away); nothing is allocated. The same pass works out how high the aircraft would
 have to be, where it is now, to see the target with 20 m to spare.
-- **In view:** the 3D marker is a solid magenta diamond on a pin whose stem ends on the target.
-- **Behind terrain:** the diamond is hollow and dashed, the pin dotted, the marker dimmed; a small mountain stands
-  before the distance in the marker and in the heading box, and under it "clear above 2,400 ft" (the HUD altitude
-  from which it shows; not on the edge arrow). The nav map draws its diamond hollow and puts the mountain after the
-  bearing and distance in its target box.
+- **In view:** the 3D marker is a solid yellow diamond on a pin whose stem ends on the target.
+- **Behind terrain:** the diamond is hollow (dark inside) and dashed, the pin dotted; a small mountain stands before
+  the distance in the marker and in the heading box, and under it "clear above 2,400 ft" (the HUD altitude from
+  which it shows; not on the edge arrow, which is only dimmed). The marker's text keeps full strength on a dark
+  backing. The nav map draws its diamond hollow and puts the mountain after the bearing and distance in its target
+  box.
+- **Colour:** the navigation colour (`--nav` in `css/base.css`, `MAP_TARGET_COLOR` in `js/core/nav-map.js`) is lemon
+  yellow `#fde74c`; it was magenta, which read badly over sky and water. The coach pad, the throttle ghost and the
+  work mode's job card share it.
 - Core globals for tests: `targetHidden()`, `TARGET_SIGHT` (`state.hidden`, `state.excessM`, `clearFt`).
 
 Who sets one: every built-in task with a destination (supply run "<name> dock", ridge run "Ring n", water bomber
@@ -1801,6 +1806,9 @@ renderer or of a sky preset, and to compare the default picture before and after
 `node tests/harness/atmosphere-shots.mjs [--size desktop|phone] [--looks dusk,midday-fog] [--views water,air,high] [--out dir]`
 renders the times of day and the weathers through the `atmosphere` service (1280x720 on High, or a
 844x390 touch phone on Fast) to `tests/artifacts/atmosphere/<size>-<look>-<view>.png`.
+`node tests/harness/dock-shots.mjs [--quality low,high] [--out dir]` renders, on a 844x390 touch phone, the home
+dock, a cabin dock from three distances, the supply-run dock and the target marker in view and behind a ridge to
+`tests/artifacts/docks/<quality>-<shot>.png`.
 
 What exists: API unit tests; boot without errors; every built-in task starts and survives
 20 simulated seconds; scripted take-off; events; **golden trajectories** (two scripted

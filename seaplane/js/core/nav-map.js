@@ -9,7 +9,7 @@ const MAP_TILE_CACHE=[280,64,64,64,64]; // tiles kept per level (a fine tile is 
 const MAP_TILE_PENDING=4;              // tile requests in the worker at once
 const MAP_TILE_EXTENT=1.45;            // tiles are fetched this many radii around the centre (covers the rotated corners)
 const MAP_LEVEL_MAX_PX=600;            // the detail level is chosen as if the canvas were at most this many pixels wide
-const MAP_TARGET_COLOR='#ff5fd2',MAP_TARGET_LINE='rgba(255,95,210,0.8)';
+const MAP_TARGET_COLOR='#fde74c',MAP_TARGET_LINE='rgba(253,231,76,0.8)';
 const MAP_FONT_FAMILY='"Barlow Condensed","Arial Narrow",sans-serif';
 // the zoom saved by earlier versions: an index into these radii
 const MAP_OLD_ZOOMS=[800,1600,3200,6400];
@@ -264,7 +264,7 @@ function drawMapCourse(g,x0,y0,x1,y1,u){
 // Hollow (no fill) while the target is behind terrain (js/core/target-sight.js).
 function drawMapTargetDiamond(g,q,u){
   g.save();g.translate(q[0],q[1]);g.rotate(Math.PI/4);
-  g.fillStyle='rgba(255,95,210,0.35)';g.strokeStyle='rgba(8,14,18,0.8)';g.lineWidth=4*u;g.beginPath();g.rect(-4.5*u,-4.5*u,9*u,9*u);g.stroke();
+  g.fillStyle='rgba(253,231,76,0.35)';g.strokeStyle='rgba(8,14,18,0.8)';g.lineWidth=4*u;g.beginPath();g.rect(-4.5*u,-4.5*u,9*u,9*u);g.stroke();
   g.strokeStyle=MAP_TARGET_COLOR;g.lineWidth=2*u;if(!targetHidden())g.fill();g.stroke();g.restore();
   g.fillStyle=MAP_TARGET_COLOR;g.beginPath();g.arc(q[0],q[1],1.6*u,0,6.2832);g.fill();
 }
@@ -299,7 +299,7 @@ function drawMapTargetInfo(g,t,u){
   g.font=mapFonts(u).info;g.textAlign='left';g.textBaseline='middle';
   g.save();g.beginPath();g.rect(x,y,w-2*u,h);g.clip();
   let ty=y+pad*0.6+lh/2;
-  if(t.label){g.fillStyle='#ffd3f1';g.fillText(t.label,x+pad+3*u,ty);ty+=lh;}
+  if(t.label){g.fillStyle='#fff6c2';g.fillText(t.label,x+pad+3*u,ty);ty+=lh;}
   g.fillStyle='#ffffff';g.fillText(MAP_INFO.line,x+pad+3*u,ty);
   if(hidden)drawMapSightGlyph(g,x+pad+3*u+MAP_INFO.lineW+5*u,ty,u);
   g.restore();

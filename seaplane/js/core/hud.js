@@ -35,7 +35,7 @@ function updateHUD(dt){
     $('c-ins').style.transform=`translate(${coachCmd.roll*30}px,${coachCmd.pitch*30}px)`;
     $('c-you').style.transform=`translate(${userStick.roll*30}px,${userStick.pitch*30}px)`;
     $('c-you').hidden=!!coachCmd.flying;
-    $('c-who').textContent=coachCmd.flying?'Instructor flying':'Match the magenta';
+    $('c-who').textContent=coachCmd.flying?'Instructor flying':'Match the yellow';
     $('thrghost').hidden=false;$('thrghost').style.bottom=`calc(6px + (100% - 12px) * ${clamp(coachCmd.throttle,0,1)})`;
   } else {$('coach').hidden=true;$('thrghost').hidden=true;}
   // target marker & bearing

@@ -13,7 +13,7 @@ registerTask({id:'cargo',title:'Supply run',tag:'Medium',brief:'Carry supplies t
   update(ctx){const p=ctx.plane;if(this.t0==null&&p.airTime>0.5)this.t0=ctx.time;
     const d=distH(p.pos,this.berth);
     if(p.onWater&&d<32&&p.groundSpeed<2.0){ctx.complete('Supplies are on the dock at '+this.name+'.',[['Flight time',fmtTime(ctx.time-(this.t0||0))],['Touchdown',p.lastTouch?fpm(p.lastTouch.vs)+' fpm':'—']]);return;}
-    let msg;if(p.onWater&&p.airTime===0&&this.t0==null)msg='Take off and head for the magenta marker.';
+    let msg;if(p.onWater&&p.airTime===0&&this.t0==null)msg='Take off and head for the yellow marker.';
     else if(!p.onWater)msg=d>1500?'Fly to '+this.name+'.':'Line up over open water and land in the inlet.';
     else msg=d<120?'Taxi slowly alongside the dock and stop.':'Taxi to the dock.';
     ctx.objective('Supply run · '+this.name,msg,null);ctx.target(this.berth,this.name+' dock');}});

@@ -8,7 +8,7 @@ registerTask({id:'first',title:'First solo',tag:'Tutorial',brief:'Take off, clim
     ['Take off','Let her accelerate onto the step. Ease back at about 55 kt.',()=>p.airTime>3],
     ['Climb','Climb to 500 ft. Flaps up once you pass 300 ft.',()=>p.altFt>500],
     ['Head out','Fly at least 1.5 km from the start buoy.',()=>distH(p.pos,this.home)>1500],
-    ['Turn back','Turn toward the magenta marker and start down. Throttle back to about 40%.',()=>distH(p.pos,this.home)<1300],
+    ['Turn back','Turn toward the yellow marker and start down. Throttle back to about 40%.',()=>distH(p.pos,this.home)<1300],
     ['Land','Flaps 30, 60 kt, nose slightly up. Touch down gently near the buoy.',()=>p.onWater&&p.waterTime>2],
     ['Stop','Throttle to idle and come to a stop.',()=>p.onWater&&p.groundSpeed<2&&distH(p.pos,this.home)<900]];
     while(this.s<steps.length&&steps[this.s][2]()){this.s++;ctx.toast('✓ '+(steps[this.s-1][0]));}
