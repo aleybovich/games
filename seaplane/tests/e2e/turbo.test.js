@@ -1,6 +1,8 @@
 // Turbo, the time fast-forward (ARCHITECTURE 4.21): more simulation frames per drawn frame, each an ordinary one,
 // so the flight is bit-identical to flying the same frames at 1x; the clock and the rest of the world speed up
-// with it; every auto-off rule; the CPU budget and the measured rate; the button, the key and the setting.
+// with it; every auto-off rule; the CPU budget and the measured rate; holding the button or the key (time is fast
+// only while held, ramping up 2x, 4x, 8x; letting go, losing the pointer or the page, or an auto-off rule ends it);
+// the setting.
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -123,8 +125,11 @@ test('Turbo is refused on the water and low down, with a note', async () => {
     const sim = window.SeaplaneSim;
     new Function('return ' + cruiseSrc)()({ y: 60 });
     sim.debug.frame(1 / 60);
-    document.getElementById('b-turbo').click();
-    return { rate: sim.turbo.rate(), toast: document.getElementById('toast').textContent };
+    sim.turbo.press();
+    for (let i = 0; i < 90; i++) sim.debug.frame(1 / 60); // held on: it still does not engage
+    const out = { rate: sim.turbo.rate(), toast: document.getElementById('toast').textContent };
+    sim.turbo.release();
+    return out;
   }, [cruise.toString()]);
   assert.deepEqual(low, { rate: 1, toast: 'Turbo: climb above 300 ft first' });
   await restoreTrim();
@@ -254,33 +259,150 @@ test('the CPU budget: a frame that cannot fit the extra frames runs fewer, and t
   game.assertNoErrors();
 });
 
-test('the button, the T key and the setting', async () => {
-  await startFree();
-  const cycle = await game.evaluate(([cruiseSrc]) => {
-    const sim = window.SeaplaneSim;
-    new Function('return ' + cruiseSrc)()({ y: 1500 });
-    sim.debug.frame(1 / 60);
-    const rates = [];
-    for (let i = 0; i < 4; i++) {
-      document.getElementById('b-turbo').click();
-      rates.push(sim.turbo.rate());
-    }
-    return rates;
-  }, [cruise.toString()]);
-  assert.deepEqual(cycle, [2, 4, 8, 1]);
-  await game.page.keyboard.press('t');
-  assert.equal(await game.evaluate(() => window.SeaplaneSim.turbo.rate()), 2);
-  const shown = await game.evaluate(() => {
-    const button = document.getElementById('b-turbo');
-    return { on: button.classList.contains('on'), pressed: button.getAttribute('aria-pressed'), value: document.getElementById('h-turbo').textContent };
-  });
-  assert.deepEqual(shown, { on: true, pressed: 'true', value: '2×' });
+/** Page side: what the TURBO button shows. */
+function turboShown() {
+  const button = document.getElementById('b-turbo');
+  return {
+    rate: window.SeaplaneSim.turbo.rate(), on: button.classList.contains('on'), held: button.classList.contains('held'),
+    pressed: button.getAttribute('aria-pressed'), value: document.getElementById('h-turbo').textContent,
+  };
+}
 
+/** Starts cruising high, with nothing ahead to stop Turbo. */
+async function cruiseHigh() {
+  await startFree();
+  await game.evaluate(([cruiseSrc]) => {
+    new Function('return ' + cruiseSrc)()({ y: 1500 });
+    window.SeaplaneSim.debug.frame(1 / 60);
+  }, [cruise.toString()]);
+}
+
+async function installShown() {
+  await game.evaluate(src => { window.turboShownNow = new Function('return ' + src)(); }, turboShown.toString());
+}
+
+test('holding the button: 2x at once, 4x after a second, 8x after 2.5 s, back to 1x when let go', async () => {
+  await cruiseHigh();
+  await installShown();
+  const box = await game.page.locator('#b-turbo').boundingBox();
+  await game.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await game.page.mouse.down();
+  const pressed = await game.evaluate(() => window.turboShownNow());
+  assert.deepEqual(pressed, { rate: 2, on: true, held: true, pressed: 'true', value: '2×' });
+  const ramp = await game.evaluate(() => {
+    const seen = [];
+    for (let i = 0; i < 180; i++) {
+      window.SeaplaneSim.debug.frame(1 / 60);
+      const rate = window.SeaplaneSim.turbo.rate();
+      if (rate !== (seen.length ? seen[seen.length - 1][1] : 2)) seen.push([i + 1, rate]);
+    }
+    return seen;
+  });
+  // the hold timer counts real frames from the press: 60 frames = 1 s, 150 frames = 2.5 s
+  assert.deepEqual(ramp, [[60, 4], [150, 8]], 'the steps of the config, on real time');
+  await game.evaluate(() => window.SeaplaneSim.debug.renderFrames(1));
+  assert.equal(await game.evaluate(() => document.getElementById('h-turbo').textContent), '8×');
+  await game.page.mouse.up();
+  const released = await game.evaluate(() => window.turboShownNow());
+  assert.deepEqual(released, { rate: 1, on: false, held: false, pressed: 'false', value: 'HOLD' }, 'let go: 1x at once');
+  // no more taps to cycle: a click does nothing on its own
+  const click = await game.evaluate(() => {
+    document.getElementById('b-turbo').click();
+    for (let i = 0; i < 30; i++) window.SeaplaneSim.debug.frame(1 / 60);
+    return window.SeaplaneSim.turbo.rate();
+  });
+  assert.equal(click, 1, 'a click is not a hold');
+  await restoreTrim();
+  game.assertNoErrors();
+});
+
+test('holding T: the same ramp, and 1x on keyup', async () => {
+  await cruiseHigh();
+  await installShown();
+  await game.page.keyboard.down('t');
+  assert.equal(await game.evaluate(() => window.SeaplaneSim.turbo.rate()), 2);
+  await game.page.keyboard.down('t'); // auto-repeat changes nothing
+  const held = await game.evaluate(() => { for (let i = 0; i < 61; i++) window.SeaplaneSim.debug.frame(1 / 60); return window.SeaplaneSim.turbo.rate(); });
+  assert.equal(held, 4);
+  await game.page.keyboard.up('t');
+  assert.equal(await game.evaluate(() => window.SeaplaneSim.turbo.rate()), 1);
+  await restoreTrim();
+  game.assertNoErrors();
+});
+
+test('an auto-off rule cuts a hold: holding on does not bring it back, letting go and pressing again does', async () => {
+  await cruiseHigh();
+  await game.page.keyboard.down('t');
+  const cut = await game.evaluate(() => {
+    const sim = window.SeaplaneSim;
+    for (let i = 0; i < 70; i++) sim.debug.frame(1 / 60);
+    const before = sim.turbo.rate();
+    sim.ui.banner('Smoke sighted', { seconds: 1 });
+    sim.debug.frame(1 / 60);
+    const toast = document.getElementById('toast').textContent;
+    for (let i = 0; i < 200; i++) sim.debug.frame(1 / 60);
+    return { before, toast, held: sim.turbo.held(), after: sim.turbo.rate() };
+  });
+  assert.deepEqual(cut, { before: 4, toast: 'Turbo off: new message', held: true, after: 1 });
+  await game.page.keyboard.up('t');
+  await game.page.keyboard.down('t');
+  assert.equal(await game.evaluate(() => window.SeaplaneSim.turbo.rate()), 2, 'pressed again: on again');
+  await game.page.keyboard.up('t');
+  await restoreTrim();
+  game.assertNoErrors();
+});
+
+test('losing the pointer, the window or the page, or opening the menu, lets go', async () => {
+  await cruiseHigh();
+  const out = await game.evaluate(() => {
+    const sim = window.SeaplaneSim;
+    const button = document.getElementById('b-turbo');
+    const pointer = (type, id) => button.dispatchEvent(new PointerEvent(type, { pointerId: id, button: 0, isPrimary: true, bubbles: true, cancelable: true }));
+    const hold = (start, end) => {
+      start();
+      for (let i = 0; i < 70; i++) sim.debug.frame(1 / 60);
+      const during = sim.turbo.rate();
+      end();
+      const result = [during, sim.turbo.rate(), sim.turbo.held()];
+      sim.turbo.release();
+      return result;
+    };
+    const hiddenOnce = () => {
+      Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      delete document.hidden;
+    };
+    return {
+      up: hold(() => pointer('pointerdown', 7), () => pointer('pointerup', 7)),
+      otherFinger: hold(() => pointer('pointerdown', 7), () => { pointer('pointerup', 8); }),
+      cancel: hold(() => pointer('pointerdown', 7), () => pointer('pointercancel', 7)),
+      lost: hold(() => pointer('pointerdown', 7), () => pointer('lostpointercapture', 7)),
+      blur: hold(() => sim.turbo.press(), () => window.dispatchEvent(new Event('blur'))),
+      hidden: hold(() => sim.turbo.press(), hiddenOnce),
+      menu: hold(() => sim.turbo.press(), () => { sim.ui.openMenu(); sim.ui.closeMenu(); }),
+    };
+  });
+  assert.deepEqual(out.up, [4, 1, false]);
+  assert.deepEqual(out.otherFinger, [4, 4, true], 'another finger lifting is not this one');
+  assert.deepEqual(out.cancel, [4, 1, false]);
+  assert.deepEqual(out.lost, [4, 1, false]);
+  assert.deepEqual(out.blur, [4, 1, false]);
+  assert.deepEqual(out.hidden, [4, 1, false]);
+  assert.deepEqual(out.menu, [4, 1, false]);
+  await restoreTrim();
+  game.assertNoErrors();
+});
+
+test('the setting: Off hides the button and holding does nothing', async () => {
+  await cruiseHigh();
   const off = await game.evaluate(() => {
     const sim = window.SeaplaneSim;
     const row = document.querySelector('#settings [data-setting="turbo"]');
     row.querySelectorAll('.seg button')[1].click();
+    sim.turbo.press();
+    for (let i = 0; i < 70; i++) sim.debug.frame(1 / 60);
     const result = { rate: sim.turbo.rate(), hidden: document.getElementById('b-turbo').hidden, refused: sim.turbo.set(4) };
+    sim.turbo.release();
     row.querySelectorAll('.seg button')[0].click();
     result.back = !document.getElementById('b-turbo').hidden;
     return result;
@@ -290,7 +412,7 @@ test('the button, the T key and the setting', async () => {
   game.assertNoErrors();
 });
 
-test('screenshots: TURBO 4x on the HUD at 844x390 and 1280x720', async () => {
+test('screenshots: TURBO held at 4x on the HUD at 844x390 and 1280x720; a button a thumb can hold', async () => {
   for (const [size, touch] of [['phone', true], ['hd', false]]) {
     const shot = await launchGame({ size, touch });
     try {
@@ -300,8 +422,8 @@ test('screenshots: TURBO 4x on the HUD at 844x390 and 1280x720', async () => {
         sim.debug.reset({ x: 0, z: -2000, y: 700, speed: 50, headingDeg: 0 });
         sim.debug.setThrottle(0.6);
         sim.debug.frame(1 / 60);
-        sim.turbo.set(4);
-        for (let i = 0; i < 150; i++) sim.debug.frame(1 / 60); // the measured rate settles
+        sim.turbo.press(); // held as a thumb holds it: 4x after a second
+        for (let i = 0; i < 120; i++) sim.debug.frame(1 / 60); // 2 s held: 4x, and the measured rate settles
       });
       const layout = await shot.evaluate(() => {
         const r = el => el.getBoundingClientRect();
@@ -312,10 +434,20 @@ test('screenshots: TURBO 4x on the HUD at 844x390 and 1280x720', async () => {
           const o = r(el);
           return button.left < o.right && o.left < button.right && button.top < o.bottom && o.top < button.bottom;
         });
-        return { hits, rate: window.SeaplaneSim.turbo.rate() };
+        const el = document.getElementById('b-turbo');
+        const style = getComputedStyle(el);
+        const menu = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+        el.dispatchEvent(menu);
+        return {
+          hits, rate: window.SeaplaneSim.turbo.rate(), held: el.classList.contains('held'),
+          big: button.width >= 64 && button.height >= 48,
+          touch: [style.touchAction, style.userSelect || style.webkitUserSelect, menu.defaultPrevented],
+        };
       });
-      assert.deepEqual(layout, { hits: [], rate: 4 }, `${size}: the button stays clear of the controls`);
+      assert.deepEqual(layout, { hits: [], rate: 4, held: true, big: true, touch: ['none', 'none', true] },
+        `${size}: the button stays clear of the controls, big enough to hold, no selection, scrolling or menu`);
       await shot.screenshot(path.join(ARTIFACTS, `turbo-hud-${size}.png`));
+      await shot.evaluate(() => window.SeaplaneSim.turbo.release());
       shot.assertNoErrors();
     } finally {
       await shot.close();

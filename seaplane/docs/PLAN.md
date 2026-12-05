@@ -173,10 +173,12 @@ buttons and keys). It goes back to take-off trim at every task start; a rewind r
 
 ### 1.8 Time and saving
 (Owner's requests, December.)
-- **Turbo**: a TURBO button (key T) lets time pass 2, 4 or 8 times as fast while coasting somewhere: the aircraft
-  flies at its real speed, physics step for step as at 1×, and the world (wind, clock, wildlife, missions) keeps pace.
-  It drops back to 1× by itself whenever attention is needed (low, terrain ahead, near the target, stall, low fuel,
-  engine failure, a crash, the water, the menu, a message or an action) with a short note why. Setting Turbo On / Off.
+- **Turbo**: holding the TURBO button (or the T key) down lets time pass faster while coasting somewhere, 2× at once,
+  4× after a second held, 8× after two and a half; letting go is 1× at once ("turbo only runs while i keep turbo
+  button pushed. Turbo stops once i release the button"). The aircraft flies at its real speed, physics step for step
+  as at 1×, and the world (wind, clock, wildlife, missions) keeps pace. It drops back to 1× by itself whenever
+  attention is needed (low, terrain ahead, near the target, stall, low fuel, engine failure, a crash, the water, the
+  menu, a message or an action) with a short note why, even while held: let go and press again. Setting Turbo On / Off.
 - **Pick up where you left off**: reopening the game offers to continue the last free flight where it was, opens the
   Work tab after the work mode, and keeps the camera and the map; missions start again from their beginning.
   Settings has Reset settings… and Reset saved data…, each with a question first.
@@ -359,7 +361,7 @@ Rules for a piece:
 | 18 | Nav map fix: drag the panel from anywhere, pinch and two-finger pan, zoom to 150 m across with finer terrain, re-centre, the navigation target with line, bearing, distance and edge arrow (`sim.map.setTarget`) | a map that works on the phone and shows where to go | on main |
 | 19 | Sharp on phones: a frame budget that sheds details (sky map rate, reflection, wake foam, bloom) before it lowers the resolution, with a crisp floor; Resolution Sharp / Adaptive; the canvas fills the screen in portrait; no foam streaks | a sharp picture on High on a phone, a steady frame rate | on main |
 | 20 | Landing school rebuilt (1.6): Watch flies a whole circuit and narrates it, Fly it coaches; one phase machine | learn the circuit by watching, then flying it | on main |
-| 21 | Turbo (1.8): time fast-forward 1×/2×/4×/8× by more fixed physics steps per drawn frame, never a bigger step; CPU budget with the real rate shown; drops to 1× near the ground, terrain, the target, on stall, low fuel, engine failure, a crash, the water, the menu, a banner or an action; setting Turbo On / Off, key T (ARCHITECTURE 4.21) | coast to a place faster without flying faster | done, awaiting merge |
+| 21 | Turbo (1.8): hold to run (button or T held: 2×, 4× after 1 s, 8× after 2.5 s; let go: 1×), time fast-forward by more fixed physics steps per drawn frame, never a bigger step; CPU budget with the real rate shown; drops to 1× near the ground, terrain, the target, on stall, low fuel, engine failure, a crash, the water, the menu, a banner or an action; setting Turbo On / Off, key T (ARCHITECTURE 4.21) | coast to a place faster without flying faster | done, awaiting merge |
 | 22 | Pick up where you left off (1.8): free flight resumes in place (position, heading, speed, height, power, flaps, trim, fuel), work mode opens on its tab, missions restart from their beginning, camera and map panel kept; Settings: Reset settings… and Reset saved data… with a question first (ARCHITECTURE 4.22) | closing the game loses nothing | done, awaiting merge |
 | 23 | Ridge run ring feedback (1.8): a translucent green ✓ and a chime through a ring, a red ✗ and a low buzz for a ring missed or skipped; `sim.ui.flash` for any mission (ARCHITECTURE 4.8) | know at once whether the ring counted | done, awaiting merge |
 | 11 | Final review: correctness, code quality, play-through on phone and desktop sizes | | |

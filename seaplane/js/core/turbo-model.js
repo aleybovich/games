@@ -3,13 +3,20 @@
    Turbo runs several ordinary simulation frames for every frame drawn: the aircraft flies at its real speed,
    only more of the flight passes per real second. Each of those frames is exactly a 1x frame (same input,
    same fixed physics steps, same task update, same events), so physics is unchanged step for step.
-   This file decides how many frames to run (the rate and the CPU budget), when Turbo must drop back to 1x
-   (the auto-off rules), and what the HUD says. Wired into the game by js/core/turbo.js and main.js. */
+   Turbo runs only while the pilot holds the TURBO button (or the T key) down, ramping up the longer it is held.
+   This file decides the rate for how long it has been held, how many frames to run (the rate and the CPU budget),
+   when Turbo must drop back to 1x (the auto-off rules), and what the HUD says. Wired into the game by js/core/turbo.js and main.js. */
 
 // The constants, with units. A function so that Node tests see them too (top-level const is not global there).
 function defaultTurboConfig(){
+  const holdSteps=[          // while TURBO (or T) is held: the rate (simulation frames per drawn frame) once held this long
+    {heldS:0,rate:2},        // at once
+    {heldS:1,rate:4},        // after 1 s held (real seconds)
+    {heldS:2.5,rate:8},      // after 2.5 s held
+  ];
   return {
-    rates:[1,2,4,8],         // what the TURBO button cycles through: simulation frames per drawn frame
+    holdSteps,
+    rates:[1].concat(holdSteps.map(s=>s.rate)), // every rate Turbo can run at: [1, 2, 4, 8]
     lowAglM:91.44,           // below 300 ft above the ground or water under the aircraft: off
     aheadTimesS:[4,8,12,16,20], // look-ahead along the flight path: predicted points this many sim seconds ahead
     aheadClearanceM:91.44,   // ... any of them less than 300 ft above the ground or water: off
@@ -22,8 +29,8 @@ function defaultTurboConfig(){
   };
 }
 
-// Why Turbo cannot run, most urgent first. Each has a note for the pilot when Turbo drops back to 1x, and one
-// for a press of the button that cannot engage it.
+// Why Turbo cannot run, most urgent first. Each has a note for the pilot when Turbo drops back to 1x while held, and
+// one for a press of the button that cannot engage it.
 const TURBO_REASONS=['crash','water','engine','stall','fuel','low','terrain','descent','target'];
 const TURBO_OFF_NOTES={
   crash:'Turbo off: crashed',water:'Turbo off: on the water',engine:'Turbo off: engine failure',stall:'Turbo off: stall warning',
@@ -40,11 +47,13 @@ function turboNote(reason,engaging){
   return notes[reason]||'';
 }
 
-// The rate after this one on the button: 1 -> 2 -> 4 -> 8 -> 1. A rate not on the list goes back to 1.
-function nextTurboRate(rate,cfg){
-  const rates=cfg.rates;
-  const i=rates.indexOf(rate);
-  return i<0||i===rates.length-1?rates[0]:rates[i+1];
+// The rate after TURBO has been held for heldS real seconds: the last of cfg.holdSteps reached (1 before the first).
+// heldS is a sum of frame times: a step counts as reached within a microsecond, so 150 frames of 1/60 s are 2.5 s.
+const TURBO_HELD_EPS_S=1e-6;
+function heldTurboRate(heldS,cfg){
+  let rate=1;
+  for(const step of cfg.holdSteps)if(heldS+TURBO_HELD_EPS_S>=step.heldS)rate=step.rate;
+  return rate;
 }
 
 // A rate as asked for (a number, anything) made one of the configured rates: the largest at or below it, at least 1.
@@ -109,10 +118,12 @@ function smoothTurboRate(previous,framesRun,frameDtS,cfg){
   return previous+(framesRun-previous)*k;
 }
 
-/* What the TURBO button shows: { label, value }. Normally 'TURBO' over the rate chosen ('4×'); when the device cannot
-   keep up, the rate chosen moves up into the label and the value is the rate measured: 'TURBO 4×' over '2.6×'. */
+/* What the TURBO button shows: { label, value }. At normal time 'TURBO' over 'HOLD' (how to use it); while held 'TURBO'
+   over the rate ('4×'); when the device cannot keep up, the rate moves up into the label and the value is the rate
+   measured: 'TURBO 4×' over '2.6×'. */
 function turboLabel(rate,actual,cfg){
+  if(rate<=1)return {label:'TURBO',value:'HOLD'};
   const chosen=rate+'×';
-  if(rate<=1||actual>=rate*cfg.cappedShare)return {label:'TURBO',value:chosen};
+  if(actual>=rate*cfg.cappedShare)return {label:'TURBO',value:chosen};
   return {label:'TURBO '+chosen,value:(Math.round(actual*10)/10).toFixed(1)+'×'};
 }

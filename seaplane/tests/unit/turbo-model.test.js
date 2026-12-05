@@ -1,4 +1,4 @@
-// Turbo (js/core/turbo-model.js): the rates on the button, every auto-off rule, the look-ahead along the flight
+// Turbo (js/core/turbo-model.js): the rate for how long the button is held, every auto-off rule, the look-ahead along the flight
 // path, the CPU budget that lets the rate drop rather than the frame freeze, and what the HUD shows.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -6,7 +6,7 @@ import { loadClassicScripts } from './helpers/load-classic.js';
 
 loadClassicScripts('js/core/turbo-model.js');
 const {
-  defaultTurboConfig, nextTurboRate, validTurboRate, clearanceAhead, turboBlockReason, turboWantsAnother,
+  defaultTurboConfig, heldTurboRate, validTurboRate, clearanceAhead, turboBlockReason, turboWantsAnother,
   smoothTurboRate, turboLabel, turboNote,
 } = globalThis;
 
@@ -20,12 +20,28 @@ function cruising(overrides = {}) {
   };
 }
 
-test('the button cycles 1, 2, 4, 8 and back to 1', () => {
+test('held down, the rate ramps up: 2x at once, 4x after 1 s, 8x after 2.5 s', () => {
   assert.deepEqual(CFG.rates, [1, 2, 4, 8]);
-  const seen = [1];
-  for (let i = 0; i < 4; i++) seen.push(nextTurboRate(seen[seen.length - 1], CFG));
-  assert.deepEqual(seen, [1, 2, 4, 8, 1]);
-  assert.equal(nextTurboRate(3, CFG), 1, 'a rate not on the list starts again');
+  assert.deepEqual(CFG.holdSteps.map(step => [step.heldS, step.rate]), [[0, 2], [1, 4], [2.5, 8]]);
+  assert.equal(heldTurboRate(0, CFG), 2, 'at once');
+  assert.equal(heldTurboRate(0.99, CFG), 2);
+  assert.equal(heldTurboRate(1, CFG), 4);
+  assert.equal(heldTurboRate(2.49, CFG), 4);
+  assert.equal(heldTurboRate(2.5, CFG), 8);
+  assert.equal(heldTurboRate(600, CFG), 8, 'never beyond the last step');
+  assert.equal(heldTurboRate(-1, CFG), 1, 'not held yet');
+});
+
+test('the steps come from the config, so they can be changed in one place', () => {
+  const cfg = { ...CFG, holdSteps: [{ heldS: 0, rate: 4 }, { heldS: 3, rate: 16 }] };
+  assert.equal(heldTurboRate(0, cfg), 4);
+  assert.equal(heldTurboRate(5, cfg), 16);
+  let rate = 0;
+  for (let held = 0; held < 4; held += 0.1) {
+    const next = heldTurboRate(held, CFG);
+    assert.ok(next >= rate, 'the rate only rises while held');
+    rate = next;
+  }
 });
 
 test('a rate asked for becomes one of the rates, never above it and at least 1', () => {
@@ -140,7 +156,9 @@ test('the measured rate follows the frames run, smoothly', () => {
 });
 
 test('the HUD label: the rate chosen, and the measured one when the device cannot keep up', () => {
-  assert.deepEqual(turboLabel(1, 1, CFG), { label: 'TURBO', value: '1×' });
+  assert.deepEqual(turboLabel(1, 1, CFG), { label: 'TURBO', value: 'HOLD' }, 'at normal time: how to use it');
+  assert.deepEqual(turboLabel(1, 3, CFG), { label: 'TURBO', value: 'HOLD' }, 'let go: no rate, whatever was measured');
+  assert.deepEqual(turboLabel(2, 2, CFG), { label: 'TURBO', value: '2×' });
   assert.deepEqual(turboLabel(4, 3.9, CFG), { label: 'TURBO', value: '4×' });
   assert.deepEqual(turboLabel(8, 2.64, CFG), { label: 'TURBO 8×', value: '2.6×' });
   assert.deepEqual(turboLabel(2, 1, CFG), { label: 'TURBO 2×', value: '1.0×' });

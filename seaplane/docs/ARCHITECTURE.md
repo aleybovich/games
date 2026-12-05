@@ -1613,21 +1613,35 @@ and the instructor says what comes next and corrects gently. The choice of lesso
   Screenshots `school-{desktop,phone}-{takeoff,downwind,map,final,guided-advice}.png` at 1280x720 and 844x390.
 ### 4.21 Turbo: `sim.turbo`
 
-The time fast-forward (owner's request: "coast to a place faster without flying faster"). Core: `js/core/turbo-model.js`
-(pure, unit-tested), `js/core/turbo.js` (setting, button, key, auto-off, `sim.turbo`), the loop in `js/core/main.js`
+The time fast-forward (owner's requests: "coast to a place faster without flying faster"; "turbo only runs while i
+keep turbo button pushed. Turbo stops once i release the button"). Core: `js/core/turbo-model.js` (pure,
+unit-tested), `js/core/turbo.js` (setting, button, key, hold, auto-off, `sim.turbo`), the loop in `js/core/main.js`
 (`updateSim`), `css/turbo.css`.
 
 ```
 sim.turbo.rate()        -> 1 | 2 | 4 | 8: simulation frames per drawn frame, as chosen
 sim.turbo.actual()      -> the measured rate (frames run per drawn frame, smoothed over about 0.6 s of real time; it starts at the rate chosen)
-sim.turbo.set(rate)     -> null when done, else why not: 'off' (the setting) or an auto-off reason (below).
+sim.turbo.press()       hold TURBO down, as the button and the T key do: 2x at once, then up the hold steps (below),
+                           or a note why it cannot run
+sim.turbo.release()     let go of press(): back to 1x at once (unless the button or the key still holds it)
+sim.turbo.held()        -> something holds TURBO down (the button, the key or press())
+sim.turbo.set(rate)     -> null when done, else why not: 'off' (the setting) or an auto-off reason (below). For tests
+                           and scripts: the rate stays until an auto-off rule, off() or a release of a hold.
                            Any number becomes the largest rate at or below it; 1 (or less) is always allowed
-sim.turbo.cycle()       what the button and the T key do: 1 -> 2 -> 4 -> 8 -> 1, or a note why it cannot run
 sim.turbo.off(reason)   back to 1x; a reason (a key below, or a text of your own) is shown as a toast
 sim.turbo.blocked()     -> the reason Turbo could not engage now, or null
 sim.turbo.enabled()     -> the Turbo setting is On
 sim.turbo.rates         [1, 2, 4, 8]
+sim.turbo.holdSteps     [{ heldS: 0, rate: 2 }, { heldS: 1, rate: 4 }, { heldS: 2.5, rate: 8 }]
 ```
+- **Hold to run.** Time runs fast only while the TURBO button (a finger or the mouse, held down) or the **T** key is
+  held. Pressing gives 2x at once; held on, the rate steps up with real time: 4x after 1 s, 8x after 2.5 s
+  (`holdSteps` in `defaultTurboConfig`, `heldTurboRate`; `turboHoldTick(dt)` is called once per drawn frame by
+  `updateSim`, so the steps follow real time whatever the rate). Letting go returns to 1x at once, and so does
+  anything that may swallow the release: `pointercancel` or `lostpointercapture` on the button (the pointer is
+  captured, so a finger sliding off still ends there), the window losing focus (`blur`), the page hidden
+  (`visibilitychange`), the menu opening, the setting turned Off. The button and the key count as one hold: it ends
+  when the last of them lets go. There is no tap: a click does nothing.
 - **How.** A drawn frame normally runs one simulation frame of its real dt (input, the fixed 120 Hz physics steps that
   fit, the task update, physics events, `frame(dt)`). With Turbo at N it runs up to N such frames in a row, each exactly
   an ordinary one: **more steps per drawn frame, never a bigger step**. The aircraft flies at its real speed and
@@ -1641,8 +1655,9 @@ sim.turbo.rates         [1, 2, 4, 8]
   (`budgetShare`, at least 4 ms). Each frame's cost grows with dt, so a slow phone gets fewer frames per drawn frame
   and the game runs slower than chosen instead of freezing (no spiral: the budget grows with the frame time too). The
   button then shows the rate chosen in its label and the rate measured below ("TURBO 8×" over "2.6×").
-- **Auto-off** (`turboBlockReason`, checked after every simulation frame while Turbo runs; most urgent first). The
-  pilot gets a toast "Turbo off: …":
+- **Auto-off** (`turboBlockReason`, checked after every simulation frame while Turbo runs, and before each hold step;
+  most urgent first). The pilot gets a toast "Turbo off: …". A rule cuts the hold too: holding on keeps 1x, and the
+  pilot lets go and presses again to carry on (and is told why if it still cannot run):
 
   | Reason | When | Note |
   |---|---|---|
@@ -1657,19 +1672,28 @@ sim.turbo.rates         [1, 2, 4, 8]
   | `message` | a banner comes up (`ui:banner`) | new message |
   | `action` | a new action comes up on the action button (`ui:action`) | action ready |
 
-  Dropped silently: the menu opening, a reset, a task start or end, a rewind. A press that cannot engage Turbo shows
-  why instead ("Turbo works in the air only", "Turbo: climb above 300 ft first", ...). Turbo always starts at 1x.
-- **On screen.** TURBO is a small button at the top of the power read-outs beside the throttle (`#b-turbo`, first in
-  `.thr .rd`), which is also the indicator: "TURBO" over "1×" at normal time, over "4×" in the caution colour with a
-  glow while on, "TURBO 8×" over the measured "2.6×" when the device cannot keep up. There it is under the left
-  thumb on a phone, left of the stick zone and clear of the throttle track, the flaps, the action button and the
-  crowded top bar (`tests/e2e/turbo.test.js` checks both sizes). Key **T**. Setting **Turbo: On / Off** (store key `set.turbo`, default On); Off hides the button and the
-  key does nothing.
-- **Events.** `turbo:changed` `{ rate, reason }` (`reason` null when chosen or dropped silently).
-- **Tests.** Unit `tests/unit/turbo-model.test.js` (rates, every rule and its limit, the look-ahead, the budget, the
-  label). Browser `tests/e2e/turbo.test.js` (4 frames per drawn frame bit-identical to 1x and to `sim.debug.advance`,
-  the clock 4x, every auto-off rule in flight, the budget and the measured rate, the button, the key, the setting;
-  screenshots `turbo-hud-phone.png`, `turbo-hud-hd.png`).
+  Dropped silently (also cutting a hold): the menu opening, a reset, a task start or end, a rewind. A press that cannot
+  engage Turbo shows why instead ("Turbo works in the air only", "Turbo: climb above 300 ft first", ...) and stays cut
+  while held. Turbo always starts at 1x.
+- **On screen.** TURBO is a button at the top of the power read-outs beside the throttle (`#b-turbo`, first in
+  `.thr .rd`), at least 64 x 48 px so a thumb can hold it, which is also the indicator: dimmed, "TURBO" over "HOLD"
+  at normal time; while held, "TURBO" over the rate ("2×", "4×", "8×") in the caution colour with a glow (class `on`;
+  `held` while something holds it), "TURBO 8×" over the measured "2.6×" when the device cannot keep up. There it is
+  under the left thumb on a phone, left of the stick zone and clear of the throttle track, the flaps, the action
+  button and the crowded top bar (`tests/e2e/turbo.test.js` checks both sizes). Holding it selects no text, opens no
+  iOS callout or context menu and scrolls nothing: `touch-action: none`, `user-select: none`,
+  `-webkit-touch-callout: none`, `preventDefault` on `pointerdown` and `contextmenu`. Key **T** (held; key repeat is
+  ignored). Setting **Turbo: On / Off** (store key `set.turbo`, default On); Off hides the button and the key does
+  nothing.
+- **Events.** `turbo:changed` `{ rate, reason }` on every change, each hold step included (`reason` null when chosen,
+  let go or dropped silently).
+- **Tests.** Unit `tests/unit/turbo-model.test.js` (the hold steps, every rule and its limit, the look-ahead, the
+  budget, the label). Browser `tests/e2e/turbo.test.js` (4 frames per drawn frame bit-identical to 1x and to
+  `sim.debug.advance`, the clock 4x, every auto-off rule in flight, the budget and the measured rate; holding the
+  button with the mouse and holding T: the ramp on real frames, 1x on release, no tap; a rule cutting a hold until it
+  is pressed again; pointerup, pointercancel, lostpointercapture, blur, a hidden page and the menu letting go; the
+  setting; screenshots `turbo-hud-phone.png`, `turbo-hud-hd.png` with TURBO held at 4x, the button's size and its
+  touch styles).
 
 ### 4.22 Picking up where the player left off, and resetting
 
@@ -1775,7 +1799,7 @@ and on desktop; `tests/e2e/ui.test.js` checks this with two widgets in every slo
 | `top-center` | a row to the right of the heading box | the top bar is at most 60% of the width; keep to two short chips | wind, clock |
 | `bottom-left` | a row to the right of the power read-out, wrapping upward | `max(120px, 45vw - 170px)` wide | money, timers |
 
-The throttle column holds the core's read-outs: the TURBO button on top (4.21; hidden with the Turbo setting Off), PWR, RPM and the trim indicator (with its ▲ ▼ buttons
+The throttle column holds the core's read-outs: the TURBO button on top (4.21: held down to run; hidden with the Turbo setting Off), PWR, RPM and the trim indicator (with its ▲ ▼ buttons
 on Manual, 34x30 px, 4.6).
 
 Ready-made classes: `.inst` / `.inst.sm` (instrument box with `.lbl`, `.val`, `.sub`) and
