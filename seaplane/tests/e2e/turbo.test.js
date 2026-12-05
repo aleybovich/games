@@ -364,6 +364,7 @@ test('losing the pointer, the window or the page, or opening the menu, lets go',
       const during = sim.turbo.rate();
       end();
       const result = [during, sim.turbo.rate(), sim.turbo.held()];
+      pointer('pointerup', 7);
       sim.turbo.release();
       return result;
     };
@@ -374,7 +375,11 @@ test('losing the pointer, the window or the page, or opening the menu, lets go',
     };
     return {
       up: hold(() => pointer('pointerdown', 7), () => pointer('pointerup', 7)),
-      otherFinger: hold(() => pointer('pointerdown', 7), () => { pointer('pointerup', 8); }),
+      otherFinger: hold(() => pointer('pointerdown', 7), () => pointer('pointerup', 8)),
+      blurWithFinger: hold(() => pointer('pointerdown', 7), () => window.dispatchEvent(new Event('blur'))),
+      // the window lost with a finger down: no pointerup ever comes for it, and the next finger still holds TURBO
+      afterBlur: hold(() => { pointer('pointerdown', 6); window.dispatchEvent(new Event('blur')); pointer('pointerdown', 9); },
+        () => pointer('pointerup', 9)),
       cancel: hold(() => pointer('pointerdown', 7), () => pointer('pointercancel', 7)),
       lost: hold(() => pointer('pointerdown', 7), () => pointer('lostpointercapture', 7)),
       blur: hold(() => sim.turbo.press(), () => window.dispatchEvent(new Event('blur'))),
@@ -387,6 +392,8 @@ test('losing the pointer, the window or the page, or opening the menu, lets go',
   assert.deepEqual(out.cancel, [4, 1, false]);
   assert.deepEqual(out.lost, [4, 1, false]);
   assert.deepEqual(out.blur, [4, 1, false]);
+  assert.deepEqual(out.blurWithFinger, [4, 1, false]);
+  assert.deepEqual(out.afterBlur, [4, 1, false], 'a finger lost with the window does not block the next one');
   assert.deepEqual(out.hidden, [4, 1, false]);
   assert.deepEqual(out.menu, [4, 1, false]);
   await restoreTrim();

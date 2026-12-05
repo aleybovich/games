@@ -15,6 +15,7 @@ const turbo={
 // Holding TURBO: who holds it ('pointer', 'key', 'api'), for how long (real s), and whether an auto-off rule (or a
 // refused press) cut it: then it stays at 1x until everything is released and pressed again.
 const turboHold={sources:new Set(),heldS:0,cut:false};
+let turboPointerId=null; // the finger (or mouse button) holding the TURBO button, or null
 const turboFacts={crashed:false,inAir:false,engineOut:false,stall:false,fuelLow:false,aglM:0,aheadClearanceM:Infinity,aheadOverLand:false,targetDistM:Infinity,groundSpeedMs:0};
 const turboAhead={clearanceM:Infinity,overLand:false};
 const turboTarget={on:false,x:0,z:0}; // the navigation target shown (map:target), copied: the event's object is live
@@ -94,7 +95,7 @@ function pressTurbo(source){
 // TURBO let go by `source` (null: by everything). Once nothing holds it, back to 1x at once.
 function releaseTurbo(source){
   if(!turboHeld())return;
-  if(source==null)turboHold.sources.clear();else turboHold.sources.delete(source);
+  if(source==null){turboHold.sources.clear();turboPointerId=null;}else turboHold.sources.delete(source);
   if(turboHeld())return;
   turboHold.heldS=0;turboHold.cut=false;
   dropTurbo(null);
@@ -168,8 +169,7 @@ function showTurboState(){
 let turboHudS=0;
 // The measured rate changes smoothly: the read-out is refreshed a few times a second while Turbo runs.
 SIM.on('render',dt=>{turboHudS+=dt;if(turboHudS<0.25)return;turboHudS=0;showTurboState();});
-// The finger (or mouse button) holding TURBO. Captured, so sliding off the button still ends with a pointerup here.
-let turboPointerId=null;
+// The finger (or mouse button) holding TURBO is captured, so sliding off the button still ends with a pointerup here.
 function onTurboPointerDown(e){
   if(e.button>0||turboPointerId!==null)return;
   e.preventDefault(); // no focus, no text selection, no emulated mouse events
