@@ -5,13 +5,15 @@
 // discovery-wiring.js, dock-wiring.js, journey-wiring.js, work-ui-wiring.js and work-task.js wire the
 // models and views.
 import { LEVEL_DEFAULT, LEVELS, LEVEL_SETTING_ID, LEVEL_SETTING_LABEL, STORE_KEY, WORK_TASK_ID } from './config.js';
+import { nextGoal } from './goal-model.js';
 import { capacityOf } from './hangar-model.js';
-import { restoreSites, serializeSites } from './sites-model.js';
+import { discoveredCount, restoreSites, serializeSites } from './sites-model.js';
 import { createDiscovery } from './discovery-wiring.js';
 import { createDocks } from './dock-wiring.js';
 import { createJourney } from './journey-wiring.js';
 import { createWorkUi } from './work-ui-wiring.js';
 import { createWorkTask } from './work-task.js';
+import { installWorkTotals } from './totals-wiring.js';
 
 function copy(value) {
   return value == null ? null : JSON.parse(JSON.stringify(value));
@@ -58,6 +60,7 @@ function workService(journey, docks, levelId) {
     hangar: () => Object.assign(copy(work.hangar), { capacity: capacityOf(work.hangar) }),
     buy: journey.buy,
     fly: journey.fly,
+    goal: () => nextGoal(work.hangar, work.money),
     lastSlip: () => copy(work.lastSlip),
     jobsDone: () => work.jobsDone,
     streak: () => work.streak,
@@ -87,5 +90,6 @@ export function install(sim) {
   const task = createWorkTask(sim, journey, docks, ui);
   actions.tow = task.tow;
   sim.registerTask(task.def);
+  installWorkTotals(sim, journey.work, () => discoveredCount(state));
   sim.provide('career', Object.assign(discoveryService(discovery), workService(journey, docks, level.id)));
 }

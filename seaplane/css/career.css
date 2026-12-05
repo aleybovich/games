@@ -6,6 +6,8 @@
 .wk-title{font:600 20px/1.1 var(--f-num);letter-spacing:.06em;text-transform:uppercase}
 .wk-meta{font:600 16px/1.1 var(--f-num);font-variant-numeric:tabular-nums;color:var(--ink-dim);white-space:nowrap}
 .wk-note{margin:0;font:400 13px/1.4 var(--f-text);color:var(--ink-dim)}
+/* the one line that says what to save for next */
+.wk-goal{color:var(--ink);font-weight:500}
 .wk-cards{display:flex;flex-direction:column;gap:6px}
 .wk-card,.wk-job{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:8px;background:rgba(255,255,255,.04);padding:6px 8px 6px 10px}
 .wk-job{border-color:var(--nav);background:rgba(255,95,210,.08)}

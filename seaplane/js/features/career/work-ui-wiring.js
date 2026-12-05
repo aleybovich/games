@@ -48,6 +48,7 @@ export function createWorkUi(sim, journey, docks, actions) {
       nearestDock: docks.nearest(x, z),
       lastDock: work.lastDock,
       lastSlip: work.lastSlip,
+      hangar: work.hangar,
     };
   }
 

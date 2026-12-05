@@ -1,6 +1,7 @@
 // What the Work tab shows, as plain data: the board for board-view.js, the hangar for hangar-view.js. Pure.
 import { TOW_USD } from './config.js';
 import { money } from './format-model.js';
+import { goalText, nextGoal } from './goal-model.js';
 import { PLANES, UPGRADES } from './hangar-config.js';
 import { buyBlock, capacityOf, flyBlock } from './hangar-model.js';
 import { cargoText, jobTitle } from './job-model.js';
@@ -109,13 +110,15 @@ function lastSlipText(facts) {
 /**
  * facts: { started, working, x, z (the aircraft), dock (the berth it sits at, or null), job, board
  * (jobs, or null while loading), moneyUsd, jobsDone, streak, where (saved pose), nearestDock, lastDock,
- * lastSlip }. -> { title, meta, status, job, cards, note, tow, lastSlip }.
+ * lastSlip, hangar }. -> { title, meta, goal, status, job, cards, note, tow, lastSlip }.
+ * goal: the one line that says what to save for next, once the journey has begun.
  */
 export function paneModel(facts) {
   const board = boardPart(facts);
   return {
     title: facts.working && facts.dock ? facts.dock.name : WORK_TITLE,
     meta: facts.started ? money(facts.moneyUsd) : '',
+    goal: facts.started && facts.hangar ? goalText(nextGoal(facts.hangar, facts.moneyUsd)) : null,
     status: statusOf(facts),
     job: facts.job ? jobCard(facts.job, facts.working) : null,
     cards: board.cards,

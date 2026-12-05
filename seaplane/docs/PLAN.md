@@ -107,7 +107,7 @@ airframe, for which all hooks multiply by exactly 1, so the other modes fly as b
 | WE | Own look for the Otter and a paint choice (needs a small tint or model hook in the core) | planned |
 | WF | Skill jobs that reuse the missions' scoring through a service, never an import: scenic tour (smooth flying tip), rescue pick-up, short-lake delivery | planned |
 | WG | Weather and wind bonuses on the card once pieces 5 and 6 exist ("gusty at the destination: +15 %") | planned |
-| WH | A goal line in the Work tab ("Next: the Otter, $6,200 to go") and totals in the logbook | planned |
+| WH | A goal line in the Work tab ("Next: the Otter · $6,200 to go": the cheapest thing not owned yet) and work totals in the logbook (jobs, money earned, cabins found) | done, awaiting merge |
 
 ### 1.3 Payload and fuel
 - Cargo and passengers have weight; weight changes take-off run, climb and stall speed.

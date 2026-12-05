@@ -746,8 +746,12 @@ Provided by `js/features/flightlog/` (may be `null`). It listens to the core's `
 ```
 entries(limit)       -> logbook entries, newest first: { type, title, detail, time, data? }
 totals()             -> { flights, flightSeconds, hours, distanceKm, landings, averageScore, averageGrade,
-                          bestScore, bestGrade, crashes, missionsCompleted, missionsFailed }
-                        (averages and bests are null before the first landing)
+                          bestScore, bestGrade, crashes, missionsCompleted, missionsFailed, extra }
+                        (averages and bests are null before the first landing; extra: the totals other
+                        features added, [{ id, label, value }] with value as text)
+addTotal(spec)       -> another feature's own total in the Logbook tab: { id, label, value() }, value() the
+                        figure as text now, or null while there is nothing to show (the box is then left
+                        out). Returns { remove() }, or null for a bad spec. Adding an id again replaces it
 lastLanding()        -> the last landing:graded payload (a copy), or null
 record(entry)        -> adds another feature's entry { type, title, detail, time?, data? } (type required;
                         time defaults to now, ms since 1970). Returns the stored entry, or null
@@ -780,7 +784,10 @@ crash is already logged) get entries of their own. The newest 200 entries are ke
 are kept separately and stay exact. Saved under store key `flightlog` as
 `{ v: 1, totals, entries }` after every change; missing or damaged fields read as empty.
 The Logbook tab (menu section `logbook`) shows the totals and the newest 60 entries; an entry of
-any type shows its title, time and detail. `flightlog:entry` (the entry) is emitted for every
+any type shows its title, time and detail. Totals of other features (`addTotal`, `extra-totals-model.js`)
+follow the flight totals in the same row. The feature that owns such a figure keeps and saves it; the
+flight log only reads it when the tab is drawn, so nothing is counted twice (the work mode adds Jobs,
+Earned and Cabins, 4.18). `flightlog:entry` (the entry) is emitted for every
 new entry.
 
 ### 4.15 Missions: `js/features/missions/`
@@ -1140,13 +1147,14 @@ hangar()             -> { plane, planes, upgrades, capacity: { cargoKg, seats, b
 buy(id), fly(id)     -> null when done, else why not: 'unknown' | 'owned' | 'flying' | 'away' (not at a
                         dock) | 'loaded' (an aircraft is not changed with a job aboard) | 'money'
 lastSlip(), jobsDone(), streak(), taskId
+goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, or null when everything is bought
 ```
 - **Files.** Numbers: `config.js`, `hangar-config.js`. Pure models: `job-model.js` (one job), `board-model.js`
   (a dock's board), `pay-model.js` (quotes and the slip), `work-model.js` (the saved journey and every change to
-  it), `hangar-model.js`, `menu-model.js` and `objective-model.js` (what the views show), `pose-model.js`. Views:
+  it), `hangar-model.js`, `goal-model.js`, `menu-model.js` and `objective-model.js` (what the views show), `pose-model.js`. Views:
   `board-view.js`, `hangar-view.js`, `hud-view.js`, `map-view.js`. Wiring: `dock-wiring.js` (docks and
   destinations), `journey-wiring.js` (the journey against the sim: money, fuel, jobs, crash, saving),
-  `work-ui-wiring.js` (Work tab, HUD line, slip), `work-task.js` (the task and its action button).
+  `work-ui-wiring.js` (Work tab, HUD line, slip), `totals-wiring.js` (logbook totals), `work-task.js` (the task and its action button).
 - **Boards.** Every dock (home and each cabin) offers `BOARD_JOBS` (3; 5 with the dispatch radio) jobs to
   distinct destinations: the cabins within 7 km, plus discovered cabins up to 25 km (long hauls). A board is
   drawn from `mixSeed(journey seed, dock id, jobs done)`, so a reload or a rewind shows the same cards and every
@@ -1176,17 +1184,26 @@ lastSlip(), jobsDone(), streak(), taskId
   purchase. With the Beaver and no upgrades it is exactly the standard airframe. The Otter is an airframe fit
   on the same 3D model. `tools/measure-fit.mjs` flies every item in the real physics (take-off run, cruise);
   the effect lines quote its results: run it after changing the numbers.
+- **The goal line** (`goal-model.js`). Under the Work tab's heading, on the board and in the hangar, one line
+  says what to save for next: the cheapest upgrade or aircraft not owned yet and what is still missing ("Next:
+  Cargo pod · $420 to go", "Next: the Otter · ready to buy in the Hangar"). Nothing once everything is bought.
+- **Logbook totals** (`totals-wiring.js`). Through the flight log's `addTotal` (4.14) the Logbook tab shows
+  Jobs (deliveries), Earned (what the pay slips came to, `earnedUsd` in the journey; spending never lowers it)
+  and Cabins (found). Jobs and Earned show once the journey has begun, Cabins once one is found. The flight
+  log may be missing or installed later (`service:added`).
 - **Saved** in the `career` object beside `sites` as `work` (`WORK_VERSION` 2; an older or damaged one starts a
   new journey, the cabins found are kept): seed, money, fuel, fuel due, the job with its landing grade and
-  rewind mark, the last dock, the pose, a pending crash, the last slip, jobs done, the streak, the hangar. Saved
+  rewind mark, the last dock, the pose, a pending crash, the last slip, jobs done, the money earned in all, the
+  streak, the hangar. Saved
   at every berth, purchase and delivery, on pause, and every `SAVE_EVERY_S` of flight.
 - **Events.** `job:accepted` `{ job }`; `job:done` `{ job, slip, money }`; `job:lost` `{ job, reason: 'crash' |
   'dropped' }`; `career:money` `{ money, change, reason: 'start' | 'job' | 'repair' | 'tow' | 'hangar' | 'earn' |
   'spend' | the caller's }`; `career:bought` `{ id, hangar }`. Each delivery is a logbook entry (type `job`).
-- **Tests.** Unit: `career-board`, `career-pay`, `career-work`, `career-menu`, `career-hangar` (`tests/unit/`).
+- **Tests.** Unit: `career-board`, `career-pay`, `career-work`, `career-menu`, `career-hangar`, `career-goal`
+  (`tests/unit/`).
   Browser: `tests/e2e/career-work.test.js` (the loop end to end, resume, crash and repair, tow, Fuel & weight)
   and `career-hangar.test.js` (buying, the fit in the physics, the Otter flying a job, saving; other modes
-  untouched). Screenshots `career-board-*`, `career-objective-*`, `career-slip-*`, `career-crash-*`,
+  untouched), `career-goal.test.js` (the goal line, the logbook totals, a reload). Screenshots `career-board-*`, `career-objective-*`, `career-slip-*`, `career-crash-*`,
   `career-hangar-*` at 1280x720 and 844x390.
 
 ## 5. Events
