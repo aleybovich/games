@@ -1,1 +1,6 @@
 /* Styles for the atmosphere feature (js/features/atmosphere/). Reuse the variables and classes of base.css. */
+.clock-chip .clock-text{min-width:2.9em}
+/* The throttle read-outs have no box behind them: a shadow keeps them readable over fog, haze and a bright dusk sky. */
+.thr .rd{text-shadow:0 1px 3px rgba(0,0,0,.8)}
+/* Six choices: a little tighter than the other rows, so that label and buttons share one line on a phone. */
+.setting[data-setting="time"] .seg button{padding:9px 7px;letter-spacing:.05em}

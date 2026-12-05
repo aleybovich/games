@@ -153,7 +153,7 @@ export function createShortLakeTask(sim) {
     if (run.state === 'inbound') {
       const loading = run.stoppedS > 0 ? Math.min(1, run.stoppedS / SHORTLAKE.LOADING_S) : null;
       run.objective.show(TITLE + (loading ? ' · loading' : ' · fly in'), inboundText(ctx), loading);
-      run.objective.target({ x: run.job.buoy.x, y: 0, z: run.job.buoy.z });
+      run.objective.target({ x: run.job.buoy.x, y: 0, z: run.job.buoy.z }, run.job.name);
       return;
     }
     const outShare = Math.min(1, distance2d(ctx.plane.pos, run.job.pond) / SHORTLAKE.EXIT_DISTANCE_M);

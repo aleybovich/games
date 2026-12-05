@@ -246,6 +246,15 @@ test('Take loads the job and goes back to the flight with an objective, a target
     return targetPos ? { x: targetPos.x, z: targetPos.z } : null;
   });
   assert.deepEqual(target, { x: first.dest.x, z: first.dest.z }, 'the destination is the nav target');
+  const onMap = await game.evaluate(() => {
+    /* global drawMap, MAP_INFO */
+    const shown = window.SeaplaneSim.map.target();
+    drawMap();
+    return { label: shown && shown.label, owner: shown && shown.owner, line: MAP_INFO.line };
+  });
+  assert.equal(onMap.label, first.dest.name, 'the nav map names the destination');
+  assert.equal(onMap.owner, 'task');
+  assert.match(onMap.line, /^\d{3}° {2}\d+(\.\d)? k?m$/, 'with its bearing and distance');
   await screenshotBoth('career-objective');
   await assertClearOfControls('in flight, desktop');
   game.assertNoErrors();
