@@ -162,6 +162,18 @@ speed from about 61 kt (stall + 5 kt) to about 110 kt; the Trim setting is Auto 
 for a couple of seconds is trimmed off, so the pilot can let go and keep the speed) or Manual (trim
 buttons and keys). It goes back to take-off trim at every task start; a rewind restores it with the flight.
 
+### 1.8 Time and saving
+(Owner's requests, December.)
+- **Turbo**: a TURBO button (key T) lets time pass 2, 4 or 8 times as fast while coasting somewhere: the aircraft
+  flies at its real speed, physics step for step as at 1×, and the world (wind, clock, wildlife, missions) keeps pace.
+  It drops back to 1× by itself whenever attention is needed (low, terrain ahead, near the target, stall, low fuel,
+  engine failure, a crash, the water, the menu, a message or an action) with a short note why. Setting Turbo On / Off.
+- **Pick up where you left off**: reopening the game offers to continue the last free flight where it was, opens the
+  Work tab after the work mode, and keeps the camera and the map; missions start again from their beginning.
+  Settings has Reset settings… and Reset saved data…, each with a question first.
+- **Ring feedback** in the ridge run: a quick translucent green ✓ and a chime through a ring, a red ✗ and a low buzz
+  for a ring missed or skipped (`sim.ui.flash`, for any mission to use).
+
 ## 2. Engineering rules
 
 These apply to all new code and to any existing code we touch.
@@ -332,6 +344,9 @@ Rules for a piece:
 | 16 | Smooth frames: no hitches when turning, adaptive resolution | steady frame rate on phones | on main |
 | 17 | Crash debrief, full: facts vs targets, timeline, how to do it next time | learn from every crash | on main |
 | 18 | Nav map fix: drag the panel from anywhere, pinch and two-finger pan, zoom to 150 m across with finer terrain, re-centre, the navigation target with line, bearing, distance and edge arrow (`sim.map.setTarget`) | a map that works on the phone and shows where to go | on main |
+| 19 | Turbo (1.8): time fast-forward 1×/2×/4×/8× by more fixed physics steps per drawn frame, never a bigger step; CPU budget with the real rate shown; drops to 1× near the ground, terrain, the target, on stall, low fuel, engine failure, a crash, the water, the menu, a banner or an action; setting Turbo On / Off, key T (ARCHITECTURE 4.20) | coast to a place faster without flying faster | done, awaiting merge |
+| 20 | Pick up where you left off (1.8): free flight resumes in place (position, heading, speed, height, power, flaps, trim, fuel), work mode opens on its tab, missions restart from their beginning, camera and map panel kept; Settings: Reset settings… and Reset saved data… with a question first (ARCHITECTURE 4.21) | closing the game loses nothing | done, awaiting merge |
+| 21 | Ridge run ring feedback (1.8): a translucent green ✓ and a chime through a ring, a red ✗ and a low buzz for a ring missed or skipped; `sim.ui.flash` for any mission (ARCHITECTURE 4.8) | know at once whether the ring counted | done, awaiting merge |
 | 11 | Final review: correctness, code quality, play-through on phone and desktop sizes | | |
 
 Row W replaces the former piece 9 (Career) and the earlier W1 to W18 phases, which were dropped for the
