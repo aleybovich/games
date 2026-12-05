@@ -4,6 +4,8 @@
 class Particles{
   constructor(max,blending){
     this.max=max;this.n=0;
+    // velocity of the air the particles drift in (m/s, horizontal): their drag pulls them toward it, not to a stop
+    this.airX=0;this.airZ=0;
     this.pos=new Float32Array(max*3);this.col=new Float32Array(max*3);this.size=new Float32Array(max);this.alpha=new Float32Array(max);
     this.vel=new Float32Array(max*3);this.age=new Float32Array(max);this.life=new Float32Array(max);this.s0=new Float32Array(max);this.s1=new Float32Array(max);this.a0=new Float32Array(max);this.grav=new Float32Array(max);this.drag=new Float32Array(max);
     const g=new THREE.BufferGeometry();
@@ -61,7 +63,7 @@ void main(){
       this.age[i]+=dt;const t=this.age[i]/this.life[i];
       if(t>=1){this.kill(i);i--;continue;}
       const dr=Math.exp(-this.drag[i]*dt);
-      this.vel[i*3]*=dr;this.vel[i*3+1]=this.vel[i*3+1]*dr-this.grav[i]*dt;this.vel[i*3+2]*=dr;
+      this.vel[i*3]=this.airX+(this.vel[i*3]-this.airX)*dr;this.vel[i*3+1]=this.vel[i*3+1]*dr-this.grav[i]*dt;this.vel[i*3+2]=this.airZ+(this.vel[i*3+2]-this.airZ)*dr;
       this.pos[i*3]+=this.vel[i*3]*dt;this.pos[i*3+1]+=this.vel[i*3+1]*dt;this.pos[i*3+2]+=this.vel[i*3+2]*dt;
       if(this.grav[i]>0&&this.pos[i*3+1]<-0.5){this.kill(i);i--;continue;}
       this.size[i]=lerp(this.s0[i],this.s1[i],Math.sqrt(t));
