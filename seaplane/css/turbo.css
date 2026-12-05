@@ -11,6 +11,7 @@
 .btn.turbo .val{font:700 17px/1 var(--f-num);letter-spacing:.02em;font-variant-numeric:tabular-nums;color:var(--ink);pointer-events:none}
 .btn.turbo:not(.on) .val{font-size:13px;letter-spacing:.1em;color:var(--ink-dim)}
 .thr .rd .btn.turbo.held,.thr .rd .btn.turbo.on{opacity:1}
-.btn.turbo.held{background:rgba(255,178,62,.22)}
-.btn.turbo.on{border-color:var(--caution);background:rgba(255,178,62,.16);box-shadow:0 0 10px rgba(255,178,62,.35)}
+/* the caution tint over the dark glass, not over the sky: amber on a bright sky alone reads badly */
+.btn.turbo.held{background:linear-gradient(rgba(255,178,62,.22),rgba(255,178,62,.22)),var(--glass-strong)}
+.btn.turbo.on{border-color:var(--caution);background:linear-gradient(rgba(255,178,62,.16),rgba(255,178,62,.16)),var(--glass-strong);box-shadow:0 0 10px rgba(255,178,62,.35)}
 .btn.turbo.on .lbl,.btn.turbo.on .val{color:var(--caution)}

@@ -26,7 +26,10 @@ after(() => game && game.close());
 
 /* ---------- page-side helpers ---------- */
 
-/** The model as it is drawn: scale, offset, its box in the aircraft's own frame, and the colours it wears. */
+/**
+ * The model as it is drawn: scale, offset, its box in the aircraft's own frame, and the colours it wears. The box is
+ * the airframe's: the light glows (sprites) are left out, as the strobes' flash and shrink with the frame clock.
+ */
 function modelNow() {
   /* global plane, MO, THREE */
   const sim = window.SeaplaneSim;
@@ -38,7 +41,8 @@ function modelNow() {
   root.position.set(0, 0, 0);
   root.quaternion.set(0, 0, 0, 1);
   root.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(model);
+  const box = new THREE.Box3();
+  for (const part of model.children) if (!part.isSprite) box.expandByObject(part);
   root.position.copy(position);
   root.quaternion.copy(quaternion);
   root.updateMatrixWorld(true);

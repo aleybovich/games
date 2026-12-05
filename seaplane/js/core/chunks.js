@@ -167,7 +167,7 @@ function onChunkData(d){
 function disposeChunk(rec){scene.remove(rec.group);rec.dispose.forEach(d=>d.dispose());SIM.emit('chunk:remove',rec);}
 
 /* ---- cabins on loaded chunks ---- */
-const CABIN_MODEL_MIN_SEGS=32; // coarser chunks (the far rings) carry the cabin record but no model: their ground is too rough to stand on
+const CABIN_MODEL_MIN_SEGS=32; // coarser chunks (the far rings) get the far model (buildFarCabin): their ground is too rough to stand on
 
 // Height of a chunk's terrain as it is drawn (exact on its triangles) at chunk-local x,z. `d` is the worker's chunk data.
 function chunkMeshGround(d){
@@ -182,11 +182,11 @@ function chunkMeshGround(d){
   };
 }
 
-// Gives a newly built chunk its cabin: the record at once, the model (when the chunk is detailed enough) as a job
-// of its own a little later (js/core/chunk-arrivals.js).
+// Gives a newly built chunk its cabin: the record at once, the model (the full one when the chunk is detailed
+// enough, the far one when not) as a job of its own a little later (js/core/chunk-arrivals.js).
 function addCabinToChunk(rec,d){
   rec.cabin=d.cabin;
-  if(d.empty||d.n<CABIN_MODEL_MIN_SEGS)return;
+  if(d.empty)return;
   cabinJobs.push({rec,d});
 }
 // Builds the cabin model of a chunk that is still in the scene; returns its group, or null.
@@ -194,7 +194,8 @@ function buildCabinModel(rec,d){
   if(chunks.get(chunkKey(rec.cx,rec.cz))!==rec)return null;
   const ox=rec.cx*CH.size,oz=rec.cz*CH.size;
   const meshGround=chunkMeshGround(d);
-  const cabin=buildCabin(d.cabin,(x,z)=>meshGround(x-ox,z-oz));
+  const build=d.n<CABIN_MODEL_MIN_SEGS?buildFarCabin:buildCabin;
+  const cabin=build(d.cabin,(x,z)=>meshGround(x-ox,z-oz));
   cabin.group.position.set(d.cabin.x-ox,0,d.cabin.z-oz);
   rec.group.add(cabin.group);
   cabin.geometries.forEach(g=>rec.dispose.push(g));
