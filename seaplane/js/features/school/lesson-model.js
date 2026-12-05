@@ -56,7 +56,7 @@ export function lessonResult({ landing, offLineM, lessonAtTouchdown, tookPhase }
   stats.push(['Flown by', flownBy(lessonAtTouchdown, tookPhase)]);
   const feedback = landing && landing.feedback ? landing.feedback + ' ' : '';
   const text = watched
-    ? 'That was a full circuit. ' + feedback + 'Now fly it yourself: Landing school · fly it, or take over next time.'
+    ? 'That was a full circuit. ' + feedback + 'Next, fly it yourself (Landing school: fly it), or take over at any point.'
     : feedback + 'Fly it again to make it smoother, or go around whenever it does not look right.';
   return { text, stats };
 }

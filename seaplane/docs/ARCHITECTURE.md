@@ -35,7 +35,8 @@ seaplane/
   js/features/index.js     loads every feature (ES module)
   js/features/loader.js    installs features, isolating failures (pure)
   js/features/<name>/index.js   wind, aircraft, flightlog, missions, wildlife, debrief (done); career (the work mode:
-                           cabin names and discovery, the work loop, the hangar, 4.18); atmosphere (stub)
+                           cabin names and discovery, the work loop, the hangar, 4.18); school (Landing school's
+                           two lessons, 4.19); atmosphere (stub)
   sw.js                    service worker; VERSION and CORE are generated
   tools/gen-precache.mjs   regenerates the offline lists in seaplane/sw.js and ../sw.js
   tools/calibrate-takeoff.mjs   measures take-off runs in the physics, compares the aircraft estimate, fits its constants
@@ -277,7 +278,8 @@ windmills and drags like an idling one (`propellerDragAreaM2` in `js/core/physic
 ### 4.6 Tasks and flight state
 
 ```
-sim.registerTask(def)        def: { id, title, tag, brief, start(ctx), update(ctx, dt), end(ctx) }; same id replaces
+sim.registerTask(def)        def: { id, title, tag, brief, after?, start(ctx), update(ctx, dt), end(ctx) }; same id
+                             replaces; a new task is listed last, or right after the task whose id is `after`
 sim.tasks                    the live array of task definitions
 sim.startTask(id)            -> Promise. Does what the Start button does: sound on, steering set up,
                              menu closed, aircraft reset at home, def.start(ctx). Throws RangeError for an
@@ -321,7 +323,7 @@ Task context `ctx` (unchanged from the original game, plus `ctx.world` additions
 `ctx.plane`, `ctx.time` (seconds in this task), `ctx.rand()` (seeded per task start),
 `ctx.world` (same object as `sim.world`), `ctx.objective(title, text, progress)`,
 `ctx.target(pos | null)`, `ctx.action(label, fn)`, `ctx.toast(text)`, `ctx.autopilot(fn | null)`,
-`ctx.coach(cmd | null)`, `ctx.placeAirborne(pos, headingRad, airspeed)`,
+`ctx.coach(cmd | null)` (the instructor's stick display), `ctx.placeAirborne(pos, headingRad, airspeed)`,
 `ctx.placeOnWater(pos, headingRad)` (its water twin: at rest on the water at `pos` { x, z }, e.g. to start or
 resume at a dock; emits `reset` with `airborne: false` and so restores the default aircraft, 4.13),
 `ctx.setThrottle(0..1)` (moves the power lever, e.g. to cruise power after `placeAirborne`; the
@@ -389,7 +391,7 @@ not a crash, e.g. "Search called off"; both optional).
   what was taken over. It trims only once the aircraft has settled on the stick (its angle of attack within
   0.015 rad of what the input holds, `autoSettledAlphaRad`: not in a zoom, a pull-up, a flare or at the
   stall), only in the air, 3 s after lift-off and above 26 m/s (`TRIM_AUTO`), never on the water or the
-  take-off run, and not while a task's autopilot flies (the landing school instructor). Back on the water
+  take-off run, and not while a task's autopilot flies (Landing school's Watch). Back on the water
   below 8 m/s it runs the wheel back to take-off trim, ready for the next take-off.
   It works on what any control scheme (tilt, touch stick, keys) or a `sim.debug` pilot sends. *Manual*: the
   ▲ ▼ buttons under the power read-out (hold to run) and the keys **]** nose-up, **[** nose-down.
@@ -765,8 +767,8 @@ The feedback is one line about the costliest fault: what happened and what to do
 ("Firm: 520 ft/min. Hold the nose up and let it settle."). Every constant is in
 `js/features/flightlog/config.js`.
 
-The grade shows as a banner for 4.5 s (a tap closes it), except in Landing school, which coaches
-its own landings (`QUIET_TASK_IDS`; it is logged there too), and after a crash, which the crash
+The grade shows as a banner for 4.5 s (a tap closes it), except in Landing school's two lessons, which
+put it in their own result (`QUIET_TASK_IDS`; it is logged there too), and after a crash, which the crash
 screen's debrief explains (4.17). `landing:graded` carries the facts
 (`sinkFpm`, `pitchDeg`, `bankDeg`, `speedKt`, `groundSpeedKt`, `driftKt`, `crosswindKt`,
 `bounces`, `crashed`, `crashReason`, `touchAndGo`, `x`, `z`, `time`) plus `score`, `grade`,
@@ -1053,7 +1055,7 @@ every crash; the crash screen shows it as a result note (4.8) beside or under th
   and a second change fills in when fewer than three are left.
 - *Next time* (`recipe-model.js`): 3 to 5 steps per situation (How to land, Staying clear of the stall, Out of a
   dive, Clear of the ground, On the water, Engine out: glide and land, Flying it safely), filled with this
-  flight's numbers (the speeds for its mass and flaps, the wind, Auto or Manual trim, Landing school's 850 ft,
+  flight's numbers (the speeds for its mass and flaps, the wind, Auto or Manual trim, Landing school's 800 ft,
   25% power and 20 ft flare; the Dead stick mission's 68 kt glide and its planning ratio of about 6), the step
   that fixes the main cause stressed; "Rewind 30 s and try:" when a rewind is possible.
 - *View* (`debrief-view.js`, `css/debrief.css`): four sections (Why, At impact, What happened, Next time) in two
@@ -1189,6 +1191,86 @@ lastSlip(), jobsDone(), streak(), taskId
   untouched). Screenshots `career-board-*`, `career-objective-*`, `career-slip-*`, `career-crash-*`,
   `career-hangar-*` at 1280x720 and 844x390.
 
+### 4.19 Landing school: `js/features/school/`
+
+Two tasks, two cards in the Missions list right after Free flight (`after`, 4.6): **Landing school: watch**
+(`school`) and **Landing school: fly it** (`school-fly`). Both fly the same left-hand (or, where the terrain
+wants it, right-hand) circuit from the water: take-off, climb, crosswind, downwind, base, final, landing, stop.
+In Watch the instructor flies it with the pilot's own controls and says what it does; in Guided the pilot flies
+and the instructor says what comes next and corrects gently. The choice of lesson and the School tips setting
+(Many / Few) are the difficulty (rule 11).
+
+- **Files.** `config.js` (every number), pure models unit-tested in Node: `circuit-model.js` (the legs, the
+  frame `along` the landing direction from the touchdown point and `cross` toward the circuit side, the track
+  to join a leg, the path height), `site-model.js` (where), `phase-model.js` (the phase machine both lessons
+  share), `autopilot-model.js`, `coach-model.js`, `caption-model.js` (the message queue), `lesson-model.js`
+  (chip words, the result); views `lesson-view.js` (the caption line, the phase chip), `circuit-view.js`
+  (buoys, gates, the map layer); `school-task.js` wires them to the task runner; `index.js` registers. Styles
+  in `css/school.css`.
+- **The circuit.** 800 ft (244 m) high, the downwind leg 1,100 m out, a 1,500 m final on a 4.5° glide path
+  (about 500 ft/min at 63 kt), the crosswind turn 1,000 m past the touchdown point, the take-off run from 450 m
+  before it. From abeam the touchdown point the height comes down evenly to the top of the glide path;
+  `remainingM` measures the way still to fly, so the path runs on smoothly through turns started early.
+- **Where, and the wind.** `chooseCircuit` tries up to 90 points of deep water 0.5 to 5 km from home and, at
+  each, landing directions straight into the wind first, then up to 30° either side (any direction below 3 kt
+  or with the Wind setting Off): a 650 m lane of water 90 m wide and at least 2.5 m deep, and the whole flight
+  path clear of the ground by 60 m (half its height when low) across a swath. Left-hand first, right-hand if
+  only that fits. Nothing found: a circuit 900 m north of home (`school:planned` `found: false`). The plan is
+  made on the first update, after the wind feature has rolled this flight's wind on `task:start`; then
+  `ctx.placeOnWater` puts the aircraft at the start of the run facing the landing direction. The lesson lands
+  into whatever wind the Wind setting gives and changes no setting; the wind chip shows the wind, the map the
+  circuit.
+- **Phases** (`PHASE_IDS`). `prepare` (flaps 15, at least 3 s) → `takeoff` (full power) → `rotate` (55 kt,
+  nose to 8°) → `climb` (above 8 m; 70 kt with flaps 15, flaps up at 200 ft, then 80 kt clean) → `crosswind`
+  (the turn starts a turn radius plus 4 s early, 25° bank) → `downwind` (level off at 800 ft, power to cruise,
+  80 kt) → `abeam` (along ≤ 0: power back, flaps 15, 70 kt, down the path) → `base` (flaps 30 once on the base
+  track and wings level, 63 kt) → `final` (bank at most 15° once lined up) → `flare` (below 6 m) → `rollout`
+  (on the water: idle, stick back) → `stopped` (under 2 m/s). `goaround` from final when still 15 m up 200 m
+  past the touchdown point, or 160 m off the line inside 400 m; it climbs straight ahead and joins `climb`.
+  Landing on the water from any circuit phase goes to `rollout`; a bounce from `rollout` to `flare`. Each exit
+  is measured on the flight, so the machine follows a pilot who flies the circuit a little differently.
+- **Cues** (`CUES`): a line on entering a phase and a few on events (on the step at 30 kt, flaps up, level-off,
+  flaps 30, lined up, slow down), with words for each lesson: Watch "Abeam the landing spot: power back, flaps
+  15", Guided "Turn left to 180° for downwind". Each is said once per pass through its phase.
+- **Autopilot** (Watch, `ctx.autopilot`, the same command a pilot gives). The track to fly turns toward the
+  leg in proportion to the distance off it (0.15°/m, at most 30°; on final 0.3°/m, 25°), the heading allows
+  for the wind (crab), the bank is 2° per degree of heading error, at most 25° (15° once lined up on final),
+  and rolls in at 12°/s. The climb holds the attitude that holds the speed; a path holds a vertical speed that
+  slews at 0.4 m/s²; the power holds the speed from a feed-forward share (47% level, 30% descending, 23% on
+  final) and the lever moves at most 20%/s. The flare aims for a sink that shrinks with the height and only
+  ever brings the stick back; 15% power until 0.3 m. It touches down at 40 to 160 ft/min, grade A.
+- **Taking over.** In Watch the action button reads TAKE OVER. The pilot touching the controls (`pilot:input`,
+  5: the throttle lever or W/S, the flaps, the stick or keys held past 0.3 for 0.25 s) also takes over:
+  autopilot off, Guided from there, "You have control"; the input of that frame goes through, so a flaps press
+  moves the flaps. In Guided the button reads SHOW ME: the instructor takes it back ("I have control: watch").
+- **Coaching** (Guided, `RULES` in priority order): stall, too slow (stall + 5 kt), steep bank (over 40°), full
+  power, idle power, flaps, fast (7 kt over), slow (5 kt under), low (15 m), high (20 m), line-up (22 m off the
+  centreline on final), track (20° off after 8 s in a phase). A fault counts once it has lasted 1.5 s; the most
+  important one is offered when the screen has been quiet for 2.5 s (Few: 7 s) and the same one was not said in
+  the last 10 s (Few: 22 s). Words: "A bit fast: ease the throttle back", "Too low: add a little power",
+  "Line up: you're right of the centreline", "Turn left to 270°".
+- **On screen.** One caption line under the heading box (`.school-cap`, where the objective panel would be;
+  the lesson shows none), fading in and out, each line 2.6 to 6 s by its length, cut short after 2.2 s when
+  another waits; corrections with an amber edge. The phase chip in the top-center slot ("Downwind 800 ft ·
+  80 kt"). The target marker on the next turn. The nav map draws the circuit dashed, the current leg in cyan,
+  the lane in yellow and the touchdown point. In the world: six pairs of buoys along the touchdown zone and four
+  gates down the glide path. In Watch the instructor's stick display (`ctx.coach`).
+- **The end.** Stopped on the water, the lesson waits up to 4 s for `landing:graded` and completes with the
+  grade (A · 95), sink, speed, distance off the centreline and who flew ("the instructor", "you, from
+  downwind", "you, all of it"). The flight log's banner stays quiet in both lessons (4.14).
+- **Rewind.** `sim.addRewindState` keeps the phase, its time, the cues said and the level-off; after a rewind
+  the captions and the coach start afresh and Watch primes the autopilot from the flight again. A crash shows
+  the crash screen with its debrief and Rewind 30 s, as in any task.
+- **Service** `sim.service('school')`: `status()` → `{ lesson, phase, leg, along, cross, heightM,
+  targetHeightM, speedKt }` or null. **Events** `school:planned` `{ x, z, headingDeg, side, found }`,
+  `school:cue` `{ id, phase, lesson }`, `school:advice` `{ id, text, phase }`.
+- **Tests.** Unit: `school-circuit`, `school-phases`, `school-coaching` (the geometry and the site, the phase
+  machine with its cues and targets, the coaching rules, the messages, the autopilot's limits, the result).
+  Browser: `tests/e2e/school.test.js` (Watch to a stop with grade A or B inside 270 s, in calm air and in a
+  12 kt wind landing into it; the narration in order; taking over by key, flaps and stick, and back; Guided's
+  advice for too fast, too low and off the centreline on final; a crash with rewind and debrief).
+  Screenshots `school-{desktop,phone}-{takeoff,downwind,map,final,guided-advice}.png` at 1280x720 and 844x390.
+
 ## 5. Events
 
 | Event | Payload | When |
@@ -1212,6 +1294,7 @@ lastSlip(), jobsDone(), streak(), taskId
 | `tasks:changed` | `{ id }` | a task was registered or replaced |
 | `service:added` | `{ name }` | `sim.provide` was called |
 | `features:ready` | `{ loaded, failed }` | every feature is installed |
+| `pilot:input` | `{ control }` | the pilot touched the controls while a task's autopilot flies: `'throttle'` (lever, W/S), `'flaps'` (button, F) at once, `'stick'` (stick, arrow keys, rudder keys, tilt) once held past 0.3 for 0.25 s. A listener that clears the autopilot gets that frame's input at once; the flaps then move as asked (4.19) |
 
 `takeoff`, `touchdown` and `crash` are collected during the physics steps and emitted once
 per frame, after the task's `update`. A water crash usually produces a `touchdown`
@@ -1220,7 +1303,8 @@ immediately before the `crash`.
 Events of the features so far: `wind:changed` (4.12), `aircraft:engine`, `aircraft:fuel-low`,
 `aircraft:loaded`, `aircraft:unloaded`, `aircraft:refuelled` (4.13), `landing:graded`,
 `flightlog:entry` (4.14), `mission:planned` (4.15), `debrief:ready` (4.17), `cabin:discovered` (4.18),
-`job:accepted`, `job:done`, `job:lost`, `career:money`, `career:bought` (4.18).
+`job:accepted`, `job:done`, `job:lost`, `career:money`, `career:bought` (4.18), `school:planned`,
+`school:cue`, `school:advice` (4.19).
 
 Features emit their own namespaced events (`landing:graded`, `cabin:discovered`,
 `wind:changed`, ...; PLAN 4.2).
