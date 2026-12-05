@@ -2,11 +2,15 @@
 /* sim.world: the helpers tasks already had (ctx.world) plus scene access and cabin lookups
    for features. Loaded after the core files it reads. */
 (function () {
-  /** Cabin records (docs/ARCHITECTURE.md 4.7) of the terrain chunks that are loaded right now (those around the aircraft). */
-  function loadedCabins() {
+  /**
+   * Cabin records (docs/ARCHITECTURE.md 4.7) of the terrain chunks that are loaded right now (those around the aircraft).
+   * minSegs: only those of chunks at least that detailed (segments per side), i.e. the near ones; chunks of 32 and
+   * up carry the cabin model, so something put on a dock belongs to those.
+   */
+  function loadedCabins(minSegs) {
     const list = [];
     for (const rec of chunks.values()) {
-      if (rec.cabin) list.push(rec.cabin);
+      if (rec.cabin && !(rec.lod.segs < minSegs)) list.push(rec.cabin);
     }
     return list;
   }

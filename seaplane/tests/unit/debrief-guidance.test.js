@@ -193,7 +193,7 @@ test('the fast landing recipe is filled with this flight’s numbers, the wind a
   assert.equal(auto.recipe.intro, 'Rewind 30 s and try:');
   assert.deepEqual(auto.recipe.steps.map(step => step.id), ['slow', 'path', 'flare', 'settle', 'go-around']);
   assert.equal(auto.recipe.steps[0].text,
-    'By 850 ft: flaps 15 below 82 kt, flaps 30 below 74, slow to 63 kt (hold the nose there a moment: Auto trim takes it over).');
+    'By 800 ft: flaps 15 below 82 kt, flaps 30 below 74, slow to 63 kt (hold the nose there a moment: Auto trim takes it over).');
   assert.equal(auto.recipe.steps[1].text, 'Power about 25%, sink about 500 ft/min, wings level, into the wind (from 240° at 12 kt).');
   assert.equal(auto.recipe.steps[2].text, 'At 20 ft: power to idle, ease the nose up to about 5°.');
   assert.equal(auto.recipe.steps[3].text, 'Hold it off; let it settle under 300 ft/min at 55–65 kt.');

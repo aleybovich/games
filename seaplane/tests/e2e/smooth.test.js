@@ -101,34 +101,47 @@ test('new terrain joins a few chunks a frame, nearest first, and is on the GPU b
   game.assertNoErrors();
 });
 
-/** Page side: feeds the adaptive resolution made-up frame times and reports the pixel ratio after each phase. */
+/** Page side: feeds the frame budget made-up frame times and reports the pixel ratio and the rung after each phase. */
 function frameTimesToResolution() {
   const feed = (ms, seconds) => {
     for (let t = 0; t < seconds * 1000; t += ms) adaptResolution(ms);
-    return renderPixelRatio;
+    return { ratio: renderPixelRatio, level: frameBudget.state.level };
   };
+  setResolutionMode('adaptive');
   const full = PIXEL_RATIO;
   const settled = feed(1000 / 60, 3);
-  const slow = feed(30, 6);
+  const slow = feed(30, 60);
   const drawing = renderer.getPixelRatio();
   const reflection = reflRT ? reflRT.width : null;
-  const back = feed(1000 / 60, 60);
+  const expectedReflection = Math.round(canvas.width * 0.5);
+  const back = feed(1000 / 60, 120);
   const pauses = feed(400, 5); // pauses (tab hidden, loading) do not count
-  const result = { full, settled, slow, drawing, reflection, back, pauses, expectedReflection: Math.round(innerWidth * slow * 0.5) };
-  setResolutionLevel(0);
+  const result = {
+    full, settled, slow, drawing, reflection, back, pauses, floor: adaptiveMinRatio(), top: frameBudget.ladder.top,
+    expectedReflection,
+  };
+  setResolutionMode(FRAME_BUDGET_DEFAULT_MODE);
+  setFrameBudgetLevel(0);
   return result;
 }
 
-test('the resolution steps down while frames run long and back up when they are quick again', async () => {
-  const game = await launch('high');
+// The rules changed with the frame budget ladder (details first, resolution last, a higher floor): see
+// frame-budget.test.js for the rungs. Here: the resolution part on a 3x screen, on Adaptive.
+test('on Adaptive the resolution steps down while frames run long, not below the floor, and back up', async () => {
+  const game = await launchGame({ size: SMALL, scale: 3, storage: { 'ff.q': '"high"' } });
+  games.push(game);
   const r = await game.evaluate(frameTimesToResolution);
-  assert.equal(r.settled, r.full, 'at 60 fps the setting\'s own pixel ratio is kept');
-  assert.ok(r.slow < r.full, `at 33 fps it went down to ${r.slow}`);
-  assert.ok(r.slow >= Math.min(r.full, 0.75), 'not below the floor');
-  assert.equal(r.drawing, r.slow, 'the renderer draws at the new ratio');
+  assert.equal(r.settled.ratio, r.full, 'at 60 fps the setting\'s own pixel ratio is kept');
+  assert.equal(r.settled.level, 0);
+  assert.equal(r.slow.level, r.top, 'at 33 fps it went to the bottom of the ladder');
+  assert.ok(r.slow.ratio < r.full, `the ratio went down to ${r.slow.ratio}`);
+  assert.equal(r.slow.ratio, r.floor, 'to the floor and not below');
+  assert.ok(r.floor >= 1.1, `the floor on High is crisp: ${r.floor}`);
+  assert.equal(r.drawing, r.slow.ratio, 'the renderer draws at the new ratio');
   if (r.reflection !== null) assert.equal(r.reflection, r.expectedReflection, 'the reflection follows');
-  assert.equal(r.back, r.full, 'back to full once frames are quick');
-  assert.equal(r.pauses, r.full, 'long pauses do not lower it');
+  assert.equal(r.back.ratio, r.full, 'back to full once frames are quick');
+  assert.equal(r.back.level, 0);
+  assert.equal(r.pauses.ratio, r.full, 'long pauses do not lower it');
   game.assertNoErrors();
 });
 
@@ -144,6 +157,6 @@ test('the performance overlay is off by default and on with ?perf', async () => 
   });
   assert.match(text, /\d+ fps · worst \d+ ms/);
   assert.match(text, /chunks \d+\/s, \d+ waiting · prog \d+/);
-  assert.match(text, /px \d\.\d\d \/ \d\.\d\d/);
+  assert.match(text, /px \d\.\d\d \/ \d\.\d\d · rung \d+\/\d+ (sharp|adaptive)/);
   game.assertNoErrors();
 });

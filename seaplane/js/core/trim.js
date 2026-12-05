@@ -38,7 +38,7 @@ function autoTrimAllowed(){
 
 const trimFacts={canTrim:false,alphaPerInput:0,alphaBeyondNeutralRad:0}; // what Auto needs from the physics
 // Called by readInput once per frame with the pitch input of whoever flies; returns the input the controls
-// get. flownByTask: a task's autopilot (the landing school instructor) flies and trims nothing.
+// get. flownByTask: a task's autopilot (Landing school's Watch) flies and trims nothing.
 function trimPitchInput(pitch,dt,flownByTask){
   if(!trimIsAuto()){
     turnTrimWheel(trimState,manualTrimDirection(),dt,TRIM_CFG);

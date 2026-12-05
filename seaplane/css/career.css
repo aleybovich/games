@@ -6,6 +6,8 @@
 .wk-title{font:600 20px/1.1 var(--f-num);letter-spacing:.06em;text-transform:uppercase}
 .wk-meta{font:600 16px/1.1 var(--f-num);font-variant-numeric:tabular-nums;color:var(--ink-dim);white-space:nowrap}
 .wk-note{margin:0;font:400 13px/1.4 var(--f-text);color:var(--ink-dim)}
+/* the one line that says what to save for next */
+.wk-goal{color:var(--ink);font-weight:500}
 .wk-cards{display:flex;flex-direction:column;gap:6px}
 .wk-card,.wk-job{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:8px;background:rgba(255,255,255,.04);padding:6px 8px 6px 10px}
 .wk-job{border-color:var(--nav);background:rgba(255,95,210,.08)}
@@ -34,6 +36,18 @@
 .wk-hangar-wait .wk-price{color:var(--ink-dim)}
 .wk-hangar-fitted,.wk-hangar-flying{border-color:rgba(99,224,138,.45)}
 .wk-aircraft{color:var(--ink)}
+/* paint: a row of chips, each with its two colours */
+.wk-paint-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.wk-paint{display:flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:8px;background:rgba(255,255,255,.04);
+  color:var(--ink);padding:5px 9px 5px 6px;font:600 13px/1.1 var(--f-num);letter-spacing:.04em;text-transform:uppercase;cursor:pointer}
+.wk-paint b{font-weight:600}
+.wk-paint:disabled{cursor:default}
+.wk-paint-wait{color:var(--ink-dim)}
+.wk-paint-on{border-color:rgba(99,224,138,.45)}
+.wk-paint-buy,.wk-paint-use{border-color:var(--sel)}
+.wk-swatch{flex:0 0 auto;width:22px;height:22px;border-radius:50%;border:1px solid rgba(255,255,255,.55)}
+.wk-paint-price{font-style:normal;font-variant-numeric:tabular-nums;color:var(--ink-dim)}
+.wk-paint-on .wk-paint-price{color:var(--good)}
 
 /* ---- HUD: money chip (bottom-left slot) and the pay slip, which sits where banners go (below the objective panel)
    and lets touches through ---- */
@@ -55,6 +69,16 @@
   .wk-l2{font-size:12px}
   .wk-accept{padding:8px 10px;font-size:13px}
   .wk-switch button{padding:5px 9px;font-size:12px}
+  /* the hangar on a phone: two rows side by side, so the aircraft and four upgrades show without scrolling */
+  .wk-aircraft{display:none} /* the row marked Flying says it; the line's room goes to the rows */
+  .wk-hangar-list{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+  .wk-hangar-list .wk-list-title{grid-column:1/-1;margin-top:0}
+  .wk-hangar-list .wk-card{padding:4px 6px 4px 8px;gap:6px;align-items:flex-start}
+  .wk-hangar-list .wk-l1{font-size:14px}
+  .wk-hangar-list .wk-l2{white-space:normal;line-height:1.25}
+  .wk-hangar-list .wk-buy{padding:6px 8px;align-self:center}
+  .wk-paint{padding:4px 7px 4px 5px;font-size:12px}
+  .wk-swatch{width:18px;height:18px}
   .wk-slip{padding:5px 12px 6px;font-size:13px}
   .wk-slip-t{font-size:16px;margin:1px 0 2px}
 }

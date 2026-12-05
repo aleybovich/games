@@ -28,8 +28,8 @@ and progress that carries over. This file is the brief every contributor works f
 - Sea state follows the wind: swell height, whitecaps, wind streaks, calm patches in the lee.
   The pilot can read wind direction and strength from the water.
 - **Glassy water**: in a dead calm the surface is a mirror and height is hard to judge.
-- Aids: a windsock beside the start (built; docks and cabins can get theirs through
-  `wind.addWindsock`), smoke drift, a HUD wind readout (always on in Easy, coarse or
+- Aids: a windsock beside the start and one on every cabin dock near the aircraft (built; the
+  docks' are put up by the work mode through `wind.addWindsock`), smoke drift, a HUD wind readout (always on in Easy, coarse or
   delayed in Real so reading the water matters).
 
 ### 1.2 Work mode: pick a job, fly it, get paid
@@ -78,6 +78,9 @@ the last dock for $50. Nothing else costs money: no upkeep, no fees, no time.
 | STOL kit | $3,500 | lifts off 5 kt slower: take-off run 17 % shorter, gentler landings |
 | **Otter** (second aircraft) | $15,000 | 800 kg or 8 seats, about 13 kt faster; heavy: fully loaded it needs a third more water (640 m against 480 m) |
 
+**Paint**: Ocean blue, Forest green, Bush yellow, Midnight, $300 each beside the original red and white; for
+looks only, worn by whichever aircraft is flown, changed for nothing among those owned.
+
 Upgrades stay fitted on both aircraft. Changing between owned aircraft is free, at a dock, with no job
 aboard. Free flight and the missions always fly the standard Beaver and never touch the money.
 
@@ -104,10 +107,10 @@ airframe, for which all hooks multiply by exactly 1, so the other modes fly as b
 | WB | The loop: boards, jobs, UNLOAD, pay slip, tip, streak, specials, new places, long hauls, automatic fuel, repair, tow, Work Easy / Normal | on main |
 | WC | Hangar: five upgrades through `aircraft.fit` | on main |
 | WD | Second aircraft: the Otter | on main |
-| WE | Own look for the Otter and a paint choice (needs a small tint or model hook in the core) | planned |
+| WE | Own look for the Otter (the model drawn 16 % wider and 30 % longer) and a paint choice (four schemes, $300 each), through `sim.aircraft.setLook` | on main |
 | WF | Skill jobs that reuse the missions' scoring through a service, never an import: scenic tour (smooth flying tip), rescue pick-up, short-lake delivery | planned |
 | WG | Weather and wind bonuses on the card once pieces 5 and 6 exist ("gusty at the destination: +15 %") | planned |
-| WH | A goal line in the Work tab ("Next: the Otter, $6,200 to go") and totals in the logbook | planned |
+| WH | A goal line in the Work tab ("Next: the Otter · $6,200 to go": the cheapest thing not owned yet) and work totals in the logbook (jobs, money earned, cabins found) | on main |
 
 ### 1.3 Payload and fuel
 - Cargo and passengers have weight; weight changes take-off run, climb and stall speed.
@@ -147,6 +150,12 @@ airframe, for which all hooks multiply by exactly 1, so the other modes fly as b
   time, a short recipe for the situation filled with this flight's numbers ("Rewind 30 s and try: ..."). On a
   phone the buttons stay in view and the debrief scrolls beside them. Crash, understand why, rewind, try again.
   Always on.
+- **Landing school**: two lessons on one circuit from the water. *Watch*: the instructor takes off, climbs to
+  800 ft, flies crosswind, downwind, base and final and lands, with the player's own controls, saying each step
+  in one short line ("Abeam the landing spot: power back, flaps 15"); touching any control takes over.
+  *Fly it*: the player flies the same circuit, the instructor says what comes next and corrects gently, the most
+  important first ("A bit fast: ease the throttle back"). The circuit is on the map, buoys and gates in the
+  water; the landing is graded at the end; it lands into the wind. School tips Many / Few.
 
 ### 1.7 Flight model realism
 The aircraft flies like a Beaver-class floatplane, not a clean landplane. Floats, struts and a
@@ -247,11 +256,11 @@ shelter rule the water shader draws is `sim.env.shelterRule` / `sim.world.shelte
 `docs/ARCHITECTURE.md` section 5.
 Core emits: `frame(dt)`, `physics(dt)`, `render(dt)`, `task:start`, `task:end`,
 `task:complete`, `task:fail`, `result:show`, `takeoff(info)`, `touchdown(info)`, `crash(info)`, `reset(info)`, `rewind(info)`,
-`chunk:add(rec)`, `chunk:remove(rec)`, `menu:open`, `menu:close`, `tasks:changed`,
+`chunk:add(rec)`, `chunk:remove(rec)`, `menu:open`, `menu:close`, `tasks:changed`, `pilot:input({ control })`,
 `service:added`, `features:ready`.
 Features may emit their own, namespaced: `landing:graded`, `cabin:discovered`,
 `job:accepted`, `job:done`, `job:lost`, `career:money`, `career:bought`, `wind:changed`, `time:changed`, `weather:changed`,
-`debrief:ready`.
+`debrief:ready`, `school:planned`, `school:cue`, `school:advice`.
 
 ### 4.3 Services
 `sim.provide(name, api)` registers; `sim.service(name)` returns the api or `null`.
@@ -266,6 +275,7 @@ Callers must handle `null`.
 | `wildlife` | wildlife | `enabled()`; `vessels()`, `whales()`, `birds()` → positions and kinds; `nearest(kind, pos)`; `counts()`; `spawn(kind, options)` to place one by hand (tests, screenshots, missions), `remove(id)`, `clearSpawned()`. Details: ARCHITECTURE 4.16 |
 | `debrief` | debrief | `last()` → the last crash's debrief `{ known, cause, situation, heading, lines, atImpact, timeline, recipe }` or null; `summary()`. Details: ARCHITECTURE 4.17 |
 | `career` | career | Cabins: `cabins()` the discovered cabins (records with `name`, `discoveredAt`); `nearestCabin(pos)`; `isDiscovered(id)`; `cabinName(cabinOrId)`; `berthed()`; `whenLoaded()`. Work: `started()`, `working()`; `level()` → `'easy'|'normal'` (Work setting); `money()`; `earn(usd, reason)`; `spend(usd, reason)` → boolean; `job()` the job in the one slot; `dock()` the dock the aircraft sits at; `board(dockId)` → Promise of `{ dock, jobs }`; `accept(jobId)`; `unload()` → the pay slip `{ lines, totalUsd }`; `dropJob()`; `lastSlip()`, `jobsDone()`, `streak()`; `hangar()` → `{ plane, planes, upgrades, capacity }`; `buy(id)`, `fly(id)` → null or why not; emits `job:accepted`, `job:done`, `job:lost`, `career:money`, `career:bought`. Details: ARCHITECTURE 4.18 |
+| `school` | school | `status()` → the lesson in progress `{ lesson, phase, leg, along, cross, heightM, targetHeightM, speedKt }` or null; emits `school:planned`, `school:cue`, `school:advice`. Details: ARCHITECTURE 4.20 |
 
 ### 4.4 UI extension points
 Signatures and layout budgets: `docs/ARCHITECTURE.md` sections 4.8, 4.9 and 6.
@@ -315,7 +325,7 @@ Rules for a piece:
 | # | Piece | Gives the player | Status |
 |---|---|---|---|
 | 0 | Foundation: split into files, public API, test harness, offline lists | nothing visible; same game, tabbed menu | on main |
-| 1 | Wind core: Wind Off / Easy / Real, Waves Easy / Real, gusts, terrain effects, on-water handling, HUD read-out | wind to fly in | on main: the windsock floats beside the start; windsocks at docks and cabins are still to do (fire smoke drifts with the wind since piece 5) |
+| 1 | Wind core: Wind Off / Easy / Real, Waves Easy / Real, gusts, terrain effects, on-water handling, HUD read-out | wind to fly in | on main: the windsock floats beside the start and stands on the cabin docks; fire smoke drifts with the wind since piece 5 |
 | 2 | Cabins: placement that finds usable shores, cabin on a slope, dock and berth, glow at dusk, map marks | cabins in the world | on main |
 | 3 | Aircraft systems and logbook: Fuel & weight Off / Real, cargo, engine failure, take-off read-out, landing grades, logbook | weight and fuel matter; every landing graded | on main |
 | 4 | Rendering groundwork: sun, sky, fog and sea surface adjustable at run time | nothing visible yet (the water already follows Waves Real: ripples, whitecaps, calm lee) | on main |
@@ -332,6 +342,8 @@ Rules for a piece:
 | 16 | Smooth frames: no hitches when turning, adaptive resolution | steady frame rate on phones | on main |
 | 17 | Crash debrief, full: facts vs targets, timeline, how to do it next time | learn from every crash | on main |
 | 18 | Nav map fix: drag the panel from anywhere, pinch and two-finger pan, zoom to 150 m across with finer terrain, re-centre, the navigation target with line, bearing, distance and edge arrow (`sim.map.setTarget`) | a map that works on the phone and shows where to go | on main |
+| 19 | Sharp on phones: a frame budget that sheds details (sky map rate, reflection, wake foam, bloom) before it lowers the resolution, with a crisp floor; Resolution Sharp / Adaptive; the canvas fills the screen in portrait; no foam streaks | a sharp picture on High on a phone, a steady frame rate | on main |
+| 20 | Landing school rebuilt (1.6): Watch flies a whole circuit and narrates it, Fly it coaches; one phase machine | learn the circuit by watching, then flying it | on main |
 | 11 | Final review: correctness, code quality, play-through on phone and desktop sizes | | |
 
 Row W replaces the former piece 9 (Career) and the earlier W1 to W18 phases, which were dropped for the

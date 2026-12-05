@@ -249,6 +249,7 @@ function measureHud() {
   }
   const widgets = {};
   document.querySelectorAll('[data-widget]').forEach(el => {
+    if (!shown(el)) return; // a widget its feature hides takes no room
     widgets[el.dataset.widget] = { slot: el.parentElement.id, ...rect(el) };
   });
   return { fixed, widgets, view: { width: innerWidth, height: innerHeight } };
@@ -261,9 +262,9 @@ function overlaps(a, b) {
 /** Controls a widget may share space with: the stick zone covers the whole right half on touch devices. */
 const MAY_OVERLAP = { 'slot-top-center': ['stickZone'] };
 
-function assertWidgetsClear(layout, label) {
+function assertWidgetsClear(layout, label, count = 6) {
   const names = Object.keys(layout.widgets);
-  assert.equal(names.length, 6, `${label}: all widgets are laid out`);
+  assert.equal(names.length, count, `${label}: all widgets are laid out`);
   for (const name of names) {
     const widget = layout.widgets[name];
     assert.ok(widget.width > 0 && widget.height > 0, `${label}: ${name} is visible`);
@@ -323,13 +324,15 @@ for (const size of ['phone', 'desktop']) {
     await game.evaluate(() => document.getElementById('nav-big').click());
     await game.advance(1);
     const school = await game.evaluate(measureHud);
-    assertWidgetsClear(school, `${size} (landing school, large map)`);
+    // the six, plus the lesson's phase chip where there is room for it (not on a phone: css/school.css)
+    assertWidgetsClear(school, `${size} (landing school, large map)`, size === 'phone' ? 6 : 7);
     await game.screenshot(path.join(ARTIFACTS, `hud-widgets-${size}-school.png`));
     await game.evaluate(() => {
       document.getElementById('nav-big').click();
       window.testWidgets.forEach(widget => widget.remove());
       window.SeaplaneSim.ui.action(null, null, 'test');
     });
+    await game.startTask('free'); // ending the lesson removes its chip
     assert.equal(await game.evaluate(() => document.querySelectorAll('[data-widget]').length), 0);
   });
 }
@@ -453,7 +456,7 @@ test("a task's ctx.action still drives the button and is cleared when the task e
     const button = document.getElementById('b-act');
     return button.hidden ? null : document.getElementById('b-act-l').textContent;
   });
-  assert.equal(during, 'TRY IT', 'landing school offers to hand over the controls');
+  assert.equal(during, 'TAKE OVER', 'landing school offers to hand over the controls');
   await game.startTask('free');
   const afterwards = await game.evaluate(() => document.getElementById('b-act').hidden);
   assert.equal(afterwards, true);
