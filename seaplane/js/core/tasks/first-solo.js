@@ -14,4 +14,4 @@ registerTask({id:'first',title:'First solo',tag:'Tutorial',brief:'Take off, clim
     while(this.s<steps.length&&steps[this.s][2]()){this.s++;ctx.toast('✓ '+(steps[this.s-1][0]));}
     if(this.s>=steps.length){ctx.complete('That is a full circuit on floats. You are signed off to fly solo.',[['Time',fmtTime(ctx.time)],['Touchdown',ctx.plane.lastTouch?fpm(ctx.plane.lastTouch.vs)+' fpm':'—']]);return;}
     ctx.objective('First solo · '+(this.s+1)+'/'+steps.length,steps[this.s][0]+': '+steps[this.s][1],this.s/steps.length);
-    ctx.target(this.s>=5?this.home:null);}});
+    ctx.target(this.s>=5?this.home:null,'Start buoy');}});

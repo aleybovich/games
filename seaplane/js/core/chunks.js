@@ -106,7 +106,8 @@ function buildMapTile(tx,tz,T,R){
       const sh=clamp(1+(dx+dz)*0.42,0.52,1.42);r*=sh;g*=sh;b*=sh;
       if(H[k-1]<=0||H[k+1]<=0||H[k-W]<=0||H[k+W]<=0){r*=0.55;g*=0.6;b*=0.62;} // coastline
     }
-    const o=(j*R+i)*4;px[o]=r;px[o+1]=g;px[o+2]=b;px[o+3]=a;}
+    // opaque: the colour as it showed over the map's dark glass, so the overlapping edges of tiles never show as seams
+    const o=(j*R+i)*4,t=a/255;px[o]=r*t+16*(1-t);px[o+1]=g*t+34*(1-t);px[o+2]=b*t+46*(1-t);px[o+3]=255;}
   return px;
 }
 const WORKER_SRC=['const clamp='+clamp.toString()+';','const lerp='+lerp.toString()+';','const smooth='+smooth.toString()+';',
@@ -115,7 +116,7 @@ const WORKER_SRC=['const clamp='+clamp.toString()+';','const lerp='+lerp.toStrin
   createCabinSiteSearch.toString(),'const cabinSites=createCabinSiteSearch(terrainHeight);',
   findCabin.toString(),instancesClearOfCabin.toString(),treesClearOfCabin.toString(),rocksClearOfCabin.toString(),
   buildChunkData.toString(),buildMapTile.toString(),
-  'onmessage=e=>{const d=e.data;if(d.cabinQuery){postMessage({cabinQuery:1,cx:d.cx,cz:d.cz,cabin:findCabin(d.cx,d.cz,d.size)});return;}if(d.map){const px=buildMapTile(d.tx,d.tz,d.T,d.R);postMessage({map:1,tx:d.tx,tz:d.tz,px},[px.buffer]);return;}const r=buildChunkData(d.cx,d.cz,d.segs,d.size,d.trees,d.rocks,d.dens);r.out.id=d.id;postMessage(r.out,r.transfer);};'].join('\n');
+  'onmessage=e=>{const d=e.data;if(d.cabinQuery){postMessage({cabinQuery:1,cx:d.cx,cz:d.cz,cabin:findCabin(d.cx,d.cz,d.size)});return;}if(d.map){const px=buildMapTile(d.tx,d.tz,d.T,d.R);postMessage({map:1,tx:d.tx,tz:d.tz,T:d.T,px},[px.buffer]);return;}const r=buildChunkData(d.cx,d.cz,d.segs,d.size,d.trees,d.rocks,d.dens);r.out.id=d.id;postMessage(r.out,r.transfer);};'].join('\n');
 let worker=null;const syncQueue=[];
 try{worker=new Worker(URL.createObjectURL(new Blob([WORKER_SRC],{type:'text/javascript'})));worker.onmessage=e=>{if(e.data.cabinQuery)onCabinAnswer(e.data);else if(e.data.map)onMapTile(e.data);else queueArrivedChunk(e.data);};
   worker.onerror=()=>{worker=null;for(const [k,p] of pending)syncQueue.push(p.msg);answerCabinQueriesHere();};}catch(e){worker=null;}

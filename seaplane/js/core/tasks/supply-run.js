@@ -16,4 +16,4 @@ registerTask({id:'cargo',title:'Supply run',tag:'Medium',brief:'Carry supplies t
     let msg;if(p.onWater&&p.airTime===0&&this.t0==null)msg='Take off and head for the magenta marker.';
     else if(!p.onWater)msg=d>1500?'Fly to '+this.name+'.':'Line up over open water and land in the inlet.';
     else msg=d<120?'Taxi slowly alongside the dock and stop.':'Taxi to the dock.';
-    ctx.objective('Supply run · '+this.name,msg,null);ctx.target(this.berth);}});
+    ctx.objective('Supply run · '+this.name,msg,null);ctx.target(this.berth,this.name+' dock');}});

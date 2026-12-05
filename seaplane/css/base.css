@@ -120,13 +120,14 @@ canvas#gl{position:fixed;inset:0;width:100%;height:100%;display:block}
 .horizon:before,.horizon:after{content:"";position:absolute;top:0;width:16px;height:2px;background:var(--ink)}
 .horizon:before{left:-6px}.horizon:after{right:-6px}
 
-/* nav panel: moving map on glass. Drag the title bar to move it; touches on the map itself fall through to the flight stick */
+/* nav panel: moving map on glass. The whole panel takes its touches (none reaches the stick zone or the page):
+   one finger anywhere moves it, two fingers pinch and pan the map (js/core/nav-map-input.js) */
 .btn[aria-pressed="true"]{border-color:rgba(111,224,255,.6);color:var(--sel)}
-.nav{position:absolute;z-index:3;right:calc(12px + env(safe-area-inset-right,0px));top:calc(54px + env(safe-area-inset-top,0px));pointer-events:none;display:flex;flex-direction:column;gap:5px;padding:6px;
+.nav{position:absolute;z-index:3;right:calc(12px + env(safe-area-inset-right,0px));top:calc(54px + env(safe-area-inset-top,0px));pointer-events:auto;touch-action:none;cursor:grab;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;display:flex;flex-direction:column;gap:5px;padding:6px;
   background:var(--glass);border:1px solid var(--line);border-radius:10px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:0 6px 22px rgba(0,0,0,.28);--ms:clamp(140px,27vh,210px)}
 .nav.lg{--ms:clamp(170px,min(calc(100vh - 205px),42vw),520px)}
 .nav-h{display:flex;align-items:center;gap:5px;padding:0 1px 0 3px;pointer-events:auto;cursor:grab;touch-action:none}
-.nav.drag{box-shadow:0 10px 30px rgba(0,0,0,.45);border-color:rgba(111,224,255,.5)}
+.nav.drag{box-shadow:0 10px 30px rgba(0,0,0,.45);border-color:rgba(111,224,255,.5);cursor:grabbing}
 .nav.drag .nav-h{cursor:grabbing}
 .nav-h .lbl{display:flex;align-items:center;gap:6px;font:600 11px/1 var(--f-num);letter-spacing:.16em;text-transform:uppercase;color:var(--ink-dim);margin-right:auto}
 .nav-h .lbl b{font-weight:600}
@@ -137,9 +138,17 @@ canvas#gl{position:fixed;inset:0;width:100%;height:100%;display:block}
 .nav-h button svg{width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .nav-m{position:relative;width:var(--ms);height:var(--ms);border-radius:7px;overflow:hidden;border:1px solid var(--line);background:rgba(8,14,18,.30)}
 .nav-m canvas{display:block;width:100%;height:100%}
+/* re-centre: shown while the map is panned away from the aircraft */
+.nav-rc{position:absolute;right:5px;bottom:5px;width:30px;height:30px;padding:0;display:grid;place-items:center;cursor:pointer;touch-action:none;
+  border:1px solid rgba(111,224,255,.55);border-radius:50%;background:rgba(8,14,18,.72);color:var(--sel);box-shadow:0 2px 8px rgba(0,0,0,.4)}
+.nav-rc[hidden]{display:none}
+.nav-rc:active{background:rgba(111,224,255,.25)}
+.nav-rc:focus-visible{outline:2px solid var(--sel);outline-offset:1px}
+.nav-rc svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round}
+.nav-rc svg .dot{fill:currentColor;stroke:none}
 /* on tall screens the enlarged map drops below the objective box instead of covering it */
 @media (min-height:560px){.nav.lg{top:calc(126px + env(safe-area-inset-top,0px));--ms:clamp(170px,min(calc(100vh - 276px),42vw),520px)}}
-@media (pointer:coarse){.nav-h button{width:30px;height:28px}.nav-h .lbl b{display:none}.nav{--ms:clamp(150px,27vh,210px)}}
+@media (pointer:coarse){.nav-h button{width:30px;height:28px}.nav-rc{width:36px;height:36px}.nav-h .lbl b{display:none}.nav{--ms:clamp(150px,27vh,210px)}}
 @media (orientation:landscape){.hud.map-on .tc{max-width:min(560px,calc(100vw - 400px))}}
 @media (orientation:portrait) and (pointer:coarse){.nav{top:calc(104px + env(safe-area-inset-top,0px));--ms:120px}}
 
