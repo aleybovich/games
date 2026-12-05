@@ -33,9 +33,30 @@ function applyEnvLights(sky){
   hemi.groundColor.setRGB(sky.ambientGroundColor.r,sky.ambientGroundColor.g,sky.ambientGroundColor.b);
   hemi.intensity=Math.max(finiteOr(sky.ambient,0),0);
 }
+/* The far cascades (all but the first) may be redrawn only every CSM_LAZY.farEvery frames (the frame budget's
+   farShadows rung, adaptive-resolution.js). A far cascade skipped in a frame keeps both its old map and its old
+   light position (and so its old shadow matrix), so the two always match and nothing swims; the terrain it covers
+   does not move, and it only lags the camera's view by a frame or two at a distance. farEvery 1: every cascade
+   every frame, as always. Allocates nothing. */
+const CSM_LAZY={farEvery:1,frame:0,held:[]};
+if(csm)for(let i=0;i<csm.lights.length;i++)CSM_LAZY.held.push({pos:new THREE.Vector3(),target:new THREE.Vector3(),due:true});
+function updateCascades(){
+  const lights=csm.lights,every=CSM_LAZY.farEvery,frame=++CSM_LAZY.frame;
+  for(let i=0;i<lights.length;i++){
+    const h=CSM_LAZY.held[i];
+    h.due=i===0||every<=1||(frame+i)%every===0;
+    if(!h.due){h.pos.copy(lights[i].position);h.target.copy(lights[i].target.position);}
+  }
+  csm.update();
+  for(let i=0;i<lights.length;i++){
+    const h=CSM_LAZY.held[i],shadow=lights[i].shadow;
+    if(!h.due){lights[i].position.copy(h.pos);lights[i].target.position.copy(h.target);}
+    shadow.autoUpdate=h.due;shadow.needsUpdate=false;
+  }
+}
 // Moves the shadow-casting light(s) with the view: the cascades follow the camera, the single light the aircraft.
 function placeSunLight(center){
-  if(csm){csm.update();return;}
+  if(csm){updateCascades();return;}
   sun.position.copy(center).addScaledVector(ENV_STATE.lightDir,SUN_LIGHT_DISTANCE_M);
   sun.target.position.copy(center);
 }

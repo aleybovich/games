@@ -1,12 +1,42 @@
 'use strict';
 /* js/core/main.js: Main loop and boot. */
 /* ------------------------------ main loop ----------------------------- */
-function resize(){const w=innerWidth,h=innerHeight,pr=renderPixelRatio;renderer.setPixelRatio(pr);renderer.setSize(w,h,false);camera.aspect=w/h;camera.fov=w<h?72:60;camera.updateProjectionMatrix();
+/* The canvas covers the visible viewport. Its size is set here, in CSS pixels, from what the browser says is
+   visible (innerWidth/innerHeight, or the visual viewport when it is larger), not left to CSS: on iPhones
+   `height:100%` of a fixed element is the height with the browser's bars shown, so with the bars hidden the
+   canvas stopped short and left a dark band at the bottom. The drawing buffer, the post-processing targets,
+   FXAA's texel size and the reflection are all derived from the canvas's actual (whole-pixel) buffer size, so they
+   always match, whatever the pixel ratio. Orientation changes and the bars showing or hiding do not always send
+   a resize event at the right moment, so the frame loop also checks the size every VIEW.checkEveryFrames. */
+const VIEW={w:0,h:0,innerW:0,innerH:0,checkEveryFrames:30,frames:0};
+function measureViewport(){
+  VIEW.innerW=innerWidth;VIEW.innerH=innerHeight;
+  let w=innerWidth,h=innerHeight;
+  const vv=window.visualViewport;
+  if(vv&&Math.abs(vv.scale-1)<0.01){w=Math.max(w,Math.round(vv.width));h=Math.max(h,Math.round(vv.height));}
+  VIEW.w=Math.max(1,w);VIEW.h=Math.max(1,h);
+}
+function resize(){
+  measureViewport();
+  const w=VIEW.w,h=VIEW.h,pr=renderPixelRatio;
+  renderer.setPixelRatio(pr);renderer.setSize(w,h,true);
+  const bw=renderer.domElement.width,bh=renderer.domElement.height; // whole device pixels
+  camera.aspect=w/h;camera.fov=w<h?72:60;camera.updateProjectionMatrix();
   if(csm)csm.updateFrustums();
-  if(composer){composer.setPixelRatio(pr);composer.setSize(w,h);fxaa.material.uniforms.resolution.value.set(1/(w*pr),1/(h*pr));}
-  if(reflRT)reflRT.setSize(Math.round(w*pr*0.5),Math.round(h*pr*0.5));
-  const sc=renderer.domElement.height/(2*Math.tan(camera.fov*D2R/2));[spray,foam,smoke,embers].forEach(p=>p.mat.uniforms.uScale.value=sc);}
-addEventListener('resize',resize);addEventListener('resize',()=>placeNav());
+  if(composer){composer.setSize(bw,bh);fxaa.material.uniforms.resolution.value.set(1/bw,1/bh);} // composer's own ratio is 1
+  if(reflRT)reflRT.setSize(Math.round(bw*0.5),Math.round(bh*0.5));
+  const sc=bh/(2*Math.tan(camera.fov*D2R/2));[spray,foam,smoke,embers].forEach(p=>p.mat.uniforms.uScale.value=sc);}
+function onViewportChange(){resize();placeNav();}
+// Called every frame: a cheap look at the window size now and then, for the changes no event reported.
+function checkViewport(){
+  if(++VIEW.frames<VIEW.checkEveryFrames)return;
+  VIEW.frames=0;
+  if(innerWidth!==VIEW.innerW||innerHeight!==VIEW.innerH)onViewportChange();
+}
+addEventListener('resize',onViewportChange);
+if(window.visualViewport)visualViewport.addEventListener('resize',onViewportChange);
+// iOS reports the new size a little after the orientation change itself
+addEventListener('orientationchange',()=>{onViewportChange();setTimeout(onViewportChange,150);setTimeout(onViewportChange,600);});
 let last=performance.now(),acc=0;const FIXED=1/120;
 const MAX_STEPS_PER_FRAME=16;   // a slow frame runs at most this many physics steps, then drops the backlog
 const CRASH_RESULT_DELAY_S=1.8; // flying time between the crash and the result screen
@@ -92,6 +122,7 @@ function frame(now){
   const deltaMs=now-last;
   let dt=Math.min(0.1,deltaMs/1000);last=now;
   if(loopControl.realtime&&loopControl.rendering){adaptResolution(deltaMs);notePerfFrame(deltaMs);}
+  checkViewport();
   if(loopControl.realtime)updateSim(dt);
   if(loopControl.rendering)renderFrame(dt);
 }
@@ -164,7 +195,8 @@ function renderFrame(dt){
   placeSunLight(pose.pos);
   if(mode==='fly')updateHUD(dt);
   sfx.update();
-  if(POST)renderReflection();
+  applyFrameBudget(dt);
+  if(POST&&reflectionShown())renderReflection();
   renderer.shadowMap.needsUpdate=true;
   if(composer)composer.render(dt);else renderer.render(scene,camera);
   SIM.emit('render',dt);

@@ -28,7 +28,7 @@ function renderReflection(){
 let composer=null,bloom=null,gradePass=null,fxaa=null;
 if(POST){
   const rt=new THREE.WebGLRenderTarget(4,4,{type:THREE.HalfFloatType,minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter});
-  composer=new THREE.EffectComposer(renderer,rt);composer.setPixelRatio(PIXEL_RATIO);
+  composer=new THREE.EffectComposer(renderer,rt);composer.setPixelRatio(1); // resize() hands it the canvas's buffer size in device pixels
   composer.addPass(new THREE.RenderPass(scene,camera));
   bloom=new THREE.UnrealBloomPass(new THREE.Vector2(256,256),0.38,0.55,3.0);composer.addPass(bloom);
   gradePass=new THREE.ShaderPass({uniforms:{tDiffuse:{value:null},uExposure:{value:1.0}},

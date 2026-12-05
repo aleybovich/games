@@ -211,10 +211,11 @@ void main(){
   fres*=1.0-ROUGH_WATER_DARKENING*clamp(chop-1.0,0.0,1.0);
   vec3 R=reflect(-V,N);
   vec3 refl;
-  if(uReflOn>0.5){
+  if(uReflOn>0.0){ // uReflOn 0..1: the frame budget fades the mirrored scene out (adaptive-resolution.js)
     vec4 rc=uTexMat*vec4(vWorld.x,0.0,vWorld.z,1.0);
     vec2 ruv=clamp(rc.xy/rc.w+N.xz*0.045,0.001,0.999);
     refl=texture2D(tRefl,ruv).rgb;
+    if(uReflOn<1.0)refl=mix(reflectedSky(normalize(vec3(R.x,abs(R.y)+0.02,R.z))),refl,uReflOn);
   } else {
     refl=reflectedSky(normalize(vec3(R.x,abs(R.y)+0.02,R.z)));
   }
