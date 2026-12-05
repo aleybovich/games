@@ -453,7 +453,7 @@ test("a task's ctx.action still drives the button and is cleared when the task e
     const button = document.getElementById('b-act');
     return button.hidden ? null : document.getElementById('b-act-l').textContent;
   });
-  assert.equal(during, 'TRY IT', 'landing school offers to hand over the controls');
+  assert.equal(during, 'TAKE OVER', 'landing school offers to hand over the controls');
   await game.startTask('free');
   const afterwards = await game.evaluate(() => document.getElementById('b-act').hidden);
   assert.equal(afterwards, true);
