@@ -99,10 +99,10 @@ airframe, for which all hooks multiply by exactly 1, so the other modes fly as b
 
 | # | Step | Status |
 |---|---|---|
-| WA | Cabins with names and discovery (the former W1) | done |
-| WB | The loop: boards, jobs, UNLOAD, pay slip, tip, streak, specials, new places, long hauls, automatic fuel, repair, tow, Work Easy / Normal | done |
-| WC | Hangar: five upgrades through `aircraft.fit` | done |
-| WD | Second aircraft: the Otter | done |
+| WA | Cabins with names and discovery (the former W1) | on main |
+| WB | The loop: boards, jobs, UNLOAD, pay slip, tip, streak, specials, new places, long hauls, automatic fuel, repair, tow, Work Easy / Normal | on main |
+| WC | Hangar: five upgrades through `aircraft.fit` | on main |
+| WD | Second aircraft: the Otter | on main |
 | WE | Own look for the Otter and a paint choice (needs a small tint or model hook in the core) | planned |
 | WF | Skill jobs that reuse the missions' scoring through a service, never an import: scenic tour (smooth flying tip), rescue pick-up, short-lake delivery | planned |
 | WG | Weather and wind bonuses on the card once pieces 5 and 6 exist ("gusty at the destination: +15 %") | planned |
