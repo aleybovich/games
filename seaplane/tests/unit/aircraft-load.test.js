@@ -28,6 +28,14 @@ test('cargo without a label gets the default one; bad amounts load nothing', () 
   assert.equal(addCargo(manifest, null).loadedKg, 0);
 });
 
+test('a bigger airframe: its own hold and take-off weight limits', () => {
+  const manifest = createManifest();
+  assert.deepEqual(addCargo(manifest, { kg: 900 }, 1000), { loadedKg: 900, refusedKg: 0 });
+  assert.deepEqual(addCargo(manifest, { kg: 200 }, 1000), { loadedKg: 100, refusedKg: 100 });
+  assert.equal(isOverweight(MAX_TAKEOFF_MASS_KG + 500, 3150), false);
+  assert.equal(overweightKg(3200, 3150), 50);
+});
+
 test('the hold takes at most MAX_CARGO_KG; the rest is refused', () => {
   const manifest = createManifest();
   const result = addCargo(manifest, { kg: MAX_CARGO_KG + 50 });

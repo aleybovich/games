@@ -1,0 +1,117 @@
+// The hangar: which aircraft the pilot owns and flies, which upgrades are fitted, what they make of
+// the airframe and of the boards, and what can be bought. Pure.
+// Saved inside the work object as `hangar`: { plane: id, planes: [ids owned], upgrades: [ids fitted] }.
+import { BOARD_JOBS } from './config.js';
+import { PLANES, START_PLANE, UPGRADES } from './hangar-config.js';
+
+/** A journey's first hangar: the starting aircraft, nothing fitted. */
+export function createHangar() {
+  return { plane: START_PLANE, planes: [START_PLANE], upgrades: [] };
+}
+
+function upgradeById(id) {
+  return UPGRADES.find(upgrade => upgrade.id === id) || null;
+}
+
+/** Known ids of a saved list, each once, in the list's order. */
+function knownIds(list, isKnown) {
+  const out = [];
+  for (const id of Array.isArray(list) ? list : []) {
+    if (isKnown(id) && out.indexOf(id) < 0) out.push(id);
+  }
+  return out;
+}
+
+/** The hangar from what the store gave back: unknown aircraft and upgrades are dropped, the starting aircraft is always owned. */
+export function restoreHangar(saved) {
+  const hangar = createHangar();
+  if (!saved || typeof saved !== 'object') return hangar;
+  hangar.planes = knownIds([START_PLANE].concat(saved.planes), id => !!PLANES[id]);
+  hangar.upgrades = knownIds(saved.upgrades, id => !!upgradeById(id));
+  if (hangar.planes.indexOf(saved.plane) >= 0) hangar.plane = saved.plane;
+  return hangar;
+}
+
+function fitted(hangar) {
+  return hangar.upgrades.map(upgradeById);
+}
+
+/** What the aircraft carries on a job and how many jobs a board offers it: { cargoKg, seats, boardJobs }. */
+export function capacityOf(hangar) {
+  const plane = PLANES[hangar.plane];
+  const out = { cargoKg: plane.cargoKg, seats: plane.seats, boardJobs: BOARD_JOBS };
+  for (const upgrade of fitted(hangar)) {
+    out.cargoKg += upgrade.cargoKg || 0;
+    out.boardJobs += upgrade.boardJobs || 0;
+  }
+  return out;
+}
+
+/**
+ * The airframe for aircraft.fit: the standard one (defaultFit: aircraft.defaultFit()) with the type's
+ * differences, then the upgrades (a cargo pod raises the weight limits by its load; power, lift and
+ * drag multiply). With the starting aircraft and no upgrades this is exactly the standard airframe.
+ */
+export function fitOf(hangar, defaultFit) {
+  const fit = Object.assign({}, defaultFit, PLANES[hangar.plane].fit);
+  for (const upgrade of fitted(hangar)) {
+    fit.maxTakeoffMassKg += upgrade.cargoKg || 0;
+    fit.maxCargoKg += upgrade.cargoKg || 0;
+    fit.powerScale *= upgrade.power || 1;
+    fit.liftScale *= upgrade.lift || 1;
+    fit.dragScale *= upgrade.drag || 1;
+  }
+  return fit;
+}
+
+/** The item with this id: { kind: 'plane' | 'upgrade', item, owned }, or null. */
+function find(hangar, id) {
+  if (PLANES[id]) return { kind: 'plane', item: PLANES[id], owned: hangar.planes.indexOf(id) >= 0 };
+  const upgrade = upgradeById(id);
+  return upgrade ? { kind: 'upgrade', item: upgrade, owned: hangar.upgrades.indexOf(id) >= 0 } : null;
+}
+
+/**
+ * What stands in the way of buying `id` (an upgrade or an aircraft), or null when it can be bought:
+ * 'unknown' | 'owned' | 'away' (not at a dock) | 'loaded' (an aircraft cannot be changed with a job
+ * aboard) | 'money'. facts: { moneyUsd, atDock, hasJob }.
+ */
+export function buyBlock(hangar, id, facts) {
+  const found = find(hangar, id);
+  if (!found) return 'unknown';
+  if (found.owned) return 'owned';
+  if (!facts.atDock) return 'away';
+  if (found.kind === 'plane' && facts.hasJob) return 'loaded';
+  return facts.moneyUsd >= found.item.priceUsd ? null : 'money';
+}
+
+/** What stands in the way of changing to the owned aircraft `id`, or null: 'unknown' | 'flying' (it is the one flown) | 'away' | 'loaded'. */
+export function flyBlock(hangar, id, facts) {
+  if (!PLANES[id] || hangar.planes.indexOf(id) < 0) return 'unknown';
+  if (hangar.plane === id) return 'flying';
+  if (!facts.atDock) return 'away';
+  return facts.hasJob ? 'loaded' : null;
+}
+
+/** Buys `id` (the money is the caller's business): an upgrade is fitted, an aircraft is owned and flown. -> its price. */
+export function buy(hangar, id) {
+  const found = find(hangar, id);
+  if (found.kind === 'plane') {
+    hangar.planes.push(id);
+    hangar.plane = id;
+  } else {
+    hangar.upgrades.push(id);
+  }
+  return found.item.priceUsd;
+}
+
+/** Changes to an owned aircraft. */
+export function fly(hangar, id) {
+  hangar.plane = id;
+}
+
+/** The price of an upgrade or an aircraft, or null for an unknown id. */
+export function priceOf(id) {
+  const found = find(createHangar(), id);
+  return found ? found.item.priceUsd : null;
+}

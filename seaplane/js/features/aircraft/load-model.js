@@ -41,9 +41,9 @@ export function leavableKg(manifest) {
   return total;
 }
 
-/** How much more cargo fits, in kg. */
-export function cargoRoomKg(manifest) {
-  return Math.max(0, MAX_CARGO_KG - cargoKg(manifest));
+/** How much more cargo fits, in kg (maxCargoKg: what this airframe takes; default the standard aircraft's). */
+export function cargoRoomKg(manifest, maxCargoKg = MAX_CARGO_KG) {
+  return Math.max(0, maxCargoKg - cargoKg(manifest));
 }
 
 /** A plain copy of what is aboard: { kg, label, items }. label is '' for an empty hold. */
@@ -68,9 +68,9 @@ function findItem(manifest, label, fixed) {
  * Puts cargo aboard, up to the room that is left. spec: { kg, label, fixed }.
  * Returns { loadedKg, refusedKg }. Cargo with the same label is merged into one item.
  */
-export function addCargo(manifest, spec) {
+export function addCargo(manifest, spec, maxCargoKg = MAX_CARGO_KG) {
   const wanted = spec && spec.kg > 0 ? spec.kg : 0; // also catches NaN
-  const loadedKg = Math.min(wanted, cargoRoomKg(manifest));
+  const loadedKg = Math.min(wanted, cargoRoomKg(manifest, maxCargoKg));
   if (loadedKg > 0) {
     const label = cleanLabel(spec.label);
     const fixed = !!spec.fixed;
@@ -143,12 +143,12 @@ export function reconcileLoad(manifest, crewKg, payloadKg) {
   return crewKg;
 }
 
-/** true when the all-up mass is above the certified maximum. */
-export function isOverweight(massKg) {
-  return massKg > MAX_TAKEOFF_MASS_KG + MASS_EPSILON_KG;
+/** true when the all-up mass is above the certified maximum (maxKg: this airframe's; default the standard aircraft's). */
+export function isOverweight(massKg, maxKg = MAX_TAKEOFF_MASS_KG) {
+  return massKg > maxKg + MASS_EPSILON_KG;
 }
 
 /** Kilograms above the certified maximum take-off mass (0 when within limits). */
-export function overweightKg(massKg) {
-  return isOverweight(massKg) ? massKg - MAX_TAKEOFF_MASS_KG : 0;
+export function overweightKg(massKg, maxKg = MAX_TAKEOFF_MASS_KG) {
+  return isOverweight(massKg, maxKg) ? massKg - maxKg : 0;
 }

@@ -18,7 +18,6 @@ import {
 } from './config.js';
 import { createAircraftPanel } from './aircraft-view.js';
 import { displayEnduranceMin, fuelLevel } from './fuel-model.js';
-import { isOverweight, overweightKg } from './load-model.js';
 import { panelContent, roundDistanceM } from './readout-model.js';
 import { createSystems } from './systems-model.js';
 import { createTakeoffOutlook, estimateTakeoffRunM, headwindMs } from './takeoff-model.js';
@@ -40,7 +39,7 @@ export function install(sim) {
   const prompt = createUnloadPrompt();
   const panel = createAircraftPanel();
   // reused every frame, so the per-frame work allocates nothing
-  const takeoffFacts = { x: 0, z: 0, headingDeg: 0, massKg: 0, flapNotch: 0, powerScale: 1, headwindMs: 0 };
+  const takeoffFacts = { x: 0, z: 0, headingDeg: 0, massKg: 0, flapNotch: 0, powerScale: 1, liftScale: 1, headwindMs: 0 };
   const unloadFacts = { onWater: false, crashed: false, groundSpeedMs: 0, throttle: 0, waterTimeS: 0, leavableKg: 0 };
   const panelFacts = { real: false, cargoKg: 0, engineRunning: true, takeoffWanted: false };
   const content = { fuel: false, load: false, status: 'hidden' };
@@ -78,6 +77,7 @@ export function install(sim) {
     takeoffFacts.massKg = aircraft.totalMassKg();
     takeoffFacts.flapNotch = plane.flaps;
     takeoffFacts.powerScale = aircraft.thrustScale();
+    takeoffFacts.liftScale = systems.currentFit().liftScale;
     takeoffFacts.headwindMs = smoothedHeadwindMs;
     return takeoffFacts;
   }
@@ -86,7 +86,7 @@ export function install(sim) {
     return estimateTakeoffRunM(collectTakeoffFacts());
   }
 
-  /** The run for other facts, e.g. a heavier load: facts left out ({ massKg, flapNotch, headwindMs, powerScale }) are the present ones. */
+  /** The run for other facts, e.g. a heavier load: facts left out ({ massKg, flapNotch, headwindMs, powerScale, liftScale }) are the present ones. */
   function estimateRun(facts) {
     return estimateTakeoffRunM(Object.assign({}, collectTakeoffFacts(), facts));
   }
@@ -117,7 +117,7 @@ export function install(sim) {
 
   function showLoad() {
     const massKg = aircraft.totalMassKg();
-    panel.showLoad(Math.round(aircraft.payloadKg), Math.round(massKg), isOverweight(massKg));
+    panel.showLoad(Math.round(aircraft.payloadKg), Math.round(massKg), systems.overweightNowKg() > 0);
   }
 
   function showTakeoff() {
@@ -179,7 +179,7 @@ export function install(sim) {
   }
 
   function warnIfOverweight() {
-    const over = overweightKg(aircraft.totalMassKg());
+    const over = systems.overweightNowKg();
     if (over > 0) sim.ui.toast('Overweight by ' + Math.round(over) + ' kg: expect a long take-off run');
   }
 
@@ -225,6 +225,17 @@ export function install(sim) {
     const crewKg = systems.setCrew(kg);
     refreshHud();
     return crewKg;
+  }
+
+  /**
+   * Fits another airframe (an upgrade, a bigger type): { emptyMassKg, fuelCapacityKg, maxTakeoffMassKg,
+   * maxCargoKg, powerScale, liftScale, dragScale }; what is left out is the default. Until the next task
+   * start, like the crew. Returns the fit now.
+   */
+  function fit(spec) {
+    const now = systems.fit(spec);
+    refreshHud();
+    return now;
   }
 
   /* ---- the pilot's own unload action ---- */
@@ -354,6 +365,8 @@ export function install(sim) {
     load,
     unload,
     setCrew,
+    fit,
+    defaultFit: () => Object.assign({}, systems.defaultFit),
     payload: systems.payload,
     fuel: systems.fuel,
     refuel,

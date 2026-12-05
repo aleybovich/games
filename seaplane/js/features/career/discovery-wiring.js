@@ -1,4 +1,4 @@
-// Work mode W1: cabins with names and discovery (docs/ARCHITECTURE.md 4.18). Wiring only: the berth
+// Cabins with names and discovery (docs/ARCHITECTURE.md 4.18). Wiring only: the berth
 // watch (berth-model.js), the saved discoveries (sites-model.js), names (names-model.js), the words
 // and queries (query-model.js) and the nav-map layer (map-view.js). index.js puts its answers into
 // the 'career' service; the work loop asks it which cabin the aircraft is berthed at.
@@ -14,7 +14,7 @@ const MODE_FLY = 'fly';
 
 /**
  * Discovery wired to the sim. state: the career's saved object (its `sites`), save(): writes all of
- * it. Returns the W1 part of the service: { cabins, nearestCabin, isDiscovered, cabinName, berthed, whenLoaded }.
+ * it. Returns the discovery part of the service: { cabins, nearestCabin, isDiscovered, cabinName, berthed, whenLoaded }.
  */
 export function createDiscovery(sim, state, save) {
   const plane = sim.plane;

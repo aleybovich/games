@@ -1,6 +1,6 @@
 // Is the aircraft at a cabin's berth, and has it just arrived there? Pure.
-// Arriving means: afloat near the berth point, slow, for a moment (config.js). The same test
-// will open a dock's job board in W2, so it lives on its own rather than inside discovery.
+// Arriving means: afloat near the berth point, slow, for a moment (config.js). Discovery and the
+// docks' job boards both use it.
 import { BERTH_DWELL_S, BERTH_MAX_SPEED_MPS, BERTH_RADIUS_M } from './config.js';
 
 /** Distance in metres from the aircraft ({ x, z }) to the cabin's berth. */

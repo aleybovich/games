@@ -12,6 +12,7 @@ import {
   MIN_WATER_DEPTH_M,
   TAKEOFF_MARGIN_MARGINAL,
   TAKEOFF_MARGIN_OK,
+  TAKEOFF_EXTRA_POWER_SHARE,
   TAKEOFF_REF_MASS_KG,
   TAKEOFF_HEADWIND_EXPONENT,
   TAKEOFF_MASS_EXPONENT,
@@ -35,19 +36,33 @@ function flapIndex(flapNotch) {
   return notch < MAX_FLAP_NOTCH ? notch : MAX_FLAP_NOTCH;
 }
 
-/** Airspeed (m/s) at which the floats leave the water at this mass and flap notch. */
-export function liftoffAirspeedMs(massKg, flapNotch) {
-  return LIFTOFF_AIRSPEED_MS[flapIndex(flapNotch)] * Math.sqrt(massKg / TAKEOFF_REF_MASS_KG);
+/** A lift scale as given, or 1 (the standard wing) when it is missing or not a positive number. */
+function liftOr1(liftScale) {
+  return liftScale > 0 ? liftScale : 1;
 }
 
-/** Take-off run in still air, metres. Infinity when the engine cannot get this weight off the water. */
-export function stillAirRunM(massKg, flapNotch, powerScale) {
+/**
+ * Airspeed (m/s) at which the floats leave the water at this mass and flap notch. A wing with more
+ * lift (liftScale above 1, aircraft.fit) flies at a speed lower by its square root.
+ */
+export function liftoffAirspeedMs(massKg, flapNotch, liftScale) {
+  return LIFTOFF_AIRSPEED_MS[flapIndex(flapNotch)] * Math.sqrt(massKg / TAKEOFF_REF_MASS_KG / liftOr1(liftScale));
+}
+
+/**
+ * Take-off run in still air, metres. Infinity when the engine cannot get this weight off the water.
+ * The run goes with the square of the lift-off speed, so a wing with liftScale times the lift needs
+ * the run divided by it.
+ */
+export function stillAirRunM(massKg, flapNotch, powerScale, liftScale) {
   const power = powerScale == null ? 1 : powerScale;
-  const thrustMarginKg = power * THRUST_LIMIT_MASS_KG - massKg;
+  const effective = power > 1 ? 1 + (power - 1) * TAKEOFF_EXTRA_POWER_SHARE : power;
+  const thrustMarginKg = effective * THRUST_LIMIT_MASS_KG - massKg;
   if (!(thrustMarginKg > 0)) return Infinity; // also catches NaN and a stopped engine
   const massRatio = massKg / TAKEOFF_REF_MASS_KG;
   const refMarginKg = THRUST_LIMIT_MASS_KG - TAKEOFF_REF_MASS_KG;
-  return TAKEOFF_REF_RUN_M[flapIndex(flapNotch)] * Math.pow(massRatio, TAKEOFF_MASS_EXPONENT) * (refMarginKg / thrustMarginKg);
+  const run = TAKEOFF_REF_RUN_M[flapIndex(flapNotch)] * Math.pow(massRatio, TAKEOFF_MASS_EXPONENT) * (refMarginKg / thrustMarginKg);
+  return run / liftOr1(liftScale);
 }
 
 /** Factor a headwind (m/s, negative = tailwind) applies to the still-air run. */
@@ -62,12 +77,13 @@ export function windRunFactor(headwindMs, liftoffMs) {
 
 /**
  * Estimated distance from standstill to lift-off, in metres, for a full-power take-off with the
- * nose held up. input: { massKg, flapNotch, headwindMs, powerScale }. Infinity = will not fly.
+ * nose held up. input: { massKg, flapNotch, headwindMs, powerScale, liftScale (optional, 1) }.
+ * Infinity = will not fly.
  */
 export function estimateTakeoffRunM(input) {
-  const still = stillAirRunM(input.massKg, input.flapNotch, input.powerScale);
+  const still = stillAirRunM(input.massKg, input.flapNotch, input.powerScale, input.liftScale);
   if (!Number.isFinite(still)) return Infinity;
-  return still * windRunFactor(input.headwindMs, liftoffAirspeedMs(input.massKg, input.flapNotch));
+  return still * windRunFactor(input.headwindMs, liftoffAirspeedMs(input.massKg, input.flapNotch, input.liftScale));
 }
 
 /**
