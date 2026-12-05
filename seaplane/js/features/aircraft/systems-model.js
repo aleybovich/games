@@ -7,6 +7,10 @@
 // The level is the "Fuel & weight" setting: at 'off' nothing burns and the fuel stays at its
 // default (refuel and setFuel change nothing); at 'real' fuel burns, runs out and stops the engine.
 // Cargo put aboard with load() is aboard and weighs at both levels: carrying it is the job.
+//
+// The fit is the airframe: empty mass, tank, weight limits and the power, lift and drag scales.
+// fit(spec) changes it (an upgrade, another aircraft type) until the next task start, like the crew
+// and the cargo; the default fit is the aircraft as it was handed in.
 import { ENGINE_REASON_FUEL, LEVEL_OFF, LEVEL_REAL, MAX_CARGO_KG, MAX_TAKEOFF_MASS_KG } from './config.js';
 import { createEngineState, engineReport, failEngine, fuelActionForEngine, restoreEngine } from './engine-model.js';
 import {
@@ -26,6 +30,7 @@ import {
   describeCargo,
   isOverweight,
   leavableKg,
+  overweightKg,
   reconcileLoad,
   removeCargo,
 } from './load-model.js';
@@ -35,10 +40,56 @@ export function createSystems(aircraft) {
   const defaults = { payloadKg: aircraft.payloadKg, fuelKg: aircraft.fuelKg };
   const manifest = createManifest();
   const engineState = createEngineState();
+  // the airframe every task starts with; a missing lift or drag scale (a stand-in without them) reads as 1
+  const defaultFit = Object.freeze({
+    emptyMassKg: aircraft.emptyMassKg,
+    fuelCapacityKg: aircraft.fuelCapacityKg,
+    maxTakeoffMassKg: MAX_TAKEOFF_MASS_KG,
+    maxCargoKg: MAX_CARGO_KG,
+    powerScale: aircraft.engine.powerScale,
+    liftScale: aircraft.liftScale > 0 ? aircraft.liftScale : 1,
+    dragScale: aircraft.dragScale > 0 ? aircraft.dragScale : 1,
+  });
+  let fitNow = defaultFit;
   let crewKg = defaults.payloadKg;
   let level = LEVEL_OFF;
   let lastFlowKgPerH = fuelFlowKgPerH(0);
   let lowFuelTold = false;
+
+  /* ---- fit ---- */
+
+  /** spec[name] when it is a positive number, else the default: a bad value never reaches the physics. */
+  function fitValue(spec, name) {
+    const value = spec ? spec[name] : undefined;
+    return value > 0 && value < Infinity ? value : defaultFit[name];
+  }
+
+  /**
+   * Sets the airframe: { emptyMassKg, fuelCapacityKg, maxTakeoffMassKg, maxCargoKg, powerScale,
+   * liftScale, dragScale }; what is left out (or nothing at all) is the default. Fuel above a smaller
+   * tank is taken off. Until the next task start. Returns the fit now (a copy).
+   */
+  function fit(spec) {
+    const next = {};
+    for (const name of Object.keys(defaultFit)) next[name] = fitValue(spec, name);
+    fitNow = next;
+    aircraft.emptyMassKg = next.emptyMassKg;
+    aircraft.fuelCapacityKg = next.fuelCapacityKg;
+    aircraft.engine.powerScale = next.powerScale;
+    aircraft.liftScale = next.liftScale;
+    aircraft.dragScale = next.dragScale;
+    if (aircraft.fuelKg > next.fuelCapacityKg) aircraft.fuelKg = next.fuelCapacityKg;
+    return Object.assign({}, next);
+  }
+
+  function overweight(massKg) {
+    return isOverweight(massKg, fitNow.maxTakeoffMassKg);
+  }
+
+  /** Kilograms above this airframe's maximum take-off mass now (0 within limits). */
+  function overweightNowKg() {
+    return overweightKg(aircraft.totalMassKg(), fitNow.maxTakeoffMassKg);
+  }
 
   /* ---- load ---- */
 
@@ -54,13 +105,13 @@ export function createSystems(aircraft) {
   /** Puts cargo aboard: { kg, label, fixed }. Returns { loadedKg, refusedKg, cargoKg, overweight }. */
   function load(spec) {
     reconcile();
-    const result = addCargo(manifest, spec);
+    const result = addCargo(manifest, spec, fitNow.maxCargoKg);
     writePayload();
     return {
       loadedKg: result.loadedKg,
       refusedKg: result.refusedKg,
       cargoKg: cargoKg(manifest),
-      overweight: isOverweight(aircraft.totalMassKg()),
+      overweight: overweight(aircraft.totalMassKg()),
     };
   }
 
@@ -94,10 +145,10 @@ export function createSystems(aircraft) {
       crewKg,
       totalKg: aircraft.payloadKg,
       leavableKg: leavableKg(manifest),
-      maxCargoKg: MAX_CARGO_KG,
+      maxCargoKg: fitNow.maxCargoKg,
       massKg,
-      maxTakeoffMassKg: MAX_TAKEOFF_MASS_KG,
-      overweight: isOverweight(massKg),
+      maxTakeoffMassKg: fitNow.maxTakeoffMassKg,
+      overweight: overweight(massKg),
     };
   }
 
@@ -256,8 +307,9 @@ export function createSystems(aircraft) {
 
   /* ---- task start ---- */
 
-  /** Default crew, empty hold, default fuel, engine running: the aircraft every task starts with. */
+  /** Default airframe and crew, empty hold, default fuel, engine running: the aircraft every task starts with. */
   function restoreDefaults() {
+    fit(null);
     manifest.items.length = 0;
     crewKg = defaults.payloadKg;
     aircraft.payloadKg = defaults.payloadKg;
@@ -270,6 +322,10 @@ export function createSystems(aircraft) {
 
   return {
     defaults,
+    defaultFit,
+    fit,
+    currentFit: () => fitNow,
+    overweightNowKg,
     reconcile,
     load,
     unload,

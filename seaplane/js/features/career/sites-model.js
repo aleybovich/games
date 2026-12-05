@@ -1,8 +1,8 @@
-// The career's saved state, W1 part: which cabins have been discovered. Pure.
+// The career's saved state, the sites part: which cabins have been discovered. Pure.
 // Saved under store key `career` as { v: 1, sites: { "<cabin id>": { discovered: true, discoveredAt } } }
 // (PLAN 1.2, "Persistence": only discovered or served sites are stored; everything else, the names
-// included, comes back from the deterministic world). Later pieces add fields to a site and to the
-// object; restoring keeps what it does not know, so an older game never loses a newer save's data.
+// included, comes back from the deterministic world). The work loop keeps its own part in the same
+// object (`work`, work-model.js); restoring keeps what it does not know.
 import { SAVE_VERSION } from './config.js';
 import { parseCabinId } from './names-model.js';
 

@@ -1,4 +1,4 @@
-// Work mode W1: arriving at a cabin's berth (js/features/career/berth-model.js).
+// Work mode: arriving at a cabin's berth (js/features/career/berth-model.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BERTH_DWELL_S, BERTH_MAX_SPEED_MPS, BERTH_RADIUS_M } from '../../js/features/career/config.js';

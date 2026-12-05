@@ -1,6 +1,6 @@
 /* Styles for the career feature (js/features/career/). Reuse the variables and classes of base.css. */
 
-/* ---- Work tab: heading, the job in the slot, the board's cards. The pane scrolls (base.css .tabpanes). ---- */
+/* ---- Work tab: heading with the money, the job in the slot, the board's cards. The pane scrolls (base.css .tabpanes). ---- */
 .work{display:flex;flex-direction:column;gap:8px}
 .wk-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding-bottom:6px;border-bottom:1px solid var(--line)}
 .wk-title{font:600 20px/1.1 var(--f-num);letter-spacing:.06em;text-transform:uppercase}
@@ -15,14 +15,25 @@
 .wk-label{font:600 11px/1 var(--f-num);letter-spacing:.14em;color:var(--nav)}
 .wk-pay{font-style:normal;color:var(--good);font-variant-numeric:tabular-nums}
 .wk-l2{font:400 13px/1.3 var(--f-text);color:var(--ink-dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.wk-open{color:var(--caution)}
 .wk-icon{flex:0 0 auto;width:24px;height:24px;color:var(--sel)}
 .wk-icon svg{display:block;width:100%;height:100%}
 .wk-icon.wk-passengers{color:#ffd27a}
 .wk-accept{flex:0 0 auto;font-size:14px;padding:9px 12px}
 .wk-drop{flex:0 0 auto}
-.wk-gone{opacity:.5;border-style:dashed}
-.wk-gone .wk-l1{color:var(--ink-dim)}
+.wk-head .wk-title{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wk-tag{flex:0 0 auto;font:700 10px/1 var(--f-num);letter-spacing:.12em;text-transform:uppercase;padding:3px 5px;border:1px solid currentColor;border-radius:4px;color:var(--caution)}
+.wk-special{border-color:var(--caution)}
+.wk-tow{align-self:flex-start}
+
+/* ---- the Board | Hangar switch and the hangar's rows ---- */
+.wk-switch{flex:0 0 auto;align-self:center}
+.wk-switch button{padding:6px 12px}
+.wk-list-title{margin-top:4px;color:var(--ink-dim)}
+.wk-tag-have{color:var(--good)}
+.wk-price{color:var(--ink)}
+.wk-hangar-wait .wk-price{color:var(--ink-dim)}
+.wk-hangar-fitted,.wk-hangar-flying{border-color:rgba(99,224,138,.45)}
+.wk-aircraft{color:var(--ink)}
 
 /* ---- HUD: money chip (bottom-left slot) and the pay slip, which sits where banners go (below the objective panel)
    and lets touches through ---- */
@@ -43,52 +54,7 @@
   .wk-l1{font-size:15px}
   .wk-l2{font-size:12px}
   .wk-accept{padding:8px 10px;font-size:13px}
+  .wk-switch button{padding:5px 9px;font-size:12px}
   .wk-slip{padding:5px 12px 6px;font-size:13px}
   .wk-slip-t{font-size:16px;margin:1px 0 2px}
-}
-
-/* ---- W3: the Board | Plan switch, the dock's pump and wind, and the plan screen (mini chart beside the load sheet) ---- */
-.wk-head .wk-title{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.wk-switch{flex:0 0 auto;align-self:center}
-.wk-switch button{padding:6px 12px}
-.wk-info{margin:-2px 0 0;font:500 12px/1.3 var(--f-num);letter-spacing:.06em;color:var(--ink-dim);text-transform:uppercase}
-.wk-plan{display:flex;align-items:flex-start;gap:12px}
-.wk-plan-side{flex:0 0 auto;width:168px;display:flex;flex-direction:column;gap:3px}
-.wk-chart{display:block;width:168px;height:168px;border:1px solid var(--line);border-radius:6px}
-.wk-plan-range{font:600 12px/1.2 var(--f-num);letter-spacing:.06em;text-transform:uppercase;color:var(--good)}
-.wk-plan-sheet{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:4px}
-.wk-plan-head{display:flex;align-items:baseline;gap:8px;min-width:0}
-.wk-plan-title{font:600 16px/1.2 var(--f-num);letter-spacing:.04em;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-.wk-psub{font:400 12px/1.3 var(--f-text);color:var(--ink-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.wk-plan-head .wk-psub{flex:0 0 auto}
-.wk-prow,.wk-pcheck{display:flex;align-items:center;gap:8px;min-width:0}
-.wk-plbl{flex:0 0 auto;width:64px;font:600 11px/1 var(--f-num);letter-spacing:.08em;white-space:nowrap;text-transform:uppercase;color:var(--ink-dim)}
-.wk-ptext{flex:1 1 auto;min-width:0;font:400 12px/1.3 var(--f-text);color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.wk-pval{flex:0 0 auto;font:600 15px/1.2 var(--f-num);font-variant-numeric:tabular-nums;white-space:nowrap}
-.wk-fuel-slider{flex:1 1 auto;min-width:0;accent-color:var(--sel);pointer-events:auto;touch-action:pan-x;height:22px;margin:0}
-.wk-fuel-text{margin-left:72px}
-.wk-mass-bar{flex:1 1 auto;position:relative;height:8px;border:1px solid var(--line);border-radius:4px;background:rgba(255,255,255,.05)}
-.wk-mass-bar i{position:absolute;left:0;top:0;bottom:0;background:var(--good);border-radius:3px}
-.wk-mass-bar s{position:absolute;top:-4px;bottom:-4px;width:2px;margin-left:-1px;background:var(--ink)}
-.wk-over .wk-mass-bar i{background:var(--warn)}
-.wk-over .wk-mass{color:var(--warn)}
-.wk-verdict{flex:0 0 auto;font:700 11px/1 var(--f-num);font-style:normal;letter-spacing:.12em;text-transform:uppercase;padding:3px 6px;border:1px solid currentColor;border-radius:4px}
-.wk-verdict.wk-ok{color:var(--good)}
-.wk-verdict.wk-marginal{color:var(--caution)}
-.wk-verdict.wk-short{color:var(--warn)}
-.wk-pwarn{margin:1px 0 0;padding:0;list-style:none;font:500 12px/1.3 var(--f-text);color:var(--caution)}
-.wk-go{margin-top:3px;font-size:15px;padding:9px 0;width:100%}
-.wk-slip-net{color:var(--ink-dim);font-size:13px}
-.wk-slip-net .wk-slip-usd{color:var(--good);font-size:15px}
-
-@media (max-height:430px){
-  .wk-switch button{padding:5px 9px;font-size:12px}
-  .wk-plan{gap:10px}
-  .wk-plan-side{width:124px}
-  .wk-chart{width:124px;height:124px}
-  .wk-plan-range{font-size:11px}
-  .wk-plan-sheet{gap:3px}
-  .wk-plan-title{font-size:14px}
-  .wk-pwarn{font-size:11px;line-height:1.25}
-  .wk-go{padding:7px 0;font-size:14px}
 }

@@ -1,5 +1,11 @@
 # Fjord Floatplane: Work mode (career) design
 
+> **Superseded.** The owner asked for a much simpler work mode: choose a job, fly it, get paid, buy
+> upgrades or a different plane. What is built is described in `docs/PLAN.md` section 1.2 and
+> `docs/ARCHITECTURE.md` section 4.18. This file is kept as history only: nothing below is a plan, and
+> the clock, expiring jobs, fuel prices, upkeep, plan screen, reputation and settlements it describes
+> were removed or never built.
+
 > Design notes behind PLAN §1.2. Where they differ, PLAN §1.2 and its Decided list win (a game
 > clock, but pay per job and no penalty for being slow; jobs left on a board expire on the clock,
 > urgent ones fast; crash = reputation + repairs). Notes below marked "Dropped: no clock" were
