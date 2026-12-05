@@ -308,7 +308,7 @@ Rules for a piece:
 | # | Piece | Gives the player | Status |
 |---|---|---|---|
 | 0 | Foundation: split into files, public API, test harness, offline lists | nothing visible; same game, tabbed menu | on main |
-| 1 | Wind core: Wind Off / Easy / Real, Waves Easy / Real, gusts, terrain effects, on-water handling, HUD read-out | wind to fly in | done: the windsock floats beside the start; windsocks at docks and cabins and drifting fire smoke are still to do |
+| 1 | Wind core: Wind Off / Easy / Real, Waves Easy / Real, gusts, terrain effects, on-water handling, HUD read-out | wind to fly in | on main: the windsock floats beside the start; windsocks at docks and cabins and drifting fire smoke are still to do |
 | 2 | Cabins: placement that finds usable shores, cabin on a slope, dock and berth, glow at dusk, map marks | cabins in the world | on main |
 | 3 | Aircraft systems and logbook: Fuel & weight Off / Real, cargo, engine failure, take-off read-out, landing grades, logbook | weight and fuel matter; every landing graded | on main |
 | 4 | Rendering groundwork: sun, sky, fog and sea surface adjustable at run time | nothing visible yet | first step on main; the rest in progress |
