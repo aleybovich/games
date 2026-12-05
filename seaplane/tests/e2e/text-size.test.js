@@ -1,6 +1,7 @@
 // The Text size setting (ARCHITECTURE 4.8): Small / Medium in Settings, saved, Medium adds 2 px to every UI font
 // size (CSS through --tx on <html>, canvas text through sim.ui.textPx and the map view's fontPx), and at Medium on a
 // phone in landscape the HUD, the work HUD and the pay slip stay clear of each other and of the controls.
+// Also the target magenta: its text is the lighter tint with a dark halo, on a plate where it floats over the scene.
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -208,6 +209,20 @@ test('at Medium on a phone the HUD stays clear of itself and the controls: a mis
     window.SeaplaneSim.ui.banner(null);
     window.SeaplaneSim.ui.action(null, null, 'test');
   });
+});
+
+test('the target magenta: light text with a dark halo, on a plate beside the heading and under the marker', async () => {
+  const look = await game.evaluate(() => {
+    const style = selector => getComputedStyle(document.querySelector(selector));
+    const pick = selector => ({ color: style(selector).color, shadow: style(selector).textShadow, plate: style(selector).backgroundColor });
+    return { brg: pick('#h-brg'), marker: pick('#mk-k'), objective: pick('#obj-t'), action: pick('#b-act-l') };
+  });
+  for (const [name, item] of Object.entries(look)) {
+    assert.equal(item.color, 'rgb(255, 156, 232)', `${name}: the lighter magenta`);
+    assert.match(item.shadow, /rgba\(0, 0, 0, 0\.9\)/, `${name}: a dark halo`);
+  }
+  assert.equal(look.brg.plate, 'rgba(8, 14, 18, 0.72)');
+  assert.equal(look.marker.plate, 'rgba(8, 14, 18, 0.72)');
 });
 
 test('at Medium on a phone the work HUD, the aircraft panel and the pay slip stay clear', async () => {

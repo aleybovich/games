@@ -547,6 +547,12 @@ setTextSize(size)                         what the setting calls; emits nothing 
   uses `sim.ui.textPx(n)`, or `view.fontPx(n)` in a map layer (4.9). A rule that only matters at Medium keys
   on `html[data-text-size="medium"]`. Changing the setting emits `ui:text-size { size }` (for a view that
   caches text measurements). At 844x390 Medium keeps the HUD clear of the controls (`tests/e2e/text-size.test.js`).
+- **Target colour**: magenta (`--nav`, `#ff5fd2`) marks the navigation target. Magenta *text* (the distance
+  beside the heading and under the in-world diamond, the objective's title, the action label, the instructor
+  line, the Work card's label) uses `--nav-text` (`#ff9ce8`, a lighter tint of the same magenta) with the dark
+  halo `--nav-halo`, and where it floats over the scene a dark plate `--nav-plate` (the distance chips) or a
+  stronger glass (the action button), so it reads over bright sky and dark water alike. Shapes (diamond,
+  arrow, borders, the nav map) keep `--nav`.
 - HUD slots are described in section 6.
 
 ### 4.9 Nav map: `sim.map`
