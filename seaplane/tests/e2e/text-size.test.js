@@ -176,6 +176,15 @@ test('Medium makes every UI text 2 px larger, the canvas text too, and Small put
   });
   assert.ok(map, 'the map was drawn');
   assert.equal(map.fontPx, 13 * map.unit);
+  // the core's own map fonts (compass, range ring, the target box's label, bearing and distance) and the clock chip
+  const core = await game.evaluate(() => {
+    /* global MAP_FONTS, mapView */
+    const clock = document.querySelector('.clock-chip');
+    return { info: MAP_FONTS.info, north: MAP_FONTS.north, unit: mapView.unit, clock: clock ? parseFloat(getComputedStyle(clock).fontSize) : null };
+  });
+  assert.ok(core.info.startsWith(`700 ${13 * core.unit}px`), core.info);
+  assert.ok(core.north.startsWith(`700 ${14 * core.unit}px`), core.north);
+  if (core.clock !== null) assert.equal(core.clock, 17, 'the clock chip: 15 px + 2');
 
   await game.evaluate(() => window.SeaplaneSim.ui.openMenu('settings'));
   await game.evaluate(clickTextSize, 'Small');
@@ -228,6 +237,29 @@ test('at Medium on a phone the HUD stays clear of itself and the controls: a mis
   await game.evaluate(() => {
     window.SeaplaneSim.ui.banner(null);
     window.SeaplaneSim.ui.action(null, null, 'test');
+  });
+});
+
+test('at Small too: the action label stays inside its button (a pill) and the throttle read-outs have a halo', async () => {
+  await game.evaluate(() => {
+    window.SeaplaneSim.ui.setTextSize('small');
+    window.SeaplaneSim.ui.action('UNLOAD', () => {}, 'test');
+  });
+  await game.advance(0.1);
+  const layout = await game.evaluate(measureHud);
+  assert.deepEqual(layout.clipped.filter(text => /UNLOAD|ACTION/i.test(text)), [], 'the action label is inside its button');
+  const { action, flaps } = layout.boxes;
+  assert.ok(action.right <= flaps.left && action.left > layout.view.width / 2, 'the pill stays beside the flaps button');
+  const look = await game.evaluate(() => ({
+    power: getComputedStyle(document.querySelector('.thr .rd .lbl')).textShadow,
+    trim: getComputedStyle(document.getElementById('h-trim')).textShadow,
+  }));
+  assert.match(look.power, /rgba\(0, 0, 0, 0\.9\)/);
+  assert.match(look.trim, /rgba\(0, 0, 0, 0\.9\)/);
+  await game.screenshot(path.join(ARTIFACTS, 'text-size-small-phone-fire.png'));
+  await game.evaluate(() => {
+    window.SeaplaneSim.ui.action(null, null, 'test');
+    window.SeaplaneSim.ui.setTextSize('medium');
   });
 });
 
