@@ -6,11 +6,6 @@ import { pickBand } from './conditions-model.js';
 
 const DEG_PER_RAD = 180 / Math.PI;
 
-function smoothstep(edge0, edge1, x) {
-  const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
-  return t * t * (3 - 2 * t);
-}
-
 /** Value at x of a table of [x, value] points joined by straight lines; flat beyond its ends. */
 export function interpolateTable(table, x) {
   if (x <= table[0][0]) return table[0][1];
@@ -42,7 +37,7 @@ function writeSea(values, out) {
 function writeSeaRaisedBy(windKt, out) {
   out.swellScale = interpolateTable(SEA.swellScaleByKt, windKt);
   out.chop = interpolateTable(SEA.chopByKt, windKt);
-  out.whitecaps = smoothstep(SEA.whitecapsFromKt, SEA.whitecapsFullKt, windKt);
+  out.whitecaps = interpolateTable(SEA.whitecapsByKt, windKt);
   return out;
 }
 
