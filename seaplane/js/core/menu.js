@@ -4,7 +4,7 @@ function renderMissions(){const box=$('missions');if(!box)return;box.innerHTML='
   TASKS.forEach(t=>{const b=document.createElement('button');b.className='mis';b.setAttribute('aria-pressed',String(t.id===selectedTask));
     const h=document.createElement('div');h.className='h';const n=document.createElement('span');n.textContent=t.title;const em=document.createElement('em');em.textContent=t.tag||'';h.append(n,em);
     const p=document.createElement('div');p.className='p';p.textContent=t.brief||'';b.append(h,p);
-    b.onclick=()=>{selectedTask=t.id;renderMissions();};b.ondblclick=()=>go(t.id);box.append(b);});}
+    b.onclick=()=>{selectedTask=t.id;renderMissions();updateStartButton();};b.ondblclick=()=>go(t.id);box.append(b);});}
 SIM.on('tasks:changed',renderMissions);
 function renderHelp(){const h=$('help');const c=settings.control;
   h.innerHTML=c==='keys'?'<b>Keyboard.</b> <kbd>↑</kbd><kbd>↓</kbd> pitch, <kbd>←</kbd><kbd>→</kbd> roll and water steering, <kbd>A</kbd><kbd>D</kbd> rudder, <kbd>W</kbd><kbd>S</kbd> throttle, <kbd>F</kbd> flaps, <kbd>C</kbd> camera, <kbd>M</kbd> map (<kbd>-</kbd><kbd>=</kbd> zoom), <kbd>Space</kbd> action, <kbd>T</kbd> turbo, <kbd>Esc</kbd> menu, <kbd>R</kbd> rewind 30 s (after a crash or in the menu).'
@@ -36,7 +36,7 @@ function openMenu(paused){mode='menu';$('menu').hidden=false;$('hud').hidden=tru
 function updateStartButton(){
   const own=SIM.ui.menuStart(),b=$('b-go');
   if(own){const label=own.label();b.hidden=!label;b.textContent=label||'';b.onclick=()=>own.run();return;}
-  b.hidden=false;b.textContent=running?'Start mission':'Start engine';b.onclick=()=>go(selectedTask);
+  b.hidden=false;b.textContent=running?'Start mission':((typeof sessionStartLabel==='function'&&sessionStartLabel())||'Start engine'); // session.js: Continue flightb.onclick=()=>go(selectedTask);
 }
 SIM.on('menu:tab',updateStartButton);
 // Leaves the menu for the cockpit; announces it only when the menu was actually showing.
