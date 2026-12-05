@@ -1,0 +1,428 @@
+'use strict';
+/* js/core/dock-model.js: The wooden docks as plain numbers, pure logic (no DOM, no THREE, no sim; unit-tested in Node).
+   One look for every dock in the game: the dock below each shoreline cabin (js/core/cabin-view.js), the floating
+   dock at home and the supply-run docks (sim.world.addDock). A layout is a list of parts:
+     { kind: 'box', x0, x1, y0, y1, z0, z1, tone, yaw?, roll? }   a box, turned about its centre (yaw about y, roll about z)
+     { kind: 'post', x, z, y0, y1, r, sides, tone }               an upright n-sided post (a pile, a fuel drum)
+   in model space (metres, y = height above the sea), sorted into the material it is drawn with:
+     { timber: [...], roof: [...], glass: [...] }   timber is vertex coloured: wood, paint and metal alike.
+   js/core/dock-view.js turns a layout into merged meshes.
+
+   A dock is: a plank deck on stringers, on caps across pairs of piles, out from the shore to a wider head where the
+   aircraft berths; the head has bollards and cleats on its berth side, fender posts and a ladder down its face, a
+   lamp on a pole at its shoreward corner, crates and a fuel drum, and leaves its other shoreward corner free for a
+   windsock (dockWindsockSpot). */
+
+// The constants, with units. A function so that Node tests see them too (top-level const is not global there).
+function defaultDockConfig(){
+  return {
+    deck:{
+      widthM:1.8,          // walk and pier, between the plank ends (the cabin steps are as wide)
+      plankWidthM:0.2,
+      plankGapM:0.025,
+      plankThicknessM:0.06,
+      tones:[0xa39582,0x8b7c68,0xb0a28d,0x7c6e5c,0x978872,0xa8977d], // weathered, silvering timber
+    },
+    stringer:{widthM:0.12,heightM:0.22,insetM:0.2,tone:0x5e5044}, // inset: from the deck edge to the stringer centre
+    cap:{heightM:0.18,overhangM:0.12,widthM:0.22,tone:0x564a3f},  // the beam across the top of a pair of piles
+    pile:{
+      radiusM:0.15,
+      sides:6,
+      spacingM:2.6,        // between pairs along the pier
+      footingM:0.6,        // piles reach this far into the ground
+      deepestM:-3,         // piles standing in water are not drawn below this height
+      wetTopM:0.35,        // the dark, wet band of a pile reaches this high above the sea
+      tone:0x4f443a,
+      wetTone:0x2e3329,
+      minM:0.05,           // a pile shorter than this (deck lying on the ground) is left out
+    },
+    head:{
+      widthM:9.6,          // along the shore: a Beaver (9.2 m) moored beside it fits
+      depthM:3,            // toward the water; its centre is the dock end of the cabin record
+      pileRows:2,          // piles under the head: rows (across the depth) by columns (along the width)
+      pileColumns:4,
+    },
+    fascia:{heightM:0.3,thicknessM:0.05,tone:0x9a8b76},    // the edge board along the berth face and the ends
+    fender:{sizeM:0.14,spacingM:1.8,bottomM:-0.2,tone:0xdcd8cf}, // upright rubbing posts on the berth face, painted white: the face reads from afar
+    bollard:{radiusM:0.17,sides:8,aboveDeckM:0.5,capM:0.06,insetM:0.25,tone:0x4f443a,capTone:0x2a2c2e},
+    cleat:{lengthM:0.42,widthM:0.09,heightM:0.12,baseM:0.16,offsetM:2.1,insetM:0.22,tone:0x2a2c2e}, // offsetM: either side of the middle
+    ladder:{widthM:0.5,railM:0.06,rungM:0.04,rungSpacingM:0.3,bottomM:-0.9,aboveDeckM:0.8,standOffM:0.08,endInsetM:1.1,tone:0x8d9296},
+    crate:{sizesM:[0.7,0.55],tone:0xb28b5a,bandTone:0x7a5c3a,bandM:0.05},
+    drum:{radiusM:0.29,heightM:0.88,sides:12,ringM:0.02,tone:0xa3352b,ringTone:0x6e231c},
+    lamp:{poleHeightM:2.4,poleHalfM:0.06,sizeM:0.28,capM:0.06,insetM:0.35,haloSizeM:2.6,tone:0x4f443a,capTone:0x2a2c2e}, // insetM: from the corner
+    windsockInsetM:0.45,   // the free shoreward corner of a head, this far in from both edges
+    // the floating dock at home: beside the aircraft's left float as every flight starts, nose to the north
+    home:{
+      innerXM:-2.25,       // inner edge (aircraft's left float is at x -1.35, 0.41 wide)
+      widthM:3,
+      z0:-6.5,z1:20,       // along the aircraft (nose toward -z); the tail ends near z 5.7, the chase camera is 15.5 m back
+      deckM:0.45,          // deck top above the water it floats on
+      pontoonM:{depthM:0.55,widthM:1,tone:0x2b2f33},
+      // the shed astern, behind the chase camera as a flight starts
+      shed:{z0:16.4,z1:19.4,widthM:2.4,wallM:2.2,roofRiseM:0.7,roofOverhangM:0.2,tone:0x8c2f22,trimTone:0xe8e2d4},
+      bobScale:0.85,       // follows the waves at its middle this much
+    },
+    // the supply-run dock (sim.world.addDock): a pier with a platform and a red shed at its shore end
+    mission:{
+      widthM:2.4,
+      z0:-13,z1:11.1,      // the pier, local +z toward the shore; the aircraft berths off the -z end
+      platform:{z0:11.1,z1:16.1,widthM:6},
+      shed:{zM:13.6,widthM:4.2,depthM:3.6,wallM:2.8,roofRiseM:1,roofOverhangM:0.25,tone:0x8c2f22,trimTone:0xe8e2d4},
+      flag:{xM:2.6,zM:11.6,poleM:6,widthM:1.4,heightM:0.9,tone:0xf0b323,poleTone:0x5c4330},
+    },
+    // far level of detail of a cabin site: chunks too coarse for the full model
+    far:{wallTone:0x6e4a2e,deckTone:0x958670,deckThicknessM:0.45},
+  };
+}
+
+/* ---- parts ---- */
+function dockBox(list,tone,x0,x1,y0,y1,z0,z1,yaw,roll){
+  list.push({kind:'box',x0:Math.min(x0,x1),x1:Math.max(x0,x1),y0:Math.min(y0,y1),y1:Math.max(y0,y1),z0:Math.min(z0,z1),z1:Math.max(z0,z1),tone,yaw:yaw||0,roll:roll||0});
+}
+function dockPost(list,tone,x,z,y0,y1,r,sides){
+  list.push({kind:'post',x,z,y0,y1,r,sides,tone});
+}
+function createDockLayout(){
+  return {timber:[],roof:[],glass:[],lamp:null,windsock:null};
+}
+
+// Which of the plank tones plank i of a deck gets: a small integer hash, so the same dock always looks the same.
+function dockPlankTone(cfg,seed,i){
+  let h=Math.imul(i+1,0x9e3779b1)^Math.imul(seed+7,0x85ebca77);
+  h=Math.imul(h^(h>>>15),0x2c1b3c6d);
+  h=(h^(h>>>13))>>>0;
+  return cfg.deck.tones[h%cfg.deck.tones.length];
+}
+
+/* ---- decks ---- */
+// A plank deck over the rectangle x0..x1, z0..z1 with its top at topY. Planks run along x when acrossZ is false
+// (laid one after another along z), along z when it is true. Two stringers run under the planks, across them.
+function addPlankDeck(layout,cfg,x0,x1,z0,z1,topY,planksAlongZ,seed){
+  const D=cfg.deck,S=cfg.stringer;
+  const pitch=D.plankWidthM+D.plankGapM,bottom=topY-D.plankThicknessM;
+  const runFrom=planksAlongZ?x0:z0,runTo=planksAlongZ?x1:z1; // planks are laid one after another along this axis
+  const count=Math.max(1,Math.round((runTo-runFrom+D.plankGapM)/pitch));
+  const width=(runTo-runFrom+D.plankGapM)/count-D.plankGapM;
+  for(let i=0;i<count;i++){
+    const a=runFrom+i*(width+D.plankGapM),b=a+width,tone=dockPlankTone(cfg,seed,i);
+    if(planksAlongZ)dockBox(layout.timber,tone,a,b,bottom,topY,z0,z1);
+    else dockBox(layout.timber,tone,x0,x1,bottom,topY,a,b);
+  }
+  // stringers: across the planks, under their two ends
+  const sBottom=bottom-S.heightM,inset=S.insetM,half=S.widthM/2;
+  if(planksAlongZ){
+    for(const z of [z0+inset,z1-inset])dockBox(layout.timber,S.tone,x0,x1,sBottom,bottom,z-half,z+half);
+  } else {
+    for(const x of [x0+inset,x1-inset])dockBox(layout.timber,S.tone,x-half,x+half,sBottom,bottom,z0,z1);
+  }
+  return sBottom; // underside of the deck frame
+}
+// Height of the underside of a deck frame whose top is at topY.
+function dockFrameBottom(cfg,topY){
+  return topY-cfg.deck.plankThicknessM-cfg.stringer.heightM;
+}
+
+/* ---- piles ---- */
+// A pile at x,z from the ground (or as deep as is worth drawing) up to top; the part below wetTopM is dark and wet.
+function addPile(layout,cfg,ground,x,z,top,radius){
+  const P=cfg.pile,r=radius||P.radiusM;
+  const foot=Math.max(ground?ground(x,z)-P.footingM:P.deepestM,P.deepestM);
+  if(top-foot<P.minM)return false;
+  const wet=Math.min(top,P.wetTopM);
+  if(wet>foot)dockPost(layout.timber,P.wetTone,x,z,foot,wet,r,P.sides);
+  if(top>wet)dockPost(layout.timber,P.tone,x,z,Math.max(foot,wet),top,r,P.sides);
+  return true;
+}
+// Pairs of piles every spacingM from z0 to z1 under a deck centred on x = 0 with its top at topY, each pair with a
+// cap beam across its top. Returns the z of every pair.
+function addPileBents(layout,cfg,ground,halfWidth,z0,z1,topY){
+  const P=cfg.pile,C=cfg.cap;
+  const capTop=dockFrameBottom(cfg,topY),capBottom=capTop-C.heightM;
+  const length=z1-z0,count=length>0?Math.max(1,Math.round(length/P.spacingM)):0;
+  const step=count?length/count:0,x=halfWidth-cfg.stringer.insetM,placed=[];
+  for(let i=0;i<=count;i++){
+    const z=count?z0+i*step:(z0+z1)/2;
+    const left=addPile(layout,cfg,ground,-x,z,capBottom),right=addPile(layout,cfg,ground,x,z,capBottom);
+    if(!left&&!right)continue;
+    dockBox(layout.timber,C.tone,-halfWidth-C.overhangM,halfWidth+C.overhangM,capBottom,capTop,z-C.widthM/2,z+C.widthM/2);
+    placed.push(z);
+  }
+  return placed;
+}
+
+/* ---- fittings ---- */
+// A bollard: a thick post standing aboveDeckM proud of the deck, with a dark cap.
+function addBollard(layout,cfg,ground,x,z,deckY){
+  const B=cfg.bollard,top=deckY+B.aboveDeckM;
+  addPile(layout,cfg,ground,x,z,top-B.capM,B.radiusM);
+  dockPost(layout.timber,B.capTone,x,z,top-B.capM,top,B.radiusM*1.12,B.sides);
+}
+// A cleat on the deck at x,z: a low base and a horn bar along x.
+function addCleat(layout,cfg,x,z,deckY){
+  const C=cfg.cleat,hw=C.widthM/2,hb=C.baseM/2;
+  dockBox(layout.timber,C.tone,x-hb,x+hb,deckY,deckY+C.heightM*0.6,z-hw,z+hw);
+  dockBox(layout.timber,C.tone,x-C.lengthM/2,x+C.lengthM/2,deckY+C.heightM*0.6,deckY+C.heightM,z-hw,z+hw);
+}
+// A ladder down the face at faceZ (the water lies toward +dir in z), centred on x: two rails and rungs.
+function addLadder(layout,cfg,x,faceZ,dir,deckY){
+  const L=cfg.ladder,half=L.widthM/2,r=L.railM/2;
+  const z=faceZ+dir*(L.standOffM+r);
+  for(const side of [-1,1])dockBox(layout.timber,L.tone,x+side*half-r,x+side*half+r,L.bottomM,deckY+L.aboveDeckM,z-r,z+r);
+  // the rails bend back over the deck at the top: a short piece to the deck
+  for(const side of [-1,1])dockBox(layout.timber,L.tone,x+side*half-r,x+side*half+r,deckY+L.aboveDeckM-L.railM,deckY+L.aboveDeckM,faceZ-dir*0.35,z);
+  for(let y=L.bottomM+L.rungSpacingM;y<deckY-0.1;y+=L.rungSpacingM){
+    dockBox(layout.timber,L.tone,x-half,x+half,y-L.rungM/2,y+L.rungM/2,z-L.rungM/2,z+L.rungM/2);
+  }
+}
+// Upright fender posts down the face at faceZ, from x0 to x1, and the fascia board along it.
+function addFenderFace(layout,cfg,x0,x1,faceZ,dir,deckY){
+  const F=cfg.fender,A=cfg.fascia,s=F.sizeM;
+  const fz0=faceZ,fz1=faceZ+dir*A.thicknessM;
+  dockBox(layout.timber,A.tone,x0,x1,deckY-A.heightM,deckY-cfg.deck.plankThicknessM,fz0,fz1);
+  const count=Math.max(1,Math.floor((x1-x0)/F.spacingM));
+  const step=(x1-x0)/count;
+  for(let i=0;i<=count;i++){
+    const x=Math.min(x1-s/2,Math.max(x0+s/2,x0+i*step));
+    dockBox(layout.timber,F.tone,x-s/2,x+s/2,F.bottomM,deckY-0.02,fz1,fz1+dir*s);
+  }
+}
+// The fascia board along an end of a deck (the face at x = faceX, from z0 to z1).
+function addFasciaEnd(layout,cfg,faceX,dir,z0,z1,deckY){
+  const A=cfg.fascia;
+  dockBox(layout.timber,A.tone,faceX,faceX+dir*A.thicknessM,deckY-A.heightM,deckY-cfg.deck.plankThicknessM,z0,z1);
+}
+// Two crates, the smaller turned a little, standing on the deck at x,z (the larger) and beside it toward +x.
+function addCrates(layout,cfg,x,z,deckY){
+  const C=cfg.crate,[a,b]=C.sizesM;
+  addCrate(layout,cfg,x,z,deckY,a,0);
+  addCrate(layout,cfg,x+a/2+b/2+0.08,z+0.05,deckY,b,0.35);
+}
+function addCrate(layout,cfg,x,z,deckY,size,yaw){
+  const C=cfg.crate,h=size/2,band=C.bandM;
+  dockBox(layout.timber,C.tone,x-h,x+h,deckY,deckY+size,z-h,z+h,yaw);
+  // dark bands round the middle and the top edge read as slats from a distance
+  dockBox(layout.timber,C.bandTone,x-h-0.01,x+h+0.01,deckY+size/2-band/2,deckY+size/2+band/2,z-h-0.01,z+h+0.01,yaw);
+  dockBox(layout.timber,C.bandTone,x-h-0.01,x+h+0.01,deckY+size-band,deckY+size+0.005,z-h-0.01,z+h+0.01,yaw);
+}
+// A fuel drum standing on the deck, with two rolling rings.
+function addDrum(layout,cfg,x,z,deckY){
+  const D=cfg.drum;
+  dockPost(layout.timber,D.tone,x,z,deckY,deckY+D.heightM,D.radiusM,D.sides);
+  for(const f of [0.3,0.68]){
+    const y=deckY+D.heightM*f;
+    dockPost(layout.timber,D.ringTone,x,z,y-0.025,y+0.025,D.radiusM+D.ringM,D.sides);
+  }
+}
+// The lamp: a pole at x,z with a lantern (glass, it glows at dusk) under a small cap. Returns the lantern's centre.
+function addLampPost(layout,cfg,x,z,deckY){
+  const L=cfg.lamp,pole=L.poleHalfM,half=L.sizeM/2,y=deckY+L.poleHeightM;
+  dockBox(layout.timber,L.tone,x-pole,x+pole,deckY,y-half,z-pole,z+pole);
+  dockBox(layout.glass,null,x-half,x+half,y-half,y+half,z-half,z+half);
+  dockBox(layout.timber,L.capTone,x-half-0.04,x+half+0.04,y+half,y+half+L.capM,z-half-0.04,z+half+0.04);
+  return {x,y,z};
+}
+// A small shed: walls x0..x1, z0..z1 from floorY, a gable roof with its ridge along z, and a door in the wall that
+// faces door: 'x-', 'x+', 'z-' or 'z+'.
+function addShed(layout,x0,x1,z0,z1,floorY,wallM,riseM,overhangM,tone,trimTone,door){
+  dockBox(layout.timber,tone,x0,x1,floorY,floorY+wallM,z0,z1);
+  // gable ends: a stack of shrinking boxes reads as the triangle at this size
+  const STEPS=4,width=x1-x0,mid=(x0+x1)/2;
+  for(let i=0;i<STEPS;i++){
+    const half=width/2*(1-(i+1)/(STEPS+1));
+    dockBox(layout.timber,tone,mid-half,mid+half,floorY+wallM+riseM*i/STEPS,floorY+wallM+riseM*(i+1)/STEPS,z0,z1);
+  }
+  // two roof planes, each turned about z
+  const run=width/2+overhangM,slope=Math.atan2(riseM,width/2),len=run/Math.cos(slope),T=0.08;
+  const top=floorY+wallM+riseM;
+  for(const side of [-1,1]){
+    const cx=mid+side*run/2,cy=top-run/2*Math.tan(slope)+T/2;
+    dockBox(layout.roof,null,cx-len/2,cx+len/2,cy-T/2,cy+T/2,z0-overhangM,z1+overhangM,0,-side*slope);
+  }
+  // door and corner trim
+  const DOOR_W=0.9,DOOR_H=1.9,PROUD=0.04,xc=(x0+x1)/2,zc=(z0+z1)/2;
+  if(door[0]==='x'){
+    const x=door[1]==='+'?x1:x0,dir=door[1]==='+'?1:-1;
+    dockBox(layout.timber,trimTone,x,x+dir*PROUD,floorY,floorY+DOOR_H,zc-DOOR_W/2,zc+DOOR_W/2);
+  } else {
+    const z=door[1]==='+'?z1:z0,dir=door[1]==='+'?1:-1;
+    dockBox(layout.timber,trimTone,xc-DOOR_W/2,xc+DOOR_W/2,floorY,floorY+DOOR_H,z,z+dir*PROUD);
+  }
+  for(const x of [x0,x1])for(const z of [z0,z1])dockBox(layout.timber,trimTone,x-0.06,x+0.06,floorY,floorY+wallM,z-0.06,z+0.06);
+}
+
+/* ---- the dock of a cabin ---- */
+/**
+ * spec: { pierZ0 (where the planked pier starts), pierY (its deck top; default deckY), headZ (centre of the head:
+ *   the record's dock end), deckY (deck top of the head), ground(x, z) (model space; null: all water), seed (integer) }.
+ * Model space as the cabin's: x along the shore, +z out to the water along the dock.
+ */
+function layoutCabinDock(spec,cfg){
+  const layout=createDockLayout(),H=cfg.head,D=cfg.deck;
+  const deckY=spec.deckY,halfW=H.widthM/2,halfD=H.depthM/2,halfPier=D.widthM/2;
+  const headZ0=spec.headZ-halfD,headZ1=spec.headZ+halfD;
+  // the pier, from the end of the steps to the head
+  if(headZ0-spec.pierZ0>0.05){
+    const pierY=spec.pierY==null?deckY:spec.pierY; // the walk may arrive a step above the head on a short dock
+    addPlankDeck(layout,cfg,-halfPier,halfPier,spec.pierZ0,headZ0,pierY,false,spec.seed);
+    addPileBents(layout,cfg,spec.ground,halfPier,spec.pierZ0+cfg.pile.spacingM/2,headZ0-cfg.cap.widthM,pierY);
+  }
+  // the head: planks along z, across the pier's
+  addPlankDeck(layout,cfg,-halfW,halfW,headZ0,headZ1,deckY,true,spec.seed+1);
+  addHeadPiles(layout,cfg,spec.ground,spec.headZ,deckY);
+  addFenderFace(layout,cfg,-halfW,halfW,headZ1,1,deckY);
+  addFasciaEnd(layout,cfg,-halfW,-1,headZ0,headZ1,deckY);
+  addFasciaEnd(layout,cfg,halfW,1,headZ0,headZ1,deckY);
+  // berth side: bollards at the corners, cleats between them, the ladder near the +x end
+  const B=cfg.bollard,C=cfg.cleat;
+  for(const side of [-1,1])addBollard(layout,cfg,spec.ground,side*(halfW-B.insetM),headZ1-B.insetM,deckY);
+  for(const side of [-1,1])addCleat(layout,cfg,side*C.offsetM,headZ1-C.insetM,deckY);
+  addLadder(layout,cfg,halfW-cfg.ladder.endInsetM,headZ1+cfg.fender.sizeM+cfg.fascia.thicknessM,1,deckY);
+  // the shoreward corners: the lamp at -x, crates and the drum beside it; +x is kept free for a windsock
+  const L=cfg.lamp;
+  layout.lamp=addLampPost(layout,cfg,-halfW+L.insetM,headZ0+L.insetM,deckY);
+  addCrates(layout,cfg,-halfW+1.2,spec.headZ+0.25,deckY);
+  addDrum(layout,cfg,-halfW+0.55,spec.headZ+0.7,deckY);
+  layout.windsock=dockWindsockSpot(cfg,spec.headZ,deckY);
+  return layout;
+}
+// Piles under the head in a grid; the berth-side corners are the bollards (added on their own).
+function addHeadPiles(layout,cfg,ground,headZ,deckY){
+  const H=cfg.head,P=cfg.pile,C=cfg.cap;
+  const capTop=dockFrameBottom(cfg,deckY),capBottom=capTop-C.heightM;
+  const halfW=H.widthM/2-cfg.stringer.insetM,halfD=H.depthM/2-cfg.stringer.insetM;
+  for(let c=0;c<H.pileColumns;c++){
+    const x=-halfW+2*halfW*c/(H.pileColumns-1);
+    for(let r=0;r<H.pileRows;r++){
+      const z=headZ-halfD+2*halfD*r/Math.max(1,H.pileRows-1);
+      addPile(layout,cfg,ground,x,z,capBottom,P.radiusM);
+    }
+    // a cap along each column, across the head (under the stringers, which run along x)
+    dockBox(layout.timber,C.tone,x-C.widthM/2,x+C.widthM/2,capBottom,capTop,headZ-H.depthM/2+0.05,headZ+H.depthM/2-0.05);
+  }
+}
+// The free shoreward corner of a cabin dock's head (+x), where a windsock may stand: { x, y, z } in model space.
+function dockWindsockSpot(cfg,headZ,deckY){
+  const inset=cfg.windsockInsetM;
+  return {x:cfg.head.widthM/2-inset,y:deckY,z:headZ-cfg.head.depthM/2+inset};
+}
+
+/* ---- the floating dock at home ---- */
+// Model space: origin at the home berth (where the aircraft starts), x east, -z ahead (north at heading 0).
+// Heights are above the water the dock floats on (the view lets it ride the waves).
+function layoutHomeDock(cfg){
+  const layout=createDockLayout(),M=cfg.home,P=M.pontoonM;
+  const x0=M.innerXM-M.widthM,x1=M.innerXM,deckY=M.deckM;
+  const frameBottom=addPlankDeck(layout,cfg,x0,x1,M.z0,M.z1,deckY,false,11);
+  // two pontoons under the frame, along the dock
+  for(const x of [x0+M.widthM*0.25,x0+M.widthM*0.75]){
+    dockBox(layout.timber,P.tone,x-P.widthM/2,x+P.widthM/2,frameBottom-P.depthM,frameBottom,M.z0+0.3,M.z1-0.3);
+  }
+  // the berth face (inner edge, +x): fenders and fascia, cleats, bollards at its ends, a ladder ahead of the floats
+  addFenderFaceAlongZ(layout,cfg,x1,1,M.z0,M.z1,deckY,frameBottom-0.1);
+  addFasciaAlongZ(layout,cfg,x0,-1,M.z0,M.z1,deckY);
+  const B=cfg.bollard,C=cfg.cleat;
+  for(const z of [M.z0+B.insetM,M.z1-B.insetM])addPostBollard(layout,cfg,x1-B.insetM,z,deckY);
+  for(const z of [-3.4,3.2])addCleatAlongZ(layout,cfg,x1-C.insetM,z,deckY);
+  addLadderAlongZ(layout,cfg,x1+cfg.fender.sizeM+cfg.fascia.thicknessM,-5.3,deckY,frameBottom-0.4);
+  // the shed at the far end, the fuel drum and crates beside it, the lamp at the near outer corner
+  const S=M.shed,sx1=x0+0.25+S.widthM;
+  addShed(layout,x0+0.25,sx1,S.z0,S.z1,deckY,S.wallM,S.roofRiseM,S.roofOverhangM,S.tone,S.trimTone,'x+');
+  addDrum(layout,cfg,x1-1.25,S.z0-0.45,deckY);
+  addDrum(layout,cfg,x1-1.9,S.z0-0.5,deckY);
+  addCrates(layout,cfg,x0+0.5,S.z0-1.5,deckY);
+  layout.lamp=addLampPost(layout,cfg,x0+cfg.lamp.insetM,M.z0+cfg.lamp.insetM,deckY);
+  return layout;
+}
+// Fittings of a deck that runs along z (the home dock): the berth face is at x = faceX, the water toward +dir in x.
+function addFenderFaceAlongZ(layout,cfg,faceX,dir,z0,z1,deckY,bottomY){
+  const F=cfg.fender,A=cfg.fascia,s=F.sizeM;
+  const fx0=faceX,fx1=faceX+dir*A.thicknessM;
+  dockBox(layout.timber,A.tone,fx0,fx1,deckY-A.heightM,deckY-cfg.deck.plankThicknessM,z0,z1);
+  const count=Math.max(1,Math.floor((z1-z0)/F.spacingM)),step=(z1-z0)/count;
+  for(let i=0;i<=count;i++){
+    const z=Math.min(z1-s/2,Math.max(z0+s/2,z0+i*step));
+    dockBox(layout.timber,F.tone,fx1,fx1+dir*s,bottomY,deckY-0.02,z-s/2,z+s/2);
+  }
+}
+function addFasciaAlongZ(layout,cfg,faceX,dir,z0,z1,deckY){
+  const A=cfg.fascia;
+  dockBox(layout.timber,A.tone,faceX,faceX+dir*A.thicknessM,deckY-A.heightM,deckY-cfg.deck.plankThicknessM,z0,z1);
+}
+// A bollard bolted to a floating deck: no pile below.
+function addPostBollard(layout,cfg,x,z,deckY){
+  const B=cfg.bollard,top=deckY+B.aboveDeckM;
+  dockPost(layout.timber,B.tone,x,z,deckY,top-B.capM,B.radiusM,B.sides);
+  dockPost(layout.timber,B.capTone,x,z,top-B.capM,top,B.radiusM*1.12,B.sides);
+}
+function addCleatAlongZ(layout,cfg,x,z,deckY){
+  const C=cfg.cleat,hw=C.widthM/2,hb=C.baseM/2;
+  dockBox(layout.timber,C.tone,x-hw,x+hw,deckY,deckY+C.heightM*0.6,z-hb,z+hb);
+  dockBox(layout.timber,C.tone,x-hw,x+hw,deckY+C.heightM*0.6,deckY+C.heightM,z-C.lengthM/2,z+C.lengthM/2);
+}
+function addLadderAlongZ(layout,cfg,faceX,z,deckY,bottomY){
+  const L=cfg.ladder,half=L.widthM/2,r=L.railM/2,x=faceX+L.standOffM+r;
+  for(const side of [-1,1]){
+    dockBox(layout.timber,L.tone,x-r,x+r,bottomY,deckY+L.aboveDeckM,z+side*half-r,z+side*half+r);
+    dockBox(layout.timber,L.tone,faceX-0.35,x+r,deckY+L.aboveDeckM-L.railM,deckY+L.aboveDeckM,z+side*half-r,z+side*half+r);
+  }
+  for(let y=bottomY+L.rungSpacingM;y<deckY-0.05;y+=L.rungSpacingM){
+    dockBox(layout.timber,L.tone,x-L.rungM/2,x+L.rungM/2,y-L.rungM/2,y+L.rungM/2,z-half,z+half);
+  }
+}
+
+/* ---- the supply-run dock (sim.world.addDock) ---- */
+// Model space: origin at the dock's position, +z toward the shore; the aircraft berths off the -z end. Fixed on
+// piles at the cabin docks' deck height.
+function layoutMissionDock(cfg,deckY){
+  const layout=createDockLayout(),M=cfg.mission,half=M.widthM/2,P=M.platform,S=M.shed,F=M.flag;
+  addPlankDeck(layout,cfg,-half,half,M.z0,M.z1,deckY,false,21);
+  addPileBents(layout,cfg,null,half,M.z0+cfg.cap.widthM,M.z1,deckY);
+  addPlankDeck(layout,cfg,-P.widthM/2,P.widthM/2,P.z0,P.z1,deckY,true,22);
+  addHeadPilesAt(layout,cfg,P.widthM,P.z0,P.z1,deckY);
+  // the berth end (-z): fenders, bollards, cleats, a ladder
+  addFenderFace(layout,cfg,-half,half,M.z0,-1,deckY);
+  for(const side of [-1,1])addBollard(layout,cfg,null,side*(half-cfg.bollard.insetM),M.z0+cfg.bollard.insetM,deckY);
+  addCleatAlongZ(layout,cfg,-half+cfg.cleat.insetM,M.z0+2.2,deckY);
+  addCleatAlongZ(layout,cfg,half-cfg.cleat.insetM,M.z0+2.2,deckY);
+  addLadder(layout,cfg,half-0.55,M.z0-cfg.fender.sizeM-cfg.fascia.thicknessM,-1,deckY);
+  // cargo waiting on the pier, the shed on the platform, the flag beside it
+  addCrates(layout,cfg,-half+0.45,-8,deckY);
+  addCrate(layout,cfg,-0.6,10.6,deckY,0.7,0.4);
+  addDrum(layout,cfg,half-0.6,-9.4,deckY);
+  addShed(layout,-S.widthM/2,S.widthM/2,S.zM-S.depthM/2,S.zM+S.depthM/2,deckY,S.wallM,S.roofRiseM,S.roofOverhangM,S.tone,S.trimTone,'z-');
+  dockPost(layout.timber,F.poleTone,F.xM,F.zM,deckY,deckY+F.poleM,0.05,6);
+  dockBox(layout.timber,F.tone,F.xM+0.05,F.xM+0.05+F.widthM,deckY+F.poleM-F.heightM-0.05,deckY+F.poleM-0.05,F.zM-0.02,F.zM+0.02);
+  layout.lamp=addLampPost(layout,cfg,-P.widthM/2+cfg.lamp.insetM,P.z0+cfg.lamp.insetM,deckY);
+  return layout;
+}
+function addHeadPilesAt(layout,cfg,width,z0,z1,deckY){
+  const capBottom=dockFrameBottom(cfg,deckY)-cfg.cap.heightM,half=width/2-cfg.stringer.insetM;
+  for(const x of [-half,half])for(const z of [z0+0.3,(z0+z1)/2,z1-0.3])addPile(layout,cfg,null,x,z,capBottom);
+}
+
+/* ---- far level of detail ---- */
+/**
+ * A cabin site as a few boxes, for chunks too coarse for the full model: the cabin as a block from below the ground
+ * to its eaves and the dock as two slabs. spec: { halfWidth, halfDepth, bottomY, eavesY, shoreZ, headZ, deckY }.
+ * The roof is left to the view (the cabin's own hip roof).
+ */
+function layoutFarSite(spec,cfg){
+  const layout=createDockLayout(),F=cfg.far,H=cfg.head,halfPier=cfg.deck.widthM/2;
+  dockBox(layout.timber,F.wallTone,-spec.halfWidth,spec.halfWidth,spec.bottomY,spec.eavesY,-spec.halfDepth,spec.halfDepth);
+  const bottom=spec.deckY-F.deckThicknessM,headZ0=spec.headZ-H.depthM/2;
+  if(headZ0>spec.shoreZ)dockBox(layout.timber,F.deckTone,-halfPier,halfPier,bottom,spec.deckY,spec.shoreZ,headZ0);
+  dockBox(layout.timber,F.deckTone,-H.widthM/2,H.widthM/2,bottom,spec.deckY,headZ0,spec.headZ+H.depthM/2);
+  return layout;
+}
+
+/* ---- measuring a layout (tests, budgets) ---- */
+// { min: [x, y, z], max: [x, y, z] } over the parts of one list.
+function dockPartsBounds(parts){
+  const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
+  for(const p of parts){
+    const lo=p.kind==='post'?[p.x-p.r,p.y0,p.z-p.r]:[p.x0,p.y0,p.z0];
+    const hi=p.kind==='post'?[p.x+p.r,p.y1,p.z+p.r]:[p.x1,p.y1,p.z1];
+    for(let k=0;k<3;k++){if(lo[k]<min[k])min[k]=lo[k];if(hi[k]>max[k])max[k]=hi[k];}
+  }
+  return {min,max};
+}

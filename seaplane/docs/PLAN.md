@@ -332,6 +332,7 @@ Rules for a piece:
 | 16 | Smooth frames: no hitches when turning, adaptive resolution | steady frame rate on phones | on main |
 | 17 | Crash debrief, full: facts vs targets, timeline, how to do it next time | learn from every crash | on main |
 | 18 | Nav map fix: drag the panel from anywhere, pinch and two-finger pan, zoom to 150 m across with finer terrain, re-centre, the navigation target with line, bearing, distance and edge arrow (`sim.map.setTarget`) | a map that works on the phone and shows where to go | on main |
+| 19 | Real docks and target line of sight: a wooden dock on piles at every cabin (planks, bollards, cleats, ladder, crates, fuel drum, lamp; a far level of detail), the floating home dock, the supply-run dock in the same look; the target marker solid in view, hollow with a mountain and "clear above" behind terrain (HUD, heading box, nav map). Fixes cabins and docks that never showed (upload layer) | docks you can see and moor at; no more "200 m" over a mountain | done, awaiting merge |
 | 11 | Final review: correctness, code quality, play-through on phone and desktop sizes | | |
 
 Row W replaces the former piece 9 (Career) and the earlier W1 to W18 phases, which were dropped for the

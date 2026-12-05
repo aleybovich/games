@@ -32,14 +32,14 @@ test('the berth is a place a floatplane can sit: afloat, upright, not aground', 
   assert.ok(Math.abs(state.bank) < 0.05 && Math.abs(state.pitch) < 0.15, 'floating level');
 });
 
-test('a loaded chunk carries its cabin record; the nearer ones also carry the model', async () => {
+test('a loaded chunk carries its cabin record and a model: the full one near, the far one on coarse chunks', async () => {
   const seen = await game.evaluate(([cx, cz]) => {
     /* global chunks, chunkKey, CABIN_MODEL_MIN_SEGS, cabinMats, THREE */
     const sim = window.SeaplaneSim;
     const modelOf = rec => rec.group.children.find(child => child.isGroup) || null;
     const loaded = [];
     for (const rec of chunks.values()) {
-      if (rec.cabin) loaded.push({ cx: rec.cx, cz: rec.cz, segs: rec.lod.segs, hasModel: !!modelOf(rec) });
+      if (rec.cabin) loaded.push({ cx: rec.cx, cz: rec.cz, segs: rec.lod.segs, hasModel: !!modelOf(rec), far: !!(modelOf(rec) && modelOf(rec).userData.far) });
     }
     const rec = chunks.get(chunkKey(cx, cz));
     const model = modelOf(rec);
@@ -67,7 +67,8 @@ test('a loaded chunk carries its cabin record; the nearer ones also carry the mo
   assert.deepEqual(seen.listed, [cabin], 'sim.world.cabins() lists it');
   assert.ok(seen.loaded.length >= 2, `cabins on loaded chunks: ${seen.loaded.length}`);
   for (const chunk of seen.loaded) {
-    assert.equal(chunk.hasModel, chunk.segs >= seen.minSegs, `chunk (${chunk.cx},${chunk.cz}) at ${chunk.segs} segments`);
+    assert.equal(chunk.hasModel, true, `chunk (${chunk.cx},${chunk.cz}) has a model`);
+    assert.equal(chunk.far, chunk.segs < seen.minSegs, `chunk (${chunk.cx},${chunk.cz}) at ${chunk.segs} segments: far model ${chunk.far}`);
   }
 
   assert.deepEqual(seen.materials.sort(), ['glass', 'roof', 'timber'], 'three meshes: timber, roof, glass');

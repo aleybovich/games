@@ -116,6 +116,16 @@ canvas#gl{position:fixed;inset:0;width:100%;height:100%;display:block}
 .marker .d{width:14px;height:14px;border:2px solid var(--nav);transform:rotate(45deg);background:rgba(255,95,210,.15)}
 .marker .k{font:600 13px/1 var(--f-num);color:var(--nav);text-shadow:0 1px 3px #000;font-variant-numeric:tabular-nums}
 .marker.edge .d{border-width:0;width:0;height:0;border-left:9px solid transparent;border-right:9px solid transparent;border-bottom:16px solid var(--nav);background:none;transform:rotate(var(--a,0deg))}
+/* line of sight to the target (js/core/target-sight.js): on screen a pin whose stem ends on the target, with a solid
+   diamond while the target is in view; hollow, dashed and dimmed behind terrain, with a mountain by the distance
+   (here and in the heading box) and the altitude it shows from */
+.marker:not(.edge) .d{background:var(--nav);box-shadow:0 0 0 1px rgba(8,14,18,.8)}
+.marker:not(.edge)::after{content:'';width:2px;height:16px;background:var(--nav);box-shadow:0 0 0 1px rgba(8,14,18,.55)}
+.marker.los-hidden{opacity:.75}
+.marker.los-hidden:not(.edge) .d{background:rgba(8,14,18,.35);border-style:dashed;box-shadow:none}
+.marker.los-hidden:not(.edge)::after{width:0;background:none;border-left:2px dotted var(--nav);box-shadow:none}
+.marker .s{font:600 10px/1.15 var(--f-num);letter-spacing:.03em;color:var(--nav);text-shadow:0 1px 3px #000;white-space:nowrap}
+.marker.los-hidden .k::before,.brg.los-hidden #h-dist::before{content:'';display:inline-block;width:13px;height:9px;margin-right:4px;vertical-align:0;background:currentColor;clip-path:polygon(0 100%,34% 22%,50% 52%,68% 0,100% 100%)}
 .horizon{position:absolute;left:50%;top:50%;width:46px;height:2px;margin-left:-23px;opacity:.5;pointer-events:none}
 .horizon:before,.horizon:after{content:"";position:absolute;top:0;width:16px;height:2px;background:var(--ink)}
 .horizon:before{left:-6px}.horizon:after{right:-6px}

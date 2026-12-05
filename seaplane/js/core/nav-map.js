@@ -177,9 +177,10 @@ function drawMapRing(g,u){
   g.fillStyle='rgba(238,244,246,0.62)';g.fillText(MAP_RING.text,x+r*0.72+3*u,y+r*0.72+5*u);
 }
 // Shoreline cabins of the loaded chunks: a small square on the cabin and a tick along its dock; zoomed in far
-// enough, the cabin, its walk and dock head at their real size (cabin 6 x 5 m, walk 1.6 m, head 7 x 2.6 m).
+// enough, the cabin, its walk and dock head at their real size (cabin 6 x 5 m; walk and head as drawn in 3D,
+// js/core/dock-model.js: walk 1.8 m wide, head 9.6 x 3 m).
 const MAP_CABIN_HALF_PX=2.5; // half the side of the square, in CSS pixels
-const MAP_CABIN_SIZE={widthM:6,depthM:5,walkM:1.6,headWidthM:7,headDepthM:2.6};
+const MAP_CABIN_SIZE={widthM:6,depthM:5,walkM:DOCK_CFG.deck.widthM,headWidthM:DOCK_CFG.head.widthM,headDepthM:DOCK_CFG.head.depthM};
 const MAP_CABIN_A=[0,0],MAP_CABIN_B=[0,0];
 // what the per-chunk callback needs (Map.forEach with one function made at load: no allocation per redraw)
 const MAP_CABIN_PASS={g:null,project:null,inside:null,unit:1,scale:0,half:0,real:false};
@@ -221,8 +222,19 @@ function drawMapCabinReal(g,q,dockEnd,scale,unit){
   g.beginPath();g.rect(-S.depthM/2,-S.widthM/2,S.depthM,S.widthM);g.fill();g.stroke();
   g.restore();
 }
+// The floating dock at home at its real size, once it is larger than a few pixels (js/core/dock-model.js, home).
+function drawMapHomeDock(g,u){
+  const H=DOCK_CFG.home,scale=mapView.scale;
+  if(scale*H.widthM<2*MAP_CABIN_HALF_PX*u)return;
+  const q=mapView.project(START.x,START.z,MAP_Q);
+  g.save();g.translate(q[0],q[1]);g.rotate(START.heading-mapView.headingRad);g.scale(scale,scale);
+  g.lineWidth=u/scale;g.fillStyle='rgba(176,132,86,0.95)';g.strokeStyle='rgba(20,24,28,0.85)';
+  g.beginPath();g.rect(H.innerXM-H.widthM,H.z0,H.widthM,H.z1-H.z0);g.fill();g.stroke();
+  g.restore();
+}
 function drawMapHome(g,u){
   const q=mapView.project(START.x,START.z,MAP_Q);if(!mapView.inside(q,0))return;
+  drawMapHomeDock(g,u);
   g.strokeStyle='rgba(111,224,255,0.95)';g.lineWidth=1.5*u;g.beginPath();g.arc(q[0],q[1],4.5*u,0,6.2832);g.stroke();
   g.beginPath();g.moveTo(q[0],q[1]-2.5*u);g.lineTo(q[0],q[1]+2.5*u);g.moveTo(q[0]-2.5*u,q[1]);g.lineTo(q[0]+2.5*u,q[1]);g.stroke();
 }
@@ -249,10 +261,11 @@ function drawMapCourse(g,x0,y0,x1,y1,u){
   g.strokeStyle='rgba(8,14,18,0.55)';g.lineWidth=3.6*u;g.beginPath();g.moveTo(x0,y0);g.lineTo(x1,y1);g.stroke();
   g.strokeStyle=MAP_TARGET_LINE;g.lineWidth=2*u;g.stroke();g.setLineDash(MAP_NO_DASH);
 }
+// Hollow (no fill) while the target is behind terrain (js/core/target-sight.js).
 function drawMapTargetDiamond(g,q,u){
   g.save();g.translate(q[0],q[1]);g.rotate(Math.PI/4);
   g.fillStyle='rgba(255,95,210,0.35)';g.strokeStyle='rgba(8,14,18,0.8)';g.lineWidth=4*u;g.beginPath();g.rect(-4.5*u,-4.5*u,9*u,9*u);g.stroke();
-  g.strokeStyle=MAP_TARGET_COLOR;g.lineWidth=2*u;g.fill();g.stroke();g.restore();
+  g.strokeStyle=MAP_TARGET_COLOR;g.lineWidth=2*u;if(!targetHidden())g.fill();g.stroke();g.restore();
   g.fillStyle=MAP_TARGET_COLOR;g.beginPath();g.arc(q[0],q[1],1.6*u,0,6.2832);g.fill();
 }
 // The navigation target: the course line from the aircraft, a diamond on it, or an arrow on the rim when it is off the map.
@@ -279,7 +292,8 @@ function updateMapInfoText(g,t,u){
 function drawMapTargetInfo(g,t,u){
   updateMapInfoText(g,t,u);
   const W=mapView.size,pad=5*u,lh=13*u,lines=t.label?2:1,maxW=W*0.62;
-  const w=Math.min(maxW,Math.max(MAP_INFO.labelW,MAP_INFO.lineW)+2*pad+10*u),h=lines*lh+pad*1.2,x=4*u,y=W-4*u-h;
+  const hidden=targetHidden(),glyphW=hidden?MAP_SIGHT_GLYPH.w*u+5*u:0;
+  const w=Math.min(maxW,Math.max(MAP_INFO.labelW,MAP_INFO.lineW+glyphW)+2*pad+10*u),h=lines*lh+pad*1.2,x=4*u,y=W-4*u-h;
   g.fillStyle='rgba(8,14,18,0.72)';g.beginPath();g.rect(x,y,w,h);g.fill();
   g.fillStyle=MAP_TARGET_COLOR;g.fillRect(x,y,2.5*u,h);
   g.font=mapFonts(u).info;g.textAlign='left';g.textBaseline='middle';
@@ -287,7 +301,16 @@ function drawMapTargetInfo(g,t,u){
   let ty=y+pad*0.6+lh/2;
   if(t.label){g.fillStyle='#ffd3f1';g.fillText(t.label,x+pad+3*u,ty);ty+=lh;}
   g.fillStyle='#ffffff';g.fillText(MAP_INFO.line,x+pad+3*u,ty);
+  if(hidden)drawMapSightGlyph(g,x+pad+3*u+MAP_INFO.lineW+5*u,ty,u);
   g.restore();
+}
+// The "behind terrain" mountain after the bearing and distance: two peaks, as on the HUD.
+const MAP_SIGHT_GLYPH={w:12,h:8,peaks:[[0,1],[0.34,0.22],[0.5,0.52],[0.68,0],[1,1]]};
+function drawMapSightGlyph(g,x,y,u){
+  const G=MAP_SIGHT_GLYPH,w=G.w*u,h=G.h*u,top=y-h/2;
+  g.fillStyle=MAP_TARGET_COLOR;g.beginPath();
+  for(let i=0;i<G.peaks.length;i++){const p=G.peaks[i];if(i)g.lineTo(x+p[0]*w,top+p[1]*h);else g.moveTo(x+p[0]*w,top+p[1]*h);}
+  g.closePath();g.fill();
 }
 // Compass letters on the rim, turned with the map.
 const MAP_COMPASS=[['N',0],['E',Math.PI/2],['S',Math.PI],['W',Math.PI*1.5]];

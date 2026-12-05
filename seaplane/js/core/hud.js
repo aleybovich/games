@@ -1,7 +1,7 @@
 'use strict';
 /* js/core/hud.js: Head-up display: instruments, warnings, coach pad, target marker. */
 /* -------------------------------- HUD --------------------------------- */
-const H={ias:$('h-ias'),gs:$('h-gs'),alt:$('h-alt'),vs:$('h-vs'),hdg:$('h-hdg'),brg:$('h-brg'),brgA:$('h-brgarrow'),dist:$('h-dist'),thr:$('h-thr'),rpm:$('h-rpm'),warn:$('warn'),mk:$('mk'),mkk:$('mk-k'),hz:$('hz')};
+const H={ias:$('h-ias'),gs:$('h-gs'),alt:$('h-alt'),vs:$('h-vs'),hdg:$('h-hdg'),brg:$('h-brg'),brgA:$('h-brgarrow'),dist:$('h-dist'),thr:$('h-thr'),rpm:$('h-rpm'),warn:$('warn'),mk:$('mk'),mkk:$('mk-k'),mks:$('mk-s'),hz:$('hz')};
 let hudT=0;
 function setNum(el,v,unit){el.firstChild.nodeValue=v;}
 // Tachometer reading: idle is 890 rpm; below idle the engine is stopped or winding down and the needle falls to zero.
@@ -10,8 +10,16 @@ function rpmReadout(){
   const rpm=st.rpm>=idle?700+st.rpm*1600:st.rpm/idle*(700+idle*1600);
   return Math.round(rpm/10)*10;
 }
+// Line of sight to the target (js/core/target-sight.js): a hollow, dimmed marker and a mountain by the distance when
+// terrain is in the way, with the altitude it shows from (not on the edge arrow).
+let targetHint='';
+function showTargetSight(hidden,edge){
+  H.mk.classList.toggle('los-hidden',hidden);H.brg.classList.toggle('los-hidden',hidden);
+  const hint=hidden&&!edge&&TARGET_SIGHT.clearFt!=null?'clear above '+TARGET_SIGHT.clearFt.toLocaleString('en-US')+' ft':'';
+  if(hint!==targetHint){targetHint=hint;H.mks.textContent=hint;H.mks.hidden=!hint;}
+}
 function updateHUD(dt){
-  hudT+=dt;if(hudT<0.066)return;hudT=0;
+  hudT+=dt;if(hudT<0.066)return;const hudDt=hudT;hudT=0;
   H.ias.firstChild.nodeValue=String(Math.round(st.ias*1.944));
   H.gs.textContent='GS '+Math.round(Math.hypot(st.vel.x,st.vel.z)*1.944);
   H.alt.firstChild.nodeValue=String(Math.max(0,Math.round((st.pos.y-2.2)*3.281/10)*10));
@@ -40,7 +48,9 @@ function updateHUD(dt){
     const m=60;let edge=false;
     if(behind||sx<m||sx>W-m||sy<m||sy>Hh-m){edge=true;let vx=sx-W/2,vy=sy-Hh/2;if(behind){vx=-vx;vy=-vy;}if(Math.abs(vx)<1&&Math.abs(vy)<1)vy=1;
       const s=Math.min((W/2-m)/Math.abs(vx||1e-6),(Hh/2-m)/Math.abs(vy||1e-6));sx=W/2+vx*s;sy=Hh/2+vy*s;H.mk.style.setProperty('--a',(Math.atan2(vy,vx)/D2R+90)+'deg');}
-    H.mk.hidden=false;H.mk.classList.toggle('edge',edge);H.mk.style.transform=`translate(${sx}px,${sy}px) translate(-50%,-50%)`;H.mkk.textContent=H.dist.textContent;
-  } else {H.brg.hidden=true;H.mk.hidden=true;}
+    // on screen the marker is a pin: its stem ends on the target (translate -100%); at the edge an arrow, centred
+    H.mk.hidden=false;H.mk.classList.toggle('edge',edge);H.mk.style.transform=`translate(${sx}px,${sy}px) translate(-50%,${edge?-50:-100}%)`;H.mkk.textContent=H.dist.textContent;
+    showTargetSight(updateTargetSight(hudDt,targetPos),edge);
+  } else {H.brg.hidden=true;H.mk.hidden=true;clearTargetSight();}
   if(MAP.on){if(MAP.pos&&MAP.vk!==innerWidth+'x'+innerHeight+(MAP.big?'L':''))placeNav();drawMap();}
 }
