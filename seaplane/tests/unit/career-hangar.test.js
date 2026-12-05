@@ -1,0 +1,91 @@
+// Work mode: the hangar (hangar-model.js): the aircraft and upgrades owned, what they make of the
+// airframe and the boards, what can be bought; and what the hangar shows (menu-model.js hangarModel).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { BOARD_JOBS } from '../../js/features/career/config.js';
+import { PLANES, START_PLANE, UPGRADES } from '../../js/features/career/hangar-config.js';
+import {
+  buy, buyBlock, capacityOf, createHangar, fitOf, priceOf, restoreHangar,
+} from '../../js/features/career/hangar-model.js';
+import { hangarModel } from '../../js/features/career/menu-model.js';
+
+/** aircraft.defaultFit() of the game. */
+const STANDARD = { emptyMassKg: 1560, fuelCapacityKg: 260, maxTakeoffMassKg: 2310, maxCargoKg: 600, powerScale: 1, liftScale: 1, dragScale: 1 };
+const AT_DOCK = { moneyUsd: 100000, atDock: true, hasJob: false };
+
+function hangarWith(...ids) {
+  const hangar = createHangar();
+  for (const id of ids) buy(hangar, id);
+  return hangar;
+}
+
+test('a new hangar: the starting aircraft, nothing fitted, exactly the standard airframe', () => {
+  const hangar = createHangar();
+  assert.deepEqual(hangar, { plane: START_PLANE, planes: [START_PLANE], upgrades: [] });
+  assert.deepEqual(fitOf(hangar, STANDARD), STANDARD, 'the other modes fly this very aircraft');
+  assert.deepEqual(capacityOf(hangar), { cargoKg: 400, seats: 4, boardJobs: BOARD_JOBS });
+});
+
+test('the hangar config is well formed: prices, effects in words, ids that do not clash', () => {
+  const ids = UPGRADES.map(upgrade => upgrade.id).concat(Object.keys(PLANES));
+  assert.equal(new Set(ids).size, ids.length);
+  for (const item of UPGRADES.concat(Object.values(PLANES))) {
+    assert.ok(item.name && item.effect && item.effect.length <= 64, item.id + ': a name and one short line');
+    assert.ok(Number.isFinite(item.priceUsd) && item.priceUsd >= 0, item.id);
+  }
+  assert.equal(PLANES[START_PLANE].priceUsd, 0);
+  assert.deepEqual(PLANES[START_PLANE].fit, {});
+});
+
+test('upgrades change the airframe and the boards: each on its own, and together', () => {
+  assert.equal(capacityOf(hangarWith('radio')).boardJobs, BOARD_JOBS + 2);
+  assert.equal(capacityOf(hangarWith('pod')).cargoKg, 550);
+  const pod = fitOf(hangarWith('pod'), STANDARD);
+  assert.equal(pod.maxTakeoffMassKg, 2460, 'the pod raises the take-off weight by its load');
+  assert.equal(pod.maxCargoKg, 750);
+  assert.equal(fitOf(hangarWith('fairings'), STANDARD).dragScale, 0.85);
+  assert.equal(fitOf(hangarWith('prop'), STANDARD).powerScale, 1.12);
+  assert.equal(fitOf(hangarWith('stol'), STANDARD).liftScale, 1.15);
+  const all = fitOf(hangarWith(...UPGRADES.map(upgrade => upgrade.id)), STANDARD);
+  assert.deepEqual(all, Object.assign({}, STANDARD, { maxTakeoffMassKg: 2460, maxCargoKg: 750, powerScale: 1.12, liftScale: 1.15, dragScale: 0.85 }));
+  assert.deepEqual(fitOf(createHangar(), STANDARD), STANDARD, 'the standard fit was not changed');
+});
+
+test('buying: at a dock, with the money, once', () => {
+  const hangar = createHangar();
+  assert.equal(priceOf('radio'), 1200);
+  assert.equal(priceOf('nothing'), null);
+  assert.equal(buyBlock(hangar, 'radio', AT_DOCK), null);
+  assert.equal(buyBlock(hangar, 'radio', { moneyUsd: 1199, atDock: true, hasJob: false }), 'money');
+  assert.equal(buyBlock(hangar, 'radio', { moneyUsd: 5000, atDock: false, hasJob: false }), 'away');
+  assert.equal(buyBlock(hangar, 'radio', { moneyUsd: 5000, atDock: true, hasJob: true }), null, 'an upgrade can be fitted with a job aboard');
+  assert.equal(buyBlock(hangar, 'nothing', AT_DOCK), 'unknown');
+  assert.equal(buy(hangar, 'radio'), 1200);
+  assert.deepEqual(hangar.upgrades, ['radio']);
+  assert.equal(buyBlock(hangar, 'radio', AT_DOCK), 'owned');
+});
+
+test('restoring: unknown and repeated ids are dropped; the starting aircraft is always owned', () => {
+  assert.deepEqual(restoreHangar(null), createHangar());
+  assert.deepEqual(restoreHangar({ plane: 'zeppelin', planes: ['zeppelin'], upgrades: ['stol', 'warp', 'stol', 'pod'] }),
+    { plane: START_PLANE, planes: [START_PLANE], upgrades: ['stol', 'pod'] });
+  const hangar = hangarWith('pod', 'radio');
+  assert.deepEqual(restoreHangar(JSON.parse(JSON.stringify(hangar))), hangar);
+});
+
+test('what the hangar shows: the aircraft in a line, a row per upgrade with Buy where it can be bought', () => {
+  const model = hangarModel(hangarWith('pod'), { moneyUsd: 2100, atDock: true, hasJob: false });
+  assert.equal(model.aircraft, 'Beaver · 550 kg or 4 seats · 3 jobs a board');
+  assert.equal(model.note, null);
+  const rows = Object.fromEntries(model.upgrades.map(row => [row.id, row]));
+  assert.deepEqual(rows.pod, { id: 'pod', name: 'Cargo pod', effect: UPGRADES[1].effect, price: '$1,500', state: 'fitted', button: null });
+  assert.deepEqual([rows.radio.state, rows.radio.button, rows.radio.price], ['buy', 'Buy', '$1,200']);
+  assert.deepEqual([rows.fairings.state, rows.fairings.button], ['buy', 'Buy']);
+  assert.deepEqual([rows.stol.state, rows.stol.button], ['wait', null], 'not enough money: the price, no button');
+  assert.equal(model.planes.find(row => row.id === START_PLANE).state, 'flying');
+
+  const away = hangarModel(createHangar(), { moneyUsd: 99999, atDock: false, hasJob: false });
+  assert.equal(away.note, 'Taxi up to a dock to buy or change aircraft.');
+  assert.ok(away.upgrades.every(row => row.state === 'wait' && row.button === null));
+  assert.equal(hangarModel(createHangar(), { moneyUsd: 0, atDock: true, hasJob: true }).note, 'Deliver your job before changing aircraft.');
+});

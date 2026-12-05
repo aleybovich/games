@@ -1,13 +1,15 @@
 // The work mode's journey: money, the job in the one slot, the streak, the fuel still to settle, the
 // last dock, where the aircraft is, and what happens on accepting, delivering and crashing. Pure.
 // Saved inside the career object as `work` (sites-model.js keeps it):
-// { v, started, seed, money, fuelKg, fuelDueKg, job, lastDock, where, crashPending, lastSlip, jobsDone, streak }
+// { v, started, seed, money, fuelKg, fuelDueKg, job, lastDock, where, crashPending, lastSlip, jobsDone, streak, hangar }
 //   job:       the accepted job (job-model.js) plus { grade, rewound }, or null
 //   fuelDueKg: fuel put in at berths since the last pay slip (it is charged there)
 //   lastDock:  { id, name, x, z, headingDeg } the berth where the journey goes on after a crash or a tow
 //   where:     the pose to resume (pose-model.js), or null for home
 //   streak:    deliveries in a row without a crash
+//   hangar:    the aircraft owned and flown and the upgrades fitted (hangar-model.js)
 import { START_MONEY_USD, WORK_VERSION } from './config.js';
+import { createHangar, restoreHangar } from './hangar-model.js';
 import { dockPose, validPose } from './pose-model.js';
 
 /** A journey that has not begun. */
@@ -26,6 +28,7 @@ export function createWork() {
     lastSlip: null,
     jobsDone: 0,
     streak: 0,
+    hangar: createHangar(),
   };
 }
 
@@ -81,6 +84,7 @@ export function restoreWork(saved) {
     lastSlip: restoreSlip(saved.lastSlip),
     jobsDone: countOr0(saved.jobsDone),
     streak: countOr0(saved.streak),
+    hangar: restoreHangar(saved.hangar),
   });
 }
 

@@ -1,5 +1,6 @@
-// The Work tab's board (a menu section): heading with the money, the job in the slot, the dock's job
-// cards with a Take button each, a tow for a pilot who is stuck, the last pay slip in a line.
+// The Work tab's board (a menu section): heading with the Board | Hangar switch and the money, the job
+// in the slot, the dock's job cards with a Take button each, a tow for a pilot who is stuck, the last
+// pay slip in a line. The hangar's list is hangar-view.js.
 // DOM only; what to show comes from menu-model.js.
 
 /** Small line icons for the card kinds (static markup, no user text). */
@@ -74,11 +75,30 @@ export function renderBoard(pane, model, actions) {
   if (model.lastSlip) pane.append(el('p', 'wk-note wk-last', model.lastSlip));
 }
 
-/** The pane with its heading (title, money); returns the pane to fill. */
-export function renderWorkPane(container, model) {
+const VIEWS = [['board', 'Board'], ['hangar', 'Hangar']];
+
+/** The Board | Hangar switch (a .seg control). */
+function viewSwitch(current, onView) {
+  const seg = el('div', 'seg wk-switch');
+  for (const [id, label] of VIEWS) {
+    const node = button(null, label, () => onView(id));
+    node.dataset.view = id;
+    node.setAttribute('aria-pressed', String(id === current));
+    seg.append(node);
+  }
+  return seg;
+}
+
+/**
+ * The pane with its heading: title, the Board | Hangar switch once the journey has begun (view: the one
+ * showing, onView(id)), the money. Returns the pane to fill.
+ */
+export function renderWorkPane(container, model, view, onView) {
   const pane = el('div', 'work');
   const head = el('div', 'wk-head');
-  head.append(el('div', 'wk-title', model.title), el('div', 'wk-meta', model.meta));
+  head.append(el('div', 'wk-title', model.title));
+  if (model.meta) head.append(viewSwitch(view, onView));
+  head.append(el('div', 'wk-meta', model.meta));
   pane.append(head);
   container.append(pane);
   return pane;

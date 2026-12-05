@@ -1,9 +1,11 @@
 // Work mode (PLAN 1.2): cabins with names and discovery, and the work loop: pick a job at a dock's
-// board, fly it, UNLOAD, get paid. Provides the 'career' service and emits 'cabin:discovered',
-// 'job:accepted', 'job:done', 'job:lost' and 'career:money' (docs/ARCHITECTURE.md 4.18). Wiring only:
+// board, fly it, UNLOAD, get paid; money buys upgrades and aircraft in the hangar. Provides the 'career'
+// service and emits 'cabin:discovered', 'job:accepted', 'job:done', 'job:lost', 'career:money' and
+// 'career:bought' (docs/ARCHITECTURE.md 4.18). Wiring only:
 // discovery-wiring.js, dock-wiring.js, journey-wiring.js, work-ui-wiring.js and work-task.js wire the
 // models and views.
 import { LEVEL_DEFAULT, LEVELS, LEVEL_SETTING_ID, LEVEL_SETTING_LABEL, STORE_KEY, WORK_TASK_ID } from './config.js';
+import { capacityOf } from './hangar-model.js';
 import { restoreSites, serializeSites } from './sites-model.js';
 import { createDiscovery } from './discovery-wiring.js';
 import { createDocks } from './dock-wiring.js';
@@ -53,6 +55,9 @@ function workService(journey, docks, levelId) {
     accept: journey.accept,
     unload: journey.deliver,
     dropJob: journey.drop,
+    hangar: () => Object.assign(copy(work.hangar), { capacity: capacityOf(work.hangar) }),
+    buy: journey.buy,
+    fly: journey.fly,
     lastSlip: () => copy(work.lastSlip),
     jobsDone: () => work.jobsDone,
     streak: () => work.streak,

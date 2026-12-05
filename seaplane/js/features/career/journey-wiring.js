@@ -3,19 +3,17 @@
 // work-model.js, the pose pose-model.js, pay pay-model.js, boards board-model.js. Acts only while the
 // work task runs, so free flight and the missions never touch the journey (PLAN 1.2).
 import {
-  BOARD_JOBS,
-  CARGO_KG,
   CREW_KG,
   HOME_SITE_ID,
   JOB_LOG_TYPE,
   REPAIR_USD,
   SAVE_EVERY_S,
-  SEATS,
   TOW_USD,
   WORK_TASK_ID,
 } from './config.js';
 import { boardAt, findJob } from './board-model.js';
 import { km, money } from './format-model.js';
+import { buy, buyBlock, capacityOf, fitOf, fly, flyBlock, priceOf } from './hangar-model.js';
 import { cargoText, jobTitle } from './job-model.js';
 import { deliverySlip } from './pay-model.js';
 import { capturePose } from './pose-model.js';
@@ -125,9 +123,9 @@ export function createJourney(sim, state, save, docks, discovery, level) {
 
   /* ---- the aircraft: the pilot alone, the job's cargo, the tank ---- */
 
-  /** What the aircraft carries, and how many jobs a board offers it. */
+  /** What the aircraft carries, and how many jobs a board offers it (the hangar's aircraft and upgrades). */
   function capacity() {
-    return { cargoKg: CARGO_KG, seats: SEATS, boardJobs: BOARD_JOBS };
+    return capacityOf(work.hangar);
   }
 
   function cargoAboardKg(service, label) {
@@ -137,12 +135,14 @@ export function createJourney(sim, state, save, docks, discovery, level) {
   }
 
   /**
-   * The pilot alone (CREW_KG) and the job's cargo aboard. Safe to call again: it loads only what is
-   * missing. The cargo is `fixed`: a job's load is delivered whole, never left on the water.
+   * The hangar's airframe (aircraft type and upgrades), the pilot alone (CREW_KG) and the job's cargo
+   * aboard. Safe to call again: it loads only what is missing. The cargo is `fixed`: a job's load is
+   * delivered whole, never left on the water.
    */
   function equip() {
     const service = aircraft();
     if (!service) return;
+    service.fit(fitOf(work.hangar, service.defaultFit()));
     service.setCrew(CREW_KG);
     const job = work.job;
     if (!job) return;
@@ -170,6 +170,35 @@ export function createJourney(sim, state, save, docks, discovery, level) {
   function refuel() {
     const service = aircraft();
     return service && fuelReal() ? service.refuel() : 0;
+  }
+
+  /* ---- the hangar ---- */
+
+  /** What buying and changing aircraft depend on: the money, a dock's berth under the floats, an empty slot. */
+  function hangarFacts() {
+    return { moneyUsd: work.money, atDock: working() && !!docks.current(), hasJob: !!work.job };
+  }
+
+  /** Buys an upgrade (fitted at once) or an aircraft (flown at once) at a dock. -> null, or why not (hangar-model.js buyBlock). */
+  function buyItem(id) {
+    const block = buyBlock(work.hangar, id, hangarFacts());
+    if (block) return block;
+    spend(work, priceOf(id));
+    buy(work.hangar, id);
+    equip();
+    moneyMoved(-priceOf(id), 'hangar');
+    sim.emit('career:bought', { id, hangar: copy(work.hangar) });
+    return null;
+  }
+
+  /** Changes to an aircraft the pilot owns, at a dock with no job aboard. -> null, or why not (flyBlock). */
+  function flyPlane(id) {
+    const block = flyBlock(work.hangar, id, hangarFacts());
+    if (block) return block;
+    fly(work.hangar, id);
+    equip();
+    saveHere();
+    return null;
   }
 
   /* ---- logbook and events ---- */
@@ -338,6 +367,9 @@ export function createJourney(sim, state, save, docks, discovery, level) {
     equip,
     restoreFuel,
     capacity,
+    hangarFacts,
+    buy: buyItem,
+    fly: flyPlane,
     arrive,
     boardOf,
     accept,

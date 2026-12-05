@@ -25,6 +25,16 @@
 .wk-special{border-color:var(--caution)}
 .wk-tow{align-self:flex-start}
 
+/* ---- the Board | Hangar switch and the hangar's rows ---- */
+.wk-switch{flex:0 0 auto;align-self:center}
+.wk-switch button{padding:6px 12px}
+.wk-list-title{margin-top:4px;color:var(--ink-dim)}
+.wk-tag-have{color:var(--good)}
+.wk-price{color:var(--ink)}
+.wk-hangar-wait .wk-price{color:var(--ink-dim)}
+.wk-hangar-fitted,.wk-hangar-flying{border-color:rgba(99,224,138,.45)}
+.wk-aircraft{color:var(--ink)}
+
 /* ---- HUD: money chip (bottom-left slot) and the pay slip, which sits where banners go (below the objective panel)
    and lets touches through ---- */
 .wk-chip-v{font-variant-numeric:tabular-nums}
@@ -44,6 +54,7 @@
   .wk-l1{font-size:15px}
   .wk-l2{font-size:12px}
   .wk-accept{padding:8px 10px;font-size:13px}
+  .wk-switch button{padding:5px 9px;font-size:12px}
   .wk-slip{padding:5px 12px 6px;font-size:13px}
   .wk-slip-t{font-size:16px;margin:1px 0 2px}
 }

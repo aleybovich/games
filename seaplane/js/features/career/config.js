@@ -119,9 +119,6 @@ export const START_MONEY_USD = 500;
 export const CREW_KG = 80;
 /** One passenger with hand luggage. */
 export const PASSENGER_KG = 85;
-/** What the aircraft carries on a job: the heaviest supply load and the most passengers a board offers it. */
-export const CARGO_KG = 400;
-export const SEATS = 4;
 
 /**
  * The one difficulty option of the work mode, a menu setting (PLAN 1.2). Easy, the default, pays

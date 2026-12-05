@@ -1,6 +1,8 @@
-// What the Work tab's board shows, as plain data for board-view.js. Pure.
+// What the Work tab shows, as plain data: the board for board-view.js, the hangar for hangar-view.js. Pure.
 import { TOW_USD } from './config.js';
 import { money } from './format-model.js';
+import { PLANES, UPGRADES } from './hangar-config.js';
+import { buyBlock, capacityOf, flyBlock } from './hangar-model.js';
 import { cargoText, jobTitle } from './job-model.js';
 import { bearingText } from './objective-model.js';
 import { compassPoint } from './query-model.js';
@@ -120,5 +122,53 @@ export function paneModel(facts) {
     note: board.note,
     tow: towOf(facts),
     lastSlip: lastSlipText(facts),
+  };
+}
+
+/* ---- the hangar ---- */
+
+const HANGAR_AWAY_TEXT = 'Taxi up to a dock to buy or change aircraft.';
+const HANGAR_LOADED_TEXT = 'Deliver your job before changing aircraft.';
+const BUTTON_BUY = 'Buy';
+const BUTTON_FLY = 'Fly';
+
+/** One row: { id, name, effect, price, state: 'fitted' | 'flying' | 'buy' | 'fly' | 'wait', button (its label, or null) }. */
+function hangarRow(item, state, button) {
+  return { id: item.id, name: item.name, effect: item.effect, price: money(item.priceUsd), state, button };
+}
+
+function upgradeRow(hangar, upgrade, facts) {
+  const block = buyBlock(hangar, upgrade.id, facts);
+  if (block === 'owned') return hangarRow(upgrade, 'fitted', null);
+  return hangarRow(upgrade, block ? 'wait' : 'buy', block ? null : BUTTON_BUY);
+}
+
+function planeRow(hangar, plane, facts) {
+  if (hangar.plane === plane.id) return hangarRow(plane, 'flying', null);
+  if (hangar.planes.indexOf(plane.id) >= 0) {
+    const block = flyBlock(hangar, plane.id, facts);
+    return hangarRow(plane, block ? 'wait' : 'fly', block ? null : BUTTON_FLY);
+  }
+  const block = buyBlock(hangar, plane.id, facts);
+  return hangarRow(plane, block ? 'wait' : 'buy', block ? null : BUTTON_BUY);
+}
+
+/** Why nothing, or no aircraft, can be changed here; null when all is possible (but for the money). */
+function hangarNote(facts) {
+  if (!facts.atDock) return HANGAR_AWAY_TEXT;
+  return facts.hasJob ? HANGAR_LOADED_TEXT : null;
+}
+
+/**
+ * The hangar: the aircraft flown in a line, then the upgrades and the aircraft types as rows. hangar:
+ * work.hangar; facts: { moneyUsd, atDock, hasJob }. -> { aircraft, note, upgrades: rows, planes: rows }.
+ */
+export function hangarModel(hangar, facts) {
+  const carries = capacityOf(hangar);
+  return {
+    aircraft: PLANES[hangar.plane].name + ' · ' + carries.cargoKg + ' kg or ' + carries.seats + ' seats · ' + carries.boardJobs + ' jobs a board',
+    note: hangarNote(facts),
+    upgrades: UPGRADES.map(upgrade => upgradeRow(hangar, upgrade, facts)),
+    planes: Object.keys(PLANES).map(id => planeRow(hangar, PLANES[id], facts)),
   };
 }

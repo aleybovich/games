@@ -1,11 +1,12 @@
-// The work mode's screens wired to the sim: the Work tab (the board, the job, the Start button), the
-// HUD chip and the pay slip. Wiring only: menu-model.js says what to show, board-view.js and
-// hud-view.js draw it.
+// The work mode's screens wired to the sim: the Work tab (the board or the hangar, the job, the Start
+// button), the HUD chip and the pay slip. Wiring only: menu-model.js says what to show, board-view.js,
+// hangar-view.js and hud-view.js draw it.
 import { SLIP_SHOW_S, WORK_TAB_ID, WORK_TAB_TITLE, WORK_TASK_ID } from './config.js';
 import { renderBoard, renderWorkPane } from './board-view.js';
+import { renderHangar } from './hangar-view.js';
 import { money } from './format-model.js';
 import { createMoneyChip, createSlipCard } from './hud-view.js';
-import { paneModel, startLabel } from './menu-model.js';
+import { hangarModel, paneModel, startLabel } from './menu-model.js';
 
 const CHIP_SLOT = 'bottom-left';
 const CHIP_ID = 'career-money';
@@ -22,6 +23,8 @@ export function createWorkUi(sim, journey, docks, actions) {
   const slip = createSlipCard();
   let chipWidget = null;
   let slipLeftS = 0;
+  /** The Work tab shows the board or the hangar. */
+  let view = 'board';
 
   /* ---- the Work tab ---- */
 
@@ -70,10 +73,29 @@ export function createWorkUi(sim, journey, docks, actions) {
     sim.ui.toast('Towed to ' + (work.lastDock ? work.lastDock.name : 'the dock'));
   }
 
+  function showView(id) {
+    view = id;
+    section.refresh();
+  }
+
+  /** Buy or Fly in the hangar: the aircraft is refitted at once; the list shows the new state. */
+  function hangarAction(act, done) {
+    return id => {
+      if (!act(id)) sim.ui.toast(done);
+      section.refresh();
+    };
+  }
+
   function render(container) {
     const now = facts();
     const model = paneModel(now);
-    renderBoard(renderWorkPane(container, model), model, { accept, drop, tow });
+    const pane = renderWorkPane(container, model, view, showView);
+    if (view === 'hangar' && work.started) {
+      const actions = { buy: hangarAction(journey.buy, 'Fitted'), fly: hangarAction(journey.fly, 'Ready to fly') };
+      renderHangar(pane, hangarModel(work.hangar, journey.hangarFacts()), actions);
+      return;
+    }
+    renderBoard(pane, model, { accept, drop, tow });
     // the destinations of a dock come from the terrain worker: draw the board again once they are in
     if (now.working && now.dock && !now.board) docks.destinations(now.dock).then(() => section.refresh());
   }
@@ -88,8 +110,9 @@ export function createWorkUi(sim, journey, docks, actions) {
     },
   });
 
-  /** BOARD: saved (a board visit) and the menu opens on the Work tab, the flight paused behind it. */
+  /** BOARD: saved (a board visit) and the menu opens on the Work tab's board, the flight paused behind it. */
   function openBoard() {
+    view = 'board';
     journey.saveHere();
     sim.ui.openMenu(WORK_TAB_ID);
   }
