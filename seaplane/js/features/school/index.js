@@ -1,4 +1,4 @@
-// Landing school (docs/ARCHITECTURE.md 4.19): two lessons on one circuit, Watch and Guided, registered as tasks.
+// Landing school (docs/ARCHITECTURE.md 4.20): two lessons on one circuit, Watch and Guided, registered as tasks.
 // Wiring only: the phase machine, autopilot, coaching and messages are pure models; school-task.js joins them.
 import { SETTINGS } from './config.js';
 import { createSchool } from './school-task.js';

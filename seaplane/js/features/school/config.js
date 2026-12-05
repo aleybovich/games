@@ -1,4 +1,4 @@
-// Tunables of Landing school (docs/ARCHITECTURE.md 4.19). Units are in the names or the comments.
+// Tunables of Landing school (docs/ARCHITECTURE.md 4.20). Units are in the names or the comments.
 // Speeds are in knots, heights and distances in metres unless a name says otherwise; angles in degrees.
 
 export const UNITS = Object.freeze({
