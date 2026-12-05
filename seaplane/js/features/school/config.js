@@ -159,7 +159,7 @@ export const AUTOPILOT = Object.freeze({
   /** input per m/s of vertical speed error in the flare: quicker than on a path */
   FLARE_VS_GAIN: 0.5,
   FLARE_ATTITUDE_MAX_DEG: 9,
-  /** ... and the nose comes up to at least this in the flare (the debrief's 5° touchdown attitude, less a little) */
+  /** ... and the nose comes up to at least this as the flare begins (the sink law then takes it to about 8°) */
   FLARE_ATTITUDE_MIN_DEG: 2,
   /** on the water after the touchdown: the stick held back this much, so the floats' bows stay up */
   ROLLOUT_STICK: 0.5,
