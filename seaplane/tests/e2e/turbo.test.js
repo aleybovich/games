@@ -1,4 +1,4 @@
-// Turbo, the time fast-forward (ARCHITECTURE 4.20): more simulation frames per drawn frame, each an ordinary one,
+// Turbo, the time fast-forward (ARCHITECTURE 4.21): more simulation frames per drawn frame, each an ordinary one,
 // so the flight is bit-identical to flying the same frames at 1x; the clock and the rest of the world speed up
 // with it; every auto-off rule; the CPU budget and the measured rate; the button, the key and the setting.
 import test, { after, before } from 'node:test';

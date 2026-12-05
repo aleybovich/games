@@ -84,6 +84,23 @@ export const HOMESTEAD_SUFFIXES = ['Cabin', 'Landing', 'Dock', 'Camp'];
 /** Mixed into the hash that picks each root's first suffix. */
 export const SUFFIX_SEED = 0x5f3759df;
 
+/* ---------------------------- dock windsocks --------------------------- */
+/**
+ * A windsock on the dock of every cabin near the aircraft (in every mode: it is the wind feature's
+ * windsock, hidden while the wind is off). Only chunks at least minChunkSegs detailed get one: those are
+ * the chunk the aircraft is in and its neighbours (two rings at High), where a sock can be made out and
+ * the dock is drawn. Never more than `max` at once. On the dock head: sideM along the head from its
+ * centre (away from the lamp), backM toward the shore. `scale` is the size against the wind feature's
+ * own windsock, which marks the start from afar.
+ */
+export const DOCK_SOCK = {
+  minChunkSegs: 64,
+  max: 6,
+  sideM: 2.6,
+  backM: 0.8,
+  scale: 0.6,
+};
+
 /* ------------------------------- nav map ------------------------------ */
 
 /** Discovered cabins: a ring round the core's cabin square and the name beside it. Undiscovered: a "?". */

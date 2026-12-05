@@ -92,6 +92,8 @@ function uploadFreshGroups(){
   } finally {
     renderer.setRenderTarget(null);
     renderer.shadowMap.needsUpdate=shadowsWanted;
-    for(let i=0;i<changed.length;i+=3){changed[i].layers.mask=changed[i+1];changed[i].frustumCulled=changed[i+2];}
+    // newest first: a cabin that joined in the same frame as its chunk was noted twice (in the chunk's group and as its
+    // own), the second time with the upload layer already on; put back in order it would stay on that layer, never drawn
+    for(let i=changed.length-3;i>=0;i-=3){changed[i].layers.mask=changed[i+1];changed[i].frustumCulled=changed[i+2];}
   }
 }

@@ -1,6 +1,6 @@
 'use strict';
 /* js/core/session-model.js: where the player left off, saved between visits, and what a reset clears. Pure logic
-   (no DOM, no THREE, no sim; unit-tested in Node). Wired by js/core/session.js (ARCHITECTURE 4.21).
+   (no DOM, no THREE, no sim; unit-tested in Node). Wired by js/core/session.js (ARCHITECTURE 4.22).
    The session record (store key `session`) holds the last task, the camera, the map panel's size and, in free
    flight, the flight itself: where the aircraft is, which way it points, how fast and high, the power, flaps, trim
    and fuel. A mission is not resumed mid-way: it starts again from its beginning. */

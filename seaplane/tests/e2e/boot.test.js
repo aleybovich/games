@@ -56,14 +56,15 @@ test('window.SeaplaneSim exposes the documented API', async () => {
   }
 });
 
-test('the seven built-in missions come first, in their original order, then the feature missions', async () => {
+test('the built-in missions come first, in their original order, with Landing school\'s two lessons second', async () => {
   const listed = await game.evaluate(() => ({
     api: window.SeaplaneSim.tasks.map(task => task.id),
     cards: [...document.querySelectorAll('#missions .mis .h span')].map(el => el.textContent),
   }));
-  assert.deepEqual(listed.api.slice(0, 7), ['free', 'school', 'first', 'rings', 'cargo', 'fire', 'precision']);
-  assert.deepEqual(listed.cards.slice(0, 7), [
-    'Free flight', 'Landing school', 'First solo', 'Ridge run', 'Supply run', 'Water bomber', 'Spot landing',
+  assert.deepEqual(listed.api.slice(0, 8), ['free', 'school', 'school-fly', 'first', 'rings', 'cargo', 'fire', 'precision']);
+  assert.deepEqual(listed.cards.slice(0, 8), [
+    'Free flight', 'Landing school: watch', 'Landing school: fly it', 'First solo', 'Ridge run', 'Supply run',
+    'Water bomber', 'Spot landing',
   ]);
   assert.ok(listed.api.includes('scenic'), 'the missions feature adds its own');
   assert.equal(listed.cards.length, listed.api.length, 'one card per task');
@@ -72,7 +73,7 @@ test('the seven built-in missions come first, in their original order, then the 
 test('every feature stub was loaded and installed', async () => {
   const features = await game.evaluate(() => window.SeaplaneSim.features);
   assert.equal(features.ready, true);
-  assert.deepEqual(features.loaded, ['wind', 'atmosphere', 'aircraft', 'flightlog', 'career', 'missions', 'wildlife', 'debrief']);
+  assert.deepEqual(features.loaded, ['wind', 'atmosphere', 'aircraft', 'flightlog', 'career', 'missions', 'wildlife', 'debrief', 'school']);
   assert.deepEqual(features.failed, []);
 });
 

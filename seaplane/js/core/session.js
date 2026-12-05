@@ -1,5 +1,5 @@
 'use strict';
-/* js/core/session.js: the game picks up where the player left off (ARCHITECTURE 4.21). Saves the session (the last
+/* js/core/session.js: the game picks up where the player left off (ARCHITECTURE 4.22). Saves the session (the last
    task, the camera, the map panel's size and, in free flight, the flight itself) every few seconds of flying, when
    the menu opens, when a task starts and when the page is hidden or closed; brings it back at the next visit; and
    the Settings tab's "Reset saved data" and "Reset settings". The logic is in session-model.js. */

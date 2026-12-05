@@ -3,7 +3,8 @@
    Open the game with ?perf to switch it on (remembered on this device), ?perf=0 to switch it off. It sits in the
    HUD's left slot while flying: frames per second, the worst frame of the last 3 s, a graph of the last 3 s of
    frame times (a line at 60 fps; tall bars are hitches), terrain chunks joined in the last second and still waiting,
-   compiled shader programs (this number should not grow in flight) and the pixel ratio drawn now / the setting's. */
+   compiled shader programs (this number should not grow in flight), the pixel ratio drawn now / the setting's
+   and the frame budget's rung (the details it has shed: adaptive-resolution.js). */
 const PERF_OVERLAY={
   storeKey:'ff.perf',
   historyFrames:240,     // ring of frame times, a little over 3 s at 60 fps
@@ -84,6 +85,6 @@ function writePerfText(o){
   o.sinceTextS=0;
   const text=frames+' fps · worst '+Math.round(worst)+' ms\n'
     +'chunks '+o.joinedPerS+'/s, '+chunkArrivalsWaiting()+' waiting · prog '+renderer.info.programs.length+'\n'
-    +'px '+renderPixelRatio.toFixed(2)+' / '+PIXEL_RATIO.toFixed(2);
+    +'px '+renderPixelRatio.toFixed(2)+' / '+PIXEL_RATIO.toFixed(2)+' · '+frameBudgetText();
   if(o.text.textContent!==text)o.text.textContent=text;
 }

@@ -10,6 +10,7 @@ import {
   STORE_KEY,
   UNLOGGED_FAIL_TASK_IDS,
 } from './config.js';
+import { createExtraTotals } from './extra-totals-model.js';
 import { createFlightTracker } from './flight-tracker-model.js';
 import { gradeLanding } from './grading-model.js';
 import { createLandingTracker, touchdownFacts } from './landing-tracker-model.js';
@@ -36,6 +37,7 @@ export function install(sim) {
   const log = restoreLog(sim.store.get(STORE_KEY, null));
   const landing = createLandingTracker();
   const flight = createFlightTracker();
+  const extraTotals = createExtraTotals();
   const motion = { velX: 0, velZ: 0, headingDeg: 0, windX: 0, windZ: 0 };
   let lastLanding = null;
   let section = null;
@@ -52,7 +54,7 @@ export function install(sim) {
 
   function renderSection(container) {
     const entries = listEntries(log, SHOWN_ENTRIES);
-    renderLogbook(container, summarizeTotals(log.totals), entries, log.entries.length - entries.length);
+    renderLogbook(container, summarizeTotals(log.totals), entries, log.entries.length - entries.length, extraTotals.list());
   }
 
   // A crash gets no banner: the crash screen comes up and its debrief says why (docs/ARCHITECTURE.md 4.17).
@@ -171,7 +173,18 @@ export function install(sim) {
   sim.provide('flightlog', {
     /** Newest first. limit: at most this many (default: all that are kept). */
     entries: limit => listEntries(log, limit),
-    totals: () => summarizeTotals(log.totals),
+    /** The flight totals, plus `extra`: the totals other features added ([{ id, label, value }], value as text). */
+    totals: () => Object.assign(summarizeTotals(log.totals), { extra: extraTotals.list() }),
+    /**
+     * Another feature's own total in the Logbook tab: { id, label, value() } with value() the figure as text
+     * now, or null while there is nothing to show. The feature keeps the figure; it is read when the tab is
+     * drawn. Returns { remove() }, or null for a bad spec.
+     */
+    addTotal: spec => {
+      const added = extraTotals.add(spec);
+      if (added && section) section.refresh();
+      return added;
+    },
     /** The last graded landing (the landing:graded payload), or null. */
     lastLanding: () => (lastLanding ? Object.assign({}, lastLanding) : null),
     /** Adds another feature's entry: { type, title, detail, time, data }. Returns the stored entry or null. */

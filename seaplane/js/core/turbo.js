@@ -1,5 +1,5 @@
 'use strict';
-/* js/core/turbo.js: Turbo, the time fast-forward (ARCHITECTURE 4.20). The Turbo setting, the TURBO button and
+/* js/core/turbo.js: Turbo, the time fast-forward (ARCHITECTURE 4.21). The Turbo setting, the TURBO button and
    its key, the auto-off rules checked on every simulation frame, and SIM.turbo. The logic is in turbo-model.js;
    the main loop (main.js, updateSim) asks turboFramesWanted() how many simulation frames to run per drawn frame. */
 

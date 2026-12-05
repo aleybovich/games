@@ -1,4 +1,4 @@
-// Picking up where the player left off (ARCHITECTURE 4.21): a free flight comes back after a reload with its place,
+// Picking up where the player left off (ARCHITECTURE 4.22): a free flight comes back after a reload with its place,
 // heading, speed, height, power, flaps, trim and fuel, and with the camera and the map panel; the work mode opens on
 // its tab; a mission starts again from its beginning; a crashed flight is not continued. Reset saved data and Reset
 // settings ask first, then clear and start again.

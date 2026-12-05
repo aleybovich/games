@@ -163,7 +163,7 @@ test('the Work tab starts the journey at home: starting money, the pilot alone, 
     window.SeaplaneSim.ui.selectMenuTab('career');
     const go = document.getElementById('b-go');
     return { title: document.querySelector('#menu-tabs [data-tab="career"]').textContent, go: go.hidden ? null : go.textContent,
-      intro: document.querySelector('.work .wk-note').textContent };
+      intro: document.querySelector('.work .wk-status').textContent };
   });
   assert.equal(tab.title, 'Work');
   assert.equal(tab.go, 'Start work');
@@ -341,7 +341,7 @@ test('save anywhere: a reload and Continue work put the aircraft back level in t
   await game.evaluate(listen);
   const menu = await game.evaluate(() => {
     window.SeaplaneSim.ui.selectMenuTab('career');
-    return { go: document.getElementById('b-go').textContent, status: document.querySelector('.work .wk-note').textContent };
+    return { go: document.getElementById('b-go').textContent, status: document.querySelector('.work .wk-status').textContent };
   });
   assert.equal(menu.go, 'Continue work');
   assert.match(menu.status, /^Flying, \d+\.\d km [NESW]{1,2} of /);
