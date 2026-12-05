@@ -1,99 +1,79 @@
-// What a job pays and the pay slip at delivery (PLAN 1.2, Economy). Pure.
-// The base and the distance part of the formula, the Work economy's pay factor (W3), no quality bonuses
-// yet. A slip is a list of lines so pieces add lines (W3: upkeep; later: landing, tip, conditions,
-// repairs) without changing how a slip is shown or saved; the fuel burned is shown beside the lines,
-// not charged again (it was paid at the pump).
+// What a job pays and the pay slip at delivery (PLAN 1.2). Pure.
+// A job has one price, the number on its card. The slip adds what the flight earned on top (a smooth
+// landing, a streak) and takes off the fuel put in since the last slip: a short list of lines that
+// add up to the total.
 import {
+  FUEL_USD_PER_KG,
+  LANDING_TIP,
+  NEW_PLACE_BONUS_USD,
   PAY_PASSENGER_BASE_USD,
   PAY_PASSENGER_PER_KM_PER_SEAT_USD,
   PAY_SUPPLY_BASE_USD,
   PAY_SUPPLY_PER_KM_PER_100KG_USD,
+  SPECIAL_PAY_FACTOR,
+  STREAK_MAX,
+  STREAK_STEP,
 } from './config.js';
 
 const KG_PER_LOAD_UNIT = 100;
+/** Fuel below this is not worth a line. */
+const FUEL_SHOWN_KG = 0.5;
 
-/** The kind's base pay and rate per km and load unit (100 kg of supplies, one passenger seat). */
-function rates(kind) {
-  if (kind === 'passengers') return { baseUsd: PAY_PASSENGER_BASE_USD, perKmUsd: PAY_PASSENGER_PER_KM_PER_SEAT_USD };
-  return { baseUsd: PAY_SUPPLY_BASE_USD, perKmUsd: PAY_SUPPLY_PER_KM_PER_100KG_USD };
-}
-
-/** The load factor of the formula: seats for passengers, kg / 100 for supplies. */
-export function loadFactor(kind, kg, seats) {
-  return kind === 'passengers' ? seats : kg / KG_PER_LOAD_UNIT;
-}
-
-/**
- * The pay for a job: { baseUsd, distanceUsd, totalUsd } in whole dollars, the distance part being
- * the total less the base, so the lines of a slip always add up. distanceKm: the direct distance.
- */
+/** The pay at Normal for carrying a load: base + rate * km * load (seats, or kg / 100), whole dollars. */
 export function quotePay(kind, distanceKm, kg, seats) {
-  const rate = rates(kind);
-  const totalUsd = Math.round(rate.baseUsd + rate.perKmUsd * distanceKm * loadFactor(kind, kg, seats));
-  return { baseUsd: rate.baseUsd, distanceUsd: totalUsd - rate.baseUsd, totalUsd };
-}
-
-/** "6.1 km × 220 kg", "6.1 km × 2 seats": what the distance line was paid for. */
-function distanceLabel(job) {
-  const load = job.kind === 'passengers' ? job.seats + (job.seats === 1 ? ' seat' : ' seats') : job.kg + ' kg';
-  return job.distanceKm.toFixed(1) + ' km × ' + load;
+  if (kind === 'passengers') return Math.round(PAY_PASSENGER_BASE_USD + PAY_PASSENGER_PER_KM_PER_SEAT_USD * distanceKm * seats);
+  return Math.round(PAY_SUPPLY_BASE_USD + PAY_SUPPLY_PER_KM_PER_100KG_USD * distanceKm * (kg / KG_PER_LOAD_UNIT));
 }
 
 /**
- * Cargo the pilot left behind is paid pro rata (PLAN 1.2: partial deliveries, not passengers):
- * a line taking off the share not delivered, or null when everything arrived.
+ * The number on a job's card. job: { kind, distanceKm, kg, seats, special, newPlace }; payFactor: the
+ * Work level's (1 at Normal). A special pays SPECIAL_PAY_FACTOR times; a place not found yet adds a bonus.
  */
-function shortfallLine(job, payUsd, deliveredKg) {
-  if (job.kind === 'passengers' || !(job.kg > 0)) return null;
-  const delivered = Math.max(0, Math.min(job.kg, deliveredKg));
-  if (job.kg - delivered < 0.5) return null;
-  const paidUsd = Math.round((payUsd * delivered) / job.kg);
-  return { id: 'short', label: 'Delivered ' + Math.round(delivered) + ' of ' + job.kg + ' kg', usd: paidUsd - payUsd };
+export function jobPay(job, payFactor) {
+  const factor = (Number.isFinite(payFactor) ? payFactor : 1) * (job.special ? SPECIAL_PAY_FACTOR : 1);
+  return Math.round(quotePay(job.kind, job.distanceKm, job.kg, job.seats) * factor) + (job.newPlace ? NEW_PLACE_BONUS_USD : 0);
+}
+
+/** The share of the pay a streak adds: `streak` deliveries in a row before this one. */
+export function streakShare(streak) {
+  return Math.min(STREAK_MAX, Math.max(0, streak) * STREAK_STEP);
+}
+
+/** The share of the pay a landing of this grade tips (none after a rewind). */
+export function landingShare(grade, rewound) {
+  return rewound ? 0 : LANDING_TIP[grade] || 0;
+}
+
+/** What `kg` of fuel costs, whole dollars. */
+export function fuelCostUsd(kg) {
+  return Math.round(Math.max(0, kg) * FUEL_USD_PER_KG);
+}
+
+function bonusLines(job, facts) {
+  const lines = [];
+  const tip = Math.round(job.pay * landingShare(facts.grade, facts.rewound));
+  if (tip > 0) lines.push({ id: 'landing', label: 'Smooth landing (' + facts.grade + ')', usd: tip });
+  const streak = Math.round(job.pay * streakShare(facts.streak));
+  if (streak > 0) lines.push({ id: 'streak', label: (facts.streak + 1) + ' in a row', usd: streak });
+  return lines;
 }
 
 /**
- * The economy's share of the pay the job was accepted at ("Relaxed economy +30%"), or null at Standard.
- * economyLabel: the level's name.
+ * The pay slip for delivering `job`. facts: { title, grade (the last landing's, or null), rewound (the
+ * job was flown with a rewind), streak (deliveries in a row before this one), fuelKg (put in since the
+ * last slip) }. -> { jobId, title, lines: [{ id, label, usd }], totalUsd }. The lines add up to the total.
  */
-function economyLine(job, quoteUsd, economyLabel) {
-  const payUsd = Number.isFinite(job.pay) ? job.pay : quoteUsd;
-  if (payUsd === quoteUsd) return null;
-  const percent = Math.round((payUsd / quoteUsd - 1) * 100);
-  const label = (economyLabel || 'Economy') + ' economy ' + (percent < 0 ? '' : '+') + percent + '%';
-  return { id: 'economy', label, usd: payUsd - quoteUsd };
+export function deliverySlip(job, facts) {
+  const lines = [{ id: 'pay', label: job.special ? 'Special delivery' : 'Delivery', usd: job.pay }].concat(bonusLines(job, facts));
+  if (facts.fuelKg >= FUEL_SHOWN_KG) {
+    lines.push({ id: 'fuel', label: 'Fuel, ' + Math.round(facts.fuelKg) + ' kg', usd: -fuelCostUsd(facts.fuelKg) });
+  }
+  return { jobId: job.id, title: facts.title, lines, totalUsd: sumLines(lines) };
 }
 
-/**
- * The pay slip for delivering `job` with `deliveredKg` of its load aboard (passengers: always all).
- * job.pay is what it was accepted at (the economy's factor included). economyLabel: the level's name for
- * the economy line. -> { jobId, title, lines: [{ id, label, usd }], totalUsd }. The lines add up to the total.
- */
-export function deliverySlip(job, deliveredKg, title, economyLabel) {
-  const quote = quotePay(job.kind, job.distanceKm, job.kg, job.seats);
-  const lines = [
-    { id: 'base', label: 'Base', usd: quote.baseUsd },
-    { id: 'distance', label: distanceLabel(job), usd: quote.distanceUsd },
-  ];
-  const economy = economyLine(job, quote.totalUsd, economyLabel);
-  if (economy) lines.push(economy);
-  const short = shortfallLine(job, sumLines(lines), deliveredKg);
-  if (short) lines.push(short);
-  return { jobId: job.id, title, lines, totalUsd: sumLines(lines) };
-}
-
-/** The total of a slip's lines (W3's costs are negative lines). */
+/** The total of a slip's lines. */
 export function sumLines(lines) {
   let total = 0;
   for (const line of lines) total += line.usd;
   return total;
-}
-
-/**
- * The slip with the costs since the last one (costs-model.js settleCosts): the upkeep line charged, the
- * fuel burned shown as { kg, usd } (paid at the pump) and the job's net after it. A new slip object.
- */
-export function withCosts(slip, costs) {
-  const lines = costs.line ? slip.lines.concat([costs.line]) : slip.lines.slice();
-  const totalUsd = sumLines(lines);
-  return Object.assign({}, slip, { lines, totalUsd, fuel: costs.fuel, netUsd: totalUsd - costs.fuel.usd });
 }

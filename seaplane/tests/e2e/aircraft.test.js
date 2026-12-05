@@ -223,6 +223,58 @@ test('Real: a heavier load gives a longer measured take-off run and the estimate
   }
 });
 
+test('fit: another airframe flies differently until the next task start; the default one is untouched', async () => {
+  await game.evaluate(setLevel, 'off');
+  await game.startTask('free', { seed: 1 });
+  const standard = await game.evaluate(measureTakeoff, { flaps: 1, cargoKg: 300 });
+  const fitted = await game.evaluate(() => {
+    const sim = window.SeaplaneSim;
+    const service = sim.service('aircraft');
+    sim.debug.reset({ x: sim.world.home.x, z: sim.world.home.z, headingDeg: sim.world.home.heading * 180 / Math.PI });
+    const fit = service.fit({ powerScale: 1.12, liftScale: 1.15, dragScale: 0.85, maxTakeoffMassKg: 2460, maxCargoKg: 750 });
+    return { fit, defaults: service.defaultFit(), aircraft: { lift: sim.aircraft.liftScale, drag: sim.aircraft.dragScale, power: sim.aircraft.thrustScale() },
+      limits: service.payload() };
+  });
+  assert.deepEqual(fitted.defaults, { emptyMassKg: 1560, fuelCapacityKg: 260, maxTakeoffMassKg: 2310, maxCargoKg: 600, powerScale: 1, liftScale: 1, dragScale: 1 });
+  assert.deepEqual(fitted.fit, Object.assign({}, fitted.defaults, { powerScale: 1.12, liftScale: 1.15, dragScale: 0.85, maxTakeoffMassKg: 2460, maxCargoKg: 750 }));
+  assert.deepEqual(fitted.aircraft, { lift: 1.15, drag: 0.85, power: 1.12 });
+  assert.equal(fitted.limits.maxTakeoffMassKg, 2460);
+  assert.equal(fitted.limits.maxCargoKg, 750);
+  // the same take-off with the fit on (the helper's reset is a debug reset on the water: it restores the default aircraft, so fit after it)
+  const better = await game.evaluate(() => {
+    const sim = window.SeaplaneSim;
+    const service = sim.service('aircraft');
+    sim.debug.reset({ x: sim.world.home.x, z: sim.world.home.z, headingDeg: sim.world.home.heading * 180 / Math.PI });
+    service.fit({ powerScale: 1.12, liftScale: 1.15 });
+    service.load({ kg: 300, label: 'Test cargo' });
+    const estimateM = service.estimateRun({ flapNotch: 1, headwindMs: 0 });
+    const start = { x: sim.plane.pos.x, z: sim.plane.pos.z };
+    let takeoff = null;
+    const stop = sim.on('takeoff', event => { takeoff = event; });
+    let rotated = false;
+    sim.debug.setPilot((dt, plane) => {
+      if (plane.kt > 51) rotated = true;
+      return { pitch: rotated ? Math.max(-0.5, Math.min(0.5, (8 * Math.PI / 180 - plane.pitch) * 3)) : 0, roll: 0, yaw: 0, throttle: 1, flaps: 1 };
+    });
+    for (let t = 0; t < 120 && !takeoff; t += 0.5) sim.debug.advance(0.5);
+    stop();
+    sim.debug.setPilot(null);
+    return takeoff ? { runM: Math.hypot(takeoff.x - start.x, takeoff.z - start.z), ias: takeoff.ias, estimateM } : null;
+  });
+  assert.ok(better, 'it took off');
+  assert.ok(better.runM < standard.runM * 0.8, `more power and lift: ${better.runM} m against ${standard.runM} m`);
+  assert.ok(better.ias < standard.ias - 1.5, `lifts off slower: ${better.ias} against ${standard.ias} m/s`);
+  assert.ok(Math.abs(better.estimateM / better.runM - 1) < 0.2, `the estimate follows the fit: ${better.estimateM} m against ${better.runM} m`);
+
+  await game.startTask('free', { seed: 1 });
+  const again = await game.evaluate(() => {
+    const sim = window.SeaplaneSim;
+    return { lift: sim.aircraft.liftScale, drag: sim.aircraft.dragScale, power: sim.aircraft.engine.powerScale, max: sim.service('aircraft').payload().maxTakeoffMassKg };
+  });
+  assert.deepEqual(again, { lift: 1, drag: 1, power: 1, max: 2310 }, 'a task start gives the default aircraft');
+  game.assertNoErrors();
+});
+
 test('estimateRun plans a run for other facts and matches takeoffRun for the present ones', async () => {
   await game.startTask('free', { seed: 1 });
   await game.advance(0.5);

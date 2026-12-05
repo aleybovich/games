@@ -61,6 +61,12 @@ export const LIFTOFF_AIRSPEED_MS = [40.8, 35.4, 31.6];
 export const TAKEOFF_MASS_EXPONENT = 1.35;
 /** All-up mass that full power can only just keep accelerating: thrust equals water plus air drag. */
 export const THRUST_LIMIT_MASS_KG = 3500;
+/**
+ * Power above the rated one (a fit with powerScale over 1: a better propeller, a bigger engine) raises
+ * that mass by only this share of the extra: fitted to runs measured with tools/measure-fit.mjs
+ * (12 % and 20 % more power, 2220 to 2860 kg; within 6 %). At or below rated power nothing changes.
+ */
+export const TAKEOFF_EXTRA_POWER_SHARE = 0.75;
 /** How strongly the wind changes the run: run ~ (1 - headwind / lift-off speed) ^ exponent. */
 export const TAKEOFF_HEADWIND_EXPONENT = 1.6;
 export const TAKEOFF_TAILWIND_EXPONENT = 2.0;

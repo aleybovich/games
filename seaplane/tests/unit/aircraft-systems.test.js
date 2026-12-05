@@ -184,3 +184,35 @@ test('at Fuel & weight Off a rewind keeps the default fuel', () => {
   assert.equal(aircraft.fuelKg, 180);
   assert.equal(aircraft.engine.running, true);
 });
+
+test('fit: another airframe changes what the physics reads and the weight limits, and is checked value by value', () => {
+  const { aircraft, systems } = setUp('real');
+  assert.deepEqual(systems.defaultFit, {
+    emptyMassKg: 1560, fuelCapacityKg: 260, maxTakeoffMassKg: MAX_TAKEOFF_MASS_KG, maxCargoKg: 600, powerScale: 1, liftScale: 1, dragScale: 1,
+  });
+  const fit = systems.fit({ emptyMassKg: 2000, maxTakeoffMassKg: 3150, maxCargoKg: 1000, powerScale: 1.36, liftScale: 1.1, dragScale: -3 });
+  assert.equal(aircraft.emptyMassKg, 2000);
+  assert.equal(aircraft.engine.powerScale, 1.36);
+  assert.equal(aircraft.liftScale, 1.1);
+  assert.equal(aircraft.dragScale, 1, 'a bad value reads as the default');
+  assert.equal(fit.fuelCapacityKg, 260, 'what is left out is the default');
+  assert.equal(systems.load({ kg: 900 }).loadedKg, 900, 'the bigger hold takes it');
+  assert.equal(systems.payload().maxCargoKg, 1000);
+  assert.equal(systems.payload().maxTakeoffMassKg, 3150);
+  assert.equal(systems.payload().overweight, true, '2000 + 160 + 900 + 180 = 3240 kg');
+  assert.equal(systems.overweightNowKg(), 90);
+});
+
+test('fit: a smaller tank takes fuel off; the default aircraft comes back at every task start', () => {
+  const { aircraft, systems } = setUp('real');
+  systems.setFuel(260);
+  systems.fit({ fuelCapacityKg: 200, liftScale: 1.15 });
+  assert.equal(aircraft.fuelKg, 200);
+  assert.equal(systems.fuel().capacityKg, 200);
+  systems.restoreDefaults();
+  assert.equal(aircraft.fuelCapacityKg, 260);
+  assert.equal(aircraft.liftScale, 1);
+  assert.equal(aircraft.engine.powerScale, 1);
+  assert.deepEqual(systems.currentFit(), systems.defaultFit);
+  assert.deepEqual(systems.fit(null), systems.defaultFit);
+});

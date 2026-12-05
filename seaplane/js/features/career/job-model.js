@@ -1,24 +1,23 @@
 // Jobs: drawing one for a board, and the words on its card, objective and slip. Pure.
 // A job is plain data (it is saved while accepted):
-// { id, kind: 'supply' | 'passengers', origin: site, dest: site, distanceKm, kg, seats, goods,
-//   label, fixed, pay, postedH, closesH }
-// where a site is { id, name, x, z, waterM?, waterHeadingDeg? } (x, z: the berth; its straight water for
-// the take-off check, W3) and kg is the whole load (passengers: seats times PASSENGER_KG). pay is at the
-// Work economy the board showed (W3). label is the cargo label on the aircraft; passengers are `fixed`.
+// { id, kind: 'supply' | 'passengers', origin: site, dest: site, distanceKm, kg, seats, goods, label,
+//   special, newPlace, pay }
+// where a site is { id, name, x, z } (x, z: the berth) and kg is the whole load (passengers: seats times
+// PASSENGER_KG). pay is the number on the card (pay-model.js jobPay). label is the cargo label on the
+// aircraft. Once accepted it also carries { grade, rewound } (work-model.js).
 import {
   BOARD_PASSENGER_SHARE,
   PASSENGER_CARGO_LABEL,
   PASSENGER_KG,
   PASSENGER_KINDS,
-  PASSENGER_MAX_SEATS,
-  PASSENGER_MIN_SEATS,
+  SPECIAL_GOODS,
+  SPECIAL_PASSENGERS,
   SUPPLY_CARGO_LABEL,
   SUPPLY_GOODS,
-  SUPPLY_MAX_KG,
   SUPPLY_MIN_KG,
   SUPPLY_STEP_KG,
 } from './config.js';
-import { quotePay } from './pay-model.js';
+import { jobPay } from './pay-model.js';
 import { pick, randomInt } from './rand-model.js';
 
 const METRES_PER_KM = 1000;
@@ -29,49 +28,51 @@ export function distanceKm(from, to) {
   return Math.round(Math.hypot(to.x - from.x, to.z - from.z) / (METRES_PER_KM / 10)) / 10;
 }
 
-/** A copy of a site with only what a job keeps: also its straight water when known (W3's take-off check). */
+/** A copy of a site with only what a job keeps. */
 function siteOf(site) {
-  const out = { id: site.id, name: site.name, x: site.x, z: site.z };
-  if (Number.isFinite(site.waterM)) out.waterM = site.waterM;
-  if (Number.isFinite(site.waterHeadingDeg)) out.waterHeadingDeg = site.waterHeadingDeg;
-  return out;
+  return { id: site.id, name: site.name, x: site.x, z: site.z };
 }
 
-function drawSupplyLoad(rand) {
-  const steps = (SUPPLY_MAX_KG - SUPPLY_MIN_KG) / SUPPLY_STEP_KG;
-  return { kg: SUPPLY_MIN_KG + randomInt(rand, 0, steps) * SUPPLY_STEP_KG, seats: 0, goods: pick(rand, SUPPLY_GOODS) };
+/** A supply load from SUPPLY_MIN_KG up to what the aircraft carries, in steps. */
+function drawSupplyLoad(rand, capacity, special) {
+  const steps = Math.max(0, Math.floor((capacity.cargoKg - SUPPLY_MIN_KG) / SUPPLY_STEP_KG));
+  const kg = SUPPLY_MIN_KG + randomInt(rand, 0, steps) * SUPPLY_STEP_KG;
+  return { kg, seats: 0, goods: pick(rand, special ? SPECIAL_GOODS : SUPPLY_GOODS) };
 }
 
-function drawPassengerLoad(rand) {
-  const seats = randomInt(rand, PASSENGER_MIN_SEATS, PASSENGER_MAX_SEATS);
-  const kind = pick(rand, PASSENGER_KINDS);
-  return { kg: seats * PASSENGER_KG, seats, goods: seats === 1 ? kind[0] : seats + ' ' + kind[1] };
+/** One passenger up to a full cabin: "an angler", "3 anglers"; a special party goes by its name ("a film crew"). */
+function drawPassengerLoad(rand, capacity, special) {
+  const seats = randomInt(rand, 1, Math.max(1, capacity.seats));
+  const kind = pick(rand, special ? SPECIAL_PASSENGERS : PASSENGER_KINDS);
+  const many = special ? kind[1] : seats + ' ' + kind[1];
+  return { kg: seats * PASSENGER_KG, seats, goods: seats === 1 ? kind[0] : many };
 }
 
 /**
- * A job drawn with `rand` (a seeded generator: the same seed, the same job).
- * posting: { id, origin, destinations (non-empty), postedH, closesH }.
+ * A job drawn with `rand` (a seeded generator: the same seed, the same job). posting: { id, origin,
+ * dest, capacity: { cargoKg, seats } of the aircraft, special, newPlace (dest not found yet), payFactor }.
  */
 export function drawJob(rand, posting) {
   const kind = rand() < BOARD_PASSENGER_SHARE ? 'passengers' : 'supply';
-  const dest = pick(rand, posting.destinations);
-  const load = kind === 'passengers' ? drawPassengerLoad(rand) : drawSupplyLoad(rand);
-  const km = distanceKm(posting.origin, dest);
-  return {
+  const load = kind === 'passengers'
+    ? drawPassengerLoad(rand, posting.capacity, posting.special)
+    : drawSupplyLoad(rand, posting.capacity, posting.special);
+  const job = {
     id: posting.id,
     kind,
     origin: siteOf(posting.origin),
-    dest: siteOf(dest),
-    distanceKm: km,
+    dest: siteOf(posting.dest),
+    distanceKm: distanceKm(posting.origin, posting.dest),
     kg: load.kg,
     seats: load.seats,
     goods: load.goods,
     label: kind === 'passengers' ? PASSENGER_CARGO_LABEL : SUPPLY_CARGO_LABEL,
-    fixed: kind === 'passengers',
-    pay: quotePay(kind, km, load.kg, load.seats).totalUsd,
-    postedH: posting.postedH,
-    closesH: posting.closesH,
+    special: !!posting.special,
+    newPlace: !!posting.newPlace,
+    pay: 0,
   };
+  job.pay = jobPay(job, posting.payFactor);
+  return job;
 }
 
 /** "Supplies · Heron Arm": the objective's title and the slip's heading. */
@@ -79,13 +80,7 @@ export function jobTitle(job) {
   return (KIND_TITLES[job.kind] || KIND_TITLES.supply) + ' · ' + job.dest.name;
 }
 
-/** "220 kg" or "2 seats": the load column of a card. */
-export function loadText(job) {
-  if (job.kind === 'passengers') return job.seats + (job.seats === 1 ? ' seat' : ' seats');
-  return job.kg + ' kg';
-}
-
-/** "Groceries, 220 kg" or "2 anglers, 170 kg": what is aboard, in words. */
+/** "Groceries, 220 kg" or "2 anglers": what is aboard, in words. */
 export function cargoText(job) {
-  return job.goods + ', ' + Math.round(job.kg) + ' kg';
+  return job.kind === 'passengers' ? job.goods : job.goods + ', ' + Math.round(job.kg) + ' kg';
 }

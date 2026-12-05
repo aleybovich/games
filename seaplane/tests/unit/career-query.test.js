@@ -1,4 +1,4 @@
-// Work mode W1: answers for the career service and the words of a discovery (js/features/career/query-model.js).
+// Work mode: answers for the career service and the words of a discovery (js/features/career/query-model.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cabinName } from '../../js/features/career/names-model.js';

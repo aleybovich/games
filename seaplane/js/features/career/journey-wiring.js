@@ -1,33 +1,31 @@
-// The work loop's journey wired to the sim: the clock, money, the job in the one slot, the cargo
-// aboard, saving and a crash. Wiring only: the state and its rules are work-model.js, the pose
-// pose-model.js, pay pay-model.js, boards board-model.js. Acts only while the work task runs, so free
-// flight and the missions never touch the journey (PLAN 1.2, Persistence). Fuel and costs (W3) are
-// fuel-wiring.js and costs-wiring.js: they add steps to the pay slip (addSlipStep) and charge money.
+// The work loop's journey wired to the sim: money, the job in the one slot, the cargo aboard, fuel at
+// the berths, landing grades, saving and a crash. Wiring only: the state and its rules are
+// work-model.js, the pose pose-model.js, pay pay-model.js, boards board-model.js. Acts only while the
+// work task runs, so free flight and the missions never touch the journey (PLAN 1.2).
 import {
   CREW_KG,
+  HOME_SITE_ID,
   JOB_LOG_TYPE,
+  REPAIR_USD,
   SAVE_EVERY_S,
+  TOW_USD,
   WORK_TASK_ID,
 } from './config.js';
-import { boardAt, findOpenJob } from './board-model.js';
-import { advanceClock } from './clock-model.js';
+import { boardAt, findJob } from './board-model.js';
 import { km, money } from './format-model.js';
+import { buy, buyBlock, capacityOf, fitOf, fly, flyBlock, priceOf } from './hangar-model.js';
 import { cargoText, jobTitle } from './job-model.js';
 import { deliverySlip } from './pay-model.js';
 import { capturePose } from './pose-model.js';
 import {
-  acceptJob, arriveAt, beginWork, crashOutcome, deliverJob, leaveCargo, loseJob, pruneTaken, restoreWork,
+  acceptJob, arriveAt, beginWork, crashOutcome, deliverJob, earn, loseJob, noteCrash, noteLanding, noteRewind, restoreWork, spend,
+  towOutcome,
 } from './work-model.js';
-import { createMoney } from './money-wiring.js';
 
 const FUEL_REAL = 'real';
 /** Below this a cargo difference is rounding, not cargo. */
 const CARGO_EPSILON_KG = 0.5;
-const LOST_TEXT = {
-  crash: 'Crashed: the job and its cargo are lost.',
-  dropped: 'Handed back.',
-  left: 'The cargo was left behind.',
-};
+const LOST_TEXT = { crash: 'Crashed: the job and its cargo are lost.', dropped: 'Handed back.' };
 
 function copy(value) {
   return value == null ? null : JSON.parse(JSON.stringify(value));
@@ -35,22 +33,23 @@ function copy(value) {
 
 /**
  * state: the career's saved object (its `work` part is restored here), save(): writes all of it,
- * docks: dock-wiring.js, economy: economy-wiring.js. Returns the journey's operations for the task, the
- * menu and the service.
+ * docks: dock-wiring.js, discovery: discovery-wiring.js, level(): the Work setting's level
+ * ({ payFactor, repairFactor }). Returns the journey's operations for the task, the menu and the service.
  */
-export function createJourney(sim, state, save, docks, economy) {
+export function createJourney(sim, state, save, docks, discovery, level) {
   state.work = restoreWork(state.work);
   const work = state.work;
   const plane = sim.plane;
   const poseFacts = { x: 0, y: 0, z: 0, onWater: true, headingDeg: 0, airspeedMps: 0, throttle: 0 };
-  /** Functions slip -> slip run on every pay slip before it is banked (W3: upkeep and the fuel burned). */
-  const slipSteps = [];
   let sinceSaveS = 0;
-  const purse = createMoney(sim, work, () => saveNow());
 
   const working = () => sim.activeTaskId() === WORK_TASK_ID;
   const flyingWork = () => working() && sim.mode() === 'fly' && !plane.crashed;
   const aircraft = () => sim.service('aircraft');
+  const fuelReal = () => {
+    const service = aircraft();
+    return !!service && service.level() === FUEL_REAL;
+  };
 
   /* ---- saving ---- */
 
@@ -69,12 +68,10 @@ export function createJourney(sim, state, save, docks, economy) {
   function capture() {
     if (!working() || plane.crashed) return;
     work.where = capturePose(readPose());
-    const service = aircraft();
-    if (service && service.level() === FUEL_REAL) work.fuelKg = service.fuel().kg;
+    if (fuelReal()) work.fuelKg = aircraft().fuel().kg;
   }
 
   function saveNow() {
-    pruneTaken(work);
     sinceSaveS = 0;
     save();
   }
@@ -85,28 +82,51 @@ export function createJourney(sim, state, save, docks, economy) {
     saveNow();
   }
 
-  /* ---- the clock: runs while the work task flies ---- */
-
   function onFrame(dt) {
     if (!flyingWork() || !(dt > 0)) return;
-    work.clockH = advanceClock(work.clockH, dt);
     sinceSaveS += dt;
     if (sinceSaveS >= SAVE_EVERY_S) saveHere();
   }
 
-  /** The clock goes back with a rewind (only a work flight's own snapshots). */
+  /** The fuel still to settle goes back with a rewind, like the fuel in the tank (a refill is not charged twice). */
   const rewindState = {
-    create: () => ({ working: false, clockH: 0 }),
+    create: () => ({ working: false, fuelDueKg: 0 }),
     capture(slot) {
       slot.working = working();
-      slot.clockH = work.clockH;
+      slot.fuelDueKg = work.fuelDueKg;
     },
     restore(slot) {
-      if (slot.working && working()) work.clockH = slot.clockH;
+      if (slot.working && working()) work.fuelDueKg = slot.fuelDueKg;
     },
   };
 
-  /* ---- the aircraft: the pilot alone and the job's cargo ---- */
+  /* ---- money ---- */
+
+  /** Saves and tells after money moved. change: dollars, signed. */
+  function moneyMoved(change, reason) {
+    saveNow();
+    sim.emit('career:money', { money: work.money, change, reason });
+  }
+
+  function earnMoney(usd, reason) {
+    if (!earn(work, usd)) return false;
+    moneyMoved(usd, reason || 'earn');
+    return true;
+  }
+
+  /** A purchase: only when there is enough. */
+  function spendMoney(usd, reason) {
+    if (!spend(work, usd)) return false;
+    moneyMoved(-usd, reason || 'spend');
+    return true;
+  }
+
+  /* ---- the aircraft: the pilot alone, the job's cargo, the tank ---- */
+
+  /** What the aircraft carries, and how many jobs a board offers it (the hangar's aircraft and upgrades). */
+  function capacity() {
+    return capacityOf(work.hangar);
+  }
 
   function cargoAboardKg(service, label) {
     let kg = 0;
@@ -114,15 +134,20 @@ export function createJourney(sim, state, save, docks, economy) {
     return kg;
   }
 
-  /** The pilot alone (CREW_KG) and the job's cargo aboard. Safe to call again: it loads only what is missing. */
+  /**
+   * The hangar's airframe (aircraft type and upgrades), the pilot alone (CREW_KG) and the job's cargo
+   * aboard. Safe to call again: it loads only what is missing. The cargo is `fixed`: a job's load is
+   * delivered whole, never left on the water.
+   */
   function equip() {
     const service = aircraft();
     if (!service) return;
+    service.fit(fitOf(work.hangar, service.defaultFit()));
     service.setCrew(CREW_KG);
     const job = work.job;
     if (!job) return;
-    const missingKg = job.aboardKg - cargoAboardKg(service, job.label);
-    if (missingKg > CARGO_EPSILON_KG) service.load({ kg: missingKg, label: job.label, fixed: job.fixed });
+    const missingKg = job.kg - cargoAboardKg(service, job.label);
+    if (missingKg > CARGO_EPSILON_KG) service.load({ kg: missingKg, label: job.label, fixed: true });
   }
 
   /**
@@ -135,10 +160,45 @@ export function createJourney(sim, state, save, docks, economy) {
     if (!info.airborne) equip();
   }
 
-  /** The saved fuel back aboard on resuming (Fuel & weight Real; at Off the fuel is always the default). */
+  /** The saved fuel back aboard on resuming, a full tank where none is saved (Fuel & weight Real; at Off nothing burns). */
   function restoreFuel() {
     const service = aircraft();
-    if (service && Number.isFinite(work.fuelKg)) service.setFuel(work.fuelKg);
+    if (service) service.setFuel(Number.isFinite(work.fuelKg) ? work.fuelKg : service.fuel().capacityKg);
+  }
+
+  /** Fills the tank at a berth (Fuel & weight Real). -> the kg put in; they go on the next pay slip. */
+  function refuel() {
+    const service = aircraft();
+    return service && fuelReal() ? service.refuel() : 0;
+  }
+
+  /* ---- the hangar ---- */
+
+  /** What buying and changing aircraft depend on: the money, a dock's berth under the floats, an empty slot. */
+  function hangarFacts() {
+    return { moneyUsd: work.money, atDock: working() && !!docks.current(), hasJob: !!work.job };
+  }
+
+  /** Buys an upgrade (fitted at once) or an aircraft (flown at once) at a dock. -> null, or why not (hangar-model.js buyBlock). */
+  function buyItem(id) {
+    const block = buyBlock(work.hangar, id, hangarFacts());
+    if (block) return block;
+    spend(work, priceOf(id));
+    buy(work.hangar, id);
+    equip();
+    moneyMoved(-priceOf(id), 'hangar');
+    sim.emit('career:bought', { id, hangar: copy(work.hangar) });
+    return null;
+  }
+
+  /** Changes to an aircraft the pilot owns, at a dock with no job aboard. -> null, or why not (flyBlock). */
+  function flyPlane(id) {
+    const block = flyBlock(work.hangar, id, hangarFacts());
+    if (block) return block;
+    fly(work.hangar, id);
+    equip();
+    saveHere();
+    return null;
   }
 
   /* ---- logbook and events ---- */
@@ -161,29 +221,40 @@ export function createJourney(sim, state, save, docks, economy) {
   /** The first start (seed: the career's seed for its boards). Returns false when it had begun already. */
   function begin(seed) {
     if (!beginWork(work, seed, docks.home)) return false;
-    saveNow();
-    purse.announce(work.money, 'start');
+    moneyMoved(work.money, 'start');
     return true;
   }
 
-  /** The aircraft has reached a dock's berth: a board visit (fuel and cargo stay as they are). */
+  /** The aircraft has reached a dock's berth: the tank is filled and the journey goes on from here. */
   function arrive(dock) {
-    arriveAt(work, dock);
+    arriveAt(work, dock, refuel());
     docks.destinations(dock);
     saveHere();
   }
 
-  /** The input of the board models for `dock` now, or null while its destinations are being looked up. */
+  /** The input of the board model for `dock` now, or null while its destinations are being looked up. */
   function boardInput(dock) {
     const destinations = docks.destinationsNow(dock);
     if (!destinations) return null;
-    return { seed: work.seed, site: dock, destinations, clockH: work.clockH, taken: work.taken, payFactor: economy.payFactor() };
+    const carries = capacity();
+    return {
+      seed: work.seed,
+      site: dock,
+      destinations,
+      round: work.jobsDone,
+      count: carries.boardJobs,
+      capacity: carries,
+      payFactor: level().payFactor,
+      isNew: id => id !== HOME_SITE_ID && !discovery.isDiscovered(id),
+    };
   }
 
-  /** The board of `dock` now (pay at the Work economy), or null while its destinations are being looked up. */
+  /** The jobs on the board of `dock` now (the one in the slot left out), or null while its destinations are looked up. */
   function boardOf(dock) {
     const input = boardInput(dock);
-    return input && boardAt(input);
+    if (!input) return null;
+    const mine = work.job ? work.job.id : null;
+    return boardAt(input).filter(job => job.id !== mine);
   }
 
   /** Takes job `jobId` off the board of the dock the aircraft sits at and loads it. -> the job, or null. */
@@ -191,7 +262,7 @@ export function createJourney(sim, state, save, docks, economy) {
     const dock = docks.current();
     if (!working() || !dock || work.job) return null;
     const input = boardInput(dock);
-    const job = input && findOpenJob(input, jobId);
+    const job = input && findJob(input, jobId);
     if (!job || !acceptJob(work, job)) return null;
     equip();
     saveHere();
@@ -205,19 +276,19 @@ export function createJourney(sim, state, save, docks, economy) {
     const dock = docks.current();
     if (!working() || !job || !dock || dock.id !== job.dest.id) return null;
     const service = aircraft();
-    const deliveredKg = service ? service.unload({ label: job.label }).kg : job.aboardKg;
-    let slip = Object.assign(deliverySlip(job, deliveredKg, jobTitle(job), economy.label()), { at: Date.now(), clockH: work.clockH });
-    for (const step of slipSteps) slip = step(slip);
+    if (service) service.unload({ label: job.label });
+    const facts = { title: jobTitle(job), grade: job.grade, rewound: job.rewound, streak: work.streak, fuelKg: work.fuelDueKg };
+    const slip = Object.assign(deliverySlip(job, facts), { at: Date.now() });
     deliverJob(work, slip);
     saveHere();
     log(jobTitle(job), cargoText(job) + ' from ' + job.origin.name + ' · ' + km(job.distanceKm * 1000) + ' · paid ' + money(slip.totalUsd),
       { jobId: job.id, kind: job.kind, from: job.origin.id, to: job.dest.id, payUsd: slip.totalUsd });
     sim.emit('job:done', { job: copy(job), slip: copy(slip), money: work.money });
-    purse.announce(slip.totalUsd, 'job');
+    sim.emit('career:money', { money: work.money, change: slip.totalUsd, reason: 'job' });
     return copy(slip);
   }
 
-  /** Hands the job back: its cargo comes off. -> the job, or null. */
+  /** Hands the job back: its cargo comes off. Nothing is lost but the job. -> the job, or null. */
   function drop() {
     if (!working() || !work.job) return null;
     const service = aircraft();
@@ -227,38 +298,49 @@ export function createJourney(sim, state, save, docks, economy) {
     return copy(job);
   }
 
-  /** The pilot left some of the job's cargo on the water (the aircraft's own UNLOAD action). */
-  function onUnloaded(info) {
-    const job = work.job;
-    if (!working() || !job || !info.byPilot) return;
-    let kg = 0;
-    for (const item of info.items) if (item.label === job.label) kg += item.kg;
-    if (kg <= 0) return;
-    if (leaveCargo(work, kg) <= CARGO_EPSILON_KG) lose('left');
-    saveNow();
+  /** The last landing with the job aboard counts for the tip (a touch-and-go is not an arrival). */
+  function onLanding(landing) {
+    if (!working() || landing.crashed || landing.touchAndGo) return;
+    noteLanding(work, landing.grade);
   }
 
-  /* ---- a crash ---- */
+  /* ---- a crash, a tow ---- */
 
   /** Saved at once: a page closed on the crash screen comes back as a pilot who gave up. */
   function onCrash() {
     if (!working()) return;
-    work.crashPending = true;
+    noteCrash(work);
     saveNow();
   }
 
   function onRewind() {
-    if (!working() || !work.crashPending) return;
+    if (!working()) return;
+    noteRewind(work);
     work.crashPending = false;
     saveHere();
   }
 
-  /** The pilot left the crash screen without rewinding (or the page was closed on it): job lost, back at the last dock. */
+  /** What giving up after a crash costs at the Work level (never more than the money in hand). */
+  function repairUsd() {
+    return Math.min(work.money, Math.round(REPAIR_USD * level().repairFactor));
+  }
+
+  /** The pilot left the crash screen without rewinding (or the page was closed on it): repaired at the last dock, the job lost. */
   function giveUp() {
     if (!work.crashPending) return;
     lose('crash');
-    crashOutcome(work);
-    saveNow();
+    const outcome = crashOutcome(work, repairUsd());
+    moneyMoved(-outcome.repairUsd, 'repair');
+    const where = work.lastDock ? ' at ' + work.lastDock.name : '';
+    sim.ui.toast('Repaired' + where + ' · ' + money(-outcome.repairUsd) + (outcome.lostJob ? ' · job lost' : ''), 5);
+  }
+
+  /** Stuck (beached, out of fuel): the pose becomes the last dock's berth; the task puts the aircraft there. */
+  function tow() {
+    if (!working()) return false;
+    const paid = towOutcome(work, TOW_USD);
+    moneyMoved(-paid, 'tow');
+    return true;
   }
 
   /** The work task ends (another task, the menu, a crash given up): keep where the aircraft is. */
@@ -272,7 +354,7 @@ export function createJourney(sim, state, save, docks, economy) {
   sim.on('reset', onReset);
   sim.on('crash', onCrash);
   sim.on('rewind', onRewind);
-  sim.on('aircraft:unloaded', onUnloaded);
+  sim.on('landing:graded', onLanding);
   sim.on('menu:open', () => {
     if (working() && !plane.crashed) saveHere();
   });
@@ -284,16 +366,20 @@ export function createJourney(sim, state, save, docks, economy) {
     begin,
     equip,
     restoreFuel,
+    capacity,
+    hangarFacts,
+    buy: buyItem,
+    fly: flyPlane,
     arrive,
     boardOf,
     accept,
     deliver,
     drop,
+    tow,
+    repairUsd,
     end,
     saveHere,
-    earn: purse.earn,
-    spend: purse.spend,
-    charge: purse.charge,
-    addSlipStep: step => slipSteps.push(step),
+    earn: earnMoney,
+    spend: spendMoney,
   };
 }
