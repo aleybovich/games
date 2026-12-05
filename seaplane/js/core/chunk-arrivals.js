@@ -92,6 +92,8 @@ function uploadFreshGroups(){
   } finally {
     renderer.setRenderTarget(null);
     renderer.shadowMap.needsUpdate=shadowsWanted;
-    for(let i=0;i<changed.length;i+=3){changed[i].layers.mask=changed[i+1];changed[i].frustumCulled=changed[i+2];}
+    // newest first: a cabin that joined in the same frame as its chunk is listed twice (inside the chunk's group and
+    // as its own group), and only its first entry holds the real layers; restoring in reverse ends on that one
+    for(let i=changed.length-3;i>=0;i-=3){changed[i].layers.mask=changed[i+1];changed[i].frustumCulled=changed[i+2];}
   }
 }
