@@ -320,7 +320,7 @@ Rules for a piece:
 | 3 | Aircraft systems and logbook: Fuel & weight Off / Real, cargo, engine failure, take-off read-out, landing grades, logbook | weight and fuel matter; every landing graded | on main |
 | 4 | Rendering groundwork: sun, sky, fog and sea surface adjustable at run time | nothing visible yet (the water already follows Waves Real: ripples, whitecaps, calm lee) | on main |
 | 5 | Wind on the water: streaks, whitecaps, calm lee, glassy water | read the wind from the water | |
-| 6 | Weather and time of day: moving sun, dusk, moonlit night, haze, overcast, fog banks; settings Time of day, Day length, Weather | atmosphere and a clock | done, awaiting merge |
+| 6 | Weather and time of day: moving sun, dusk, moonlit night, haze, overcast, fog banks; settings Time of day, Day length, Weather | atmosphere and a clock | on main |
 | 7 | Missions: scenic flight, search and rescue, dead stick, short lake | four new missions | on main |
 | 8 | Living world: boats, ferries, whales, birds; Traffic & wildlife On / Off | a world that is not empty | on main |
 | W | Work mode (1.2): cabins with names and discovery; boards, jobs, pay slip, automatic fuel, repair and tow; the hangar with five upgrades and the Otter. Build list and what is planned next: 1.2 | pick a job, fly it, get paid, buy upgrades and a bigger aircraft | done on the work branch (WA to WD of 1.2) |
@@ -331,7 +331,7 @@ Rules for a piece:
 | 15 | Elevator trim, Auto / Manual | fly any speed hands-off | on main |
 | 16 | Smooth frames: no hitches when turning, adaptive resolution | steady frame rate on phones | on main |
 | 17 | Crash debrief, full: facts vs targets, timeline, how to do it next time | learn from every crash | on main |
-| 18 | Nav map fix: drag the panel from anywhere, pinch and two-finger pan, zoom to 150 m across with finer terrain, re-centre, the navigation target with line, bearing, distance and edge arrow (`sim.map.setTarget`) | a map that works on the phone and shows where to go | done, awaiting merge |
+| 18 | Nav map fix: drag the panel from anywhere, pinch and two-finger pan, zoom to 150 m across with finer terrain, re-centre, the navigation target with line, bearing, distance and edge arrow (`sim.map.setTarget`) | a map that works on the phone and shows where to go | on main |
 | 11 | Final review: correctness, code quality, play-through on phone and desktop sizes | | |
 
 Row W replaces the former piece 9 (Career) and the earlier W1 to W18 phases, which were dropped for the
