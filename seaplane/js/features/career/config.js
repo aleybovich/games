@@ -1,6 +1,7 @@
-// Work mode (career) tunables, W1: cabin names and discovery; W2: the work loop (clock, boards,
-// jobs, pay, saving). Units are in the names: _M metres, _MPS metres per second, _S seconds,
-// _H game hours, _KG kilograms, _USD dollars, _PX CSS pixels (times the map's view.unit).
+// Work mode (career) tunables: cabin names and discovery, then the work loop (boards, jobs, pay,
+// fuel, repairs, saving). The hangar's upgrades and planes are hangar-config.js. Units are in the names:
+// _M metres, _MPS metres per second, _S seconds, _KG kilograms, _USD dollars, _PX CSS pixels (times the
+// map's view.unit).
 
 /* ------------------------------- saving ------------------------------- */
 
@@ -12,7 +13,7 @@ export const SAVE_VERSION = 1;
 
 /**
  * Tasks in which taxiing up to a berth discovers the cabin: free flight (it gives exploring a point)
- * and the work mode's own task (W2). Missions are left alone: no banner over their objectives, and
+ * and the work mode's own task. Missions are left alone: no banner over their objectives, and
  * a cabin is only found by someone who went there to look.
  */
 export const DISCOVERY_TASK_IDS = ['free', 'career'];
@@ -102,72 +103,77 @@ export const MAP_MARK = {
   font: '"Barlow Condensed","Arial Narrow",sans-serif',
 };
 
-/* ------------------------------ work (W2) ----------------------------- */
+/* -------------------------------- work -------------------------------- */
 
 /** The task id of the work mode (the menu tab "Work"; PLAN 1.2: the code name stays `career`). */
 export const WORK_TASK_ID = 'career';
 /** The menu section (tab) of the work mode. */
 export const WORK_TAB_ID = 'career';
 export const WORK_TAB_TITLE = 'Work';
-/** Version of the work part of the save (`work` inside the career object). */
-export const WORK_VERSION = 1;
+/** Version of the work part of the save (`work` inside the career object). 2: the simple work mode. */
+export const WORK_VERSION = 2;
 
-/** Money at the first start: enough for a tank of fuel and some slack once fuel is sold (W3). */
-export const START_MONEY_USD = 1000;
+/** Money at the first start. Fuel is settled on the pay slips, so this is only a cushion for a first repair. */
+export const START_MONEY_USD = 500;
 /** Work flies the pilot alone (the default crew of 160 kg is pilot and one); passengers come aboard as fixed loads. */
 export const CREW_KG = 80;
 /** One passenger with hand luggage. */
 export const PASSENGER_KG = 85;
+/** What the aircraft carries on a job: the heaviest supply load and the most passengers a board offers it. */
+export const CARGO_KG = 400;
+export const SEATS = 4;
 
 /**
- * The game clock (PLAN 1.2 rule 4): hour of day, running only while the work task flies (not in the
- * menu), CLOCK_RATE game seconds per simulated second. The first start is at CLOCK_START_HOUR.
- * Nothing is paid or charged by time; the clock only moves the boards (and, later, the sun).
+ * The one difficulty option of the work mode, a menu setting (PLAN 1.2). Easy, the default, pays
+ * payFactor more and halves a repair; Normal is the economy as the numbers below state it.
  */
-export const CLOCK_RATE = 4;
-export const CLOCK_START_HOUR = 8;
+export const LEVEL_SETTING_ID = 'workLevel';
+export const LEVEL_SETTING_LABEL = 'Work';
+export const LEVEL_EASY = 'easy';
+export const LEVEL_NORMAL = 'normal';
+export const LEVEL_DEFAULT = LEVEL_EASY;
+export const LEVELS = {
+  [LEVEL_EASY]: { label: 'Easy', payFactor: 1.3, repairFactor: 0.5 },
+  [LEVEL_NORMAL]: { label: 'Normal', payFactor: 1, repairFactor: 1 },
+};
 
 /** Home: the dock every task starts from (sim.world.home), a site with a board like any cabin. */
 export const HOME_SITE_ID = 'home';
 export const HOME_SITE_NAME = 'Home dock';
 
 /**
- * Boards (PLAN 1.2 rule 10). A board has BOARD_LANES places. Lane i posts one job per slot of
- * BOARD_SLOT_H game hours; the lanes' slots are staggered by BOARD_SLOT_H / BOARD_LANES, so jobs
- * come and go one at a time. The first BOARD_STEADY_LANES lanes always hold a job (it stays the
- * whole slot and the next one is posted as it goes), so a board shows at least that many; each of
- * the others posts with BOARD_EXTRA_CHANCE, up to BOARD_EXTRA_DELAY_H into its slot, and stays at
- * least BOARD_EXTRA_MIN_OPEN_H, never past the slot's end. So 3 to 6 jobs, each "open" up to 4 h.
- * Every job is drawn from (career seed, site id, lane, slot): a reload or a rewind never rerolls it.
+ * Boards. Every dock offers BOARD_JOBS jobs (the dispatch radio adds more, hangar-config.js). They are
+ * drawn from (career seed, site id, jobs delivered so far, place on the board): the same board comes
+ * back after a reload or a rewind, and every delivery brings new boards everywhere. Nothing runs on a clock.
  */
-export const BOARD_LANES = 6;
-export const BOARD_STEADY_LANES = 3;
-export const BOARD_SLOT_H = 4;
-export const BOARD_EXTRA_CHANCE = 0.6;
-export const BOARD_EXTRA_DELAY_H = 1.5;
-export const BOARD_EXTRA_MIN_OPEN_H = 1;
+export const BOARD_JOBS = 3;
 /** Share of passenger jobs; the rest are supply runs. */
 export const BOARD_PASSENGER_SHARE = 0.4;
-/** Jobs that left the board this recently are still listed, greyed, as "taken by another operator". */
-export const BOARD_TAKEN_SHOWN_H = 0.5;
-export const BOARD_TAKEN_SHOWN_MAX = 2;
+/** A job is a special (pays SPECIAL_PAY_FACTOR times) with this chance; never the first on a board. */
+export const SPECIAL_CHANCE = 0.15;
+export const SPECIAL_PAY_FACTOR = 2;
+/** What a special supply run or passenger flight carries. */
+export const SPECIAL_GOODS = ['Medicine', 'A wedding cake', 'Film equipment', 'A generator part'];
+export const SPECIAL_PASSENGERS = [
+  ['a doctor', 'a medical team'], ['a bride', 'a wedding party'], ['a film maker', 'a film crew'], ['a surveyor', 'surveyors'],
+];
 
 /**
- * Where a board's jobs go: the cabins (found or not) and home, between these distances of the dock
- * (berth to berth). 7 km asks the core for 15 x 15 chunks (about a second in the terrain worker), once
- * per dock and session. With about one cabin per 11 km2 of coast that is 5 to 15 destinations.
+ * Where a board's jobs go: the cabins around the dock (found or not) and home, between DESTINATION_MIN_M
+ * and DESTINATION_RADIUS_M (berth to berth); and, as long hauls, the cabins the pilot has found up to
+ * LONG_HAUL_RADIUS_M away, so every cabin found opens new, better-paid routes. 7 km asks the core for
+ * 15 x 15 chunks (about a second in the terrain worker), once per dock and session; the found cabins
+ * cost no search at all.
  */
 export const DESTINATION_RADIUS_M = 7000;
 export const DESTINATION_MIN_M = 1000;
+export const LONG_HAUL_RADIUS_M = 25000;
 
-/** Supply runs: kg in steps, and what is carried. */
+/** Supply runs: from SUPPLY_MIN_KG up to what the aircraft carries, in steps, and what is carried. */
 export const SUPPLY_MIN_KG = 60;
-export const SUPPLY_MAX_KG = 320;
 export const SUPPLY_STEP_KG = 10;
 export const SUPPLY_GOODS = ['Groceries', 'Propane', 'Timber', 'Hardware', 'Paint and tools', 'Feed and seed'];
-/** Passenger jobs: seats, and who flies (one, many). */
-export const PASSENGER_MIN_SEATS = 1;
-export const PASSENGER_MAX_SEATS = 4;
+/** Passenger jobs: who flies (one, many); from one up to the aircraft's seats. */
 export const PASSENGER_KINDS = [
   ['an angler', 'anglers'], ['a hiker', 'hikers'], ['a weekender', 'weekenders'], ['a carpenter', 'carpenters'],
 ];
@@ -176,15 +182,39 @@ export const SUPPLY_CARGO_LABEL = 'Supplies';
 export const PASSENGER_CARGO_LABEL = 'Passengers';
 
 /**
- * Pay (PLAN 1.2, Economy; W2 has neither multipliers nor bonuses):
- * typeBase + rate * direct km * load factor (kg / 100 for supplies, seats for passengers).
- * Calibrated in W3 (ARCHITECTURE 4.20) so that an early job grosses a few hundred at Standard: a supply run
- * of 190 kg over 5 km pays 100 + 25 * 5 * 1.9 = $338; two passengers over 5 km, 70 + 22 * 5 * 2 = $290.
+ * Pay at Normal: base + rate * direct km * load (kg / 100 for supplies, seats for passengers), twice
+ * that for a special, plus NEW_PLACE_BONUS_USD for a cabin not found yet. The card shows this one number.
+ * A supply run of 230 kg over 4.5 km pays 80 + 20 * 4.5 * 2.3 = $287 ($373 at Easy).
  */
-export const PAY_SUPPLY_BASE_USD = 100;
-export const PAY_SUPPLY_PER_KM_PER_100KG_USD = 25;
-export const PAY_PASSENGER_BASE_USD = 70;
-export const PAY_PASSENGER_PER_KM_PER_SEAT_USD = 22;
+export const PAY_SUPPLY_BASE_USD = 80;
+export const PAY_SUPPLY_PER_KM_PER_100KG_USD = 20;
+export const PAY_PASSENGER_BASE_USD = 80;
+export const PAY_PASSENGER_PER_KM_PER_SEAT_USD = 18;
+export const NEW_PLACE_BONUS_USD = 100;
+
+/**
+ * Bonuses on the pay slip, as shares of the job's pay. A smooth landing (the flight log's grade of the
+ * last landing before UNLOAD) tips; a streak of deliveries without a crash adds STREAK_STEP per delivery
+ * before this one, up to STREAK_MAX. A crash ends the streak, and a job flown with a rewind gets no tip:
+ * a rewind costs nothing else.
+ */
+export const LANDING_TIP = { A: 0.2, B: 0.1 };
+export const STREAK_STEP = 0.05;
+export const STREAK_MAX = 0.25;
+
+/**
+ * Fuel is automatic (Fuel & weight Real; at Off nothing burns and nothing is charged): the tank is
+ * filled at every berth and the fuel put in is one line on the next pay slip, at one price everywhere.
+ */
+export const FUEL_USD_PER_KG = 2;
+
+/**
+ * A crash the pilot does not rewind: the aircraft is towed to the last dock and repaired for REPAIR_USD
+ * (Normal), never more than the money in hand, and the job is lost. A tow from the Work tab (stuck on a
+ * beach, out of fuel) costs TOW_USD and keeps the job. Money never goes below zero.
+ */
+export const REPAIR_USD = 300;
+export const TOW_USD = 50;
 
 /** Saved at every board visit, acceptance, delivery and pause, and every this many seconds of work flight. */
 export const SAVE_EVERY_S = 10;
@@ -192,140 +222,12 @@ export const SAVE_EVERY_S = 10;
 export const RESUME_MIN_AIRSPEED_MPS = 34;
 export const RESUME_MIN_CLEARANCE_M = 20;
 
-/** The pay slip card stays this long; the last SLIPS_KEPT slips are kept in the save. */
-export const SLIP_SHOW_S = 5;
-export const SLIPS_KEPT = 10;
+/** The pay slip card stays this long. */
+export const SLIP_SHOW_S = 6;
 /** Closer than this to the destination the objective says how to finish ("land and taxi to the berth"). */
 export const OBJECTIVE_NEAR_M = 1500;
 /** Logbook entry type of a job delivered or lost (flightlog `record`). */
 export const JOB_LOG_TYPE = 'job';
-
-/* ------------------------- fuel, costs, plan (W3) ------------------------ */
-// The worked numbers and the reasoning: docs/ARCHITECTURE.md 4.20. _USD_PER_KG: dollars per kg of fuel.
-
-/**
- * Work economy (PLAN 1.2, Difficulty options; rule 11), a menu setting. Relaxed, the default, pays
- * payFactor more and charges costsFactor of every cost (fuel at a pump, upkeep, fuel by boat); Standard
- * is the economy as calibrated. Owner-operator comes later.
- */
-export const ECONOMY_SETTING_ID = 'workEconomy';
-export const ECONOMY_SETTING_LABEL = 'Work economy';
-export const ECONOMY_RELAXED = 'relaxed';
-export const ECONOMY_STANDARD = 'standard';
-export const ECONOMY_DEFAULT = ECONOMY_RELAXED;
-export const ECONOMY_LEVELS = {
-  [ECONOMY_RELAXED]: { label: 'Relaxed', payFactor: 1.3, costsFactor: 0.7 },
-  [ECONOMY_STANDARD]: { label: 'Standard', payFactor: 1, costsFactor: 1 },
-};
-
-/**
- * Fuel priced by place (PLAN 1.2, Costs; Standard prices): home (the town) is cheapest. A cabin sells
- * fuel when a hash of its id falls below FUEL_CABIN_SELL_SHARE, at FUEL_CABIN_BASE_USD_PER_KG plus
- * FUEL_REMOTE_USD_PER_KG_PER_KM for every km its berth lies beyond FUEL_NEAR_KM from home, plus or minus up
- * to FUEL_JITTER_USD_PER_KG from the same hash, at most FUEL_MAX_USD_PER_KG, in steps of FUEL_PRICE_STEP_USD.
- */
-export const FUEL_HOME_USD_PER_KG = 3.0;
-export const FUEL_CABIN_BASE_USD_PER_KG = 3.6;
-export const FUEL_REMOTE_USD_PER_KG_PER_KM = 0.25;
-export const FUEL_NEAR_KM = 2;
-export const FUEL_JITTER_USD_PER_KG = 0.2;
-export const FUEL_MAX_USD_PER_KG = 6.0;
-export const FUEL_PRICE_STEP_USD = 0.1;
-export const FUEL_CABIN_SELL_SHARE = 0.6;
-/** Mixed into the hash that decides a cabin's pump. */
-export const FUEL_SEED = 0x2545f491;
-
-/**
- * Fuel planning, from the aircraft as flown (measured with the harness, ARCHITECTURE 4.20): cruise at 80 %
- * power is 54.7 m/s and 81.6 kg/h, 0.415 kg per km; taxi out, take-off, climb, approach, landing and taxi in
- * add about 3 kg a leg; a route as flown is about 1.2 times the direct distance.
- */
-export const PLAN_CRUISE_KG_PER_H = 81.6;
-export const PLAN_KG_PER_KM = 0.42;
-export const PLAN_LEG_FIXED_KG = 3;
-export const PLAN_ROUTE_FACTOR = 1.2;
-/** The reserve: 30 minutes of cruise (41 kg), kept in the tank, never planned to be burned. */
-export const PLAN_RESERVE_MIN = 30;
-/** In the air the range still keeps fuel for the approach and landing (the ring on the nav map). */
-export const PLAN_LANDING_KG = 1;
-/** The fuel slider moves in steps of this. */
-export const PLAN_FUEL_STEP_KG = 5;
-
-/**
- * The take-off check (PLAN 1.2, Plan screen): aircraft.estimateRun at the planned mass, flaps
- * PLAN_FLAP_NOTCH (15 degrees) and the headwind along the site's water from the low end of the forecast,
- * against the site's straight water (a cabin record's runwayM; home's is measured once along its heading).
- * Water at least PLAN_MARGIN_OK times the run is fine, at least PLAN_MARGIN_MARGINAL times marginal, less
- * short. Advice only: nothing is blocked.
- */
-export const PLAN_FLAP_NOTCH = 1;
-export const PLAN_FLAP_DEG = 15;
-export const PLAN_MARGIN_OK = 1.5;
-export const PLAN_MARGIN_MARGINAL = 1.1;
-/** A cabin has at least this much straight water (the placement rule); used when a saved job does not say. */
-export const WATER_MIN_M = 700;
-/** Straight water is measured at most this far each way, in steps of WATER_STEP_M, sea bed at least WATER_DEPTH_M down. */
-export const WATER_MAX_M = 4000;
-export const WATER_STEP_M = 10;
-export const WATER_DEPTH_M = 1.5;
-export const KT_TO_MPS = 0.514444;
-
-/**
- * Upkeep (PLAN 1.2, Costs; Standard): per km flown and per take-off, charged on the next pay slip.
- * A typical 5 km job (about 6 km flown, one take-off) costs 50 + 8 * 6 = $98.
- */
-export const UPKEEP_USD_PER_KM = 8;
-export const UPKEEP_USD_PER_TAKEOFF = 50;
-
-/**
- * Out of fuel and stopped on the water: a boat brings EMERGENCY_FUEL_KG at EMERGENCY_FUEL_USD_PER_KG plus
- * EMERGENCY_CALLOUT_USD (Standard). No crash, no game over: it is charged even into the red.
- */
-export const EMERGENCY_FUEL_KG = 40;
-export const EMERGENCY_FUEL_USD_PER_KG = 12;
-export const EMERGENCY_CALLOUT_USD = 150;
-/** "Stopped": slower than this over the ground. */
-export const EMERGENCY_MAX_SPEED_MPS = 1.5;
-/** "Empty": less than this in the tank. */
-export const EMPTY_FUEL_KG = 0.5;
-
-/**
- * Money below zero (PLAN 1.2, Failure and risk), the least before W6: fuel at a pump may be bought down to
- * -OVERDRAFT_LIMIT_USD; upkeep and fuel by boat are charged whatever the balance. No fees yet.
- */
-export const OVERDRAFT_LIMIT_USD = 1500;
-
-/** The range ring on the nav map (work, Fuel & weight Real): the fuel down to the reserve, from the aircraft. */
-export const RANGE_RING = {
-  widthPx: 1.5,
-  dashPx: 6,
-  fontPx: 11,
-  color: 'rgba(99,224,138,0.9)',
-  low: 'rgba(255,178,62,0.95)',
-  outline: 'rgba(8,14,18,0.78)',
-  font: '"Barlow Condensed","Arial Narrow",sans-serif',
-};
-/** Below this range (km) the ring turns amber. */
-export const RANGE_LOW_KM = 5;
-
-/** The plan screen's mini chart: canvas size (CSS px), land samples across it, and its colours. */
-export const PLAN_CHART = {
-  sizePx: 168,
-  samples: 56,
-  marginShare: 0.28,
-  minRadiusM: 1500,
-  water: '#12303b',
-  land: '#3b4a3a',
-  route: '#ff5fd2',
-  dock: '#6fe0ff',
-  dest: '#ff5fd2',
-  ring: 'rgba(99,224,138,0.9)',
-  reserve: 'rgba(99,224,138,0.35)',
-  wind: '#eef4f6',
-  text: '#eef4f6',
-  outline: 'rgba(8,14,18,0.8)',
-  font: '"Barlow Condensed","Arial Narrow",sans-serif',
-};
 
 /** Both lists in one, the shorter one's entries spaced evenly through the longer one's. */
 function spreadEvenly(longer, shorter) {

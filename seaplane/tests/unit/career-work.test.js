@@ -1,11 +1,11 @@
-// Work mode W2: the journey's state (money, slot, last dock, crash) and the saved pose.
+// Work mode: the journey's state (money, slot, streak, fuel to settle, last dock, crash) and the saved pose.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { RESUME_MIN_AIRSPEED_MPS, RESUME_MIN_CLEARANCE_M, SLIPS_KEPT, START_MONEY_USD } from '../../js/features/career/config.js';
+import { RESUME_MIN_AIRSPEED_MPS, RESUME_MIN_CLEARANCE_M, START_MONEY_USD, WORK_VERSION } from '../../js/features/career/config.js';
 import { capturePose, dockPose, resumePlan, validPose } from '../../js/features/career/pose-model.js';
 import {
-  acceptJob, arriveAt, beginWork, createWork, crashOutcome, deliverJob, earn, leaveCargo, loseJob, pruneTaken,
-  restoreWork, spend,
+  acceptJob, arriveAt, beginWork, createWork, crashOutcome, deliverJob, earn, loseJob, noteCrash, noteLanding, noteRewind, pay,
+  restoreWork, spend, towOutcome,
 } from '../../js/features/career/work-model.js';
 import { restoreSites, serializeSites } from '../../js/features/career/sites-model.js';
 
@@ -14,7 +14,7 @@ const CABIN = { id: '1,-1', name: 'Heron Arm', x: 1300, z: -600, headingDeg: 210
 const JOB = {
   id: 'home/1/0', kind: 'supply', origin: { id: 'home', name: 'Home dock', x: 0, z: 0 },
   dest: { id: '1,-1', name: 'Heron Arm', x: 1300, z: -600 }, distanceKm: 1.4, kg: 200, seats: 0,
-  goods: 'Groceries', label: 'Supplies', fixed: false, pay: 85, postedH: 0, closesH: 2.5, hoursLeft: 2,
+  goods: 'Groceries', label: 'Supplies', special: false, newPlace: false, pay: 108,
 };
 
 function begun() {
@@ -23,120 +23,147 @@ function begun() {
   return work;
 }
 
-test('a new journey: starting money, clock at zero, at home; beginning twice changes nothing', () => {
+test('a new journey: starting money, at home; beginning twice changes nothing', () => {
   const work = createWork();
   assert.equal(work.started, false);
   assert.equal(beginWork(work, 4242, HOME), true);
   assert.equal(work.money, START_MONEY_USD);
   assert.equal(work.seed, 4242);
-  assert.equal(work.clockH, 0);
   assert.deepEqual(work.lastDock, HOME);
   assert.equal(work.where, null);
   work.money = 5;
-  assert.equal(beginWork(work, 1, HOME), false);
+  assert.equal(beginWork(work, 1, CABIN), false);
   assert.equal(work.money, 5);
+  assert.equal(work.seed, 4242);
 });
 
-test('one slot: accepting fills it and marks the job taken; a second job is refused', () => {
+test('one slot: accepting fills it; a second job is refused', () => {
   const work = begun();
-  work.clockH = 0.5;
   assert.equal(acceptJob(work, JOB), true);
   assert.equal(work.job.id, JOB.id);
-  assert.equal(work.job.aboardKg, 200);
-  assert.equal(work.job.acceptedH, 0.5);
-  assert.equal('hoursLeft' in work.job, false, 'the slot holds no board time: an accepted job never expires');
-  assert.equal(work.taken[JOB.id], 2.5);
-  assert.equal(acceptJob(work, Object.assign({}, JOB, { id: 'other' })), false);
+  assert.equal(work.job.grade, null);
+  assert.equal(work.job.rewound, false);
+  assert.equal(acceptJob(work, Object.assign({}, JOB, { id: 'home/1/1' })), false);
   assert.equal(work.job.id, JOB.id);
+  assert.equal(acceptJob(createWork(), null), false);
 });
 
-test('delivering banks the slip, counts the job and empties the slot; slips are capped', () => {
+test('the last landing with the job aboard is remembered for the tip; a rewind is too', () => {
+  const work = begun();
+  noteLanding(work, 'A'); // no job: nothing to remember
+  acceptJob(work, JOB);
+  noteLanding(work, 'C');
+  noteLanding(work, 'B');
+  assert.equal(work.job.grade, 'B');
+  noteRewind(work);
+  assert.equal(work.job.rewound, true);
+});
+
+test('arriving at a berth moves the last dock there and adds the fuel put in to the bill', () => {
+  const work = begun();
+  arriveAt(work, CABIN, 12.5);
+  arriveAt(work, CABIN, 0);
+  arriveAt(work, HOME, 4);
+  assert.deepEqual(work.lastDock, HOME);
+  assert.equal(work.fuelDueKg, 16.5);
+});
+
+test('delivering banks the slip, settles the fuel, counts the job and the streak and empties the slot', () => {
   const work = begun();
   acceptJob(work, JOB);
-  const done = deliverJob(work, { jobId: JOB.id, totalUsd: 85, lines: [] });
-  assert.equal(done.id, JOB.id);
-  assert.equal(work.money, START_MONEY_USD + 85);
+  work.fuelDueKg = 9;
+  const slip = { jobId: JOB.id, title: 'Supplies · Heron Arm', lines: [], totalUsd: 108 };
+  assert.equal(deliverJob(work, slip).id, JOB.id);
+  assert.equal(work.money, START_MONEY_USD + 108);
+  assert.equal(work.lastSlip, slip);
+  assert.equal(work.fuelDueKg, 0);
   assert.equal(work.jobsDone, 1);
+  assert.equal(work.streak, 1);
   assert.equal(work.job, null);
-  assert.equal(work.slips[0].jobId, JOB.id);
-  for (let i = 0; i < SLIPS_KEPT + 5; i++) {
-    acceptJob(work, Object.assign({}, JOB, { id: 'j' + i }));
-    deliverJob(work, { jobId: 'j' + i, totalUsd: 1, lines: [] });
-  }
-  assert.equal(work.slips.length, SLIPS_KEPT);
-  assert.equal(work.slips[0].jobId, 'j' + (SLIPS_KEPT + 4), 'newest first');
 });
 
-test('cargo left behind is counted; losing the job empties the slot', () => {
+test('a crash ends the streak; giving up loses the job, pays the repair and goes on at the last dock', () => {
   const work = begun();
+  work.streak = 4;
+  arriveAt(work, CABIN, 0);
   acceptJob(work, JOB);
-  assert.equal(leaveCargo(work, 50), 150);
-  assert.equal(leaveCargo(work, 500), 0);
-  assert.equal(loseJob(work).id, JOB.id);
-  assert.equal(work.job, null);
-  assert.equal(leaveCargo(work, 10), 0);
-});
-
-test('a crash loses the job and puts the journey back at the last dock (W6 adds the costs)', () => {
-  const work = begun();
-  arriveAt(work, CABIN);
-  acceptJob(work, JOB);
-  work.where = { kind: 'air', x: 500, y: 300, z: 0, headingDeg: 90, airspeedMps: 50, throttle: 0.6 };
-  work.crashPending = true;
-  const outcome = crashOutcome(work);
+  work.where = { kind: 'air', x: 9, y: 200, z: 9, headingDeg: 0, airspeedMps: 50, throttle: 0.6 };
+  work.fuelKg = 40;
+  noteCrash(work);
+  assert.equal(work.crashPending, true);
+  assert.equal(work.streak, 0);
+  const outcome = crashOutcome(work, 150);
   assert.equal(outcome.lostJob.id, JOB.id);
+  assert.equal(outcome.repairUsd, 150);
+  assert.equal(work.money, START_MONEY_USD - 150);
   assert.equal(work.job, null);
   assert.equal(work.crashPending, false);
-  assert.deepEqual(work.where, { kind: 'water', x: CABIN.x, z: CABIN.z, headingDeg: 210 });
-  assert.equal(work.money, START_MONEY_USD, 'no repair bill before W6');
-  assert.equal(crashOutcome(work).lostJob, null);
+  assert.equal(work.fuelKg, null, 'a full tank after the repair');
+  assert.deepEqual(work.where, { kind: 'water', x: 1300, z: -600, headingDeg: 210 });
 });
 
-test('taken jobs are forgotten once their time on the board is over', () => {
+test('money never goes below zero: a repair or a tow takes what there is', () => {
   const work = begun();
-  work.taken = { a: 1, b: 3 };
-  work.clockH = 2;
-  pruneTaken(work);
-  assert.deepEqual(work.taken, { b: 3 });
+  work.money = 90;
+  assert.equal(crashOutcome(work, 300).repairUsd, 90);
+  assert.equal(work.money, 0);
+  work.money = 20;
+  acceptJob(work, JOB);
+  assert.equal(towOutcome(work, 50), 20);
+  assert.equal(work.money, 0);
+  assert.equal(work.job.id, JOB.id, 'a tow keeps the job');
+  assert.deepEqual(work.where, dockPose(HOME));
+  assert.equal(pay(work, NaN), 0);
+});
+
+test('losing the job empties the slot and nothing else', () => {
+  const work = begun();
+  acceptJob(work, JOB);
+  assert.equal(loseJob(work).id, JOB.id);
+  assert.equal(work.job, null);
+  assert.equal(work.money, START_MONEY_USD);
+  assert.equal(loseJob(work), null);
 });
 
 test('money: earn adds, spend only what is there', () => {
   const work = begun();
-  assert.equal(earn(work, 100), true);
+  assert.equal(earn(work, 250), true);
+  assert.equal(work.money, START_MONEY_USD + 250);
   assert.equal(earn(work, -5), false);
-  assert.equal(spend(work, 1100), true);
-  assert.equal(work.money, 0);
-  assert.equal(spend(work, 1), false);
-  assert.equal(spend(work, Number.NaN), false);
+  assert.equal(spend(work, START_MONEY_USD + 251), false);
+  assert.equal(spend(work, 200), true);
+  assert.equal(work.money, START_MONEY_USD + 50);
 });
 
-test('restoring: a saved journey comes back; damaged fields fall back one by one; unknown ones stay', () => {
+test('restoring: a saved journey comes back; damaged fields fall back one by one', () => {
   const work = begun();
-  arriveAt(work, CABIN);
   acceptJob(work, JOB);
-  leaveCargo(work, 40);
-  work.clockH = 3.25;
-  work.where = { kind: 'water', x: 10, z: 20, headingDeg: 45 };
-  work.fuelKg = 150;
-  work.later = { reputation: 3 };
-  const copy = restoreWork(JSON.parse(JSON.stringify(work)));
-  assert.deepEqual(copy, work);
+  noteLanding(work, 'B');
+  work.streak = 3;
+  work.fuelDueKg = 7;
+  work.where = { kind: 'water', x: 10, z: 20, headingDeg: 90 };
+  const back = restoreWork(JSON.parse(JSON.stringify(work)));
+  assert.deepEqual(back, work);
 
-  const damaged = restoreWork({
-    started: 'yes', money: 'lots', clockH: -4, job: { id: 'x' }, taken: { a: 'soon', b: 2 },
-    lastDock: { id: 'home' }, where: { kind: 'air', x: 1, z: 2, headingDeg: 3 }, slips: [null, { jobId: 'k' }, 7], jobsDone: -2,
-  });
-  assert.equal(damaged.started, false);
-  assert.equal(damaged.money, 0);
-  assert.equal(damaged.clockH, 0);
-  assert.equal(damaged.job, null);
-  assert.deepEqual(damaged.taken, { b: 2 });
-  assert.equal(damaged.lastDock, null);
-  assert.equal(damaged.where, null, 'an air pose needs a height and an airspeed');
-  assert.deepEqual(damaged.slips, [{ jobId: 'k' }]);
-  assert.equal(damaged.jobsDone, 0);
   assert.deepEqual(restoreWork(null), createWork());
-  assert.deepEqual(restoreWork([1, 2]), createWork());
+  assert.deepEqual(restoreWork('nonsense'), createWork());
+  const damaged = restoreWork({
+    started: true, money: 'lots', job: { id: 'x', dest: null }, lastDock: { id: 'home' }, where: { kind: 'air', x: 1 },
+    lastSlip: { lines: 'none' }, jobsDone: -3, streak: 2.7, fuelDueKg: -1, crashPending: 'yes', clockH: 5, taken: {},
+  });
+  assert.equal(damaged.v, WORK_VERSION);
+  assert.equal(damaged.started, true);
+  assert.equal(damaged.money, 0);
+  assert.equal(damaged.job, null);
+  assert.equal(damaged.lastDock, null);
+  assert.equal(damaged.where, null);
+  assert.equal(damaged.lastSlip, null);
+  assert.equal(damaged.jobsDone, 0);
+  assert.equal(damaged.streak, 2);
+  assert.equal(damaged.fuelDueKg, 0);
+  assert.equal(damaged.crashPending, false);
+  assert.equal('clockH' in damaged, false, 'what an older version saved and this one does not use is dropped');
+  assert.equal(restoreWork({ money: -40 }).money, 0);
 });
 
 test('the work part rides along in the career save next to the cabins found', () => {

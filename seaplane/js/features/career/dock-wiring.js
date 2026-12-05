@@ -1,24 +1,22 @@
 // Docks for the work loop: home and every cabin are docks with a board. Wiring only. Knows which
 // dock's berth the aircraft sits at (a cabin through discovery's berth watch, home through one of
-// its own on the same rule, berth-model.js) and where each dock's jobs may go (the cabins around it,
-// found or not, and home), looked up once per dock and session with sim.world.cabinsWithin.
+// its own on the same rule, berth-model.js) and where each dock's jobs may go: the cabins around it,
+// found or not, and home (looked up once per dock and session with sim.world.cabinsWithin), and the
+// cabins the pilot has found further away (long hauls, no search needed).
 import {
   DESTINATION_MIN_M,
   DESTINATION_RADIUS_M,
   HOME_SITE_ID,
   HOME_SITE_NAME,
+  LONG_HAUL_RADIUS_M,
 } from './config.js';
 import { berthedCabinId, createBerthWatch, resetBerthWatch, updateBerthWatch } from './berth-model.js';
 import { cabinName, parseCabinId } from './names-model.js';
 import { nearestRecord } from './query-model.js';
-import { straightWater } from './water-model.js';
 
 const RAD_TO_DEG = 180 / Math.PI;
 
-/**
- * A dock as the work loop uses it: { id, name, x, z (the berth), headingDeg (nose out to open water),
- * waterM, waterHeadingDeg (the straight water to take off on: the cabin record's runway) }.
- */
+/** A dock as the work loop uses it: { id, name, x, z (the berth), headingDeg (nose out to open water) }. */
 export function dockOfCabin(cabin) {
   return {
     id: cabin.id,
@@ -26,16 +24,13 @@ export function dockOfCabin(cabin) {
     x: cabin.berthX,
     z: cabin.berthZ,
     headingDeg: (cabin.approachHeadingDeg + 180) % 360,
-    waterM: cabin.runwayM,
-    waterHeadingDeg: cabin.runwayHeadingDeg,
   };
 }
 
-/** Home as a dock; its straight water is measured along the home heading (water-model.js). */
-function homeDock(home, heightAt) {
+/** Home as a dock. */
+function homeDock(home) {
   const headingDeg = ((home.heading * RAD_TO_DEG) % 360 + 360) % 360;
-  const water = straightWater(heightAt, home.x, home.z, headingDeg);
-  return { id: HOME_SITE_ID, name: HOME_SITE_NAME, x: home.x, z: home.z, headingDeg, waterM: water.waterM, waterHeadingDeg: water.waterHeadingDeg };
+  return { id: HOME_SITE_ID, name: HOME_SITE_NAME, x: home.x, z: home.z, headingDeg };
 }
 
 /**
@@ -44,12 +39,12 @@ function homeDock(home, heightAt) {
  */
 export function createDocks(sim, discovery) {
   const plane = sim.plane;
-  const home = homeDock(sim.world.home, sim.world.heightAt);
+  const home = homeDock(sim.world.home);
   /** Home as a record for the berth watch (which reads id, berthX, berthZ). */
   const homeBerth = { id: home.id, berthX: home.x, berthZ: home.z };
   const homeWatch = createBerthWatch();
   const aircraft = { x: 0, z: 0, onWater: false, crashed: false, speedMps: 0 };
-  /** Destinations by dock id: the list once known, a promise while it is looked up. */
+  /** Nearby destinations by dock id: the list once known, a promise while it is looked up. */
   const lists = new Map();
   const pending = new Map();
 
@@ -104,7 +99,7 @@ export function createDocks(sim, discovery) {
     return list;
   }
 
-  /** Promise of where `dock`'s jobs may go; looked up once per dock (the world never changes). */
+  /** Promise of the docks near `dock`; looked up once per dock (the world never changes). */
   function destinations(dock) {
     if (lists.has(dock.id)) return Promise.resolve(lists.get(dock.id));
     if (pending.has(dock.id)) return pending.get(dock.id);
@@ -118,9 +113,20 @@ export function createDocks(sim, discovery) {
     return asked;
   }
 
-  /** The destinations of `dock` if already known, else null (and the lookup is started). */
+  /** The cabins found beyond the nearby ones, up to LONG_HAUL_RADIUS_M: every cabin found opens new routes. */
+  function longHauls(dock) {
+    const list = [];
+    for (const cabin of discovery.cabins()) {
+      const other = dockOfCabin(cabin);
+      const away = distance(dock, other);
+      if (other.id !== dock.id && away > DESTINATION_RADIUS_M && away <= LONG_HAUL_RADIUS_M) list.push(other);
+    }
+    return list;
+  }
+
+  /** Where `dock`'s jobs may go now (nearby docks, then long hauls), or null while the nearby ones are looked up. */
   function destinationsNow(dock) {
-    if (lists.has(dock.id)) return lists.get(dock.id);
+    if (lists.has(dock.id)) return lists.get(dock.id).concat(longHauls(dock));
     destinations(dock);
     return null;
   }

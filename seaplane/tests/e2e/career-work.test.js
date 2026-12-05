@@ -1,8 +1,8 @@
-// Work mode W2 in the running game: the Work tab starts the journey at home with the starting money;
-// BOARD at a berth pauses on the board; Accept loads the aircraft and sets the objective and target;
-// UNLOAD at the destination's berth pays, shows the pay slip and logs the job; the journey is saved
-// anywhere and resumed where it was (level in the air, at rest on the water); boards are the same after
-// a reload and lose jobs on the game clock; a crash loses the job; free flight and missions leave it alone.
+// Work mode in the running game: the Work tab starts the journey at home; BOARD at a berth pauses on the
+// board; Take loads the aircraft and sets the objective and target; UNLOAD at the destination's berth pays
+// and shows the pay slip (a tip for a smooth landing, the streak, the fuel put in); the journey is saved
+// anywhere and resumed where it was; boards are the same after a reload and new after a delivery; a crash
+// rewound keeps the job, given up it costs a repair and the job; a tow; free flight and missions leave it alone.
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -13,14 +13,18 @@ const ARTIFACTS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 
 const DESKTOP = { width: 1280, height: 720 };
 /** Longer than the time the aircraft has to sit at a berth (BERTH_DWELL_S). */
 const SETTLE_S = 2.5;
-const START_MONEY_USD = 1000;
+const START_MONEY_USD = 500;
 const CREW_KG = 80;
-/** Game seconds per simulated second (CLOCK_RATE). */
-const CLOCK_RATE = 4;
+const TANK_KG = 260;
+const FUEL_USD_PER_KG = 2;
+/** At Easy, the default: half of REPAIR_USD. */
+const REPAIR_EASY_USD = 150;
+const TOW_USD = 50;
+const EASY_PAY_FACTOR = 1.3;
 
 let game;
 before(async () => {
-  game = await launchGame({ size: DESKTOP });
+  game = await launchGame({ size: DESKTOP, storage: { 'ff.set.fuel': '"real"' } });
   await game.evaluate(listen);
 });
 after(() => game && game.close());
@@ -47,30 +51,35 @@ function report() {
     mode: sim.mode(),
     task: sim.activeTaskId(),
     money: career.money(),
-    clock: career.clock(),
     job: career.job(),
+    streak: career.streak(),
     dock: career.dock() ? career.dock().id : null,
     action: document.getElementById('b-act').hidden ? null : text('b-act-l'),
     objective: document.getElementById('obj').hidden ? null : text('obj-t') + ' | ' + text('obj-s'),
     chip: chip && chip.isConnected ? chip.textContent : null,
     slip: slip && !slip.hidden ? slip.innerText : null,
     payload: sim.service('aircraft').payload(),
+    fuelKg: sim.service('aircraft').fuel().kg,
     work: saved && saved.work,
     events: window.workEvents.slice(),
   };
 }
 
-/** Puts the aircraft at rest at a dock's berth ('home' or a cabin id), nose out. Returns the berth. */
-async function parkAt(id) {
+/**
+ * Puts the aircraft at rest at a dock's berth ('home' or a cabin id), nose out, with `fuelKg` in the tank
+ * (a debug reset gives the default aircraft: the career loads its cargo again, the test sets the fuel).
+ */
+async function parkAt([id, fuelKg]) {
   const sim = window.SeaplaneSim;
-  if (id === 'home') {
-    sim.debug.reset({ x: sim.world.home.x, z: sim.world.home.z, headingDeg: 0 });
-    return { x: sim.world.home.x, z: sim.world.home.z };
+  let berth = { x: sim.world.home.x, z: sim.world.home.z, headingDeg: 0 };
+  if (id !== 'home') {
+    const [cx, cz] = id.split(',').map(Number);
+    const record = await sim.world.cabinInChunk(cx, cz);
+    berth = { x: record.berthX, z: record.berthZ, headingDeg: (record.approachHeadingDeg + 180) % 360 };
   }
-  const [cx, cz] = id.split(',').map(Number);
-  const record = await sim.world.cabinInChunk(cx, cz);
-  sim.debug.reset({ x: record.berthX, z: record.berthZ, headingDeg: (record.approachHeadingDeg + 180) % 360 });
-  return { x: record.berthX, z: record.berthZ };
+  sim.debug.reset(berth);
+  sim.service('aircraft').setFuel(fuelKg);
+  return berth;
 }
 
 /** Level in the air halfway to the job's destination, heading for it, well above the ground. */
@@ -91,11 +100,27 @@ function pressAction() {
   return window.SeaplaneSim.ui.pressAction();
 }
 
-/** A card's Plan button, then Go on the plan screen (W3): the job is taken and loaded. */
+/** BOARD, then Take on the first card: the job is loaded and the flight goes on. Returns the job. */
 async function takeFirstJob() {
+  assert.equal(await game.evaluate(pressAction), true);
+  await game.page.waitForSelector('.wk-accept', { timeout: 30000 });
   await game.evaluate(() => document.querySelector('.wk-accept').click());
-  await game.page.waitForSelector('.wk-plan', { timeout: 30000 });
-  await game.evaluate(() => document.querySelector('.wk-go').click());
+  return (await game.evaluate(report)).job;
+}
+
+/** Parks at the job's destination with `fuelKg` aboard, waits for the berth and presses UNLOAD. Returns the state and the slip. */
+async function deliverAt(job, fuelKg) {
+  await game.evaluate(parkAt, [job.dest.id, fuelKg]);
+  await game.advance(SETTLE_S);
+  assert.equal((await game.evaluate(report)).action, 'UNLOAD');
+  await game.evaluate(pressAction);
+  await game.advance(0.1);
+  return { state: await game.evaluate(report), slip: await game.evaluate(() => window.SeaplaneSim.service('career').lastSlip()) };
+}
+
+function lineUsd(slip, id) {
+  const line = slip.lines.find(entry => entry.id === id);
+  return line ? line.usd : null;
 }
 
 /** The boxes of the work HUD and of the controls nothing may cover. */
@@ -133,7 +158,7 @@ async function screenshotBoth(name) {
 
 /* ---------- the tests ---------- */
 
-test('the Work tab starts the journey at home: starting money, the pilot alone, the clock at 08:00', async () => {
+test('the Work tab starts the journey at home: starting money, the pilot alone, a full tank', async () => {
   const tab = await game.evaluate(() => {
     window.SeaplaneSim.ui.selectMenuTab('career');
     const go = document.getElementById('b-go');
@@ -142,7 +167,7 @@ test('the Work tab starts the journey at home: starting money, the pilot alone, 
   });
   assert.equal(tab.title, 'Work');
   assert.equal(tab.go, 'Start work');
-  assert.match(tab.intro, /^Fly jobs from dock to dock/);
+  assert.match(tab.intro, /^Pick a job from a dock/);
 
   await game.evaluate(() => window.SeaplaneSim.debug.setTaskSeed(7));
   await game.evaluate(() => document.getElementById('b-go').click());
@@ -151,17 +176,18 @@ test('the Work tab starts the journey at home: starting money, the pilot alone, 
   assert.equal(state.mode, 'fly');
   assert.equal(state.task, 'career');
   assert.equal(state.money, START_MONEY_USD);
-  assert.equal(state.clock.text, '08:00');
   assert.equal(state.payload.crewKg, CREW_KG, 'work flies the pilot alone');
+  assert.ok(state.fuelKg > TANK_KG - 1, `a full tank: ${state.fuelKg}`);
   assert.equal(state.dock, 'home');
   assert.equal(state.action, 'BOARD');
   assert.equal(state.objective, 'Home dock | Press BOARD for the jobs posted here.');
-  assert.equal(state.chip, '$1,000');
+  assert.equal(state.chip, '$500');
   assert.equal(state.work.started, true);
+  assert.equal(await game.evaluate(() => window.SeaplaneSim.service('career').level()), 'easy');
   game.assertNoErrors();
 });
 
-test('BOARD pauses on the board: 3 to 6 jobs with destination, distance, load, pay and time left', async () => {
+test('BOARD pauses on the board: three cards, each with where, what and the pay', async () => {
   assert.equal(await game.evaluate(pressAction), true);
   await game.page.waitForSelector('.wk-accept', { timeout: 30000 });
   const board = await game.evaluate(() => ({
@@ -171,92 +197,94 @@ test('BOARD pauses on the board: 3 to 6 jobs with destination, distance, load, p
     resume: !document.getElementById('b-resume').hidden,
     title: document.querySelector('.wk-title').textContent,
     meta: document.querySelector('.wk-meta').textContent,
-    cards: [...document.querySelectorAll('.wk-card:not(.wk-gone)')].map(card => card.innerText.replace(/\s+/g, ' ')),
+    cards: [...document.querySelectorAll('.wk-card')].map(card => card.innerText.replace(/\s+/g, ' ')),
   }));
   assert.equal(board.mode, 'menu', 'the flight waits behind the board');
   assert.equal(board.tab, 'career');
   assert.equal(board.go, true, 'no Start button while working: Resume goes back');
   assert.equal(board.resume, true);
   assert.equal(board.title, 'Home dock');
-  assert.equal(board.meta, '08:00 · $1,000');
-  assert.ok(board.cards.length >= 3 && board.cards.length <= 6, board.cards.join('\n'));
+  assert.equal(board.meta, '$500');
+  assert.equal(board.cards.length, 3, board.cards.join('\n'));
   for (const card of board.cards) {
-    assert.match(card, /\d+\.\d km · (\d+ kg|\d seats?) · .+ · open (\d+ min|\d h( 30)?)/, card);
-    assert.match(card, /\$\d+/, card);
-    assert.match(card, /PLAN$/i, card);
+    assert.match(card, /\$[\d,]+ \d+\.\d km [NESW]{1,2} · .+ TAKE$/i, card);
   }
-  const service = await game.evaluate(async () => (await window.SeaplaneSim.service('career').board()).open.length);
-  assert.equal(service, board.cards.length, 'the service sees the same board');
+  const jobs = await game.evaluate(async () => (await window.SeaplaneSim.service('career').board()).jobs);
+  assert.equal(jobs.length, 3, 'the service sees the same board');
+  assert.equal(new Set(jobs.map(job => job.dest.id)).size, 3, 'three different places');
   await screenshotBoth('career-board');
 });
 
-let accepted;
-test('Plan and Go load the job and go back to the flight with an objective, a target and the chip', async () => {
-  await takeFirstJob();
+let first;
+test('Take loads the job and goes back to the flight with an objective, a target and the chip', async () => {
+  await game.evaluate(() => document.querySelector('.wk-accept').click());
   const state = await game.evaluate(report);
-  accepted = state.job;
+  first = state.job;
   assert.equal(state.mode, 'fly');
-  assert.ok(accepted && accepted.dest && accepted.kg > 0);
-  assert.equal(accepted.origin.id, 'home');
-  assert.equal(accepted.aboardKg, accepted.kg);
-  assert.equal(state.payload.kg, accepted.kg, 'the load is aboard');
-  assert.equal(state.payload.totalKg, CREW_KG + accepted.kg);
-  assert.deepEqual(state.events.map(e => [e.name, e.id]), [['job:accepted', accepted.id]]);
-  assert.equal(state.work.job.id, accepted.id, 'saved at once');
-  assert.ok(state.work.taken[accepted.id] > 0);
-  const board = await game.evaluate(async () => (await window.SeaplaneSim.service('career').board()).open.map(job => job.id));
-  assert.equal(board.includes(accepted.id), false, 'off the board');
+  assert.ok(first && first.dest && first.kg > 0);
+  assert.equal(first.origin.id, 'home');
+  assert.equal(first.newPlace, true, 'nothing is found yet: every cabin is a new place');
+  assert.equal(state.payload.kg, first.kg, 'the load is aboard');
+  assert.equal(state.payload.leavableKg, 0, "a job's load is delivered whole");
+  assert.equal(state.payload.totalKg, CREW_KG + first.kg);
+  assert.deepEqual(state.events.map(e => [e.name, e.id]), [['job:accepted', first.id]]);
+  assert.equal(state.work.job.id, first.id, 'saved at once');
+  const board = await game.evaluate(async () => (await window.SeaplaneSim.service('career').board('home')).jobs.map(job => job.id));
+  assert.equal(board.includes(first.id), false, 'off the board');
+  assert.equal(board.length, 2);
 
   await game.evaluate(flyTowardDestination);
   await game.advance(1);
   const flying = await game.evaluate(report);
-  const kind = accepted.kind === 'passengers' ? 'Passengers' : 'Supplies';
-  assert.match(flying.objective, new RegExp('^' + kind + ' · ' + accepted.dest.name + ' \\| \\d+\\.\\d km [NESW]{1,2} · '));
-  assert.match(flying.chip, /^\$1,000 · \d+\.\d km$/);
+  const kind = first.kind === 'passengers' ? 'Passengers' : 'Supplies';
+  assert.match(flying.objective, new RegExp('^' + kind + ' · ' + first.dest.name + ' \\| \\d+\\.\\d km [NESW]{1,2} · '));
+  assert.match(flying.chip, /^\$500 · \d+\.\d km$/);
   assert.equal(flying.action, null, 'nothing to press in the air');
   assert.equal(flying.dock, null);
   const target = await game.evaluate(() => {
     /* global targetPos */
     return targetPos ? { x: targetPos.x, z: targetPos.z } : null;
   });
-  assert.deepEqual(target, { x: accepted.dest.x, z: accepted.dest.z }, 'the destination is the nav target');
+  assert.deepEqual(target, { x: first.dest.x, z: first.dest.z }, 'the destination is the nav target');
   await screenshotBoth('career-objective');
   await assertClearOfControls('in flight, desktop');
   game.assertNoErrors();
 });
 
-test('UNLOAD at the destination berth pays, shows the pay slip, logs the job; BOARD is next', async () => {
-  await game.evaluate(parkAt, accepted.dest.id);
-  await game.advance(SETTLE_S);
-  const there = await game.evaluate(report);
-  assert.equal(there.dock, accepted.dest.id);
-  assert.equal(there.action, 'UNLOAD');
-  assert.equal(there.objective.split(' | ')[1], 'At the berth: press UNLOAD.');
-  const discovered = await game.evaluate(id => window.SeaplaneSim.service('career').isDiscovered(id), accepted.dest.id);
+test('UNLOAD at the destination berth pays the card price, a tip for the landing, less the fuel put in', async () => {
+  // a landing graded A on the way in (the flight log grades real landings; this one is handed in)
+  await game.evaluate(() => window.SeaplaneSim.emit('landing:graded', { grade: 'A', crashed: false, touchAndGo: false }));
+  const { state: paid, slip } = await deliverAt(first, TANK_KG - 20);
+  assert.equal(paid.dock, first.dest.id);
+  const discovered = await game.evaluate(id => window.SeaplaneSim.service('career').isDiscovered(id), first.dest.id);
   assert.equal(discovered, true, 'a destination not found before is discovered on arrival');
 
-  await game.evaluate(pressAction);
-  await game.advance(0.1);
-  const paid = await game.evaluate(report);
-  const slip = await game.evaluate(() => window.SeaplaneSim.service('career').slips()[0]);
-  assert.equal(slip.totalUsd, accepted.pay + slip.lines.filter(line => line.id === 'upkeep').reduce((sum, line) => sum + line.usd, 0),
-    'the pay as accepted less the upkeep (W3)');
+  assert.equal(lineUsd(slip, 'pay'), first.pay, 'the number on the card');
+  assert.equal(lineUsd(slip, 'landing'), Math.round(first.pay * 0.2));
+  assert.equal(lineUsd(slip, 'streak'), null, 'the first delivery is no streak yet');
+  assert.equal(lineUsd(slip, 'fuel'), -20 * FUEL_USD_PER_KG, 'the tank was filled at the berth');
+  assert.equal(slip.totalUsd, first.pay + Math.round(first.pay * 0.2) - 20 * FUEL_USD_PER_KG);
   assert.equal(paid.money, START_MONEY_USD + slip.totalUsd);
+  assert.ok(paid.fuelKg > TANK_KG - 1, 'a full tank again');
   assert.equal(paid.job, null);
+  assert.equal(paid.streak, 1);
   assert.equal(paid.payload.kg, 0, 'the hold is empty');
   assert.equal(paid.action, 'BOARD', "this dock's board is next");
   assert.match(paid.slip, /PAY SLIP/i);
-  assert.match(paid.slip, /Base\s+\+\$\d+/);
-  assert.match(paid.slip, new RegExp('Total\\s+\\$' + slip.totalUsd));
-  assert.match(paid.slip, /BALANCE \$1,\d{3}/i);
+  assert.match(paid.slip, /Delivery\s+\+\$\d+/);
+  assert.match(paid.slip, /Smooth landing \(A\)\s+\+\$\d+/);
+  assert.match(paid.slip, /Fuel, 20 kg\s+-\$40/);
+  assert.match(paid.slip, new RegExp('Total\\s+\\$' + slip.totalUsd.toLocaleString('en-US')));
+  assert.match(paid.slip, /BALANCE \$[\d,]+/i);
   assert.equal(paid.work.money, paid.money, 'saved at the delivery');
-  assert.equal(paid.work.slips[0].jobId, accepted.id);
+  assert.equal(paid.work.lastSlip.jobId, first.id);
   assert.equal(paid.work.jobsDone, 1);
-  assert.deepEqual(paid.events.slice(-1).map(e => [e.name, e.id]), [['job:done', accepted.id]]);
+  assert.equal(paid.work.fuelDueKg, 0, 'the fuel is settled');
+  assert.deepEqual(paid.events.slice(-1).map(e => [e.name, e.id]), [['job:done', first.id]]);
   const log = await game.evaluate(() => window.SeaplaneSim.service('flightlog').entries(1)[0]);
   assert.equal(log.type, 'job');
-  assert.match(log.title, new RegExp(accepted.dest.name));
-  assert.match(log.detail, new RegExp('from Home dock · \\d+\\.\\d km · paid \\$' + slip.totalUsd));
+  assert.match(log.title, new RegExp(first.dest.name));
+  assert.match(log.detail, /from Home dock · \d+\.\d km · paid \$[\d,]+/);
 
   await game.evaluate(() => window.SeaplaneSim.debug.renderFrames(2));
   await game.page.screenshot({ path: path.join(ARTIFACTS, 'career-slip-desktop.png') });
@@ -267,27 +295,38 @@ test('UNLOAD at the destination berth pays, shows the pay slip, logs the job; BO
   await assertClearOfControls('slip, phone');
   await game.setSize(DESKTOP);
 
-  await game.advance(5.5);
-  assert.equal((await game.evaluate(report)).slip, null, 'the slip goes after about 5 s');
+  await game.advance(6.5);
+  assert.equal((await game.evaluate(report)).slip, null, 'the slip goes after about 6 s');
   game.assertNoErrors();
 });
 
-let resumeFrom;
+let second;
+test('the next job comes from this dock; a second delivery in a row adds the streak', async () => {
+  const jobs = await game.evaluate(async () => (await window.SeaplaneSim.service('career').board()).jobs);
+  assert.ok(jobs.every(job => job.origin.id === first.dest.id && job.id.split('/')[1] === '1'), 'a new board after the delivery');
+  second = await takeFirstJob();
+  assert.equal(second.id, jobs[0].id);
+  const { state: paid, slip } = await deliverAt(second, TANK_KG);
+  assert.deepEqual(slip.lines.map(line => line.id), ['pay', 'streak'], 'no landing graded, no fuel put in');
+  assert.equal(lineUsd(slip, 'streak'), Math.round(second.pay * 0.05));
+  assert.match(paid.slip, /2 in a row\s+\+\$\d+/);
+  assert.equal(paid.streak, 2);
+  assert.equal(paid.work.jobsDone, 2);
+  await game.advance(6.5);
+  game.assertNoErrors();
+});
+
+let third;
 test('save anywhere: a reload and Continue work put the aircraft back level in the air, job and cargo aboard', async () => {
-  // the next job, from this dock's board
-  await game.evaluate(pressAction);
-  await game.page.waitForSelector('.wk-accept', { timeout: 30000 });
-  assert.equal(await game.evaluate(() => document.querySelector('.wk-title').textContent), accepted.dest.name);
-  await takeFirstJob();
-  const job = (await game.evaluate(report)).job;
-  assert.equal(job.origin.id, accepted.dest.id, "a job from this dock's board");
+  third = await takeFirstJob();
+  assert.equal(third.origin.id, second.dest.id, "a job from this dock's board");
+  const homeBoard = () => window.SeaplaneSim.service('career').board('home').then(board => board.jobs.map(job => [job.id, job.dest.id, job.kg, job.pay]));
+  const boardBefore = await game.evaluate(homeBoard);
 
   await game.evaluate(flyTowardDestination);
   await game.advance(10.5); // past the save every 10 s of flight
   const saved = (await game.evaluate(report)).work;
   assert.equal(saved.where.kind, 'air');
-  assert.ok(saved.clockH > 0);
-  resumeFrom = saved;
 
   await game.reload();
   await game.evaluate(listen);
@@ -297,6 +336,8 @@ test('save anywhere: a reload and Continue work put the aircraft back level in t
   });
   assert.equal(menu.go, 'Continue work');
   assert.match(menu.status, /^Flying, \d+\.\d km [NESW]{1,2} of /);
+  assert.deepEqual(await game.evaluate(homeBoard), boardBefore, 'a board is the same after a reload');
+
   await game.evaluate(() => document.getElementById('b-go').click());
   const back = await game.snapshot();
   const state = await game.evaluate(report);
@@ -308,79 +349,37 @@ test('save anywhere: a reload and Continue work put the aircraft back level in t
   assert.ok(Math.abs(back.ias - saved.where.airspeedMps) < 0.05, `same airspeed ${back.ias} ${saved.where.airspeedMps}`);
   assert.ok(Math.abs(back.pitch) < 1e-6 && Math.abs(back.bank) < 1e-6, 'level');
   assert.ok(Math.abs(back.throttle - saved.where.throttle) < 1e-6);
-  assert.equal(state.job.id, job.id);
-  assert.equal(state.payload.kg, job.kg, 'the cargo is back aboard');
+  assert.equal(state.job.id, third.id);
+  assert.equal(state.payload.kg, third.kg, 'the cargo is back aboard');
   assert.equal(state.payload.crewKg, CREW_KG);
-  assert.equal(state.clock.hours, saved.clockH, 'the clock comes back with the pose');
+  assert.ok(Math.abs(state.fuelKg - saved.fuelKg) < 0.01, 'the fuel as saved');
   assert.equal(state.money, saved.money);
+  assert.equal(state.streak, 2);
   await game.advance(3);
   assert.equal((await game.snapshot()).crashed, false, 'it flies on');
   game.assertNoErrors();
 });
 
-test('a board is the same after a reload, and the clock moves it: jobs run out and new ones are posted', async () => {
-  // pause (that saves), read the home board, reload, read it again
-  const before = await game.evaluate(async () => {
-    const sim = window.SeaplaneSim;
-    document.getElementById('b-menu').click();
-    const board = await sim.service('career').board('home');
-    return { clock: sim.service('career').clock().hours, open: board.open.map(job => [job.id, job.dest.id, job.kg, job.pay]) };
-  });
-  await game.reload();
-  await game.evaluate(listen);
-  const afterReload = await game.evaluate(async () => {
-    const career = window.SeaplaneSim.service('career');
-    const board = await career.board('home');
-    return { clock: career.clock().hours, open: board.open.map(job => [job.id, job.dest.id, job.kg, job.pay]) };
-  });
-  assert.equal(afterReload.clock, before.clock);
-  assert.deepEqual(afterReload.open, before.open, 'no reroll on a reload');
-
-  // at home, on the water: wait for the job with the least time left to run out
-  await game.evaluate(() => window.SeaplaneSim.startTask('career'));
-  await game.evaluate(parkAt, 'home');
-  await game.advance(SETTLE_S);
-  const board = await game.evaluate(async () => (await window.SeaplaneSim.service('career').board()).open);
-  const soonest = board.reduce((a, b) => (a.hoursLeft < b.hoursLeft ? a : b));
-  const clock0 = (await game.evaluate(report)).clock.hours;
-  const waitS = (soonest.hoursLeft * 3600) / CLOCK_RATE + 20;
-  await game.advance(waitS);
-  const later = await game.evaluate(async () => {
-    const career = window.SeaplaneSim.service('career');
-    const now = await career.board('home'); // by id: in 45 min afloat the aircraft drifts off the berth
-    return { clock: career.clock().hours, open: now.open.map(job => job.id), gone: now.gone.map(job => job.id) };
-  });
-  assert.ok(Math.abs(later.clock - clock0 - (waitS * CLOCK_RATE) / 3600) < 1e-6, 'the clock ran with the flight');
-  assert.equal(later.open.includes(soonest.id), false, 'the job left the board');
-  assert.ok(later.gone.includes(soonest.id), 'taken by another operator');
-  assert.ok(later.open.length >= 3, 'the board still has work');
-  await game.evaluate(parkAt, 'home');
-  await game.advance(SETTLE_S);
-  await game.evaluate(pressAction);
-  await game.page.waitForSelector('.wk-gone', { timeout: 30000 });
-  const gone = await game.evaluate(() => [...document.querySelectorAll('.wk-gone')].map(card => card.innerText.replace(/\s+/g, ' ')));
-  assert.ok(gone.some(text => /Taken by another operator/.test(text)), gone.join('\n'));
-  await game.evaluate(() => window.SeaplaneSim.ui.closeMenu());
-  game.assertNoErrors();
-});
-
-test('a crash: rewinding keeps the job; giving up loses it and the journey goes on at the last dock', async () => {
+test('a crash: rewinding keeps the job (no tip, the streak is over); giving up costs a repair and the job', async () => {
   const state0 = await game.evaluate(report);
-  assert.ok(state0.job, 'the job taken before the reload is still in the slot');
-  await game.evaluate(flyTowardDestination);
-  await game.advance(2);
   await game.evaluate(() => window.SeaplaneSim.world.crash('Hit a test pylon'));
   await game.advance(2.5);
   const crashed = await game.evaluate(report);
   assert.equal(crashed.mode, 'result');
   assert.equal(crashed.work.crashPending, true, 'saved at once');
   assert.ok(crashed.job, 'not lost while a rewind is possible');
+  assert.equal(crashed.streak, 0, 'a crash ends the streak');
+  const note = await game.evaluate(() => document.getElementById('result').innerText);
+  assert.match(note, new RegExp('Work: Rewind and fly on with your job, or be towed to ' + second.dest.name + ': repairs \\$150 and the job is lost\\.'));
+  await screenshotBoth('career-crash');
 
   await game.evaluate(() => window.SeaplaneSim.rewind(30));
   const rewound = await game.evaluate(report);
   assert.equal(rewound.mode, 'fly');
-  assert.equal(rewound.job.id, state0.job.id, 'a rewind keeps the job');
+  assert.equal(rewound.job.id, third.id, 'a rewind keeps the job');
+  assert.equal(rewound.job.rewound, true, 'and costs its landing tip');
   assert.equal(rewound.work.crashPending, false);
+  assert.equal(rewound.money, state0.money, 'a rewind costs no money');
 
   await game.evaluate(() => window.SeaplaneSim.world.crash('Hit a test pylon'));
   await game.advance(2.5);
@@ -388,18 +387,67 @@ test('a crash: rewinding keeps the job; giving up loses it and the journey goes 
   const lost = await game.evaluate(report);
   assert.equal(lost.job, null);
   assert.equal(lost.work.job, null);
-  assert.equal(lost.money, state0.money, 'no repair bill before W6');
-  assert.deepEqual(lost.events.slice(-1).map(e => [e.name, e.id, e.reason]), [['job:lost', state0.job.id, 'crash']]);
+  assert.equal(lost.money, state0.money - REPAIR_EASY_USD, 'the repair bill');
+  assert.deepEqual(lost.events.slice(-1).map(e => [e.name, e.id, e.reason]), [['job:lost', third.id, 'crash']]);
   assert.equal(lost.work.where.kind, 'water');
-  assert.equal(lost.work.lastDock.id, 'home');
+  assert.equal(lost.work.lastDock.id, second.dest.id);
   const log = await game.evaluate(() => window.SeaplaneSim.service('flightlog').entries(1)[0]);
   assert.equal(log.type, 'job');
   assert.match(log.title, /^Job lost/);
 
   await game.evaluate(() => window.SeaplaneSim.startTask('career'));
+  await game.advance(SETTLE_S);
   const back = await game.snapshot();
+  const state = await game.evaluate(report);
   assert.equal(back.onWater, true);
-  assert.ok(Math.hypot(back.pos[0] - lost.work.lastDock.x, back.pos[2] - lost.work.lastDock.z) < 0.01, 'at the last dock');
+  assert.ok(Math.hypot(back.pos[0] - lost.work.lastDock.x, back.pos[2] - lost.work.lastDock.z) < 1, 'at the last dock');
+  assert.ok(state.fuelKg > TANK_KG - 1, 'repaired and fuelled');
+  assert.equal(state.dock, second.dest.id);
+  assert.ok(state.work.fuelDueKg < 0.1, 'that tank is on the house');
+  game.assertNoErrors();
+});
+
+test('stuck away from a dock: the Work tab offers a tow to the last dock, which keeps the job', async () => {
+  const job = await takeFirstJob();
+  await game.evaluate(() => window.SeaplaneSim.debug.reset({ x: 400, z: -900, headingDeg: 45 }));
+  await game.advance(1);
+  const before = await game.evaluate(report);
+  assert.equal(before.dock, null);
+  const label = await game.evaluate(() => {
+    window.SeaplaneSim.ui.openMenu('career');
+    return document.querySelector('.wk-tow').textContent;
+  });
+  assert.equal(label, 'Tow to ' + second.dest.name + ' · $50');
+  await game.evaluate(() => document.querySelector('.wk-tow').click());
+  await game.advance(SETTLE_S);
+  const towed = await game.evaluate(report);
+  const at = await game.snapshot();
+  assert.equal(towed.mode, 'fly');
+  assert.equal(towed.dock, second.dest.id, 'at the berth of the last dock');
+  assert.ok(Math.hypot(at.pos[0] - towed.work.lastDock.x, at.pos[2] - towed.work.lastDock.z) < 1);
+  assert.equal(towed.money, before.money - TOW_USD);
+  assert.equal(towed.job.id, job.id, 'the job is still aboard');
+  assert.equal(towed.payload.kg, job.kg);
+  assert.equal(await game.evaluate(() => !!window.SeaplaneSim.service('career').dropJob()), true);
+  game.assertNoErrors();
+});
+
+test('the Work setting: Normal pays the plain rates, Easy 30 % more', async () => {
+  const pays = () => window.SeaplaneSim.service('career').board('home').then(board => board.jobs.map(job => job.pay - (job.newPlace ? 100 : 0)));
+  const setLevel = index => {
+    window.SeaplaneSim.ui.openMenu('settings');
+    document.querySelector('#settings [data-setting="workLevel"]').querySelectorAll('.seg button')[index].click();
+    window.SeaplaneSim.ui.closeMenu();
+    return window.SeaplaneSim.service('career').level();
+  };
+  const easy = await game.evaluate(pays);
+  assert.equal(await game.evaluate(setLevel, 1), 'normal');
+  const normal = await game.evaluate(pays);
+  assert.equal(normal.length, easy.length);
+  for (let i = 0; i < normal.length; i++) {
+    assert.ok(Math.abs(easy[i] - normal[i] * EASY_PAY_FACTOR) <= 1, `${easy[i]} against ${normal[i]}`);
+  }
+  assert.equal(await game.evaluate(setLevel, 0), 'easy');
   game.assertNoErrors();
 });
 
@@ -417,12 +465,10 @@ test('free flight and missions leave the work alone; a mission started while wor
     'the work pose is kept');
   assert.equal(atMission.payload.crewKg, 160, 'a mission flies the default aircraft');
   assert.equal(atMission.chip, null, 'no work HUD in a mission');
-  const clock = atMission.work.clockH;
   await game.advance(20);
   await game.evaluate(() => window.SeaplaneSim.startTask('free'));
   await game.advance(20);
   const free = await game.evaluate(report);
-  assert.equal(free.work.clockH, clock, 'the clock stands still outside work');
   assert.equal(free.money, working.money);
   assert.equal(free.work.money, working.money);
   assert.deepEqual(free.work.where, atMission.work.where);

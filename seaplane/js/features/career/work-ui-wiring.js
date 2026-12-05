@@ -1,26 +1,27 @@
-// The work mode's screens wired to the sim: the Work tab (Board | Plan, job, Start button), the HUD chip
-// and the pay slip. Wiring only: menu-model.js says what to show, board-view.js and hud-view.js draw it,
-// plan-wiring.js runs the plan screen.
+// The work mode's screens wired to the sim: the Work tab (the board, the job, the Start button), the
+// HUD chip and the pay slip. Wiring only: menu-model.js says what to show, board-view.js and
+// hud-view.js draw it.
 import { SLIP_SHOW_S, WORK_TAB_ID, WORK_TAB_TITLE, WORK_TASK_ID } from './config.js';
-import { renderWorkPane } from './board-view.js';
+import { renderBoard, renderWorkPane } from './board-view.js';
+import { money } from './format-model.js';
 import { createMoneyChip, createSlipCard } from './hud-view.js';
 import { paneModel, startLabel } from './menu-model.js';
-import { createPlanScreen } from './plan-wiring.js';
 
 const CHIP_SLOT = 'bottom-left';
 const CHIP_ID = 'career-money';
+const NOTE_OWNER = 'career';
 
-/** journey, docks, fuel: journey-wiring.js, dock-wiring.js, fuel-wiring.js. Returns { setChip, hideSlip, refresh, openBoard, plan }. */
-export function createWorkUi(sim, journey, docks, fuel) {
+/**
+ * journey, docks: journey-wiring.js, dock-wiring.js; actions: { tow() } filled in by index.js once the
+ * task exists. Returns { setChip, hideSlip, refresh, openBoard }.
+ */
+export function createWorkUi(sim, journey, docks, actions) {
   const work = journey.work;
   const plane = sim.plane;
   const chip = createMoneyChip();
   const slip = createSlipCard();
-  const plan = createPlanScreen(sim, journey, docks, fuel, planDone);
   let chipWidget = null;
   let slipLeftS = 0;
-  /** The Work tab shows the board or the plan screen. */
-  let view = 'board';
 
   /* ---- the Work tab ---- */
 
@@ -38,57 +39,41 @@ export function createWorkUi(sim, journey, docks, fuel) {
       job: work.job,
       board: dock ? journey.boardOf(dock) : null,
       moneyUsd: work.money,
-      clockH: work.clockH,
       jobsDone: work.jobsDone,
+      streak: work.streak,
       where: work.where,
       nearestDock: docks.nearest(x, z),
-      lastSlip: work.slips[0] || null,
-      view,
-      pump: dock ? fuel.pump(dock) : null,
-      fuelReal: fuel.fuelReal(),
-      windText: windText(),
+      lastDock: work.lastDock,
+      lastSlip: work.lastSlip,
     };
   }
 
-  function windText() {
-    const wind = sim.service('wind');
-    const forecast = wind && wind.forecast();
-    return forecast && forecast.text ? 'Wind ' + forecast.text : null;
-  }
-
-  function showView(id) {
-    view = id;
-    if (id === 'board') plan.reset();
-    section.refresh();
-  }
-
-  /** A card's Plan button: that job on the plan screen. */
-  function choose(jobId) {
-    plan.choose(jobId);
-    showView('plan');
-  }
-
-  /** After Go: back to the flight (the objective shows the way), or the board again when the job had gone. */
-  function planDone(text, ok) {
-    view = 'board';
-    if (!ok) {
+  /** Take: the job is loaded and the flight goes on (the objective shows the way). */
+  function accept(jobId) {
+    const job = journey.accept(jobId);
+    if (!job) {
       section.refresh();
-      if (text) sim.ui.toast(text);
       return;
     }
     sim.ui.closeMenu();
-    if (text) sim.ui.toast(text);
+    sim.ui.toast('Loaded: ' + job.goods + ' for ' + job.dest.name);
   }
 
   function drop() {
-    const job = journey.drop();
-    if (job) sim.ui.toast('Job handed back');
+    if (journey.drop()) sim.ui.toast('Job handed back');
     section.refresh();
+  }
+
+  function tow() {
+    if (!actions.tow()) return;
+    sim.ui.closeMenu();
+    sim.ui.toast('Towed to ' + (work.lastDock ? work.lastDock.name : 'the dock'));
   }
 
   function render(container) {
     const now = facts();
-    renderWorkPane(container, paneModel(now), { accept: choose, drop, view: showView, renderPlan: pane => plan.render(pane) });
+    const model = paneModel(now);
+    renderBoard(renderWorkPane(container, model), model, { accept, drop, tow });
     // the destinations of a dock come from the terrain worker: draw the board again once they are in
     if (now.working && now.dock && !now.board) docks.destinations(now.dock).then(() => section.refresh());
   }
@@ -105,8 +90,6 @@ export function createWorkUi(sim, journey, docks, fuel) {
 
   /** BOARD: saved (a board visit) and the menu opens on the Work tab, the flight paused behind it. */
   function openBoard() {
-    view = 'board';
-    plan.reset();
     journey.saveHere();
     sim.ui.openMenu(WORK_TAB_ID);
   }
@@ -126,7 +109,7 @@ export function createWorkUi(sim, journey, docks, fuel) {
 
   /** job:done: the pay slip for a few seconds. */
   function showSlip(done) {
-    sim.ui.banner(null); // a "cabin found" banner would sit on top of it
+    sim.ui.banner(null); // a "cabin found" or landing-grade banner would sit on top of it
     slip.show(done.slip, done.money);
     slipLeftS = SLIP_SHOW_S;
   }
@@ -143,10 +126,23 @@ export function createWorkUi(sim, journey, docks, fuel) {
     if (slipLeftS <= 0) hideSlip();
   }
 
+  /** On the crash screen: what each way out costs, in one line. */
+  function crashNote() {
+    const where = work.lastDock ? work.lastDock.name : 'the last dock';
+    const lost = work.job ? ' and the job is lost' : '';
+    return 'Work: Rewind and fly on' + (work.job ? ' with your job' : '') + ', or be towed to ' + where + ': repairs '
+      + money(journey.repairUsd()) + lost + '.';
+  }
+
+  function onResult(result) {
+    hideSlip();
+    if (result.crashed && journey.working()) sim.ui.resultNote(NOTE_OWNER, crashNote());
+  }
+
   sim.on('job:done', showSlip);
   sim.on('frame', onFrame);
   sim.on('menu:open', hideSlip);
-  sim.on('result:show', hideSlip);
+  sim.on('result:show', onResult);
 
-  return { setChip, hideSlip, refresh: () => section.refresh(), openBoard, plan };
+  return { setChip, hideSlip, refresh: () => section.refresh(), openBoard };
 }
