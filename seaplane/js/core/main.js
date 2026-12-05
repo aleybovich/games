@@ -130,6 +130,25 @@ function updateBlobShadow(){
   blob.scale.setScalar(1+agl*0.006);
 }
 
+// Fire smoke (task fires) drifts with the wind: with a wind sampler in sim.env.wind it is carried by the air at the
+// aircraft, as the clouds are (sky.js; sim.env.wind itself is sampled at the aircraft only). With the core's still air
+// (Wind Off) it keeps the slow drift toward the east-south-east it always had, exactly.
+const SMOKE_DRIFT={stillAirMs:[3,2],spreadMs:1}; // still-air drift (x, z) at the mean of its spread; spread of the puffs around it
+function windOnSmoke(){return SIM.env.wind!==SeaplaneApi.calmWind;}
+function driftSmokeWithWind(){
+  const windy=windOnSmoke();
+  smoke.airX=windy?st.wind.x:0;
+  smoke.airZ=windy?st.wind.z:0;
+}
+function emitFireSmoke(x,y,z){
+  const vx=SMOKE_DRIFT.stillAirMs[0]+(Math.random()-0.5)*2*SMOKE_DRIFT.spreadMs;
+  const vy=5+Math.random()*4;
+  const vz=SMOKE_DRIFT.stillAirMs[1]+(Math.random()-0.5)*2*SMOKE_DRIFT.spreadMs;
+  const windy=windOnSmoke();
+  const dx=windy?st.wind.x-SMOKE_DRIFT.stillAirMs[0]:0,dz=windy?st.wind.z-SMOKE_DRIFT.stillAirMs[1]:0;
+  smoke.emit(x,y,z,vx+dx,vy,vz+dz,14,90,13+Math.random()*6,0.18,0.17,0.16,0.55,0,0.05);
+}
+
 // Moves the visuals to the simulation state (as interpolated for this frame: RENDER_POSE) and draws the scene.
 function renderFrame(dt){
   if(warmUpPending())runWarmUp(); // models registered since the last frame (sim.world.warmUp)
@@ -149,8 +168,9 @@ function renderFrame(dt){
   followWithWater(pose.pos);
   applyEnv(dt);U.uTime.value+=dt;driftClouds(dt);
   for(const b of bobbers){const h=waveHeight(b.position.x,b.position.z,pose.time);b.position.y=h-0.1;b.rotation.x=Math.sin(pose.time*1.3+b.position.x)*0.08;b.rotation.z=Math.cos(pose.time*1.1+b.position.z)*0.08;}
+  driftSmokeWithWind();
   for(const f of fires){if(f.strength>0.01&&Math.random()<f.strength*1.4){const r=()=>(Math.random()-0.5)*30;
-      smoke.emit(f.x+r(),f.y+6,f.z+r(),2+Math.random()*2,5+Math.random()*4,1+Math.random()*2,14,90,13+Math.random()*6,0.18,0.17,0.16,0.55,0,0.05);
+      emitFireSmoke(f.x+r(),f.y+6,f.z+r());
       if(Math.random()<0.6)embers.emit(f.x+r()*0.6,f.y+2,f.z+r()*0.6,(Math.random()-0.5)*3,6+Math.random()*8,(Math.random()-0.5)*3,1.2,0.4,1.5+Math.random(),1.0,0.45,0.1,0.9,-1,0.2);}
     f.glow.material.opacity=f.strength*(0.75+Math.random()*0.25);}
   spray.update(dt);foam.update(dt);smoke.update(dt);embers.update(dt);

@@ -6,9 +6,11 @@
 //   node tests/harness/lookbook.mjs --quality high --presets default,dusk --views water,air-sun
 //   node tests/harness/lookbook.mjs --out tests/artifacts/before
 //   node tests/harness/lookbook.mjs --size phone             a touch phone in landscape (844 x 390)
+//   node tests/harness/lookbook.mjs --size hd                1280 x 720
+//   node tests/harness/lookbook.mjs --presets wind-calm,wind-light,wind-moderate,wind-fresh,wind-strong --views water,air-1500
 //
 // Files are written to <out>/<quality>-<preset>-<view>.png (default out: tests/artifacts/look);
-// phone pictures are named <quality>-phone-<preset>-<view>.png.
+// pictures at another size than desktop are named <quality>-<size>-<preset>-<view>.png.
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchGame } from './game.mjs';
@@ -51,7 +53,8 @@ async function main() {
       for (const presetName of presets) {
         await game.evaluate(applyPreset, LOOK_PRESETS[presetName]);
         await game.evaluate(settleFrame, CLOUD_CLOCK_S);
-        const file = path.join(outDir, `${args.quality}-${phone ? 'phone-' : ''}${presetName}-${viewName}.png`);
+        const sizeTag = args.size === 'desktop' ? '' : `${args.size}-`;
+        const file = path.join(outDir, `${args.quality}-${sizeTag}${presetName}-${viewName}.png`);
         await game.page.screenshot({ path: file });
         console.log(file);
       }

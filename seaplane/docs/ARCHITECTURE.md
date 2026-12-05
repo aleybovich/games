@@ -154,7 +154,7 @@ write a value and the next frame shows it. Writing is free; do it every frame if
 | `wind` | sampler `(x, y, z, timeS, out) -> out`, air velocity in m/s written to `out.x/y/z`. Flight physics, once per step at the aircraft | still air |
 | `sea.swellScale` | multiplies swell height (physics and water shader agree) | 1 |
 | `sea.chop` | strength of the small ripples. 0 = mirror-flat glassy water, 1 = original, up to about 2 = rough (rough water also turns darker) | 1 |
-| `sea.whitecaps` | 0..1 breaking crests: foam flecks nearby, foam lanes along the wind from far away | 0 |
+| `sea.whitecaps` | 0..1 breaking crests: the share of the sea under foam grows from about 1% at 0.1 to about 18% at 1. Close by single flecks with ragged edges, from 0.45 also thin streaks of foam blown along the wind; from far away a broken speckle of foam drawn out along the wind | 0 |
 | `sea.windDirX`, `sea.windDirZ` | direction the wind blows **toward** on the water plane, any length. (0, 0) = no wind: ripples do not travel, no lanes, no shelter | 0, 0 |
 | `shelterRule` | read-only constants of the wind shelter rule (4.4.2) | see 4.4.2 |
 | `sky.sunDir` | `{x,y,z}` toward the sun (need not be unit length; may point below the horizon) | (-0.55, 0.40, -0.73) |
@@ -200,7 +200,15 @@ What the core adds on its own, so features need not:
 
 `tests/harness/look-presets.mjs` holds worked examples that were looked at on both graphics
 settings: golden hour, dusk, twilight (sun 4 degrees down), overcast, fog bank, glassy water,
-a windy day. `node tests/harness/lookbook.mjs` renders them (section 8).
+a windy day, and the five wind bands `wind-calm` .. `wind-strong` (the sea Waves: Real settles to,
+computed from the wind feature's tables, 4.12). `node tests/harness/lookbook.mjs` renders them (section 8).
+
+**The wind on the water** (`WATER_WIND_GLSL` in `js/core/water.js`) runs only while
+`windDirX/Z` is not (0, 0), so the default picture and calm days do not pay for it or change with it.
+The lanes along the wind (about 6 m across, 50 m along) wander across the wind by tens of metres
+and fade in and out over a few hundred metres, so they read as broken streaks from altitude; they
+make the ripples rougher in the lanes and gather the foam. Whitecaps: `whitecapCover()` (five
+texture reads, one more for the lanes on High, nothing allocated).
 
 #### 4.4.1 How the renderer reads it (core internals)
 
@@ -255,6 +263,9 @@ Land of 8 m or more shelters fully out to 150 m behind it, about 0.98 at 350 m, 
 700 m and 0.11 at 1200 m; lower land counts with its own height. Only the five probe points
 are looked at, so a skerry narrower than the gap between two probes can be missed. Heights are
 capped because the shader reads them from an 8-bit height map that stores -24 to +8 m.
+
+The wind feature's Real tables keep `chop` at 0.1 or more: at 0 the water on High mirrors the
+sun as a hard white disc. A full lee therefore still shows a faint ripple.
 
 In JavaScript use **`sim.world.shelterAt(x, z, windDirX, windDirZ)`** (allocation-free, five
 terrain lookups); `window.SeaplaneApi.shelterFactor(heightAt, x, z, dirX, dirZ)` is the pure
@@ -688,14 +699,36 @@ windsocks()                  -> [{ x, y, z, floating, shown, towardDeg, speedKt 
 - The cloud layer and its shadows travel with the air at the aircraft (1.4 times faster for the wind
   aloft, smoothed over 20 s; `driftClouds`, sky.js). In still air they keep a slow drift to the
   west-north-west.
+- Fire smoke (the `fire` task's fires, `emitFireSmoke` in main.js) goes with the air at the aircraft
+  too, unsmoothed, whenever `sim.env.wind` is not the core's still air: puffs leave at that velocity and
+  their drag pulls them toward it (`Particles.airX/airZ`). `sim.env.wind` itself stays the aircraft's
+  (its terrain look is budgeted for one moving point), so the smoke slows while the aircraft sits in a
+  lee. With Wind Off the smoke keeps its old slow drift to the east-south-east. The rescue party's
+  smoke (4.15) samples the wind at the party.
 - Wind Off: the feature hands `sim.env.wind` back to the core's still-air sampler.
 - **Waves** (`sea-model.js`, `sea-wiring.js`) is a separate setting that owns `sim.env.sea`:
   Easy, the default, is the original sea (`swellScale` 1, `chop` 1, `whitecaps` 0) whatever
   the wind; Real follows the
-  mean wind through the tables in `SEA` (calm 0.2, 10 kt 1, 22 kt 1.75, eased over about 25 s;
-  set at once when a flight starts), or, with the wind off, a sea of the day rolled per flight
-  from the task seed (flat 25%, slight 45%, moderate 30%). `sea.windDirX/Z` show the mean wind
-  direction whenever the wind blows, at every waves level.
+  mean wind through the tables in `SEA` (eased over about 25 s; set at once when a flight starts),
+  or, with the wind off, a sea of the day rolled per flight from the task seed (flat 25%, slight 45%,
+  moderate 30%). `sea.windDirX/Z` show the mean wind direction whenever the wind blows (2 kt and
+  more), at every waves level. The tables are tuned so that a pilot reads the wind band off the water
+  (look-book presets `wind-calm` .. `wind-strong`, e2e `wind-water.test.js`):
+
+  | Band | Wind | Water | `chop` | `whitecaps` | `swellScale` |
+  |---|---|---|---|---|---|
+  | calm | 0-3 kt | glassy, a little ripple, no direction under 2 kt | 0.1-0.3 | 0 | 0.2-0.4 |
+  | light | 4-10 kt | ripples, lanes along the wind, no whitecaps | 0.45-1.1 | 0 | 0.5-1 |
+  | moderate | 11-16 kt | small waves, scattered whitecaps | 1.16-1.45 | 0.1-0.35 | 1.07-1.4 |
+  | fresh | 17-21 kt | many whitecaps, foam blown in streaks along the wind | 1.5-1.7 | 0.42-0.7 | 1.46-1.69 |
+  | strong | 22+ kt | foam everywhere | 1.75-2 | 0.76-1 | 1.75-2 |
+
+  Tables (knots, value; straight lines between, flat beyond the ends): `swellScaleByKt`
+  [[0, 0.2], [5, 0.55], [10, 1], [16, 1.4], [22, 1.75], [30, 2]], `chopByKt` [[0, 0.1], [3, 0.3],
+  [6, 0.75], [10, 1.1], [16, 1.45], [22, 1.75], [30, 2]], `whitecapsByKt` [[10, 0], [11, 0.1],
+  [16, 0.35], [21, 0.7], [26, 1]]. In the lee the water shader keeps 15% of the chop and
+  `(1 - shelter)^2` of the whitecaps (4.4.2), and the surface wind drops by up to 70%, so the
+  aircraft drifts less where the water is calm.
 - With Wind Off and Waves Easy (the defaults) the feature writes nothing to `sim.env`, so the
   game behaves exactly as without it; leaving that state it drives `sim.env.sea` every frame,
   coming back to it it restores the original values once.
@@ -1512,9 +1545,10 @@ Defaults: Fast graphics and sound off (`ff.q`, `ff.snd`), service workers blocke
 contexts use the touch stick. `tests/harness/flights.mjs` has page-side helpers
 (`flyTakeoff`, `restoreDefaults`).
 
-Pictures: `node tests/harness/lookbook.mjs [--quality low|high] [--size desktop|phone] [--presets a,b] [--views a,b] [--out dir]`
+Pictures: `node tests/harness/lookbook.mjs [--quality low|high] [--size desktop|phone|hd] [--presets a,b] [--views a,b] [--out dir]`
 renders the presets and camera views of `tests/harness/look-presets.mjs` to
-`tests/artifacts/look/<quality>-<preset>-<view>.png`. Use it to look at a change of the
+`tests/artifacts/look/<quality>-<preset>-<view>.png` (`<quality>-<size>-<preset>-<view>.png` at another size than
+desktop; `hd` is 1280×720). Views include `open` (afloat on open water) and `air-1500` (1,500 ft). Use it to look at a change of the
 renderer or of a sky preset, and to compare the default picture before and after.
 `look-presets.mjs` also exports the page-side helpers the rendering tests use (`applyPreset`,
 `placeView`, `samplePicture`: a coarse read-back of the canvas).

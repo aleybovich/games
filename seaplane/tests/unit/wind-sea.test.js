@@ -37,10 +37,53 @@ test('Real follows the wind: low and smooth in a calm, the original sea near 10 
   assert.ok(calm.chop <= 0.15, 'glassy');
   assert.equal(calm.whitecaps, 0);
   assert.equal(breeze.swellScale, 1);
-  assert.ok(breeze.whitecaps > 0 && breeze.whitecaps < 0.1, 'the first whitecaps');
+  assert.equal(breeze.whitecaps, 0, 'a light breeze ripples the water but breaks no crests');
   assert.ok(blow.swellScale >= 1.6 && blow.swellScale <= 2, `clearly rougher, not a storm: ${blow.swellScale}`);
   assert.ok(blow.whitecaps > 0.7);
   assert.ok(blow.chop > breeze.chop && breeze.chop > calm.chop);
+});
+
+// The wind bands of PLAN 1.1, as a pilot reads them off the water (the look-book presets wind-calm .. wind-strong
+// show them): every speed inside a band gives a sea inside these limits.
+const BANDS = [
+  { name: 'calm', minKt: 0, maxKt: 3, chop: [0.1, 0.3], whitecaps: [0, 0] },
+  { name: 'light', minKt: 4, maxKt: 10, chop: [0.4, 1.1], whitecaps: [0, 0] },
+  { name: 'moderate', minKt: 11, maxKt: 16, chop: [1.1, 1.5], whitecaps: [0.1, 0.35] },
+  { name: 'fresh', minKt: 17, maxKt: 21, chop: [1.45, 1.75], whitecaps: [0.4, 0.7] },
+  { name: 'strong', minKt: 22, maxKt: 40, chop: [1.7, 2], whitecaps: [0.75, 1] },
+];
+const STREAKS_FROM_WHITECAPS = 0.45; // the water shader blows foam into streaks from this amount (js/core/water.js)
+
+test('each wind band has its own sea: glassy, rippled, scattered whitecaps, many with streaks, foam everywhere', () => {
+  for (const band of BANDS) {
+    for (let windKt = band.minKt; windKt <= band.maxKt; windKt += 0.25) {
+      const sea = target(LEVEL_REAL, windKt);
+      const where = `${band.name} at ${windKt} kt`;
+      assert.ok(sea.chop >= band.chop[0] - 1e-9 && sea.chop <= band.chop[1] + 1e-9, `${where}: chop ${sea.chop}`);
+      assert.ok(sea.whitecaps >= band.whitecaps[0] - 1e-9 && sea.whitecaps <= band.whitecaps[1] + 1e-9, `${where}: whitecaps ${sea.whitecaps}`);
+    }
+  }
+  assert.ok(target(LEVEL_REAL, 16).whitecaps < STREAKS_FROM_WHITECAPS, 'no streaks in a moderate breeze');
+  assert.ok(target(LEVEL_REAL, 18).whitecaps > STREAKS_FROM_WHITECAPS, 'streaks along the wind in a fresh one');
+});
+
+test('the chop never falls to a mirror (a hard sun disc on High) and stops at the rough end of the shader', () => {
+  for (let windKt = 0; windKt <= 60; windKt += 0.5) {
+    const sea = target(LEVEL_REAL, windKt);
+    assert.ok(sea.chop >= 0.1 && sea.chop <= 2, `chop ${sea.chop} at ${windKt} kt`);
+  }
+  assert.equal(target(LEVEL_REAL, 0).chop, 0.1);
+  assert.equal(target(LEVEL_REAL, 60).whitecaps, 1);
+});
+
+test('the tables are well formed: speeds rise, values never fall', () => {
+  for (const name of ['swellScaleByKt', 'chopByKt', 'whitecapsByKt']) {
+    const table = SEA[name];
+    for (let i = 1; i < table.length; i++) {
+      assert.ok(table[i][0] > table[i - 1][0], `${name}: speeds rise at point ${i}`);
+      assert.ok(table[i][1] >= table[i - 1][1], `${name}: values never fall at point ${i}`);
+    }
+  }
 });
 
 test('Real never gets calmer as the wind rises, and stays within bounds', () => {
