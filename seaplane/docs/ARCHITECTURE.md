@@ -23,11 +23,15 @@ seaplane/
     sim.js                 ES module: `export const sim = window.SeaplaneSim`
   js/core/                 the simulator, classic scripts sharing one global scope
     util.js terrain.js waves.js renderer.js env-uniforms.js sky.js textures.js env-map.js lights.js water.js
-    terrain-material.js scenery.js cabin-sites.js cabin-view.js chunks.js chunk-arrivals.js postfx.js particles.js
+    terrain-material.js scenery.js cabin-sites.js dock-model.js cabin-view.js chunks.js chunk-arrivals.js postfx.js particles.js
     warmup.js aircraft-model.js aircraft-look.js
     trim-model.js          elevator trim, pure logic (unit-tested in Node); trim.js wires it (setting, keys, HUD)
     physics.js input.js audio.js task-helpers.js tasks.js tasks/*.js task-runtime.js
-    menu.js trim.js render-pose.js camera.js hud.js nav-map.js nav-map-input.js rewind-history.js rewind.js
+    dock-view.js (after tasks.js: the home dock stands at START)
+    menu.js trim.js render-pose.js camera.js sightline-model.js target-sight.js hud.js nav-map.js nav-map-input.js
+    rewind-history.js rewind.js
+    dock-model.js          the wooden docks as numbers, pure (unit-tested in Node); dock-view.js draws them (4.7)
+    sightline-model.js     line of sight to the navigation target, pure (unit-tested); target-sight.js runs it (4.9)
     map-view-model.js map-gesture-model.js   the nav map's camera and gestures, pure logic (unit-tested in Node);
                            nav-map.js draws the map, nav-map-input.js wires its buttons and gestures (4.9)
     frame-budget-model.js adaptive-resolution.js perf-overlay.js main.js pwa.js
@@ -51,6 +55,7 @@ seaplane/
   tests/harness/           game.mjs (launch, step, snapshot, screenshot), routes.mjs, three-cache.mjs,
                            golden.mjs, flights.mjs, lookbook.mjs + look-presets.mjs (pictures of sim.env presets),
                            atmosphere-shots.mjs (pictures of every time of day and weather),
+                           dock-shots.mjs (pictures of the docks and of the target marker in view and behind terrain),
                            render-env-suite.mjs (the rendering tests, run once per graphics setting)
   tests/fixtures/golden.json   reference trajectories of two scripted flights (recorded with the piece 14 flight model)
   docs/                    PLAN.md, ARCHITECTURE.md
@@ -579,9 +584,36 @@ so both threads run identical code. Change the rule only in `cabin-sites.js`; it
 self-contained (no outside names but its `heightAt` argument).
 
 The model (`js/core/cabin-view.js`) is built for every loaded chunk of 32 segments or finer and
-fitted to the ground as drawn: floor levelled on braced posts, porch, steps down to the dock,
-dock head on piles, a lamp. In cabin chunks the trees and boulders that would stand in the
-cabin, on the dock or in the berth are left out (`keepsClearOfSite`); no other chunk changes.
+fitted to the ground as drawn: floor levelled on braced posts, porch, steps down to the dock (landings
+a metre or longer are planked like it), then the dock. Coarser chunks (the far rings) get a far level of
+detail instead (`buildFarCabin`: the cabin as a block under its roof, the dock as two slabs from the
+waterline; two draw calls, no shadow), so a distant cabin and its dock still show. In cabin chunks the
+trees and boulders that would stand in the cabin, on the dock or in the berth are left out
+(`keepsClearOfSite`); no other chunk changes.
+
+**Docks** (`js/core/dock-model.js`, pure, constants in `defaultDockConfig()`; drawn by `js/core/dock-view.js`).
+One look for every dock: a deck of weathered brown planks (1.8 m wide, 20 cm planks 2.5 cm apart, six tones picked by a
+hash so a dock always looks the same) on two stringers, on caps across pairs of piles every 2.6 m. Piles stand
+0.6 m into the ground or the sea bed (drawn no deeper than -3 m) and are dark and wet up to 0.35 m. The deck top is
+the record's `deckY` (1.1 m): the pier from the foot of the steps, then the head, 9.6 m along the shore (a Beaver,
+9.2 m, moors beside it) by 3 m, centred on `dockX, dockZ`, with its berth face 1.5 m past it (the berth, 6 m out,
+stays open water). On the head: planks across the pier's, piles in a 4 x 2 grid; on the berth face a fascia board,
+white fender posts, two bollards (0.5 m proud), two cleats and a ladder into the water; the lamp on a pole at the
+shoreward -x corner (its lantern glows at dusk with the windows), two crates and a fuel drum beside it. The
+shoreward +x quarter of the head is kept clear for a windsock (`dockWindsockSpot`: 0.45 m in from both edges;
+the work mode's dock windsock stands in that quarter, 2.6 m along the head from its centre and 0.8 m back).
+Nothing but the lamp stands more than 0.5 m above the deck, well under the wing of an aircraft moored alongside.
+- **Cost.** A layout is a list of boxes and posts written straight into one vertex-coloured geometry per material:
+  a cabin's dock is merged into the cabin's own meshes, so a cabin and its dock are four draw calls (timber, roof,
+  glass, the lamp's halo), about 20,000 vertices. Every dock uses `cabinMats`, which are compiled while the game
+  loads (`js/core/warmup.js`): a dock coming into view compiles nothing.
+- **Home.** A floating dock beside the aircraft's left float as every flight starts (`START`; deck 0.45 m above the
+  water, riding the waves), 26.5 m long with a red shed astern, behind the chase camera, a lamp ahead. The nav map
+  draws it at its real size when zoomed in.
+- **Supply run.** `addDock(x, z, facing)` builds the same kind of dock (`buildMissionDock`): a pier on piles, berth
+  end at local -z, a platform with a red shed and a flag at the shore end.
+- **Physics.** The aircraft does not collide with docks (it never has); the berth logic uses only the record's
+  `berthX, berthZ`. The deck height and the head's footprint above are what the nav map draws at close zoom.
 Windows and the dock lamp light up as `sim.env.sky.daylight` falls below 0.5 and are fully lit
 at 0.2 (`CABIN_GLOW`; one shared material, updated once per drawn frame). The nav map draws each
 cabin of a loaded chunk as a square with a tick along its dock; the career layer adds the names of the cabins
@@ -660,7 +692,7 @@ inside(point, margin) -> boolean    is a projected point on the map, margin pixe
 A layer that throws is logged once and skipped; other layers still draw. Draw anything that belongs to the aircraft
 at `planeX, planeY`, not at `size / 2`.
 
-**The navigation target** (`js/api/map-target.js`, pure). One target is shown at a time: a magenta diamond with a
+**The navigation target** (`js/api/map-target.js`, pure). One target is shown at a time: a yellow diamond with a
 dashed course line from the aircraft, or, when it is off the map, the line runs to an arrow on the map's edge (and
 when even the line misses the map, an arrow on the edge still points to it). Its label, bearing (degrees from the
 aircraft, true) and distance sit in the map's lower-left corner. The HUD shows the same target: bearing and
@@ -672,6 +704,26 @@ distance in the heading box and a marker in the 3D view.
   to (on `task:start`, say) and clears it when it is done.
 - Setting the same target again changes nothing and allocates nothing. When the target shown changes, `map:target`
   is emitted with it (a live object: read it, do not keep or change it) or with null.
+
+**Line of sight** (`js/core/sightline-model.js`, pure, constants in `defaultSightConfig()`; run by
+`js/core/target-sight.js`). Is the target in direct view, or is there terrain in between? A ray is marched from the
+pilot's eye (the aircraft + 0.6 m) to a point 2 m above the target (its `y`, or the water) over the exact terrain
+(`terrainHeight`): samples at least 30 m apart, never more than 64, ignoring the last 12 m at either end (the shore
+by a berth, the beach under the floats). The target is hidden when terrain anywhere stands 0.5 m above the line, and
+shows again once the line clears everything by 1.5 m, so a line grazing a ridge does not flicker. It is measured
+four times a second while a target shows, and at once for a new target (moved more than 25 m) or an aircraft put
+somewhere else (more than 150 m away); nothing is allocated. The same pass works out how high the aircraft would
+have to be, where it is now, to see the target with 20 m to spare.
+- **In view:** the 3D marker is a solid yellow diamond on a pin whose stem ends on the target.
+- **Behind terrain:** the diamond is hollow (dark inside) and dashed, the pin dotted; a small mountain stands before
+  the distance in the marker and in the heading box, and under it "clear above 2,400 ft" (the HUD altitude from
+  which it shows; not on the edge arrow, which is only dimmed). The marker's text keeps full strength on a dark
+  backing. The nav map draws its diamond hollow and puts the mountain after the bearing and distance in its target
+  box.
+- **Colour:** the navigation colour (`--nav` in `css/base.css`, `MAP_TARGET_COLOR` in `js/core/nav-map.js`) is lemon
+  yellow `#fde74c`; it was magenta, which read badly over sky and water. The coach pad, the throttle ghost and the
+  work mode's job card share it.
+- Core globals for tests: `targetHidden()`, `TARGET_SIGHT` (`state.hidden`, `state.excessM`, `clearFt`).
 
 Who sets one: every built-in task with a destination (supply run "<name> dock", ridge run "Ring n", water bomber
 "Fire", first solo "Start buoy", spot landing "Approach" / "Spot"; the landing school's glide-path point, without a
@@ -1754,6 +1806,9 @@ renderer or of a sky preset, and to compare the default picture before and after
 `node tests/harness/atmosphere-shots.mjs [--size desktop|phone] [--looks dusk,midday-fog] [--views water,air,high] [--out dir]`
 renders the times of day and the weathers through the `atmosphere` service (1280x720 on High, or a
 844x390 touch phone on Fast) to `tests/artifacts/atmosphere/<size>-<look>-<view>.png`.
+`node tests/harness/dock-shots.mjs [--quality low,high] [--out dir]` renders, on a 844x390 touch phone, the home
+dock, a cabin dock from three distances, the supply-run dock and the target marker in view and behind a ridge to
+`tests/artifacts/docks/<quality>-<shot>.png`.
 
 What exists: API unit tests; boot without errors; every built-in task starts and survives
 20 simulated seconds; scripted take-off; events; **golden trajectories** (two scripted

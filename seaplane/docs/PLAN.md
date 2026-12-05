@@ -344,6 +344,7 @@ Rules for a piece:
 | 18 | Nav map fix: drag the panel from anywhere, pinch and two-finger pan, zoom to 150 m across with finer terrain, re-centre, the navigation target with line, bearing, distance and edge arrow (`sim.map.setTarget`) | a map that works on the phone and shows where to go | on main |
 | 19 | Sharp on phones: a frame budget that sheds details (sky map rate, reflection, wake foam, bloom) before it lowers the resolution, with a crisp floor; Resolution Sharp / Adaptive; the canvas fills the screen in portrait; no foam streaks | a sharp picture on High on a phone, a steady frame rate | on main |
 | 20 | Landing school rebuilt (1.6): Watch flies a whole circuit and narrates it, Fly it coaches; one phase machine | learn the circuit by watching, then flying it | on main |
+| 21 | Real docks and target line of sight: a wooden dock on piles at every cabin (planks, bollards, cleats, ladder, crates, fuel drum, lamp; a far level of detail), the floating home dock, the supply-run dock in the same look; the target marker solid in view, hollow with a mountain and "clear above" behind terrain (HUD, heading box, nav map); the navigation colour is lemon yellow instead of magenta | docks you can see and moor at; no more "200 m" over a mountain; a target you can read | done, awaiting merge |
 | 11 | Final review: correctness, code quality, play-through on phone and desktop sizes | | |
 
 Row W replaces the former piece 9 (Career) and the earlier W1 to W18 phases, which were dropped for the

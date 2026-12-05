@@ -13,19 +13,9 @@ function addBuoy(x,z,color='red',scale=1){const g=new THREE.Group();
   const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.04,0.04,1.2,6),buoyMats.dark);pole.position.y=2.1;g.add(pole);
   g.scale.setScalar(scale);g.position.set(x,0,z);g.traverse(c=>{if(c.isMesh)c.castShadow=true;});
   bobbers.push(g);MAP.marks.push({k:'buoy',x,z,c:color,o:g});return track(g);}
-function addDock(x,z,facing){const g=new THREE.Group();const wood=new THREE.MeshStandardMaterial({color:lin(0x7a5a3c),roughness:0.85});const wood2=new THREE.MeshStandardMaterial({color:lin(0x5c4330),roughness:0.9});
-  const deck=new THREE.Mesh(new THREE.BoxGeometry(3.4,0.35,26),wood);deck.position.set(0,0.45,0);g.add(deck);
-  for(let i=0;i<14;i++){const pl=new THREE.Mesh(new THREE.BoxGeometry(3.5,0.06,0.16),wood2);pl.position.set(0,0.64,-12.6+i*1.9);g.add(pl);}
-  for(let i=0;i<5;i++)[-1.6,1.6].forEach(px=>{const p=new THREE.Mesh(new THREE.CylinderGeometry(0.16,0.18,4,8),wood2);p.position.set(px,-0.6,-12+i*6);g.add(p);});
-  const shed=new THREE.Mesh(new THREE.BoxGeometry(4.2,2.8,3.6),new THREE.MeshStandardMaterial({color:lin(0x8c2f22),roughness:0.8}));shed.position.set(0,2.0,13.6);g.add(shed);
-  const roof=new THREE.Mesh(new THREE.CylinderGeometry(0.01,2.9,1.4,4,1),new THREE.MeshStandardMaterial({color:0x3a3e42,roughness:0.6,metalness:0.4}));roof.rotation.y=Math.PI/4;roof.scale.set(1.05,1,0.9);roof.position.set(0,4.1,13.6);g.add(roof);
-  const plat=new THREE.Mesh(new THREE.BoxGeometry(6,0.4,5),wood);plat.position.set(0,0.45,13.6);g.add(plat);
-  const crateM=new THREE.MeshStandardMaterial({color:lin(0xa77d4a),roughness:0.85});
-  [[1.0,1.05,-8,0.9],[0.9,1.0,-6.8,0.75],[-0.8,0.95,10.6,0.7]].forEach(([cx,cy,cz,s])=>{const c=new THREE.Mesh(new THREE.BoxGeometry(s,s,s),crateM);c.position.set(cx,cy,cz);c.rotation.y=cx;g.add(c);});
-  const drum=new THREE.Mesh(new THREE.CylinderGeometry(0.3,0.3,0.9,12),new THREE.MeshStandardMaterial({color:lin(0x2f6b3a),roughness:0.5,metalness:0.4}));drum.position.set(-1,1.1,-9.5);g.add(drum);
-  const flagP=new THREE.Mesh(new THREE.CylinderGeometry(0.05,0.05,6,6),wood2);flagP.position.set(2.6,3.4,11.6);g.add(flagP);
-  const flag=new THREE.Mesh(new THREE.PlaneGeometry(1.4,0.9),new THREE.MeshStandardMaterial({color:lin(0xf0b323),side:THREE.DoubleSide}));flag.position.set(3.3,5.9,11.6);g.add(flag);
-  g.position.set(x,0,z);g.rotation.y=facing;g.traverse(c=>{if(c.isMesh){c.castShadow=true;c.receiveShadow=true;}});MAP.marks.push({k:'dock',x,z,o:g});return track(g);}
+// A supply-run dock (js/core/dock-view.js): local +z toward the shore, the aircraft berths off the -z end.
+function addDock(x,z,facing){const g=buildMissionDock();
+  g.position.set(x,0,z);g.rotation.y=facing;MAP.marks.push({k:'dock',x,z,o:g});return track(g);}
 function addRing(pos,dir,radius){const g=new THREE.Group();
   const m=new THREE.Mesh(new THREE.TorusGeometry(radius,0.9,12,48),new THREE.MeshStandardMaterial({color:lin(0xff7a1a),emissive:lin(0xff5a00),emissiveIntensity:0.6,roughness:0.4}));g.add(m);
   g.position.copy(pos);g.lookAt(_tmp.copy(pos).add(dir));m.castShadow=true;MAP.marks.push({k:'ring',x:pos.x,z:pos.z,o:g});return track(g);}

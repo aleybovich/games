@@ -1,9 +1,11 @@
 'use strict';
 /* js/core/cabin-view.js: The shoreline cabin as drawn: a cabin levelled on posts, a porch, steps
-   down to a dock with a cross-wise head, and windows and a dock lamp that glow at dusk.
+   down to a wooden dock with a cross-wise head, and windows and a dock lamp that glow at dusk.
 
    Where a cabin stands is decided by js/core/cabin-sites.js (the cabin record). This file only
-   builds the model for a record, fitted to the ground of the chunk as it is drawn.
+   builds the model for a record, fitted to the ground of the chunk as it is drawn. The dock itself
+   (pier, head, piles and fittings) is laid out by js/core/dock-model.js and merged into the cabin's
+   meshes by js/core/dock-view.js; chunks too coarse for the full model get buildFarCabin.
 
    Model space: origin at the cabin centre at sea level, +z toward the water along the dock,
    x along the shore, y = height above sea level. Sizes are metres. */
@@ -38,21 +40,12 @@ const CABIN_LOOK={
   porchRoofThicknessM:0.1,
   porchRoofBelowEavesM:0.15, // the lean-to meets the wall this far below the eaves (under the hip roof)
   porchPostBelowEavesM:0.2,
-  walkWidthM:1.6,          // steps and dock deck
-  treadDepthM:0.3,
+  treadDepthM:0.3,         // the steps are as wide as the dock (DOCK_CFG.deck.widthM)
   stairSlope:0.65,         // rise over run of the steps
   walkThicknessM:0.2,
   walkClearanceM:0.25,     // deck above the ground it crosses
   walkPostSpacingM:2.4,
-  headWidthM:7,            // dock head, along the shore
-  headDepthM:2.6,
-  pileThicknessM:0.3,
-  pileAboveDeckM:0.8,
-  lampPoleHeightM:2.4,
-  lampSizeM:0.28,
-  lampPoleHalfM:0.06,      // half the thickness of the pole
-  lampInsetM:{x:0.5,z:0.15}, // from the shoreward corner of the dock head
-  lampHaloSizeM:2.6,
+  landingPlanksFromM:0.9,  // a landing at least this long is planked like the dock; shorter ones are single treads
 };
 
 /* ---- window glow: follows sim.env.sky.daylight ---- */
@@ -68,6 +61,7 @@ const cabinColors={
   wall:lin(0x6e4a2e),
   trim:lin(0xe8e2d4),
   deck:lin(0x7a6248),
+  tread:lin(0x947658),     // weathered, as the dock's planks
   post:lin(0x5c4330),
 };
 function cabinHaloTexture(){
@@ -150,18 +144,21 @@ function cabinFrame(site,groundAt){
   frame.floorY=Math.max(site.floorY,highestGroundUnderBody(frame)+CABIN_LOOK.groundClearanceM);
   return frame;
 }
-function highestGroundUnderBody(frame){
+// The highest (pick Math.max) or lowest (Math.min) drawn ground under the cabin body.
+function groundUnderBody(frame,pick,start){
   const STEPS=4;
-  let highest=-Infinity;
+  let found=start;
   for(let j=0;j<=STEPS;j++){
     for(let i=0;i<=STEPS;i++){
       const x=-frame.halfWidth+2*frame.halfWidth*i/STEPS;
       const z=-frame.halfDepth+2*frame.halfDepth*j/STEPS;
-      highest=Math.max(highest,frame.ground(x,z));
+      found=pick(found,frame.ground(x,z));
     }
   }
-  return highest;
+  return found;
 }
+function highestGroundUnderBody(frame){return groundUnderBody(frame,Math.max,-Infinity);}
+function lowestGroundUnderBody(frame){return groundUnderBody(frame,Math.min,Infinity);}
 
 /* ---- parts ---- */
 function addCabinFloor(parts,frame){
@@ -251,7 +248,7 @@ function addCabinPorch(parts,frame){
 /* ---- steps and dock ---- */
 // The ground the walk has to clear at distance z from the cabin: the highest point across its width.
 function walkGround(frame,z){
-  const half=CABIN_LOOK.walkWidthM/2;
+  const half=DOCK_CFG.deck.widthM/2;
   return Math.max(frame.ground(-half,z),frame.ground(0,z),frame.ground(half,z));
 }
 // Deck height of every tread from the porch to the dock end. The walk comes down from the porch as
@@ -271,58 +268,56 @@ function walkLevels(frame){
   }
   return levels;
 }
-// One box per run of treads at the same height: single steps where it is steep, landings and the dock deck where it is not.
-function addWalkDeck(parts,frame,levels){
-  const L=CABIN_LOOK,half=L.walkWidthM/2;
+// Where the planked pier starts: the first tread of the last run (the walk at its final height, out to the head).
+function pierStartIndex(levels){
+  let i=levels.length-1;
+  while(i>0&&levels[i-1]===levels[levels.length-1])i--;
+  return i;
+}
+// The steps and landings from the porch down to the pier (treads 0 .. end-1), stopping short of the dock head:
+// single treads as solid boards, landings planked like the dock (into dockParts, drawn with it).
+function addWalkDeck(parts,dockParts,frame,levels,end,stopZ){
+  const L=CABIN_LOOK,half=DOCK_CFG.deck.widthM/2;
   let runStart=0;
-  for(let i=1;i<=levels.length;i++){
-    if(i<levels.length&&levels[i]===levels[runStart])continue;
-    const z0=frame.porchFrontZ+runStart*L.treadDepthM,z1=frame.porchFrontZ+i*L.treadDepthM;
-    cabinBox(parts,cabinColors.deck,-half,half,levels[runStart]-L.walkThicknessM,levels[runStart],z0,z1);
+  for(let i=1;i<=end;i++){
+    if(i<end&&levels[i]===levels[runStart])continue;
+    const z0=frame.porchFrontZ+runStart*L.treadDepthM,z1=Math.min(stopZ,frame.porchFrontZ+i*L.treadDepthM);
+    if(z1>z0){
+      if(z1-z0>=L.landingPlanksFromM)addPlankDeck(dockParts,DOCK_CFG,-half,half,z0,z1,levels[runStart],false,runStart);
+      else cabinBox(parts,cabinColors.tread,-half,half,levels[runStart]-L.walkThicknessM,levels[runStart],z0,z1);
+    }
     runStart=i;
   }
 }
-function addWalkPosts(parts,frame,levels){
-  const L=CABIN_LOOK,x=L.walkWidthM/2-L.postThicknessM/2;
-  const lastZ=frame.dockEndZ-L.headDepthM/2;
-  for(let z=frame.porchFrontZ+L.walkPostSpacingM/2;z<lastZ;z+=L.walkPostSpacingM){
+// Posts under the steps, up to where the pier's own piles take over.
+function addWalkPosts(parts,frame,levels,endZ){
+  const L=CABIN_LOOK,x=DOCK_CFG.deck.widthM/2-L.postThicknessM/2;
+  for(let z=frame.porchFrontZ+L.walkPostSpacingM/2;z<endZ;z+=L.walkPostSpacingM){
     const tread=Math.min(levels.length-1,Math.floor((z-frame.porchFrontZ)/L.treadDepthM));
     const top=levels[tread]-L.walkThicknessM;
     cabinPost(parts,frame,-x,z,top,L.postThicknessM*0.8);
     cabinPost(parts,frame,x,z,top,L.postThicknessM*0.8);
   }
 }
-// The cross-wise platform at the end of the dock, on four piles that stand proud of the deck.
-function addDockHead(parts,frame){
-  const L=CABIN_LOOK,halfW=L.headWidthM/2,halfD=L.headDepthM/2,z=frame.dockEndZ;
-  cabinBox(parts,cabinColors.deck,-halfW,halfW,frame.deckY-L.walkThicknessM,frame.deckY,z-halfD,z+halfD);
-  const inset=L.pileThicknessM/2;
-  for(const sx of [-1,1]){
-    for(const sz of [-1,1])cabinPost(parts,frame,sx*(halfW-inset),z+sz*(halfD-inset),frame.deckY+L.pileAboveDeckM,L.pileThicknessM);
-  }
-}
-// Where the dock lamp hangs: on a pole at the shoreward corner of the head, clear of a moored aircraft's wing.
-function dockLampPosition(frame){
-  const L=CABIN_LOOK;
-  return new THREE.Vector3(-L.headWidthM/2+L.lampInsetM.x,frame.deckY+L.lampPoleHeightM,frame.dockEndZ-L.headDepthM/2+L.lampInsetM.z);
-}
-function addDockLamp(timber,glass,lamp){
-  const L=CABIN_LOOK,pole=L.lampPoleHalfM,half=L.lampSizeM/2;
-  cabinBox(timber,cabinColors.post,lamp.x-pole,lamp.x+pole,lamp.y-L.lampPoleHeightM,lamp.y-half,lamp.z-pole,lamp.z+pole);
-  cabinBox(glass,null,lamp.x-half,lamp.x+half,lamp.y-half,lamp.y+half,lamp.z-half,lamp.z+half);
-}
 
 /* ---- putting it together ---- */
 const CABIN_NO_COLOR=new THREE.Color(1,1,1);
-// One mesh from a list of parts; returns its geometry so the chunk can dispose of it.
-function addCabinMesh(group,parts,material){
-  const geometry=mergeGeos(parts.map(([g,color])=>[g,color||CABIN_NO_COLOR]));
+// One geometry from a list of [geometry, colour] parts and, optionally, the parts of a dock layout list.
+function cabinGeometry(parts,dockParts){
+  const merged=mergeGeos(parts.map(([g,color])=>[g,color||CABIN_NO_COLOR]));
   parts.forEach(([g])=>g.dispose());
+  return dockParts&&dockParts.length?concatDockGeometries([merged,dockGeometry(dockParts)]):merged;
+}
+function addCabinMesh(group,geometry,material,castShadow){
   const mesh=new THREE.Mesh(geometry,material);
-  mesh.castShadow=true;
+  mesh.castShadow=castShadow!==false;
   mesh.receiveShadow=true;
   group.add(mesh);
   return geometry;
+}
+// The seed of a site's plank tones: the same cabin always has the same planks.
+function cabinSeed(site){
+  return ((site.cx*73856093)^(site.cz*19349663))&0xffff;
 }
 
 // The model of one cabin. `site` is its cabin record, `groundAt(x, z)` the height of the ground as drawn at a
@@ -336,23 +331,47 @@ function buildCabin(site,groundAt){
   addCabinWindows(timber,glass,frame);
   addCabinPorch(timber,frame);
   addCabinRoof(roofing,frame);
-  const levels=walkLevels(frame);
-  addWalkDeck(timber,frame,levels);
-  addWalkPosts(timber,frame,levels);
-  addDockHead(timber,frame);
-  const lamp=dockLampPosition(frame);
-  addDockLamp(timber,glass,lamp);
+  // the walk down from the porch, then the dock (js/core/dock-model.js) out to the head
+  const levels=walkLevels(frame),pierStart=pierStartIndex(levels);
+  const pierZ0=frame.porchFrontZ+pierStart*CABIN_LOOK.treadDepthM;
+  const headZ0=frame.dockEndZ-DOCK_CFG.head.depthM/2;
+  const dock=layoutCabinDock({pierZ0,pierY:levels[levels.length-1],headZ:frame.dockEndZ,deckY:frame.deckY,ground:frame.ground,seed:cabinSeed(site)},DOCK_CFG);
+  addWalkDeck(timber,dock,frame,levels,pierStart,headZ0);
+  addWalkPosts(timber,frame,levels,Math.min(pierZ0,headZ0));
 
   const group=new THREE.Group();
   group.rotation.y=Math.PI/2-site.waterAngle;
   const geometries=[
-    addCabinMesh(group,timber,cabinMats.timber),
-    addCabinMesh(group,roofing,cabinMats.roof),
-    addCabinMesh(group,glass,cabinMats.glass),
+    addCabinMesh(group,cabinGeometry(timber,dock.timber),cabinMats.timber),
+    addCabinMesh(group,cabinGeometry(roofing,dock.roof),cabinMats.roof),
+    addCabinMesh(group,cabinGeometry(glass,dock.glass),cabinMats.glass),
   ];
-  const halo=new THREE.Sprite(cabinMats.halo);
-  halo.position.copy(lamp);
-  halo.scale.setScalar(CABIN_LOOK.lampHaloSizeM);
-  group.add(halo);
+  dockHalo(group,dock.lamp);
+  return {group,geometries};
+}
+
+// The far level of detail, for chunks too coarse to fit the full model to (their ground is rough): the cabin as a
+// block from below the drawn ground to the eaves under its roof, and the dock as two slabs from the waterline. Two
+// draw calls, no shadow of its own. Returns { group, geometries } like buildCabin.
+function buildFarCabin(site,groundAt){
+  const frame=cabinFrame(site,groundAt),FAR_FOOTING_M=1;
+  const roofing=[];
+  addCabinRoof(roofing,frame);
+  const layout=layoutFarSite({
+    halfWidth:frame.halfWidth,
+    halfDepth:frame.halfDepth,
+    bottomY:lowestGroundUnderBody(frame)-FAR_FOOTING_M,
+    eavesY:frame.floorY+CABIN_LOOK.wallHeightM,
+    shoreZ:Math.hypot(site.shoreX-site.x,site.shoreZ-site.z),
+    headZ:frame.dockEndZ,
+    deckY:frame.deckY,
+  },DOCK_CFG);
+  const group=new THREE.Group();
+  group.rotation.y=Math.PI/2-site.waterAngle;
+  group.userData.far=true;
+  const geometries=[
+    addCabinMesh(group,dockGeometry(layout.timber),cabinMats.timber,false),
+    addCabinMesh(group,cabinGeometry(roofing,null),cabinMats.roof,false),
+  ];
   return {group,geometries};
 }
