@@ -2,8 +2,8 @@
 import { TOW_USD } from './config.js';
 import { money } from './format-model.js';
 import { goalText, nextGoal } from './goal-model.js';
-import { PLANES, UPGRADES } from './hangar-config.js';
-import { buyBlock, capacityOf, flyBlock } from './hangar-model.js';
+import { ORIGINAL_PAINT, PAINTS, PLANES, UPGRADES } from './hangar-config.js';
+import { buyBlock, capacityOf, flyBlock, paintBlock } from './hangar-model.js';
 import { cargoText, jobTitle } from './job-model.js';
 import { bearingText } from './objective-model.js';
 import { compassPoint } from './query-model.js';
@@ -134,8 +134,10 @@ const HANGAR_AWAY_TEXT = 'Taxi up to a dock to buy or change aircraft.';
 const HANGAR_LOADED_TEXT = 'Deliver your job before changing aircraft.';
 const BUTTON_BUY = 'Buy';
 const BUTTON_FLY = 'Fly';
-/** In place of the price of an aircraft owned but not flown. */
+/** In place of the price of an aircraft or a paint owned but not in use. */
 const OWNED_TEXT = 'Owned';
+/** In place of the price of the paint the aircraft wears. */
+const PAINT_ON_TEXT = 'On';
 
 /** One row: { id, name, effect, price, state: 'fitted' | 'flying' | 'buy' | 'fly' | 'wait', button (its label, or null) }. */
 function hangarRow(item, state, button) {
@@ -158,6 +160,33 @@ function planeRow(hangar, plane, facts) {
   return hangarRow(plane, block ? 'wait' : 'buy', block ? null : BUTTON_BUY);
 }
 
+/** "#1d5a8c" for the swatch of a paint chip. */
+function cssColor(hex) {
+  return '#' + hex.toString(16).padStart(6, '0');
+}
+
+/** The two colours a paint is known by: its body and its accent (the original ones where the scheme keeps them). */
+function swatchOf(paint) {
+  const colors = Object.assign({}, ORIGINAL_PAINT, paint.colors);
+  return [cssColor(colors.body), cssColor(colors.accent)];
+}
+
+/**
+ * One paint chip: { id, name, price (or "On" / "Owned"), state: 'on' | 'use' | 'buy' | 'wait', swatch: [body, accent] }.
+ * 'use' and 'buy' can be pressed.
+ */
+function paintRow(hangar, paint, facts) {
+  const row = { id: paint.id, name: paint.name, price: money(paint.priceUsd), state: 'wait', swatch: swatchOf(paint) };
+  if (hangar.paints.indexOf(paint.id) >= 0) {
+    const block = paintBlock(hangar, paint.id, facts);
+    row.price = block === 'on' ? PAINT_ON_TEXT : OWNED_TEXT;
+    row.state = block === 'on' ? 'on' : block ? 'wait' : 'use';
+  } else if (!buyBlock(hangar, paint.id, facts)) {
+    row.state = 'buy';
+  }
+  return row;
+}
+
 /** Why nothing, or no aircraft, can be changed here; null when all is possible (but for the money). */
 function hangarNote(facts) {
   if (!facts.atDock) return HANGAR_AWAY_TEXT;
@@ -165,8 +194,9 @@ function hangarNote(facts) {
 }
 
 /**
- * The hangar: the aircraft flown in a line, then the upgrades and the aircraft types as rows. hangar:
- * work.hangar; facts: { moneyUsd, atDock, hasJob }. -> { aircraft, note, upgrades: rows, planes: rows }.
+ * The hangar: the aircraft flown in a line, then the aircraft types and the upgrades as rows and the paints
+ * as chips. hangar: work.hangar; facts: { moneyUsd, atDock, hasJob }.
+ * -> { aircraft, note, upgrades: rows, planes: rows, paints: chips }.
  */
 export function hangarModel(hangar, facts) {
   const carries = capacityOf(hangar);
@@ -175,5 +205,6 @@ export function hangarModel(hangar, facts) {
     note: hangarNote(facts),
     upgrades: UPGRADES.map(upgrade => upgradeRow(hangar, upgrade, facts)),
     planes: Object.keys(PLANES).map(id => planeRow(hangar, PLANES[id], facts)),
+    paints: PAINTS.map(paint => paintRow(hangar, paint, facts)),
   };
 }

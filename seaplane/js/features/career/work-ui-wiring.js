@@ -92,7 +92,11 @@ export function createWorkUi(sim, journey, docks, actions) {
     const model = paneModel(now);
     const pane = renderWorkPane(container, model, view, showView);
     if (view === 'hangar' && work.started) {
-      const actions = { buy: hangarAction(journey.buy, 'Fitted'), fly: hangarAction(journey.fly, 'Ready to fly') };
+      const actions = {
+        buy: hangarAction(journey.buy, 'Fitted'),
+        fly: hangarAction(journey.fly, 'Ready to fly'),
+        use: hangarAction(journey.paint, 'Painted'),
+      };
       renderHangar(pane, hangarModel(work.hangar, journey.hangarFacts()), actions);
       return;
     }

@@ -61,6 +61,7 @@ function workService(journey, docks, levelId) {
     hangar: () => Object.assign(copy(work.hangar), { capacity: capacityOf(work.hangar) }),
     buy: journey.buy,
     fly: journey.fly,
+    paint: journey.paint,
     goal: () => nextGoal(work.hangar, work.money),
     lastSlip: () => copy(work.lastSlip),
     jobsDone: () => work.jobsDone,

@@ -78,6 +78,9 @@ the last dock for $50. Nothing else costs money: no upkeep, no fees, no time.
 | STOL kit | $3,500 | lifts off 5 kt slower: take-off run 17 % shorter, gentler landings |
 | **Otter** (second aircraft) | $15,000 | 800 kg or 8 seats, about 13 kt faster; heavy: fully loaded it needs a third more water (640 m against 480 m) |
 
+**Paint**: Ocean blue, Forest green, Bush yellow, Midnight, $300 each beside the original red and white; for
+looks only, worn by whichever aircraft is flown, changed for nothing among those owned.
+
 Upgrades stay fitted on both aircraft. Changing between owned aircraft is free, at a dock, with no job
 aboard. Free flight and the missions always fly the standard Beaver and never touch the money.
 
@@ -104,7 +107,7 @@ airframe, for which all hooks multiply by exactly 1, so the other modes fly as b
 | WB | The loop: boards, jobs, UNLOAD, pay slip, tip, streak, specials, new places, long hauls, automatic fuel, repair, tow, Work Easy / Normal | on main |
 | WC | Hangar: five upgrades through `aircraft.fit` | on main |
 | WD | Second aircraft: the Otter | on main |
-| WE | Own look for the Otter and a paint choice (needs a small tint or model hook in the core) | planned |
+| WE | Own look for the Otter (the model drawn 16 % wider and 30 % longer) and a paint choice (four schemes, $300 each), through `sim.aircraft.setLook` | done, awaiting merge |
 | WF | Skill jobs that reuse the missions' scoring through a service, never an import: scenic tour (smooth flying tip), rescue pick-up, short-lake delivery | planned |
 | WG | Weather and wind bonuses on the card once pieces 5 and 6 exist ("gusty at the destination: +15 %") | planned |
 | WH | A goal line in the Work tab ("Next: the Otter · $6,200 to go": the cheapest thing not owned yet) and work totals in the logbook (jobs, money earned, cabins found) | done, awaiting merge |

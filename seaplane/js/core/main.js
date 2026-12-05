@@ -127,7 +127,8 @@ function updateBlobShadow(){
   blob.position.set(bx,waveHeight(bx,bz,RENDER_POSE.time)+0.22,bz);
   blob.rotation.y=-st.heading*D2R;
   blob.material.opacity=BLOB_SHADOW.opacity*(1-smooth(4,BLOB_SHADOW.maxHeightM,agl))*ENV_STATE.directShare;
-  blob.scale.setScalar(1+agl*0.006);
+  const grow=1+agl*0.006,look=plane.model.scale; // the shadow is as wide and long as the aircraft drawn (4.5)
+  blob.scale.set(grow*look.x,grow,grow*look.z);
 }
 
 // Moves the visuals to the simulation state (as interpolated for this frame: RENDER_POSE) and draws the scene.
