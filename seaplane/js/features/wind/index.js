@@ -1,8 +1,8 @@
 // Wind and waves (PLAN 1.1): the Wind setting, the wind field behind sim.env.wind, the HUD
 // read-out, the start-of-flight message and the 'wind' service; the Waves setting is wired in
-// sea-wiring.js. Wiring only: the logic is in the *-model.js files, the DOM in *-view.js.
+// sea-wiring.js, the windsocks in windsock-wiring.js. Wiring only: the logic is in the *-model.js files, the DOM in *-view.js.
 import {
-  BRIEFING, CALM_BELOW_KT, DEFAULT_LEVEL, LEVEL_REAL, LEVEL_OFF, LEVEL_OPTIONS, LEVEL_TERRAIN_SCALE, READOUT,
+  BRIEFING, CALM_BELOW_KT, DEFAULT_LEVEL, LEVEL_REAL, LEVEL_OFF, LEVEL_OPTIONS, LEVEL_TERRAIN_SCALE, READOUT, WINDSOCK,
 } from './config.js';
 import { calmConditions, forecastOf, overrideConditions, rollConditions, seededRandom } from './conditions-model.js';
 import { createTerrainEffects, createTerrainTracker } from './terrain-model.js';
@@ -10,6 +10,8 @@ import { createWindField } from './wind-field-model.js';
 import { arrowRotationDeg, briefing, forecastText, liveText, windFromVector } from './readout-model.js';
 import { createWindChip } from './hud-view.js';
 import { installSea } from './sea-wiring.js';
+import { installWindsocks } from './windsock-wiring.js';
+import { placeBeside } from './windsock-model.js';
 
 const ROLL_SEED_SALT = 0x57494e44; // keeps the wind's random series apart from the task's own
 const SEA_SEED_SALT = 0x53454153; // and the sea's apart from both
@@ -167,6 +169,7 @@ export function install(sim) {
   function onLevelChanged() {
     connectSampler();
     placeChip();
+    windsocks.setShown(!isOff());
     state.override = null;
     if (isOff() || state.flightStarted) roll(Math.random); // otherwise conditions are rolled when the first flight starts
     sea.settle();
@@ -188,6 +191,9 @@ export function install(sim) {
   }
 
   const sea = installSea(sim, { level, report });
+  const windsocks = installWindsocks(sim, sampleAt);
+  windsocks.add(placeBeside(sim.world.home, WINDSOCK.aheadOfStartM, WINDSOCK.rightOfStartM)); // the one every flight starts next to
+  windsocks.setShown(!isOff());
   connectSampler();
   placeChip();
   sim.on('task:start', onTaskStart);
@@ -211,5 +217,13 @@ export function install(sim) {
     forecast: currentForecast,
     /** Air velocity in m/s at pos { x, y, z } now, written to out (or a new object). */
     sampleAt,
+    /**
+     * A windsock at { x, z } on a small pontoon, or with y on a post standing on the ground at that
+     * height. It turns and fills with the wind there and is hidden while the wind is off.
+     * Returns { object, position, remove() }.
+     */
+    addWindsock: windsocks.add,
+    /** The windsocks there are: [{ x, y, z, floating, shown, towardDeg, speedKt }]. */
+    windsocks: windsocks.list,
   });
 }

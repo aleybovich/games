@@ -503,6 +503,11 @@ clearOverride()              back to the rolled conditions
 report()                     -> { speedKt, fromDeg, gustKt, calm }: the mean wind now, without gusts and terrain
 forecast()                   -> { calm, fromDeg, minKt, maxKt, gustKt | null, text }: what the pilot was told
 sampleAt(pos, out)           -> air velocity in m/s at { x, y, z } now, written to out (or a new object)
+addWindsock({ x, z, y })     a windsock at (x, z): without y on a small pontoon that rides the swell, with y on
+                             a post standing on the ground at that height (a dock, a cabin's yard).
+                             -> { object, position, remove() }
+windsocks()                  -> [{ x, y, z, floating, shown, towardDeg, speedKt }]: the windsocks there are
+                             (towardDeg: the compass direction the sock points to; speedKt: the wind it shows)
 ```
 - Conditions are rolled on every `task:start` (not on `continued`) from the task seed, so a
   fixed seed gives the same weather. They drift slowly during a flight. Until the first flight
@@ -540,7 +545,14 @@ sampleAt(pos, out)           -> air velocity in m/s at { x, y, z } now, written 
   samples) and blends in between; measured 0.8 microseconds per call in headless Chromium, i.e.
   under 0.1 ms per simulated second. `sampleAt` looks at the terrain on every call (about
   3 microseconds): fine for a windsock, not for hundreds of particles a frame.
-- The level tables (speed bands and their odds), gust, terrain and read-out constants are in
+- **Windsocks** (`windsock-model.js`, `windsock-view.js`, `windsock-wiring.js`): one floats beside the
+  start, 50 m ahead of the aircraft and 24 m to its right; other features put theirs up with
+  `addWindsock`. A sock looks the wind up at its mouth four times a second (`sampleAt`, so gusts and
+  the shelter of the land show) and swings to it over about a second. It has five bands and each
+  fills with another 3 kt: hanging in a calm, half out at 7 to 8 kt, straight out from 15 kt. Socks
+  are hidden while the wind is off, and they move on `frame`, so `sim.debug.advance` moves them too.
+  They are scenery: the aircraft cannot hit them.
+- The level tables (speed bands and their odds), gust, terrain, read-out and windsock constants are in
   `js/features/wind/config.js`.
 
 ### 4.13 Aircraft systems: `sim.service('aircraft')`
