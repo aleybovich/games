@@ -164,13 +164,13 @@ vec3 bodyColor(float absorb,float cs,vec3 V){
   return body*ENV_LIGHT;
 }
 // the sun mirrored in the water: a broad glitter path on ripples (chop 1 and more), tightening to the sun's own
-// image as the water falls calm; fog thick enough to hide the sun puts it out
+// image as the water falls calm; a closed cloud deck and fog thick enough to hide the sun put it out
 vec3 sunGlitter(vec3 R,float cs,float chop,float fres){
   float rs=max(dot(R,ENV_SUN_DIR),0.0);
   float path=pow(rs,1100.0)*${POST?'90.0':'30.0'}+pow(rs,110.0)*0.9;
   // with a rendered reflection (High) the sun's image is already in it
   float image=${POST?'0.0':'(smoothstep(0.99950,0.99972,rs)*14.0+pow(rs,250.0)*0.7)*(0.15+0.85*fres)'};
-  vec3 glitter=ENV_SUN_COLOR*cs*ENV_SUN_ABOVE*mix(image,path,clamp(chop,0.0,1.0));
+  vec3 glitter=ENV_SUN_COLOR*cs*ENV_SUN_ABOVE*(1.0-ENV_OVERCAST)*mix(image,path,clamp(chop,0.0,1.0));
   if(ENV_SKY_FOG>0.0)glitter*=exp(-hazeOpticalDepth(vWorld,vWorld+ENV_SUN_DIR*${SKY_RADIUS_M.toFixed(1)},ENV_SKY_FOG));
   return glitter;
 }

@@ -22,7 +22,7 @@ seaplane/
     tasks.js world.js debug.js                                        bridges into the core, loaded after it
     sim.js                 ES module: `export const sim = window.SeaplaneSim`
   js/core/                 the simulator, classic scripts sharing one global scope
-    util.js terrain.js waves.js renderer.js sky.js textures.js lights.js water.js
+    util.js terrain.js waves.js renderer.js env-uniforms.js sky.js textures.js env-map.js lights.js water.js
     terrain-material.js scenery.js cabin-sites.js cabin-view.js chunks.js chunk-arrivals.js postfx.js particles.js
     warmup.js aircraft-model.js
     trim-model.js          elevator trim, pure logic (unit-tested in Node); trim.js wires it (setting, keys, HUD)
@@ -45,7 +45,8 @@ seaplane/
   tests/unit/              node --test, no browser
   tests/e2e/               node --test + headless Chromium through tests/harness
   tests/harness/           game.mjs (launch, step, snapshot, screenshot), routes.mjs, three-cache.mjs,
-                           golden.mjs, flights.mjs
+                           golden.mjs, flights.mjs, lookbook.mjs + look-presets.mjs (pictures of sim.env presets),
+                           render-env-suite.mjs (the rendering tests, run once per graphics setting)
   tests/fixtures/golden.json   reference trajectories of two scripted flights (recorded with the piece 14 flight model)
   docs/                    PLAN.md, ARCHITECTURE.md
   package.json             test scripts only; there are no dependencies and no build step
@@ -140,32 +141,122 @@ Never throws. Save one versioned object per feature (PLAN rule 6), e.g. key `car
 ### 4.4 Environment: `sim.env` (features write, the core reads)
 
 Plain objects; change fields in place (or replace `sim.env.wind`). Defaults reproduce the
-original game exactly.
+original game exactly. Everything is read by the core: the wind by the flight physics, the
+rest by the renderer, which copies it into its uniforms and lights **once per frame**
+(`applyEnv()` in `js/core/main.js`). There is nothing to invalidate and no version counter:
+write a value and the next frame shows it. Writing is free; do it every frame if you like.
 
-| Field | Meaning | Default | Read by the core today |
-|---|---|---|---|
-| `wind` | sampler `(x, y, z, timeS, out) -> out`, air velocity in m/s written to `out.x/y/z` | still air | yes: flight physics, once per step at the aircraft |
-| `sea.swellScale` | multiplies swell height (physics and water shader agree); 0 is flat water | 1 | yes |
-| `sea.chop` | strength of the small ripples | 1 | no |
-| `sea.whitecaps` | 0..1 breaking crests | 0 | no |
-| `sea.windDirX`, `sea.windDirZ` | unit vector the wind blows toward, for streaks | 0, 0 | no |
-| `sky.sunDir` | `{x,y,z}` toward the sun (need not be unit length) | (-0.55, 0.40, -0.73) | no |
-| `sky.sunColor`, `sky.sunLightColor`, `sky.sunLightIntensity` | sun disc / direct light | (1, .86, .70), (1, .91, .80), 2.8 | no |
-| `sky.zenithColor`, `sky.midColor`, `sky.horizonColor`, `sky.sunHazeColor` | sky gradient and haze | see `js/api/env.js` | no |
-| `sky.cloudCover` | 0 clear .. 1 overcast | 0.5 | no |
-| `sky.ambient`, `sky.ambientSkyColor`, `sky.ambientGroundColor` | fill light | 0.52, ... | no |
-| `sky.daylight` | 0 night .. 1 day, for features that react to darkness | 1 | no |
-| `fog.density` | extinction per metre at sea level | 0.00017 (0.00022 on Fast graphics) | no |
-| `fog.heightFalloff` | 1/m | 1/1100 | no |
-| `fog.color` | haze colour | horizon colour | no |
+| Field | Meaning | Default |
+|---|---|---|
+| `wind` | sampler `(x, y, z, timeS, out) -> out`, air velocity in m/s written to `out.x/y/z`. Flight physics, once per step at the aircraft | still air |
+| `sea.swellScale` | multiplies swell height (physics and water shader agree) | 1 |
+| `sea.chop` | strength of the small ripples. 0 = mirror-flat glassy water, 1 = original, up to about 2 = rough (rough water also turns darker) | 1 |
+| `sea.whitecaps` | 0..1 breaking crests: foam flecks nearby, foam lanes along the wind from far away | 0 |
+| `sea.windDirX`, `sea.windDirZ` | direction the wind blows **toward** on the water plane, any length. (0, 0) = no wind: ripples do not travel, no lanes, no shelter | 0, 0 |
+| `shelterRule` | read-only constants of the wind shelter rule (4.4.2) | see 4.4.2 |
+| `sky.sunDir` | `{x,y,z}` toward the sun (need not be unit length; may point below the horizon) | (-0.55, 0.40, -0.73) |
+| `sky.sunColor` | sun disc, the glow around it, glitter on the water, the silver lining of clouds | (1, .86, .70) |
+| `sky.sunLightColor`, `sky.sunLightIntensity` | direct light on terrain, aircraft and objects | (1, .91, .80), 2.8 |
+| `sky.zenithColor`, `sky.midColor`, `sky.horizonColor` | sky gradient: overhead, a third of the way up, at the horizon | see `js/api/env.js` |
+| `sky.sunHazeColor` | colour of the sky and of the haze looking toward the sun | (1, .80, .58) |
+| `sky.horizonGlow` | 0..1 wide band of `sunHazeColor` along the horizon on the sun's side, also in the haze (dusk, twilight) | 0 |
+| `sky.cloudCover` | 0 clear .. 1 overcast; also sets how much ground lies in cloud shadow | 0.5 |
+| `sky.cloudLitColor`, `sky.cloudShadeColor` | sunlit and shaded side of the clouds | (1.30, 1.24, 1.15), (.38, .43, .53) |
+| `sky.ambient`, `sky.ambientSkyColor`, `sky.ambientGroundColor` | fill light from the sky and from the ground | 0.52, ... |
+| `sky.daylight` | 0 night .. 1 day. **Does not change the light or the sky**: a shared signal for things that react to darkness. Cabin windows and dock lamps (4.7) and the boats' lights (4.16) follow it; whoever sets a dusk sky sets this too | 1 |
+| `fog.density` | extinction per metre at sea level | 0.00017 (0.00022 on Fast graphics) |
+| `fog.heightFalloff` | 1/m: the fog thins with height as `exp(-y * heightFalloff)` (kept above 1e-5) | 1/1100 |
+| `fog.color` | haze colour away from the sun | horizon colour |
 
-Colours are `{ r, g, b }`, linear, 0..1. The fields marked "no" are defined and documented so
-features can be written against them; wiring them into the shaders and lights is the
-rendering half of phase 0 item 3. `tests/e2e/world.test.js` checks that the defaults equal
-the constants the renderer uses.
+Who writes today: the wind feature owns `sim.env.wind` and, through its Waves setting,
+`sim.env.sea` (4.12). Nothing writes `sky` and `fog` yet (the `atmosphere` feature is a stub).
+
+Colours are `{ r, g, b }`, linear, 0..1 (cloud and sun colours may exceed 1). Values are
+display-referred: there is no exposure control, so pick dusk colours as they should look.
 
 The wind sampler runs 120 times a second: keep it cheap and allocation-free, and write into
 `out`. If it throws or returns a non-finite value the core uses still air and logs once.
+
+What the core adds on its own, so features need not:
+- **Sun below the horizon.** The direct light, cloud shadows, the glitter on the water and the
+  aircraft's water shadow fade out as `sunDir.y` (unit vector) goes from +0.02 to -0.05. The
+  light and its shadows never come from lower than 5.7 degrees (y = 0.10). Sky colours, sun
+  disc and glow follow `sunDir` as given, so an afterglow above a sun that has set just works.
+- **Unlit surfaces** (water body, foam, spray, smoke, the trees' fill light) are scaled by
+  `(0.35 * sunLightIntensity * sunLightColor * fade + ambient * ambientSkyColor)` relative to
+  the same expression for the default day. Dim the lights and they dim too.
+- **Fog on the sky.** The sky colours already contain a clear day's haze. Only the part of
+  `fog.density` above 0.00025 veils the sky dome (and the sun) with `fog.color`, by the same
+  height integral as everything else: low sky first, the whole sky in thick fog. A fog bank is
+  just `density` 0.004 to 0.008 with `heightFalloff` 1/50 to 1/80.
+- **Overcast in reflections.** Above `cloudCover` 0.55 the cloudless sky that the environment
+  map and (on Fast) the water mirror turns into a flat deck of the two cloud colours.
+- **Bloom** (High) only catches the sun disc and glitter; dim `sunColor` toward dusk.
+
+`tests/harness/look-presets.mjs` holds worked examples that were looked at on both graphics
+settings: golden hour, dusk, twilight (sun 4 degrees down), overcast, fog bank, glassy water,
+a windy day. `node tests/harness/lookbook.mjs` renders them (section 8).
+
+#### 4.4.1 How the renderer reads it (core internals)
+
+- `js/core/env-uniforms.js`: `applyEnvUniforms(env)` writes sun, sky, cloud, fog and light
+  values into **one `Float32Array`, `ENV_BLOCK`**, the uniform `uEnv` (an array of vec4).
+  `ENV_FIELDS` is the layout; the GLSL prelude `ENV_GLSL` gives every value a name
+  (`ENV_SUN_DIR`, `ENV_FOG_DENSITY`, ...). Values derived per frame for JavaScript users are
+  in `ENV_STATE` (`sunDir`, `lightDir`, `sunAbove`, `directShare`, `light`).
+- **One mechanism shares it with every material.** The uniform object is entered into
+  `THREE.UniformsLib.fog` and into every `THREE.ShaderLib` entry. three.js r128 copies those
+  lists for each new material but hands typed arrays on by reference, so every built-in
+  material (Standard, Physical, Lambert, Basic, Sprite, Points ...) reads the same array, no
+  matter who creates it, when, whether it went through `prepObj`, or what its
+  `onBeforeCompile` does. The patched fog shader chunks (`js/core/sky.js`) declare `uEnv` and
+  apply the haze. Core ShaderMaterials (sky, water, particles) put `uEnv: ENV_UNIFORM` into
+  their uniforms.
+- A feature's own `THREE.ShaderMaterial` gets the haze the usual three.js way: `fog: true`,
+  `uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { ... }])`, and the four fog
+  chunks (`fog_pars_vertex`, `fog_vertex` after `mvPosition` is set, `fog_pars_fragment`,
+  `fog_fragment`). `uEnv` and the `ENV_*` names come with them.
+- `js/core/sky.js`: haze (`FOG_GLSL`), clouds (`CLOUD_GLSL`), sky colours (`SKY_GLSL`) and
+  the sky dome. Where the clouds are is not part of `sim.env`: they drift with the wind
+  (`driftClouds`, 4.12). `js/core/lights.js`: `applyEnvLights()` (cascades on High, one light on
+  Fast, hemisphere light). `js/core/water.js`: `applySea()` and the water shader.
+- `js/core/env-map.js`: the environment map (the cloudless sky, prefiltered) that paint,
+  glass and terrain reflect. Baking it costs several passes, so `updateEnvMap()` bakes only
+  when the block has changed by more than `ENV_MAP.minChange` (0.02: about one degree of sun
+  or 2% of a colour) since the last bake **and** `ENV_MAP.minIntervalS` (4 s on High, 8 s on
+  Fast) have passed. A slow sunset costs one bake every few seconds; a jump (menu choice)
+  shows at once if the sky was quiet before. `ENV_MAP.rebuilds` counts bakes.
+- The shared uniform block is uploaded with each material as three.js binds it; the apply
+  step itself is a few dozen float writes and allocates nothing.
+
+#### 4.4.2 Wind shelter (water shader and physics agree)
+
+The lee of land is calmer: there the water shader leaves 15% of the ripples
+(`shelterRule.chopInLee`) and no whitecaps (scaled by `(1 - shelter)^2`). The factor is
+defined by one rule, with constants in `sim.env.shelterRule` (frozen):
+
+```
+distancesM = [60, 150, 350, 700, 1200]     heightCapM = 8
+ratioOpen  = 0.002                         ratioCalm  = 0.025
+
+u = -(windDirX, windDirZ) / |(windDirX, windDirZ)|          unit vector pointing upwind
+ratio_i = clamp(heightAt(x + u.x * d_i, z + u.z * d_i), 0, heightCapM) / d_i     for each d_i
+shelter = smoothstep(ratioOpen, ratioCalm, max_i ratio_i)                       0 open .. 1 full lee
+          where smoothstep(a, b, v) = t*t*(3 - 2t), t = clamp((v - a) / (b - a), 0, 1)
+shelter = 0 when the wind vector is (0, 0)
+```
+`heightAt` is the terrain height in metres (negative under water), i.e. `sim.world.heightAt`.
+Land of 8 m or more shelters fully out to 150 m behind it, about 0.98 at 350 m, 0.37 at
+700 m and 0.11 at 1200 m; lower land counts with its own height. Only the five probe points
+are looked at, so a skerry narrower than the gap between two probes can be missed. Heights are
+capped because the shader reads them from an 8-bit height map that stores -24 to +8 m.
+
+In JavaScript use **`sim.world.shelterAt(x, z, windDirX, windDirZ)`** (allocation-free, five
+terrain lookups); `window.SeaplaneApi.shelterFactor(heightAt, x, z, dirX, dirZ)` is the pure
+function behind it. The shader differs from it in two small ways: it samples the height map
+(16 m texels, loaded chunks only: 4.5 km around the aircraft on Fast, 6.5 km on High, open
+water beyond), and it stretches the probe distances by 0.7 to 1.3 from place to place so the
+five distances do not show as bands. Physics should use the plain rule.
 
 ### 4.5 Aircraft: `sim.aircraft` (features write, the core reads)
 
@@ -323,6 +414,7 @@ prepObj(object)                makes materials receive the cascaded sun shadows 
 scene                          the THREE.Scene
 chunkSize                      1000 (m)
 home                           { x, z, heading } where every task starts (heading in radians)
+shelterAt(x, z, windDirX, windDirZ)   -> 0..1 wind shelter of the water at (x, z), see 4.4.2
 cabins()                       -> cabin records of the chunks loaded right now (near the aircraft)
 cabinInChunk(cx, cz)           -> Promise of the cabin record of that chunk, or null
 cabinsWithin(x, z, radiusM)    -> Promise of the cabin records within radiusM of x, z, nearest first
@@ -1406,12 +1498,23 @@ Defaults: Fast graphics and sound off (`ff.q`, `ff.snd`), service workers blocke
 contexts use the touch stick. `tests/harness/flights.mjs` has page-side helpers
 (`flyTakeoff`, `restoreDefaults`).
 
+Pictures: `node tests/harness/lookbook.mjs [--quality low|high] [--size desktop|phone] [--presets a,b] [--views a,b] [--out dir]`
+renders the presets and camera views of `tests/harness/look-presets.mjs` to
+`tests/artifacts/look/<quality>-<preset>-<view>.png`. Use it to look at a change of the
+renderer or of a sky preset, and to compare the default picture before and after.
+`look-presets.mjs` also exports the page-side helpers the rendering tests use (`applyPreset`,
+`placeView`, `samplePicture`: a coarse read-back of the canvas).
+
 What exists: API unit tests; boot without errors; every built-in task starts and survives
 20 simulated seconds; scripted take-off; events; **golden trajectories** (two scripted
 flights compared sample by sample with a recording, tolerance 0); the wind, mass,
 engine and swell seams; settings, menu, HUD slots, banner, action button, map layers; world
 and cabins (`tests/unit/cabin-sites.test.js`: the rule on made-up coasts and the real one;
-`tests/e2e/cabins.test.js`: model, clearing, glow, map); default values of `sim.env`; offline start
+`tests/e2e/cabins.test.js`: model, clearing, glow, map); default values of `sim.env` and their arrival in the renderer (`world.test.js`); the picture
+follows sun, sky colours, fog, cloud cover and sea state, the uniform block reaches materials created
+later, the environment map is rebuilt sparingly (`render-env-fast.test.js`, `render-env-high.test.js`:
+one suite, `tests/harness/render-env-suite.mjs`, in two files so both graphics settings run side by side;
+High graphics is slow in software GL), `sim.world.shelterAt` against the written rule; offline start
 through both service workers; precache lists up to date; the wind and waves (`wind*.test.js`,
 `waves.test.js`), aircraft systems (`aircraft.test.js`: Fuel & weight Off and Real, loads, fuel, engine,
 take-off estimate against measured runs, unload action) and flight log (`flightlog.test.js`: gentle,
@@ -1498,7 +1601,8 @@ both workers.
     fails and ends only when the pilot leaves the crash screen without rewinding.
 11. Cabins, rocks and trees exist only on chunks near the aircraft; `chunk:add` fires again
     when a chunk is rebuilt at another level of detail.
-12. `sim.env.fog.density` is set by the core at load to match the graphics quality.
+12. `sim.env.fog.density` is set by the core at load to match the graphics quality (read it
+    before you scale it). The sky is veiled only by the part above 0.00025 (4.4).
 13. The unit test "both service workers are up to date" fails after any change to a game
     file until `node tools/gen-precache.mjs` is run. That is on purpose.
 14. `sim.startTask` goes fullscreen on touch devices, like the Start button. In tests call
@@ -1519,3 +1623,11 @@ both workers.
     `renderer.info.programs.length` must not grow in flight; the `?perf` overlay shows it.
 18. Adaptive resolution counts only real-time frames, so tests and screenshots always draw at the
     setting's own pixel ratio. `renderPixelRatio` is what is drawn now; `PIXEL_RATIO` is the setting's.
+19. The shared uniform block (4.4.1) relies on three.js r128 handing typed-array uniform values on by
+    reference when it copies a uniform list (`UniformsUtils.clone`). The CDN version is pinned; if
+    three.js is ever upgraded, the test "a material created later, with its own shader hook, reads the
+    same uniform block" tells whether that still holds.
+20. Reflections on paint and glass (the environment map) lag a changing sky by up to
+    `ENV_MAP.minIntervalS`; the sky, the light, the haze and the water follow at once.
+21. Cloud shadows are cast along `sunDir`, but never flatter than from a sun 14 degrees up, so that
+    a low sun does not send them racing over the land.
