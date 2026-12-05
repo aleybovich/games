@@ -13,7 +13,7 @@
      });
    ctx gives you: ctx.plane (live flight state, read-only), ctx.world helpers
    (heightAt, waveAt, findWater, findShoreWater, findLand, addBuoy, addDock,
-   addRing, addFire), ctx.objective(title, text, progress0to1), ctx.target(vec3|null),
+   addRing, addFire), ctx.objective(title, text, progress0to1), ctx.target(vec3|null, label),
    ctx.action(label|null, onPress), ctx.toast(msg), ctx.complete(text, stats),
    ctx.fail(text, stats, headline), ctx.setThrottle(0..1), ctx.rand() (seeded per attempt),
    ctx.time (seconds since start). Full reference: docs/ARCHITECTURE.md 4.6.

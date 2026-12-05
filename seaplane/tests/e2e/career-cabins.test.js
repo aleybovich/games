@@ -132,12 +132,12 @@ test('the service: more cabins, nearest cabin, names of cabins not yet found', a
 
 test('the nav map names the cabins found and marks the others nearby with "?"', async () => {
   const drawn = await game.evaluate(async () => {
-    /* global MAP, setMap, drawMap, zoomMap */
+    /* global MAP, setMap, drawMap, setMapRadius */
     const sim = window.SeaplaneSim;
     sim.debug.reset({ x: 300, z: -200, headingDeg: 0 });
     await sim.debug.renderFrames(6);
     setMap(true);
-    zoomMap(2 - MAP.z); // 3.2 km to the edge: home, the cabins found and some still to find
+    setMapRadius(3200); // 3.2 km to the edge: home, the cabins found and some still to find
     const texts = [];
     const fillText = MAP.g.fillText;
     MAP.g.fillText = function (text, x, y) {
