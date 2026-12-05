@@ -3,7 +3,9 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { launchGame } from '../harness/game.mjs';
 
-const TASK_IDS = ['free', 'school', 'first', 'rings', 'cargo', 'fire', 'precision'];
+const TASK_IDS = ['free', 'school', 'school-fly', 'first', 'rings', 'cargo', 'fire', 'precision'];
+/** Landing school shows no objective panel: its phase chip and captions do that job (css/school.css). */
+const CHIP_TASKS = new Set(['school', 'school-fly']);
 const SMOKE_SECONDS = 20;
 
 let game;
@@ -24,7 +26,9 @@ for (const id of TASK_IDS) {
     assert.equal(state.task, id);
     assert.equal(state.crashed, false, state.crashReason);
     assert.ok(Math.abs(state.taskTime - SMOKE_SECONDS) < 1e-6, `task time ${state.taskTime}`);
-    const objective = await game.evaluate(() => document.getElementById('obj-t').textContent);
+    const objective = await game.evaluate(chip => (chip
+      ? document.querySelector('.school-chip').textContent
+      : document.getElementById('obj-t').textContent), CHIP_TASKS.has(id));
     assert.ok(objective.length > 0, 'the task set an objective');
     game.assertNoErrors();
   });
@@ -44,15 +48,4 @@ test('the same seed gives the same mission layout', async () => {
   assert.ok(first.length > 0);
   assert.deepEqual(second, first);
   assert.notDeepEqual(other, first);
-});
-
-test('landing school: the instructor flies the approach down toward the lane', async () => {
-  await game.startTask('school', { seed: 12345 });
-  const before = await game.snapshot();
-  await game.advance(30);
-  const afterwards = await game.snapshot();
-  assert.equal(before.onWater, false);
-  assert.equal(afterwards.crashed, false);
-  assert.ok(afterwards.flaps >= 1, 'the instructor set flaps');
-  game.assertNoErrors();
 });

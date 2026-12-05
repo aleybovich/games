@@ -15,7 +15,7 @@ function renderHelp(){const h=$('help');const c=settings.control;
     :' <b>Map</b> (top right) shows or hides the moving map. Drag it with one finger to move it; pinch to zoom and drag with two fingers to look around, and tap ◎ to follow the aircraft again (it does so by itself after a few seconds). The magenta line runs to where you are headed, with its bearing and distance.';
   h.innerHTML+=' <br><b>Rewind.</b> Crashed a landing? <b>Rewind 30 s</b> on the crash screen puts you back where you were half a minute earlier, mission and all, to fly it again. It is in this menu too while you fly.';
   h.innerHTML+=' <br><b>Trim</b> sets the speed the aircraft flies with the stick centred. On <b>Auto</b> it takes over a pitch input you hold steady for a couple of seconds, so you can let go and keep that speed; on <b>Manual</b> use the ▲ ▼ buttons under the power read-out or <kbd>]</kbd> nose up and <kbd>[</kbd> nose down.';
-  h.innerHTML+=' <br><b>Flaps</b> make the wing curve more, so it lifts more at low speed and adds drag. Use 15° for take-off, 30° to land, 0° to cruise. New to this? Start with <b>Landing school</b>. <br><b>Flying tip.</b> Flaps 15 for take-off, full power, ease back at 55 kt. Land at 60 kt with flaps 30 and a slight nose-up attitude.';}
+  h.innerHTML+=' <br><b>Flaps</b> make the wing curve more, so it lifts more at low speed and adds drag. Use 15° for take-off, 30° to land, 0° to cruise. New to this? Start with <b>Landing school: watch</b>: the instructor flies a whole circuit and says what and why; touch any control to take over. Then <b>Landing school: fly it</b> yourself while the instructor coaches. <br><b>Flying tip.</b> Flaps 15 for take-off, full power, ease back at 55 kt. Land at 60 kt with flaps 30 and a slight nose-up attitude.';}
 // The three original settings use the same extension point as feature settings (sim.ui.addSetting).
 // They keep their old storage keys, so existing players keep their choices.
 SIM.ui.addSetting({id:'controls',label:'Controls',storeKey:'ctl',default:settings.control,
@@ -70,7 +70,7 @@ async function go(taskId){
 }
 $('b-resume').onclick=resume;$('b-menu').onclick=()=>openMenu(true);
 $('b-cal').onclick=()=>{calibrate();showToast('Tilt re-centred');};
-function cycleFlaps(){if(autopilot){showToast('Instructor has control. Tap HELP to take it back');return;}st.flaps=(st.flaps+1)%3;updateFlapsUI();
+function cycleFlaps(){if(autopilot)notePilotInput('flaps');if(autopilot){showToast('The autopilot has the controls');return;}st.flaps=(st.flaps+1)%3;updateFlapsUI();
   showToast(['Flaps up: clean wing for cruise','Flaps 15°: extra lift for take-off and slowing down','Flaps 30°: slowest flying, steep landing approach'][st.flaps]);}
 function updateFlapsUI(){$('h-flaps').textContent=['0°','15°','30°'][st.flaps];}
 $('b-flaps').addEventListener('click',cycleFlaps);
