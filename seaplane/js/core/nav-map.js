@@ -1,35 +1,127 @@
 'use strict';
-/* js/core/nav-map.js: Moving nav map. */
+/* js/core/nav-map.js: Moving nav map: the panel, terrain tiles and drawing. Gestures: js/core/nav-map-input.js. */
 /* ------------------------------ nav map ------------------------------- */
-// Heading-up moving map. Tiles come from the terrain worker and are cached; task objects register markers as they are created.
-const MAP={T:1600,R:96,tiles:new Map(),pending:new Map(),marks:[],zooms:[800,1600,3200,6400],z:clamp(lsGet('ff.mapz',1)|0,0,3),on:lsGet('ff.map',true)!==false,big:false,busy:false,cv:$('nav-c')};
+// Heading-up moving map. The camera (js/core/map-view-model.js) follows the aircraft until the pilot pans or zooms
+// about a point off centre. Terrain tiles come from the terrain worker at five levels of detail (16.7 m to 0.8 m per
+// pixel) and are cached; task objects register markers as they are created. Nothing is allocated per redraw.
+const MAP_VIEW_CFG=defaultMapViewConfig();
+const MAP_TILE_CACHE=[280,64,64,64,64]; // tiles kept per level (a fine tile is 64 kB)
+const MAP_TILE_PENDING=4;              // tile requests in the worker at once
+const MAP_TILE_EXTENT=1.45;            // tiles are fetched this many radii around the centre (covers the rotated corners)
+const MAP_LEVEL_MAX_PX=600;            // the detail level is chosen as if the canvas were at most this many pixels wide
+const MAP_TARGET_COLOR='#ff5fd2',MAP_TARGET_LINE='rgba(255,95,210,0.8)';
+const MAP_FONT_FAMILY='"Barlow Condensed","Arial Narrow",sans-serif';
+// the zoom saved by earlier versions: an index into these radii
+const MAP_OLD_ZOOMS=[800,1600,3200,6400];
+function storedMapRadius(){
+  const r=lsGet('ff.mapr',null);if(typeof r==='number')return r;
+  const z=lsGet('ff.mapz',null);if(typeof z==='number')return MAP_OLD_ZOOMS[clamp(z|0,0,3)];
+  return MAP_VIEW_CFG.defaultRadiusM;
+}
+const MAP={tiles:new Map(),tileCount:[0,0,0,0,0],pending:new Map(),marks:[],on:lsGet('ff.map',true)!==false,big:false,busy:false,cv:$('nav-c'),
+  cam:createMapCamera(MAP_VIEW_CFG,storedMapRadius()),target:null,drawQueued:false,recentreShown:false};
 MAP.g=MAP.cv.getContext('2d');
-function onMapTile(d){const k=d.tx+','+d.tz;MAP.pending.delete(k);
-  const c=document.createElement('canvas');c.width=c.height=MAP.R;c.getContext('2d').putImageData(new ImageData(d.px,MAP.R,MAP.R),0,0);MAP.tiles.set(k,{c,tx:d.tx,tz:d.tz});
-  if(MAP.tiles.size>280){const cx=st.pos.x/MAP.T,cz=st.pos.z/MAP.T;[...MAP.tiles.entries()].sort((a,b)=>Math.hypot(b[1].tx-cx,b[1].tz-cz)-Math.hypot(a[1].tx-cx,a[1].tz-cz)).slice(0,60).forEach(e=>MAP.tiles.delete(e[0]));}}
-function mapTileReq(tx,tz){const k=tx+','+tz;if(MAP.tiles.has(k)||MAP.pending.has(k))return;
-  if(worker){if(MAP.pending.size>=4)return;MAP.pending.set(k,1);worker.postMessage({map:1,tx,tz,T:MAP.T,R:MAP.R});}
-  else if(!MAP.busy){MAP.busy=true;MAP.pending.clear();onMapTile({tx,tz,px:buildMapTile(tx,tz,MAP.T,MAP.R)});}}
+SIM.on('map:target',t=>{MAP.target=t;});
+// a reset puts the aircraft somewhere else: the map goes with it at once
+SIM.on('reset',()=>{recentreMapCamera(MAP.cam,0,false);});
+
+/* ---- tiles ---- */
+// a small integer (no string, no heap number per look-up): 3 bits of level, 13 bits each of tx and tz (+-4096 tiles)
+function mapTileKey(level,tx,tz){return (level<<26)|(((tx+4096)&8191)<<13)|((tz+4096)&8191);}
+function mapLevelOfSize(sizeM){const L=MAP_VIEW_CFG.tileLevels;for(let i=0;i<L.length;i++)if(L[i].sizeM===sizeM)return i;return 0;}
+function onMapTile(d){
+  const level=mapLevelOfSize(d.T||MAP_VIEW_CFG.tileLevels[0].sizeM),R=MAP_VIEW_CFG.tileLevels[level].px,k=mapTileKey(level,d.tx,d.tz);
+  MAP.pending.delete(k);
+  const c=document.createElement('canvas');c.width=c.height=R;c.getContext('2d').putImageData(new ImageData(d.px,R,R),0,0);
+  if(!MAP.tiles.has(k))MAP.tileCount[level]++;
+  MAP.tiles.set(k,{c,tx:d.tx,tz:d.tz,level});
+  if(MAP.tileCount[level]>MAP_TILE_CACHE[level])evictMapTiles(level);
+}
+// Drops the quarter of a level's tiles farthest from the map centre (only when a tile arrives, never per redraw).
+function evictMapTiles(level){
+  const T=MAP_VIEW_CFG.tileLevels[level].sizeM,cx=MAP.cam.cx/T,cz=MAP.cam.cz/T,list=[];
+  for(const [k,t] of MAP.tiles)if(t.level===level)list.push([k,Math.hypot(t.tx+0.5-cx,t.tz+0.5-cz)]);
+  list.sort((a,b)=>b[1]-a[1]);
+  const drop=Math.ceil(list.length/4);
+  for(let i=0;i<drop;i++)MAP.tiles.delete(list[i][0]);
+  MAP.tileCount[level]-=drop;
+}
+function mapTileReq(level,tx,tz){
+  const k=mapTileKey(level,tx,tz),lv=MAP_VIEW_CFG.tileLevels[level];
+  if(MAP.tiles.has(k)||MAP.pending.has(k))return;
+  if(worker){if(MAP.pending.size>=MAP_TILE_PENDING)return;MAP.pending.set(k,1);worker.postMessage({map:1,tx,tz,T:lv.sizeM,R:lv.px});}
+  else if(!MAP.busy){MAP.busy=true;MAP.pending.clear();onMapTile({tx,tz,T:lv.sizeM,px:buildMapTile(tx,tz,lv.sizeM,lv.px)});}
+}
+// Missing tiles found while drawing, as candidates for the next requests (preallocated, nearest are asked for first).
+const MAP_WANT={n:0,max:160,level:new Int8Array(160),tx:new Int32Array(160),tz:new Int32Array(160),d:new Float64Array(160)};
+function wantMapTile(level,tx,tz,d){
+  const w=MAP_WANT;if(w.n>=w.max)return;
+  w.level[w.n]=level;w.tx[w.n]=tx;w.tz[w.n]=tz;w.d[w.n]=d;w.n++;
+}
+// Asks for the nearest missing tiles; the coarse level first, as it covers the whole map at once.
+function requestWantedMapTiles(){
+  const w=MAP_WANT;
+  for(let asked=0;asked<MAP_TILE_PENDING&&w.n>0;asked++){
+    let best=0;
+    for(let i=1;i<w.n;i++)if(w.d[i]+w.level[i]*1e9<w.d[best]+w.level[best]*1e9)best=i;
+    mapTileReq(w.level[best],w.tx[best],w.tz[best]);
+    w.n--;w.level[best]=w.level[w.n];w.tx[best]=w.tx[w.n];w.tz[best]=w.tz[w.n];w.d[best]=w.d[w.n];
+  }
+  w.n=0;
+}
+// Draws the tiles of one level around the camera (the context is in world metres); returns how many are missing.
+function drawMapTileLevel(g,level,ext,draw){
+  const T=MAP_VIEW_CFG.tileLevels[level].sizeM,cx=MAP.cam.cx,cz=MAP.cam.cz;
+  const x0=Math.floor((cx-ext)/T),x1=Math.floor((cx+ext)/T),z0=Math.floor((cz-ext)/T),z1=Math.floor((cz+ext)/T);
+  let missing=0;
+  for(let tz=z0;tz<=z1;tz++)for(let tx=x0;tx<=x1;tx++){
+    const t=MAP.tiles.get(mapTileKey(level,tx,tz));
+    if(t){if(draw)g.drawImage(t.c,tx*T,tz*T,T*1.012,T*1.012);continue;}
+    missing++;
+    if(draw)wantMapTile(level,tx,tz,Math.hypot((tx+0.5)*T-cx,(tz+0.5)*T-cz));
+  }
+  return missing;
+}
+function drawMapTerrain(g,W){
+  const cam=MAP.cam,k=mapView.scale,ext=cam.radiusM*MAP_TILE_EXTENT;
+  const level=mapTileLevel(MAP_VIEW_CFG.tileLevels,2*cam.radiusM/Math.min(W,MAP_LEVEL_MAX_PX),MAP_VIEW_CFG.maxUpscale);
+  g.save();g.translate(W/2,W/2);g.rotate(-cam.rot);g.scale(k,k);g.translate(-cam.cx,-cam.cz);
+  g.imageSmoothingEnabled=true;g.imageSmoothingQuality='high';
+  // the coarse level shows under a finer one until all of its tiles are in
+  if(level===0||drawMapTileLevel(g,level,ext,false)>0)drawMapTileLevel(g,0,ext,true);
+  if(level>0)drawMapTileLevel(g,level,ext,true);
+  g.restore();
+  requestWantedMapTiles();
+}
+
+/* ---- the panel ---- */
 function setMap(on){MAP.on=!!on;lsSet('ff.map',MAP.on);$('nav').hidden=!MAP.on;$('b-map').setAttribute('aria-pressed',String(MAP.on));$('hud').classList.toggle('map-on',MAP.on);if(MAP.on){placeNav();drawMap();}}
-function zoomMap(d){const z=clamp(MAP.z+d,0,MAP.zooms.length-1);if(z===MAP.z)return;MAP.z=z;lsSet('ff.mapz',z);drawMap();}
-$('b-map').addEventListener('click',()=>setMap(!MAP.on));
-$('nav-out').addEventListener('click',()=>zoomMap(1));$('nav-in').addEventListener('click',()=>zoomMap(-1));
-$('nav-big').addEventListener('click',()=>{MAP.big=!MAP.big;$('nav').classList.toggle('lg',MAP.big);placeNav();drawMap();});
-$('nav-x').addEventListener('click',()=>{setMap(false);showToast(isTouch?'Map hidden. Tap MAP to bring it back':'Map hidden. Press M to bring it back');});
-// The panel can be dragged by its title bar. Its place is stored as a fraction of the free space, so it survives rotation and resizing.
+function saveMapRadius(){lsSet('ff.mapr',Math.round(MAP.cam.radiusM*10)/10);}
+// Sets the map radius (m, centre to edge), keeping the centre; clamped to the zoom range.
+function setMapRadius(radiusM){if(!setMapCameraRadius(MAP.cam,MAP_VIEW_CFG,radiusM))return;saveMapRadius();requestMapDraw();}
+// The - and + buttons and keys: d = +1 one step out (twice the radius), -1 one step in.
+function zoomMap(d){setMapRadius(MAP.cam.radiusM*Math.pow(MAP_VIEW_CFG.buttonZoomFactor,d));}
+// Back to following the aircraft (the re-centre button).
+function recentreMap(){recentreMapCamera(MAP.cam,performance.now(),true);requestMapDraw();}
+// Redraws the map on the next animation frame (gestures, the glide back), besides the HUD's own redraws.
+function requestMapDraw(){
+  if(MAP.drawQueued||!MAP.on)return;
+  MAP.drawQueued=true;
+  requestAnimationFrame(()=>{MAP.drawQueued=false;if(MAP.on)drawMap();});
+}
+// The panel's place is stored as a fraction of the free space, so it survives rotation and resizing.
 MAP.pos=lsGet('ff.mappos',null);
 function placeNav(){const el=$('nav');if(!MAP.pos||typeof MAP.pos.fx!=='number'){el.style.left=el.style.top=el.style.right='';return;}
   const r=el.getBoundingClientRect();if(!r.width)return;const m=6,fw=Math.max(0,innerWidth-r.width-2*m),fh=Math.max(0,innerHeight-r.height-2*m);
   el.style.right='auto';el.style.left=(m+clamp(MAP.pos.fx,0,1)*fw)+'px';el.style.top=(m+clamp(MAP.pos.fy,0,1)*fh)+'px';MAP.vk=innerWidth+'x'+innerHeight+(MAP.big?'L':'');}
-{const el=$('nav'),bar=$('nav-h');let d=null,lastTap=0;
-  bar.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;const r=el.getBoundingClientRect();d={id:e.pointerId,ox:e.clientX-r.left,oy:e.clientY-r.top,moved:false,x0:e.clientX,y0:e.clientY};bar.setPointerCapture(e.pointerId);e.preventDefault();});
-  bar.addEventListener('pointermove',e=>{if(!d||e.pointerId!==d.id)return;if(!d.moved&&Math.hypot(e.clientX-d.x0,e.clientY-d.y0)<4)return;d.moved=true;el.classList.add('drag');
-    const r=el.getBoundingClientRect(),m=6,fw=Math.max(1,innerWidth-r.width-2*m),fh=Math.max(1,innerHeight-r.height-2*m);
-    MAP.pos={fx:clamp((e.clientX-d.ox-m)/fw,0,1),fy:clamp((e.clientY-d.oy-m)/fh,0,1)};placeNav();});
-  const end=e=>{if(!d||e.pointerId!==d.id)return;const moved=d.moved;d=null;el.classList.remove('drag');
-    if(moved){lsSet('ff.mappos',MAP.pos);return;}
-    const t=performance.now();if(t-lastTap<350){MAP.pos=null;lsSet('ff.mappos',null);placeNav();showToast('Map back in its corner');lastTap=0;}else lastTap=t;};
-  bar.addEventListener('pointerup',end);bar.addEventListener('pointercancel',end);}
+// Puts the panel's top-left corner at (left, top) CSS px, kept on screen.
+function moveNavTo(left,top){
+  const r=$('nav').getBoundingClientRect(),m=6,fw=Math.max(1,innerWidth-r.width-2*m),fh=Math.max(1,innerHeight-r.height-2*m);
+  MAP.pos={fx:clamp((left-m)/fw,0,1),fy:clamp((top-m)/fh,0,1)};placeNav();
+}
+function showRecentre(on){if(on===MAP.recentreShown)return;MAP.recentreShown=on;$('nav-rc').hidden=!on;}
+
+/* ---- drawing ---- */
 const MAP_COL={red:'#e8482c',yellow:'#f5c02e',white:'#f2f2ee'};
 // What feature layers (sim.map.addLayer) get besides the 2D context; refreshed on every redraw.
 const mapView={
@@ -37,9 +129,11 @@ const mapView={
   unit:1,       // canvas pixels per CSS pixel: multiply line widths and marker sizes by this
   scale:1,      // canvas pixels per metre
   radiusM:0,    // world distance from the centre to the edge of the map
-  centerX:0,centerZ:0, // world position at the centre (the aircraft)
-  headingRad:0, // aircraft heading; the map is drawn heading-up
+  centerX:0,centerZ:0, // world position at the centre (the aircraft, unless the pilot has panned the map)
+  headingRad:0, // the heading that points up: the aircraft's heading while the map follows it
   cosH:1,sinH:0,
+  following:true, // the map is centred on the aircraft and turns with it
+  planeX:0,planeY:0, // where the aircraft is on the canvas (it may be off the map when panned)
   // world x,z -> [px,py] in canvas pixels; pass an array to reuse it
   project(wx,wz,out){
     const q=out||[0,0],dx=wx-this.centerX,dz=wz-this.centerZ;
@@ -49,73 +143,188 @@ const mapView={
   // is the projected point on the map, at least margin canvas pixels from its edge?
   inside(q,margin){const m=margin||0;return q[0]>m&&q[0]<this.size-m&&q[1]>m&&q[1]<this.size-m;}
 };
-// Shoreline cabins of the loaded chunks: a small square on the cabin and a tick along its dock.
+const mapProject=(wx,wz,out)=>mapView.project(wx,wz,out);
+const mapInside=(q,m)=>mapView.inside(q,m);
+// scratch points, reused on every redraw
+const MAP_Q=[0,0],MAP_Q2=[0,0],MAP_SEG=[0,0,0,0];
+function setMapView(W,u){
+  const cam=MAP.cam;
+  mapView.size=W;mapView.unit=u;mapView.scale=W/(2*cam.radiusM);mapView.radiusM=cam.radiusM;
+  mapView.centerX=cam.cx;mapView.centerZ=cam.cz;mapView.headingRad=cam.rot;mapView.cosH=Math.cos(cam.rot);mapView.sinH=Math.sin(cam.rot);
+  mapView.following=cam.follow&&cam.easeStartMs<0;
+  mapView.project(st.pos.x,st.pos.z,MAP_Q);mapView.planeX=MAP_Q[0];mapView.planeY=MAP_Q[1];
+}
+// Fonts by size, rebuilt only when the canvas pixel ratio changes.
+const MAP_FONTS={unit:-1,small:'',label:'',north:'',info:''};
+function mapFonts(u){
+  if(MAP_FONTS.unit===u)return MAP_FONTS;
+  MAP_FONTS.unit=u;
+  MAP_FONTS.small=`600 ${10*u}px ${MAP_FONT_FAMILY}`;MAP_FONTS.label=`700 ${10*u}px ${MAP_FONT_FAMILY}`;
+  MAP_FONTS.north=`700 ${12*u}px ${MAP_FONT_FAMILY}`;MAP_FONTS.info=`700 ${11*u}px ${MAP_FONT_FAMILY}`;
+  return MAP_FONTS;
+}
+// Range ring around the aircraft at a round distance.
+const MAP_RING={m:0,text:''};
+const MAP_DASH_RING=[0,0],MAP_DASH_COURSE=[0,0],MAP_NO_DASH=[];
+function drawMapRing(g,u){
+  const ringM=mapRingM(mapView.radiusM,MAP_VIEW_CFG);
+  if(ringM!==MAP_RING.m){MAP_RING.m=ringM;MAP_RING.text=formatMapMetres(ringM);}
+  const r=ringM*mapView.scale,x=mapView.planeX,y=mapView.planeY;
+  if(x+r<0||x-r>mapView.size||y+r<0||y-r>mapView.size)return;
+  MAP_DASH_RING[0]=3*u;MAP_DASH_RING[1]=4*u;
+  g.strokeStyle='rgba(238,244,246,0.30)';g.lineWidth=u;g.setLineDash(MAP_DASH_RING);g.beginPath();g.arc(x,y,r,0,6.2832);g.stroke();g.setLineDash(MAP_NO_DASH);
+  g.font=mapFonts(u).small;g.textAlign='left';g.textBaseline='middle';
+  g.fillStyle='rgba(238,244,246,0.62)';g.fillText(MAP_RING.text,x+r*0.72+3*u,y+r*0.72+5*u);
+}
+// Shoreline cabins of the loaded chunks: a small square on the cabin and a tick along its dock; zoomed in far
+// enough, the cabin, its walk and dock head at their real size (cabin 6 x 5 m, walk 1.6 m, head 7 x 2.6 m).
 const MAP_CABIN_HALF_PX=2.5; // half the side of the square, in CSS pixels
-function drawMapCabins(g,project,inside,unit){
-  const half=MAP_CABIN_HALF_PX*unit;
+const MAP_CABIN_SIZE={widthM:6,depthM:5,walkM:1.6,headWidthM:7,headDepthM:2.6};
+const MAP_CABIN_A=[0,0],MAP_CABIN_B=[0,0];
+// what the per-chunk callback needs (Map.forEach with one function made at load: no allocation per redraw)
+const MAP_CABIN_PASS={g:null,project:null,inside:null,unit:1,scale:0,half:0,real:false};
+// scale: canvas pixels per metre (optional: without it, always the small square)
+function drawMapCabins(g,project,inside,unit,scale){
+  const p=MAP_CABIN_PASS;
+  p.g=g;p.project=project;p.inside=inside;p.unit=unit;p.scale=scale||0;p.half=MAP_CABIN_HALF_PX*unit;
+  p.real=scale>0&&scale*MAP_CABIN_SIZE.depthM>2*p.half; // real size once it is larger than the square
   g.fillStyle='rgba(244,232,206,0.95)';
   g.strokeStyle='rgba(20,24,28,0.85)';
   g.lineWidth=unit;
-  for(const rec of chunks.values()){
-    const cabin=rec.cabin;
-    if(!cabin)continue;
-    const q=project(cabin.x,cabin.z);
-    if(!inside(q,0))continue;
-    const dockEnd=project(cabin.dockX,cabin.dockZ);
-    g.beginPath();
-    g.moveTo(q[0],q[1]);
-    g.lineTo(dockEnd[0],dockEnd[1]);
-    g.stroke();
-    g.beginPath();
-    g.rect(q[0]-half,q[1]-half,2*half,2*half);
-    g.fill();
-    g.stroke();
-  }
+  chunks.forEach(drawMapChunkCabin);
+  p.g=p.project=p.inside=null;
+}
+function drawMapChunkCabin(rec){
+  const p=MAP_CABIN_PASS,g=p.g,cabin=rec.cabin;
+  if(!cabin)return;
+  const q=p.project(cabin.x,cabin.z,MAP_CABIN_A);
+  const dockEnd=p.project(cabin.dockX,cabin.dockZ,MAP_CABIN_B);
+  if(!p.inside(q,0)&&!p.inside(dockEnd,0))return;
+  if(p.real){drawMapCabinReal(g,q,dockEnd,p.scale,p.unit);return;}
+  g.beginPath();
+  g.moveTo(q[0],q[1]);
+  g.lineTo(dockEnd[0],dockEnd[1]);
+  g.stroke();
+  g.beginPath();
+  g.rect(q[0]-p.half,q[1]-p.half,2*p.half,2*p.half);
+  g.fill();
+  g.stroke();
+}
+function drawMapCabinReal(g,q,dockEnd,scale,unit){
+  const S=MAP_CABIN_SIZE,len=Math.hypot(dockEnd[0]-q[0],dockEnd[1]-q[1]);
+  g.save();g.translate(q[0],q[1]);g.rotate(Math.atan2(dockEnd[1]-q[1],dockEnd[0]-q[0]));g.scale(scale,scale);
+  const L=len/scale; // metres from the cabin centre to the dock end, along +x
+  g.lineWidth=unit/scale;
+  g.fillStyle='rgba(176,132,86,0.95)';
+  g.beginPath();g.rect(S.depthM/2,-S.walkM/2,L-S.depthM/2,S.walkM);g.rect(L-S.headDepthM/2,-S.headWidthM/2,S.headDepthM,S.headWidthM);g.fill();g.stroke();
+  g.fillStyle='rgba(244,232,206,0.95)';
+  g.beginPath();g.rect(-S.depthM/2,-S.widthM/2,S.depthM,S.widthM);g.fill();g.stroke();
+  g.restore();
+}
+function drawMapHome(g,u){
+  const q=mapView.project(START.x,START.z,MAP_Q);if(!mapView.inside(q,0))return;
+  g.strokeStyle='rgba(111,224,255,0.95)';g.lineWidth=1.5*u;g.beginPath();g.arc(q[0],q[1],4.5*u,0,6.2832);g.stroke();
+  g.beginPath();g.moveTo(q[0],q[1]-2.5*u);g.lineTo(q[0],q[1]+2.5*u);g.moveTo(q[0]-2.5*u,q[1]);g.lineTo(q[0]+2.5*u,q[1]);g.stroke();
+}
+function drawMapMark(g,m,q,u){
+  g.lineWidth=u;g.strokeStyle='rgba(12,16,20,0.85)';
+  if(m.k==='buoy'){g.fillStyle=MAP_COL[m.c]||MAP_COL.red;g.beginPath();g.arc(q[0],q[1],2.6*u,0,6.2832);g.fill();g.stroke();}
+  else if(m.k==='dock'){g.fillStyle='#c9925a';g.beginPath();g.rect(q[0]-3.5*u,q[1]-3.5*u,7*u,7*u);g.fill();g.strokeStyle='#fff';g.stroke();}
+  else if(m.k==='ring'){g.strokeStyle='#ff8a2a';g.lineWidth=1.6*u;g.beginPath();g.arc(q[0],q[1],3.4*u,0,6.2832);g.stroke();}
+  else if(m.k==='gate'){g.fillStyle='#6fe0ff';g.beginPath();g.rect(q[0]-2.5*u,q[1]-2.5*u,5*u,5*u);g.fill();g.stroke();}
+  else if(m.k==='fire'){if(m.f&&m.f.strength<0.02)return;const s=(4.5+Math.sin(U.uTime.value*6)*0.8)*u;g.fillStyle='#ff6a1e';g.beginPath();g.moveTo(q[0],q[1]-s*1.2);g.lineTo(q[0]+s,q[1]+s*0.8);g.lineTo(q[0]-s,q[1]+s*0.8);g.closePath();g.fill();g.strokeStyle='#ffe08a';g.stroke();}
+}
+function drawMapMarks(g,u){
+  for(let i=0;i<MAP.marks.length;i++){const m=MAP.marks[i];if(!m.o.parent||!m.o.visible)continue;
+    const q=mapView.project(m.x,m.z,MAP_Q);if(mapView.inside(q,0))drawMapMark(g,m,q,u);}
+}
+// An arrow on the map's rim at (x, y) pointing along angle (rad, canvas: 0 = right).
+function drawMapEdgeArrow(g,x,y,angle,size,fill){
+  g.save();g.translate(x,y);g.rotate(angle+Math.PI/2);g.fillStyle=fill;g.strokeStyle='rgba(8,14,18,0.8)';
+  g.beginPath();g.moveTo(0,-size*1.2);g.lineTo(size,size);g.lineTo(-size,size);g.closePath();g.fill();g.stroke();g.restore();
+}
+function drawMapCourse(g,x0,y0,x1,y1,u){
+  MAP_DASH_COURSE[0]=5*u;MAP_DASH_COURSE[1]=3.5*u;
+  g.lineCap='round';g.setLineDash(MAP_DASH_COURSE);
+  g.strokeStyle='rgba(8,14,18,0.55)';g.lineWidth=3.6*u;g.beginPath();g.moveTo(x0,y0);g.lineTo(x1,y1);g.stroke();
+  g.strokeStyle=MAP_TARGET_LINE;g.lineWidth=2*u;g.stroke();g.setLineDash(MAP_NO_DASH);
+}
+function drawMapTargetDiamond(g,q,u){
+  g.save();g.translate(q[0],q[1]);g.rotate(Math.PI/4);
+  g.fillStyle='rgba(255,95,210,0.35)';g.strokeStyle='rgba(8,14,18,0.8)';g.lineWidth=4*u;g.beginPath();g.rect(-4.5*u,-4.5*u,9*u,9*u);g.stroke();
+  g.strokeStyle=MAP_TARGET_COLOR;g.lineWidth=2*u;g.fill();g.stroke();g.restore();
+  g.fillStyle=MAP_TARGET_COLOR;g.beginPath();g.arc(q[0],q[1],1.6*u,0,6.2832);g.fill();
+}
+// The navigation target: the course line from the aircraft, a diamond on it, or an arrow on the rim when it is off the map.
+function drawMapTarget(g,u){
+  const t=MAP.target;if(!t)return;
+  const W=mapView.size,mg=10*u,ax=mapView.planeX,ay=mapView.planeY,q=mapView.project(t.x,t.z,MAP_Q2);
+  const onMap=mapView.inside(q,mg),crosses=clipMapSegment(ax,ay,q[0],q[1],mg,W-mg,MAP_SEG);
+  if(crosses)drawMapCourse(g,MAP_SEG[0],MAP_SEG[1],MAP_SEG[2],MAP_SEG[3],u);
+  if(onMap)drawMapTargetDiamond(g,q,u);
+  else if(crosses)drawMapEdgeArrow(g,MAP_SEG[2],MAP_SEG[3],Math.atan2(q[1]-ay,q[0]-ax),5.5*u,MAP_TARGET_COLOR);
+  else{mapEdgePoint(W/2,W/2,q[0],q[1],mg,W-mg,MAP_Q);drawMapEdgeArrow(g,MAP_Q[0],MAP_Q[1],Math.atan2(q[1]-W/2,q[0]-W/2),5.5*u,MAP_TARGET_COLOR);}
+  drawMapTargetInfo(g,t,u);
+}
+// Label, bearing and distance of the target in the map's lower-left corner. The text is rebuilt only when it changes.
+const MAP_INFO={label:null,brg:-1,step:-1,line:'',labelW:0,lineW:0,unit:-1};
+function updateMapInfoText(g,t,u){
+  const brg=Math.round(mapBearingDeg(st.pos.x,st.pos.z,t.x,t.z))%360,step=mapDistanceStep(Math.hypot(t.x-st.pos.x,t.z-st.pos.z));
+  if(brg===MAP_INFO.brg&&step===MAP_INFO.step&&t.label===MAP_INFO.label&&u===MAP_INFO.unit)return;
+  g.font=mapFonts(u).info;
+  if(brg!==MAP_INFO.brg||step!==MAP_INFO.step||u!==MAP_INFO.unit){MAP_INFO.line=formatMapBearing(brg)+'  '+formatMapDistance(step);MAP_INFO.lineW=g.measureText(MAP_INFO.line).width;}
+  if(t.label!==MAP_INFO.label||u!==MAP_INFO.unit)MAP_INFO.labelW=t.label?g.measureText(t.label).width:0;
+  MAP_INFO.brg=brg;MAP_INFO.step=step;MAP_INFO.label=t.label;MAP_INFO.unit=u;
+}
+function drawMapTargetInfo(g,t,u){
+  updateMapInfoText(g,t,u);
+  const W=mapView.size,pad=5*u,lh=13*u,lines=t.label?2:1,maxW=W*0.62;
+  const w=Math.min(maxW,Math.max(MAP_INFO.labelW,MAP_INFO.lineW)+2*pad+10*u),h=lines*lh+pad*1.2,x=4*u,y=W-4*u-h;
+  g.fillStyle='rgba(8,14,18,0.72)';g.beginPath();g.rect(x,y,w,h);g.fill();
+  g.fillStyle=MAP_TARGET_COLOR;g.fillRect(x,y,2.5*u,h);
+  g.font=mapFonts(u).info;g.textAlign='left';g.textBaseline='middle';
+  g.save();g.beginPath();g.rect(x,y,w-2*u,h);g.clip();
+  let ty=y+pad*0.6+lh/2;
+  if(t.label){g.fillStyle='#ffd3f1';g.fillText(t.label,x+pad+3*u,ty);ty+=lh;}
+  g.fillStyle='#ffffff';g.fillText(MAP_INFO.line,x+pad+3*u,ty);
+  g.restore();
+}
+// Compass letters on the rim, turned with the map.
+const MAP_COMPASS=[['N',0],['E',Math.PI/2],['S',Math.PI],['W',Math.PI*1.5]];
+function drawMapCompass(g,u){
+  const W=mapView.size,rr=W/2-9*u,f=mapFonts(u);g.textAlign='center';g.textBaseline='middle';
+  for(let i=0;i<MAP_COMPASS.length;i++){const t=MAP_COMPASS[i][0],an=MAP_COMPASS[i][1]-mapView.headingRad,x=W/2+Math.sin(an)*rr,y=W/2-Math.cos(an)*rr,n=i===0;
+    g.font=n?f.north:f.small;g.lineWidth=3*u;g.strokeStyle='rgba(8,14,18,0.7)';g.strokeText(t,x,y);g.fillStyle=n?'#ffb23e':'rgba(238,244,246,0.8)';g.fillText(t,x,y);}
+}
+function drawMapPlaneSymbol(g){
+  g.beginPath();g.moveTo(0,-9);g.lineTo(1.7,-3.4);g.lineTo(9,-1.2);g.lineTo(9,1.2);g.lineTo(1.7,1.4);g.lineTo(1.2,6);g.lineTo(4,7.4);g.lineTo(4,8.8);g.lineTo(0,8.2);g.lineTo(-4,8.8);g.lineTo(-4,7.4);g.lineTo(-1.2,6);g.lineTo(-1.7,1.4);g.lineTo(-9,1.2);g.lineTo(-9,-1.2);g.lineTo(-1.7,-3.4);g.closePath();g.stroke();g.fill();
+}
+// The own aircraft, turned by its heading against the map's; an arrow on the rim when the map is panned away from it.
+function drawMapAircraft(g,u){
+  const W=mapView.size,x=mapView.planeX,y=mapView.planeY;
+  if(x<-4*u||x>W+4*u||y<-4*u||y>W+4*u){mapEdgePoint(W/2,W/2,x,y,7*u,W-7*u,MAP_Q);drawMapEdgeArrow(g,MAP_Q[0],MAP_Q[1],Math.atan2(y-W/2,x-W/2),5*u,'#ffffff');return;}
+  g.save();g.translate(x,y);g.rotate(st.heading*D2R-mapView.headingRad);g.scale(u,u);g.fillStyle='#fff';g.strokeStyle='rgba(8,14,18,0.9)';g.lineWidth=1.4;g.lineJoin='round';
+  drawMapPlaneSymbol(g);g.restore();
+}
+function mapCanvasSize(cv,cs){
+  const dpr=Math.min(window.devicePixelRatio||1,2),W=Math.round(cs*dpr);if(cv.width!==W)cv.width=cv.height=W;return dpr;
 }
 function drawMap(){
   const cv=MAP.cv,g=MAP.g,cs=cv.clientWidth;if(!cs)return;
-  const dpr=Math.min(window.devicePixelRatio||1,2),W=Math.round(cs*dpr);if(cv.width!==W)cv.width=cv.height=W;
-  const R=MAP.zooms[MAP.z],k=W/(2*R),T=MAP.T,px=st.pos.x,pz=st.pos.z,hd=st.heading*D2R,ch=Math.cos(hd),sh=Math.sin(hd),u=dpr;
+  const u=mapCanvasSize(cv,cs),W=cv.width;
+  if(updateMapCamera(MAP.cam,MAP_VIEW_CFG,st.pos.x,st.pos.z,st.heading*D2R,performance.now()))requestMapDraw();
   MAP.busy=false;
+  setMapView(W,u);
   g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,W,W);g.fillStyle='rgba(20,52,74,0.5)';g.fillRect(0,0,W,W);
-  // terrain tiles, rotated so the aircraft's heading is up
-  g.save();g.translate(W/2,W/2);g.rotate(-hd);g.scale(k,k);g.translate(-px,-pz);g.imageSmoothingEnabled=true;g.imageSmoothingQuality='high';
-  const ext=R*1.45,x0=Math.floor((px-ext)/T),x1=Math.floor((px+ext)/T),z0=Math.floor((pz-ext)/T),z1=Math.floor((pz+ext)/T),need=[];
-  for(let tz=z0;tz<=z1;tz++)for(let tx=x0;tx<=x1;tx++){const t=MAP.tiles.get(tx+','+tz);if(t)g.drawImage(t.c,tx*T,tz*T,T*1.012,T*1.012);else need.push([tx,tz,Math.hypot((tx+0.5)*T-px,(tz+0.5)*T-pz)]);}
-  g.restore();
-  need.sort((a,b)=>a[2]-b[2]);for(let i=0;i<need.length&&i<4;i++)mapTileReq(need[i][0],need[i][1]);
-  const P=(wx,wz)=>{const dx=wx-px,dz=wz-pz;return [W/2+k*(dx*ch+dz*sh),W/2+k*(-dx*sh+dz*ch)];};
-  const inside=(q,m)=>q[0]>m&&q[0]<W-m&&q[1]>m&&q[1]<W-m;
-  // range ring at half the map radius
-  g.strokeStyle='rgba(238,244,246,0.30)';g.lineWidth=u;g.setLineDash([3*u,4*u]);g.beginPath();g.arc(W/2,W/2,W/4,0,6.2832);g.stroke();g.setLineDash([]);
-  const rl=R/2>=1000?(R/2000)+' km':(R/2)+' m';g.font=`600 ${10*u}px "Barlow Condensed","Arial Narrow",sans-serif`;g.textAlign='left';g.textBaseline='middle';
-  g.fillStyle='rgba(238,244,246,0.62)';g.fillText(rl,W/2+W/4*0.72+3*u,W/2+W/4*0.72+5*u);
-  drawMapCabins(g,P,inside,u);
-  // home water
-  {const q=P(START.x,START.z);if(inside(q,0)){g.strokeStyle='rgba(111,224,255,0.95)';g.lineWidth=1.5*u;g.beginPath();g.arc(q[0],q[1],4.5*u,0,6.2832);g.stroke();g.beginPath();g.moveTo(q[0],q[1]-2.5*u);g.lineTo(q[0],q[1]+2.5*u);g.moveTo(q[0]-2.5*u,q[1]);g.lineTo(q[0]+2.5*u,q[1]);g.stroke();}}
-  // task objects
-  for(const m of MAP.marks){if(!m.o.parent||!m.o.visible)continue;const q=P(m.x,m.z);if(!inside(q,0))continue;g.lineWidth=u;g.strokeStyle='rgba(12,16,20,0.85)';
-    if(m.k==='buoy'){g.fillStyle=MAP_COL[m.c]||MAP_COL.red;g.beginPath();g.arc(q[0],q[1],2.6*u,0,6.2832);g.fill();g.stroke();}
-    else if(m.k==='dock'){g.fillStyle='#c9925a';g.beginPath();g.rect(q[0]-3.5*u,q[1]-3.5*u,7*u,7*u);g.fill();g.strokeStyle='#fff';g.stroke();}
-    else if(m.k==='ring'){g.strokeStyle='#ff8a2a';g.lineWidth=1.6*u;g.beginPath();g.arc(q[0],q[1],3.4*u,0,6.2832);g.stroke();}
-    else if(m.k==='gate'){g.fillStyle='#6fe0ff';g.beginPath();g.rect(q[0]-2.5*u,q[1]-2.5*u,5*u,5*u);g.fill();g.stroke();}
-    else if(m.k==='fire'){if(m.f&&m.f.strength<0.02)continue;const s=(4.5+Math.sin(U.uTime.value*6)*0.8)*u;g.fillStyle='#ff6a1e';g.beginPath();g.moveTo(q[0],q[1]-s*1.2);g.lineTo(q[0]+s,q[1]+s*0.8);g.lineTo(q[0]-s,q[1]+s*0.8);g.closePath();g.fill();g.strokeStyle='#ffe08a';g.stroke();}}
-  // feature layers
-  mapView.size=W;mapView.unit=u;mapView.scale=k;mapView.radiusM=R;mapView.centerX=px;mapView.centerZ=pz;mapView.headingRad=hd;mapView.cosH=ch;mapView.sinH=sh;
+  drawMapTerrain(g,W);
+  drawMapRing(g,u);
+  drawMapCabins(g,mapProject,mapInside,u,mapView.scale);
+  drawMapHome(g,u);
+  drawMapMarks(g,u);
   SIM.map.drawLayers(g,mapView);
-  // navigation target: course line, diamond, or an arrow on the rim when it is off the map
-  if(targetPos){const q=P(targetPos.x,targetPos.z),mg=9*u;
-    if(inside(q,mg)){g.strokeStyle='rgba(255,95,210,0.75)';g.lineWidth=1.5*u;g.setLineDash([4*u,3*u]);g.beginPath();g.moveTo(W/2,W/2);g.lineTo(q[0],q[1]);g.stroke();g.setLineDash([]);
-      g.save();g.translate(q[0],q[1]);g.rotate(Math.PI/4);g.fillStyle='rgba(255,95,210,0.3)';g.strokeStyle='#ff5fd2';g.lineWidth=1.8*u;g.beginPath();g.rect(-3.6*u,-3.6*u,7.2*u,7.2*u);g.fill();g.stroke();g.restore();}
-    else{let vx=q[0]-W/2,vy=q[1]-W/2;const s=(W/2-mg)/Math.max(Math.abs(vx),Math.abs(vy),1e-6);vx*=s;vy*=s;
-      g.strokeStyle='rgba(255,95,210,0.75)';g.lineWidth=1.5*u;g.setLineDash([4*u,3*u]);g.beginPath();g.moveTo(W/2,W/2);g.lineTo(W/2+vx,W/2+vy);g.stroke();g.setLineDash([]);
-      g.save();g.translate(W/2+vx,W/2+vy);g.rotate(Math.atan2(vy,vx)+Math.PI/2);g.fillStyle='#ff5fd2';g.beginPath();g.moveTo(0,-6*u);g.lineTo(5*u,5*u);g.lineTo(-5*u,5*u);g.closePath();g.fill();g.restore();}}
-  // compass rose on the rim
-  g.textAlign='center';g.textBaseline='middle';const rr=W/2-9*u;
-  [['N',0],['E',90],['S',180],['W',270]].forEach(([t,a])=>{const an=a*D2R-hd,x=W/2+Math.sin(an)*rr,y=W/2-Math.cos(an)*rr;const n=t==='N';
-    g.font=`700 ${(n?12:10)*u}px "Barlow Condensed","Arial Narrow",sans-serif`;g.lineWidth=3*u;g.strokeStyle='rgba(8,14,18,0.7)';g.strokeText(t,x,y);g.fillStyle=n?'#ffb23e':'rgba(238,244,246,0.8)';g.fillText(t,x,y);});
-  // own aircraft
-  g.save();g.translate(W/2,W/2);g.scale(u,u);g.fillStyle='#fff';g.strokeStyle='rgba(8,14,18,0.9)';g.lineWidth=1.4;g.lineJoin='round';
-  g.beginPath();g.moveTo(0,-9);g.lineTo(1.7,-3.4);g.lineTo(9,-1.2);g.lineTo(9,1.2);g.lineTo(1.7,1.4);g.lineTo(1.2,6);g.lineTo(4,7.4);g.lineTo(4,8.8);g.lineTo(0,8.2);g.lineTo(-4,8.8);g.lineTo(-4,7.4);g.lineTo(-1.2,6);g.lineTo(-1.7,1.4);g.lineTo(-9,1.2);g.lineTo(-9,-1.2);g.lineTo(-1.7,-3.4);g.closePath();g.stroke();g.fill();g.restore();
+  drawMapTarget(g,u);
+  drawMapCompass(g,u);
+  drawMapAircraft(g,u);
+  showRecentre(!MAP.cam.follow);
 }
 setMap(MAP.on);

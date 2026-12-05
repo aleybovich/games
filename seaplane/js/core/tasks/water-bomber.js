@@ -11,11 +11,11 @@ registerTask({id:'fire',title:'Water bomber',tag:'Hard',brief:'Scoop water from 
         if(Math.random()<0.7)spray.emit(p.pos.x,0.2,p.pos.z,(Math.random()-0.5)*3,2+Math.random()*2,(Math.random()-0.5)*3,0.6,2.5,0.8,0.95,0.97,1,0.5,9.8,1);}
       if(this.tank>=1){this.phase='fly';ctx.toast('Tank full — 600 L aboard');}
       ctx.objective('Water bomber · scoop','Skim the water on the step above 41 kt to fill the tank. Don’t stop.',this.tank);
-      ctx.target(f.group.position);ctx.action(null);
+      ctx.target(f.group.position,'Fire');ctx.action(null);
     } else {
       const inRange=d<220&&agl<220&&!p.onWater;
       ctx.objective('Water bomber · drop',d>600?'Fly to the smoke.':inRange?'Release now!':'Get low and slow over the fire: under 700 ft above it, within 200 m.',null);
-      ctx.target(f.group.position);
+      ctx.target(f.group.position,'Fire');
       ctx.action('DROP',()=>{this.phase='scoop';this.tank=0;this.drops++;
         const v=p.vel;for(let i=0;i<260;i++)spray.emit(p.pos.x+(Math.random()-0.5)*3,p.pos.y-1.5,p.pos.z+(Math.random()-0.5)*3,v.x*0.85+(Math.random()-0.5)*5,v.y-2-Math.random()*4,v.z*0.85+(Math.random()-0.5)*5,1.5,8,3.5,0.93,0.96,1,0.55,9.8,0.35);
         // predict impact point

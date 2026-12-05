@@ -52,7 +52,7 @@ export function createDeadStickTask(sim) {
     run.phase = 'glide';
     run.failure = { x: ctx.plane.pos.x, z: ctx.plane.pos.z, time: ctx.time };
     run.layer.show(true);
-    run.objective.target({ x: run.setup.safe.x, y: 0, z: run.setup.safe.z });
+    run.objective.target({ x: run.setup.safe.x, y: 0, z: run.setup.safe.z }, 'Safe water');
   }
 
   function heightAboveWaterM(plane) {

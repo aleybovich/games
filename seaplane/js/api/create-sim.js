@@ -14,6 +14,12 @@
     return window.localStorage;
   });
   const mapLayers = api.createMapLayers();
+  // the shown navigation target changes: the core's map and HUD follow it through this event
+  const mapTarget = api.createMapTarget(function (shown) {
+    events.emit('map:target', shown);
+  });
+  // a target belongs to the flight it was set in
+  events.on('task:end', mapTarget.clearAll);
 
   window.SeaplaneSim = {
     on: events.on,
@@ -24,7 +30,13 @@
     store: store,
     env: api.createEnv(),
     aircraft: api.createAircraft(),
-    map: { addLayer: mapLayers.addLayer, drawLayers: mapLayers.drawLayers },
+    map: {
+      addLayer: mapLayers.addLayer,
+      drawLayers: mapLayers.drawLayers,
+      setTarget: mapTarget.set,
+      clearTarget: mapTarget.clear,
+      target: mapTarget.copy,
+    },
     // filled in by js/features/index.js once every feature has been installed
     features: { ready: false, loaded: [], failed: [] },
   };

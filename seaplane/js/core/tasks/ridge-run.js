@@ -23,4 +23,4 @@ registerTask({id:'rings',title:'Ridge run',tag:'Medium',brief:'Thread a course o
     if(this.i>=this.rings.length){const tt=ctx.time-(this.t0||0);const best=lsGet('ff.best.rings',null);const nb=!best||tt<best;if(nb)lsSet('ff.best.rings',tt);
       ctx.complete(nb?'New best time over the ridge course.':'Course complete.',[['Time',fmtTime(tt)],['Best',fmtTime(nb?tt:best)]]);return;}
     ctx.objective('Ridge run · ring '+(this.i+1)+'/'+this.rings.length,this.i===0&&p.onWater?'Take off and fly through the glowing rings in order.':'Fly through the bright ring. '+(this.t0!=null?fmtTime(ctx.time-this.t0):''),this.i/this.rings.length);
-    ctx.target(this.rings[this.i].c);}});
+    ctx.target(this.rings[this.i].c,'Ring '+(this.i+1));}});
