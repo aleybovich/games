@@ -178,6 +178,9 @@ export const DEADSTICK = Object.freeze({
 /* --------------------------- Search and rescue --------------------------- */
 export const RESCUE = Object.freeze({
   ID: 'rescue',
+  /** airborne this long counts as taken off: the tip gives way to the search (s). A float that leaves a wave for a
+   *  moment as the flight starts does not count. */
+  TOOK_OFF_AIR_S: 1,
   /** distance bands the tip can name, from home (km) */
   BANDS_KM: Object.freeze([Object.freeze([3, 5]), Object.freeze([4, 6])]),
   /** the party is never closer to home than this (m): out of sight from the start */

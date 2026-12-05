@@ -104,7 +104,7 @@ export function createRescueTask(sim) {
 
   function showObjective(ctx) {
     const plane = ctx.plane;
-    if (!plane.onWater) run.tookOff = true;
+    if (!plane.onWater && plane.airTime > RESCUE.TOOK_OFF_AIR_S) run.tookOff = true;
     if (!run.spotted && !run.tookOff) {
       run.objective.show(TITLE + ' · the tip', describeTip(run.tip) + ' Take off and search.', null);
       return;
