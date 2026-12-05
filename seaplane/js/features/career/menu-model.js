@@ -131,6 +131,8 @@ const HANGAR_AWAY_TEXT = 'Taxi up to a dock to buy or change aircraft.';
 const HANGAR_LOADED_TEXT = 'Deliver your job before changing aircraft.';
 const BUTTON_BUY = 'Buy';
 const BUTTON_FLY = 'Fly';
+/** In place of the price of an aircraft owned but not flown. */
+const OWNED_TEXT = 'Owned';
 
 /** One row: { id, name, effect, price, state: 'fitted' | 'flying' | 'buy' | 'fly' | 'wait', button (its label, or null) }. */
 function hangarRow(item, state, button) {
@@ -147,7 +149,7 @@ function planeRow(hangar, plane, facts) {
   if (hangar.plane === plane.id) return hangarRow(plane, 'flying', null);
   if (hangar.planes.indexOf(plane.id) >= 0) {
     const block = flyBlock(hangar, plane.id, facts);
-    return hangarRow(plane, block ? 'wait' : 'fly', block ? null : BUTTON_FLY);
+    return Object.assign(hangarRow(plane, block ? 'wait' : 'fly', block ? null : BUTTON_FLY), { price: OWNED_TEXT });
   }
   const block = buyBlock(hangar, plane.id, facts);
   return hangarRow(plane, block ? 'wait' : 'buy', block ? null : BUTTON_BUY);
