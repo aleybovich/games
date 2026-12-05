@@ -120,7 +120,7 @@ export function createRescueTask(sim) {
       ? 'In sight! Land on the water near them.'
       : near ? 'Taxi slowly up to them and stop.' : 'Taxi to them and stop alongside.';
     run.objective.show(TITLE + ' · pick up', text + timeLeftWords(ctx), null);
-    run.objective.target({ x: run.pickup.x, y: 0, z: run.pickup.z });
+    run.objective.target({ x: run.pickup.x, y: 0, z: run.pickup.z }, 'Rescue');
   }
 
   function isPickedUp(plane) {

@@ -134,12 +134,12 @@ export function createScenicTask(sim) {
         ? 'Take off gently: your passenger wants to see ' + total + ' sights. First: ' + describeSight(sight) + '.'
         : 'Show them ' + describeSight(sight) + '. ' + how;
       run.objective.show(stepTitle(), text, progress);
-      run.objective.target(run.targets[run.nextIndex]);
+      run.objective.target(run.targets[run.nextIndex], sight.name);
       return;
     }
     const text = plane.onWater ? 'Taxi to the yellow buoy and stop.' : 'Bring them home: land gently near the yellow buoy and stop.';
     run.objective.show(TITLE + ' · home', text, total / (total + 1));
-    run.objective.target(run.home);
+    run.objective.target(run.home, 'Home buoy');
   }
 
   function isHomeAndStopped(plane) {

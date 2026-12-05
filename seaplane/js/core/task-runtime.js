@@ -12,13 +12,23 @@ const ctx={
   // moves the power lever (0..1), e.g. to cruise power after placeAirborne; the pilot can move it again at once
   setThrottle(v){setThrottle(v);},
   objective(t,s,prog){$('obj').hidden=false;$('obj-t').textContent=t;$('obj-s').textContent=s;if(prog==null){$('obj-barw').hidden=true;}else{$('obj-barw').hidden=false;$('obj-bar').style.width=(clamp(prog,0,1)*100)+'%';}},
-  target(v){targetPos=v?v.clone?v.clone():new THREE.Vector3(v.x,v.y||0,v.z):null;},
+  // where to fly: a point { x, y, z } (y 0: on the water) and an optional label, or null; the map and HUD show it (sim.map.setTarget)
+  target(v,label){setTaskTarget(v,label);},
   action(label,fn){SIM.ui.action(label,fn,'task');},
   toast(m){showToast(m);},
   complete(text,stats){finishTask(true,text,stats);},
   // headline replaces the result title "Crashed" for failures that are not crashes ("Search called off")
   fail(text,stats,headline){finishTask(false,text,stats||[],headline);}
 };
+// The task's navigation target is the 'task' target of sim.map (js/api/map-target.js); targetPos follows whatever
+// target is shown (the task's or a feature's) for the HUD's bearing and 3D marker.
+const TASK_TARGET={x:0,y:0,z:0,label:''},SHOWN_TARGET=new THREE.Vector3();
+function setTaskTarget(v,label){
+  if(!v){SIM.map.clearTarget('task');return;}
+  TASK_TARGET.x=v.x;TASK_TARGET.y=v.y||0;TASK_TARGET.z=v.z;TASK_TARGET.label=label||'';
+  SIM.map.setTarget(TASK_TARGET,'task');
+}
+SIM.on('map:target',t=>{targetPos=t?SHOWN_TARGET.set(t.x,t.y,t.z):null;});
 const planeView={
   get pos(){return st.pos;},get vel(){return st.vel;},get onWater(){return st.onWater;},get airTime(){return st.airT;},get waterTime(){return st.waterT;},
   get ias(){return st.ias;},get kt(){return st.ias*1.944;},get altFt(){return Math.max(0,(st.pos.y-2.2)*3.281);},get groundSpeed(){return Math.hypot(st.vel.x,st.vel.z);},
@@ -41,7 +51,7 @@ function startTask(id){
   // the seed of this start: ctx.rand runs on it, and features get it with task:start to derive their own repeatable series
   const seed=taskSeed!=null?taskSeed:(Math.random()*1e9)|0;
   ctx.rand=mulberry32(seed);
-  activeTask=def;taskTime=0;targetPos=null;ctx.action(null);$('obj').hidden=true;
+  activeTask=def;taskTime=0;SIM.map.clearTarget('task');ctx.action(null);$('obj').hidden=true;
   try{def.start&&def.start(ctx);}catch(e){console.error(e);}
   SIM.emit('task:start',{id:def.id,task:def,seed});
   carryWithAirMass(); // this flight's wind was chosen on task:start: an aircraft placed in the air flies on in it
@@ -89,5 +99,5 @@ function showResult(ok,text,stats,def,headline){
 }
 $('r-cont').onclick=()=>{$('result').hidden=true;mode='fly';$('hud').hidden=false;startFree(true);};
 $('r-menu').onclick=()=>{$('result').hidden=true;endTask();openMenu(false);};
-function startFree(keepPos){activeTask=TASKS.find(t=>t.id==='free');ctx.objective('Free flight','Fly anywhere. Menu → missions when you are ready.');targetPos=null;
+function startFree(keepPos){activeTask=TASKS.find(t=>t.id==='free');ctx.objective('Free flight','Fly anywhere. Menu → missions when you are ready.');SIM.map.clearTarget('task');
   SIM.emit('task:start',{id:activeTask.id,task:activeTask,continued:true});}
