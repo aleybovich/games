@@ -9,6 +9,7 @@ import { nextGoal } from './goal-model.js';
 import { capacityOf } from './hangar-model.js';
 import { discoveredCount, restoreSites, serializeSites } from './sites-model.js';
 import { createDiscovery } from './discovery-wiring.js';
+import { installDockSocks } from './dock-sock-wiring.js';
 import { createDocks } from './dock-wiring.js';
 import { createJourney } from './journey-wiring.js';
 import { createWorkUi } from './work-ui-wiring.js';
@@ -90,6 +91,7 @@ export function install(sim) {
   const task = createWorkTask(sim, journey, docks, ui);
   actions.tow = task.tow;
   sim.registerTask(task.def);
+  installDockSocks(sim);
   installWorkTotals(sim, journey.work, () => discoveredCount(state));
   sim.provide('career', Object.assign(discoveryService(discovery), workService(journey, docks, level.id)));
 }

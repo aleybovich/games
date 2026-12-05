@@ -28,8 +28,8 @@ and progress that carries over. This file is the brief every contributor works f
 - Sea state follows the wind: swell height, whitecaps, wind streaks, calm patches in the lee.
   The pilot can read wind direction and strength from the water.
 - **Glassy water**: in a dead calm the surface is a mirror and height is hard to judge.
-- Aids: a windsock beside the start (built; docks and cabins can get theirs through
-  `wind.addWindsock`), smoke drift, a HUD wind readout (always on in Easy, coarse or
+- Aids: a windsock beside the start and one on every cabin dock near the aircraft (built; the
+  docks' are put up by the work mode through `wind.addWindsock`), smoke drift, a HUD wind readout (always on in Easy, coarse or
   delayed in Real so reading the water matters).
 
 ### 1.2 Work mode: pick a job, fly it, get paid
@@ -310,7 +310,7 @@ Rules for a piece:
 | # | Piece | Gives the player | Status |
 |---|---|---|---|
 | 0 | Foundation: split into files, public API, test harness, offline lists | nothing visible; same game, tabbed menu | on main |
-| 1 | Wind core: Wind Off / Easy / Real, Waves Easy / Real, gusts, terrain effects, on-water handling, HUD read-out | wind to fly in | on main: the windsock floats beside the start; windsocks at docks and cabins and drifting fire smoke are still to do |
+| 1 | Wind core: Wind Off / Easy / Real, Waves Easy / Real, gusts, terrain effects, on-water handling, HUD read-out | wind to fly in | on main: the windsock floats beside the start; windsocks on the cabin docks done, awaiting merge; drifting fire smoke is still to do |
 | 2 | Cabins: placement that finds usable shores, cabin on a slope, dock and berth, glow at dusk, map marks | cabins in the world | on main |
 | 3 | Aircraft systems and logbook: Fuel & weight Off / Real, cargo, engine failure, take-off read-out, landing grades, logbook | weight and fuel matter; every landing graded | on main |
 | 4 | Rendering groundwork: sun, sky, fog and sea surface adjustable at run time | nothing visible yet (the water already follows Waves Real: ripples, whitecaps, calm lee) | on main |

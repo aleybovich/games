@@ -417,7 +417,9 @@ scene                          the THREE.Scene
 chunkSize                      1000 (m)
 home                           { x, z, heading } where every task starts (heading in radians)
 shelterAt(x, z, windDirX, windDirZ)   -> 0..1 wind shelter of the water at (x, z), see 4.4.2
-cabins()                       -> cabin records of the chunks loaded right now (near the aircraft)
+cabins(minSegs)                -> cabin records of the chunks loaded right now (near the aircraft); with minSegs
+                               only those of chunks at least that detailed (segments per side: the near ones;
+                               from 32 a chunk carries the cabin model, so 64 is "close enough to make out")
 cabinInChunk(cx, cz)           -> Promise of the cabin record of that chunk, or null
 cabinsWithin(x, z, radiusM)    -> Promise of the cabin records within radiusM of x, z, nearest first
 warmUp(object)                 registers a model a feature will show later (a boat, a whale, a stand-in with the
@@ -641,7 +643,7 @@ windsocks()                  -> [{ x, y, z, floating, shown, towardDeg, speedKt 
   3 microseconds): fine for a windsock, not for hundreds of particles a frame.
 - **Windsocks** (`windsock-model.js`, `windsock-view.js`, `windsock-wiring.js`): one floats beside the
   start, 50 m ahead of the aircraft and 24 m to its right; other features put theirs up with
-  `addWindsock`. A sock looks the wind up at its mouth four times a second (`sampleAt`, so gusts and
+  `addWindsock` (the work mode puts one on every cabin dock near the aircraft, 4.18). A sock looks the wind up at its mouth four times a second (`sampleAt`, so gusts and
   the shelter of the land show) and swings to it over about a second. It has five bands and each
   fills with another 3 kt: hanging in a calm, half out at 7 to 8 kt, straight out from 15 kt. Socks
   are hidden while the wind is off, and they move on `frame`, so `sim.debug.advance` moves them too.
@@ -1151,10 +1153,10 @@ goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, 
 ```
 - **Files.** Numbers: `config.js`, `hangar-config.js`. Pure models: `job-model.js` (one job), `board-model.js`
   (a dock's board), `pay-model.js` (quotes and the slip), `work-model.js` (the saved journey and every change to
-  it), `hangar-model.js`, `goal-model.js`, `menu-model.js` and `objective-model.js` (what the views show), `pose-model.js`. Views:
+  it), `hangar-model.js`, `goal-model.js`, `dock-sock-model.js`, `menu-model.js` and `objective-model.js` (what the views show), `pose-model.js`. Views:
   `board-view.js`, `hangar-view.js`, `hud-view.js`, `map-view.js`. Wiring: `dock-wiring.js` (docks and
   destinations), `journey-wiring.js` (the journey against the sim: money, fuel, jobs, crash, saving),
-  `work-ui-wiring.js` (Work tab, HUD line, slip), `totals-wiring.js` (logbook totals), `work-task.js` (the task and its action button).
+  `work-ui-wiring.js` (Work tab, HUD line, slip), `totals-wiring.js` (logbook totals), `dock-sock-wiring.js` (windsocks), `work-task.js` (the task and its action button).
 - **Boards.** Every dock (home and each cabin) offers `BOARD_JOBS` (3; 5 with the dispatch radio) jobs to
   distinct destinations: the cabins within 7 km, plus discovered cabins up to 25 km (long hauls). A board is
   drawn from `mixSeed(journey seed, dock id, jobs done)`, so a reload or a rewind shows the same cards and every
@@ -1184,6 +1186,13 @@ goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, 
   purchase. With the Beaver and no upgrades it is exactly the standard airframe. The Otter is an airframe fit
   on the same 3D model. `tools/measure-fit.mjs` flies every item in the real physics (take-off run, cruise);
   the effect lines quote its results: run it after changing the numbers.
+- **Windsocks at the docks** (`dock-sock-model.js`, `dock-sock-wiring.js`). Every cabin dock near the aircraft
+  carries a windsock, in every mode: the wind feature's own (`wind.addWindsock` through the service, so it is
+  hidden while the wind is off and missing without that feature), at 0.6 of its size, on the dock head at the
+  corner away from the lamp. "Near" is `sim.world.cabins(64)`: the chunk the aircraft is in and its neighbours
+  (two rings at High), at most `DOCK_SOCK.max` (6), the nearest first. The set is looked at again one frame after
+  a `chunk:add` or `chunk:remove`: a dock whose terrain went loses its windsock, one that stays keeps it. The
+  home dock has the wind feature's floating one beside the start.
 - **The goal line** (`goal-model.js`). Under the Work tab's heading, on the board and in the hangar, one line
   says what to save for next: the cheapest upgrade or aircraft not owned yet and what is still missing ("Next:
   Cargo pod · $420 to go", "Next: the Otter · ready to buy in the Hangar"). Nothing once everything is bought.
@@ -1199,11 +1208,12 @@ goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, 
 - **Events.** `job:accepted` `{ job }`; `job:done` `{ job, slip, money }`; `job:lost` `{ job, reason: 'crash' |
   'dropped' }`; `career:money` `{ money, change, reason: 'start' | 'job' | 'repair' | 'tow' | 'hangar' | 'earn' |
   'spend' | the caller's }`; `career:bought` `{ id, hangar }`. Each delivery is a logbook entry (type `job`).
-- **Tests.** Unit: `career-board`, `career-pay`, `career-work`, `career-menu`, `career-hangar`, `career-goal`
+- **Tests.** Unit: `career-board`, `career-pay`, `career-work`, `career-menu`, `career-hangar`, `career-goal`, `career-dock-sock`
   (`tests/unit/`).
   Browser: `tests/e2e/career-work.test.js` (the loop end to end, resume, crash and repair, tow, Fuel & weight)
   and `career-hangar.test.js` (buying, the fit in the physics, the Otter flying a job, saving; other modes
-  untouched), `career-goal.test.js` (the goal line, the logbook totals, a reload). Screenshots `career-board-*`, `career-objective-*`, `career-slip-*`, `career-crash-*`,
+  untouched), `career-goal.test.js` (the goal line, the logbook totals, a reload), `career-windsock.test.js` (a windsock on
+  the dock, turning with the wind, gone with its terrain, hidden with the wind off). Screenshots `career-board-*`, `career-objective-*`, `career-slip-*`, `career-crash-*`,
   `career-hangar-*` at 1280x720 and 844x390.
 
 ## 5. Events
