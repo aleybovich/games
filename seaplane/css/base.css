@@ -16,7 +16,7 @@
 }
 [hidden]{display:none!important}
 html,body{height:100%;margin:0;overflow:hidden;background:#0b1418;color:var(--ink);font-family:var(--f-text);-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none}
-canvas#gl{position:fixed;inset:0;width:100%;height:100%;display:block}
+canvas#gl{position:fixed;left:0;top:0;width:100vw;height:100%;height:100dvh;display:block} /* resize() (main.js) sets the exact size */
 .hud{position:fixed;inset:0;pointer-events:none;z-index:2}
 .hud[hidden]{display:none!important}
 .tl,.tr,.tc{position:absolute;top:calc(10px + env(safe-area-inset-top,0px))}

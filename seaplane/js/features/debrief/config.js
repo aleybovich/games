@@ -155,12 +155,12 @@ export const DRIFT_SAFE_KT = 3;
 export const DRIFT_WORST_KT = 14;
 /** Touchdown airspeed: the help text's 60 kt with flaps 30, give or take this much; scaled with the mass like the stall. */
 export const TOUCHDOWN_BAND_KT = 5;
-/** Landing school's final: 63 kt with flaps 30 down its 4.5° glide path (landing-school.js V_APP) ... */
+/** Landing school's final: 63 kt with flaps 30 down its 4.5° glide path (school/config.js SPEEDS.APPROACH_KT) ... */
 export const APPROACH_SPEED_KT = 63;
-/** ... at about this share of full power (landing-school.js P_APP) ... */
+/** ... at about this share of full power (school/config.js AUTOPILOT.POWER_APPROACH) ... */
 export const APPROACH_POWER_SHARE = 0.23;
-/** ... joining the glide path 3.3 km out, 260 m up (landing-school.js: 3,300 m x tan 4.5°). */
-export const FINAL_START_FT = 850;
+/** ... set up from circuit height: flaps 15 abeam the touchdown point at 800 ft (school/config.js CIRCUIT.HEIGHT_M). */
+export const FINAL_START_FT = 800;
 /** Landing school: flaps 15 below this airspeed ... */
 export const FLAPS_15_BELOW_KT = 82;
 /** ... and flaps 30 below this one. */
@@ -209,7 +209,7 @@ export const LEVEL_FPM = 150;
 export const TIMELINE_BANK_DEG = 15;
 
 /* ---- how to do it next time ---- */
-/** Landing school calls the final "too fast" above its approach speed plus this (landing-school.js: kt > tgt + 10). */
+/** Faster than the approach speed plus this on final is a go-around (Landing school coaches from 7 kt fast, school/config.js COACH.FAST_KT). */
 export const APPROACH_FAST_MARGIN_KT = 10;
 /** Check the approach at this height and go around when it is not right: the usual stabilised-approach gate. */
 export const GO_AROUND_GATE_FT = 300;

@@ -13,7 +13,7 @@ import {
 } from './config.js';
 import { boardAt, findJob } from './board-model.js';
 import { km, money } from './format-model.js';
-import { buy, buyBlock, capacityOf, fitOf, fly, flyBlock, priceOf } from './hangar-model.js';
+import { buy, buyBlock, capacityOf, fitOf, fly, flyBlock, lookOf, paintBlock, priceOf, usePaint } from './hangar-model.js';
 import { cargoText, jobTitle } from './job-model.js';
 import { deliverySlip } from './pay-model.js';
 import { capturePose } from './pose-model.js';
@@ -142,7 +142,8 @@ export function createJourney(sim, state, save, docks, discovery, level) {
   function equip() {
     const service = aircraft();
     if (!service) return;
-    service.fit(fitOf(work.hangar, service.defaultFit()));
+    // the airframe for the physics, and with it how it is drawn: the type's proportions, the paint chosen
+    service.fit(Object.assign(fitOf(work.hangar, service.defaultFit()), { look: lookOf(work.hangar) }));
     service.setCrew(CREW_KG);
     const job = work.job;
     if (!job) return;
@@ -179,7 +180,7 @@ export function createJourney(sim, state, save, docks, discovery, level) {
     return { moneyUsd: work.money, atDock: working() && !!docks.current(), hasJob: !!work.job };
   }
 
-  /** Buys an upgrade (fitted at once) or an aircraft (flown at once) at a dock. -> null, or why not (hangar-model.js buyBlock). */
+  /** Buys an upgrade (fitted at once), an aircraft (flown at once) or a paint (put on at once) at a dock. -> null, or why not (hangar-model.js buyBlock). */
   function buyItem(id) {
     const block = buyBlock(work.hangar, id, hangarFacts());
     if (block) return block;
@@ -196,6 +197,16 @@ export function createJourney(sim, state, save, docks, discovery, level) {
     const block = flyBlock(work.hangar, id, hangarFacts());
     if (block) return block;
     fly(work.hangar, id);
+    equip();
+    saveHere();
+    return null;
+  }
+
+  /** Puts on a paint the pilot owns, at a dock. -> null, or why not (paintBlock). */
+  function wearPaint(id) {
+    const block = paintBlock(work.hangar, id, hangarFacts());
+    if (block) return block;
+    usePaint(work.hangar, id);
     equip();
     saveHere();
     return null;
@@ -370,6 +381,7 @@ export function createJourney(sim, state, save, docks, discovery, level) {
     hangarFacts,
     buy: buyItem,
     fly: flyPlane,
+    paint: wearPaint,
     arrive,
     boardOf,
     accept,
