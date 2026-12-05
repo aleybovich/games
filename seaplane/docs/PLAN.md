@@ -222,19 +222,21 @@ Exact fields, defaults and units: `docs/ARCHITECTURE.md` section 4.4 and 4.5.
 - `sim.env.wind`: a sampler `(x, y, z, timeS, out) -> out` giving the velocity of the air in m/s
   (world axes: +x east, +y up, -z north; the direction the wind blows *to*). Default: zero wind.
 - `sim.env.sea`: `{ swellScale, chop, whitecaps, windDirX, windDirZ }` driving wave height
-  (physics and shader agree) and water shading.
+  (physics and shader agree) and water shading. `sim.env.shelterRule`: the constants of the wind
+  shelter rule (lee of land), the same in the water shader and in `sim.world.shelterAt()`.
 - `sim.env.sky`: `sunDir`, `sunColor`, `sunLightColor`, `sunLightIntensity`, `zenithColor`,
-  `midColor`, `horizonColor`, `sunHazeColor`, `cloudCover`, `ambient`, `ambientSkyColor`,
-  `ambientGroundColor`, `daylight` 0..1. Colours are linear `{ r, g, b }`.
+  `midColor`, `horizonColor`, `sunHazeColor`, `horizonGlow`, `cloudCover`, `cloudLitColor`,
+  `cloudShadeColor`, `ambient`, `ambientSkyColor`, `ambientGroundColor`, `daylight` 0..1.
+  Colours are linear `{ r, g, b }`.
 - `sim.env.fog`: `{ density, heightFalloff, color }`.
 - `sim.aircraft`: `{ emptyMassKg, payloadKg, fuelKg, fuelCapacityKg, engine: { running, powerScale }, liftScale, dragScale }`
   plus `totalMassKg()` and `thrustScale()`.
   Physics uses total mass, scales thrust by `engine.running ? powerScale : 0`, the wing's lift by
   `liftScale` and the airframe's drag by `dragScale` (both 1 for the standard aircraft).
 
-Wired into the core so far: `wind`, `sea.swellScale`, all of `sim.aircraft`. The rest of
-`sea`, `sky` and `fog` are defined with today's values but not yet read by the renderer
-(phase 0 item 3, rendering half).
+All of these are wired into the core: `wind`, `sea`, `sky`, `fog` and `sim.aircraft`. The
+renderer copies `sea`, `sky` and `fog` into its uniforms and lights once per frame; the wind
+shelter rule the water shader draws is `sim.env.shelterRule` / `sim.world.shelterAt()`.
 
 ### 4.2 Events
 `sim.on(name, fn)` returns an unsubscribe function; `sim.off`, `sim.emit`. Payloads are in
@@ -311,7 +313,7 @@ Rules for a piece:
 | 1 | Wind core: Wind Off / Easy / Real, Waves Easy / Real, gusts, terrain effects, on-water handling, HUD read-out | wind to fly in | on main: the windsock floats beside the start; windsocks at docks and cabins and drifting fire smoke are still to do |
 | 2 | Cabins: placement that finds usable shores, cabin on a slope, dock and berth, glow at dusk, map marks | cabins in the world | on main |
 | 3 | Aircraft systems and logbook: Fuel & weight Off / Real, cargo, engine failure, take-off read-out, landing grades, logbook | weight and fuel matter; every landing graded | on main |
-| 4 | Rendering groundwork: sun, sky, fog and sea surface adjustable at run time | nothing visible yet | first step on main; the rest in progress |
+| 4 | Rendering groundwork: sun, sky, fog and sea surface adjustable at run time | nothing visible yet (the water already follows Waves Real: ripples, whitecaps, calm lee) | on main |
 | 5 | Wind on the water: streaks, whitecaps, calm lee, glassy water | read the wind from the water | |
 | 6 | Weather and time of day: moving sun, dusk, fog banks, overcast | atmosphere and a clock | |
 | 7 | Missions: scenic flight, search and rescue, dead stick, short lake | four new missions | on main |
