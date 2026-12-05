@@ -1252,7 +1252,7 @@ and the instructor says what comes next and corrects gently. The choice of lesso
 - **On screen.** One caption line under the heading box (`.school-cap`, where the objective panel would be;
   the lesson shows none), fading in and out, each line 2.6 to 6 s by its length, cut short after 2.2 s when
   another waits; corrections with an amber edge. The phase chip in the top-center slot ("Downwind 800 ft ·
-  80 kt"). The target marker on the next turn. The nav map draws the circuit dashed, the current leg in cyan,
+  80 kt"; left out below 900 px wide, where the heading box and the wind chip fill the slot). The target marker on the next turn. The nav map draws the circuit dashed, the current leg in cyan,
   the lane in yellow and the touchdown point. In the world: six pairs of buoys along the touchdown zone and four
   gates down the glide path. In Watch the instructor's stick display (`ctx.coach`).
 - **The end.** Stopped on the water, the lesson waits up to 4 s for `landing:graded` and completes with the

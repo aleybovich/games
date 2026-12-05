@@ -12,3 +12,6 @@
 .school-chip .lbl{color:var(--sel)}
 @media (max-height:430px){.school-cap{font-size:15px;padding:5px 12px 6px}}
 @media (max-width:700px){.school-cap{max-width:calc(100vw - 32px)}}
+/* on a phone the top-center slot is full with the heading box and the wind and other chips: no phase chip there;
+   the captions name each phase and the map shows the leg being flown */
+@media (max-width:900px){.school-chip{display:none}}
