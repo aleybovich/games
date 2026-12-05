@@ -185,8 +185,9 @@ buttons and keys). It goes back to take-off trim at every task start; a rewind r
 - **Ring feedback** in the ridge run: a quick translucent green ✓ and a chime through a ring, a red ✗ and a low buzz
   for a ring missed or skipped (`sim.ui.flash`, for any mission to use).
 
-Status: done, awaiting merge. Merged with the current feature branch (map, weather, wind on the water); the full suite
-passes on the merge (569 unit, 292 browser), golden run unchanged, phone screenshots looked at.
+Status: done, awaiting merge. Turbo is hold to run (owner's follow-up). Merged with the current feature branch (landing
+school, sharp on phones, work goals, dock windsocks and paint); the full suite passes on the merge (626 unit, 324
+browser), golden run unchanged, phone screenshots with TURBO held looked at.
 
 ## 2. Engineering rules
 
