@@ -214,10 +214,15 @@ test('the setting survives a reload and is on the page before the menu shows', a
         const tops = [...document.querySelectorAll('#menu-tabs .tab')].map(t => Math.round(box(t).top));
         const panel = box(document.querySelector('.menu-panel'));
         const go = document.getElementById('b-go');
-        return { tops, panelTop: panel.top, panelBottom: panel.bottom, goBottom: go.hidden ? 0 : box(go).bottom, height: innerHeight };
+        // a settings row keeps its label and buttons on one line
+        const wrapped = [...document.querySelectorAll('#settings .setting')]
+          .filter(row => box(row.querySelector('.seg')).left < box(row.querySelector('.lab')).right)
+          .map(row => row.dataset.setting);
+        return { tops, wrapped, panelTop: panel.top, panelBottom: panel.bottom, goBottom: go.hidden ? 0 : box(go).bottom, height: innerHeight };
       }, tab);
       const label = `${typeof size === 'string' ? size : 'desktop'} / ${tab}`;
       assert.equal(new Set(menu.tops).size, 1, `${label}: the tabs are one row (${menu.tops})`);
+      assert.deepEqual(menu.wrapped, [], `${label}: settings rows on one line`);
       assert.ok(menu.panelTop >= 0 && menu.panelBottom <= menu.height + 0.5, `${label}: the menu is inside the screen`);
       assert.ok(menu.goBottom <= menu.height, `${label}: the Start button is on the screen`);
     }

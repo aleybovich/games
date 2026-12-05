@@ -282,7 +282,7 @@ function updateMapInfoText(g,t,u){
 }
 function drawMapTargetInfo(g,t,u){
   updateMapInfoText(g,t,u);
-  const W=mapView.size,pad=5*u,lh=SIM.ui.textPx(13)*u,lines=t.label?2:1,maxW=W*0.62;
+  const W=mapView.size,pad=5*u,lh=SIM.ui.textPx(13)*u,lines=t.label?2:1,maxW=W*0.62*SIM.ui.textPx(11)/11;
   const w=Math.min(maxW,Math.max(MAP_INFO.labelW,MAP_INFO.lineW)+2*pad+10*u),h=lines*lh+pad*1.2,x=4*u,y=W-4*u-h;
   g.fillStyle='rgba(8,14,18,0.72)';g.beginPath();g.rect(x,y,w,h);g.fill();
   g.fillStyle=MAP_TARGET_COLOR;g.fillRect(x,y,2.5*u,h);
