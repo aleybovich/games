@@ -24,7 +24,7 @@ seaplane/
   js/core/                 the simulator, classic scripts sharing one global scope
     util.js terrain.js waves.js renderer.js env-uniforms.js sky.js textures.js env-map.js lights.js water.js
     terrain-material.js scenery.js cabin-sites.js cabin-view.js chunks.js chunk-arrivals.js postfx.js particles.js
-    warmup.js aircraft-model.js
+    warmup.js aircraft-model.js aircraft-look.js
     trim-model.js          elevator trim, pure logic (unit-tested in Node); trim.js wires it (setting, keys, HUD)
     physics.js input.js audio.js task-helpers.js tasks.js tasks/*.js task-runtime.js
     menu.js trim.js render-pose.js camera.js hud.js nav-map.js nav-map-input.js rewind-history.js rewind.js
@@ -340,6 +340,8 @@ liftScale: 1   multiplies the wing's lift coefficient (a STOL kit, a bigger wing
 dragScale: 1   multiplies the airframe's parasite drag (fairings: below 1)
 totalMassKg()  -> empty + payload + fuel (never below 800)
 thrustScale()  -> engine.running ? max(0, powerScale) : 0
+setLook(look)  -> the look now. How the aircraft is drawn: { span, length, paint } (below). null: the default
+look()         -> the look now (a copy): { span: 1, length: 1, paint: null } by default
 ```
 Physics reads the total mass, the thrust scale and the two scales on every step (default 1900 kg, full
 thrust and both scales 1, which multiply by exactly 1: the flight is bit-identical to before). A value
@@ -347,6 +349,23 @@ that is not a positive number reads as 1. The moments of inertia are fixed; load
 propeller slows, the RPM read-out goes to 0 and the engine sound fades out; in the air the propeller still
 windmills and drags like an idling one (`propellerDragAreaM2` in `js/core/physics.js`, PLAN 1.7).
 `plane.massKg` is the mass physics used on the last step.
+
+**The look** (`js/core/aircraft-look.js`; what a look may be: `aircraftLook` in `js/api/aircraft.js`). Looks
+only: the physics never reads it, so the golden trajectories cannot change with it.
+- `span` scales the model sideways and in height alike (so the propeller disc stays round), `length` along the
+  fuselage; both 0.5 to 2, anything else reads as 1. The model is lifted so that the keel of its floats stays
+  where it was: a bigger type still sits on the water. The cockpit camera and the soft shadow on the water follow
+  the scale. Another aircraft type is this one model with other proportions (the work mode's Otter: 1.16 and 1.3).
+- `paint` is null (the paint the model is built with) or `{ body, accent, trim, nose }` as `0xRRGGBB`, any of
+  them left out: body the white, accent the red (stripe, fin, wing tips, rudder), trim the gold line, nose the
+  cowl. The parts are found once on the model by their built colour (vertex colours and plain painted
+  materials); a scheme rewrites those and leaves windows, belly, floats and metal alone.
+- The default look writes nothing: the scale stays exactly 1 and no colour is touched, so the standard aircraft is
+  drawn as before (`tests/e2e/career-look.test.js` sets a look, takes it off and compares every vertex colour,
+  material colour and the model's matrix bit for bit; the colour buffers of an aircraft never given a look have
+  never been written). Setting the look that is on already does nothing.
+- Features set the look through the aircraft service's `fit` (4.13), which also puts the default back at every
+  reset on the water: every task starts with the standard aircraft in its original paint.
 
 ### 4.6 Tasks and flight state
 
@@ -491,7 +510,9 @@ scene                          the THREE.Scene
 chunkSize                      1000 (m)
 home                           { x, z, heading } where every task starts (heading in radians)
 shelterAt(x, z, windDirX, windDirZ)   -> 0..1 wind shelter of the water at (x, z), see 4.4.2
-cabins()                       -> cabin records of the chunks loaded right now (near the aircraft)
+cabins(minSegs)                -> cabin records of the chunks loaded right now (near the aircraft); with minSegs
+                               only those of chunks at least that detailed (segments per side: the near ones;
+                               from 32 a chunk carries the cabin model, so 64 is "close enough to make out")
 cabinInChunk(cx, cz)           -> Promise of the cabin record of that chunk, or null
 cabinsWithin(x, z, radiusM)    -> Promise of the cabin records within radiusM of x, z, nearest first
 warmUp(object)                 registers a model a feature will show later (a boat, a whale, a stand-in with the
@@ -806,7 +827,7 @@ windsocks()                  -> [{ x, y, z, floating, shown, towardDeg, speedKt 
   3 microseconds): fine for a windsock, not for hundreds of particles a frame.
 - **Windsocks** (`windsock-model.js`, `windsock-view.js`, `windsock-wiring.js`): one floats beside the
   start, 50 m ahead of the aircraft and 24 m to its right; other features put theirs up with
-  `addWindsock`. A sock looks the wind up at its mouth four times a second (`sampleAt`, so gusts and
+  `addWindsock` (the work mode puts one on every cabin dock near the aircraft, 4.18). A sock looks the wind up at its mouth four times a second (`sampleAt`, so gusts and
   the shelter of the land show) and swings to it over about a second. It has five bands and each
   fills with another 3 kt: hanging in a calm, half out at 7 to 8 kt, straight out from 15 kt. Socks
   are hidden while the wind is off, and they move on `frame`, so `sim.debug.advance` moves them too.
@@ -818,7 +839,7 @@ windsocks()                  -> [{ x, y, z, floating, shown, towardDeg, speedKt 
 
 Provided by `js/features/aircraft/` (may be `null`). It owns `sim.aircraft.payloadKg`,
 `fuelKg` and `engine.running`, and through `fit()` the airframe: `emptyMassKg`, `fuelCapacityKg`,
-`engine.powerScale`, `liftScale` and `dragScale`.
+`engine.powerScale`, `liftScale` and `dragScale`, and with them the look (`sim.aircraft.setLook`, 4.5).
 
 ```
 level()                    -> 'off' | 'real' (the Fuel & weight setting, store key `set.fuel`)
@@ -838,8 +859,9 @@ setFuel(kg)                -> the fuel aboard afterwards (limited to the tank). 
 setCrew(kg)                -> the crew weight afterwards (default 160 kg, pilot and one; work flies the pilot
                               alone, 80 kg). Cargo stays aboard; back to the default at the next reset on the water
 fit(spec)                  -> the airframe afterwards. spec: { emptyMassKg, fuelCapacityKg, maxTakeoffMassKg,
-                              maxCargoKg, powerScale, liftScale, dragScale }; what is left out (or not a positive
-                              number) is the default. An upgrade or another aircraft type; the load limits, the
+                              maxCargoKg, powerScale, liftScale, dragScale, look }; what is left out (or not a positive
+                              number) is the default. look: how it is drawn, { span, length, paint }, handed to
+                              sim.aircraft.setLook (4.5; not part of what fit returns), the default when left out. An upgrade or another aircraft type; the load limits, the
                               overweight warning and the take-off estimate follow it. Back to the default at the
                               next reset on the water, so whoever fits it does so again after a reset (4.18)
 defaultFit()               -> the standard airframe as a spec (a copy)
@@ -875,7 +897,7 @@ defaults()                 -> { payloadKg, fuelKg } every task starts with
 - Switching to Off puts the default fuel back aboard (and restarts an engine that ran dry).
 
 **When the aircraft is reset.** Every reset on the water (`reset` with `airborne: false`)
-gives the default aircraft: crew only, 180 kg fuel, engine running. That is every task start
+gives the default aircraft: crew only, 180 kg fuel, engine running, the standard airframe and look. That is every task start
 (the core puts the aircraft at home before it calls the task's `start(ctx)`), `ctx.placeOnWater` and
 `sim.debug.reset`. A free flight that goes on after a mission (`task:start` with
 `continued: true`) keeps everything. So:
@@ -911,8 +933,12 @@ Provided by `js/features/flightlog/` (may be `null`). It listens to the core's `
 ```
 entries(limit)       -> logbook entries, newest first: { type, title, detail, time, data? }
 totals()             -> { flights, flightSeconds, hours, distanceKm, landings, averageScore, averageGrade,
-                          bestScore, bestGrade, crashes, missionsCompleted, missionsFailed }
-                        (averages and bests are null before the first landing)
+                          bestScore, bestGrade, crashes, missionsCompleted, missionsFailed, extra }
+                        (averages and bests are null before the first landing; extra: the totals other
+                        features added, [{ id, label, value }] with value as text)
+addTotal(spec)       -> another feature's own total in the Logbook tab: { id, label, value() }, value() the
+                        figure as text now, or null while there is nothing to show (the box is then left
+                        out). Returns { remove() }, or null for a bad spec. Adding an id again replaces it
 lastLanding()        -> the last landing:graded payload (a copy), or null
 record(entry)        -> adds another feature's entry { type, title, detail, time?, data? } (type required;
                         time defaults to now, ms since 1970). Returns the stored entry, or null
@@ -945,7 +971,10 @@ crash is already logged) get entries of their own. The newest 200 entries are ke
 are kept separately and stay exact. Saved under store key `flightlog` as
 `{ v: 1, totals, entries }` after every change; missing or damaged fields read as empty.
 The Logbook tab (menu section `logbook`) shows the totals and the newest 60 entries; an entry of
-any type shows its title, time and detail. `flightlog:entry` (the entry) is emitted for every
+any type shows its title, time and detail. Totals of other features (`addTotal`, `extra-totals-model.js`)
+follow the flight totals in the same row. The feature that owns such a figure keeps and saves it; the
+flight log only reads it when the tab is drawn, so nothing is counted twice (the work mode adds Jobs,
+Earned and Cabins, 4.18). `flightlog:entry` (the entry) is emitted for every
 new entry.
 
 ### 4.15 Missions: `js/features/missions/`
@@ -1301,17 +1330,19 @@ accept(jobId)        -> the job, loaded aboard, or null (not at that dock, slot 
 unload()             -> the pay slip { jobId, title, lines: [{ id, label, usd }], totalUsd }, or null when not
                         at the job's destination. Line ids: pay, landing, streak, fuel
 dropJob()            -> the job handed back (no cost; the streak ends), or null
-hangar()             -> { plane, planes, upgrades, capacity: { cargoKg, seats, boardJobs } }
+hangar()             -> { plane, planes, upgrades, paint, paints, capacity: { cargoKg, seats, boardJobs } }
 buy(id), fly(id)     -> null when done, else why not: 'unknown' | 'owned' | 'flying' | 'away' (not at a
                         dock) | 'loaded' (an aircraft is not changed with a job aboard) | 'money'
+paint(id)            -> puts on a paint already bought: null, or 'unknown' (not owned) | 'on' | 'away'
 lastSlip(), jobsDone(), streak(), taskId
+goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, or null when everything is bought
 ```
 - **Files.** Numbers: `config.js`, `hangar-config.js`. Pure models: `job-model.js` (one job), `board-model.js`
   (a dock's board), `pay-model.js` (quotes and the slip), `work-model.js` (the saved journey and every change to
-  it), `hangar-model.js`, `menu-model.js` and `objective-model.js` (what the views show), `pose-model.js`. Views:
+  it), `hangar-model.js`, `goal-model.js`, `dock-sock-model.js`, `menu-model.js` and `objective-model.js` (what the views show), `pose-model.js`. Views:
   `board-view.js`, `hangar-view.js`, `hud-view.js`, `map-view.js`. Wiring: `dock-wiring.js` (docks and
   destinations), `journey-wiring.js` (the journey against the sim: money, fuel, jobs, crash, saving),
-  `work-ui-wiring.js` (Work tab, HUD line, slip), `work-task.js` (the task and its action button).
+  `work-ui-wiring.js` (Work tab, HUD line, slip), `totals-wiring.js` (logbook totals), `dock-sock-wiring.js` (windsocks), `work-task.js` (the task and its action button).
 - **Boards.** Every dock (home and each cabin) offers `BOARD_JOBS` (3; 5 with the dispatch radio) jobs to
   distinct destinations: the cabins within 7 km, plus discovered cabins up to 25 km (long hauls). A board is
   drawn from `mixSeed(journey seed, dock id, jobs done)`, so a reload or a rewind shows the same cards and every
@@ -1338,20 +1369,47 @@ lastSlip(), jobsDone(), streak(), taskId
   line of effect, and what they change. `capacityOf(hangar)` gives what boards may offer (`cargoKg`, `seats`,
   `boardJobs`); `fitOf(hangar, aircraft.defaultFit())` gives the airframe handed to `aircraft.fit` (4.13) at
   task start, after every water reset while working (a reset restores the standard airframe) and after a
-  purchase. With the Beaver and no upgrades it is exactly the standard airframe. The Otter is an airframe fit
-  on the same 3D model. `tools/measure-fit.mjs` flies every item in the real physics (take-off run, cruise);
+  purchase. With the Beaver and no upgrades it is exactly the standard airframe. `lookOf(hangar)` is the `look`
+  that goes with the fit: the Otter is the same 3D model drawn wider and longer (`look: { span: 1.16, length:
+  1.3 }` in `PLANES`), and the paint chosen goes on whichever aircraft is flown; null (the standard look) for the
+  Beaver in its original paint.
+- **Paint** (`PAINTS` in `hangar-config.js`): Red & white (the original, free), Ocean blue, Forest green, Bush
+  yellow, Midnight, `PAINT_PRICE_USD` (300) each. Bought at a dock with one press on its chip (a job aboard is no
+  obstacle), put on at once; the ones owned change for nothing. Saved in the hangar as `paint` and `paints`. For
+  looks only: never the goal line's next thing.
+- **The hangar's layout**: the aircraft flown in a line, then Aircraft, Upgrades and Paint (a row of chips with
+  the scheme's two colours). On a phone (844x390) the rows stand two abreast, so both aircraft and the first two
+  upgrades show without scrolling (the line about the aircraft flown is left out there). `tools/measure-fit.mjs` flies every item in the real physics (take-off run, cruise);
   the effect lines quote its results: run it after changing the numbers.
+- **Windsocks at the docks** (`dock-sock-model.js`, `dock-sock-wiring.js`). Every cabin dock near the aircraft
+  carries a windsock, in every mode: the wind feature's own (`wind.addWindsock` through the service, so it is
+  hidden while the wind is off and missing without that feature), at 0.6 of its size, on the dock head at the
+  corner away from the lamp. "Near" is `sim.world.cabins(64)`: the chunk the aircraft is in and its neighbours
+  (two rings at High), at most `DOCK_SOCK.max` (6), the nearest first. The set is looked at again one frame after
+  a `chunk:add` or `chunk:remove`: a dock whose terrain went loses its windsock, one that stays keeps it. The
+  home dock has the wind feature's floating one beside the start.
+- **The goal line** (`goal-model.js`). Under the Work tab's heading, on the board and in the hangar, one line
+  says what to save for next: the cheapest upgrade or aircraft not owned yet and what is still missing ("Next:
+  Cargo pod · $420 to go", "Next: the Otter · ready to buy in the Hangar"). Nothing once everything is bought.
+- **Logbook totals** (`totals-wiring.js`). Through the flight log's `addTotal` (4.14) the Logbook tab shows
+  Jobs (deliveries), Earned (what the pay slips came to, `earnedUsd` in the journey; spending never lowers it)
+  and Cabins (found). Jobs and Earned show once the journey has begun, Cabins once one is found. The flight
+  log may be missing or installed later (`service:added`).
 - **Saved** in the `career` object beside `sites` as `work` (`WORK_VERSION` 2; an older or damaged one starts a
   new journey, the cabins found are kept): seed, money, fuel, fuel due, the job with its landing grade and
-  rewind mark, the last dock, the pose, a pending crash, the last slip, jobs done, the streak, the hangar. Saved
+  rewind mark, the last dock, the pose, a pending crash, the last slip, jobs done, the money earned in all, the
+  streak, the hangar (aircraft, upgrades, paints). Saved
   at every berth, purchase and delivery, on pause, and every `SAVE_EVERY_S` of flight.
 - **Events.** `job:accepted` `{ job }`; `job:done` `{ job, slip, money }`; `job:lost` `{ job, reason: 'crash' |
   'dropped' }`; `career:money` `{ money, change, reason: 'start' | 'job' | 'repair' | 'tow' | 'hangar' | 'earn' |
   'spend' | the caller's }`; `career:bought` `{ id, hangar }`. Each delivery is a logbook entry (type `job`).
-- **Tests.** Unit: `career-board`, `career-pay`, `career-work`, `career-menu`, `career-hangar` (`tests/unit/`).
+- **Tests.** Unit: `career-board`, `career-pay`, `career-work`, `career-menu`, `career-hangar`, `career-goal`, `career-dock-sock`
+  (`tests/unit/`).
   Browser: `tests/e2e/career-work.test.js` (the loop end to end, resume, crash and repair, tow, Fuel & weight)
   and `career-hangar.test.js` (buying, the fit in the physics, the Otter flying a job, saving; other modes
-  untouched). Screenshots `career-board-*`, `career-objective-*`, `career-slip-*`, `career-crash-*`,
+  untouched), `career-goal.test.js` (the goal line, the logbook totals, a reload), `career-look.test.js` (the default look bit for bit, the Otter's proportions, paints bought, worn and
+  saved, the hangar on a phone), `career-windsock.test.js` (a windsock on
+  the dock, turning with the wind, gone with its terrain, hidden with the wind off). Screenshots `career-board-*`, `career-objective-*`, `career-slip-*`, `career-crash-*`,
   `career-hangar-*` at 1280x720 and 844x390.
 
 ### 4.19 Time of day and weather: `sim.service('atmosphere')`

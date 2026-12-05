@@ -28,8 +28,8 @@ and progress that carries over. This file is the brief every contributor works f
 - Sea state follows the wind: swell height, whitecaps, wind streaks, calm patches in the lee.
   The pilot can read wind direction and strength from the water.
 - **Glassy water**: in a dead calm the surface is a mirror and height is hard to judge.
-- Aids: a windsock beside the start (built; docks and cabins can get theirs through
-  `wind.addWindsock`), smoke drift, a HUD wind readout (always on in Easy, coarse or
+- Aids: a windsock beside the start and one on every cabin dock near the aircraft (built; the
+  docks' are put up by the work mode through `wind.addWindsock`), smoke drift, a HUD wind readout (always on in Easy, coarse or
   delayed in Real so reading the water matters).
 
 ### 1.2 Work mode: pick a job, fly it, get paid
@@ -78,6 +78,9 @@ the last dock for $50. Nothing else costs money: no upkeep, no fees, no time.
 | STOL kit | $3,500 | lifts off 5 kt slower: take-off run 17 % shorter, gentler landings |
 | **Otter** (second aircraft) | $15,000 | 800 kg or 8 seats, about 13 kt faster; heavy: fully loaded it needs a third more water (640 m against 480 m) |
 
+**Paint**: Ocean blue, Forest green, Bush yellow, Midnight, $300 each beside the original red and white; for
+looks only, worn by whichever aircraft is flown, changed for nothing among those owned.
+
 Upgrades stay fitted on both aircraft. Changing between owned aircraft is free, at a dock, with no job
 aboard. Free flight and the missions always fly the standard Beaver and never touch the money.
 
@@ -104,10 +107,10 @@ airframe, for which all hooks multiply by exactly 1, so the other modes fly as b
 | WB | The loop: boards, jobs, UNLOAD, pay slip, tip, streak, specials, new places, long hauls, automatic fuel, repair, tow, Work Easy / Normal | on main |
 | WC | Hangar: five upgrades through `aircraft.fit` | on main |
 | WD | Second aircraft: the Otter | on main |
-| WE | Own look for the Otter and a paint choice (needs a small tint or model hook in the core) | planned |
+| WE | Own look for the Otter (the model drawn 16 % wider and 30 % longer) and a paint choice (four schemes, $300 each), through `sim.aircraft.setLook` | on main |
 | WF | Skill jobs that reuse the missions' scoring through a service, never an import: scenic tour (smooth flying tip), rescue pick-up, short-lake delivery | planned |
 | WG | Weather and wind bonuses on the card once pieces 5 and 6 exist ("gusty at the destination: +15 %") | planned |
-| WH | A goal line in the Work tab ("Next: the Otter, $6,200 to go") and totals in the logbook | planned |
+| WH | A goal line in the Work tab ("Next: the Otter · $6,200 to go": the cheapest thing not owned yet) and work totals in the logbook (jobs, money earned, cabins found) | on main |
 
 ### 1.3 Payload and fuel
 - Cargo and passengers have weight; weight changes take-off run, climb and stall speed.
@@ -315,7 +318,7 @@ Rules for a piece:
 | # | Piece | Gives the player | Status |
 |---|---|---|---|
 | 0 | Foundation: split into files, public API, test harness, offline lists | nothing visible; same game, tabbed menu | on main |
-| 1 | Wind core: Wind Off / Easy / Real, Waves Easy / Real, gusts, terrain effects, on-water handling, HUD read-out | wind to fly in | on main: the windsock floats beside the start; windsocks at docks and cabins are still to do (fire smoke drifts with the wind since piece 5) |
+| 1 | Wind core: Wind Off / Easy / Real, Waves Easy / Real, gusts, terrain effects, on-water handling, HUD read-out | wind to fly in | on main: the windsock floats beside the start and stands on the cabin docks; fire smoke drifts with the wind since piece 5 |
 | 2 | Cabins: placement that finds usable shores, cabin on a slope, dock and berth, glow at dusk, map marks | cabins in the world | on main |
 | 3 | Aircraft systems and logbook: Fuel & weight Off / Real, cargo, engine failure, take-off read-out, landing grades, logbook | weight and fuel matter; every landing graded | on main |
 | 4 | Rendering groundwork: sun, sky, fog and sea surface adjustable at run time | nothing visible yet (the water already follows Waves Real: ripples, whitecaps, calm lee) | on main |

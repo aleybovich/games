@@ -63,7 +63,7 @@ function card(item, onAccept) {
  * Fills `pane` (under the heading). model: menu-model.js paneModel(); actions: { accept(jobId), drop(), tow() }.
  */
 export function renderBoard(pane, model, actions) {
-  if (model.status) pane.append(el('p', 'wk-note', model.status));
+  if (model.status) pane.append(el('p', 'wk-note wk-status', model.status));
   if (model.job) pane.append(jobBox(model.job, actions.drop));
   if (model.note) pane.append(el('p', 'wk-note wk-board-note', model.note));
   if (model.cards.length) {
@@ -91,7 +91,7 @@ function viewSwitch(current, onView) {
 
 /**
  * The pane with its heading: title, the Board | Hangar switch once the journey has begun (view: the one
- * showing, onView(id)), the money. Returns the pane to fill.
+ * showing, onView(id)), the money, and under it the goal line. Returns the pane to fill.
  */
 export function renderWorkPane(container, model, view, onView) {
   const pane = el('div', 'work');
@@ -100,6 +100,7 @@ export function renderWorkPane(container, model, view, onView) {
   if (model.meta) head.append(viewSwitch(view, onView));
   head.append(el('div', 'wk-meta', model.meta));
   pane.append(head);
+  if (model.goal) pane.append(el('p', 'wk-note wk-goal', model.goal));
   container.append(pane);
   return pane;
 }
