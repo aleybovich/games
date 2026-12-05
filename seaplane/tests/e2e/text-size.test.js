@@ -194,6 +194,26 @@ test('the setting survives a reload and is on the page before the menu shows', a
   const sizes = await game.evaluate(fontSizes);
   for (const [selector, px] of Object.entries(smallSizes)) assert.equal(sizes[selector], px + MEDIUM_EXTRA_PX, selector);
   await game.screenshot(path.join(ARTIFACTS, 'text-size-medium-phone-settings.png'), { frames: 1 });
+
+  // the menu at Medium: the tab row stays one line, the panel and its Start button stay on the screen
+  for (const size of ['phone', { width: 1280, height: 720 }]) {
+    await game.setSize(size);
+    for (const tab of ['settings', 'career', 'logbook', 'help']) {
+      const menu = await game.evaluate(id => {
+        window.SeaplaneSim.ui.selectMenuTab(id);
+        const box = el => el.getBoundingClientRect();
+        const tops = [...document.querySelectorAll('#menu-tabs .tab')].map(t => Math.round(box(t).top));
+        const panel = box(document.querySelector('.menu-panel'));
+        const go = document.getElementById('b-go');
+        return { tops, panelTop: panel.top, panelBottom: panel.bottom, goBottom: go.hidden ? 0 : box(go).bottom, height: innerHeight };
+      }, tab);
+      const label = `${typeof size === 'string' ? size : 'desktop'} / ${tab}`;
+      assert.equal(new Set(menu.tops).size, 1, `${label}: the tabs are one row (${menu.tops})`);
+      assert.ok(menu.panelTop >= 0 && menu.panelBottom <= menu.height + 0.5, `${label}: the menu is inside the screen`);
+      assert.ok(menu.goBottom <= menu.height, `${label}: the Start button is on the screen`);
+    }
+  }
+  await game.setSize('phone');
 });
 
 test('at Medium on a phone the HUD stays clear of itself and the controls: a mission with an objective and a target', async () => {
