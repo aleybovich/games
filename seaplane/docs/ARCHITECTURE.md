@@ -4,8 +4,10 @@ This is the reference for everyone who adds to the game. `docs/PLAN.md` says wha
 building and the rules; this file says how the code is laid out and what the public API is.
 If the code and this file disagree, that is a bug: fix one of them in the same change.
 
-Contents: 1 file map, 2 load order, 3 conventions and units, 4 the public API (4.12: the wind service, 4.13: the aircraft service,
-4.14: the flight log, 4.15: the missions, 4.16: the wildlife service, 4.17: the crash debrief, 4.18: the work mode),
+Contents: 1 file map, 2 load order, 3 conventions and units, 4 the public API (4.7: the world, with the docks,
+4.9: the nav map, with the target's line of sight, 4.12: the wind service, 4.13: the aircraft service,
+4.14: the flight log, 4.15: the missions, 4.16: the wildlife service, 4.17: the crash debrief, 4.18: the work mode,
+4.19: time of day and weather, 4.20: the landing school, 4.21: Turbo, 4.22: saved session and reset),
 5 events, 6 HUD and menu, 7 adding a feature, 8 tests, 9 offline, 10 gotchas.
 
 ## 1. File map
@@ -26,6 +28,9 @@ seaplane/
     terrain-material.js scenery.js cabin-sites.js dock-model.js cabin-view.js chunks.js chunk-arrivals.js postfx.js particles.js
     warmup.js aircraft-model.js aircraft-look.js
     trim-model.js          elevator trim, pure logic (unit-tested in Node); trim.js wires it (setting, keys, HUD)
+    turbo-model.js         Turbo, the time fast-forward, pure (unit-tested); turbo.js wires it (setting, button, key, auto-off, 4.21)
+    session-model.js       where the player left off and what a reset clears, pure (unit-tested); session.js wires it (4.22)
+    ring-model.js          passing a marker ring, pure (unit-tested); the ridge run's tick and cross
     physics.js input.js audio.js task-helpers.js tasks.js tasks/*.js task-runtime.js
     dock-view.js (after tasks.js: the home dock stands at START)
     menu.js trim.js render-pose.js camera.js sightline-model.js target-sight.js hud.js nav-map.js nav-map-input.js
@@ -145,8 +150,11 @@ The planned services and their interfaces are listed in PLAN.md section 4.3.
 sim.store.get(key, fallback)   -> the saved value, or fallback (missing, unreadable, storage blocked)
 sim.store.set(key, value)      -> true when saved
 sim.store.remove(key)
+sim.store.keys()               -> the keys saved under the prefix, without it ([] when storage is blocked)
+sim.store.lock()               set() saves nothing from now on, until the page loads again (a reset about to reload, 4.22)
 ```
-Never throws. Save one versioned object per feature (PLAN rule 6), e.g. key `career`.
+Never throws. Save one versioned object per feature (PLAN rule 6), e.g. key `career`. The core's old `lsSet` writes
+its `ff.` keys through the store too, so `lock()` covers them.
 
 ### 4.4 Environment: `sim.env` (features write, the core reads)
 
@@ -635,6 +643,7 @@ hudSlots  -> ['left', 'top-center', 'bottom-left']
 toast(text, seconds = 2.6)
 banner(title, { text, kind: 'info' | 'good' | 'warn' | 'bad', seconds = 3, onTap })   banner(null) hides it; the pilot closes it with a tap
                                                      (onTap runs then, not on a timeout or a replacement)
+flash('ok' | 'miss', { sound = true, seconds = 0.8 })   a quick translucent green tick or red cross above the centre
 action(label, fn, owner = 'feature')    action(null, null, owner) removes that owner's action
 pressAction() -> true when an action ran
 resultNote(owner, text | element | null) -> the note element, or null   a note on the result screen
@@ -662,6 +671,14 @@ resultNote(owner, text | element | null) -> the note element, or null   a note o
   a note too long for it scrolls (the notes box, scrolled back to the top each time) while the title and the
   buttons stay put; at 844x390 the title, reason, stats, about four lines of notes and the buttons share the
   height, so keep an ordinary note short. The crash debrief has a two-column crash screen of its own (4.17).
+- **Flash**: `sim.ui.flash(kind)` shows a round translucent mark (`#flash`, `css/flash.css`) a little above the middle of
+  the view, clear of the aircraft in the chase view: a green ✓ for `'ok'`, a red ✗ for `'miss'`. It scales in, holds and
+  fades out in 0.8 s and never takes a touch; a new flash restarts it. With `sound` (the default) the core plays a
+  bright two-note chime or a short low buzz through its own audio (`sfx.cue`, `js/core/audio.js`), which follows the
+  Sound setting: nothing at all while Sound is Off. The ridge run uses it for every ring (passed, missed, skipped); any
+  mission may. `seconds` stretches it (screenshots). `ui:flash { kind, sound }` is emitted.
+- **Attention events**: a banner that comes up emits `ui:banner { title, kind }`, a new label on the action button
+  `ui:action { label }` (not when the same action is set again). Turbo drops back to 1x on both (4.21).
 - HUD slots are described in section 6.
 
 ### 4.9 Nav map: `sim.map`
@@ -695,8 +712,8 @@ at `planeX, planeY`, not at `size / 2`.
 **The navigation target** (`js/api/map-target.js`, pure). One target is shown at a time: a yellow diamond with a
 dashed course line from the aircraft, or, when it is off the map, the line runs to an arrow on the map's edge (and
 when even the line misses the map, an arrow on the edge still points to it). Its label, bearing (degrees from the
-aircraft, true) and distance sit in the map's lower-left corner. The HUD shows the same target: bearing and
-distance in the heading box and a marker in the 3D view.
+aircraft, true) and distance sit in the map's lower-left corner, drawn over the compass letters. The HUD shows the
+same target: bearing and distance in the heading box and a marker in the 3D view.
 - Each owner holds at most one target. The one shown is the one whose owner set it most recently *from nothing*,
   so a target that only moves (set again every frame) does not take over from another owner's.
 - The running task's target is the owner `'task'`, set by `ctx.target(pos, label)` (4.6).
@@ -791,6 +808,9 @@ setTaskSeed(seed | null)               fix ctx.rand for the tasks started from n
 setRealtime(bool)  setRendering(bool)  freeze / unfreeze the real-time loop and drawing
 renderFrames(count) -> Promise         draw frames (and let terrain stream in and join the scene), e.g. before
                                        a screenshot
+frame(dtS = 1/60, { budgetMs }) -> { frames, mode }   one real frame of the main loop without drawing, Turbo's extra
+                                       simulation frames included (4.21); budgetMs: Turbo's CPU budget for it
+                                       (default none: the full rate, repeatable)
 stepsPerFrame = 2, stepSeconds = 1/120
 ```
 A debug frame is exactly two physics steps (1/60 s): input, physics, task update, events.
@@ -1644,12 +1664,146 @@ and the instructor says what comes next and corrects gently. The choice of lesso
   12 kt wind landing into it; the narration in order; taking over by key, flaps and stick, and back; Guided's
   advice for too fast, too low and off the centreline on final; a crash with rewind and debrief).
   Screenshots `school-{desktop,phone}-{takeoff,downwind,map,final,guided-advice}.png` at 1280x720 and 844x390.
+### 4.21 Turbo: `sim.turbo`
+
+The time fast-forward (owner's requests: "coast to a place faster without flying faster"; "turbo only runs while i
+keep turbo button pushed. Turbo stops once i release the button"). Core: `js/core/turbo-model.js` (pure,
+unit-tested), `js/core/turbo.js` (setting, button, key, hold, auto-off, `sim.turbo`), the loop in `js/core/main.js`
+(`updateSim`), `css/turbo.css`.
+
+```
+sim.turbo.rate()        -> 1 | 2 | 4 | 8: simulation frames per drawn frame, as chosen
+sim.turbo.actual()      -> the measured rate (frames run per drawn frame, smoothed over about 0.6 s of real time; it starts at the rate chosen)
+sim.turbo.press()       hold TURBO down, as the button and the T key do: 2x at once, then up the hold steps (below),
+                           or a note why it cannot run
+sim.turbo.release()     let go of press(): back to 1x at once (unless the button or the key still holds it)
+sim.turbo.held()        -> something holds TURBO down (the button, the key or press())
+sim.turbo.set(rate)     -> null when done, else why not: 'off' (the setting) or an auto-off reason (below). For tests
+                           and scripts: the rate stays until an auto-off rule, off() or a release of a hold.
+                           Any number becomes the largest rate at or below it; 1 (or less) is always allowed
+sim.turbo.off(reason)   back to 1x; a reason (a key below, or a text of your own) is shown as a toast
+sim.turbo.blocked()     -> the reason Turbo could not engage now, or null
+sim.turbo.enabled()     -> the Turbo setting is On
+sim.turbo.rates         [1, 2, 4, 8]
+sim.turbo.holdSteps     [{ heldS: 0, rate: 2 }, { heldS: 1, rate: 4 }, { heldS: 2.5, rate: 8 }]
+```
+- **Hold to run.** Time runs fast only while the TURBO button (a finger or the mouse, held down) or the **T** key is
+  held. Pressing gives 2x at once; held on, the rate steps up with real time: 4x after 1 s, 8x after 2.5 s
+  (`holdSteps` in `defaultTurboConfig`, `heldTurboRate`; `turboHoldTick(dt)` is called once per drawn frame by
+  `updateSim`, so the steps follow real time whatever the rate). Letting go returns to 1x at once, and so does
+  anything that may swallow the release: `pointercancel` or `lostpointercapture` on the button (the pointer is
+  captured, so a finger sliding off still ends there), the window losing focus (`blur`), the page hidden
+  (`visibilitychange`), the menu opening, the setting turned Off. The button and the key count as one hold: it ends
+  when the last of them lets go. There is no tap: a click does nothing.
+- **How.** A drawn frame normally runs one simulation frame of its real dt (input, the fixed 120 Hz physics steps that
+  fit, the task update, physics events, `frame(dt)`). With Turbo at N it runs up to N such frames in a row, each exactly
+  an ordinary one: **more steps per drawn frame, never a bigger step**. The aircraft flies at its real speed and
+  everything that runs on simulation time goes N times as fast with it: `plane.time` and the wind's gusts and drift,
+  `ctx.time` and the missions, every `frame(dt)` listener (the atmosphere clock, wildlife, the work mode, the flight
+  log). Things that run on real time stay as they are: drawing, the camera, particles, sound, toasts and banners. The
+  golden trajectories are untouched (Turbo is 1x there), and a flight flown at 4x is bit-identical to the same frames
+  flown at 1x (`tests/e2e/turbo.test.js`).
+- **CPU budget.** After each simulation frame the loop asks `turboWantsAnother(framesRun, rate, elapsedMs, dt)`: never
+  more than the rate, and another frame only if it is expected to finish within 40 % of the real frame time
+  (`budgetShare`, at least 4 ms). Each frame's cost grows with dt, so a slow phone gets fewer frames per drawn frame
+  and the game runs slower than chosen instead of freezing (no spiral: the budget grows with the frame time too). The
+  button then shows the rate chosen in its label and the rate measured below ("TURBO 8×" over "2.6×").
+- **Auto-off** (`turboBlockReason`, checked after every simulation frame while Turbo runs, and before each hold step;
+  most urgent first). The pilot gets a toast "Turbo off: …". A rule cuts the hold too: holding on keeps 1x, and the
+  pilot lets go and presses again to carry on (and is told why if it still cannot run):
+
+  | Reason | When | Note |
+  |---|---|---|
+  | `crash` | crashed (also the `crash` event) | crashed |
+  | `water` | on the water, or not yet flying (`plane.flying`); also `touchdown` | on the water |
+  | `engine` | `sim.aircraft.engine.running` false (also `aircraft:engine`) | engine failure |
+  | `stall` | `plane.stall` | stall warning |
+  | `fuel` | `aircraft:fuel-low` since the last reset; on engaging also `fuel().state` not `'ok'` | low fuel |
+  | `low` | below 300 ft above the ground or the sea under the aircraft | below 300 ft |
+  | `terrain` / `descent` | the straight path 4, 8, 12, 16 and 20 s ahead (with the vertical speed) comes within 300 ft of land / of the sea | terrain ahead / descending low |
+  | `target` | the navigation target shown (4.9) within 1 km, or reached within 60 s at the present ground speed | approaching target |
+  | `message` | a banner comes up (`ui:banner`) | new message |
+  | `action` | a new action comes up on the action button (`ui:action`) | action ready |
+
+  Dropped silently (also cutting a hold): the menu opening, a reset, a task start or end, a rewind. A press that cannot
+  engage Turbo shows why instead ("Turbo works in the air only", "Turbo: climb above 300 ft first", ...) and stays cut
+  while held. Turbo always starts at 1x.
+- **On screen.** TURBO is a button at the top of the power read-outs beside the throttle (`#b-turbo`, first in
+  `.thr .rd`), at least 68 x 44 px so a thumb can hold it, which is also the indicator: dimmed, "TURBO" over "HOLD"
+  at normal time; while held, "TURBO" over the rate ("2×", "4×", "8×") in the caution colour (amber `--caution`, apart
+  from the lemon-yellow navigation target) over dark glass, with a glow (class `on`;
+  `held` while something holds it), "TURBO 8×" over the measured "2.6×" when the device cannot keep up. There it is
+  under the left thumb on a phone, left of the stick zone and clear of the throttle track, the flaps, the action
+  button and the crowded top bar (`tests/e2e/turbo.test.js` checks both sizes). Holding it selects no text, opens no
+  iOS callout or context menu and scrolls nothing: `touch-action: none`, `user-select: none`,
+  `-webkit-touch-callout: none`, `preventDefault` on `pointerdown` and `contextmenu`. Key **T** (held; key repeat is
+  ignored). Setting **Turbo: On / Off** (store key `set.turbo`, default On); Off hides the button and the key does
+  nothing.
+- **Events.** `turbo:changed` `{ rate, reason }` on every change, each hold step included (`reason` null when chosen,
+  let go or dropped silently).
+- **Tests.** Unit `tests/unit/turbo-model.test.js` (the hold steps, every rule and its limit, the look-ahead, the
+  budget, the label). Browser `tests/e2e/turbo.test.js` (4 frames per drawn frame bit-identical to 1x and to
+  `sim.debug.advance`, the clock 4x, every auto-off rule in flight, the budget and the measured rate; holding the
+  button with the mouse and holding T: the ramp on real frames, 1x on release, no tap; a rule cutting a hold until it
+  is pressed again; pointerup, pointercancel, lostpointercapture, blur, a hidden page and the menu letting go; the
+  setting; screenshots `turbo-hud-phone.png`, `turbo-hud-hd.png` with TURBO held at 4x, the button's size and its
+  touch styles).
+
+### 4.22 Picking up where the player left off, and resetting
+
+Core: `js/core/session-model.js` (pure, unit-tested), `js/core/session.js` (wiring, the Settings row), `css/session.css`.
+
+**What is saved** (all through `sim.store`, prefix `ff.`):
+
+| Key | Owner | What |
+|---|---|---|
+| `set.<id>`, `ctl`, `q`, `snd` | settings (4.8) | every menu setting |
+| `session` | session.js | `{ v: 1, task, camera, mapBig, flight }`: the last task, the camera view (0 chase, 1 cabin, 2 wide), the large map, and in free flight the flight (below) |
+| `task` | core | the mission selected in the list |
+| `map`, `mapr`, `mappos` | nav map (4.9) | map shown, its zoom (radius), where the panel was dragged |
+| `career` | work mode (4.18) | cabins found and the journey (money, job, pose, fuel, hangar, ...) |
+| `flightlog` | flight log (4.14) | the logbook and landing grades |
+| `atmosphere` | atmosphere (4.19) | the clock with Cycle |
+| `missions` | missions (4.15) | best results |
+| `best.rings` | ridge run | best time |
+| `perf` | perf overlay | the `?perf` switch |
+
+**The free flight** saved: `{ kind: 'air', x, y, z, headingDeg, airspeedMs, throttle, flaps, trim, fuelKg }`, or
+`{ kind: 'water', x, z, headingDeg, fuelKg }` afloat (`fuelKg` null at Fuel & weight Off). Saved every 10 s of flying
+(real time, so Turbo does not save more often), when the menu opens, at every task start, on a crash (as no flight:
+a crashed flight is not continued), and when the page is hidden (`visibilitychange`) or closed (`pagehide`). A record
+is a few hundred bytes.
+
+**Coming back.** At the next visit the menu opens as always (a tap is needed anyway for sound, full screen and tilt):
+- last flown **free flight** with a flight saved: Free flight is selected and the Start button says **Continue flight**.
+  It puts the aircraft back level at the saved place, heading, height and airspeed (never lower than 60 m above the
+  ground or sea there, nor slower than 33 m/s), with its power, flaps, trim and fuel; afloat it is back at rest there.
+  Only the first free flight of a visit continues; any task start drops the offer (free flight's `start` asks
+  `resumeFreeFlight(ctx)`).
+- last flown **work mode**: the menu opens on the Work tab, whose Start button says Continue work (the work mode
+  resumes its own journey, 4.18).
+- last flown **a mission**: it is selected in the list and starts again **from its beginning** (missions are short and
+  seeded at the start; resuming them half-way is not worth their extra state).
+- The camera view and the large map come back at once; the map's zoom and place were already saved.
+Missing, damaged or other-version data is read field by field and falls back to "nothing saved".
+
+**Reset** (Settings tab, at the foot): **Reset settings…** and **Reset saved data…**. Each asks first, in place of the
+two buttons ("Erase everything this game saved on this device ... ?" with **Erase all** / Cancel). Reset saved data
+removes every `ff.` key (progress, logbook, work and money, cabins found, records, the session, the map, settings);
+Reset settings removes the settings keys only (`set.*`, `ctl`, `q`, `snd`, `perf`). Then `sim.store.lock()` stops
+every later write (so nothing saved on the way out brings anything back), `session:reset { scope, keys }` is emitted
+and the page reloads to a fresh start. Other games on the same site keep their storage.
+
+- **Tests.** Unit `tests/unit/session-model.test.js` (the record, damaged data, the resume plan, which keys are
+  settings), `tests/unit/api-store.test.js` (`keys()`, `lock()`). Browser `tests/e2e/session.test.js` (free flight in
+  the air and afloat resumed with camera and map, a crash not continued, work and a mission, damaged data, both
+  resets with their question; screenshots `session-reset-confirm-phone.png`, `session-reset-confirm-hd.png`).
 
 ## 5. Events
 
 | Event | Payload | When |
 |---|---|---|
-| `frame` | `dt` (s) | once per simulated frame, after physics, the task update and the events below. Emitted in every mode (in the menu too); not while the loop is frozen by `sim.debug`. With dt 0 while the flight waits after a rewind |
+| `frame` | `dt` (s) | once per simulated frame (with Turbo several per drawn frame, each with the real frame's dt: 4.21), after physics, the task update and the events below. Emitted in every mode (in the menu too); not while the loop is frozen by `sim.debug`. With dt 0 while the flight waits after a rewind |
 | `physics` | `dt` = 1/120 | after every physics step in flight |
 | `render` | `dt` | after a frame was drawn |
 | `reset` | `{ x, z, headingDeg, airborne }` | the aircraft was put somewhere (task start, `placeAirborne`, debug reset). A reset on the water is followed by another with `airborne: true` when a task starts in the air |
@@ -1669,6 +1823,9 @@ and the instructor says what comes next and corrects gently. The choice of lesso
 | `service:added` | `{ name }` | `sim.provide` was called |
 | `features:ready` | `{ loaded, failed }` | every feature is installed |
 | `map:target` | the target shown `{ x, y, z, label, owner }`, or null | the navigation target shown changed (4.9): another owner, a move, a new label, or none |
+| `turbo:changed` | `{ rate, reason }` | Turbo's rate changed (4.21); `reason` the auto-off rule, or null |
+| `ui:banner`, `ui:action`, `ui:flash` | `{ title, kind }`, `{ label }`, `{ kind, sound }` | a banner came up, a new action on the button, a flash (4.8) |
+| `session:reset` | `{ scope, keys }` | saved data is being reset, just before the page reloads (4.22) |
 | `pilot:input` | `{ control }` | the pilot touched the controls while a task's autopilot flies: `'throttle'` (lever, W/S), `'flaps'` (button, F) at once, `'stick'` (stick, arrow keys, rudder keys, tilt) once held past 0.3 for 0.25 s. A listener that clears the autopilot gets that frame's input at once; the flaps then move as asked (4.19) |
 
 `takeoff`, `touchdown` and `crash` are collected during the physics steps and emitted once
@@ -1696,7 +1853,7 @@ and on desktop; `tests/e2e/ui.test.js` checks this with two widgets in every slo
 | `top-center` | a row to the right of the heading box | the top bar is at most 60% of the width; keep to two short chips | wind, clock |
 | `bottom-left` | a row to the right of the power read-out, wrapping upward | `max(120px, 45vw - 170px)` wide | money, timers |
 
-The throttle column holds the core's read-outs: PWR, RPM and the trim indicator (with its ▲ ▼ buttons
+The throttle column holds the core's read-outs: the TURBO button on top (4.21: held down to run; hidden with the Turbo setting Off), PWR, RPM and the trim indicator (with its ▲ ▼ buttons
 on Manual, 34x30 px, 4.6).
 
 Ready-made classes: `.inst` / `.inst.sm` (instrument box with `.lbl`, `.val`, `.sub`) and

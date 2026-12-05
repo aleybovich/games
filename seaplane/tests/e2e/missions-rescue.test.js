@@ -130,6 +130,35 @@ test('the tip gives this flight\'s wind, rolled after the mission starts', async
   game.assertNoErrors();
 });
 
+test('the party\'s smoke reads the wind through the wind service, not the aircraft\'s sampler', async () => {
+  const clickWind = value => {
+    const row = document.querySelector('#settings [data-setting="wind"]');
+    row.querySelectorAll('.seg button')[{ off: 0, real: 2 }[value]].click();
+  };
+  await game.evaluate(clickWind, 'real');
+  try {
+    await startRescue(11);
+    await game.advance(0.1);
+    // sim.env.wind is the aircraft's sampler (it tracks the terrain along the flight): only physics may call it
+    const calls = await game.evaluate(() => {
+      const sim = window.SeaplaneSim;
+      const sampler = sim.env.wind;
+      let count = 0;
+      sim.env.wind = (x, y, z, t, out) => {
+        count++;
+        return sampler(x, y, z, t, out);
+      };
+      sim.debug.advance(1);
+      sim.env.wind = sampler;
+      return { count, steps: Math.round(1 / sim.debug.stepSeconds) };
+    });
+    assert.equal(calls.count, calls.steps, JSON.stringify(calls));
+  } finally {
+    await game.evaluate(clickWind, 'off');
+  }
+  game.assertNoErrors();
+});
+
 test('the party is spotted only close by with a clear line of sight', async () => {
   const plan = await startRescue(5);
   await game.evaluate(lookFrom, [plan.target, 3500, 400]);

@@ -37,17 +37,17 @@ test('window.SeaplaneSim exposes the documented API', async () => {
   for (const fn of ['on', 'off', 'emit', 'provide', 'service', 'registerTask', 'startTask', 'mode', 'activeTaskId']) {
     assert.equal(shape.kinds[fn], 'function', `sim.${fn}`);
   }
-  for (const obj of ['store', 'env', 'aircraft', 'ui', 'map', 'world', 'plane', 'tasks', 'debug', 'features']) {
+  for (const obj of ['store', 'env', 'aircraft', 'ui', 'map', 'world', 'plane', 'tasks', 'debug', 'features', 'turbo']) {
     assert.equal(shape.kinds[obj], 'object', `sim.${obj}`);
   }
   assert.deepEqual(shape.env, ['fog', 'sea', 'shelterRule', 'sky', 'wind']);
   assert.deepEqual(shape.ui, [
-    'action', 'activeMenuTab', 'addHudWidget', 'addMenuSection', 'addSetting', 'banner', 'closeMenu', 'getSetting',
-    'hudSlots', 'menuStart', 'openMenu', 'pressAction', 'resultNote', 'selectMenuTab', 'toast',
+    'action', 'activeMenuTab', 'addHudWidget', 'addMenuSection', 'addSetting', 'banner', 'closeMenu', 'flash',
+    'getSetting', 'hudSlots', 'menuStart', 'openMenu', 'pressAction', 'resultNote', 'selectMenuTab', 'toast',
   ]);
   assert.deepEqual(shape.hudSlots, ['left', 'top-center', 'bottom-left']);
   for (const fn of ['advance', 'reset', 'snapshot', 'setPilot', 'setControls', 'setThrottle', 'setFlaps',
-    'setTaskSeed', 'setRealtime', 'setRendering', 'renderFrames']) {
+    'setTaskSeed', 'setRealtime', 'setRendering', 'renderFrames', 'frame']) {
     assert.ok(shape.debug.includes(fn), `sim.debug.${fn}`);
   }
   for (const member of ['heightAt', 'waveAt', 'findWater', 'findShoreWater', 'findLand', 'addBuoy', 'addDock',

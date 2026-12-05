@@ -24,6 +24,29 @@
     return { frames: done, mode: mode };
   }
 
+  /**
+   * Runs one real frame of the main loop without drawing: what the browser's animation frame does with a frame
+   * of `dtS` seconds (default 1/60), Turbo's extra simulation frames included. options.budgetMs: Turbo's CPU
+   * budget for this frame in ms (default: none, so Turbo runs its full rate and the result is repeatable).
+   * Returns { frames: the simulation frames run, mode }.
+   */
+  function frame(dtS, options) {
+    const o = options || {};
+    endRewindHold();
+    let frames = 0;
+    const stop = SIM.on('frame', function () {
+      frames++;
+    });
+    turbo.budgetMs = o.budgetMs == null ? Infinity : o.budgetMs;
+    try {
+      updateSim(dtS || STEPS_PER_FRAME * FIXED);
+    } finally {
+      turbo.budgetMs = null;
+      stop();
+    }
+    return { frames: frames, mode: mode };
+  }
+
   function zeroControls() {
     ctrl.pitch = ctrl.roll = ctrl.yaw = 0;
     input.pitch = input.roll = input.yaw = 0;
@@ -158,6 +181,7 @@
 
   SIM.debug = {
     advance: advance,
+    frame: frame,
     reset: reset,
     snapshot: snapshot,
     setPilot: setPilot,

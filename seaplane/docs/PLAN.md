@@ -171,6 +171,26 @@ speed from about 61 kt (stall + 5 kt) to about 110 kt; the Trim setting is Auto 
 for a couple of seconds is trimmed off, so the pilot can let go and keep the speed) or Manual (trim
 buttons and keys). It goes back to take-off trim at every task start; a rewind restores it with the flight.
 
+### 1.8 Time and saving
+(Owner's requests, December.)
+- **Turbo**: holding the TURBO button (or the T key) down lets time pass faster while coasting somewhere, 2× at once,
+  4× after a second held, 8× after two and a half; letting go is 1× at once ("turbo only runs while i keep turbo
+  button pushed. Turbo stops once i release the button"). The aircraft flies at its real speed, physics step for step
+  as at 1×, and the world (wind, clock, wildlife, missions) keeps pace. It drops back to 1× by itself whenever
+  attention is needed (low, terrain ahead, near the target, stall, low fuel, engine failure, a crash, the water, the
+  menu, a message or an action) with a short note why, even while held: let go and press again. Setting Turbo On / Off.
+- **Pick up where you left off**: reopening the game offers to continue the last free flight where it was, opens the
+  Work tab after the work mode, and keeps the camera and the map; missions start again from their beginning.
+  Settings has Reset settings… and Reset saved data…, each with a question first.
+- **Ring feedback** in the ridge run: a quick translucent green ✓ and a chime through a ring, a red ✗ and a low buzz
+  for a ring missed or skipped (`sim.ui.flash`, for any mission to use).
+
+Status: done, awaiting merge (pieces 22 to 24). Turbo is hold to run (owner's follow-up). Merged with the current
+feature branch (landing school, sharp on phones, work goals, dock windsocks and paint; then piece 21, the wooden docks,
+the target's line of sight and the yellow target colour); the full suite passes on the merge (642 unit, 328 browser),
+golden run unchanged, a phone screenshot with TURBO held (amber, on dark glass) and the yellow target marker looked at.
+Search and rescue counts the take-off the core announces (`plane.flying`), which also covers a float leaving a wave.
+
 ## 2. Engineering rules
 
 These apply to all new code and to any existing code we touch.
@@ -345,6 +365,9 @@ Rules for a piece:
 | 19 | Sharp on phones: a frame budget that sheds details (sky map rate, reflection, wake foam, bloom) before it lowers the resolution, with a crisp floor; Resolution Sharp / Adaptive; the canvas fills the screen in portrait; no foam streaks | a sharp picture on High on a phone, a steady frame rate | on main |
 | 20 | Landing school rebuilt (1.6): Watch flies a whole circuit and narrates it, Fly it coaches; one phase machine | learn the circuit by watching, then flying it | on main |
 | 21 | Real docks and target line of sight: a wooden dock on piles at every cabin (planks, bollards, cleats, ladder, crates, fuel drum, lamp; a far level of detail), the floating home dock, the supply-run dock in the same look; the target marker solid in view, hollow with a mountain and "clear above" behind terrain (HUD, heading box, nav map); the navigation colour is lemon yellow instead of magenta | docks you can see and moor at; no more "200 m" over a mountain; a target you can read | done, awaiting merge |
+| 22 | Turbo (1.8): hold to run (button or T held: 2×, 4× after 1 s, 8× after 2.5 s; let go: 1×), time fast-forward by more fixed physics steps per drawn frame, never a bigger step; CPU budget with the real rate shown; drops to 1× near the ground, terrain, the target, on stall, low fuel, engine failure, a crash, the water, the menu, a banner or an action; setting Turbo On / Off, key T (ARCHITECTURE 4.21) | coast to a place faster without flying faster | done, awaiting merge |
+| 23 | Pick up where you left off (1.8): free flight resumes in place (position, heading, speed, height, power, flaps, trim, fuel), work mode opens on its tab, missions restart from their beginning, camera and map panel kept; Settings: Reset settings… and Reset saved data… with a question first (ARCHITECTURE 4.22) | closing the game loses nothing | done, awaiting merge |
+| 24 | Ridge run ring feedback (1.8): a translucent green ✓ and a chime through a ring, a red ✗ and a low buzz for a ring missed or skipped; `sim.ui.flash` for any mission (ARCHITECTURE 4.8) | know at once whether the ring counted | done, awaiting merge |
 | 11 | Final review: correctness, code quality, play-through on phone and desktop sizes | | |
 
 Row W replaces the former piece 9 (Career) and the earlier W1 to W18 phases, which were dropped for the

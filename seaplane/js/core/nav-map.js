@@ -277,7 +277,6 @@ function drawMapTarget(g,u){
   if(onMap)drawMapTargetDiamond(g,q,u);
   else if(crosses)drawMapEdgeArrow(g,MAP_SEG[2],MAP_SEG[3],Math.atan2(q[1]-ay,q[0]-ax),5.5*u,MAP_TARGET_COLOR);
   else{mapEdgePoint(W/2,W/2,q[0],q[1],mg,W-mg,MAP_Q);drawMapEdgeArrow(g,MAP_Q[0],MAP_Q[1],Math.atan2(q[1]-W/2,q[0]-W/2),5.5*u,MAP_TARGET_COLOR);}
-  drawMapTargetInfo(g,t,u);
 }
 // Label, bearing and distance of the target in the map's lower-left corner. The text is rebuilt only when it changes.
 const MAP_INFO={label:null,brg:-1,step:-1,line:'',labelW:0,lineW:0,unit:-1};
@@ -347,6 +346,7 @@ function drawMap(){
   SIM.map.drawLayers(g,mapView);
   drawMapTarget(g,u);
   drawMapCompass(g,u);
+  if(MAP.target)drawMapTargetInfo(g,MAP.target,u); // over the compass letters: a turned map puts one in that corner
   drawMapAircraft(g,u);
   showRecentre(!MAP.cam.follow);
 }
