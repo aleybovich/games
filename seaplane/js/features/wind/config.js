@@ -144,3 +144,22 @@ export const SEA = {
   // words for the start-of-flight message, by swell scale: the first entry the scale is below
   names: [[0.45, 'smooth sea'], [0.8, 'light swell'], [1.2, 'moderate swell'], [1.6, 'heavy swell'], [Infinity, 'rough sea']],
 };
+
+/* ---- windsock ---- */
+export const WINDSOCK = {
+  segments: 5, // alternating orange and white bands
+  ktPerSegment: 3, // each band fills with another 3 kt of wind: the whole sock stands out at 15 kt
+  heldOpenDroopDeg: 30, // the first band is held by the hoop and cannot hang lower than this
+  limpDroopDeg: 84, // the other bands hang almost straight down in still air
+  flutterDeg: 4, // the sock wags this far in a wind that fills it
+  flutterPerS: 9, // rad/s
+  lengthM: 6,
+  mouthRadiusM: 0.8,
+  tailRadiusM: 0.36,
+  postHeightM: 9,
+  floatSizeM: 3.6, // edge of the square pontoon it stands on
+  sampleEveryS: 0.25, // the wind at the sock is looked up this often
+  swingS: 0.8, // and the sock follows it with this time constant
+  aheadOfStartM: 50, // where the sock at the start floats: ahead of the aircraft
+  rightOfStartM: 24, // and to its right, out of the take-off path
+};
