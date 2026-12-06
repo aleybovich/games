@@ -133,12 +133,14 @@ export function createAircraftPanel() {
     if (shown.status !== STATUS_ENGINE) {
       setStatus(STATUS_ENGINE);
       status.lbl.textContent = 'Engine';
-      status.number.nodeValue = 'OUT';
       status.unit.textContent = '';
-      status.box.className = 'inst sm ac-status ac-engine-out';
     }
     if (reason !== shown.reason) {
       shown.reason = reason;
+      // stopped on purpose (a mission, people on the floats) reads calmly; anything else is a failure
+      const planned = reason === 'shutdown';
+      status.number.nodeValue = planned ? 'OFF' : 'OUT';
+      status.box.className = 'inst sm ac-status ' + (planned ? 'ac-engine-off' : 'ac-engine-out');
       status.sub.textContent = engineReasonText(reason);
     }
   }

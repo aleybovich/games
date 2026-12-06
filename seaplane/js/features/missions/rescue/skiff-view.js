@@ -1,6 +1,7 @@
 // The skiff the party is adrift in: an open boat with a pointed bow, lofted from a few stations (keel, chine and
-// gunwale on each), painted white over a red bottom, with two thwarts, an outboard and a pair of oars. One painted
-// geometry (paint-view.js), one draw call. Its origin is on the waterline amidships, the bow toward +z.
+// gunwale on each), painted white over a red bottom, with two thwarts and an outboard: one painted
+// geometry (paint-view.js), one draw call; and a pair of oars that are shipped or rowed (a small mesh each). Its
+// origin is on the waterline amidships, the bow toward +z.
 // THREE only (global THREE).
 import { block, createPaint, paintMesh, tube } from './paint-view.js';
 
@@ -84,25 +85,97 @@ function outboard(paint) {
   paint.add(tube(0.02, 0.02, 0.55, 5).rotateX(Math.PI / 2 - 0.25).translate(0, 0.86, z + 0.3), COLORS.motor);
 }
 
-function oars(paint) {
-  for (const side of [-1, 1]) {
-    paint.add(tube(0.022, 0.022, 2.4, 5).rotateX(Math.PI / 2).translate(side * 0.5, 0.47, 0.25), COLORS.wood);
-    paint.add(block(0.14, 0.02, 0.5).translate(side * 0.5, 0.47, 1.55), COLORS.topside);
-  }
+/* ---------- the oars ---------- */
+
+/**
+ * An oar: its origin at the oarlock, the blade toward +x. Rowed, it sweeps about the oarlock on the gunwale; shipped,
+ * it lies on the thwarts along the boat. Places in the hull's own metres (the keel amidships is 0).
+ */
+const OAR = Object.freeze({
+  inboardM: 0.72,
+  outboardM: 1.3,
+  bladeM: 0.5,
+  lock: Object.freeze({ x: 0.8, y: 0.7, z: 0.1 }),
+  stowed: Object.freeze({ x: 0.5, y: 0.5, z: -0.25 }),
+  /** the sweep (radians; + is the blade toward the bow) at the catch and at the finish of the stroke */
+  catchRad: 0.55,
+  finishRad: -0.45,
+  /** the blade in the water and carried clear of it (radians below the horizontal) */
+  dipRad: 0.36,
+  carryRad: 0.1,
+  /** the blade goes in and comes out over this much of the stroke */
+  turnShare: 0.07,
+});
+
+function oarGeometry() {
+  const paint = createPaint();
+  const length = OAR.inboardM + OAR.outboardM;
+  paint.add(tube(0.022, 0.022, length, 6).rotateZ(Math.PI / 2).translate(length / 2 - OAR.inboardM, 0, 0), COLORS.wood);
+  paint.add(block(OAR.bladeM, 0.15, 0.022).translate(OAR.outboardM + OAR.bladeM / 2, 0, 0), COLORS.topside);
+  return paint.build();
 }
 
-/** createSkiff(shadows) -> { object, geometry } (dispose the geometry when done). */
+function smooth(t) {
+  const c = Math.max(0, Math.min(1, t));
+  return c * c * (3 - 2 * c);
+}
+
+/** The sweep of the oars at `cycle` 0..1 of the stroke (in the water until `drive`), radians. */
+function sweepAt(cycle, drive) {
+  if (cycle < drive) return OAR.catchRad + (OAR.finishRad - OAR.catchRad) * smooth(cycle / drive);
+  return OAR.finishRad + (OAR.catchRad - OAR.finishRad) * smooth((cycle - drive) / (1 - drive));
+}
+
+/** How far the blade is down at `cycle`, radians below the horizontal. */
+function dipAt(cycle, drive) {
+  const inWater = cycle < drive ? smooth(cycle / OAR.turnShare) : 1 - smooth((cycle - drive) / OAR.turnShare);
+  return OAR.carryRad + (OAR.dipRad - OAR.carryRad) * inWater;
+}
+
+/** Puts one oar: `out` 0 (shipped) to 1 (in its oarlock), at `cycle` of the stroke. side: +1 or -1. */
+function placeOar(oar, side, out, cycle, drive) {
+  const sweep = Math.PI / 2 + (sweepAt(cycle, drive) - Math.PI / 2) * out;
+  oar.position.set(
+    side * (OAR.stowed.x + (OAR.lock.x - OAR.stowed.x) * out),
+    OAR.stowed.y + (OAR.lock.y - OAR.stowed.y) * out,
+    OAR.stowed.z + (OAR.lock.z - OAR.stowed.z) * out,
+  );
+  oar.rotation.y = side > 0 ? -sweep : Math.PI + sweep;
+  oar.rotation.z = -dipAt(cycle, drive) * out;
+}
+
+/**
+ * createSkiff(shadows) -> { object, setOars(out, cycle, drive), dispose() }. setOars: `out` 0 (shipped: lying on
+ * the thwarts) to 1 (in the oarlocks), at `cycle` 0..1 of the stroke, the blades in the water until `drive`.
+ */
 export function createSkiff(shadows) {
   const paint = createPaint();
   hull(paint);
   thwart(paint, 0.3);
   thwart(paint, 0.62);
   outboard(paint);
-  oars(paint);
   const geometry = paint.build();
-  const mesh = paintMesh(geometry, shadows);
-  mesh.position.y = -SKIFF.draftM;
+  const oarShape = oarGeometry();
+  const hullGroup = new THREE.Group();
+  hullGroup.position.y = -SKIFF.draftM;
+  hullGroup.add(paintMesh(geometry, shadows));
+  const oars = [1, -1].map(side => {
+    const oar = paintMesh(oarShape, shadows);
+    hullGroup.add(oar);
+    return { oar, side };
+  });
   const object = new THREE.Group();
-  object.add(mesh);
-  return { object, geometry };
+  object.add(hullGroup);
+
+  function setOars(out, cycle, drive) {
+    for (const { oar, side } of oars) placeOar(oar, side, out, cycle, drive);
+  }
+
+  function dispose() {
+    geometry.dispose();
+    oarShape.dispose();
+  }
+
+  setOars(0, 0, 0.5);
+  return { object, setOars, dispose };
 }

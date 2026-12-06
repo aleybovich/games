@@ -293,18 +293,36 @@ test('rescue: fly to the person adrift, land, taxi up and stop, then bring them 
   await game.evaluate(gradeLanding, ['B', 80]);
   await game.evaluate(floatAt, [pickup, 15, 90]);
   await game.advance(1.5);
+  // they sit down to the oars and row over: nobody is aboard until they have climbed in, the engine stopped meanwhile
+  state = await game.evaluate(report);
+  assert.equal(state.job.skill.aboard, false, 'still in the skiff');
+  assert.equal(state.payload.kg, 0);
+  assert.equal(await game.evaluate(() => window.SeaplaneSim.aircraft.engine.running), false, 'the engine is stopped while they come over');
+  people = await game.evaluate(peopleShown);
+  assert.equal(people.length, 1, 'on the way to the aircraft');
+  let before = people[0];
+  let rowed = 0;
+  for (let t = 0; t < 120 && !(await game.evaluate(report)).job.skill.aboard; t += 0.5) {
+    await game.advance(0.5);
+    const now = (await game.evaluate(peopleShown))[0];
+    if (!now) continue;
+    const moved = Math.hypot(now.x - before.x, now.z - before.z);
+    assert.ok(moved <= 1.3, 'no faster than a skiff is rowed or a person steps: ' + moved.toFixed(2) + ' m in half a second');
+    rowed += moved;
+    before = now;
+  }
+  assert.ok(rowed > 5, 'they came over by themselves: ' + rowed.toFixed(1) + ' m');
+  const plane = await game.evaluate(() => ({ x: window.SeaplaneSim.plane.pos.x, z: window.SeaplaneSim.plane.pos.z }));
+  assert.ok(Math.hypot(before.x - plane.x, before.z - plane.z) < 2.5, 'last seen at the aircraft\'s door');
   state = await game.evaluate(report);
   assert.equal(state.job.skill.aboard, true, 'picked up');
+  assert.equal(await game.evaluate(() => window.SeaplaneSim.aircraft.engine.running), true, 'the engine runs again');
   assert.equal(state.job.skill.score, 80, 'the landing beside them is the skill');
   assert.equal(state.payload.kg, PASSENGER_KG, 'aboard');
   assert.equal(state.work.job.skill.aboard, true, 'saved at once');
   assert.deepEqual([state.target.x, state.target.z], [job.dest.x, job.dest.z], 'now to the dock');
   assert.equal(state.action, null, 'nothing to unload out here');
-  // they come out to the aircraft and are gone into it within a few seconds
-  people = await game.evaluate(peopleShown);
-  assert.equal(people.length, 1, 'on the way to the aircraft');
-  await game.advance(7);
-  assert.equal((await game.evaluate(peopleShown)).length, 0, 'aboard');
+  assert.equal((await game.evaluate(peopleShown)).length, 0, 'in the cabin');
 
   await game.evaluate(gradeLanding, ['A', 99]); // the landing at the dock does not change the rescue's tip
   await game.evaluate(parkAt, job.dest.id);

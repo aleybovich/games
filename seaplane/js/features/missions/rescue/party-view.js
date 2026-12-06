@@ -1,12 +1,18 @@
 // The stranded party in the world: a tent and a signal fire on the shore with the people down on the beach, or a
-// skiff adrift with the people standing in it, one holding a hand flare. The people are crowd-view.js (waving,
-// jumping, coming aboard, coming ashore at the pier); this file puts the camp or the skiff, the smoke and the
-// people together. THREE only (global THREE).
+// skiff adrift with the people standing in it, one holding a hand flare. What the people do is people-model.js
+// (they wave, come aboard, come ashore at the pier); this file gives that model the world it needs (the ground, the
+// waves, the aircraft), and puts the camp or the skiff, the smoke and the figures (crowd-view.js) where it says.
+// THREE only (global THREE).
 import { RESCUE } from '../config.js';
 import { createCrowdView } from './crowd-view.js';
-import { shoreStands, skiffStand } from './party-model.js';
-import { PHASE } from './people-model.js';
-import { SKIFF, createSkiff } from './skiff-view.js';
+import { shoreStands } from './party-model.js';
+import {
+  PHASE, createParty, driftSkiff, isAboard, isAshore, isBoarding, landingNow, placeInSkiff, placeOnShore, startAshore, startBoarding,
+  stepParty, wantsEngineStopped,
+} from './people-model.js';
+import { ROW_DRIVE, rowCycle } from './pose-model.js';
+import { SKIFF_MODE } from './skiff-model.js';
+import { createSkiff } from './skiff-view.js';
 import { createGlow, createSmokeColumn, flicker } from './smoke-view.js';
 
 const TENT_RADIUS_M = 2.2;
@@ -18,8 +24,13 @@ const FLARE_SCALE = 0.55;
 /** The hand flare's glow (m across) and where it sits below the elbow of the arm that holds it (m). */
 const FLARE_GLOW_M = 1.5;
 const FLARE_HAND_M = -0.36;
-/** The skiff rolls and pitches a little on the swell, more when its crew jumps about (radians, per second). */
-const ROCK = Object.freeze({ roll: 0.05, pitch: 0.025, rollRate: 1.3, pitchRate: 0.9, cheering: 2.2 });
+/** The skiff rolls and pitches a little on the swell (radians, per second). */
+const ROCK = Object.freeze({ roll: 0.035, pitch: 0.02, rollRate: 1.3, pitchRate: 0.9 });
+/** The oars go out into their oarlocks and come back in over this long (s); resting, they are held here in the stroke. */
+const OARS_OUT_S = 1.1;
+const OARS_REST_CYCLE = 0.72;
+const MAX_STEP_S = 0.25;
+const DEG_TO_RAD = Math.PI / 180;
 
 function buildCamp(groundY) {
   const group = new THREE.Group();
@@ -31,92 +42,144 @@ function buildCamp(groundY) {
   return group;
 }
 
-/** The camp on the shore: the tent and the fire where the camp is, the people down by the water. */
-function createShoreParty(sim, target, crowd, root) {
+/** The camp on the shore: the tent and the fire where the camp is, the people down by the water, facing it. */
+function createShoreParty(sim, target, party, root) {
   const smoke = createSmokeColumn({ scale: 1, glow: true });
   smoke.object.position.y = target.y;
   root.add(smoke.object, buildCamp(target.y));
-  const stands = shoreStands(sim.world.heightAt, target, crowd.count);
-  stands.forEach((at, index) => crowd.stand(index, at.x, at.y, at.z));
-  crowd.object.position.set(stands[0].x, 0, stands[0].z);
-  return { smoke, move() {}, flare: null };
+  root.position.set(target.x, 0, target.z);
+  const stands = shoreStands(sim.world.heightAt, target, party.members.length);
+  placeOnShore(party, stands, Math.PI - (target.seaward || 0));
+  return { smoke, follow() {}, dispose() {} };
 }
 
 /** The skiff adrift: the people stand in it, the first holds the flare. */
-function createBoatParty(sim, crowd, root, yaw) {
+function createBoatParty(sim, target, party, root, crowd, yaw) {
   const smoke = createSmokeColumn({ scale: FLARE_SCALE, glow: false });
   const skiff = createSkiff(sim.ui.getSetting('graphics') === 'high');
-  skiff.object.rotation.y = yaw;
   const flare = createGlow(FLARE_GLOW_M);
   flare.position.y = FLARE_HAND_M;
   crowd.hand(0).add(flare);
   root.add(smoke.object, skiff.object);
-  const floorY = SKIFF.floorM - SKIFF.draftM;
+  placeInSkiff(party, target.x, target.z, yaw);
+  let oarsOut = 0;
 
-  /** The skiff rides the waves where the party is now, and its crew with it. */
-  function move(timeS, position, waterY) {
-    const lively = crowd.phase() === PHASE.CHEER ? ROCK.cheering : 1;
-    skiff.object.rotation.z = Math.sin(timeS * ROCK.rollRate * lively) * ROCK.roll * lively;
-    skiff.object.rotation.x = Math.sin(timeS * ROCK.pitchRate) * ROCK.pitch;
-    crowd.object.position.set(position.x, 0, position.z);
-    for (let i = 0; i < crowd.count; i++) {
-      const along = skiffStand(i, crowd.count);
-      crowd.stand(i, position.x + Math.sin(yaw) * along, waterY + floorY, position.z + Math.cos(yaw) * along);
-    }
+  /** The skiff is drawn where the party's skiff is, riding the waves; the flare burns while they wait. */
+  function follow(timeS, dt, position) {
+    driftSkiff(party, position.x, position.z);
+    const at = party.skiff;
+    root.position.set(at.x, sim.world.waveAt(at.x, at.z), at.z);
+    skiff.object.rotation.set(Math.sin(timeS * ROCK.pitchRate) * ROCK.pitch, at.yaw, Math.sin(timeS * ROCK.rollRate) * ROCK.roll);
+    const rowing = at.mode === SKIFF_MODE.ROWING;
+    oarsOut = Math.max(0, Math.min(1, oarsOut + (rowing ? dt : -dt) / OARS_OUT_S));
+    skiff.setOars(oarsOut, rowing && party.craftStill ? rowCycle(timeS) : OARS_REST_CYCLE, ROW_DRIVE);
+    const burning = party.phase === PHASE.WAIT;
+    flare.visible = burning;
+    smoke.object.visible = burning;
+    if (burning) flare.material.opacity = flicker(timeS);
   }
 
-  return { smoke, move, flare, dispose: () => skiff.geometry.dispose() };
+  return { smoke, follow, dispose: skiff.dispose };
 }
 
 /**
- * createPartyView(sim, target, { count, rand }) -> { update(timeS, position, windX, windZ, planePos), board(planePos),
- * aboard(), land(pier), ashore(), dispose() }
- * target: { kind: 'shore' | 'boat', x, y, z, seaward }; position: where it is now (a boat drifts); planePos: the
- * aircraft ({ x, y, z }, or null: nobody about). board(): they come out to the aircraft, and aboard() once the
- * last is in. land(pier): they climb out at a pier (pier-model.js), and ashore() once they stand on it.
+ * createPartyView(sim, target, { count, rand }) -> { update(timeS, position, windX, windZ), where(), board(),
+ * boarding(), aboard(), land(pier), landing(), ashore(), engineStopped(), dispose() }
+ * target: { kind: 'shore' | 'boat', x, y, z, seaward }; position: where a boat has drifted to (while its crew
+ * waits). where(): the middle of the people still to be picked up, { x, z } (null: none). board(): the aircraft has
+ * stopped for them, they come out to it; boarding() while they do (they give up and wait again should it drift out
+ * of reach); aboard() once the last is in. land(pier): they get out at a pier (pier-model.js) as soon as a float
+ * lies within a step of its deck; landing(): how that stands ({ ok, gapM }: pier-model.js landingPlan); ashore()
+ * once they all stand on the pier. engineStopped(): the aircraft's engine should be stopped now (people are on or
+ * about its floats); whoever wires the party to a mission sees to that.
  */
 export function createPartyView(sim, target, options) {
   const world = sim.world;
   const shore = target.kind === 'shore';
   const count = options.count || (shore ? RESCUE.PEOPLE_SHORE : RESCUE.PEOPLE_BOAT);
+  const party = createParty({ count, rand: options.rand, scale: RESCUE.PEOPLE_SCALE });
+  const crowd = createCrowdView(sim, party, options.rand);
   const root = new THREE.Group();
-  const crowd = createCrowdView(sim, { count, rand: options.rand, facing: target.seaward || 0 });
-  const party = shore ? createShoreParty(sim, target, crowd, root) : createBoatParty(sim, crowd, root, options.rand() * Math.PI * 2);
-  root.position.set(target.x, 0, target.z);
+  const scene = shore ? createShoreParty(sim, target, party, root) : createBoatParty(sim, target, party, root, crowd, options.rand() * Math.PI * 2);
+  const craft = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, speed: 0, onWater: false };
+  const env = { heightAt: (x, z) => world.heightAt(x, z), waveAt: (x, z) => world.waveAt(x, z), timeS: 0, plane: craft };
+  const spot = { x: 0, z: 0 };
+  let pier = null;
+  let lastTimeS = null;
   world.track(root);
   world.track(crowd.object);
 
-  function waiting() {
-    return crowd.phase() === PHASE.WAVE || crowd.phase() === PHASE.CHEER;
+  /** The aircraft as the people see it. */
+  function watchPlane() {
+    const plane = sim.plane;
+    craft.x = plane.pos.x;
+    craft.y = plane.pos.y;
+    craft.z = plane.pos.z;
+    craft.yaw = -plane.heading * DEG_TO_RAD;
+    craft.pitch = plane.pitch;
+    craft.speed = plane.groundSpeed;
+    craft.onWater = plane.onWater;
   }
 
-  function update(timeS, position, windX, windZ, planePos) {
-    root.position.x = position.x;
-    root.position.z = position.z;
-    if (!shore) root.position.y = world.waveAt(position.x, position.z);
-    if (waiting()) party.move(timeS, position, root.position.y);
-    party.smoke.update(timeS, windX, windZ);
-    // the flare goes out when its bearer has swum off with it
-    if (party.flare) {
-      party.flare.material.opacity = flicker(timeS);
-      party.smoke.object.visible = waiting();
+  function update(timeS, position, windX, windZ) {
+    const dt = lastTimeS === null ? 0 : Math.min(MAX_STEP_S, Math.max(0, timeS - lastTimeS));
+    lastTimeS = timeS;
+    env.timeS = timeS;
+    watchPlane();
+    stepParty(party, env, dt);
+    scene.follow(timeS, dt, position);
+    scene.smoke.update(timeS, windX, windZ);
+    crowd.object.visible = party.planeAwayM < RESCUE.PEOPLE_VISIBLE_M || party.phase !== PHASE.WAIT;
+    if (crowd.object.visible) crowd.update();
+  }
+
+  /** Where the people still to be picked up are: the middle of them. */
+  function where() {
+    let waiting = 0;
+    spot.x = 0;
+    spot.z = 0;
+    for (const member of party.members) {
+      if (member.aboard) continue;
+      waiting++;
+      spot.x += member.x;
+      spot.z += member.z;
     }
-    crowd.update(timeS, planePos || null);
+    if (!waiting) return null;
+    spot.x /= waiting;
+    spot.z /= waiting;
+    return spot;
+  }
+
+  function board() {
+    watchPlane();
+    stepParty(party, env, 0);
+    startBoarding(party);
+  }
+
+  function land(at) {
+    pier = at;
+    watchPlane();
+    stepParty(party, env, 0);
+    startAshore(party, at);
   }
 
   /** Takes the party out of the scene (the task's end would too: it is tracked). */
   function dispose() {
     if (root.parent) root.parent.remove(root);
-    if (party.dispose) party.dispose();
+    scene.dispose();
     crowd.dispose();
   }
 
   return {
     update,
-    board: planePos => crowd.board(planePos),
-    aboard: () => crowd.phase() === PHASE.ABOARD,
-    land: pier => crowd.land(pier),
-    ashore: () => crowd.phase() === PHASE.THANKS,
+    where,
+    board,
+    boarding: () => isBoarding(party),
+    aboard: () => isAboard(party),
+    engineStopped: () => wantsEngineStopped(party),
+    land,
+    landing: () => (pier ? landingNow(party, pier) : null),
+    ashore: () => isAshore(party),
     dispose,
   };
 }

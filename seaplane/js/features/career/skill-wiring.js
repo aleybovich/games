@@ -23,7 +23,7 @@ export function createSkills(sim, getWork) {
   const plans = new Map();
   const lakes = new Map();
   const view = createSkillView(sim, missions);
-  const shown = { jobId: null, stage: -1 };
+  const shown = { jobId: null, stage: -1, coming: false };
   let smooth = null;
   let smoothJobId = null;
 
@@ -92,10 +92,15 @@ export function createSkills(sim, getWork) {
   }
 
   function followRescue(job) {
-    if (job.skill.aboard) return false;
+    if (job.skill.aboard || shown.jobId !== job.id) return false;
     const service = missions();
     const there = service ? service.atPickup(plane, job.skill.pickup) : stoppedNear(plane, job.skill.pickup, BERTHLESS_STOP_M);
-    if (!there) return false;
+    if (there) view.boardParty();
+    if (there && !shown.coming) {
+      shown.coming = true;
+      if (!view.partyAboard()) sim.ui.toast('They have seen you: hold still while they row over');
+    }
+    if (!shown.coming || !view.partyAboard()) return false;
     pickUp(job);
     sim.ui.toast('Aboard: ' + job.goods + '. Now to ' + job.dest.name);
     return true;
@@ -108,6 +113,7 @@ export function createSkills(sim, getWork) {
     if (jobId !== shown.jobId || stage !== shown.stage) {
       shown.jobId = jobId;
       shown.stage = stage;
+      shown.coming = false;
       view.show(jobId ? job : null);
     }
     view.update(timeS);
@@ -155,6 +161,7 @@ export function createSkills(sim, getWork) {
     view.hide();
     shown.jobId = null;
     shown.stage = -1;
+    shown.coming = false;
   }
 
   return { boardSkills, update, onLanding, stoppedAtSpot, comfort, hide };
