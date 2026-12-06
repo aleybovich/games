@@ -102,3 +102,6 @@ html[data-text-size="medium"] .wk-slip{top:max(31%,138px)}
   .wk-cards:not(.wk-hangar-list) .wk-l1 b,.wk-job .wk-l1 b{flex:1 0 100%}
   .wk-hangar-list .wk-l2{white-space:normal}
 }
+
+/* a phone held upright: the slip sits under the heading box and the nav map (css/base.css, --pt-mid) */
+@media (orientation:portrait) and (pointer:coarse){html[data-text-size] .wk-slip{top:var(--pt-mid);width:min(340px,calc(100vw - 24px))}}

@@ -527,6 +527,69 @@ test('the target marker fades out where it would cover the objective panel, and 
   await game.startTask('free');
 });
 
+/* ---------- a phone held upright ---------- */
+
+/** Page side: draws (the HUD is updated with the picture), then the HUD boxes that are shown, by name (css/base.css, the portrait block). */
+async function measureUpright() {
+  await window.SeaplaneSim.debug.renderFrames(3);
+  const selectors = {
+    instruments: '.tl-row', aircraft: '#slot-left', buttons: '.tr', heading: '.tc-row', objective: '#obj', navMap: '#nav',
+    caption: '.school-cap.on', banner: '#banner', rotate: '.rot', coach: '#coach', throttle: '#thr', power: '.thr .rd',
+    bottomLeft: '#slot-bottom-left', action: '#b-act', flaps: '#b-flaps',
+  };
+  const boxes = {};
+  for (const [name, selector] of Object.entries(selectors)) {
+    const el = document.querySelector(selector);
+    if (!el || el.closest('[hidden]') || !el.getClientRects().length) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width && r.height) boxes[name] = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+  }
+  return { boxes, view: { width: innerWidth, height: innerHeight } };
+}
+
+function assertUprightClear({ boxes, view }, needed, label) {
+  for (const name of needed) assert.ok(boxes[name], `${label}: ${name} is on screen for the check`);
+  const names = Object.keys(boxes);
+  for (const [i, name] of names.entries()) {
+    const box = boxes[name];
+    assert.ok(box.left >= 0 && box.top >= 0 && box.right <= view.width && box.bottom <= view.height, `${label}: ${name} is inside the screen`);
+    for (const other of names.slice(i + 1)) {
+      assert.ok(!overlaps(box, boxes[other]), `${label}: ${name} overlaps ${other} ${JSON.stringify([box, boxes[other]])}`);
+    }
+  }
+}
+
+test('a phone held upright: the HUD boxes keep clear of each other, and the rotate prompt covers no control', async () => {
+  await game.setSize({ width: 390, height: 844 });
+  for (const text of ['Small', 'Medium']) {
+    await game.evaluate(label => {
+      const row = document.querySelector('#settings [data-setting="textSize"]');
+      [...row.querySelectorAll('.seg button')].find(button => button.textContent === label).click();
+    }, text);
+    // the water bomber: the objective panel, the nav map, the action button over the flaps, the rotate prompt
+    await game.startTask('fire', { seed: 7 });
+    await game.evaluate(() => window.SeaplaneSim.ui.action('UNLOAD', () => {}, 'test'));
+    await game.advance(1);
+    assertUprightClear(await game.evaluate(measureUpright),
+      ['instruments', 'buttons', 'heading', 'objective', 'navMap', 'rotate', 'throttle', 'power', 'action', 'flaps'], `fire, ${text}`);
+    await game.screenshot(path.join(ARTIFACTS, `hud-upright-${text.toLowerCase()}.png`));
+    await game.evaluate(() => window.SeaplaneSim.ui.action(null, null, 'test'));
+    // the landing school: the instructor's stick display (the rotate prompt makes way for it) and the caption
+    await game.startTask('school', { seed: 7 });
+    await game.advance(3);
+    const school = await game.evaluate(measureUpright);
+    assertUprightClear(school, ['coach', 'caption', 'navMap', 'throttle', 'flaps'], `school, ${text}`);
+    assert.equal(school.boxes.rotate, undefined, `school, ${text}: no rotate prompt while the coach shows`);
+    await game.screenshot(path.join(ARTIFACTS, `hud-upright-${text.toLowerCase()}-school.png`));
+  }
+  await game.evaluate(() => {
+    const row = document.querySelector('#settings [data-setting="textSize"]');
+    [...row.querySelectorAll('.seg button')].find(button => button.textContent === 'Small').click();
+  });
+  await game.startTask('free');
+  await game.setSize('phone');
+});
+
 /* ---------- nav map ---------- */
 
 test('a map layer is drawn with a 2D context and a view that projects world positions', async () => {
