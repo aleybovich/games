@@ -55,6 +55,7 @@ seaplane/
   tools/calibrate-takeoff.mjs   measures take-off runs in the physics, compares the aircraft estimate, fits its constants
   tools/measure-idle-energy.mjs measures the flight model: glide polar, idle deceleration, level speeds, climbs, take-off runs
   tools/record-golden.mjs       re-records tests/fixtures/golden.json (only for an intended change to the flight model)
+  tools/measure-economy.mjs     plays work-mode journeys on the real coast: jobs to the first upgrade and the Otter (PLAN 1.2)
   tests/unit/              node --test, no browser
   tests/e2e/               node --test + headless Chromium through tests/harness
   tests/harness/           game.mjs (launch, step, snapshot, screenshot), routes.mjs, three-cache.mjs,
@@ -1450,12 +1451,14 @@ level()              -> 'easy' | 'normal' (the Work setting, store key `set.work
 money()              -> dollars, never below 0
 earn(usd, reason)    -> the money afterwards;  spend(usd, reason) -> false (and nothing spent) when short
 job()                -> the job in the one slot, or null: { id, kind: 'supply' | 'passengers', origin, dest
-                        ({ id, name, x, z }), distanceKm, kg, seats, label, pay, special, newPlace, skill (4.18.1) }
+                        ({ id, name, x, z }), distanceKm, kg, seats, label, pay, special, newPlace, skill (4.18.1),
+                        bonus (4.18.2: { share, usd, reasons, text, label }, only on a card that has one) }
 dock()               -> the dock whose berth the aircraft sits at ({ id: 'home' | cabin id, name, x, z }), or null
 board(dockId)        -> Promise of { dock, jobs } (default: the dock the aircraft is at), or null
 accept(jobId)        -> the job, loaded aboard, or null (not at that dock, slot taken)
 unload()             -> the pay slip { jobId, title, lines: [{ id, label, usd }], totalUsd }, or null when not
-                        at the job's destination. Line ids: pay, landing (a skill job: skill, 4.18.1), streak, fuel
+                        at the job's destination. Line ids: pay, weather (4.18.2), landing (a skill job: skill,
+                        4.18.1), streak, fuel
 dropJob()            -> the job handed back (no cost; the streak ends), or null
 hangar()             -> { plane, planes, upgrades, paint, paints, capacity: { cargoKg, seats, boardJobs } }
 buy(id), fly(id)     -> null when done, else why not: 'unknown' | 'owned' | 'flying' | 'away' (not at a
@@ -1465,21 +1468,26 @@ lastSlip(), jobsDone(), streak(), taskId
 goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, or null when everything is bought
 ```
 - **Files.** Numbers: `config.js`, `hangar-config.js`. Pure models: `job-model.js` (one job), `board-model.js`
-  (a dock's board), `pay-model.js` (quotes and the slip), `work-model.js` (the saved journey and every change to
-  it), `hangar-model.js`, `goal-model.js`, `dock-sock-model.js`, `menu-model.js` and `objective-model.js` (what the views show), `pose-model.js`. Views:
+  (a dock's board), `pay-model.js` (quotes and the slip), `outlook-model.js` (weather and wind bonuses, 4.18.2),
+  `work-model.js` (the saved journey and every change to it), `hangar-model.js`, `goal-model.js`, `dock-sock-model.js`, `menu-model.js` and `objective-model.js` (what the views show), `pose-model.js`. Views:
   `board-view.js`, `hangar-view.js`, `hud-view.js`, `map-view.js`. Wiring: `dock-wiring.js` (docks and
   destinations), `journey-wiring.js` (the journey against the sim: money, fuel, jobs, crash, saving),
-  `work-ui-wiring.js` (Work tab, HUD line, slip), `totals-wiring.js` (logbook totals), `dock-sock-wiring.js` (windsocks), `work-task.js` (the task and its action button).
+  `work-ui-wiring.js` (Work tab, HUD line, slip), `totals-wiring.js` (logbook totals), `dock-sock-wiring.js` (windsocks), `outlook-wiring.js` (the conditions a card is drawn in), `work-task.js` (the task and its action button).
 - **Boards.** Every dock (home and each cabin) offers `BOARD_JOBS` (3; 5 with the dispatch radio) jobs to
   distinct destinations: the cabins within 7 km, plus discovered cabins up to 25 km (long hauls). A board is
   drawn from `mixSeed(journey seed, dock id, jobs done)`, so a reload or a rewind shows the same cards and every
   delivery brings new ones. About 40 % are passengers; a supply load is 60 kg up to the aircraft's `cargoKg`,
-  passengers 1 up to its `seats` at 85 kg. About one card in seven is **special** (double pay); a destination
-  dock not visited before pays `NEW_PLACE_BONUS_USD` more.
-- **Pay** (`pay-model.js`): supplies `80 + 20 x km x kg / 100`, passengers `80 + 18 x km x seats`, times the
-  level's pay factor (Easy 1.3). The slip adds a landing tip (A 20 %, B 10 % of the pay; the last landing graded
-  by the flight log before UNLOAD; none when the job was flown with a rewind), the streak (5 % per delivery in a
-  row, up to 25 %; a crash or a hand-back ends it) and takes off the fuel.
+  passengers 1 up to its `seats` at 85 kg. About one card in seven is **special** (`SPECIAL_PAY_FACTOR`, 1.5 times
+  the pay); a destination dock not visited before pays `NEW_PLACE_BONUS_USD` ($50) more.
+- **Pay** (`pay-model.js`): supplies `50 + 15 x km x kg / 100`, passengers `50 + 14 x km x seats`, times the
+  level's pay factor (Easy 1.3). A card with a weather and wind bonus (4.18.2) shows the pay with it. The slip adds
+  that bonus, a landing tip (A 20 %, B 10 % of the pay; the last landing graded by the flight log before UNLOAD;
+  none when the job was flown with a rewind), the streak (5 % per delivery in a row, up to 25 %; a crash or a
+  hand-back ends it) and takes off the fuel.
+- **Balance.** A new journey starts with `START_MONEY_USD` ($100). These numbers come from the balance pass of
+  PLAN 1.2 ("Balance"): `node tools/measure-economy.mjs` plays journeys on the real coast with these models and
+  prints the jobs to the radio and the Otter; `tests/unit/career-balance.test.js` holds the targets. Run it after
+  changing a number here or in `hangar-config.js`.
 - **Fuel** is automatic. At Fuel & weight Real the tank is filled whenever the aircraft comes to rest at a berth;
   the kg put in are remembered (`fuelDueKg`, kept through a rewind by a `sim.addRewindState` state) and charged at
   `FUEL_USD_PER_KG` on the next slip. At Off nothing burns and the slip has no fuel line.
@@ -1525,13 +1533,14 @@ goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, 
 - **Saved** in the `career` object beside `sites` as `work` (`WORK_VERSION` 2; an older or damaged one starts a
   new journey, the cabins found are kept): seed, money, fuel, fuel due, the job with its landing grade and
   rewind mark, the last dock, the pose, a pending crash, the last slip, jobs done, the money earned in all, the
-  streak, the hangar (aircraft, upgrades, paints). Saved
+  streak, the hangar (aircraft, upgrades, paints), the conditions the cards of this round were drawn in
+  (`outlook`, 4.18.2). Saved
   at every berth, purchase and delivery, on pause, and every `SAVE_EVERY_S` of flight.
 - **Events.** `job:accepted` `{ job }`; `job:done` `{ job, slip, money }`; `job:lost` `{ job, reason: 'crash' |
   'dropped' }`; `career:money` `{ money, change, reason: 'start' | 'job' | 'repair' | 'tow' | 'hangar' | 'earn' |
   'spend' | the caller's }`; `career:bought` `{ id, hangar }`. Each delivery is a logbook entry (type `job`).
-- **Tests.** Unit: `career-board`, `career-pay`, `career-work`, `career-menu`, `career-hangar`, `career-goal`, `career-dock-sock`, `career-skill`
-  (`tests/unit/`).
+- **Tests.** Unit: `career-board`, `career-pay`, `career-work`, `career-menu`, `career-hangar`, `career-goal`, `career-dock-sock`, `career-skill`,
+  `career-outlook`, `career-balance` (`tests/unit/`; the economy simulation is `tests/unit/helpers/work-economy.js`).
   Browser: `tests/e2e/career-work.test.js` (the loop end to end, resume, crash and repair, tow, Fuel & weight)
   and `career-hangar.test.js` (buying, the fit in the physics, the Otter flying a job, saving; other modes
   untouched), `career-goal.test.js` (the goal line, the logbook totals, a reload), `career-look.test.js` (the default look bit for bit, the Otter's proportions, paints bought, worn and
@@ -1598,6 +1607,42 @@ Everything else is the usual loop: accept, fly, UNLOAD, the slip. There are no n
   - Browser: `tests/e2e/career-skills.test.js` completes each kind: the scenic tour past its sights, the pickup
     and the dock, and UNLOAD at a lake's buoy. It checks the target, the objective, the slip's lines and the
     streak. It takes phone screenshots (844x390, text size Small and Medium) to `tests/artifacts/skilljobs/`.
+
+#### 4.18.2 Weather and wind bonuses (PLAN 1.2 row WG, piece 10)
+
+A card drawn in rough conditions pays more and says why in one short reason, first on its second line in a pale
+sky blue (`.wk-bonus`): "gusty at the destination: +15 %", "fog: +20 %", "fog, after dark: +30 %". The pay on the
+card includes it. There are no new menus.
+
+- **The conditions** (`outlook-wiring.js`, through the services, never an import). For each card, the first time it
+  is drawn while working: the wind service's `report()` (mean and gusts over open water) and `sampleAt` at the
+  destination's berth 3 m over the water (the shelter of the land included), and from it the part across the
+  destination's dock (`headingDeg`; none for a short lake); the atmosphere's `weather()` (the one in force or coming
+  in), `weatherChanging()`, `minutesToDark()` and `phase()`. With Wind Off or a feature missing those parts read as
+  still air, clear and a standing clock.
+- **Kept** with the journey: `work.outlook = { round, cards: { jobId: conditions } }` (`cardConditions`), at most
+  `WEATHER_KEPT_CARDS`, forgotten when a delivery starts a new round, saved once per board drawn. A reload, a
+  rewind, the weather clearing or the wind dropping change nothing on a card already drawn. A board asked for through
+  the service while not working uses the kept conditions and keeps nothing new.
+- **The bonus** (`outlook-model.js`, pure; numbers in `config.js`, `WEATHER_*`). One wind reason, the biggest that
+  applies, judged at the destination (the open-water wind times how much of it reaches the berth): gusty (gusts of
+  18 kt or more, 4 kt over the mean) +15 %, strong (14 kt or more) +10 %, a crosswind of 10 kt or more across the
+  dock +10 %. The sight: fog +20 %, haze +10 %. The light at the estimated arrival (3 min plus the route at 2.9 km
+  a minute): a night flight or back after dark +20 %, twilight now (dusk or dawn) +10 %. A change of weather
+  blending in +10 %. They add up to `WEATHER_BONUS_MAX` (+30 %). The card names one reason, or the two biggest in
+  short ("fog, gusty"). Wind Easy (at most 8 kt) never earns a wind bonus; Clear and Midday (the clock standing)
+  earn nothing, so the default game pays exactly as before.
+- **Pay.** `job.bonus = { share, usd, reasons, text, label }`, `usd` a share of the card's own pay (so specials, skill
+  jobs and Work Easy scale it). `pay` stays the pay without it; `offeredPay(job)` is what the card shows. The slip's
+  second line is `{ id: 'weather', label: 'Fog, gusty +30 %', usd }`; the tip and the streak stay shares of `pay`.
+  A rewind costs the tip, never the bonus. Saved with the job; a damaged bonus is dropped and the job kept.
+- **Balance** (PLAN 1.2, "Balance"): with Wind Real, Weather Changing and a day cycle about two cards in three carry
+  a bonus, +18 % on average, some 8 % of the money.
+- **Tests.** Unit: `tests/unit/career-outlook.test.js` (every reason, the lee, the cap, the words, the board, specials
+  and skill jobs, the card, the slip, keeping and saving). Browser: `tests/e2e/career-weather.test.js` sets the wind
+  and the weather through their services: no bonus in a calm, clear midday; fog and a gusty wind put one on every
+  card of the next board (and none on a board drawn before); clear skies and a reload keep it; the slip's line.
+  Phone screenshots (844x390, Small and Medium text) to `tests/artifacts/bonus/`.
 
 ### 4.19 Time of day and weather: `sim.service('atmosphere')`
 

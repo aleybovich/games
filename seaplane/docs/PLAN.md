@@ -53,13 +53,19 @@ UNLOAD. A pay slip shows for a few seconds; the board of the new dock is there a
 supply runs (60 kg up to what the aircraft carries) or passengers (1 up to its seats); the load weighs
 what it says, so a heavy job wants more water. Hand a job back at any time, at no cost but the streak.
 
-**Pay.** Supplies: $80 + $20 per km per 100 kg. Passengers: $80 + $18 per km per seat. A typical
-first job (200 kg, 4 km) pays about $240, a full Beaver over 6 km about $560. On top:
+**Pay.** Supplies: $50 + $15 per km per 100 kg. Passengers: $50 + $14 per km per seat. A typical
+first job (200 kg, 4 km) pays about $170, a full Beaver over 6 km about $410 (numbers from the balance pass
+below; the first journey starts with $100). On top:
 - **Landing tip**: +20 % for an A landing at the destination, +10 % for a B.
 - **Streak**: +5 % per job delivered in a row without a crash or a hand-back, up to +25 %.
-- **Special jobs** (about one card in seven, marked): a doctor, a wedding cake, medicine. Double pay.
-- **New place**: +$100 the first time a job takes you to a dock you had not visited.
+- **Special jobs** (about one card in seven, marked): a doctor, a wedding cake, medicine. Half as much again (× 1.5).
+- **New place**: +$50 the first time a job takes you to a dock you had not visited.
 - **Long hauls**: cabins you have discovered up to 25 km away turn up as destinations beside the near ones.
+- **Weather and wind** (row WG): a card drawn in rough conditions says why in one short reason and pays more:
+  gusty at the destination +15 %, strong wind there or a crosswind at its dock +10 %, fog +20 %, haze +10 %,
+  back after dark or a night flight +20 %, twilight +10 %, weather turning +10 %; together at most +30 %. Decided
+  when the board is drawn and kept with the card, so a reload changes nothing. Clear weather by day in a light wind
+  pays nothing extra: with the default settings the game pays as before.
 
 **Costs.** Fuel is automatic: the tank is filled whenever the aircraft comes to rest at a berth, and
 the fuel put in ($2 per kg, some $10 to $30 a job) is one line on the next pay slip. At Fuel & weight Off
@@ -88,10 +94,36 @@ aboard. Free flight and the missions always fly the standard Beaver and never to
 destination on the nav map. The board: a card per job with the place, distance and direction, the
 load and the pay. The pay slip: pay, tip, streak, fuel, total. No other numbers.
 
+**Balance** (piece 10). Targets on Normal: the dispatch radio ($1,200) after about 4 to 6 jobs, the Otter
+($15,000) after 25 to 40; Easy clearly faster; skill jobs, specials and weather bonuses worth taking but never most
+of the money; a repair stings (about half a job's pay or more) and never ruins (money never goes below zero).
+Measured by playing journeys with the game's own boards, pay, slips and hangar on the real coast
+(`node tools/measure-economy.mjs`; `tests/unit/career-balance.test.js` checks the targets on a made-up coast with
+the same cabin density). The pilot lands A / B / C at 30 / 40 / 30 %, crashes on 8 % of the jobs (half rewound, half
+repaired), is towed on 2 %, flies with Fuel & weight Real; "typical" takes the best-paying card every other time
+and any card otherwise. Jobs delivered (medians of 60 journeys), radio / Otter straight after the radio / Otter after
+every upgrade:
+
+| Card taken | Normal before | Normal after | Easy before | Easy after |
+|---|---|---|---|---|
+| any | 2 / 28 / 39 | 4 / 42 / 56 | 2 / 23 / 32 | 3 / 33 / 46 |
+| typical | 2 / 21 / 29 | **4 / 31 / 41** | 2 / 18 / 24 | 3 / 25 / 34 |
+| always the best pay | 2 / 18 / 24 | 3 / 26 / 34 | 1 / 14 / 19 | 3 / 21 / 27 |
+
+Before, the radio came after two jobs and the specials (double pay, taken whenever offered) brought in 30 to 40 %
+of the money. Changed in `js/features/career/config.js` only: base pay $80 to $50, $20 to $15 per km per 100 kg,
+$18 to $14 per km per seat, specials × 2 to × 1.5, a new place $100 to $50, starting money $500 to $100. After
+(typical, Normal): about $560 a job, the Otter after some 3 hours of flying; skill jobs 13 %, specials 22 %, tips 8 %,
+the streak 14 % of the money; fuel 2 % and repairs and tows 2 % of it; a repair ($300) is about half a job's pay.
+With Wind Real, Weather Changing and a day cycle about two cards in three carry a weather or wind bonus, +18 % on
+average, 8 % of the money: the Otter after 29 jobs instead of 31. Prices, tips, the streak, repairs and tows are
+unchanged.
+
 **Persistence.** Store key `career`: the cabins found, and one journey (money, the job, the fuel,
 where the aircraft is, the hangar, jobs done, the streak, the last slip). Saved at every berth,
 purchase and delivery and every 10 s of flight. Boards are seeded from (journey seed, dock, jobs
-done), so a reload or a rewind never rerolls them and every delivery brings new ones.
+done), so a reload or a rewind never rerolls them and every delivery brings new ones. The conditions each
+card was drawn in are kept with the journey for the round, so its weather bonus stays too.
 
 **Technical shape.** `js/features/career/` (ARCHITECTURE 4.18): pure models (`job`, `board`, `pay`,
 `work`, `hangar`, `menu`), views (board, hangar, HUD line, map layer), thin wiring, one long-running
@@ -109,7 +141,7 @@ airframe, for which all hooks multiply by exactly 1, so the other modes fly as b
 | WD | Second aircraft: the Otter | on main |
 | WE | Own look for the Otter (the model drawn 16 % wider and 30 % longer) and a paint choice (four schemes, $300 each), through `sim.aircraft.setLook` | on main |
 | WF | Skill jobs that reuse the missions' scoring through a service, never an import. About one card in four (never the first card or a special) carries an icon and a tag. **Scenic tour**: sightseers are flown past 2 or 3 sights on the way; the tip is the scenic flight's comfort score. **Rescue**: land near somebody adrift on the way, taxi up and stop; then fly them to the dock; the tip is the landing beside them. **Short lake**: a delivery to a small lake with no dock; stop at its yellow buoy and UNLOAD; the tip is the landing on the lake. These jobs pay 1.25 times as much, by the whole route. Their tip (up to 30 % of the pay) replaces the landing tip. No new menus: the same board, goal line, map target, pay slip, streak and Work Easy / Normal. The `missions` service (ARCHITECTURE 4.15) does the planning and scoring, and ARCHITECTURE 4.18 describes the jobs | built |
-| WG | Weather and wind bonuses on the card once pieces 5 and 6 exist ("gusty at the destination: +15 %") | planned |
+| WG | Weather and wind bonuses on the card ("gusty at the destination: +15 %"). When a board is drawn each card's conditions are looked at once through the `wind` and `atmosphere` services: the wind at the destination's berth (gusts, a strong wind, the crosswind across its dock; a berth in the lee gets none), fog or haze, the light at the estimated arrival, a change of weather. One short reason on the card's second line, the pay shown with it, and a line of its own on the slip ("Fog, gusty +30 %"). Capped at +30 %; nothing in clear weather by day in a light wind. Kept with the journey, so a reload or a rewind shows the same bonus; works with skill jobs, specials, the streak and Work Easy / Normal (a share of the card's own pay). No new menus (ARCHITECTURE 4.18.2) | built |
 | WH | A goal line in the Work tab ("Next: the Otter · $6,200 to go": the cheapest thing not owned yet) and work totals in the logbook (jobs, money earned, cabins found) | on main |
 
 ### 1.3 Payload and fuel
@@ -127,7 +159,7 @@ airframe, for which all hooks multiply by exactly 1, so the other modes fly as b
 - Built (ARCHITECTURE 4.19): settings **Time of day** Morning / Midday / Golden / Dusk / Night / Cycle,
   **Day length** 30 min / 1 h / 3 h (with Cycle) and **Weather** Clear / Haze / Overcast / Fog / Changing.
   The defaults, Midday and Clear, are the original picture. Night is moonlit: dark but flyable. Missions
-  fix a look with `atmosphere.override`; job modifiers are piece 10.
+  fix a look with `atmosphere.override`; the work mode's cards pay more in fog, at dusk and at night (1.2, row WG).
 
 ### 1.5 Missions and character
 - **Sightseeing**: a passenger scored on smoothness (g, bank, sink rate), not speed.
@@ -355,7 +387,7 @@ Rules for a piece:
 | 7 | Missions: scenic flight, search and rescue, dead stick, short lake | four new missions | on main |
 | 8 | Living world: boats, ferries, whales, birds; Traffic & wildlife On / Off | a world that is not empty | on main |
 | W | Work mode (1.2): cabins with names and discovery; boards, jobs, pay slip, automatic fuel, repair and tow; the hangar with five upgrades and the Otter. Build list and what is planned next: 1.2 | pick a job, fly it, get paid, buy upgrades and a bigger aircraft | done on the work branch (WA to WD of 1.2) |
-| 10 | Integration: jobs with load, fuel, weather and wind modifiers; balance | features that feed each other | |
+| 10 | Integration: jobs with load, fuel, weather and wind modifiers (row WG); the balance pass (1.2, "Balance") | features that feed each other | built |
 | 12 | Rewind 30 s after a crash (1.6) | train a failed landing again at once | on main |
 | 13 | Crash debrief (1.6) | know why it crashed | on main |
 | 14 | Realistic drag and propeller | glides and slows like a floatplane | on main |
