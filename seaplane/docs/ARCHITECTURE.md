@@ -877,8 +877,9 @@ setControls(command | null)            hold one command
 setThrottle(0..1)  setFlaps(notch)  setTrim(-1..1)   setTrim also clears what Auto has taken over
 setTaskSeed(seed | null)               fix ctx.rand for the tasks started from now on
 setRealtime(bool)  setRendering(bool)  freeze / unfreeze the real-time loop and drawing
-renderFrames(count) -> Promise         draw frames (and let terrain stream in and join the scene), e.g. before
-                                       a screenshot
+renderFrames(count) -> Promise         let the terrain around the aircraft stream in and join the scene without
+                                       drawing (as the boot does), then draw `count` frames, the HUD's read-outs
+                                       redrawn with the first, e.g. before a screenshot
 frame(dtS = 1/60, { budgetMs }) -> { frames, mode }   one real frame of the main loop without drawing, Turbo's extra
                                        simulation frames included (4.21); budgetMs: Turbo's CPU budget for it
                                        (default none: the full rate, repeatable)
@@ -2182,11 +2183,37 @@ export function install(sim) {
 Run from `seaplane/`:
 
 ```
-npm run test:unit      node --test "tests/unit/**/*.test.js"            (a second, no browser)
-npm run test:e2e       node --test --test-concurrency=2 "tests/e2e/**/*.test.js"   (about two minutes)
-npm test               both
-node --test tests/e2e/seams.test.js    one file
+npm run test:unit                      node --test "tests/unit/**/*.test.js"   (seconds, no browser)
+npm run test:e2e                       every e2e file: node tools/e2e.mjs, 4 files at a time, the slowest first
+                                       (16 to 20 minutes on 4 cores with another suite running alongside; 4 at a time beat 2 and 3)
+npm run test:e2e:quick                 only the e2e files related to what changed since main (tools/e2e-related.mjs)
+npm run test:e2e:quick -- trim ui      only the e2e files whose name contains one of the words
+npm test                               unit, then the full e2e suite
+node --test tests/e2e/seams.test.js    one file, plain node --test
 ```
+While iterating, run the quick variant (`--list` shows the files it picked and why, without running them;
+`-j N` sets how many files run at a time; anything after a second `--` goes to `node --test`, e.g.
+`npm run test:e2e:quick -- trim -- --test-name-pattern=Auto`). Run the full suite once before a merge.
+The related files are a heuristic: a changed e2e file or harness module (the files that import it; `game.mjs`:
+all), a classic script in `js/core`/`js/api` (the files named after it and every file that names one of its
+top-level functions or variables), a feature folder (the files named after the feature and those that use its
+services), css and `index.html` (ui, text-size and the feature's files), the service workers (offline), plus
+`boot` and `golden` whenever game code changed. `tools/e2e.mjs` keeps the seconds each file took in
+`tests/.cache/e2e-durations.json` and starts the slowest first next time.
+
+**Keeping the e2e suite fast.** Rendering is the cost: software GL (SwiftShader) is CPU-bound, a drawn frame
+takes 0.5 to 3 s depending on the viewport and the load, and the first drawn frame of a page costs 10 to 20 s
+more (its shaders are compiled for the screen). Hence:
+- The harness freezes the real-time loop from the first script on (an init script, before any frame): a boot
+  takes about 5 s instead of 30 to 50 s. A test that needs the menu drawn draws it (`renderFrames`).
+- `renderFrames(n)` lets the terrain stream in without drawing and then draws exactly `n` frames: ask for the
+  frames the test needs (the HUD is redrawn with the first; the chase camera needs several to catch up, and
+  `camInit = false` puts it behind the aircraft at once; Turbo's read-out waits for 0.25 s of frames, a drawn
+  frame counting 0.1 s at most), not frames to wait for terrain.
+- Simulate with `advance()`; draw only to look at the picture, the HUD or the map. Use a small viewport
+  (`size: { width: 400, height: 225 }`) where the size does not matter; frames cost about their pixel count.
+- Never wait for wall-clock time where a debug call can step the game; the suite runs several browsers at once
+  on few cores, so real-time waits stretch.
 Nothing is installed by these commands. The e2e suite needs the globally installed
 Playwright with Chromium; the harness loads it with `createRequire`. three.js is fetched
 once with `npm pack three@0.128.0` into `tests/.cache/` (git-ignored). Screenshots go to

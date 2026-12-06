@@ -14,9 +14,8 @@ before(async () => {
   cabin = await game.evaluate(async ([cx, cz]) => {
     const sim = window.SeaplaneSim;
     const record = await sim.world.cabinInChunk(cx, cz);
-    // park at the berth, nose to open water, and let the terrain around it stream in
+    // park at the berth, nose to open water, and let the terrain around it stream in (renderFrames waits for it)
     sim.debug.reset({ x: record.berthX, z: record.berthZ, headingDeg: (record.approachHeadingDeg + 180) % 360 });
-    await sim.debug.renderFrames(10);
     await sim.debug.renderFrames(2);
     return record;
   }, CABIN_CHUNK);

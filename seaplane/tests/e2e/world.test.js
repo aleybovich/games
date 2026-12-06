@@ -67,7 +67,7 @@ test('terrain streaming emits chunk:add and chunk:remove with the chunk record',
     sim.debug.reset({ x: 40 * sim.world.chunkSize + 500, z: 500, headingDeg: 0 }); // far away: everything is rebuilt
     const deadline = performance.now() + 60000;
     while ((added.length < 9 || removed.length < 9) && performance.now() < deadline) {
-      await sim.debug.renderFrames(8);
+      await sim.debug.renderFrames(1);
     }
     offAdd();
     offRemove();

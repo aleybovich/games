@@ -30,7 +30,7 @@ async function parkAtNearestCabin() {
   const sim = window.SeaplaneSim;
   const record = (await sim.world.cabinsWithin(sim.world.home.x, sim.world.home.z, 4000))[0];
   sim.debug.reset({ x: record.berthX, z: record.berthZ, headingDeg: (record.approachHeadingDeg + 180) % 360 });
-  await sim.debug.renderFrames(10);
+  await sim.debug.renderFrames(2); // the terrain streams in first
   sim.debug.advance(3);
   return record;
 }
@@ -125,7 +125,7 @@ test('the windsock goes when its terrain is unloaded', async () => {
   const seen = await game.evaluate(async ([c, farM]) => {
     const sim = window.SeaplaneSim;
     sim.debug.reset({ x: c.berthX + farM, z: c.berthZ, y: 900, speed: 50, headingDeg: 90 });
-    await sim.debug.renderFrames(10);
+    await sim.debug.renderFrames(2); // the terrain streams in first
     sim.debug.advance(1);
     const socks = sim.service('wind').windsocks().filter(sock => !sock.floating);
     let inScene = 0;

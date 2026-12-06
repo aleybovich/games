@@ -617,10 +617,10 @@ test('a map layer is drawn with a 2D context and a view that projects world posi
     sim.map.addLayer(() => {
       throw new Error('layer bug');
     });
-    await sim.debug.renderFrames(8);
+    await sim.debug.renderFrames(5); // the HUD redraws the map every 0.066 s of frames: at least once in 5 frames
     const count = seen.length;
     remove();
-    await sim.debug.renderFrames(8);
+    await sim.debug.renderFrames(5);
     return { view: seen[0], count, countAfterRemove: seen.length };
   });
   assert.ok(result.count >= 1, 'the layer was drawn');

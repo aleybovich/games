@@ -244,7 +244,13 @@ test('the CPU budget: a frame that cannot fit the extra frames runs fewer, and t
     sim.turbo.set(8);
     const counts = [];
     for (let i = 0; i < 180; i++) counts.push(sim.debug.frame(1 / 60, { budgetMs: 0 }).frames);
-    await sim.debug.renderFrames(2);
+    // the read-out is refreshed every 0.25 s of drawn frames (a drawn frame counts 0.1 s at most): draw that long
+    let drawnS = 0;
+    const stop = sim.on('render', dt => {
+      drawnS += dt;
+    });
+    while (drawnS < 0.3) await sim.debug.renderFrames(1);
+    stop();
     return {
       counts, rate: sim.turbo.rate(), actual: sim.turbo.actual(),
       value: document.getElementById('h-turbo').textContent, label: document.getElementById('h-turbo-l').textContent,
