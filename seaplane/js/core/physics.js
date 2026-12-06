@@ -277,6 +277,7 @@ const DOCK_SEARCH={
 };
 const DOCK_NEAR=[];
 const _dockWay={nx:0,nz:0},_dockForce={x:0,z:0,closingMs:0};
+const dockHitWay={nx:0,nz:0}; // the way out of the dock at the last strike (dockContact)
 // Pushes the aircraft out of the docks near it (adds to F and T). Returns the crash reason when it hit one, or null.
 function dockContact(q){
   if(st.pos.y>DOCK_SEARCH.maxHeightM)return null;
@@ -290,7 +291,7 @@ function dockContact(q){
       const depth=dockProbeDepth(DOCK_NEAR[k],_pw.x,_pw.y,_pw.z,probe.r,probe.hh,_dockWay);
       if(depth<=0)continue;
       const f=dockContactForce(depth,_dockWay.nx,_dockWay.nz,_vp.x,_vp.z,DOCK_CONTACT_CFG,_dockForce);
-      if(f.closingMs>DOCK_CONTACT_CFG.crashClosingMs)return 'Struck the dock';
+      if(f.closingMs>DOCK_CONTACT_CFG.crashClosingMs){dockHitWay.nx=_dockWay.nx;dockHitWay.nz=_dockWay.nz;return 'Struck the dock';}
       _tmp.set(f.x,0,f.z);
       F.add(_tmp);_tmp.crossVectors(_rw,_tmp);T.add(_tmp);
     }
@@ -298,7 +299,7 @@ function dockContact(q){
   for(let i=0;i<DOCK_STRIKE_PTS.length;i++){
     _pw.copy(DOCK_STRIKE_PTS[i].p).applyQuaternion(q).add(st.pos);
     for(let k=0;k<n;k++){
-      if(dockPointDepth(DOCK_NEAR[k],_pw.x,_pw.y,_pw.z,_dockWay)>DOCK_SEARCH.strikeDepthM)return DOCK_STRIKE_PTS[i].reason;
+      if(dockPointDepth(DOCK_NEAR[k],_pw.x,_pw.y,_pw.z,_dockWay)>DOCK_SEARCH.strikeDepthM){dockHitWay.nx=_dockWay.nx;dockHitWay.nz=_dockWay.nz;return DOCK_STRIKE_PTS[i].reason;}
     }
   }
   return null;
@@ -400,7 +401,13 @@ function physicsStep(dt){
   const treeHit=treeStrikeReason(q);
   if(treeHit){crash(treeHit);return;}
   const dockHit=dockContact(q);
-  if(dockHit){crash(dockHit);return;}
+  if(dockHit){
+    crash(dockHit);
+    // the wreck stops at the dock instead of coasting on through it (the crash has its speeds already)
+    const into=st.vel.x*dockHitWay.nx+st.vel.z*dockHitWay.nz;
+    if(into<0){st.vel.x-=into*dockHitWay.nx;st.vel.z-=into*dockHitWay.nz;}
+    return;
+  }
 
   if(groundPts>0||groundRun.dryS>0){
     const aground=agroundReason(groundRun,groundPts>0&&wetPts===0,Math.hypot(st.vel.x,st.vel.z),groundSlope,dt,GROUND_CFG);

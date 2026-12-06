@@ -86,6 +86,8 @@ test('hitting a dock fast is a crash', async () => {
   const at = run.track.at(-1);
   assert.ok(at.x > pier.halfWidth && at.x < 6, `at the dock: ${at.x} m off its middle`);
   await game.advance(2);
+  const wreckX = await game.evaluate(dock => window.SeaplaneSim.plane.pos.x - dock.x, DOCK);
+  assert.ok(wreckX > pier.halfWidth + 1, `the wreck stays at the dock, not in it: ${wreckX} m off its middle`);
   const debrief = await game.evaluate(() => window.SeaplaneSim.service('debrief').last());
   assert.equal(debrief.cause, 'collision');
   assert.equal(debrief.heading, 'Why: too fast near the dock');

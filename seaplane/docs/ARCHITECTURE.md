@@ -480,7 +480,7 @@ golden flights are the same bit for bit.
   belly, the rear fuselage and the tail are upright probes: a probe in a dock is pushed out level, firm but soft
   (60 kN/m and 9 kN·s/m a probe: a bump comes back at about a fifth of its speed), with friction 0.3 along the face,
   so the aircraft slides along a dock, rests against it and is pushed round it as it turns. Closing on a dock faster
-  than 3.2 m/s (about 6 kt) is "Struck the dock". The wing (its chord line, with the dihedral) and the fin top are
+  than 3.2 m/s (about 6 kt) is "Struck the dock" (the wreck stops at the dock instead of coasting through it). The wing (its chord line, with the dihedral) and the fin top are
   points: they pass over decks, bollards and crates and crash only into what stands taller (a shed, a lamp, a flag
   pole): "Wing struck the dock", "Wingtip struck the dock", "Tail struck the dock". The windsock on a dock is a
   feature's object, not part of the layout, and is not solid.
