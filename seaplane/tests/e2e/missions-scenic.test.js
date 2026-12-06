@@ -104,7 +104,10 @@ test('scenic flight can be completed: fly past every sight gently, land near the
   assert.ok(tour.comfort >= 95, `gentle flying kept comfort at ${tour.comfort}`);
   const objective = await game.evaluate(() => document.getElementById('obj-t').textContent);
   assert.match(objective, /home/, 'every sight shown, now home');
-  const landing = await game.evaluate(flyLanding, [0, 'straight']);
+  // back along the take-off lane towards home: touchdown out in the lane, stopped short of the buoy
+  const home = await game.evaluate(() => window.SeaplaneSim.world.home);
+  const aim = { x: home.x + Math.sin(home.heading) * 400, z: home.z - Math.cos(home.heading) * 400 };
+  const landing = await game.evaluate(flyLanding, [home.heading * 180 / Math.PI + 180, 'straight', aim]);
   assert.equal(landing.crashed, false);
   await game.advance(30);
   const result = await resultScreen();

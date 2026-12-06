@@ -71,7 +71,7 @@ function report() {
  */
 async function parkAt([id, fuelKg]) {
   const sim = window.SeaplaneSim;
-  let berth = { x: sim.world.home.x, z: sim.world.home.z, headingDeg: 0 };
+  let berth = { x: sim.world.home.x, z: sim.world.home.z, headingDeg: sim.world.home.heading * 180 / Math.PI };
   if (id !== 'home') {
     const [cx, cz] = id.split(',').map(Number);
     const record = await sim.world.cabinInChunk(cx, cz);

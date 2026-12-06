@@ -14,4 +14,3 @@ function registerTask(def){
 const fmtTime=s=>{s=Math.max(0,Math.round(s));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');};
 const fpm=v=>Math.round(v*196.85);
 const distH=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
-const START={x:0,z:0,heading:0};

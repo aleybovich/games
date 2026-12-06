@@ -11,11 +11,17 @@ let game;
 let calmRun; // take-off run with every default, the yardstick for the comparisons below
 before(async () => {
   game = await launchGame();
-  await game.startTask('free');
+  await startInBay();
   calmRun = await game.evaluate(flyTakeoff, 90);
 });
 afterEach(() => game.evaluate(restoreDefaults));
 after(() => game && game.close());
+
+/** A free flight, the aircraft at rest in the middle of the bay (open water all round), nose north. */
+async function startInBay() {
+  await game.startTask('free');
+  await game.evaluate(() => resetPlane(0, 0, 0)); /* global resetPlane */ // as a start there used to: the clock runs on
+}
 
 /** Page-side: installs a steady wind blowing toward (x, z) metres per second. */
 function setSteadyWind([x, z]) {
@@ -35,7 +41,7 @@ test('baseline: the default aircraft takes off in still air', () => {
 });
 
 test('wind: at rest facing a 10 m/s wind the airspeed reads the wind, the ground speed stays near zero', async () => {
-  await game.startTask('free'); // heading 0: the nose points north (-z)
+  await startInBay(); // heading 0: the nose points north (-z)
   await game.evaluate(setSteadyWind, [0, WIND_MS]); // air moving south = a headwind
   await game.advance(0.5);
   const state = await game.snapshot();
@@ -45,7 +51,7 @@ test('wind: at rest facing a 10 m/s wind the airspeed reads the wind, the ground
 });
 
 test('wind: a headwind shortens the take-off run and lowers the ground speed at lift-off', async () => {
-  await game.startTask('free');
+  await startInBay();
   await game.evaluate(setSteadyWind, [0, WIND_MS]);
   const windy = await game.evaluate(flyTakeoff, 90);
   assert.ok(windy, 'took off');
@@ -55,7 +61,7 @@ test('wind: a headwind shortens the take-off run and lowers the ground speed at 
 });
 
 test('wind: a tailwind lengthens the take-off run', async () => {
-  await game.startTask('free');
+  await startInBay();
   await game.evaluate(setSteadyWind, [0, -5]);
   const windy = await game.evaluate(flyTakeoff, 120);
   assert.ok(windy, 'took off');
@@ -63,7 +69,7 @@ test('wind: a tailwind lengthens the take-off run', async () => {
 });
 
 test('wind: an aircraft in a crosswind drifts with the air while its airspeed stays put', async () => {
-  await game.startTask('free');
+  await startInBay();
   await game.evaluate(setSteadyWind, [WIND_MS, 0]); // air moving east
   const flown = await game.evaluate(() => {
     const sim = window.SeaplaneSim;
@@ -85,7 +91,7 @@ test('wind: an aircraft in a crosswind drifts with the air while its airspeed st
 });
 
 test('wind: a sampler that throws or returns NaN is treated as still air', async () => {
-  await game.startTask('free');
+  await startInBay();
   await game.evaluate(() => {
     window.SeaplaneSim.env.wind = () => {
       throw new Error('sampler bug');
@@ -111,7 +117,7 @@ test('wind: a sampler that throws or returns NaN is treated as still air', async
 });
 
 test('mass: a heavier aircraft needs a longer take-off run', async () => {
-  await game.startTask('free');
+  await startInBay();
   await game.evaluate(() => {
     window.SeaplaneSim.aircraft.payloadKg += 400;
   });
@@ -122,7 +128,7 @@ test('mass: a heavier aircraft needs a longer take-off run', async () => {
 });
 
 test('mass: a lighter aircraft needs a shorter take-off run', async () => {
-  await game.startTask('free');
+  await startInBay();
   await game.evaluate(() => {
     const aircraft = window.SeaplaneSim.aircraft;
     aircraft.payloadKg = 80;
@@ -135,7 +141,7 @@ test('mass: a lighter aircraft needs a shorter take-off run', async () => {
 });
 
 test('engine: with the engine off, full throttle gives no thrust and the propeller stops', async () => {
-  await game.startTask('free');
+  await startInBay();
   await game.evaluate(() => {
     const sim = window.SeaplaneSim;
     sim.aircraft.engine.running = false;
@@ -155,7 +161,7 @@ test('engine: with the engine off, full throttle gives no thrust and the propell
 });
 
 test('engine: a failure in flight turns the climb into a glide; a restart brings the power back', async () => {
-  await game.startTask('free');
+  await startInBay();
   const flown = await game.evaluate(() => {
     const sim = window.SeaplaneSim;
     const D2R = Math.PI / 180;
@@ -182,7 +188,7 @@ test('engine: a failure in flight turns the climb into a glide; a restart brings
 });
 
 test('engine: half power gives a longer take-off run than full power', async () => {
-  await game.startTask('free');
+  await startInBay();
   await game.evaluate(() => {
     window.SeaplaneSim.aircraft.engine.powerScale = 0.7;
   });
@@ -192,7 +198,7 @@ test('engine: half power gives a longer take-off run than full power', async () 
 });
 
 test('sea: swellScale scales the waves for physics and reaches the water shader', async () => {
-  await game.startTask('free');
+  await startInBay();
   const waves = await game.evaluate(async () => {
     /* global waterUniforms */
     const sim = window.SeaplaneSim;
@@ -217,7 +223,7 @@ test('sea: on a flat sea the aircraft floats level and still', async () => {
   await game.evaluate(() => {
     window.SeaplaneSim.env.sea.swellScale = 0;
   });
-  await game.startTask('free');
+  await startInBay();
   await game.advance(10);
   const state = await game.snapshot();
   assert.ok(Math.abs(state.vs) < 0.01, `vertical speed ${state.vs}`);

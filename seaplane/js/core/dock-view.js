@@ -1,11 +1,13 @@
 'use strict';
 /* js/core/dock-view.js: The wooden docks as drawn. The layout (every plank, pile and fitting) is js/core/dock-model.js;
    this file writes a layout's parts straight into one vertex-coloured geometry per material and builds the docks
-   that are not part of a cabin: the floating dock at home and the supply-run docks (sim.world.addDock).
+   that are not part of a cabin: the home dock on the shore by the start (js/core/home-site.js) and the supply-run
+   docks (sim.world.addDock).
 
    Every dock uses the cabins' materials (cabinMats: timber, roof, glass and the lamp halo), so no dock ever needs a
    shader of its own: they are compiled while the game loads (js/core/warmup.js). A dock is at most four draw calls:
-   timber, roof, glass and the halo sprite; a cabin's dock is merged into the cabin's own meshes. */
+   timber, roof, glass and the halo sprite (the home dock adds its floating pontoon and its gangway); a cabin's dock is
+   merged into the cabin's own meshes. */
 const DOCK_CFG=defaultDockConfig();
 
 /* ---- parts to geometry ---- */
@@ -133,19 +135,34 @@ function dockGroup(layout){
   return {group,geometries};
 }
 
-/* ---- the floating dock at home ---- */
-// Beside the aircraft's left float as every flight starts (START), riding the waves.
+/* ---- the home dock ---- */
+// On the shore beside the home berth (js/core/home-site.js): the pier and its platform stand on piles; the pontoon
+// beside the aircraft's left float rides the waves; the gangway is hinged at the pier's end and rests on the pontoon.
+// Six draw calls: the pier's four (timber, roof, glass, halo), the pontoon and the gangway one each.
 const HOME_DOCK=(()=>{
-  const built=dockGroup(layoutHomeDock(DOCK_CFG));
-  built.group.position.set(START.x,0,START.z);
-  built.group.rotation.y=-START.heading;
-  scene.add(built.group);
-  return built;
+  const ground=homePileGroundAt(START,CH.size); // the plan reads the exact terrain; the piles reach the beach as drawn
+  const layout=HOME_PLAN?layoutHomeDock(DOCK_CFG,HOME_PLAN,ground):{pier:null,pontoon:layoutHomePontoon(DOCK_CFG),gangway:null};
+  const group=new THREE.Group();
+  group.position.set(START.x,0,START.z);
+  group.rotation.y=-START.heading;
+  const pier=layout.pier?dockGroup(layout.pier):null;
+  const pontoon=dockGroup(layout.pontoon);
+  const gangway=layout.gangway?dockGroup(layout.gangway):null;
+  for(const part of [pier,pontoon,gangway])if(part)group.add(part.group);
+  if(gangway)gangway.group.position.set(HOME_PLAN.pierX1,DOCK_CFG.home.pier.deckM,HOME_PLAN.lineZ);
+  scene.add(group);
+  return {group,pier,pontoon,gangway,geometries:[pier,pontoon,gangway].filter(Boolean).flatMap(p=>p.geometries)};
 })();
+// The pontoon rides the waves at its middle; the gangway turns about its hinge to keep resting on it.
 function updateHomeDock(){
-  HOME_DOCK.group.position.y=waveHeight(START.x,START.z,st.time)*DOCK_CFG.home.bobScale;
+  const H=DOCK_CFG.home,bob=waveHeight(START.x,START.z,st.time)*H.bobScale;
+  HOME_DOCK.pontoon.group.position.y=bob;
+  if(!HOME_DOCK.gangway)return;
+  const reach=HOME_PLAN.pontoonX0-HOME_PLAN.pierX1+H.gangway.landingM; // hinge to where it rests on the pontoon
+  HOME_DOCK.gangway.group.rotation.z=-Math.atan2(H.pier.deckM-(H.deckM+bob),reach);
 }
 SIM.on('render',updateHomeDock);
+updateHomeDock();
 
 /* ---- the supply-run dock ---- */
 // The dock of sim.world.addDock as a group, before it is placed: origin at the dock, +z toward the shore.

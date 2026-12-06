@@ -176,7 +176,7 @@ test('the Otter is drawn wider and longer, its floats on the same waterline', as
   });
 
   // a water reset restores the standard aircraft; the work mode puts its own back at once
-  await game.evaluate(() => window.SeaplaneSim.debug.reset({ x: window.SeaplaneSim.world.home.x, z: window.SeaplaneSim.world.home.z, headingDeg: 0 }));
+  await game.evaluate(() => window.SeaplaneSim.debug.reset({ x: window.SeaplaneSim.world.home.x, z: window.SeaplaneSim.world.home.z, headingDeg: window.SeaplaneSim.world.home.heading * 180 / Math.PI }));
   await game.advance(SETTLE_S);
   assert.deepEqual((await game.evaluate(modelNow)).look.span, OTTER_LOOK.span);
   assert.equal(await game.evaluate(() => window.SeaplaneSim.service('career').fly('beaver')), null);

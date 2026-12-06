@@ -1,7 +1,7 @@
 'use strict';
 /* js/core/dock-model.js: The wooden docks as plain numbers, pure logic (no DOM, no THREE, no sim; unit-tested in Node).
-   One look for every dock in the game: the dock below each shoreline cabin (js/core/cabin-view.js), the floating
-   dock at home and the supply-run docks (sim.world.addDock). A layout is a list of parts:
+   One look for every dock in the game: the dock below each shoreline cabin (js/core/cabin-view.js), the home dock
+   on the shore by the start (js/core/home-site.js) and the supply-run docks (sim.world.addDock). A layout is a list of parts:
      { kind: 'box', x0, x1, y0, y1, z0, z1, tone, yaw?, roll? }   a box, turned about its centre (yaw about y, roll about z)
      { kind: 'post', x, z, y0, y1, r, sides, tone }               an upright n-sided post (a pile, a fuel drum)
    in model space (metres, y = height above the sea), sorted into the material it is drawn with:
@@ -51,16 +51,24 @@ function defaultDockConfig(){
     drum:{radiusM:0.29,heightM:0.88,sides:12,ringM:0.02,tone:0xa3352b,ringTone:0x6e231c},
     lamp:{poleHeightM:2.4,poleHalfM:0.06,sizeM:0.28,capM:0.06,insetM:0.35,haloSizeM:2.6,tone:0x4f443a,capTone:0x2a2c2e}, // insetM: from the corner
     windsockInsetM:0.45,   // the free shoreward corner of a head, this far in from both edges
-    // the floating dock at home: beside the aircraft's left float as every flight starts, nose to the north
+    // the home dock (js/core/home-site.js): a floating pontoon beside the aircraft's left float as every flight
+    // starts, a gangway up to a pier on piles that runs straight to the shore, and a platform at the shore end with
+    // the shed, the fuel drums, crates and the lamp. Home model space: origin at the berth, nose toward -z.
     home:{
-      innerXM:-2.25,       // inner edge (aircraft's left float is at x -1.35, 0.41 wide)
+      innerXM:-2.25,       // the pontoon's inner edge (aircraft's left float is at x -1.35, 0.41 wide)
       widthM:3,
-      z0:-6.5,z1:20,       // along the aircraft (nose toward -z); the tail ends near z 5.7, the chase camera is 15.5 m back
-      deckM:0.45,          // deck top above the water it floats on
+      z0:-6.5,z1:8,        // along the aircraft (nose toward -z); the tail ends near z 5.7
+      deckM:0.45,          // pontoon deck top above the water it floats on
       pontoonM:{depthM:0.55,widthM:1,tone:0x2b2f33},
-      // the shed astern, behind the chase camera as a flight starts
-      shed:{z0:16.4,z1:19.4,widthM:2.4,wallM:2.2,roofRiseM:0.7,roofOverhangM:0.2,tone:0x8c2f22,trimTone:0xe8e2d4},
-      bobScale:0.85,       // follows the waves at its middle this much
+      bobScale:0.85,       // the pontoon follows the waves at its middle this much
+      // the gangway from the pontoon's outer edge up to the pier's end, hinged at the pier (it follows the pontoon)
+      gangway:{lineZM:4.6,lengthM:3.6,widthM:1.1,landingM:0.45,railM:0.9,tone:0x6b5a48,railTone:0x8d9296},
+      // the pier on piles at the cabin docks' deck height, at right angles to the aircraft, behind the wing
+      pier:{deckM:1.1,maxLengthM:150,scanStepM:0.25},
+      // the platform at the shore end: its inland edge where the ground under it reaches groundM at most
+      platform:{alongM:7.2,depthM:6,groundM:0.9,probeM:0.5},
+      // the shed on the platform's inland half, its door toward the pier
+      shed:{widthM:3.4,depthM:2.6,wallM:2.3,roofRiseM:0.8,roofOverhangM:0.22,backM:0.5,tone:0x8c2f22,trimTone:0xe8e2d4},
     },
     // the supply-run dock (sim.world.addDock): a pier with a platform and a red shed at its shore end
     mission:{
@@ -306,32 +314,143 @@ function dockWindsockSpot(cfg,headZ,deckY){
   return {x:cfg.head.widthM/2-inset,y:deckY,z:headZ-cfg.head.depthM/2+inset};
 }
 
-/* ---- the floating dock at home ---- */
-// Model space: origin at the home berth (where the aircraft starts), x east, -z ahead (north at heading 0).
-// Heights are above the water the dock floats on (the view lets it ride the waves).
-function layoutHomeDock(cfg){
+/* ---- the home dock ---- */
+// Home model space: origin at the home berth (where the aircraft starts), x to its right, -z ahead. Heights are above
+// the sea; the pontoon's are above the water it floats on (the view lets it ride the waves).
+
+/**
+ * Where the home dock's parts go, read from the ground along the pier: ground(x, z) is the terrain height in home
+ * model space. The pier runs from the gangway at the pontoon straight out to the left (-x), at z = gangway.lineZM,
+ * to the shore; the platform sits at the shore end, its inland edge where the ground across its width reaches
+ * platform.groundM. Returns plain numbers (home model space), or null when no shore lies within pier.maxLengthM:
+ *   { lineZ, shoreX, pierX0, pierX1, platformX0, platformX1, platformZ0, platformZ1, pontoonX0, pontoonX1, z0, z1 }
+ */
+function planHomeDock(cfg,ground){
+  const M=cfg.home,G=M.gangway,P=M.platform,R=M.pier;
+  const pontoonX0=M.innerXM-M.widthM,pierX1=pontoonX0-G.lengthM,lineZ=G.lineZM;
+  let shoreX=null;
+  for(let x=pierX1;x>=pierX1-R.maxLengthM;x-=R.scanStepM){
+    if(ground(x,lineZ)>0){shoreX=x;break;}
+  }
+  if(shoreX==null)return null;
+  // the highest ground across the platform's width at x
+  const across=x=>{
+    let h=-Infinity;
+    for(let s=-P.alongM/2;s<=P.alongM/2+1e-9;s+=P.probeM)h=Math.max(h,ground(x,lineZ+s));
+    return h;
+  };
+  let inland=null;
+  for(let x=pierX1;x>=shoreX-P.depthM*3;x-=R.scanStepM){
+    if(across(x)>P.groundM)break;
+    inland=x;
+  }
+  if(inland==null||inland+P.depthM>pierX1)return null; // the shore is too close for a platform and a pier
+  return {
+    lineZ,shoreX,
+    pierX0:inland+P.depthM,pierX1,
+    platformX0:inland,platformX1:inland+P.depthM,platformZ0:lineZ-P.alongM/2,platformZ1:lineZ+P.alongM/2,
+    pontoonX0,pontoonX1:M.innerXM,z0:M.z0,z1:M.z1,
+  };
+}
+
+/**
+ * The home dock as three layouts, from its plan (planHomeDock) and the ground (home model space):
+ *   pier     fixed on piles: the platform with the shed, two fuel drums, crates and the lamp, the pier to the gangway
+ *   pontoon  floating: heights above the water it floats on
+ *   gangway  in its own space: hinged at the origin (the top of the pier's end), reaching out along +x, flat; the view
+ *            turns it about z to rest on the pontoon
+ */
+function layoutHomeDock(cfg,plan,ground){
+  return {pier:layoutHomePier(cfg,plan,ground),pontoon:layoutHomePontoon(cfg),gangway:layoutHomeGangway(cfg)};
+}
+
+// The floating pontoon beside the aircraft's left float: planks on two pontoons, the berth face with fenders,
+// cleats, a bollard at either end and a ladder ahead of the floats.
+function layoutHomePontoon(cfg){
   const layout=createDockLayout(),M=cfg.home,P=M.pontoonM;
   const x0=M.innerXM-M.widthM,x1=M.innerXM,deckY=M.deckM;
   const frameBottom=addPlankDeck(layout,cfg,x0,x1,M.z0,M.z1,deckY,false,11);
-  // two pontoons under the frame, along the dock
   for(const x of [x0+M.widthM*0.25,x0+M.widthM*0.75]){
     dockBox(layout.timber,P.tone,x-P.widthM/2,x+P.widthM/2,frameBottom-P.depthM,frameBottom,M.z0+0.3,M.z1-0.3);
   }
-  // the berth face (inner edge, +x): fenders and fascia, cleats, bollards at its ends, a ladder ahead of the floats
   addFenderFaceAlongZ(layout,cfg,x1,1,M.z0,M.z1,deckY,frameBottom-0.1);
   addFasciaAlongZ(layout,cfg,x0,-1,M.z0,M.z1,deckY);
   const B=cfg.bollard,C=cfg.cleat;
   for(const z of [M.z0+B.insetM,M.z1-B.insetM])addPostBollard(layout,cfg,x1-B.insetM,z,deckY);
   for(const z of [-3.4,3.2])addCleatAlongZ(layout,cfg,x1-C.insetM,z,deckY);
   addLadderAlongZ(layout,cfg,x1+cfg.fender.sizeM+cfg.fascia.thicknessM,-5.3,deckY,frameBottom-0.4);
-  // the shed at the far end, the fuel drum and crates beside it, the lamp at the near outer corner
-  const S=M.shed,sx1=x0+0.25+S.widthM;
-  addShed(layout,x0+0.25,sx1,S.z0,S.z1,deckY,S.wallM,S.roofRiseM,S.roofOverhangM,S.tone,S.trimTone,'x+');
-  addDrum(layout,cfg,x1-1.25,S.z0-0.45,deckY);
-  addDrum(layout,cfg,x1-1.9,S.z0-0.5,deckY);
-  addCrates(layout,cfg,x0+0.5,S.z0-1.5,deckY);
-  layout.lamp=addLampPost(layout,cfg,x0+cfg.lamp.insetM,M.z0+cfg.lamp.insetM,deckY);
   return layout;
+}
+
+// The gangway: a planked ramp with a handrail on either side, the hinge at the origin, the far end (with a short
+// landing plate that rests on the pontoon) at x = lengthM + landingM.
+function layoutHomeGangway(cfg){
+  const layout=createDockLayout(),G=cfg.home.gangway,len=G.lengthM+G.landingM,half=G.widthM/2;
+  addPlankDeck(layout,cfg,0,len,-half,half,0,true,13);
+  for(const side of [-1,1]){
+    const z=side*(half-0.04);
+    dockBox(layout.timber,G.tone,0,len-G.landingM,-0.3,-0.06,z-0.04,z+0.04);       // the side beam
+    dockBox(layout.timber,G.railTone,0,len-G.landingM,G.railM-0.03,G.railM,z-0.025,z+0.025); // the handrail
+    for(const x of [0.05,(len-G.landingM)/2,len-G.landingM-0.05]){
+      dockBox(layout.timber,G.railTone,x-0.025,x+0.025,0,G.railM,z-0.025,z+0.025);
+    }
+  }
+  return layout;
+}
+
+// The pier and the platform, laid out like a cabin's dock (x along the shore, +z toward the water, origin at the
+// platform's inland edge on the pier line), then turned a quarter into home model space.
+function layoutHomePier(cfg,plan,ground){
+  const layout=createDockLayout(),M=cfg.home,P=M.platform,S=M.shed,deckY=M.pier.deckM;
+  const local=(x,z)=>ground(plan.platformX0+z,plan.lineZ-x);
+  const halfA=P.alongM/2,halfPier=cfg.deck.widthM/2,pierZ1=plan.pierX1-plan.platformX0;
+  // the platform: planks along the pier, a grid of piles under it
+  addPlankDeck(layout,cfg,-halfA,halfA,0,P.depthM,deckY,true,31);
+  addPlatformPiles(layout,cfg,local,halfA,P.depthM,deckY);
+  addFasciaEnd(layout,cfg,-halfA,-1,0,P.depthM,deckY);
+  addFasciaEnd(layout,cfg,halfA,1,0,P.depthM,deckY);
+  // the pier out to the gangway, its end with a fascia and a bollard either side of the gangway
+  addPlankDeck(layout,cfg,-halfPier,halfPier,P.depthM,pierZ1,deckY,false,32);
+  addPileBents(layout,cfg,local,halfPier,P.depthM+cfg.pile.spacingM/2,pierZ1-cfg.cap.widthM,deckY);
+  addFenderFace(layout,cfg,-halfPier,halfPier,pierZ1,1,deckY);
+  for(const side of [-1,1])addBollard(layout,cfg,local,side*(halfPier-cfg.bollard.insetM+0.1),pierZ1-cfg.bollard.insetM,deckY);
+  // the shed at the back of the platform, its door toward the pier; drums, crates and the lamp beside it
+  const sx0=-halfA+0.35,sx1=sx0+S.widthM,sz0=S.backM,sz1=sz0+S.depthM;
+  addShed(layout,sx0,sx1,sz0,sz1,deckY,S.wallM,S.roofRiseM,S.roofOverhangM,S.tone,S.trimTone,'z+');
+  addDrum(layout,cfg,halfA-0.6,0.7,deckY);
+  addDrum(layout,cfg,halfA-1.25,0.62,deckY);
+  addCrates(layout,cfg,halfA-2.6,0.75,deckY);
+  layout.lamp=addLampPost(layout,cfg,halfA-cfg.lamp.insetM,P.depthM-cfg.lamp.insetM,deckY);
+  return turnDockLayout(layout,plan.platformX0,plan.lineZ);
+}
+// Piles under the platform in a grid (every pile spacing or closer), with a cap along each row across it.
+function addPlatformPiles(layout,cfg,ground,halfA,depth,deckY){
+  const P=cfg.pile,C=cfg.cap,S=cfg.stringer;
+  const capTop=dockFrameBottom(cfg,deckY),capBottom=capTop-C.heightM;
+  const cols=Math.max(2,Math.ceil(2*halfA/P.spacingM)+1),rows=Math.max(2,Math.ceil(depth/P.spacingM)+1);
+  for(let r=0;r<rows;r++){
+    const z=S.insetM+(depth-2*S.insetM)*r/(rows-1);
+    let any=false;
+    for(let c=0;c<cols;c++){
+      const x=-halfA+S.insetM+(2*halfA-2*S.insetM)*c/(cols-1);
+      if(addPile(layout,cfg,ground,x,z,capBottom))any=true;
+    }
+    if(any)dockBox(layout.timber,C.tone,-halfA+0.05,halfA-0.05,capBottom,capTop,z-C.widthM/2,z+C.widthM/2);
+  }
+}
+// A layout turned a quarter about y (its +z becomes +x, its x becomes -z), then moved by ox, oz. Boxes without a roll
+// keep their exact extents; the roof planes (rolled) turn by their yaw instead.
+function turnDockLayout(layout,ox,oz){
+  const turnPart=p=>{
+    if(p.kind==='post')return Object.assign({},p,{x:ox+p.z,z:oz-p.x});
+    const cx=(p.x0+p.x1)/2,cz=(p.z0+p.z1)/2,hx=(p.x1-p.x0)/2,hz=(p.z1-p.z0)/2,nx=ox+cz,nz=oz-cx;
+    if(p.roll)return Object.assign({},p,{x0:nx-hx,x1:nx+hx,z0:nz-hz,z1:nz+hz,yaw:p.yaw+Math.PI/2});
+    return Object.assign({},p,{x0:nx-hz,x1:nx+hz,z0:nz-hx,z1:nz+hx});
+  };
+  const out=createDockLayout();
+  for(const key of ['timber','roof','glass'])out[key]=layout[key].map(turnPart);
+  if(layout.lamp)out.lamp={x:ox+layout.lamp.z,y:layout.lamp.y,z:oz-layout.lamp.x};
+  return out;
 }
 // Fittings of a deck that runs along z (the home dock): the berth face is at x = faceX, the water toward +dir in x.
 function addFenderFaceAlongZ(layout,cfg,faceX,dir,z0,z1,deckY,bottomY){

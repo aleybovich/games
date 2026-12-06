@@ -23,6 +23,8 @@ let game;
 before(async () => {
   game = await launchGame({ storage: { 'ff.set.wind': '"real"', 'ff.set.waves': '"real"' } });
   await game.startTask('free', { seed: 1 });
+  // the middle of the bay: open water all round, out of the lee of any shore
+  await game.evaluate(() => resetPlane(0, 0, 0)); /* global resetPlane */
 });
 after(() => game && game.close());
 

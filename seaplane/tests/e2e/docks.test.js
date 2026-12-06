@@ -61,6 +61,7 @@ test('every cabin berth has its dock: deck at the record\'s height under the doc
       home: cost(HOME_DOCK.group),
       mission: cost(mission),
       homeAtStart: [HOME_DOCK.group.position.x, HOME_DOCK.group.position.z],
+      homeBerth: [sim.world.home.x, sim.world.home.z],
     };
   }, [...CABIN_CHUNK, drawCost.toString()]);
   // planks are 6 cm thick on top of the deck frame: the first thing a ray from above meets is the deck top
@@ -70,12 +71,75 @@ test('every cabin berth has its dock: deck at the record\'s height under the doc
   assert.equal(seen.berth, null, 'nothing of the dock stands in the berth');
   assert.equal(seen.layers, 1, 'the dock is on the layer the camera draws');
   assert.ok(seen.cabin.calls <= DRAW_CALLS_PER_DOCK, `cabin and dock: ${seen.cabin.calls} draw calls`);
-  assert.ok(seen.home.calls <= DRAW_CALLS_PER_DOCK, `home dock: ${seen.home.calls} draw calls`);
+  // the home dock: the pier's four, and its pontoon and gangway, which ride the waves on their own
+  assert.ok(seen.home.calls <= DRAW_CALLS_PER_DOCK + 2, `home dock: ${seen.home.calls} draw calls`);
   assert.ok(seen.mission.calls <= DRAW_CALLS_PER_DOCK, `supply-run dock: ${seen.mission.calls} draw calls`);
   for (const [name, c] of Object.entries({ cabin: seen.cabin, home: seen.home, mission: seen.mission })) {
     assert.ok(c.vertices < VERTICES_PER_DOCK, `${name}: ${c.vertices} vertices`);
   }
-  assert.deepEqual(seen.homeAtStart, [0, 0], 'the home dock is at the start');
+  assert.deepEqual(seen.homeAtStart, seen.homeBerth, 'the home dock is at the start');
+  game.assertNoErrors();
+});
+
+/** Page side: the home dock as drawn, sampled by rays from above, and the trees and boulders of the chunk it is in. */
+async function homeDockSeen() {
+  /* global HOME_DOCK, HOME_PLAN, START, homeToWorld, buildChunkData, CH, THREE, st */
+  const sim = window.SeaplaneSim;
+  await sim.startTask('free');
+  await sim.debug.renderFrames(2);
+  HOME_DOCK.group.updateMatrixWorld(true);
+  const meshes = [];
+  HOME_DOCK.group.traverse(o => { if (o.isMesh) meshes.push(o); });
+  const down = (x, z) => {
+    const p = homeToWorld(START, x, z);
+    const hit = new THREE.Raycaster(new THREE.Vector3(p.x, 30, p.z), new THREE.Vector3(0, -1, 0)).intersectObjects(meshes)[0];
+    return hit ? hit.point.y : null;
+  };
+  const P = HOME_PLAN;
+  const cx = Math.floor(START.x / CH.size), cz = Math.floor(START.z / CH.size);
+  const chunk = buildChunkData(cx, cz, 64, CH.size, 2, 1, 1).out;
+  const near = (list, stride) => {
+    const found = [];
+    for (let i = 0; i < list.length; i += stride) {
+      const x = cx * CH.size + list[i], z = cz * CH.size + list[i + 2];
+      for (let s = P.platformX0; s <= P.pontoonX1; s += 1) {
+        const q = homeToWorld(START, s, P.lineZ);
+        if (Math.hypot(x - q.x, z - q.z) < 3) { found.push([x, z]); break; }
+      }
+    }
+    return found;
+  };
+  return {
+    plane: [st.pos.x, st.pos.z, st.heading],
+    start: [START.x, START.z, START.heading * 180 / Math.PI],
+    pier: down((P.pierX0 + P.pierX1) / 2, P.lineZ),
+    platform: down((P.platformX0 + P.platformX1) / 2 + 1, P.lineZ + 2),
+    pontoon: down((P.pontoonX0 + P.pontoonX1) / 2, -2),
+    gangway: down(P.pierX1 + 1.8, P.lineZ),
+    berth: down(0, 0),
+    ahead: down(0, -12),
+    inlandGround: terrainHeight(homeToWorld(START, P.platformX0, P.lineZ).x, homeToWorld(START, P.platformX0, P.lineZ).z),
+    shoreM: -P.shoreX,
+    trees: near(chunk.trees || [], 7),
+    rocks: near(chunk.rocks || [], 8),
+  };
+}
+
+test('home is a dock on the shore: the pier from the pontoon beside the aircraft to a platform on the beach', async () => {
+  const game = await launch({ size: SMALL });
+  const seen = await game.evaluate(homeDockSeen);
+  assert.ok(Math.abs(seen.plane[0] - seen.start[0]) < 0.5 && Math.abs(seen.plane[1] - seen.start[1]) < 0.5, 'a flight starts at the home berth');
+  assert.ok(Math.abs(seen.plane[2] - seen.start[2]) < 1, 'nose out along the take-off lane');
+  assert.ok(seen.shoreM < 150, `the shore ${seen.shoreM.toFixed(1)} m from the berth`);
+  assert.ok(Math.abs(seen.pier - 1.1) < 0.02, `the pier deck at ${seen.pier} m`);
+  assert.ok(Math.abs(seen.platform - 1.1) < 0.6, `the platform (or what stands on it) at ${seen.platform} m`);
+  assert.ok(seen.pontoon > -0.4 && seen.pontoon < 1.2, `the pontoon rides the water at ${seen.pontoon} m`);
+  assert.ok(seen.gangway > seen.pontoon - 0.2 && seen.gangway < 1.2, `the gangway between them at ${seen.gangway} m`);
+  assert.ok(seen.inlandGround > 0, 'the platform\'s inland edge on land');
+  assert.equal(seen.berth, null, 'nothing of the dock under the aircraft');
+  assert.equal(seen.ahead, null, 'nor ahead of it');
+  assert.deepEqual(seen.trees, [], 'no tree on the pier or the platform');
+  assert.deepEqual(seen.rocks, [], 'no boulder under them');
   game.assertNoErrors();
 });
 

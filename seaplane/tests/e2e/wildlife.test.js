@@ -233,8 +233,8 @@ test('vessels are drawn on the nav map without errors', async () => {
   game.assertNoErrors();
 });
 
-/** Page side: taxis north from home at the given throttle for up to maxS seconds, past or into what is there. */
-async function taxiNorth([throttle, maxS]) {
+/** Page side: taxis straight ahead from home at the given throttle for up to maxS seconds, past or into what is there. */
+async function taxiAhead([throttle, maxS]) {
   const sim = window.SeaplaneSim;
   const crashes = [];
   const onCrash = event => crashes.push(event.reason);
@@ -245,7 +245,9 @@ async function taxiNorth([throttle, maxS]) {
     sim.debug.advance(0.5);
     seconds += 0.5;
   }
-  const state = { crashed: sim.plane.crashed, reason: sim.plane.crashReason, z: sim.plane.pos.z, onWater: sim.plane.onWater, kt: sim.plane.kt };
+  const home = sim.world.home;
+  const ahead = (sim.plane.pos.x - home.x) * Math.sin(home.heading) - (sim.plane.pos.z - home.z) * Math.cos(home.heading);
+  const state = { crashed: sim.plane.crashed, reason: sim.plane.crashReason, ahead, onWater: sim.plane.onWater, kt: sim.plane.kt };
   sim.debug.setControls(null);
   sim.debug.advance(3);
   sim.off('crash', onCrash);
@@ -259,27 +261,28 @@ test('taxiing past a boat is fine; taxiing into one ends the flight with what wa
     const service = sim.service('wildlife');
     const home = sim.world.home;
     service.clearSpawned();
-    // a drifting boat lying across the way, 30 m to the side of the path
-    return service.spawn('boat', { x: home.x + 30, z: home.z - 90, headingDeg: 90 });
+    // a drifting boat lying across the way, 30 m to the side of the path, 90 m ahead
+    const sin = Math.sin(home.heading), cos = Math.cos(home.heading);
+    return service.spawn('boat', { x: home.x + sin * 90 + cos * 30, z: home.z - cos * 90 + sin * 30, headingDeg: home.heading * 180 / Math.PI + 90 });
   });
   assert.ok(placed);
-  const past = await game.evaluate(taxiNorth, [0.35, 40]);
+  const past = await game.evaluate(taxiAhead, [0.35, 40]);
   assert.equal(past.crashed, false, 'a wingtip clears a boat 30 m off');
-  assert.ok(past.z < -120, 'and the aircraft got past it');
+  assert.ok(past.ahead > 120, 'and the aircraft got past it');
   await game.startTask('free', { seed: 1 });
   await game.evaluate(() => {
     const sim = window.SeaplaneSim;
     const service = sim.service('wildlife');
     const home = sim.world.home;
     service.clearSpawned();
-    service.spawn('boat', { x: home.x, z: home.z - 90, headingDeg: 90 });
+    service.spawn('boat', { x: home.x + Math.sin(home.heading) * 90, z: home.z - Math.cos(home.heading) * 90, headingDeg: home.heading * 180 / Math.PI + 90 });
   });
-  const into = await game.evaluate(taxiNorth, [0.35, 60]);
+  const into = await game.evaluate(taxiAhead, [0.35, 60]);
   assert.equal(into.crashed, true);
   assert.equal(into.reason, 'Collided with a fishing boat');
   assert.deepEqual(into.crashes, ['Collided with a fishing boat'], 'one crash event');
   assert.equal(into.onWater, true, 'while taxiing');
-  assert.ok(into.z < -75 && into.z > -95, `at the boat (z ${into.z.toFixed(1)})`);
+  assert.ok(into.ahead > 75 && into.ahead < 95, `at the boat (${into.ahead.toFixed(1)} m ahead)`);
   assert.equal(into.mode, 'result', 'the result screen follows');
   game.assertNoErrors();
   await game.startTask('free', { seed: 1 });

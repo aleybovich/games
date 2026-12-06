@@ -72,9 +72,9 @@ export const SCENIC = Object.freeze({
   MARKER_ABOVE_M: 90,
   /** land and stop within this distance of the start buoy to finish (m) */
   HOME_RADIUS_M: 450,
-  /** the start buoy, from home (m) */
-  HOME_BUOY_OFFSET_X_M: 30,
-  HOME_BUOY_OFFSET_Z_M: -20,
+  /** the start buoy, from home: to the right of the aircraft as it starts, and ahead of it (m) */
+  HOME_BUOY_RIGHT_M: 30,
+  HOME_BUOY_AHEAD_M: 20,
   /** golden hour, asked of the atmosphere service when there is one (hours, 0..24) */
   GOLDEN_HOUR_H: 19.25,
 });

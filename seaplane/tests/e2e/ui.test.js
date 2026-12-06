@@ -598,6 +598,7 @@ test('a map layer is drawn with a 2D context and a view that projects world posi
   await game.startTask('free');
   const result = await game.evaluate(async () => {
     const sim = window.SeaplaneSim;
+    resetPlane(0, 0, 0); /* global resetPlane */ // the nose north, so the heading-up map has north up
     const seen = [];
     const remove = sim.map.addLayer((g, view) => {
       const ahead = view.project(sim.plane.pos.x, sim.plane.pos.z - 500, [0, 0]);

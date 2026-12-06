@@ -19,8 +19,11 @@ const TITLE = 'Scenic flight';
 const BREAKDOWN_SHOWN = 3;
 const WIDGET_ID = 'mission-comfort';
 
+/** The start buoy: to the right of the aircraft as it starts at home, and ahead of it (heading 0 = north, -z). */
 function homeBuoy(world) {
-  return { x: world.home.x + SCENIC.HOME_BUOY_OFFSET_X_M, z: world.home.z + SCENIC.HOME_BUOY_OFFSET_Z_M };
+  const home = world.home, sin = Math.sin(home.heading || 0), cos = Math.cos(home.heading || 0);
+  const right = SCENIC.HOME_BUOY_RIGHT_M, ahead = SCENIC.HOME_BUOY_AHEAD_M;
+  return { x: home.x + sin * ahead + cos * right, z: home.z - cos * ahead + sin * right };
 }
 
 function viewCeilingFt(sight) {

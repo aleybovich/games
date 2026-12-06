@@ -24,12 +24,19 @@ function cloudTravel([seconds, wind]) {
   return { x: U.uCloudShift.value.x - x0, z: U.uCloudShift.value.y - z0 };
 }
 
+/** Page-side: the aircraft out in the middle of the bay, where no shore shelters the air it reads (the clock runs on). */
+function intoTheBay() {
+  resetPlane(0, 0, 0); /* global resetPlane */
+}
+
 test('clouds drift downwind: a west wind takes them east, a north wind south', async () => {
   await game.startTask('free', { seed: 1 });
+  await game.evaluate(intoTheBay); // home lies in the lee of the west shore
   const fromWest = await game.evaluate(cloudTravel, [20, { speedKt: 20, fromDeg: 270, gustKt: 20 }]);
   assert.ok(fromWest.x > 150, `east: ${JSON.stringify(fromWest)}`);
   assert.ok(Math.abs(fromWest.z) < fromWest.x * 0.35, `mostly east: ${JSON.stringify(fromWest)}`);
   await game.startTask('free', { seed: 1 });
+  await game.evaluate(intoTheBay);
   const fromNorth = await game.evaluate(cloudTravel, [20, { speedKt: 20, fromDeg: 0, gustKt: 20 }]);
   assert.ok(fromNorth.z > 150, `south (+z): ${JSON.stringify(fromNorth)}`);
   assert.ok(Math.abs(fromNorth.x) < fromNorth.z * 0.35, `mostly south: ${JSON.stringify(fromNorth)}`);
