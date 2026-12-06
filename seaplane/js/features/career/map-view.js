@@ -45,7 +45,7 @@ function overlaps(a, b) {
  */
 export function createCabinLayer(sources) {
   const at = [0, 0];
-  const widths = new Map(); // label widths at unit 1, so text is measured once per name
+  const widths = new Map(); // label widths at unit 1 and Small text, so text is measured once per name
   const boxes = [];
   for (let i = 0; i < MAX_LABELS + AIRCRAFT_PARTS.length; i++) boxes.push(createBox());
   const trial = createBox();
@@ -61,18 +61,20 @@ export function createCabinLayer(sources) {
     return dx * dx + dz * dz;
   }
 
-  function font(sizePx, unit) {
-    return '600 ' + sizePx * unit + 'px ' + MAP_MARK.font;
+  /** A canvas font of `canvasPx` canvas pixels. */
+  function font(canvasPx) {
+    return '600 ' + canvasPx + 'px ' + MAP_MARK.font;
   }
 
-  function labelWidth(g, name, unit) {
+  /** The name's width in canvas pixels; text width grows with the font size (the Text size setting). */
+  function labelWidth(g, name, view) {
     let width = widths.get(name);
     if (width === undefined) {
-      g.font = font(MAP_MARK.labelFontPx, 1);
+      g.font = font(MAP_MARK.labelFontPx);
       width = g.measureText(name).width;
       widths.set(name, width);
     }
-    return width * unit;
+    return width * view.fontPx(MAP_MARK.labelFontPx) / MAP_MARK.labelFontPx;
   }
 
   function isFree(box) {
@@ -90,7 +92,7 @@ export function createCabinLayer(sources) {
   function trySpot(view, spot, width) {
     const unit = view.unit;
     const gap = MAP_MARK.labelGapPx * unit;
-    const height = MAP_MARK.labelFontPx * unit * LABEL_HEIGHT_EM;
+    const height = view.fontPx(MAP_MARK.labelFontPx) * LABEL_HEIGHT_EM;
     const edge = MAP_MARK.edgeMarginPx * unit;
     const x0 = spot.side === 'right' ? at[0] + gap : at[0] - gap - width;
     const y0 = at[1] + spot.rows * height - height / 2;
@@ -136,11 +138,11 @@ export function createCabinLayer(sources) {
 
   function drawLabel(g, view, name) {
     const unit = view.unit;
-    const spot = placeLabel(view, labelWidth(g, name, unit));
+    const spot = placeLabel(view, labelWidth(g, name, view));
     if (!spot) return;
     keep(trial);
     const y = (trial.y0 + trial.y1) / 2;
-    g.font = font(MAP_MARK.labelFontPx, unit);
+    g.font = font(view.fontPx(MAP_MARK.labelFontPx));
     g.textAlign = 'left';
     g.lineWidth = MAP_MARK.outlinePx * unit;
     g.strokeStyle = MAP_MARK.outline;
@@ -179,7 +181,7 @@ export function createCabinLayer(sources) {
   function drawUnknown(g, view) {
     const unit = view.unit;
     const offset = SQUARE_HALF_PX * unit + 1.5 * unit;
-    g.font = font(MAP_MARK.unknownFontPx, unit);
+    g.font = font(view.fontPx(MAP_MARK.unknownFontPx));
     g.textAlign = 'left';
     g.lineWidth = MAP_MARK.outlinePx * unit;
     g.strokeStyle = MAP_MARK.outline;

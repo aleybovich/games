@@ -16,9 +16,10 @@ function defaultSessionConfig(){
   };
 }
 
-// Store keys that hold settings (every one a menu choice): Settings' own `set.<id>`, the three original settings
-// under their old keys, and the ?perf overlay switch. Everything else under the game's prefix is progress.
-const SETTINGS_STORE_KEYS=['ctl','q','snd','perf'];
+// Store keys that hold settings (every one a menu choice): Settings' own `set.<id>` (Text size is `set.textSize`),
+// the three original settings under their old keys, Resolution (`res`), and the ?perf overlay switch. Everything
+// else under the game's prefix is progress.
+const SETTINGS_STORE_KEYS=['ctl','q','snd','res','perf'];
 function isSettingsKey(key){
   return typeof key==='string'&&(key.indexOf('set.')===0||SETTINGS_STORE_KEYS.indexOf(key)>=0);
 }

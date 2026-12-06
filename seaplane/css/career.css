@@ -3,27 +3,27 @@
 /* ---- Work tab: heading with the money, the job in the slot, the board's cards. The pane scrolls (base.css .tabpanes). ---- */
 .work{display:flex;flex-direction:column;gap:8px}
 .wk-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding-bottom:6px;border-bottom:1px solid var(--line)}
-.wk-title{font:600 20px/1.1 var(--f-num);letter-spacing:.06em;text-transform:uppercase}
-.wk-meta{font:600 16px/1.1 var(--f-num);font-variant-numeric:tabular-nums;color:var(--ink-dim);white-space:nowrap}
-.wk-note{margin:0;font:400 13px/1.4 var(--f-text);color:var(--ink-dim)}
+.wk-title{font:600 calc(20px + var(--tx))/1.1 var(--f-num);letter-spacing:.06em;text-transform:uppercase}
+.wk-meta{font:600 calc(16px + var(--tx))/1.1 var(--f-num);font-variant-numeric:tabular-nums;color:var(--ink-dim);white-space:nowrap}
+.wk-note{margin:0;font:400 calc(13px + var(--tx))/1.4 var(--f-text);color:var(--ink-dim)}
 /* the one line that says what to save for next */
 .wk-goal{color:var(--ink);font-weight:500}
 .wk-cards{display:flex;flex-direction:column;gap:6px}
 .wk-card,.wk-job{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:8px;background:rgba(255,255,255,.04);padding:6px 8px 6px 10px}
 .wk-job{border-color:var(--nav);background:rgba(253,231,76,.08)}
 .wk-main{flex:1 1 auto;min-width:0}
-.wk-l1{display:flex;align-items:baseline;gap:8px;font:600 16px/1.2 var(--f-num);letter-spacing:.04em;text-transform:uppercase}
+.wk-l1{display:flex;align-items:baseline;gap:8px;font:600 calc(16px + var(--tx))/1.2 var(--f-num);letter-spacing:.04em;text-transform:uppercase}
 .wk-l1 b{font-weight:600;flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.wk-label{font:600 11px/1 var(--f-num);letter-spacing:.14em;color:var(--nav)}
+.wk-label{font:600 calc(11px + var(--tx))/1 var(--f-num);letter-spacing:.14em;color:var(--nav-text)}
 .wk-pay{font-style:normal;color:var(--good);font-variant-numeric:tabular-nums}
-.wk-l2{font:400 13px/1.3 var(--f-text);color:var(--ink-dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wk-l2{font:400 calc(13px + var(--tx))/1.3 var(--f-text);color:var(--ink-dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wk-icon{flex:0 0 auto;width:24px;height:24px;color:var(--sel)}
 .wk-icon svg{display:block;width:100%;height:100%}
 .wk-icon.wk-passengers{color:#ffd27a}
-.wk-accept{flex:0 0 auto;font-size:14px;padding:9px 12px}
+.wk-accept{flex:0 0 auto;font-size:calc(14px + var(--tx));padding:9px 12px}
 .wk-drop{flex:0 0 auto}
 .wk-head .wk-title{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.wk-tag{flex:0 0 auto;font:700 10px/1 var(--f-num);letter-spacing:.12em;text-transform:uppercase;padding:3px 5px;border:1px solid currentColor;border-radius:4px;color:var(--caution)}
+.wk-tag{flex:0 0 auto;font:700 calc(10px + var(--tx))/1 var(--f-num);letter-spacing:.12em;text-transform:uppercase;padding:3px 5px;border:1px solid currentColor;border-radius:4px;color:var(--caution)}
 .wk-special{border-color:var(--caution)}
 .wk-tow{align-self:flex-start}
 
@@ -39,7 +39,7 @@
 /* paint: a row of chips, each with its two colours */
 .wk-paint-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .wk-paint{display:flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:8px;background:rgba(255,255,255,.04);
-  color:var(--ink);padding:5px 9px 5px 6px;font:600 13px/1.1 var(--f-num);letter-spacing:.04em;text-transform:uppercase;cursor:pointer}
+  color:var(--ink);padding:5px 9px 5px 6px;font:600 calc(13px + var(--tx))/1.1 var(--f-num);letter-spacing:.04em;text-transform:uppercase;cursor:pointer}
 .wk-paint b{font-weight:600}
 .wk-paint:disabled{cursor:default}
 .wk-paint-wait{color:var(--ink-dim)}
@@ -54,31 +54,45 @@
 .wk-chip-v{font-variant-numeric:tabular-nums}
 .wk-slip{position:fixed;z-index:3;left:50%;top:max(31%,126px);transform:translateX(-50%);width:min(340px,62vw);pointer-events:none;
   background:var(--glass-strong);border:1px solid var(--line);border-left:3px solid var(--good);border-radius:6px;padding:7px 14px 8px;
-  backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);font:500 14px/1.3 var(--f-text)}
-.wk-slip-k{font:600 11px/1 var(--f-num);letter-spacing:.16em;text-transform:uppercase;color:var(--good)}
-.wk-slip-t{font:700 19px/1.15 var(--f-num);letter-spacing:.06em;text-transform:uppercase;margin:2px 0 4px}
+  backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);font:500 calc(14px + var(--tx))/1.3 var(--f-text)}
+.wk-slip-k{font:600 calc(11px + var(--tx))/1 var(--f-num);letter-spacing:.16em;text-transform:uppercase;color:var(--good)}
+.wk-slip-t{font:700 calc(19px + var(--tx))/1.15 var(--f-num);letter-spacing:.06em;text-transform:uppercase;margin:2px 0 4px}
 .wk-slip-row{display:flex;justify-content:space-between;gap:12px;color:var(--ink-dim)}
-.wk-slip-usd{font:600 15px/1.3 var(--f-num);font-variant-numeric:tabular-nums;color:var(--ink)}
+.wk-slip-usd{font:600 calc(15px + var(--tx))/1.3 var(--f-num);font-variant-numeric:tabular-nums;color:var(--ink)}
 .wk-slip-total{border-top:1px solid var(--line);margin-top:3px;padding-top:3px;color:var(--ink)}
-.wk-slip-total .wk-slip-usd{color:var(--good);font-size:18px}
-.wk-slip-bal{font:600 12px/1.2 var(--f-num);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-dim);margin-top:2px}
+.wk-slip-total .wk-slip-usd{color:var(--good);font-size:calc(18px + var(--tx))}
+.wk-slip-bal{font:600 calc(12px + var(--tx))/1.2 var(--f-num);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-dim);margin-top:2px}
+
+/* Text size Medium (ARCHITECTURE 4.8): the slip starts where the banner does, under a two-line objective panel */
+html[data-text-size="medium"] .wk-slip{top:max(31%,138px)}
 
 @media (max-height:430px){
-  .wk-title{font-size:17px}
-  .wk-l1{font-size:15px}
-  .wk-l2{font-size:12px}
-  .wk-accept{padding:8px 10px;font-size:13px}
-  .wk-switch button{padding:5px 9px;font-size:12px}
+  .wk-title{font-size:calc(17px + var(--tx))}
+  .wk-l1{font-size:calc(15px + var(--tx))}
+  .wk-l2{font-size:calc(12px + var(--tx))}
+  .wk-accept{padding:8px 10px;font-size:calc(13px + var(--tx))}
+  .wk-switch button{padding:5px 9px;font-size:calc(12px + var(--tx))}
   /* the hangar on a phone: two rows side by side, so the aircraft and four upgrades show without scrolling */
   .wk-aircraft{display:none} /* the row marked Flying says it; the line's room goes to the rows */
-  .wk-hangar-list{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+  .wk-hangar-list{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:5px} /* minmax: a long name never pushes a column past the pane */
   .wk-hangar-list .wk-list-title{grid-column:1/-1;margin-top:0}
-  .wk-hangar-list .wk-card{padding:4px 6px 4px 8px;gap:6px;align-items:flex-start}
-  .wk-hangar-list .wk-l1{font-size:14px}
+  .wk-hangar-list .wk-card{min-width:0;padding:4px 6px 4px 8px;gap:6px;align-items:flex-start}
+  .wk-hangar-list .wk-l1{font-size:calc(14px + var(--tx))}
   .wk-hangar-list .wk-l2{white-space:normal;line-height:1.25}
   .wk-hangar-list .wk-buy{padding:6px 8px;align-self:center}
-  .wk-paint{padding:4px 7px 4px 5px;font-size:12px}
+  html[data-text-size="medium"] .wk-hangar-list .wk-l1 b{white-space:normal} /* Text size Medium: a long name wraps, never cut */
+  .wk-paint{padding:4px 7px 4px 5px;font-size:calc(12px + var(--tx))}
   .wk-swatch{width:18px;height:18px}
-  .wk-slip{padding:5px 12px 6px;font-size:13px}
-  .wk-slip-t{font-size:16px;margin:1px 0 2px}
+  .wk-slip{padding:5px 12px 6px;font-size:calc(13px + var(--tx))}
+  .wk-slip-t{font-size:calc(16px + var(--tx));margin:1px 0 2px}
+}
+
+/* a phone in portrait (and Text size Medium there): the dock's name on a line of its own over the Board | Hangar
+   switch and the money; on a card the destination's name over its tags and pay; what an item does wraps */
+@media (max-width:480px){
+  .wk-head{flex-wrap:wrap;row-gap:6px}
+  .wk-head .wk-title{flex:1 0 100%}
+  .wk-cards:not(.wk-hangar-list) .wk-l1,.wk-job .wk-l1{flex-wrap:wrap;row-gap:3px}
+  .wk-cards:not(.wk-hangar-list) .wk-l1 b,.wk-job .wk-l1 b{flex:1 0 100%}
+  .wk-hangar-list .wk-l2{white-space:normal}
 }

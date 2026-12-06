@@ -80,7 +80,7 @@ test('resuming on the water: at rest where it was', () => {
 });
 
 test('settings keys: Settings rows, the three original settings and the perf switch', () => {
-  for (const key of ['set.wind', 'set.turbo', 'ctl', 'q', 'snd', 'perf']) assert.ok(isSettingsKey(key), key);
+  for (const key of ['set.wind', 'set.turbo', 'set.textSize', 'ctl', 'q', 'snd', 'res', 'perf']) assert.ok(isSettingsKey(key), key);
   for (const key of ['career', 'flightlog', 'session', 'task', 'map', 'mapr', 'mappos', 'best.rings', 'atmosphere', 'missions', 'settings']) {
     assert.ok(!isSettingsKey(key), key);
   }

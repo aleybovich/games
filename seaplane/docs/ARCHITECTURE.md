@@ -20,7 +20,7 @@ seaplane/
   js/api/                  the public API, window.SeaplaneSim
     events.js services.js store.js env.js aircraft.js map-layers.js map-target.js   pure parts (unit-tested in Node)
     create-sim.js          builds window.SeaplaneSim from the pure parts
-    menu.js settings.js hud.js ui.js                                  sim.ui (DOM only)
+    menu.js settings.js text-size.js hud.js ui.js                     sim.ui (DOM only; text-size.js is pure apart from <html>)
     tasks.js world.js debug.js                                        bridges into the core, loaded after it
     sim.js                 ES module: `export const sim = window.SeaplaneSim`
   js/core/                 the simulator, classic scripts sharing one global scope
@@ -76,7 +76,8 @@ The site is static (GitHub Pages, `.nojekyll`). three.js r128 comes from the CDN
 1. three.js and its add-ons (CDN, classic scripts, global `THREE`).
 2. `js/api/` pure parts, then `create-sim.js`: `window.SeaplaneSim` exists with `on/off/emit`,
    `provide/service`, `store`, `env`, `aircraft`, `map`, `features`.
-3. `js/api/menu.js settings.js hud.js ui.js`: `sim.ui` exists (it needs only the DOM).
+3. `js/api/menu.js settings.js text-size.js hud.js ui.js`: `sim.ui` exists (it needs only the DOM). `ui.js` puts
+   the saved Text size on `<html>` here, before anything is drawn.
 4. `js/core/*.js` in dependency order. The core reads `sim.env` / `sim.aircraft`, emits events
    and registers its own settings and tasks through the same API features use.
 5. `js/api/tasks.js world.js debug.js`: `sim.registerTask`, `sim.tasks`, `sim.startTask`,
@@ -647,13 +648,17 @@ flash('ok' | 'miss', { sound = true, seconds = 0.8 })   a quick translucent gree
 action(label, fn, owner = 'feature')    action(null, null, owner) removes that owner's action
 pressAction() -> true when an action ran
 resultNote(owner, text | element | null) -> the note element, or null   a note on the result screen
+textSize() -> 'small' | 'medium'          the Text size setting (store key `set.textSize`, default Small)
+textPx(px) -> px + 0 at Small, px + 2 at Medium   size of text that is `px` CSS pixels at Small (canvas text)
+setTextSize(size)                         what the setting calls; emits nothing (the setting emits `ui:text-size`)
+textSizeStoreKey -> 'set.textSize'        where the setting is saved (read by sim.ui before the core loads)
 ```
 - **Settings**: a labelled segmented control in the Settings tab. `options` are values or
   `{ value, label }`. The value is saved under store key `set.<id>` (or `storeKey`) and restored
   on the next visit. `onChange(value)` fires on a change, not at registration: read the start
   value with `handle.get()`. Works at any time, also after the menu was first drawn. The
-  three original settings are registered this way (`controls`, `graphics`, `sound`), and so is
-  `resolution` (Sharp / Adaptive, `js/core/adaptive-resolution.js`, 4.4.3).
+  three original settings are registered this way (`controls`, `graphics`, `sound`), and so are
+  `resolution` (Sharp / Adaptive, `js/core/adaptive-resolution.js`, 4.4.3) and `textSize` (Text size, below).
 - **Menu sections**: each gets a tab next to Missions / Settings / Help. `render(container)`
   is called with the emptied pane every time the tab is shown, when the menu opens on it and
   on `handle.refresh()`. The pane scrolls; the tab bar and the Start button stay visible.
@@ -671,6 +676,27 @@ resultNote(owner, text | element | null) -> the note element, or null   a note o
   a note too long for it scrolls (the notes box, scrolled back to the top each time) while the title and the
   buttons stay put; at 844x390 the title, reason, stats, about four lines of notes and the buttons share the
   height, so keep an ordinary note short. The crash debrief has a two-column crash screen of its own (4.17).
+- **Text size** (`js/api/text-size.js`): the setting **Text size: Small / Medium** in Settings, after Sound
+  (registered by `js/core/menu.js` like the other core settings). Small is the original look. Medium adds
+  2 px to every UI font size: the HUD, banners, the objective panel, chips, the menu and every tab, the pay slip,
+  the result and crash screens, the nav map's labels. How it works: `<html>` carries the custom property `--tx`
+  (`0px` or `2px`) and `data-text-size="small" | "medium"`, and every font size in `css/*.css` is written
+  `calc(Npx + var(--tx))` (in the `font` shorthand too: `font:600 calc(11px + var(--tx))/1 var(--f-num)`).
+  **A new view does the same**: write its font sizes as `calc(Npx + var(--tx))`, never a bare px (icon glyphs
+  in a fixed-size button, like the banner's x and the map's zoom buttons, stay bare). Text drawn on a canvas
+  uses `sim.ui.textPx(n)`, or `view.fontPx(n)` in a map layer (4.9). A rule that only matters at Medium keys
+  on `html[data-text-size="medium"]`. Changing the setting emits `ui:text-size { size }` (for a view that
+  caches text measurements). At 844x390 Medium keeps the HUD clear of the controls (`tests/e2e/text-size.test.js`).
+  The size is saved like every setting (`set.textSize`), comes back with the saved session and goes back to Small
+  with **Reset settings…** (4.22).
+  On a phone in portrait (`max-width:480px`) a segmented row of many choices (Time of day, Weather) wraps inside
+  its box, and the Work tab puts the dock's name and each card's destination on a line of their own; in the
+  landscape hangar's two columns (`max-height:430px`) a long name wraps at Medium instead of being cut.
+- **Target text**: the navigation colour is lemon yellow (`--nav`, `#fde74c`, 4.9). Target *text* (the distance
+  beside the heading and under the in-world diamond, the objective's title, the action label, the instructor line,
+  the Work card's label) uses `--nav-text` (the same yellow) with the dark halo `--nav-halo`, and where it floats
+  over the scene a dark plate `--nav-plate` (the heading box's distance) or a stronger glass (the action button), so
+  it reads over bright sky and dark water alike. Shapes (diamond, arrow, borders, the nav map) use `--nav`.
 - **Flash**: `sim.ui.flash(kind)` shows a round translucent mark (`#flash`, `css/flash.css`) a little above the middle of
   the view, clear of the aircraft in the chase view: a green ✓ for `'ok'`, a red ✗ for `'miss'`. It scales in, holds and
   fades out in 0.8 s and never takes a touch; a new flash restarts it. With `sound` (the default) the core plays a
@@ -705,6 +731,7 @@ following   true while the map is centred on the aircraft and turns with it
 planeX, planeY   the aircraft on the canvas (canvas px; off the canvas when the map is panned far away)
 project(wx, wz, out) -> [px, py]    world position to canvas pixels (pass an array to reuse)
 inside(point, margin) -> boolean    is a projected point on the map, margin pixels from the edge
+fontPx(px) -> canvas pixels         font size for map text that is px CSS pixels at Small: follows the Text size setting (4.8)
 ```
 A layer that throws is logged once and skipped; other layers still draw. Draw anything that belongs to the aircraft
 at `planeX, planeY`, not at `size / 2`.
@@ -1757,7 +1784,7 @@ Core: `js/core/session-model.js` (pure, unit-tested), `js/core/session.js` (wiri
 
 | Key | Owner | What |
 |---|---|---|
-| `set.<id>`, `ctl`, `q`, `snd` | settings (4.8) | every menu setting |
+| `set.<id>`, `ctl`, `q`, `snd`, `res` | settings (4.8) | every menu setting (Text size is `set.textSize`, Resolution `res`) |
 | `session` | session.js | `{ v: 1, task, camera, mapBig, flight }`: the last task, the camera view (0 chase, 1 cabin, 2 wide), the large map, and in free flight the flight (below) |
 | `task` | core | the mission selected in the list |
 | `map`, `mapr`, `mappos` | nav map (4.9) | map shown, its zoom (radius), where the panel was dragged |
@@ -1790,7 +1817,7 @@ Missing, damaged or other-version data is read field by field and falls back to 
 **Reset** (Settings tab, at the foot): **Reset settings…** and **Reset saved data…**. Each asks first, in place of the
 two buttons ("Erase everything this game saved on this device ... ?" with **Erase all** / Cancel). Reset saved data
 removes every `ff.` key (progress, logbook, work and money, cabins found, records, the session, the map, settings);
-Reset settings removes the settings keys only (`set.*`, `ctl`, `q`, `snd`, `perf`). Then `sim.store.lock()` stops
+Reset settings removes the settings keys only (`set.*`, `ctl`, `q`, `snd`, `res`, `perf`): Text size goes back to Small. Then `sim.store.lock()` stops
 every later write (so nothing saved on the way out brings anything back), `session:reset { scope, keys }` is emitted
 and the page reloads to a fresh start. Other games on the same site keep their storage.
 
@@ -1819,6 +1846,7 @@ and the page reloads to a fresh start. Other games on the same site keep their s
 | `menu:open` | `{ paused }` | the menu came up (`paused`: a flight is waiting behind it) |
 | `menu:close` | - | the menu was left for the cockpit |
 | `menu:tab` | `{ id }` | a menu tab was shown (opened on, selected, or refreshed) |
+| `ui:text-size` | `{ size }` | the pilot changed the Text size setting (`'small'` or `'medium'`), after `<html>` was updated (4.8) |
 | `tasks:changed` | `{ id }` | a task was registered or replaced |
 | `service:added` | `{ name }` | `sim.provide` was called |
 | `features:ready` | `{ loaded, failed }` | every feature is installed |
@@ -1849,7 +1877,7 @@ and on desktop; `tests/e2e/ui.test.js` checks this with two widgets in every slo
 
 | Slot | Where | Room | Use |
 |---|---|---|---|
-| `left` | a column under the IAS / ALT instruments | 196 px wide; about 130 px high on a phone (two `.inst.sm`) | small instruments: the aircraft panel (fuel, load, take-off or engine out) takes one row |
+| `left` | a column under the IAS / ALT instruments | 196 px wide (216 at Text size Medium, where the top bar narrows to keep clear); about 130 px high on a phone (two `.inst.sm`) | small instruments: the aircraft panel (fuel, load, take-off or engine out) takes one row |
 | `top-center` | a row to the right of the heading box | the top bar is at most 60% of the width; keep to two short chips | wind, clock |
 | `bottom-left` | a row to the right of the power read-out, wrapping upward | `max(120px, 45vw - 170px)` wide | money, timers |
 

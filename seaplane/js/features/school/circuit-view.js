@@ -55,7 +55,7 @@ function drawTouchdown(g, view, circuit) {
   g.strokeStyle = OUTLINE;
   g.stroke();
   if (!view.inside(td, 30 * unit)) return;
-  g.font = `700 ${LABEL_PX * unit}px ${FONT}`;
+  g.font = `700 ${view.fontPx(LABEL_PX)}px ${FONT}`; // follows the Text size setting
   g.textAlign = 'left';
   g.textBaseline = 'middle';
   g.lineWidth = 3 * unit;

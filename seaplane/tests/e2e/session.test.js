@@ -227,6 +227,9 @@ test('Reset settings puts every setting back and keeps the progress', async () =
   try {
     await clickSetting(game, 'wind', 2);
     await clickSetting(game, 'turbo', 1);
+    await clickSetting(game, 'textSize', 1); // Medium
+    const resolution = await game.evaluate(() => window.SeaplaneSim.ui.getSetting('resolution'));
+    await clickSetting(game, 'resolution', resolution === 'sharp' ? 1 : 0);
     await game.evaluate(() => window.SeaplaneSim.store.set('best.rings', 61));
     await afterPageReload(game, () => {
       [...document.querySelectorAll('#saved-data button')].find(b => b.textContent === 'Reset settings…').click();
@@ -235,9 +238,12 @@ test('Reset settings puts every setting back and keeps the progress', async () =
     const after = await game.evaluate(() => ({
       wind: window.SeaplaneSim.ui.getSetting('wind'),
       turbo: window.SeaplaneSim.ui.getSetting('turbo'),
+      textSize: window.SeaplaneSim.ui.textSize(),
+      textSizeOnPage: document.documentElement.dataset.textSize,
+      resolution: window.SeaplaneSim.ui.getSetting('resolution'),
       best: window.SeaplaneSim.store.get('best.rings'),
     }));
-    assert.deepEqual(after, { wind: 'off', turbo: 'on', best: 61 });
+    assert.deepEqual(after, { wind: 'off', turbo: 'on', textSize: 'small', textSizeOnPage: 'small', resolution, best: 61 });
     game.assertNoErrors();
   } finally {
     await game.close();

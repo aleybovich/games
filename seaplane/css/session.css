@@ -3,6 +3,6 @@
 .sd-row .btn{touch-action:manipulation}
 .sd-ask{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .sd-ask .btn{touch-action:manipulation}
-.sd-q{flex:1 1 100%;margin:0;font:500 13px/1.4 var(--f-text);color:var(--ink)}
+.sd-q{flex:1 1 100%;margin:0;font:500 calc(13px + var(--tx))/1.4 var(--f-text);color:var(--ink)}
 .sd-yes{border-color:var(--warn);color:var(--warn)}
 .sd-yes:active{background:rgba(255,75,75,.2)}

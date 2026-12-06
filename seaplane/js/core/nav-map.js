@@ -141,7 +141,9 @@ const mapView={
     return q;
   },
   // is the projected point on the map, at least margin canvas pixels from its edge?
-  inside(q,margin){const m=margin||0;return q[0]>m&&q[0]<this.size-m&&q[1]>m&&q[1]<this.size-m;}
+  inside(q,margin){const m=margin||0;return q[0]>m&&q[0]<this.size-m&&q[1]>m&&q[1]<this.size-m;},
+  // font size in canvas pixels for map text that is px CSS pixels at Small (follows the Text size setting)
+  fontPx(px){return SIM.ui.textPx(px)*this.unit;}
 };
 const mapProject=(wx,wz,out)=>mapView.project(wx,wz,out);
 const mapInside=(q,m)=>mapView.inside(q,m);
@@ -154,13 +156,14 @@ function setMapView(W,u){
   mapView.following=cam.follow&&cam.easeStartMs<0;
   mapView.project(st.pos.x,st.pos.z,MAP_Q);mapView.planeX=MAP_Q[0];mapView.planeY=MAP_Q[1];
 }
-// Fonts by size, rebuilt only when the canvas pixel ratio changes.
-const MAP_FONTS={unit:-1,small:'',label:'',north:'',info:''};
+// Fonts by size, rebuilt only when the canvas pixel ratio or the Text size setting changes (sim.ui.textPx).
+const MAP_FONTS={unit:-1,tx:-1,small:'',label:'',north:'',info:''};
 function mapFonts(u){
-  if(MAP_FONTS.unit===u)return MAP_FONTS;
-  MAP_FONTS.unit=u;
-  MAP_FONTS.small=`600 ${10*u}px ${MAP_FONT_FAMILY}`;MAP_FONTS.label=`700 ${10*u}px ${MAP_FONT_FAMILY}`;
-  MAP_FONTS.north=`700 ${12*u}px ${MAP_FONT_FAMILY}`;MAP_FONTS.info=`700 ${11*u}px ${MAP_FONT_FAMILY}`;
+  const tx=SIM.ui.textPx(0);
+  if(MAP_FONTS.unit===u&&MAP_FONTS.tx===tx)return MAP_FONTS;
+  MAP_FONTS.unit=u;MAP_FONTS.tx=tx;const f=px=>SIM.ui.textPx(px)*u;
+  MAP_FONTS.small=`600 ${f(10)}px ${MAP_FONT_FAMILY}`;MAP_FONTS.label=`700 ${f(10)}px ${MAP_FONT_FAMILY}`;
+  MAP_FONTS.north=`700 ${f(12)}px ${MAP_FONT_FAMILY}`;MAP_FONTS.info=`700 ${f(11)}px ${MAP_FONT_FAMILY}`;
   return MAP_FONTS;
 }
 // Range ring around the aircraft at a round distance.
@@ -279,18 +282,19 @@ function drawMapTarget(g,u){
   else{mapEdgePoint(W/2,W/2,q[0],q[1],mg,W-mg,MAP_Q);drawMapEdgeArrow(g,MAP_Q[0],MAP_Q[1],Math.atan2(q[1]-W/2,q[0]-W/2),5.5*u,MAP_TARGET_COLOR);}
 }
 // Label, bearing and distance of the target in the map's lower-left corner. The text is rebuilt only when it changes.
-const MAP_INFO={label:null,brg:-1,step:-1,line:'',labelW:0,lineW:0,unit:-1};
+const MAP_INFO={label:null,brg:-1,step:-1,line:'',labelW:0,lineW:0,font:''};
 function updateMapInfoText(g,t,u){
   const brg=Math.round(mapBearingDeg(st.pos.x,st.pos.z,t.x,t.z))%360,step=mapDistanceStep(Math.hypot(t.x-st.pos.x,t.z-st.pos.z));
-  if(brg===MAP_INFO.brg&&step===MAP_INFO.step&&t.label===MAP_INFO.label&&u===MAP_INFO.unit)return;
-  g.font=mapFonts(u).info;
-  if(brg!==MAP_INFO.brg||step!==MAP_INFO.step||u!==MAP_INFO.unit){MAP_INFO.line=formatMapBearing(brg)+'  '+formatMapDistance(step);MAP_INFO.lineW=g.measureText(MAP_INFO.line).width;}
-  if(t.label!==MAP_INFO.label||u!==MAP_INFO.unit)MAP_INFO.labelW=t.label?g.measureText(t.label).width:0;
-  MAP_INFO.brg=brg;MAP_INFO.step=step;MAP_INFO.label=t.label;MAP_INFO.unit=u;
+  const font=mapFonts(u).info; // changes with the pixel ratio and the Text size setting
+  if(brg===MAP_INFO.brg&&step===MAP_INFO.step&&t.label===MAP_INFO.label&&font===MAP_INFO.font)return;
+  g.font=font;
+  if(brg!==MAP_INFO.brg||step!==MAP_INFO.step||font!==MAP_INFO.font){MAP_INFO.line=formatMapBearing(brg)+'  '+formatMapDistance(step);MAP_INFO.lineW=g.measureText(MAP_INFO.line).width;}
+  if(t.label!==MAP_INFO.label||font!==MAP_INFO.font)MAP_INFO.labelW=t.label?g.measureText(t.label).width:0;
+  MAP_INFO.brg=brg;MAP_INFO.step=step;MAP_INFO.label=t.label;MAP_INFO.font=font;
 }
 function drawMapTargetInfo(g,t,u){
   updateMapInfoText(g,t,u);
-  const W=mapView.size,pad=5*u,lh=13*u,lines=t.label?2:1,maxW=W*0.62;
+  const W=mapView.size,pad=5*u,lh=SIM.ui.textPx(13)*u,lines=t.label?2:1,maxW=W*0.62*SIM.ui.textPx(11)/11;
   const hidden=targetHidden(),glyphW=hidden?MAP_SIGHT_GLYPH.w*u+5*u:0;
   const w=Math.min(maxW,Math.max(MAP_INFO.labelW,MAP_INFO.lineW+glyphW)+2*pad+10*u),h=lines*lh+pad*1.2,x=4*u,y=W-4*u-h;
   g.fillStyle='rgba(8,14,18,0.72)';g.beginPath();g.rect(x,y,w,h);g.fill();
