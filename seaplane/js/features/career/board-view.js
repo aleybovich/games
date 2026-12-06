@@ -11,6 +11,17 @@ const ICONS = {
     + 'stroke-width="1.8"/><path d="M3 20c0-4 3-6 6-6s6 2 6 6" fill="none" stroke="currentColor" stroke-width="1.8"/>'
     + '<path d="M16 4.5a3 3 0 010 5.5 M18 14c2 .7 3 2.6 3 6" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>',
 };
+/** Skill jobs (PLAN 1.2, WF): a mountain under the sun, a lifebuoy, a small lake between trees. */
+const SKILL_ICONS = {
+  scenic: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 20l6.5-10 4 6 3-4.5L22 20z" fill="none" stroke="currentColor" '
+    + 'stroke-width="1.8" stroke-linejoin="round"/><circle cx="17.5" cy="5.5" r="2.3" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>',
+  rescue: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/>'
+    + '<circle cx="12" cy="12" r="3.8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M6 6l3.3 3.3 M18 6l-3.3 3.3 '
+    + 'M6 18l3.3-3.3 M18 18l-3.3-3.3" stroke="currentColor" stroke-width="2.6"/></svg>',
+  shortlake: '<svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="17.5" rx="8" ry="3.2" fill="none" stroke="currentColor" '
+    + 'stroke-width="1.8"/><path d="M3.5 13l2.5-8 2.5 8z M15.5 12l2.5-8.5 2.5 8.5z" fill="none" stroke="currentColor" stroke-width="1.6" '
+    + 'stroke-linejoin="round"/></svg>',
+};
 const KIND_NAMES = { supply: 'Supply run', passengers: 'Passengers' };
 
 export function el(tag, className, text) {
@@ -45,16 +56,26 @@ function jobBox(job, onDrop) {
   return box;
 }
 
+/** A skill job's icon: what it asks for, in the navigation yellow. */
+function skillIcon(skill) {
+  const node = el('span', 'wk-icon wk-skill-icon wk-skill-' + skill.kind);
+  node.innerHTML = SKILL_ICONS[skill.kind] || SKILL_ICONS.scenic;
+  node.title = skill.label;
+  return node;
+}
+
 function card(item, onAccept) {
-  const node = el('div', 'wk-card' + (item.special ? ' wk-special' : ''));
+  const node = el('div', 'wk-card' + (item.special ? ' wk-special' : '') + (item.skill ? ' wk-skill' : ''));
   node.dataset.job = item.id;
+  if (item.skill) node.dataset.skill = item.skill.kind;
   const main = el('div', 'wk-main');
   const top = el('div', 'wk-l1');
   top.append(el('b', null, item.title));
+  if (item.skill) top.append(el('span', 'wk-tag wk-tag-skill', item.skill.label));
   for (const tag of item.tags) top.append(el('span', 'wk-tag', tag));
   top.append(el('em', 'wk-pay', item.pay));
   main.append(top, el('div', 'wk-l2', item.detail));
-  node.append(icon(item.kind), main);
+  node.append(item.skill ? skillIcon(item.skill) : icon(item.kind), main);
   if (item.canAccept) node.append(button('go wk-accept', 'Take', () => onAccept(item.id)));
   return node;
 }

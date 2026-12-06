@@ -6,7 +6,7 @@ import { renderBoard, renderWorkPane } from './board-view.js';
 import { renderHangar } from './hangar-view.js';
 import { money } from './format-model.js';
 import { createMoneyChip, createSlipCard } from './hud-view.js';
-import { hangarModel, paneModel, startLabel } from './menu-model.js';
+import { acceptedText, hangarModel, paneModel, startLabel } from './menu-model.js';
 
 const CHIP_SLOT = 'bottom-left';
 const CHIP_ID = 'career-money';
@@ -60,7 +60,7 @@ export function createWorkUi(sim, journey, docks, actions) {
       return;
     }
     sim.ui.closeMenu();
-    sim.ui.toast('Loaded: ' + job.goods + ' for ' + job.dest.name);
+    sim.ui.toast(acceptedText(job));
   }
 
   function drop() {

@@ -1,7 +1,8 @@
 // Search and rescue (PLAN 1.5): a vague tip in words, a stranded party with a signal fire on a
 // shore (or a skiff adrift with a flare) somewhere in the area it names, no marker until they are
 // in sight. Find them, land nearby, taxi up and stop. Scored on time and the landing.
-import { COMMON, RESCUE } from '../config.js';
+import { RESCUE } from '../config.js';
+import { airAt } from '../shared/air-at.js';
 import { distance2d } from '../shared/geometry.js';
 import { formatLanding, formatTime } from '../shared/format.js';
 import { createLandingWatch } from '../shared/landing-watch.js';
@@ -9,7 +10,7 @@ import { uniquePlaceName } from '../shared/names.js';
 import { createObjective } from '../shared/objective.js';
 import { recordResult } from '../shared/records.js';
 import { createPartyView, createSearchMap } from './party-view.js';
-import { boatPosition, canSpot, planRescue, rescueScore } from './search-model.js';
+import { boatPosition, canSpot, isAtPickup, planRescue, rescueScore } from './search-model.js';
 import { describeTip, shortTip } from './tip-model.js';
 
 const TITLE = 'Search and rescue';
@@ -79,22 +80,12 @@ export function createRescueTask(sim) {
     run.party.update(ctx.time, run.position, wind.x, wind.z);
   }
 
-  /**
-   * The air at the party, for its smoke and flare. Through the wind service's sampleAt: sim.env.wind is the
-   * sampler for the aircraft alone, and calling it at another place resets its terrain tracker every frame.
-   */
+  /** The air at the party, for its smoke and flare (shared/air-at.js). */
   function windAtParty() {
-    const wind = sim.service('wind');
-    if (!wind || !wind.sampleAt) {
-      windOut.x = 0;
-      windOut.y = 0;
-      windOut.z = 0;
-      return windOut;
-    }
     partyAir.x = run.position.x;
     partyAir.y = run.target.y;
     partyAir.z = run.position.z;
-    return wind.sampleAt(partyAir, windOut);
+    return airAt(sim, partyAir, windOut);
   }
 
   function lookOut(ctx) {
@@ -144,8 +135,7 @@ export function createRescueTask(sim) {
   }
 
   function isPickedUp(plane) {
-    if (!run.spotted || !plane.onWater || plane.groundSpeed >= COMMON.STOPPED_MS) return false;
-    return distance2d(plane.pos, run.pickup) <= RESCUE.PICKUP_RADIUS_M;
+    return run.spotted && isAtPickup(plane, run.pickup);
   }
 
   function finish(ctx) {

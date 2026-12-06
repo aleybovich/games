@@ -2,8 +2,8 @@
 // board, fly it, UNLOAD, get paid; money buys upgrades and aircraft in the hangar. Provides the 'career'
 // service and emits 'cabin:discovered', 'job:accepted', 'job:done', 'job:lost', 'career:money' and
 // 'career:bought' (docs/ARCHITECTURE.md 4.18). Wiring only:
-// discovery-wiring.js, dock-wiring.js, journey-wiring.js, work-ui-wiring.js and work-task.js wire the
-// models and views.
+// discovery-wiring.js, dock-wiring.js, skill-wiring.js, journey-wiring.js, work-ui-wiring.js and work-task.js wire
+// the models and views. Skill jobs are planned and scored by the missions feature, through its 'missions' service.
 import { LEVEL_DEFAULT, LEVELS, LEVEL_SETTING_ID, LEVEL_SETTING_LABEL, STORE_KEY, WORK_TASK_ID } from './config.js';
 import { nextGoal } from './goal-model.js';
 import { capacityOf } from './hangar-model.js';
@@ -12,6 +12,7 @@ import { createDiscovery } from './discovery-wiring.js';
 import { installDockSocks } from './dock-sock-wiring.js';
 import { createDocks } from './dock-wiring.js';
 import { createJourney } from './journey-wiring.js';
+import { createSkills } from './skill-wiring.js';
 import { createWorkUi } from './work-ui-wiring.js';
 import { createWorkTask } from './work-task.js';
 import { installWorkTotals } from './totals-wiring.js';
@@ -86,10 +87,11 @@ export function install(sim) {
   const docks = createDocks(sim, discovery);
   let ui = null;
   const level = createLevel(sim, () => ui && ui.refresh());
-  const journey = createJourney(sim, state, save, docks, discovery, level.level);
+  const skills = createSkills(sim, () => state.work);
+  const journey = createJourney(sim, state, save, docks, discovery, level.level, skills);
   const actions = { tow: () => false };
   ui = createWorkUi(sim, journey, docks, actions);
-  const task = createWorkTask(sim, journey, docks, ui);
+  const task = createWorkTask(sim, journey, docks, ui, skills);
   actions.tow = task.tow;
   sim.registerTask(task.def);
   installDockSocks(sim);

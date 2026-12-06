@@ -4,12 +4,13 @@
 // sure gets out (flaps 30, the whole length, the best way out), plus a little more. The pilot's
 // tools are the aircraft feature's take-off read-out and its UNLOAD button. Scored on the share
 // of the load that made it out.
-import { COMMON, SHORTLAKE, UNITS } from '../config.js';
+import { SHORTLAKE, UNITS } from '../config.js';
 import { compassWord } from '../shared/compass.js';
 import { formatDistance, formatTime } from '../shared/format.js';
 import { distance2d, headingBetween } from '../shared/geometry.js';
 import { uniquePlaceName } from '../shared/names.js';
 import { createObjective } from '../shared/objective.js';
+import { isStoppedNear } from '../shared/stop-model.js';
 import { recordResult } from '../shared/records.js';
 import { createAir } from './departure-model.js';
 import { buoyPoint, choosePond, isOut, loadSharePercent, loadToOfferKg, planLakes, surveyLakes, windVelocity } from './lake-model.js';
@@ -112,8 +113,7 @@ export function createShortLakeTask(sim) {
   }
 
   function isAtBuoy(plane) {
-    if (!plane.onWater || plane.groundSpeed >= COMMON.STOPPED_MS) return false;
-    return distance2d(plane.pos, run.job.buoy) <= SHORTLAKE.PICKUP_RADIUS_M;
+    return isStoppedNear(plane, run.job.buoy, SHORTLAKE.PICKUP_RADIUS_M);
   }
 
   function loadUp(ctx) {

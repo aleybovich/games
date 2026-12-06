@@ -43,7 +43,7 @@ function buildSkiff() {
 }
 
 /**
- * createPartyView(sim, target) -> { update(timeS, position, windX, windZ), dispose() }
+ * createPartyView(sim, target) -> { update(timeS, position, windX, windZ), dispose() (out of the scene) }
  * target: { kind: 'shore' | 'boat', x, y, z }; position: where it is now (a boat drifts).
  */
 export function createPartyView(sim, target) {
@@ -68,7 +68,12 @@ export function createPartyView(sim, target) {
     smoke.update(timeS, windX, windZ);
   }
 
-  return { update, dispose: () => {} };
+  /** Takes the party out of the scene (the task's end would too: it is tracked). */
+  function dispose() {
+    if (root.parent) root.parent.remove(root);
+  }
+
+  return { update, dispose };
 }
 
 /**

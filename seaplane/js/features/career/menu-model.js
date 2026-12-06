@@ -1,5 +1,5 @@
 // What the Work tab shows, as plain data: the board for board-view.js, the hangar for hangar-view.js. Pure.
-import { TOW_USD } from './config.js';
+import { SKILL_LABELS, TOW_USD } from './config.js';
 import { money } from './format-model.js';
 import { goalText, nextGoal } from './goal-model.js';
 import { ORIGINAL_PAINT, PAINTS, PLANES, UPGRADES } from './hangar-config.js';
@@ -7,6 +7,7 @@ import { buyBlock, capacityOf, flyBlock, paintBlock } from './hangar-model.js';
 import { cargoText, jobTitle } from './job-model.js';
 import { bearingText } from './objective-model.js';
 import { compassPoint } from './query-model.js';
+import { skillNote } from './skill-model.js';
 
 /** Within this of a dock's berth a saved pose on the water reads "At <dock>". */
 const AT_DOCK_M = 40;
@@ -43,25 +44,40 @@ function tagsOf(job) {
   return tags;
 }
 
-/** A board card says where, what and the pay: { id, kind, title, detail, pay, tags, special, canAccept }. */
+/**
+ * A board card says where, what and the pay: { id, kind, title, detail, pay, tags, special, canAccept }, and for a
+ * skill job (skill-model.js) skill: { kind, label } and what it asks for in the detail ("3 sights", "no dock").
+ */
 export function cardOf(job, canAccept) {
   const way = compassPoint(job.origin.x, job.origin.z, job.dest.x, job.dest.z);
-  return {
+  const where = job.distanceKm.toFixed(1) + ' km ' + way;
+  const card = {
     id: job.id,
     kind: job.kind,
     title: job.dest.name,
-    detail: job.distanceKm.toFixed(1) + ' km ' + way + ' · ' + cargoText(job),
+    detail: where + ' · ' + (job.skill ? skillNote(job) + ' · ' : '') + cargoText(job),
     pay: money(job.pay),
     tags: tagsOf(job),
     special: job.special === true,
     canAccept,
   };
+  if (job.skill) card.skill = { kind: job.skill.kind, label: SKILL_LABELS[job.skill.kind] };
+  return card;
+}
+
+/** The toast when a job is taken: what came aboard and where it goes, or what the skill job asks for first. */
+export function acceptedText(job) {
+  const kind = job.skill ? job.skill.kind : null;
+  if (kind === 'rescue') return 'Rescue: ' + job.goods + ' adrift on the way to ' + job.dest.name;
+  if (kind === 'scenic') return 'Aboard: ' + job.goods + '. Show them the sights, low and gently';
+  if (kind === 'shortlake') return 'Loaded: ' + job.goods + ' for ' + job.dest.name + ' (no dock: stop at the buoy)';
+  return 'Loaded: ' + job.goods + ' for ' + job.dest.name;
 }
 
 function jobCard(job, working) {
   return {
     title: jobTitle(job),
-    detail: cargoText(job) + ' · ' + job.distanceKm.toFixed(1) + ' km from ' + job.origin.name,
+    detail: (job.skill ? skillNote(job) + ' · ' : '') + cargoText(job) + ' · ' + job.distanceKm.toFixed(1) + ' km from ' + job.origin.name,
     pay: money(job.pay),
     canDrop: working,
   };

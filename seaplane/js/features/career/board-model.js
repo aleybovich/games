@@ -2,9 +2,10 @@
 // A board is drawn from (career seed, site id, round), the round being the number of jobs delivered so
 // far: the same board comes back after a reload or a rewind, and every delivery brings new boards. Its
 // jobs go to different places as long as there are enough; nothing runs out on a clock.
-import { SPECIAL_CHANCE } from './config.js';
+import { SKILL_SALT, SPECIAL_CHANCE } from './config.js';
 import { drawJob } from './job-model.js';
 import { hashString, mixSeed, seededRandom } from './rand-model.js';
+import { pickSkill, skillJob } from './skill-model.js';
 
 /** Mixed into the seed of the draw that orders a board's destinations. */
 const ORDER_SALT = 0x51ed;
@@ -27,9 +28,25 @@ function shuffled(rand, list) {
 }
 
 /**
+ * The card at `place` made a skill job (skill-model.js) when its own draw says so and the plan for it can be made;
+ * else the card as it is. Never the first card, never a special. Its own seeded series, so the other cards and
+ * every card on a board without skills stay as they were.
+ */
+function withSkill(board, siteHash, place, job, used) {
+  const skills = board.skills;
+  if (!skills || place === 0 || job.special) return job;
+  const rand = seededRandom(mixSeed(board.seed, siteHash, board.round, place, SKILL_SALT));
+  const kind = pickSkill(rand, skills.kinds);
+  const plan = kind && skills.plan(kind, job, used);
+  return plan ? skillJob(job, kind, plan, rand, board.capacity, board.payFactor) : job;
+}
+
+/**
  * The jobs on a dock's board. board: { seed, site ({ id, name, x, z }), destinations (sites), round,
  * count (jobs wanted), capacity ({ cargoKg, seats }), payFactor, isNew(siteId) -> the place is not
- * found yet }. -> jobs in board order (none when the dock has nowhere to send work).
+ * found yet, skills (optional): { kinds: the skill kinds that can be planned here, plan(kind, job, usedDestIds)
+ * -> the plan for that card (always the same for the same job id) or null } }. -> jobs in board order (none when
+ * the dock has nowhere to send work).
  */
 export function boardAt(board) {
   const siteHash = hashString(board.site.id);
@@ -37,10 +54,11 @@ export function boardAt(board) {
   if (!destinations.length) return [];
   const order = shuffled(seededRandom(mixSeed(board.seed, siteHash, board.round, ORDER_SALT)), destinations);
   const jobs = [];
+  const used = [];
   for (let place = 0; place < board.count; place++) {
     const rand = seededRandom(mixSeed(board.seed, siteHash, board.round, place));
     const dest = order[place % order.length];
-    jobs.push(drawJob(rand, {
+    const job = drawJob(rand, {
       id: jobId(board.site.id, board.round, place),
       origin: board.site,
       dest,
@@ -48,7 +66,10 @@ export function boardAt(board) {
       special: place > 0 && rand() < SPECIAL_CHANCE,
       newPlace: !!board.isNew && board.isNew(dest.id),
       payFactor: board.payFactor,
-    }));
+    });
+    const card = withSkill(board, siteHash, place, job, used);
+    used.push(card.dest.id);
+    jobs.push(card);
   }
   return jobs;
 }

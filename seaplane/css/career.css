@@ -25,6 +25,10 @@
 .wk-head .wk-title{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wk-tag{flex:0 0 auto;font:700 calc(10px + var(--tx))/1 var(--f-num);letter-spacing:.12em;text-transform:uppercase;padding:3px 5px;border:1px solid currentColor;border-radius:4px;color:var(--caution)}
 .wk-special{border-color:var(--caution)}
+/* skill jobs (scenic tour, rescue, short lake): their own icon and tag in the navigation yellow */
+.wk-skill{border-color:rgba(253,231,76,.55)}
+.wk-icon.wk-skill-icon{color:var(--nav)}
+.wk-tag-skill{color:var(--nav-text)}
 .wk-tow{align-self:flex-start}
 
 /* ---- the Board | Hangar switch and the hangar's rows ---- */
