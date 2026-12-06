@@ -8,7 +8,9 @@
   const TASK_OWNER = 'task'; // the owner ctx.action uses
 
   /**
-   * dom: { slots: { name: element }, toast, banner, bannerTitle, bannerText, actionButton, actionLabel }
+   * dom: { slots: { name: element }, toast, banner, bannerTitle, bannerText, actionButton, actionLabel, flash, flashMark }
+   * and optional hooks: onBanner(title, kind) when a banner shows, onActionShown(label) when a new action
+   * comes up on the button, onFlash(kind, options) when a flash shows (the core plays its sound).
    */
   function createHudUi(dom) {
     /* ---- widget slots ---- */
@@ -85,6 +87,7 @@
       bannerTimer = setTimeout(function () {
         dom.banner.hidden = true;
       }, (opts.seconds || BANNER_SECONDS) * 1000);
+      if (dom.onBanner) dom.onBanner(title, kind);
     }
 
     // a tap or click anywhere on the banner (its × included) closes it early
@@ -112,10 +115,16 @@
       return actions[actions.length - 1];
     }
 
+    let shownLabel = null; // the label on the button, to tell when a new action comes up
+
     function showTopAction() {
       const top = topAction();
       dom.actionButton.hidden = !top;
       if (top) dom.actionLabel.textContent = top.label;
+      const label = top ? top.label : null;
+      if (label === shownLabel) return;
+      shownLabel = label;
+      if (label && dom.onActionShown) dom.onActionShown(label);
     }
 
     /**
@@ -145,7 +154,38 @@
       return true;
     }
 
+    /* ---- flash: a quick translucent mark in the view, a tick or a cross ---- */
+    const FLASH_SECONDS = 0.8;
+    const FLASH_MARKS = { ok: '\u2713', miss: '\u2717' };
+    let flashTimer = null;
+
+    /**
+     * flash('ok' | 'miss', { sound, seconds }) shows a green tick or a red cross for `seconds` (default
+     * FLASH_SECONDS): it scales in and fades out, above the centre of the view, and lets touches through.
+     * sound (default true): the core plays a chime or a low buzz with it, through the game's sound (silent
+     * while Sound is Off).
+     */
+    function flash(kind, options) {
+      if (!dom.flash) return;
+      const which = kind === 'miss' ? 'miss' : 'ok';
+      const opts = options || {};
+      const seconds = opts.seconds > 0 ? opts.seconds : FLASH_SECONDS;
+      clearTimeout(flashTimer);
+      dom.flash.className = 'flash';
+      dom.flashMark.textContent = FLASH_MARKS[which];
+      void dom.flash.offsetWidth; // restart the animation when a flash follows another
+      dom.flash.style.animationDuration = seconds + 's';
+      dom.flash.className = 'flash on ' + which;
+      dom.flash.hidden = false;
+      flashTimer = setTimeout(function () {
+        dom.flash.hidden = true;
+        dom.flash.className = 'flash';
+      }, seconds * 1000);
+      if (dom.onFlash) dom.onFlash(which, { sound: opts.sound !== false });
+    }
+
     return {
+      flash: flash,
       addHudWidget: addHudWidget,
       toast: toast,
       banner: banner,

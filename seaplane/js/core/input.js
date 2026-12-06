@@ -3,6 +3,7 @@
 /* ------------------------------- input -------------------------------- */
 const keys={};
 addEventListener('keydown',e=>{keys[e.code]=true;
+  if((e.code==='KeyW'||e.code==='KeyS')&&!e.repeat)notePilotInput('throttle');
   if(e.code==='KeyF'&&!e.repeat)cycleFlaps();
   if(e.code==='KeyC'&&!e.repeat)cycleCam();
   if(e.code==='KeyM'&&!e.repeat)setMap(!MAP.on);
@@ -73,12 +74,24 @@ function setThrottle(v){st.throttle=clamp(v,0,1);const pct=Math.round(st.throttl
   thrKnob.style.bottom=`calc(6px + (100% - 12px) * ${st.throttle})`;thrFill.style.height=`calc((100% - 12px) * ${st.throttle})`;thrEl.setAttribute('aria-valuenow',pct);}
 let thrId=null;
 const thrSet=e=>{const r=thrEl.getBoundingClientRect();setThrottle(1-(e.clientY-r.top-6)/(r.height-12));};
-thrEl.addEventListener('pointerdown',e=>{thrId=e.pointerId;thrEl.setPointerCapture(e.pointerId);thrSet(e);});
+thrEl.addEventListener('pointerdown',e=>{notePilotInput('throttle');thrId=e.pointerId;thrEl.setPointerCapture(e.pointerId);thrSet(e);});
 thrEl.addEventListener('pointermove',e=>{if(e.pointerId===thrId)thrSet(e);});
 thrEl.addEventListener('pointerup',e=>{if(e.pointerId===thrId)thrId=null;});
-thrEl.addEventListener('keydown',e=>{if(e.code==='ArrowUp'||e.code==='ArrowRight'){setThrottle(st.throttle+0.05);e.preventDefault();}if(e.code==='ArrowDown'||e.code==='ArrowLeft'){setThrottle(st.throttle-0.05);e.preventDefault();}});
+thrEl.addEventListener('keydown',e=>{if(e.code.startsWith('Arrow'))notePilotInput('throttle');if(e.code==='ArrowUp'||e.code==='ArrowRight'){setThrottle(st.throttle+0.05);e.preventDefault();}if(e.code==='ArrowDown'||e.code==='ArrowLeft'){setThrottle(st.throttle-0.05);e.preventDefault();}});
 
 const userStick={pitch:0,roll:0};
+// The pilot touching the controls while a task's autopilot flies: 'pilot:input' { control } tells the task, which may
+// hand over (Landing school's Watch does). The stick, keys and tilt count once held past PILOT_TAKEOVER.input for
+// holdS; the throttle and flaps on a touch. A listener that clears the autopilot gets this frame's input at once.
+const PILOT_TAKEOVER={input:0.3,holdS:0.25};
+let pilotHeldS=0;
+function notePilotInput(control){if(autopilot&&mode==='fly')SIM.emit('pilot:input',{control});}
+function watchPilotStick(dt){
+  const moved=Math.abs(input.pitch)>PILOT_TAKEOVER.input||Math.abs(input.roll)>PILOT_TAKEOVER.input||input.yaw!==0;
+  if(!moved||!autopilot){pilotHeldS=0;return;}
+  const before=pilotHeldS;pilotHeldS+=dt;
+  if(before<PILOT_TAKEOVER.holdS&&pilotHeldS>=PILOT_TAKEOVER.holdS)notePilotInput('stick');
+}
 // Scripted pilot for tests (sim.debug.setPilot): (dt, plane) -> command, applied after any task autopilot.
 let debugPilot=null;
 // A pilot command {pitch, roll, yaw, throttle, flaps} from a task autopilot or the debug pilot replaces the stick.
@@ -102,6 +115,7 @@ function readInput(dt){
   const ex=v=>{v=clamp(v,-1,1);return v*(0.45+0.55*v*v);};
   input.pitch=ex(p);input.roll=ex(r);input.yaw=clamp(y,-1,1);
   userStick.pitch=input.pitch;userStick.roll=input.roll;
+  watchPilotStick(dt);
   if(autopilot)applyPilotCommand(autopilot(dt));
   if(debugPilot)applyPilotCommand(debugPilot(dt,planeView));
   // the elevator trim (trim.js): Manual turns the wheel; Auto takes over a held pitch input

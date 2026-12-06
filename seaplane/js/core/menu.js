@@ -4,18 +4,20 @@ function renderMissions(){const box=$('missions');if(!box)return;box.innerHTML='
   TASKS.forEach(t=>{const b=document.createElement('button');b.className='mis';b.setAttribute('aria-pressed',String(t.id===selectedTask));
     const h=document.createElement('div');h.className='h';const n=document.createElement('span');n.textContent=t.title;const em=document.createElement('em');em.textContent=t.tag||'';h.append(n,em);
     const p=document.createElement('div');p.className='p';p.textContent=t.brief||'';b.append(h,p);
-    b.onclick=()=>{selectedTask=t.id;renderMissions();};b.ondblclick=()=>go(t.id);box.append(b);});}
+    b.onclick=()=>{selectedTask=t.id;renderMissions();updateStartButton();};b.ondblclick=()=>go(t.id);box.append(b);});}
 SIM.on('tasks:changed',renderMissions);
 function renderHelp(){const h=$('help');const c=settings.control;
-  h.innerHTML=c==='keys'?'<b>Keyboard.</b> <kbd>↑</kbd><kbd>↓</kbd> pitch, <kbd>←</kbd><kbd>→</kbd> roll and water steering, <kbd>A</kbd><kbd>D</kbd> rudder, <kbd>W</kbd><kbd>S</kbd> throttle, <kbd>F</kbd> flaps, <kbd>C</kbd> camera, <kbd>M</kbd> map (<kbd>-</kbd><kbd>=</kbd> zoom), <kbd>Space</kbd> action, <kbd>Esc</kbd> menu, <kbd>R</kbd> rewind 30 s (after a crash or in the menu).'
+  h.innerHTML=c==='keys'?'<b>Keyboard.</b> <kbd>↑</kbd><kbd>↓</kbd> pitch, <kbd>←</kbd><kbd>→</kbd> roll and water steering, <kbd>A</kbd><kbd>D</kbd> rudder, <kbd>W</kbd><kbd>S</kbd> throttle, <kbd>F</kbd> flaps, <kbd>C</kbd> camera, <kbd>M</kbd> map (<kbd>-</kbd><kbd>=</kbd> zoom), <kbd>Space</kbd> action, <kbd>T</kbd> turbo (hold), <kbd>Esc</kbd> menu, <kbd>R</kbd> rewind 30 s (after a crash or in the menu).'
   :c==='tilt'?'<b>Phone tilt.</b> Hold the phone sideways like a yoke. Tilt it like a steering wheel to bank and steer on the water; tip the top edge away to lower the nose, toward you to raise it. Drag the power lever on the left. The angle you hold the phone at when a flight starts or resumes counts as level, so hold it comfortably; tap <b>Level</b> to re-centre any time. If your browser blocks motion sensors the touch stick takes over.'
   :'<b>Touch stick.</b> Drag anywhere on the right half of the screen: left and right bank and steer, down raises the nose, up lowers it. Power lever on the left, flaps bottom right.';
   h.innerHTML+=c==='keys'
-    ?' <b>Map.</b> Drag the map to move it; the mouse wheel zooms, a right-drag (or Shift + drag) looks around, and the ◎ button follows the aircraft again. The magenta line runs to where you are headed, with its bearing and distance.'
-    :' <b>Map</b> (top right) shows or hides the moving map. Drag it with one finger to move it; pinch to zoom and drag with two fingers to look around, and tap ◎ to follow the aircraft again (it does so by itself after a few seconds). The magenta line runs to where you are headed, with its bearing and distance.';
+    ?' <b>Map.</b> Drag the map to move it; the mouse wheel zooms, a right-drag (or Shift + drag) looks around, and the ◎ button follows the aircraft again. The yellow line runs to where you are headed, with its bearing and distance.'
+    :' <b>Map</b> (top right) shows or hides the moving map. Drag it with one finger to move it; pinch to zoom and drag with two fingers to look around, and tap ◎ to follow the aircraft again (it does so by itself after a few seconds). The yellow line runs to where you are headed, with its bearing and distance.';
+  h.innerHTML+=' <b>Target.</b> A solid yellow diamond means you can see it from here; a hollow one with a small mountain means high ground is in the way: climb above the height it shows, or fly round.';
   h.innerHTML+=' <br><b>Rewind.</b> Crashed a landing? <b>Rewind 30 s</b> on the crash screen puts you back where you were half a minute earlier, mission and all, to fly it again. It is in this menu too while you fly.';
+  h.innerHTML+=' <br><b>Turbo</b> (above the power read-out): hold it down, or hold <kbd>T</kbd>, to let time pass faster while you cruise somewhere: 2 times at once, 4 after a second, 8 after a few. The aircraft flies at its own speed, only the trip takes less of your time. Let go and time is normal again. It also stops by itself when you get low, near terrain or your target, or something needs you: let go and hold it again to carry on.';
   h.innerHTML+=' <br><b>Trim</b> sets the speed the aircraft flies with the stick centred. On <b>Auto</b> it takes over a pitch input you hold steady for a couple of seconds, so you can let go and keep that speed; on <b>Manual</b> use the ▲ ▼ buttons under the power read-out or <kbd>]</kbd> nose up and <kbd>[</kbd> nose down.';
-  h.innerHTML+=' <br><b>Flaps</b> make the wing curve more, so it lifts more at low speed and adds drag. Use 15° for take-off, 30° to land, 0° to cruise. New to this? Start with <b>Landing school</b>. <br><b>Flying tip.</b> Flaps 15 for take-off, full power, ease back at 55 kt. Land at 60 kt with flaps 30 and a slight nose-up attitude.';}
+  h.innerHTML+=' <br><b>Flaps</b> make the wing curve more, so it lifts more at low speed and adds drag. Use 15° for take-off, 30° to land, 0° to cruise. New to this? Start with <b>Landing school: watch</b>: the instructor flies a whole circuit and says what and why; touch any control to take over. Then <b>Landing school: fly it</b> yourself while the instructor coaches. <br><b>Flying tip.</b> Flaps 15 for take-off, full power, ease back at 55 kt. Land at 60 kt with flaps 30 and a slight nose-up attitude.';}
 // The three original settings use the same extension point as feature settings (sim.ui.addSetting).
 // They keep their old storage keys, so existing players keep their choices.
 SIM.ui.addSetting({id:'controls',label:'Controls',storeKey:'ctl',default:settings.control,
@@ -40,7 +42,7 @@ function openMenu(paused){mode='menu';$('menu').hidden=false;$('hud').hidden=tru
 function updateStartButton(){
   const own=SIM.ui.menuStart(),b=$('b-go');
   if(own){const label=own.label();b.hidden=!label;b.textContent=label||'';b.onclick=()=>own.run();return;}
-  b.hidden=false;b.textContent=running?'Start mission':'Start engine';b.onclick=()=>go(selectedTask);
+  b.hidden=false;b.textContent=running?'Start mission':((typeof sessionStartLabel==='function'&&sessionStartLabel())||'Start engine');b.onclick=()=>go(selectedTask); // sessionStartLabel (session.js): Continue flight
 }
 SIM.on('menu:tab',updateStartButton);
 // Leaves the menu for the cockpit; announces it only when the menu was actually showing.
@@ -75,7 +77,7 @@ async function go(taskId){
 }
 $('b-resume').onclick=resume;$('b-menu').onclick=()=>openMenu(true);
 $('b-cal').onclick=()=>{calibrate();showToast('Tilt re-centred');};
-function cycleFlaps(){if(autopilot){showToast('Instructor has control. Tap HELP to take it back');return;}st.flaps=(st.flaps+1)%3;updateFlapsUI();
+function cycleFlaps(){if(autopilot)notePilotInput('flaps');if(autopilot){showToast('The autopilot has the controls');return;}st.flaps=(st.flaps+1)%3;updateFlapsUI();
   showToast(['Flaps up: clean wing for cruise','Flaps 15°: extra lift for take-off and slowing down','Flaps 30°: slowest flying, steep landing approach'][st.flaps]);}
 function updateFlapsUI(){$('h-flaps').textContent=['0°','15°','30°'][st.flaps];}
 $('b-flaps').addEventListener('click',cycleFlaps);

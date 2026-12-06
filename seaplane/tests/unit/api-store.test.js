@@ -66,3 +66,30 @@ test('a custom prefix is honoured', () => {
   createStore(() => storage, 'test.').set('k', 1);
   assert.equal(storage.data.get('test.k'), '1');
 });
+
+/** A Storage-like object that can also list its keys (length and key(i)), as localStorage does. */
+function listingStorage(initial = {}) {
+  const storage = fakeStorage(initial);
+  Object.defineProperty(storage, 'length', { get: () => storage.data.size });
+  storage.key = i => [...storage.data.keys()][i] ?? null;
+  return storage;
+}
+
+test('keys() lists the game\'s keys without the prefix and leaves other entries out', () => {
+  const store = createStore(() => listingStorage({ 'ff.q': '"low"', 'ff.set.wind': '"real"', 'other.game': '1', 'ff.career': '{}' }));
+  assert.deepEqual(store.keys().sort(), ['career', 'q', 'set.wind']);
+  const blocked = createStore(() => {
+    throw new Error('SecurityError');
+  });
+  assert.deepEqual(blocked.keys(), []);
+});
+
+test('lock() stops every later write, so a reset about to reload stays clean', () => {
+  const storage = listingStorage({ 'ff.career': '{"v":1}' });
+  const store = createStore(() => storage);
+  store.remove('career');
+  store.lock();
+  assert.equal(store.set('career', { v: 1 }), false);
+  assert.equal(storage.data.has('ff.career'), false);
+  assert.equal(store.get('career', null), null);
+});

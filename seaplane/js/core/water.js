@@ -63,12 +63,17 @@ vec2 windFrame(vec2 p){
   vec2 w=SEA_WIND_DIR;
   return vec2(dot(p,w),dot(p,vec2(-w.y,w.x)));
 }
-// 0..1, about 0.5 on average: long lanes that run with the wind, rougher and foamier than the water between them
+// 0..1, about 0.5 on average: lanes that run with the wind, rougher and foamier than the water between them.
+// They wander across the wind and come and go along it ("slow": a few hundred metres), so that from altitude
+// they read as broken streaks rather than ruled lines.
 float windLanes(vec2 q){
-  float narrow=texture2D(tNoise,vec2(q.x*0.0002,q.y*0.0052)).a;
+  vec2 slow=texture2D(tNoise,q*0.00045).rg;
+  float across=q.y+(slow.r-0.5)*160.0;
+  float contrast=mix(0.55,1.45,smoothstep(0.38,0.62,slow.g));
+  float narrow=texture2D(tNoise,vec2(q.x*0.0005,across*0.0050)).a;
   ${HQ
-    ?'float broad=texture2D(tNoise,vec2(q.x*0.00005,q.y*0.00125)).a;\n  return clamp(0.5+(narrow-0.5)*1.5+(broad-0.5)*1.2,0.0,1.0);'
-    :'return clamp(0.5+(narrow-0.5)*2.2,0.0,1.0);'}
+    ?'float broad=texture2D(tNoise,vec2(q.x*0.00016,across*0.0013)).a;\n  return clamp(0.5+((narrow-0.5)*1.5+(broad-0.5)*1.1)*contrast,0.0,1.0);'
+    :'return clamp(0.5+(narrow-0.5)*2.2*contrast,0.0,1.0);'}
 }
 // wind shelter 0..1 after sim.env.shelterRule: the steepest capped terrain height / distance ratio seen looking
 // upwind. "stretch" (about 1) moves the probes a little from pixel to pixel so their distances do not show as bands.
@@ -77,17 +82,22 @@ float windShelter(vec2 p,float stretch){
 ${SHELTER_PROBES_GLSL}
   return smoothstep(${SHELTER_RULE.ratioOpen.toFixed(5)},${SHELTER_RULE.ratioCalm.toFixed(5)},steepest);
 }
-// share of the surface under foam from breaking crests: single flecks close by, foam lanes from far away
+// share of the surface under foam from breaking crests. Close by: single flecks with ragged edges and, from a fresh
+// breeze on, thin streaks of foam blown along the lanes. Far away, where a cap is smaller than a pixel: a broken
+// speckle of foam, drawn out along the wind and thicker in the lanes.
 float whitecapCover(vec2 q,float amount,float lanes,float dist){
   vec2 carried=q-vec2(dot(SEA_RIPPLE_DRIFT,SEA_WIND_DIR)*1.6,0.0);
   float crests=texture2D(tNoise,vec2(carried.x*0.023,carried.y*0.0085)).b;
   float patches=texture2D(tNoise,carried*0.0031).r;
-  float field=crests*0.60+patches*0.30+lanes*0.14+clamp(vSw,-0.4,0.4)*0.10;
-  float edge=mix(0.70,0.585,amount);
-  float flecks=smoothstep(edge,edge+0.035,field);
-  float streaks=amount*0.26*smoothstep(0.56,0.80,lanes*0.55+patches*0.45);
+  vec2 fine=texture2D(tNoise,vec2(carried.x*0.030,carried.y*0.12)).ga;
+  float field=crests*0.60+patches*0.22+lanes*0.14+clamp(vSw,-0.4,0.4)*0.10+(fine.x-0.5)*0.22;
+  float edge=mix(0.72,0.60,amount);
+  float flecks=smoothstep(edge,edge+0.04,field);
+  float blown=smoothstep(0.45,1.0,amount)*smoothstep(0.55,0.70,lanes)*smoothstep(0.60,0.72,fine.y)*0.7;
+  float speckle=texture2D(tNoise,vec2(carried.x*0.0010,carried.y*0.0040)).b;
+  float distantFoam=amount*0.55*smoothstep(0.54,0.72,speckle*0.45+lanes*0.35+patches*0.25);
   float distant=smoothstep(250.0,900.0,dist);
-  return smoothstep(0.0,0.12,amount)*mix(flecks,streaks,distant);
+  return smoothstep(0.0,0.12,amount)*mix(max(flecks,blown),distantFoam,distant);
 }
 `;
 const waterMat=new THREE.ShaderMaterial({
@@ -211,10 +221,11 @@ void main(){
   fres*=1.0-ROUGH_WATER_DARKENING*clamp(chop-1.0,0.0,1.0);
   vec3 R=reflect(-V,N);
   vec3 refl;
-  if(uReflOn>0.5){
+  if(uReflOn>0.0){ // uReflOn 0..1: the frame budget fades the mirrored scene out (adaptive-resolution.js)
     vec4 rc=uTexMat*vec4(vWorld.x,0.0,vWorld.z,1.0);
     vec2 ruv=clamp(rc.xy/rc.w+N.xz*0.045,0.001,0.999);
     refl=texture2D(tRefl,ruv).rgb;
+    if(uReflOn<1.0)refl=mix(reflectedSky(normalize(vec3(R.x,abs(R.y)+0.02,R.z))),refl,uReflOn);
   } else {
     refl=reflectedSky(normalize(vec3(R.x,abs(R.y)+0.02,R.z)));
   }

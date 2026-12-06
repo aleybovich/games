@@ -1,0 +1,17 @@
+/* Turbo (js/core/turbo.js): a button at the top of the power read-outs, beside the throttle, held down to run, which is
+   also the indicator. Two short lines: TURBO over HOLD, dimmed, at normal time; TURBO over the rate, lit in the
+   caution colour, while held and time runs faster. When the device cannot keep up, the rate moves into the label and
+   the rate measured shows below it ("TURBO 8×" over "2.6×"). Big enough to hold with a thumb (68 x 44 px), and with
+   its margin no taller than before, so the column of read-outs keeps its height and the left HUD slot its room.
+   Holding it selects no text, opens no callout or context menu and scrolls nothing. It stays left of the stick zone
+   and clear of the throttle track, the flaps and the action button. */
+.thr .rd .btn.turbo{align-self:flex-start;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:3px;margin-bottom:1px;padding:5px 10px 4px;min-width:68px;min-height:44px;box-sizing:border-box;text-shadow:none;
+  touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;opacity:.62;transition:opacity .15s}
+.btn.turbo .lbl{font:600 calc(9px + var(--tx))/1 var(--f-num);letter-spacing:.14em;color:var(--ink-dim);white-space:nowrap;pointer-events:none}
+.btn.turbo .val{font:700 calc(17px + var(--tx))/1 var(--f-num);letter-spacing:.02em;font-variant-numeric:tabular-nums;color:var(--ink);pointer-events:none}
+.btn.turbo:not(.on) .val{font-size:calc(13px + var(--tx));letter-spacing:.1em;color:var(--ink-dim)}
+.thr .rd .btn.turbo.held,.thr .rd .btn.turbo.on{opacity:1}
+/* the caution tint over the dark glass, not over the sky: amber on a bright sky alone reads badly */
+.btn.turbo.held{background:linear-gradient(rgba(255,178,62,.22),rgba(255,178,62,.22)),var(--glass-strong)}
+.btn.turbo.on{border-color:var(--caution);background:linear-gradient(rgba(255,178,62,.16),rgba(255,178,62,.16)),var(--glass-strong);box-shadow:0 0 10px rgba(255,178,62,.35)}
+.btn.turbo.on .lbl,.btn.turbo.on .val{color:var(--caution)}

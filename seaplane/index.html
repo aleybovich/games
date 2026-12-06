@@ -24,6 +24,10 @@
 <link rel="stylesheet" href="css/missions.css">
 <link rel="stylesheet" href="css/wildlife.css">
 <link rel="stylesheet" href="css/debrief.css">
+<link rel="stylesheet" href="css/turbo.css">
+<link rel="stylesheet" href="css/flash.css">
+<link rel="stylesheet" href="css/session.css">
+<link rel="stylesheet" href="css/school.css">
 </head>
 <body>
 
@@ -63,13 +67,14 @@
   </div>
   <div class="horizon" id="hz" hidden></div>
   <div class="banner info" id="banner" role="status" title="Tap to close" hidden><button class="banner-x" id="banner-x" aria-label="Close message">&times;</button><div class="t" id="banner-t"></div><div class="s" id="banner-s" hidden></div></div>
+  <div class="flash" id="flash" aria-hidden="true" hidden><span id="flash-m"></span></div>
   <div class="warn" id="warn" hidden>STALL</div>
   <div class="toast" id="toast"></div>
-  <div class="marker" id="mk" hidden><div class="d"></div><div class="k" id="mk-k"></div></div>
+  <div class="marker" id="mk" hidden><div class="d"></div><div class="k" id="mk-k"></div><div class="s" id="mk-s" hidden></div></div>
   <div class="stickzone" id="stickzone" hidden><div class="stick" id="stick" hidden><i id="stickknob"></i></div></div>
   <div class="thr">
     <div class="track" id="thr" role="slider" aria-label="Throttle" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0"><div class="fill" id="thrfill"></div><div class="ghost" id="thrghost" hidden></div><div class="knob" id="thrknob"></div></div>
-    <div class="rd"><span class="lbl">PWR</span><span class="v" id="h-thr">0%</span><span class="lbl" style="margin-top:6px">RPM</span><span class="v" id="h-rpm" style="font-size:calc(18px + var(--tx));color:var(--ink)">700</span>
+    <div class="rd"><button class="btn turbo" id="b-turbo" aria-pressed="false" aria-label="Turbo: hold to let time pass faster" title="Turbo: hold to let time pass faster (hold T)" hidden><span class="lbl" id="h-turbo-l">TURBO</span><span class="val" id="h-turbo">HOLD</span></button><span class="lbl">PWR</span><span class="v" id="h-thr">0%</span><span class="lbl" style="margin-top:6px">RPM</span><span class="v" id="h-rpm" style="font-size:calc(18px + var(--tx));color:var(--ink)">700</span>
       <div class="trim" id="trim"><span class="lbl">TRIM <i id="trim-mode"></i></span>
         <div class="trim-ind"><div class="trim-bar" aria-hidden="true"><i id="trim-mark"></i></div><span class="trim-v" id="h-trim">T/O</span></div>
         <div class="trim-btns"><button class="btn" id="b-trim-up" aria-label="Trim nose up" title="Trim nose up ( ] )">▲</button><button class="btn" id="b-trim-dn" aria-label="Trim nose down" title="Trim nose down ( [ )">▼</button></div></div></div>
@@ -91,7 +96,7 @@
     <div class="tabs" id="menu-tabs" role="tablist"></div>
     <div class="tabpanes" id="menu-panes">
       <div class="tabpane" id="pane-missions" data-tab="missions" data-title="Missions"><div class="missions" id="missions"></div></div>
-      <div class="tabpane" id="pane-settings" data-tab="settings" data-title="Settings"><div class="settings" id="settings"></div></div>
+      <div class="tabpane" id="pane-settings" data-tab="settings" data-title="Settings"><div class="settings" id="settings"></div><div class="saved-data" id="saved-data"></div></div>
       <div class="tabpane" id="pane-help" data-tab="help" data-title="Help"><div class="help" id="help"></div></div>
     </div>
     <div class="row"><button class="go" id="b-go">Start engine</button><button class="btn" id="b-resume" hidden>Resume</button><button class="btn" id="b-rewind" hidden>Rewind 30 s</button></div>
@@ -146,6 +151,7 @@
 <script src="js/core/terrain-material.js"></script>
 <script src="js/core/scenery.js"></script>
 <script src="js/core/cabin-sites.js"></script>
+<script src="js/core/dock-model.js"></script>
 <script src="js/core/cabin-view.js"></script>
 <script src="js/core/chunks.js"></script>
 <script src="js/core/chunk-arrivals.js"></script>
@@ -153,14 +159,16 @@
 <script src="js/core/particles.js"></script>
 <script src="js/core/warmup.js"></script>
 <script src="js/core/aircraft-model.js"></script>
+<script src="js/core/aircraft-look.js"></script>
 <script src="js/core/trim-model.js"></script>
 <script src="js/core/physics.js"></script>
 <script src="js/core/input.js"></script>
 <script src="js/core/audio.js"></script>
 <script src="js/core/task-helpers.js"></script>
+<script src="js/core/ring-model.js"></script>
 <script src="js/core/tasks.js"></script>
+<script src="js/core/dock-view.js"></script>
 <script src="js/core/tasks/free.js"></script>
-<script src="js/core/tasks/landing-school.js"></script>
 <script src="js/core/tasks/first-solo.js"></script>
 <script src="js/core/tasks/ridge-run.js"></script>
 <script src="js/core/tasks/supply-run.js"></script>
@@ -169,8 +177,12 @@
 <script src="js/core/task-runtime.js"></script>
 <script src="js/core/menu.js"></script>
 <script src="js/core/trim.js"></script>
+<script src="js/core/turbo-model.js"></script>
+<script src="js/core/turbo.js"></script>
 <script src="js/core/render-pose.js"></script>
 <script src="js/core/camera.js"></script>
+<script src="js/core/sightline-model.js"></script>
+<script src="js/core/target-sight.js"></script>
 <script src="js/core/hud.js"></script>
 <script src="js/core/map-view-model.js"></script>
 <script src="js/core/map-gesture-model.js"></script>
@@ -178,6 +190,9 @@
 <script src="js/core/nav-map-input.js"></script>
 <script src="js/core/rewind-history.js"></script>
 <script src="js/core/rewind.js"></script>
+<script src="js/core/session-model.js"></script>
+<script src="js/core/session.js"></script>
+<script src="js/core/frame-budget-model.js"></script>
 <script src="js/core/adaptive-resolution.js"></script>
 <script src="js/core/perf-overlay.js"></script>
 <script src="js/core/main.js"></script>

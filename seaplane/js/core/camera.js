@@ -12,7 +12,8 @@ function updateCamera(dt){
   plane.pilot.visible=camMode!==1;
   if(camMode===1){
     root.updateMatrixWorld();
-    camera.position.copy(root.localToWorld(_tmp.set(-0.28,0.93,-1.02).add(MO)));
+    // the pilot's eye in the model as it is scaled now (sim.aircraft.setLook); times 1 and plus MO for the original aircraft
+    camera.position.copy(root.localToWorld(_tmp.set(-0.28,0.93,-1.02).multiply(plane.model.scale).add(plane.model.position)));
     camera.quaternion.copy(root.quaternion).multiply(_dq.setFromAxisAngle(_ax.set(1,0,0),-4*D2R));camera.up.set(0,1,0).applyQuaternion(root.quaternion);camInit=false;return;}
   const fwd=_f.set(0,0,-1).applyQuaternion(pose.q);const fh=_v.set(fwd.x,0,fwd.z);if(fh.lengthSq()<1e-4)fh.set(0,0,-1);fh.normalize();
   const dist=camMode===2?34:15.5,height=camMode===2?9:4.2;

@@ -1,6 +1,7 @@
-// The Work tab's hangar: the aircraft flown in a line, then the upgrades and the aircraft types, each a
-// row with its name, what it does, its price and a Buy or Fly button. DOM only; what to show comes
-// from menu-model.js hangarModel().
+// The Work tab's hangar: the aircraft flown in a line, then the aircraft types and the upgrades, each a
+// row with its name, what it does, its price and a Buy or Fly button, and the paints as a row of chips.
+// The aircraft come first: the next one is what the pilot saves for. DOM only; what to show comes from
+// menu-model.js hangarModel().
 import { button, el } from './board-view.js';
 
 const STATE_TEXT = { fitted: 'Fitted', flying: 'Flying' };
@@ -19,16 +20,38 @@ function row(item, actions) {
   return node;
 }
 
+/** A paint: a chip with its two colours, its name and its price; pressed, it is bought or put on. */
+function paintChip(item, actions) {
+  const act = actions[item.state];
+  const node = button('wk-paint wk-paint-' + item.state, null, () => act && act(item.id));
+  node.dataset.item = item.id;
+  node.disabled = !act;
+  const swatch = el('span', 'wk-swatch');
+  // the body colour with a band of the accent, as on the fuselage
+  swatch.style.background = 'linear-gradient(' + item.swatch[0] + ' 55%,' + item.swatch[1] + ' 55%)';
+  node.append(swatch, el('b', null, item.name), el('em', 'wk-paint-price', item.price));
+  return node;
+}
+
+function paintList(title, chips, actions) {
+  const box = el('div', 'wk-paints');
+  box.append(el('div', 'wk-label wk-list-title', title));
+  const row = el('div', 'wk-paint-row');
+  for (const item of chips) row.append(paintChip(item, actions));
+  box.append(row);
+  return box;
+}
+
 function list(title, rows, actions) {
-  const box = el('div', 'wk-cards');
+  const box = el('div', 'wk-cards wk-hangar-list');
   box.append(el('div', 'wk-label wk-list-title', title));
   for (const item of rows) box.append(row(item, actions));
   return box;
 }
 
-/** Fills `pane` (under the heading). model: menu-model.js hangarModel(); actions: { buy(id), fly(id) }. */
+/** Fills `pane` (under the heading). model: menu-model.js hangarModel(); actions: { buy(id), fly(id), use(id): put on a paint }. */
 export function renderHangar(pane, model, actions) {
   pane.append(el('p', 'wk-note wk-aircraft', model.aircraft));
   if (model.note) pane.append(el('p', 'wk-note wk-hangar-note', model.note));
-  pane.append(list('Upgrades', model.upgrades, actions), list('Aircraft', model.planes, actions));
+  pane.append(list('Aircraft', model.planes, actions), list('Upgrades', model.upgrades, actions), paintList('Paint', model.paints, actions));
 }

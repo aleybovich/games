@@ -59,7 +59,9 @@ test('with the wind off (the default) the windsock is not shown', async () => {
   await game.startTask('free', { seed: 1 });
   await game.advance(2);
   const seen = await game.evaluate(readSocks);
-  assert.equal(seen.socks.length, 1, 'the one beside the start');
+  // the docks of the cabins nearby carry windsocks too (on posts, put up by the work mode): they are hidden as well
+  assert.equal(seen.socks.filter(sock => sock.floating).length, 1, 'the one beside the start');
+  assert.ok(seen.socks.every(sock => sock.shown === false));
   assert.equal(seen.socks[0].shown, false);
   const drawn = await game.evaluate(name => {
     let visible = 0;
@@ -152,9 +154,9 @@ test('a floating windsock rides the swell; one on a post stands where it was put
   assert.equal(seen.ashoreTilt, 0);
   assert.equal(seen.ashoreListed.floating, false);
   assert.equal(seen.ashoreListed.y, 42);
-  assert.equal(seen.count, 3);
+  assert.equal(seen.count, seen.countAfter + 1, 'listed while it stands');
   assert.equal(seen.inScene, true);
-  assert.equal(seen.countAfter, 2, 'remove() takes it off the list');
+  assert.ok(seen.countAfter >= 2, 'remove() takes it off the list: the one at the start and the test\'s own stay');
   assert.equal(seen.inSceneAfter, false, 'and out of the scene');
 });
 

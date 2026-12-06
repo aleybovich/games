@@ -23,8 +23,11 @@
       }
     }
 
+    let locked = false; // after lock(): nothing is written any more (a reset about to reload the page)
+
     /** Returns true when the value was saved. */
     function set(key, value) {
+      if (locked) return false;
       try {
         getStorage().setItem(keyPrefix + key, JSON.stringify(value));
         return true;
@@ -41,7 +44,28 @@
       }
     }
 
-    return { get: get, set: set, remove: remove };
+    /** The keys saved under the prefix, without it (e.g. 'set.wind', 'career'). [] when storage is blocked. */
+    function keys() {
+      const found = [];
+      try {
+        const storage = getStorage();
+        for (let i = 0; i < storage.length; i++) {
+          const full = storage.key(i);
+          if (full != null && full.indexOf(keyPrefix) === 0) found.push(full.slice(keyPrefix.length));
+        }
+      } catch (err) {
+        return [];
+      }
+      return found;
+    }
+
+    /** From now on set() saves nothing (until the page is loaded again): for a reset that reloads the game, so that
+        nothing saved on the way out (a pause, a page hide) brings back what was cleared. */
+    function lock() {
+      locked = true;
+    }
+
+    return { get: get, set: set, remove: remove, keys: keys, lock: lock };
   }
 
   window.SeaplaneApi = window.SeaplaneApi || {};

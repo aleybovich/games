@@ -30,6 +30,18 @@
     bannerText: byId('banner-s'),
     actionButton: byId('b-act'),
     actionLabel: byId('b-act-l'),
+    flash: byId('flash'),
+    flashMark: byId('flash-m'),
+    // what needs the pilot's attention is announced (Turbo drops back to 1x on these) and a flash sounds
+    onBanner: function (title, kind) {
+      sim.emit('ui:banner', { title: title, kind: kind });
+    },
+    onActionShown: function (label) {
+      sim.emit('ui:action', { label: label });
+    },
+    onFlash: function (kind, options) {
+      sim.emit('ui:flash', { kind: kind, sound: options.sound });
+    },
   });
 
   // a section that is showing is redrawn whenever the menu comes up, so it is never stale
@@ -82,6 +94,7 @@
     hudSlots: hud.slots,
     toast: hud.toast,
     banner: hud.banner,
+    flash: hud.flash,
     action: hud.action,
     pressAction: hud.pressAction,
     resultNote: resultNotes.set,

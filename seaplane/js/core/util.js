@@ -30,7 +30,8 @@ const smooth=(e0,e1,x)=>{const t=clamp((x-e0)/(e1-e0),0,1);return t*t*(3-2*t);};
 function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
 const isTouch = (matchMedia('(pointer: coarse)').matches) || ('ontouchstart' in window);
 function lsGet(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v);}catch(e){return d;}}
-function lsSet(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}
+// keys of the game ("ff.") go through sim.store, so a reset that locks it (session.js) stops these writes too
+function lsSet(k,v){if(k.indexOf('ff.')===0){SIM.store.set(k.slice(3),v);return;}try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}
 
 const settings = {
   quality: lsGet('ff.q', isTouch?'low':'high'),

@@ -35,6 +35,7 @@ function fallbackPlan(home) {
 export function createRescueTask(sim) {
   let run = null;
   const windOut = { x: 0, y: 0, z: 0 };
+  const partyAir = { x: 0, y: 0, z: 0 };
 
   function onLanding(landing) {
     if (!run || landing.crashed) return;
@@ -74,8 +75,26 @@ export function createRescueTask(sim) {
 
   function moveParty(ctx) {
     if (run.target.kind === 'boat') boatPosition(run.target, run.drift, ctx.time, run.position);
-    const wind = sim.env.wind(run.position.x, run.target.y, run.position.z, ctx.plane.time, windOut);
+    const wind = windAtParty();
     run.party.update(ctx.time, run.position, wind.x, wind.z);
+  }
+
+  /**
+   * The air at the party, for its smoke and flare. Through the wind service's sampleAt: sim.env.wind is the
+   * sampler for the aircraft alone, and calling it at another place resets its terrain tracker every frame.
+   */
+  function windAtParty() {
+    const wind = sim.service('wind');
+    if (!wind || !wind.sampleAt) {
+      windOut.x = 0;
+      windOut.y = 0;
+      windOut.z = 0;
+      return windOut;
+    }
+    partyAir.x = run.position.x;
+    partyAir.y = run.target.y;
+    partyAir.z = run.position.z;
+    return wind.sampleAt(partyAir, windOut);
   }
 
   function lookOut(ctx) {
@@ -104,7 +123,8 @@ export function createRescueTask(sim) {
 
   function showObjective(ctx) {
     const plane = ctx.plane;
-    if (!plane.onWater) run.tookOff = true;
+    // a take-off the core announced, not a float clear of the water for a moment: a task can start in a swell's trough
+    if (plane.flying) run.tookOff = true;
     if (!run.spotted && !run.tookOff) {
       run.objective.show(TITLE + ' · the tip', describeTip(run.tip) + ' Take off and search.', null);
       return;

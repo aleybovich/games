@@ -1,12 +1,42 @@
 'use strict';
 /* js/core/main.js: Main loop and boot. */
 /* ------------------------------ main loop ----------------------------- */
-function resize(){const w=innerWidth,h=innerHeight,pr=renderPixelRatio;renderer.setPixelRatio(pr);renderer.setSize(w,h,false);camera.aspect=w/h;camera.fov=w<h?72:60;camera.updateProjectionMatrix();
+/* The canvas covers the visible viewport. Its size is set here, in CSS pixels, from what the browser says is
+   visible (innerWidth/innerHeight, or the visual viewport when it is larger), not left to CSS: on iPhones
+   `height:100%` of a fixed element is the height with the browser's bars shown, so with the bars hidden the
+   canvas stopped short and left a dark band at the bottom. The drawing buffer, the post-processing targets,
+   FXAA's texel size and the reflection are all derived from the canvas's actual (whole-pixel) buffer size, so they
+   always match, whatever the pixel ratio. Orientation changes and the bars showing or hiding do not always send
+   a resize event at the right moment, so the frame loop also checks the size every VIEW.checkEveryFrames. */
+const VIEW={w:0,h:0,innerW:0,innerH:0,checkEveryFrames:30,frames:0};
+function measureViewport(){
+  VIEW.innerW=innerWidth;VIEW.innerH=innerHeight;
+  let w=innerWidth,h=innerHeight;
+  const vv=window.visualViewport;
+  if(vv&&Math.abs(vv.scale-1)<0.01){w=Math.max(w,Math.round(vv.width));h=Math.max(h,Math.round(vv.height));}
+  VIEW.w=Math.max(1,w);VIEW.h=Math.max(1,h);
+}
+function resize(){
+  measureViewport();
+  const w=VIEW.w,h=VIEW.h,pr=renderPixelRatio;
+  renderer.setPixelRatio(pr);renderer.setSize(w,h,true);
+  const bw=renderer.domElement.width,bh=renderer.domElement.height; // whole device pixels
+  camera.aspect=w/h;camera.fov=w<h?72:60;camera.updateProjectionMatrix();
   if(csm)csm.updateFrustums();
-  if(composer){composer.setPixelRatio(pr);composer.setSize(w,h);fxaa.material.uniforms.resolution.value.set(1/(w*pr),1/(h*pr));}
-  if(reflRT)reflRT.setSize(Math.round(w*pr*0.5),Math.round(h*pr*0.5));
-  const sc=renderer.domElement.height/(2*Math.tan(camera.fov*D2R/2));[spray,foam,smoke,embers].forEach(p=>p.mat.uniforms.uScale.value=sc);}
-addEventListener('resize',resize);addEventListener('resize',()=>placeNav());
+  if(composer){composer.setSize(bw,bh);fxaa.material.uniforms.resolution.value.set(1/bw,1/bh);} // composer's own ratio is 1
+  if(reflRT)reflRT.setSize(Math.round(bw*0.5),Math.round(bh*0.5));
+  const sc=bh/(2*Math.tan(camera.fov*D2R/2));[spray,foam,smoke,embers].forEach(p=>p.mat.uniforms.uScale.value=sc);}
+function onViewportChange(){resize();placeNav();}
+// Called every frame: a cheap look at the window size now and then, for the changes no event reported.
+function checkViewport(){
+  if(++VIEW.frames<VIEW.checkEveryFrames)return;
+  VIEW.frames=0;
+  if(innerWidth!==VIEW.innerW||innerHeight!==VIEW.innerH)onViewportChange();
+}
+addEventListener('resize',onViewportChange);
+if(window.visualViewport)visualViewport.addEventListener('resize',onViewportChange);
+// iOS reports the new size a little after the orientation change itself
+addEventListener('orientationchange',()=>{onViewportChange();setTimeout(onViewportChange,150);setTimeout(onViewportChange,600);});
 let last=performance.now(),acc=0;const FIXED=1/120;
 const MAX_STEPS_PER_FRAME=16;   // a slow frame runs at most this many physics steps, then drops the backlog
 const CRASH_RESULT_DELAY_S=1.8; // flying time between the crash and the result screen
@@ -70,10 +100,23 @@ function flyFrameFixed(steps){
   SIM.emit('frame',dt);
 }
 
-// Advances the simulation by one real frame, whatever the mode.
+// Advances the simulation by one real frame, whatever the mode. With Turbo (turbo.js) a flying real frame runs
+// several simulation frames in a row, each exactly an ordinary one of dt, as long as the CPU budget allows; the
+// auto-off rules, checked on each one's `frame` event, can stop it after any of them. Holding TURBO raises the rate
+// with real time, once per real frame.
 function updateSim(dt){
   // after a rewind the flight waits a moment, counting down: nothing moves and features get frame(0)
   if(mode==='fly'&&holdAfterRewind(dt)){SIM.emit('frame',0);return;}
+  if(mode!=='fly'){simFrame(dt);return;}
+  turboHoldTick(dt);
+  const t0=performance.now();
+  let n=0;
+  do{simFrame(dt);n++;}while(mode==='fly'&&turboFramesWanted(n,performance.now()-t0,dt));
+  turboFramesRan(n,dt);
+}
+
+// One simulation frame of dt, whatever the mode.
+function simFrame(dt){
   if(mode==='fly'){
     flyFrame(dt);
   } else {
@@ -92,6 +135,7 @@ function frame(now){
   const deltaMs=now-last;
   let dt=Math.min(0.1,deltaMs/1000);last=now;
   if(loopControl.realtime&&loopControl.rendering){adaptResolution(deltaMs);notePerfFrame(deltaMs);}
+  checkViewport();
   if(loopControl.realtime)updateSim(dt);
   if(loopControl.rendering)renderFrame(dt);
 }
@@ -127,7 +171,27 @@ function updateBlobShadow(){
   blob.position.set(bx,waveHeight(bx,bz,RENDER_POSE.time)+0.22,bz);
   blob.rotation.y=-st.heading*D2R;
   blob.material.opacity=BLOB_SHADOW.opacity*(1-smooth(4,BLOB_SHADOW.maxHeightM,agl))*ENV_STATE.directShare;
-  blob.scale.setScalar(1+agl*0.006);
+  const grow=1+agl*0.006,look=plane.model.scale; // the shadow is as wide and long as the aircraft drawn (4.5)
+  blob.scale.set(grow*look.x,grow,grow*look.z);
+}
+
+// Fire smoke (task fires) drifts with the wind: with a wind sampler in sim.env.wind it is carried by the air at the
+// aircraft, as the clouds are (sky.js; sim.env.wind itself is sampled at the aircraft only). With the core's still air
+// (Wind Off) it keeps the slow drift toward the east-south-east it always had, exactly.
+const SMOKE_DRIFT={stillAirMs:[3,2],spreadMs:1}; // still-air drift (x, z) at the mean of its spread; spread of the puffs around it
+function windOnSmoke(){return SIM.env.wind!==SeaplaneApi.calmWind;}
+function driftSmokeWithWind(){
+  const windy=windOnSmoke();
+  smoke.airX=windy?st.wind.x:0;
+  smoke.airZ=windy?st.wind.z:0;
+}
+function emitFireSmoke(x,y,z){
+  const vx=SMOKE_DRIFT.stillAirMs[0]+(Math.random()-0.5)*2*SMOKE_DRIFT.spreadMs;
+  const vy=5+Math.random()*4;
+  const vz=SMOKE_DRIFT.stillAirMs[1]+(Math.random()-0.5)*2*SMOKE_DRIFT.spreadMs;
+  const windy=windOnSmoke();
+  const dx=windy?st.wind.x-SMOKE_DRIFT.stillAirMs[0]:0,dz=windy?st.wind.z-SMOKE_DRIFT.stillAirMs[1]:0;
+  smoke.emit(x,y,z,vx+dx,vy,vz+dz,14,90,13+Math.random()*6,0.18,0.17,0.16,0.55,0,0.05);
 }
 
 // Moves the visuals to the simulation state (as interpolated for this frame: RENDER_POSE) and draws the scene.
@@ -149,8 +213,9 @@ function renderFrame(dt){
   followWithWater(pose.pos);
   applyEnv(dt);U.uTime.value+=dt;driftClouds(dt);
   for(const b of bobbers){const h=waveHeight(b.position.x,b.position.z,pose.time);b.position.y=h-0.1;b.rotation.x=Math.sin(pose.time*1.3+b.position.x)*0.08;b.rotation.z=Math.cos(pose.time*1.1+b.position.z)*0.08;}
+  driftSmokeWithWind();
   for(const f of fires){if(f.strength>0.01&&Math.random()<f.strength*1.4){const r=()=>(Math.random()-0.5)*30;
-      smoke.emit(f.x+r(),f.y+6,f.z+r(),2+Math.random()*2,5+Math.random()*4,1+Math.random()*2,14,90,13+Math.random()*6,0.18,0.17,0.16,0.55,0,0.05);
+      emitFireSmoke(f.x+r(),f.y+6,f.z+r());
       if(Math.random()<0.6)embers.emit(f.x+r()*0.6,f.y+2,f.z+r()*0.6,(Math.random()-0.5)*3,6+Math.random()*8,(Math.random()-0.5)*3,1.2,0.4,1.5+Math.random(),1.0,0.45,0.1,0.9,-1,0.2);}
     f.glow.material.opacity=f.strength*(0.75+Math.random()*0.25);}
   spray.update(dt);foam.update(dt);smoke.update(dt);embers.update(dt);
@@ -164,7 +229,8 @@ function renderFrame(dt){
   placeSunLight(pose.pos);
   if(mode==='fly')updateHUD(dt);
   sfx.update();
-  if(POST)renderReflection();
+  applyFrameBudget(dt);
+  if(POST&&reflectionShown())renderReflection();
   renderer.shadowMap.needsUpdate=true;
   if(composer)composer.render(dt);else renderer.render(scene,camera);
   SIM.emit('render',dt);

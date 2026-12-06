@@ -1,0 +1,17 @@
+/* sim.ui.flash: a quick translucent tick or cross above the centre of the view (js/api/hud.js). It scales in,
+   holds a moment and fades out in 0.8 s, and lets every touch through. */
+.flash{z-index:4;position:absolute;left:50%;top:max(34%,150px);width:clamp(64px,13vh,104px);height:clamp(64px,13vh,104px);margin:calc(clamp(64px,13vh,104px) / -2) 0 0 calc(clamp(64px,13vh,104px) / -2);
+  display:grid;place-items:center;border-radius:50%;pointer-events:none;opacity:0;border:3px solid currentColor;background:rgba(8,14,18,.4);
+  font:700 clamp(40px,8vh,66px)/1 var(--f-text);text-shadow:0 0 10px rgba(0,0,0,.45)}
+.flash.ok{color:rgba(99,224,138,.95);box-shadow:0 0 22px rgba(99,224,138,.35)}
+.flash.miss{color:rgba(255,75,75,.95);box-shadow:0 0 22px rgba(255,75,75,.3)}
+.flash.on{animation:flash-pop .8s ease-out forwards}
+@keyframes flash-pop{
+  0%{opacity:0;transform:scale(.55)}
+  18%{opacity:.85;transform:scale(1.08)}
+  30%{opacity:.85;transform:scale(1)}
+  65%{opacity:.7;transform:scale(1)}
+  100%{opacity:0;transform:scale(1.04)}
+}
+@media (prefers-reduced-motion:reduce){.flash.on{animation:flash-fade .8s linear forwards}}
+@keyframes flash-fade{0%,60%{opacity:.8}100%{opacity:0}}

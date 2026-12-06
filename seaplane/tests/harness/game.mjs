@@ -23,6 +23,7 @@ const { chromium } = require('playwright');
 export const SIZES = {
   desktop: { width: 1100, height: 620 },
   phone: { width: 844, height: 390 },
+  hd: { width: 1280, height: 720 },
 };
 
 const BOOT_TIMEOUT_MS = 180000;
@@ -33,10 +34,11 @@ const TOUCH_STORAGE = { 'ff.ctl': '"stick"' };
 /**
  * Launches a browser, opens the game and (by default) waits until the menu is up.
  * Options:
- *   size       'desktop' | 'phone' | { width, height }   (default 'desktop')
+ *   size       'desktop' | 'phone' | 'hd' | { width, height }   (default 'desktop'; hd is 1280x720)
  *   storage    extra localStorage entries, raw strings, set before the game loads
  *              (only when the key is not there yet, so reloads keep what the game saved)
  *   touch      emulate a touch device (default false)
+ *   scale      device pixels per CSS pixel (deviceScaleFactor, default 1); 3 is a modern phone
  *   boot       wait for the menu and freeze the sim (default true)
  *   serviceWorkers  'block' (default) or 'allow'
  */
@@ -63,6 +65,7 @@ export class Game {
     this.context = await this.browser.newContext({
       viewport,
       hasTouch: !!this.options.touch,
+      deviceScaleFactor: this.options.scale || 1,
       serviceWorkers: this.options.serviceWorkers || 'block',
     });
     await installRoutes(this.context, this.net);

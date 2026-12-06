@@ -21,7 +21,15 @@ function totalBox(label, value) {
   return box;
 }
 
-function renderTotals(summary) {
+/** A total another feature added (flightlog.addTotal): the same box, marked with its id. */
+function extraBox(total) {
+  const box = totalBox(total.label, total.value);
+  box.classList.add('lb-extra');
+  box.dataset.total = total.id;
+  return box;
+}
+
+function renderTotals(summary, extra) {
   const row = element('div', 'stats lb-totals');
   row.append(
     totalBox('Aloft', formatDuration(summary.flightSeconds)),
@@ -32,6 +40,7 @@ function renderTotals(summary) {
     totalBox('Crashes', String(summary.crashes)),
     totalBox('Missions', String(summary.missionsCompleted)),
   );
+  for (const total of extra) row.append(extraBox(total));
   return row;
 }
 
@@ -73,11 +82,12 @@ function renderEntries(entries) {
 
 /**
  * Fills the (emptied) menu pane. summary: summarizeTotals(); entries: newest first, each
- * { type, title, detail, time, data }; hiddenCount: older entries that are kept but not listed.
+ * { type, title, detail, time, data }; hiddenCount: older entries that are kept but not listed;
+ * extra: other features' totals [{ id, label, value }] (may be left out).
  */
-export function renderLogbook(container, summary, entries, hiddenCount) {
+export function renderLogbook(container, summary, entries, hiddenCount, extra) {
   container.classList.add('logbook');
-  container.append(renderTotals(summary));
+  container.append(renderTotals(summary, extra || []));
   if (!entries.length) {
     container.append(element('p', 'help', EMPTY_TEXT));
     return;

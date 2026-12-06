@@ -229,13 +229,22 @@ export function install(sim) {
 
   /**
    * Fits another airframe (an upgrade, a bigger type): { emptyMassKg, fuelCapacityKg, maxTakeoffMassKg,
-   * maxCargoKg, powerScale, liftScale, dragScale }; what is left out is the default. Until the next task
-   * start, like the crew. Returns the fit now.
+   * maxCargoKg, powerScale, liftScale, dragScale, look }; what is left out is the default. Until the next task
+   * start, like the crew. look: how it is drawn (sim.aircraft.setLook), not part of the fit returned. Returns the fit now.
    */
   function fit(spec) {
     const now = systems.fit(spec);
+    showLook(spec ? spec.look : null);
     refreshHud();
     return now;
+  }
+
+  /**
+   * The look that goes with a fit (another type's proportions, a paint): drawn by the core
+   * (sim.aircraft.setLook, ARCHITECTURE 4.5); null is the standard aircraft. Looks only.
+   */
+  function showLook(look) {
+    if (typeof sim.aircraft.setLook === 'function') sim.aircraft.setLook(look || null);
   }
 
   /* ---- the pilot's own unload action ---- */
@@ -331,6 +340,7 @@ export function install(sim) {
   function onReset(info) {
     if (!info.airborne) {
       systems.restoreDefaults();
+      showLook(null);
       withdrawUnloadOffer();
       announceEngineChange(true);
     }

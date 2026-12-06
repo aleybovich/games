@@ -138,3 +138,20 @@ test('addLayer() returns a function that removes the layer', () => {
   layers.drawLayers(g, {});
   assert.deepEqual(g.calls, []);
 });
+
+
+test('the default look is the original aircraft: scale 1, no paint', () => {
+  assert.deepEqual(api.aircraftLook(null), { span: 1, length: 1, paint: null });
+  assert.deepEqual(api.aircraftLook({}), { span: 1, length: 1, paint: null });
+  assert.deepEqual(api.aircraftLook('otter'), { span: 1, length: 1, paint: null });
+});
+
+test('a look keeps sane proportions and whole colours; anything else reads as the original', () => {
+  assert.deepEqual(api.aircraftLook({ span: 1.16, length: 1.3 }), { span: 1.16, length: 1.3, paint: null });
+  assert.deepEqual(api.aircraftLook({ span: 0, length: NaN }), { span: 1, length: 1, paint: null });
+  assert.deepEqual(api.aircraftLook({ span: 9, length: -2 }), { span: 1, length: 1, paint: null });
+  const look = api.aircraftLook({ paint: { body: 0xe2b02a, accent: 0x1b1c1f, trim: '#fff', nose: 0x1000000, wheels: 0x00ff00 } });
+  assert.deepEqual(look.paint, { body: 0xe2b02a, accent: 0x1b1c1f }, 'bad and unknown parts are left out');
+  assert.equal(api.aircraftLook({ paint: { body: 1.5 } }).paint, null);
+  assert.equal(api.aircraftLook({ paint: {} }).paint, null);
+});

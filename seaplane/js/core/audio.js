@@ -27,4 +27,22 @@ const sfx=(()=>{let ac=null,master,eng,eng2,engF,engG,wind,windF,windG,wat,watG,
     g.gain.setValueAtTime(0.5*s,ac.currentTime);g.gain.exponentialRampToValueAtTime(0.001,ac.currentTime+1.2);src.connect(f);f.connect(g);g.connect(master);src.start();src.stop(ac.currentTime+1.3);}
   function setOn(on){if(master)master.gain.setTargetAtTime(on?0.7:0,ac.currentTime,0.05);}
   function resume(){if(ac&&ac.state==='suspended')ac.resume();}
-  return {init,update,splash,setOn,resume};})();
+  // One short tone: an oscillator through a gain that rises in a few ms and dies away (and an optional lowpass).
+  function tone(type,hz,startS,lengthS,peak,lowpassHz){
+    const t0=ac.currentTime+startS;
+    const osc=ac.createOscillator();osc.type=type;osc.frequency.value=hz;
+    const g=ac.createGain();g.gain.setValueAtTime(0.0001,t0);g.gain.exponentialRampToValueAtTime(peak,t0+0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001,t0+lengthS);
+    let out=osc;
+    if(lowpassHz){const f=ac.createBiquadFilter();f.type='lowpass';f.frequency.value=lowpassHz;osc.connect(f);out=f;}
+    out.connect(g);g.connect(master);osc.start(t0);osc.stop(t0+lengthS+0.05);
+  }
+  // A cue for sim.ui.flash: 'ok' a bright two-note chime (a rising fifth), 'miss' a short low buzz.
+  // Played through the master gain, so it follows the Sound setting; nothing at all while Sound is Off.
+  function cue(kind){
+    if(!ac||!settings.sound)return;
+    if(kind==='miss'){tone('sawtooth',98,0,0.3,0.14,520);tone('square',104,0,0.3,0.06,520);return;}
+    tone('sine',880,0,0.32,0.16);tone('sine',1320,0.09,0.42,0.13);tone('sine',2640,0.09,0.2,0.025);
+  }
+  return {init,update,splash,setOn,resume,cue};})();
+SIM.on('ui:flash',e=>{if(e&&e.sound!==false)sfx.cue(e.kind);});

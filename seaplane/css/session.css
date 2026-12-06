@@ -1,0 +1,8 @@
+/* Saved data (js/core/session.js): the reset row at the foot of the Settings tab, and its question. */
+.saved-data{border-top:1px solid var(--line);padding-top:10px}
+.sd-row .btn{touch-action:manipulation}
+.sd-ask{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.sd-ask .btn{touch-action:manipulation}
+.sd-q{flex:1 1 100%;margin:0;font:500 calc(13px + var(--tx))/1.4 var(--f-text);color:var(--ink)}
+.sd-yes{border-color:var(--warn);color:var(--warn)}
+.sd-yes:active{background:rgba(255,75,75,.2)}

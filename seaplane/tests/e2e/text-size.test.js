@@ -1,7 +1,7 @@
 // The Text size setting (ARCHITECTURE 4.8): Small / Medium in Settings, saved, Medium adds 2 px to every UI font
 // size (CSS through --tx on <html>, canvas text through sim.ui.textPx and the map view's fontPx), and at Medium on a
 // phone in landscape the HUD, the work HUD and the pay slip stay clear of each other and of the controls.
-// Also the target magenta: its text is the lighter tint with a dark halo, on a plate where it floats over the scene.
+// Also the target text: the navigation yellow with a dark halo, on a plate where it floats over the scene.
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -95,7 +95,8 @@ function measureHud() {
     const box = el.closest(BOX);
     const room = box ? box.getBoundingClientRect() : { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
     if (text.left < room.left - 0.5 || text.right > room.right + 0.5 || text.top < Math.max(0, room.top) - 0.5 || text.bottom > Math.min(innerHeight, room.bottom) + 0.5) {
-      clipped.push(`"${node.textContent.trim()}" in ${box ? box.className : 'the screen'}`);
+      clipped.push(`"${node.textContent.trim()}" in ${box ? box.className : 'the screen'}`
+        + ` (text ${Math.round(text.left)}..${Math.round(text.right)}, box ${Math.round(room.left)}..${Math.round(room.right)}: ${box ? box.innerText.replace(/\n/g, ' / ') : ''})`);
     }
   }
   return { boxes, clipped, view: { width: innerWidth, height: innerHeight } };
@@ -205,7 +206,9 @@ test('the setting survives a reload and is on the page before the menu shows', a
   await game.screenshot(path.join(ARTIFACTS, 'text-size-medium-phone-settings.png'), { frames: 1 });
 
   // the menu at Medium: the tab row stays one line, the panel and its Start button stay on the screen
-  for (const size of ['phone', { width: 1280, height: 720 }]) {
+  // and a phone in portrait: the tabs and the rows may wrap there, but no choice runs off the side of the screen
+  for (const size of ['phone', { width: 1280, height: 720 }, { width: 390, height: 844 }]) {
+    const portrait = typeof size !== 'string' && size.width < size.height;
     await game.setSize(size);
     for (const tab of ['settings', 'career', 'logbook', 'help']) {
       const menu = await game.evaluate(id => {
@@ -218,11 +221,17 @@ test('the setting survives a reload and is on the page before the menu shows', a
         const wrapped = [...document.querySelectorAll('#settings .setting')]
           .filter(row => box(row.querySelector('.seg')).left < box(row.querySelector('.lab')).right)
           .map(row => row.dataset.setting);
-        return { tops, wrapped, panelTop: panel.top, panelBottom: panel.bottom, goBottom: go.hidden ? 0 : box(go).bottom, height: innerHeight };
+        const offside = [...document.querySelectorAll('.menu-panel button')]
+          .filter(b => b.getClientRects().length && (box(b).left < -0.5 || box(b).right > innerWidth + 0.5))
+          .map(b => b.textContent);
+        return { tops, wrapped, offside, panelTop: panel.top, panelBottom: panel.bottom, goBottom: go.hidden ? 0 : box(go).bottom, height: innerHeight };
       }, tab);
-      const label = `${typeof size === 'string' ? size : 'desktop'} / ${tab}`;
-      assert.equal(new Set(menu.tops).size, 1, `${label}: the tabs are one row (${menu.tops})`);
-      assert.deepEqual(menu.wrapped, [], `${label}: settings rows on one line`);
+      const label = `${typeof size === 'string' ? size : portrait ? 'portrait' : 'desktop'} / ${tab}`;
+      if (!portrait) {
+        assert.equal(new Set(menu.tops).size, 1, `${label}: the tabs are one row (${menu.tops})`);
+        assert.deepEqual(menu.wrapped, [], `${label}: settings rows on one line`);
+      }
+      assert.deepEqual(menu.offside, [], `${label}: every button is on the screen`);
       assert.ok(menu.panelTop >= 0 && menu.panelBottom <= menu.height + 0.5, `${label}: the menu is inside the screen`);
       assert.ok(menu.goBottom <= menu.height, `${label}: the Start button is on the screen`);
     }
@@ -256,7 +265,7 @@ test('at Small too: the action label stays inside its button (a pill) and the th
   const { action, flaps } = layout.boxes;
   assert.ok(action.right <= flaps.left && action.left > layout.view.width / 2, 'the pill stays beside the flaps button');
   const look = await game.evaluate(() => ({
-    power: getComputedStyle(document.querySelector('.thr .rd .lbl')).textShadow,
+    power: getComputedStyle(document.querySelector('.thr .rd > .lbl')).textShadow,
     trim: getComputedStyle(document.getElementById('h-trim')).textShadow,
   }));
   assert.match(look.power, /rgba\(0, 0, 0, 0\.9\)/);
@@ -268,14 +277,14 @@ test('at Small too: the action label stays inside its button (a pill) and the th
   });
 });
 
-test('the target magenta: light text with a dark halo, on a plate beside the heading and under the marker', async () => {
+test('the target text: yellow with a dark halo, on a plate beside the heading and under the marker', async () => {
   const look = await game.evaluate(() => {
     const style = selector => getComputedStyle(document.querySelector(selector));
     const pick = selector => ({ color: style(selector).color, shadow: style(selector).textShadow, plate: style(selector).backgroundColor });
     return { brg: pick('#h-brg'), marker: pick('#mk-k'), objective: pick('#obj-t'), action: pick('#b-act-l') };
   });
   for (const [name, item] of Object.entries(look)) {
-    assert.equal(item.color, 'rgb(255, 156, 232)', `${name}: the lighter magenta`);
+    assert.equal(item.color, 'rgb(253, 231, 76)', `${name}: the navigation yellow`);
     assert.match(item.shadow, /rgba\(0, 0, 0, 0\.9\)/, `${name}: a dark halo`);
   }
   assert.equal(look.brg.plate, 'rgba(8, 14, 18, 0.72)');
