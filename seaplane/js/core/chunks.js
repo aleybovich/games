@@ -248,6 +248,10 @@ function hmRecenter(ccx,ccz){const R=CH.radius;HM.cx=ccx;HM.cz=ccz;HM.ox=(ccx-R)
 function hmBlit(rec){if(HM.cx==null||!rec.hm)return;const R=CH.radius;const ix=rec.cx-(HM.cx-R),iz=rec.cz-(HM.cz-R);if(ix<0||iz<0||ix>2*R||iz>2*R)return;
   const n=HM.n;for(let j=0;j<64;j++){HM.data.set(rec.hm.subarray(j*64,j*64+64),(iz*64+j)*n+ix*64);}HM.dirty=true;}
 let chunkTick=0;
+/* Asks the worker for every chunk around `center` that is missing or at another level of detail than its ring wants.
+   A request still on its way for a chunk that already has the wanted detail is dropped (its answer is then ignored):
+   the aircraft has come back (or been put back) before the answer arrived, and taking it would replace a right
+   chunk with a wrong one, to be built a third time at the next call. */
 function updateChunks(center){
   const S=CH.size,R=CH.radius,ccx=Math.floor(center.x/S),ccz=Math.floor(center.z/S);
   if(HM.cx!==ccx||HM.cz!==ccz)hmRecenter(ccx,ccz);
@@ -256,10 +260,22 @@ function updateChunks(center){
     const cx=ccx+dx,cz=ccz+dz,key=chunkKey(cx,cz),ring=Math.max(Math.abs(dx),Math.abs(dz));keep.add(key);
     const lod=lodFor(ring),lk=lodKey(lod),rec=chunks.get(key),p=pending.get(key);
     if(!rec)missing++;
-    if((!rec||lodKey(rec.lod)!==lk)&&(!p||lodKey(p.lod)!==lk))req.push({cx,cz,lod,d:dx*dx+dz*dz});}
+    if(rec&&lodKey(rec.lod)===lk){if(p)pending.delete(key);}
+    else if(!p||lodKey(p.lod)!==lk)req.push({cx,cz,lod,d:dx*dx+dz*dz});}
   req.sort((a,b)=>a.d-b.d).forEach(r=>requestChunk(r.cx,r.cz,r.lod));
   for(const [k,rec] of chunks){if(!keep.has(k)){disposeChunk(rec);chunks.delete(k);}}
   for(const k of [...pending.keys()])if(!keep.has(k))pending.delete(k);
   if(!worker&&syncQueue.length){const t0=performance.now();while(syncQueue.length&&performance.now()-t0<12){const m=syncQueue.shift();const r=buildChunkData(m.cx,m.cz,m.segs,m.size,m.trees,m.rocks,m.dens);r.out.id=m.id;queueArrivedChunk(r.out);}}
   return {missing,total:(2*R+1)*(2*R+1)};
+}
+// Chunks around `center` that are missing or at another level of detail than updateChunks wants (0: the terrain is
+// as it will stay while the aircraft stays in this chunk).
+function chunksOutOfDate(center){
+  const S=CH.size,R=CH.radius,ccx=Math.floor(center.x/S),ccz=Math.floor(center.z/S);
+  let n=0;
+  for(let dz=-R;dz<=R;dz++)for(let dx=-R;dx<=R;dx++){
+    const rec=chunks.get(chunkKey(ccx+dx,ccz+dz));
+    if(!rec||lodKey(rec.lod)!==lodKey(lodFor(Math.max(Math.abs(dx),Math.abs(dz)))))n++;
+  }
+  return n;
 }

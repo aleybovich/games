@@ -2200,8 +2200,12 @@ both workers.
     grid, which re-sampled the swell).
 16. Terrain chunks do not join the scene when the worker answers: they wait in a queue
     (`js/core/chunk-arrivals.js`) that each frame works through for 3 ms, nearest and in-front first, cabin
-    models as separate jobs. Look at `chunks` only after `renderFrames()` (which waits for the queue), not
-    after a bare timeout.
+    models as separate jobs. Look at `chunks` only after `renderFrames()` (which waits for the queue, and for
+    every chunk around the aircraft to have the detail of its ring: the frame loop asks for the chunks of a new
+    place only every 8 frames, so an empty queue right after a task start or a reset is not yet the terrain),
+    not after a bare timeout. A request still on its way for a chunk that already has the wanted detail is
+    dropped (`updateChunks`): its answer used to replace the right chunk with one at a stale detail, rebuilt a
+    third time 8 frames later, which made a picture drawn after `renderFrames()` change by itself.
 17. A new kind of model shown mid-flight compiles its shaders on the frame it first appears (a visible
     hitch on a phone). Register it, or a stand-in with the same materials, with `sim.world.warmUp`.
     `renderer.info.programs.length` must not grow in flight; the `?perf` overlay shows it.

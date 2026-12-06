@@ -80,6 +80,34 @@ test('terrain streaming emits chunk:add and chunk:remove with the chunk record',
   assert.ok(seen.removed.some(rec => rec.cx === 0 && rec.cz === 0), 'the chunk at home was let go');
 });
 
+test('a chunk asked for at another detail is not taken when the aircraft is back before it arrives', async () => {
+  await game.startTask('free');
+  const result = await game.evaluate(async () => {
+    /* global st, chunks, pending, updateChunks, chunksOutOfDate, queryCabin */
+    const sim = window.SeaplaneSim;
+    await sim.debug.renderFrames(2);
+    const home = { x: st.pos.x, z: st.pos.z };
+    const before = new Map(chunks);
+    updateChunks({ x: home.x + sim.world.chunkSize, z: home.z }); // a chunk east: the rings move, details change
+    const asked = pending.size;
+    const kept = [...before].filter(([key]) => chunks.has(key)); // the west edge was let go and is rebuilt anyway
+    updateChunks(home); // back before the worker has answered
+    // the worker answers in order: once this answer is in, so are the chunks asked for above
+    await queryCabin(100000 + Math.floor(Math.random() * 100000), 7);
+    await sim.debug.renderFrames(2);
+    return {
+      asked,
+      kept: kept.length,
+      replaced: kept.filter(([key, rec]) => chunks.get(key) !== rec).map(([key]) => key),
+      outOfDate: chunksOutOfDate(st.pos),
+    };
+  });
+  assert.ok(result.asked > 0, 'the move east asked for chunks');
+  assert.ok(result.kept > 0);
+  assert.deepEqual(result.replaced, [], 'no chunk was rebuilt from the stale answers');
+  assert.equal(result.outOfDate, 0, 'every chunk at the detail of its ring');
+});
+
 test('cabinInChunk answers without loading the chunk, the same every time, on both threads and at every detail level', async () => {
   const result = await game.evaluate(async () => {
     /* global findCabin, buildChunkData, CH, worker */
