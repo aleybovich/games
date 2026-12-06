@@ -204,7 +204,7 @@ test('scenic tour: the sights lead the way, UNLOAD waits for them, and the tip f
   await game.advance(SETTLE_S);
   state = await game.evaluate(report);
   assert.equal(state.action, 'BOARD', 'not UNLOAD: the sights first');
-  assert.match(state.objective, new RegExp('^Scenic tour · ' + job.dest.name + ' \\| .*' + points[0].name + ' \\(1 of ' + points.length + '\\): fly past low'));
+  assert.match(state.objective, new RegExp('^Scenic tour · ' + job.dest.name + ' \\| .*' + points[0].name + ' \\(1\\sof\\s' + points.length + '\\): fly past low'));
 
   // on the way to the first sight
   await game.evaluate(approach, [job.origin, points[0], 1400, 180]);
