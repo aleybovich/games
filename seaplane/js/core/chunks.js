@@ -30,6 +30,27 @@ function rocksClearOfCabin(rocks,ox,oz,site){
   const ROCK_RADIUS_PER_SIZE=1.3;
   return instancesClearOfCabin(rocks,8,ox,oz,site,ROCK_RADIUS_PER_SIZE);
 }
+// The same for the home dock (js/core/home-site.js): HOME_CLEARING is a list of capsules { ax, az, bx, bz, r } in world
+// metres; the worker gets a copy. Instances of a chunk that does not come near them are all kept.
+function instancesClearOfHome(list,stride,ox,oz,size,radiusPerSize){
+  const REACH_M=30; // wider than any crown or boulder
+  const near=HOME_CLEARING.filter(c=>{
+    const r=c.r+REACH_M;
+    return Math.max(c.ax,c.bx)+r>ox&&Math.min(c.ax,c.bx)-r<ox+size&&Math.max(c.az,c.bz)+r>oz&&Math.min(c.az,c.bz)-r<oz+size;
+  });
+  if(!near.length)return list;
+  const kept=[];
+  for(let i=0;i<list.length;i+=stride){
+    const x=ox+list[i],z=oz+list[i+2],radius=list[i+3]*radiusPerSize;
+    if(near.some(c=>{
+      const abX=c.bx-c.ax,abZ=c.bz-c.az,len2=abX*abX+abZ*abZ;
+      const t=len2>0?Math.max(0,Math.min(1,((x-c.ax)*abX+(z-c.az)*abZ)/len2)):0;
+      return Math.hypot(x-c.ax-abX*t,z-c.az-abZ*t)<c.r+radius;
+    }))continue;
+    for(let k=0;k<stride;k++)kept.push(list[i+k]);
+  }
+  return kept;
+}
 
 /* ---- streamed terrain chunks (built in a worker) ---- */
 function buildChunkData(cx,cz,n,S,treeMode,rocks,dens){
@@ -75,7 +96,7 @@ function buildChunkData(cx,cz,n,S,treeMode,rocks,dens){
       const isDec=h<140&&N4(wx*0.004,wz*0.004)>0.22&&r2<0.75;
       const s=isDec?(8+r3*6):(12+r3*12)*(1-h/line*0.45);
       T.push(x,h-0.3,z,s,r4*6.283,0.72+r5*0.5,isDec?(r6<0.1?2:1):0);}
-    out.trees=new Float32Array(cabin?treesClearOfCabin(T,ox,oz,cabin):T);transfer.push(out.trees.buffer);
+    out.trees=new Float32Array(instancesClearOfHome(cabin?treesClearOfCabin(T,ox,oz,cabin):T,7,ox,oz,S,0.3));transfer.push(out.trees.buffer);
   }
   if(rocks){
     const rnd=mulberry32(((cx*83492791)^(cz*2654435761))>>>0);const R=[];
@@ -83,7 +104,7 @@ function buildChunkData(cx,cz,n,S,treeMode,rocks,dens){
       const shore=h0>-1.8&&h0<3.5,cliff=sl>0.55&&h0>3&&h0<520;if(!(shore||cliff))continue;if(shore&&rnd()<0.35)continue;
       const wx=ox+x,wz=oz+z;const h=terrainHeight(wx,wz);const s=(shore?0.5+rnd()*rnd()*3.2:1+rnd()*3.5);
       R.push(x,h-s*0.22,z,s,rnd()*6.28,rnd()*6.28,rnd()*0.5,0.75+rnd()*0.5);}
-    out.rocks=new Float32Array(cabin?rocksClearOfCabin(R,ox,oz,cabin):R);transfer.push(out.rocks.buffer);
+    out.rocks=new Float32Array(instancesClearOfHome(cabin?rocksClearOfCabin(R,ox,oz,cabin):R,8,ox,oz,S,1.3));transfer.push(out.rocks.buffer);
   }
   return {out,transfer};
 }
@@ -114,7 +135,7 @@ const WORKER_SRC=['const clamp='+clamp.toString()+';','const lerp='+lerp.toStrin
   mulberry32.toString(),makeNoise.toString(),fbm.toString(),ridged.toString(),
   'const N1=makeNoise(1337),N2=makeNoise(4242),N3=makeNoise(777),N4=makeNoise(9001);',terrainHeight.toString(),
   createCabinSiteSearch.toString(),'const cabinSites=createCabinSiteSearch(terrainHeight);',
-  findCabin.toString(),instancesClearOfCabin.toString(),treesClearOfCabin.toString(),rocksClearOfCabin.toString(),
+  findCabin.toString(),instancesClearOfCabin.toString(),'const HOME_CLEARING='+JSON.stringify(HOME_CLEARING)+';',instancesClearOfHome.toString(),treesClearOfCabin.toString(),rocksClearOfCabin.toString(),
   buildChunkData.toString(),buildMapTile.toString(),
   'onmessage=e=>{const d=e.data;if(d.cabinQuery){postMessage({cabinQuery:1,cx:d.cx,cz:d.cz,cabin:findCabin(d.cx,d.cz,d.size)});return;}if(d.map){const px=buildMapTile(d.tx,d.tz,d.T,d.R);postMessage({map:1,tx:d.tx,tz:d.tz,T:d.T,px},[px.buffer]);return;}const r=buildChunkData(d.cx,d.cz,d.segs,d.size,d.trees,d.rocks,d.dens);r.out.id=d.id;postMessage(r.out,r.transfer);};'].join('\n');
 let worker=null;const syncQueue=[];

@@ -1,11 +1,11 @@
-// The wooden docks as numbers (js/core/dock-model.js): the cabin dock, the floating dock at home, the supply-run
+// The wooden docks as numbers (js/core/dock-model.js): the cabin dock, the home dock on the shore, the supply-run
 // dock and the far level of detail, checked against the aircraft that moors at them.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadClassicScripts } from './helpers/load-classic.js';
 
 loadClassicScripts('js/core/dock-model.js');
-const { defaultDockConfig, layoutCabinDock, layoutHomeDock, layoutMissionDock, layoutFarSite, dockPartsBounds, dockWindsockSpot } = globalThis;
+const { defaultDockConfig, layoutCabinDock, layoutHomeDock, planHomeDock, turnDockLayout, layoutMissionDock, layoutFarSite, dockPartsBounds, dockWindsockSpot } = globalThis;
 
 const CFG = defaultDockConfig();
 const DECK_Y = 1.1; // the cabin record's deckY (cabin-sites.js RULE.dockDeckM)
@@ -102,25 +102,111 @@ test('the shoreward +x corner is left free for a windsock', () => {
   assert.deepEqual(onDeck, [], 'nothing stands on that part of the deck');
 });
 
-test('the floating dock at home lies beside the left float, clear of it, low enough for the wing', () => {
-  const home = layoutHomeDock(CFG);
-  const H = CFG.home;
-  const b = dockPartsBounds(home.timber);
+/* ---------- the home dock ---------- */
+// A made-up shore in home model space (origin at the berth, x to the aircraft's right, -z ahead): the waterline runs
+// along z at x = -HOME_SHORE_M, the ground rising 0.3 m per metre inland and the sea bed falling as fast seaward.
+const HOME_SHORE_M = 32;
+const homeBeach = (x, z) => (-HOME_SHORE_M - x) * 0.3;
+const HOME_PLAN = planHomeDock(CFG, homeBeach);
+const HOME = layoutHomeDock(CFG, HOME_PLAN, homeBeach);
+/** A post's or a box's footprint centre. */
+const centreXZ = p => (p.kind === 'post' ? [p.x, p.z] : [(p.x0 + p.x1) / 2, (p.z0 + p.z1) / 2]);
+
+test('the home dock\'s plan: a pier from the gangway straight to the shore, the platform where the ground meets it', () => {
+  const P = HOME_PLAN, H = CFG.home;
+  assert.ok(P, 'a shore 32 m away is in reach');
+  assert.ok(Math.abs(P.shoreX + HOME_SHORE_M) <= H.pier.scanStepM, `the waterline found at x ${P.shoreX}`);
+  assert.equal(P.lineZ, H.gangway.lineZM);
+  assert.ok(P.lineZ > 1 + CFG.deck.widthM / 2, 'the pier runs behind the wing');
+  assert.equal(P.pontoonX0, H.innerXM - H.widthM);
+  assert.ok(Math.abs(P.pontoonX0 - P.pierX1 - H.gangway.lengthM) < 1e-9, 'the gangway spans pier end to pontoon');
+  assert.equal(P.pierX0, P.platformX1, 'the pier leaves from the platform');
+  assert.ok(P.pierX1 - P.pierX0 > 10, `a pier ${(P.pierX1 - P.pierX0).toFixed(1)} m long`);
+  // the platform's inland edge: on the bank, the ground there at most groundM, higher just inland of it
+  assert.ok(homeBeach(P.platformX0, P.lineZ) <= H.platform.groundM + 1e-9);
+  assert.ok(homeBeach(P.platformX0 - 0.5, P.lineZ) > H.platform.groundM - 0.2);
+  assert.ok(P.platformX0 < P.shoreX && P.platformX1 > P.shoreX, 'the platform stands across the waterline');
+  assert.ok(Math.abs(P.platformZ1 - P.platformZ0 - H.platform.alongM) < 1e-9);
+});
+
+test('no home dock plan without a shore in reach, or with one too close for a platform and a pier', () => {
+  assert.equal(planHomeDock(CFG, () => -20), null, 'open water all round');
+  assert.equal(planHomeDock(CFG, x => (-200 - x) * 0.3), null, 'the shore 200 m away');
+  assert.equal(planHomeDock(CFG, x => (-9 - x) * 0.3), null, 'the shore right at the gangway');
+});
+
+test('the home pontoon lies beside the left float, clear of it, low enough for the wing', () => {
+  const pontoon = HOME.pontoon, H = CFG.home;
+  const b = dockPartsBounds(pontoon.timber);
   assert.ok(b.max[0] < -FLOAT_OUTER_M - 0.05, `its inner edge (with fenders and ladder) at x ${b.max[0].toFixed(2)}`);
   assert.ok(b.min[0] >= H.innerXM - H.widthM - 0.3, 'as wide as the config says');
-  const planks = home.timber.filter(p => CFG.deck.tones.includes(p.tone));
-  for (const p of planks) assert.equal(p.y1, H.deckM, 'deck top at the floating height');
-  // as the aircraft takes off along it (to -z), its left wing sweeps over everything ahead of the wing, squatting about
-  // half a metre at full power (a part it touches is a crash: js/core/dock-collision-model.js)
-  for (const p of [...home.timber, ...home.glass]) {
-    if (p.kind === 'box' && p.z0 > 1) continue;
-    if (p.kind === 'post' && p.z > 1) continue;
+  assert.ok(b.min[2] >= H.z0 - 0.3 && b.max[2] <= H.z1 + 0.3);
+  for (const p of pontoon.timber.filter(p => CFG.deck.tones.includes(p.tone))) assert.equal(p.y1, H.deckM, 'deck top at the floating height');
+  // as the aircraft takes off along it (to -z), its left wing sweeps over all of it, squatting about half a metre at
+  // full power (a part it touches is a crash: js/core/dock-collision-model.js)
+  for (const p of pontoon.timber) {
     const pb = dockPartsBounds([p]);
-    if (pb.min[0] > -WING_HALF_SPAN_M) assert.ok(pb.max[1] < WING_Y_ON_WATER - 0.6, `a part ${pb.max[1].toFixed(2)} m up under the wing`);
+    assert.ok(pb.max[1] < WING_Y_ON_WATER - 0.6, `a part ${pb.max[1].toFixed(2)} m up under the wing`);
   }
-  // the shed stands astern, behind the chase camera (15.5 m back) as a flight starts
-  const roof = dockPartsBounds(home.roof);
-  assert.ok(roof.min[2] > 15.5, 'the shed is behind the camera');
+  assert.equal(pontoon.roof.length, 0, 'no shed on it');
+  assert.equal(pontoon.lamp, null, 'no lamp on it');
+});
+
+test('the home pier and platform: planks at the cabin docks\' height, piles in the ground or the sea bed, all left of the pontoon', () => {
+  const P = HOME_PLAN, pier = HOME.pier, deckY = CFG.home.pier.deckM;
+  const b = dockPartsBounds(pier.timber);
+  assert.ok(b.max[0] <= P.pierX1 + 0.5, `nothing of it reaches past the pier end (x ${b.max[0].toFixed(2)})`);
+  assert.ok(b.min[0] >= P.platformX0 - 0.6, 'nor inland of the platform');
+  assert.ok(b.max[0] < -WING_HALF_SPAN_M - 1, 'all of it out of the wing\'s reach');
+  const planks = pier.timber.filter(p => CFG.deck.tones.includes(p.tone));
+  assert.ok(planks.length > 100, `${planks.length} planks`);
+  for (const p of planks) assert.ok(Math.abs(p.y1 - deckY) < 1e-9, 'every plank top at deck height');
+  // the pier's planks lie across it (along z): turned a quarter from the cabin layout
+  const pierPlanks = planks.filter(p => p.x0 >= P.pierX0 - 1e-9);
+  assert.ok(pierPlanks.length > 40, `${pierPlanks.length} planks on the pier`);
+  for (const p of pierPlanks) assert.ok(Math.abs(p.z1 - p.z0 - CFG.deck.widthM) < 1e-9 && p.x1 - p.x0 < 0.25, 'a plank across the pier');
+  const piles = pier.timber.filter(p => p.kind === 'post' && (p.tone === CFG.pile.tone || p.tone === CFG.pile.wetTone));
+  assert.ok(piles.length >= 16, `${piles.length} pile pieces`);
+  for (const p of piles) {
+    assert.ok(p.y0 >= CFG.pile.deepestM - 1e-9, 'no deeper than drawn');
+    assert.ok(p.y0 <= Math.max(homeBeach(p.x, p.z), CFG.pile.deepestM) + 1e-9 || p.tone === CFG.pile.tone, 'the foot in the ground or the sea bed');
+  }
+  assert.ok(piles.some(p => p.x > P.shoreX + 5), 'piles out in the water');
+});
+
+test('the home shed, drums, crates and lamp stand on the platform at the shore, the lamp at its corner', () => {
+  const P = HOME_PLAN, pier = HOME.pier, deckY = CFG.home.pier.deckM;
+  const onPlatform = ([x, z]) => x >= P.platformX0 - 0.3 && x <= P.platformX1 + 0.3 && z >= P.platformZ0 - 0.3 && z <= P.platformZ1 + 0.3;
+  assert.ok(pier.roof.length >= 2, 'a roof');
+  for (const p of pier.roof) assert.ok(onPlatform(centreXZ(p)), 'the shed roof over the platform');
+  const drums = pier.timber.filter(p => p.tone === CFG.drum.tone);
+  const crates = pier.timber.filter(p => p.tone === CFG.crate.tone);
+  const shed = pier.timber.filter(p => p.tone === CFG.home.shed.tone);
+  assert.equal(drums.length, 2, 'two drums');
+  assert.ok(crates.length >= 2, 'crates');
+  for (const p of [...drums, ...crates, ...shed]) {
+    assert.ok(onPlatform(centreXZ(p)), 'on the platform');
+    assert.ok(p.y0 >= deckY - 1e-9, 'standing on its deck');
+  }
+  assert.ok(pier.lamp && onPlatform([pier.lamp.x, pier.lamp.z]), 'the lamp on the platform');
+  assert.ok(pier.lamp.y > deckY + 2);
+  assert.equal(pier.glass.length, 1, 'the lantern');
+});
+
+test('the home gangway is planked, railed and reaches from the pier\'s end onto the pontoon', () => {
+  const G = CFG.home.gangway, gangway = HOME.gangway;
+  const b = dockPartsBounds(gangway.timber);
+  assert.ok(Math.abs(b.min[0]) < 1e-9 && Math.abs(b.max[0] - G.lengthM - G.landingM) < 1e-9, 'hinge at x 0, far end on the pontoon');
+  assert.ok(b.max[2] <= G.widthM / 2 + 1e-9 && b.min[2] >= -G.widthM / 2 - 1e-9, 'as wide as the config says');
+  assert.ok(Math.abs(b.max[1] - G.railM) < 1e-9, 'handrails');
+  assert.ok(gangway.timber.filter(p => CFG.deck.tones.includes(p.tone)).length >= 15, 'planked');
+});
+
+test('a quarter turn of a layout keeps every box\'s size and turns +z into +x', () => {
+  const layout = { timber: [{ kind: 'box', x0: 0, x1: 2, y0: 0, y1: 1, z0: 3, z1: 4, tone: 1, yaw: 0, roll: 0 }], roof: [], glass: [], lamp: { x: 1, y: 2, z: 3 } };
+  const out = turnDockLayout(layout, 10, 20);
+  assert.deepEqual([out.timber[0].x0, out.timber[0].x1, out.timber[0].z0, out.timber[0].z1], [13, 14, 18, 20]);
+  assert.deepEqual(out.lamp, { x: 13, y: 2, z: 19 });
 });
 
 test('the supply-run dock: a pier on piles at deck height, the berth end at -z, the shed at the shore end', () => {

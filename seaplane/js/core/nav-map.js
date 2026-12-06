@@ -225,14 +225,23 @@ function drawMapCabinReal(g,q,dockEnd,scale,unit){
   g.beginPath();g.rect(-S.depthM/2,-S.widthM/2,S.depthM,S.widthM);g.fill();g.stroke();
   g.restore();
 }
-// The floating dock at home at its real size, once it is larger than a few pixels (js/core/dock-model.js, home).
+// The home dock at its real size, once it is larger than a few pixels (js/core/home-site.js, dock-model.js): the
+// pontoon beside the berth, the gangway and the pier to the platform on the shore.
 function drawMapHomeDock(g,u){
-  const H=DOCK_CFG.home,scale=mapView.scale;
+  const H=DOCK_CFG.home,P=HOME_PLAN,scale=mapView.scale;
   if(scale*H.widthM<2*MAP_CABIN_HALF_PX*u)return;
   const q=mapView.project(START.x,START.z,MAP_Q);
   g.save();g.translate(q[0],q[1]);g.rotate(START.heading-mapView.headingRad);g.scale(scale,scale);
   g.lineWidth=u/scale;g.fillStyle='rgba(176,132,86,0.95)';g.strokeStyle='rgba(20,24,28,0.85)';
-  g.beginPath();g.rect(H.innerXM-H.widthM,H.z0,H.widthM,H.z1-H.z0);g.fill();g.stroke();
+  g.beginPath();
+  g.rect(H.innerXM-H.widthM,H.z0,H.widthM,H.z1-H.z0);
+  if(P){
+    const halfPier=DOCK_CFG.deck.widthM/2,halfWay=H.gangway.widthM/2;
+    g.rect(P.pierX1,P.lineZ-halfWay,P.pontoonX0-P.pierX1,2*halfWay);
+    g.rect(P.pierX0,P.lineZ-halfPier,P.pierX1-P.pierX0,2*halfPier);
+    g.rect(P.platformX0,P.platformZ0,P.platformX1-P.platformX0,P.platformZ1-P.platformZ0);
+  }
+  g.fill();g.stroke();
   g.restore();
 }
 function drawMapHome(g,u){

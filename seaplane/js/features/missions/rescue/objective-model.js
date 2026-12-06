@@ -80,7 +80,7 @@ function deliverStep(state, out) {
 function ashoreStep(state, out) {
   if (state.gapM !== null) {
     out.title = TITLE + ' · to the pier';
-    out.text = 'Closer: lay a float against the pier, ' + Math.max(1, Math.round(state.gapM)) + ' m to go.';
+    out.text = 'Come alongside: lay a float against the pier, ' + Math.max(1, Math.round(state.gapM)) + ' m to go.';
     return;
   }
   out.title = TITLE + ' · safe';

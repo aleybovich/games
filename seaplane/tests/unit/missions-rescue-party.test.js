@@ -227,6 +227,57 @@ test('a float within a step of the deck lets them out, on the side and at the sp
   assert.ok(RESCUE.STEP_REACH_M <= 1.3, 'a step, not a leap');
 });
 
+test('the step ashore is chosen wherever the aircraft lies against the deck: alongside, end-on, at the platform', () => {
+  const pier = pierOffShore(WATER);
+  const plan = { ok: false, gapM: 0, side: 0, floatZ: 0, x: 0, z: 0 };
+  const onRect = (at, rect) => at.x >= rect.x0 && at.x <= rect.x1 && at.z >= rect.z0 && at.z <= rect.z1;
+  const steps = [
+    // alongside either side of the pier, nose in or out, the float half a metre off its side
+    { name: 'alongside, left float', craft: craftAt(pier, -3.05, -4), side: -1, rect: DECK.pier },
+    { name: 'alongside, nose out', craft: craftAt(pier, -3.05, -4, Math.PI), side: 1, rect: DECK.pier },
+    { name: 'alongside the other side', craft: craftAt(pier, 3.05, 5), side: 1, rect: DECK.pier },
+    // end-on: across the pier's end, or nose in to it with a float's bow at the end
+    { name: 'across the end', craft: craftAt(pier, 0, DECK.pier.z0 - 2.4, Math.PI / 2), rect: DECK.pier, end: true },
+    { name: 'nose in to the end', craft: craftAt(pier, 0.6, DECK.pier.z0 - 4.1), rect: DECK.pier, end: true },
+    // against the platform's front, either side of the pier's head, and along its side
+    // (lying across in front of the platform it is beside the pier's head as well: whichever is nearer the door)
+    { name: 'across the platform\'s front', craft: craftAt(pier, -2.6, DECK.platform.z0 - 2.0, Math.PI / 2), rect: null },
+    { name: 'along the platform\'s side', craft: craftAt(pier, DECK.platform.x1 + 1.9, 13.4), side: 1, rect: DECK.platform },
+  ];
+  for (const step of steps) {
+    landingPlan(pier, step.craft, plan);
+    assert.equal(plan.ok, true, `${step.name}: a step (gap ${plan.gapM.toFixed(2)} m)`);
+    if (step.side) assert.equal(plan.side, step.side, `${step.name}: the float against the deck`);
+    const rects = step.rect ? [step.rect] : [DECK.pier, DECK.platform];
+    assert.ok(rects.some(rect => onRect(plan, rect)), `${step.name}: onto the deck at ${plan.x.toFixed(2)}, ${plan.z.toFixed(2)}`);
+    if (step.end) assert.ok(plan.z < DECK.pier.z0 + 1, `${step.name}: onto the pier's end`);
+    assert.ok(!onRect(plan, DECK.shed), `${step.name}: not into the shed`);
+    // from where they land, the way along the deck to their place stays on the deck and out of the shed
+    const corners = deckWalk(plan, standOnPier(0, 3), []);
+    for (let i = 0; i < corners.length; i += 2) {
+      const at = { x: corners[i], z: corners[i + 1] };
+      assert.ok(onRect(at, DECK.pier) || onRect(at, DECK.platform), `${step.name}: the way stays on the deck`);
+      assert.ok(!onRect(at, { x0: DECK.shed.x0 + 0.05, x1: DECK.shed.x1 - 0.05, z0: DECK.shed.z0 + 0.05, z1: DECK.shed.z1 - 0.05 }), `${step.name}: round the shed`);
+    }
+  }
+});
+
+test('the berth the mission advertises: lying at its point and heading, the left float is against the pier', () => {
+  for (const shoreAng of [0, 1, 2.5, -2, -0.6]) {
+    const pier = pierOffShore({ x: 300, z: -200, shoreAng, shoreDist: 90 });
+    const h = pier.berth.headingDeg * Math.PI / 180;
+    assert.ok(pier.berth.headingDeg >= 0 && pier.berth.headingDeg < 360);
+    // the nose points toward the shore: the heading's direction is the dock's +z
+    const nose = { x: Math.sin(h), z: -Math.cos(h) };
+    const toShore = pierPoint(pier, 0, 1, { x: 0, z: 0 });
+    assert.ok(close(nose.x, toShore.x - pier.x, 1e-9) && close(nose.z, toShore.z - pier.z, 1e-9), 'along the pier, toward the shore');
+    const plan = { ok: false, gapM: 0, side: 0, floatZ: 0, x: 0, z: 0 };
+    landingPlan(pier, { x: pier.berth.x, z: pier.berth.z, yaw: -h }, plan);
+    assert.equal(plan.ok, true);
+    assert.equal(plan.side, -1, 'the left float');
+  }
+});
+
 test('stepping onto the deck: at the nearest spot, in from the edge, clear of the crates', () => {
   const pier = pierOffShore(WATER);
   const out = { ok: false, gapM: 0, x: 0, z: 0 };
@@ -319,7 +370,7 @@ test('the objective always says where to go: the marker, the people, the pier', 
   assert.match(words({ step: STEP.DELIVER, flownSincePickup: true }).text, /Taxi to the pier/);
   assert.match(words({ step: STEP.DELIVER, nearPier: true }).text, /alongside the pier and stop/);
   assert.match(words({ step: STEP.DELIVER, nearPier: true }).text, /a float against it/);
-  assert.match(words({ step: STEP.ASHORE, gapM: 4.4 }).text, /Closer: lay a float against the pier, 4 m to go/);
+  assert.match(words({ step: STEP.ASHORE, gapM: 4.4 }).text, /Come alongside: lay a float against the pier, 4 m to go/);
   assert.match(words({ step: STEP.ASHORE, gapM: 0.3 }).text, /1 m to go/);
   assert.match(words({ step: STEP.ASHORE, gapM: 4.4 }).title, /to the pier/);
   assert.match(words({ step: STEP.ASHORE }).text, /Hold still: they step out onto the pier/);

@@ -79,9 +79,9 @@ test('free flight: the aircraft, the camera and the map panel come back after a 
     const again = await game.evaluate(async () => {
       const sim = window.SeaplaneSim;
       await sim.startTask('free');
-      return sim.debug.snapshot();
+      return { ...sim.debug.snapshot(), home: sim.world.home };
     });
-    assert.ok(Math.hypot(again.pos[0], again.pos[2]) < 1 && again.onWater, 'at home on the water');
+    assert.ok(Math.hypot(again.pos[0] - again.home.x, again.pos[2] - again.home.z) < 1 && again.onWater, 'at home on the water');
     game.assertNoErrors();
   } finally {
     await game.close();
@@ -118,9 +118,9 @@ test('afloat in free flight: resumed at rest on the water there; a crash is not 
     assert.equal(await startLabel(game), 'Start engine');
     const fresh = await game.evaluate(async () => {
       await window.SeaplaneSim.startTask('free');
-      return window.SeaplaneSim.debug.snapshot();
+      return { ...window.SeaplaneSim.debug.snapshot(), home: window.SeaplaneSim.world.home };
     });
-    assert.ok(Math.hypot(fresh.pos[0], fresh.pos[2]) < 1, 'a crashed flight starts again at home');
+    assert.ok(Math.hypot(fresh.pos[0] - fresh.home.x, fresh.pos[2] - fresh.home.z) < 1, 'a crashed flight starts again at home');
     game.assertNoErrors();
   } finally {
     await game.close();

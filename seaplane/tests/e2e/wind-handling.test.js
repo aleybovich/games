@@ -11,12 +11,14 @@ before(async () => {
 });
 after(() => game && game.close());
 
-/** A fresh flight heading north in a steady wind, or in the wind given, in open water 100 m east of the start: the
-    home dock beside the start is solid, and drifting into it (or under its shed) is not what these measure. */
+/** A fresh flight in the middle of the bay (heading north, open water all round) in a steady wind, or in the wind given. */
 async function startInWind(spec) {
   await game.startTask('free', { seed: 1 });
-  await game.evaluate(() => window.SeaplaneSim.debug.reset({ x: 100, z: 0, headingDeg: 0 }));
-  await game.evaluate(wind => window.SeaplaneSim.service('wind').override(wind), spec);
+  await game.evaluate(wind => {
+    const sim = window.SeaplaneSim;
+    resetPlane(0, 0, 0); /* global resetPlane */ // as a start there used to: the clock runs on
+    sim.service('wind').override(wind);
+  }, spec);
 }
 
 /** Page-side: holds a control command for `seconds` and reports where the aircraft ended up. */

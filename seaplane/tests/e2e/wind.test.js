@@ -305,8 +305,12 @@ test('terrain: calm water in the lee of land, full wind on open water, lift and 
 
 test('taking off into a 15 kt wind is clearly shorter than taking off downwind', async () => {
   const runWith = async fromDeg => {
-    await game.startTask('free', { seed: 1 }); // heading 0: the nose points north
-    await game.evaluate(from => window.SeaplaneSim.service('wind').override({ speedKt: 15, fromDeg: from }), fromDeg);
+    await game.startTask('free', { seed: 1 });
+    await game.evaluate(from => {
+      const sim = window.SeaplaneSim;
+      resetPlane(0, 0, 0); /* global resetPlane */ // the middle of the bay, the nose north, as a start there used to
+      sim.service('wind').override({ speedKt: 15, fromDeg: from });
+    }, fromDeg);
     return game.evaluate(flyTakeoff, 150);
   };
   const intoWind = await runWith(0);

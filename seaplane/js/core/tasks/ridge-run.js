@@ -1,8 +1,8 @@
 'use strict';
 /* js/core/tasks/ridge-run.js: Built-in task: ridge run (ring course). */
 registerTask({id:'rings',title:'Ridge run',tag:'Medium',brief:'Thread a course of marker rings along the coastline as fast as you can.',
-  start(ctx){const r=ctx.rand;this.rings=[];let pos=new THREE.Vector3(START.x,0,START.z);let hdg=0;let alt=110;
-    const fwd=new THREE.Vector3(0,0,-1);pos.addScaledVector(fwd,1300);
+  start(ctx){const r=ctx.rand;this.rings=[];let pos=new THREE.Vector3(START.x,0,START.z);let hdg=START.heading;let alt=110;
+    const fwd=new THREE.Vector3(Math.sin(hdg),0,-Math.cos(hdg));pos.addScaledVector(fwd,1300);
     for(let i=0;i<9;i++){
       let best=null;
       for(let tries=0;tries<12;tries++){const h2=hdg+(r()-0.5)*1.1;const d=new THREE.Vector3(Math.sin(h2),0,-Math.cos(h2));const p2=i===0?pos.clone():pos.clone().addScaledVector(d,520+r()*260);

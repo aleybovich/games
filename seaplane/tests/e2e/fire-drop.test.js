@@ -130,10 +130,18 @@ test('screenshots at 844x390: the feedback of a short drop, and its splash short
     task.drop = { release, impact, t0: ctx.time }; // the same load, falling again
     const mx = (impact.x + fire.x) / 2;
     const mz = (impact.z + fire.z) / 2;
-    const sideX = impact.trackZ;
-    const sideZ = -impact.trackX;
+    // from the side with the lower ground, flown in towards the fire and past it, well clear of the hills
+    const ridge = s => {
+      let top = -1e9;
+      for (let d = -120; d <= 640; d += 20) top = Math.max(top, sim.world.heightAt(mx + impact.trackZ * s * d, mz - impact.trackX * s * d));
+      return top;
+    };
+    const side = ridge(1) <= ridge(-1) ? 1 : -1;
+    const sideX = impact.trackZ * side;
+    const sideZ = -impact.trackX * side;
     const headingDeg = (Math.atan2(-sideX, sideZ) * 180 / Math.PI + 360) % 360;
-    sim.debug.reset({ x: mx + sideX * 620, z: mz + sideZ * 620, y: fire.y + 130, speed: 45, headingDeg });
+    const y = Math.max(fire.y + 130, ridge(side) + 60);
+    sim.debug.reset({ x: mx + sideX * 620, z: mz + sideZ * 620, y, speed: 45, headingDeg });
     sim.debug.setControls({ pitch: 0, roll: 0, yaw: 0, throttle: 0.5, flaps: 0 });
     // advance() does not age particles (drawing does), so the trail of the whole fall would fill the pool:
     // keep only the last moments of it, then the splash

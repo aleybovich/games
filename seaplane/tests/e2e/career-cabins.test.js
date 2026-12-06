@@ -9,8 +9,8 @@ import { launchGame } from '../harness/game.mjs';
 
 const ARTIFACTS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'artifacts');
 const DESKTOP = { width: 1280, height: 720 };
-const NEAREST = '1,-1'; // the cabin nearest to home (1.4 km east)
-const SECOND = '-3,-1'; // the next one (2.3 km west)
+const NEAREST = '-3,-1'; // the cabin nearest to home (1.9 km north-west, over the hills)
+const SECOND = '1,-1'; // the next one (1.9 km north-east, across the bay)
 const THIRD = '2,0';
 /** Longer than the time the aircraft has to sit at the berth (BERTH_DWELL_S). */
 const SETTLE_S = 2.5;
@@ -71,7 +71,7 @@ test('taxiing up to a berth in free flight discovers the cabin', async () => {
   assert.ok(found.saved.sites[NEAREST].discoveredAt > 0);
   assert.equal(found.lastLog.type, 'cabin');
   assert.equal(found.lastLog.title, 'Cabin found · ' + name);
-  assert.equal(found.lastLog.detail, '1.4 km NE of home · the 1st cabin found');
+  assert.equal(found.lastLog.detail, '1.9 km NW of home · the 1st cabin found');
   assert.deepEqual(found.lastLog.data, { id: NEAREST, name, x: record.x, z: record.z });
   assert.deepEqual(found.events, [NEAREST], 'cabin:discovered once');
   // the banner closes after a few real seconds, longer than software GL takes to draw a frame: show
@@ -123,7 +123,7 @@ test('the service: more cabins, nearest cabin, names of cabins not yet found', a
   assert.deepEqual(service.ids, [NEAREST, SECOND, THIRD], 'in the order found');
   assert.equal(service.nearestHere, THIRD, 'nearest to the aircraft');
   assert.equal(service.nearestHome.id, NEAREST, 'nearest to home');
-  assert.ok(Math.abs(service.nearestHome.distanceM - 1426) < 5, String(service.nearestHome.distanceM));
+  assert.ok(Math.abs(service.nearestHome.distanceM - 1886) < 5, String(service.nearestHome.distanceM));
   assert.equal(service.second, true);
   assert.ok(service.unknownName.length > 3);
   assert.equal(service.unknownFound, false);

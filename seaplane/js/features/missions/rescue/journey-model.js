@@ -570,6 +570,19 @@ export function again(test, back) {
   };
 }
 
+/**
+ * skip(test, ahead): where test(member, env) is true the journey leaves out the next `ahead` stages (a way that is
+ * only taken sometimes); else it goes on with them.
+ */
+export function skip(test, ahead) {
+  return {
+    step(member, env) {
+      if (test(member, env)) member.stage += ahead;
+      return true;
+    },
+  };
+}
+
 /** gone(): the person is in the cabin, out of sight; their journey ends here. */
 export function gone() {
   return run(member => {

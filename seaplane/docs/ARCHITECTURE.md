@@ -25,7 +25,8 @@ seaplane/
     sim.js                 ES module: `export const sim = window.SeaplaneSim`
   js/core/                 the simulator, classic scripts sharing one global scope
     util.js terrain.js waves.js renderer.js env-uniforms.js sky.js textures.js env-map.js lights.js water.js
-    terrain-material.js scenery.js cabin-sites.js dock-model.js cabin-view.js chunks.js chunk-arrivals.js postfx.js particles.js
+    terrain-material.js scenery.js cabin-sites.js dock-model.js home-site.js cabin-view.js chunks.js chunk-arrivals.js
+    postfx.js particles.js
     warmup.js aircraft-model.js aircraft-look.js
     trim-model.js          elevator trim, pure logic (unit-tested in Node); trim.js wires it (setting, keys, HUD)
     turbo-model.js         Turbo, the time fast-forward, pure (unit-tested); turbo.js wires it (setting, button, key, auto-off, 4.21)
@@ -33,10 +34,11 @@ seaplane/
     ring-model.js          passing a marker ring, pure (unit-tested); the ridge run's tick and cross
     water-drop-model.js    the water bomber's drop, pure (unit-tested): its fall, where it lands, how much of the fire it wets
     physics.js input.js audio.js task-helpers.js tasks.js tasks/*.js task-runtime.js
-    dock-view.js (after tasks.js: the home dock stands at START)
+    dock-view.js (draws the home dock beside START, 4.7)
     menu.js trim.js render-pose.js camera.js sightline-model.js target-sight.js hud.js nav-map.js nav-map-input.js
     rewind-history.js rewind.js
     dock-model.js          the wooden docks as numbers, pure (unit-tested in Node); dock-view.js draws them (4.7)
+    home-site.js           where home is: START, the berth every flight starts at, and the home dock's plan (4.7)
     dock-collision-model.js dock-collision.js   the docks as solid volumes (pure, unit-tested) and the built docks near
                            a point (docksNear); every dock registers itself where it is built (4.7, physics in 4.6)
     tree-collision-model.js the trees as solid things, pure (unit-tested): shape, grid index, a straight part in a tree;
@@ -606,7 +608,8 @@ add(object)                    adds to the scene for good (a feature's own objec
 prepObj(object)                makes materials receive the cascaded sun shadows (add/track call it)
 scene                          the THREE.Scene
 chunkSize                      1000 (m)
-home                           { x, z, heading } where every task starts (heading in radians)
+home                           { x, z, heading } where every task starts (heading in radians): the home berth, off
+                               the west shore of the start bay beside the home dock (START, js/core/home-site.js)
 shelterAt(x, z, windDirX, windDirZ)   -> 0..1 wind shelter of the water at (x, z), see 4.4.2
 cabins(minSegs)                -> cabin records of the chunks loaded right now (near the aircraft); with minSegs
                                only those of chunks at least that detailed (segments per side: the near ones;
@@ -670,9 +673,10 @@ and berth lie on one straight line, in that order.
 4. Of the layouts kept, the best scored wins: shelter first, then low relief, a low floor, a short
    dock, a long lane.
 
-Measured around home (41 x 41 chunks): 89 cabins per 1,000 chunks, one per 8.6 chunks that
-contain shoreline; the nearest five at 1.4, 2.3, 2.9, 3.8 and 4.0 km from home, eleven within
-6 km. A searched chunk takes about 6 ms on average (55 ms at worst) in Node.
+Measured around the start bay (41 x 41 chunks round its middle, 0, 0): 89 cabins per 1,000 chunks, one per 8.6
+chunks that contain shoreline; the nearest five at 1.4, 2.3, 2.9, 3.8 and 4.0 km from the middle of the bay, eleven
+within 6 km. From the home berth the nearest two are 1.9 km away ('-3,-1' north-west over the hills, '1,-1'
+north-east across the bay). A searched chunk takes about 6 ms on average (55 ms at worst) in Node.
 
 `cabinInChunk` is deterministic, cached, does not load the chunk and is independent of the
 level of detail and graphics quality: the rule reads only the exact `terrainHeight`, and the
@@ -704,9 +708,28 @@ Nothing but the lamp stands more than 0.5 m above the deck, well under the wing 
   a cabin's dock is merged into the cabin's own meshes, so a cabin and its dock are four draw calls (timber, roof,
   glass, the lamp's halo), about 20,000 vertices. Every dock uses `cabinMats`, which are compiled while the game
   loads (`js/core/warmup.js`): a dock coming into view compiles nothing.
-- **Home.** A floating dock beside the aircraft's left float as every flight starts (`START`; deck 0.45 m above the
-  water, riding the waves), 26.5 m long with a red shed astern, behind the chase camera, a lamp ahead. The nav map
-  draws it at its real size when zoomed in.
+- **Home** (`js/core/home-site.js`, `planHomeDock` / `layoutHomeDock` in `dock-model.js`). Every flight starts at
+  `START` (`sim.world.home`): x -526, z 82, heading 025, on 7.8 m of water off the west shore of the start bay, with
+  more than 3 km of open water ahead (a lane 40 m wide, no high ground in the climb-out). The middle of the bay
+  (0, 0), where the start used to be, is unchanged open water 67 m deep, 554 m from the nearest shore (west); the
+  golden flights keep starting there, from a start of their own. Beside the aircraft's left float lies a floating
+  pontoon (deck 0.45 m above the water, riding the waves; 14.5 m long, fenders, bollards, cleats and a ladder on
+  its berth face). Behind the wing a gangway with handrails, hinged at the pier's end, rests on it (the view turns
+  it about its hinge as the pontoon rises and falls). The pier runs from there straight to the left, at right
+  angles to the aircraft, on pairs of piles in the shallows at the cabin docks' deck height (1.1 m), to a planked
+  platform on piles on the beach (7.2 m along the shore by 6 m) with the red shed, two fuel drums, crates and the
+  lamp. The plan is read from the exact terrain along the pier line when the game loads: the waterline is 31.9 m
+  from the berth (`HOME_PLAN.shoreX`), the pier 23.5 m, the platform's inland edge where the ground across its
+  width reaches 0.9 m. Its piles reach the beach as drawn at 64 and 128 segments a chunk (`homePileGroundAt`).
+  Trees and boulders are kept off the pier, the platform and the shed (`HOME_CLEARING`, two capsules the terrain
+  worker gets a copy of; `instancesClearOfHome` in `chunks.js`). Pier, pontoon and gangway are each solid like every
+  dock (`registerDockSolids` in `dockGroup`; the pontoon's solids ride with it); a full-power take-off from the berth
+  clears all of it, the wing more than half a metre over the pontoon (`docks.test.js`). Six draw calls: the pier's four (timber, roof,
+  glass, the lamp's halo), the pontoon and the gangway. The nav map draws pontoon, gangway, pier and platform at
+  their real size when zoomed in, and the home mark at the berth. The menu's camera orbits the aircraft at its
+  berth and starts on the water ahead of it, looking back at the dock and the shore. Tasks that place things
+  relative to the start do so along its heading (the first solo's buoy, the ridge run's first ring, the scenic
+  flight's buoy, the windsock, the wildlife's take-off lane). `node tests/harness/home-dock-shots.mjs` renders it.
 - **Supply run.** `addDock(x, z, facing)` builds the same kind of dock (`buildMissionDock`): a pier on piles, berth
   end at local -z, a platform with a red shed and a flag at the shore end.
 - **Physics.** The aircraft does not collide with docks (it never has); the berth logic uses only the record's
@@ -1315,16 +1338,23 @@ against it (they step out and walk up the pier).
   the first finds nothing; in open water 400 m north of home on a coast without shores), built at the start and
   marked "Pier" on the nav map. Its deck is known to the model (`DECK`: the pier, the platform, the shed; checked
   against `js/core/dock-model.js` in the unit tests). The berth, the navigation target once the party is aboard,
-  is alongside it (3.3 m off its middle line, on the half away from the shore). At rest within 32 m of the berth
+  is alongside it (3.3 m off its middle line, on the half away from the shore), at a heading of its own
+  (`berth.headingDeg`: along the pier, the nose toward the shore, the left float against it). At rest within 32 m of the berth
   the party waits in the cabin until the aircraft is *alongside*: a float within a step (1.2 m from its middle
   line to the deck's edge) of the pier or the platform, anywhere along either (`landingPlan` searches both floats
-  from end to end and says how far off the nearest is, which the objective tells the pilot: "Closer: lay a
-  float against the pier, 4 m to go"). Then the engine is stopped and they get out where the aircraft lies: down
+  from end to end and says how far off the nearest is, which the objective tells the pilot: "Come alongside: lay a
+  float against the pier, 4 m to go"): alongside either side of the pier, across or nose-in to its end, against the
+  platform. Then the engine is stopped and they get out where the aircraft lies, by whichever float lies against
+  the deck (chosen afresh while nobody is out on a float): down
   out of the door onto the float (the door climb backward), along the float to where the deck is nearest, a long
   step up onto the deck (`stepOntoDeck`), and along the deck (`deckWalk`: onto the middle of the pier, through the
   aisle between the crates and the drum, round the shed from the platform) each to a place of their own in front
   of the shed's door, where they turn to the aircraft, wave and stand. One at a time out of the door and across,
-  1.5 m apart on the deck. The mission completes 3 s after the last has arrived.
+  1.5 m apart on the deck; the first out walks furthest (off the platform that is furthest down the pier), so
+  nobody passes somebody standing. Should the aircraft drift off with somebody on the float, the deck out of a
+  step from anywhere along it for 4 s (`ASHORE_GIVE_UP_S`), they go back along the float and up into the cabin;
+  with nobody on the float and the aircraft at rest, the engine is given back and the objective asks the pilot to
+  come alongside again. Nobody is left out on a float. The mission completes 3 s after the last has arrived.
 - **Steps** (`objective-model.js`, pure words; `rescue-task.js` wires them): search (the tip, fly out, pick up),
   boarding, deliver, ashore. Stopping within 50 m of the people starts the boarding whether or not they were "in
   sight"; boarding falls back to the search should the aircraft drift out of their reach. The search is called
@@ -1332,15 +1362,17 @@ against it (they step out and walk up the pier).
   the pier.
 - **Score** out of 100: 50 for the time to the berth (full up to 8 min, none from 18 min) and 50 for the landings
   (the mean of the one beside the party and the one at the pier).
-- `mission:planned` carries `{ id, target, area, landmark, pier: { x, z, facing, berth }, marker: { exact, centre,
+- `mission:planned` carries `{ id, target, area, landmark, pier: { x, z, facing, berth: { x, z, headingDeg } }, marker: { exact, centre,
   radiusM }, tip }`.
 - Tests: `tests/unit/missions-rescue.test.js` (the tip, the area, the party's place),
   `missions-rescue-party.test.js` (the marker, looks, where they wait, the pier's deck, berth, landing plan and
   walk, the words), `missions-rescue-pose.test.js` (proportions, the leg solver, every pose and move) and
   `missions-rescue-people.test.js` (the journeys: nobody faster than a person walks, swims or steps, no jump
   between two steps, the planted foot does not slide, boarding by the near float and the door, the skiff rowed
-  alongside, getting out at the door where the aircraft lies, the walk ending standing);
-  `tests/e2e/missions-rescue.test.js` flies it from the marker to the pier and follows the people.
+  alongside, getting out at the door where the aircraft lies, end-on and at the platform too, back into the cabin
+  when it drifts off, the walk ending standing); `tests/e2e/missions-rescue.test.js` flies it from the marker to
+  the pier, coming alongside on the advertised berth line, and follows the people, at seed 6 (gentle and firm)
+  and four more seeds (`RSEEDS` overrides them).
   For looking at: `node tests/harness/rescue-seq.mjs` takes frame sequences on a phone (844x390) of the shore
   pickup, the skiff pickup and the pier (alongside, and across its end) as contact sheets in
   `tests/artifacts/rescue-seq/`; `node tests/harness/figure-lab.mjs` renders the figures and every pose and move
@@ -2398,6 +2430,9 @@ renders the times of day and the weathers through the `atmosphere` service (1280
 `node tests/harness/dock-shots.mjs [--quality low,high] [--out dir]` renders, on a 844x390 touch phone, the home
 dock, a cabin dock from three distances, the supply-run dock and the target marker in view and behind a ridge to
 `tests/artifacts/docks/<quality>-<shot>.png`.
+`node tests/harness/home-dock-shots.mjs [--quality low,high] [--out dir]` renders the home dock on the shore: the
+menu backdrop at four angles of its orbit, the start of a free flight, the pier from above and close views, to
+`tests/artifacts/home-dock/<quality>-<shot>.png`.
 
 What exists: API unit tests; boot without errors; every built-in task starts and survives
 20 simulated seconds; scripted take-off; events; **golden trajectories** (two scripted

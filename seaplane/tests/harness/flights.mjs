@@ -38,7 +38,8 @@ export function flyTakeoff(maxSeconds = 90) {
 }
 
 /**
- * Flies a straight-in approach and landing on `headingDeg` from 900 m out and 40 m up
+ * Flies a straight-in approach and landing on `headingDeg` from 900 m out and 40 m up, aimed at `at`
+ * ({ x, z }, the middle of the bay unless given)
  * (flaps 30, 28% power, flare at 6 m, idle on the water with the stick held back), then lets the aircraft run out.
  * technique: 'straight' ignores any crosswind; 'wing-low' holds the ground track with bank
  * and the nose along the track with rudder, as a pilot does in a crosswind.
@@ -46,7 +47,7 @@ export function flyTakeoff(maxSeconds = 90) {
  * aircraft never reached the water in 70 s, rollOutM is the distance from touchdown to
  * walking pace (null when it never slowed down).
  */
-export function flyLanding([headingDeg, technique]) {
+export function flyLanding([headingDeg, technique, at = { x: 0, z: 0 }]) {
   const sim = window.SeaplaneSim;
   const D2R = Math.PI / 180;
   const START_BACK_M = 900;
@@ -60,7 +61,7 @@ export function flyLanding([headingDeg, technique]) {
   const offBy = (deg, wanted) => ((deg - wanted + 540) % 360) - 180;
   const headingRad = headingDeg * D2R;
   sim.debug.reset({
-    x: -Math.sin(headingRad) * START_BACK_M, z: Math.cos(headingRad) * START_BACK_M, headingDeg, y: START_HEIGHT_M, speed: APPROACH_MS,
+    x: at.x - Math.sin(headingRad) * START_BACK_M, z: at.z + Math.cos(headingRad) * START_BACK_M, headingDeg, y: START_HEIGHT_M, speed: APPROACH_MS,
   });
   let touchdown = null;
   const stopListening = sim.on('touchdown', event => {

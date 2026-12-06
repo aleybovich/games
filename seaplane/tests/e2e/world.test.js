@@ -170,9 +170,9 @@ test('cabinsWithin lists the cabins around a point, nearest first; three or more
     const near = await w.cabinsWithin(w.home.x, w.home.z, 6000);
     const one = await w.cabinInChunk(near[0].cx, near[0].cz);
     const none = await w.cabinsWithin(w.home.x, w.home.z, 200);
-    return { near, one, none };
+    return { near, one, none, home: w.home };
   });
-  const distances = result.near.map(cabin => Math.hypot(cabin.x, cabin.z));
+  const distances = result.near.map(cabin => Math.hypot(cabin.x - result.home.x, cabin.z - result.home.z));
   assert.ok(result.near.length >= 3, `cabins within 6 km of home: ${result.near.length}`);
   assert.ok(distances.every(d => d <= 6000));
   assert.deepEqual(distances, distances.slice().sort((a, b) => a - b), 'nearest first');

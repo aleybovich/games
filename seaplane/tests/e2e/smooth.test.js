@@ -23,8 +23,10 @@ async function programsNow() {
 
 /** Page side: puts one of every kind of wildlife just ahead of the aircraft and draws a few frames. */
 async function meetTheWildlife() {
+  /* global resetPlane */
   const sim = window.SeaplaneSim;
   const service = sim.service('wildlife');
+  resetPlane(0, 0, 0); // the middle of the bay, nose north: open water all round (home lies close under the west shore)
   const { x, z } = sim.plane.pos;
   service.spawn('boat', { x: x + 20, z: z - 120, headingDeg: 90 });
   service.spawn('ferry', { x: x - 200, z: z - 300, to: { x: x + 200, z: z - 300 } });

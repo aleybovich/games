@@ -40,14 +40,24 @@ const NEAR_ENOUGH_M = 0.2;
 /**
  * The pier off a shore. water: { x, z, shoreAng, shoreDist } as sim.world.findShoreWater gives it (open water at
  * x, z; high ground shoreDist metres away along shoreAng, radians, atan2(dz, dx)).
- * -> { x, z, facing (the dock's rotation.y: its +z toward the shore), berth: { x, z } }
+ * -> { x, z, facing (the dock's rotation.y: its +z toward the shore), berth: { x, z, headingDeg (berthHeadingDeg) } }
  */
 export function pierOffShore(water, cfg = RESCUE) {
   const toShore = { x: Math.cos(water.shoreAng), z: Math.sin(water.shoreAng) };
   const outM = Math.max(0, water.shoreDist - cfg.PIER_FROM_SHORE_M);
-  const pier = { x: water.x + toShore.x * outM, z: water.z + toShore.z * outM, facing: Math.atan2(toShore.x, toShore.z), berth: { x: 0, z: 0 } };
+  const facing = Math.atan2(toShore.x, toShore.z);
+  const pier = { x: water.x + toShore.x * outM, z: water.z + toShore.z * outM, facing, berth: { x: 0, z: 0, headingDeg: berthHeadingDeg(facing) } };
   pierPoint(pier, cfg.PIER_BERTH_X_M, cfg.PIER_BERTH_Z_M, pier.berth);
   return pier;
+}
+
+/**
+ * The heading to lie at in the berth (degrees, 0 north, 90 east): along the pier, the nose toward the shore, so with
+ * the berth at the dock's -x the left float (the aircraft's -x) lies against the pier's side. The dock's +z, toward
+ * the shore, is the world's (sin facing, cos facing).
+ */
+export function berthHeadingDeg(facing) {
+  return ((Math.atan2(Math.sin(facing), -Math.cos(facing)) * 180 / Math.PI) + 360) % 360;
 }
 
 /** A pier for a coast that offers no shore: standing in the open water north of home, its berth end toward home. */
@@ -101,11 +111,21 @@ function clearOfClutter(spot) {
   return spot;
 }
 
+/** Moves a spot on the platform out of the shed, to the nearest of its sides (its back stands against the land). */
+function clearOfShed(spot) {
+  const S = DECK.shed, clear = 0.3;
+  if (spot.x <= S.x0 - clear || spot.x >= S.x1 + clear || spot.z <= S.z0 - clear || spot.z >= S.z1 + clear) return spot;
+  const toLeft = spot.x - (S.x0 - clear), toRight = S.x1 + clear - spot.x, toFront = spot.z - (S.z0 - clear);
+  if (toFront <= Math.min(toLeft, toRight)) spot.z = S.z0 - clear;
+  else spot.x = toLeft < toRight ? S.x0 - clear : S.x1 + clear;
+  return spot;
+}
+
 /** Where somebody stands once they have stepped onto a rectangle of deck at its nearest spot: in from the edge. */
 function landingOn(rect, near, out) {
   out.x = clampTo(near.x, rect.x0 + EDGE_IN_M, rect.x1 - EDGE_IN_M);
   out.z = clampTo(near.z, rect.z0 + EDGE_IN_M, rect.z1 - EDGE_IN_M);
-  return rect === DECK.pier ? clearOfClutter(out) : out;
+  return rect === DECK.pier ? clearOfClutter(out) : clearOfShed(out);
 }
 
 const NEAR = { x: 0, z: 0 };

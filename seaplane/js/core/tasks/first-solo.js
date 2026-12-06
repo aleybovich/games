@@ -1,7 +1,7 @@
 'use strict';
 /* js/core/tasks/first-solo.js: Built-in task: first solo (tutorial circuit). */
 registerTask({id:'first',title:'First solo',tag:'Tutorial',brief:'Take off, climb to 500 ft, turn back and land beside the start buoy.',
-  start(ctx){this.s=0;ctx.world.addBuoy(START.x+30,START.z-20,'yellow',1.4);this.home=new THREE.Vector3(START.x+30,0,START.z-20);},
+  start(ctx){this.s=0;const b=homeToWorld(START,30,-20);ctx.world.addBuoy(b.x,b.z,'yellow',1.4);this.home=new THREE.Vector3(b.x,0,b.z);}, // 30 m right of the start, 20 m ahead
   update(ctx){const p=ctx.plane;const steps=[
     ['Throttle up','Drag the power lever to the top (or hold W).',()=>p.throttle>0.9],
     ['Set flaps','Tap Flaps once for 15° (or press F).',()=>p.flaps>=1],

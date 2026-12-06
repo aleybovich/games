@@ -6,7 +6,7 @@ import { loadClassicScripts } from './helpers/load-classic.js';
 
 loadClassicScripts('js/core/dock-model.js', 'js/core/dock-collision-model.js');
 const {
-  defaultDockConfig, layoutMissionDock, layoutHomeDock, defaultDockContactConfig, dockSolids, dockSolidsBounds,
+  defaultDockConfig, layoutMissionDock, layoutHomeDock, planHomeDock, defaultDockContactConfig, dockSolids, dockSolidsBounds,
   dockSolidToWorld, dockProbeDepth, dockPointDepth, dockContactForce,
 } = globalThis;
 
@@ -30,8 +30,13 @@ test('a dock becomes few volumes: the planks one deck slab, a pile one post, the
   assert.ok(top > DECK_Y + DOCK.mission.shed.wallM, 'the shed (its gable) and the flag pole stand above the deck');
   const bounds = dockSolidsBounds(solids);
   assert.ok(bounds.r > 14 && bounds.r < 25, `reach ${bounds.r} m`);
-  const home = dockSolids(layoutHomeDock(DOCK), CFG);
-  assert.ok(home.length > 5 && home.length < layoutHomeDock(DOCK).timber.length / 3);
+  // the home dock on a made-up beach 32 m left of the berth: the pier with its platform, the pontoon, the gangway
+  const beach = (x, z) => (-32 - x) * 0.3;
+  const home = layoutHomeDock(DOCK, planHomeDock(DOCK, beach), beach);
+  for (const name of ['pier', 'pontoon', 'gangway']) {
+    const n = dockSolids(home[name], CFG).length;
+    assert.ok(n >= 1 && n < home[name].timber.length / 2, `the home ${name}: ${n} solids from ${home[name].timber.length} parts`);
+  }
 });
 
 test('a probe in a box: the depth and the level way out through the nearest side', () => {

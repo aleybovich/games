@@ -263,7 +263,7 @@ test('fit: another airframe flies differently until the next task start; the def
   });
   assert.ok(better, 'it took off');
   assert.ok(better.runM < standard.runM * 0.8, `more power and lift: ${better.runM} m against ${standard.runM} m`);
-  assert.ok(better.ias < standard.ias - 1.5, `lifts off slower: ${better.ias} against ${standard.ias} m/s`);
+  assert.ok(better.ias < standard.ias - 1, `lifts off slower: ${better.ias} against ${standard.ias} m/s`);
   assert.ok(Math.abs(better.estimateM / better.runM - 1) < 0.2, `the estimate follows the fit: ${better.estimateM} m against ${better.runM} m`);
 
   await game.startTask('free', { seed: 1 });

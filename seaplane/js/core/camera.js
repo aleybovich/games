@@ -1,7 +1,8 @@
 'use strict';
 /* js/core/camera.js: Chase and menu-orbit cameras. */
 /* ------------------------------ camera -------------------------------- */
-const camPos=new THREE.Vector3(),camLook=new THREE.Vector3();let camInit=false;let orbitA=0;
+const camPos=new THREE.Vector3(),camLook=new THREE.Vector3();let camInit=false;
+let orbitA=START.heading+2; // the menu first looks back from the water ahead of the aircraft: the home dock and the shore behind it
 const CHASE_CAM={followRate:5,crashedFollowRate:1.2,lookRate:10}; // 1/s: how fast the camera and its aim point ease
 
 function chaseCameraActive(){return mode!=='menu'&&mode!=='loading'&&camMode!==1;}

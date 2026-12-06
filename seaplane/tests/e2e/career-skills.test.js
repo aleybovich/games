@@ -62,7 +62,7 @@ async function richestSkillBoard() {
 /** At rest at a dock's berth ('home' or a cabin id), nose out, with a full tank. */
 async function parkAt(id) {
   const sim = window.SeaplaneSim;
-  let berth = { x: sim.world.home.x, z: sim.world.home.z, headingDeg: 0 };
+  let berth = { x: sim.world.home.x, z: sim.world.home.z, headingDeg: sim.world.home.heading * 180 / Math.PI };
   if (id !== 'home') {
     const [cx, cz] = id.split(',').map(Number);
     const record = await sim.world.cabinInChunk(cx, cz);
