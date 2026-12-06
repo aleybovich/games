@@ -123,8 +123,11 @@ canvas#gl{position:fixed;left:0;top:0;width:100vw;height:100%;height:100dvh;disp
 .stickzone[hidden]{display:none!important}
 .stick{position:absolute;width:120px;height:120px;margin:-60px 0 0 -60px;border-radius:50%;border:1px solid rgba(255,255,255,.28);background:rgba(8,14,18,.25);pointer-events:none}
 .stick i{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;background:rgba(111,224,255,.35);border:1px solid rgba(111,224,255,.8)}
-/* above the top-centre column (z-index 4, earlier in the page): on a phone in landscape the horizon, where most targets sit, runs behind the objective box */
-.marker{z-index:4;position:absolute;left:0;top:0;pointer-events:none;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:2px}
+/* the target marker (hud.js): above the view (z-index 4, after the top-centre column in the page) ... */
+.marker{z-index:4;position:absolute;left:0;top:0;pointer-events:none;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:2px;transition:opacity .2s}
+/* ... but it fades out where it would cover a HUD box: the heading box, the objective panel, the nav map, a button
+   (yieldMarker in js/core/hud.js); they show the target in their own way */
+.marker.under-hud{opacity:0}
 .marker .d{width:14px;height:14px;border:2px solid var(--nav);transform:rotate(45deg);background:rgba(253,231,76,.15)}
 .marker .k{font:600 calc(13px + var(--tx))/1 var(--f-num);color:var(--nav-text);text-shadow:var(--nav-halo);white-space:nowrap;font-variant-numeric:tabular-nums}
 .marker.edge .d{border-width:0;width:0;height:0;border-left:9px solid transparent;border-right:9px solid transparent;border-bottom:16px solid var(--nav);background:none;transform:rotate(var(--a,0deg))}

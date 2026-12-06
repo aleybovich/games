@@ -765,6 +765,10 @@ have to be, where it is now, to see the target with 20 m to spare.
   which it shows; not on the edge arrow, which is only dimmed). The marker's text keeps full strength on a dark
   backing. The nav map draws its diamond hollow and puts the mountain after the bearing and distance in its target
   box.
+- **Yields to the HUD:** the 3D marker (or its edge arrow) fades out where it would cover one of the HUD's boxes: the
+  heading box, the objective panel, the nav map, a button, the instruments, the school's caption, a banner or the pay
+  slip (`yieldMarker` in `js/core/hud.js`, class `under-hud`; the boxes' places are read four times a second). They
+  show the target in their own way. `tests/e2e/ui.test.js` puts a marker on the objective panel and one in the clear.
 - **Colour:** the navigation colour (`--nav` in `css/base.css`, `MAP_TARGET_COLOR` in `js/core/nav-map.js`) is lemon
   yellow `#fde74c`; it was magenta, which read badly over sky and water. The coach pad, the throttle ghost and the
   work mode's job card share it.

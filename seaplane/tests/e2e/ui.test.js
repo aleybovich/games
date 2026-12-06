@@ -462,6 +462,71 @@ test("a task's ctx.action still drives the button and is cleared when the task e
   assert.equal(afterwards, true);
 });
 
+/* ---------- the target marker yields to the HUD ---------- */
+
+/**
+ * Page side: puts the navigation target straight ahead, at a distance and height whose marker lands on the objective
+ * panel (over: true) or somewhere clear of every HUD box and of the screen's edge band (over: false), draws, and says
+ * where the marker is and whether it faded out (class under-hud).
+ */
+async function markerAt(over) {
+  const sim = window.SeaplaneSim;
+  await sim.debug.renderFrames(2);
+  const boxes = [...document.querySelectorAll('.tl .inst,#slot-left>*,.hdg,#slot-top-center>*,#obj,.tr .btn,#nav,.thr,.br .btn')]
+    .map(el => el.getBoundingClientRect()).filter(r => r.width && r.height);
+  const objective = document.getElementById('obj').getBoundingClientRect();
+  const heading = sim.plane.heading * Math.PI / 180;
+  const v = new THREE.Vector3();
+  const EDGE_PX = 70; // the marker turns into an edge arrow within 60 px of the screen's edge (hud.js)
+  const mk = document.getElementById('mk');
+  const w = (mk.offsetWidth || 40) / 2 + 6, h = (mk.offsetHeight || 52) + 6; // the pin and its distance, a little more
+  const pinBox = (sx, sy) => ({ left: sx - w, right: sx + w, top: sy - h, bottom: sy });
+  const hits = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  const onScreen = box => box.top > EDGE_PX && box.bottom < innerHeight - EDGE_PX;
+  const wanted = box => {
+    const middle = (box.top + box.bottom) / 2;
+    if (over) return middle > objective.top && middle < objective.bottom;
+    return onScreen(box) && !boxes.some(b => hits(box, b));
+  };
+  let chosen = null;
+  for (const d of [3000, 1500, 800, 400, 200, 120]) {
+    const x = sim.plane.pos.x + Math.sin(heading) * d;
+    const z = sim.plane.pos.z - Math.cos(heading) * d;
+    for (let y = 0; y <= 2000 && !chosen; y += 10) {
+      v.set(x, y === 0 ? 3 : y, z).project(camera); // a target on the water (y 0) is drawn 3 m up
+      if (wanted(pinBox((v.x * 0.5 + 0.5) * innerWidth, (-v.y * 0.5 + 0.5) * innerHeight))) chosen = { x, y, z };
+    }
+    if (chosen) break;
+  }
+  sim.map.setTarget({ x: chosen.x, y: chosen.y, z: chosen.z, label: 'Test' }, 'test');
+  await sim.debug.renderFrames(3);
+  const r = mk.getBoundingClientRect();
+  const marker = { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+  sim.map.clearTarget('test');
+  return {
+    chosen, objective: [objective.top, objective.bottom], marker, shown: !mk.hidden, edge: mk.classList.contains('edge'), under: mk.classList.contains('under-hud'),
+    onObjective: hits(marker, objective), onAnyBox: boxes.some(b => hits(marker, b)),
+  };
+}
+
+test('the target marker fades out where it would cover the objective panel, and shows where it is clear', async () => {
+  await game.startTask('rings', { seed: 2 });
+  await game.advance(1);
+  const over = await game.evaluate(markerAt, true);
+  assert.ok(over.chosen != null, 'a height that puts the marker on the objective panel');
+  assert.equal(over.shown, true);
+  assert.equal(over.edge, false);
+  assert.equal(over.onObjective, true, JSON.stringify(over));
+  assert.equal(over.under, true, 'it yields to the panel');
+  // 300 m up the water ahead is low in the view, clear of the HUD's boxes
+  await game.evaluate(() => window.SeaplaneSim.debug.reset({ x: 0, z: 0, headingDeg: 0, y: 300, speed: 50 }));
+  const clear = await game.evaluate(markerAt, false);
+  assert.ok(clear.chosen != null, 'a height that puts the marker clear of the HUD');
+  assert.equal(clear.onAnyBox, false, JSON.stringify(clear));
+  assert.equal(clear.under, false, 'it shows');
+  await game.startTask('free');
+});
+
 /* ---------- nav map ---------- */
 
 test('a map layer is drawn with a 2D context and a view that projects world positions', async () => {
