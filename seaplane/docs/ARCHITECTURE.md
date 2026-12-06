@@ -812,7 +812,7 @@ have to be, where it is now, to see the target with 20 m to spare.
 
 Who sets one: every built-in task with a destination (supply run "<name> dock", ridge run "Ring n", water bomber
 "Fire", first solo "Start buoy", spot landing "Approach" / "Spot"; the landing school's glide-path point, without a
-label), the missions through their shared objective (`objective.target(point, label)`: rescue "Rescue", short lake
+label), the missions through their shared objective (`objective.target(point, label)`: rescue "Rescue" or "Search area", then "Pier"; short lake
 the lake's name, scenic the sight's name and "Home buoy", dead stick "Safe water") and the work mode (the job's
 destination cabin, by name). A feature that is not a task calls, e.g., `sim.map.setTarget({ x, z, label: 'Touchdown' },
 'school')` and `sim.map.clearTarget('school')`.
@@ -877,8 +877,9 @@ setControls(command | null)            hold one command
 setThrottle(0..1)  setFlaps(notch)  setTrim(-1..1)   setTrim also clears what Auto has taken over
 setTaskSeed(seed | null)               fix ctx.rand for the tasks started from now on
 setRealtime(bool)  setRendering(bool)  freeze / unfreeze the real-time loop and drawing
-renderFrames(count) -> Promise         draw frames (and let terrain stream in and join the scene), e.g. before
-                                       a screenshot
+renderFrames(count) -> Promise         let the terrain around the aircraft stream in and join the scene without
+                                       drawing (as the boot does), then draw `count` frames, the HUD's read-outs
+                                       redrawn with the first, e.g. before a screenshot
 frame(dtS = 1/60, { budgetMs }) -> { frames, mode }   one real frame of the main loop without drawing, Turbo's extra
                                        simulation frames included (4.21); budgetMs: Turbo's CPU budget for it
                                        (default none: the full rate, repeatable)
@@ -1178,21 +1179,64 @@ the sink rate) and 40 for the water chosen (full with 120 m of open water all ro
 none below 25 m). A crash fails as usual. `end` restarts the engine however the mission ends
 (completed, failed or replaced by another task).
 
-**Search and rescue** (`rescue`, Medium). The pilot gets a tip in words only, in the objective panel
-before take-off and in short form after: a compass sector (45 degrees wide) and a distance band
-from home ("Smoke reported north of home, 4 to 6 km out, near the shore. Wind from the west at
-8 kt.") or, two times in five, a 2 km band from a named summit near the party, which the nav map
-shows with home. The wind is mentioned when the Wind setting is on (`wind.report()`).
-`search-model.js` puts the party inside that area, 2.8 to 6 km from home (out of sight from the
-start): camped on low ground (1.2 to 14 m) just behind a shore with a signal fire, or (one time
-in three) adrift in a skiff with a hand flare in water clear for 260 m, drifting 0.35 m/s for at
-most 120 m. Either way landable water (110 m clear, a 650 m lane) lies within 420 m with a straight
-taxi to the pickup point. The smoke (`smoke-view.js`: sprites that rise, grow, fade and lean with
-`sim.env.wind`) is the only clue; there is no marker until the party is in sight: within 2.3 km
-(the flare: 1.5 km) of the pilot's eye with nothing in the way, checked against the terrain every
-0.4 s. Then the HUD target and the map show them. Land, taxi to within 60 m of the pickup and stop.
-Score out of 100: 50 for time (full up to 4 min, none from 14 min) and 50 for the landing. After
-15 minutes the search is called off (fail, headline "Search called off").
+**Search and rescue** (`rescue`, Medium). A stranded party, a marker to fly to, and a pier to bring them to:
+fly out, land beside them and stop (they come aboard), fly to the pier and berth (they climb out).
+- **The party** (`search-model.js`). 2.8 to 6 km from home, out of sight from the start: camped on low ground
+  (1.2 to 14 m) just behind a shore with a tent and a signal fire, or (one time in three) adrift in a skiff with a
+  hand flare in water clear for 260 m, drifting 0.35 m/s for at most 120 m. Either way landable water (110 m clear,
+  a 650 m lane) lies within 420 m with a straight taxi to the pickup point (the skiff itself, or deep water 35 m
+  off the camp's beach).
+- **The tip** (`tip-model.js`) is still given in words, in the objective panel: a compass sector (45 degrees) and a
+  distance band from home ("Smoke reported north of home, 4 to 6 km out, near the shore. Wind from the west at
+  8 kt."), or, two times in five, a 2 km band from a named summit near the party, which the nav map shows with
+  home. The wind is mentioned when the Wind setting is on (`wind.report()`).
+- **The marker** (`marker-model.js`, pure). The pilot always has a navigation target (4.9: the yellow diamond with
+  its distance, the heading box, the nav map's course line), set through the shared objective. The menu setting
+  **Rescue search: Marker / Area** (`set.rescueSearch`, registered by `index.js`; the mission's one difficulty,
+  PLAN rule 11) says what it shows. *Marker* (the default): the pickup itself from the first frame, label
+  "Rescue"; a drifting skiff's marker follows it in 3 m steps. *Area*: the middle of a search circle of 900 m
+  radius that has the party somewhere inside it (its centre at most 675 m from them), label "Search area", drawn
+  as a ring on the nav map; it snaps onto the party, for good, once the aircraft is within 1.5 km of them or has
+  them in sight.
+- **In sight** (as before): within 2.3 km (the flare: 1.5 km) of the pilot's eye with nothing in the way, checked
+  against the terrain every 0.4 s. It now only changes the words (a toast, "fly out" to "pick up") and snaps an
+  Area marker; the smoke (`smoke-view.js`: sprites that rise, grow, fade and lean with the wind) is flavour and
+  shows the wind.
+- **The people** (three on the beach in front of a camp, two in a skiff; `RESCUE.PEOPLE_*`). Each is a figure of
+  nine meshes (`figure-view.js`: a torso with head, hair or hat, face and a bright orange life jacket with
+  reflective strips; two-part arms and legs; boots) hung from groups whose origins are the joints, with no skin
+  and no bones: a pose is a set of joint angles written into the groups' rotations. Every mesh is one painted,
+  vertex-coloured geometry (`paint-view.js`) and all of them, and the skiff (`skiff-view.js`, a lofted hull, one
+  mesh), share one material; they cast shadows on High. Looks (`look-model.js`, pure): skin, hair colour and style
+  (short, long, bun, beanie, cap), shirt, trousers, boots, height and build, drawn so that no two of a party look
+  alike. What they do (`people-model.js`, pure): a state machine for the party, `wave` (both arms overhead,
+  sweeping together) to `cheer` (jumping, arms thrown up and shaking) while the aircraft is within 320 m and back
+  beyond 420 m; `board` when the aircraft stops for them: each sets off 0.7 s after the one before, runs down the
+  beach, wades, swims where the water is deeper than 0.95 m (a crawl) and climbs onto the float and in (9 m/s, 2.6
+  to 7 s, `party-model.js`); `aboard` (nobody to be seen); at the pier `ashore` (up the ladder at the berth end,
+  along the deck, `pier-model.js`) and `thanks` (waving on the deck, a hop now and then). `crowd-view.js` puts the
+  figures where the phase has them; they face the aircraft, are out of step with each other, and are drawn only
+  within 1.6 km of it. The first person in the skiff holds the flare (a flickering additive sprite in the hand).
+  An update allocates nothing.
+- **The pier** (`pier-model.js`, pure). A wooden dock of `sim.world.addDock` (4.7: the supply run's pier on piles,
+  with its shed and flag) off a shore 0.5 to 1.4 km from home (`findShoreWater`, wider rings up to 4.4 km when
+  the first finds nothing; in open water 400 m north of home on a coast without shores), built at the start and
+  marked "Pier" on the nav map. The berth is 14 m off its end. Once the party is aboard it is the navigation
+  target ("Pier"); the mission completes when the aircraft is at rest within 32 m of the berth (the supply run's
+  rule) and the party has climbed out and stood waving for 2.5 s (about 9 s after berthing).
+- **Steps** (`objective-model.js`, pure words; `rescue-task.js` wires them): search (the tip, fly out, pick up),
+  boarding, deliver, ashore. Stopping within 60 m of the pickup starts the boarding whether or not they were "in
+  sight". The search is called off after 15 minutes without a pickup (fail, headline "Search called off"); there
+  is no limit on the way to the pier.
+- **Score** out of 100: 50 for the time to the berth (full up to 8 min, none from 18 min) and 50 for the landings
+  (the mean of the one beside the party and the one at the pier).
+- `mission:planned` carries `{ id, target, area, landmark, pier: { x, z, facing, berth }, marker: { exact, centre,
+  radiusM }, tip }`.
+- Tests: `tests/unit/missions-rescue.test.js` (the tip, the area, the party's place) and
+  `missions-rescue-party.test.js` (the marker, the people's state machine and poses, looks, the way aboard, the
+  pier and berthing, the words); `tests/e2e/missions-rescue.test.js` flies it from the marker to the pier.
+  `node tests/harness/rescue-shots.mjs` takes phone pictures (844x390, text Small and Medium) to
+  `tests/artifacts/rescue/`.
 
 **Short lake** (`shortlake`, Hard). Fly to a small lake or tight cove in the hills, land, stop at
 the yellow buoy for 2.5 s and a load of drill cores comes aboard (`aircraft.load`, in 50 kg crates
@@ -1241,7 +1285,9 @@ sightSeen(sight, pos)  -> the scenic flight's rule (within 520 m, no more than 2
 planPickup(near, rand) -> somebody adrift near a point, with room to land beside them (the rescue's boat
                           finder, 1.5 km round, then 3 km): { x, z, landing: { x, z, heading } }, or null
 atPickup(plane, spot)  -> at rest on the water within 60 m (the rescue's rule)
-showParty(spot)        -> the rescue's skiff with its hand flare: { update(timeS), dispose() }
+showParty(spot)        -> the rescue's skiff with one of its people waving in it, holding the hand flare:
+                          { update(timeS), board(), aboard(), dispose() }. board(): the person comes out to the
+                          aircraft (sim.plane) and in; aboard(): they are in. The skiff stays until dispose()
 shortLakes(centre)     -> the short lakes 1 to 6 km round a place (the short lake's survey and departure
                           check, planned for 1900 kg): [{ id: 'lake:x,z', name, x, z (the buoy), lake: { x, z },
                           lengthM, runHeading }]. Each centre is surveyed once per session (about 0.1 s)
@@ -1616,10 +1662,12 @@ Everything else is the usual loop: accept, fly, UNLOAD, the slip. There are no n
   - A toast reports each sight shown and each bumpy landing ("Bump! The sightseers wince (-6)").
   - The score is the comfort left.
 - **Rescue** (`kind: 'passengers'`, one seat).
-  - Somebody is adrift round the route's middle (`planPickup`), shown by the rescue's skiff with its flare
-    (`showParty`).
-  - Land, taxi up and stop within 60 m (`atPickup`). The person then comes aboard (`cargoDueKg`: no load before)
-    and the job flies on to its dock.
+  - Somebody is adrift round the route's middle (`planPickup`), shown by the rescue's skiff with a person
+    waving in it, flare in hand (`showParty`; they jump when the aircraft comes close). The pickup is the job's
+    navigation target ("Pick-up") from the moment the job is taken.
+  - Land, taxi up and stop within 60 m (`atPickup`). The person then comes aboard (`cargoDueKg`: no load before;
+    `skill-view.js` has them swim out and climb in with the party's `board()`, for show: the load is aboard at
+    once) and the job flies on to its dock.
   - The score is the landing before the pickup.
 - **Short lake** (`kind: 'supply'`, at most `SHORT_LAKE_MAX_KG`).
   - The destination is a lake from `shortLakes(dock)`, 1 to 7 km away, with `dest.berthless = true` and a yellow
@@ -2077,15 +2125,16 @@ The work mode's pay slip (4.18) also takes the upper third, below the objective 
 it lets touches through.
 
 **A phone held upright** (`@media (orientation:portrait) and (pointer:coarse)` in `css/base.css`, with a line each in
-`school.css` and `career.css`). The game asks to be turned sideways but stays playable, so the HUD is laid out for the
-narrow screen, top to bottom: IAS and ALT with a compact MAP | CAM | MENU row that clears them, the `left` slot; from
-`--pt-y` (142 px, 150 at Text size Medium) the heading box and the objective panel at the left (178 px wide while the
-map shows, the heading row wrapping) and the nav map at the right beside them; from `--pt-mid` (322 / 342 px) the
-school's caption and the pay slip, the banner 64 px lower; the flash at mid-height; then the toast and the
-"Turn your phone sideways" prompt just above the throttle, readouts and buttons, never on them. The action button
-stands over the flaps, the coach pad over both (the prompt is hidden while the coach shows), and a `bottom-left`
-chip stacks its label over its value, clear of the flaps. `tests/e2e/ui.test.js` checks at 390x844, Small and
-Medium, that none of these boxes overlap.
+`school.css` and `career.css`). Every control scheme works this way up (the touch stick does not care, and tilt reads
+the phone in the screen's own frame via `screen.orientation.angle`, `js/core/input.js`), so nothing asks the pilot to
+turn the phone; the HUD is laid out for the narrow screen, top to bottom: IAS and ALT with a compact MAP | CAM | MENU
+row that clears them, the `left` slot; from `--pt-y` (142 px, 150 at Text size Medium) the heading box and the
+objective panel at the left (178 px wide while the map shows, the heading row wrapping) and the nav map at the right
+beside them; from `--pt-mid` (322 / 342 px) the school's caption and the pay slip, the banner 64 px lower; the flash
+at mid-height; then the toast just above the throttle, readouts and buttons, never on them. The action button stands
+over the flaps, the coach pad over both, and a `bottom-left` chip stacks its label over its value, clear of the flaps.
+`tests/e2e/ui.test.js` checks at 390x844, Small and Medium, that none of these boxes overlap and that no prompt asks
+to turn the phone sideways.
 
 The menu is a column: title, tab bar, one scrolling pane, Start row. At 844x390 the tag line
 is hidden and the pane gets about 240 px of height. Put long content in your own tab.
@@ -2134,11 +2183,37 @@ export function install(sim) {
 Run from `seaplane/`:
 
 ```
-npm run test:unit      node --test "tests/unit/**/*.test.js"            (a second, no browser)
-npm run test:e2e       node --test --test-concurrency=2 "tests/e2e/**/*.test.js"   (about two minutes)
-npm test               both
-node --test tests/e2e/seams.test.js    one file
+npm run test:unit                      node --test "tests/unit/**/*.test.js"   (seconds, no browser)
+npm run test:e2e                       every e2e file: node tools/e2e.mjs, 4 files at a time, the slowest first
+                                       (16 to 20 minutes on 4 cores with another suite running alongside; 4 at a time beat 2 and 3)
+npm run test:e2e:quick                 only the e2e files related to what changed since main (tools/e2e-related.mjs)
+npm run test:e2e:quick -- trim ui      only the e2e files whose name contains one of the words
+npm test                               unit, then the full e2e suite
+node --test tests/e2e/seams.test.js    one file, plain node --test
 ```
+While iterating, run the quick variant (`--list` shows the files it picked and why, without running them;
+`-j N` sets how many files run at a time; anything after a second `--` goes to `node --test`, e.g.
+`npm run test:e2e:quick -- trim -- --test-name-pattern=Auto`). Run the full suite once before a merge.
+The related files are a heuristic: a changed e2e file or harness module (the files that import it; `game.mjs`:
+all), a classic script in `js/core`/`js/api` (the files named after it and every file that names one of its
+top-level functions or variables), a feature folder (the files named after the feature and those that use its
+services), css and `index.html` (ui, text-size and the feature's files), the service workers (offline), plus
+`boot` and `golden` whenever game code changed. `tools/e2e.mjs` keeps the seconds each file took in
+`tests/.cache/e2e-durations.json` and starts the slowest first next time.
+
+**Keeping the e2e suite fast.** Rendering is the cost: software GL (SwiftShader) is CPU-bound, a drawn frame
+takes 0.5 to 3 s depending on the viewport and the load, and the first drawn frame of a page costs 10 to 20 s
+more (its shaders are compiled for the screen). Hence:
+- The harness freezes the real-time loop from the first script on (an init script, before any frame): a boot
+  takes about 5 s instead of 30 to 50 s. A test that needs the menu drawn draws it (`renderFrames`).
+- `renderFrames(n)` lets the terrain stream in without drawing and then draws exactly `n` frames: ask for the
+  frames the test needs (the HUD is redrawn with the first; the chase camera needs several to catch up, and
+  `camInit = false` puts it behind the aircraft at once; Turbo's read-out waits for 0.25 s of frames, a drawn
+  frame counting 0.1 s at most), not frames to wait for terrain.
+- Simulate with `advance()`; draw only to look at the picture, the HUD or the map. Use a small viewport
+  (`size: { width: 400, height: 225 }`) where the size does not matter; frames cost about their pixel count.
+- Never wait for wall-clock time where a debug call can step the game; the suite runs several browsers at once
+  on few cores, so real-time waits stretch.
 Nothing is installed by these commands. The e2e suite needs the globally installed
 Playwright with Chromium; the harness loads it with `createRequire`. three.js is fetched
 once with `npm pack three@0.128.0` into `tests/.cache/` (git-ignored). Screenshots go to

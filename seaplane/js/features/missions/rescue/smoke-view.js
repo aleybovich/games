@@ -45,6 +45,19 @@ function glowTexture() {
   return new THREE.CanvasTexture(canvas);
 }
 
+/** A glowing sprite sizeM across (a fire, a hand flare): additive, so it shows from afar. */
+export function createGlow(sizeM) {
+  const material = new THREE.SpriteMaterial({ map: glowTexture(), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false });
+  const glow = new THREE.Sprite(material);
+  glow.scale.setScalar(sizeM);
+  return glow;
+}
+
+/** The flicker of a flame at timeS, as an opacity. */
+export function flicker(timeS) {
+  return 1 - GLOW_FLICKER + Math.sin(timeS * GLOW_FLICKER_RATE) * GLOW_FLICKER;
+}
+
 /**
  * createSmokeColumn({ scale, glow }) -> { object, update(timeS, windX, windZ) }
  * scale: 1 for a camp fire, less for a hand flare; glow: draw the fire at the foot.
@@ -63,8 +76,7 @@ export function createSmokeColumn(options) {
   }
   let glow = null;
   if (options.glow) {
-    glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }));
-    glow.scale.setScalar(GLOW_SIZE_M * scale);
+    glow = createGlow(GLOW_SIZE_M * scale);
     glow.position.y = (GLOW_SIZE_M * scale) / 3;
     group.add(glow);
   }
@@ -81,7 +93,7 @@ export function createSmokeColumn(options) {
       sprite.scale.setScalar((PUFF_START_SIZE_M + (PUFF_END_SIZE_M - PUFF_START_SIZE_M) * share) * scale);
       sprite.material.opacity = PUFF_OPACITY * (1 - share) * Math.min(1, share * 6);
     }
-    if (glow) glow.material.opacity = 1 - GLOW_FLICKER + Math.sin(timeS * GLOW_FLICKER_RATE) * GLOW_FLICKER;
+    if (glow) glow.material.opacity = flicker(timeS);
   }
 
   return { object: group, update };

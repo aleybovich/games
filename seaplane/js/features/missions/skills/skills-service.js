@@ -6,7 +6,7 @@ import { airAt } from '../shared/air-at.js';
 import { isSightSeen } from '../scenic/sights-model.js';
 import { createPartyView } from '../rescue/party-view.js';
 import { feelPlane, createSmoothness, smoothLanding, smoothReport, smoothScore } from './smoothness-model.js';
-import { findShortLakes, isAtLakeStop, isAtPickupSpot, planPickupNear, planSightsAlong } from './skills-model.js';
+import { findShortLakes, isAtLakeStop, isAtPickupSpot, placeRandom, planPickupNear, planSightsAlong } from './skills-model.js';
 
 function copy(value) {
   return JSON.parse(JSON.stringify(value));
@@ -36,17 +36,22 @@ export function createMissionsService(sim) {
     return copy(lakes.get(key));
   }
 
-  /** A skiff adrift with a hand flare at spot { x, z }: { update(timeS), dispose() }. */
+  /**
+   * Somebody adrift in a skiff at spot { x, z }, waving, with a hand flare: { update(timeS), board(), aboard(),
+   * dispose() }. board(): they come out to the aircraft; aboard(): the last one is in (the skiff stays).
+   */
   function showParty(spot) {
     const where = { x: spot.x, z: spot.z };
-    const view = createPartyView(sim, { kind: 'boat', x: where.x, y: 0, z: where.z });
+    const view = createPartyView(sim, { kind: 'boat', x: where.x, y: 0, z: where.z, seaward: 0 }, { count: 1, rand: placeRandom(where.x, where.z) });
     const point = { x: where.x, y: 0, z: where.z };
     const air = { x: 0, y: 0, z: 0 };
     return {
       update(timeS) {
         airAt(sim, point, air);
-        view.update(timeS, where, air.x, air.z);
+        view.update(timeS, where, air.x, air.z, sim.plane.pos);
       },
+      board: () => view.board(sim.plane.pos),
+      aboard: view.aboard,
       dispose: view.dispose,
     };
   }

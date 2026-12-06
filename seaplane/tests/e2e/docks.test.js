@@ -38,8 +38,7 @@ test('every cabin berth has its dock: deck at the record\'s height under the doc
     const sim = window.SeaplaneSim;
     const r = await sim.world.cabinInChunk(cx, cz);
     sim.debug.reset({ x: r.berthX, z: r.berthZ, headingDeg: (r.approachHeadingDeg + 180) % 360 });
-    await sim.debug.renderFrames(10);
-    await sim.debug.renderFrames(2);
+    await sim.debug.renderFrames(2); // the terrain streams in first
     const model = chunks.get(chunkKey(cx, cz)).group.children.find(child => child.isGroup);
     model.updateMatrixWorld(true);
     const down = (x, z) => {

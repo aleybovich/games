@@ -9,7 +9,7 @@
 //   await game.close();
 //
 // Headless Chromium renders with software GL (about one frame per second), so the
-// harness freezes the real-time loop after boot and tests fast-forward the
+// harness freezes the real-time loop from the start and tests fast-forward the
 // simulation with `advance()`. Rendering is switched on only for screenshots.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -75,6 +75,7 @@ export class Game {
         if (localStorage.getItem(key) === null) localStorage.setItem(key, value);
       }
     }, storage);
+    await this.context.addInitScript(freezeFromTheStart);
     this.page = await this.context.newPage();
     this.watchErrors(this.page);
   }
@@ -90,13 +91,13 @@ export class Game {
   async boot({ realtime = false } = {}) {
     await this.page.goto(GAME_URL, { waitUntil: 'load', timeout: BOOT_TIMEOUT_MS });
     await this.waitForMenu();
-    if (!realtime) await this.freeze(true);
+    await this.freeze(!realtime);
   }
 
   async reload({ realtime = false } = {}) {
     await this.page.reload({ waitUntil: 'load', timeout: BOOT_TIMEOUT_MS });
     await this.waitForMenu();
-    if (!realtime) await this.freeze(true);
+    await this.freeze(!realtime);
   }
 
   async waitForMenu() {
@@ -172,6 +173,40 @@ export class Game {
     if (this.browser) await this.browser.close();
     this.browser = null;
   }
+}
+
+/**
+ * Page-side init script: the real-time loop is frozen (no simulation from real frames, nothing drawn) from the moment
+ * `SeaplaneSim.debug` exists, before the first frame. Software GL draws about a frame a second, and the frames the
+ * menu drew while the feature modules were still loading made a boot take 30 to 50 s instead of about 5. A test that wants the
+ * real-time loop asks for it (`boot({ realtime: true })`, `freeze(false)`).
+ */
+function freezeFromTheStart() {
+  let sim;
+  Object.defineProperty(window, 'SeaplaneSim', {
+    configurable: true,
+    enumerable: true,
+    get: () => sim,
+    set(value) {
+      sim = value;
+      Object.defineProperty(window, 'SeaplaneSim', { value, writable: true, configurable: true, enumerable: true });
+      if (!value || typeof value !== 'object') return;
+      let debug;
+      Object.defineProperty(value, 'debug', {
+        configurable: true,
+        enumerable: true,
+        get: () => debug,
+        set(api) {
+          debug = api;
+          Object.defineProperty(value, 'debug', { value: api, writable: true, configurable: true, enumerable: true });
+          if (api && api.setRealtime && api.setRendering) {
+            api.setRealtime(false);
+            api.setRendering(false);
+          }
+        },
+      });
+    },
+  });
 }
 
 function resolveSize(size) {

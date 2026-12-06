@@ -134,7 +134,7 @@ export function renderingSuite(quality) {
         const sky = sim.env.sky;
         const rebuilds = [];
         const frames = async () => {
-          await sim.debug.renderFrames(2);
+          await sim.debug.renderFrames(1); // a drawn frame decides whether to bake (updateEnvMap)
           rebuilds.push(ENV_MAP.rebuilds);
         };
         ENV_MAP.minIntervalS = 0;

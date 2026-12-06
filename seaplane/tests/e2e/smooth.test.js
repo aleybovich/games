@@ -88,6 +88,8 @@ function turnAround() {
 
 test('new terrain joins a few chunks a frame, nearest first, and is on the GPU before it is seen', async () => {
   const game = await launch('low');
+  // the menu is drawn before a flight starts (the harness boots without drawing): what is in view there is on the GPU
+  await game.evaluate(() => window.SeaplaneSim.debug.renderFrames(1));
   await game.startTask('free', { seed: 1 });
   const streamed = await game.evaluate(streamNewTerrain);
   assert.ok(streamed.settled, 'the terrain settled');

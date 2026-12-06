@@ -253,6 +253,16 @@ test('a crash in the lesson still offers the rewind and the debrief; the lesson 
   game.assertNoErrors();
 });
 
+/** Saves a screenshot with the chase camera settled behind the aircraft: it is put there at once (as at the start of a
+ *  flight) instead of being drawn catching up with the flight that advance() flew without drawing. */
+async function lessonScreenshot(file) {
+  await game.evaluate(() => {
+    /* global camInit:writable */
+    camInit = false;
+  });
+  await game.screenshot(path.join(ARTIFACTS, file), { frames: 4 });
+}
+
 test('screenshots: Watch and Guided at desktop and phone size', async () => {
   await setWind('off', null);
   const sizes = { desktop: { width: 1280, height: 720 }, phone: 'phone' };
@@ -260,20 +270,20 @@ test('screenshots: Watch and Guided at desktop and phone size', async () => {
     await game.setSize(viewport);
     await game.startTask('school', { seed: 7 });
     await game.advance(4);
-    await game.screenshot(path.join(ARTIFACTS, `school-${size}-takeoff.png`), { frames: 12 });
+    await lessonScreenshot(`school-${size}-takeoff.png`);
     await game.advance(66);
-    await game.screenshot(path.join(ARTIFACTS, `school-${size}-downwind.png`), { frames: 12 });
+    await lessonScreenshot(`school-${size}-downwind.png`);
     await game.evaluate(() => document.getElementById('nav-big').click());
     await game.advance(1);
-    await game.screenshot(path.join(ARTIFACTS, `school-${size}-map.png`), { frames: 12 });
+    await lessonScreenshot(`school-${size}-map.png`);
     await game.evaluate(() => document.getElementById('nav-big').click());
     await flyUntil(state => state.status && state.status.phase === 'final', 120, 2);
     await game.advance(10);
-    await game.screenshot(path.join(ARTIFACTS, `school-${size}-final.png`), { frames: 12 });
+    await lessonScreenshot(`school-${size}-final.png`);
     await game.page.keyboard.press('KeyW');
     await setPilot({ vsMs: -2.5, throttle: 1 });
     await game.advance(8);
-    await game.screenshot(path.join(ARTIFACTS, `school-${size}-guided-advice.png`), { frames: 12 });
+    await lessonScreenshot(`school-${size}-guided-advice.png`);
     await game.evaluate(() => window.SeaplaneSim.debug.setPilot(null));
   }
   await game.setSize('desktop');

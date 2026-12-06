@@ -208,6 +208,16 @@ export function timeScore(seconds, cfg = RESCUE) {
   return 1 - (seconds - cfg.PAR_TIME_S) / (cfg.SLOW_TIME_S - cfg.PAR_TIME_S);
 }
 
+/**
+ * One landing score 0..100 for the two landings of a rescue (beside the party, then at the pier): the mean of those
+ * that were made, 0 with none. Each is a landing { score } or null.
+ */
+export function landingsScore(pickupLanding, pierLanding) {
+  const made = [pickupLanding, pierLanding].filter(Boolean);
+  if (!made.length) return 0;
+  return made.reduce((sum, landing) => sum + landing.score, 0) / made.length;
+}
+
 /** The score out of 100: { score, time, landing } (points, rounded). landingScore is 0..100. */
 export function rescueScore(seconds, landingScore, cfg = RESCUE) {
   const time = Math.round(cfg.TIME_POINTS * timeScore(seconds, cfg));

@@ -351,7 +351,7 @@ test('pictures at 1280x720 and 844x390: normal, zoomed in on a cabin, and a targ
         /* global toggleBigMap */
         if (MAP.big !== big) toggleBigMap();
         resetMap(r);
-        await window.SeaplaneSim.debug.renderFrames(4);
+        await window.SeaplaneSim.debug.renderFrames(1); // the terrain and the HUD in place (the screenshot draws two more)
         // the fine tiles come from the worker a few at a time
         for (let i = 0; i < 60; i++) {
           drawMap();

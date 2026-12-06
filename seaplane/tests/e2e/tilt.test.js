@@ -25,22 +25,36 @@ test.after(async () => {
   await game.close();
 });
 
-const wait = ms => game.evaluate(t => new Promise(resolve => setTimeout(resolve, t)), ms);
 const setBeta = beta => game.evaluate(b => { window.__tiltBeta = b; }, beta);
+// Waits on the page's own clock, not a fixed time: the suite runs several browsers on few cores, and a round trip
+// to the page can take longer than the game's settle window.
+const untilSensorReads = beta => game.page.waitForFunction(p => Math.abs(tilt.raw.p - p) < 1e-4, pitchForBeta(beta));
+const untilCentreMeasured = () => game.page.waitForFunction(() => !tiltCentre.active && tilt.zPitch != null);
 // pitch command the pilot's hand produces right now (readInput is the core's per-frame input step)
 const pitchInput = () => game.evaluate(() => { readInput(1 / 60); return input.pitch; });
 const centre = () => game.evaluate(() => tilt.zPitch);
 
 test('the hold after tapping Start becomes level, not the tap and not a flat phone', async () => {
   await setBeta(20); // the thumb on the Start button tips the phone
-  await game.evaluate(() => { window.SeaplaneSim.startTask('free'); });
-  await wait(1200); // the first start also waits for the sensor permission step
-  await setBeta(50); // the hand settles into its natural grip
-  await wait(1400);
+  await game.evaluate(() => {
+    // The first start waits for the sensor permission step. The tap is still felt for 0.2 s after the flight
+    // starts, then the hand settles into its natural grip: timed on the page's clock, as the game times its wait.
+    const stop = window.SeaplaneSim.on('task:start', () => {
+      stop();
+      const settlesAt = tiltCentre.startMs + 200;
+      const settle = setInterval(() => {
+        if (performance.now() < settlesAt) return;
+        clearInterval(settle);
+        window.__tiltBeta = 50;
+      }, 5);
+    });
+    window.SeaplaneSim.startTask('free');
+  });
+  await untilCentreMeasured();
   assert.ok(Math.abs((await centre()) - pitchForBeta(50)) < 0.02, 'centre follows the settled grip');
   assert.equal(await pitchInput(), 0, 'holding the grip gives no pitch input');
   await setBeta(62);
-  await wait(100);
+  await untilSensorReads(62);
   assert.ok(Math.abs(await pitchInput()) > 0.1, 'tilting away from the grip still steers');
 });
 
@@ -50,14 +64,14 @@ test('the centre is measured again when the flight resumes from the menu', async
   await setBeta(75); // the phone is held more upright after the pause
   await game.evaluate(() => resume());
   assert.equal(await pitchInput(), 0, 'no tilt input while the new centre is measured');
-  await wait(1300);
+  await untilCentreMeasured();
   assert.ok(Math.abs((await centre()) - pitchForBeta(75)) < 0.02);
   assert.equal(await pitchInput(), 0);
 });
 
 test('Level re-centres at once on the current angle', async () => {
   await setBeta(40);
-  await wait(100);
+  await untilSensorReads(40);
   await game.evaluate(() => document.getElementById('b-cal').click());
   assert.ok(Math.abs((await centre()) - pitchForBeta(40)) < 0.02);
 });
@@ -76,6 +90,6 @@ test('switching to the touch stick in the menu turns tilt off when the flight re
   }));
   assert.deepEqual(state, { tiltOn: false, levelHidden: true, stickShown: true });
   await setBeta(10); // the phone moves a lot: no steering from it now
-  await wait(100);
+  await untilSensorReads(10);
   assert.equal(await pitchInput(), 0);
 });
