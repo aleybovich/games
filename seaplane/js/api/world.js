@@ -29,6 +29,28 @@
     return true;
   }
 
+  const TREE_LIST_MAX = 512;
+  const TREE_KINDS = ['conifer', 'broadleaf', 'broadleaf'];
+  /**
+   * The trees of the loaded chunks within radiusM of world x, z (those drawn, which the aircraft can hit), at most
+   * 512: [{ x, y, z, heightM, kind: 'conifer' | 'broadleaf', crownRadiusM }], y the foot of the trunk, crownRadiusM
+   * the widest the aircraft finds it (js/core/tree-collision-model.js).
+   */
+  function treesNearList(x, z, radiusM) {
+    const raw = new Float64Array(TREE_LIST_MAX * 5);
+    const count = treesNear(x, z, radiusM, -Infinity, raw, TREE_LIST_MAX);
+    const list = [];
+    for (let k = 0; k < count; k++) {
+      const o = k * 5;
+      const heightM = raw[o + 3];
+      const kind = raw[o + 4];
+      let crownRadiusM = 0;
+      for (let share = 0; share <= 1; share += 0.02) crownRadiusM = Math.max(crownRadiusM, treeRadiusAt(kind, heightM, share, TREE_CFG));
+      list.push({ x: raw[o], y: raw[o + 1], z: raw[o + 2], heightM, kind: TREE_KINDS[kind] || 'broadleaf', crownRadiusM });
+    }
+    return list;
+  }
+
   Object.assign(ctx.world, {
     /** Adds an object to the scene for good (ctx.world.track() objects are removed when the task ends). */
     add: function (object) {
@@ -52,6 +74,9 @@
     cabinInChunk: queryCabin,
     /** Promise of the cabin records within radiusM of world x, z, nearest first; chunks need not be loaded. */
     cabinsWithin: queryCabinsWithin,
+    treesNear: treesNearList,
+    /** The solid volumes of the docks in the scene within radiusM of world x, z (js/core/dock-collision.js). */
+    docksNear: docksNear,
     /** Edge length of a terrain chunk in metres; chunk (cx, cz) covers x in [cx*size, (cx+1)*size). */
     chunkSize: CH.size,
     /** Where every task starts: { x, z, heading } (heading in radians). */

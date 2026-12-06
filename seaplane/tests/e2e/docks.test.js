@@ -143,6 +143,64 @@ test('home is a dock on the shore: the pier from the pontoon beside the aircraft
   game.assertNoErrors();
 });
 
+/**
+ * Page side: a free flight from the home berth, full power at once (with `flaps`, and `yaw` rudder held),
+ * rotating at 55 kt and climbing at 8 degrees for `seconds`. Reports how close any part of the aircraft came to the
+ * home dock's solids (js/core/dock-collision.js): the deepest float or fuselage probe in them, and the least room
+ * between the wing's chord line (and the fin top) and any solid under it.
+ */
+async function takeOffFromHome([seed, flaps, yaw, seconds]) {
+  /* global collectDockSolids, DOCK_PROBES, DOCK_STRIKE_PTS, dockProbeDepth */
+  const sim = window.SeaplaneSim;
+  await sim.startTask('free', { seed });
+  const home = sim.world.home;
+  const solids = [], way = { nx: 0, nz: 0 };
+  const v = new THREE.Vector3();
+  let deepest = 0, leastRoom = Infinity, rotated = false, solidsNear = 0;
+  sim.debug.setPilot((dt, plane) => {
+    if (plane.kt > 55) rotated = true;
+    return { pitch: rotated ? Math.max(-0.5, Math.min(0.5, (8 * Math.PI / 180 - plane.pitch) * 3)) : 0, roll: 0, yaw, throttle: 1, flaps };
+  });
+  for (let t = 0; t < seconds && !sim.plane.crashed; t += 0.1) {
+    sim.debug.advance(0.1);
+    const p = sim.plane;
+    const n = collectDockSolids(p.pos.x, p.pos.z, 14, solids);
+    solidsNear = Math.max(solidsNear, n);
+    for (const probe of DOCK_PROBES) {
+      v.copy(probe.p).applyQuaternion(p.q).add(p.pos);
+      for (let k = 0; k < n; k++) deepest = Math.max(deepest, dockProbeDepth(solids[k], v.x, v.y, v.z, probe.r, probe.hh, way));
+    }
+    for (const point of DOCK_STRIKE_PTS) {
+      v.copy(point.p).applyQuaternion(p.q).add(p.pos);
+      for (let k = 0; k < n; k++) {
+        const s = solids[k];
+        // a thin probe swept down from the wing point: the room left above the solid when it is under the point
+        if (dockProbeDepth(s, v.x, s.cy, v.z, 0.05, s.hy + 0.01, way) > 0) leastRoom = Math.min(leastRoom, v.y - (s.cy + s.hy));
+      }
+    }
+  }
+  sim.debug.setPilot(null);
+  const p = sim.plane;
+  return {
+    crashed: p.crashed, reason: p.crashReason, deepest, leastRoom, solidsNear, airborne: !p.onWater,
+    from: Math.hypot(p.pos.x - home.x, p.pos.z - home.z),
+  };
+}
+
+test('a full-power take-off from the home berth never touches the pontoon, the gangway, the pier, the shed or the lamp', async () => {
+  const game = await launch({ size: SMALL });
+  for (const [seed, flaps] of [[1, 1], [2, 1], [3, 0], [4, 2], [5, 1]]) {
+    const run = await game.evaluate(takeOffFromHome, [seed, flaps, 0, 40]);
+    const what = `seed ${seed}, flaps ${flaps}: ${JSON.stringify(run)}`;
+    assert.equal(run.crashed, false, what);
+    assert.ok(run.solidsNear > 0, 'the home dock is solid: ' + what);
+    assert.equal(run.deepest, 0, 'no float or the fuselage against it: ' + what);
+    assert.ok(run.leastRoom > 0.5, 'the wing well clear over it: ' + what);
+    assert.ok(run.airborne && run.from > 400, 'off and away: ' + what);
+  }
+  game.assertNoErrors();
+});
+
 /** Page side: draws a frame and counts the compiled programs. */
 async function programsNow() {
   await window.SeaplaneSim.debug.renderFrames(1);

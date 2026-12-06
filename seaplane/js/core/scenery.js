@@ -1,5 +1,6 @@
 'use strict';
-/* js/core/scenery.js: Trees and boulders placed on terrain chunks (the cabin model is js/core/cabin-view.js). */
+/* js/core/scenery.js: Trees and boulders placed on terrain chunks (the cabin model is js/core/cabin-view.js), and the
+   trees near a point for the physics (treesNear: the aircraft cannot fly through them). */
 /* ---- trees: layered branch cards (near), low-poly (far) ---- */
 function treeAtlas(){
   const S=512,c=document.createElement('canvas');c.width=c.height=S;const x=c.getContext('2d');const r=mulberry32(77);
@@ -113,3 +114,33 @@ vec4 triRockR(vec3 P,vec3 N,float s){vec3 w=pow(abs(N),vec3(4.0));w/=dot(w,vec3(
     .replace('#include <map_fragment>','vec3 rwn=inverseTransformDirection(normalize(vNormal),viewMatrix);vec4 rk=triRockR(vFogWorld,rwn,0.22);diffuseColor.rgb*=rk.rgb*1.25*mix(0.5,1.0,smoothstep(-0.5,1.5,vFogWorld.y));')
     .replace('#include <lights_fragment_end>','#include <lights_fragment_end>\n{float cs=cloudShadow(vFogWorld);reflectedLight.directDiffuse*=cs;reflectedLight.directSpecular*=cs;}');};
 rockMat.customProgramCacheKey=()=>'rocks';prepMat(rockMat);
+
+/* ---- the trees near a point: the ones drawn are the ones the aircraft can hit (js/core/tree-collision-model.js) ----
+   Every loaded chunk with trees gets a grid of them when it arrives (chunk:add) and loses it when it goes. */
+const TREE_CFG=defaultTreeCollisionConfig();
+const treeChunks=new Map(); // numeric chunk key -> { rec, trees, index, ox, oz }
+function treeChunkKey(cx,cz){return (cx+32768)*65536+(cz+32768);}
+function addChunkTrees(rec){
+  const key=treeChunkKey(rec.cx,rec.cz);
+  if(!rec.trees){treeChunks.delete(key);return;}
+  treeChunks.set(key,{rec,trees:rec.trees,index:buildTreeIndex(rec.trees,CH.size,TREE_CFG),ox:rec.cx*CH.size,oz:rec.cz*CH.size});
+}
+function removeChunkTrees(rec){
+  const key=treeChunkKey(rec.cx,rec.cz),entry=treeChunks.get(key);
+  if(entry&&entry.rec===rec)treeChunks.delete(key);
+}
+SIM.on('chunk:add',addChunkTrees);
+SIM.on('chunk:remove',removeChunkTrees);
+/* Writes the trees within r of world x, z whose top is above minY into out, five numbers each (world x, foot y,
+   world z, height m, kind: 0 conifer, 1 broadleaf, 2 broadleaf in autumn), at most maxCount. Returns how many.
+   Allocates nothing. Only the loaded chunks have trees, and the trees of each are those it is drawn with. */
+function treesNear(x,z,r,minY,out,maxCount){
+  const S=CH.size;let count=0;
+  for(let cz=Math.floor((z-r)/S);cz<=Math.floor((z+r)/S);cz++){
+    for(let cx=Math.floor((x-r)/S);cx<=Math.floor((x+r)/S);cx++){
+      const entry=treeChunks.get(treeChunkKey(cx,cz));
+      if(entry)count=treesInIndex(entry.index,entry.trees,entry.ox,entry.oz,x,z,r,minY,out,count,maxCount);
+    }
+  }
+  return count;
+}

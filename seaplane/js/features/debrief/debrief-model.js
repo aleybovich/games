@@ -53,10 +53,10 @@ import { keyMoments } from './timeline-model.js';
 
 const WATER_KINDS = ['hard-landing', 'nose-down', 'nose-water', 'wingtip-water'];
 const TERRAIN_KINDS = ['terrain', 'wingtip-terrain'];
-const COLLISION_KINDS = ['boat', 'ferry', 'whale'];
+const COLLISION_KINDS = ['boat', 'ferry', 'whale', 'dock'];
 /** Above any weight: a factor the heading names. */
 const FEATURED_RANK = 100;
-const COLLISION_NAMES = { boat: 'fishing boat', ferry: 'ferry', whale: 'whale' };
+const COLLISION_NAMES = { boat: 'fishing boat', ferry: 'ferry', whale: 'whale', dock: 'dock' };
 
 /** What else is worth a look, by the kind of main cause. */
 const LANDING_FACTORS = [sinkFinding, noseLowFinding, bankFinding, fastFinding, steepApproachFinding, flapsFinding,
@@ -170,7 +170,8 @@ function shallowsCause(facts) {
 
 function collisionCause(facts) {
   const name = COLLISION_NAMES[facts.kind];
-  const title = facts.groundSpeedKt > GROUNDING_SPEED_KT ? 'too fast near the ' + name : 'in the ' + name + "'s path";
+  const slowTitle = facts.kind === 'dock' ? 'a wing or the tail over the dock' : 'in the ' + name + "'s path";
+  const title = facts.groundSpeedKt > GROUNDING_SPEED_KT ? 'too fast near the ' + name : slowTitle;
   return cause('collision', title, collisionFinding(facts), WATER_OPS_FACTORS);
 }
 

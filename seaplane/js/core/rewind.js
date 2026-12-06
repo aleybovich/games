@@ -102,12 +102,12 @@ function restoreAircraft(slot){
   st.liftoff=slot.hasLiftoff?Object.assign({},slot.liftoff):null;
   ctrl.pitch=input.pitch=slot.ctrl.pitch;ctrl.roll=input.roll=slot.ctrl.roll;ctrl.yaw=input.yaw=slot.ctrl.yaw;
   copyFields(REWIND_TRIM_FIELDS,slot.trim,trimState);
-  events=[];pendingCrash=null;acc=0;
+  events=[];pendingCrash=null;acc=0;releaseFloatsFromGround();
 }
 
 // The cockpit and the scene follow the restored state: throttle lever, flaps button, no spray left from the crash.
 function restoreCockpit(slot){
-  setThrottle(st.throttle);updateFlapsUI();
+  setThrottle(st.throttle);updateFlapsUI();adoptEngineState();
   spray.clear();foam.clear();
   taskTime=slot.taskTime;
   camPos.copy(slot.camPos);camLook.copy(slot.camLook);camInit=slot.camInit;

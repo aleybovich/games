@@ -132,6 +132,7 @@ function dockGroup(layout){
     geometries.push(g);
   }
   if(layout.lamp)dockHalo(group,layout.lamp);
+  registerDockSolids(group,layout); // solid where it is drawn (js/core/dock-collision.js)
   return {group,geometries};
 }
 

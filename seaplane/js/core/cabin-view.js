@@ -347,6 +347,7 @@ function buildCabin(site,groundAt){
     addCabinMesh(group,cabinGeometry(glass,dock.glass),cabinMats.glass),
   ];
   dockHalo(group,dock.lamp);
+  registerDockSolids(group,dock); // the dock is solid (js/core/dock-collision.js); the cabin's group is the dock's space
   return {group,geometries};
 }
 

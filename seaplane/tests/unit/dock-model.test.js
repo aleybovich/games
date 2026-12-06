@@ -142,8 +142,12 @@ test('the home pontoon lies beside the left float, clear of it, low enough for t
   assert.ok(b.min[0] >= H.innerXM - H.widthM - 0.3, 'as wide as the config says');
   assert.ok(b.min[2] >= H.z0 - 0.3 && b.max[2] <= H.z1 + 0.3);
   for (const p of pontoon.timber.filter(p => CFG.deck.tones.includes(p.tone))) assert.equal(p.y1, H.deckM, 'deck top at the floating height');
-  // as the aircraft takes off along it (to -z), its left wing sweeps over all of it
-  for (const p of pontoon.timber) assert.ok(dockPartsBounds([p]).max[1] < WING_Y_ON_WATER - 0.1, 'under the wing');
+  // as the aircraft takes off along it (to -z), its left wing sweeps over all of it, squatting about half a metre at
+  // full power (a part it touches is a crash: js/core/dock-collision-model.js)
+  for (const p of pontoon.timber) {
+    const pb = dockPartsBounds([p]);
+    assert.ok(pb.max[1] < WING_Y_ON_WATER - 0.6, `a part ${pb.max[1].toFixed(2)} m up under the wing`);
+  }
   assert.equal(pontoon.roof.length, 0, 'no shed on it');
   assert.equal(pontoon.lamp, null, 'no lamp on it');
 });

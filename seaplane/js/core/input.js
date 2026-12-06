@@ -70,14 +70,47 @@ const endStick=e=>{if(e.pointerId!==stick.id)return;stick.id=null;stick.x=stick.
 zone.addEventListener('pointerup',endStick);zone.addEventListener('pointercancel',endStick);
 // throttle
 const thrEl=document.getElementById('thr'),thrKnob=document.getElementById('thrknob'),thrFill=document.getElementById('thrfill');
-function setThrottle(v){st.throttle=clamp(v,0,1);const pct=Math.round(st.throttle*100);
+// Moves the power lever (0..1). While a mission holds it at idle (engineIdleHold) it stays at 0.
+function setThrottle(v){st.throttle=engineIdleHold()?0:clamp(v,0,1);const pct=Math.round(st.throttle*100);
   thrKnob.style.bottom=`calc(6px + (100% - 12px) * ${st.throttle})`;thrFill.style.height=`calc((100% - 12px) * ${st.throttle})`;thrEl.setAttribute('aria-valuenow',pct);}
+
+/* The power lever and an engine that stops and starts (ARCHITECTURE 4.5, sim.aircraft.engine.idleHold).
+   - A mission that stops the engine on purpose (people climbing on or off the floats) sets idleHold to the words
+     to show: the lever goes to idle and stays there until the hold ends, so the engine starts again at idle. The
+     pilot pushing the lever up meanwhile gets those words as a toast, at most every ENGINE_LEVER.hintEveryS.
+   - An engine that starts again while the aircraft sits on the water (fuel again, a hold released) starts at idle,
+     whatever the lever was left at. In the air the lever stays where it is. A reset, a placement or a rewind sets the
+     lever itself (the engine may come back with it), so the next frame only takes note of the engine then. */
+const ENGINE_LEVER={hintEveryS:4};
+const engineLever={wasRunning:true,adopt:true,hintAtMs:-Infinity};
+function engineIdleHold(){
+  const hold=SIM.aircraft.engine.idleHold;
+  return typeof hold==='string'&&hold?hold:null;
+}
+// Once per flying frame, before the physics: the lever follows the engine as described above.
+function settleThrottleForEngine(){
+  const running=!!SIM.aircraft.engine.running;
+  const restarted=running&&!engineLever.wasRunning&&!engineLever.adopt;
+  engineLever.wasRunning=running;engineLever.adopt=false;
+  if(st.throttle>0&&(engineIdleHold()||(restarted&&st.onWater)))setThrottle(0);
+}
+// The lever was set together with the aircraft (reset, placement, rewind): the next frame takes the engine as it is.
+function adoptEngineState(){engineLever.adopt=true;}
+// The pilot moves the lever (touch, arrow keys, W/S): while it is held at idle, say why it does not move.
+function pilotThrottle(v){
+  const hold=engineIdleHold();
+  if(hold&&v>st.throttle){
+    const now=performance.now();
+    if(now-engineLever.hintAtMs>ENGINE_LEVER.hintEveryS*1000){engineLever.hintAtMs=now;SIM.ui.toast(hold);}
+  }
+  setThrottle(v);
+}
 let thrId=null;
-const thrSet=e=>{const r=thrEl.getBoundingClientRect();setThrottle(1-(e.clientY-r.top-6)/(r.height-12));};
+const thrSet=e=>{const r=thrEl.getBoundingClientRect();pilotThrottle(1-(e.clientY-r.top-6)/(r.height-12));};
 thrEl.addEventListener('pointerdown',e=>{notePilotInput('throttle');thrId=e.pointerId;thrEl.setPointerCapture(e.pointerId);thrSet(e);});
 thrEl.addEventListener('pointermove',e=>{if(e.pointerId===thrId)thrSet(e);});
 thrEl.addEventListener('pointerup',e=>{if(e.pointerId===thrId)thrId=null;});
-thrEl.addEventListener('keydown',e=>{if(e.code.startsWith('Arrow'))notePilotInput('throttle');if(e.code==='ArrowUp'||e.code==='ArrowRight'){setThrottle(st.throttle+0.05);e.preventDefault();}if(e.code==='ArrowDown'||e.code==='ArrowLeft'){setThrottle(st.throttle-0.05);e.preventDefault();}});
+thrEl.addEventListener('keydown',e=>{if(e.code.startsWith('Arrow'))notePilotInput('throttle');if(e.code==='ArrowUp'||e.code==='ArrowRight'){pilotThrottle(st.throttle+0.05);e.preventDefault();}if(e.code==='ArrowDown'||e.code==='ArrowLeft'){pilotThrottle(st.throttle-0.05);e.preventDefault();}});
 
 const userStick={pitch:0,roll:0};
 // The pilot touching the controls while a task's autopilot flies: 'pilot:input' { control } tells the task, which may
@@ -104,7 +137,7 @@ function readInput(dt){
   let p=0,r=0,y=0;
   const k=c=>keys[c]?1:0;
   p+=k('ArrowDown')-k('ArrowUp');r+=k('ArrowRight')-k('ArrowLeft');y+=k('KeyD')-k('KeyA')+k('KeyE')-k('KeyQ');
-  if(k('KeyW'))setThrottle(st.throttle+dt*0.9);if(k('KeyS'))setThrottle(st.throttle-dt*0.9);
+  if(k('KeyW'))pilotThrottle(st.throttle+dt*0.9);if(k('KeyS'))pilotThrottle(st.throttle-dt*0.9);
   if(settings.control==='stick'||(!tilt.on&&isTouch)){p+=stick.y;r+=stick.x;}
   if(tilt.on&&tilt.zPitch!=null){
     const dz=(v,z)=>Math.abs(v)<z?0:v-Math.sign(v)*z;
@@ -118,6 +151,7 @@ function readInput(dt){
   watchPilotStick(dt);
   if(autopilot)applyPilotCommand(autopilot(dt));
   if(debugPilot)applyPilotCommand(debugPilot(dt,planeView));
+  settleThrottleForEngine();
   // the elevator trim (trim.js): Manual turns the wheel; Auto takes over a held pitch input
   input.pitch=trimPitchInput(input.pitch,dt,!!autopilot&&!debugPilot);
   const s=1-Math.exp(-dt*9);

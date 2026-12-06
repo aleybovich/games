@@ -39,6 +39,11 @@ seaplane/
     rewind-history.js rewind.js
     dock-model.js          the wooden docks as numbers, pure (unit-tested in Node); dock-view.js draws them (4.7)
     home-site.js           where home is: START, the berth every flight starts at, and the home dock's plan (4.7)
+    dock-collision-model.js dock-collision.js   the docks as solid volumes (pure, unit-tested) and the built docks near
+                           a point (docksNear); every dock registers itself where it is built (4.7, physics in 4.6)
+    tree-collision-model.js the trees as solid things, pure (unit-tested): shape, grid index, a straight part in a tree;
+                           scenery.js indexes each chunk's trees and answers treesNear (4.7)
+    ground-contact-model.js floats on land, pure (unit-tested): Coulomb friction and the running-aground rule (4.6)
     sightline-model.js     line of sight to the navigation target, pure (unit-tested); target-sight.js runs it (4.9)
     map-view-model.js map-gesture-model.js   the nav map's camera and gestures, pure logic (unit-tested in Node);
                            nav-map.js draws the map, nav-map-input.js wires its buttons and gestures (4.9)
@@ -354,7 +359,7 @@ five distances do not show as bands. Physics should use the plain rule.
 
 ```
 emptyMassKg: 1560, payloadKg: 160, fuelKg: 180, fuelCapacityKg: 260,
-engine: { running: true, powerScale: 1 },
+engine: { running: true, powerScale: 1, idleHold: null },
 liftScale: 1   multiplies the wing's lift coefficient (a STOL kit, a bigger wing: above 1)
 dragScale: 1   multiplies the airframe's parasite drag (fairings: below 1)
 totalMassKg()  -> empty + payload + fuel (never below 800)
@@ -368,6 +373,12 @@ that is not a positive number reads as 1. The moments of inertia are fixed; load
 propeller slows, the RPM read-out goes to 0 and the engine sound fades out; in the air the propeller still
 windmills and drags like an idling one (`propellerDragAreaM2` in `js/core/physics.js`, PLAN 1.7).
 `plane.massKg` is the mass physics used on the last step.
+`engine.idleHold`: null, or the words to show while a mission holds the power lever at idle (people climbing on or
+off the floats, 4.15 `createEngineHold`). While it is set the lever stays at 0, whoever moves it (touch, keys, a
+task, `sim.debug`), and the pilot pushing it up is shown the words as a toast (at most every 4 s). An engine that
+starts again while the aircraft sits on the water (a hold released, fuel again) starts at idle, whatever the lever
+was left at; in the air the lever stays where it is. A reset, a placement or a rewind sets the lever itself
+(`js/core/input.js`, `settleThrottleForEngine`). Every reset on the water puts it back to null.
 
 **The look** (`js/core/aircraft-look.js`; what a look may be: `aircraftLook` in `js/api/aircraft.js`). Looks
 only: the physics never reads it, so the golden trajectories cannot change with it.
@@ -441,6 +452,40 @@ resume at a dock; emits `reset` with `airborne: false` and so restores the defau
 pilot can move it again at once), `ctx.complete(text, stats)`, `ctx.fail(text, stats, headline)`
 (`stats` as for `complete`; `headline` replaces the result title "Crashed" for a failure that is
 not a crash, e.g. "Search called off"; both optional).
+
+**Contact with land, trees and docks** (`physicsStep` in `js/core/physics.js`; the numbers are in three pure,
+unit-tested models). All three only add to what was there: in open water and in the air nothing changes, so the
+golden flights are the same bit for bit.
+- *Floats on the ground* (`js/core/ground-contact-model.js`). Every float point at or below the ground (a beach, the
+  bottom of shallow water, a meadow) is pushed out along the ground's normal (the slope measured over 2.5 m) and held
+  by Coulomb friction: up to 0.7 of its load without moving (a stiff spring to where it came to rest), 0.55 of it
+  while it slides. Four ground-only points at the bows and sterns of the floats keep the aircraft from pivoting about
+  a float's middle. Full power is about 45 % of the weight, so a float nosed onto a beach stops there, is pushed at
+  most a little further while the sterns are still afloat, and never climbs a hill. There is no reverse thrust: a tow
+  (career), a rewind or the wind gets it off. Touching the ground at more than 4.5 m/s is still "Ran aground at speed"
+  / "Floats struck the bottom". *Running aground* (`agroundReason`): with every float point out of the water and at
+  least one on the ground, moving more than 3 m over the ground is "Ran aground", and resting for 1 s on ground
+  steeper than 0.35 (rise per metre) is "Ran aground on a steep bank". Both are ordinary crashes (crash screen,
+  debrief, rewind, the career's tow).
+- *Trees* (`js/core/tree-collision-model.js`). The scenery's own trees (the per-chunk list `chunks.js` builds;
+  `scenery.js` indexes each chunk's trees in a 25 m grid on `chunk:add` and drops them on `chunk:remove`) are bodies
+  of revolution: a conifer a cone on a short trunk, a broadleaf a trunk under a round crown, a little inside the drawn
+  branch tips. Each step, when the aircraft is below the tallest tree near it, three straight parts are tested
+  against the trees within 16 m: the wing from tip to tip, the fuselage from the propeller to the tail, the fin.
+  Crash reasons say where: "Wingtip hit a tree" (the outer 1.8 m), "Wing hit a tree", "Propeller hit a tree",
+  "Fuselage hit a tree", "Tail hit a tree".
+- *Docks* (`js/core/dock-collision-model.js`, `js/core/dock-collision.js`). Every dock is solid: the volumes come
+  from its own layout (`dock-model.js`: the deck's planks merge into one slab, a pile into one post; the timber and
+  the glass, not the thin roof plates), registered where it is built (`registerDockSolids` in `dock-view.js` for the
+  home dock and `sim.world.addDock`, in `cabin-view.js` for a cabin's dock) and placed from the THREE object at the
+  time of the question, so a dock is solid wherever it is drawn. The floats (slices every 0.5 m), the cowling, the
+  belly, the rear fuselage and the tail are upright probes: a probe in a dock is pushed out level, firm but soft
+  (60 kN/m and 9 kN·s/m a probe: a bump comes back at about a fifth of its speed), with friction 0.3 along the face,
+  so the aircraft slides along a dock, rests against it and is pushed round it as it turns. Closing on a dock faster
+  than 3.2 m/s (about 6 kt) is "Struck the dock" (the wreck stops at the dock instead of coasting through it). The wing (its chord line, with the dihedral) and the fin top are
+  points: they pass over decks, bollards and crates and crash only into what stands taller (a shed, a lamp, a flag
+  pole): "Wing struck the dock", "Wingtip struck the dock", "Tail struck the dock". The windsock on a dock is a
+  feature's object, not part of the layout, and is not solid.
 
 **Rewind** (PLAN 1.6, `js/core/rewind.js`; the ring buffer is `js/core/rewind-history.js`, pure).
 - *Recording.* At the start of every flying frame, at most every 0.5 s of simulation time
@@ -571,6 +616,12 @@ cabins(minSegs)                -> cabin records of the chunks loaded right now (
                                from 32 a chunk carries the cabin model, so 64 is "close enough to make out")
 cabinInChunk(cx, cz)           -> Promise of the cabin record of that chunk, or null
 cabinsWithin(x, z, radiusM)    -> Promise of the cabin records within radiusM of x, z, nearest first
+treesNear(x, z, radiusM)       -> the trees of the loaded chunks within radiusM (at most 512): { x, y, z, heightM,
+                               kind: 'conifer' | 'broadleaf', crownRadiusM }, y the foot of the trunk. The trees
+                               the aircraft collides with (4.6); none where no chunk is loaded
+docksNear(x, z, radiusM)       -> the solid volumes of the built docks near x, z, in world space: boxes { kind:
+                               'box', cx, cy, cz, hx, hy, hz, yaw } and posts { kind: 'post', x, z, y0, y1, r }
+                               (4.6: every dock is solid, from its own layout)
 warmUp(object)                 registers a model a feature will show later (a boat, a whale, a stand-in with the
                                same materials): it is drawn once off screen, behind the loading screen or at the
                                next frame, so its shaders compile then and never in the middle of a flight
@@ -671,7 +722,9 @@ Nothing but the lamp stands more than 0.5 m above the deck, well under the wing 
   from the berth (`HOME_PLAN.shoreX`), the pier 23.5 m, the platform's inland edge where the ground across its
   width reaches 0.9 m. Its piles reach the beach as drawn at 64 and 128 segments a chunk (`homePileGroundAt`).
   Trees and boulders are kept off the pier, the platform and the shed (`HOME_CLEARING`, two capsules the terrain
-  worker gets a copy of; `instancesClearOfHome` in `chunks.js`). Six draw calls: the pier's four (timber, roof,
+  worker gets a copy of; `instancesClearOfHome` in `chunks.js`). Pier, pontoon and gangway are each solid like every
+  dock (`registerDockSolids` in `dockGroup`; the pontoon's solids ride with it); a full-power take-off from the berth
+  clears all of it, the wing more than half a metre over the pontoon (`docks.test.js`). Six draw calls: the pier's four (timber, roof,
   glass, the lamp's halo), the pontoon and the gangway. The nav map draws pontoon, gangway, pier and platform at
   their real size when zoomed in, and the home mark at the berth. The menu's camera orbits the aircraft at its
   berth and starts on the water ahead of it, looking back at the dock and the shore. Tasks that place things
@@ -898,6 +951,9 @@ setControls(command | null)            hold one command
 setThrottle(0..1)  setFlaps(notch)  setTrim(-1..1)   setTrim also clears what Auto has taken over
 setTaskSeed(seed | null)               fix ctx.rand for the tasks started from now on
 setRealtime(bool)  setRendering(bool)  freeze / unfreeze the real-time loop and drawing
+loadTerrain() -> Promise               let the terrain (and its trees and cabins) around the aircraft stream in and
+                                       join the scene, without drawing; e.g. after a reset far from home, before
+                                       flying at a tree or onto a beach
 renderFrames(count) -> Promise         let the terrain around the aircraft stream in and join the scene without
                                        drawing (as the boot does), then draw `count` frames, the HUD's read-outs
                                        redrawn with the first, e.g. before a screenshot
@@ -1264,7 +1320,9 @@ against it (they step out and walk up the pier).
     while `people-model.js` `wantsEngineStopped` (boarding, and getting out at the pier) the mission stops the
     engine and starts it again after (`shared/engine.js` `createEngineHold`, reason `'shutdown'`, which the
     aircraft feature shows as "Engine OFF, stopped" and a calm banner, not as a failure). They board an
-    aircraft still coasting slower than 0.8 m/s and step ashore from one slower than 0.6 m/s.
+    aircraft still coasting slower than 0.8 m/s and step ashore from one slower than 0.6 m/s. The hold also keeps
+    the power lever at idle (`sim.aircraft.engine.idleHold`, 4.5): pushing it says "Engine stopped while people
+    board: power stays at idle", and the engine starts again at idle, not at the power the lever was left at.
   - *The figure* (`figure-view.js`): thirteen smooth lofted meshes (`paint-view.js` `loft`: rings of an ellipse
     with vertex colours and soft shading) on joint groups: pelvis, chest with the fitted orange life jacket
     (collar, straps, reflective tape), head (face with eyes and brows, hair or hat), two arms of upper arm and

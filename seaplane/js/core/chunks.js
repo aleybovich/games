@@ -156,7 +156,8 @@ function boundGeo(base,sphere){const g=new THREE.BufferGeometry();g.index=base.i
 function onChunkData(d){
   const key=chunkKey(d.cx,d.cz);const p=pending.get(key);if(!p||p.id!==d.id)return null;pending.delete(key);
   const S=CH.size,ox=d.cx*S,oz=d.cz*S;const group=new THREE.Group();group.position.set(ox,0,oz);
-  const rec={cx:d.cx,cz:d.cz,lod:p.lod,group,hm:d.hm,dispose:[]};
+  // trees: the scenery's tree list (chunk-local, see buildChunkData), also what the aircraft can hit (treesNear)
+  const rec={cx:d.cx,cz:d.cz,lod:p.lod,group,hm:d.hm,dispose:[],trees:d.trees&&d.trees.length?d.trees:null};
   if(!d.empty){
     const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(d.pos,3));geo.setAttribute('normal',new THREE.BufferAttribute(d.nor,3));
     geo.setAttribute('splat',new THREE.BufferAttribute(d.spl,3,true));geo.setIndex(new THREE.BufferAttribute(d.idx,1));geo.computeBoundingSphere();

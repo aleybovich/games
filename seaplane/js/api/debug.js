@@ -232,6 +232,7 @@
     setRealtime: setRealtime,
     setRendering: setRendering,
     renderFrames: renderFrames,
+    loadTerrain: settleTerrain,
     stepsPerFrame: STEPS_PER_FRAME,
     stepSeconds: FIXED,
   };
