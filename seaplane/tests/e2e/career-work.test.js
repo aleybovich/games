@@ -13,7 +13,7 @@ const ARTIFACTS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 
 const DESKTOP = { width: 1280, height: 720 };
 /** Longer than the time the aircraft has to sit at a berth (BERTH_DWELL_S). */
 const SETTLE_S = 2.5;
-const START_MONEY_USD = 500;
+const START_MONEY_USD = 100;
 const CREW_KG = 80;
 const TANK_KG = 260;
 const FUEL_USD_PER_KG = 2;
@@ -181,7 +181,7 @@ test('the Work tab starts the journey at home: starting money, the pilot alone, 
   assert.equal(state.dock, 'home');
   assert.equal(state.action, 'BOARD');
   assert.equal(state.objective, 'Home dock | Press BOARD for the jobs posted here.');
-  assert.equal(state.chip, '$500');
+  assert.equal(state.chip, '$100');
   assert.equal(state.work.started, true);
   assert.equal(await game.evaluate(() => window.SeaplaneSim.service('career').level()), 'easy');
   game.assertNoErrors();
@@ -204,7 +204,7 @@ test('BOARD pauses on the board: three cards, each with where, what and the pay'
   assert.equal(board.go, true, 'no Start button while working: Resume goes back');
   assert.equal(board.resume, true);
   assert.equal(board.title, 'Home dock');
-  assert.equal(board.meta, '$500');
+  assert.equal(board.meta, '$100');
   assert.equal(board.cards.length, 3, board.cards.join('\n'));
   for (const card of board.cards) {
     assert.match(card, /\$[\d,]+ \d+\.\d km [NESW]{1,2} · .+ TAKE$/i, card);
@@ -238,7 +238,7 @@ test('Take loads the job and goes back to the flight with an objective, a target
   const flying = await game.evaluate(report);
   const kind = first.kind === 'passengers' ? 'Passengers' : 'Supplies';
   assert.match(flying.objective, new RegExp('^' + kind + ' · ' + first.dest.name + ' \\| \\d+\\.\\d km [NESW]{1,2} · '));
-  assert.match(flying.chip, /^\$500 · \d+\.\d km$/);
+  assert.match(flying.chip, /^\$100 · \d+\.\d km$/);
   assert.equal(flying.action, null, 'nothing to press in the air');
   assert.equal(flying.dock, null);
   const target = await game.evaluate(() => {
@@ -442,7 +442,7 @@ test('stuck away from a dock: the Work tab offers a tow to the last dock, which 
 });
 
 test('the Work setting: Normal pays the plain rates, Easy 30 % more', async () => {
-  const pays = () => window.SeaplaneSim.service('career').board('home').then(board => board.jobs.map(job => job.pay - (job.newPlace ? 100 : 0)));
+  const pays = () => window.SeaplaneSim.service('career').board('home').then(board => board.jobs.map(job => job.pay - (job.newPlace ? 50 : 0)));
   const setLevel = index => {
     window.SeaplaneSim.ui.openMenu('settings');
     document.querySelector('#settings [data-setting="workLevel"]').querySelectorAll('.seg button')[index].click();

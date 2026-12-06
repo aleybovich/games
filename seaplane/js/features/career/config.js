@@ -130,8 +130,11 @@ export const WORK_TAB_TITLE = 'Work';
 /** Version of the work part of the save (`work` inside the career object). 2: the simple work mode. */
 export const WORK_VERSION = 2;
 
-/** Money at the first start. Fuel is settled on the pay slips, so this is only a cushion for a first repair. */
-export const START_MONEY_USD = 500;
+/**
+ * Money at the first start. Fuel is settled on the pay slips, so this is only a small cushion; the dispatch radio
+ * ($1,200) takes about four jobs (the balance pass, PLAN 1.2: tools/measure-economy.mjs).
+ */
+export const START_MONEY_USD = 100;
 /** Work flies the pilot alone (the default crew of 160 kg is pilot and one); passengers come aboard as fixed loads. */
 export const CREW_KG = 80;
 /** One passenger with hand luggage. */
@@ -165,7 +168,7 @@ export const BOARD_JOBS = 3;
 export const BOARD_PASSENGER_SHARE = 0.4;
 /** A job is a special (pays SPECIAL_PAY_FACTOR times) with this chance; never the first on a board. */
 export const SPECIAL_CHANCE = 0.15;
-export const SPECIAL_PAY_FACTOR = 2;
+export const SPECIAL_PAY_FACTOR = 1.5;
 /** What a special supply run or passenger flight carries. */
 export const SPECIAL_GOODS = ['Medicine', 'A wedding cake', 'Film equipment', 'A generator part'];
 export const SPECIAL_PASSENGERS = [
@@ -196,15 +199,16 @@ export const SUPPLY_CARGO_LABEL = 'Supplies';
 export const PASSENGER_CARGO_LABEL = 'Passengers';
 
 /**
- * Pay at Normal: base + rate * direct km * load (kg / 100 for supplies, seats for passengers), twice
- * that for a special, plus NEW_PLACE_BONUS_USD for a cabin not found yet. The card shows this one number.
- * A supply run of 230 kg over 4.5 km pays 80 + 20 * 4.5 * 2.3 = $287 ($373 at Easy).
+ * Pay at Normal: base + rate * direct km * load (kg / 100 for supplies, seats for passengers), SPECIAL_PAY_FACTOR
+ * times that for a special, plus NEW_PLACE_BONUS_USD for a cabin not found yet. The card shows this one number.
+ * A supply run of 230 kg over 4.5 km pays 50 + 15 * 4.5 * 2.3 = $205 ($267 at Easy).
+ * Balanced in piece 10 (PLAN 1.2, "Balance"): the radio in about 4 jobs, the Otter in about 30 on Normal.
  */
-export const PAY_SUPPLY_BASE_USD = 80;
-export const PAY_SUPPLY_PER_KM_PER_100KG_USD = 20;
-export const PAY_PASSENGER_BASE_USD = 80;
-export const PAY_PASSENGER_PER_KM_PER_SEAT_USD = 18;
-export const NEW_PLACE_BONUS_USD = 100;
+export const PAY_SUPPLY_BASE_USD = 50;
+export const PAY_SUPPLY_PER_KM_PER_100KG_USD = 15;
+export const PAY_PASSENGER_BASE_USD = 50;
+export const PAY_PASSENGER_PER_KM_PER_SEAT_USD = 14;
+export const NEW_PLACE_BONUS_USD = 50;
 
 /**
  * Bonuses on the pay slip, as shares of the job's pay. A smooth landing (the flight log's grade of the

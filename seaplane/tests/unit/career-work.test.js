@@ -92,10 +92,11 @@ test('a crash ends the streak; giving up loses the job, pays the repair and goes
   noteCrash(work);
   assert.equal(work.crashPending, true);
   assert.equal(work.streak, 0);
+  work.money = 400;
   const outcome = crashOutcome(work, 150);
   assert.equal(outcome.lostJob.id, JOB.id);
   assert.equal(outcome.repairUsd, 150);
-  assert.equal(work.money, START_MONEY_USD - 150);
+  assert.equal(work.money, 400 - 150);
   assert.equal(work.job, null);
   assert.equal(work.crashPending, false);
   assert.equal(work.fuelKg, null, 'a full tank after the repair');

@@ -78,12 +78,12 @@ test('the Work tab names the next thing to save for, on the board and in the han
   await game.evaluate(() => window.SeaplaneSim.debug.setTaskSeed(7));
   await game.evaluate(() => window.SeaplaneSim.startTask('career'));
   await game.advance(SETTLE_S);
-  assert.equal(await game.evaluate(goalOn, 'board'), 'Next: Dispatch radio · $700 to go');
+  assert.equal(await game.evaluate(goalOn, 'board'), 'Next: Dispatch radio · $1,100 to go');
   await game.page.waitForSelector('.wk-accept', { timeout: 30000 });
   await screenshotBoth('career-goal-board');
-  assert.equal(await game.evaluate(goalOn, 'hangar'), 'Next: Dispatch radio · $700 to go');
+  assert.equal(await game.evaluate(goalOn, 'hangar'), 'Next: Dispatch radio · $1,100 to go');
 
-  await game.evaluate(() => window.SeaplaneSim.service('career').earn(700, 'test'));
+  await game.evaluate(() => window.SeaplaneSim.service('career').earn(1100, 'test'));
   assert.equal(await game.evaluate(goalOn, 'hangar'), 'Next: Dispatch radio · ready to buy in the Hangar');
   await game.evaluate(() => document.querySelector('.wk-card[data-item="radio"] .wk-buy').click());
   assert.equal(await game.evaluate(goalOn, 'hangar'), 'Next: Cargo pod · $1,500 to go', 'bought: the next cheapest thing');

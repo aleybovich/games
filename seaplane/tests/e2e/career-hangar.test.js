@@ -11,7 +11,7 @@ const ARTIFACTS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 
 const DESKTOP = { width: 1280, height: 720 };
 /** Longer than the time the aircraft has to sit at a berth (BERTH_DWELL_S). */
 const SETTLE_S = 2.5;
-const START_MONEY_USD = 500;
+const START_MONEY_USD = 100;
 const UPGRADE_IDS = ['radio', 'pod', 'fairings', 'prop', 'stol'];
 const UPGRADES_USD = 1200 + 1500 + 2000 + 2500 + 3500;
 
@@ -73,7 +73,7 @@ async function screenshotBoth(name) {
 test('the Work tab has a Board | Hangar switch; the hangar lists the upgrades with what they do and cost', async () => {
   const hangar = await game.evaluate(openHangar);
   assert.equal(hangar.pressed, 'Hangar');
-  assert.equal(hangar.meta, '$500');
+  assert.equal(hangar.meta, '$100');
   assert.equal(hangar.aircraft, 'Beaver · 400 kg or 4 seats · 3 jobs a board');
   assert.equal(hangar.note, null, 'at the home dock');
   const upgrades = hangar.rows.filter(row => UPGRADE_IDS.includes(row.id));
@@ -108,7 +108,7 @@ test('Buy fits an upgrade at once: the money goes, the aircraft and the boards c
   }));
   assert.match(after.row, /^Dispatch radio FITTED/i);
   assert.equal(after.aircraft, 'Beaver · 400 kg or 4 seats · 5 jobs a board');
-  assert.equal(after.meta, '$19,300');
+  assert.equal(after.meta, '$18,900');
   assert.deepEqual(after.bought, ['radio']);
   await game.evaluate(() => window.SeaplaneSim.ui.closeMenu());
   const jobs = await game.evaluate(async () => (await window.SeaplaneSim.service('career').board()).jobs.length);

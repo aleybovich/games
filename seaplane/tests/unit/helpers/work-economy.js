@@ -1,0 +1,303 @@
+// A small simulation of the work mode's economy (PLAN 1.2, piece 10: the balance pass). Pure: it plays journeys
+// with the game's own models (boards, pay, slips, hangar, weather bonuses) over a list of docks, with a pilot whose
+// landings, skill scores, crashes and tows follow fixed odds, and counts the deliveries until the first upgrade and
+// the Otter. Used by tests/unit/career-balance.test.js (a made-up coast with the real cabin density) and by
+// tools/measure-economy.mjs (the real coast around home).
+import {
+  DESTINATION_MIN_M, DESTINATION_RADIUS_M, LEVELS, LONG_HAUL_RADIUS_M, REPAIR_USD, START_MONEY_USD, TOW_USD,
+  WEATHER_CRUISE_KM_PER_MIN, WEATHER_FLIGHT_OVERHEAD_MIN,
+} from '../../../js/features/career/config.js';
+import { PLANES, UPGRADES } from '../../../js/features/career/hangar-config.js';
+import { boardAt } from '../../../js/features/career/board-model.js';
+import { capacityOf, createHangar } from '../../../js/features/career/hangar-model.js';
+import { quietConditions } from '../../../js/features/career/outlook-model.js';
+import { deliverySlip, offeredPay } from '../../../js/features/career/pay-model.js';
+import { seededRandom } from '../../../js/features/career/rand-model.js';
+
+/**
+ * The pilot (Normal and Easy alike): a landing graded A, B or C at these odds; a skill job scored between these;
+ * a crash on this share of jobs, of which this share is rewound (the tip lost, the streak too) and the rest given up
+ * (repair, job lost); a tow on this share of jobs.
+ */
+export const PILOT = {
+  gradeOdds: [['A', 0.3], ['B', 0.4], ['C', 0.3]],
+  skillScore: [55, 95],
+  crashShare: 0.08,
+  rewoundShare: 0.5,
+  towShare: 0.02,
+};
+/** Fuel & weight Real: about what a Beaver burns at cruise power (kg per minute of flight), $2 a kg on the slip. */
+export const BURN_KG_PER_MIN = 1.2;
+/** Faster aircraft: knots over the Beaver's cruise (hangar-config.js effects). */
+const SPEED_UP_KT = { otter: 13, fairings: 5, prop: 5 };
+const KM_PER_MIN_PER_KT = WEATHER_CRUISE_KM_PER_MIN / 95;
+
+/** A made-up coast: about `perKm2` cabins per km² (the real coast has 0.089) within `radiusM` of home, 1 km apart or more. */
+export function syntheticDocks(seed, perKm2 = 0.089, radiusM = 30000) {
+  const rand = seededRandom(seed);
+  const wanted = Math.round(perKm2 * Math.PI * (radiusM / 1000) ** 2);
+  const docks = [];
+  for (let tries = 0; docks.length < wanted && tries < wanted * 20; tries++) {
+    const r = radiusM * Math.sqrt(rand());
+    const a = rand() * Math.PI * 2;
+    const x = Math.round(r * Math.cos(a));
+    const z = Math.round(r * Math.sin(a));
+    if (Math.hypot(x, z) < DESTINATION_MIN_M) continue;
+    if (docks.some(dock => Math.hypot(dock.x - x, dock.z - z) < 1000)) continue;
+    docks.push({ id: docks.length + ',c', name: 'Cabin ' + docks.length, x, z, headingDeg: Math.floor(rand() * 360) });
+  }
+  return docks;
+}
+
+function distance(a, b) {
+  return Math.hypot(a.x - b.x, a.z - b.z);
+}
+
+/** The docks a board at `dock` sends work to: the near ones, found or not, and the found ones up to 25 km. */
+function destinationsOf(dock, all, found) {
+  const near = [];
+  const far = [];
+  for (const other of all) {
+    if (other.id === dock.id) continue;
+    const away = distance(dock, other);
+    if (away >= DESTINATION_MIN_M && away <= DESTINATION_RADIUS_M) near.push(other);
+    else if (away > DESTINATION_RADIUS_M && away <= LONG_HAUL_RADIUS_M && found.has(other.id)) far.push(other);
+  }
+  return near.concat(far);
+}
+
+/** Skill jobs as the missions service would plan them: sights and a pickup off the route, a lake a few km away. */
+function skillStub(dock, rand) {
+  const off = (job, metres) => ({ x: (job.origin.x + job.dest.x) / 2 + metres, z: (job.origin.z + job.dest.z) / 2 - metres });
+  return {
+    kinds: ['scenic', 'rescue', 'shortlake'],
+    plan(kind, job) {
+      if (kind === 'scenic') return { sights: [Object.assign({ kind: 'peak', name: 'A', y: 0 }, off(job, 700)), Object.assign({ kind: 'falls', name: 'B', y: 0 }, off(job, -500))] };
+      if (kind === 'rescue') return { pickup: off(job, 400) };
+      const a = rand() * Math.PI * 2;
+      const r = 2000 + rand() * 4000;
+      return { lake: { id: 'lake/' + job.id, name: 'Lake', x: dock.x + r * Math.cos(a), z: dock.z + r * Math.sin(a) } };
+    },
+  };
+}
+
+function pickGrade(rand, pilot) {
+  let left = rand();
+  for (const [grade, odds] of pilot.gradeOdds) {
+    left -= odds;
+    if (left < 0) return grade;
+  }
+  return 'C';
+}
+
+/** Cruise in km per minute of the hangar's aircraft with its upgrades. */
+function cruiseKmPerMin(hangar) {
+  let kt = 95 + (hangar.plane === 'otter' ? SPEED_UP_KT.otter : 0);
+  for (const id of hangar.upgrades) kt += SPEED_UP_KT[id] || 0;
+  return kt * KM_PER_MIN_PER_KT;
+}
+
+const PRICES = Object.fromEntries(UPGRADES.map(item => [item.id, item.priceUsd]).concat([['otter', PLANES.otter.priceUsd]]));
+/** What a pilot buys, in order: the radio and then straight to the Otter, or everything the goal line names. */
+export const PLANS = {
+  radioThenOtter: ['radio', 'otter'],
+  goalLine: UPGRADES.map(item => item.id).sort((a, b) => PRICES[a] - PRICES[b]).concat(['otter']),
+};
+
+function buy(hangar, id) {
+  if (id === 'otter') {
+    hangar.planes.push('otter');
+    hangar.plane = 'otter';
+  } else {
+    hangar.upgrades.push(id);
+  }
+}
+
+function bestPay(cards) {
+  return cards.reduce((best, card) => (offeredPay(card) > offeredPay(best) ? card : best));
+}
+
+function anyCard(cards, rand) {
+  return cards[Math.floor(rand() * cards.length)];
+}
+
+/**
+ * Which card the pilot takes: the best pay, the best pay per minute of flight, any one, or (typical) the best pay
+ * every other time and any one otherwise: a pilot who likes the money but also where a job goes.
+ */
+const CHOOSERS = {
+  bestPay,
+  bestRate: (cards, minutesOf) => cards.reduce((best, card) => (offeredPay(card) / minutesOf(card) > offeredPay(best) / minutesOf(best) ? card : best)),
+  any: (cards, minutesOf, rand) => anyCard(cards, rand),
+  typical: (cards, minutesOf, rand) => (rand() < 0.5 ? bestPay(cards) : anyCard(cards, rand)),
+};
+
+/**
+ * One journey. options: { docks, seed, level: 'easy' | 'normal', plan: PLANS key, choose: CHOOSERS key, conditions:
+ * (rand) -> the conditions of a board (default: quiet), fuel: true (Fuel & weight Real), pilot (default PILOT), maxJobs }.
+ * -> { boughtAt: deliveries when each item was bought ({ radio: 4, otter: 33, ... }), minutes, earned (by line), money,
+ * lowestUsd (the least money held after the start), ... }.
+ */
+export function playJourney(options) {
+  const rand = seededRandom(options.seed);
+  const pilot = options.pilot || PILOT;
+  const level = LEVELS[options.level];
+  const plan = PLANS[options.plan || 'radioThenOtter'].slice();
+  const choose = CHOOSERS[options.choose || 'bestPay'];
+  const lookOf = options.conditions || (() => quietConditions());
+  const home = { id: 'home', name: 'Home dock', x: 0, z: 0, headingDeg: 0 };
+  const all = [home].concat(options.docks);
+  const found = new Set(['home']);
+  const hangar = createHangar();
+  const out = {
+    boughtAt: {}, minutes: 0, money: START_MONEY_USD, lowestUsd: START_MONEY_USD, repairs: 0, tows: 0, delivered: 0, attempts: 0,
+    earned: { pay: 0, weather: 0, tip: 0, skillTip: 0, streak: 0, fuel: 0, repair: 0, tow: 0 },
+    skillPay: 0, specialPay: 0, cards: 0, bonusCards: 0, bonusShareSum: 0,
+  };
+  let dock = home;
+  let streak = 0;
+  const maxJobs = options.maxJobs || 400;
+  while (plan.length && out.delivered < maxJobs) {
+    const capacity = capacityOf(hangar);
+    const boardLook = lookOf(rand);
+    const cards = boardAt({
+      seed: options.seed, site: dock, destinations: destinationsOf(dock, all, found), round: out.delivered,
+      count: capacity.boardJobs, capacity, payFactor: level.payFactor, isNew: id => !found.has(id),
+      skills: skillStub(dock, rand), outlook: () => boardLook,
+    });
+    if (!cards.length) throw new Error('no work at ' + dock.id);
+    out.cards += cards.length;
+    for (const card of cards) {
+      if (card.bonus) {
+        out.bonusCards++;
+        out.bonusShareSum += card.bonus.share;
+      }
+    }
+    const minutesOf = card => WEATHER_FLIGHT_OVERHEAD_MIN + card.distanceKm / cruiseKmPerMin(hangar);
+    const job = choose(cards, minutesOf, rand);
+    const minutes = minutesOf(job);
+    out.minutes += minutes;
+    out.attempts++;
+    const fuelKg = options.fuel === false ? 0 : minutes * BURN_KG_PER_MIN;
+    if (rand() < pilot.towShare) {
+      const towUsd = Math.min(out.money, TOW_USD);
+      out.money -= towUsd;
+      out.earned.tow -= towUsd;
+      out.tows++;
+    }
+    let rewound = false;
+    if (rand() < pilot.crashShare) {
+      streak = 0;
+      if (rand() >= pilot.rewoundShare) {
+        const repairUsd = Math.min(out.money, Math.round(REPAIR_USD * level.repairFactor));
+        out.money -= repairUsd;
+        out.earned.repair -= repairUsd;
+        out.repairs++;
+        out.lowestUsd = Math.min(out.lowestUsd, out.money);
+        continue; // the job is lost; back at the same dock, same board round
+      }
+      rewound = true;
+    }
+    const skillScore = job.skill ? pilot.skillScore[0] + rand() * (pilot.skillScore[1] - pilot.skillScore[0]) : null;
+    const slip = deliverySlip(job, { title: '', grade: pickGrade(rand, pilot), rewound, streak, fuelKg, skillScore });
+    for (const line of slip.lines) {
+      const key = { pay: 'pay', weather: 'weather', landing: 'tip', skill: 'skillTip', streak: 'streak', fuel: 'fuel' }[line.id];
+      out.earned[key] += line.usd;
+    }
+    if (job.skill) out.skillPay += slip.totalUsd;
+    if (job.special) out.specialPay += slip.totalUsd;
+    out.money += slip.totalUsd;
+    out.lowestUsd = Math.min(out.lowestUsd, out.money);
+    out.delivered++;
+    streak++;
+    if (!job.dest.berthless) {
+      dock = all.find(other => other.id === job.dest.id);
+      found.add(dock.id);
+    }
+    while (plan.length && out.money >= PRICES[plan[0]]) {
+      out.money -= PRICES[plan[0]];
+      buy(hangar, plan[0]);
+      out.boughtAt[plan[0]] = out.delivered;
+      plan.shift();
+    }
+  }
+  return out;
+}
+
+/** The median of a list of numbers. */
+export function median(values) {
+  const sorted = values.slice().sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+/**
+ * Many journeys: options as playJourney (docks, level, plan, choose, conditions) and runs. -> medians of the
+ * deliveries at each purchase, flight hours to the Otter, and the shares of the money from each line.
+ */
+export function playMany(options, runs = 60) {
+  const results = [];
+  for (let i = 0; i < runs; i++) results.push(playJourney(Object.assign({}, options, { seed: 1000 + i * 7919 })));
+  const at = id => median(results.map(result => result.boughtAt[id] == null ? Infinity : result.boughtAt[id]));
+  const sum = key => results.reduce((total, result) => total + result.earned[key], 0);
+  const income = sum('pay') + sum('weather') + sum('tip') + sum('skillTip') + sum('streak');
+  const plan = PLANS[options.plan || 'radioThenOtter'];
+  const cards = results.reduce((total, result) => total + result.cards, 0);
+  const bonusCards = results.reduce((total, result) => total + result.bonusCards, 0);
+  return {
+    boughtAt: Object.fromEntries(plan.map(id => [id, at(id)])),
+    hoursToOtter: median(results.map(result => result.minutes)) / 60,
+    perJobUsd: income / results.reduce((total, result) => total + result.delivered, 0),
+    shares: {
+      weather: sum('weather') / income,
+      tips: (sum('tip') + sum('skillTip')) / income,
+      streak: sum('streak') / income,
+      skillJobs: results.reduce((total, result) => total + result.skillPay, 0) / income,
+      specials: results.reduce((total, result) => total + result.specialPay, 0) / income,
+      fuel: -sum('fuel') / income,
+      repairs: -(sum('repair') + sum('tow')) / income,
+    },
+    bonusCardShare: bonusCards / cards,
+    meanBonusShare: bonusCards ? results.reduce((total, result) => total + result.bonusShareSum, 0) / bonusCards : 0,
+    lowestUsd: Math.min(...results.map(result => result.lowestUsd)),
+    allBought: results.every(result => plan.every(id => result.boughtAt[id] != null)),
+  };
+}
+
+/* ---- weather for the simulation: Wind Real, Weather Changing, a day cycle ---- */
+
+/** A board's conditions on a mixed day: Wind Real's bands, Weather Changing's odds, about a sixth of the time dark. */
+export function mixedConditions(windBands) {
+  const weathers = [['clear', 0.42], ['haze', 0.26], ['overcast', 0.2], ['fog', 0.12]];
+  return rand => {
+    let left = rand();
+    let band = windBands[windBands.length - 1];
+    for (const entry of windBands) {
+      left -= entry.weight;
+      if (left < 0) {
+        band = entry;
+        break;
+      }
+    }
+    const windKt = band.minKt + rand() * (band.maxKt - band.minKt);
+    const gustKt = windKt * (1 + band.gustFractionMin + rand() * (band.gustFractionMax - band.gustFractionMin));
+    const exposure = 0.3 + rand() * 0.7;
+    const placeKt = windKt * exposure;
+    let pick = rand();
+    let weather = 'clear';
+    for (const [kind, odds] of weathers) {
+      pick -= odds;
+      if (pick < 0) {
+        weather = kind;
+        break;
+      }
+    }
+    const clock = rand();
+    const night = clock < 0.15;
+    const twilight = !night && clock < 0.22;
+    return {
+      windKt, gustKt, placeKt, crossKt: placeKt * Math.abs(Math.sin(rand() * Math.PI)), weather, changing: rand() < 0.1,
+      minutesToDark: night ? 0 : twilight ? 2 + rand() * 6 : 30 + rand() * 120, phase: night ? 'night' : twilight ? 'dusk' : 'day',
+    };
+  };
+}

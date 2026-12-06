@@ -77,7 +77,7 @@ test('every job is a well-formed supply run or passenger flight within what the 
         assert.equal(job.label, 'Supplies');
       }
       const quote = quotePay(job.kind, job.distanceKm, job.kg, job.seats);
-      assert.equal(job.pay, job.special ? quote * SPECIAL_PAY_FACTOR : quote);
+      assert.equal(job.pay, job.special ? Math.round(quote * SPECIAL_PAY_FACTOR) : quote);
       assert.equal(job.newPlace, false);
       if (job.special) specials += 1;
       if (job.special) assert.notEqual(job.id.split('/')[2], '0', 'the first job on a board is never a special');

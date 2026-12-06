@@ -14,18 +14,18 @@ const PEOPLE = Object.assign({}, SUPPLY, { kind: 'passengers', kg: 170, seats: 2
 const PLAIN = { title: 'Supplies · Heron Arm', grade: null, rewound: false, streak: 0, fuelKg: 0 };
 
 test('pay: base plus a rate per km and load, whole dollars (the worked examples)', () => {
-  assert.equal(quotePay('supply', 4.5, 230, 0), 287, '80 + 20 * 4.5 * 2.3');
-  assert.equal(quotePay('supply', 8, 220, 0), 432);
-  assert.equal(quotePay('passengers', 8, 170, 2), 368, '80 + 18 * 8 * 2');
-  assert.equal(quotePay('supply', 0, 100, 0), 80, 'the base alone');
+  assert.equal(quotePay('supply', 4.5, 230, 0), 205, '50 + 15 * 4.5 * 2.3');
+  assert.equal(quotePay('supply', 8, 220, 0), 314);
+  assert.equal(quotePay('passengers', 8, 170, 2), 274, '50 + 14 * 8 * 2');
+  assert.equal(quotePay('supply', 0, 100, 0), 50, 'the base alone');
 });
 
-test('the number on the card: the Work level, a special twice, a new place a bonus on top', () => {
-  assert.equal(jobPay(SUPPLY, 1), 432);
-  assert.equal(jobPay(SUPPLY), 432);
-  assert.equal(jobPay(SUPPLY, 1.3), 562);
-  assert.equal(jobPay(Object.assign({}, SUPPLY, { special: true }), 1), 864);
-  assert.equal(jobPay(Object.assign({}, SUPPLY, { newPlace: true }), 1.3), 562 + NEW_PLACE_BONUS_USD);
+test('the number on the card: the Work level, a special half again, a new place a bonus on top', () => {
+  assert.equal(jobPay(SUPPLY, 1), 314);
+  assert.equal(jobPay(SUPPLY), 314);
+  assert.equal(jobPay(SUPPLY, 1.3), 408);
+  assert.equal(jobPay(Object.assign({}, SUPPLY, { special: true }), 1), 471);
+  assert.equal(jobPay(Object.assign({}, SUPPLY, { newPlace: true }), 1.3), 408 + NEW_PLACE_BONUS_USD);
 });
 
 test('a plain delivery: one line, the pay on the card', () => {
