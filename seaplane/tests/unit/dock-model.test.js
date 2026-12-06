@@ -110,12 +110,13 @@ test('the floating dock at home lies beside the left float, clear of it, low eno
   assert.ok(b.min[0] >= H.innerXM - H.widthM - 0.3, 'as wide as the config says');
   const planks = home.timber.filter(p => CFG.deck.tones.includes(p.tone));
   for (const p of planks) assert.equal(p.y1, H.deckM, 'deck top at the floating height');
-  // as the aircraft takes off along it (to -z), its left wing sweeps over everything ahead of the wing
+  // as the aircraft takes off along it (to -z), its left wing sweeps over everything ahead of the wing, squatting about
+  // half a metre at full power (a part it touches is a crash: js/core/dock-collision-model.js)
   for (const p of [...home.timber, ...home.glass]) {
     if (p.kind === 'box' && p.z0 > 1) continue;
     if (p.kind === 'post' && p.z > 1) continue;
     const pb = dockPartsBounds([p]);
-    if (pb.min[0] > -WING_HALF_SPAN_M) assert.ok(pb.max[1] < WING_Y_ON_WATER - 0.1, `a part ${pb.max[1].toFixed(2)} m up under the wing`);
+    if (pb.min[0] > -WING_HALF_SPAN_M) assert.ok(pb.max[1] < WING_Y_ON_WATER - 0.6, `a part ${pb.max[1].toFixed(2)} m up under the wing`);
   }
   // the shed stands astern, behind the chase camera (15.5 m back) as a flight starts
   const roof = dockPartsBounds(home.roof);

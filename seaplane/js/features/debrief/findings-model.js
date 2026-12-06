@@ -258,6 +258,7 @@ const COLLISION_TIPS = {
   boat: 'Keep a lookout; taxi slowly near boats.',
   ferry: 'Ferries cannot stop: give way and pass behind.',
   whale: 'Watch for whales and give them a wide berth.',
+  dock: 'Come alongside a dock at a walking pace, and keep the wings clear of sheds and lamps.',
 };
 
 export function collisionFinding(facts) {

@@ -21,6 +21,9 @@
       engine: {
         running: true, // false: no thrust, propeller winds down
         powerScale: 1, // multiplies available thrust; 1 = rated power
+        // null, or the words to show: a mission has stopped the engine on purpose and holds the power lever at
+        // idle until it starts it again (people on the floats). The core keeps the lever at 0 meanwhile.
+        idleHold: null,
       },
       liftScale: 1, // multiplies the wing's lift coefficient; 1 = the original wing (a STOL kit, a bigger wing: above 1)
       dragScale: 1, // multiplies the airframe's parasite drag; 1 = the original airframe (fairings: below 1)

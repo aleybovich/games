@@ -446,6 +446,13 @@ test('search and rescue from the marker to the pier; a firm landing scores lower
     assert.match(boarding.text, /Hold still: they swim out and are coming aboard/);
     assert.equal((await game.evaluate(peopleShown)).length, RESCUE.PEOPLE_SHORE, 'on their way to the aircraft');
     assert.equal(await game.evaluate(() => window.SeaplaneSim.aircraft.engine.running), false, 'the engine is stopped while they board');
+    // the pilot pushes the power lever meanwhile: it stays at idle, and the pilot is told why
+    await game.evaluate(() => window.SeaplaneSim.debug.setControls(null));
+    await game.page.keyboard.down('KeyW');
+    await game.advance(0.5);
+    await game.page.keyboard.up('KeyW');
+    assert.equal((await game.snapshot()).throttle, 0, 'the lever stays at idle');
+    assert.match(await game.evaluate(() => document.getElementById('toast').textContent), /Engine stopped while people board/);
     const swim = await game.evaluate(followPeople, [150, 'pier']);
     assert.equal(swim.done, true, 'all aboard: the pier is the next target');
     assert.ok(swim.took > 15, 'it takes as long as a swim does: ' + swim.took + ' s');
@@ -454,6 +461,7 @@ test('search and rescue from the marker to the pier; a firm landing scores lower
     for (const at of swim.last) assert.ok(distance(at, swim.plane) < 2.5, 'last seen at the aircraft\'s door: ' + distance(at, swim.plane).toFixed(1) + ' m');
     assert.equal((await game.evaluate(peopleShown)).length, 0, 'nobody left on the beach');
     assert.equal(await game.evaluate(() => window.SeaplaneSim.aircraft.engine.running), true, 'the engine runs again');
+    assert.equal((await game.snapshot()).throttle, 0, 'at idle');
     const aboard = await hud();
     assert.ok(distance(aboard.marker, plan.pier.berth) < 0.01, 'the target is the berth');
     assert.match(aboard.title, /to the pier/);
