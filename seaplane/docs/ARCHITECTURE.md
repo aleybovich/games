@@ -1923,7 +1923,9 @@ and the instructor says what comes next and corrects gently. The choice of lesso
 The time fast-forward (owner's requests: "coast to a place faster without flying faster"; "turbo only runs while i
 keep turbo button pushed. Turbo stops once i release the button"). Core: `js/core/turbo-model.js` (pure,
 unit-tested), `js/core/turbo.js` (setting, button, key, hold, auto-off, `sim.turbo`), the loop in `js/core/main.js`
-(`updateSim`), `css/turbo.css`.
+(`updateSim`, `stepWorldMotion`), the chase camera in `js/core/camera.js` (`stepChaseCamera`), `css/turbo.css`.
+What Turbo is, in the owner's words: it fast-forwards the whole game, "like speeding up time itself"; the aircraft at
+50 knots still flies 50 knots, the picture just goes faster. Something that takes a minute takes 7.5 s at 8×.
 
 ```
 sim.turbo.rate()        -> 1 | 2 | 4 | 8: simulation frames per drawn frame, as chosen
@@ -1950,13 +1952,30 @@ sim.turbo.holdSteps     [{ heldS: 0, rate: 2 }, { heldS: 1, rate: 4 }, { heldS: 
   (`visibilitychange`), the menu opening, the setting turned Off. The button and the key count as one hold: it ends
   when the last of them lets go. There is no tap: a click does nothing.
 - **How.** A drawn frame normally runs one simulation frame of its real dt (input, the fixed 120 Hz physics steps that
-  fit, the task update, physics events, `frame(dt)`). With Turbo at N it runs up to N such frames in a row, each exactly
-  an ordinary one: **more steps per drawn frame, never a bigger step**. The aircraft flies at its real speed and
-  everything that runs on simulation time goes N times as fast with it: `plane.time` and the wind's gusts and drift,
-  `ctx.time` and the missions, every `frame(dt)` listener (the atmosphere clock, wildlife, the work mode, the flight
-  log). Things that run on real time stay as they are: drawing, the camera, particles, sound, toasts and banners. The
-  golden trajectories are untouched (Turbo is 1x there), and a flight flown at 4x is bit-identical to the same frames
-  flown at 1x (`tests/e2e/turbo.test.js`).
+  fit, the task update, physics events, `frame(dt)`, then `stepWorldMotion(dt)`). With Turbo at N it runs up to N such
+  frames in a row, each exactly an ordinary one: **more steps per drawn frame, never a bigger step**
+  (`runTurboFrames(dt, io, cfg)` in turbo-model.js, the step scheduler; the rate is read again after every frame, so a
+  release or an auto-off stops the drawn frame at once). The aircraft flies at its real speed (IAS, GS, rpm and the
+  engine note are what they are at 1x) and everything that moves in the world goes N times as fast with it:
+  `plane.time` and the wind's gusts and drift, the swell (its clock is `plane.time`), `ctx.time` and the missions,
+  every `frame(dt)` listener (the atmosphere clock and the HUD clock chip, wildlife, the windsocks, the work mode, the
+  flight log), and everything `stepWorldMotion(dt)` moves once per simulation frame: the propeller, the clouds, the
+  ripples, the shader clock `uTime` (swaying trees, strobes, beacon), the particles (spray, wake foam, fire smoke and
+  embers) and the **chase camera**. Only the pacing of work stays on real time: drawing, terrain uploads, the HUD's
+  refresh, the frame budget, the menu orbit, toasts, banners and the hold steps. `renderFrame` moves nothing by itself:
+  with the loop frozen (`sim.debug.setRealtime(false)`) drawn frames show a paused world; `advance()` and
+  `sim.debug.frame()` move it. The golden trajectories are untouched (Turbo is 1x there), and a flight flown at 4x is
+  bit-identical to the same frames flown at 1x (`tests/e2e/turbo.test.js`).
+- **The chase camera stays with the aircraft.** It eases toward its place behind the aircraft by 1-exp(-5 dt) (its aim
+  point by 1-exp(-10 dt)) once per simulation frame, with that frame's dt (`stepChaseCamera`), and the drawn frame only
+  shows where it is. It used to ease once per drawn frame on real time while Turbo moved the aircraft N frames: a
+  camera that eases at rate r trails a target moving at v by about v/r, and with N simulation frames per drawn frame the
+  aircraft moved N times as far per real second, so the camera fell N times as far behind: at 91 kt, 24.8 m behind at
+  1x, 33 m at 2x, 51 m at 4x and 87 m at 8x (the aircraft shrank to a quarter of its size on screen), and caught up again
+  over a second when Turbo let go. That was the "it goes forward, becomes smaller, and comes back". Now the camera
+  after a drawn frame at N is exactly the camera after the same N frames flown at 1x, so the aircraft keeps its place
+  and size on screen at every rate, on engaging, on every step up and on letting go (`tests/e2e/turbo-camera.test.js`).
+  A reset (a task start, `sim.debug.reset`) puts the camera behind the aircraft at once (`camInit = false`).
 - **CPU budget.** After each simulation frame the loop asks `turboWantsAnother(framesRun, rate, elapsedMs, dt)`: never
   more than the rate, and another frame only if it is expected to finish within 40 % of the real frame time
   (`budgetShare`, at least 4 ms). Each frame's cost grows with dt, so a slow phone gets fewer frames per drawn frame
@@ -1996,7 +2015,13 @@ sim.turbo.holdSteps     [{ heldS: 0, rate: 2 }, { heldS: 1, rate: 4 }, { heldS: 
 - **Events.** `turbo:changed` `{ rate, reason }` on every change, each hold step included (`reason` null when chosen,
   let go or dropped silently).
 - **Tests.** Unit `tests/unit/turbo-model.test.js` (the hold steps, every rule and its limit, the look-ahead, the
-  budget, the label). Browser `tests/e2e/turbo.test.js` (4 frames per drawn frame bit-identical to 1x and to
+  budget, the label) and `tests/unit/turbo-scheduler.test.js` (N frames of the same dt, twice N fixed physics steps,
+  the cap by the budget lowering the rate instead of enlarging a step, a release or leaving flight mid-frame).
+  Browser `tests/e2e/turbo-camera.test.js`: straight and level through 1x, press, 2x, 4x, 8x and release, every drawn
+  frame: camera distance and the aircraft's size and position on screen within 0.25 %, 0.5 % and 1 px of 1x (measured:
+  0.07 %, 0.1 %, 0.08 px), the camera offset identical to the 1x flight at the same moment, IAS within 1.5 kt, rpm the
+  same, simulated time and the clock N times the real frame time; and a sequence of drawn frames at 844x390 around
+  each change saved in `tests/artifacts/turbo-seq/` with `frames.json`, to be looked at in order. Browser `tests/e2e/turbo.test.js` (4 frames per drawn frame bit-identical to 1x and to
   `sim.debug.advance`, the clock 4x, every auto-off rule in flight, the budget and the measured rate; holding the
   button with the mouse and holding T: the ramp on real frames, 1x on release, no tap; a rule cutting a hold until it
   is pressed again; pointerup, pointercancel, lostpointercapture, blur, a hidden page and the menu letting go; the
@@ -2057,7 +2082,7 @@ and the page reloads to a fresh start. Other games on the same site keep their s
 
 | Event | Payload | When |
 |---|---|---|
-| `frame` | `dt` (s) | once per simulated frame (with Turbo several per drawn frame, each with the real frame's dt: 4.21), after physics, the task update and the events below. Emitted in every mode (in the menu too); not while the loop is frozen by `sim.debug`. With dt 0 while the flight waits after a rewind |
+| `frame` | `dt` (s) | once per simulated frame (with Turbo several per drawn frame, each with the real frame's dt: 4.21), after physics, the task update and the events below; the world's own motion (camera, particles, clouds) is stepped right after it. Emitted in every mode (in the menu too); not while the loop is frozen by `sim.debug`. With dt 0 while the flight waits after a rewind |
 | `physics` | `dt` = 1/120 | after every physics step in flight |
 | `render` | `dt` | after a frame was drawn |
 | `reset` | `{ x, z, headingDeg, airborne }` | the aircraft was put somewhere (task start, `placeAirborne`, debug reset). A reset on the water is followed by another with `airborne: true` when a task starts in the air |
@@ -2207,8 +2232,9 @@ more (its shaders are compiled for the screen). Hence:
 - The harness freezes the real-time loop from the first script on (an init script, before any frame): a boot
   takes about 5 s instead of 30 to 50 s. A test that needs the menu drawn draws it (`renderFrames`).
 - `renderFrames(n)` lets the terrain stream in without drawing and then draws exactly `n` frames: ask for the
-  frames the test needs (the HUD is redrawn with the first; the chase camera needs several to catch up, and
-  `camInit = false` puts it behind the aircraft at once; Turbo's read-out waits for 0.25 s of frames, a drawn
+  frames the test needs (the HUD is redrawn with the first; drawn frames move nothing: the chase camera, the particles
+  and the clouds move with simulated frames, `advance()` or `sim.debug.frame()`, and a reset or `camInit = false` puts
+  the camera behind the aircraft at once; Turbo's read-out waits for 0.25 s of frames, a drawn
   frame counting 0.1 s at most), not frames to wait for terrain.
 - Simulate with `advance()`; draw only to look at the picture, the HUD or the map. Use a small viewport
   (`size: { width: 400, height: 225 }`) where the size does not matter; frames cost about their pixel count.

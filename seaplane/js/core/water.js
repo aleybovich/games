@@ -28,8 +28,8 @@ const waterUniforms={
 /* ---- sim.env.sea -> water uniforms ---- */
 const RIPPLE_DRIFT_MPS=1.2;    // speed at which the wind carries the ripples along at chop 1
 const RIPPLE_DRIFT_CHOP_MAX=2; // the drift does not get faster beyond this chop
-// Copies sim.env.sea into the water uniforms and moves the ripples downwind. Allocates nothing.
-function applySea(sea,timeS,dt){
+// Copies sim.env.sea into the water uniforms. Allocates nothing. Once per drawn frame.
+function applySea(sea,timeS){
   const chop=Math.max(finiteOr(sea.chop,1),0);
   const windLength=Math.hypot(sea.windDirX,sea.windDirZ);
   const windOn=windLength>1e-6&&windLength<Infinity;
@@ -37,13 +37,20 @@ function applySea(sea,timeS,dt){
   if(windOn){
     wind.x=sea.windDirX/windLength;
     wind.y=sea.windDirZ/windLength;
-    const carried=RIPPLE_DRIFT_MPS*Math.min(chop,RIPPLE_DRIFT_CHOP_MAX)*dt;
-    wind.z+=wind.x*carried;
-    wind.w+=wind.y*carried;
   }
   waterUniforms.uSea.value.set(chop,clamp(finiteOr(sea.whitecaps,0),0,1),windOn?1:0,0);
   waterUniforms.uSeaTime.value=timeS;
   waterUniforms.uSwellScale.value=sea.swellScale;
+}
+// Moves the ripples downwind by dt seconds of simulation time (once per simulation frame: Turbo speeds it up).
+function driftSeaRipples(sea,dt){
+  const windLength=Math.hypot(sea.windDirX,sea.windDirZ);
+  if(!(windLength>1e-6&&windLength<Infinity))return;
+  const chop=Math.max(finiteOr(sea.chop,1),0);
+  const carried=RIPPLE_DRIFT_MPS*Math.min(chop,RIPPLE_DRIFT_CHOP_MAX)*dt;
+  const wind=waterUniforms.uSeaWind.value;
+  wind.z+=sea.windDirX/windLength*carried;
+  wind.w+=sea.windDirZ/windLength*carried;
 }
 
 /* ---- water shader ---- */

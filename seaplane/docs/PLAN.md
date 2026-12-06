@@ -217,7 +217,9 @@ buttons and keys). It goes back to take-off trim at every task start; a rewind r
 - **Turbo**: holding the TURBO button (or the T key) down lets time pass faster while coasting somewhere, 2× at once,
   4× after a second held, 8× after two and a half; letting go is 1× at once ("turbo only runs while i keep turbo
   button pushed. Turbo stops once i release the button"). The aircraft flies at its real speed, physics step for step
-  as at 1×, and the world (wind, clock, wildlife, missions) keeps pace. It drops back to 1× by itself whenever
+  as at 1×, and the world (wind, clock, wildlife, missions, water, clouds, particles, the chase camera) keeps pace:
+  "speeding up time itself", the aircraft keeps its place and size on screen while the world goes by faster (owner's
+  report: it used to surge ahead, shrink and come back, because the camera eased on real time). It drops back to 1× by itself whenever
   attention is needed (low, terrain ahead, near the target, stall, low fuel, engine failure, a crash, the water, the
   menu, a message or an action) with a short note why, even while held: let go and press again. Setting Turbo On / Off.
 - **Pick up where you left off**: reopening the game offers to continue the last free flight where it was, opens the
@@ -235,6 +237,9 @@ feature branch (landing school, sharp on phones, work goals, dock windsocks and 
 the target's line of sight and the yellow target colour); the full suite passes on the merge (642 unit, 328 browser),
 golden run unchanged, a phone screenshot with TURBO held (amber, on dark glass) and the yellow target marker looked at.
 Search and rescue counts the take-off the core announces (`plane.flying`), which also covers a float leaving a wave.
+Turbo follow-up (owner's report "the plane speeds up, gets smaller and comes back"): the chase camera, particles,
+clouds, ripples, propeller and shader clock now move per simulation frame, so Turbo speeds up the whole picture and the
+aircraft keeps its place and size on screen at every rate (frame-by-frame test and a looked-at frame sequence, 4.21).
 
 ## 2. Engineering rules
 
@@ -411,7 +416,7 @@ Rules for a piece:
 | 19 | Sharp on phones: a frame budget that sheds details (sky map rate, reflection, wake foam, bloom) before it lowers the resolution, with a crisp floor; Resolution Sharp / Adaptive; the canvas fills the screen in portrait; no foam streaks | a sharp picture on High on a phone, a steady frame rate | on main |
 | 20 | Landing school rebuilt (1.6): Watch flies a whole circuit and narrates it, Fly it coaches; one phase machine | learn the circuit by watching, then flying it | on main |
 | 21 | Real docks and target line of sight: a wooden dock on piles at every cabin (planks, bollards, cleats, ladder, crates, fuel drum, lamp; a far level of detail), the floating home dock, the supply-run dock in the same look; the target marker solid in view, hollow with a mountain and "clear above" behind terrain (HUD, heading box, nav map); the navigation colour is lemon yellow instead of magenta | docks you can see and moor at; no more "200 m" over a mountain; a target you can read | done, awaiting merge |
-| 22 | Turbo (1.8): hold to run (button or T held: 2×, 4× after 1 s, 8× after 2.5 s; let go: 1×), time fast-forward by more fixed physics steps per drawn frame, never a bigger step; CPU budget with the real rate shown; drops to 1× near the ground, terrain, the target, on stall, low fuel, engine failure, a crash, the water, the menu, a banner or an action; setting Turbo On / Off, key T (ARCHITECTURE 4.21) | coast to a place faster without flying faster | done, awaiting merge |
+| 22 | Turbo (1.8): hold to run (button or T held: 2×, 4× after 1 s, 8× after 2.5 s; let go: 1×), time fast-forward by more fixed physics steps per drawn frame, never a bigger step, with everything that moves (water, clouds, particles, the chase camera) on simulation time so the aircraft stays put on screen; CPU budget with the real rate shown; drops to 1× near the ground, terrain, the target, on stall, low fuel, engine failure, a crash, the water, the menu, a banner or an action; setting Turbo On / Off, key T (ARCHITECTURE 4.21) | coast to a place faster without flying faster | done, awaiting merge |
 | 23 | Pick up where you left off (1.8): free flight resumes in place (position, heading, speed, height, power, flaps, trim, fuel), work mode opens on its tab, missions restart from their beginning, camera and map panel kept; Settings: Reset settings… and Reset saved data… with a question first (ARCHITECTURE 4.22) | closing the game loses nothing | done, awaiting merge |
 | 24 | Ridge run ring feedback (1.8): a translucent green ✓ and a chime through a ring, a red ✗ and a low buzz for a ring missed or skipped; `sim.ui.flash` for any mission (ARCHITECTURE 4.8) | know at once whether the ring counted | done, awaiting merge |
 | 25 | Readability: a Text size setting (Small / Medium: +2 px on all UI text, map labels too; saved with the other settings, put back by Reset settings) and target text with a dark halo, on a plate where it floats over the scene (ARCHITECTURE 4.8) | text that reads on a phone, over sky and water | done, awaiting merge |

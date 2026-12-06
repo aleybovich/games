@@ -112,6 +112,19 @@ function turboWantsAnother(framesRun,rate,elapsedMs,frameDtS,cfg,budgetMs){
   return elapsedMs+perFrameMs<budget;
 }
 
+/* The step scheduler: runs the simulation frames of one drawn frame of real time dt. io: { now() ms, runFrame(dt),
+   keepGoing() (still flying), rate() (read again after every frame: an auto-off rule or a release during the drawn
+   frame stops it at once), budgetMs() (null: a share of the frame time) }. Every frame is run with the same dt, the
+   one a 1x frame gets: Turbo never enlarges a step, it runs more of them, at most rate() and no more than the CPU
+   budget allows (then the game runs slower than chosen, never with bigger steps). At least one frame always runs.
+   Returns the number of frames run. */
+function runTurboFrames(dt,io,cfg){
+  const t0=io.now();
+  let n=0;
+  do{io.runFrame(dt);n++;}while(io.keepGoing()&&turboWantsAnother(n,io.rate(),io.now()-t0,dt,cfg,io.budgetMs()));
+  return n;
+}
+
 // The measured rate (simulation frames per drawn frame), smoothed over actualRateTauS of real time.
 function smoothTurboRate(previous,framesRun,frameDtS,cfg){
   const k=1-Math.exp(-Math.max(0,frameDtS)/cfg.actualRateTauS);
