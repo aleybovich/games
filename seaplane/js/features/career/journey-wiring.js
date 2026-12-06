@@ -12,7 +12,7 @@ import {
   WORK_TASK_ID,
 } from './config.js';
 import { boardAt } from './board-model.js';
-import { km, money } from './format-model.js';
+import { km, money, paidText } from './format-model.js';
 import { buy, buyBlock, capacityOf, fitOf, fly, flyBlock, lookOf, paintBlock, priceOf, usePaint } from './hangar-model.js';
 import { cargoText, jobTitle } from './job-model.js';
 import { deliverySlip } from './pay-model.js';
@@ -316,7 +316,7 @@ export function createJourney(sim, state, save, docks, discovery, level, skills)
     const slip = Object.assign(deliverySlip(job, facts), { at: Date.now() });
     deliverJob(work, slip);
     saveHere();
-    log(jobTitle(job), cargoText(job) + ' from ' + job.origin.name + ' · ' + km(job.distanceKm * 1000) + ' · paid ' + money(slip.totalUsd),
+    log(jobTitle(job), cargoText(job) + ' from ' + job.origin.name + ' · ' + km(job.distanceKm * 1000) + ' · ' + paidText(slip.totalUsd),
       { jobId: job.id, kind: job.kind, from: job.origin.id, to: job.dest.id, payUsd: slip.totalUsd });
     sim.emit('job:done', { job: copy(job), slip: copy(slip), money: work.money });
     sim.emit('career:money', { money: work.money, change: slip.totalUsd, reason: 'job' });

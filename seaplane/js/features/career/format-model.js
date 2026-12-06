@@ -15,6 +15,17 @@ export function signedMoney(usd) {
   return (whole < 0 ? '-' : '+') + money(Math.abs(whole));
 }
 
+/**
+ * What a pay slip came to, in words: "paid $338"; "the fuel took all the pay" at $0; and when the fuel cost more than
+ * the job paid, "fuel $15 over the pay" (never "paid -$15").
+ */
+export function paidText(totalUsd) {
+  const whole = Math.round(Number(totalUsd) || 0);
+  if (whole > 0) return 'paid ' + money(whole);
+  if (whole === 0) return 'the fuel took all the pay';
+  return 'fuel ' + money(-whole) + ' over the pay';
+}
+
 /** "6.1 km" (one decimal). */
 export function km(metres) {
   return (Math.max(0, metres) / METRES_PER_KM).toFixed(1) + ' km';
