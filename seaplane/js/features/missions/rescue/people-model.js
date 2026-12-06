@@ -1,266 +1,506 @@
-// Search and rescue: what the stranded people are doing, and how they hold themselves doing it. A small state
-// machine for the whole party (waving while they wait, jumping when the aircraft comes close, coming aboard, gone,
-// coming ashore at the pier, waving their thanks) and the pose of one figure at a time in each of those: joint
-// angles for a figure made of pivots (figure-view.js). Pure: no THREE, nothing allocated per frame.
+// Search and rescue: what the stranded party does. They signal with both arms while the aircraft is far off and
+// wave once it has come for them (nobody jumps about). When it has stopped for them they come aboard the way people
+// would: from a beach they walk down into the water, wade, swim out to the nearer float, climb onto it one after
+// the other and up in at the cabin door; from the skiff they sit down, row over, lie alongside the float, step
+// across and climb in. At the pier they climb down out of the door onto the float, step up onto the deck where the
+// aircraft lies, walk the deck to the shed at its shore end and stand there, waving. Each person's way is a journey
+// (journey-model.js); this file writes those journeys and keeps the party's time. Pure.
 import { RESCUE } from '../config.js';
-import { TWO_PI, clamp } from '../shared/geometry.js';
+import {
+  DOING, PACE, act, again, createFrame, createMember, gone, hold, journeyDone, path, placeMember, pursue, rideFrame, run, setFrame,
+  setJourney, stepMember, toLocal, toWorld,
+} from './journey-model.js';
+import { skiffSeat, skiffStand } from './party-model.js';
+import { deckWalk, landingPlan, pierLocal, standOnPier, stepOntoDeck } from './pier-model.js';
+import { MOVES } from './pose-model.js';
+import { SKIFF_MODE, alongFloat, createSkiff, stepSkiff } from './skiff-model.js';
 
 export const PHASE = Object.freeze({
-  WAVE: 'wave',
-  CHEER: 'cheer',
+  WAIT: 'wait',
   BOARD: 'board',
   ABOARD: 'aboard',
   ASHORE: 'ashore',
   THANKS: 'thanks',
 });
 
-/** The poses a figure can hold (writePose). */
-export const POSE = Object.freeze({
-  WAVE: 'wave',
-  CHEER: 'cheer',
-  RUN: 'run',
-  SWIM: 'swim',
-  CLIMB: 'climb',
-  WALK: 'walk',
-  THANKS: 'thanks',
-});
-
-const LEG_M = 0.92; // hip to sole: what a crouch lowers the hips by, per (1 - cos) of the bend
-const TEMPO_MIN = 0.88;
-const TEMPO_SPREAD = 0.3;
-
-/* ---------- the party ---------- */
+/** The skiff's floor boards are this high above the water it floats on (m; skiff-view.js). */
+export const SKIFF_FLOOR_M = 0.17;
+/** Somebody in the skiff stands this far toward the float before stepping across (m from its middle line). */
+const SKIFF_STEP_FROM_M = 0.45;
+/** On the pier they wave for this long once they stand (s), then just stand there; a wave again every so often. */
+const WAVE_FOR_S = 7;
+const WAVE_AGAIN_S = 9;
+const QUARTER_TURN = Math.PI / 2;
+const FAR_AWAY_M = 1e9;
+const NOBODY = -1;
 
 /**
- * createCrowd(count, rand) -> { phase, sinceS, moveS, staggerS, members: [{ offset, tempo }] }
- * offset (radians) and tempo keep the figures out of step with each other.
+ * createParty({ count, rand, scale }) -> the party: its phase, its people (journey-model.js members), which float
+ * they use (side: +1 the one at the aircraft's +x) and who is on it (floatUser: one at a time), the things they
+ * ride on (craft: the aircraft's float decks; boat: the skiff's floor; dock: the pier's deck), the skiff (or null)
+ * and the pier (or null); alongside: at the pier, a float lies against the deck and they are getting out. scale: how
+ * much larger than life the figures are drawn.
  */
-export function createCrowd(count, rand, cfg = RESCUE) {
+export function createParty(options) {
   const members = [];
-  for (let i = 0; i < count; i++) members.push({ offset: rand() * TWO_PI, tempo: TEMPO_MIN + rand() * TEMPO_SPREAD });
-  return { phase: PHASE.WAVE, sinceS: 0, moveS: 0, staggerS: cfg.BOARD_STAGGER_S, members };
+  for (let i = 0; i < options.count; i++) {
+    const member = createMember(i, options.rand);
+    member.scale = options.scale || 1;
+    members.push(member);
+  }
+  const party = {
+    phase: PHASE.WAIT,
+    members,
+    greeting: false,
+    side: 1,
+    floatUser: NOBODY,
+    craft: createFrame(),
+    craftThere: false,
+    craftStill: false,
+    craftSpeed: 0,
+    planeAwayM: FAR_AWAY_M,
+    boat: createFrame(),
+    dock: createFrame(),
+    skiff: null,
+    pier: null,
+    landing: { ok: false, gapM: Infinity, side: 1, floatZ: 0, x: 0, z: 0 },
+    alongside: false,
+    cfg: options.cfg || RESCUE,
+  };
+  for (const member of members) setJourney(member, [waiting(party)]);
+  return party;
 }
 
-function enter(crowd, phase) {
-  crowd.phase = phase;
-  crowd.sinceS = 0;
+/** Where the aircraft is, for people to look at: writes out and returns true, or false with no aircraft about. */
+function lookAtCraft(party, out) {
+  if (!party.craftThere) return false;
+  out.x = party.craft.x;
+  out.z = party.craft.z;
+  return true;
 }
 
-/** Waving, or jumping while the aircraft is near: near and far differ, so they do not flicker at the edge. */
-function waitingPhase(phase, planeDistanceM, cfg) {
-  if (phase === PHASE.WAVE && planeDistanceM <= cfg.CHEER_NEAR_M) return PHASE.CHEER;
-  if (phase === PHASE.CHEER && planeDistanceM > cfg.CHEER_FAR_M) return PHASE.WAVE;
-  return phase;
+/** Waiting to be found: both arms up from afar, a wave once the aircraft is close, turned toward it. */
+function waiting(party) {
+  return hold({
+    doing: member => (member.seated ? DOING.SIT : party.greeting ? DOING.WAVE : DOING.HAIL),
+    face: (member, env, out) => lookAtCraft(party, out),
+  });
 }
 
-/** How long the whole party takes over a move in which each sets off a little after the one before (s). */
-export function moveSeconds(crowd) {
-  return crowd.moveS + crowd.staggerS * Math.max(0, crowd.members.length - 1);
+/** The party on a beach: stands [{ x, z }], all facing `yaw` (a rotation.y). */
+export function placeOnShore(party, stands, yaw) {
+  party.members.forEach((member, index) => placeMember(member, stands[index].x, stands[index].z, yaw));
 }
 
-/** One step of the party's time. planeDistanceM: how far the aircraft is from them. */
-export function stepCrowd(crowd, dt, planeDistanceM, cfg = RESCUE) {
-  crowd.sinceS += dt;
-  if (crowd.phase === PHASE.WAVE || crowd.phase === PHASE.CHEER) {
-    const next = waitingPhase(crowd.phase, planeDistanceM, cfg);
-    if (next !== crowd.phase) enter(crowd, next);
+/** The party in a skiff at (x, z), its bow along `yaw`: they stand in it one behind the other. */
+export function placeInSkiff(party, x, z, yaw) {
+  party.skiff = createSkiff(x, z, yaw);
+  setFrame(party.boat, x, SKIFF_FLOOR_M, z, yaw, 0);
+  const count = party.members.length;
+  party.members.forEach((member, index) => rideFrame(member, party.boat, 0, skiffStand(index, count), 0, 0));
+}
+
+/** The drift takes the skiff to (x, z) while its crew waits. */
+export function driftSkiff(party, x, z) {
+  if (!party.skiff || party.skiff.mode !== SKIFF_MODE.ADRIFT) return;
+  party.skiff.x = x;
+  party.skiff.z = z;
+}
+
+/* ---------- the party's time ---------- */
+
+/** The aircraft as the party sees it: where its float decks are, and whether it lies still enough to board. */
+function watchCraft(party, env) {
+  const plane = env.plane;
+  party.craftThere = Boolean(plane);
+  if (!plane) {
+    party.craftStill = false;
+    party.planeAwayM = FAR_AWAY_M;
     return;
   }
-  if (crowd.sinceS < moveSeconds(crowd)) return;
-  if (crowd.phase === PHASE.BOARD) enter(crowd, PHASE.ABOARD);
-  if (crowd.phase === PHASE.ASHORE) enter(crowd, PHASE.THANKS);
+  const cfg = party.cfg;
+  setFrame(party.craft, plane.x, plane.y + cfg.FLOAT_DECK_Y_M, plane.z, plane.yaw, -Math.tan(plane.pitch || 0));
+  party.craftSpeed = plane.speed;
+  party.craftStill = plane.onWater && plane.speed < cfg.BOARD_PLANE_MAX_MS;
+  party.planeAwayM = FAR_AWAY_M;
+  for (const member of party.members) {
+    if (!member.aboard) party.planeAwayM = Math.min(party.planeAwayM, Math.hypot(plane.x - member.x, plane.z - member.z));
+  }
 }
 
-/** They set off for the aircraft, distanceM away: a sprint and a swim, never long. */
-export function startBoarding(crowd, distanceM, cfg = RESCUE) {
-  crowd.moveS = clamp(distanceM / cfg.BOARD_SPEED_MS, cfg.BOARD_MIN_S, cfg.BOARD_MAX_S);
-  enter(crowd, PHASE.BOARD);
+/** Near and far differ, so the greeting does not flicker at the edge. */
+function greet(party) {
+  const cfg = party.cfg;
+  if (!party.greeting && party.planeAwayM <= cfg.GREET_NEAR_M) party.greeting = true;
+  if (party.greeting && party.planeAwayM > cfg.GREET_FAR_M) party.greeting = false;
 }
 
-/** They climb out at the pier: each takes moveS over the ladder and the walk to their place. */
-export function startAshore(crowd, moveS) {
-  crowd.moveS = moveS;
-  enter(crowd, PHASE.ASHORE);
+function floatSkiff(party, env, dt) {
+  const skiff = party.skiff;
+  if (!skiff) return;
+  if (party.phase === PHASE.BOARD) stepSkiff(skiff, party.craft, party.side, party.craftStill, dt, party.cfg);
+  setFrame(party.boat, skiff.x, env.waveAt(skiff.x, skiff.z) + SKIFF_FLOOR_M, skiff.z, skiff.yaw, 0);
 }
 
-/** How far member `index` has got through the move of the phase, 0..1. */
-export function memberProgress(crowd, index) {
-  if (crowd.moveS <= 0) return 1;
-  return clamp((crowd.sinceS - index * crowd.staggerS) / crowd.moveS, 0, 1);
-}
-
-export function isAboard(crowd) {
-  return crowd.phase === PHASE.ABOARD;
-}
-
-/** Is anybody to be seen? Not once everyone is in the cabin. */
-export function isVisible(crowd) {
-  return crowd.phase !== PHASE.ABOARD;
+function everyone(party, test) {
+  for (const member of party.members) if (!test(member)) return false;
+  return true;
 }
 
 /**
- * The pose a figure holds: by the party's phase and, on the move, by where the figure is (swimming: out of its
- * depth; climbing: on the pier's ladder).
+ * One step of the party's time. env: { heightAt(x, z), waveAt(x, z), timeS, plane } with plane null (nobody about)
+ * or { x, y, z, yaw (its rotation.y), pitch, speed, onWater }.
  */
-export function poseKind(phase, swimming, climbing) {
-  if (phase === PHASE.BOARD) return swimming ? POSE.SWIM : POSE.RUN;
-  if (phase === PHASE.ASHORE) return climbing ? POSE.CLIMB : POSE.WALK;
-  if (phase === PHASE.CHEER) return POSE.CHEER;
-  if (phase === PHASE.THANKS) return POSE.THANKS;
-  return POSE.WAVE;
+export function stepParty(party, env, dt) {
+  watchCraft(party, env);
+  if (party.phase === PHASE.WAIT) greet(party);
+  floatSkiff(party, env, dt);
+  for (const member of party.members) stepMember(member, env, dt);
+  if (party.phase === PHASE.BOARD && everyone(party, journeyDone)) finishBoarding(party);
+  else if (party.phase === PHASE.BOARD && hasDriftedOff(party)) stopBoarding(party);
+  if (party.phase === PHASE.ASHORE) comeAlongside(party);
+  if (party.phase === PHASE.ASHORE && everyone(party, member => member.arrived)) party.phase = PHASE.THANKS;
 }
 
-/* ---------- one figure's pose ---------- */
+/** The aircraft has drifted out of reach with nobody on its float (its engine is stopped while they board). */
+function hasDriftedOff(party) {
+  const skiffBusy = party.skiff && party.skiff.mode === SKIFF_MODE.ALONGSIDE;
+  return party.floatUser === NOBODY && !skiffBusy && party.planeAwayM > party.cfg.BOARD_GIVE_UP_M;
+}
+
+/** They give up for now and wait where they are (in the water, in the skiff) for the aircraft to come back. */
+function stopBoarding(party) {
+  party.phase = PHASE.WAIT;
+  if (party.skiff) party.skiff.mode = SKIFF_MODE.READY;
+  for (const member of party.members) if (!member.aboard) setJourney(member, [waiting(party)]);
+}
 
 /**
- * A pose: angles in radians, lengths in metres. Arms: raise is out to the side and up (0 hanging, PI straight up),
- * fwd swings forward, elbow bends the forearm inward, elbowFwd forward. Legs: leg swings the thigh forward, knee
- * bends the shin back. hop lifts the whole figure, drop lowers the hips (a crouch), lean pitches the body forward
- * about the hips, sway rolls it.
+ * At the pier: alongside once a float lies within a step of the deck with the aircraft slow; no longer once it has
+ * come to rest out of reach with nobody on the float (the pilot has to bring it in again).
  */
-export function createPose() {
-  return {
-    hop: 0, drop: 0, lean: 0, sway: 0,
-    raiseL: 0, raiseR: 0, fwdL: 0, fwdR: 0, elbowL: 0, elbowR: 0, elbowFwdL: 0, elbowFwdR: 0,
-    legL: 0, legR: 0, kneeL: 0, kneeR: 0,
-  };
+function comeAlongside(party) {
+  const cfg = party.cfg;
+  const inReach = party.craftThere && landingNow(party, party.pier).ok;
+  if (!party.alongside) party.alongside = inReach && party.craftSpeed < cfg.BERTH_PLANE_MAX_MS;
+  else if (!inReach && party.floatUser === NOBODY && party.craftSpeed < cfg.DRIFT_SETTLED_MS) party.alongside = false;
 }
 
-function clearPose(pose) {
-  for (const key in pose) pose[key] = 0;
-  return pose;
+/**
+ * Should the aircraft's engine be stopped? While they come aboard (nobody swims up to a turning propeller) and
+ * while they get out at the pier.
+ */
+export function wantsEngineStopped(party) {
+  return party.phase === PHASE.BOARD || (party.phase === PHASE.ASHORE && party.alongside);
 }
 
-function crouch(pose, bend) {
-  pose.legL = bend;
-  pose.legR = bend;
-  pose.kneeL = bend * 2;
-  pose.kneeR = bend * 2;
-  pose.drop = LEG_M * (1 - Math.cos(bend));
+export function isBoarding(party) {
+  return party.phase === PHASE.BOARD;
 }
 
-const WAVE = Object.freeze({ rate: 5.4, raise: 2.5, sweep: 0.42, elbow: 0.5, elbowSweep: 0.4, sway: 0.07, bounce: 0.12 });
-
-/** Both arms overhead, sweeping from side to side together, the body swaying with them. */
-function wave(pose, timeS, member) {
-  const beat = timeS * WAVE.rate * member.tempo + member.offset;
-  const sweep = Math.sin(beat);
-  pose.raiseL = WAVE.raise + WAVE.sweep * sweep;
-  pose.raiseR = WAVE.raise - WAVE.sweep * sweep;
-  pose.elbowL = WAVE.elbow + WAVE.elbowSweep * Math.sin(beat - 0.7);
-  pose.elbowR = WAVE.elbow - WAVE.elbowSweep * Math.sin(beat - 0.7);
-  pose.sway = WAVE.sway * sweep;
-  crouch(pose, WAVE.bounce * Math.abs(Math.cos(beat)));
+function finishBoarding(party) {
+  party.phase = PHASE.ABOARD;
+  party.floatUser = NOBODY;
+  if (party.skiff) party.skiff.mode = SKIFF_MODE.LEFT;
 }
 
-const CHEER = Object.freeze({
-  periodS: 0.66, crouchShare: 0.3, heightM: 0.42, crouch: 0.62, tuck: 0.55,
-  raiseLow: 1.9, raiseHigh: 2.95, shake: 0.34, shakeRate: 17, elbow: 0.35,
-});
-
-/** Where a jump cycle is: 0..1, the first crouchShare of it on the ground. */
-function jumpCycle(timeS, member) {
-  const turns = (timeS * member.tempo) / CHEER.periodS + member.offset / TWO_PI;
-  return turns - Math.floor(turns);
+export function isAboard(party) {
+  return party.phase === PHASE.ABOARD;
 }
 
-/** Jumping on the spot, arms thrown up at the top and shaking: a crouch, the leap, a tuck in the air. */
-function cheer(pose, timeS, member) {
-  const cycle = jumpCycle(timeS, member);
-  const grounded = cycle < CHEER.crouchShare;
-  const air = grounded ? 0 : (cycle - CHEER.crouchShare) / (1 - CHEER.crouchShare);
-  const up = grounded ? 0 : 4 * air * (1 - air);
-  if (grounded) crouch(pose, CHEER.crouch * Math.sin(Math.PI * cycle / CHEER.crouchShare));
-  else crouch(pose, CHEER.tuck * up * 0.5);
-  pose.drop = grounded ? pose.drop : 0;
-  pose.hop = CHEER.heightM * up;
-  const shake = CHEER.shake * Math.sin(timeS * CHEER.shakeRate + member.offset);
-  const raise = CHEER.raiseLow + (CHEER.raiseHigh - CHEER.raiseLow) * (grounded ? 0.35 : 0.35 + 0.65 * up);
-  pose.raiseL = raise + shake;
-  pose.raiseR = raise - shake;
-  pose.elbowL = CHEER.elbow;
-  pose.elbowR = CHEER.elbow;
-  pose.lean = grounded ? 0.18 * Math.sin(Math.PI * cycle / CHEER.crouchShare) : -0.06 * up;
+export function isAshore(party) {
+  return party.phase === PHASE.THANKS;
 }
 
-/** A stride: legs and arms swinging against each other, knees lifting; `gait` sets how big and how fast. */
-function stride(pose, timeS, member, gait) {
-  const beat = timeS * gait.rate * member.tempo + member.offset;
-  const swing = Math.sin(beat);
-  pose.legL = gait.leg * swing;
-  pose.legR = -gait.leg * swing;
-  pose.kneeL = gait.knee * Math.max(0, Math.cos(beat)) + gait.kneeRest;
-  pose.kneeR = gait.knee * Math.max(0, -Math.cos(beat)) + gait.kneeRest;
-  pose.fwdL = -gait.arm * swing;
-  pose.fwdR = gait.arm * swing;
-  pose.elbowFwdL = gait.elbow;
-  pose.elbowFwdR = gait.elbow;
-  pose.lean = gait.lean;
-  pose.hop = gait.bounce * Math.abs(swing);
+/* ---------- the float: one at a time ---------- */
+
+/** Takes the float for a person if nobody else is on it: -> true when it is theirs. */
+function takeFloat(party, member) {
+  if (party.floatUser === NOBODY) party.floatUser = member.index;
+  return party.floatUser === member.index;
 }
 
-const RUN = Object.freeze({ rate: 13, leg: 0.85, knee: 1.25, kneeRest: 0.2, arm: 0.95, elbow: 1.35, lean: 0.26, bounce: 0.09 });
-const WALK = Object.freeze({ rate: 7.5, leg: 0.46, knee: 0.6, kneeRest: 0.06, arm: 0.42, elbow: 0.35, lean: 0.05, bounce: 0.03 });
-const SWIM = Object.freeze({ rate: 8.5, lean: 1.2, kick: 0.26, kickRate: 2.4, knee: 0.2, trail: 0.12 });
-
-/** A crawl: the body flat in the water, the arms going over one after the other, the legs kicking. */
-function swim(pose, timeS, member) {
-  const beat = timeS * SWIM.rate * member.tempo + member.offset;
-  pose.lean = SWIM.lean;
-  pose.fwdL = beat % TWO_PI;
-  pose.fwdR = (beat + Math.PI) % TWO_PI;
-  pose.legL = SWIM.kick * Math.sin(beat * SWIM.kickRate) + SWIM.trail;
-  pose.legR = -SWIM.kick * Math.sin(beat * SWIM.kickRate) + SWIM.trail;
-  pose.kneeL = SWIM.knee;
-  pose.kneeR = SWIM.knee;
+function leaveFloat(party, member) {
+  if (party.floatUser === member.index) party.floatUser = NOBODY;
 }
 
-const CLIMB = Object.freeze({ rate: 9, reach: 2.3, pull: 0.55, elbow: 0.7, leg: 0.75, knee: 1.0, lean: 0.12 });
-
-/** Up a ladder: hands reaching for the next rung in turn, knees coming up after them. */
-function climb(pose, timeS, member) {
-  const beat = timeS * CLIMB.rate * member.tempo + member.offset;
-  const pull = Math.sin(beat);
-  pose.fwdL = CLIMB.reach + CLIMB.pull * pull;
-  pose.fwdR = CLIMB.reach - CLIMB.pull * pull;
-  pose.elbowFwdL = CLIMB.elbow * (1 - pull) / 2;
-  pose.elbowFwdR = CLIMB.elbow * (1 + pull) / 2;
-  pose.legL = CLIMB.leg * Math.max(0, -pull);
-  pose.legR = CLIMB.leg * Math.max(0, pull);
-  pose.kneeL = CLIMB.knee * Math.max(0, -pull);
-  pose.kneeR = CLIMB.knee * Math.max(0, pull);
-  pose.lean = CLIMB.lean;
+/** Facing the aircraft's middle from a float, in the aircraft's own axes. */
+function facingInboard(side) {
+  return -side * QUARTER_TURN;
 }
 
-const THANKS = Object.freeze({ rate: 6.2, raise: 2.7, sweep: 0.4, elbow: 0.45, rest: 0.12, hopEvery: 0.33, hopM: 0.16 });
-
-/** Safe ashore: one arm up and waving (every other figure both), a little hop of joy now and then. */
-function thanks(pose, timeS, member) {
-  const beat = timeS * THANKS.rate * member.tempo + member.offset;
-  const sweep = Math.sin(beat);
-  const both = member.tempo > TEMPO_MIN + TEMPO_SPREAD / 2;
-  pose.raiseR = THANKS.raise - THANKS.sweep * sweep;
-  pose.elbowR = THANKS.elbow - 0.3 * Math.sin(beat - 0.7);
-  pose.raiseL = both ? THANKS.raise + THANKS.sweep * sweep : THANKS.rest;
-  pose.elbowL = both ? THANKS.elbow + 0.3 * Math.sin(beat - 0.7) : 0.15;
-  pose.sway = 0.05 * sweep;
-  const joy = Math.max(0, Math.sin(beat * THANKS.hopEvery));
-  pose.hop = THANKS.hopM * joy * joy * joy * Math.abs(Math.sin(beat));
+/**
+ * Along the float to under the cabin door, up into it, and out of sight. The float is free for the next person once
+ * this one is at the door (freeAtDoor: the next gets onto it further aft, out of the way) or only once they are in.
+ */
+function upIntoCabin(party, freeAtDoor) {
+  const cfg = party.cfg;
+  const side = party.side;
+  return [
+    path({ frame: party.craft, narrow: true, speedMs: PACE.narrowMs, points: (member, env, corners) => corners.push(side * cfg.FLOAT_X_M, cfg.DOOR_Z_M) }),
+    run(member => freeAtDoor && leaveFloat(party, member)),
+    act({
+      move: MOVES.climbIn,
+      frame: party.craft,
+      to(member, env, out) {
+        out.x = side * cfg.CABIN_X_M;
+        out.z = cfg.DOOR_Z_M;
+        out.up = cfg.CABIN_FLOOR_UP_M;
+        out.yaw = facingInboard(side);
+      },
+    }),
+    run(member => {
+      member.aboard = true;
+      leaveFloat(party, member);
+    }),
+    gone(),
+  ];
 }
 
-const WRITERS = Object.freeze({
-  [POSE.WAVE]: wave,
-  [POSE.CHEER]: cheer,
-  [POSE.RUN]: (pose, timeS, member) => stride(pose, timeS, member, RUN),
-  [POSE.WALK]: (pose, timeS, member) => stride(pose, timeS, member, WALK),
-  [POSE.SWIM]: swim,
-  [POSE.CLIMB]: climb,
-  [POSE.THANKS]: thanks,
-});
+/* ---------- coming aboard from a beach ---------- */
 
-/** Writes the pose of `kind` at timeS for a member ({ offset, tempo }) into `pose` (createPose) and returns it. */
-export function writePose(kind, timeS, member, pose) {
-  clearPose(pose);
-  (WRITERS[kind] || wave)(pose, timeS, member);
-  return pose;
+const LOCAL = { x: 0, z: 0 };
+
+/** The float nearer to a point of the world: +1 (at the aircraft's +x) or -1. */
+function nearerFloat(party, x, z) {
+  return toLocal(party.craft, x, z, LOCAL).x >= 0 ? 1 : -1;
+}
+
+/**
+ * Where a swimmer makes for: the water beside the float where they climb out, or, coming up from ahead of the
+ * aircraft or from astern, a point well out abeam of it first (round the float's end, clear of the propeller).
+ * Writes out.x, out.z; -> true when that is the float itself, false for the point on the way.
+ */
+function swimGoal(party, member, out) {
+  const cfg = party.cfg;
+  const side = party.side;
+  toLocal(party.craft, member.x, member.z, LOCAL);
+  const beside = Math.abs(LOCAL.z - cfg.CLIMB_Z_M) < 1;
+  const inLine = !beside && side * LOCAL.x < cfg.SWIM_CLEAR_X_M - 0.5;
+  const outM = inLine ? cfg.SWIM_CLEAR_X_M : cfg.FLOAT_X_M + cfg.CLIMB_FROM_M;
+  toWorld(party.craft, side * outM, cfg.CLIMB_Z_M, out);
+  return !inLine;
+}
+
+/** How far a swimmer is from the water beside the float where they climb out (m). */
+function toClimbM(party, member) {
+  const cfg = party.cfg;
+  toWorld(party.craft, party.side * (cfg.FLOAT_X_M + cfg.CLIMB_FROM_M), cfg.CLIMB_Z_M, LOCAL);
+  return Math.hypot(LOCAL.x - member.x, LOCAL.z - member.z);
+}
+
+/** How far the nearest person in the water ahead of this one is (m): those closer to the float than they are. */
+function swimmerAhead(party, member) {
+  let nearest = Infinity;
+  for (const other of party.members) {
+    if (other === member || other.frame || !other.visible || other.goalM >= member.goalM) continue;
+    nearest = Math.min(nearest, Math.hypot(other.x - member.x, other.z - member.z));
+  }
+  return nearest;
+}
+
+/** A swimmer is at the float this close to their place beside it (m): it may be drifting. */
+const ARRIVE_M = 0.3;
+/** Near the float a swimmer waits their turn: the one before must be up and along it first. */
+const QUEUE_M = 1.9;
+
+function mayApproach(party, member) {
+  if (!party.craftStill) return false;
+  return toClimbM(party, member) > QUEUE_M || takeFloat(party, member);
+}
+
+function boardFromShore(party, member) {
+  const cfg = party.cfg;
+  const side = party.side;
+  return [
+    hold({ doing: DOING.WAVE, until: () => member.stageS >= member.index * cfg.BOARD_STAGGER_S, face: (m, env, out) => lookAtCraft(party, out) }),
+    pursue({
+      target: (m, env, out) => swimGoal(party, m, out),
+      arriveM: ARRIVE_M,
+      mayGo: m => mayApproach(party, m),
+      ahead: m => swimmerAhead(party, m),
+    }),
+    hold({ until: m => takeFloat(party, m) && party.craftStill }),
+    act({
+      move: MOVES.climbOut,
+      frame: party.craft,
+      to(m, env, out) {
+        out.x = side * cfg.FLOAT_X_M;
+        out.z = cfg.CLIMB_Z_M;
+        out.yaw = facingInboard(side);
+      },
+    }),
+    ...upIntoCabin(party, true),
+  ];
+}
+
+/* ---------- coming aboard from the skiff ---------- */
+
+function boardFromSkiff(party, member) {
+  const cfg = party.cfg;
+  const seat = skiffSeat(member.index);
+  const rower = member.index === 0;
+  const rowing = () => (rower && party.skiff.mode === SKIFF_MODE.ROWING && party.craftStill ? DOING.ROW : DOING.SIT);
+  const towardFloat = () => (party.skiff.astern ? -party.side : party.side) * QUARTER_TURN;
+  const sitDown = act({
+    move: MOVES.sitDown,
+    frame: party.boat,
+    to(m, env, out) {
+      out.x = 0;
+      out.z = seat.along;
+      out.yaw = seat.faceAft ? Math.PI : 0;
+    },
+  });
+  return [
+    ...(member.seated ? [] : [sitDown]),
+    run(m => {
+      m.seated = true;
+      if (everyone(party, other => other.seated)) party.skiff.mode = SKIFF_MODE.ROWING;
+    }),
+    hold({ doing: rowing, until: m => party.skiff.mode === SKIFF_MODE.ALONGSIDE && party.craftStill && takeFloat(party, m) }),
+    act({
+      move: MOVES.standUp,
+      frame: party.boat,
+      to(m, env, out) {
+        out.x = Math.sin(towardFloat()) * SKIFF_STEP_FROM_M;
+        out.z = seat.along;
+        out.yaw = towardFloat();
+      },
+    }),
+    act({
+      move: MOVES.stepAcross,
+      frame: party.craft,
+      to(m, env, out) {
+        out.x = party.side * cfg.FLOAT_X_M;
+        out.z = alongFloat(party.skiff, seat.along, cfg);
+        out.yaw = facingInboard(party.side);
+      },
+    }),
+    ...upIntoCabin(party, false),
+  ];
+}
+
+/**
+ * The aircraft has stopped for them: everybody not yet in it sets off for it, by the float on their side of it.
+ * Needs the aircraft in the last stepParty's env. Should it drift out of reach (BOARD_GIVE_UP_M) they wait again.
+ */
+export function startBoarding(party) {
+  const first = party.members[0];
+  party.side = nearerFloat(party, first.x, first.z);
+  party.phase = PHASE.BOARD;
+  party.floatUser = NOBODY;
+  if (party.skiff) party.skiff.mode = SKIFF_MODE.READY;
+  for (const member of party.members) {
+    if (!member.aboard) setJourney(member, party.skiff ? boardFromSkiff(party, member) : boardFromShore(party, member));
+  }
+}
+
+/* ---------- coming ashore at the pier ---------- */
+
+const CRAFT = { x: 0, z: 0, yaw: 0 };
+
+/** Where they could step ashore right now (pier-model.js landingPlan), for the aircraft as last seen. */
+export function landingNow(party, pier) {
+  CRAFT.x = party.craft.x;
+  CRAFT.z = party.craft.z;
+  CRAFT.yaw = party.craft.yaw;
+  return landingPlan(pier, CRAFT, party.landing, party.cfg);
+}
+
+/** Can somebody get out onto the float now? Alongside, the aircraft slow, the float on their side within a step. */
+function canGetOut(party) {
+  if (!party.alongside || party.craftSpeed >= party.cfg.STEP_PLANE_MAX_MS) return false;
+  const landing = landingNow(party, party.pier);
+  return landing.ok && landing.side === party.side;
+}
+
+const STEP = { ok: false, gapM: Infinity, x: 0, z: 0 };
+
+/** Where somebody standing on the float would land on the deck now (pier-model.js stepOntoDeck). */
+function stepFrom(party, member) {
+  return stepOntoDeck(party.pier, member.x, member.z, STEP, party.cfg);
+}
+
+/** Standing on the float where the deck was nearest: is the deck (still) within a step of here? */
+function canStepAshore(party, member) {
+  return party.craftSpeed < party.cfg.STEP_PLANE_MAX_MS && stepFrom(party, member).ok;
+}
+
+/** The aircraft has moved under them: the deck is within a step somewhere else along the float now. */
+function mustMoveAlong(party, member) {
+  return !stepFrom(party, member).ok;
+}
+
+/** On the deck: a wave at the aircraft that brought them, then standing about, a wave again now and then. */
+function standingAshore(member) {
+  const sinceS = member.stageS + member.index * 2;
+  return sinceS % (WAVE_FOR_S + WAVE_AGAIN_S) < WAVE_FOR_S ? DOING.WAVE : DOING.IDLE;
+}
+
+/** How far the person who went ashore before this one is, while both are on the deck (m). */
+function walkerAhead(party, member) {
+  const before = party.members[member.index - 1];
+  if (!before || before.frame !== party.dock) return Infinity;
+  return Math.hypot(before.x - member.x, before.z - member.z);
+}
+
+function goAshore(party, member) {
+  const cfg = party.cfg;
+  const count = party.members.length;
+  const spot = { x: 0, z: 0 };
+  return [
+    hold({ until: m => m.stageS >= m.index * cfg.ASHORE_STAGGER_S && canGetOut(party) && takeFloat(party, m) }),
+    run(m => {
+      m.visible = true;
+    }),
+    act({
+      move: MOVES.climbIn,
+      backward: true,
+      frame: party.craft,
+      to(m, env, out) {
+        out.x = party.side * cfg.FLOAT_X_M;
+        out.z = cfg.DOOR_Z_M;
+        out.yaw = facingInboard(party.side);
+      },
+    }),
+    path({ frame: party.craft, narrow: true, speedMs: PACE.narrowMs, points: (m, env, corners) => corners.push(party.side * cfg.FLOAT_X_M, party.landing.floatZ) }),
+    hold({ until: m => canStepAshore(party, m) || (canGetOut(party) && mustMoveAlong(party, m)) }),
+    again(m => mustMoveAlong(party, m), 2),
+    act({
+      move: MOVES.stepAcross,
+      frame: party.dock,
+      to(m, env, out) {
+        const landing = stepFrom(party, m);
+        out.x = landing.x;
+        out.z = landing.z;
+        out.yaw = Math.atan2(out.x - pierLocal(party.pier, m.x, m.z, spot).x, out.z - spot.z);
+      },
+    }),
+    run(m => leaveFloat(party, m)),
+    path({ frame: party.dock, ahead: m => walkerAhead(party, m), points: (m, env, corners) => deckWalk(pierLocal(party.pier, m.x, m.z, spot), standOnPier(m.index, count), corners) }),
+    run(m => {
+      m.arrived = true;
+    }),
+    hold({ doing: standingAshore, face: (m, env, out) => lookAtCraft(party, out) }),
+  ];
+}
+
+/**
+ * At the pier: they climb out where the aircraft lies, one after the other. pier: pier-model.js pierOffShore. They
+ * wait in the cabin until the aircraft is alongside: slow, a float within a step of the deck (landingNow().ok).
+ */
+export function startAshore(party, pier) {
+  const cfg = party.cfg;
+  party.pier = pier;
+  party.phase = PHASE.ASHORE;
+  party.alongside = false;
+  party.floatUser = NOBODY;
+  setFrame(party.dock, pier.x, cfg.PIER_DECK_M, pier.z, pier.facing, 0);
+  party.side = landingNow(party, pier).side;
+  for (const member of party.members) {
+    member.visible = false;
+    member.speed = 0;
+    rideFrame(member, party.craft, party.side * cfg.CABIN_X_M, cfg.DOOR_Z_M, facingInboard(party.side), cfg.CABIN_FLOOR_UP_M);
+    setJourney(member, goAshore(party, member));
+  }
 }

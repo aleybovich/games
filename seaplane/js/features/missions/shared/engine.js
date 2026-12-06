@@ -21,6 +21,28 @@ export function restoreEngine(sim) {
   sim.aircraft.engine.running = true;
 }
 
+/** The word for an engine the pilot has stopped on purpose (the aircraft feature shows it as such, not as a failure). */
+export const ENGINE_SHUT_DOWN = 'shutdown';
+
+/**
+ * An engine a mission stops and starts on purpose (while people climb on and off the floats):
+ * createEngineHold(sim) -> { set(stopped), release() }. set(true) stops it, set(false) starts it again; it only
+ * ever starts an engine it stopped itself. release(): the mission ends, the engine runs again.
+ */
+export function createEngineHold(sim) {
+  let stopped = false;
+
+  function set(wanted) {
+    if (wanted === stopped) return;
+    if (wanted && !engineRunning(sim)) return;
+    stopped = wanted;
+    if (wanted) failEngine(sim, ENGINE_SHUT_DOWN);
+    else restoreEngine(sim);
+  }
+
+  return { set, release: () => set(false) };
+}
+
 /** Is the engine running? */
 export function engineRunning(sim) {
   return sim.aircraft.engine.running;

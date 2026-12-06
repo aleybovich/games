@@ -255,39 +255,74 @@ export const RESCUE = Object.freeze({
   SNAP_RANGE_M: 1500,
   /** a drifting skiff's marker moves in steps of this (m), so the target is not set again every frame */
   MARKER_STEP_M: 3,
-  /* the people (people-model.js): how many, and when they cheer */
+  /* the people (people-model.js): how many, and when they see the aircraft has come for them */
   PEOPLE_SHORE: 3,
   PEOPLE_BOAT: 2,
-  /** they start jumping when the aircraft comes this close (m) and go back to waving beyond the second distance */
-  CHEER_NEAR_M: 320,
-  CHEER_FAR_M: 420,
-  /** coming aboard: they cover the way to the aircraft at this speed (m/s), in this long at least and at most (s) */
-  BOARD_SPEED_MS: 9,
-  BOARD_MIN_S: 2.6,
-  BOARD_MAX_S: 7,
-  /** each next person sets off this much later (s) */
-  BOARD_STAGGER_S: 0.7,
+  /** from afar they signal with both arms; they greet the aircraft once it is this close (m), until it is beyond the second distance */
+  GREET_NEAR_M: 320,
+  GREET_FAR_M: 420,
+  /** on a shore the aircraft stops within this distance of the people (m): they wade in and swim the rest */
+  BOARD_RANGE_M: 50,
+  /** the marker off a beach is at most this far from the people (m): where to stop for them */
+  PICKUP_OFF_BEACH_M: 24,
+  /** they come out to the aircraft only while it is slower than this (m/s); each next person sets off this much later (s) */
+  BOARD_PLANE_MAX_MS: 0.8,
+  BOARD_STAGGER_S: 1.6,
+  /** its engine is stopped while they board: should it drift this far from them (m), they wait for it to come back */
+  BOARD_GIVE_UP_M: 85,
   /** the figures are drawn this much larger than life, so they read from a cockpit a taxi away */
-  PEOPLE_SCALE: 1.15,
+  PEOPLE_SCALE: 1.05,
   /** the figures are drawn only within this distance of the aircraft (m): beyond it they are smaller than a pixel */
   PEOPLE_VISIBLE_M: 1600,
+  /* The aircraft where people get on and off (js/core/aircraft-model.js), in its own axes: metres from plane.pos,
+     +x the right wing, the nose along -z. The floats' middle lines and decks, the cabin door and the cabin floor. */
+  FLOAT_X_M: 1.35,
+  FLOAT_DECK_Y_M: -1.61,
+  FLOAT_FORE_Z_M: -3.0,
+  FLOAT_AFT_Z_M: 3.2,
+  DOOR_Z_M: 0.9,
+  CABIN_X_M: 0.55,
+  CABIN_FLOOR_UP_M: 1.15,
+  /** a swimmer climbs onto the float this far aft of plane.pos, from this far outboard of the float's middle line (m) */
+  CLIMB_Z_M: 2.1,
+  CLIMB_FROM_M: 0.78,
+  /** swimming up from ahead or astern, they first keep this far out from the aircraft's middle line (m) */
+  SWIM_CLEAR_X_M: 3.2,
+  /* The skiff comes alongside (skiff-model.js): rowed at this speed (m/s), turning this fast (radians/s) ... */
+  ROW_MS: 1.25,
+  ROW_ACCEL_MS2: 0.45,
+  ROW_TURN_RAD_S: 0.6,
+  /** ... to lie with its middle this far out from the aircraft's middle line and this far aft of plane.pos (m) ... */
+  SKIFF_DOCK_X_M: 2.78,
+  SKIFF_DOCK_Z_M: 1.3,
+  /** ... eased in over the last metres (m) at this speed (m/s), clear of the aircraft's ends by this much (m) */
+  SKIFF_EASE_IN_M: 2.6,
+  SKIFF_EASE_MS: 0.45,
+  SKIFF_CLEAR_X_M: 5.4,
   /* The pier the party is brought to (pier-model.js): looked for along the shores round home, in these rings (m) */
   PIER_RINGS_M: Object.freeze([Object.freeze([500, 1400]), Object.freeze([1200, 2200]), Object.freeze([2000, 3200]), Object.freeze([3000, 4400])]),
-  /** the dock stands this far out from the shore's high ground; the berth is this far beyond the dock, off its end (m) */
+  /** the dock stands this far out from the shore's high ground (m) */
   PIER_FROM_SHORE_M: 40,
-  PIER_BERTH_M: 14,
-  /** berthed: at rest within this distance of the berth (m), as at the supply run's dock */
+  /** the berth, in the dock's own axes (m; +z toward the shore): alongside the pier, a float against it */
+  PIER_BERTH_X_M: -3.3,
+  PIER_BERTH_Z_M: -6,
+  /** near the pier: at rest within this distance of the berth (m), as at the supply run's dock */
   PIER_BERTH_RADIUS_M: 32,
+  /** they step ashore when the deck's edge is at most this far from the middle of a float (m), the aircraft slower than this (m/s) */
+  STEP_REACH_M: 1.2,
+  STEP_PLANE_MAX_MS: 0.6,
+  /** alongside: a float within a step of the deck with the aircraft slower than this (m/s); its engine is stopped then */
+  BERTH_PLANE_MAX_MS: 2,
+  /** come to rest out of reach (slower than this, m/s), the engine is started again for the pilot to bring it in */
+  DRIFT_SETTLED_MS: 0.35,
+  /** each next person climbs out this much after the one before (s) */
+  ASHORE_STAGGER_S: 1.3,
   /** without a shore near home the pier stands this far north of it (m) */
   PIER_FALLBACK_M: 400,
-  /** the deck of a dock from sim.world.addDock is this high above the sea (m; ARCHITECTURE 4.7) and its pier this wide */
+  /** the deck of a dock from sim.world.addDock is this high above the sea (m; ARCHITECTURE 4.7) */
   PIER_DECK_M: 1.1,
-  /** the pier's berth end and its ladder, in the dock's own axes (m; +z toward the shore) */
-  PIER_END_Z_M: -13,
-  PIER_LADDER_X_M: 0.65,
-  /** the party walks up the pier at this speed (m/s); the mission completes once they have stood waving this long (s) */
-  PIER_WALK_MS: 2.4,
-  THANKS_S: 2.5,
+  /** the mission completes once they have all stood on the pier this long (s) */
+  THANKS_S: 3,
   /** below this wind (kt) the tip calls the air calm */
   CALM_KT: 3,
 });

@@ -1011,7 +1011,9 @@ fit(spec)                  -> the airframe afterwards. spec: { emptyMassKg, fuel
                               overweight warning and the take-off estimate follow it. Back to the default at the
                               next reset on the water, so whoever fits it does so again after a reset (4.18)
 defaultFit()               -> the standard airframe as a spec (a copy)
-failEngine({ reason })     -> true when it was running. Never random: only missions call it
+failEngine({ reason })     -> true when it was running. Never random: only missions call it. The reason
+                              'shutdown' is an engine stopped on purpose (people on the floats, 4.15): the
+                              panel says "Engine OFF, stopped" and the banner is calm
 restoreEngine()            -> true when running afterwards (a tank run dry stays dry)
 engine()                   -> { running, failed, reason }   reason 'fuel' when it ran dry
 takeoffRun()               -> metres from rest to lift-off for the present mass, flaps, power and headwind
@@ -1180,12 +1182,14 @@ none below 25 m). A crash fails as usual. `end` restarts the engine however the 
 (completed, failed or replaced by another task).
 
 **Search and rescue** (`rescue`, Medium). A stranded party, a marker to fly to, and a pier to bring them to:
-fly out, land beside them and stop (they come aboard), fly to the pier and berth (they climb out).
+fly out, land beside them and stop (they swim out or row over and climb aboard), fly to the pier and lay a float
+against it (they step out and walk up the pier).
 - **The party** (`search-model.js`). 2.8 to 6 km from home, out of sight from the start: camped on low ground
   (1.2 to 14 m) just behind a shore with a tent and a signal fire, or (one time in three) adrift in a skiff with a
   hand flare in water clear for 260 m, drifting 0.35 m/s for at most 120 m. Either way landable water (110 m clear,
   a 650 m lane) lies within 420 m with a straight taxi to the pickup point (the skiff itself, or deep water 35 m
-  off the camp's beach).
+  off the camp's beach). For a camp the marker is then put where the aircraft should stop: on the way from the
+  people to that point, 24 m off the beach (further where the water is not yet 1.6 m deep; `pickupOffBeach`).
 - **The tip** (`tip-model.js`) is still given in words, in the objective panel: a compass sector (45 degrees) and a
   distance band from home ("Smoke reported north of home, 4 to 6 km out, near the shore. Wind from the west at
   8 kt."), or, two times in five, a 2 km band from a named summit near the party, which the nav map shows with
@@ -1202,41 +1206,89 @@ fly out, land beside them and stop (they come aboard), fly to the pier and berth
   against the terrain every 0.4 s. It now only changes the words (a toast, "fly out" to "pick up") and snaps an
   Area marker; the smoke (`smoke-view.js`: sprites that rise, grow, fade and lean with the wind) is flavour and
   shows the wind.
-- **The people** (three on the beach in front of a camp, two in a skiff; `RESCUE.PEOPLE_*`). Each is a figure of
-  nine meshes (`figure-view.js`: a torso with head, hair or hat, face and a bright orange life jacket with
-  reflective strips; two-part arms and legs; boots) hung from groups whose origins are the joints, with no skin
-  and no bones: a pose is a set of joint angles written into the groups' rotations. Every mesh is one painted,
-  vertex-coloured geometry (`paint-view.js`) and all of them, and the skiff (`skiff-view.js`, a lofted hull, one
-  mesh), share one material; they cast shadows on High. Looks (`look-model.js`, pure): skin, hair colour and style
-  (short, long, bun, beanie, cap), shirt, trousers, boots, height and build, drawn so that no two of a party look
-  alike. What they do (`people-model.js`, pure): a state machine for the party, `wave` (both arms overhead,
-  sweeping together) to `cheer` (jumping, arms thrown up and shaking) while the aircraft is within 320 m and back
-  beyond 420 m; `board` when the aircraft stops for them: each sets off 0.7 s after the one before, runs down the
-  beach, wades, swims where the water is deeper than 0.95 m (a crawl) and climbs onto the float and in (9 m/s, 2.6
-  to 7 s, `party-model.js`); `aboard` (nobody to be seen); at the pier `ashore` (up the ladder at the berth end,
-  along the deck, `pier-model.js`) and `thanks` (waving on the deck, a hop now and then). `crowd-view.js` puts the
-  figures where the phase has them; they face the aircraft, are out of step with each other, and are drawn only
-  within 1.6 km of it. The first person in the skiff holds the flare (a flickering additive sprite in the hand).
-  An update allocates nothing.
+- **The people** (three on the beach in front of a camp, two in a skiff; `RESCUE.PEOPLE_*`), in four layers, the
+  first three pure:
+  - *The body* (`body-model.js`): a person 1.76 m tall, seven and a half heads, as lengths between joints; a
+    two-bone leg that is told where its ankle should be (`legToAnkle`, and back: `ankleOfLeg`).
+  - *The pose* (`pose-model.js`): 24 numbers (the hips' height, the body's pitch and roll, spine, neck, and for
+    each arm and leg its joint angles). Every pose is a function of time or of the way covered: `writeIdle`
+    (breathing, a shift of weight), `writeWave` (one arm, or both for hailing from afar: nobody jumps),
+    `writeWalk(strides, depth, narrow)` (the feet are put on the ground by the leg solver and stay where they were
+    put while the body passes over them: the gait's phase is the distance walked divided by the stride, 1.24 m dry,
+    shorter wading and on a float; arms against legs, the chest turning, the hips bobbing), `writeSwim` (a
+    breaststroke, head out), `writeTread`, `writeSit`, `writeRow`, and the *moves* that take a moment
+    (`MOVES`: `climbOut` of the water onto a float 3.6 s, `climbIn` at the cabin door 2.8 s (played backward to
+    come down), `stepAcross` a gap 2 s, `sitDown`, `standUp`), each a keyframe track with the share of the way and
+    of the height covered. `mixPose` blends two poses.
+  - *The journey* (`journey-model.js`): a person is a place (in the world, or on a *frame*: the aircraft's float
+    decks, the skiff's floor, the pier's deck, each of which may move), a heading, a speed and a list of *stages*:
+    `hold` (stand, wave, sit, row; in deep water tread water), `pursue` (make for a point that may move, over the
+    ground and through the water: walking at 1.3 m/s, wading at 0.65, swimming at 1.1 once the water is 1 m deep,
+    turning before going, keeping 1.5 m behind whoever is ahead), `path` (walk a line of corners on a frame, the
+    corners cut), `act` (a move from where the person is to a place on a frame; both ends may be moving), `run`,
+    `again` and `gone`. Speeds change at 1.6 m/s2, headings at a limited rate, and every change of pose
+    cross-fades over 0.35 s: no stage moves anybody except over the ground between.
+  - *The party* (`people-model.js`): the phases `wait`, `board`, `aboard`, `ashore`, `thanks`, and the journeys.
+    Waiting, they hail with both arms and wave once the aircraft is within 320 m (back beyond 420 m). When the
+    aircraft has stopped within 50 m of them (`BOARD_RANGE_M`; further off the objective asks the pilot closer)
+    `board` starts. From a beach each sets off 1.6 s after the one before: down the beach, wading, swimming to
+    the float on their side (round its end, never past the propeller), waiting their turn 1.9 m off, hauling
+    themselves onto it at its after end, walking forward to the cabin door and climbing in. From the skiff
+    (`skiff-model.js`, pure): they sit down, the first takes the oars and rows over (1.25 m/s, the bow turning as
+    a rowed boat's does; the oars are two small meshes that follow the stroke), the skiff is eased in alongside
+    the float and held there, and each stands up, steps across and climbs in; the empty skiff is left.
+    One person is on a float at a time. Should the aircraft drift 85 m off meanwhile they wait where they are
+    until it has stopped for them again.
+  - *The engine.* The idling propeller pushes the aircraft along at about 1 m/s, so nothing could be boarded:
+    while `people-model.js` `wantsEngineStopped` (boarding, and getting out at the pier) the mission stops the
+    engine and starts it again after (`shared/engine.js` `createEngineHold`, reason `'shutdown'`, which the
+    aircraft feature shows as "Engine OFF, stopped" and a calm banner, not as a failure). They board an
+    aircraft still coasting slower than 0.8 m/s and step ashore from one slower than 0.6 m/s.
+  - *The figure* (`figure-view.js`): thirteen smooth lofted meshes (`paint-view.js` `loft`: rings of an ellipse
+    with vertex colours and soft shading) on joint groups: pelvis, chest with the fitted orange life jacket
+    (collar, straps, reflective tape), head (face with eyes and brows, hair or hat), two arms of upper arm and
+    forearm with hand, two legs of thigh, shin and foot. All of them, and the skiff (`skiff-view.js`), share one
+    vertex-coloured material and cast shadows on High. Looks (`look-model.js`, pure): skin, hair colour and style
+    (short, long, bun, ponytail, curly, beanie, cap), shirt with long or short sleeves, trousers or shorts,
+    boots, height and build, drawn so that no two of a party look alike. `crowd-view.js` only copies each
+    person's place, heading and pose onto its figure (drawn within 1.6 km of the aircraft); `party-view.js` gives
+    the model the ground, the waves and the aircraft and puts up the camp or the skiff, the smoke and the flare
+    (which burns while they wait). An update allocates nothing.
 - **The pier** (`pier-model.js`, pure). A wooden dock of `sim.world.addDock` (4.7: the supply run's pier on piles,
   with its shed and flag) off a shore 0.5 to 1.4 km from home (`findShoreWater`, wider rings up to 4.4 km when
   the first finds nothing; in open water 400 m north of home on a coast without shores), built at the start and
-  marked "Pier" on the nav map. The berth is 14 m off its end. Once the party is aboard it is the navigation
-  target ("Pier"); the mission completes when the aircraft is at rest within 32 m of the berth (the supply run's
-  rule) and the party has climbed out and stood waving for 2.5 s (about 9 s after berthing).
+  marked "Pier" on the nav map. Its deck is known to the model (`DECK`: the pier, the platform, the shed; checked
+  against `js/core/dock-model.js` in the unit tests). The berth, the navigation target once the party is aboard,
+  is alongside it (3.3 m off its middle line, on the half away from the shore). At rest within 32 m of the berth
+  the party waits in the cabin until the aircraft is *alongside*: a float within a step (1.2 m from its middle
+  line to the deck's edge) of the pier or the platform, anywhere along either (`landingPlan` searches both floats
+  from end to end and says how far off the nearest is, which the objective tells the pilot: "Closer: lay a
+  float against the pier, 4 m to go"). Then the engine is stopped and they get out where the aircraft lies: down
+  out of the door onto the float (the door climb backward), along the float to where the deck is nearest, a long
+  step up onto the deck (`stepOntoDeck`), and along the deck (`deckWalk`: onto the middle of the pier, through the
+  aisle between the crates and the drum, round the shed from the platform) each to a place of their own in front
+  of the shed's door, where they turn to the aircraft, wave and stand. One at a time out of the door and across,
+  1.5 m apart on the deck. The mission completes 3 s after the last has arrived.
 - **Steps** (`objective-model.js`, pure words; `rescue-task.js` wires them): search (the tip, fly out, pick up),
-  boarding, deliver, ashore. Stopping within 60 m of the pickup starts the boarding whether or not they were "in
-  sight". The search is called off after 15 minutes without a pickup (fail, headline "Search called off"); there
-  is no limit on the way to the pier.
+  boarding, deliver, ashore. Stopping within 50 m of the people starts the boarding whether or not they were "in
+  sight"; boarding falls back to the search should the aircraft drift out of their reach. The search is called
+  off after 15 minutes without a pickup (fail, headline "Search called off"); there is no limit on the way to
+  the pier.
 - **Score** out of 100: 50 for the time to the berth (full up to 8 min, none from 18 min) and 50 for the landings
   (the mean of the one beside the party and the one at the pier).
 - `mission:planned` carries `{ id, target, area, landmark, pier: { x, z, facing, berth }, marker: { exact, centre,
   radiusM }, tip }`.
-- Tests: `tests/unit/missions-rescue.test.js` (the tip, the area, the party's place) and
-  `missions-rescue-party.test.js` (the marker, the people's state machine and poses, looks, the way aboard, the
-  pier and berthing, the words); `tests/e2e/missions-rescue.test.js` flies it from the marker to the pier.
-  `node tests/harness/rescue-shots.mjs` takes phone pictures (844x390, text Small and Medium) to
-  `tests/artifacts/rescue/`.
+- Tests: `tests/unit/missions-rescue.test.js` (the tip, the area, the party's place),
+  `missions-rescue-party.test.js` (the marker, looks, where they wait, the pier's deck, berth, landing plan and
+  walk, the words), `missions-rescue-pose.test.js` (proportions, the leg solver, every pose and move) and
+  `missions-rescue-people.test.js` (the journeys: nobody faster than a person walks, swims or steps, no jump
+  between two steps, the planted foot does not slide, boarding by the near float and the door, the skiff rowed
+  alongside, getting out at the door where the aircraft lies, the walk ending standing);
+  `tests/e2e/missions-rescue.test.js` flies it from the marker to the pier and follows the people.
+  For looking at: `node tests/harness/rescue-seq.mjs` takes frame sequences on a phone (844x390) of the shore
+  pickup, the skiff pickup and the pier (alongside, and across its end) as contact sheets in
+  `tests/artifacts/rescue-seq/`; `node tests/harness/figure-lab.mjs` renders the figures and every pose and move
+  on a bench page (`tests/harness/lab/`) into the same folder.
 
 **Short lake** (`shortlake`, Hard). Fly to a small lake or tight cove in the hills, land, stop at
 the yellow buoy for 2.5 s and a load of drill cores comes aboard (`aircraft.load`, in 50 kg crates
@@ -1286,8 +1338,11 @@ planPickup(near, rand) -> somebody adrift near a point, with room to land beside
                           finder, 1.5 km round, then 3 km): { x, z, landing: { x, z, heading } }, or null
 atPickup(plane, spot)  -> at rest on the water within 60 m (the rescue's rule)
 showParty(spot)        -> the rescue's skiff with one of its people waving in it, holding the hand flare:
-                          { update(timeS), board(), aboard(), dispose() }. board(): the person comes out to the
-                          aircraft (sim.plane) and in; aboard(): they are in. The skiff stays until dispose()
+                          { update(timeS), board(), boarding(), aboard(), dispose() }. board(): the aircraft
+                          (sim.plane) has stopped for them: they row over, come alongside a float and climb in,
+                          the engine stopped meanwhile; boarding() while they do (false again should the
+                          aircraft drift out of reach: board() once more); aboard(): they are in. The empty
+                          skiff stays until dispose()
 shortLakes(centre)     -> the short lakes 1 to 6 km round a place (the short lake's survey and departure
                           check, planned for 1900 kg): [{ id: 'lake:x,z', name, x, z (the buoy), lake: { x, z },
                           lengthM, runHeading }]. Each centre is surveyed once per session (about 0.1 s)
@@ -1663,11 +1718,12 @@ Everything else is the usual loop: accept, fly, UNLOAD, the slip. There are no n
   - The score is the comfort left.
 - **Rescue** (`kind: 'passengers'`, one seat).
   - Somebody is adrift round the route's middle (`planPickup`), shown by the rescue's skiff with a person
-    waving in it, flare in hand (`showParty`; they jump when the aircraft comes close). The pickup is the job's
-    navigation target ("Pick-up") from the moment the job is taken.
-  - Land, taxi up and stop within 60 m (`atPickup`). The person then comes aboard (`cargoDueKg`: no load before;
-    `skill-view.js` has them swim out and climb in with the party's `board()`, for show: the load is aboard at
-    once) and the job flies on to its dock.
+    waving in it, flare in hand (`showParty`). The pickup is the job's navigation target ("Pick-up") from the
+    moment the job is taken.
+  - Land, taxi up and stop within 60 m (`atPickup`). The person then rows over and climbs in (the party's
+    `board()`, through `skill-view.js` `boardParty`; the engine is stopped meanwhile), and only when they are in
+    (`partyAboard`) is the load aboard (`cargoDueKg`: no load before) and the job flies on to its dock. Without
+    the missions feature the pickup is made at once.
   - The score is the landing before the pickup.
 - **Short lake** (`kind: 'supply'`, at most `SHORT_LAKE_MAX_KG`).
   - The destination is a lake from `shortLakes(dock)`, 1 to 7 km away, with `dest.berthless = true` and a yellow
