@@ -8,6 +8,7 @@ import {
   ENGINE_BANNER_S,
   ENGINE_REASON_DEFAULT,
   ENGINE_REASON_FUEL,
+  ENGINE_REASON_SHUTDOWN,
   FUEL_BANNER_S,
   LEVEL_OPTIONS,
   LEVEL_REAL,
@@ -28,6 +29,7 @@ const ENGINE_OUT_TEXT = {
   [ENGINE_REASON_FUEL]: 'Out of fuel. Glide to open water and land.',
   [ENGINE_REASON_DEFAULT]: 'Power lost. Pick open water and glide to it.',
 };
+const ENGINE_STOPPED_TEXT = 'Shut down while people are on the floats.';
 const ENGINE_RUNNING_BANNER_S = 2;
 
 /** Called once by js/features/index.js with the public API (docs/ARCHITECTURE.md). */
@@ -155,6 +157,10 @@ export function install(sim) {
   function showEngineBanner(report) {
     if (report.running) {
       sim.ui.banner('Engine running', { kind: 'good', seconds: ENGINE_RUNNING_BANNER_S });
+      return;
+    }
+    if (report.reason === ENGINE_REASON_SHUTDOWN) {
+      sim.ui.banner('Engine stopped', { text: ENGINE_STOPPED_TEXT, kind: 'good', seconds: ENGINE_RUNNING_BANNER_S });
       return;
     }
     const text = ENGINE_OUT_TEXT[report.reason] || ENGINE_OUT_TEXT[ENGINE_REASON_DEFAULT];

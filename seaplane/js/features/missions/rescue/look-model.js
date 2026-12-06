@@ -1,11 +1,14 @@
 // Search and rescue: what each stranded person looks like. Skin, hair, clothes and build are drawn from short
-// lists so that no two people of a party look alike; the life jacket is always the same bright orange. Pure.
+// lists so that no two people of a party look alike (hair: short, long, a bun, a ponytail, curls, a beanie, a cap;
+// long or short sleeves; trousers or shorts); the life jacket is always the same bright orange. Pure.
 
 export const JACKET = Object.freeze({ color: 0xff5a14, dark: 0xc23c08, strip: 0xf4f1c8, strap: 0x23262b });
 
 const SKINS = Object.freeze([0xf1c7a2, 0xdba77a, 0xb57a4f, 0x7a4f35, 0xf6d8bf, 0x9a6441]);
 const HAIRS = Object.freeze([0x2b1d14, 0x5c3b1e, 0xc2912f, 0x9a9a94, 0xa8421f, 0x14110f]);
-const HAIR_STYLES = Object.freeze(['short', 'long', 'bun', 'beanie', 'cap']);
+const HAIR_STYLES = Object.freeze(['short', 'long', 'bun', 'ponytail', 'curly', 'beanie', 'cap']);
+const SLEEVES = Object.freeze(['long', 'short']);
+const LEGS = Object.freeze(['trousers', 'trousers', 'shorts']);
 const HATS = Object.freeze([0xd23a2e, 0x2f6fb0, 0xf0b323, 0x2f8f6b]);
 const SHIRTS = Object.freeze([0x2f6fb0, 0xc9463c, 0x2f8f6b, 0xe9e4d6, 0x7a4fa3, 0xe0a52c]);
 const TROUSERS = Object.freeze([0x2f3b52, 0x4d4338, 0x5c6b3a, 0x25262c, 0x77705f]);
@@ -25,7 +28,7 @@ function pickOf(list, rand) {
 }
 
 /**
- * crowdLooks(count, rand) -> [{ skin, hair, hairStyle, hat, shirt, trousers, boots, height, build }]
+ * crowdLooks(count, rand) -> [{ skin, hair, hairStyle, hat, shirt, sleeves, trousers, legs, boots, height, build }]
  * Colours are sRGB hex; height and build scale the figure (about 0.93 to 1.07 tall, 0.92 to 1.12 broad). Skin,
  * hair style and shirt differ from person to person as long as the lists last.
  */
@@ -41,6 +44,8 @@ export function crowdLooks(count, rand) {
       shirt: draw(pools.shirt, SHIRTS, rand),
       trousers: pickOf(TROUSERS, rand),
       boots: pickOf(BOOTS, rand),
+      sleeves: pickOf(SLEEVES, rand),
+      legs: pickOf(LEGS, rand),
       height: HEIGHT.min + rand() * HEIGHT.spread,
       build: BUILD.min + rand() * BUILD.spread,
     });

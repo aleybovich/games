@@ -45,6 +45,8 @@ export const ENDURANCE_FINE_BELOW_MIN = 30;
 /* ---- engine ---- */
 export const ENGINE_REASON_FUEL = 'fuel';
 export const ENGINE_REASON_DEFAULT = 'failure';
+/** stopped on purpose by a mission (people on the floats): shown as stopped, not as a failure */
+export const ENGINE_REASON_SHUTDOWN = 'shutdown';
 
 /* ---- take-off estimate ----
    Fitted to 36 runs measured in the flight physics by tools/calibrate-takeoff.mjs (1700 to 2700 kg,

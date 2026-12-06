@@ -1,25 +1,23 @@
-// Search and rescue: the marker (the party, or a search circle that snaps onto them), the people (what they do,
-// how they hold themselves, what they look like, the way they take to the aircraft), the pier (where it stands,
-// berthing, the way ashore) and the objective's words.
+// Search and rescue: the marker, who the people are, where they wait, the pier they are brought to (its deck, the
+// berth alongside it, where a float lies within a step of it, the way along it), the score and the words of the
+// objective. How the people move is tests/unit/missions-rescue-people.test.js; their bodies and poses,
+// tests/unit/missions-rescue-pose.test.js.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { RESCUE } from '../../js/features/missions/config.js';
 import { createSearchMarker, searchCentre, searchMode, shouldSnap, updateSearchMarker } from '../../js/features/missions/rescue/marker-model.js';
-import {
-  PHASE, POSE, createCrowd, createPose, isAboard, isVisible, memberProgress, moveSeconds, poseKind, startAshore, startBoarding,
-  stepCrowd, writePose,
-} from '../../js/features/missions/rescue/people-model.js';
 import { JACKET, crowdLooks } from '../../js/features/missions/rescue/look-model.js';
+import { beachSpot, pickupOffBeach, shoreStands, skiffSeat, skiffStand, standsCentre } from '../../js/features/missions/rescue/party-model.js';
 import {
-  beachSpot, boardingRise, boardingStep, feetHeight, isSwimming, shoreStands, skiffStand,
-} from '../../js/features/missions/rescue/party-model.js';
-import {
-  ashorePoint, ashoreSeconds, fallbackPier, isBerthed, pierOffShore, pierPoint, standOnPier,
+  DECK, deckWalk, fallbackPier, isBerthed, landingPlan, pierLocal, pierOffShore, pierPoint, standOnPier, stepOntoDeck,
 } from '../../js/features/missions/rescue/pier-model.js';
 import { STEP, TITLE, timeLeftWords, writeObjective } from '../../js/features/missions/rescue/objective-model.js';
 import { landingsScore, rescueScore } from '../../js/features/missions/rescue/search-model.js';
 import { distance2d } from '../../js/features/missions/shared/geometry.js';
+import { loadClassicScripts } from './helpers/load-classic.js';
 import { seededRand, straightShore } from './helpers/fake-terrain.js';
+
+loadClassicScripts('js/core/dock-model.js');
 
 const PARTY = { x: 4000, z: -3000 };
 const FAR = { x: 0, z: 0 };
@@ -78,167 +76,7 @@ test('a search area gives way to the party when the aircraft is close, or has th
   assert.equal(updateSearchMarker(sighted, PARTY, far, true), true, 'in sight from afar');
 });
 
-/* ---------- what the people do ---------- */
-
-test('the party waves, jumps while the aircraft is near, and does not flicker at the edge', () => {
-  const crowd = createCrowd(3, seededRand(1));
-  assert.equal(crowd.phase, PHASE.WAVE);
-  assert.equal(crowd.members.length, 3);
-  stepCrowd(crowd, 0.1, 2000);
-  assert.equal(crowd.phase, PHASE.WAVE);
-  stepCrowd(crowd, 0.1, RESCUE.CHEER_NEAR_M - 1);
-  assert.equal(crowd.phase, PHASE.CHEER);
-  stepCrowd(crowd, 0.1, (RESCUE.CHEER_NEAR_M + RESCUE.CHEER_FAR_M) / 2);
-  assert.equal(crowd.phase, PHASE.CHEER, 'between near and far they keep jumping');
-  stepCrowd(crowd, 0.1, RESCUE.CHEER_FAR_M + 1);
-  assert.equal(crowd.phase, PHASE.WAVE);
-  stepCrowd(crowd, 0.1, (RESCUE.CHEER_NEAR_M + RESCUE.CHEER_FAR_M) / 2);
-  assert.equal(crowd.phase, PHASE.WAVE, 'and keep waving');
-});
-
-test('coming aboard: one after the other, never long, then nobody is to be seen', () => {
-  const crowd = createCrowd(3, seededRand(2));
-  startBoarding(crowd, 45);
-  assert.equal(crowd.phase, PHASE.BOARD);
-  assert.equal(crowd.moveS, 45 / RESCUE.BOARD_SPEED_MS);
-  assert.equal(moveSeconds(crowd), crowd.moveS + 2 * RESCUE.BOARD_STAGGER_S);
-  assert.equal(memberProgress(crowd, 0), 0);
-  stepCrowd(crowd, crowd.moveS / 2, 20);
-  assert.ok(close(memberProgress(crowd, 0), 0.5));
-  assert.ok(memberProgress(crowd, 1) < memberProgress(crowd, 0), 'the second sets off later');
-  assert.ok(memberProgress(crowd, 2) < memberProgress(crowd, 1));
-  assert.equal(isAboard(crowd), false);
-  assert.equal(isVisible(crowd), true);
-  for (let t = 0; t < 30 && !isAboard(crowd); t += 0.1) stepCrowd(crowd, 0.1, 20);
-  assert.equal(crowd.phase, PHASE.ABOARD);
-  assert.equal(isVisible(crowd), false);
-  stepCrowd(crowd, 5, 20);
-  assert.equal(crowd.phase, PHASE.ABOARD, 'they stay aboard, however close the aircraft is');
-  // a stop right beside them still takes a moment; one from far away is cut short
-  const beside = createCrowd(1, seededRand(3));
-  startBoarding(beside, 3);
-  assert.equal(beside.moveS, RESCUE.BOARD_MIN_S);
-  startBoarding(beside, 5000);
-  assert.equal(beside.moveS, RESCUE.BOARD_MAX_S);
-});
-
-test('coming ashore at the pier ends with everybody waving their thanks', () => {
-  const crowd = createCrowd(2, seededRand(4));
-  startBoarding(crowd, 40);
-  stepCrowd(crowd, 60, 10);
-  startAshore(crowd, 4);
-  assert.equal(crowd.phase, PHASE.ASHORE);
-  assert.equal(isVisible(crowd), true);
-  stepCrowd(crowd, 2, 10);
-  assert.ok(close(memberProgress(crowd, 0), 0.5));
-  stepCrowd(crowd, 2 + RESCUE.BOARD_STAGGER_S + 0.01, 10);
-  assert.equal(crowd.phase, PHASE.THANKS);
-  stepCrowd(crowd, 100, 10);
-  assert.equal(crowd.phase, PHASE.THANKS);
-});
-
-test('the pose follows the phase and where the figure is', () => {
-  assert.equal(poseKind(PHASE.WAVE, false, false), POSE.WAVE);
-  assert.equal(poseKind(PHASE.CHEER, false, false), POSE.CHEER);
-  assert.equal(poseKind(PHASE.BOARD, false, false), POSE.RUN);
-  assert.equal(poseKind(PHASE.BOARD, true, false), POSE.SWIM);
-  assert.equal(poseKind(PHASE.ASHORE, false, true), POSE.CLIMB);
-  assert.equal(poseKind(PHASE.ASHORE, false, false), POSE.WALK);
-  assert.equal(poseKind(PHASE.THANKS, false, false), POSE.THANKS);
-});
-
-/** Every pose of `kind` over a few seconds for one member. */
-function posesOver(kind, member, seconds = 4, step = 0.02) {
-  const poses = [];
-  for (let t = 0; t < seconds; t += step) poses.push(Object.assign({}, writePose(kind, t, member, createPose())));
-  return poses;
-}
-
-const span = (poses, key) => Math.max(...poses.map(p => p[key])) - Math.min(...poses.map(p => p[key]));
-const MEMBER = { offset: 0.7, tempo: 1 };
-const OVERHEAD = Math.PI / 2; // an arm raised beyond this is above the shoulder
-
-test('waiting, both arms are overhead and sweep from side to side together', () => {
-  const poses = posesOver(POSE.WAVE, MEMBER);
-  for (const pose of poses) {
-    assert.ok(pose.raiseL > OVERHEAD + 0.4 && pose.raiseR > OVERHEAD + 0.4, 'both arms stay up');
-    assert.ok(pose.raiseL < Math.PI + 0.2 && pose.raiseR < Math.PI + 0.2, 'and never fold through the head');
-    assert.equal(pose.hop, 0, 'feet on the ground');
-  }
-  assert.ok(span(poses, 'raiseL') > 0.6, 'a wave to be seen from the air');
-  // together: when the left arm tips one way the right tips the same way in the world (their angles mirror)
-  const sum = poses.map(p => p.raiseL + p.raiseR);
-  assert.ok(Math.max(...sum) - Math.min(...sum) < 1e-9);
-});
-
-test('near the aircraft they jump: off the ground, arms thrown higher, bigger than the wave', () => {
-  const poses = posesOver(POSE.CHEER, MEMBER);
-  const hops = poses.map(p => p.hop);
-  assert.ok(Math.max(...hops) > 0.3, 'a real jump');
-  assert.equal(Math.min(...hops), 0, 'and back on the ground');
-  assert.ok(poses.some(p => p.drop > 0.1 && p.hop === 0), 'a crouch before the leap');
-  for (const pose of poses) {
-    assert.ok(pose.hop === 0 || pose.drop === 0, 'never crouched in the air');
-    assert.ok(pose.raiseL > OVERHEAD && pose.raiseR > OVERHEAD, 'arms up all the way through');
-    assert.ok(pose.raiseL < Math.PI + 0.45 && pose.raiseR < Math.PI + 0.45);
-  }
-  const top = poses.reduce((best, p) => (p.hop > best.hop ? p : best));
-  const ground = poses.find(p => p.hop === 0);
-  assert.ok((top.raiseL + top.raiseR) / 2 > (ground.raiseL + ground.raiseR) / 2, 'highest at the top of the jump');
-  const waving = posesOver(POSE.WAVE, MEMBER);
-  assert.ok(span(poses, 'hop') > span(waving, 'hop'));
-  assert.ok(span(poses, 'drop') > span(waving, 'drop'));
-});
-
-test('running and walking swing the legs against each other and the arms against the legs', () => {
-  for (const kind of [POSE.RUN, POSE.WALK]) {
-    for (const pose of posesOver(kind, MEMBER)) {
-      assert.ok(close(pose.legL, -pose.legR), kind);
-      assert.ok(pose.legL * pose.fwdL <= 1e-12, 'left arm against left leg');
-      assert.ok(pose.kneeL >= 0 && pose.kneeR >= 0, 'knees bend one way only');
-    }
-  }
-  assert.ok(span(posesOver(POSE.RUN, MEMBER), 'legL') > span(posesOver(POSE.WALK, MEMBER), 'legL') * 1.5, 'a run is a bigger stride');
-});
-
-test('swimming lies flat with the arms going over in turn; climbing reaches up; thanks waves an arm', () => {
-  for (const pose of posesOver(POSE.SWIM, MEMBER)) {
-    assert.ok(pose.lean > 1, 'flat in the water');
-    const apart = Math.abs(((pose.fwdL - pose.fwdR + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
-    assert.ok(apart > Math.PI - 1e-6, 'arms half a turn apart');
-  }
-  for (const pose of posesOver(POSE.CLIMB, MEMBER)) assert.ok(pose.fwdL > 1.5 && pose.fwdR > 1.5, 'hands above the shoulders');
-  const thanks = posesOver(POSE.THANKS, MEMBER, 20);
-  assert.ok(thanks.every(p => p.raiseR > OVERHEAD), 'the right arm is always up');
-  assert.ok(span(thanks, 'raiseR') > 0.5);
-  assert.ok(Math.max(...thanks.map(p => p.hop)) > 0.05, 'a hop of joy now and then');
-});
-
-test('poses are clean: every value finite, nothing left over from the pose before', () => {
-  const pose = createPose();
-  for (const kind of Object.values(POSE)) {
-    for (let t = 0; t < 3; t += 0.37) {
-      writePose(kind, t, MEMBER, pose);
-      for (const [key, value] of Object.entries(pose)) assert.ok(Number.isFinite(value), kind + ' ' + key);
-    }
-  }
-  writePose(POSE.SWIM, 1, MEMBER, pose);
-  writePose(POSE.WAVE, 1, MEMBER, pose);
-  assert.equal(pose.lean, 0);
-  assert.equal(pose.fwdL, 0);
-  assert.deepEqual(writePose('nonsense', 1, MEMBER, createPose()), writePose(POSE.WAVE, 1, MEMBER, createPose()));
-});
-
-test('two people of a party are out of step', () => {
-  const crowd = createCrowd(3, seededRand(7));
-  const [a, b] = crowd.members;
-  assert.notEqual(a.offset, b.offset);
-  const pa = writePose(POSE.WAVE, 1, a, createPose());
-  const pb = writePose(POSE.WAVE, 1, b, createPose());
-  assert.notEqual(pa.raiseL, pb.raiseL);
-});
-
-/* ---------- what they look like ---------- */
+/* ---------- who they are ---------- */
 
 test('no two people of a party look alike, the same seed gives the same people, and the jacket is bright orange', () => {
   for (let seed = 1; seed <= 40; seed++) {
@@ -261,83 +99,89 @@ test('no two people of a party look alike, the same seed gives the same people, 
 
 /* ---------- where they are ---------- */
 
-test('on the shore they wait side by side in the shallows off the camp, as near the aircraft as they can wade', () => {
+test('on the shore they wait side by side on the dry beach in front of the camp, a step from the water', () => {
   const shore = straightShore(-300, 0.06); // land north of z = -300, 6 % beach
   const target = { x: 50, z: -400, y: 6, seaward: Math.PI }; // the camp 100 m inland; the sea is to the south
   const spot = beachSpot(shore, target);
-  assert.ok(shore(spot.x, spot.z) <= -0.3 && shore(spot.x, spot.z) > -0.45, 'knee-deep');
+  assert.ok(shore(spot.x, spot.z) <= 0.3 && shore(spot.x, spot.z) > 0, 'dry, at the water\'s edge: ' + shore(spot.x, spot.z));
   assert.equal(Math.round(spot.x), 50);
   const stands = shoreStands(shore, target, 3);
   assert.equal(stands.length, 3);
-  for (const stand of stands) {
-    assert.ok(stand.y >= -0.45 && stand.y <= -0.25, 'feet on the sea bed: ' + stand.y);
-    assert.ok(stand.z > -300 && stand.z < -290, 'just off the waterline');
-    assert.equal(isSwimming(stand.y, 0), false, 'wading, not swimming');
-  }
+  for (const stand of stands) assert.ok(shore(stand.x, stand.z) > 0 && shore(stand.x, stand.z) <= 0.3, 'feet dry');
   assert.ok(close(stands[1].x, 50, 1e-6), 'the middle one in front of the camp');
   assert.ok(Math.abs(stands[0].x - stands[1].x) > 1.2, 'room to wave');
+  assert.ok(distance2d(standsCentre(stands), stands[1]) < 1e-6);
   // a camp on flat ground with no beach in reach: they stay near it rather than walk off for ever
   const flat = () => 5;
   assert.ok(distance2d(beachSpot(flat, target), target) <= RESCUE.CAMP_WATER_MAX_M);
 });
 
-test('in the skiff they stand one behind the other, inside the hull', () => {
+test('the aircraft is asked to stop a short swim off the beach, where it floats', () => {
+  const shore = straightShore(0, 0.2); // deep water close in: 1.6 m deep 8 m out
+  const people = { x: 0, z: 1 };
+  const near = pickupOffBeach(shore, people, { x: 0, z: 15 });
+  assert.deepEqual(near, { x: 0, z: 15 }, 'the planned point is close enough');
+  const far = pickupOffBeach(shore, people, { x: 0, z: 61 });
+  assert.ok(close(distance2d(far, people), RESCUE.PICKUP_OFF_BEACH_M, 1e-9), 'not further than they should swim');
+  assert.ok(far.x === 0 && far.z > 0, 'on the way to the planned point');
+  // a shelving beach: further out, to where a floatplane floats, but never past the planned point
+  const shelf = straightShore(0, 0.03);
+  const out = pickupOffBeach(shelf, people, { x: 0, z: 200 });
+  assert.ok(shelf(out.x, out.z) <= -1.6, 'afloat: ' + shelf(out.x, out.z));
+  assert.ok(distance2d(out, people) > RESCUE.PICKUP_OFF_BEACH_M && distance2d(out, people) < 70);
+  assert.deepEqual(pickupOffBeach(shelf, people, { x: 0, z: 40 }), { x: 0, z: 40 });
+  assert.ok(RESCUE.PICKUP_OFF_BEACH_M < RESCUE.BOARD_RANGE_M, 'stopped at the marker, the aircraft is within their reach');
+});
+
+test('in the skiff they stand one behind the other, inside the hull; rowing, the first takes the oars', () => {
   assert.ok(Math.abs(skiffStand(0, 1)) < 0.5, 'one person amidships');
   const two = [skiffStand(0, 2), skiffStand(1, 2)];
   assert.ok(Math.abs(two[0] - two[1]) >= 1.2);
   for (const along of [...two, skiffStand(0, 3), skiffStand(2, 3)]) assert.ok(Math.abs(along) < 2.0, 'inside a 4.8 m hull');
-});
-
-test('the way to the aircraft: down to the ground, swimming where it is deep, up onto the float and gone', () => {
-  assert.equal(isSwimming(-0.5, 0), false, 'wading');
-  assert.equal(isSwimming(-3, 0), true);
-  assert.equal(feetHeight(0.4, 0), 0.4, 'on the beach');
-  assert.ok(feetHeight(-3, 0.2) < -0.5 && feetHeight(-3, 0.2) > -1.5, 'a swimmer hangs in the water');
-  const from = { x: 0, y: 1, z: 0 };
-  const door = { x: 60, y: 0.5, z: 0 };
-  const out = { x: 0, y: 0, z: 0, scale: 1 };
-  boardingStep(from, door, 0, out);
-  boardingRise(from, door, 0, -1, out);
-  assert.deepEqual({ x: out.x, y: out.y, z: out.z, scale: out.scale }, { x: 0, y: 1, z: 0, scale: 1 }, 'starts where they stood');
-  boardingStep(from, door, 0.5, out);
-  boardingRise(from, door, 0.5, -1, out);
-  assert.equal(out.x, 30);
-  assert.equal(out.y, -1, 'in the water on the way');
-  assert.equal(out.scale, 1);
-  boardingStep(from, door, 1, out);
-  boardingRise(from, door, 1, -1, out);
-  assert.deepEqual({ x: out.x, y: out.y, scale: out.scale }, { x: 60, y: 0.5, scale: 0 }, 'on the float, and in');
-  let last = -1;
-  for (let p = 0; p <= 1.0001; p += 0.05) {
-    boardingStep(from, door, p, out);
-    assert.ok(out.x >= last, 'never backward');
-    last = out.x;
-  }
+  assert.equal(skiffSeat(0).faceAft, true, 'a rower faces aft');
+  assert.equal(skiffSeat(1).faceAft, false);
+  assert.ok(skiffSeat(0).along - skiffSeat(1).along > 1.2, 'on thwarts of their own');
 });
 
 /* ---------- the pier ---------- */
 
-const WATER = { x: 1000, z: 500, shoreAng: 0, shoreDist: 120 }; // the shore lies to the east (+x)
+const WATER = { x: 1000, z: 500, shoreAng: 0, shoreDist: 120 }; // open water; the shore is 120 m to the east
 
-test('the pier stands off the shore with its berth on the open-water side', () => {
+test('the deck the people walk is the deck of the core\'s mission dock', () => {
+  const dock = globalThis.defaultDockConfig().mission;
+  const same = (rect, x0, x1, z0, z1, what) => {
+    for (const [is, want] of [[rect.x0, x0], [rect.x1, x1], [rect.z0, z0], [rect.z1, z1]]) assert.ok(close(is, want, 1e-9), what + ': ' + is + ' for ' + want);
+  };
+  same(DECK.pier, -dock.widthM / 2, dock.widthM / 2, dock.z0, dock.z1, 'the pier');
+  same(DECK.platform, -dock.platform.widthM / 2, dock.platform.widthM / 2, dock.platform.z0, dock.platform.z1, 'the platform');
+  const shed = dock.shed;
+  same(DECK.shed, -shed.widthM / 2, shed.widthM / 2, shed.zM - shed.depthM / 2, shed.zM + shed.depthM / 2, 'the shed');
+  assert.deepEqual([DECK.door.x, DECK.door.z], [0, DECK.shed.z0], 'the shed\'s door faces down the pier');
+});
+
+test('the pier stands off the shore with its berth alongside it, on open water', () => {
   const pier = pierOffShore(WATER);
   assert.equal(pier.x, 1000 + 120 - RESCUE.PIER_FROM_SHORE_M);
   assert.equal(pier.z, 500);
-  assert.ok(close(pier.berth.x, pier.x - RESCUE.PIER_BERTH_M) && close(pier.berth.z, 500), 'the berth is seaward of the dock');
   // the dock's own +z points at the shore (east)
   const out = { x: 0, z: 0 };
   pierPoint(pier, 0, 10, out);
   assert.ok(close(out.x, pier.x + 10, 1e-9) && close(out.z, pier.z, 1e-9));
-  pierPoint(pier, 0, -RESCUE.PIER_BERTH_M, out);
-  assert.ok(distance2d(out, pier.berth) < 1e-9, 'the berth lies off the -z end');
+  const berth = pierLocal(pier, pier.berth.x, pier.berth.z, { x: 0, z: 0 });
+  assert.ok(close(berth.x, RESCUE.PIER_BERTH_X_M, 1e-9) && close(berth.z, RESCUE.PIER_BERTH_Z_M, 1e-9));
+  assert.ok(Math.abs(berth.x) > DECK.pier.x1 + 1.5 && berth.z > DECK.pier.z0 && berth.z < DECK.pier.z1, 'beside the pier, not off its end');
+  assert.ok(pier.berth.x < pier.x, 'on the half of the pier away from the shore');
+  for (const [x, z] of [[3, -4], [-7, 12], [0, 0]]) {
+    const there = pierLocal(pier, pierPoint(pier, x, z, { x: 0, z: 0 }).x, out.z = pierPoint(pier, x, z, { x: 0, z: 0 }).z, { x: 0, z: 0 });
+    assert.ok(close(there.x, x, 1e-9) && close(there.z, z, 1e-9), 'pierLocal undoes pierPoint');
+  }
   // a shore closer than the usual stand-off: the dock stays at the water it was given
   assert.equal(pierOffShore({ x: 0, z: 0, shoreAng: 1, shoreDist: 20 }).x, 0);
   const fallback = fallbackPier({ x: 0, z: 0 });
   assert.ok(distance2d(fallback, { x: 0, z: 0 }) > 300, 'clear of the start');
-  assert.ok(distance2d(fallback.berth, { x: 0, z: 0 }) < distance2d(fallback, { x: 0, z: 0 }), 'its berth toward home');
 });
 
-test('berthed: afloat, at a crawl, alongside', () => {
+test('berthed: afloat, at a crawl, near the pier', () => {
   const pier = pierOffShore(WATER);
   const plane = (dx, speed, onWater = true) => ({ onWater, groundSpeed: speed, pos: { x: pier.berth.x - dx, z: pier.berth.z } });
   assert.equal(isBerthed(plane(10, 0.5), pier), true);
@@ -347,43 +191,92 @@ test('berthed: afloat, at a crawl, alongside', () => {
   assert.equal(isBerthed(plane(10, 0, false), pier), false, 'in the air');
 });
 
-test('ashore: up the ladder at the berth end, along the deck, each to a place of their own on the pier', () => {
-  const half = 1.2; // the pier is 2.4 m wide
+/** The aircraft at a place of the dock's own axes, its nose turned `off` radians from pointing at the shore. */
+function craftAt(pier, localX, localZ, off = 0) {
+  const at = pierPoint(pier, localX, localZ, { x: 0, z: 0 });
+  return { x: at.x, z: at.z, yaw: pier.facing + Math.PI + off };
+}
+
+test('a float within a step of the deck lets them out, on the side and at the spot nearest the pier', () => {
+  const pier = pierOffShore(WATER);
+  const plan = { ok: false, gapM: 0, side: 0, floatZ: 0, x: 0, z: 0 };
+  // at the berth: alongside, the pier to the left of an aircraft that points at the shore
+  landingPlan(pier, craftAt(pier, RESCUE.PIER_BERTH_X_M, RESCUE.PIER_BERTH_Z_M), plan);
+  assert.equal(plan.ok, true);
+  assert.equal(plan.side, -1, 'the left float: the one against the pier');
+  assert.ok(close(plan.gapM, -RESCUE.PIER_BERTH_X_M - RESCUE.FLOAT_X_M + DECK.pier.x0, 1e-6), 'float to deck: ' + plan.gapM);
+  assert.ok(Math.abs(plan.floatZ - RESCUE.DOOR_Z_M) < 0.4, 'below the cabin door, where they come down: ' + plan.floatZ);
+  assert.ok(plan.x > DECK.pier.x0 && plan.x < 0, 'they land on the deck, in from its edge: ' + plan.x);
+  assert.ok(Math.abs(plan.z - (RESCUE.PIER_BERTH_Z_M - plan.floatZ)) < 0.01, 'straight across from where they stand: ' + plan.z);
+  // on the other side of the pier: the right float
+  landingPlan(pier, craftAt(pier, 3.3, 2), plan);
+  assert.equal(plan.ok, true);
+  assert.equal(plan.side, 1);
+  // across the end of the pier
+  landingPlan(pier, craftAt(pier, 0.4, DECK.pier.z0 - 2.3, Math.PI / 2), plan);
+  assert.equal(plan.ok, true, 'gap ' + plan.gapM);
+  assert.ok(plan.z < DECK.pier.z0 + 1 && Math.abs(plan.x) < DECK.pier.x1, 'onto the end of the pier');
+  // nose in to the end: the tip of a float reaches it
+  landingPlan(pier, craftAt(pier, -1.35, DECK.pier.z0 - 3.6), plan);
+  assert.equal(plan.ok, true);
+  assert.ok(plan.floatZ < -2, 'from the front of the float: ' + plan.floatZ);
+  // too far off: the gap is told, in metres
+  landingPlan(pier, craftAt(pier, -8, -6), plan);
+  assert.equal(plan.ok, false);
+  assert.ok(close(plan.gapM, 8 - RESCUE.FLOAT_X_M + DECK.pier.x0, 1e-6), 'float to deck: ' + plan.gapM);
+  assert.ok(RESCUE.STEP_REACH_M <= 1.3, 'a step, not a leap');
+});
+
+test('stepping onto the deck: at the nearest spot, in from the edge, clear of the crates', () => {
+  const pier = pierOffShore(WATER);
+  const out = { ok: false, gapM: 0, x: 0, z: 0 };
+  const from = pierPoint(pier, -1.9, 3, { x: 0, z: 0 });
+  stepOntoDeck(pier, from.x, from.z, out);
+  assert.equal(out.ok, true);
+  assert.ok(close(out.gapM, 0.7, 1e-9));
+  assert.ok(close(out.z, 3, 1e-9) && out.x > DECK.pier.x0 + 0.2 && out.x < -0.5, 'straight across, in from the edge: ' + out.x);
+  const crates = pierPoint(pier, -1.9, -8, { x: 0, z: 0 });
+  stepOntoDeck(pier, crates.x, crates.z, out);
+  assert.ok(Math.hypot(out.x + 0.75, out.z + 8) > 0.8, 'not onto the crates: ' + out.x + ', ' + out.z);
+  const off = pierPoint(pier, -4, 3, { x: 0, z: 0 });
+  assert.equal(stepOntoDeck(pier, off.x, off.z, out).ok, false);
+  const platform = pierPoint(pier, -3.6, 13, { x: 0, z: 0 });
+  stepOntoDeck(pier, platform.x, platform.z, out);
+  assert.ok(out.ok && out.x < -2 && out.z > 12, 'the platform by the shed is deck too');
+});
+
+test('the way along the deck leads up the middle of the pier, between the crates and the drum, to a place by the shed', () => {
   for (const count of [1, 2, 3, 4]) {
     const places = [];
     for (let i = 0; i < count; i++) {
       const stand = standOnPier(i, count);
       places.push(stand);
-      assert.ok(Math.abs(stand.x) < half - 0.3, 'on the deck');
-      assert.ok(stand.z > RESCUE.PIER_END_Z_M && stand.z < 10, 'on the pier, not the platform');
+      assert.ok(Math.abs(stand.x) < DECK.pier.x1 - 0.3, 'on the deck');
+      assert.ok(stand.z > 5 && stand.z < DECK.pier.z1 - 0.3, 'at the shore end of the pier, before the shed');
     }
     assert.equal(new Set(places).size, count, 'nobody shares a place');
-    for (let i = 1; i < count; i++) assert.ok(places[i].z < places[i - 1].z, 'the first out walks furthest');
-  }
-  const out = { x: 0, y: 0, z: 0, climbing: false };
-  ashorePoint(0, 3, 0, out);
-  assert.equal(out.climbing, true);
-  assert.ok(out.y < 0.2, 'from the water');
-  assert.ok(out.z < RESCUE.PIER_END_Z_M, 'off the end, at the ladder');
-  assert.equal(out.x, RESCUE.PIER_LADDER_X_M);
-  let lastY = -Infinity;
-  for (let p = 0; p <= 1.0001; p += 0.02) {
-    ashorePoint(0, 3, Math.min(1, p), out);
-    assert.ok(out.y >= lastY - 1e-9 && out.y <= RESCUE.PIER_DECK_M + 1e-9, 'up, never above the deck');
-    lastY = out.y;
-    if (!out.climbing) assert.ok(close(out.y, RESCUE.PIER_DECK_M), 'walking on the deck');
-  }
-  ashorePoint(0, 3, 1, out);
-  assert.deepEqual({ x: out.x, z: out.z }, { x: standOnPier(0, 3).x, z: standOnPier(0, 3).z });
-  // the crates (x about -0.75, z -8) and the fuel drum (x 0.6, z -9.4) stand on the pier: the walk goes between them
-  for (let index = 0; index < 3; index++) {
-    for (let p = 0.3; p <= 1; p += 0.005) {
-      ashorePoint(index, 3, p, out);
-      if (out.z > -10.4 && out.z < -7.4) assert.ok(Math.abs(out.x + 0.05) < 0.12, 'in the aisle at z ' + out.z + ': x ' + out.x);
+    for (let i = 1; i < count; i++) {
+      assert.ok(places[i].z < places[i - 1].z, 'the first out walks furthest');
+      assert.ok(distance2d(places[i], places[i - 1]) > 1, 'room for each');
     }
   }
-  assert.ok(ashoreSeconds(3) > 2 && ashoreSeconds(3) < 8, 'a few seconds: ' + ashoreSeconds(3));
-  assert.ok(ashoreSeconds(1) < ashoreSeconds(3));
+  const onPier = (x, z) => x >= DECK.pier.x0 + 0.2 && x <= DECK.pier.x1 - 0.2 && z >= DECK.pier.z0 && z <= DECK.pier.z1;
+  const onPlatform = (x, z) => Math.abs(x) <= DECK.platform.x1 && z >= DECK.platform.z0 && z <= DECK.platform.z1;
+  const clutter = [[-0.75, -8, 0.45], [0.6, -9.4, 0.35], [-0.6, 10.6, 0.45]];
+  for (const from of [{ x: -0.8, z: -12 }, { x: 0.8, z: -6 }, { x: -0.8, z: 2 }, { x: 0, z: -12.6 }, { x: 2.6, z: 14 }, { x: -2.6, z: 12 }]) {
+    const stand = standOnPier(1, 3);
+    const corners = deckWalk(from, stand, [from.x, from.z]);
+    assert.deepEqual(corners.slice(-2), [stand.x, stand.z], 'it ends at the place');
+    for (let i = 0; i + 3 < corners.length; i += 2) {
+      for (let share = 0; share <= 1; share += 0.05) {
+        const x = corners[i] + (corners[i + 2] - corners[i]) * share;
+        const z = corners[i + 1] + (corners[i + 3] - corners[i + 1]) * share;
+        assert.ok(onPier(x, z) || onPlatform(x, z), `on the deck at ${x.toFixed(2)}, ${z.toFixed(2)}`);
+        assert.ok(!(Math.abs(x) < DECK.shed.x1 && z > DECK.shed.z0), 'not through the shed');
+        for (const [cx, cz, r] of clutter) assert.ok(Math.hypot(x - cx, z - cz) > r, `clear of what stands on the pier at ${x.toFixed(2)}, ${z.toFixed(2)}`);
+      }
+    }
+  }
 });
 
 /* ---------- the score and the words ---------- */
@@ -399,8 +292,8 @@ test('the two landings count as one: their mean, or the one that was made', () =
 
 const TIP = { kind: 'shore', sector: 1, bandKm: [4, 6], referenceName: null, wind: null };
 const state = more => Object.assign({
-  step: STEP.SEARCH, tip: TIP, exact: true, found: false, tookOff: false, onWater: true, nearPickup: false, nearPier: false,
-  flownSincePickup: false, timeS: 30,
+  step: STEP.SEARCH, tip: TIP, exact: true, found: false, tookOff: false, onWater: true, nearPickup: false, stoppedShort: false,
+  nearPier: false, flownSincePickup: false, gapM: null, ashore: false, timeS: 30,
 }, more);
 const words = more => writeObjective(state(more), { title: '', text: '' });
 
@@ -415,14 +308,23 @@ test('the objective always says where to go: the marker, the people, the pier', 
   assert.match(words({ tookOff: true, found: true }).text, /Taxi to them/);
   assert.match(words({ tookOff: true, found: true, nearPickup: true }).text, /slowly up to them and stop/);
   assert.match(words({ tookOff: true, found: true }).title, /pick up/);
-  assert.match(words({ step: STEP.BOARDING }).text, /coming aboard/);
+  assert.match(words({ tookOff: true, found: true, nearPickup: true, stoppedShort: true }).text, /Closer: taxi in toward the beach/);
+  assert.match(words({ tookOff: true, found: true, nearPickup: true, stoppedShort: true, tip: Object.assign({}, TIP, { kind: 'boat' }) }).text, /Closer: taxi right up to the skiff/);
+  assert.match(words({ step: STEP.BOARDING }).text, /Hold still: they swim out and are coming aboard/);
+  assert.match(words({ step: STEP.BOARDING, tip: Object.assign({}, TIP, { kind: 'boat' }) }).text, /they row over and are coming aboard/);
   assert.match(words({ step: STEP.DELIVER }).text, /Take off for the pier/);
   assert.match(words({ step: STEP.DELIVER }).title, /to the pier/);
   assert.match(words({ step: STEP.DELIVER, onWater: false, flownSincePickup: true }).text, /Fly them to the pier/);
   assert.match(words({ step: STEP.DELIVER, onWater: false, nearPier: true }).text, /Land on the water in front of the pier/);
   assert.match(words({ step: STEP.DELIVER, flownSincePickup: true }).text, /Taxi to the pier/);
   assert.match(words({ step: STEP.DELIVER, nearPier: true }).text, /alongside the pier and stop/);
-  assert.match(words({ step: STEP.ASHORE }).text, /Safe ashore/);
+  assert.match(words({ step: STEP.DELIVER, nearPier: true }).text, /a float against it/);
+  assert.match(words({ step: STEP.ASHORE, gapM: 4.4 }).text, /Closer: lay a float against the pier, 4 m to go/);
+  assert.match(words({ step: STEP.ASHORE, gapM: 0.3 }).text, /1 m to go/);
+  assert.match(words({ step: STEP.ASHORE, gapM: 4.4 }).title, /to the pier/);
+  assert.match(words({ step: STEP.ASHORE }).text, /Hold still: they step out onto the pier/);
+  assert.match(words({ step: STEP.ASHORE, ashore: true }).text, /Safe ashore/);
+  assert.match(words({ step: STEP.ASHORE, ashore: true }).title, /safe/);
 });
 
 test('the time left shows only near the end of the search', () => {

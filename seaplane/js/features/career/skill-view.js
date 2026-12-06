@@ -60,12 +60,14 @@ function removeFromScene(object) {
 }
 
 /**
- * missions(): the missions service, or null. -> { show(job, stage), update(timeS), hide() }. show() puts up what
+ * missions(): the missions service, or null. -> { show(job), update(timeS), hide(), boardParty(), partyAboard() }.
+ * boardParty(): the person adrift sets off for the aircraft; partyAboard(): they are in. show() puts up what
  * the job needs at its stage (skill-model.js stageOf), hide() takes it all away again.
  */
 export function createSkillView(sim, missions) {
   let party = null;
-  let boarding = null; // the party of a pickup just made, on its way into the aircraft
+  let left = null; // the party of a pickup just made: the skiff they left behind
+  let coming = false; // the person is on their way to the aircraft
   let buoy = null;
   let removeLayer = null;
 
@@ -75,16 +77,30 @@ export function createSkillView(sim, missions) {
     else buoy = sim.world.addBuoy(pickup.x, pickup.z, 'red', BUOY_SCALE);
   }
 
-  /** The party showing, when this job's person has just come aboard and it can show them doing so; else null. */
-  function partyComingAboard(job) {
+  /** The party showing, when this job's person has just come aboard out of it; else null. */
+  function partyJustLeft(job) {
     const aboard = Boolean(job && job.skill && job.skill.kind === 'rescue' && job.skill.aboard);
     return aboard && party && party.board ? party : null;
   }
 
+  /** The aircraft has stopped for the person adrift: they set off for it (again, should it have drifted off). */
+  function boardParty() {
+    if (!party || !party.board) return;
+    if (coming && (!party.boarding || party.boarding() || party.aboard())) return;
+    coming = true;
+    party.board();
+  }
+
+  /** Is the person in the aircraft? At once where nothing can show them coming over. */
+  function partyAboard() {
+    return !party || !party.aboard || (coming && party.aboard());
+  }
+
   function hide() {
     if (party) party.dispose();
-    if (boarding) boarding.dispose();
-    boarding = null;
+    if (left) left.dispose();
+    left = null;
+    coming = false;
     removeFromScene(buoy);
     if (removeLayer) removeLayer();
     party = null;
@@ -93,13 +109,10 @@ export function createSkillView(sim, missions) {
   }
 
   function show(job) {
-    const leaving = partyComingAboard(job);
+    const leaving = partyJustLeft(job);
     if (leaving) party = null;
     hide();
-    if (leaving) {
-      leaving.board();
-      boarding = leaving;
-    }
+    left = leaving;
     if (!job || !job.skill) return;
     const skill = job.skill;
     if (skill.kind === 'rescue' && !skill.aboard) showParty(skill.pickup);
@@ -111,8 +124,8 @@ export function createSkillView(sim, missions) {
   /** The people, the flare and its smoke move with the time and the wind. */
   function update(timeS) {
     if (party) party.update(timeS);
-    if (boarding) boarding.update(timeS);
+    if (left) left.update(timeS);
   }
 
-  return { show, update, hide };
+  return { show, update, hide, boardParty, partyAboard };
 }

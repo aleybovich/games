@@ -43,12 +43,20 @@ function flyOutStep(state, out) {
   out.text = 'Look for ' + signalWords(state.tip.kind) + ' in the search area: ' + shortTip(state.tip) + '.' + left;
 }
 
+/** Stopped too far off for them to come out, the pilot is asked closer: people swim, a skiff is rowed. */
+function closerWords(kind) {
+  return kind === 'boat' ? 'Closer: taxi right up to the skiff and stop.' : 'Closer: taxi in toward the beach and stop.';
+}
+
+function pickUpWords(state) {
+  if (!state.onWater) return 'In sight! Land on the water near them.';
+  if (state.stoppedShort) return closerWords(state.tip.kind);
+  return state.nearPickup ? 'Taxi slowly up to them and stop.' : 'Taxi to them and stop alongside.';
+}
+
 function pickUpStep(state, out) {
   out.title = TITLE + ' · pick up';
-  const text = !state.onWater
-    ? 'In sight! Land on the water near them.'
-    : state.nearPickup ? 'Taxi slowly up to them and stop.' : 'Taxi to them and stop alongside.';
-  out.text = text + timeLeftWords(state.timeS);
+  out.text = pickUpWords(state) + timeLeftWords(state.timeS);
 }
 
 function searchStep(state, out) {
@@ -59,19 +67,24 @@ function searchStep(state, out) {
 
 function boardingStep(state, out) {
   out.title = TITLE + ' · pick up';
-  out.text = 'Hold still: they are coming aboard.';
+  out.text = state.tip.kind === 'boat' ? 'Hold still: they row over and are coming aboard.' : 'Hold still: they swim out and are coming aboard.';
 }
 
 function deliverStep(state, out) {
   out.title = TITLE + ' · to the pier';
   if (!state.onWater) out.text = state.nearPier ? 'Land on the water in front of the pier.' : 'All aboard. Fly them to the pier.';
-  else if (state.nearPier) out.text = 'Taxi slowly alongside the pier and stop.';
+  else if (state.nearPier) out.text = 'Taxi slowly alongside the pier and stop with a float against it.';
   else out.text = state.flownSincePickup ? 'Taxi to the pier and stop alongside.' : 'All aboard! Take off for the pier.';
 }
 
 function ashoreStep(state, out) {
+  if (state.gapM !== null) {
+    out.title = TITLE + ' · to the pier';
+    out.text = 'Closer: lay a float against the pier, ' + Math.max(1, Math.round(state.gapM)) + ' m to go.';
+    return;
+  }
   out.title = TITLE + ' · safe';
-  out.text = 'Safe ashore. They wave their thanks.';
+  out.text = state.ashore ? 'Safe ashore. They wave their thanks.' : 'Hold still: they step out onto the pier.';
 }
 
 const STEPS = Object.freeze({
@@ -84,7 +97,9 @@ const STEPS = Object.freeze({
 /**
  * Writes the objective into out { title, text } and returns it. state: { step, tip (tip-model.js), exact (the
  * marker is on the party), found (in sight, or the marker has snapped onto them), tookOff, onWater, nearPickup,
- * nearPier, flownSincePickup, timeS }.
+ * stoppedShort (at rest near them, but too far off for them to come out), nearPier, flownSincePickup, gapM (at the
+ * pier: metres between the nearest float and the deck while nobody can step out, else null), ashore (they all stand
+ * on the pier), timeS }.
  */
 export function writeObjective(state, out) {
   STEPS[state.step](state, out);

@@ -43,6 +43,7 @@ export function formatWaterAhead(metres, capped) {
 /** What the engine box says about why the engine is not running. */
 export function engineReasonText(reason) {
   if (reason === 'fuel') return 'no fuel';
+  if (reason === 'shutdown') return 'stopped';
   return reason || 'failure';
 }
 
