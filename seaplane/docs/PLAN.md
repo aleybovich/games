@@ -220,6 +220,10 @@ buttons and keys). It goes back to take-off trim at every task start; a rewind r
   Settings has Reset settings… and Reset saved data…, each with a question first.
 - **Ring feedback** in the ridge run: a quick translucent green ✓ and a chime through a ring, a red ✗ and a low buzz
   for a ring missed or skipped (`sim.ui.flash`, for any mission to use).
+- **Water bomber, only water on the fire counts**: the drop falls with the aircraft's speed over the ground, slows
+  in the air and drifts with the wind; it is scored where it lands, by how much of the fire its wet patch (110 m by
+  60 m) covers. A drop that lands short, long or to the side leaves the fire as it was and says so ("Missed: short
+  by 120 m"); a glancing one weakens it. "Release now!" shows only when a release would put the fire out.
 
 Status: done, awaiting merge (pieces 22 to 24). Turbo is hold to run (owner's follow-up). Merged with the current
 feature branch (landing school, sharp on phones, work goals, dock windsocks and paint; then piece 21, the wooden docks,
@@ -406,6 +410,7 @@ Rules for a piece:
 | 23 | Pick up where you left off (1.8): free flight resumes in place (position, heading, speed, height, power, flaps, trim, fuel), work mode opens on its tab, missions restart from their beginning, camera and map panel kept; Settings: Reset settings… and Reset saved data… with a question first (ARCHITECTURE 4.22) | closing the game loses nothing | done, awaiting merge |
 | 24 | Ridge run ring feedback (1.8): a translucent green ✓ and a chime through a ring, a red ✗ and a low buzz for a ring missed or skipped; `sim.ui.flash` for any mission (ARCHITECTURE 4.8) | know at once whether the ring counted | done, awaiting merge |
 | 25 | Readability: a Text size setting (Small / Medium: +2 px on all UI text, map labels too; saved with the other settings, put back by Reset settings) and target text with a dark halo, on a plate where it floats over the scene (ARCHITECTURE 4.8) | text that reads on a phone, over sky and water | done, awaiting merge |
+| 26 | Water bomber scoring (1.8): the drop is flown by one pure model (`water-drop-model.js`: fall with drag and wind, landing on the terrain, coverage of the fire by the wet patch) that both draws and scores it; only water on the fire counts, partial hits weaken it; per-drop feedback (flash, "short by 120 m" / "long" / "left" / "right"); an honest release cue (ARCHITECTURE 4.6) | a drop short of the fire no longer completes the mission, and every drop teaches | done, awaiting merge |
 | 11 | Final review: correctness, code quality, play-through on phone and desktop sizes (pieces 18 to 25, the work mode and the chunk fix) | the fixes below; a HUD that fits a phone held upright | done (below) |
 
 **Piece 11, what the review found.** Read for bugs: work mode and pay, landing school and its autopilot, the
