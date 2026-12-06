@@ -241,18 +241,16 @@ kbd{font:600 calc(12px + var(--tx))/1 var(--f-num);border:1px solid var(--line);
 .loading .pb{width:220px;height:3px;background:rgba(255,255,255,.1);border-radius:2px;overflow:hidden}
 .loading .pb b{display:block;height:100%;width:0;background:var(--sel)}
 .loading[hidden]{display:none!important}
-.rot{display:none}
-/* a phone held upright (the game asks for sideways but stays playable), top to bottom:
+/* a phone held upright (every control scheme works this way up), top to bottom:
    - IAS and ALT, and a compact MAP | CAM | MENU row that clears them; the aircraft panel under IAS and ALT
    - from --pt-y down: the heading box and the objective panel at the left, the nav map at the right beside them
    - from --pt-mid down (under both): the school's caption, the pay slip, the banner a little lower
-   - the flash and the warning mid-view; the toast and then the rotate prompt just above the controls, never on them
+   - the flash and the warning mid-view; the toast just above the controls, never on them
    - the throttle and its readouts at the bottom left; the action button standing over the flaps at the right, and
      the coach pad over both */
 @media (orientation:portrait) and (pointer:coarse){
   :root{--pt-y:calc(142px + env(safe-area-inset-top,0px));--pt-mid:calc(322px + env(safe-area-inset-top,0px))}
   html[data-text-size="medium"]{--pt-y:calc(150px + env(safe-area-inset-top,0px));--pt-mid:calc(342px + env(safe-area-inset-top,0px))}
-  .rot{display:block;position:fixed;left:50%;bottom:calc(226px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:3;font:600 calc(13px + var(--tx))/1.2 var(--f-num);letter-spacing:.12em;text-transform:uppercase;background:var(--glass-strong);border:1px solid var(--line);padding:7px 12px;border-radius:6px;pointer-events:none;white-space:nowrap}
   .inst{min-width:58px}
   .inst .val{font-size:calc(24px + var(--tx))}
   .tr{gap:6px}
@@ -272,11 +270,9 @@ kbd{font:600 calc(12px + var(--tx))/1 var(--f-num);border:1px solid var(--line);
   html[data-text-size="medium"] .tr .btn{padding:9px 6px;letter-spacing:.03em}
   .slot-bottom-left{max-width:calc(100vw - 290px)} /* clear of the flaps */
   .slot-bottom-left .chip{white-space:normal;flex-direction:column;align-items:flex-start;gap:0}
-  /* the coach pad stands over the action button and the flaps (the bottom middle is too narrow there), and while it
-     shows the rotate prompt makes way for it */
+  /* the coach pad stands over the action button and the flaps (the bottom middle is too narrow there) */
   .coach{left:auto;right:calc(14px + env(safe-area-inset-right,0px));bottom:calc(206px + env(safe-area-inset-bottom,0px));transform:none}
-  .hud:has(#coach:not([hidden])) .rot{display:none}
-}
+  .hud:has(#coach:not([hidden])) }
 @media (max-height:700px){
   .menu-panel .brand{font-size:calc(clamp(30px,4.6vw,40px) + var(--tx))}
 }

@@ -2077,15 +2077,16 @@ The work mode's pay slip (4.18) also takes the upper third, below the objective 
 it lets touches through.
 
 **A phone held upright** (`@media (orientation:portrait) and (pointer:coarse)` in `css/base.css`, with a line each in
-`school.css` and `career.css`). The game asks to be turned sideways but stays playable, so the HUD is laid out for the
-narrow screen, top to bottom: IAS and ALT with a compact MAP | CAM | MENU row that clears them, the `left` slot; from
-`--pt-y` (142 px, 150 at Text size Medium) the heading box and the objective panel at the left (178 px wide while the
-map shows, the heading row wrapping) and the nav map at the right beside them; from `--pt-mid` (322 / 342 px) the
-school's caption and the pay slip, the banner 64 px lower; the flash at mid-height; then the toast and the
-"Turn your phone sideways" prompt just above the throttle, readouts and buttons, never on them. The action button
-stands over the flaps, the coach pad over both (the prompt is hidden while the coach shows), and a `bottom-left`
-chip stacks its label over its value, clear of the flaps. `tests/e2e/ui.test.js` checks at 390x844, Small and
-Medium, that none of these boxes overlap.
+`school.css` and `career.css`). Every control scheme works this way up (the touch stick does not care, and tilt reads
+the phone in the screen's own frame via `screen.orientation.angle`, `js/core/input.js`), so nothing asks the pilot to
+turn the phone; the HUD is laid out for the narrow screen, top to bottom: IAS and ALT with a compact MAP | CAM | MENU
+row that clears them, the `left` slot; from `--pt-y` (142 px, 150 at Text size Medium) the heading box and the
+objective panel at the left (178 px wide while the map shows, the heading row wrapping) and the nav map at the right
+beside them; from `--pt-mid` (322 / 342 px) the school's caption and the pay slip, the banner 64 px lower; the flash
+at mid-height; then the toast just above the throttle, readouts and buttons, never on them. The action button stands
+over the flaps, the coach pad over both, and a `bottom-left` chip stacks its label over its value, clear of the flaps.
+`tests/e2e/ui.test.js` checks at 390x844, Small and Medium, that none of these boxes overlap and that no prompt asks
+to turn the phone sideways.
 
 The menu is a column: title, tab bar, one scrolling pane, Start row. At 844x390 the tag line
 is hidden and the pane gets about 240 px of height. Put long content in your own tab.

@@ -534,7 +534,7 @@ async function measureUpright() {
   await window.SeaplaneSim.debug.renderFrames(3);
   const selectors = {
     instruments: '.tl-row', aircraft: '#slot-left', buttons: '.tr', heading: '.tc-row', objective: '#obj', navMap: '#nav',
-    caption: '.school-cap.on', banner: '#banner', rotate: '.rot', coach: '#coach', throttle: '#thr', power: '.thr .rd',
+    caption: '.school-cap.on', banner: '#banner', coach: '#coach', throttle: '#thr', power: '.thr .rd',
     bottomLeft: '#slot-bottom-left', action: '#b-act', flaps: '#b-flaps',
   };
   const boxes = {};
@@ -544,10 +544,13 @@ async function measureUpright() {
     const r = el.getBoundingClientRect();
     if (r.width && r.height) boxes[name] = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
   }
-  return { boxes, view: { width: innerWidth, height: innerHeight } };
+  // every control scheme works upright, so nothing asks the pilot to turn the phone
+  const asksToTurn = /turn (your|the) phone|phone sideways/i.test(document.body.innerText);
+  return { boxes, view: { width: innerWidth, height: innerHeight }, asksToTurn };
 }
 
-function assertUprightClear({ boxes, view }, needed, label) {
+function assertUprightClear({ boxes, view, asksToTurn }, needed, label) {
+  assert.equal(asksToTurn, false, `${label}: no prompt to turn the phone sideways`);
   for (const name of needed) assert.ok(boxes[name], `${label}: ${name} is on screen for the check`);
   const names = Object.keys(boxes);
   for (const [i, name] of names.entries()) {
@@ -559,27 +562,26 @@ function assertUprightClear({ boxes, view }, needed, label) {
   }
 }
 
-test('a phone held upright: the HUD boxes keep clear of each other, and the rotate prompt covers no control', async () => {
+test('a phone held upright: the HUD boxes keep clear of each other, and nothing asks to turn the phone', async () => {
   await game.setSize({ width: 390, height: 844 });
   for (const text of ['Small', 'Medium']) {
     await game.evaluate(label => {
       const row = document.querySelector('#settings [data-setting="textSize"]');
       [...row.querySelectorAll('.seg button')].find(button => button.textContent === label).click();
     }, text);
-    // the water bomber: the objective panel, the nav map, the action button over the flaps, the rotate prompt
+    // the water bomber: the objective panel, the nav map, the action button over the flaps
     await game.startTask('fire', { seed: 7 });
     await game.evaluate(() => window.SeaplaneSim.ui.action('UNLOAD', () => {}, 'test'));
     await game.advance(1);
     assertUprightClear(await game.evaluate(measureUpright),
-      ['instruments', 'buttons', 'heading', 'objective', 'navMap', 'rotate', 'throttle', 'power', 'action', 'flaps'], `fire, ${text}`);
+      ['instruments', 'buttons', 'heading', 'objective', 'navMap', 'throttle', 'power', 'action', 'flaps'], `fire, ${text}`);
     await game.screenshot(path.join(ARTIFACTS, `hud-upright-${text.toLowerCase()}.png`));
     await game.evaluate(() => window.SeaplaneSim.ui.action(null, null, 'test'));
-    // the landing school: the instructor's stick display (the rotate prompt makes way for it) and the caption
+    // the landing school: the instructor's stick display and the caption
     await game.startTask('school', { seed: 7 });
     await game.advance(3);
     const school = await game.evaluate(measureUpright);
     assertUprightClear(school, ['coach', 'caption', 'navMap', 'throttle', 'flaps'], `school, ${text}`);
-    assert.equal(school.boxes.rotate, undefined, `school, ${text}: no rotate prompt while the coach shows`);
     await game.screenshot(path.join(ARTIFACTS, `hud-upright-${text.toLowerCase()}-school.png`));
   }
   await game.evaluate(() => {
