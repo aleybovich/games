@@ -9,7 +9,7 @@
 //                                            (default origin/main, else main), committed or not: tools/e2e-related.mjs
 //   node tools/e2e.mjs --quick [words]       the files named by the words, or without words the related ones
 //                                            (npm run test:e2e:quick [-- words])
-//   options: -j N  files at a time (default E2E_CONCURRENCY, else 3)    --list  print the files, run nothing
+//   options: -j N  files at a time (default E2E_CONCURRENCY, else 4)    --list  print the files, run nothing
 //            anything after `--` goes to node --test (e.g. -- --test-name-pattern=crash)
 //
 // The slowest files start first (the seconds of the last runs, kept in tests/.cache/e2e-durations.json, else the
@@ -23,7 +23,7 @@ import { relatedE2eFiles } from './e2e-related.mjs';
 const GAME_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const E2E_DIR = path.join(GAME_DIR, 'tests', 'e2e');
 const DURATIONS_FILE = path.join(GAME_DIR, 'tests', '.cache', 'e2e-durations.json');
-const DEFAULT_CONCURRENCY = 3;
+const DEFAULT_CONCURRENCY = 4;
 
 // Seconds per file (summed test times) from a full run on 4 cores with software GL; only the order matters. The
 // rendering suite's tests count under render-env-suite.mjs and are shared out among render-env-fast and -high.
