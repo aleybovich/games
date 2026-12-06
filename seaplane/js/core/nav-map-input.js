@@ -93,7 +93,7 @@ function onNavPointerDown(e){
 function onNavPointerMove(e){
   if(!gesturePointerOf(MAP_GESTURE,e.pointerId))return;
   e.stopPropagation();
-  applyNavGesture(mapGestureMove(MAP_GESTURE,e.pointerId,e.clientX,e.clientY));
+  applyNavGesture(mapGestureMove(MAP_GESTURE,e.pointerId,e.clientX,e.clientY,e.pointerType!=='touch'&&e.buttons===0));
 }
 function onNavPointerUp(e){
   if(!gesturePointerOf(MAP_GESTURE,e.pointerId))return;

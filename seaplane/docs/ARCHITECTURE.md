@@ -809,6 +809,9 @@ still a tap, so it clicks.
 - Mouse: the wheel zooms about the cursor (`wheelZoomPerPx`: one notch is about 1.28 times; Ctrl + wheel, a trackpad
   pinch, zooms the map and not the page); a drag with the right or middle button, or with Shift, Alt, Ctrl or Cmd
   held, pans. The keys `-` and `=` and the panel's - and + buttons halve or double the radius about the centre.
+- A press whose up never came (a mouse let go off the panel before the pointer was captured, as after a flick off a
+  button) does not stick: a mouse or pen moving over the panel with no button held ends it like a cancelled
+  pointer, and a pointer that is already tracked going down again starts a fresh gesture.
 
 **Following** (`js/core/map-view-model.js`, pure, constants in `defaultMapViewConfig()`). The map follows the
 aircraft, heading-up. A pan, or a zoom about a point more than 4 px from the centre (`keepFollowingPx`), lets go:

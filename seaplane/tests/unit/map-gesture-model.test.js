@@ -155,6 +155,33 @@ test('pointers that were never down on the panel are ignored', () => {
   assert.equal(up(s, 9).type, 'none');
 });
 
+test('a mouse let go off the panel before it was captured: no stuck press, no panel that follows the hover', () => {
+  // pressed on a panel button (not captured, so a tap can click it), flicked off the panel and let go there:
+  // the panel never hears the up
+  const s = createMapGesture(CFG);
+  down(s, 1, 50, 50, { kind: 'mouse', onButton: true });
+  // the mouse comes back over the panel with no button held: that press is over, and the panel does not move
+  const hover = copy(mapGestureMove(s, 1, 90, 90, true));
+  assert.equal(hover.type, 'none');
+  assert.equal(s.mode, 'idle');
+  assert.equal(move(s, 1, 120, 120).type, 'none', 'later hover moves are not tracked');
+  // the next press works as usual
+  assert.equal(down(s, 1, 100, 100, { kind: 'mouse' }).capture, true);
+  assert.equal(move(s, 1, 100, 120).type, 'panel-move');
+  assert.equal(up(s, 1).type, 'panel-end');
+
+  // the same press again without a move in between (the down comes first): it starts afresh, never ignored
+  const t = createMapGesture(CFG);
+  down(t, 1, 50, 50, { kind: 'mouse', onButton: true });
+  const again = down(t, 1, 200, 200, { kind: 'mouse', button: 2 });
+  assert.equal(again.capture, true);
+  assert.equal(t.count, 1);
+  const pan = move(t, 1, 200, 230);
+  assert.equal(pan.type, 'pan', 'a right-button drag pans the map, as on a first press');
+  assert.equal(up(t, 1).type, 'end');
+  assert.equal(t.mode, 'idle');
+});
+
 test('the wheel zooms in on a scroll up, out on a scroll down; lines and pages count as pixels', () => {
   assert.ok(mapWheelZoomFactor(CFG, -100, 0) > 1);
   assert.ok(mapWheelZoomFactor(CFG, 100, 0) < 1);

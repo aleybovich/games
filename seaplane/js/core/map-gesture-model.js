@@ -76,6 +76,9 @@ function startTwoFingers(state){
 /** A pointer went down on the panel. kind: 'touch' | 'mouse' | 'pen'; button: 0 left, 1 middle, 2 right;
     modifier: Shift, Alt, Ctrl or Cmd held; onButton: it went down on one of the panel's buttons. */
 function mapGestureDown(state,id,x,y,kind,button,modifier,onButton){
+  // a pointer already tracked goes down again: its up was missed (a mouse released off the panel before it was
+  // captured), so what was tracked is over and this press starts afresh
+  if(state.mode!=='idle'&&gesturePointerOf(state,id)){state.a.active=state.b.active=false;state.count=0;state.mode='idle';}
   if(state.mode==='idle'){
     startGesturePointer(state.a,id,x,y);
     state.b.active=false;
@@ -144,10 +147,12 @@ function moveTwoFingers(state){
   return zoomSinceLast(state,dist,mx,my,state.mode==='pinch');
 }
 
-/** A tracked pointer moved. */
-function mapGestureMove(state,id,x,y){
+/** A tracked pointer moved. released: a mouse or pen moving with no button held, so its up was missed (it was let go
+    off the panel before the pointer was captured): it ends like a cancelled pointer and never drags the panel. */
+function mapGestureMove(state,id,x,y,released){
   const p=gesturePointerOf(state,id);
   if(!p)return gestureOut(state,'none');
+  if(released)return mapGestureUp(state,id,true);
   p.x=x;p.y=y;
   switch(state.mode){
     case 'press':return movePressed(state,p);
