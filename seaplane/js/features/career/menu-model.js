@@ -1,6 +1,6 @@
 // What the Work tab shows, as plain data: the board for board-view.js, the hangar for hangar-view.js. Pure.
 import { SKILL_LABELS, TOW_USD } from './config.js';
-import { money } from './format-model.js';
+import { money, paidText } from './format-model.js';
 import { goalText, nextGoal } from './goal-model.js';
 import { ORIGINAL_PAINT, PAINTS, PLANES, UPGRADES } from './hangar-config.js';
 import { buyBlock, capacityOf, flyBlock, paintBlock } from './hangar-model.js';
@@ -131,7 +131,7 @@ function lastSlipText(facts) {
   const slip = facts.lastSlip;
   if (!slip) return null;
   const streak = facts.streak > 1 ? ' · ' + facts.streak + ' in a row' : '';
-  return 'Last job: ' + slip.title + ', paid ' + money(slip.totalUsd) + ' · ' + facts.jobsDone + ' done' + streak;
+  return 'Last job: ' + slip.title + ', ' + paidText(slip.totalUsd) + ' · ' + facts.jobsDone + ' done' + streak;
 }
 
 /**

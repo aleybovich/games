@@ -462,6 +462,134 @@ test("a task's ctx.action still drives the button and is cleared when the task e
   assert.equal(afterwards, true);
 });
 
+/* ---------- the target marker yields to the HUD ---------- */
+
+/**
+ * Page side: puts the navigation target straight ahead, at a distance and height whose marker lands on the objective
+ * panel (over: true) or somewhere clear of every HUD box and of the screen's edge band (over: false), draws, and says
+ * where the marker is and whether it faded out (class under-hud).
+ */
+async function markerAt(over) {
+  const sim = window.SeaplaneSim;
+  await sim.debug.renderFrames(2);
+  const boxes = [...document.querySelectorAll('.tl .inst,#slot-left>*,.hdg,#slot-top-center>*,#obj,.tr .btn,#nav,.thr,.br .btn')]
+    .map(el => el.getBoundingClientRect()).filter(r => r.width && r.height);
+  const objective = document.getElementById('obj').getBoundingClientRect();
+  const heading = sim.plane.heading * Math.PI / 180;
+  const v = new THREE.Vector3();
+  const EDGE_PX = 70; // the marker turns into an edge arrow within 60 px of the screen's edge (hud.js)
+  const mk = document.getElementById('mk');
+  const w = (mk.offsetWidth || 40) / 2 + 6, h = (mk.offsetHeight || 52) + 6; // the pin and its distance, a little more
+  const pinBox = (sx, sy) => ({ left: sx - w, right: sx + w, top: sy - h, bottom: sy });
+  const hits = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  const onScreen = box => box.top > EDGE_PX && box.bottom < innerHeight - EDGE_PX;
+  const wanted = box => {
+    const middle = (box.top + box.bottom) / 2;
+    if (over) return middle > objective.top && middle < objective.bottom;
+    return onScreen(box) && !boxes.some(b => hits(box, b));
+  };
+  let chosen = null;
+  for (const d of [3000, 1500, 800, 400, 200, 120]) {
+    const x = sim.plane.pos.x + Math.sin(heading) * d;
+    const z = sim.plane.pos.z - Math.cos(heading) * d;
+    for (let y = 0; y <= 2000 && !chosen; y += 10) {
+      v.set(x, y === 0 ? 3 : y, z).project(camera); // a target on the water (y 0) is drawn 3 m up
+      if (wanted(pinBox((v.x * 0.5 + 0.5) * innerWidth, (-v.y * 0.5 + 0.5) * innerHeight))) chosen = { x, y, z };
+    }
+    if (chosen) break;
+  }
+  sim.map.setTarget({ x: chosen.x, y: chosen.y, z: chosen.z, label: 'Test' }, 'test');
+  await sim.debug.renderFrames(3);
+  const r = mk.getBoundingClientRect();
+  const marker = { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+  sim.map.clearTarget('test');
+  return {
+    chosen, objective: [objective.top, objective.bottom], marker, shown: !mk.hidden, edge: mk.classList.contains('edge'), under: mk.classList.contains('under-hud'),
+    onObjective: hits(marker, objective), onAnyBox: boxes.some(b => hits(marker, b)),
+  };
+}
+
+test('the target marker fades out where it would cover the objective panel, and shows where it is clear', async () => {
+  await game.startTask('rings', { seed: 2 });
+  await game.advance(1);
+  const over = await game.evaluate(markerAt, true);
+  assert.ok(over.chosen != null, 'a height that puts the marker on the objective panel');
+  assert.equal(over.shown, true);
+  assert.equal(over.edge, false);
+  assert.equal(over.onObjective, true, JSON.stringify(over));
+  assert.equal(over.under, true, 'it yields to the panel');
+  // 300 m up the water ahead is low in the view, clear of the HUD's boxes
+  await game.evaluate(() => window.SeaplaneSim.debug.reset({ x: 0, z: 0, headingDeg: 0, y: 300, speed: 50 }));
+  const clear = await game.evaluate(markerAt, false);
+  assert.ok(clear.chosen != null, 'a height that puts the marker clear of the HUD');
+  assert.equal(clear.onAnyBox, false, JSON.stringify(clear));
+  assert.equal(clear.under, false, 'it shows');
+  await game.startTask('free');
+});
+
+/* ---------- a phone held upright ---------- */
+
+/** Page side: draws (the HUD is updated with the picture), then the HUD boxes that are shown, by name (css/base.css, the portrait block). */
+async function measureUpright() {
+  await window.SeaplaneSim.debug.renderFrames(3);
+  const selectors = {
+    instruments: '.tl-row', aircraft: '#slot-left', buttons: '.tr', heading: '.tc-row', objective: '#obj', navMap: '#nav',
+    caption: '.school-cap.on', banner: '#banner', rotate: '.rot', coach: '#coach', throttle: '#thr', power: '.thr .rd',
+    bottomLeft: '#slot-bottom-left', action: '#b-act', flaps: '#b-flaps',
+  };
+  const boxes = {};
+  for (const [name, selector] of Object.entries(selectors)) {
+    const el = document.querySelector(selector);
+    if (!el || el.closest('[hidden]') || !el.getClientRects().length) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width && r.height) boxes[name] = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+  }
+  return { boxes, view: { width: innerWidth, height: innerHeight } };
+}
+
+function assertUprightClear({ boxes, view }, needed, label) {
+  for (const name of needed) assert.ok(boxes[name], `${label}: ${name} is on screen for the check`);
+  const names = Object.keys(boxes);
+  for (const [i, name] of names.entries()) {
+    const box = boxes[name];
+    assert.ok(box.left >= 0 && box.top >= 0 && box.right <= view.width && box.bottom <= view.height, `${label}: ${name} is inside the screen`);
+    for (const other of names.slice(i + 1)) {
+      assert.ok(!overlaps(box, boxes[other]), `${label}: ${name} overlaps ${other} ${JSON.stringify([box, boxes[other]])}`);
+    }
+  }
+}
+
+test('a phone held upright: the HUD boxes keep clear of each other, and the rotate prompt covers no control', async () => {
+  await game.setSize({ width: 390, height: 844 });
+  for (const text of ['Small', 'Medium']) {
+    await game.evaluate(label => {
+      const row = document.querySelector('#settings [data-setting="textSize"]');
+      [...row.querySelectorAll('.seg button')].find(button => button.textContent === label).click();
+    }, text);
+    // the water bomber: the objective panel, the nav map, the action button over the flaps, the rotate prompt
+    await game.startTask('fire', { seed: 7 });
+    await game.evaluate(() => window.SeaplaneSim.ui.action('UNLOAD', () => {}, 'test'));
+    await game.advance(1);
+    assertUprightClear(await game.evaluate(measureUpright),
+      ['instruments', 'buttons', 'heading', 'objective', 'navMap', 'rotate', 'throttle', 'power', 'action', 'flaps'], `fire, ${text}`);
+    await game.screenshot(path.join(ARTIFACTS, `hud-upright-${text.toLowerCase()}.png`));
+    await game.evaluate(() => window.SeaplaneSim.ui.action(null, null, 'test'));
+    // the landing school: the instructor's stick display (the rotate prompt makes way for it) and the caption
+    await game.startTask('school', { seed: 7 });
+    await game.advance(3);
+    const school = await game.evaluate(measureUpright);
+    assertUprightClear(school, ['coach', 'caption', 'navMap', 'throttle', 'flaps'], `school, ${text}`);
+    assert.equal(school.boxes.rotate, undefined, `school, ${text}: no rotate prompt while the coach shows`);
+    await game.screenshot(path.join(ARTIFACTS, `hud-upright-${text.toLowerCase()}-school.png`));
+  }
+  await game.evaluate(() => {
+    const row = document.querySelector('#settings [data-setting="textSize"]');
+    [...row.querySelectorAll('.seg button')].find(button => button.textContent === 'Small').click();
+  });
+  await game.startTask('free');
+  await game.setSize('phone');
+});
+
 /* ---------- nav map ---------- */
 
 test('a map layer is drawn with a 2D context and a view that projects world positions', async () => {

@@ -18,6 +18,32 @@ function showTargetSight(hidden,edge){
   const hint=hidden&&!edge&&TARGET_SIGHT.clearFt!=null?'clear above '+TARGET_SIGHT.clearFt.toLocaleString('en-US')+' ft':'';
   if(hint!==targetHint){targetHint=hint;H.mks.textContent=hint;H.mks.hidden=!hint;}
 }
+/* The target marker yields to the HUD's boxes: where it would sit on the heading box, the objective panel, the nav map,
+   a button or another panel, it fades out (class under-hud); those show the target in their own way. The boxes'
+   places and the marker's size are read a few times a second (MARKER_YIELD.everyS), not on every update. */
+const MARKER_YIELD={everyS:0.25,sinceS:Infinity,n:0,box:new Float32Array(4*32),w:40,h:40,under:false,
+  selector:'.tl .inst,#slot-left>*,.hdg,#slot-top-center>*,#obj,.tr .btn,#nav,#banner,.school-cap.on,.wk-slip,#coach,.thr,.br .btn,#slot-bottom-left>*'};
+function readMarkerBlockers(){
+  const y=MARKER_YIELD,max=y.box.length/4;y.n=0;
+  for(const el of document.querySelectorAll(y.selector)){
+    if(y.n>=max)break;
+    const r=el.getBoundingClientRect();if(!r.width||!r.height)continue; // hidden
+    const i=4*y.n++;y.box[i]=r.left;y.box[i+1]=r.top;y.box[i+2]=r.right;y.box[i+3]=r.bottom;
+  }
+  if(H.mk.offsetWidth){y.w=H.mk.offsetWidth;y.h=H.mk.offsetHeight;}
+}
+// Would the marker cover a HUD box? (sx, sy): the foot of its pin, or the middle of the edge arrow.
+function markerOverHud(sx,sy,edge){
+  const y=MARKER_YIELD,l=sx-y.w/2,r=sx+y.w/2,t=edge?sy-y.h/2:sy-y.h,b=edge?sy+y.h/2:sy;
+  for(let i=0;i<4*y.n;i+=4)if(l<y.box[i+2]&&r>y.box[i]&&t<y.box[i+3]&&b>y.box[i+1])return true;
+  return false;
+}
+function yieldMarker(sx,sy,edge,dt){
+  const y=MARKER_YIELD;
+  y.sinceS+=dt;if(y.sinceS>=y.everyS){y.sinceS=0;readMarkerBlockers();}
+  const under=markerOverHud(sx,sy,edge);
+  if(under!==y.under){y.under=under;H.mk.classList.toggle('under-hud',under);}
+}
 function updateHUD(dt){
   hudT+=dt;if(hudT<0.066)return;const hudDt=hudT;hudT=0;
   H.ias.firstChild.nodeValue=String(Math.round(st.ias*1.944));
@@ -50,6 +76,7 @@ function updateHUD(dt){
       const s=Math.min((W/2-m)/Math.abs(vx||1e-6),(Hh/2-m)/Math.abs(vy||1e-6));sx=W/2+vx*s;sy=Hh/2+vy*s;H.mk.style.setProperty('--a',(Math.atan2(vy,vx)/D2R+90)+'deg');}
     // on screen the marker is a pin: its stem ends on the target (translate -100%); at the edge an arrow, centred
     H.mk.hidden=false;H.mk.classList.toggle('edge',edge);H.mk.style.transform=`translate(${sx}px,${sy}px) translate(-50%,${edge?-50:-100}%)`;H.mkk.textContent=H.dist.textContent;
+    yieldMarker(sx,sy,edge,hudDt);
     showTargetSight(updateTargetSight(hudDt,targetPos),edge);
   } else {H.brg.hidden=true;H.mk.hidden=true;clearTargetSight();}
   if(MAP.on){if(MAP.pos&&MAP.vk!==innerWidth+'x'+innerHeight+(MAP.big?'L':''))placeNav();drawMap();}

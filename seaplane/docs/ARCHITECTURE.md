@@ -31,6 +31,7 @@ seaplane/
     turbo-model.js         Turbo, the time fast-forward, pure (unit-tested); turbo.js wires it (setting, button, key, auto-off, 4.21)
     session-model.js       where the player left off and what a reset clears, pure (unit-tested); session.js wires it (4.22)
     ring-model.js          passing a marker ring, pure (unit-tested); the ridge run's tick and cross
+    water-drop-model.js    the water bomber's drop, pure (unit-tested): its fall, where it lands, how much of the fire it wets
     physics.js input.js audio.js task-helpers.js tasks.js tasks/*.js task-runtime.js
     dock-view.js (after tasks.js: the home dock stands at START)
     menu.js trim.js render-pose.js camera.js sightline-model.js target-sight.js hud.js nav-map.js nav-map-input.js
@@ -510,6 +511,41 @@ not a crash, e.g. "Search called off"; both optional).
   The golden flights are flown with the trim on Manual at take-off trim (their scripted pilots hold steady
   inputs), so the trim leaves them unchanged.
 
+**The water bomber's drop** (`js/core/tasks/water-bomber.js`, the `fire` task; all the numbers and the maths are in
+`js/core/water-drop-model.js`, pure and unit-tested). One model says where the load is, where it lands and what it
+does to the fire, so what is drawn and what is scored are the same point.
+- *The fall.* DROP releases the load 1.5 m under the aircraft with the aircraft's velocity over the ground plus 3 m/s
+  of sink. It falls under gravity (9.8 m/s²) with a drag of 0.35 /s toward the air it falls through (`sim.plane.wind`
+  at the release, taken as steady for the fall; still air with Wind Off): it loses its forward speed and ends falling
+  almost straight down at up to 28 m/s, carried by the wind. The path has a closed form (`dropAt(release, t)`), so no
+  time step enters it. From 80 m at 50 m/s the water lands about 120 m ahead of the release point after 5 s (from 30 m at 40 m/s: 70 m after 2.6 s).
+- *The landing.* `dropImpact` finds where that path first meets the ground: the terrain, or the water at 0 (marched
+  in 0.05 s steps, then narrowed). A slope in the way catches the water early.
+- *The hit.* On the ground the water wets an ellipse 110 m long along the aircraft's track at release and 60 m wide
+  (`footHalfLengthM`, `footHalfWidthM`); the fire is a disc of 15 m radius. `fireCoverage` is the share of that disc
+  inside the ellipse (96 fixed sample points). The fire's `strength` (1 burning, 0 out) goes down by
+  `coverage / 0.6`: wetting 60 % of it, in one drop or over several, puts it out and completes the task. Water that
+  misses changes nothing. So the middle of the water has to land within about 50 m of the fire along the track and
+  25 m to the side for a one-drop kill; a glancing drop weakens the fire (less smoke) and the next one finishes it.
+- *Feedback.* When the water lands: `sim.ui.flash('ok')` if any of it reached the fire, `'miss'` if not, and a toast
+  from `judgeDrop`: "Missed: short by 120 m. Scoop again", "Missed: long by 40 m, left by 30 m. …", "Partly on the
+  fire (right by 34 m). …", "Hit: the fire is out". Short / long is along the track at release, left / right across
+  it, measured from the fire to the middle of the water; parts under 10 m are left out. The scoop objective keeps
+  "Last drop: short by 120 m." until the next drop.
+- *The cue.* With a full tank and within 600 m the objective reads "Release now!" only while a release at this
+  instant would put the fire out (the same `dropImpact` and `judgeDrop`, worked out every 0.2 s); otherwise it says
+  how far ahead the water would land ("Fly low over the fire and release about 120 m before it: the water carries
+  that far").
+- *Drawing.* While it falls, each task update adds spray around `dropAt(release, t)` with the load's velocity, widening
+  toward the wet patch; at the landing the splash is spread over the wet ellipse centred on the impact point.
+- *State on the task* (for tests): `drop` `{ release, impact, t0 }` while a load is in the air (`t0` is `ctx.time`),
+  `lastDrop` `{ release, impact, verdict, splash }` after it landed. A rewind to before the release puts the water
+  back in the tank.
+- *Before* (the bug this replaced): the task judged at the press of the button, with the water thrown
+  `0.75 · v · √(2h/g)` ahead as in a vacuum and anything within 110 m of the fire a direct hit, while the spray it
+  drew slowed down and fell far shorter; "Release now!" showed anywhere within 220 m. A release 220 m short of the
+  fire from 80 m completed the mission.
+
 ### 4.7 World: `sim.world`
 
 ```
@@ -702,8 +738,8 @@ textSizeStoreKey -> 'set.textSize'        where the setting is saved (read by si
   the view, clear of the aircraft in the chase view: a green ✓ for `'ok'`, a red ✗ for `'miss'`. It scales in, holds and
   fades out in 0.8 s and never takes a touch; a new flash restarts it. With `sound` (the default) the core plays a
   bright two-note chime or a short low buzz through its own audio (`sfx.cue`, `js/core/audio.js`), which follows the
-  Sound setting: nothing at all while Sound is Off. The ridge run uses it for every ring (passed, missed, skipped); any
-  mission may. `seconds` stretches it (screenshots). `ui:flash { kind, sound }` is emitted.
+  Sound setting: nothing at all while Sound is Off. The ridge run uses it for every ring (passed, missed, skipped) and
+  the water bomber for every drop (water on the fire, or a miss); any mission may. `seconds` stretches it (screenshots). `ui:flash { kind, sound }` is emitted.
 - **Attention events**: a banner that comes up emits `ui:banner { title, kind }`, a new label on the action button
   `ui:action { label }` (not when the same action is set again). Turbo drops back to 1x on both (4.21).
 - HUD slots are described in section 6.
@@ -765,6 +801,10 @@ have to be, where it is now, to see the target with 20 m to spare.
   which it shows; not on the edge arrow, which is only dimmed). The marker's text keeps full strength on a dark
   backing. The nav map draws its diamond hollow and puts the mountain after the bearing and distance in its target
   box.
+- **Yields to the HUD:** the 3D marker (or its edge arrow) fades out where it would cover one of the HUD's boxes: the
+  heading box, the objective panel, the nav map, a button, the instruments, the school's caption, a banner or the pay
+  slip (`yieldMarker` in `js/core/hud.js`, class `under-hud`; the boxes' places are read four times a second). They
+  show the target in their own way. `tests/e2e/ui.test.js` puts a marker on the objective panel and one in the clear.
 - **Colour:** the navigation colour (`--nav` in `css/base.css`, `MAP_TARGET_COLOR` in `js/core/nav-map.js`) is lemon
   yellow `#fde74c`; it was magenta, which read badly over sky and water. The coach pad, the throttle ghost and the
   work mode's job card share it.
@@ -805,6 +845,9 @@ still a tap, so it clicks.
 - Mouse: the wheel zooms about the cursor (`wheelZoomPerPx`: one notch is about 1.28 times; Ctrl + wheel, a trackpad
   pinch, zooms the map and not the page); a drag with the right or middle button, or with Shift, Alt, Ctrl or Cmd
   held, pans. The keys `-` and `=` and the panel's - and + buttons halve or double the radius about the centre.
+- A press whose up never came (a mouse let go off the panel before the pointer was captured, as after a flick off a
+  button) does not stick: a mouse or pen moving over the panel with no button held ends it like a cancelled
+  pointer, and a pointer that is already tracked going down again starts a fresh gesture.
 
 **Following** (`js/core/map-view-model.js`, pure, constants in `defaultMapViewConfig()`). The map follows the
 aircraft, heading-up. A pan, or a zoom about a point more than 4 px from the centre (`keepFollowingPx`), lets go:
@@ -2033,6 +2076,17 @@ closes it early, so the pilot can always clear it out of the view. Keep banners 
 The work mode's pay slip (4.18) also takes the upper third, below the objective panel, for 6 s after UNLOAD;
 it lets touches through.
 
+**A phone held upright** (`@media (orientation:portrait) and (pointer:coarse)` in `css/base.css`, with a line each in
+`school.css` and `career.css`). The game asks to be turned sideways but stays playable, so the HUD is laid out for the
+narrow screen, top to bottom: IAS and ALT with a compact MAP | CAM | MENU row that clears them, the `left` slot; from
+`--pt-y` (142 px, 150 at Text size Medium) the heading box and the objective panel at the left (178 px wide while the
+map shows, the heading row wrapping) and the nav map at the right beside them; from `--pt-mid` (322 / 342 px) the
+school's caption and the pay slip, the banner 64 px lower; the flash at mid-height; then the toast and the
+"Turn your phone sideways" prompt just above the throttle, readouts and buttons, never on them. The action button
+stands over the flaps, the coach pad over both (the prompt is hidden while the coach shows), and a `bottom-left`
+chip stacks its label over its value, clear of the flaps. `tests/e2e/ui.test.js` checks at 390x844, Small and
+Medium, that none of these boxes overlap.
+
 The menu is a column: title, tab bar, one scrolling pane, Start row. At 844x390 the tag line
 is hidden and the pane gets about 240 px of height. Put long content in your own tab.
 
@@ -2213,8 +2267,8 @@ both workers.
 4. `frame` is not emitted while the loop is frozen by `sim.debug.setRealtime(false)`, except
    from `advance()`.
 5. Timers: the simulation clock is `plane.time` / `ctx.time`. Do not use `setTimeout` for
-   gameplay; it does not advance in `advance()`. (The built-in fire mission still uses one
-   for a cosmetic effect.)
+   gameplay; it does not advance in `advance()`. (The water bomber used one for its verdict; its drop now
+   falls on `ctx.time`.)
 6. `ctx.rand` is reseeded at every task start (`sim.debug.setTaskSeed` fixes it); use it, not
    `Math.random`, for anything a test should reproduce.
 7. After `resetPlane` / `placeAirborne` the read-outs (`ias`, `pitch`, `heading`, ...) are

@@ -4,8 +4,9 @@
    the take-off read-out or the engine-out warning. The row is one .inst.sm high, so the slot
    keeps room for another feature's widget on a phone. */
 .ac-panel{display:flex;gap:4px;align-items:stretch;max-width:196px}
-.ac-panel .inst.sm{min-width:0;padding:3px 6px 4px}
-.ac-panel .inst .lbl{letter-spacing:.1em;white-space:nowrap}
+.ac-panel .inst.sm{min-width:0;padding:3px 5px 4px}
+/* labels spaced less than elsewhere: "Take-off" has to fit its box at Small */
+.ac-panel .inst .lbl{letter-spacing:.03em;white-space:nowrap}
 .ac-panel .inst.sm .val{font-size:calc(19px + var(--tx));white-space:nowrap}
 .ac-panel .inst .val small{font-size:calc(11px + var(--tx));margin-left:2px}
 .ac-panel .inst.sm .sub{font-size:calc(11px + var(--tx));white-space:nowrap}

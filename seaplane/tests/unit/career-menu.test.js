@@ -94,3 +94,10 @@ test('the last job in a line, with the streak once there is one', () => {
     'Last job: Supplies · Heron Arm, paid $338 · 12 done · 3 in a row');
   assert.equal(paneModel(facts()).lastSlip, null);
 });
+
+test('the last job when the fuel took the pay: never "paid -$15"', () => {
+  const line = totalUsd => paneModel(facts({ lastSlip: { title: 'Supplies · Heron Arm', lines: [], totalUsd }, jobsDone: 2 })).lastSlip;
+  assert.equal(line(0), 'Last job: Supplies · Heron Arm, the fuel took all the pay · 2 done');
+  assert.equal(line(-15), 'Last job: Supplies · Heron Arm, fuel $15 over the pay · 2 done');
+  assert.equal(line(1240), 'Last job: Supplies · Heron Arm, paid $1,240 · 2 done');
+});

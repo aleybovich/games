@@ -123,8 +123,11 @@ canvas#gl{position:fixed;left:0;top:0;width:100vw;height:100%;height:100dvh;disp
 .stickzone[hidden]{display:none!important}
 .stick{position:absolute;width:120px;height:120px;margin:-60px 0 0 -60px;border-radius:50%;border:1px solid rgba(255,255,255,.28);background:rgba(8,14,18,.25);pointer-events:none}
 .stick i{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;background:rgba(111,224,255,.35);border:1px solid rgba(111,224,255,.8)}
-/* above the top-centre column (z-index 4, earlier in the page): on a phone in landscape the horizon, where most targets sit, runs behind the objective box */
-.marker{z-index:4;position:absolute;left:0;top:0;pointer-events:none;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:2px}
+/* the target marker (hud.js): above the view (z-index 4, after the top-centre column in the page) ... */
+.marker{z-index:4;position:absolute;left:0;top:0;pointer-events:none;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:2px;transition:opacity .2s}
+/* ... but it fades out where it would cover a HUD box: the heading box, the objective panel, the nav map, a button
+   (yieldMarker in js/core/hud.js); they show the target in their own way */
+.marker.under-hud{opacity:0}
 .marker .d{width:14px;height:14px;border:2px solid var(--nav);transform:rotate(45deg);background:rgba(253,231,76,.15)}
 .marker .k{font:600 calc(13px + var(--tx))/1 var(--f-num);color:var(--nav-text);text-shadow:var(--nav-halo);white-space:nowrap;font-variant-numeric:tabular-nums}
 .marker.edge .d{border-width:0;width:0;height:0;border-left:9px solid transparent;border-right:9px solid transparent;border-bottom:16px solid var(--nav);background:none;transform:rotate(var(--a,0deg))}
@@ -180,7 +183,6 @@ html[data-text-size="medium"] .slot-left{max-width:216px}
 @media (orientation:landscape){html[data-text-size="medium"] .hud.map-on .tc{max-width:min(560px,calc(100vw - 456px))}}
 /* ... and the banner starts lower, under an objective panel with two lines of text at the larger size */
 html[data-text-size="medium"] .banner{top:max(31%,138px)}
-@media (orientation:portrait) and (pointer:coarse){.nav{top:calc(104px + env(safe-area-inset-top,0px));--ms:120px}}
 
 /* overlays */
 .ov{position:fixed;inset:0;z-index:5;display:flex;align-items:center;justify-content:flex-start;padding:calc(16px + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) calc(16px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));background:linear-gradient(90deg,rgba(6,12,16,.86) 0%,rgba(6,12,16,.62) 46%,rgba(6,12,16,0) 80%);overflow:auto}
@@ -240,10 +242,40 @@ kbd{font:600 calc(12px + var(--tx))/1 var(--f-num);border:1px solid var(--line);
 .loading .pb b{display:block;height:100%;width:0;background:var(--sel)}
 .loading[hidden]{display:none!important}
 .rot{display:none}
+/* a phone held upright (the game asks for sideways but stays playable), top to bottom:
+   - IAS and ALT, and a compact MAP | CAM | MENU row that clears them; the aircraft panel under IAS and ALT
+   - from --pt-y down: the heading box and the objective panel at the left, the nav map at the right beside them
+   - from --pt-mid down (under both): the school's caption, the pay slip, the banner a little lower
+   - the flash and the warning mid-view; the toast and then the rotate prompt just above the controls, never on them
+   - the throttle and its readouts at the bottom left; the action button standing over the flaps at the right, and
+     the coach pad over both */
 @media (orientation:portrait) and (pointer:coarse){
-  .rot{display:block;position:fixed;left:50%;bottom:calc(120px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:3;font:600 calc(13px + var(--tx))/1.2 var(--f-num);letter-spacing:.12em;text-transform:uppercase;background:var(--glass-strong);border:1px solid var(--line);padding:7px 12px;border-radius:6px;pointer-events:none;white-space:nowrap}
+  :root{--pt-y:calc(142px + env(safe-area-inset-top,0px));--pt-mid:calc(322px + env(safe-area-inset-top,0px))}
+  html[data-text-size="medium"]{--pt-y:calc(150px + env(safe-area-inset-top,0px));--pt-mid:calc(342px + env(safe-area-inset-top,0px))}
+  .rot{display:block;position:fixed;left:50%;bottom:calc(226px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:3;font:600 calc(13px + var(--tx))/1.2 var(--f-num);letter-spacing:.12em;text-transform:uppercase;background:var(--glass-strong);border:1px solid var(--line);padding:7px 12px;border-radius:6px;pointer-events:none;white-space:nowrap}
+  .inst{min-width:58px}
   .inst .val{font-size:calc(24px + var(--tx))}
-  .tc{max-width:56vw;top:calc(64px + env(safe-area-inset-top,0px))}
+  .tr{gap:6px}
+  .tr .btn{padding:9px 8px;letter-spacing:.06em}
+  .nav,.nav.lg{top:var(--pt-y)}
+  .nav{--ms:120px}
+  .tc{left:calc(12px + env(safe-area-inset-left,0px));transform:none;align-items:flex-start;top:var(--pt-y);max-width:calc(100vw - 24px)}
+  .hud.map-on .tc{max-width:calc(100vw - 212px)}
+  .tc-row{flex-wrap:wrap;justify-content:flex-start}
+  .hdg{gap:6px;padding:3px 8px}
+  .hdg .brg{white-space:nowrap}
+  .obj{text-align:left}
+  #banner{top:calc(var(--pt-mid) + 64px)} /* an id: it outranks the Text size Medium rule above */
+  .flash{top:50%}
+  .toast{bottom:calc(268px + env(safe-area-inset-bottom,0px))}
+  .br{flex-direction:column}
+  html[data-text-size="medium"] .tr .btn{padding:9px 6px;letter-spacing:.03em}
+  .slot-bottom-left{max-width:calc(100vw - 290px)} /* clear of the flaps */
+  .slot-bottom-left .chip{white-space:normal;flex-direction:column;align-items:flex-start;gap:0}
+  /* the coach pad stands over the action button and the flaps (the bottom middle is too narrow there), and while it
+     shows the rotate prompt makes way for it */
+  .coach{left:auto;right:calc(14px + env(safe-area-inset-right,0px));bottom:calc(206px + env(safe-area-inset-bottom,0px));transform:none}
+  .hud:has(#coach:not([hidden])) .rot{display:none}
 }
 @media (max-height:700px){
   .menu-panel .brand{font-size:calc(clamp(30px,4.6vw,40px) + var(--tx))}
