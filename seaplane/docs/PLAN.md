@@ -428,7 +428,8 @@ Watch, a work job to its pay slip, the hangar, Reset settings. Fixed, each with 
   the panel then followed the hovering mouse and later presses were ignored (ARCHITECTURE 4.9, Gestures).
 - A phone held upright: MAP | CAM | MENU sat on ALT, the objective panel on the nav map, the school's caption on
   the instruments, the coach pad on the trim read-out, the work chip on the flaps and "Turn your phone sideways"
-  on the power read-out. It has a layout of its own now (ARCHITECTURE 6); the prompt covers no control.
+  on the power read-out. It has a layout of its own now (ARCHITECTURE 6), and the prompt is gone: the touch stick
+  and tilt both work upright, so nothing asks to turn the phone.
 
 No feature imports another, no dead config constants were found, and the ARCHITECTURE section references in the
 code point at the right sections. Left open: upright on a phone is usable but tight (the objective panel is
