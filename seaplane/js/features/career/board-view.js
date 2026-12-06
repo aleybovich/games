@@ -45,12 +45,23 @@ function icon(kind) {
   return node;
 }
 
+/**
+ * A card's second line: the weather and wind bonus first when there is one ("fog: +20 %", so an ellipsis never
+ * cuts it), then where and what.
+ */
+function detailLine(item) {
+  const line = el('div', 'wk-l2');
+  if (item.bonus) line.append(el('span', 'wk-bonus', item.bonus), ' · ');
+  line.append(item.detail);
+  return line;
+}
+
 function jobBox(job, onDrop) {
   const box = el('div', 'wk-job');
   const main = el('div', 'wk-main');
   const top = el('div', 'wk-l1');
   top.append(el('span', 'wk-label', 'Your job'), el('b', null, job.title), el('em', 'wk-pay', job.pay));
-  main.append(top, el('div', 'wk-l2', job.detail));
+  main.append(top, detailLine(job));
   box.append(main);
   if (job.canDrop) box.append(button('btn wk-drop', 'Hand back', onDrop));
   return box;
@@ -74,7 +85,7 @@ function card(item, onAccept) {
   if (item.skill) top.append(el('span', 'wk-tag wk-tag-skill', item.skill.label));
   for (const tag of item.tags) top.append(el('span', 'wk-tag', tag));
   top.append(el('em', 'wk-pay', item.pay));
-  main.append(top, el('div', 'wk-l2', item.detail));
+  main.append(top, detailLine(item));
   node.append(item.skill ? skillIcon(item.skill) : icon(item.kind), main);
   if (item.canAccept) node.append(button('go wk-accept', 'Take', () => onAccept(item.id)));
   return node;

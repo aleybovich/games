@@ -4,6 +4,7 @@
 // jobs go to different places as long as there are enough; nothing runs out on a clock.
 import { SKILL_SALT, SPECIAL_CHANCE } from './config.js';
 import { drawJob } from './job-model.js';
+import { weatherBonus, withBonus } from './outlook-model.js';
 import { hashString, mixSeed, seededRandom } from './rand-model.js';
 import { pickSkill, skillJob } from './skill-model.js';
 
@@ -42,11 +43,22 @@ function withSkill(board, siteHash, place, job, used) {
 }
 
 /**
+ * The card with its weather and wind bonus (outlook-model.js), when the board has an outlook and the conditions it
+ * gives for the card earn one. place: where the card goes, with the dock's headingDeg when it is a dock.
+ */
+function withWeather(board, card, place) {
+  if (!board.outlook) return card;
+  const conditions = board.outlook(card, place);
+  return conditions ? withBonus(card, weatherBonus(conditions, card.distanceKm)) : card;
+}
+
+/**
  * The jobs on a dock's board. board: { seed, site ({ id, name, x, z }), destinations (sites), round,
  * count (jobs wanted), capacity ({ cargoKg, seats }), payFactor, isNew(siteId) -> the place is not
  * found yet, skills (optional): { kinds: the skill kinds that can be planned here, plan(kind, job, usedDestIds)
- * -> the plan for that card (always the same for the same job id) or null } }. -> jobs in board order (none when
- * the dock has nowhere to send work).
+ * -> the plan for that card (always the same for the same job id) or null }, outlook (optional): (card, place) ->
+ * the conditions for that card (outlook-model.js; always the same for the same job id in a round) or null }.
+ * -> jobs in board order (none when the dock has nowhere to send work).
  */
 export function boardAt(board) {
   const siteHash = hashString(board.site.id);
@@ -69,7 +81,7 @@ export function boardAt(board) {
     });
     const card = withSkill(board, siteHash, place, job, used);
     used.push(card.dest.id);
-    jobs.push(card);
+    jobs.push(withWeather(board, card, card.dest.id === dest.id ? dest : card.dest));
   }
   return jobs;
 }

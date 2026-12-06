@@ -260,6 +260,50 @@ export const SKILL_PLAN_SALT = 0x91a7;
 /** Without the missions feature a short lake's buoy counts as reached within this, at rest (m). */
 export const BERTHLESS_STOP_M = 45;
 
+/**
+ * Weather and wind bonuses (PLAN 1.2, row WG). When a board is drawn the conditions are looked at once for every
+ * card (wind at the destination's berth, the weather, the light at arrival) and kept with the journey, so a reload
+ * or a rewind shows the same bonus. A card with a bonus shows one short reason and the pay with it; the slip has it
+ * as a line of its own. Each reason adds a share of the pay; the shares add up to at most WEATHER_BONUS_MAX. Only
+ * one wind reason counts (the biggest) and one light reason. Clear weather by day in a calm, light wind (anything
+ * Wind Easy gives) earns nothing, so the default game pays exactly as before.
+ */
+export const WEATHER_BONUS_MAX = 0.3;
+export const WEATHER_BONUS_SHARE = {
+  gusty: 0.15, // gusts of WEATHER_GUSTY_KT or more at the destination, WEATHER_GUST_SPREAD_KT above the mean
+  strong: 0.1, // a mean wind of WEATHER_STRONG_KT or more at the destination
+  crosswind: 0.1, // WEATHER_CROSSWIND_KT or more across the destination's dock
+  fog: 0.2,
+  haze: 0.1,
+  night: 0.2, // dark already
+  dark: 0.2, // dark before the estimated arrival
+  dusk: 0.1, // twilight now (dusk or dawn), light enough at arrival
+  changing: 0.1, // one weather blending into the next as the board is drawn
+};
+/** The reason on the card and the slip: alone (long) and beside another (short). */
+export const WEATHER_BONUS_TEXT = {
+  gusty: ['gusty at the destination', 'gusty'],
+  strong: ['strong wind at the destination', 'strong wind'],
+  crosswind: ['crosswind at the dock', 'crosswind'],
+  fog: ['fog', 'fog'],
+  haze: ['haze', 'haze'],
+  night: ['night flight', 'night'],
+  dark: ['back after dark', 'after dark'],
+  dusk: ['twilight', 'twilight'],
+  changing: ['weather turning', 'weather turning'],
+};
+export const WEATHER_GUSTY_KT = 18;
+export const WEATHER_GUST_SPREAD_KT = 4;
+export const WEATHER_STRONG_KT = 14;
+export const WEATHER_CROSSWIND_KT = 10;
+/** The wind at a berth is looked up this high over the water (m): what a floatplane taxiing up to it meets. */
+export const WEATHER_SURFACE_Y_M = 3;
+/** A job's flight time for the light at arrival: OVERHEAD (taxi, take-off, climb, landing) plus the route at cruise. */
+export const WEATHER_FLIGHT_OVERHEAD_MIN = 3;
+export const WEATHER_CRUISE_KM_PER_MIN = 2.9; // about 95 kt
+/** Conditions kept for at most this many cards (the boards of the round being flown). */
+export const WEATHER_KEPT_CARDS = 40;
+
 /** Saved at every board visit, acceptance, delivery and pause, and every this many seconds of work flight. */
 export const SAVE_EVERY_S = 10;
 /** Resuming in the air: at least this airspeed (66 kt, clean stall 56 kt) and this height above the surface. */

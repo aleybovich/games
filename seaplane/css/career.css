@@ -30,6 +30,8 @@
 .wk-icon.wk-skill-icon{color:var(--nav)}
 .wk-tag-skill{color:var(--nav-text)}
 .wk-tow{align-self:flex-start}
+/* a weather and wind bonus (PLAN 1.2, WG): its one reason first on the card's second line, in a pale sky blue */
+.wk-bonus{color:#a9d8ff;font-weight:600}
 
 /* ---- the Board | Hangar switch and the hangar's rows ---- */
 .wk-switch{flex:0 0 auto;align-self:center}

@@ -1,16 +1,20 @@
 // The work mode's journey: money, the job in the one slot, the streak, the fuel still to settle, the
 // last dock, where the aircraft is, and what happens on accepting, delivering and crashing. Pure.
 // Saved inside the career object as `work` (sites-model.js keeps it):
-// { v, started, seed, money, fuelKg, fuelDueKg, job, lastDock, where, crashPending, lastSlip, jobsDone, earnedUsd, streak, hangar }
-//   job:       the accepted job (job-model.js, skill-model.js) plus { grade, rewound, landingScore }, or null
+// { v, started, seed, money, fuelKg, fuelDueKg, job, lastDock, where, crashPending, lastSlip, jobsDone, earnedUsd, streak, hangar,
+//   outlook }
+//   job:       the accepted job (job-model.js, skill-model.js, its weather bonus outlook-model.js) plus
+//              { grade, rewound, landingScore }, or null
 //   fuelDueKg: fuel put in at berths since the last pay slip (it is charged there)
 //   lastDock:  { id, name, x, z, headingDeg } the berth where the journey goes on after a crash or a tow
 //   where:     the pose to resume (pose-model.js), or null for home
 //   earnedUsd: what the pay slips came to, all told (a total for the logbook; never spent from)
 //   streak:    deliveries in a row without a crash
 //   hangar:    the aircraft owned and flown and the upgrades fitted (hangar-model.js)
+//   outlook:   the conditions each card of this round's boards was drawn in (outlook-model.js), so its bonus stays
 import { START_MONEY_USD, WORK_VERSION } from './config.js';
 import { createHangar, restoreHangar } from './hangar-model.js';
+import { createOutlook, restoreOutlook, validBonus } from './outlook-model.js';
 import { validSkill } from './skill-model.js';
 import { dockPose, validPose } from './pose-model.js';
 
@@ -32,6 +36,7 @@ export function createWork() {
     earnedUsd: 0,
     streak: 0,
     hangar: createHangar(),
+    outlook: createOutlook(),
   };
 }
 
@@ -56,7 +61,11 @@ function restoreJob(job) {
   if (!isPlainObject(job) || typeof job.id !== 'string' || !validSite(job.dest) || !validSite(job.origin)) return null;
   if (!(job.kg > 0) || !Number.isFinite(job.pay) || !Number.isFinite(job.distanceKm)) return null;
   if (job.skill !== undefined && !validSkill(job.skill, job.dest)) return null;
-  return Object.assign({}, job, { grade: typeof job.grade === 'string' ? job.grade : null, rewound: job.rewound === true });
+  const restored = Object.assign({}, job, { grade: typeof job.grade === 'string' ? job.grade : null, rewound: job.rewound === true });
+  const bonus = validBonus(job.bonus);
+  if (bonus) restored.bonus = bonus;
+  else delete restored.bonus;
+  return restored;
 }
 
 function restoreDock(dock) {
@@ -90,6 +99,7 @@ export function restoreWork(saved) {
     earnedUsd: Math.max(0, finiteOr(saved.earnedUsd, 0)),
     streak: countOr0(saved.streak),
     hangar: restoreHangar(saved.hangar),
+    outlook: restoreOutlook(saved.outlook),
   });
 }
 

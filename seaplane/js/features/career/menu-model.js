@@ -5,6 +5,7 @@ import { goalText, nextGoal } from './goal-model.js';
 import { ORIGINAL_PAINT, PAINTS, PLANES, UPGRADES } from './hangar-config.js';
 import { buyBlock, capacityOf, flyBlock, paintBlock } from './hangar-model.js';
 import { cargoText, jobTitle } from './job-model.js';
+import { offeredPay } from './pay-model.js';
 import { bearingText } from './objective-model.js';
 import { compassPoint } from './query-model.js';
 import { skillNote } from './skill-model.js';
@@ -47,6 +48,8 @@ function tagsOf(job) {
 /**
  * A board card says where, what and the pay: { id, kind, title, detail, pay, tags, special, canAccept }, and for a
  * skill job (skill-model.js) skill: { kind, label } and what it asks for in the detail ("3 sights", "no dock").
+ * A card with a weather and wind bonus (outlook-model.js) has its one reason as bonus ("fog: +20 %"), and the pay
+ * shown includes it.
  */
 export function cardOf(job, canAccept) {
   const way = compassPoint(job.origin.x, job.origin.z, job.dest.x, job.dest.z);
@@ -56,11 +59,12 @@ export function cardOf(job, canAccept) {
     kind: job.kind,
     title: job.dest.name,
     detail: where + ' · ' + (job.skill ? skillNote(job) + ' · ' : '') + cargoText(job),
-    pay: money(job.pay),
+    pay: money(offeredPay(job)),
     tags: tagsOf(job),
     special: job.special === true,
     canAccept,
   };
+  if (job.bonus) card.bonus = job.bonus.text;
   if (job.skill) card.skill = { kind: job.skill.kind, label: SKILL_LABELS[job.skill.kind] };
   return card;
 }
@@ -75,12 +79,14 @@ export function acceptedText(job) {
 }
 
 function jobCard(job, working) {
-  return {
+  const card = {
     title: jobTitle(job),
     detail: (job.skill ? skillNote(job) + ' · ' : '') + cargoText(job) + ' · ' + job.distanceKm.toFixed(1) + ' km from ' + job.origin.name,
-    pay: money(job.pay),
+    pay: money(offeredPay(job)),
     canDrop: working,
   };
+  if (job.bonus) card.bonus = job.bonus.text;
+  return card;
 }
 
 /** The status line under the heading, or null. */
