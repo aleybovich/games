@@ -1,9 +1,11 @@
-// Search and rescue in the browser: a tip in words and no marker until the party is in sight,
-// spotting needs a clear line of sight, the mission can be completed (land, taxi, stop), a firm
-// landing scores lower, and the search is called off after the time limit.
+// Search and rescue in the browser: a tip in words and a marker on the party from the start (or, with the menu
+// setting Rescue search on Area, on a search circle that snaps onto them close by), people who wave, come aboard
+// at the pickup and climb out at the pier, the whole flow to the end (land, taxi, stop; fly to the pier, berth), a
+// firm landing scoring lower, and the search called off after the time limit.
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { launchGame } from '../harness/game.mjs';
+import { RESCUE } from '../../js/features/missions/config.js';
 
 const ID = 'rescue';
 let game;
@@ -26,13 +28,46 @@ async function startRescue(seed) {
 }
 
 const hud = () => game.evaluate(async () => {
-  await window.SeaplaneSim.debug.renderFrames(1); // the HUD's target read-out is drawn with the frame
+  const sim = window.SeaplaneSim;
+  await sim.debug.renderFrames(4); // the HUD's target read-out is drawn with the frame, 15 times a second at most
+  const target = sim.map.target();
   return {
     title: document.getElementById('obj-t').textContent,
     text: document.getElementById('obj-s').textContent,
     target: !document.getElementById('h-brg').hidden,
+    marker: target ? { x: target.x, z: target.z, label: target.label, owner: target.owner } : null,
   };
 });
+
+const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+
+/** Page side: where the people to be seen are: [{ x, y, z }] (the figures carry the name 'rescue-person'). */
+function peopleShown() {
+  /* global scene */
+  const shown = [];
+  scene.traverse(object => {
+    if (object.name !== 'rescue-person') return;
+    for (let o = object; o; o = o.parent) if (!o.visible) return;
+    const at = object.getWorldPosition(new THREE.Vector3());
+    shown.push({ x: at.x, y: at.y, z: at.z, meshes: countMeshes(object) });
+  });
+  function countMeshes(object) {
+    let count = 0;
+    object.traverse(o => {
+      if (o.isMesh) count++;
+    });
+    return count;
+  }
+  return shown;
+}
+
+/** Page side: chooses a value of the Rescue search setting in the menu. */
+function clickSearch(value) {
+  const row = document.querySelector('#settings [data-setting="rescueSearch"]');
+  const labels = [...row.querySelectorAll('.seg button')].map(button => button.textContent.trim());
+  row.querySelectorAll('.seg button')[{ marker: 0, area: 1 }[value]].click();
+  return { label: row.textContent, labels, value: window.SeaplaneSim.ui.getSetting('rescueSearch') };
+}
 
 /**
  * Page side: puts the aircraft `distanceM` from the party out over its water (the way the
@@ -49,35 +84,63 @@ function lookFrom([target, distanceM, heightM]) {
 }
 
 /**
- * Page side: lands on the target's landing water along its lane ('gentle' flares, 'firm' does not),
- * then taxis to the pickup and stops. Returns the mode at the end.
+ * Page side: lands along `landing` { x, z, heading } ('gentle' flares, 'firm' does not), then taxis to `goal`
+ * { x, z } and stops within stopM of it. Returns { mode, stopped } (stopped: at rest within radiusM of the goal).
  */
-function landAndTaxi([target, style]) {
+function landAndTaxi([landing, goal, style, stopM, radiusM]) {
   const sim = window.SeaplaneSim;
   const D2R = Math.PI / 180;
   const clamp = (value, limit) => Math.max(-limit, Math.min(limit, value));
-  const pickup = target.pickup;
-  sim.debug.reset({ x: target.landing.x, z: target.landing.z, headingDeg: target.landing.heading / D2R, y: 30, speed: 34 });
+  sim.debug.reset({ x: landing.x, z: landing.z, headingDeg: landing.heading / D2R, y: 30, speed: 34 });
   sim.debug.setPilot((dt, plane) => {
     if (!plane.onWater) {
       const height = plane.pos.y - 2.2;
       const attitude = style === 'firm' ? -1 * D2R : (height < 6 ? 5 : 0) * D2R;
       return { pitch: clamp((attitude - plane.pitch) * 3, 0.5), roll: clamp(-plane.bank, 0.4), yaw: 0, throttle: 0, flaps: 2 };
     }
-    const dx = pickup.x - plane.pos.x;
-    const dz = pickup.z - plane.pos.z;
-    const distance = Math.hypot(dx, dz);
+    const dx = goal.x - plane.pos.x;
+    const dz = goal.z - plane.pos.z;
+    const away = Math.hypot(dx, dz);
     const off = ((Math.atan2(dx, -dz) / D2R - plane.heading + 540) % 360) - 180;
     const slow = plane.groundSpeed < 6;
     const turning = Math.abs(off) > 40;
-    const cruise = distance > 120 ? 0.25 : 0.12;
-    const throttle = !slow || distance < 35 ? 0 : turning ? 0.06 : cruise;
+    const cruise = away > 120 ? 0.25 : 0.12;
+    const throttle = !slow || away < stopM ? 0 : turning ? 0.06 : cruise;
     return { pitch: 0, roll: 0, yaw: slow ? clamp(off * 0.04, 0.6) : 0, throttle, flaps: 0 };
   });
-  for (let t = 0; t < 240 && sim.mode() === 'fly'; t += 0.5) sim.debug.advance(0.5);
+  const atRest = () => {
+    const plane = sim.plane;
+    return plane.onWater && plane.groundSpeed < 1.5 && Math.hypot(goal.x - plane.pos.x, goal.z - plane.pos.z) < radiusM;
+  };
+  for (let t = 0; t < 240 && sim.mode() === 'fly' && !atRest(); t += 0.5) sim.debug.advance(0.5);
+  const stopped = atRest();
   sim.debug.setPilot(null);
-  return sim.mode();
+  sim.debug.setControls({ pitch: 0, roll: 0, yaw: 0, throttle: 0, flaps: 0 });
+  return { mode: sim.mode(), stopped };
 }
+
+/** The pickup: lands on the party's landing water and stops beside them. */
+function landAtParty(target, style) {
+  return game.evaluate(landAndTaxi, [target.landing, target.pickup, style, 35, RESCUE.PICKUP_RADIUS_M]);
+}
+
+/** The pier: lands 520 m out on the open water in front of it, heading in, and stops at the berth. */
+function landAtPier(pier, style) {
+  const out = { x: -Math.sin(pier.facing), z: -Math.cos(pier.facing) }; // from the dock toward the open water
+  const landing = { x: pier.berth.x + out.x * 520, z: pier.berth.z + out.z * 520, heading: Math.atan2(-out.x, out.z) };
+  return game.evaluate(landAndTaxi, [landing, pier.berth, style, 16, RESCUE.PIER_BERTH_RADIUS_M - 4]);
+}
+
+/** Advances until the page-side check passes (or `seconds` have gone by); returns whether it passed. */
+async function advanceUntil(check, seconds, arg) {
+  for (let t = 0; t < seconds; t += 0.5) {
+    if (await game.evaluate(check, arg)) return true;
+    await game.advance(0.5);
+  }
+  return game.evaluate(check, arg);
+}
+
+const targetIs = label => (window.SeaplaneSim.map.target() || {}).label === label;
 
 function resultScreen() {
   return game.evaluate(() => ({
@@ -90,18 +153,60 @@ function resultScreen() {
 
 const scoreOf = result => Number(/Score(\d+)/.exec(result.stats.find(s => s.startsWith('Score')))[1]);
 
-test('search and rescue starts at several seeds with a tip in words and no marker', async () => {
+test('search and rescue starts at several seeds with a tip in words and a marker on the party', async () => {
   for (const seed of [1, 2, 3, 4]) {
     const plan = await startRescue(seed);
     await game.advance(0.1);
     assert.match(plan.tip, /(Smoke|skiff).* (of home|of \w+ \w+), .*km/, plan.tip);
+    assert.equal(plan.marker.exact, true, 'the default: the marker is on the party');
     const start = await hud();
-    assert.match(start.text, /reported/);
-    assert.equal(start.target, false, 'no target marker at the start');
+    assert.match(start.text, /reported.*follow the marker/);
+    assert.equal(start.target, true, 'the heading box shows the target from the start');
+    assert.equal(start.marker.label, 'Rescue');
+    assert.equal(start.marker.owner, 'task');
+    assert.ok(distance(start.marker, plan.target.pickup) <= RESCUE.MARKER_STEP_M, 'the marker is on the pickup');
     await game.advance(20);
     const later = await hud();
-    assert.equal(later.target, false, 'still none: the party is out of sight');
+    assert.equal(later.target, true, 'and it stays');
+    assert.ok(distance(later.marker, plan.target.pickup) <= RESCUE.BOAT_DRIFT_MAX_M + RESCUE.MARKER_STEP_M, 'on them (a skiff drifts)');
     assert.equal((await game.snapshot()).mode, 'fly');
+  }
+  game.assertNoErrors();
+});
+
+test('Rescue search is a menu setting, Marker by default; Area shows a search circle that snaps onto the party', async () => {
+  const row = await game.evaluate(() => {
+    const el = document.querySelector('#settings [data-setting="rescueSearch"]');
+    return { text: el.textContent, value: window.SeaplaneSim.ui.getSetting('rescueSearch') };
+  });
+  assert.match(row.text, /Rescue search.*Marker.*Area/);
+  assert.equal(row.value, 'marker', 'the easy, clear version is the default');
+  assert.equal((await game.evaluate(clickSearch, 'area')).value, 'area');
+  try {
+    for (const seed of [5, 6]) {
+      const plan = await startRescue(seed);
+      await game.advance(0.1);
+      assert.equal(plan.marker.exact, false);
+      const pickup = plan.target.pickup;
+      const offM = distance(plan.marker.centre, pickup);
+      assert.ok(offM <= plan.marker.radiusM * RESCUE.AREA_OFFSET_SHARE + 1, 'the party is inside the circle: ' + offM);
+      const start = await hud();
+      assert.equal(start.target, true, 'there is always somewhere to fly to');
+      assert.equal(start.marker.label, 'Search area');
+      assert.ok(distance(start.marker, plan.marker.centre) < 1, 'the middle of the circle');
+      assert.match(start.text, /reported.*search area/);
+      // still far away, too far to make them out: the circle stays
+      await game.evaluate(lookFrom, [plan.target, RESCUE.SNAP_RANGE_M + 2200, 400]);
+      assert.equal((await hud()).marker.label, 'Search area');
+      // close: the marker goes onto them
+      await game.evaluate(lookFrom, [plan.target, RESCUE.SNAP_RANGE_M - 300, 300]);
+      const close = await hud();
+      assert.equal(close.marker.label, 'Rescue');
+      assert.ok(distance(close.marker, pickup) <= RESCUE.BOAT_DRIFT_MAX_M + RESCUE.MARKER_STEP_M);
+      assert.match(close.title, /pick up/);
+    }
+  } finally {
+    await game.evaluate(clickSearch, 'marker');
   }
   game.assertNoErrors();
 });
@@ -159,26 +264,147 @@ test('the party\'s smoke reads the wind through the wind service, not the aircra
   game.assertNoErrors();
 });
 
-test('the party is spotted only close by with a clear line of sight', async () => {
+test('the party is in sight only close by with a clear line of sight; the marker is there either way', async () => {
   const plan = await startRescue(5);
   await game.evaluate(lookFrom, [plan.target, 3500, 400]);
-  assert.equal((await hud()).target, false, 'too far to see');
+  const far = await hud();
+  assert.equal(far.target, true);
+  assert.match(far.title, /fly out/, 'too far to see them');
+  assert.match(far.text, /Follow the marker/);
   await game.evaluate(lookFrom, [plan.target, 900, 300]);
   const seen = await hud();
-  assert.equal(seen.target, true, 'in sight: the marker appears');
-  assert.match(seen.title, /pick up/);
+  assert.equal(seen.target, true);
+  assert.match(seen.title, /pick up/, 'in sight');
   game.assertNoErrors();
 });
 
-test('search and rescue can be completed; a firm landing scores lower than a gentle one', async () => {
+test('the people wave where the party is, jump when the aircraft is near, and are not drawn from far away', async () => {
+  for (const [seed, kind, count] of [[6, 'shore', RESCUE.PEOPLE_SHORE], [2, 'boat', RESCUE.PEOPLE_BOAT]]) {
+    const plan = await startRescue(seed);
+    assert.equal(plan.target.kind, kind);
+    await game.advance(0.5);
+    assert.equal((await game.evaluate(peopleShown)).length, 0, 'kilometres away: not drawn');
+    await game.evaluate(lookFrom, [plan.target, 900, 200]);
+    const waving = await game.evaluate(peopleShown);
+    assert.equal(waving.length, count, kind + ': ' + count + ' people');
+    for (const person of waving) {
+      assert.ok(distance(person, plan.target.pickup) < RESCUE.CAMP_WATER_MAX_M + RESCUE.PICKUP_PAST_SHORE_M + RESCUE.BOAT_DRIFT_MAX_M, 'by the pickup');
+      assert.ok(person.y > -0.6 && person.y < 2, 'on the beach or in the skiff: ' + person.y);
+      assert.equal(person.meshes, 9, 'a body, two two-part arms, two two-part legs');
+    }
+    // how high the hips of one of them get over two seconds: a jump shows, a wave does not
+    const hipSpan = () => game.evaluate(() => {
+      /* global scene */
+      const sim = window.SeaplaneSim;
+      let figure = null;
+      scene.traverse(object => {
+        if (object.name === 'rescue-person' && !figure) figure = object;
+      });
+      let low = Infinity;
+      let high = -Infinity;
+      for (let i = 0; i < 120; i++) {
+        sim.debug.advance(1 / 60);
+        const y = figure.children[0].position.y;
+        low = Math.min(low, y);
+        high = Math.max(high, y);
+      }
+      return high - low;
+    });
+    const waveSpan = await hipSpan();
+    assert.ok(waveSpan < 0.1, 'waving: feet on the ground, ' + waveSpan);
+    await game.evaluate(([target]) => {
+      // on water known to be clear, 150 m off: the taxi line from the landing water, or (the landing water is
+      // where a skiff floats) 150 m along its landing lane
+      const sim = window.SeaplaneSim;
+      const dx = target.landing.x - target.pickup.x;
+      const dz = target.landing.z - target.pickup.z;
+      const length = Math.hypot(dx, dz);
+      const at = length >= 150
+        ? { x: target.pickup.x + dx / length * 150, z: target.pickup.z + dz / length * 150 }
+        : { x: target.landing.x + Math.sin(target.landing.heading) * 150, z: target.landing.z - Math.cos(target.landing.heading) * 150 };
+      sim.debug.reset({ x: at.x, z: at.z, headingDeg: 0 });
+      sim.debug.setControls({ pitch: 0, roll: 0, yaw: 0, throttle: 0, flaps: 0 });
+      sim.debug.advance(0.5);
+    }, [plan.target]);
+    const cheerSpan = await hipSpan();
+    assert.ok(cheerSpan > 0.3, 'the aircraft on the water close by: they jump, ' + cheerSpan);
+  }
+  game.assertNoErrors();
+});
+
+test('the rescue pier is a wooden dock by a shore near home, at the core docks\' deck height', async () => {
+  const plan = await startRescue(6);
+  const world = await game.evaluate(([pier]) => {
+    /* global MAP, cabinSites, terrainHeight */
+    const dock = MAP.marks.find(mark => mark.k === 'dock');
+    let meshes = 0;
+    dock.o.traverse(o => {
+      if (o.isMesh) meshes++;
+    });
+    return {
+      dock: { x: dock.x, z: dock.z, facing: dock.o.rotation.y, meshes },
+      deckM: cabinSites.rule.dockDeckM,
+      berthDepth: terrainHeight(pier.berth.x, pier.berth.z),
+      home: window.SeaplaneSim.world.home,
+    };
+  }, [plan.pier]);
+  assert.deepEqual([world.dock.x, world.dock.z, world.dock.facing], [plan.pier.x, plan.pier.z, plan.pier.facing], 'sim.world.addDock put it up');
+  assert.ok(world.dock.meshes >= 2, 'the dock model');
+  assert.equal(world.deckM, RESCUE.PIER_DECK_M, 'the people stand on the deck');
+  assert.ok(world.berthDepth < -2, 'the berth is afloat: ' + world.berthDepth);
+  const fromHome = distance(plan.pier, world.home);
+  assert.ok(fromHome > 300 && fromHome < 4600, 'near home: ' + fromHome);
+  assert.ok(distance(plan.pier.berth, plan.pier) < 20);
+  game.assertNoErrors();
+});
+
+test('search and rescue from the marker to the pier; a firm landing scores lower than a gentle one', async () => {
   const scores = {};
   for (const style of ['gentle', 'firm']) {
     const plan = await startRescue(6);
     await game.evaluate(lookFrom, [plan.target, 900, 300]);
-    assert.equal(await game.evaluate(landAndTaxi, [plan.target, style]), 'result');
+    // the pickup: land beside them and stop; they come aboard, the flight goes on
+    const pickup = await landAtParty(plan.target, style);
+    assert.deepEqual(pickup, { mode: 'fly', stopped: true }, 'stopped beside them');
+    await game.advance(0.6);
+    const boarding = await hud();
+    assert.match(boarding.text, /coming aboard/);
+    assert.equal((await game.evaluate(peopleShown)).length, RESCUE.PEOPLE_SHORE, 'on their way to the aircraft');
+    assert.equal(await advanceUntil(targetIs, 14, 'Pier'), true, 'all aboard: the pier is the next target');
+    assert.equal((await game.evaluate(peopleShown)).length, 0, 'nobody left on the beach');
+    const aboard = await hud();
+    assert.ok(distance(aboard.marker, plan.pier.berth) < 0.01, 'the target is the berth');
+    assert.match(aboard.title, /to the pier/);
+    assert.match(aboard.text, /Take off for the pier/);
+    assert.equal((await game.snapshot()).mode, 'fly');
+    // stopping somewhere else does not end it
+    await game.advance(3);
+    assert.equal((await game.snapshot()).mode, 'fly');
+    // the pier: land in front of it, taxi alongside and stop; they climb out and the mission completes
+    const berth = await landAtPier(plan.pier, style);
+    assert.deepEqual(berth, { mode: 'fly', stopped: true }, 'berthed');
+    await game.advance(1.5);
+    const climbing = await game.evaluate(peopleShown);
+    assert.ok(climbing.length >= 1, 'climbing out');
+    for (const person of climbing) assert.ok(distance(person, plan.pier) < 16, 'on the pier');
+    assert.match((await hud()).text, /Safe ashore/);
+    let onDeck = [];
+    for (let t = 0; t < 20 && (await game.snapshot()).mode === 'fly'; t += 0.5) {
+      onDeck = await game.evaluate(peopleShown);
+      await game.advance(0.5);
+    }
+    assert.equal(onDeck.length, RESCUE.PEOPLE_SHORE, 'everybody stands on the pier');
+    for (const person of onDeck) {
+      assert.ok(Math.abs(person.y - RESCUE.PIER_DECK_M) < 0.3, 'on the deck: ' + person.y);
+      assert.ok(distance(person, plan.pier) < 14);
+    }
+    assert.equal((await game.snapshot()).mode, 'result');
     const result = await resultScreen();
     assert.match(result.title, /complete/, result.text);
-    assert.ok(result.stats.some(s => s.startsWith('Time')));
+    assert.match(result.text, /safe on the pier/);
+    for (const stat of ['Time', 'Pick-up landing', 'Pier landing']) assert.ok(result.stats.some(s => s.startsWith(stat)), stat);
+    assert.ok(!result.stats.find(s => s.startsWith('Pier landing')).endsWith('—'), 'the landing at the pier counts');
+    assert.equal((await game.evaluate(peopleShown)).length, 0, 'the task is over: its people are gone');
     scores[style] = scoreOf(result);
   }
   assert.ok(scores.gentle - scores.firm >= 5, JSON.stringify(scores));

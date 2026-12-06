@@ -167,7 +167,12 @@ airframe, for which all hooks multiply by exactly 1, so the other modes fly as b
 
 ### 1.5 Missions and character
 - **Sightseeing**: a passenger scored on smoothness (g, bank, sink rate), not speed.
-- **Search and rescue**: a vague tip ("smoke somewhere north of Raven Sound"); find and land.
+- **Search and rescue**: a tip ("smoke somewhere north of Raven Sound") and a marker to fly to; land beside the
+  stranded people (modelled, in life jackets, waving and jumping), take them aboard and bring them to a pier.
+  Decided by the owner: the pilot always has a marker (no circling for hours looking for a sign), the people are
+  drawn and animated, and the mission ends berthed at a pier. The one difficulty is the menu setting
+  **Rescue search: Marker / Area** (Marker, the default: the marker is on the party; Area: a search circle that
+  snaps onto them within 1.5 km or in sight).
 - **Engine failure**: dead-stick glide to the nearest usable water.
 - **Short lake**: get in and out of a small tree-ringed lake with a load.
 - **Landing grade** for every landing, shown on touchdown and stored in the logbook.

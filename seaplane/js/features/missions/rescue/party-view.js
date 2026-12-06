@@ -1,111 +1,122 @@
-// The stranded party: a tent and a signal fire on the shore, or a skiff with a hand flare
-// adrift; and the search on the nav map (home, the landmark the tip names and, once spotted,
-// the party). THREE and canvas only.
+// The stranded party in the world: a tent and a signal fire on the shore with the people down on the beach, or a
+// skiff adrift with the people standing in it, one holding a hand flare. The people are crowd-view.js (waving,
+// jumping, coming aboard, coming ashore at the pier); this file puts the camp or the skiff, the smoke and the
+// people together. THREE only (global THREE).
 import { RESCUE } from '../config.js';
-import { drawDot, drawLabel, drawTriangle, drawWorldRing, projectOnMap } from '../shared/map-view.js';
-import { createSmokeColumn } from './smoke-view.js';
+import { createCrowdView } from './crowd-view.js';
+import { shoreStands, skiffStand } from './party-model.js';
+import { PHASE } from './people-model.js';
+import { SKIFF, createSkiff } from './skiff-view.js';
+import { createGlow, createSmokeColumn, flicker } from './smoke-view.js';
 
 const TENT_RADIUS_M = 2.2;
 const TENT_HEIGHT_M = 2.4;
 const TENT_SIDES = 4;
 const TENT_OFFSET_M = 6;
+const TENT_COLOR = 0xe8622c;
 const FLARE_SCALE = 0.55;
-const HULL = Object.freeze({ lengthM: 4.6, widthM: 1.6, heightM: 0.7 });
-const PERSON = Object.freeze({ radiusM: 0.3, heightM: 1.2 });
-const COLORS = Object.freeze({ tent: 0xe8622c, hull: 0xd8d4c8, person: 0xf0b323 });
-const MAP = Object.freeze({ home: '#6fe0ff', landmark: 'rgba(238,244,246,0.9)', party: '#ff6a1e', marginPx: 4 });
-
-function linear(hex) {
-  return new THREE.Color(hex).convertSRGBToLinear();
-}
-
-function solid(hex) {
-  return new THREE.MeshStandardMaterial({ color: linear(hex), roughness: 0.8 });
-}
+/** The hand flare's glow (m across) and where it sits below the elbow of the arm that holds it (m). */
+const FLARE_GLOW_M = 1.5;
+const FLARE_HAND_M = -0.36;
+/** The skiff rolls and pitches a little on the swell, more when its crew jumps about (radians, per second). */
+const ROCK = Object.freeze({ roll: 0.05, pitch: 0.025, rollRate: 1.3, pitchRate: 0.9, cheering: 2.2 });
 
 function buildCamp(groundY) {
   const group = new THREE.Group();
-  const tent = new THREE.Mesh(new THREE.ConeGeometry(TENT_RADIUS_M, TENT_HEIGHT_M, TENT_SIDES), solid(COLORS.tent));
+  const color = new THREE.Color(TENT_COLOR).convertSRGBToLinear();
+  const tent = new THREE.Mesh(new THREE.ConeGeometry(TENT_RADIUS_M, TENT_HEIGHT_M, TENT_SIDES), new THREE.MeshStandardMaterial({ color, roughness: 0.8 }));
   tent.position.set(TENT_OFFSET_M, groundY + TENT_HEIGHT_M / 2, 0);
   tent.castShadow = true;
   group.add(tent);
   return group;
 }
 
-function buildSkiff() {
-  const group = new THREE.Group();
-  const hull = new THREE.Mesh(new THREE.BoxGeometry(HULL.widthM, HULL.heightM, HULL.lengthM), solid(COLORS.hull));
-  hull.position.y = HULL.heightM / 2;
-  const person = new THREE.Mesh(new THREE.CylinderGeometry(PERSON.radiusM, PERSON.radiusM, PERSON.heightM, 8), solid(COLORS.person));
-  person.position.y = HULL.heightM + PERSON.heightM / 2;
-  group.add(hull, person);
-  return group;
+/** The camp on the shore: the tent and the fire where the camp is, the people down by the water. */
+function createShoreParty(sim, target, crowd, root) {
+  const smoke = createSmokeColumn({ scale: 1, glow: true });
+  smoke.object.position.y = target.y;
+  root.add(smoke.object, buildCamp(target.y));
+  const stands = shoreStands(sim.world.heightAt, target, crowd.count);
+  stands.forEach((at, index) => crowd.stand(index, at.x, at.y, at.z));
+  crowd.object.position.set(stands[0].x, 0, stands[0].z);
+  return { smoke, move() {}, flare: null };
+}
+
+/** The skiff adrift: the people stand in it, the first holds the flare. */
+function createBoatParty(sim, crowd, root, yaw) {
+  const smoke = createSmokeColumn({ scale: FLARE_SCALE, glow: false });
+  const skiff = createSkiff(sim.ui.getSetting('graphics') === 'high');
+  skiff.object.rotation.y = yaw;
+  const flare = createGlow(FLARE_GLOW_M);
+  flare.position.y = FLARE_HAND_M;
+  crowd.hand(0).add(flare);
+  root.add(smoke.object, skiff.object);
+  const floorY = SKIFF.floorM - SKIFF.draftM;
+
+  /** The skiff rides the waves where the party is now, and its crew with it. */
+  function move(timeS, position, waterY) {
+    const lively = crowd.phase() === PHASE.CHEER ? ROCK.cheering : 1;
+    skiff.object.rotation.z = Math.sin(timeS * ROCK.rollRate * lively) * ROCK.roll * lively;
+    skiff.object.rotation.x = Math.sin(timeS * ROCK.pitchRate) * ROCK.pitch;
+    crowd.object.position.set(position.x, 0, position.z);
+    for (let i = 0; i < crowd.count; i++) {
+      const along = skiffStand(i, crowd.count);
+      crowd.stand(i, position.x + Math.sin(yaw) * along, waterY + floorY, position.z + Math.cos(yaw) * along);
+    }
+  }
+
+  return { smoke, move, flare, dispose: () => skiff.geometry.dispose() };
 }
 
 /**
- * createPartyView(sim, target) -> { update(timeS, position, windX, windZ), dispose() (out of the scene) }
- * target: { kind: 'shore' | 'boat', x, y, z }; position: where it is now (a boat drifts).
+ * createPartyView(sim, target, { count, rand }) -> { update(timeS, position, windX, windZ, planePos), board(planePos),
+ * aboard(), land(pier), ashore(), dispose() }
+ * target: { kind: 'shore' | 'boat', x, y, z, seaward }; position: where it is now (a boat drifts); planePos: the
+ * aircraft ({ x, y, z }, or null: nobody about). board(): they come out to the aircraft, and aboard() once the
+ * last is in. land(pier): they climb out at a pier (pier-model.js), and ashore() once they stand on it.
  */
-export function createPartyView(sim, target) {
+export function createPartyView(sim, target, options) {
   const world = sim.world;
   const shore = target.kind === 'shore';
+  const count = options.count || (shore ? RESCUE.PEOPLE_SHORE : RESCUE.PEOPLE_BOAT);
   const root = new THREE.Group();
-  const smoke = createSmokeColumn({ scale: shore ? 1 : FLARE_SCALE, glow: shore });
-  root.add(smoke.object);
-  if (shore) {
-    smoke.object.position.y = target.y;
-    root.add(buildCamp(target.y));
-  } else {
-    root.add(buildSkiff());
-  }
+  const crowd = createCrowdView(sim, { count, rand: options.rand, facing: target.seaward || 0 });
+  const party = shore ? createShoreParty(sim, target, crowd, root) : createBoatParty(sim, crowd, root, options.rand() * Math.PI * 2);
   root.position.set(target.x, 0, target.z);
   world.track(root);
+  world.track(crowd.object);
 
-  function update(timeS, position, windX, windZ) {
+  function waiting() {
+    return crowd.phase() === PHASE.WAVE || crowd.phase() === PHASE.CHEER;
+  }
+
+  function update(timeS, position, windX, windZ, planePos) {
     root.position.x = position.x;
     root.position.z = position.z;
     if (!shore) root.position.y = world.waveAt(position.x, position.z);
-    smoke.update(timeS, windX, windZ);
+    if (waiting()) party.move(timeS, position, root.position.y);
+    party.smoke.update(timeS, windX, windZ);
+    // the flare goes out when its bearer has swum off with it
+    if (party.flare) {
+      party.flare.material.opacity = flicker(timeS);
+      party.smoke.object.visible = waiting();
+    }
+    crowd.update(timeS, planePos || null);
   }
 
   /** Takes the party out of the scene (the task's end would too: it is tracked). */
   function dispose() {
     if (root.parent) root.parent.remove(root);
+    if (party.dispose) party.dispose();
+    crowd.dispose();
   }
 
-  return { update, dispose };
-}
-
-/**
- * createSearchMap(sim, search) -> { reveal(), dispose() }
- * search: { home, landmark: { x, z, name } | null, pickup, position } (position: the party now).
- * The party is drawn only after reveal(): the map never gives the search away.
- */
-export function createSearchMap(sim, search) {
-  let revealed = false;
-  const remove = sim.map.addLayer((g, view) => {
-    const home = projectOnMap(view, search.home.x, search.home.z, MAP.marginPx);
-    if (home) {
-      drawDot(g, view, home, MAP.home);
-      drawLabel(g, view, home, 'Home', MAP.home);
-    }
-    if (search.landmark) {
-      const peak = projectOnMap(view, search.landmark.x, search.landmark.z, MAP.marginPx);
-      if (peak) {
-        drawTriangle(g, view, peak, MAP.landmark);
-        drawLabel(g, view, peak, search.landmark.name, MAP.landmark);
-      }
-    }
-    if (!revealed) return;
-    const pickup = projectOnMap(view, search.pickup.x, search.pickup.z, MAP.marginPx);
-    if (pickup) drawWorldRing(g, view, pickup, RESCUE.PICKUP_RADIUS_M, MAP.party);
-    const party = projectOnMap(view, search.position.x, search.position.z, MAP.marginPx);
-    if (party) drawDot(g, view, party, MAP.party);
-  });
   return {
-    reveal: () => {
-      revealed = true;
-    },
-    dispose: remove,
+    update,
+    board: planePos => crowd.board(planePos),
+    aboard: () => crowd.phase() === PHASE.ABOARD,
+    land: pier => crowd.land(pier),
+    ashore: () => crowd.phase() === PHASE.THANKS,
+    dispose,
   };
 }
