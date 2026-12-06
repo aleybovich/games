@@ -7,6 +7,7 @@
   const STEPS_PER_FRAME = 2; // a debug frame is 1/60 s: two 120 Hz physics steps
   const FRAMES_PER_SECOND = 1 / (STEPS_PER_FRAME * FIXED);
   const SETTLE_FRAMES_MAX = 60;
+  const SETTLE_TIMEOUT_MS = 60000;
 
   /**
    * Fast-forwards the flight by `seconds` of simulated time. Only flying frames advance:
@@ -161,11 +162,47 @@
   }
 
   /**
-   * Draws at least `count` frames, waiting for terrain around the aircraft to load, then
-   * restores the previous rendering switch. Returns a promise of the number of frames drawn.
+   * Lets the terrain around the aircraft stream in without drawing, as the boot does behind the loading screen:
+   * asks for the chunks of this place, joins what the worker sent (with the boot's time budget) and uploads the
+   * height map. In software GL a drawn frame takes about a second, and the frame loop asks for chunks only every
+   * few frames and joins a few milliseconds' worth per frame. Gives up after SETTLE_TIMEOUT_MS.
+   */
+  function settleTerrain() {
+    const t0 = performance.now();
+    return new Promise(function (resolve) {
+      function step() {
+        integrateArrivedChunks(CHUNK_ARRIVALS.bootBudgetMs);
+        updateChunks(st.pos);
+        if (!terrainSettled() && performance.now() - t0 < SETTLE_TIMEOUT_MS) {
+          setTimeout(step, 10);
+          return;
+        }
+        if (HM.dirty) {
+          HM.tex.needsUpdate = true;
+          HM.dirty = false;
+          HM.t = 0;
+        }
+        resolve();
+      }
+      step();
+    });
+  }
+
+  /**
+   * Draws at least `count` frames, waiting for terrain around the aircraft to load (first without drawing), then
+   * restores the previous rendering switch. The HUD's read-outs are redrawn with the first frame (it redraws them
+   * every HUD_EVERY_S of drawn frames, and the first frame after a pause can be shorter). Returns a promise of the
+   * number of frames drawn.
    */
   function renderFrames(count) {
     const wanted = Math.max(1, count || 1);
+    return settleTerrain().then(function () {
+      hudT = Math.max(hudT, HUD_EVERY_S);
+      return drawFrames(wanted);
+    });
+  }
+
+  function drawFrames(wanted) {
     const before = loopControl.rendering;
     loopControl.rendering = true;
     return new Promise(function (resolve) {

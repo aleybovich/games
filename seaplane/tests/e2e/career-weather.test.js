@@ -69,7 +69,8 @@ function money(usd) {
 async function shootBoth(name) {
   for (const size of ['small', 'medium']) {
     await game.evaluate(value => window.SeaplaneSim.ui.setTextSize(value), size);
-    await game.screenshot(path.join(ARTIFACTS, `${name}-${size}.png`), { frames: SCREENSHOT_FRAMES });
+    // the view has settled for the first picture; the second only changes the text size (two frames for the HUD)
+    await game.screenshot(path.join(ARTIFACTS, `${name}-${size}.png`), { frames: size === 'small' ? SCREENSHOT_FRAMES : 2 });
   }
   await game.evaluate(() => window.SeaplaneSim.ui.setTextSize('small'));
 }

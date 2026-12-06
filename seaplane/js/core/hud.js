@@ -2,7 +2,7 @@
 /* js/core/hud.js: Head-up display: instruments, warnings, coach pad, target marker. */
 /* -------------------------------- HUD --------------------------------- */
 const H={ias:$('h-ias'),gs:$('h-gs'),alt:$('h-alt'),vs:$('h-vs'),hdg:$('h-hdg'),brg:$('h-brg'),brgA:$('h-brgarrow'),dist:$('h-dist'),thr:$('h-thr'),rpm:$('h-rpm'),warn:$('warn'),mk:$('mk'),mkk:$('mk-k'),mks:$('mk-s'),hz:$('hz')};
-let hudT=0;
+let hudT=0;const HUD_EVERY_S=0.066; // the read-outs are redrawn at most this often (s of drawn frames)
 function setNum(el,v,unit){el.firstChild.nodeValue=v;}
 // Tachometer reading: idle is 890 rpm; below idle the engine is stopped or winding down and the needle falls to zero.
 function rpmReadout(){
@@ -19,7 +19,7 @@ function showTargetSight(hidden,edge){
   if(hint!==targetHint){targetHint=hint;H.mks.textContent=hint;H.mks.hidden=!hint;}
 }
 function updateHUD(dt){
-  hudT+=dt;if(hudT<0.066)return;const hudDt=hudT;hudT=0;
+  hudT+=dt;if(hudT<HUD_EVERY_S)return;const hudDt=hudT;hudT=0;
   H.ias.firstChild.nodeValue=String(Math.round(st.ias*1.944));
   H.gs.textContent='GS '+Math.round(Math.hypot(st.vel.x,st.vel.z)*1.944);
   H.alt.firstChild.nodeValue=String(Math.max(0,Math.round((st.pos.y-2.2)*3.281/10)*10));
