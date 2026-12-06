@@ -195,7 +195,7 @@ export const RESCUE = Object.freeze({
   CAMP_PROBE_STEP_M: 15,
   CAMP_SPOKES: 12,
   /** the pickup point lies this far past the first deep water (m) */
-  PICKUP_PAST_SHORE_M: 35,
+  PICKUP_PAST_SHORE_M: 20,
   /* landable water next to the target: a clear circle and a straight lane (m) */
   LANDING_SEARCH_M: 420,
   LANDING_CLEAR_RADIUS_M: 110,
@@ -238,11 +238,56 @@ export const RESCUE = Object.freeze({
   LANDMARK_BAND_KM: 2,
   SUMMIT_STEP_M: 70,
   SUMMIT_STEPS: 30,
-  /* scoring, out of 100: speed (full up to the par time, none at the slow time) and the landing */
+  /* scoring, out of 100: speed to the pier (full up to the par time, none at the slow time) and the landings */
   TIME_POINTS: 50,
   LANDING_POINTS: 50,
-  PAR_TIME_S: 4 * 60,
-  SLOW_TIME_S: 14 * 60,
+  PAR_TIME_S: 8 * 60,
+  SLOW_TIME_S: 18 * 60,
+  /* The marker (menu setting "Rescue search", PLAN rule: every difficulty is an option). 'marker', the default,
+     shows the party itself from the start; 'area' shows a search circle with the party somewhere inside it. */
+  SEARCH_SETTING_ID: 'rescueSearch',
+  SEARCH_MARKER: 'marker',
+  SEARCH_AREA: 'area',
+  /** the search circle's radius (m); its centre lies at most this share of the radius from the party */
+  AREA_RADIUS_M: 900,
+  AREA_OFFSET_SHARE: 0.75,
+  /** the circle gives way to the exact spot once the aircraft is this close to the party (m), or has them in sight */
+  SNAP_RANGE_M: 1500,
+  /** a drifting skiff's marker moves in steps of this (m), so the target is not set again every frame */
+  MARKER_STEP_M: 3,
+  /* the people (people-model.js): how many, and when they cheer */
+  PEOPLE_SHORE: 3,
+  PEOPLE_BOAT: 2,
+  /** they start jumping when the aircraft comes this close (m) and go back to waving beyond the second distance */
+  CHEER_NEAR_M: 320,
+  CHEER_FAR_M: 420,
+  /** coming aboard: they cover the way to the aircraft at this speed (m/s), in this long at least and at most (s) */
+  BOARD_SPEED_MS: 9,
+  BOARD_MIN_S: 2.6,
+  BOARD_MAX_S: 7,
+  /** each next person sets off this much later (s) */
+  BOARD_STAGGER_S: 0.7,
+  /** the figures are drawn this much larger than life, so they read from a cockpit a taxi away */
+  PEOPLE_SCALE: 1.15,
+  /** the figures are drawn only within this distance of the aircraft (m): beyond it they are smaller than a pixel */
+  PEOPLE_VISIBLE_M: 1600,
+  /* The pier the party is brought to (pier-model.js): looked for along the shores round home, in these rings (m) */
+  PIER_RINGS_M: Object.freeze([Object.freeze([500, 1400]), Object.freeze([1200, 2200]), Object.freeze([2000, 3200]), Object.freeze([3000, 4400])]),
+  /** the dock stands this far out from the shore's high ground; the berth is this far beyond the dock, off its end (m) */
+  PIER_FROM_SHORE_M: 40,
+  PIER_BERTH_M: 14,
+  /** berthed: at rest within this distance of the berth (m), as at the supply run's dock */
+  PIER_BERTH_RADIUS_M: 32,
+  /** without a shore near home the pier stands this far north of it (m) */
+  PIER_FALLBACK_M: 400,
+  /** the deck of a dock from sim.world.addDock is this high above the sea (m; ARCHITECTURE 4.7) and its pier this wide */
+  PIER_DECK_M: 1.1,
+  /** the pier's berth end and its ladder, in the dock's own axes (m; +z toward the shore) */
+  PIER_END_Z_M: -13,
+  PIER_LADDER_X_M: 0.65,
+  /** the party walks up the pier at this speed (m/s); the mission completes once they have stood waving this long (s) */
+  PIER_WALK_MS: 2.4,
+  THANKS_S: 2.5,
   /** below this wind (kt) the tip calls the air calm */
   CALM_KT: 3,
 });

@@ -167,7 +167,12 @@ airframe, for which all hooks multiply by exactly 1, so the other modes fly as b
 
 ### 1.5 Missions and character
 - **Sightseeing**: a passenger scored on smoothness (g, bank, sink rate), not speed.
-- **Search and rescue**: a vague tip ("smoke somewhere north of Raven Sound"); find and land.
+- **Search and rescue**: a tip ("smoke somewhere north of Raven Sound") and a marker to fly to; land beside the
+  stranded people (modelled, in life jackets, waving and jumping), take them aboard and bring them to a pier.
+  Decided by the owner: the pilot always has a marker (no circling for hours looking for a sign), the people are
+  drawn and animated, and the mission ends berthed at a pier. The one difficulty is the menu setting
+  **Rescue search: Marker / Area** (Marker, the default: the marker is on the party; Area: a search circle that
+  snaps onto them within 1.5 km or in sight).
 - **Engine failure**: dead-stick glide to the nearest usable water.
 - **Short lake**: get in and out of a small tree-ringed lake with a load.
 - **Landing grade** for every landing, shown on touchdown and stored in the logbook.
@@ -411,6 +416,7 @@ Rules for a piece:
 | 24 | Ridge run ring feedback (1.8): a translucent green ✓ and a chime through a ring, a red ✗ and a low buzz for a ring missed or skipped; `sim.ui.flash` for any mission (ARCHITECTURE 4.8) | know at once whether the ring counted | done, awaiting merge |
 | 25 | Readability: a Text size setting (Small / Medium: +2 px on all UI text, map labels too; saved with the other settings, put back by Reset settings) and target text with a dark halo, on a plate where it floats over the scene (ARCHITECTURE 4.8) | text that reads on a phone, over sky and water | done, awaiting merge |
 | 26 | Water bomber scoring (1.8): the drop is flown by one pure model (`water-drop-model.js`: fall with drag and wind, landing on the terrain, coverage of the fire by the wet patch) that both draws and scores it; only water on the fire counts, partial hits weaken it; per-drop feedback (flash, "short by 120 m" / "long" / "left" / "right"); an honest release cue (ARCHITECTURE 4.6) | a drop short of the fire no longer completes the mission, and every drop teaches | done, awaiting merge |
+| 27 | Search and rescue, the owner's three requests: a marker from the start (setting Rescue search: Marker / Area), modelled people in life jackets who wave, jump, come aboard and climb out, and a pier to berth at; the work mode's rescue job gets the same people (ARCHITECTURE 4.15) | a rescue with somewhere to fly, somebody to see and somewhere to bring them | built |
 | 11 | Final review: correctness, code quality, play-through on phone and desktop sizes (pieces 18 to 25, the work mode and the chunk fix) | the fixes below; a HUD that fits a phone held upright | done (below) |
 
 **Piece 11, what the review found.** Read for bugs: work mode and pay, landing school and its autopilot, the

@@ -1,6 +1,7 @@
-// Search and rescue (PLAN 1.5): a vague tip in words, a stranded party with a signal fire on a
-// shore (or a skiff adrift with a flare) somewhere in the area it names, no marker until they are
-// in sight. Find them, land nearby, taxi up and stop. Scored on time and the landing.
+// Search and rescue (PLAN 1.5): a tip in words and a marker, a stranded party with a signal fire on a shore (or a
+// skiff adrift with a flare), and a pier to bring them to. Fly to the marker, land nearby, taxi up and stop: they
+// come aboard. Then fly them to the pier and berth: they climb out. Scored on time and the two landings.
+// Wiring only: the rules are the *-model.js files beside this one, the pictures the *-view.js files.
 import { RESCUE } from '../config.js';
 import { airAt } from '../shared/air-at.js';
 import { distance2d } from '../shared/geometry.js';
@@ -9,11 +10,17 @@ import { createLandingWatch } from '../shared/landing-watch.js';
 import { uniquePlaceName } from '../shared/names.js';
 import { createObjective } from '../shared/objective.js';
 import { recordResult } from '../shared/records.js';
-import { createPartyView, createSearchMap } from './party-view.js';
-import { boatPosition, canSpot, isAtPickup, planRescue, rescueScore } from './search-model.js';
-import { describeTip, shortTip } from './tip-model.js';
+import { createSearchMarker, updateSearchMarker } from './marker-model.js';
+import { STEP, writeObjective } from './objective-model.js';
+import { createPartyView } from './party-view.js';
+import { fallbackPier, isBerthed, pierOffShore } from './pier-model.js';
+import { createSearchMap } from './search-map-view.js';
+import { boatPosition, canSpot, isAtPickup, landingsScore, planRescue, rescueScore } from './search-model.js';
+import { describeTip } from './tip-model.js';
 
-const TITLE = 'Search and rescue';
+const NEAR_PICKUP_RADII = 4;
+const NEAR_PIER_M = 1500;
+const PIER_LABEL = 'Pier';
 
 /**
  * The wind for the tip, from the wind service when the wind is on; null keeps it out. Read on the
@@ -33,10 +40,25 @@ function fallbackPlan(home) {
   return { target, area: { sector: 0, bandKm: RESCUE.BANDS_KM[0], reference: home }, landmark: null };
 }
 
+/** The pier off the nearest shore round home that the world offers (sim.world.findShoreWater), ring by ring. */
+function planPier(ctx) {
+  const home = ctx.world.home;
+  for (const [minM, maxM] of RESCUE.PIER_RINGS_M) {
+    const water = ctx.world.findShoreWater(home.x, home.z, minM, maxM, ctx.rand);
+    if (water) return pierOffShore({ x: water.pos.x, z: water.pos.z, shoreAng: water.shoreAng, shoreDist: water.shoreDist });
+  }
+  return fallbackPier(home);
+}
+
 export function createRescueTask(sim) {
   let run = null;
   const windOut = { x: 0, y: 0, z: 0 };
   const partyAir = { x: 0, y: 0, z: 0 };
+  const words = { title: '', text: '' };
+  const state = {
+    step: STEP.SEARCH, tip: null, exact: true, found: false, tookOff: false, onWater: true,
+    nearPickup: false, nearPier: false, flownSincePickup: false, timeS: 0,
+  };
 
   function onLanding(landing) {
     if (!run || landing.crashed) return;
@@ -50,34 +72,47 @@ export function createRescueTask(sim) {
     const landmark = plan.landmark ? Object.assign({ name: uniquePlaceName('peak', ctx.rand, []) }, plan.landmark) : null;
     const tip = { kind: target.kind, sector: plan.area.sector, bandKm: plan.area.bandKm, referenceName: landmark && landmark.name, wind: null };
     const position = { x: target.x, z: target.z };
+    const pickup = target.kind === 'boat' ? position : target.pickup;
+    const pier = planPier(ctx);
+    world.addDock(pier.x, pier.z, pier.facing);
+    const marker = createSearchMarker(pickup, sim.ui.getSetting(RESCUE.SEARCH_SETTING_ID), ctx.rand);
     run = {
+      step: STEP.SEARCH,
       target,
       tip,
       landmark,
       position,
-      pickup: target.kind === 'boat' ? position : target.pickup,
+      pickup,
+      pier,
+      marker,
+      areaMode: !marker.exact,
+      pierTarget: { x: pier.berth.x, y: 0, z: pier.berth.z },
       drift: ctx.rand() * Math.PI * 2,
       windRead: false,
       tookOff: false,
+      flownSincePickup: false,
       spotted: false,
-      spottedAt: null,
       nextCheckS: 0,
       lastLanding: null,
+      pickupLanding: null,
+      berthedAtS: null,
+      ashoreAtS: null,
       objective: createObjective(ctx),
-      party: createPartyView(sim, target),
+      party: createPartyView(sim, target, { rand: ctx.rand }),
       map: null,
       landings: createLandingWatch(sim, onLanding),
       eye: { x: 0, y: 0, z: 0 },
       signal: { x: 0, y: 0, z: 0 },
     };
-    run.map = createSearchMap(sim, { home: world.home, landmark, pickup: run.pickup, position });
-    sim.emit('mission:planned', JSON.parse(JSON.stringify({ id: RESCUE.ID, target, area: plan.area, landmark, tip: describeTip(tip) })));
+    run.map = createSearchMap(sim, { home: world.home, landmark, pier: pier.berth, pickup, position, marker, isAboard: () => run.step !== STEP.SEARCH });
+    const planned = { id: RESCUE.ID, target, area: plan.area, landmark, pier, marker: { exact: marker.exact, centre: marker.centre, radiusM: marker.radiusM }, tip: describeTip(tip) };
+    sim.emit('mission:planned', JSON.parse(JSON.stringify(planned)));
   }
 
   function moveParty(ctx) {
     if (run.target.kind === 'boat') boatPosition(run.target, run.drift, ctx.time, run.position);
     const wind = windAtParty();
-    run.party.update(ctx.time, run.position, wind.x, wind.z);
+    run.party.update(ctx.time, run.position, wind.x, wind.z, ctx.plane.pos);
   }
 
   /** The air at the party, for its smoke and flare (shared/air-at.js). */
@@ -102,53 +137,99 @@ export function createRescueTask(sim) {
     const range = boat ? RESCUE.SPOT_RANGE_BOAT_M : RESCUE.SPOT_RANGE_SMOKE_M;
     if (!canSpot(ctx.world.heightAt, run.eye, run.signal, range)) return;
     run.spotted = true;
-    run.spottedAt = ctx.time;
-    run.map.reveal();
-    ctx.toast(boat ? 'Flare in sight! There they are.' : 'Smoke in sight! There they are.');
+    ctx.toast(boat ? 'Flare in sight! There they are, waving.' : 'Smoke in sight! There they are, waving.');
   }
 
-  function timeLeftWords(ctx) {
-    const left = RESCUE.TIME_LIMIT_S - ctx.time;
-    return left <= RESCUE.TIME_WARNING_S ? ' ' + formatTime(left) + ' left.' : '';
+  /** The navigation target: the marker (the party, or the search circle until close or in sight), then the pier. */
+  function showTarget(ctx) {
+    if (run.step === STEP.DELIVER || run.step === STEP.ASHORE) {
+      run.objective.target(run.pierTarget, PIER_LABEL);
+      return;
+    }
+    const snapped = updateSearchMarker(run.marker, run.pickup, ctx.plane.pos, run.spotted);
+    if (snapped && !run.spotted) ctx.toast('Close now: the marker is on them.');
+    run.objective.target(run.marker.point, run.marker.label);
   }
 
   function showObjective(ctx) {
     const plane = ctx.plane;
     // a take-off the core announced, not a float clear of the water for a moment: a task can start in a swell's trough
     if (plane.flying) run.tookOff = true;
-    if (!run.spotted && !run.tookOff) {
-      run.objective.show(TITLE + ' · the tip', describeTip(run.tip) + ' Take off and search.', null);
-      return;
-    }
-    if (!run.spotted) {
-      const what = run.target.kind === 'boat' ? 'a skiff and its flare' : 'smoke';
-      run.objective.show(TITLE + ' · search', 'Look for ' + what + ': ' + shortTip(run.tip) + '.' + timeLeftWords(ctx), null);
-      run.objective.target(null);
-      return;
-    }
-    const near = distance2d(plane.pos, run.pickup) < RESCUE.PICKUP_RADIUS_M * 4;
-    const text = !plane.onWater
-      ? 'In sight! Land on the water near them.'
-      : near ? 'Taxi slowly up to them and stop.' : 'Taxi to them and stop alongside.';
-    run.objective.show(TITLE + ' · pick up', text + timeLeftWords(ctx), null);
-    run.objective.target({ x: run.pickup.x, y: 0, z: run.pickup.z }, 'Rescue');
+    if (plane.flying && run.step === STEP.DELIVER) run.flownSincePickup = true;
+    state.step = run.step;
+    state.tip = run.tip;
+    state.exact = run.marker.exact;
+    // found: in sight, or (searching an area) close enough for the marker to have gone onto them
+    state.found = run.spotted || (run.areaMode && run.marker.exact);
+    state.tookOff = run.tookOff;
+    state.onWater = plane.onWater;
+    state.nearPickup = distance2d(plane.pos, run.pickup) < RESCUE.PICKUP_RADIUS_M * NEAR_PICKUP_RADII;
+    state.nearPier = distance2d(plane.pos, run.pier.berth) < (plane.onWater ? RESCUE.PIER_BERTH_RADIUS_M * NEAR_PICKUP_RADII : NEAR_PIER_M);
+    state.flownSincePickup = run.flownSincePickup;
+    state.timeS = ctx.time;
+    writeObjective(state, words);
+    run.objective.show(words.title, words.text, null);
+    showTarget(ctx);
   }
 
-  function isPickedUp(plane) {
-    return run.spotted && isAtPickup(plane, run.pickup);
+  function callOff(ctx) {
+    const where = run.spotted ? 'You found them, but the boat got there first.' : 'Nobody reached them from the air; a boat crew takes over.';
+    ctx.fail(where + ' Follow the marker, land beside them and stop.', [['Time', formatTime(ctx.time)]], 'Search called off');
   }
+
+  /** Looking for them and landing beside them: stopped alongside, they set off for the aircraft. */
+  function search(ctx) {
+    lookOut(ctx);
+    if (isAtPickup(ctx.plane, run.pickup)) {
+      run.spotted = true;
+      run.step = STEP.BOARDING;
+      run.party.board(ctx.plane.pos);
+      ctx.toast('They are coming aboard!');
+      return true;
+    }
+    if (ctx.time < RESCUE.TIME_LIMIT_S) return true;
+    callOff(ctx);
+    return false;
+  }
+
+  function boarding(ctx) {
+    if (!run.party.aboard()) return true;
+    run.step = STEP.DELIVER;
+    run.pickupLanding = run.lastLanding;
+    run.lastLanding = null;
+    ctx.toast('All aboard! Now fly them to the pier.');
+    return true;
+  }
+
+  function deliver(ctx) {
+    if (!isBerthed(ctx.plane, run.pier)) return true;
+    run.step = STEP.ASHORE;
+    run.berthedAtS = ctx.time;
+    run.party.land(run.pier);
+    ctx.toast('Berthed. Out they climb!');
+    return true;
+  }
+
+  function ashore(ctx) {
+    if (!run.party.ashore()) return true;
+    if (run.ashoreAtS === null) run.ashoreAtS = ctx.time;
+    if (ctx.time - run.ashoreAtS < RESCUE.THANKS_S) return true;
+    finish(ctx);
+    return false;
+  }
+
+  const STEPS = { [STEP.SEARCH]: search, [STEP.BOARDING]: boarding, [STEP.DELIVER]: deliver, [STEP.ASHORE]: ashore };
 
   function finish(ctx) {
-    const landingScore = run.lastLanding ? run.lastLanding.score : 0;
-    const result = rescueScore(ctx.time, landingScore);
+    const result = rescueScore(run.berthedAtS, landingsScore(run.pickupLanding, run.lastLanding));
     const record = recordResult(sim, RESCUE.ID, result.score, true);
     const who = run.target.kind === 'boat' ? 'The skiff crew is' : 'The hikers are';
-    const text = who + ' aboard and warming up.' + (record.isNew ? ' A new personal best.' : '');
+    const text = who + ' safe on the pier.' + (record.isNew ? ' A new personal best.' : '');
     ctx.complete(text, [
       ['Score', result.score + ' / 100'],
-      ['Time', formatTime(ctx.time)],
-      ['Landing', formatLanding(run.lastLanding)],
-      ['Spotted after', formatTime(run.spottedAt)],
+      ['Time', formatTime(run.berthedAtS)],
+      ['Pick-up landing', formatLanding(run.pickupLanding)],
+      ['Pier landing', formatLanding(run.lastLanding)],
       ['Best', record.best + ' / 100'],
     ]);
   }
@@ -160,17 +241,7 @@ export function createRescueTask(sim) {
       run.windRead = true;
     }
     moveParty(ctx);
-    lookOut(ctx);
-    if (isPickedUp(ctx.plane)) {
-      finish(ctx);
-      return;
-    }
-    if (ctx.time >= RESCUE.TIME_LIMIT_S) {
-      const where = run.spotted ? 'You found them, but the boat got there first.' : 'Nobody found them from the air; a boat crew takes over.';
-      ctx.fail(where + ' Read the tip, fly the sector and look for the smoke.', [['Time', formatTime(ctx.time)]], 'Search called off');
-      return;
-    }
-    showObjective(ctx);
+    if (STEPS[run.step](ctx)) showObjective(ctx);
   }
 
   function end() {
@@ -183,9 +254,9 @@ export function createRescueTask(sim) {
 
   return {
     id: RESCUE.ID,
-    title: TITLE,
+    title: 'Search and rescue',
     tag: 'Medium',
-    brief: 'Smoke reported somewhere out there. Find the stranded party from a vague tip, land and pick them up.',
+    brief: 'A stranded party is waving for help. Follow the marker, land and pick them up, then bring them to the pier.',
     start,
     update,
     end,
