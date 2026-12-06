@@ -315,6 +315,7 @@ export function createSystems(aircraft) {
     aircraft.payloadKg = defaults.payloadKg;
     aircraft.fuelKg = defaults.fuelKg;
     aircraft.engine.running = true;
+    aircraft.engine.idleHold = null; // a lever a mission held at idle is free again (ARCHITECTURE 4.5)
     engineState.reason = null;
     lastFlowKgPerH = fuelFlowKgPerH(0);
     lowFuelTold = false;

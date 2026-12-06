@@ -324,13 +324,14 @@ function layoutHomeDock(cfg){
   for(const z of [M.z0+B.insetM,M.z1-B.insetM])addPostBollard(layout,cfg,x1-B.insetM,z,deckY);
   for(const z of [-3.4,3.2])addCleatAlongZ(layout,cfg,x1-C.insetM,z,deckY);
   addLadderAlongZ(layout,cfg,x1+cfg.fender.sizeM+cfg.fascia.thicknessM,-5.3,deckY,frameBottom-0.4);
-  // the shed at the far end, the fuel drum and crates beside it, the lamp at the near outer corner
+  // the shed at the far end, the fuel drum and crates beside it, the lamp at the outer corner by the shed: astern of
+  // the wing, which squats about half a metre at full power as a flight starts and would strike a lamp ahead of it
   const S=M.shed,sx1=x0+0.25+S.widthM;
   addShed(layout,x0+0.25,sx1,S.z0,S.z1,deckY,S.wallM,S.roofRiseM,S.roofOverhangM,S.tone,S.trimTone,'x+');
   addDrum(layout,cfg,x1-1.25,S.z0-0.45,deckY);
   addDrum(layout,cfg,x1-1.9,S.z0-0.5,deckY);
   addCrates(layout,cfg,x0+0.5,S.z0-1.5,deckY);
-  layout.lamp=addLampPost(layout,cfg,x0+cfg.lamp.insetM,M.z0+cfg.lamp.insetM,deckY);
+  layout.lamp=addLampPost(layout,cfg,x0+cfg.lamp.insetM,S.z0-cfg.lamp.insetM,deckY);
   return layout;
 }
 // Fittings of a deck that runs along z (the home dock): the berth face is at x = faceX, the water toward +dir in x.

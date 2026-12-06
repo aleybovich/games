@@ -273,6 +273,31 @@ test('every crash reason of the core and of the wildlife has a kind', () => {
   assert.equal(crashKind('Something else'), 'unknown');
 });
 
+test('the crashes into trees, docks and the shore have kinds', () => {
+  const physics = readFileSync(new URL('../../js/core/physics.js', import.meta.url), 'utf8');
+  const ground = readFileSync(new URL('../../js/core/ground-contact-model.js', import.meta.url), 'utf8');
+  const kinds = {
+    'Wingtip hit a tree': 'wingtip-terrain', 'Wing hit a tree': 'terrain', 'Propeller hit a tree': 'terrain',
+    'Fuselage hit a tree': 'terrain', 'Tail hit a tree': 'terrain',
+    'Struck the dock': 'dock', 'Wing struck the dock': 'dock', 'Wingtip struck the dock': 'dock', 'Tail struck the dock': 'dock',
+  };
+  for (const [reason, kind] of Object.entries(kinds)) {
+    assert.ok(physics.includes("'" + reason + "'"), 'physics.js says ' + reason);
+    assert.equal(crashKind(reason), kind, reason);
+  }
+  for (const reason of ['Ran aground', 'Ran aground on a steep bank']) {
+    assert.ok(ground.includes("'" + reason + "'"), 'ground-contact-model.js says ' + reason);
+    assert.equal(crashKind(reason), 'aground', reason);
+  }
+});
+
+test('a dock struck too fast is a collision with the dock', () => {
+  const history = flight(10, () => ({ onWater: true, iasKt: 9, gsKt: 9, vsFpm: 0, aglFt: 0 }));
+  const debrief = analyseCrash('Struck the dock', history, impactSample({ onWater: true, gsKt: 9, iasKt: 9, vsFpm: 0 }), {});
+  assert.equal(debrief.cause, 'collision');
+  assert.equal(debrief.heading, 'Why: too fast near the dock');
+});
+
 test('the limits agree with the flight log, the physics and the aircraft', () => {
   assert.equal(debriefConfig.SINK_SAFE_FPM, flightlogConfig.SINK_FIRM_FPM);
   assert.equal(debriefConfig.PITCH_SAFE_MIN_DEG, flightlogConfig.PITCH_FLAT_FREE_DEG);
