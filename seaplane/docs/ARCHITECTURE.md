@@ -1484,7 +1484,7 @@ goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, 
   that bonus, a landing tip (A 20 %, B 10 % of the pay; the last landing graded by the flight log before UNLOAD;
   none when the job was flown with a rewind), the streak (5 % per delivery in a row, up to 25 %; a crash or a
   hand-back ends it) and takes off the fuel.
-- **Balance.** A new journey starts with `START_MONEY_USD` ($100). These numbers come from the balance pass of
+- **Balance.** A new journey starts with `START_MONEY_USD` ($300). These numbers come from the balance pass of
   PLAN 1.2 ("Balance"): `node tools/measure-economy.mjs` plays journeys on the real coast with these models and
   prints the jobs to the radio and the Otter; `tests/unit/career-balance.test.js` holds the targets. Run it after
   changing a number here or in `hangar-config.js`.
@@ -1499,7 +1499,12 @@ goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, 
 - **Crash, rewind, tow.** The crash screen gets a note with the repair price (`sim.ui.resultNote`). Rewinding
   costs nothing but the landing tip. Giving up (Fly again, or leaving) loses the job and charges the repair
   (`REPAIR_USD` times the level's factor, never more than the money in hand); the aircraft is back at the last
-  dock with a full tank on the house. Away from every berth the Work tab offers a tow to the last dock (`TOW_USD`).
+  dock with a full tank on the house. Away from every berth the Work tab offers a tow to the last dock (`TOW_USD`,
+  `towPrice` in `menu-model.js`; `journey.tow()` returns the dollars charged, which the toast shows).
+- **Money never goes below zero.** Every charge goes as far as the money in hand and no further: the repair
+  (`repairUsd()`), the tow (`work-model.js` `pay`, used by `crashOutcome` and `towOutcome`) and the slip's fuel
+  line (`pay-model.js` `fuelChargeUsd`, from the `moneyUsd` fact, so the slip shows what was charged); the plane is
+  repaired, towed and fuelled all the same. Purchases (`spend`) are the only charge that needs the money in hand.
 - **The hangar** (`hangar-config.js`, `hangar-model.js`). Upgrades and aircraft types are data: a price, one
   line of effect, and what they change. `capacityOf(hangar)` gives what boards may offer (`cargoKg`, `seats`,
   `boardJobs`); `fitOf(hangar, aircraft.defaultFit())` gives the airframe handed to `aircraft.fit` (4.13) at

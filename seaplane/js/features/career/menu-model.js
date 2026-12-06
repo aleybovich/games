@@ -115,10 +115,15 @@ function boardPart(facts) {
   return out;
 }
 
-/** Away from every berth while working: a tow back to the last dock, for a pilot who is stuck. */
+/** What a tow charges: TOW_USD, or all the money in hand when there is less (a tow is never refused). */
+export function towPrice(moneyUsd) {
+  return Math.min(Math.max(0, Number.isFinite(moneyUsd) ? moneyUsd : 0), TOW_USD);
+}
+
+/** Away from every berth while working: a tow back to the last dock, for a pilot who is stuck, at what it will charge. */
 function towOf(facts) {
   if (!facts.working || facts.dock || !facts.lastDock) return null;
-  return { label: 'Tow to ' + facts.lastDock.name + ' · ' + money(TOW_USD) };
+  return { label: 'Tow to ' + facts.lastDock.name + ' · ' + money(towPrice(facts.moneyUsd)) };
 }
 
 /** "Last job: Supplies · Heron Arm, paid $338 · 12 done · 3 in a row". */

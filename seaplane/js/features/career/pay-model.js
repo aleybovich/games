@@ -104,16 +104,28 @@ function payLabel(job) {
 }
 
 /**
+ * What the fuel line charges: the fuel's price, but never more than the slip's other lines and the money in hand
+ * (`moneyUsd`; unknown: no limit) can pay, so money never goes below zero and the slip shows what was charged.
+ */
+export function fuelChargeUsd(fuelKg, earnedUsd, moneyUsd) {
+  const cost = fuelCostUsd(fuelKg);
+  if (!Number.isFinite(moneyUsd)) return cost;
+  return Math.min(cost, Math.max(0, earnedUsd + Math.max(0, moneyUsd)));
+}
+
+/**
  * The pay slip for delivering `job`. facts: { title, grade (the last landing's, or null), rewound (the
  * job was flown with a rewind), streak (deliveries in a row before this one), fuelKg (put in since the
- * last slip), skillScore (a skill job's score, 0..100 or null; skill-model.js) }.
+ * last slip), skillScore (a skill job's score, 0..100 or null; skill-model.js), moneyUsd (the money in hand: the
+ * fuel is charged only as far as the slip and the money go; optional) }.
  * -> { jobId, title, lines: [{ id, label, usd }], totalUsd }. The lines add up to the total. Line ids: pay,
  * weather (job.bonus), landing (or skill, for a skill job), streak, fuel.
  */
 export function deliverySlip(job, facts) {
   const lines = [{ id: 'pay', label: payLabel(job), usd: job.pay }].concat(bonusLines(job, facts));
   if (facts.fuelKg >= FUEL_SHOWN_KG) {
-    lines.push({ id: 'fuel', label: 'Fuel, ' + Math.round(facts.fuelKg) + ' kg', usd: -fuelCostUsd(facts.fuelKg) });
+    const charged = fuelChargeUsd(facts.fuelKg, sumLines(lines), facts.moneyUsd);
+    lines.push({ id: 'fuel', label: 'Fuel, ' + Math.round(facts.fuelKg) + ' kg', usd: -charged });
   }
   return { jobId: job.id, title: facts.title, lines, totalUsd: sumLines(lines) };
 }

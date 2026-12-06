@@ -131,10 +131,11 @@ export const WORK_TAB_TITLE = 'Work';
 export const WORK_VERSION = 2;
 
 /**
- * Money at the first start. Fuel is settled on the pay slips, so this is only a small cushion; the dispatch radio
- * ($1,200) takes about four jobs (the balance pass, PLAN 1.2: tools/measure-economy.mjs).
+ * Money at the first start: a cushion for a first repair. Money never goes below zero: a repair, a tow or the fuel
+ * on a slip charges what there is, down to $0, and the aircraft is fixed or towed anyway. With the balance pass
+ * (PLAN 1.2: tools/measure-economy.mjs) the dispatch radio ($1,200) takes about three to four jobs.
  */
-export const START_MONEY_USD = 100;
+export const START_MONEY_USD = 300;
 /** Work flies the pilot alone (the default crew of 160 kg is pilot and one); passengers come aboard as fixed loads. */
 export const CREW_KG = 80;
 /** One passenger with hand luggage. */
@@ -229,7 +230,8 @@ export const FUEL_USD_PER_KG = 2;
 /**
  * A crash the pilot does not rewind: the aircraft is towed to the last dock and repaired for REPAIR_USD
  * (Normal), never more than the money in hand, and the job is lost. A tow from the Work tab (stuck on a
- * beach, out of fuel) costs TOW_USD and keeps the job. Money never goes below zero.
+ * beach, out of fuel) costs TOW_USD, or all the money there is when that is less, and keeps the job. Money never
+ * goes below zero: no debt, no game over, nothing refused for want of money but purchases.
  */
 export const REPAIR_USD = 300;
 export const TOW_USD = 50;

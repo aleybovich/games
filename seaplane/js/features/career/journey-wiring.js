@@ -311,6 +311,7 @@ export function createJourney(sim, state, save, docks, discovery, level, skills)
     if (service) service.unload({ label: job.label });
     const facts = {
       title: jobTitle(job), grade: job.grade, rewound: job.rewound, streak: work.streak, fuelKg: work.fuelDueKg, skillScore: skillScore(job),
+      moneyUsd: work.money,
     };
     const slip = Object.assign(deliverySlip(job, facts), { at: Date.now() });
     deliverJob(work, slip);
@@ -371,11 +372,12 @@ export function createJourney(sim, state, save, docks, discovery, level, skills)
   }
 
   /** Stuck (beached, out of fuel): the pose becomes the last dock's berth; the task puts the aircraft there. */
+  /** -> the dollars charged (as far as the money goes), or false when not working. */
   function tow() {
     if (!working()) return false;
     const paid = towOutcome(work, TOW_USD);
     moneyMoved(-paid, 'tow');
-    return true;
+    return paid;
   }
 
   /** The work task ends (another task, the menu, a crash given up): keep where the aircraft is. */

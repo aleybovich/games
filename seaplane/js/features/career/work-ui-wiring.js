@@ -68,10 +68,12 @@ export function createWorkUi(sim, journey, docks, actions) {
     section.refresh();
   }
 
+  /** The tow: the toast says what it charged (all the money there was, when that was less than the price). */
   function tow() {
-    if (!actions.tow()) return;
+    const done = actions.tow();
+    if (!done) return;
     sim.ui.closeMenu();
-    sim.ui.toast('Towed to ' + (work.lastDock ? work.lastDock.name : 'the dock'));
+    sim.ui.toast('Towed to ' + (work.lastDock ? work.lastDock.name : 'the dock') + ' · ' + money(-done.paidUsd));
   }
 
   function showView(id) {

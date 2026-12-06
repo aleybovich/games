@@ -199,7 +199,9 @@ export function playJourney(options) {
       rewound = true;
     }
     const skillScore = job.skill ? pilot.skillScore[0] + rand() * (pilot.skillScore[1] - pilot.skillScore[0]) : null;
-    const slip = deliverySlip(job, { title: '', grade: pickGrade(rand, pilot), rewound, streak, fuelKg, skillScore });
+    const slip = deliverySlip(job, {
+      title: '', grade: pickGrade(rand, pilot), rewound, streak, fuelKg, skillScore, moneyUsd: out.money,
+    });
     for (const line of slip.lines) {
       const key = { pay: 'pay', weather: 'weather', landing: 'tip', skill: 'skillTip', streak: 'streak', fuel: 'fuel' }[line.id];
       out.earned[key] += line.usd;

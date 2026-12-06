@@ -15,7 +15,7 @@ const ACTION_UNLOAD = 'UNLOAD';
 
 /**
  * journey, docks, ui, skills: journey-wiring.js, dock-wiring.js, work-ui-wiring.js, skill-wiring.js.
- * Returns { def: the task definition, tow() }.
+ * Returns { def: the task definition, tow() -> { paidUsd } or false }.
  */
 export function createWorkTask(sim, journey, docks, ui, skills) {
   const work = journey.work;
@@ -152,13 +152,18 @@ export function createWorkTask(sim, journey, docks, ui, skills) {
     ui.hideSlip();
   }
 
-  /** A tow from the Work tab: the aircraft at the last dock's berth, the job still aboard. */
+  /**
+   * A tow from the Work tab: the aircraft at the last dock's berth, the job still aboard. Never refused for want of
+   * money: it charges what there is, down to $0. -> { paidUsd }, or false when no work task runs.
+   */
   function tow() {
-    if (!live || !journey.tow()) return false;
+    if (!live) return false;
+    const paidUsd = journey.tow();
+    if (paidUsd === false) return false;
     settle(live);
     shown.dockId = null;
     journey.saveHere();
-    return true;
+    return { paidUsd };
   }
 
   const def = {

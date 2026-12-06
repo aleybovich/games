@@ -55,7 +55,7 @@ what it says, so a heavy job wants more water. Hand a job back at any time, at n
 
 **Pay.** Supplies: $50 + $15 per km per 100 kg. Passengers: $50 + $14 per km per seat. A typical
 first job (200 kg, 4 km) pays about $170, a full Beaver over 6 km about $410 (numbers from the balance pass
-below; the first journey starts with $100). On top:
+below; the first journey starts with $300). On top:
 - **Landing tip**: +20 % for an A landing at the destination, +10 % for a B.
 - **Streak**: +5 % per job delivered in a row without a crash or a hand-back, up to +25 %.
 - **Special jobs** (about one card in seven, marked): a doctor, a wedding cake, medicine. Half as much again (× 1.5).
@@ -71,7 +71,10 @@ below; the first journey starts with $100). On top:
 the fuel put in ($2 per kg, some $10 to $30 a job) is one line on the next pay slip. At Fuel & weight Off
 there is no fuel line. A crash: the job is lost and the repair costs $300 (Easy $150, never more than
 the money in hand); the aircraft is back at the last dock, fuelled. Stuck away from a dock: a tow to
-the last dock for $50. Nothing else costs money: no upkeep, no fees, no time.
+the last dock for $50. Nothing else costs money: no upkeep, no fees, no time. **Money never goes below zero**: a
+repair, a tow or the fuel line on a slip charges what there is, down to $0, and the slip, the tow button and the
+toast show what was charged; the plane is fixed, towed and fuelled all the same (no debt, no game over, no lockout).
+Only purchases need the money in hand.
 
 **The hangar** (Work tab, Board | Hangar). Bought at any dock, fitted at once, kept for good:
 
@@ -106,18 +109,19 @@ every upgrade:
 
 | Card taken | Normal before | Normal after | Easy before | Easy after |
 |---|---|---|---|---|
-| any | 2 / 28 / 39 | 4 / 42 / 56 | 2 / 23 / 32 | 3 / 33 / 46 |
-| typical | 2 / 21 / 29 | **4 / 31 / 41** | 2 / 18 / 24 | 3 / 25 / 34 |
-| always the best pay | 2 / 18 / 24 | 3 / 26 / 34 | 1 / 14 / 19 | 3 / 21 / 27 |
+| any | 2 / 28 / 39 | 4 / 42 / 56 | 2 / 23 / 32 | 3 / 33 / 45 |
+| typical | 2 / 21 / 29 | **3 / 31 / 41** | 2 / 18 / 24 | 3 / 25 / 34 |
+| always the best pay | 2 / 18 / 24 | 3 / 26 / 34 | 1 / 14 / 19 | 2 / 21 / 27 |
 
 Before, the radio came after two jobs and the specials (double pay, taken whenever offered) brought in 30 to 40 %
 of the money. Changed in `js/features/career/config.js` only: base pay $80 to $50, $20 to $15 per km per 100 kg,
-$18 to $14 per km per seat, specials × 2 to × 1.5, a new place $100 to $50, starting money $500 to $100. After
-(typical, Normal): about $560 a job, the Otter after some 3 hours of flying; skill jobs 13 %, specials 22 %, tips 8 %,
+$18 to $14 per km per seat, specials × 2 to × 1.5, a new place $100 to $50, starting money $500 to $300 (a cushion for a
+first repair; with $100 the radio came after 4 jobs, with $300 after 3, and the Otter is no sooner). After
+(typical, Normal): about $550 a job, the Otter after some 3 hours of flying; skill jobs 13 %, specials 22 %, tips 8 %,
 the streak 14 % of the money; fuel 2 % and repairs and tows 2 % of it; a repair ($300) is about half a job's pay.
 With Wind Real, Weather Changing and a day cycle about two cards in three carry a weather or wind bonus, +18 % on
 average, 8 % of the money: the Otter after 29 jobs instead of 31. Prices, tips, the streak, repairs and tows are
-unchanged.
+unchanged. If it feels grindy, raise the base pay to $60 first.
 
 **Persistence.** Store key `career`: the cabins found, and one journey (money, the job, the fuel,
 where the aircraft is, the hangar, jobs done, the streak, the last slip). Saved at every berth,

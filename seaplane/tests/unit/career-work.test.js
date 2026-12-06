@@ -115,6 +115,17 @@ test('money never goes below zero: a repair or a tow takes what there is', () =>
   assert.equal(work.job.id, JOB.id, 'a tow keeps the job');
   assert.deepEqual(work.where, dockPose(HOME));
   assert.equal(pay(work, NaN), 0);
+  assert.equal(pay(work, 50), 0, 'nothing left: nothing taken');
+  work.money = 10;
+  deliverJob(work, { jobId: JOB.id, title: 'x', lines: [], totalUsd: -40 });
+  assert.equal(work.money, 0, 'a slip never pushes money below zero');
+  work.money = 0;
+  noteCrash(work);
+  assert.equal(crashOutcome(work, 300).repairUsd, 0, 'broke: repaired for nothing, no debt');
+  assert.equal(work.money, 0);
+  assert.equal(work.crashPending, false, 'no lockout: flying on from the last dock');
+  assert.equal(work.fuelKg, null, 'with a full tank');
+  assert.equal(spend(work, 1), false, 'purchases stay gated');
 });
 
 test('losing the job empties the slot and nothing else', () => {
