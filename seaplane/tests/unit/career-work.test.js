@@ -92,10 +92,11 @@ test('a crash ends the streak; giving up loses the job, pays the repair and goes
   noteCrash(work);
   assert.equal(work.crashPending, true);
   assert.equal(work.streak, 0);
+  work.money = 400;
   const outcome = crashOutcome(work, 150);
   assert.equal(outcome.lostJob.id, JOB.id);
   assert.equal(outcome.repairUsd, 150);
-  assert.equal(work.money, START_MONEY_USD - 150);
+  assert.equal(work.money, 400 - 150);
   assert.equal(work.job, null);
   assert.equal(work.crashPending, false);
   assert.equal(work.fuelKg, null, 'a full tank after the repair');
@@ -114,6 +115,17 @@ test('money never goes below zero: a repair or a tow takes what there is', () =>
   assert.equal(work.job.id, JOB.id, 'a tow keeps the job');
   assert.deepEqual(work.where, dockPose(HOME));
   assert.equal(pay(work, NaN), 0);
+  assert.equal(pay(work, 50), 0, 'nothing left: nothing taken');
+  work.money = 10;
+  deliverJob(work, { jobId: JOB.id, title: 'x', lines: [], totalUsd: -40 });
+  assert.equal(work.money, 0, 'a slip never pushes money below zero');
+  work.money = 0;
+  noteCrash(work);
+  assert.equal(crashOutcome(work, 300).repairUsd, 0, 'broke: repaired for nothing, no debt');
+  assert.equal(work.money, 0);
+  assert.equal(work.crashPending, false, 'no lockout: flying on from the last dock');
+  assert.equal(work.fuelKg, null, 'with a full tank');
+  assert.equal(spend(work, 1), false, 'purchases stay gated');
 });
 
 test('losing the job empties the slot and nothing else', () => {

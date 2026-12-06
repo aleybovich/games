@@ -1,7 +1,7 @@
 // Work mode: what the Work tab's board shows (menu-model.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cardOf, paneModel, startLabel, whereText } from '../../js/features/career/menu-model.js';
+import { cardOf, paneModel, startLabel, towPrice, whereText } from '../../js/features/career/menu-model.js';
 
 const HOME = { id: 'home', name: 'Home dock', x: 0, z: 0, headingDeg: 0 };
 const CABIN = { id: '1,-1', name: 'Heron Arm', x: 1300, z: -600, headingDeg: 210 };
@@ -72,6 +72,12 @@ test('loading, an empty board, away from a dock (with a tow), not working, never
   assert.equal(away.status, 'No board here. Land at a dock and taxi up to its berth for work. Nearest: Home dock, 1.0 km N.');
   assert.deepEqual(away.cards, []);
   assert.deepEqual(away.tow, { label: 'Tow to Home dock · $50' });
+  const broke = paneModel(facts({ dock: null, x: 0, z: 1000, nearestDock: HOME, moneyUsd: 20 }));
+  assert.deepEqual(broke.tow, { label: 'Tow to Home dock · $20' }, 'short of money: a tow for all there is');
+  assert.equal(towPrice(0), 0);
+  assert.equal(towPrice(-5), 0);
+  assert.equal(towPrice(NaN), 0);
+  assert.equal(towPrice(5000), 50);
   const paused = paneModel(facts({ working: false, dock: null, job: JOB }));
   assert.equal(paused.status, 'At Home dock');
   assert.equal(paused.job.canDrop, false, 'the job is handed back while working only');

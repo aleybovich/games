@@ -130,8 +130,12 @@ export const WORK_TAB_TITLE = 'Work';
 /** Version of the work part of the save (`work` inside the career object). 2: the simple work mode. */
 export const WORK_VERSION = 2;
 
-/** Money at the first start. Fuel is settled on the pay slips, so this is only a cushion for a first repair. */
-export const START_MONEY_USD = 500;
+/**
+ * Money at the first start: a cushion for a first repair. Money never goes below zero: a repair, a tow or the fuel
+ * on a slip charges what there is, down to $0, and the aircraft is fixed or towed anyway. With the balance pass
+ * (PLAN 1.2: tools/measure-economy.mjs) the dispatch radio ($1,200) takes about three to four jobs.
+ */
+export const START_MONEY_USD = 300;
 /** Work flies the pilot alone (the default crew of 160 kg is pilot and one); passengers come aboard as fixed loads. */
 export const CREW_KG = 80;
 /** One passenger with hand luggage. */
@@ -165,7 +169,7 @@ export const BOARD_JOBS = 3;
 export const BOARD_PASSENGER_SHARE = 0.4;
 /** A job is a special (pays SPECIAL_PAY_FACTOR times) with this chance; never the first on a board. */
 export const SPECIAL_CHANCE = 0.15;
-export const SPECIAL_PAY_FACTOR = 2;
+export const SPECIAL_PAY_FACTOR = 1.5;
 /** What a special supply run or passenger flight carries. */
 export const SPECIAL_GOODS = ['Medicine', 'A wedding cake', 'Film equipment', 'A generator part'];
 export const SPECIAL_PASSENGERS = [
@@ -196,15 +200,16 @@ export const SUPPLY_CARGO_LABEL = 'Supplies';
 export const PASSENGER_CARGO_LABEL = 'Passengers';
 
 /**
- * Pay at Normal: base + rate * direct km * load (kg / 100 for supplies, seats for passengers), twice
- * that for a special, plus NEW_PLACE_BONUS_USD for a cabin not found yet. The card shows this one number.
- * A supply run of 230 kg over 4.5 km pays 80 + 20 * 4.5 * 2.3 = $287 ($373 at Easy).
+ * Pay at Normal: base + rate * direct km * load (kg / 100 for supplies, seats for passengers), SPECIAL_PAY_FACTOR
+ * times that for a special, plus NEW_PLACE_BONUS_USD for a cabin not found yet. The card shows this one number.
+ * A supply run of 230 kg over 4.5 km pays 50 + 15 * 4.5 * 2.3 = $205 ($267 at Easy).
+ * Balanced in piece 10 (PLAN 1.2, "Balance"): the radio in about 4 jobs, the Otter in about 30 on Normal.
  */
-export const PAY_SUPPLY_BASE_USD = 80;
-export const PAY_SUPPLY_PER_KM_PER_100KG_USD = 20;
-export const PAY_PASSENGER_BASE_USD = 80;
-export const PAY_PASSENGER_PER_KM_PER_SEAT_USD = 18;
-export const NEW_PLACE_BONUS_USD = 100;
+export const PAY_SUPPLY_BASE_USD = 50;
+export const PAY_SUPPLY_PER_KM_PER_100KG_USD = 15;
+export const PAY_PASSENGER_BASE_USD = 50;
+export const PAY_PASSENGER_PER_KM_PER_SEAT_USD = 14;
+export const NEW_PLACE_BONUS_USD = 50;
 
 /**
  * Bonuses on the pay slip, as shares of the job's pay. A smooth landing (the flight log's grade of the
@@ -225,7 +230,8 @@ export const FUEL_USD_PER_KG = 2;
 /**
  * A crash the pilot does not rewind: the aircraft is towed to the last dock and repaired for REPAIR_USD
  * (Normal), never more than the money in hand, and the job is lost. A tow from the Work tab (stuck on a
- * beach, out of fuel) costs TOW_USD and keeps the job. Money never goes below zero.
+ * beach, out of fuel) costs TOW_USD, or all the money there is when that is less, and keeps the job. Money never
+ * goes below zero: no debt, no game over, nothing refused for want of money but purchases.
  */
 export const REPAIR_USD = 300;
 export const TOW_USD = 50;
@@ -259,6 +265,50 @@ export const SKILL_SALT = 0x5c11;
 export const SKILL_PLAN_SALT = 0x91a7;
 /** Without the missions feature a short lake's buoy counts as reached within this, at rest (m). */
 export const BERTHLESS_STOP_M = 45;
+
+/**
+ * Weather and wind bonuses (PLAN 1.2, row WG). When a board is drawn the conditions are looked at once for every
+ * card (wind at the destination's berth, the weather, the light at arrival) and kept with the journey, so a reload
+ * or a rewind shows the same bonus. A card with a bonus shows one short reason and the pay with it; the slip has it
+ * as a line of its own. Each reason adds a share of the pay; the shares add up to at most WEATHER_BONUS_MAX. Only
+ * one wind reason counts (the biggest) and one light reason. Clear weather by day in a calm, light wind (anything
+ * Wind Easy gives) earns nothing, so the default game pays exactly as before.
+ */
+export const WEATHER_BONUS_MAX = 0.3;
+export const WEATHER_BONUS_SHARE = {
+  gusty: 0.15, // gusts of WEATHER_GUSTY_KT or more at the destination, WEATHER_GUST_SPREAD_KT above the mean
+  strong: 0.1, // a mean wind of WEATHER_STRONG_KT or more at the destination
+  crosswind: 0.1, // WEATHER_CROSSWIND_KT or more across the destination's dock
+  fog: 0.2,
+  haze: 0.1,
+  night: 0.2, // dark already
+  dark: 0.2, // dark before the estimated arrival
+  dusk: 0.1, // twilight now (dusk or dawn), light enough at arrival
+  changing: 0.1, // one weather blending into the next as the board is drawn
+};
+/** The reason on the card and the slip: alone (long) and beside another (short). */
+export const WEATHER_BONUS_TEXT = {
+  gusty: ['gusty at the destination', 'gusty'],
+  strong: ['strong wind at the destination', 'strong wind'],
+  crosswind: ['crosswind at the dock', 'crosswind'],
+  fog: ['fog', 'fog'],
+  haze: ['haze', 'haze'],
+  night: ['night flight', 'night'],
+  dark: ['back after dark', 'after dark'],
+  dusk: ['twilight', 'twilight'],
+  changing: ['weather turning', 'weather turning'],
+};
+export const WEATHER_GUSTY_KT = 18;
+export const WEATHER_GUST_SPREAD_KT = 4;
+export const WEATHER_STRONG_KT = 14;
+export const WEATHER_CROSSWIND_KT = 10;
+/** The wind at a berth is looked up this high over the water (m): what a floatplane taxiing up to it meets. */
+export const WEATHER_SURFACE_Y_M = 3;
+/** A job's flight time for the light at arrival: OVERHEAD (taxi, take-off, climb, landing) plus the route at cruise. */
+export const WEATHER_FLIGHT_OVERHEAD_MIN = 3;
+export const WEATHER_CRUISE_KM_PER_MIN = 2.9; // about 95 kt
+/** Conditions kept for at most this many cards (the boards of the round being flown). */
+export const WEATHER_KEPT_CARDS = 40;
 
 /** Saved at every board visit, acceptance, delivery and pause, and every this many seconds of work flight. */
 export const SAVE_EVERY_S = 10;

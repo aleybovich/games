@@ -11,12 +11,13 @@ import {
   TOW_USD,
   WORK_TASK_ID,
 } from './config.js';
-import { boardAt, findJob } from './board-model.js';
+import { boardAt } from './board-model.js';
 import { km, money } from './format-model.js';
 import { buy, buyBlock, capacityOf, fitOf, fly, flyBlock, lookOf, paintBlock, priceOf, usePaint } from './hangar-model.js';
 import { cargoText, jobTitle } from './job-model.js';
 import { deliverySlip } from './pay-model.js';
 import { capturePose } from './pose-model.js';
+import { createOutlook } from './outlook-wiring.js';
 import { cargoDueKg, isAtJobEnd, skillScore } from './skill-model.js';
 import {
   acceptJob, arriveAt, beginWork, crashOutcome, deliverJob, earn, loseJob, noteCrash, noteLanding, noteRewind, restoreWork, spend,
@@ -46,6 +47,7 @@ export function createJourney(sim, state, save, docks, discovery, level, skills)
   let sinceSaveS = 0;
 
   const working = () => sim.activeTaskId() === WORK_TASK_ID;
+  const outlook = createOutlook(sim, work, save, working);
   const flyingWork = () => working() && sim.mode() === 'fly' && !plane.crashed;
   const aircraft = () => sim.service('aircraft');
   const fuelReal = () => {
@@ -260,7 +262,15 @@ export function createJourney(sim, state, save, docks, discovery, level, skills)
       payFactor: level().payFactor,
       isNew: id => id !== HOME_SITE_ID && !discovery.isDiscovered(id),
       skills: skills.boardSkills(dock),
+      outlook: outlook.forBoard(),
     };
+  }
+
+  /** The jobs of a board input, with the conditions of any card drawn for the first time saved. */
+  function drawBoard(input) {
+    const jobs = boardAt(input);
+    outlook.flush();
+    return jobs;
   }
 
   /** The jobs on the board of `dock` now (the one in the slot left out), or null while its destinations are looked up. */
@@ -268,7 +278,7 @@ export function createJourney(sim, state, save, docks, discovery, level, skills)
     const input = boardInput(dock);
     if (!input) return null;
     const mine = work.job ? work.job.id : null;
-    return boardAt(input).filter(job => job.id !== mine);
+    return drawBoard(input).filter(job => job.id !== mine);
   }
 
   /** Takes job `jobId` off the board of the dock the aircraft sits at and loads it. -> the job, or null. */
@@ -276,7 +286,7 @@ export function createJourney(sim, state, save, docks, discovery, level, skills)
     const dock = docks.current();
     if (!working() || !dock || work.job) return null;
     const input = boardInput(dock);
-    const job = input && findJob(input, jobId);
+    const job = input && drawBoard(input).find(card => card.id === jobId);
     if (!job || !acceptJob(work, job)) return null;
     equip();
     saveHere();
@@ -301,6 +311,7 @@ export function createJourney(sim, state, save, docks, discovery, level, skills)
     if (service) service.unload({ label: job.label });
     const facts = {
       title: jobTitle(job), grade: job.grade, rewound: job.rewound, streak: work.streak, fuelKg: work.fuelDueKg, skillScore: skillScore(job),
+      moneyUsd: work.money,
     };
     const slip = Object.assign(deliverySlip(job, facts), { at: Date.now() });
     deliverJob(work, slip);
@@ -361,11 +372,12 @@ export function createJourney(sim, state, save, docks, discovery, level, skills)
   }
 
   /** Stuck (beached, out of fuel): the pose becomes the last dock's berth; the task puts the aircraft there. */
+  /** -> the dollars charged (as far as the money goes), or false when not working. */
   function tow() {
     if (!working()) return false;
     const paid = towOutcome(work, TOW_USD);
     moneyMoved(-paid, 'tow');
-    return true;
+    return paid;
   }
 
   /** The work task ends (another task, the menu, a crash given up): keep where the aircraft is. */

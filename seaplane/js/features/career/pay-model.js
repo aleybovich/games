@@ -42,6 +42,11 @@ export function jobPay(job, payFactor) {
   return Math.round(quotePay(job.kind, job.distanceKm, job.kg, job.seats) * factor) + (job.newPlace ? NEW_PLACE_BONUS_USD : 0);
 }
 
+/** What a card offers: the pay and, for weather and wind (outlook-model.js), its bonus. */
+export function offeredPay(job) {
+  return job.pay + (job.bonus && job.bonus.usd > 0 ? job.bonus.usd : 0);
+}
+
 /** The share of the pay a streak adds: `streak` deliveries in a row before this one. */
 export function streakShare(streak) {
   return Math.min(STREAK_MAX, Math.max(0, streak) * STREAK_STEP);
@@ -75,8 +80,16 @@ function tipLine(job, facts) {
   return tip > 0 ? { id: 'landing', label: 'Smooth landing (' + facts.grade + ')', usd: tip } : null;
 }
 
+/** The weather and wind bonus decided when the card was drawn: "Fog +20 %". */
+function weatherLine(job) {
+  const bonus = job.bonus;
+  return bonus && bonus.usd > 0 ? { id: 'weather', label: bonus.label, usd: bonus.usd } : null;
+}
+
 function bonusLines(job, facts) {
   const lines = [];
+  const weather = weatherLine(job);
+  if (weather) lines.push(weather);
   const tip = tipLine(job, facts);
   if (tip) lines.push(tip);
   const streak = Math.round(job.pay * streakShare(facts.streak));
@@ -84,7 +97,6 @@ function bonusLines(job, facts) {
   return lines;
 }
 
-/**
 /** The first line's words: "Delivery", "Special delivery", "Scenic tour", ... */
 function payLabel(job) {
   if (job.skill) return SKILL_PAY_LABELS[job.skill.kind];
@@ -92,16 +104,28 @@ function payLabel(job) {
 }
 
 /**
+ * What the fuel line charges: the fuel's price, but never more than the slip's other lines and the money in hand
+ * (`moneyUsd`; unknown: no limit) can pay, so money never goes below zero and the slip shows what was charged.
+ */
+export function fuelChargeUsd(fuelKg, earnedUsd, moneyUsd) {
+  const cost = fuelCostUsd(fuelKg);
+  if (!Number.isFinite(moneyUsd)) return cost;
+  return Math.min(cost, Math.max(0, earnedUsd + Math.max(0, moneyUsd)));
+}
+
+/**
  * The pay slip for delivering `job`. facts: { title, grade (the last landing's, or null), rewound (the
  * job was flown with a rewind), streak (deliveries in a row before this one), fuelKg (put in since the
- * last slip), skillScore (a skill job's score, 0..100 or null; skill-model.js) }.
+ * last slip), skillScore (a skill job's score, 0..100 or null; skill-model.js), moneyUsd (the money in hand: the
+ * fuel is charged only as far as the slip and the money go; optional) }.
  * -> { jobId, title, lines: [{ id, label, usd }], totalUsd }. The lines add up to the total. Line ids: pay,
- * landing (or skill, for a skill job), streak, fuel.
+ * weather (job.bonus), landing (or skill, for a skill job), streak, fuel.
  */
 export function deliverySlip(job, facts) {
   const lines = [{ id: 'pay', label: payLabel(job), usd: job.pay }].concat(bonusLines(job, facts));
   if (facts.fuelKg >= FUEL_SHOWN_KG) {
-    lines.push({ id: 'fuel', label: 'Fuel, ' + Math.round(facts.fuelKg) + ' kg', usd: -fuelCostUsd(facts.fuelKg) });
+    const charged = fuelChargeUsd(facts.fuelKg, sumLines(lines), facts.moneyUsd);
+    lines.push({ id: 'fuel', label: 'Fuel, ' + Math.round(facts.fuelKg) + ' kg', usd: -charged });
   }
   return { jobId: job.id, title: facts.title, lines, totalUsd: sumLines(lines) };
 }

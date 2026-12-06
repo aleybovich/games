@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FUEL_USD_PER_KG, NEW_PLACE_BONUS_USD, STREAK_MAX } from '../../js/features/career/config.js';
 import { km, money, signedMoney } from '../../js/features/career/format-model.js';
-import { deliverySlip, fuelCostUsd, jobPay, landingShare, quotePay, streakShare, sumLines } from '../../js/features/career/pay-model.js';
+import { deliverySlip, fuelChargeUsd, fuelCostUsd, jobPay, landingShare, quotePay, streakShare, sumLines } from '../../js/features/career/pay-model.js';
 import { bearingText, chipText, objectiveFor } from '../../js/features/career/objective-model.js';
 
 const SUPPLY = {
@@ -14,18 +14,18 @@ const PEOPLE = Object.assign({}, SUPPLY, { kind: 'passengers', kg: 170, seats: 2
 const PLAIN = { title: 'Supplies · Heron Arm', grade: null, rewound: false, streak: 0, fuelKg: 0 };
 
 test('pay: base plus a rate per km and load, whole dollars (the worked examples)', () => {
-  assert.equal(quotePay('supply', 4.5, 230, 0), 287, '80 + 20 * 4.5 * 2.3');
-  assert.equal(quotePay('supply', 8, 220, 0), 432);
-  assert.equal(quotePay('passengers', 8, 170, 2), 368, '80 + 18 * 8 * 2');
-  assert.equal(quotePay('supply', 0, 100, 0), 80, 'the base alone');
+  assert.equal(quotePay('supply', 4.5, 230, 0), 205, '50 + 15 * 4.5 * 2.3');
+  assert.equal(quotePay('supply', 8, 220, 0), 314);
+  assert.equal(quotePay('passengers', 8, 170, 2), 274, '50 + 14 * 8 * 2');
+  assert.equal(quotePay('supply', 0, 100, 0), 50, 'the base alone');
 });
 
-test('the number on the card: the Work level, a special twice, a new place a bonus on top', () => {
-  assert.equal(jobPay(SUPPLY, 1), 432);
-  assert.equal(jobPay(SUPPLY), 432);
-  assert.equal(jobPay(SUPPLY, 1.3), 562);
-  assert.equal(jobPay(Object.assign({}, SUPPLY, { special: true }), 1), 864);
-  assert.equal(jobPay(Object.assign({}, SUPPLY, { newPlace: true }), 1.3), 562 + NEW_PLACE_BONUS_USD);
+test('the number on the card: the Work level, a special half again, a new place a bonus on top', () => {
+  assert.equal(jobPay(SUPPLY, 1), 314);
+  assert.equal(jobPay(SUPPLY), 314);
+  assert.equal(jobPay(SUPPLY, 1.3), 408);
+  assert.equal(jobPay(Object.assign({}, SUPPLY, { special: true }), 1), 471);
+  assert.equal(jobPay(Object.assign({}, SUPPLY, { newPlace: true }), 1.3), 408 + NEW_PLACE_BONUS_USD);
 });
 
 test('a plain delivery: one line, the pay on the card', () => {
@@ -50,6 +50,22 @@ test('a smooth landing tips, a streak adds, the fuel comes off; the lines add up
   assert.equal(deliverySlip(SUPPLY, Object.assign({}, PLAIN, { grade: 'C' })).lines.length, 1, 'no tip below B');
   assert.equal(deliverySlip(SUPPLY, Object.assign({}, PLAIN, { grade: 'A', rewound: true })).lines.length, 1, 'no tip after a rewind');
   assert.equal(deliverySlip(SUPPLY, Object.assign({}, PLAIN, { fuelKg: 0.2 })).lines.length, 1, 'a splash of fuel is no line');
+});
+
+test('money never goes below zero: the fuel line charges what the slip and the money in hand can pay', () => {
+  assert.equal(fuelChargeUsd(14.2, 432, 0), 28, 'the pay covers the fuel');
+  assert.equal(fuelChargeUsd(500, 300, 100), 400, 'pay and money together');
+  assert.equal(fuelChargeUsd(500, 0, 0), 0);
+  assert.equal(fuelChargeUsd(500, 0, -50), 0, 'damaged money counts as none');
+  assert.equal(fuelChargeUsd(500, 300), fuelCostUsd(500), 'money unknown: the full price');
+  const cheap = Object.assign({}, SUPPLY, { pay: 60 });
+  const slip = deliverySlip(cheap, Object.assign({}, PLAIN, { fuelKg: 200, moneyUsd: 15 }));
+  assert.deepEqual(slip.lines[1], { id: 'fuel', label: 'Fuel, 200 kg', usd: -75 }, 'the slip shows what was charged');
+  assert.equal(slip.totalUsd, -15);
+  assert.equal(slip.totalUsd, sumLines(slip.lines));
+  assert.ok(15 + slip.totalUsd >= 0);
+  const plenty = deliverySlip(cheap, Object.assign({}, PLAIN, { fuelKg: 200, moneyUsd: 5000 }));
+  assert.equal(plenty.lines[1].usd, -fuelCostUsd(200), 'with money enough: the full price');
 });
 
 test('bonus shares and the fuel price', () => {
