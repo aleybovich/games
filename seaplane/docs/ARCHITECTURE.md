@@ -2083,7 +2083,7 @@ Run from `seaplane/`:
 ```
 npm run test:unit                      node --test "tests/unit/**/*.test.js"   (seconds, no browser)
 npm run test:e2e                       every e2e file: node tools/e2e.mjs, 4 files at a time, the slowest first
-                                       (about 16 minutes on 4 cores even with another suite running alongside; 4 beat 2 and 3)
+                                       (16 to 20 minutes on 4 cores with another suite running alongside; 4 at a time beat 2 and 3)
 npm run test:e2e:quick                 only the e2e files related to what changed since main (tools/e2e-related.mjs)
 npm run test:e2e:quick -- trim ui      only the e2e files whose name contains one of the words
 npm test                               unit, then the full e2e suite
