@@ -1,10 +1,11 @@
 // The `career` task (menu tab "Work"): one long-running flight from dock to dock, no end screen.
 // Starting it begins the journey or puts the aircraft back where it was left; every frame it notices
-// a dock reached, keeps the action button (BOARD / UNLOAD), the objective, the target and the chip
-// up to date. Wiring only: the journey is journey-wiring.js, the screens work-ui-wiring.js.
+// a dock reached, follows a skill job (skill-wiring.js), keeps the action button (BOARD / UNLOAD), the objective,
+// the target and the chip up to date. Wiring only: the journey is journey-wiring.js, the screens work-ui-wiring.js.
 import { WORK_TASK_ID } from './config.js';
 import { objectiveFor, chipText } from './objective-model.js';
 import { resumePlan } from './pose-model.js';
+import { nextStop, stageOf } from './skill-model.js';
 
 /** The objective, chip and target are worked out this often (s); the action button every frame. */
 const HUD_EVERY_S = 0.25;
@@ -12,13 +13,16 @@ const SEED_RANGE = 4294967296;
 const ACTION_BOARD = 'BOARD';
 const ACTION_UNLOAD = 'UNLOAD';
 
-/** journey, docks, ui: journey-wiring.js, dock-wiring.js, work-ui-wiring.js. Returns { def: the task definition, tow() }. */
-export function createWorkTask(sim, journey, docks, ui) {
+/**
+ * journey, docks, ui, skills: journey-wiring.js, dock-wiring.js, work-ui-wiring.js, skill-wiring.js.
+ * Returns { def: the task definition, tow() }.
+ */
+export function createWorkTask(sim, journey, docks, ui, skills) {
   const work = journey.work;
   /** The running task's context, to put the aircraft somewhere after a tow. */
   let live = null;
   /** What the HUD shows now, so it is written only when it changes. */
-  const shown = { dockId: null, action: null, objective: '', targetJobId: undefined, sinceHudS: 0 };
+  const shown = { dockId: null, action: null, objective: '', targetJobId: undefined, targetStage: 0, sinceHudS: 0 };
 
   /* ---- where the flight begins ---- */
 
@@ -63,9 +67,9 @@ export function createWorkTask(sim, journey, docks, ui) {
     if (journey.deliver()) shown.sinceHudS = HUD_EVERY_S; // the objective and chip at once, not a quarter second later
   }
 
-  /** UNLOAD at the job's destination; BOARD at any other dock. */
+  /** UNLOAD where the job can be unloaded (its berth, or a short lake's buoy); BOARD at any other dock. */
   function actionFor(dock) {
-    if (dock && work.job && work.job.dest.id === dock.id) return ACTION_UNLOAD;
+    if (journey.atJobEnd(dock)) return ACTION_UNLOAD;
     return dock ? ACTION_BOARD : null;
   }
 
@@ -79,25 +83,46 @@ export function createWorkTask(sim, journey, docks, ui) {
     else ctx.action(label, ACTIONS[label]);
   }
 
+  /** A rescue's person came aboard: the load goes on, the journey is saved, the objective moves on at once. */
+  function pickedUp() {
+    journey.equip();
+    journey.saveHere();
+    shown.sinceHudS = HUD_EVERY_S;
+  }
+
   /* ---- objective, target, chip ---- */
 
+  /** The next stop of the job (a skill job's sight or pickup, else the destination) is the navigation target. */
   function showTarget(ctx) {
-    const jobId = work.job ? work.job.id : null;
-    if (jobId === shown.targetJobId) return;
+    const job = work.job;
+    const jobId = job ? job.id : null;
+    const stage = stageOf(job);
+    if (jobId === shown.targetJobId && stage === shown.targetStage) return;
     shown.targetJobId = jobId;
-    ctx.target(work.job ? { x: work.job.dest.x, y: 0, z: work.job.dest.z } : null, work.job && work.job.dest.name);
+    shown.targetStage = stage;
+    const stop = job && nextStop(job);
+    ctx.target(stop ? { x: stop.x, y: stop.y, z: stop.z } : null, stop && stop.label);
   }
 
   function showObjective(ctx, dock) {
     const plane = ctx.plane;
-    const facts = { x: plane.pos.x, z: plane.pos.z, job: work.job, dock, nearestDock: work.job ? null : docks.nearest(plane.pos.x, plane.pos.z) };
+    const facts = {
+      x: plane.pos.x,
+      z: plane.pos.z,
+      job: work.job,
+      dock,
+      nearestDock: work.job ? null : docks.nearest(plane.pos.x, plane.pos.z),
+      atEnd: journey.atJobEnd(dock),
+      comfort: skills.comfort(),
+    };
     const next = objectiveFor(facts);
     const key = next.title + '\n' + next.text;
     if (key !== shown.objective) {
       shown.objective = key;
       ctx.objective(next.title, next.text);
     }
-    const toGo = work.job ? Math.hypot(work.job.dest.x - plane.pos.x, work.job.dest.z - plane.pos.z) : null;
+    const stop = work.job && nextStop(work.job);
+    const toGo = stop ? Math.hypot(stop.x - plane.pos.x, stop.z - plane.pos.z) : null;
     ui.setChip(chipText(work.money, toGo));
   }
 
@@ -110,6 +135,7 @@ export function createWorkTask(sim, journey, docks, ui) {
       shown.sinceHudS = HUD_EVERY_S;
       if (dock) journey.arrive(dock);
     }
+    if (skills.update(dt, ctx.time)) pickedUp();
     showAction(ctx, dock);
     showTarget(ctx);
     shown.sinceHudS += dt;
@@ -120,6 +146,7 @@ export function createWorkTask(sim, journey, docks, ui) {
 
   function end() {
     live = null;
+    skills.hide();
     journey.end();
     ui.setChip(null);
     ui.hideSlip();

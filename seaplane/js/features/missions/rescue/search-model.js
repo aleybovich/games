@@ -8,6 +8,7 @@ import {
   climbToSummit, distanceToLand, distanceToWater, findLandingWater, hasLineOfSight, isClearWater, isDeepWater, isWaterLane,
 } from '../shared/terrain-probe.js';
 import { SECTOR_NAMES, isInSector, sectorHeading, sectorOf } from '../shared/compass.js';
+import { isStoppedNear } from '../shared/stop-model.js';
 import { bandAround } from './tip-model.js';
 
 const KM = 1000;
@@ -193,6 +194,11 @@ function withLandmark(heightAt, target, homeArea, rand, cfg) {
 export function canSpot(heightAt, eye, signal, rangeM, cfg = RESCUE) {
   if (distance2d(eye, signal) > rangeM) return false;
   return hasLineOfSight(heightAt, eye, signal, cfg.LOS_STEP_M);
+}
+
+/** Has the aircraft come to a stop on the water alongside the pickup? plane: { onWater, groundSpeed, pos }. */
+export function isAtPickup(plane, pickup, cfg = RESCUE) {
+  return isStoppedNear(plane, pickup, cfg.PICKUP_RADIUS_M);
 }
 
 /** Time score 0..1: 1 up to the par time, falling to 0 at the slow time. */

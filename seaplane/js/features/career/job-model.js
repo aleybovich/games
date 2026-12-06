@@ -4,12 +4,14 @@
 //   special, newPlace, pay }
 // where a site is { id, name, x, z } (x, z: the berth) and kg is the whole load (passengers: seats times
 // PASSENGER_KG). pay is the number on the card (pay-model.js jobPay). label is the cargo label on the
-// aircraft. Once accepted it also carries { grade, rewound } (work-model.js).
+// aircraft. Once accepted it also carries { grade, rewound } and, after a landing, landingScore (work-model.js).
+// A skill job (skill-model.js) also has a `skill` part, and a short lake's dest is berthless.
 import {
   BOARD_PASSENGER_SHARE,
   PASSENGER_CARGO_LABEL,
   PASSENGER_KG,
   PASSENGER_KINDS,
+  SKILL_LABELS,
   SPECIAL_GOODS,
   SPECIAL_PASSENGERS,
   SUPPLY_CARGO_LABEL,
@@ -75,9 +77,10 @@ export function drawJob(rand, posting) {
   return job;
 }
 
-/** "Supplies · Heron Arm": the objective's title and the slip's heading. */
+/** "Supplies · Heron Arm", "Scenic tour · Heron Arm": the objective's title and the slip's heading. */
 export function jobTitle(job) {
-  return (KIND_TITLES[job.kind] || KIND_TITLES.supply) + ' · ' + job.dest.name;
+  const kind = job.skill ? SKILL_LABELS[job.skill.kind] : KIND_TITLES[job.kind];
+  return (kind || KIND_TITLES.supply) + ' · ' + job.dest.name;
 }
 
 /** "Groceries, 220 kg" or "2 anglers": what is aboard, in words. */

@@ -9,7 +9,8 @@ import { createObjective } from '../shared/objective.js';
 import { recordResult } from '../shared/records.js';
 import { createComfortGauge } from './comfort-view.js';
 import {
-  comfortBreakdown, comfortHint, comfortLevel, comfortMood, comfortScore, createComfort, landComfort, restComfort, stepComfort,
+  comfortBreakdown, comfortHint, comfortLevel, comfortMood, comfortScore, createComfort, landComfort, restComfort, samplePlane,
+  stepComfort,
 } from './comfort-model.js';
 import { chooseTour, describeSight, isSightSeen, markerPoint } from './sights-model.js';
 import { createTourView } from './tour-view.js';
@@ -41,16 +42,6 @@ function markerTarget(sight) {
 
 export function createScenicTask(sim) {
   let run = null; // everything about the flight in progress; null between flights
-
-  function sampleFlight(plane, sample) {
-    sample.g = plane.g;
-    sample.bank = plane.bank;
-    sample.vs = plane.vs;
-    sample.rollRate = plane.angVel.z;
-    sample.pitchRate = plane.angVel.x;
-    sample.stall = plane.stall;
-    return sample;
-  }
 
   function onLanding(landing) {
     if (!run || landing.crashed) return;
@@ -109,7 +100,7 @@ export function createScenicTask(sim) {
     const plane = ctx.plane;
     if (!plane.onWater) run.landed = false;
     const airborne = !plane.onWater && plane.airTime > COMFORT.AIRBORNE_GRACE_S;
-    if (airborne) stepComfort(run.comfort, sampleFlight(plane, run.sample), dt);
+    if (airborne) stepComfort(run.comfort, samplePlane(plane, run.sample), dt);
     else restComfort(run.comfort);
     if (run.takeoffTime === null && airborne) run.takeoffTime = ctx.time;
   }

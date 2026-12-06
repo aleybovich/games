@@ -63,6 +63,17 @@ export function comfortRates(sample, out, cfg = COMFORT) {
   return out;
 }
 
+/** Fills `out` (a sample for stepComfort) from the core's plane (g, bank, vs, angVel, stall) and returns it. */
+export function samplePlane(plane, out) {
+  out.g = plane.g;
+  out.bank = plane.bank;
+  out.vs = plane.vs;
+  out.rollRate = plane.angVel.z;
+  out.pitchRate = plane.angVel.x;
+  out.stall = plane.stall;
+  return out;
+}
+
 const scratchRates = {};
 const scratchSample = { g: 1, bank: 0, vs: 0, rollRate: 0, pitchRate: 0, stall: false };
 

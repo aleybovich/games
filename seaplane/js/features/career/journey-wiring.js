@@ -17,6 +17,7 @@ import { buy, buyBlock, capacityOf, fitOf, fly, flyBlock, lookOf, paintBlock, pr
 import { cargoText, jobTitle } from './job-model.js';
 import { deliverySlip } from './pay-model.js';
 import { capturePose } from './pose-model.js';
+import { cargoDueKg, isAtJobEnd, skillScore } from './skill-model.js';
 import {
   acceptJob, arriveAt, beginWork, crashOutcome, deliverJob, earn, loseJob, noteCrash, noteLanding, noteRewind, restoreWork, spend,
   towOutcome,
@@ -34,9 +35,10 @@ function copy(value) {
 /**
  * state: the career's saved object (its `work` part is restored here), save(): writes all of it,
  * docks: dock-wiring.js, discovery: discovery-wiring.js, level(): the Work setting's level
- * ({ payFactor, repairFactor }). Returns the journey's operations for the task, the menu and the service.
+ * ({ payFactor, repairFactor }), skills: skill-wiring.js. Returns the journey's operations for the task, the menu
+ * and the service.
  */
-export function createJourney(sim, state, save, docks, discovery, level) {
+export function createJourney(sim, state, save, docks, discovery, level, skills) {
   state.work = restoreWork(state.work);
   const work = state.work;
   const plane = sim.plane;
@@ -136,8 +138,8 @@ export function createJourney(sim, state, save, docks, discovery, level) {
 
   /**
    * The hangar's airframe (aircraft type and upgrades), the pilot alone (CREW_KG) and the job's cargo
-   * aboard. Safe to call again: it loads only what is missing. The cargo is `fixed`: a job's load is
-   * delivered whole, never left on the water.
+   * aboard (a rescue's person once picked up). Safe to call again: it loads only what is missing. The cargo
+   * is `fixed`: a job's load is delivered whole, never left on the water.
    */
   function equip() {
     const service = aircraft();
@@ -147,7 +149,7 @@ export function createJourney(sim, state, save, docks, discovery, level) {
     service.setCrew(CREW_KG);
     const job = work.job;
     if (!job) return;
-    const missingKg = job.kg - cargoAboardKg(service, job.label);
+    const missingKg = cargoDueKg(job) - cargoAboardKg(service, job.label);
     if (missingKg > CARGO_EPSILON_KG) service.load({ kg: missingKg, label: job.label, fixed: true });
   }
 
@@ -257,6 +259,7 @@ export function createJourney(sim, state, save, docks, discovery, level) {
       capacity: carries,
       payFactor: level().payFactor,
       isNew: id => id !== HOME_SITE_ID && !discovery.isDiscovered(id),
+      skills: skills.boardSkills(dock),
     };
   }
 
@@ -281,14 +284,24 @@ export function createJourney(sim, state, save, docks, discovery, level) {
     return copy(work.job);
   }
 
-  /** The job's cargo off at its destination's berth, paid. -> the pay slip, or null when not there. */
+  /**
+   * Can the job in the slot be unloaded here: every step of a skill job done, and at its destination's berth
+   * (`dock`: the one the aircraft sits at, or null) or stopped at the buoy of a berthless one?
+   */
+  function atJobEnd(dock) {
+    const job = work.job;
+    return !!job && isAtJobEnd(job, dock ? dock.id : null, skills.stoppedAtSpot(job));
+  }
+
+  /** The job's cargo off at its destination, paid. -> the pay slip, or null when not there. */
   function deliver() {
     const job = work.job;
-    const dock = docks.current();
-    if (!working() || !job || !dock || dock.id !== job.dest.id) return null;
+    if (!working() || !job || !atJobEnd(docks.current())) return null;
     const service = aircraft();
     if (service) service.unload({ label: job.label });
-    const facts = { title: jobTitle(job), grade: job.grade, rewound: job.rewound, streak: work.streak, fuelKg: work.fuelDueKg };
+    const facts = {
+      title: jobTitle(job), grade: job.grade, rewound: job.rewound, streak: work.streak, fuelKg: work.fuelDueKg, skillScore: skillScore(job),
+    };
     const slip = Object.assign(deliverySlip(job, facts), { at: Date.now() });
     deliverJob(work, slip);
     saveHere();
@@ -312,7 +325,8 @@ export function createJourney(sim, state, save, docks, discovery, level) {
   /** The last landing with the job aboard counts for the tip (a touch-and-go is not an arrival). */
   function onLanding(landing) {
     if (!working() || landing.crashed || landing.touchAndGo) return;
-    noteLanding(work, landing.grade);
+    noteLanding(work, landing.grade, landing.score);
+    skills.onLanding(landing);
   }
 
   /* ---- a crash, a tow ---- */
@@ -385,6 +399,7 @@ export function createJourney(sim, state, save, docks, discovery, level) {
     arrive,
     boardOf,
     accept,
+    atJobEnd,
     deliver,
     drop,
     tow,

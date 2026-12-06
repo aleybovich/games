@@ -154,8 +154,10 @@
     loopControl.rendering = !!on;
   }
 
+  // Nothing on its way and every chunk around the aircraft at the detail it will keep there: until the frame loop has
+  // asked for the chunks of a new place (every few frames), nothing may be pending although the terrain is not there.
   function terrainSettled() {
-    return pending.size === 0 && syncQueue.length === 0 && chunkArrivalsWaiting() === 0;
+    return pending.size === 0 && syncQueue.length === 0 && chunkArrivalsWaiting() === 0 && chunksOutOfDate(st.pos) === 0;
   }
 
   /**

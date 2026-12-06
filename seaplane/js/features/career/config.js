@@ -230,6 +230,36 @@ export const FUEL_USD_PER_KG = 2;
 export const REPAIR_USD = 300;
 export const TOW_USD = 50;
 
+/**
+ * Skill jobs (PLAN 1.2, row WF): about one card in four (never the first on a board, never a special) is a scenic
+ * tour (sightseers over two or three sights on the way, tipped for smooth flying), a rescue pick-up (somebody
+ * adrift on open water on the way, tipped for the landing beside them) or a short-lake delivery (to a small lake
+ * with no dock: stop at its buoy; tipped for the landing on it). The missions feature plans them and scores the
+ * skill through its service ('missions'); without it there are none. They pay SKILL_PAY_FACTOR times, by the
+ * length of the whole route, and their tip takes the place of the landing tip: SKILL_TIP_MAX of the pay for a
+ * skill score of 100, nothing at SKILL_TIP_FROM_SCORE or below, none after a rewind.
+ */
+export const SKILL_CHANCE = 0.25;
+export const SKILL_PAY_FACTOR = 1.25;
+export const SKILL_TIP_MAX = 0.3;
+export const SKILL_TIP_FROM_SCORE = 50;
+/** The tag on the card and the start of the objective's title. */
+export const SKILL_LABELS = { scenic: 'Scenic tour', rescue: 'Rescue', shortlake: 'Short lake' };
+/** The pay line on the slip. */
+export const SKILL_PAY_LABELS = { scenic: 'Scenic tour', rescue: 'Rescue flight', shortlake: 'Short-lake delivery' };
+/** The tip line on the slip, before the score. */
+export const SKILL_TIP_LABELS = { scenic: 'Smooth flying', rescue: 'Rescue landing', shortlake: 'Short-lake landing' };
+/** Scenic tours carry sightseers (one, many); rescues one person adrift. */
+export const SIGHTSEER_KIND = ['a sightseer', 'sightseers'];
+export const RESCUE_PEOPLE = ['a kayaker', 'an angler', 'a canoeist', 'a swimmer'];
+/** Short-lake loads: from SUPPLY_MIN_KG up to this (kg), never more than the aircraft carries. */
+export const SHORT_LAKE_MAX_KG = 300;
+/** Mixed into the seed of the draw that makes a card a skill job, and of its plan. */
+export const SKILL_SALT = 0x5c11;
+export const SKILL_PLAN_SALT = 0x91a7;
+/** Without the missions feature a short lake's buoy counts as reached within this, at rest (m). */
+export const BERTHLESS_STOP_M = 45;
+
 /** Saved at every board visit, acceptance, delivery and pause, and every this many seconds of work flight. */
 export const SAVE_EVERY_S = 10;
 /** Resuming in the air: at least this airspeed (66 kt, clean stall 56 kt) and this height above the surface. */

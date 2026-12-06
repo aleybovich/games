@@ -10,12 +10,18 @@ import {
   PAY_PASSENGER_PER_KM_PER_SEAT_USD,
   PAY_SUPPLY_BASE_USD,
   PAY_SUPPLY_PER_KM_PER_100KG_USD,
+  SKILL_PAY_FACTOR,
+  SKILL_PAY_LABELS,
+  SKILL_TIP_FROM_SCORE,
+  SKILL_TIP_LABELS,
+  SKILL_TIP_MAX,
   SPECIAL_PAY_FACTOR,
   STREAK_MAX,
   STREAK_STEP,
 } from './config.js';
 
 const KG_PER_LOAD_UNIT = 100;
+const FULL_SCORE = 100;
 /** Fuel below this is not worth a line. */
 const FUEL_SHOWN_KG = 0.5;
 
@@ -27,10 +33,12 @@ export function quotePay(kind, distanceKm, kg, seats) {
 
 /**
  * The number on a job's card. job: { kind, distanceKm, kg, seats, special, newPlace }; payFactor: the
- * Work level's (1 at Normal). A special pays SPECIAL_PAY_FACTOR times; a place not found yet adds a bonus.
+ * Work level's (1 at Normal). A special pays SPECIAL_PAY_FACTOR times, a skill job (job.skill) SKILL_PAY_FACTOR
+ * times; a place not found yet adds a bonus.
  */
 export function jobPay(job, payFactor) {
-  const factor = (Number.isFinite(payFactor) ? payFactor : 1) * (job.special ? SPECIAL_PAY_FACTOR : 1);
+  const kindFactor = (job.special ? SPECIAL_PAY_FACTOR : 1) * (job.skill ? SKILL_PAY_FACTOR : 1);
+  const factor = (Number.isFinite(payFactor) ? payFactor : 1) * kindFactor;
   return Math.round(quotePay(job.kind, job.distanceKm, job.kg, job.seats) * factor) + (job.newPlace ? NEW_PLACE_BONUS_USD : 0);
 }
 
@@ -49,22 +57,49 @@ export function fuelCostUsd(kg) {
   return Math.round(Math.max(0, kg) * FUEL_USD_PER_KG);
 }
 
+/** The share of the pay a skill score (0..100, or null) tips: nothing up to SKILL_TIP_FROM_SCORE, SKILL_TIP_MAX at 100. */
+export function skillTipShare(score, rewound) {
+  if (rewound || !Number.isFinite(score)) return 0;
+  const share = (score - SKILL_TIP_FROM_SCORE) / (FULL_SCORE - SKILL_TIP_FROM_SCORE);
+  return SKILL_TIP_MAX * Math.min(1, Math.max(0, share));
+}
+
+/** The tip line: the skill's for a skill job ("Smooth flying (94)"), else the landing's; null for no tip. */
+function tipLine(job, facts) {
+  if (job.skill) {
+    const usd = Math.round(job.pay * skillTipShare(facts.skillScore, facts.rewound));
+    const label = SKILL_TIP_LABELS[job.skill.kind] + ' (' + Math.round(facts.skillScore) + ')';
+    return usd > 0 ? { id: 'skill', label, usd } : null;
+  }
+  const tip = Math.round(job.pay * landingShare(facts.grade, facts.rewound));
+  return tip > 0 ? { id: 'landing', label: 'Smooth landing (' + facts.grade + ')', usd: tip } : null;
+}
+
 function bonusLines(job, facts) {
   const lines = [];
-  const tip = Math.round(job.pay * landingShare(facts.grade, facts.rewound));
-  if (tip > 0) lines.push({ id: 'landing', label: 'Smooth landing (' + facts.grade + ')', usd: tip });
+  const tip = tipLine(job, facts);
+  if (tip) lines.push(tip);
   const streak = Math.round(job.pay * streakShare(facts.streak));
   if (streak > 0) lines.push({ id: 'streak', label: (facts.streak + 1) + ' in a row', usd: streak });
   return lines;
 }
 
 /**
+/** The first line's words: "Delivery", "Special delivery", "Scenic tour", ... */
+function payLabel(job) {
+  if (job.skill) return SKILL_PAY_LABELS[job.skill.kind];
+  return job.special ? 'Special delivery' : 'Delivery';
+}
+
+/**
  * The pay slip for delivering `job`. facts: { title, grade (the last landing's, or null), rewound (the
  * job was flown with a rewind), streak (deliveries in a row before this one), fuelKg (put in since the
- * last slip) }. -> { jobId, title, lines: [{ id, label, usd }], totalUsd }. The lines add up to the total.
+ * last slip), skillScore (a skill job's score, 0..100 or null; skill-model.js) }.
+ * -> { jobId, title, lines: [{ id, label, usd }], totalUsd }. The lines add up to the total. Line ids: pay,
+ * landing (or skill, for a skill job), streak, fuel.
  */
 export function deliverySlip(job, facts) {
-  const lines = [{ id: 'pay', label: job.special ? 'Special delivery' : 'Delivery', usd: job.pay }].concat(bonusLines(job, facts));
+  const lines = [{ id: 'pay', label: payLabel(job), usd: job.pay }].concat(bonusLines(job, facts));
   if (facts.fuelKg >= FUEL_SHOWN_KG) {
     lines.push({ id: 'fuel', label: 'Fuel, ' + Math.round(facts.fuelKg) + ' kg', usd: -fuelCostUsd(facts.fuelKg) });
   }

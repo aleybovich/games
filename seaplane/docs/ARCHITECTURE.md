@@ -1181,6 +1181,32 @@ is no load (the run is planned at the default 241 m). `tests/e2e/missions-shortl
 the planned departure with the full offered load at each lake near home (it gets out) and the same
 load with flaps up (it does not).
 
+**The `missions` service** (`skills/`, provided by `index.js`, may be `null`). It offers the missions' terrain
+questions and scoring to other features, so they never import this one. Its client is the work mode's skill
+jobs (4.18.1).
+
+```
+smoothness(startScore) -> a passenger who feels the flying: { feel(plane, dt), land(landingScore) -> points lost,
+                          score(), report() -> { score, mood, hint } }. The scenic flight's comfort model
+                          (smoothness-model.js), started from any score so a resumed flight carries on
+planSights(from, to, rand) -> 2 or 3 named sights near the route, in the order a flight passes them:
+                          [{ kind, name, x, y, z }]. The scenic finder searches round the route's middle and
+                          drops sights within 700 m of either end; plain viewpoints beside the route where
+                          the terrain offers too few. Never empty
+sightSeen(sight, pos)  -> the scenic flight's rule (within 520 m, no more than 280 m above)
+planPickup(near, rand) -> somebody adrift near a point, with room to land beside them (the rescue's boat
+                          finder, 1.5 km round, then 3 km): { x, z, landing: { x, z, heading } }, or null
+atPickup(plane, spot)  -> at rest on the water within 60 m (the rescue's rule)
+showParty(spot)        -> the rescue's skiff with its hand flare: { update(timeS), dispose() }
+shortLakes(centre)     -> the short lakes 1 to 6 km round a place (the short lake's survey and departure
+                          check, planned for 1900 kg): [{ id: 'lake:x,z', name, x, z (the buoy), lake: { x, z },
+                          lengthM, runHeading }]. Each centre is surveyed once per session (about 0.1 s)
+atLakeStop(plane, spot) -> at rest on the water within 45 m (the short lake's rule)
+```
+The rules are pure: `skills/skills-model.js` and `skills/smoothness-model.js`. The service shares two helpers
+with the rescue and the short lake: the "stopped near" rule (`shared/stop-model.js`) and the wind sample
+(`shared/air-at.js`). Those missions behave as before. Tests: `tests/unit/missions-skills.test.js`.
+
 ### 4.16 Living world: `sim.service('wildlife')`
 
 Provided by `js/features/wildlife/` (may be `null` if that feature failed to load). Fishing boats
@@ -1424,12 +1450,12 @@ level()              -> 'easy' | 'normal' (the Work setting, store key `set.work
 money()              -> dollars, never below 0
 earn(usd, reason)    -> the money afterwards;  spend(usd, reason) -> false (and nothing spent) when short
 job()                -> the job in the one slot, or null: { id, kind: 'supply' | 'passengers', origin, dest
-                        ({ id, name, x, z }), distanceKm, kg, seats, label, pay, special, newPlace }
+                        ({ id, name, x, z }), distanceKm, kg, seats, label, pay, special, newPlace, skill (4.18.1) }
 dock()               -> the dock whose berth the aircraft sits at ({ id: 'home' | cabin id, name, x, z }), or null
 board(dockId)        -> Promise of { dock, jobs } (default: the dock the aircraft is at), or null
 accept(jobId)        -> the job, loaded aboard, or null (not at that dock, slot taken)
 unload()             -> the pay slip { jobId, title, lines: [{ id, label, usd }], totalUsd }, or null when not
-                        at the job's destination. Line ids: pay, landing, streak, fuel
+                        at the job's destination. Line ids: pay, landing (a skill job: skill, 4.18.1), streak, fuel
 dropJob()            -> the job handed back (no cost; the streak ends), or null
 hangar()             -> { plane, planes, upgrades, paint, paints, capacity: { cargoKg, seats, boardJobs } }
 buy(id), fly(id)     -> null when done, else why not: 'unknown' | 'owned' | 'flying' | 'away' (not at a
@@ -1504,7 +1530,7 @@ goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, 
 - **Events.** `job:accepted` `{ job }`; `job:done` `{ job, slip, money }`; `job:lost` `{ job, reason: 'crash' |
   'dropped' }`; `career:money` `{ money, change, reason: 'start' | 'job' | 'repair' | 'tow' | 'hangar' | 'earn' |
   'spend' | the caller's }`; `career:bought` `{ id, hangar }`. Each delivery is a logbook entry (type `job`).
-- **Tests.** Unit: `career-board`, `career-pay`, `career-work`, `career-menu`, `career-hangar`, `career-goal`, `career-dock-sock`
+- **Tests.** Unit: `career-board`, `career-pay`, `career-work`, `career-menu`, `career-hangar`, `career-goal`, `career-dock-sock`, `career-skill`
   (`tests/unit/`).
   Browser: `tests/e2e/career-work.test.js` (the loop end to end, resume, crash and repair, tow, Fuel & weight)
   and `career-hangar.test.js` (buying, the fit in the physics, the Otter flying a job, saving; other modes
@@ -1512,6 +1538,66 @@ goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, 
   saved, the hangar on a phone), `career-windsock.test.js` (a windsock on
   the dock, turning with the wind, gone with its terrain, hidden with the wind off). Screenshots `career-board-*`, `career-objective-*`, `career-slip-*`, `career-crash-*`,
   `career-hangar-*` at 1280x720 and 844x390.
+
+#### 4.18.1 Skill jobs (PLAN 1.2 row WF)
+
+About one card in four is a skill job. The card has its own icon and tag (`board-view.js`, class `wk-skill`:
+"Scenic tour", "Rescue", "Short lake"). Its second line has a note: "3 sights", "pick-up at sea" or "no dock".
+Everything else is the usual loop: accept, fly, UNLOAD, the slip. There are no new menus.
+
+- **Which cards.** `board-model.js` `withSkill` uses its own seeded draw
+  (`mixSeed(seed, dock, round, place) ^ SKILL_SALT`), so every other card stays as it was.
+  - Each card except the first and the specials becomes a skill job with chance `SKILL_CHANCE` (0.25).
+  - The kind is picked from those the dock can offer (`skill-wiring.js` `boardSkills`). That needs the missions
+    service, and a short lake also needs a lake within reach.
+  - A plan that fails (no water for a pickup, no free lake) leaves the card a plain job.
+  - Plans are cached by job id and seeded from it (`SKILL_PLAN_SALT`), so a reload gives the same job.
+- **Scenic tour** (`kind: 'passengers'`). Sightseers are flown past the sights `planSights` finds on the way
+  (`skill.points`, each with `seen`).
+  - The sightseers' comfort (`missions.smoothness`) is followed every frame in the air.
+  - Every graded landing costs what it costs in the scenic flight.
+  - A toast reports each sight shown and each bumpy landing ("Bump! The sightseers wince (-6)").
+  - The score is the comfort left.
+- **Rescue** (`kind: 'passengers'`, one seat).
+  - Somebody is adrift round the route's middle (`planPickup`), shown by the rescue's skiff with its flare
+    (`showParty`).
+  - Land, taxi up and stop within 60 m (`atPickup`). The person then comes aboard (`cargoDueKg`: no load before)
+    and the job flies on to its dock.
+  - The score is the landing before the pickup.
+- **Short lake** (`kind: 'supply'`, at most `SHORT_LAKE_MAX_KG`).
+  - The destination is a lake from `shortLakes(dock)`, 1 to 7 km away, with `dest.berthless = true` and a yellow
+    buoy where its take-off run starts.
+  - UNLOAD shows when the aircraft is at rest within 45 m of the buoy (`atLakeStop`).
+  - The score is the landing on the lake. Getting out again is the pilot's own puzzle; the take-off read-out
+    (4.13) helps.
+- **Steps** (`skill-model.js`).
+  - `nextStop(job)` is the next sight, the pickup, or the destination. `stageOf(job)` is how many steps are done.
+  - The work task's map target, line-of-sight marker, HUD chip and objective panel follow `nextStop`, for
+    example "Larch Bluff (1 of 3): fly past low · comfort 96", "land near the skiff, taxi up and stop", "land on
+    the lake, stop at the yellow buoy".
+  - `isAtJobEnd` offers UNLOAD only once every step is done.
+  - `skill-view.js` draws a map ring for each stop still to come (sights numbered), the skiff, and the buoy of a
+    berthless destination.
+- **Pay** (`pay-model.js`).
+  - A skill job pays `SKILL_PAY_FACTOR` (1.25) times as much, on the length of the whole route (origin, the
+    steps, the destination), then times the level's factor.
+  - The skill's tip replaces the landing tip: `SKILL_TIP_MAX` (30 %) of the pay times `(score - 50) / 50`,
+    clamped to 0..1. A score of 50 or less gets no tip.
+  - Like the landing tip, there is none after a rewind.
+  - The slip's lines: "Scenic tour", "Rescue flight" or "Short-lake delivery"; then "Smooth flying (93)",
+    "Rescue landing (88)" or "Short-lake landing (90)" (line id `skill`); then the streak and the fuel as before.
+- **Saved** with the job: `work.job.skill`, `job.landingScore`, `dest.berthless`.
+  - The sights seen, the person aboard and the comfort survive a reload.
+  - A rewind does not undo them; it only costs the tip.
+  - A saved skill job whose skill part is damaged is dropped (`validSkill`).
+  - Without the missions service, boards have no skill jobs. A saved one still flies: sights count at once, and
+    the pickup and the buoy use the berth's "stopped near" rule (`stoppedNear`).
+- **Tests.**
+  - Unit: `tests/unit/career-skill.test.js` (the draw, the plans, the steps, the score, pay and tip, the
+    objective, the card, saving) and `missions-skills.test.js` (the service's models).
+  - Browser: `tests/e2e/career-skills.test.js` completes each kind: the scenic tour past its sights, the pickup
+    and the dock, and UNLOAD at a lake's buoy. It checks the target, the objective, the slip's lines and the
+    streak. It takes phone screenshots (844x390, text size Small and Medium) to `tests/artifacts/skilljobs/`.
 
 ### 4.19 Time of day and weather: `sim.service('atmosphere')`
 
@@ -2114,8 +2200,12 @@ both workers.
     grid, which re-sampled the swell).
 16. Terrain chunks do not join the scene when the worker answers: they wait in a queue
     (`js/core/chunk-arrivals.js`) that each frame works through for 3 ms, nearest and in-front first, cabin
-    models as separate jobs. Look at `chunks` only after `renderFrames()` (which waits for the queue), not
-    after a bare timeout.
+    models as separate jobs. Look at `chunks` only after `renderFrames()` (which waits for the queue, and for
+    every chunk around the aircraft to have the detail of its ring: the frame loop asks for the chunks of a new
+    place only every 8 frames, so an empty queue right after a task start or a reset is not yet the terrain),
+    not after a bare timeout. A request still on its way for a chunk that already has the wanted detail is
+    dropped (`updateChunks`): its answer used to replace the right chunk with one at a stale detail, rebuilt a
+    third time 8 frames later, which made a picture drawn after `renderFrames()` change by itself.
 17. A new kind of model shown mid-flight compiles its shaders on the frame it first appears (a visible
     hitch on a phone). Register it, or a stand-in with the same materials, with `sim.world.warmUp`.
     `renderer.info.programs.length` must not grow in flight; the `?perf` overlay shows it.

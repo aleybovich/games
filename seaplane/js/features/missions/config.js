@@ -341,3 +341,27 @@ export const SHORTLAKE = Object.freeze({
   EXIT_TURN_STEP_DEG: 30,
   EXIT_TURN_MAX_DEG: 150,
 });
+
+/* ------------------ Skill jobs (the 'missions' service) ------------------ */
+/** What the missions offer the work mode's skill jobs through the 'missions' service (skills/, ARCHITECTURE 4.15). */
+export const SKILLS = Object.freeze({
+  /* scenic tour: sights near the route, looked for around its middle out to half its length plus a margin (m) */
+  SIGHT_ROUTE_MARGIN_M: 700,
+  SIGHT_SEARCH_MIN_RADIUS_M: 1200,
+  SIGHT_COUNT: 3,
+  SIGHT_COUNT_MIN: 2,
+  SIGHT_PROBES_PER_KIND: 150,
+  /** a sight this close to either end of the route would be seen from the dock: left out (m) */
+  SIGHT_END_CLEAR_M: 700,
+  /** without sights: plain viewpoints at these shares of the route, this far to its side (m) */
+  VIEWPOINT_SHARES: Object.freeze([1 / 3, 2 / 3]),
+  VIEWPOINT_SIDE_M: 350,
+  /* rescue pick-up: open water around the middle of the route (m), then a wider search */
+  PICKUP_SEARCH_M: 1500,
+  PICKUP_WIDE_SEARCH_M: 3000,
+  PICKUP_PROBES: 150,
+  /* short lakes: looked for in this ring around a dock (m), planned for this aircraft mass (kg) in still air */
+  LAKE_SEARCH_MIN_M: 1000,
+  LAKE_SEARCH_MAX_M: 6000,
+  LAKE_PLAN_MASS_KG: 1900,
+});

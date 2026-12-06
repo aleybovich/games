@@ -2,7 +2,7 @@
 // last dock, where the aircraft is, and what happens on accepting, delivering and crashing. Pure.
 // Saved inside the career object as `work` (sites-model.js keeps it):
 // { v, started, seed, money, fuelKg, fuelDueKg, job, lastDock, where, crashPending, lastSlip, jobsDone, earnedUsd, streak, hangar }
-//   job:       the accepted job (job-model.js) plus { grade, rewound }, or null
+//   job:       the accepted job (job-model.js, skill-model.js) plus { grade, rewound, landingScore }, or null
 //   fuelDueKg: fuel put in at berths since the last pay slip (it is charged there)
 //   lastDock:  { id, name, x, z, headingDeg } the berth where the journey goes on after a crash or a tow
 //   where:     the pose to resume (pose-model.js), or null for home
@@ -11,6 +11,7 @@
 //   hangar:    the aircraft owned and flown and the upgrades fitted (hangar-model.js)
 import { START_MONEY_USD, WORK_VERSION } from './config.js';
 import { createHangar, restoreHangar } from './hangar-model.js';
+import { validSkill } from './skill-model.js';
 import { dockPose, validPose } from './pose-model.js';
 
 /** A journey that has not begun. */
@@ -54,6 +55,7 @@ function validSite(site) {
 function restoreJob(job) {
   if (!isPlainObject(job) || typeof job.id !== 'string' || !validSite(job.dest) || !validSite(job.origin)) return null;
   if (!(job.kg > 0) || !Number.isFinite(job.pay) || !Number.isFinite(job.distanceKm)) return null;
+  if (job.skill !== undefined && !validSkill(job.skill, job.dest)) return null;
   return Object.assign({}, job, { grade: typeof job.grade === 'string' ? job.grade : null, rewound: job.rewound === true });
 }
 
@@ -118,9 +120,14 @@ export function acceptJob(work, job) {
   return true;
 }
 
-/** A landing with the job aboard was graded: the last one before UNLOAD counts for the tip. */
-export function noteLanding(work, grade) {
-  if (work.job) work.job.grade = grade;
+/**
+ * A landing with the job aboard was graded: the last one before UNLOAD counts for the tip. score (0..100, the
+ * flight log's) is kept as landingScore for a skill job's tip (skill-model.js).
+ */
+export function noteLanding(work, grade, score) {
+  if (!work.job) return;
+  work.job.grade = grade;
+  if (Number.isFinite(score)) work.job.landingScore = score;
 }
 
 /** The flight went back in time with the job aboard: no landing tip for this job. */
