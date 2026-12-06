@@ -2,7 +2,7 @@
 /* js/core/turbo.js: Turbo, the time fast-forward (ARCHITECTURE 4.21). The Turbo setting, the TURBO button and
    its key (hold to run: time is fast only while one of them is held down), the auto-off rules checked on every
    simulation frame, and SIM.turbo. The logic is in turbo-model.js; the main loop (main.js, updateSim) calls
-   turboHoldTick() once per drawn frame and asks turboFramesWanted() how many simulation frames to run. */
+   turboHoldTick() once per drawn frame and runs the simulation frames with runTurboFrames() (turbo-model.js). */
 
 const TURBO_CFG=defaultTurboConfig();
 const TURBO_KEY='KeyT';
@@ -112,10 +112,6 @@ function turboHoldTick(dt){
 }
 
 /* ---- the main loop's side (main.js) ---- */
-// May the drawn frame run another simulation frame? framesRun so far, taking elapsedMs; frameDtS: real frame time.
-function turboFramesWanted(framesRun,elapsedMs,frameDtS){
-  return turboWantsAnother(framesRun,turbo.rate,elapsedMs,frameDtS,TURBO_CFG,turbo.budgetMs);
-}
 // The drawn frame ran framesRun simulation frames: the measured rate follows.
 function turboFramesRan(framesRun,frameDtS){
   turbo.actual=smoothTurboRate(turbo.actual,framesRun,frameDtS,TURBO_CFG);

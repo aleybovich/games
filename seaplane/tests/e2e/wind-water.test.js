@@ -102,12 +102,13 @@ test('at idle on open water the aircraft drifts the way the streaks point, and h
   game.assertNoErrors();
 });
 
-/** Page-side: renders a few frames of the fire task and reads the mean horizontal velocity of its smoke. */
-async function fireSmoke(frames) {
+/** Page-side: flies a few frames of the fire task and reads the mean horizontal velocity of its smoke. The smoke is
+ * emitted and drifts with simulation time (stepWorldMotion, once per simulation frame), so drawing alone makes none. */
+function fireSmoke(frames) {
   /* global smoke */
   const sim = window.SeaplaneSim;
   smoke.clear(); // only the puffs of this flight
-  await sim.debug.renderFrames(frames);
+  for (let i = 0; i < frames; i++) sim.debug.frame(1 / 60);
   let vx = 0;
   let vz = 0;
   for (let i = 0; i < smoke.n; i++) {

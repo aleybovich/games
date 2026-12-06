@@ -98,21 +98,26 @@ function flyFrameFixed(steps){
   setRenderPoseAlpha(1);
   finishFlyFrame(dt);
   SIM.emit('frame',dt);
+  stepWorldMotion(dt);
 }
 
 // Advances the simulation by one real frame, whatever the mode. With Turbo (turbo.js) a flying real frame runs
-// several simulation frames in a row, each exactly an ordinary one of dt, as long as the CPU budget allows; the
-// auto-off rules, checked on each one's `frame` event, can stop it after any of them. Holding TURBO raises the rate
-// with real time, once per real frame.
+// several simulation frames in a row, each exactly an ordinary one of dt (never a bigger step), as long as the CPU
+// budget allows (runTurboFrames, turbo-model.js); the auto-off rules, checked on each one's `frame` event, and a
+// release can stop it after any of them. Holding TURBO raises the rate with real time, once per real frame.
+const turboFrameIo={
+  now:()=>performance.now(),
+  runFrame:dt=>simFrame(dt),
+  keepGoing:()=>mode==='fly',
+  rate:()=>turbo.rate,
+  budgetMs:()=>turbo.budgetMs,
+};
 function updateSim(dt){
-  // after a rewind the flight waits a moment, counting down: nothing moves and features get frame(0)
-  if(mode==='fly'&&holdAfterRewind(dt)){SIM.emit('frame',0);return;}
+  // after a rewind the flight waits a moment, counting down: the flight does not move and features get frame(0)
+  if(mode==='fly'&&holdAfterRewind(dt)){SIM.emit('frame',0);stepWorldMotion(dt);return;}
   if(mode!=='fly'){simFrame(dt);return;}
   turboHoldTick(dt);
-  const t0=performance.now();
-  let n=0;
-  do{simFrame(dt);n++;}while(mode==='fly'&&turboFramesWanted(n,performance.now()-t0,dt));
-  turboFramesRan(n,dt);
+  turboFramesRan(runTurboFrames(dt,turboFrameIo,TURBO_CFG),dt);
 }
 
 // One simulation frame of dt, whatever the mode.
@@ -128,6 +133,24 @@ function simFrame(dt){
   }
   if(mode==='result'&&st.crashed)physicsStep(dt);
   SIM.emit('frame',dt);
+  stepWorldMotion(dt);
+}
+
+/* Everything on screen that moves by itself moves with SIMULATION time: it is stepped here, once per simulation
+   frame with that frame's dt, after its `frame` event. Turbo runs N simulation frames per drawn frame, so the
+   propeller, the clouds, the ripples, the shader clock (trees, strobes), the particles (spray, wake, smoke, embers)
+   and the chase camera all go N times as fast together with the aircraft, the wind, the clock, the wildlife and the
+   tasks (which follow `frame`). The chase camera in particular eases toward the aircraft by the same simulation time
+   the aircraft flew, so the aircraft keeps its place and size on screen at any Turbo rate (4.21). The drawn frame
+   (renderFrame) only shows the result. sim.debug.advance steps it as well. */
+function stepWorldMotion(dt){
+  updateRenderPose();
+  plane.prop.rotation.z+=(st.crashed?0:st.rpm*95)*dt;
+  U.uTime.value+=dt;driftClouds(dt);driftSeaRipples(SIM.env.sea,dt);
+  driftSmokeWithWind();
+  emitFireParticles();
+  spray.update(dt);foam.update(dt);smoke.update(dt);embers.update(dt);
+  stepChaseCamera(dt);
 }
 
 function frame(now){
@@ -145,7 +168,7 @@ function frame(now){
 function applyEnv(dt){
   applyEnvUniforms(SIM.env);
   applyEnvLights(SIM.env.sky);
-  applySea(SIM.env.sea,RENDER_POSE.time,dt);
+  applySea(SIM.env.sea,RENDER_POSE.time);
   updateEnvMap(dt);
 }
 
@@ -194,14 +217,31 @@ function emitFireSmoke(x,y,z){
   smoke.emit(x,y,z,vx+dx,vy,vz+dz,14,90,13+Math.random()*6,0.18,0.17,0.16,0.55,0,0.05);
 }
 
-// Moves the visuals to the simulation state (as interpolated for this frame: RENDER_POSE) and draws the scene.
+// Smoke and embers rising from the task fires: once per simulation frame (stepWorldMotion).
+function emitFireParticles(){
+  for(const f of fires){if(f.strength>0.01&&Math.random()<f.strength*1.4){const r=()=>(Math.random()-0.5)*30;
+      emitFireSmoke(f.x+r(),f.y+6,f.z+r());
+      if(Math.random()<0.6)embers.emit(f.x+r()*0.6,f.y+2,f.z+r()*0.6,(Math.random()-0.5)*3,6+Math.random()*8,(Math.random()-0.5)*3,1.2,0.4,1.5+Math.random(),1.0,0.45,0.1,0.9,-1,0.2);}}
+}
+
+// The aircraft and the camera as this drawn frame shows them (RENDER_POSE and the chase camera's eased place).
+function placeViewForFrame(dt){
+  updateRenderPose();
+  plane.root.position.copy(RENDER_POSE.pos);plane.root.quaternion.copy(RENDER_POSE.q);
+  updateCamera(dt);
+  sky.position.copy(camera.position);
+  camera.updateMatrixWorld();
+}
+
+// Moves the visuals to the simulation state (as interpolated for this frame: RENDER_POSE) and draws the scene. dt is
+// real time: here it only paces work (terrain uploads, the HUD, the frame budget, the menu orbit); what moves with
+// the world was stepped by simulation frames (stepWorldMotion).
 function renderFrame(dt){
   if(warmUpPending())runWarmUp(); // models registered since the last frame (sim.world.warmUp)
   updateRenderPose();
   const pose=RENDER_POSE;
   // aircraft visuals
   plane.root.position.copy(pose.pos);plane.root.quaternion.copy(pose.q);
-  const propSpd=st.crashed?0:(st.rpm*95);plane.prop.rotation.z+=propSpd*dt*(1);
   const blur=clamp((st.rpm-0.3)/0.4,0,1);plane.disc.material.opacity=blur*0.9;plane.blades.forEach(b=>b.visible=blur<0.85);
   const fd=st.flapPos/2*32*D2R;plane.sFL.rotation.x=fd+ctrl.roll*12*D2R*0;plane.sFR.rotation.x=fd;
   plane.sAL.rotation.x=ctrl.roll*14*D2R;plane.sAR.rotation.x=-ctrl.roll*14*D2R;
@@ -211,21 +251,14 @@ function renderFrame(dt){
   integrateArrivedChunks(CHUNK_ARRIVALS.frameBudgetMs);
   if(HM.dirty){HM.t+=dt;if(HM.t>0.25){HM.tex.needsUpdate=true;HM.dirty=false;HM.t=0;}}
   followWithWater(pose.pos);
-  applyEnv(dt);U.uTime.value+=dt;driftClouds(dt);
+  applyEnv(dt);
   for(const b of bobbers){const h=waveHeight(b.position.x,b.position.z,pose.time);b.position.y=h-0.1;b.rotation.x=Math.sin(pose.time*1.3+b.position.x)*0.08;b.rotation.z=Math.cos(pose.time*1.1+b.position.z)*0.08;}
-  driftSmokeWithWind();
-  for(const f of fires){if(f.strength>0.01&&Math.random()<f.strength*1.4){const r=()=>(Math.random()-0.5)*30;
-      emitFireSmoke(f.x+r(),f.y+6,f.z+r());
-      if(Math.random()<0.6)embers.emit(f.x+r()*0.6,f.y+2,f.z+r()*0.6,(Math.random()-0.5)*3,6+Math.random()*8,(Math.random()-0.5)*3,1.2,0.4,1.5+Math.random(),1.0,0.45,0.1,0.9,-1,0.2);}
-    f.glow.material.opacity=f.strength*(0.75+Math.random()*0.25);}
-  spray.update(dt);foam.update(dt);smoke.update(dt);embers.update(dt);
+  for(const f of fires)f.glow.material.opacity=f.strength*(0.75+Math.random()*0.25);
   // strobes and beacon
   {const tt=U.uTime.value;const fl=(tt%1.3)<0.06||((tt%1.3)>0.16&&(tt%1.3)<0.2);plane.strobes.forEach(s=>{s.m.visible=fl;s.sp.scale.setScalar(fl?1.0:0.01);});
    const bc=Math.max(0,Math.sin(tt*5.5))**8;plane.beacon.sp.scale.setScalar(0.12+bc*0.6);plane.beacon.m.material.color.copy(plane.beacon.base).multiplyScalar(0.15+bc);}
   updateBlobShadow();
-  updateCamera(dt);
-  sky.position.copy(camera.position);
-  camera.updateMatrixWorld();
+  placeViewForFrame(dt);
   placeSunLight(pose.pos);
   if(mode==='fly')updateHUD(dt);
   sfx.update();
