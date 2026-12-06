@@ -4,7 +4,7 @@
 //   node tests/harness/rescue-shots.mjs                    a phone in landscape (844 x 390), High graphics
 //   node tests/harness/rescue-shots.mjs --quality low      Fast graphics
 //   node tests/harness/rescue-shots.mjs --shore 6 --boat 2 the seeds of the shore camp and of the skiff
-//   node tests/harness/rescue-shots.mjs --only boat        one part only: shore (with the pier) or boat
+//   node tests/harness/rescue-shots.mjs --only boat        one part only: shore (with the pier), pier or boat
 //
 // Files are written to <out>/<shot>-<text size>.png (default out: tests/artifacts/rescue).
 import path from 'node:path';
@@ -176,7 +176,7 @@ async function pierShots(game, out, plan, beside) {
   await game.advance(5.2);
   await game.evaluate(releaseCamera);
   await shoot(game, out, 'pier-thanks-chase');
-  await closeUp(game, seaward, 4.2, 1.7, 0);
+  await closeUp(game, pier.berth, 4.4, 1.7, 1.2);
   await shoot(game, out, 'pier-thanks');
   await game.evaluate(releaseCamera);
 }
@@ -190,6 +190,9 @@ async function main() {
     if (only.includes('shore')) {
       const shore = await partyShots(game, out, Number(args.shore), 'shore');
       await pierShots(game, out, shore.plan, shore.beside);
+    } else if (only.includes('pier')) {
+      const plan = await game.evaluate(startRescue, Number(args.shore));
+      await pierShots(game, out, plan, waterNear(plan.target, 24));
     }
     if (only.includes('boat')) await partyShots(game, out, Number(args.boat), 'boat');
     game.assertNoErrors();

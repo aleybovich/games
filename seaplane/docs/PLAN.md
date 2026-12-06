@@ -411,6 +411,7 @@ Rules for a piece:
 | 23 | Pick up where you left off (1.8): free flight resumes in place (position, heading, speed, height, power, flaps, trim, fuel), work mode opens on its tab, missions restart from their beginning, camera and map panel kept; Settings: Reset settings… and Reset saved data… with a question first (ARCHITECTURE 4.22) | closing the game loses nothing | done, awaiting merge |
 | 24 | Ridge run ring feedback (1.8): a translucent green ✓ and a chime through a ring, a red ✗ and a low buzz for a ring missed or skipped; `sim.ui.flash` for any mission (ARCHITECTURE 4.8) | know at once whether the ring counted | done, awaiting merge |
 | 25 | Readability: a Text size setting (Small / Medium: +2 px on all UI text, map labels too; saved with the other settings, put back by Reset settings) and target text with a dark halo, on a plate where it floats over the scene (ARCHITECTURE 4.8) | text that reads on a phone, over sky and water | done, awaiting merge |
+| 26 | Search and rescue, the owner's three requests: a marker from the start (setting Rescue search: Marker / Area), modelled people in life jackets who wave, jump, come aboard and climb out, and a pier to berth at; the work mode's rescue job gets the same people (ARCHITECTURE 4.15) | a rescue with somewhere to fly, somebody to see and somewhere to bring them | built |
 | 11 | Final review: correctness, code quality, play-through on phone and desktop sizes | | |
 
 Row W replaces the former piece 9 (Career) and the earlier W1 to W18 phases, which were dropped for the

@@ -7,9 +7,9 @@ import { block, createPaint, paintMesh, tube } from './paint-view.js';
 export const SKIFF = Object.freeze({
   lengthM: 4.8,
   beamM: 1.7,
-  /** the keel is this far under the water (m), and the floor boards this far above the keel */
-  draftM: 0.22,
-  floorM: 0.2,
+  /** the keel is this far under the water (m), and the floor boards this far above the keel: clear of the swell */
+  draftM: 0.13,
+  floorM: 0.3,
 });
 
 const STATIONS = 9;
