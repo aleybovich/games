@@ -19,9 +19,12 @@ function stepChaseCamera(dt){
   const dist=camMode===2?34:15.5,height=camMode===2?9:4.2;
   const des=_pw.copy(pose.pos).addScaledVector(fh,-dist).add(_rw.set(0,height-fwd.y*dist*0.35,0));
   const wh=Math.max(waveHeight(des.x,des.z,pose.time),terrainHeight(des.x,des.z))+1.4;if(des.y<wh)des.y=wh;
-  if(!camInit){camPos.copy(des);camLook.copy(pose.pos);camInit=true;}
+  const aim=_rw.copy(pose.pos).addScaledVector(fwd,6).add(_ww.set(0,1.2,0)); // 6 m ahead of the aircraft, 1.2 m up
+  // placed for the first time: at its place and aim point at once, as it would settle (it may get no step before it is
+  // drawn: drawn frames do not move it)
+  if(!camInit){camPos.copy(des);camLook.copy(aim);camInit=true;}
   const k=1-Math.exp(-dt*(st.crashed?CHASE_CAM.crashedFollowRate:CHASE_CAM.followRate));camPos.lerp(des,k);
-  camLook.lerp(_rw.copy(pose.pos).addScaledVector(fwd,6).add(_ww.set(0,1.2,0)),1-Math.exp(-dt*CHASE_CAM.lookRate));
+  camLook.lerp(aim,1-Math.exp(-dt*CHASE_CAM.lookRate));
 }
 
 // The aircraft was put somewhere (a task start, sim.debug.reset): the chase camera jumps there instead of easing over.

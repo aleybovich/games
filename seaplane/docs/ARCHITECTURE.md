@@ -1975,7 +1975,8 @@ sim.turbo.holdSteps     [{ heldS: 0, rate: 2 }, { heldS: 1, rate: 4 }, { heldS: 
   over a second when Turbo let go. That was the "it goes forward, becomes smaller, and comes back". Now the camera
   after a drawn frame at N is exactly the camera after the same N frames flown at 1x, so the aircraft keeps its place
   and size on screen at every rate, on engaging, on every step up and on letting go (`tests/e2e/turbo-camera.test.js`).
-  A reset (a task start, `sim.debug.reset`) puts the camera behind the aircraft at once (`camInit = false`).
+  A reset (a task start, `sim.debug.reset`) puts the camera behind the aircraft at once (`camInit = false`): at its
+  place and aiming at its aim point (6 m ahead, 1.2 m up) as it would settle, since drawn frames do not ease it.
 - **CPU budget.** After each simulation frame the loop asks `turboWantsAnother(framesRun, rate, elapsedMs, dt)`: never
   more than the rate, and another frame only if it is expected to finish within 40 % of the real frame time
   (`budgetShare`, at least 4 ms). Each frame's cost grows with dt, so a slow phone gets fewer frames per drawn frame
