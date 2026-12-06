@@ -8,10 +8,10 @@
 import { RESCUE } from '../config.js';
 import {
   DOING, PACE, act, again, createFrame, createMember, gone, hold, journeyDone, path, placeMember, pursue, rideFrame, run, setFrame,
-  setJourney, stepMember, toLocal, toWorld,
+  setJourney, skip, stepMember, toLocal, toWorld,
 } from './journey-model.js';
 import { skiffSeat, skiffStand } from './party-model.js';
-import { deckWalk, landingPlan, pierLocal, standOnPier, stepOntoDeck } from './pier-model.js';
+import { DECK, deckWalk, landingPlan, pierLocal, standOnPier, stepOntoDeck } from './pier-model.js';
 import { MOVES } from './pose-model.js';
 import { SKIFF_MODE, alongFloat, createSkiff, stepSkiff } from './skiff-model.js';
 
@@ -407,10 +407,15 @@ export function landingNow(party, pier) {
   return landingPlan(pier, CRAFT, party.landing, party.cfg);
 }
 
-/** Can somebody get out onto the float now? Alongside, the aircraft slow, the float on their side within a step. */
+/**
+ * Can somebody get out onto the float now? Alongside, the aircraft slow, a float within a step of the deck. While
+ * nobody is on a float they get out on the side that lies against the deck now (alongside, across the pier's end,
+ * against the platform: whichever float the aircraft has come to rest with against it).
+ */
 function canGetOut(party) {
   if (!party.alongside || party.craftSpeed >= party.cfg.STEP_PLANE_MAX_MS) return false;
   const landing = landingNow(party, party.pier);
+  if (landing.ok && party.floatUser === NOBODY) party.side = landing.side;
   return landing.ok && landing.side === party.side;
 }
 
@@ -431,6 +436,22 @@ function mustMoveAlong(party, member) {
   return !stepFrom(party, member).ok;
 }
 
+/**
+ * On the float with the deck out of reach from anywhere along it, for a while now (the aircraft has drifted off):
+ * they climb back in rather than wait out there, and the pilot is asked to bring it alongside again.
+ */
+function strandedOnFloat(party, member) {
+  if (member.stageS < party.cfg.ASHORE_GIVE_UP_S || stepFrom(party, member).ok) return false;
+  const landing = landingNow(party, party.pier);
+  return !(landing.ok && landing.side === party.side);
+}
+
+/** Where they wait in the cabin to get out, on the side they will get out by. */
+function inCabin(party, member) {
+  const cfg = party.cfg;
+  rideFrame(member, party.craft, party.side * cfg.CABIN_X_M, cfg.DOOR_Z_M, facingInboard(party.side), cfg.CABIN_FLOOR_UP_M);
+}
+
 /** On the deck: a wave at the aircraft that brought them, then standing about, a wave again now and then. */
 function standingAshore(member) {
   const sinceS = member.stageS + member.index * 2;
@@ -444,6 +465,15 @@ function walkerAhead(party, member) {
   return Math.hypot(before.x - member.x, before.z - member.z);
 }
 
+/**
+ * Where person `index` of `count` goes to stand, having stepped onto the deck at `from` (the dock's own axes): the
+ * first out walks furthest, so nobody has to pass somebody already standing. Up the pier that is the place nearest
+ * the shed; coming off the platform, the one furthest down the pier.
+ */
+function placeAshore(index, count, from) {
+  return standOnPier(from.z > DECK.pier.z1 ? count - 1 - index : index, count);
+}
+
 function goAshore(party, member) {
   const cfg = party.cfg;
   const count = party.members.length;
@@ -451,7 +481,9 @@ function goAshore(party, member) {
   return [
     hold({ until: m => m.stageS >= m.index * cfg.ASHORE_STAGGER_S && canGetOut(party) && takeFloat(party, m) }),
     run(m => {
+      inCabin(party, m);
       m.visible = true;
+      m.stranded = false;
     }),
     act({
       move: MOVES.climbIn,
@@ -464,8 +496,32 @@ function goAshore(party, member) {
       },
     }),
     path({ frame: party.craft, narrow: true, speedMs: PACE.narrowMs, points: (m, env, corners) => corners.push(party.side * cfg.FLOAT_X_M, party.landing.floatZ) }),
-    hold({ until: m => canStepAshore(party, m) || (canGetOut(party) && mustMoveAlong(party, m)) }),
-    again(m => mustMoveAlong(party, m), 2),
+    hold({
+      until(m) {
+        m.stranded = strandedOnFloat(party, m);
+        return m.stranded || canStepAshore(party, m) || (canGetOut(party) && mustMoveAlong(party, m));
+      },
+    }),
+    again(m => !m.stranded && mustMoveAlong(party, m), 2),
+    // out of reach: back along the float, up into the cabin and off the float, then wait to get out again
+    skip(m => !m.stranded, 4),
+    path({ frame: party.craft, narrow: true, speedMs: PACE.narrowMs, points: (m, env, corners) => corners.push(party.side * cfg.FLOAT_X_M, cfg.DOOR_Z_M) }),
+    act({
+      move: MOVES.climbIn,
+      frame: party.craft,
+      to(m, env, out) {
+        out.x = party.side * cfg.CABIN_X_M;
+        out.z = cfg.DOOR_Z_M;
+        out.up = cfg.CABIN_FLOOR_UP_M;
+        out.yaw = facingInboard(party.side);
+      },
+    }),
+    run(m => {
+      m.visible = false;
+      m.stranded = false;
+      leaveFloat(party, m);
+    }),
+    again(() => true, 10),
     act({
       move: MOVES.stepAcross,
       frame: party.dock,
@@ -477,7 +533,7 @@ function goAshore(party, member) {
       },
     }),
     run(m => leaveFloat(party, m)),
-    path({ frame: party.dock, ahead: m => walkerAhead(party, m), points: (m, env, corners) => deckWalk(pierLocal(party.pier, m.x, m.z, spot), standOnPier(m.index, count), corners) }),
+    path({ frame: party.dock, ahead: m => walkerAhead(party, m), points: (m, env, corners) => deckWalk(pierLocal(party.pier, m.x, m.z, spot), placeAshore(m.index, count, spot), corners) }),
     run(m => {
       m.arrived = true;
     }),
@@ -500,7 +556,7 @@ export function startAshore(party, pier) {
   for (const member of party.members) {
     member.visible = false;
     member.speed = 0;
-    rideFrame(member, party.craft, party.side * cfg.CABIN_X_M, cfg.DOOR_Z_M, facingInboard(party.side), cfg.CABIN_FLOOR_UP_M);
+    inCabin(party, member);
     setJourney(member, goAshore(party, member));
   }
 }

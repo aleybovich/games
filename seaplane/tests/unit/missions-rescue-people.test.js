@@ -384,6 +384,63 @@ test('an aircraft that slides along the pier while they get out does not carry a
   assert.equal(isAshore(party), true);
 });
 
+test('end-on or at the platform, they get out by whichever float lies against the deck, and all get ashore', () => {
+  // land() is called as the aircraft comes in (its floats not yet where they will rest), then it lies:
+  const rests = [
+    [0, RESCUE.PIER_BERTH_Z_M - 9, 0, 0, DECK.pier.z0 - 2.4, Math.PI / 2], // across the pier's end
+    [0, RESCUE.PIER_BERTH_Z_M - 9, 0, 0.6, DECK.pier.z0 - 4.1, 0], // nose in to it
+    [6, 13.4, 0, DECK.platform.x1 + 1.9, 13.4, 0], // along the platform's side, the right float against it
+  ];
+  for (const [x0, z0, off0, x, z, off] of rests) {
+    const env = world(deepSea, berthedAt(x0, z0, off0));
+    const party = partyAboard(env);
+    Object.assign(env.plane, berthedAt(x, z, off));
+    const motion = watchMotion();
+    live(party, env, 150, () => isAshore(party), (member, before) => {
+      motion.each(member, before);
+      if (member.visible && member.frame === party.craft) {
+        assert.ok(party.side * toLocal(party.craft, member.x, member.z, { x: 0, z: 0 }).x > 0.1, 'out by the float against the deck');
+      }
+    });
+    assert.equal(isAshore(party), true, `all ashore from ${x}, ${z}`);
+    assert.equal(party.side, landingNow(party, pier).side);
+  }
+});
+
+test('if the aircraft drifts off with somebody on the float, they climb back in, the engine is released, and they get out again once it is back', () => {
+  const env = world(deepSea, berthedAt(RESCUE.PIER_BERTH_X_M, RESCUE.PIER_BERTH_Z_M));
+  const party = partyAboard(env);
+  let onFloat = null;
+  live(party, env, 20, () => party.members.some(m => m.visible && m.frame === party.craft && (onFloat = m)));
+  assert.ok(onFloat, 'somebody is out on the float');
+  assert.equal(wantsEngineStopped(party), true);
+  // the aircraft drifts four metres off the pier, slowly, and stops there
+  const off = pierPoint(pier, -1, 0, { x: 0, z: 0 });
+  const way = { x: off.x - pier.x, z: off.z - pier.z };
+  const motion = watchMotion(0.5);
+  let backIn = false, drifted = 0;
+  live(party, env, 40, () => backIn && !wantsEngineStopped(party), (member, before) => {
+    if (member.index === 0) {
+      const d = Math.min(4 - drifted, 0.5 * DT);
+      drifted += d;
+      env.plane.x += way.x * d;
+      env.plane.z += way.z * d;
+      env.plane.speed = d > 0 ? 0.5 : 0;
+    }
+    motion.each(member, before);
+    if (member === onFloat && !member.visible) backIn = true;
+  });
+  assert.equal(backIn, true, 'back in the cabin, not left standing on the float');
+  assert.ok(party.members.every(m => !m.visible || m.frame === party.dock), 'nobody out on the float');
+  assert.equal(wantsEngineStopped(party), false, 'the pilot can taxi in again');
+  const landing = landingNow(party, pier);
+  assert.ok(!landing.ok && landing.gapM > 3, 'the gap is there for the objective to tell: ' + landing.gapM.toFixed(1) + ' m');
+  // brought alongside again (nobody is out while it is moved): out they come, and all get ashore
+  Object.assign(env.plane, berthedAt(RESCUE.PIER_BERTH_X_M, RESCUE.PIER_BERTH_Z_M + 3));
+  live(party, env, 150, () => isAshore(party), watchMotion().each);
+  assert.equal(isAshore(party), true);
+});
+
 /* ---------- walking ---------- */
 
 test('walking, the planted foot stays where it was put, and the walk ends standing', () => {

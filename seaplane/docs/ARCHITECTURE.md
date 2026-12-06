@@ -1338,16 +1338,23 @@ against it (they step out and walk up the pier).
   the first finds nothing; in open water 400 m north of home on a coast without shores), built at the start and
   marked "Pier" on the nav map. Its deck is known to the model (`DECK`: the pier, the platform, the shed; checked
   against `js/core/dock-model.js` in the unit tests). The berth, the navigation target once the party is aboard,
-  is alongside it (3.3 m off its middle line, on the half away from the shore). At rest within 32 m of the berth
+  is alongside it (3.3 m off its middle line, on the half away from the shore), at a heading of its own
+  (`berth.headingDeg`: along the pier, the nose toward the shore, the left float against it). At rest within 32 m of the berth
   the party waits in the cabin until the aircraft is *alongside*: a float within a step (1.2 m from its middle
   line to the deck's edge) of the pier or the platform, anywhere along either (`landingPlan` searches both floats
-  from end to end and says how far off the nearest is, which the objective tells the pilot: "Closer: lay a
-  float against the pier, 4 m to go"). Then the engine is stopped and they get out where the aircraft lies: down
+  from end to end and says how far off the nearest is, which the objective tells the pilot: "Come alongside: lay a
+  float against the pier, 4 m to go"): alongside either side of the pier, across or nose-in to its end, against the
+  platform. Then the engine is stopped and they get out where the aircraft lies, by whichever float lies against
+  the deck (chosen afresh while nobody is out on a float): down
   out of the door onto the float (the door climb backward), along the float to where the deck is nearest, a long
   step up onto the deck (`stepOntoDeck`), and along the deck (`deckWalk`: onto the middle of the pier, through the
   aisle between the crates and the drum, round the shed from the platform) each to a place of their own in front
   of the shed's door, where they turn to the aircraft, wave and stand. One at a time out of the door and across,
-  1.5 m apart on the deck. The mission completes 3 s after the last has arrived.
+  1.5 m apart on the deck; the first out walks furthest (off the platform that is furthest down the pier), so
+  nobody passes somebody standing. Should the aircraft drift off with somebody on the float, the deck out of a
+  step from anywhere along it for 4 s (`ASHORE_GIVE_UP_S`), they go back along the float and up into the cabin;
+  with nobody on the float and the aircraft at rest, the engine is given back and the objective asks the pilot to
+  come alongside again. Nobody is left out on a float. The mission completes 3 s after the last has arrived.
 - **Steps** (`objective-model.js`, pure words; `rescue-task.js` wires them): search (the tip, fly out, pick up),
   boarding, deliver, ashore. Stopping within 50 m of the people starts the boarding whether or not they were "in
   sight"; boarding falls back to the search should the aircraft drift out of their reach. The search is called
@@ -1355,15 +1362,17 @@ against it (they step out and walk up the pier).
   the pier.
 - **Score** out of 100: 50 for the time to the berth (full up to 8 min, none from 18 min) and 50 for the landings
   (the mean of the one beside the party and the one at the pier).
-- `mission:planned` carries `{ id, target, area, landmark, pier: { x, z, facing, berth }, marker: { exact, centre,
+- `mission:planned` carries `{ id, target, area, landmark, pier: { x, z, facing, berth: { x, z, headingDeg } }, marker: { exact, centre,
   radiusM }, tip }`.
 - Tests: `tests/unit/missions-rescue.test.js` (the tip, the area, the party's place),
   `missions-rescue-party.test.js` (the marker, looks, where they wait, the pier's deck, berth, landing plan and
   walk, the words), `missions-rescue-pose.test.js` (proportions, the leg solver, every pose and move) and
   `missions-rescue-people.test.js` (the journeys: nobody faster than a person walks, swims or steps, no jump
   between two steps, the planted foot does not slide, boarding by the near float and the door, the skiff rowed
-  alongside, getting out at the door where the aircraft lies, the walk ending standing);
-  `tests/e2e/missions-rescue.test.js` flies it from the marker to the pier and follows the people.
+  alongside, getting out at the door where the aircraft lies, end-on and at the platform too, back into the cabin
+  when it drifts off, the walk ending standing); `tests/e2e/missions-rescue.test.js` flies it from the marker to
+  the pier, coming alongside on the advertised berth line, and follows the people, at seed 6 (gentle and firm)
+  and four more seeds (`RSEEDS` overrides them).
   For looking at: `node tests/harness/rescue-seq.mjs` takes frame sequences on a phone (844x390) of the shore
   pickup, the skiff pickup and the pier (alongside, and across its end) as contact sheets in
   `tests/artifacts/rescue-seq/`; `node tests/harness/figure-lab.mjs` renders the figures and every pose and move

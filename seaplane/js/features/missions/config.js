@@ -315,6 +315,8 @@ export const RESCUE = Object.freeze({
   BERTH_PLANE_MAX_MS: 2,
   /** come to rest out of reach (slower than this, m/s), the engine is started again for the pilot to bring it in */
   DRIFT_SETTLED_MS: 0.35,
+  /** on the float with the deck out of reach from all along it for this long (s), they climb back into the cabin */
+  ASHORE_GIVE_UP_S: 4,
   /** each next person climbs out this much after the one before (s) */
   ASHORE_STAGGER_S: 1.3,
   /** without a shore near home the pier stands this far north of it (m) */
