@@ -1,0 +1,33 @@
+/* A cinematic over the paused flight (js/core/cinematic.js, sim.cinematic): the HUD fades away, letterbox bars slide in
+   (--cine-bars: 0 out .. 1 in, set every frame), a small REPLAY label, the verdict line in the bottom bar, and the
+   scene's own marks (the drop replay's line across a miss). The whole overlay takes taps and clicks: one skips it. */
+.cine{position:fixed;inset:0;z-index:4;--cine-bars:0;--cine-bar-h:clamp(42px,14vh,120px);
+  pointer-events:auto;touch-action:none;cursor:pointer;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.cine.closing{opacity:0;cursor:default}
+.cine-bar{position:absolute;left:0;right:0;height:var(--cine-bar-h);background:#05080a;display:flex;align-items:center;
+  padding:0 max(18px,env(safe-area-inset-right,0px)) 0 max(18px,env(safe-area-inset-left,0px));box-sizing:border-box}
+.cine-top{top:0;transform:translateY(calc((var(--cine-bars) - 1) * 100%));justify-content:space-between;
+  padding-top:env(safe-area-inset-top,0px)}
+.cine-bottom{bottom:0;transform:translateY(calc((1 - var(--cine-bars)) * 100%));justify-content:center;
+  padding-bottom:env(safe-area-inset-bottom,0px)}
+.cine-label{display:flex;align-items:center;gap:8px;font:700 calc(15px + var(--tx))/1 var(--f-num);letter-spacing:.24em;color:var(--ink)}
+.cine-label i{width:9px;height:9px;border-radius:50%;background:var(--warn);box-shadow:0 0 8px rgba(255,75,75,.7);animation:cine-rec 1s steps(2,start) infinite}
+@keyframes cine-rec{to{visibility:hidden}}
+.cine-skip{font:600 calc(12px + var(--tx))/1 var(--f-num);letter-spacing:.14em;text-transform:uppercase;color:var(--ink-dim)}
+.cine-cap{display:flex;align-items:center;gap:.45em;font:700 calc(clamp(22px,7.2vh,46px) + var(--tx))/1 var(--f-num);letter-spacing:.03em;
+  color:var(--ink);white-space:nowrap;text-shadow:0 2px 10px rgba(0,0,0,.6)}
+.cine-cap.on{animation:cine-cap-pop .45s cubic-bezier(.2,.9,.3,1.25) both}
+.cine-mark{display:grid;place-items:center;width:1.25em;height:1.25em;border-radius:50%;border:3px solid currentColor;font-size:.8em}
+.cine-cap.ok .cine-mark{color:var(--good);box-shadow:0 0 16px rgba(99,224,138,.45)}
+.cine-cap.miss .cine-mark{color:var(--warn);box-shadow:0 0 16px rgba(255,75,75,.4)}
+@keyframes cine-cap-pop{0%{opacity:0;transform:scale(.6)}100%{opacity:1;transform:scale(1)}}
+.cine-layer{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.cine-gap{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.cine-gap line{stroke:#fff;stroke-width:2.5;stroke-dasharray:9 7;filter:drop-shadow(0 0 2px rgba(0,0,0,.8))}
+.cine-gap circle{fill:#fff;stroke:rgba(0,0,0,.6);stroke-width:1.5}
+.cine-gap-l{position:absolute;left:0;top:0;font:700 calc(20px + var(--tx))/1 var(--f-num);letter-spacing:.04em;color:#fff;
+  background:rgba(8,14,18,.72);border:1px solid rgba(255,255,255,.35);border-radius:5px;padding:4px 9px;white-space:nowrap}
+/* the HUD is out of the way while a cinematic plays, and takes no touch */
+.cine-on .hud{opacity:0;transition:opacity .3s}
+.cine-on .hud *{pointer-events:none!important}
+@media (prefers-reduced-motion:reduce){.cine-cap.on{animation:none}.cine-label i{animation:none}}

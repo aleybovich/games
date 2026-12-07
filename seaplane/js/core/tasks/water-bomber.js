@@ -49,8 +49,9 @@ registerTask({id:'fire',title:'Water bomber',tag:'Hard',brief:'Scoop water from 
     if(aim.verdict.out)return 'Release now!';
     return 'Fly low over the fire and release about '+Math.round(aim.throwM/10)*10+' m before it: the water carries that far.';},
   release(ctx){
-    const release=this.releaseNow(ctx);
-    this.drop={release,impact:dropImpact(release,this.groundAt,WATER_DROP_CFG),t0:ctx.time};
+    const release=this.releaseNow(ctx),p=ctx.plane;
+    // plane: the aircraft as it released, for the drop replay's ghost of the pass (drop-replay-view.js)
+    this.drop={release,impact:dropImpact(release,this.groundAt,WATER_DROP_CFG),t0:ctx.time,plane:{pos:p.pos.toArray(),vel:p.vel.toArray(),q:p.q.toArray()}};
     this.phase='scoop';this.tank=0;this.drops++;this.aim=null;
     ctx.action(null);},
   // The load in the air. Returns true when it landed and put the fire out (the task is over).
@@ -80,14 +81,21 @@ registerTask({id:'fire',title:'Water bomber',tag:'Hard',brief:'Scoop water from 
       const o=this.inPatch(impact,1),x=impact.x+o.x,z=impact.z+o.z;
       spray.emit(x,this.groundAt(x,z)+0.5,z,(Math.random()-0.5)*5,2+Math.random()*7,(Math.random()-0.5)*5,3,11,1.6+Math.random()*1.4,0.93,0.96,1,0.6,9.8,0.5);}
     return {x:impact.x,y:impact.y,z:impact.z};},
-  // The load reaches the ground: splash, verdict, feedback. Returns true when the fire is out.
-  land(ctx,d){const f=this.fire;
-    const verdict=judgeDrop(d.impact,f,f.strength,WATER_DROP_CFG);
+  // The load reaches the ground: splash, verdict, feedback. Returns true when the fire is out (the task is over).
+  // With Drop replay On the flight pauses first for the replay of this drop (drop-replay-view.js); its feedback
+  // (the toast, or the result screen when the fire is out) comes when the replay ends.
+  land(ctx,d){const f=this.fire,before=f.strength;
+    const verdict=judgeDrop(d.impact,f,before,WATER_DROP_CFG);
     this.lastDrop={release:d.release,impact:d.impact,verdict,splash:this.drawSplash(d.impact)};
     f.strength=verdict.strength;
     SIM.ui.flash(verdict.hit?'ok':'miss');
-    if(!verdict.out){ctx.toast(verdict.text);return false;}
+    const feedback=()=>this.dropFeedback(ctx,verdict);
+    const onEnd=()=>{if(activeTask===this)feedback();}; // a new task started meanwhile: nothing to say
+    if(startDropReplay({release:d.release,impact:d.impact,verdict,fire:f,strengthBefore:before,plane:d.plane,onEnd}))return false;
+    feedback();
+    return verdict.out;},
+  dropFeedback(ctx,verdict){
+    if(!verdict.out){ctx.toast(verdict.text);return;}
     ctx.complete(this.drops===1?'Direct hit. The spot fire is out.':'The spot fire is out.',
-      [['Miss distance',Math.round(verdict.miss.distM)+' m'],['Drops',String(this.drops)],['Time',fmtTime(ctx.time-(this.t0||0))]]);
-    return true;},
+      [['Miss distance',Math.round(verdict.miss.distM)+' m'],['Drops',String(this.drops)],['Time',fmtTime(ctx.time-(this.t0||0))]]);},
   end(ctx){this.drop=null;ctx.action(null);}});
