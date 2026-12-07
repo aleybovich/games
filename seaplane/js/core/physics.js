@@ -272,6 +272,7 @@ for(let x=-7.2;x<=7.21;x+=1.2){
 DOCK_STRIKE_PTS.push({p:toBody(0,2.15,5.4),reason:'Tail struck the dock'});
 const DOCK_SEARCH={
   maxHeightM:14, // a centre higher than this above the water is clear of every dock (sheds, flagpoles)
+  clearM:4,      // and of anything taller that is solid (a lighthouse, a sea stack) this far above its top
   radiusM:12,    // docks whose solids come within this of the centre
   strikeDepthM:0.01, // a wing point this far inside a solid (the shortest way out) is a strike
 };
@@ -280,7 +281,7 @@ const _dockWay={nx:0,nz:0},_dockForce={x:0,z:0,closingMs:0};
 const dockHitWay={nx:0,nz:0}; // the way out of the dock at the last strike (dockContact)
 // Pushes the aircraft out of the docks near it (adds to F and T). Returns the crash reason when it hit one, or null.
 function dockContact(q){
-  if(st.pos.y>DOCK_SEARCH.maxHeightM)return null;
+  if(st.pos.y>DOCK_SEARCH.maxHeightM&&st.pos.y>dockTallestM+DOCK_SEARCH.clearM)return null;
   const n=collectDockSolids(st.pos.x,st.pos.z,DOCK_SEARCH.radiusM,DOCK_NEAR);
   if(!n)return null;
   for(let i=0;i<DOCK_PROBES.length;i++){

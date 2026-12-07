@@ -84,6 +84,38 @@ function createCabinSiteSearch(heightAt) {
     clearingBackM: 5, // the cleared strip starts this far behind the cabin centre
     clearingHalfWidthM: 5, // half width of the strip from cabin to berth
     cabinClearRadiusM: 7,
+
+    /* what stands at the site (its kind): a chunk's wish by its hash; a wish the ground cannot take is a cabin */
+    kindSalt: 0x3c6f, // changes which sites wish to be what
+    villageShare: 0.24, // of the sites: a fishing village with a harbour
+    boatShare: 0.1, // a fishing boat at anchor off the shore, no building on land
+    lighthouseShare: 0.1, // a lighthouse station: the keeper's house and the tower
+    loggingShare: 0.12, // a logging camp
+    researchShare: 0.08, // a research hut with its mast and instruments
+
+    /* lots: level, dry ground beside and behind the cabin for a settlement's other buildings */
+    lotSpacingM: 13, // between lots, along the shore and inland
+    lotColumns: 4, // to either side of the cabin
+    lotRows: 3, // the cabin's own row and two behind it
+    lotHalfM: 4, // half the side of the square of ground a lot needs
+    maxLotReliefM: 5, // a building stands on a footing that takes up the slope
+    maxLotGroundM: 24, // highest ground under a lot, above the sea
+    lotClearRadiusM: 8, // trees and boulders keep this far from a lot's centre
+    villageLotsMin: 4, // fewer lots than this: no village
+    villageLotsMax: 9,
+    loggingLotsMin: 1,
+    loggingLotsMax: 4,
+    lighthouseLotsMin: 1,
+    lighthouseLotsMax: 2,
+    researchLotsMin: 1,
+    researchLotsMax: 2,
+
+    /* the anchored fishing boat: it lies across the dock line, where the dock head would be but farther out */
+    boatLengthM: 22,
+    boatBeamM: 6,
+    boatOffshoreM: 22, // from the dock end a cabin would have to the middle of the hull
+    boatDepthM: 3, // the sea bed under the hull is at least this far down
+    boatDeckM: 1.3, // its working deck above the sea
   });
 
   const RAD_TO_DEG = 180 / Math.PI;
@@ -94,8 +126,8 @@ function createCabinSiteSearch(heightAt) {
 
   /* ---------- which chunks are searched ---------- */
 
-  function chunkHash(cx, cz) {
-    let h = Math.imul(cx, 0x9e3779b1) ^ Math.imul(cz, 0x85ebca77) ^ RULE.gateSalt;
+  function chunkHash(cx, cz, salt) {
+    let h = Math.imul(cx, 0x9e3779b1) ^ Math.imul(cz, 0x85ebca77) ^ (salt === undefined ? RULE.gateSalt : salt);
     h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
     h = Math.imul(h ^ (h >>> 12), 0x297a2d39);
     return (h ^ (h >>> 15)) >>> 0;
@@ -437,7 +469,148 @@ function createCabinSiteSearch(heightAt) {
       runwayM: runway.lengthM,
       runwayHeadingDeg: headingDeg(runway.dir.dx, runway.dir.dz),
       shelter: shelterAt(berth),
+      kind: 'cabin',
+      lots: [],
     };
+  }
+
+  /* ---------- what stands at the site: a cabin, a village, a lighthouse station, a camp, a hut, a boat ---------- */
+
+  /** What the chunk would like its site to be, by its hash: 'cabin', 'village', 'boat', 'lighthouse', 'logging' or 'research'. */
+  function kindWish(cx, cz) {
+    const roll = chunkHash(cx, cz, RULE.kindSalt) / 4294967296;
+    const shares = [
+      ['village', RULE.villageShare],
+      ['boat', RULE.boatShare],
+      ['lighthouse', RULE.lighthouseShare],
+      ['logging', RULE.loggingShare],
+      ['research', RULE.researchShare],
+    ];
+    let upTo = 0;
+    for (const [kind, share] of shares) {
+      upTo += share;
+      if (roll < upTo) return kind;
+    }
+    return 'cabin';
+  }
+
+  /** The lot centred on x,z when its ground is dry and level enough: { x, z, y (its highest ground), row, column }, or null. */
+  function lotAt(x, z, row, column) {
+    const half = RULE.lotHalfM;
+    let low = Infinity;
+    let high = -Infinity;
+    for (let j = -1; j <= 1; j++) {
+      for (let i = -1; i <= 1; i++) {
+        const h = heightAt(x + i * half, z + j * half);
+        if (h < low) low = h;
+        if (h > high) high = h;
+      }
+    }
+    if (low < RULE.highWaterM || high > RULE.maxLotGroundM || high - low > RULE.maxLotReliefM) return null;
+    return { x, z, y: high, row, column };
+  }
+
+  /** The lots beside and behind a site's cabin, nearest the cabin first. Column 0 of row 0 is the cabin itself. */
+  function lotsAround(site, cx, cz, sizeM) {
+    const dirX = Math.cos(site.waterAngle);
+    const dirZ = Math.sin(site.waterAngle);
+    const lots = [];
+    for (let row = 0; row < RULE.lotRows; row++) {
+      for (let column = -RULE.lotColumns; column <= RULE.lotColumns; column++) {
+        if (row === 0 && column === 0) continue;
+        const across = column * RULE.lotSpacingM;
+        const back = row * RULE.lotSpacingM;
+        const x = site.x - dirZ * across - dirX * back;
+        const z = site.z + dirX * across - dirZ * back;
+        if (!insideChunk(x, z, cx, cz, sizeM)) continue;
+        const lot = lotAt(x, z, row, column);
+        if (lot) lots.push(lot);
+      }
+    }
+    const nearness = lot => Math.abs(lot.column) + lot.row * 1.2;
+    return lots.sort((a, b) => nearness(a) - nearness(b));
+  }
+
+  /** The site as a settlement of `kind` on up to `most` of its lots, when it has `least` of them; else null. */
+  function settledSite(site, kind, lots, least, most) {
+    if (lots.length < least) return null;
+    return Object.assign({}, site, { kind, lots: lots.slice(0, most) });
+  }
+
+  /** True when the sea bed is deep enough under the whole hull of a boat lying across dir with its middle at x,z. */
+  function hullFloats(x, z, dir) {
+    const halfLength = RULE.boatLengthM / 2;
+    const halfBeam = RULE.boatBeamM / 2;
+    for (let along = -1; along <= 1; along += 0.5) {
+      for (let across = -1; across <= 1; across++) {
+        const px = x - dir.dz * along * halfLength + dir.dx * across * halfBeam;
+        const pz = z + dir.dx * along * halfLength + dir.dz * across * halfBeam;
+        if (heightAt(px, pz) > -RULE.boatDepthM) return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * The site as a fishing boat at anchor off the shore instead of a cabin and its dock, or null when the water does
+   * not allow it. The record keeps its meaning: x,z the middle of the hull, the "dock end" on the hull's seaward
+   * half (the berth 6 m beyond it lies alongside), the lane, the runway and the shelter measured from the new berth.
+   */
+  function boatSite(site, cx, cz, sizeM) {
+    const dir = { dx: Math.cos(site.waterAngle), dz: Math.sin(site.waterAngle) };
+    const hull = { x: site.dockX + dir.dx * RULE.boatOffshoreM, z: site.dockZ + dir.dz * RULE.boatOffshoreM };
+    if (!insideChunk(hull.x, hull.z, cx, cz, sizeM) || !hullFloats(hull.x, hull.z, dir)) return null;
+    // the hull's seaward side is where a dock head's berth face would be: 1.5 m past the "dock end"
+    const sideOffset = RULE.boatBeamM / 2 - 1.5;
+    const dockEnd = { x: hull.x + dir.dx * sideOffset, z: hull.z + dir.dz * sideOffset };
+    const berth = { x: dockEnd.x + dir.dx * RULE.berthOffsetM, z: dockEnd.z + dir.dz * RULE.berthOffsetM };
+    if (!berthIsClear(berth)) return null;
+    const lane = approachLane(berth, dir);
+    if (!lane) return null;
+    const approach = {
+      x: berth.x + lane.dir.dx * RULE.approachDistanceM,
+      z: berth.z + lane.dir.dz * RULE.approachDistanceM,
+    };
+    const runway = longestRunway(approach.x, approach.z);
+    if (runway.lengthM < RULE.minRunwayM) return null;
+    const inbound = { dx: -lane.dir.dx, dz: -lane.dir.dz };
+    const moored = berthDirection(dir, inbound);
+    return Object.assign({}, site, {
+      kind: 'boat',
+      x: hull.x,
+      y: 0,
+      z: hull.z,
+      floorY: RULE.boatDeckM,
+      padReliefM: 0,
+      dockX: dockEnd.x,
+      dockZ: dockEnd.z,
+      dockLengthM: 0,
+      deckY: RULE.boatDeckM,
+      berthX: berth.x,
+      berthZ: berth.z,
+      berthHeadingDeg: headingDeg(moored.dx, moored.dz),
+      approachX: approach.x,
+      approachZ: approach.z,
+      approachHeadingDeg: headingDeg(inbound.dx, inbound.dz),
+      openWaterM: lane.lengthM,
+      runwayM: runway.lengthM,
+      runwayHeadingDeg: headingDeg(runway.dir.dx, runway.dir.dz),
+      shelter: shelterAt(berth),
+    });
+  }
+
+  /** The chunk's site as what the chunk wishes it to be, where the ground and the water allow; else as it is, a cabin. */
+  function siteOfKind(site, cx, cz, sizeM) {
+    const wish = kindWish(cx, cz);
+    if (wish === 'cabin') return site;
+    if (wish === 'boat') return boatSite(site, cx, cz, sizeM) || site;
+    const lots = lotsAround(site, cx, cz, sizeM);
+    let settled = null;
+    if (wish === 'village') settled = settledSite(site, wish, lots, RULE.villageLotsMin, RULE.villageLotsMax);
+    if (wish === 'logging') settled = settledSite(site, wish, lots, RULE.loggingLotsMin, RULE.loggingLotsMax);
+    if (wish === 'lighthouse') settled = settledSite(site, wish, lots, RULE.lighthouseLotsMin, RULE.lighthouseLotsMax);
+    if (wish === 'research') settled = settledSite(site, wish, lots, RULE.researchLotsMin, RULE.researchLotsMax);
+    return settled || site;
   }
 
   /** The best cabin site along the shoreline of a chunk, whether or not the chunk is one that gets a cabin. */
@@ -460,7 +633,8 @@ function createCabinSiteSearch(heightAt) {
   function findSite(cx, cz, sizeM) {
     const key = cx + ',' + cz + ',' + sizeM;
     if (siteCache.has(key)) return siteCache.get(key);
-    const site = chunkMayHaveCabin(cx, cz) ? bestSiteInChunk(cx, cz, sizeM) : null;
+    const best = chunkMayHaveCabin(cx, cz) ? bestSiteInChunk(cx, cz, sizeM) : null;
+    const site = best ? siteOfKind(best, cx, cz, sizeM) : null;
     if (siteCache.size >= SITE_CACHE_MAX) siteCache.clear();
     siteCache.set(key, site);
     return site;
@@ -478,6 +652,10 @@ function createCabinSiteSearch(heightAt) {
 
   /** False when something of the given radius at world x,z would stand in the cabin, on the dock or in the berth. */
   function keepsClearOfSite(site, x, z, radiusM) {
+    for (const lot of site.lots || []) {
+      if (Math.hypot(x - lot.x, z - lot.z) < RULE.lotClearRadiusM + radiusM) return false;
+    }
+    if (site.kind === 'boat') return true; // nothing stands on land
     const dirX = Math.cos(site.waterAngle);
     const dirZ = Math.sin(site.waterAngle);
     const backX = site.x - dirX * RULE.clearingBackM;
@@ -488,5 +666,5 @@ function createCabinSiteSearch(heightAt) {
     return true;
   }
 
-  return { rule: RULE, findSite, bestSiteInChunk, chunkMayHaveCabin, keepsClearOfSite };
+  return { rule: RULE, findSite, bestSiteInChunk, chunkMayHaveCabin, keepsClearOfSite, kindWish };
 }

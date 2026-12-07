@@ -149,12 +149,30 @@ export function tourLength(origin, sights) {
 }
 
 /**
- * The tour for one flight: up to cfg.SIGHT_COUNT named sights, one of each kind where the
- * terrain has them, more peaks and cliffs where it does not. Returns [] when fewer than
+ * Up to cfg.LANDMARK_SIGHTS of the landmarks offered (sights with a name, kind 'landmark'), drawn with `rand` among
+ * those between cfg.SEARCH_MIN_M and cfg.LANDMARK_MAX_M from the origin and far enough from each other. Draws
+ * nothing from `rand` when no landmark is in reach, so a tour without landmarks is the tour it always was.
+ */
+export function pickLandmarks(origin, landmarks, rand, cfg = SCENIC) {
+  const inReach = (landmarks || []).filter(sight => {
+    const d = distance2d(origin, sight);
+    return d >= cfg.SEARCH_MIN_M && d <= cfg.LANDMARK_MAX_M;
+  });
+  const chosen = [];
+  while (inReach.length && chosen.length < cfg.LANDMARK_SIGHTS) {
+    const sight = inReach.splice(Math.floor(rand() * inReach.length), 1)[0];
+    if (isSpacedFrom(chosen, sight, cfg.SIGHT_SPACING_M)) chosen.push(Object.assign({}, sight));
+  }
+  return chosen;
+}
+
+/**
+ * The tour for one flight: up to cfg.SIGHT_COUNT named sights: first the landmarks in reach (pickLandmarks), then
+ * one of each kind where the terrain has them, more peaks and cliffs where it does not. Returns [] when fewer than
  * cfg.SIGHT_COUNT_MIN were found (the caller then widens the search).
  */
-export function planTour(heightAt, origin, rand, cfg = SCENIC) {
-  const sights = [];
+export function planTour(heightAt, origin, rand, cfg = SCENIC, landmarks = []) {
+  const sights = pickLandmarks(origin, landmarks, rand, cfg);
   for (const kind of SIGHT_KINDS) addSight(heightAt, origin, kind, sights, rand, cfg);
   for (const kind of SIGHT_KINDS) {
     if (sights.length >= cfg.SIGHT_COUNT) break;
@@ -163,7 +181,7 @@ export function planTour(heightAt, origin, rand, cfg = SCENIC) {
   if (sights.length < cfg.SIGHT_COUNT_MIN) return [];
   const names = [];
   for (const sight of sights) {
-    sight.name = uniquePlaceName(sight.kind, rand, names);
+    if (!sight.name) sight.name = uniquePlaceName(sight.kind, rand, names);
     names.push(sight.name);
   }
   return orderTour(origin, sights, rand() < CLOCKWISE_CHANCE);
@@ -191,12 +209,15 @@ export function fallbackTour(heightAt, origin, rand, cfg = SCENIC) {
   return sights;
 }
 
-/** The tour for a flight: the normal search, a wider one, or the fallback. Never empty. */
-export function chooseTour(heightAt, origin, rand, cfg = SCENIC) {
-  const tour = planTour(heightAt, origin, rand, cfg);
+/**
+ * The tour for a flight: the normal search, a wider one, or the fallback. Never empty. landmarks: the landmarks
+ * around the origin as sights ({ kind: 'landmark', what, name, x, z, y }; the 'landmarks' service), if any.
+ */
+export function chooseTour(heightAt, origin, rand, cfg = SCENIC, landmarks = []) {
+  const tour = planTour(heightAt, origin, rand, cfg, landmarks);
   if (tour.length) return tour;
   const wide = Object.assign({}, cfg, { SEARCH_MAX_M: cfg.WIDE_SEARCH_MAX_M });
-  const wideTour = planTour(heightAt, origin, rand, wide);
+  const wideTour = planTour(heightAt, origin, rand, wide, landmarks);
   if (wideTour.length) return wideTour;
   return fallbackTour(heightAt, origin, rand, cfg);
 }
@@ -205,7 +226,7 @@ const KIND_WORDS = { peak: 'peak', fjord: 'narrow fjord', island: 'island', clif
 
 /** "Osprey Peak, a peak": what the passenger is told about a sight. */
 export function describeSight(sight) {
-  const words = KIND_WORDS[sight.kind] || sight.kind;
+  const words = sight.what || KIND_WORDS[sight.kind] || sight.kind;
   return sight.name + ' (' + words + ')';
 }
 

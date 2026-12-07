@@ -1,0 +1,70 @@
+// Which landmarks the pilot has found: the saved state and the rule for a find. Pure.
+// Saved as { v: 1, found: { "<landmark id>": { at } } }; a landmark's id is its chunk, "cx,cz". Everything else about
+// a landmark (its kind, place and name) comes back from the deterministic world.
+import { SAVE_VERSION } from './config.js';
+
+const ID_PATTERN = /^-?\d+,-?\d+$/;
+
+function isPlainObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** A fresh state: nothing found. */
+export function createFinds() {
+  return { v: SAVE_VERSION, found: {} };
+}
+
+/** The state from what the store gave back (anything: missing, damaged). Entries that cannot be used are dropped. */
+export function restoreFinds(saved) {
+  const state = createFinds();
+  if (!isPlainObject(saved) || !isPlainObject(saved.found)) return state;
+  for (const id of Object.keys(saved.found)) {
+    const entry = saved.found[id];
+    if (!ID_PATTERN.test(id) || !isPlainObject(entry)) continue;
+    state.found[id] = { at: Number.isFinite(entry.at) ? entry.at : 0 };
+  }
+  return state;
+}
+
+/** The JSON-safe object to save. */
+export function serializeFinds(state) {
+  return JSON.parse(JSON.stringify(state));
+}
+
+export function isFound(state, id) {
+  return Object.prototype.hasOwnProperty.call(state.found, id);
+}
+
+/** Marks a landmark found at time `now` (ms since 1970). Returns false when it already was, or the id is none. */
+export function markFound(state, id, now) {
+  if (typeof id !== 'string' || !ID_PATTERN.test(id) || isFound(state, id)) return false;
+  state.found[id] = { at: now };
+  return true;
+}
+
+/** Ids of the landmarks found, oldest find first. */
+export function foundIds(state) {
+  return Object.keys(state.found).sort((a, b) => state.found[a].at - state.found[b].at);
+}
+
+export function foundCount(state) {
+  return Object.keys(state.found).length;
+}
+
+/** Chunk coordinates of a landmark id, or null. */
+export function parseLandmarkId(id) {
+  if (typeof id !== 'string' || !ID_PATTERN.test(id)) return null;
+  const parts = id.split(',');
+  return { cx: Number(parts[0]), cz: Number(parts[1]) };
+}
+
+/**
+ * The landmarks of `landmarks` (records with id, x, y, z) not found yet that lie within radiusM of position
+ * { x, y, z } (straight-line distance: from high above, a landmark is not found), nearest first.
+ */
+export function landmarksInRange(state, landmarks, position, radiusM) {
+  const distance = landmark => Math.hypot(landmark.x - position.x, (landmark.y || 0) - (position.y || 0), landmark.z - position.z);
+  return landmarks
+    .filter(landmark => !isFound(state, landmark.id) && distance(landmark) <= radiusM)
+    .sort((a, b) => distance(a) - distance(b));
+}

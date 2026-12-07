@@ -216,12 +216,15 @@ test('the nav map marks every loaded cabin with a square and a tick along its do
   const drawn = await game.evaluate(() => {
     /* global drawMapCabins, drawMap, setMap, MAP, mapView */
     const sim = window.SeaplaneSim;
-    const calls = { rect: 0, lineTo: [], fill: 0 };
+    const calls = { rect: 0, lineTo: [], fill: 0, hulls: 0 };
+    let inHull = false; // an anchored boat is drawn as a hull, between save() and restore()
     const recorder = {
-      beginPath() {}, moveTo() {}, stroke() {},
-      lineTo(x, y) { calls.lineTo.push([x, y]); },
+      beginPath() {}, moveTo() {}, stroke() {}, translate() {}, rotate() {}, closePath() {},
+      save() { inHull = true; calls.hulls++; },
+      restore() { inHull = false; },
+      lineTo(x, y) { if (!inHull) calls.lineTo.push([x, y]); },
       rect() { calls.rect++; },
-      fill() { calls.fill++; },
+      fill() { if (!inHull) calls.fill++; },
     };
     const project = (x, z) => [x, z];
     drawMapCabins(recorder, project, () => true, 1);
@@ -229,12 +232,19 @@ test('the nav map marks every loaded cabin with a square and a tick along its do
     setMap(true);
     drawMap();
     const onMap = sim.world.cabins().filter(c => mapView.inside(mapView.project(c.x, c.z), 0)).length;
-    return { calls, cabins: sim.world.cabins().map(c => [c.dockX, c.dockZ]), onMap, mapOn: MAP.on };
+    const ashore = sim.world.cabins().filter(c => c.kind !== 'boat');
+    return {
+      calls, cabins: ashore.map(c => [c.dockX, c.dockZ]), onMap, mapOn: MAP.on,
+      boats: sim.world.cabins().length - ashore.length,
+      lots: ashore.reduce((sum, c) => sum + c.lots.length, 0),
+      settlements: ashore.filter(c => c.lots.length).length,
+    };
   });
   assert.ok(drawn.cabins.length >= 2);
-  assert.equal(drawn.calls.rect, drawn.cabins.length, 'one square per cabin');
-  assert.equal(drawn.calls.fill, drawn.cabins.length);
+  assert.equal(drawn.calls.rect, drawn.cabins.length + drawn.lots, 'one square per cabin and per building of a settlement');
+  assert.equal(drawn.calls.fill, drawn.cabins.length + drawn.settlements);
   assert.deepEqual(drawn.calls.lineTo, drawn.cabins, 'one tick per cabin, ending at its dock end');
+  assert.equal(drawn.calls.hulls, drawn.boats, 'an anchored boat is a hull');
   assert.equal(drawn.mapOn, true);
   assert.ok(drawn.onMap >= 1, 'the cabin next to the aircraft is on the map');
 });

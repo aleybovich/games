@@ -81,6 +81,27 @@ export const ROOTS = spreadEvenly(NATURE_ROOTS, HOMESTEAD_ROOTS);
 export const WATER_SUFFIXES = ['Arm', 'Cove', 'Bay', 'Bight', 'Inlet', 'Narrows', 'Point', 'Reach', 'Sound', 'Haven'];
 export const HOMESTEAD_SUFFIXES = ['Cabin', 'Landing', 'Dock', 'Camp'];
 
+/**
+ * The places that are more than a cabin (the record's `kind`, js/core/cabin-sites.js) are named after what they
+ * are: the chunk's root with these words before and after it ("Heron Harbour", "Lindvik Light", "MV Osprey").
+ * A plain cabin keeps the name the lattice gives it.
+ */
+export const KIND_NAMES = {
+  village: { before: '', after: ' Harbour' },
+  lighthouse: { before: '', after: ' Light' },
+  logging: { before: '', after: ' Timber Camp' },
+  research: { before: '', after: ' Station' },
+  boat: { before: 'MV ', after: '' },
+};
+/** What a place is called when it is found ("Village found"); a plain cabin is a "Cabin". */
+export const KIND_WORDS = {
+  village: 'Fishing village',
+  lighthouse: 'Lighthouse station',
+  logging: 'Logging camp',
+  research: 'Research station',
+  boat: 'Fishing boat',
+};
+
 /** Mixed into the hash that picks each root's first suffix. */
 export const SUFFIX_SEED = 0x5f3759df;
 
@@ -191,6 +212,22 @@ export const LONG_HAUL_RADIUS_M = 25000;
 export const SUPPLY_MIN_KG = 60;
 export const SUPPLY_STEP_KG = 10;
 export const SUPPLY_GOODS = ['Groceries', 'Propane', 'Timber', 'Hardware', 'Paint and tools', 'Feed and seed'];
+/** What goes to a place that is more than a cabin, by its kind, instead of SUPPLY_GOODS. */
+export const KIND_GOODS = {
+  village: ['Mail and parcels', 'Ice and bait', 'Groceries', 'Fishing gear', 'Engine parts', 'School books'],
+  lighthouse: ['Lamp parts', 'Mail and parcels', 'Groceries', 'Paint and tools', 'Fuel drums'],
+  logging: ['Chainsaw parts', 'Diesel', 'Groceries', 'Wire rope', 'Hardware'],
+  research: ['Instruments', 'Sample cases', 'Batteries', 'Groceries', 'Radio parts'],
+  boat: ['Ice and bait', 'Net floats', 'Engine parts', 'Groceries'],
+};
+/** And who flies there, instead of PASSENGER_KINDS. */
+export const KIND_PASSENGERS = {
+  village: [['a fisherman', 'fishermen'], ['a teacher', 'teachers'], ['a villager', 'villagers'], ['a weekender', 'weekenders']],
+  lighthouse: [['a lighthouse keeper', 'lighthouse keepers'], ['an inspector', 'inspectors']],
+  logging: [['a logger', 'loggers'], ['a forester', 'foresters']],
+  research: [['a scientist', 'scientists'], ['a student', 'students']],
+  boat: [['a deckhand', 'deckhands'], ['a skipper', 'skippers']],
+};
 /** Passenger jobs: who flies (one, many); from one up to the aircraft's seats. */
 export const PASSENGER_KINDS = [
   ['an angler', 'anglers'], ['a hiker', 'hikers'], ['a weekender', 'weekenders'], ['a carpenter', 'carpenters'],

@@ -1,4 +1,5 @@
 // Answers for the career service and the words for a discovery (banner, logbook). Pure.
+import { KIND_WORDS } from './config.js';
 import { cabinName } from './names-model.js';
 
 const COMPASS_POINTS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
@@ -66,6 +67,13 @@ export function whereFromHome(record, home) {
 export function discoveryReport(record, count, home) {
   const name = cabinName(record);
   const nth = ordinal(count);
+  const what = KIND_WORDS[record.kind];
+  if (what) {
+    return {
+      banner: { title: name, text: what + ' found · the ' + nth + ' place on your map' },
+      log: { title: what + ' found · ' + name, detail: whereFromHome(record, home) + ' · the ' + nth + ' place found' },
+    };
+  }
   return {
     banner: { title: name, text: 'Cabin found · the ' + nth + ' on your map' },
     log: { title: 'Cabin found · ' + name, detail: whereFromHome(record, home) + ' · the ' + nth + ' cabin found' },

@@ -9,11 +9,15 @@
    it is drawn. A dock that has been in the scene and is no longer (its chunk went, the task ended) is forgotten. */
 const DOCK_CONTACT_CFG=defaultDockContactConfig();
 const dockColliders=[]; // { object, solids, bounds: { x, z, r } (layout space), attached }
+// The top (m above the water, in its own space) of the tallest solid registered so far: the physics asks about docks
+// only below it (js/core/physics.js). It never comes down: a lighthouse that has gone only costs a cheap question.
+let dockTallestM=0;
 
 // Makes the dock drawn by `object` (a THREE group with the layout's space as its own) solid. Returns the entry.
 function registerDockSolids(object,layout){
   const solids=dockSolids(layout,DOCK_CONTACT_CFG);
   const entry={object,solids,bounds:dockSolidsBounds(solids),attached:false};
+  for(const s of solids)dockTallestM=Math.max(dockTallestM,s.kind==='post'?s.y1:s.cy+s.hy);
   dockColliders.push(entry);
   return entry;
 }
