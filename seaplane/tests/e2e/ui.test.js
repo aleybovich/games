@@ -259,11 +259,10 @@ function overlaps(a, b) {
   return a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
 }
 
-/** Controls a widget may share space with: the stick zone covers the whole right half on touch devices (the engine
-    switch sits beside the flaps, over it like them). */
-const MAY_OVERLAP = { 'slot-top-center': ['stickZone'], 'slot-bottom-right': ['stickZone'] };
+/** Controls a widget may share space with: the stick zone covers the whole right half on touch devices. */
+const MAY_OVERLAP = { 'slot-top-center': ['stickZone'] };
 
-/** The six test widgets plus the engine switch, which the aircraft feature always shows (bottom-right). */
+/** The six test widgets plus the engine switch, which the aircraft feature always shows (under the throttle). */
 function assertWidgetsClear(layout, label, count = 7) {
   const names = Object.keys(layout.widgets);
   assert.equal(names.length, count, `${label}: all widgets are laid out`);
@@ -301,7 +300,7 @@ test('addHudWidget rejects unknown slots and replaces a widget registered twice'
     return { error, slots: sim.ui.hudSlots, count, firstGone, left: document.querySelectorAll('[data-widget="dup"]').length };
   });
   assert.match(result.error, /unknown HUD slot "middle"/);
-  assert.deepEqual(result.slots, ['left', 'top-center', 'bottom-left', 'bottom-right']);
+  assert.deepEqual(result.slots, ['left', 'top-center', 'bottom-left', 'throttle']);
   assert.equal(result.count, 1);
   assert.equal(result.firstGone, true);
   assert.equal(result.left, 0);
