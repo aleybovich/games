@@ -64,10 +64,12 @@ registerTask({id:'fire',title:'Water bomber',tag:'Hard',brief:'Scoop water from 
   drawFalling(d,t){
     if(!d.cloud){d.cloud=createWaterCloud(d.release,d.impact);d.cloudS=-WATER_CLOUD_CFG.flowS;}
     drawWaterCloud(d.cloud,d.cloudS,t,this.groundAt);d.cloudS=t;},
-  // The splash: the rest of the load coming down over the wet patch; returns the point the drop is scored at.
+  // The splash: the load drawn down to the moment it is scored, and the rest of it left to go on falling over the wet
+  // patch (water-cloud-view.js); returns the point the drop is scored at.
   drawSplash(d){
-    if(!d.cloud)d.cloud=createWaterCloud(d.release,d.impact);
-    finishWaterCloud(d.cloud,this.groundAt);
+    if(!d.cloud){d.cloud=createWaterCloud(d.release,d.impact);d.cloudS=-WATER_CLOUD_CFG.flowS;}
+    drawWaterCloud(d.cloud,d.cloudS,d.impact.t,this.groundAt);
+    letWaterCloudFall(d.cloud,d.impact.t,this.groundAt);
     return {x:d.impact.x,y:d.impact.y,z:d.impact.z};},
   // The load reaches the ground: splash, verdict, feedback. Returns true when the fire is out (the task is over).
   // With Drop replay On the flight pauses first for the replay of this drop (drop-replay-view.js); its feedback
@@ -79,7 +81,10 @@ registerTask({id:'fire',title:'Water bomber',tag:'Hard',brief:'Scoop water from 
     SIM.ui.flash(verdict.hit?'ok':'miss');
     const feedback=()=>this.dropFeedback(ctx,verdict);
     const onEnd=()=>{if(activeTask===this)feedback();}; // a new task started meanwhile: nothing to say
-    if(startDropReplay({release:d.release,impact:d.impact,verdict,fire:f,strengthBefore:before,plane:d.plane,onEnd}))return false;
+    const replay=startDropReplay({release:d.release,impact:d.impact,verdict,fire:f,strengthBefore:before,plane:d.plane,onEnd});
+    // what the water put out stays burnt for the rest of the mission (the replay shows it once its flames have died)
+    burnScarFromDrop(f,d.impact,verdict,st.time,replay);
+    if(replay)return false;
     feedback();
     return verdict.out;},
   dropFeedback(ctx,verdict){

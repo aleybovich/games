@@ -7,7 +7,9 @@
      rope as the slug leaves the doors, torn into ligaments and drops, thinning to see-through rain as it spreads;
    - the mist: large, faint particles shed while the slug is torn up, which lose their speed at once (drag 1.6/s, falling
      at 2 m/s), so they trail behind and above the load, drift with the air and linger after the rain has come down;
-   - where each parcel comes down: a low burst of drops bouncing off the ground and a little mist rolling out. */
+   - where each parcel comes down: a low burst of drops bouncing off the ground and a little mist rolling out.
+   The drop is scored when the middle of the load lands; what is still in the air then (the tail) goes on falling with
+   the flight's time (letWaterCloudFall) until it is all down. */
 
 const WATER_CLOUD_CFG=defaultWaterCloudConfig();
 const WATER_CLOUD_LOOK={
@@ -25,7 +27,7 @@ const WATER_CLOUD_LOOK={
 /* A drop's cloud as drawn: the plan, which parcels have come down, and the particles owed to the next frame. */
 function createWaterCloud(release,impact){
   const plan=planWaterCloud(release,impact,WATER_DROP_CFG,WATER_CLOUD_CFG);
-  return {plan,landed:new Uint8Array(plan.n),acc:0,p:{x:0,y:0,z:0,vx:0,vy:0,vz:0,state:0,breakup:0,h:0,j:0,ageS:0}};
+  return {plan,landed:new Uint8Array(plan.n),down:0,acc:0,p:{x:0,y:0,z:0,vx:0,vy:0,vz:0,state:0,breakup:0,h:0,j:0,ageS:0}};
 }
 
 /* Draws the cloud between drop seconds s0 and s1 (0: the release): particles on parcels at moments in between, and
@@ -48,20 +50,29 @@ function drawWaterCloud(wc,s0,s1,groundAt){
     waterParcelAt(plan,i,s1,WATER_DROP_CFG,WATER_CLOUD_CFG,p);
     if(p.state===0)continue;
     const g=groundAt(p.x,p.z);
-    if(p.state===2||p.y<=g+0.3){wc.landed[i]=1;emitWaterLanding(p,g,i);}
+    if(p.state===2||p.y<=g+0.3){wc.landed[i]=1;wc.down++;emitWaterLanding(p,g,i);}
   }
 }
 
-/* Every parcel still in the air comes down at once (the flight goes on past the impact with no replay). */
-function finishWaterCloud(wc,groundAt){
-  const plan=wc.plan,p=wc.p;
-  for(let i=0;i<plan.n;i++){
-    if(wc.landed[i])continue;
-    wc.landed[i]=1;
-    waterParcelAt(plan,i,plan.T+plan.lagMaxS+1,WATER_DROP_CFG,WATER_CLOUD_CFG,p);
-    emitWaterLanding(p,groundAt(p.x,p.z),i);
+/* The rest of the load, from drop second s on, goes on falling with the flight's time (the `frame` event: still while
+   the flight is paused) until every parcel is down. A rewind, a reset or a task start lets go of it. */
+const fallingClouds=[];
+function letWaterCloudFall(wc,s,groundAt){
+  if(wc.down<wc.plan.n)fallingClouds.push({wc,s,groundAt});
+}
+function stepFallingClouds(dt){
+  if(!(dt>0))return;
+  for(let i=fallingClouds.length-1;i>=0;i--){
+    const f=fallingClouds[i],s1=f.s+dt,plan=f.wc.plan;
+    drawWaterCloud(f.wc,f.s,s1,f.groundAt);f.s=s1;
+    if(f.wc.down>=plan.n||s1>plan.T+plan.lagMaxS+2)fallingClouds.splice(i,1);
   }
 }
+function dropFallingClouds(){fallingClouds.length=0;}
+SIM.on('frame',stepFallingClouds);
+SIM.on('rewind',dropFallingClouds);
+SIM.on('reset',dropFallingClouds);
+SIM.on('task:start',dropFallingClouds);
 
 function cloudJitter(m){return (Math.random()-0.5)*2*m;}
 

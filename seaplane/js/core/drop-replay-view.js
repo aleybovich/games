@@ -1,11 +1,12 @@
 'use strict';
 /* js/core/drop-replay-view.js: the water bomber's drop replay on screen (ARCHITECTURE 4.6, 4.23). When a drop lands
    the task (tasks/water-bomber.js) asks startDropReplay(): the flight pauses (sim.cinematic, cinematic.js) and this
-   draws the drop again from its release, as planned by drop-replay-model.js: the aircraft flying the pass (a copy of it
-   with its own materials; the aircraft itself is hidden meanwhile), the water leaving its belly and coming down
-   (water-cloud-view.js), the fire answering the verdict (flames dying or burning on, the dark smoke cut off, a puff of
-   steam and a few smouldering wisps off the burnt ground), the burnt ground and the burnt trees, the wet ground, a line
-   across the gap of a miss, and the verdict in the letterbox. It uses the game's own particle systems (spray, smoke,
+   draws the drop again from its release, as planned by drop-replay-model.js: a dip to black and a cut to the aircraft
+   flying the pass (a copy of it with its own materials; the aircraft itself is hidden meanwhile), the water leaving
+   its belly and coming down (water-cloud-view.js), the fire answering the verdict (flames collapsing or burning on, a
+   few embers, the dark smoke cut off, a puff of steam and a few smouldering wisps off the burnt ground), the burn scar
+   (burn-scar-view.js), the wet ground, a line across the gap of a miss, the verdict in the letterbox, and a dip to
+   black and a cut back to the pilot's view. It uses the game's own particle systems (spray, smoke,
    embers) and materials compiled while loading (warmup.js), so nothing new is compiled in flight. The setting
    Drop replay: On / Off is here. */
 
@@ -17,39 +18,24 @@ function dropReplayOn(){return dropReplaySetting.get()!=='off';}
 const DROP_REPLAY_LOOK={
   flamePerS:360,     // tries per drop second at a flame from a point of the fire (it burns as strongly as that point)
   sparkPerS:45,      // sparks per drop second from a fire at full strength
+  emberPerS:40,      // embers glowing on the ground per drop second where the flames have just died
   smokePerS:30,      // dark smoke per drop second from a fire at full strength ...
   prewarmS:14,       // ... its column built up over this long when the replay starts
-  steamPerS:40,      // steam per drop second at its peak, from the wet part where it burned: a thin puff, not a wall
+  steamPerS:30,      // steam per drop second at its peak, from the wet part where it burned: a thin puff, not a wall
   smoulderPerS:9,    // thin wisps per drop second from the burnt ground once it is out
-  burntRadiusM:19,   // the burnt ground and the burnt trees: a little wider than the fire ...
-  scorchedRadiusM:27,// ... and the trees around it scorched brown
-  decalLiftM:0.06,   // the marks on the ground lie on the drawn ground (ground-decal-model.js), this much above it
   fadePerS:1.6,      // after a hit the smoke already in the air greys and thins at this rate (1/s) ...
   thinPerS:2.2,      // ... and this one
+  quenchPerS:9,      // the flames and sparks already up where the water lands die at this rate (1/s): out at once
+  quenchReachM:4,    // (a partial hit: those within this of a wetted point)
   greySmoke:[0.24,0.24,0.25],
   gapAfterS:0.35,    // a miss: the line across the gap shows this long after the impact
   baseGlow:[60,40],  // the fire's glow sprite, as task-helpers.js makes it (m)
-  snagMax:64,        // burnt trees drawn at most
 };
 
-/* ---- materials, textures and the burnt tree, made and compiled at load ---- */
+/* ---- the wet ground, made and compiled at load ---- */
 
-// The marks on the ground darken it (multiplied in, as a stain would): the ground keeps its own light, shade and haze
-// under them. The colour drawn is the share of the ground's colour left: 1 nothing, 0 black.
-// The burnt ground: charcoal black with dark brown and a few ash flecks, ragged at its edge, where a ring of scorched
-// brown grass fades into the green.
-function burntGroundTexture(){
-  const S=256,c=document.createElement('canvas');c.width=c.height=S;const k=c.getContext('2d'),r=mulberry32(23);
-  const blob=(x,y,rad,col)=>{k.fillStyle=col;k.beginPath();k.arc(x,y,rad,0,Math.PI*2);k.fill();};
-  const ring=(n,d0,d1,r0,r1,rgb,a0,a1)=>{for(let i=0;i<n;i++){const a=r()*Math.PI*2,d=S*(d0+(d1-d0)*Math.sqrt(r()));
-    blob(S/2+Math.cos(a)*d,S/2+Math.sin(a)*d,r0+r()*(r1-r0),'rgba('+rgb+','+(a0+r()*(a1-a0)).toFixed(2)+')');}};
-  ring(260,0.3,0.47,6,14,'150,122,92',0.3,0.6);   // scorched grass round the edge
-  ring(420,0,0.36,8,18,'28,26,24',0.75,1);         // charcoal
-  ring(160,0,0.38,2,8,'62,50,40',0.5,0.9);         // dark brown
-  ring(70,0,0.34,1,3,'150,146,140',0.3,0.55);      // ash
-  const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;return t;
-}
 // The wet ground: darker, in uneven damp patches, soft at its edge (the patch's alpha; its colour is the material's).
+// A stain like the burnt ground (burn-scar-view.js).
 function wetGroundTexture(){
   const S=128,c=document.createElement('canvas');c.width=c.height=S;const k=c.getContext('2d'),r=mulberry32(41);
   for(let i=0;i<220;i++){const a=r()*Math.PI*2,d=S*0.42*Math.sqrt(r()),x=S/2+Math.cos(a)*d,y=S/2+Math.sin(a)*d,rad=5+r()*10;
@@ -57,44 +43,18 @@ function wetGroundTexture(){
     k.fillStyle=g;k.fillRect(x-rad,y-rad,rad*2,rad*2);}
   return new THREE.CanvasTexture(c);
 }
-// dst * (colour * alpha + 1 - alpha): the ground darkened toward the colour by the mark's alpha. No haze of their own
-// (the generic haze, sky.js, whitened marks this dark into a white paste): the ground under them has its haze already.
-function stainMaterial(map,color){
-  return new THREE.MeshBasicMaterial({map,color,transparent:true,opacity:0,depthWrite:false,fog:false,premultipliedAlpha:true,
-    blending:THREE.CustomBlending,blendEquation:THREE.AddEquation,blendSrc:THREE.DstColorFactor,blendDst:THREE.OneMinusSrcAlphaFactor});
-}
-const replayBurntMat=stainMaterial(burntGroundTexture(),0xffffff);
 const replayWetMat=stainMaterial(wetGroundTexture(),new THREE.Color(0.5,0.53,0.56));
-// A burnt tree: a charred trunk, its top broken off, with a few bare stubs of branches (1 m high: scaled by the tree's
-// height). Its colours vary between charcoal and dark brown.
-const snagGeo=(()=>{
-  const coal=new THREE.Color(0.045,0.04,0.036),brown=new THREE.Color(0.085,0.065,0.05),list=[];
-  const trunk=new THREE.CylinderGeometry(0.006,0.02,0.86,6,1,true);trunk.translate(0,0.43,0);list.push([trunk,coal]);
-  const r=mulberry32(5);
-  for(let i=0;i<7;i++){
-    const len=0.06+r()*0.1,b=new THREE.ConeGeometry(0.005,len,4,1,true);
-    b.translate(0,len/2,0);b.rotateZ(Math.PI/2+0.35+r()*0.4);b.rotateY(r()*Math.PI*2);b.translate(0,0.3+r()*0.5,0);
-    list.push([b,i%2?brown:coal]);
-  }
-  return mergeGeos(list);
-})();
-const snagMat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.95,metalness:0,envMapIntensity:0.2});
-const snagMesh=new THREE.InstancedMesh(snagGeo,snagMat,DROP_REPLAY_LOOK.snagMax);
-snagMesh.count=0;snagMesh.castShadow=true;snagMesh.receiveShadow=true;snagMesh.frustumCulled=false;snagMesh.visible=false;
-scene.add(snagMesh);
-addWarmUpMaterials([replayBurntMat,replayWetMat]);
-(()=>{const m=new THREE.InstancedMesh(snagGeo,snagMat,1);m.castShadow=true;m.receiveShadow=true;addWarmUpObject(m);})();
+addWarmUpMaterials([replayWetMat]);
 
 /* ---- the replay playing ---- */
 const dr={
   opts:null,handle:null,plan:null,s:0,clockS:0,
-  acc:{flame:0,spark:0,smoke:0,steam:0,smoulder:0},
-  fs:{wetFlame:0,dryFlame:0,darkSmoke:0,steam:0,smoulder:0,wetGround:0},
-  cloud:null,pass:null,passProp:null,burnt:null,wet:null,gap:null,splashed:false,swapped:false,
+  acc:{flame:0,spark:0,ember:0,smoke:0,steam:0,smoulder:0},
+  fs:{wetFlame:0,dryFlame:0,darkSmoke:0,steam:0,embers:0,smoulder:0,wetGround:0},
+  cloud:null,pass:null,passProp:null,wet:null,gap:null,black:null,captioned:false,swapped:false,scarShown:false,
   wetCells:[],
   passAt:{x:0,y:0,z:0,turn:0},
   q0:new THREE.Quaternion(),q1:new THREE.Quaternion(),
-  trees:null, // the trees changed for the replay, to put back
 };
 function replayGround(x,z){return Math.max(0,terrainHeight(x,z));}
 
@@ -117,20 +77,20 @@ function beginDropReplay(from){
   const o=dr.opts,f=o.fire;
   dr.plan=planDropReplay({
     release:o.release,impact:o.impact,verdict:o.verdict,fire:{x:f.x,y:f.y,z:f.z},strengthBefore:o.strengthBefore,
-    aircraft:{relPos:o.plane.pos,relVel:o.plane.vel,pos:st.pos.toArray(),vel:st.vel.toArray()},from,
+    aircraft:{relPos:o.plane.pos,relVel:o.plane.vel,pos:st.pos.toArray(),vel:st.vel.toArray()},from,drift:replayDrift(),
   },replayGround,DROP_REPLAY_CFG,WATER_DROP_CFG);
   dr.s=replaySceneTime(dr.plan.timeline,0);dr.clockS=0;
   for(const k in dr.acc)dr.acc[k]=0;
-  dr.splashed=false;dr.swapped=false;
+  dr.captioned=false;dr.swapped=false;dr.scarShown=false;
   dr.wetCells=dr.plan.cells.filter(c=>c.wet);
   dr.cloud=createWaterCloud(o.release,o.impact);
   spray.airX=o.release.ax;spray.airZ=o.release.az; // the mist drifts with the air the water fell through (put back at the end)
   dr.q0.fromArray(o.plane.q);dr.q1.copy(st.q);
   dr.pass=buildReplayPlane();
-  dr.burnt=addReplayDecal(f.x,f.z,1,0,DROP_REPLAY_LOOK.burntRadiusM,DROP_REPLAY_LOOK.burntRadiusM,replayBurntMat,2);
-  if(dr.burnt)dr.burnt.visible=false; // shown with the copy of the aircraft (swapReplayWorld)
-  dr.wet=addReplayDecal(o.impact.x,o.impact.z,o.impact.trackX,o.impact.trackZ,WATER_DROP_CFG.footHalfLengthM,WATER_DROP_CFG.footHalfWidthM,replayWetMat,1);
+  replayWetMat.opacity=0;
+  dr.wet=addGroundMark(o.impact.x,o.impact.z,o.impact.trackX,o.impact.trackZ,WATER_DROP_CFG.footHalfLengthM,WATER_DROP_CFG.footHalfWidthM,replayWetMat,1);
   dr.gap=dr.plan.kind==='miss'?buildReplayGap(dr.handle.layer,Math.round(o.verdict.miss.distM)+' m'):null;
+  dr.black=buildReplayBlack(dr.handle.layer); // last: over the line across a miss
   prewarmReplaySmoke();
 }
 
@@ -152,11 +112,15 @@ function updateDropReplay(clockS){
   dr.s=s;dr.clockS=clockS;
   const T=plan.impact.t;
   drawWaterCloud(dr.cloud,before,s,replayGround);
-  if(!dr.splashed&&s>=T){dr.splashed=true;dr.handle.caption(plan.caption.mark,plan.caption.text);}
+  // the verdict once the flames it is about are out
+  if(!dr.captioned&&s>=T+DROP_REPLAY_CFG.captionAfterS){dr.captioned=true;dr.handle.caption(plan.caption.mark,plan.caption.text);}
   replayFireAt(plan.kind,s-T,plan.before,plan.after,DROP_REPLAY_CFG,dr.fs);
   showReplayFire(moved);
+  // the trees where the fire was put out stand burnt from a moment after the water lands (in the steam)
+  if(!dr.scarShown&&s>=T+DROP_REPLAY_CFG.scarAfterS){dr.scarShown=true;showHeldBurnScar();}
   swapReplayWorld(clockS>=plan.planeShown.fromS&&clockS<plan.planeShown.toS);
   placeReplayPlane(s,moved);
+  if(dr.black)dr.black.style.opacity=replayBlackAt(plan.timeline,clockS,DROP_REPLAY_CFG).toFixed(3);
   return moved;
 }
 
@@ -169,24 +133,30 @@ function dropReplayCamera(clockS,out){
 function endDropReplay(reason){
   const o=dr.opts,f=o&&o.fire;
   swapReplayWorld(false);
+  showHeldBurnScar(); // skipped before the water landed: the scar the drop left all the same
   if(dr.pass){scene.remove(dr.pass);dr.pass=null;dr.passProp=null;} // its geometry and materials are the aircraft's own
-  for(const k of ['burnt','wet']){const m=dr[k];if(m){scene.remove(m);m.geometry.dispose();dr[k]=null;}}
-  dr.gap=null;dr.cloud=null;
+  removeGroundMark(dr.wet);dr.wet=null;
+  dr.gap=null;dr.black=null;dr.cloud=null;
   if(f){delete f.shown;f.glow.scale.set(DROP_REPLAY_LOOK.baseGlow[0],DROP_REPLAY_LOOK.baseGlow[1],1);}
   dr.plan=null;dr.opts=null;dr.handle=null;
   if(o&&o.onEnd)o.onEnd(reason);
 }
 
-/* The replay's world in or out (in: while the copy of the aircraft flies the pass; both changes happen while the
-   camera looks at the sky): the aircraft hidden and the copy shown, the burnt ground and trees at the fire. */
+/* The replay's world in or out (in: while the copy of the aircraft flies the pass; both changes happen at the cuts,
+   in the black): the aircraft hidden and the copy shown, the ground under the fire scorched (it has been burning). */
 function swapReplayWorld(on){
   if(on===dr.swapped)return;
   dr.swapped=on;
   plane.root.visible=!on;
   if(dr.pass)dr.pass.visible=on;
-  if(dr.burnt)dr.burnt.visible=on;
-  if(on&&dr.opts)dr.trees=burnReplayTrees(dr.opts.fire);
-  else{restoreReplayTrees(dr.trees);dr.trees=null;}
+  if(dr.opts)showReplayBurntGround(dr.opts.fire,on);
+}
+
+// The screen's dip to black at the cuts: a black sheet over the scene, its opacity set every frame.
+function buildReplayBlack(layer){
+  const el=document.createElement('div');el.className='cine-black';el.style.opacity='0';
+  layer.append(el);
+  return el;
 }
 
 /* ---- the aircraft's pass ---- */
@@ -240,20 +210,38 @@ function showReplayFire(moved){
     if(Math.random()<strength)emitReplayFlame(c,strength);
   }
   for(let n=replayCount('spark',L.sparkPerS*flame,moved);n>0;n--)emitReplaySpark(replayCell(cells));
+  // embers glowing on the ground where the flames have just died
+  const outCells=plan.kind==='out'?cells:dr.wetCells;
+  if(outCells.length)for(let n=replayCount('ember',L.emberPerS*fs.embers*Math.max(0.3,cover),moved);n>0;n--)emitReplayEmber(replayCell(outCells));
   // dark smoke from what burns: from the dry part only once the wet part is out
   for(let n=replayCount('smoke',L.smokePerS*fs.darkSmoke,moved);n>0;n--)emitReplaySmoke(plan.kind==='out'?replayCell(cells):replayDryCell(),0);
   if(dr.wetCells.length){
     for(let n=replayCount('steam',L.steamPerS*fs.steam*Math.max(0.3,cover),moved);n>0;n--)emitReplaySteam(replayCell(dr.wetCells));
     for(let n=replayCount('smoulder',L.smoulderPerS*fs.smoulder*Math.max(0.3,cover),moved);n>0;n--)emitReplaySmoulder(replayCell(dr.wetCells));
   }
-  if(plan.kind!=='miss'&&dr.s>plan.impact.t)thinReplaySmoke(plan.kind,cover,moved);
-  if(dr.burnt)replayBurntMat.opacity=0.97;
+  if(plan.kind!=='miss'&&dr.s>plan.impact.t){thinReplaySmoke(plan.kind,cover,moved);quenchReplayFlames(plan.kind,moved);}
   if(dr.wet)replayWetMat.opacity=fs.wetGround;
 }
 function replayDryCell(){
   const cells=dr.plan.cells;
   for(let k=0;k<8;k++){const c=replayCell(cells);if(!c.wet)return c;}
   return replayCell(cells);
+}
+
+// The water lands: the flames and sparks already up where it lands collapse at once rather than live out their time
+// (the embers glowing after them are smaller, and left alone).
+function quenchReplayFlames(kind,moved){
+  const L=DROP_REPLAY_LOOK,k=Math.exp(-moved*L.quenchPerS),wet=dr.wetCells,r2=L.quenchReachM*L.quenchReachM;
+  const pos=embers.pos,s0=embers.s0,a0=embers.a0;
+  for(let i=0;i<embers.n;i++){
+    if(s0[i]<1)continue;
+    if(kind!=='out'){
+      const x=pos[i*3],z=pos[i*3+2];let near=false;
+      for(let c=0;c<wet.length&&!near;c++){const dx=x-wet[c].x,dz=z-wet[c].z;near=dx*dx+dz*dz<r2;}
+      if(!near)continue;
+    }
+    a0[i]*=k;
+  }
 }
 
 // After a hit the smoke already in the air is cut off from the fire: it greys and thins, all of it once the fire is
@@ -275,6 +263,12 @@ function emitReplayFlame(c,strength){
   embers.emit(x,replayGround(x,z)+0.6,z,replayJitter(0.8),2.5+Math.random()*4,replayJitter(0.8),
     1.6+3.4*strength,0.7,0.45+Math.random()*0.4,1.0,0.48+Math.random()*0.2,0.12,0.85,-2,0.8);
 }
+// An ember glowing on the burnt ground: a small dim orange point that hardly rises and soon goes dark.
+function emitReplayEmber(c){
+  const x=c.x+replayJitter(2.5),z=c.z+replayJitter(2.5);
+  embers.emit(x,replayGround(x,z)+0.3,z,replayJitter(0.3),0.3+Math.random()*0.6,replayJitter(0.3),
+    0.35+Math.random()*0.3,0.2,0.6+Math.random()*0.8,1.0,0.35+Math.random()*0.15,0.06,0.8,-0.2,0.5);
+}
 function emitReplaySpark(c){
   embers.emit(c.x,replayGround(c.x,c.z)+2,c.z,replayJitter(1.5),6+Math.random()*8,replayJitter(1.5),1.2,0.4,1.5+Math.random(),1.0,0.45,0.1,0.9,-1,0.2);
 }
@@ -283,90 +277,23 @@ function replayDrift(){
   return windy?[st.wind.x,st.wind.z]:d;
 }
 // Smoke rising from a point of the fire and drifting as the live fire's does (main.js, emitFireSmoke), but thinner
-// and from higher up.
+// (narrower and fainter, so the fire and the water show through) and from higher up.
 function emitReplaySmoke(c,white){
   const drift=replayDrift(),x=c.x+replayJitter(4),z=c.z+replayJitter(4),v=lerp(0.15+0.1*Math.random(),0.5,white);
   smoke.emit(x,replayGround(x,z)+8,z,drift[0]+replayJitter(SMOKE_DRIFT.spreadMs),5+Math.random()*4,drift[1]+replayJitter(SMOKE_DRIFT.spreadMs),
-    8,50+Math.random()*15,12+Math.random()*5,v,v*0.94,v*0.88,0.34,0,0.05);
+    6,38+Math.random()*12,12+Math.random()*5,v,v*0.94,v*0.88,0.26,0,0.05);
 }
 // Steam off the wet part where it burned: thin, white, quick to rise, spread and vanish.
 function emitReplaySteam(c){
   const drift=replayDrift(),x=c.x+replayJitter(3),z=c.z+replayJitter(3);
   smoke.emit(x,replayGround(x,z)+1,z,drift[0]*0.5+replayJitter(1.5),3+Math.random()*4,drift[1]*0.5+replayJitter(1.5),
-    3,12+Math.random()*5,1.4+Math.random()*1.2,0.8,0.81,0.83,0.09,-0.8,0.6);
+    3,12+Math.random()*5,1.4+Math.random()*1.2,0.8,0.81,0.83,0.07,-0.8,0.6);
 }
 // A thin wisp of grey smoke from the burnt ground, still smouldering after the flames are out.
 function emitReplaySmoulder(c){
   const drift=replayDrift(),x=c.x+replayJitter(5),z=c.z+replayJitter(5);
   smoke.emit(x,replayGround(x,z)+0.5,z,drift[0]*0.4+replayJitter(0.4),1.5+Math.random()*1.5,drift[1]*0.4+replayJitter(0.4),
     1.2,6+Math.random()*4,2.8+Math.random()*1.5,0.62,0.62,0.63,0.28,-0.2,0.3);
-}
-
-/* ---- the burnt and the wet ground: marks lying on the ground as it is drawn ---- */
-
-// A mark over the ellipse at (cx, cz), radius ra along (ax, az) and rc across it (ground-decal-model.js).
-function addReplayDecal(cx,cz,ax,az,ra,rc,mat,order){
-  mat.opacity=0;
-  const step=drawnGroundStepAt(cx,cz);
-  const d=step>0?planGroundDecal(terrainHeight,cx,cz,ax,az,ra,rc,step,DROP_REPLAY_LOOK.decalLiftM,0.3)
-    :planGroundDecal(terrainHeight,cx,cz,ax,az,ra,rc,2,1.0,0.3); // no chunk drawn there (cannot happen near the aircraft)
-  if(!d)return null;
-  const g=new THREE.BufferGeometry();
-  g.setAttribute('position',new THREE.BufferAttribute(d.positions,3));g.setAttribute('uv',new THREE.BufferAttribute(d.uvs,2));
-  g.setIndex(new THREE.BufferAttribute(d.indices,1));
-  const m=new THREE.Mesh(g,mat);
-  m.renderOrder=order;m.frustumCulled=false;
-  scene.add(m);
-  return m;
-}
-
-/* ---- the burnt trees ---- */
-
-/* The trees on the burnt ground are hidden and charred trunks stand in their place; those around it are scorched
-   brown. Returns what was changed, to put back (restoreReplayTrees). */
-function burnReplayTrees(fire){
-  const L=DROP_REPLAY_LOOK,changed={hidden:[],tinted:[],meshes:new Set()},m4=new THREE.Matrix4(),zero=new THREE.Matrix4().makeScale(0,0,0);
-  const col=new THREE.Color(),q=new THREE.Quaternion(),sc=new THREE.Vector3(),ps=new THREE.Vector3(),up=new THREE.Vector3(0,1,0);
-  let snags=0;
-  forEachTreeNear(fire.x,fire.z,L.scorchedRadiusM,(im,n,x,y,z,size,turn,d)=>{
-    if(d<L.burntRadiusM){
-      im.getMatrixAt(n,m4);changed.hidden.push([im,n,m4.clone()]);im.setMatrixAt(n,zero);
-      if(snags<L.snagMax){
-        q.setFromAxisAngle(up,turn);sc.set(size*1.1,size*(0.8+0.2*((n*7)%5)/4),size*1.1);ps.set(x,y-0.3,z);
-        snagMesh.setMatrixAt(snags++,m4.compose(ps,q,sc));
-      }
-    }else if(im.instanceColor){
-      im.getColorAt(n,col);changed.tinted.push([im,n,col.clone()]);
-      const k=(d-L.burntRadiusM)/(L.scorchedRadiusM-L.burntRadiusM); // 0 at the burnt edge .. 1 at the green
-      im.setColorAt(n,col.setRGB(lerp(0.22,col.r,k*k),lerp(0.12,col.g,k*k),lerp(0.06,col.b,k*k)));
-    }
-    changed.meshes.add(im);
-  });
-  for(const im of changed.meshes){im.instanceMatrix.needsUpdate=true;if(im.instanceColor)im.instanceColor.needsUpdate=true;}
-  snagMesh.count=snags;snagMesh.instanceMatrix.needsUpdate=true;snagMesh.visible=snags>0;
-  return changed;
-}
-function restoreReplayTrees(changed){
-  snagMesh.visible=false;snagMesh.count=0;
-  if(!changed)return;
-  for(const [im,n,m] of changed.hidden)im.setMatrixAt(n,m);
-  for(const [im,n,c] of changed.tinted)im.setColorAt(n,c);
-  for(const im of changed.meshes){im.instanceMatrix.needsUpdate=true;if(im.instanceColor)im.instanceColor.needsUpdate=true;}
-}
-// Every drawn tree within r of (x, z): fn(instanced mesh, its instance, world x, foot y, z, height, turn, distance).
-function forEachTreeNear(x,z,r,fn){
-  const S=CH.size;
-  for(let cz=Math.floor((z-r)/S);cz<=Math.floor((z+r)/S);cz++)for(let cx=Math.floor((x-r)/S);cx<=Math.floor((x+r)/S);cx++){
-    const rec=chunks.get(chunkKey(cx,cz));
-    if(!rec||!rec.trees||!rec.treeMeshes)continue;
-    const T=rec.trees,count=[0,0],ox=cx*S,oz=cz*S;
-    for(let i=0;i<T.length;i+=7){
-      const kind=T[i+6]===0?0:1,n=count[kind]++,im=rec.treeMeshes[kind];
-      if(!im)continue;
-      const tx=ox+T[i],tz=oz+T[i+2],d=Math.hypot(tx-x,tz-z);
-      if(d<r)fn(im,n,tx,T[i+1],tz,T[i+3],T[i+4],d);
-    }
-  }
 }
 
 /* ---- a miss: a line across the gap from the middle of the water to the fire, with its length ---- */

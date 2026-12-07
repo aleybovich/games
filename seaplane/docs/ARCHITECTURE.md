@@ -40,7 +40,9 @@ seaplane/
                            cinematic.js runs it (sim.cinematic: the camera, the overlay, skipping, the particles put back, 4.23)
     drop-replay-model.js   the water bomber's drop replay, pure (unit-tested): timeline, camera path, fire states, the pass;
                            drop-replay-view.js draws it over a cinematic (the Drop replay setting, 4.6, 4.23)
-    ground-decal-model.js  a mark laid on the ground exactly as it is drawn, pure (unit-tested; the replay's burnt and wet ground)
+    ground-decal-model.js  a mark laid on the ground exactly as it is drawn, pure (unit-tested; the burnt and the wet ground)
+    burn-scar-model.js     what a fire put out leaves (trees burnt to trunks, scorched around), pure (unit-tested);
+                           burn-scar-view.js draws it and keeps it for the rest of the mission (4.23)
     physics.js input.js audio.js task-helpers.js tasks.js tasks/*.js task-runtime.js
     dock-view.js (draws the home dock beside START, 4.7)
     menu.js trim.js render-pose.js camera.js cinematic-model.js cinematic.js drop-replay-model.js drop-replay-view.js
@@ -594,10 +596,12 @@ does to the fire, so what is drawn and what is scored are the same point.
   that far").
 - *Drawing.* While it falls the load is drawn as a slug of water breaking up into a cloud of rain and mist
   (`water-cloud-model.js` / `water-cloud-view.js`, 4.23 "The water"): its parcels follow the drop model's own fall
-  and come down on the scored wet ellipse; whatever is still in the air at the landing comes down at once.
+  and come down on the scored wet ellipse; whatever is still in the air when the drop is scored (the tail) goes on
+  falling with the flight's time until it is down (`letWaterCloudFall`, on the `frame` event: still while a replay
+  pauses the flight). What the water put out stays burnt for the rest of the mission (4.23, "The burn scar").
 - *The replay* (setting **Drop replay: On / Off**, store key `set.dropReplay`, default On; 4.23). When the water lands
-  the flight pauses for a replay of 6 s (`js/core/drop-replay-model.js`, pure; `js/core/drop-replay-view.js`): the drop
-  again from its release, the fire answering the verdict, and the verdict in the letterbox ("✓ Fire out!",
+  the flight pauses for a replay of about 5.6 s (`js/core/drop-replay-model.js`, pure; `js/core/drop-replay-view.js`):
+  the drop again from its release, the fire answering the verdict, and the verdict in the letterbox ("✓ Fire out!",
   "✓ Partly out: 60 % wet", "✗ Missed: short by 94 m"). The flash comes at the landing as before; the toast (or the
   result screen of a fire put out) comes when the replay ends or is skipped. With the setting Off the feedback is at
   once, as before.
@@ -2243,11 +2247,12 @@ and the page reloads to a fresh start. Other games on the same site keep their s
 
 ### 4.23 The cinematic pause and the drop replay: `sim.cinematic`
 
-The owner's request: when a drop lands, the flight pauses exactly, a TV-style replay of about 6 s shows the water
+The owner's request: when a drop lands, the flight pauses exactly, a TV-style replay of about 5.6 s shows the water
 hitting (or missing) the fire, and the flight resumes exactly. Core: `js/core/cinematic-model.js` (pure, unit-tested)
 and `js/core/cinematic.js` (the reusable service), `js/core/drop-replay-model.js` (pure, unit-tested) and
 `js/core/drop-replay-view.js` (the drop replay on it), `js/core/water-cloud-model.js` / `water-cloud-view.js` (the
-water in the air, also in flight), `js/core/ground-decal-model.js` (marks on the ground), `css/cinematic.css`, the `#cine` overlay in `index.html`; the
+water in the air, also in flight), `js/core/ground-decal-model.js` (marks on the ground), `js/core/burn-scar-model.js`
+/ `burn-scar-view.js` (what the water put out stays burnt), `css/cinematic.css`, the `#cine` overlay in `index.html`; the
 wiring is `updateSim` (main.js), `updateCamera` (camera.js) and `land()` in `tasks/water-bomber.js`.
 
 ```
@@ -2293,54 +2298,75 @@ and its own: Turbo lets go when it starts and cannot run while it plays (`keepGo
 on false (Off, or no pause possible) the feedback is given at once. The fire's strength is changed at the landing as
 before; the replay draws the fire from `strengthBefore` (`fire.shown`, which the glow reads) and lets go of it at the
 end. Everything is planned once at the start by `planDropReplay(input, groundAt)` (pure, `DROP_REPLAY_CFG`):
-- *Timeline* (6.3 s, kept within 5..7). Real seconds τ map to drop seconds s (0 at the release) by a monotone Hermite
-  (Fritsch–Carlson) curve: from 0.9 s before the release while the camera moves in (1 s), the high part of the fall
-  sped up, the last 0.45 s before the impact slowed to 0.5×, then up toward real time for the fire's response, and
-  back to the pilot's view over the last 1.1 s. Slow motion slows the particles too.
+- *Timeline* (5.6 s, kept within 5..7). Real seconds τ map to drop seconds s (0 at the release) by a monotone Hermite
+  (Fritsch–Carlson) curve: the aircraft coming up to the release at about real time (the release 0.8 s in, 0.58 s
+  after the cut), the high part of the fall sped up, the last 0.45 s before the impact slowed to 0.5×, then up toward
+  real time for the fire's response, and the cut back 0.22 s before the end. Slow motion slows the particles too.
+- *Cuts* (`replayCameraWeight`, `replayBlackAt`). The replay opens and closes with a quick dip to black: the screen
+  fades to black over 0.16 s, is all black for 0.08 s, and fades in over 0.16 s, with a hard cut in the middle (a
+  black sheet in the overlay's layer, `.cine-black`, its opacity set every frame). In: from the pilot's view (τ = 0)
+  to the camera beside the track at τ = 0.22 s. Out: from the orbit back to the pilot's view 0.22 s before the end, so
+  the clip ends on the chase view fading in, the same frame the flight goes on from. The aircraft and its copy change
+  places at the cuts, in the black.
 - *The water* is drawn by `water-cloud-view.js` from `water-cloud-model.js`, both shared with the flight (below, "The
   water"). Its parcels follow the drop model's own fall (`dropAt`) and come down on the same ellipse that was scored.
 - *The fire.* The fire's 96 sample points (`fireSamplePoint`, the scoring's own) split into wet and dry cells
   (`dropReplayCells`); `replayFireAt(kind, u)` gives each moment's flames on wet and dry cells, dark smoke, steam,
-  smoulder and wet ground. **Out:** a thin puff of steam from the wet cells (peak 0.25 s after the impact, dying
-  away over about 1 s, grey-white at alpha 0.09: never a white wall), the flames die within about 1 s, the smoke
-  already in the air turns grey and thins, then a few grey wisps smoulder from the burnt ground. **Partial:** the wet part dies with
-  steam and smoulders, the dry part burns on smaller with its dark smoke. **Miss:** the splash beside the fire, which
-  burns on unchanged, and a dashed line across the gap from the splash to the fire with its length ("94 m"), drawn in
-  the overlay's layer. Flames and sparks are the embers system, smoke the smoke system (a column built up over 14 s
-  when the replay starts), steam and wisps light smoke particles (left alone by the thinning).
-- *The burnt ground.* Under the fire (19 m) the ground is a charcoal-black stain with dark brown, a few ash flecks and
-  a ragged edge of scorched brown grass; the trees on it are hidden (their instance matrix zeroed) and charred snags
-  stand in their place (one `InstancedMesh` of at most 64: a broken trunk with bare branch stubs, charcoal and dark
-  brown vertex colours, scaled by the tree's height and turned as it was); the trees out to 27 m are tinted
-  scorched brown (instance colour). Everything is put back when the replay ends. Where the water came down the ground
-  darkens over 0.8 s (a cool blue-grey damp stain in uneven patches) over the scored ellipse.
-  - *Stains, not paint.* Both marks multiply the ground under them (custom blending `dst × (colour·α + 1 − α)`, no
-    haze of their own): the ground keeps its light, shade and haze, and only gets darker. Drawn as ordinary
-    transparent dark meshes, the generic haze (`sky.js`) whitened them: that was the "white paste".
-  - *On the slope as drawn.* `ground-decal-model.js` builds each mark on the terrain grid that is actually drawn
-    there (`drawnGroundStepAt`: the chunk's size over its LOD's segments), with vertices at the grid's own vertices and
-    edge middles and the triangles cut along the same diagonal, so every triangle of the mark lies in a triangle of
-    the terrain and is lifted only 6 cm (the logarithmic depth buffer makes polygon offset useless; a mark draped on
-    `terrainHeight` floated or sank by up to a metre on rough ground). Cells reaching into the lake are left out.
-- *The camera* (`replayRawCamera`, `replayScenePose`, `replaySkyLook`). Two cuts disguised as camera moves: from the
-  pilot's view it **tilts up into the sky** (82°, by 30 % of the first second), moves and turns while it sees nothing
-  but sky, and **comes down on the pass**: a camera standing beside the track 24 m past the release point, 34 m to the
-  side and 4 m below the aircraft, aimed 2.5 m under it, so the aircraft flies past close and large (perspective
-  does the rest: it shrinks as it flies away) and the water is seen leaving its belly. The aim then follows the
-  falling water down to the fire; from just before the impact the camera **circles the fire and the splash** (150°,
-  at 15° elevation, 95..320 m out: `replayFraming`), and goes back to the pilot's view the same way, through the
-  sky. Of the 4 combinations of track side and way round, the one needing the least lifting over the terrain is used
-  (`planDropReplay`: on a hillside, over the valley). **Terrain:** sampled every 1/30 s, the camera is lifted to stay
-  30 m above the ground under it and to see its aim over any ridge (6 m clearance of the sightline); the lift is held,
-  blurred and scaled by the camera weight, so it is smooth and gone at both ends. The path is Catmull-Rom between
-  samples.
+  embers, smoulder and wet ground. **Out:** the flames the water reaches collapse within 0.3 drop seconds (about half a
+  second of the slowed replay; the flame and spark particles already up there are quenched too,
+  `quenchReplayFlames`, rather than living out their time), leaving a few embers glowing on the ground for a couple
+  of seconds; a thin puff of steam from the wet cells (peak 0.25 s after the impact, dying away over about 1 s,
+  grey-white at alpha 0.07: never a white wall); the smoke already in the air turns grey and thins; then a few grey
+  wisps smoulder from the burnt ground. The verdict ("Fire out!") comes up 0.4 drop seconds after the impact, once the
+  flames are visibly out. **Partial:** the same on the wet part (quenched within 4 m of its points), the dry part
+  burns on smaller with its dark smoke. **Miss:** the splash beside the fire, which burns on unchanged, and a dashed
+  line across the gap from the splash to the fire with its length ("94 m"), drawn in the overlay's layer. Flames,
+  sparks and embers are the embers system, smoke the smoke system (a column built up over 14 s when the replay starts,
+  narrower and fainter than the live one so the fire and the water show through), steam and wisps light smoke
+  particles (left alone by the thinning). Where the water came down the ground darkens over 0.8 s (a cool blue-grey
+  damp stain in uneven patches) over the scored ellipse.
+- *The camera* (`replayRawCamera`, `replayScenePose`). After the cut it stands beside the track 24 m past the release
+  point, 34 m to the side and 4 m below the aircraft, aimed 2.5 m under it, so the aircraft flies past close and large
+  (perspective does the rest: it shrinks as it flies away) and the water is seen leaving its belly. The aim then
+  follows the falling water down to the fire; from just before the impact the camera **circles the fire and the
+  splash** (150°, at 15° elevation, 95..320 m out: `replayFraming`) until the cut back. Of the 4 combinations of track
+  side and way round, the one needing the least lifting over the terrain is used, the side the smoke drifts toward
+  costing extra (so the column leans away from the camera rather than over the shot, where the ground allows;
+  `planDropReplay`). **Terrain:** sampled every 1/30 s, the replay's camera is lifted to stay 30 m above the ground
+  under it and to see its aim over any ridge (6 m clearance of the sightline); the lift is held and blurred, so it
+  is smooth. The path is Catmull-Rom between samples and never reaches across a cut (`replayCameraAt`), and the
+  pilot's view on either side of the cuts is left exactly as it was.
 - *The aircraft.* A full copy of the aircraft (`plane.root.clone()`: the same geometries and materials, the real
   livery, opaque, nothing to compile) flies the pass: straight on before the release, a Hermite from the release
   position and velocity to where the aircraft is now (reached at the impact), straight on beyond; its attitude
   slerps from the release's to the present one and its propeller turns at the engine's rpm (in drop seconds, so
-  slowed in slow motion). The real aircraft is hidden while the copy flies; they change places (with the burnt
-  ground and trees) in the middle of each look at the sky (`replayPlaneShown`), when neither is in the shot, so the
-  aircraft is never seen twice or seen to jump.
+  slowed in slow motion). The real aircraft is hidden while the copy flies; they change places at the cuts
+  (`replayPlaneShown`), so the aircraft is never seen twice or seen to jump.
+- *The burn scar* (`burn-scar-model.js`, pure; `burn-scar-view.js`). What the water put out stays burnt, in the replay
+  and after it, with or without the replay: `land()` records the drop's part (`burnScarFromDrop`: all of the fire when
+  it is out, the wetted points of a partial hit; nothing for a miss; several drops add up). Under the fire (19 m)
+  the ground is a charcoal-black stain with dark brown, a few ash flecks and a ragged edge of scorched brown grass.
+  The trees where the fire was put out (all within 19 m, or within 6 m of a wetted point) are hidden (their instance
+  matrix zeroed) and charred snags stand in their place (one `InstancedMesh` of at most 64: a broken trunk with bare
+  branch stubs, charcoal and dark brown vertex colours, scaled by the tree's height and turned as it was); the trees
+  around them are tinted scorched brown (instance colour, less farther out: to 27 m, or 14 m from a wetted point).
+  - *Timing.* The fire has been burning a while, so the replay shows the scorched ground under it from the cut in,
+    hit or miss (and takes it away again at the cut out after a miss). The new trunks are held back until 0.2 drop
+    seconds after the impact (in the steam), then stay. A replay skipped earlier shows them at its end.
+  - *How long.* For the rest of the mission (also through Keep flying after it): it goes when another task starts
+    (`task:start` not `continued`) or the aircraft is put somewhere (`reset`); a rewind to before a drop takes that
+    drop's part back (each part keeps the flight time it was made at). A terrain chunk drawn again near it (another
+    level of detail) gets the scar again on its own trees and ground (`chunk:add`).
+  - *Stains, not paint.* The burnt and the wet ground multiply the ground under them (custom blending
+    `dst × (colour·α + 1 − α)`, no haze of their own): the ground keeps its light, shade and haze, and only gets
+    darker. Drawn as ordinary transparent dark meshes, the generic haze (`sky.js`) whitened them: that was the
+    "white paste".
+  - *On the slope as drawn.* `ground-decal-model.js` builds each mark (`addGroundMark`) on the terrain grid that is
+    actually drawn there (`drawnGroundStepAt`: the chunk's size over its LOD's segments), with vertices at the grid's
+    own vertices and edge middles and the triangles cut along the same diagonal, so every triangle of the mark lies in
+    a triangle of the terrain and is lifted only 6 cm (the logarithmic depth buffer makes polygon offset useless; a
+    mark draped on `terrainHeight` floated or sank by up to a metre on rough ground). Cells reaching into the lake
+    are left out.
 - **Light on phones.** No new shader in flight: the burnt and wet stain materials and the snag material (with an
   instanced, shadow-casting stand-in) are compiled at load (`addWarmUpMaterials`, `addWarmUpObject`); the copy of the
   aircraft uses the aircraft's own materials; the particles are the existing systems (spray 2600, smoke 900, embers
@@ -2350,17 +2376,21 @@ end. Everything is planned once at the start by `planDropReplay(input, groundAt)
   puts the water back in the tank and replays nothing; a rewind during a replay cancels it.
 - **Tests.** Unit `tests/unit/cinematic-model.test.js` (a stand-in flight bit-identical with its history, the same
   frames after, the next frame, skip once, the clock, the bars), `tests/unit/drop-replay-model.test.js` (the timeline
-  monotone with 0.5× at the impact, the camera above the terrain plus margin over flat and hilly made-up terrain and
-  the real coast, the sightline, smoothness (speed and acceleration limits, looser while it looks at the sky), start
-  and end at the pilot's view, the copy and the aircraft changing places only while both are more than 60° off the
-  camera's aim, the aircraft within 70 m and 20° of the aim at the release, the water within 30° and the fire within
-  40° at the impact, the orbit turning at least 100°, the fire per verdict, the captions, the cells against
-  `fireCoverage`), `tests/unit/water-cloud-model.test.js` (every parcel lands on its planned point of the scored
-  ellipse and they cover it, the slug's length and width, monotone paths with matching velocities, the tail lands
-  later, breakup bounds, mist mostly early) and `tests/unit/ground-decal-model.test.js` (the drawn height on the
-  chunk's diagonal, the mark's vertices on the drawn ground, the ellipse covered, the lake left out). Browser
-  `tests/e2e/drop-replay.test.js` (a hit, a partial and a miss: about 6 s, caption, bars, the state after deep-equal
-  to before; skip by key and by click; Turbo; rewind; the setting Off; no shader compiled).
+  monotone with 0.5× at the impact, the cuts (black at each, short dips, nothing else dark, 5..6 s in all), the camera
+  above the terrain plus margin over flat and hilly made-up terrain and the real coast, the sightline, smoothness
+  (speed and acceleration limits, jumps only at the cuts), start and end at the pilot's view, the copy and the
+  aircraft changing places only at the cuts in the black, the aircraft within 70 m and 20° of the aim at the release,
+  the water within 30° and the fire within 40° at the impact, the orbit turning at least 100°, the side away from
+  the smoke's drift, the fire per verdict (the flames out by the flame-out time, before the verdict, embers after),
+  the captions, the cells against `fireCoverage`), `tests/unit/water-cloud-model.test.js` (every parcel lands on its
+  planned point of the scored ellipse and they cover it, the slug's length and width, monotone paths with matching
+  velocities, the tail lands later, breakup bounds, mist mostly early), `tests/unit/ground-decal-model.test.js` (the
+  drawn height on the chunk's diagonal, the mark's vertices on the drawn ground, the ellipse covered, the lake left
+  out) and `tests/unit/burn-scar-model.test.js` (nothing burnt by a miss, all of it by a hit, only the wetted part of a
+  partial hit, drops adding up, scorched less farther out). Browser `tests/e2e/drop-replay.test.js` (a hit, a partial
+  and a miss: about 6 s, caption, bars, the state after deep-equal to before, the burn scar after (none for a miss);
+  skip by key and by click; Turbo; rewind; the setting Off (the scar, and the tail of the load still coming down after
+  the drop is scored); no shader compiled).
   `node tests/harness/drop-replay-seq.mjs [--quality high] [--only hit,partial,miss] [--every 0.25] [--out dir]` saves
   the frames of each replay at 844x390 to `tests/artifacts/drop-replay/<take>/` and
   contact sheets `<take>-<n>.png`, to be looked at in order.
