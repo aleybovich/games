@@ -35,6 +35,7 @@ SIM.on('reset',()=>{camInit=false;});
 // camera only shows where stepChaseCamera has eased it to.
 function updateCamera(dt){
   if(window.__camHold)return;
+  if(cinematicCamera(camera))return; // a cinematic (cinematic.js) has the camera
   const root=plane.root;const pose=RENDER_POSE;
   if(mode==='menu'||mode==='loading'){orbitA+=dt*0.08;const r=17;camPos.set(pose.pos.x+Math.sin(orbitA)*r,pose.pos.y+3.2,pose.pos.z+Math.cos(orbitA)*r);
     camera.position.copy(camPos);camera.up.set(0,1,0);camera.lookAt(pose.pos.x-2,pose.pos.y+1.2,pose.pos.z);camInit=false;return;}

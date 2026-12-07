@@ -108,7 +108,7 @@ function flyFrameFixed(steps){
 const turboFrameIo={
   now:()=>performance.now(),
   runFrame:dt=>simFrame(dt),
-  keepGoing:()=>mode==='fly',
+  keepGoing:()=>mode==='fly'&&!cinematicPlaying(), // a cinematic that starts pauses the flight at once (cinematic.js)
   rate:()=>turbo.rate,
   budgetMs:()=>turbo.budgetMs,
 };
@@ -116,9 +116,16 @@ function updateSim(dt){
   // after a rewind the flight waits a moment, counting down: the flight does not move and features get frame(0)
   if(mode==='fly'&&holdAfterRewind(dt)){SIM.emit('frame',0);stepWorldMotion(dt);return;}
   if(mode!=='fly'){simFrame(dt);return;}
+  // a cinematic (cinematic.js, the drop replay) takes the frame instead of the flight: nothing of the flight moves and
+  // features get frame(0); when it ends the flight goes on with the next frame as if no time had passed (4.23)
+  if(stepFlightOrCinematic(CINE,dt,cinematicIo)==='cinematic')SIM.emit('frame',0);
+}
+// One drawn frame of the flight: Turbo's hold steps, then its simulation frames (one at 1x).
+function flyDrawnFrame(dt){
   turboHoldTick(dt);
   turboFramesRan(runTurboFrames(dt,turboFrameIo,TURBO_CFG),dt);
 }
+cinematicIo.fly=flyDrawnFrame;
 
 // One simulation frame of dt, whatever the mode.
 function simFrame(dt){
@@ -253,7 +260,7 @@ function renderFrame(dt){
   followWithWater(pose.pos);
   applyEnv(dt);
   for(const b of bobbers){const h=waveHeight(b.position.x,b.position.z,pose.time);b.position.y=h-0.1;b.rotation.x=Math.sin(pose.time*1.3+b.position.x)*0.08;b.rotation.z=Math.cos(pose.time*1.1+b.position.z)*0.08;}
-  for(const f of fires)f.glow.material.opacity=f.strength*(0.75+Math.random()*0.25);
+  for(const f of fires)f.glow.material.opacity=(f.shown!=null?f.shown:f.strength)*(0.75+Math.random()*0.25); // shown: a replay's own (drop-replay-view.js)
   // strobes and beacon
   {const tt=U.uTime.value;const fl=(tt%1.3)<0.06||((tt%1.3)>0.16&&(tt%1.3)<0.2);plane.strobes.forEach(s=>{s.m.visible=fl;s.sp.scale.setScalar(fl?1.0:0.01);});
    const bc=Math.max(0,Math.sin(tt*5.5))**8;plane.beacon.sp.scale.setScalar(0.12+bc*0.6);plane.beacon.m.material.color.copy(plane.beacon.base).multiplyScalar(0.15+bc);}

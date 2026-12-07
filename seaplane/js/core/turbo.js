@@ -131,6 +131,7 @@ SIM.on('reset',()=>{turbo.fuelLow=false;dropTurbo(null);});
 SIM.on('task:start',()=>dropTurbo(null));
 SIM.on('task:end',()=>dropTurbo(null));
 SIM.on('rewind',()=>dropTurbo(null));
+SIM.on('cinematic:start',()=>{releaseTurbo(null);dropTurbo(null);}); // a replay runs on its own clock (4.23)
 SIM.on('crash',()=>dropTurbo('crash'));
 SIM.on('touchdown',()=>dropTurbo('water'));
 SIM.on('aircraft:fuel-low',()=>{turbo.fuelLow=true;dropTurbo('fuel');});

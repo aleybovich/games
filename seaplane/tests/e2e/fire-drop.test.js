@@ -11,7 +11,8 @@ const ARTIFACTS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 const SEED = 7;
 let game;
 before(async () => {
-  game = await launchGame({ size: 'phone' });
+  // the drop's own verdict and feedback, at once: the replay that plays first with Drop replay On is drop-replay.test.js
+  game = await launchGame({ size: 'phone', storage: { 'ff.set.dropReplay': '"off"' } });
 });
 after(() => game && game.close());
 

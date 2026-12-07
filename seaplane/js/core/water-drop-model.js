@@ -91,16 +91,28 @@ function dropMiss(impact,fire){
   };
 }
 
-/* The share (0..1) of the fire's disc that the wet patch covers. The disc is sampled at 96 points spread evenly
-   over its area (a sunflower pattern), each tested against the ellipse; always the same points, so repeatable. */
+/* The fire's disc is sampled at 96 points spread evenly over its area (a sunflower pattern), always the same points,
+   so the coverage is repeatable. Point i, in metres from the fire's middle: along the track and to the right of it.
+   The drop replay (drop-replay-model.js) draws the fire at these same points, so what it shows wet is what counts. */
 const COVERAGE_SAMPLES=96,GOLDEN_ANGLE=Math.PI*(3-Math.sqrt(5));
+function fireSamplePoint(i,cfg,out){
+  const r=cfg.fireRadiusM*Math.sqrt((i+0.5)/COVERAGE_SAMPLES),a=i*GOLDEN_ANGLE;
+  out.along=r*Math.cos(a);out.cross=r*Math.sin(a);
+  return out;
+}
+/* Is a point of the fire (along, cross from its middle, m) inside the wet patch? */
+function fireSampleWet(along,cross,miss,cfg){
+  // this point of the fire, seen from the middle of the wet patch, in patch half-axes
+  const u=(along-miss.alongM)/cfg.footHalfLengthM,v=(cross-miss.crossM)/cfg.footHalfWidthM;
+  return u*u+v*v<=1;
+}
+const FIRE_SAMPLE={along:0,cross:0};
+/* The share (0..1) of the fire's disc that the wet patch covers: the share of its sample points inside the patch. */
 function fireCoverage(miss,cfg){
   let wet=0;
   for(let i=0;i<COVERAGE_SAMPLES;i++){
-    const r=cfg.fireRadiusM*Math.sqrt((i+0.5)/COVERAGE_SAMPLES),a=i*GOLDEN_ANGLE;
-    // this point of the fire, seen from the middle of the wet patch, in patch half-axes
-    const u=(r*Math.cos(a)-miss.alongM)/cfg.footHalfLengthM,v=(r*Math.sin(a)-miss.crossM)/cfg.footHalfWidthM;
-    if(u*u+v*v<=1)wet++;
+    const p=fireSamplePoint(i,cfg,FIRE_SAMPLE);
+    if(fireSampleWet(p.along,p.cross,miss,cfg))wet++;
   }
   return wet/COVERAGE_SAMPLES;
 }

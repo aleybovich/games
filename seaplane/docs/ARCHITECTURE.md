@@ -7,7 +7,8 @@ If the code and this file disagree, that is a bug: fix one of them in the same c
 Contents: 1 file map, 2 load order, 3 conventions and units, 4 the public API (4.7: the world, with the docks,
 4.9: the nav map, with the target's line of sight, 4.12: the wind service, 4.13: the aircraft service,
 4.14: the flight log, 4.15: the missions, 4.16: the wildlife service, 4.17: the crash debrief, 4.18: the work mode,
-4.19: time of day and weather, 4.20: the landing school, 4.21: Turbo, 4.22: saved session and reset),
+4.19: time of day and weather, 4.20: the landing school, 4.21: Turbo, 4.22: saved session and reset,
+4.23: the cinematic pause and the drop replay),
 5 events, 6 HUD and menu, 7 adding a feature, 8 tests, 9 offline, 10 gotchas.
 
 ## 1. File map
@@ -33,9 +34,14 @@ seaplane/
     session-model.js       where the player left off and what a reset clears, pure (unit-tested); session.js wires it (4.22)
     ring-model.js          passing a marker ring, pure (unit-tested); the ridge run's tick and cross
     water-drop-model.js    the water bomber's drop, pure (unit-tested): its fall, where it lands, how much of the fire it wets
+    cinematic-model.js     the cinematic pause, pure (unit-tested): its clock, the gate between flight and cinematic, the bars;
+                           cinematic.js runs it (sim.cinematic: the camera, the overlay, skipping, the particles put back, 4.23)
+    drop-replay-model.js   the water bomber's drop replay, pure (unit-tested): timeline, camera path, fire states, ghost;
+                           drop-replay-view.js draws it over a cinematic (the Drop replay setting, 4.6, 4.23)
     physics.js input.js audio.js task-helpers.js tasks.js tasks/*.js task-runtime.js
     dock-view.js (draws the home dock beside START, 4.7)
-    menu.js trim.js render-pose.js camera.js sightline-model.js target-sight.js hud.js nav-map.js nav-map-input.js
+    menu.js trim.js render-pose.js camera.js cinematic-model.js cinematic.js drop-replay-model.js drop-replay-view.js
+    sightline-model.js target-sight.js hud.js nav-map.js nav-map-input.js
     rewind-history.js rewind.js
     dock-model.js          the wooden docks as numbers, pure (unit-tested in Node); dock-view.js draws them (4.7)
     home-site.js           where home is: START, the berth every flight starts at, and the home dock's plan (4.7)
@@ -585,7 +591,14 @@ does to the fire, so what is drawn and what is scored are the same point.
   that far").
 - *Drawing.* While it falls, each task update adds spray around `dropAt(release, t)` with the load's velocity, widening
   toward the wet patch; at the landing the splash is spread over the wet ellipse centred on the impact point.
-- *State on the task* (for tests): `drop` `{ release, impact, t0 }` while a load is in the air (`t0` is `ctx.time`),
+- *The replay* (setting **Drop replay: On / Off**, store key `set.dropReplay`, default On; 4.23). When the water lands
+  the flight pauses for a replay of 6 s (`js/core/drop-replay-model.js`, pure; `js/core/drop-replay-view.js`): the drop
+  again from its release, the fire answering the verdict, and the verdict in the letterbox ("✓ Fire out!",
+  "✓ Partly out: 60 % wet", "✗ Missed: short by 94 m"). The flash comes at the landing as before; the toast (or the
+  result screen of a fire put out) comes when the replay ends or is skipped. With the setting Off the feedback is at
+  once, as before.
+- *State on the task* (for tests): `drop` `{ release, impact, t0, plane }` while a load is in the air (`t0` is
+  `ctx.time`, `plane` `{ pos, vel, q }` the aircraft at the release, for the replay),
   `lastDrop` `{ release, impact, verdict, splash }` after it landed. A rewind to before the release puts the water
   back in the tank.
 - *Before* (the bug this replaced): the task judged at the press of the button, with the water thrown
@@ -2143,7 +2156,8 @@ sim.turbo.holdSteps     [{ heldS: 0, rate: 2 }, { heldS: 1, rate: 4 }, { heldS: 
   | `message` | a banner comes up (`ui:banner`) | new message |
   | `action` | a new action comes up on the action button (`ui:action`) | action ready |
 
-  Dropped silently (also cutting a hold): the menu opening, a reset, a task start or end, a rewind. A press that cannot
+  Dropped silently (also cutting a hold): the menu opening, a reset, a task start or end, a rewind, a cinematic
+  starting (`cinematic:start`, the drop replay: its clock is its own, 4.23). A press that cannot
   engage Turbo shows why instead ("Turbo works in the air only", "Turbo: climb above 300 ft first", ...) and stays cut
   while held. Turbo always starts at 1x.
 - **On screen.** TURBO is a button at the top of the power read-outs beside the throttle (`#b-turbo`, first in
@@ -2223,6 +2237,98 @@ and the page reloads to a fresh start. Other games on the same site keep their s
   the air and afloat resumed with camera and map, a crash not continued, work and a mission, damaged data, both
   resets with their question; screenshots `session-reset-confirm-phone.png`, `session-reset-confirm-hd.png`).
 
+### 4.23 The cinematic pause and the drop replay: `sim.cinematic`
+
+The owner's request: when a drop lands, the flight pauses exactly, a TV-style replay of about 6 s shows the water
+hitting (or missing) the fire, and the flight resumes exactly. Core: `js/core/cinematic-model.js` (pure, unit-tested)
+and `js/core/cinematic.js` (the reusable service), `js/core/drop-replay-model.js` (pure, unit-tested) and
+`js/core/drop-replay-view.js` (the drop replay on it), `css/cinematic.css`, the `#cine` overlay in `index.html`; the
+wiring is `updateSim` (main.js), `updateCamera` (camera.js) and `land()` in `tasks/water-bomber.js`.
+
+```
+sim.cinematic.play(spec)   -> handle { caption(mark, text), layer, skip() }, or null (not flying, or one plays already)
+   spec: { durationS (1..12 real s), label ('REPLAY'), begin(from), update(clockS, dtS) -> scene seconds moved,
+           camera(clockS, out) -> fills { px,py,pz, lx,ly,lz, ux,uy,uz } (false: leave the camera), end(reason) }
+sim.cinematic.active()     -> one plays
+sim.cinematic.skip()       end it now ('skip')
+sim.cinematic.clock()      -> its clock in real seconds (0 when none)
+sim.cinematic.durationS()  -> its length (0 when none)
+```
+
+**The pause is exact because the flight is not run at all.** `updateSim` asks `stepFlightOrCinematic(CINE, dt, io)`
+once per drawn frame: with no cinematic it flies the frame as always (`flyDrawnFrame`: the Turbo hold tick and
+`runTurboFrames`); while one plays it gives the frame to the cinematic instead and emits `frame(0)` (as the rewind
+hold does). So no physics step, no change to `acc`, no input read, no task update, no `ctx.time`, no wind, swell or
+mission clock, no `recordRewindPoint`: nothing of the flight moves and nothing is recorded for rewinding. A cinematic
+asked for during a flying frame (the water lands inside a task update) takes the next drawn frame, and when it ends
+the next frame flies on from the same state: the flight flies exactly the frames it would have flown without it (unit
+test on a stand-in flight with an accumulator and a recorder; e2e: `sim.debug.snapshot()`, `acc`, the controls, the
+task, the rewind history, the camera and the wind deep-equal before and after). The cinematic's clock is real time
+and its own: Turbo lets go when it starts and cannot run while it plays (`keepGoing` is false).
+- **The scene.** At its first frame `cinematic.js` records the view the player had (`from`: the camera's position, a
+  point 120 m ahead, its up), saves the particle systems (`spray`, `smoke`, `embers`: `saveTo` / `restoreFrom`,
+  typed-array copies made once), clears the spray, keeps the young smoke, fades smoke within 70 m of the camera
+  (uniform `uNear`, so a camera passing through a column does not turn the screen grey) and calls `begin(from)`.
+  Every frame: `update(clockS, dt)` draws the scene and returns the seconds it moved (slow motion: the particles are
+  stepped by that), then the bars. `updateCamera` asks `cinematicCamera(camera)` first. At the end the particles and
+  `uNear` are put back and the chase camera has its camera again, so the next drawn frame is the one the player left:
+  the same camera, spray, smoke and foam (foam is not stepped meanwhile).
+- **The overlay.** Letterbox bars slide in over 0.45 s and out over the last 0.45 s (`cinematicBars`); a small label
+  (REPLAY, with a blinking red dot) and "Tap to skip" in the top bar; the caption in the bottom bar (a green ✓ or a red
+  ✗ and a big line, `caption(mark, text)`); the HUD faded and inert (`body.cine-on`).
+- **Skipping.** Any key (not a modifier, not a repeat) skips it and does nothing else: a capture-phase listener on the
+  window stops it (F does not move the flaps); key releases pass, so held controls stay as held. A tap or a click on
+  the overlay skips it; the overlay captures that pointer and stays (invisible) until its release, at most 0.7 s, so
+  the release lands on nothing below.
+- **Cancelled** (`'cancel'`; the spec's `end` still runs, so no feedback is lost) by a reset, a rewind, a task start
+  and the menu opening. `sim.debug.advance` skips one first (tests fly through drops at full speed).
+
+**The drop replay** (`drop-replay-view.js`; setting **Drop replay: On / Off**, default On, `set.dropReplay`). When
+`land()` has the verdict it asks `startDropReplay({ release, impact, verdict, fire, strengthBefore, plane, onEnd })`;
+on false (Off, or no pause possible) the feedback is given at once. The fire's strength is changed at the landing as
+before; the replay draws the fire from `strengthBefore` (`fire.shown`, which the glow reads) and lets go of it at the
+end. Everything is planned once at the start by `planDropReplay(input, groundAt)` (pure, `DROP_REPLAY_CFG`):
+- *Timeline* (6 s, kept within 5..7). Real seconds τ map to drop seconds s (0 at the release) by a monotone Hermite
+  (Fritsch–Carlson) curve: from 0.7 s before the release while the camera eases out (1 s), the high part of the fall
+  sped up, the last 0.45 s before the impact slowed to 0.5×, then back up to real time for the fire's response, and
+  eased back to the pilot's view over the last 1 s. Slow motion slows the particles too.
+- *The water* is the drop model's own: `dropAt(release, s)` for the falling cloud (spray particles with the load's
+  velocity, widening toward the wet patch), and the splash over the same ellipse that was scored, centred on the impact.
+- *The fire.* The fire's 96 sample points (`fireSamplePoint`, the scoring's own) split into wet and dry cells
+  (`dropReplayCells`); `replayFireAt(kind, u)` gives each moment's flames on wet and dry cells, dark smoke, steam,
+  burnt and wet ground. **Out:** a steam burst from the wet cells, the flames die within about 0.6 s, the smoke in the
+  air turns white and thins, burnt ground. **Partial:** the wet part dies with steam, the dry part burns on smaller,
+  the smoke partly white. **Miss:** the splash beside the fire, which burns on unchanged, and a dashed line across the
+  gap from the splash to the fire with its length ("94 m"), drawn in the overlay's layer. Flames and sparks are the
+  embers system, smoke the smoke system (a column built up over 14 s when the replay starts), steam white smoke; the
+  ground is two draped decals.
+- *Camera.* An orbit around the scene, the same way round throughout (the way that needs less lifting over the
+  terrain): side-on to the fall at the release (90° from the pilot's bearing), 130° at the impact (the gap of a miss
+  reads across the screen), sweeping on to 262°, at 15° elevation and a distance that frames the falling water and
+  the fire, then the splash and the fire (95..320 m), its centre moving from the fall to the impact. It is blended in
+  Cartesian space with the pilot's view by `w` (smooth in over 1 s, out over 1 s), so it starts and ends exactly at the
+  chase camera. **Terrain:** sampled every 1/30 s, the camera is lifted to stay 30 m above the ground under it and to
+  see over any ridge between it and the scene (6 m clearance of the sightline); the lift is held, blurred and scaled
+  by `w`, so it is smooth and gone at both ends. The path is Catmull-Rom between samples.
+- *Ghost.* The aircraft itself stays frozen where it is and is not drawn twice: a translucent clone (one
+  `MeshBasicMaterial`) flies the pass from the release pose to the frozen pose, which it reaches at the impact
+  (Hermite on the release and present positions and velocities), fading in and out.
+- **Light on phones.** No new shader in flight: the ghost, burnt-ground and wet-ground materials are compiled at load
+  (`addWarmUpMaterials`), the particles are the existing systems (embers raised to 500). The e2e test checks that
+  `renderer.info.programs` is the same before and during a replay.
+- **Rewind.** The replay is not in the rewind history (no frame of the flight runs). A rewind to before the release
+  puts the water back in the tank and replays nothing; a rewind during a replay cancels it.
+- **Tests.** Unit `tests/unit/cinematic-model.test.js` (a stand-in flight bit-identical with its history, the same
+  frames after, the next frame, skip once, the clock, the bars) and `tests/unit/drop-replay-model.test.js` (the
+  timeline monotone with 0.5× at the impact, the camera above the terrain plus margin over flat and hilly made-up
+  terrain and the real coast, the sightline, smoothness, start and end at the pilot's view, the fire per verdict, the
+  captions, the cells against `fireCoverage`, the ghost). Browser `tests/e2e/drop-replay.test.js` (a hit, a partial and
+  a miss: about 6 s, caption, bars, the state after deep-equal to before; skip by key and by click; Turbo; rewind; the
+  setting Off; no shader compiled). `node tests/harness/drop-replay-seq.mjs [--quality high] [--only hit,partial,miss]
+  [--every 0.25] [--out dir]` saves the frames of each replay at 844x390 to `tests/artifacts/drop-replay/<take>/` and
+  contact sheets `<take>-<n>.png`, to be looked at in order.
+
+
 ## 5. Events
 
 | Event | Payload | When |
@@ -2251,6 +2357,7 @@ and the page reloads to a fresh start. Other games on the same site keep their s
 | `turbo:changed` | `{ rate, reason }` | Turbo's rate changed (4.21); `reason` the auto-off rule, or null |
 | `ui:banner`, `ui:action`, `ui:flash` | `{ title, kind }`, `{ label }`, `{ kind, sound }` | a banner came up, a new action on the button, a flash (4.8) |
 | `session:reset` | `{ scope, keys }` | saved data is being reset, just before the page reloads (4.22) |
+| `cinematic:start`, `cinematic:end` | `{ label, durationS }`, `{ reason }` | a cinematic was asked for (the flight pauses from the next drawn frame), and it ended: `reason` `'done'`, `'skip'` or `'cancel'` (4.23) |
 | `pilot:input` | `{ control }` | the pilot touched the controls while a task's autopilot flies: `'throttle'` (lever, W/S), `'flaps'` (button, F) at once, `'stick'` (stick, arrow keys, rudder keys, tilt) once held past 0.3 for 0.25 s. A listener that clears the autopilot gets that frame's input at once; the flaps then move as asked (4.19) |
 
 `takeoff`, `touchdown` and `crash` are collected during the physics steps and emitted once
@@ -2474,7 +2581,9 @@ discovery, missions left alone, the service, the map, a reload; `tests/e2e/caree
 end; `tests/e2e/career-hangar.test.js`: upgrades and the second aircraft, 4.18); time of day and weather
 (`tests/unit/atmosphere-sun-clock.test.js`, `atmosphere-sky-weather.test.js`: the sun's path, the clock, the sky
 keys, every weather, blends, the Changing roll; `tests/e2e/atmosphere.test.js`: the three settings, a whole cycle
-without a jump, blends without a pop, fog in the picture, overrides, rewind, a reload, the phone layout, 4.19).
+without a jump, blends without a pop, fog in the picture, overrides, rewind, a reload, the phone layout, 4.19); the
+cinematic pause and the drop replay (`tests/unit/cinematic-model.test.js`, `tests/unit/drop-replay-model.test.js`,
+`tests/e2e/drop-replay.test.js`, frame sequences by `tests/harness/drop-replay-seq.mjs`, 4.23).
 
 The golden fixture (`tests/fixtures/golden.json`) was first recorded from the original
 single-file game; since piece 14 (PLAN 1.7) it holds the trajectories of the realistic drag and

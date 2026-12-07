@@ -28,6 +28,7 @@
 <link rel="stylesheet" href="css/flash.css">
 <link rel="stylesheet" href="css/session.css">
 <link rel="stylesheet" href="css/school.css">
+<link rel="stylesheet" href="css/cinematic.css">
 </head>
 <body>
 
@@ -85,6 +86,13 @@
     <button class="btn big act" id="b-act" hidden><span>Action</span><b id="b-act-l">DROP</b></button>
     <button class="btn big" id="b-flaps" aria-label="Cycle flaps"><span>Flaps</span><b id="h-flaps">0°</b></button>
   </div>
+</div>
+
+<!-- a cinematic over the paused flight (js/core/cinematic.js): letterbox bars, a label, a caption; a tap skips it -->
+<div class="cine" id="cine" hidden>
+  <div class="cine-bar cine-top"><span class="cine-label"><i aria-hidden="true"></i><b id="cine-label">REPLAY</b></span><span class="cine-skip">Tap to skip</span></div>
+  <div class="cine-layer" id="cine-layer"></div>
+  <div class="cine-bar cine-bottom"><div class="cine-cap" id="cine-cap" role="status" hidden><span class="cine-mark" id="cine-mark"></span><span class="cine-text" id="cine-text"></span></div></div>
 </div>
 
 <div class="ov" id="menu" hidden>
@@ -186,6 +194,10 @@
 <script src="js/core/turbo.js"></script>
 <script src="js/core/render-pose.js"></script>
 <script src="js/core/camera.js"></script>
+<script src="js/core/cinematic-model.js"></script>
+<script src="js/core/cinematic.js"></script>
+<script src="js/core/drop-replay-model.js"></script>
+<script src="js/core/drop-replay-view.js"></script>
 <script src="js/core/sightline-model.js"></script>
 <script src="js/core/target-sight.js"></script>
 <script src="js/core/hud.js"></script>

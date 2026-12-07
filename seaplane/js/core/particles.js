@@ -27,17 +27,18 @@ class Particles{
     // particles that glow (additive blending: embers) keep their colour; the others are lit by the day's light
     const glows=blending===THREE.AdditiveBlending;
     this.mat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending,
-      uniforms:{uScale:{value:500},uFade:{value:1},tNoise:U.tNoise,uEnv:ENV_UNIFORM}, // uFade: the frame budget fades a system out (adaptive-resolution.js)
+      uniforms:{uScale:{value:500},uFade:{value:1},uNear:{value:0},tNoise:U.tNoise,uEnv:ENV_UNIFORM}, // uFade: the frame budget fades a system out (adaptive-resolution.js); uNear: particles closer than this to the camera fade out (m, 0: off; a cinematic's camera flying through smoke, cinematic.js)
       vertexShader:`#include <common>
 #include <logdepthbuf_pars_vertex>
 attribute vec3 aColor; attribute float aSize; attribute float aAlpha;
-uniform float uScale;
+uniform float uScale; uniform float uNear;
 varying vec3 vC; varying float vA; varying vec3 vW; varying float vR;
 ${onWater?'varying vec3 vMV; varying float vSize;':''}
 void main(){
   vec4 mv=modelViewMatrix*vec4(position,1.0);
   gl_PointSize=aSize*uScale/max(-mv.z,0.5);
   vW=position; vC=aColor; vA=aAlpha;${onWater?' vMV=mv.xyz; vSize=aSize;':''}
+  if(uNear>0.0)vA*=smoothstep(uNear*0.3,uNear,-mv.z);
   vR=fract(position.x*0.37+position.z*0.73);
   gl_Position=projectionMatrix*mv;
 #include <logdepthbuf_vertex>
@@ -104,8 +105,32 @@ ${onWater?`#if defined(USE_LOGDEPTHBUF)&&defined(USE_LOGDEPTHBUF_EXT)
     }
   }
   clear(){this.n=0;this.geo.setDrawRange(0,0);}
+  // Kills the particles past `share` of their life (the faded tops of a smoke column): room for new ones.
+  cullOlderThan(share){
+    for(let i=0;i<this.n;i++){if(this.age[i]>=share*this.life[i]){this.kill(i);i--;}}
+    this.geo.setDrawRange(0,this.n);
+  }
+  // A copy of every live particle into `saved` (made by savedParticles()), to be put back by restoreFrom (a cinematic
+  // pause, js/core/cinematic.js, plays its own particles and leaves the flight's as they were).
+  saveTo(saved){
+    const n=this.n;saved.n=n;saved.airX=this.airX;saved.airZ=this.airZ;
+    for(const k of PARTICLE_FIELDS)saved[k].set(this[k].subarray(0,n*PARTICLE_FIELD_SIZE[k]));
+  }
+  restoreFrom(saved){
+    const n=saved.n;this.n=n;this.airX=saved.airX;this.airZ=saved.airZ;
+    for(const k of PARTICLE_FIELDS)this[k].set(saved[k].subarray(0,n*PARTICLE_FIELD_SIZE[k]));
+    this.geo.setDrawRange(0,n);this.uploadLiveParticles();
+  }
+  savedParticles(){
+    const saved={n:0,airX:0,airZ:0};
+    for(const k of PARTICLE_FIELDS)saved[k]=new Float32Array(this.max*PARTICLE_FIELD_SIZE[k]);
+    return saved;
+  }
 }
+// What a particle is made of, and how many numbers each field holds per particle.
+const PARTICLE_FIELD_SIZE={pos:3,vel:3,col:3,size:1,alpha:1,age:1,life:1,s0:1,s1:1,a0:1,grav:1,drag:1};
+const PARTICLE_FIELDS=Object.keys(PARTICLE_FIELD_SIZE);
 const spray=new Particles(2600,THREE.NormalBlending);
 const foam=new Particles(2000,THREE.NormalBlending,{onWater:true});
 const smoke=new Particles(900,THREE.NormalBlending);
-const embers=new Particles(300,THREE.AdditiveBlending);
+const embers=new Particles(500,THREE.AdditiveBlending); // the drop replay's flames share it with the fires' sparks
