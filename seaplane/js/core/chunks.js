@@ -168,6 +168,12 @@ try{worker=new Worker(URL.createObjectURL(new Blob([WORKER_SRC],{type:'text/java
 const chunks=new Map(),pending=new Map();let reqId=0;
 const TREE_DENS=HQ?1:0.55;
 function chunkKey(cx,cz){return cx+','+cz;}
+/* The grid step (m) the terrain is drawn with at world (x, z), or 0 when no chunk is drawn there
+   (ground-decal-model.js lays marks on it). */
+function drawnGroundStepAt(x,z){
+  const rec=chunks.get(chunkKey(Math.floor(x/CH.size),Math.floor(z/CH.size)));
+  return rec&&rec.lod?CH.size/rec.lod.segs:0;
+}
 function lodFor(ring){
   if(HQ){if(ring<=1)return{segs:128,trees:2,rocks:1};if(ring===2)return{segs:64,trees:1,rocks:1};if(ring===3)return{segs:32,trees:1,rocks:0};if(ring===4)return{segs:32,trees:1,rocks:0};return{segs:16,trees:0,rocks:0};}
   if(ring<=1)return{segs:64,trees:2,rocks:1};if(ring===2)return{segs:32,trees:1,rocks:0};return{segs:16,trees:0,rocks:0};}
@@ -191,13 +197,14 @@ function onChunkData(d){
       const lists=[[],[],[]];for(let i=0;i<d.trees.length;i+=7)lists[d.trees[i+6]===0?0:1].push(i);
       const m4=new THREE.Matrix4(),q=new THREE.Quaternion(),sc=new THREE.Vector3(),ps=new THREE.Vector3(),up=new THREE.Vector3(0,1,0),col=new THREE.Color();
       const cards=p.lod.trees===2;
+      rec.treeMeshes=[null,null]; // by kind (conifer, broadleaf): instance n is the kind's n-th tree in rec.trees (the drop replay's burnt trees)
       [0,1].forEach(type=>{const L=lists[type];if(!L.length)return;
         const base=cards?(type===0?coniferCards:decidCards):coneGeo;
         const im=new THREE.InstancedMesh(boundGeo(base,sphere),cards?treeMat:coneMat,L.length);
         L.forEach((i,n)=>{const t=d.trees;const s=t[i+3];q.setFromAxisAngle(up,t[i+4]);sc.set(s*(0.92+((n*7)%5)*0.04),s,s*(0.92+((n*3)%5)*0.04));ps.set(t[i],t[i+1],t[i+2]);
           m4.compose(ps,q,sc);im.setMatrixAt(n,m4);const sh=t[i+5];
           if(t[i+6]===2)col.setRGB(1.0*sh,0.72*sh,0.32*sh);else if(type===1)col.setRGB(sh*0.9,sh*0.95,sh*0.75);else col.setRGB(sh*0.92,sh,sh*0.95);im.setColorAt(n,col);});
-        im.instanceMatrix.needsUpdate=true;if(im.instanceColor)im.instanceColor.needsUpdate=true;
+        im.instanceMatrix.needsUpdate=true;if(im.instanceColor)im.instanceColor.needsUpdate=true;rec.treeMeshes[type]=im;
         const farLod=HQ&&p.lod.segs<64;im.castShadow=(!!csm&&!farLod)||cards;if(farLod)im.layers.set(1);im.receiveShadow=true;if(cards)im.customDepthMaterial=treeDepth;group.add(im);rec.dispose.push(im);});
     }
     if(d.rocks&&d.rocks.length){const n=d.rocks.length/8;const im=new THREE.InstancedMesh(boundGeo(rockGeo,sphere),rockMat,n);const e=new THREE.Euler(),m4=new THREE.Matrix4(),q=new THREE.Quaternion(),sc=new THREE.Vector3(),ps=new THREE.Vector3(),col=new THREE.Color();

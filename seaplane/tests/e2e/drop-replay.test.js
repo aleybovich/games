@@ -2,6 +2,8 @@
 // water lands the flight pauses for a replay of about 6 s and then goes on exactly where it was. A full hit, a partial
 // hit and a miss each play one; skipping works by key and by tap; the setting Off plays none; Turbo lets go; nothing of
 // the replay goes into the rewind history, and a rewind to before the drop replays nothing; no shader is compiled.
+// What the water put out stays burnt afterwards (js/core/burn-scar-view.js); with the replay Off the rest of the load
+// goes on falling after the drop is scored.
 // Frame sequences to look at: node tests/harness/drop-replay-seq.mjs (tests/artifacts/drop-replay/).
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -92,6 +94,15 @@ for (const [name, kind, caption] of [
       assert.match(seen.toast, name === 'miss' ? /^Missed: short by \d+ m\. Scoop again$/ : /^Partly on the fire/);
     }
     assert.deepEqual(stateAfter, stateBefore, 'the flight, the task, the rewind history and the camera are bit-identical');
+    // the burn scar stays after the replay: where the water put the fire out, nothing for a miss
+    const scar = await game.evaluate(() => ({
+      entries: burnScar.entries.length, shown: burnScar.entries.every(e => e.shown), ground: !!burnScar.ground, snags: snagMesh.visible ? snagMesh.count : 0,
+    }));
+    if (name === 'miss') assert.deepEqual(scar, { entries: 0, shown: true, ground: false, snags: 0 }, 'a miss leaves no scar');
+    else {
+      assert.equal(scar.entries, 1, `${name}: a scar`);
+      assert.ok(scar.shown && scar.ground, `${name}: shown, burnt ground and all`);
+    }
     if (name !== 'hit') {
       // and it flies on from there
       const moved = await game.evaluate(() => {
@@ -199,12 +210,18 @@ test('with Drop replay Off the water lands with its feedback at once and no repl
     const sim = window.SeaplaneSim;
     [...document.querySelectorAll('#settings [data-setting="dropReplay"] button')].find(b => b.textContent === 'Off').click();
     const landed = await (0, eval)(`(${window.__flyDrop})`)(take);
-    const result = { replaying: landed.replaying, mode: sim.mode() };
+    const tail = fallingClouds[0];
+    const atLanding = tail ? tail.wc.down : -1;
+    for (let i = 0; i < 30; i++) sim.debug.frame(1 / 60);
+    const result = { replaying: landed.replaying, mode: sim.mode(), scar: burnScar.entries.length, tail: { atLanding, later: tail ? tail.wc.down : -1 } };
     [...document.querySelectorAll('#settings [data-setting="dropReplay"] button')].find(b => b.textContent === 'On').click();
     return result;
   }, DROP_TAKES.hit);
   assert.equal(hit.replaying, false);
   assert.equal(hit.mode, 'result', 'a hit completes the mission at once, as before');
+  assert.equal(hit.scar, 1, 'and leaves its burn scar');
+  assert.ok(hit.tail.atLanding > 0, 'the tail of the load is still in the air when the drop is scored');
+  assert.ok(hit.tail.later > hit.tail.atLanding, `it goes on coming down (${hit.tail.atLanding} then ${hit.tail.later} parcels down)`);
   game.assertNoErrors();
 });
 

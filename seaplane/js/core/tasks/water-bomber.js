@@ -6,8 +6,6 @@
 const WATER_DROP_CFG=defaultWaterDropConfig();
 const WATER_DROP_LOOK={
   aimEveryS:0.2,     // how often the release cue is worked out again
-  trailPerFrame:14,  // particles added to the falling load each frame
-  splashCount:260,   // particles of the splash, spread over the wet patch
   farM:600,          // farther from the fire than this: just "fly to the smoke"
 };
 registerTask({id:'fire',title:'Water bomber',tag:'Hard',brief:'Scoop water from the lake on the step, then drop it on a spot fire.',
@@ -61,37 +59,32 @@ registerTask({id:'fire',title:'Water bomber',tag:'Hard',brief:'Scoop water from 
     this.drop=null;
     return this.land(ctx,d);},
   takeBackDrop(){this.drop=null;this.tank=1;this.phase='fly';this.drops--;},
-  // The falling load: a cloud around the model's point, widening toward the wet patch it will make.
+  // The falling load, as it looks (water-cloud-view.js): a slug that breaks up into a cloud of rain and mist, every
+  // part of it on the drop model's own path and coming down on the wet patch that is scored.
   drawFalling(d,t){
-    const c=dropAt(d.release,t,WATER_DROP_CFG,this.at),grow=0.08+0.6*t/Math.max(d.impact.t,0.1);
-    for(let i=0;i<WATER_DROP_LOOK.trailPerFrame;i++){
-      const o=this.inPatch(d.impact,grow);
-      spray.emit(c.x+o.x,c.y+(Math.random()-0.5)*6*grow*4,c.z+o.z,c.vx,c.vy,c.vz,2+grow*6,5+grow*10,0.7,0.93,0.96,1,0.5,WATER_DROP_CFG.gravityMs2,WATER_DROP_CFG.dragPerS);}},
-  at:{x:0,y:0,z:0,vx:0,vy:0,vz:0},
-  // A random point of the wet patch (scaled by `scale`), as an offset { x, z } from its middle.
-  inPatch(impact,scale){
-    const r=Math.sqrt(Math.random())*scale,a=Math.random()*Math.PI*2;
-    const along=Math.cos(a)*r*WATER_DROP_CFG.footHalfLengthM,cross=Math.sin(a)*r*WATER_DROP_CFG.footHalfWidthM;
-    this.offset.x=along*impact.trackX-cross*impact.trackZ;this.offset.z=along*impact.trackZ+cross*impact.trackX;
-    return this.offset;},
-  offset:{x:0,z:0},
-  // The splash: over the whole wet patch, at the point the drop is scored at.
-  drawSplash(impact){
-    for(let i=0;i<WATER_DROP_LOOK.splashCount;i++){
-      const o=this.inPatch(impact,1),x=impact.x+o.x,z=impact.z+o.z;
-      spray.emit(x,this.groundAt(x,z)+0.5,z,(Math.random()-0.5)*5,2+Math.random()*7,(Math.random()-0.5)*5,3,11,1.6+Math.random()*1.4,0.93,0.96,1,0.6,9.8,0.5);}
-    return {x:impact.x,y:impact.y,z:impact.z};},
+    if(!d.cloud){d.cloud=createWaterCloud(d.release,d.impact);d.cloudS=-WATER_CLOUD_CFG.flowS;}
+    drawWaterCloud(d.cloud,d.cloudS,t,this.groundAt);d.cloudS=t;},
+  // The splash: the load drawn down to the moment it is scored, and the rest of it left to go on falling over the wet
+  // patch (water-cloud-view.js); returns the point the drop is scored at.
+  drawSplash(d){
+    if(!d.cloud){d.cloud=createWaterCloud(d.release,d.impact);d.cloudS=-WATER_CLOUD_CFG.flowS;}
+    drawWaterCloud(d.cloud,d.cloudS,d.impact.t,this.groundAt);
+    letWaterCloudFall(d.cloud,d.impact.t,this.groundAt);
+    return {x:d.impact.x,y:d.impact.y,z:d.impact.z};},
   // The load reaches the ground: splash, verdict, feedback. Returns true when the fire is out (the task is over).
   // With Drop replay On the flight pauses first for the replay of this drop (drop-replay-view.js); its feedback
   // (the toast, or the result screen when the fire is out) comes when the replay ends.
   land(ctx,d){const f=this.fire,before=f.strength;
     const verdict=judgeDrop(d.impact,f,before,WATER_DROP_CFG);
-    this.lastDrop={release:d.release,impact:d.impact,verdict,splash:this.drawSplash(d.impact)};
+    this.lastDrop={release:d.release,impact:d.impact,verdict,splash:this.drawSplash(d)};
     f.strength=verdict.strength;
     SIM.ui.flash(verdict.hit?'ok':'miss');
     const feedback=()=>this.dropFeedback(ctx,verdict);
     const onEnd=()=>{if(activeTask===this)feedback();}; // a new task started meanwhile: nothing to say
-    if(startDropReplay({release:d.release,impact:d.impact,verdict,fire:f,strengthBefore:before,plane:d.plane,onEnd}))return false;
+    const replay=startDropReplay({release:d.release,impact:d.impact,verdict,fire:f,strengthBefore:before,plane:d.plane,onEnd});
+    // what the water put out stays burnt for the rest of the mission (the replay shows it once its flames have died)
+    burnScarFromDrop(f,d.impact,verdict,st.time,replay);
+    if(replay)return false;
     feedback();
     return verdict.out;},
   dropFeedback(ctx,verdict){
