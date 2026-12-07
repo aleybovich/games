@@ -23,8 +23,10 @@ function pausedState() {
   const sim = window.SeaplaneSim;
   const task = sim.tasks.find(t => t.id === 'fire');
   const n = flightHistory.size();
+  const flight = sim.debug.snapshot();
+  delete flight.cinematic; // playing before, not after: everything else must match
   return {
-    flight: sim.debug.snapshot(),
+    flight,
     acc,
     ctrl: { pitch: ctrl.pitch, roll: ctrl.roll, yaw: ctrl.yaw },
     task: { time: ctx.time, tank: task.tank, phase: task.phase, drops: task.drops, strength: task.fire.strength },

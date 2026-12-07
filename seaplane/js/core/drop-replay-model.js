@@ -234,9 +234,12 @@ function replayFraming(scene,groundAt,cfg){
   const dist=m=>Math.min(cfg.maxDistM,Math.max(cfg.minDistM,m));
   const ax=(f.x+i.x)/2,az=(f.z+i.z)/2,half=Math.hypot(f.x-i.x,f.z-i.z)/2;
   const afterR=Math.max(half+scene.fireRadiusM+10,half+scene.footHalfLengthM);
-  // the fall: around the impact, a quarter of the way toward the release (the aim follows the water up there)
-  const fx=i.x+(r.x-i.x)*0.25,fz=i.z+(r.z-i.z)*0.25,fallY=groundAt(fx,fz);
-  const fallR=Math.max(Math.hypot(r.x-i.x,r.z-i.z)*0.6+scene.footHalfLengthM*0.3,(r.y-Math.min(fallY,i.y))*0.8,afterR*0.8);
+  // the fall: around the impact, a quarter of the way toward the release (the aim follows the water up there), and
+  // the fire too when the water misses it: the middle of the box holding the fire and that stretch of the fall
+  const qx=i.x+(r.x-i.x)*0.5,qz=i.z+(r.z-i.z)*0.5;
+  const fx=(Math.min(i.x,qx,f.x)+Math.max(i.x,qx,f.x))/2,fz=(Math.min(i.z,qz,f.z)+Math.max(i.z,qz,f.z))/2,fallY=groundAt(fx,fz);
+  const toFire=Math.hypot(f.x-fx,f.z-fz)+scene.fireRadiusM+10;
+  const fallR=Math.max(Math.hypot(r.x-i.x,r.z-i.z)*0.6+scene.footHalfLengthM*0.3,(r.y-Math.min(fallY,i.y))*0.8,afterR*0.8,toFire*1.2);
   return {
     fall:{x:fx,z:fz,y:fallY,distM:dist(fallR*cfg.fallDistPerM)},
     after:{x:ax,z:az,y:groundAt(ax,az),distM:dist(afterR*cfg.afterDistPerM)},

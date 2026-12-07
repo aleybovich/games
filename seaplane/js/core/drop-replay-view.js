@@ -13,7 +13,7 @@ const dropReplaySetting=SIM.ui.addSetting({id:'dropReplay',label:'Drop replay',d
 function dropReplayOn(){return dropReplaySetting.get()!=='off';}
 
 const DROP_REPLAY_LOOK={
-  waterPerS:900,     // particles of the falling water per drop second
+  waterPerS:1300,    // particles of the falling water per drop second
   splashCount:420,   // particles of the splash, spread over the wet patch ...
   mistCount:70,      // ... and of the mist hanging over it
   flamePerS:360,     // tries per drop second at a flame from a point of the fire (it burns as strongly as that point)
@@ -152,8 +152,9 @@ function emitReplayWater(t0,t1){
     dr.acc.water--;
     const t=t0+(t1-t0)*Math.random(),c=dropAt(plan.release,t,WATER_DROP_CFG,dr.water),grow=0.08+0.6*t/Math.max(T,0.1);
     const o=replayPatchPoint(plan.impact,grow);
-    spray.emit(c.x+o.x,c.y+(Math.random()-0.5)*16*grow,c.z+o.z,c.vx,c.vy,c.vz,3+grow*7,7+grow*13,0.75,
-      0.9,0.95,1,0.85,WATER_DROP_CFG.gravityMs2,WATER_DROP_CFG.dragPerS);
+    // a veil rather than a lump: smaller and lighter drops, trailing up behind the load as it falls
+    spray.emit(c.x+o.x,c.y+(Math.random()-0.3)*22*grow,c.z+o.z,c.vx,c.vy,c.vz,2+grow*5,5+grow*10,0.75,
+      0.9,0.95,1,0.6,WATER_DROP_CFG.gravityMs2,WATER_DROP_CFG.dragPerS);
   }
 }
 
