@@ -12,6 +12,9 @@
    long the water has taken to each (so the streaks the view scrolls move at the water's speed and stretch as it
    speeds up), how wide the sheet has spread and how thin it has become (so it breaks up on a long drop), where the
    spray bursts and how big the cloud at the foot is.
+   The fall is no ruler's line: the water runs in a gully that winds across the cliff's face (fallGullyOffset), over
+   ledges whose lips slant, and widens all the way down like a fan; its width and its other numbers are smoothed
+   along the way, so the ribbon the view draws has no step in it anywhere.
    Space: the landmark's own (origin where the fall meets the fjord, at sea level). `run` is metres inland from there
    along the fall's axis (the water goes toward smaller run); `a` is metres across it. */
 
@@ -36,28 +39,34 @@ const FALL_LOOK={
   stepS:0.03,             // the path is worked out in steps of this
   sampleM:2.5,            // a cross-section of the water every so many metres of its way
   hangM:2.5,              // water this far off the rock counts as falling free
-  /* how wide it is */
-  lipHalf:0.36,           // half its width as it goes over the top, of the record's width
-  slideHalf:0.5,          // what it gathers to running down rock, plus slideHalfPerM of the drop so far
-  slideHalfPerM:0.006,
-  gatherM:30,             // over about this distance
-  spreadMs:0.55,          // in the air its half width grows this fast (m/s)
-  maxHalf:1.15,           // never wider than this, of the record's width
-  veilInM:18,veilOutM:10, // the spray about falling water gathers over this much of a drop and ends this far above the landing
-  filmM:0.9,              // the water over the rock
+  /* where it goes: down a gully that winds across the cliff's face */
+  wanderM:[95,37],        // the gully swings from side to side about every this much of the cliff's height: the long swings, the short
+  wanderWideM:[9,3.5],    // ...this far to either side of the fall's axis
+  wanderTopM:45,          // none at the top (the stream arrives on the axis): it grows over this much of the drop
+  followRockM:5,          // on rock the water is in the gully within about this much of its way...
+  followAirM:45,          // ...in the air it keeps its line much longer
+  /* how wide it is: a fan, narrow at the top, widening all the way down */
+  lipHalf:0.3,            // half its width as it goes over the top, of the record's width
+  footHalf:1.05,          // ...and where it meets the fjord
+  fanPower:0.8,           // (how early down the cliff it widens: below 1, early)
+  airWider:0.4,           // in the air it is this much wider than on rock at the same height
+  smoothSamples:5,        // its width, and how free and how thin it is, are averaged over this many samples each way: no steps
+  filmM:0.9,              // the water over the rock...
+  standOffM:1.3,          // ...and this far out from the cliff's face (its crags do not cut into it)
   /* ledges: benches in the cliff the water lands on and leaps from */
   ledgeGapM:[26,120],     // one about every this much of the drop (a share of the fall's height, within these)
   ledgeGapShare:0.22,
   ledgeOutM:[2.5,9],      // how far a bench stands out of the cliff (a share of the gap between ledges, within these)
   ledgeOutShare:0.085,
-  ledgeTopSlope:0.16,     // its top slopes out and down this much
+  ledgeTopSlope:0.75,     // its top slopes out and down this much: the water on it is seen from below, not hidden behind a lip
+  ledgeSlant:0.34,        // its lip rises to one side by up to this much per metre across: no level shelves
   ledgeSideM:7,           // beside the water it runs out into the cliff over this
   lastLedgeShare:0.16,    // the lowest bench: this share of the fall's height above the fjord (within lastLedgeM)
   lastLedgeM:[10,85],
   lastLedgeOut:1.6,       // and this much further out than the others, so the last leap clears the shore
   /* the rock about it: a gully between two ribs, blocky, built on the terrain's own cliff */
-  rockRowM:5,             // between its rows, along the cliff's face
-  rockAcross:26,
+  rockRowM:4,             // between its rows, along the cliff's face
+  rockAcross:40,
   rockHalf:2.3,rockExtraM:22, // its half width: this many of the water's half widths plus this
   ribAtM:6,ribHighM:2.2,ribWideM:5, // the ribs stand beside the water this far out, this high, about this wide
   blockM:1.8,             // a block of the cliff stands out up to this far
@@ -65,6 +74,8 @@ const FALL_LOOK={
   buttressHighM:3,        // ...and the buttresses this high
   rockSteepMax:3.5,       // (see fallRockLift: how much the relief is stretched upward on a steep face, at most)
   ledgeWaveM:3,           // a ledge's edge rises and dips this much along it
+  cragM:[8,9,2.1],        // crags of the cliff: about this far apart across the face and down it, standing this far out...
+  cragSmallM:[3.2,3.6,0.9], // ...and the small ones
   rockBaseM:0.5,          // the gully's bed over the terrain
   rockTuckM:3,            // its edge under the terrain
   rockFade:0.3,           // over this share of its half width the relief dies away toward that edge
@@ -75,7 +86,7 @@ const FALL_LOOK={
   splashMinDropM:8,       // a landing after a drop of at least this throws spray
   splashes:4,
   cloudShare:0.3,cloudM:[14,70], // the cloud at the foot: this share of the last leap's height across (within these)
-  curtainSlow:0.6,        // the spray that hangs beside falling water falls this much slower than the water
+  sprayEveryM:6,          // a place for the spray that falls with the water about every this much of a free drop
 };
 
 /* ---- where it starts ---- */
@@ -153,6 +164,16 @@ function fallPlan(landmark,ground){
   plan.ledges=fallLedges(plan);
   return plan;
 }
+// How far to the side of the fall's axis the gully the water runs in lies where the cliff is y high: it winds.
+function fallGullyOffset(plan,y){
+  const L=FALL_LOOK,seed=plan.seed,grown=smoothStep01(0,L.wanderTopM,plan.crest.y-y);
+  const swing=(landmarkNoise(seed,y/L.wanderM[0]+3,7)-0.5)*2*L.wanderWideM[0]+(landmarkNoise(seed,y/L.wanderM[1]+40,11)-0.5)*2*L.wanderWideM[1];
+  return swing*grown;
+}
+// The same at `run` inland (by the height of the cliff on the axis there).
+function fallGullyAt(plan,run){
+  return fallGullyOffset(plan,fallTerrain(plan,Math.min(run,plan.crest.run),0));
+}
 // The point of the fall's axis at `run` inland, `a` across: { x, z }.
 function fallPoint(plan,run,a){
   const d=plan.landmark;
@@ -181,7 +202,8 @@ function fallLedges(plan){
   const out=Math.min(L.ledgeOutM[1],Math.max(L.ledgeOutM[0],gap*L.ledgeOutShare));
   const add=(y,reach,i)=>{
     const wall=fallRunAtHeight(plan,y),lip=Math.max(1.5,wall-reach);
-    if(wall-lip>1)ledges.push({y,lip,wall,half:plan.landmark.widthM*(0.75+0.5*landmarkRandom(seed,1240+i))});
+    if(wall-lip>1)ledges.push({y,lip,wall,half:plan.landmark.widthM*(0.75+0.5*landmarkRandom(seed,1240+i)),
+      slant:(landmarkRandom(seed,1260+i)-0.5)*2*L.ledgeSlant,middle:fallGullyOffset(plan,y)});
   };
   let i=0;
   for(let y=top-gap*(0.7+0.3*landmarkRandom(seed,1200));y>last+gap*0.55;y-=gap*(0.8+0.4*landmarkRandom(seed,1210+i))){
@@ -196,9 +218,9 @@ function fallLedgeLift(plan,run,a,g){
   let lift=0;
   for(const ledge of plan.ledges){
     if(run<ledge.lip||run>ledge.wall+4)continue;
-    const side=1-smoothStep01(ledge.half,ledge.half+L.ledgeSideM,Math.abs(a));
-    const wave=(landmarkNoise(plan.seed,a/6+ledge.y,ledge.y/7)-0.5)*L.ledgeWaveM*smoothStep01(1,4,Math.abs(a));
-    lift=Math.max(lift,(ledge.y+wave+(run-ledge.lip)*L.ledgeTopSlope-g)*side);
+    const off=a-ledge.middle,side=1-smoothStep01(ledge.half,ledge.half+L.ledgeSideM,Math.abs(off));
+    const wave=(landmarkNoise(plan.seed,a/6+ledge.y,ledge.y/7)-0.5)*L.ledgeWaveM*(0.3+0.7*smoothStep01(1,4,Math.abs(off)));
+    lift=Math.max(lift,(ledge.y+wave+off*ledge.slant+(run-ledge.lip)*L.ledgeTopSlope-g)*side);
   }
   return lift;
 }
@@ -271,39 +293,45 @@ function fallStreamSections(plan,stream){
   }
   return {sections,tau};
 }
-// How wide the water is at each sample of its way, and how thin: it leaves the top a narrow sheet, spreads in the
-// air, gathers again running down rock. Adds half, air (how churned, 0..1), thin (how much
-// of the sheet is left: 1 dense .. near 0 a veil) to every sample.
+// A moving average of one field of the samples over `half` samples each way.
+function smoothField(samples,key,half){
+  const values=samples.map(c=>c[key]);
+  samples.forEach((c,i)=>{
+    let sum=0,count=0;
+    for(let j=Math.max(0,i-half);j<=Math.min(samples.length-1,i+half);j++){sum+=values[j];count++;}
+    c[key]=sum/count;
+  });
+}
+// How wide the water is at each sample of its way, and how thin: a fan, narrow where it leaves the top and widening
+// all the way down, a little wider where it falls free than where it runs on rock; nothing changes in a step.
+// Adds half, air (how churned, 0..1), thin (how much of the sheet is left: 1 dense .. near 0 a veil) to every sample.
 function fallWidths(plan,samples){
   const L=FALL_LOOK,wide=plan.landmark.widthM,top=plan.crest.y;
-  let half=plan.half0,previous=null;
+  for(const c of samples)c.hang=c.free;
+  smoothField(samples,'hang',L.smoothSamples);
+  for(const c of samples){
+    const down=clamp01((top-c.y)/Math.max(1,top));
+    c.half=(plan.half0+(wide*L.footHalf-plan.half0)*Math.pow(down,L.fanPower))*(1+L.airWider*(c.hang-0.5));
+    c.air=clamp01((top-c.y)/10);
+    c.thin=clamp01(plan.half0*L.streamMs*1.6/(c.half*c.speed));
+  }
+  smoothField(samples,'half',L.smoothSamples);
+  smoothField(samples,'thin',L.smoothSamples);
+}
+// Where each sample of the water lies to the side of the fall's axis (off): on rock it runs in the gully; in the
+// air it keeps its line and only slowly comes back over it.
+function fallOffsets(plan,samples){
+  const L=FALL_LOOK;
+  let off=0,previous=null;
   for(const c of samples){
     if(previous){
-      const dt=c.tau-previous.tau,way=Math.hypot(c.run-previous.run,c.y-previous.y);
-      if(c.free>0.5)half+=L.spreadMs*dt;
-      else{
-        const gathered=wide*L.slideHalf+L.slideHalfPerM*(top-c.y);
-        half+=(gathered-half)*(1-Math.exp(-way/L.gatherM));
-      }
+      const way=Math.hypot(c.run-previous.run,c.y-previous.y),follow=L.followRockM+(L.followAirM-L.followRockM)*c.free;
+      off+=(fallGullyOffset(plan,Math.max(c.y,0))-off)*(1-Math.exp(-way/follow));
     }
-    half=Math.min(half,wide*L.maxHalf);
-    c.half=half;
-    c.air=clamp01((top-c.y)/10);
-    c.thin=clamp01(plan.half0*L.streamMs*1.6/(half*c.speed));
+    c.off=off;
     previous=c;
   }
-  fallVeils(samples);
-}
-// How much spray hangs about the water at each sample (veil, 0..1): none as it leaves the rock, more the further it
-// has fallen, none again just above where it lands (there the splash takes over).
-function fallVeils(samples){
-  const L=FALL_LOOK;
-  let landY=samples[samples.length-1].y;
-  for(let i=samples.length-1;i>=0;i--){
-    const c=samples[i];
-    if(c.free<0.5)landY=c.y;
-    c.veil=c.free*smoothStep01(0,L.veilInM,c.leap)*smoothStep01(0,L.veilOutM,c.y-Math.min(landY,c.y));
-  }
+  smoothField(samples,'off',2);
 }
 /**
  * Everything about the water's way: { sections (the stream's, then the fall's, each with x, z, ax, az, y, half, tau,
@@ -311,12 +339,13 @@ function fallVeils(samples){
  */
 function fallWay(plan){
   const stream=waterfallStream(plan.landmark,plan.ground,plan.crest),above=fallStreamSections(plan,stream);
-  const d=plan.landmark,rockY=run=>fallRockTop(plan,run,0);
+  const d=plan.landmark,rockY=run=>fallRockTop(plan,run,fallGullyAt(plan,run));
   const startSpeed=above.sections.length?above.sections[above.sections.length-1].speed:FALL_LOOK.streamMs;
   const flow=fallFlow(rockY,plan.crest.run,startSpeed,above.tau);
   fallWidths(plan,flow.samples);
+  fallOffsets(plan,flow.samples);
   for(const c of flow.samples){
-    const p=fallPoint(plan,c.run,0);
+    const p=fallPoint(plan,c.run,c.off);
     Object.assign(c,{x:p.x,z:p.z,ax:-d.dirZ,az:d.dirX,stream:false});
   }
   return {sections:above.sections.concat(flow.samples),landings:flow.landings,plunge:flow.plunge,stream,
@@ -327,42 +356,24 @@ function fallWay(plan){
 // The rock under a cross-section of the water, `a` metres across it.
 function fallRockUnder(plan,c,a){
   if(c.stream)return fallGround(plan.ground,c.x+c.ax*a,c.z+c.az*a);
-  return fallRockTop(plan,c.run,a);
+  return fallRockTop(plan,c.run,c.off+a);
 }
 /**
  * The water: a ribbon of cross-sections, on the rock or out in the air. uv: metres across, seconds the water has
  * run (the view scrolls its streaks in that, so they move at the water's speed). aux (4): across (-1..1), how thin
  * the sheet has become (1 dense .. 0), how far it hangs off the rock (0..1), how churned it is (0 the smooth stream
- * .. 1 white), plus 2 for the curtain of spray.
+ * .. 1 white).
  */
 function addFallWater(surface,plan,sections){
-  const L=FALL_LOOK,across=10;
+  const L=FALL_LOOK,across=12;
   let previousRow=-1;
   for(const c of sections){
     const row=surface.positions.length/3;
     for(let k=0;k<=across;k++){
       const u=k/across*2-1,a=u*c.half,crown=1-u*u;
       const y=Math.max(c.y+0.4*crown,fallRockUnder(plan,c,a)+L.filmM*(0.5+0.5*crown));
-      surfaceVertex(surface,c.x+c.ax*a,y,c.z+c.az*a,[1,1,1],a,c.tau,[u,c.thin,c.free,c.air]);
-    }
-    if(previousRow>=0)surfaceStrip(surface,row,previousRow,across+1);
-    previousRow=row;
-  }
-}
-/**
- * The curtain of spray that hangs about falling water: a wider, thinner ribbon a little out from the cliff along
- * every stretch where the water falls free. It falls slower than the water (drops that small are held up by the
- * air), so its seconds (uv y) run slower.
- */
-function addFallCurtain(surface,plan,sections){
-  const L=FALL_LOOK,d=plan.landmark,across=6;
-  let previousRow=-1;
-  for(const c of sections){
-    if(c.stream||!(c.veil>0)){previousRow=-1;continue;}
-    const row=surface.positions.length/3,half=c.half*(1+0.6*c.veil)+2+c.leap*0.04,out=1.2+c.leap*0.03;
-    for(let k=0;k<=across;k++){
-      const u=k/across*2-1,a=u*half,x=c.x+c.ax*a+d.dirX*out,z=c.z+c.az*a+d.dirZ*out;
-      surfaceVertex(surface,x,Math.max(c.y+1,fallGround(plan.ground,x,z)+1),z,[1,1,1],a,c.tau/L.curtainSlow,[u,c.thin,c.veil,2+c.air]);
+      const out=c.stream?0:L.standOffM*c.air;
+      surfaceVertex(surface,c.x+c.ax*a+plan.landmark.dirX*out,y,c.z+c.az*a+plan.landmark.dirZ*out,[1,1,1],a,c.tau,[u,c.thin,c.stream?0:c.hang,c.air]);
     }
     if(previousRow>=0)surfaceStrip(surface,row,previousRow,across+1);
     previousRow=row;
@@ -374,10 +385,10 @@ function fallRockRows(plan){
   const L=FALL_LOOK,rows=[];
   for(let run=plan.crest.run+10;run>-5;){
     const slope=Math.abs(fallTerrain(plan,run,0)-fallTerrain(plan,run-1,0));
-    rows.push({run,under:false,steep:Math.min(L.rockSteepMax,Math.hypot(1,slope))});
+    rows.push({run,under:false,steep:Math.min(L.rockSteepMax,Math.hypot(1,slope)),gully:fallGullyAt(plan,run)});
     let next=run-Math.min(L.rockRowM,Math.max(1,L.rockRowM/Math.hypot(1,slope)));
     for(const ledge of plan.ledges){
-      if(ledge.lip<run&&ledge.lip>=next){rows.push({run:ledge.lip,under:false,steep:1},{run:ledge.lip+1.6,under:true,steep:1});next=ledge.lip-0.8;}
+      if(ledge.lip<run&&ledge.lip>=next){rows.push({run:ledge.lip,under:false,steep:1,gully:ledge.middle},{run:ledge.lip+1.6,under:true,steep:1,gully:ledge.middle});next=ledge.lip-0.8;}
     }
     run=next;
   }
@@ -387,14 +398,15 @@ function fallRockRows(plan){
 // buttresses and gullies that run down the face, blocks standing out or back; nothing in the water's way; all of
 // it dying away toward the outer edge, which lies under the terrain.
 function fallRockLift(plan,row,j,k,a,half,reach,g){
-  const L=FALL_LOOK,seed=plan.seed,off=Math.abs(a),side=a<0?0:1;
+  const L=FALL_LOOK,seed=plan.seed,off=Math.abs(a-row.gully),side=a<row.gully?0:1,face=j*L.rockRowM;
   if(row.under)return L.rockBaseM;
-  const beside=smoothStep01(half*0.8,half*1.5,off),fade=1-smoothStep01(1-L.rockFade,1,off/reach);
+  const beside=smoothStep01(half*1.05,half*1.6+2,off),fade=1-smoothStep01(1-L.rockFade,1,Math.abs(a)/reach);
   const rib=L.ribHighM*Math.exp(-Math.pow((off-half-L.ribAtM)/L.ribWideM,2))*(0.35+1.1*landmarkNoise(seed,row.run/19+side*31,side*5));
   const wide=L.buttressM[0]+(L.buttressM[1]-L.buttressM[0])*landmarkNoise(seed,row.run/70,side*9+3);
   // all of it stands out of the terrain's cliff (a dip would only be a hole in it): buttresses with gullies between
   const buttress=smoothStep01(0.3,0.75,landmarkNoise(seed,a/wide+side*17,row.run/55))*L.buttressHighM*beside;
-  const block=landmarkRandom(seed,1700+Math.floor(j/2)*37+Math.floor(k/2))*L.blockM*beside;
+  const crags=Math.pow(ridgedNoise(seed,a/L.cragM[0]+5,face/L.cragM[1]),1.5)*L.cragM[2]+ridgedNoise(seed,a/L.cragSmallM[0]+60,face/L.cragSmallM[1])*L.cragSmallM[2];
+  const block=(crags+landmarkRandom(seed,1700+j*37+k)*L.blockM*0.35)*beside;
   // the relief is measured out of the cliff's face: on a steep face that is that many times as much upward
   return (L.rockBaseM+(rib+buttress+block)*row.steep)*fade-L.rockTuckM*(1-fade)+fallLedgeLift(plan,row.run,a,g);
 }
@@ -423,33 +435,39 @@ function fallRockSurface(plan,way){
   });
   return surface;
 }
+// Where spray falls with the water: [{ x, y, z, speed (the water's, m/s), half (its half width) }] about every
+// sprayEveryM of every stretch where it falls free.
+function fallSprayPlaces(fall){
+  const every=Math.max(1,Math.round(FALL_LOOK.sprayEveryM/FALL_LOOK.sampleM));
+  return fall.filter((c,i)=>c.free>0.5&&i%every===0).map(c=>({x:c.x,y:c.y,z:c.z,speed:c.speed,half:c.half}));
+}
 // Where the water lands on rock after its longest drops: [{ x, y, z, speed, drop }], at most FALL_LOOK.splashes.
 function fallSplashes(plan,landings){
   const L=FALL_LOOK;
   return landings.filter(l=>l.drop>=L.splashMinDropM&&l.y>4).sort((a,b)=>b.drop-a.drop).slice(0,L.splashes).map(l=>{
-    const p=fallPoint(plan,l.run,0);
+    const p=fallPoint(plan,l.run,fallGullyAt(plan,l.run));
     return {x:p.x,y:l.y,z:p.z,speed:l.speed,drop:l.drop};
   });
 }
 /**
  * The waterfall: the stream from its source over the top of the cliff and the fall down it to the fjord; the
  * rock about it; the patch of snow (or bog) the stream starts from. In the landmark's space.
- * Returns { surface (the water and its curtain of spray: see addFallWater), rock, source (surfaces), lip, foot
+ * Returns { surface (the water: see addFallWater), rock, source (surfaces), lip, foot
  * ({ x, y, z }: the top of the fall, where it meets the fjord), plunge ({ speed, drop }: how it meets it), cloudM
  * (how big the cloud of spray at the foot is), splashes ([{ x, y, z, speed, drop }]: where it lands on rock), path
- * ([{ x, y, z }]: where it falls free), topHalf, footHalf (its half widths), streamM, way (everything fallWay gives) }.
+ * ([{ x, y, z, speed, half }]: where it falls free), topHalf, footHalf (its half widths), streamM, way (everything
+ * fallWay gives) }.
  */
 function waterfallSurface(landmark,ground){
   const L=FALL_LOOK,plan=fallPlan(landmark,ground),way=fallWay(plan);
   const surface=createSurface(true,4);
   addFallWater(surface,plan,way.sections);
-  addFallCurtain(surface,plan,way.sections);
   const source=way.stream[way.stream.length-1],up=way.stream.length>1?way.stream[way.stream.length-2]:null;
   const heading=up?Math.atan2(source.z-up.z,source.x-up.x):Math.atan2(-landmark.dirZ,-landmark.dirX);
   const fall=way.sections.filter(c=>!c.stream),top=fall[0],last=fall[fall.length-1];
   return {surface,rock:fallRockSurface(plan,way),source:fallSourceSurface(source,heading,ground,plan.seed),
     lip:{x:top.x,y:top.y,z:top.z},foot:{x:last.x,y:0.5,z:last.z},plunge:way.plunge,
     cloudM:Math.min(L.cloudM[1],Math.max(L.cloudM[0],way.plunge.drop*L.cloudShare)),
-    splashes:fallSplashes(plan,way.landings),path:fall.filter((c,i)=>c.free>0.5&&i%3===0).map(c=>({x:c.x,y:c.y,z:c.z})),
+    splashes:fallSplashes(plan,way.landings),path:fallSprayPlaces(fall),
     topHalf:top.half,footHalf:last.half,streamM:way.streamM,way};
 }

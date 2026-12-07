@@ -1,5 +1,6 @@
 'use strict';
-/* js/core/textures.js: Procedural tileable textures generated on the GPU. */
+/* js/core/textures.js: Tileable textures: procedural ones generated on the GPU, and the photo-scanned sheets
+   of textures/ (docs/ASSETS.md) for the glacier's ice and the rock about a glacier and a waterfall. */
 /* ---- procedural textures on the GPU (tileable) ---- */
 const GEN_LIB=`precision highp float; varying vec2 vUv;
 float h12(vec2 p){vec3 p3=fract(vec3(p.xyx)*.1031);p3+=dot(p3,p3.yzx+33.33);return fract((p3.x+p3.y)*p3.z);}
@@ -52,17 +53,83 @@ const TT={
     gl_FragColor=vec4(c,crown*0.8+n*0.2);}`),
   snow:genTex(TS,`void main(){vec2 uv=vUv;float n=fbm(uv,6.0,5,0.5),g=fbm(uv,64.0,3,0.6);
     vec3 c=mix(vec3(0.55,0.60,0.70),vec3(0.90,0.92,0.95),smoothstep(0.3,0.7,n));c*=0.96+0.08*g;gl_FragColor=vec4(c,n);}`),
-  // glacier ice in the small (js/core/landmark-shaders.js): r how high a point stands (blocks of two sizes, each at
-  // its own level and tilted, cracks between them), g how shut in it is (1 in a crack), b grain, a a number per block
-  ice:genTex(TS,`float ridge(vec2 uv,float per){return 1.0-abs(fbm(uv,per,4,0.55)*2.0-1.0);}
-    void main(){vec2 uv=vUv;vec2 w=uv+0.09*vec2(fbm(uv,5.0,3,0.5),fbm(uv+0.5,5.0,3,0.5));
-    vec3 a=voro(w,7.0),b=voro(w.yx*vec2(1.0,-1.0)+0.31,13.0);float wide=0.06+0.2*fbm(uv+0.8,9.0,3,0.5);
-    float ca=smoothstep(0.0,wide,a.y-a.x),cb=smoothstep(0.0,wide*1.2,b.y-b.x);
-    float rg=ridge(uv+0.6,11.0),grain=fbm(uv+0.2,56.0,3,0.6);
-    float h=(0.2+0.8*a.z)*ca*0.55+(0.3+0.7*b.z)*cb*0.2+rg*0.2+grain*0.05;
-    gl_FragColor=vec4(h,1.0-min(ca,mix(1.0,cb,0.55))*smoothstep(0.0,0.22,rg),grain,a.z);}`),
   waterN:genTex(256,`float hg(vec2 uv){return fbm(uv,6.0,6,0.52)*0.7+(1.0-abs(fbm(uv+0.31,4.0,5,0.5)*2.0-1.0))*0.3;}
     void main(){float e=1.0/256.0;float hl=hg(vUv-vec2(e,0.0)),hr=hg(vUv+vec2(e,0.0)),hd=hg(vUv-vec2(0.0,e)),hu=hg(vUv+vec2(0.0,e));
     vec3 n=normalize(vec3((hl-hr)*16.0,1.0,(hd-hu)*16.0));gl_FragColor=vec4(n.x*0.5+0.5,n.z*0.5+0.5,n.y,1.0);}`)
 };
 U.tNoise.value=TT.noise;
+
+/* ---- photo-scanned materials (docs/ASSETS.md) ----
+   A sheet is a greyscale picture of four square tiles (tools/pack-textures.py): the brightness of four seamless
+   photo-scanned materials. Its tiles become the red, green, blue and alpha of one texture, so a material costs a
+   channel and a shader that needs four of them one sampler (phones have 16 for everything). Colour is given by
+   the shaders. Until a sheet has loaded (and if it never does) its texture is one mid-grey texel. */
+const PHOTO_SHEETS={pending:0};
+function photoSheetTexture(){
+  const texture=new THREE.DataTexture(new Uint8Array([128,128,128,128]),1,1,THREE.RGBAFormat);
+  texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
+  texture.magFilter=THREE.LinearFilter;
+  texture.minFilter=THREE.LinearMipmapLinearFilter;
+  texture.generateMipmaps=true;
+  texture.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
+  texture.needsUpdate=true;
+  return texture;
+}
+// The four tiles of a loaded sheet as the channels of one RGBA picture: { data, width, height }.
+function sheetChannels(image){
+  const size=image.width>>1,canvas=document.createElement('canvas');
+  canvas.width=image.width;canvas.height=image.height;
+  const context=canvas.getContext('2d');
+  context.drawImage(image,0,0);
+  const grey=context.getImageData(0,0,image.width,image.height).data,data=new Uint8Array(size*size*4);
+  for(let y=0;y<size;y++){
+    for(let x=0;x<size;x++){
+      const to=(y*size+x)*4,from=(y*image.width+x)*4;
+      data[to]=grey[from];
+      data[to+1]=grey[from+size*4];
+      data[to+2]=grey[from+size*image.width*4];
+      data[to+3]=grey[from+size*image.width*4+size*4];
+    }
+  }
+  return {data,width:size,height:size};
+}
+function loadPhotoSheet(url){
+  const texture=photoSheetTexture(),image=new Image();
+  PHOTO_SHEETS.pending++;
+  image.onload=()=>{
+    texture.image=sheetChannels(image);
+    texture.needsUpdate=true;
+    renderer.initTexture(texture); // sent to the GPU now, behind the loading screen, not when it is first seen
+    PHOTO_SHEETS.pending--;
+  };
+  image.onerror=()=>{PHOTO_SHEETS.pending--;};
+  image.src=url;
+  return texture;
+}
+// A picture of one tileable material as it is (the same in every channel).
+function loadPhotoPicture(url){
+  const texture=new THREE.Texture();
+  texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
+  texture.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
+  const image=new Image();
+  PHOTO_SHEETS.pending++;
+  image.onload=()=>{
+    texture.image=image;
+    texture.needsUpdate=true;
+    renderer.initTexture(texture);
+    PHOTO_SHEETS.pending--;
+  };
+  image.onerror=()=>{PHOTO_SHEETS.pending--;};
+  image.src=url;
+  return texture;
+}
+// True while a sheet is still on its way (the boot waits for them, js/core/main.js).
+function photoSheetsPending(){
+  return PHOTO_SHEETS.pending>0;
+}
+// r fractured ice, g snow and old ice from the air, b moraine gravel, a the height of the ice's shards
+TT.glacier=loadPhotoSheet('textures/glacier.jpg');
+// r ice-polished gneiss, g dark cliff rock, b the cliff rock's height, a moraine gravel
+TT.rockPhoto=loadPhotoSheet('textures/rock.jpg');
+// sea foam, its brightness how thick it lies (the falling water of js/core/landmark-shaders.js)
+TT.foam=loadPhotoPicture('textures/foam.jpg');

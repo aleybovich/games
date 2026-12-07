@@ -8,8 +8,9 @@
 
    Cost: a landmark is one to four draw calls (the lighthouse two more for its light). What is built (tower, wreck,
    cannery) uses the cabins' timber and glass; the spring's water and the stacks' grass use the same program with
-   other numbers; the stacks' rock and a glacier's moraine are the boulders' material; the rock about a waterfall is
-   drawn with the terrain's own material, so it is the cliff's. The programs that are new
+   other numbers; the stacks' rock is the boulders' material; the rock about a waterfall and a glacier's moraine
+   are drawn with the terrain's own material, so they are the cliff's and the valley's. A glacier's ice is the
+   chunk's own ground (js/core/chunks.js); its fine ice comes from the chunk worker as arrays. The programs that are new
    (the ice and the falling water of js/core/landmark-shaders.js, the lighthouse's beam and halo) are compiled while
    the game loads (js/core/warmup.js): nothing here compiles a shader in the middle of a flight. Built things are
    solid through js/core/dock-collision.js. */
@@ -17,11 +18,14 @@
 const LANDMARK_FX={
   nearM:3600,            // mist and steam are made only for landmarks this close to the camera
   waterNearM:4200,       // a glacier's milky water and a waterfall's churned foot are drawn within this of the camera
-  mistPerS:8,            // the cloud of spray at a waterfall's foot: puffs a second...
+  mistPerS:9,            // the cloud of spray at a waterfall's foot: puffs a second...
   mistSize:[0.4,1.5],    // ...each this big when made and when gone, of the cloud's size (the model's, by the fall's last leap)...
-  mistLifeS:[7,11],      // ...lasting this long
-  splashPerS:3,          // where the water lands off a ledge
-  veilPerS:6,            // spray drifting off its face
+  mistLifeS:[7,12],      // ...lasting this long...
+  mistAlpha:0.11,        // ...and this thin: many of them overlap, and the fall must show through
+  mistNearM:95,          // mist nearer the eye than this thins to nothing (at a third of it): flying up to a fall does not white out
+  mistMax:420,
+  splashPerS:4,          // where the water lands off a ledge
+  veilPerS:30,           // drops and spray falling with the water where it falls free
   steamPerS:6,           // at a hot spring's top pool (the others: by their size)
   footFoamM:2.6,         // the churned water at a waterfall's foot reaches this many of its widths out
   siltReachM:520,        // the milky water off a glacier's front reaches about this far out
@@ -54,8 +58,8 @@ function hookedMaterial(params,hook,key){
   return m;
 }
 const landmarkMats={
-  // glacier ice: matte, a little smoother on fresh faces (js/core/landmark-shaders.js)
-  ice:hookedMaterial({vertexColors:true,roughness:0.55,metalness:0,envMapIntensity:0.3},iceShaderHook,'landmark-ice'),
+  // glacier ice: the fine model of the snout and the loose ice (js/core/landmark-shaders.js, js/core/ice-shader.js)
+  ice:hookedMaterial({color:0xffffff,roughness:0.6,metalness:0,envMapIntensity:0.35},iceShaderHook,'landmark-ice2'),
   // a hot spring's water and its mineral crust: one program (grain, patches and a bump from noise) with two sets of
   // numbers, so neither is a flat plastic colour up close
   spring:hookedMaterial({vertexColors:true,roughness:0.1,metalness:0,envMapIntensity:0.9},springShaderHook,'landmark-spring'),
@@ -65,14 +69,24 @@ const landmarkMats={
   // the sea stacks: the boulders' rock, darkened and tinted by vertex colour (wet at the waterline, bedded above)
   rock:hookedMaterial({color:0xffffff,vertexColors:true,roughness:0.92,metalness:0,envMapIntensity:0.5},rockShaderHook,'landmark-rock'),
   // the falling water (js/core/landmark-shaders.js): lit like everything else, its alpha its own
-  fall:hookedMaterial({color:0xffffff,transparent:true,depthWrite:false,side:THREE.DoubleSide,roughness:0.45,metalness:0},fallShaderHook,'landmark-fall'),
+  fall:hookedMaterial({color:0xffffff,transparent:true,depthWrite:false,side:THREE.DoubleSide,roughness:0.45,metalness:0},fallShaderHook,'landmark-fall2'),
   beam:new THREE.MeshBasicMaterial({map:beamTexture(),transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide,fog:false,opacity:0}),
   // one of these per lighthouse (cloned: each flashes by itself); the same program for all
   flash:new THREE.SpriteMaterial({map:cabinMats.halo.map,blending:THREE.AdditiveBlending,depthWrite:false,transparent:true,fog:true,opacity:0}),
 };
 [landmarkMats.ice,landmarkMats.spring,landmarkMats.sinter,landmarkMats.ground,landmarkMats.rock,landmarkMats.fall].forEach(prepMat);
 // every program a landmark draws with is compiled while the game loads
+addWarmUpObject(warmUpTerrainIce());
 addWarmUpMaterials([landmarkMats.ice,landmarkMats.spring,landmarkMats.sinter,landmarkMats.ground,landmarkMats.rock,landmarkMats.fall,landmarkMats.beam,landmarkMats.flash]);
+// A stand-in for a glacier's chunk: the terrain's material with the ice on it needs two attributes the others lack.
+function warmUpTerrainIce(){
+  const g=WARM_UP_GEOMETRY.clone(),count=g.attributes.position.count;
+  for(const name of ['ice','flow'])g.setAttribute(name,new THREE.BufferAttribute(new Float32Array(count*4),4));
+  g.setAttribute('splat',new THREE.BufferAttribute(new Float32Array(count*3),3));
+  const mesh=new THREE.Mesh(g,terrainIceMat);
+  mesh.castShadow=true;mesh.receiveShadow=true;
+  return mesh;
+}
 // What a pilot has struck who flies into a landmark (the crash reason: "Struck rocks", "Wingtip struck the wreck").
 const LANDMARK_STRUCK={lighthouse:'the lighthouse',stacks:'rocks',glacier:'ice',wreck:'the wreck',cannery:'the cannery'};
 
@@ -99,27 +113,16 @@ function surfaceGeometry(surface,faceted,from,to){
   flat.computeBoundingSphere();
   return flat;
 }
-// Non-indexed geometries with the same attributes as one (the inputs are disposed).
-function joinGeometries(list){
-  const out=new THREE.BufferGeometry();
-  for(const name of Object.keys(list[0].attributes)){
-    const size=list[0].attributes[name].itemSize,parts=list.map(g=>(g.index?g.toNonIndexed():g).attributes[name].array);
-    const data=new Float32Array(parts.reduce((n,a)=>n+a.length,0));
-    let offset=0;
-    for(const a of parts){data.set(a,offset);offset+=a.length;}
-    out.setAttribute(name,new THREE.BufferAttribute(data,size));
-  }
-  list.forEach(g=>g.dispose());
-  out.computeBoundingSphere();
-  return out;
-}
-// The glacier's ice that is shaded flat, as one geometry: the seracs of its lower tongue, its calving front and
-// the bergs and brash (which rock on the water: `bob`; the tongue's is nought).
-function glacierFacetedGeometry(ice,bergs){
-  ice.bob=new Array(ice.positions.length/3*4).fill(0);
-  const list=[surfaceGeometry(ice,true,0,ice.seracTo),surfaceGeometry(ice,true,ice.frontFrom,ice.indices.length)];
-  if(bergs.indices.length)list.push(surfaceGeometry(bergs,true));
-  return joinGeometries(list);
+// A glacier's fine ice as one geometry, from the arrays the chunk worker made of it (glacierIceData in
+// js/core/glacier-model.js): the snout with its cliff and the loose ice, which rocks on the water (`bob`).
+function glacierIceGeometry(data){
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.BufferAttribute(data.position,3));
+  for(const name of ['ice','flow','bob'])g.setAttribute(name,new THREE.BufferAttribute(data[name],4));
+  g.setIndex(new THREE.BufferAttribute(data.index,1));
+  g.computeVertexNormals();
+  g.computeBoundingSphere();
+  return g;
 }
 // The rock about a waterfall is the cliff's own: drawn with the terrain's material (so there is no seam where the two
 // meet, and the fall wets it as it does the cliff), which reads `splat` (no forest, a middling tint) for colours.
@@ -236,25 +239,30 @@ function removeChunkEmitters(rec){
 SIM.on('chunk:remove',removeChunkEmitters);
 const jitter=range=>(Math.random()-0.5)*2*range;
 const between=range=>range[0]+Math.random()*(range[1]-range[0]);
+// The mist of the waterfalls has a particle system of its own (the smoke's program, so nothing new is compiled):
+// it alone thins out near the eye.
+const fallMist=new Particles(LANDMARK_FX.mistMax,THREE.NormalBlending);
+fallMist.mat.uniforms.uNear.value=LANDMARK_FX.mistNearM;
 // The cloud at a waterfall's foot (e.sizeM across, by the height of the fall's last leap; e.speed: how fast the
 // water arrives): big soft puffs thrown out and up from where it lands, slowing, spreading and thinning as they
 // drift off on the wind; sunlit white, thin enough to see the fall through.
 function emitMist(e){
   const F=LANDMARK_FX,out=e.speed*(0.15+0.3*Math.random()),size=e.sizeM*(0.7+0.6*Math.random());
-  smoke.emit(e.x+jitter(e.x1),e.y+Math.random()*e.sizeM*0.2,e.z+jitter(e.x1),e.dx*out+jitter(3),e.speed*(0.06+0.16*Math.random()),e.dz*out+jitter(3),
-    size*F.mistSize[0],size*F.mistSize[1],between(F.mistLifeS),0.9,0.93,0.95,0.12,-0.1,0.32);
+  fallMist.emit(e.x+jitter(e.x1),e.y+Math.random()*e.sizeM*0.7,e.z+jitter(e.x1),e.dx*out+jitter(3),e.speed*(0.04+0.12*Math.random()),e.dz*out+jitter(3),
+    size*F.mistSize[0],size*F.mistSize[1],between(F.mistLifeS),0.9,0.93,0.95,F.mistAlpha,-0.1,0.32);
 }
 // Where the water lands on rock after a drop: a burst of spray out from the rock that falls back and fades.
 function emitSplash(e){
   const out=e.speed*(0.12+0.25*Math.random());
   spray.emit(e.x+jitter(e.x1),e.y+jitter(2),e.z+jitter(e.x1),e.dx*out+jitter(2),e.speed*(0.05+0.15*Math.random()),e.dz*out+jitter(2),
-    e.sizeM*0.35,e.sizeM*1.2,3+Math.random()*2.5,0.93,0.96,0.98,0.2,1.2,0.5);
+    e.sizeM*0.3,e.sizeM*1.1,2.5+Math.random()*2,0.93,0.96,0.98,0.17,1.2,0.5);
 }
-// Somewhere down the face of the fall: thin spray that drifts off it.
+// Somewhere down a free drop of the fall: drops and spray that fall with the water (a little slower: the air holds
+// them), spreading and fading: the soft, moving edge of falling water.
 function emitVeil(e){
-  const p=e.path[Math.floor(Math.random()*e.path.length)];
-  spray.emit(e.x+p.x+jitter(4),p.y+jitter(2),e.z+p.z+jitter(4),e.dx*1.5+jitter(1),-3-Math.random()*4,e.dz*1.5+jitter(1),
-    5,20,2.5+Math.random()*1.5,0.94,0.97,1,0.12,0,0.6);
+  const p=e.path[Math.floor(Math.random()*e.path.length)],size=2+p.half*0.5;
+  spray.emit(e.x+p.x+jitter(p.half*0.9+1),p.y+jitter(3),e.z+p.z+jitter(p.half*0.9+1),e.dx*1.2+jitter(1),-p.speed*(0.45+0.3*Math.random()),e.dz*1.2+jitter(1),
+    size,size*2.6,1.4+Math.random()*1.3,0.93,0.96,0.98,0.2,3,0.5);
 }
 // A column of steam off a pool (e.x1: the pool's radius): it rises fast, spreads and thins, a wisp, not a cloud.
 function emitSteam(e){
@@ -272,6 +280,8 @@ function emitLandmarkParticles(dt){
     e.owed=Math.min(4,e.owed+e.perS*dt);
     for(;e.owed>=1;e.owed--)LANDMARK_EMIT[e.kind](e);
   }
+  fallMist.airX=smoke.airX;fallMist.airZ=smoke.airZ;
+  fallMist.update(dt);
 }
 SIM.on('frame',emitLandmarkParticles);
 
@@ -300,15 +310,13 @@ function placeLandmarkWater(kind,target){
   if(near)target.set(near.w.x,near.w.z,near.w.r,near.strength);
   else target.w=0;
 }
-// The ground a glacier has scraped bare about it and the snowfield above it (the terrain's shader): three points
-// down the tongue, the last its upper end.
+// The ground a glacier has scraped bare about it and the snowfield above it (the terrain's shader): six points
+// down the flow line, the last its upper end.
 function placeIceTrim(){
   const near=nearestLandmarkWater('trim'),T=TERRAIN_ICE_TRIM;
-  if(!near){T.b.value.z=0;return;}
-  const p=near.w.more;
-  T.a.value.set(p[0].x,p[0].z,p[1].x,p[1].z);
-  T.b.value.set(p[2].x,p[2].z,near.strength,0);
-  T.c.value.set(p[0].half,p[1].half,p[2].half,0);
+  if(!near){T.trim.value.x=0;return;}
+  near.w.more.forEach((p,i)=>T.line.value[i].set(p.x,p.z,p.half,p.level));
+  T.trim.value.set(near.strength,GLACIER_LOOK.trimHighM,GLACIER_LOOK.trimOutM,0);
 }
 function placeFallWet(){
   const near=nearestLandmarkWater('wet'),m=near&&near.w.more;
@@ -320,6 +328,7 @@ function placeFallWet(){
 // Once per drawn frame: the water runs down the waterfalls, the fjord's water and the rock by them, the lights turn.
 function updateLandmarks(){
   FALL_FLOW.value=U.uTime.value%FALL_FLOW_WRAP_S;
+  fallMist.mat.uniforms.uScale.value=smoke.mat.uniforms.uScale.value;
   placeLandmarkWater('silt',waterUniforms.uSilt.value);
   placeLandmarkWater('foam',waterUniforms.uFallFoam.value);
   placeFallWet();
@@ -373,18 +382,21 @@ const LANDMARK_BUILDERS={
     addFallSpray(rec,landmark,fall);
     addFallWaters(rec,landmark,fall);
   },
-  glacier(built,landmark,ground,detail,rec){
-    const ice=glacierSurface(landmark,ground,detail),moraine=glacierMoraineSurface(landmark,ground);
-    // the upper tongue smooth (firn and long swells), the broken lower tongue, the front and the loose ice faceted
-    landmarkMesh(built,surfaceGeometry(ice,false,ice.seracTo,ice.frontFrom),landmarkMats.ice,false);
-    landmarkMesh(built,glacierFacetedGeometry(ice,icebergSurface(landmark,detail)),landmarkMats.ice,false);
-    if(moraine.indices.length)landmarkMesh(built,surfaceGeometry(moraine,true),landmarkMats.rock,false);
+  glacier(built,landmark,ground,detail,rec,segs,made){
+    // the ice itself lies on the chunk's ground (js/core/chunks.js); here what its grid is too coarse for: the
+    // snout and the loose ice, which the chunk worker has worked out (made)
+    const field=createIceField(landmark,terrainHeight,CH.size),fine=segs>=ICE_FINE_MIN_SEGS;
+    if(made)landmarkMesh(built,glacierIceGeometry(made),landmarkMats.ice,fine);
+    if(fine){
+      const moraine=glacierMoraineSurface(landmark,field,ground);
+      if(moraine.indices.length)landmarkMesh(built,cliffGeometry(moraine),terrainMat,false);
+    }
     for(const solid of layoutIcebergs(landmark).solids)registerDockSolids(built.group,{timber:[solid]},LANDMARK_STRUCK.glacier);
     // the milky water: centred a little out from the front, reaching out over the fjord
     const p=landmark.path,ox=p[0].x-p[1].x,oz=p[0].z-p[1].z,out=Math.hypot(ox,oz)||1,reach=LANDMARK_FX.siltReachM;
     addLandmarkWater(rec,'silt',p[0].x+ox/out*reach*0.3,p[0].z+oz/out*reach*0.3,reach+p[0].w);
-    // the ground beside the ice: bare rock and till (the terrain's own shader)
-    addLandmarkWater(rec,'trim',landmark.x,landmark.z,0,ice.trim.map(t=>({x:landmark.x+t.x,z:landmark.z+t.z,half:t.half})));
+    // the ground about the ice: rock it has scraped bare, a snowfield above it (the terrain's own shader)
+    addLandmarkWater(rec,'trim',landmark.x,landmark.z,0,glacierTrimLine(field));
   },
   hotspring(built,landmark,ground,detail,rec){
     const spring=hotSpringSurface(landmark,ground);
@@ -409,12 +421,14 @@ const LANDMARK_BUILDERS={
 /**
  * The model of one landmark. landmark: its record; groundAt(x, z): the ground as drawn at a world position;
  * detail: false for the far level of detail; rec: the chunk it belongs to (its mist and steam go when the chunk
- * does). Returns { group, geometries, origin: { x, z } }: place the group at origin (y = 0) in the world.
+ * does); segs: the grid cells a side of the chunk's mesh. Returns { group, geometries, origin: { x, z } }: place
+ * the group at origin (y = 0) in the world.
  */
-function buildLandmark(landmark,groundAt,detail,rec){
+// made: what the chunk worker has already worked out of it (a glacier's fine ice: glacierIceData), if anything.
+function buildLandmark(landmark,groundAt,detail,rec,segs,made){
   const built={group:new THREE.Group(),geometries:[],origin:{x:landmark.x,z:landmark.z}};
   built.group.userData.far=!detail;
   const ground=(x,z)=>groundAt(landmark.x+x,landmark.z+z);
-  LANDMARK_BUILDERS[landmark.kind](built,landmark,ground,detail,rec);
+  LANDMARK_BUILDERS[landmark.kind](built,landmark,ground,detail,rec,segs,made);
   return built;
 }

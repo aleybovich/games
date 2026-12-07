@@ -70,36 +70,66 @@ function instancesClearOfHome(list,stride,ox,oz,size,radiusPerSize){
   return kept;
 }
 
+/* ---- a glacier's ice on its chunk (js/core/ice-field-model.js) ---- */
+// A chunk drawn with at least this many grid cells a side has the fine model of the glacier's snout over it
+// (js/core/glacier-model.js), so its own ice starts where that model ends; a coarser chunk carries all of the ice.
+const ICE_FINE_MIN_SEGS=64;
+/* Adds the glacier's ice to a chunk's grid of heights H (W x W nodes, `step` apart, the first one a step outside
+   the chunk at ox, oz), so the ice is the chunk's own ground. Returns what its shader needs per node, 8 numbers:
+   ice (how much ice, old snow on it, how broken, rubble) and flow (metres up the flow line, metres off it, 0, how
+   much of a calving face). */
+function addIceToChunk(field,H,W,ox,oz,step,n){
+  const fine=n>=ICE_FINE_MIN_SEGS,at={},data=new Float32Array(W*W*8);
+  for(let j=0;j<W;j++)for(let i=0;i<W;i++){
+    const k=j*W+i;
+    if(!(field.sampleForChunk(ox+(i-1)*step,oz+(j-1)*step,H[k],step,fine,at)>0))continue;
+    H[k]=at.top;
+    data[k*8]=Math.min(1,at.thick/3);data[k*8+1]=at.firn;data[k*8+2]=at.broken;data[k*8+3]=at.debris;
+    data[k*8+4]=at.s;data[k*8+5]=at.a;data[k*8+7]=at.front;
+  }
+  return data;
+}
+
 /* ---- streamed terrain chunks (built in a worker) ---- */
 function buildChunkData(cx,cz,n,S,treeMode,rocks,dens){
   const step=S/n,ox=cx*S,oz=cz*S,W=n+3;const H=new Float32Array(W*W);let hmax=-1e9;
-  for(let j=0;j<W;j++)for(let i=0;i<W;i++){const h=terrainHeight(ox+(i-1)*step,oz+(j-1)*step);H[j*W+i]=h;if(h>hmax)hmax=h;}
+  for(let j=0;j<W;j++)for(let i=0;i<W;i++)H[j*W+i]=terrainHeight(ox+(i-1)*step,oz+(j-1)*step);
+  // the record never depends on the level of detail; a glacier's ice is part of the chunk's ground
+  const cabin=findCabin(cx,cz,S),landmark=findLandmark(cx,cz,S);
+  const iceField=landmark&&landmark.kind==='glacier'?createIceField(landmark,terrainHeight,S):null;
+  const iceGrid=iceField?addIceToChunk(iceField,H,W,ox,oz,step,n):null;
+  for(let k=0;k<W*W;k++)if(H[k]>hmax)hmax=H[k];
   const hm=new Uint8Array(64*64);
   for(let j=0;j<64;j++)for(let i=0;i<64;i++){const fx=i*n/64+1,fz=j*n/64+1;const i0=Math.floor(fx),j0=Math.floor(fz),tx=fx-i0,tz=fz-j0;
     const h=lerp(lerp(H[j0*W+i0],H[j0*W+i0+1],tx),lerp(H[(j0+1)*W+i0],H[(j0+1)*W+i0+1],tx),tz);hm[j*64+i]=clamp(Math.round((h+24)/32*255),0,255);}
   const out={cx,cz,n,hmax,hm,empty:hmax<-50};const transfer=[hm.buffer];
-  // before the empty test, which depends on the level of detail: the record never does
-  const cabin=findCabin(cx,cz,S);
+  // before the empty test, which depends on the level of detail
   if(cabin)out.cabin=cabin;
-  const landmark=findLandmark(cx,cz,S);
   if(landmark)out.landmark=landmark;
   if(out.empty)return {out,transfer};
   const vc=(n+1)*(n+1),sk=4*(n+1),V=vc+sk;
   const pos=new Float32Array(V*3),nor=new Float32Array(V*3),spl=new Uint8Array(V*3);
+  const ice=iceGrid?new Float32Array(V*4):null,flow=iceGrid?new Float32Array(V*4):null;
   for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){const k=j*(n+1)+i,hi=(j+1)*W+(i+1),h=H[hi];
     pos[k*3]=i*step;pos[k*3+1]=h;pos[k*3+2]=j*step;
     let nx=H[hi-1]-H[hi+1],ny=2*step,nz=H[hi-W]-H[hi+W];const l=Math.hypot(nx,ny,nz);nor[k*3]=nx/l;nor[k*3+1]=ny/l;nor[k*3+2]=nz/l;
     const wx=ox+i*step,wz=oz+j*step;
-    spl[k*3]=Math.round(smooth(-0.15,0.35,N3(wx*0.0026+5,wz*0.0026-3))*255);spl[k*3+1]=Math.round(clamp(N4(wx*0.0021,wz*0.0021)*0.9+0.5,0,1)*255);spl[k*3+2]=0;}
+    spl[k*3]=Math.round(smooth(-0.15,0.35,N3(wx*0.0026+5,wz*0.0026-3))*255);spl[k*3+1]=Math.round(clamp(N4(wx*0.0021,wz*0.0021)*0.9+0.5,0,1)*255);spl[k*3+2]=0;
+    if(iceGrid)for(let c=0;c<4;c++){ice[k*4+c]=iceGrid[hi*8+c];flow[k*4+c]=iceGrid[hi*8+4+c];}}
   // skirts hide cracks between levels of detail
   const edges=[[],[],[],[]];for(let i=0;i<=n;i++){edges[0].push(i);edges[1].push(n*(n+1)+i);edges[2].push(i*(n+1));edges[3].push(i*(n+1)+n);}
   let sv=vc;const skirtIdx=[];
-  edges.forEach(e=>{const base=sv;e.forEach(k=>{pos[sv*3]=pos[k*3];pos[sv*3+1]=pos[k*3+1]-30;pos[sv*3+2]=pos[k*3+2];nor[sv*3]=nor[k*3];nor[sv*3+1]=nor[k*3+1];nor[sv*3+2]=nor[k*3+2];spl[sv*3]=spl[k*3];spl[sv*3+1]=spl[k*3+1];sv++;});
+  edges.forEach(e=>{const base=sv;e.forEach(k=>{pos[sv*3]=pos[k*3];pos[sv*3+1]=pos[k*3+1]-30;pos[sv*3+2]=pos[k*3+2];nor[sv*3]=nor[k*3];nor[sv*3+1]=nor[k*3+1];nor[sv*3+2]=nor[k*3+2];spl[sv*3]=spl[k*3];spl[sv*3+1]=spl[k*3+1];
+      if(iceGrid)for(let c=0;c<4;c++){ice[sv*4+c]=ice[k*4+c];flow[sv*4+c]=flow[k*4+c];}sv++;});
     for(let i=0;i<n;i++){const a=e[i],b=e[i+1],c=base+i,d=base+i+1;skirtIdx.push(a,b,c,b,d,c,a,c,b,b,c,d);}});
   const idx=new Uint32Array(n*n*6+skirtIdx.length);let p=0;
   for(let j=0;j<n;j++)for(let i=0;i<n;i++){const a=j*(n+1)+i,b=a+1,c=a+n+1,d=c+1;idx[p++]=a;idx[p++]=c;idx[p++]=b;idx[p++]=b;idx[p++]=c;idx[p++]=d;}
   for(let i=0;i<skirtIdx.length;i++)idx[p++]=skirtIdx[i];
   out.pos=pos;out.nor=nor;out.spl=spl;out.idx=idx;transfer.push(pos.buffer,nor.buffer,spl.buffer,idx.buffer);
+  if(iceGrid){out.ice=ice;out.flow=flow;transfer.push(ice.buffer,flow.buffer);}
+  // the fine ice (the snout, the loose ice) is thousands of vertices: worked out here, off the main thread
+  const fineIce=iceField?glacierIceData(landmark,iceField,terrainHeight,step,n>=ICE_FINE_MIN_SEGS):null;
+  if(fineIce){out.fineIce=fineIce;transfer.push(fineIce.position.buffer,fineIce.ice.buffer,fineIce.flow.buffer,fineIce.bob.buffer,fineIce.index.buffer);}
   const hAt=(x,z)=>{const fx=x/step+1,fz=z/step+1;const i0=Math.floor(fx),j0=Math.floor(fz);const tx=fx-i0,tz=fz-j0;
     return lerp(lerp(H[j0*W+i0],H[j0*W+i0+1],tx),lerp(H[(j0+1)*W+i0],H[(j0+1)*W+i0+1],tx),tz);};
   const slopeAt=(x,z)=>{const e=Math.max(step,6);return (Math.abs(hAt(Math.min(S-0.1,x+e),z)-hAt(Math.max(0,x-e),z))+Math.abs(hAt(x,Math.min(S-0.1,z+e))-hAt(x,Math.max(0,z-e))))/(2*e);};
@@ -159,6 +189,7 @@ const WORKER_SRC=['const clamp='+clamp.toString()+';','const lerp='+lerp.toStrin
   createCabinSiteSearch.toString(),'const cabinSites=createCabinSiteSearch(terrainHeight);',
   createLandmarkSearch.toString(),'const landmarkSites=createLandmarkSearch(terrainHeight,cabinSites.chunkMayHaveCabin,'+JSON.stringify(LANDMARK_KEEP_OUT)+');',
   findLandmark.toString(),instancesClearOfLandmark.toString(),
+  createIceField.toString(),'const ICE_FINE_MIN_SEGS='+ICE_FINE_MIN_SEGS+';',addIceToChunk.toString(),glacierIceSource(),
   findCabin.toString(),instancesClearOfCabin.toString(),'const HOME_CLEARING='+JSON.stringify(HOME_CLEARING)+';',instancesClearOfHome.toString(),treesClearOfCabin.toString(),rocksClearOfCabin.toString(),
   buildChunkData.toString(),buildMapTile.toString(),
   'onmessage=e=>{const d=e.data;if(d.cabinQuery){postMessage({cabinQuery:1,cx:d.cx,cz:d.cz,cabin:findCabin(d.cx,d.cz,d.size)});return;}if(d.map){const px=buildMapTile(d.tx,d.tz,d.T,d.R);postMessage({map:1,tx:d.tx,tz:d.tz,T:d.T,px},[px.buffer]);return;}const r=buildChunkData(d.cx,d.cz,d.segs,d.size,d.trees,d.rocks,d.dens);r.out.id=d.id;postMessage(r.out,r.transfer);};'].join('\n');
@@ -191,7 +222,8 @@ function onChunkData(d){
   if(!d.empty){
     const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(d.pos,3));geo.setAttribute('normal',new THREE.BufferAttribute(d.nor,3));
     geo.setAttribute('splat',new THREE.BufferAttribute(d.spl,3,true));geo.setIndex(new THREE.BufferAttribute(d.idx,1));geo.computeBoundingSphere();
-    const mesh=new THREE.Mesh(geo,terrainMat);mesh.receiveShadow=true;mesh.castShadow=!!csm;group.add(mesh);rec.dispose.push(geo);
+    if(d.ice){geo.setAttribute('ice',new THREE.BufferAttribute(d.ice,4));geo.setAttribute('flow',new THREE.BufferAttribute(d.flow,4));}
+    const mesh=new THREE.Mesh(geo,d.ice?terrainIceMat:terrainMat);mesh.receiveShadow=true;mesh.castShadow=!!csm;group.add(mesh);rec.dispose.push(geo);
     const sphere=new THREE.Sphere(new THREE.Vector3(S/2,Math.max(0,d.hmax/2),S/2),S*0.75+Math.max(0,d.hmax)*0.5);
     if(d.trees&&d.trees.length){
       const lists=[[],[],[]];for(let i=0;i<d.trees.length;i+=7)lists[d.trees[i+6]===0?0:1].push(i);
@@ -268,7 +300,7 @@ function buildLandmarkModel(rec,d){
   if(chunks.get(chunkKey(rec.cx,rec.cz))!==rec)return null;
   const ox=rec.cx*CH.size,oz=rec.cz*CH.size;
   const meshGround=chunkMeshGround(d);
-  const built=buildLandmark(d.landmark,(x,z)=>meshGround(x-ox,z-oz),d.n>=CABIN_MODEL_MIN_SEGS,rec);
+  const built=buildLandmark(d.landmark,(x,z)=>meshGround(x-ox,z-oz),d.n>=CABIN_MODEL_MIN_SEGS,rec,d.n,d.fineIce);
   built.group.position.set(built.origin.x-ox,0,built.origin.z-oz);
   rec.group.add(built.group);
   built.geometries.forEach(g=>rec.dispose.push(g));

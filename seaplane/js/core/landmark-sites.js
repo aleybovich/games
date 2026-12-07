@@ -95,6 +95,7 @@ function createLandmarkSearch(heightAt, mayHaveCabin, keepOut) {
     iceMinWallM: 8, // the lower wall stands this high above the floor...
     iceMinWalledShare: 0.6, // ...along this share of the tongue: a valley, not a hillside
     iceBergs: 10,
+    iceBareM: 120, // nothing grows this far out from the ice: rock it has scraped bare (the trim line)
 
     /* shipwreck: aground on a gentle beach */
     wreckLengthM: 74,
@@ -804,12 +805,14 @@ function createLandmarkSearch(heightAt, mayHaveCabin, keepOut) {
       const reach = landmark.runM + 45;
       const topX = landmark.x - landmark.dirX * reach;
       const topZ = landmark.z - landmark.dirZ * reach;
-      return distanceToSegment(x, z, landmark.x, landmark.z, topX, topZ) >= landmark.widthM + 4 + radiusM;
+      // the water winds to either side of that line and widens toward its foot
+      return distanceToSegment(x, z, landmark.x, landmark.z, topX, topZ) >= landmark.widthM + 18 + radiusM;
     }
     if (landmark.kind === 'glacier') {
       const path = landmark.path;
       for (let i = 0; i + 1 < path.length; i++) {
-        const width = Math.max(path[i].w, path[i + 1].w) * 2 + 6; // the ice spills wider than the valley floor
+        // the ice spills wider than the valley floor, and has scraped the ground about it bare
+        const width = Math.max(path[i].w, path[i + 1].w) * 2 + 6 + RULE.iceBareM;
         if (distanceToSegment(x, z, path[i].x, path[i].z, path[i + 1].x, path[i + 1].z) < width + radiusM) return false;
       }
     }
