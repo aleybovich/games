@@ -383,7 +383,7 @@ five distances do not show as bands. Physics should use the plain rule.
 
 ```
 emptyMassKg: 1560, payloadKg: 160, fuelKg: 180, fuelCapacityKg: 260,
-engine: { running: true, powerScale: 1, idleHold: null, idleStart: false },
+engine: { running: true, powerScale: 1, idleHold: null, switchedOff: false, idleStart: false },
 liftScale: 1   multiplies the wing's lift coefficient (a STOL kit, a bigger wing: above 1)
 dragScale: 1   multiplies the airframe's parasite drag (fairings: below 1)
 totalMassKg()  -> empty + payload + fuel (never below 800)
@@ -399,6 +399,9 @@ windmills and drags like an idling one (`propellerDragAreaM2` in `js/core/physic
 `plane.massKg` is the mass physics used on the last step.
 `engine.idleStart`: set for one frame by the aircraft feature when the pilot starts the engine with the engine
 switch (4.13): the core puts the power lever to idle then, in the air too, so the engine always comes back at idle.
+`engine.switchedOff`: true while the pilot has the engine switched off (set by the aircraft feature's `failEngine` with
+reason `'pilot'`, cleared when it runs again): the core holds the power lever at idle as for `idleHold` below, with its
+own words ("press START"), until START.
 `engine.idleHold`: null, or the words to show while a mission holds the power lever at idle (people climbing on or
 off the floats, 4.15 `createEngineHold`). While it is set the lever stays at 0, whoever moves it (touch, keys, a
 task, `sim.debug`), and the pilot pushing it up is shown the words as a toast (at most every 4 s). An engine that
@@ -1228,7 +1231,8 @@ Provided by `js/features/aircraft/` (may be `null`). It owns `sim.aircraft.paylo
 
 **The engine switch** (`engine-switch-model.js` pure, `engine-switch-view.js` the button). A round button in the
 `bottom-right` HUD slot, left of the action button and the flaps, and the I key: it reads STOP (red) while the engine
-runs and kills it (reason `'pilot'`: no thrust, the propeller winds down; not idle), and START (green) while the pilot
+runs and kills it (reason `'pilot'`: no thrust, the propeller winds down; not idle; the power lever goes to idle and
+stays there until START, `engine.switchedOff`, 4.5), and START (green) while the pilot
 has it off, which starts it at idle (`sim.aircraft.engine.idleStart`, 4.5), on the water or in the air. An engine
 stopped for another reason (no fuel, a failure, a mission holding it while people board) shows START dimmed and a press
 only says why. The setting **Engine at start: Off / Running** (store key `set.engineStart`, default Off) decides how a
@@ -2386,8 +2390,9 @@ Core: `js/core/session-model.js` (pure, unit-tested), `js/core/session.js` (wiri
 | `best.rings` | ridge run | best time |
 | `perf` | perf overlay | the `?perf` switch |
 
-**The free flight** saved: `{ kind: 'air', x, y, z, headingDeg, airspeedMs, throttle, flaps, trim, fuelKg }`, or
-`{ kind: 'water', x, z, headingDeg, fuelKg }` afloat (`fuelKg` null at Fuel & weight Off). Saved every 10 s of flying
+**The free flight** saved: `{ kind: 'air', x, y, z, headingDeg, airspeedMs, throttle, flaps, trim, fuelKg, engineOn }`, or
+`{ kind: 'water', x, z, headingDeg, fuelKg }` afloat (`fuelKg` null at Fuel & weight Off; `engineOn` false only when
+the pilot had switched the engine off, 4.13, and missing in older saves, read as on). Saved every 10 s of flying
 (real time, so Turbo does not save more often), when the menu opens, at every task start, on a crash (as no flight:
 a crashed flight is not continued), and when the page is hidden (`visibilitychange`) or closed (`pagehide`). A record
 is a few hundred bytes.
@@ -2395,7 +2400,9 @@ is a few hundred bytes.
 **Coming back.** At the next visit the menu opens as always (a tap is needed anyway for sound, full screen and tilt):
 - last flown **free flight** with a flight saved: Free flight is selected and the Start button says **Continue flight**.
   It puts the aircraft back level at the saved place, heading, height and airspeed (never lower than 60 m above the
-  ground or sea there, nor slower than 33 m/s), with its power, flaps, trim and fuel; afloat it is back at rest there.
+  ground or sea there, nor slower than 33 m/s), with its power, flaps, trim and fuel, and its engine running (also at
+  Engine at start Off: an airborne placement starts an engine the cold start left off, and the switch reads STOP)
+  unless the pilot had switched it off; afloat it is back at rest there.
   Only the first free flight of a visit continues; any task start drops the offer (free flight's `start` asks
   `resumeFreeFlight(ctx)`).
 - last flown **work mode**: the menu opens on the Work tab, whose Start button says Continue work (the work mode

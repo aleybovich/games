@@ -35,13 +35,14 @@ function finiteNumber(v){return typeof v==='number'&&isFinite(v);}
 function wrapDeg(deg){return ((deg%360)+360)%360;}
 function clampNumber(v,lo,hi,fallback){return finiteNumber(v)?Math.min(hi,Math.max(lo,v)):fallback;}
 
-/* The flight as saved. facts: { x, y, z, headingDeg, airspeedMs, onWater, throttle, flaps, trim, fuelKg }
-   (fuelKg null: not known). On the water only the place and heading count: it is resumed at rest. */
+/* The flight as saved. facts: { x, y, z, headingDeg, airspeedMs, onWater, throttle, flaps, trim, fuelKg, engineOn }
+   (fuelKg null: not known; engineOn false only when the pilot had the engine off, missing in older saves: on).
+   On the water only the place and heading count: it is resumed at rest. */
 function captureFlight(f){
   const base={x:f.x,z:f.z,headingDeg:wrapDeg(f.headingDeg),fuelKg:finiteNumber(f.fuelKg)?f.fuelKg:null};
   if(f.onWater)return Object.assign({kind:'water'},base);
   return Object.assign({kind:'air',y:f.y,airspeedMs:f.airspeedMs,throttle:clampNumber(f.throttle,0,1,0),
-    flaps:Math.round(clampNumber(f.flaps,0,2,0)),trim:clampNumber(f.trim,-1,1,0)},base);
+    flaps:Math.round(clampNumber(f.flaps,0,2,0)),trim:clampNumber(f.trim,-1,1,0),engineOn:f.engineOn!==false},base);
 }
 
 // A saved flight cleaned, or null when it cannot be used.
@@ -51,7 +52,7 @@ function validFlight(raw){
   if(raw.kind==='water')return captureFlight({x:raw.x,z:raw.z,headingDeg:raw.headingDeg,onWater:true,fuelKg:raw.fuelKg});
   if(raw.kind!=='air'||!finiteNumber(raw.y)||!finiteNumber(raw.airspeedMs))return null;
   return captureFlight({x:raw.x,y:raw.y,z:raw.z,headingDeg:raw.headingDeg,airspeedMs:raw.airspeedMs,onWater:false,
-    throttle:raw.throttle,flaps:raw.flaps,trim:raw.trim,fuelKg:raw.fuelKg});
+    throttle:raw.throttle,flaps:raw.flaps,trim:raw.trim,fuelKg:raw.fuelKg,engineOn:raw.engineOn});
 }
 
 /* A saved session read back: { task, camera, mapBig, flight } with anything missing, damaged or from another
@@ -73,7 +74,7 @@ function sessionRecord(s){
 }
 
 /* How to put a saved flight back: { kind: 'water', x, z, headingRad, fuelKg } or { kind: 'air', x, y, z, headingRad,
-   airspeedMs, throttle, flaps, trim, fuelKg }, level in the air; null when there is none. surfaceY: the ground (or
+   airspeedMs, throttle, flaps, trim, fuelKg, engineOn }, level in the air; null when there is none. surfaceY: the ground (or
    the sea, 0) under it now. In the air it is never put lower than minClearanceM above that nor slower than
    minAirspeedMs. */
 function resumeFlightPlan(flight,surfaceY,cfg){
@@ -83,7 +84,7 @@ function resumeFlightPlan(flight,surfaceY,cfg){
   if(f.kind==='water')return {kind:'water',x:f.x,z:f.z,headingRad,fuelKg:f.fuelKg};
   const floorY=Math.max(0,finiteNumber(surfaceY)?surfaceY:0)+cfg.minClearanceM;
   return {kind:'air',x:f.x,y:Math.max(f.y,floorY),z:f.z,headingRad,airspeedMs:Math.max(f.airspeedMs,cfg.minAirspeedMs),
-    throttle:f.throttle,flaps:f.flaps,trim:f.trim,fuelKg:f.fuelKg};
+    throttle:f.throttle,flaps:f.flaps,trim:f.trim,fuelKg:f.fuelKg,engineOn:f.engineOn};
 }
 
 // What the Start button offers for the selected task: 'continue' to fly on where the player left off.

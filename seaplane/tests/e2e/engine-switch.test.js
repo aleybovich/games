@@ -82,8 +82,17 @@ test('STOP kills the engine in flight (not just idle), START brings it back at i
   assert.equal(off.label, 'START');
   assert.ok(await game.evaluate(() => window.SeaplaneSim.plane.rpm) < 0.12, 'the propeller winds down below idle');
 
-  // the I key works too
+  // the lever goes to idle and stays there until START: W does not move it, and says why
   await game.evaluate(() => window.SeaplaneSim.debug.setControls(null));
+  await game.advance(0.2);
+  assert.equal((await game.evaluate(readEngine)).throttle, 0, 'the lever is at idle');
+  await game.page.keyboard.down('KeyW');
+  await game.advance(1);
+  await game.page.keyboard.up('KeyW');
+  assert.equal((await game.evaluate(readEngine)).throttle, 0, 'no power while the engine is off');
+  assert.match(await game.evaluate(() => document.body.textContent), /press START/);
+
+  // the I key works too
   await game.page.keyboard.press('KeyI');
   await game.advance(0.2);
   const on = await game.evaluate(readEngine);

@@ -1,7 +1,7 @@
 // Engine failures and fuel starvation. Pure: no DOM, no THREE, no sim.
 // `engine` is the { running, powerScale } object the flight physics reads (sim.aircraft.engine);
 // `state` remembers why this feature stopped it, so that it restarts only what it stopped itself.
-import { ENGINE_REASON_DEFAULT, ENGINE_REASON_FUEL } from './config.js';
+import { ENGINE_REASON_DEFAULT, ENGINE_REASON_FUEL, ENGINE_REASON_PILOT } from './config.js';
 
 export function createEngineState() {
   return { reason: null };
@@ -17,6 +17,7 @@ export function failEngine(engine, state, reason) {
   const wasRunning = engine.running;
   engine.running = false;
   state.reason = cleanReason(reason);
+  engine.switchedOff = state.reason === ENGINE_REASON_PILOT;
   return wasRunning;
 }
 
@@ -27,6 +28,7 @@ export function failEngine(engine, state, reason) {
 export function restoreEngine(engine, state, fuelKg) {
   if (state.reason === ENGINE_REASON_FUEL && !(fuelKg > 0)) return false;
   engine.running = true;
+  engine.switchedOff = false;
   state.reason = null;
   return true;
 }
