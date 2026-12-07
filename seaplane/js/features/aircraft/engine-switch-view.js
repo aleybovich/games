@@ -1,10 +1,10 @@
-// The engine switch on the HUD: a big button beside the flaps that reads STOP while the engine runs and
+// The engine switch on the HUD: a slanted button under the power lever that reads STOP while the engine runs and
 // START while it is off, plus the I key. DOM only; what a press does is decided by engine-switch-model.js.
 
 /** createEngineSwitch(doc, key, onPress) -> { element, show(face) }; face: { label, ready }. */
 export function createEngineSwitch(doc, key, onPress) {
   const button = doc.createElement('button');
-  button.className = 'btn big eng';
+  button.className = 'btn eng';
   button.id = 'b-eng';
   button.title = 'Engine: start or stop (I)';
   const caption = doc.createElement('span');

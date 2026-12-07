@@ -380,7 +380,7 @@ export function install(sim) {
   }
 
   const engineSwitch = createEngineSwitch(document, ENGINE_SWITCH_KEY, onSwitchPressed);
-  sim.ui.addHudWidget({ id: SWITCH_WIDGET_ID, slot: 'bottom-right', element: engineSwitch.element });
+  sim.ui.addHudWidget({ id: SWITCH_WIDGET_ID, slot: 'throttle', element: engineSwitch.element });
 
   function showSwitch() {
     engineSwitch.show(switchFace(systems.engine()));

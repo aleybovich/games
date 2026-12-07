@@ -23,7 +23,7 @@
       left: byId('slot-left'),
       'top-center': byId('slot-top-center'),
       'bottom-left': byId('slot-bottom-left'),
-      'bottom-right': byId('slot-bottom-right'),
+      throttle: byId('slot-throttle'),
     },
     toast: byId('toast'),
     banner: byId('banner'),

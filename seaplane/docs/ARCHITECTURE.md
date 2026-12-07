@@ -916,7 +916,7 @@ menuStart() -> the `start` of the tab showing, or null
 openMenu(tabId) -> true when it paused the flight and opened the menu (on that tab), as the Menu button does; only while flying
 closeMenu() -> true when it went back to the paused flight, as Resume does
 addHudWidget({ id, slot, element }) -> { element, remove() }
-hudSlots  -> ['left', 'top-center', 'bottom-left', 'bottom-right']
+hudSlots  -> ['left', 'top-center', 'bottom-left', 'throttle']
 toast(text, seconds = 2.6)
 banner(title, { text, kind: 'info' | 'good' | 'warn' | 'bad', seconds = 3, onTap })   banner(null) hides it; the pilot closes it with a tap
                                                      (onTap runs then, not on a timeout or a replacement)
@@ -1229,8 +1229,9 @@ Provided by `js/features/aircraft/` (may be `null`). It owns `sim.aircraft.paylo
 `fuelKg` and `engine.running`, and through `fit()` the airframe: `emptyMassKg`, `fuelCapacityKg`,
 `engine.powerScale`, `liftScale` and `dragScale`, and with them the look (`sim.aircraft.setLook`, 4.5).
 
-**The engine switch** (`engine-switch-model.js` pure, `engine-switch-view.js` the button). A round button in the
-`bottom-right` HUD slot, left of the action button and the flaps, and the I key: it reads STOP (red) while the engine
+**The engine switch** (`engine-switch-model.js` pure, `engine-switch-view.js` the button). A parallelogram button
+as wide as the power lever's box, in the `throttle` HUD slot right under the lever (on a phone held sideways the lever
+is shortened by the switch's height, clear of the left slot), and the I key: it reads STOP (red) while the engine
 runs and kills it (reason `'pilot'`: no thrust, the propeller winds down; not idle; the power lever goes to idle and
 stays there until START, `engine.switchedOff`, 4.5), and START (green) while the pilot
 has it off, which starts it at idle (`sim.aircraft.engine.idleStart`, 4.5), on the water or in the air. An engine
@@ -2707,7 +2708,7 @@ and on desktop; `tests/e2e/ui.test.js` checks this with two widgets in every slo
 | `left` | a column under the IAS / ALT instruments | 196 px wide (216 at Text size Medium, where the top bar narrows to keep clear); about 130 px high on a phone (two `.inst.sm`) | small instruments: the aircraft panel (fuel, load, take-off or engine out) takes one row |
 | `top-center` | a row to the right of the heading box | the top bar is at most 60% of the width; keep to two short chips | wind, clock |
 | `bottom-left` | a row to the right of the power read-out, wrapping upward | `max(120px, 45vw - 170px)` wide | money, timers |
-| `bottom-right` | left of the action button and the flaps (above them on a phone held upright) | one round button | the engine switch |
+| `throttle` | under the power lever, as wide as its box | one button | the engine switch |
 
 The throttle column holds the core's read-outs: the TURBO button on top (4.21: held down to run; hidden with the Turbo setting Off), PWR, RPM and the trim indicator (with its ▲ ▼ buttons
 on Manual, 34x30 px, 4.6).
