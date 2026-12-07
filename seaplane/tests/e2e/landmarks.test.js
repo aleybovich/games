@@ -219,7 +219,7 @@ test('a village has houses on its lots, all solid, and a berth a floatplane can 
   const out = await game.evaluate(async ([cx, cz]) => {
     const sim = window.SeaplaneSim;
     const village = await sim.world.cabinInChunk(cx, cz);
-    sim.debug.reset({ x: village.berthX, z: village.berthZ, headingDeg: (village.approachHeadingDeg + 180) % 360 });
+    sim.debug.reset({ x: village.berthX, z: village.berthZ, headingDeg: village.berthHeadingDeg }); // moored as the career leaves it (a nose-out pose puts the float sterns inside the deck skirt)
     await sim.debug.renderFrames(2);
     const programs = renderer.info.programs.length;
     sim.debug.advance(6);
