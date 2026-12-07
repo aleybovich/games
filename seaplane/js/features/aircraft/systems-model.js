@@ -11,7 +11,7 @@
 // The fit is the airframe: empty mass, tank, weight limits and the power, lift and drag scales.
 // fit(spec) changes it (an upgrade, another aircraft type) until the next task start, like the crew
 // and the cargo; the default fit is the aircraft as it was handed in.
-import { ENGINE_REASON_FUEL, LEVEL_OFF, LEVEL_REAL, MAX_CARGO_KG, MAX_TAKEOFF_MASS_KG } from './config.js';
+import { ENGINE_REASON_FUEL, ENGINE_REASON_PILOT, LEVEL_OFF, LEVEL_REAL, MAX_CARGO_KG, MAX_TAKEOFF_MASS_KG } from './config.js';
 import { createEngineState, engineReport, failEngine, fuelActionForEngine, restoreEngine } from './engine-model.js';
 import {
   burnFuel,
@@ -282,14 +282,22 @@ export function createSystems(aircraft) {
 
   /* ---- rewind (sim.addRewindState) ---- */
 
-  /** What a rewind brings back: the fuel and whether the low-fuel warning was given. */
+  /** What a rewind brings back: the fuel, whether the low-fuel warning was given, and the pilot's engine switch. */
   function createRewindSlot() {
-    return { fuelKg: 0, lowFuelTold: false };
+    return { fuelKg: 0, lowFuelTold: false, pilotOff: false };
   }
 
   function captureRewind(slot) {
     slot.fuelKg = aircraft.fuelKg;
     slot.lowFuelTold = lowFuelTold;
+    slot.pilotOff = !aircraft.engine.running && engineState.reason === ENGINE_REASON_PILOT;
+  }
+
+  /** The pilot's switch as it was in the snapshot: only an engine the pilot stopped (or would have) changes. */
+  function restorePilotSwitch(pilotOff) {
+    const offNow = !aircraft.engine.running && engineState.reason === ENGINE_REASON_PILOT;
+    if (pilotOff && aircraft.engine.running) failEngine(aircraft.engine, engineState, ENGINE_REASON_PILOT);
+    else if (!pilotOff && offNow) restoreEngine(aircraft.engine, engineState, burning() ? aircraft.fuelKg : Infinity);
   }
 
   /**
@@ -302,6 +310,7 @@ export function createSystems(aircraft) {
       aircraft.fuelKg = clampFuelKg(slot.fuelKg, aircraft.fuelCapacityKg);
       lowFuelTold = slot.lowFuelTold;
     }
+    restorePilotSwitch(!!slot.pilotOff);
     settleEngine();
   }
 
