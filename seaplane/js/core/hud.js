@@ -54,7 +54,7 @@ function updateHUD(dt){
   H.thr.textContent=Math.round(st.throttle*100)+'%';H.rpm.textContent=String(rpmReadout());
   let w=null,red=false;
   if(!st.onWater&&st.stall&&st.airT>1)w='STALL';
-  if(!st.onWater&&st.vel.y<-8&&st.pos.y-Math.max(0,terrainHeight(st.pos.x,st.pos.z))<120){w='PULL UP';red=true;}
+  if(!st.onWater&&st.vel.y<-8&&st.pos.y-Math.max(0,groundHeight(st.pos.x,st.pos.z))<120){w='PULL UP';red=true;}
   if(w){H.warn.hidden=false;H.warn.textContent=w;H.warn.className='warn'+(red?' red':'');}else H.warn.hidden=true;
   H.hz.hidden=camMode!==1;
   if(coachCmd&&mode==='fly'){$('coach').hidden=false;

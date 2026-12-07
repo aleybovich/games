@@ -25,7 +25,8 @@ const waterUniforms={
   tRefl:{value:reflRT?reflRT.texture:null},uReflOn:{value:POST?1:0},uTexMat:{value:new THREE.Matrix4()},
   // a landmark's water (js/core/landmark-view.js sets them): x, z, radius (m), strength 0..1 (0: none)
   uSilt:{value:new THREE.Vector4(0,0,1,0)},     // milky with rock flour, off a glacier's front
-  uFallFoam:{value:new THREE.Vector4(0,0,1,0)}  // churned white, rings spreading, at a waterfall's foot
+  uFallFoam:{value:new THREE.Vector4(0,0,1,0)}, // churned white, rings spreading, at a waterfall's foot
+  uBrash:{value:new THREE.Vector4(0,0,1,0)}     // the smallest ice afloat, off a glacier's front
 };
 
 /* ---- sim.env.sea -> water uniforms ---- */
@@ -138,7 +139,7 @@ ${SWELL_GLSL}
 uniform vec4 uSea; uniform vec4 uSeaWind;
 uniform sampler2D tNormal; uniform sampler2D tHeight; uniform vec4 uHM;
 uniform sampler2D tRefl; uniform float uReflOn; uniform mat4 uTexMat;
-uniform vec4 uSilt; uniform vec4 uFallFoam;
+uniform vec4 uSilt; uniform vec4 uFallFoam; uniform vec4 uBrash;
 varying vec3 vWorld; varying float vSw;
 #define SEA_CHOP uSea.x
 #define SEA_WHITECAPS uSea.y
@@ -201,6 +202,33 @@ float glacierSilt(vec2 p){
   if(uSilt.w<=0.0)return 0.0;
   float sw=texture2D(tNoise,p*0.0011+vec2(uSeaTime*0.0015,0.0)).r,sw2=texture2D(tNoise,p*0.0047-vec2(0.0,uSeaTime*0.003)).g;
   return uSilt.w*(1.0-smoothstep(0.3,1.0,length(p-uSilt.xy)/uSilt.z+(sw-0.5)*0.8+(sw2-0.5)*0.3));
+}
+// One scrap of ice in each cell of a grid cell metres wide (q: metres from the glacier's front), where there is
+// one: an angular piece of its own size and turn, somewhere in its cell. x: 0..1 on it, y: its own shade.
+vec2 brashScrap(vec2 q,float cell,float share){
+  vec2 g=q/cell,id=floor(g);
+  vec4 h=fract(sin(vec4(dot(id,vec2(12.9898,78.233)),dot(id,vec2(39.346,11.135)),dot(id,vec2(73.156,52.235)),dot(id,vec2(27.17,91.43))))*43758.5453);
+  if(h.x>share)return vec2(0.0);
+  float size=0.08+0.34*h.y*h.y,far=0.0;
+  vec2 d=g-id-0.5-(h.zw-0.5)*(0.96-2.0*size);
+  // four edges, each its own way round and its own distance out: no two pieces the same shape
+  for(int i=0;i<4;i++){
+    float k=float(i),turn=h.z*6.2832+k*1.5708+(fract(h.w*(k*7.0+3.0))-0.5)*1.2;
+    far=max(far,dot(d,vec2(cos(turn),sin(turn)))/(0.5+0.6*fract(h.y*(k*5.0+2.0)+h.x*3.0)));
+  }
+  return vec2(1.0-smoothstep(size-0.04/cell,size,far),0.7+0.3*h.w);
+}
+// 0..1: ice afloat too small to be worth a mesh (the brash between the pieces that are one): angular scraps of
+// three sizes, packed at the glacier's front, thinning outward in drifting lanes; y: its shade
+vec2 brashIce(vec2 p){
+  if(uBrash.w<=0.0)return vec2(0.0);
+  vec2 q=p-uBrash.xy;float r=length(q)/uBrash.z;
+  if(r>=1.25)return vec2(0.0);
+  float lanes=texture2D(tNoise,p*0.0057+vec2(uSeaTime*0.0007,0.0)).r;
+  float thick=1.0-smoothstep(0.05,1.0,r+(lanes-0.5)*0.75);
+  vec2 a=brashScrap(q,3.1,thick*0.9),b=brashScrap(q*mat2(0.8,0.6,-0.6,0.8)+7.3,1.25,thick),c=brashScrap(q*mat2(0.6,-0.8,0.8,0.6)+3.1,0.52,thick*0.8);
+  a=a.x>b.x?a:b;
+  return (a.x>c.x?a:c)*vec2(uBrash.w,1.0);
 }
 // the water a waterfall lands in: x 0..1 white foam, yz the slope of the rings spreading from it
 vec3 fallFoot(vec2 p){
@@ -267,7 +295,8 @@ void main(){
   float absorb=1.0-exp(-depth*0.20);
   float cs=cloudShadow(vec3(vWorld.x,0.0,vWorld.z));
   float silt=glacierSilt(p);
-  vec3 body=mix(bodyColor(absorb,cs,V),vec3(0.068,0.094,0.092)*(0.45+0.55*cs)*ENV_LIGHT,silt*0.9);
+  // (rock flour: grey-green where it thins out, a paler grey-turquoise where it is thick, by the ice)
+  vec3 body=mix(bodyColor(absorb,cs,V),mix(vec3(0.068,0.094,0.092),vec3(0.115,0.165,0.17),smoothstep(0.55,1.0,silt))*(0.45+0.55*cs)*ENV_LIGHT,silt*0.9);
   vec3 col=mix(body,refl,fres);
   col+=sunGlitter(R,cs,chop,fres);
 
@@ -276,13 +305,15 @@ void main(){
   float shoreF=shoreFoam(p,depth);
   col=mix(col,foamColor,shoreF*0.85);
   col=mix(col,foamColor,foot.x*0.9);
+  vec2 scrap=brashIce(p);float brash=scrap.x;
+  col=mix(col,vec3(0.71,0.77,0.81)*scrap.y*(0.42+0.58*cs)*ENV_LIGHT,brash);
   float caps=0.0;
   if(SEA_WHITECAPS>0.0){
     caps=whitecapCover(windPos,SEA_WHITECAPS*exposed*exposed,lanes,dist);
     col=mix(col,foamColor,caps);
   }
 
-  float alpha=clamp(absorb*1.3+fres*0.8+shoreF+caps+silt+foot.x,0.0,1.0);
+  float alpha=clamp(absorb*1.3+fres*0.8+shoreF+caps+silt+foot.x+brash,0.0,1.0);
   alpha=max(alpha,smoothstep(10.0,18.0,depth));
   float hz=hazeAmount(cameraPosition,vWorld);
   col=mix(col,hazeColor(-V),hz);

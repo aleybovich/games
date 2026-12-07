@@ -128,8 +128,9 @@ function buildChunkData(cx,cz,n,S,treeMode,rocks,dens){
   out.pos=pos;out.nor=nor;out.spl=spl;out.idx=idx;transfer.push(pos.buffer,nor.buffer,spl.buffer,idx.buffer);
   if(iceGrid){out.ice=ice;out.flow=flow;transfer.push(ice.buffer,flow.buffer);}
   // the fine ice (the snout, the loose ice) is thousands of vertices: worked out here, off the main thread
-  const fineIce=iceField?glacierIceData(landmark,iceField,terrainHeight,step,n>=ICE_FINE_MIN_SEGS):null;
-  if(fineIce){out.fineIce=fineIce;transfer.push(fineIce.position.buffer,fineIce.ice.buffer,fineIce.flow.buffer,fineIce.bob.buffer,fineIce.index.buffer);}
+  const fineIce=iceField?glacierIceData(landmark,iceField,terrainHeight,step,n>=ICE_FINE_MIN_SEGS,dens):null;
+  if(fineIce){out.fineIce=fineIce;transfer.push(fineIce.position.buffer,fineIce.ice.buffer,fineIce.flow.buffer,fineIce.bob.buffer,fineIce.index.buffer);
+    if(fineIce.brash)transfer.push(fineIce.brash.buffer);}
   const hAt=(x,z)=>{const fx=x/step+1,fz=z/step+1;const i0=Math.floor(fx),j0=Math.floor(fz);const tx=fx-i0,tz=fz-j0;
     return lerp(lerp(H[j0*W+i0],H[j0*W+i0+1],tx),lerp(H[(j0+1)*W+i0],H[(j0+1)*W+i0+1],tx),tz);};
   const slopeAt=(x,z)=>{const e=Math.max(step,6);return (Math.abs(hAt(Math.min(S-0.1,x+e),z)-hAt(Math.max(0,x-e),z))+Math.abs(hAt(x,Math.min(S-0.1,z+e))-hAt(x,Math.max(0,z-e))))/(2*e);};
@@ -216,6 +217,8 @@ function boundGeo(base,sphere){const g=new THREE.BufferGeometry();g.index=base.i
 // when). Returns the chunk record, or null when the data is no longer wanted.
 function onChunkData(d){
   const key=chunkKey(d.cx,d.cz);const p=pending.get(key);if(!p||p.id!==d.id)return null;pending.delete(key);
+  // (the worker has looked for the chunk's landmark: the main thread need not, when the aircraft's ground is asked for)
+  if(!landmarkAnswers.has(key))landmarkAnswers.set(key,d.landmark||null);
   const S=CH.size,ox=d.cx*S,oz=d.cz*S;const group=new THREE.Group();group.position.set(ox,0,oz);
   // trees: the scenery's tree list (chunk-local, see buildChunkData), also what the aircraft can hit (treesNear)
   const rec={cx:d.cx,cz:d.cz,lod:p.lod,group,hm:d.hm,dispose:[],trees:d.trees&&d.trees.length?d.trees:null};
@@ -299,13 +302,43 @@ function addLandmarkToChunk(rec,d){
 function buildLandmarkModel(rec,d){
   if(chunks.get(chunkKey(rec.cx,rec.cz))!==rec)return null;
   const ox=rec.cx*CH.size,oz=rec.cz*CH.size;
-  const meshGround=chunkMeshGround(d);
-  const built=buildLandmark(d.landmark,(x,z)=>meshGround(x-ox,z-oz),d.n>=CABIN_MODEL_MIN_SEGS,rec,d.n,d.fineIce);
+  const meshGround=chunkMeshGround(d),S=CH.size;
+  // the ground as drawn; what a landmark has beyond its chunk's edge (the rock about a waterfall reaches wide)
+  // lies on the ground as worked out, which the neighbour's mesh follows
+  const ground=(x,z)=>x>=ox&&x<=ox+S&&z>=oz&&z<=oz+S?meshGround(x-ox,z-oz):groundHeight(x,z);
+  const built=buildLandmark(d.landmark,ground,d.n>=CABIN_MODEL_MIN_SEGS,rec,d.n,d.fineIce);
   built.group.position.set(built.origin.x-ox,0,built.origin.z-oz);
   rec.group.add(built.group);
   built.geometries.forEach(g=>rec.dispose.push(g));
   return built.group;
 }
+/* ---- the ground the aircraft meets: the terrain, and on a glacier the ice that lies on it ----
+   The physics, the camera and the crash reasons ask here, not terrainHeight: a glacier is solid. Away from a
+   glacier's chunk the answer is terrainHeight's own number (tests/e2e/golden.test.js). */
+const ICE_GROUND={fields:new Map(),cx:NaN,cz:NaN,field:null,at:{}};
+// The ice field (js/core/ice-field-model.js) of the glacier in the chunk that holds world x, z, or null.
+function iceFieldAt(x,z){
+  const G=ICE_GROUND,cx=Math.floor(x/CH.size),cz=Math.floor(z/CH.size);
+  if(cx===G.cx&&cz===G.cz)return G.field;
+  const key=chunkKey(cx,cz);
+  if(!G.fields.has(key)){
+    const landmark=landmarkInChunk(cx,cz);
+    G.fields.set(key,landmark&&landmark.kind==='glacier'?createIceField(landmark,terrainHeight,CH.size):null);
+  }
+  G.cx=cx;G.cz=cz;G.field=G.fields.get(key);
+  return G.field;
+}
+// The height of the ground at world x, z (m; negative: the sea bed): the top of the ice where a glacier lies.
+function groundHeight(x,z){
+  const bed=terrainHeight(x,z),field=iceFieldAt(x,z);
+  return field&&field.sample(x,z,bed,ICE_GROUND.at)>0?ICE_GROUND.at.top:bed;
+}
+// True where that ground is a glacier's ice.
+function groundIsIce(x,z){
+  const field=iceFieldAt(x,z);
+  return !!field&&field.sample(x,z,terrainHeight(x,z),ICE_GROUND.at)>0;
+}
+
 /* ---- landmark lookups for the public API (sim.world.landmarks / landmarkInChunk / landmarksWithin) ---- */
 const landmarkAnswers=new Map(); // chunk key -> record or null
 // The landmark of chunk (cx,cz), or null, without building the chunk (found here, on the main thread; kept).

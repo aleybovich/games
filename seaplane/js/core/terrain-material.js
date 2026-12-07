@@ -81,7 +81,7 @@ float strata=sin(hh*0.10+P.x*0.021+P.z*0.013+mB.r*6.5+mA.g*9.0+mC.r*2.0)*0.5+0.5
 cRo.rgb*=mix(vec3(0.40,0.38,0.36),vec3(0.90,0.85,0.78),strata*0.25+mac2*0.45+mB.b*0.30)*mix(vec3(1.08,0.98,0.88),vec3(0.90,0.98,1.08),mA.b);
 // about a waterfall and a glacier the rock is the photographs' (zones set by js/core/landmark-view.js)
 vec3 fw=fallWet(P);vec3 ice=iceTrim(P);float trim=ice.x;
-float pHgt=0.0,ledge=0.0,pRag=0.0;vec3 gravelP=vec3(0.2);
+float pHgt=0.0,ledge=0.0,pRag=0.0,fallDamp=0.0;vec3 gravelP=vec3(0.2);
 if(uFallWetB.z>0.0||uIceTrim.x>0.0){
   // (read a little out of place, differently from place to place: the photograph's repeat does not show as a grid)
   vec3 Pk=P+(mB.rgb-0.5)*16.0+(mA.gbr-0.5)*70.0;
@@ -91,15 +91,21 @@ if(uFallWetB.z>0.0||uIceTrim.x>0.0){
   pkB=mix(pkB,vec4(0.42+0.3*mC.a,0.30+0.3*mC.r,0.5,0.45),smoothstep(70.0,300.0,vd)*0.85);
   vec4 pk=pkA*0.55+pkB*0.45;
   vec3 tint=mix(vec3(1.06,0.99,0.92),vec3(0.92,0.99,1.07),mA.b)*(0.72+0.5*mac2);
-  // a fjord wall: dark, rugged, bedded; grass and scrub on its ledges
+  // a fjord wall: dark, damp, jointed rock; grass on its benches, moss where it is not sheer
   float seep=smoothstep(0.48,0.75,texture2D(tNoise,vec2(dot(P.xz,vec2(0.023,0.031)),hh*0.0038)).r);
-  // (its big shapes are a cliff's own, joints drawn out down the face; its small ones the dark rock's)
-  float cliffTone=pkB.g*0.62+pkA.r*0.38;
-  vec3 cliff=mix(vec3(0.008,0.008,0.010),vec3(0.17,0.165,0.155),cliffTone*cliffTone)*tint*(0.75+0.45*strata)*mix(1.0,0.55,seep*smoothstep(0.3,0.6,slope));
-  // (the sheer wall is dark; rock that crops out of a grassy slope keeps its weathered grey)
-  float sheer=fw.z*smoothstep(0.42,0.72,slope);
+  // (its shapes are a cliff's own blocks and joints, at two sizes, the larger drawn out down the face)
+  // (the photograph is of a pale cliff: its tones are stretched and laid on a dark rock)
+  float cliffTone=smoothstep(0.22,0.95,pkB.r*0.35+pkA.r*0.65);
+  vec3 cliff=mix(vec3(0.010,0.010,0.012),vec3(0.082,0.077,0.068),cliffTone*cliffTone)*tint*(0.86+0.24*strata)*mix(1.0,0.5,seep*smoothstep(0.3,0.6,slope));
+  // (the steep wall is dark; rock that crops out of a grassy slope keeps its weathered grey)
+  float sheer=fw.z*smoothstep(0.26,0.56,slope);
   cRo.rgb=mix(cRo.rgb,cliff,sheer);
-  pHgt=(pkB.b*0.65+pkA.r*0.35)*fw.z;pRag=(pkB.b-0.5)*fw.z;
+  // moss: on rock that is not sheer, and in patches drawn out down the walls where water seeps
+  float mossy=smoothstep(0.42,0.66,texture2D(tNoise,P.xz*0.019+0.7).b*0.6+mC.g*0.4)*(1.0-smoothstep(0.3,0.72,slope));
+  mossy=fw.z*max(mossy,smoothstep(0.56,0.8,texture2D(tNoise,vec2(dot(P.xz,vec2(0.031,-0.027)),hh*0.0085)).a*0.75+mC.g*0.25)*0.7);
+  cRo.rgb=mix(cRo.rgb,vec3(0.050,0.082,0.022)*(0.55+0.9*pkB.r),mossy*0.85);
+  fallDamp=sheer*(0.35+0.65*seep);
+  pHgt=(pkB.r*0.3+pkA.r*0.7)*fw.z;pRag=(pkB.r-0.5)*fw.z;
   ledge=smoothstep(0.50,0.64,texture2D(tNoise,vec2(dot(P.xz,vec2(0.0031,0.0027)),hh*0.019)).g*0.7+mC.b*0.3)*fw.z*(1.0-fw.x);
   // a glacier's valley: grey rock the ice has ground smooth, jointed, stained in streaks down its walls
   vec4 pkBig=triPhoto(P,Nw,0.0052);
@@ -121,11 +127,11 @@ c=mix(c,cCa,canF);
 float bTop=2.4+sn*1.5;float wBe=1.0-smoothstep(bTop-0.5,bTop+1.2,hh);
 vec4 cBe=mix(cSa,cPe,smoothstep(0.40,0.60,mac+(cPe.a-0.5)*0.25));cBe.rgb*=1.12;
 c=mix(c,cBe,wBe);
-// (about a waterfall the edge of the rock follows the photograph's own blocks and cracks: tufts on its ledges)
-float wRo=clamp(smoothstep(0.34-0.08*fw.z,0.62+0.12*fw.z,slope+(mac2-0.5)*0.18+(mC.r-0.5)*0.10+(mB.r-0.5)*0.14+pRag*0.5)+smoothstep(560.0,680.0,hh+mac*120.0)*0.7,0.0,1.0);
+// (about a waterfall the cliff has benches of its own, js/core/waterfall-model.js: grass on their tops, rock on their walls)
+float wRo=clamp(smoothstep(0.34,0.62,slope+(mac2-0.5)*0.18+(mC.r-0.5)*0.10+(mB.r-0.5)*0.14+pRag*0.12)+smoothstep(560.0,680.0,hh+mac*120.0)*0.7,0.0,1.0);
 wRo=clamp(wRo-ledge*(1.0-smoothstep(0.60,0.84,slope))*0.75,0.0,1.0);
-wRo=max(wRo,smoothstep(0.12,0.45,fw.x)); // nothing grows where the fall's water runs
-float rbw=max(mix(0.15,0.38,far),0.32*fw.z);float rb=smoothstep(0.5-rbw,0.5+rbw,wRo+(cRo.a-c.a)*0.35*(1.0-far*0.7));c=mix(c,cRo,rb);
+wRo=max(wRo,smoothstep(0.4,0.75,fw.x)); // nothing grows where the fall's water runs
+float rbw=mix(0.15,0.38,far);float rb=smoothstep(0.5-rbw,0.5+rbw,wRo+(cRo.a-c.a)*0.35*(1.0-far*0.7));c=mix(c,cRo,rb);
 float wSn=smoothstep(455.0,540.0,hh+(mac-0.5)*130.0+(mB.b-0.5)*80.0+(mC.g-0.5)*30.0+ice.y*260.0)*(1.0-smoothstep(0.40+0.2*ice.y,0.66+0.2*ice.y,slope+(mC.b-0.5)*0.12));
 float sb=smoothstep(0.3,0.7,wSn+(cSn.a-0.5)*0.4);c=mix(c,cSn,sb);
 if(trim>0.0){float scree=smoothstep(0.50,0.68,mC.g*0.6+ice.z*0.55+(cPe.a-0.5)*0.3)*(1.0-smoothstep(0.35,0.62,slope));
@@ -138,12 +144,12 @@ c.rgb*=mix(1.0,0.80,wFor*(1.0-rb)*(1.0-canF));
 float relief=mB.r*0.62+mB.b*0.23+mC.r*0.15;
 c.rgb*=mix(1.0,mix(0.74+0.52*relief,0.42+1.16*relief,rb),far*(1.0-sb*0.7));
 c.rgb=mix(c.rgb,c.rgb*vec3(0.62,0.95,0.42)*0.85,fw.y);
-c.rgb*=mix(1.0,0.4,fw.x);
+c.rgb*=mix(1.0,0.32,fw.x);
 diffuseColor.rgb*=c.rgb;
-float tHgt=c.a;float tRough=mix(mix(0.94,0.84,rb),0.6,sb);tRough=mix(tRough,0.30,wet*(1.0-uw));tRough=mix(tRough,0.62,fw.x);
+float tHgt=c.a;float tRough=mix(mix(0.94,0.84,rb),0.6,sb);tRough=mix(tRough,0.30,wet*(1.0-uw));tRough=mix(tRough,0.7,fallDamp*rb);tRough=mix(tRough,0.5,fw.x);
 float tBump=0.30*(1.0-smoothstep(120.0,1100.0,vd));
 // the cliff about a waterfall: the photo rock's own relief, deep
-tHgt=mix(tHgt,pHgt/max(fw.z,0.001),fw.z*rb);tBump=mix(tBump,1.7*(1.0-smoothstep(300.0,2400.0,vd)),fw.z*rb);
+tHgt=mix(tHgt,pHgt/max(fw.z,0.001),fw.z*rb);tBump=mix(tBump,mix(0.6,0.25,max(fw.x,fallDamp))*(1.0-smoothstep(300.0,2400.0,vd)),fw.z*rb);
 float tHgt2=relief*(10.0+30.0*rb);float tBump2=far*(1.0-sb*0.5)*(1.0-uw);
 #ifdef USE_ICE
 // the glacier: ice lies on this ground (js/core/ice-shader.js); its edge ragged against the rock
@@ -191,7 +197,7 @@ ${ICE_LIGHT_GLSL}
 #endif
 }`);
   };
-  material.customProgramCacheKey=()=>withIce?'terrain8-ice':'terrain8';
+  material.customProgramCacheKey=()=>withIce?'terrain9-ice':'terrain9';
   prepMat(material);
   return material;
 }

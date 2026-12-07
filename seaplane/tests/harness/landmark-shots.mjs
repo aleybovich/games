@@ -3,7 +3,9 @@
 //
 //   node tests/harness/landmark-shots.mjs                       every place, High graphics, a phone in landscape
 //   node tests/harness/landmark-shots.mjs --only village,wreck  only the places whose name starts with one of these
-//   node tests/harness/landmark-shots.mjs --views air,mid,near,water,dusk   (mid: 150 m, near: 60 m on the water)
+//   node tests/harness/landmark-shots.mjs --views air,mid,near,water,dusk   (mid: 150 m, near: 60 m on the water;
+//                                                    morning, evening: the mid view at 8 h and at 18.5 h;
+//                                                    lip: a waterfall's top from 55 m)
 //   node tests/harness/landmark-shots.mjs --only waterfall,hotspring --views motion   (<place>-motion-1.png ...)
 //   node tests/harness/landmark-shots.mjs --quality low
 //
@@ -37,9 +39,17 @@ const VIEWS = {
   near: { distanceM: 60, upM: 4, hours: 13, fixed: true },
   water: { distanceM: 85, upM: 5, hours: 13 },
   dusk: { distanceM: 300, upM: 70, hours: 21.8 },
+  // the mid view with the sun elsewhere (what is in shade at midday may be lit, and the other way round)
+  morning: { distanceM: 150, upM: 40, hours: 8, fixed: true },
+  evening: { distanceM: 150, upM: 40, hours: 18.5, fixed: true },
+  // a waterfall's top from close by: the water curling over the lip
+  lip: { distanceM: 55, upM: 6, hours: 13, fixed: true, lip: true },
   // three pictures a few seconds apart, the simulation running between them: mist, spray and steam on the move
   motion: { distanceM: 170, upM: 45, hours: 13, frames: 3, everyS: 2.5 },
 };
+
+// a waterfall's stills: the simulation runs this long first, so its mist has built up
+const STILL_RUN_S = 12;
 
 function parseArgs(argv) {
   const args = { out: 'tests/artifacts/landmarks', quality: 'high', only: '', views: 'air,water' };
@@ -74,6 +84,7 @@ async function lookAtPlace([type, cx, cz, view]) {
     y = view.upM < 20 ? 30 : view.fixed ? Math.min(crest.y * 0.3, 90) : view.frames ? Math.min(crest.y * 0.2, 70) : crest.y * 0.45;
     x -= place.dirX * crest.run * (low ? 0.15 : 0.5); z -= place.dirZ * crest.run * (low ? 0.15 : 0.5);
     scale = view.fixed ? 1 : Math.max(1, place.dropM / 110);
+    if (view.lip) { y = crest.y - 6; x = place.x - place.dirX * crest.run; z = place.z - place.dirZ * crest.run; }
   }
   if (place.kind === 'glacier') {
     // from the air the lower third of the tongue; from the water its front
@@ -103,11 +114,14 @@ async function lookAtPlace([type, cx, cz, view]) {
   const d = view.distanceM * scale;
   const camX = x + Math.cos(best) * d, camZ = z + Math.sin(best) * d;
   let camY = Math.max(terrainHeight(camX, camZ), 0) + (view.upM < 20 ? view.upM : view.upM * scale) + (view.upM < 20 || view.fixed ? 0 : y * 0.5);
+  if (view.lip) camY = y + view.upM;
   if (steep) camY = Math.max(camY, y + d * 0.7);
   if (overTrees) camY = Math.max(camY, y + 14);
   // the aircraft: on the water near the place if there is some, behind the camera, so the chunks round it are detailed
   // (for pictures in motion it flies off, high up, so the simulation can run)
-  sim.debug.reset({ x: x + Math.cos(best) * (d + 60), z: z + Math.sin(best) * (d + 60), headingDeg: 0, y: view.frames ? 1600 : 900, speed: view.frames ? 55 : 0 });
+  // (so too for a waterfall's stills: its mist and spray take seconds to build up)
+  const flying = view.frames || place.kind === 'waterfall';
+  sim.debug.reset({ x: x + Math.cos(best) * (d + 60), z: z + Math.sin(best) * (d + 60), headingDeg: 0, y: flying ? 1600 : 900, speed: flying ? 55 : 0 });
   await sim.debug.renderFrames(view.hours > 20 ? 40 : 14);
   window.__camHold = true;
   camera.up.set(0, 1, 0);
@@ -132,7 +146,8 @@ async function main() {
         if (!seen) { console.log(`${name}: nothing in chunk ${cx},${cz}`); continue; }
         const view = VIEWS[viewName];
         for (let frame = 1; frame <= (view.frames || 1); frame++) {
-          if (view.frames) await game.evaluate(seconds => { window.SeaplaneSim.debug.advance(seconds); }, frame === 1 ? 9 : view.everyS);
+          const runS = view.frames ? (frame === 1 ? 9 : view.everyS) : seen.kind === 'waterfall' ? STILL_RUN_S : 0;
+          if (runS) await game.evaluate(seconds => { window.SeaplaneSim.debug.advance(seconds); }, runS);
           const file = path.join(dir, `${name}-${viewName}${view.frames ? '-' + frame : ''}.png`);
           await game.screenshot(file, { frames: 4 });
           console.log(file, JSON.stringify(seen));

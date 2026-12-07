@@ -39,22 +39,30 @@ const GLACIER_LOOK={
   swellM:1.4,             // long swells of the surface
   joinLiftM:0.5,          // over the chunk's own ice the snout's upper end lies this far above it...
   joinDiveM:3,            // ...and its last row this far under it
-  /* the calving front */
+  /* the calving front: a ragged mass of towers of many sizes, no two alike */
   frontRows:30,           // down the cliff
   frontColumns:2,         // columns of the cliff per column of the top
   frontUnderM:3.5,        // the cliff goes this far under the water
   frontBayM:[9,20],       // how deep a bay is where a block has calved
-  frontJagM:8,            // how far a buttress stands out of the line of the front
-  frontCleftM:9,          // a cleft between two buttresses reaches this far back and down
-  frontTowerM:10,         // the blocks about to calve stand up to this much higher or lower than each other
-  frontFluteM:11,         // the cliff's flutes (they run down the face) are about this far apart...
-  frontFluteOutM:3.2,     // ...and stand this far out
-  frontFacetM:[[5.5,8,3.4],[2.1,3.2,1.2]], // it is broken into flat facets: about this wide, this high, standing this far out
-  frontShatterM:0.22,     // every vertex this far out or back
+  frontTowerWideM:[2.2,34], // a tower is this wide: most of them narrow, a few massive
+  frontJagM:11,           // how far a tower stands out of the line of the front, or back from it
+  frontSkewM:5,           // one side of a tower stands this much further out than the other
+  frontCornerM:[[11,5],[4,2.2]], // the line of the front has corners about this far apart, this far out or back
+  frontCleftM:15,         // a cleft between two towers reaches up to this far back and down (most of them much less)
+  frontTowerM:13,         // the towers stand up to this much higher or lower than each other
+  frontFacets:[[13,7,0.5],[5.2,3.2,-0.75],[2.1,1.1,1.25]], // the face is broken into flat facets, in layers:
+                          // about this far apart, standing this far out, the layer turned this much (radians) from
+                          // upright, each its own way: no edge of them runs level along the cliff
+  frontShatterM:0.2,      // every vertex this far out or back
   frontSpireM:[4.2,9,6],  // the pinnacles along the cliff's top: about this far apart, this much higher, the gaps this deep
-  frontSlabM:2.2,         // where a slab has broken off, the face steps this far back
-  frontLeanM:5,           // a buttress leans out or back this far from top to foot
-  frontNotchM:2.4,        // the sea's notch at the waterline
+  frontLeanM:6,           // a tower's foot stands this far out or back from its top...
+  frontSideM:5,           // ...and this far to one side: it leans
+  frontOverM:3.5,         // under an overhanging top the face steps this far back
+  frontNotchM:2.6,        // the sea's notch at the waterline
+  frontHollowM:[4,3,3.2], // how shut in a point of the face is: how far it lies back from the face about it (within
+                          // this many columns and rows), 1 at this many metres
+  frontFreshM:[5,13],     // newly broken ice shows up to this high over the water (it varies along the front)
+  topDirt:0.62,           // rubble on the snout's top, in patches, most of it near the front: this much at most
   /* debris */
   moraineM:[1.2,4],       // the lateral moraine: a ridge of rubble on the ground along the ice, this high
   moraineWideM:10,
@@ -64,8 +72,13 @@ const GLACIER_LOOK={
   trimHighM:85,           // bare rock up to this far above the ice's surface...
   trimOutM:125,           // ...and this far out from its edge
   /* loose ice */
-  brash:420,              // small pieces off the front
-  brashReachM:170,
+  brash:3200,             // small pieces off the front (drawn as instances of one piece: icebergBrash)...
+  brashReachM:190,        // ...packed thick at its foot, thinning out to this far
+  brashM:[0.45,3.4],      // their size
+  growlers:16,            // middling bergs among them, solid...
+  growlerM:[4,10],        // ...this big
+  fallen:70,              // blocks fallen from the cliff, aground at its foot...
+  fallenM:[1.8,6.5],      // ...this big
 };
 
 const clamp01=v=>Math.min(1,Math.max(0,v));
@@ -188,30 +201,37 @@ function crevasseOpen(c,u){
 
 /* ---- the calving front in plan ---- */
 /**
- * How far back up the tongue the front stands at each column, and where it is cleft: { back: [metres], cleft:
- * [0..1], buttress: [which buttress] } for columns 0..N. Bays where blocks have calved, buttresses that stand out
- * between them, narrow clefts.
+ * How far back up the tongue the front stands at each column, and how it is broken up: { back: [metres], cleft:
+ * [0..1: a cleft here, and how deep], tower: [which tower a column belongs to] } for columns 0..N (colM apart).
+ * Bays where blocks have calved; towers of every width between clefts at uneven spacing, each standing out or
+ * back and skewed; corners at two smaller scales.
  */
-function glacierFrontLine(seed,N){
-  const L=GLACIER_LOOK,back=new Array(N+1).fill(0),cleft=new Array(N+1).fill(0),buttress=new Array(N+1).fill(0);
+function glacierFrontLine(seed,N,colM){
+  const L=GLACIER_LOOK,back=new Array(N+1).fill(0),cleft=new Array(N+1).fill(0),tower=new Array(N+1).fill(0);
+  const rnd=k=>landmarkRandom(seed,2300+k),[narrow,wide]=L.frontTowerWideM;
   for(let b=0;b<4;b++){
-    const at=(0.1+0.8*landmarkRandom(seed,2300+b))*N,wide=(0.06+0.1*landmarkRandom(seed,2310+b))*N;
-    const deep=L.frontBayM[0]+(L.frontBayM[1]-L.frontBayM[0])*landmarkRandom(seed,2320+b);
+    const at=(0.1+0.8*rnd(b))*N,half=(0.06+0.1*rnd(10+b))*N,deep=L.frontBayM[0]+(L.frontBayM[1]-L.frontBayM[0])*rnd(20+b);
     for(let k=0;k<=N;k++){
-      const d=(k-at)/wide;
+      const d=(k-at)/half;
       if(Math.abs(d)<1)back[k]=Math.max(back[k],deep*Math.pow(1-d*d,0.4));
     }
   }
-  for(let k=0;k<=N;){
-    const wide=2+Math.floor(landmarkRandom(seed,2400+k)*7),out=landmarkRandom(seed,2410+k)*L.frontJagM;
-    for(let j=k;j<k+wide&&j<=N;j++){
-      back[j]-=out*(0.7+0.3*Math.sin((j-k+0.5)/wide*Math.PI));
-      buttress[j]=k;
+  for(let k=0,t=1;k<=N;t++){
+    const wideM=narrow*Math.pow(wide/narrow,Math.pow(rnd(400+t),1.7)),columns=Math.max(1,Math.round(wideM/colM));
+    const out=(rnd(500+t)-0.3)*L.frontJagM,skew=(rnd(600+t)-0.5)*2*Math.min(L.frontSkewM,wideM*0.5);
+    for(let j=k;j<k+columns&&j<=N;j++){
+      const u=(j-k+0.5)/columns;
+      back[j]-=out*(0.75+0.25*Math.sin(u*Math.PI))+skew*(u-0.5);
+      tower[j]=t;
     }
-    k+=wide;
-    if(k<N-1&&landmarkRandom(seed,2420+k)<0.5){cleft[k]=0.55+0.45*landmarkRandom(seed,2430+k);buttress[k]=k;k++;}
+    k+=columns;
+    // between two towers a cleft: most of them shallow cracks, a few cut far back and down
+    if(k<N){cleft[k]=0.12+0.88*Math.pow(rnd(700+t),2.2);tower[k]=t;k++;}
   }
-  return {back,cleft,buttress};
+  for(let k=0;k<=N;k++){
+    for(const [apart,high] of L.frontCornerM)back[k]+=(facetNoise(seed,k*colM/apart+apart*3,2.5)-0.5)*high;
+  }
+  return {back,cleft,tower};
 }
 
 /* ---- the snout's top ---- */
@@ -223,8 +243,9 @@ function glacierBuild(landmark,field,bedAt,chunkStepM){
   const L=GLACIER_LOOK,seed=landmarkSeed(landmark),length=field.rule.capM,N=L.across;
   const joinFrom=field.chunkIceFrom(chunkStepM),joinFull=joinFrom+chunkStepM*1.5;
   const crevasses=glacierCrevasses(seed,joinFrom-L.crevasseEndM);
-  return {landmark,field,bedAt,seed,length,N,joinFrom,joinFull,chunkStepM,sections:glacierSnoutSections(field),crevasses,
-    rows:glacierRows(crevasses,length,L.rowGapM),front:glacierFrontLine(seed,N),at:{}};
+  const sections=glacierSnoutSections(field);
+  return {landmark,field,bedAt,seed,length,N,joinFrom,joinFull,chunkStepM,sections,crevasses,
+    rows:glacierRows(crevasses,length,L.rowGapM),front:glacierFrontLine(seed,N,(sections[0].left+sections[0].right)/N),at:{}};
 }
 // Where a vertex of row `row`, column k lies: { x, z (world), s, u (-1..1), a (metres across), half }.
 // A band of ice is bowed down the valley in its middle and wanders a little; the first rows follow the ragged front.
@@ -245,7 +266,7 @@ function glacierRelief(build,row,k,p,broken){
   const blocks=landmarkRandom(seed,3200+Math.floor(row.n/2)*131+Math.floor(k/(2+row.n%3)));
   const stand=(Math.pow(ridges,1.6)*0.75+blocks*0.45-0.5)*L.seracM*broken;
   const shatter=(landmarkRandom(seed,3600+row.n*211+k)-0.5)*2*L.shatterM*(0.35+0.65*broken);
-  const frontal=clamp01(1-row.s/36)*(landmarkRandom(seed,3300+build.front.buttress[k])-0.35)*L.frontTowerM;
+  const frontal=clamp01(1-row.s/36)*(landmarkRandom(seed,3300+build.front.tower[k])-0.4)*L.frontTowerM;
   // along the cliff's top: pinnacles, and gaps between them
   const [apart,high,deep]=L.frontSpireM,spire=facetNoise(seed,p.a/apart+17,row.s/(apart*1.5)+3);
   const spires=clamp01(1-row.s/22)*(Math.pow(clamp01(spire),1.6)*high-Math.pow(clamp01(1-spire*1.5),2)*deep);
@@ -274,8 +295,10 @@ function addSnoutVertex(surface,build,row,k){
   const gap=clamp01(-relief/L.seracM)*0.55;
   const shut=clamp01(Math.max(open,lip,cleft*0.8,gap));
   const drawn=thick>0?at.broken*(0.4+0.6*(1-crevassed)):0;
+  // rubble the ice has carried down lies on its top in patches, most of it near the front
+  const dirt=smoothStep01(0.6,0.8,landmarkNoise(build.seed,p.a/27+33,p.s/34+5))*clamp01(1.25-p.s/130)*L.topDirt;
   surfaceVertex(surface,p.x-O.x,y,p.z-O.z,[1,1,1],0,0,
-    [1,thick>0?at.firn:0,drawn,thick>0?at.debris*(1-shut):1,s,a,shut,Math.max(open*0.8,cleft*0.9,gap*0.2)]);
+    [1,thick>0?at.firn:0,drawn,thick>0?Math.max(at.debris,dirt)*(1-shut):1,s,a,shut,Math.max(open*0.8,cleft*0.9,gap*0.2)]);
 }
 /**
  * The snout: the top of the lowest stretch of the tongue and the cliff it ends in, one surface (aux: see the top of
@@ -296,59 +319,71 @@ function glacierSnoutSurface(landmark,field,bedAt,chunkStepM){
 }
 
 /* ---- the calving front ---- */
-// How far a point of the cliff stands out of the line of its top (m): big flutes and small ones that run down the
-// face, each buttress leaning its own way and stepping back where a slab has broken off, every vertex a little out
-// or back (small facets), and the notch the sea wears at the waterline. along: metres along the front; down: 0 at
-// the top .. 1 at the foot; y: the height.
-function glacierFrontOut(seed,buttress,along,down,y,m,r){
-  const L=GLACIER_LOOK,rnd=k=>landmarkRandom(seed,4000+k),[big,small]=L.frontFacetM;
-  const flutes=(Math.pow(ridgedNoise(seed,along/L.frontFluteM+7,down*1.3+buttress*0.37),1.5)-0.45)*L.frontFluteOutM;
-  const facets=(facetNoise(seed,along/big[0]+buttress*0.13,y/big[1]+9)-0.5)*big[2]+(facetNoise(seed,along/small[0]+40,y/small[1]+70)-0.5)*small[2];
-  const lean=(rnd(buttress*7)-0.45)*L.frontLeanM*down+Math.sin(down*Math.PI)*(rnd(buttress*7+1)*3-0.8);
-  let slabs=0;
-  for(let i=0;i<3;i++){
-    const from=0.08+0.8*rnd(buttress*7+3+i),wide=landmarkNoise(seed,along/9+i*40,i*13+buttress);
-    if(down>from&&wide>0.45)slabs-=L.frontSlabM*(0.5+rnd(buttress*7+10+i));
+// How far a point of the cliff stands out of the line of its top (m) and how far to one side (m): [out, side].
+// Layers of flat facets, each layer turned its own way from upright (so their edges run every way but level), the
+// tower leaning (its foot out, back and to one side of its top), the face stepping back under an overhanging top,
+// the notch the sea wears at the waterline. along: metres along the front; down: 0 at the top .. 1 at the foot;
+// y: the height.
+function glacierFrontOut(seed,tower,along,down,y,into){
+  const L=GLACIER_LOOK,rnd=k=>landmarkRandom(seed,4000+tower*17+k);
+  let out=0;
+  L.frontFacets.forEach(([apart,high,turn],i)=>{
+    const c=Math.cos(turn),s=Math.sin(turn);
+    out+=(facetNoise(seed,(along*c+y*s)/apart+i*31+tower*0.37,(y*c-along*s)/(apart*1.25)+i*17)-0.5)*high;
+  });
+  out+=(rnd(0)-0.5)*2*L.frontLeanM*down+Math.sin(down*Math.PI)*(rnd(1)*3-1);
+  if(rnd(2)<0.45)out-=L.frontOverM*(0.4+0.6*rnd(3))*smoothStep01(0.04,0.3+0.3*rnd(4),down);
+  if(y>-0.6&&y<2.2+2*rnd(5))out-=L.frontNotchM*(0.3+rnd(6));
+  into[0]=out;into[1]=(rnd(7)-0.5)*2*L.frontSideM*down;
+  return into;
+}
+// How shut in each point of a grid of the cliff's `out` values is (0..1): how far it lies back from the face about it.
+function glacierFrontHollows(out,rows,columns){
+  const [dm,dr,full]=GLACIER_LOOK.frontHollowM,hollow=new Float32Array(out.length);
+  for(let r=0;r<rows;r++)for(let m=0;m<columns;m++){
+    let sum=0,count=0;
+    for(let j=Math.max(0,r-dr);j<=Math.min(rows-1,r+dr);j++)for(let i=Math.max(0,m-dm);i<=Math.min(columns-1,m+dm);i++){sum+=out[j*columns+i];count++;}
+    hollow[r*columns+m]=clamp01((sum/count-out[r*columns+m])/full);
   }
-  const shatter=(rnd(20000+m*131+r*17)-0.5)*2*L.frontShatterM;
-  const notch=y>-0.6&&y<2.4?-L.frontNotchM*(0.6+0.8*rnd(30000+m)):0;
-  return flutes+facets+lean+slabs+shatter+notch;
+  return hollow;
 }
 /**
- * The ice cliff at the snout: from the ragged edge of the snout's first row down under the water. Buttresses with
- * fluted, fractured faces that lean and overhang, clefts between them reaching back into the ice, a notch at the
- * waterline; freshly broken faces blue, the cliff's top and old faces weathered white.
+ * The ice cliff at the snout: from the ragged edge of the snout's first row down under the water. Towers of every
+ * size with faces of flat facets, leaning and overhanging, clefts between them reaching back into the ice, a notch
+ * at the waterline. Nothing on it is painted: a point's numbers say how shut in it is (a cleft, a hollow of the
+ * face: the shader gives those the blue of light that has gone through ice), where ice broke off lately (low over
+ * the water, in patches) and where dirt lies on it (near the top and on some faces).
  */
 function addGlacierFront(surface,build){
-  const L=GLACIER_LOOK,N=build.N,M=N*L.frontColumns,seed=build.seed,O=build.landmark,c=build.sections[0],p=surface.positions,rows=[];
+  const L=GLACIER_LOOK,N=build.N,M=N*L.frontColumns,R=L.frontRows,seed=build.seed,O=build.landmark,c=build.sections[0],p=surface.positions;
   // the cliff's top edge (the snout's first row) and its foot, at each of its columns
   const tops=[];
   for(let m=0;m<=M;m++){
     const k=Math.min(N-1,Math.floor(m/L.frontColumns)),t=m/L.frontColumns-k,a=k*3,b=a+3;
     const top={x:p[a]+(p[b]-p[a])*t,y:p[a+1]+(p[b+1]-p[a+1])*t,z:p[a+2]+(p[b+2]-p[a+2])*t,k:Math.round(m/L.frontColumns)};
     top.foot=Math.min(top.y,Math.max(-L.frontUnderM,build.bedAt(top.x+O.x,top.z+O.z)-1));
+    top.cleft=build.front.cleft[top.k]*(m%L.frontColumns?0.6:1);
     tops.push(top);
   }
-  const width=c.left+c.right;
-  for(let r=0;r<=L.frontRows;r++){
-    // rows closer together toward the top (the silhouette) and at the waterline
-    const down=Math.pow(r/L.frontRows,1.15);
-    rows.push(p.length/3);
-    for(let m=0;m<=M;m++){
-      const t=tops[m],cleft=build.front.cleft[t.k]*(m%L.frontColumns?0.6:1),buttress=build.front.buttress[t.k];
-      const y=t.y+(t.foot-t.y)*down;
-      const along=m/M*width;
-      const out=r?glacierFrontOut(seed,buttress,along,down,y,m,r)-cleft*3*Math.sin(down*Math.PI):0;
-      // a face that broke off lately shows dense blue ice; one long in the weather, and the cliff's top, is white
-      const age=landmarkNoise(seed,along/17+5,down*2.2+buttress*0.61),weathered=smoothStep01(0.52,0.8,age)*0.75;
-      const fresh=clamp01((0.08+0.34*smoothStep01(0.03,0.3,down)+0.5*landmarkNoise(seed,along/8+70,down*4))*(1-weathered));
-      // deep in a hollow of the face little light gets in
-      const hollow=r?clamp01(-(out+1.5)/5):0;
-      const shut=clamp01(cleft*0.9+hollow*0.7+(y>-0.6&&y<2.4?0.3:0)+smoothStep01(0.75,1,down)*0.15);
-      surfaceVertex(surface,t.x-c.tx*out,y,t.z-c.tz*out,[1,1,1],0,0,[1,0,0,0,0,(m/M*2-1)*width/2,shut,Math.max(fresh,cleft)]);
-    }
+  const width=c.left+c.right,out=new Float32Array((R+1)*(M+1)),side=new Float32Array((R+1)*(M+1)),at=[0,0];
+  for(let r=1;r<=R;r++)for(let m=0;m<=M;m++){
+    // rows closer together toward the top (the silhouette)
+    const t=tops[m],down=Math.pow(r/R,1.15),y=t.y+(t.foot-t.y)*down;
+    glacierFrontOut(seed,build.front.tower[t.k],m/M*width,down,y,at);
+    out[r*(M+1)+m]=at[0]-t.cleft*4*Math.sin(down*Math.PI)+(landmarkRandom(seed,20000+m*131+r*17)-0.5)*2*L.frontShatterM;
+    side[r*(M+1)+m]=at[1];
   }
-  for(let r=0;r+1<rows.length;r++)surfaceStrip(surface,rows[r],rows[r+1],M+1);
+  const hollows=glacierFrontHollows(out,R+1,M+1),first=p.length/3;
+  for(let r=0;r<=R;r++)for(let m=0;m<=M;m++){
+    const t=tops[m],down=Math.pow(r/R,1.15),y=t.y+(t.foot-t.y)*down,along=m/M*width,i=r*(M+1)+m;
+    const shut=clamp01(t.cleft*(0.5+0.5*Math.sin(down*Math.PI))+smoothStep01(0.3,1,hollows[i]));
+    const freshHigh=L.frontFreshM[0]+(L.frontFreshM[1]-L.frontFreshM[0])*landmarkNoise(seed,along/19+70,3.3);
+    const fresh=clamp01(1-(y-1)/freshHigh)*smoothStep01(0.3,0.6,landmarkNoise(seed,along/13+7,y/9+40));
+    const dirt=clamp01(smoothStep01(0.68,0.88,landmarkNoise(seed,along/21+3,y/15+9))*0.8+(1-smoothStep01(0,0.14,down))*landmarkNoise(seed,along/6+90,1.7)*0.9);
+    surfaceVertex(surface,t.x-c.tx*out[i]+c.ax*side[i],y,t.z-c.tz*out[i]+c.az*side[i],[1,1,1],0,0,
+      [1,0,0,dirt,0,(m/M*2-1)*width/2,shut,fresh]);
+  }
+  for(let r=0;r<R;r++)surfaceStrip(surface,first+r*(M+1),first+(r+1)*(M+1),M+1);
 }
 
 /* ---- the ground about the ice ---- */
@@ -419,29 +454,56 @@ const ICE_SOLIDS=(()=>{
   const coarse={points,faces};
   return {coarse,fine:split(coarse)};
 })();
-// The glacier's loose ice: the icebergs adrift off the snout and the brash, small pieces fallen from the front,
-// packed thick at its foot and thinning out, drawn into lines by the water. [{ x, z, r, height, solid }], landmark's space.
-function icebergPieces(landmark){
-  const L=GLACIER_LOOK,seed=landmarkSeed(landmark),pieces=[];
+// Where the loose ice lies: the middle of the front, the way out over the water (radians) and how far the ice
+// spreads to either side of that.
+function looseIcePlace(landmark){
+  const path=landmark.path;
+  return {x:path[0].x-landmark.x,z:path[0].z-landmark.z,out:Math.atan2(path[0].z-path[1].z,path[0].x-path[1].x),spread:Math.max(60,path[0].w*2.4)};
+}
+// The glacier's bigger loose ice, each piece a mesh of its own shape: the record's icebergs adrift off the snout,
+// middling bergs among the brash (both solid), and blocks fallen from the cliff that lie aground at its foot (all:
+// those too). [{ x, z, r, height, solid, aground }], landmark's space.
+function icebergPieces(landmark,all=true){
+  const L=GLACIER_LOOK,seed=landmarkSeed(landmark),pieces=[],at=looseIcePlace(landmark),cos=Math.cos(at.out),sin=Math.sin(at.out);
+  const place=(off,along)=>({x:at.x+cos*off-sin*along,z:at.z+sin*off+cos*along});
   (landmark.bergs||[]).forEach((berg,i)=>{
-    pieces.push({x:berg.x-landmark.x,z:berg.z-landmark.z,r:berg.r,height:berg.r*(0.34+0.5*landmarkRandom(seed,i+70)),solid:true});
+    pieces.push({x:berg.x-landmark.x,z:berg.z-landmark.z,r:berg.r,height:berg.r*(0.34+0.5*landmarkRandom(seed,i+70)),solid:true,aground:false});
   });
-  const path=landmark.path,fx=path[0].x-landmark.x,fz=path[0].z-landmark.z;
-  const out=Math.atan2(path[0].z-path[1].z,path[0].x-path[1].x),spread=Math.max(60,path[0].w*2.4);
-  for(let i=0;i<L.brash;i++){
-    const off=9+L.brashReachM*Math.pow(landmarkRandom(seed,i+160),2.4);
-    const lane=Math.sin(off/23+landmarkRandom(seed,150)*6)*14;
-    const along=(landmarkRandom(seed,i+1150)-0.5)*2*(spread+off*0.5)+lane;
-    const r=0.6+3.2*Math.pow(landmarkRandom(seed,i+2170),2.6);
-    pieces.push({x:fx+Math.cos(out)*off-Math.sin(out)*along,z:fz+Math.sin(out)*off+Math.cos(out)*along,r,
-      height:r*(0.3+0.5*landmarkRandom(seed,i+3180)),solid:false});
+  for(let i=0;i<L.growlers;i++){
+    const rnd=k=>landmarkRandom(seed,5200+i*7+k),r=L.growlerM[0]/2+(L.growlerM[1]-L.growlerM[0])/2*Math.pow(rnd(0),1.5);
+    pieces.push(Object.assign(place(22+L.brashReachM*0.8*Math.pow(rnd(1),1.4),(rnd(2)-0.5)*2*at.spread),
+      {r,height:r*(0.5+0.5*rnd(3)),solid:true,aground:false}));
+  }
+  for(let i=0;all&&i<L.fallen;i++){
+    const rnd=k=>landmarkRandom(seed,6400+i*7+k),r=L.fallenM[0]/2+(L.fallenM[1]-L.fallenM[0])/2*Math.pow(rnd(0),2);
+    pieces.push(Object.assign(place(-6+15*rnd(1),(rnd(2)-0.5)*2*at.spread*0.95),{r,height:r*(0.8+0.8*rnd(3)),solid:false,aground:true}));
   }
   return pieces;
 }
-// The icebergs as a structure layout: a solid post for each (the brash is not solid).
+/**
+ * The brash: small pieces fallen from the front, packed thick at its foot and thinning out, drawn into lines by
+ * the water. The view draws them as instances of one piece (iceBrashPiece). share: how many of them (0..1].
+ * Returns 8 numbers a piece: x, z (the landmark's space), half width, height, half length, turn (radians), grit
+ * on it (0..1), a phase for its rocking.
+ */
+function icebergBrash(landmark,share){
+  const L=GLACIER_LOOK,seed=landmarkSeed(landmark),at=looseIcePlace(landmark),cos=Math.cos(at.out),sin=Math.sin(at.out);
+  const count=Math.round(L.brash*Math.min(1,share)),data=new Float32Array(count*8);
+  for(let i=0;i<count;i++){
+    const rnd=k=>landmarkRandom(seed,90000+i*8+k),near=Math.pow(rnd(0),2.6),off=1+L.brashReachM*near;
+    const lane=Math.sin(off/23+landmarkRandom(seed,150)*6)*14*clamp01(off/60);
+    const along=(rnd(1)-0.5)*2*(at.spread+off*0.5)+lane;
+    // the small ones everywhere, the bigger ones near the front
+    const r=(L.brashM[0]+(L.brashM[1]-L.brashM[0])*Math.pow(rnd(2),2.4+3*near))/2;
+    data.set([at.x+cos*off-sin*along,at.z+sin*off+cos*along,r*(0.75+0.6*rnd(3)),r*(0.35+0.6*rnd(4)),r*(0.75+0.6*rnd(5)),
+      rnd(6)*Math.PI*2,rnd(7)<0.07?0.3+0.45*rnd(3):0,rnd(5)*6.28],i*8);
+  }
+  return data;
+}
+// The bergs as a structure layout: a solid post for each that is one (not the brash, not what lies aground).
 function layoutIcebergs(landmark){
   const layout=createStructureLayout();
-  for(const p of icebergPieces(landmark)){
+  for(const p of icebergPieces(landmark,false)){
     if(p.solid)layout.solids.push({kind:'post',x:p.x,z:p.z,y0:-1.5,y1:p.height*0.7,r:p.r*0.9});
   }
   return layout;
@@ -471,30 +533,36 @@ function icePieceShape(solid,seed,tag){
   });
   return {points,dirty};
 }
-// One piece of floating ice added to a surface: most of it under the water, all flat faces; weathered white on
-// top (some carry grit), denser, bluer ice on its sides and toward the waterline. `bob` (4 per vertex): its middle
-// x, z, how far it rises and falls (m) and a phase, for the view to rock it on the water.
+// One piece of ice added to a surface: most of it under the water (less of one that lies aground), all flat
+// faces; frosted white on top (some carry grit), newly broken, denser ice low on its sides, where the water
+// washes it. `bob` (4 per vertex): its middle x, z, how far it rises and falls (m; none aground) and a phase,
+// for the view to rock it on the water.
 function addIcePiece(surface,piece,seed,tag){
   const solid=piece.r>2.4?ICE_SOLIDS.fine:ICE_SOLIDS.coarse,shape=icePieceShape(solid,seed,tag);
   const rnd=k=>landmarkRandom(seed,tag*61+50+k),turn=rnd(0)*Math.PI*2,cos=Math.cos(turn),sin=Math.sin(turn);
   const wide=[piece.r*(0.8+0.5*rnd(1)),piece.r*(0.8+0.5*rnd(2))],base=surface.positions.length/3;
-  const bob=[piece.x,piece.z,piece.solid?0.07:0.1+0.12*rnd(4),rnd(3)*6.28];
+  const bob=[piece.x,piece.z,piece.aground?0:piece.solid?0.07:0.1+0.12*rnd(4),rnd(3)*6.28],sunk=piece.aground?0.62:0.28;
   shape.points.forEach((q,i)=>{
-    const x=q[0]*wide[0],z=q[2]*wide[1],y=(q[1]+0.28)*piece.height*0.8,grit=shape.dirty[i]*(0.5+0.5*rnd(5+(i%40)));
+    const x=q[0]*wide[0],z=q[2]*wide[1],y=(q[1]+sunk)*piece.height*0.8,grit=shape.dirty[i]*(0.5+0.5*rnd(5+(i%40)));
     const high=clamp01(y/(piece.height*0.55));
     surfaceVertex(surface,piece.x+x*cos-z*sin,y,piece.z+x*sin+z*cos,[1,1,1],0,0,
-      [1,0.25*high,0,grit,0,0,y<0.2?0.25:0,clamp01(0.9-0.8*high)]);
+      [1,0.8*high,0,grit,0,0,y<0.2?0.25:0,clamp01(0.85-1.7*high)]);
     surface.bob.push(bob[0],bob[1],bob[2],bob[3]);
   });
   for(const [a,b,c] of solid.faces)surface.indices.push(base+a,base+b,base+c);
 }
-/** The loose ice as a surface for the ice's material (aux: see the top of this file; bob: see addIcePiece). all: the brash too. */
+/** The bigger loose ice as a surface for the ice's material (aux: see the top of this file; bob: see addIcePiece). all: what lies aground at the cliff's foot too. */
 function icebergSurface(landmark,all=true){
   const surface=createSurface(false,8),seed=landmarkSeed(landmark);
   surface.bob=[];
-  icebergPieces(landmark).forEach((piece,i)=>{
-    if(all||piece.solid)addIcePiece(surface,piece,seed,i+1);
-  });
+  icebergPieces(landmark,all).forEach((piece,i)=>addIcePiece(surface,piece,seed,i+1));
+  return surface;
+}
+/** One piece of brash, a metre across and high about its own middle, for the view to draw many times (aux as above). */
+function iceBrashPiece(){
+  const surface=createSurface(false,8);
+  surface.bob=[];
+  addIcePiece(surface,{x:0,z:0,r:1,height:1.25,solid:false,aground:false},7,3);
   return surface;
 }
 
@@ -503,15 +571,16 @@ function icebergSurface(landmark,all=true){
  * A glacier's fine ice as the arrays of one indexed mesh: the snout with its cliff (fine: for a chunk drawn finely
  * enough to carry it; otherwise the chunk's own ice runs to the water) and the loose ice (all of it with the snout,
  * else only the bergs). { position (3 per vertex, the landmark's space), ice, flow (4 each: js/core/ice-shader.js),
- * bob (4: see addIcePiece; the snout's is nought), index }, or null when there is none. Its triangles are flat:
- * the ice's shader takes each one's own normal.
+ * bob (4: see addIcePiece; the snout's is nought), index, brash (with the snout: icebergBrash, brashShare of
+ * them; else null) }, or null when there is none. Its triangles are flat: the ice's shader takes each one's own
+ * normal.
  */
-function glacierIceData(landmark,field,bedAt,chunkStepM,fine){
+function glacierIceData(landmark,field,bedAt,chunkStepM,fine,brashShare){
   const parts=fine?[glacierSnoutSurface(landmark,field,bedAt,chunkStepM),icebergSurface(landmark,true)]:[icebergSurface(landmark,false)];
   const count=parts.reduce((sum,s)=>sum+s.positions.length/3,0),indices=parts.reduce((sum,s)=>sum+s.indices.length,0);
   if(!indices)return null;
   const data={position:new Float32Array(count*3),ice:new Float32Array(count*4),flow:new Float32Array(count*4),bob:new Float32Array(count*4),
-    index:count>65535?new Uint32Array(indices):new Uint16Array(indices)};
+    index:count>65535?new Uint32Array(indices):new Uint16Array(indices),brash:fine?icebergBrash(landmark,brashShare):null};
   let v=0,n=0;
   for(const s of parts){
     const c=s.positions.length/3;
@@ -530,6 +599,6 @@ function glacierIceSource(){
     'const ICE_SOLIDS='+JSON.stringify(ICE_SOLIDS)+';',
     landmarkRandom,landmarkSeed,createSurface,surfaceVertex,surfaceStrip,landmarkNoise,ridgedNoise,facetNoise,smoothValues,tameHalfWidths,
     glacierSnoutSections,glacierSectionAt,glacierCrevasses,glacierRows,crevasseOpen,glacierFrontLine,glacierBuild,glacierVertexPlace,
-    glacierRelief,addSnoutVertex,glacierSnoutSurface,glacierFrontOut,addGlacierFront,icebergPieces,icePieceShape,addIcePiece,
-    icebergSurface,glacierIceData].join('\n');
+    glacierRelief,addSnoutVertex,glacierSnoutSurface,glacierFrontOut,addGlacierFront,glacierFrontHollows,looseIcePlace,icebergPieces,icebergBrash,
+    icePieceShape,addIcePiece,icebergSurface,glacierIceData].join('\n');
 }

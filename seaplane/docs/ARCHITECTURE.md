@@ -36,9 +36,9 @@ seaplane/
     landmark-model.js landmark-view.js   the landmarks' shapes as numbers, pure (unit-tested), and their meshes, the
                            lighthouse's light, the waterfall's water, mist and steam, the water and rock by them (4.7)
     glacier-model.js waterfall-model.js   the glacier's fine ice (the snout's seracs and crevasses, calving front,
-                           moraine, loose ice; worked out in the chunk worker) and the waterfall (the water's path and
-                           speed, its ribbon, the cliff's rock about it) as numbers, pure (unit-tested with
-                           landmark-model.js, 4.7)
+                           moraine, bergs and brash; worked out in the chunk worker) and the waterfall (the water's
+                           path and speed, its three sheets, the cliff's benches and walls about it, the scrub on
+                           them) as numbers, pure (unit-tested with landmark-model.js, 4.7)
     landmark-shaders.js    the glacier ice, hot spring and falling water shader hooks (4.7)
     postfx.js particles.js
     warmup.js aircraft-model.js aircraft-look.js
@@ -491,7 +491,8 @@ not a crash, e.g. "Search called off"; both optional).
 
 **Contact with land, trees and docks** (`physicsStep` in `js/core/physics.js`; the numbers are in three pure,
 unit-tested models). All three only add to what was there: in open water and in the air nothing changes, so the
-golden flights are the same bit for bit.
+golden flights are the same bit for bit. The ground they ask about is `groundHeight` (`js/core/chunks.js`): the
+terrain's height, and on a glacier the surface of its ice (4.7), where a hard landing reads "Struck ice".
 - *Floats on the ground* (`js/core/ground-contact-model.js`). Every float point at or below the ground (a beach, the
   bottom of shallow water, a meadow) is pushed out along the ground's normal (the slope measured over 2.5 m) and held
   by Coulomb friction: up to 0.7 of its load without moving (a stiff spring to where it came to rest), 0.55 of it
@@ -821,18 +822,19 @@ The shapes are numbers first (`js/core/landmark-model.js`, and for the two big o
 `js/core/waterfall-model.js`; pure, unit-tested: surfaces as positions, colours and
 indices fitted to a ground function; built things as structure layouts), drawn by `js/core/landmark-view.js` as a
 job of its own after the chunk has joined the scene (`chunk-arrivals.js`, like a cabin), fitted to the chunk's
-ground as drawn, with a simpler model on chunks coarser than 32 segments. One to four draw calls each. What is
+ground as drawn (beyond its chunk's edge, where the rock about a waterfall can reach: on `groundHeight`), with a
+simpler model on chunks coarser than 32 segments. One to five draw calls each. What is
 built uses the cabins' timber and glass materials; the spring's water and the stacks' grass the same program with
 other numbers; the stacks' rock is the boulders' material; the rock about a waterfall and a glacier's moraine are
-drawn with the terrain's own material. The
+drawn with the terrain's own material, the scrub on a waterfall's cliff with the forest's. The
 programs that are new (glacier ice, the hot spring and falling water, `js/core/landmark-shaders.js`; the terrain's
-material with ice on it, `terrainIceMat`; the lighthouse's beam and
-flash) are compiled while the game loads (`addWarmUpMaterials`, `warmUpTerrainIce`), so a landmark coming into view compiles nothing
+material with ice on it, `terrainIceMat`; the ice's instanced variant for the brash; the lighthouse's beam and
+flash) are compiled while the game loads (`addWarmUpMaterials`, `warmUpTerrainIce`, a one-piece `brashMesh`), so a landmark coming into view compiles nothing
 (`tests/e2e/landmarks.test.js`).
 What moves: the lighthouse's two beams turn once in seven seconds and its lamp flashes as a beam sweeps past the
 eye, dark by day and on with the cabin windows (`cabinGlowShown`); a waterfall's water runs down it; a glacier's
 bergs and brash rock on the water (in the vertex shader); the cloud of
-spray at a fall's foot (`fallMist`, a particle system of the landmarks' own with the smoke's program: the wind carries it, and it alone thins out near the eye), splashes off its ledges, drops falling with its water and steam over a hot spring's pools (particles
+spray at a fall's foot and the haze about its lower part (`fallMist`, a particle system of the landmarks' own with the smoke's program: the wind carries it, and it alone thins out near the eye), spray thrown up where it meets the fjord, splashes off its ledges, drops falling with its water and steam over a hot spring's pools (particles
 of the core's `spray` and `smoke` systems), made only within 3.6 km of the camera (`LANDMARK_FX`). Trees and
 boulders keep off a landmark (`keepsClearOfLandmark`).
 How they read from the air (`LANDMARK_LOOK`): the waterfall and the glacier are described below. The **sea stacks** are faceted, leaning, uneven columns, dark and wet up to 1 m above
@@ -869,6 +871,15 @@ descriptions of the Seven Sisters (about 410 m in all, the longest free fall abo
 - **Falling water has a speed**: v = sqrt(2 g h) less the air's drag (about 20 m/s after 20 m, 26 m/s after 60 m,
   nearing 30 m/s), so the streaks low on a fall are faster and longer than those at its top, and water running
   down rock is slower than water in the air.
+- **What the owner asked of the fifth attempt's second round** (from the Monacobreen, Hubbard and Vettisfossen
+  photographs): a calving front is mostly white to dirty grey-white, turquoise only in recesses, clefts, under
+  overhangs and on faces newly broken low over the water; no bands of any kind across the ice; a ragged mass of
+  towers of many sizes, leaning, with collapsed blocks at the waterline and a jagged skyline, a little dirt on top
+  and on some faces; fracture texture close up, glassy where fresh and matte where weathered; the water packed
+  with brash, thinning outward, milky grey-turquoise; the ice solid. The fall's cliff is a dark, wet, ledged wall
+  with moss and grass on its ledges and scrub beside it; the water has depth (strands and veils at different
+  distances from the rock, torn edges, a curl at the lip), a large cloud at the foot that climbs the cliff and
+  hazes the lower fall, foam, spray and rings where it meets the fjord.
 
 How it is drawn. The owner rejected four attempts made from noise and from meshes stamped on the terrain ("nothing
 like real glaciers"). The fifth is built on two things. **The detail is CC0 library materials, not the game's
@@ -898,23 +909,37 @@ gravel. `TT.foam`: the lace of foam on white water. **The glacier is a layer on 
   `makeTerrainMaterial(true)`), used only by a glacier's chunk. Ice within 50 m of the chunk's edge fades out, so
   nothing needs the neighbour.
 - **How ice looks** (`js/core/ice-shader.js`: `iceLook`, one function for the terrain's material and the fine
-  ice's, so they meet without a line). The weathered top is the snow tile's granular crust, white to grey, dirtier
-  in patches, with dirt drawn into bands along the flow near the margins, old snow over it up high, gravel where
-  the ice is thin. Crevasses across the flow are drawn where the ice is broken (two sets, 17 m and 7.5 m apart,
-  each open only along parts of its length, their lines wandering): dark, blue-green. Broken faces (the fine
-  model's steep sides, and wherever its `fresh` says so) show the fractured-ice tile in pale turquoise, weathered
-  in streaks; what faces the sky is frosted white. After the lights (`ICE_LIGHT_GLSL`) a cavity loses its sun and
-  the sky's light on shaded ice is turned blue: **blue is in the shade and in the cracks, never on the lit top**.
+  ice's, so they meet without a line). **Nothing is painted on the ice**: it is white to grey-white everywhere,
+  and there is no band or line in the shader. The weathered top is the snow tile's granular crust, greyer in
+  patches where melt has gathered dirt, old snow over it up high, gravel where the ice is thin or the model says
+  rubble lies. Crevasses across the flow where the chunk's grid cannot cut them (two sets, 17 m and 7.5 m apart,
+  open only along parts of their length, their lines wandering) are a cavity, not a colour. The fine model's
+  steep faces (`ICE_TRIPLANAR`) are broken ice: the cliff tile and the rugged rock's height (`TT.rockPhoto`) at
+  32 m, 10 m and, within 260 m of the eye, 3.4 m stand in for the ice's own breaks, white where frosted, grey in
+  the joints, grey-brown where the model puts dirt. **Turquoise is given only by how shut in a point is**
+  (`flow.z`: the bottom of a crevasse, a cleft of the front, a hollow of its face), by facing down (under an
+  overhang) and by `flow.w` (ice broken off lately: low over the water, in streaks). After the lights
+  (`ICE_LIGHT_GLSL`) a cavity loses its sun, the sky's light on what faces away from the sun is turned slightly
+  blue, and a face in shade is lit by the sky above it (less where it leans out over the water), so the facets
+  read in shade too. A weathered face is matte (roughness 0.8), a fresh or shut-in one glassy (0.16). The bump is
+  gentle: a strong one from a photograph's height is only grain at a distance; the shape is the model's facets.
 - **The snout** (`js/core/glacier-model.js`, `GLACIER_LOOK`): where the chunk is drawn with 64 segments or more,
   the lowest 170 m of the tongue are a finer mesh over the chunk's own ice, which there starts only
   `chunkIceFrom` up (the fine mesh's upper end lies just over it and dives under). 104 columns, rows at most
   2.4 m apart: real crevasses (`glacierCrevasses`: 7 to 16 m apart, 1.8 to 4.6 m wide, 6 to 15 m deep, open along
   parts of their length), seracs (ridged noise and blocks, up to 5.5 m), pinnacles and gaps along the cliff's top
-  (`frontSpireM`). **The calving front** (`addGlacierFront`, 208 columns by 30 rows) follows a ragged line of bays
-  and buttresses with clefts between them; its face is `facetNoise` (the highest of a scatter of tilted planes:
-  flat facets meeting in sharp edges, at 5.5 m and 2.1 m) on flutes, each buttress leaning and stepping back where
-  slabs have fallen, a notch at the waterline, 3.5 m of it under the water. The ice's shader takes most of each
-  triangle's own normal (`iceFlat`), so every facet is flat without the mesh being split.
+  (`frontSpireM`), rubble in patches on the top near the front (`topDirt`). **The calving front**
+  (`glacierFrontLine`, `addGlacierFront`: 208 columns by 30 rows) has no rhythm: four bays, and towers whose
+  widths run from 2.2 m to 34 m (most narrow, a few massive), each standing out of the line or back from it by up
+  to 11 m, skewed, up to 13 m higher or lower than its neighbours, with a cleft of its own depth between every
+  two. A tower's face (`glacierFrontOut`) is three layers of `facetNoise` (the highest of a scatter of tilted
+  planes: flat facets meeting in sharp edges; 13 m, 5.2 m and 2.1 m apart, each layer turned a different way, so
+  no edge runs level or plumb), it leans out or back and to one side, steps back under an overhanging top, and
+  has the sea's notch at the waterline, 3.5 m of it under the water. `glacierFrontHollows` measures how far every
+  point lies back from the face about it: that, the clefts and the crevasses are all the shader gets to make
+  blue of. Ice broken off lately is marked only low over the water, in patches; dirt near the top and on some
+  faces. The ice's shader takes most of each triangle's own normal (`iceFlat`), so every facet is flat without
+  the mesh being split.
 - **The ground about the ice** is the terrain's shader (`iceTrim`: uniforms `uIceLine[6]`, six points of the flow
   line with the ice's half width and level, and `uIceTrim`; set for the nearest glacier by `placeIceTrim`): up to
   85 m above the ice's surface and 125 m out from its edge the valley's walls are **bare, ice-polished grey rock**
@@ -922,14 +947,30 @@ gravel. `TT.foam`: the lace of foam on white water. **The glacier is a layer on 
   ground by the ice; forest and grass begin only beyond that trim line. Above the tongue's upper end a snowfield
   fans up to the mountain's own snow. The lateral moraines are ridges of rubble on the ground along the ice
   (`glacierMoraineSurface`, the terrain's material). Trees keep 120 m more away than the ice is wide (`iceBareM`).
-- **Loose ice** (`icebergSurface`): the record's bergs and 420 pieces of brash off the front, each an icosphere
-  pushed about by noise and cut by five to eight planes (all flat faces), frosted on top (some carry grit), ice
-  on its sides, rocking (`bob`, in the vertex shader). The water off the front is milky (`uSilt`).
-- **Cost.** The fine ice (snout and loose ice: about 24,000 vertices, 45,000 triangles, 1.7 MB) is worked out **in
-  the chunk worker** (`glacierIceData`; the worker gets `glacierIceSource()`), handed over as typed arrays and
-  only wrapped in a geometry on the main thread. One draw call for the fine ice, one for the moraine; the tongue
-  itself is the chunk. A chunk drawn with fewer than 64 segments has no snout mesh (its own ice runs to the water)
-  and only the bergs.
+- **Loose ice.** Meshes of their own shape (`icebergPieces`, `icebergSurface`; an icosphere pushed about by noise
+  and cut by five to eight planes, all flat faces, frosted on top, denser ice low on the sides): the record's
+  bergs, 16 angular growlers of 4 to 10 m among the brash (both solid), and 70 blocks fallen from the cliff that
+  lie aground at its foot. **The brash is instanced**: `icebergBrash` gives 3,200 pieces (Low graphics: 55 % of
+  them) eight numbers each (place, three sizes, turn, grit, phase), packed thick at the front and thinning out
+  to 190 m in drifting lanes; `brashMesh` draws them as one `THREE.InstancedMesh` of one 20-triangle piece
+  (`iceBrashPiece`) with the ice's material (its `USE_INSTANCING` branch rocks each about its own middle). Between
+  them the smallest ice is drawn **on the water** (`brashIce` in `js/core/water.js`, uniform `uBrash`): angular
+  scraps in three grids of cells (3.1 m, 1.25 m, 0.5 m; each cell one four-edged piece of its own shape, size
+  and place, or none), as dense as the pieces are. The water off the front is milky with rock flour (`uSilt`),
+  a paler grey-turquoise where it is thickest.
+- **The ice is solid** without a collision mesh: `groundHeight(x, z)` (`js/core/chunks.js`) is the terrain's
+  height plus, in a glacier's chunk, the ice field's surface (the same `createIceField` the worker used; one
+  field per glacier chunk, remembered), and `groundIsIce` says which it is. The physics' ground queries (floats,
+  hard points, slopes, the wreck's resting height) and the chase camera's floor use it; in every other chunk it
+  is `terrainHeight` itself, so the golden flights do not change, and `dockTallestM` is not raised for the whole
+  world (the bergs and growlers stay posts registered with `registerDockSolids`). A crash on it reads "Struck
+  ice" or "Wingtip struck ice".
+- **Cost.** The fine ice (snout and loose ice: about 18,000 vertices, 35,000 triangles, 1.3 MB) and the brash's
+  numbers are worked out **in the chunk worker** (`glacierIceData`; the worker gets `glacierIceSource()`), handed
+  over as typed arrays and only wrapped in geometry on the main thread. One draw call for the fine ice, one for
+  the brash (64,000 triangles on High, 35,000 on Low), one for the moraine; the tongue itself is the chunk. A
+  chunk drawn with fewer than 64 segments has no snout mesh (its own ice runs to the water), no brash, and only
+  the bergs. The instanced ice program is compiled at load with a one-piece stand-in.
 - **Waterfall** (`js/core/waterfall-model.js`, constants `FALL_LOOK`). The fall runs from its real top
   (`waterfallCrest`: inland from the record's lip, where the cliff stops climbing at 0.55 or steeper) to the fjord,
   fed by a short stream from a patch of old snow (above 330 m) or a bog (`waterfallStream`, `fallSourceSurface`).
@@ -946,37 +987,56 @@ gravel. `TT.foam`: the lace of foam on white water. **The glacier is a layer on 
   the top to 1.05 at the fjord, a little wider in the air than on rock; `fallOffsets` keeps it in the gully on rock
   and lets it keep its line in the air; width, offset, `hang` and `thin` are moving averages over five samples, so
   **nothing changes in a step**.
-  **One ribbon** (`addFallWater`: 13 vertices across every cross-section from the stream to the fjord, standing
-  1.3 m off the face) carries uv = (metres across, `tau`): the shader (`fallShaderHook`, the standard lit
-  material) reads the foam tile and noise at (across, tau minus the time), so the pattern **moves at the water's
-  speed**. It is opaque white down the middle and torn into strands toward its sides (how much water there is:
-  one less the square of how far across it is, less where the sheet has thinned; the foam decides where it holds), its outline wavering as gusts
-  reach out and fall behind, each side by itself; churned full at the foot. There is no second sheet and no leap
-  is a separate piece. The rock about the fall (`fallRockSurface`: the gully, the ledges, a rib either side,
-  buttresses, crags from ridged noise, none of it in the water's way, dying away to an edge under the terrain) is
-  drawn **with the terrain's material** (`cliffGeometry`), so it is the cliff's own rock with no seam.
-  **The cliff** within 420 m of the nearest fall (fading out to 1,100 m; `fallWet` z, `FALL_ROCK_ZONE_M`) is the
-  rock tiles: on sheer faces dark rock whose big shapes are the cliff tile drawn out down the face (joints) and
-  whose small ones are the dark rock tile (read a little out of place by noise so the repeat shows no grid, and
-  fading to its mean beyond 300 m), seeping dark in streaks, with the tile's height as a deep bump; grass and
-  scrub on its ledges in bands (`ledge`), their edges following the tile's blocks; darker, glossier and bare where
-  the water runs (`fallWet` x), moss in patches. Spray: a cloud at the foot sized by the last leap (`cloudM`: 0.3
-  of its height, 14 to 70 m; big thin puffs thrown out at the plunge speed that the wind drifts; `fallMist`, whose
-  `uNear` fades them out between 95 m and 30 m from the eye, so flying up to a fall does not white out the view), a
-  burst where the water lands on rock after each drop of 8 m or more (`fallSplashes`), drops and spray falling
-  with the water at its own speed on every free stretch (`fallSprayPlaces`, 30 a second); the water shader draws
-  churned foam and spreading rings round the foot (`uFallFoam`).
+  **Three sheets** (`addFallWater`, `FALL_LOOK.sheets`, one mesh, drawn in this order): the body on the rock (13
+  vertices across every cross-section from the stream to the fjord, standing 1.7 m off the face), strands that
+  have come away from it (1.2 m further out where the water falls free, 0.74 of its width, 0.42 of its water) and
+  outermost a thin veil (2.8 m out, wider than the body, a tenth of its water); each reads its pattern at another
+  place and a little later, so they slide over each other and the fall has depth. uv = (metres across, `tau`): the
+  shader (`fallShaderHook`, the standard lit material) reads the foam tile and noise at (across, tau minus the
+  time), so the pattern **moves at the water's speed**. How much water there is at a point is one less the square
+  of how far across it is, less where the sheet has thinned, least in the outer sheets; the foam decides where it
+  holds: the body is white down the middle with gaps the rock shows through lower down, its sides and the outer
+  sheets are torn into strands, the outline wavers as gusts reach out and fall behind; churned full at the foot.
+  **Over the lip** the water is a dark glassy sheet (roughness 0.06: it takes the sun and the sky) that bends
+  with its arc and breaks into white in streaks drawn out down the fall.
+  **The cliff's rock** (`fallRockSurface`, 65 by about 170 vertices, reaching 58 m and more to either side of the
+  water) is real relief on the terrain's cliff, drawn **with the terrain's material** (`cliffGeometry`; each
+  triangle's normal is 0.6 its own and 0.4 the smooth surface's, so edges show without shards), so it is the
+  cliff's own rock with no seam: **benches** (`fallTiers`, `fallTierAt`: each 9 to 38 m high, a wall then a top
+  that slopes outward at 0.38, its lip hanging over its wall; their lines wander up and down across the face,
+  each is there only along parts of it, and clefts 13 m apart run down through them; only where the terrain is
+  steep, and none stands up over the cliff's top, `fallBenchCap`), the ledges the water leaps from, a rib either
+  side of it, buttresses and crags. Under the water three tenths of the benches remain, so its bed is bumpy and
+  it leaves the rock more often. **Scrub** (`fallShrubs`, at most 190 bushes and small trees below 430 m, in
+  patches on the benches' tops) is drawn with the forest's own tree cards and material (`addFallShrubs`: two
+  instanced draw calls, no new program).
+  **The cliff's colour** within 420 m of the nearest fall (fading out to 1,100 m; `fallWet` z,
+  `FALL_ROCK_ZONE_M`): on steep rock the cliff tile at 52 m (drawn out down the face) and 12 m, its tones
+  stretched and laid on a dark rock, seeping darker in streaks, damp and a little glossy; moss on rock that is not
+  sheer and in patches drawn out down the walls; the terrain's own grass on the benches' tops; darker, glossier
+  and bare where the water runs (`fallWet` x). The dark rugged rock tile, whose cracks read as dried mud, is no
+  longer used on it. Spray: a cloud at the foot sized by the last leap (`cloudM`: 0.3 of its height, 14 to 70 m;
+  14 big thin puffs a second for 10 to 17 s each, six in ten of which **climb the cliff**; `fallMist`, 800
+  particles at most, whose `uNear` fades them out between 95 m and 30 m from the eye, so flying up to a fall does
+  not white out the view), a **haze** of thinner puffs born along the lowest half of the free fall (`emitHaze`),
+  spray thrown up where the fall meets the fjord (`emitPlunge`), a burst where the water lands on rock after each
+  drop of 8 m or more (`fallSplashes`), drops and spray falling with the water at its own speed on every free
+  stretch (`fallSprayPlaces`, 30 a second); the water shader draws churned foam and spreading rings round the
+  foot (`uFallFoam`, 3.6 widths out). On Low graphics the cloud and the haze get six tenths of their puffs.
 - What is still not as in a photograph: see PLAN 31.
-- One milky patch, one churned foot, one wet cliff and one glacier's bare ground and snowfield are drawn at a time: the nearest of each to the camera,
+- One milky patch, one field of brash on the water, one churned foot, one wet cliff and one glacier's bare ground and snowfield are drawn at a time: the nearest of each to the camera,
   faded out between 3.2 and 4.2 km (`LANDMARK_FX.waterNearM`), so nothing pops.
 A lighthouse, the sea stacks, icebergs, a wreck's hull and a cannery's walls and piles are **solid**
 (`registerDockSolids`, with what each is, so a crash reads "Struck the lighthouse", "Struck rocks", "Struck ice",
-"Struck the wreck", "Struck the cannery"; a settlement's buildings: "Struck a building"). The physics used to ask about docks only below 14 m; it now asks below 14 m or below the
+"Struck the wreck", "Struck the cannery"; a settlement's buildings: "Struck a building"); a glacier's tongue and
+front are solid as ground (`groundHeight`, above). The physics used to ask about docks only below 14 m; it now asks below 14 m or below the
 top of the tallest solid registered plus 4 m (`dockTallestM`), which changes nothing where only docks stand.
-`node tests/harness/landmark-shots.mjs [--only names] [--views air,mid,near,water,dusk,motion] [--quality high]`
+`node tests/harness/landmark-shots.mjs [--only names] [--views air,mid,near,water,dusk,morning,evening,lip,motion] [--quality high]`
 renders every landmark and settlement from the air (400 m), from mid distance (150 m, 40 m up), close by on the
-water (60 m) and from the water (dusk: the lighthouses lit; motion: three frames 2.5 s apart, for the water, the
-steam, mist and spray) into `tests/artifacts/landmarks/`.
+water (60 m) and from the water (dusk: the lighthouses lit; morning, evening: the mid view with the sun
+elsewhere; lip: a waterfall's top from 55 m; motion: three frames 2.5 s apart, for the water, the steam, mist and
+spray) into `tests/artifacts/landmarks/`. A waterfall's stills run the simulation for 12 s first, so its mist
+has built up.
 
 **Docks** (`js/core/dock-model.js`, pure, constants in `defaultDockConfig()`; drawn by `js/core/dock-view.js`).
 One look for every dock: a deck of weathered brown planks (1.8 m wide, 20 cm planks 2.5 cm apart, six tones picked by a

@@ -45,16 +45,24 @@ const ICE_FRAGMENT=`
 vec3 iceFlat=normalize(cross(dFdx(vViewPosition),dFdy(vViewPosition)));
 vec3 iceNv=normalize(mix(normalize(vNormal),iceFlat,0.8));
 vec3 iw=vFogWorld;vec3 iN=inverseTransformDirection(iceNv,viewMatrix);
+iceNear=1.0-smoothstep(60.0,260.0,length(vViewPosition));
 iceLook(iw,iN,vIce,vFlow);
 float iceM=1.0;
 diffuseColor.rgb*=iceAlb*mix(0.72,1.0,smoothstep(0.05,0.8,iw.y));
 `;
 const iceShaderHook=sh=>{
-  Object.assign(sh.uniforms,{tNoise:U.tNoise,tGlacier:{value:TT.glacier},uTime:U.uTime,uCloudShift:U.uCloudShift});
+  Object.assign(sh.uniforms,{tNoise:U.tNoise,tGlacier:{value:TT.glacier},tRockPhoto:{value:TT.rockPhoto},uTime:U.uTime,uCloudShift:U.uCloudShift});
+  // (the brash is instances of one piece: there bob is per piece, x the grit on it, and the piece's middle is its origin)
   sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nattribute vec4 ice;attribute vec4 flow;attribute vec4 bob;varying vec4 vIce;varying vec4 vFlow;uniform float uTime;')
     .replace('#include <begin_vertex>',`#include <begin_vertex>
 vIce=ice;vFlow=flow;
-transformed.y+=bob.z*(sin(uTime*0.8+bob.w)+dot(transformed.xz-bob.xy,vec2(cos(bob.w),sin(bob.w)))*0.3*sin(uTime*0.55+bob.w*2.0));`);
+#ifdef USE_INSTANCING
+vIce.w=max(vIce.w,bob.x*step(0.25,position.y));
+vec2 bobMiddle=vec2(0.0);
+#else
+vec2 bobMiddle=bob.xy;
+#endif
+transformed.y+=bob.z*(sin(uTime*0.8+bob.w)+dot(transformed.xz-bobMiddle,vec2(cos(bob.w),sin(bob.w)))*0.3*sin(uTime*0.55+bob.w*2.0));`);
   sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\n'+FOG_GLSL+CLOUD_GLSL+LANDMARK_GLSL_COMMON+'#define ICE_TRIPLANAR\n'+ICE_GLSL+'varying vec4 vIce;varying vec4 vFlow;')
     .replace('#include <map_fragment>',ICE_FRAGMENT)
     .replace('#include <roughnessmap_fragment>','float roughnessFactor=iceRough;')
@@ -76,7 +84,8 @@ ${ICE_LIGHT_GLSL}}`);
    at the foot. Its sides are ragged and fade out. */
 const FALL_FRAGMENT=`
 float fx=vFallUv.x,T=vFallUv.y-uFlowT;
-float thin=vFlow.y,hang=vFlow.z,churn=vFlow.w;
+// (thin: how much of the sheet is left; the body's in 0.5..1, the sheets that lie over it below that)
+float thin=vFlow.y,hang=vFlow.z,churn=vFlow.w,isBody=step(0.5,thin);
 float lace=texture2D(tFoam,vec2(fx*0.06,T*0.55)).r,lace2=texture2D(tFoam,vec2(fx*0.17+0.37,T*1.3+0.5)).r;
 float clumps=texture2D(tNoise,vec2(fx*0.021+0.1,T*0.33)).g,fine=texture2D(tNoise,vec2(fx*0.21+0.2,T*1.7)).a;
 float body=clumps*0.35+lace*0.3+lace2*0.2+fine*0.15;
@@ -86,15 +95,18 @@ float ax=abs(vFlow.x)*(1.0+gust*0.45*churn);
 // how much water there is: all of it down the middle, less toward the sides, where it is torn into strands that
 // reach out and end; more torn where it has spread into a veil; churned full where it lands in the fjord
 float foot=1.0-smoothstep(2.0,18.0,vFogWorld.y);
-float amount=(1.0-ax*ax)*1.3*max(mix(0.72,1.0,thin),foot);
-float fa=clamp((amount-(1.0-body)*1.2)*1.6,0.0,1.0);
+float amount=(1.0-ax*ax)*1.3*max(mix(0.34,1.0,thin),foot*isBody);
+float fa=clamp((amount-(1.0-body)*1.2)*1.6,0.0,1.0)*mix(0.5,1.0,smoothstep(0.0,0.5,thin));
 // white water: bright where the foam is thick, blue-grey between
 vec3 white=mix(vec3(0.50,0.60,0.67),vec3(0.96,0.97,0.97),smoothstep(0.28,0.72,body+0.2*(1.0-ax)));
-// the stream and the glassy sheet over the top: dark water, white where it riffles
+// the stream and the glassy sheet that curls over the top: dark water, white where it riffles; as it speeds up
+// down the lip the sheet thins (light comes through it) and breaks into white in streaks drawn out down the fall
 float riffle=smoothstep(0.42,0.62,lace*0.6+clumps*0.5);
-vec3 smoothWater=mix(vec3(0.035,0.05,0.05),white,riffle*0.8);
-diffuseColor.rgb*=mix(smoothWater,white,churn);
-diffuseColor.a*=mix(0.9*(1.0-smoothstep(0.7,1.0,ax)),fa*0.98,churn);
+float broken=smoothstep(0.0,1.0,churn*1.6-(1.0-lace2)*(1.0-churn)*0.9);
+vec3 glass=mix(vec3(0.035,0.05,0.05),vec3(0.075,0.105,0.10),smoothstep(0.0,0.5,churn));
+diffuseColor.rgb*=mix(mix(glass,white,riffle*0.8),white,broken);
+diffuseColor.a*=mix(0.92*(1.0-smoothstep(0.7,1.0,ax))*isBody,fa*0.98,broken);
+float fallGloss=(1.0-broken)*isBody;
 `;
 const FALL_FLOW={value:0}; // seconds, kept small (it wraps where every streak scale repeats)
 const fallShaderHook=sh=>{
@@ -103,6 +115,7 @@ const fallShaderHook=sh=>{
     .replace('#include <begin_vertex>','#include <begin_vertex>\nvFlow=aux;vFallUv=uv;');
   sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\n'+FOG_GLSL+CLOUD_GLSL+'uniform float uFlowT;uniform sampler2D tFoam;varying vec4 vFlow;varying vec2 vFallUv;')
     .replace('#include <map_fragment>',FALL_FRAGMENT)
+    .replace('#include <roughnessmap_fragment>','float roughnessFactor=mix(0.5,0.06,fallGloss);')
     .replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
 {float cs=cloudShadow(vFogWorld);reflectedLight.directDiffuse*=cs;reflectedLight.directSpecular*=cs;
  reflectedLight.indirectDiffuse+=diffuseColor.rgb*0.16*ENV_LIGHT;}`);

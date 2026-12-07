@@ -52,7 +52,12 @@ const FALL_LOOK={
   airWider:0.4,           // in the air it is this much wider than on rock at the same height
   smoothSamples:5,        // its width, and how free and how thin it is, are averaged over this many samples each way: no steps
   filmM:0.9,              // the water over the rock...
-  standOffM:1.3,          // ...and this far out from the cliff's face (its crags do not cut into it)
+  standOffM:1.7,          // ...and this far out from the cliff's face (its crags do not cut into it)
+  // the water is three sheets, one over another: the body on the rock, strands that have come away from it, and
+  // outermost a thin veil of what the air has torn off. Each: how far out from the body (m; more where it falls
+  // free), how wide (of the body's width), how much sheet is left in it (of the body's), where its pattern is read
+  // (m across: no two alike), how much later its water is (s)
+  sheets:[[0,1,1,0,0],[1.2,0.74,0.42,53,0.4],[2.8,1.22,0.1,131,0.9]],
   /* ledges: benches in the cliff the water lands on and leaps from */
   ledgeGapM:[26,120],     // one about every this much of the drop (a share of the fall's height, within these)
   ledgeGapShare:0.22,
@@ -65,20 +70,42 @@ const FALL_LOOK={
   lastLedgeM:[10,85],
   lastLedgeOut:1.6,       // and this much further out than the others, so the last leap clears the shore
   /* the rock about it: a gully between two ribs, blocky, built on the terrain's own cliff */
-  rockRowM:4,             // between its rows, along the cliff's face
-  rockAcross:40,
-  rockHalf:2.3,rockExtraM:22, // its half width: this many of the water's half widths plus this
+  rockRowM:2.7,           // between its rows, along the cliff's face
+  rockAcross:64,
+  rockHalf:2.3,rockExtraM:58, // its half width: this many of the water's half widths plus this
+  wetHalf:1.6,wetExtraM:6, // the rock the fall wets: this many of the water's half widths plus this
+  /* the cliff beside the water: benches (a wall and a sloping top that things grow on), nowhere level or regular */
+  tierM:[9,38],           // a bench is this high...
+  tierWall:[0.26,0.5],    // ...this share of it wall...
+  tierTopSlope:0.38,      // ...and its top slopes out and down this much
+  tierWanderM:[20,3],     // its line wanders up and down across the face by this much (the long swings, the short)
+  tierLongM:44,           // it runs about this far along the face before it dies out into the slope
+  tierOverM:0.42,         // its lip hangs over its wall by this share of how far it stands out
+  tierInWater:0.3,        // of all that, what is left where the water runs (its bed is bumpy, not stepped)
+  tierBackM:8,            // a bench stands no higher than the terrain this far inland of it (plus tierOverTopM): none stands up over the cliff's top
+  tierOverTopM:0.8,
+  jointM:13,              // clefts down the face about this far apart, where it stands back
+  tierSnowM:[415,465],tierSnowLess:0.75, // up where snow lies the benches stand out this much less (snow on small tops is white shards)
+  /* scrub on the benches and on the slopes beside the fall */
+  shrubMax:190,
+  shrubTopM:430,          // none above this (the tree line)
+  shrubPatchM:34,         // they grow in patches about this far across
+  shrubM:[2.2,5.5],       // a bush (a small broadleaf) is this high...
+  shrubTreeM:[5,10],      // ...a tree this...
+  shrubTreeShare:0.2,     // ...and this share of them are trees
   ribAtM:6,ribHighM:2.2,ribWideM:5, // the ribs stand beside the water this far out, this high, about this wide
   blockM:1.8,             // a block of the cliff stands out up to this far
   buttressM:[14,34],      // buttresses and gullies down the face are this far apart...
   buttressHighM:3,        // ...and the buttresses this high
   rockSteepMax:3.5,       // (see fallRockLift: how much the relief is stretched upward on a steep face, at most)
   ledgeWaveM:3,           // a ledge's edge rises and dips this much along it
-  cragM:[8,9,2.1],        // crags of the cliff: about this far apart across the face and down it, standing this far out...
-  cragSmallM:[3.2,3.6,0.9], // ...and the small ones
+  cragM:[8,9,1.3],        // crags of the cliff: about this far apart across the face and down it, standing this far out...
+  cragSmallM:[3.2,3.6,0.45], // ...and the small ones
   rockBaseM:0.5,          // the gully's bed over the terrain
   rockTuckM:3,            // its edge under the terrain
   rockFade:0.3,           // over this share of its half width the relief dies away toward that edge
+  rockAboveM:10,rockTopFadeM:14, // it starts this far inland of the fall's top, and its relief grows over this much from there
+  rockTopLiftM:0.05,      // its upper end over the terrain
   snow:[0.56,0.58,0.6],
   snowDirt:[0.24,0.23,0.21],
   bog:[0.07,0.09,0.04],
@@ -160,9 +187,51 @@ function fallSourceSurface(point,heading,ground,seed){
 // What the fall is laid out from: its axis, its top, its ledges. { landmark, ground, seed, crest, ledges, half0 }.
 function fallPlan(landmark,ground){
   const crest=waterfallCrest(landmark,ground),seed=landmarkSeed(landmark);
-  const plan={landmark,ground,seed,crest,half0:landmark.widthM*FALL_LOOK.lipHalf};
+  const plan={landmark,ground,seed,crest,half0:landmark.widthM*FALL_LOOK.lipHalf,slopes:new Map()};
   plan.ledges=fallLedges(plan);
+  plan.tiers=fallTiers(plan);
   return plan;
+}
+// The benches of the cliff, from below the fjord's surface to above the fall's top: [{ y0, y1 (the height of its
+// foot and of the next one's), wall (the share of it that is wall), out (how far it stands out, of what its height
+// allows), tag }]. No two the same height.
+function fallTiers(plan){
+  const L=FALL_LOOK,seed=plan.seed,tiers=[];
+  for(let y=-4,i=0;y<plan.crest.y+40;i++){
+    const high=L.tierM[0]+(L.tierM[1]-L.tierM[0])*Math.pow(landmarkRandom(seed,2100+i),1.5);
+    tiers.push({y0:y,y1:y+high,wall:L.tierWall[0]+(L.tierWall[1]-L.tierWall[0])*landmarkRandom(seed,2200+i),out:0.65+0.35*landmarkRandom(seed,2300+i),tag:i});
+    y+=high;
+  }
+  return tiers;
+}
+/**
+ * The bench of the cliff at run, a, where the terrain is g high and rises `slope` per metre inland: into.lift (how far it stands over the terrain,
+ * m), into.out (how far its lip hangs out toward the fjord, m), into.top (0 on its wall .. 1 at the back of its
+ * top). A bench is a wall with a sloping top; its line wanders up and down across the face, it is there only along
+ * parts of it (between them the cliff keeps its slope: a ramp, a gully), and clefts run down through it. Only
+ * where the cliff is steep: gentle ground has none.
+ */
+function fallTierAt(plan,run,a,g,slope,into){
+  const L=FALL_LOOK,seed=plan.seed;
+  const level=g+(landmarkNoise(seed,a/61+5,g/97)-0.5)*L.tierWanderM[0]+(landmarkNoise(seed,a/17+50,g/31)-0.5)*L.tierWanderM[1];
+  let tier=plan.tiers[plan.tiers.length-1];
+  for(const t of plan.tiers)if(level<t.y1){tier=t;break;}
+  const high=tier.y1-tier.y0,f=clamp01((level-tier.y0)/high),w=tier.wall;
+  const there=smoothStep01(0.24,0.5,landmarkNoise(seed,a/L.tierLongM+tier.tag*13.7,tier.tag*3.1+7));
+  const joint=0.4+0.6*smoothStep01(0.08,0.3,Math.abs(landmarkNoise(seed,a/L.jointM+90,level/75)-0.5)*2);
+  const full=(1-w)*high*Math.max(0,1-L.tierTopSlope/Math.max(slope,0.05))*smoothStep01(0.5,1.2,slope)*tier.out*there*joint
+    *(1-L.tierSnowLess*smoothStep01(L.tierSnowM[0],L.tierSnowM[1],g));
+  into.lift=full*(f<w?Math.pow(f/w,0.8):Math.pow(1-(f-w)/(1-w),1.25));
+  into.out=full*L.tierOverM*(f<w?f/w:clamp01(1-(f-w)/(0.3*(1-w))));
+  into.top=f>w?(f-w)/(1-w):0;
+  return into;
+}
+const FALL_TIER={lift:0,out:0,top:0};
+// How steeply the cliff rises at `run` inland (rise per metre, on the fall's axis; to the nearest metre, remembered).
+function fallSlopeAt(plan,run){
+  const key=Math.round(run);
+  if(!plan.slopes.has(key))plan.slopes.set(key,(fallTerrain(plan,key+2,0)-fallTerrain(plan,key-2,0))/4);
+  return plan.slopes.get(key);
 }
 // How far to the side of the fall's axis the gully the water runs in lies where the cliff is y high: it winds.
 function fallGullyOffset(plan,y){
@@ -226,8 +295,12 @@ function fallLedgeLift(plan,run,a,g){
 }
 // The top of the rock the water runs on at run, a: the terrain, the gully's bed over it, the ledges.
 function fallRockTop(plan,run,a){
-  const g=fallTerrain(plan,run,a);
-  return g+FALL_LOOK.rockBaseM+fallLedgeLift(plan,run,a,g);
+  const L=FALL_LOOK,g=fallTerrain(plan,run,a),bench=fallTierAt(plan,run,a,g,fallSlopeAt(plan,run),FALL_TIER).lift;
+  return g+L.rockBaseM+fallLedgeLift(plan,run,a,g)+Math.min(bench,fallBenchCap(fallTerrain(plan,run+L.tierBackM,a),g))*L.tierInWater;
+}
+// The most a bench may stand over terrain that is g high, where the terrain tierBackM further inland is `inland` high.
+function fallBenchCap(inland,g){
+  return Math.max(0,inland-g)+FALL_LOOK.tierOverTopM;
 }
 
 /* ---- the water's way down ---- */
@@ -365,27 +438,46 @@ function fallRockUnder(plan,c,a){
  * .. 1 white).
  */
 function addFallWater(surface,plan,sections){
-  const L=FALL_LOOK,across=12;
+  const L=FALL_LOOK;
+  // the body first, then what lies over it: the view draws them in this order, the nearest to the eye last
+  L.sheets.forEach((sheet,index)=>addFallSheet(surface,plan,index?sections.filter(c=>!c.stream&&c.air>0.25):sections,sheet,index));
+}
+// One sheet of the water (see FALL_LOOK.sheets). Its aux.y: how much of the sheet is left, the body's in the upper
+// half of 0..1 (0.5 a veil .. 1 dense), the outer sheets' below it.
+function addFallSheet(surface,plan,sections,[outM,wide,left,patternM,laterS],index){
+  const L=FALL_LOOK,across=index?8:12,d=plan.landmark;
   let previousRow=-1;
-  for(const c of sections){
-    const row=surface.positions.length/3;
+  sections.forEach((c,i)=>{
+    const row=surface.positions.length/3,half=c.half*wide;
+    // an outer sheet starts and ends on the body, and hangs further out where the water falls free
+    const ends=index?smoothStep01(0,5,Math.min(i,sections.length-1-i)):1;
+    const out=c.stream?0:(L.standOffM+outM*(0.45+0.55*c.hang)*ends)*c.air;
+    // (the body lies on the rock; the others at the body's height)
+    if(!index)c.high=[];
     for(let k=0;k<=across;k++){
-      const u=k/across*2-1,a=u*c.half,crown=1-u*u;
-      const y=Math.max(c.y+0.4*crown,fallRockUnder(plan,c,a)+L.filmM*(0.5+0.5*crown));
-      const out=c.stream?0:L.standOffM*c.air;
-      surfaceVertex(surface,c.x+c.ax*a+plan.landmark.dirX*out,y,c.z+c.az*a+plan.landmark.dirZ*out,[1,1,1],a,c.tau,[u,c.thin,c.stream?0:c.hang,c.air]);
+      const u=k/across*2-1,a=u*half,crown=1-u*u;
+      if(!index)c.high.push(Math.max(c.y+0.4*crown,fallRockUnder(plan,c,a)+L.filmM*(0.5+0.5*crown)));
+      const y=index?c.high[Math.round(clamp01((u*wide+1)/2)*(c.high.length-1))]+0.3*index:c.high[k];
+      surfaceVertex(surface,c.x+c.ax*a+d.dirX*out,y,c.z+c.az*a+d.dirZ*out,[1,1,1],a+patternM,c.tau+laterS,
+        [u,index?(0.5+0.5*c.thin)*left*ends:0.5+0.5*c.thin,c.stream?0:c.hang,c.air]);
     }
     if(previousRow>=0)surfaceStrip(surface,row,previousRow,across+1);
     previousRow=row;
-  }
+  });
+}
+// One row of the cliff's rock at `run` inland: { run, under (tucked in under a ledge's lip), steep (how much the
+// relief is stretched upward there), gully (where the water's gully lies across it) }.
+function fallRockRow(plan,run){
+  const slope=Math.abs(fallTerrain(plan,run,0)-fallTerrain(plan,run-1,0));
+  return {run,under:false,steep:Math.min(FALL_LOOK.rockSteepMax,Math.hypot(1,slope)),gully:fallGullyAt(plan,run)};
 }
 // The rows of the cliff's rock: runs from above the top down into the fjord, about rockRowM apart along the face,
 // with a row at every ledge's lip and one tucked in under it (so the lip overhangs). [{ run, under, steep }].
 function fallRockRows(plan){
   const L=FALL_LOOK,rows=[];
-  for(let run=plan.crest.run+10;run>-5;){
+  for(let run=plan.crest.run+L.rockAboveM;run>-5;){
     const slope=Math.abs(fallTerrain(plan,run,0)-fallTerrain(plan,run-1,0));
-    rows.push({run,under:false,steep:Math.min(L.rockSteepMax,Math.hypot(1,slope)),gully:fallGullyAt(plan,run)});
+    rows.push(fallRockRow(plan,run));
     let next=run-Math.min(L.rockRowM,Math.max(1,L.rockRowM/Math.hypot(1,slope)));
     for(const ledge of plan.ledges){
       if(ledge.lip<run&&ledge.lip>=next){rows.push({run:ledge.lip,under:false,steep:1,gully:ledge.middle},{run:ledge.lip+1.6,under:true,steep:1,gully:ledge.middle});next=ledge.lip-0.8;}
@@ -394,46 +486,95 @@ function fallRockRows(plan){
   }
   return rows;
 }
-// How far the rock stands over the terrain at a vertex of the gully: the bed, a ledge, the ribs beside the water,
-// buttresses and gullies that run down the face, blocks standing out or back; nothing in the water's way; all of
-// it dying away toward the outer edge, which lies under the terrain.
-function fallRockLift(plan,row,j,k,a,half,reach,g){
-  const L=FALL_LOOK,seed=plan.seed,off=Math.abs(a-row.gully),side=a<row.gully?0:1,face=j*L.rockRowM;
-  if(row.under)return L.rockBaseM;
+// How far the rock stands over the terrain at a point of the cliff about the fall (into.lift, m) and how far out
+// toward the fjord it hangs (into.out, m): the bed, a ledge, the ribs beside the water, the cliff's benches with
+// their walls, buttresses and gullies that run down the face, blocks standing out or back; little of it in the
+// water's way; all of it dying away toward the outer edge, which lies under the terrain. jitter: 0..1, the
+// point's own; slope: how steeply the terrain rises there (per metre inland); cap: the most a bench may stand out
+// (fallBenchCap).
+function fallRockLift(plan,row,jitter,a,half,reach,g,slope,cap,into){
+  const L=FALL_LOOK,seed=plan.seed,off=Math.abs(a-row.gully),side=a<row.gully?0:1;
+  // (the relief dies away toward the sides, where the rock dives under the terrain, and toward the upper end,
+  // above the fall's top, where it lies on the terrain: `brow`)
   const beside=smoothStep01(half*1.05,half*1.6+2,off),fade=1-smoothStep01(1-L.rockFade,1,Math.abs(a)/reach);
+  const brow=smoothStep01(0,L.rockTopFadeM,plan.crest.run+L.rockAboveM-row.run);
+  const clear=smoothStep01(half*1.3+2,half*2.2+12,off),tier=fallTierAt(plan,row.run,a,g,slope,FALL_TIER);
+  const bench=Math.min(tier.lift,cap)*(L.tierInWater+(1-L.tierInWater)*clear)*fade*brow;
+  into.out=tier.out*clear*fade*brow*Math.min(1,cap/Math.max(tier.lift,0.01));
+  into.lift=L.rockBaseM+bench;
+  if(row.under)return into;
   const rib=L.ribHighM*Math.exp(-Math.pow((off-half-L.ribAtM)/L.ribWideM,2))*(0.35+1.1*landmarkNoise(seed,row.run/19+side*31,side*5));
   const wide=L.buttressM[0]+(L.buttressM[1]-L.buttressM[0])*landmarkNoise(seed,row.run/70,side*9+3);
   // all of it stands out of the terrain's cliff (a dip would only be a hole in it): buttresses with gullies between
   const buttress=smoothStep01(0.3,0.75,landmarkNoise(seed,a/wide+side*17,row.run/55))*L.buttressHighM*beside;
-  const crags=Math.pow(ridgedNoise(seed,a/L.cragM[0]+5,face/L.cragM[1]),1.5)*L.cragM[2]+ridgedNoise(seed,a/L.cragSmallM[0]+60,face/L.cragSmallM[1])*L.cragSmallM[2];
-  const block=(crags+landmarkRandom(seed,1700+j*37+k)*L.blockM*0.35)*beside;
-  // the relief is measured out of the cliff's face: on a steep face that is that many times as much upward
-  return (L.rockBaseM+(rib+buttress+block)*row.steep)*fade-L.rockTuckM*(1-fade)+fallLedgeLift(plan,row.run,a,g);
+  const crags=Math.pow(ridgedNoise(seed,a/L.cragM[0]+5,g/L.cragM[1]),1.5)*L.cragM[2]+ridgedNoise(seed,a/L.cragSmallM[0]+60,g/L.cragSmallM[1])*L.cragSmallM[2];
+  const block=(crags+jitter*L.blockM*0.35)*beside;
+  // the relief is measured out of the cliff's face: on a steep face that is that many times as much upward (but,
+  // like a bench, nothing stands up over the cliff's top)
+  const relief=Math.min((rib+buttress+block)*row.steep,cap+L.tierOverTopM)*brow;
+  into.lift=(L.rockBaseM+relief)*fade-L.rockTuckM*(1-fade)+fallLedgeLift(plan,row.run,a,g)+bench;
+  return into;
+}
+// Half the water's width where it is `run` inland.
+function fallHalfAtRun(way,run){
+  let best=way.sections[way.sections.length-1];
+  for(const c of way.sections)if(!c.stream&&Math.abs(c.run-run)<Math.abs(best.run-run))best=c;
+  return best.half;
 }
 /**
  * The rock about the fall, built on the terrain's cliff: the gully the water runs in, between two ribs, with the
- * ledges it leaps from, blocky and uneven; its outer edge under the terrain, so the cliff goes on from it.
+ * ledges it leaps from, the benches and walls beside it, blocky and uneven; its outer edge under the terrain, so
+ * the cliff goes on from it. A surface; its `tops`: the points that lie on a bench's top (see fallShrubs).
  */
 function fallRockSurface(plan,way){
-  const L=FALL_LOOK,surface=createSurface(false),N=L.rockAcross,rows=fallRockRows(plan);
-  const halfAt=run=>{
-    let best=way.sections[way.sections.length-1];
-    for(const c of way.sections)if(!c.stream&&Math.abs(c.run-run)<Math.abs(best.run-run))best=c;
-    return best.half;
+  const L=FALL_LOOK,surface=createSurface(false),N=L.rockAcross,rows=fallRockRows(plan),d=plan.landmark,rock={lift:0,out:0},tops=[];
+  let previousRow=-1,above=null; // above: the row before (further inland), its run and the terrain at its points
+  const inland=[]; // every row so far that is not tucked under a ledge
+  // the terrain tierBackM inland of point k of a row: from the nearest row that far up (the top rows: their own)
+  const inlandOf=(row,k,g)=>{
+    for(let i=inland.length-1;i>=0;i--)if(inland[i].run>=row.run+L.tierBackM)return inland[i].g[k];
+    return g;
   };
-  let previousRow=-1;
   rows.forEach((row,j)=>{
-    const at=surface.positions.length/3,half=halfAt(row.run),reach=half*L.rockHalf+L.rockExtraM;
+    const at=surface.positions.length/3,half=fallHalfAtRun(way,row.run),reach=half*L.rockHalf+L.rockExtraM,here={run:row.run,g:[]};
     for(let k=0;k<=N;k++){
       const u=k/N*2-1,a=u*reach,p=fallPoint(plan,row.run,a);
       const g=fallGround(plan.ground,p.x,p.z),edge=k===0||k===N||j===0||j===rows.length-1;
-      const y=g+(edge?-L.rockTuckM:fallRockLift(plan,row,j,k,a,half,reach,g));
-      surfaceVertex(surface,p.x,y,p.z,[1,1,1]);
+      here.g.push(g);
+      // (its edges lie under the terrain; its upper end on it, so no line of teeth shows where the two cross)
+      rock.lift=j===0&&k>0&&k<N?L.rockTopLiftM:-L.rockTuckM;rock.out=0;
+      if(!edge){
+        // (how steep the terrain is here: from the row above, where there is one further inland)
+        const slope=above&&above.run-row.run>0.3?Math.max(0,(above.g[k]-g)/(above.run-row.run)):fallSlopeAt(plan,row.run);
+        fallRockLift(plan,row,landmarkRandom(plan.seed,1700+j*37+k),a,half,reach,g,slope,fallBenchCap(inlandOf(row,k,g),g),rock);
+        // (a bench's top: something may grow there)
+        if(FALL_TIER.top>0.2&&FALL_TIER.top<0.92&&rock.lift>1.2&&g+rock.lift>3)tops.push({x:p.x,y:g+rock.lift,z:p.z,a,run:row.run,off:Math.abs(a-row.gully)-half});
+      }
+      surfaceVertex(surface,p.x+d.dirX*rock.out,g+rock.lift,p.z+d.dirZ*rock.out,[1,1,1]);
     }
     if(previousRow>=0)surfaceStrip(surface,at,previousRow,N+1);
     previousRow=at;
+    if(!row.under){above=here;inland.push(here);}
   });
+  surface.tops=tops;
   return surface;
+}
+/**
+ * Scrub and small trees on the benches of the cliff beside the fall, in patches: [{ x, y, z, high (m), turn, tree
+ * (a conifer; else a bush), shade (0..1) }]. tops: the points of the cliff's rock that lie on a bench's top
+ * (fallRockSurface: [{ x, y, z, a, run, off (metres beside the water) }]).
+ */
+function fallShrubs(plan,tops){
+  const L=FALL_LOOK,seed=plan.seed;
+  const fit=tops.filter(t=>t.off>2&&t.y<L.shrubTopM&&landmarkNoise(seed,t.a/L.shrubPatchM+11,t.run/L.shrubPatchM)>0.4);
+  const share=Math.min(1,L.shrubMax/Math.max(1,fit.length)),shrubs=[];
+  fit.forEach((t,i)=>{
+    const rnd=k=>landmarkRandom(seed,7000+i*7+k);
+    if(rnd(0)>share)return;
+    const tree=rnd(1)<L.shrubTreeShare,range=tree?L.shrubTreeM:L.shrubM;
+    shrubs.push({x:t.x,y:t.y-0.25,z:t.z,high:range[0]+(range[1]-range[0])*rnd(2),turn:rnd(3)*Math.PI*2,tree,shade:0.75+0.4*rnd(4)});
+  });
+  return shrubs;
 }
 // Where spray falls with the water: [{ x, y, z, speed (the water's, m/s), half (its half width) }] about every
 // sprayEveryM of every stretch where it falls free.
@@ -456,7 +597,7 @@ function fallSplashes(plan,landings){
  * ({ x, y, z }: the top of the fall, where it meets the fjord), plunge ({ speed, drop }: how it meets it), cloudM
  * (how big the cloud of spray at the foot is), splashes ([{ x, y, z, speed, drop }]: where it lands on rock), path
  * ([{ x, y, z, speed, half }]: where it falls free), topHalf, footHalf (its half widths), streamM, way (everything
- * fallWay gives) }.
+ * fallWay gives), shrubs (fallShrubs) }.
  */
 function waterfallSurface(landmark,ground){
   const L=FALL_LOOK,plan=fallPlan(landmark,ground),way=fallWay(plan);
@@ -465,9 +606,10 @@ function waterfallSurface(landmark,ground){
   const source=way.stream[way.stream.length-1],up=way.stream.length>1?way.stream[way.stream.length-2]:null;
   const heading=up?Math.atan2(source.z-up.z,source.x-up.x):Math.atan2(-landmark.dirZ,-landmark.dirX);
   const fall=way.sections.filter(c=>!c.stream),top=fall[0],last=fall[fall.length-1];
-  return {surface,rock:fallRockSurface(plan,way),source:fallSourceSurface(source,heading,ground,plan.seed),
+  const rock=fallRockSurface(plan,way);
+  return {surface,rock,source:fallSourceSurface(source,heading,ground,plan.seed),
     lip:{x:top.x,y:top.y,z:top.z},foot:{x:last.x,y:0.5,z:last.z},plunge:way.plunge,
     cloudM:Math.min(L.cloudM[1],Math.max(L.cloudM[0],way.plunge.drop*L.cloudShare)),
     splashes:fallSplashes(plan,way.landings),path:fallSprayPlaces(fall),
-    topHalf:top.half,footHalf:last.half,streamM:way.streamM,way};
+    topHalf:top.half,footHalf:last.half,streamM:way.streamM,way,shrubs:fallShrubs(plan,rock.tops)};
 }
