@@ -92,17 +92,12 @@ canvas#gl{position:fixed;left:0;top:0;width:100vw;height:100%;height:100dvh;disp
    smaller: STOP in red while it runs, START in green while it is off, dimmed while START would not start it */
 .thr-col{display:flex;flex-direction:column;gap:12px} /* room for the knob, which stands out below the track at idle */
 .slot-throttle{flex-direction:column}
-/* the engine switch (js/features/aircraft): a parallelogram as wide as the power lever's box, right under it; the
-   slanted shape is a skewed ::before, so the text stays upright and the button's own box stays the lever's width */
-.btn.eng{position:relative;isolation:isolate;width:64px;flex:none;height:46px;padding:0;border:0;border-radius:0;background:none;
-  backdrop-filter:none;-webkit-backdrop-filter:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
-.btn.eng:before{content:"";position:absolute;inset:0 6px;z-index:-1;transform:skewX(-14deg);border-radius:5px;
-  background:var(--glass);border:1.5px solid var(--warn,#ff6b5e);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
-.btn.eng:active{background:none}
-.btn.eng:active:before{background:rgba(111,224,255,.22)}
+/* the engine switch (js/features/aircraft): a box right under the power lever, as wide as its box and drawn like it */
+.btn.eng{box-sizing:border-box;width:64px;height:46px;flex:none;padding:0;border-radius:10px;border:1.5px solid var(--warn,#ff6b5e);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
 .btn.eng b{font:700 calc(13px + var(--tx))/1 var(--f-num);letter-spacing:.02em;color:var(--warn,#ff6b5e)}
 .btn.eng span{font-size:calc(9px + var(--tx));letter-spacing:.08em;color:var(--ink-dim)}
-.btn.eng.off:before{border-color:var(--good,#4fd18b)}
+.btn.eng.off{border-color:var(--good,#4fd18b)}
 .btn.eng.off b{color:var(--good,#4fd18b)}
 .btn.eng.blocked{opacity:.45}
 /* throttle quadrant */
