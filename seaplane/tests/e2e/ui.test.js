@@ -259,10 +259,12 @@ function overlaps(a, b) {
   return a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
 }
 
-/** Controls a widget may share space with: the stick zone covers the whole right half on touch devices. */
-const MAY_OVERLAP = { 'slot-top-center': ['stickZone'] };
+/** Controls a widget may share space with: the stick zone covers the whole right half on touch devices (the engine
+    switch sits beside the flaps, over it like them). */
+const MAY_OVERLAP = { 'slot-top-center': ['stickZone'], 'slot-bottom-right': ['stickZone'] };
 
-function assertWidgetsClear(layout, label, count = 6) {
+/** The six test widgets plus the engine switch, which the aircraft feature always shows (bottom-right). */
+function assertWidgetsClear(layout, label, count = 7) {
   const names = Object.keys(layout.widgets);
   assert.equal(names.length, count, `${label}: all widgets are laid out`);
   for (const name of names) {
@@ -299,7 +301,7 @@ test('addHudWidget rejects unknown slots and replaces a widget registered twice'
     return { error, slots: sim.ui.hudSlots, count, firstGone, left: document.querySelectorAll('[data-widget="dup"]').length };
   });
   assert.match(result.error, /unknown HUD slot "middle"/);
-  assert.deepEqual(result.slots, ['left', 'top-center', 'bottom-left']);
+  assert.deepEqual(result.slots, ['left', 'top-center', 'bottom-left', 'bottom-right']);
   assert.equal(result.count, 1);
   assert.equal(result.firstGone, true);
   assert.equal(result.left, 0);
@@ -325,7 +327,7 @@ for (const size of ['phone', 'desktop']) {
     await game.advance(1);
     const school = await game.evaluate(measureHud);
     // the six, plus the lesson's phase chip where there is room for it (not on a phone: css/school.css)
-    assertWidgetsClear(school, `${size} (landing school, large map)`, size === 'phone' ? 6 : 7);
+    assertWidgetsClear(school, `${size} (landing school, large map)`, size === 'phone' ? 7 : 8);
     await game.screenshot(path.join(ARTIFACTS, `hud-widgets-${size}-school.png`));
     await game.evaluate(() => {
       document.getElementById('nav-big').click();
@@ -333,7 +335,7 @@ for (const size of ['phone', 'desktop']) {
       window.SeaplaneSim.ui.action(null, null, 'test');
     });
     await game.startTask('free'); // ending the lesson removes its chip
-    assert.equal(await game.evaluate(() => document.querySelectorAll('[data-widget]').length), 0);
+    assert.deepEqual(await game.evaluate(() => [...document.querySelectorAll('[data-widget]')].map(el => el.dataset.widget)), ['engine-switch']);
   });
 }
 
@@ -535,7 +537,7 @@ async function measureUpright() {
   const selectors = {
     instruments: '.tl-row', aircraft: '#slot-left', buttons: '.tr', heading: '.tc-row', objective: '#obj', navMap: '#nav',
     caption: '.school-cap.on', banner: '#banner', coach: '#coach', throttle: '#thr', power: '.thr .rd',
-    bottomLeft: '#slot-bottom-left', action: '#b-act', flaps: '#b-flaps',
+    bottomLeft: '#slot-bottom-left', engine: '#b-eng', action: '#b-act', flaps: '#b-flaps',
   };
   const boxes = {};
   for (const [name, selector] of Object.entries(selectors)) {

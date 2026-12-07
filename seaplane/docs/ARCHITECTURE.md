@@ -383,7 +383,7 @@ five distances do not show as bands. Physics should use the plain rule.
 
 ```
 emptyMassKg: 1560, payloadKg: 160, fuelKg: 180, fuelCapacityKg: 260,
-engine: { running: true, powerScale: 1, idleHold: null },
+engine: { running: true, powerScale: 1, idleHold: null, idleStart: false },
 liftScale: 1   multiplies the wing's lift coefficient (a STOL kit, a bigger wing: above 1)
 dragScale: 1   multiplies the airframe's parasite drag (fairings: below 1)
 totalMassKg()  -> empty + payload + fuel (never below 800)
@@ -397,6 +397,8 @@ that is not a positive number reads as 1. The moments of inertia are fixed; load
 propeller slows, the RPM read-out goes to 0 and the engine sound fades out; in the air the propeller still
 windmills and drags like an idling one (`propellerDragAreaM2` in `js/core/physics.js`, PLAN 1.7).
 `plane.massKg` is the mass physics used on the last step.
+`engine.idleStart`: set for one frame by the aircraft feature when the pilot starts the engine with the engine
+switch (4.13): the core puts the power lever to idle then, in the air too, so the engine always comes back at idle.
 `engine.idleHold`: null, or the words to show while a mission holds the power lever at idle (people climbing on or
 off the floats, 4.15 `createEngineHold`). While it is set the lever stays at 0, whoever moves it (touch, keys, a
 task, `sim.debug`), and the pilot pushing it up is shown the words as a toast (at most every 4 s). An engine that
@@ -911,7 +913,7 @@ menuStart() -> the `start` of the tab showing, or null
 openMenu(tabId) -> true when it paused the flight and opened the menu (on that tab), as the Menu button does; only while flying
 closeMenu() -> true when it went back to the paused flight, as Resume does
 addHudWidget({ id, slot, element }) -> { element, remove() }
-hudSlots  -> ['left', 'top-center', 'bottom-left']
+hudSlots  -> ['left', 'top-center', 'bottom-left', 'bottom-right']
 toast(text, seconds = 2.6)
 banner(title, { text, kind: 'info' | 'good' | 'warn' | 'bad', seconds = 3, onTap })   banner(null) hides it; the pilot closes it with a tap
                                                      (onTap runs then, not on a timeout or a replacement)
@@ -1224,6 +1226,17 @@ Provided by `js/features/aircraft/` (may be `null`). It owns `sim.aircraft.paylo
 `fuelKg` and `engine.running`, and through `fit()` the airframe: `emptyMassKg`, `fuelCapacityKg`,
 `engine.powerScale`, `liftScale` and `dragScale`, and with them the look (`sim.aircraft.setLook`, 4.5).
 
+**The engine switch** (`engine-switch-model.js` pure, `engine-switch-view.js` the button). A round button in the
+`bottom-right` HUD slot, left of the action button and the flaps, and the I key: it reads STOP (red) while the engine
+runs and kills it (reason `'pilot'`: no thrust, the propeller winds down; not idle), and START (green) while the pilot
+has it off, which starts it at idle (`sim.aircraft.engine.idleStart`, 4.5), on the water or in the air. An engine
+stopped for another reason (no fuel, a failure, a mission holding it while people board) shows START dimmed and a press
+only says why. The setting **Engine at start: Off / Running** (store key `set.engineStart`, default Off) decides how a
+flight that starts on the water begins: Off kills the engine at every reset on the water (a task start), quietly, and
+the task start says "Engine off: press START (or I) to start it". Running is the original game. A rewind brings the
+switch back as it was. The test harness pins it to Running (`tests/harness/game.mjs`), so every older test flies as
+before; `tests/e2e/engine-switch.test.js` sets Off itself.
+
 ```
 level()                    -> 'off' | 'real' (the Fuel & weight setting, store key `set.fuel`)
 load({ kg, label, fixed }) -> { loadedKg, refusedKg, cargoKg, overweight }. Cargo goes on top of the crew
@@ -1252,7 +1265,13 @@ failEngine({ reason })     -> true when it was running. Never random: only missi
                               'shutdown' is an engine stopped on purpose (people on the floats, 4.15): the
                               panel says "Engine OFF, stopped" and the banner is calm
 restoreEngine()            -> true when running afterwards (a tank run dry stays dry)
-engine()                   -> { running, failed, reason }   reason 'fuel' when it ran dry
+startEngine()              -> the pilot's START: starts only an engine the pilot stopped (reason 'pilot'), at idle
+                              (sim.aircraft.engine.idleStart); false otherwise. Landing school's Watch calls it
+                              before the instructor flies
+stopEngine()               -> the pilot's STOP: kills a running engine (reason 'pilot'; not idle: no thrust,
+                              the propeller winds down)
+engine()                   -> { running, failed, reason }   reason 'fuel' when it ran dry; 'pilot' when the pilot
+                              switched it off
 takeoffRun()               -> metres from rest to lift-off for the present mass, flaps, power and headwind
                               (Infinity: it will not fly)
 estimateRun(facts)         -> the same estimate for other facts { massKg, flapNotch, headwindMs, powerScale }
@@ -2681,6 +2700,7 @@ and on desktop; `tests/e2e/ui.test.js` checks this with two widgets in every slo
 | `left` | a column under the IAS / ALT instruments | 196 px wide (216 at Text size Medium, where the top bar narrows to keep clear); about 130 px high on a phone (two `.inst.sm`) | small instruments: the aircraft panel (fuel, load, take-off or engine out) takes one row |
 | `top-center` | a row to the right of the heading box | the top bar is at most 60% of the width; keep to two short chips | wind, clock |
 | `bottom-left` | a row to the right of the power read-out, wrapping upward | `max(120px, 45vw - 170px)` wide | money, timers |
+| `bottom-right` | left of the action button and the flaps (above them on a phone held upright) | one round button | the engine switch |
 
 The throttle column holds the core's read-outs: the TURBO button on top (4.21: held down to run; hidden with the Turbo setting Off), PWR, RPM and the trim indicator (with its ▲ ▼ buttons
 on Manual, 34x30 px, 4.6).

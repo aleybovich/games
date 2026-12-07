@@ -137,8 +137,8 @@ export function createAircraftPanel() {
     }
     if (reason !== shown.reason) {
       shown.reason = reason;
-      // stopped on purpose (a mission, people on the floats) reads calmly; anything else is a failure
-      const planned = reason === 'shutdown';
+      // stopped on purpose (the pilot's switch, a mission with people on the floats) reads calmly; anything else is a failure
+      const planned = reason === 'shutdown' || reason === 'pilot';
       status.number.nodeValue = planned ? 'OFF' : 'OUT';
       status.box.className = 'inst sm ac-status ' + (planned ? 'ac-engine-off' : 'ac-engine-out');
       status.sub.textContent = engineReasonText(reason);

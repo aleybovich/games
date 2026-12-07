@@ -85,7 +85,14 @@ export function createSchool(sim, coachingLevel) {
     return stepAutopilot(run.autopilot, run.flight, run.targets, run.circuit, dt, CFG, command);
   }
 
+  // The instructor starts an engine the pilot left off (Engine at start: Off): a lesson starts with it running.
+  function startEngineForInstructor() {
+    const aircraft = sim.service('aircraft');
+    if (aircraft && aircraft.startEngine) aircraft.startEngine();
+  }
+
   function engageAutopilot(ctx) {
+    startEngineForInstructor();
     primeAutopilot(run.autopilot, readFlight(sim.plane, run.circuit, run.flight));
     ctx.autopilot(autopilotStep);
   }
@@ -129,6 +136,7 @@ export function createSchool(sim, coachingLevel) {
     run.circuit = choice.circuit;
     const start = takeoffStart(run.circuit);
     ctx.placeOnWater(start, run.circuit.headingDeg * D2R);
+    startEngineForInstructor(); // a lesson starts with the engine running, whatever Engine at start says
     placeMarkers(ctx.world, run.circuit, CFG.MARKERS, UNITS.FLOAT_DEPTH_M);
     readFlight(sim.plane, run.circuit, run.flight);
     jumpToPhase(run.machine, 'prepare');
