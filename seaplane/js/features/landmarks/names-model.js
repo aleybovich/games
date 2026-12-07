@@ -1,5 +1,5 @@
 // Landmark names and words. Pure: the same landmark record always has the same name, so names are never saved.
-import { KINDS, NAME_STEP_X, NAME_STEP_Z, PLACE_ENDINGS, ROOTS, SHIP_KINDS } from './config.js';
+import { KINDS, NAME_STEP_X, NAME_STEP_Z, PLACE_ENDINGS, ROOTS, SHIP_KINDS, SHIP_STEP_X, SHIP_STEP_Z, SITE_FOUND_TEXT, SITE_WORDS } from './config.js';
 
 function modulo(value, divisor) {
   return ((value % divisor) + divisor) % divisor;
@@ -12,9 +12,8 @@ export function rootIndex(cx, cz) {
 
 /** The place or ship a landmark of this kind in chunk (cx, cz) is named after: "Skarvnes", "Sigrid". */
 export function nameRoot(kind, cx, cz) {
-  const root = ROOTS[rootIndex(cx, cz)];
-  if (SHIP_KINDS.indexOf(kind) >= 0) return root;
-  return root + PLACE_ENDINGS[modulo(cx * 3 + cz * 5, PLACE_ENDINGS.length)];
+  if (SHIP_KINDS.indexOf(kind) >= 0) return ROOTS[modulo(cx * SHIP_STEP_X + cz * SHIP_STEP_Z, ROOTS.length)];
+  return ROOTS[rootIndex(cx, cz)] + PLACE_ENDINGS[modulo(cx * 3 + cz * 5, PLACE_ENDINGS.length)];
 }
 
 /** "Skarvnes Head Light", "Wreck of the Sigrid": the name of a landmark record ({ kind, cx, cz }); '' for anything else. */
@@ -51,6 +50,23 @@ export function sightOf(landmark) {
     x: landmark.x,
     z: landmark.z,
     y: sightHeight(landmark) + kind.viewAboveM,
+  };
+}
+
+/** "Fishing village", "Logging camp": what a settlement of this kind is; '' for a plain cabin or an unknown kind. */
+export function siteWord(kind) {
+  return SITE_WORDS[kind] || '';
+}
+
+/**
+ * The words of a settlement found from the air: { banner: { title, text }, log: { title, detail } }, like a
+ * landmark's. name: what it is called (the career feature's name for it), or '' when nobody names it.
+ */
+export function sightingReport(site, name) {
+  const word = siteWord(site.kind);
+  return {
+    banner: { title: name || word, text: word + ' ' + SITE_FOUND_TEXT },
+    log: { title: word + ' found' + (name ? ' · ' + name : ''), detail: 'Seen from the air. Dock there to open it for work' },
   };
 }
 

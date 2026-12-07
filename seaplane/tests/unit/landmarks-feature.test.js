@@ -4,9 +4,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { KINDS, RANGE_SETTING, ROOTS, SAVE_VERSION } from '../../js/features/landmarks/config.js';
 import {
-  createFinds, foundCount, foundIds, isFound, landmarksInRange, markFound, parseLandmarkId, restoreFinds, serializeFinds,
+  createFinds, foundCount, foundIds, isFound, isSite, landmarksInRange, markFound, parseLandmarkId, restoreFinds, serializeFinds,
 } from '../../js/features/landmarks/discovery-model.js';
-import { findReport, kindWord, landmarkName, nameRoot, sightOf } from '../../js/features/landmarks/names-model.js';
+import {
+  findReport, kindWord, landmarkName, nameRoot, sightingReport, sightOf, siteWord,
+} from '../../js/features/landmarks/names-model.js';
 import { KIND_GOODS, KIND_NAMES, KIND_PASSENGERS, KIND_WORDS, PASSENGER_KINDS, SUPPLY_GOODS } from '../../js/features/career/config.js';
 import { cabinName, nameForChunk } from '../../js/features/career/names-model.js';
 import { discoveryReport } from '../../js/features/career/query-model.js';
@@ -126,6 +128,38 @@ test('a landmark is found when the aircraft comes within range of it, not from h
   const radii = RANGE_SETTING.radiusM;
   assert.ok(radii.near < radii.normal && radii.normal < radii.far);
   for (const option of RANGE_SETTING.options) assert.ok(radii[option.value] > 0, option.value);
+});
+
+test('a settlement found from the air is kept with the finds, saved, but not counted as a landmark', () => {
+  const state = createFinds();
+  assert.equal(markFound(state, '2,3', 1000), true);
+  assert.equal(markFound(state, '-1,4', 2000, true), true);
+  assert.equal(markFound(state, '-1,4', 3000, true), false, 'already found');
+  assert.equal(isSite(state, '-1,4'), true);
+  assert.equal(isSite(state, '2,3'), false);
+  assert.equal(isSite(state, '9,9'), false);
+  assert.equal(foundCount(state), 1, 'only the landmark counts');
+  assert.deepEqual(foundIds(state), ['2,3', '-1,4']);
+  const restored = restoreFinds(JSON.parse(JSON.stringify(serializeFinds(state))));
+  assert.deepEqual(restored, state);
+  assert.equal(restoreFinds({ v: 1, found: { '1,1': { at: 4, site: 'yes' } } }).found['1,1'].site, undefined, 'only true counts');
+});
+
+test('a settlement found from the air reads like a landmark find; a plain cabin is no settlement', () => {
+  for (const kind of ['village', 'lighthouse', 'logging', 'research', 'boat']) assert.ok(siteWord(kind), kind);
+  assert.equal(siteWord('cabin'), '');
+  assert.equal(siteWord(undefined), '');
+  const named = sightingReport({ kind: 'village' }, 'Heron Harbour');
+  assert.equal(named.banner.title, 'Heron Harbour');
+  assert.match(named.banner.text, /^Fishing village found/);
+  assert.match(named.log.title, /Fishing village found · Heron Harbour/);
+  const unnamed = sightingReport({ kind: 'boat' }, '');
+  assert.equal(unnamed.banner.title, 'Fishing boat');
+  assert.equal(unnamed.log.title, 'Fishing boat found');
+  // the same shape of banner as a landmark's
+  const landmark = findReport({ kind: 'waterfall', cx: 1, cz: 2, id: '1,2' }, 1);
+  assert.deepEqual(Object.keys(named.banner), Object.keys(landmark.banner));
+  assert.match(landmark.banner.text, / found/);
 });
 
 /* ---------- the career: places that are more than a cabin ---------- */

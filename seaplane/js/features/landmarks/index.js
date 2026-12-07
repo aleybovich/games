@@ -5,9 +5,9 @@
 // (map-view.js), two settings and the 'landmarks' service (other features ask it for names and for sights).
 import { BANNER_S, LOG_ENTRY_TYPE, LOOK_EVERY_S, MAP_SETTING, RANGE_SETTING, SIGHTS_MAX_M, STORE_KEY } from './config.js';
 import {
-  foundCount, foundIds, isFound, landmarksInRange, markFound, parseLandmarkId, restoreFinds, serializeFinds,
+  foundCount, foundIds, isFound, isSite, landmarksInRange, markFound, parseLandmarkId, restoreFinds, serializeFinds,
 } from './discovery-model.js';
-import { findReport, kindWord, landmarkName, sightOf } from './names-model.js';
+import { findReport, kindWord, landmarkName, sightOf, sightingReport, siteWord } from './names-model.js';
 import { createLandmarkLayer } from './map-view.js';
 
 /** The mode in which the aircraft is being flown (sim.mode()). */
@@ -19,6 +19,8 @@ export function install(sim) {
   const state = restoreFinds(sim.store.get(STORE_KEY, null));
   /** The records of the landmarks found, by id (the world gives them back from their ids). */
   const found = new Map();
+  /** The cabin records of the settlements sighted from the air, by id. */
+  const sighted = new Map();
   let sinceLookS = 0;
 
   const range = sim.ui.addSetting({
@@ -32,14 +34,32 @@ export function install(sim) {
     sim.store.set(STORE_KEY, serializeFinds(state));
   }
 
-  /** Brings back the records of the landmarks found in earlier sessions. */
+  /** Brings back the records of the landmarks found, and of the settlements sighted, in earlier sessions. */
   function loadFound() {
     for (const id of foundIds(state)) {
       const chunk = parseLandmarkId(id);
+      if (isSite(state, id)) {
+        sim.world.cabinInChunk(chunk.cx, chunk.cz).then(site => {
+          if (site && site.id === id && siteWord(site.kind)) sighted.set(id, site);
+        });
+        continue;
+      }
       const record = sim.world.landmarkInChunk(chunk.cx, chunk.cz);
       // a landmark the placement rule no longer puts there stays saved but is not shown
       if (record && record.id === id) found.set(id, record);
     }
+  }
+
+  /** What a settlement is called: the career feature's name for it, or '' when that feature is not there. */
+  function siteName(site) {
+    const career = sim.service('career');
+    return career && career.cabinName ? career.cabinName(site) : '';
+  }
+
+  /** True when the pilot has docked at the settlement: it is on the map as a place of the career, not as a sighting. */
+  function docked(site) {
+    const career = sim.service('career');
+    return !!(career && career.isDiscovered && career.isDiscovered(site.id));
   }
 
   function describe(record) {
@@ -69,11 +89,31 @@ export function install(sim) {
     sim.emit('landmark:found', describe(record));
   }
 
+  /** A settlement seen from the air for the first time: found, on the map from now on, with a banner like a landmark's. */
+  function sight(site) {
+    if (!markFound(state, site.id, Date.now(), true)) return;
+    sighted.set(site.id, site);
+    save();
+    const name = siteName(site);
+    const report = sightingReport(site, name);
+    // one the pilot has docked at already is no news: it is only noted
+    if (docked(site)) return;
+    sim.ui.banner(report.banner.title, { text: report.banner.text, kind: 'good', seconds: BANNER_S });
+    const log = sim.service('flightlog');
+    if (log) log.record({ type: LOG_ENTRY_TYPE, title: report.log.title, detail: report.log.detail, data: { id: site.id, kind: site.kind, name, x: site.x, z: site.z } });
+    sim.emit('settlement:found', { id: site.id, kind: site.kind, name, what: siteWord(site.kind), x: site.x, z: site.z });
+  }
+
   function look() {
     const radiusM = RANGE_SETTING.radiusM[range.get()] || RANGE_SETTING.radiusM[RANGE_SETTING.default];
     const near = landmarksInRange(state, sim.world.landmarks(), plane.pos, radiusM);
     // one find at a time: a second one in range is found at the next look, after the first banner
-    if (near.length) find(near[0]);
+    if (near.length) {
+      find(near[0]);
+      return;
+    }
+    const sites = landmarksInRange(state, sim.world.cabins().filter(site => siteWord(site.kind)), plane.pos, radiusM);
+    if (sites.length) sight(sites[0]);
   }
 
   function onFrame(dt) {
@@ -88,8 +128,11 @@ export function install(sim) {
   sim.on('frame', onFrame);
   sim.map.addLayer(createLandmarkLayer({
     found,
+    sighted,
+    hidden: docked,
     loaded: () => sim.world.landmarks(),
-    nameOf: landmarkName,
+    // a settlement is a cabin record (it has a berth): its name is the career's, or just what it is
+    nameOf: record => (record.berthX == null ? landmarkName(record) : siteName(record) || siteWord(record.kind)),
     mode: () => onMap.get(),
   }));
 
@@ -100,6 +143,8 @@ export function install(sim) {
     kindWord,
     /** The landmarks found (records with name, what, found, foundAt), in the order found. */
     found: () => foundIds(state).filter(id => found.has(id)).map(id => describe(found.get(id))),
+    /** The settlements sighted from the air (cabin records), in the order sighted. */
+    sighted: () => foundIds(state).filter(id => sighted.has(id)).map(id => Object.assign({}, sighted.get(id))),
     isFound: id => isFound(state, id),
     /**
      * The landmarks within radiusM (at most 6 km) of world x, z as sights for a tour, nearest first:

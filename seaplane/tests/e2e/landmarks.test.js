@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { launchGame } from '../harness/game.mjs';
 
 // the nearest of each kind to home (tests/unit/landmark-sites.test.js checks that the world holds every kind)
-const LANDMARKS = { lighthouse: [-1, -2], glacier: [-4, 1], waterfall: [1, -3], cannery: [-5, 3], hotspring: [-1, 3], stacks: [-5, 10], wreck: [6, 11] };
+const LANDMARKS = { lighthouse: [-1, -2], glacier: [-2, 1], waterfall: [2, -3], cannery: [-2, 4], hotspring: [-5, 2], stacks: [-1, -4], wreck: [-5, -3] };
 const SITES = { village: [2, 0], lighthouse: [-3, -1], boat: [0, -4], research: [-2, 5] };
 
 let game;
@@ -74,8 +74,30 @@ test('a lighthouse is solid to its top: flying into the tower is a crash, flying
     return run;
   }, LANDMARKS.lighthouse);
   assert.equal(run.into.crashed, true, `at 60% of the tower's height: ${JSON.stringify(run.into)}`);
+  assert.match(run.into.reason, /struck the lighthouse$/i, 'the crash names what was struck');
   assert.ok(Math.abs(run.into.z) < 25, `it crashed at the tower (z ${run.into.z.toFixed(1)})`);
   assert.equal(run.over.crashed, false, `45 m over the top: ${JSON.stringify(run.over)}`);
+});
+
+test('flying into a sea stack is striking rocks, not a dock', async () => {
+  const run = await game.evaluate(async ([cx, cz]) => {
+    const sim = window.SeaplaneSim;
+    await sim.startTask('free');
+    const stacks = sim.world.landmarkInChunk(cx, cz);
+    const giant = stacks.pillars[0];
+    sim.debug.reset({ x: giant.x, z: giant.z + 220, headingDeg: 0, y: giant.h * 0.5, speed: 50 });
+    await sim.debug.loadTerrain();
+    sim.debug.setControls({ pitch: 0, roll: 0, yaw: 0, throttle: 0.8, flaps: 0 });
+    for (let t = 0; t < 7 && !sim.plane.crashed; t += 0.25) sim.debug.advance(0.25);
+    sim.debug.setControls({ pitch: 0, roll: 0, yaw: 0, throttle: 0, flaps: 0 });
+    // how far the aircraft is from the side of the nearest pillar (another may stand in the way of the giant)
+    const p = sim.plane.pos;
+    const clear = Math.min(...stacks.pillars.map(pillar => Math.hypot(p.x - pillar.x, p.z - pillar.z) - pillar.r));
+    return { crashed: sim.plane.crashed, reason: sim.plane.crashReason, clear };
+  }, LANDMARKS.stacks);
+  assert.equal(run.crashed, true, JSON.stringify(run));
+  assert.match(run.reason, /struck rocks$/i);
+  assert.ok(run.clear < 15, `it crashed at a pillar (${run.clear.toFixed(1)} m from its side)`);
 });
 
 test('the lighthouse is dark by day and turns its light at night', async () => {
@@ -153,6 +175,46 @@ test('flying within range finds a landmark once: a banner, the save, the service
   game.assertNoErrors();
 });
 
+test('flying near a settlement finds it from the air, with a banner like a landmark\'s, once, and keeps it on the map', async () => {
+  const out = await game.evaluate(async ([cx, cz]) => {
+    const sim = window.SeaplaneSim;
+    await sim.startTask('free');
+    const landmarks = sim.service('landmarks');
+    const village = await sim.world.cabinInChunk(cx, cz);
+    const banners = [], events = [];
+    // the banner's title comes with the event; its line under the title is read off the page
+    const offBanner = sim.on('ui:banner', b => banners.push(b.title + ' / ' + document.getElementById('banner-s').textContent));
+    const offFound = sim.on('settlement:found', e => events.push(e));
+    // over the water off it, 350 m up, flying toward it (in range, 800 m, about 8 s later)
+    const outX = Math.cos(village.waterAngle), outZ = Math.sin(village.waterAngle);
+    const headingDeg = (Math.atan2(-outX, outZ) * 180 / Math.PI + 360) % 360;
+    sim.debug.reset({ x: village.x + outX * 1100, z: village.z + outZ * 1100, headingDeg, y: 350, speed: 50 });
+    await sim.debug.loadTerrain();
+    sim.debug.advance(1);
+    const far = events.length;
+    sim.debug.advance(11);
+    await sim.debug.renderFrames(1);
+    const first = events.length;
+    sim.debug.advance(3);
+    offBanner(); offFound();
+    const career = sim.service('career');
+    return {
+      far, first, events, banners,
+      sighted: landmarks.sighted().map(site => site.id), id: village.id, saved: sim.store.get('landmarks', null),
+      name: career ? career.cabinName(village) : '', crashed: sim.plane.crashed,
+    };
+  }, SITES.village);
+  assert.equal(out.crashed, false);
+  assert.equal(out.far, 0, 'not from 1.1 km out');
+  assert.equal(out.first, 1, 'found on coming within range');
+  assert.equal(out.events.length, 1, 'and only once');
+  assert.equal(out.events[0].kind, 'village');
+  assert.ok(out.banners.some(text => text.startsWith(out.name + ' / Fishing village found')), `banners: ${out.banners}`);
+  assert.ok(out.sighted.includes(out.id));
+  assert.equal(out.saved.found[out.id].site, true, 'saved as a settlement');
+  game.assertNoErrors();
+});
+
 test('a village has houses on its lots, all solid, and a berth a floatplane can sit at; the career names it a harbour', async () => {
   const out = await game.evaluate(async ([cx, cz]) => {
     const sim = window.SeaplaneSim;
@@ -185,13 +247,9 @@ test('an anchored fishing boat: the aircraft sits alongside without touching it,
     const boat = await sim.world.cabinInChunk(cx, cz);
     sim.debug.reset({ x: boat.berthX, z: boat.berthZ, headingDeg: boat.berthHeadingDeg });
     await sim.debug.renderFrames(2);
-    const track = [];
-    for (let t = 0; t < 8; t++) {
-      sim.debug.advance(1);
-      track.push([Math.hypot(sim.plane.pos.x - boat.berthX, sim.plane.pos.z - boat.berthZ).toFixed(1), sim.plane.groundSpeed.toFixed(1), sim.plane.throttle, sim.plane.pos.y.toFixed(1)].join('/'));
-    }
+    sim.debug.advance(8);
     const p = sim.plane;
-    const alongside = { crashed: p.crashed, reason: p.crashReason, moved: Math.hypot(p.pos.x - boat.berthX, p.pos.z - boat.berthZ), track };
+    const alongside = { crashed: p.crashed, reason: p.crashReason, moved: Math.hypot(p.pos.x - boat.berthX, p.pos.z - boat.berthZ) };
     // from 40 m out to sea, straight at the hull's middle, slowly
     const outX = Math.cos(boat.waterAngle), outZ = Math.sin(boat.waterAngle);
     const headingDeg = (Math.atan2(-outX, outZ) * 180 / Math.PI + 360) % 360;
@@ -208,7 +266,7 @@ test('an anchored fishing boat: the aircraft sits alongside without touching it,
   }, SITES.boat);
   assert.equal(out.kind, 'boat');
   assert.equal(out.alongside.crashed, false, out.alongside.reason);
-  assert.ok(out.alongside.moved < 3, `it stays at the berth (moved ${out.alongside.moved.toFixed(1)} m: ${out.alongside.track})`);
+  assert.ok(out.alongside.moved < 3, `it stays at the berth (moved ${out.alongside.moved.toFixed(1)} m)`);
   assert.ok(out.solids >= 3, `${out.solids} solids`);
   // the aircraft's centre never gets nearer the hull's middle than half the beam and its own nose
   assert.ok(out.nearest > 3, `the aircraft's centre got to ${out.nearest.toFixed(1)} m from the hull's centre line`);

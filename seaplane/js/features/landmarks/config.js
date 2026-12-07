@@ -22,6 +22,13 @@ export const KINDS = {
  */
 export const NAME_STEP_X = 7;
 export const NAME_STEP_Z = 31;
+/**
+ * A wreck's ship is named on steps of its own: a ship's name has no place ending to tell two apart, and wrecks stand
+ * 6 km apart, so these steps put the nearest two chunks with one ship's name 8 chunks apart (and, on the real world,
+ * no two wrecks within 12 km have one name: unit-tested). Changing them renames every wreck.
+ */
+export const SHIP_STEP_X = 4;
+export const SHIP_STEP_Z = 7;
 export const ROOTS = [
   'Skarv', 'Storm', 'Hvit', 'Troll', 'Ravn', 'Blaa', 'Jotun', 'Sol', 'Is', 'Tinde', 'Varde', 'Hav',
   'Grim', 'Odd', 'Ulv', 'Bjorn', 'Frost', 'Sild', 'Torsk', 'Kvit', 'Stor', 'Graa', 'Nord', 'Vest',
@@ -33,6 +40,20 @@ export const ROOTS = [
 export const PLACE_ENDINGS = ['nes', 'vik', 'dal', 'fjell', 'tind', 'botn', 'holm', 'berg'];
 /** The kinds named after a ship, not a place. */
 export const SHIP_KINDS = ['wreck'];
+
+/**
+ * Settlements (cabin sites of these kinds, js/core/cabin-sites.js) are found from the air like landmarks: what
+ * each is called. Their names are the career feature's (its service), when it is there.
+ */
+export const SITE_WORDS = {
+  village: 'Fishing village',
+  lighthouse: 'Lighthouse station',
+  logging: 'Logging camp',
+  research: 'Research station',
+  boat: 'Fishing boat',
+};
+/** What the banner of a settlement found from the air says after its kind (a landmark's: "found · 3 landmarks found"). */
+export const SITE_FOUND_TEXT = 'found · on your map';
 
 /** The setting "Landmark range": how close the aircraft has to come for a landmark to count as found. */
 export const RANGE_SETTING = {

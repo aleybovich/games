@@ -1,6 +1,8 @@
 // Which landmarks the pilot has found: the saved state and the rule for a find. Pure.
-// Saved as { v: 1, found: { "<landmark id>": { at } } }; a landmark's id is its chunk, "cx,cz". Everything else about
-// a landmark (its kind, place and name) comes back from the deterministic world.
+// Saved as { v: 1, found: { "<id>": { at, site? } } }; a landmark's id is its chunk, "cx,cz". Everything else about
+// a landmark (its kind, place and name) comes back from the deterministic world. A settlement sighted from the air
+// (a village, a station, a camp, an anchored boat: a cabin site, whose id is its chunk too, and no chunk holds
+// both) is kept in the same list with site: true.
 import { SAVE_VERSION } from './config.js';
 
 const ID_PATTERN = /^-?\d+,-?\d+$/;
@@ -22,6 +24,7 @@ export function restoreFinds(saved) {
     const entry = saved.found[id];
     if (!ID_PATTERN.test(id) || !isPlainObject(entry)) continue;
     state.found[id] = { at: Number.isFinite(entry.at) ? entry.at : 0 };
+    if (entry.site === true) state.found[id].site = true;
   }
   return state;
 }
@@ -35,11 +38,19 @@ export function isFound(state, id) {
   return Object.prototype.hasOwnProperty.call(state.found, id);
 }
 
-/** Marks a landmark found at time `now` (ms since 1970). Returns false when it already was, or the id is none. */
-export function markFound(state, id, now) {
+/**
+ * Marks a landmark (site: true: a settlement) found at time `now` (ms since 1970). Returns false when it already
+ * was, or the id is none.
+ */
+export function markFound(state, id, now, site) {
   if (typeof id !== 'string' || !ID_PATTERN.test(id) || isFound(state, id)) return false;
-  state.found[id] = { at: now };
+  state.found[id] = site ? { at: now, site: true } : { at: now };
   return true;
+}
+
+/** True when the id is that of a settlement sighted, not of a landmark. */
+export function isSite(state, id) {
+  return isFound(state, id) && state.found[id].site === true;
 }
 
 /** Ids of the landmarks found, oldest find first. */
@@ -47,8 +58,9 @@ export function foundIds(state) {
   return Object.keys(state.found).sort((a, b) => state.found[a].at - state.found[b].at);
 }
 
+/** How many landmarks are found (settlements sighted are not counted). */
 export function foundCount(state) {
-  return Object.keys(state.found).length;
+  return Object.keys(state.found).filter(id => !state.found[id].site).length;
 }
 
 /** Chunk coordinates of a landmark id, or null. */

@@ -4,6 +4,7 @@
 //   node tests/harness/landmark-shots.mjs                       every place, High graphics, a phone in landscape
 //   node tests/harness/landmark-shots.mjs --only village,wreck  only the places whose name starts with one of these
 //   node tests/harness/landmark-shots.mjs --views air,water,dusk
+//   node tests/harness/landmark-shots.mjs --only waterfall,hotspring --views motion   (<place>-motion-1.png ...)
 //   node tests/harness/landmark-shots.mjs --quality low
 //
 // Files are written to <out>/<place>-<view>.png (default out: tests/artifacts/landmarks).
@@ -21,18 +22,20 @@ const PLACES = [
   ['research-station', 'site', -2, 5],
   ['logging-camp', 'site', 6, 6],
   ['lighthouse', 'landmark', -1, -2],
-  ['glacier', 'landmark', -4, 1],
-  ['waterfall', 'landmark', 1, -3],
-  ['cannery', 'landmark', -5, 3],
-  ['hotspring', 'landmark', -1, 3],
-  ['stacks', 'landmark', -5, 10],
-  ['wreck', 'landmark', 6, 11],
+  ['glacier', 'landmark', -2, 1],
+  ['waterfall', 'landmark', 2, -3],
+  ['cannery', 'landmark', -2, 4],
+  ['hotspring', 'landmark', -5, 2],
+  ['stacks', 'landmark', -1, -4],
+  ['wreck', 'landmark', -5, -3],
 ];
 // distance from the place (m), height above it (m), hour of the day
 const VIEWS = {
   air: { distanceM: 400, upM: 150, hours: 13 },
   water: { distanceM: 85, upM: 5, hours: 13 },
   dusk: { distanceM: 300, upM: 70, hours: 21.8 },
+  // three pictures a few seconds apart, the simulation running between them: mist, spray and steam on the move
+  motion: { distanceM: 170, upM: 45, hours: 13, frames: 3, everyS: 2.5 },
 };
 
 function parseArgs(argv) {
@@ -67,8 +70,11 @@ async function lookAtPlace([type, cx, cz, view]) {
   }
   if (place.kind === 'stacks') y = 15;
   // a pool in a hollow: from closer and steeper, over the rim
-  const steep = place.kind === 'hotspring' && view.upM >= 20;
+  const steep = place.kind === 'hotspring' && view.upM >= 20 && !view.frames;
   if (steep) scale = 0.6;
+  // from the ground: nearer, over the trees round it
+  const overTrees = place.kind === 'hotspring' && view.upM < 20;
+  if (overTrees) scale = 0.6;
   if (place.kind === 'lighthouse' && type === 'landmark') y = place.groundHigh + 10;
   if (type === 'site') y = 4;
   // from where the water is: the lowest ground on a ring round the place
@@ -80,13 +86,15 @@ async function lookAtPlace([type, cx, cz, view]) {
     if (sum < lowest) { lowest = sum; best = a; }
   }
   if (type === 'site') best = place.waterAngle + 0.35;
-  if (place.kind === 'glacier') best = Math.atan2(place.path[0].z - place.path[2].z, place.path[0].x - place.path[2].x) + 0.3;
+  if (place.kind === 'glacier') best = Math.atan2(place.path[0].z - place.path[2].z, place.path[0].x - place.path[2].x) + (view.upM < 20 ? 0.3 : -0.3);
   const d = view.distanceM * scale;
   const camX = x + Math.cos(best) * d, camZ = z + Math.sin(best) * d;
   let camY = Math.max(terrainHeight(camX, camZ), 0) + (view.upM < 20 ? view.upM : view.upM * scale) + (view.upM < 20 ? 0 : y * 0.5);
   if (steep) camY = Math.max(camY, y + d * 0.7);
+  if (overTrees) camY = Math.max(camY, y + 14);
   // the aircraft: on the water near the place if there is some, behind the camera, so the chunks round it are detailed
-  sim.debug.reset({ x: x + Math.cos(best) * (d + 60), z: z + Math.sin(best) * (d + 60), headingDeg: 0, y: 900, speed: 0 });
+  // (for pictures in motion it flies off, high up, so the simulation can run)
+  sim.debug.reset({ x: x + Math.cos(best) * (d + 60), z: z + Math.sin(best) * (d + 60), headingDeg: 0, y: view.frames ? 1600 : 900, speed: view.frames ? 55 : 0 });
   await sim.debug.renderFrames(view.hours > 20 ? 40 : 14);
   window.__camHold = true;
   camera.up.set(0, 1, 0);
@@ -109,9 +117,13 @@ async function main() {
       for (const viewName of args.views.split(',')) {
         const seen = await game.evaluate(lookAtPlace, [type, cx, cz, VIEWS[viewName]]);
         if (!seen) { console.log(`${name}: nothing in chunk ${cx},${cz}`); continue; }
-        const file = path.join(dir, `${name}-${viewName}.png`);
-        await game.screenshot(file, { frames: 4 });
-        console.log(file, JSON.stringify(seen));
+        const view = VIEWS[viewName];
+        for (let frame = 1; frame <= (view.frames || 1); frame++) {
+          if (view.frames) await game.evaluate(seconds => { window.SeaplaneSim.debug.advance(seconds); }, frame === 1 ? 9 : view.everyS);
+          const file = path.join(dir, `${name}-${viewName}${view.frames ? '-' + frame : ''}.png`);
+          await game.screenshot(file, { frames: 4 });
+          console.log(file, JSON.stringify(seen));
+        }
       }
     }
     if (game.errors.length) console.log('PAGE ERRORS:\n' + game.errors.join('\n'));

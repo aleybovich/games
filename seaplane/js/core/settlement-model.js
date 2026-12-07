@@ -1,8 +1,8 @@
 'use strict';
 /* js/core/settlement-model.js: what stands at a site besides its cabin and dock, as plain numbers; pure logic (no
    DOM, no THREE, no sim; unit-tested in Node). A site's kind (js/core/cabin-sites.js) decides:
-     village     houses in red, ochre, white, blue and green on the lots, a white church when there is room, and small
-                 fishing boats moored along the pier
+     village     houses in red, ochre, white, blue and green on the lots, a white church when there is room, red
+                 boathouses at the water's edge either side of the pier, small fishing boats moored along the pier
      lighthouse  the tower on the nearest lot (its lantern glows at dusk, its beam turns at night), a store beside it
      logging     log piles, an open sawmill shed, a skidder, a second bunkhouse, a raft of logs afloat by the pier
      research    a radio mast and a radome, solar panels and a weather screen
@@ -13,18 +13,29 @@
 
 const SETTLEMENT_LOOK={
   houseTones:['red','ochre','white','red','blue','white','green','ochre'], // by lot, turned by the site's seed
-  houseWidthsM:[6.4,7.2,6,6.8],
-  houseDepthM:5.2,
-  houseWallM:3.1,
-  tallHouseWallM:5.3,      // every fourth house has an upper floor
-  houseRiseM:2.1,
+  // big timber houses, wharf-side stores and boat sheds: what reads as a village from 400 m up
+  houseWidthsM:[9.6,11,9,10.4],
+  houseDepthM:8,
+  houseWallM:3.9,
+  tallHouseWallM:6.4,      // every other house has an upper floor
+  houseRiseM:3.2,
+  roofTones:['tile','tile','roofGreen','tile','roofBlue','tile'], // bright sheet and tile: seen from above, the roofs are the village
   churchFromLots:6,        // a village with this many lots has a church on the one farthest inland
   boatDepthM:0.9,          // water this deep or deeper for a moored boat
   boatBesidePierM:2.75,    // from the pier's centre line to a moored boat's
   boatSpacingM:8.6,        // between boats along the pier
   boatsMax:3,
-  towerHeightM:17,         // the station's lighthouse, plinth to gallery
-  mastHeightM:16,
+  // boathouses: red sheds at the water's edge either side of the pier, gable to the sea (the village's face from
+  // the fjord and from the air)
+  boathousesMax:4,
+  boathouseFirstM:21,      // from the pier's centre line to the nearest
+  boathouseSpacingM:11,
+  boathouseWidthM:7,
+  boathouseDepthM:11,
+  boathouseClearOfHeadM:12, // the seaward end stays this far shoreward of the dock head, where the aircraft berths
+  towerHeightM:27,         // the station's lighthouse, plinth to gallery
+  mastHeightM:30,
+  radomeRadiusM:4.6,
   cabinWalls:{village:'red',lighthouse:'white',research:'orange',logging:'tar'}, // the site's own cabin, by kind
 };
 
@@ -65,7 +76,7 @@ function villageChurchLot(lots){
 function addVillageHouse(layout,lot,index,spec){
   const S=SETTLEMENT_LOOK,T=STRUCTURE_TONES;
   const tone=S.houseTones[(index+spec.seed)%S.houseTones.length];
-  const tall=settlementPick(spec.seed,index,4)===0;
+  const tall=settlementPick(spec.seed,index,2)===0;
   addHouse(layout,{
     x:lot.x,z:lot.z,
     widthM:S.houseWidthsM[settlementPick(spec.seed,index+40,S.houseWidthsM.length)],
@@ -73,7 +84,7 @@ function addVillageHouse(layout,lot,index,spec){
     wallM:tall?S.tallHouseWallM:S.houseWallM,
     riseM:S.houseRiseM,
     wallTone:T[tone],
-    roofTone:settlementPick(spec.seed,index+80,3)===0?T.tile:null,
+    roofTone:T[S.roofTones[settlementPick(spec.seed,index+80,S.roofTones.length)]],
     ridgeAlongX:settlementPick(spec.seed,index+120,3)!==0,
     ground:spec.ground,detail:spec.detail,
   });
@@ -91,22 +102,46 @@ function addHarbourBoats(layout,spec){
   }
   return placed;
 }
+// Where the ground at x first goes under the water on the way from z0 toward the sea (+z), or null before z1.
+function settlementWaterline(ground,x,z0,z1){
+  for(let z=z0;z<z1;z+=1)if(ground(x,z)>=0.2&&ground(x,z+1)<0.2)return z+0.5;
+  return null;
+}
+// Boathouses along the shore either side of the pier, half on the land and half over the water, on stone footings;
+// none where a house stands or the shore is a bank, none near the dock head. Returns how many.
+function addBoathouses(layout,lots,spec){
+  const S=SETTLEMENT_LOOK,T=STRUCTURE_TONES,half=S.boathouseDepthM/2;
+  let placed=0;
+  for(let k=0;k<S.boathousesMax*2&&placed<S.boathousesMax;k++){
+    const side=k%2?1:-1,x=side*(S.boathouseFirstM+Math.floor(k/2)*S.boathouseSpacingM);
+    const z=settlementWaterline(spec.ground,x,-45,spec.headZ0);
+    if(z==null||z+half>spec.headZ0-S.boathouseClearOfHeadM)continue;
+    if(spec.ground(x,z-half)>3.5)continue; // a bank, not a beach
+    if(lots.some(lot=>Math.abs(lot.x-x)<S.boathouseWidthM+6&&Math.abs(lot.z-z)<half+7))continue;
+    addHouse(layout,{x,z,widthM:S.boathouseWidthM,depthM:S.boathouseDepthM,wallM:3,riseM:2.8,wallTone:T.red,roofTone:T.slate,
+      ridgeAlongX:false,ground:spec.ground,detail:spec.detail,chimney:false});
+    placed++;
+  }
+  return placed;
+}
 function layoutVillage(layout,lots,spec){
   const church=villageChurchLot(lots);
   lots.forEach((lot,i)=>{
     if(i===church)addChurch(layout,{x:lot.x,z:lot.z,ground:spec.ground,detail:spec.detail});
     else addVillageHouse(layout,lot,i,spec);
   });
+  addBoathouses(layout,lots,spec);
   addHarbourBoats(layout,spec);
 }
 
 /* ---- lighthouse station ---- */
 function layoutLighthouseStation(layout,lots,spec){
-  const T=STRUCTURE_TONES,lot=lots[0],REACH=3.4;
+  const T=STRUCTURE_TONES,lot=lots[0],REACH=5;
   const under=footprintGround(spec.ground,lot.x-REACH,lot.x+REACH,lot.z-REACH,lot.z+REACH);
   addLighthouseTower(layout,{x:lot.x,z:lot.z,groundLow:under.low,groundHigh:under.high,heightM:SETTLEMENT_LOOK.towerHeightM,detail:spec.detail});
-  if(lots[1])addHouse(layout,{x:lots[1].x,z:lots[1].z,widthM:4.4,depthM:3.6,wallM:2.4,riseM:1.2,wallTone:T.red,roofTone:null,
-    ridgeAlongX:true,ground:spec.ground,detail:spec.detail,chimney:false});
+  // the keeper's house: white under a red roof, like the tower
+  if(lots[1])addHouse(layout,{x:lots[1].x,z:lots[1].z,widthM:10,depthM:7.5,wallM:3.8,riseM:3,wallTone:T.white,roofTone:T.tile,
+    ridgeAlongX:true,ground:spec.ground,detail:spec.detail});
 }
 
 /* ---- logging camp ---- */
@@ -122,27 +157,35 @@ function addLogRaft(layout,spec){
 function layoutLoggingCamp(layout,lots,spec){
   const T=STRUCTURE_TONES,groundAt=lot=>spec.ground(lot.x,lot.z);
   const first=lots[0];
-  addLogPile(layout,first.x,first.z-1.9,Math.min(groundAt(first),spec.ground(first.x,first.z-1.9)),7,4,spec.detail);
-  addLogPile(layout,first.x+0.6,first.z+1.9,Math.min(groundAt(first),spec.ground(first.x,first.z+1.9)),6.4,3,spec.detail);
-  if(lots[1])addOpenShed(layout,lots[1].x,lots[1].z,spec.ground,7.5,5,spec.detail);
+  addLogPile(layout,first.x,first.z-3,Math.min(groundAt(first),spec.ground(first.x,first.z-3)),11,5,spec.detail);
+  addLogPile(layout,first.x+0.6,first.z+3,Math.min(groundAt(first),spec.ground(first.x,first.z+3)),10,4,spec.detail);
+  if(lots[1])addOpenShed(layout,lots[1].x,lots[1].z,spec.ground,12,8.5,spec.detail);
   if(lots[2]){
-    addSkidder(layout,lots[2].x-1.5,lots[2].z+2,spec.ground(lots[2].x-1.5,lots[2].z+2));
-    addLogPile(layout,lots[2].x,lots[2].z-2,spec.ground(lots[2].x,lots[2].z-2),6,3,spec.detail);
+    addSkidder(layout,lots[2].x-2.5,lots[2].z+3.2,spec.ground(lots[2].x-2.5,lots[2].z+3.2));
+    addLogPile(layout,lots[2].x,lots[2].z-2.5,spec.ground(lots[2].x,lots[2].z-2.5),10,4,spec.detail);
   }
-  if(lots[3])addHouse(layout,{x:lots[3].x,z:lots[3].z,widthM:7,depthM:5,wallM:2.9,riseM:1.8,wallTone:T.tar,roofTone:T.rust,
+  // the bunkhouse: ochre boards under a red roof
+  if(lots[3])addHouse(layout,{x:lots[3].x,z:lots[3].z,widthM:11,depthM:7.5,wallM:3.8,riseM:2.8,wallTone:T.ochre,roofTone:T.tile,
     ridgeAlongX:true,ground:spec.ground,detail:spec.detail});
   addLogRaft(layout,spec);
 }
 
 /* ---- research hut ---- */
 function layoutResearchStation(layout,lots,spec){
-  const first=lots[0],REACH=2.4;
-  const under=footprintGround(spec.ground,first.x-3-REACH,first.x-3+REACH,first.z-REACH,first.z+REACH);
-  addRadome(layout,first.x-3,first.z,under.low,under.high,2.2);
-  addMast(layout,first.x+2.5,first.z-1,spec.ground(first.x+2.5,first.z-1),SETTLEMENT_LOOK.mastHeightM,spec.detail);
-  const second=lots[1]||{x:first.x+3,z:first.z+3};
-  addSolarArray(layout,second.x,second.z+1,spec.ground(second.x,second.z+1),lots[1]?4:2);
-  if(lots[1]&&spec.detail)addWeatherStation(layout,second.x-2,second.z-2.5,spec.ground(second.x-2,second.z-2.5));
+  const S=SETTLEMENT_LOOK,T=STRUCTURE_TONES,first=lots[0],R=S.radomeRadiusM;
+  const under=footprintGround(spec.ground,first.x-1-R,first.x-1+R,first.z-R,first.z+R);
+  addRadome(layout,first.x-1,first.z,under.low,under.high,R);
+  addMast(layout,first.x+5.5,first.z-3,spec.ground(first.x+5.5,first.z-3),S.mastHeightM,spec.detail);
+  if(!lots[1]){
+    addSolarArray(layout,first.x+3,first.z+5.4,spec.ground(first.x+3,first.z+5.4),3);
+    return;
+  }
+  // the laboratory: a long orange module under a white roof, panels and the weather screen before it
+  const second=lots[1];
+  addHouse(layout,{x:second.x,z:second.z-1.5,widthM:11,depthM:5.6,wallM:3.2,riseM:1.1,wallTone:T.orange,roofTone:T.white,
+    ridgeAlongX:true,ground:spec.ground,detail:spec.detail,chimney:false});
+  addSolarArray(layout,second.x-1,second.z+3.6,spec.ground(second.x-1,second.z+3.6),5);
+  if(spec.detail)addWeatherStation(layout,second.x+5,second.z+3.6,spec.ground(second.x+5,second.z+3.6));
 }
 
 /* ---- the anchored boat ---- */

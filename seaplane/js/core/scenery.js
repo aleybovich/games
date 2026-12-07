@@ -108,12 +108,14 @@ const rockGeo=(()=>{const g=new THREE.IcosahedronGeometry(1,2);const p=g.attribu
   for(let i=0;i<p.count;i++){const v=new THREE.Vector3(p.getX(i),p.getY(i),p.getZ(i));const k=1+0.28*n(v.x*1.3+v.z*0.7,v.y*1.3)+0.12*n(v.x*3.1,v.z*3.1+v.y);v.multiplyScalar(k);v.y*=0.62;p.setXYZ(i,v.x,v.y,v.z);}
   g.computeVertexNormals();return g;})();
 const rockMat=new THREE.MeshStandardMaterial({color:0xffffff,roughness:0.9,metalness:0,envMapIntensity:0.5});
-rockMat.onBeforeCompile=sh=>{sh.uniforms.tRock={value:TT.rock};sh.uniforms.tNoise=U.tNoise;sh.uniforms.uTime=U.uTime;sh.uniforms.uCloudShift=U.uCloudShift;
+// The boulders' shader: rock texture by world position on three sides, cloud shadows. Shared with the sea stacks'
+// material (js/core/landmark-view.js).
+const rockShaderHook=sh=>{sh.uniforms.tRock={value:TT.rock};sh.uniforms.tNoise=U.tNoise;sh.uniforms.uTime=U.uTime;sh.uniforms.uCloudShift=U.uCloudShift;
   sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\n'+FOG_GLSL+CLOUD_GLSL+`uniform sampler2D tRock;
 vec4 triRockR(vec3 P,vec3 N,float s){vec3 w=pow(abs(N),vec3(4.0));w/=dot(w,vec3(1.0));return texture2D(tRock,P.zy*s)*w.x+texture2D(tRock,P.xz*s)*w.y+texture2D(tRock,P.xy*s)*w.z;}`)
     .replace('#include <map_fragment>','vec3 rwn=inverseTransformDirection(normalize(vNormal),viewMatrix);vec4 rk=triRockR(vFogWorld,rwn,0.22);diffuseColor.rgb*=rk.rgb*1.25*mix(0.5,1.0,smoothstep(-0.5,1.5,vFogWorld.y));')
     .replace('#include <lights_fragment_end>','#include <lights_fragment_end>\n{float cs=cloudShadow(vFogWorld);reflectedLight.directDiffuse*=cs;reflectedLight.directSpecular*=cs;}');};
-rockMat.customProgramCacheKey=()=>'rocks';prepMat(rockMat);
+rockMat.onBeforeCompile=rockShaderHook;rockMat.customProgramCacheKey=()=>'rocks';prepMat(rockMat);
 
 /* ---- the trees near a point: the ones drawn are the ones the aircraft can hit (js/core/tree-collision-model.js) ----
    Every loaded chunk with trees gets a grid of them when it arrives (chunk:add) and loses it when it goes. */

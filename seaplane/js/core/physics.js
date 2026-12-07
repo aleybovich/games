@@ -279,6 +279,10 @@ const DOCK_SEARCH={
 const DOCK_NEAR=[];
 const _dockWay={nx:0,nz:0},_dockForce={x:0,z:0,closingMs:0};
 const dockHitWay={nx:0,nz:0}; // the way out of the dock at the last strike (dockContact)
+// A strike's reason with what was struck in the dock's place: a lighthouse, rocks, a wreck (dock-collision.js).
+function struckReason(reason,what){
+  return what?reason.replace('the dock',what):reason;
+}
 // Pushes the aircraft out of the docks near it (adds to F and T). Returns the crash reason when it hit one, or null.
 function dockContact(q){
   if(st.pos.y>DOCK_SEARCH.maxHeightM&&st.pos.y>dockTallestM+DOCK_SEARCH.clearM)return null;
@@ -292,7 +296,7 @@ function dockContact(q){
       const depth=dockProbeDepth(DOCK_NEAR[k],_pw.x,_pw.y,_pw.z,probe.r,probe.hh,_dockWay);
       if(depth<=0)continue;
       const f=dockContactForce(depth,_dockWay.nx,_dockWay.nz,_vp.x,_vp.z,DOCK_CONTACT_CFG,_dockForce);
-      if(f.closingMs>DOCK_CONTACT_CFG.crashClosingMs){dockHitWay.nx=_dockWay.nx;dockHitWay.nz=_dockWay.nz;return 'Struck the dock';}
+      if(f.closingMs>DOCK_CONTACT_CFG.crashClosingMs){dockHitWay.nx=_dockWay.nx;dockHitWay.nz=_dockWay.nz;return struckReason('Struck the dock',DOCK_NEAR[k].what);}
       _tmp.set(f.x,0,f.z);
       F.add(_tmp);_tmp.crossVectors(_rw,_tmp);T.add(_tmp);
     }
@@ -300,7 +304,7 @@ function dockContact(q){
   for(let i=0;i<DOCK_STRIKE_PTS.length;i++){
     _pw.copy(DOCK_STRIKE_PTS[i].p).applyQuaternion(q).add(st.pos);
     for(let k=0;k<n;k++){
-      if(dockPointDepth(DOCK_NEAR[k],_pw.x,_pw.y,_pw.z,_dockWay)>DOCK_SEARCH.strikeDepthM){dockHitWay.nx=_dockWay.nx;dockHitWay.nz=_dockWay.nz;return DOCK_STRIKE_PTS[i].reason;}
+      if(dockPointDepth(DOCK_NEAR[k],_pw.x,_pw.y,_pw.z,_dockWay)>DOCK_SEARCH.strikeDepthM){dockHitWay.nx=_dockWay.nx;dockHitWay.nz=_dockWay.nz;return struckReason(DOCK_STRIKE_PTS[i].reason,DOCK_NEAR[k].what);}
     }
   }
   return null;

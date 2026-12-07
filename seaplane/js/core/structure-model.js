@@ -25,14 +25,16 @@ const STRUCTURE_TONES={
   brown:0x6e4a2e,
   tar:0x3a3530,          // tarred timber
   slate:0x3b4146,
-  tile:0x8a4634,         // red roof tiles
+  tile:0xb8452d,         // red roof tiles, bright enough to pick a house out from the air
+  roofGreen:0x4f7d5a,    // painted sheet roofs
+  roofBlue:0x4d7fa6,
   rust:0x8b4a2b,
   rustDark:0x5b3423,
   rustLight:0xa9683a,
   steel:0x6f7578,
   hullBlue:0x1f3a57,
   hullGreen:0x27503f,
-  hullRed:0x8e2b22,
+  hullRed:0xa8321f,
   hullBlack:0x23262a,
   orange:0xe2742a,
   yellow:0xe0b02c,
@@ -161,6 +163,16 @@ function moveStructureParts(list,from,x,y,z,yaw){
     }
   }
 }
+// Makes the flat faces list[from..] `scale` times bigger about the origin.
+function scaleStructureParts(list,from,scale){
+  const grow=p=>{p[0]*=scale;p[1]*=scale;p[2]*=scale;};
+  for(let i=from;i<list.length;i++){
+    const p=list[i];
+    if(p.kind!=='tri'&&p.kind!=='quad')continue;
+    grow(p.a);grow(p.b);grow(p.c);
+    if(p.d)grow(p.d);
+  }
+}
 // Rolls the flat faces list[from..] about the x axis through y = pivotY, z = 0 (a ship heeled over on a beach).
 function heelStructureParts(list,from,angle,pivotY){
   const cos=Math.cos(angle),sin=Math.sin(angle);
@@ -212,7 +224,8 @@ const HOUSE_LOOK={
   footingBelowM:0.7,       // the footing reaches this far below the lowest ground
   footingInsetM:0.12,
   doorWidthM:0.95,doorHeightM:2,
-  windowWidthM:1,windowHeightM:1,windowSillM:1.05,
+  windowWidthM:1,windowHeightM:1.2,windowSillM:1.05,
+  floorM:2.7,              // from one floor's windows to the next
   proudM:0.05,             // door, panes and frames stand this far out of the wall
   frameM:0.09,
   chimneyM:0.6,
@@ -248,8 +261,17 @@ function addHouse(layout,spec){
   layout.solids.push({kind:'box',x0,x1,y0:under.low-L.footingBelowM,y1:eaves+spec.riseM*0.5,z0,z1,yaw:0,roll:0});
   const sill=floorY+L.windowSillM;
   if(!spec.detail)return floorY;
-  for(const side of [-1,1])addWindowZ(layout,spec.x+side*spec.widthM*0.28,sill,z1,1);
-  for(const side of [-1,1])addWindowX(layout,spec.z,sill,side>0?x1:x0,side);
+  // a window every three metres or so along the front, a row for each floor; one in each end wall per floor
+  const across=Math.max(2,Math.round(spec.widthM/3.2)),floors=spec.wallM>=5.5?2:1;
+  for(let floor=0;floor<floors;floor++){
+    const y=sill+floor*L.floorM;
+    for(let i=0;i<across;i++){
+      const x=spec.x+((i+0.5)/across-0.5)*spec.widthM*0.84;
+      if(floor===0&&Math.abs(x-spec.x)<L.doorWidthM/2+L.windowWidthM/2+0.2)continue;
+      addWindowZ(layout,x,y,z1,1);
+    }
+    for(const side of [-1,1])addWindowX(layout,spec.z,y,side>0?x1:x0,side);
+  }
   dockBox(layout.shell,T.trim,spec.x-L.doorWidthM/2,spec.x+L.doorWidthM/2,floorY,floorY+L.doorHeightM,z1,z1+L.proudM);
   for(const cx of [x0,x1])for(const cz of [z0,z1])dockBox(layout.shell,T.trim,cx-0.07,cx+0.07,floorY,eaves,cz-0.07,cz+0.07);
   if(spec.chimney!==false){
@@ -261,27 +283,27 @@ function addHouse(layout,spec){
 
 /**
  * A small white church: nave with a steep roof, a square tower at its landward end with a spire.
- * spec: { x, z, ground, detail }. The nave is 6 m along x by 9 m along z; the tower stands at the -z end.
+ * spec: { x, z, ground, detail }. The nave is 9 m along x by 14 m along z; the tower stands at the -z end.
  */
 function addChurch(layout,spec){
-  const T=STRUCTURE_TONES,NAVE_W=6,NAVE_D=9,WALL=4.2,RISE=3,TOWER=3.2,TOWER_H=9.5,SPIRE=6.5;
+  const T=STRUCTURE_TONES,NAVE_W=9,NAVE_D=14,WALL=6,RISE=4.6,TOWER=4.6,TOWER_H=14.5,SPIRE=10;
   const x0=spec.x-NAVE_W/2,x1=spec.x+NAVE_W/2,z0=spec.z-NAVE_D/2,z1=spec.z+NAVE_D/2;
   const under=footprintGround(spec.ground,x0,x1,z0,z1);
   const floorY=under.high+HOUSE_LOOK.floorAboveGroundM,eaves=floorY+WALL;
   dockBox(layout.shell,T.stone,x0+0.1,x1-0.1,under.low-HOUSE_LOOK.footingBelowM,floorY,z0+0.1,z1-0.1);
   dockBox(layout.shell,T.white,x0,x1,floorY,eaves,z0,z1);
-  addGableRoof(layout.roof,null,layout.shell,T.white,x0,x1,z0,z1,eaves,RISE,0.3,false);
+  addGableRoof(layout.shell,T.tile,layout.shell,T.white,x0,x1,z0,z1,eaves,RISE,0.4,false);
   const tx0=spec.x-TOWER/2,tx1=spec.x+TOWER/2,tz0=z0-TOWER*0.6,tz1=z0+TOWER*0.4,towerTop=floorY+TOWER_H;
   dockBox(layout.shell,T.white,tx0,tx1,under.low-HOUSE_LOOK.footingBelowM,towerTop,tz0,tz1);
-  addPyramidRoof(layout.roof,null,tx0-0.25,tx1+0.25,tz0-0.25,tz1+0.25,towerTop,SPIRE);
+  addPyramidRoof(layout.shell,T.tile,tx0-0.3,tx1+0.3,tz0-0.3,tz1+0.3,towerTop,SPIRE);
   layout.solids.push({kind:'box',x0,x1,y0:under.low-1,y1:eaves+RISE*0.5,z0,z1,yaw:0,roll:0});
   layout.solids.push({kind:'box',x0:tx0,x1:tx1,y0:under.low-1,y1:towerTop+SPIRE*0.6,z0:tz0,z1:tz1,yaw:0,roll:0});
   if(!spec.detail)return;
-  for(const z of [spec.z-2.2,spec.z+0.4,spec.z+3]){
-    for(const side of [-1,1])addWindowX(layout,z,floorY+1.5,side>0?x1:x0,side);
+  for(const z of [spec.z-4,spec.z-1,spec.z+2,spec.z+5]){
+    for(const side of [-1,1])for(const y of [1.6,3])addWindowX(layout,z,floorY+y,side>0?x1:x0,side);
   }
-  dockBox(layout.shell,T.brown,spec.x-0.7,spec.x+0.7,floorY,floorY+2.3,z1,z1+0.06);
-  dockBox(layout.shell,T.dark,spec.x-0.5,spec.x+0.5,towerTop-2.2,towerTop-0.9,tz0-0.05,tz0);
+  dockBox(layout.shell,T.brown,spec.x-1,spec.x+1,floorY,floorY+3,z1,z1+0.06);
+  dockBox(layout.shell,T.dark,spec.x-0.8,spec.x+0.8,towerTop-3.2,towerTop-1.2,tz0-0.05,tz0);
 }
 
 /* ---- the lighthouse tower ---- */
@@ -398,12 +420,13 @@ function addSmallBoat(layout,spec){
 function addTrawler(layout,spec){
   const T=STRUCTURE_TONES,marks=structureMarks(layout);
   const L=spec.lengthM,B=spec.beamM,deck=spec.deckM,BULWARK=0.75;
-  addHull(layout.shell,{lengthM:L,beamM:B,deckM:deck,bulwarkM:BULWARK,draughtM:1.4,tone:T.hullBlue,bottomTone:T.hullRed,deckTone:T.concrete,stations:spec.detail?14:7});
+  // a red hull and a white wheelhouse: what picks a boat out on dark water from the air
+  addHull(layout.shell,{lengthM:L,beamM:B,deckM:deck,bulwarkM:BULWARK,draughtM:1.4,tone:T.hullRed,bottomTone:T.hullBlack,deckTone:T.concrete,stations:spec.detail?14:7});
   // the wheelhouse aft: white, with a row of panes and a dark roof
   const hx0=L*0.22,hx1=L*0.42,hz=B*0.3,houseTop=deck+2.6,bridgeTop=houseTop+2.3;
   addFlatBox(layout.shell,T.white,hx0,hx1,deck,houseTop,-hz,hz);
   addFlatBox(layout.shell,T.white,hx0+0.3,hx1-1.2,houseTop,bridgeTop,-hz*0.85,hz*0.85);
-  addFlatBox(layout.shell,T.hullBlue,hx0+0.1,hx1-1,bridgeTop,bridgeTop+0.12,-hz*0.95,hz*0.95);
+  addFlatBox(layout.shell,T.white,hx0+0.1,hx1-1,bridgeTop,bridgeTop+0.12,-hz*0.95,hz*0.95);
   if(spec.detail)dockBox(layout.glass,null,hx0+0.24,hx0+0.3,houseTop+0.9,houseTop+1.8,-hz*0.75,hz*0.75);
   // the funnel and the mast with its derrick
   addFrustum(layout.shell,T.orange,hx1-0.6,0,houseTop,houseTop+2.2,0.45,0.4,8,true);
@@ -431,7 +454,7 @@ function addTrawler(layout,spec){
 /* ---- camp and station pieces ---- */
 // A pile of logs lying along x, stacked as a pyramid `base` logs wide, on the ground at groundY.
 function addLogPile(layout,x,z,groundY,lengthM,base,detail){
-  const T=STRUCTURE_TONES,R=0.34,sides=detail?6:4;
+  const T=STRUCTURE_TONES,R=0.5,sides=detail?6:4;
   for(let row=0;row<base;row++){
     for(let i=0;i<base-row;i++){
       const lz=z+(i-(base-row-1)/2)*R*2,ly=groundY+R+row*R*1.75;
@@ -443,9 +466,9 @@ function addLogPile(layout,x,z,groundY,lengthM,base,detail){
 // An open shed: four posts and a roof (a sawmill, a wood store), the long side along x.
 function addOpenShed(layout,x,z,ground,widthM,depthM,detail){
   const T=STRUCTURE_TONES,x0=x-widthM/2,x1=x+widthM/2,z0=z-depthM/2,z1=z+depthM/2;
-  const under=footprintGround(ground,x0,x1,z0,z1),eaves=under.high+3;
-  for(const px of [x0,x,x1])for(const pz of [z0,z1])dockBox(layout.shell,T.tar,px-0.12,px+0.12,under.low-0.5,eaves,pz-0.12,pz+0.12);
-  addGableRoof(layout.shell,T.rust,layout.shell,T.tar,x0,x1,z0,z1,eaves,1.3,0.4,true);
+  const under=footprintGround(ground,x0,x1,z0,z1),eaves=under.high+4.6;
+  for(const px of [x0,x,x1])for(const pz of [z0,z1])dockBox(layout.shell,T.tar,px-0.18,px+0.18,under.low-0.5,eaves,pz-0.18,pz+0.18);
+  addGableRoof(layout.shell,T.tile,layout.shell,T.tar,x0,x1,z0,z1,eaves,2.4,0.6,true);
   if(detail){
     dockBox(layout.shell,T.steel,x-1.6,x+1.6,under.high,under.high+0.9,z-0.5,z+0.5);
     addLyingLog(layout.shell,T.log,T.logEnd,x-2.6,x+2.6,under.high+1.2,z,0.3,6);
@@ -485,7 +508,7 @@ function addMast(layout,x,z,groundY,heightM,detail){
   const T=STRUCTURE_TONES,BANDS=6;
   for(let k=0;k<BANDS;k++){
     const y0=groundY+heightM*k/BANDS,y1=groundY+heightM*(k+1)/BANDS;
-    addFrustum(layout.shell,k%2?T.white:T.red,x,z,y0,y1,0.32-0.2*k/BANDS,0.32-0.2*(k+1)/BANDS,6,k===BANDS-1);
+    addFrustum(layout.shell,k%2?T.white:T.red,x,z,y0,y1,0.6-0.36*k/BANDS,0.6-0.36*(k+1)/BANDS,6,k===BANDS-1);
   }
   dockBox(layout.shell,T.concrete,x-0.6,x+0.6,groundY-0.6,groundY+0.3,z-0.6,z+0.6);
   if(detail){
@@ -498,7 +521,7 @@ function addMast(layout,x,z,groundY,heightM,detail){
         [top[0]-side[0],top[1],top[2]-side[2]],[top[0]+side[0],top[1],top[2]+side[2]]);
     }
   }
-  layout.solids.push({kind:'post',x,z,y0:groundY-0.5,y1:groundY+heightM,r:0.4});
+  layout.solids.push({kind:'post',x,z,y0:groundY-0.5,y1:groundY+heightM,r:0.6});
 }
 // A white radome on a low grey base.
 function addRadome(layout,x,z,groundLow,groundHigh,radiusM){

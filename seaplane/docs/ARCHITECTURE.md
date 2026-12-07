@@ -730,15 +730,16 @@ else it stays a cabin. Everything else in the record keeps its meaning, so whate
 | `kind` | What stands there | `lots` |
 |---|---|---|
 | `cabin` | the cabin and its dock | none |
-| `village` | houses in white, red, ochre and blue behind the cabin, a church among them, skiffs moored at the dock | 4 to 9 |
-| `lighthouse` | a red and white tower with a light that turns at night, a keeper's house | 1 or 2 |
+| `village` | houses (9 to 11 m wide, every other one of two floors) in white, red, ochre and blue behind the cabin under bright tile, green and blue roofs, a church among them, up to four red boathouses at the water's edge either side of the pier, skiffs moored at the dock | 4 to 9 |
+| `lighthouse` | a red and white tower (27 m) with a light that turns at night, a keeper's house | 1 or 2 |
 | `logging` | log piles, an open shed, a skidder, a raft of logs by the dock | 1 to 4 |
-| `research` | huts, a radome, a mast, solar panels, a weather station | 1 or 2 |
-| `boat` | no cabin and no dock: a 22 m trawler at anchor 22 m off where the dock would end | none |
+| `research` | huts, a radome, a 30 m mast, solar panels, a weather station | 1 or 2 |
+| `boat` | no cabin and no dock: a 22 m trawler (red hull, white wheelhouse) at anchor 22 m off where the dock would end | none |
 
 A lot is `{ x, z, y, row, column }`: a spot behind and beside the cabin on a 13 m grid (4 columns to either side, 3
 rows inland), dry, its ground within 5 m of level and at most 24 m up; `y` is its highest ground. Trees and boulders
-keep 8 m off every lot (`keepsClearOfSite`). A wish that finds fewer lots than its kind needs stays a cabin. For a
+keep 8 m off every lot, and off a village's beach either side of its pier (`keepsClearOfSite`: 40 m along the
+shore, ground between 1 m below and 5 m above the water), where the boathouses stand. A wish that finds fewer lots than its kind needs stays a cabin. For a
 **boat** the record is re-derived for the hull: `x, z` its middle (`y` 0), `dockX, dockZ` on its seaward half, the
 berth 6 m beyond that (the aircraft lies along the hull, its wing over the bulwark, 1.2 m clear), `deckY` and
 `floorY` the deck (1.3 m), `dockLengthM` 0, and the lane, the runway and the shelter measured again from the new
@@ -759,41 +760,47 @@ one of a kind, worth flying to. A landmark record is a plain object `{ id: "cx,c
 | `kind` | Where the rule puts it | More fields |
 |---|---|---|
 | `lighthouse` | on a headland: dry, level ground 22 m behind a waterline with open sea round at least 38 % of 16 rays of 320 m | `groundLow`, `groundHigh`, `heightM` (21), `headingDeg` |
-| `stacks` | four rock pillars in open water 55 to 125 m off a coast that rises steeply | `pillars: [{ x, z, r, h, bed }]` |
+| `stacks` | up to six rock pillars (one giant up to 68 m, the rest stumps to half its height, slender or squat) spread up to 96 m round a spot 80 to 150 m off a coast that rises steeply; about half the groups also have an arch | `pillars: [{ x, z, r, h, bed }]`, `arch: { x, z, x1, z1, h, r, bed }` or null |
 | `waterfall` | down a cliff into the fjord: a lip 55 m or more above the water within 190 m of it, steeper than 0.72 | `dirX`, `dirZ` (from the lip to the water), `runM`, `dropM`, `widthM` |
-| `glacier` | a tongue of ice down a valley into the water, followed uphill from the shore | `path: [{ x, z, w }]` from 30 m offshore up, `topM`, `bergs: [{ x, z, r }]` |
-| `wreck` | a ship on a beach, heeled over, bow ashore | `waterAngle`, `skewDeg`, `heelDeg`, `lengthM` (46), `beamM` |
+| `glacier` | a tongue of ice down a valley into the water: followed uphill from the shore along the low ground between two walls (at least 60 % of its length walled on both sides by 8 m or more), its upper end 160 m up or higher | `path: [{ x, z, w }]` from 30 m offshore up, `topM`, `bergs: [{ x, z, r }]`, `headingDeg` |
+| `wreck` | a ship on a beach (dry land 120 m back behind it, not a shoal), heeled over, bow ashore | `waterAngle`, `skewDeg`, `heelDeg`, `lengthM` (46), `beamM` |
 | `cannery` | an abandoned cannery on stilts over a sheltered shore, with a broken pier | `shoreX`, `shoreZ`, `waterAngle`, `widthM`, `depthM`, `floorM` |
 | `hotspring` | terraced pools on a hillside, steaming | `poolY`, `radiusM`, `downhill` |
 
-1. A chunk may hold a landmark when a hash of its coordinates beats those of the twelve chunks within two steps of
-   it and it is not a chunk that may hold a cabin: about one chunk in sixteen, never two near each other, never in
-   a cabin's chunk.
-2. Every kind looks along the chunk's shoreline (the hot spring: over its land) for the spot that suits it best. Of
-   the kinds the chunk suits one is drawn by the chunk's hash, the ones the terrain seldom suits (a headland, a
-   beach, an open rocky coast) with more weight, so the kinds are shared out fairly evenly.
+1. A chunk may hold a landmark when a hash of its coordinates beats those of the four chunks beside it and it is
+   not a chunk that may hold a cabin: about one chunk in six, never two side by side, never in a cabin's chunk.
+2. Every kind looks along the chunk's shoreline (the hot spring: over its land) for the spot that suits it best. The
+   chunk puts the seven kinds in an order drawn by its hash (`KIND_WEIGHTS`: the kinds the terrain seldom suits, a
+   headland, a beach, an open rocky coast, with more weight) and looks for them in that order, lazily, so most chunks
+   only ever look for the first kind their terrain suits.
+3. One of a kind: a chunk takes the first kind it suits that no chunk with a higher hash within `kindApartM` (6 km)
+   would rather have, and holds nothing when a chunk with a higher hash within 6 km has taken that kind all the
+   same. No two landmarks of one kind are closer than 6 km.
 3. Nothing that stands in the water is put in the lane the pilot takes off along from home (`LANDMARK_KEEP_OUT` in
    `chunks.js`: 3.2 km from the home berth on heading 025, 220 m to either side).
 
 Like the cabin rule it reads only the exact `terrainHeight`, is one self-contained factory (the worker gets it as
 source text) and gives every thread and level of detail the same answer; a landmark lies 80 m or more inside its
-chunk, so one chunk owns all of it. Measured over 41 x 41 chunks round home: 104 chunks chosen, 73 with a landmark
-(22 waterfalls, 12 hot springs, 10 glaciers, 10 wrecks, 8 canneries, 6 lighthouses, 5 sea stacks); a chosen chunk
-takes 3 ms on average (35 ms at worst) in Node. From home: the lighthouse '-1,-2' at 2.0 km, the glacier '-4,1' at
-3.1 km, the waterfall '1,-3' at 3.2 km, a second glacier at 3.4 km, the hot spring '-1,3' at 3.7 km, the cannery
-'-5,3' at 5.3 km; the nearest sea stacks are 11 km out, the nearest wreck 14 km.
+chunk, so one chunk owns all of it. Measured over 41 x 41 chunks round home: 95 landmarks, one chunk in 18 (19
+waterfalls, 17 canneries, 16 wrecks, 15 hot springs, 13 sea stacks, 9 lighthouses, 6 glaciers), no two of a kind
+closer than 6.0 km. That is as dense as the one-of-a-kind rule allows: with seven kinds 6 km apart, and some of them
+rare on this terrain, even letting every chunk through step 1 gives about one in nineteen. Finding every landmark
+within 6 km of home from cold takes about 0.2 s in Node (every chunk's answer is cached after that). Every kind
+stands within 5 km of home: the glacier '-2,1' at 1.5 km, the lighthouse '-1,-2' at 2.0 km, sea stacks '0,2' at
+2.6 km (and '-1,-4' at 3.8 km), the waterfall '2,-3' at 3.8 km, the cannery '-2,4' at 4.3 km, the hot spring '-5,2'
+at 4.5 km, the wreck '-5,-3' at 4.8 km (unit-tested).
 
 ```
 landmarks()                    -> landmark records of the chunks loaded right now
 landmarkInChunk(cx, cz)        -> the landmark record of that chunk, or null (found on the main thread, cached; not a
-                               Promise: only one chunk in sixteen is searched at all)
+                               Promise: only one chunk in six is searched at all, most for one kind or two)
 landmarksWithin(x, z, radiusM) -> the landmark records within radiusM of x, z, nearest first; chunks need not be loaded
 ```
 
 The shapes are numbers first (`js/core/landmark-model.js`, pure, unit-tested: surfaces as positions, colours and
 indices fitted to a ground function; built things as structure layouts), drawn by `js/core/landmark-view.js` as a
 job of its own after the chunk has joined the scene (`chunk-arrivals.js`, like a cabin), fitted to the chunk's
-ground as drawn, with a simpler model on chunks coarser than 32 segments. One to three draw calls each. What is
+ground as drawn, with a simpler model on chunks coarser than 32 segments. One to four draw calls each. What is
 built uses the cabins' timber and glass materials; ice, the spring's water and the stacks' grass the same program
 with other numbers; the stacks' rock is the boulders' material. The two programs that are new (the waterfall's
 streaks, which scroll down one shared texture, and the lighthouse's beam and flash) are compiled while the game
@@ -802,11 +809,21 @@ What moves: the lighthouse's two beams turn once in seven seconds and its lamp f
 eye, dark by day and on with the cabin windows (`cabinGlowShown`); mist at a waterfall's foot and down its face
 and steam over a hot spring's pools are particles of the core's `spray` and `smoke` systems, made only within
 3.6 km of the camera (`LANDMARK_FX`). Trees and boulders keep off a landmark (`keepsClearOfLandmark`).
+How they read from the air (`LANDMARK_LOOK`): the **glacier** fills its valley to a level that follows the floor
+smoothed (deep at the snout, thin up high), reaching out until the walls rise through it, so the terrain draws its
+edge; its width changes gradually and never folds over on a bend. Its surface is crowned and bowed down-valley,
+banded (ogives) below and snowy above, with a dark medial-moraine stripe, broken crevasse fields where it steepens
+and along its sides, grit where it lies thin, a band of grey rubble draped along each side (lateral moraine), a
+stepped, pillared blue-white calving front into the water, and bergs, slabs and brash ice floating off it. The
+**sea stacks** are faceted, leaning, uneven columns, dark and wet up to 1 m above the water, paler above, grass on
+top. The **hot spring** is five terraced turquoise pools with white and orange mineral rims, steaming.
 A lighthouse, the sea stacks, icebergs, a wreck's hull and a cannery's walls and piles are **solid**
-(`registerDockSolids`). The physics used to ask about docks only below 14 m; it now asks below 14 m or below the
+(`registerDockSolids`, with what each is, so a crash reads "Struck the lighthouse", "Struck rocks", "Struck ice",
+"Struck the wreck", "Struck the cannery"; a settlement's buildings: "Struck a building"). The physics used to ask about docks only below 14 m; it now asks below 14 m or below the
 top of the tallest solid registered plus 4 m (`dockTallestM`), which changes nothing where only docks stand.
-`node tests/harness/landmark-shots.mjs [--only names] [--views air,water,dusk] [--quality high]` renders every
-landmark and settlement from the air and from the water into `tests/artifacts/landmarks/`.
+`node tests/harness/landmark-shots.mjs [--only names] [--views air,water,dusk,motion] [--quality high]` renders
+every landmark and settlement from the air and from the water (dusk: the lighthouses lit; motion: three frames 2.5 s
+apart, for the steam, mist and spray) into `tests/artifacts/landmarks/`.
 
 **Docks** (`js/core/dock-model.js`, pure, constants in `defaultDockConfig()`; drawn by `js/core/dock-view.js`).
 One look for every dock: a deck of weathered brown planks (1.8 m wide, 20 cm planks 2.5 cm apart, six tones picked by a
@@ -2464,17 +2481,25 @@ sights(x, z, radiusM)   -> the landmarks within radiusM (at most 6 km) as sights
 - **A find** shows a banner (the name and "Waterfall found · 3 landmarks found", 4.5 s), writes a logbook entry
   through the flight log's `record` (type `landmark`, `data: { id, kind, name, x, z }`), emits `landmark:found` (the
   record as `found()` gives it) and is saved.
-- **Saved** under store key `landmarks` as `{ v: 1, found: { "<id>": { at } } }`; names, kinds and places come back
+- **Saved** under store key `landmarks` as `{ v: 1, found: { "<id>": { at, site? } } }` (`site: true`: a settlement); names, kinds and places come back
   from the deterministic world. Reset all data clears it with everything else (4.22).
 - **Names** (`names-model.js`, pure) come from the kind and the chunk: a root by a lattice of the chunk coordinates
-  (60 roots, steps 7 and 31) with a place ending ("-nes", "-vik", ...), a ship's name for a wreck, and the kind's
+  (60 roots, steps 7 and 31) with a place ending ("-nes", "-vik", ...), a ship's name for a wreck (the same roots
+  on steps 4 and 7 of their own, since a ship's name has no ending to tell two apart), and the kind's
   words round it. No two landmarks within 12 km share a name (unit-tested on the real world).
 - **Nav map** (`map-view.js`, a `sim.map.addLayer` layer): a diamond with the kind's sign and the name beside it for
   every landmark found, also far away where no chunk is loaded.
 - **Settings** (both saved, both in the menu): **Landmark range** Near / Normal / Far (350 / 800 / 1,600 m: how
   close counts as found) and **Map landmarks** Found / All / Off (All also marks the loaded ones not found yet,
   dimmer and without a name).
-- Settlements (4.7) are the career's: they are found by taxiing up to their berth, as cabins are (4.18).
+- **Settlements found from the air.** A settlement (4.7: a fishing village, lighthouse station, logging camp,
+  research station or fishing boat, a cabin record whose kind `siteWord` knows) is found the same way, in the same
+  range, when no landmark is waiting to be found: the same banner (its career name and "Fishing village found · on
+  your map"), a logbook entry ("Fishing village found · Heron Harbour", "Seen from the air. Dock there to open it for
+  work"), `settlement:found` (`{ id, kind, name, what, x, z }`), saved in the same list with `site: true` (not
+  counted among the landmarks found) and drawn on the nav map. One the pilot has docked at already is only noted
+  (no banner). Docking there is still what opens it for work (4.18).
+- `sighted()` -> the settlements found from the air (their cabin records), in the order found.
 - Tests: `tests/unit/landmarks-feature.test.js`, `tests/e2e/landmarks.test.js`.
 
 ## 5. Events
@@ -2516,7 +2541,7 @@ Events of the features so far: `wind:changed` (4.12), `aircraft:engine`, `aircra
 `aircraft:loaded`, `aircraft:unloaded`, `aircraft:refuelled` (4.13), `landing:graded`,
 `flightlog:entry` (4.14), `mission:planned` (4.15), `debrief:ready` (4.17), `cabin:discovered` (4.18),
 `job:accepted`, `job:done`, `job:lost`, `career:money`, `career:bought` (4.18), `time:changed`,
-`weather:changed` (4.19), `school:planned`, `school:cue`, `school:advice` (4.20), `landmark:found` (4.24).
+`weather:changed` (4.19), `school:planned`, `school:cue`, `school:advice` (4.20), `landmark:found`, `settlement:found` (4.24).
 
 Features emit their own namespaced events (`landing:graded`, `cabin:discovered`,
 `wind:changed`, ...; PLAN 4.2).

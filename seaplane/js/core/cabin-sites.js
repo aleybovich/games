@@ -97,12 +97,14 @@ function createCabinSiteSearch(heightAt) {
     lotSpacingM: 13, // between lots, along the shore and inland
     lotColumns: 4, // to either side of the cabin
     lotRows: 3, // the cabin's own row and two behind it
-    lotHalfM: 4, // half the side of the square of ground a lot needs
+    lotHalfM: 5, // half the side of the square of ground a lot needs
     maxLotReliefM: 5, // a building stands on a footing that takes up the slope
     maxLotGroundM: 24, // highest ground under a lot, above the sea
-    lotClearRadiusM: 8, // trees and boulders keep this far from a lot's centre
+    lotClearRadiusM: 10, // trees and boulders keep this far from a lot's centre
+    villageShoreReachM: 40, // a village's beach is clear this far along the shore each way (its boathouses stand there)
+    villageShoreTopM: 5, // up to this height above the sea
     villageLotsMin: 4, // fewer lots than this: no village
-    villageLotsMax: 9,
+    villageLotsMax: 12,
     loggingLotsMin: 1,
     loggingLotsMax: 4,
     lighthouseLotsMin: 1,
@@ -663,6 +665,10 @@ function createCabinSiteSearch(heightAt) {
     if (distanceToSegment(x, z, backX, backZ, site.berthX, site.berthZ) < RULE.clearingHalfWidthM + radiusM) return false;
     if (Math.hypot(x - site.x, z - site.z) < RULE.cabinClearRadiusM + radiusM) return false;
     if (Math.hypot(x - site.berthX, z - site.berthZ) < RULE.berthClearRadiusM + radiusM) return false;
+    if (site.kind === 'village' && Math.abs((x - site.x) * dirZ - (z - site.z) * dirX) < RULE.villageShoreReachM + radiusM) {
+      const ground = heightAt(x, z);
+      if (ground > -1 && ground < RULE.villageShoreTopM) return false;
+    }
     return true;
   }
 

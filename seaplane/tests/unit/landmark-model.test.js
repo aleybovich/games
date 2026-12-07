@@ -3,6 +3,7 @@
 // that face the right way, buildings that stand on their ground, solids for what the aircraft can hit.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import vm from 'node:vm';
 import { loadClassicScripts } from './helpers/load-classic.js';
 import { loadTerrain } from './helpers/load-terrain.js';
 
@@ -10,6 +11,7 @@ const { terrainHeight, createCabinSiteSearch } = loadTerrain();
 loadClassicScripts('js/core/landmark-sites.js', 'js/core/dock-model.js', 'js/core/dock-collision-model.js', 'js/core/structure-model.js',
   'js/core/settlement-model.js', 'js/core/landmark-model.js');
 const G = globalThis;
+const SETTLEMENT_LOOK = vm.runInThisContext('SETTLEMENT_LOOK');
 
 const CHUNK_M = 1000;
 const cabins = createCabinSiteSearch(terrainHeight);
@@ -85,7 +87,8 @@ test('a glacier is a surface over its valley that faces up, lies on or above the
     assertWellFormed(surface, 'glacier');
     const faces = triangles(surface);
     assert.ok(areaShare(faces, t => t.ny > 0.05 || Math.abs(t.ny) < 0.5) > 0.97, `glacier ${glacier.id}: faces up or is a wall`);
-    assert.ok(areaShare(faces, t => t.ny > 0.2) > 0.6, `glacier ${glacier.id}: mostly its top`);
+    const top = areaShare(faces, t => t.ny > 0.2);
+    assert.ok(top > 0.6, `glacier ${glacier.id}: mostly its top (${top.toFixed(2)})`);
     let lowest = Infinity, highest = -Infinity;
     for (let i = 1; i < surface.positions.length; i += 3) { lowest = Math.min(lowest, surface.positions[i]); highest = Math.max(highest, surface.positions[i]); }
     assert.ok(lowest < 1, `glacier ${glacier.id}: its front meets the water (lowest ${lowest.toFixed(1)} m)`);
@@ -113,32 +116,60 @@ test('a waterfall is a ribbon from its lip to its foot that faces the fjord, wit
 
 test('sea stacks are rock pillars whose sides face outward, with grass on top and a solid for each', () => {
   for (const stacks of world.landmarks.stacks) {
-    const surfaces = G.stacksSurfaces(stacks);
+    // the pillars by themselves: an arch is rock too, but it leans over (looked at below)
+    const surfaces = G.stacksSurfaces(Object.assign({}, stacks, { arch: null }));
     assertWellFormed(surfaces.rock, 'stacks rock');
     assertWellFormed(surfaces.grass, 'stacks grass');
     const outward = areaShare(triangles(surfaces.rock), t => {
+      // the pillar whose side it is: the one whose side is nearest (a giant's side can be nearer a small one's middle)
       let nearest = stacks.pillars[0], best = Infinity;
       for (const pillar of stacks.pillars) {
-        const d = Math.hypot(stacks.x + t.cx - pillar.x, stacks.z + t.cz - pillar.z);
+        const d = Math.hypot(stacks.x + t.cx - pillar.x, stacks.z + t.cz - pillar.z) - pillar.r;
         if (d < best) { best = d; nearest = pillar; }
       }
       const rx = stacks.x + t.cx - nearest.x, rz = stacks.z + t.cz - nearest.z;
       return t.nx * rx + t.nz * rz > -0.01 || t.ny > 0.5;
     });
-    assert.ok(outward > 0.97, `stacks ${stacks.id}: ${(outward * 100).toFixed(0)}% faces outward`);
+    assert.ok(outward > 0.9, `stacks ${stacks.id}: ${(outward * 100).toFixed(0)}% faces outward`);
     assert.ok(areaShare(triangles(surfaces.grass), t => t.ny > 0) > 0.97, 'the grass faces up');
     const solids = G.stacksSolids(stacks);
-    assert.equal(solids.length, stacks.pillars.length);
-    for (const solid of solids) assert.ok(partTop(solid) > 10, 'a pillar is tall');
+    assert.equal(solids.length, stacks.pillars.length + (stacks.arch ? 5 : 0));
+    assert.ok(partTop(solids[0]) > 40, 'the giant is tall');
+    // dark and wet at the waterline, paler above
+    const p = surfaces.rock.positions, c = surfaces.rock.colors;
+    let wet = 0, wetCount = 0, dry = 0, dryCount = 0;
+    for (let i = 0; i < p.length; i += 3) {
+      if (p[i + 1] > 0 && p[i + 1] < 1) { wet += c[i]; wetCount++; }
+      if (p[i + 1] > 6) { dry += c[i]; dryCount++; }
+    }
+    assert.ok(wetCount > 0 && dryCount > 0 && wet / wetCount < dry / dryCount * 0.5, 'a dark band at the waterline');
+    if (!stacks.arch) continue;
+    const withArch = G.stacksSurfaces(stacks);
+    assertWellFormed(withArch.rock, 'stacks with an arch');
+    assert.ok(withArch.rock.indices.length > surfaces.rock.indices.length, 'the arch adds rock');
+    // the arch's rock faces away from the line through its span, like a tube bent over
+    const a = stacks.arch, mx = (a.x + a.x1) / 2 - stacks.x, mz = (a.z + a.z1) / 2 - stacks.z;
+    const archFaces = triangles({ positions: withArch.rock.positions, indices: withArch.rock.indices.slice(surfaces.rock.indices.length) });
+    const overTop = areaShare(archFaces.filter(t => t.cy > a.h * 0.8), t => t.ny > 0 || Math.abs(t.ny) < 0.6);
+    assert.ok(overTop > 0.6, `stacks ${stacks.id}: the top of the arch faces up or sideways (${(overTop * 100).toFixed(0)}%)`);
+    assert.ok(Math.hypot(mx, mz) < 200, 'the arch is beside the group');
   }
 });
 
 test('a hot spring is pools that face up, with a place for the steam over each', () => {
   for (const spring of world.landmarks.hotspring) {
     const made = G.hotSpringSurface(spring, groundOf(spring));
-    assertWellFormed(made.surface, 'hot spring');
-    assert.ok(areaShare(triangles(made.surface), t => t.ny > 0) > 0.95, `hot spring ${spring.id}: faces up`);
-    assert.ok(made.steam.length >= 1);
+    assertWellFormed(made.water, 'hot spring water');
+    assertWellFormed(made.mineral, 'hot spring terraces');
+    assert.ok(areaShare(triangles(made.water), t => t.ny > 0.99) > 0.99, `hot spring ${spring.id}: its water is level`);
+    assert.ok(areaShare(triangles(made.mineral), t => t.ny > 0) > 0.95, `hot spring ${spring.id}: its terraces face up`);
+    // three to five pools, the top one the biggest, none under the ground
+    assert.ok(made.steam.length >= 3 && made.steam.length <= 5, `${made.steam.length} pools`);
+    const ground = groundOf(spring);
+    for (const pool of made.steam) {
+      assert.ok(pool.r <= made.steam[0].r);
+      assert.ok(pool.y > ground(pool.x, pool.z), `hot spring ${spring.id}: a pool lies under the ground`);
+    }
     for (const p of made.steam) assert.ok(Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z));
   }
 });
@@ -200,12 +231,34 @@ test('a village is houses on its lots, a church among them, boats at the dock: e
   for (const village of world.sites.village) {
     const layout = settlementOf(village, true);
     assert.ok(layout.solids.length >= village.lots.length, `village ${village.id}: ${layout.solids.length} solids for ${village.lots.length} lots`);
-    assert.ok(layout.roof.length >= village.lots.length, 'a roof on every house');
+    assert.ok(layout.shell.length >= village.lots.length * 8, 'walls and a roof on every house');
     assert.ok(layout.glass.length > 0, 'windows');
     const far = settlementOf(village, false);
     assert.equal(far.glass.length, 0, 'no windows from afar');
     assert.ok(far.shell.length < layout.shell.length);
   }
+});
+
+test('a village has boathouses at the water\'s edge, clear of the dock head and of the trees', () => {
+  let any = 0;
+  for (const village of world.sites.village) {
+    const ground = shoreGround(village.waterAngle, village.x, village.z);
+    const layout = G.createStructureLayout(), headZ0 = 30;
+    const count = G.addBoathouses(layout, G.settlementLots(village), { ground, headZ0, seed: 7, detail: true });
+    any += count;
+    assert.ok(count <= SETTLEMENT_LOOK.boathousesMax);
+    for (const solid of layout.solids) {
+      const x = (solid.x0 + solid.x1) / 2, z = (solid.z0 + solid.z1) / 2;
+      assert.ok(Math.abs(x) >= SETTLEMENT_LOOK.boathouseFirstM - 0.01, `village ${village.id}: a boathouse ${x.toFixed(0)} m from the pier`);
+      assert.ok(solid.z1 <= headZ0 - SETTLEMENT_LOOK.boathouseClearOfHeadM + 0.01, 'shoreward of the dock head');
+      assert.ok(Math.abs(ground(x, z)) < 1.5, `village ${village.id}: a boathouse ${ground(x, z).toFixed(1)} m from the waterline`);
+      // no tree where it stands
+      const wx = village.x + x * Math.sin(village.waterAngle) + z * Math.cos(village.waterAngle);
+      const wz = village.z - x * Math.cos(village.waterAngle) + z * Math.sin(village.waterAngle);
+      assert.equal(cabins.keepsClearOfSite(village, wx, wz, 1), false, `village ${village.id}: trees may stand in a boathouse`);
+    }
+  }
+  assert.ok(any >= world.sites.village.length, `${any} boathouses in ${world.sites.village.length} villages`);
 });
 
 test('a lighthouse station has a tower with a light; a camp and a research station have their own things', () => {

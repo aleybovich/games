@@ -330,8 +330,10 @@ function siteSettlement(site,frame,detail){
 }
 // Makes a settlement solid, each building, boat and tower by itself (so only those near the aircraft are looked at),
 // and lights its beacons (js/core/landmark-view.js).
-function finishSettlement(group,settlement){
-  for(const solid of settlement.solids)registerDockSolids(group,{timber:[solid]});
+// What a pilot has struck who flies into something of a site (the crash reason), by the site's kind.
+const SETTLEMENT_STRUCK={village:'a building',lighthouse:'the lighthouse',logging:'the logging camp',research:'the research station',boat:'the fishing boat'};
+function finishSettlement(group,settlement,site){
+  for(const solid of settlement.solids)registerDockSolids(group,{timber:[solid]},SETTLEMENT_STRUCK[site.kind]||'a building');
   for(const beacon of settlement.beacons)addBeaconLight(group,beacon);
 }
 // A site of kind 'boat': no cabin and no dock, the trawler at anchor (its middle at the record's x, z). The same
@@ -344,7 +346,7 @@ function buildAnchoredBoat(site,groundAt,detail){
   group.userData.far=!detail;
   const geometries=[addCabinMesh(group,dockGeometry(settlement.shell),cabinMats.timber,detail)];
   if(settlement.glass.length)geometries.push(addCabinMesh(group,dockGeometry(settlement.glass),cabinMats.glass,detail));
-  if(detail)finishSettlement(group,settlement);
+  if(detail)finishSettlement(group,settlement,site);
   return {group,geometries};
 }
 
@@ -379,7 +381,7 @@ function buildCabin(site,groundAt){
   ];
   dockHalo(group,dock.lamp);
   registerDockSolids(group,dock); // the dock is solid (js/core/dock-collision.js); the cabin's group is the dock's space
-  finishSettlement(group,settlement);
+  finishSettlement(group,settlement,site);
   return {group,geometries};
 }
 

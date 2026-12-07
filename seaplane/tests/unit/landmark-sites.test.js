@@ -38,21 +38,42 @@ function insideChunk(x, z, cx, cz, marginM) {
   return localX >= marginM && localX <= CHUNK_M - marginM && localZ >= marginM && localZ <= CHUNK_M - marginM;
 }
 
-test('landmarks are rare and never close together: a chunk with one has none within two steps, and no cabin', () => {
+test('a chunk that may hold a landmark has no such chunk beside it, and holds no cabin', () => {
   for (let cz = -12; cz <= 12; cz++) {
     for (let cx = -12; cx <= 12; cx++) {
       if (!search.chunkMayHaveLandmark(cx, cz)) continue;
       assert.equal(cabins.chunkMayHaveCabin(cx, cz), false, `(${cx},${cz}) may hold a cabin too`);
-      for (let dz = -2; dz <= 2; dz++) {
-        for (let dx = -2; dx <= 2; dx++) {
-          if ((!dx && !dz) || Math.abs(dx) + Math.abs(dz) > 2) continue;
-          assert.equal(search.chunkMayHaveLandmark(cx + dx, cz + dz), false, `(${cx},${cz}) and (${cx + dx},${cz + dz})`);
-        }
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        assert.equal(search.chunkMayHaveLandmark(cx + dx, cz + dz), false, `(${cx},${cz}) and (${cx + dx},${cz + dz})`);
       }
     }
   }
   const share = world.gated / world.chunks;
-  assert.ok(share > 0.03 && share < 0.09, `share of chunks that may hold a landmark: ${share.toFixed(3)}`);
+  assert.ok(share > 0.1 && share < 0.2, `share of chunks that may hold a landmark: ${share.toFixed(3)}`);
+});
+
+test('landmarks are rare: one chunk in fourteen to twenty-two holds one', () => {
+  const chunksPerLandmark = world.chunks / world.found.length;
+  assert.ok(chunksPerLandmark > 14 && chunksPerLandmark < 22, `one landmark in ${chunksPerLandmark.toFixed(1)} chunks`);
+});
+
+test('a landmark is one of a kind: no two of the same kind stand within 6 km of each other', () => {
+  assert.equal(search.rule.kindApartM, 6000);
+  for (const a of world.found) {
+    for (const b of world.found) {
+      if (a === b || a.kind !== b.kind) continue;
+      const apart = Math.hypot(a.x - b.x, a.z - b.z);
+      assert.ok(apart >= search.rule.kindApartM, `${a.kind} ${a.id} and ${b.id} are ${apart.toFixed(0)} m apart`);
+    }
+  }
+  // what a chunk would hold alone is still there to ask for (the rule drops it, it does not move it)
+  const dropped = [];
+  for (let cz = -SURVEY_RADIUS; cz <= SURVEY_RADIUS; cz++) {
+    for (let cx = -SURVEY_RADIUS; cx <= SURVEY_RADIUS; cx++) {
+      if (search.candidateLandmark(cx, cz, CHUNK_M) && !search.findLandmark(cx, cz, CHUNK_M)) dropped.push(cx + ',' + cz);
+    }
+  }
+  assert.ok(dropped.length > 0, 'the rule had something to drop');
 });
 
 test('a chunk that is not chosen has no landmark, whatever its terrain', () => {
@@ -70,10 +91,10 @@ test('the world holds every kind of landmark, none of them swamping the rest', (
   }
 });
 
-test('new players meet landmarks early: at least four, of three kinds, within 6 km of home', () => {
-  const near = world.found.filter(landmark => Math.hypot(landmark.x + 526, landmark.z - 82) <= 6000);
-  assert.ok(near.length >= 4, `landmarks within 6 km: ${near.length}`);
-  assert.ok(new Set(near.map(landmark => landmark.kind)).size >= 3, `kinds: ${near.map(landmark => landmark.kind).join(', ')}`);
+test('new players meet landmarks early: every kind within 5 km of home, three of them within 3 km', () => {
+  const kindsWithin = radiusM => new Set(world.found.filter(landmark => Math.hypot(landmark.x + 526, landmark.z - 82) <= radiusM).map(landmark => landmark.kind));
+  assert.equal(kindsWithin(5000).size, search.kinds.length, `kinds within 5 km: ${[...kindsWithin(5000)].join(', ')}`);
+  assert.ok(kindsWithin(3000).size >= 3, `kinds within 3 km: ${[...kindsWithin(3000)].join(', ')}`);
 });
 
 test('the answer depends only on the chunk: asked again, in another order, by a fresh search', () => {
@@ -115,6 +136,16 @@ test('sea stacks are pillars standing in water, clear of the home take-off lane'
   const rule = search.rule;
   for (const stacks of ofKind('stacks')) {
     assert.ok(stacks.pillars.length >= 2, `stacks ${stacks.id}: ${stacks.pillars.length} pillars`);
+    // one giant and smaller ones of different heights: never a row of equals
+    const heights = stacks.pillars.map(pillar => pillar.h);
+    assert.equal(heights[0], rule.stacksMaxHeightM);
+    assert.ok(Math.max(...heights.slice(1)) < heights[0] * 0.75, `stacks ${stacks.id}: heights ${heights.join(', ')}`);
+    if (stacks.arch) {
+      for (const [x, z] of [[stacks.arch.x, stacks.arch.z], [stacks.arch.x1, stacks.arch.z1]]) {
+        assert.ok(terrainHeight(x, z) < 0, `stacks ${stacks.id}: a leg of the arch stands on land`);
+        assert.ok(insideChunk(x, z, stacks.cx, stacks.cz, stacks.arch.r), 'arch inside the chunk');
+      }
+    }
     for (const pillar of stacks.pillars) {
       assert.ok(terrainHeight(pillar.x, pillar.z) < 0, `stacks ${stacks.id}: a pillar stands on land`);
       assert.ok(pillar.r >= rule.stacksMinRadiusM && pillar.r <= rule.stacksMaxRadiusM, `radius ${pillar.r}`);
@@ -126,6 +157,10 @@ test('sea stacks are pillars standing in water, clear of the home take-off lane'
       assert.ok(off > lane.r, 'pillar in the take-off lane');
     }
   }
+});
+
+test('some sea stacks have an arch beside them', () => {
+  assert.ok(ofKind('stacks').some(stacks => stacks.arch), 'an arch somewhere');
 });
 
 test('a waterfall drops from a lip well above the fjord to its foot at the water', () => {
@@ -157,6 +192,9 @@ test('a wreck lies on a beach, a cannery stands over the shore, a hot spring on 
   for (const wreck of ofKind('wreck')) {
     assert.ok(Math.abs(terrainHeight(wreck.x, wreck.z)) < 3, `wreck ${wreck.id} at ${terrainHeight(wreck.x, wreck.z).toFixed(1)} m`);
     assert.ok(Math.abs(wreck.heelDeg) <= 40);
+    // on a shore, not a shoal out in the water: land goes back from the beach behind it
+    const inX = -Math.cos(wreck.waterAngle), inZ = -Math.sin(wreck.waterAngle);
+    assert.ok(terrainHeight(wreck.x + inX * 110, wreck.z + inZ * 110) > 0, `wreck ${wreck.id}: dry land behind its beach`);
   }
   for (const cannery of ofKind('cannery')) {
     assert.ok(Math.abs(terrainHeight(cannery.shoreX, cannery.shoreZ)) < 0.5, `cannery ${cannery.id}: its shore point is on the waterline`);
@@ -164,7 +202,7 @@ test('a wreck lies on a beach, a cannery stands over the shore, a hot spring on 
   }
   for (const spring of ofKind('hotspring')) {
     assert.ok(terrainHeight(spring.x, spring.z) > 2, `hot spring ${spring.id} on land`);
-    assert.ok(spring.radiusM > 3);
+    assert.ok(spring.radiusM > 10 && spring.reachM > spring.radiusM * 3, 'pools down the hill');
   }
 });
 

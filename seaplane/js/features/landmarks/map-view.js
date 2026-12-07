@@ -1,6 +1,7 @@
 // Landmarks on the nav map (sim.map.addLayer): a diamond with the kind's sign in it and the name beside it for
 // every landmark found (also far away, where no chunk is loaded); with "Map landmarks: All" the loaded ones not
-// found yet too, dimmer and without a name.
+// found yet too, dimmer and without a name. Settlements sighted from the air are drawn the same way until the
+// pilot has docked there (from then on the career feature's layer draws them).
 import { MAP_MARK } from './config.js';
 
 /** The signs, drawn in a box of -1..1 (y down) scaled to the diamond: strokes only. */
@@ -35,6 +36,26 @@ const SIGNS = {
     g.moveTo(-0.5, -0.05); g.lineTo(0, -0.5); g.lineTo(0.5, -0.05); g.lineTo(-0.5, -0.05);
     for (const x of [-0.35, 0, 0.35]) { g.moveTo(x, -0.05); g.lineTo(x, 0.55); }
   },
+  // a house
+  village(g) {
+    g.moveTo(-0.5, 0.5); g.lineTo(-0.5, -0.05); g.lineTo(0, -0.5); g.lineTo(0.5, -0.05); g.lineTo(0.5, 0.5); g.lineTo(-0.5, 0.5);
+  },
+  // logs: three circles' worth of strokes
+  logging(g) {
+    g.moveTo(-0.55, 0.45); g.lineTo(0.55, 0.45);
+    g.moveTo(-0.4, 0.1); g.lineTo(0.4, 0.1);
+    g.moveTo(-0.2, -0.25); g.lineTo(0.2, -0.25);
+  },
+  // a mast with a dish
+  research(g) {
+    g.moveTo(0, 0.55); g.lineTo(0, -0.55);
+    g.moveTo(-0.4, -0.5); g.quadraticCurveTo(0, 0.15, 0.4, -0.5);
+  },
+  // a hull with a mast
+  boat(g) {
+    g.moveTo(-0.55, 0); g.lineTo(-0.35, 0.4); g.lineTo(0.35, 0.4); g.lineTo(0.55, 0);
+    g.moveTo(0, 0); g.lineTo(0, -0.55);
+  },
   // a pool and steam
   hotspring(g) {
     g.moveTo(-0.5, 0.45); g.lineTo(0.5, 0.45);
@@ -43,8 +64,9 @@ const SIGNS = {
 };
 
 /**
- * sources: { found: Map(id -> record) of the landmarks found, loaded(): the records of the loaded chunks,
- * nameOf(record), mode(): 'found' | 'all' | 'off' }.
+ * sources: { found: Map(id -> record) of the landmarks found, sighted: Map(id -> cabin record) of the settlements
+ * sighted, hidden(record): true for a sighted settlement another layer draws, loaded(): the landmark records of the
+ * loaded chunks, nameOf(record), mode(): 'found' | 'all' | 'off' }.
  */
 export function createLandmarkLayer(sources) {
   const at = [0, 0];
@@ -121,6 +143,11 @@ export function createLandmarkLayer(sources) {
     }
     for (const record of sources.found.values()) {
       if (!onMap(view, record)) continue;
+      drawMark(g, view, record, true);
+      drawName(g, view, sources.nameOf(record));
+    }
+    for (const record of sources.sighted.values()) {
+      if (sources.hidden(record) || !onMap(view, record)) continue;
       drawMark(g, view, record, true);
       drawName(g, view, sources.nameOf(record));
     }

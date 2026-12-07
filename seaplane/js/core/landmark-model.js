@@ -14,22 +14,42 @@
 
 const LANDMARK_LOOK={
   /* glacier */
-  iceRowM:8,              // between cross-sections along the tongue
-  iceAcross:10,           // segments across it
-  iceThicknessM:9,        // in the middle of the tongue
-  iceSnoutM:15,           // at its front, over the water
-  iceWiden:1.3,           // the ice spills this much wider than the valley floor the record measured
-  iceTopM:4,              // where it begins, high up
-  iceEdgeSinkM:3,         // its edges lie this far under the ground, so no gap shows
-  iceTaperM:70,           // the upper end narrows over this length
-  iceCrevasseEveryM:44,   // one band of crevasses, and one of clean ice, in this length
-  iceCrevasseDepthM:3,
+  iceRowM:6,              // between cross-sections along the tongue
+  iceAcross:44,           // segments across it
+  iceFillM:15,            // the ice over the valley floor on the lower tongue
+  iceFillTopM:4,          // and at its upper end, where it thins out
+  iceFrontM:24,           // the calving front stands this high over the water
+  iceSnoutRunM:70,        // over this length up from the front the ice comes down to its fill
+  iceLevelSmoothM:48,     // the ice's surface is the valley floor smoothed over this length
+  iceCrownM:2.2,          // the middle of the tongue stands this much higher than its sides
+  iceBowM:16,             // how far down the valley the middle of a band runs ahead of its sides
+  iceReachMaxM:240,       // the ice spreads at most this far to either side, looking for the valley walls
+  iceOpenReachM:70,       // and this far where no wall rises above it (it stops in a wall of dirty ice)
+  iceIntoWallM:14,iceOverhangM:6,iceWidenRate:1.2,        // past where a wall rises through it, so the line where the two meet is the terrain's
+  iceEdgeTuckM:3,         // an open edge goes this far under the ground
+  iceCrevasseDepthM:2.6,
+  iceCrevasseSlope:0.14,  // crevasses open where the ice steepens beyond this (rise per metre)...
+  iceCrevasseMarginM:30,  // ...and along its sides, this far in from where it meets the rock
+  iceOgiveM:34,           // from one band of the lower tongue to the next
+  iceMedialAt:0.28,       // a stripe of rubble down the tongue, this far from its middle (of its half width)
+  iceMedialM:6,           // half its width
+  iceDirtyM:5,            // ice thinner than this over the ground carries rubble (its edges, where it meets rock)
+  iceFrontJagM:13,        // how ragged the calving front is, in plan
+  iceLipM:4.5,            // how high blocks stand up along its top
+  iceRubbleM:30,          // the band of rubble on the ground along each side of the ice (the lateral moraine)
+  iceBrash:26,            // small pieces of ice off the front
   // colours are linear, as the renderer lights them
-  iceColor:[0.6,0.72,0.82],
-  iceBlue:[0.16,0.4,0.66],
-  iceDeep:[0.08,0.27,0.52],
-  iceDirt:[0.1,0.095,0.085],
-  iceMoraineAt:0.45,      // a stripe of rubble down the tongue, this far from its middle (of its half width)
+  iceSnow:[0.6,0.64,0.69],
+  iceColor:[0.43,0.51,0.6],
+  iceBand:[0.3,0.36,0.43],
+  iceBlue:[0.12,0.3,0.52],
+  iceDeep:[0.025,0.09,0.22],
+  iceDirt:[0.04,0.037,0.033],
+  iceDirtPale:[0.1,0.093,0.083],
+  iceCrack:[0.04,0.08,0.15],
+  rubbleDark:[0.045,0.042,0.038],
+  rubble:[0.09,0.085,0.075],
+  rubblePale:[0.15,0.14,0.12],
   /* waterfall */
   fallRowM:4,
   fallAboveLipM:38,       // the stream above the lip
@@ -37,17 +57,44 @@ const LANDMARK_LOOK={
   fallBaseSpread:2.2,     // how much wider it is at the foot than at the lip
   fallUvM:22,             // one turn of the streak texture in metres
   /* sea stacks */
-  stackRings:8,
-  stackSides:11,
-  stackGrass:[0.2,0.33,0.12],
+  stackSides:9,           // flat faces round a column
+  stackRingM:5.5,         // between rings up a pillar
+  stackArchRings:8,       // over an arch's span
+  stackBedM:4,          // the thickness of one bed of rock
+  stackWetM:1.1,          // the rock is dark and wet up to here
+  stackWeedM:2.8,         // and weed-grown up to here
+  stackGrassFromM:14,     // pillars this tall keep turf on top
+  stackWet:[0.26,0.26,0.26],
+  stackWeed:[0.4,0.48,0.24],
+  stackRockDark:[0.6,0.55,0.48],
+  stackRockPale:[1.12,1.05,0.94],
+  stackGrass:[0.22,0.42,0.08],
+  stackGrassPale:[0.36,0.56,0.12],
+  stackGrassDark:[0.12,0.24,0.06],
   /* hot spring */
-  springSides:20,
-  springWater:[0.16,0.62,0.66],
-  springDeep:[0.05,0.36,0.5],
-  springRim:[0.66,0.63,0.54],
-  springStain:[0.78,0.52,0.24],
-  springSkirtM:8,         // from the rim out to where the terrace meets the ground
+  springSides:18,
+  // the pools: how far down the hill, how far across it (both in radii of the top pool) and how big (of its radius)
+  springPlan:[[0,0,1],[1.6,-0.8,0.74],[1.5,1,0.64],[2.95,0.2,0.62],[3.9,-0.85,0.48]],
+  springTopAboveM:1.5,    // the top pool's water above the highest ground under it
+  springRimAboveM:0.5,    // the others'
+  springSkirtM:6,         // from a rim out to where its terrace meets the ground
+  springApronAt:1.7,      // the middle of the fan of minerals, in radii down the hill
+  springApronLongM:3.5,   // its half length down the hill, and its half width, in radii
+  springApronWideM:2.9,
+  springApronSides:22,
+  springApronLiftM:0.45,  // above the ground
+  springWater:[0.05,0.6,0.7],
+  springShallow:[0.3,0.82,0.8],
+  springDeep:[0.02,0.3,0.55],
+  springRim:[0.86,0.85,0.8],
+  springCream:[0.8,0.68,0.46],
+  springStain:[0.72,0.36,0.1],
+  springEdge:[0.34,0.26,0.14],
+  /* the beach under a wreck */
+  beachPale:[0.62,0.58,0.48],
+  beachSand:[0.46,0.41,0.31],
   /* wreck */
+  wreckModelLengthM:46,   // the hull is drawn at this length and scaled to the record's
   wreckDeckM:3.1,wreckBulwarkM:0.9,wreckDraughtM:2.2,
   /* cannery */
   canneryWallM:4.4,canneryRiseM:2.8,
@@ -118,78 +165,231 @@ function resampleLine(points,stepM){
   }
   return line;
 }
-// How thick the ice is at s along a tongue of the given length: thickest at the snout, thin where it begins.
-function glacierThickness(s,length){
+// A moving average of values over `half` neighbours each way.
+function smoothValues(values,half){
+  return values.map((_,i)=>{
+    let sum=0,count=0;
+    for(let j=Math.max(0,i-half);j<=Math.min(values.length-1,i+half);j++){sum+=values[j];count++;}
+    return sum/count;
+  });
+}
+// How much ice lies over the valley floor at s along a tongue of the given length: a cliff's height at the snout,
+// a thick body below, thinning out toward the top.
+function glacierFill(s,length){
   const L=LANDMARK_LOOK,t=Math.min(1,s/Math.max(1,length));
-  const body=L.iceSnoutM+(L.iceThicknessM-L.iceSnoutM)*Math.min(1,s/120);
-  return body+(L.iceTopM-body)*Math.pow(t,2.2);
+  return L.iceFillTopM+(L.iceFillM-L.iceFillTopM)*Math.pow(1-t,0.8)+(L.iceFrontM-L.iceFillM)*Math.max(0,1-s/L.iceSnoutRunM);
+}
+// How far out from the middle of a cross-section (across, metres) the ice reaches on one side: past where the
+// ground first stands above its level by up to iceIntoWallM, as long as the ground stays above it (a thin ridge is
+// not crossed); null when no wall rises within reach.
+function glacierWall(c,level,side,ground){
+  const L=LANDMARK_LOOK,above=d=>ground(c.x+c.ax*side*d,c.z+c.az*side*d)>level+0.5;
+  for(let d=8;d<=L.iceReachMaxM;d+=8){
+    if(!above(d))continue;
+    let reach=d;
+    for(let e=d+4;e<=d+L.iceIntoWallM&&above(e);e+=4)reach=e;
+    return reach;
+  }
+  return null;
 }
 /**
- * The glacier's surface: ice bulging over the valley floor along the record's path, its edges sunk into the ground,
- * crevasses across it, dirt along its sides, a blue cliff where it meets the water. ground(x, z): the drawn ground
- * in the landmark's space.
+ * The shape of the ice: its cross-sections from the snout up, [{ x, z (middle), ax, az (across, unit), tx, tz (up
+ * the tongue, unit), s, level (of the ice's surface), slope, left, right (how far it reaches each way), walled:
+ * [left, right] }]. The ice fills the valley to a level that follows its floor smoothed, never dipping on the way
+ * up, so a hump of rock may stand through it; it reaches out to where the valley walls rise through it.
+ */
+function glacierShape(landmark,ground){
+  const L=LANDMARK_LOOK,line=glacierCentreLine(landmark,L.iceRowM),n=line.length,length=line[n-1].s;
+  const half=Math.max(1,Math.round(L.iceLevelSmoothM/L.iceRowM/2));
+  const floor=smoothValues(line.map(p=>Math.max(ground(p.x,p.z),0)),half);
+  const levels=floor.map((y,i)=>y+glacierFill(line[i].s,length));
+  for(let i=1;i<n;i++)levels[i]=Math.max(levels[i],levels[i-1]);
+  const sections=line.map((p,i)=>{
+    const q=line[Math.min(n-1,i+1)],o=line[Math.max(0,i-1)],tl=Math.hypot(q.x-o.x,q.z-o.z)||1;
+    const tx=(q.x-o.x)/tl,tz=(q.z-o.z)/tl;
+    return {x:p.x,z:p.z,s:p.s,ax:-tz,az:tx,tx,tz,level:levels[i],slope:(levels[Math.min(n-1,i+1)]-levels[Math.max(0,i-1)])/Math.max(1,q.s-o.s)};
+  });
+  // how far it reaches each way, smoothed along the tongue so its outline under the ground does not jitter
+  for(const [key,side] of [['left',-1],['right',1]]){
+    const walls=sections.map(c=>glacierWall(c,c.level,side,ground));
+    const reach=smoothValues(walls.map(d=>d==null?L.iceOpenReachM:d),1);
+    sections.forEach((c,i)=>{c[key]=reach[i];(c.walled||(c.walled=[false,false]))[side>0?1:0]=walls[i]!=null;});
+    // never out over ground that falls away far below the ice (a spur's far side): it would hang there
+    for(const c of sections){
+      const deepest=c.level-glacierFill(c.s,length)-L.iceOverhangM;
+      while(c[key]>8&&ground(c.x+c.ax*side*c[key],c.z+c.az*side*c[key])<deepest)c[key]-=4;
+    }
+    // it widens and narrows gradually (a side valley does not draw it out in a fan), and on the inside of a bend
+    // never so far that one cross-section's end would cross the next one's
+    for(let pass=0;pass<2;pass++)for(let i=0;i<sections.length;i++){
+      const c=sections[i];
+      for(const j of [i-1,i+1]){
+        const o=sections[j];
+        if(!o)continue;
+        c[key]=Math.min(c[key],o[key]+L.iceRowM*L.iceWidenRate);
+        const behind=()=>(j-i)*((c.x+c.ax*side*c[key]-o.x)*o.tx+(c.z+c.az*side*c[key]-o.z)*o.tz);
+        while(c[key]>8&&behind()>-L.iceRowM*0.5)c[key]-=2;
+      }
+    }
+  }
+  // the upper end narrows to nothing over its last stretch
+  for(const c of sections){
+    const taper=Math.min(1,Math.sqrt(Math.max(0,(length-c.s)/60)));
+    c.left*=taper;c.right*=taper;
+  }
+  return sections;
+}
+// Whether row i of the ice is cracked across at segment k (0..1 of how deep): crevasse fields where the ice steepens
+// and along its sides, broken lines of open cracks.
+function glacierCrevasse(seed,c,i,k,toRock){
+  const L=LANDMARK_LOOK;
+  const steep=Math.min(1,Math.max(0,(c.slope-L.iceCrevasseSlope)/0.12));
+  const margin=Math.max(0,1-toRock/L.iceCrevasseMarginM);
+  const chance=0.04+0.3*Math.max(steep,margin*0.8);
+  if(landmarkRandom(seed,i*7+3)>=chance)return 0;
+  // a crack runs some way across and stops; one in a few is wide open
+  const run=Math.floor(landmarkRandom(seed,i*13+5)*30);
+  const open=Math.abs(k-run)<3+landmarkRandom(seed,i*17+9)*9;
+  return open?0.5+0.5*landmarkRandom(seed,i*43+k):0;
+}
+// The colour of the ice at one vertex. t: up the tongue (0..1); depth: how deep the ice lies over the ground there;
+// across: metres from the middle, of the side's reach `half`; cracked: 0..1.
+function glacierTone(seed,i,k,c,t,depth,across,half,cracked){
+  const L=LANDMARK_LOOK,noise=landmarkRandom(seed,i*31+k);
+  // snow up high, bare blue-white ice below, in bands down the lower tongue
+  let color=mixColor(L.iceColor,L.iceSnow,Math.min(1,Math.max(0,(t-0.5)/0.35)));
+  const band=Math.max(0,Math.sin((c.s+L.iceBowM*(1-Math.pow(across/Math.max(1,half),2)))/L.iceOgiveM*Math.PI*2));
+  color=mixColor(color,L.iceBand,band*0.75*Math.max(0,1-t*1.6));
+  color=mixColor(color,L.iceBlue,noise*0.12);
+  // a stripe of rubble down each side of the middle, where two streams of ice have joined
+  const medial=Math.abs(across-half*L.iceMedialAt*((seed&1)?1:-1))<L.iceMedialM*(0.7+0.6*noise);
+  if(medial&&t<0.8)color=mixColor(color,mixColor(L.iceDirt,L.iceDirtPale,noise),0.9*Math.min(1,(0.8-t)*4));
+  // thin ice at its edges is under rubble
+  const dirty=Math.min(1,Math.max(0,1-(depth-1)/L.iceDirtyM));
+  color=mixColor(color,mixColor(L.iceDirt,L.iceDirtPale,noise),dirty*0.9);
+  if(cracked)color=mixColor(color,L.iceCrack,0.35+0.4*cracked);
+  return color;
+}
+/**
+ * The glacier's surface: the valley filled with ice along the record's path, its surface a little crowned, banded
+ * and cracked; dirty where it lies thin along the rock and in a stripe down its middle; ending in a ragged blue
+ * cliff over the water. Where the valley's walls rise through it, its vertices lie inside the ground, so the edge of
+ * the ice is where the terrain meets it. ground(x, z): the drawn ground in the landmark's space.
  */
 function glacierSurface(landmark,ground){
-  const L=LANDMARK_LOOK,surface=createSurface(false),line=glacierCentreLine(landmark,L.iceRowM);
-  const length=line[line.length-1].s,seed=landmarkSeed(landmark),N=L.iceAcross;
+  const L=LANDMARK_LOOK,surface=createSurface(false),sections=glacierShape(landmark,ground);
+  const seed=landmarkSeed(landmark),N=L.iceAcross,length=sections[sections.length-1].s;
   let previousRow=-1;
-  for(let i=0;i<line.length;i++){
-    const p=line[i],q=line[Math.min(line.length-1,i+1)],o=line[Math.max(0,i-1)];
-    const tx=q.x-o.x,tz=q.z-o.z,tl=Math.hypot(tx,tz)||1,ax=-tz/tl,az=tx/tl;
-    const taper=Math.min(1,(length-p.s)/L.iceTaperM);
-    // wider where it spreads at the snout, pinched and swelling a little on the way down, narrow where it begins
-    const swell=1+0.16*Math.sin(p.s/61+seed%7)+0.35*Math.max(0,1-p.s/70);
-    const half=p.w*L.iceWiden*swell*(0.3+0.7*Math.sqrt(Math.max(0,taper)));
-    const thick=glacierThickness(p.s,length);
-    const crevasse=Math.pow(0.5+0.5*Math.sin(p.s/L.iceCrevasseEveryM*Math.PI*2+seed%5),2);
-    const row=surface.positions.length/3;
+  sections.forEach((c,i)=>{
+    const row=surface.positions.length/3,t=c.s/Math.max(1,length);
     for(let k=0;k<=N;k++){
-      const u=k/N*2-1,x=p.x+ax*u*half,z=p.z+az*u*half;
-      // a flat back with steep sides, not a tube
-      const bulge=1-Math.pow(Math.abs(u),3.2);
-      const noise=landmarkRandom(seed,i*31+k);
-      const cracked=crevasse*(k%2?1:0.35);
-      const y=Math.max(ground(x,z),-1.5)+thick*bulge-L.iceEdgeSinkM*(1-bulge)-cracked*L.iceCrevasseDepthM*bulge+(noise-0.5)*1.8*bulge;
-      let color=mixColor(L.iceColor,L.iceBlue,Math.min(1,cracked*0.85+noise*0.12));
-      const moraine=Math.max(0,1-Math.abs(Math.abs(u)-L.iceMoraineAt)/0.14)*(u>0?0.75:0.45);
-      color=mixColor(color,L.iceDirt,Math.max(moraine,Math.min(1,Math.max(0,Math.abs(u)-0.72)/0.2)*0.9));
-      if(p.s<36)color=mixColor(L.iceBlue,color,p.s/36);
-      surfaceVertex(surface,x,y,z,color);
+      const u=k/N*2-1,half=u<0?c.left:c.right,across=u*half;
+      // the middle of every row runs ahead down the valley: the ice flows fastest there
+      const bow=L.iceBowM*(1-u*u)*Math.min(1,c.s/40+0.3,(c.left+c.right)/150);
+      let x=c.x+c.ax*across-c.tx*bow,z=c.z+c.az*across-c.tz*bow;
+      if(i===0){const jag=landmarkRandom(seed,k*7+970)*L.iceFrontJagM*0.25;x-=c.tx*jag;z-=c.tz*jag;}
+      const g=ground(x,z),edge=k===0||k===N;
+      const walled=c.walled[u<0?0:1],toRock=Math.max(0,(walled?half-L.iceIntoWallM:half)-Math.abs(across));
+      const cracked=edge?0:glacierCrevasse(seed,c,i,k,toRock);
+      let y=c.level+L.iceCrownM*(1-u*u)+(landmarkRandom(seed,i*31+k+500)-0.5)*1.2-cracked*L.iceCrevasseDepthM;
+      if(i<2&&!edge)y+=landmarkRandom(seed,k*7+i+960)*L.iceLipM; // blocks about to calve stand up along the front
+      // an open side ends in a wall of ice down into the ground; a walled one inside the rock
+      if(edge)y=Math.min(y,g-(walled?0.5:L.iceEdgeTuckM));
+      surfaceVertex(surface,x,y,z,glacierTone(seed,i,k,c,t,y-g,across,half,cracked));
     }
     if(previousRow>=0)surfaceStrip(surface,row,previousRow,N+1);
     previousRow=row;
-  }
-  addGlacierFront(surface,line[0],line[1],ground);
+  });
+  addGlacierFront(surface,sections[0],seed);
   return surface;
 }
-// The ice cliff at the snout: from the first cross-section's top edge straight down into the water.
-function addGlacierFront(surface,first,second,ground){
-  const L=LANDMARK_LOOK,N=L.iceAcross;
-  const tx=second.x-first.x,tz=second.z-first.z,tl=Math.hypot(tx,tz)||1,ax=-tz/tl,az=tx/tl;
-  const top=surface.positions.length/3;
-  for(let k=0;k<=N;k++){
-    const i=k*3;
-    surfaceVertex(surface,surface.positions[i],surface.positions[i+1],surface.positions[i+2],k%2?L.iceBlue:L.iceDeep);
+// The ice cliff at the snout: from the first cross-section's ragged edge down into the water in steps, overhanging
+// where it is about to calve; columns of white and deep blue, dark where the sea wets it.
+function addGlacierFront(surface,c,seed){
+  const L=LANDMARK_LOOK,N=L.iceAcross,rows=[];
+  // how far each step juts out (of iceFrontJagM), and how far down it is (of the front's height)
+  const steps=[{down:0.1,out:0.15},{down:0.32,out:0.45},{down:0.55,out:0.3},{down:0.8,out:0.55},{down:0.93,out:0.4},{down:1,out:0.2}];
+  steps.forEach((step,r)=>{
+    rows.push(surface.positions.length/3);
+    for(let k=0;k<=N;k++){
+      // each column juts out by its own amount all the way down (pillars of ice), a little more or less at each step
+      const pillar=landmarkRandom(seed,k*7+970),out=L.iceFrontJagM*(0.25*pillar+step.out*0.45*landmarkRandom(seed,k*7+r*131+975));
+      const i=k*3,top=surface.positions[i+1];
+      const column=landmarkRandom(seed,k+980),layer=landmarkRandom(seed,r*53+990);
+      // columns of white ice and of deep blue where a block has just fallen; a grey layer of grit here and there
+      let color=column>0.6?mixColor(L.iceColor,L.iceSnow,0.4):column>0.3?L.iceBlue:mixColor(L.iceBlue,L.iceDeep,0.6);
+      if(layer>0.7&&step.down<0.8)color=mixColor(color,L.iceDirtPale,0.45);
+      if(step.down>0.9)color=mixColor(color,L.iceDeep,0.7); // wet where the sea washes it
+      surfaceVertex(surface,surface.positions[i]-c.tx*out,top+(-2.5-top)*step.down,surface.positions[i+2]-c.tz*out,color);
+    }
+  });
+  surfaceStrip(surface,0,rows[0],N+1);
+  for(let r=0;r+1<rows.length;r++)surfaceStrip(surface,rows[r],rows[r+1],N+1);
+}
+// Turns every triangle of a surface from index `from` on to face up (for ground draped either way round).
+function faceSurfaceUp(surface,from){
+  const p=surface.positions,ix=surface.indices;
+  for(let i=from;i<ix.length;i+=3){
+    const a=ix[i]*3,b=ix[i+1]*3,c=ix[i+2]*3;
+    const ny=(p[b+2]-p[a+2])*(p[c]-p[a])-(p[b]-p[a])*(p[c+2]-p[a+2]);
+    if(ny<0){const keep=ix[i+1];ix[i+1]=ix[i+2];ix[i+2]=keep;}
   }
-  const foot=surface.positions.length/3;
-  for(let k=0;k<=N;k++){
-    const u=k/N*2-1,x=surface.positions[k*3]-tx/tl*3,z=surface.positions[k*3+2]-tz/tl*3;
-    surfaceVertex(surface,x,Math.min(-2,ground(x,z)),z,L.iceDeep);
+}
+/**
+ * The rubble along the glacier's sides, draped on the ground: a band of grey stones and grit (the lateral moraine)
+ * from under the ice out over the valley wall, dark at the ice, paler and ragged at its outer edge.
+ */
+function glacierRubbleSurface(landmark,ground){
+  const L=LANDMARK_LOOK,surface=createSurface(false),sections=glacierShape(landmark,ground),seed=landmarkSeed(landmark);
+  const steps=[{d:-8,tone:L.rubbleDark,lift:0.3},{d:3,tone:L.rubbleDark,lift:1.4},{d:0.45,tone:L.rubble,lift:0.9},{d:1,tone:L.rubblePale,lift:-0.4}];
+  for(const side of [-1,1]){
+    let previousRow=-1;
+    sections.forEach((c,i)=>{
+      const reach=(side<0?c.left:c.right)-(c.walled[side<0?0:1]?L.iceIntoWallM:0),row=surface.positions.length/3;
+      const wide=L.iceRubbleM*(0.85+0.3*Math.sin(c.s/37+side*2+seed%5)+0.12*landmarkRandom(seed,i*3+side+700))*Math.min(1,c.s/30+0.2);
+      steps.forEach((step,k)=>{
+        const d=reach+(k<2?step.d:3+wide*step.d),x=c.x+c.ax*side*d,z=c.z+c.az*side*d;
+        surfaceVertex(surface,x,Math.max(ground(x,z),0.2)+step.lift,z,mixColor(step.tone,L.rubblePale,landmarkRandom(seed,i*17+k+side*5)*0.4));
+      });
+      if(previousRow>=0)surfaceStrip(surface,row,previousRow,steps.length);
+      previousRow=row;
+    });
   }
-  surfaceStrip(surface,top,foot,N+1);
+  faceSurfaceUp(surface,0);
+  return surface;
 }
 
 /* ---- icebergs ---- */
-// The glacier's icebergs as a structure layout: flat-sided blocks of ice, each solid as a post.
+// One block of ice: a shard, flat-sided, blue at the water and paler toward its top, which leans.
+function addIceBlock(list,x,z,r,height,lean,sides){
+  addFrustum(list,0x5f97c2,x,z,-1.4,height*0.4,r,r*0.9,sides,false);
+  addFrustum(list,0xc4d8e6,x+lean*0.12,z-lean*0.12,height*0.4,height*0.8,r*0.9,r*0.6,sides,false);
+  addFrustum(list,0xd9e7f0,x+lean*0.3,z-lean*0.3,height*0.8,height,r*0.6,r*0.18,sides,true);
+}
+// A flat-topped slab of ice, low in the water.
+function addIceSlab(list,x,z,r,height,sides){
+  addFrustum(list,0x5f97c2,x,z,-1.2,height*0.55,r,r*0.95,sides,false);
+  addFrustum(list,0xcadceb,x,z,height*0.55,height,r*0.95,r*0.72,sides,true);
+}
+// The glacier's loose ice as a structure layout: the icebergs adrift off the snout (each solid as a post) and the
+// brash, small pieces fallen from the front, crowded at its foot.
 function layoutIcebergs(landmark){
-  const layout=createStructureLayout(),seed=landmarkSeed(landmark);
+  const L=LANDMARK_LOOK,layout=createStructureLayout(),seed=landmarkSeed(landmark);
   (landmark.bergs||[]).forEach((berg,i)=>{
-    const x=berg.x-landmark.x,z=berg.z-landmark.z,height=berg.r*(0.5+0.5*landmarkRandom(seed,i+70));
-    const lean=(landmarkRandom(seed,i+80)-0.5)*berg.r*0.5;
-    addFrustum(layout.shell,0x8fbbd6,x,z,-1.2,height*0.55,berg.r,berg.r*0.85,7,false);
-    addFrustum(layout.shell,0xd3e6f0,x+lean,z-lean,height*0.55,height,berg.r*0.85,berg.r*0.35,7,true);
-    layout.solids.push({kind:'post',x,z,y0:-1.5,y1:height*0.6,r:berg.r*0.9});
+    const x=berg.x-landmark.x,z=berg.z-landmark.z,slab=landmarkRandom(seed,i+60)<0.35;
+    const height=berg.r*(slab?0.35:0.7+0.9*landmarkRandom(seed,i+70));
+    if(slab)addIceSlab(layout.shell,x,z,berg.r,height,5+i%3);
+    else addIceBlock(layout.shell,x,z,berg.r,height,(landmarkRandom(seed,i+80)-0.5)*berg.r,4+i%3);
+    layout.solids.push({kind:'post',x,z,y0:-1.5,y1:height*0.7,r:berg.r*0.9});
   });
+  const path=landmark.path,fx=path[0].x-landmark.x,fz=path[0].z-landmark.z;
+  const out=Math.atan2(path[0].z-path[1].z,path[0].x-path[1].x),spread=Math.max(40,path[0].w*2.5);
+  for(let i=0;i<L.iceBrash;i++){
+    const along=(landmarkRandom(seed,i+150)-0.5)*spread*2,off=4+50*Math.pow(landmarkRandom(seed,i+160),1.6);
+    const x=fx+Math.cos(out)*off-Math.sin(out)*along,z=fz+Math.sin(out)*off+Math.cos(out)*along;
+    const r=0.7+2*Math.pow(landmarkRandom(seed,i+170),2);
+    addIceSlab(layout.shell,x,z,r,0.25+r*0.35*landmarkRandom(seed,i+180),3+i%3);
+  }
   return layout;
 }
 
@@ -205,13 +405,15 @@ function waterfallSurface(landmark,ground){
   let previousRow=-1,run=0,previous=null,lip=null;
   for(let d=top;d>=-6;d-=L.fallRowM){
     const x=-dx*d,z=-dz*d,y=Math.max(ground(x,z),0)+L.fallLiftM;
-    if(previous)run+=Math.hypot(L.fallRowM,previous.y-y);
     const below=Math.max(0,Math.min(1,(landmark.runM-d)/Math.max(1,landmark.runM)));
     const half=landmark.widthM/2*(d>landmark.runM?0.55:1+(L.fallBaseSpread-1)*below);
+    // each edge lies on its own rock: the cliff is seldom level across the fall
+    const edgeY=side=>Math.max(ground(x+side*ax*half,z+side*az*half),0)+L.fallLiftM;
+    if(previous)run+=Math.hypot(L.fallRowM,previous.y-y);
     const row=surface.positions.length/3,white=[1,1,1];
-    surfaceVertex(surface,x-ax*half,y,z-az*half,white,0,run/L.fallUvM);
+    surfaceVertex(surface,x-ax*half,edgeY(-1),z-az*half,white,0,run/L.fallUvM);
     surfaceVertex(surface,x,y+0.4,z,white,0.5,run/L.fallUvM);
-    surfaceVertex(surface,x+ax*half,y,z+az*half,white,1,run/L.fallUvM);
+    surfaceVertex(surface,x+ax*half,edgeY(1),z+az*half,white,1,run/L.fallUvM);
     if(previousRow>=0)surfaceStrip(surface,row,previousRow,3);
     previousRow=row;
     previous={y};
@@ -221,91 +423,177 @@ function waterfallSurface(landmark,ground){
 }
 
 /* ---- sea stacks ---- */
+// The tone of the rock at height y above the sea: dark and wet where the waves reach, a band of weed above that,
+// then bedded rock, each bed a little lighter or darker than the next.
+function stackTone(y,bed,noise){
+  const L=LANDMARK_LOOK;
+  if(y<L.stackWetM)return L.stackWet;
+  if(y<L.stackWeedM)return mixColor(L.stackWet,L.stackWeed,(y-L.stackWetM)/(L.stackWeedM-L.stackWetM));
+  const tone=mixColor(L.stackRockDark,L.stackRockPale,landmarkRandom(bed,Math.floor(y/L.stackBedM))*0.8+noise*0.2);
+  return y<L.stackWeedM+1.5?mixColor(L.stackWeed,tone,(y-L.stackWeedM)/1.5):tone;
+}
+// The outline of one column's cross-section: a few flat faces of uneven width, the same from foot to top, so the
+// column is fluted and angular (not a round post), longer one way than the other.
+function stackOutline(seed,tag){
+  const L=LANDMARK_LOOK,sides=L.stackSides,reach=[];
+  const stretch=1+0.5*landmarkRandom(seed,tag+1),turn=landmarkRandom(seed,tag+2)*Math.PI;
+  for(let i=0;i<sides;i++){
+    const a=i/sides*Math.PI*2,flute=0.74+0.42*landmarkRandom(seed,tag+10+i);
+    const long=Math.sqrt(Math.pow(Math.cos(a-turn)*stretch,2)+Math.pow(Math.sin(a-turn)/Math.sqrt(stretch),2));
+    reach.push(flute*long);
+  }
+  return reach;
+}
 /**
- * The rock of the stacks: one lumpy column per pillar, wider at the foot, undercut at the waterline, leaning a
- * little. Returns { rock: surface, grass: surface } (the grass: a green cap on each top).
+ * A column of rock along a path: rings of the outline about each path point, wider or narrower by radii[k], each
+ * ring's corners knocked about a little. path: [{ x, y, z }]; frame: { nx, nz } the horizontal direction the
+ * rings' first corner points in (the rings lie across the path). Returns the index of the last ring's first vertex.
+ */
+function addRockColumn(rock,path,radii,outline,frame,seed,tag){
+  const sides=outline.length;
+  let previousRow=-1;
+  for(let k=0;k<path.length;k++){
+    const p=path[k],q=path[Math.min(path.length-1,k+1)],o=path[Math.max(0,k-1)];
+    let tx=q.x-o.x,ty=q.y-o.y,tz=q.z-o.z;
+    const tl=Math.hypot(tx,ty,tz)||1;
+    tx/=tl;ty/=tl;tz/=tl;
+    // b = n x t: with n horizontal and the path going up, the ring runs the way a compass does
+    const bx=-frame.nz*ty,by=frame.nz*tx-frame.nx*tz,bz=frame.nx*ty;
+    const row=rock.positions.length/3;
+    for(let i=0;i<=sides;i++){
+      const side=i%sides,a=side/sides*Math.PI*2;
+      const noise=landmarkRandom(seed,tag+k*31+side),r=radii[k]*outline[side]*(0.9+0.2*noise);
+      const c=Math.cos(a)*r,s=Math.sin(a)*r;
+      const y=p.y+by*s;
+      surfaceVertex(rock,p.x+frame.nx*c+bx*s,y,p.z+frame.nz*c+bz*s,stackTone(y,seed+tag,noise));
+    }
+    if(previousRow>=0)surfaceStrip(rock,previousRow,row,sides+1);
+    previousRow=row;
+  }
+  return previousRow;
+}
+// The heights of a pillar's rings: close together where the sea cuts its notch, then one every few metres.
+function stackRingHeights(base,top){
+  const L=LANDMARK_LOOK,heights=[base,-0.6,0.9,2.6];
+  const count=Math.max(2,Math.round((top-2.6)/L.stackRingM));
+  for(let k=1;k<=count;k++)heights.push(2.6+(top-2.6)*k/count);
+  return heights;
+}
+// One pillar: a broad foot under water, the notch at the waterline, ledges where beds have broken away, a shoulder
+// below the top; leaning a little.
+function addStackPillar(rock,grass,pillar,x,z,seed,tag){
+  const L=LANDMARK_LOOK,base=pillar.bed-1,heights=stackRingHeights(base,pillar.h);
+  const leanX=(landmarkRandom(seed,tag+3)-0.5)*pillar.r*0.7,leanZ=(landmarkRandom(seed,tag+4)-0.5)*pillar.r*0.7;
+  const path=[],radii=[];
+  let ledge=0;
+  heights.forEach((y,k)=>{
+    const t=Math.max(0,y)/pillar.h;
+    if(k>3&&landmarkRandom(seed,tag+40+k)<0.4)ledge+=0.05+0.1*landmarkRandom(seed,tag+60+k);
+    const notch=Math.exp(-Math.pow((y-0.9)/1.3,2))*0.2;
+    const crown=t>0.9?(t-0.9)*1.4:0; // a flat top under its turf, not a dome
+    path.push({x:x+leanX*t,y,z:z+leanZ*t});
+    radii.push(pillar.r*Math.max(0.3,(y<0?1.3:1.12)-0.2*t-notch-Math.min(0.42,ledge)-crown));
+  });
+  const yaw=landmarkRandom(seed,tag+5)*Math.PI*2;
+  const ring=addRockColumn(rock,path,radii,stackOutline(seed,tag),{nx:Math.cos(yaw),nz:Math.sin(yaw)},seed,tag);
+  addStackTop(rock,grass,ring,x+leanX,z+leanZ,pillar.h,pillar.h>=L.stackGrassFromM);
+}
+// Closes a column's top with rock and, on the ones tall enough to keep the sea off, lays turf over it that hangs
+// over the edge.
+function addStackTop(rock,grass,ring,x,z,top,turf){
+  const L=LANDMARK_LOOK,sides=L.stackSides,centre=surfaceVertex(rock,x,top+0.8,z,L.stackRockPale);
+  for(let i=0;i<sides;i++)rock.indices.push(centre,ring+i+1,ring+i);
+  if(!turf)return;
+  const crown=surfaceVertex(grass,x,top+3,z,L.stackGrassPale),inner=grass.positions.length/3;
+  for(const step of [{out:0.6,up:2,color:L.stackGrassPale},{out:1.05,up:0.6,color:L.stackGrass},{out:1.13,up:-3.2,color:L.stackGrassDark}]){
+    for(let i=0;i<=sides;i++){
+      const o=(ring+i%sides)*3;
+      surfaceVertex(grass,x+(rock.positions[o]-x)*step.out,rock.positions[o+1]+step.up,z+(rock.positions[o+2]-z)*step.out,step.color);
+    }
+  }
+  for(let i=0;i<sides;i++)grass.indices.push(crown,inner+i+1,inner+i);
+  surfaceStrip(grass,inner+sides+1,inner,sides+1);
+  surfaceStrip(grass,inner+2*(sides+1),inner+sides+1,sides+1);
+}
+// The path of an arch: up one leg, over, down the other. legs: { x, z, x1, z1, h, bed } in the landmark's space.
+function stackArchPath(arch){
+  const L=LANDMARK_LOOK,path=[],spring=arch.h*0.52,mx=(arch.x+arch.x1)/2,mz=(arch.z+arch.z1)/2;
+  const hx=(arch.x1-arch.x)/2,hz=(arch.z1-arch.z)/2;
+  for(const y of [arch.bed-1,-0.6,0.9,2.6,spring*0.6])path.push({x:arch.x,y,z:arch.z});
+  for(let k=0;k<=L.stackArchRings;k++){
+    const a=Math.PI*(1-k/L.stackArchRings);
+    path.push({x:mx+hx*Math.cos(a),y:spring+(arch.h-arch.r-spring)*Math.sin(a),z:mz+hz*Math.cos(a)});
+  }
+  for(const y of [spring*0.6,2.6,0.9,-0.6,arch.bed-1])path.push({x:arch.x1,y,z:arch.z1});
+  return path;
+}
+// A rock arch: one column bent over from one leg to the other, thick at the feet and thinner over the span.
+function addStackArch(rock,arch,seed){
+  const path=stackArchPath(arch),span=Math.hypot(arch.x1-arch.x,arch.z1-arch.z)||1;
+  const radii=path.map(p=>{
+    const up=Math.max(0,p.y)/arch.h,notch=Math.exp(-Math.pow((p.y-0.9)/1.3,2))*0.18;
+    return arch.r*((p.y<0?1.35:1.15)-0.3*up-notch);
+  });
+  // the rings' first corner points across the arch, so the frame never flips on the way over
+  const frame={nx:-(arch.z1-arch.z)/span,nz:(arch.x1-arch.x)/span};
+  const ring=addRockColumn(rock,path,radii,stackOutline(seed,7000),frame,seed,7000);
+  const end=path[path.length-1],centre=surfaceVertex(rock,end.x,end.y-0.5,end.z,LANDMARK_LOOK.stackWet);
+  for(let i=0;i<LANDMARK_LOOK.stackSides;i++)rock.indices.push(centre,ring+i+1,ring+i);
+}
+/**
+ * The rock of the stacks: one angular, bedded column per pillar, each its own height and girth, wet and dark at the
+ * waterline, and an arch beside them when the record has one. Returns { rock: surface, grass: surface } (the grass:
+ * turf on the tops of the tall ones).
  */
 function stacksSurfaces(landmark){
-  const L=LANDMARK_LOOK,rock=createSurface(false),grass=createSurface(false),seed=landmarkSeed(landmark);
-  const GREY=[1,1,1];
-  landmark.pillars.forEach((pillar,index)=>{
-    const cx=pillar.x-landmark.x,cz=pillar.z-landmark.z,base=pillar.bed-1,height=pillar.h-base;
-    const leanX=(landmarkRandom(seed,index*7+1)-0.5)*pillar.r*0.5,leanZ=(landmarkRandom(seed,index*7+2)-0.5)*pillar.r*0.5;
-    let previousRow=-1;
-    for(let k=0;k<=L.stackRings;k++){
-      const t=k/L.stackRings,y=base+height*t;
-      // the outline: a broad foot, a notch where the waves cut, a waist, a shoulder near the top
-      const notch=Math.exp(-Math.pow((y-0.8)/1.6,2))*0.16;
-      const outline=1.18-0.34*t-notch+0.1*Math.sin(t*5.3+index)-(t>0.9?(t-0.9)*3.5:0);
-      const row=rock.positions.length/3;
-      for(let i=0;i<=L.stackSides;i++){
-        const side=i%L.stackSides,a=side/L.stackSides*Math.PI*2;
-        const lump=1+(landmarkRandom(seed,index*977+k*31+side)-0.5)*0.34;
-        const r=pillar.r*Math.max(0.12,outline)*lump;
-        surfaceVertex(rock,cx+leanX*t+Math.cos(a)*r,y,cz+leanZ*t+Math.sin(a)*r,GREY);
-      }
-      if(previousRow>=0)surfaceStrip(rock,previousRow,row,L.stackSides+1);
-      previousRow=row;
-    }
-    addStackTop(rock,grass,previousRow,cx+leanX,cz+leanZ,pillar);
-  });
+  const rock=createSurface(false),grass=createSurface(false),seed=landmarkSeed(landmark);
+  landmark.pillars.forEach((pillar,index)=>addStackPillar(rock,grass,pillar,pillar.x-landmark.x,pillar.z-landmark.z,seed,index*977));
+  if(landmark.arch){
+    const a=landmark.arch;
+    addStackArch(rock,{x:a.x-landmark.x,z:a.z-landmark.z,x1:a.x1-landmark.x,z1:a.z1-landmark.z,h:a.h,r:a.r,bed:a.bed},seed);
+  }
   return {rock,grass};
 }
-// Closes a pillar's top with rock and lays a low green cap on it.
-function addStackTop(rock,grass,ring,x,z,pillar){
-  const L=LANDMARK_LOOK,centre=surfaceVertex(rock,x,pillar.h+0.6,z,[1,1,1]);
-  for(let i=0;i<L.stackSides;i++)rock.indices.push(centre,ring+i+1,ring+i);
-  const top=surfaceVertex(grass,x,pillar.h+1.5,z,L.stackGrass),first=grass.positions.length/3;
-  for(let i=0;i<L.stackSides;i++){
-    const o=(ring+i)*3;
-    surfaceVertex(grass,rock.positions[o]*0.88+x*0.12,rock.positions[o+1]+0.25,rock.positions[o+2]*0.88+z*0.12,L.stackGrass);
-  }
-  for(let i=0;i<L.stackSides;i++)grass.indices.push(top,first+(i+1)%L.stackSides,first+i);
-}
-// The stacks as solid posts.
+// The stacks as solid posts: one per pillar; an arch: its two legs and three posts under its span.
 function stacksSolids(landmark){
-  return landmark.pillars.map(pillar=>({kind:'post',x:pillar.x-landmark.x,z:pillar.z-landmark.z,y0:pillar.bed-1,y1:pillar.h,r:pillar.r*0.78}));
+  const solids=landmark.pillars.map(pillar=>({kind:'post',x:pillar.x-landmark.x,z:pillar.z-landmark.z,y0:pillar.bed-1,y1:pillar.h,r:pillar.r*0.85}));
+  const a=landmark.arch;
+  if(!a)return solids;
+  for(const t of [0,0.25,0.5,0.75,1]){
+    const leg=t===0||t===1,mid=t===0.5;
+    solids.push({kind:'post',x:a.x+(a.x1-a.x)*t-landmark.x,z:a.z+(a.z1-a.z)*t-landmark.z,
+      y0:leg?a.bed-1:a.h*(mid?0.7:0.5),y1:leg?a.h*0.6:a.h*(mid?1:0.9),r:leg?a.r*0.95:a.r*0.8});
+  }
+  return solids;
 }
 
 /* ---- hot spring ---- */
-/**
- * The hot spring: a round pool of turquoise water held by a pale mineral rim, the rim running down as a terrace to
- * the ground around it, and two smaller pools stepping down the hill. ground(x, z): the drawn ground.
- * Returns { surface, steam: [{ x, y, z }] } in the landmark's space.
- */
-function hotSpringSurface(landmark,ground){
-  const L=LANDMARK_LOOK,surface=createSurface(false),steam=[];
-  const dirX=Math.cos(landmark.downhill),dirZ=Math.sin(landmark.downhill);
-  const pools=[
-    {x:0,z:0,r:landmark.radiusM,y:landmark.poolY+1.6},
-    {x:dirX*landmark.radiusM*1.55,z:dirZ*landmark.radiusM*1.55,r:landmark.radiusM*0.55,y:0},
-    {x:dirX*landmark.radiusM*2.35-dirZ*5,z:dirZ*landmark.radiusM*2.35+dirX*5,r:landmark.radiusM*0.38,y:0},
-  ];
-  pools.forEach((pool,index)=>{
-    if(index>0)pool.y=Math.min(pools[index-1].y-1.1,ground(pool.x,pool.z)+1.3);
-    addSpringPool(surface,pool,ground,index);
-    steam.push({x:pool.x,y:pool.y+0.5,z:pool.z});
+// The pools of a hot spring, the top one first, stepping down the hill: [{ x, z, r, y }] in the landmark's space.
+// Each is level with the highest ground under it, so its downhill side stands up as a terrace wall.
+function hotSpringPools(landmark,ground){
+  const L=LANDMARK_LOOK,R=landmark.radiusM,dirX=Math.cos(landmark.downhill),dirZ=Math.sin(landmark.downhill);
+  return L.springPlan.map((plan,index)=>{
+    const x=(dirX*plan[0]-dirZ*plan[1])*R,z=(dirZ*plan[0]+dirX*plan[1])*R,r=R*plan[2];
+    let high=ground(x,z);
+    for(let i=0;i<8;i++)high=Math.max(high,ground(x+Math.cos(i*Math.PI/4)*r,z+Math.sin(i*Math.PI/4)*r));
+    return {x,z,r,y:high+(index?L.springRimAboveM:L.springTopAboveM)};
   });
-  return {surface,steam};
 }
-function addSpringPool(surface,pool,ground,index){
-  const L=LANDMARK_LOOK,N=L.springSides;
-  const centre=surfaceVertex(surface,pool.x,pool.y,pool.z,L.springDeep);
-  const rings=[
-    {r:pool.r*0.72,y:pool.y,color:L.springWater},
-    {r:pool.r,y:pool.y,color:mixColor(L.springWater,L.springRim,0.35)},
-    {r:pool.r+0.9,y:pool.y+0.22,color:L.springRim},
-    {r:pool.r+2,y:pool.y-0.3,color:L.springRim},
-    {r:pool.r+L.springSkirtM,y:null,color:L.springStain},
-  ];
+// The ground the minerals have covered: a fan of white, cream and rust draped down the hill under the pools.
+function addSpringApron(surface,landmark,ground){
+  const L=LANDMARK_LOOK,R=landmark.radiusM,N=L.springApronSides,dirX=Math.cos(landmark.downhill),dirZ=Math.sin(landmark.downhill);
+  const cx=dirX*R*L.springApronAt,cz=dirZ*R*L.springApronAt;
+  const tones=[L.springRim,L.springRim,L.springCream,L.springStain,L.springEdge];
+  const centre=surfaceVertex(surface,cx,ground(cx,cz)+L.springApronLiftM,cz,L.springRim);
   let previous=-1;
-  for(const ring of rings){
-    const row=surface.positions.length/3;
+  for(let ring=1;ring<tones.length;ring++){
+    const share=ring/(tones.length-1),row=surface.positions.length/3;
     for(let i=0;i<=N;i++){
-      const a=(i%N)/N*Math.PI*2,wobble=1+0.07*Math.sin(a*3+index*2),r=ring.r*wobble;
-      const x=pool.x+Math.cos(a)*r,z=pool.z+Math.sin(a)*r;
-      const y=ring.y==null?Math.min(pool.y-0.6,ground(x,z)-0.7):ring.y;
-      surfaceVertex(surface,x,y,z,ring.color);
+      const a=(i%N)/N*Math.PI*2,wobble=1+0.16*Math.sin(a*3+1)+0.1*Math.sin(a*7);
+      const along=Math.cos(a)*R*L.springApronLongM*share*wobble,across=Math.sin(a)*R*L.springApronWideM*share*wobble;
+      const x=cx+dirX*along-dirZ*across,z=cz+dirZ*along+dirX*across;
+      // the rim of the fan dips under the ground, so its edge is where the two cross
+      surfaceVertex(surface,x,ground(x,z)+(share<1?L.springApronLiftM:-1),z,tones[ring]);
     }
     if(previous<0){
       for(let i=0;i<N;i++)surface.indices.push(centre,row+i+1,row+i);
@@ -313,26 +601,79 @@ function addSpringPool(surface,pool,ground,index){
     previous=row;
   }
 }
+// One pool: its water (onto `water`), and its rim and the terrace wall down to the ground (onto `mineral`).
+function addSpringPool(water,mineral,pool,ground,index){
+  const L=LANDMARK_LOOK,N=L.springSides;
+  const outline=(a,r)=>r*(1+0.09*Math.sin(a*3+index*2)+0.05*Math.sin(a*5+index));
+  const ring=(surface,r,y,color)=>{
+    const row=surface.positions.length/3;
+    for(let i=0;i<=N;i++){
+      const a=(i%N)/N*Math.PI*2,reach=outline(a,r),x=pool.x+Math.cos(a)*reach,z=pool.z+Math.sin(a)*reach;
+      surfaceVertex(surface,x,y==null?Math.min(pool.y-0.8,ground(x,z)-0.6):y,z,color);
+    }
+    return row;
+  };
+  const centre=surfaceVertex(water,pool.x,pool.y,pool.z,L.springDeep);
+  const mid=ring(water,pool.r*0.62,pool.y,L.springWater),edge=ring(water,pool.r,pool.y,L.springShallow);
+  for(let i=0;i<N;i++)water.indices.push(centre,mid+i+1,mid+i);
+  surfaceStrip(water,edge,mid,N+1);
+  const rows=[ring(mineral,pool.r-0.3,pool.y-0.15,L.springRim),ring(mineral,pool.r+0.7,pool.y+0.3,L.springRim),
+    ring(mineral,pool.r+2,pool.y-0.25,L.springCream),ring(mineral,pool.r+L.springSkirtM,null,L.springStain)];
+  for(let i=0;i+1<rows.length;i++)surfaceStrip(mineral,rows[i+1],rows[i],N+1);
+}
+/**
+ * The hot spring: turquoise pools stepping down a hillside, each held by a white mineral rim that runs down as a
+ * terrace wall stained orange at its foot, on a pale fan of minerals. ground(x, z): the drawn ground.
+ * Returns { water: surface, mineral: surface, steam: [{ x, y, z, r }] } in the landmark's space.
+ */
+function hotSpringSurface(landmark,ground){
+  const water=createSurface(false),mineral=createSurface(false);
+  addSpringApron(mineral,landmark,ground);
+  const pools=hotSpringPools(landmark,ground);
+  pools.forEach((pool,index)=>addSpringPool(water,mineral,pool,ground,index));
+  return {water,mineral,steam:pools.map(pool=>({x:pool.x,y:pool.y+0.5,z:pool.z,r:pool.r}))};
+}
+
+/* ---- the beach under a wreck ---- */
+// A patch of pale shingle draped on the ground about the origin: lengthM along x by depthM along z, its edge sunk.
+function beachSurface(ground,lengthM,depthM){
+  const L=LANDMARK_LOOK,surface=createSurface(false),N=18;
+  const centre=surfaceVertex(surface,0,Math.max(ground(0,0),-0.6)+0.3,0,L.beachPale);
+  let previous=-1;
+  for(const ring of [{share:0.5,lift:0.3,color:L.beachPale},{share:0.85,lift:0.25,color:L.beachSand},{share:1,lift:-0.9,color:L.beachSand}]){
+    const row=surface.positions.length/3;
+    for(let i=0;i<=N;i++){
+      const a=(i%N)/N*Math.PI*2,wobble=1+0.12*Math.sin(a*4+2);
+      const x=Math.cos(a)*lengthM/2*ring.share*wobble,z=Math.sin(a)*depthM/2*ring.share*wobble;
+      surfaceVertex(surface,x,Math.max(ground(x,z),-0.6)+ring.lift,z,ring.color);
+    }
+    if(previous<0){
+      for(let i=0;i<N;i++)surface.indices.push(centre,row+i+1,row+i);
+    } else surfaceStrip(surface,row,previous,N+1);
+    previous=row;
+  }
+  return surface;
+}
 
 /* ---- lighthouse ---- */
 // The lighthouse on its headland, and the keeper's store beside it where the ground allows. The landmark's space.
 function layoutLandmarkLighthouse(landmark,ground,detail){
-  const layout=createStructureLayout(),T=STRUCTURE_TONES,REACH=3.6;
+  const layout=createStructureLayout(),T=STRUCTURE_TONES,REACH=5.5;
   const under=footprintGround(ground,-REACH,REACH,-REACH,REACH);
   addLighthouseTower(layout,{x:0,z:0,groundLow:under.low,groundHigh:under.high,heightM:landmark.heightM,detail});
   // the store: inland of the tower, across the way the headland faces
-  const out=landmark.headingDeg*Math.PI/180,sx=-Math.sin(out)*9-Math.cos(out)*3,sz=Math.cos(out)*9-Math.sin(out)*3;
-  const lot=footprintGround(ground,sx-2.6,sx+2.6,sz-2.2,sz+2.2);
-  if(lot.low>1.5&&lot.high-lot.low<4){
-    addHouse(layout,{x:sx,z:sz,widthM:5,depthM:4,wallM:2.5,riseM:1.4,wallTone:T.white,roofTone:T.tile,ridgeAlongX:true,ground,detail,chimney:false});
+  const out=landmark.headingDeg*Math.PI/180,sx=-Math.sin(out)*15-Math.cos(out)*5,sz=Math.cos(out)*15-Math.sin(out)*5;
+  const lot=footprintGround(ground,sx-4.6,sx+4.6,sz-3.6,sz+3.6);
+  if(lot.low>1.5&&lot.high-lot.low<5){
+    addHouse(layout,{x:sx,z:sz,widthM:9,depthM:7,wallM:3.6,riseM:2.6,wallTone:T.white,roofTone:T.tile,ridgeAlongX:true,ground,detail});
   }
   return layout;
 }
 
 /* ---- shipwreck ---- */
-// A plate tone by position along the hull: rust in patches, the same wreck always the same.
+// A plate tone by position along the hull: black paint gone to rust in patches, the same wreck always the same.
 function wreckTone(seed,i){
-  const T=STRUCTURE_TONES,tones=[T.rust,T.rustDark,T.rust,T.rustLight,T.rustDark,T.hullBlack];
+  const T=STRUCTURE_TONES,tones=[T.hullBlack,T.rustDark,T.hullBlack,T.rust,T.rustDark,T.hullBlack,T.rustLight,T.rustDark];
   return tones[Math.floor(landmarkRandom(seed,i)*tones.length)];
 }
 /**
@@ -342,7 +683,8 @@ function wreckTone(seed,i){
  */
 function layoutWreck(landmark,ground,detail){
   const L=LANDMARK_LOOK,T=STRUCTURE_TONES,layout=createStructureLayout(),seed=landmarkSeed(landmark);
-  const length=landmark.lengthM,beam=landmark.beamM,half=length/2,deck=L.wreckDeckM,top=deck+L.wreckBulwarkM;
+  const scale=landmark.lengthM/L.wreckModelLengthM;
+  const length=L.wreckModelLengthM,beam=landmark.beamM/scale,half=length/2,deck=L.wreckDeckM,top=deck+L.wreckBulwarkM;
   const stations=detail?16:8,BREAK=0.62; // the hull is broken at this share of its length
   // the hull, plate by plate; the two parts are made apart and the stern sags
   const partOf=i=>(i/stations<BREAK?0:1);
@@ -390,7 +732,8 @@ function layoutWreck(landmark,ground,detail){
     structureQuad(layout.shell,T.dark,[hx-2.4,-0.6,beam*0.47],[hx+1.9,-0.9,beam*0.47],[hx+2.6,1.5,beam*0.497],[hx-1.6,1.9,beam*0.497]);
     addFlatBox(layout.shell,T.rustDark,-half+1.6,-half+1.9,-2,top,beam*0.12,beam*0.16);
   }
-  finishWreckPose(layout,landmark,ground,half,beam,deck);
+  scaleStructureParts(layout.shell,0,scale);
+  finishWreckPose(layout,landmark,ground,scale);
   return layout;
 }
 // One cross-section of the wreck's hull at t (0: the bow at -x): { x, b (half beam), top, deck }.
@@ -398,16 +741,18 @@ function wreckStation(t,length,beam,top,deck){
   const sheer=(1-t)*(1-t)*length*0.03+t*t*length*0.012;
   return {x:-length/2+t*length,b:hullHalfBeam(t,beam/2),top:top+sheer,deck:deck+sheer*0.7};
 }
-// Heels the wreck toward the sea, turns it by its skew, sets it on the beach and adds its solids.
-function finishWreckPose(layout,landmark,ground,half,beam,deck){
+// Heels the wreck toward the sea, turns it by its skew, sets it on the beach and adds its solids. scale: how much
+// bigger than drawn it is.
+function finishWreckPose(layout,landmark,ground,scale){
   const L=LANDMARK_LOOK,heel=landmark.heelDeg*Math.PI/180,skew=landmark.skewDeg*Math.PI/180;
-  heelStructureParts(layout.shell,0,heel,-L.wreckDraughtM);
+  const half=landmark.lengthM/2,beam=landmark.beamM,draught=L.wreckDraughtM*scale,deck=L.wreckDeckM*scale;
+  heelStructureParts(layout.shell,0,heel,-draught);
   // the keel sits a little into the beach under the middle of the ship
-  const y=Math.max(ground(0,0),-1.2)+L.wreckDraughtM-0.7;
+  const y=Math.max(ground(0,0),-1.2)+draught-0.9*scale;
   moveStructureParts(layout.shell,0,0,y,0,skew);
-  const solid=layout.solids.length;
-  layout.solids.push({kind:'box',x0:-half,x1:half+1.4,y0:-L.wreckDraughtM-1.5,y1:deck+L.wreckBulwarkM,z0:-beam*0.42,z1:beam*0.62,yaw:0,roll:0});
-  layout.solids.push({kind:'box',x0:half*0.42+1.4,x1:half*0.78+1.4,y0:deck-1,y1:deck+4.4,z0:-beam*0.2,z1:beam*0.75,yaw:0,roll:0});
+  const solid=layout.solids.length,aft=1.4*scale;
+  layout.solids.push({kind:'box',x0:-half,x1:half+aft,y0:-draught-1.5,y1:deck+L.wreckBulwarkM*scale,z0:-beam*0.42,z1:beam*0.62,yaw:0,roll:0});
+  layout.solids.push({kind:'box',x0:half*0.42+aft,x1:half*0.78+aft,y0:deck-1,y1:deck+4.4*scale,z0:-beam*0.2,z1:beam*0.75,yaw:0,roll:0});
   moveStructureParts(layout.solids,solid,0,y,0,skew);
 }
 
