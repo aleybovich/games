@@ -1,40 +1,48 @@
 'use strict';
 /* js/core/drop-replay-model.js: the water bomber's drop replay, pure logic (no DOM, no THREE, no sim; unit-tested in
-   Node). When a drop lands the flight pauses and a short replay shows it (ARCHITECTURE 4.6, 4.23): the water falling
-   from the release to the ground, the splash and what it did to the fire, seen from a camera that eases out of the
-   pilot's view, circles the scene and eases back. Everything here is planned once, when the replay starts:
+   Node). When a drop lands the flight pauses and a short replay shows it (ARCHITECTURE 4.6, 4.23): the aircraft flying
+   the pass and the water leaving its belly, falling and coming down, and what it did to the fire. Everything here is
+   planned once, when the replay starts:
    - the timeline: real seconds of the replay (tau) to seconds of the drop (s, 0 at the release): a little before the
-     release while the camera eases out, the fall sped up where it is high and slowed to half speed into the impact,
+     release while the camera moves in, the fall sped up where it is high and slowed to half speed into the impact,
      then the fire's response at normal speed;
-   - the camera: an orbit around the fire and the splash, framed to hold both, never below the ground plus a margin
-     and raised where the ground would hide the scene;
-   - the fire: how strongly each part of it burns, smokes and steams at each moment, from the drop's verdict;
-   - the ghost of the aircraft's pass (the aircraft itself stays frozen where it is): from the release to where the
-     aircraft is now, which it reaches at the impact.
+   - the camera: it tilts up from the pilot's view into the sky, moves there, and comes down on a camera standing
+     beside the track just past the release, which the aircraft flies past close by; it follows the water down to the
+     fire, then circles the fire and the splash, and goes back to the pilot's view the same way (through the sky). It
+     is never below the ground plus a margin and is raised where the ground would hide the scene;
+   - the aircraft: the one the pilot flies stays frozen where it is; a copy flies the pass from before the release to
+     past where the aircraft is now, and the two change places while the camera looks at the sky (nothing to see of
+     either), so the aircraft is never seen twice nor seen to jump;
+   - the fire: how strongly each part of it burns, smokes and steams at each moment, from the drop's verdict.
    The water is the drop model's own (water-drop-model.js: dropAt, the wet patch, the fire's sample points), so the
    replay shows the drop that was scored. Drawn by js/core/drop-replay-view.js. Needs water-drop-model.js. */
 
 function defaultDropReplayConfig(){
   return {
-    durationS:6,          // the whole replay, real seconds ...
+    durationS:6.3,        // the whole replay, real seconds ...
     minS:5,maxS:7,        // ... kept within these
-    inS:1.0,              // the camera eases from the pilot's view to the replay over this long ...
-    outS:1.0,             // ... and back over this long at the end
-    leadS:0.7,            // drop seconds shown before the release, while the camera eases out
-    fallShare:0.55,       // share of the time between the eases that the fall gets (the fire's response the rest)
+    inS:1.0,              // the camera goes from the pilot's view to the replay's over this long ...
+    outS:1.1,             // ... and back over this long at the end
+    leadS:0.9,            // drop seconds shown before the release, while the camera moves in
+    fallShare:0.55,       // share of the time between the two that the fall gets (the fire's response the rest)
     slowRate:0.5,         // the fall's last moments play at this speed ...
     slowSceneS:0.45,      // ... for this many drop seconds before the impact
     afterRate:0.8,        // mean speed after the impact (it ramps from slowRate up to 1)
-    // the camera: it circles the scene the same way round all through (dir), its bearing from the middle of the scene
-    // measured from the pilot's view (which looks on from beyond the fire, along the aircraft's track): side-on to the
-    // fall when the water leaves, still nearly side-on when it lands (the gap of a miss reads across the screen), then
-    // round to the other side, from where it eases back to the pilot's view
-    releaseDeg:90,        // the orbit's bearing at the release ...
-    impactDeg:130,        // ... at the impact ...
-    endDeg:262,           // ... and when it starts to ease back
-    elevationDeg:15,      // how high above the scene the orbit looks on from
-    fallDistPerM:1.6,     // camera distance per metre of the radius of what it frames: the fall ...
-    afterDistPerM:1.9,    // ... and after the impact the fire and the splash
+    // the way in and out: the camera tilts up to the sky, moves while it sees nothing but sky, and tilts down again
+    skyDeg:82,            // how far up it looks (all but straight up: nothing on the ground in the shot)
+    skyUpShare:0.3,       // it is looking up by this share of the way ...
+    skyDownShare:0.42,    // ... and starts down from this share
+    skyTurnFrom:0.2,skyTurnTo:0.52, // it turns to its new heading between these shares (while it looks up)
+    moveFrom:0.14,moveTo:0.7,      // it moves between these shares
+    // the pass: a camera standing beside the track just past the release, a little below the aircraft
+    passAheadM:24,        // along the track from the release point ...
+    passSideM:34,         // ... to the side of it ...
+    passUpM:-4,           // ... and this far above the aircraft's height
+    planeBelowM:2.5,      // it aims this far below the aircraft (the water leaving its belly in the shot)
+    // then round the fire and the splash
+    sweepDeg:150,         // how far the camera circles after the impact
+    elevationDeg:15,      // how high above the scene it looks on from
+    afterDistPerM:1.9,    // camera distance per metre of the radius of what it frames (the fire and the splash)
     minDistM:95,maxDistM:320,
     clearM:30,            // the camera stays this far above the ground (the tallest trees are about 25 m)
     chaseClearM:1.4,      // what the chase camera keeps (camera.js): the ends of the eases need no more
@@ -42,17 +50,12 @@ function defaultDropReplayConfig(){
     sightFromShare:0.25,  // ... from this share of the way out from the aim
     maxLiftM:420,         // the camera is never raised more than this
     lookUpM:6,            // the camera aims this far above the middle of the scene
-    cloudLookShare:0.5,   // during the fall the aim is pulled this far toward the falling water
     sampleS:1/30,         // the camera path is planned at this step
     liftHoldSamples:24,   // a raise is held this many samples to each side ...
     liftBlurSamples:12,   // ... and then smoothed over this many (twice), so it never comes too late
-    // the ghost of the pass
-    ghostOpacity:0.42,
-    ghostFadeInS:0.35,    // drop seconds to fade in at the start, and out as it reaches the aircraft
-    ghostFadeOutS:0.6,
     // the fire's response (drop seconds after the impact)
-    steamPeakS:0.2,       // the steam bursts up to its peak this soon ...
-    steamDecayS:1.2,      // ... then dies away with this time constant
+    steamPeakS:0.25,      // the steam bursts up to its peak this soon ...
+    steamDecayS:1.0,      // ... then dies away with this time constant
   };
 }
 
@@ -105,16 +108,17 @@ function dropReplayCells(fire,impact,miss,dropCfg){
 /* The fire at u drop seconds after the impact (negative before it), for a drop of `kind` on a fire that burned with
    strength `before` and burns with `after` now. Writes into out (0..1 each):
    wetFlame / dryFlame: the flames on the wetted / the dry part of the fire; darkSmoke: its dark smoke;
-   steam: the steam bursting from the wet part; char: the burnt ground showing; wetGround: the wet patch showing. */
+   steam: the steam rising off the wet part where it burned (a puff, then dying away); smoulder: the thin smoke still
+   rising here and there from the burnt ground once its flames are out; wetGround: the wet patch showing.
+   (The ground under the fire is burnt black all along: it has been burning a while.) */
 function replayFireAt(kind,u,before,after,cfg,out){
-  out.wetFlame=before;out.dryFlame=before;out.darkSmoke=before;out.steam=0;out.char=0;out.wetGround=0;
+  out.wetFlame=before;out.dryFlame=before;out.darkSmoke=before;out.steam=0;out.smoulder=0;out.wetGround=0;
   if(u<0)return out;
   out.wetGround=replayStep(0,0.8,u);
   if(kind==='miss')return out;
-  const burst=u<cfg.steamPeakS?u/cfg.steamPeakS:Math.exp(-(u-cfg.steamPeakS)/cfg.steamDecayS);
-  out.steam=burst;
+  out.steam=u<cfg.steamPeakS?u/cfg.steamPeakS:Math.exp(-(u-cfg.steamPeakS)/cfg.steamDecayS);
   out.wetFlame=before*(1-replayStep(0.05,1.0,u));
-  out.char=replayStep(0.2,2.0,u);
+  out.smoulder=replayStep(0.4,1.4,u);
   if(kind==='out'){
     out.dryFlame=before*(1-replayStep(0.3,1.8,u)); // the rest is smothered a moment later
     out.darkSmoke=before*(1-replayStep(0,1.5,u));
@@ -178,21 +182,22 @@ function replayKnotsAt(k,tau){
   return z.s+(tau-z.t)*z.m;
 }
 
-/* How far the replay camera has taken over from the pilot's view at tau (0 .. 1 .. 0). */
+/* How far the replay camera has moved from the pilot's view at tau (0 .. 1 .. 0): it moves while it looks at the sky. */
 function replayCameraWeight(tl,tau,cfg){
-  return replaySmoother(tau/cfg.inS)*replaySmoother((tl.durationS-tau)/cfg.outS);
+  const span=cfg.moveTo-cfg.moveFrom;
+  return replaySmoother((tau/cfg.inS-cfg.moveFrom)/span)*replaySmoother(((tl.durationS-tau)/cfg.outS-cfg.moveFrom)/span);
 }
 
-/* ---- the ghost of the pass, and the water ---- */
+/* ---- the aircraft's pass, and the water ---- */
 
 /* The aircraft's path from the release (relPos, relVel: [x, y, z] arrays) to where it is now (endPos, endVel), which it
-   reached fallS after the release: a cubic with the right position and velocity at both ends. */
+   reached fallS after the release: a cubic with the right position and velocity at both ends, straight on beyond. */
 function planReplayGhost(relPos,relVel,endPos,endVel,fallS){
   return {relPos:relPos.slice(),relVel:relVel.slice(),endPos:endPos.slice(),endVel:endVel.slice(),fallS:Math.max(0.05,fallS)};
 }
 
-/* Where the ghost is at drop second s ({ x, y, z } into out) and how far it has turned from the attitude at the release
-   to the one now (out.turn, 0..1). */
+/* Where the copy of the aircraft is at drop second s ({ x, y, z } into out) and how far it has turned from the attitude
+   at the release to the one now (out.turn, 0..1). */
 function replayGhostAt(g,s,out){
   const T=g.fallS;
   if(s<=0){
@@ -210,11 +215,11 @@ function replayGhostAt(g,s,out){
   return out;
 }
 
-/* How visible the ghost is at drop second s: fades in at the start and out as it reaches the aircraft at the impact. */
-function replayGhostOpacity(g,s,leadS,cfg){
-  const fadeIn=replayStep(-leadS,-leadS+cfg.ghostFadeInS,s);
-  const fadeOut=1-replayStep(g.fallS-cfg.ghostFadeOutS,g.fallS,s);
-  return cfg.ghostOpacity*Math.min(fadeIn,fadeOut);
+/* When the copy of the aircraft flies the pass and the aircraft itself is hidden: { fromS, toS } (real seconds of the
+   replay), the middle of the two looks at the sky. Outside it the aircraft is seen frozen where it is. */
+function replayPlaneShown(tl,cfg){
+  const mid=(cfg.skyUpShare+cfg.skyDownShare)/2;
+  return {fromS:cfg.inS*mid,toS:tl.durationS-cfg.outS*mid};
 }
 
 /* The middle of the falling water at drop second s ({ x, y, z, vx, vy, vz }): the drop model's own path, held at the
@@ -226,76 +231,101 @@ function replayWaterAt(release,impact,s,dropCfg,out){
 
 /* ---- the camera ---- */
 
-/* What the camera frames: the fall (from the release to the wet patch) and, after the impact, the fire and the splash.
-   scene: { fire, impact, release, fireRadiusM, footHalfLengthM }. Returns { fall: { x, z, y, distM }, after: { x, z,
-   y, distM } }: the middle of each (y the ground there) and how far out the camera stands for it. */
+/* What the camera circles after the impact: the fire and the splash. scene: { fire, impact, fireRadiusM,
+   footHalfLengthM }. Returns { x, z, y, distM }: their middle (y the ground there) and how far out the camera stands. */
 function replayFraming(scene,groundAt,cfg){
-  const f=scene.fire,i=scene.impact,r=scene.release;
-  const dist=m=>Math.min(cfg.maxDistM,Math.max(cfg.minDistM,m));
-  const ax=(f.x+i.x)/2,az=(f.z+i.z)/2,half=Math.hypot(f.x-i.x,f.z-i.z)/2;
-  const afterR=Math.max(half+scene.fireRadiusM+10,half+scene.footHalfLengthM);
-  // the fall: around the impact, a quarter of the way toward the release (the aim follows the water up there), and
-  // the fire too when the water misses it: the middle of the box holding the fire and that stretch of the fall
-  const qx=i.x+(r.x-i.x)*0.5,qz=i.z+(r.z-i.z)*0.5;
-  const fx=(Math.min(i.x,qx,f.x)+Math.max(i.x,qx,f.x))/2,fz=(Math.min(i.z,qz,f.z)+Math.max(i.z,qz,f.z))/2,fallY=groundAt(fx,fz);
-  const toFire=Math.hypot(f.x-fx,f.z-fz)+scene.fireRadiusM+10;
-  const fallR=Math.max(Math.hypot(r.x-i.x,r.z-i.z)*0.6+scene.footHalfLengthM*0.3,(r.y-Math.min(fallY,i.y))*0.8,afterR*0.8,toFire*1.2);
-  return {
-    fall:{x:fx,z:fz,y:fallY,distM:dist(fallR*cfg.fallDistPerM)},
-    after:{x:ax,z:az,y:groundAt(ax,az),distM:dist(afterR*cfg.afterDistPerM)},
-  };
+  const f=scene.fire,i=scene.impact;
+  const x=(f.x+i.x)/2,z=(f.z+i.z)/2,half=Math.hypot(f.x-i.x,f.z-i.z)/2;
+  const r=Math.max(half+scene.fireRadiusM+10,half+scene.footHalfLengthM);
+  return {x,z,y:groundAt(x,z),distM:Math.min(cfg.maxDistM,Math.max(cfg.minDistM,r*cfg.afterDistPerM))};
 }
 
 /* Bearing (rad, clockwise from north) of the point (x, z) seen from (cx, cz). */
 function replayBearing(cx,cz,x,z){return Math.atan2(x-cx,-(z-cz));}
+function replayWrapAngle(a){while(a>Math.PI)a-=2*Math.PI;while(a<-Math.PI)a+=2*Math.PI;return a;}
 
-/* The orbit's bearing offset from the pilot's view (rad, in the orbit's direction): through releaseDeg at the release,
-   impactDeg at the impact and endDeg where it eases back (a monotone cubic through them), carried on straight before
-   and after. Returns its knots for replayOrbitOffset. */
-function planReplayOrbit(tl,cfg){
-  const D=Math.PI/180;
-  const knots=[{t:cfg.inS,s:cfg.releaseDeg*D,m:0},{t:tl.impactAtS,s:cfg.impactDeg*D,m:0},{t:tl.outAtS,s:cfg.endDeg*D,m:0}];
-  const c0=(knots[1].s-knots[0].s)/(knots[1].t-knots[0].t),c1=(knots[2].s-knots[1].s)/(knots[2].t-knots[1].t);
-  knots[0].m=c0;knots[1].m=(c0+c1)/2;knots[2].m=c1;
-  monotoneKnots(knots);
-  return knots;
-}
-function replayOrbitOffset(plan,tau){
-  return replayKnotsAt(plan.orbitKnots,tau);
+/* Where the camera of the pass stands, on side `side` (+1 right of the track, -1 left): just past the release point,
+   beside the track, a little below the aircraft: { x, y, z }. */
+function replayPassPoint(plan,side,cfg){
+  const r=plan.ghost.relPos,tx=plan.impact.trackX,tz=plan.impact.trackZ;
+  return {x:r[0]+tx*cfg.passAheadM-tz*side*cfg.passSideM,y:r[1]+cfg.passUpM,z:r[2]+tz*cfg.passAheadM+tx*side*cfg.passSideM};
 }
 
-/* The camera before any raise for the ground, at tau, into out: { px, py, pz, lx, ly, lz, ux, uy, uz, w }. */
-function replayRawCamera(plan,tau,cfg,out){
-  const tl=plan.timeline,fr=plan.framing,from=plan.from;
-  const w=replayCameraWeight(tl,tau,cfg);
-  // from framing the fall to framing the fire and the splash, around the impact
-  const k=replayStep(tl.impactAtS-0.7,tl.impactAtS+1.1,tau);
-  const cx=replayLerp(fr.fall.x,fr.after.x,k),cz=replayLerp(fr.fall.z,fr.after.z,k),cy=replayLerp(fr.fall.y,fr.after.y,k);
-  const d=replayLerp(fr.fall.distM,fr.after.distM,k);
-  const theta=plan.fromBearing+plan.dir*replayOrbitOffset(plan,tau);
+/* Where the replay's own camera stands at tau and what it aims at, into out { px, py, pz, ax, ay, az }: at the pass
+   point until the water lands, then circling the fire and the splash (from the pass point's bearing, distance and
+   height round to the orbit's) in the direction plan.dir. */
+const REPLAY_AT={x:0,y:0,z:0,turn:0};
+function replayScenePose(plan,tau,cfg,out){
+  const tl=plan.timeline,fr=plan.framing,pass=plan.pass,s=replaySceneTime(tl,tau);
+  // where it stands: polar around the middle of the fire and the splash
+  const k=replayStep(tl.impactAtS-0.15,tl.impactAtS+1.5,tau);
+  const sweep=replaySmoother((tau-tl.impactAtS+0.15)/(tl.durationS-tl.impactAtS+0.15))*cfg.sweepDeg*Math.PI/180;
+  const theta=pass.bearing+plan.dir*sweep;
   const e=cfg.elevationDeg*Math.PI/180;
-  const ox=cx+Math.sin(theta)*d*Math.cos(e),oz=cz-Math.cos(theta)*d*Math.cos(e),oy=cy+d*Math.sin(e);
-  // the aim: the middle of what is framed, pulled toward the water while it falls
-  const s=replaySceneTime(tl,tau),water=replayWaterAt(plan.release,plan.impact,s,plan.dropCfg,plan.scratch);
-  const pull=cfg.cloudLookShare*(1-replayStep(tl.impactAtS-0.2,tl.impactAtS+1.0,tau));
-  const fx=cx,fy=cy+cfg.lookUpM,fz=cz;
-  const lx=replayLerp(fx,water.x,pull),ly=replayLerp(fy,water.y,pull),lz=replayLerp(fz,water.z,pull);
-  out.px=replayLerp(from.pos[0],ox,w);out.py=replayLerp(from.pos[1],oy,w);out.pz=replayLerp(from.pos[2],oz,w);
-  out.lx=replayLerp(from.look[0],lx,w);out.ly=replayLerp(from.look[1],ly,w);out.lz=replayLerp(from.look[2],lz,w);
+  const radius=replayLerp(pass.radius,fr.distM*Math.cos(e),k),height=replayLerp(pass.height,fr.distM*Math.sin(e),k);
+  out.px=fr.x+Math.sin(theta)*radius;out.pz=fr.z-Math.cos(theta)*radius;out.py=fr.y+height;
+  // what it aims at: the aircraft as it releases, then the falling water, then the fire and the splash
+  const plane=replayGhostAt(plan.ghost,s,REPLAY_AT);
+  const px=plane.x,py=plane.y-cfg.planeBelowM,pz=plane.z;
+  const water=replayWaterAt(plan.release,plan.impact,s,plan.dropCfg,plan.scratch);
+  const a1=replayStep(0.1,0.9,s);
+  const a2=replayStep(tl.impactAtS-0.8,tl.impactAtS+0.6,tau);
+  const mx=replayLerp(px,water.x,a1),my=replayLerp(py,water.y,a1),mz=replayLerp(pz,water.z,a1);
+  out.ax=replayLerp(mx,fr.x,a2);out.ay=replayLerp(my,fr.y+cfg.lookUpM,a2);out.az=replayLerp(mz,fr.z,a2);
+  return out;
+}
+
+/* The direction the camera looks (unit, into out { x, y, z }) at the share u of the way from the pilot's view (u 0:
+   d0) to the replay's (u 1: d1): up into the sky, round to the new heading while it looks up, and down again. */
+function replaySkyLook(d0,d1,u,cfg,out){
+  const up=replaySmoother(u/cfg.skyUpShare),down=replaySmoother((u-cfg.skyDownShare)/(1-cfg.skyDownShare));
+  const y0=Math.atan2(d0.x,-d0.z),y1=Math.atan2(d1.x,-d1.z);
+  const yaw=y0+replayWrapAngle(y1-y0)*replaySmoother((u-cfg.skyTurnFrom)/(cfg.skyTurnTo-cfg.skyTurnFrom));
+  const e=cfg.skyDeg*Math.PI/180;
+  const sx=Math.sin(yaw)*Math.cos(e),sy=Math.sin(e),sz=-Math.cos(yaw)*Math.cos(e);
+  let x,y,z;
+  if(u<=cfg.skyDownShare){x=replayLerp(d0.x,sx,up);y=replayLerp(d0.y,sy,up);z=replayLerp(d0.z,sz,up);}
+  else{x=replayLerp(sx,d1.x,down);y=replayLerp(sy,d1.y,down);z=replayLerp(sz,d1.z,down);}
+  const l=Math.hypot(x,y,z)||1;
+  out.x=x/l;out.y=y/l;out.z=z/l;
+  return out;
+}
+
+function replayUnit(x,y,z,out){const l=Math.hypot(x,y,z)||1;out.x=x/l;out.y=y/l;out.z=z/l;return out;}
+
+/* The camera before any raise for the ground, at tau, into out: { px, py, pz, lx, ly, lz, ux, uy, uz, w } and the
+   replay's aim { ax, ay, az } (what the raise keeps in sight). */
+const REPLAY_SCENE={px:0,py:0,pz:0,ax:0,ay:0,az:0},REPLAY_D0={x:0,y:0,z:0},REPLAY_D1={x:0,y:0,z:0},REPLAY_DIR={x:0,y:0,z:0};
+function replayRawCamera(plan,tau,cfg,out){
+  const tl=plan.timeline,from=plan.from,sc=replayScenePose(plan,tau,cfg,REPLAY_SCENE);
+  const w=replayCameraWeight(tl,tau,cfg);
+  out.px=replayLerp(from.pos[0],sc.px,w);out.py=replayLerp(from.pos[1],sc.py,w);out.pz=replayLerp(from.pos[2],sc.pz,w);
+  out.ax=sc.ax;out.ay=sc.ay;out.az=sc.az;
+  // where it looks: the pilot's way, the sky, the replay's aim (and back the same way at the end)
+  const fromReach=Math.hypot(from.look[0]-from.pos[0],from.look[1]-from.pos[1],from.look[2]-from.pos[2]);
+  const sceneReach=Math.hypot(sc.ax-out.px,sc.ay-out.py,sc.az-out.pz);
+  replayUnit(from.look[0]-from.pos[0],from.look[1]-from.pos[1],from.look[2]-from.pos[2],REPLAY_D0);
+  replayUnit(sc.ax-out.px,sc.ay-out.py,sc.az-out.pz,REPLAY_D1);
+  let u=1;
+  if(tau<cfg.inS)u=tau/cfg.inS;
+  else if(tau>tl.durationS-cfg.outS)u=(tl.durationS-tau)/cfg.outS;
+  const d=u>=1?REPLAY_D1:replaySkyLook(REPLAY_D0,REPLAY_D1,u,cfg,REPLAY_DIR);
+  const reach=replayLerp(fromReach,sceneReach,w);
+  out.lx=out.px+d.x*reach;out.ly=out.py+d.y*reach;out.lz=out.pz+d.z*reach;
   const ux=replayLerp(from.up[0],0,w),uy=replayLerp(from.up[1],1,w),uz=replayLerp(from.up[2],0,w),ul=Math.hypot(ux,uy,uz)||1;
   out.ux=ux/ul;out.uy=uy/ul;out.uz=uz/ul;out.w=w;
   return out;
 }
 
-/* How much the raw camera must be raised at this sample: above the ground by the margin, and its line to the aim
-   clear of the ground (both only as far as the replay has taken over from the pilot's view). */
+/* How much the raw camera must be raised at this sample: above the ground by the margin, and its line to the replay's
+   aim clear of the ground (both only as far as the replay has taken over from the pilot's view). */
 function replayLiftNeeded(c,groundAt,cfg){
   const margin=replayLerp(cfg.chaseClearM,cfg.clearM,c.w);
   let need=groundAt(c.px,c.pz)+margin-c.py;
   if(c.w>0.5){
     for(let f=cfg.sightFromShare;f<0.96;f+=0.1){
-      const qx=c.lx+(c.px-c.lx)*f,qz=c.lz+(c.pz-c.lz)*f;
-      const wantY=c.ly+(groundAt(qx,qz)+cfg.sightClearM-c.ly)/f;
+      const qx=c.ax+(c.px-c.ax)*f,qz=c.az+(c.pz-c.az)*f;
+      const wantY=c.ay+(groundAt(qx,qz)+cfg.sightClearM-c.ay)/f;
       need=Math.max(need,wantY-c.py);
     }
   }
@@ -315,10 +345,13 @@ function boxBlur(a,r){
   return out;
 }
 
-/* Plans the camera for one orbit direction (dir +1 clockwise, -1 the other way): samples every cfg.sampleS of the
-   replay, raised where needed. Returns { dir, cost, samples: Float64Array of 10 per sample, n, stepS }. */
-function planReplayCameraPath(plan,dir,groundAt,cfg){
+/* Plans the camera for the pass seen from one side of the track (side +1 its right, -1 its left) and the fire circled
+   one way (dir +1 clockwise, -1 the other way): samples every cfg.sampleS of the replay, raised where needed.
+   Returns { side, dir, cost, samples: Float64Array of 10 per sample, n, stepS, pass }. */
+function planReplayCameraPath(plan,side,dir,groundAt,cfg){
   plan.dir=dir;
+  const p=replayPassPoint(plan,side,cfg),fr=plan.framing;
+  plan.pass={x:p.x,y:p.y,z:p.z,bearing:replayBearing(fr.x,fr.z,p.x,p.z),radius:Math.hypot(p.x-fr.x,p.z-fr.z),height:p.y-fr.y};
   const n=Math.ceil(plan.timeline.durationS/cfg.sampleS)+1,stepS=plan.timeline.durationS/(n-1);
   const raw=[],lift=new Float64Array(n);
   // the raise is applied in proportion to how far the replay has the camera (w), so the eases start and end exactly
@@ -336,7 +369,7 @@ function planReplayCameraPath(plan,dir,groundAt,cfg){
     samples[o+3]=c.lx;samples[o+4]=c.ly;samples[o+5]=c.lz;
     samples[o+6]=c.ux;samples[o+7]=c.uy;samples[o+8]=c.uz;samples[o+9]=c.w;
   }
-  return {dir,cost,samples,n,stepS};
+  return {side,dir,cost,samples,n,stepS,pass:plan.pass};
 }
 
 /* The camera at tau into out: { px, py, pz (where it is), lx, ly, lz (what it aims at), ux, uy, uz (its up), w (how
@@ -362,22 +395,24 @@ function replayCameraAt(path,tau,out){
 function planDropReplay(input,groundAt,cfg,dropCfg){
   const caption=dropReplayCaption(input.verdict,dropCfg);
   const timeline=planReplayTimeline(input.impact.t,cfg);
-  const scene={fire:input.fire,impact:input.impact,release:input.release,fireRadiusM:dropCfg.fireRadiusM,footHalfLengthM:dropCfg.footHalfLengthM};
-  const framing=replayFraming(scene,groundAt,cfg);
+  const scene={fire:input.fire,impact:input.impact,fireRadiusM:dropCfg.fireRadiusM,footHalfLengthM:dropCfg.footHalfLengthM};
   const plan={
-    kind:caption.kind,caption,timeline,framing,dropCfg,
+    kind:caption.kind,caption,timeline,framing:replayFraming(scene,groundAt,cfg),dropCfg,
     release:input.release,impact:input.impact,fire:input.fire,verdict:input.verdict,
     before:input.strengthBefore,after:input.verdict.strength,coverage:input.verdict.coverage,
-    from:input.from,fromBearing:replayBearing(framing.after.x,framing.after.z,input.from.pos[0],input.from.pos[2]),
-    orbitKnots:planReplayOrbit(timeline,cfg),
+    from:input.from,
     ghost:planReplayGhost(input.aircraft.relPos,input.aircraft.relVel,input.aircraft.pos,input.aircraft.vel,input.impact.t),
+    planeShown:replayPlaneShown(timeline,cfg),
     cells:dropReplayCells(input.fire,input.impact,input.verdict.miss,dropCfg),
     scratch:{x:0,y:0,z:0,vx:0,vy:0,vz:0},
-    dir:1,camera:null,
+    dir:1,side:1,pass:null,camera:null,
   };
-  // round the side that needs the camera raised less
-  const a=planReplayCameraPath(plan,1,groundAt,cfg),b=planReplayCameraPath(plan,-1,groundAt,cfg);
-  const best=b.cost<a.cost?b:a;
-  plan.dir=best.dir;plan.camera=best;
+  // the side of the track and the way round that need the camera raised least (on a hillside: over the valley)
+  let best=null;
+  for(const side of [1,-1])for(const dir of [1,-1]){
+    const path=planReplayCameraPath(plan,side,dir,groundAt,cfg);
+    if(!best||path.cost<best.cost-1e-6)best=path;
+  }
+  plan.dir=best.dir;plan.side=best.side;plan.camera=best;plan.pass=best.pass;
   return plan;
 }

@@ -1,7 +1,8 @@
 // The water bomber's drop replay (js/core/drop-replay-model.js): its timeline (the drop from before the release to
 // after the impact, slowed into the impact, within 5 to 7 s), the camera's path (smooth, from the pilot's view and
-// back to it, never below the ground plus a margin, raised where the ground would hide the scene), the fire's
-// response to each verdict, the verdict line, and the ghost of the pass.
+// back to it through the sky, never below the ground plus a margin, raised where the ground would hide the scene), the
+// aircraft's pass (seen close by as it releases, never seen twice), the fire's response to each verdict and the
+// verdict line.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadClassicScripts } from './helpers/load-classic.js';
@@ -11,7 +12,7 @@ loadClassicScripts('js/core/water-drop-model.js', 'js/core/drop-replay-model.js'
 const {
   defaultWaterDropConfig, dropRelease, dropImpact, judgeDrop, defaultDropReplayConfig, planReplayTimeline,
   replaySceneTime, replayCameraWeight, dropReplayCaption, dropReplayKind, replayFireAt, planDropReplay,
-  replayCameraAt, replayGhostAt, replayGhostOpacity,
+  replayCameraAt, replayGhostAt,
 } = globalThis;
 
 const DROP = defaultWaterDropConfig();
@@ -47,6 +48,7 @@ test('the timeline: a moment before the release, the whole fall, the impact slow
 
 test('the replay camera takes over from the pilot\'s view and gives it back: 0 at both ends, all of it in the middle', () => {
   const tl = planReplayTimeline(4, CFG);
+  assert.ok(tl.durationS >= 5 && tl.durationS <= 7);
   assert.equal(replayCameraWeight(tl, 0, CFG), 0);
   assert.equal(replayCameraWeight(tl, tl.durationS, CFG), 0);
   assert.equal(replayCameraWeight(tl, tl.impactAtS, CFG), 1);
@@ -127,17 +129,20 @@ test('the camera moves smoothly, starts in the pilot\'s view and ends in it, and
     near(c.pz, view.pos[2], 1e-6, `${what} z`);
     near(c.lx, view.look[0], 1e-6, `${what} aim x`);
   }
-  // speed and acceleration stay bounded (the eases back cover a few hundred metres in a second): no jumps
+  // speed and acceleration stay bounded while the camera shows the scene: no jumps. It moves fast only while it looks
+  // up at the sky on its way in and out (nothing on screen moves with it then)
+  const elevation = c => Math.atan2(c.ly - c.py, Math.hypot(c.lx - c.px, c.lz - c.pz)) * 180 / Math.PI;
   let lastV = null;
   for (let i = 1; i < samples.length; i++) {
     const a = samples[i - 1].c;
     const b = samples[i].c;
     const v = [(b.px - a.px) * 120, (b.py - a.py) * 120, (b.pz - a.pz) * 120];
     const speed = Math.hypot(...v);
-    assert.ok(speed < 400, `${speed.toFixed(0)} m/s at ${samples[i].t.toFixed(2)} s`);
+    const sky = elevation(a) > 40 && elevation(b) > 40;
+    assert.ok(speed < (sky ? 1500 : 400), `${speed.toFixed(0)} m/s at ${samples[i].t.toFixed(2)} s`);
     if (lastV) {
       const accel = Math.hypot(v[0] - lastV[0], v[1] - lastV[1], v[2] - lastV[2]) * 120;
-      assert.ok(accel < 2500, `${accel.toFixed(0)} m/s² at ${samples[i].t.toFixed(2)} s`);
+      assert.ok(accel < (sky ? 12000 : 2500), `${accel.toFixed(0)} m/s² at ${samples[i].t.toFixed(2)} s`);
     }
     lastV = v;
   }
@@ -158,36 +163,36 @@ test('the camera moves smoothly, starts in the pilot\'s view and ends in it, and
     prev = bearing;
   }
   const deg = Math.abs(turned) * 180 / Math.PI;
-  assert.ok(deg >= 120 && deg <= 270, `the orbit turns ${deg.toFixed(0)} degrees while it has the camera`);
+  assert.ok(deg >= 100 && deg <= 270, `the orbit turns ${deg.toFixed(0)} degrees while it has the camera`);
 });
 
-/* ---- the fire, the verdict line, the ghost ---- */
+/* ---- the fire, the verdict line, the aircraft ---- */
 
 test('the fire answers the verdict: out, partly out, or burning on beside a miss', () => {
   const at = (kind, u, before = 1, after = 0) => replayFireAt(kind, u, before, after, CFG, {});
   for (const kind of ['out', 'partial', 'miss']) {
     const early = at(kind, -1, 1, 0.5);
-    assert.deepEqual(early, { wetFlame: 1, dryFlame: 1, darkSmoke: 1, steam: 0, char: 0, wetGround: 0 }, `${kind}: as it was before the impact`);
+    assert.deepEqual(early, { wetFlame: 1, dryFlame: 1, darkSmoke: 1, steam: 0, smoulder: 0, wetGround: 0 }, `${kind}: as it was before the impact`);
   }
   const out = at('out', 2.5);
   assert.equal(out.wetFlame, 0);
   assert.equal(out.dryFlame, 0);
   assert.equal(out.darkSmoke, 0);
-  assert.equal(out.char, 1);
-  assert.ok(at('out', 0.2).steam > 0.9, 'a burst of steam');
+  assert.equal(out.smoulder, 1, 'the burnt ground smoulders on');
+  assert.ok(at('out', CFG.steamPeakS).steam > 0.9, 'a burst of steam');
   assert.ok(at('out', 3).steam < 0.15, 'that dies away');
   const partial = at('partial', 2.5, 1, 0.4);
   assert.equal(partial.wetFlame, 0, 'the wet part dies');
   near(partial.dryFlame, 0.4, 1e-9, 'the rest burns on, smaller');
   near(partial.darkSmoke, 0.4, 1e-9);
-  assert.ok(at('partial', 0.2, 1, 0.4).steam > 0.9);
+  assert.ok(at('partial', CFG.steamPeakS, 1, 0.4).steam > 0.9);
   for (const u of [0, 0.5, 1, 2, 4]) {
     const miss = at('miss', u, 0.8, 0.8);
     assert.equal(miss.wetFlame, 0.8, 'a miss changes nothing on the fire');
     assert.equal(miss.dryFlame, 0.8);
     assert.equal(miss.darkSmoke, 0.8);
     assert.equal(miss.steam, 0);
-    assert.equal(miss.char, 0);
+    assert.equal(miss.smoulder, 0);
   }
   assert.equal(at('miss', 2).wetGround, 1, 'the wet ground shows where the water went');
 });
@@ -217,7 +222,7 @@ test('the fire is drawn at the points the drop is scored at: as many of them wet
   }
 });
 
-test('the ghost of the pass flies from the release to where the aircraft is now, which it reaches at the impact', () => {
+test('the copy of the aircraft flies from the release to where the aircraft is now, which it reaches at the impact', () => {
   const { plan, release, impact } = plannedDrop(FLAT, {});
   const g = plan.ghost;
   const at0 = replayGhostAt(g, 0, {});
@@ -233,7 +238,43 @@ test('the ghost of the pass flies from the release to where the aircraft is now,
     const b = replayGhostAt(g, s + 1e-6, {});
     assert.ok(Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) < 1e-3);
   }
-  assert.equal(replayGhostOpacity(g, -CFG.leadS, CFG.leadS, CFG), 0, 'fades in');
-  assert.ok(replayGhostOpacity(g, 0, CFG.leadS, CFG) > 0.3);
-  assert.equal(replayGhostOpacity(g, impact.t, CFG.leadS, CFG), 0, 'and is gone into the aircraft at the impact');
+});
+
+/** The angle (degrees) between where the camera c looks and the point p seen from it. */
+function offAim(c, p) {
+  const d = [c.lx - c.px, c.ly - c.py, c.lz - c.pz];
+  const q = [p[0] - c.px, p[1] - c.py, p[2] - c.pz];
+  const dot = d[0] * q[0] + d[1] * q[1] + d[2] * q[2];
+  return Math.acos(Math.max(-1, Math.min(1, dot / Math.hypot(...d) / Math.hypot(...q)))) * 180 / Math.PI;
+}
+
+test('the aircraft is never seen twice: the copy and the aircraft change places while the camera looks at the sky', () => {
+  for (const [name, groundAt, opts] of [['flat', FLAT, {}], ['hills', HILLS, {}], ['a miss', HILLS, { shortM: 230, aglM: 90 }]]) {
+    const { plan } = plannedDrop(groundAt, opts);
+    const { fromS, toS } = plan.planeShown;
+    assert.ok(fromS > 0 && fromS < plan.timeline.releaseAtS - 0.3, `${name}: the copy takes over before the release`);
+    assert.ok(toS > plan.timeline.outAtS && toS < plan.timeline.durationS - 0.3, `${name}: and gives the aircraft back before the end`);
+    for (const tau of [fromS, toS]) {
+      const c = replayCameraAt(plan.camera, tau, {});
+      const copy = replayGhostAt(plan.ghost, replaySceneTime(plan.timeline, tau), {});
+      // a 60 degree high view, 2.2 wide (102 degrees across): its corners are 55 degrees off its middle
+      assert.ok(offAim(c, plan.ghost.endPos) > 60, `${name}: the aircraft is on screen at ${tau.toFixed(2)} s (${offAim(c, plan.ghost.endPos).toFixed(0)} degrees)`);
+      assert.ok(offAim(c, [copy.x, copy.y, copy.z]) > 60, `${name}: the copy is on screen at ${tau.toFixed(2)} s`);
+    }
+  }
+});
+
+test('the aircraft is seen close by as it releases the water, and the water and the fire as it lands', () => {
+  for (const [name, groundAt, opts] of [['flat', FLAT, {}], ['hills', HILLS, {}], ['low', FLAT, { aglM: 35 }]]) {
+    const { plan, impact } = plannedDrop(groundAt, opts);
+    const tl = plan.timeline;
+    const c = replayCameraAt(plan.camera, tl.releaseAtS, {});
+    const copy = replayGhostAt(plan.ghost, 0, {});
+    const dist = Math.hypot(copy.x - c.px, copy.y - c.py, copy.z - c.pz);
+    assert.ok(dist < 70, `${name}: ${dist.toFixed(0)} m from the aircraft as it releases`);
+    assert.ok(offAim(c, [copy.x, copy.y, copy.z]) < 20, `${name}: the aircraft in the middle of the shot`);
+    const atImpact = replayCameraAt(plan.camera, tl.impactAtS, {});
+    assert.ok(offAim(atImpact, [impact.x, impact.y, impact.z]) < 30, `${name}: the water coming down in the shot`);
+    assert.ok(offAim(atImpact, [0, plan.fire.y, 0]) < 40, `${name}: the fire in the shot`);
+  }
 });
