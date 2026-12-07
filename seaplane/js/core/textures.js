@@ -52,6 +52,15 @@ const TT={
     gl_FragColor=vec4(c,crown*0.8+n*0.2);}`),
   snow:genTex(TS,`void main(){vec2 uv=vUv;float n=fbm(uv,6.0,5,0.5),g=fbm(uv,64.0,3,0.6);
     vec3 c=mix(vec3(0.55,0.60,0.70),vec3(0.90,0.92,0.95),smoothstep(0.3,0.7,n));c*=0.96+0.08*g;gl_FragColor=vec4(c,n);}`),
+  // glacier ice in the small (js/core/landmark-shaders.js): r how high a point stands (blocks of two sizes, each at
+  // its own level and tilted, cracks between them), g how shut in it is (1 in a crack), b grain, a a number per block
+  ice:genTex(TS,`float ridge(vec2 uv,float per){return 1.0-abs(fbm(uv,per,4,0.55)*2.0-1.0);}
+    void main(){vec2 uv=vUv;vec2 w=uv+0.09*vec2(fbm(uv,5.0,3,0.5),fbm(uv+0.5,5.0,3,0.5));
+    vec3 a=voro(w,7.0),b=voro(w.yx*vec2(1.0,-1.0)+0.31,13.0);float wide=0.06+0.2*fbm(uv+0.8,9.0,3,0.5);
+    float ca=smoothstep(0.0,wide,a.y-a.x),cb=smoothstep(0.0,wide*1.2,b.y-b.x);
+    float rg=ridge(uv+0.6,11.0),grain=fbm(uv+0.2,56.0,3,0.6);
+    float h=(0.2+0.8*a.z)*ca*0.55+(0.3+0.7*b.z)*cb*0.2+rg*0.2+grain*0.05;
+    gl_FragColor=vec4(h,1.0-min(ca,mix(1.0,cb,0.55))*smoothstep(0.0,0.22,rg),grain,a.z);}`),
   waterN:genTex(256,`float hg(vec2 uv){return fbm(uv,6.0,6,0.52)*0.7+(1.0-abs(fbm(uv+0.31,4.0,5,0.5)*2.0-1.0))*0.3;}
     void main(){float e=1.0/256.0;float hl=hg(vUv-vec2(e,0.0)),hr=hg(vUv+vec2(e,0.0)),hd=hg(vUv-vec2(0.0,e)),hu=hg(vUv+vec2(0.0,e));
     vec3 n=normalize(vec3((hl-hr)*16.0,1.0,(hd-hu)*16.0));gl_FragColor=vec4(n.x*0.5+0.5,n.z*0.5+0.5,n.y,1.0);}`)

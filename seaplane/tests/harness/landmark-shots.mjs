@@ -66,7 +66,7 @@ async function lookAtPlace([type, cx, cz, view]) {
   // the centre of what there is to see, and how high it is
   let x = place.x, z = place.z, y = place.y || 0, scale = 1;
   if (place.kind === 'waterfall') {
-    // the fall runs from where the cliff stops climbing (js/core/landmark-model.js), often well above the record's lip
+    // the fall runs from where the cliff stops climbing (js/core/waterfall-model.js), often well above the record's lip
     /* global waterfallCrest */
     const crest = waterfallCrest(place, (gx, gz) => terrainHeight(place.x + gx, place.z + gz));
     const low = view.upM < 20 || view.fixed;

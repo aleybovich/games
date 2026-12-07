@@ -33,7 +33,10 @@ seaplane/
                            merges them into the cabin's meshes (4.7)
     landmark-model.js landmark-view.js   the landmarks' shapes as numbers, pure (unit-tested), and their meshes, the
                            lighthouse's light, the waterfall's water, mist and steam, the water and rock by them (4.7)
-    landmark-shaders.js    the glacier ice and falling water shader hooks (4.7)
+    glacier-model.js waterfall-model.js   the glacier's ice (tongue, crevasses, calving front, moraine, loose ice) and
+                           the waterfall (the water's path and speed, its ribbon, the cliff's rock about it) as
+                           numbers, pure (unit-tested with landmark-model.js, 4.7)
+    landmark-shaders.js    the glacier ice, hot spring and falling water shader hooks (4.7)
     postfx.js particles.js
     warmup.js aircraft-model.js aircraft-look.js
     trim-model.js          elevator trim, pure logic (unit-tested in Node); trim.js wires it (setting, keys, HUD)
@@ -118,7 +121,7 @@ The site is static (GitHub Pages, `.nojekyll`). three.js r128 comes from the CDN
 
 Within the core, `landmark-sites.js`, `structure-model.js` and `settlement-model.js` load right after
 `cabin-sites.js` (before `cabin-view.js` and `chunks.js`, which use them when called); `landmark-model.js`,
-`landmark-shaders.js` and `landmark-view.js` load after `warmup.js`, because the view registers its materials for warm-up as it loads and
+`glacier-model.js`, `waterfall-model.js`, `landmark-shaders.js` and `landmark-view.js` load after `warmup.js`, because the view registers its materials for warm-up as it loads and
 `chunks.js` only calls it once a chunk has arrived.
 
 Rules that follow from this:
@@ -806,85 +809,118 @@ landmarkInChunk(cx, cz)        -> the landmark record of that chunk, or null (fo
 landmarksWithin(x, z, radiusM) -> the landmark records within radiusM of x, z, nearest first; chunks need not be loaded
 ```
 
-The shapes are numbers first (`js/core/landmark-model.js`, pure, unit-tested: surfaces as positions, colours and
+The shapes are numbers first (`js/core/landmark-model.js`, and for the two big ones `js/core/glacier-model.js` and
+`js/core/waterfall-model.js`; pure, unit-tested: surfaces as positions, colours and
 indices fitted to a ground function; built things as structure layouts), drawn by `js/core/landmark-view.js` as a
 job of its own after the chunk has joined the scene (`chunk-arrivals.js`, like a cabin), fitted to the chunk's
 ground as drawn, with a simpler model on chunks coarser than 32 segments. One to four draw calls each. What is
 built uses the cabins' timber and glass materials; the spring's water and the stacks' grass the same program with
-other numbers; the stacks' rock, a waterfall's ledges and a glacier's moraine are the boulders' material. The
-programs that are new (glacier ice and falling water, `js/core/landmark-shaders.js`; the lighthouse's beam and
+other numbers; the stacks' rock and a glacier's moraine are the boulders' material; the rock about a waterfall is
+drawn with the terrain's own material. The
+programs that are new (glacier ice, the hot spring and falling water, `js/core/landmark-shaders.js`; the lighthouse's beam and
 flash) are compiled while the game loads (`addWarmUpMaterials`), so a landmark coming into view compiles nothing
 (`tests/e2e/landmarks.test.js`).
 What moves: the lighthouse's two beams turn once in seven seconds and its lamp flashes as a beam sweeps past the
-eye, dark by day and on with the cabin windows (`cabinGlowShown`); a waterfall's water runs down it; the cloud of
-spray at its foot, splashes off its ledges, a veil down its face and steam over a hot spring's pools are particles
+eye, dark by day and on with the cabin windows (`cabinGlowShown`); a waterfall's water runs down it; a glacier's
+bergs and brash rock on the water (in the vertex shader); the cloud of
+spray at a fall's foot (the `smoke` system, so the wind carries it), splashes off its ledges, a veil down its face and steam over a hot spring's pools are particles
 of the core's `spray` and `smoke` systems, made only within 3.6 km of the camera (`LANDMARK_FX`). Trees and
 boulders keep off a landmark (`keepsClearOfLandmark`).
-How they read from the air (`LANDMARK_LOOK`): the **glacier** fills its valley to a level that follows the floor
-smoothed (deep at the snout, thin up high), reaching out until the walls rise through it, so the terrain draws its
-edge; its width changes gradually and never folds over on a bend. Its surface is crowned and bowed down-valley,
-banded (ogives) below and firn above, with a dark medial-moraine stripe, crevasse fields where it steepens, along
-its sides and over the lower tongue, broken into seracs toward the snout, grit where it lies thin, a band of grey
-rubble draped along each side (lateral moraine), a stepped, pillared calving front into the water, and ragged bergs
-and brash ice floating off it. The **sea stacks** are faceted, leaning, uneven columns, dark and wet up to 1 m above
+How they read from the air (`LANDMARK_LOOK`): the waterfall and the glacier are described below. The **sea stacks** are faceted, leaning, uneven columns, dark and wet up to 1 m above
 the water, paler above, grass on top. The **hot spring** is five terraced turquoise pools with white and orange
 mineral rims, steaming.
 
-**What the waterfall and the glacier are measured against** (written before they were rebuilt, PLAN 31; the owner
-twice found them fake: "a flat white ribbon pasted on the cliff", "white with weird blue water like paint").
-References: the Seven Sisters (Geirangerfjord: seven strands over about 410 m, the longest free fall about 250 m,
-fed by snowmelt, strongest May to July), Vøringsfossen (a 145 m free fall into a gorge under a standing cloud of
-spray), Kjosfossen (a broad white fan stepping down ledges); the outlet glaciers Briksdalsbreen and Nigardsbreen
-(steep, crevassed, blue only in the fissures, grey dirty snouts over grey-green lakes) and tidewater fronts in
-Svalbard and Alaska (Glacier Bay: a vertical, fractured face, white with dark debris bands, deep blue only where a
-block has just fallen; brash like "shards of white glass"; meltwater full of rock flour rising at the face, so the
-water off it is milky grey-green to turquoise and fades into the fjord's own).
+**Reference facts: what the waterfall and the glacier are measured against** (PLAN 31; the owner three times found
+them fake: "a flat white ribbon pasted on the cliff", "white with weird blue water like paint", "what's the
+horizontal lines? The only lines of other colour you can see on a real glacier are shades from uneven surface").
+Taken from photographs (Wikimedia Commons: Monacobreen in Svalbard from a boat, far and close; Briksdalsbreen and
+Nigardsbreen, outlet tongues of Jostedalsbreen; Engabreen from the air; Langfossen across its fjord) and from
+descriptions of the Seven Sisters (about 410 m in all, the longest free fall about 250 m, fed by snowmelt).
 
-- **Waterfall.** It does not start from nowhere: a stream (or, high up, a patch of old snow it melts from) runs to
-  the top of the cliff. Over the lip the water is a coherent, slightly translucent, darker sheet; within some tens
-  of metres it breaks into streaky white plumes with dark rock showing between them, narrower or split into strands
-  in places, wider where it spreads over the rock. It falls free in an arc off the lip and off every ledge (a step
-  or two in the cliff: cascades), and runs down the rock between them; the streaks move with the water, faster and
-  longer lower down. The rock about it is wet (darker, glossier) with moss where the spray keeps it damp. At the
-  foot: a big drifting cloud of spray, sunlit white and thin enough to see through, churned white water and rings
-  spreading on the fjord. Lit by the sun and the sky like the cliff, never a flat white.
-- **Glacier.** Mostly dirty white and grey: firn up high, grey bare ice lower down, brown-grey debris and moraine in
-  bands and stripes. Blue only in crevasses, seracs and the fresh part of the calving face, and there a deep,
-  greyed blue in shadow, not a paint. Near the snout the surface is rough and broken (seracs, crevasse fields). The
-  calving face is vertical and fractured, white to grey-blue with grey bands of grit, matte. The water in front is
-  milky turquoise-grey with rock flour, fading smoothly into the fjord's water, with no edge. Bergs and brash are
-  ragged, dirty white with grey-blue undersides. The ice takes the sun, the shadows and the haze like the terrain,
-  with real relief (normals, a bump) and variation (noise), so it reads as ice, not plastic.
+- **Ice has no painted lines.** Every change of tone on a glacier is light on an uneven surface: the shadowed wall
+  of a crevasse, the lit and shaded sides of seracs, a meltwater channel. From the air a tongue is one pale
+  blue-white to grey-white body, finely textured (a "cauliflower" of blocks 3 to 8 m across), whiter where old
+  snow lies on it up high.
+- **It fills its valley**: wall to wall, convex across (bulging in the middle, falling steeply to the rock at its
+  margins), lying directly against bare, polished grey rock. Plants begin only beyond a trimline. Above, it comes
+  out of a snowfield or an ice cap; it never starts in a meadow.
+- **Blue is the light's, not the ice's**: turquoise to deep blue only where light has gone through dense ice and is
+  not drowned by sun on the surface: in clefts, on freshly broken faces, low on a calving cliff, on the wave-worn
+  underside of a berg. Sunlit and weathered ice is white to grey.
+- **A calving front** is a low, wide, near-vertical wall, broken into towers, blocks and clefts with a ragged
+  skyline; white, rough tops, blue recesses. The water before it is grey-green and milky with rock flour, full of
+  brash (small white lumps, many of them) and a few bergs that float low, white above and blue at the waterline.
+- **Debris** gathers along the margins: rubble on the ice there, a ridge of it on the ground beside the ice (the
+  lateral moraine). A medial moraine exists only below the junction of two glaciers, so a single tongue has none.
+- **A tall fall on a fjord wall** (Langfossen, the Seven Sisters) is a white ribbon that follows the rock, bends
+  with it and widens downward; it does not hang in front of the cliff. It leaves each edge on an arc, the sheet
+  breaks into strands and veils the further it falls (much of a long drop becomes spray), it gathers again where it
+  lands on a ledge and leaps again. The rock under and beside it is dark and wet without an edge. At the foot of a
+  long leap stands a cloud of spray tens of metres across that drifts with the wind, over white churned water.
+- **Falling water has a speed**: v = sqrt(2 g h) less the air's drag (about 20 m/s after 20 m, 26 m/s after 60 m,
+  nearing 30 m/s), so the streaks low on a fall are faster and longer than those at its top, and water running
+  down rock is slower than water in the air.
 
 How it is drawn:
-- **Waterfall** (`waterfallSurface`): the fall runs from its real top (`waterfallCrest`: inland from the record's
-  lip, where the cliff stops climbing at 0.55 or steeper; the record's lip is only where the cliff first reaches
-  55 m) to just under the water. Above it the stream (`waterfallStream`) climbs the way the ground rises most, at
-  most 150 m, and starts at a patch of snow above 330 m or a dark bog below (`fallSourceSurface`). Three ledges
-  (`waterfallLedges`) stand out of the cliff (a lens of dark wet rock in the boulders' material, 7 to 14 m proud,
-  narrowing into the ground at its ends). The water's
-  path (`waterfallFlow`) follows the rock or, past an edge, an arc (it leaves at most 5 m/s the way it came, falls
-  under gravity) until it meets the rock again; its speed grows with the drop (to 24 m/s) and `tau`, the seconds it
-  takes from the source, is its texture coordinate down the fall. The ribbon's shader (`js/core/landmark-shaders.js`,
-  the standard lit material with a hook) reads the noise at (metres across, tau minus the time), so the streaks run
-  at the water's speed; a glassy sheet for the first 16 m of drop, then plumes thresholded softly out of four scales
-  of noise (more gaps where it falls free), white where they are dense and grey and see-through where they thin,
-  strands that split and join down the cliff, ragged soft edges, churned white at the foot, the stream dark with
-  white riffles. The wet rock is the terrain's own: the terrain shader
-  darkens and glosses a ragged band along the nearest fall (1.5 times its half width plus its wander either side)
-  and greens its edges (`fallWet`, uniforms `uFallWetA/B`), so there is no seam. The foot has a mist emitter (big,
-  faint, slow puffs of the `spray` particles thrown out from the cliff, rising and spreading, so they pile into a
-  see-through cloud), a splash where the water lands off each ledge and a thin veil drifting off the fall itself
-  (from points down its middle, `path`); the
-  water shader draws churned foam and spreading rings round the foot (`uFallFoam`).
-- **Glacier** (`glacierSurface`, `icebergSurface`): one mesh for the ice (top smooth-shaded, the calving face and
-  the bergs faceted) with the ice shader: vertex colours for the broad look (firn, grey ice, ogives, moraine, grit
-  lines along the flow), grain and patches from triplanar noise, crevasses drawn across the flow where `aux.z` says
-  (chevrons toward the sides, dark grey-blue in their depths with a faint glow of light through the ice), vertical
-  streaks, grey layers and dark fractures on the face, and a bump from all of it. The lateral moraine is the
-  boulders' rock, its outer edge in slow lobes. The water off the front is milky (`uSilt` in the water shader: a broad patch, its edge drawn out
-  in slow swirls, opaque with silt, the same reflections and glitter as the rest of the fjord).
-- One milky patch, one churned foot and one wet cliff are drawn at a time: the nearest of each to the camera,
+- **Waterfall** (`js/core/waterfall-model.js`, constants `FALL_LOOK`). The fall runs from its real top
+  (`waterfallCrest`: inland from the record's lip, where the cliff stops climbing at 0.55 or steeper) to the fjord,
+  fed by a short stream from a patch of old snow (above 330 m) or a bog (`waterfallStream`, `fallSourceSurface`).
+  The cliff gets ledges (`fallLedges`: benches a few metres out of the face, one about every fifth of the height,
+  the lowest standing further out so the last leap clears the shore). The water is then **simulated, not painted**
+  (`fallFlow`, `fallStep`): one parcel is followed from the stream at 3 m/s in steps of 0.03 s under gravity and a
+  quadratic drag (terminal 30 m/s). On rock it runs along the rock toward the speed the slope allows (3 m/s level to
+  14 m/s down sheer rock); where the rock falls away under it (the top, a ledge's lip) it leaves on a ballistic arc
+  with the velocity it had, and where it lands it keeps 0.6 of its speed along the rock. Every `sampleM` (2.5 m) of
+  the way is a cross-section with `tau` (seconds from the source), `speed`, `free` (off the rock), `leap` (metres
+  fallen since the rock), and from `fallWidths` its half width (it spreads 0.55 m/s in the air, gathers on rock),
+  `thin` (how much sheet is left: flux over width times speed) and `veil` (spray about it: grows with the drop,
+  ends above the landing). For the fall '2,-3' (528 m): five leaps of 19 to 119 m landing at 21 to 29 m/s, a last
+  leap of 85 m into the fjord at 27.6 m/s, 35 s from top to bottom.
+  The ribbon (`addFallWater`) carries uv = (metres across, `tau`): the shader (`fallShaderHook`, the standard lit
+  material) reads its noise at (across, tau minus the time), so **streaks move at the water's speed** and stretch
+  where it is fast; clumps, strands and lace are thresholded by `thin`, so a long drop tears into strands with rock
+  showing between, dense again where it lands and at the foot. A second, wider, fainter ribbon (`addFallCurtain`)
+  is the spray hanging beside falling water (it falls 0.6 as fast). The rock about the fall (`fallRockSurface`:
+  the ledges, a rib either side, buttresses and blocks standing out of the face, dying away to an edge under the
+  terrain) is drawn **with the terrain's material** (`cliffGeometry`: the `splat` attribute the terrain shader
+  reads), so it is the cliff's own rock with no seam, wetted by the same `fallWet` (uniforms `uFallWetA/B`: darker
+  and a little glossier along the nearest fall, fading out raggedly, moss in patches). Spray: a cloud at the foot
+  sized by the last leap (`cloudM`: 0.3 of its height, 14 to 70 m; `smoke` particles thrown out at the plunge
+  speed, so the wind drifts them), a burst where the water lands on rock after each drop of 8 m or more
+  (`fallSplashes`, at most four), a veil off the free-falling stretches (`path`); the water shader draws churned
+  foam and spreading rings round the foot (`uFallFoam`).
+- **Glacier** (`js/core/glacier-model.js`, constants `GLACIER_LOOK`). `glacierShape` resamples the record's path
+  every 6 m and gives each cross-section a level (the valley floor smoothed over 60 m plus the ice's thickness: 25 m
+  at the cliff, 34 m on the lower tongue, thinning to nothing over the last 80 m) and a half width to either side
+  (out until the wall rises through the ice, at most 150 m, inside the ground kept free of trees). The top
+  (`glacierSurface`) is a grid of 56 columns with rows at most 5 m apart, **convex** (it falls away from the middle
+  by 0.002 a², then steeply to the rock at its margins, its edge under the ground so the terrain draws the line).
+  **All relief is geometry**: `glacierCrevasses` puts transverse crevasses 6 to 15 m apart where the ice is most
+  broken (near the snout and where the slope steepens), each one or two short open spans (never across the whole
+  tongue), 1.6 to 4.4 m wide and 5 to 13 m deep, with a row of vertices for each lip and for the bottom; the slabs
+  between them are split into blocks that stand up to 6.5 m higher or lower (seracs); long swells; bands of ice
+  bowed down-valley. The lowest 110 m are shaded flat (sharp blocks), the rest smooth. The calving front
+  (`addGlacierFront`, `glacierFrontLine`): pillars standing up to 9 m out of the line, bays where blocks have
+  calved, clefts 10 m back and down, towers up to 11 m higher or lower along the top, the face broken into blocks
+  (`glacierFrontBlock`) that stand in or out and step where slabs have fallen, a notch at the waterline, the cliff
+  going 3 m under the water. Vertex colours carry **only albedo** (snow 0.75, ice 0.6, grey ice, debris): there is
+  no blue and no band in them. `aux` tells the shader what the light needs: how shut in a point is (the bottom of a
+  crack gets little sun and sky), how much blue the ice shows in shade (dense ice low on the cliff, fresh blocks),
+  debris, small-scale roughness (negative on faces that are not the top). The ice shader (`iceShaderHook`, the
+  standard lit material: sun, sky, cascaded shadows, cloud shadows, haze as the terrain) adds the small relief from
+  `TT.ice` (blocks, cracks, grain: a bump and occlusion) and turns the sky light blue where the surface is in shade
+  or shut in. Debris lies only toward the margins (`glacierDebris`); the lateral moraines are ridges of rubble on
+  the ground beside the ice (`glacierMoraineSurface`, the boulders' rock). The ground about the ice is the terrain's
+  own shader (`iceTrim`, uniforms `uIceTrimA/B/C`, set by `placeIceTrim`): bare rock and till in a ragged band 50 m
+  out from the ice, and above the tongue's upper end a **snowfield** fanning up the valley to the mountain's own
+  snow (the snow line is lowered there), so the ice comes out of snow. Loose ice (`icebergSurface`): the record's
+  bergs and 170 pieces of brash thick at the foot of the cliff, each a lumpy ball cut by planes (flat fracture
+  faces), white above and bluer toward the waterline, mostly under water, rocking a few centimetres
+  (`bob`, in the vertex shader). The water off the front is milky (`uSilt` in the water shader: a broad patch
+  fading into the fjord's own, with its reflections and glitter). Three draw calls (smooth top; flat seracs, front
+  and loose ice; moraine); the full model is about 14,000 vertices and takes about 60 ms to build in Node.
+- What is still not as in a photograph: see PLAN 31.
+- One milky patch, one churned foot, one wet cliff and one glacier's bare ground and snowfield are drawn at a time: the nearest of each to the camera,
   faded out between 3.2 and 4.2 km (`LANDMARK_FX.waterNearM`), so nothing pops.
 A lighthouse, the sea stacks, icebergs, a wreck's hull and a cannery's walls and piles are **solid**
 (`registerDockSolids`, with what each is, so a crash reads "Struck the lighthouse", "Struck rocks", "Struck ice",
@@ -2889,7 +2925,7 @@ and cabins (`tests/unit/cabin-sites.test.js`: the rule on made-up coasts and the
 `tests/e2e/cabins.test.js`: model, clearing, glow, map); landmarks and settlements
 (`tests/unit/landmark-sites.test.js`: which chunks, every kind, each where it belongs, worker-safe;
 `tests/unit/landmark-model.test.js`: surfaces that face the right way, buildings on their ground, solids, the
-boat's berth side clear under the wing; `tests/unit/landmarks-feature.test.js`: names, finds, the career's and the
+boat's berth side clear under the wing, the glacier's ice (thick, wall to wall, albedo without blue or bands, crevasses short and deep, a ragged cliff) and the waterfall's water (landing speeds that match the drop, never past terminal, slower on rock); `tests/unit/landmarks-feature.test.js`: names, finds, the career's and the
 scenic tour's use of them; `tests/e2e/landmarks.test.js`: a model on every kind's chunk, no shader compiled when
 one comes into view, the tower solid to its top, the light at night, a find, the village's and the boat's berths); default values of `sim.env` and their arrival in the renderer (`world.test.js`); the picture
 follows sun, sky colours, fog, cloud cover and sea state, the uniform block reaches materials created
