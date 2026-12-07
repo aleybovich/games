@@ -51,27 +51,39 @@ function siteProblems(site, heightAt, rule) {
   const FLOATS_AFLOAT_M = -1; // sea bed below this is water a taxiing floatplane can cross
   const dock = headingVector(site.dockHeadingDeg);
   const inbound = headingVector(site.approachHeadingDeg);
+  // an anchored boat is its own dock: no cabin on the ground, no walk from the shore
+  const boat = site.kind === 'boat';
 
   // the cabin: dry, not on a cliff, not far above the water
   const ground = groundUnderCabin(site, heightAt, rule);
-  expect(ground.low >= rule.highWaterM - 0.3, `ground under the cabin drops to ${ground.low.toFixed(2)} m`);
-  expect(ground.high - ground.low <= rule.maxPadReliefM + 0.5, `cabin on a ${(ground.high - ground.low).toFixed(1)} m step`);
-  expect(site.floorY >= ground.high, 'the floor is below the ground');
-  expect(site.floorY <= rule.maxFloorM, `floor ${site.floorY.toFixed(1)} m above the sea`);
-  expect(Math.abs(site.y - heightAt(site.x, site.z)) < 1e-9, 'y is not the ground height at the cabin');
+  if (boat) {
+    expect(ground.high < -rule.boatDepthM + 0.3, `the hull sits on ground at ${ground.high.toFixed(2)} m`);
+    expect(site.y === 0 && site.floorY === rule.boatDeckM, 'the boat is not at the water with its deck above it');
+  } else {
+    expect(ground.low >= rule.highWaterM - 0.3, `ground under the cabin drops to ${ground.low.toFixed(2)} m`);
+    expect(ground.high - ground.low <= rule.maxPadReliefM + 0.5, `cabin on a ${(ground.high - ground.low).toFixed(1)} m step`);
+    expect(site.floorY >= ground.high, 'the floor is below the ground');
+    expect(site.floorY <= rule.maxFloorM, `floor ${site.floorY.toFixed(1)} m above the sea`);
+    expect(Math.abs(site.y - heightAt(site.x, site.z)) < 1e-9, 'y is not the ground height at the cabin');
+  }
 
   // cabin, shore, dock end and berth lie on one line, in that order
   const along = (x, z) => (x - site.x) * dock.dx + (z - site.z) * dock.dz;
   const offLine = (x, z) => Math.abs((x - site.x) * dock.dz - (z - site.z) * dock.dx);
   expect(offLine(site.shoreX, site.shoreZ) < 0.01 && offLine(site.dockX, site.dockZ) < 0.01, 'the dock is not straight');
   expect(offLine(site.berthX, site.berthZ) < 0.01, 'the berth is not on the dock line');
-  expect(along(site.shoreX, site.shoreZ) > 0, 'the shore is behind the cabin');
-  expect(along(site.dockX, site.dockZ) > along(site.shoreX, site.shoreZ), 'the dock ends before the shore');
+  if (boat) {
+    expect(along(site.shoreX, site.shoreZ) < 0, 'the boat lies inshore of the waterline');
+    expect(along(site.dockX, site.dockZ) > 0, 'the berth side is not the seaward side');
+  } else {
+    expect(along(site.shoreX, site.shoreZ) > 0, 'the shore is behind the cabin');
+    expect(along(site.dockX, site.dockZ) > along(site.shoreX, site.shoreZ), 'the dock ends before the shore');
+  }
   expect(along(site.berthX, site.berthZ) > along(site.dockX, site.dockZ), 'the berth is not beyond the dock');
   expect(Math.abs(heightAt(site.shoreX, site.shoreZ)) < 0.3, 'shoreX/shoreZ is not on the waterline');
   expect(Math.abs(Math.atan2(dock.dz, dock.dx) - site.waterAngle) < 1e-6, 'waterAngle and dockHeadingDeg disagree');
   expect(site.id === `${site.cx},${site.cz}`, `id ${site.id} is not "cx,cz"`);
-  expect(site.deckY === rule.dockDeckM, 'deckY is not the dock deck height');
+  expect(site.deckY === (boat ? rule.boatDeckM : rule.dockDeckM), 'deckY is not the deck height');
 
   // a moored aircraft lies along the dock head, turned toward the side it comes in from
   const moored = headingVector(site.berthHeadingDeg);
@@ -81,7 +93,7 @@ function siteProblems(site, heightAt, rule) {
   // the dock: ends in deep water, not absurdly long
   expect(heightAt(site.dockX, site.dockZ) < -rule.floatDepthM, 'the dock end stands in shallow water');
   expect(site.dockLengthM <= rule.maxDockLengthM, `dock ${site.dockLengthM.toFixed(0)} m long`);
-  expect(site.dockLengthM >= rule.minDockOverWaterM, 'the dock is a stub');
+  expect(boat ? site.dockLengthM === 0 : site.dockLengthM >= rule.minDockOverWaterM, 'the dock is a stub');
 
   // the berth: deep water all around
   for (let k = 0; k < 16; k++) {
@@ -299,6 +311,63 @@ test('every cabin of the real world is one a floatplane can use', () => {
     assert.deepEqual(siteProblems(cabin, terrainHeight, realSearch.rule), [], `cabin of chunk (${cabin.cx},${cabin.cz})`);
     assert.ok(insideChunk(cabin.x, cabin.z, cabin.cx, cabin.cz, realSearch.rule.edgeMarginM), 'cabin inside its chunk');
     assert.ok(insideChunk(cabin.dockX, cabin.dockZ, cabin.cx, cabin.cz, realSearch.rule.edgeMarginM), 'dock end inside its chunk');
+  }
+});
+
+/* ---------- tests: what a site is (a cabin, a village, a lighthouse station, a camp, a station, a boat) ---------- */
+
+const SETTLED_KINDS = ['village', 'lighthouse', 'logging', 'research'];
+
+test('every site says what it is, and the world holds every kind', () => {
+  const count = {};
+  for (const site of realWorld.cabins) count[site.kind] = (count[site.kind] || 0) + 1;
+  for (const kind of ['cabin', 'boat', ...SETTLED_KINDS]) assert.ok(count[kind] >= 1, `${kind}: ${count[kind] || 0}`);
+  assert.equal(Object.keys(count).length, 6, `kinds: ${Object.keys(count).join(', ')}`);
+  // plain cabins stay the most common place
+  assert.ok(count.cabin > realWorld.cabins.length * 0.3, `cabins: ${count.cabin} of ${realWorld.cabins.length}`);
+});
+
+test('a settlement has lots for its buildings: dry, level enough, off the cabin and the dock, inside its chunk', () => {
+  const rule = realSearch.rule;
+  for (const site of realWorld.cabins) {
+    if (SETTLED_KINDS.indexOf(site.kind) < 0) {
+      assert.deepEqual(site.lots, [], `${site.kind} ${site.id} has no lots`);
+      continue;
+    }
+    assert.ok(site.lots.length >= 1, `${site.kind} ${site.id} has lots`);
+    for (const lot of site.lots) {
+      const where = `${site.kind} ${site.id}, lot at ${lot.x.toFixed(0)},${lot.z.toFixed(0)}`;
+      assert.ok(terrainHeight(lot.x, lot.z) >= rule.highWaterM, `${where}: dry`);
+      assert.ok(lot.y >= terrainHeight(lot.x, lot.z) - 1e-9 && lot.y <= rule.maxLotGroundM, `${where}: y is its highest ground`);
+      assert.ok(Math.hypot(lot.x - site.x, lot.z - site.z) >= rule.lotSpacingM * 0.9, `${where}: off the cabin`);
+      assert.ok(insideChunk(lot.x, lot.z, site.cx, site.cz, 0), `${where}: inside the chunk`);
+      assert.equal(realSearch.keepsClearOfSite(site, lot.x, lot.z, 1), false, `${where}: trees keep off it`);
+    }
+    const spacing = [];
+    for (const a of site.lots) for (const b of site.lots) if (a !== b) spacing.push(Math.hypot(a.x - b.x, a.z - b.z));
+    if (spacing.length) assert.ok(Math.min(...spacing) >= rule.lotSpacingM - 0.01, `${site.kind} ${site.id}: lots apart`);
+  }
+});
+
+test('a village is the largest settlement', () => {
+  const rule = realSearch.rule;
+  const villages = realWorld.cabins.filter(site => site.kind === 'village');
+  for (const village of villages) {
+    assert.ok(village.lots.length >= rule.villageLotsMin && village.lots.length <= rule.villageLotsMax, `village ${village.id}: ${village.lots.length} lots`);
+  }
+});
+
+test('an anchored boat floats clear of the shore with its berth alongside', () => {
+  const rule = realSearch.rule;
+  const boats = realWorld.cabins.filter(site => site.kind === 'boat');
+  for (const boat of boats) {
+    const fromHull = Math.hypot(boat.berthX - boat.x, boat.berthZ - boat.z);
+    // the aircraft's centre lies a wing's half span and more from the hull's middle... no: beside the hull's low
+    // side deck; what matters is that it is off the hull and close enough to step aboard
+    assert.ok(fromHull > rule.boatBeamM / 2 + 3 && fromHull < rule.boatBeamM / 2 + 8, `boat ${boat.id}: berth ${fromHull.toFixed(1)} m from the hull's middle`);
+    assert.ok(terrainHeight(boat.x, boat.z) < -rule.boatDepthM, `boat ${boat.id}: afloat`);
+    // nothing of a boat is cleared on land
+    assert.equal(realSearch.keepsClearOfSite(boat, boat.shoreX, boat.shoreZ, 1), true);
   }
 });
 

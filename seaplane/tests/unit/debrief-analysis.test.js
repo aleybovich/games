@@ -291,6 +291,27 @@ test('the crashes into trees, docks and the shore have kinds', () => {
   }
 });
 
+test('a lighthouse, rocks or a building struck has a kind of its own, not the dock', () => {
+  const view = readFileSync(new URL('../../js/core/landmark-view.js', import.meta.url), 'utf8');
+  const cabins = readFileSync(new URL('../../js/core/cabin-view.js', import.meta.url), 'utf8');
+  for (const what of ['the lighthouse', 'rocks', 'ice', 'the wreck', 'the cannery']) assert.ok(view.includes("'" + what + "'"), what);
+  for (const what of ['a building', 'the logging camp', 'the research station', 'the fishing boat']) assert.ok(cabins.includes("'" + what + "'"), what);
+  for (const reason of ['Struck the lighthouse', 'Wingtip struck rocks', 'Wing struck ice', 'Tail struck the wreck',
+    'Struck the cannery', 'Struck a building', 'Wing struck the logging camp', 'Struck the research station']) {
+    assert.equal(crashKind(reason), 'obstacle', reason);
+  }
+  assert.equal(crashKind('Struck the fishing boat'), 'boat');
+  assert.equal(crashKind('Struck by lightning'), 'unknown');
+  // flown into in the air: flying into the terrain; on the water: a collision
+  const flying = analyseCrash('Struck the lighthouse', flight(10, () => ({ iasKt: 90, aglFt: 60 })), impactSample({ iasKt: 90 }), {});
+  assert.notEqual(flying.cause, 'collision');
+  assert.ok(flying.known);
+  const taxiing = analyseCrash('Wing struck rocks', flight(10, () => ({ onWater: true, iasKt: 14, gsKt: 14, vsFpm: 0, aglFt: 0 })),
+    impactSample({ onWater: true, gsKt: 14, iasKt: 14, vsFpm: 0 }), {});
+  assert.equal(taxiing.cause, 'collision');
+  assert.match(taxiing.heading, /rocks and buildings/);
+});
+
 test('a dock struck too fast is a collision with the dock', () => {
   const history = flight(10, () => ({ onWater: true, iasKt: 9, gsKt: 9, vsFpm: 0, aglFt: 0 }));
   const debrief = analyseCrash('Struck the dock', history, impactSample({ onWater: true, gsKt: 9, iasKt: 9, vsFpm: 0 }), {});

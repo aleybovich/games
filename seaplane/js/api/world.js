@@ -15,6 +15,13 @@
     return list;
   }
 
+  /** Landmark records (docs/ARCHITECTURE.md 4.7) of the terrain chunks that are loaded right now. */
+  function loadedLandmarks() {
+    const list = [];
+    for (const rec of chunks.values()) if (rec.landmark) list.push(rec.landmark);
+    return list;
+  }
+
   // The core's crash() (physics.js) under another name, so the API's own `crash` below can call it.
   const coreCrash = crash;
 
@@ -74,6 +81,11 @@
     cabinInChunk: queryCabin,
     /** Promise of the cabin records within radiusM of world x, z, nearest first; chunks need not be loaded. */
     cabinsWithin: queryCabinsWithin,
+    landmarks: loadedLandmarks,
+    /** The landmark in chunk (cx, cz), or null: the answer the terrain builder gives, without loading the chunk. */
+    landmarkInChunk: landmarkInChunk,
+    /** The landmark records within radiusM of world x, z, nearest first; chunks need not be loaded. */
+    landmarksWithin: landmarksWithin,
     treesNear: treesNearList,
     /** The solid volumes of the docks in the scene within radiusM of world x, z (js/core/dock-collision.js). */
     docksNear: docksNear,

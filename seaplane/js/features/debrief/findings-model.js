@@ -259,6 +259,7 @@ const COLLISION_TIPS = {
   ferry: 'Ferries cannot stop: give way and pass behind.',
   whale: 'Watch for whales and give them a wide berth.',
   dock: 'Come alongside a dock at a walking pace, and keep the wings clear of sheds and lamps.',
+  obstacle: 'Taxi at a walking pace near rocks and buildings, and keep the wings clear of them.',
 };
 
 export function collisionFinding(facts) {

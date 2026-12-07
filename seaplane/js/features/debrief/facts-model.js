@@ -30,6 +30,10 @@ const REASON_KINDS = [
   { hint: 'wingtip hit a tree', kind: 'wingtip-terrain' },
   { hint: 'hit a tree', kind: 'terrain' },
   { hint: 'struck the dock', kind: 'dock' },
+  // the rest of what stands still and is solid (js/core/landmark-view.js, js/core/cabin-view.js); an anchored
+  // fishing boat ("Struck the fishing boat") reads as a boat, below
+  ...['the lighthouse', 'rocks', 'ice', 'the wreck', 'the cannery', 'a building', 'the logging camp', 'the research station']
+    .map(what => ({ hint: 'struck ' + what, kind: 'obstacle' })),
   { hint: 'terrain', kind: 'terrain' },
   { hint: 'fishing boat', kind: 'boat' },
   { hint: 'boat', kind: 'boat' },

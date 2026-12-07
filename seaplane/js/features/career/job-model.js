@@ -8,6 +8,8 @@
 // A skill job (skill-model.js) also has a `skill` part, and a short lake's dest is berthless.
 import {
   BOARD_PASSENGER_SHARE,
+  KIND_GOODS,
+  KIND_PASSENGERS,
   PASSENGER_CARGO_LABEL,
   PASSENGER_KG,
   PASSENGER_KINDS,
@@ -36,16 +38,16 @@ function siteOf(site) {
 }
 
 /** A supply load from SUPPLY_MIN_KG up to what the aircraft carries, in steps. */
-function drawSupplyLoad(rand, capacity, special) {
+function drawSupplyLoad(rand, capacity, special, destKind) {
   const steps = Math.max(0, Math.floor((capacity.cargoKg - SUPPLY_MIN_KG) / SUPPLY_STEP_KG));
   const kg = SUPPLY_MIN_KG + randomInt(rand, 0, steps) * SUPPLY_STEP_KG;
-  return { kg, seats: 0, goods: pick(rand, special ? SPECIAL_GOODS : SUPPLY_GOODS) };
+  return { kg, seats: 0, goods: pick(rand, special ? SPECIAL_GOODS : KIND_GOODS[destKind] || SUPPLY_GOODS) };
 }
 
 /** One passenger up to a full cabin: "an angler", "3 anglers"; a special party goes by its name ("a film crew"). */
-function drawPassengerLoad(rand, capacity, special) {
+function drawPassengerLoad(rand, capacity, special, destKind) {
   const seats = randomInt(rand, 1, Math.max(1, capacity.seats));
-  const kind = pick(rand, special ? SPECIAL_PASSENGERS : PASSENGER_KINDS);
+  const kind = pick(rand, special ? SPECIAL_PASSENGERS : KIND_PASSENGERS[destKind] || PASSENGER_KINDS);
   const many = special ? kind[1] : seats + ' ' + kind[1];
   return { kg: seats * PASSENGER_KG, seats, goods: seats === 1 ? kind[0] : many };
 }
@@ -57,8 +59,8 @@ function drawPassengerLoad(rand, capacity, special) {
 export function drawJob(rand, posting) {
   const kind = rand() < BOARD_PASSENGER_SHARE ? 'passengers' : 'supply';
   const load = kind === 'passengers'
-    ? drawPassengerLoad(rand, posting.capacity, posting.special)
-    : drawSupplyLoad(rand, posting.capacity, posting.special);
+    ? drawPassengerLoad(rand, posting.capacity, posting.special, posting.dest.kind)
+    : drawSupplyLoad(rand, posting.capacity, posting.special, posting.dest.kind);
   const job = {
     id: posting.id,
     kind,

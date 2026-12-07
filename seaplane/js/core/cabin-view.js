@@ -132,8 +132,10 @@ function cabinFrame(site,groundAt){
   const dirX=Math.cos(site.waterAngle),dirZ=Math.sin(site.waterAngle);
   const ground=(x,z)=>groundAt(site.x+x*dirZ+z*dirX,site.z-x*dirX+z*dirZ);
   const halfWidth=rule.cabinWidthM/2,halfDepth=rule.cabinDepthM/2;
+  const wallTone=settlementCabinTone(site.kind);
   const frame={
     ground,
+    wallColor:wallTone==null?cabinColors.wall:dockTone(wallTone),
     halfWidth,
     halfDepth,
     porchFrontZ:halfDepth+rule.porchDepthM,
@@ -191,7 +193,7 @@ function addCabinCrossBrace(parts,frame,ax,az,bx,bz,top){
 }
 function addCabinWalls(parts,frame){
   const L=CABIN_LOOK,y=frame.floorY,chimney=L.chimneyM;
-  cabinBox(parts,cabinColors.wall,-frame.halfWidth,frame.halfWidth,y,y+L.wallHeightM,-frame.halfDepth,frame.halfDepth);
+  cabinBox(parts,frame.wallColor,-frame.halfWidth,frame.halfWidth,y,y+L.wallHeightM,-frame.halfDepth,frame.halfDepth);
   // door, in the middle of the front wall
   const halfDoor=L.doorWidthM/2;
   cabinBox(parts,cabinColors.trim,-halfDoor,halfDoor,y,y+L.doorHeightM,frame.halfDepth,frame.halfDepth+L.paneDepthM);
@@ -320,9 +322,38 @@ function cabinSeed(site){
   return ((site.cx*73856093)^(site.cz*19349663))&0xffff;
 }
 
+/* ---- what stands at the site besides the cabin (js/core/settlement-model.js) ---- */
+// The settlement of a site in the cabin's model space: houses, a tower, a camp's gear, moored boats, the trawler.
+function siteSettlement(site,frame,detail){
+  const headZ0=frame.dockEndZ-DOCK_CFG.head.depthM/2;
+  return layoutSettlement(site,cabinSites.rule,{ground:frame.ground,headZ0,seed:cabinSeed(site),detail});
+}
+// Makes a settlement solid, each building, boat and tower by itself (so only those near the aircraft are looked at),
+// and lights its beacons (js/core/landmark-view.js).
+// What a pilot has struck who flies into something of a site (the crash reason), by the site's kind.
+const SETTLEMENT_STRUCK={village:'a building',lighthouse:'the lighthouse',logging:'the logging camp',research:'the research station',boat:'the fishing boat'};
+function finishSettlement(group,settlement,site){
+  for(const solid of settlement.solids)registerDockSolids(group,{timber:[solid]},SETTLEMENT_STRUCK[site.kind]||'a building');
+  for(const beacon of settlement.beacons)addBeaconLight(group,beacon);
+}
+// A site of kind 'boat': no cabin and no dock, the trawler at anchor (its middle at the record's x, z). The same
+// model near and far, with less detail far away.
+function buildAnchoredBoat(site,groundAt,detail){
+  const frame=cabinFrame(site,groundAt);
+  const settlement=siteSettlement(site,frame,detail);
+  const group=new THREE.Group();
+  group.rotation.y=Math.PI/2-site.waterAngle;
+  group.userData.far=!detail;
+  const geometries=[addCabinMesh(group,dockGeometry(settlement.shell),cabinMats.timber,detail)];
+  if(settlement.glass.length)geometries.push(addCabinMesh(group,dockGeometry(settlement.glass),cabinMats.glass,detail));
+  if(detail)finishSettlement(group,settlement,site);
+  return {group,geometries};
+}
+
 // The model of one cabin. `site` is its cabin record, `groundAt(x, z)` the height of the ground as drawn at a
 // world position. Returns { group, geometries }: place the group at the cabin's x,z (y = 0) in the chunk.
 function buildCabin(site,groundAt){
+  if(site.kind==='boat')return buildAnchoredBoat(site,groundAt,true);
   const frame=cabinFrame(site,groundAt);
   const timber=[],roofing=[],glass=[];
   addCabinFloor(timber,frame);
@@ -339,15 +370,18 @@ function buildCabin(site,groundAt){
   addWalkDeck(timber,dock,frame,levels,pierStart,headZ0);
   addWalkPosts(timber,frame,levels,Math.min(pierZ0,headZ0));
 
+  const settlement=siteSettlement(site,frame,true);
+
   const group=new THREE.Group();
   group.rotation.y=Math.PI/2-site.waterAngle;
   const geometries=[
-    addCabinMesh(group,cabinGeometry(timber,dock.timber),cabinMats.timber),
-    addCabinMesh(group,cabinGeometry(roofing,dock.roof),cabinMats.roof),
-    addCabinMesh(group,cabinGeometry(glass,dock.glass),cabinMats.glass),
+    addCabinMesh(group,cabinGeometry(timber,dock.timber.concat(settlement.shell)),cabinMats.timber),
+    addCabinMesh(group,cabinGeometry(roofing,dock.roof.concat(settlement.roof)),cabinMats.roof),
+    addCabinMesh(group,cabinGeometry(glass,dock.glass.concat(settlement.glass)),cabinMats.glass),
   ];
   dockHalo(group,dock.lamp);
   registerDockSolids(group,dock); // the dock is solid (js/core/dock-collision.js); the cabin's group is the dock's space
+  finishSettlement(group,settlement,site);
   return {group,geometries};
 }
 
@@ -355,6 +389,7 @@ function buildCabin(site,groundAt){
 // block from below the drawn ground to the eaves under its roof, and the dock as two slabs from the waterline. Two
 // draw calls, no shadow of its own. Returns { group, geometries } like buildCabin.
 function buildFarCabin(site,groundAt){
+  if(site.kind==='boat')return buildAnchoredBoat(site,groundAt,false);
   const frame=cabinFrame(site,groundAt),FAR_FOOTING_M=1;
   const roofing=[];
   addCabinRoof(roofing,frame);
@@ -367,12 +402,18 @@ function buildFarCabin(site,groundAt){
     headZ:frame.dockEndZ,
     deckY:frame.deckY,
   },DOCK_CFG);
+  // the far cabin's block in the site's own wall colour, and the settlement with little detail
+  const wallTone=settlementCabinTone(site.kind);
+  if(wallTone!=null)layout.timber[0].tone=wallTone;
+  const settlement=siteSettlement(site,frame,false);
   const group=new THREE.Group();
   group.rotation.y=Math.PI/2-site.waterAngle;
   group.userData.far=true;
   const geometries=[
-    addCabinMesh(group,dockGeometry(layout.timber),cabinMats.timber,false),
-    addCabinMesh(group,cabinGeometry(roofing,null),cabinMats.roof,false),
+    addCabinMesh(group,dockGeometry(layout.timber.concat(settlement.shell)),cabinMats.timber,false),
+    addCabinMesh(group,cabinGeometry(roofing,settlement.roof),cabinMats.roof,false),
   ];
+  if(settlement.glass.length)geometries.push(addCabinMesh(group,dockGeometry(settlement.glass),cabinMats.glass,false));
+  for(const beacon of settlement.beacons)addBeaconLight(group,beacon);
   return {group,geometries};
 }

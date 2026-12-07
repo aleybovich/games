@@ -130,6 +130,15 @@ export function createDiscovery(sim, state, save) {
 
   /* ---- the service ---- */
 
+  /**
+   * The name of a cabin record or id. An id alone does not say what the place is; when its record is at hand (found,
+   * or on a loaded chunk) the name is the record's, so a village is a harbour whichever way it is asked for.
+   */
+  function nameOf(cabinOrId) {
+    if (typeof cabinOrId !== 'string') return cabinName(cabinOrId);
+    return cabinName(known.get(cabinOrId) || loaded.get(cabinOrId) || cabinOrId);
+  }
+
   function describeKnown(record, distanceM) {
     return describeCabin(record, state.sites[record.id], distanceM);
   }
@@ -175,7 +184,7 @@ export function createDiscovery(sim, state, save) {
     nearestCabin,
     isDiscovered: id => isDiscovered(state, id),
     /** The name of any cabin, discovered or not: a record or an id "cx,cz". */
-    cabinName,
+    cabinName: nameOf,
     /** The cabin whose berth the aircraft has taxied up to and still sits at (free flight, work), or null. */
     berthed,
     /** The same without a copy, for the work loop's per-frame check (not in the service). */

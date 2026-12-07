@@ -2,7 +2,7 @@
 // name, on every device and in every save, so names are never stored. How the lattice keeps
 // neighbours apart is explained in config.js.
 import {
-  HOMESTEAD_ROOTS, HOMESTEAD_SUFFIXES, NAME_CYCLE, NAME_STEP_X, NAME_STEP_Z, ROOTS, SUFFIX_SEED, WATER_SUFFIXES,
+  HOMESTEAD_ROOTS, HOMESTEAD_SUFFIXES, KIND_NAMES, NAME_CYCLE, NAME_STEP_X, NAME_STEP_Z, ROOTS, SUFFIX_SEED, WATER_SUFFIXES,
 } from './config.js';
 
 const HOMESTEAD = new Set(HOMESTEAD_ROOTS);
@@ -55,9 +55,20 @@ export function nameForChunk(cx, cz) {
   return root + ' ' + suffixes[(hash(index) + suffixTurn(cx, cz)) % suffixes.length];
 }
 
-/** The name of a cabin record ({ cx, cz }) or cabin id ("cx,cz"); '' for anything else. */
+/** "Heron Harbour", "MV Osprey": the name of a place of chunk (cx, cz) that is more than a cabin (KIND_NAMES). */
+export function nameForKind(kind, cx, cz) {
+  const words = KIND_NAMES[kind];
+  return words.before + ROOTS[rootIndex(cx, cz)] + words.after;
+}
+
+/**
+ * The name of a cabin record ({ cx, cz, kind }) or cabin id ("cx,cz"); '' for anything else. A record that is a
+ * village, a lighthouse station, a camp, a station or a boat is named after what it is; an id alone, which does
+ * not say, gets the cabin's name.
+ */
 export function cabinName(cabinOrId) {
   const where = typeof cabinOrId === 'string' ? parseCabinId(cabinOrId) : cabinOrId;
   if (!where || !Number.isInteger(where.cx) || !Number.isInteger(where.cz)) return '';
+  if (Object.prototype.hasOwnProperty.call(KIND_NAMES, where.kind)) return nameForKind(where.kind, where.cx, where.cz);
   return nameForChunk(where.cx, where.cz);
 }

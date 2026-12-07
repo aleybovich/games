@@ -33,6 +33,10 @@ export const SCENIC = Object.freeze({
   /** a second, wider search when the first finds too few (m) */
   WIDE_SEARCH_MAX_M: 5600,
   SIGHT_COUNT: 4,
+  /** of which at most this many are landmarks (a lighthouse, a waterfall, a glacier...), when some stand in reach */
+  LANDMARK_SIGHTS: 2,
+  /** landmarks are taken from this far out (m): they are worth a longer leg than a peak is */
+  LANDMARK_MAX_M: 5600,
   SIGHT_COUNT_MIN: 3,
   /** two sights are never closer together than this (m) */
   SIGHT_SPACING_M: 900,

@@ -53,10 +53,10 @@ import { keyMoments } from './timeline-model.js';
 
 const WATER_KINDS = ['hard-landing', 'nose-down', 'nose-water', 'wingtip-water'];
 const TERRAIN_KINDS = ['terrain', 'wingtip-terrain'];
-const COLLISION_KINDS = ['boat', 'ferry', 'whale', 'dock'];
+const COLLISION_KINDS = ['boat', 'ferry', 'whale', 'dock', 'obstacle'];
 /** Above any weight: a factor the heading names. */
 const FEATURED_RANK = 100;
-const COLLISION_NAMES = { boat: 'fishing boat', ferry: 'ferry', whale: 'whale', dock: 'dock' };
+const COLLISION_NAMES = { boat: 'fishing boat', ferry: 'ferry', whale: 'whale', dock: 'dock', obstacle: 'rocks and buildings' };
 
 /** What else is worth a look, by the kind of main cause. */
 const LANDING_FACTORS = [sinkFinding, noseLowFinding, bankFinding, fastFinding, steepApproachFinding, flapsFinding,
@@ -158,9 +158,12 @@ function terrainCause(facts) {
 
 /* ---- on the water: shallows and collisions ---- */
 
-/** The floats struck the ground while flying (they run aground on a hillside too): that is flying into terrain. */
+/**
+ * The floats struck the ground while flying (they run aground on a hillside too), or the aircraft flew into a
+ * lighthouse, rocks or a building: that is flying into terrain.
+ */
 function floatsHitLandFlying(facts) {
-  return (facts.kind === 'aground' || facts.kind === 'bottom') && !facts.onWater;
+  return (facts.kind === 'aground' || facts.kind === 'bottom' || facts.kind === 'obstacle') && !facts.onWater;
 }
 
 function shallowsCause(facts) {
@@ -170,7 +173,7 @@ function shallowsCause(facts) {
 
 function collisionCause(facts) {
   const name = COLLISION_NAMES[facts.kind];
-  const slowTitle = facts.kind === 'dock' ? 'a wing or the tail over the dock' : 'in the ' + name + "'s path";
+  const slowTitle = facts.kind === 'dock' || facts.kind === 'obstacle' ? 'a wing or the tail over the ' + name : 'in the ' + name + "'s path";
   const title = facts.groundSpeedKt > GROUNDING_SPEED_KT ? 'too fast near the ' + name : slowTitle;
   return cause('collision', title, collisionFinding(facts), WATER_OPS_FACTORS);
 }

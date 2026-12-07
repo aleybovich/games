@@ -143,7 +143,9 @@ test('a cabin record says where the cabin, its dock, the berth and the way in ar
   const numbers = ['cx', 'cz', 'x', 'y', 'z', 'floorY', 'padReliefM', 'waterAngle', 'dockHeadingDeg', 'shoreX', 'shoreZ', 'dockX',
     'dockZ', 'dockLengthM', 'deckY', 'berthX', 'berthZ', 'berthHeadingDeg', 'approachX', 'approachZ', 'approachHeadingDeg',
     'openWaterM', 'runwayM', 'runwayHeadingDeg', 'shelter'];
-  assert.deepEqual(Object.keys(cabin).sort(), numbers.concat('id').sort(), 'the documented fields, no more and no less');
+  assert.deepEqual(Object.keys(cabin).sort(), numbers.concat('id', 'kind', 'lots').sort(), 'the documented fields, no more and no less');
+  assert.equal(cabin.kind, 'cabin', 'what the place is: this one a plain cabin');
+  assert.deepEqual(cabin.lots, [], 'a cabin has no other buildings');
   assert.equal(cabin.id, '1,-1', 'id is "cx,cz"');
   numbers.forEach(name => assert.ok(Number.isFinite(cabin[name]), name));
   assert.equal(cabin.cx, 1);
