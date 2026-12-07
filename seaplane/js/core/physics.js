@@ -272,15 +272,20 @@ for(let x=-7.2;x<=7.21;x+=1.2){
 DOCK_STRIKE_PTS.push({p:toBody(0,2.15,5.4),reason:'Tail struck the dock'});
 const DOCK_SEARCH={
   maxHeightM:14, // a centre higher than this above the water is clear of every dock (sheds, flagpoles)
+  clearM:4,      // and of anything taller that is solid (a lighthouse, a sea stack) this far above its top
   radiusM:12,    // docks whose solids come within this of the centre
   strikeDepthM:0.01, // a wing point this far inside a solid (the shortest way out) is a strike
 };
 const DOCK_NEAR=[];
 const _dockWay={nx:0,nz:0},_dockForce={x:0,z:0,closingMs:0};
 const dockHitWay={nx:0,nz:0}; // the way out of the dock at the last strike (dockContact)
+// A strike's reason with what was struck in the dock's place: a lighthouse, rocks, a wreck (dock-collision.js).
+function struckReason(reason,what){
+  return what?reason.replace('the dock',what):reason;
+}
 // Pushes the aircraft out of the docks near it (adds to F and T). Returns the crash reason when it hit one, or null.
 function dockContact(q){
-  if(st.pos.y>DOCK_SEARCH.maxHeightM)return null;
+  if(st.pos.y>DOCK_SEARCH.maxHeightM&&st.pos.y>dockTallestM+DOCK_SEARCH.clearM)return null;
   const n=collectDockSolids(st.pos.x,st.pos.z,DOCK_SEARCH.radiusM,DOCK_NEAR);
   if(!n)return null;
   for(let i=0;i<DOCK_PROBES.length;i++){
@@ -291,7 +296,7 @@ function dockContact(q){
       const depth=dockProbeDepth(DOCK_NEAR[k],_pw.x,_pw.y,_pw.z,probe.r,probe.hh,_dockWay);
       if(depth<=0)continue;
       const f=dockContactForce(depth,_dockWay.nx,_dockWay.nz,_vp.x,_vp.z,DOCK_CONTACT_CFG,_dockForce);
-      if(f.closingMs>DOCK_CONTACT_CFG.crashClosingMs){dockHitWay.nx=_dockWay.nx;dockHitWay.nz=_dockWay.nz;return 'Struck the dock';}
+      if(f.closingMs>DOCK_CONTACT_CFG.crashClosingMs){dockHitWay.nx=_dockWay.nx;dockHitWay.nz=_dockWay.nz;return struckReason('Struck the dock',DOCK_NEAR[k].what);}
       _tmp.set(f.x,0,f.z);
       F.add(_tmp);_tmp.crossVectors(_rw,_tmp);T.add(_tmp);
     }
@@ -299,7 +304,7 @@ function dockContact(q){
   for(let i=0;i<DOCK_STRIKE_PTS.length;i++){
     _pw.copy(DOCK_STRIKE_PTS[i].p).applyQuaternion(q).add(st.pos);
     for(let k=0;k<n;k++){
-      if(dockPointDepth(DOCK_NEAR[k],_pw.x,_pw.y,_pw.z,_dockWay)>DOCK_SEARCH.strikeDepthM){dockHitWay.nx=_dockWay.nx;dockHitWay.nz=_dockWay.nz;return DOCK_STRIKE_PTS[i].reason;}
+      if(dockPointDepth(DOCK_NEAR[k],_pw.x,_pw.y,_pw.z,_dockWay)>DOCK_SEARCH.strikeDepthM){dockHitWay.nx=_dockWay.nx;dockHitWay.nz=_dockWay.nz;return struckReason(DOCK_STRIKE_PTS[i].reason,DOCK_NEAR[k].what);}
     }
   }
   return null;

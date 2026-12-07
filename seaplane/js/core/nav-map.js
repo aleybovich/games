@@ -204,6 +204,8 @@ function drawMapChunkCabin(rec){
   const q=p.project(cabin.x,cabin.z,MAP_CABIN_A);
   const dockEnd=p.project(cabin.dockX,cabin.dockZ,MAP_CABIN_B);
   if(!p.inside(q,0)&&!p.inside(dockEnd,0))return;
+  if(cabin.kind==='boat'){drawMapBoat(g,cabin,q,p);return;}
+  if(cabin.lots&&cabin.lots.length)drawMapLots(g,cabin,p);
   if(p.real){drawMapCabinReal(g,q,dockEnd,p.scale,p.unit);return;}
   g.beginPath();
   g.moveTo(q[0],q[1]);
@@ -213,6 +215,29 @@ function drawMapChunkCabin(rec){
   g.rect(q[0]-p.half,q[1]-p.half,2*p.half,2*p.half);
   g.fill();
   g.stroke();
+}
+// The buildings of a settlement (a village, a lighthouse station, a camp, a station; js/core/cabin-sites.js): a
+// small square on every lot, at its real size once that is larger.
+function drawMapLots(g,cabin,p){
+  const half=Math.max(p.half*0.6,p.scale*cabinSites.rule.lotHalfM*0.75);
+  g.beginPath();
+  for(const lot of cabin.lots){
+    const at=p.project(lot.x,lot.z,MAP_CABIN_B);
+    g.rect(at[0]-half,at[1]-half,2*half,2*half);
+  }
+  g.fill();
+  g.stroke();
+}
+// An anchored fishing boat: a hull, pointed at the bow, at its real size once that is larger than the mark.
+function drawMapBoat(g,cabin,q,p){
+  const R=cabinSites.rule,length=Math.max(p.half*3.2,p.scale*R.boatLengthM),beam=Math.max(p.half*1.3,p.scale*R.boatBeamM);
+  // the hull lies along the shore: across the way to the water
+  const out=p.project(cabin.x+Math.cos(cabin.waterAngle)*10,cabin.z+Math.sin(cabin.waterAngle)*10,MAP_CABIN_B);
+  g.save();g.translate(q[0],q[1]);g.rotate(Math.atan2(out[1]-q[1],out[0]-q[0])+Math.PI/2);
+  g.beginPath();
+  g.moveTo(length/2,0);g.lineTo(length*0.22,beam/2);g.lineTo(-length/2,beam*0.42);g.lineTo(-length/2,-beam*0.42);g.lineTo(length*0.22,-beam/2);
+  g.closePath();g.fill();g.stroke();
+  g.restore();
 }
 function drawMapCabinReal(g,q,dockEnd,scale,unit){
   const S=MAP_CABIN_SIZE,len=Math.hypot(dockEnd[0]-q[0],dockEnd[1]-q[1]);

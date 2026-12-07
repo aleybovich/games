@@ -43,6 +43,12 @@ function markerTarget(sight) {
   return markerPoint(sight, SCENIC);
 }
 
+/** The landmarks around home as sights, when the landmarks feature is there: a tour shows up to two of them. */
+function landmarkSights(sim, home) {
+  const landmarks = sim.service('landmarks');
+  return landmarks ? landmarks.sights(home.x, home.z, SCENIC.LANDMARK_MAX_M) : [];
+}
+
 export function createScenicTask(sim) {
   let run = null; // everything about the flight in progress; null between flights
 
@@ -56,7 +62,7 @@ export function createScenicTask(sim) {
 
   function start(ctx) {
     const world = ctx.world;
-    const tour = chooseTour(world.heightAt, world.home, ctx.rand, SCENIC);
+    const tour = chooseTour(world.heightAt, world.home, ctx.rand, SCENIC, landmarkSights(sim, world.home));
     const home = homeBuoy(world);
     world.addBuoy(home.x, home.z, 'yellow', 1.4);
     const gauge = createComfortGauge();

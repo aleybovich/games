@@ -74,7 +74,7 @@ test('the built-in missions come first, in their original order, with Landing sc
 test('every feature stub was loaded and installed', async () => {
   const features = await game.evaluate(() => window.SeaplaneSim.features);
   assert.equal(features.ready, true);
-  assert.deepEqual(features.loaded, ['wind', 'atmosphere', 'aircraft', 'flightlog', 'career', 'missions', 'wildlife', 'debrief', 'school']);
+  assert.deepEqual(features.loaded, ['wind', 'atmosphere', 'aircraft', 'flightlog', 'landmarks', 'career', 'missions', 'wildlife', 'debrief', 'school']);
   assert.deepEqual(features.failed, []);
 });
 

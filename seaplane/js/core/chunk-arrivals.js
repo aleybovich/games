@@ -16,7 +16,7 @@ const CHUNK_ARRIVALS={
   joined:0,            // chunks joined so far (the performance overlay shows the rate)
 };
 const arrivedChunks=[]; // worker results (chunk data) waiting to join the scene
-const cabinJobs=[];     // { rec, d }: cabin models still to build on chunks that have joined
+const cabinJobs=[];     // { rec, d, landmark }: cabin (or landmark) models still to build on chunks that have joined
 const freshGroups=[];   // groups that joined this frame: sent to the GPU together at the end of the frame's budget
 const uploadCamera=new THREE.PerspectiveCamera();uploadCamera.layers.set(CHUNK_ARRIVALS.uploadLayer);
 const _arrivalView=new THREE.Vector3();
@@ -54,7 +54,7 @@ function runMostUrgentArrival(){
     if(rec){freshGroups.push(rec.group);CHUNK_ARRIVALS.joined++;}
   } else {
     const job=cabinJobs.splice(j,1)[0];
-    const cabin=buildCabinModel(job.rec,job.d);
+    const cabin=job.landmark?buildLandmarkModel(job.rec,job.d):buildCabinModel(job.rec,job.d);
     if(cabin)freshGroups.push(cabin);
   }
   return true;
