@@ -12,6 +12,7 @@ loadClassicScripts('js/core/landmark-sites.js', 'js/core/dock-model.js', 'js/cor
   'js/core/settlement-model.js', 'js/core/landmark-model.js');
 const G = globalThis;
 const SETTLEMENT_LOOK = vm.runInThisContext('SETTLEMENT_LOOK');
+const LANDMARK_LOOK = vm.runInThisContext('LANDMARK_LOOK');
 
 const CHUNK_M = 1000;
 const cabins = createCabinSiteSearch(terrainHeight);
@@ -98,7 +99,84 @@ test('a glacier is a surface over its valley that faces up, lies on or above the
   }
 });
 
-test('a waterfall is a ribbon from its lip to its foot that faces the fjord, with texture coordinates that run down it', () => {
+/** Every vertex colour of a surface as [r, g, b]. */
+const colorsOf = surface => Array.from({ length: surface.colors.length / 3 }, (_, i) => surface.colors.slice(i * 3, i * 3 + 3));
+
+test('a glacier is grey and dirty white, blue only where it is deep or fresh, never a paint', () => {
+  for (const glacier of world.landmarks.glacier) {
+    const surface = G.glacierSurface(glacier, groundOf(glacier));
+    const colors = colorsOf(surface);
+    // how much bluer than red a colour is, against how bright it is: the old ice was 0.4 of its brightness and more
+    const blueness = ([r, , b]) => (b - r) / Math.max(0.05, b);
+    assert.ok(colors.every(c => blueness(c) < 0.62), `glacier ${glacier.id}: no saturated blue (worst ${Math.max(...colors.map(blueness)).toFixed(2)})`);
+    const share = colors.filter(c => blueness(c) > 0.25).length / colors.length;
+    assert.ok(share < 0.08, `glacier ${glacier.id}: blue-ish only here and there (${(share * 100).toFixed(1)}%)`);
+    assert.ok(colors.every(([r, g, b]) => Math.max(r, g, b) < 0.5), `glacier ${glacier.id}: no paper white`);
+    // the shader's numbers: a crevasse field on part of the top, the face marked, every vertex four of them
+    assert.equal(surface.aux.length, surface.positions.length / 3 * 4);
+    const fields = [], faces = [];
+    for (let i = 0; i < surface.aux.length; i += 4) { fields.push(surface.aux[i + 2]); faces.push(surface.aux[i + 3]); }
+    const cracked = fields.filter(f => f > 0.3).length / fields.length;
+    assert.ok(cracked > 0.05 && cracked < 0.9, `glacier ${glacier.id}: crevassed in fields (${(cracked * 100).toFixed(0)}%)`);
+    assert.ok(surface.frontFrom > 0 && surface.frontFrom < surface.indices.length, 'the face comes last');
+    for (let i = surface.frontFrom; i < surface.indices.length; i++) assert.equal(faces[surface.indices[i]], 1, 'the face is marked as the face');
+  }
+});
+
+test('the loose ice off a glacier is ragged pieces that face out of the water, a solid for each berg', () => {
+  for (const glacier of world.landmarks.glacier) {
+    const surface = G.icebergSurface(glacier);
+    assertWellFormed(surface, 'ice pieces');
+    // each piece's faces point out of it: away from its middle, or up
+    const pieces = G.icebergPieces(glacier), seed = G.landmarkSeed(glacier);
+    pieces.forEach((piece, i) => {
+      const one = G.createSurface(false, 4);
+      G.addIcePiece(one, piece, seed, i + 1);
+      const middle = piece.height * 0.3;
+      let outward = 0, all = 0;
+      for (const t of triangles(one)) {
+        all += t.area;
+        if (t.nx * (t.cx - piece.x) + t.ny * (t.cy - middle) + t.nz * (t.cz - piece.z) > 0) outward += t.area;
+      }
+      assert.ok(outward / all > 0.95, `glacier ${glacier.id} piece ${i}: ${(outward / all * 100).toFixed(0)}% of it faces out`);
+    });
+    assert.equal(pieces.length, glacier.bergs.length + LANDMARK_LOOK.iceBrash);
+    assert.equal(G.layoutIcebergs(glacier).solids.length, glacier.bergs.length);
+    // under the water a grey-blue, above it a dirty white
+    const under = colorsOf(surface).filter((_, i) => surface.positions[i * 3 + 1] < -1);
+    assert.ok(under.length && under.every(([r, g, b]) => b > r && b < 0.3), 'grey-blue under the water');
+  }
+});
+
+test('a waterfall comes from a stream or snow over the top of its cliff, falls free off edges and ledges, and runs down the rock between', () => {
+  for (const fall of world.landmarks.waterfall) {
+    const ground = groundOf(fall);
+    const crest = G.waterfallCrest(fall, ground);
+    assert.ok(crest.run >= fall.runM && crest.y >= fall.dropM - 1, `waterfall ${fall.id}: its top is at or above the record's lip`);
+    const made = G.waterfallSurface(fall, ground);
+    const { sections } = G.waterfallSections(fall, ground);
+    G.waterfallFlow(sections, ground, crest);
+    // the water's seconds grow down the fall, faster lower down: the streaks run at its speed
+    for (let i = 1; i < sections.length; i++) assert.ok(sections[i].tau > sections[i - 1].tau, `waterfall ${fall.id}: the water runs down`);
+    const fallen = sections.filter(c => !c.stream);
+    assert.ok(fallen[fallen.length - 1].speed > fallen[1].speed * 2, `waterfall ${fall.id}: it gathers speed`);
+    // somewhere it hangs off the rock, mostly it runs on it
+    const free = fallen.filter(c => c.free > 0.5).length / fallen.length;
+    assert.ok(free > 0 && free < 0.5, `waterfall ${fall.id}: falls free over ${(free * 100).toFixed(0)}% of its height`);
+    assert.ok(made.source && made.source.indices.length, `waterfall ${fall.id}: it starts somewhere (a stream's source)`);
+    assert.ok(areaShare(triangles(made.source), t => t.ny > 0) > 0.95, 'the source patch faces up');
+    if (made.streamM > 0) assert.ok(sections[0].stream && sections[0].tau === 0, 'a stream runs to the top');
+    // the aux the shader reads: across -1..1, the drop below the top, free and churned 0..1
+    const aux = made.surface.aux;
+    for (let i = 0; i < aux.length; i += 4) {
+      assert.ok(aux[i] >= -1 && aux[i] <= 1 && aux[i + 2] >= 0 && aux[i + 2] <= 1 && aux[i + 3] >= 0 && aux[i + 3] <= 1, 'aux in range');
+    }
+    assertWellFormed(made.rock, 'the ledges\' rock');
+    assert.ok(made.splashes.length <= 4);
+  }
+});
+
+test('a waterfall is a ribbon from the top of its cliff to its foot that faces the fjord, with texture coordinates that run down it', () => {
   for (const fall of world.landmarks.waterfall) {
     const made = G.waterfallSurface(fall, groundOf(fall));
     assertWellFormed(made.surface, 'waterfall');

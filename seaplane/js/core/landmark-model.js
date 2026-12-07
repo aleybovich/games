@@ -27,9 +27,11 @@ const LANDMARK_LOOK={
   iceOpenReachM:70,       // and this far where no wall rises above it (it stops in a wall of dirty ice)
   iceIntoWallM:14,iceOverhangM:6,iceWidenRate:1.2,        // past where a wall rises through it, so the line where the two meet is the terrain's
   iceEdgeTuckM:3,         // an open edge goes this far under the ground
-  iceCrevasseDepthM:2.6,
-  iceCrevasseSlope:0.14,  // crevasses open where the ice steepens beyond this (rise per metre)...
+  iceCrevasseDepthM:1.4,
+  iceCrevasseSlope:0.2,  // crevasse fields open where the ice steepens beyond this (rise per metre)...
   iceCrevasseMarginM:30,  // ...and along its sides, this far in from where it meets the rock
+  iceSeracRunM:90,        // over this length up from the front the ice is broken into seracs
+  iceSeracM:3.2,          // how much higher or lower a block of it stands
   iceOgiveM:34,           // from one band of the lower tongue to the next
   iceMedialAt:0.28,       // a stripe of rubble down the tongue, this far from its middle (of its half width)
   iceMedialM:6,           // half its width
@@ -38,24 +40,63 @@ const LANDMARK_LOOK={
   iceLipM:4.5,            // how high blocks stand up along its top
   iceRubbleM:30,          // the band of rubble on the ground along each side of the ice (the lateral moraine)
   iceBrash:26,            // small pieces of ice off the front
-  // colours are linear, as the renderer lights them
-  iceSnow:[0.6,0.64,0.69],
-  iceColor:[0.43,0.51,0.6],
-  iceBand:[0.3,0.36,0.43],
-  iceBlue:[0.12,0.3,0.52],
-  iceDeep:[0.025,0.09,0.22],
-  iceDirt:[0.04,0.037,0.033],
-  iceDirtPale:[0.1,0.093,0.083],
-  iceCrack:[0.04,0.08,0.15],
-  rubbleDark:[0.045,0.042,0.038],
-  rubble:[0.09,0.085,0.075],
-  rubblePale:[0.15,0.14,0.12],
-  /* waterfall */
-  fallRowM:4,
-  fallAboveLipM:38,       // the stream above the lip
-  fallLiftM:1.3,          // above the rock
-  fallBaseSpread:2.2,     // how much wider it is at the foot than at the lip
-  fallUvM:22,             // one turn of the streak texture in metres
+  // colours are linear, as the renderer lights them. A glacier is mostly dirty white and grey: firn up high, grey
+  // bare ice below, grit and moraine in brown-grey; blue only where it is fresh or deep (crevasses, the calving face),
+  // and even there a grey-blue, not a paint. The view's shader adds the grain, the cracks and the blue in them.
+  iceSnow:[0.42,0.43,0.44],
+  iceColor:[0.27,0.285,0.295],
+  iceBand:[0.16,0.155,0.148],
+  iceBlue:[0.16,0.24,0.29],
+  iceDeep:[0.05,0.09,0.12],
+  iceDirt:[0.05,0.046,0.04],
+  iceDirtPale:[0.11,0.102,0.09],
+  iceCrack:[0.08,0.11,0.13],
+  iceFace:[0.33,0.36,0.38],
+  // loose ice: washed grey-blue under the water, dirty white above, now and then a streak of grit
+  bergUnder:[0.1,0.16,0.19],
+  bergLine:[0.2,0.25,0.27],
+  bergWhite:[0.37,0.39,0.4],
+  bergTop:[0.44,0.45,0.46],
+  bergGrit:[0.15,0.14,0.125],
+  // the lateral moraine, on the boulders' rock texture (so about 1 is plain rock)
+  rubbleDark:[0.62,0.59,0.55],
+  rubble:[0.86,0.82,0.76],
+  rubblePale:[1.02,0.97,0.9],
+  rubbleGrass:[0.62,0.85,0.38],
+  /* waterfall: water leaves the top as a coherent sheet, breaks into streaky white plumes with rock between them,
+     falls free off every edge and ledge and runs down the rock between them; the rock about it is dark and wet,
+     mossy at the sides; a stream (or a patch of old snow) feeds it from above */
+  fallRowM:3,             // between cross-sections down the fall
+  fallStreamRowM:5,       // and along the stream above it
+  fallCrestSlope:0.55,    // the fall's top: where the ground stops rising at least this steeply (rise per metre)
+  fallCrestMaxM:300,      // looked for this far inland past the record's lip
+  fallStreamMaxM:150,     // the stream that feeds it, at most this long
+  fallStreamTurn:0.35,    // it turns at most this much (radians) from one point to the next...
+  fallStreamStray:1.1,    // ...and strays at most this far from straight up the cliff
+  fallStreamWideM:4.5,    // the stream's width where it goes over the top (it narrows toward its source)
+  fallTopWide:0.6,        // the fall's width at the top, of the record's width
+  fallFootWide:1.8,       // and at its foot
+  fallWanderM:3.5,        // how far its middle wanders to either side of a straight line
+  fallLiftM:1.1,          // the water over the rock
+  fallLeaveMs:5,          // how fast the water leaves an edge at most (m/s): it falls free in an arc until it meets rock
+  fallSlideShare:0.45,    // of the speed falling would give it, what it keeps running down the rock...
+  fallMaxSpeedMs:24,      // ...and the air slows a falling spray to about this
+  fallStreamMs:1.6,       // the stream's speed
+  fallFootM:14,           // the churned water at the bottom: this high above the water
+  fallLedges:3,           // ledges in the cliff the water cascades over
+  fallLedgeHighM:[7,14],  // how high a ledge's step stands out of the cliff
+  fallLedgeRunM:[7,12],   // how far up the cliff behind its edge it reaches
+  fallRockWide:2.2,       // a ledge's rock either side of the water, of its half width...
+  fallRockExtraM:7,       // ...plus this
+  fallWetWide:1.5,        // the wet cliff (the terrain's own, darkened) either side, of its half width plus its wander
+  fallSnowFromM:330,      // a stream whose source is this high comes from a patch of old snow
+  fallSnowM:24,           // the patch's radius (a bog's: half that)
+  // on the rock's texture (js/core/scenery.js's rock), so about 1 is the cliff as it is
+  fallWet:[0.2,0.19,0.18],
+  fallMoss:[0.11,0.15,0.055],
+  fallSnow:[0.56,0.58,0.6],
+  fallSnowDirt:[0.24,0.23,0.21],
+  fallBog:[0.07,0.09,0.04],
   /* sea stacks */
   stackSides:9,           // flat faces round a column
   stackRingM:5.5,         // between rings up a pillar
@@ -112,14 +153,16 @@ function landmarkSeed(landmark){
 }
 
 /* ---- surfaces ---- */
-function createSurface(withUv){
-  return {positions:[],colors:[],uvs:withUv?[]:null,indices:[]};
+// auxSize: numbers more per vertex for a shader of the view's own (aux, e.g. the ice's crevasse fields).
+function createSurface(withUv,auxSize){
+  return {positions:[],colors:[],uvs:withUv?[]:null,indices:[],aux:auxSize?[]:null,auxSize:auxSize||0};
 }
-// Adds a vertex; returns its index.
-function surfaceVertex(surface,x,y,z,color,u,v){
+// Adds a vertex; returns its index. aux: auxSize numbers (only for a surface made with them).
+function surfaceVertex(surface,x,y,z,color,u,v,aux){
   surface.positions.push(x,y,z);
   surface.colors.push(color[0],color[1],color[2]);
   if(surface.uvs)surface.uvs.push(u||0,v||0);
+  if(surface.aux)for(let i=0;i<surface.auxSize;i++)surface.aux.push(aux?aux[i]:0);
   return surface.positions.length/3-1;
 }
 // Triangles between two rows of `count` vertices each, starting at indices a and b. Seen from the side they face,
@@ -239,45 +282,57 @@ function glacierShape(landmark,ground){
   }
   return sections;
 }
-// Whether row i of the ice is cracked across at segment k (0..1 of how deep): crevasse fields where the ice steepens
-// and along its sides, broken lines of open cracks.
-function glacierCrevasse(seed,c,i,k,toRock){
+// How crevassed the ice is about a vertex, 0..1: fields where the ice steepens, along its sides and over the
+// lower tongue toward the snout (the view's shader draws the cracks in them); toRock: metres to where it meets rock.
+function glacierCrevasseField(c,toRock){
   const L=LANDMARK_LOOK;
-  const steep=Math.min(1,Math.max(0,(c.slope-L.iceCrevasseSlope)/0.12));
+  const steep=Math.min(1,Math.max(0,(c.slope-L.iceCrevasseSlope)/0.15));
   const margin=Math.max(0,1-toRock/L.iceCrevasseMarginM);
-  const chance=0.04+0.3*Math.max(steep,margin*0.8);
-  if(landmarkRandom(seed,i*7+3)>=chance)return 0;
+  const snout=Math.max(0,1-c.s/L.iceSeracRunM);
+  return Math.min(1,Math.max(steep,margin*0.8,snout));
+}
+// Whether row i of the ice is cracked open at segment k (0..1 of how deep), in a field of the given strength: broken
+// lines of open cracks that the geometry dips into (the finer ones are the shader's).
+function glacierCrevasse(seed,field,i,k){
+  if(field<=0.05||landmarkRandom(seed,i*7+3)>=0.08+0.3*field)return 0;
   // a crack runs some way across and stops; one in a few is wide open
   const run=Math.floor(landmarkRandom(seed,i*13+5)*30);
   const open=Math.abs(k-run)<3+landmarkRandom(seed,i*17+9)*9;
   return open?0.5+0.5*landmarkRandom(seed,i*43+k):0;
 }
 // The colour of the ice at one vertex. t: up the tongue (0..1); depth: how deep the ice lies over the ground there;
-// across: metres from the middle, of the side's reach `half`; cracked: 0..1.
-function glacierTone(seed,i,k,c,t,depth,across,half,cracked){
-  const L=LANDMARK_LOOK,noise=landmarkRandom(seed,i*31+k);
-  // snow up high, bare blue-white ice below, in bands down the lower tongue
-  let color=mixColor(L.iceColor,L.iceSnow,Math.min(1,Math.max(0,(t-0.5)/0.35)));
+// across: metres from the middle, of the side's reach `half`; cracked: 0..1; field: how crevassed (0..1).
+function glacierTone(seed,i,k,c,t,depth,across,half,cracked,field){
+  const L=LANDMARK_LOOK,noise=landmarkRandom(seed,i*31+k),patch=landmarkRandom(seed,Math.floor(i/3)*53+Math.floor(k/4));
+  // firn up high, grey bare ice below, in dusty bands (ogives) down the lower tongue
+  let color=mixColor(L.iceColor,L.iceSnow,Math.min(1,Math.max(0,(t-0.45)/0.35)));
   const band=Math.max(0,Math.sin((c.s+L.iceBowM*(1-Math.pow(across/Math.max(1,half),2)))/L.iceOgiveM*Math.PI*2));
-  color=mixColor(color,L.iceBand,band*0.75*Math.max(0,1-t*1.6));
-  color=mixColor(color,L.iceBlue,noise*0.12);
+  color=mixColor(color,L.iceBand,band*0.6*Math.max(0,1-t*1.6));
+  // patches a little greyer or whiter, and thin lines of grit along the flow (the ice's foliation)
+  color=mixColor(color,patch<0.5?L.iceBand:L.iceSnow,Math.abs(patch-0.5)*0.5);
+  const grit=Math.pow(Math.max(0,Math.sin(across*0.21+seed%7+Math.sin(c.s*0.013)*2)),12);
+  color=mixColor(color,L.iceDirtPale,grit*0.45*(1-t)+noise*0.06);
   // a stripe of rubble down each side of the middle, where two streams of ice have joined
   const medial=Math.abs(across-half*L.iceMedialAt*((seed&1)?1:-1))<L.iceMedialM*(0.7+0.6*noise);
-  if(medial&&t<0.8)color=mixColor(color,mixColor(L.iceDirt,L.iceDirtPale,noise),0.9*Math.min(1,(0.8-t)*4));
+  if(medial&&t<0.8)color=mixColor(color,mixColor(L.iceDirt,L.iceDirtPale,noise),0.85*Math.min(1,(0.8-t)*4));
   // thin ice at its edges is under rubble
   const dirty=Math.min(1,Math.max(0,1-(depth-1)/L.iceDirtyM));
   color=mixColor(color,mixColor(L.iceDirt,L.iceDirtPale,noise),dirty*0.9);
-  if(cracked)color=mixColor(color,L.iceCrack,0.35+0.4*cracked);
+  // broken ice is a little whiter (fresh faces) and its open cracks grey-blue
+  color=mixColor(color,L.iceSnow,field*0.18*(1-dirty));
+  if(cracked)color=mixColor(color,L.iceCrack,0.3+0.35*cracked);
   return color;
 }
 /**
  * The glacier's surface: the valley filled with ice along the record's path, its surface a little crowned, banded
- * and cracked; dirty where it lies thin along the rock and in a stripe down its middle; ending in a ragged blue
- * cliff over the water. Where the valley's walls rise through it, its vertices lie inside the ground, so the edge of
- * the ice is where the terrain meets it. ground(x, z): the drawn ground in the landmark's space.
+ * and cracked, broken into seracs toward the snout; dirty where it lies thin along the rock and in a stripe down its
+ * middle; ending in a ragged cliff over the water. Where the valley's walls rise through it, its vertices lie inside
+ * the ground, so the edge of the ice is where the terrain meets it. ground(x, z): the drawn ground in the landmark's
+ * space. aux per vertex (4): metres across from the middle, metres up the tongue from the snout, how crevassed
+ * (0..1), 1 on the calving face. The face's triangles come last, from index `frontFrom` of the indices on.
  */
 function glacierSurface(landmark,ground){
-  const L=LANDMARK_LOOK,surface=createSurface(false),sections=glacierShape(landmark,ground);
+  const L=LANDMARK_LOOK,surface=createSurface(false,4),sections=glacierShape(landmark,ground);
   const seed=landmarkSeed(landmark),N=L.iceAcross,length=sections[sections.length-1].s;
   let previousRow=-1;
   sections.forEach((c,i)=>{
@@ -290,40 +345,45 @@ function glacierSurface(landmark,ground){
       if(i===0){const jag=landmarkRandom(seed,k*7+970)*L.iceFrontJagM*0.25;x-=c.tx*jag;z-=c.tz*jag;}
       const g=ground(x,z),edge=k===0||k===N;
       const walled=c.walled[u<0?0:1],toRock=Math.max(0,(walled?half-L.iceIntoWallM:half)-Math.abs(across));
-      const cracked=edge?0:glacierCrevasse(seed,c,i,k,toRock);
+      const field=edge?0:glacierCrevasseField(c,toRock),cracked=edge?0:glacierCrevasse(seed,field,i,k);
       let y=c.level+L.iceCrownM*(1-u*u)+(landmarkRandom(seed,i*31+k+500)-0.5)*1.2-cracked*L.iceCrevasseDepthM;
+      // seracs: toward the snout the ice is broken into blocks that stand higher or lower than their neighbours
+      const serac=Math.max(0,1-c.s/L.iceSeracRunM);
+      if(serac>0&&!edge)y+=(landmarkRandom(seed,Math.floor(i/2)*97+Math.floor(k/2)+3000)-0.4)*L.iceSeracM*serac;
       if(i<2&&!edge)y+=landmarkRandom(seed,k*7+i+960)*L.iceLipM; // blocks about to calve stand up along the front
       // an open side ends in a wall of ice down into the ground; a walled one inside the rock
       if(edge)y=Math.min(y,g-(walled?0.5:L.iceEdgeTuckM));
-      surfaceVertex(surface,x,y,z,glacierTone(seed,i,k,c,t,y-g,across,half,cracked));
+      surfaceVertex(surface,x,y,z,glacierTone(seed,i,k,c,t,y-g,across,half,cracked,field),0,0,[across,c.s,field,0]);
     }
     if(previousRow>=0)surfaceStrip(surface,row,previousRow,N+1);
     previousRow=row;
   });
+  surface.frontFrom=surface.indices.length;
   addGlacierFront(surface,sections[0],seed);
   return surface;
 }
 // The ice cliff at the snout: from the first cross-section's ragged edge down into the water in steps, overhanging
-// where it is about to calve; columns of white and deep blue, dark where the sea wets it.
+// where it is about to calve. Mostly a grey-white wall, streaked and layered with grit; grey-blue where a block has
+// fallen lately, darker where the sea washes it. It has vertices of its own (the view shades it flat, the top smooth).
 function addGlacierFront(surface,c,seed){
   const L=LANDMARK_LOOK,N=L.iceAcross,rows=[];
   // how far each step juts out (of iceFrontJagM), and how far down it is (of the front's height)
-  const steps=[{down:0.1,out:0.15},{down:0.32,out:0.45},{down:0.55,out:0.3},{down:0.8,out:0.55},{down:0.93,out:0.4},{down:1,out:0.2}];
+  const steps=[{down:0,out:0},{down:0.1,out:0.15},{down:0.32,out:0.45},{down:0.55,out:0.3},{down:0.8,out:0.55},{down:0.93,out:0.4},{down:1,out:0.2}];
   steps.forEach((step,r)=>{
     rows.push(surface.positions.length/3);
     for(let k=0;k<=N;k++){
       // each column juts out by its own amount all the way down (pillars of ice), a little more or less at each step
-      const pillar=landmarkRandom(seed,k*7+970),out=L.iceFrontJagM*(0.25*pillar+step.out*0.45*landmarkRandom(seed,k*7+r*131+975));
+      const pillar=landmarkRandom(seed,Math.floor(k/2)*7+970),out=r?L.iceFrontJagM*(0.3*pillar+step.out*0.25*landmarkRandom(seed,k*7+r*131+975)):0;
       const i=k*3,top=surface.positions[i+1];
-      const column=landmarkRandom(seed,k+980),layer=landmarkRandom(seed,r*53+990);
-      // columns of white ice and of deep blue where a block has just fallen; a grey layer of grit here and there
-      let color=column>0.6?mixColor(L.iceColor,L.iceSnow,0.4):column>0.3?L.iceBlue:mixColor(L.iceBlue,L.iceDeep,0.6);
-      if(layer>0.7&&step.down<0.8)color=mixColor(color,L.iceDirtPale,0.45);
-      if(step.down>0.9)color=mixColor(color,L.iceDeep,0.7); // wet where the sea washes it
-      surfaceVertex(surface,surface.positions[i]-c.tx*out,top+(-2.5-top)*step.down,surface.positions[i+2]-c.tz*out,color);
+      const column=landmarkRandom(seed,Math.floor(k/3)+980),layer=landmarkRandom(seed,r*53+Math.floor(k/7)*11+990),noise=landmarkRandom(seed,k*11+r*7+995);
+      let color=mixColor(L.iceFace,L.iceSnow,noise*0.4);
+      if(column<0.22)color=mixColor(color,L.iceBlue,0.55+0.3*noise); // a fresh scar
+      else if(column<0.3)color=mixColor(color,L.iceDeep,0.3);
+      if(layer>0.7&&step.down>0.05&&step.down<0.85)color=mixColor(color,L.iceDirtPale,0.4); // a band of grit
+      if(step.down>0.9)color=mixColor(color,L.iceDeep,0.55); // wet where the sea washes it
+      surfaceVertex(surface,surface.positions[i]-c.tx*out,top+(-2.5-top)*step.down,surface.positions[i+2]-c.tz*out,color,0,0,[0,0,0,1]);
     }
   });
-  surfaceStrip(surface,0,rows[0],N+1);
   for(let r=0;r+1<rows.length;r++)surfaceStrip(surface,rows[r],rows[r+1],N+1);
 }
 // Turns every triangle of a surface from index `from` on to face up (for ground draped either way round).
@@ -341,14 +401,18 @@ function faceSurfaceUp(surface,from){
  */
 function glacierRubbleSurface(landmark,ground){
   const L=LANDMARK_LOOK,surface=createSurface(false),sections=glacierShape(landmark,ground),seed=landmarkSeed(landmark);
-  const steps=[{d:-8,tone:L.rubbleDark,lift:0.3},{d:3,tone:L.rubbleDark,lift:1.4},{d:0.45,tone:L.rubble,lift:0.9},{d:1,tone:L.rubblePale,lift:-0.4}];
+  // the last step greened and sunk into the ground: the grass taking the scree back, so it has no cut edge
+  const steps=[{d:-8,tone:L.rubbleDark,lift:0.3},{d:3,tone:L.rubbleDark,lift:1.4},{d:0.45,tone:L.rubble,lift:0.9},
+    {d:0.8,tone:L.rubblePale,lift:0.3},{d:1,tone:L.rubbleGrass,lift:-0.5}];
   for(const side of [-1,1]){
     let previousRow=-1;
     sections.forEach((c,i)=>{
       const reach=(side<0?c.left:c.right)-(c.walled[side<0?0:1]?L.iceIntoWallM:0),row=surface.positions.length/3;
-      const wide=L.iceRubbleM*(0.85+0.3*Math.sin(c.s/37+side*2+seed%5)+0.12*landmarkRandom(seed,i*3+side+700))*Math.min(1,c.s/30+0.2);
+      const wide=L.iceRubbleM*(0.8+0.3*Math.sin(c.s/37+side*2+seed%5)+0.35*landmarkRandom(seed,i*3+side+700))*Math.min(1,c.s/30+0.2);
       steps.forEach((step,k)=>{
-        const d=reach+(k<2?step.d:3+wide*step.d),x=c.x+c.ax*side*d,z=c.z+c.az*side*d;
+        // the outer edge ragged: lobes of scree spilling out, gaps where the slope is clean
+        const ragged=k>=3?0.8+0.3*Math.sin(c.s/23+side*4+seed%7)+0.2*Math.sin(c.s/9.5+side)+0.15*landmarkRandom(seed,i*7+side*3+900):1;
+        const d=reach+(k<2?step.d:3+wide*step.d*ragged),x=c.x+c.ax*side*d,z=c.z+c.az*side*d;
         surfaceVertex(surface,x,Math.max(ground(x,z),0.2)+step.lift,z,mixColor(step.tone,L.rubblePale,landmarkRandom(seed,i*17+k+side*5)*0.4));
       });
       if(previousRow>=0)surfaceStrip(surface,row,previousRow,steps.length);
@@ -360,66 +424,299 @@ function glacierRubbleSurface(landmark,ground){
 }
 
 /* ---- icebergs ---- */
-// One block of ice: a shard, flat-sided, blue at the water and paler toward its top, which leans.
-function addIceBlock(list,x,z,r,height,lean,sides){
-  addFrustum(list,0x5f97c2,x,z,-1.4,height*0.4,r,r*0.9,sides,false);
-  addFrustum(list,0xc4d8e6,x+lean*0.12,z-lean*0.12,height*0.4,height*0.8,r*0.9,r*0.6,sides,false);
-  addFrustum(list,0xd9e7f0,x+lean*0.3,z-lean*0.3,height*0.8,height,r*0.6,r*0.18,sides,true);
-}
-// A flat-topped slab of ice, low in the water.
-function addIceSlab(list,x,z,r,height,sides){
-  addFrustum(list,0x5f97c2,x,z,-1.2,height*0.55,r,r*0.95,sides,false);
-  addFrustum(list,0xcadceb,x,z,height*0.55,height,r*0.95,r*0.72,sides,true);
-}
-// The glacier's loose ice as a structure layout: the icebergs adrift off the snout (each solid as a post) and the
-// brash, small pieces fallen from the front, crowded at its foot.
-function layoutIcebergs(landmark){
-  const L=LANDMARK_LOOK,layout=createStructureLayout(),seed=landmarkSeed(landmark);
+// The glacier's loose ice: the icebergs adrift off the snout and the brash, small pieces fallen from the front,
+// crowded at its foot. [{ x, z, r, height, slab (a flat-topped tabular piece), solid }] in the landmark's space.
+function icebergPieces(landmark){
+  const L=LANDMARK_LOOK,seed=landmarkSeed(landmark),pieces=[];
   (landmark.bergs||[]).forEach((berg,i)=>{
-    const x=berg.x-landmark.x,z=berg.z-landmark.z,slab=landmarkRandom(seed,i+60)<0.35;
-    const height=berg.r*(slab?0.35:0.7+0.9*landmarkRandom(seed,i+70));
-    if(slab)addIceSlab(layout.shell,x,z,berg.r,height,5+i%3);
-    else addIceBlock(layout.shell,x,z,berg.r,height,(landmarkRandom(seed,i+80)-0.5)*berg.r,4+i%3);
-    layout.solids.push({kind:'post',x,z,y0:-1.5,y1:height*0.7,r:berg.r*0.9});
+    const slab=landmarkRandom(seed,i+60)<0.35;
+    pieces.push({x:berg.x-landmark.x,z:berg.z-landmark.z,r:berg.r,height:berg.r*(slab?0.35:0.7+0.9*landmarkRandom(seed,i+70)),slab,solid:true});
   });
   const path=landmark.path,fx=path[0].x-landmark.x,fz=path[0].z-landmark.z;
   const out=Math.atan2(path[0].z-path[1].z,path[0].x-path[1].x),spread=Math.max(40,path[0].w*2.5);
   for(let i=0;i<L.iceBrash;i++){
     const along=(landmarkRandom(seed,i+150)-0.5)*spread*2,off=4+50*Math.pow(landmarkRandom(seed,i+160),1.6);
-    const x=fx+Math.cos(out)*off-Math.sin(out)*along,z=fz+Math.sin(out)*off+Math.cos(out)*along;
     const r=0.7+2*Math.pow(landmarkRandom(seed,i+170),2);
-    addIceSlab(layout.shell,x,z,r,0.25+r*0.35*landmarkRandom(seed,i+180),3+i%3);
+    pieces.push({x:fx+Math.cos(out)*off-Math.sin(out)*along,z:fz+Math.sin(out)*off+Math.cos(out)*along,r,
+      height:0.25+r*0.35*landmarkRandom(seed,i+180),slab:true,solid:false});
+  }
+  return pieces;
+}
+// The icebergs as a structure layout: a solid post for each (the brash is not solid).
+function layoutIcebergs(landmark){
+  const layout=createStructureLayout();
+  for(const p of icebergPieces(landmark)){
+    if(p.solid)layout.solids.push({kind:'post',x:p.x,z:p.z,y0:-1.5,y1:p.height*0.7,r:p.r*0.9});
   }
   return layout;
 }
+// One piece of floating ice as rings of ragged faces: a broad grey-blue foot under the water, a notch the waves
+// wear at the waterline, dirty white above, its top broken (a leaning peak on a block, a tilted top on a slab).
+function addIcePiece(surface,piece,seed,tag){
+  const L=LANDMARK_LOOK,sides=piece.slab?9:8+tag%3,h=piece.height,rnd=k=>landmarkRandom(seed,tag*61+k);
+  // the notch at the waterline is no higher than a low piece's top allows
+  const rings=piece.slab?[[-1.6,1.04],[Math.min(0.12,h*0.15),0.95],[Math.min(0.45,h*0.5),1],[h*0.85,0.97],[h,0.86]]
+    :[[-1.8,1.06],[Math.min(0.15,h*0.1),0.94],[Math.min(0.55,h*0.3),1],[h*0.45,0.86],[h*0.78,0.52]];
+  const tones=[L.bergUnder,L.bergLine,L.bergWhite,L.bergWhite,L.bergTop];
+  const reach=[];
+  for(let i=0;i<sides;i++)reach.push(0.6+0.6*rnd(i));
+  const leanX=(rnd(40)-0.5)*piece.r*0.5,leanZ=(rnd(41)-0.5)*piece.r*0.5;
+  let previousRow=-1;
+  rings.forEach(([y,r],k)=>{
+    const row=surface.positions.length/3,up=Math.max(0,y)/Math.max(0.5,h);
+    for(let i=0;i<=sides;i++){
+      const a=(i%sides+0.3*rnd(i%sides+10))/sides*Math.PI*2,rr=piece.r*r*reach[i%sides]*(0.92+0.16*rnd(k*13+i%sides+20));
+      const yy=y+(k>=3?(rnd(k*17+i%sides+50)-0.5)*h*(piece.slab?0.18:0.35):0);
+      const tone=k===2&&rnd(k*5+i%sides+70)<0.25?mixColor(tones[k],L.bergGrit,0.5):tones[k];
+      surfaceVertex(surface,piece.x+Math.cos(a)*rr+leanX*up,yy,piece.z+Math.sin(a)*rr+leanZ*up,tone,0,0,[0,0,0,0]);
+    }
+    if(previousRow>=0)surfaceStrip(surface,previousRow,row,sides+1);
+    previousRow=row;
+  });
+  const top=rings[rings.length-1][0]+(piece.slab?0.1:h*0.22);
+  const centre=surfaceVertex(surface,piece.x+leanX*1.2+(rnd(90)-0.5)*piece.r*0.3,top,piece.z+leanZ*1.2+(rnd(91)-0.5)*piece.r*0.3,L.bergTop,0,0,[0,0,0,0]);
+  for(let i=0;i<sides;i++)surface.indices.push(centre,previousRow+i+1,previousRow+i);
+}
+/** The loose ice as a surface for the ice's material (aux as glacierSurface's, all nought: grain and bump only). */
+function icebergSurface(landmark){
+  const surface=createSurface(false,4),seed=landmarkSeed(landmark);
+  icebergPieces(landmark).forEach((piece,i)=>addIcePiece(surface,piece,seed,i+1));
+  return surface;
+}
 
 /* ---- waterfall ---- */
+// The ground in a landmark's space, never below the water's deepest the fall needs (it ends just under the surface).
+function fallGround(ground,x,z){
+  return Math.max(ground(x,z),-3);
+}
 /**
- * The waterfall as a ribbon down the cliff: from the stream above the lip to the water, lying just over the rock,
- * widening toward the foot. uvs: u across (0..1), v the distance run in turns of the streak texture.
- * Returns { surface, foot: { x, y, z }, lip: { x, y, z } } in the landmark's space (origin: where it meets the water).
+ * The top of the fall: walking inland from the record's lip, where the ground stops climbing steeply (the record's
+ * lip is where the cliff first reaches the drop it was looked for, not always its top). { run, y }: how far inland
+ * of the record's x, z and how high.
+ */
+function waterfallCrest(landmark,ground){
+  const L=LANDMARK_LOOK,at=run=>Math.max(ground(-landmark.dirX*run,-landmark.dirZ*run),0);
+  let run=landmark.runM,y=at(run);
+  for(let next=run+4;next<=landmark.runM+L.fallCrestMaxM;next+=4){
+    if(at(next+8)-y<L.fallCrestSlope*12)break; // looks a little ahead: a small bench is not the top
+    run=next;y=Math.max(y,at(next));
+  }
+  return {run,y};
+}
+/**
+ * The stream that feeds the fall: from the top up the way the ground rises most, turning a little at a time and
+ * never far from straight up the cliff, until the ground stops rising or it has run fallStreamMaxM.
+ * [{ x, z, y }] from the top (first) up to its source (last).
+ */
+function waterfallStream(landmark,ground,crest){
+  const L=LANDMARK_LOOK,step=L.fallStreamRowM,straight=Math.atan2(-landmark.dirZ,-landmark.dirX);
+  let x=-landmark.dirX*crest.run,z=-landmark.dirZ*crest.run,heading=straight,y=ground(x,z);
+  const points=[{x,z,y}];
+  for(let run=step;run<=L.fallStreamMaxM;run+=step){
+    let best=null;
+    for(const turn of [-1,-0.5,0,0.5,1]){
+      const a=heading+turn*L.fallStreamTurn;
+      if(Math.abs(Math.atan2(Math.sin(a-straight),Math.cos(a-straight)))>L.fallStreamStray)continue;
+      const h=ground(x+Math.cos(a)*step,z+Math.sin(a)*step);
+      if(!best||h>best.h)best={a,h};
+    }
+    if(!best||best.h<y+0.4)break;
+    heading=best.a;x+=Math.cos(heading)*step;z+=Math.sin(heading)*step;y=best.h;
+    points.push({x,z,y});
+  }
+  return points;
+}
+/** The ledges the water cascades over: steps in the cliff spread up its height. [{ run, high, length }]. */
+function waterfallLedges(crest,seed){
+  const L=LANDMARK_LOOK,ledges=[];
+  for(let i=0;i<L.fallLedges;i++){
+    const share=(i+0.3+0.4*landmarkRandom(seed,i+1200))/L.fallLedges;
+    const pick=(range,k)=>range[0]+(range[1]-range[0])*landmarkRandom(seed,i*5+k);
+    ledges.push({run:crest.run*(0.1+0.75*share),high:pick(L.fallLedgeHighM,1210),length:pick(L.fallLedgeRunM,1220)});
+  }
+  return ledges;
+}
+/** How far the rock stands out of the ground at `run` inland: up to a ledge's height at its edge, tapering up the
+ *  cliff behind it, and a short wall straight down below it. */
+function waterfallLedgeLift(ledges,run){
+  let lift=0;
+  for(const ledge of ledges){
+    const behind=run-ledge.run;
+    lift=Math.max(lift,ledge.high*Math.max(0,behind>=0?1-behind/ledge.length:1+behind/2.5));
+  }
+  return lift;
+}
+/**
+ * The water's way down, as cross-sections from the stream's source to just under the fjord's surface:
+ * [{ x, z (its middle), ax, az (across it, unit), half (the water's half width), lift (the ledges' rock over the
+ * ground), stream (true above the fall's top) }]. Also { crest, stream (points), ledges }.
+ */
+function waterfallSections(landmark,ground){
+  const L=LANDMARK_LOOK,dx=landmark.dirX,dz=landmark.dirZ,seed=landmarkSeed(landmark);
+  const crest=waterfallCrest(landmark,ground),stream=waterfallStream(landmark,ground,crest),ledges=waterfallLedges(crest,seed);
+  const sections=[];
+  for(let i=stream.length-1;i>0;i--){
+    const p=stream[i],q=stream[i-1],length=Math.hypot(q.x-p.x,q.z-p.z)||1,fx=(q.x-p.x)/length,fz=(q.z-p.z)/length;
+    const fromSource=(stream.length-1-i)*L.fallStreamRowM;
+    sections.push({x:p.x,z:p.z,ax:-fz,az:fx,half:L.fallStreamWideM/2*Math.min(1,0.2+fromSource/50),lift:0,stream:true});
+  }
+  const wobble=landmarkRandom(seed,1300)*6.28;
+  for(let run=crest.run;run>-L.fallRowM;run-=L.fallRowM){
+    const share=Math.max(0,Math.min(1,1-run/crest.run)),wander=L.fallWanderM*Math.sin(run*0.045+wobble)*share;
+    // wider where it spreads over the rock, narrower where the cliff gathers it
+    const swell=1+0.28*Math.sin(run*0.037+wobble)+0.16*Math.sin(run*0.093+wobble*3);
+    const half=landmark.widthM/2*(L.fallTopWide+(L.fallFootWide-L.fallTopWide)*Math.pow(share,0.8))*(share>0.9?1:swell);
+    sections.push({x:-dx*run-dz*wander,z:-dz*run+dx*wander,ax:-dz,az:dx,half,lift:waterfallLedgeLift(ledges,run),stream:false});
+  }
+  return {sections,crest,stream,ledges};
+}
+// How much of the ledges' lift reaches a point `share` of the wet rock's half width out from the middle.
+function fallLiftAcross(share){
+  return 1-Math.min(1,Math.max(0,(share-0.45)/0.4));
+}
+/**
+ * Where the water runs at each cross-section, the middle first: on the rock (its lift over it) or in the air, in
+ * an arc off the last edge it left (going the way it ran onto the edge, at most fallLeaveMs fast), until it meets the
+ * rock again. Adds to every section: rock (the rock's top under the middle), y (the water's), free (0..1: how far it
+ * hangs off the rock), drop (metres below the top; negative up the stream), tau (seconds the water takes from the
+ * source to here).
+ */
+function waterfallFlow(sections,ground,crest){
+  const L=LANDMARK_LOOK,g=9.81;
+  let edge=null,tau=0,previous=null;
+  for(const c of sections){
+    c.rock=fallGround(ground,c.x,c.z)+c.lift;
+    const onRock=c.rock+L.fallLiftM;
+    let y=onRock;
+    if(!c.stream&&edge){
+      const t=Math.hypot(c.x-edge.x,c.z-edge.z)/edge.vh;
+      y=Math.max(onRock,edge.y+edge.vy*t-g/2*t*t);
+    }
+    c.free=c.stream?0:Math.min(1,Math.max(0,(y-onRock)/3));
+    c.y=y;
+    c.drop=crest.y+L.fallLiftM-y;
+    const speed=c.stream?L.fallStreamMs:Math.min(L.fallMaxSpeedMs,Math.sqrt(L.fallLeaveMs*L.fallLeaveMs+2*g*Math.max(0,c.drop)*(c.free>0.5?1:L.fallSlideShare)));
+    if(previous){
+      const run=Math.hypot(c.x-previous.x,c.z-previous.z)||1,fall=previous.y-y,length=Math.hypot(run,fall);
+      tau+=length/((speed+previous.speed)/2);
+      // on the rock: this is the edge the water leaves next, going the way it came, braked to fallLeaveMs at most
+      if(y<=onRock+0.01){
+        const leave=Math.max(L.fallStreamMs,Math.min(speed,L.fallLeaveMs));
+        edge={x:c.x,z:c.z,y,vh:leave*run/length,vy:-leave*fall/length};
+      }
+    }
+    c.speed=speed;c.tau=tau;previous=c;
+  }
+  // the last cross-section is just under the fjord's surface
+  const last=sections[sections.length-1];
+  last.y=Math.min(last.y,-0.6);
+  return sections;
+}
+// The water: a ribbon of `across` + 1 vertices a cross-section, a little crowned, over the rock or in the air.
+function addFallWater(surface,sections,ground){
+  const L=LANDMARK_LOOK,across=6;
+  let previousRow=-1;
+  for(const c of sections){
+    const row=surface.positions.length/3,foot=Math.min(1,Math.max(0,1-c.y/L.fallFootM));
+    const band=c.half*L.fallRockWide+L.fallRockExtraM*0.5;
+    for(let k=0;k<=across;k++){
+      const u=k/across*2-1,a=u*c.half,x=c.x+c.ax*a,z=c.z+c.az*a;
+      const rock=fallGround(ground,x,z)+c.lift*fallLiftAcross(Math.abs(a)/band);
+      const y=Math.max(c.y+0.3*(1-u*u),rock+L.fallLiftM*(0.6+0.4*(1-u*u)));
+      surfaceVertex(surface,x,y,z,[1,1,1],a,c.tau,[u,c.drop,c.free,foot]);
+    }
+    if(previousRow>=0)surfaceStrip(surface,row,previousRow,across+1);
+    previousRow=row;
+  }
+}
+// The colour of a ledge's rock (on the boulders' texture) at `share` of its half width out from its middle: dark and
+// wet by the water, a little mossy toward its sides, as wet as the terrain the view darkens about the fall.
+function fallRockTone(seed,i,k,share){
+  const L=LANDMARK_LOOK,noise=landmarkRandom(seed,i*29+k+1400);
+  return mixColor(L.fallWet,L.fallMoss,Math.max(0,Math.min(1,(share-0.6)/0.4))*0.35*noise);
+}
+// The ledges' rock: where the cliff steps out under the water, a band draped on the ground and standing out of it
+// by the ledge's lift, its edges sunk into the ground; a patch for each ledge, from a few rows above it to its foot.
+// (The rock about the rest of the fall is the terrain's own, darkened by the view: js/core/terrain-material.js.)
+function addFallRock(rock,sections,ground,seed){
+  const L=LANDMARK_LOOK,across=10,pad=2;
+  const near=sections.map((c,i)=>!c.stream&&sections.slice(Math.max(0,i-pad),i+pad+1).some(o=>o.lift>0));
+  let previousRow=-1;
+  sections.forEach((c,i)=>{
+    if(!near[i]){previousRow=-1;return;}
+    // a lens, not a slab: narrow where the patch starts and ends, its first and last rows under the ground
+    const ends=!near[i-1]||!near[i+1],taper=near[i-2]&&near[i+2]?1:0.6;
+    const row=rock.positions.length/3,band=(c.half*L.fallRockWide+L.fallRockExtraM*0.5)*taper*(0.8+0.4*landmarkRandom(seed,i+1450));
+    for(let k=0;k<=across;k++){
+      const u=k/across*2-1,a=u*band,x=c.x+c.ax*a,z=c.z+c.az*a,edge=ends||k===0||k===across;
+      const y=fallGround(ground,x,z)+(edge?-1-landmarkRandom(seed,i*3+k+1500):c.lift*fallLiftAcross(Math.abs(u))+0.15);
+      surfaceVertex(rock,x,y,z,fallRockTone(seed,i,k,Math.abs(u)));
+    }
+    if(previousRow>=0)surfaceStrip(rock,row,previousRow,across+1);
+    previousRow=row;
+  });
+}
+// Where the stream starts: a patch of old snow draped on the ground (high up), or a dark bog. Null if the top of the
+// fall has no stream above it and is too low for snow.
+function fallSourceSurface(point,heading,ground,seed){
+  const L=LANDMARK_LOOK,snow=point.y>=L.fallSnowFromM,R=snow?L.fallSnowM:L.fallSnowM*0.5,N=16;
+  const surface=createSurface(false),fx=Math.cos(heading),fz=Math.sin(heading);
+  // the patch lies mostly up the hill of the source, longer along the stream than across
+  const cx=point.x+fx*R*0.5,cz=point.z+fz*R*0.5;
+  const tones=snow?[L.fallSnow,L.fallSnow,L.fallSnowDirt]:[L.fallBog,L.fallBog,L.fallBog];
+  const centre=surfaceVertex(surface,cx,ground(cx,cz)+0.5,cz,tones[0]);
+  let previous=-1;
+  [{share:0.55,lift:0.45},{share:0.9,lift:0.3},{share:1.1,lift:-0.8}].forEach((ring,r)=>{
+    const row=surface.positions.length/3;
+    for(let i=0;i<=N;i++){
+      const a=(i%N)/N*Math.PI*2,wobble=1+0.25*(landmarkRandom(seed,(i%N)*3+r+1600)-0.5)+0.15*Math.sin(a*3+seed);
+      const along=Math.cos(a)*R*1.3*ring.share*wobble,side=Math.sin(a)*R*0.8*ring.share*wobble;
+      const x=cx+fx*along-fz*side,z=cz+fz*along+fx*side;
+      surfaceVertex(surface,x,ground(x,z)+ring.lift,z,tones[r]);
+    }
+    if(previous<0){for(let i=0;i<N;i++)surface.indices.push(centre,row+i+1,row+i);}
+    else surfaceStrip(surface,row,previous,N+1);
+    previous=row;
+  });
+  faceSurfaceUp(surface,0);
+  return surface;
+}
+/**
+ * The waterfall: the stream from its source over the top of the cliff and the fall down it to the fjord, a ribbon
+ * a little over the rock or out in the air where the water leaves an edge or a ledge; the wet rock about it; the
+ * patch of snow (or bog) the stream starts from. In the landmark's space (origin: where it meets the water).
+ * Returns { surface (the water: uvs = metres across, seconds the water has run; aux (4) = across -1..1, metres
+ * below the top, falling free 0..1, churned at the foot 0..1), rock (surface), source (surface), foot, lip
+ * ({ x, y, z }: where it meets the water, the top of the fall), splashes ([{ x, y, z }]: where it lands off a
+ * ledge), streamM (how long the stream is), path ([{ x, y, z }]: down the middle of the fall, every few rows) }.
  */
 function waterfallSurface(landmark,ground){
-  const L=LANDMARK_LOOK,surface=createSurface(true),dx=landmark.dirX,dz=landmark.dirZ,ax=-dz,az=dx;
-  const top=landmark.runM+L.fallAboveLipM;
-  let previousRow=-1,run=0,previous=null,lip=null;
-  for(let d=top;d>=-6;d-=L.fallRowM){
-    const x=-dx*d,z=-dz*d,y=Math.max(ground(x,z),0)+L.fallLiftM;
-    const below=Math.max(0,Math.min(1,(landmark.runM-d)/Math.max(1,landmark.runM)));
-    const half=landmark.widthM/2*(d>landmark.runM?0.55:1+(L.fallBaseSpread-1)*below);
-    // each edge lies on its own rock: the cliff is seldom level across the fall
-    const edgeY=side=>Math.max(ground(x+side*ax*half,z+side*az*half),0)+L.fallLiftM;
-    if(previous)run+=Math.hypot(L.fallRowM,previous.y-y);
-    const row=surface.positions.length/3,white=[1,1,1];
-    surfaceVertex(surface,x-ax*half,edgeY(-1),z-az*half,white,0,run/L.fallUvM);
-    surfaceVertex(surface,x,y+0.4,z,white,0.5,run/L.fallUvM);
-    surfaceVertex(surface,x+ax*half,edgeY(1),z+az*half,white,1,run/L.fallUvM);
-    if(previousRow>=0)surfaceStrip(surface,row,previousRow,3);
-    previousRow=row;
-    previous={y};
-    if(!lip&&d<=landmark.runM)lip={x,y,z};
+  const seed=landmarkSeed(landmark),made=waterfallSections(landmark,ground);
+  const sections=waterfallFlow(made.sections,ground,made.crest);
+  const surface=createSurface(true,4),rock=createSurface(false);
+  addFallWater(surface,sections,ground);
+  addFallRock(rock,sections,ground,seed);
+  const source=made.stream[made.stream.length-1],up=made.stream.length>1?made.stream[made.stream.length-2]:null;
+  const heading=up?Math.atan2(source.z-up.z,source.x-up.x):Math.atan2(-landmark.dirZ,-landmark.dirX);
+  const top=sections.find(c=>!c.stream),last=sections[sections.length-1];
+  return {surface,rock,source:fallSourceSurface(source,heading,ground,seed),
+    foot:{x:last.x+landmark.dirX*2,y:0.5,z:last.z+landmark.dirZ*2},lip:{x:top.x,y:top.y,z:top.z},
+    splashes:fallSplashes(sections),streamM:(made.stream.length-1)*LANDMARK_LOOK.fallStreamRowM,
+    path:sections.filter((c,i)=>!c.stream&&i%3===0).map(c=>({x:c.x,y:c.y,z:c.z}))};
+}
+// Where the water lands after falling free a good way (off the top or a ledge): [{ x, y, z }], at most four.
+function fallSplashes(sections){
+  const splashes=[];
+  let hung=0;
+  for(const c of sections){
+    if(c.stream)continue;
+    if(c.free>0.5)hung+=1;
+    else{
+      if(hung>=2&&c.y>8&&splashes.length<4)splashes.push({x:c.x,y:c.y,z:c.z});
+      hung=0;
+    }
   }
-  return {surface,foot:{x:dx*4,y:0.5,z:dz*4},lip:lip||{x:0,y:landmark.dropM,z:0}};
+  return splashes;
 }
 
 /* ---- sea stacks ---- */

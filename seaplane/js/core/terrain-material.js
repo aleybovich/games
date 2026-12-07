@@ -7,6 +7,24 @@ varying vec3 vSplat;varying vec3 vWPos;varying vec3 vWNrm;
 vec4 tex2(sampler2D t,vec2 p,float s){vec4 a=texture2D(t,p*s);vec4 b=texture2D(t,p*s*0.231+0.37);return mix(a,b,0.4);}
 vec4 triRock(vec3 P,vec3 N,float s){vec3 w=pow(abs(N),vec3(4.0));w/=dot(w,vec3(1.0));
   return texture2D(tRock,P.zy*s)*w.x+texture2D(tRock,P.xz*s)*w.y+texture2D(tRock,P.xy*s)*w.z;}
+// the rock a waterfall wets (js/core/landmark-view.js sets the nearest one): darker and glossier along the fall, its
+// edges ragged and streaked down the cliff, moss where the spray keeps it damp. A: foot x, z, top x, z;
+// B: half width at the foot, at the top, strength (0: none near). Returns x wet, y moss (0..1).
+uniform vec4 uFallWetA,uFallWetB;
+vec2 fallWet(vec3 P){
+  if(uFallWetB.z<=0.0)return vec2(0.0);
+  vec2 a=uFallWetA.xy,ab=uFallWetA.zw-a;float t=dot(P.xz-a,ab)/max(dot(ab,ab),1.0);
+  if(t<-0.15||t>1.08)return vec2(0.0);
+  vec2 along=normalize(ab);vec2 q=P.xz-a;
+  float d=abs(dot(q,vec2(-along.y,along.x)));
+  float wide=mix(uFallWetB.x,uFallWetB.y,clamp(t,0.0,1.0));
+  float n=texture2D(tNoise,vec2(dot(q,vec2(-along.y,along.x))*0.06,dot(q,along)*0.008)).g;
+  float n2=texture2D(tNoise,P.xz*0.045+0.3).a;
+  float e=d/wide+(n-0.5)*0.9+(n2-0.5)*0.3+max(t-1.0,-t)*6.0;
+  float wet=(1.0-smoothstep(0.45,1.0,e))*uFallWetB.z;
+  float moss=smoothstep(0.55,0.9,e)*(1.0-smoothstep(0.95,1.35,e))*smoothstep(0.42,0.62,n2)*uFallWetB.z;
+  return vec2(wet,moss);
+}
 vec3 perturbH(vec3 sp,vec3 sn,float h,float sc){vec3 sx=dFdx(sp),sy=dFdy(sp);vec3 r1=cross(sy,sn),r2=cross(sn,sx);float det=dot(sx,r1);
   float dbs=dFdx(h)*sc,dbt=dFdy(h)*sc;vec3 gr=sign(det)*(dbs*r1+dbt*r2);return normalize(abs(det)*sn-gr);}
 `;
@@ -43,14 +61,19 @@ c.rgb*=mix(1.0,0.80,wFor*(1.0-rb)*(1.0-canF));
 // broad light and dark breakup so distant slopes are not one flat colour
 float relief=mB.r*0.62+mB.b*0.23+mC.r*0.15;
 c.rgb*=mix(1.0,mix(0.74+0.52*relief,0.42+1.16*relief,rb),far*(1.0-sb*0.7));
+vec2 fw=fallWet(P);
+c.rgb=mix(c.rgb,c.rgb*vec3(0.62,0.95,0.42)*0.85,fw.y);
+c.rgb*=mix(1.0,0.42,fw.x);
 diffuseColor.rgb*=c.rgb;
-float tHgt=c.a;float tRough=mix(mix(0.94,0.84,rb),0.6,sb);tRough=mix(tRough,0.30,wet*(1.0-uw));
+float tHgt=c.a;float tRough=mix(mix(0.94,0.84,rb),0.6,sb);tRough=mix(tRough,0.30,wet*(1.0-uw));tRough=mix(tRough,0.4,fw.x);
 float tBump=0.30*(1.0-smoothstep(120.0,1100.0,vd));
 float tHgt2=relief*(10.0+30.0*rb);float tBump2=far*(1.0-sb*0.5)*(1.0-uw);
 `;
+// the nearest waterfall's wet rock (see fallWet above; js/core/landmark-view.js keeps it up to date)
+const TERRAIN_FALL_WET={a:{value:new THREE.Vector4(0,0,0,1)},b:{value:new THREE.Vector4(1,1,0,0)}};
 const terrainMat=new THREE.MeshStandardMaterial({color:0xffffff,roughness:0.9,metalness:0,envMapIntensity:0.5});
 terrainMat.onBeforeCompile=sh=>{
-  Object.assign(sh.uniforms,{tGrass:{value:TT.grass},tForest:{value:TT.forest},tRock:{value:TT.rock},tSand:{value:TT.sand},tPebble:{value:TT.pebble},tSnow:{value:TT.snow},tCanopy:{value:TT.canopy},tNoise:U.tNoise,uTime:U.uTime,uCloudShift:U.uCloudShift});
+  Object.assign(sh.uniforms,{tGrass:{value:TT.grass},tForest:{value:TT.forest},tRock:{value:TT.rock},tSand:{value:TT.sand},tPebble:{value:TT.pebble},tSnow:{value:TT.snow},tCanopy:{value:TT.canopy},tNoise:U.tNoise,uFallWetA:TERRAIN_FALL_WET.a,uFallWetB:TERRAIN_FALL_WET.b,uTime:U.uTime,uCloudShift:U.uCloudShift});
   sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nattribute vec3 splat;varying vec3 vSplat;varying vec3 vWPos;varying vec3 vWNrm;')
     .replace('#include <fog_vertex>','#include <fog_vertex>\nvSplat=splat;vWPos=(modelMatrix*vec4(transformed,1.0)).xyz;vWNrm=normalize(mat3(modelMatrix)*objectNormal);');
   sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\n'+TERR_PARS)

@@ -22,7 +22,10 @@ const waterUniforms={
   uSea:{value:new THREE.Vector4(1,0,0,0)},     // x chop, y whitecaps, z 1 when there is wind
   uSeaWind:{value:new THREE.Vector4(1,0,0,0)}, // xy unit vector the wind blows toward, zw how far it has carried the ripples (m)
   tNormal:{value:TT.waterN},tHeight:{value:HM.tex},uHM:{value:new THREE.Vector4(0,0,1,1)},
-  tRefl:{value:reflRT?reflRT.texture:null},uReflOn:{value:POST?1:0},uTexMat:{value:new THREE.Matrix4()}
+  tRefl:{value:reflRT?reflRT.texture:null},uReflOn:{value:POST?1:0},uTexMat:{value:new THREE.Matrix4()},
+  // a landmark's water (js/core/landmark-view.js sets them): x, z, radius (m), strength 0..1 (0: none)
+  uSilt:{value:new THREE.Vector4(0,0,1,0)},     // milky with rock flour, off a glacier's front
+  uFallFoam:{value:new THREE.Vector4(0,0,1,0)}  // churned white, rings spreading, at a waterfall's foot
 };
 
 /* ---- sim.env.sea -> water uniforms ---- */
@@ -135,6 +138,7 @@ ${SWELL_GLSL}
 uniform vec4 uSea; uniform vec4 uSeaWind;
 uniform sampler2D tNormal; uniform sampler2D tHeight; uniform vec4 uHM;
 uniform sampler2D tRefl; uniform float uReflOn; uniform mat4 uTexMat;
+uniform vec4 uSilt; uniform vec4 uFallFoam;
 varying vec3 vWorld; varying float vSw;
 #define SEA_CHOP uSea.x
 #define SEA_WHITECAPS uSea.y
@@ -191,6 +195,25 @@ vec3 sunGlitter(vec3 R,float cs,float chop,float fres){
   if(ENV_SKY_FOG>0.0)glitter*=exp(-hazeOpticalDepth(vWorld,vWorld+ENV_SUN_DIR*${SKY_RADIUS_M.toFixed(1)},ENV_SKY_FOG));
   return glitter;
 }
+// 0..1: how milky the water is with a glacier's rock flour: a broad patch off its front, its edge drawn out in
+// slow swirls, fading smoothly into the fjord's own water
+float glacierSilt(vec2 p){
+  if(uSilt.w<=0.0)return 0.0;
+  float sw=texture2D(tNoise,p*0.0011+vec2(uSeaTime*0.0015,0.0)).r,sw2=texture2D(tNoise,p*0.0047-vec2(0.0,uSeaTime*0.003)).g;
+  return uSilt.w*(1.0-smoothstep(0.3,1.0,length(p-uSilt.xy)/uSilt.z+(sw-0.5)*0.8+(sw2-0.5)*0.3));
+}
+// the water a waterfall lands in: x 0..1 white foam, yz the slope of the rings spreading from it
+vec3 fallFoot(vec2 p){
+  if(uFallFoam.w<=0.0)return vec3(0.0);
+  vec2 o=p-uFallFoam.xy;float d=length(o),r=d/uFallFoam.z;
+  if(r>=1.0)return vec3(0.0);
+  float n=texture2D(tNoise,p*0.05+vec2(uSeaTime*0.03,-uSeaTime*0.02)).a;
+  float n2=texture2D(tNoise,p*0.013-vec2(uSeaTime*0.01,0.0)).b;
+  float near=1.0-smoothstep(0.0,1.0,r+(n2-0.5)*0.55);
+  vec2 ripple=o/max(d,0.5)*sin(d*0.8-uSeaTime*3.0+n*3.0)*near*0.5;
+  float foam=clamp(smoothstep(0.3,0.75,near*0.9+n*0.55-0.25)+near*near*0.5,0.0,1.0);
+  return vec3(foam,ripple)*uFallFoam.w;
+}
 // foam where the water meets the shore: 0..1
 float shoreFoam(vec2 p,float depth){
   float fn=texture2D(tNoise,p*0.045+vec2(uSeaTime*0.012,0.0)).b;
@@ -220,6 +243,8 @@ void main(){
   float chop=SEA_CHOP*mix(${SHELTER_RULE.chopInLee.toFixed(3)},1.0,exposed)*(0.75+0.5*lanes);
   vec2 g=swellSlope(p,1.0-smoothstep(1500.0,4000.0,dist));
   vec2 nd=rippleSlope(p)*chop;
+  vec3 foot=fallFoot(p);
+  nd+=foot.yz;
   vec3 N=normalize(vec3(-g.x+nd.x*0.55,1.0,-g.y+nd.y*0.55));
 
   // what the surface mirrors
@@ -241,20 +266,23 @@ void main(){
   float depth=max(vWorld.y-terrainHeightAt(p),0.0);
   float absorb=1.0-exp(-depth*0.20);
   float cs=cloudShadow(vec3(vWorld.x,0.0,vWorld.z));
-  vec3 col=mix(bodyColor(absorb,cs,V),refl,fres);
+  float silt=glacierSilt(p);
+  vec3 body=mix(bodyColor(absorb,cs,V),vec3(0.068,0.094,0.092)*(0.45+0.55*cs)*ENV_LIGHT,silt*0.9);
+  vec3 col=mix(body,refl,fres);
   col+=sunGlitter(R,cs,chop,fres);
 
   // foam: at the shore and, in wind, on breaking crests
   vec3 foamColor=vec3(0.80,0.85,0.88)*(0.40+0.60*cs)*ENV_LIGHT;
   float shoreF=shoreFoam(p,depth);
   col=mix(col,foamColor,shoreF*0.85);
+  col=mix(col,foamColor,foot.x*0.9);
   float caps=0.0;
   if(SEA_WHITECAPS>0.0){
     caps=whitecapCover(windPos,SEA_WHITECAPS*exposed*exposed,lanes,dist);
     col=mix(col,foamColor,caps);
   }
 
-  float alpha=clamp(absorb*1.3+fres*0.8+shoreF+caps,0.0,1.0);
+  float alpha=clamp(absorb*1.3+fres*0.8+shoreF+caps+silt+foot.x,0.0,1.0);
   alpha=max(alpha,smoothstep(10.0,18.0,depth));
   float hz=hazeAmount(cameraPosition,vWorld);
   col=mix(col,hazeColor(-V),hz);
