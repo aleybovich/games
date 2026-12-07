@@ -28,6 +28,13 @@ export const BERTH_MAX_SPEED_MPS = 2.6; // about 5 kt
 /** Held that long, so sliding past the dock at walking pace does not count, but stopping does. */
 export const BERTH_DWELL_S = 1.5;
 
+/**
+ * An aircraft put at a dock (after a tow or a repair) is put this far ahead of the berth point, nose out. The berth
+ * is 4.3 m off the fender posts of a cabin's dock and the float sterns reach 4.85 m behind the aircraft's middle:
+ * at the berth point itself, tail to the dock, they would be in the dock, which pushes them out.
+ */
+export const PARK_AHEAD_M = 0.8;
+
 /** How long the "found" banner stays (it closes earlier on a tap). */
 export const DISCOVERY_BANNER_S = 4.5;
 

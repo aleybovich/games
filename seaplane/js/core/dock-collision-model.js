@@ -4,8 +4,9 @@
    dock, a supply-run dock. js/core/dock-collision.js keeps the built docks and finds the ones near the aircraft;
    physicsStep (js/core/physics.js) pushes the floats and the fuselage out of them and crashes a wing that hits one.
 
-   - dockSolids(layout) turns a layout into few volumes: a deck's planks merge into one slab, a pile's wet and dry
-     lengths into one post. A solid is { kind: 'box', cx, cy, cz, hx, hy, hz, yaw, roll } (a box turned about z by
+   - dockSolids(layout) turns a layout into few volumes: a deck is its skirt (one block from the deck's top down,
+     out to its fender faces; what is wholly inside it is left out), planks side by side merge into one slab, a
+     pile's wet and dry lengths into one post. A solid is { kind: 'box', cx, cy, cz, hx, hy, hz, yaw, roll } (a box turned about z by
      roll, then about y by yaw, both about its centre, in the layout's space: a roof plane is rolled) or
      { kind: 'post', x, z, y0, y1, r }.
    - dockSolidToWorld() places a solid with the dock's place and turn (the same turn as THREE's rotation.y).
@@ -70,11 +71,28 @@ function mergeSolids(list,merge,cfg){
   return list;
 }
 
-/* The volumes of a dock layout ({ timber, roof, glass }, js/core/dock-model.js), in the layout's space. The timber
-   and the glass only: a shed is its walls and the stepped gable under its roof, and the thin roof plates and their
-   overhang are left out. */
+// Is solid s wholly inside the unturned box `skirt` (to within cfg.sameM)? A turned or rolled box never counts.
+function solidInsideSkirt(s,skirt,cfg){
+  const e=cfg.sameM,post=s.kind==='post';
+  if(!post&&(s.yaw||s.roll))return false;
+  const x=post?s.x:s.cx,z=post?s.z:s.cz,hx=post?s.r:s.hx,hz=post?s.r:s.hz;
+  const y0=post?s.y0:s.cy-s.hy,y1=post?s.y1:s.cy+s.hy;
+  return x-hx>=skirt.cx-skirt.hx-e&&x+hx<=skirt.cx+skirt.hx+e&&z-hz>=skirt.cz-skirt.hz-e&&z+hz<=skirt.cz+skirt.hz+e
+    &&y0>=skirt.cy-skirt.hy-e&&y1<=skirt.cy+skirt.hy+e;
+}
+// The solids that are not wholly inside one of the skirts.
+function solidsOutsideSkirts(solids,skirts,cfg){
+  return solids.filter(s=>!skirts.some(skirt=>solidInsideSkirt(s,skirt,cfg)));
+}
+
+/* The volumes of a dock layout ({ timber, roof, glass, skirt }, js/core/dock-model.js), in the layout's space. The
+   timber and the glass only: a shed is its walls and the stepped gable under its roof, and the thin roof plates and
+   their overhang are left out. A deck's skirt (layout.skirt) is one solid block from the deck's top down, out to the
+   faces of its fender posts, and everything wholly inside it (the planks, the stringers, the caps, the piles, the
+   fascia, the fender posts) is left out: to the aircraft a dock has smooth faces a float slides along, and nothing
+   under its deck to slip in between and be caught by. */
 function dockSolids(layout,cfg){
-  const boxes=[],posts=[];
+  const boxes=[],posts=[],skirts=(layout.skirt||[]).map(dockBoxSolid);
   for(const list of [layout.timber,layout.glass]){
     if(!list)continue;
     for(const p of list){
@@ -82,7 +100,8 @@ function dockSolids(layout,cfg){
       else boxes.push(dockBoxSolid(p));
     }
   }
-  return mergeSolids(boxes,mergeBoxPair,cfg).concat(mergeSolids(posts,mergePostPair,cfg));
+  const parts=mergeSolids(boxes,mergeBoxPair,cfg).concat(mergeSolids(posts,mergePostPair,cfg));
+  return skirts.concat(solidsOutsideSkirts(parts,skirts,cfg));
 }
 
 /* The centre and radius (seen from above) of a set of solids: { x, z, r }. */
