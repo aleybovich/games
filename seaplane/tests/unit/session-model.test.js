@@ -16,8 +16,9 @@ const AIR = { x: 1200, y: 420, z: -3400, headingDeg: 372, airspeedMs: 52, onWate
 
 test('a flight in the air is saved with everything needed to fly on', () => {
   assert.deepEqual(captureFlight(AIR), {
-    kind: 'air', y: 420, airspeedMs: 52, throttle: 0.65, flaps: 1, trim: 0.3, x: 1200, z: -3400, headingDeg: 12, fuelKg: 140,
+    kind: 'air', y: 420, airspeedMs: 52, throttle: 0.65, flaps: 1, trim: 0.3, engineOn: true, x: 1200, z: -3400, headingDeg: 12, fuelKg: 140,
   });
+  assert.equal(captureFlight({ ...AIR, engineOn: false }).engineOn, false, 'the engine switched off by the pilot is kept');
 });
 
 test('on the water only the place, the heading and the fuel count', () => {
@@ -55,7 +56,7 @@ test('a saved flight is checked field by field', () => {
   assert.equal(validFlight({ kind: 'boat', x: 1, z: 2, headingDeg: 0 }), null);
   assert.equal(validFlight({ kind: 'air', x: 1, y: 2, z: 3, headingDeg: 0 }), null, 'no airspeed');
   const old = validFlight({ kind: 'air', x: 1, y: 300, z: 3, headingDeg: 10, airspeedMs: 45 });
-  assert.deepEqual(old, { kind: 'air', y: 300, airspeedMs: 45, throttle: 0, flaps: 0, trim: 0, x: 1, z: 3, headingDeg: 10, fuelKg: null });
+  assert.deepEqual(old, { kind: 'air', y: 300, airspeedMs: 45, throttle: 0, flaps: 0, trim: 0, engineOn: true, x: 1, z: 3, headingDeg: 10, fuelKg: null });
 });
 
 test('resuming in the air: level at the saved height and speed, never too low or too slow', () => {

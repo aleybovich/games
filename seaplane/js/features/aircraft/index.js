@@ -386,6 +386,16 @@ export function install(sim) {
     engineSwitch.show(switchFace(systems.engine()));
   }
 
+  /**
+   * An aircraft put in the air (a task that starts airborne, a free flight continued) flies with its engine on:
+   * the cold start of the reset on the water just before it is undone, quietly, and the lever is left as placed.
+   */
+  function startForAirborne() {
+    if (switchAction(systems.engine()) !== 'start') return;
+    systems.restore();
+    announceEngineChange(true);
+  }
+
   /** A flight that starts on the water with "Engine at start: Off" starts with the engine off (quietly). */
   function startColdIfWanted() {
     if (!startsCold(startSetting.get(), START_OFF)) return false;
@@ -417,6 +427,8 @@ export function install(sim) {
       showLook(null);
       withdrawUnloadOffer();
       announceEngineChange(true);
+    } else {
+      startForAirborne();
     }
     smoothedHeadwindMs = headwindNowMs();
     refreshHud();

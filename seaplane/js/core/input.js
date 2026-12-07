@@ -78,14 +78,17 @@ function setThrottle(v){st.throttle=engineIdleHold()?0:clamp(v,0,1);const pct=Ma
    - A mission that stops the engine on purpose (people climbing on or off the floats) sets idleHold to the words
      to show: the lever goes to idle and stays there until the hold ends, so the engine starts again at idle. The
      pilot pushing the lever up meanwhile gets those words as a toast, at most every ENGINE_LEVER.hintEveryS.
+   - An engine the pilot switched off (engine.switchedOff: STOP, or Engine at start Off) holds the lever at idle the
+     same way until START.
    - An engine that starts again while the aircraft sits on the water (fuel again, a hold released) starts at idle,
      whatever the lever was left at; one the pilot starts with the engine switch (idleStart) starts at idle anywhere. In the air the lever stays where it is. A reset, a placement or a rewind sets the
      lever itself (the engine may come back with it), so the next frame only takes note of the engine then. */
-const ENGINE_LEVER={hintEveryS:4};
+const ENGINE_LEVER={hintEveryS:4,switchedOffHint:'Engine off: press START (or I) before adding power'};
 const engineLever={wasRunning:true,adopt:true,hintAtMs:-Infinity};
 function engineIdleHold(){
-  const hold=SIM.aircraft.engine.idleHold;
-  return typeof hold==='string'&&hold?hold:null;
+  const engine=SIM.aircraft.engine;
+  if(typeof engine.idleHold==='string'&&engine.idleHold)return engine.idleHold;
+  return engine.switchedOff&&!engine.running?ENGINE_LEVER.switchedOffHint:null;
 }
 // Once per flying frame, before the physics: the lever follows the engine as described above.
 function settleThrottleForEngine(){

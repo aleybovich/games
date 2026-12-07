@@ -45,7 +45,14 @@ function resumeFreeFlight(ctx){
   st.flaps=plan.flaps;st.flapPos=plan.flaps;updateFlapsUI();
   trimState.position=clampTrimPosition(plan.trim);
   restoreFuel(plan.fuelKg);
+  restoreEngineSwitch(plan.engineOn);
   return true;
+}
+// An aircraft put back in the air flies with its engine on (the aircraft feature starts it); one the pilot had
+// switched off stays off.
+function restoreEngineSwitch(engineOn){
+  const systems=SIM.service('aircraft');
+  if(engineOn===false&&systems&&systems.stopEngine)systems.stopEngine();
 }
 // After the reset that placing the aircraft is, the aircraft feature has filled the default fuel: put the saved back.
 function restoreFuel(kg){
@@ -54,6 +61,12 @@ function restoreFuel(kg){
 }
 
 /* ---- saving ---- */
+// false only when the pilot has the engine switched off (a failure or an empty tank is not saved as off)
+function engineSwitchedOn(){
+  const systems=SIM.service('aircraft');
+  const report=systems&&systems.engine?systems.engine():null;
+  return !(report&&!report.running&&report.reason==='pilot');
+}
 function fuelAboard(){
   const systems=SIM.service('aircraft');
   return systems&&systems.level&&systems.level()!=='off'?SIM.aircraft.fuelKg:null;
@@ -64,7 +77,8 @@ function flyingFree(){
 // The flight to save: this free flight, the one still waiting to be continued, or none.
 function flightToSave(task){
   if(flyingFree())return captureFlight({x:st.pos.x,y:st.pos.y,z:st.pos.z,headingDeg:st.heading,airspeedMs:st.ias,
-    onWater:st.onWater,throttle:st.throttle,flaps:st.flaps,trim:trimState.position,fuelKg:fuelAboard()});
+    onWater:st.onWater,throttle:st.throttle,flaps:st.flaps,trim:trimState.position,fuelKg:fuelAboard(),
+    engineOn:engineSwitchedOn()});
   return task==='free'?session.pendingFlight:null;
 }
 function saveSession(){

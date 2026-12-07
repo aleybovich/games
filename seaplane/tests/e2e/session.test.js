@@ -88,6 +88,59 @@ test('free flight: the aircraft, the camera and the map panel come back after a 
   }
 });
 
+/** Page side: the engine and its switch as shown. */
+function readEngine() {
+  const sim = window.SeaplaneSim;
+  return { running: sim.aircraft.engine.running, reason: sim.service('aircraft').engine().reason,
+    label: document.getElementById('h-eng').textContent, throttle: sim.debug.snapshot().throttle };
+}
+
+/** Page side: a free flight in the air, saved by pausing; stopEngine: the pilot switched the engine off first. */
+function saveAirborneFlight(stopEngine) {
+  const sim = window.SeaplaneSim;
+  sim.debug.reset({ x: 1500, z: -4200, y: 520, speed: 55, headingDeg: 45 });
+  sim.debug.setThrottle(0.6);
+  if (stopEngine) sim.service('aircraft').stopEngine();
+  sim.debug.advance(1);
+  sim.ui.openMenu(); // pausing saves
+  return sim.store.get('session').flight;
+}
+
+test('Engine at start Off: a flight continued in the air comes back with the engine as the pilot left it', async () => {
+  const game = await launchGame({ storage: { 'ff.set.engineStart': '"off"' } });
+  try {
+    await game.startTask('free', { seed: 4 });
+    await game.evaluate(() => document.getElementById('b-eng').click()); // the pilot starts it
+    await game.advance(0.5);
+    const running = await game.evaluate(saveAirborneFlight, false);
+    assert.equal(running.engineOn, true);
+    assert.equal(running.throttle, 0.6);
+
+    await game.reload();
+    await game.evaluate(() => window.SeaplaneSim.startTask('free')); // Continue flight
+    await game.advance(0.5);
+    const back = await game.evaluate(readEngine);
+    assert.equal(back.running, true, 'the engine is running in the air');
+    assert.equal(back.label, 'STOP', 'and the switch says so');
+    assert.equal(back.throttle, 0.6, 'with the power the pilot had');
+
+    // switched off in the air: it comes back off, the switch offering START
+    const stopped = await game.evaluate(saveAirborneFlight, true);
+    assert.equal(stopped.engineOn, false);
+    await game.reload();
+    await game.evaluate(() => window.SeaplaneSim.startTask('free'));
+    await game.advance(0.5);
+    const off = await game.evaluate(readEngine);
+    assert.equal(off.running, false);
+    assert.equal(off.reason, 'pilot');
+    assert.equal(off.label, 'START');
+    assert.equal(off.throttle, 0, 'the lever held at idle until START');
+    game.assertNoErrors();
+  } finally {
+    await game.close();
+  }
+});
+
 test('afloat in free flight: resumed at rest on the water there; a crash is not continued', async () => {
   const game = await launchGame();
   try {

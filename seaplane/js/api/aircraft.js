@@ -24,6 +24,8 @@
         // null, or the words to show: a mission has stopped the engine on purpose and holds the power lever at
         // idle until it starts it again (people on the floats). The core keeps the lever at 0 meanwhile.
         idleHold: null,
+        // true while the pilot has the engine switched off (STOP, or a cold start): the core holds the lever at idle
+        switchedOff: false,
         // true for one frame when the pilot starts the engine: the core puts the power lever to idle then
         idleStart: false,
       },
