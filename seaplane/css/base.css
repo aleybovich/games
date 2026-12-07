@@ -93,6 +93,7 @@ canvas#gl{position:fixed;left:0;top:0;width:100vw;height:100%;height:100dvh;disp
 .slot-bottom-right{align-items:flex-end}
 .big.eng{width:68px;height:68px}
 .big.eng b{font-size:calc(15px + var(--tx));letter-spacing:.06em;color:var(--warn,#ff6b5e)}
+.big.eng span{font-size:calc(10px + var(--tx));letter-spacing:.04em}
 .big.eng.off{border-color:var(--good,#4fd18b)}
 .big.eng.off b{color:var(--good,#4fd18b)}
 .big.eng.blocked{opacity:.45}

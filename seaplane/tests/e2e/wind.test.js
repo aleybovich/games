@@ -192,7 +192,7 @@ test('switching to Off in the middle of a flight stops the wind and hides the re
   const after = await game.evaluate(() => ({
     coreSampler: window.SeaplaneSim.env.wind === window.SeaplaneApi.calmWind,
     chipHidden: document.querySelector('.wind-chip') === null,
-    widgets: document.querySelectorAll('[data-widget]').length,
+    widgets: document.querySelectorAll('[data-widget]:not([data-widget="engine-switch"])').length, // the engine switch always shows
     report: window.SeaplaneSim.service('wind').report(),
   }));
   assert.equal(after.coreSampler, true);
