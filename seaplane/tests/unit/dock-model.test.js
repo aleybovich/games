@@ -81,12 +81,13 @@ test('the berth side has bollards, cleats and a ladder; nothing on the head reac
   assert.ok(ladder.length >= 5, 'a ladder');
   assert.ok(Math.min(...ladder.map(p => p.y0)) < 0, 'reaching into the water');
   assert.ok(Math.min(...ladder.map(p => p.z0)) >= headZ1 - 0.4, 'on the berth face (its grab rails bend back over the edge)');
-  // everything but the lamp (on its shoreward corner) stays well under the wing of an aircraft beside the head
-  const lampX = dock.lamp.x;
-  for (const p of dock.timber) {
-    if (overlapsXZ(p, lampX - 0.2, lampX + 0.2, dock.lamp.z - 0.3, dock.lamp.z + 0.3)) continue;
+  // everything, the lamp (a low dock light on its shoreward corner) too, stays well under the wing of an aircraft
+  // beside the head: a wing over the head strikes nothing
+  for (const p of dock.timber.concat(dock.glass)) {
     assert.ok(top(p) < WING_Y_ON_WATER - 1, `a part ${top(p).toFixed(2)} m up`);
   }
+  const lampParts = dock.timber.filter(p => overlapsXZ(p, dock.lamp.x - 0.2, dock.lamp.x + 0.2, dock.lamp.z - 0.3, dock.lamp.z + 0.3) && p.y0 >= DECK_Y - 1e-9);
+  assert.ok(Math.max(...lampParts.map(top)) > DECK_Y + 1, 'the lamp stands a metre above the deck');
   assert.ok(dock.lamp.z < SPEC.headZ && dock.lamp.x < -CFG.head.widthM / 2 + 1, 'the lamp is at the shoreward -x corner');
   assert.ok(dock.glass.length === 1, 'its lantern is the one glass part');
 });
@@ -228,4 +229,28 @@ test('the far level of detail is a handful of boxes: the cabin block and two doc
   assert.ok(Math.abs(b.max[2] - (26 + CFG.head.depthM / 2)) < 1e-9, 'out to the berth face');
   assert.equal(b.max[1], 7, 'up to the eaves');
   assert.equal(far.roof.length + far.glass.length, 0, 'the roof is the cabin view\'s');
+});
+
+test('every deck has a skirt: from its top down, out to the fender posts, the fascia and the cap ends', () => {
+  const reach = CFG.fascia.thicknessM + CFG.fender.sizeM;
+  const headZ0 = SPEC.headZ - CFG.head.depthM / 2, headZ1 = SPEC.headZ + CFG.head.depthM / 2;
+  assert.equal(dock.skirt.length, 2, 'the pier and the head');
+  const [pier, head] = dock.skirt;
+  assert.deepEqual([pier.z0, pier.z1, pier.y1], [SPEC.pierZ0, headZ0, DECK_Y]);
+  assert.ok(Math.abs(pier.x1 - (CFG.deck.widthM / 2 + CFG.cap.overhangM)) < 1e-9 && pier.x0 === -pier.x1, 'out to the cap ends');
+  assert.ok(Math.abs(head.z1 - (headZ1 + reach)) < 1e-9 && head.z0 === headZ0, 'out to the outside of the fender posts');
+  assert.ok(Math.abs(head.x1 - (CFG.head.widthM / 2 + CFG.fascia.thicknessM)) < 1e-9 && head.x0 === -head.x1, 'and of the end fascias');
+  assert.deepEqual([head.y0, head.y1], [CFG.skirt.bottomM, DECK_Y]);
+  const fenders = dock.timber.filter(p => p.tone === CFG.fender.tone);
+  assert.ok(fenders.length >= 5 && fenders.every(p => p.z1 <= head.z1 + 1e-9 && p.x0 >= head.x0 && p.x1 <= head.x1), 'no fender post stands out of it');
+  // the floating pontoon's ends with its floats; the mission dock's pier and platform; a turned layout keeps them
+  const pontoon = HOME.pontoon.skirt[0];
+  assert.ok(Math.abs(pontoon.x1 - (CFG.home.innerXM + reach)) < 1e-9 && pontoon.y1 === CFG.home.deckM && pontoon.y0 > -1 && pontoon.y0 < 0);
+  assert.equal(HOME.pier.skirt.length, 2, 'the home platform and pier');
+  assert.equal(HOME.gangway.skirt.length, 0, 'the gangway hangs clear of the water');
+  const mission = layoutMissionDock(CFG, DECK_Y).skirt;
+  assert.equal(mission.length, 2);
+  assert.ok(Math.abs(mission[0].z0 - (CFG.mission.z0 - reach)) < 1e-9, 'the berth end, out to its fender posts');
+  const turned = turnDockLayout({ timber: [], roof: [], glass: [], skirt: [{ kind: 'box', x0: 0, x1: 2, y0: -3, y1: 1, z0: 3, z1: 4, tone: null, yaw: 0, roll: 0 }] }, 10, 20);
+  assert.deepEqual([turned.skirt[0].x0, turned.skirt[0].x1, turned.skirt[0].z0, turned.skirt[0].z1], [13, 14, 18, 20]);
 });

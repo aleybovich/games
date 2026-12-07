@@ -6,11 +6,14 @@
      { kind: 'post', x, z, y0, y1, r, sides, tone }               an upright n-sided post (a pile, a fuel drum)
    in model space (metres, y = height above the sea), sorted into the material it is drawn with:
      { timber: [...], roof: [...], glass: [...] }   timber is vertex coloured: wood, paint and metal alike.
-   js/core/dock-view.js turns a layout into merged meshes.
+   js/core/dock-view.js turns a layout into merged meshes. A layout also carries `skirt`: boxes that are not drawn,
+   one under each deck, from the deck's top down and out to the faces of its fenders and caps. To the aircraft a
+   deck with its skirt is one smooth block (js/core/dock-collision-model.js): a float slides along the fender face
+   and never goes in under the deck, between the piles and the fender posts.
 
    A dock is: a plank deck on stringers, on caps across pairs of piles, out from the shore to a wider head where the
    aircraft berths; the head has bollards and cleats on its berth side, fender posts and a ladder down its face, a
-   lamp on a pole at its shoreward corner, crates and a fuel drum, and leaves its other shoreward corner free for a
+   low lamp at its shoreward corner (under the wing of an aircraft alongside), crates and a fuel drum, and leaves its other shoreward corner free for a
    windsock (dockWindsockSpot). */
 
 // The constants, with units. A function so that Node tests see them too (top-level const is not global there).
@@ -49,8 +52,11 @@ function defaultDockConfig(){
     ladder:{widthM:0.5,railM:0.06,rungM:0.04,rungSpacingM:0.3,bottomM:-0.9,aboveDeckM:0.8,standOffM:0.08,endInsetM:1.1,tone:0x8d9296},
     crate:{sizesM:[0.7,0.55],tone:0xb28b5a,bandTone:0x7a5c3a,bandM:0.05},
     drum:{radiusM:0.29,heightM:0.88,sides:12,ringM:0.02,tone:0xa3352b,ringTone:0x6e231c},
-    lamp:{poleHeightM:2.4,poleHalfM:0.06,sizeM:0.28,capM:0.06,insetM:0.35,haloSizeM:2.6,tone:0x4f443a,capTone:0x2a2c2e}, // insetM: from the corner
+    // insetM: from the corner. headPoleHeightM: the lamp on a berth head is a low dock light (its cap 1.1 m above
+    // the deck), under the wing of an aircraft lying against the berth face; the others stand at a shed on a platform
+    lamp:{poleHeightM:2.4,headPoleHeightM:0.9,poleHalfM:0.06,sizeM:0.28,capM:0.06,insetM:0.35,haloSizeM:2.6,tone:0x4f443a,capTone:0x2a2c2e},
     windsockInsetM:0.45,   // the free shoreward corner of a head, this far in from both edges
+    skirt:{bottomM:-3},    // a deck's skirt (what the aircraft cannot go under) reaches this deep; a floating deck's ends with its floats
     // the home dock (js/core/home-site.js): a floating pontoon beside the aircraft's left float as every flight
     // starts, a gangway up to a pier on piles that runs straight to the shore, and a platform at the shore end with
     // the shed, the fuel drums, crates and the lamp. Home model space: origin at the berth, nose toward -z.
@@ -91,7 +97,17 @@ function dockPost(list,tone,x,z,y0,y1,r,sides){
   list.push({kind:'post',x,z,y0,y1,r,sides,tone});
 }
 function createDockLayout(){
-  return {timber:[],roof:[],glass:[],lamp:null,windsock:null};
+  return {timber:[],roof:[],glass:[],skirt:[],lamp:null,windsock:null};
+}
+// The skirt of a deck with its top at topY: the block x0..x1, z0..z1 from bottomY (default: cfg.skirt.bottomM) up to
+// the deck's top that the aircraft cannot enter. Give it the deck's outline as the aircraft meets it: out to the
+// fender posts on a berth face, to the fascia on an end, to the cap ends along a pier.
+function addDeckSkirt(layout,cfg,x0,x1,z0,z1,topY,bottomY){
+  dockBox(layout.skirt,null,x0,x1,bottomY==null?cfg.skirt.bottomM:bottomY,topY,z0,z1);
+}
+// How far a berth face's fender posts stand out from the deck's edge, and an end's fascia board.
+function dockFenderReach(cfg){
+  return cfg.fascia.thicknessM+cfg.fender.sizeM;
 }
 
 // Which of the plank tones plank i of a deck gets: a small integer hash, so the same dock always looks the same.
@@ -221,9 +237,10 @@ function addDrum(layout,cfg,x,z,deckY){
     dockPost(layout.timber,D.ringTone,x,z,y-0.025,y+0.025,D.radiusM+D.ringM,D.sides);
   }
 }
-// The lamp: a pole at x,z with a lantern (glass, it glows at dusk) under a small cap. Returns the lantern's centre.
-function addLampPost(layout,cfg,x,z,deckY){
-  const L=cfg.lamp,pole=L.poleHalfM,half=L.sizeM/2,y=deckY+L.poleHeightM;
+// The lamp: a pole at x,z with a lantern (glass, it glows at dusk) under a small cap, the lantern's centre
+// poleHeightM (default: cfg.lamp.poleHeightM) above the deck. Returns the lantern's centre.
+function addLampPost(layout,cfg,x,z,deckY,poleHeightM){
+  const L=cfg.lamp,pole=L.poleHalfM,half=L.sizeM/2,y=deckY+(poleHeightM==null?L.poleHeightM:poleHeightM);
   dockBox(layout.timber,L.tone,x-pole,x+pole,deckY,y-half,z-pole,z+pole);
   dockBox(layout.glass,null,x-half,x+half,y-half,y+half,z-half,z+half);
   dockBox(layout.timber,L.capTone,x-half-0.04,x+half+0.04,y+half,y+half+L.capM,z-half-0.04,z+half+0.04);
@@ -273,6 +290,7 @@ function layoutCabinDock(spec,cfg){
     const pierY=spec.pierY==null?deckY:spec.pierY; // the walk may arrive a step above the head on a short dock
     addPlankDeck(layout,cfg,-halfPier,halfPier,spec.pierZ0,headZ0,pierY,false,spec.seed);
     addPileBents(layout,cfg,spec.ground,halfPier,spec.pierZ0+cfg.pile.spacingM/2,headZ0-cfg.cap.widthM,pierY);
+    addDeckSkirt(layout,cfg,-halfPier-cfg.cap.overhangM,halfPier+cfg.cap.overhangM,spec.pierZ0,headZ0,pierY);
   }
   // the head: planks along z, across the pier's
   addPlankDeck(layout,cfg,-halfW,halfW,headZ0,headZ1,deckY,true,spec.seed+1);
@@ -280,6 +298,7 @@ function layoutCabinDock(spec,cfg){
   addFenderFace(layout,cfg,-halfW,halfW,headZ1,1,deckY);
   addFasciaEnd(layout,cfg,-halfW,-1,headZ0,headZ1,deckY);
   addFasciaEnd(layout,cfg,halfW,1,headZ0,headZ1,deckY);
+  addDeckSkirt(layout,cfg,-halfW-cfg.fascia.thicknessM,halfW+cfg.fascia.thicknessM,headZ0,headZ1+dockFenderReach(cfg),deckY);
   // berth side: bollards at the corners, cleats between them, the ladder near the +x end
   const B=cfg.bollard,C=cfg.cleat;
   for(const side of [-1,1])addBollard(layout,cfg,spec.ground,side*(halfW-B.insetM),headZ1-B.insetM,deckY);
@@ -287,7 +306,7 @@ function layoutCabinDock(spec,cfg){
   addLadder(layout,cfg,halfW-cfg.ladder.endInsetM,headZ1+cfg.fender.sizeM+cfg.fascia.thicknessM,1,deckY);
   // the shoreward corners: the lamp at -x, crates and the drum beside it; +x is kept free for a windsock
   const L=cfg.lamp;
-  layout.lamp=addLampPost(layout,cfg,-halfW+L.insetM,headZ0+L.insetM,deckY);
+  layout.lamp=addLampPost(layout,cfg,-halfW+L.insetM,headZ0+L.insetM,deckY,L.headPoleHeightM);
   addCrates(layout,cfg,-halfW+1.2,spec.headZ+0.25,deckY);
   addDrum(layout,cfg,-halfW+0.55,spec.headZ+0.7,deckY);
   layout.windsock=dockWindsockSpot(cfg,spec.headZ,deckY);
@@ -375,6 +394,7 @@ function layoutHomePontoon(cfg){
   }
   addFenderFaceAlongZ(layout,cfg,x1,1,M.z0,M.z1,deckY,frameBottom-0.1);
   addFasciaAlongZ(layout,cfg,x0,-1,M.z0,M.z1,deckY);
+  addDeckSkirt(layout,cfg,x0-cfg.fascia.thicknessM,x1+dockFenderReach(cfg),M.z0,M.z1,deckY,frameBottom-P.depthM);
   const B=cfg.bollard,C=cfg.cleat;
   for(const z of [M.z0+B.insetM,M.z1-B.insetM])addPostBollard(layout,cfg,x1-B.insetM,z,deckY);
   for(const z of [-3.4,3.2])addCleatAlongZ(layout,cfg,x1-C.insetM,z,deckY);
@@ -409,10 +429,12 @@ function layoutHomePier(cfg,plan,ground){
   addPlatformPiles(layout,cfg,local,halfA,P.depthM,deckY);
   addFasciaEnd(layout,cfg,-halfA,-1,0,P.depthM,deckY);
   addFasciaEnd(layout,cfg,halfA,1,0,P.depthM,deckY);
+  addDeckSkirt(layout,cfg,-halfA-cfg.fascia.thicknessM,halfA+cfg.fascia.thicknessM,0,P.depthM,deckY);
   // the pier out to the gangway, its end with a fascia and a bollard either side of the gangway
   addPlankDeck(layout,cfg,-halfPier,halfPier,P.depthM,pierZ1,deckY,false,32);
   addPileBents(layout,cfg,local,halfPier,P.depthM+cfg.pile.spacingM/2,pierZ1-cfg.cap.widthM,deckY);
   addFenderFace(layout,cfg,-halfPier,halfPier,pierZ1,1,deckY);
+  addDeckSkirt(layout,cfg,-halfPier-cfg.cap.overhangM,halfPier+cfg.cap.overhangM,P.depthM,pierZ1+dockFenderReach(cfg),deckY);
   for(const side of [-1,1])addBollard(layout,cfg,local,side*(halfPier-cfg.bollard.insetM+0.1),pierZ1-cfg.bollard.insetM,deckY);
   // the shed at the back of the platform, its door toward the pier; drums, crates and the lamp beside it
   const sx0=-halfA+0.35,sx1=sx0+S.widthM,sz0=S.backM,sz1=sz0+S.depthM;
@@ -448,7 +470,7 @@ function turnDockLayout(layout,ox,oz){
     return Object.assign({},p,{x0:nx-hz,x1:nx+hz,z0:nz-hx,z1:nz+hx});
   };
   const out=createDockLayout();
-  for(const key of ['timber','roof','glass'])out[key]=layout[key].map(turnPart);
+  for(const key of ['timber','roof','glass','skirt'])out[key]=(layout[key]||[]).map(turnPart);
   if(layout.lamp)out.lamp={x:ox+layout.lamp.z,y:layout.lamp.y,z:oz-layout.lamp.x};
   return out;
 }
@@ -500,6 +522,8 @@ function layoutMissionDock(cfg,deckY){
   addHeadPilesAt(layout,cfg,P.widthM,P.z0,P.z1,deckY);
   // the berth end (-z): fenders, bollards, cleats, a ladder
   addFenderFace(layout,cfg,-half,half,M.z0,-1,deckY);
+  addDeckSkirt(layout,cfg,-half-cfg.cap.overhangM,half+cfg.cap.overhangM,M.z0-dockFenderReach(cfg),M.z1,deckY);
+  addDeckSkirt(layout,cfg,-P.widthM/2,P.widthM/2,P.z0,P.z1,deckY);
   for(const side of [-1,1])addBollard(layout,cfg,null,side*(half-cfg.bollard.insetM),M.z0+cfg.bollard.insetM,deckY);
   addCleatAlongZ(layout,cfg,-half+cfg.cleat.insetM,M.z0+2.2,deckY);
   addCleatAlongZ(layout,cfg,half-cfg.cleat.insetM,M.z0+2.2,deckY);

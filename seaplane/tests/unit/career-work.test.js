@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { RESUME_MIN_AIRSPEED_MPS, RESUME_MIN_CLEARANCE_M, START_MONEY_USD, WORK_VERSION } from '../../js/features/career/config.js';
-import { capturePose, dockPose, resumePlan, validPose } from '../../js/features/career/pose-model.js';
+import { capturePose, dockPose, parkedPose, resumePlan, validPose } from '../../js/features/career/pose-model.js';
 import {
   acceptJob, arriveAt, beginWork, createWork, crashOutcome, deliverJob, earn, loseJob, noteCrash, noteLanding, noteRewind, pay,
   restoreWork, spend, towOutcome,
@@ -100,7 +100,7 @@ test('a crash ends the streak; giving up loses the job, pays the repair and goes
   assert.equal(work.job, null);
   assert.equal(work.crashPending, false);
   assert.equal(work.fuelKg, null, 'a full tank after the repair');
-  assert.deepEqual(work.where, { kind: 'water', x: 1300, z: -600, headingDeg: 210 });
+  assert.deepEqual(work.where, parkedPose(CABIN), 'at the last dock, nose out, clear of it');
 });
 
 test('money never goes below zero: a repair or a tow takes what there is', () => {
@@ -113,7 +113,7 @@ test('money never goes below zero: a repair or a tow takes what there is', () =>
   assert.equal(towOutcome(work, 50), 20);
   assert.equal(work.money, 0);
   assert.equal(work.job.id, JOB.id, 'a tow keeps the job');
-  assert.deepEqual(work.where, dockPose(HOME));
+  assert.deepEqual(work.where, parkedPose(HOME), 'put at the dock, clear of it');
   assert.equal(pay(work, NaN), 0);
   assert.equal(pay(work, 50), 0, 'nothing left: nothing taken');
   work.money = 10;
@@ -193,6 +193,13 @@ test('poses: on the water at rest, in the air level; resuming keeps height and s
   const air = capturePose({ x: 5, y: 300, z: 6, onWater: false, headingDeg: -90, airspeedMps: 52, throttle: 1.4 });
   assert.deepEqual(air, { kind: 'air', x: 5, y: 300, z: 6, headingDeg: 270, airspeedMps: 52, throttle: 1 });
   assert.deepEqual(dockPose(CABIN), { kind: 'water', x: 1300, z: -600, headingDeg: 210 });
+  // brought to a dock (a tow, a repair): 0.8 m ahead of the berth along the nose (210: south-south-west), so the
+  // float sterns are clear of the dock behind
+  const parked = parkedPose(CABIN);
+  assert.equal(parked.kind, 'water');
+  assert.equal(parked.headingDeg, 210);
+  assert.ok(Math.abs(parked.x - (1300 - 0.4)) < 1e-9 && Math.abs(parked.z - (-600 + 0.8 * Math.cos(Math.PI / 6))) < 1e-9, JSON.stringify(parked));
+  assert.deepEqual(parkedPose(HOME), { kind: 'water', x: 0, z: -0.8, headingDeg: 0 }, 'north is -z');
   assert.deepEqual(validPose(air), air);
   assert.equal(validPose({ kind: 'water', x: 1 }), null);
   assert.equal(validPose({ kind: 'boat', x: 1, z: 2, headingDeg: 0 }), null);

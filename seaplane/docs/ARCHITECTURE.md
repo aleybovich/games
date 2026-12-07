@@ -499,16 +499,27 @@ golden flights are the same bit for bit.
   Crash reasons say where: "Wingtip hit a tree" (the outer 1.8 m), "Wing hit a tree", "Propeller hit a tree",
   "Fuselage hit a tree", "Tail hit a tree".
 - *Docks* (`js/core/dock-collision-model.js`, `js/core/dock-collision.js`). Every dock is solid: the volumes come
-  from its own layout (`dock-model.js`: the deck's planks merge into one slab, a pile into one post; the timber and
-  the glass, not the thin roof plates), registered where it is built (`registerDockSolids` in `dock-view.js` for the
+  from its own layout (`dock-model.js`: a pile is one post, planks side by side one slab; the timber and the glass,
+  not the thin roof plates). Every deck has a **skirt** (`layout.skirt`, `addDeckSkirt`, not drawn): one block from
+  the deck's top down to -3 m (a floating deck's: to the bottom of its floats), out to the faces of the fender posts
+  on a berth face, the fascia on an end and the cap ends along a pier. The skirt is the deck's solid, and
+  `dockSolids` leaves out everything wholly inside one (planks, stringers, caps, piles, fascia, fender posts): to the
+  aircraft a dock is a block with smooth faces, with nothing under its deck. Without it the deck was a thin slab
+  1.04 m up and the float tops are 0.2 to 0.9 m up, so the bow of a float went in under the deck between the fender
+  posts (1.8 m apart) and the piles, which pushed it sideways, each its own way, and held it against full power and
+  full rudder (the owner's "stuck on the dock"; `tests/e2e/dock-depart.test.js`). A cabin's dock is 28 solids
+  instead of 62. What stands on a deck or out from a face (bollards, cleats, crates, drums, the lamp, a shed, a
+  ladder) stays solid by itself. The solids are registered where it is built (`registerDockSolids` in `dock-view.js` for the
   home dock and `sim.world.addDock`, in `cabin-view.js` for a cabin's dock) and placed from the THREE object at the
   time of the question, so a dock is solid wherever it is drawn. The floats (slices every 0.5 m), the cowling, the
   belly, the rear fuselage and the tail are upright probes: a probe in a dock is pushed out level, firm but soft
   (60 kN/m and 9 kN·s/m a probe: a bump comes back at about a fifth of its speed), with friction 0.3 along the face,
-  so the aircraft slides along a dock, rests against it and is pushed round it as it turns. Closing on a dock faster
+  so the aircraft slides along a dock, rests against it and is pushed round it as it turns; held nose on against a
+  face at idle, the rudder swings it away and it taxies off. Nothing holds the aircraft at a berth: the work mode
+  only reads where it is (`berth-model.js`), the engine idles on and the power lever stays free. Closing on a dock faster
   than 3.2 m/s (about 6 kt) is "Struck the dock" (the wreck stops at the dock instead of coasting through it). The wing (its chord line, with the dihedral) and the fin top are
-  points: they pass over decks, bollards and crates and crash only into what stands taller (a shed, a lamp, a flag
-  pole): "Wing struck the dock", "Wingtip struck the dock", "Tail struck the dock". The windsock on a dock is a
+  points: they pass over decks, bollards, crates and a berth head's low lamp and crash only into what stands taller
+  (a shed, the tall lamp beside one, a flag pole): "Wing struck the dock", "Wingtip struck the dock", "Tail struck the dock". The windsock on a dock is a
   feature's object, not part of the layout, and is not solid.
 
 **Rewind** (PLAN 1.6, `js/core/rewind.js`; the ring buffer is `js/core/rewind-history.js`, pure).
@@ -840,11 +851,19 @@ hash so a dock always looks the same) on two stringers, on caps across pairs of 
 the record's `deckY` (1.1 m): the pier from the foot of the steps, then the head, 9.6 m along the shore (a Beaver,
 9.2 m, moors beside it) by 3 m, centred on `dockX, dockZ`, with its berth face 1.5 m past it (the berth, 6 m out,
 stays open water). On the head: planks across the pier's, piles in a 4 x 2 grid; on the berth face a fascia board,
-white fender posts, two bollards (0.5 m proud), two cleats and a ladder into the water; the lamp on a pole at the
-shoreward -x corner (its lantern glows at dusk with the windows), two crates and a fuel drum beside it. The
+white fender posts, two bollards (0.5 m proud), two cleats and a ladder into the water; a low lamp at the
+shoreward -x corner (a dock light, its cap 1.1 m above the deck; its lantern glows at dusk with the windows), two
+crates and a fuel drum beside it. The
 shoreward +x quarter of the head is kept clear for a windsock (`dockWindsockSpot`: 0.45 m in from both edges;
 the work mode's dock windsock stands in that quarter, 2.6 m along the head from its centre and 0.8 m back).
-Nothing but the lamp stands more than 0.5 m above the deck, well under the wing of an aircraft moored alongside.
+Nothing on the head stands more than 1.1 m above the deck (2.2 m above the water), the lamp included: the wing of an
+aircraft lying against the berth face, 2.8 m up or more, passes over all of it. The lamp used to stand 2.6 m above
+the deck, where a wing over the head struck it ("Wing struck the dock") or, the wing being tested at points 1.2 m
+apart, passed through its pole. The lamps at the sheds (the home platform, the supply-run dock) are tall: a shed is
+in a wing's way there anyway. At the berth itself, 6 m off the dock end, nothing at all is within a wing's reach
+(7.3 m), whichever way the aircraft points (`tests/e2e/dock-depart.test.js`). The berth is 4.3 m off the fender
+posts: room for an aircraft lying along the head (`berthHeadingDeg`), but tail to the dock its float sterns (4.85 m
+behind its middle) reach the fender line, so the work mode parks an aircraft 0.8 m further out (4.18).
 - **Cost.** A layout is a list of boxes and posts written straight into one vertex-coloured geometry per material:
   a cabin's dock is merged into the cabin's own meshes, so a cabin and its dock are four draw calls (timber, roof,
   glass, the lamp's halo), about 20,000 vertices. Every dock uses `cabinMats`, which are compiled while the game
@@ -1884,7 +1903,10 @@ goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, 
   costs nothing but the landing tip. Giving up (Fly again, or leaving) loses the job and charges the repair
   (`REPAIR_USD` times the level's factor, never more than the money in hand); the aircraft is back at the last
   dock with a full tank on the house. Away from every berth the Work tab offers a tow to the last dock (`TOW_USD`,
-  `towPrice` in `menu-model.js`; `journey.tow()` returns the dollars charged, which the toast shows).
+  `towPrice` in `menu-model.js`; `journey.tow()` returns the dollars charged, which the toast shows). Brought to a
+  dock either way, the aircraft is put nose out 0.8 m ahead of the berth point (`parkedPose` in `pose-model.js`,
+  `PARK_AHEAD_M`): the berth is 4.3 m off the dock's fender posts and the float sterns reach 4.85 m behind the
+  aircraft's middle, so at the berth point itself, tail to the dock, they would be in the dock (4.7).
 - **Money never goes below zero.** Every charge goes as far as the money in hand and no further: the repair
   (`repairUsd()`), the tow (`work-model.js` `pay`, used by `crashOutcome` and `towOutcome`) and the slip's fuel
   line (`pay-model.js` `fuelChargeUsd`, from the `moneyUsd` fact, so the slip shows what was charged); the plane is

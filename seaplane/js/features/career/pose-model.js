@@ -2,7 +2,7 @@
 // A pose is plain data: { kind: 'water', x, z, headingDeg } at rest on the water, or
 // { kind: 'air', x, y, z, headingDeg, airspeedMps, throttle } level in the air. Speeds on the water
 // are not kept (resuming puts the aircraft at rest), and nothing of the rewind history is.
-import { RESUME_MIN_AIRSPEED_MPS, RESUME_MIN_CLEARANCE_M } from './config.js';
+import { PARK_AHEAD_M, RESUME_MIN_AIRSPEED_MPS, RESUME_MIN_CLEARANCE_M } from './config.js';
 
 const DEG_TO_RAD = Math.PI / 180;
 
@@ -30,6 +30,19 @@ export function capturePose(facts) {
 /** At rest at a dock's berth (dock: { x, z, headingDeg }). */
 export function dockPose(dock) {
   return { kind: 'water', x: dock.x, z: dock.z, headingDeg: wrapDeg(dock.headingDeg) };
+}
+
+/**
+ * Where an aircraft brought to a dock (a tow, a repair) is put: at rest, nose out, PARK_AHEAD_M ahead of the
+ * berth, so that its float sterns and its tail are clear of the dock behind it.
+ */
+export function parkedPose(dock) {
+  const heading = dock.headingDeg * DEG_TO_RAD;
+  return dockPose({
+    x: dock.x + Math.sin(heading) * PARK_AHEAD_M,
+    z: dock.z - Math.cos(heading) * PARK_AHEAD_M,
+    headingDeg: dock.headingDeg,
+  });
 }
 
 /** A saved pose cleaned, or null when it cannot be used (missing or not-a-number fields). */

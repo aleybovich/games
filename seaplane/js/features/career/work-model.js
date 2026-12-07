@@ -16,7 +16,7 @@ import { START_MONEY_USD, WORK_VERSION } from './config.js';
 import { createHangar, restoreHangar } from './hangar-model.js';
 import { createOutlook, restoreOutlook, validBonus } from './outlook-model.js';
 import { validSkill } from './skill-model.js';
-import { dockPose, validPose } from './pose-model.js';
+import { parkedPose, validPose } from './pose-model.js';
 
 /** A journey that has not begun. */
 export function createWork() {
@@ -180,7 +180,7 @@ export function crashOutcome(work, repairUsd) {
   const paid = pay(work, repairUsd);
   work.crashPending = false;
   work.fuelKg = null;
-  work.where = work.lastDock ? dockPose(work.lastDock) : null;
+  work.where = work.lastDock ? parkedPose(work.lastDock) : null;
   return { lostJob, repairUsd: paid };
 }
 
@@ -188,7 +188,7 @@ export function crashOutcome(work, repairUsd) {
 export function towOutcome(work, towUsd) {
   const paid = pay(work, towUsd);
   work.fuelKg = null;
-  work.where = work.lastDock ? dockPose(work.lastDock) : null;
+  work.where = work.lastDock ? parkedPose(work.lastDock) : null;
   return paid;
 }
 

@@ -130,3 +130,41 @@ test('friction along the face: against the sliding, at most its share of the pus
   const turned = dockContactForce(0.05, 0, 1, 2, 0, CFG, {});
   assert.ok(Math.abs(turned.x + CFG.friction * push) < 1e-9, 'whatever way the face looks');
 });
+
+test('a deck with its skirt is one smooth block: nothing solid under it, a float slides along the fender face', () => {
+  const { layoutCabinDock } = globalThis;
+  const HEAD_Z = 26;
+  const layout = layoutCabinDock({ pierZ0: 9, headZ: HEAD_Z, deckY: DECK_Y, ground: (x, z) => 3 - z * 0.25, seed: 5 }, DOCK);
+  const solids = dockSolids(layout, CFG);
+  const bare = dockSolids({ ...layout, skirt: [] }, CFG);
+  assert.ok(solids.length < bare.length / 2, `${solids.length} solids with the skirts, ${bare.length} without`);
+  const faceZ = HEAD_Z + DOCK.head.depthM / 2 + DOCK.fascia.thicknessM + DOCK.fender.sizeM;
+  const head = solids.find(s => s.kind === 'box' && Math.abs(s.cz + s.hz - faceZ) < 1e-9);
+  assert.ok(head, 'the head\'s skirt reaches the outside of the fender posts');
+  assert.ok(Math.abs(head.cy + head.hy - DECK_Y) < 1e-9 && head.cy - head.hy <= -2.5, 'from the deck top down below any float');
+  assert.ok(head.hx >= DOCK.head.widthM / 2, 'the whole width of the head');
+  // under the deck (below the deck frame) only the skirts are left: no pile, cap or fender post to be caught by
+  const frameBottom = DECK_Y - DOCK.deck.plankThicknessM - DOCK.stringer.heightM;
+  const under = solids.filter(s => (s.kind === 'post' ? s.y0 : s.cy - s.hy) < frameBottom - 0.3);
+  const ladder = s => s.kind === 'box' && s.cz - s.hz >= faceZ - 1e-9; // the ladder stands out from the face
+  const bollard = s => s.kind === 'post' && s.y1 > DECK_Y; // a bollard is its pile, up through the deck
+  assert.equal(under.filter(s => !ladder(s) && !bollard(s)).length, layout.skirt.length, 'the skirts alone');
+  assert.ok(solids.some(s => s.kind === 'box' && s.cy + s.hy > DECK_Y + 1), 'the lamp still stands on it');
+  // a float slice (0.4 m radius, 0.3 m up) anywhere along the face, clear of the ladder: pushed straight out, by
+  // how far it is in, the same between two fender posts as at one
+  const out = way();
+  for (let x = -DOCK.head.widthM / 2 + 0.5; x <= DOCK.head.widthM / 2 - 1.6; x += 0.25) {
+    let deepest = 0, nx = 0, nz = 0, touching = 0;
+    for (const s of solids) {
+      const depth = dockProbeDepth(world(s), x, 0.3, faceZ + 0.3, 0.4, 0.3, out);
+      if (depth > 0) touching++;
+      if (depth > deepest) { deepest = depth; nx = out.nx; nz = out.nz; }
+    }
+    assert.equal(touching, 1, `at x ${x}: one solid touches it`);
+    assert.ok(Math.abs(deepest - 0.1) < 1e-9 && Math.abs(nx) < 1e-9 && Math.abs(nz - 1) < 1e-9, `at x ${x}: ${deepest} m in, out along ${nx}, ${nz}`);
+  }
+  // under the deck: inside the block, and the way out is the near face
+  let inside = 0;
+  for (const s of solids) inside = Math.max(inside, dockProbeDepth(world(s), 0, 0.3, faceZ - 0.6, 0.4, 0.3, out));
+  assert.ok(Math.abs(inside - 1) < 1e-9, `a float slice 0.6 m under the deck is ${inside} m in`);
+});
