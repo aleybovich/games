@@ -21,6 +21,8 @@ const FUEL_USD_PER_KG = 2;
 const REPAIR_EASY_USD = 150;
 const TOW_USD = 50;
 const EASY_PAY_FACTOR = 1.3;
+/** Brought to a dock (a tow, a repair) the aircraft lies 0.8 m ahead of the berth point, clear of the dock (PARK_AHEAD_M), and idles on a little. */
+const PARKED_WITHIN_M = 2.5;
 
 let game;
 before(async () => {
@@ -409,7 +411,7 @@ test('a crash: rewinding keeps the job (no tip, the streak is over); giving up c
   const back = await game.snapshot();
   const state = await game.evaluate(report);
   assert.equal(back.onWater, true);
-  assert.ok(Math.hypot(back.pos[0] - lost.work.lastDock.x, back.pos[2] - lost.work.lastDock.z) < 1, 'at the last dock');
+  assert.ok(Math.hypot(back.pos[0] - lost.work.lastDock.x, back.pos[2] - lost.work.lastDock.z) < PARKED_WITHIN_M, 'at the last dock');
   assert.ok(state.fuelKg > TANK_KG - 1, 'repaired and fuelled');
   assert.equal(state.dock, second.dest.id);
   assert.ok(state.work.fuelDueKg < 0.1, 'that tank is on the house');
@@ -433,7 +435,7 @@ test('stuck away from a dock: the Work tab offers a tow to the last dock, which 
   const at = await game.snapshot();
   assert.equal(towed.mode, 'fly');
   assert.equal(towed.dock, second.dest.id, 'at the berth of the last dock');
-  assert.ok(Math.hypot(at.pos[0] - towed.work.lastDock.x, at.pos[2] - towed.work.lastDock.z) < 1);
+  assert.ok(Math.hypot(at.pos[0] - towed.work.lastDock.x, at.pos[2] - towed.work.lastDock.z) < PARKED_WITHIN_M);
   assert.equal(towed.money, before.money - TOW_USD);
   assert.equal(towed.job.id, job.id, 'the job is still aboard');
   assert.equal(towed.payload.kg, job.kg);

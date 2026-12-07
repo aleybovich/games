@@ -4,7 +4,8 @@
 // posts and the piles, which then held it against the rudder and the engine. Here: at a work cabin with a job
 // taken, at a village, at a lighthouse station and at the home pontoon, the aircraft turns away with the rudder and
 // taxies off, never into the dock; and held nose on against the face it gets off at idle with the rudder alone. And at the berth the career puts
-// the aircraft at, the wings are clear of everything tall on the dock, whichever way it points.
+// the aircraft at, the wings are clear of everything tall on the dock, whichever way it points. The same after the
+// engine was stopped at the dock and started again (the engine switch).
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { launchGame } from '../harness/game.mjs';
@@ -236,6 +237,23 @@ test('held nose on against the dock, at idle: the rudder alone gets it off', asy
   assert.equal(left.crashed, false, left.reason);
   assert.ok(left.at.offM > 20, `taxied off at idle: ${JSON.stringify(left.at)} after ${left.seconds} s`);
   assertOutOfDock(CABIN, 'leaving at idle', left);
+  game.assertNoErrors();
+});
+
+test('the engine stopped at the dock (a cold start): START, then the rudder and power take it off the dock', async () => {
+  const engine = () => game.evaluate(() => window.SeaplaneSim.aircraft.engine.running);
+  const pressSwitch = () => game.evaluate(() => document.getElementById('b-eng').click());
+  await dockAt(CABIN);
+  await pressSwitch(); // STOP
+  const lying = await game.evaluate(flyAtDock, [DRIFT_IN, 8]);
+  assert.equal(await engine(), false, 'the engine is off');
+  assert.equal(lying.crashed, false, lying.reason);
+  assertOutOfDock(CABIN, 'lying at the dock, engine off', lying);
+  assert.ok(lying.at.offM < 12, `still at the dock: ${JSON.stringify(lying.at)}`);
+  await pressSwitch(); // START
+  await game.advance(0.2);
+  assert.equal(await engine(), true, 'START starts it');
+  await leave(CABIN, 0.4, 60);
   game.assertNoErrors();
 });
 
