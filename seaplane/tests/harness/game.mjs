@@ -28,7 +28,7 @@ export const SIZES = {
 
 const BOOT_TIMEOUT_MS = 180000;
 // Fast graphics and no sound; touch-stick steering so a touch context does not wait for tilt sensors.
-const DEFAULT_STORAGE = { 'ff.q': '"low"', 'ff.snd': 'false' };
+const DEFAULT_STORAGE = { 'ff.q': '"low"', 'ff.snd': 'false', 'ff.set.engineStart': '"running"' };
 const TOUCH_STORAGE = { 'ff.ctl': '"stick"' };
 
 /**

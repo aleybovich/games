@@ -44,6 +44,7 @@ export function formatWaterAhead(metres, capped) {
 export function engineReasonText(reason) {
   if (reason === 'fuel') return 'no fuel';
   if (reason === 'shutdown') return 'stopped';
+  if (reason === 'pilot') return 'press START';
   return reason || 'failure';
 }
 

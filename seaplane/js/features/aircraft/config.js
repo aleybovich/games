@@ -115,3 +115,28 @@ export const ACTION_OWNER = 'aircraft';
 /** Seconds the engine-out and low-fuel banners stay up. */
 export const ENGINE_BANNER_S = 5;
 export const FUEL_BANNER_S = 4;
+/** stopped by the pilot with the engine switch (or a flight that starts cold): shown as off; the pilot starts it */
+export const ENGINE_REASON_PILOT = 'pilot';
+
+/* ---- the engine switch and the "Engine at start" setting (PLAN rule 11) ---- */
+export const START_SETTING_ID = 'engineStart';
+export const START_SETTING_LABEL = 'Engine at start';
+/** Off: every flight that starts on the water starts with the engine off; the pilot presses START. */
+export const START_OFF = 'off';
+/** Running: the engine is already running at idle (the original game). */
+export const START_RUNNING = 'running';
+export const DEFAULT_START = START_OFF;
+export const START_OPTIONS = [
+  { value: START_OFF, label: 'Off' },
+  { value: START_RUNNING, label: 'Running' },
+];
+/** The keyboard key for the engine switch (I: ignition). */
+export const ENGINE_SWITCH_KEY = 'KeyI';
+/** Said when a flight starts with the engine off. */
+export const ENGINE_COLD_HINT = 'Engine off: press START (or I) to start it';
+/** Said when START is pressed but the engine cannot be started by the pilot (failure, no fuel, people aboard). */
+export const ENGINE_CANNOT_START = {
+  fuel: 'No fuel: the engine will not start',
+  shutdown: 'Engine stopped while people board: wait',
+  failure: 'The engine has failed: it will not start',
+};

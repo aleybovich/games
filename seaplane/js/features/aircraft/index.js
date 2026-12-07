@@ -8,7 +8,16 @@ import {
   ENGINE_BANNER_S,
   ENGINE_REASON_DEFAULT,
   ENGINE_REASON_FUEL,
+  ENGINE_REASON_PILOT,
   ENGINE_REASON_SHUTDOWN,
+  ENGINE_CANNOT_START,
+  ENGINE_COLD_HINT,
+  ENGINE_SWITCH_KEY,
+  DEFAULT_START,
+  START_OFF,
+  START_OPTIONS,
+  START_SETTING_ID,
+  START_SETTING_LABEL,
   FUEL_BANNER_S,
   LEVEL_OPTIONS,
   LEVEL_REAL,
@@ -18,6 +27,8 @@ import {
   WIND_SMOOTHING_S,
 } from './config.js';
 import { createAircraftPanel } from './aircraft-view.js';
+import { startsCold, switchAction, switchFace } from './engine-switch-model.js';
+import { createEngineSwitch } from './engine-switch-view.js';
 import { displayEnduranceMin, fuelLevel } from './fuel-model.js';
 import { panelContent, roundDistanceM } from './readout-model.js';
 import { createSystems } from './systems-model.js';
@@ -25,6 +36,7 @@ import { createTakeoffOutlook, estimateTakeoffRunM, headwindMs } from './takeoff
 import { canLeaveCargo, createUnloadPrompt, pressPrompt, promptLabel, updatePrompt } from './unload-model.js';
 
 const WIDGET_ID = 'aircraft';
+const SWITCH_WIDGET_ID = 'engine-switch';
 const ENGINE_OUT_TEXT = {
   [ENGINE_REASON_FUEL]: 'Out of fuel. Glide to open water and land.',
   [ENGINE_REASON_DEFAULT]: 'Power lost. Pick open water and glide to it.',
@@ -55,6 +67,13 @@ export function install(sim) {
     options: LEVEL_OPTIONS,
     default: DEFAULT_LEVEL,
     onChange: onLevelChanged,
+  });
+
+  const startSetting = sim.ui.addSetting({
+    id: START_SETTING_ID,
+    label: START_SETTING_LABEL,
+    options: START_OPTIONS,
+    default: DEFAULT_START,
   });
 
   const isFlying = () => sim.mode() === 'fly';
@@ -106,7 +125,8 @@ export function install(sim) {
   function decidePanel() {
     panelFacts.real = isReal();
     panelFacts.cargoKg = systems.cargoKg();
-    panelFacts.engineRunning = aircraft.engine.running;
+    // an engine the pilot switched off needs no warning box: the engine switch reads START (no room on a phone held upright)
+    panelFacts.engineRunning = aircraft.engine.running || systems.engineReason() === ENGINE_REASON_PILOT;
     panelFacts.takeoffWanted = takeoffReadoutWanted();
     return panelContent(panelFacts, content);
   }
@@ -157,6 +177,10 @@ export function install(sim) {
   function showEngineBanner(report) {
     if (report.running) {
       sim.ui.banner('Engine running', { kind: 'good', seconds: ENGINE_RUNNING_BANNER_S });
+      return;
+    }
+    if (report.reason === ENGINE_REASON_PILOT) {
+      sim.ui.banner('Engine off', { text: 'Press START to start it again.', kind: 'good', seconds: ENGINE_RUNNING_BANNER_S });
       return;
     }
     if (report.reason === ENGINE_REASON_SHUTDOWN) {
@@ -331,6 +355,49 @@ export function install(sim) {
     refreshHud();
   }
 
+  /* ---- the pilot's engine switch ---- */
+
+  /** Starts an engine the pilot stopped, at idle: the power lever goes to 0 (sim.aircraft.engine.idleStart). */
+  function startEngine() {
+    if (switchAction(systems.engine()) !== 'start') return false;
+    aircraft.engine.idleStart = true;
+    return restoreEngine();
+  }
+
+  function stopEngine() {
+    if (!aircraft.engine.running) return false;
+    return failEngine({ reason: ENGINE_REASON_PILOT });
+  }
+
+  function onSwitchPressed() {
+    if (!isFlying() || plane.crashed) return;
+    const report = systems.engine();
+    const action = switchAction(report);
+    if (action === 'stop') stopEngine();
+    else if (action === 'start') startEngine();
+    else sim.ui.toast(ENGINE_CANNOT_START[report.reason] || ENGINE_CANNOT_START.failure);
+    showSwitch();
+  }
+
+  const engineSwitch = createEngineSwitch(document, ENGINE_SWITCH_KEY, onSwitchPressed);
+  sim.ui.addHudWidget({ id: SWITCH_WIDGET_ID, slot: 'bottom-right', element: engineSwitch.element });
+
+  function showSwitch() {
+    engineSwitch.show(switchFace(systems.engine()));
+  }
+
+  /** A flight that starts on the water with "Engine at start: Off" starts with the engine off (quietly). */
+  function startColdIfWanted() {
+    if (!startsCold(startSetting.get(), START_OFF)) return false;
+    systems.fail(ENGINE_REASON_PILOT);
+    return true;
+  }
+
+  function sayHowToStart() {
+    const report = systems.engine();
+    if (!report.running && report.reason === ENGINE_REASON_PILOT) sim.ui.toast(ENGINE_COLD_HINT);
+  }
+
   /* ---- events ---- */
 
   function onLevelChanged(value) {
@@ -346,12 +413,14 @@ export function install(sim) {
   function onReset(info) {
     if (!info.airborne) {
       systems.restoreDefaults();
+      startColdIfWanted();
       showLook(null);
       withdrawUnloadOffer();
       announceEngineChange(true);
     }
     smoothedHeadwindMs = headwindNowMs();
     refreshHud();
+    showSwitch();
   }
 
   function onFrame(seconds) {
@@ -363,13 +432,19 @@ export function install(sim) {
     smoothHeadwind(seconds);
     updateUnloadOffer(seconds);
     refreshHud();
+    showSwitch();
   }
 
   systems.setLevel(setting.get());
   refreshHud();
   sim.on('reset', onReset);
   sim.on('frame', onFrame);
-  sim.on('task:start', refreshHud);
+  sim.on('task:start', () => {
+    refreshHud();
+    showSwitch();
+    sayHowToStart();
+  });
+  showSwitch();
   sim.addRewindState({
     create: systems.createRewindSlot,
     capture: systems.captureRewind,
@@ -389,6 +464,8 @@ export function install(sim) {
     setFuel,
     failEngine,
     restoreEngine,
+    startEngine,
+    stopEngine,
     engine: systems.engine,
     takeoffRun,
     estimateRun,
