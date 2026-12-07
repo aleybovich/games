@@ -20,8 +20,12 @@ function dockTone(hex){
   if(!c){c=lin(hex);DOCK_TONES.set(hex,c);}
   return c;
 }
+// Vertices a part takes: a box 36, a post 9 a side, a flat triangle 3, a flat quad 6 (js/core/structure-model.js).
 function dockPartVerts(p){
-  return p.kind==='post'?p.sides*9:DOCK_BOX_VERTS;
+  if(p.kind==='post')return p.sides*9;
+  if(p.kind==='tri')return 3;
+  if(p.kind==='quad')return 6;
+  return DOCK_BOX_VERTS;
 }
 // The faces of a unit box: normal, then the four corners (signs of x, y, z) counter-clockwise seen from outside.
 const DOCK_BOX_FACES=[
@@ -75,12 +79,33 @@ function writeDockPost(w,p){
     dockVertex(w,p.x,p.y1,p.z,0,1,0,c);dockVertex(w,bx,p.y1,bz,0,1,0,c);dockVertex(w,ax,p.y1,az,0,1,0,c);
   }
 }
+// A flat triangle a, b, c (each [x, y, z], counter-clockwise seen from outside) and a flat quad a, b, c, d: the
+// shapes boxes and posts cannot make (a tapered tower, a gable, a hull), laid out by js/core/structure-model.js.
+function writeDockTri(w,c,a,b,d){
+  const ux=b[0]-a[0],uy=b[1]-a[1],uz=b[2]-a[2],vx=d[0]-a[0],vy=d[1]-a[1],vz=d[2]-a[2];
+  let nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
+  const len=Math.hypot(nx,ny,nz)||1;
+  nx/=len;ny/=len;nz/=len;
+  dockVertex(w,a[0],a[1],a[2],nx,ny,nz,c);
+  dockVertex(w,b[0],b[1],b[2],nx,ny,nz,c);
+  dockVertex(w,d[0],d[1],d[2],nx,ny,nz,c);
+}
+function writeDockFlat(w,p){
+  const c=dockTone(p.tone);
+  writeDockTri(w,c,p.a,p.b,p.c);
+  if(p.kind==='quad')writeDockTri(w,c,p.a,p.c,p.d);
+}
+function writeDockPart(w,p){
+  if(p.kind==='post')writeDockPost(w,p);
+  else if(p.kind==='tri'||p.kind==='quad')writeDockFlat(w,p);
+  else writeDockBox(w,p);
+}
 // One non-indexed geometry (position, normal, color) holding every part of the list.
 function dockGeometry(parts){
   let count=0;
   for(const p of parts)count+=dockPartVerts(p);
   const w={pos:new Float32Array(count*3),nor:new Float32Array(count*3),col:new Float32Array(count*3),n:0};
-  for(const p of parts){if(p.kind==='post')writeDockPost(w,p);else writeDockBox(w,p);}
+  for(const p of parts)writeDockPart(w,p);
   const g=new THREE.BufferGeometry();
   g.setAttribute('position',new THREE.BufferAttribute(w.pos,3));
   g.setAttribute('normal',new THREE.BufferAttribute(w.nor,3));
@@ -122,9 +147,12 @@ function dockHalo(group,lamp){
   return halo;
 }
 // A group holding a whole layout: timber, roof and glass meshes and the lamp's halo. Returns { group, geometries }.
+// A layout may carry `shell` (parts drawn with the timber that are not solid: js/core/structure-model.js) and
+// `solids` (the few volumes it is solid with, in place of its timber and glass).
 function dockGroup(layout){
   const group=new THREE.Group(),geometries=[];
-  const lists=[[layout.timber,cabinMats.timber],[layout.roof,cabinMats.roof],[layout.glass,cabinMats.glass]];
+  const timber=layout.shell&&layout.shell.length?layout.timber.concat(layout.shell):layout.timber;
+  const lists=[[timber,cabinMats.timber],[layout.roof,cabinMats.roof],[layout.glass,cabinMats.glass]];
   for(const [parts,material] of lists){
     if(!parts.length)continue;
     const g=dockGeometry(parts);
@@ -132,7 +160,7 @@ function dockGroup(layout){
     geometries.push(g);
   }
   if(layout.lamp)dockHalo(group,layout.lamp);
-  registerDockSolids(group,layout); // solid where it is drawn (js/core/dock-collision.js)
+  registerDockSolids(group,layout.solids?{timber:layout.solids}:layout); // solid where it is drawn (js/core/dock-collision.js)
   return {group,geometries};
 }
 

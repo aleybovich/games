@@ -16,15 +16,20 @@ import { nearestRecord } from './query-model.js';
 
 const RAD_TO_DEG = 180 / Math.PI;
 
-/** A dock as the work loop uses it: { id, name, x, z (the berth), headingDeg (nose out to open water) }. */
+/**
+ * A dock as the work loop uses it: { id, name, x, z (the berth), headingDeg (nose out to open water) }, and `kind`
+ * when the place is more than a cabin (a village, a lighthouse station, a camp, a station, a boat).
+ */
 export function dockOfCabin(cabin) {
-  return {
+  const dock = {
     id: cabin.id,
     name: cabinName(cabin),
     x: cabin.berthX,
     z: cabin.berthZ,
     headingDeg: (cabin.approachHeadingDeg + 180) % 360,
   };
+  if (cabin.kind && cabin.kind !== 'cabin') dock.kind = cabin.kind;
+  return dock;
 }
 
 /** Home as a dock. */

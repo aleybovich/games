@@ -11,6 +11,24 @@ function findCabin(cx,cz,S){
   return cabinSites.findSite(cx,cz,S);
 }
 
+/* ---- landmarks: the placement rule is js/core/landmark-sites.js; one search object per thread, like the cabins' ---- */
+// Nothing in the water where the pilot takes off from home: a lane from the home berth along its heading.
+const LANDMARK_KEEP_OUT=[{ax:START.x,az:START.z,bx:START.x+Math.sin(START.heading)*3200,bz:START.z-Math.cos(START.heading)*3200,r:220}];
+const landmarkSites=createLandmarkSearch(terrainHeight,cabinSites.chunkMayHaveCabin,LANDMARK_KEEP_OUT);
+// The landmark record of chunk (cx,cz) (docs/ARCHITECTURE.md 4.7), or null. Depends only on the chunk coordinates.
+function findLandmark(cx,cz,S){
+  return landmarkSites.findLandmark(cx,cz,S);
+}
+// The list of trees or boulders without the instances that would stand in the landmark.
+function instancesClearOfLandmark(list,stride,ox,oz,landmark,radiusPerSize){
+  const kept=[];
+  for(let i=0;i<list.length;i+=stride){
+    if(!landmarkSites.keepsClearOfLandmark(landmark,ox+list[i],oz+list[i+2],list[i+3]*radiusPerSize))continue;
+    for(let k=0;k<stride;k++)kept.push(list[i+k]);
+  }
+  return kept;
+}
+
 // Trees and boulders are stored as flat lists of `stride` numbers per instance: x, y, z (chunk-local) and size first.
 // Returns the list without the instances that would stand in the cabin, on its dock or in the berth.
 function instancesClearOfCabin(list,stride,ox,oz,site,radiusPerSize){
@@ -63,6 +81,8 @@ function buildChunkData(cx,cz,n,S,treeMode,rocks,dens){
   // before the empty test, which depends on the level of detail: the record never does
   const cabin=findCabin(cx,cz,S);
   if(cabin)out.cabin=cabin;
+  const landmark=findLandmark(cx,cz,S);
+  if(landmark)out.landmark=landmark;
   if(out.empty)return {out,transfer};
   const vc=(n+1)*(n+1),sk=4*(n+1),V=vc+sk;
   const pos=new Float32Array(V*3),nor=new Float32Array(V*3),spl=new Uint8Array(V*3);
@@ -96,7 +116,8 @@ function buildChunkData(cx,cz,n,S,treeMode,rocks,dens){
       const isDec=h<140&&N4(wx*0.004,wz*0.004)>0.22&&r2<0.75;
       const s=isDec?(8+r3*6):(12+r3*12)*(1-h/line*0.45);
       T.push(x,h-0.3,z,s,r4*6.283,0.72+r5*0.5,isDec?(r6<0.1?2:1):0);}
-    out.trees=new Float32Array(instancesClearOfHome(cabin?treesClearOfCabin(T,ox,oz,cabin):T,7,ox,oz,S,0.3));transfer.push(out.trees.buffer);
+    const clearT=landmark?instancesClearOfLandmark(T,7,ox,oz,landmark,0.3):T;
+    out.trees=new Float32Array(instancesClearOfHome(cabin?treesClearOfCabin(clearT,ox,oz,cabin):clearT,7,ox,oz,S,0.3));transfer.push(out.trees.buffer);
   }
   if(rocks){
     const rnd=mulberry32(((cx*83492791)^(cz*2654435761))>>>0);const R=[];
@@ -104,7 +125,8 @@ function buildChunkData(cx,cz,n,S,treeMode,rocks,dens){
       const shore=h0>-1.8&&h0<3.5,cliff=sl>0.55&&h0>3&&h0<520;if(!(shore||cliff))continue;if(shore&&rnd()<0.35)continue;
       const wx=ox+x,wz=oz+z;const h=terrainHeight(wx,wz);const s=(shore?0.5+rnd()*rnd()*3.2:1+rnd()*3.5);
       R.push(x,h-s*0.22,z,s,rnd()*6.28,rnd()*6.28,rnd()*0.5,0.75+rnd()*0.5);}
-    out.rocks=new Float32Array(instancesClearOfHome(cabin?rocksClearOfCabin(R,ox,oz,cabin):R,8,ox,oz,S,1.3));transfer.push(out.rocks.buffer);
+    const clearR=landmark?instancesClearOfLandmark(R,8,ox,oz,landmark,1.3):R;
+    out.rocks=new Float32Array(instancesClearOfHome(cabin?rocksClearOfCabin(clearR,ox,oz,cabin):clearR,8,ox,oz,S,1.3));transfer.push(out.rocks.buffer);
   }
   return {out,transfer};
 }
@@ -135,6 +157,8 @@ const WORKER_SRC=['const clamp='+clamp.toString()+';','const lerp='+lerp.toStrin
   mulberry32.toString(),makeNoise.toString(),fbm.toString(),ridged.toString(),
   'const N1=makeNoise(1337),N2=makeNoise(4242),N3=makeNoise(777),N4=makeNoise(9001);',terrainHeight.toString(),
   createCabinSiteSearch.toString(),'const cabinSites=createCabinSiteSearch(terrainHeight);',
+  createLandmarkSearch.toString(),'const landmarkSites=createLandmarkSearch(terrainHeight,cabinSites.chunkMayHaveCabin,'+JSON.stringify(LANDMARK_KEEP_OUT)+');',
+  findLandmark.toString(),instancesClearOfLandmark.toString(),
   findCabin.toString(),instancesClearOfCabin.toString(),'const HOME_CLEARING='+JSON.stringify(HOME_CLEARING)+';',instancesClearOfHome.toString(),treesClearOfCabin.toString(),rocksClearOfCabin.toString(),
   buildChunkData.toString(),buildMapTile.toString(),
   'onmessage=e=>{const d=e.data;if(d.cabinQuery){postMessage({cabinQuery:1,cx:d.cx,cz:d.cz,cabin:findCabin(d.cx,d.cz,d.size)});return;}if(d.map){const px=buildMapTile(d.tx,d.tz,d.T,d.R);postMessage({map:1,tx:d.tx,tz:d.tz,T:d.T,px},[px.buffer]);return;}const r=buildChunkData(d.cx,d.cz,d.segs,d.size,d.trees,d.rocks,d.dens);r.out.id=d.id;postMessage(r.out,r.transfer);};'].join('\n');
@@ -181,6 +205,7 @@ function onChunkData(d){
       im.instanceMatrix.needsUpdate=true;if(im.instanceColor)im.instanceColor.needsUpdate=true;im.castShadow=true;im.receiveShadow=true;group.add(im);rec.dispose.push(im);}
   }
   if(d.cabin)addCabinToChunk(rec,d);
+  if(d.landmark)addLandmarkToChunk(rec,d);
   const old=chunks.get(key);if(old)disposeChunk(old);
   chunks.set(key,rec);scene.add(rec.group);hmBlit(rec);
   SIM.emit('chunk:add',rec);
@@ -222,6 +247,46 @@ function buildCabinModel(rec,d){
   rec.group.add(cabin.group);
   cabin.geometries.forEach(g=>rec.dispose.push(g));
   return cabin.group;
+}
+
+/* ---- landmarks on loaded chunks ---- */
+// Gives a newly built chunk its landmark: the record at once, the model as a job of its own a little later.
+function addLandmarkToChunk(rec,d){
+  rec.landmark=d.landmark;
+  if(d.empty)return;
+  cabinJobs.push({rec,d,landmark:true});
+}
+// Builds the landmark model of a chunk that is still in the scene; returns its group, or null.
+function buildLandmarkModel(rec,d){
+  if(chunks.get(chunkKey(rec.cx,rec.cz))!==rec)return null;
+  const ox=rec.cx*CH.size,oz=rec.cz*CH.size;
+  const meshGround=chunkMeshGround(d);
+  const built=buildLandmark(d.landmark,(x,z)=>meshGround(x-ox,z-oz),d.n>=CABIN_MODEL_MIN_SEGS,rec);
+  built.group.position.set(built.origin.x-ox,0,built.origin.z-oz);
+  rec.group.add(built.group);
+  built.geometries.forEach(g=>rec.dispose.push(g));
+  return built.group;
+}
+/* ---- landmark lookups for the public API (sim.world.landmarks / landmarkInChunk / landmarksWithin) ---- */
+const landmarkAnswers=new Map(); // chunk key -> record or null
+// The landmark of chunk (cx,cz), or null, without building the chunk (found here, on the main thread; kept).
+function landmarkInChunk(cx,cz){
+  if(!landmarkSites.chunkMayHaveLandmark(cx,cz))return null;
+  const key=chunkKey(cx,cz);
+  if(!landmarkAnswers.has(key))landmarkAnswers.set(key,findLandmark(cx,cz,CH.size));
+  return landmarkAnswers.get(key);
+}
+// The landmark records within radiusM of world x,z, nearest first; chunks need not be loaded.
+function landmarksWithin(x,z,radiusM){
+  const S=CH.size,found=[];
+  const distance=l=>Math.hypot(l.x-x,l.z-z);
+  for(let cz=Math.floor((z-radiusM)/S);cz<=Math.floor((z+radiusM)/S);cz++){
+    for(let cx=Math.floor((x-radiusM)/S);cx<=Math.floor((x+radiusM)/S);cx++){
+      const landmark=landmarkInChunk(cx,cz);
+      if(landmark&&distance(landmark)<=radiusM)found.push(landmark);
+    }
+  }
+  return found.sort((a,b)=>distance(a)-distance(b));
 }
 
 /* ---- cabin lookups for the public API (sim.world.cabins / cabinInChunk / cabinsWithin) ---- */

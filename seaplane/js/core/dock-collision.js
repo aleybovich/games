@@ -8,12 +8,17 @@
    those of the groups it is in), so a dock built first and placed afterwards, or one that rides the waves, is where
    it is drawn. A dock that has been in the scene and is no longer (its chunk went, the task ended) is forgotten. */
 const DOCK_CONTACT_CFG=defaultDockContactConfig();
-const dockColliders=[]; // { object, solids, bounds: { x, z, r } (layout space), attached }
+const dockColliders=[]; // { object, solids, bounds: { x, z, r } (layout space), attached, what }
+// The top (m above the water, in its own space) of the tallest solid registered so far: the physics asks about docks
+// only below it (js/core/physics.js). It never comes down: a lighthouse that has gone only costs a cheap question.
+let dockTallestM=0;
 
 // Makes the dock drawn by `object` (a THREE group with the layout's space as its own) solid. Returns the entry.
-function registerDockSolids(object,layout){
+// what: what a pilot who flies into it has struck ('the lighthouse', 'rocks'); nothing for a dock.
+function registerDockSolids(object,layout,what){
   const solids=dockSolids(layout,DOCK_CONTACT_CFG);
-  const entry={object,solids,bounds:dockSolidsBounds(solids),attached:false};
+  const entry={object,solids,bounds:dockSolidsBounds(solids),attached:false,what:what||''};
+  for(const s of solids)dockTallestM=Math.max(dockTallestM,s.kind==='post'?s.y1:s.cy+s.hy);
   dockColliders.push(entry);
   return entry;
 }
@@ -47,7 +52,8 @@ function collectDockSolids(x,z,r,out){
     const bx=p.x+b.x*c+b.z*s,bz=p.z-b.x*s+b.z*c;
     if(Math.hypot(bx-x,bz-z)>r+b.r)continue;
     for(const solid of entry.solids){
-      if(count>=out.length)out.push({kind:'box',cx:0,cy:0,cz:0,hx:0,hy:0,hz:0,cos:1,sin:0,r:0});
+      if(count>=out.length)out.push({kind:'box',cx:0,cy:0,cz:0,hx:0,hy:0,hz:0,cos:1,sin:0,r:0,what:''});
+      out[count].what=entry.what;
       dockSolidToWorld(solid,p.x,p.y,p.z,p.yaw,out[count++]);
     }
   }

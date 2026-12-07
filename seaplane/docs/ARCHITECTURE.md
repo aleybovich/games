@@ -27,6 +27,12 @@ seaplane/
   js/core/                 the simulator, classic scripts sharing one global scope
     util.js terrain.js waves.js renderer.js env-uniforms.js sky.js textures.js env-map.js lights.js water.js
     terrain-material.js scenery.js cabin-sites.js dock-model.js home-site.js cabin-view.js chunks.js chunk-arrivals.js
+    landmark-sites.js      where the rare landmarks stand, pure and worker-safe like cabin-sites.js (unit-tested, 4.7)
+    structure-model.js settlement-model.js   buildings as numbers (houses, a church, a lighthouse tower, hulls, log
+                           piles, masts) and what stands on a settlement's lots, pure (unit-tested); cabin-view.js
+                           merges them into the cabin's meshes (4.7)
+    landmark-model.js landmark-view.js   the landmarks' shapes as numbers, pure (unit-tested), and their meshes, the
+                           lighthouse's light, the waterfall's streaks, mist and steam (4.7)
     postfx.js particles.js
     warmup.js aircraft-model.js aircraft-look.js
     trim-model.js          elevator trim, pure logic (unit-tested in Node); trim.js wires it (setting, keys, HUD)
@@ -60,7 +66,8 @@ seaplane/
      lower the pixel ratio under load, 4.4.3; perf-overlay.js is the ?perf read-out)
   js/features/index.js     loads every feature (ES module)
   js/features/loader.js    installs features, isolating failures (pure)
-  js/features/<name>/index.js   wind, aircraft, flightlog, missions, wildlife, debrief (done); career (the work mode:
+  js/features/<name>/index.js   wind, aircraft, flightlog, missions, wildlife, debrief (done); landmarks (landmarks
+                           found, named, saved and on the map, 4.24); career (the work mode:
                            cabin names and discovery, the work loop, the hangar, 4.18); atmosphere (time of day
                            and weather, 4.19); school (Landing school's two
                            lessons, 4.20)
@@ -76,6 +83,7 @@ seaplane/
                            golden.mjs, flights.mjs, lookbook.mjs + look-presets.mjs (pictures of sim.env presets),
                            atmosphere-shots.mjs (pictures of every time of day and weather),
                            dock-shots.mjs (pictures of the docks and of the target marker in view and behind terrain),
+                           landmark-shots.mjs (pictures of every landmark and settlement, from the air and the water),
                            render-env-suite.mjs (the rendering tests, run once per graphics setting)
   tests/fixtures/golden.json   reference trajectories of two scripted flights (recorded with the piece 14 flight model)
   docs/                    PLAN.md, ARCHITECTURE.md
@@ -101,6 +109,11 @@ The site is static (GitHub Pages, `.nojekyll`). three.js r128 comes from the CDN
 7. `<script type="module" src="js/features/index.js">`: modules run after all classic scripts,
    so a feature's `install(sim)` always sees the complete API. When every feature is installed
    `sim.features.ready` becomes true and `features:ready` is emitted.
+
+Within the core, `landmark-sites.js`, `structure-model.js` and `settlement-model.js` load right after
+`cabin-sites.js` (before `cabin-view.js` and `chunks.js`, which use them when called); `landmark-model.js` and
+`landmark-view.js` load after `warmup.js`, because the view registers its materials for warm-up as it loads and
+`chunks.js` only calls it once a chunk has arrived.
 
 Rules that follow from this:
 - Core files are classic scripts with `'use strict'`. Top-level `const` / `let` / `function`
@@ -629,6 +642,7 @@ cabins(minSegs)                -> cabin records of the chunks loaded right now (
                                from 32 a chunk carries the cabin model, so 64 is "close enough to make out")
 cabinInChunk(cx, cz)           -> Promise of the cabin record of that chunk, or null
 cabinsWithin(x, z, radiusM)    -> Promise of the cabin records within radiusM of x, z, nearest first
+landmarks()  landmarkInChunk(cx, cz)  landmarksWithin(x, z, radiusM)   the rare landmarks, see "Landmarks" below
 treesNear(x, z, radiusM)       -> the trees of the loaded chunks within radiusM (at most 512): { x, y, z, heightM,
                                kind: 'conifer' | 'broadleaf', crownRadiusM }, y the foot of the trunk. The trees
                                the aircraft collides with (4.6); none where no chunk is loaded
@@ -666,6 +680,8 @@ degrees (0 = north = -z, 90 = east = +x, section 3):
 | `openWaterM` | length of that clear lane (50 m wide, measured up to 900 m) |
 | `runwayM`, `runwayHeadingDeg` | the longest straight run of usable water through the approach point (at least 700 m, measured up to 4,000 m) and one of its two directions |
 | `shelter` | 0..1, the share of 16 directions from the berth that meet land within 800 m (1: a closed cove) |
+| `kind` | what the place is: `'cabin'`, `'village'`, `'lighthouse'`, `'logging'`, `'research'` or `'boat'` (below) |
+| `lots` | where a settlement's other buildings stand: `[{ x, z, y, row, column }]`; empty for a cabin and a boat |
 
 "Usable water" means sea bed at least 1.5 m down (`heightAt < -1.5`). Cabin, shore, dock end
 and berth lie on one straight line, in that order.
@@ -704,6 +720,110 @@ detail instead (`buildFarCabin`: the cabin as a block under its roof, the dock a
 waterline; two draw calls, no shadow), so a distant cabin and its dock still show. In cabin chunks the
 trees and boulders that would stand in the cabin, on the dock or in the berth are left out
 (`keepsClearOfSite`); no other chunk changes.
+
+**What a site is: `kind` and `lots`** (PLAN piece 31). Most sites are a cabin (`kind: 'cabin'`, `lots: []`). A chunk's
+hash may wish its site to be more (`kindWish`: a fishing village 24 %, a lighthouse station 10 %, a logging camp 12 %,
+a research station 8 %, an anchored fishing boat 10 %), and the site is that where the ground or the water allows;
+else it stays a cabin. Everything else in the record keeps its meaning, so whatever docks at a cabin docks at these
+(the work mode, the windsock on the dock, the rescue pier, the nav map):
+
+| `kind` | What stands there | `lots` |
+|---|---|---|
+| `cabin` | the cabin and its dock | none |
+| `village` | houses (9 to 11 m wide, every other one of two floors) in white, red, ochre and blue behind the cabin under bright tile, green and blue roofs, a church among them, up to four red boathouses at the water's edge either side of the pier, skiffs moored at the dock | 4 to 9 |
+| `lighthouse` | a red and white tower (27 m) with a light that turns at night, a keeper's house | 1 or 2 |
+| `logging` | log piles, an open shed, a skidder, a raft of logs by the dock | 1 to 4 |
+| `research` | huts, a radome, a 30 m mast, solar panels, a weather station | 1 or 2 |
+| `boat` | no cabin and no dock: a 22 m trawler (red hull, white wheelhouse) at anchor 22 m off where the dock would end | none |
+
+A lot is `{ x, z, y, row, column }`: a spot behind and beside the cabin on a 13 m grid (4 columns to either side, 3
+rows inland), dry, its ground within 5 m of level and at most 24 m up; `y` is its highest ground. Trees and boulders
+keep 8 m off every lot, and off a village's beach either side of its pier (`keepsClearOfSite`: 40 m along the
+shore, ground between 1 m below and 5 m above the water), where the boathouses stand. A wish that finds fewer lots than its kind needs stays a cabin. For a
+**boat** the record is re-derived for the hull: `x, z` its middle (`y` 0), `dockX, dockZ` on its seaward half, the
+berth 6 m beyond that (the aircraft lies along the hull, its wing over the bulwark, 1.2 m clear), `deckY` and
+`floorY` the deck (1.3 m), `dockLengthM` 0, and the lane, the runway and the shelter measured again from the new
+berth; `shoreX, shoreZ` stay the shore behind it. Measured over 25 x 25 chunks round home: 29 cabins, 9 villages,
+8 lighthouse stations, 5 camps, 4 research stations, 3 boats; from home the nearest are the lighthouse station
+'-3,-1' (1.9 km), the village '2,0' (3.4 km) and the boat '0,-4' (3.9 km).
+
+The buildings are numbers first (`js/core/structure-model.js`: a kit of houses, a church, a lighthouse tower, hulls,
+log piles, masts, as lists of dock parts, flat triangles and quads; `js/core/settlement-model.js`: what stands on
+which lot, by a hash of the site), all pure and unit-tested. `cabin-view.js` merges them into the cabin's own
+meshes, so a settlement costs no draw call more than a cabin (the lighthouse two, for its light), and its far level
+of detail drops windows and small parts. Every building, boat and tower is solid: each registers its own box or
+post with `registerDockSolids`, so the physics only looks at the ones near the aircraft.
+
+**Landmarks** (PLAN piece 31; `createLandmarkSearch` in `js/core/landmark-sites.js`, constants in its `RULE`). Rare,
+one of a kind, worth flying to. A landmark record is a plain object `{ id: "cx,cz", kind, cx, cz, x, y, z, ... }`:
+
+| `kind` | Where the rule puts it | More fields |
+|---|---|---|
+| `lighthouse` | on a headland: dry, level ground 22 m behind a waterline with open sea round at least 38 % of 16 rays of 320 m | `groundLow`, `groundHigh`, `heightM` (21), `headingDeg` |
+| `stacks` | up to six rock pillars (one giant up to 68 m, the rest stumps to half its height, slender or squat) spread up to 96 m round a spot 80 to 150 m off a coast that rises steeply; about half the groups also have an arch | `pillars: [{ x, z, r, h, bed }]`, `arch: { x, z, x1, z1, h, r, bed }` or null |
+| `waterfall` | down a cliff into the fjord: a lip 55 m or more above the water within 190 m of it, steeper than 0.72 | `dirX`, `dirZ` (from the lip to the water), `runM`, `dropM`, `widthM` |
+| `glacier` | a tongue of ice down a valley into the water: followed uphill from the shore along the low ground between two walls (at least 60 % of its length walled on both sides by 8 m or more), its upper end 160 m up or higher | `path: [{ x, z, w }]` from 30 m offshore up, `topM`, `bergs: [{ x, z, r }]`, `headingDeg` |
+| `wreck` | a ship on a beach (dry land 120 m back behind it, not a shoal), heeled over, bow ashore | `waterAngle`, `skewDeg`, `heelDeg`, `lengthM` (46), `beamM` |
+| `cannery` | an abandoned cannery on stilts over a sheltered shore, with a broken pier | `shoreX`, `shoreZ`, `waterAngle`, `widthM`, `depthM`, `floorM` |
+| `hotspring` | terraced pools on a hillside, steaming | `poolY`, `radiusM`, `downhill` |
+
+1. A chunk may hold a landmark when a hash of its coordinates beats those of the four chunks beside it and it is
+   not a chunk that may hold a cabin: about one chunk in six, never two side by side, never in a cabin's chunk.
+2. Every kind looks along the chunk's shoreline (the hot spring: over its land) for the spot that suits it best. The
+   chunk puts the seven kinds in an order drawn by its hash (`KIND_WEIGHTS`: the kinds the terrain seldom suits, a
+   headland, a beach, an open rocky coast, with more weight) and looks for them in that order, lazily, so most chunks
+   only ever look for the first kind their terrain suits.
+3. One of a kind: a chunk takes the first kind it suits that no chunk with a higher hash within `kindApartM` (6 km)
+   would rather have, and holds nothing when a chunk with a higher hash within 6 km has taken that kind all the
+   same. No two landmarks of one kind are closer than 6 km.
+3. Nothing that stands in the water is put in the lane the pilot takes off along from home (`LANDMARK_KEEP_OUT` in
+   `chunks.js`: 3.2 km from the home berth on heading 025, 220 m to either side).
+
+Like the cabin rule it reads only the exact `terrainHeight`, is one self-contained factory (the worker gets it as
+source text) and gives every thread and level of detail the same answer; a landmark lies 80 m or more inside its
+chunk, so one chunk owns all of it. Measured over 41 x 41 chunks round home: 95 landmarks, one chunk in 18 (19
+waterfalls, 17 canneries, 16 wrecks, 15 hot springs, 13 sea stacks, 9 lighthouses, 6 glaciers), no two of a kind
+closer than 6.0 km. That is as dense as the one-of-a-kind rule allows: with seven kinds 6 km apart, and some of them
+rare on this terrain, even letting every chunk through step 1 gives about one in nineteen. Finding every landmark
+within 6 km of home from cold takes about 0.2 s in Node (every chunk's answer is cached after that). Every kind
+stands within 5 km of home: the glacier '-2,1' at 1.5 km, the lighthouse '-1,-2' at 2.0 km, sea stacks '0,2' at
+2.6 km (and '-1,-4' at 3.8 km), the waterfall '2,-3' at 3.8 km, the cannery '-2,4' at 4.3 km, the hot spring '-5,2'
+at 4.5 km, the wreck '-5,-3' at 4.8 km (unit-tested).
+
+```
+landmarks()                    -> landmark records of the chunks loaded right now
+landmarkInChunk(cx, cz)        -> the landmark record of that chunk, or null (found on the main thread, cached; not a
+                               Promise: only one chunk in six is searched at all, most for one kind or two)
+landmarksWithin(x, z, radiusM) -> the landmark records within radiusM of x, z, nearest first; chunks need not be loaded
+```
+
+The shapes are numbers first (`js/core/landmark-model.js`, pure, unit-tested: surfaces as positions, colours and
+indices fitted to a ground function; built things as structure layouts), drawn by `js/core/landmark-view.js` as a
+job of its own after the chunk has joined the scene (`chunk-arrivals.js`, like a cabin), fitted to the chunk's
+ground as drawn, with a simpler model on chunks coarser than 32 segments. One to four draw calls each. What is
+built uses the cabins' timber and glass materials; ice, the spring's water and the stacks' grass the same program
+with other numbers; the stacks' rock is the boulders' material. The two programs that are new (the waterfall's
+streaks, which scroll down one shared texture, and the lighthouse's beam and flash) are compiled while the game
+loads (`addWarmUpMaterials`), so a landmark coming into view compiles nothing (`tests/e2e/landmarks.test.js`).
+What moves: the lighthouse's two beams turn once in seven seconds and its lamp flashes as a beam sweeps past the
+eye, dark by day and on with the cabin windows (`cabinGlowShown`); mist at a waterfall's foot and down its face
+and steam over a hot spring's pools are particles of the core's `spray` and `smoke` systems, made only within
+3.6 km of the camera (`LANDMARK_FX`). Trees and boulders keep off a landmark (`keepsClearOfLandmark`).
+How they read from the air (`LANDMARK_LOOK`): the **glacier** fills its valley to a level that follows the floor
+smoothed (deep at the snout, thin up high), reaching out until the walls rise through it, so the terrain draws its
+edge; its width changes gradually and never folds over on a bend. Its surface is crowned and bowed down-valley,
+banded (ogives) below and snowy above, with a dark medial-moraine stripe, broken crevasse fields where it steepens
+and along its sides, grit where it lies thin, a band of grey rubble draped along each side (lateral moraine), a
+stepped, pillared blue-white calving front into the water, and bergs, slabs and brash ice floating off it. The
+**sea stacks** are faceted, leaning, uneven columns, dark and wet up to 1 m above the water, paler above, grass on
+top. The **hot spring** is five terraced turquoise pools with white and orange mineral rims, steaming.
+A lighthouse, the sea stacks, icebergs, a wreck's hull and a cannery's walls and piles are **solid**
+(`registerDockSolids`, with what each is, so a crash reads "Struck the lighthouse", "Struck rocks", "Struck ice",
+"Struck the wreck", "Struck the cannery"; a settlement's buildings: "Struck a building"). The physics used to ask about docks only below 14 m; it now asks below 14 m or below the
+top of the tallest solid registered plus 4 m (`dockTallestM`), which changes nothing where only docks stand.
+`node tests/harness/landmark-shots.mjs [--only names] [--views air,water,dusk,motion] [--quality high]` renders
+every landmark and settlement from the air and from the water (dusk: the lighthouses lit; motion: three frames 2.5 s
+apart, for the steam, mist and spray) into `tests/artifacts/landmarks/`.
 
 **Docks** (`js/core/dock-model.js`, pure, constants in `defaultDockConfig()`; drawn by `js/core/dock-view.js`).
 One look for every dock: a deck of weathered brown planks (1.8 m wide, 20 cm planks 2.5 cm apart, six tones picked by a
@@ -1241,7 +1361,11 @@ event listeners are removed in `end`, however the task ends.
 **Scenic flight** (`scenic`, Easy). Three or four sights are found in the terrain 1.4 to 3.8 km from
 home (`sights-model.js`: a summit of 140 to 520 m, a fjord 110 to 600 m wide between walls, a small
 island, a sea cliff rising 150 m behind the shore; at least 900 m apart, named, ordered into one
-sweep round home; a wider search and then plain viewpoints if the terrain offers too few). A sight
+sweep round home; a wider search and then plain viewpoints if the terrain offers too few). With the
+`landmarks` service (4.24) up to two of the sights (`LANDMARK_SIGHTS`) are landmarks standing 1.4 to 5.6 km from
+home, drawn by the flight's seed among those in reach and shown under their own names ("Skarvnes Head Light
+(lighthouse)"); the terrain's sights fill the rest. Without a landmark in reach nothing is drawn from the seed,
+so the tour is the one it always was. A sight
 counts as shown when the aircraft passes within 520 m of it and no more than 280 m above it, in any
 order. Then land near the yellow buoy at home and stop within 450 m of it. A floating marker hangs
 over every sight still to be shown (the next one bright) and the nav map numbers them.
@@ -1652,6 +1776,13 @@ berthed()            -> the cabin whose berth the aircraft has taxied up to and 
 whenLoaded()         -> Promise, resolved (to the number of cabins) once the cabins found in earlier sessions
                         are listed by cabins() and drawn on the map (their records are looked up again at load)
 ```
+- **Places that are more than a cabin** (the record's `kind`, 4.7) are named after what they are, from the same
+  root: "Heron Harbour" (village), "Heron Light" (lighthouse station), "Heron Timber Camp", "Heron Station",
+  "MV Heron" (boat) (`KIND_NAMES`). An id alone does not say what the place is, so `cabinName(id)` looks the record up
+  among the cabins found and loaded and falls back to the cabin's name. Finding one says what it is ("Fishing
+  village found · the 3rd place on your map"); jobs to one carry what such a place needs (`KIND_GOODS`,
+  `KIND_PASSENGERS`: lamp parts to a light, loggers to a camp, instruments to a station), drawn with the same random
+  numbers as a cabin's, so loads and pay are unchanged; a dock (`dockOfCabin`) carries `kind` only when it is one.
 - **Names** (`names-model.js`) come from the cabin id alone, so they are never saved and are the same in every
   save: a root and a suffix, "Heron Arm", "Lindvik Cabin". 48 words of the coast take a water suffix (Arm, Cove,
   Bay, Bight, Inlet, Narrows, Point, Reach, Sound, Haven), 32 old farm names a homestead suffix (Cabin, Landing,
@@ -2329,6 +2460,48 @@ end. Everything is planned once at the start by `planDropReplay(input, groundAt)
   contact sheets `<take>-<n>.png`, to be looked at in order.
 
 
+### 4.24 Landmarks found and named: `sim.service('landmarks')`
+
+Provided by `js/features/landmarks/` (may be `null`; PLAN piece 31). The core puts the landmarks into the world
+(4.7); this feature is what the pilot gets for flying to one.
+
+```
+nameOf(landmark)        -> "Skarvnes Head Light", "Wreck of the Sigrid": the name of a landmark record
+kindWord(kind)          -> "Waterfall", "Sea stacks", ...
+found()                 -> the landmarks found, in the order found: copies of their records plus
+                           { name, what, found: true, foundAt }
+isFound(id)             -> whether the landmark with that id has been found
+sights(x, z, radiusM)   -> the landmarks within radiusM (at most 6 km) as sights for a tour, nearest first:
+                           { kind: 'landmark', what, id, name, x, z, y } (the scenic flight asks for these)
+```
+
+- **Finding.** In any task, while flying, the loaded landmarks are checked every 0.4 s: the first time the aircraft
+  comes within the range of one (straight-line distance, so not from high above) it is found. One find per look, so two in range are
+  announced one after the other.
+- **A find** shows a banner (the name and "Waterfall found · 3 landmarks found", 4.5 s), writes a logbook entry
+  through the flight log's `record` (type `landmark`, `data: { id, kind, name, x, z }`), emits `landmark:found` (the
+  record as `found()` gives it) and is saved.
+- **Saved** under store key `landmarks` as `{ v: 1, found: { "<id>": { at, site? } } }` (`site: true`: a settlement); names, kinds and places come back
+  from the deterministic world. Reset all data clears it with everything else (4.22).
+- **Names** (`names-model.js`, pure) come from the kind and the chunk: a root by a lattice of the chunk coordinates
+  (60 roots, steps 7 and 31) with a place ending ("-nes", "-vik", ...), a ship's name for a wreck (the same roots
+  on steps 4 and 7 of their own, since a ship's name has no ending to tell two apart), and the kind's
+  words round it. No two landmarks within 12 km share a name (unit-tested on the real world).
+- **Nav map** (`map-view.js`, a `sim.map.addLayer` layer): a diamond with the kind's sign and the name beside it for
+  every landmark found, also far away where no chunk is loaded.
+- **Settings** (both saved, both in the menu): **Landmark range** Near / Normal / Far (350 / 800 / 1,600 m: how
+  close counts as found) and **Map landmarks** Found / All / Off (All also marks the loaded ones not found yet,
+  dimmer and without a name).
+- **Settlements found from the air.** A settlement (4.7: a fishing village, lighthouse station, logging camp,
+  research station or fishing boat, a cabin record whose kind `siteWord` knows) is found the same way, in the same
+  range, when no landmark is waiting to be found: the same banner (its career name and "Fishing village found · on
+  your map"), a logbook entry ("Fishing village found · Heron Harbour", "Seen from the air. Dock there to open it for
+  work"), `settlement:found` (`{ id, kind, name, what, x, z }`), saved in the same list with `site: true` (not
+  counted among the landmarks found) and drawn on the nav map. One the pilot has docked at already is only noted
+  (no banner). Docking there is still what opens it for work (4.18).
+- `sighted()` -> the settlements found from the air (their cabin records), in the order found.
+- Tests: `tests/unit/landmarks-feature.test.js`, `tests/e2e/landmarks.test.js`.
+
 ## 5. Events
 
 | Event | Payload | When |
@@ -2345,7 +2518,7 @@ end. Everything is planned once at the start by `planDropReplay(input, groundAt)
 | `crash` | `{ reason, x, y, z, ias, gs, vs, time }` | once per crash. The crash screen follows 1.8 s of flying time later, the task still active behind it |
 | `result:show` | `{ id, ok, crashed, title, text }` | the result screen came up (`crashed`: the crash screen, the task waiting behind it). The result notes were cleared just before (4.8) |
 | `rewind` | `{ fromTime, toTime, seconds, crashed }` | the flight went back from `fromTime` (the crash, or now) to `toTime` (sim seconds), after the core and every `sim.addRewindState` state were restored (4.6) |
-| `chunk:add`, `chunk:remove` | chunk record `{ cx, cz, lod, group, cabin? }` | a terrain chunk entered / left the scene. `group` is its THREE.Group (local origin at the chunk corner) |
+| `chunk:add`, `chunk:remove` | chunk record `{ cx, cz, lod, group, cabin?, landmark? }` | a terrain chunk entered / left the scene. `group` is its THREE.Group (local origin at the chunk corner) |
 | `menu:open` | `{ paused }` | the menu came up (`paused`: a flight is waiting behind it) |
 | `menu:close` | - | the menu was left for the cockpit |
 | `menu:tab` | `{ id }` | a menu tab was shown (opened on, selected, or refreshed) |
@@ -2368,7 +2541,7 @@ Events of the features so far: `wind:changed` (4.12), `aircraft:engine`, `aircra
 `aircraft:loaded`, `aircraft:unloaded`, `aircraft:refuelled` (4.13), `landing:graded`,
 `flightlog:entry` (4.14), `mission:planned` (4.15), `debrief:ready` (4.17), `cabin:discovered` (4.18),
 `job:accepted`, `job:done`, `job:lost`, `career:money`, `career:bought` (4.18), `time:changed`,
-`weather:changed` (4.19), `school:planned`, `school:cue`, `school:advice` (4.20).
+`weather:changed` (4.19), `school:planned`, `school:cue`, `school:advice` (4.20), `landmark:found`, `settlement:found` (4.24).
 
 Features emit their own namespaced events (`landing:graded`, `cabin:discovered`,
 `wind:changed`, ...; PLAN 4.2).
@@ -2549,7 +2722,12 @@ engine and swell seams; settings, menu, HUD slots, banner, action button, map la
 `tests/e2e/nav-map.test.js`: real multi-touch through CDP `Input.dispatchTouchEvent`, the mouse, nothing reaching the
 flight controls, the target and its edge arrow, pictures at 1280x720 and 844x390); world
 and cabins (`tests/unit/cabin-sites.test.js`: the rule on made-up coasts and the real one;
-`tests/e2e/cabins.test.js`: model, clearing, glow, map); default values of `sim.env` and their arrival in the renderer (`world.test.js`); the picture
+`tests/e2e/cabins.test.js`: model, clearing, glow, map); landmarks and settlements
+(`tests/unit/landmark-sites.test.js`: which chunks, every kind, each where it belongs, worker-safe;
+`tests/unit/landmark-model.test.js`: surfaces that face the right way, buildings on their ground, solids, the
+boat's berth side clear under the wing; `tests/unit/landmarks-feature.test.js`: names, finds, the career's and the
+scenic tour's use of them; `tests/e2e/landmarks.test.js`: a model on every kind's chunk, no shader compiled when
+one comes into view, the tower solid to its top, the light at night, a find, the village's and the boat's berths); default values of `sim.env` and their arrival in the renderer (`world.test.js`); the picture
 follows sun, sky colours, fog, cloud cover and sea state, the uniform block reaches materials created
 later, the environment map is rebuilt sparingly (`render-env-fast.test.js`, `render-env-high.test.js`:
 one suite, `tests/harness/render-env-suite.mjs`, in two files so both graphics settings run side by side;

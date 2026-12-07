@@ -9,9 +9,9 @@ import { launchGame } from '../harness/game.mjs';
 
 const ARTIFACTS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'artifacts');
 const DESKTOP = { width: 1280, height: 720 };
-const NEAREST = '-3,-1'; // the cabin nearest to home (1.9 km north-west, over the hills)
+const NEAREST = '-3,-1'; // the place nearest to home (1.9 km north-west, over the hills): a lighthouse station
 const SECOND = '1,-1'; // the next one (1.9 km north-east, across the bay)
-const THIRD = '2,0';
+const THIRD = '2,0'; // a fishing village
 /** Longer than the time the aircraft has to sit at the berth (BERTH_DWELL_S). */
 const SETTLE_S = 2.5;
 
@@ -62,16 +62,17 @@ test('taxiing up to a berth in free flight discovers the cabin', async () => {
   await game.advance(SETTLE_S);
   const found = await game.evaluate(report);
   const name = await game.evaluate(id => window.SeaplaneSim.service('career').cabinName(id), NEAREST);
-  assert.match(name, /^[A-Z][a-z]+ [A-Z][a-z]+$/, name);
+  assert.match(name, /^[A-Z][a-z]+ Light$/, name);
+  assert.equal(record.kind, 'lighthouse');
   assert.deepEqual(found.cabins, [{ id: NEAREST, name, discovered: true, berthX: record.berthX }]);
   assert.equal(found.berthed, NEAREST, 'the service knows the aircraft is at this berth');
-  assert.deepEqual(found.banner, { title: name, text: 'Cabin found · the 1st on your map' });
+  assert.deepEqual(found.banner, { title: name, text: 'Lighthouse station found · the 1st place on your map' });
   assert.equal(found.saved.v, 1);
   assert.equal(found.saved.sites[NEAREST].discovered, true);
   assert.ok(found.saved.sites[NEAREST].discoveredAt > 0);
   assert.equal(found.lastLog.type, 'cabin');
-  assert.equal(found.lastLog.title, 'Cabin found · ' + name);
-  assert.equal(found.lastLog.detail, '1.9 km NW of home · the 1st cabin found');
+  assert.equal(found.lastLog.title, 'Lighthouse station found · ' + name);
+  assert.equal(found.lastLog.detail, '1.9 km NW of home · the 1st place found');
   assert.deepEqual(found.lastLog.data, { id: NEAREST, name, x: record.x, z: record.z });
   assert.deepEqual(found.events, [NEAREST], 'cabin:discovered once');
   // the banner closes after a few real seconds, longer than software GL takes to draw a frame: show
@@ -127,7 +128,7 @@ test('the service: more cabins, nearest cabin, names of cabins not yet found', a
   assert.equal(service.second, true);
   assert.ok(service.unknownName.length > 3);
   assert.equal(service.unknownFound, false);
-  assert.match(service.lastLog, /the 3rd cabin found$/);
+  assert.match(service.lastLog, /the 3rd place found$/);
 });
 
 test('the nav map names the cabins found and marks the others nearby with "?"', async () => {
