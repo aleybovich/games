@@ -1,4 +1,5 @@
-// The landmarks and settlements as numbers (js/core/structure-model.js, settlement-model.js, landmark-model.js):
+// The landmarks and settlements as numbers (js/core/structure-model.js, settlement-model.js, landmark-model.js,
+// glacier-model.js, waterfall-model.js):
 // built from the records the real terrain gives, checked for what the view and the physics need of them: surfaces
 // that face the right way, buildings that stand on their ground, solids for what the aircraft can hit.
 import test from 'node:test';
@@ -9,9 +10,12 @@ import { loadTerrain } from './helpers/load-terrain.js';
 
 const { terrainHeight, createCabinSiteSearch } = loadTerrain();
 loadClassicScripts('js/core/landmark-sites.js', 'js/core/dock-model.js', 'js/core/dock-collision-model.js', 'js/core/structure-model.js',
-  'js/core/settlement-model.js', 'js/core/landmark-model.js');
+  'js/core/settlement-model.js', 'js/core/landmark-model.js', 'js/core/glacier-model.js', 'js/core/waterfall-model.js');
 const G = globalThis;
 const SETTLEMENT_LOOK = vm.runInThisContext('SETTLEMENT_LOOK');
+const LANDMARK_LOOK = vm.runInThisContext('LANDMARK_LOOK');
+const GLACIER_LOOK = vm.runInThisContext('GLACIER_LOOK');
+const FALL_LOOK = vm.runInThisContext('FALL_LOOK');
 
 const CHUNK_M = 1000;
 const cabins = createCabinSiteSearch(terrainHeight);
@@ -80,25 +84,155 @@ test('the sample holds every kind of landmark and of site', () => {
   for (const kind of ['cabin', 'village', 'lighthouse', 'logging', 'research', 'boat']) assert.ok(world.sites[kind] && world.sites[kind].length, `site ${kind}`);
 });
 
-test('a glacier is a surface over its valley that faces up, lies on or above the ground and reaches the water', () => {
+/** Every vertex colour of a surface as [r, g, b]. */
+const colorsOf = surface => Array.from({ length: surface.colors.length / 3 }, (_, i) => surface.colors.slice(i * 3, i * 3 + 3));
+/** Every vertex's shader numbers as [a, b, c, d]. */
+const auxOf = surface => Array.from({ length: surface.aux.length / 4 }, (_, i) => surface.aux.slice(i * 4, i * 4 + 4));
+/** The triangles of a surface from index `from` to `to` of its indices. */
+const trianglesOf = (surface, from, to) => triangles(Object.assign({}, surface, { indices: surface.indices.slice(from, to) }));
+
+test('a glacier fills its valley with thick ice from high up down to a ragged cliff in the water', () => {
   for (const glacier of world.landmarks.glacier) {
     const ground = groundOf(glacier);
     const surface = G.glacierSurface(glacier, ground);
     assertWellFormed(surface, 'glacier');
-    const faces = triangles(surface);
-    assert.ok(areaShare(faces, t => t.ny > 0.05 || Math.abs(t.ny) < 0.5) > 0.97, `glacier ${glacier.id}: faces up or is a wall`);
-    const top = areaShare(faces, t => t.ny > 0.2);
-    assert.ok(top > 0.6, `glacier ${glacier.id}: mostly its top (${top.toFixed(2)})`);
+    assert.ok(surface.frontFrom > 0 && surface.frontFrom < surface.indices.length, 'the calving front comes last');
+    const top = trianglesOf(surface, 0, surface.frontFrom), front = trianglesOf(surface, surface.frontFrom, surface.indices.length);
+    assert.ok(areaShare(top, t => t.ny > 0) > 0.98, `glacier ${glacier.id}: its top faces up`);
+    assert.ok(areaShare(top, t => t.ny > 0.2) > 0.7, `glacier ${glacier.id}: mostly not walls`);
+    assert.ok(areaShare(front, t => Math.abs(t.ny) < 0.75) > 0.85, `glacier ${glacier.id}: the front is a cliff`);
     let lowest = Infinity, highest = -Infinity;
     for (let i = 1; i < surface.positions.length; i += 3) { lowest = Math.min(lowest, surface.positions[i]); highest = Math.max(highest, surface.positions[i]); }
-    assert.ok(lowest < 1, `glacier ${glacier.id}: its front meets the water (lowest ${lowest.toFixed(1)} m)`);
+    assert.ok(lowest < 0, `glacier ${glacier.id}: its front stands in the water (lowest ${lowest.toFixed(1)} m)`);
     assert.ok(highest > 50, `glacier ${glacier.id}: it comes from high up (${highest.toFixed(0)} m)`);
-    const bergs = G.layoutIcebergs(glacier);
-    assert.equal(bergs.solids.length > 0, glacier.bergs.length > 0, 'icebergs are solid');
+    // thick and wide: it fills the valley, well over its floor and far wider than the record's path
+    const sections = G.glacierShape(glacier, ground), length = sections[sections.length - 1].s;
+    const low = G.glacierSectionAt(sections, Math.min(120, length * 0.3));
+    assert.ok(low.level - ground(low.x, low.z) > 15, `glacier ${glacier.id}: thick ice on the lower tongue`);
+    assert.ok(Math.max(...sections.map(c => c.left + c.right)) > glacier.path[0].w * 2, `glacier ${glacier.id}: from wall to wall`);
+    // the top of the cliff is a row of towers and gaps, not a line
+    const N = GLACIER_LOOK.across, edge = [];
+    for (let k = Math.round(N / 4); k <= Math.round(N * 3 / 4); k++) edge.push(surface.positions[k * 3 + 1]);
+    assert.ok(Math.max(...edge) - Math.min(...edge) > 6, `glacier ${glacier.id}: a ragged skyline`);
+    // nothing of it hangs under the ground it lies on
+    const p = surface.positions;
+    for (let i = 0; i < surface.frontFrom; i++) {
+      const v = surface.indices[i] * 3;
+      assert.ok(p[v + 1] > ground(p[v], p[v + 2]) - 2.5, `glacier ${glacier.id}: the ice lies on the ground`);
+    }
+    assert.equal(G.layoutIcebergs(glacier).solids.length, glacier.bergs.length, 'icebergs are solid');
+    assert.equal(surface.trim.length, 3, 'the ground it has scraped bare: three points down the tongue');
   }
 });
 
-test('a waterfall is a ribbon from its lip to its foot that faces the fjord, with texture coordinates that run down it', () => {
+test('ice is never painted: its albedo is white to grey, its lines are the shade of real crevasses, its dirt lies at its margins', () => {
+  for (const glacier of world.landmarks.glacier) {
+    const ground = groundOf(glacier), surface = G.glacierSurface(glacier, ground);
+    const colors = colorsOf(surface), aux = auxOf(surface);
+    assert.equal(aux.length, colors.length, 'four shader numbers for every vertex');
+    // no blue in the albedo at all (the blue is the light's, in shade and in clefts): every colour is a grey or a dirt
+    assert.ok(colors.every(([r, , b]) => b - r < 0.05), `glacier ${glacier.id}: no blue paint`);
+    assert.ok(colors.every(c => Math.min(...c) > 0.1 && Math.max(...c) < 0.8), `glacier ${glacier.id}: no black, no paper white`);
+    const clean = colors.filter((c, i) => aux[i][2] < 0.05 && aux[i][0] < 0.05 && aux[i][3] >= 0);
+    assert.ok(clean.length && clean.every(c => Math.min(...c) > 0.4), `glacier ${glacier.id}: clean ice is pale`);
+    // crevasses are real dips in the surface, in fields, each a short crack: none runs across the tongue as a stripe
+    const sections = G.glacierShape(glacier, ground), crevasses = G.glacierCrevasses(sections, G.landmarkSeed(glacier));
+    assert.ok(crevasses.length > 10, `glacier ${glacier.id}: crevassed`);
+    for (const c of crevasses) {
+      const open = c.spans.reduce((sum, [from, to]) => sum + (to - from), 0) / 2;
+      assert.ok(open < 0.75 && c.wide < 6 && c.deep >= 4, `glacier ${glacier.id}: a crevasse is a short deep crack`);
+    }
+    const shut = aux.filter(a => a[0] > 0.5).length / aux.length;
+    assert.ok(shut > 0.01 && shut < 0.25, `glacier ${glacier.id}: ${(shut * 100).toFixed(0)}% of it down in a crack`);
+    // debris only in places (toward the margins): most of the ice is clean
+    const dirty = aux.filter(a => a[2] > 0.3).length / aux.length;
+    assert.ok(dirty > 0.02 && dirty < 0.4, `glacier ${glacier.id}: ${(dirty * 100).toFixed(0)}% of it under rubble`);
+    // the shader tells the top from the cliff by the sign of the last number
+    for (let i = 0; i < surface.frontFrom; i++) assert.ok(aux[surface.indices[i]][3] >= 0, 'the top is marked as the top');
+    const cliff = new Set(surface.indices.slice(surface.frontFrom));
+    const marked = [...cliff].filter(v => aux[v][3] < 0).length / cliff.size;
+    assert.ok(marked > 0.85, `glacier ${glacier.id}: the cliff is marked as the cliff`);
+    assertWellFormed(G.glacierMoraineSurface(glacier, ground), 'the lateral moraines');
+  }
+});
+
+test('the loose ice off a glacier is angular pieces that float low and rock gently, a solid for each berg', () => {
+  for (const glacier of world.landmarks.glacier) {
+    const surface = G.icebergSurface(glacier);
+    assertWellFormed(surface, 'ice pieces');
+    // each piece's faces point out of it: away from its middle, or up
+    const pieces = G.icebergPieces(glacier), seed = G.landmarkSeed(glacier);
+    pieces.forEach((piece, i) => {
+      const one = Object.assign(G.createSurface(false, 4), { bob: [] });
+      G.addIcePiece(one, piece, seed, i + 1, true);
+      const middle = piece.height * 0.3;
+      let outward = 0, all = 0;
+      for (const t of triangles(one)) {
+        all += t.area;
+        if (t.nx * (t.cx - piece.x) + t.ny * (t.cy - middle) + t.nz * (t.cz - piece.z) > 0) outward += t.area;
+      }
+      assert.ok(outward / all > 0.95, `glacier ${glacier.id} piece ${i}: ${(outward / all * 100).toFixed(0)}% of it faces out`);
+    });
+    assert.equal(pieces.length, glacier.bergs.length + GLACIER_LOOK.brash);
+    // it rocks on the water: where each vertex's piece floats, how far it rises and falls (a hand's breadth), a phase
+    assert.equal(surface.bob.length, surface.positions.length / 3 * 4);
+    for (let i = 0; i < surface.bob.length; i += 4) assert.ok(surface.bob[i + 2] > 0 && surface.bob[i + 2] < 0.3, 'it bobs gently');
+    // part of every piece is under the water
+    let under = 0;
+    for (let i = 1; i < surface.positions.length; i += 3) if (surface.positions[i] < 0) under++;
+    assert.ok(under / (surface.positions.length / 3) > 0.2, 'partly submerged');
+    // the far model has fewer pieces
+    assert.ok(G.icebergSurface(glacier, false).positions.length < surface.positions.length);
+  }
+});
+
+/** The speed water reaches falling `drop` metres from rest through air (m/s). */
+function fallSpeed(drop) {
+  const terminal = FALL_LOOK.terminalMs;
+  return terminal * Math.sqrt(1 - Math.exp(-2 * FALL_LOOK.gravity * drop / (terminal * terminal)));
+}
+
+test('a waterfall comes from a stream or snow over the top of its cliff and moves as falling water does', () => {
+  for (const fall of world.landmarks.waterfall) {
+    const ground = groundOf(fall);
+    const crest = G.waterfallCrest(fall, ground);
+    assert.ok(crest.run >= fall.runM && crest.y >= fall.dropM - 1, `waterfall ${fall.id}: its top is at or above the record's lip`);
+    const made = G.waterfallSurface(fall, ground), sections = made.way.sections;
+    // the water's seconds grow all the way down: the streaks run with it, at its speed
+    for (let i = 1; i < sections.length; i++) assert.ok(sections[i].tau > sections[i - 1].tau, `waterfall ${fall.id}: the water runs down`);
+    if (made.streamM > 0) assert.ok(sections[0].stream && sections[0].tau === 0, 'a stream runs to the top');
+    const fallen = sections.filter(c => !c.stream);
+    for (let i = 1; i < fallen.length; i++) assert.ok(fallen[i].y <= fallen[i - 1].y + 0.01, `waterfall ${fall.id}: never uphill`);
+    // it falls free off the top and off ledges, and runs down rock between
+    const free = fallen.filter(c => c.free > 0.5).length / fallen.length;
+    assert.ok(free > 0.1 && free < 0.95, `waterfall ${fall.id}: falls free over ${(free * 100).toFixed(0)}% of its way`);
+    // free fall: it lands at the speed a drop of that height gives (with the air's drag), never past terminal speed
+    assert.ok(fallen.every(c => c.speed <= FALL_LOOK.terminalMs + 0.5), `waterfall ${fall.id}: no faster than water falls through air`);
+    const drops = made.way.landings.filter(l => l.drop > 10);
+    assert.ok(drops.length > 0, `waterfall ${fall.id}: it leaps`);
+    for (const landing of drops) {
+      const ratio = landing.speed / fallSpeed(landing.drop);
+      assert.ok(ratio > 0.9 && ratio < 1.35, `waterfall ${fall.id}: lands a ${landing.drop.toFixed(0)} m drop at ${landing.speed.toFixed(1)} m/s`);
+    }
+    // rock slows it: running down the cliff it is slower than in the air
+    const mean = list => list.reduce((sum, c) => sum + c.speed, 0) / list.length;
+    assert.ok(mean(fallen.filter(c => c.free < 0.1)) < mean(fallen.filter(c => c.free > 0.9)), `waterfall ${fall.id}: rock slows it`);
+    // it spreads in the air and thins, with spray about it only where it has fallen a way
+    assert.ok(fallen.every(c => c.half <= fall.widthM * FALL_LOOK.maxHalf + 1e-6 && c.half > 1), `waterfall ${fall.id}: as wide as a fall is`);
+    assert.ok(fallen.every(c => c.veil >= 0 && c.veil <= 1 && (c.free > 0.5 || c.veil < 0.5)), 'spray hangs about falling water only');
+    assert.ok(made.source && made.source.indices.length, `waterfall ${fall.id}: it starts somewhere (a stream's source)`);
+    assert.ok(areaShare(triangles(made.source), t => t.ny > 0) > 0.95, 'the source patch faces up');
+    // the shader's numbers: across -1..1, how much sheet is left, how far off the rock, how churned (+2: the spray)
+    for (const [across, thin, hang, churn] of auxOf(made.surface)) {
+      assert.ok(across >= -1 && across <= 1 && thin >= 0 && thin <= 1 && hang >= 0 && hang <= 1 && churn >= 0 && churn <= 3, 'aux in range');
+    }
+    assertWellFormed(made.rock, 'the cliff\'s rock about it');
+    assert.ok(made.splashes.length <= FALL_LOOK.splashes);
+    assert.ok(made.cloudM >= FALL_LOOK.cloudM[0] && made.cloudM <= FALL_LOOK.cloudM[1], 'a cloud of spray at its foot');
+  }
+});
+
+test('a waterfall is a ribbon from the top of its cliff to the fjord that faces the water, with texture coordinates that run down it', () => {
   for (const fall of world.landmarks.waterfall) {
     const made = G.waterfallSurface(fall, groundOf(fall));
     assertWellFormed(made.surface, 'waterfall');

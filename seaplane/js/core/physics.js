@@ -206,7 +206,7 @@ function releaseFloatsFromGround(){
 // `ground`: adds the ground's push and friction to F and T. Returns the slope of the ground there (rise per metre).
 function floatOnGround(i,ground){
   const e=GROUND_CFG.slopeProbeM;
-  const slopeX=(terrainHeight(_pw.x+e,_pw.z)-ground)/e,slopeZ=(terrainHeight(_pw.x,_pw.z+e)-ground)/e;
+  const slopeX=(groundHeight(_pw.x+e,_pw.z)-ground)/e,slopeZ=(groundHeight(_pw.x,_pw.z+e)-ground)/e;
   const f=groundContactForce(_pw,_vp,ground,slopeX,slopeZ,GROUND_GRIPS[i],GROUND_CFG,_groundForce);
   _tmp.set(f.x,f.y,f.z);
   F.add(_tmp);_tmp.crossVectors(_rw,_tmp);T.add(_tmp);
@@ -313,7 +313,7 @@ function dockContact(q){
 function physicsStep(dt){
   st.time+=dt;
   if(st.crashed){st.vel.multiplyScalar(Math.exp(-2*dt));st.w.multiplyScalar(Math.exp(-3*dt));st.pos.addScaledVector(st.vel,dt);
-    const wh=waveHeight(st.pos.x,st.pos.z,st.time);st.pos.y=lerp(st.pos.y,Math.max(wh-0.6,terrainHeight(st.pos.x,st.pos.z)+0.5),1-Math.exp(-1.5*dt));return;}
+    const wh=waveHeight(st.pos.x,st.pos.z,st.time);st.pos.y=lerp(st.pos.y,Math.max(wh-0.6,groundHeight(st.pos.x,st.pos.z)+0.5),1-Math.exp(-1.5*dt));return;}
   const q=st.q;_qi.copy(q).invert();
   _f.set(0,0,-1).applyQuaternion(q);_u.set(0,1,0).applyQuaternion(q);_r.set(1,0,0).applyQuaternion(q);
   // aerodynamics work on velocity through the air; water and terrain contact below stay ground-relative
@@ -358,11 +358,11 @@ function physicsStep(dt){
   for(let i=0;i<FLOAT_PTS.length;i++){
     _rw.copy(FLOAT_PTS[i]).applyQuaternion(q);_pw.copy(_rw).add(st.pos);
     const h=waveHeight(_pw.x,_pw.z,t);const depth=h-_pw.y;
-    const ground=terrainHeight(_pw.x,_pw.z);
+    const ground=groundHeight(_pw.x,_pw.z);
     _vp.crossVectors(_ww,_rw).add(st.vel);
     if(ground>_pw.y-GROUND_CFG.skinM){ // touching ground / beach
       const sp=_vp.length();
-      if(sp>4.5){crash(ground>h?'Ran aground at speed':'Floats struck the bottom');return;}
+      if(sp>4.5){crash(groundIsIce(_pw.x,_pw.z)?'Struck ice':ground>h?'Ran aground at speed':'Floats struck the bottom');return;}
       groundPts++;
       const slope=floatOnGround(i,ground);
       if(slope>groundSlope)groundSlope=slope;
@@ -390,10 +390,10 @@ function physicsStep(dt){
   for(let k=0;k<FLOAT_TIP_PTS.length;k++){
     const i=FLOAT_PTS.length+k;
     _rw.copy(FLOAT_TIP_PTS[k]).applyQuaternion(q);_pw.copy(_rw).add(st.pos);
-    const ground=terrainHeight(_pw.x,_pw.z);
+    const ground=groundHeight(_pw.x,_pw.z);
     if(ground>_pw.y-GROUND_CFG.skinM){
       _vp.crossVectors(_ww,_rw).add(st.vel);
-      if(_vp.length()>4.5){crash(ground>waveHeight(_pw.x,_pw.z,t)?'Ran aground at speed':'Floats struck the bottom');return;}
+      if(_vp.length()>4.5){crash(groundIsIce(_pw.x,_pw.z)?'Struck ice':ground>waveHeight(_pw.x,_pw.z,t)?'Ran aground at speed':'Floats struck the bottom');return;}
       groundPts++;
       const slope=floatOnGround(i,ground);
       if(slope>groundSlope)groundSlope=slope;
@@ -401,7 +401,7 @@ function physicsStep(dt){
   }
   // airframe strike detection
   for(const hp of HARD_PTS){_rw.copy(hp.p).applyQuaternion(q);_pw.copy(_rw).add(st.pos);
-    const g=terrainHeight(_pw.x,_pw.z);if(g>_pw.y){crash(hp.n==='wingtip'?'Wingtip hit the terrain':'Collided with terrain');return;}
+    const g=groundHeight(_pw.x,_pw.z);if(g>_pw.y){crash(groundIsIce(_pw.x,_pw.z)?(hp.n==='wingtip'?'Wingtip struck ice':'Struck ice'):hp.n==='wingtip'?'Wingtip hit the terrain':'Collided with terrain');return;}
     const h=waveHeight(_pw.x,_pw.z,t);if(h>_pw.y+0.05&&Vg>6){crash(hp.n==='wingtip'?'Wingtip caught the water':hp.n==='propeller'?'Propeller struck the water':'Nosed into the water');return;}}
   const treeHit=treeStrikeReason(q);
   if(treeHit){crash(treeHit);return;}

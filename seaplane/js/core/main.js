@@ -281,7 +281,7 @@ resize();resetPlane(START.x,START.z,START.heading);updateFlapsUI();
 (function boot(){
   const t0=performance.now();
   const stepB=()=>{integrateArrivedChunks(CHUNK_ARRIVALS.bootBudgetMs);const r=updateChunks(st.pos);const done=r.total-r.missing;$('loadbar').style.width=(done/r.total*100)+'%';
-    if((r.missing>0||chunkArrivalsWaiting()>0)&&performance.now()-t0<60000){setTimeout(stepB,120);return;}
+    if((r.missing>0||chunkArrivalsWaiting()>0||photoSheetsPending())&&performance.now()-t0<60000){setTimeout(stepB,120);return;}
     HM.tex.needsUpdate=true;
     try{renderer.compile(scene,camera);}catch(e){}
     runWarmUp();
