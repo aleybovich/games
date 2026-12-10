@@ -1229,8 +1229,8 @@ Provided by `js/features/aircraft/` (may be `null`). It owns `sim.aircraft.paylo
 `fuelKg` and `engine.running`, and through `fit()` the airframe: `emptyMassKg`, `fuelCapacityKg`,
 `engine.powerScale`, `liftScale` and `dragScale`, and with them the look (`sim.aircraft.setLook`, 4.5).
 
-**The engine switch** (`engine-switch-model.js` pure, `engine-switch-view.js` the button). A parallelogram button
-as wide as the power lever's box, in the `throttle` HUD slot right under the lever (on a phone held sideways the lever
+**The engine switch** (`engine-switch-model.js` pure, `engine-switch-view.js` the button). A button
+as wide as the power lever's box and drawn like it, in the `throttle` HUD slot right under the lever (on a phone held sideways the lever
 is shortened by the switch's height, clear of the left slot), and the I key: it reads STOP (red) while the engine
 runs and kills it (reason `'pilot'`: no thrust, the propeller winds down; not idle; the power lever goes to idle and
 stays there until START, `engine.switchedOff`, 4.5), and START (green) while the pilot
