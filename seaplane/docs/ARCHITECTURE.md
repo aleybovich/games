@@ -8,7 +8,7 @@ Contents: 1 file map, 2 load order, 3 conventions and units, 4 the public API (4
 4.9: the nav map, with the target's line of sight, 4.12: the wind service, 4.13: the aircraft service,
 4.14: the flight log, 4.15: the missions, 4.16: the wildlife service, 4.17: the crash debrief, 4.18: the work mode,
 4.19: time of day and weather, 4.20: the landing school, 4.21: Turbo, 4.22: saved session and reset,
-4.23: the cinematic pause and the drop replay),
+4.23: the cinematic pause and the drop replay, 4.24: landmarks, 4.25: looking around the aircraft),
 5 events, 6 HUD and menu, 7 adding a feature, 8 tests, 9 offline, 10 gotchas.
 
 ## 1. File map
@@ -51,7 +51,10 @@ seaplane/
                            burn-scar-view.js draws it and keeps it for the rest of the mission (4.23)
     physics.js input.js audio.js task-helpers.js tasks.js tasks/*.js task-runtime.js
     dock-view.js (draws the home dock beside START, 4.7)
-    menu.js trim.js render-pose.js camera.js cinematic-model.js cinematic.js drop-replay-model.js drop-replay-view.js
+    menu.js trim.js render-pose.js orbit-cam-model.js orbit-cam.js camera.js cinematic-model.js cinematic.js
+    drop-replay-model.js drop-replay-view.js
+    orbit-cam-model.js     looking around the aircraft, pure (unit-tested): the drag's angles and clamps, the hold and
+                           the glide back, the chase camera's swing, the gesture; orbit-cam.js wires it (4.25)
     sightline-model.js target-sight.js hud.js nav-map.js nav-map-input.js
     rewind-history.js rewind.js
     dock-model.js          the wooden docks as numbers, pure (unit-tested in Node); dock-view.js draws them (4.7)
@@ -1075,12 +1078,28 @@ still a tap, so it clicks.
   (4 px for a mouse: `tapSlopTouchPx`, `tapSlopMousePx`); less is a tap, and a tap on a button is its click. A drag
   that began on a button does not press it. The place is saved as a share of the free space (`ff.mappos`), so the
   panel stays on screen after a rotation or resize. A double tap on the title bar puts it back in its corner.
-- Two fingers: spreading or closing by 6 % (`pinchStartRatio`) starts a pinch, which zooms about the fingers'
-  midpoint (the point between them stays under them) and pans with the midpoint. The midpoint moving 10 px first
-  (`panStartPx`) starts a two-finger pan instead, which becomes a pinch when the fingers spread or close by 15 %
-  (`pinchFromPanRatio`). A second finger cancels a panel move already begun (the panel goes back), and the finger
-  left behind after a two-finger gesture does nothing until all are up: two fingers never move the panel. A third
-  finger is ignored.
+- Two fingers pan and zoom together, the Google Maps way, with no choosing between a pinch and a pan: every move pans
+  the map by the move of the fingers' midpoint and zooms it by the change of their distance, about the midpoint, so
+  the place under the fingers stays under them (the caller pans first, then zooms about the new midpoint). Two small
+  dead zones, both measured from where the fingers went down, keep a still or wobbling hand from moving the map: the
+  pan starts once the midpoint is 8 px away (`twoPanDeadPx`) plus a quarter of how far the fingers spread or closed
+  (`twoPanDeadPerSpread`: a pinch's wobble is no pan), and then carries the whole move at once; spreading or closing
+  by less than 3 % (`twoZoomDeadRatio`) does not zoom, and beyond it the zoom is continuous. Because both are
+  measured from the start, a phone's events, which move one finger at a time (the distance swinging at every step of
+  a parallel slide), add up to the same as both fingers moving together.
+- Real fingers land one after the other: a second finger within 300 ms of the first (`secondFingerGraceMs`) undoes a
+  panel move the first one began on its own (the panel goes back); a later one keeps the panel where it was dragged.
+  The finger left behind after a two-finger gesture never moves the panel: it waits, and a new second finger starts a
+  new two-finger gesture. A third finger is ignored. A `pointercancel` (iOS) ends the gesture where it is (the pan
+  and zoom so far stay), and a `touchend` or `touchcancel` with no finger left on the screen forgets every pointer
+  still tracked (`mapGestureReset`), so a lost up never leaves a stale finger in the next gesture.
+- Why it changed (the owner, on an iPhone: "two-finger gestures on the map only work if I zoom with two fingers
+  first"; desktop Chromium never showed it). Two fingers used to choose first: a 6 % spread made a pinch, a 10 px move
+  of the midpoint a pan, and a pan turned into a pinch past 15 %, with nothing moving until then. Real fingers are
+  the likely difference: a phone moves one finger per event (a parallel slide swings the distance at every step),
+  the first finger often drags the panel before the second lands, and iOS can cancel a pointer or lose an up, which
+  left the old machine waiting with a stale finger. The new rule has no choice to get wrong and guards each case;
+  `tests/e2e/nav-map.test.js` slides two fingers one event at a time and cancels a touch mid-gesture.
 - Mouse: the wheel zooms about the cursor (`wheelZoomPerPx`: one notch is about 1.28 times; Ctrl + wheel, a trackpad
   pinch, zooms the map and not the page); a drag with the right or middle button, or with Shift, Alt, Ctrl or Cmd
   held, pans. The keys `-` and `=` and the panel's - and + buttons halve or double the radius about the centre.
@@ -1089,11 +1108,12 @@ still a tap, so it clicks.
   pointer, and a pointer that is already tracked going down again starts a fresh gesture.
 
 **Following** (`js/core/map-view-model.js`, pure, constants in `defaultMapViewConfig()`). The map follows the
-aircraft, heading-up. A pan, or a zoom about a point more than 4 px from the centre (`keepFollowingPx`), lets go:
+aircraft, heading-up. A pan, or a zoom about a point more than a tenth of the map's side from the centre
+(`keepFollowingShare`; a zoom about a nearer point zooms about the centre), lets go:
 the map stays where it was put with its rotation frozen, the aircraft is drawn where it is (an arrow on the edge
 when it is off the map) and a re-centre button shows in the map's lower-right corner. The button, or 12 s without
 touching the map (`followResumeS`), glides it back to the aircraft in 0.35 s (`recentreS`). A pinch about the middle
-of a following map only zooms and keeps following. A `reset` (task start, debug reset) follows again at once.
+of a following map only zooms and keeps following, as long as its midpoint stays in the pan's dead zone. A `reset` (task start, debug reset) follows again at once.
 
 Performance: a redraw allocates nothing (tile keys are small integers; scratch points, the request list and the
 fonts are made once; the target's texts are rebuilt only when they change). During a gesture the map is redrawn on
@@ -2653,6 +2673,45 @@ sights(x, z, radiusM)   -> the landmarks within radiusM (at most 6 km) as sights
 - `sighted()` -> the settlements found from the air (their cabin records), in the order found.
 - Tests: `tests/unit/landmarks-feature.test.js`, `tests/e2e/landmarks.test.js`.
 
+### 4.25 Looking around the aircraft: the orbit camera
+
+The pilot swings the camera around the aircraft to see what is there (PLAN piece 34). Pure logic in
+`js/core/orbit-cam-model.js` (constants in `defaultOrbitCamConfig()`), the input in `js/core/orbit-cam.js`, applied by
+`updateCamera` in `js/core/camera.js` once per drawn frame. It changes no physics, no control input and nothing the
+stick does: only where the drawn frame's camera stands (the golden trajectories are untouched).
+
+- **The gesture.** Only the bare 3D view (`#gl`, where the HUD lets touches through) and the stick zone start one: the
+  nav map, the throttle, the buttons and the other HUD controls keep their touches. With the touch stick on screen
+  it takes **two fingers** (one finger there is the stick): anywhere on the view, the stick zone included. A finger
+  already flying the stick keeps it (a second finger on the zone no longer takes the stick over), and two other
+  fingers orbit beside it; a finger the stick took less than 250 ms earlier and that has not moved past the 6 px slop
+  (`claimMs`, `slopPx`) is handed back by the stick (`releaseStick`, input.js) when a second finger lands, so two
+  fingers landing together on the zone orbit and do not fly. With no stick on screen (**tilt**: tilt uses no touches
+  on the view, only the Level button) **one finger** drags; and a **mouse** drags with the left button. The drag is the
+  move of the fingers' midpoint. When one of two fingers lifts the drag ends; the finger left behind waits for a new
+  partner (with one-finger dragging it drags again once it moves past the slop). A third finger is ignored. A
+  `touchend` with no finger left on the screen forgets every pointer (lost ups), for the stick too. The view and the
+  stick zone take `touch-action: none` and cancel `touchstart`, `touchmove` and Safari's `gesture*` events, so iOS
+  neither scrolls nor zooms the page.
+- **Outside (Chase, Wide).** The scene moves with the fingers: sideways turns the camera around the aircraft, all the
+  way round (`yawPerPx` 0.01 rad a CSS px: a drag across a phone held upright is about 220°), up and down raises or
+  lowers it (`pitchPerPx` 0.006: a change of its elevation above the aircraft, kept between about level and 80°,
+  `minElevationRad`, `maxElevationRad`; never over the top). The camera stands where `stepChaseCamera` eased it,
+  swung about the aircraft at the same distance (`orbitOffset`) and kept 1.4 m above the water and the ground; its aim
+  turns with it and moves from the chase aim point (6 m ahead) onto the aircraft as the view turns away from behind,
+  and its lean with the bank fades out the same way (`orbitCamAmount`, over 0.6 rad). The eased chase camera itself
+  is left alone, so the glide back lands exactly on it.
+- **The cabin view** (`camMode` 1, reached only from an older saved session: the CAM button cycles Chase and Wide):
+  the same gesture turns the pilot's head, up to 137° left or right, 52° down and 57° up.
+- **Letting go.** The view stays where it was put for 3 s (`holdS`), then glides back behind the aircraft (straight
+  ahead in the cabin) in 0.6 s, smoothstep (`returnS`), the short way round. A new drag stops the glide where it is
+  and goes on from there. Another view (CAM) and a `reset` start from behind. The times are real seconds of drawn
+  frames (the dt `renderFrame` gets): the orbit is the pilot's eye, not the simulation, and Turbo does not hurry it.
+- Tests: `tests/unit/orbit-cam-model.test.js` (angles, clamps, the glide, the geometry, the gesture and the stick's
+  fingers), `tests/e2e/orbit-camera.test.js` (CDP touches on a phone held upright: to the side, to the front, up and
+  down, the stick kept or handed back, the map, throttle and buttons left alone, the glide, the cabin, tilt, the
+  mouse; pictures `tests/artifacts/orbit-*.png`).
+
 ## 5. Events
 
 | Event | Payload | When |
@@ -2871,8 +2930,10 @@ What exists: API unit tests; boot without errors; every built-in task starts and
 flights compared sample by sample with a recording, tolerance 0); the wind, mass,
 engine and swell seams; settings, menu, HUD slots, banner, action button, map layers; the nav map (`tests/unit/map-view-model.test.js`,
 `tests/unit/map-gesture-model.test.js`, `tests/unit/api-map-target.test.js`: camera, gestures, the target store;
-`tests/e2e/nav-map.test.js`: real multi-touch through CDP `Input.dispatchTouchEvent`, the mouse, nothing reaching the
-flight controls, the target and its edge arrow, pictures at 1280x720 and 844x390); world
+`tests/e2e/nav-map.test.js`: real multi-touch through CDP `Input.dispatchTouchEvent`, also one finger moved per event
+as a phone sends them and a cancelled touch, the mouse, nothing reaching the flight controls, the target and its edge
+arrow, pictures at 1280x720 and 844x390); looking around the aircraft (`tests/unit/orbit-cam-model.test.js`,
+`tests/e2e/orbit-camera.test.js`, 4.25); world
 and cabins (`tests/unit/cabin-sites.test.js`: the rule on made-up coasts and the real one;
 `tests/e2e/cabins.test.js`: model, clearing, glow, map); landmarks and settlements
 (`tests/unit/landmark-sites.test.js`: which chunks, every kind, each where it belongs, worker-safe;

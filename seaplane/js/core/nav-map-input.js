@@ -40,14 +40,13 @@ function panNavMap(dx,dy){
   if(dx===0&&dy===0)return;
   panMapCamera(MAP.cam,dx,dy,MAP.cv.clientWidth);touchNavMap();
 }
-// Zooms by factor about a point on screen (client px), after panning by (dx, dy); about the centre when the point
-// is not over the map. A pinch about the middle of a map that follows the aircraft only zooms: it keeps following.
+// Pans by (dx, dy), then zooms by factor about a point on screen (client px); about the centre when the point is not
+// over the map. A zoom about the middle of a map that follows the aircraft keeps following (zoomMapCamera).
 function zoomNavMapAt(factor,clientX,clientY,dx,dy){
   const r=MAP.cv.getBoundingClientRect();
   const over=clientX>=r.left&&clientX<=r.right&&clientY>=r.top&&clientY<=r.bottom;
-  let ax=over?clientX-(r.left+r.width/2):0,ay=over?clientY-(r.top+r.height/2):0;
-  if(MAP.cam.follow&&Math.hypot(ax,ay)<=MAP_VIEW_CFG.keepFollowingPx){ax=ay=0;}
-  else panNavMap(dx||0,dy||0);
+  const ax=over?clientX-(r.left+r.width/2):0,ay=over?clientY-(r.top+r.height/2):0;
+  panNavMap(dx||0,dy||0);
   if(zoomMapCamera(MAP.cam,MAP_VIEW_CFG,factor,ax,ay,r.width))NAV_INPUT.zoomed=true;
   touchNavMap();
 }
@@ -88,7 +87,7 @@ function onNavPointerDown(e){
   const onButton=!!(e.target.closest&&e.target.closest('button'));
   if(!onButton)e.preventDefault(); // no text selection or focus change; a button keeps its press
   const modifier=e.shiftKey||e.altKey||e.ctrlKey||e.metaKey;
-  applyNavGesture(mapGestureDown(MAP_GESTURE,e.pointerId,e.clientX,e.clientY,e.pointerType,e.button,modifier,onButton));
+  applyNavGesture(mapGestureDown(MAP_GESTURE,e.pointerId,e.clientX,e.clientY,e.pointerType,e.button,modifier,onButton,performance.now()));
 }
 function onNavPointerMove(e){
   if(!gesturePointerOf(MAP_GESTURE,e.pointerId))return;
@@ -104,6 +103,11 @@ NAV_EL.addEventListener('pointerdown',onNavPointerDown);
 NAV_EL.addEventListener('pointermove',onNavPointerMove);
 NAV_EL.addEventListener('pointerup',onNavPointerUp);
 NAV_EL.addEventListener('pointercancel',onNavPointerUp);
+// No finger left on the screen: whatever the panel still tracks lost its up (iOS can drop one); start afresh. Pointer
+// events come before the touch events of the same touch, so normally there is nothing left by now.
+function onNavTouchEnd(e){if(e.touches.length===0&&MAP_GESTURE.mode!=='idle')applyNavGesture(mapGestureReset(MAP_GESTURE));}
+addEventListener('touchend',onNavTouchEnd);
+addEventListener('touchcancel',onNavTouchEnd);
 
 /* ---- wheel, and what the browser would otherwise do with the panel's touches ---- */
 NAV_EL.addEventListener('wheel',e=>{

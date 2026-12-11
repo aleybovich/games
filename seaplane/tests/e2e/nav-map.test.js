@@ -1,6 +1,8 @@
 // The nav map on a phone: real touches (CDP Input.dispatchTouchEvent, multi-touch) and the mouse. One finger anywhere
-// moves the panel, two fingers pinch and pan the map, the buttons still tap, re-centre, nothing reaches the flight
-// controls or zooms the page; the navigation target with its line, bearing and distance, and the edge arrow.
+// moves the panel, two fingers pan and zoom the map together (also one finger per event, as a phone sends them, from
+// the first gesture on a map that follows the aircraft), the buttons still tap, re-centre, a cancelled touch leaves
+// nothing behind, nothing reaches the flight controls or zooms the page; the navigation target with its line,
+// bearing and distance, and the edge arrow.
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -178,7 +180,7 @@ test('a two-finger drag pans the map; the re-centre button snaps back, and so do
   await gesture([[c.cx - 25, c.cy - 10], [c.cx + 25, c.cy - 10]], [[c.cx + 15, c.cy + 20], [c.cx + 65, c.cy + 20]]);
   const panned = await mapState();
   assert.equal(panned.follow, false);
-  assert.equal(panned.radiusM, 800, 'a two-finger drag does not zoom');
+  assert.ok(Math.abs(panned.radiusM - 800) < 1e-6, `a two-finger drag does not zoom: ${panned.radiusM}`);
   assert.ok(Math.abs(panned.plane[0] - before.plane[0] - 40) < 2 && Math.abs(panned.plane[1] - before.plane[1] - 30) < 2,
     `the map moved with the fingers: ${before.plane} -> ${panned.plane}`);
   assert.equal(panned.recentreShown, true, 'the re-centre button shows');
@@ -208,6 +210,82 @@ test('a two-finger drag pans the map; the re-centre button snaps back, and so do
   });
   assert.deepEqual(resumed, { wasFollowing: false, follow: true });
   assertNoLeaks(await mapState(), 'after re-centre');
+});
+
+/** Fingers [x, y] (changed in place) sliding by (dx, dy) per step, one finger moved per event as a phone sends them. */
+async function slideOneAtATime(fingers, dx, dy, steps) {
+  for (let i = 0; i < steps; i++) {
+    for (const f of fingers) {
+      f[0] += dx;
+      f[1] += dy;
+      await touch('touchMove', fingers);
+    }
+  }
+}
+
+test('two fingers sliding in parallel, one finger per event, pan a following map from the very first gesture', async () => {
+  await game.evaluate(resetMap, 800);
+  const before = await mapState();
+  assert.equal(before.follow, true, 'the map follows the aircraft');
+  const c = await rectOf('#nav-c');
+  const panel = await rectOf('#nav');
+  // the fingers land one after the other, side by side, the first one moving a little on its own before the second
+  const a = [c.cx - 30, c.cy - 20], b = [c.cx + 30, c.cy - 20];
+  await touch('touchStart', [a]);
+  a[1] += 3;
+  await touch('touchMove', [a]);
+  await touch('touchStart', [a, b]);
+  await slideOneAtATime([a, b], 0, 4, 5);
+  const halfway = await mapState();
+  assert.equal(halfway.follow, false, 'panning during the slide');
+  assert.ok(Math.abs(halfway.plane[1] - before.plane[1] - 20) < 2, `half way: ${before.plane} -> ${halfway.plane}`);
+  await slideOneAtATime([a, b], 0, 4, 5);
+  await touch('touchEnd', []);
+  const panned = await mapState();
+  assert.ok(Math.abs(panned.plane[0] - before.plane[0]) < 2 && Math.abs(panned.plane[1] - before.plane[1] - 40) < 2,
+    `the map moved with the fingers: ${before.plane} -> ${panned.plane}`);
+  assert.ok(Math.abs(panned.radiusM - 800) < 1e-6, `no zoom: ${panned.radiusM}`);
+  assert.deepEqual(await rectOf('#nav'), panel, 'the panel did not move');
+  assertNoLeaks(panned, 'parallel slide');
+
+  // one finger above the other, sliding along the line between them: their distance swings at every event
+  await game.evaluate(resetMap, 800);
+  const start = await mapState();
+  const top = [c.cx, c.cy - 30], bottom = [c.cx, c.cy + 20];
+  await touch('touchStart', [top]);
+  await touch('touchStart', [top, bottom]);
+  await slideOneAtATime([bottom, top], 0, 6, 6);
+  await touch('touchEnd', []);
+  const along = await mapState();
+  assert.ok(Math.abs(along.plane[1] - start.plane[1] - 36) < 2 && Math.abs(along.plane[0] - start.plane[0]) < 2,
+    `the map moved with the fingers: ${start.plane} -> ${along.plane}`);
+  assert.ok(Math.abs(along.radiusM - 800) < 0.5, `the wobble of the distance zoomed nothing in the end: ${along.radiusM}`);
+  assertNoLeaks(along, 'slide along');
+});
+
+test('a touch iOS cancels mid-gesture leaves the map where it was put and nothing stuck', async () => {
+  await game.evaluate(resetMap, 800);
+  const before = await mapState();
+  const c = await rectOf('#nav-c');
+  const a = [c.cx - 25, c.cy], b = [c.cx + 25, c.cy];
+  await touch('touchStart', [a]);
+  await touch('touchStart', [a, b]);
+  await slideOneAtATime([a, b], 5, 0, 4);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+  const cancelled = await mapState();
+  assert.ok(Math.abs(cancelled.plane[0] - before.plane[0] - 20) < 2, `kept the pan: ${before.plane} -> ${cancelled.plane}`);
+  assert.equal(await game.evaluate(() => MAP_GESTURE.mode), 'idle', 'nothing tracked any more');
+  // the next one-finger drag moves the panel as usual
+  const panel = await rectOf('#nav');
+  await gesture([[c.cx, c.cy]], [[c.cx - 40, c.cy + 10]]);
+  const moved = await rectOf('#nav');
+  assert.ok(Math.abs(moved.left - (panel.left - 40)) < 2, `the panel moved: ${panel.left} -> ${moved.left}`);
+  assertNoLeaks(await mapState(), 'cancel');
+  await game.evaluate(() => {
+    MAP.pos = null;
+    localStorage.setItem('ff.mappos', 'null');
+    placeNav();
+  });
 });
 
 test('the mouse: the wheel zooms about the cursor, a right-drag pans, a plain drag moves the panel', async () => {
