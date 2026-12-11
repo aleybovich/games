@@ -248,7 +248,7 @@ for (const quality of ['low', 'high']) {
   });
 }
 
-/** Page side: the marker, heading box and nav map state for a target at (x, z) seen from the aircraft at (ax, az). */
+/** Page side: the marker and nav map state for a target at (x, z) seen from the aircraft at (ax, az). */
 async function sightOf([ax, az, tx, tz]) {
   const sim = window.SeaplaneSim;
   const headingDeg = (Math.atan2(tx - ax, -(tz - az)) * 180 / Math.PI + 360) % 360;
@@ -257,12 +257,11 @@ async function sightOf([ax, az, tx, tz]) {
   await sim.debug.renderFrames(4);
   const mk = document.getElementById('mk');
   const hint = document.getElementById('mk-s');
-  const dist = document.getElementById('h-dist');
+  const dist = document.getElementById('mk-k');
   return {
     shown: !mk.hidden,
     edge: mk.classList.contains('edge'),
     markerHidden: mk.classList.contains('los-hidden'),
-    chipHidden: document.getElementById('h-brg').classList.contains('los-hidden'),
     glyph: getComputedStyle(dist, '::before').content,
     hint: hint.hidden ? null : hint.textContent,
     mapHidden: targetHidden(),
@@ -292,7 +291,6 @@ test('the target marker is solid over open water and hollow, with a mountain, be
   assert.equal(open.shown, true);
   assert.equal(open.edge, false);
   assert.equal(open.markerHidden, false, 'in view');
-  assert.equal(open.chipHidden, false);
   assert.equal(open.glyph, 'none', 'no mountain by the distance');
   assert.equal(open.hint, null);
   assert.equal(open.mapHidden, false);
@@ -303,7 +301,6 @@ test('the target marker is solid over open water and hollow, with a mountain, be
   const behind = await game.evaluate(sightOf, [0, 0, ridge.x, ridge.z]);
   assert.equal(behind.shown, true);
   assert.equal(behind.markerHidden, true, `hidden behind ${Math.round(ridge.highest)} m of terrain`);
-  assert.equal(behind.chipHidden, true, 'the heading box says so too');
   assert.notEqual(behind.glyph, 'none', 'with a mountain by the distance');
   assert.match(behind.hint, /^clear above [\d,]+ ft$/);
   assert.equal(behind.mapHidden, true, 'and the nav map');

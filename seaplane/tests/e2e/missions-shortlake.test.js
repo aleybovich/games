@@ -33,7 +33,7 @@ const hud = () => game.evaluate(async () => {
   return {
     title: document.getElementById('obj-t').textContent,
     text: document.getElementById('obj-s').textContent,
-    target: !document.getElementById('h-brg').hidden,
+    target: !document.getElementById('mk').hidden,
   };
 });
 
@@ -121,13 +121,6 @@ test('the load comes aboard at the buoy, and the planned departure gets all of i
     const loaded = await hud();
     assert.match(loaded.title, /get out/);
     assert.match(loaded.text, new RegExp(plan.offeredKg + ' kg aboard'));
-    const readout = await game.evaluate(() => {
-      const service = window.SeaplaneSim.service('aircraft');
-      const waterM = service.takeoffOutlook().waterM;
-      return { waterM, flapsUpM: service.estimateRun({ flapNotch: 0 }), flaps30M: service.estimateRun({ flapNotch: 2 }) };
-    });
-    assert.ok(readout.flapsUpM * 1.1 > readout.waterM, `flaps up: short ${JSON.stringify(readout)}`);
-    assert.ok(readout.flaps30M * 1.5 <= readout.waterM, `flaps 30: ok ${JSON.stringify(readout)}`);
     const flight = await game.evaluate(flyOut, departure(plan, 2));
     assert.equal(flight.mode, 'result', JSON.stringify(flight));
     const result = await resultScreen();

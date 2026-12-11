@@ -1,17 +1,15 @@
 // The Waves setting (Easy / Real): drives sim.env.sea from the level, the wind and the
 // sea of the day. Wiring only: the rules are in sea-model.js. Installed by index.js.
-import { DEFAULT_WAVES_LEVEL, LEVEL_OFF, LEVEL_REAL, SEA, WAVES_OPTIONS } from './config.js';
-import { easeSea, rollSeaWindKt, seaIsDriven, seaName, seaTarget, writeWindDirection } from './sea-model.js';
+import { DEFAULT_WAVES_LEVEL, LEVEL_OFF, SEA, WAVES_OPTIONS } from './config.js';
+import { easeSea, rollSeaWindKt, seaIsDriven, seaTarget, writeWindDirection } from './sea-model.js';
 
 /**
- * installSea(sim, wind) -> { level, startFlight, settle, words }
+ * installSea(sim, wind) -> { level, startFlight, settle }
  *   wind: { level(), report() } as the 'wind' service has them
  *   level()            'easy' | 'real'
  *   startFlight(rand)  rolls the sea of the day and puts the sea in its starting state
  *   settle()           puts the sea where the settings and the wind want it, at once
  *                      (for the start of a flight and for changes made in the menu)
- *   words()            the sea in words for the start-of-flight message, or null when it is the
- *                      same on every flight and so not worth telling (Easy)
  * While the wind is Off and Waves is Easy (the defaults) nothing is written to sim.env.sea.
  */
 export function installSea(sim, wind) {
@@ -68,11 +66,7 @@ export function installSea(sim, wind) {
     settle();
   }
 
-  function words() {
-    return level() === LEVEL_REAL ? seaName(sim.env.sea.swellScale) : null;
-  }
-
   settle();
   sim.on('frame', follow);
-  return { level, startFlight, settle, words };
+  return { level, startFlight, settle };
 }

@@ -1,6 +1,5 @@
-// Words and angles for the wind read-outs: the HUD chip and the start-of-flight message.
-// Pure: no DOM, no sim.
-import { BRIEFING, KT_PER_MS, LEVEL_EASY, LEVEL_REAL } from './config.js';
+// Words and angles for the wind read-out on the HUD chip. Pure: no DOM, no sim.
+import { KT_PER_MS } from './config.js';
 import { normalizeDeg } from './conditions-model.js';
 
 const COMPASS_NAMES = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
@@ -39,55 +38,20 @@ export function liveText(report) {
 }
 
 /**
- * Rotation of the HUD arrow in degrees, 0..360 in steps of stepDeg. The arrow shows where
- * the air is going as seen from the cockpit: 0 points up the screen (a tailwind), 180 points
- * down at the pilot (a headwind), 90 means the wind pushes the aircraft to the right.
+ * Rotation of the HUD arrow in degrees, 0..360, like a glass cockpit's wind vector: it shows where the air is
+ * going as seen from the cockpit. 0 points up the screen (a tailwind, blowing where the nose points), 180 points
+ * down at the pilot (a headwind), 90 means the wind comes from the left and pushes the aircraft to the right.
  */
-export function arrowRotationDeg(fromDeg, headingDeg, stepDeg) {
-  const relative = normalizeDeg(fromDeg + HALF_TURN_DEG - headingDeg);
-  return normalizeDeg(Math.round(relative / stepDeg) * stepDeg);
-}
-
-function sentence(words) {
-  return words ? `${words.charAt(0).toUpperCase()}${words.slice(1)}.` : null;
-}
-
-function joinSentences(sentences) {
-  return sentences.filter(Boolean).join(' ');
-}
-
-function realBriefing(forecast, seaWords) {
-  const strong = !forecast.calm && forecast.maxKt > BRIEFING.strongFromKt;
-  const gusts = forecast.gustKt ? `Gusts to ${forecast.gustKt} kt.` : null;
-  return {
-    title: forecast.calm ? 'Wind calm' : `Wind ${forecastText(forecast)}`,
-    text: joinSentences([gusts, sentence(seaWords), 'Forecast only: read the water and the windsock.']),
-    kind: strong ? 'warn' : 'info',
-  };
-}
-
-function easyBriefing(report, seaWords) {
-  const wind = report.calm ? 'Hardly a breath of air.' : 'Light and steady: take off and land into it.';
-  return {
-    title: report.calm ? 'Wind calm' : `Wind ${liveText(report)}`,
-    text: joinSentences([wind, sentence(seaWords)]),
-    kind: 'info',
-  };
-}
-
-function seaBriefing(seaWords) {
-  return { title: sentence(seaWords).slice(0, -1), text: '', kind: 'info' };
+export function arrowRotationDeg(fromDeg, headingDeg) {
+  return normalizeDeg(fromDeg + HALF_TURN_DEG - headingDeg);
 }
 
 /**
- * The message at the start of a flight: { title, text, kind } for sim.ui.banner, or null
- * when there is nothing to tell. conditions:
- *   windLevel  'off' | 'easy' | 'real'   Real gets the forecast, Easy the wind as it is
- *   forecast, report                     from the wind service (not needed when the wind is off)
- *   seaWords   e.g. 'light swell', or null when the sea is not worth a mention (Waves: Easy)
+ * Should the arrow be turned on the page? deg and shownDeg are rotations, or null for no arrow (calm air);
+ * shownDeg is NaN before the first drawing. Only a turn of at least minTurnDeg counts, so the page is touched
+ * a few times a second in a turn and not at all in straight flight.
  */
-export function briefing(conditions) {
-  if (conditions.windLevel === LEVEL_REAL) return realBriefing(conditions.forecast, conditions.seaWords);
-  if (conditions.windLevel === LEVEL_EASY) return easyBriefing(conditions.report, conditions.seaWords);
-  return conditions.seaWords ? seaBriefing(conditions.seaWords) : null;
+export function arrowNeedsTurn(shownDeg, deg, minTurnDeg) {
+  if (deg === null || shownDeg === null || Number.isNaN(shownDeg)) return deg !== shownDeg;
+  return Math.abs(((deg - shownDeg + FULL_CIRCLE_DEG + HALF_TURN_DEG) % FULL_CIRCLE_DEG) - HALF_TURN_DEG) >= minTurnDeg;
 }

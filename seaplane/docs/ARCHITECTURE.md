@@ -78,8 +78,7 @@ seaplane/
                            lessons, 4.20)
   sw.js                    service worker; VERSION and CORE are generated
   tools/gen-precache.mjs   regenerates the offline lists in seaplane/sw.js and ../sw.js
-  tools/calibrate-takeoff.mjs   measures take-off runs in the physics, compares the aircraft estimate, fits its constants
-  tools/measure-idle-energy.mjs measures the flight model: glide polar, idle deceleration, level speeds, climbs, take-off runs
+  tools/measure-idle-energy.mjs measures the flight model: glide polar, idle deceleration, level speeds, climbs
   tools/record-golden.mjs       re-records tests/fixtures/golden.json (only for an intended change to the flight model)
   tools/measure-economy.mjs     plays work-mode journeys on the real coast: jobs to the first upgrade and the Otter (PLAN 1.2)
   tests/unit/              node --test, no browser
@@ -969,9 +968,9 @@ textSizeStoreKey -> 'set.textSize'        where the setting is saved (read by si
   its box, and the Work tab puts the dock's name and each card's destination on a line of their own; in the
   landscape hangar's two columns (`max-height:430px`) a long name wraps at Medium instead of being cut.
 - **Target text**: the navigation colour is lemon yellow (`--nav`, `#fde74c`, 4.9). Target *text* (the distance
-  beside the heading and under the in-world diamond, the objective's title, the action label, the instructor line,
+  under the in-world diamond, the objective's title, the action label, the instructor line,
   the Work card's label) uses `--nav-text` (the same yellow) with the dark halo `--nav-halo`, and where it floats
-  over the scene a dark plate `--nav-plate` (the heading box's distance) or a stronger glass (the action button), so
+  over the scene a dark plate `--nav-plate` (the marker's distance) or a stronger glass (the action button), so
   it reads over bright sky and dark water alike. Shapes (diamond, arrow, borders, the nav map) use `--nav`.
 - **Flash**: `sim.ui.flash(kind)` shows a round translucent mark (`#flash`, `css/flash.css`) a little above the middle of
   the view, clear of the aircraft in the chase view: a green ✓ for `'ok'`, a red ✗ for `'miss'`. It scales in, holds and
@@ -1016,7 +1015,8 @@ at `planeX, planeY`, not at `size / 2`.
 dashed course line from the aircraft, or, when it is off the map, the line runs to an arrow on the map's edge (and
 when even the line misses the map, an arrow on the edge still points to it). Its label, bearing (degrees from the
 aircraft, true) and distance sit in the map's lower-left corner, drawn over the compass letters. The HUD shows the
-same target: bearing and distance in the heading box and a marker in the 3D view.
+same target as a marker in the 3D view with its distance (the heading box with the bearing and distance went at the
+owner's request, PLAN 34).
 - Each owner holds at most one target. The one shown is the one whose owner set it most recently *from nothing*,
   so a target that only moves (set again every frame) does not take over from another owner's.
 - The running task's target is the owner `'task'`, set by `ctx.target(pos, label)` (4.6).
@@ -1036,12 +1036,12 @@ somewhere else (more than 150 m away); nothing is allocated. The same pass works
 have to be, where it is now, to see the target with 20 m to spare.
 - **In view:** the 3D marker is a solid yellow diamond on a pin whose stem ends on the target.
 - **Behind terrain:** the diamond is hollow (dark inside) and dashed, the pin dotted; a small mountain stands before
-  the distance in the marker and in the heading box, and under it "clear above 2,400 ft" (the HUD altitude from
+  the distance in the marker, and under it "clear above 2,400 ft" (the HUD altitude from
   which it shows; not on the edge arrow, which is only dimmed). The marker's text keeps full strength on a dark
   backing. The nav map draws its diamond hollow and puts the mountain after the bearing and distance in its target
   box.
 - **Yields to the HUD:** the 3D marker (or its edge arrow) fades out where it would cover one of the HUD's boxes: the
-  heading box, the objective panel, the nav map, a button, the instruments, the school's caption, a banner or the pay
+  objective panel, the nav map, a button, the instruments, the school's caption, a banner or the pay
   slip (`yieldMarker` in `js/core/hud.js`, class `under-hud`; the boxes' places are read four times a second). They
   show the target in their own way. `tests/e2e/ui.test.js` puts a marker on the objective panel and one in the clear.
 - **Colour:** the navigation colour (`--nav` in `css/base.css`, `MAP_TARGET_COLOR` in `js/core/nav-map.js`) is lemon
@@ -1199,8 +1199,12 @@ windsocks()                  -> [{ x, y, z, floating, shown, towardDeg, speedKt 
 - With Wind Off and Waves Easy (the defaults) the feature writes nothing to `sim.env`, so the
   game behaves exactly as without it; leaving that state it drives `sim.env.sea` every frame,
   coming back to it it restores the original values once.
-- The start-of-flight banner tells the wind when Wind is on and the sea when Waves is Real;
-  there is none when every flight is the same (Wind Off and Waves Easy).
+- **The read-out** (`hud-view.js`, `readout-model.js`): a WIND chip in the top-center slot, "E 5 kt", with an arrow that shows where the wind blows relative to the aircraft's nose: up is a
+  tailwind, down a headwind, sideways a crosswind from the other side (`arrowRotationDeg(fromDeg, headingDeg)`,
+  `fromDeg + 180 - heading`). The arrow turns every frame with the heading and the wind, but its `transform` is
+  written only when the angle has moved more than `READOUT.arrowMinTurnDeg` (2 degrees, `arrowNeedsTurn`); the text
+  changes at most twice a second. There is no start-of-flight wind banner any more (it went at the owner's request,
+  PLAN 34: the chip tells the wind).
 - `wind:changed` `{ level, reason: 'roll' | 'override', report, forecast }` is emitted when the
   level changes, conditions are rolled and an override is set or cleared (not for the slow drift).
 - Terrain bends the wind (`terrain-model.js`): near the surface the wind drops in the lee of
@@ -1277,14 +1281,10 @@ stopEngine()               -> the pilot's STOP: kills a running engine (reason '
                               the propeller winds down)
 engine()                   -> { running, failed, reason }   reason 'fuel' when it ran dry; 'pilot' when the pilot
                               switched it off
-takeoffRun()               -> metres from rest to lift-off for the present mass, flaps, power and headwind
-                              (Infinity: it will not fly)
-estimateRun(facts)         -> the same estimate for other facts { massKg, flapNotch, headwindMs, powerScale }
-                              (headwind m/s, negative: tailwind); facts left out are the present ones.
+estimateRun(facts)         -> metres from rest to lift-off (Infinity: it will not fly) for the facts
+                              { massKg, flapNotch, headwindMs, powerScale } (headwind m/s, negative: tailwind);
+                              facts left out are the present mass, flaps, power and airframe, in still air.
                               For planning ahead, e.g. a mission sizing a load before it is aboard
-takeoffOutlook()           -> { runM, waterM, capped, margin, headwindMs, massKg, flapNotch }
-                              waterM: open water straight ahead (capped: none found within 2.5 km);
-                              margin 'ok' (water >= 1.5 x run) | 'marginal' (>= 1.1 x) | 'short'
 defaults()                 -> { payloadKg, fuelKg } every task starts with
 ```
 
@@ -1296,13 +1296,14 @@ defaults()                 -> { payloadKg, fuelKg } every task starts with
 - **Real**: fuel burns with engine power (24 kg/h at idle to 96 kg/h at full power; a full
   260 kg tank lasts about 3 h 10 in cruise) and its weight goes with it, a low-fuel banner
   comes at 40 kg, an empty tank stops the engine (reason `'fuel'`; refuelling restarts it).
-  The left HUD slot shows fuel (kg and endurance), load (payload and all-up mass) and, on the
-  water below 15 kt, the take-off read-out.
+  The left HUD slot shows fuel (kg and endurance), load (payload and all-up mass) and, while
+  the engine is out or off, why. (The take-off read-out that stood there went at the owner's
+  request, PLAN 34.)
 - **Explicit loads count at both levels.** Cargo a mission or the career puts aboard with
   `load()` is aboard and weighs at Off too: carrying it is the job the pilot took on, like an
   engine failure a mission asks for. The fuel is the setting's business: at Off a mission
   cannot change it. A mission that wants to know can ask `level()`. While cargo is aboard
-  the HUD shows the load box and the take-off read-out at either level.
+  the HUD shows the load box at either level.
 - Switching to Off puts the default fuel back aboard (and restarts an engine that ran dry).
 
 **When the aircraft is reset.** Every reset on the water (`reset` with `airborne: false`)
@@ -1322,12 +1323,13 @@ least 2 s on the water) with cargo that is not `fixed`, the action button (owner
 that much (or the rest). A task's own action keeps the button (4.8).
 
 **Take-off estimate.** A small model (`takeoff-model.js`) fitted to 36 take-offs measured in
-the flight physics by `tools/calibrate-takeoff.mjs`: 1700 to 2700 kg, every flap notch, 3 m/s
-tailwind to 8 m/s headwind, flown at full throttle, rotating at 55 kt and holding 8 degrees
-nose-up (`measureTakeoff` in `tests/harness/flights.mjs`); the tailwind exponent is the square
-law rather than fitted. Mean error 5.1%, worst 13% (the runs on the home swell scatter). The
-headwind is the component of `sim.plane.wind` along the heading, smoothed over 3 s, so it works
-with or without the wind feature. Run the tool again after any change to the physics.
+the flight physics: 1700 to 2700 kg, every flap notch, 3 m/s tailwind to 8 m/s headwind, flown
+at full throttle, rotating at 55 kt and holding 8 degrees nose-up; the tailwind exponent is the
+square law rather than fitted. Mean error 5.1%, worst 13% (the runs on the home swell scatter).
+Only planning uses it now (the short lake, 4.15, and `tools/measure-fit.mjs`); the pilot no
+longer sees a take-off read-out. The measuring tool (`tools/calibrate-takeoff.mjs`,
+`measureTakeoff`) went with the read-out (PLAN 34) and is in the git history: bring it back to
+refit the constants after any change to the physics.
 
 Events: `aircraft:engine` `{ running, failed, reason }` when the engine stops or starts;
 `aircraft:fuel-low` `{ kg, cruiseEnduranceMin }` once per low spell; `aircraft:loaded`
@@ -1460,7 +1462,7 @@ against it (they step out and walk up the pier).
   8 kt."), or, two times in five, a 2 km band from a named summit near the party, which the nav map shows with
   home. The wind is mentioned when the Wind setting is on (`wind.report()`).
 - **The marker** (`marker-model.js`, pure). The pilot always has a navigation target (4.9: the yellow diamond with
-  its distance, the heading box, the nav map's course line), set through the shared objective. The menu setting
+  its distance, the nav map's course line), set through the shared objective. The menu setting
   **Rescue search: Marker / Area** (`set.rescueSearch`, registered by `index.js`; the mission's one difficulty,
   PLAN rule 11) says what it shows. *Marker* (the default): the pickup itself from the first frame, label
   "Rescue"; a drifting skiff's marker follows it in 3 m steps. *Area*: the middle of a search circle of 900 m
@@ -1591,8 +1593,8 @@ mass), so the pilot has a decision to make: full length, flaps 30 and the right 
 crates. A lake where the sure load is under 100 kg is not used; one where even the full hold is
 sure to get out (an open cove) is used only when nothing tighter is found. The buoy is 20 m into
 the lake from the start of the best run, and the objective names the lowest way out ("the lowest
-way out is south-east"). The take-off read-out (4.13) shows run against water ahead: with the
-offered load it is red with flaps up and green with flaps 30. Without the aircraft service there
+way out is south-east"). The pilot judges the load from the lake and the words "Too heavy?
+UNLOAD leaves crates." (there is no take-off read-out since PLAN 34). Without the aircraft service there
 is no load (the run is planned at the default 241 m). `tests/e2e/missions-shortlake.test.js` flies
 the planned departure with the full offered load at each lake near home (it gets out) and the same
 load with flaps up (it does not).
@@ -2015,8 +2017,7 @@ Everything else is the usual loop: accept, fly, UNLOAD, the slip. There are no n
   - The destination is a lake from `shortLakes(dock)`, 1 to 7 km away, with `dest.berthless = true` and a yellow
     buoy where its take-off run starts.
   - UNLOAD shows when the aircraft is at rest within 45 m of the buoy (`atLakeStop`).
-  - The score is the landing on the lake. Getting out again is the pilot's own puzzle; the take-off read-out
-    (4.13) helps.
+  - The score is the landing on the lake. Getting out again is the pilot's own puzzle.
 - **Steps** (`skill-model.js`).
   - `nextStop(job)` is the next sight, the pickup, or the destination. `stageOf(job)` is how many steps are done.
   - The work task's map target, line-of-sight marker, HUD chip and objective panel follow `nextStop`, for
@@ -2239,10 +2240,10 @@ and the instructor says what comes next and corrects gently. The choice of lesso
   important one is offered when the screen has been quiet for 2.5 s (Few: 7 s) and the same one was not said in
   the last 10 s (Few: 22 s). Words: "A bit fast: ease the throttle back", "Too low: add a little power",
   "Line up: you're right of the centreline", "Turn left to 270°".
-- **On screen.** One caption line under the heading box (`.school-cap`, where the objective panel would be;
+- **On screen.** One caption line under the wind chip's row (`.school-cap`, where the objective panel would be;
   the lesson shows none), fading in and out, each line 2.6 to 6 s by its length, cut short after 2.2 s when
   another waits; corrections with an amber edge. The phase chip in the top-center slot ("Downwind 800 ft ·
-  80 kt"; left out below 900 px wide, where the heading box and the wind chip fill the slot). The target marker on the next turn. The nav map draws the circuit dashed, the current leg in cyan,
+  80 kt"; left out below 900 px wide, where the wind chip fills the slot). The target marker on the next turn. The nav map draws the circuit dashed, the current leg in cyan,
   the lane in yellow and the touchdown point. In the world: six pairs of buoys along the touchdown zone and four
   gates down the glide path. In Watch the instructor's stick display (`ctx.coach`).
 - **The end.** Stopped on the water, the lesson waits up to 4 s for `landing:graded` and completes with the
@@ -2705,8 +2706,8 @@ and on desktop; `tests/e2e/ui.test.js` checks this with two widgets in every slo
 
 | Slot | Where | Room | Use |
 |---|---|---|---|
-| `left` | a column under the IAS / ALT instruments | 196 px wide (216 at Text size Medium, where the top bar narrows to keep clear); about 130 px high on a phone (two `.inst.sm`) | small instruments: the aircraft panel (fuel, load, take-off or engine out) takes one row |
-| `top-center` | a row to the right of the heading box | the top bar is at most 60% of the width; keep to two short chips | wind, clock |
+| `left` | a column under the IAS / ALT instruments | 196 px wide (216 at Text size Medium, where the top bar narrows to keep clear); about 130 px high on a phone (two `.inst.sm`) | small instruments: the aircraft panel (fuel, load, engine out) takes one row |
+| `top-center` | a row at the top, centred | the top bar is at most 60% of the width; keep to two short chips | wind, clock |
 | `bottom-left` | a row to the right of the power read-out, wrapping upward | `max(120px, 45vw - 170px)` wide | money, timers |
 | `throttle` | under the power lever, as wide as its box | one button | the engine switch |
 
@@ -2718,7 +2719,11 @@ Ready-made classes: `.inst` / `.inst.sm` (instrument box with `.lbl`, `.val`, `.
 must be tappable sets `pointer-events: auto` itself. An empty slot takes no room.
 Update a widget's text only when the value changes (PLAN rule 8).
 
-The centre of the screen belongs to `sim.ui.banner` (upper third) and the toast (bottom).
+The centre of the screen belongs to `sim.ui.banner` (upper third). The toast is a compact line (14 px, 13 px upright)
+off the aircraft and the controls: on a landscape screen in the left column under the instruments and the `left`
+slot (no wider than the room left of the top bar); on an upright phone at the top right under MAP | CAM | MENU, above
+the nav map. `tests/e2e/ui.test.js` checks a long toast at 1280x720, 844x390 and 390x844 against the aircraft, the
+controls and the HUD boxes.
 On touch devices the stick zone is the right 55% of the screen below the top 22% (the nav map panel above it
 takes its own touches, 4.9); the
 top-center slot lets touches through. The banner does not: a tap anywhere on it (or on its x)
@@ -2730,10 +2735,10 @@ it lets touches through.
 `school.css` and `career.css`). Every control scheme works this way up (the touch stick does not care, and tilt reads
 the phone in the screen's own frame via `screen.orientation.angle`, `js/core/input.js`), so nothing asks the pilot to
 turn the phone; the HUD is laid out for the narrow screen, top to bottom: IAS and ALT with a compact MAP | CAM | MENU
-row that clears them, the `left` slot; from `--pt-y` (142 px, 150 at Text size Medium) the heading box and the
-objective panel at the left (178 px wide while the map shows, the heading row wrapping) and the nav map at the right
+row that clears them and the toast under that row, the `left` slot; from `--pt-y` (142 px, 150 at Text size Medium) the
+wind chip and the objective panel at the left (178 px wide while the map shows) and the nav map at the right
 beside them; from `--pt-mid` (322 / 342 px) the school's caption and the pay slip, the banner 64 px lower; the flash
-at mid-height; then the toast just above the throttle, readouts and buttons, never on them. The action button stands
+at mid-height; then the throttle, readouts and buttons. The action button stands
 over the flaps, the coach pad over both, and a `bottom-left` chip stacks its label over its value, clear of the flaps.
 `tests/e2e/ui.test.js` checks at 390x844, Small and Medium, that none of these boxes overlap and that no prompt asks
 to turn the phone sideways.

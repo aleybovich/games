@@ -1,6 +1,6 @@
 // Measures the idle / engine-out energy behaviour of the flight physics (glide polar, level-flight
 // deceleration at idle, dive and level-off over the water, stick-neutral trim speed) and the key
-// performance figures (best glide, idle deceleration, level speeds, climb, take-off runs), headless
+// performance figures (best glide, idle deceleration, level speeds, climb), headless
 // through the test harness. Measurement only: nothing in the game files is changed. In the page, the
 // terrain is replaced by deep water (window.terrainHeight) and the swell is switched off, so that long
 // straight runs at 2-5 m are possible; still air, default aircraft (1900 kg) unless stated.
@@ -11,7 +11,6 @@
 //   node tools/measure-idle-energy.mjs --json           the raw samples as JSON as well
 // Run it after any change to the flight model; the targets it was tuned to are in PLAN.md 1.7.
 import { launchGame } from '../tests/harness/game.mjs';
-import { measureTakeoff } from '../tests/harness/flights.mjs';
 
 const JSON_OUT = process.argv.includes('--json');
 const SUMMARY_ONLY = process.argv.includes('--summary') || process.argv.some(arg => arg.startsWith('--cd0='));
@@ -318,18 +317,6 @@ async function shortFieldClimbs(game) {
   return rows;
 }
 
-/** Take-off runs on the real water at home (the terrain and swell are put back for them). */
-async function takeoffRuns(game) {
-  await game.evaluate(() => { window.terrainHeight = window.__origTerrain || terrainHeight; window.SeaplaneSim.env.sea.swellScale = 1; });
-  const runs = [];
-  for (const [massKg, flaps] of [[1900, 1], [1900, 2], [2310, 1], [2310, 2]]) {
-    const r = await game.evaluate(measureTakeoff, { massKg, flaps });
-    runs.push({ massKg, flaps, runM: r ? r.runM : null, liftoffKt: r ? r.ias * KT : null, estimateM: r ? r.estimateM : null });
-  }
-  await game.evaluate(() => { window.SeaplaneSim.env.wind = window.SeaplaneApi.calmWind; });
-  return runs;
-}
-
 async function performanceSummary(game, run, cd0) {
   const usedCd0 = await game.evaluate(v => { if (v != null) PHY.CD0 = v; return PHY.CD0; }, cd0);
   const best = await bestGlide(run, 'idle', [60, 64, 66, 68, 70, 72, 76, 80]);
@@ -344,7 +331,6 @@ async function performanceSummary(game, run, cd0) {
   const climb70 = await climbRateMs(run, 70);
   const climb70Heavy = await climbRateMs(run, 70, 2310);
   const climbs = await shortFieldClimbs(game);
-  const takeoffs = await takeoffRuns(game);
   const fmt = (v, digits = 1) => v == null ? '-' : v.toFixed(digits);
   console.log(`\n== Performance summary, CD0 ${usedCd0} ==`);
   console.log(`best glide at idle, flaps 0:  ${best.ratio.toFixed(1)}:1 at ${best.kt} kt (sink ${best.sink.toFixed(2)} m/s)`);
@@ -354,10 +340,7 @@ async function performanceSummary(game, run, cd0) {
   console.log(`level speeds by throttle:     ${cruise.table.map(r => `${r.thr}: ${r.kt.toFixed(1)} kt`).join(', ')}`);
   console.log(`throttle for 84 kt level:     ${fmt(cruise.throttle, 3)}`);
   console.log(`climb at 70 kt, full power:   1900 kg ${(climb70 * 196.85).toFixed(0)} fpm, 2310 kg ${(climb70Heavy * 196.85).toFixed(0)} fpm`);
-  for (const t of takeoffs) {
-    console.log(`take-off ${t.massKg} kg flaps ${[0, 15, 30][t.flaps]}: run ${fmt(t.runM, 0)} m, lift-off ${fmt(t.liftoffKt)} kt, estimate ${fmt(t.estimateM, 0)} m`);
-  }
-  return { cd0: usedCd0, best, bestFailed, dec, fullKt, cruise, climb70, climb70Heavy, climbs, takeoffs };
+  return { cd0: usedCd0, best, bestFailed, dec, fullKt, cruise, climb70, climb70Heavy, climbs };
 }
 
 const all = [];

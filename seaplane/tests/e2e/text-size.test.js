@@ -26,7 +26,7 @@ after(() => game && game.close());
 function fontSizes() {
   const selectors = [
     '.brand', '.tab', '.seg button', '#settings .lab', '.help', '.mis .h', '.mis .p', '.go',
-    '.inst .lbl', '.inst .val', '.inst .sub', '.hdg', '.hdg .brg', '.obj .t', '.obj .s', '.thr .rd .lbl', '.thr .rd .v',
+    '.inst .lbl', '.inst .val', '.inst .sub', '.obj .t', '.obj .s', '.thr .rd .lbl', '.thr .rd .v',
     '#h-rpm', '.trim-v', '.big b', '.banner .t', '.banner .s', '.toast', '.marker .k', '.btn', '.stats', '.tag',
   ];
   const out = {};
@@ -69,7 +69,7 @@ function measureHud() {
   };
   const shown = el => el && !el.hidden && !el.closest('[hidden]') && el.getClientRects().length > 0;
   const selectors = {
-    instruments: '.tl-row', leftSlot: '#slot-left', heading: '.hdg', topCenter: '#slot-top-center', objective: '#obj',
+    instruments: '.tl-row', leftSlot: '#slot-left', toast: '#toast.on', topCenter: '#slot-top-center', objective: '#obj',
     buttons: '.tr', navMap: '#nav', throttle: '#thr', power: '.thr .rd', bottomLeft: '#slot-bottom-left',
     action: '#b-act', flaps: '#b-flaps', banner: '#banner', slip: '.wk-slip',
   };
@@ -82,7 +82,7 @@ function measureHud() {
     }
   }
   // text that spills out of its box (an instrument, chip, button or panel) or off the screen
-  const BOX = '.inst, .chip, .btn, .obj, .hdg, .banner, .wk-slip, .toast';
+  const BOX = '.inst, .chip, .btn, .obj, .banner, .wk-slip, .toast';
   const clipped = [];
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -137,7 +137,7 @@ test('Text size is a setting after Sound: Small by default, which is the origina
   // a few of the original sizes at 844x390 (base.css), unchanged at Small
   assert.equal(sizes['.inst .lbl'], 11);
   assert.equal(sizes['.inst .val'], 24);
-  assert.equal(sizes['.hdg'], 22);
+  assert.equal(sizes['.toast'], 14, 'the toast is compact');
   assert.equal(sizes['.tab'], 14);
   assert.equal(sizes['#h-rpm'], 18);
 });
@@ -240,11 +240,15 @@ test('the setting survives a reload and is on the page before the menu shows', a
 });
 
 test('at Medium on a phone the HUD stays clear of itself and the controls: a mission with an objective and a target', async () => {
-  // the water bomber: objective panel, a bearing in the heading box, the in-world marker and the action button
+  // the water bomber: objective panel, the in-world marker and the action button
   await game.startTask('fire', { seed: 7 });
   await game.evaluate(() => window.SeaplaneSim.ui.action('UNLOAD', () => {}, 'test'));
   await game.advance(1);
-  assertHudClear(await game.evaluate(measureHud), 'fire', ['instruments', 'heading', 'objective', 'buttons', 'navMap', 'throttle', 'power', 'action', 'flaps']);
+  assertHudClear(await game.evaluate(measureHud), 'fire', ['instruments', 'objective', 'buttons', 'navMap', 'throttle', 'power', 'action', 'flaps']);
+  await game.evaluate(() => window.SeaplaneSim.ui.toast('Engine off: press START (or I) to start it', 30));
+  assertHudClear(await game.evaluate(measureHud), 'fire with a toast', ['toast', 'leftSlot', 'objective', 'throttle', 'power']);
+  await game.screenshot(path.join(ARTIFACTS, 'text-size-medium-phone-toast.png'));
+  await game.evaluate(() => document.getElementById('toast').classList.remove('on'));
   await game.evaluate(() => window.SeaplaneSim.ui.banner('Fuel low', { text: 'Twenty minutes left: head for a dock.', kind: 'warn', seconds: 30 }));
   assertHudClear(await game.evaluate(measureHud), 'fire with a banner', ['banner']);
   await game.screenshot(path.join(ARTIFACTS, 'text-size-medium-phone-fire.png'));
@@ -277,17 +281,16 @@ test('at Small too: the action label stays inside its button (a pill) and the th
   });
 });
 
-test('the target text: yellow with a dark halo, on a plate beside the heading and under the marker', async () => {
+test('the target text: yellow with a dark halo, on a plate under the marker', async () => {
   const look = await game.evaluate(() => {
     const style = selector => getComputedStyle(document.querySelector(selector));
     const pick = selector => ({ color: style(selector).color, shadow: style(selector).textShadow, plate: style(selector).backgroundColor });
-    return { brg: pick('#h-brg'), marker: pick('#mk-k'), objective: pick('#obj-t'), action: pick('#b-act-l') };
+    return { marker: pick('#mk-k'), objective: pick('#obj-t'), action: pick('#b-act-l') };
   });
   for (const [name, item] of Object.entries(look)) {
     assert.equal(item.color, 'rgb(253, 231, 76)', `${name}: the navigation yellow`);
     assert.match(item.shadow, /rgba\(0, 0, 0, 0\.9\)/, `${name}: a dark halo`);
   }
-  assert.equal(look.brg.plate, 'rgba(8, 14, 18, 0.72)');
   assert.equal(look.marker.plate, 'rgba(8, 14, 18, 0.72)');
 });
 
@@ -317,10 +320,10 @@ test('at Medium on a phone the work HUD, the aircraft panel and the pay slip sta
     sim.debug.setThrottle(0.6);
   });
   await game.advance(1);
-  assertHudClear(await game.evaluate(measureHud), 'work, in flight', ['heading', 'objective', 'bottomLeft', 'leftSlot']);
+  assertHudClear(await game.evaluate(measureHud), 'work, in flight', ['objective', 'bottomLeft', 'leftSlot']);
   await game.screenshot(path.join(ARTIFACTS, 'text-size-medium-phone-work.png'));
 
-  // at the destination's berth: the aircraft panel shows fuel, load and the take-off read-out, then the pay slip
+  // at the destination's berth: the aircraft panel shows fuel and load, then the pay slip
   await game.evaluate(async () => {
     const sim = window.SeaplaneSim;
     const [cx, cz] = sim.service('career').job().dest.id.split(',').map(Number);

@@ -46,7 +46,7 @@
       widgets.delete(id);
     }
 
-    /* ---- toast: one short line near the bottom ---- */
+    /* ---- toast: a compact message under the instruments, out of the way of the aircraft (css/base.css) ---- */
     let toastTimer = null;
 
     function toast(message, seconds) {

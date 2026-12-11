@@ -28,7 +28,7 @@ function measure([fit, cargoKg]) {
   const rotateKt = 55 * Math.sqrt(massKg / 1900 / (sim.aircraft.liftScale || 1));
   sim.debug.setControls({ pitch: 0, roll: 0, yaw: 0, throttle: 0, flaps: 1 });
   sim.debug.advance(1);
-  const estimateM = service.takeoffRun();
+  const estimateM = service.estimateRun({}); // the aircraft service's estimate for this mass and fit, in still air
   sim.debug.setControls(null);
   const start = { x: sim.plane.pos.x, z: sim.plane.pos.z };
   let takeoff = null;

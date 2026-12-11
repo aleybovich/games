@@ -1,13 +1,13 @@
 // Wind and waves (PLAN 1.1): the Wind setting, the wind field behind sim.env.wind, the HUD
-// read-out, the start-of-flight message and the 'wind' service; the Waves setting is wired in
+// read-out and the 'wind' service; the Waves setting is wired in
 // sea-wiring.js, the windsocks in windsock-wiring.js. Wiring only: the logic is in the *-model.js files, the DOM in *-view.js.
 import {
-  BRIEFING, CALM_BELOW_KT, DEFAULT_LEVEL, LEVEL_REAL, LEVEL_OFF, LEVEL_OPTIONS, LEVEL_TERRAIN_SCALE, READOUT, WINDSOCK,
+  CALM_BELOW_KT, DEFAULT_LEVEL, LEVEL_REAL, LEVEL_OFF, LEVEL_OPTIONS, LEVEL_TERRAIN_SCALE, READOUT, WINDSOCK,
 } from './config.js';
 import { calmConditions, forecastOf, overrideConditions, rollConditions, seededRandom } from './conditions-model.js';
 import { createTerrainEffects, createTerrainTracker } from './terrain-model.js';
 import { createWindField } from './wind-field-model.js';
-import { arrowRotationDeg, briefing, forecastText, liveText, windFromVector } from './readout-model.js';
+import { arrowNeedsTurn, arrowRotationDeg, forecastText, liveText, windFromVector } from './readout-model.js';
 import { createWindChip } from './hud-view.js';
 import { installSea } from './sea-wiring.js';
 import { installWindsocks } from './windsock-wiring.js';
@@ -30,9 +30,9 @@ export function install(sim) {
     override: null, // conditions fixed by a mission, or null
     forecast: forecastOf(calmConditions()),
     flightStarted: false, // the air stays still until the first flight, so the aircraft idles in peace behind the menu
-    briefingDue: false,
     chipWidget: null, // the HUD widget handle while the chip is shown
     readoutInS: 0,
+    arrowDeg: NaN, // the arrow's rotation on the page; null while it is hidden, NaN before it is drawn
     smoothX: 0, // wind at the aircraft, averaged for the read-out (m/s)
     smoothZ: 0,
   };
@@ -105,16 +105,6 @@ export function install(sim) {
     return field.sampleExact(pos.x, pos.y || 0, pos.z, sim.plane.time, target);
   }
 
-  /* ---- start-of-flight message ---- */
-
-  // Tells the pilot the wind when it is on and the sea when it follows the weather; nothing when
-  // every flight is the same anyway (no wind and the standard sea).
-  function showBriefing() {
-    state.briefingDue = false;
-    const message = briefing({ windLevel: level(), forecast: state.forecast, report: report(), seaWords: sea.words() });
-    if (message) sim.ui.banner(message.title, { text: message.text, kind: message.kind, seconds: BRIEFING.seconds });
-  }
-
   /* ---- HUD read-out ---- */
 
   function resetReadout() {
@@ -123,6 +113,7 @@ export function install(sim) {
     state.smoothX = scratch.x;
     state.smoothZ = scratch.z;
     state.readoutInS = 0;
+    state.arrowDeg = NaN;
   }
 
   function smoothLiveWind(dt) {
@@ -131,20 +122,25 @@ export function install(sim) {
     state.smoothZ += (sim.plane.wind.z - state.smoothZ) * blend;
   }
 
-  function showArrow(fromDeg, calm) {
-    chip.setArrow(calm ? null : arrowRotationDeg(fromDeg, sim.plane.heading, READOUT.arrowStepDeg));
-  }
-
-  function showLiveWind() {
+  /** The wind the chip shows ({ fromDeg, calm }): the forecast in Real, the smoothed wind at the aircraft in Easy. */
+  function shownWind() {
+    if (level() === LEVEL_REAL) return state.forecast;
     windFromVector(state.smoothX, state.smoothZ, live);
     live.calm = live.speedKt < CALM_BELOW_KT;
-    chip.setText(liveText(live));
-    showArrow(live.fromDeg, live.calm);
+    return live;
   }
 
-  function showForecast() {
-    chip.setText(forecastText(state.forecast));
-    showArrow(state.forecast.fromDeg, state.forecast.calm);
+  // every frame: the arrow is the wind relative to the nose, turned on the page only when it moved a couple of degrees
+  function turnArrow() {
+    const wind = shownWind();
+    const deg = wind.calm ? null : arrowRotationDeg(wind.fromDeg, sim.plane.heading);
+    if (!arrowNeedsTurn(state.arrowDeg, deg, READOUT.arrowMinTurnDeg)) return;
+    state.arrowDeg = deg;
+    chip.setArrow(deg);
+  }
+
+  function showText() {
+    chip.setText(level() === LEVEL_REAL ? forecastText(state.forecast) : liveText(shownWind()));
   }
 
   // the chip is on the HUD only while there is wind to show: with the wind off the slot stays empty
@@ -157,11 +153,11 @@ export function install(sim) {
   function updateReadout(dt) {
     if (isOff() || sim.mode() !== 'fly') return;
     smoothLiveWind(dt);
+    turnArrow();
     state.readoutInS -= dt;
     if (state.readoutInS > 0) return;
     state.readoutInS = READOUT.refreshS;
-    if (level() === LEVEL_REAL) showForecast();
-    else showLiveWind();
+    showText();
   }
 
   /* ---- events ---- */
@@ -173,7 +169,6 @@ export function install(sim) {
     state.override = null;
     if (isOff() || state.flightStarted) roll(Math.random); // otherwise conditions are rolled when the first flight starts
     sea.settle();
-    state.briefingDue = !isOff() && state.flightStarted;
   }
 
   function onTaskStart(event) {
@@ -183,11 +178,6 @@ export function install(sim) {
     const seeded = Number.isFinite(event.seed);
     roll(seeded ? seededRandom(event.seed ^ ROLL_SEED_SALT) : Math.random);
     sea.startFlight(seeded ? seededRandom(event.seed ^ SEA_SEED_SALT) : Math.random);
-    showBriefing();
-  }
-
-  function onMenuClose() {
-    if (state.briefingDue) showBriefing();
   }
 
   const sea = installSea(sim, { level, report });
@@ -198,7 +188,6 @@ export function install(sim) {
   placeChip();
   sim.on('task:start', onTaskStart);
   sim.on('task:end', clearOverride); // an override belongs to the mission that set it
-  sim.on('menu:close', onMenuClose);
   sim.on('frame', updateReadout);
 
   sim.provide('wind', {

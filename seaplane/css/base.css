@@ -39,9 +39,6 @@ canvas#gl{position:fixed;left:0;top:0;width:100vw;height:100%;height:100dvh;disp
 .inst .val{font:600 calc(30px + var(--tx))/1.05 var(--f-num);font-variant-numeric:tabular-nums;letter-spacing:.01em}
 .inst .val small{font-size:calc(14px + var(--tx));color:var(--ink-dim);margin-left:3px;font-weight:500}
 .inst .sub{font:500 calc(13px + var(--tx))/1.1 var(--f-num);color:var(--ink-dim);font-variant-numeric:tabular-nums}
-.hdg{display:flex;align-items:baseline;gap:10px;background:var(--glass);border:1px solid var(--line);border-radius:6px;padding:3px 12px;font:600 calc(22px + var(--tx))/1.2 var(--f-num);font-variant-numeric:tabular-nums;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
-.hdg .brg{color:var(--nav-text);text-shadow:var(--nav-halo);font-size:calc(16px + var(--tx));display:flex;align-items:center;gap:4px;background:var(--nav-plate);border-radius:4px;padding:0 6px}
-.hdg .brg i{display:inline-block;width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-bottom:10px solid var(--nav-text);transform-origin:50% 60%;filter:drop-shadow(0 0 1px rgba(0,0,0,.9))}
 .obj{background:var(--glass-strong);border:1px solid var(--line);border-radius:6px;padding:7px 12px 8px;text-align:center;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
 .obj .t{font:600 calc(11px + var(--tx))/1 var(--f-num);letter-spacing:.16em;text-transform:uppercase;color:var(--nav-text);text-shadow:var(--nav-halo)}
 .obj .s{font:500 calc(15px + var(--tx))/1.3 var(--f-text);margin-top:4px;text-wrap:balance}
@@ -76,8 +73,11 @@ canvas#gl{position:fixed;left:0;top:0;width:100vw;height:100%;height:100dvh;disp
 .banner.bad{border-left-color:var(--warn)}.banner.bad .t{color:var(--warn)}
 .warn:not(.banner){z-index:4;position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);font:700 calc(28px + var(--tx))/1 var(--f-num);letter-spacing:.2em;color:var(--caution);text-shadow:0 0 12px rgba(0,0,0,.6);padding:4px 14px;border:2px solid currentColor;border-radius:4px;background:rgba(0,0,0,.28)}
 .warn.red{color:var(--warn)}
-.toast{z-index:4;position:absolute;left:50%;bottom:calc(24% + env(safe-area-inset-bottom,0px));transform:translateX(-50%);font:600 calc(18px + var(--tx))/1.2 var(--f-num);letter-spacing:.06em;background:var(--glass-strong);border:1px solid var(--line);border-radius:6px;padding:6px 14px;opacity:0;transition:opacity .35s;white-space:nowrap}
-.toast.on{opacity:1}
+/* short-lived message (sim.ui.toast): a compact line in the left column under the instruments (and the left slot),
+   clear of the aircraft in the middle of the view, the objective panel, the banner and the controls; it wraps
+   rather than reach the top-centre column (half its widest, min(560px,60vw), or with the map min(560px,100vw - 400px)) */
+.toast{position:relative;z-index:4;box-sizing:border-box;max-width:min(320px,calc(50vw - min(280px,30vw) - 20px));font:600 calc(14px + var(--tx))/1.2 var(--f-num);letter-spacing:.03em;text-wrap:balance;background:var(--glass-strong);border:1px solid var(--line);border-left:3px solid var(--sel);border-radius:5px;padding:3px 8px 4px;opacity:0;visibility:hidden;transition:opacity .35s,visibility .35s}
+.toast.on{opacity:1;visibility:visible}
 .btn{pointer-events:auto;cursor:pointer;background:var(--glass);border:1px solid var(--line);color:var(--ink);border-radius:8px;font:600 calc(13px + var(--tx))/1 var(--f-num);letter-spacing:.12em;text-transform:uppercase;padding:9px 11px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);touch-action:none}
 .btn:focus-visible{outline:2px solid var(--sel);outline-offset:2px}
 .btn:active{background:rgba(111,224,255,.22)}
@@ -136,7 +136,7 @@ canvas#gl{position:fixed;left:0;top:0;width:100vw;height:100%;height:100dvh;disp
 .stick i{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;background:rgba(111,224,255,.35);border:1px solid rgba(111,224,255,.8)}
 /* the target marker (hud.js): above the view (z-index 4, after the top-centre column in the page) ... */
 .marker{z-index:4;position:absolute;left:0;top:0;pointer-events:none;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:2px;transition:opacity .2s}
-/* ... but it fades out where it would cover a HUD box: the heading box, the objective panel, the nav map, a button
+/* ... but it fades out where it would cover a HUD box: the instruments, the objective panel, the nav map, a button
    (yieldMarker in js/core/hud.js); they show the target in their own way */
 .marker.under-hud{opacity:0}
 .marker .d{width:14px;height:14px;border:2px solid var(--nav);transform:rotate(45deg);background:rgba(253,231,76,.15)}
@@ -144,7 +144,7 @@ canvas#gl{position:fixed;left:0;top:0;width:100vw;height:100%;height:100dvh;disp
 .marker.edge .d{border-width:0;width:0;height:0;border-left:9px solid transparent;border-right:9px solid transparent;border-bottom:16px solid var(--nav);background:none;transform:rotate(var(--a,0deg))}
 /* line of sight to the target (js/core/target-sight.js): on screen a pin whose stem ends on the target, with a solid
    diamond while the target is in view; behind terrain the diamond is hollow and dashed, the stem dotted, a mountain
-   stands by the distance (here and in the heading box) and, under it, the altitude it shows from. The text stays at
+   stands by the distance and, under it, the altitude it shows from. The text stays at
    full strength on a dark backing so it reads over sky, snow and water alike. */
 .marker:not(.edge) .d{background:var(--nav);box-shadow:0 0 0 1px rgba(8,14,18,.8)}
 .marker:not(.edge)::after{content:'';width:2px;height:16px;background:var(--nav);box-shadow:0 0 0 1px rgba(8,14,18,.55)}
@@ -153,7 +153,7 @@ canvas#gl{position:fixed;left:0;top:0;width:100vw;height:100%;height:100dvh;disp
 .marker.los-hidden.edge .d{opacity:.6}
 .marker.los-hidden .k,.marker .s{background:var(--nav-plate);border-radius:3px;padding:2px 4px}
 .marker .s{font:600 calc(11px + var(--tx))/1.1 var(--f-num);letter-spacing:.03em;color:var(--nav);text-shadow:0 1px 2px #000;white-space:nowrap}
-.marker.los-hidden .k::before,.brg.los-hidden #h-dist::before{content:'';display:inline-block;width:13px;height:9px;margin-right:4px;vertical-align:0;background:currentColor;clip-path:polygon(0 100%,34% 22%,50% 52%,68% 0,100% 100%)}
+.marker.los-hidden .k::before{content:'';display:inline-block;width:13px;height:9px;margin-right:4px;vertical-align:0;background:currentColor;clip-path:polygon(0 100%,34% 22%,50% 52%,68% 0,100% 100%)}
 .horizon{position:absolute;left:50%;top:50%;width:46px;height:2px;margin-left:-23px;opacity:.5;pointer-events:none}
 .horizon:before,.horizon:after{content:"";position:absolute;top:0;width:16px;height:2px;background:var(--ink)}
 .horizon:before{left:-6px}.horizon:after{right:-6px}
@@ -187,11 +187,12 @@ canvas#gl{position:fixed;left:0;top:0;width:100vw;height:100%;height:100dvh;disp
 /* on tall screens the enlarged map drops below the objective box instead of covering it */
 @media (min-height:560px){.nav.lg{top:calc(126px + env(safe-area-inset-top,0px));--ms:clamp(170px,min(calc(100vh - 276px),42vw),520px)}}
 @media (pointer:coarse){.nav-h button{width:30px;height:28px}.nav-rc{width:36px;height:36px}.nav-h .lbl b{display:none}.nav{--ms:clamp(150px,27vh,210px)}}
-@media (orientation:landscape){.hud.map-on .tc{max-width:min(560px,calc(100vw - 400px))}}
+@media (orientation:landscape){.hud.map-on .tc{max-width:min(560px,calc(100vw - 400px))}.hud.map-on .toast{max-width:min(320px,calc(50vw - min(280px,50vw - 200px) - 20px))}}
 /* Text size Medium: the left slot is 20 px wider (the aircraft panel keeps to one row) and the top bar keeps clear
    of it */
 html[data-text-size="medium"] .slot-left{max-width:216px}
-@media (orientation:landscape){html[data-text-size="medium"] .hud.map-on .tc{max-width:min(560px,calc(100vw - 456px))}}
+@media (orientation:landscape){html[data-text-size="medium"] .hud.map-on .tc{max-width:min(560px,calc(100vw - 456px))}
+  html[data-text-size="medium"] .hud.map-on .toast{max-width:min(320px,calc(50vw - min(280px,50vw - 228px) - 20px))}}
 /* ... and the banner starts lower, under an objective panel with two lines of text at the larger size */
 html[data-text-size="medium"] .banner{top:max(31%,138px)}
 
@@ -253,10 +254,12 @@ kbd{font:600 calc(12px + var(--tx))/1 var(--f-num);border:1px solid var(--line);
 .loading .pb b{display:block;height:100%;width:0;background:var(--sel)}
 .loading[hidden]{display:none!important}
 /* a phone held upright (every control scheme works this way up), top to bottom:
-   - IAS and ALT, and a compact MAP | CAM | MENU row that clears them; the aircraft panel under IAS and ALT
-   - from --pt-y down: the heading box and the objective panel at the left, the nav map at the right beside them
+   - IAS and ALT, and a compact MAP | CAM | MENU row that clears them; the aircraft panel under IAS and ALT; the toast
+     under MAP | CAM | MENU, right of the aircraft panel and above the nav map
+   - from --pt-y down: the top-centre chips (wind, clock) and the objective panel at the left, the nav map at the right
+     beside them
    - from --pt-mid down (under both): the school's caption, the pay slip, the banner a little lower
-   - the flash and the warning mid-view; the toast just above the controls, never on them
+   - the flash and the warning mid-view
    - the throttle and its readouts at the bottom left; the action button standing over the flaps at the right, and
      the coach pad over both */
 @media (orientation:portrait) and (pointer:coarse){
@@ -271,12 +274,11 @@ kbd{font:600 calc(12px + var(--tx))/1 var(--f-num);border:1px solid var(--line);
   .tc{left:calc(12px + env(safe-area-inset-left,0px));transform:none;align-items:flex-start;top:var(--pt-y);max-width:calc(100vw - 24px)}
   .hud.map-on .tc{max-width:calc(100vw - 212px)}
   .tc-row{flex-wrap:wrap;justify-content:flex-start}
-  .hdg{gap:6px;padding:3px 8px}
-  .hdg .brg{white-space:nowrap}
   .obj{text-align:left}
   #banner{top:calc(var(--pt-mid) + 64px)} /* an id: it outranks the Text size Medium rule above */
   .flash{top:50%}
-  .toast{bottom:calc(268px + env(safe-area-inset-bottom,0px))}
+  .toast{position:fixed;top:calc(54px + env(safe-area-inset-top,0px));right:calc(12px + env(safe-area-inset-right,0px));max-width:calc(100vw - 236px);font-size:calc(13px + var(--tx))}
+  html[data-text-size="medium"] .toast{max-width:calc(100vw - 256px)}
   .br{flex-direction:column}
   html[data-text-size="medium"] .tr .btn{padding:9px 6px;letter-spacing:.03em}
   .slot-bottom-left{max-width:calc(100vw - 290px)} /* clear of the flaps */

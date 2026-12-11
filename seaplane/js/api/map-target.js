@@ -1,7 +1,7 @@
 'use strict';
 /* The navigation target (sim.map.setTarget): where the pilot is flying to right now. The nav map draws
    it as a marker with a line from the aircraft, its bearing and distance and an arrow on the edge when
-   it is off the map; the HUD shows its bearing in the heading box and a marker in the 3D view.
+   it is off the map; the HUD shows a marker in the 3D view, with its distance, and an arrow at the screen's edge.
    Pure: no DOM, no THREE. Several owners may each hold one target (the running task holds 'task',
    through ctx.target); the one shown is the one whose owner set it most recently from nothing, so a
    target that only moves (a drifting boat, a glide-path point) does not take over from another. */

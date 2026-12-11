@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { launchGame, SIZES } from '../harness/game.mjs';
 
 const ARTIFACTS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'artifacts');
+/** The longest kind of toast the game says (the short lake mission's, after loading). */
+const LONG_TOAST = '250 kg of drill cores aboard. Too heavy to get out? UNLOAD leaves crates.';
 
 let game;
 before(async () => {
@@ -241,7 +243,7 @@ function measureHud() {
   const fixed = {};
   const selectors = {
     throttle: '#thr', power: '.thr .rd', flaps: '#b-flaps', action: '#b-act', objective: '#obj', navMap: '#nav',
-    buttons: '.tr', instruments: '.tl-row', heading: '.hdg', stickZone: '#stickzone', coach: '#coach', stall: '#warn',
+    buttons: '.tr', instruments: '.tl-row', stickZone: '#stickzone', coach: '#coach', stall: '#warn',
   };
   for (const [name, selector] of Object.entries(selectors)) {
     const el = document.querySelector(selector);
@@ -309,12 +311,12 @@ test('addHudWidget rejects unknown slots and replaces a widget registered twice'
 for (const size of ['phone', 'desktop']) {
   test(`HUD widgets in every slot stay clear of the controls at ${size} size (${SIZES[size].width}x${SIZES[size].height})`, async () => {
     await game.setSize(size);
-    // the water bomber shows the objective panel, a bearing in the heading box and the action button
+    // the water bomber shows the objective panel, the target marker and the action button
     await game.startTask('fire', { seed: 7 });
     await game.evaluate(addSampleWidgets);
     await game.advance(1);
     const layout = await game.evaluate(measureHud);
-    for (const needed of ['throttle', 'flaps', 'action', 'objective', 'navMap', 'stickZone', 'heading', 'instruments']) {
+    for (const needed of ['throttle', 'flaps', 'action', 'objective', 'navMap', 'stickZone', 'instruments']) {
       assert.ok(layout.fixed[needed], `${size}: ${needed} is on screen for the check`);
     }
     assertWidgetsClear(layout, size);
@@ -473,7 +475,7 @@ test("a task's ctx.action still drives the button and is cleared when the task e
 async function markerAt(over) {
   const sim = window.SeaplaneSim;
   await sim.debug.renderFrames(2);
-  const boxes = [...document.querySelectorAll('.tl .inst,#slot-left>*,.hdg,#slot-top-center>*,#obj,.tr .btn,#nav,.thr,.br .btn')]
+  const boxes = [...document.querySelectorAll('.tl .inst,#slot-left>*,#slot-top-center>*,#obj,.tr .btn,#nav,.thr,.br .btn')]
     .map(el => el.getBoundingClientRect()).filter(r => r.width && r.height);
   const objective = document.getElementById('obj').getBoundingClientRect();
   const heading = sim.plane.heading * Math.PI / 180;
@@ -534,9 +536,9 @@ test('the target marker fades out where it would cover the objective panel, and 
 async function measureUpright() {
   await window.SeaplaneSim.debug.renderFrames(3);
   const selectors = {
-    instruments: '.tl-row', aircraft: '#slot-left', buttons: '.tr', heading: '.tc-row', objective: '#obj', navMap: '#nav',
+    instruments: '.tl-row', aircraft: '#slot-left', buttons: '.tr', chips: '#slot-top-center', objective: '#obj', navMap: '#nav',
     caption: '.school-cap.on', banner: '#banner', coach: '#coach', throttle: '#thr', power: '.thr .rd',
-    bottomLeft: '#slot-bottom-left', engine: '#b-eng', action: '#b-act', flaps: '#b-flaps',
+    bottomLeft: '#slot-bottom-left', engine: '#b-eng', action: '#b-act', flaps: '#b-flaps', toast: '#toast.on',
   };
   const boxes = {};
   for (const [name, selector] of Object.entries(selectors)) {
@@ -575,7 +577,11 @@ test('a phone held upright: the HUD boxes keep clear of each other, and nothing 
     await game.evaluate(() => window.SeaplaneSim.ui.action('UNLOAD', () => {}, 'test'));
     await game.advance(1);
     assertUprightClear(await game.evaluate(measureUpright),
-      ['instruments', 'buttons', 'heading', 'objective', 'navMap', 'throttle', 'power', 'action', 'flaps'], `fire, ${text}`);
+      ['instruments', 'buttons', 'objective', 'navMap', 'throttle', 'power', 'action', 'flaps'], `fire, ${text}`);
+    // a long toast: under MAP | CAM | MENU, beside the aircraft panel and above the nav map
+    await game.evaluate(message => window.SeaplaneSim.ui.toast(message, 30), LONG_TOAST);
+    assertUprightClear(await game.evaluate(measureUpright), ['toast', 'buttons', 'navMap'], `fire with a toast, ${text}`);
+    await game.evaluate(() => document.getElementById('toast').classList.remove('on'));
     await game.screenshot(path.join(ARTIFACTS, `hud-upright-${text.toLowerCase()}.png`));
     await game.evaluate(() => window.SeaplaneSim.ui.action(null, null, 'test'));
     // the landing school: the instructor's stick display and the caption
@@ -589,6 +595,76 @@ test('a phone held upright: the HUD boxes keep clear of each other, and nothing 
     const row = document.querySelector('#settings [data-setting="textSize"]');
     [...row.querySelectorAll('.seg button')].find(button => button.textContent === 'Small').click();
   });
+  await game.startTask('free');
+  await game.setSize('phone');
+});
+
+/* ---------- the toast keeps out of the way ---------- */
+
+/**
+ * Page side: shows `message` as a toast, draws, and returns its rectangle, the aircraft's on the screen (its
+ * span, length and height projected through the camera) and those of the controls and the HUD's boxes.
+ */
+async function toastLayout(message) {
+  const sim = window.SeaplaneSim;
+  sim.ui.toast(message, 30);
+  await sim.debug.renderFrames(2);
+  const rect = el => {
+    const r = el.getBoundingClientRect();
+    return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+  };
+  const boxes = {};
+  const selectors = {
+    instruments: '.tl-row', leftSlot: '#slot-left', buttons: '.tr', chips: '#slot-top-center', objective: '#obj',
+    navMap: '#nav', throttle: '#thr', power: '.thr .rd', engine: '#b-eng', flaps: '#b-flaps', action: '#b-act',
+    bottomLeft: '#slot-bottom-left',
+  };
+  for (const [name, selector] of Object.entries(selectors)) {
+    const el = document.querySelector(selector);
+    if (!el || el.closest('[hidden]') || !el.getClientRects().length) continue;
+    const r = rect(el);
+    if (r.right > r.left && r.bottom > r.top) boxes[name] = r;
+  }
+  // the aircraft: its wings, floats and fin, as the chase camera shows them
+  const p = sim.plane.pos;
+  const h = sim.plane.heading * Math.PI / 180;
+  const fx = Math.sin(h), fz = -Math.cos(h), rx = Math.cos(h), rz = Math.sin(h);
+  const v = new THREE.Vector3();
+  const aircraft = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+  for (const along of [-6, 5]) for (const across of [-7.5, 7.5]) for (const up of [-2.5, 2.5]) {
+    v.set(p.x + fx * along + rx * across, p.y + up, p.z + fz * along + rz * across).project(camera);
+    const sx = (v.x * 0.5 + 0.5) * innerWidth, sy = (-v.y * 0.5 + 0.5) * innerHeight;
+    aircraft.left = Math.min(aircraft.left, sx); aircraft.right = Math.max(aircraft.right, sx);
+    aircraft.top = Math.min(aircraft.top, sy); aircraft.bottom = Math.max(aircraft.bottom, sy);
+  }
+  const toast = document.getElementById('toast');
+  return { toast: rect(toast), on: toast.classList.contains('on'), fontPx: parseFloat(getComputedStyle(toast).fontSize), aircraft, boxes, view: { width: innerWidth, height: innerHeight } };
+}
+
+test('a toast is compact and keeps clear of the aircraft, the controls and the HUD, at desktop, sideways and upright', async () => {
+  const sizes = [['desktop', { width: 1280, height: 720 }], ['sideways', { width: 844, height: 390 }], ['upright', { width: 390, height: 844 }]];
+  for (const [name, size] of sizes) {
+    await game.setSize(size);
+    for (const task of ['free', 'precision']) {
+      await game.startTask(task, { seed: 4 });
+      await game.advance(1);
+      for (const message of ['Engine off: press START (or I) to start it', LONG_TOAST]) {
+        const layout = await game.evaluate(toastLayout, message);
+        const label = `${name}, ${task}, "${message.slice(0, 20)}..."`;
+        assert.equal(layout.on, true, `${label}: shown`);
+        assert.ok(layout.fontPx <= 14, `${label}: small text (${layout.fontPx} px)`);
+        assert.ok(layout.toast.bottom - layout.toast.top <= 80, `${label}: a slim box ${JSON.stringify(layout.toast)}`);
+        const { toast, view } = layout;
+        assert.ok(toast.left >= 0 && toast.top >= 0 && toast.right <= view.width && toast.bottom <= view.height, `${label}: inside the screen`);
+        assert.ok(!overlaps(toast, layout.aircraft), `${label}: clear of the aircraft ${JSON.stringify([toast, layout.aircraft])}`);
+        for (const [box, r] of Object.entries(layout.boxes)) {
+          assert.ok(!overlaps(toast, r), `${label}: clear of ${box} ${JSON.stringify([toast, r])}`);
+        }
+      }
+      await game.screenshot(path.join(ARTIFACTS, `hud-toast-${name}-${task}.png`));
+      await game.evaluate(() => document.getElementById('toast').classList.remove('on'));
+    }
+  }
   await game.startTask('free');
   await game.setSize('phone');
 });
