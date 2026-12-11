@@ -1,11 +1,12 @@
 'use strict';
-/* js/core/camera.js: Chase and menu-orbit cameras, and the pilot looking around (ORBIT_CAM, js/core/orbit-cam.js). */
+/* js/core/camera.js: Chase, wide and menu-orbit cameras, and the pilot looking around (ORBIT_CAM, js/core/orbit-cam.js).
+   camMode (menu.js): 0 chase, 2 wide. 1 was a cabin view, removed; a saved 1 reads as chase (session-model.js). */
 /* ------------------------------ camera -------------------------------- */
 const camPos=new THREE.Vector3(),camLook=new THREE.Vector3();let camInit=false;
 let orbitA=START.heading+2; // the menu first looks back from the water ahead of the aircraft: the home dock and the shore behind it
 const CHASE_CAM={followRate:5,crashedFollowRate:1.2,lookRate:10}; // 1/s: how fast the camera and its aim point ease
 
-function chaseCameraActive(){return mode!=='menu'&&mode!=='loading'&&camMode!==1;}
+function chaseCameraActive(){return mode!=='menu'&&mode!=='loading';}
 
 /* The chase camera eases toward a point behind the aircraft as drawn (RENDER_POSE, js/core/render-pose.js). The easing
    runs on SIMULATION time, one step per simulation frame (stepWorldMotion in main.js), not once per drawn frame on real
@@ -48,29 +49,16 @@ function orbitOutsideCamera(pose){
   ORBIT_AIM.set(p.x+ORBIT_OFFSET[0],p.y+ORBIT_OFFSET[1],p.z+ORBIT_OFFSET[2]).lerp(ORBIT_PIVOT.set(p.x,p.y+1.2,p.z),amount);
   return amount;
 }
-// The pilot's head in the cabin: turned left or right about the aircraft's vertical, then tipped up or down.
-const ORBIT_HEAD_Q=new THREE.Quaternion(),ORBIT_HEAD_AXIS=new THREE.Vector3();
-function turnCabinHead(){
-  if(!orbitCamActive(ORBIT_CAM))return;
-  camera.quaternion.multiply(ORBIT_HEAD_Q.setFromAxisAngle(ORBIT_HEAD_AXIS.set(0,1,0),ORBIT_CAM.yaw));
-  camera.quaternion.multiply(ORBIT_HEAD_Q.setFromAxisAngle(ORBIT_HEAD_AXIS.set(1,0,0),ORBIT_CAM.pitch));
-}
 
 // Once per drawn frame: puts the camera where the views say. The menu orbit turns with real time (dt); the chase
 // camera only shows where stepChaseCamera has eased it to.
 function updateCamera(dt){
   if(window.__camHold)return;
   if(cinematicCamera(camera))return; // a cinematic (cinematic.js) has the camera
-  const root=plane.root;const pose=RENDER_POSE;
+  const pose=RENDER_POSE;
   if(mode==='menu'||mode==='loading'){orbitA+=dt*0.08;const r=17;camPos.set(pose.pos.x+Math.sin(orbitA)*r,pose.pos.y+3.2,pose.pos.z+Math.cos(orbitA)*r);
     camera.position.copy(camPos);camera.up.set(0,1,0);camera.lookAt(pose.pos.x-2,pose.pos.y+1.2,pose.pos.z);camInit=false;return;}
-  plane.pilot.visible=camMode!==1;
   const turned=stepOrbitCam(dt);
-  if(camMode===1){
-    root.updateMatrixWorld();
-    // the pilot's eye in the model as it is scaled now (sim.aircraft.setLook); times 1 and plus MO for the original aircraft
-    camera.position.copy(root.localToWorld(_tmp.set(-0.28,0.93,-1.02).multiply(plane.model.scale).add(plane.model.position)));
-    camera.quaternion.copy(root.quaternion).multiply(_dq.setFromAxisAngle(_ax.set(1,0,0),-4*D2R));turnCabinHead();camera.up.set(0,1,0).applyQuaternion(root.quaternion);camInit=false;return;}
   if(!camInit)stepChaseCamera(0); // moved (a reset, a new view) with no simulation frame since: jump there
   const amount=turned?orbitOutsideCamera(pose):0;
   if(!turned)camera.position.copy(camPos);

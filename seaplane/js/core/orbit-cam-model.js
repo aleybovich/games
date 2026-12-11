@@ -1,11 +1,10 @@
 'use strict';
 /* js/core/orbit-cam-model.js: looking around the aircraft, pure logic (no DOM, no THREE, no sim; unit-tested in Node).
    The pilot drags on the 3D view (two fingers with the touch stick, one finger with tilt, the mouse on a desktop):
-   - outside (Chase, Wide): the camera swings around the aircraft, all the way round sideways (yaw), and up or down
-     (pitch, a change of its elevation above the aircraft, kept between level and 80°: never under, never over the top);
-   - in the cabin: the pilot's head turns left, right, up and down, within a head's reach.
+   the chase or wide camera swings around the aircraft, all the way round sideways (yaw), and up or down (pitch, a
+   change of its elevation above the aircraft, kept between level and 80°: never under, never over the top).
    The drag moves the scene with the fingers ("grab the world"). Let go, the view stays where it was put for holdS,
-   then glides back behind the aircraft (straight ahead in the cabin) in returnS, eased; a new drag stops the glide
+   then glides back behind the aircraft in returnS, eased; a new drag stops the glide
    where it is. Times are real seconds (drawn frames): the orbit is the pilot's eye, not the simulation.
    Also: the gesture tracker that turns pointers into those drags, and the geometry the chase camera applies.
    Wired by js/core/orbit-cam.js (input), applied by js/core/camera.js. Nothing here touches the physics or the controls. */
@@ -15,15 +14,12 @@ function defaultOrbitCamConfig(){
   return {
     yawPerPx:0.01,          // rad per CSS px dragged sideways: across a phone held upright (390 px) is about 220°
     pitchPerPx:0.006,       // rad per CSS px dragged up or down
-    baseElevationRad:0.26,  // outside: the chase and wide cameras' own elevation above the aircraft (about 15°)
+    baseElevationRad:0.26,  // the chase and wide cameras' own elevation above the aircraft (about 15°)
     minElevationRad:-0.03,  // ... the orbit takes it down to about level (the water and terrain floor holds it above them)
     maxElevationRad:1.40,   // ... and up to 80°: looking down on the aircraft, never over the top
-    headYawMaxRad:2.4,      // cabin: the head turns up to 137° left or right
-    headPitchMinRad:-0.9,   // ... looks down up to 52°
-    headPitchMaxRad:1.0,    // ... and up up to 57°
     holdS:3,                // let go: the view stays this long (real s) ...
     returnS:0.6,            // ... then glides back in this long, eased (smoothstep)
-    aimShareRad:0.6,        // outside: turned this far (yaw or elevation), the camera aims at the aircraft itself rather
+    aimShareRad:0.6,        // turned this far (yaw or elevation), the camera aims at the aircraft itself rather
                             // than ahead of it, and no longer leans with its bank
     slopPx:6,               // a pointer that moved less than this (CSS px) is not a drag yet
     claimMs:250,            // a second finger this soon after one the stick took (still within the slop) makes both an orbit
@@ -47,7 +43,7 @@ function orbitEase(t){t=orbitClamp(t,0,1);return t*t*(3-2*t);}
 
 function createOrbitCam(){
   return {
-    yaw:0,pitch:0,   // rad: outside, the turn around the aircraft and the elevation change; in the cabin, the head
+    yaw:0,pitch:0,   // rad: the turn around the aircraft and the change of the camera's elevation
     held:false,      // a drag is on (fingers or mouse down): no glide
     idleS:0,         // real seconds since it was let go
     fromYaw:0,fromPitch:0, // where it was let go: the glide starts there
@@ -56,35 +52,29 @@ function createOrbitCam(){
 
 function orbitCamActive(s){return s.yaw!==0||s.pitch!==0;}
 
-// Keeps yaw and pitch within what the view allows. Outside, yaw is free (all the way round).
-function clampOrbitCam(s,cfg,cabin){
-  if(cabin){
-    s.yaw=orbitClamp(s.yaw,-cfg.headYawMaxRad,cfg.headYawMaxRad);
-    s.pitch=orbitClamp(s.pitch,cfg.headPitchMinRad,cfg.headPitchMaxRad);
-    return;
-  }
+// Keeps the elevation between about level and 80°. Yaw is free (all the way round).
+function clampOrbitCam(s,cfg){
   s.pitch=orbitClamp(s.pitch,cfg.minElevationRad-cfg.baseElevationRad,cfg.maxElevationRad-cfg.baseElevationRad);
 }
 
 // A drag starts: the view stays where it is now (a glide back stops there).
 function orbitCamGrab(s){s.held=true;}
 
-// The fingers moved by (dxPx, dyPx) CSS px. Dragging right turns the scene right: outside, the camera goes round the
-// other way (yaw falls); in the cabin, the head turns left (yaw rises). Dragging down raises the camera outside and
-// tips the head up in the cabin.
-function orbitCamDrag(s,cfg,dxPx,dyPx,cabin){
+// The fingers moved by (dxPx, dyPx) CSS px. Dragging right turns the scene right: the camera goes round the other way
+// (yaw falls). Dragging down raises the camera.
+function orbitCamDrag(s,cfg,dxPx,dyPx){
   s.held=true;
-  s.yaw+=(cabin?1:-1)*dxPx*cfg.yawPerPx;
+  s.yaw-=dxPx*cfg.yawPerPx;
   s.pitch+=dyPx*cfg.pitchPerPx;
-  clampOrbitCam(s,cfg,cabin);
+  clampOrbitCam(s,cfg);
 }
 
-// The drag is over: the view stays put for holdS, then glides back. Outside, the yaw is wrapped first, so the glide
-// takes the short way round.
-function orbitCamRelease(s,cabin){
+// The drag is over: the view stays put for holdS, then glides back. The yaw is wrapped first, so the glide takes the
+// short way round.
+function orbitCamRelease(s){
   s.held=false;
   s.idleS=0;
-  if(!cabin)s.yaw=orbitWrap(s.yaw);
+  s.yaw=orbitWrap(s.yaw);
   s.fromYaw=s.yaw;
   s.fromPitch=s.pitch;
 }
@@ -110,7 +100,7 @@ function orbitCamStep(s,cfg,dt){
   return true;
 }
 
-/* ---------------- geometry (outside views) ---------------- */
+/* ---------------- geometry ---------------- */
 
 /** The camera's offset from the aircraft (ox, oy, oz world metres, y up) turned by the orbit: yaw about the vertical,
     pitch added to its elevation, its length kept. The elevation stays within minElevationRad..maxElevationRad, except

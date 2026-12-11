@@ -46,8 +46,17 @@ test('missing, damaged or other-version data reads as nothing saved, part by par
   for (const raw of [null, undefined, 'text', 42, [], {}, { v: 99, task: 'free' }]) assert.deepEqual(readSession(raw, CFG), empty, JSON.stringify(raw));
   const partly = readSession({ v: SESSION_VERSION, task: 7, camera: 5, mapBig: 'yes', flight: { kind: 'air', x: 1, z: 2, headingDeg: 3 } }, CFG);
   assert.deepEqual(partly, empty, 'each damaged field falls back alone');
-  const good = readSession({ v: SESSION_VERSION, task: 'career', camera: 1 }, CFG);
-  assert.deepEqual(good, { task: 'career', camera: 1, mapBig: false, flight: null });
+  const good = readSession({ v: SESSION_VERSION, task: 'career', camera: 2 }, CFG);
+  assert.deepEqual(good, { task: 'career', camera: 2, mapBig: false, flight: null });
+});
+
+test('the cabin view is gone: a saved camera 1 comes back as the chase camera, chase and wide as they were', () => {
+  assert.deepEqual(CFG.cameraModes, [0, 2]);
+  for (const [saved, back] of [[1, 0], [0, 0], [2, 2], [3, null], ['1', null], [null, null]]) {
+    assert.equal(readSession({ v: SESSION_VERSION, task: 'free', camera: saved }, CFG).camera, back, `saved ${saved}`);
+  }
+  const record = sessionRecord({ task: 'free', camera: readSession({ v: SESSION_VERSION, camera: 1 }, CFG).camera });
+  assert.deepEqual([record.v, record.camera], [SESSION_VERSION, 0], 'stored again as a valid chase record');
 });
 
 test('a saved flight is checked field by field', () => {

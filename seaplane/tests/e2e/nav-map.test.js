@@ -65,6 +65,7 @@ const mapState = () => game.evaluate(() => {
 /** Page side: the map follows the aircraft at the given radius again. */
 function resetMap(radiusM) {
   /* global setMapRadius, recentreMapCamera */
+  MAP.cam.follow = false; // so that a glide back still under way is ended too
   recentreMapCamera(MAP.cam, 0, false);
   setMapRadius(radiusM);
   drawMap();
@@ -254,7 +255,7 @@ test('two fingers sliding in parallel, one finger per event, pan a following map
   const top = [c.cx, c.cy - 30], bottom = [c.cx, c.cy + 20];
   await touch('touchStart', [top]);
   await touch('touchStart', [top, bottom]);
-  await slideOneAtATime([bottom, top], 0, 6, 6);
+  await slideOneAtATime([top, bottom], 0, 6, 6); // (the order of the touch points is their id: kept)
   await touch('touchEnd', []);
   const along = await mapState();
   assert.ok(Math.abs(along.plane[1] - start.plane[1] - 36) < 2 && Math.abs(along.plane[0] - start.plane[0]) < 2,

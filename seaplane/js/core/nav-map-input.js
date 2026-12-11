@@ -118,8 +118,9 @@ NAV_EL.addEventListener('wheel',e=>{
 // iOS Safari: scrolling and pinch-zooming the page are cancelled on the touch events (pointer events still flow).
 // A lone touch on a button is left alone while it is still a tap (a cancelled touch never clicks).
 const navTapOnButton=()=>MAP_GESTURE.mode==='press'&&MAP_GESTURE.onButton;
-NAV_EL.addEventListener('touchstart',e=>{if(e.targetTouches.length>1)e.preventDefault();},{passive:false});
-NAV_EL.addEventListener('touchmove',e=>{if(!navTapOnButton())e.preventDefault();},{passive:false});
+// (Chrome makes them uncancelable under touch-action: none and warns about a cancel: only a cancelable one is cancelled.)
+NAV_EL.addEventListener('touchstart',e=>{if(e.targetTouches.length>1&&e.cancelable)e.preventDefault();},{passive:false});
+NAV_EL.addEventListener('touchmove',e=>{if(!navTapOnButton()&&e.cancelable)e.preventDefault();},{passive:false});
 for(const type of ['gesturestart','gesturechange','gestureend'])NAV_EL.addEventListener(type,e=>e.preventDefault());
 NAV_EL.addEventListener('contextmenu',e=>e.preventDefault()); // right-drag pans
 NAV_EL.addEventListener('click',e=>{

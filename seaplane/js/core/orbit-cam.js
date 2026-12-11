@@ -1,12 +1,13 @@
 'use strict';
 /* js/core/orbit-cam.js: looking around the aircraft (DOM). The pilot drags on the 3D view and the camera swings around
-   the aircraft (the head turns in the cabin); let go, it stays a moment and glides back behind. The maths and the
+   the aircraft; let go, it stays a moment and glides back behind. The maths and the
    gesture are pure (js/core/orbit-cam-model.js); js/core/camera.js applies ORBIT_CAM to the camera each drawn frame.
    What starts a drag (ARCHITECTURE 4.25):
    - the touch stick on screen: two fingers on the view (the stick zone included); a finger already flying the stick
      stays the stick's, and one the stick took a moment ago with no move yet is taken back for the orbit;
    - no stick on screen (tilt steering): one finger on the view;
    - a mouse: a left-button drag on the view.
+   It turns the chase and wide cameras (there is no cabin view any more).
    Only the bare view (#gl, the canvas under the HUD) and the stick zone start one: the map, the throttle, the buttons
    and the other HUD controls keep their own touches. None of this changes the physics or the controls. */
 const ORBIT_CAM_CFG=defaultOrbitCamConfig();
@@ -14,7 +15,6 @@ const ORBIT_CAM=createOrbitCam();
 const ORBIT_GESTURE=createOrbitGesture(ORBIT_CAM_CFG);
 const ORBIT_VIEW={el:document.getElementById('gl'),camMode:0}; // the canvas, and the view the orbit was made in
 
-function orbitInCabin(){return camMode===1;}
 // Fingers it takes to drag: two while the touch stick is on screen (one finger there is the stick), else one.
 function orbitPointersNeeded(e){return e.pointerType==='mouse'||zone.hidden?1:2;}
 
@@ -22,8 +22,8 @@ function applyOrbitGesture(o){
   syncOrbitView();
   if(o.claim>=0&&stick.id===o.claim)releaseStick(); // a finger the stick only just took: the orbit's now
   if(o.type==='start')orbitCamGrab(ORBIT_CAM);
-  if(o.type==='start'||o.type==='move'){if(o.dx||o.dy)orbitCamDrag(ORBIT_CAM,ORBIT_CAM_CFG,o.dx,o.dy,orbitInCabin());}
-  else if(o.type==='release')orbitCamRelease(ORBIT_CAM,orbitInCabin());
+  if(o.type==='start'||o.type==='move'){if(o.dx||o.dy)orbitCamDrag(ORBIT_CAM,ORBIT_CAM_CFG,o.dx,o.dy);}
+  else if(o.type==='release')orbitCamRelease(ORBIT_CAM);
 }
 
 function onOrbitPointerDown(e){
@@ -63,7 +63,7 @@ for(const el of [ORBIT_VIEW.el,zone]){
   for(const type of ['gesturestart','gesturechange','gestureend'])el.addEventListener(type,e=>e.preventDefault());
 }
 
-// Another view (the CAM button, a saved session) starts from behind the aircraft.
+// Another view (the CAM button: chase or wide, or a saved session) starts from behind the aircraft.
 function syncOrbitView(){if(ORBIT_VIEW.camMode!==camMode){ORBIT_VIEW.camMode=camMode;orbitCamReset(ORBIT_CAM);}}
 // Once per drawn frame (camera.js), dt real seconds: the hold and the glide back. Returns true while the view is turned.
 function stepOrbitCam(dt){

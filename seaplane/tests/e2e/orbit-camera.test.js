@@ -2,7 +2,8 @@
 // Input.dispatchTouchEvent, one finger moved per event as a phone sends them). Two fingers on the view swing the chase
 // camera round the aircraft (to the side, to the front) and up, never under the water; a finger flying the stick
 // keeps it; the map, the throttle and the buttons start nothing; the view stays 3 s after the fingers lift and glides
-// back; the cabin view turns the head; without the stick (tilt) one finger drags, and a mouse drags on a desktop.
+// back; without the stick (tilt) one finger drags, and a mouse drags on a desktop. There is no cabin view: an old
+// saved session's camera 1 comes back as the chase camera.
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -60,15 +61,12 @@ const view = async () => {
     const p = RENDER_POSE.pos, c = camera.position;
     const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(RENDER_POSE.q);
     const ox = c.x - p.x, oz = c.z - p.z;
-    const look = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
     return {
       yaw: ORBIT_CAM.yaw, pitch: ORBIT_CAM.pitch, held: ORBIT_CAM.held, gesture: ORBIT_GESTURE.mode,
       // where the camera is round the aircraft: 0 behind, ±180 in front (degrees, signed)
       aroundDeg: Math.atan2(-fwd.x * oz + fwd.z * ox, -fwd.x * ox - fwd.z * oz) * 180 / Math.PI,
       elevationDeg: Math.atan2(c.y - p.y, Math.hypot(ox, oz)) * 180 / Math.PI,
       distM: c.distanceTo(p), aboveWaterM: c.y - waveHeight(c.x, c.z, RENDER_POSE.time),
-      // which way the camera looks, against the aircraft's heading (degrees, + to the left)
-      lookDeg: Math.atan2(fwd.z * look.x - fwd.x * look.z, look.x * fwd.x + look.z * fwd.z) * 180 / Math.PI,
       stickId: stick.id, stickX: stick.x, stickY: stick.y,
     };
   });
@@ -161,10 +159,9 @@ test('a finger flying the stick keeps it while two other fingers orbit; a fresh 
   const both = await view();
   assert.ok(both.yaw < -0.3, `orbiting: ${both.yaw}`);
   assert.deepEqual([both.stickId, both.stickX, both.stickY], [flying.stickId, flying.stickX, flying.stickY], 'the stick unchanged');
-  await send('touchMove', [s]); // the two orbit fingers lift
-  assert.equal((await view()).held, false);
-  await send('touchEnd', []);
-  assert.equal((await view()).stickId, null);
+  await send('touchEnd', []); // CDP lifts every finger at once
+  const up = await view();
+  assert.deepEqual([up.held, up.stickId], [false, null]);
   await backBehind();
 
   // two fingers landing together on the stick zone: the stick lets go of the first, both orbit
@@ -194,22 +191,7 @@ test('the map, the throttle and the buttons start no orbit', async () => {
   });
 });
 
-/* ---------- the cabin, tilt, the mouse ---------- */
-
-test('in the cabin the same gesture turns the head', async () => {
-  await game.evaluate(() => { camMode = 1; });
-  await view();
-  await twoFingerSlide({ id: 1, x: 100, y: 400 }, { id: 2, x: 180, y: 400 }, 15, 0, 8);
-  const left = await view();
-  assert.ok(Math.abs(left.lookDeg - 69) < 3, `looking left: ${left.lookDeg}`);
-  await game.screenshot(path.join(ARTIFACTS, 'orbit-cabin-left-phone.png'), { frames: 2 });
-  await twoFingerSlide({ id: 1, x: 100, y: 400 }, { id: 2, x: 180, y: 400 }, -40, 0, 10);
-  const right = await view();
-  assert.ok(Math.abs(right.lookDeg + 137.5) < 2, `as far right as a head turns: ${right.lookDeg}`);
-  await game.evaluate(() => { camMode = 0; });
-  assert.equal((await view()).yaw, 0, 'another view starts from behind');
-  await backBehind();
-});
+/* ---------- tilt, the mouse ---------- */
 
 test('without the stick (tilt) one finger drags; a mouse drags on the view', async () => {
   await game.evaluate(() => { document.getElementById('stickzone').hidden = true; });

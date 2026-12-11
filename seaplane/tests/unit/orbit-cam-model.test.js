@@ -17,33 +17,22 @@ const close = (a, b, tol, label) => assert.ok(Math.abs(a - b) <= tol, `${label}:
 
 /* ---------- angles and clamps ---------- */
 
-test('outside, a drag goes all the way round; up and down stay between level and 80°', () => {
+test('a drag goes all the way round; up and down stay between level and 80°', () => {
   const s = createOrbitCam();
   assert.equal(orbitCamActive(s), false);
-  orbitCamDrag(s, CFG, 100, 0, false);
+  orbitCamDrag(s, CFG, 100, 0);
   close(s.yaw, -100 * CFG.yawPerPx, 1e-12, 'dragging right turns the camera the other way round (the scene follows the finger)');
   assert.equal(s.held, true);
-  orbitCamDrag(s, CFG, -1000, 0, false);
+  orbitCamDrag(s, CFG, -1000, 0);
   close(s.yaw, 900 * CFG.yawPerPx, 1e-12, 'no limit sideways: past a full turn');
   assert.ok(s.yaw > Math.PI * 2);
-  orbitCamDrag(s, CFG, 0, 50, false);
+  orbitCamDrag(s, CFG, 0, 50);
   close(s.pitch, 50 * CFG.pitchPerPx, 1e-12, 'dragging down raises the camera');
-  orbitCamDrag(s, CFG, 0, 10000, false);
+  orbitCamDrag(s, CFG, 0, 10000);
   close(s.pitch, CFG.maxElevationRad - CFG.baseElevationRad, 1e-12, 'never over the top');
-  orbitCamDrag(s, CFG, 0, -20000, false);
+  orbitCamDrag(s, CFG, 0, -20000);
   close(s.pitch, CFG.minElevationRad - CFG.baseElevationRad, 1e-12, 'never under the water');
   assert.ok(CFG.maxElevationRad < Math.PI / 2 && CFG.minElevationRad > -0.1);
-});
-
-test('in the cabin the head turns the way the scene is dragged, within its reach', () => {
-  const s = createOrbitCam();
-  orbitCamDrag(s, CFG, 50, -30, true);
-  close(s.yaw, 50 * CFG.yawPerPx, 1e-12, 'dragging right looks left');
-  close(s.pitch, -30 * CFG.pitchPerPx, 1e-12, 'dragging up looks down');
-  orbitCamDrag(s, CFG, 10000, 10000, true);
-  assert.deepEqual([s.yaw, s.pitch], [CFG.headYawMaxRad, CFG.headPitchMaxRad]);
-  orbitCamDrag(s, CFG, -20000, -20000, true);
-  assert.deepEqual([s.yaw, s.pitch], [-CFG.headYawMaxRad, CFG.headPitchMinRad]);
 });
 
 /* ---------- the hold and the glide back ---------- */
@@ -51,10 +40,10 @@ test('in the cabin the head turns the way the scene is dragged, within its reach
 test('let go: the view stays for holdS, then glides back in returnS, eased, the short way round', () => {
   const s = createOrbitCam();
   orbitCamGrab(s);
-  orbitCamDrag(s, CFG, -500, 40, false); // yaw +5 rad: the short way back is through +2π
+  orbitCamDrag(s, CFG, -500, 40); // yaw +5 rad: the short way back is through +2π
   assert.equal(orbitCamStep(s, CFG, 10), true, 'held: it never glides');
   close(s.yaw, 5, 1e-12, 'held still');
-  orbitCamRelease(s, false);
+  orbitCamRelease(s);
   close(s.yaw, 5 - Math.PI * 2, 1e-12, 'wrapped');
   const yaw = s.yaw, pitch = s.pitch;
   assert.equal(orbitCamStep(s, CFG, CFG.holdS - 0.01), true);
@@ -71,15 +60,15 @@ test('let go: the view stays for holdS, then glides back in returnS, eased, the 
 
 test('a new drag stops the glide where it is; another view or a reset starts from behind', () => {
   const s = createOrbitCam();
-  orbitCamDrag(s, CFG, -100, 0, false);
-  orbitCamRelease(s, false);
+  orbitCamDrag(s, CFG, -100, 0);
+  orbitCamRelease(s);
   orbitCamStep(s, CFG, CFG.holdS + CFG.returnS / 2);
   const mid = s.yaw;
   close(mid, 0.5, 1e-9, 'half way back');
   orbitCamGrab(s);
   orbitCamStep(s, CFG, 5);
   assert.equal(s.yaw, mid, 'caught mid-glide: stays');
-  orbitCamRelease(s, false);
+  orbitCamRelease(s);
   orbitCamStep(s, CFG, CFG.holdS - 0.1);
   assert.equal(s.yaw, mid, 'held for holdS again from there');
   orbitCamReset(s);

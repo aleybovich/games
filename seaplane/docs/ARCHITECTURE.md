@@ -2401,7 +2401,7 @@ Core: `js/core/session-model.js` (pure, unit-tested), `js/core/session.js` (wiri
 | Key | Owner | What |
 |---|---|---|
 | `set.<id>`, `ctl`, `q`, `snd`, `res` | settings (4.8) | every menu setting (Text size is `set.textSize`, Resolution `res`) |
-| `session` | session.js | `{ v: 1, task, camera, mapBig, flight }`: the last task, the camera view (0 chase, 1 cabin, 2 wide), the large map, and in free flight the flight (below) |
+| `session` | session.js | `{ v: 1, task, camera, mapBig, flight }`: the last task, the camera view (0 chase, 2 wide; a 1, the cabin view that was removed, reads as 0), the large map, and in free flight the flight (below) |
 | `task` | core | the mission selected in the list |
 | `map`, `mapr`, `mappos` | nav map (4.9) | map shown, its zoom (radius), where the panel was dragged |
 | `career` | work mode (4.18) | cabins found and the journey (money, job, pose, fuel, hangar, ...) |
@@ -2693,7 +2693,7 @@ stick does: only where the drawn frame's camera stands (the golden trajectories 
   `touchend` with no finger left on the screen forgets every pointer (lost ups), for the stick too. The view and the
   stick zone take `touch-action: none` and cancel `touchstart`, `touchmove` and Safari's `gesture*` events, so iOS
   neither scrolls nor zooms the page.
-- **Outside (Chase, Wide).** The scene moves with the fingers: sideways turns the camera around the aircraft, all the
+- **The views.** It turns the chase and the wide camera (`camMode` 0 and 2). The scene moves with the fingers: sideways turns the camera around the aircraft, all the
   way round (`yawPerPx` 0.01 rad a CSS px: a drag across a phone held upright is about 220°), up and down raises or
   lowers it (`pitchPerPx` 0.006: a change of its elevation above the aircraft, kept between about level and 80°,
   `minElevationRad`, `maxElevationRad`; never over the top). The camera stands where `stepChaseCamera` eased it,
@@ -2701,16 +2701,16 @@ stick does: only where the drawn frame's camera stands (the golden trajectories 
   turns with it and moves from the chase aim point (6 m ahead) onto the aircraft as the view turns away from behind,
   and its lean with the bank fades out the same way (`orbitCamAmount`, over 0.6 rad). The eased chase camera itself
   is left alone, so the glide back lands exactly on it.
-- **The cabin view** (`camMode` 1, reached only from an older saved session: the CAM button cycles Chase and Wide):
-  the same gesture turns the pilot's head, up to 137° left or right, 52° down and 57° up.
-- **Letting go.** The view stays where it was put for 3 s (`holdS`), then glides back behind the aircraft (straight
-  ahead in the cabin) in 0.6 s, smoothstep (`returnS`), the short way round. A new drag stops the glide where it is
+- **No cabin view.** The old cabin (cockpit) view, `camMode` 1, is gone with its camera branch, the pilot hidden for
+  it and its horizon mark (`#hz`). The saved camera keeps its numbers (0 chase, 2 wide); a session saved with 1 reads
+  back as chase (`retiredCameraModes`, `session-model.js`, 4.22) and is stored again as 0.
+- **Letting go.** The view stays where it was put for 3 s (`holdS`), then glides back behind the aircraft in 0.6 s, smoothstep (`returnS`), the short way round. A new drag stops the glide where it is
   and goes on from there. Another view (CAM) and a `reset` start from behind. The times are real seconds of drawn
   frames (the dt `renderFrame` gets): the orbit is the pilot's eye, not the simulation, and Turbo does not hurry it.
 - Tests: `tests/unit/orbit-cam-model.test.js` (angles, clamps, the glide, the geometry, the gesture and the stick's
   fingers), `tests/e2e/orbit-camera.test.js` (CDP touches on a phone held upright: to the side, to the front, up and
-  down, the stick kept or handed back, the map, throttle and buttons left alone, the glide, the cabin, tilt, the
-  mouse; pictures `tests/artifacts/orbit-*.png`).
+  down, the stick kept or handed back, the map, throttle and buttons left alone, the glide, tilt, the mouse; pictures
+  `tests/artifacts/orbit-*.png`), `tests/unit/session-model.test.js` and `tests/e2e/session.test.js` (an old camera 1).
 
 ## 5. Events
 
