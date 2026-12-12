@@ -38,15 +38,15 @@ test('a scripted take-off (full throttle, flaps 15, rotate at 55 kt) gets airbor
 
 test('starting a task emits reset then task:start; replacing it emits task:end first', async () => {
   await takeLog();
-  await game.startTask('first');
+  await game.startTask('rings');
   await game.startTask('free');
   const log = await takeLog();
   assert.deepEqual(log.map(entry => entry.name), ['task:end', 'reset', 'task:start', 'task:end', 'reset', 'task:start']);
   assert.equal(log[0].payload.id, 'free');
-  assert.equal(log[2].payload.id, 'first');
+  assert.equal(log[2].payload.id, 'rings');
   const home = await game.evaluate(() => window.SeaplaneSim.world.home);
   assert.deepEqual(log[1].payload, { x: home.x, z: home.z, headingDeg: home.heading / (Math.PI / 180), airborne: false });
-  assert.equal(log[3].payload.id, 'first');
+  assert.equal(log[3].payload.id, 'rings');
   assert.equal(log[5].payload.id, 'free');
 });
 

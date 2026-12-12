@@ -54,7 +54,12 @@ test('a mission that starts in the air begins in balanced flight in its own wind
   // find a seed whose Real wind is strong enough to matter
   let found = null;
   for (let seed = 1; seed <= 30 && !found; seed++) {
-    await game.startTask('deadstick', { seed });
+    // the work journey is the one flight that starts in the air: leave it in flight, and start it again
+    await game.startTask('career', { seed });
+    await game.evaluate(() => window.SeaplaneSim.debug.reset({ x: 0, z: 0, y: 400, speed: 45, headingDeg: 90 }));
+    await game.advance(1);
+    await game.startTask('free');
+    await game.startTask('career', { seed });
     const start = await game.evaluate(() => ({
       windKt: Math.hypot(st.wind.x, st.wind.z) * 1.9438,
       betaDeg: st.beta * 57.2958,

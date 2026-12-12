@@ -8,7 +8,7 @@ import { launchGame } from '../harness/game.mjs';
 import { restoreDefaults } from '../harness/flights.mjs';
 
 const ARTIFACTS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'artifacts');
-const BUILT_IN_TASKS = ['free', 'first', 'school', 'rings', 'precision', 'cargo', 'fire'];
+const BUILT_IN_TASKS = ['free', 'school', 'school-fly', 'rings'];
 
 let game;
 before(async () => {
@@ -42,7 +42,7 @@ function readPanel() {
 /**
  * Page-side: a full-power take-off from rest at home, flaps 15, rotate at 51 kt, hold 8 degrees nose-up, with
  * `fit` fitted and `cargoKg` aboard (a debug reset on the water first: it restores the default aircraft).
- * Returns { runM, ias, estimateM } (estimateM: the service's estimateRun at the start), or null without a lift-off.
+ * Returns { runM, ias }, or null without a lift-off.
  */
 function fittedTakeoff({ fit, cargoKg }) {
   const sim = window.SeaplaneSim;
@@ -50,7 +50,6 @@ function fittedTakeoff({ fit, cargoKg }) {
   sim.debug.reset({ x: sim.world.home.x, z: sim.world.home.z, headingDeg: sim.world.home.heading * 180 / Math.PI });
   if (fit) service.fit(fit);
   service.load({ kg: cargoKg, label: 'Test cargo' });
-  const estimateM = service.estimateRun({ flapNotch: 1, headwindMs: 0 });
   const start = { x: sim.plane.pos.x, z: sim.plane.pos.z };
   let takeoff = null;
   const stop = sim.on('takeoff', event => { takeoff = event; });
@@ -62,7 +61,7 @@ function fittedTakeoff({ fit, cargoKg }) {
   for (let t = 0; t < 120 && !takeoff; t += 0.5) sim.debug.advance(0.5);
   stop();
   sim.debug.setPilot(null);
-  return takeoff ? { runM: Math.hypot(takeoff.x - start.x, takeoff.z - start.z), ias: takeoff.ias, estimateM } : null;
+  return takeoff ? { runM: Math.hypot(takeoff.x - start.x, takeoff.z - start.z), ias: takeoff.ias } : null;
 }
 
 /** Page-side: the label on the action button, or null. */
@@ -255,9 +254,6 @@ test('fit: another airframe flies differently until the next task start; the def
   assert.ok(better, 'it took off');
   assert.ok(better.runM < standard.runM * 0.8, `more power and lift: ${better.runM} m against ${standard.runM} m`);
   assert.ok(better.ias < standard.ias - 1, `lifts off slower: ${better.ias} against ${standard.ias} m/s`);
-  // the short lake mission plans with this estimate, so it must follow the airframe and the load
-  assert.ok(Math.abs(standard.estimateM / standard.runM - 1) < 0.2, `the estimate: ${standard.estimateM} m against ${standard.runM} m`);
-  assert.ok(Math.abs(better.estimateM / better.runM - 1) < 0.2, `the estimate follows the fit: ${better.estimateM} m against ${better.runM} m`);
 
   await game.startTask('free', { seed: 1 });
   const again = await game.evaluate(() => {
@@ -266,30 +262,6 @@ test('fit: another airframe flies differently until the next task start; the def
   });
   assert.deepEqual(again, { lift: 1, drag: 1, power: 1, max: 2310 }, 'a task start gives the default aircraft');
   game.assertNoErrors();
-});
-
-test('estimateRun plans a run for other facts; the present aircraft in still air for those left out', async () => {
-  await game.startTask('free', { seed: 1 });
-  await game.advance(0.5);
-  const runs = await game.evaluate(() => {
-    const service = window.SeaplaneSim.service('aircraft');
-    const massKg = service.payload().massKg;
-    return {
-      present: service.estimateRun({}),
-      same: service.estimateRun({ massKg, flapNotch: window.SeaplaneSim.plane.flaps, headwindMs: 0 }),
-      flaps: service.estimateRun({ flapNotch: 2, headwindMs: 0 }),
-      heavy: service.estimateRun({ massKg: massKg + 400, flapNotch: 2, headwindMs: 0 }),
-      headwind: service.estimateRun({ massKg: massKg + 400, flapNotch: 2, headwindMs: 6 }),
-      tailwind: service.estimateRun({ massKg: massKg + 400, flapNotch: 2, headwindMs: -4 }),
-      massAfter: service.payload().massKg,
-      massBefore: massKg,
-    };
-  });
-  assert.equal(runs.same, runs.present);
-  assert.ok(runs.flaps < runs.present, `flaps 30 ${runs.flaps} m vs clean ${runs.present} m`);
-  assert.ok(runs.heavy > runs.flaps, `${runs.heavy} m heavy vs ${runs.flaps} m`);
-  assert.ok(runs.headwind < runs.heavy && runs.tailwind > runs.heavy, JSON.stringify(runs));
-  assert.equal(runs.massAfter, runs.massBefore, 'planning puts nothing aboard');
 });
 
 test('cargo is left on the water with two presses; a task\'s own action keeps the button', async () => {

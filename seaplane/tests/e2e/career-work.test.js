@@ -468,7 +468,7 @@ test('free flight and missions leave the work alone; a mission started while wor
   await game.advance(1);
   const working = await game.evaluate(report);
   const left = await game.snapshot();
-  await game.evaluate(() => window.SeaplaneSim.startTask('precision'));
+  await game.evaluate(() => window.SeaplaneSim.startTask('rings'));
   const atMission = await game.evaluate(report);
   const kept = atMission.work.where;
   assert.equal(kept.kind, 'water');

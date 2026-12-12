@@ -1,6 +1,6 @@
 'use strict';
 /* js/core/fire-drop.js: a spot fire and the water to put it out (sim.world.addFireDrop): scoop on the step, release
-   over the fire. The work game's Water bomber job drives it (js/features/career/bomber-wiring.js).
+   over the fire. The work game's Water bomber job drives it (js/features/career/skill-view.js).
    The drop is flown by js/core/water-drop-model.js: where the load is at any moment, where it lands and how much
    of the fire it wets all come from that one model, so the water is drawn exactly where it is scored. Only water
    that lands on the fire counts; every drop tells the pilot where it went ("short by 120 m"). */
