@@ -154,9 +154,6 @@ canvas#gl{position:fixed;left:0;top:0;width:100vw;height:100%;height:100dvh;disp
 .marker.los-hidden .k,.marker .s{background:var(--nav-plate);border-radius:3px;padding:2px 4px}
 .marker .s{font:600 calc(11px + var(--tx))/1.1 var(--f-num);letter-spacing:.03em;color:var(--nav);text-shadow:0 1px 2px #000;white-space:nowrap}
 .marker.los-hidden .k::before,.brg.los-hidden #h-dist::before{content:'';display:inline-block;width:13px;height:9px;margin-right:4px;vertical-align:0;background:currentColor;clip-path:polygon(0 100%,34% 22%,50% 52%,68% 0,100% 100%)}
-.horizon{position:absolute;left:50%;top:50%;width:46px;height:2px;margin-left:-23px;opacity:.5;pointer-events:none}
-.horizon:before,.horizon:after{content:"";position:absolute;top:0;width:16px;height:2px;background:var(--ink)}
-.horizon:before{left:-6px}.horizon:after{right:-6px}
 
 /* nav panel: moving map on glass. The whole panel takes its touches (none reaches the stick zone or the page):
    one finger anywhere moves it, two fingers pinch and pan the map (js/core/nav-map-input.js) */

@@ -16,7 +16,8 @@ function defaultMapViewConfig(){
     buttonZoomFactor:2,   // the - and + buttons and keys halve or double the radius
     followResumeS:12,     // after a pan or an off-centre zoom, the map follows the aircraft again after this long untouched
     recentreS:0.35,       // the glide back to the aircraft takes this long
-    keepFollowingPx:4,    // a zoom anchored this close to the centre (CSS px) keeps following
+    keepFollowingShare:0.1, // a zoom of a following map about a point this close to the centre (a share of the
+                          // map's side) zooms about the centre and keeps following
     // terrain tiles, coarse to fine: side in metres and in pixels. A level is used while it is at most
     // maxUpscale times coarser than the screen; the coarsest one is always drawn under the others while they load.
     tileLevels:[{sizeM:1600,px:96},{sizeM:800,px:128},{sizeM:400,px:128},{sizeM:200,px:128},{sizeM:100,px:128}],
@@ -85,14 +86,15 @@ function updateMapCamera(cam,cfg,planeX,planeZ,headingRad,nowMs){
 }
 
 // Zooms by factor (>1 closer) about a point given as its offset (ax, ay) from the map centre, in the units of
-// sizePx (the map's side): the world point under it stays under it. Zooming about a point away from the
-// centre lets go of the aircraft. Returns true when the radius changed.
+// sizePx (the map's side): the world point under it stays under it. A map that follows the aircraft zooms about
+// its centre and keeps following when the point is within keepFollowingShare of the side from the centre; about a
+// point farther out it lets go of the aircraft. Returns true when the radius changed.
 function zoomMapCamera(cam,cfg,factor,ax,ay,sizePx){
   const c=cfg||defaultMapViewConfig();
   if(!(factor>0)||!(sizePx>0))return false;
   const r=clampValue(cam.radiusM/factor,c.minRadiusM,c.maxRadiusM);
   if(r===cam.radiusM)return false;
-  if(Math.hypot(ax,ay)>c.keepFollowingPx){
+  if(!cam.follow||Math.hypot(ax,ay)>c.keepFollowingShare*sizePx){
     if(cam.follow)detachMapCamera(cam);
     const k=2*(cam.radiusM-r)/sizePx,cs=Math.cos(cam.rot),sn=Math.sin(cam.rot);
     cam.cx+=(ax*cs-ay*sn)*k;

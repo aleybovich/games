@@ -12,7 +12,8 @@ function defaultSessionConfig(){
     saveEveryMs:10000,     // a flight is saved this often (real time) while flying, besides pause, hide and close
     minClearanceM:60,      // a flight resumed in the air is never put lower than this above the ground or sea
     minAirspeedMs:33,      // ... nor slower than this (about 64 kt: clean, well clear of the stall)
-    cameraModes:[0,1,2],   // the camera views there are (chase, cabin, wide)
+    cameraModes:[0,2],     // the camera views there are (chase, wide)
+    retiredCameraModes:{1:0}, // views removed, and what a saved one reads as: the cabin view (1) comes back as chase
   };
 }
 
@@ -55,6 +56,13 @@ function validFlight(raw){
     throttle:raw.throttle,flaps:raw.flaps,trim:raw.trim,fuelKg:raw.fuelKg,engineOn:raw.engineOn});
 }
 
+// A saved camera view: one there is, a removed one as what replaced it (an old cabin view as chase), else null.
+function readCamera(camera,cfg){
+  if(cfg.cameraModes.indexOf(camera)>=0)return camera;
+  const retired=cfg.retiredCameraModes||{};
+  return typeof camera==='number'&&Object.prototype.hasOwnProperty.call(retired,camera)?retired[camera]:null;
+}
+
 /* A saved session read back: { task, camera, mapBig, flight } with anything missing, damaged or from another
    version left at its default (null, false). Never throws. */
 function readSession(raw,cfg){
@@ -62,7 +70,7 @@ function readSession(raw,cfg){
   if(!raw||typeof raw!=='object'||raw.v!==SESSION_VERSION)return empty;
   return {
     task:typeof raw.task==='string'&&raw.task?raw.task:null,
-    camera:cfg.cameraModes.indexOf(raw.camera)>=0?raw.camera:null,
+    camera:readCamera(raw.camera,cfg),
     mapBig:raw.mapBig===true,
     flight:validFlight(raw.flight),
   };
