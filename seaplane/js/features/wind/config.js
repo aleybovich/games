@@ -78,13 +78,7 @@ export const FORECAST = {
 export const READOUT = {
   refreshS: 0.5, // the chip is recomputed this often
   smoothingS: 2, // the live speed is averaged over about this time so the digits do not flicker
-  arrowStepDeg: 5, // the arrow turns in steps of this size
-};
-
-/* ---- start-of-flight message ---- */
-export const BRIEFING = {
-  seconds: 5,
-  strongFromKt: 17, // from this mean speed the message is shown as a caution
+  arrowMinTurnDeg: 2, // the arrow follows the nose every frame, but is turned on the page only when it is off by this much
 };
 
 /* ---- terrain: shelter ----
@@ -147,8 +141,6 @@ export const SEA = {
     { name: 'slight', weight: 0.45, minKt: 3, maxKt: 9 },
     { name: 'moderate', weight: 0.3, minKt: 10, maxKt: 16 },
   ],
-  // words for the start-of-flight message, by swell scale: the first entry the scale is below
-  names: [[0.45, 'smooth sea'], [0.8, 'light swell'], [1.2, 'moderate swell'], [1.6, 'heavy swell'], [Infinity, 'rough sea']],
 };
 
 /* ---- windsock ---- */

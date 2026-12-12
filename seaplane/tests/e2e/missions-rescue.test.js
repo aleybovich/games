@@ -37,7 +37,7 @@ const hud = () => game.evaluate(async () => {
   return {
     title: document.getElementById('obj-t').textContent,
     text: document.getElementById('obj-s').textContent,
-    target: !document.getElementById('h-brg').hidden,
+    target: !document.getElementById('mk').hidden,
     marker: target ? { x: target.x, z: target.z, label: target.label, owner: target.owner } : null,
   };
 });
@@ -206,7 +206,7 @@ test('search and rescue starts at several seeds with a tip in words and a marker
     assert.equal(plan.marker.exact, true, 'the default: the marker is on the party');
     const start = await hud();
     assert.match(start.text, /reported.*follow the marker/);
-    assert.equal(start.target, true, 'the heading box shows the target from the start');
+    assert.equal(start.target, true, 'the marker shows the target from the start');
     assert.equal(start.marker.label, 'Rescue');
     assert.equal(start.marker.owner, 'task');
     assert.ok(distance(start.marker, plan.target.pickup) <= RESCUE.MARKER_STEP_M, 'the marker is on the pickup');

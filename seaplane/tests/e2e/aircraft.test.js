@@ -1,11 +1,11 @@
 // Aircraft systems (js/features/aircraft): the Fuel & weight setting, payload, fuel, engine,
-// the take-off read-out and leaving cargo on the water.
+// the take-off run estimate and leaving cargo on the water.
 import test, { after, afterEach, before } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchGame } from '../harness/game.mjs';
-import { measureTakeoff, restoreDefaults } from '../harness/flights.mjs';
+import { restoreDefaults } from '../harness/flights.mjs';
 
 const ARTIFACTS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'artifacts');
 const BUILT_IN_TASKS = ['free', 'first', 'school', 'rings', 'precision', 'cargo', 'fire'];
@@ -36,7 +36,33 @@ function readPanel() {
     const element = panel.querySelector('.' + name);
     return element.hidden ? null : element.textContent;
   };
-  return { hidden: panel.hidden, fuel: box('ac-fuel'), load: box('ac-load'), status: box('ac-status'), className: panel.querySelector('.ac-status').className };
+  return { hidden: panel.hidden, fuel: box('ac-fuel'), load: box('ac-load'), status: box('ac-status') };
+}
+
+/**
+ * Page-side: a full-power take-off from rest at home, flaps 15, rotate at 51 kt, hold 8 degrees nose-up, with
+ * `fit` fitted and `cargoKg` aboard (a debug reset on the water first: it restores the default aircraft).
+ * Returns { runM, ias, estimateM } (estimateM: the service's estimateRun at the start), or null without a lift-off.
+ */
+function fittedTakeoff({ fit, cargoKg }) {
+  const sim = window.SeaplaneSim;
+  const service = sim.service('aircraft');
+  sim.debug.reset({ x: sim.world.home.x, z: sim.world.home.z, headingDeg: sim.world.home.heading * 180 / Math.PI });
+  if (fit) service.fit(fit);
+  service.load({ kg: cargoKg, label: 'Test cargo' });
+  const estimateM = service.estimateRun({ flapNotch: 1, headwindMs: 0 });
+  const start = { x: sim.plane.pos.x, z: sim.plane.pos.z };
+  let takeoff = null;
+  const stop = sim.on('takeoff', event => { takeoff = event; });
+  let rotated = false;
+  sim.debug.setPilot((dt, plane) => {
+    if (plane.kt > 51) rotated = true;
+    return { pitch: rotated ? Math.max(-0.5, Math.min(0.5, (8 * Math.PI / 180 - plane.pitch) * 3)) : 0, roll: 0, yaw: 0, throttle: 1, flaps: 1 };
+  });
+  for (let t = 0; t < 120 && !takeoff; t += 0.5) sim.debug.advance(0.5);
+  stop();
+  sim.debug.setPilot(null);
+  return takeoff ? { runM: Math.hypot(takeoff.x - start.x, takeoff.z - start.z), ias: takeoff.ias, estimateM } : null;
 }
 
 /** Page-side: the label on the action button, or null. */
@@ -73,7 +99,7 @@ test('Off: nothing burns, the mass stays 1900 kg and the HUD shows nothing new',
   assert.equal(await game.evaluate(() => window.SeaplaneSim.service('aircraft').refuel(50)), 0);
 });
 
-test('Real: fuel burns with power and the panel shows fuel, load and the take-off read-out', async () => {
+test('Real: fuel burns with power and the panel shows fuel and load, and no take-off box', async () => {
   assert.equal(await game.evaluate(setLevel, 'real'), 'real');
   await game.startTask('free', { seed: 1 });
   await game.advance(1);
@@ -81,7 +107,7 @@ test('Real: fuel burns with power and the panel shows fuel, load and the take-of
   assert.equal(onWater.hidden, false);
   assert.match(onWater.fuel, /^Fuel180kg/);
   assert.match(onWater.load, /^Load160kg.*1900/);
-  assert.match(onWater.status, /^Take-off\d+m.*of/);
+  assert.equal(onWater.status, null, 'no third box while the engine runs');
   await game.evaluate(() => window.SeaplaneSim.debug.setControls({ pitch: 0, roll: 0, yaw: 0, throttle: 1 }));
   await game.advance(60);
   const burned = await game.evaluate(() => 180 - window.SeaplaneSim.aircraft.fuelKg);
@@ -207,26 +233,10 @@ for (const level of ['off', 'real']) {
   });
 }
 
-test('Real: a heavier load gives a longer measured take-off run and the estimate tracks it', async () => {
-  await game.evaluate(setLevel, 'real');
-  await game.startTask('free', { seed: 1 });
-  const runs = [];
-  for (const cargoKg of [0, 400]) runs.push(await game.evaluate(measureTakeoff, { flaps: 1, cargoKg }));
-  const [light, heavy] = runs;
-  assert.ok(light && heavy, 'both took off');
-  assert.equal(light.massKg > 1890 && light.massKg <= 1900, true, `light ${light.massKg}`);
-  assert.ok(heavy.massKg > 2290, `heavy ${heavy.massKg}`);
-  assert.ok(heavy.runM > light.runM * 1.5, `heavy ${heavy.runM} m vs ${light.runM} m`);
-  for (const run of runs) {
-    const error = Math.abs(run.estimateM / run.runM - 1);
-    assert.ok(error < 0.15, `estimate ${run.estimateM} m vs measured ${run.runM} m`);
-  }
-});
-
 test('fit: another airframe flies differently until the next task start; the default one is untouched', async () => {
   await game.evaluate(setLevel, 'off');
   await game.startTask('free', { seed: 1 });
-  const standard = await game.evaluate(measureTakeoff, { flaps: 1, cargoKg: 300 });
+  const standard = await game.evaluate(fittedTakeoff, { fit: null, cargoKg: 300 });
   const fitted = await game.evaluate(() => {
     const sim = window.SeaplaneSim;
     const service = sim.service('aircraft');
@@ -240,30 +250,13 @@ test('fit: another airframe flies differently until the next task start; the def
   assert.deepEqual(fitted.aircraft, { lift: 1.15, drag: 0.85, power: 1.12 });
   assert.equal(fitted.limits.maxTakeoffMassKg, 2460);
   assert.equal(fitted.limits.maxCargoKg, 750);
-  // the same take-off with the fit on (the helper's reset is a debug reset on the water: it restores the default aircraft, so fit after it)
-  const better = await game.evaluate(() => {
-    const sim = window.SeaplaneSim;
-    const service = sim.service('aircraft');
-    sim.debug.reset({ x: sim.world.home.x, z: sim.world.home.z, headingDeg: sim.world.home.heading * 180 / Math.PI });
-    service.fit({ powerScale: 1.12, liftScale: 1.15 });
-    service.load({ kg: 300, label: 'Test cargo' });
-    const estimateM = service.estimateRun({ flapNotch: 1, headwindMs: 0 });
-    const start = { x: sim.plane.pos.x, z: sim.plane.pos.z };
-    let takeoff = null;
-    const stop = sim.on('takeoff', event => { takeoff = event; });
-    let rotated = false;
-    sim.debug.setPilot((dt, plane) => {
-      if (plane.kt > 51) rotated = true;
-      return { pitch: rotated ? Math.max(-0.5, Math.min(0.5, (8 * Math.PI / 180 - plane.pitch) * 3)) : 0, roll: 0, yaw: 0, throttle: 1, flaps: 1 };
-    });
-    for (let t = 0; t < 120 && !takeoff; t += 0.5) sim.debug.advance(0.5);
-    stop();
-    sim.debug.setPilot(null);
-    return takeoff ? { runM: Math.hypot(takeoff.x - start.x, takeoff.z - start.z), ias: takeoff.ias, estimateM } : null;
-  });
+  // the same take-off with the fit on
+  const better = await game.evaluate(fittedTakeoff, { fit: { powerScale: 1.12, liftScale: 1.15 }, cargoKg: 300 });
   assert.ok(better, 'it took off');
   assert.ok(better.runM < standard.runM * 0.8, `more power and lift: ${better.runM} m against ${standard.runM} m`);
   assert.ok(better.ias < standard.ias - 1, `lifts off slower: ${better.ias} against ${standard.ias} m/s`);
+  // the short lake mission plans with this estimate, so it must follow the airframe and the load
+  assert.ok(Math.abs(standard.estimateM / standard.runM - 1) < 0.2, `the estimate: ${standard.estimateM} m against ${standard.runM} m`);
   assert.ok(Math.abs(better.estimateM / better.runM - 1) < 0.2, `the estimate follows the fit: ${better.estimateM} m against ${better.runM} m`);
 
   await game.startTask('free', { seed: 1 });
@@ -275,15 +268,15 @@ test('fit: another airframe flies differently until the next task start; the def
   game.assertNoErrors();
 });
 
-test('estimateRun plans a run for other facts and matches takeoffRun for the present ones', async () => {
+test('estimateRun plans a run for other facts; the present aircraft in still air for those left out', async () => {
   await game.startTask('free', { seed: 1 });
   await game.advance(0.5);
   const runs = await game.evaluate(() => {
     const service = window.SeaplaneSim.service('aircraft');
     const massKg = service.payload().massKg;
     return {
-      present: service.takeoffRun(),
-      same: service.estimateRun({}),
+      present: service.estimateRun({}),
+      same: service.estimateRun({ massKg, flapNotch: window.SeaplaneSim.plane.flaps, headwindMs: 0 }),
       flaps: service.estimateRun({ flapNotch: 2, headwindMs: 0 }),
       heavy: service.estimateRun({ massKg: massKg + 400, flapNotch: 2, headwindMs: 0 }),
       headwind: service.estimateRun({ massKg: massKg + 400, flapNotch: 2, headwindMs: 6 }),
@@ -297,34 +290,6 @@ test('estimateRun plans a run for other facts and matches takeoffRun for the pre
   assert.ok(runs.heavy > runs.flaps, `${runs.heavy} m heavy vs ${runs.flaps} m`);
   assert.ok(runs.headwind < runs.heavy && runs.tailwind > runs.heavy, JSON.stringify(runs));
   assert.equal(runs.massAfter, runs.massBefore, 'planning puts nothing aboard');
-});
-
-test('the take-off read-out reads the water ahead and colours the margin', async () => {
-  await game.evaluate(setLevel, 'real');
-  await game.startTask('free', { seed: 1 });
-  await game.advance(0.5);
-  const result = await game.evaluate(() => {
-    const sim = window.SeaplaneSim;
-    const service = sim.service('aircraft');
-    const open = service.takeoffOutlook();
-    // a shore 200 m ahead of a heavy aircraft
-    const realHeight = sim.world.heightAt;
-    const home = sim.world.home;
-    const dirX = Math.sin(home.heading);
-    const dirZ = -Math.cos(home.heading);
-    sim.world.heightAt = (x, z) => ((x - home.x) * dirX + (z - home.z) * dirZ > 200 ? 5 : realHeight(x, z));
-    sim.debug.reset({ x: home.x + 20, z: home.z, headingDeg: home.heading * 180 / Math.PI });
-    service.load({ kg: 500, label: 'Rocks' });
-    sim.debug.advance(0.5);
-    const blocked = service.takeoffOutlook();
-    const className = document.querySelector('.ac-status').className;
-    sim.world.heightAt = realHeight;
-    return { open, blocked, className };
-  });
-  assert.ok(result.open.waterM > result.open.runM, `open water ${result.open.waterM} m for a ${result.open.runM} m run`);
-  assert.ok(result.blocked.waterM <= 200, `${result.blocked.waterM}`);
-  assert.equal(result.blocked.margin, 'short');
-  assert.match(result.className, /ac-to-short/);
 });
 
 test('cargo is left on the water with two presses; a task\'s own action keeps the button', async () => {

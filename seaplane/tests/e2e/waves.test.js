@@ -5,7 +5,6 @@ import assert from 'node:assert/strict';
 import { launchGame } from '../harness/game.mjs';
 
 const ORIGINAL_SEA = { swellScale: 1, chop: 1, whitecaps: 0, windDirX: 0, windDirZ: 0 };
-const SEA_WORDS = /^(Smooth sea|Light swell|Moderate swell|Heavy swell|Rough sea)$/;
 
 let game;
 before(async () => {
@@ -29,15 +28,6 @@ function readSea() {
     for (let z = -300; z <= 300; z += 75) heights.push(sim.world.waveAt(x, z));
   }
   return { sea: { ...sim.env.sea }, heights, highest: Math.max(...heights.map(Math.abs)) };
-}
-
-function readBanner() {
-  const banner = document.getElementById('banner');
-  return {
-    shown: !banner.hidden,
-    title: document.getElementById('banner-t').textContent,
-    text: document.getElementById('banner-s').textContent,
-  };
 }
 
 const setLevel = (settingId, label) => game.evaluate(clickLevel, [settingId, label]);
@@ -89,8 +79,6 @@ test('Easy: exactly the original wave heights, with or without wind', async () =
   const later = await game.evaluate(readSea);
   assert.equal(later.sea.swellScale, 1, 'and it stays that way');
   assert.ok(Math.abs(later.sea.windDirX - 1) < 1e-9 && Math.abs(later.sea.windDirZ) < 1e-9, 'the wind direction is on the water');
-  const banner = await game.evaluate(readBanner);
-  assert.ok(!/swell|sea/i.test(banner.title + banner.text), 'the standard sea is not news');
 });
 
 test('Real with wind: the sea follows the wind, smoothly', async () => {
@@ -121,7 +109,7 @@ test('Real with wind: the sea follows the wind, smoothly', async () => {
   assert.ok(rough.highest > calm.highest * 4, `waves ${rough.highest} m against ${calm.highest} m in the calm`);
 });
 
-test('Real with wind: a flight starts with the sea of its wind, and the message says both', async () => {
+test('Real with wind: a flight starts with the sea of its wind', async () => {
   const flights = await game.evaluate(async () => {
     const sim = window.SeaplaneSim;
     const seen = [];
@@ -131,7 +119,6 @@ test('Real with wind: a flight starts with the sea of its wind, and the message 
       seen.push({
         kt: sim.service('wind').report().speedKt,
         swellScale: sim.env.sea.swellScale,
-        text: document.getElementById('banner-s').textContent,
       });
     }
     return seen;
@@ -139,7 +126,6 @@ test('Real with wind: a flight starts with the sea of its wind, and the message 
   const calmest = flights.reduce((a, b) => (a.kt < b.kt ? a : b));
   const windiest = flights.reduce((a, b) => (a.kt > b.kt ? a : b));
   assert.ok(calmest.swellScale < 0.4 && windiest.swellScale > 1.4, `${calmest.swellScale} .. ${windiest.swellScale}`);
-  for (const flight of flights) assert.match(flight.text, /(sea|swell)\. Forecast only/);
 });
 
 test('Real without wind: a sea of the day, from flat calm to a moderate swell, the same for a seed', async () => {
@@ -150,7 +136,7 @@ test('Real without wind: a sea of the day, from flat calm to a moderate swell, t
     for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 3]) {
       sim.debug.setTaskSeed(seed);
       await sim.startTask('free');
-      seen.push({ sea: { ...sim.env.sea }, title: document.getElementById('banner-t').textContent, wind: sim.plane.wind.length() });
+      seen.push({ sea: { ...sim.env.sea }, wind: sim.plane.wind.length() });
     }
     return seen;
   });
@@ -159,7 +145,6 @@ test('Real without wind: a sea of the day, from flat calm to a moderate swell, t
   assert.ok(Math.max(...scales) > 1 && Math.max(...scales) <= 1.4, `roughest day ${Math.max(...scales)}`);
   assert.equal(flights[16].sea.swellScale, flights[2].sea.swellScale, 'seed 3 twice');
   for (const flight of flights) {
-    assert.match(flight.title, SEA_WORDS);
     assert.equal(flight.wind, 0, 'no wind');
     assert.deepEqual([flight.sea.windDirX, flight.sea.windDirZ], [0, 0]);
   }
@@ -180,7 +165,6 @@ test('the setting survives a reload; back on Easy with the wind off the sea is t
   await game.advance(2);
   const sea = await game.evaluate(readSea);
   assert.deepEqual(sea.sea, ORIGINAL_SEA);
-  assert.equal((await game.evaluate(readBanner)).shown, false, 'nothing to tell on a standard day');
 });
 
 test('a stored level the setting no longer has falls back to Easy', async () => {

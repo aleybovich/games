@@ -1,5 +1,5 @@
 // The wind feature in the running game: the setting, the wind the aircraft feels, the
-// HUD read-out, the start-of-flight message and the 'wind' service.
+// HUD read-out (its arrow turns with the nose; no message in the middle of the view) and the 'wind' service.
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { launchGame } from '../harness/game.mjs';
@@ -86,12 +86,11 @@ test('Off is the default: still air, the core sampler untouched, no read-out', a
   assert.deepEqual((await game.snapshot()).wind, [0, 0, 0]);
 });
 
-test('Easy: a light, steady wind the pilot is told about and sees on the HUD', async () => {
+test('Easy: a light, steady wind the pilot sees on the HUD chip, with no message in the middle of the view', async () => {
   assert.equal(await game.evaluate(clickWindLevel, 'Easy'), 'easy');
   await game.startTask('free', { seed: 5 });
   const start = await game.evaluate(readHud);
-  assert.equal(start.bannerShown, true);
-  assert.match(start.bannerTitle, /^Wind (calm|(N|NE|E|SE|S|SW|W|NW) \d+ kt)$/);
+  assert.equal(start.bannerShown, false, 'the chip tells the wind: no start-of-flight message');
 
   const felt = await game.evaluate(feelWind, 60);
   assert.ok(Math.max(...felt.speeds) <= 10, `strongest ${Math.max(...felt.speeds)} kt`);
@@ -109,6 +108,49 @@ test('Easy: a light, steady wind the pilot is told about and sees on the HUD', a
     assert.equal(hud.arrowShown, true);
     assert.match(hud.arrowTransform, /^rotate\(\d+deg\)$/);
   }
+});
+
+/**
+ * Page-side: a steady wind from `fromDeg`, the aircraft put in level flight at 300 m on `headingDeg`; returns the
+ * arrow's rotation after a few seconds, and how often the page was touched to turn it meanwhile.
+ */
+async function arrowOn([fromDeg, headingDeg]) {
+  const sim = window.SeaplaneSim;
+  sim.service('wind').override({ speedKt: 12, fromDeg });
+  sim.debug.reset({ x: 0, z: 0, headingDeg, y: 300, speed: 50 });
+  sim.debug.setControls({ pitch: 0, roll: 0, yaw: 0, throttle: 0.7 });
+  sim.debug.advance(2);
+  const arrow = document.querySelector('.wind-chip .wind-arrow');
+  let writes = 0;
+  const watch = new MutationObserver(records => { writes += records.length; });
+  watch.observe(arrow, { attributes: true, attributeFilter: ['style'] });
+  const { frames } = sim.debug.advance(3);
+  await Promise.resolve();
+  writes += watch.takeRecords().length;
+  watch.disconnect();
+  sim.debug.setControls(null);
+  const turned = Number(arrow.style.transform.match(/rotate\((-?\d+)deg\)/)[1]);
+  return { turned, heading: sim.plane.heading, writes, frames };
+}
+
+test('the arrow turns with the nose: up is a tailwind, down a headwind, sideways a crosswind; the page is touched only when it moved', async () => {
+  assert.equal(await game.evaluate(clickWindLevel, 'Easy'), 'easy');
+  await game.startTask('free', { seed: 5 });
+  const offBy = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
+  // a wind from the east (090): blowing west
+  const cases = [
+    { heading: 270, want: 0, what: 'flying west: a tailwind, up' },
+    { heading: 90, want: 180, what: 'flying east: a headwind, down' },
+    { heading: 0, want: 270, what: 'flying north: from the right, pointing left' },
+    { heading: 180, want: 90, what: 'flying south: from the left, pointing right' },
+  ];
+  for (const { heading, want, what } of cases) {
+    const seen = await game.evaluate(arrowOn, [90, heading]);
+    const expected = (want + heading - seen.heading + 360) % 360; // allow for the heading it has drifted to
+    assert.ok(offBy(seen.turned, expected) <= 4, `${what}: arrow at ${seen.turned} deg, heading ${seen.heading.toFixed(1)}`);
+    assert.ok(seen.writes * 4 < seen.frames, `${what}: turned on the page ${seen.writes} times in ${seen.frames} frames`);
+  }
+  await game.evaluate(() => window.SeaplaneSim.service('wind').clearOverride());
 });
 
 test('the conditions of a flight repeat for a seed and differ between seeds', async () => {
@@ -137,7 +179,7 @@ test('Real: a wider range across flights, and the HUD shows only the forecast', 
         report: wind.report(),
         forecast: wind.forecast(),
         chip: document.querySelector('.wind-chip .wind-text').textContent,
-        banner: document.getElementById('banner-t').textContent,
+        banner: !document.getElementById('banner').hidden,
       });
     }
     return seen;
@@ -149,7 +191,7 @@ test('Real: a wider range across flights, and the HUD shows only the forecast', 
   for (const flight of flights) {
     assert.match(flight.chip, FORECAST_TEXT);
     assert.equal(flight.chip, flight.forecast.text);
-    assert.equal(flight.banner, flight.forecast.calm ? 'Wind calm' : `Wind ${flight.forecast.text}`);
+    assert.equal(flight.banner, false, 'no start-of-flight message');
     assert.ok(flight.report.speedKt >= flight.forecast.minKt - 1e-9 && flight.report.speedKt <= flight.forecast.maxKt);
     assert.ok(flight.report.gustKt <= 30);
   }
@@ -159,7 +201,9 @@ test('Real: a wider range across flights, and the HUD shows only the forecast', 
 test('Real: on a strong day the aircraft feels gusts and lulls within the range of the day', async () => {
   await game.startTask('free', { seed: 1 });
   await game.evaluate(() => window.SeaplaneSim.service('wind').override({ speedKt: 20, fromDeg: 0, gustKt: 26 }));
-  const felt = await game.evaluate(feelWind, 120);
+  // four minutes: the gust pattern runs on the simulation clock, which earlier tests move on, and in two minutes
+  // some stretches of it span barely 5 kt; in four every stretch spans more than 6
+  const felt = await game.evaluate(feelWind, 240);
   assert.ok(Math.min(...felt.speeds) >= 14 - 0.01 && Math.max(...felt.speeds) <= 26 + 0.01);
   assert.ok(Math.max(...felt.speeds) - Math.min(...felt.speeds) > 5, 'gusts and lulls');
   const hud = await game.evaluate(readHud);
@@ -201,13 +245,13 @@ test('switching to Off in the middle of a flight stops the wind and hides the re
   assert.equal(after.report.calm, true);
 });
 
-test('switching the wind on in the middle of a flight starts it and tells the pilot', async () => {
+test('switching the wind on in the middle of a flight starts it and shows it on the chip, without a message', async () => {
   await game.evaluate(() => window.SeaplaneSim.ui.banner(null));
   assert.equal(await game.evaluate(clickWindLevel, 'Easy'), 'easy');
   await game.evaluate(() => window.SeaplaneSim.emit('menu:close'));
   await game.advance(1);
   const hud = await game.evaluate(readHud);
-  assert.equal(hud.bannerShown, true);
+  assert.equal(hud.bannerShown, false);
   assert.equal(hud.chipShown, true);
   assert.match(hud.text, LIVE_TEXT);
 });

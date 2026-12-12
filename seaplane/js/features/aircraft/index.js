@@ -1,6 +1,6 @@
 // Aircraft systems (PLAN 1.3): payload, fuel burn, engine failure, take-off run estimate, and
 // the Fuel & weight setting. Provides the 'aircraft' service (docs/ARCHITECTURE.md 4.13). This
-// file only wires the pure models (systems, take-off, unload prompt, read-out) and the HUD panel
+// file only wires the pure models (systems, take-off run, unload prompt, read-out) and the HUD panel
 // to the simulator.
 import {
   ACTION_OWNER,
@@ -23,16 +23,14 @@ import {
   LEVEL_REAL,
   SETTING_ID,
   SETTING_LABEL,
-  TAKEOFF_READOUT_MAX_SPEED_MS,
-  WIND_SMOOTHING_S,
 } from './config.js';
 import { createAircraftPanel } from './aircraft-view.js';
 import { startsCold, switchAction, switchFace } from './engine-switch-model.js';
 import { createEngineSwitch } from './engine-switch-view.js';
 import { displayEnduranceMin, fuelLevel } from './fuel-model.js';
-import { panelContent, roundDistanceM } from './readout-model.js';
+import { panelContent } from './readout-model.js';
 import { createSystems } from './systems-model.js';
-import { createTakeoffOutlook, estimateTakeoffRunM, headwindMs } from './takeoff-model.js';
+import { estimateTakeoffRunM } from './takeoff-model.js';
 import { canLeaveCargo, createUnloadPrompt, pressPrompt, promptLabel, updatePrompt } from './unload-model.js';
 
 const WIDGET_ID = 'aircraft';
@@ -49,15 +47,12 @@ export function install(sim) {
   const aircraft = sim.aircraft;
   const plane = sim.plane;
   const systems = createSystems(aircraft);
-  const outlook = createTakeoffOutlook((x, z) => sim.world.heightAt(x, z));
   const prompt = createUnloadPrompt();
   const panel = createAircraftPanel();
   // reused every frame, so the per-frame work allocates nothing
-  const takeoffFacts = { x: 0, z: 0, headingDeg: 0, massKg: 0, flapNotch: 0, powerScale: 1, liftScale: 1, headwindMs: 0 };
   const unloadFacts = { onWater: false, crashed: false, groundSpeedMs: 0, throttle: 0, waterTimeS: 0, leavableKg: 0 };
-  const panelFacts = { real: false, cargoKg: 0, engineRunning: true, takeoffWanted: false };
+  const panelFacts = { real: false, cargoKg: 0, engineRunning: true };
   const content = { fuel: false, load: false, status: 'hidden' };
-  let smoothedHeadwindMs = 0;
   let widget = null; // the HUD widget handle while the panel has something to show
   let engineWasRunning = aircraft.engine.running;
 
@@ -79,55 +74,30 @@ export function install(sim) {
   const isFlying = () => sim.mode() === 'fly';
   const isReal = () => systems.level() === LEVEL_REAL;
 
-  /* ---- wind and take-off ---- */
+  /* ---- the take-off run, for planning (the short lake mission sizes its load and its way out with it) ---- */
 
-  function headwindNowMs() {
-    const wind = plane.wind;
-    return wind ? headwindMs(wind.x, wind.z, plane.heading) : 0;
-  }
-
-  function smoothHeadwind(seconds) {
-    const blend = Math.min(1, seconds / WIND_SMOOTHING_S);
-    smoothedHeadwindMs += (headwindNowMs() - smoothedHeadwindMs) * blend;
-  }
-
-  function collectTakeoffFacts() {
-    takeoffFacts.x = plane.pos.x;
-    takeoffFacts.z = plane.pos.z;
-    takeoffFacts.headingDeg = plane.heading;
-    takeoffFacts.massKg = aircraft.totalMassKg();
-    takeoffFacts.flapNotch = plane.flaps;
-    takeoffFacts.powerScale = aircraft.thrustScale();
-    takeoffFacts.liftScale = systems.currentFit().liftScale;
-    takeoffFacts.headwindMs = smoothedHeadwindMs;
-    return takeoffFacts;
-  }
-
-  function takeoffRun() {
-    return estimateTakeoffRunM(collectTakeoffFacts());
-  }
-
-  /** The run for other facts, e.g. a heavier load: facts left out ({ massKg, flapNotch, headwindMs, powerScale, liftScale }) are the present ones. */
+  /**
+   * The run from rest to lift-off for facts { massKg, flapNotch, headwindMs, powerScale, liftScale }:
+   * those left out are the present aircraft's (mass, flaps, engine, wing), in still air.
+   */
   function estimateRun(facts) {
-    return estimateTakeoffRunM(Object.assign({}, collectTakeoffFacts(), facts));
-  }
-
-  function takeoffOutlook() {
-    return Object.assign({}, outlook.update(collectTakeoffFacts()));
+    const present = {
+      massKg: aircraft.totalMassKg(),
+      flapNotch: plane.flaps,
+      headwindMs: 0,
+      powerScale: aircraft.thrustScale(),
+      liftScale: systems.currentFit().liftScale,
+    };
+    return estimateTakeoffRunM(Object.assign(present, facts));
   }
 
   /* ---- HUD ---- */
-
-  function takeoffReadoutWanted() {
-    return plane.onWater && !plane.crashed && plane.groundSpeed < TAKEOFF_READOUT_MAX_SPEED_MS;
-  }
 
   function decidePanel() {
     panelFacts.real = isReal();
     panelFacts.cargoKg = systems.cargoKg();
     // an engine the pilot switched off needs no warning box: the engine switch reads START (no room on a phone held upright)
     panelFacts.engineRunning = aircraft.engine.running || systems.engineReason() === ENGINE_REASON_PILOT;
-    panelFacts.takeoffWanted = takeoffReadoutWanted();
     return panelContent(panelFacts, content);
   }
 
@@ -142,14 +112,8 @@ export function install(sim) {
     panel.showLoad(Math.round(aircraft.payloadKg), Math.round(massKg), systems.overweightNowKg() > 0);
   }
 
-  function showTakeoff() {
-    const now = outlook.update(collectTakeoffFacts());
-    panel.showTakeoff(roundDistanceM(now.runM), roundDistanceM(now.waterM), now.capped, now.margin);
-  }
-
   function showStatus(status) {
     if (status === 'engine') panel.showEngineOut(systems.engineReason() || ENGINE_REASON_DEFAULT);
-    else if (status === 'takeoff') showTakeoff();
     else panel.hideStatus();
   }
 
@@ -430,7 +394,6 @@ export function install(sim) {
     } else {
       startForAirborne();
     }
-    smoothedHeadwindMs = headwindNowMs();
     refreshHud();
     showSwitch();
   }
@@ -441,7 +404,6 @@ export function install(sim) {
     systems.burn(plane.rpm, seconds);
     announceLowFuel();
     announceEngineChange(false);
-    smoothHeadwind(seconds);
     updateUnloadOffer(seconds);
     refreshHud();
     showSwitch();
@@ -479,9 +441,7 @@ export function install(sim) {
     startEngine,
     stopEngine,
     engine: systems.engine,
-    takeoffRun,
     estimateRun,
-    takeoffOutlook,
     defaults: () => Object.assign({}, systems.defaults),
   });
 }

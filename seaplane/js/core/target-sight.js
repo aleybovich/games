@@ -1,6 +1,6 @@
 'use strict';
 /* js/core/target-sight.js: whether the navigation target is in the pilot's line of sight or behind terrain, for the
-   HUD marker, the heading box and the nav map (docs/ARCHITECTURE.md 4.9). The logic is js/core/sightline-model.js;
+   HUD marker and the nav map (docs/ARCHITECTURE.md 4.9). The logic is js/core/sightline-model.js;
    this keeps its state and runs it on the real terrain (terrainHeight) and the aircraft as it flies. */
 const TARGET_SIGHT={
   cfg:defaultSightConfig(),
