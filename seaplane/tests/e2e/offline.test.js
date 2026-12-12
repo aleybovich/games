@@ -49,7 +49,7 @@ test('after one visit the game starts and flies with no network at all', async (
     const state = await game.evaluate(() => ({
       mode: window.SeaplaneSim.mode(),
       features: window.SeaplaneSim.features,
-      tasks: window.SeaplaneSim.tasks.length,
+      tasks: window.SeaplaneSim.tasks.map(task => task.id),
       controlled: !!navigator.serviceWorker.controller,
     }));
     assert.equal(state.mode, 'menu');
@@ -57,9 +57,9 @@ test('after one visit the game starts and flies with no network at all', async (
     assert.equal(state.features.ready, true);
     assert.deepEqual(state.features.failed, []);
     assert.equal(state.features.loaded.length, 10, 'every feature module loaded from the saved copy');
-    assert.ok(state.tasks >= 7);
+    assert.deepEqual(state.tasks, ['free', 'school', 'school-fly', 'rings', 'career'], 'the work game, the lessons and the test flight');
 
-    await game.startTask('free');
+    await game.startTask('career'); // the game itself: Start flying
     await game.advance(5);
     assert.equal((await game.snapshot()).mode, 'fly');
     game.assertNoErrors();
@@ -92,7 +92,7 @@ test('the games hub saves the game: it starts offline even if it was never opene
     assert.equal(state.mode, 'menu');
     assert.equal(state.loaded, 10);
     assert.deepEqual(state.failed, []);
-    await game.startTask('free');
+    await game.startTask('career'); // the game itself: Start flying
     await game.advance(2);
     assert.equal((await game.snapshot()).mode, 'fly');
     // expected without a network: the web font (never fetched through the hub) and the game's own

@@ -99,11 +99,10 @@ export function createMechanicView(sim, spec, rand) {
   const shadows = sim.ui.getSetting('graphics') === 'high';
   const mech = createMechanic({ rand });
   const party = mech.party;
-  const member = party.members[0];
   const crowd = createCrowdView(sim, party, rand, [MECHANIC_LOOK]);
   const can = createCan(shadows);
   const spanner = createSpanner();
-  const cowl = createCowlPanel();
+  const cowl = createCowlPanel(sim.aircraft.look());
   const loose = new THREE.Group(); // the can while it stands on the float
   const craft = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, speed: 0, onWater: false };
   const air = { x: 0, z: 0 };

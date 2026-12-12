@@ -1,10 +1,11 @@
-// Pictures of the rescue's figures on the bench (tests/harness/lab/figure-lab.html): looks, faces and every pose and
-// move in a row, for looking at (the Read tool shows PNGs).
+// Pictures of the work game's people (survivors, the mechanic: js/features/missions/rescue/) on the bench
+// (tests/harness/lab/figure-lab.html): looks, faces and every pose and move in a row, for looking at (the Read tool
+// shows PNGs).
 //
 //   node tests/harness/figure-lab.mjs                 every sheet, 1280 x 520
 //   node tests/harness/figure-lab.mjs looks walk      some sheets
 //
-// Files: tests/artifacts/rescue-seq/lab-<sheet>.png
+// Files: tests/artifacts/figure-lab/lab-<sheet>.png
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -14,8 +15,8 @@ import { installRoutes, ORIGIN } from './routes.mjs';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 const SEAPLANE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const OUT = path.join(SEAPLANE_DIR, 'tests', 'artifacts', 'rescue-seq');
-const ALL = ['looks', 'backs', 'faces', 'wave', 'walk', 'walkfront', 'wade', 'swim', 'swimtop', 'tread', 'sit', 'climbout', 'climbin', 'climbdown', 'step', 'sitdown'];
+const OUT = path.join(SEAPLANE_DIR, 'tests', 'artifacts', 'figure-lab');
+const ALL = ['looks', 'backs', 'faces', 'wave', 'walk', 'walkfront', 'narrow', 'work', 'sit', 'climbin', 'climbdown', 'step', 'sitdown'];
 
 const sheets = process.argv.slice(2).length ? process.argv.slice(2) : ALL;
 fs.mkdirSync(OUT, { recursive: true });

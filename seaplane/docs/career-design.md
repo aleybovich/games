@@ -4,7 +4,9 @@
 > upgrades or a different plane. What is built is described in `docs/PLAN.md` section 1.2 and
 > `docs/ARCHITECTURE.md` section 4.18. This file is kept as history only: nothing below is a plan, and
 > the clock, expiring jobs, fuel prices, upkeep, plan screen, reputation and settlements it describes
-> were removed or never built.
+> were removed or never built. The aircraft service's `estimateRun` and `takeoffOutlook`, and the missions'
+> `lake-model` and `departure-model`, which the text below builds on, went with the short lake mission
+> (ARCHITECTURE 4.13); the missions named here are now jobs and events of the one work game (PLAN 1.5).
 
 > Design notes behind PLAN §1.2. Where they differ, PLAN §1.2 and its Decided list win (a game
 > clock, but pay per job and no penalty for being slow; jobs left on a board expire on the clock,
@@ -48,7 +50,7 @@ UI and a few world models.
 | Exists | What the career gets out of it |
 |---|---|
 | Cabin records (`sim.world.cabinInChunk`, `cabinsWithin`): stable `id`, dock, berth, approach lane (`openWaterM`), straight water through the approach (`runwayM`, at least 700 m), `shelter` 0..1 | Every cabin is a client and a destination with known difficulty: exposed (low shelter: wind and waves) or tucked away, long or short lane. About one cabin per 11 km² of coast, five within 4 km of home. Deterministic, so a save can keep ids. |
-| `aircraft` service: cargo with labels, `fixed` loads (passengers), unload by label, fuel burn with power, refuel, `estimateRun(facts)`, `takeoffOutlook()`, MTOW 2310 kg, hold 600 kg, tank 260 kg, low fuel warnings | The load sheet: fuel against payload against water length, computed by the game's own calibrated estimate. Partial unloads at each stop of a round. |
+| `aircraft` service: cargo with labels, `fixed` loads (passengers), unload by label, fuel burn with power, refuel, `estimateRun(facts)` and `takeoffOutlook()` (both removed since), MTOW 2310 kg, hold 600 kg, tank 260 kg, low fuel warnings | The load sheet: fuel against payload against water length, computed by the game's own calibrated estimate. Partial unloads at each stop of a round. |
 | `flightlog`: landing grade A–F with facts, logbook, `record()` | Pay bonuses and penalties for landing quality, damage after hard landings, a logbook entry per job. |
 | Scenic `comfort-model` (g, bank, vertical speed, roll/pitch rates, stall, landing) | Passenger comfort and tips, medevac patient care. |
 | Scenic `sights-model` (peaks, narrow fjords, islands, sea cliffs) | Sightseeing routes from lodges. |
@@ -135,7 +137,7 @@ numbers; the decision is the player's.
 |---|---|---|
 | **Payload** (paid kg) | MTOW 2,310 kg: empty 1,560 + pilot 80 leaves 670 kg for fuel *and* payload; the hold takes 600 | Load bar with MTOW mark; "you can take 430 kg with this fuel" |
 | **Fuel aboard** | Each 10 kg of fuel is 10 kg of cargo not carried, and costs money; too little breaks the reserve | Fuel slider: trip fuel + reserve (30 min cruise, about 40 kg) shown as a band |
-| **Water length** | Take-off run grows with mass, shrinks with flaps 30 and headwind; lakes and coves are short | Take-off check for origin *and* destination at the planned mass, using `estimateRun` and the site's runway or the lake's sure load |
+| **Water length** | Take-off run grows with mass, shrinks with flaps 30 and headwind; lakes and coves are short | Take-off check for origin *and* destination at the planned mass, using `estimateRun` (removed since) and the site's runway or the lake's sure load |
 | **Fuel price by place** | Home is cheap, remote caches dear; carrying extra fuel costs payload | Price per kg on each dock card; "fill here for the return?" |
 | **Wind and waves** | Exposed docks (low `shelter`) on a Real day: crosswind, chop, a tailwind take-off out of a cove | Forecast on the job card; the dock's shelter shown as a small icon |
 | (Dropped: no clock) **Time** | Deadlines (medevac, fish spoilage, before dark), the career clock | Countdown chip in the HUD; "dusk in 1 h 10" |
@@ -231,7 +233,7 @@ module, never by importing another feature: section 12).
 - **Skill**: the short lake puzzle: water length, flaps 30, the lowest way out, how much to take;
   leaving crates for a second trip is legitimate and paid by kg delivered.
 - **Pays more**: per kg out, a premium for one-trip extraction, conditions.
-- **Reuses**: `lake-model` and `departure-model` (sure load, climb-out), `estimateRun`, the unload
+- **Reuses**: `lake-model` and `departure-model` (sure load, climb-out), `estimateRun` (all removed since), the unload
   prompt, `takeoffOutlook`. The lake camp is a new site kind (section 7.2), not a cabin.
 
 ### 4.8 Survey and photo lines (needs a Camera hatch)
@@ -662,7 +664,7 @@ phone; nothing covers the throttle, stick zone, flaps or action button (PLAN rul
 +------------------------------+----------------------------------+
 ```
 - Fuel is a slider snapping to 5 kg; it shows trip fuel plus the reserve band and the cost.
-- The take-off checks use `aircraft.estimateRun` with the planned mass, flap 15/30 and the forecast
+- The take-off checks use `aircraft.estimateRun` (removed since) with the planned mass, flap 15/30 and the forecast
   wind component on the site's runway heading; a lake uses the lake's sure load instead.
 - "Go" loads everything (`aircraft.load` per item, `refuel`) and closes the menu.
 
