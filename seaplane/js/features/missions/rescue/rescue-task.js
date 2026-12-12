@@ -1,6 +1,6 @@
 // Search and rescue (PLAN 1.5): a tip in words and a marker, a stranded party with a signal fire on a shore (or a
 // skiff adrift with a flare), and a pier to bring them to. Fly to the marker, land nearby, taxi up and stop: they
-// wade and swim out (or row over) and climb aboard. Then fly them to the pier and lay a float against it: they step
+// wade and swim out (or row over, make a line fast to a float and haul their skiff alongside) and climb aboard. Then fly them to the pier and lay a float against it: they step
 // out and walk up the pier. Scored on the time to the berth and the two landings.
 // Wiring only: the rules are the *-model.js files beside this one, the pictures the *-view.js files.
 import { COMMON, RESCUE } from '../config.js';
@@ -15,6 +15,7 @@ import { createObjective } from '../shared/objective.js';
 import { recordResult } from '../shared/records.js';
 import { createSearchMarker, updateSearchMarker } from './marker-model.js';
 import { STEP, writeObjective } from './objective-model.js';
+import { BOARDING } from './people-model.js';
 import { pickupOffBeach } from './party-model.js';
 import { createPartyView } from './party-view.js';
 import { fallbackPier, isBerthed, pierOffShore } from './pier-model.js';
@@ -61,7 +62,7 @@ export function createRescueTask(sim) {
   const words = { title: '', text: '' };
   const state = {
     step: STEP.SEARCH, tip: null, exact: true, found: false, tookOff: false, onWater: true,
-    nearPickup: false, stoppedShort: false, nearPier: false, flownSincePickup: false, gapM: null, ashore: false, timeS: 0,
+    nearPickup: false, stoppedShort: false, boarding: BOARDING.NONE, nearPier: false, flownSincePickup: false, gapM: null, ashore: false, timeS: 0,
   };
 
   function onLanding(landing) {
@@ -99,6 +100,7 @@ export function createRescueTask(sim) {
       tookOff: false,
       flownSincePickup: false,
       spotted: false,
+      lineFast: false,
       nextCheckS: 0,
       lastLanding: null,
       pickupLanding: null,
@@ -122,6 +124,16 @@ export function createRescueTask(sim) {
     if (run.target.kind === 'boat') boatPosition(run.target, run.drift, ctx.time, run.position);
     const wind = windAtParty();
     run.party.update(ctx.time, run.position, wind.x, wind.z);
+    followSkiff();
+  }
+
+  /** A skiff its crew has rowed off (or the wind has taken) is where the people in it are, not where the drift had it. */
+  function followSkiff() {
+    if (run.target.kind !== 'boat' || run.party.adrift()) return;
+    const people = run.party.where();
+    if (!people) return;
+    run.position.x = people.x;
+    run.position.z = people.z;
   }
 
   /** The air at the party, for its smoke and flare (shared/air-at.js). */
@@ -174,6 +186,7 @@ export function createRescueTask(sim) {
     state.onWater = plane.onWater;
     state.nearPickup = distance2d(plane.pos, run.pickup) < RESCUE.PICKUP_RADIUS_M * NEAR_PICKUP_RADII;
     state.stoppedShort = state.nearPickup && plane.onWater && plane.groundSpeed < COMMON.STOPPED_MS && !isInReach(plane);
+    state.boarding = run.party.stage();
     state.gapM = gapToPier();
     state.ashore = run.ashoreAtS !== null;
     state.nearPier = distance2d(plane.pos, run.pier.berth) < (plane.onWater ? RESCUE.PIER_BERTH_RADIUS_M * NEAR_PICKUP_RADII : NEAR_PIER_M);
@@ -224,12 +237,20 @@ export function createRescueTask(sim) {
       ctx.toast('You have drifted away from them: taxi back and stop.');
       return true;
     }
+    tellOfLine(ctx);
     if (!run.party.aboard()) return true;
     run.step = STEP.DELIVER;
     run.pickupLanding = run.lastLanding;
     run.lastLanding = null;
     ctx.toast('All aboard! Now fly them to the pier.');
     return true;
+  }
+
+  /** The skiff's line is on the float: said once each time it is made fast. */
+  function tellOfLine(ctx) {
+    const fast = run.party.stage() === BOARDING.LINE;
+    if (fast && !run.lineFast) ctx.toast('Line made fast to the float: they haul the skiff in.');
+    run.lineFast = fast || (run.lineFast && run.party.stage() === BOARDING.CLIMBING);
   }
 
   function deliver(ctx) {

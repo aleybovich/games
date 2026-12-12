@@ -405,12 +405,18 @@ function followPeople([seconds, until]) {
   const last = figures.map(() => null);
   const first = figures.map(() => null);
   const planeThen = figures.map(() => null);
+  const lines = [];
+  scene.traverse(object => {
+    if (object.name === 'rescue-line') lines.push(object);
+  });
   let furthest = 0;
   let took = 0;
+  let lineS = 0;
   let engineRan = false;
   for (; took < seconds && !done(); took += 0.5) {
     sim.debug.advance(0.5);
     engineRan = engineRan || (!done() && sim.aircraft.engine.running);
+    if (lines.some(line => line.visible)) lineS += 0.5;
     figures.forEach((figure, i) => {
       if (!shown(figure)) return;
       const now = place(figure);
@@ -422,7 +428,7 @@ function followPeople([seconds, until]) {
       last[i] = now;
     });
   }
-  return { done: done(), took, furthest, first, planeThen, last, plane: plane(), engineRan };
+  return { done: done(), took, furthest, first, planeThen, last, plane: plane(), engineRan, lineS };
 }
 
 /** Nobody moves further in half a second than somebody swimming, rowed or stepping does (m); the aircraft drifts a little. */
@@ -554,9 +560,10 @@ test('stopped too far off, the pilot is asked closer; a skiff is rowed over and 
   assert.match(far.text, /Closer: taxi right up to the skiff and stop/);
   assert.equal(await game.evaluate(() => window.SeaplaneSim.aircraft.engine.running), true);
   await game.evaluate(park, [plan.target, 22]);
-  assert.match((await hud()).text, /Hold still: they row over and are coming aboard/);
+  assert.match((await hud()).text, /Engine stopped: they row over with a line for your float/);
   const row = await game.evaluate(followPeople, [150, 'pier']);
   assert.equal(row.done, true, 'all aboard');
+  assert.ok(row.lineS > 0, 'a line was made fast to the float for ' + row.lineS + ' s');
   assert.ok(row.furthest <= HALF_SECOND_M + 0.3, 'rowed over: at most ' + row.furthest.toFixed(2) + ' m in half a second');
   for (const at of row.last) assert.ok(distance(at, row.plane) < 2.5, 'last seen at the aircraft\'s door');
   // the skiff is left alongside, empty
@@ -573,8 +580,124 @@ test('stopped too far off, the pilot is asked closer; a skiff is rowed over and 
     });
     return nearest;
   });
-  assert.ok(skiff < 6, 'the empty skiff lies by the float: ' + skiff);
+  assert.ok(skiff < 8, 'the empty skiff, cast off, lies by the float: ' + skiff);
   game.assertNoErrors();
+});
+
+/**
+ * Page side: a skiff rescue (seed 2) with a steady wind from the east, the aircraft at rest `offM` east of the
+ * marker, nose into the wind: follows it until everybody is aboard. -> { aboardS, lineS, driftMs }.
+ */
+function boardInWind([kt, offM]) {
+  /* global scene */
+  const sim = window.SeaplaneSim;
+  sim.service('wind').override({ speedKt: Math.max(kt, 0.01), fromDeg: 90, gustKt: kt * 1.3 });
+  sim.debug.advance(0.5);
+  const marker = sim.map.target();
+  sim.debug.reset({ x: marker.x + offM, z: marker.z, headingDeg: 90 });
+  sim.debug.setControls({ pitch: 0, roll: 0, yaw: 0, throttle: 0, flaps: 0 });
+  const lines = [];
+  scene.traverse(object => {
+    if (object.name === 'rescue-line') lines.push(object);
+  });
+  let lineS = 0, driftMs = 0, aboardS = null;
+  let was = { x: sim.plane.pos.x, z: sim.plane.pos.z };
+  for (let t = 0.5; t <= 300 && aboardS === null; t += 0.5) {
+    sim.debug.advance(0.5);
+    if (lines.some(line => line.visible)) lineS += 0.5;
+    driftMs = Math.max(driftMs, Math.hypot(sim.plane.pos.x - was.x, sim.plane.pos.z - was.z) / 0.5);
+    was = { x: sim.plane.pos.x, z: sim.plane.pos.z };
+    if ((sim.map.target() || {}).label === 'Pier') aboardS = t;
+  }
+  return { aboardS, lineS, driftMs, mode: sim.mode() };
+}
+
+test('in wind the aircraft weathervanes and drifts, engine stopped: the skiff makes a line fast and its crew still comes aboard', async () => {
+  await game.evaluate(() => document.querySelectorAll('#settings [data-setting="wind"] .seg button')[2].click());
+  try {
+    // 10 kt: the float drifts faster than a skiff can be eased in; 22 kt gusting 29: the strongest wind there is,
+    // the aircraft sailing off downwind of the skiff at 2 to 3 m/s
+    for (const [kt, offM, mostS] of [[10, 22, 80], [22, 22, 80], [22, -40, 240]]) {
+      await startRescue(2);
+      const run = await game.evaluate(boardInWind, [kt, offM]);
+      const where = `${kt} kt, stopped ${offM} m ${offM > 0 ? 'upwind' : 'downwind'} of the skiff`;
+      assert.ok(run.aboardS !== null && run.aboardS <= mostS, `${where}: all aboard after ${run.aboardS} s (${run.mode})`);
+      assert.ok(run.lineS >= 5, `${where}: on a line for ${run.lineS} s`);
+      if (kt >= 20) assert.ok(run.driftMs > 1.5, `${where}: the aircraft sailed at ${run.driftMs.toFixed(1)} m/s`);
+    }
+  } finally {
+    await game.evaluate(() => {
+      window.SeaplaneSim.service('wind').clearOverride();
+      document.querySelectorAll('#settings [data-setting="wind"] .seg button')[0].click();
+    });
+  }
+  game.assertNoErrors();
+});
+
+/**
+ * Page side: taxis straight at the waiting skiff (seed 2), holding `speedMs` over the water (full power for a
+ * take-off run when it is more than 5). -> { touched, nearest (m, the skiff's crew to a float's middle line while
+ * abeam of the float), slowed (m/s lost at the touch), crashed, reason, moved (m, how far the skiff was shoved) }.
+ */
+function taxiIntoSkiff([speedMs]) {
+  /* global scene */
+  const sim = window.SeaplaneSim;
+  const D2R = Math.PI / 180;
+  sim.debug.advance(0.5);
+  const marker = sim.map.target();
+  const fast = speedMs > 5;
+  sim.debug.reset({ x: marker.x - (fast ? 220 : 130), z: marker.z + 0.9, headingDeg: 90 });
+  sim.debug.setPilot((dt, plane) => {
+    const goal = sim.map.target() || marker;
+    const off = ((Math.atan2(goal.x - plane.pos.x, -(goal.z + 0.9 - plane.pos.z)) / D2R - plane.heading + 540) % 360) - 180;
+    const throttle = fast ? 1 : Math.max(0, Math.min(0.5, 0.15 + (speedMs - plane.groundSpeed) * 0.25));
+    return { pitch: fast ? 0.3 : 0, roll: 0, yaw: Math.max(-0.5, Math.min(0.5, off * 0.05)), throttle, flaps: 0 };
+  });
+  const figures = [];
+  scene.traverse(object => {
+    if (object.name === 'rescue-person') figures.push(object);
+  });
+  const crew = () => figures[0].getWorldPosition(new THREE.Vector3());
+  const first = crew();
+  let nearest = Infinity, before = 0, least = Infinity, touched = false;
+  for (let t = 0; t < 120 && sim.mode() === 'fly' && !sim.plane.crashed; t += 0.1) {
+    sim.debug.advance(0.1);
+    const plane = sim.plane;
+    const at = crew();
+    const yaw = -plane.heading * D2R;
+    const dx = at.x - plane.pos.x, dz = at.z - plane.pos.z;
+    const lx = dx * Math.cos(yaw) - dz * Math.sin(yaw), lz = dx * Math.sin(yaw) + dz * Math.cos(yaw);
+    if (lz > -3.3 && lz < 3.5) nearest = Math.min(nearest, Math.abs(Math.abs(lx) - 1.35));
+    const moved = Math.hypot(at.x - first.x, at.z - first.z);
+    if (!touched && moved > 0.4) {
+      touched = true;
+      before = plane.groundSpeed;
+    }
+    if (touched) least = Math.min(least, plane.groundSpeed);
+    if (touched && (moved > 6 || lz > 6)) break;
+    if (!touched) before = plane.groundSpeed;
+  }
+  sim.debug.setPilot(null);
+  const last = crew();
+  return {
+    touched, nearest, slowed: before - least, crashed: Boolean(sim.plane.crashed), reason: sim.plane.crashReason || '',
+    moved: Math.hypot(last.x - first.x, last.z - first.z),
+  };
+}
+
+test('the skiff is solid: a float at a taxi shoves it aside and is checked a little; a take-off run through it is a crash', async () => {
+  await startRescue(2);
+  const bump = await game.evaluate(taxiIntoSkiff, [2.6]);
+  assert.equal(bump.crashed, false, 'a taxi is a bump: ' + bump.reason);
+  assert.equal(bump.touched, true, 'the skiff was shoved');
+  assert.ok(bump.moved > 1, 'shoved ' + bump.moved.toFixed(1) + ' m out of the way');
+  assert.ok(bump.nearest > 0.5, 'no float went through the skiff: its crew stayed ' + bump.nearest.toFixed(2) + ' m from a float\'s middle line');
+  assert.ok(bump.slowed > 0.02 && bump.slowed < 2.6, 'the aircraft is checked, not stopped dead: ' + bump.slowed.toFixed(2) + ' m/s');
+  await startRescue(2);
+  const run = await game.evaluate(taxiIntoSkiff, [30]);
+  assert.equal(run.crashed, true, 'a take-off run through the skiff is a crash');
+  assert.match(run.reason, /Struck the survivors' boat/);
+  game.clearErrors();
 });
 
 test('the search is called off after the time limit', async () => {

@@ -292,17 +292,67 @@ export const RESCUE = Object.freeze({
   CLIMB_FROM_M: 0.78,
   /** swimming up from ahead or astern, they first keep this far out from the aircraft's middle line (m) */
   SWIM_CLEAR_X_M: 3.2,
-  /* The skiff comes alongside (skiff-model.js): rowed at this speed (m/s), turning this fast (radians/s) ... */
+  /* The skiff comes over (skiff-model.js): rowed at this speed (m/s), harder (up to the second speed) after an
+     aircraft that is drifting, turning this fast (radians/s); it rows for where the aircraft will be, looking at most
+     this far ahead (s) ... */
   ROW_MS: 1.25,
+  ROW_HARD_MS: 2.3,
   ROW_ACCEL_MS2: 0.45,
   ROW_TURN_RAD_S: 0.6,
+  ROW_LEAD_MAX_S: 6,
+  /** ... only while the aircraft is slower than this (m/s): faster, it is taxiing, and the oars rest */
+  SKIFF_CHASE_MAX_MS: 4,
+  /** the wind carries the skiff at this share of its speed (the aircraft, engine stopped, sails a good deal faster) */
+  SKIFF_LEEWAY: 0.05,
   /** ... to lie with its middle this far out from the aircraft's middle line and this far aft of plane.pos (m) ... */
   SKIFF_DOCK_X_M: 2.78,
   SKIFF_DOCK_Z_M: 1.3,
-  /** ... eased in over the last metres (m) at this speed (m/s), clear of the aircraft's ends by this much (m) */
-  SKIFF_EASE_IN_M: 2.6,
-  SKIFF_EASE_MS: 0.45,
+  /** ... rounding the aircraft's ends this far out (m) */
   SKIFF_CLEAR_X_M: 5.4,
+  /* The line (line-model.js). The skiff's bow, where its line is made fast (m forward of amidships, m above the
+     water); the cleats on a float's deck (js/core/aircraft-model.js: m out from the aircraft's middle line, m aft of
+     plane.pos for the fore and the aft one, m above the deck) */
+  SKIFF_BOW_M: 2.25,
+  SKIFF_BOW_UP_M: 0.72,
+  LINE_CLEAT_X_M: 1.53,
+  LINE_CLEAT_FORE_Z_M: -2.6,
+  LINE_CLEAT_AFT_Z_M: 2.7,
+  LINE_CLEAT_UP_M: 0.04,
+  /** a line gets across from this far (m), from at least this far outboard of the float (m), to a float going by
+      no faster than this (m/s, the skiff's speed against the aircraft's); it is in the air for this long (s) */
+  LINE_REACH_M: 8,
+  LINE_CLEAR_M: 1.3,
+  LINE_MAX_SPEED_MS: 3,
+  LINE_THROW_S: 0.9,
+  /** the crew keeps this much slack in the line while hauling (m) */
+  LINE_SLACK_M: 0.35,
+  /** hauled in hand over hand at this speed against the aircraft (m/s); a taut line gets the skiff going this fast (m/s2) */
+  HAUL_MS: 0.9,
+  HAUL_PULL_MS2: 3,
+  /** cast off with a shove away from the float (m/s); the empty skiff loses its way over about this long (s) */
+  CAST_OFF_SHOVE_MS: 0.7,
+  SKIFF_COAST_S: 2.5,
+  /* The skiff is solid (skiff-contact-model.js, sim.world.addSolid). To the aircraft it is a hull this long and wide
+     (m, a little inside the drawn one), between these heights above the water (m) ... */
+  SKIFF_HULL_M: 4.5,
+  SKIFF_HULL_BEAM_M: 1.5,
+  SKIFF_HULL_Y0_M: -0.15,
+  SKIFF_HULL_Y1_M: 0.75,
+  /** ... a float is this wide where it touches (half, m), and so are the struts and spreader bars between the floats,
+      from this far ahead of plane.pos to this far aft of it (m) */
+  FLOAT_HALF_WIDTH_M: 0.4,
+  SPREADER_FORE_Z_M: -1.8,
+  SPREADER_AFT_Z_M: 0.6,
+  /** the floats are in the water for a skiff to meet while their decks are lower than this above it (m) */
+  FLOAT_AFLOAT_DECK_M: 1.1,
+  /** the aircraft feels this share of a dock's push from the skiff (about its weight against the aircraft's) ... */
+  SKIFF_SOFT: 0.1,
+  /** ... and a float that runs into it faster than this (m/s) is a crash (the docks' own limit, about 6 kt) */
+  SKIFF_STRIKE_MS: 3.2,
+  /** a shove rocks the skiff: radians of roll for each m/s it is shoved, at most this (radians), dying away over this long (s) */
+  SKIFF_ROCK_RAD_PER_MS: 0.16,
+  SKIFF_ROCK_MAX_RAD: 0.3,
+  SKIFF_ROCK_S: 2.2,
   /* The pier the party is brought to (pier-model.js): looked for along the shores round home, in these rings (m) */
   PIER_RINGS_M: Object.freeze([Object.freeze([500, 1400]), Object.freeze([1200, 2200]), Object.freeze([2000, 3200]), Object.freeze([3000, 4400])]),
   /** the dock stands this far out from the shore's high ground (m) */
