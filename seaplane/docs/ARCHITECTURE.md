@@ -6,7 +6,8 @@ If the code and this file disagree, that is a bug: fix one of them in the same c
 
 Contents: 1 file map, 2 load order, 3 conventions and units, 4 the public API (4.7: the world, with the docks,
 4.9: the nav map, with the target's line of sight, 4.12: the wind service, 4.13: the aircraft service,
-4.14: the flight log, 4.15: the missions, 4.16: the wildlife service, 4.17: the crash debrief, 4.18: the work mode,
+4.14: the flight log, 4.15: the people and places of the jobs, 4.16: the wildlife service, 4.17: the crash debrief,
+4.18: the work game (special jobs 4.18.1, weather bonuses 4.18.2, events 4.18.3),
 4.19: time of day and weather, 4.20: the landing school, 4.21: Turbo, 4.22: saved session and reset,
 4.23: the cinematic pause and the drop replay, 4.24: landmarks, 4.25: looking around the aircraft),
 5 events, 6 HUD and menu, 7 adding a feature, 8 tests, 9 offline, 10 gotchas.
@@ -74,16 +75,17 @@ seaplane/
      lower the pixel ratio under load, 4.4.3; perf-overlay.js is the ?perf read-out)
   js/features/index.js     loads every feature (ES module)
   js/features/loader.js    installs features, isolating failures (pure)
-  js/features/<name>/index.js   wind, aircraft, flightlog, missions, wildlife, debrief (done); landmarks (landmarks
-                           found, named, saved and on the map, 4.24); career (the work mode:
-                           cabin names and discovery, the work loop, the hangar, 4.18); atmosphere (time of day
+  js/features/<name>/index.js   wind, aircraft, flightlog, wildlife, debrief (done); landmarks (landmarks
+                           found, named, saved and on the map, 4.24); career (the game: cabin names and
+                           discovery, the work loop, the hangar, special jobs, events, 4.18); missions (no task:
+                           the people and places of the jobs, 4.15); atmosphere (time of day
                            and weather, 4.19); school (Landing school's two
                            lessons, 4.20)
   sw.js                    service worker; VERSION and CORE are generated
   tools/gen-precache.mjs   regenerates the offline lists in seaplane/sw.js and ../sw.js
   tools/measure-idle-energy.mjs measures the flight model: glide polar, idle deceleration, level speeds, climbs
   tools/record-golden.mjs       re-records tests/fixtures/golden.json (only for an intended change to the flight model)
-  tools/measure-economy.mjs     plays work-mode journeys on the real coast: jobs to the first upgrade and the Otter (PLAN 1.2)
+  tools/measure-economy.mjs     plays work-game journeys on the real coast: jobs to the first upgrade and the Otter (PLAN 1.2)
   tests/unit/              node --test, no browser
   tests/e2e/               node --test + headless Chromium through tests/harness
   tests/harness/           game.mjs (launch, step, snapshot, screenshot), routes.mjs, three-cache.mjs,
@@ -416,7 +418,7 @@ only: the physics never reads it, so the golden trajectories cannot change with 
 - `span` scales the model sideways and in height alike (so the propeller disc stays round), `length` along the
   fuselage; both 0.5 to 2, anything else reads as 1. The model is lifted so that the keel of its floats stays
   where it was: a bigger type still sits on the water. The cockpit camera and the soft shadow on the water follow
-  the scale. Another aircraft type is this one model with other proportions (the work mode's Otter: 1.16 and 1.3).
+  the scale. Another aircraft type is this one model with other proportions (the work game's Otter: 1.16 and 1.3).
 - `paint` is null (the paint the model is built with) or `{ body, accent, trim, nose }` as `0xRRGGBB`, any of
   them left out: body the white, accent the red (stripe, fin, wing tips, rudder), trim the gold line, nose the
   cowl. The parts are found once on the model by their built colour (vertex colours and plain painted
@@ -431,8 +433,10 @@ only: the physics never reads it, so the golden trajectories cannot change with 
 ### 4.6 Tasks and flight state
 
 ```
-sim.registerTask(def)        def: { id, title, tag, brief, after?, start(ctx), update(ctx, dt), end(ctx) }; same id
-                             replaces; a new task is listed last, or right after the task whose id is `after`
+sim.registerTask(def)        def: { id, title, tag, brief, after?, hidden?, start(ctx), update(ctx, dt), end(ctx) }; same
+                             id replaces; a new task is listed last, or right after the task whose id is `after`.
+                             hidden: true keeps it out of the Lessons list (the work game `career`, which has the
+                             menu's main tab, 4.18, and the test flight `free`)
 sim.tasks                    the live array of task definitions
 sim.startTask(id)            -> Promise. Does what the Start button does: sound on, steering set up,
                              menu closed, aircraft reset at home, def.start(ctx). Throws RangeError for an
@@ -480,9 +484,18 @@ Task context `ctx` (unchanged from the original game, plus `ctx.world` additions
 `ctx.placeOnWater(pos, headingRad)` (its water twin: at rest on the water at `pos` { x, z }, e.g. to start or
 resume at a dock; emits `reset` with `airborne: false` and so restores the default aircraft, 4.13),
 `ctx.setThrottle(0..1)` (moves the power lever, e.g. to cruise power after `placeAirborne`; the
-pilot can move it again at once), `ctx.complete(text, stats)`, `ctx.fail(text, stats, headline)`
+pilot can move it again at once), `ctx.setFlaps(0 | 1 | 2)` and `ctx.setTrim(-1..1)` (the flap notch and the
+elevator trim of a flight put back where it was left), `ctx.complete(text, stats)`, `ctx.fail(text, stats, headline)`
 (`stats` as for `complete`; `headline` replaces the result title "Crashed" for a failure that is
-not a crash, e.g. "Search called off"; both optional).
+not a crash; both optional).
+
+**The tasks there are.** The game is one task, the work game `career` (hidden; `js/features/career/`, 4.18). The
+Lessons list has `school` and `school-fly` (Landing school, 4.20) and `rings` (the Ridge run,
+`js/core/tasks/ridge-run.js`). `free` (`js/core/tasks/test-flight.js`, hidden, title "Test flight") is a plain
+flight from home with no job and no events: only `sim.startTask('free')` starts it (the tests, the tools, the
+browser console). It keeps the id of the free flight the game once had, so the golden flights and the tests that
+need "an aircraft at home" stay as they were. The result screen ("Lesson complete", or the crash) offers Rewind
+30 s, Fly again and Menu; a task that completes is a lesson.
 
 **Contact with land, trees and docks** (`physicsStep` in `js/core/physics.js`; the numbers are in three pure,
 unit-tested models). All three only add to what was there: in open water and in the air nothing changes, so the
@@ -522,7 +535,7 @@ golden flights are the same bit for bit.
   belly, the rear fuselage and the tail are upright probes: a probe in a dock is pushed out level, firm but soft
   (60 kN/m and 9 kN·s/m a probe: a bump comes back at about a fifth of its speed), with friction 0.3 along the face,
   so the aircraft slides along a dock, rests against it and is pushed round it as it turns; held nose on against a
-  face at idle, the rudder swings it away and it taxies off. Nothing holds the aircraft at a berth: the work mode
+  face at idle, the rudder swings it away and it taxies off. Nothing holds the aircraft at a berth: the work game
   only reads where it is (`berth-model.js`), the engine idles on and the power lever stays free. Closing on a dock faster
   than 3.2 m/s (about 6 kt) is "Struck the dock" (the wreck stops at the dock instead of coasting through it). The wing (its chord line, with the dihedral) and the fin top are
   points: they pass over decks, bollards, crates and a berth head's low lamp and crash only into what stands taller
@@ -545,7 +558,7 @@ golden flights are the same bit for bit.
   `sim.debug.reset`) and every `task:start` begin a new history.
 - *When.* `canRewind()` is true during a task that has recorded something, while flying, on the crash
   screen or in the pause menu; not after a mission ended. The crash screen offers **Rewind 30 s** (the main
-  button) next to Fly again and Missions; the pause menu has **Rewind 30 s** next to Resume; **R** does the same
+  button) next to Fly again and Menu; the pause menu has **Rewind 30 s** next to Resume; **R** does the same
   on both screens. It is a training aid, always there, not a setting.
 - *Where to.* `seconds` before the crash (its `crash` event time; the wreck's sinking afterwards does not
   count), or before now when there was none: the newest snapshot at or before that time, the oldest when the
@@ -554,8 +567,8 @@ golden flights are the same bit for bit.
 - *The task goes on.* A crash no longer ends the task: the crash screen comes up 1.8 s of flying time later
   with the task still active behind it (its `update` is not run while crashed). A rewind puts the pilot back
   into it: objective panel, target marker, action button, autopilot and coach are as the task left them, and
-  the task's own progress (rings passed, comfort, a mission's engine failure, cargo) stays as it was at the
-  crash. Only ending the task from the crash screen (Fly again, Missions, or any new task start) fails it:
+  the task's own progress (rings passed, comfort, cargo) stays as it was at the
+  crash. Only ending the task from the crash screen (Fly again, the menu, or any new task start) fails it:
   `task:fail` then `task:end`. A task that wants its own state to go back registers it with
   `sim.addRewindState`.
 - *Right after.* The aircraft is restored exactly; the throttle lever, flaps button and HUD show the restored
@@ -604,8 +617,9 @@ golden flights are the same bit for bit.
   The golden flights are flown with the trim on Manual at take-off trim (their scripted pilots hold steady
   inputs), so the trim leaves them unchanged.
 
-**The water bomber's drop** (`js/core/tasks/water-bomber.js`, the `fire` task; all the numbers and the maths are in
-`js/core/water-drop-model.js`, pure and unit-tested). One model says where the load is, where it lands and what it
+**The water bomber's drop** (`js/core/fire-drop.js`: `ctx.world.addFireDrop(fire, hooks)`, used by the work game's
+water bomber job, 4.18.1, and by the tests' own `fire` task, `tests/harness/fire-task.mjs`; all the numbers and the
+maths are in `js/core/water-drop-model.js`, pure and unit-tested). One model says where the load is, where it lands and what it
 does to the fire, so what is drawn and what is scored are the same point.
 - *The fall.* DROP releases the load 1.5 m under the aircraft with the aircraft's velocity over the ground plus 3 m/s
   of sink. It falls under gravity (9.8 m/s²) with a drag of 0.35 /s toward the air it falls through (`sim.plane.wind`
@@ -765,7 +779,7 @@ trees and boulders that would stand in the cabin, on the dock or in the berth ar
 hash may wish its site to be more (`kindWish`: a fishing village 24 %, a lighthouse station 10 %, a logging camp 12 %,
 a research station 8 %, an anchored fishing boat 10 %), and the site is that where the ground or the water allows;
 else it stays a cabin. Everything else in the record keeps its meaning, so whatever docks at a cabin docks at these
-(the work mode, the windsock on the dock, the rescue pier, the nav map):
+(the work game, the windsock on the dock, the rescue pier, the nav map):
 
 | `kind` | What stands there | `lots` |
 |---|---|---|
@@ -876,7 +890,7 @@ white fender posts, two bollards (0.5 m proud), two cleats and a ladder into the
 shoreward -x corner (a dock light, its cap 1.1 m above the deck; its lantern glows at dusk with the windows), two
 crates and a fuel drum beside it. The
 shoreward +x quarter of the head is kept clear for a windsock (`dockWindsockSpot`: 0.45 m in from both edges;
-the work mode's dock windsock stands in that quarter, 2.6 m along the head from its centre and 0.8 m back).
+the work game's dock windsock stands in that quarter, 2.6 m along the head from its centre and 0.8 m back).
 Nothing on the head stands more than 1.1 m above the deck (2.2 m above the water), the lamp included: the wing of an
 aircraft lying against the berth face, 2.8 m up or more, passes over all of it. The lamp used to stand 2.6 m above
 the deck, where a wing over the head struck it ("Wing struck the dock") or, the wing being tested at points 1.2 m
@@ -884,7 +898,7 @@ apart, passed through its pole. The lamps at the sheds (the home platform, the s
 in a wing's way there anyway. At the berth itself, 6 m off the dock end, nothing at all is within a wing's reach
 (7.3 m), whichever way the aircraft points (`tests/e2e/dock-depart.test.js`). The berth is 4.3 m off the fender
 posts: room for an aircraft lying along the head (`berthHeadingDeg`), but tail to the dock its float sterns (4.85 m
-behind its middle) reach the fender line, so the work mode parks an aircraft 0.8 m further out (4.18).
+behind its middle) reach the fender line, so the work game parks an aircraft 0.8 m further out (4.18).
 - **Cost.** A layout is a list of boxes and posts written straight into one vertex-coloured geometry per material:
   a cabin's dock is merged into the cabin's own meshes, so a cabin and its dock are four draw calls (timber, roof,
   glass, the lamp's halo), about 20,000 vertices. Every dock uses `cabinMats`, which are compiled while the game
@@ -909,8 +923,8 @@ behind its middle) reach the fender line, so the work mode parks an aircraft 0.8
   glass, the lamp's halo), the pontoon and the gangway. The nav map draws pontoon, gangway, pier and platform at
   their real size when zoomed in, and the home mark at the berth. The menu's camera orbits the aircraft at its
   berth and starts on the water ahead of it, looking back at the dock and the shore. Tasks that place things
-  relative to the start do so along its heading (the first solo's buoy, the ridge run's first ring, the scenic
-  flight's buoy, the windsock, the wildlife's take-off lane). `node tests/harness/home-dock-shots.mjs` renders it.
+  relative to the start do so along its heading (the ridge run's first ring, the windsock, the wildlife's take-off
+  lane). `node tests/harness/home-dock-shots.mjs` renders it.
 - **Supply run.** `addDock(x, z, facing)` builds the same kind of dock (`buildMissionDock`): a pier on piles, berth
   end at local -z, a platform with a red shed and a flag at the shore end.
 - **Physics.** The aircraft does not collide with docks (it never has); the berth logic uses only the record's
@@ -925,10 +939,12 @@ found and a "?" beside the others (4.18).
 ```
 addSetting({ id, label, options, default, onChange, storeKey }) -> { get(), set(value), element }
 getSetting(id) -> current value or undefined
-addMenuSection({ id, title, render(container), start }) -> { element, refresh(), select(), setTitle(t), remove() }
+addMenuSection({ id, title, render(container), start, main }) -> { element, refresh(), select(), setTitle(t), remove() }
 selectMenuTab(id)
 activeMenuTab() -> the id of the tab showing
 menuStart() -> the `start` of the tab showing, or null
+mainMenuStart() -> the `start` of the main section (below), or null
+motorSound(level, pitch) another engine near by (the mechanic's outboard): 0..1 each; level 0 is silence
 openMenu(tabId) -> true when it paused the flight and opened the menu (on that tab), as the Menu button does; only while flying
 closeMenu() -> true when it went back to the paused flight, as Resume does
 addHudWidget({ id, slot, element }) -> { element, remove() }
@@ -951,7 +967,10 @@ textSizeStoreKey -> 'set.textSize'        where the setting is saved (read by si
   value with `handle.get()`. Works at any time, also after the menu was first drawn. The
   three original settings are registered this way (`controls`, `graphics`, `sound`), and so are
   `resolution` (Sharp / Adaptive, `js/core/adaptive-resolution.js`, 4.4.3) and `textSize` (Text size, below).
-- **Menu sections**: each gets a tab next to Missions / Settings / Help. `render(container)`
+- **Menu sections**: each gets a tab next to the built-in ones (ids `lessons`, `settings`, `help`). One section
+  may be the main one (`main: true`: the work game, id `career`): its tab comes first, the menu opens on it, and
+  its `start` is the menu's Start button on every tab that has none of its own (the Lessons tab starts the lesson
+  picked). `render(container)`
   is called with the emptied pane every time the tab is shown, when the menu opens on it and
   on `handle.refresh()`. The pane scrolls; the tab bar and the Start button stay visible.
   `start: { label() -> text | null, run() }` (optional) takes over the Start button while the tab shows:
@@ -1006,6 +1025,11 @@ sim.map.addLayer(draw(g, view)) -> remove()
 sim.map.setTarget({ x, z, y?, label? }, owner = 'feature')   where the pilot is flying to now (world m; y 0: on the water)
 sim.map.clearTarget(owner = 'feature')
 sim.map.target() -> { x, y, z, label, owner } | null          the target shown (a copy)
+sim.map.setMark({ x, z, y?, label?, kind? } | null)           the second mark: one more place beside the target, in
+                                                              its own colour (kind 'alert': red, people who need
+                                                              help; 'help': pale blue, help on its way). It never
+                                                              replaces the target; event `map:mark`; cleared at task end
+sim.map.mark() -> the second mark (a copy) or null
 ```
 
 **Layers.** `draw` runs on every map redraw (about 15 times a second while the map is visible, and on the next
@@ -1066,11 +1090,8 @@ have to be, where it is now, to see the target with 20 m to spare.
   work mode's job card share it.
 - Core globals for tests: `targetHidden()`, `TARGET_SIGHT` (`state.hidden`, `state.excessM`, `clearFt`).
 
-Who sets one: every built-in task with a destination (supply run "<name> dock", ridge run "Ring n", water bomber
-"Fire", first solo "Start buoy", spot landing "Approach" / "Spot"; the landing school's glide-path point, without a
-label), the missions through their shared objective (`objective.target(point, label)`: rescue "Rescue" or "Search area", then "Pier"; short lake
-the lake's name, scenic the sight's name and "Home buoy", dead stick "Safe water") and the work mode (the job's
-destination cabin, by name). A feature that is not a task calls, e.g., `sim.map.setTarget({ x, z, label: 'Touchdown' },
+Who sets one: the ridge run ("Ring n"), the landing school (its glide-path point, without a label) and the work
+game (the job's next stop: a sight by name, "Survivors", "Fire", an outpost, else the destination dock by name). A feature that is not a task calls, e.g., `sim.map.setTarget({ x, z, label: 'Touchdown' },
 'school')` and `sim.map.clearTarget('school')`.
 
 **Zoom and detail.** The radius (centre to edge) runs continuously from 75 m (150 m across: docks, cabins and the
@@ -1253,7 +1274,7 @@ windsocks()                  -> [{ x, y, z, floating, shown, towardDeg, speedKt 
   3 microseconds): fine for a windsock, not for hundreds of particles a frame.
 - **Windsocks** (`windsock-model.js`, `windsock-view.js`, `windsock-wiring.js`): one floats beside the
   start, 50 m ahead of the aircraft and 24 m to its right; other features put theirs up with
-  `addWindsock` (the work mode puts one on every cabin dock near the aircraft, 4.18). A sock looks the wind up at its mouth four times a second (`sampleAt`, so gusts and
+  `addWindsock` (the work game puts one on every cabin dock near the aircraft, 4.18). A sock looks the wind up at its mouth four times a second (`sampleAt`, so gusts and
   the shelter of the land show) and swings to it over about a second. It has five bands and each
   fills with another 3 kt: hanging in a calm, half out at 7 to 8 kt, straight out from 15 kt. Socks
   are hidden while the wind is off, and they move on `frame`, so `sim.debug.advance` moves them too.
@@ -1301,10 +1322,10 @@ fit(spec)                  -> the airframe afterwards. spec: { emptyMassKg, fuel
                               maxCargoKg, powerScale, liftScale, dragScale, look }; what is left out (or not a positive
                               number) is the default. look: how it is drawn, { span, length, paint }, handed to
                               sim.aircraft.setLook (4.5; not part of what fit returns), the default when left out. An upgrade or another aircraft type; the load limits, the
-                              overweight warning and the take-off estimate follow it. Back to the default at the
+                              overweight warning follow it. Back to the default at the
                               next reset on the water, so whoever fits it does so again after a reset (4.18)
 defaultFit()               -> the standard airframe as a spec (a copy)
-failEngine({ reason })     -> true when it was running. Never random: only missions call it. The reason
+failEngine({ reason })     -> true when it was running. Never random: only another feature calls it. The reason
                               'shutdown' is an engine stopped on purpose (people on the floats, 4.15): the
                               panel says "Engine OFF, stopped" and the banner is calm
 restoreEngine()            -> true when running afterwards (a tank run dry stays dry)
@@ -1315,10 +1336,11 @@ stopEngine()               -> the pilot's STOP: kills a running engine (reason '
                               the propeller winds down)
 engine()                   -> { running, failed, reason }   reason 'fuel' when it ran dry; 'pilot' when the pilot
                               switched it off
-estimateRun(facts)         -> metres from rest to lift-off (Infinity: it will not fly) for the facts
-                              { massKg, flapNotch, headwindMs, powerScale } (headwind m/s, negative: tailwind);
-                              facts left out are the present mass, flaps, power and airframe, in still air.
-                              For planning ahead, e.g. a mission sizing a load before it is aboard
+startTrouble(kind, roll)   -> true when it started. kind 'rough' | 'leak', roll 0..1 (how long a rough engine runs
+                              on, how bad a leak is). False with trouble already, or for a leak at Fuel & weight Off
+repair()                   -> true when there was trouble: it is over (a mechanic's work)
+setTrouble(record | null)  -> puts back a saved trouble (a journey taken up again)
+trouble()                  -> the trouble as plain data { kind, stopAtS, ranS, stopped, factor }, or null
 defaults()                 -> { payloadKg, fuelKg } every task starts with
 ```
 
@@ -1343,32 +1365,33 @@ defaults()                 -> { payloadKg, fuelKg } every task starts with
 **When the aircraft is reset.** Every reset on the water (`reset` with `airborne: false`)
 gives the default aircraft: crew only, 180 kg fuel, engine running, the standard airframe and look. That is every task start
 (the core puts the aircraft at home before it calls the task's `start(ctx)`), `ctx.placeOnWater` and
-`sim.debug.reset`. A free flight that goes on after a mission (`task:start` with
-`continued: true`) keeps everything. So:
-- a **mission** sets its own load, fuel or engine failure in its `start(ctx)` (or later in
-  `update`);
-- **another feature** (the career) sets them on `task:start` when `continued` is not set,
-  which comes after `start(ctx)`;
-- nothing set this way is undone until the next task start.
+`sim.debug.reset`. So a task sets its own load, fuel, airframe and trouble in its `start(ctx)` (the work game:
+`journey.equip()`, `restoreFuel()`, 4.18) and again after every later reset on the water (`reset` with
+`airborne: false`); nothing set this way is undone until the next reset.
 
 **Leaving cargo on the water.** Stopped on the water (under 1.5 m/s, throttle below 10%, at
 least 2 s on the water) with cargo that is not `fixed`, the action button (owner
 `'aircraft'`) offers `UNLOAD 50 KG`; a second press within 4 s (`SURE? LEAVE 50 KG`) leaves
 that much (or the rest). A task's own action keeps the button (4.8).
 
-**Take-off estimate.** A small model (`takeoff-model.js`) fitted to 36 take-offs measured in
-the flight physics: 1700 to 2700 kg, every flap notch, 3 m/s tailwind to 8 m/s headwind, flown
-at full throttle, rotating at 55 kt and holding 8 degrees nose-up; the tailwind exponent is the
-square law rather than fitted. Mean error 5.1%, worst 13% (the runs on the home swell scatter).
-Only planning uses it now (the short lake, 4.15, and `tools/measure-fit.mjs`); the pilot no
-longer sees a take-off read-out. The measuring tool (`tools/calibrate-takeoff.mjs`,
-`measureTakeoff`) went with the read-out (PLAN 35) and is in the git history: bring it back to
-refit the constants after any change to the physics.
+**Trouble** (`trouble-model.js`, pure; `config.js` `TROUBLE`). One trouble at a time; the work game's events start
+it (4.18.2) and nothing else does.
+- *A rough engine* gives 67 % of its power (`engine.powerScale`) and runs unevenly (`sim.aircraft.engine.roughness`
+  1: the note and the tachometer hunt and the picture shakes a little; sound and picture only, 4.5). It clears after
+  30 s on the water at idle or stopped. Flown on for 4 to 7 minutes (the roll) it stops, and can be started again
+  after the same 30 s on the water.
+- *A fuel leak* (Fuel & weight Real only) multiplies the fuel flow by 2 to 4 (the roll) while the engine runs. The
+  fuel box turns amber and reads FUEL LEAK. An engine stopped on the water with a leak does not start again until
+  `repair()`.
+- A toast tells the pilot when a trouble starts (never a banner in the middle of the view). A reset on the water
+  ends any trouble; a rewind puts it back as it was. `aircraft:trouble` `{ kind, state }` (state `'start'`,
+  `'cleared'`, `'repaired'`) tells other features. There is no take-off estimate any more: `estimateRun` and
+  `takeoff-model.js` went with the short lake mission, their only user.
 
 Events: `aircraft:engine` `{ running, failed, reason }` when the engine stops or starts;
 `aircraft:fuel-low` `{ kg, cruiseEnduranceMin }` once per low spell; `aircraft:loaded`
 `{ kg, label, cargoKg, massKg }`; `aircraft:unloaded` `{ kg, label, items, remainingKg, x, z,
-byPilot }`; `aircraft:refuelled` `{ kg, fuelKg }`.
+byPilot }`; `aircraft:refuelled` `{ kg, fuelKg }`; `aircraft:trouble` `{ kind, state }`.
 
 ### 4.14 Flight log: `sim.service('flightlog')`
 
@@ -1411,147 +1434,113 @@ screen's debrief explains (4.17). `landing:graded` carries the facts
 **The logbook.** A flight runs from the `takeoff` (or an airborne reset) to its landing, crash
 or the next reset (logged then only when it lasted 30 s). Its entry carries duration, distance
 over the ground, highest altitude and the landing grade. Touch-and-goes, crashes on the water
-and mission results (`task:complete` / `task:fail`; failures of free flight are left out, the
+and lesson results (`task:complete` / `task:fail`; failures of the test flight are left out, the
 crash is already logged) get entries of their own. The newest 200 entries are kept; the totals
 are kept separately and stay exact. Saved under store key `flightlog` as
 `{ v: 1, totals, entries }` after every change; missing or damaged fields read as empty.
 The Logbook tab (menu section `logbook`) shows the totals and the newest 60 entries; an entry of
 any type shows its title, time and detail. Totals of other features (`addTotal`, `extra-totals-model.js`)
 follow the flight totals in the same row. The feature that owns such a figure keeps and saves it; the
-flight log only reads it when the tab is drawn, so nothing is counted twice (the work mode adds Jobs,
+flight log only reads it when the tab is drawn, so nothing is counted twice (the work game adds Jobs,
 Earned and Cabins, 4.18). `flightlog:entry` (the entry) is emitted for every
 new entry.
 
-### 4.15 Missions: `js/features/missions/`
+### 4.15 People and places of the jobs: `sim.service('missions')`
 
-Four more tasks (PLAN 1.5), registered with `sim.registerTask` by a thin `index.js`. Each mission
-has its own folder: pure `*-model.js` files (terrain questions asked of a height function, scores;
-unit-tested with made-up terrain in `tests/unit/helpers/fake-terrain.js` and with the real terrain),
-`*-view.js` files (markers, map layer, HUD widgets) and a `*-task.js` that wires them to the task
-runner. `shared/` holds what they share: geometry, terrain probes, place names, formats, landings,
-personal bests, the engine helper, a world marker and map-drawing helpers. Every tunable is in
-`config.js`. A mission keeps its state in one object created in `start(ctx)` and dropped in
-`end(ctx)`; its world objects go through `sim.world.track()`, and its map layer, HUD widget and
-event listeners are removed in `end`, however the task ends.
+Provided by `js/features/missions/` (may be `null`). The feature registers no task. It has the people and the
+scenery of the work game's jobs and events (PLAN 1.5): survivors adrift in a skiff or waiting on a dock, the
+mechanic who comes on foot or in a motor launch, the sights of a scenic tour and how smooth a flight feels to a
+passenger. Its one client is the work game (4.18), through the service and never through an import. The missions
+the game once had (Scenic flight, Search and rescue, Dead stick, Short lake) are gone; what they left is here.
 
-- **Landings.** With the flight log a mission scores a landing by its grade (`landing:graded`);
-  without it, by the touchdown's sink rate (`shared/landing-model.js`), so it works either way.
-- **Personal bests** are saved under store key `missions` as `{ v: 1, best: { <mission id>: number } }`;
-  damaged or missing data reads as no bests.
-- `mission:planned` `{ id, ... }` is emitted with the layout the mission chose (JSON-safe): at the
-  end of `start(ctx)`, or on the first update by a mission that plans with this flight's wind (the
-  wind feature rolls it on `task:start`, just after `start`). Tests use it to fly the mission;
-  another feature could use it to log or show it.
-- Difficulty (PLAN rule 11): the missions fly in whatever Wind, Waves and Fuel & weight the player
-  chose and never set those. Only the mission's own challenge is imposed.
+- **Folders.** `rescue/` the people, the skiff, the line and the decks; `mechanic/` the mechanic, his kit and his
+  launch; `scenic/` the sights and the comfort; `shared/` geometry, terrain probes, names, the engine hold, the
+  "stopped there" rule, the air at a place; `skills/` the service (`skills-service.js`, wiring) and its pure rules
+  (`skills-model.js`, `smoothness-model.js`). Every tunable is in `config.js`. Pure `*-model.js` files are
+  unit-tested with made-up terrain (`tests/unit/helpers/fake-terrain.js`) and with the real terrain.
+- **Difficulty** (PLAN rule 11): nothing here sets Wind, Waves or Fuel & weight. How often the events come is the
+  work game's Events setting (4.18.3).
+- `index.js` hands a painted stand-in to `sim.world.warmUp`, so the shader of the people and the boats compiles
+  while the game loads.
 
-**Scenic flight** (`scenic`, Easy). Three or four sights are found in the terrain 1.4 to 3.8 km from
-home (`sights-model.js`: a summit of 140 to 520 m, a fjord 110 to 600 m wide between walls, a small
-island, a sea cliff rising 150 m behind the shore; at least 900 m apart, named, ordered into one
-sweep round home; a wider search and then plain viewpoints if the terrain offers too few). With the
-`landmarks` service (4.24) up to two of the sights (`LANDMARK_SIGHTS`) are landmarks standing 1.4 to 5.6 km from
-home, drawn by the flight's seed among those in reach and shown under their own names ("Skarvnes Head Light
-(lighthouse)"); the terrain's sights fill the rest. Without a landmark in reach nothing is drawn from the seed,
-so the tour is the one it always was. A sight
-counts as shown when the aircraft passes within 520 m of it and no more than 280 m above it, in any
-order. Then land near the yellow buoy at home and stop within 450 m of it. A floating marker hangs
-over every sight still to be shown (the next one bright) and the nav map numbers them.
-Passenger comfort (`comfort-model.js`) starts at 100 and only loses points beyond what a passenger
-tolerates: load factor beyond 1 +- 0.3 g (smoothed over 0.3 s, so a single bump of turbulence is
-not a pull-up), bank beyond 30 degrees, climb beyond 1500 or sink beyond 1100 ft/min, roll rates
-beyond 24 and pitch rates beyond 9 degrees per second (abrupt inputs), stall warnings, and every
-landing graded below 88. Gentle flying keeps all 100. The left HUD slot shows the score with the
-passenger's mood, or a hint ("Shallower turns") while points are going. At 0 the mission fails
-("Passenger airsick"). The result lists the score, the mood, the three costliest causes, the
-landing and the flight time; the best score is kept. With the `atmosphere` service the flight is
-flown at golden hour (`override({ time: 19.25 })`, cleared at the end); without it nothing changes.
+```
+smoothness(startScore) -> a passenger who feels the flying: { feel(plane, dt), land(landingScore) -> points lost,
+                          score(), report() -> { score, mood, hint } }. The comfort model (scenic/comfort-model.js)
+                          started from any score, so a flight resumed after a reload carries on
+planSights(from, to, rand) -> 2 or 3 named sights near the route, in the order a flight passes them:
+                          [{ kind, name, x, y, z }]. The sight finder (scenic/sights-model.js: a summit, a narrow
+                          fjord, a small island, a sea cliff; landmarks of the landmarks service when it is there)
+                          searches round the route's middle and drops sights within 700 m of either end; plain
+                          viewpoints beside the route where the terrain offers too few. Never empty
+sightSeen(sight, pos)  -> the sight is shown: within 520 m, no more than 280 m above it
+planPickup(near, rand) -> somebody adrift near a point, with room to land beside them (rescue/search-model.js,
+                          1.5 km round, then 3 km): { x, z, landing: { x, z, heading } }, or null
+atPickup(plane, spot)  -> at rest on the water within 60 m (shared/stop-model.js)
+showSurvivors({ count, seed: { x, z }, at }) -> the survivors of a rescue run in the world. at: { kind: 'boat',
+                          x, z } (adrift in a skiff, one holding a hand flare), { kind: 'deck', deck } (waiting
+                          on a dock) or null (already in the cabin). -> { update(timeS), where(), board(),
+                          boarding(), stage(), aboard(), landing(), land(dock), ashore(), dispose() }.
+                          board(): the aircraft has stopped for them; boarding() while they come (false again
+                          should the aircraft drift out of reach: board() once more); stage(): 'coming' |
+                          'tooFast' | 'line' | 'climbing'; aboard(): they are in. land(dock): they get out at
+                          that dock as soon as a float lies within a step of its deck; landing(): how a float
+                          lies to the deck ({ ok, gapM }, or null); ashore(): they all stand on it
+showMechanic({ dock }) -> the mechanic who mends a fuel leak. dock: the deck he walks down, or left out: he comes
+                          over open water in his launch. -> { update(timeS), job(), cameFrom(), marker(),
+                          landing(), repaired(), fuelled(), done(), gone(), dispose() }. job(): 'coming' |
+                          'waiting' | 'boarding' | 'working' | 'refuel' | 'leaving' | 'stuck' | 'done'; marker():
+                          the launch while it is far off ({ x, z }), else null
+```
+A dock is given as the work game records it: `{ shape: 'cabin', dockX, dockZ, waterAngle, deckY, dockLengthM }`,
+`{ shape: 'home', x, z, heading }` or `{ shape: 'pier', x, z, facing }` (an outpost pier of `sim.world.addDock`);
+`rescue/deck-model.js` `deckOf` turns each into a deck people walk (rects, clutter, where they wait and stand; the
+numbers are the core's, `js/core/dock-model.js`, checked in the unit tests). The aircraft's engine is stopped while
+people are on or about its floats (`shared/engine.js` `createEngineHold`).
 
-**Dead stick** (`deadstick`, Hard). The flight starts in cruise (84 kt, 49% power, `ctx.setThrottle`)
-520 to 760 m up, over land 1.8 to 5.2 km from home, heading 50 to 150 degrees away from the water
-that will save it; after 3 to 9 s the engine quits (`aircraft.failEngine({ reason: 'failure' })`, or
-`sim.aircraft.engine.running = false` without the service: `shared/engine.js`). The set-up is kept
-only when the glide-range check (`glide-model.js`) passes: from the failure point, after the turn
-(31 m of height per radian), a straight glide at 6.3:1 to landable water (220 m clear all round, a
-700 m lane) arrives with at least 160 m to spare and never comes within 70 m of the ground, and
-not with more than 580 m (too easy). The aircraft really glides about 8.7:1 at 64 to 68 kt clean,
-engine dead or idling (`tools/measure-idle-energy.mjs`; `tests/e2e/missions-deadstick.test.js` checks the
-glide at the advertised 68 kt against the plan, that 49% power holds 84 kt level, and flies the glide). That water is
-marked with a buoy, the HUD target and a ring on the map ("Safe water 3.1 km west, or pick your
-own"). Land on any water and stop. Score out of 100: 60 for the landing (its flight-log score, or
-the sink rate) and 40 for the water chosen (full with 120 m of open water all round the touchdown,
-none below 25 m). A crash fails as usual. `end` restarts the engine however the mission ends
-(completed, failed or replaced by another task).
-
-**Search and rescue** (`rescue`, Medium). A stranded party, a marker to fly to, and a pier to bring them to:
-fly out, land beside them and stop (they swim out or row over and climb aboard), fly to the pier and lay a float
-against it (they step out and walk up the pier).
-- **The party** (`search-model.js`). 2.8 to 6 km from home, out of sight from the start: camped on low ground
-  (1.2 to 14 m) just behind a shore with a tent and a signal fire, or (one time in three) adrift in a skiff with a
-  hand flare in water clear for 260 m, drifting 0.35 m/s for at most 120 m. Either way landable water (110 m clear,
-  a 650 m lane) lies within 420 m with a straight taxi to the pickup point (the skiff itself, or deep water 35 m
-  off the camp's beach). For a camp the marker is then put where the aircraft should stop: on the way from the
-  people to that point, 24 m off the beach (further where the water is not yet 1.6 m deep; `pickupOffBeach`).
-- **The tip** (`tip-model.js`) is still given in words, in the objective panel: a compass sector (45 degrees) and a
-  distance band from home ("Smoke reported north of home, 4 to 6 km out, near the shore. Wind from the west at
-  8 kt."), or, two times in five, a 2 km band from a named summit near the party, which the nav map shows with
-  home. The wind is mentioned when the Wind setting is on (`wind.report()`).
-- **The marker** (`marker-model.js`, pure). The pilot always has a navigation target (4.9: the yellow diamond with
-  its distance, the nav map's course line), set through the shared objective. The menu setting
-  **Rescue search: Marker / Area** (`set.rescueSearch`, registered by `index.js`; the mission's one difficulty,
-  PLAN rule 11) says what it shows. *Marker* (the default): the pickup itself from the first frame, label
-  "Rescue"; a drifting skiff's marker follows it in 3 m steps. *Area*: the middle of a search circle of 900 m
-  radius that has the party somewhere inside it (its centre at most 675 m from them), label "Search area", drawn
-  as a ring on the nav map; it snaps onto the party, for good, once the aircraft is within 1.5 km of them or has
-  them in sight.
-- **In sight** (as before): within 2.3 km (the flare: 1.5 km) of the pilot's eye with nothing in the way, checked
-  against the terrain every 0.4 s. It now only changes the words (a toast, "fly out" to "pick up") and snaps an
-  Area marker; the smoke (`smoke-view.js`: sprites that rise, grow, fade and lean with the wind) is flavour and
-  shows the wind.
-- **The people** (three on the beach in front of a camp, two in a skiff; `RESCUE.PEOPLE_*`), in four layers, the
-  first three pure:
+**Survivors** (`rescue/`). They signal with both arms while the aircraft is far off and wave once it has come for
+them. From a skiff they sit down, row over, get a line onto the float, haul the skiff alongside, step across one
+by one and climb in at the cabin door; the last one casts the skiff off. From a dock they wait until a float lies
+against the deck, step down onto it one after the other and climb in. At the drop-off dock they climb down out of
+the door onto the float, step up onto the deck where the aircraft lies, walk the deck and stand there, waving.
+- **The people**, in four layers, the first three pure:
   - *The body* (`body-model.js`): a person 1.76 m tall, seven and a half heads, as lengths between joints; a
     two-bone leg that is told where its ankle should be (`legToAnkle`, and back: `ankleOfLeg`).
   - *The pose* (`pose-model.js`): 24 numbers (the hips' height, the body's pitch and roll, spine, neck, and for
     each arm and leg its joint angles). Every pose is a function of time or of the way covered: `writeIdle`
     (breathing, a shift of weight), `writeWave` (one arm, or both for hailing from afar: nobody jumps),
-    `writeWalk(strides, depth, narrow)` (the feet are put on the ground by the leg solver and stay where they were
-    put while the body passes over them: the gait's phase is the distance walked divided by the stride, 1.24 m dry,
-    shorter wading and on a float; arms against legs, the chest turning, the hips bobbing), `writeSwim` (a
-    breaststroke, head out), `writeTread`, `writeSit`, `writeRow`, and the *moves* that take a moment
-    (`MOVES`: `climbOut` of the water onto a float 3.6 s, `climbIn` at the cabin door 2.8 s (played backward to
-    come down), `stepAcross` a gap 2 s, `sitDown`, `standUp`), each a keyframe track with the share of the way and
-    of the height covered. `mixPose` blends two poses.
+    `writeWalk(strides, narrow)` (the feet are put on the ground by the leg solver and stay where they were
+    put while the body passes over them: the gait's phase is the distance walked divided by the stride
+    (`strideLength`), shorter on a float; arms against legs, the chest turning, the hips bobbing), `writeSit`,
+    `writeRow`, the mechanic's `writeWork` and `writePour`, and the *moves* that take a moment (`MOVES`: `climbIn`
+    at the cabin door 2.8 s (played backward to come down), `stepAcross` a gap 2 s, `sitDown`, `standUp`), each a
+    keyframe track with the share of the way and of the height covered. `mixPose` blends two poses. Nobody swims
+    or wades: everybody comes by boat or over a deck.
   - *The journey* (`journey-model.js`): a person is a place (in the world, or on a *frame*: the aircraft's float
-    decks, the skiff's floor, the pier's deck, each of which may move), a heading, a speed and a list of *stages*:
-    `hold` (stand, wave, sit, row; in deep water tread water), `pursue` (make for a point that may move, over the
-    ground and through the water: walking at 1.3 m/s, wading at 0.65, swimming at 1.1 once the water is 1 m deep,
+    decks, the skiff's or the launch's floor, a dock's deck, each of which may move), a heading, a speed and a list
+    of *stages*: `hold` (stand, wave, sit, row, work), `pursue` (make for a point that may move, walking at 1.3 m/s,
     turning before going, keeping 1.5 m behind whoever is ahead), `path` (walk a line of corners on a frame, the
     corners cut), `act` (a move from where the person is to a place on a frame; both ends may be moving), `run`,
     `again` and `gone`. Speeds change at 1.6 m/s2, headings at a limited rate, and every change of pose
     cross-fades over 0.35 s: no stage moves anybody except over the ground between.
-  - *The party* (`people-model.js`): the phases `wait`, `board`, `aboard`, `ashore`, `thanks`, and the journeys.
-    Waiting, they hail with both arms and wave once the aircraft is within 320 m (back beyond 420 m). When the
-    aircraft has stopped within 50 m of them (`BOARD_RANGE_M`; further off the objective asks the pilot closer)
-    `board` starts. From a beach each sets off 1.6 s after the one before: down the beach, wading, swimming to
-    the float on their side (round its end, never past the propeller), waiting their turn 1.9 m off, hauling
-    themselves onto it at its after end, walking forward to the cabin door and climbing in. From the skiff
-    (`skiff-model.js`, pure): they sit down, the first takes the oars and rows over (the bow turning as a rowed
-    boat's does; the oars are two small meshes that follow the stroke), a line is made fast to the float, the
-    skiff is hauled in and held alongside, and each stands up, steps across and climbs in; the last one out casts
-    the skiff off. One person is on a float at a time. Should the aircraft drift 85 m off before the line is on
-    (it cannot after) they wait where they are until it has stopped for them again.
+  - *The party* (`people-model.js`): the phases `wait`, `board`, `aboard`, `ashore`, `thanks` (and `work`, the
+    mechanic's), and the journeys. `board()` of the service starts `board`. From the skiff (`skiff-model.js`,
+    pure): they sit down, the first takes the oars and rows over (the bow turning as a rowed boat's does; the oars
+    are two small meshes that follow the stroke), a line is made fast to the float, the skiff is hauled in and
+    held alongside, and each stands up, steps across and climbs in; the last one out casts the skiff off. From a
+    deck: each waits until a float lies within a step, steps down onto it and climbs in. One person is on a
+    float at a time.
   - *The skiff and its line* (`skiff-model.js`, `line-model.js`, `craft-motion-model.js`, pure; drawn by
     `line-view.js`). An aircraft at rest with its engine stopped weathervanes and sails downwind, tail first: 0.45
     m/s in 8 kt, 0.7 in 10, 1.5 in 15, up to 3 m/s in 22 kt gusting 29 (measured). No rowed boat lies still
     against that float, so the skiff never tries to (it used to chase its place at a capped 0.45 m/s to within 5
     cm, and from 8 kt of wind never got there: the owner's "they keep swimming the boat"). The modes: `adrift`
-    (the mission's drift), `ready` (sitting down), `rowing`, `line`, `alongside`, `left`.
+    (drifting with the wind), `ready` (sitting down), `rowing`, `line`, `alongside`, `left`.
     - *Rowing.* The party sees how the aircraft moves from where its frame was a step ago (`trackMotion`: drift
       and turn, so `pointVelocity` gives the speed of any point of it). They row for where their goal on the
       aircraft will be by the time they get there (`leadGoal`, at most 6 s ahead): the place alongside the float,
       or first a point 5.4 m out abeam when they come up from ahead or astern. An easy 1.25 m/s to an aircraft
       that lies still, harder the faster it goes, up to 2.3 m/s (`rowPace`); the wind carries the skiff at 5 % of
-      its speed (`SKIFF_LEEWAY`; the wind at the party, which the mission already reads for the smoke). The oars
+      its speed (`SKIFF_LEEWAY`; the wind at the party). The oars
       rest while the aircraft goes 4 m/s or more (`SKIFF_CHASE_MAX_MS`: it is taxiing, not drifting).
     - *The line* (`canMakeFast`): thrown when the bow is within 8 m of the cleat (the fore or the aft one of the
       float, `js/core/aircraft-model.js`: whichever the bow will lie by), the skiff at least 1.3 m outboard of the
@@ -1567,8 +1556,8 @@ against it (they step out and walk up the pier).
     - *Cast off* (`castOff`): the last one out of the skiff lets the line go; the skiff goes on as it went with the
       aircraft plus a shove of 0.7 m/s away from the float, loses that way over 2.5 s and is left to the wind.
     - The boat follows the aircraft, never the other way round: none of this touches the flight physics.
-    - `boardingStage(party)` (`BOARDING`: `coming`, `tooFast`, `line`, `climbing`) is what the objective words go
-      by; the mission toasts "Line made fast to the float: they haul the skiff in." once.
+    - `boardingStage(party)` (`BOARDING`: `coming`, `tooFast`, `line`, `climbing`) is `stage()` of the service:
+      what the work game's words to the pilot go by.
   - *The skiff is solid* (`skiff-contact-model.js`, pure; `sim.world.addSolid`, 4.7). Two halves of one contact:
     - *The skiff's side*, in the party's step (`bumpSkiff`): the skiff is a rounded bar (4.5 m by 1.5 m), the
       aircraft its two floats, the two spreader bars between them and its nose (the propeller's disc), all while
@@ -1576,7 +1565,7 @@ against it (they step out and walk up the pier).
       contact (it is a few hundred kilograms against two tonnes: it is the skiff that goes), gives it at least the
       float's speed that way and a fifth more, turns it when the push is off its middle, and sets it rocking (a
       damped roll the view adds to the swell's). A shoved skiff coasts on and loses its way over 2.5 s; adrift,
-      the mission's drift goes on from where it was shoved to (`pushX`, `pushZ`). So a float never passes through
+      its drift goes on from where it was shoved to (`pushX`, `pushZ`). So a float never passes through
       it at a taxi or a drift, and a skiff taxied into head on is pushed ahead of the propeller.
     - *The aircraft's side* is the docks' path: the hull is two boxes of `addSolid`, registered on the skiff's
       object, `soft` 0.1 (the aircraft is checked a little and no more), with the skiff's own speed
@@ -1587,10 +1576,9 @@ against it (they step out and walk up the pier).
     - Made fast (`skiff.line`), the line has the skiff: the solid is switched off (`enable(false)`) and nothing
       is shoved, so the tether and the contact never fight. Cast off, it is solid again.
   - *The engine.* The idling propeller pushes the aircraft along at about 1 m/s, so nothing could be boarded:
-    while `people-model.js` `wantsEngineStopped` (boarding, and getting out at the pier) the mission stops the
-    engine and starts it again after (`shared/engine.js` `createEngineHold`, reason `'shutdown'`, which the
-    aircraft feature shows as "Engine OFF, stopped" and a calm banner, not as a failure). Swimmers come out to an
-    aircraft slower than 0.8 m/s; a skiff's crew rows after one slower than 4 m/s and steps across once the skiff is
+    while `people-model.js` `wantsEngineStopped` (boarding, getting out at a dock, the mechanic at work) the
+    engine is stopped and given back after (`shared/engine.js` `createEngineHold`, reason `'shutdown'`, which the
+    aircraft feature shows as "Engine OFF, stopped" and a calm banner, not as a failure). A skiff's crew rows after one slower than 4 m/s and steps across once the skiff is
     held alongside; they step ashore from one slower than 0.6 m/s. The hold also keeps
     the power lever at idle (`sim.aircraft.engine.idleHold`, 4.5): pushing it says "Engine stopped while people
     board: power stays at idle", and the engine starts again at idle, not at the power the lever was left at.
@@ -1602,126 +1590,44 @@ against it (they step out and walk up the pier).
     (short, long, bun, ponytail, curly, beanie, cap), shirt with long or short sleeves, trousers or shorts,
     boots, height and build, drawn so that no two of a party look alike. `crowd-view.js` only copies each
     person's place, heading and pose onto its figure (drawn within 1.6 km of the aircraft); `party-view.js` gives
-    the model the ground, the waves and the aircraft and puts up the camp or the skiff, the smoke and the flare
+    the model the waves and the aircraft and puts up the skiff and the hand flare with its smoke
     (which burns while they wait). An update allocates nothing.
-- **The pier** (`pier-model.js`, pure). A wooden dock of `sim.world.addDock` (4.7: the supply run's pier on piles,
-  with its shed and flag) off a shore 0.5 to 1.4 km from home (`findShoreWater`, wider rings up to 4.4 km when
-  the first finds nothing; in open water 400 m north of home on a coast without shores), built at the start and
-  marked "Pier" on the nav map. Its deck is known to the model (`DECK`: the pier, the platform, the shed; checked
-  against `js/core/dock-model.js` in the unit tests). The berth, the navigation target once the party is aboard,
-  is alongside it (3.3 m off its middle line, on the half away from the shore), at a heading of its own
-  (`berth.headingDeg`: along the pier, the nose toward the shore, the left float against it). At rest within 32 m of the berth
-  the party waits in the cabin until the aircraft is *alongside*: a float within a step (1.2 m from its middle
-  line to the deck's edge) of the pier or the platform, anywhere along either (`landingPlan` searches both floats
-  from end to end and says how far off the nearest is, which the objective tells the pilot: "Come alongside: lay a
-  float against the pier, 4 m to go"): alongside either side of the pier, across or nose-in to its end, against the
-  platform. Then the engine is stopped and they get out where the aircraft lies, by whichever float lies against
-  the deck (chosen afresh while nobody is out on a float): down
-  out of the door onto the float (the door climb backward), along the float to where the deck is nearest, a long
-  step up onto the deck (`stepOntoDeck`), and along the deck (`deckWalk`: onto the middle of the pier, through the
-  aisle between the crates and the drum, round the shed from the platform) each to a place of their own in front
-  of the shed's door, where they turn to the aircraft, wave and stand. One at a time out of the door and across,
-  1.5 m apart on the deck; the first out walks furthest (off the platform that is furthest down the pier), so
-  nobody passes somebody standing. Should the aircraft drift off with somebody on the float, the deck out of a
-  step from anywhere along it for 4 s (`ASHORE_GIVE_UP_S`), they go back along the float and up into the cabin;
-  with nobody on the float and the aircraft at rest, the engine is given back and the objective asks the pilot to
-  come alongside again. Nobody is left out on a float. The mission completes 3 s after the last has arrived.
-- **Steps** (`objective-model.js`, pure words; `rescue-task.js` wires them): search (the tip, fly out, pick up),
-  boarding, deliver, ashore. Stopping within 50 m of the people starts the boarding whether or not they were "in
-  sight"; boarding falls back to the search should the aircraft drift out of their reach. With a skiff the
-  boarding words follow `boardingStage`: "Engine stopped: they row over with a line for your float.", "Too fast
-  for the skiff: let her lose her way, they cannot get a line across.", "Line fast: they haul the skiff alongside
-  your float.", "Skiff alongside: they step onto the float and climb in." Once its crew rows it, the marker follows
-  the skiff itself, not the planned drift. The search is called
-  off after 15 minutes without a pickup (fail, headline "Search called off"); there is no limit on the way to
-  the pier.
-- **Score** out of 100: 50 for the time to the berth (full up to 8 min, none from 18 min) and 50 for the landings
-  (the mean of the one beside the party and the one at the pier).
-- `mission:planned` carries `{ id, target, area, landmark, pier: { x, z, facing, berth: { x, z, headingDeg } }, marker: { exact, centre,
-  radiusM }, tip }`.
-- Tests: `tests/unit/missions-rescue.test.js` (the tip, the area, the party's place),
-  `missions-rescue-party.test.js` (the marker, looks, where they wait, the pier's deck, berth, landing plan and
-  walk, the words), `missions-rescue-pose.test.js` (proportions, the leg solver, every pose and move) and
-  `missions-rescue-people.test.js` (the journeys: nobody faster than a person walks, swims or steps, no jump
-  between two steps, the planted foot does not slide, boarding by the near float and the door, the skiff rowed
-  over, made fast, held alongside and cast off, getting out at the door where the aircraft lies, end-on and at
-  the platform too, back into the cabin when it drifts off, the walk ending standing) and
-  `missions-rescue-line.test.js` (the aircraft's motion as seen, rowing ahead of a drift, when a line gets
-  across, hauling in to a float that drifts at up to 5 m/s and weathervanes, the tether, alongside as part of the
-  aircraft, cast off, the line's points; the skiff shoved by a float at a taxi and never passed through, left for
-  the core at speed, not shoved when made fast or flown over; the whole boarding with the aircraft drifting at 0
-  to 2.6 m/s from downwind, abeam and upwind); `tests/e2e/missions-rescue.test.js` flies it from the marker to
-  the pier, coming alongside on the advertised berth line, and follows the people, at seed 6 (gentle and firm)
-  and four more seeds (`RSEEDS` overrides them); it boards from the skiff in 10 kt and in 22 kt gusting 29 (up-
-  and downwind of the skiff), taxis into the skiff at 2.6 m/s (shoved, not crashed) and through it on a take-off
-  run (a crash).
-  For looking at: `node tests/harness/rescue-seq.mjs` takes frame sequences on a phone (844x390) of the shore
-  pickup, the skiff pickup and the pier (alongside, and across its end) as contact sheets in
-  `tests/artifacts/rescue-seq/`; `node tests/harness/figure-lab.mjs` renders the figures and every pose and move
-  on a bench page (`tests/harness/lab/`) into the same folder.
+- **Decks** (`deck-model.js`, `pier-model.js`, pure). `landingPlan` searches both floats from end to end for a
+  place within a step (1.2 m from a float's middle line to the deck's edge) of the deck and says how far off the
+  nearest is, which the work game tells the pilot ("Lay a float against the dock: 4 m to go"). People get out by
+  whichever float lies against the deck: down out of the door onto the float (the door climb backward), along the
+  float to where the deck is nearest, a long step up onto the deck (`stepOntoDeck`) and along it (`deckWalk`) each
+  to a place of their own, where they turn to the aircraft and wave. Should the aircraft drift off with somebody on
+  the float for 4 s, they go back up into the cabin and the engine is given back. Nobody is left out on a float.
 
-**Short lake** (`shortlake`, Hard). Fly to a small lake or tight cove in the hills, land, stop at
-the yellow buoy for 2.5 s and a load of drill cores comes aboard (`aircraft.load`, in 50 kg crates
-the pilot may leave with the UNLOAD action); then get out: airborne, 1.3 km from the middle of the
-lake and 25 m above the ground below. Score: the share of the load that made it out (the best is
-kept). Getting out with no crates left fails ("Load left behind"); a crash fails as usual; `end`
-takes this mission's cargo off however it ends.
-Choosing the lake (`lake-model.js`): probes on a 200 m grid 1.3 to 6.2 km from home (about 0.15 s,
-run once per session: the terrain never changes) find water with land within 950 m along at least
-13 of 16 spokes, 420 to 1000 m across, its rim 180 m back from the shore at least 35 m high on
-average. Every straight run across it (both ways, 45 m off the beaches) is checked by
-`departure-model.js` at increasing loads: the take-off run is the aircraft service's own estimate
-(`estimateRun`, flaps 30, at this flight's mass) times 1.12, and it needs deep water all the way;
-then 60 m of transition, a straight climb to 20 m, one climbing turn (280 m radius, the climb
-flattened by a quarter) onto an exit heading (straight on, or turns of 30 to 150 degrees either
-way) and a straight climb, at a gradient fitted to climbs measured in the flight physics
-(554 / mass - 0.131 at flaps 30, full power, 11 degrees nose-up; measured by
-`tools/measure-idle-energy.mjs`) times 0.85; the path must clear
-the ground 45 m either side of it by 18 m out to 2.6 km. In wind (`wind.report()`, the strongest
-gust) a headwind is not counted on and a tailwind is planned 1.3 times as strong, also flattening
-the climb over the ground. The heaviest load in whole crates that is sure to get out this way is
-the lake's sure load; the buoy offers 100 kg more (never above the hold or the maximum take-off
-mass), so the pilot has a decision to make: full length, flaps 30 and the right way out, or leave
-crates. A lake where the sure load is under 100 kg is not used; one where even the full hold is
-sure to get out (an open cove) is used only when nothing tighter is found. The buoy is 20 m into
-the lake from the start of the best run, and the objective names the lowest way out ("the lowest
-way out is south-east"). The pilot judges the load from the lake and the words "Too heavy?
-UNLOAD leaves crates." (there is no take-off read-out since PLAN 35). Without the aircraft service there
-is no load (the run is planned at the default 241 m). `tests/e2e/missions-shortlake.test.js` flies
-the planned departure with the full offered load at each lake near home (it gets out) and the same
-load with flaps up (it does not).
+**The mechanic** (`mechanic/`). A party of one on journeys of his own (`mechanic-model.js`, pure).
+- *At a dock* he walks down the deck with a fuel can, steps onto the float that lies against it, goes forward to
+  the engine, opens the cowling (1.4 s), works (9 s, the pose `writeWork`), closes it, goes aft to the filler, pours
+  his can into the tank (6 s, `writePour`) and steps back onto the deck.
+- *On open water* he comes in a motor launch (`launch-model.js`, pure). It appears 450 m off on the side with the
+  most clear water, runs in on the plane at 14 m/s for where the aircraft will be, comes off the plane 45 m short
+  and idles up abeam of a float until a line gets across; from there the survivors' line model holds it
+  (`rescue/line-model.js`). He steps across, does the same work, steps back, sits down at the wheel, casts off and
+  planes away; the launch is gone 520 m off.
+- *Drawn* by `mechanic-view.js`: the man (`crowd-view.js`), the can and the spanner and the cowling panel
+  (`kit-view.js`), the launch (`launch-view.js`: the hull of `launch-hull-view.js` with the outboard of
+  `outboard-view.js`, the bow up on the plane, a V wake of two foam ribbons, the propeller's white water, a bow
+  wave, and foam and spray through `sim.world.boatFoam` / `boatSpray`, 4.7) and its line. The launch's motor is
+  heard through `sim.ui.motorSound` (4.8).
+- *The cowling panel* is drawn only while it is open: the dark engine bay with three cylinder heads laid just
+  outside the aircraft's own cowling, and the panel swung up about its hinge. The panel has the cowling's paint on
+  both faces (the `nose` colour of `sim.aircraft.look()`, 4.5, with the gloss of the aircraft's paint) and the
+  model's proportions (`fitToLook`), so it is right on the Otter and in every paint scheme.
 
-**The `missions` service** (`skills/`, provided by `index.js`, may be `null`). It offers the missions' terrain
-questions and scoring to other features, so they never import this one. Its client is the work mode's skill
-jobs (4.18.1).
-
-```
-smoothness(startScore) -> a passenger who feels the flying: { feel(plane, dt), land(landingScore) -> points lost,
-                          score(), report() -> { score, mood, hint } }. The scenic flight's comfort model
-                          (smoothness-model.js), started from any score so a resumed flight carries on
-planSights(from, to, rand) -> 2 or 3 named sights near the route, in the order a flight passes them:
-                          [{ kind, name, x, y, z }]. The scenic finder searches round the route's middle and
-                          drops sights within 700 m of either end; plain viewpoints beside the route where
-                          the terrain offers too few. Never empty
-sightSeen(sight, pos)  -> the scenic flight's rule (within 520 m, no more than 280 m above)
-planPickup(near, rand) -> somebody adrift near a point, with room to land beside them (the rescue's boat
-                          finder, 1.5 km round, then 3 km): { x, z, landing: { x, z, heading } }, or null
-atPickup(plane, spot)  -> at rest on the water within 60 m (the rescue's rule)
-showParty(spot)        -> the rescue's skiff with one of its people waving in it, holding the hand flare:
-                          { update(timeS), board(), boarding(), aboard(), dispose() }. board(): the aircraft
-                          (sim.plane) has stopped for them: they row over, make a line fast to a float, haul
-                          the skiff alongside and climb in (4.15: the line, and the skiff solid to the floats),
-                          the engine stopped meanwhile; boarding() while they do (false again should the
-                          aircraft drift out of reach: board() once more); aboard(): they are in. The empty
-                          skiff stays until dispose()
-shortLakes(centre)     -> the short lakes 1 to 6 km round a place (the short lake's survey and departure
-                          check, planned for 1900 kg): [{ id: 'lake:x,z', name, x, z (the buoy), lake: { x, z },
-                          lengthM, runHeading }]. Each centre is surveyed once per session (about 0.1 s)
-atLakeStop(plane, spot) -> at rest on the water within 45 m (the short lake's rule)
-```
-The rules are pure: `skills/skills-model.js` and `skills/smoothness-model.js`. The service shares two helpers
-with the rescue and the short lake: the "stopped near" rule (`shared/stop-model.js`) and the wind sample
-(`shared/air-at.js`). Those missions behave as before. Tests: `tests/unit/missions-skills.test.js`.
+Tests: `tests/unit/missions-skills.test.js` (the service's rules), `missions-scenic.test.js`, `missions-shared.test.js`,
+`missions-rescue.test.js` (somebody adrift), `missions-rescue-party.test.js` (looks, where they wait, the decks, the
+landing plan and the walk), `missions-rescue-pose.test.js` (proportions, the leg solver, every pose and move),
+`missions-rescue-people.test.js` (the journeys: nobody faster than a person walks or steps, no jump between two
+steps, the planted foot does not slide, boarding from the skiff and from a dock, getting out where the aircraft
+lies), `missions-rescue-line.test.js` (the line, the skiff shoved by a float and never passed through) and
+`missions-mechanic.test.js` (the mechanic's journeys and his launch). In the browser the work game's tests fly
+them: `tests/e2e/career-events.test.js` (4.18.3). For looking at: `node tests/harness/figure-lab.mjs` renders the
+figures and every pose and move on a bench page (`tests/harness/lab/`) into `tests/artifacts/figure-lab/`.
 
 ### 4.16 Living world: `sim.service('wildlife')`
 
@@ -1891,7 +1797,7 @@ every crash; the crash screen shows it as a result note (4.8) beside or under th
 - *Next time* (`recipe-model.js`): 3 to 5 steps per situation (How to land, Staying clear of the stall, Out of a
   dive, Clear of the ground, On the water, Engine out: glide and land, Flying it safely), filled with this
   flight's numbers (the speeds for its mass and flaps, the wind, Auto or Manual trim, Landing school's 800 ft,
-  25% power and 20 ft flare; the Dead stick mission's 68 kt glide and its planning ratio of about 6), the step
+  25% power and 20 ft flare; the 68 kt glide with the engine off and its planning ratio of about 6), the step
   that fixes the main cause stressed; "Rewind 30 s and try:" when a rewind is possible.
 - *View* (`debrief-view.js`, `css/debrief.css`): four sections (Why, At impact, What happened, Next time) in two
   columns from 760 px wide. A status has a symbol (✓ ! ✗ ·) as well as a colour. On a landscape screen from
@@ -1901,14 +1807,16 @@ every crash; the crash screen shows it as a result note (4.8) beside or under th
   screen stays one column, the notes scroll and the buttons stay below them (base.css).
 
 Every limit and where it comes from is in `js/features/debrief/config.js`; `tests/unit/debrief-analysis.test.js`
-checks that those shared with the flight log, the physics, the aircraft, Landing school, the help text, the trim
-and the Dead stick mission agree; `tests/unit/debrief-guidance.test.js` covers the targets, the timeline and the
+checks that those shared with the flight log, the physics, the aircraft, Landing school, the help text and the
+trim agree; `tests/unit/debrief-guidance.test.js` covers the targets, the timeline and the
 recipe for every cause.
 
-### 4.18 Work mode (career): `sim.service('career')`
+### 4.18 The work game (career): `sim.service('career')`
 
-Provided by `js/features/career/` (may be `null`): the work mode of PLAN 1.2. First the cabins with names and
-discovery, then the work loop and the hangar.
+Provided by `js/features/career/` (may be `null`): the game itself (PLAN 1.2 and 1.5). There is one continuous
+work game; its menu tab is the first one and its start button is the menu's (`sim.ui.addMenuSection` with
+`main: true`, 4.8). First the cabins with names and discovery, then the work loop, the hangar, the special jobs
+(4.18.1), the weather bonuses (4.18.2) and the events (4.18.3).
 
 ```
 cabins()             -> the discovered cabins, in the order found: copies of their cabin records (4.7) plus
@@ -1918,7 +1826,7 @@ nearestCabin(pos)    -> the discovered cabin nearest to pos ({ x, z }; default t
 isDiscovered(id)     -> boolean
 cabinName(cabinOrId) -> the name of any cabin, found or not: a record or an id "cx,cz" ('' for anything else)
 berthed()            -> the cabin whose berth the aircraft has taxied up to and still sits at, as cabins(),
-                        or null (only where discovery runs: free flight and work)
+                        or null (only where discovery runs: the work game and the test flight)
 whenLoaded()         -> Promise, resolved (to the number of cabins) once the cabins found in earlier sessions
                         are listed by cabins() and drawn on the map (their records are looked up again at load)
 ```
@@ -1936,8 +1844,8 @@ whenLoaded()         -> Promise, resolved (to the number of cabins) once the cab
   is the root's own pick (a hash of the root) moved on by `floor(n / 80)`. Unlike a hash, the lattice guarantees
   that two chunks at most 9 chunks apart never share a root (no two cabins within 8 km) and the very same name
   recurs only more than 18 chunks away. Changing the word lists or the numbers renames every cabin.
-- **Discovery** (`berth-model.js`): in free flight and the work task (`DISCOVERY_TASK_IDS`; never in a mission,
-  which keeps its view and objectives to itself), a cabin is discovered when the aircraft is afloat, not crashed,
+- **Discovery** (`berth-model.js`): in the work task and the hidden test flight (`DISCOVERY_TASK_IDS`; never in
+  a lesson), a cabin is discovered when the aircraft is afloat, not crashed,
   within 25 m of its berth and slower than 2.6 m/s (5 kt) over the ground for 1.5 s (`BERTH_*` in `config.js`),
   so taxiing past does not count and stopping at the dock does. A visit is counted once; leaving the berth ends
   it, as do a reset, a rewind and a task start. Only the cabin of the chunk the aircraft floats in is checked (a
@@ -1962,7 +1870,8 @@ whenLoaded()         -> Promise, resolved (to the number of cabins) once the cab
   a reload; screenshots `career-found-desktop.png`, `career-map-desktop.png`, `career-map-phone.png`,
   `career-map-phone-large.png`).
 
-**The work loop** (PLAN 1.2): one continuous task `career` (menu tab **Work**): pick a job from a dock's board,
+**The work loop** (PLAN 1.2): one continuous task `career` (hidden from the Lessons list, 4.6; started from the
+menu tab **Work**, id `career`): pick a job from a dock's board,
 fly it, UNLOAD at the destination's berth, get paid; money buys upgrades and a second aircraft in the hangar.
 There is no clock, nothing expires and nothing is charged for time. The service also has:
 
@@ -1987,6 +1896,8 @@ buy(id), fly(id)     -> null when done, else why not: 'unknown' | 'owned' | 'fly
                         dock) | 'loaded' (an aircraft is not changed with a job aboard) | 'money'
 paint(id)            -> puts on a paint already bought: null, or 'unknown' (not owned) | 'on' | 'away'
 lastSlip(), jobsDone(), streak(), taskId
+call()               -> the distress call heard in flight (4.18.3): { state: 'offer' | 'taken', leftS, run }, or null
+event()              -> the event of the flight leg under way (4.18.3): { kind, inS, fired }, or null
 goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, or null when everything is bought
 ```
 - **Files.** Numbers: `config.js`, `hangar-config.js`. Pure models: `job-model.js` (one job), `board-model.js`
@@ -1994,7 +1905,10 @@ goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, 
   `work-model.js` (the saved journey and every change to it), `hangar-model.js`, `goal-model.js`, `dock-sock-model.js`, `menu-model.js` and `objective-model.js` (what the views show), `pose-model.js`. Views:
   `board-view.js`, `hangar-view.js`, `hud-view.js`, `map-view.js`. Wiring: `dock-wiring.js` (docks and
   destinations), `journey-wiring.js` (the journey against the sim: money, fuel, jobs, crash, saving),
-  `work-ui-wiring.js` (Work tab, HUD line, slip), `totals-wiring.js` (logbook totals), `dock-sock-wiring.js` (windsocks), `outlook-wiring.js` (the conditions a card is drawn in), `work-task.js` (the task and its action button).
+  `work-ui-wiring.js` (Work tab, HUD line, slip), `totals-wiring.js` (logbook totals), `dock-sock-wiring.js` (windsocks), `outlook-wiring.js` (the conditions a card is drawn in), `work-task.js` (the task and its action button). Special
+  jobs (4.18.1): `skill-model.js`, `skill-wiring.js`, `skill-view.js`. Events (4.18.3): `events-model.js`,
+  `events-wiring.js`, `rescue-model.js`, `rescue-wiring.js`, `survivors-wiring.js`, `mechanic-wiring.js`,
+  `radio-view.js`.
 - **Boards.** Every dock (home and each cabin) offers `BOARD_JOBS` (3; 5 with the dispatch radio) jobs to
   distinct destinations: the cabins within 7 km, plus discovered cabins up to 25 km (long hauls). A board is
   drawn from `mixSeed(journey seed, dock id, jobs done)`, so a reload or a rewind shows the same cards and every
@@ -2015,13 +1929,14 @@ goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, 
   `FUEL_USD_PER_KG` on the next slip. At Off nothing burns and the slip has no fuel line.
 - **The task.** `start` puts the aircraft where the journey stands (`ctx.placeOnWater` / `placeAirborne` from
   the saved pose; a new journey starts at home with `START_MONEY_USD`), sets the crew to the pilot alone and
-  fits the hangar's aircraft. The action button (owner: the task) offers BOARD at a berth and UNLOAD at the job's
-  destination. In flight the HUD shows the money and one line for the job (place, distance, direction); the map
+  fits the hangar's aircraft. The action button (owner: the task) offers one thing at a time, the first that
+  applies: REPAIR or CALL MECHANIC (a fuel leak, 4.18.3), DROP (a water bomber job with water in the tank,
+  4.18.1), UNLOAD at the job's destination, BOARD at a berth. In flight the HUD shows the money and one line for the job (place, distance, direction); the map
   layer marks the destination. After UNLOAD the slip shows for `SLIP_SHOW_S`.
 - **Crash, rewind, tow.** The crash screen gets a note with the repair price (`sim.ui.resultNote`). Rewinding
   costs nothing but the landing tip. Giving up (Fly again, or leaving) loses the job and charges the repair
   (`REPAIR_USD` times the level's factor, never more than the money in hand); the aircraft is back at the last
-  dock with a full tank on the house. Away from every berth the Work tab offers a tow to the last dock (`TOW_USD`,
+  dock with a full tank on the house (a fuel leak stays until it is mended). Away from every berth the Work tab offers a tow to the last dock (`TOW_USD`,
   `towPrice` in `menu-model.js`; `journey.tow()` returns the dollars charged, which the toast shows). Brought to a
   dock either way, the aircraft is put nose out 0.8 m ahead of the berth point (`parkedPose` in `pose-model.js`,
   `PARK_AHEAD_M`): the berth is 4.3 m off the dock's fender posts and the float sterns reach 4.85 m behind the
@@ -2044,8 +1959,9 @@ goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, 
   looks only: never the goal line's next thing.
 - **The hangar's layout**: the aircraft flown in a line, then Aircraft, Upgrades and Paint (a row of chips with
   the scheme's two colours). On a phone (844x390) the rows stand two abreast, so both aircraft and the first two
-  upgrades show without scrolling (the line about the aircraft flown is left out there). `tools/measure-fit.mjs` flies every item in the real physics (take-off run, cruise);
-  the effect lines quote its results: run it after changing the numbers.
+  upgrades show without scrolling (the line about the aircraft flown is left out there). The effect lines quote numbers once measured in the real physics (take-off run,
+  cruise); the tool that measured them went with the take-off estimate (4.13), so measure again by hand after
+  changing the numbers.
 - **Windsocks at the docks** (`dock-sock-model.js`, `dock-sock-wiring.js`). Every cabin dock near the aircraft
   carries a windsock, in every mode: the wind feature's own (`wind.addWindsock` through the service, so it is
   hidden while the wind is off and missing without that feature), at 0.6 of its size, on the dock head at the
@@ -2060,17 +1976,21 @@ goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, 
   Jobs (deliveries), Earned (what the pay slips came to, `earnedUsd` in the journey; spending never lowers it)
   and Cabins (found). Jobs and Earned show once the journey has begun, Cabins once one is found. The flight
   log may be missing or installed later (`service:added`).
-- **Saved** in the `career` object beside `sites` as `work` (`WORK_VERSION` 2; an older or damaged one starts a
+- **Saved** in the `career` object beside `sites` as `work` (`WORK_VERSION` 3; an older or damaged one starts a
   new journey, the cabins found are kept): seed, money, fuel, fuel due, the job with its landing grade and
   rewind mark, the last dock, the pose, a pending crash, the last slip, jobs done, the money earned in all, the
   streak, the hangar (aircraft, upgrades, paints), the conditions the cards of this round were drawn in
-  (`outlook`, 4.18.2). Saved
+  (`outlook`, 4.18.2), and for the events (4.18.3) the legs flown (`legs`, `legOpen`, `quietLegs`), the event of
+  the leg (`event`), the distress call (`call`) and the engine trouble (`trouble`, the aircraft service's record,
+  4.13). Saved
   at every berth, purchase and delivery, on pause, and every `SAVE_EVERY_S` of flight.
 - **Events.** `job:accepted` `{ job }`; `job:done` `{ job, slip, money }`; `job:lost` `{ job, reason: 'crash' |
   'dropped' }`; `career:money` `{ money, change, reason: 'start' | 'job' | 'repair' | 'tow' | 'hangar' | 'earn' |
-  'spend' | the caller's }`; `career:bought` `{ id, hangar }`. Each delivery is a logbook entry (type `job`).
+  'spend' | the caller's }`; `career:bought` `{ id, hangar }`; `career:call` `{ state: 'offer' | 'taken' |
+  'passed', count?, kind? }`; `rescue:done` `{ count, paid, at }`. Each delivery is a logbook entry (type `job`),
+  each distress call answered in flight one of type `rescue`.
 - **Tests.** Unit: `career-board`, `career-pay`, `career-work`, `career-menu`, `career-hangar`, `career-goal`, `career-dock-sock`, `career-skill`,
-  `career-outlook`, `career-balance` (`tests/unit/`; the economy simulation is `tests/unit/helpers/work-economy.js`).
+  `career-outlook`, `career-events`, `career-rescue`, `career-balance` (`tests/unit/`; the economy simulation is `tests/unit/helpers/work-economy.js`).
   Browser: `tests/e2e/career-work.test.js` (the loop end to end, resume, crash and repair, tow, Fuel & weight)
   and `career-hangar.test.js` (buying, the fit in the physics, the Otter flying a job, saving; other modes
   untouched), `career-goal.test.js` (the goal line, the logbook totals, a reload), `career-look.test.js` (the default look bit for bit, the Otter's proportions, paints bought, worn and
@@ -2078,67 +1998,75 @@ goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, 
   the dock, turning with the wind, gone with its terrain, hidden with the wind off). Screenshots `career-board-*`, `career-objective-*`, `career-slip-*`, `career-crash-*`,
   `career-hangar-*` at 1280x720 and 844x390.
 
-#### 4.18.1 Skill jobs (PLAN 1.2 row WF)
+#### 4.18.1 Special jobs (PLAN 1.2 row WF, PLAN 1.5)
 
-About one card in four is a skill job. The card has its own icon and tag (`board-view.js`, class `wk-skill`:
-"Scenic tour", "Rescue", "Short lake"). Its second line has a note: "3 sights", "pick-up at sea" or "no dock".
-Everything else is the usual loop: accept, fly, UNLOAD, the slip. There are no new menus.
+About one card in four is a special job (in the code a job with a `skill` part). The card has its own icon and tag
+(`board-view.js`, class `wk-skill`: "Scenic tour", "Supply run", "Water bomber", "Rescue") and a note on its second
+line. Everything else is the usual loop: accept, fly, the slip. There are no new menus. These jobs are what the
+old missions became; their people and places come from the missions service (4.15).
 
 - **Which cards.** `board-model.js` `withSkill` uses its own seeded draw
   (`mixSeed(seed, dock, round, place) ^ SKILL_SALT`), so every other card stays as it was.
-  - Each card except the first and the specials becomes a skill job with chance `SKILL_CHANCE` (0.25).
-  - The kind is picked from those the dock can offer (`skill-wiring.js` `boardSkills`). That needs the missions
-    service, and a short lake also needs a lake within reach.
-  - A plan that fails (no water for a pickup, no free lake) leaves the card a plain job.
+  - Each card except the first and the specials becomes a special job with chance `SKILL_CHANCE` (0.25).
+  - The kind is picked from those the dock can offer (`skill-wiring.js` `boardSkills`, of `BOARD_SKILL_KINDS`:
+    `scenic`, `supplyrun`, `bomber`). A rescue is never drawn this way: it is a card only when a distress call
+    reaches a dock (4.18.3).
+  - A plan that fails (no shore for a pier, no ground for a fire) leaves the card a plain job.
   - Plans are cached by job id and seeded from it (`SKILL_PLAN_SALT`), so a reload gives the same job.
 - **Scenic tour** (`kind: 'passengers'`). Sightseers are flown past the sights `planSights` finds on the way
   (`skill.points`, each with `seen`).
-  - The sightseers' comfort (`missions.smoothness`) is followed every frame in the air.
-  - Every graded landing costs what it costs in the scenic flight.
+  - The sightseers' comfort (`missions.smoothness`) is followed every frame in the air, and every graded
+    landing costs comfort.
   - A toast reports each sight shown and each bumpy landing ("Bump! The sightseers wince (-6)").
   - The score is the comfort left.
-- **Rescue** (`kind: 'passengers'`, one seat).
-  - Somebody is adrift round the route's middle (`planPickup`), shown by the rescue's skiff with a person
-    waving in it, flare in hand (`showParty`). The pickup is the job's navigation target ("Pick-up") from the
-    moment the job is taken.
-  - Land, taxi up and stop within 60 m (`atPickup`). The person then rows over and climbs in (the party's
-    `board()`, through `skill-view.js` `boardParty`; the engine is stopped meanwhile), and only when they are in
-    (`partyAboard`) is the load aboard (`cargoDueKg`: no load before) and the job flies on to its dock. Without
-    the missions feature the pickup is made at once.
-  - The score is the landing before the pickup.
-- **Short lake** (`kind: 'supply'`, at most `SHORT_LAKE_MAX_KG`).
-  - The destination is a lake from `shortLakes(dock)`, 1 to 7 km away, with `dest.berthless = true` and a yellow
-    buoy where its take-off run starts.
-  - UNLOAD shows when the aircraft is at rest within 45 m of the buoy (`atLakeStop`).
-  - The score is the landing on the lake. Getting out again is the pilot's own puzzle.
+- **Supply run** (`kind: 'supply'`). An urgent load (`OUTPOST_GOODS`) for an outpost pier with no cabin.
+  - The pier is looked for off a shore 2.2 to 6 km from the board's dock and built with `sim.world.addDock`
+    (4.7) while the job is held; it has a name of `OUTPOST_NAMES`.
+  - The job's target is the pier's berth, `OUTPOST_BERTH_M` (24 m) out from the pier's middle: the deck ends 13 m
+    out, so an aircraft stopped on the marker lies a wing's length clear. UNLOAD shows at rest within
+    `OUTPOST_STOP_M` (32 m) of it.
+  - The score is the landing before the stop.
+- **Water bomber** (no load). A fire on land 2 to 6 km from the dock, on ground 25 to 240 m high
+  (`ctx.world.addFireDrop`, `js/core/fire-drop.js`, 4.23).
+  - Scoop on the step, then DROP (the action button) over the fire. The fire's strength is
+    saved with the job, so a reload carries on.
+  - The job ends by itself when the fire is out (`isDoneByItself`): the pay comes by radio, the slip shows, no
+    UNLOAD and no dock.
+  - Pay: `BOMBER_BASE_USD` ($150) plus `BOMBER_PER_KM_USD` ($25) for each km from the dock to the fire, times the
+    level's factor. The score is 100 with one drop, 75 with two, 50 from three on.
+- **Rescue** (`kind: 'passengers'`; only from a distress call at a dock, 4.18.3). One to three survivors adrift
+  in a skiff or waiting on another dock, shown by `showSurvivors` (`survivors-wiring.js`).
+  - The survivors are the job's target from the moment it is taken. Land, taxi up and stop (within 60 m of the
+    skiff, `atPickup`; within `RESCUE_DECK_STOP_M`, 40 m, of a dock's berth): they come aboard by themselves, the
+    engine stopped meanwhile, and only when they are in is the load aboard (`SURVIVOR_KG` each).
+  - The drop-off is the nearest dock, or a village within 1.6 times that distance (`rescue-model.js` `dropFor`).
+    There a float must lie against the deck: they get out by themselves, and UNLOAD shows once they stand on it.
+  - Paid like passengers over the whole route (dock, survivors, drop-off) times `RESCUE_PAY_FACTOR` (1.5), plus
+    `RESCUE_CALL_OUT_USD` ($60). No tip.
 - **Steps** (`skill-model.js`).
-  - `nextStop(job)` is the next sight, the pickup, or the destination. `stageOf(job)` is how many steps are done.
-  - The work task's map target, line-of-sight marker, HUD chip and objective panel follow `nextStop`, for
-    example "Larch Bluff (1 of 3): fly past low · comfort 96", "land near the skiff, taxi up and stop", "land on
-    the lake, stop at the yellow buoy".
+  - `nextStop(job)` is the next sight, the pier's berth, the fire, the survivors, or the destination.
+    `stageOf(job)` is how many steps are done.
+  - The work task's map target, line-of-sight marker, HUD chip and objective panel follow `nextStop`.
   - `isAtJobEnd` offers UNLOAD only once every step is done.
-  - `skill-view.js` draws a map ring for each stop still to come (sights numbered), the skiff, and the buoy of a
-    berthless destination.
+  - `skill-view.js` draws a map ring for each stop still to come (sights numbered).
 - **Pay** (`pay-model.js`).
-  - A skill job pays `SKILL_PAY_FACTOR` (1.25) times as much, on the length of the whole route (origin, the
-    steps, the destination), then times the level's factor.
-  - The skill's tip replaces the landing tip: `SKILL_TIP_MAX` (30 %) of the pay times `(score - 50) / 50`,
-    clamped to 0..1. A score of 50 or less gets no tip.
-  - Like the landing tip, there is none after a rewind.
-  - The slip's lines: "Scenic tour", "Rescue flight" or "Short-lake delivery"; then "Smooth flying (93)",
-    "Rescue landing (88)" or "Short-lake landing (90)" (line id `skill`); then the streak and the fuel as before.
-- **Saved** with the job: `work.job.skill`, `job.landingScore`, `dest.berthless`.
-  - The sights seen, the person aboard and the comfort survive a reload.
+  - A scenic tour or a supply run pays `SKILL_PAY_FACTOR` (1.25) times as much, on the length of the whole
+    route (origin, the steps, the destination), then times the level's factor.
+  - The special job's tip replaces the landing tip: `SKILL_TIP_MAX` (30 %) of the pay times `(score - 50) / 50`,
+    clamped to 0..1. A score of `SKILL_TIP_FROM_SCORE` (50) or less gets no tip. None after a rewind.
+  - The slip's lines: "Scenic tour", "Supply run", "Fire out" or "Rescue flight"; then "Smooth flying (93)",
+    "Smooth landing (88)" or "Few drops (75)" (line id `skill`); then the streak and the fuel as before.
+- **Saved** with the job: `work.job.skill`, `job.landingScore`.
+  - The sights seen, the people aboard, the fire's strength and the comfort survive a reload.
   - A rewind does not undo them; it only costs the tip.
-  - A saved skill job whose skill part is damaged is dropped (`validSkill`).
-  - Without the missions service, boards have no skill jobs. A saved one still flies: sights count at once, and
-    the pickup and the buoy use the berth's "stopped near" rule (`stoppedNear`).
+  - A saved special job whose skill part is damaged is dropped (`validSkill`).
+  - Without the missions service, boards have no scenic tours and nobody is drawn; a saved job still flies
+    (sights count at once, a pickup is made on the "stopped near" rule, `stoppedNear`).
 - **Tests.**
   - Unit: `tests/unit/career-skill.test.js` (the draw, the plans, the steps, the score, pay and tip, the
     objective, the card, saving) and `missions-skills.test.js` (the service's models).
-  - Browser: `tests/e2e/career-skills.test.js` completes each kind: the scenic tour past its sights, the pickup
-    and the dock, and UNLOAD at a lake's buoy. It checks the target, the objective, the slip's lines and the
-    streak. It takes phone screenshots (844x390, text size Small and Medium) to `tests/artifacts/skilljobs/`.
+  - Browser: `tests/e2e/career-skills.test.js` completes each kind and checks the target, the objective, the
+    slip's lines and the streak. It takes phone screenshots to `tests/artifacts/skilljobs/`.
 
 #### 4.18.2 Weather and wind bonuses (PLAN 1.2 row WG, piece 10)
 
@@ -2149,7 +2077,7 @@ card includes it. There are no new menus.
 - **The conditions** (`outlook-wiring.js`, through the services, never an import). For each card, the first time it
   is drawn while working: the wind service's `report()` (mean and gusts over open water) and `sampleAt` at the
   destination's berth 3 m over the water (the shelter of the land included), and from it the part across the
-  destination's dock (`headingDeg`; none for a short lake); the atmosphere's `weather()` (the one in force or coming
+  destination's dock (`headingDeg`; none where the destination has no dock); the atmosphere's `weather()` (the one in force or coming
   in), `weatherChanging()`, `minutesToDark()` and `phase()`. With Wind Off or a feature missing those parts read as
   still air, clear and a standing clock.
 - **Kept** with the journey: `work.outlook = { round, cards: { jobId: conditions } }` (`cardConditions`), at most
@@ -2175,6 +2103,47 @@ card includes it. There are no new menus.
   and the weather through their services: no bonus in a calm, clear midday; fog and a gusty wind put one on every
   card of the next board (and none on a board drawn before); clear skies and a reload keep it; the slip's line.
   Phone screenshots (844x390, Small and Medium text) to `tests/artifacts/bonus/`.
+
+#### 4.18.3 Events on a work flight (PLAN 1.5)
+
+Things happen on a work flight, not often. There is one setting, **Events** (Off / Rare / Normal, default Rare;
+`set.events`), which is the difficulty option for all of them (PLAN rule 11).
+
+- **Legs and the roll** (`events-model.js`, pure). A leg begins when the aircraft has been in the air for
+  `LEG_AIRBORNE_S` (3 s) after a berth and ends at the next berth. Each leg has one seeded roll (the journey's seed,
+  the leg's number, `EVENT_SALT`): the chance of an event is `EVENT_RATES` (Off 0, Rare 0.18, Normal 0.36), and its
+  kind comes from `EVENT_SHARES` (`call` 0.3, `dockCall` 0.2, `rough` 0.3, `leak` 0.2; a leak is no event at Fuel
+  & weight Off, where nothing is burnt). The first two legs of a journey and the two legs after every event are
+  quiet. An in-flight event comes after 40 to 110 s in the air. A reload or a rewind gives the same event.
+- **A distress call in flight** (`call`; `events-wiring.js`, `rescue-wiring.js`, `survivors-wiring.js`). Survivors
+  are planned 1.2 to 6 km away (`rescue-model.js` `planRun`: a skiff adrift through `missions.planPickup`, or
+  people on a dock) with a drop-off dock; a plan that finds no place is no event. The radio card
+  (`radio-view.js`, HUD slot `left`) says who and where, with TAKE and PASS (keys `Y` and `N`) for `CALL_OFFER_S`
+  (40 s of flight); not answered, another aircraft takes it.
+  - Taken, the call is a second errand beside the job in the slot: the job stays aboard and stays paid. The
+    survivors have the second mark (`sim.map.setMark`, 4.9, kind `alert`, red) on the HUD and the map; the card
+    stays with one line and a DROP CALL button (hand it on to another crew) until they are aboard.
+  - Boarding and getting out are those of a rescue job (4.18.1). When they stand on the drop-off dock the call is
+    done: thanks in a toast, a logbook entry of type `rescue`, the event `rescue:done` with `paid: false`. It is
+    not paid.
+- **A distress call at a dock** (`dockCall`). At the next berth the board has one more card, a paid Rescue job
+  (4.18.1; `skill-model.js` `rescueJob`), and a toast says so. It stays until it is taken or a delivery starts a
+  new round.
+- **A rough engine** (`rough`) and **a fuel leak** (`leak`) are started through the aircraft service
+  (`startTrouble(kind, roll)`, 4.13), which has all of their flight physics, sound and warnings. The work game
+  keeps the service's record in the save (`work.trouble`, given back with `setTrouble` at a task start) so a
+  reload does not mend anything.
+- **The mechanic** (`mechanic-wiring.js`; the man and his launch are the missions service's `showMechanic`, 4.15).
+  With a leak the action button offers REPAIR $60 (`REPAIR_LEAK_USD`) at rest at any dock, home, cabin or outpost
+  pier, and CALL MECHANIC $140 (`CALL_MECHANIC_USD`) on open water with the engine off and slower than 2 m/s. The
+  launch has the second mark (kind `help`, pale blue) while it is far off. When he has closed the cowling the
+  service's `repair()` mends the leak; then he fills the tank, charged at `FUEL_USD_PER_KG` on top. As a tow, it
+  charges what money there is, down to $0. A toast says what was paid and to press START.
+- **Tests.** Unit: `tests/unit/career-events.test.js` (the roll, the rates and shares, quiet legs, what is saved),
+  `career-rescue.test.js` (the plan, the drop-off, the texts), `aircraft-trouble.test.js` (4.13) and
+  `missions-mechanic.test.js` (4.15). Browser: `tests/e2e/career-events.test.js` (the Events setting; a call in
+  flight with its radio card, taken, the red second mark, no pay; survivors on a dock and adrift in a skiff coming
+  aboard and getting out, the logbook entry; the leak mended from the launch and at a dock, with what is charged).
 
 ### 4.19 Time of day and weather: `sim.service('atmosphere')`
 
@@ -2258,7 +2227,7 @@ overridden()                 -> true while an override is in force
   in the task's `start`. A given `time` stops the clock there unless `rate` is given too; without `time` the
   day runs on and the clock is handed back where it got to. The settings are not touched; `setTime`,
   `setRate` and `setWeather` act behind the override and show when it ends. It ends with `clearOverride()` or at
-  `task:end` (the weather then blends back over 20 s). Free flight and the work mode simply fly in whatever
+  `task:end` (the weather then blends back over 20 s). The work game simply flies in whatever
   the settings give.
 - **Events.** `time:changed` `{ hours, phase, daylight, reason }` when the clock is put somewhere (`reason`
   `'setting'`, `'set'`, `'override'`) and when the running clock enters another phase (`'phase'`), never every
@@ -2277,7 +2246,7 @@ overridden()                 -> true while an override is in force
 
 ### 4.20 Landing school: `js/features/school/`
 
-Two tasks, two cards in the Missions list right after Free flight (`after`, 4.6): **Landing school: watch**
+Two tasks, the first two cards of the Lessons list (4.6): **Landing school: watch**
 (`school`) and **Landing school: fly it** (`school-fly`). Both fly the same left-hand (or, where the terrain
 wants it, right-hand) circuit from the water: take-off, climb, crosswind, downwind, base, final, landing, stop.
 In Watch the instructor flies it with the pilot's own controls and says what it does; in Guided the pilot flies
@@ -2394,7 +2363,7 @@ sim.turbo.holdSteps     [{ heldS: 0, rate: 2 }, { heldS: 1, rate: 4 }, { heldS: 
   release or an auto-off stops the drawn frame at once). The aircraft flies at its real speed (IAS, GS, rpm and the
   engine note are what they are at 1x) and everything that moves in the world goes N times as fast with it:
   `plane.time` and the wind's gusts and drift, the swell (its clock is `plane.time`), `ctx.time` and the missions,
-  every `frame(dt)` listener (the atmosphere clock and the HUD clock chip, wildlife, the windsocks, the work mode, the
+  every `frame(dt)` listener (the atmosphere clock and the HUD clock chip, wildlife, the windsocks, the work game, the
   flight log), and everything `stepWorldMotion(dt)` moves once per simulation frame: the propeller, the clouds, the
   ripples, the shader clock `uTime` (swaying trees, strobes, beacon), the particles (spray, wake foam, fire smoke and
   embers) and the **chase camera**. Only the pacing of work stays on real time: drawing, terrain uploads, the HUD's
@@ -2475,37 +2444,27 @@ Core: `js/core/session-model.js` (pure, unit-tested), `js/core/session.js` (wiri
 | Key | Owner | What |
 |---|---|---|
 | `set.<id>`, `ctl`, `q`, `snd`, `res` | settings (4.8) | every menu setting (Text size is `set.textSize`, Resolution `res`) |
-| `session` | session.js | `{ v: 1, task, camera, mapBig, flight }`: the last task, the camera view (0 chase, 2 wide; a 1, the cabin view that was removed, reads as 0), the large map, and in free flight the flight (below) |
-| `task` | core | the mission selected in the list |
+| `session` | session.js | `{ v: 1, camera, mapBig }`: the camera view (0 chase, 2 wide; a 1, the cabin view that was removed, reads as 0) and the large map. An older record may also hold `task` and `flight` (a free flight); both are ignored |
+| `task` | core | the lesson picked in the Lessons list |
 | `map`, `mapr`, `mappos` | nav map (4.9) | map shown, its zoom (radius), where the panel was dragged |
-| `career` | work mode (4.18) | cabins found and the journey (money, job, pose, fuel, hangar, ...) |
+| `career` | work game (4.18) | cabins found and the journey (money, job, pose, fuel, hangar, events, ...) |
 | `flightlog` | flight log (4.14) | the logbook and landing grades |
 | `atmosphere` | atmosphere (4.19) | the clock with Cycle |
-| `missions` | missions (4.15) | best results |
+| `landmarks` | landmarks (4.24) | landmarks found |
 | `best.rings` | ridge run | best time |
 | `perf` | perf overlay | the `?perf` switch |
 
-**The free flight** saved: `{ kind: 'air', x, y, z, headingDeg, airspeedMs, throttle, flaps, trim, fuelKg, engineOn }`, or
-`{ kind: 'water', x, z, headingDeg, fuelKg }` afloat (`fuelKg` null at Fuel & weight Off; `engineOn` false only when
-the pilot had switched the engine off, 4.13, and missing in older saves, read as on). Saved every 10 s of flying
-(real time, so Turbo does not save more often), when the menu opens, at every task start, on a crash (as no flight:
-a crashed flight is not continued), and when the page is hidden (`visibilitychange`) or closed (`pagehide`). A record
-is a few hundred bytes.
+**The flight itself** is the work game's journey, saved by the career feature (4.18: at every berth, purchase and
+delivery, on pause and every few seconds of flight). The session record is saved every 10 s of flying (real time),
+when the menu opens, at every task start, and when the page is hidden (`visibilitychange`) or closed (`pagehide`).
 
-**Coming back.** At the next visit the menu opens as always (a tap is needed anyway for sound, full screen and tilt):
-- last flown **free flight** with a flight saved: Free flight is selected and the Start button says **Continue flight**.
-  It puts the aircraft back level at the saved place, heading, height and airspeed (never lower than 60 m above the
-  ground or sea there, nor slower than 33 m/s), with its power, flaps, trim and fuel, and its engine running (also at
-  Engine at start Off: an airborne placement starts an engine the cold start left off, and the switch reads STOP)
-  unless the pilot had switched it off; afloat it is back at rest there.
-  Only the first free flight of a visit continues; any task start drops the offer (free flight's `start` asks
-  `resumeFreeFlight(ctx)`).
-- last flown **work mode**: the menu opens on the Work tab, whose Start button says Continue work (the work mode
-  resumes its own journey, 4.18).
-- last flown **a mission**: it is selected in the list and starts again **from its beginning** (missions are short and
-  seeded at the start; resuming them half-way is not worth their extra state).
-- The camera view and the large map come back at once; the map's zoom and place were already saved.
-Missing, damaged or other-version data is read field by field and falls back to "nothing saved".
+**Coming back.** At the next visit the menu opens as always (a tap is needed anyway for sound, full screen and
+tilt), on the Work tab, whose Start button says **Continue work** once a journey exists: the game goes on where the
+journey stands. A lesson is never continued: it starts again from its beginning when it is picked in the Lessons
+list. The camera view and the large map come back at once; the map's zoom and place were already saved.
+Missing, damaged or other-version data is read field by field and falls back to "nothing saved". Keys of things the
+game once had (`missions`, a free flight in `session`) may still be in an old save; nothing reads them and Reset
+saved data removes them.
 
 **Reset** (Settings tab, at the foot): **Reset settings…** and **Reset saved data…**. Each asks first, in place of the
 two buttons ("Erase everything this game saved on this device ... ?" with **Erase all** / Cancel). Reset saved data
@@ -2515,9 +2474,9 @@ every later write (so nothing saved on the way out brings anything back), `sessi
 and the page reloads to a fresh start. Other games on the same site keep their storage.
 
 - **Tests.** Unit `tests/unit/session-model.test.js` (the record, damaged data, the resume plan, which keys are
-  settings), `tests/unit/api-store.test.js` (`keys()`, `lock()`). Browser `tests/e2e/session.test.js` (free flight in
-  the air and afloat resumed with camera and map, a crash not continued, work and a mission, damaged data, both
-  resets with their question; screenshots `session-reset-confirm-phone.png`, `session-reset-confirm-hd.png`).
+  settings), `tests/unit/api-store.test.js` (`keys()`, `lock()`). Browser `tests/e2e/session.test.js` (the work journey, the camera
+  and the map back after a reload, a lesson not continued, damaged data, both resets with their question;
+  screenshots `session-reset-confirm-phone.png`, `session-reset-confirm-hd.png`).
 
 ### 4.23 The cinematic pause and the drop replay: `sim.cinematic`
 
@@ -2527,7 +2486,7 @@ and `js/core/cinematic.js` (the reusable service), `js/core/drop-replay-model.js
 `js/core/drop-replay-view.js` (the drop replay on it), `js/core/water-cloud-model.js` / `water-cloud-view.js` (the
 water in the air, also in flight), `js/core/ground-decal-model.js` (marks on the ground), `js/core/burn-scar-model.js`
 / `burn-scar-view.js` (what the water put out stays burnt), `css/cinematic.css`, the `#cine` overlay in `index.html`; the
-wiring is `updateSim` (main.js), `updateCamera` (camera.js) and `land()` in `tasks/water-bomber.js`.
+wiring is `updateSim` (main.js), `updateCamera` (camera.js) and `js/core/fire-drop.js` (`ctx.world.addFireDrop`, 4.6: the work game's water bomber job, 4.18.1).
 
 ```
 sim.cinematic.play(spec)   -> handle { caption(mark, text), layer, skip() }, or null (not flying, or one plays already)
@@ -2717,7 +2676,7 @@ found()                 -> the landmarks found, in the order found: copies of th
                            { name, what, found: true, foundAt }
 isFound(id)             -> whether the landmark with that id has been found
 sights(x, z, radiusM)   -> the landmarks within radiusM (at most 6 km) as sights for a tour, nearest first:
-                           { kind: 'landmark', what, id, name, x, z, y } (the scenic flight asks for these)
+                           { kind: 'landmark', what, id, name, x, z, y } (the scenic tour's sights, 4.15, ask for these)
 ```
 
 - **Finding.** In any task, while flying, the loaded landmarks are checked every 0.4 s: the first time the aircraft
@@ -2823,7 +2782,8 @@ immediately before the `crash`.
 
 Events of the features so far: `wind:changed` (4.12), `aircraft:engine`, `aircraft:fuel-low`,
 `aircraft:loaded`, `aircraft:unloaded`, `aircraft:refuelled` (4.13), `landing:graded`,
-`flightlog:entry` (4.14), `mission:planned` (4.15), `debrief:ready` (4.17), `cabin:discovered` (4.18),
+`flightlog:entry` (4.14), `debrief:ready` (4.17), `cabin:discovered`, `career:call`, `rescue:done` (4.18),
+`map:mark` (4.9), `aircraft:trouble` (4.13),
 `job:accepted`, `job:done`, `job:lost`, `career:money`, `career:bought` (4.18), `time:changed`,
 `weather:changed` (4.19), `school:planned`, `school:cue`, `school:advice` (4.20), `landmark:found`, `settlement:found` (4.24).
 
@@ -2863,8 +2823,9 @@ On touch devices the stick zone is the right 55% of the screen below the top 22%
 takes its own touches, 4.9); the
 top-center slot lets touches through. The banner does not: a tap anywhere on it (or on its x)
 closes it early, so the pilot can always clear it out of the view. Keep banners short.
-The work mode's pay slip (4.18) also takes the upper third, below the objective panel, for 6 s after UNLOAD;
-it lets touches through.
+The work game's pay slip (4.18) also takes the upper third, below the objective panel, for 6 s after UNLOAD;
+it lets touches through. The radio card of a distress call (4.18.3) is a widget of the `left` slot with its own
+TAKE / PASS buttons; the second mark (`sim.map.setMark`, 4.9) is the HUD's `#mk2` pin beside the target marker.
 
 **A phone held upright** (`@media (orientation:portrait) and (pointer:coarse)` in `css/base.css`, with a line each in
 `school.css` and `career.css`). Every control scheme works this way up (the touch stick does not care, and tilt reads
@@ -3003,7 +2964,7 @@ renders the times of day and the weathers through the `atmosphere` service (1280
 dock, a cabin dock from three distances, the supply-run dock and the target marker in view and behind a ridge to
 `tests/artifacts/docks/<quality>-<shot>.png`.
 `node tests/harness/home-dock-shots.mjs [--quality low,high] [--out dir]` renders the home dock on the shore: the
-menu backdrop at four angles of its orbit, the start of a free flight, the pier from above and close views, to
+menu backdrop at four angles of its orbit, the start of a flight, the pier from above and close views, to
 `tests/artifacts/home-dock/<quality>-<shot>.png`.
 
 What exists: API unit tests; boot without errors; every built-in task starts and survives
@@ -3028,12 +2989,13 @@ one suite, `tests/harness/render-env-suite.mjs`, in two files so both graphics s
 High graphics is slow in software GL), `sim.world.shelterAt` against the written rule; offline start
 through both service workers; precache lists up to date; the wind and waves (`wind*.test.js`,
 `waves.test.js`), aircraft systems (`aircraft.test.js`: Fuel & weight Off and Real, loads, fuel, engine,
-take-off estimate against measured runs, unload action) and flight log (`flightlog.test.js`: gentle,
+engine trouble, unload action) and flight log (`flightlog.test.js`: gentle,
 firm and crash landings, logbook, reload) features; rewind (`tests/unit/rewind-history.test.js`, the ring
 buffer; `tests/e2e/rewind.test.js`: crash screen, exact restore and replay, rewinding again, short flights,
-pause menu, the countdown, fuel); the four missions (`tests/unit/missions-*.test.js`:
-every model on made-up terrain and the real one; `tests/e2e/missions-*.test.js`: start at several
-seeds, completion, every failure, scores that react, the engine, overrides and cargo put back after); the living world (`tests/unit/wildlife/`:
+pause menu, the countdown, fuel); the people and places of the jobs (`tests/unit/missions-*.test.js`:
+every model on made-up terrain and the real one; flown in the browser by `tests/e2e/career-skills.test.js` and
+`career-events.test.js`, 4.18.1 and 4.18.3; `tests/harness/fire-task.mjs` registers a test-only fire task for
+`fire-drop.test.js` and `drop-replay.test.js`); the living world (`tests/unit/wildlife/`:
 every model, planning on the real coast; `tests/e2e/wildlife.test.js`: spawning, caps on a long
 flight, the setting, the map); the crash
 debrief (`tests/unit/debrief-analysis.test.js`: a synthetic flight for every cause, the record, the limits;
@@ -3047,7 +3009,7 @@ tilt, the flare, the take-off run, task start, rewind, the setting, screenshots)
 joining a few chunks a frame nearest first and uploaded before a turn shows it, adaptive resolution down and up,
 the `?perf` overlay); the frame budget (`tests/unit/frame-budget-model.test.js`: order, floors, Sharp, hysteresis,
 fades; `tests/e2e/frame-budget.test.js`: details before resolution, rungs restored, level 0 unchanged to the bit,
-render targets and FXAA following the ratio, the canvas filling the viewport at phone sizes); the work mode (`tests/unit/career-*.test.js`: names, the berth watch, the saved sites, the
+render targets and FXAA following the ratio, the canvas filling the viewport at phone sizes); the work game (`tests/unit/career-*.test.js`: names, the berth watch, the saved sites, the
 queries, boards, pay, the journey, the Work tab, the hangar; `tests/e2e/career-cabins.test.js`:
 discovery, missions left alone, the service, the map, a reload; `tests/e2e/career-work.test.js`: the work loop end to
 end; `tests/e2e/career-hangar.test.js`: upgrades and the second aircraft, 4.18); time of day and weather
