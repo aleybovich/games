@@ -93,7 +93,7 @@ test('the built-in settings persist across a reload too', async () => {
 
 /* ---------- menu ---------- */
 
-test('the menu has Missions, Settings and Help tabs and shows one pane at a time', async () => {
+test('the menu has Work, Lessons, Settings and Help tabs and shows one pane at a time', async () => {
   const menu = await game.evaluate(() => {
     const tabs = [...document.querySelectorAll('#menu-tabs .tab')];
     const visible = () => [...document.querySelectorAll('#menu-panes .tabpane')].filter(p => !p.hidden).map(p => p.id);
@@ -108,10 +108,11 @@ test('the menu has Missions, Settings and Help tabs and shows one pane at a time
       missions: document.querySelectorAll('#missions .mission, #missions > *').length,
     };
   });
-  assert.deepEqual(menu.titles.slice(0, 3), ['Missions', 'Settings', 'Help']);
-  assert.deepEqual(menu.first, ['pane-missions']);
-  assert.deepEqual(menu.second, ['pane-settings']);
-  assert.ok(menu.missions >= 7, 'the mission list is there');
+  assert.deepEqual(menu.titles.slice(0, 3), ['Work', 'Lessons', 'Settings']);
+  assert.ok(menu.titles.includes('Help'));
+  assert.equal(menu.first.length, 1, 'one pane: the work game');
+  assert.deepEqual(menu.second, ['pane-lessons']);
+  assert.equal(menu.missions, 3, 'the lessons are listed');
 });
 
 test('a menu section added after the first render gets a tab and is redrawn when shown', async () => {
@@ -136,7 +137,7 @@ test('a menu section added after the first render gets a tab and is redrawn when
     const text1 = section.element.textContent;
     section.refresh();
     const text2 = section.element.textContent;
-    document.querySelector('#menu-tabs [data-tab="missions"]').click();
+    document.querySelector('#menu-tabs [data-tab="lessons"]').click();
     section.refresh(); // not showing: nothing to redraw
     const hiddenRenders = renders;
     section.setTitle('Log');
@@ -158,7 +159,7 @@ test('a menu section added after the first render gets a tab and is redrawn when
   assert.equal(result.title, 'Log');
   assert.equal(result.text3, 'render 3');
   assert.equal(result.tabGone, true);
-  assert.deepEqual(result.back, ['pane-missions'], 'removing the showing section falls back to Missions');
+  assert.deepEqual(result.back, ['pane-lessons'], 'removing the showing section falls back to Lessons');
 });
 
 test('the menu fits the screen at phone and desktop sizes with a feature tab and extra settings', async () => {
@@ -180,7 +181,7 @@ test('the menu fits the screen at phone and desktop sizes with a feature tab and
   });
   for (const size of ['phone', 'desktop']) {
     await game.setSize(size);
-    for (const tab of ['missions', 'settings', 'test-jobs']) {
+    for (const tab of ['lessons', 'settings', 'test-jobs']) {
       const box = await game.evaluate(id => {
         window.SeaplaneSim.ui.selectMenuTab(id);
         const rect = el => {
@@ -201,7 +202,7 @@ test('the menu fits the screen at phone and desktop sizes with a feature tab and
       await game.screenshot(path.join(ARTIFACTS, `menu-${size}-${tab}.png`), { frames: 1 });
     }
   }
-  await game.evaluate(() => window.SeaplaneSim.ui.selectMenuTab('missions'));
+  await game.evaluate(() => window.SeaplaneSim.ui.selectMenuTab('lessons'));
   await game.setSize('phone');
 });
 
@@ -645,7 +646,7 @@ test('a toast is compact and keeps clear of the aircraft, the controls and the H
   const sizes = [['desktop', { width: 1280, height: 720 }], ['sideways', { width: 844, height: 390 }], ['upright', { width: 390, height: 844 }]];
   for (const [name, size] of sizes) {
     await game.setSize(size);
-    for (const task of ['free', 'precision']) {
+    for (const task of ['free', 'rings']) {
       await game.startTask(task, { seed: 4 });
       await game.advance(1);
       for (const message of ['Engine off: press START (or I) to start it', LONG_TOAST]) {

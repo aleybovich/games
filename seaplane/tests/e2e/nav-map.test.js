@@ -377,22 +377,14 @@ test('a target set through sim.map.setTarget: marker, course line, bearing and d
 });
 
 test("a mission's objective is the target with its name; a feature's target takes over and the task's comes back", async () => {
-  const plan = await game.evaluate(async () => {
-    const sim = window.SeaplaneSim;
-    let planned = null;
-    const stop = sim.on('mission:planned', p => { planned = p; });
-    sim.debug.setTaskSeed(2);
-    await sim.startTask('shortlake');
-    sim.debug.advance(0.1);
-    stop();
-    return planned;
-  });
+  await game.startTask('rings', { seed: 2 });
+  await game.advance(0.1);
   const shown = await game.evaluate(() => {
     resetMap(6400);
     return drawnTarget();
   });
   assert.equal(shown.target.owner, 'task');
-  assert.equal(shown.target.label, plan.name, 'the lake is named');
+  assert.equal(shown.target.label, 'Ring 1', 'the target is named');
   assert.equal(shown.arrow + shown.diamond, 1, 'drawn');
   await game.screenshot(path.join(ARTIFACTS, 'nav-map-mission-phone.png'), { frames: 2 });
 

@@ -170,11 +170,11 @@ test('the board: every card gets the bonus its own conditions earn; the place ca
   }
 });
 
-test('bonuses work with specials and skill jobs: a share of their own pay', () => {
+test('bonuses work with "Special" cards and special jobs: a share of their own pay', () => {
   const fog = () => conditions({ weather: 'fog' });
   const skills = {
-    kinds: ['rescue'],
-    plan: (kind, job) => ({ pickup: { x: (job.origin.x + job.dest.x) / 2 + 200, z: (job.origin.z + job.dest.z) / 2 } }),
+    kinds: ['scenic'],
+    plan: (kind, job) => ({ sights: [{ kind: 'peak', name: 'A', x: (job.origin.x + job.dest.x) / 2 + 200, y: 100, z: (job.origin.z + job.dest.z) / 2 }] }),
   };
   let specials = 0;
   let skilled = 0;

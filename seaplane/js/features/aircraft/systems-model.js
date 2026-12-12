@@ -232,13 +232,13 @@ export function createSystems(aircraft) {
 
   /**
    * Burns fuel for `seconds` with the engine turning at `rpmFraction` (sim.plane.rpm), then
-   * stops an engine that ran dry. Allocates nothing.
+   * stops an engine that ran dry. flowFactor (default 1): a leak multiplies the flow. Allocates nothing.
    */
-  function burn(rpmFraction, seconds) {
+  function burn(rpmFraction, seconds, flowFactor = 1) {
     if (aircraft.engine.running) {
       const power = powerFromRpm(rpmFraction);
-      lastFlowKgPerH = fuelFlowKgPerH(power);
-      if (burning()) aircraft.fuelKg = burnFuel(aircraft.fuelKg, power, seconds);
+      lastFlowKgPerH = fuelFlowKgPerH(power) * flowFactor;
+      if (burning()) aircraft.fuelKg = burnFuel(aircraft.fuelKg, power, seconds * flowFactor);
     }
     settleEngine();
   }

@@ -43,8 +43,8 @@ test('window.SeaplaneSim exposes the documented API', async () => {
   assert.deepEqual(shape.env, ['fog', 'sea', 'shelterRule', 'sky', 'wind']);
   assert.deepEqual(shape.ui, [
     'action', 'activeMenuTab', 'addHudWidget', 'addMenuSection', 'addSetting', 'banner', 'closeMenu', 'flash',
-    'getSetting', 'hudSlots', 'menuStart', 'openMenu', 'pressAction', 'resultNote', 'selectMenuTab', 'setTextSize',
-    'textPx', 'textSize', 'textSizeStoreKey', 'toast',
+    'getSetting', 'hudSlots', 'mainMenuStart', 'menuStart', 'motorSound', 'openMenu', 'pressAction', 'resultNote',
+    'selectMenuTab', 'setTextSize', 'textPx', 'textSize', 'textSizeStoreKey', 'toast',
   ]);
   assert.deepEqual(shape.hudSlots, ['left', 'top-center', 'bottom-left', 'throttle']);
   for (const fn of ['advance', 'reset', 'snapshot', 'setPilot', 'setControls', 'setThrottle', 'setFlaps',
@@ -52,23 +52,21 @@ test('window.SeaplaneSim exposes the documented API', async () => {
     assert.ok(shape.debug.includes(fn), `sim.debug.${fn}`);
   }
   for (const member of ['heightAt', 'waveAt', 'findWater', 'findShoreWater', 'findLand', 'addBuoy', 'addDock',
-    'addRing', 'addFire', 'addGate', 'track', 'add', 'prepObj', 'scene', 'cabins', 'cabinInChunk', 'chunkSize', 'home']) {
+    'addRing', 'addFire', 'addGate', 'track', 'add', 'prepObj', 'scene', 'cabins', 'cabinInChunk', 'chunkSize', 'home',
+    'boatFoam', 'boatSpray']) {
     assert.ok(shape.world.includes(member), `sim.world.${member}`);
   }
 });
 
-test('the built-in missions come first, in their original order, with Landing school\'s two lessons second', async () => {
+test('the Lessons list: the landing school and the ridge run; the work game and the test flight are not cards', async () => {
   const listed = await game.evaluate(() => ({
     api: window.SeaplaneSim.tasks.map(task => task.id),
+    hidden: window.SeaplaneSim.tasks.filter(task => task.hidden).map(task => task.id),
     cards: [...document.querySelectorAll('#missions .mis .h span')].map(el => el.textContent),
   }));
-  assert.deepEqual(listed.api.slice(0, 8), ['free', 'school', 'school-fly', 'first', 'rings', 'cargo', 'fire', 'precision']);
-  assert.deepEqual(listed.cards.slice(0, 8), [
-    'Free flight', 'Landing school: watch', 'Landing school: fly it', 'First solo', 'Ridge run', 'Supply run',
-    'Water bomber', 'Spot landing',
-  ]);
-  assert.ok(listed.api.includes('scenic'), 'the missions feature adds its own');
-  assert.equal(listed.cards.length, listed.api.length, 'one card per task');
+  assert.deepEqual(listed.api, ['free', 'school', 'school-fly', 'rings', 'career']);
+  assert.deepEqual(listed.hidden, ['free', 'career'], 'the test flight and the work game');
+  assert.deepEqual(listed.cards, ['Landing school: watch', 'Landing school: fly it', 'Ridge run']);
 });
 
 test('every feature stub was loaded and installed', async () => {
@@ -78,16 +76,18 @@ test('every feature stub was loaded and installed', async () => {
   assert.deepEqual(features.failed, []);
 });
 
-test('registering a task after the menu has rendered adds its card', async () => {
-  const { cards, tasks } = await game.evaluate(() => {
+test('registering a task after the menu has rendered adds its card; a hidden one adds none', async () => {
+  const { cards, tasks, hidden } = await game.evaluate(() => {
     window.SeaplaneSim.registerTask({ id: 'late-task', title: 'Late task', tag: 'Test', brief: 'Registered after boot.' });
+    window.SeaplaneSim.registerTask({ id: 'late-hidden', title: 'Not shown', tag: 'Test', brief: 'Hidden.', hidden: true });
     return {
       cards: [...document.querySelectorAll('#missions .mis .h span')].map(el => el.textContent),
       tasks: window.SeaplaneSim.tasks.length,
+      hidden: window.SeaplaneSim.tasks.filter(task => task.hidden).length,
     };
   });
   assert.equal(cards[cards.length - 1], 'Late task');
-  assert.equal(cards.length, tasks);
+  assert.equal(cards.length, tasks - hidden);
 });
 
 test('no errors were logged', () => game.assertNoErrors());

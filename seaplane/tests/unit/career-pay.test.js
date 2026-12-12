@@ -95,11 +95,11 @@ test('the objective: a dock to go to, the board, the job on its way, the berth t
   const home = { id: 'home', name: 'Home dock', x: 0, z: 0 };
   const near = { name: 'Heron Arm', x: 1000, z: -1000 };
   assert.deepEqual(objectiveFor({ x: 0, z: 0, job: null, dock: home, nearestDock: home }),
-    { title: 'Home dock', text: 'Press BOARD for the jobs posted here.' });
+    { title: 'Home dock', text: 'Press BOARD for the jobs posted here.', progress: null });
   assert.deepEqual(objectiveFor({ x: 0, z: 0, job: null, dock: null, nearestDock: near }),
-    { title: 'Work', text: 'Work is posted at docks: Heron Arm, 1.4 km NE.' });
+    { title: 'Work', text: 'Work is posted at docks: Heron Arm, 1.4 km NE.', progress: null });
   const flying = objectiveFor({ x: 0, z: 0, job: SUPPLY, dock: null, nearestDock: near });
-  assert.deepEqual(flying, { title: 'Supplies · Heron Arm', text: '8.0 km N · Groceries, 220 kg' });
+  assert.deepEqual(flying, { title: 'Supplies · Heron Arm', text: '8.0 km N · Groceries, 220 kg', progress: null });
   assert.equal(objectiveFor({ x: 0, z: 0, job: PEOPLE, dock: null, nearestDock: near }).text, '8.0 km N · 2 anglers');
   const close = objectiveFor({ x: 0, z: -7000, job: SUPPLY, dock: null, nearestDock: near });
   assert.equal(close.text, '1.0 km N · land and taxi up to the berth.');

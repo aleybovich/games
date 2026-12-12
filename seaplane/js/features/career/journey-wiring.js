@@ -1,30 +1,34 @@
 // The work loop's journey wired to the sim: money, the job in the one slot, the cargo aboard, fuel at
 // the berths, landing grades, saving and a crash. Wiring only: the state and its rules are
 // work-model.js, the pose pose-model.js, pay pay-model.js, boards board-model.js. Acts only while the
-// work task runs, so free flight and the missions never touch the journey (PLAN 1.2).
+// work task runs, so a lesson never touches the journey (PLAN 1.2).
 import {
   CREW_KG,
   HOME_SITE_ID,
   JOB_LOG_TYPE,
   REPAIR_USD,
   SAVE_EVERY_S,
+  SURVIVOR_CARGO_LABEL,
   TOW_USD,
   WORK_TASK_ID,
 } from './config.js';
 import { boardAt } from './board-model.js';
 import { km, money, paidText } from './format-model.js';
 import { buy, buyBlock, capacityOf, fitOf, fly, flyBlock, lookOf, paintBlock, priceOf, usePaint } from './hangar-model.js';
+import { endLeg } from './events-model.js';
 import { cargoText, jobTitle } from './job-model.js';
-import { deliverySlip } from './pay-model.js';
+import { deliverySlip, fuelCostUsd } from './pay-model.js';
 import { capturePose } from './pose-model.js';
 import { createOutlook } from './outlook-wiring.js';
-import { cargoDueKg, isAtJobEnd, skillScore } from './skill-model.js';
+import { activeRun, runLoadKg } from './rescue-model.js';
+import { isAtJobEnd, isDoneByItself, rescueJob, skillScore } from './skill-model.js';
 import {
-  acceptJob, arriveAt, beginWork, crashOutcome, deliverJob, earn, loseJob, noteCrash, noteLanding, noteRewind, restoreWork, spend,
-  towOutcome,
+  acceptJob, arriveAt, beginWork, crashOutcome, deliverJob, earn, loseJob, noteCrash, noteLanding, noteRewind, pay, restoreWork,
+  spend, towOutcome,
 } from './work-model.js';
 
 const FUEL_REAL = 'real';
+const TROUBLE_LEAK = 'leak';
 /** Below this a cargo difference is rounding, not cargo. */
 const CARGO_EPSILON_KG = 0.5;
 const LOST_TEXT = { crash: 'Crashed: the job and its cargo are lost.', dropped: 'Handed back.' };
@@ -43,7 +47,7 @@ export function createJourney(sim, state, save, docks, discovery, level, skills)
   state.work = restoreWork(state.work);
   const work = state.work;
   const plane = sim.plane;
-  const poseFacts = { x: 0, y: 0, z: 0, onWater: true, headingDeg: 0, airspeedMps: 0, throttle: 0 };
+  const poseFacts = { x: 0, y: 0, z: 0, onWater: true, headingDeg: 0, airspeedMps: 0, throttle: 0, flaps: 0, trim: 0, engineOff: false };
   let sinceSaveS = 0;
 
   const working = () => sim.activeTaskId() === WORK_TASK_ID;
@@ -65,14 +69,23 @@ export function createJourney(sim, state, save, docks, discovery, level, skills)
     poseFacts.headingDeg = plane.heading;
     poseFacts.airspeedMps = plane.ias;
     poseFacts.throttle = plane.throttle;
+    poseFacts.flaps = plane.flaps;
+    poseFacts.trim = plane.trim;
+    const service = aircraft();
+    poseFacts.engineOff = !!service && !service.engine().running;
     return poseFacts;
   }
 
-  /** Remembers where the aircraft is and its fuel (at Fuel & weight Real), while working and in one piece. */
+  /**
+   * Remembers where the aircraft is and how the pilot left it (flaps, trim, the engine), its fuel (at Fuel & weight
+   * Real) and its trouble, while working and in one piece.
+   */
   function capture() {
     if (!working() || plane.crashed) return;
     work.where = capturePose(readPose());
-    if (fuelReal()) work.fuelKg = aircraft().fuel().kg;
+    const service = aircraft();
+    if (fuelReal()) work.fuelKg = service.fuel().kg;
+    if (service) work.trouble = service.trouble();
   }
 
   function saveNow() {
@@ -139,9 +152,9 @@ export function createJourney(sim, state, save, docks, discovery, level, skills)
   }
 
   /**
-   * The hangar's airframe (aircraft type and upgrades), the pilot alone (CREW_KG) and the job's cargo
-   * aboard (a rescue's person once picked up). Safe to call again: it loads only what is missing. The cargo
-   * is `fixed`: a job's load is delivered whole, never left on the water.
+   * The hangar's airframe (aircraft type and upgrades), the pilot alone (CREW_KG), the job's cargo and the
+   * survivors of a rescue once they are in (and off again once they are ashore). Safe to call again: it loads only
+   * what is missing. The cargo is `fixed`: a job's load is delivered whole, never left on the water.
    */
   function equip() {
     const service = aircraft();
@@ -150,9 +163,17 @@ export function createJourney(sim, state, save, docks, discovery, level, skills)
     service.fit(Object.assign(fitOf(work.hangar, service.defaultFit()), { look: lookOf(work.hangar) }));
     service.setCrew(CREW_KG);
     const job = work.job;
-    if (!job) return;
-    const missingKg = cargoDueKg(job) - cargoAboardKg(service, job.label);
-    if (missingKg > CARGO_EPSILON_KG) service.load({ kg: missingKg, label: job.label, fixed: true });
+    if (job) topUp(service, job.label, job.kg);
+    const now = activeRun(work);
+    const survivorsKg = now ? runLoadKg(now.run) : 0;
+    if (survivorsKg > 0) topUp(service, SURVIVOR_CARGO_LABEL, survivorsKg);
+    else if (cargoAboardKg(service, SURVIVOR_CARGO_LABEL) > 0) service.unload({ label: SURVIVOR_CARGO_LABEL });
+  }
+
+  /** Loads what is missing of `kg` under `label`. */
+  function topUp(service, label, kg) {
+    const missingKg = kg - cargoAboardKg(service, label);
+    if (missingKg > CARGO_EPSILON_KG) service.load({ kg: missingKg, label, fixed: true });
   }
 
   /**
@@ -165,16 +186,46 @@ export function createJourney(sim, state, save, docks, discovery, level, skills)
     if (!info.airborne) equip();
   }
 
-  /** The saved fuel back aboard on resuming, a full tank where none is saved (Fuel & weight Real; at Off nothing burns). */
+  /**
+   * The saved fuel back aboard on resuming, a full tank where none is saved (Fuel & weight Real; at Off nothing
+   * burns), and the trouble the aircraft had.
+   */
   function restoreFuel() {
     const service = aircraft();
-    if (service) service.setFuel(Number.isFinite(work.fuelKg) ? work.fuelKg : service.fuel().capacityKg);
+    if (!service) return;
+    service.setFuel(Number.isFinite(work.fuelKg) ? work.fuelKg : service.fuel().capacityKg);
+    service.setTrouble(work.trouble);
   }
 
-  /** Fills the tank at a berth (Fuel & weight Real). -> the kg put in; they go on the next pay slip. */
+  /** Is a fuel line leaking? */
+  function leaking() {
+    const service = aircraft();
+    const trouble = service ? service.trouble() : null;
+    return !!trouble && trouble.kind === TROUBLE_LEAK;
+  }
+
+  /**
+   * Fills the tank at a berth (Fuel & weight Real). -> the kg put in; they go on the next pay slip. Not with a
+   * leak: the fuel would run out again, so the mechanic fills it when he has mended the line.
+   */
   function refuel() {
     const service = aircraft();
-    return service && fuelReal() ? service.refuel() : 0;
+    return service && fuelReal() && !leaking() ? service.refuel() : 0;
+  }
+
+  /**
+   * The mechanic has mended a leak: the trouble is over, the tank is full, and his bill (`usd`, and the fuel he put
+   * in) is paid as far as the money goes. -> { paidUsd, fuelKg }.
+   */
+  function mendLeak(usd) {
+    const service = aircraft();
+    if (!service) return { paidUsd: 0, fuelKg: 0 };
+    service.repair();
+    const fuelKg = fuelReal() ? service.refuel() : 0;
+    const paidUsd = pay(work, usd + fuelCostUsd(fuelKg));
+    capture();
+    moneyMoved(-paidUsd, 'mechanic');
+    return { paidUsd, fuelKg };
   }
 
   /* ---- the hangar ---- */
@@ -240,8 +291,9 @@ export function createJourney(sim, state, save, docks, discovery, level, skills)
     return true;
   }
 
-  /** The aircraft has reached a dock's berth: the tank is filled and the journey goes on from here. */
+  /** The aircraft has reached a dock's berth: the flight leg is over, the tank is filled and the journey goes on from here. */
   function arrive(dock) {
+    endLeg(work);
     arriveAt(work, dock, refuel());
     docks.destinations(dock);
     saveHere();
@@ -273,21 +325,37 @@ export function createJourney(sim, state, save, docks, discovery, level, skills)
     return jobs;
   }
 
-  /** The jobs on the board of `dock` now (the one in the slot left out), or null while its destinations are looked up. */
-  function boardOf(dock) {
+  /** The distress call that reached this dock (events-wiring.js), as a paid rescue card; null without one. */
+  function callCard(dock) {
+    const event = work.event;
+    if (!event || event.kind !== 'dockCall' || event.dockId !== dock.id || !event.run) return null;
+    return rescueJob(dock.id + '/call/' + event.leg, dock, event.run, level().payFactor);
+  }
+
+  /** Every card of the board of `dock` (a distress call first), or null while its destinations are looked up. */
+  function cardsAt(dock) {
     const input = boardInput(dock);
     if (!input) return null;
+    const call = callCard(dock);
+    return (call ? [call] : []).concat(drawBoard(input));
+  }
+
+  /** The jobs on the board of `dock` now (the one in the slot left out), or null while its destinations are looked up. */
+  function boardOf(dock) {
+    const cards = cardsAt(dock);
+    if (!cards) return null;
     const mine = work.job ? work.job.id : null;
-    return drawBoard(input).filter(job => job.id !== mine);
+    return cards.filter(job => job.id !== mine);
   }
 
   /** Takes job `jobId` off the board of the dock the aircraft sits at and loads it. -> the job, or null. */
   function accept(jobId) {
     const dock = docks.current();
     if (!working() || !dock || work.job) return null;
-    const input = boardInput(dock);
-    const job = input && drawBoard(input).find(card => card.id === jobId);
+    const cards = cardsAt(dock);
+    const job = cards && cards.find(card => card.id === jobId);
     if (!job || !acceptJob(work, job)) return null;
+    if (job.skill && job.skill.kind === 'rescue') work.event = null; // the call is answered: it is the job now
     equip();
     saveHere();
     sim.emit('job:accepted', { job: copy(work.job) });
@@ -296,7 +364,7 @@ export function createJourney(sim, state, save, docks, discovery, level, skills)
 
   /**
    * Can the job in the slot be unloaded here: every step of a skill job done, and at its destination's berth
-   * (`dock`: the one the aircraft sits at, or null) or stopped at the buoy of a berthless one?
+   * (`dock`: the one the aircraft sits at, or null) or stopped at the berth of an outpost pier?
    */
   function atJobEnd(dock) {
     const job = work.job;
@@ -305,16 +373,28 @@ export function createJourney(sim, state, save, docks, discovery, level, skills)
 
   /** The job's cargo off at its destination, paid. -> the pay slip, or null when not there. */
   function deliver() {
+    if (!working() || !work.job || !atJobEnd(docks.current())) return null;
+    return settle();
+  }
+
+  /** A job that ends without UNLOAD (a fire put out, survivors ashore) is paid. -> the pay slip, or null when not done. */
+  function finish() {
+    if (!working() || !isDoneByItself(work.job)) return null;
+    return settle();
+  }
+
+  /** The job in the slot is done: its load comes off, the slip is banked, logged and told. -> the slip. */
+  function settle() {
     const job = work.job;
-    if (!working() || !job || !atJobEnd(docks.current())) return null;
     const service = aircraft();
-    if (service) service.unload({ label: job.label });
+    if (service && job.kg > 0) service.unload({ label: job.label });
     const facts = {
       title: jobTitle(job), grade: job.grade, rewound: job.rewound, streak: work.streak, fuelKg: work.fuelDueKg, skillScore: skillScore(job),
       moneyUsd: work.money,
     };
     const slip = Object.assign(deliverySlip(job, facts), { at: Date.now() });
     deliverJob(work, slip);
+    equip(); // the survivors of a rescue are off
     saveHere();
     log(jobTitle(job), cargoText(job) + ' from ' + job.origin.name + ' · ' + km(job.distanceKm * 1000) + ' · ' + paidText(slip.totalUsd),
       { jobId: job.id, kind: job.kind, from: job.origin.id, to: job.dest.id, payUsd: slip.totalUsd });
@@ -327,8 +407,9 @@ export function createJourney(sim, state, save, docks, discovery, level, skills)
   function drop() {
     if (!working() || !work.job) return null;
     const service = aircraft();
-    if (service) service.unload({ label: work.job.label });
+    if (service && work.job.kg > 0) service.unload({ label: work.job.label });
     const job = lose('dropped');
+    equip();
     saveHere();
     return copy(job);
   }
@@ -413,6 +494,10 @@ export function createJourney(sim, state, save, docks, discovery, level, skills)
     accept,
     atJobEnd,
     deliver,
+    finish,
+    leaking,
+    mendLeak,
+    fuelReal,
     drop,
     tow,
     repairUsd,

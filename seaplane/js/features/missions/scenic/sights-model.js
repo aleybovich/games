@@ -2,7 +2,7 @@
 // island, a cliff over the water) from the terrain alone, and orders them into a tour.
 // Pure: works on any height function.
 import { SCENIC } from '../config.js';
-import { TWO_PI, distance2d, headingBetween, headingVector, offsetPoint, randomPointInRing } from '../shared/geometry.js';
+import { TWO_PI, distance2d, headingBetween, headingVector, randomPointInRing } from '../shared/geometry.js';
 import { climbToSummit, distanceToLand, distanceToWater, isDeepWater } from '../shared/terrain-probe.js';
 import { uniquePlaceName } from '../shared/names.js';
 
@@ -188,52 +188,6 @@ export function planTour(heightAt, origin, rand, cfg = SCENIC, landmarks = []) {
 }
 
 const CLOCKWISE_CHANCE = 0.5;
-const FALLBACK_BEARINGS = 3;
-const FALLBACK_RADIUS_SHARE = 0.5;
-
-/**
- * Last resort for terrain that offers nothing nameable: viewpoints at evenly spread bearings
- * halfway out the search ring.
- */
-export function fallbackTour(heightAt, origin, rand, cfg = SCENIC) {
-  const radius = cfg.SEARCH_MIN_M + (cfg.SEARCH_MAX_M - cfg.SEARCH_MIN_M) * FALLBACK_RADIUS_SHARE;
-  const first = rand() * TWO_PI;
-  const sights = [];
-  const names = [];
-  for (let k = 0; k < FALLBACK_BEARINGS; k++) {
-    const point = offsetPoint(origin, first + (k / FALLBACK_BEARINGS) * TWO_PI, radius);
-    const name = uniquePlaceName('cove', rand, names);
-    names.push(name);
-    sights.push({ kind: 'view', x: point.x, z: point.z, y: Math.max(0, heightAt(point.x, point.z)), name });
-  }
-  return sights;
-}
-
-/**
- * The tour for a flight: the normal search, a wider one, or the fallback. Never empty. landmarks: the landmarks
- * around the origin as sights ({ kind: 'landmark', what, name, x, z, y }; the 'landmarks' service), if any.
- */
-export function chooseTour(heightAt, origin, rand, cfg = SCENIC, landmarks = []) {
-  const tour = planTour(heightAt, origin, rand, cfg, landmarks);
-  if (tour.length) return tour;
-  const wide = Object.assign({}, cfg, { SEARCH_MAX_M: cfg.WIDE_SEARCH_MAX_M });
-  const wideTour = planTour(heightAt, origin, rand, wide, landmarks);
-  if (wideTour.length) return wideTour;
-  return fallbackTour(heightAt, origin, rand, cfg);
-}
-
-const KIND_WORDS = { peak: 'peak', fjord: 'narrow fjord', island: 'island', cliff: 'sea cliff', view: 'view' };
-
-/** "Osprey Peak, a peak": what the passenger is told about a sight. */
-export function describeSight(sight) {
-  const words = sight.what || KIND_WORDS[sight.kind] || sight.kind;
-  return sight.name + ' (' + words + ')';
-}
-
-/** Where the marker floats: MARKER_ABOVE_M over the sight (never below the sea). */
-export function markerPoint(sight, cfg = SCENIC) {
-  return { x: sight.x, y: Math.max(0, sight.y) + cfg.MARKER_ABOVE_M, z: sight.z };
-}
 
 function addSight(heightAt, origin, kind, sights, rand, cfg) {
   if (sights.length >= cfg.SIGHT_COUNT) return;

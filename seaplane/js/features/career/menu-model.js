@@ -8,13 +8,15 @@ import { cargoText, jobTitle } from './job-model.js';
 import { offeredPay } from './pay-model.js';
 import { bearingText } from './objective-model.js';
 import { compassPoint } from './query-model.js';
+import { runText } from './rescue-model.js';
 import { skillNote } from './skill-model.js';
 
 /** Within this of a dock's berth a saved pose on the water reads "At <dock>". */
 const AT_DOCK_M = 40;
 const WORK_TITLE = 'Work';
 const INTRO = 'Pick a job from a dock’s board, fly it there, taxi up to the berth and UNLOAD to get paid. '
-  + 'Money buys upgrades and a bigger aircraft. Your journey is saved as you go.';
+  + 'Now and then a distress call comes in, or the aircraft gives trouble. Money buys upgrades and a bigger aircraft. '
+  + 'Your journey is saved as you go.';
 const AWAY_TEXT = 'No board here. Land at a dock and taxi up to its berth for work.';
 const EMPTY_TEXT = 'No work posted here.';
 const LOADING_TEXT = 'Reading the board…';
@@ -22,10 +24,10 @@ const ONE_SLOT_TEXT = 'One job at a time: deliver yours first.';
 const TAG_SPECIAL = 'Special';
 const TAG_NEW = 'New place';
 
-/** The Start button of the Work tab: null (hidden) while working, else "Start work" or "Continue work". */
+/** The menu's Start button: null (hidden) while the game is the flight behind the menu, else "Start flying" or "Continue". */
 export function startLabel(started, working) {
   if (working) return null;
-  return started ? 'Continue work' : 'Start work';
+  return started ? 'Continue' : 'Start flying';
 }
 
 /** "At Heron Arm", "Flying, 3.2 km NW of Home dock": where a saved journey stands. where: a pose or null (home). */
@@ -47,7 +49,7 @@ function tagsOf(job) {
 
 /**
  * A board card says where, what and the pay: { id, kind, title, detail, pay, tags, special, canAccept }, and for a
- * skill job (skill-model.js) skill: { kind, label } and what it asks for in the detail ("3 sights", "no dock").
+ * special job (skill-model.js) skill: { kind, label } and what it asks for in the detail ("3 sights", "outpost pier").
  * A card with a weather and wind bonus (outlook-model.js) has its one reason as bonus ("fog: +20 %"), and the pay
  * shown includes it.
  */
@@ -58,7 +60,7 @@ export function cardOf(job, canAccept) {
     id: job.id,
     kind: job.kind,
     title: job.dest.name,
-    detail: where + ' · ' + (job.skill ? skillNote(job) + ' · ' : '') + cargoText(job),
+    detail: where + ' · ' + detailOf(job),
     pay: money(offeredPay(job)),
     tags: tagsOf(job),
     special: job.special === true,
@@ -69,21 +71,35 @@ export function cardOf(job, canAccept) {
   return card;
 }
 
-/** The toast when a job is taken: what came aboard and where it goes, or what the skill job asks for first. */
+/** What a card says after the distance: the load, and before it what a special job asks for. */
+function detailOf(job) {
+  const kind = job.skill ? job.skill.kind : null;
+  if (kind === 'rescue') return runText(job.skill.run);
+  if (kind === 'bomber') return skillNote(job);
+  return (kind ? skillNote(job) + ' · ' : '') + cargoText(job);
+}
+
+/** The toast when a job is taken: what came aboard and where it goes, or what the special job asks for first. */
 export function acceptedText(job) {
   const kind = job.skill ? job.skill.kind : null;
-  if (kind === 'rescue') return 'Rescue: ' + job.goods + ' adrift on the way to ' + job.dest.name;
+  if (kind === 'rescue') return 'Rescue: ' + runText(job.skill.run) + '. Bring them to ' + job.dest.name;
   if (kind === 'scenic') return 'Aboard: ' + job.goods + '. Show them the sights, low and gently';
-  if (kind === 'shortlake') return 'Loaded: ' + job.goods + ' for ' + job.dest.name + ' (no dock: stop at the buoy)';
+  if (kind === 'bomber') return 'Fire! Scoop water on the step, then drop it on the smoke';
+  if (kind === 'supplyrun') return 'Loaded: ' + job.goods + ' for the ' + job.dest.name.toLowerCase() + ' (a pier, no board)';
   return 'Loaded: ' + job.goods + ' for ' + job.dest.name;
+}
+
+/** A rescue with its survivors in the cabin is not handed back. */
+function canHandBack(job) {
+  return !(job.skill && job.skill.kind === 'rescue' && job.skill.run.aboard);
 }
 
 function jobCard(job, working) {
   const card = {
     title: jobTitle(job),
-    detail: (job.skill ? skillNote(job) + ' · ' : '') + cargoText(job) + ' · ' + job.distanceKm.toFixed(1) + ' km from ' + job.origin.name,
+    detail: detailOf(job) + ' · ' + job.distanceKm.toFixed(1) + ' km from ' + job.origin.name,
     pay: money(offeredPay(job)),
-    canDrop: working,
+    canDrop: working && canHandBack(job),
   };
   if (job.bonus) card.bonus = job.bonus.text;
   return card;

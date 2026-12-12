@@ -28,16 +28,16 @@ const DEFAULT_CONCURRENCY = 4;
 // Seconds per file (summed test times) from a full run on 4 cores with software GL; only the order matters. The
 // rendering suite's tests count under render-env-suite.mjs and are shared out among render-env-fast and -high.
 const KNOWN_SECONDS = {
-  'render-env-suite.mjs': 527, 'career-skills.test.js': 250, 'session.test.js': 198, 'docks.test.js': 159,
+  'render-env-suite.mjs': 527, 'career-skills.test.js': 95, 'session.test.js': 77, 'career-events.test.js': 32, 'docks.test.js': 159,
   'render-env-high.test.js': 150, 'school.test.js': 148, 'career-look.test.js': 142, 'smooth.test.js': 139,
   'frame-budget.test.js': 134, 'career-work.test.js': 132, 'nav-map.test.js': 131, 'career-cabins.test.js': 121,
   'trim.test.js': 118, 'career-goal.test.js': 113, 'ui.test.js': 111, 'text-size.test.js': 108, 'turbo.test.js': 102,
-  'career-weather.test.js': 99, 'atmosphere.test.js': 97, 'missions-shortlake.test.js': 94,
+  'career-weather.test.js': 99, 'atmosphere.test.js': 97,
   'ring-feedback.test.js': 92, 'debrief.test.js': 92, 'career-hangar.test.js': 92, 'career-windsock.test.js': 82,
-  'wind-water.test.js': 78, 'missions-rescue.test.js': 68, 'cabins.test.js': 67, 'aircraft.test.js': 65,
+  'wind-water.test.js': 78, 'cabins.test.js': 67, 'aircraft.test.js': 65,
   'flightlog.test.js': 62, 'offline.test.js': 42, 'waves.test.js': 37, 'world.test.js': 36, 'wind.test.js': 33,
-  'wildlife.test.js': 28, 'seams.test.js': 27, 'missions-deadstick.test.js': 19, 'rewind.test.js': 18,
-  'missions-scenic.test.js': 17, 'tilt.test.js': 14, 'golden.test.js': 13, 'boot.test.js': 13,
+  'wildlife.test.js': 28, 'seams.test.js': 27, 'rewind.test.js': 18,
+  'tilt.test.js': 14, 'golden.test.js': 13, 'boot.test.js': 13,
   'windsock.test.js': 11, 'wind-handling.test.js': 11, 'tasks.test.js': 11, 'flight.test.js': 10,
   'air-mass.test.js': 8, 'render-env-fast.test.js': 8,
 };

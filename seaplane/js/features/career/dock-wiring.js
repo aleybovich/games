@@ -16,9 +16,16 @@ import { nearestRecord } from './query-model.js';
 
 const RAD_TO_DEG = 180 / Math.PI;
 
+/** The deck of a cabin's dock as the missions service takes it (people walk it); null for a moored boat, which has none. */
+function cabinDeck(cabin) {
+  if (cabin.kind === 'boat') return null;
+  return { shape: 'cabin', dockX: cabin.dockX, dockZ: cabin.dockZ, waterAngle: cabin.waterAngle, deckY: cabin.deckY, dockLengthM: cabin.dockLengthM };
+}
+
 /**
- * A dock as the work loop uses it: { id, name, x, z (the berth), headingDeg (nose out to open water) }, and `kind`
- * when the place is more than a cabin (a village, a lighthouse station, a camp, a station, a boat).
+ * A dock as the work loop uses it: { id, name, x, z (the berth), headingDeg (nose out to open water), deck (what
+ * people walk there, for the missions service; null: none) }, and `kind` when the place is more than a cabin (a
+ * village, a lighthouse station, a camp, a station, a boat).
  */
 export function dockOfCabin(cabin) {
   const dock = {
@@ -27,6 +34,7 @@ export function dockOfCabin(cabin) {
     x: cabin.berthX,
     z: cabin.berthZ,
     headingDeg: (cabin.approachHeadingDeg + 180) % 360,
+    deck: cabinDeck(cabin),
   };
   if (cabin.kind && cabin.kind !== 'cabin') dock.kind = cabin.kind;
   return dock;
@@ -35,12 +43,14 @@ export function dockOfCabin(cabin) {
 /** Home as a dock. */
 function homeDock(home) {
   const headingDeg = ((home.heading * RAD_TO_DEG) % 360 + 360) % 360;
-  return { id: HOME_SITE_ID, name: HOME_SITE_NAME, x: home.x, z: home.z, headingDeg };
+  const deck = { shape: 'home', x: home.x, z: home.z, heading: home.heading };
+  return { id: HOME_SITE_ID, name: HOME_SITE_NAME, x: home.x, z: home.z, headingDeg, deck };
 }
 
 /**
  * discovery: discovery-wiring.js (berthedRecord(), cabins()). Returns
- * { home, current(), update(dt), forget(), destinations(dock), destinationsNow(dock), nearest(x, z), dockById(id) }.
+ * { home, current(), update(dt), forget(), destinations(dock), destinationsNow(dock), nearest(x, z), dockById(id),
+ * around(x, z, radiusM) -> a promise of every dock within radiusM (cabins found or not, and home) }.
  */
 export function createDocks(sim, discovery) {
   const plane = sim.plane;
@@ -152,5 +162,14 @@ export function createDocks(sim, discovery) {
     return sim.world.cabinInChunk(chunk.cx, chunk.cz).then(record => (record ? dockOfCabin(record) : null));
   }
 
-  return { home, current, update, forget, destinations, destinationsNow, nearest, dockById };
+  /** Promise of every dock within radiusM of (x, z): the cabins there, found or not, and home. */
+  function around(x, z, radiusM) {
+    return sim.world.cabinsWithin(x, z, radiusM).then(records => {
+      const list = records.map(dockOfCabin);
+      if (Math.hypot(home.x - x, home.z - z) <= radiusM) list.push(home);
+      return list;
+    });
+  }
+
+  return { home, current, update, forget, destinations, destinationsNow, nearest, dockById, around };
 }

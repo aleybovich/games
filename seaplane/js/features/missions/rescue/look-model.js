@@ -52,3 +52,9 @@ export function crowdLooks(count, rand) {
   }
   return looks;
 }
+
+/** The mechanic: navy overalls, a red cap, work boots (and the life jacket anybody on the water wears). */
+export const MECHANIC_LOOK = Object.freeze({
+  skin: 0xdba77a, hair: 0x5c3b1e, hairStyle: 'cap', hat: 0xd23a2e, shirt: 0x2f3b52, trousers: 0x2f3b52, boots: 0x2a221c,
+  sleeves: 'long', legs: 'trousers', height: 1.0, build: 1.05,
+});

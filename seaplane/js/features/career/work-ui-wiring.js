@@ -1,5 +1,5 @@
-// The work mode's screens wired to the sim: the Work tab (the board or the hangar, the job, the Start
-// button), the HUD chip and the pay slip. Wiring only: menu-model.js says what to show, board-view.js,
+// The game's screens wired to the sim: the Work tab, which is the menu's main section (the board or the hangar,
+// the job, the menu's Start button), the HUD chip and the pay slip. Wiring only: menu-model.js says what to show, board-view.js,
 // hangar-view.js and hud-view.js draw it.
 import { SLIP_SHOW_S, WORK_TAB_ID, WORK_TAB_TITLE, WORK_TASK_ID } from './config.js';
 import { renderBoard, renderWorkPane } from './board-view.js';
@@ -110,6 +110,7 @@ export function createWorkUi(sim, journey, docks, actions) {
   const section = sim.ui.addMenuSection({
     id: WORK_TAB_ID,
     title: WORK_TAB_TITLE,
+    main: true,
     render,
     start: {
       label: () => startLabel(work.started, journey.working()),

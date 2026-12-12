@@ -13,7 +13,7 @@ function addBuoy(x,z,color='red',scale=1){const g=new THREE.Group();
   const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.04,0.04,1.2,6),buoyMats.dark);pole.position.y=2.1;g.add(pole);
   g.scale.setScalar(scale);g.position.set(x,0,z);g.traverse(c=>{if(c.isMesh)c.castShadow=true;});
   bobbers.push(g);MAP.marks.push({k:'buoy',x,z,c:color,o:g});return track(g);}
-// A supply-run dock (js/core/dock-view.js): local +z toward the shore, the aircraft berths off the -z end.
+// An outpost pier (js/core/dock-view.js; the work game's supply run goes to one): local +z toward the shore, the aircraft berths off the -z end.
 function addDock(x,z,facing){const g=buildMissionDock();
   g.position.set(x,0,z);g.rotation.y=facing;MAP.marks.push({k:'dock',x,z,o:g});return track(g);}
 function addRing(pos,dir,radius){const g=new THREE.Group();
@@ -42,6 +42,3 @@ function findShoreWater(cx,cz,minR,maxR,rnd){
 function findLand(cx,cz,minR,maxR,hmin,hmax,rnd){
   for(let t=0;t<600;t++){const a=rnd()*Math.PI*2,r=minR+rnd()*(maxR-minR);const x=cx+Math.cos(a)*r,z=cz+Math.sin(a)*r;const h=terrainHeight(x,z);
     if(h>hmin&&h<hmax){const s=Math.abs(terrainHeight(x+20,z)-terrainHeight(x-20,z))+Math.abs(terrainHeight(x,z+20)-terrainHeight(x,z-20));if(s<25)return new THREE.Vector3(x,h,z);}}return null;}
-const PLACE_A=['Kestrel','Otter','Cedar','Raven','Hollow','Tamarack','Loon','Granite','Driftwood','Heron','Salmon','Whistler','Larch','Osprey'];
-const PLACE_B=['Cove','Inlet','Sound','Landing','Narrows','Bay','Arm','Point'];
-const placeName=r=>PLACE_A[Math.floor(r()*PLACE_A.length)]+' '+PLACE_B[Math.floor(r()*PLACE_B.length)];

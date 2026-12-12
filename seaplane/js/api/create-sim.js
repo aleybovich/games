@@ -21,6 +21,24 @@
   // a target belongs to the flight it was set in
   events.on('task:end', mapTarget.clearAll);
 
+  /* The second mark (sim.map.setMark): one more place beside the navigation target, drawn by the HUD in its own
+     colour (kind 'alert': red, people who need help; 'help': pale blue, help on its way). It never replaces the
+     target. setMark({ x, z, y?, label?, kind? }) or setMark(null); 'map:mark' tells when it changes. */
+  let mark = null;
+  function sameMark(point) {
+    if (!mark || !point) return mark === point;
+    return mark.x === point.x && mark.z === point.z && mark.y === (point.y || 0) && mark.kind === (point.kind || 'alert')
+      && mark.label === (point.label || '');
+  }
+  function setMark(point) {
+    if (sameMark(point || null)) return;
+    mark = point ? { x: point.x, y: point.y || 0, z: point.z, label: point.label || '', kind: point.kind || 'alert' } : null;
+    events.emit('map:mark', mark);
+  }
+  events.on('task:end', function () {
+    setMark(null);
+  });
+
   window.SeaplaneSim = {
     on: events.on,
     off: events.off,
@@ -36,6 +54,10 @@
       setTarget: mapTarget.set,
       clearTarget: mapTarget.clear,
       target: mapTarget.copy,
+      setMark: setMark,
+      mark: function () {
+        return mark ? Object.assign({}, mark) : null;
+      },
     },
     // filled in by js/features/index.js once every feature has been installed
     features: { ready: false, loaded: [], failed: [] },

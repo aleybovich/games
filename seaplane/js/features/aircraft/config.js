@@ -48,35 +48,6 @@ export const ENGINE_REASON_DEFAULT = 'failure';
 /** stopped on purpose by a mission (people on the floats): shown as stopped, not as a failure */
 export const ENGINE_REASON_SHUTDOWN = 'shutdown';
 
-/* ---- take-off estimate (the short lake mission plans with it: estimateRun) ----
-   Fitted to 36 runs measured in the flight physics (1700 to 2700 kg, every flap notch, 3 m/s tailwind to
-   8 m/s headwind; full throttle, rotate at 55 kt, hold 8 degrees nose-up; the tailwind exponent is not fitted
-   but the square law): mean error 5.1%, worst 13%. Fitted for the piece 14 flight model (floatplane drag,
-   windmilling propeller) by tools/calibrate-takeoff.mjs, removed with the HUD's take-off read-out (PLAN piece 34;
-   it is in the git history). A change to the physics breaks tests/e2e/golden.test.js first; refit then. */
-/** Mass the reference figures below are quoted at. */
-export const TAKEOFF_REF_MASS_KG = 1900;
-/** Still-air take-off run at the reference mass and full power, by flap notch (0, 15, 30 degrees). */
-export const TAKEOFF_REF_RUN_M = [486, 305, 241];
-/** Airspeed at which the floats leave the water at the reference mass, by flap notch. */
-export const LIFTOFF_AIRSPEED_MS = [40.8, 35.4, 31.6];
-/** The run grows with (mass / reference mass) to this power, before the thrust margin below. */
-export const TAKEOFF_MASS_EXPONENT = 1.35;
-/** All-up mass that full power can only just keep accelerating: thrust equals water plus air drag. */
-export const THRUST_LIMIT_MASS_KG = 3500;
-/**
- * Power above the rated one (a fit with powerScale over 1: a better propeller, a bigger engine) raises
- * that mass by only this share of the extra: fitted to runs measured with tools/measure-fit.mjs
- * (12 % and 20 % more power, 2220 to 2860 kg; within 6 %). At or below rated power nothing changes.
- */
-export const TAKEOFF_EXTRA_POWER_SHARE = 0.75;
-/** How strongly the wind changes the run: run ~ (1 - headwind / lift-off speed) ^ exponent. */
-export const TAKEOFF_HEADWIND_EXPONENT = 1.6;
-export const TAKEOFF_TAILWIND_EXPONENT = 2.0;
-/** A tailwind or headwind never changes the estimate by more than these factors. */
-export const TAKEOFF_WIND_FACTOR_MIN = 0.1;
-export const TAKEOFF_WIND_FACTOR_MAX = 4;
-
 /* ---- leaving cargo behind on the water ---- */
 /** The pilot may unload only when moving slower than this ... */
 export const UNLOAD_MAX_SPEED_MS = 1.5;
@@ -120,3 +91,33 @@ export const ENGINE_CANNOT_START = {
   shutdown: 'Engine stopped while people board: wait',
   failure: 'The engine has failed: it will not start',
 };
+
+/* ---- trouble: a rough engine, a fuel leak (trouble-model.js) ---- */
+export const TROUBLE = Object.freeze({
+  /** a rough engine gives this share of its power (about a third is lost: a fouled plug or two on a nine-cylinder radial) */
+  ROUGH_POWER: 0.67,
+  /** it clears after this long on the water at idle or stopped (s): the plugs burn clean, the carburettor ice melts */
+  ROUGH_CLEAR_S: 30,
+  /** "at idle": the engine turning no faster than this (sim.plane.rpm, 0.12 is idle) */
+  ROUGH_IDLE_RPM: 0.2,
+  /** flown on, it stops after between these (s of running above idle): 4 to 7 minutes */
+  ROUGH_STOP_MIN_S: 240,
+  ROUGH_STOP_MAX_S: 420,
+  /** a leak multiplies the fuel flow by between these (a weeping line to a split one) */
+  LEAK_MIN_FACTOR: 2,
+  LEAK_MAX_FACTOR: 4,
+});
+export const TROUBLE_ROUGH = 'rough';
+export const TROUBLE_LEAK = 'leak';
+/** Said when START is pressed on the water with a leak that has not been mended. */
+export const LEAK_CANNOT_START = 'Fuel leak: the engine stays off until a mechanic has mended it';
+/** Said when START is pressed while a rough engine that stopped has not rested long enough. */
+export const ROUGH_CANNOT_START = 'The engine will not start yet: give it half a minute';
+/** The small messages of a trouble (toasts: never a banner in the middle of the view), and how long they stay (s). */
+export const TROUBLE_TOAST = {
+  [TROUBLE_ROUGH]: 'Engine rough: a third of the power is gone. Land and let it idle half a minute',
+  [TROUBLE_LEAK]: 'Fuel leak: the tank is draining. Land at a dock, or stop on open water',
+};
+export const ROUGH_CLEARED_TOAST = 'The engine runs clean again';
+export const ROUGH_RESTED_TOAST = 'The engine has rested: press START';
+export const TROUBLE_TOAST_S = 5;

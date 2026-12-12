@@ -64,21 +64,6 @@ function pointBehindRidge() {
   return null;
 }
 
-/** Page side: the camera beside the supply run's dock (a tracked map mark), looking along it. */
-async function supplyDockView() {
-  /* global camera, MAP */
-  const sim = window.SeaplaneSim;
-  const dock = MAP.marks.find(m => m.k === 'dock');
-  const facing = dock.o.rotation.y;
-  const toShore = { x: Math.sin(facing), z: Math.cos(facing) }; // local +z
-  sim.debug.reset({ x: dock.x - toShore.x * 30, z: dock.z - toShore.z * 30, headingDeg: 0 });
-  await sim.debug.renderFrames(12);
-  window.__camHold = true;
-  camera.up.set(0, 1, 0);
-  camera.position.set(dock.x - toShore.x * 22 + toShore.z * 9, 4, dock.z - toShore.z * 22 - toShore.x * 9);
-  camera.lookAt(dock.x, 1, dock.z);
-}
-
 async function shoot(game, dir, quality, name) {
   // the start-of-task banner would sit over the marker
   await game.evaluate(() => { document.getElementById('banner').hidden = true; });
@@ -103,9 +88,6 @@ async function shots(quality, dir) {
     const ridge = await game.evaluate(pointBehindRidge);
     await game.evaluate(flyToward, [0, 0, ridge.x, ridge.z, 60]);
     await shoot(game, dir, quality, 'target-blocked');
-    await game.startTask('cargo', { seed: 3 });
-    await game.evaluate(supplyDockView);
-    await shoot(game, dir, quality, 'supply-dock');
     if (game.errors.length) console.log('PAGE ERRORS:\n' + game.errors.join('\n'));
   } finally {
     await game.close();

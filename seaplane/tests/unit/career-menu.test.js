@@ -18,9 +18,9 @@ function facts(extra) {
   }, extra);
 }
 
-test('the Start button: Start work, Continue work, none while working', () => {
-  assert.equal(startLabel(false, false), 'Start work');
-  assert.equal(startLabel(true, false), 'Continue work');
+test('the Start button: Start flying, Continue, none while the game is the flight behind the menu', () => {
+  assert.equal(startLabel(false, false), 'Start flying');
+  assert.equal(startLabel(true, false), 'Continue');
   assert.equal(startLabel(true, true), null);
 });
 

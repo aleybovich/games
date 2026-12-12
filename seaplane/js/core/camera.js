@@ -65,4 +65,7 @@ function updateCamera(dt){
   // leans a little with the bank seen from behind; not when looking from the side or the front
   const upB=_ww.set(0,1,0).lerp(_tmp.set(0,1,0).applyQuaternion(pose.q),0.18*(1-amount)).normalize();camera.up.copy(upB);
   camera.lookAt(turned?ORBIT_AIM:camLook);
+  // a rough engine shakes the picture a little (sim.aircraft.engine.roughness: picture and sound only)
+  const rough=SIM.aircraft.engine.roughness||0;
+  if(rough&&st.rpm>0.1){camera.rotateZ(rough*0.004*Math.sin(pose.time*31));camera.rotateX(rough*0.0025*Math.sin(pose.time*47+1));}
 }

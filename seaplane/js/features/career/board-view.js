@@ -11,16 +11,19 @@ const ICONS = {
     + 'stroke-width="1.8"/><path d="M3 20c0-4 3-6 6-6s6 2 6 6" fill="none" stroke="currentColor" stroke-width="1.8"/>'
     + '<path d="M16 4.5a3 3 0 010 5.5 M18 14c2 .7 3 2.6 3 6" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>',
 };
-/** Skill jobs (PLAN 1.2, WF): a mountain under the sun, a lifebuoy, a small lake between trees. */
+/** Special jobs (PLAN 1.2): a mountain under the sun, a lifebuoy, a crate on a pier, a flame. */
 const SKILL_ICONS = {
   scenic: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 20l6.5-10 4 6 3-4.5L22 20z" fill="none" stroke="currentColor" '
     + 'stroke-width="1.8" stroke-linejoin="round"/><circle cx="17.5" cy="5.5" r="2.3" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>',
   rescue: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/>'
     + '<circle cx="12" cy="12" r="3.8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M6 6l3.3 3.3 M18 6l-3.3 3.3 '
     + 'M6 18l3.3-3.3 M18 18l-3.3-3.3" stroke="currentColor" stroke-width="2.6"/></svg>',
-  shortlake: '<svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="17.5" rx="8" ry="3.2" fill="none" stroke="currentColor" '
-    + 'stroke-width="1.8"/><path d="M3.5 13l2.5-8 2.5 8z M15.5 12l2.5-8.5 2.5 8.5z" fill="none" stroke="currentColor" stroke-width="1.6" '
-    + 'stroke-linejoin="round"/></svg>',
+  supplyrun: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 16.5h20 M5 16.5v4 M12 16.5v4 M19 16.5v4" fill="none" '
+    + 'stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M8 16.5V8.5h8v8 M8 12.5h8 M12 8.5v4" fill="none" '
+    + 'stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
+  bomber: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5c.6 3.6 5.5 6 5.5 11.2a5.5 5.5 0 01-11 0c0-2.2 1-3.6 2.2-4.8.3 1.6 1 2.4 '
+    + '1.9 2.9-.4-3.4.3-6.6 1.4-9.3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>'
+    + '<path d="M4 21.5h16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
 };
 const KIND_NAMES = { supply: 'Supply run', passengers: 'Passengers' };
 
@@ -67,7 +70,7 @@ function jobBox(job, onDrop) {
   return box;
 }
 
-/** A skill job's icon: what it asks for, in the navigation yellow. */
+/** A special job's icon: what it asks for, in the navigation yellow (a rescue: red). */
 function skillIcon(skill) {
   const node = el('span', 'wk-icon wk-skill-icon wk-skill-' + skill.kind);
   node.innerHTML = SKILL_ICONS[skill.kind] || SKILL_ICONS.scenic;

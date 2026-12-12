@@ -3,6 +3,7 @@ import { OBJECTIVE_NEAR_M } from './config.js';
 import { km, money } from './format-model.js';
 import { cargoText, jobTitle } from './job-model.js';
 import { compassPoint } from './query-model.js';
+import { runText } from './rescue-model.js';
 import { nextStop } from './skill-model.js';
 
 const WORK_TITLE = 'Work';
@@ -13,7 +14,8 @@ export function bearingText(x, z, site) {
 }
 
 const AT_BERTH_TEXT = 'At the berth: press UNLOAD.';
-const AT_BUOY_TEXT = 'At the buoy: press UNLOAD.';
+const AT_PIER_TEXT = 'At the pier: press UNLOAD.';
+const SCOOP_TEXT = 'skim the water on the step above 41 kt to fill the tank';
 
 /** "comfort 96", or the hint while the sightseers are being shaken about ("Shallower turns!"). */
 function comfortWords(comfort) {
@@ -21,30 +23,50 @@ function comfortWords(comfort) {
   return ' · ' + (comfort.hint ? comfort.hint + '!' : 'comfort ' + comfort.score);
 }
 
-function sightWords(job, stop, near, comfort) {
-  return stop.label + ' (' + (stop.index + 1) + '\u00a0of\u00a0' + stop.of + '): fly past low' + comfortWords(comfort);
+function sightWords(job, stop, near, facts) {
+  return stop.label + ' (' + (stop.index + 1) + '\u00a0of\u00a0' + stop.of + '): fly past low' + comfortWords(facts.comfort);
 }
 
-function pickupWords(job, stop, near) {
-  return near ? 'land near the skiff, taxi up and stop' : job.goods + ' adrift: pick them up';
+/** Survivors to pick up: what they ask for when they are busy with the aircraft, else how to come to them. */
+function pickupWords(job, stop, near, facts) {
+  if (facts.people) return facts.people;
+  const run = job.skill.run;
+  if (!near) return runText(run) + ': pick them up';
+  return run.at.kind === 'boat' ? 'land near the skiff, taxi up and stop' : 'land, taxi up and lay a float against the dock';
 }
 
-function destWords(job, stop, near, comfort) {
-  if (job.dest.berthless) return near ? 'land on the lake, stop at the yellow buoy' : cargoText(job) + ' · no dock: stop at the buoy';
+/** A fire: fill the tank on the step, then the cue for the drop. */
+function fireWords(job, stop, near, facts) {
+  const bomber = facts.bomber;
+  if (!bomber) return 'scoop water, then drop it on the fire';
+  const last = bomber.last ? ' Last drop: ' + bomber.last + '.' : '';
+  return bomber.scooping ? SCOOP_TEXT + '.' + last : bomber.cue;
+}
+
+function destWords(job, stop, near, facts) {
+  const kind = job.skill.kind;
+  if (kind === 'rescue') return facts.people || (near ? 'land and lay a float against the dock' : job.goods + ' aboard');
+  if (job.dest.berthless) return near ? 'land, taxi up to the pier and stop' : cargoText(job) + ' · outpost pier, no board';
   const how = near ? 'land and taxi up to the berth' : job.goods + ' aboard';
-  return how + (job.skill.kind === 'scenic' ? comfortWords(comfort) : '');
+  return how + (kind === 'scenic' ? comfortWords(facts.comfort) : '');
 }
 
-const STEP_WORDS = { sight: sightWords, pickup: pickupWords, dest: destWords };
+const STEP_WORDS = { sight: sightWords, pickup: pickupWords, fire: fireWords, dest: destWords };
 
-/** A skill job (skill-model.js): the next stop (a sight, the pickup, the destination) and what to do there. */
+/** The tank of a water bomber job while it fills, 0..1; null when no bar is wanted. */
+function tankProgress(facts) {
+  return facts.bomber && facts.bomber.scooping ? facts.bomber.tank : null;
+}
+
+/** A special job (skill-model.js): the next stop (a sight, the survivors, the fire, the destination) and what to do there. */
 function skillObjective(facts) {
   const job = facts.job;
   const title = jobTitle(job);
-  if (facts.atEnd) return { title, text: job.dest.berthless ? AT_BUOY_TEXT : AT_BERTH_TEXT };
+  if (facts.atEnd) return { title, text: job.dest.berthless ? AT_PIER_TEXT : AT_BERTH_TEXT };
   const stop = nextStop(job);
   const near = Math.hypot(stop.x - facts.x, stop.z - facts.z) < OBJECTIVE_NEAR_M;
-  return { title, text: bearingText(facts.x, facts.z, stop) + ' · ' + STEP_WORDS[stop.step](job, stop, near, facts.comfort) };
+  const text = bearingText(facts.x, facts.z, stop) + ' · ' + STEP_WORDS[stop.step](job, stop, near, facts);
+  return { title, text, progress: stop.step === 'fire' ? tankProgress(facts) : null };
 }
 
 function jobObjective(facts) {
@@ -67,11 +89,15 @@ function idleObjective(facts) {
 
 /**
  * facts: { x, z (the aircraft), job (or null), dock: the site whose berth the aircraft sits at (or
- * null), nearestDock: { name, x, z } the nearest dock known (or null); for a skill job also atEnd (it can be
- * unloaded here) and comfort ({ score, hint } of a scenic job's sightseers, or null) }. -> { title, text }.
+ * null), nearestDock: { name, x, z } the nearest dock known (or null); for a special job also atEnd (it can be
+ * unloaded here), comfort ({ score, hint } of a scenic job's sightseers, or null), bomber ({ scooping, tank, cue,
+ * last } of a water bomber job, or null) and people (what a rescue's survivors ask for now, or ''); notice: words
+ * that come before all else (a fuel leak and its mechanic), or '' }. -> { title, text, progress (0..1 for a bar, or
+ * null) }.
  */
 export function objectiveFor(facts) {
-  return facts.job ? jobObjective(facts) : idleObjective(facts);
+  const normal = facts.job ? jobObjective(facts) : idleObjective(facts);
+  return { title: normal.title, text: facts.notice || normal.text, progress: facts.notice || normal.progress == null ? null : normal.progress };
 }
 
 /** "$1,240" or, with a job, "$1,240 · 6.1 km" to go. */

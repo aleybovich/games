@@ -28,6 +28,9 @@
         switchedOff: false,
         // true for one frame when the pilot starts the engine: the core puts the power lever to idle then
         idleStart: false,
+        // 0..1, sound and picture only (the physics never reads it): how rough the engine runs. The note and the
+        // tachometer hunt and the picture shakes a little; the power it has lost is in powerScale.
+        roughness: 0,
       },
       liftScale: 1, // multiplies the wing's lift coefficient; 1 = the original wing (a STOL kit, a bigger wing: above 1)
       dragScale: 1, // multiplies the airframe's parasite drag; 1 = the original airframe (fairings: below 1)

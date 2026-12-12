@@ -1,7 +1,9 @@
-// The `career` task (menu tab "Work"): one long-running flight from dock to dock, no end screen.
-// Starting it begins the journey or puts the aircraft back where it was left; every frame it notices
-// a dock reached, follows a skill job (skill-wiring.js), keeps the action button (BOARD / UNLOAD), the objective,
-// the target and the chip up to date. Wiring only: the journey is journey-wiring.js, the screens work-ui-wiring.js.
+// The `career` task: the game. One long-running flight from dock to dock, no end screen. Starting it begins the
+// journey or puts the aircraft back where it was left; every frame it notices a dock reached, follows a special job
+// (skill-wiring.js), a rescue run (rescue-wiring.js), the flight's events (events-wiring.js) and the mechanic
+// (mechanic-wiring.js), and keeps the action button (UNLOAD / DROP / REPAIR / CALL MECHANIC / BOARD), the objective,
+// the target, the second mark and the chip up to date. Wiring only: the journey is journey-wiring.js, the screens
+// work-ui-wiring.js.
 import { WORK_TASK_ID } from './config.js';
 import { objectiveFor, chipText } from './objective-model.js';
 import { resumePlan } from './pose-model.js';
@@ -12,39 +14,55 @@ const HUD_EVERY_S = 0.25;
 const SEED_RANGE = 4294967296;
 const ACTION_BOARD = 'BOARD';
 const ACTION_UNLOAD = 'UNLOAD';
+/** The marker of a fire stands this far above its ground (m): over the trees round it. */
+const FIRE_MARK_UP_M = 12;
 
 /**
- * journey, docks, ui, skills: journey-wiring.js, dock-wiring.js, work-ui-wiring.js, skill-wiring.js.
+ * parts: { journey, docks, ui, skills, rescue, events, mechanic } (journey-wiring.js, dock-wiring.js,
+ * work-ui-wiring.js, skill-wiring.js, rescue-wiring.js, events-wiring.js, mechanic-wiring.js).
  * Returns { def: the task definition, tow() -> { paidUsd } or false }.
  */
-export function createWorkTask(sim, journey, docks, ui, skills) {
+export function createWorkTask(sim, parts) {
+  const { journey, docks, ui, skills, rescue, events, mechanic } = parts;
   const work = journey.work;
   /** The running task's context, to put the aircraft somewhere after a tow. */
   let live = null;
   /** What the HUD shows now, so it is written only when it changes. */
-  const shown = { dockId: null, action: null, objective: '', targetJobId: undefined, targetStage: 0, sinceHudS: 0 };
+  const shown = { dockId: null, action: null, objective: '', progress: null, targetJobId: undefined, targetStage: 0, sinceHudS: 0 };
 
   /* ---- where the flight begins ---- */
 
-  /** Back where the journey was left (at home on the first start: the task runner put it there). */
+  /** Back where the journey was left (at home on the first start: the task runner put it there). -> the plan, or null. */
   function place(ctx) {
     const where = work.where;
     const plan = where && resumePlan(where, sim.world.heightAt(where.x, where.z));
-    if (!plan) return;
+    if (!plan) return null;
     if (plan.kind === 'water') {
       ctx.placeOnWater({ x: plan.x, z: plan.z }, plan.headingRad);
-      return;
+    } else {
+      ctx.placeAirborne({ x: plan.x, y: plan.y, z: plan.z }, plan.headingRad, plan.airspeedMps);
+      ctx.setThrottle(plan.throttle);
     }
-    ctx.placeAirborne({ x: plan.x, y: plan.y, z: plan.z }, plan.headingRad, plan.airspeedMps);
-    ctx.setThrottle(plan.throttle);
+    if (plan.flaps !== undefined) ctx.setFlaps(plan.flaps);
+    if (plan.trim !== undefined) ctx.setTrim(plan.trim);
+    return plan;
+  }
+
+  /** The engine as the pilot left it (a pose of an older version does not say: it is left as the reset has it). */
+  function setEngine(plan) {
+    const service = sim.service('aircraft');
+    if (!service || !plan || plan.engineOff === undefined) return;
+    if (plan.engineOff) service.stopEngine();
+    else service.startEngine();
   }
 
   /** The aircraft where the journey stands, equipped and fuelled as saved. */
   function settle(ctx) {
     docks.forget();
-    place(ctx);
+    const plan = place(ctx);
     journey.equip();
     journey.restoreFuel();
+    setEngine(plan);
   }
 
   function start(ctx) {
@@ -55,44 +73,48 @@ export function createWorkTask(sim, journey, docks, ui, skills) {
     shown.dockId = null;
     shown.action = null;
     shown.objective = '';
+    shown.progress = null;
     shown.targetJobId = undefined;
     shown.sinceHudS = HUD_EVERY_S;
     journey.saveHere();
   }
 
-  /* ---- at a dock ---- */
+  /** The objective and chip at once, not a quarter second later. */
+  function refreshSoon() {
+    shown.sinceHudS = HUD_EVERY_S;
+  }
+
+  /* ---- the action button ---- */
 
   function unload() {
     // the slip comes up on job:done (work-ui-wiring.js), however the job was delivered
-    if (journey.deliver()) shown.sinceHudS = HUD_EVERY_S; // the objective and chip at once, not a quarter second later
+    if (journey.deliver()) refreshSoon();
   }
 
-  /** UNLOAD where the job can be unloaded (its berth, or a short lake's buoy); BOARD at any other dock. */
+  const unloadAction = { label: ACTION_UNLOAD, run: unload };
+  const boardAction = { label: ACTION_BOARD, run: () => ui.openBoard() };
+
+  /**
+   * UNLOAD where the job can be unloaded (its berth, or an outpost pier's); else what a special job asks for (DROP),
+   * then the way out of a fuel leak (REPAIR, CALL MECHANIC); BOARD at any other dock.
+   */
   function actionFor(dock) {
-    if (journey.atJobEnd(dock)) return ACTION_UNLOAD;
-    return dock ? ACTION_BOARD : null;
+    if (journey.atJobEnd(dock)) return unloadAction;
+    return skills.action() || mechanic.action() || (dock && !mechanic.active() ? boardAction : null);
   }
-
-  const ACTIONS = { [ACTION_UNLOAD]: unload, [ACTION_BOARD]: () => ui.openBoard() };
 
   function showAction(ctx, dock) {
-    const label = actionFor(dock);
+    const action = actionFor(dock);
+    const label = action ? action.label : null;
     if (label === shown.action) return;
     shown.action = label;
-    if (!label) ctx.action(null);
-    else ctx.action(label, ACTIONS[label]);
-  }
-
-  /** A rescue's person came aboard: the load goes on, the journey is saved, the objective moves on at once. */
-  function pickedUp() {
-    journey.equip();
-    journey.saveHere();
-    shown.sinceHudS = HUD_EVERY_S;
+    if (!action) ctx.action(null);
+    else ctx.action(action.label, action.run);
   }
 
   /* ---- objective, target, chip ---- */
 
-  /** The next stop of the job (a skill job's sight or pickup, else the destination) is the navigation target. */
+  /** The next stop of the job (a sight, the survivors, the fire, else the destination) is the navigation target. */
   function showTarget(ctx) {
     const job = work.job;
     const jobId = job ? job.id : null;
@@ -101,7 +123,12 @@ export function createWorkTask(sim, journey, docks, ui, skills) {
     shown.targetJobId = jobId;
     shown.targetStage = stage;
     const stop = job && nextStop(job);
-    ctx.target(stop ? { x: stop.x, y: stop.y, z: stop.z } : null, stop && stop.label);
+    if (!stop) {
+      ctx.target(null);
+      return;
+    }
+    const y = stop.step === 'fire' ? Math.max(0, sim.world.heightAt(stop.x, stop.z)) + FIRE_MARK_UP_M : stop.y;
+    ctx.target({ x: stop.x, y, z: stop.z }, stop.label);
   }
 
   function showObjective(ctx, dock) {
@@ -114,28 +141,48 @@ export function createWorkTask(sim, journey, docks, ui, skills) {
       nearestDock: work.job ? null : docks.nearest(plane.pos.x, plane.pos.z),
       atEnd: journey.atJobEnd(dock),
       comfort: skills.comfort(),
+      bomber: skills.bomber(),
+      people: rescue.words(),
+      notice: mechanic.words(),
     };
     const next = objectiveFor(facts);
     const key = next.title + '\n' + next.text;
-    if (key !== shown.objective) {
+    if (key !== shown.objective || next.progress !== shown.progress) {
       shown.objective = key;
-      ctx.objective(next.title, next.text);
+      shown.progress = next.progress;
+      ctx.objective(next.title, next.text, next.progress);
     }
     const stop = work.job && nextStop(work.job);
     const toGo = stop ? Math.hypot(stop.x - plane.pos.x, stop.z - plane.pos.z) : null;
     ui.setChip(chipText(work.money, toGo));
   }
 
+  /** The aircraft has come to another berth (or left one). */
+  function followDock(dock) {
+    const dockId = dock ? dock.id : null;
+    if (dockId === shown.dockId) return;
+    shown.dockId = dockId;
+    refreshSoon();
+    if (!dock) return;
+    journey.arrive(dock);
+    events.arrive(dock);
+  }
+
+  /** A drop landed on the fire of a bomber job: saved, and paid when the fire is out. */
+  function dropLanded() {
+    if (!journey.finish()) journey.saveHere();
+    refreshSoon();
+  }
+
   function update(ctx, dt) {
     docks.update(dt);
     const dock = docks.current();
-    const dockId = dock ? dock.id : null;
-    if (dockId !== shown.dockId) {
-      shown.dockId = dockId;
-      shown.sinceHudS = HUD_EVERY_S;
-      if (dock) journey.arrive(dock);
-    }
-    if (skills.update(dt, ctx.time)) pickedUp();
+    followDock(dock);
+    if (skills.update(dt)) dropLanded();
+    if (rescue.update(ctx.time)) refreshSoon();
+    events.update(dt);
+    mechanic.update(ctx.time);
+    sim.map.setMark(rescue.mark() || mechanic.mark());
     showAction(ctx, dock);
     showTarget(ctx);
     shown.sinceHudS += dt;
@@ -147,6 +194,9 @@ export function createWorkTask(sim, journey, docks, ui, skills) {
   function end() {
     live = null;
     skills.hide();
+    rescue.hide();
+    events.hide();
+    mechanic.hide();
     journey.end();
     ui.setChip(null);
     ui.hideSlip();
@@ -160,6 +210,7 @@ export function createWorkTask(sim, journey, docks, ui, skills) {
     if (!live) return false;
     const paidUsd = journey.tow();
     if (paidUsd === false) return false;
+    mechanic.hide();
     settle(live);
     shown.dockId = null;
     journey.saveHere();
@@ -170,6 +221,7 @@ export function createWorkTask(sim, journey, docks, ui, skills) {
     id: WORK_TASK_ID,
     title: 'Work',
     tag: 'Open',
+    hidden: true,
     brief: 'Pick a job at a dock, fly it, get paid. Your journey is saved; it goes on where you left it.',
     start,
     update,

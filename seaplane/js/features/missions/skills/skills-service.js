@@ -1,22 +1,28 @@
-// The 'missions' service (ARCHITECTURE 4.15): the missions' scoring and terrain questions, offered to other
-// features without an import. Its client is the work mode's skill jobs (PLAN 1.2 row WF): a scenic tour scored
-// on smooth flying, a rescue pick-up on open water, a delivery to a short lake. Wiring only: the rules are
-// skills-model.js and smoothness-model.js; the party adrift is the rescue's party-view.js.
+// The 'missions' service (ARCHITECTURE 4.15): the people and the terrain questions of the work game's jobs and
+// events, offered to other features without an import. Its client is the work game (career): a scenic tour scored
+// on smooth flying, survivors picked up from a skiff or a dock and put ashore at another, the mechanic who mends a
+// fuel leak. Wiring only: the rules are skills-model.js, smoothness-model.js, rescue/ and mechanic/.
 import { airAt } from '../shared/air-at.js';
 import { createEngineHold } from '../shared/engine.js';
 import { isSightSeen } from '../scenic/sights-model.js';
+import { deckOf } from '../rescue/deck-model.js';
 import { createPartyView } from '../rescue/party-view.js';
+import { createMechanicView } from '../mechanic/mechanic-view.js';
 import { feelPlane, createSmoothness, smoothLanding, smoothReport, smoothScore } from './smoothness-model.js';
-import { findShortLakes, isAtLakeStop, isAtPickupSpot, placeRandom, planPickupNear, planSightsAlong } from './skills-model.js';
+import { isAtPickupSpot, placeRandom, planPickupNear, planSightsAlong, sightArea } from './skills-model.js';
 
-function copy(value) {
-  return JSON.parse(JSON.stringify(value));
-}
+/** What the pilot is told when pushing the power lever while the mechanic is at work. */
+const MECHANIC_HOLD_HINT = 'Engine stopped while the mechanic works: power stays at idle';
 
 export function createMissionsService(sim) {
-  /** The short lakes around a place, by "x,z": the terrain never changes, so each survey runs once per session. */
-  const lakes = new Map();
   const heightAt = (x, z) => sim.world.heightAt(x, z);
+
+  /** The landmarks a tour from -> to may show (the landmarks feature's, when it is there). */
+  function landmarksNear(from, to) {
+    const landmarks = sim.service('landmarks');
+    const area = sightArea(from, to);
+    return landmarks ? landmarks.sights(area.x, area.z, area.radiusM) : [];
+  }
 
   /** A passenger who feels the flying: { feel(plane, dt), land(landingScore) -> points, score(), report() }. */
   function smoothness(startScore) {
@@ -31,21 +37,29 @@ export function createMissionsService(sim) {
     };
   }
 
-  function shortLakes(centre) {
-    const key = Math.round(centre.x) + ',' + Math.round(centre.z);
-    if (!lakes.has(key)) lakes.set(key, findShortLakes(heightAt, centre));
-    return copy(lakes.get(key));
+  /** Where survivors wait, for the party view: a skiff adrift, a deck, or nowhere (they are aboard). */
+  function partyTarget(at) {
+    if (!at) return null;
+    if (at.kind === 'deck') return { kind: 'deck', deck: deckOf(at.deck) };
+    return { kind: 'boat', x: at.x, y: 0, z: at.z, seaward: 0 };
   }
 
   /**
-   * Somebody adrift in a skiff at spot { x, z }, waving, with a hand flare: { update(timeS), board(), boarding(),
-   * aboard(), dispose() }. board(): the aircraft has stopped for them: they row over to it, come alongside a float
-   * and climb in, its engine stopped meanwhile; boarding() while they do (false again should the aircraft drift out
-   * of reach: board() once more when it is back); aboard(): they are in (the empty skiff stays where it was left).
+   * Survivors: showSurvivors({ count, seed: { x, z }, at }) -> { update(timeS), where(), board(), boarding(),
+   * stage(), aboard(), landing(), land(dock), ashore(), dispose() }. at: { kind: 'boat', x, z } (adrift in a skiff,
+   * waving, with a hand flare), { kind: 'deck', deck } (waiting on a dock; deck: { shape: 'cabin', dockX, dockZ,
+   * waterAngle, deckY, dockLengthM }) or null (already in the cabin). board(): the aircraft has stopped for them:
+   * from the skiff they row over, come alongside a float and climb in; from a deck they step down onto a float that
+   * lies against it and climb in. boarding() while they do (false again should the aircraft drift out of reach:
+   * board() once more when it is back); stage(): how it stands ('coming', 'tooFast', 'line', 'climbing'); aboard():
+   * they are in. land(dock): they get out at a dock ({ shape: 'cabin', ... } or { shape: 'home', x, z, heading }) as
+   * soon as a float lies within a step of its deck; landing(): how a float lies to the deck they wait on or get out
+   * at ({ ok, gapM }, or null); ashore(): they all stand on it. The aircraft's engine is stopped while people are
+   * on or about its floats.
    */
-  function showParty(spot) {
-    const where = { x: spot.x, z: spot.z };
-    const view = createPartyView(sim, { kind: 'boat', x: where.x, y: 0, z: where.z, seaward: 0 }, { count: 1, rand: placeRandom(where.x, where.z) });
+  function showSurvivors(spec) {
+    const where = spec.at && spec.at.kind === 'boat' ? { x: spec.at.x, z: spec.at.z } : { x: spec.seed.x, z: spec.seed.z };
+    const view = createPartyView(sim, partyTarget(spec.at), { count: spec.count, rand: placeRandom(spec.seed.x, spec.seed.z) });
     const point = { x: where.x, y: 0, z: where.z };
     const air = { x: 0, y: 0, z: 0 };
     const engine = createEngineHold(sim);
@@ -53,12 +67,50 @@ export function createMissionsService(sim) {
       update(timeS) {
         airAt(sim, point, air);
         view.update(timeS, where, air.x, air.z);
-        // the engine is stopped while they come alongside and climb in
         engine.set(view.engineStopped());
       },
+      where: view.where,
       board: view.board,
       boarding: view.boarding,
+      stage: view.stage,
       aboard: view.aboard,
+      landing: view.landing,
+      land: dock => view.land(deckOf(dock)),
+      ashore: view.ashore,
+      dispose() {
+        engine.release();
+        view.dispose();
+      },
+    };
+  }
+
+  /**
+   * The mechanic who mends a fuel leak: showMechanic({ dock }) -> { update(timeS), job(), cameFrom(), marker(),
+   * landing(), repaired(), fuelled(), done(), gone(), dispose() }. dock: the dock he comes down (as for
+   * showSurvivors' land(); also { shape: 'pier', x, z, facing } for an outpost pier), or left out: he comes over
+   * open water in a motor launch. job(): 'coming', 'waiting' (on the deck, for a float to lie against it),
+   * 'boarding', 'working', 'refuel', 'leaving', 'stuck' (on the float, the deck out of reach), 'done'. cameFrom():
+   * the bearing the launch came from (radians, 0 north, clockwise). marker(): the launch while it is far off
+   * ({ x, z }), else null. repaired(), fuelled(): the engine work, then the fuel, is done. done(): he is off the
+   * float; gone(): and out of sight. The aircraft's engine is stopped while he is on or about its floats.
+   */
+  function showMechanic(spec) {
+    const seed = sim.plane.pos;
+    const view = createMechanicView(sim, spec.dock ? { deck: deckOf(spec.dock) } : {}, placeRandom(seed.x, seed.z));
+    const engine = createEngineHold(sim, MECHANIC_HOLD_HINT);
+    return {
+      update(timeS) {
+        view.update(timeS);
+        engine.set(view.engineStopped());
+      },
+      job: view.job,
+      cameFrom: view.cameFrom,
+      marker: view.marker,
+      landing: view.landing,
+      repaired: view.repaired,
+      fuelled: view.fuelled,
+      done: view.done,
+      gone: view.gone,
       dispose() {
         engine.release();
         view.dispose();
@@ -68,12 +120,11 @@ export function createMissionsService(sim) {
 
   return {
     smoothness,
-    planSights: (from, to, rand) => planSightsAlong(heightAt, from, to, rand),
+    planSights: (from, to, rand) => planSightsAlong(heightAt, from, to, rand, undefined, landmarksNear(from, to)),
     sightSeen: (sight, position) => isSightSeen(sight, position),
     planPickup: (near, rand) => planPickupNear(heightAt, near, rand),
     atPickup: (plane, spot) => isAtPickupSpot(plane, spot),
-    showParty,
-    shortLakes,
-    atLakeStop: (plane, spot) => isAtLakeStop(plane, spot),
+    showSurvivors,
+    showMechanic,
   };
 }

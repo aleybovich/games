@@ -1,9 +1,10 @@
-// Smoke test for every built-in mission: it starts and runs for 20 simulated seconds.
+// Smoke test for every built-in task (the lessons, and the plain flight the tests use): it starts and runs for 20
+// simulated seconds. The work game has its own tests (career-*.test.js).
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { launchGame } from '../harness/game.mjs';
 
-const TASK_IDS = ['free', 'school', 'school-fly', 'first', 'rings', 'cargo', 'fire', 'precision'];
+const TASK_IDS = ['free', 'school', 'school-fly', 'rings'];
 /** Landing school shows no objective panel: its phase chip and captions do that job (css/school.css). */
 const CHIP_TASKS = new Set(['school', 'school-fly']);
 const SMOKE_SECONDS = 20;
@@ -15,7 +16,7 @@ before(async () => {
 after(() => game && game.close());
 
 for (const id of TASK_IDS) {
-  test(`mission "${id}" starts and survives ${SMOKE_SECONDS} simulated seconds`, async () => {
+  test(`task "${id}" starts and survives ${SMOKE_SECONDS} simulated seconds`, async () => {
     const started = await game.startTask(id, { seed: 12345 });
     assert.equal(started.mode, 'fly');
     assert.equal(started.task, id);
@@ -34,16 +35,16 @@ for (const id of TASK_IDS) {
   });
 }
 
-test('the same seed gives the same mission layout', async () => {
+test('the same seed gives the same layout', async () => {
   const layout = () => game.evaluate(() => {
     /* global MAP */
     return MAP.marks.map(mark => [mark.k, Math.round(mark.x), Math.round(mark.z)]);
   });
-  await game.startTask('precision', { seed: 99 });
+  await game.startTask('rings', { seed: 99 });
   const first = await layout();
-  await game.startTask('precision', { seed: 99 });
+  await game.startTask('rings', { seed: 99 });
   const second = await layout();
-  await game.startTask('precision', { seed: 100 });
+  await game.startTask('rings', { seed: 100 });
   const other = await layout();
   assert.ok(first.length > 0);
   assert.deepEqual(second, first);

@@ -138,7 +138,7 @@ test('a card keeps the conditions it was drawn in: clear skies again, and a relo
   for (const card of homeBoard) assert.equal(saved.cards[card.id].weather, 'fog', 'kept with the journey: ' + card.id);
 
   await game.reload();
-  assert.deepEqual(await game.evaluate(boardOf, 'home'), homeBoard, 'after a reload, before Continue work');
+  assert.deepEqual(await game.evaluate(boardOf, 'home'), homeBoard, 'after a reload, before Continue');
   await game.evaluate(() => {
     window.SeaplaneSim.ui.selectMenuTab('career');
     document.getElementById('b-go').click();

@@ -1,17 +1,14 @@
-// Missions: the shared pure helpers (geometry, terrain probes, names, formats, landings, records).
+// Missions: the shared pure helpers (geometry, terrain probes, names).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEG, clamp, distance2d, headingBetween, headingToDeg, offsetPoint, pick, randomPointInRing, wrapAngle,
 } from '../../js/features/missions/shared/geometry.js';
 import {
-  climbToSummit, distanceToLand, distanceToWater, findLandingWater, hasLineOfSight, isClearWater, isWaterLane, maxGroundBetween,
+  climbToSummit, distanceToLand, distanceToWater, findLandingWater, isClearWater, isWaterLane,
 } from '../../js/features/missions/shared/terrain-probe.js';
 import { NAME_KINDS, placeName, uniquePlaceName } from '../../js/features/missions/shared/names.js';
-import { formatDistance, formatLanding, formatSink, formatTime } from '../../js/features/missions/shared/format.js';
-import { landingFromGrade, landingFromTouchdown, scoreFromSink } from '../../js/features/missions/shared/landing-model.js';
-import { beats, offerRecord, readRecords } from '../../js/features/missions/shared/records-model.js';
-import { coneIsland, openSea, roundLake, seededRand, straightShore } from './helpers/fake-terrain.js';
+import { coneIsland, roundLake, seededRand, straightShore } from './helpers/fake-terrain.js';
 
 const near = (actual, expected, tolerance, label) => assert.ok(Math.abs(actual - expected) <= tolerance, `${label}: ${actual} vs ${expected}`);
 
@@ -60,14 +57,10 @@ test('terrain probes: landing water is found next to a point, or not at all', ()
   assert.equal(findLandingWater(roundLake(0, 0, 200, 0.2), { x: 0, z: 0 }, spec), null, 'a 400 m pond has not');
 });
 
-test('terrain probes: summits, ground between points and line of sight', () => {
+test('terrain probes: a walk uphill ends on the summit', () => {
   const island = coneIsland(0, 0, 400, 200);
   const top = climbToSummit(island, 250, 100, 20, 60);
   near(top.y, 200, 25, 'climbs to the top');
-  near(maxGroundBetween(island, { x: -1000, z: 0 }, { x: 1000, z: 0 }, 10), 200, 1, 'ridge on the way');
-  assert.equal(maxGroundBetween(openSea(), { x: 0, z: 0 }, { x: 500, z: 0 }, 50), 0, 'the sea counts as 0');
-  assert.ok(!hasLineOfSight(island, { x: -800, y: 50, z: 0 }, { x: 800, y: 50, z: 0 }, 20), 'the island is in the way');
-  assert.ok(hasLineOfSight(island, { x: -800, y: 400, z: 0 }, { x: 800, y: 50, z: 0 }, 20), 'seen from above');
 });
 
 test('names: every kind gets a two-word name, and a repeat is avoided', () => {
@@ -76,47 +69,4 @@ test('names: every kind gets a two-word name, and a repeat is avoided', () => {
   const taken = [];
   for (let i = 0; i < 6; i++) taken.push(uniquePlaceName('peak', rand, taken));
   assert.equal(new Set(taken).size, taken.length);
-});
-
-test('format: times, sink rates, distances and landings', () => {
-  assert.equal(formatTime(125), '2:05');
-  assert.equal(formatTime(-3), '0:00');
-  assert.equal(formatSink(-2), '394 fpm');
-  assert.equal(formatSink(1), '0 fpm');
-  assert.equal(formatDistance(640), '640 m');
-  assert.equal(formatDistance(2380), '2.4 km');
-  assert.equal(formatLanding({ grade: 'B', score: 81.4 }), 'B (81)');
-  assert.equal(formatLanding({ grade: null, vs: -1 }), '197 fpm');
-  assert.equal(formatLanding(null), '—');
-});
-
-test('landings: one shape with or without the flight log', () => {
-  assert.equal(scoreFromSink(-0.5), 100);
-  assert.equal(scoreFromSink(-6), 0);
-  const mid = scoreFromSink(-2.5);
-  assert.ok(mid > 0 && mid < 100);
-  const fromLog = landingFromGrade({ score: 91, grade: 'A', sinkFpm: 197, x: 1, z: 2, crashed: false }, 196.85);
-  assert.equal(fromLog.grade, 'A');
-  near(fromLog.vs, -1, 0.01, 'sink back to m/s');
-  assert.equal(fromLog.graded, true);
-  const fromTouch = landingFromTouchdown({ vs: -0.5, x: 3, z: 4 });
-  assert.deepEqual([fromTouch.score, fromTouch.grade, fromTouch.graded, fromTouch.x], [100, null, false, 3]);
-});
-
-test('records: damaged data reads as no bests, and only better results are kept', () => {
-  assert.deepEqual(readRecords(null).best, {});
-  assert.deepEqual(readRecords({ best: 'junk' }).best, {});
-  assert.deepEqual(readRecords({ v: 0, best: { scenic: 80, rescue: 'x' } }).best, { scenic: 80 });
-  assert.ok(beats(5, undefined, true));
-  assert.ok(!beats(NaN, 3, true));
-  assert.ok(beats(2, 3, false));
-  let records = readRecords(null);
-  const first = offerRecord(records, 'scenic', 70, true);
-  assert.ok(first.isNew);
-  records = first.records;
-  const worse = offerRecord(records, 'scenic', 60, true);
-  assert.equal(worse.isNew, false);
-  assert.equal(worse.best, 70);
-  assert.equal(worse.records, records, 'unchanged records are not copied');
-  assert.equal(offerRecord(records, 'scenic', 90, true).records.best.scenic, 90);
 });

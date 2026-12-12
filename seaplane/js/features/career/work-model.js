@@ -2,7 +2,7 @@
 // last dock, where the aircraft is, and what happens on accepting, delivering and crashing. Pure.
 // Saved inside the career object as `work` (sites-model.js keeps it):
 // { v, started, seed, money, fuelKg, fuelDueKg, job, lastDock, where, crashPending, lastSlip, jobsDone, earnedUsd, streak, hangar,
-//   outlook }
+//   outlook, legs, legOpen, quietLegs, event, call, trouble }
 //   job:       the accepted job (job-model.js, skill-model.js, its weather bonus outlook-model.js) plus
 //              { grade, rewound, landingScore }, or null
 //   fuelDueKg: fuel put in at berths since the last pay slip (it is charged there)
@@ -12,8 +12,13 @@
 //   streak:    deliveries in a row without a crash
 //   hangar:    the aircraft owned and flown and the upgrades fitted (hangar-model.js)
 //   outlook:   the conditions each card of this round's boards was drawn in (outlook-model.js), so its bonus stays
+//   legs, legOpen, quietLegs, event: the flight legs flown and the event of this one (events-model.js)
+//   call:      a distress call offered or taken in flight (events-model.js), or null
+//   trouble:   the aircraft's trouble (a rough engine, a fuel leak: the aircraft service's record), or null
 import { START_MONEY_USD, WORK_VERSION } from './config.js';
 import { createHangar, restoreHangar } from './hangar-model.js';
+import { EVENT_QUIET_START_LEGS } from './config.js';
+import { restoreCall, restoreEvent } from './events-model.js';
 import { createOutlook, restoreOutlook, validBonus } from './outlook-model.js';
 import { validSkill } from './skill-model.js';
 import { parkedPose, validPose } from './pose-model.js';
@@ -37,6 +42,12 @@ export function createWork() {
     streak: 0,
     hangar: createHangar(),
     outlook: createOutlook(),
+    legs: 0,
+    legOpen: false,
+    quietLegs: EVENT_QUIET_START_LEGS,
+    event: null,
+    call: null,
+    trouble: null,
   };
 }
 
@@ -59,8 +70,10 @@ function validSite(site) {
 /** A saved job, or null when it cannot be flown (no destination, no load). */
 function restoreJob(job) {
   if (!isPlainObject(job) || typeof job.id !== 'string' || !validSite(job.dest) || !validSite(job.origin)) return null;
-  if (!(job.kg > 0) || !Number.isFinite(job.pay) || !Number.isFinite(job.distanceKm)) return null;
+  if (!Number.isFinite(job.pay) || !Number.isFinite(job.distanceKm)) return null;
+  // a job of an older version that is no longer offered (of a kind the game once had) is dropped, at no charge
   if (job.skill !== undefined && !validSkill(job.skill, job.dest)) return null;
+  if (!(job.kg > 0) && !job.skill) return null;
   const restored = Object.assign({}, job, { grade: typeof job.grade === 'string' ? job.grade : null, rewound: job.rewound === true });
   const bonus = validBonus(job.bonus);
   if (bonus) restored.bonus = bonus;
@@ -100,6 +113,12 @@ export function restoreWork(saved) {
     streak: countOr0(saved.streak),
     hangar: restoreHangar(saved.hangar),
     outlook: restoreOutlook(saved.outlook),
+    legs: countOr0(saved.legs),
+    legOpen: saved.legOpen === true,
+    quietLegs: Number.isFinite(saved.quietLegs) ? countOr0(saved.quietLegs) : EVENT_QUIET_START_LEGS,
+    event: restoreEvent(saved.event),
+    call: restoreCall(saved.call),
+    trouble: isPlainObject(saved.trouble) ? saved.trouble : null,
   });
 }
 
@@ -181,6 +200,10 @@ export function crashOutcome(work, repairUsd) {
   work.crashPending = false;
   work.fuelKg = null;
   work.where = work.lastDock ? parkedPose(work.lastDock) : null;
+  // the aircraft comes back mended, and whoever called for help has been found by another crew
+  work.trouble = null;
+  work.call = null;
+  work.event = null;
   return { lostJob, repairUsd: paid };
 }
 

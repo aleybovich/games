@@ -7,15 +7,6 @@ import { DEG, clamp } from '../shared/geometry.js';
 
 export const COMFORT_CAUSES = ['g', 'bank', 'vertical', 'jolts', 'stall', 'landing'];
 
-const CAUSE_LABELS = {
-  g: 'G-loads',
-  bank: 'Steep banks',
-  vertical: 'Climbs and dives',
-  jolts: 'Jolts',
-  stall: 'Stall scares',
-  landing: 'Landing',
-};
-
 const CAUSE_HINTS = {
   g: 'Easy on the stick',
   bank: 'Shallower turns',
@@ -154,31 +145,7 @@ export function comfortMood(score, cfg = COMFORT) {
   return cfg.MOODS[cfg.MOODS.length - 1][1];
 }
 
-const GOOD_MOOD_INDEX = 1;
-const CAUTION_MOOD_INDEX = 3;
-
-/** 'good' | 'caution' | 'warn' for colouring the indicator. */
-export function comfortLevel(score, cfg = COMFORT) {
-  if (score >= cfg.MOODS[GOOD_MOOD_INDEX][0]) return 'good';
-  if (score >= cfg.MOODS[CAUTION_MOOD_INDEX][0]) return 'caution';
-  return 'warn';
-}
-
 /** A short word of advice for the main thing going wrong right now, or '' when all is well. */
 export function comfortHint(comfort) {
   return comfort.cause ? CAUSE_HINTS[comfort.cause] : '';
-}
-
-const SHOWN_FROM_POINTS = 0.5;
-
-/**
- * The result breakdown: [label, points lost (rounded)] for every cause that cost at least
- * half a point, biggest first.
- */
-export function comfortBreakdown(comfort) {
-  return COMFORT_CAUSES
-    .map(cause => [CAUSE_LABELS[cause], comfort.lost[cause]])
-    .filter(entry => entry[1] >= SHOWN_FROM_POINTS)
-    .sort((a, b) => b[1] - a[1])
-    .map(entry => [entry[0], Math.round(entry[1])]);
 }

@@ -1,6 +1,6 @@
 // Work mode, the hangar in the running game: the Work tab's Board | Hangar switch; upgrades are bought at
 // a dock with the money earned and change the aircraft at once (through aircraft.fit) and the boards; the
-// hangar is saved and fitted again on Continue work; free flight and the missions fly the standard aircraft.
+// hangar is saved and fitted again on Continue; the lessons fly the standard aircraft.
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -213,7 +213,7 @@ test('away from a dock nothing is sold; with too little money neither', async ()
   game.assertNoErrors();
 });
 
-test('the hangar is saved: after a reload Continue work flies the fitted aircraft; free flight the standard one', async () => {
+test('the hangar is saved: after a reload Continue flies the fitted aircraft; a lesson the standard one', async () => {
   await game.evaluate(() => document.getElementById('b-menu').click()); // pause: that saves
   await game.reload();
   const menu = await game.evaluate(aircraftNow);
