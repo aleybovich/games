@@ -99,6 +99,17 @@
     /** Where every task starts: { x, z, heading } (heading in radians). */
     home: START,
     crash: crashAircraft,
+    /**
+     * What a boat under way leaves: boatFoam(x, z, vx, vz, sizeM, growM, lifeS, alpha) lays a patch of foam on the
+     * water (it grows from sizeM to growM across and fades in lifeS seconds); boatSpray(x, y, z, vx, vy, vz, sizeM,
+     * lifeS, alpha) throws a puff of spray that falls back. The core's own particles (js/core/particles.js).
+     */
+    boatFoam: function (x, z, vx, vz, sizeM, growM, lifeS, alpha) {
+      foam.emit(x, waveHeight(x, z, st.time) + 0.08, z, vx, 0, vz, sizeM, growM, lifeS, 0.92, 0.95, 0.97, alpha, 0, 0.5);
+    },
+    boatSpray: function (x, y, z, vx, vy, vz, sizeM, lifeS, alpha) {
+      spray.emit(x, y, z, vx, vy, vz, sizeM, sizeM * 3.5, lifeS, 0.95, 0.97, 1, alpha, 9.8, 1.1);
+    },
   });
   Object.defineProperty(ctx.world, 'scene', {
     enumerable: true,

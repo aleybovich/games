@@ -55,7 +55,7 @@ function createLaunchLine(sim) {
 
 /** The launch in the scene: drawn where the model has it, solid to the aircraft, on its line when made fast. */
 function createLaunchScene(sim, mech, shadows) {
-  const view = createLaunchView(shadows);
+  const view = createLaunchView(shadows, { foam: sim.world.boatFoam, spray: sim.world.boatSpray, height: sim.world.waveAt });
   const line = createLaunchLine(sim);
   sim.world.track(view.object);
   sim.world.track(line.object);

@@ -1,7 +1,7 @@
 // The mechanic who mends a fuel leak. At a dock he walks down the deck with a fuel can, steps onto the float that
 // lies against it, goes forward to the engine, opens the cowling, works, closes it, pours his can into the tank,
 // and steps back onto the deck. On open water he comes in a motor launch (launch-model.js), makes fast to a float,
-// steps across, does the same work, steps back, sits down at the tiller and leaves. He is a party of one
+// steps across, does the same work, steps back, sits down at the wheel and leaves. He is a party of one
 // (people-model.js: the float, the deck, the line) on journeys written here (journey-model.js). Pure.
 import { RESCUE } from '../config.js';
 import { deckHeight } from '../rescue/deck-model.js';
@@ -25,7 +25,7 @@ export const MECHANIC = Object.freeze({
   WORK_S: 9,
   CLOSE_S: 1.2,
   POUR_S: 6,
-  /** in the launch he sits at the tiller, this far from amidships (m; the bow is +) */
+  /** in the launch he sits on the helm seat behind the console, this far from amidships (m; the bow is +) */
   SEAT_M: -0.96,
   /** standing in the launch he steps from this far toward the float (m from its middle line) */
   STEP_FROM_M: 0.45,

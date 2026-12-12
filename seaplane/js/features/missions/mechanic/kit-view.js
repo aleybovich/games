@@ -30,30 +30,75 @@ export function createSpanner() {
 
 /**
  * The nose of the aircraft in its own axes (m from plane.pos; js/core/aircraft-model.js): the cowling is an oval
- * this wide and high about this height, the panel runs between these z, from `lowRad` above the horizontal up to
- * its hinge at `highRad`.
+ * this wide and high about this height. The panel is the side of it between these z, from `lowRad` (below the
+ * horizontal) up to its hinge at `highRad`: the height a man on the float has his hands at.
  */
 export const COWL = Object.freeze({
-  halfWidthM: 0.655, halfHeightM: 0.65, centreY: -0.2, foreZ: -2.2, aftZ: -1.45, lowRad: -0.15, highRad: 1.05,
-  /** swung open about its hinge by this much (radians) */
-  openRad: 1.9,
-  color: 0x1a283a, inside: 0x0c0d0f, engine: 0x8a8f95,
+  halfWidthM: 0.655, halfHeightM: 0.65, centreY: -0.2, foreZ: -2.25, aftZ: -1.4, lowRad: -0.8, highRad: 0.7,
+  /** swung up about its hinge by this much (radians): it stands out over his head like a gull's wing */
+  openRad: 1.75,
+  color: 0x1a283a,
+  /** the inside of the panel: zinc chromate primer, so that the open panel is seen from far off */
+  primer: 0xa9b24e,
+  inside: 0x08090b, crankcase: 0x3a3e44, barrel: 0xb3b8be, fin: 0x5d6268, rod: 0x15171a, exhaust: 0x9a5a33,
 });
 
-const ARC_STEPS = 6;
+/** The engine in the opening: the heads of a radial's cylinders at these angles round the nose (radians). */
+const CYLINDERS_RAD = Object.freeze([-0.4, 0.02, 0.44]);
+const ENGINE_Z = -1.86;
+const ARC_STEPS = 7;
 
 function ovalPoint(angle, grow, z) {
   return [Math.cos(angle) * (COWL.halfWidthM + grow), COWL.centreY + Math.sin(angle) * (COWL.halfHeightM + grow), z];
 }
 
-/** A strip of the cowling's oval between the panel's edges, `grow` metres outside it, seen from outside. */
-function arcStrip(paint, grow, hex, hinge) {
+function arcCorners(step, grow, hinge) {
+  const a0 = COWL.lowRad + (COWL.highRad - COWL.lowRad) * step / ARC_STEPS;
+  const a1 = COWL.lowRad + (COWL.highRad - COWL.lowRad) * (step + 1) / ARC_STEPS;
+  return [ovalPoint(a0, grow, COWL.aftZ), ovalPoint(a0, grow, COWL.foreZ), ovalPoint(a1, grow, COWL.foreZ), ovalPoint(a1, grow, COWL.aftZ)]
+    .map(([x, y, z]) => [x - hinge[0], y - hinge[1], z]);
+}
+
+/** A strip of the cowling's oval between the panel's edges, `grow` metres outside it; seen from outside, or from inside. */
+function arcStrip(paint, grow, hex, hinge, fromInside) {
   for (let step = 0; step < ARC_STEPS; step++) {
-    const a0 = COWL.lowRad + (COWL.highRad - COWL.lowRad) * step / ARC_STEPS;
-    const a1 = COWL.lowRad + (COWL.highRad - COWL.lowRad) * (step + 1) / ARC_STEPS;
-    const corners = [ovalPoint(a0, grow, COWL.aftZ), ovalPoint(a0, grow, COWL.foreZ), ovalPoint(a1, grow, COWL.foreZ), ovalPoint(a1, grow, COWL.aftZ)];
-    paint.quad(...corners.map(([x, y, z]) => [x - hinge[0], y - hinge[1], z]), hex);
+    const corners = arcCorners(step, grow, hinge);
+    if (fromInside) corners.reverse();
+    paint.quad(...corners, hex);
   }
+}
+
+/** A part of the engine that stands out from the middle along `angle`: a tube from `fromM` to `toM` of the middle line. */
+function radial(paint, angle, fromM, toM, radiusM, z, hex) {
+  const midM = (fromM + toM) / 2;
+  paint.add(
+    tube(radiusM, radiusM, toM - fromM, 8).rotateZ(angle - Math.PI / 2).translate(Math.cos(angle) * midM, COWL.centreY + Math.sin(angle) * midM, z),
+    hex,
+  );
+}
+
+/** One cylinder head in the opening: the top of the barrel, a cooling fin round it, the rocker box and a push rod tube. */
+function cylinder(paint, angle) {
+  const skinM = COWL.halfWidthM;
+  radial(paint, angle, skinM - 0.05, skinM + 0.045, 0.1, ENGINE_Z, COWL.barrel);
+  radial(paint, angle, skinM + 0.012, skinM + 0.026, 0.128, ENGINE_Z, COWL.fin);
+  radial(paint, angle, skinM + 0.045, skinM + 0.07, 0.06, ENGINE_Z, COWL.crankcase);
+  radial(paint, angle + 0.2, skinM - 0.05, skinM + 0.03, 0.016, ENGINE_Z - 0.17, COWL.rod);
+}
+
+/**
+ * What is seen in the opening. The aircraft's own cowling is still there under it, so the opening is the dark of
+ * the engine bay laid just outside the skin, and the engine stands a few centimetres proud of it: three cylinder
+ * heads of the radial and the exhaust collector below them.
+ */
+function engineBay(paint) {
+  arcStrip(paint, 0.006, COWL.inside, [0, 0, 0], false);
+  for (const angle of CYLINDERS_RAD) cylinder(paint, angle);
+  const low = COWL.lowRad + 0.1;
+  paint.add(
+    tube(0.035, 0.035, 0.62, 6).rotateX(Math.PI / 2).translate(Math.cos(low) * (COWL.halfWidthM + 0.03), COWL.centreY + Math.sin(low) * (COWL.halfHeightM + 0.03), ENGINE_Z + 0.02),
+    COWL.exhaust,
+  );
 }
 
 /**
@@ -62,23 +107,20 @@ function arcStrip(paint, grow, hex, hinge) {
  */
 export function createCowlPanel() {
   const hinge = ovalPoint(COWL.highRad, 0.012, 0);
-  const holePaint = createPaint();
-  arcStrip(holePaint, 0.006, COWL.inside, [0, 0, 0]);
-  // a glimpse of the engine: two cylinder barrels in the opening
-  for (const z of [COWL.foreZ + 0.25, COWL.foreZ + 0.5]) {
-    holePaint.add(tube(0.07, 0.08, 0.26, 8).rotateZ(-0.9).translate(COWL.halfWidthM - 0.1, COWL.centreY + 0.28, z), COWL.engine);
-  }
+  const bayPaint = createPaint();
+  engineBay(bayPaint);
   const panelPaint = createPaint();
-  arcStrip(panelPaint, 0.012, COWL.color, hinge);
-  const holeGeometry = holePaint.build();
+  arcStrip(panelPaint, 0.012, COWL.color, hinge, false);
+  arcStrip(panelPaint, 0.004, COWL.primer, hinge, true);
+  const bayGeometry = bayPaint.build();
   const panelGeometry = panelPaint.build();
-  const hole = paintMesh(holeGeometry, false);
+  const bay = paintMesh(bayGeometry, false);
   const panel = paintMesh(panelGeometry, false);
   const swing = new THREE.Group();
   swing.position.set(hinge[0], hinge[1], 0);
   swing.add(panel);
   const mirror = new THREE.Group();
-  mirror.add(hole, swing);
+  mirror.add(bay, swing);
   const object = new THREE.Group();
   object.add(mirror);
   object.visible = false;
@@ -90,7 +132,7 @@ export function createCowlPanel() {
   }
 
   function dispose() {
-    holeGeometry.dispose();
+    bayGeometry.dispose();
     panelGeometry.dispose();
   }
 

@@ -32,6 +32,13 @@ const STANDS = Object.freeze([
   Object.freeze({ x: 0.5, z: 8.1 }),
   Object.freeze({ x: -0.4, z: 7.0 }),
 ]);
+/** Where each person waits to be picked up: at the berth end, clear of the crates, the first nearest the end. */
+const WAITS = Object.freeze([
+  Object.freeze({ x: 0.35, z: -12.1 }),
+  Object.freeze({ x: -0.4, z: -11.3 }),
+  Object.freeze({ x: 0.4, z: -10.5 }),
+  Object.freeze({ x: -0.5, z: -9.9 }),
+]);
 /** The floats are searched for the spot nearest the deck in this many steps from end to end. */
 const FLOAT_STEPS = 16;
 /** Of two spots about as near (within this, m), the one nearer the cabin door is taken. */
@@ -156,6 +163,12 @@ export function stepOntoDeck(pier, x, z, out, cfg = RESCUE) {
 export function standOnPier(index, pier) {
   const stands = (pier && pier.stands) || STANDS;
   return stands[Math.min(stands.length - 1, Math.max(0, index))];
+}
+
+/** Where person `index` waits on a deck to be picked up, in its own axes: by the water, where a float comes alongside. */
+export function waitOnPier(index, pier) {
+  const waits = (pier && pier.waits) || WAITS;
+  return waits[Math.min(waits.length - 1, Math.max(0, index))];
 }
 
 /** Does somebody who stepped onto the deck at `from` come off the outpost pier's platform (they then stand in the other order)? */

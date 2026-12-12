@@ -13,7 +13,7 @@ import {
 import { createMotion, forgetMotion, trackMotion } from './craft-motion-model.js';
 import { skiffSeat, skiffStand } from './party-model.js';
 import { deckHeight } from './deck-model.js';
-import { deckWalk, isOffPlatform, landingPlan, pierLocal, standOnPier, stepOntoDeck } from './pier-model.js';
+import { deckWalk, isOffPlatform, landingPlan, pierLocal, standOnPier, stepOntoDeck, waitOnPier } from './pier-model.js';
 import { MOVES } from './pose-model.js';
 import { TOUCH, bumpSkiff } from './skiff-contact-model.js';
 import { SKIFF_MODE, alongFloat, castOff, createSkiff, isMadeFast, stepSkiff } from './skiff-model.js';
@@ -111,12 +111,12 @@ function waiting(party) {
   });
 }
 
-/** The party on a deck (deck-model.js): they stand where its stands are, looking out over the water. */
+/** The party on a deck (deck-model.js): they wait by the water's edge, where a float comes alongside. */
 export function placeOnDeck(party, pier, waveAt) {
   party.pier = pier;
   setFrame(party.dock, pier.x, deckHeight(pier, waveAt), pier.z, pier.facing, 0);
   party.members.forEach((member, index) => {
-    const stand = standOnPier(index, pier);
+    const stand = waitOnPier(index, pier);
     rideFrame(member, party.dock, stand.x, stand.z, Math.PI, 0);
   });
 }

@@ -2,7 +2,8 @@
 // and the outpost pier of sim.world.addDock. Each is { x, z, facing (its rotation.y: its own +z toward the shore),
 // deckY (m above the sea; a floating deck: above the water it floats on, with floats: true) } with, for the cabin
 // dock and the pontoon, its shape in its own axes (m): rects (the deck), clutter ([x, z, radius]: what stands on
-// it), stands (where people end up), start (where somebody who comes from the shore sets off). The numbers are the
+// it), stands (where people end up), waits (where people wait to be picked up: at the water's edge, where a
+// float comes alongside), start (where somebody who comes from the shore sets off). The numbers are the
 // core's (js/core/dock-model.js; checked against it in the unit tests). Pure.
 
 function rect(x0, x1, z0, z1) {
@@ -16,6 +17,7 @@ const CABIN = Object.freeze({
   /** crates and the fuel drum at one shoreward corner, the lamp behind them, the windsock at the other corner */
   clutter: Object.freeze([[3.6, -0.25, 0.75], [4.25, -0.7, 0.45], [4.45, 1.15, 0.3], [-4.35, 1.05, 0.3]]),
   stands: Object.freeze([{ x: -0.9, z: 0.75 }, { x: 0.5, z: 0.95 }, { x: 1.9, z: 0.7 }, { x: -2.3, z: 0.85 }].map(Object.freeze)),
+  waits: Object.freeze([{ x: -0.6, z: -0.8 }, { x: 0.6, z: -0.7 }, { x: 1.8, z: -0.8 }, { x: -1.8, z: -0.7 }].map(Object.freeze)),
   /** somebody from the shore comes down the walk from this far up it at most (m from the head's shoreward edge) */
   startUpM: 5,
 });
@@ -25,6 +27,7 @@ const HOME = Object.freeze({
   deck: rect(-5.25, -2.25, -6.5, 8),
   deckM: 0.45,
   stands: Object.freeze([{ x: -4.1, z: 2.2 }, { x: -4.4, z: 3.6 }, { x: -4.0, z: 5.0 }, { x: -4.5, z: 6.3 }].map(Object.freeze)),
+  waits: Object.freeze([{ x: -2.95, z: -0.4 }, { x: -3.05, z: 0.9 }, { x: -2.95, z: -1.7 }, { x: -3.05, z: 2.2 }].map(Object.freeze)),
   start: Object.freeze({ x: -4.4, z: 7.2 }),
 });
 
@@ -49,6 +52,7 @@ export function cabinDeck(site) {
     rects: lengthM > 0 ? [CABIN.head, walk] : [CABIN.head],
     clutter: CABIN.clutter,
     stands: CABIN.stands,
+    waits: CABIN.waits,
     start: { x: 0, z: CABIN.head.z1 + Math.min(lengthM, CABIN.startUpM) - 0.4 * Math.sign(lengthM) },
   };
 }
@@ -65,6 +69,7 @@ export function homeDeck(home) {
     rects: [HOME.deck],
     clutter: [],
     stands: HOME.stands,
+    waits: HOME.waits,
     start: HOME.start,
   };
 }
