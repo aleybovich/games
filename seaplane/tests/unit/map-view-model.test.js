@@ -47,9 +47,11 @@ test('a following camera sits on the aircraft, heading-up', () => {
 test('zooming about the centre keeps following; about another point keeps that point under it and lets go', () => {
   const cam = createMapCamera(CFG, 1600);
   updateMapCamera(cam, CFG, 500, 300, 0.7, 0);
-  assert.equal(zoomMapCamera(cam, CFG, 2, 1, -1, SIZE), true);
+  const near = CFG.keepFollowingShare * SIZE * 0.9; // a pinch roughly about the middle
+  assert.equal(zoomMapCamera(cam, CFG, 2, near * 0.6, -near * 0.6, SIZE), true);
   assert.equal(cam.radiusM, 800);
-  assert.equal(cam.follow, true, 'within keepFollowingPx of the centre');
+  assert.equal(cam.follow, true, 'within keepFollowingShare of the side from the centre');
+  assert.deepEqual([cam.cx, cam.cz], [500, 300], 'about the centre: still on the aircraft');
   const anchor = [60, -30];
   const before = worldAt(cam, ...anchor);
   assert.equal(zoomMapCamera(cam, CFG, 1.7, ...anchor, SIZE), true);
@@ -57,6 +59,13 @@ test('zooming about the centre keeps following; about another point keeps that p
   const after = screenOffset(cam, ...before);
   close(after[0], anchor[0], 1e-9, 'x stays under the fingers');
   close(after[1], anchor[1], 1e-9, 'y stays under the fingers');
+  // once let go, a point near the centre stays under the fingers too
+  const close2 = [3, 2];
+  const under = worldAt(cam, ...close2);
+  assert.equal(zoomMapCamera(cam, CFG, 1.3, ...close2, SIZE), true);
+  const kept = screenOffset(cam, ...under);
+  close(kept[0], close2[0], 1e-9, 'x near the centre stays under the fingers');
+  close(kept[1], close2[1], 1e-9, 'y near the centre stays under the fingers');
   // zooming out again past the limit stops at the limit
   assert.equal(zoomMapCamera(cam, CFG, 1e-6, 0, 0, SIZE), true);
   assert.equal(cam.radiusM, CFG.maxRadiusM);

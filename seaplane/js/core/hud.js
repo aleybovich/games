@@ -1,7 +1,7 @@
 'use strict';
 /* js/core/hud.js: Head-up display: instruments, warnings, coach pad, target marker. */
 /* -------------------------------- HUD --------------------------------- */
-const H={ias:$('h-ias'),gs:$('h-gs'),alt:$('h-alt'),vs:$('h-vs'),hdg:$('h-hdg'),brg:$('h-brg'),brgA:$('h-brgarrow'),dist:$('h-dist'),thr:$('h-thr'),rpm:$('h-rpm'),warn:$('warn'),mk:$('mk'),mkk:$('mk-k'),mks:$('mk-s'),hz:$('hz')};
+const H={ias:$('h-ias'),gs:$('h-gs'),alt:$('h-alt'),vs:$('h-vs'),hdg:$('h-hdg'),brg:$('h-brg'),brgA:$('h-brgarrow'),dist:$('h-dist'),thr:$('h-thr'),rpm:$('h-rpm'),warn:$('warn'),mk:$('mk'),mkk:$('mk-k'),mks:$('mk-s')};
 let hudT=0;const HUD_EVERY_S=0.066; // the read-outs are redrawn at most this often (s of drawn frames)
 function setNum(el,v,unit){el.firstChild.nodeValue=v;}
 // Tachometer reading: idle is 890 rpm; below idle the engine is stopped or winding down and the needle falls to zero.
@@ -56,7 +56,6 @@ function updateHUD(dt){
   if(!st.onWater&&st.stall&&st.airT>1)w='STALL';
   if(!st.onWater&&st.vel.y<-8&&st.pos.y-Math.max(0,terrainHeight(st.pos.x,st.pos.z))<120){w='PULL UP';red=true;}
   if(w){H.warn.hidden=false;H.warn.textContent=w;H.warn.className='warn'+(red?' red':'');}else H.warn.hidden=true;
-  H.hz.hidden=camMode!==1;
   if(coachCmd&&mode==='fly'){$('coach').hidden=false;
     $('c-ins').style.transform=`translate(${coachCmd.roll*30}px,${coachCmd.pitch*30}px)`;
     $('c-you').style.transform=`translate(${userStick.roll*30}px,${userStick.pitch*30}px)`;

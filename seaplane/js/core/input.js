@@ -62,11 +62,17 @@ async function enableTilt(){
 // touch stick
 const stickEl=document.getElementById('stick'),knob=document.getElementById('stickknob'),zone=document.getElementById('stickzone');
 const stick={id:null,ox:0,oy:0,x:0,y:0};
-zone.addEventListener('pointerdown',e=>{stick.id=e.pointerId;zone.setPointerCapture(e.pointerId);stick.ox=e.clientX;stick.oy=e.clientY;stick.x=stick.y=0;
+// A finger already on the stick keeps it: another finger never takes it over (it may be half of a camera orbit,
+// js/core/orbit-cam.js, which can also take back a finger that only just went down: releaseStick).
+zone.addEventListener('pointerdown',e=>{if(stick.id!==null)return;stick.id=e.pointerId;zone.setPointerCapture(e.pointerId);stick.ox=e.clientX;stick.oy=e.clientY;stick.x=stick.y=0;
   const r=zone.getBoundingClientRect();stickEl.style.left=(e.clientX-r.left)+'px';stickEl.style.top=(e.clientY-r.top)+'px';stickEl.hidden=false;knob.style.transform='';});
 zone.addEventListener('pointermove',e=>{if(e.pointerId!==stick.id)return;const R=55;let dx=e.clientX-stick.ox,dy=e.clientY-stick.oy;const l=Math.hypot(dx,dy);if(l>R){dx*=R/l;dy*=R/l;}
   stick.x=dx/R;stick.y=dy/R;knob.style.transform=`translate(${dx}px,${dy}px)`;});
-const endStick=e=>{if(e.pointerId!==stick.id)return;stick.id=null;stick.x=stick.y=0;stickEl.hidden=true;};
+function releaseStick(){stick.id=null;stick.x=stick.y=0;stickEl.hidden=true;}
+const endStick=e=>{if(e.pointerId===stick.id)releaseStick();};
+// every finger is off the screen: the stick is free again, even if iOS never sent its finger's pointerup
+addEventListener('touchend',e=>{if(e.touches.length===0&&stick.id!==null)releaseStick();});
+addEventListener('touchcancel',e=>{if(e.touches.length===0&&stick.id!==null)releaseStick();});
 zone.addEventListener('pointerup',endStick);zone.addEventListener('pointercancel',endStick);
 // throttle
 const thrEl=document.getElementById('thr'),thrKnob=document.getElementById('thrknob'),thrFill=document.getElementById('thrfill');

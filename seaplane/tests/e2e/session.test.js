@@ -211,7 +211,23 @@ test('missing or damaged saved data starts the game as new', async () => {
   const game = await launchGame({ storage: { 'ff.session': '{"v":1,"task":"free","camera":"x","flight":{"kind":"air","x":"a"}}' } });
   try {
     assert.equal(await startLabel(game), 'Start engine');
-    await game.evaluate(() => localStorage.setItem('ff.session', '{not json'));
+    // a session saved with the removed cabin view (camera 1) comes back on the chase camera and flies
+    await game.evaluate(() => {
+      window.SeaplaneSim.store.lock(); // the page saves its own session as it unloads
+      localStorage.setItem('ff.session', '{"v":1,"task":"free","camera":1,"mapBig":false,"flight":null}');
+    });
+    await game.reload();
+    assert.equal(await game.evaluate(() => camMode), 0, 'an old cabin view reads as chase');
+    await game.startTask('free', { seed: 1 });
+    const flown = await game.evaluate(() => {
+      window.SeaplaneSim.debug.advance(0.5);
+      return { camera: camMode, saved: JSON.parse(localStorage.getItem('ff.session')).camera };
+    });
+    assert.deepEqual(flown, { camera: 0, saved: 0 }, 'saved again as chase');
+    await game.evaluate(() => {
+      window.SeaplaneSim.store.lock();
+      localStorage.setItem('ff.session', '{not json');
+    });
     await game.reload();
     assert.equal(await startLabel(game), 'Start engine');
     game.assertNoErrors();
