@@ -2,8 +2,8 @@
 // buoy and take a heavy load of drill cores aboard, then get out over the ridge. The lake and
 // the load are chosen so the job is tight but always solvable: the load the cautious plan is
 // sure gets out (flaps 30, the whole length, the best way out), plus a little more. The pilot's
-// tools are the aircraft feature's take-off read-out and its UNLOAD button. Scored on the share
-// of the load that made it out.
+// tools are that plan, which the objective spells out, and the aircraft feature's UNLOAD button.
+// Scored on the share of the load that made it out.
 import { SHORTLAKE, UNITS } from '../config.js';
 import { compassWord } from '../shared/compass.js';
 import { formatDistance, formatTime } from '../shared/format.js';
@@ -122,7 +122,7 @@ export function createShortLakeTask(sim) {
     run.loadedKg = cargoAboardKg(aircraft);
     run.state = 'loaded';
     const what = run.loadedKg > 0 ? run.loadedKg + ' kg of ' + SHORTLAKE.CARGO_LABEL + ' aboard.' : 'All aboard.';
-    ctx.toast(what + ' Check the take-off read-out before you go.');
+    ctx.toast(what + ' Too heavy to get out? UNLOAD leaves crates.');
   }
 
   function watchLoading(ctx, dt) {
@@ -146,7 +146,7 @@ export function createShortLakeTask(sim) {
     const aboardKg = cargoAboardKg(sim.service('aircraft'));
     const load = aboardKg > 0 ? aboardKg + ' kg aboard. ' : '';
     if (!ctx.plane.onWater) return load + 'Climb out of the basin, lowest ground to the ' + run.job.exitWord + '.';
-    return load + 'Flaps 30, use the whole lake; the lowest way out is ' + run.job.exitWord + '. Read-out short? UNLOAD leaves crates.';
+    return load + 'Flaps 30, use the whole lake; the lowest way out is ' + run.job.exitWord + '. Too heavy? UNLOAD leaves crates.';
   }
 
   function showObjective(ctx) {
@@ -171,7 +171,7 @@ export function createShortLakeTask(sim) {
     const outKg = cargoAboardKg(sim.service('aircraft'));
     const offeredKg = run.job.offeredKg;
     if (offeredKg > 0 && outKg <= 0) {
-      ctx.fail('You got out, but every crate stayed at ' + run.job.name + '. Lighten the load only as much as the read-out asks.', [['Left behind', run.leftKg + ' kg']], 'Load left behind');
+      ctx.fail('You got out, but every crate stayed at ' + run.job.name + '. Leave only as many crates as you must.', [['Left behind', run.leftKg + ' kg']], 'Load left behind');
       return;
     }
     const share = offeredKg > 0 ? loadSharePercent(outKg, offeredKg) : 100;

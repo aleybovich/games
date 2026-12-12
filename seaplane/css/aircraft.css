@@ -1,11 +1,11 @@
 /* Styles for the aircraft feature (js/features/aircraft/). Reuse the variables and classes of base.css. */
 
 /* One row of compact instrument boxes in the left HUD slot: fuel, load and, when it matters,
-   the take-off read-out or the engine-out warning. The row is one .inst.sm high, so the slot
+   the engine-out warning. The row is one .inst.sm high, so the slot
    keeps room for another feature's widget on a phone. */
 .ac-panel{display:flex;gap:4px;align-items:stretch;max-width:196px}
 .ac-panel .inst.sm{min-width:0;padding:3px 5px 4px}
-/* labels spaced less than elsewhere: "Take-off" has to fit its box at Small */
+/* labels spaced less than elsewhere: three boxes share the slot's width */
 .ac-panel .inst .lbl{letter-spacing:.03em;white-space:nowrap}
 .ac-panel .inst.sm .val{font-size:calc(19px + var(--tx));white-space:nowrap}
 .ac-panel .inst .val small{font-size:calc(11px + var(--tx));margin-left:2px}
@@ -26,16 +26,8 @@ html[data-text-size="medium"] .ac-panel .inst .val small{margin-left:1px}
 .ac-over{border-color:var(--caution)}
 .ac-over .lbl,.ac-over .sub{color:var(--caution)}
 
-/* take-off read-out: is the water ahead long enough for the estimated run? */
+/* engine out (or off) */
 .ac-status{border-left-width:3px}
-.ac-to-ok{border-left-color:var(--good)}
-.ac-to-ok .sub{color:var(--good)}
-.ac-to-marginal{border-left-color:var(--caution)}
-.ac-to-marginal .val,.ac-to-marginal .sub{color:var(--caution)}
-.ac-to-short{border-color:var(--warn)}
-.ac-to-short .val,.ac-to-short .sub{color:var(--warn)}
-
-/* engine out */
 .ac-engine-out{border-color:var(--warn);background:rgba(90,12,12,.62)}
 .ac-engine-out .lbl,.ac-engine-out .val{color:var(--warn)}
 .ac-engine-out .sub{color:var(--ink)}

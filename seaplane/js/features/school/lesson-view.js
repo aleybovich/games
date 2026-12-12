@@ -1,4 +1,4 @@
-// What the lesson puts on screen (DOM): the caption, one short line under the heading box that fades in and out,
+// What the lesson puts on screen (DOM): the caption, one short line under the top-centre chips that fades in and out,
 // and a chip in the top-center HUD slot with the phase and its numbers. Styles: css/school.css.
 // Neither takes touches, and neither comes near the throttle, the stick zone, the flaps or the action button.
 

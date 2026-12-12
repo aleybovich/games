@@ -348,9 +348,9 @@ test('a target set through sim.map.setTarget: marker, course line, bearing and d
   assert.deepEqual(on.target, { x: on.target.x, y: 0, z: on.target.z, label: 'Test cove', owner: 'test' });
   const hud = await game.evaluate(async () => {
     await window.SeaplaneSim.debug.renderFrames(2);
-    return !document.getElementById('h-brg').hidden;
+    return !document.getElementById('mk').hidden;
   });
-  assert.equal(hud, true, 'the HUD shows its bearing too');
+  assert.equal(hud, true, 'the HUD shows its marker too');
   await game.screenshot(path.join(ARTIFACTS, 'nav-map-target-phone.png'), { frames: 2 });
 
   const off = await game.evaluate(() => {

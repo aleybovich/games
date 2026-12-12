@@ -80,11 +80,3 @@ export function writeWindDirection(fromDeg, speedKt, out) {
 export function seaIsDriven(windLevel, wavesLevel) {
   return windLevel !== LEVEL_OFF || wavesLevel !== LEVEL_EASY;
 }
-
-/** 'smooth sea', 'light swell', 'rough sea' ...: a swell scale in words. */
-export function seaName(swellScale) {
-  for (const [below, name] of SEA.names) {
-    if (swellScale < below) return name;
-  }
-  return SEA.names[SEA.names.length - 1][1];
-}

@@ -1,8 +1,8 @@
 // The wind read-out on the HUD: a chip with an arrow and a line of text. DOM only.
-// Text and arrow are written only when they change.
+// The text is written only when it changes; the caller turns the arrow only when it moved (index.js).
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const ARROW_PATH = 'M8 1 L13 8 H10 V15 H6 V8 H3 Z'; // points up: the air is going straight ahead
+const ARROW_PATH = 'M8 1 L13 8 H10 V15 H6 V8 H3 Z'; // points up: the air is going where the nose points (a tailwind)
 
 function buildArrow(doc) {
   const svg = doc.createElementNS(SVG_NS, 'svg');
@@ -34,7 +34,7 @@ export function createWindChip(doc) {
   element.appendChild(buildSpan(doc, 'lbl', 'Wind'));
   element.appendChild(arrow);
   element.appendChild(text);
-  const shown = { text: '', arrowDeg: null };
+  const shown = { text: '' };
 
   function setText(value) {
     if (value === shown.text) return;
@@ -42,11 +42,10 @@ export function createWindChip(doc) {
     text.textContent = value;
   }
 
+  /** deg: the rotation (0 points up, clockwise), or null to hide the arrow. */
   function setArrow(deg) {
-    if (deg === shown.arrowDeg) return;
-    shown.arrowDeg = deg;
     arrow.style.visibility = deg === null ? 'hidden' : 'visible';
-    if (deg !== null) arrow.style.transform = `rotate(${deg}deg)`;
+    if (deg !== null) arrow.style.transform = `rotate(${Math.round(deg)}deg)`;
   }
 
   arrow.style.visibility = 'hidden';

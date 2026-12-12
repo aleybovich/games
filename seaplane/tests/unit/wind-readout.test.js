@@ -1,8 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LEVEL_EASY, LEVEL_OFF, LEVEL_REAL } from '../../js/features/wind/config.js';
 import {
-  arrowRotationDeg, briefing, compassName, forecastText, liveText, windFromVector,
+  arrowNeedsTurn, arrowRotationDeg, compassName, forecastText, liveText, windFromVector,
 } from '../../js/features/wind/readout-model.js';
 
 test('compass names', () => {
@@ -33,49 +32,24 @@ test('the forecast text is a compass point and a band; the live text an exact sp
 });
 
 test('the arrow shows where the air goes, seen from the cockpit', () => {
-  assert.equal(arrowRotationDeg(0, 0, 5), 180, 'headwind: points down at the pilot');
-  assert.equal(arrowRotationDeg(180, 0, 5), 0, 'tailwind: points ahead');
-  assert.equal(arrowRotationDeg(270, 0, 5), 90, 'wind from the left pushes right');
-  assert.equal(arrowRotationDeg(270, 90, 5), 0, 'heading east with a west wind: tailwind');
-  assert.equal(arrowRotationDeg(272, 0, 5), 90, 'rounded to the step');
-  assert.equal(arrowRotationDeg(1, 182, 5), 0, 'never 360');
+  assert.equal(arrowRotationDeg(0, 0), 180, 'headwind: points down at the pilot');
+  assert.equal(arrowRotationDeg(180, 0), 0, 'tailwind: points up, where the nose points');
+  assert.equal(arrowRotationDeg(270, 0), 90, 'wind from the left pushes right');
+  assert.equal(arrowRotationDeg(90, 0), 270, 'wind from the right pushes left');
+  assert.equal(arrowRotationDeg(270, 90), 0, 'heading east with a west wind: tailwind');
+  assert.equal(arrowRotationDeg(90, 25), 245, 'heading 025 with an east wind: from ahead and the right');
+  assert.equal(arrowRotationDeg(272.5, 0), 92.5, 'not rounded: it turns smoothly with the nose');
+  assert.equal(arrowRotationDeg(1, 181), 0, 'never 360');
 });
 
-test('the start-of-flight message: exact in Easy, a forecast in Real', () => {
-  const report = { calm: false, fromDeg: 270, speedKt: 6.2, gustKt: 7 };
-  const forecast = { calm: false, fromDeg: 270, minKt: 5, maxKt: 10, gustKt: null };
-  assert.deepEqual(briefing({ windLevel: LEVEL_EASY, forecast, report, seaWords: null }), {
-    title: 'Wind W 6 kt', text: 'Light and steady: take off and land into it.', kind: 'info',
-  });
-  const light = briefing({ windLevel: LEVEL_REAL, forecast, report, seaWords: null });
-  assert.equal(light.title, 'Wind W 5\u201310 kt');
-  assert.equal(light.kind, 'info');
-  assert.equal(light.text, 'Forecast only: read the water and the windsock.');
-});
-
-test('the message warns on a strong day, mentions gusts, and says so when it is calm', () => {
-  const strongDay = { calm: false, fromDeg: 45, minKt: 15, maxKt: 20, gustKt: 25 };
-  const strong = briefing({ windLevel: LEVEL_REAL, forecast: strongDay, report: null, seaWords: null });
-  assert.equal(strong.title, 'Wind NE 15\u201320 kt');
-  assert.equal(strong.kind, 'warn');
-  assert.ok(strong.text.startsWith('Gusts to 25 kt.'));
-  const calmDay = { calm: true, fromDeg: 0, minKt: 0, maxKt: 5, gustKt: null };
-  const calm = briefing({ windLevel: LEVEL_REAL, forecast: calmDay, report: null, seaWords: null });
-  assert.equal(calm.title, 'Wind calm');
-  assert.equal(calm.kind, 'info');
-  const stillAir = { calm: true, fromDeg: 0, speedKt: 1, gustKt: 1 };
-  assert.equal(briefing({ windLevel: LEVEL_EASY, forecast: null, report: stillAir, seaWords: null }).title, 'Wind calm');
-});
-
-test('the sea is mentioned when there are words for it, the wind only when the wind is on', () => {
-  const report = { calm: false, fromDeg: 270, speedKt: 6.2, gustKt: 7 };
-  const forecast = { calm: false, fromDeg: 270, minKt: 15, maxKt: 20, gustKt: 25 };
-  const easy = briefing({ windLevel: LEVEL_EASY, forecast, report, seaWords: 'light swell' });
-  assert.equal(easy.text, 'Light and steady: take off and land into it. Light swell.');
-  const real = briefing({ windLevel: LEVEL_REAL, forecast, report, seaWords: 'heavy swell' });
-  assert.equal(real.text, 'Gusts to 25 kt. Heavy swell. Forecast only: read the water and the windsock.');
-  assert.deepEqual(briefing({ windLevel: LEVEL_OFF, forecast: null, report: null, seaWords: 'smooth sea' }), {
-    title: 'Smooth sea', text: '', kind: 'info',
-  });
-  assert.equal(briefing({ windLevel: LEVEL_OFF, forecast: null, report: null, seaWords: null }), null, 'nothing to tell');
+test('the arrow is turned on the page only when it moved a couple of degrees, or shows or hides', () => {
+  assert.equal(arrowNeedsTurn(NaN, 120, 2), true, 'the first drawing');
+  assert.equal(arrowNeedsTurn(NaN, null, 2), true, 'the first drawing of calm air hides it');
+  assert.equal(arrowNeedsTurn(120, 121.5, 2), false);
+  assert.equal(arrowNeedsTurn(120, 122, 2), true);
+  assert.equal(arrowNeedsTurn(359, 0.5, 2), false, 'across north the short way');
+  assert.equal(arrowNeedsTurn(359, 1.5, 2), true);
+  assert.equal(arrowNeedsTurn(120, null, 2), true, 'calm: hide it');
+  assert.equal(arrowNeedsTurn(null, null, 2), false);
+  assert.equal(arrowNeedsTurn(null, 30, 2), true, 'the wind is back: show it');
 });

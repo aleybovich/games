@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { DEFAULT_WAVES_LEVEL, LEVEL_EASY, LEVEL_OFF, LEVEL_REAL, SEA, WAVES_OPTIONS } from '../../js/features/wind/config.js';
 import { seededRandom } from '../../js/features/wind/conditions-model.js';
 import {
-  easeSea, interpolateTable, rollSeaWindKt, seaIsDriven, seaName, seaTarget, writeWindDirection,
+  easeSea, interpolateTable, rollSeaWindKt, seaIsDriven, seaTarget, writeWindDirection,
 } from '../../js/features/wind/sea-model.js';
 import { loadClassicScripts } from './helpers/load-classic.js';
 
@@ -159,10 +159,3 @@ test('the feature leaves the sea alone only with the wind off and Waves on Easy'
   assert.equal(seaIsDriven(LEVEL_EASY, LEVEL_EASY), true, 'the wind direction is shown on the water');
 });
 
-test('the sea in words', () => {
-  assert.equal(seaName(0.2), 'smooth sea');
-  assert.equal(seaName(0.6), 'light swell');
-  assert.equal(seaName(1), 'moderate swell');
-  assert.equal(seaName(1.4), 'heavy swell');
-  assert.equal(seaName(1.9), 'rough sea');
-});

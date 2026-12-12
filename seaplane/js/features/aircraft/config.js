@@ -48,11 +48,12 @@ export const ENGINE_REASON_DEFAULT = 'failure';
 /** stopped on purpose by a mission (people on the floats): shown as stopped, not as a failure */
 export const ENGINE_REASON_SHUTDOWN = 'shutdown';
 
-/* ---- take-off estimate ----
-   Fitted to 36 runs measured in the flight physics by tools/calibrate-takeoff.mjs (1700 to 2700 kg,
-   every flap notch, 3 m/s tailwind to 8 m/s headwind; full throttle, rotate at 55 kt, hold 8 degrees
-   nose-up; the tailwind exponent is not fitted but the square law): mean error 5.1%, worst 13%. Refitted for
-   the piece 14 flight model (floatplane drag, windmilling propeller). Run the tool again after a change to the physics. */
+/* ---- take-off estimate (the short lake mission plans with it: estimateRun) ----
+   Fitted to 36 runs measured in the flight physics (1700 to 2700 kg, every flap notch, 3 m/s tailwind to
+   8 m/s headwind; full throttle, rotate at 55 kt, hold 8 degrees nose-up; the tailwind exponent is not fitted
+   but the square law): mean error 5.1%, worst 13%. Fitted for the piece 14 flight model (floatplane drag,
+   windmilling propeller) by tools/calibrate-takeoff.mjs, removed with the HUD's take-off read-out (PLAN piece 34;
+   it is in the git history). A change to the physics breaks tests/e2e/golden.test.js first; refit then. */
 /** Mass the reference figures below are quoted at. */
 export const TAKEOFF_REF_MASS_KG = 1900;
 /** Still-air take-off run at the reference mass and full power, by flap notch (0, 15, 30 degrees). */
@@ -75,27 +76,6 @@ export const TAKEOFF_TAILWIND_EXPONENT = 2.0;
 /** A tailwind or headwind never changes the estimate by more than these factors. */
 export const TAKEOFF_WIND_FACTOR_MIN = 0.1;
 export const TAKEOFF_WIND_FACTOR_MAX = 4;
-/** The gusty wind at the aircraft is smoothed over this long before it is used. */
-export const WIND_SMOOTHING_S = 3;
-
-/* ---- water ahead ---- */
-/** Water shallower than this stops the floats. */
-export const MIN_WATER_DEPTH_M = 0.6;
-/** Distance between two soundings along the heading. */
-export const WATER_SCAN_STEP_M = 10;
-/** The scan gives up here and reports "at least this much". */
-export const WATER_SCAN_MAX_M = 2500;
-/** The scan is repeated when the aircraft has moved or turned this much. */
-export const WATER_RESCAN_MOVE_M = 5;
-export const WATER_RESCAN_TURN_DEG = 2;
-/** Water ahead divided by the estimated run: at least this is comfortable (room to climb over the shore). */
-export const TAKEOFF_MARGIN_OK = 1.5;
-/** ... and at least this is possible, but only just. */
-export const TAKEOFF_MARGIN_MARGINAL = 1.1;
-
-/* ---- when the take-off read-out shows ---- */
-/** On the water and slower than this over the ground (about 15 kt). */
-export const TAKEOFF_READOUT_MAX_SPEED_MS = 8;
 
 /* ---- leaving cargo behind on the water ---- */
 /** The pilot may unload only when moving slower than this ... */
