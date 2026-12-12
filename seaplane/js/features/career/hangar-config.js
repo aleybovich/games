@@ -1,5 +1,5 @@
 // The hangar's numbers (PLAN 1.2): the aircraft types and the upgrades money buys. The effects quoted
-// to the pilot are measured in the flight physics with tools/measure-fit.mjs: run it after a change here.
+// to the pilot were measured in the flight physics (take-off run and cruise of every item).
 // _USD dollars, _KG kilograms.
 
 /**

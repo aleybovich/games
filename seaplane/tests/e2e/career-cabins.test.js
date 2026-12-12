@@ -89,7 +89,7 @@ test('taxiing up to a berth in free flight discovers the cabin', async () => {
 });
 
 test('a mission is left alone: no discovery, no banner', async () => {
-  await game.startTask('precision', { seed: 1 });
+  await game.startTask('rings', { seed: 1 });
   await game.evaluate(() => window.SeaplaneSim.ui.banner(null));
   await game.evaluate(parkAtBerth, SECOND);
   await game.advance(SETTLE_S);

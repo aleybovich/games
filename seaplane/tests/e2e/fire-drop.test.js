@@ -17,7 +17,7 @@ before(async () => {
 after(() => game && game.close());
 
 /**
- * Page side: the fire task with a full tank, the aircraft flown level over the fire along the approach with the
+ * Page side: the test fire (tests/harness/fire-task.mjs) with a full tank, the aircraft flown level over the fire along the approach with the
  * lowest ground, `aglM` above the fire at `speed` m/s, `sideM` to the right of it. DROP is pressed `shortM` before
  * the fire (null: where the model says the water will land on it). Flown until the water lands (`waitS` more
  * seconds at most). Returns what the pilot saw and what the task recorded.
@@ -25,6 +25,7 @@ after(() => game && game.close());
 async function flyDrop([seed, shortM, sideM, aglM, speed, waitS]) {
   const sim = window.SeaplaneSim;
   sim.debug.setTaskSeed(seed);
+  window.__registerFireTask(); // the test fire (tests/harness/fire-task.mjs)
   await sim.startTask('fire');
   const task = sim.tasks.find(t => t.id === 'fire');
   const fire = task.fire;

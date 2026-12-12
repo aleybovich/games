@@ -5,7 +5,7 @@
 // where a site is { id, name, x, z } (x, z: the berth) and kg is the whole load (passengers: seats times
 // PASSENGER_KG). pay is the number on the card (pay-model.js jobPay). label is the cargo label on the
 // aircraft. Once accepted it also carries { grade, rewound } and, after a landing, landingScore (work-model.js).
-// A skill job (skill-model.js) also has a `skill` part, and a short lake's dest is berthless.
+// A special job (skill-model.js) also has a `skill` part; an outpost pier and a fire are berthless destinations.
 import {
   BOARD_PASSENGER_SHARE,
   KIND_GOODS,
@@ -85,7 +85,7 @@ export function jobTitle(job) {
   return (kind || KIND_TITLES.supply) + ' · ' + job.dest.name;
 }
 
-/** "Groceries, 220 kg" or "2 anglers": what is aboard, in words. */
+/** "Groceries, 220 kg" or "2 anglers": what is aboard, in words (a water bomber job carries nothing: "Water"). */
 export function cargoText(job) {
-  return job.kind === 'passengers' ? job.goods : job.goods + ', ' + Math.round(job.kg) + ' kg';
+  return job.kind === 'passengers' || !(job.kg > 0) ? job.goods : job.goods + ', ' + Math.round(job.kg) + ' kg';
 }

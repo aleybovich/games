@@ -281,7 +281,7 @@ export function install(sim) {
   }
 
   function onTaskStart(event) {
-    if (event.continued || weatherSetting.get() !== WEATHER_CHANGING) return;
+    if (weatherSetting.get() !== WEATHER_CHANGING) return;
     rollWeather(Number.isFinite(event.seed) ? seededRandom(event.seed ^ ROLL_SEED_SALT) : Math.random);
     headForWeather('changing', 0);
   }

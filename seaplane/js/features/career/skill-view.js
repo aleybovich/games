@@ -1,7 +1,8 @@
-// A skill job in the world and on the nav map (PLAN 1.2, row WF): the party adrift at a rescue's pickup (the
-// missions service's skiff with a flare; a red buoy without it), a yellow buoy at a short lake's unloading spot,
-// and on the map a ring at every stop still to come (the sights numbered). The next stop is the task's navigation
-// target (work-task.js). THREE objects through sim.world (tracked: they go with the task); canvas for the map.
+// A special job in the world and on the nav map (PLAN 1.2): the outpost pier of a supply run, the fire of a water
+// bomber job with its tank (the core's fire and drop: sim.world.addFireDrop), and on the map a ring at every stop
+// still to come (the sights numbered). The next stop is the task's navigation target (work-task.js). The survivors
+// of a rescue are survivors-wiring.js. THREE objects through sim.world (tracked: they go with the task).
+import { RESCUE_LEAVE_M } from './config.js';
 
 const MAP = {
   ringRadiusPx: 6,
@@ -13,7 +14,6 @@ const MAP = {
   font: '"Barlow Condensed","Arial Narrow",sans-serif',
 };
 const FULL_CIRCLE = Math.PI * 2;
-const BUOY_SCALE = 1.4;
 
 /** The stops of `job` still to come, for the map: [{ x, z, text }] (text: the sight's number, or ''). */
 function stopsToCome(job) {
@@ -24,13 +24,14 @@ function stopsToCome(job) {
       if (!point.seen) stops.push({ x: point.x, z: point.z, text: String(index + 1) });
     });
   }
-  if (skill.kind === 'rescue' && !skill.aboard) stops.push({ x: skill.pickup.x, z: skill.pickup.z, text: '' });
-  if (job.dest.berthless) stops.push({ x: job.dest.x, z: job.dest.z, text: '' });
+  if (job.dest.berthless && !skill.out) stops.push({ x: job.dest.x, z: job.dest.z, text: '' });
   return stops;
 }
 
-function drawStops(stops) {
+/** A map layer that rings every stop in `color`. */
+export function drawStops(stops, color) {
   const at = [0, 0];
+  const ink = color || MAP.color;
   return function drawSkillStops(g, view) {
     const unit = view.unit;
     g.lineWidth = MAP.ringWidthPx * unit;
@@ -40,15 +41,15 @@ function drawStops(stops) {
     for (const stop of stops) {
       view.project(stop.x, stop.z, at);
       if (!view.inside(at, 0)) continue;
-      g.strokeStyle = MAP.color;
+      g.strokeStyle = ink;
       g.beginPath();
       g.arc(at[0], at[1], MAP.ringRadiusPx * unit, 0, FULL_CIRCLE);
       g.stroke();
-      if (!stop.text) continue;
+      if (!stop.text) continue; // a sight has its number
       g.lineWidth = MAP.outlinePx * unit;
       g.strokeStyle = MAP.outline;
       g.strokeText(stop.text, at[0], at[1]);
-      g.fillStyle = MAP.color;
+      g.fillStyle = ink;
       g.fillText(stop.text, at[0], at[1]);
       g.lineWidth = MAP.ringWidthPx * unit;
     }
@@ -60,72 +61,95 @@ function removeFromScene(object) {
 }
 
 /**
- * missions(): the missions service, or null. -> { show(job), update(timeS), hide(), boardParty(), partyAboard() }.
- * boardParty(): the person adrift sets off for the aircraft; partyAboard(): they are in. show() puts up what
- * the job needs at its stage (skill-model.js stageOf), hide() takes it all away again.
+ * onDrop({ verdict, drops, out }): a load of water landed. -> { show(job), update(dt), fire(), hide() }. show()
+ * puts up what the job needs at its stage (skill-model.js stageOf); show(null) takes it away, but a pier the
+ * aircraft still lies at stays until it has left. fire(): the fire and its tank while a bomber job shows, else null.
  */
-export function createSkillView(sim, missions) {
-  let party = null;
-  let left = null; // the party of a pickup just made: the skiff they left behind
-  let coming = false; // the person is on their way to the aircraft
-  let buoy = null;
+export function createSkillView(sim, onDrop) {
+  const plane = sim.plane;
+  let pier = null;
+  let pierAt = null;
+  let pierJobId = null;
+  /** A pier whose job is over, kept while the aircraft is near. */
+  let oldPier = null;
+  let oldPierAt = null;
+  let fire = null;
+  let fireJobId = null;
   let removeLayer = null;
 
-  function showParty(pickup) {
-    const service = missions();
-    if (service && service.showParty) party = service.showParty(pickup);
-    else buoy = sim.world.addBuoy(pickup.x, pickup.z, 'red', BUOY_SCALE);
+  function dropOldPier() {
+    removeFromScene(oldPier);
+    oldPier = null;
   }
 
-  /** The party showing, when this job's person has just come aboard out of it; else null. */
-  function partyJustLeft(job) {
-    const aboard = Boolean(job && job.skill && job.skill.kind === 'rescue' && job.skill.aboard);
-    return aboard && party && party.board ? party : null;
+  function retirePier() {
+    if (!pier) return;
+    dropOldPier();
+    oldPier = pier;
+    oldPierAt = pierAt;
+    pier = null;
+    pierJobId = null;
   }
 
-  /** The aircraft has stopped for the person adrift: they set off for it (again, should it have drifted off). */
-  function boardParty() {
-    if (!party || !party.board) return;
-    if (coming && (!party.boarding || party.boarding() || party.aboard())) return;
-    coming = true;
-    party.board();
+  function showPier(job) {
+    if (pierJobId === job.id) return;
+    retirePier();
+    const spec = job.skill.pier;
+    pier = sim.world.addDock(spec.x, spec.z, spec.facing);
+    pierAt = spec;
+    pierJobId = job.id;
   }
 
-  /** Is the person in the aircraft? At once where nothing can show them coming over. */
-  function partyAboard() {
-    return !party || !party.aboard || (coming && party.aboard());
+  /** The fire is put out for good: nothing burns, nothing more is said about it. */
+  function endFire() {
+    if (!fire) return;
+    fire.dispose();
+    fire.fire.strength = 0;
+    fire = null;
+    fireJobId = null;
   }
 
-  function hide() {
-    if (party) party.dispose();
-    if (left) left.dispose();
-    left = null;
-    coming = false;
-    removeFromScene(buoy);
+  function showFire(job) {
+    if (fireJobId === job.id) return;
+    endFire();
+    const spec = job.skill.fire;
+    fire = sim.world.addFireDrop({ x: spec.x, z: spec.z, strength: spec.strength, onDrop });
+    fireJobId = job.id;
+  }
+
+  function clearLayer() {
     if (removeLayer) removeLayer();
-    party = null;
-    buoy = null;
     removeLayer = null;
   }
 
   function show(job) {
-    const leaving = partyJustLeft(job);
-    if (leaving) party = null;
-    hide();
-    left = leaving;
-    if (!job || !job.skill) return;
-    const skill = job.skill;
-    if (skill.kind === 'rescue' && !skill.aboard) showParty(skill.pickup);
-    if (job.dest.berthless) buoy = sim.world.addBuoy(job.dest.x, job.dest.z, 'yellow', BUOY_SCALE);
+    clearLayer();
+    const kind = job && job.skill ? job.skill.kind : null;
+    if (kind === 'supplyrun') showPier(job);
+    else retirePier();
+    if (kind === 'bomber' && !job.skill.out) showFire(job);
+    else endFire();
+    if (!kind) return;
     const stops = stopsToCome(job);
     if (stops.length) removeLayer = sim.map.addLayer(drawStops(stops));
   }
 
-  /** The people, the flare and its smoke move with the time and the wind. */
-  function update(timeS) {
-    if (party) party.update(timeS);
-    if (left) left.update(timeS);
+  /** The tank fills and the water falls; a pier left behind goes once the aircraft is well away. */
+  function update(dt) {
+    if (fire) fire.update(dt);
+    if (oldPier && Math.hypot(plane.pos.x - oldPierAt.x, plane.pos.z - oldPierAt.z) > RESCUE_LEAVE_M) dropOldPier();
   }
 
-  return { show, update, hide, boardParty, partyAboard };
+  /** The task ends: its tracked objects go with it. */
+  function hide() {
+    clearLayer();
+    if (fire) fire.dispose();
+    fire = null;
+    fireJobId = null;
+    pier = null;
+    pierJobId = null;
+    oldPier = null;
+  }
+
+  return { show, update, fire: () => fire, hide };
 }

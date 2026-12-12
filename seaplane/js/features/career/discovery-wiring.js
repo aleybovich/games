@@ -53,7 +53,7 @@ export function createDiscovery(sim, state, save) {
 
   /* ---- where the aircraft is ---- */
 
-  /** Free flight or work is the task (flying or paused on the menu or a board). */
+  /** Work (or the test flight) is the task (flying or paused on the menu or a board). */
   function discoveryApplies() {
     return DISCOVERY_TASK_IDS.indexOf(sim.activeTaskId()) >= 0;
   }
@@ -103,7 +103,7 @@ export function createDiscovery(sim, state, save) {
   function onFrame(dt) {
     // paused (the menu, a board): a visit holds, so the board of the berth the aircraft sits at stays open
     if (sim.mode() !== MODE_FLY) return;
-    // only afloat in free flight or work; the chunk is followed only then (no lookups in the air)
+    // only afloat in a work flight; the chunk is followed only then (no lookups in the air)
     if (!discoveryApplies() || !plane.onWater) {
       resetBerthWatch(watch);
       return;
@@ -185,7 +185,7 @@ export function createDiscovery(sim, state, save) {
     isDiscovered: id => isDiscovered(state, id),
     /** The name of any cabin, discovered or not: a record or an id "cx,cz". */
     cabinName: nameOf,
-    /** The cabin whose berth the aircraft has taxied up to and still sits at (free flight, work), or null. */
+    /** The cabin whose berth the aircraft has taxied up to and still sits at, or null. */
     berthed,
     /** The same without a copy, for the work loop's per-frame check (not in the service). */
     berthedRecord,

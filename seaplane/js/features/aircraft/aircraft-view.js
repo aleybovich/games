@@ -72,6 +72,7 @@ export function createAircraftPanel() {
     if (level !== shown.fuelLevel) {
       shown.fuelLevel = level;
       fuel.box.className = 'inst sm ac-fuel ac-' + level;
+      fuel.lbl.textContent = level === 'leak' ? 'Fuel leak' : 'Fuel';
     }
   }
 
@@ -111,9 +112,19 @@ export function createAircraftPanel() {
     }
   }
 
+  /** The engine runs, but rough: a small amber box that says what clears it. */
+  function showEngineRough() {
+    setStatus(STATUS_ENGINE);
+    if (shown.reason === 'rough') return;
+    shown.reason = 'rough';
+    status.number.nodeValue = 'ROUGH';
+    status.box.className = 'inst sm ac-status ac-engine-rough';
+    status.sub.textContent = 'idle on water';
+  }
+
   function hideStatus() {
     setStatus(STATUS_HIDDEN);
   }
 
-  return { element: root, showBoxes, showFuel, showLoad, showEngineOut, hideStatus };
+  return { element: root, showBoxes, showFuel, showLoad, showEngineOut, showEngineRough, hideStatus };
 }

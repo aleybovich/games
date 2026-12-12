@@ -1,12 +1,12 @@
-// Scenic flight: finding sights in the terrain, ordering the tour, and the passenger's comfort.
+// Sightseeing: finding sights in the terrain, ordering the tour, and the passenger's comfort.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { COMFORT, SCENIC } from '../../js/features/missions/config.js';
 import {
-  chooseTour, fallbackTour, isSightSeen, orderTour, planTour, probeCliff, probeFjord, probeIsland, probePeak, tourLength,
+  isSightSeen, orderTour, planTour, probeCliff, probeFjord, probeIsland, probePeak, tourLength,
 } from '../../js/features/missions/scenic/sights-model.js';
 import {
-  comfortBreakdown, comfortHint, comfortLevel, comfortMood, comfortRates, comfortScore, createComfort, landComfort, landingCost,
+  comfortHint, comfortMood, comfortRates, comfortScore, createComfort, landComfort, landingCost,
   restComfort, stepComfort,
 } from '../../js/features/missions/scenic/comfort-model.js';
 import { distance2d, headingBetween } from '../../js/features/missions/shared/geometry.js';
@@ -71,11 +71,8 @@ test('on the real terrain every seed gets three or four named, spaced sights in 
   }
 });
 
-test('flat sea has no sights: the fallback still gives a tour, never an empty one', () => {
+test('flat sea has no sights', () => {
   assert.deepEqual(planTour(openSea(), HOME, seededRand(1)), []);
-  const tour = chooseTour(openSea(), HOME, seededRand(1));
-  assert.equal(tour.length, fallbackTour(openSea(), HOME, seededRand(1)).length);
-  assert.ok(tour.length >= SCENIC.SIGHT_COUNT_MIN);
 });
 
 test('a sight counts as seen close by and fairly low, not from high above', () => {
@@ -132,23 +129,18 @@ test('rates allocate nothing new: the same object is filled in', () => {
   assert.deepEqual(Object.keys(out).sort(), ['bank', 'g', 'jolts', 'landing', 'stall', 'vertical']);
 });
 
-test('a good landing is free, a firm one costs; the breakdown lists the biggest first', () => {
+test('a good landing is free, a firm one costs', () => {
   assert.equal(landingCost(95), 0);
   assert.equal(landingCost(COMFORT.LANDING_FREE_SCORE), 0);
   assert.ok(landingCost(50) > landingCost(70));
   const comfort = createComfort();
   landComfort(comfort, 40);
-  for (let i = 0; i < 60; i++) stepComfort(comfort, Object.assign(calm(), { bank: 45 * DEG }), 1 / 60);
-  const breakdown = comfortBreakdown(comfort);
-  assert.equal(breakdown[0][0], 'Landing');
-  assert.equal(breakdown[1][0], 'Steep banks');
-  assert.ok(breakdown[0][1] > breakdown[1][1]);
+  assert.ok(comfort.lost.landing > 0);
+  assert.ok(comfortScore(comfort) < 100);
 });
 
-test('mood and colour follow the score down to zero', () => {
-  assert.equal(comfortLevel(95), 'good');
-  assert.equal(comfortLevel(60), 'caution');
-  assert.equal(comfortLevel(10), 'warn');
+test('the mood follows the score down to zero', () => {
+  assert.equal(comfortMood(100), 'Delighted');
   assert.equal(comfortMood(0), 'Wants out');
   const comfort = createComfort();
   landComfort(comfort, -1000);

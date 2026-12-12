@@ -22,15 +22,15 @@ export function engineReasonText(reason) {
 }
 
 /**
- * Which boxes of the aircraft panel show. facts: { real, cargoKg, engineRunning }
- * (real: the Fuel & weight setting is Real).
- * Returns { fuel, load, status } with status 'hidden' | 'engine', written into `out`.
+ * Which boxes of the aircraft panel show. facts: { real, cargoKg, engineRunning, rough }
+ * (real: the Fuel & weight setting is Real; rough: the engine runs rough).
+ * Returns { fuel, load, status } with status 'hidden' | 'engine' | 'rough', written into `out`.
  * At Off with nothing in the hold only an engine failure shows: the HUD is the original one.
  */
 export function panelContent(facts, out) {
   const result = out || { fuel: false, load: false, status: 'hidden' };
   result.fuel = !!facts.real;
   result.load = !!facts.real || facts.cargoKg > 0;
-  result.status = facts.engineRunning ? 'hidden' : 'engine';
+  result.status = !facts.engineRunning ? 'engine' : facts.rough ? 'rough' : 'hidden';
   return result;
 }

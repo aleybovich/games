@@ -3,7 +3,7 @@
 /* ------------------------- task runtime / UI glue ---------------------- */
 const ctx={
   get plane(){return planeView;},get time(){return taskTime;},rand:Math.random,
-  world:{heightAt:terrainHeight,waveAt:(x,z)=>waveHeight(x,z,st.time),findWater:(x,z,a,b,c,r)=>findWater(x,z,a,b,c,r||ctx.rand),findShoreWater:(x,z,a,b,r)=>findShoreWater(x,z,a,b,r||ctx.rand),findLand:(x,z,a,b,c,d,r)=>findLand(x,z,a,b,c,d,r||ctx.rand),addBuoy,addDock,addRing,addFire,addGate,track},
+  world:{heightAt:terrainHeight,waveAt:(x,z)=>waveHeight(x,z,st.time),findWater:(x,z,a,b,c,r)=>findWater(x,z,a,b,c,r||ctx.rand),findShoreWater:(x,z,a,b,r)=>findShoreWater(x,z,a,b,r||ctx.rand),findLand:(x,z,a,b,c,d,r)=>findLand(x,z,a,b,c,d,r||ctx.rand),addBuoy,addDock,addRing,addFire,addFireDrop:createFireDrop,addGate,track},
   autopilot(fn){autopilot=fn||null;},
   coach(c){coachCmd=c||null;if(!c)$('coach').hidden=true;},
   placeAirborne(pos,hdg,speed){placeAirborne(pos,hdg,speed);},
@@ -11,6 +11,9 @@ const ctx={
   placeOnWater(pos,hdg){placeOnWater(pos,hdg);},
   // moves the power lever (0..1), e.g. to cruise power after placeAirborne; the pilot can move it again at once
   setThrottle(v){setThrottle(v);},
+  // the flap notch (0, 1, 2) and the elevator trim (-1..1) of a flight put back where it was left; the pilot can change them at once
+  setFlaps(n){st.flaps=clamp(Math.round(n)||0,0,2);st.flapPos=st.flaps;updateFlapsUI();},
+  setTrim(v){trimState.position=clampTrimPosition(v);},
   objective(t,s,prog){$('obj').hidden=false;$('obj-t').textContent=t;$('obj-s').textContent=s;if(prog==null){$('obj-barw').hidden=true;}else{$('obj-barw').hidden=false;$('obj-bar').style.width=(clamp(prog,0,1)*100)+'%';}},
   // where to fly: a point { x, y, z } (y 0: on the water) and an optional label, or null; the map and HUD show it (sim.map.setTarget)
   target(v,label){setTaskTarget(v,label);},
@@ -46,7 +49,8 @@ $('b-act').addEventListener('click',pressAction);
 let taskSeed=null;
 function startTask(id){
   endTask();clearTaskObjects();
-  const def=TASKS.find(t=>t.id===id)||TASKS[0];selectedTask=def.id;lsSet('ff.task',def.id);
+  const def=TASKS.find(t=>t.id===id)||TASKS[0];
+  if(!def.hidden){selectedTask=def.id;lsSet('ff.task',def.id);} // the lesson picked in the Lessons list; hidden tasks (the work game, the test flight) are not in it
   resetPlane(START.x,START.z,START.heading);
   // the seed of this start: ctx.rand runs on it, and features get it with task:start to derive their own repeatable series
   const seed=taskSeed!=null?taskSeed:(Math.random()*1e9)|0;
@@ -86,10 +90,10 @@ function withdrawCrashResult(){
 function showResult(ok,text,stats,def,headline){
   mode='result';
   $('r-title').className='brand '+(ok?'ok':'bad');
-  $('r-title').innerHTML='';const a=document.createTextNode(ok?'Mission ':'');const s=document.createElement('span');s.textContent=ok?'complete':(headline||'Crashed');$('r-title').append(a,s);
+  $('r-title').innerHTML='';const a=document.createTextNode(ok?'Lesson ':'');const s=document.createElement('span');s.textContent=ok?'complete':(headline||'Crashed');$('r-title').append(a,s);
   $('r-text').textContent=text;
   const box=$('r-stats');box.innerHTML='';(stats||[]).forEach(([k,v])=>{const d=document.createElement('div');const sm=document.createElement('small');sm.textContent=k;d.append(sm,document.createTextNode(v));box.append(d);});
-  $('r-cont').hidden=!ok;$('result').hidden=false;$('hud').hidden=true;
+  $('result').hidden=false;$('hud').hidden=true;
   $('r-retry').onclick=()=>{$('result').hidden=true;startTask(def.id);mode='fly';$('hud').hidden=false;};
   // after a crash, "Rewind 30 s" is the main way on and "Fly again" steps back
   const rewindOffered=!!crashResult&&canRewind();
@@ -97,7 +101,4 @@ function showResult(ok,text,stats,def,headline){
   // features add their notes (sim.ui.resultNote) now; the notes of the last result screen were cleared first
   SIM.emit('result:show',{id:def.id,ok:!!ok,crashed:!!crashResult,title:$('r-title').textContent,text});
 }
-$('r-cont').onclick=()=>{$('result').hidden=true;mode='fly';$('hud').hidden=false;startFree(true);};
 $('r-menu').onclick=()=>{$('result').hidden=true;endTask();openMenu(false);};
-function startFree(keepPos){activeTask=TASKS.find(t=>t.id==='free');ctx.objective('Free flight','Fly anywhere. Menu → missions when you are ready.');SIM.map.clearTarget('task');
-  SIM.emit('task:start',{id:activeTask.id,task:activeTask,continued:true});}

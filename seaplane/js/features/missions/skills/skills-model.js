@@ -1,15 +1,12 @@
-// What the missions know, asked for another feature's jobs (the work mode's skill jobs, PLAN 1.2 row WF): sights
-// along a route (the scenic flight's sight finder), a pickup on open water (the rescue's boat finder), the short
-// lakes around a place (the short lake's survey and departure check), and "stopped there". Offered through the
-// 'missions' service (skills-service.js), never imported by another feature. Pure: works on any height function.
-import { RESCUE, SCENIC, SHORTLAKE, SKILLS } from '../config.js';
+// Terrain questions asked for another feature's jobs (the work game, PLAN 1.2): sights along a route, somebody
+// adrift on open water with room to land beside them, and "stopped there". Offered through the 'missions' service
+// (skills-service.js), never imported by another feature. Pure: works on any height function.
+import { RESCUE, SCENIC, SKILLS } from '../config.js';
 import { distance2d, headingBetween, offsetPoint, randomPointInRing } from '../shared/geometry.js';
 import { uniquePlaceName } from '../shared/names.js';
 import { isStoppedNear } from '../shared/stop-model.js';
 import { planTour } from '../scenic/sights-model.js';
 import { probeBoat } from '../rescue/search-model.js';
-import { createAir } from '../shortlake/departure-model.js';
-import { buoyPoint, planLakes, surveyLakes } from '../shortlake/lake-model.js';
 
 const HALF = 0.5;
 
@@ -46,6 +43,7 @@ function sightSearch(radiusM, cfg) {
   return Object.assign({}, SCENIC, {
     SEARCH_MIN_M: 0,
     SEARCH_MAX_M: radiusM,
+    LANDMARK_MAX_M: radiusM,
     SIGHT_COUNT: cfg.SIGHT_COUNT,
     SIGHT_COUNT_MIN: cfg.SIGHT_COUNT_MIN,
     PROBES_PER_KIND: cfg.SIGHT_PROBES_PER_KIND,
@@ -66,14 +64,23 @@ export function routeViewpoints(heightAt, from, to, rand, cfg = SKILLS) {
   });
 }
 
+/** Sights for the route from -> to are looked for round this point, this far out: { x, z, radiusM }. */
+export function sightArea(from, to, cfg = SKILLS) {
+  const middle = midpoint(from, to);
+  middle.radiusM = Math.max(cfg.SIGHT_SEARCH_MIN_RADIUS_M, distance2d(from, to) * HALF + cfg.SIGHT_ROUTE_MARGIN_M);
+  return middle;
+}
+
 /**
- * Two or three named sights (a peak, a narrow fjord, an island, a sea cliff: the scenic flight's finder) near
- * the route from `from` to `to`, in the order a flight along it passes them: [{ kind, name, x, y, z }]. Never
- * empty: plain viewpoints beside the route where the terrain offers nothing.
+ * Two or three named sights near the route from `from` to `to`, in the order a flight along it passes them:
+ * [{ kind, name, x, y, z }]: landmarks first (`landmarks`: sights of kind 'landmark' in the sight area: a
+ * lighthouse, a waterfall, a glacier), then a peak, a narrow fjord, an island, a sea cliff. Never empty: plain
+ * viewpoints beside the route where the terrain offers nothing.
  */
-export function planSightsAlong(heightAt, from, to, rand, cfg = SKILLS) {
-  const radiusM = Math.max(cfg.SIGHT_SEARCH_MIN_RADIUS_M, distance2d(from, to) * HALF + cfg.SIGHT_ROUTE_MARGIN_M);
-  const found = planTour(heightAt, midpoint(from, to), rand, sightSearch(radiusM, cfg)).filter(sight => isClearOfEnds(from, to, sight, cfg));
+export function planSightsAlong(heightAt, from, to, rand, cfg = SKILLS, landmarks = []) {
+  const area = sightArea(from, to, cfg);
+  const near = landmarks.filter(sight => isClearOfEnds(from, to, sight, cfg));
+  const found = planTour(heightAt, area, rand, sightSearch(area.radiusM, cfg), near).filter(sight => isClearOfEnds(from, to, sight, cfg));
   const sights = found.length >= cfg.SIGHT_COUNT_MIN ? found : routeViewpoints(heightAt, from, to, rand, cfg);
   return orderAlongRoute(from, to, sights);
 }
@@ -99,13 +106,11 @@ export function isAtPickupSpot(plane, spot) {
   return isStoppedNear(plane, spot, RESCUE.PICKUP_RADIUS_M);
 }
 
-/* ---- short lakes ---- */
-
 const SEED_MULTIPLIER = 0x9e3779b1;
 const SEED_MIX = 0x85ebca6b;
 const UINT = 4294967296;
 
-/** A repeatable random series for a place: the same lake always gets the same name. */
+/** A repeatable random series for a place: the same people always look the same there. */
 export function placeRandom(x, z) {
   let state = (Math.imul(Math.round(x), SEED_MULTIPLIER) ^ Math.imul(Math.round(z), SEED_MIX)) >>> 0;
   return () => {
@@ -115,43 +120,4 @@ export function placeRandom(x, z) {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / UINT;
   };
-}
-
-/** The short lake's settings for a ring around another place. */
-function lakeSearch(cfg) {
-  return Object.assign({}, SHORTLAKE, { SEARCH_MIN_M: cfg.LAKE_SEARCH_MIN_M, SEARCH_MAX_M: cfg.LAKE_SEARCH_MAX_M });
-}
-
-/** A planned pond as a place to fly to: its buoy at the start of the best take-off run, a lake's name and an id. */
-function shortLakeOf(pond, taken) {
-  const buoy = buoyPoint(pond);
-  const name = uniquePlaceName('lake', placeRandom(pond.x, pond.z), taken);
-  taken.push(name);
-  return {
-    id: 'lake:' + Math.round(pond.x) + ',' + Math.round(pond.z),
-    name,
-    x: buoy.x,
-    z: buoy.z,
-    lake: { x: pond.x, z: pond.z },
-    lengthM: pond.lengthM,
-    runHeading: pond.run.heading,
-  };
-}
-
-/**
- * The short lakes around `centre` (the short lake's survey; each one is sure to let an aircraft of
- * LAKE_PLAN_MASS_KG with a load out over its rim): [{ id, name, x, z (the buoy, where a take-off run starts),
- * lake: { x, z }, lengthM, runHeading }]. Deterministic: the same terrain and centre, the same list.
- */
-export function findShortLakes(heightAt, centre, cfg = SKILLS) {
-  const search = lakeSearch(cfg);
-  const groups = surveyLakes(heightAt, centre, search);
-  const ponds = planLakes(heightAt, groups, cfg.LAKE_PLAN_MASS_KG, createAir(() => SHORTLAKE.FALLBACK_RUN_M), search);
-  const taken = [];
-  return ponds.map(pond => shortLakeOf(pond, taken));
-}
-
-/** Stopped at a short lake's buoy (the short lake's rule). plane: { onWater, groundSpeed, pos }. */
-export function isAtLakeStop(plane, spot) {
-  return isStoppedNear(plane, spot, SHORTLAKE.PICKUP_RADIUS_M);
 }

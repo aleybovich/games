@@ -1,6 +1,6 @@
-// Aircraft systems (PLAN 1.3): payload, fuel burn, engine failure, take-off run estimate, and
+// Aircraft systems (PLAN 1.3): payload, fuel burn, the engine (stopped, rough, leaking), and
 // the Fuel & weight setting. Provides the 'aircraft' service (docs/ARCHITECTURE.md 4.13). This
-// file only wires the pure models (systems, take-off run, unload prompt, read-out) and the HUD panel
+// file only wires the pure models (systems, unload prompt, read-out) and the HUD panel
 // to the simulator.
 import {
   ACTION_OWNER,
@@ -11,6 +11,14 @@ import {
   ENGINE_REASON_PILOT,
   ENGINE_REASON_SHUTDOWN,
   ENGINE_CANNOT_START,
+  LEAK_CANNOT_START,
+  ROUGH_CANNOT_START,
+  ROUGH_CLEARED_TOAST,
+  ROUGH_RESTED_TOAST,
+  TROUBLE_TOAST,
+  TROUBLE_TOAST_S,
+  TROUBLE_LEAK,
+  TROUBLE_ROUGH,
   ENGINE_COLD_HINT,
   ENGINE_SWITCH_KEY,
   DEFAULT_START,
@@ -30,7 +38,10 @@ import { createEngineSwitch } from './engine-switch-view.js';
 import { displayEnduranceMin, fuelLevel } from './fuel-model.js';
 import { panelContent } from './readout-model.js';
 import { createSystems } from './systems-model.js';
-import { estimateTakeoffRunM } from './takeoff-model.js';
+import {
+  ROUGH_EVENT, createTrouble, flowFactor, mend, powerFactor, restoreTrouble, roughness, startForbidden, startLeak, startRough, stepRough,
+  troubleRecord,
+} from './trouble-model.js';
 import { canLeaveCargo, createUnloadPrompt, pressPrompt, promptLabel, updatePrompt } from './unload-model.js';
 
 const WIDGET_ID = 'aircraft';
@@ -51,7 +62,9 @@ export function install(sim) {
   const panel = createAircraftPanel();
   // reused every frame, so the per-frame work allocates nothing
   const unloadFacts = { onWater: false, crashed: false, groundSpeedMs: 0, throttle: 0, waterTimeS: 0, leavableKg: 0 };
-  const panelFacts = { real: false, cargoKg: 0, engineRunning: true };
+  const panelFacts = { real: false, cargoKg: 0, engineRunning: true, rough: false };
+  const trouble = createTrouble();
+  const roughFacts = { running: true, onWater: true, rpm: 0 };
   const content = { fuel: false, load: false, status: 'hidden' };
   let widget = null; // the HUD widget handle while the panel has something to show
   let engineWasRunning = aircraft.engine.running;
@@ -74,23 +87,6 @@ export function install(sim) {
   const isFlying = () => sim.mode() === 'fly';
   const isReal = () => systems.level() === LEVEL_REAL;
 
-  /* ---- the take-off run, for planning (the short lake mission sizes its load and its way out with it) ---- */
-
-  /**
-   * The run from rest to lift-off for facts { massKg, flapNotch, headwindMs, powerScale, liftScale }:
-   * those left out are the present aircraft's (mass, flaps, engine, wing), in still air.
-   */
-  function estimateRun(facts) {
-    const present = {
-      massKg: aircraft.totalMassKg(),
-      flapNotch: plane.flaps,
-      headwindMs: 0,
-      powerScale: aircraft.thrustScale(),
-      liftScale: systems.currentFit().liftScale,
-    };
-    return estimateTakeoffRunM(Object.assign(present, facts));
-  }
-
   /* ---- HUD ---- */
 
   function decidePanel() {
@@ -98,13 +94,16 @@ export function install(sim) {
     panelFacts.cargoKg = systems.cargoKg();
     // an engine the pilot switched off needs no warning box: the engine switch reads START (no room on a phone held upright)
     panelFacts.engineRunning = aircraft.engine.running || systems.engineReason() === ENGINE_REASON_PILOT;
+    panelFacts.rough = trouble.kind === TROUBLE_ROUGH;
     return panelContent(panelFacts, content);
   }
 
   function showFuel() {
     const fuelKg = aircraft.fuelKg;
     const endurance = displayEnduranceMin(systems.currentEnduranceMin());
-    panel.showFuel(Math.round(fuelKg), endurance, fuelLevel(fuelKg));
+    // a leak turns the box amber and names itself, until the tank is nearly dry (red, as ever)
+    const level = fuelLevel(fuelKg);
+    panel.showFuel(Math.round(fuelKg), endurance, trouble.kind === TROUBLE_LEAK && level === 'ok' ? 'leak' : level);
   }
 
   function showLoad() {
@@ -114,6 +113,7 @@ export function install(sim) {
 
   function showStatus(status) {
     if (status === 'engine') panel.showEngineOut(systems.engineReason() || ENGINE_REASON_DEFAULT);
+    else if (status === 'rough') panel.showEngineRough();
     else panel.hideStatus();
   }
 
@@ -228,6 +228,7 @@ export function install(sim) {
    */
   function fit(spec) {
     const now = systems.fit(spec);
+    applyTrouble();
     showLook(spec ? spec.look : null);
     refreshHud();
     return now;
@@ -323,7 +324,7 @@ export function install(sim) {
 
   /** Starts an engine the pilot stopped, at idle: the power lever goes to 0 (sim.aircraft.engine.idleStart). */
   function startEngine() {
-    if (switchAction(systems.engine()) !== 'start') return false;
+    if (switchAction(systems.engine()) !== 'start' || startForbidden(trouble, plane.onWater)) return false;
     aircraft.engine.idleStart = true;
     return restoreEngine();
   }
@@ -337,7 +338,9 @@ export function install(sim) {
     if (!isFlying() || plane.crashed) return;
     const report = systems.engine();
     const action = switchAction(report);
+    const forbidden = report.running ? null : startForbidden(trouble, plane.onWater);
     if (action === 'stop') stopEngine();
+    else if (forbidden) sim.ui.toast(forbidden === TROUBLE_LEAK ? LEAK_CANNOT_START : ROUGH_CANNOT_START);
     else if (action === 'start') startEngine();
     else sim.ui.toast(ENGINE_CANNOT_START[report.reason] || ENGINE_CANNOT_START.failure);
     showSwitch();
@@ -346,12 +349,70 @@ export function install(sim) {
   const engineSwitch = createEngineSwitch(document, ENGINE_SWITCH_KEY, onSwitchPressed);
   sim.ui.addHudWidget({ id: SWITCH_WIDGET_ID, slot: 'throttle', element: engineSwitch.element });
 
+  const switchShown = { label: '', ready: true };
   function showSwitch() {
-    engineSwitch.show(switchFace(systems.engine()));
+    const report = systems.engine();
+    const face = switchFace(report);
+    switchShown.label = face.label;
+    switchShown.ready = face.ready && !(!report.running && startForbidden(trouble, plane.onWater));
+    engineSwitch.show(switchShown);
+  }
+  /* ---- trouble: a rough engine, a fuel leak (trouble-model.js) ---- */
+  /** What the trouble does to the aircraft the physics, the sound and the picture read. */
+  function applyTrouble() {
+    aircraft.engine.powerScale = systems.currentFit().powerScale * powerFactor(trouble);
+    aircraft.engine.roughness = roughness(trouble, aircraft.engine.running);
+  }
+  function tellTrouble(state) {
+    sim.emit('aircraft:trouble', { kind: trouble.kind, state });
+    if (isFlying()) sim.ui.toast(TROUBLE_TOAST[trouble.kind], TROUBLE_TOAST_S);
+  }
+  /**
+   * Starts a trouble: startTrouble('rough' | 'leak', roll) with roll 0..1 (how long a rough engine runs on, how bad
+   * a leak is). False when it did not start: trouble already, or a leak with Fuel & weight Off (no fuel is burnt).
+   */
+  function startTrouble(kind, roll) {
+    const started = kind === TROUBLE_LEAK ? isReal() && startLeak(trouble, roll) : kind === TROUBLE_ROUGH && startRough(trouble, roll);
+    if (!started) return false;
+    applyTrouble();
+    tellTrouble('start');
+    refreshHud();
+    return true;
+  }
+  /** A mechanic's work: the trouble is over. */
+  function repair() {
+    const kind = trouble.kind;
+    if (!mend(trouble)) return false;
+    applyTrouble();
+    sim.emit('aircraft:trouble', { kind, state: 'repaired' });
+    refreshHud();
+    showSwitch();
+    return true;
+  }
+  /** Puts back a saved trouble (a journey taken up again); null: none. */
+  function setTrouble(record) {
+    restoreTrouble(trouble, isReal() || !record || record.kind !== TROUBLE_LEAK ? record : null);
+    applyTrouble();
+    refreshHud();
+  }
+  /** A rough engine that was flown on too long stops; one that stopped may be started after its rest. */
+  function followRough(seconds) {
+    if (trouble.kind !== TROUBLE_ROUGH) return;
+    roughFacts.running = aircraft.engine.running;
+    roughFacts.onWater = plane.onWater;
+    roughFacts.rpm = plane.rpm;
+    const event = stepRough(trouble, roughFacts, seconds);
+    if (event === ROUGH_EVENT.STOP) failEngine({ reason: ENGINE_REASON_DEFAULT });
+    if (event === ROUGH_EVENT.RESTED) systems.fail(ENGINE_REASON_PILOT); // the pilot's to start again
+    if (event === ROUGH_EVENT.CLEARED || event === ROUGH_EVENT.RESTED) {
+      sim.emit('aircraft:trouble', { kind: TROUBLE_ROUGH, state: 'cleared' });
+      sim.ui.toast(event === ROUGH_EVENT.RESTED ? ROUGH_RESTED_TOAST : ROUGH_CLEARED_TOAST, TROUBLE_TOAST_S);
+    }
+    applyTrouble();
   }
 
   /**
-   * An aircraft put in the air (a task that starts airborne, a free flight continued) flies with its engine on:
+   * An aircraft put in the air (a task that starts airborne, a flight resumed in the air) flies with its engine on:
    * the cold start of the reset on the water just before it is undone, quietly, and the lever is left as placed.
    */
   function startForAirborne() {
@@ -387,6 +448,8 @@ export function install(sim) {
   function onReset(info) {
     if (!info.airborne) {
       systems.restoreDefaults();
+      mend(trouble);
+      applyTrouble();
       startColdIfWanted();
       showLook(null);
       withdrawUnloadOffer();
@@ -401,7 +464,8 @@ export function install(sim) {
   function onFrame(seconds) {
     if (!isFlying()) return;
     systems.reconcile();
-    systems.burn(plane.rpm, seconds);
+    followRough(seconds);
+    systems.burn(plane.rpm, seconds, flowFactor(trouble));
     announceLowFuel();
     announceEngineChange(false);
     updateUnloadOffer(seconds);
@@ -441,7 +505,10 @@ export function install(sim) {
     startEngine,
     stopEngine,
     engine: systems.engine,
-    estimateRun,
+    startTrouble,
+    repair,
+    setTrouble,
+    trouble: () => troubleRecord(trouble),
     defaults: () => Object.assign({}, systems.defaults),
   });
 }

@@ -11,6 +11,7 @@
 // Headless Chromium renders with software GL (about one frame per second), so the
 // harness freezes the real-time loop from the start and tests fast-forward the
 // simulation with `advance()`. Rendering is switched on only for screenshots.
+import { installFireTask } from './fire-task.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -76,6 +77,7 @@ export class Game {
       }
     }, storage);
     await this.context.addInitScript(freezeFromTheStart);
+    await this.context.addInitScript(installFireTask);
     this.page = await this.context.newPage();
     this.watchErrors(this.page);
   }
@@ -122,6 +124,7 @@ export class Game {
   startTask(id, { seed = null } = {}) {
     return this.page.evaluate(async ([taskId, taskSeed]) => {
       const sim = window.SeaplaneSim;
+      if (taskId === 'fire') window.__registerFireTask(); // the test fire (tests/harness/fire-task.mjs)
       sim.debug.setTaskSeed(taskSeed);
       await sim.startTask(taskId);
       return sim.debug.snapshot();

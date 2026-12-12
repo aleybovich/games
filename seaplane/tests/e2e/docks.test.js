@@ -234,16 +234,6 @@ for (const quality of ['low', 'high']) {
     assert.ok(met.model, 'the cabin and its dock were built');
     assert.ok(met.farModels >= 1, `far cabins carry the far level of detail: ${met.farModels}`);
     assert.equal(met.programs, before, 'every program the docks use was compiled while the game loaded');
-    // the supply run's dock
-    await game.startTask('cargo', { seed: 3 });
-    const mission = await game.evaluate(async () => {
-      const sim = window.SeaplaneSim;
-      const dock = MAP.marks.find(m => m.k === 'dock');
-      sim.debug.reset({ x: dock.x, z: dock.z + 40, headingDeg: 0 });
-      await sim.debug.renderFrames(3);
-      return renderer.info.programs.length;
-    });
-    assert.equal(mission, before, 'nor for the supply-run dock');
     game.assertNoErrors();
   });
 }

@@ -168,7 +168,7 @@ test('the Work tab starts the journey at home: starting money, the pilot alone, 
       intro: document.querySelector('.work .wk-status').textContent };
   });
   assert.equal(tab.title, 'Work');
-  assert.equal(tab.go, 'Start work');
+  assert.equal(tab.go, 'Start flying');
   assert.match(tab.intro, /^Pick a job from a dock/);
 
   await game.evaluate(() => window.SeaplaneSim.debug.setTaskSeed(7));
@@ -328,7 +328,7 @@ test('the next job comes from this dock; a second delivery in a row adds the str
 });
 
 let third;
-test('save anywhere: a reload and Continue work put the aircraft back level in the air, job and cargo aboard', async () => {
+test('save anywhere: a reload and Continue put the aircraft back level in the air, job and cargo aboard', async () => {
   third = await takeFirstJob();
   assert.equal(third.origin.id, second.dest.id, "a job from this dock's board");
   const homeBoard = () => window.SeaplaneSim.service('career').board('home').then(board => board.jobs.map(job => [job.id, job.dest.id, job.kg, job.pay]));
@@ -345,7 +345,7 @@ test('save anywhere: a reload and Continue work put the aircraft back level in t
     window.SeaplaneSim.ui.selectMenuTab('career');
     return { go: document.getElementById('b-go').textContent, status: document.querySelector('.work .wk-status').textContent };
   });
-  assert.equal(menu.go, 'Continue work');
+  assert.equal(menu.go, 'Continue');
   assert.match(menu.status, /^Flying, \d+\.\d km [NESW]{1,2} of /);
   assert.deepEqual(await game.evaluate(homeBoard), boardBefore, 'a board is the same after a reload');
 
@@ -462,13 +462,13 @@ test('the Work setting: Normal pays the plain rates, Easy 30 % more', async () =
   game.assertNoErrors();
 });
 
-test('free flight and missions leave the work alone; a mission started while working keeps the work pose', async () => {
+test('a test flight and a lesson leave the work alone; a lesson started while working keeps the work pose', async () => {
   // leave work somewhere on the water away from a dock
   await game.evaluate(() => window.SeaplaneSim.debug.reset({ x: 400, z: -900, headingDeg: 45 }));
   await game.advance(1);
   const working = await game.evaluate(report);
   const left = await game.snapshot();
-  await game.evaluate(() => window.SeaplaneSim.startTask('precision'));
+  await game.evaluate(() => window.SeaplaneSim.startTask('rings'));
   const atMission = await game.evaluate(report);
   const kept = atMission.work.where;
   assert.equal(kept.kind, 'water');
@@ -487,7 +487,7 @@ test('free flight and missions leave the work alone; a mission started while wor
 
   await game.evaluate(() => window.SeaplaneSim.startTask('career'));
   const back = await game.snapshot();
-  assert.ok(Math.hypot(back.pos[0] - kept.x, back.pos[2] - kept.z) < 0.01, 'Continue work: back where the work was left');
+  assert.ok(Math.hypot(back.pos[0] - kept.x, back.pos[2] - kept.z) < 0.01, 'Continue: back where the work was left');
   assert.ok(Math.abs(back.heading - kept.headingDeg) < 0.01);
   assert.equal(back.onWater, true);
   game.assertNoErrors();

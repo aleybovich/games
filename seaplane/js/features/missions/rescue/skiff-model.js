@@ -49,7 +49,7 @@ const GOAL = { x: 0, z: 0 };
 const SPEED = { x: 0, z: 0 };
 
 /** Lying alongside, is the skiff's bow the way the aircraft's tail points (true), or its nose? Whichever is nearer now. */
-function liesAstern(skiff, craft) {
+export function liesAstern(skiff, craft) {
   return Math.abs(angleBetween(skiff.yaw, craft.yaw)) < HALF_TURN / 2;
 }
 

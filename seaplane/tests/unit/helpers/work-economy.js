@@ -66,17 +66,21 @@ function destinationsOf(dock, all, found) {
   return near.concat(far);
 }
 
-/** Skill jobs as the missions service would plan them: sights and a pickup off the route, a lake a few km away. */
+/** Special jobs as skill-wiring.js would plan them: sights off the route, an outpost pier and a fire a few km away. */
 function skillStub(dock, rand) {
   const off = (job, metres) => ({ x: (job.origin.x + job.dest.x) / 2 + metres, z: (job.origin.z + job.dest.z) / 2 - metres });
+  const away = () => {
+    const a = rand() * Math.PI * 2;
+    const r = 2000 + rand() * 4000;
+    return { x: dock.x + r * Math.cos(a), z: dock.z + r * Math.sin(a) };
+  };
   return {
-    kinds: ['scenic', 'rescue', 'shortlake'],
+    kinds: ['scenic', 'supplyrun', 'bomber'],
     plan(kind, job) {
       if (kind === 'scenic') return { sights: [Object.assign({ kind: 'peak', name: 'A', y: 0 }, off(job, 700)), Object.assign({ kind: 'falls', name: 'B', y: 0 }, off(job, -500))] };
-      if (kind === 'rescue') return { pickup: off(job, 400) };
-      const a = rand() * Math.PI * 2;
-      const r = 2000 + rand() * 4000;
-      return { lake: { id: 'lake/' + job.id, name: 'Lake', x: dock.x + r * Math.cos(a), z: dock.z + r * Math.sin(a) } };
+      const at = away();
+      if (kind === 'supplyrun') return { pier: { id: 'pier/' + job.id, name: 'Outpost', x: at.x, z: at.z, facing: 0, berth: at } };
+      return { fire: { id: 'fire/' + job.id, name: 'Fire', x: at.x, z: at.z } };
     },
   };
 }

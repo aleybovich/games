@@ -38,13 +38,14 @@ function parseArgs(argv) {
 /* ---------- page side ---------- */
 
 /**
- * The fire task with a full tank, the aircraft level over the fire along the approach with the lowest ground, DROP
+ * The test fire (tests/harness/fire-task.mjs) with a full tank, the aircraft level over the fire along the approach with the lowest ground, DROP
  * pressed `shortM` before it (null: where the model puts the water on it), flown until the water lands. The replay
  * has then begun (unless the setting is Off). Returns what happened.
  */
 export async function flyDropToLanding([seed, shortM, sideM, aglM, speed]) {
   const sim = window.SeaplaneSim;
   sim.debug.setTaskSeed(seed);
+  window.__registerFireTask(); // the test fire (tests/harness/fire-task.mjs)
   await sim.startTask('fire');
   const task = sim.tasks.find(t => t.id === 'fire');
   const fire = task.fire;

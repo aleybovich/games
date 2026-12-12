@@ -112,9 +112,9 @@ export const STALL_RECOVERY_FT = 300;
 /** A stall that began this low was a flare held too high (Landing school flares below 6 m). */
 export const FLARE_HEIGHT_FT = 20;
 /** Best glide with the engine out, flaps up, at REFERENCE_MASS_KG: 8.7:1 at 64 to 68 kt (PLAN 1.7, measured by
- *  tools/measure-idle-energy.mjs); the Dead stick mission tells the pilot 68 (missions config DEADSTICK.BEST_GLIDE_KT). */
+ *  tools/measure-idle-energy.mjs). */
 export const BEST_GLIDE_KT = 68;
-/** The glide ratio the Dead stick mission plans with: well below the best, for a headwind or a wide pattern (DEADSTICK.FAIR_GLIDE_RATIO). */
+/** A fair glide ratio to plan with: well below the best, for a headwind or a wide pattern. */
 export const FAIR_GLIDE_RATIO = 6.3;
 /** Maximum take-off mass when the aircraft service does not say (aircraft config MAX_TAKEOFF_MASS_KG). */
 export const MAX_TAKEOFF_MASS_KG = 2310;
@@ -172,7 +172,7 @@ export const STALL_MARGIN_KT = 5;
 /** Climb speed: about 1,100 ft/min at 70 kt at REFERENCE_MASS_KG, full power (PLAN 1.7). */
 export const CLIMB_SPEED_KT = 70;
 export const CLIMB_RATE_FPM = 1100;
-/** Cruise: about 84 kt (missions config DEADSTICK.CRUISE_SPEED_MS 43 m/s) to the take-off trim's 90 kt hands-off (PLAN 1.7). */
+/** Cruise: about 84 kt to the take-off trim's 90 kt hands-off (PLAN 1.7). */
 export const CRUISE_SPEED_TEXT = '85 to 90 kt';
 /** Full power level flight tops out at about 117 kt (PLAN 1.7): any faster and the aircraft is diving. */
 export const MAX_LEVEL_SPEED_KT = 117;

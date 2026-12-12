@@ -1,12 +1,12 @@
-// Search and rescue: the people's bodies and poses (js/features/missions/rescue/body-model.js, pose-model.js). A
-// person's proportions, the legs that reach for a spot on the ground, and the poses: standing, waving, walking and
-// wading with planted feet, swimming, treading water, sitting, rowing, and the moves that take a moment.
+// The people's bodies and poses (js/features/missions/rescue/body-model.js, pose-model.js). A person's
+// proportions, the legs that reach for a spot on the ground, and the poses: standing, waving, walking with planted
+// feet, sitting, rowing, working on an engine, pouring fuel, and the moves that take a moment.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BODY, HIP_HEIGHT_M, ankleOfLeg, legToAnkle } from '../../js/features/missions/rescue/body-model.js';
 import {
-  MOVES, POSE_KEYS, ROW_DRIVE, SEAT_HIP_M, copyPose, createPose, mixPose, rowCycle, strideLength, strokeCycle, strokeSurge,
-  writeIdle, writeMove, writeRow, writeSit, writeSwim, writeTread, writeWalk, writeWave,
+  MOVES, POSE_KEYS, ROW_DRIVE, SEAT_HIP_M, copyPose, createPose, mixPose, rowCycle, strideLength,
+  writeIdle, writeMove, writePour, writeRow, writeSit, writeWalk, writeWave, writeWork,
 } from '../../js/features/missions/rescue/pose-model.js';
 
 const WHO = { offset: 0.7, tempo: 1 };
@@ -60,12 +60,12 @@ test('poses are clean: every joint written and finite, at any time', () => {
     assertClean(writeIdle(spoilt(), time, WHO), 'idle');
     assertClean(writeWave(spoilt(), time, WHO, 0), 'wave');
     assertClean(writeWave(spoilt(), time, WHO, 1), 'hail');
-    assertClean(writeSwim(spoilt(), time, WHO), 'swim');
-    assertClean(writeTread(spoilt(), time, WHO), 'tread');
+    assertClean(writeWork(spoilt(), time, WHO), 'work');
+    assertClean(writePour(spoilt(), time, WHO), 'pour');
     assertClean(writeSit(spoilt(), time, WHO), 'sit');
     assertClean(writeRow(spoilt(), time), 'row');
-    for (const depth of [0, 0.3, 0.9]) assertClean(writeWalk(spoilt(), time, depth, false), 'walk');
-    assertClean(writeWalk(spoilt(), time, 0, true), 'walk on a float');
+    assertClean(writeWalk(spoilt(), time, false), 'walk');
+    assertClean(writeWalk(spoilt(), time, true), 'walk on a float');
   }
   const way = { across: 0, up: 0 };
   for (const move of Object.values(MOVES)) {
@@ -110,19 +110,19 @@ test('a wave lifts one arm over the head and swings the forearm; hailing lifts b
 });
 
 test('walking swings the legs against each other and the arms against the legs, one cycle a stride', () => {
-  const a = writeWalk(createPose(), 0.1, 0, false);
-  const b = writeWalk(createPose(), 0.6, 0, false);
+  const a = writeWalk(createPose(), 0.1, false);
+  const b = writeWalk(createPose(), 0.6, false);
   assert.ok(a.hipL > 0.3 && a.hipR < -0.2, 'the left leg leads');
   assert.ok(close(a.hipL, b.hipR, 1e-9) && close(a.hipR, b.hipL, 1e-9), 'half a stride on, the right one does');
   assert.ok(a.fwdL < -0.15 && a.fwdR > 0.15, 'the arm on the side of the leading leg swings back');
   assert.ok(close(a.fwdL, -a.fwdR, 1e-9));
   assert.ok(Math.abs(a.spineTwist) > 0.03 && close(a.spineTwist, -b.spineTwist, 1e-9), 'the chest turns with the arms');
-  const again = writeWalk(createPose(), 1.1, 0, false);
+  const again = writeWalk(createPose(), 1.1, false);
   for (const key of POSE_KEYS) assert.ok(close(a[key], again[key], 1e-9), key + ' repeats every stride');
   let low = Infinity;
   let high = -Infinity;
   for (let s = 0; s < 1; s += 0.01) {
-    const y = writeWalk(createPose(), s, 0, false).pelvisY;
+    const y = writeWalk(createPose(), s, false).pelvisY;
     low = Math.min(low, y);
     high = Math.max(high, y);
   }
@@ -130,36 +130,31 @@ test('walking swings the legs against each other and the arms against the legs, 
   assert.ok(high < HIP_HEIGHT_M, 'the legs are never overstretched');
 });
 
-test('the stride is shorter in water and on a float; wading lifts the arms out of the water', () => {
-  assert.ok(strideLength(0, false) > 1.1 && strideLength(0, false) < 1.5, 'a walking stride: ' + strideLength(0, false));
-  assert.ok(strideLength(0.6, false) < strideLength(0, false) - 0.2);
-  assert.ok(strideLength(0.9, false) <= strideLength(0.6, false));
-  assert.ok(strideLength(0, true) < strideLength(0, false) - 0.2, 'careful steps on a float');
-  const dry = writeWalk(createPose(), 0.1, 0, false);
-  const wet = writeWalk(createPose(), 0.1, 0.7, false);
-  assert.ok(wet.outL > dry.outL + 0.2 && wet.elbowL > dry.elbowL, 'arms out and bent, for balance');
+test('the stride is shorter on a float, and the arms are held out a little', () => {
+  assert.ok(strideLength(false) > 1.1 && strideLength(false) < 1.5, 'a walking stride: ' + strideLength(false));
+  assert.ok(strideLength(true) < strideLength(false) - 0.2, 'careful steps on a float');
+  const wide = writeWalk(createPose(), 0.1, false);
+  const narrow = writeWalk(createPose(), 0.1, true);
+  assert.ok(narrow.outL > wide.outL + 0.2, 'arms out, for balance');
+  assert.ok(Math.abs(narrow.fwdL) < Math.abs(wide.fwdL), 'and swung less');
 });
 
-test('a swimmer lies on the water, head up, pulling with both arms and gliding; treading water is upright', () => {
-  const pose = createPose();
-  const reach = { low: Infinity, high: -Infinity };
-  for (let t = 0; t < 8; t += 0.04) {
-    writeSwim(pose, t, WHO);
-    assert.ok(pose.pitch > 1.0 && pose.pitch < 1.5, 'lying forward: ' + pose.pitch);
-    assert.ok(pose.neck > 0.6, 'the head is held up out of the water');
-    assert.ok(pose.pelvisY < -0.1 && pose.pelvisY > -0.6, 'the hips under the surface: ' + pose.pelvisY);
-    assert.ok(close(pose.fwdL, pose.fwdR, 1e-9) && close(pose.hipL, pose.hipR, 1e-9), 'a breaststroke: both sides together');
-    reach.low = Math.min(reach.low, pose.fwdL);
-    reach.high = Math.max(reach.high, pose.fwdL);
-    assert.ok(strokeSurge(t, WHO) > 0.6 && strokeSurge(t, WHO) < 1.4, 'faster after the kick, slower in the glide');
-    assert.ok(strokeCycle(t, WHO) >= 0 && strokeCycle(t, WHO) < 1);
+test('working on an engine and pouring fuel: both hands up and forward, the feet on the float', () => {
+  for (const [name, write] of [['work', writeWork], ['pour', writePour]]) {
+    const before = createPose();
+    const pose = createPose();
+    write(before, 0, WHO);
+    for (let t = 0.02; t < 6; t += 0.02) {
+      write(pose, t, WHO);
+      assert.ok(pose.fwdL > 0.5 && pose.fwdR > 0.5, `${name}: the arms reach forward: ${pose.fwdL}, ${pose.fwdR}`);
+      assert.ok(pose.pelvisY > HIP_HEIGHT_M - 0.25 && pose.pelvisY <= HIP_HEIGHT_M, `${name}: standing: ${pose.pelvisY}`);
+      for (const key of POSE_KEYS) {
+        const rate = Math.abs(pose[key] - before[key]) / 0.02;
+        assert.ok(rate < TOP_JOINT_RATE, `${name}: ${key} turns at ${rate.toFixed(1)} a second`);
+      }
+      copyPose(pose, before);
+    }
   }
-  assert.ok(reach.high > 2.7 && reach.high - reach.low > 0.8, 'the arms reach forward and pull: ' + reach.low + '..' + reach.high);
-  let surge = 0;
-  for (let t = 0; t < 40; t += 0.01) surge += strokeSurge(t, WHO) * 0.01;
-  assert.ok(close(surge / 40, 1, 0.02), 'on average the swimmer goes at the swimming speed');
-  writeTread(pose, 2, WHO);
-  assert.ok(pose.pitch < 0.3 && pose.pelvisY < -0.3, 'upright, the water at the chest');
 });
 
 test('sitting and rowing: on the thwart, the stroke reaching forward and pulling back', () => {
@@ -173,7 +168,7 @@ test('sitting and rowing: on the thwart, the stroke reaching forward and pulling
   assert.ok(close(catchPose.pelvisY, SEAT_HIP_M, 1e-9) && close(finish.pelvisY, SEAT_HIP_M, 1e-9), 'the seat stays on the thwart');
 });
 
-test('a move goes from standing or swimming to its end without a break, and backward is the same in reverse', () => {
+test('a move goes from standing or sitting to its end without a break, and backward is the same in reverse', () => {
   const way = { across: 0, up: 0 };
   const back = { across: 0, up: 0 };
   for (const [name, move] of Object.entries(MOVES)) {
@@ -198,17 +193,16 @@ test('a move goes from standing or swimming to its end without a break, and back
     }
     assert.deepEqual(way, { across: 1, up: 1 }, name + ' ends where it is going');
   }
-  // out of the water: from treading water to standing; into the cabin: from standing to ducked in
-  const start = writeMove(createPose(), MOVES.climbOut, 0, false, way);
-  assert.ok(start.pelvisY < -0.3, 'in the water');
-  const end = writeMove(createPose(), MOVES.climbOut, 1, false, way);
-  assert.ok(close(end.pelvisY, HIP_HEIGHT_M, 0.01), 'standing on the float');
+  // across a gap: standing at both ends; into the cabin: from standing to ducked in
+  assert.ok(close(writeMove(createPose(), MOVES.stepAcross, 0, false, way).pelvisY, HIP_HEIGHT_M, 0.01), 'standing before the step');
+  assert.ok(close(writeMove(createPose(), MOVES.stepAcross, 1, false, way).pelvisY, HIP_HEIGHT_M, 0.01), 'and after it');
+  assert.ok(writeMove(createPose(), MOVES.climbIn, 1, false, way).pelvisY < 0.6, 'ducked in at the door');
   assert.ok(close(writeMove(createPose(), MOVES.sitDown, 1, false, way).pelvisY, SEAT_HIP_M, 1e-9));
 });
 
 test('two poses blend joint by joint', () => {
   const a = writeIdle(createPose(), 1, WHO);
-  const b = writeSwim(createPose(), 1, WHO);
+  const b = writeSit(createPose(), 1, WHO);
   const half = mixPose(a, b, 0.5, createPose());
   for (const key of POSE_KEYS) assert.ok(close(half[key], (a[key] + b[key]) / 2, 1e-12), key);
   const none = mixPose(a, b, 0, createPose());
