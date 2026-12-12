@@ -65,9 +65,18 @@ function searchStep(state, out) {
   else tipStep(state, out);
 }
 
+/** What the skiff's crew is doing, and what the pilot can do about it (people-model.js BOARDING). */
+const SKIFF_WORDS = Object.freeze({
+  coming: 'Engine stopped: they row over with a line for your float.',
+  tooFast: 'Too fast for the skiff: let her lose her way, they cannot get a line across.',
+  line: 'Line fast: they haul the skiff alongside your float.',
+  climbing: 'Skiff alongside: they step onto the float and climb in.',
+});
+
 function boardingStep(state, out) {
   out.title = TITLE + ' · pick up';
-  out.text = state.tip.kind === 'boat' ? 'Hold still: they row over and are coming aboard.' : 'Hold still: they swim out and are coming aboard.';
+  if (state.tip.kind !== 'boat') out.text = 'Hold still: they swim out and are coming aboard.';
+  else out.text = SKIFF_WORDS[state.boarding] || SKIFF_WORDS.coming;
 }
 
 function deliverStep(state, out) {
@@ -97,7 +106,8 @@ const STEPS = Object.freeze({
 /**
  * Writes the objective into out { title, text } and returns it. state: { step, tip (tip-model.js), exact (the
  * marker is on the party), found (in sight, or the marker has snapped onto them), tookOff, onWater, nearPickup,
- * stoppedShort (at rest near them, but too far off for them to come out), nearPier, flownSincePickup, gapM (at the
+ * stoppedShort (at rest near them, but too far off for them to come out), boarding (how the boarding stands:
+ * people-model.js BOARDING), nearPier, flownSincePickup, gapM (at the
  * pier: metres between the nearest float and the deck while nobody can step out, else null), ashore (they all stand
  * on the pier), timeS }.
  */

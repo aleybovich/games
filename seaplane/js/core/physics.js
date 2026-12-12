@@ -295,9 +295,12 @@ function dockContact(q){
     for(let k=0;k<n;k++){
       const depth=dockProbeDepth(DOCK_NEAR[k],_pw.x,_pw.y,_pw.z,probe.r,probe.hh,_dockWay);
       if(depth<=0)continue;
-      const f=dockContactForce(depth,_dockWay.nx,_dockWay.nz,_vp.x,_vp.z,DOCK_CONTACT_CFG,_dockForce);
+      const w=DOCK_NEAR[k]; // a solid that is itself under way (sim.world.addSolid) is met at the speed the two close at
+      const f=(w.vx||w.vz)?dockContactForce(depth,_dockWay.nx,_dockWay.nz,_vp.x-w.vx,_vp.z-w.vz,DOCK_CONTACT_CFG,_dockForce)
+        :dockContactForce(depth,_dockWay.nx,_dockWay.nz,_vp.x,_vp.z,DOCK_CONTACT_CFG,_dockForce);
       if(f.closingMs>DOCK_CONTACT_CFG.crashClosingMs){dockHitWay.nx=_dockWay.nx;dockHitWay.nz=_dockWay.nz;return struckReason('Struck the dock',DOCK_NEAR[k].what);}
       _tmp.set(f.x,0,f.z);
+      if(DOCK_NEAR[k].soft<1)_tmp.multiplyScalar(DOCK_NEAR[k].soft); // a light thing that gives way (sim.world.addSolid)
       F.add(_tmp);_tmp.crossVectors(_rw,_tmp);T.add(_tmp);
     }
   }

@@ -89,6 +89,11 @@
     treesNear: treesNearList,
     /** The solid volumes of the docks in the scene within radiusM of world x, z (js/core/dock-collision.js). */
     docksNear: docksNear,
+    /**
+     * Makes something a feature draws on the water solid for the aircraft (js/core/dock-collision.js addSolid):
+     * addSolid(object, boxes, { what, soft }) -> { enable(on), remove() }.
+     */
+    addSolid: addSolid,
     /** Edge length of a terrain chunk in metres; chunk (cx, cz) covers x in [cx*size, (cx+1)*size). */
     chunkSize: CH.size,
     /** Where every task starts: { x, z, heading } (heading in radians). */
