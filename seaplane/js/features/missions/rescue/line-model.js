@@ -9,8 +9,8 @@ import { pointVelocity } from './craft-motion-model.js';
 import { angleBetween, toLocal, toWorld } from './journey-model.js';
 
 /** Alongside: this close to its place (m) and this nearly parallel to the float (radians). */
-const SNUG_M = 0.05;
-const SNUG_RAD = 0.03;
+const SNUG_M = 0.01;
+const SNUG_RAD = 0.005;
 /** Hauled in, the skiff is slowed over the last of the way: this much speed is left at the float (m/s). */
 const HAUL_LEAST_MS = 0.08;
 /** Hauled in, the skiff is turned parallel to the float at this share of a rowed boat's turn. */
@@ -106,10 +106,13 @@ export function haulIn(skiff, craft, motion, side, dt, cfg = RESCUE) {
   alongsideLocal(side, HERE, cfg);
   toWorld(craft, HERE.x, HERE.z, PLACE);
   pointVelocity(craft, motion, HERE.x, HERE.z, SPEED);
-  const awayM = Math.hypot(PLACE.x - skiff.x, PLACE.z - skiff.z);
-  const pace = Math.min(cfg.HAUL_MS, HAUL_LEAST_MS + awayM);
-  const wantX = SPEED.x + (awayM > 1e-6 ? (PLACE.x - skiff.x) / awayM * pace : 0);
-  const wantZ = SPEED.z + (awayM > 1e-6 ? (PLACE.z - skiff.z) / awayM * pace : 0);
+  // what is left to haul: from where the skiff would be had it only gone with the float in this step
+  const leftX = PLACE.x - skiff.x - SPEED.x * dt;
+  const leftZ = PLACE.z - skiff.z - SPEED.z * dt;
+  const awayM = Math.hypot(leftX, leftZ);
+  const pace = Math.min(cfg.HAUL_MS, HAUL_LEAST_MS + awayM, awayM / dt);
+  const wantX = SPEED.x + (awayM > 1e-9 ? leftX / awayM * pace : 0);
+  const wantZ = SPEED.z + (awayM > 1e-9 ? leftZ / awayM * pace : 0);
   const pull = cfg.HAUL_PULL_MS2 * dt;
   const more = Math.hypot(wantX - skiff.vx, wantZ - skiff.vz);
   const share = more > pull ? pull / more : 1;

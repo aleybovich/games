@@ -637,7 +637,7 @@ test('in wind the aircraft weathervanes and drifts, engine stopped: the skiff ma
 /**
  * Page side: taxis straight at the waiting skiff (seed 2), holding `speedMs` over the water (full power for a
  * take-off run when it is more than 5). -> { touched, nearest (m, the skiff's crew to a float's middle line while
- * abeam of the float), slowed (m/s lost at the touch), crashed, reason, moved (m, how far the skiff was shoved) }.
+ * abeam of the float), slowed (m/s lost at the touch), crashed, reason, moved (m, how far the skiff went from where the aircraft reached it) }.
  */
 function taxiIntoSkiff([speedMs]) {
   /* global scene */
@@ -658,6 +658,7 @@ function taxiIntoSkiff([speedMs]) {
     if (object.name === 'rescue-person') figures.push(object);
   });
   const crew = () => figures[0].getWorldPosition(new THREE.Vector3());
+  sim.debug.advance(0.5); // the people are drawn only close by: look once they are in their place
   const first = crew();
   let nearest = Infinity, before = 0, least = Infinity, touched = false;
   for (let t = 0; t < 120 && sim.mode() === 'fly' && !sim.plane.crashed; t += 0.1) {
@@ -668,11 +669,12 @@ function taxiIntoSkiff([speedMs]) {
     const dx = at.x - plane.pos.x, dz = at.z - plane.pos.z;
     const lx = dx * Math.cos(yaw) - dz * Math.sin(yaw), lz = dx * Math.sin(yaw) + dz * Math.cos(yaw);
     if (lz > -3.3 && lz < 3.5) nearest = Math.min(nearest, Math.abs(Math.abs(lx) - 1.35));
-    const moved = Math.hypot(at.x - first.x, at.z - first.z);
-    if (!touched && moved > 0.4) {
+    // the skiff drifts by itself while it waits: the touch is the aircraft reaching it
+    if (!touched && Math.hypot(lx, lz) < 5.5) {
       touched = true;
-      before = plane.groundSpeed;
+      first.copy(at);
     }
+    const moved = touched ? Math.hypot(at.x - first.x, at.z - first.z) : 0;
     if (touched) least = Math.min(least, plane.groundSpeed);
     if (touched && (moved > 6 || lz > 6)) break;
     if (!touched) before = plane.groundSpeed;

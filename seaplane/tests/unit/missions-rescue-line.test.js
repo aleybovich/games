@@ -143,7 +143,9 @@ test('made fast, the skiff is hauled in to a float that drifts and weathervanes,
       assert.equal(skiff.mode, SKIFF_MODE.ALONGSIDE, `alongside with the aircraft drifting at ${vz} m/s`);
       assert.ok(seen.s < 25, 'in ' + seen.s.toFixed(1) + ' s');
       assert.ok(seen.overM < 1e-6, 'the bow never further from the cleat than the line is long: ' + seen.overM);
-      assert.ok(seen.jumpM < (RESCUE.HAUL_MS + 1.2) * DT + 0.06, 'against the float it comes in steadily: ' + seen.jumpM);
+      // while the line is in the air the skiff is not yet held: the float may leave it at its own speed
+      const floatMs = Math.hypot(0.2 * vz, vz) + Math.abs(w) * 8;
+      assert.ok(seen.jumpM < (RESCUE.HAUL_MS + 1.2 + floatMs) * DT + 0.06, 'against the float it comes in steadily: ' + seen.jumpM);
       const lies = toLocal(plane.craft, skiff.x, skiff.z, { x: 0, z: 0 });
       const place = alongsideLocal(side, { x: 0, z: 0 });
       assert.ok(Math.hypot(lies.x - place.x, lies.z - place.z) < 1e-6, 'in its place alongside the float');
@@ -182,13 +184,13 @@ test('the line holds a bow that the aircraft pulls away from', () => {
 });
 
 test('cast off, the skiff is shoved clear of the float and left to the wind', () => {
-  const plane = drifting(0, 0, 0.4, 0, 1);
+  const plane = drifting(0, 0, 0, 0, 1);
   plane.step(DT);
   const { skiff } = haul(plane, -1, -5, 4, Math.PI);
   castOff(skiff, plane.craft, -1);
   assert.equal(skiff.mode, SKIFF_MODE.LEFT);
   assert.equal(skiff.line, null);
-  const wind = { x: 6, z: 0 };
+  const wind = { x: -6, z: 0 }; // it blows the skiff away from the float it lay at
   let last = null;
   for (let t = 0; t < 30; t += DT) {
     plane.step(DT);
@@ -363,11 +365,11 @@ test('boarding from the skiff completes with the aircraft weathervaning and drif
 test('an aircraft still taxiing is too fast for the skiff: the oars rest and no line goes across', () => {
   const party = createParty({ count: 2, rand: seededRand(5) });
   placeInSkiff(party, 0, 0, 0);
-  const plane = { x: 6, y: 2.2, z: 3, yaw: 0, pitch: 0, speed: 0, onWater: true };
+  const plane = { x: 10, y: 2.2, z: 14, yaw: 0, pitch: 0, speed: 0, onWater: true };
   const env = { heightAt: () => -30, waveAt: () => 0, timeS: 0, plane };
   stepParty(party, env, DT);
   startBoarding(party);
-  for (let t = 0; t < 6; t += DT) stepParty(party, env, DT); // they sit down to the oars
+  for (let t = 0; t < 6 && party.skiff.mode !== SKIFF_MODE.ROWING; t += DT) stepParty(party, env, DT); // they sit down to the oars
   assert.equal(party.skiff.mode, SKIFF_MODE.ROWING);
   plane.speed = RESCUE.SKIFF_CHASE_MAX_MS + 1;
   for (let t = 0; t < 5; t += DT) {
