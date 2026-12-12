@@ -225,7 +225,7 @@ test('rewinding again after crashing again works, with R; then the mission compl
   });
   const done = await game.evaluate(() => ({ screen: window.rw.screen(), events: window.rw.events.splice(0).map(event => event.name), canRewind: window.SeaplaneSim.canRewind() }));
   assert.equal(done.screen.mode, 'result');
-  assert.equal(done.screen.title, 'Mission complete');
+  assert.equal(done.screen.title, 'Lesson complete');
   assert.equal(done.screen.rewindButton, false, 'no rewind after a completed mission');
   assert.equal(done.screen.retryClass, 'go');
   assert.equal(done.canRewind, false);

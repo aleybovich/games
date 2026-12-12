@@ -14,9 +14,6 @@ import { launchGame } from '../harness/game.mjs';
 const ARTIFACTS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'artifacts', 'skilljobs');
 /** Longer than the time the aircraft has to sit at a berth (BERTH_DWELL_S). */
 const SETTLE_S = 2.5;
-const TANK_KG = 260;
-const CREW_KG = 80;
-const PASSENGER_KG = 85;
 /** SKILL_TIP_MAX and SKILL_TIP_FROM_SCORE (career config.js). */
 const SKILL_TIP_MAX = 0.3;
 const SKILL_TIP_FROM = 50;
