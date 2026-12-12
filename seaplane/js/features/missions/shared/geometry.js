@@ -10,10 +10,6 @@ export function clamp(value, low, high) {
   return value;
 }
 
-export function lerp(from, to, t) {
-  return from + (to - from) * t;
-}
-
 /** Wraps an angle to (-PI, PI]. */
 export function wrapAngle(angle) {
   let wrapped = angle % TWO_PI;
