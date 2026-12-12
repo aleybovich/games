@@ -201,7 +201,9 @@ test('Real: a wider range across flights, and the HUD shows only the forecast', 
 test('Real: on a strong day the aircraft feels gusts and lulls within the range of the day', async () => {
   await game.startTask('free', { seed: 1 });
   await game.evaluate(() => window.SeaplaneSim.service('wind').override({ speedKt: 20, fromDeg: 0, gustKt: 26 }));
-  const felt = await game.evaluate(feelWind, 120);
+  // four minutes: the gust pattern runs on the simulation clock, which earlier tests move on, and in two minutes
+  // some stretches of it span barely 5 kt; in four every stretch spans more than 6
+  const felt = await game.evaluate(feelWind, 240);
   assert.ok(Math.min(...felt.speeds) >= 14 - 0.01 && Math.max(...felt.speeds) <= 26 + 0.01);
   assert.ok(Math.max(...felt.speeds) - Math.min(...felt.speeds) > 5, 'gusts and lulls');
   const hud = await game.evaluate(readHud);

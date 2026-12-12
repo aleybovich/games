@@ -51,7 +51,9 @@ canvas#gl{position:fixed;left:0;top:0;width:100vw;height:100%;height:100dvh;disp
 .slot-left{flex-direction:column;align-items:flex-start;max-width:196px}
 .slot-top-center{align-items:stretch}
 .slot-bottom-left{align-items:flex-end;flex-wrap:wrap-reverse;max-width:max(120px,calc(45vw - 170px))}
-.tc-row{display:flex;gap:6px;align-items:stretch;justify-content:center}
+/* the row keeps the height of the buttons at the right (less the gap under it), with or without chips, so the
+   objective panel under it never rises beside MAP | CAM | MENU */
+.tc-row{display:flex;gap:6px;align-items:flex-start;justify-content:center;min-height:calc(29px + var(--tx))}
 /* small glass pill for a single value, e.g. a clock or a wind readout */
 .chip{display:flex;align-items:center;gap:6px;background:var(--glass);border:1px solid var(--line);border-radius:6px;padding:3px 9px;font:600 calc(15px + var(--tx))/1.2 var(--f-num);font-variant-numeric:tabular-nums;white-space:nowrap;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
 .chip .lbl{font-size:calc(11px + var(--tx));letter-spacing:.14em;color:var(--ink-dim);text-transform:uppercase}
@@ -75,7 +77,8 @@ canvas#gl{position:fixed;left:0;top:0;width:100vw;height:100%;height:100dvh;disp
 .warn.red{color:var(--warn)}
 /* short-lived message (sim.ui.toast): a compact line in the left column under the instruments (and the left slot),
    clear of the aircraft in the middle of the view, the objective panel, the banner and the controls; it wraps
-   rather than reach the top-centre column (half its widest, min(560px,60vw), or with the map min(560px,100vw - 400px)) */
+   rather than reach the top-centre column (half its widest, min(560px,60vw), or with the map min(560px,100vw - 400px)).
+   On a phone held sideways it stands over the left slot instead (below) */
 .toast{position:relative;z-index:4;box-sizing:border-box;max-width:min(320px,calc(50vw - min(280px,30vw) - 20px));font:600 calc(14px + var(--tx))/1.2 var(--f-num);letter-spacing:.03em;text-wrap:balance;background:var(--glass-strong);border:1px solid var(--line);border-left:3px solid var(--sel);border-radius:5px;padding:3px 8px 4px;opacity:0;visibility:hidden;transition:opacity .35s,visibility .35s}
 .toast.on{opacity:1;visibility:visible}
 .btn{pointer-events:auto;cursor:pointer;background:var(--glass);border:1px solid var(--line);color:var(--ink);border-radius:8px;font:600 calc(13px + var(--tx))/1 var(--f-num);letter-spacing:.12em;text-transform:uppercase;padding:9px 11px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);touch-action:none}
@@ -277,8 +280,9 @@ kbd{font:600 calc(12px + var(--tx))/1 var(--f-num);border:1px solid var(--line);
   .obj{text-align:left}
   #banner{top:calc(var(--pt-mid) + 64px)} /* an id: it outranks the Text size Medium rule above */
   .flash{top:50%}
-  .toast{position:fixed;top:calc(54px + env(safe-area-inset-top,0px));right:calc(12px + env(safe-area-inset-right,0px));max-width:calc(100vw - 236px);font-size:calc(13px + var(--tx))}
-  html[data-text-size="medium"] .toast{max-width:calc(100vw - 256px)}
+  .tc-row{min-height:0}
+  .toast{position:fixed;top:calc(50px + env(safe-area-inset-top,0px));right:calc(12px + env(safe-area-inset-right,0px));max-width:calc(100vw - 236px);font-size:calc(12px + var(--tx));line-height:1.15;padding:3px 7px 4px}
+  html[data-text-size="medium"] .toast{max-width:calc(100vw - 248px)}
   .br{flex-direction:column}
   html[data-text-size="medium"] .tr .btn{padding:9px 6px;letter-spacing:.03em}
   .slot-bottom-left{max-width:calc(100vw - 290px)} /* clear of the flaps */
@@ -305,6 +309,11 @@ kbd{font:600 calc(12px + var(--tx))/1 var(--f-num);border:1px solid var(--line);
   .btn.eng{height:38px}
   .thr-col:has(.slot-throttle:not(:empty)) .track{height:calc(42vh - 50px)}
   .obj .s{font-size:calc(13px + var(--tx))}
+  /* the toast stands over the left slot, in the same cell under the instruments, for the few seconds it shows:
+     under the slot it would reach the power read-out */
+  .tl{display:grid;grid-template-columns:max-content;justify-items:start;align-items:start;row-gap:6px}
+  .tl > .slot-left,.tl > .toast{grid-row:2;grid-column:1}
+  .toast{font-size:calc(13px + var(--tx));line-height:1.15}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 /* performance overlay (?perf): js/core/perf-overlay.js */

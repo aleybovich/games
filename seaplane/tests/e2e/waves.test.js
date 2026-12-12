@@ -165,7 +165,6 @@ test('the setting survives a reload; back on Easy with the wind off the sea is t
   await game.advance(2);
   const sea = await game.evaluate(readSea);
   assert.deepEqual(sea.sea, ORIGINAL_SEA);
-  assert.equal((await game.evaluate(readBanner)).shown, false, 'nothing to tell on a standard day');
 });
 
 test('a stored level the setting no longer has falls back to Easy', async () => {

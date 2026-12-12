@@ -2719,10 +2719,13 @@ Ready-made classes: `.inst` / `.inst.sm` (instrument box with `.lbl`, `.val`, `.
 must be tappable sets `pointer-events: auto` itself. An empty slot takes no room.
 Update a widget's text only when the value changes (PLAN rule 8).
 
-The centre of the screen belongs to `sim.ui.banner` (upper third). The toast is a compact line (14 px, 13 px upright)
-off the aircraft and the controls: on a landscape screen in the left column under the instruments and the `left`
-slot (no wider than the room left of the top bar); on an upright phone at the top right under MAP | CAM | MENU, above
-the nav map. `tests/e2e/ui.test.js` checks a long toast at 1280x720, 844x390 and 390x844 against the aircraft, the
+The centre of the screen belongs to `sim.ui.banner` (upper third). The toast is a compact line (14 px; 13 px on a phone held
+sideways, 12 px upright) off the aircraft and the controls: on a landscape screen in the left column under the
+instruments and the `left` slot (no wider than the room left of the top bar); on a phone held sideways (430 px high or
+less) in the same column but over the `left` slot, which it covers for the seconds it shows (under the slot it would
+reach the power read-out); on an upright phone at the top right under MAP | CAM | MENU, above the nav map. The
+top-centre row keeps the height of MAP | CAM | MENU (less its gap) even without chips, so the objective panel never
+rises beside those buttons. `tests/e2e/ui.test.js` checks a long toast at 1280x720, 844x390 and 390x844 against the aircraft, the
 controls and the HUD boxes.
 On touch devices the stick zone is the right 55% of the screen below the top 22% (the nav map panel above it
 takes its own touches, 4.9); the
