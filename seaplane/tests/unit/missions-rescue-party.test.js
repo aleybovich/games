@@ -362,7 +362,12 @@ test('the objective always says where to go: the marker, the people, the pier', 
   assert.match(words({ tookOff: true, found: true, nearPickup: true, stoppedShort: true }).text, /Closer: taxi in toward the beach/);
   assert.match(words({ tookOff: true, found: true, nearPickup: true, stoppedShort: true, tip: Object.assign({}, TIP, { kind: 'boat' }) }).text, /Closer: taxi right up to the skiff/);
   assert.match(words({ step: STEP.BOARDING }).text, /Hold still: they swim out and are coming aboard/);
-  assert.match(words({ step: STEP.BOARDING, tip: Object.assign({}, TIP, { kind: 'boat' }) }).text, /they row over and are coming aboard/);
+  const skiff = boarding => words({ step: STEP.BOARDING, boarding, tip: Object.assign({}, TIP, { kind: 'boat' }) }).text;
+  assert.match(skiff('coming'), /Engine stopped: they row over with a line for your float/);
+  assert.match(skiff(undefined), /they row over with a line/);
+  assert.match(skiff('tooFast'), /Too fast for the skiff: let her lose her way/);
+  assert.match(skiff('line'), /Line fast: they haul the skiff alongside your float/);
+  assert.match(skiff('climbing'), /Skiff alongside: they step onto the float and climb in/);
   assert.match(words({ step: STEP.DELIVER }).text, /Take off for the pier/);
   assert.match(words({ step: STEP.DELIVER }).title, /to the pier/);
   assert.match(words({ step: STEP.DELIVER, onWater: false, flownSincePickup: true }).text, /Fly them to the pier/);

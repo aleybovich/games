@@ -8,7 +8,7 @@
    those of the groups it is in), so a dock built first and placed afterwards, or one that rides the waves, is where
    it is drawn. A dock that has been in the scene and is no longer (its chunk went, the task ended) is forgotten. */
 const DOCK_CONTACT_CFG=defaultDockContactConfig();
-const dockColliders=[]; // { object, solids, bounds: { x, z, r } (layout space), attached, what }
+const dockColliders=[]; // { object, solids, bounds: { x, z, r } (layout space), attached, what, soft, off, vx, vz }
 // The top (m above the water, in its own space) of the tallest solid registered so far: the physics asks about docks
 // only below it (js/core/physics.js). It never comes down: a lighthouse that has gone only costs a cheap question.
 let dockTallestM=0;
@@ -17,7 +17,7 @@ let dockTallestM=0;
 // what: what a pilot who flies into it has struck ('the lighthouse', 'rocks'); nothing for a dock.
 function registerDockSolids(object,layout,what){
   const solids=dockSolids(layout,DOCK_CONTACT_CFG);
-  const entry={object,solids,bounds:dockSolidsBounds(solids),attached:false,what:what||''};
+  const entry={object,solids,bounds:dockSolidsBounds(solids),attached:false,what:what||'',soft:1,off:false,vx:0,vz:0};
   for(const s of solids)dockTallestM=Math.max(dockTallestM,s.kind==='post'?s.y1:s.cy+s.hy);
   dockColliders.push(entry);
   return entry;
@@ -48,16 +48,36 @@ function collectDockSolids(x,z,r,out){
       continue;
     }
     entry.attached=true;
+    if(entry.off)continue;
     const p=_dockPlace,b=entry.bounds,c=Math.cos(p.yaw),s=Math.sin(p.yaw);
     const bx=p.x+b.x*c+b.z*s,bz=p.z-b.x*s+b.z*c;
     if(Math.hypot(bx-x,bz-z)>r+b.r)continue;
     for(const solid of entry.solids){
-      if(count>=out.length)out.push({kind:'box',cx:0,cy:0,cz:0,hx:0,hy:0,hz:0,cos:1,sin:0,r:0,what:''});
-      out[count].what=entry.what;
+      if(count>=out.length)out.push({kind:'box',cx:0,cy:0,cz:0,hx:0,hy:0,hz:0,cos:1,sin:0,r:0,what:'',soft:1,vx:0,vz:0});
+      out[count].what=entry.what;out[count].soft=entry.soft;out[count].vx=entry.vx;out[count].vz=entry.vz;
       dockSolidToWorld(solid,p.x,p.y,p.z,p.yaw,out[count++]);
     }
   }
   return count;
+}
+
+// sim.world.addSolid(object, boxes, options): something a feature puts on the water that the aircraft cannot pass
+// through (the rescue's skiff). object: the THREE object that draws it (its place and turn about y are read at every
+// question, so it may move); boxes: [{ x0, x1, y0, y1, z0, z1 }] (m) in the object's own space; options.what: what
+// a pilot who runs into it at speed has struck ('the skiff'); options.soft: the share of a dock's push the aircraft
+// feels from it (0..1, default 1: a light thing that gives way checks the aircraft only a little; the feature moves
+// it out of the way itself). Returns { enable(on), setVelocity(vx, vz), remove() }: enable(false) lets the aircraft
+// through for a while; setVelocity: how it is going over the water now (m/s), so the aircraft is pushed, and crashes,
+// by how fast the two close on each other, not by its own speed alone.
+function addSolid(object,boxes,options){
+  const o=options||{};
+  const entry=registerDockSolids(object,{timber:boxes},o.what);
+  entry.soft=o.soft==null?1:Math.max(0,Math.min(1,o.soft));
+  return {
+    enable(on){entry.off=!on;},
+    setVelocity(vx,vz){entry.vx=vx;entry.vz=vz;},
+    remove(){const i=dockColliders.indexOf(entry);if(i>=0)dockColliders.splice(i,1);},
+  };
 }
 
 // sim.world.docksNear(x, z, r): copies of the solids near world x, z (tests, tools): boxes { kind: 'box', cx, cy,

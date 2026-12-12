@@ -1,8 +1,8 @@
 // Search and rescue: what the stranded party does. They signal with both arms while the aircraft is far off and
 // wave once it has come for them (nobody jumps about). When it has stopped for them they come aboard the way people
 // would: from a beach they walk down into the water, wade, swim out to the nearer float, climb onto it one after
-// the other and up in at the cabin door; from the skiff they sit down, row over, lie alongside the float, step
-// across and climb in. At the pier they climb down out of the door onto the float, step up onto the deck where the
+// the other and up in at the cabin door; from the skiff they sit down, row over, get a line onto the float, haul
+// the skiff alongside, step across one by one and climb in, the last casting the skiff off. At the pier they climb down out of the door onto the float, step up onto the deck where the
 // aircraft lies, walk the deck to the shed at its shore end and stand there, waving. Each person's way is a journey
 // (journey-model.js); this file writes those journeys and keeps the party's time. Pure.
 import { RESCUE } from '../config.js';
@@ -10,10 +10,26 @@ import {
   DOING, PACE, act, again, createFrame, createMember, gone, hold, journeyDone, path, placeMember, pursue, rideFrame, run, setFrame,
   setJourney, skip, stepMember, toLocal, toWorld,
 } from './journey-model.js';
+import { createMotion, forgetMotion, trackMotion } from './craft-motion-model.js';
 import { skiffSeat, skiffStand } from './party-model.js';
 import { DECK, deckWalk, landingPlan, pierLocal, standOnPier, stepOntoDeck } from './pier-model.js';
 import { MOVES } from './pose-model.js';
-import { SKIFF_MODE, alongFloat, createSkiff, stepSkiff } from './skiff-model.js';
+import { TOUCH, bumpSkiff } from './skiff-contact-model.js';
+import { SKIFF_MODE, alongFloat, castOff, createSkiff, isMadeFast, stepSkiff } from './skiff-model.js';
+
+/** How the boarding stands, for the words the pilot is given (objective-model.js). */
+export const BOARDING = Object.freeze({
+  /** nobody is coming aboard */
+  NONE: 'none',
+  /** they are on their way: swimming out, or rowing over */
+  COMING: 'coming',
+  /** the aircraft is going too fast for the skiff to come up to it */
+  TOO_FAST: 'tooFast',
+  /** the skiff's line is on the float: it is being hauled in */
+  LINE: 'line',
+  /** they are climbing aboard */
+  CLIMBING: 'climbing',
+});
 
 export const PHASE = Object.freeze({
   WAIT: 'wait',
@@ -37,8 +53,9 @@ const NOBODY = -1;
 /**
  * createParty({ count, rand, scale }) -> the party: its phase, its people (journey-model.js members), which float
  * they use (side: +1 the one at the aircraft's +x) and who is on it (floatUser: one at a time), the things they
- * ride on (craft: the aircraft's float decks; boat: the skiff's floor; dock: the pier's deck), the skiff (or null)
- * and the pier (or null); alongside: at the pier, a float lies against the deck and they are getting out. scale: how
+ * ride on (craft: the aircraft's float decks; boat: the skiff's floor; dock: the pier's deck), how the aircraft is
+ * moving (craftMotion) and whether it is slow enough to row after (craftSlow), the skiff (or null), whether a float
+ * touched it in the last step (touch: skiff-contact-model.js TOUCH) and the pier (or null); alongside: at the pier, a float lies against the deck and they are getting out. scale: how
  * much larger than life the figures are drawn.
  */
 export function createParty(options) {
@@ -57,7 +74,11 @@ export function createParty(options) {
     craft: createFrame(),
     craftThere: false,
     craftStill: false,
+    craftSlow: false,
+    craftAfloat: false,
     craftSpeed: 0,
+    craftMotion: createMotion(),
+    touch: TOUCH.NONE,
     planeAwayM: FAR_AWAY_M,
     boat: createFrame(),
     dock: createFrame(),
@@ -100,28 +121,39 @@ export function placeInSkiff(party, x, z, yaw) {
   party.members.forEach((member, index) => rideFrame(member, party.boat, 0, skiffStand(index, count), 0, 0));
 }
 
-/** The drift takes the skiff to (x, z) while its crew waits. */
+/** The drift takes the skiff to (x, z) while its crew waits, and on from there by as far as it has been shoved. */
 export function driftSkiff(party, x, z) {
-  if (!party.skiff || party.skiff.mode !== SKIFF_MODE.ADRIFT) return;
-  party.skiff.x = x;
-  party.skiff.z = z;
+  if (!isAdrift(party)) return;
+  party.skiff.x = x + party.skiff.pushX;
+  party.skiff.z = z + party.skiff.pushZ;
+}
+
+/** Is the skiff where the mission's drift has it (true), or where its crew, the line or the wind took it? */
+export function isAdrift(party) {
+  return Boolean(party.skiff) && party.skiff.mode === SKIFF_MODE.ADRIFT;
 }
 
 /* ---------- the party's time ---------- */
 
 /** The aircraft as the party sees it: where its float decks are, and whether it lies still enough to board. */
-function watchCraft(party, env) {
+function watchCraft(party, env, dt) {
   const plane = env.plane;
   party.craftThere = Boolean(plane);
   if (!plane) {
     party.craftStill = false;
+    party.craftSlow = false;
+    party.craftAfloat = false;
     party.planeAwayM = FAR_AWAY_M;
+    forgetMotion(party.craftMotion);
     return;
   }
   const cfg = party.cfg;
   setFrame(party.craft, plane.x, plane.y + cfg.FLOAT_DECK_Y_M, plane.z, plane.yaw, -Math.tan(plane.pitch || 0));
+  trackMotion(party.craftMotion, party.craft, dt);
   party.craftSpeed = plane.speed;
   party.craftStill = plane.onWater && plane.speed < cfg.BOARD_PLANE_MAX_MS;
+  party.craftSlow = plane.onWater && plane.speed < cfg.SKIFF_CHASE_MAX_MS;
+  party.craftAfloat = party.craft.y - env.waveAt(plane.x, plane.z) < cfg.FLOAT_AFLOAT_DECK_M;
   party.planeAwayM = FAR_AWAY_M;
   for (const member of party.members) {
     if (!member.aboard) party.planeAwayM = Math.min(party.planeAwayM, Math.hypot(plane.x - member.x, plane.z - member.z));
@@ -135,10 +167,12 @@ function greet(party) {
   if (party.greeting && party.planeAwayM > cfg.GREET_FAR_M) party.greeting = false;
 }
 
+/** The skiff's step: rowed, hauled, held or left (skiff-model.js), and shoved by a float that touches it. */
 function floatSkiff(party, env, dt) {
   const skiff = party.skiff;
   if (!skiff) return;
-  if (party.phase === PHASE.BOARD) stepSkiff(skiff, party.craft, party.side, party.craftStill, dt, party.cfg);
+  stepSkiff(skiff, party.craft, party.craftMotion, party.side, party.craftSlow, dt, party.cfg, env.wind);
+  party.touch = party.craftThere ? bumpSkiff(skiff, party.craft, party.craftMotion, party.craftAfloat, party.cfg) : TOUCH.NONE;
   setFrame(party.boat, skiff.x, env.waveAt(skiff.x, skiff.z) + SKIFF_FLOOR_M, skiff.z, skiff.yaw, 0);
 }
 
@@ -148,11 +182,12 @@ function everyone(party, test) {
 }
 
 /**
- * One step of the party's time. env: { heightAt(x, z), waveAt(x, z), timeS, plane } with plane null (nobody about)
- * or { x, y, z, yaw (its rotation.y), pitch, speed, onWater }.
+ * One step of the party's time. env: { heightAt(x, z), waveAt(x, z), timeS, plane, wind } with plane null (nobody
+ * about) or { x, y, z, yaw (its rotation.y), pitch, speed, onWater }; wind: the air at the party, { x, z } m/s (it
+ * carries a skiff; left out: calm).
  */
 export function stepParty(party, env, dt) {
-  watchCraft(party, env);
+  watchCraft(party, env, dt);
   if (party.phase === PHASE.WAIT) greet(party);
   floatSkiff(party, env, dt);
   for (const member of party.members) stepMember(member, env, dt);
@@ -164,7 +199,7 @@ export function stepParty(party, env, dt) {
 
 /** The aircraft has drifted out of reach with nobody on its float (its engine is stopped while they board). */
 function hasDriftedOff(party) {
-  const skiffBusy = party.skiff && party.skiff.mode === SKIFF_MODE.ALONGSIDE;
+  const skiffBusy = party.skiff && isMadeFast(party.skiff);
   return party.floatUser === NOBODY && !skiffBusy && party.planeAwayM > party.cfg.BOARD_GIVE_UP_M;
 }
 
@@ -201,7 +236,17 @@ export function isBoarding(party) {
 function finishBoarding(party) {
   party.phase = PHASE.ABOARD;
   party.floatUser = NOBODY;
-  if (party.skiff) party.skiff.mode = SKIFF_MODE.LEFT;
+  if (party.skiff) castOff(party.skiff, party.craft, party.side, party.cfg);
+}
+
+/** How the boarding stands (BOARDING), for the words the pilot is given. */
+export function boardingStage(party) {
+  if (party.phase !== PHASE.BOARD) return BOARDING.NONE;
+  const skiff = party.skiff;
+  if (!skiff) return BOARDING.COMING;
+  if (skiff.mode === SKIFF_MODE.LINE) return BOARDING.LINE;
+  if (skiff.mode === SKIFF_MODE.ALONGSIDE || skiff.mode === SKIFF_MODE.LEFT) return BOARDING.CLIMBING;
+  return party.craftSlow ? BOARDING.COMING : BOARDING.TOO_FAST;
 }
 
 export function isAboard(party) {
@@ -340,7 +385,7 @@ function boardFromSkiff(party, member) {
   const cfg = party.cfg;
   const seat = skiffSeat(member.index);
   const rower = member.index === 0;
-  const rowing = () => (rower && party.skiff.mode === SKIFF_MODE.ROWING && party.craftStill ? DOING.ROW : DOING.SIT);
+  const rowing = () => (rower && party.skiff.mode === SKIFF_MODE.ROWING && party.skiff.rowing ? DOING.ROW : DOING.SIT);
   const towardFloat = () => (party.skiff.astern ? -party.side : party.side) * QUARTER_TURN;
   const sitDown = act({
     move: MOVES.sitDown,
@@ -357,7 +402,8 @@ function boardFromSkiff(party, member) {
       m.seated = true;
       if (everyone(party, other => other.seated)) party.skiff.mode = SKIFF_MODE.ROWING;
     }),
-    hold({ doing: rowing, until: m => party.skiff.mode === SKIFF_MODE.ALONGSIDE && party.craftStill && takeFloat(party, m) }),
+    // the line holds the skiff to the float however the aircraft turns and drifts: alongside, they can step across
+    hold({ doing: rowing, until: m => party.skiff.mode === SKIFF_MODE.ALONGSIDE && takeFloat(party, m) }),
     act({
       move: MOVES.standUp,
       frame: party.boat,
@@ -376,6 +422,8 @@ function boardFromSkiff(party, member) {
         out.yaw = facingInboard(party.side);
       },
     }),
+    // the last one out of the skiff lets its line go
+    run(() => everyone(party, other => other.frame !== party.boat) && castOff(party.skiff, party.craft, party.side, cfg)),
     ...upIntoCabin(party, false),
   ];
 }

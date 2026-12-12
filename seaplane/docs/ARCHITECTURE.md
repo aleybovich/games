@@ -528,6 +528,10 @@ golden flights are the same bit for bit.
   points: they pass over decks, bollards, crates and a berth head's low lamp and crash only into what stands taller
   (a shed, the tall lamp beside one, a flag pole): "Wing struck the dock", "Wingtip struck the dock", "Tail struck the dock". The windsock on a dock is a
   feature's object, not part of the layout, and is not solid.
+  A feature's own solid (`sim.world.addSolid`, 4.7: the rescue's skiff) is kept and asked for the same way. It may be
+  under way (`setVelocity`: the contact and the 3.2 m/s crash limit then go by the speed the two close at, not the
+  aircraft's own) and light (`soft`: the aircraft feels that share of the push). Both are read only for such a
+  solid: a dock is pushed against exactly as before, and the golden flights are unchanged.
 
 **Rewind** (PLAN 1.6, `js/core/rewind.js`; the ring buffer is `js/core/rewind-history.js`, pure).
 - *Recording.* At the start of every flying frame, at most every 0.5 s of simulation time
@@ -675,6 +679,16 @@ treesNear(x, z, radiusM)       -> the trees of the loaded chunks within radiusM 
 docksNear(x, z, radiusM)       -> the solid volumes of the built docks near x, z, in world space: boxes { kind:
                                'box', cx, cy, cz, hx, hy, hz, yaw } and posts { kind: 'post', x, z, y0, y1, r }
                                (4.6: every dock is solid, from its own layout)
+addSolid(object, boxes, { what, soft })  makes something a feature draws on the water solid for the aircraft, on the
+                               docks' own path (4.6). object: the THREE object that draws it, in the scene; its
+                               place and turn about y are read at every physics step, so it may move. boxes:
+                               [{ x0, x1, y0, y1, z0, z1 }] (m) in the object's space. what: what a pilot who runs
+                               into it at speed has struck ("Struck <what>"). soft: the share of a dock's push the
+                               aircraft feels (0..1, default 1): for a light thing that gives way and that the
+                               feature itself moves out of the float's way. -> { enable(on), setVelocity(vx, vz),
+                               remove() }: enable(false) lets the aircraft through for a while; setVelocity says
+                               how the thing is going over the water (m/s), so the push and the crash limit go by
+                               the speed the two close at. The rescue's skiff (4.15)
 warmUp(object)                 registers a model a feature will show later (a boat, a whale, a stand-in with the
                                same materials): it is drawn once off screen, behind the loading screen or at the
                                next frame, so its shaders compile then and never in the middle of a flight
@@ -1521,16 +1535,63 @@ against it (they step out and walk up the pier).
     `board` starts. From a beach each sets off 1.6 s after the one before: down the beach, wading, swimming to
     the float on their side (round its end, never past the propeller), waiting their turn 1.9 m off, hauling
     themselves onto it at its after end, walking forward to the cabin door and climbing in. From the skiff
-    (`skiff-model.js`, pure): they sit down, the first takes the oars and rows over (1.25 m/s, the bow turning as
-    a rowed boat's does; the oars are two small meshes that follow the stroke), the skiff is eased in alongside
-    the float and held there, and each stands up, steps across and climbs in; the empty skiff is left.
-    One person is on a float at a time. Should the aircraft drift 85 m off meanwhile they wait where they are
-    until it has stopped for them again.
+    (`skiff-model.js`, pure): they sit down, the first takes the oars and rows over (the bow turning as a rowed
+    boat's does; the oars are two small meshes that follow the stroke), a line is made fast to the float, the
+    skiff is hauled in and held alongside, and each stands up, steps across and climbs in; the last one out casts
+    the skiff off. One person is on a float at a time. Should the aircraft drift 85 m off before the line is on
+    (it cannot after) they wait where they are until it has stopped for them again.
+  - *The skiff and its line* (`skiff-model.js`, `line-model.js`, `craft-motion-model.js`, pure; drawn by
+    `line-view.js`). An aircraft at rest with its engine stopped weathervanes and sails downwind, tail first: 0.45
+    m/s in 8 kt, 0.7 in 10, 1.5 in 15, up to 3 m/s in 22 kt gusting 29 (measured). No rowed boat lies still
+    against that float, so the skiff never tries to (it used to chase its place at a capped 0.45 m/s to within 5
+    cm, and from 8 kt of wind never got there: the owner's "they keep swimming the boat"). The modes: `adrift`
+    (the mission's drift), `ready` (sitting down), `rowing`, `line`, `alongside`, `left`.
+    - *Rowing.* The party sees how the aircraft moves from where its frame was a step ago (`trackMotion`: drift
+      and turn, so `pointVelocity` gives the speed of any point of it). They row for where their goal on the
+      aircraft will be by the time they get there (`leadGoal`, at most 6 s ahead): the place alongside the float,
+      or first a point 5.4 m out abeam when they come up from ahead or astern. An easy 1.25 m/s to an aircraft
+      that lies still, harder the faster it goes, up to 2.3 m/s (`rowPace`); the wind carries the skiff at 5 % of
+      its speed (`SKIFF_LEEWAY`; the wind at the party, which the mission already reads for the smoke). The oars
+      rest while the aircraft goes 4 m/s or more (`SKIFF_CHASE_MAX_MS`: it is taxiing, not drifting).
+    - *The line* (`canMakeFast`): thrown when the bow is within 8 m of the cleat (the fore or the aft one of the
+      float, `js/core/aircraft-model.js`: whichever the bow will lie by), the skiff at least 1.3 m outboard of the
+      float, and the float going by at no more than 3 m/s against the skiff (a drift they share does not count; an
+      aircraft taxiing past does). It is 0.9 s in the air (drawn on an arc), then the skiff is hauled in
+      (`haulIn`): at 0.9 m/s toward its place *against the float*, on top of the float's own speed over the
+      ground, which a taut line gives the skiff at up to 3 m/s2. That is why it arrives in any wind: nothing is
+      chased over the ground. The line is as long as the gap plus 0.35 m of slack when thrown, only ever taken in,
+      and never lets the bow further from the cleat than it is long (`holdTether`).
+    - *Alongside* (`holdAlongside`): in its place and parallel, the skiff is where the aircraft has it, every
+      step: it turns and drifts with the aircraft, on a short painter, and the people step across onto a float
+      that does not move under them (no speed limit on the aircraft then).
+    - *Cast off* (`castOff`): the last one out of the skiff lets the line go; the skiff goes on as it went with the
+      aircraft plus a shove of 0.7 m/s away from the float, loses that way over 2.5 s and is left to the wind.
+    - The boat follows the aircraft, never the other way round: none of this touches the flight physics.
+    - `boardingStage(party)` (`BOARDING`: `coming`, `tooFast`, `line`, `climbing`) is what the objective words go
+      by; the mission toasts "Line made fast to the float: they haul the skiff in." once.
+  - *The skiff is solid* (`skiff-contact-model.js`, pure; `sim.world.addSolid`, 4.7). Two halves of one contact:
+    - *The skiff's side*, in the party's step (`bumpSkiff`): the skiff is a rounded bar (4.5 m by 1.5 m), the
+      aircraft its two floats, the two spreader bars between them and its nose (the propeller's disc), all while
+      the floats are in the water. A part that is in the hull shoves the skiff out along the way out of the
+      contact (it is a few hundred kilograms against two tonnes: it is the skiff that goes), gives it at least the
+      float's speed that way and a fifth more, turns it when the push is off its middle, and sets it rocking (a
+      damped roll the view adds to the swell's). A shoved skiff coasts on and loses its way over 2.5 s; adrift,
+      the mission's drift goes on from where it was shoved to (`pushX`, `pushZ`). So a float never passes through
+      it at a taxi or a drift, and a skiff taxied into head on is pushed ahead of the propeller.
+    - *The aircraft's side* is the docks' path: the hull is two boxes of `addSolid`, registered on the skiff's
+      object, `soft` 0.1 (the aircraft is checked a little and no more), with the skiff's own speed
+      (`setVelocity`). A float that closes on the skiff faster than 3.2 m/s (the docks' limit; a take-off run or
+      a landing roll through it) is a crash, "Struck the survivors' boat": what a pilot would face, a float torn
+      open on a boat with people in it. `bumpSkiff` leaves such a touch alone (`TOUCH.STRIKE`), so the skiff is
+      there for the core to hit.
+    - Made fast (`skiff.line`), the line has the skiff: the solid is switched off (`enable(false)`) and nothing
+      is shoved, so the tether and the contact never fight. Cast off, it is solid again.
   - *The engine.* The idling propeller pushes the aircraft along at about 1 m/s, so nothing could be boarded:
     while `people-model.js` `wantsEngineStopped` (boarding, and getting out at the pier) the mission stops the
     engine and starts it again after (`shared/engine.js` `createEngineHold`, reason `'shutdown'`, which the
-    aircraft feature shows as "Engine OFF, stopped" and a calm banner, not as a failure). They board an
-    aircraft still coasting slower than 0.8 m/s and step ashore from one slower than 0.6 m/s. The hold also keeps
+    aircraft feature shows as "Engine OFF, stopped" and a calm banner, not as a failure). Swimmers come out to an
+    aircraft slower than 0.8 m/s; a skiff's crew rows after one slower than 4 m/s and steps across once the skiff is
+    held alongside; they step ashore from one slower than 0.6 m/s. The hold also keeps
     the power lever at idle (`sim.aircraft.engine.idleHold`, 4.5): pushing it says "Engine stopped while people
     board: power stays at idle", and the engine starts again at idle, not at the power the lever was left at.
   - *The figure* (`figure-view.js`): thirteen smooth lofted meshes (`paint-view.js` `loft`: rings of an ellipse
@@ -1567,7 +1628,11 @@ against it (they step out and walk up the pier).
   come alongside again. Nobody is left out on a float. The mission completes 3 s after the last has arrived.
 - **Steps** (`objective-model.js`, pure words; `rescue-task.js` wires them): search (the tip, fly out, pick up),
   boarding, deliver, ashore. Stopping within 50 m of the people starts the boarding whether or not they were "in
-  sight"; boarding falls back to the search should the aircraft drift out of their reach. The search is called
+  sight"; boarding falls back to the search should the aircraft drift out of their reach. With a skiff the
+  boarding words follow `boardingStage`: "Engine stopped: they row over with a line for your float.", "Too fast
+  for the skiff: let her lose her way, they cannot get a line across.", "Line fast: they haul the skiff alongside
+  your float.", "Skiff alongside: they step onto the float and climb in." Once its crew rows it, the marker follows
+  the skiff itself, not the planned drift. The search is called
   off after 15 minutes without a pickup (fail, headline "Search called off"); there is no limit on the way to
   the pier.
 - **Score** out of 100: 50 for the time to the berth (full up to 8 min, none from 18 min) and 50 for the landings
@@ -1579,10 +1644,17 @@ against it (they step out and walk up the pier).
   walk, the words), `missions-rescue-pose.test.js` (proportions, the leg solver, every pose and move) and
   `missions-rescue-people.test.js` (the journeys: nobody faster than a person walks, swims or steps, no jump
   between two steps, the planted foot does not slide, boarding by the near float and the door, the skiff rowed
-  alongside, getting out at the door where the aircraft lies, end-on and at the platform too, back into the cabin
-  when it drifts off, the walk ending standing); `tests/e2e/missions-rescue.test.js` flies it from the marker to
+  over, made fast, held alongside and cast off, getting out at the door where the aircraft lies, end-on and at
+  the platform too, back into the cabin when it drifts off, the walk ending standing) and
+  `missions-rescue-line.test.js` (the aircraft's motion as seen, rowing ahead of a drift, when a line gets
+  across, hauling in to a float that drifts at up to 5 m/s and weathervanes, the tether, alongside as part of the
+  aircraft, cast off, the line's points; the skiff shoved by a float at a taxi and never passed through, left for
+  the core at speed, not shoved when made fast or flown over; the whole boarding with the aircraft drifting at 0
+  to 2.6 m/s from downwind, abeam and upwind); `tests/e2e/missions-rescue.test.js` flies it from the marker to
   the pier, coming alongside on the advertised berth line, and follows the people, at seed 6 (gentle and firm)
-  and four more seeds (`RSEEDS` overrides them).
+  and four more seeds (`RSEEDS` overrides them); it boards from the skiff in 10 kt and in 22 kt gusting 29 (up-
+  and downwind of the skiff), taxis into the skiff at 2.6 m/s (shoved, not crashed) and through it on a take-off
+  run (a crash).
   For looking at: `node tests/harness/rescue-seq.mjs` takes frame sequences on a phone (844x390) of the shore
   pickup, the skiff pickup and the pier (alongside, and across its end) as contact sheets in
   `tests/artifacts/rescue-seq/`; `node tests/harness/figure-lab.mjs` renders the figures and every pose and move
@@ -1637,7 +1709,8 @@ planPickup(near, rand) -> somebody adrift near a point, with room to land beside
 atPickup(plane, spot)  -> at rest on the water within 60 m (the rescue's rule)
 showParty(spot)        -> the rescue's skiff with one of its people waving in it, holding the hand flare:
                           { update(timeS), board(), boarding(), aboard(), dispose() }. board(): the aircraft
-                          (sim.plane) has stopped for them: they row over, come alongside a float and climb in,
+                          (sim.plane) has stopped for them: they row over, make a line fast to a float, haul
+                          the skiff alongside and climb in (4.15: the line, and the skiff solid to the floats),
                           the engine stopped meanwhile; boarding() while they do (false again should the
                           aircraft drift out of reach: board() once more); aboard(): they are in. The empty
                           skiff stays until dispose()

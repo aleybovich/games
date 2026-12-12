@@ -207,7 +207,7 @@ test('an aircraft that still drifts a little is boarded all the same; one that d
 
 /* ---------- coming aboard from the skiff ---------- */
 
-test('the skiff is rowed over, lies alongside the float, and its crew steps across and climbs in', () => {
+test('the skiff is rowed over, made fast and hauled alongside the float; its crew steps across and climbs in, and it is cast off', () => {
   for (const [count, yaw] of [[2, 0.4], [1, 2.6], [2, -1.9]]) {
     const party = createParty({ count, rand: seededRand(3) });
     placeInSkiff(party, 0, 0, yaw);
@@ -219,12 +219,19 @@ test('the skiff is rowed over, lies alongside the float, and its crew steps acro
     const motion = watchMotion(RESCUE.ROW_MS);
     const did = new Set();
     const skiffWas = { x: 0, z: 0 };
+    const modes = new Set();
     let topRow = 0;
     live(party, env, 240, () => isAboard(party), (member, before) => {
       motion.each(member, before);
       did.add(member.doing);
       if (member.index !== 0) return;
       const skiff = party.skiff;
+      modes.add(skiff.mode);
+      if (skiff.mode === SKIFF_MODE.ALONGSIDE) {
+        const held = toLocal(party.craft, skiff.x, skiff.z, { x: 0, z: 0 });
+        assert.ok(Math.abs(Math.abs(held.x) - RESCUE.SKIFF_DOCK_X_M) < 1e-6 && Math.abs(held.z - RESCUE.SKIFF_DOCK_Z_M) < 1e-6, 'held alongside the float');
+        assert.equal(Math.sign(held.x), party.side);
+      }
       if (skiffWas.x || skiffWas.z) {
         const moved = Math.hypot(skiff.x - skiffWas.x, skiff.z - skiffWas.z);
         assert.ok(moved <= RESCUE.ROW_MS * DT + 0.06, 'the skiff does not jump: ' + moved);
@@ -237,9 +244,12 @@ test('the skiff is rowed over, lies alongside the float, and its crew steps acro
     assert.ok(topRow <= RESCUE.ROW_MS + 1e-9 && topRow > 0.8, 'rowed, no faster than a rowing boat: ' + topRow);
     assert.ok(did.has(DOING.ROW) && did.has(DOING.MOVE) && did.has(DOING.WALK), [...did].join());
     assert.ok(!did.has(DOING.SWIM) && !did.has(DOING.WADE), 'nobody gets wet');
-    assert.equal(party.skiff.mode, SKIFF_MODE.LEFT, 'the empty skiff is left where it lay');
+    for (const mode of [SKIFF_MODE.ROWING, SKIFF_MODE.LINE, SKIFF_MODE.ALONGSIDE, SKIFF_MODE.LEFT]) assert.ok(modes.has(mode), 'the skiff was ' + mode);
+    assert.equal(party.skiff.mode, SKIFF_MODE.LEFT, 'the empty skiff is cast off');
+    assert.equal(party.skiff.line, null);
     const lies = toLocal(party.craft, party.skiff.x, party.skiff.z, { x: 0, z: 0 });
-    assert.ok(Math.abs(Math.abs(lies.x) - RESCUE.SKIFF_DOCK_X_M) < 0.1 && Math.abs(lies.z - RESCUE.SKIFF_DOCK_Z_M) < 0.1, 'alongside the float');
+    assert.ok(Math.abs(lies.x) > RESCUE.SKIFF_DOCK_X_M + 0.2 && Math.abs(lies.x) < RESCUE.SKIFF_DOCK_X_M + 4, 'shoved clear of the float: ' + lies.x.toFixed(2));
+    assert.ok(Math.abs(lies.z - RESCUE.SKIFF_DOCK_Z_M) < 1, 'beside where it lay');
     assert.equal(Math.sign(lies.x), party.side);
   }
 });
@@ -254,8 +264,8 @@ test('one person in the skiff rows it themselves; passengers sit while the first
   assert.equal(party.skiff.mode, SKIFF_MODE.ROWING);
   assert.equal(party.members[0].doing, DOING.ROW);
   assert.equal(party.members[1].doing, DOING.SIT);
-  // the aircraft starts to move: the oars rest
-  env.plane.speed = 3;
+  // the aircraft is taxiing: the oars rest
+  env.plane.speed = RESCUE.SKIFF_CHASE_MAX_MS + 1;
   live(party, env, 4);
   assert.equal(party.members[0].doing, DOING.SIT);
   assert.ok(party.skiff.speed < 0.2, 'the skiff loses its way: ' + party.skiff.speed);
