@@ -5,12 +5,13 @@ import { applyPose, createFigure, disposeFigure } from './figure-view.js';
 import { crowdLooks } from './look-model.js';
 
 /**
- * createCrowdView(sim, party, rand) -> { object, hand(i), update(), dispose() }
+ * createCrowdView(sim, party, rand, looks) -> { object, hand(i), update(), dispose() }
  * party: people-model.js createParty. hand(i): the forearm of figure i's right arm (something held goes there).
+ * looks: what each person looks like (look-model.js; left out: drawn at random).
  */
-export function createCrowdView(sim, party, rand) {
+export function createCrowdView(sim, party, rand, looks) {
   const shadows = sim.ui.getSetting('graphics') === 'high';
-  const figures = crowdLooks(party.members.length, rand).map(look => createFigure(look, shadows));
+  const figures = (looks || crowdLooks(party.members.length, rand)).map(look => createFigure(look, shadows));
   const object = new THREE.Group();
   for (const figure of figures) object.add(figure.object);
 

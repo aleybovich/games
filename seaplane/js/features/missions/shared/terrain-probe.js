@@ -96,35 +96,6 @@ export function climbToSummit(heightAt, x, z, stepM, maxSteps) {
   return top;
 }
 
-/** Highest ground (never below sea level) on the straight line between two points, sampled every stepM. */
-export function maxGroundBetween(heightAt, from, to, stepM) {
-  const length = Math.hypot(to.x - from.x, to.z - from.z);
-  const steps = Math.max(1, Math.ceil(length / stepM));
-  let highest = 0;
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps;
-    const ground = heightAt(from.x + (to.x - from.x) * t, from.z + (to.z - from.z) * t);
-    if (ground > highest) highest = ground;
-  }
-  return highest;
-}
-
-/**
- * Can an eye at `from` { x, y, z } see the point `to` { x, y, z }? The terrain between
- * them is sampled every stepM; the sea surface never blocks the view.
- */
-export function hasLineOfSight(heightAt, from, to, stepM) {
-  const length = Math.hypot(to.x - from.x, to.z - from.z);
-  const steps = Math.max(1, Math.ceil(length / stepM));
-  for (let i = 1; i < steps; i++) {
-    const t = i / steps;
-    const rayY = from.y + (to.y - from.y) * t;
-    const ground = heightAt(from.x + (to.x - from.x) * t, from.z + (to.z - from.z) * t);
-    if (ground > rayY) return false;
-  }
-  return true;
-}
-
 const LANDING_RINGS = 3;
 const LANDING_BEARINGS = 8;
 

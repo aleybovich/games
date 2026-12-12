@@ -172,7 +172,6 @@ export function install(sim) {
   }
 
   function onTaskStart(event) {
-    if (event.continued) return; // free flight going on after a mission keeps its weather
     state.flightStarted = true;
     connectSampler();
     const seeded = Number.isFinite(event.seed);

@@ -3,6 +3,8 @@
 // landing, a streak) and takes off the fuel put in since the last slip: a short list of lines that
 // add up to the total.
 import {
+  BOMBER_BASE_USD,
+  BOMBER_PER_KM_USD,
   FUEL_USD_PER_KG,
   LANDING_TIP,
   NEW_PLACE_BONUS_USD,
@@ -10,6 +12,8 @@ import {
   PAY_PASSENGER_PER_KM_PER_SEAT_USD,
   PAY_SUPPLY_BASE_USD,
   PAY_SUPPLY_PER_KM_PER_100KG_USD,
+  RESCUE_CALL_OUT_USD,
+  RESCUE_PAY_FACTOR,
   SKILL_PAY_FACTOR,
   SKILL_PAY_LABELS,
   SKILL_TIP_FROM_SCORE,
@@ -31,15 +35,30 @@ export function quotePay(kind, distanceKm, kg, seats) {
   return Math.round(PAY_SUPPLY_BASE_USD + PAY_SUPPLY_PER_KM_PER_100KG_USD * distanceKm * (kg / KG_PER_LOAD_UNIT));
 }
 
+/** The pay at Normal for a fire put out `distanceKm` from the dock: a base and a rate per km (no load is carried). */
+export function quoteBomber(distanceKm) {
+  return Math.round(BOMBER_BASE_USD + BOMBER_PER_KM_USD * distanceKm);
+}
+
+/** What multiplies the plain rate of a special job: a rescue's, else the scenic tour's and the supply run's. */
+function skillFactor(skill) {
+  if (!skill) return 1;
+  return skill.kind === 'rescue' ? RESCUE_PAY_FACTOR : SKILL_PAY_FACTOR;
+}
+
 /**
- * The number on a job's card. job: { kind, distanceKm, kg, seats, special, newPlace }; payFactor: the
- * Work level's (1 at Normal). A special pays SPECIAL_PAY_FACTOR times, a skill job (job.skill) SKILL_PAY_FACTOR
- * times; a place not found yet adds a bonus.
+ * The number on a job's card. job: { kind, distanceKm, kg, seats, special, newPlace, skill }; payFactor: the
+ * Work level's (1 at Normal). A "Special" pays SPECIAL_PAY_FACTOR times; a scenic tour and a supply run
+ * SKILL_PAY_FACTOR times; a rescue RESCUE_PAY_FACTOR times the passenger rate for its survivors over the whole
+ * route, plus the call-out; a water bomber job by the distance to its fire. A place not found yet adds a bonus.
  */
 export function jobPay(job, payFactor) {
-  const kindFactor = (job.special ? SPECIAL_PAY_FACTOR : 1) * (job.skill ? SKILL_PAY_FACTOR : 1);
-  const factor = (Number.isFinite(payFactor) ? payFactor : 1) * kindFactor;
-  return Math.round(quotePay(job.kind, job.distanceKm, job.kg, job.seats) * factor) + (job.newPlace ? NEW_PLACE_BONUS_USD : 0);
+  const level = Number.isFinite(payFactor) ? payFactor : 1;
+  const kind = job.skill ? job.skill.kind : null;
+  if (kind === 'bomber') return Math.round(quoteBomber(job.distanceKm) * level);
+  const factor = level * (job.special ? SPECIAL_PAY_FACTOR : 1) * skillFactor(job.skill);
+  const callOut = kind === 'rescue' ? Math.round(RESCUE_CALL_OUT_USD * level) : 0;
+  return Math.round(quotePay(job.kind, job.distanceKm, job.kg, job.seats) * factor) + callOut + (job.newPlace ? NEW_PLACE_BONUS_USD : 0);
 }
 
 /** What a card offers: the pay and, for weather and wind (outlook-model.js), its bonus. */
@@ -72,6 +91,7 @@ export function skillTipShare(score, rewound) {
 /** The tip line: the skill's for a skill job ("Smooth flying (94)"), else the landing's; null for no tip. */
 function tipLine(job, facts) {
   if (job.skill) {
+    if (!SKILL_TIP_LABELS[job.skill.kind]) return null; // a rescue is not tipped
     const usd = Math.round(job.pay * skillTipShare(facts.skillScore, facts.rewound));
     const label = SKILL_TIP_LABELS[job.skill.kind] + ' (' + Math.round(facts.skillScore) + ')';
     return usd > 0 ? { id: 'skill', label, usd } : null;

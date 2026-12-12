@@ -1,5 +1,5 @@
 // "Stopped there": the aircraft at rest on the water close to a spot. The rule of every mission that ends or
-// loads at a spot on the water (the rescue pickup, the short lake's buoy) and of the work mode's skill jobs
+// loads at a spot on the water (a pickup on open water) and of the work mode's skill jobs
 // (through the missions service). Pure.
 import { COMMON } from '../config.js';
 import { distance2d } from './geometry.js';

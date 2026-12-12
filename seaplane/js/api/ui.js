@@ -91,6 +91,11 @@
     selectMenuTab: menu.select,
     activeMenuTab: menu.activeTab,
     menuStart: menu.activeStart,
+    mainMenuStart: menu.mainStart,
+    /** The sound of another engine near by (an outboard): level 0..1 (0: silent), pitch 0..1. Follows the Sound setting. */
+    motorSound: function (level, pitch) {
+      sfx.motorSound(level, pitch);
+    },
     addHudWidget: hud.addHudWidget,
     hudSlots: hud.slots,
     toast: hud.toast,

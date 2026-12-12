@@ -1,9 +1,9 @@
-// Search and rescue: the pier the party is brought to. A wooden dock of sim.world.addDock (ARCHITECTURE 4.7) off a
-// shore near home: where it stands, where the aircraft berths (alongside it), whether somebody can step from a float
-// onto its deck where the aircraft has stopped, the way along the deck from there to the shed at its shore end, and
-// where each of the party ends up standing. Pure.
+// The decks people step onto from a float, and off them onto one. A deck is { x, z, facing (its rotation.y: its own
+// +z toward the shore), deckY (m above the sea) } and, for a dock other than the outpost pier of sim.world.addDock,
+// its shape (deck-model.js: rects, clutter, stands). This file answers: can somebody step between a float and the
+// deck where the aircraft has stopped, where do they land, which way do they walk the deck, where do they stand.
+// Pure.
 import { RESCUE } from '../config.js';
-import { isStoppedNear } from '../shared/stop-model.js';
 
 /**
  * The deck of the dock, in its own axes (m; +z toward the shore): the pier and the platform with the shed at its
@@ -37,44 +37,6 @@ const FLOAT_STEPS = 16;
 /** Of two spots about as near (within this, m), the one nearer the cabin door is taken. */
 const NEAR_ENOUGH_M = 0.2;
 
-/**
- * The pier off a shore. water: { x, z, shoreAng, shoreDist } as sim.world.findShoreWater gives it (open water at
- * x, z; high ground shoreDist metres away along shoreAng, radians, atan2(dz, dx)).
- * -> { x, z, facing (the dock's rotation.y: its +z toward the shore), berth: { x, z, headingDeg (berthHeadingDeg) } }
- */
-export function pierOffShore(water, cfg = RESCUE) {
-  const toShore = { x: Math.cos(water.shoreAng), z: Math.sin(water.shoreAng) };
-  const outM = Math.max(0, water.shoreDist - cfg.PIER_FROM_SHORE_M);
-  const facing = Math.atan2(toShore.x, toShore.z);
-  const pier = { x: water.x + toShore.x * outM, z: water.z + toShore.z * outM, facing, berth: { x: 0, z: 0, headingDeg: berthHeadingDeg(facing) } };
-  pierPoint(pier, cfg.PIER_BERTH_X_M, cfg.PIER_BERTH_Z_M, pier.berth);
-  return pier;
-}
-
-/**
- * The heading to lie at in the berth (degrees, 0 north, 90 east): along the pier, the nose toward the shore, so with
- * the berth at the dock's -x the left float (the aircraft's -x) lies against the pier's side. The dock's +z, toward
- * the shore, is the world's (sin facing, cos facing).
- */
-export function berthHeadingDeg(facing) {
-  return ((Math.atan2(Math.sin(facing), -Math.cos(facing)) * 180 / Math.PI) + 360) % 360;
-}
-
-/** A pier for a coast that offers no shore: standing in the open water north of home, its berth end toward home. */
-export function fallbackPier(home, cfg = RESCUE) {
-  const water = { x: home.x, z: home.z - cfg.PIER_FALLBACK_M, shoreAng: -Math.PI / 2, shoreDist: cfg.PIER_FROM_SHORE_M };
-  return pierOffShore(water, cfg);
-}
-
-/** A point of the dock's own axes (m; +z toward the shore) in the world: writes out { x, z } and returns it. */
-export function pierPoint(pier, localX, localZ, out) {
-  const cos = Math.cos(pier.facing);
-  const sin = Math.sin(pier.facing);
-  out.x = pier.x + localX * cos + localZ * sin;
-  out.z = pier.z - localX * sin + localZ * cos;
-  return out;
-}
-
 /** A point of the world in the dock's own axes: writes out { x, z } and returns it. */
 export function pierLocal(pier, x, z, out) {
   const cos = Math.cos(pier.facing);
@@ -84,11 +46,6 @@ export function pierLocal(pier, x, z, out) {
   out.x = dx * cos - dz * sin;
   out.z = dx * sin + dz * cos;
   return out;
-}
-
-/** Berthed: afloat, at rest and near the pier. plane: { onWater, groundSpeed, pos }. */
-export function isBerthed(plane, pier, cfg = RESCUE) {
-  return isStoppedNear(plane, pier.berth, cfg.PIER_BERTH_RADIUS_M);
 }
 
 function clampTo(value, low, high) {
@@ -102,9 +59,9 @@ function gapToDeck(x, z, rect, out) {
   return Math.hypot(x - out.x, z - out.z);
 }
 
-/** Moves a spot on the pier clear of what stands there, along the pier. */
-function clearOfClutter(spot) {
-  for (const [x, z, radius] of CLUTTER) {
+/** Moves a spot on a deck clear of what stands there, along the deck's z. */
+function clearOfClutter(spot, clutter = CLUTTER) {
+  for (const [x, z, radius] of clutter) {
     if (Math.hypot(spot.x - x, spot.z - z) >= radius + 0.3) continue;
     spot.z = spot.z < z ? z - radius - 0.3 : z + radius + 0.3;
   }
@@ -122,10 +79,16 @@ function clearOfShed(spot) {
 }
 
 /** Where somebody stands once they have stepped onto a rectangle of deck at its nearest spot: in from the edge. */
-function landingOn(rect, near, out) {
+function landingOn(pier, rect, near, out) {
   out.x = clampTo(near.x, rect.x0 + EDGE_IN_M, rect.x1 - EDGE_IN_M);
   out.z = clampTo(near.z, rect.z0 + EDGE_IN_M, rect.z1 - EDGE_IN_M);
+  if (pier.rects) return clearOfClutter(out, pier.clutter);
   return rect === DECK.pier ? clearOfClutter(out) : clearOfShed(out);
+}
+
+/** The rectangles of a deck: its own shape, or the outpost pier's. */
+function rectsOf(pier) {
+  return pier.rects || RECTS;
 }
 
 const NEAR = { x: 0, z: 0 };
@@ -141,7 +104,7 @@ function eachFloatSpot(pier, craft, cfg, visit) {
       const floatZ = cfg.FLOAT_FORE_Z_M + (cfg.FLOAT_AFT_Z_M - cfg.FLOAT_FORE_Z_M) * step / FLOAT_STEPS;
       const floatX = side * cfg.FLOAT_X_M;
       pierLocal(pier, craft.x + floatX * cos + floatZ * sin, craft.z - floatX * sin + floatZ * cos, AT);
-      for (const rect of RECTS) visit(side, floatZ, rect, gapToDeck(AT.x, AT.z, rect, NEAR));
+      for (const rect of rectsOf(pier)) visit(side, floatZ, rect, gapToDeck(AT.x, AT.z, rect, NEAR));
     }
   }
 }
@@ -166,7 +129,7 @@ export function landingPlan(pier, craft, out, cfg = RESCUE) {
     out.gapM = gapM;
     out.side = side;
     out.floatZ = floatZ;
-    landingOn(rect, NEAR, out);
+    landingOn(pier, rect, NEAR, out);
   });
   out.ok = out.gapM <= cfg.STEP_REACH_M;
   return out;
@@ -179,19 +142,25 @@ export function landingPlan(pier, craft, out, cfg = RESCUE) {
 export function stepOntoDeck(pier, x, z, out, cfg = RESCUE) {
   pierLocal(pier, x, z, AT);
   out.gapM = Infinity;
-  for (const rect of RECTS) {
+  for (const rect of rectsOf(pier)) {
     const gapM = gapToDeck(AT.x, AT.z, rect, NEAR);
     if (gapM >= out.gapM) continue;
     out.gapM = gapM;
-    landingOn(rect, NEAR, out);
+    landingOn(pier, rect, NEAR, out);
   }
   out.ok = out.gapM <= cfg.STEP_REACH_M;
   return out;
 }
 
-/** Where person `index` of `count` ends up, in the dock's own axes: the first out walks furthest, to the shed's door. */
-export function standOnPier(index, count) {
-  return STANDS[Math.min(STANDS.length - 1, Math.max(0, index))];
+/** Where person `index` ends up on a deck, in its own axes: on the outpost pier the first out walks furthest, to the shed's door. */
+export function standOnPier(index, pier) {
+  const stands = (pier && pier.stands) || STANDS;
+  return stands[Math.min(stands.length - 1, Math.max(0, index))];
+}
+
+/** Does somebody who stepped onto the deck at `from` come off the outpost pier's platform (they then stand in the other order)? */
+export function isOffPlatform(pier, from) {
+  return !pier.rects && from.z > DECK.pier.z1;
 }
 
 /** The side of the shed a spot on the platform is on: -1 or +1 (the dock's x). */
@@ -204,7 +173,12 @@ function shedSide(x) {
  * the dock's own axes, pushed onto `corners` (x, z, x, z, ...). Onto the middle of the pier, through the aisle
  * between the crates and the drum where the way leads past them, round the shed from the platform, to `stand`.
  */
-export function deckWalk(from, stand, corners) {
+export function deckWalk(from, stand, corners, pier) {
+  if (pier && pier.rects) {
+    // a shaped deck (deck-model.js) is open between any two of its places
+    corners.push(stand.x, stand.z);
+    return corners;
+  }
   let z = from.z;
   if (z > DECK.pier.z1) z = offPlatform(from, corners);
   const toward = stand.z >= z ? 1 : -1;

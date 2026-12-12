@@ -1,12 +1,11 @@
 // Search and rescue: how one person gets from place to place. A person follows a list of stages, one after the
-// other: standing by (hold), making for a point over the beach and through the water (pursue: walking, wading where
-// it is shallow, swimming where it is deep), walking a line on a deck or a float (path), and the moves that take a
+// other: standing by (hold), walking a line on a deck or a float (path), and the moves that take a
 // moment (act: climbing onto a float, in at a door, a step across a gap). Places can ride on something that moves (a
 // frame: the aircraft, the skiff). Nobody is ever moved faster than they could go: speeds have a top and build up,
 // bodies turn before they go, and poses blend into each other. Pure: nothing is allocated once a journey is made.
 import {
-  copyPose, createPose, mixPose, strideLength, strokeSurge, writeIdle, writeMove, writeRow, writeSit, writeSwim, writeTread,
-  writeWalk, writeWave,
+  copyPose, createPose, mixPose, strideLength, writeIdle, writeMove, writeRow, writeSit, writeSwim, writeTread,
+  writeWalk, writeWave, writeWork, writePour,
 } from './pose-model.js';
 
 export const PACE = Object.freeze({
@@ -41,7 +40,7 @@ export const PACE = Object.freeze({
 /** What somebody is doing, for the view and the tests. */
 export const DOING = Object.freeze({
   IDLE: 'idle', WAVE: 'wave', HAIL: 'hail', WALK: 'walk', WADE: 'wade', SWIM: 'swim', TREAD: 'tread', SIT: 'sit', ROW: 'row',
-  MOVE: 'move', GONE: 'gone',
+  MOVE: 'move', GONE: 'gone', WORK: 'work', POUR: 'pour',
 });
 
 function clamp01(value) {
@@ -176,7 +175,7 @@ function followFrame(member) {
   member.baseY = frameHeight(frame, member.localZ, member.up);
 }
 
-/** Gives a person a new journey: a list of stages (hold, pursue, path, act, run, gone). */
+/** Gives a person a new journey: a list of stages (hold, path, act, run, gone). */
 export function setJourney(member, stages) {
   member.stages = stages;
   member.stage = 0;
@@ -243,12 +242,6 @@ function feelWater(member, env, dt) {
   member.baseY = footing + (water - footing) * smooth(member.swim);
 }
 
-/** The top speed on foot in water this deep (m/s). */
-function footSpeed(depthM) {
-  const wade = clamp01((depthM - PACE.wadeFromM) / (PACE.swimFromM - PACE.wadeFromM));
-  return PACE.walkMs + (PACE.wadeMs - PACE.walkMs) * wade;
-}
-
 function footDoing(member) {
   if (member.speed < 0.12) return DOING.IDLE;
   return member.depthM > PACE.wadeFromM ? DOING.WADE : DOING.WALK;
@@ -261,6 +254,8 @@ const STANDING = Object.freeze({
   [DOING.HAIL]: (pose, timeS, member) => writeWave(pose, timeS, member, 1),
   [DOING.SIT]: (pose, timeS, member) => writeSit(pose, timeS, member),
   [DOING.ROW]: (pose, timeS) => writeRow(pose, timeS),
+  [DOING.WORK]: (pose, timeS, member) => writeWork(pose, timeS, member),
+  [DOING.POUR]: (pose, timeS, member) => writePour(pose, timeS, member),
 });
 
 /**
@@ -325,52 +320,6 @@ export function hold(options) {
   return {
     enter() {
       last = null;
-    },
-    step,
-  };
-}
-
-/**
- * pursue({ target, arriveM, mayGo, ahead }): makes for a point in the world over the ground and through the water,
- * on foot while it can, swimming where it must. target(member, env, out) -> writes out.x, out.z (it may move;
- * returning false says this is only a point on the way, not the place to arrive at);
- * arriveM: this close is there; mayGo(member, env) -> false: wait here (default: always go); ahead(member, env) ->
- * how far the nearest person in front is (m; Infinity: nobody), so that people do not swim into each other.
- */
-export function pursue(options) {
-  const goal = { x: 0, z: 0 };
-
-  function topSpeed(member, env) {
-    const swim = PACE.swimMs * strokeSurge(env.timeS, member);
-    const top = footSpeed(member.depthM) + (swim - footSpeed(member.depthM)) * smooth(member.swim);
-    const gap = options.ahead ? options.ahead(member, env) : Infinity;
-    return top * clamp01((gap - PACE.gapStopM) / (PACE.gapM - PACE.gapStopM));
-  }
-
-  function step(member, env, dt) {
-    feelWater(member, env, dt);
-    const there = options.target(member, env, goal) !== false;
-    const dx = goal.x - member.x;
-    const dz = goal.z - member.z;
-    member.goalM = Math.hypot(dx, dz);
-    const go = !options.mayGo || options.mayGo(member, env);
-    const turnRate = PACE.turnRadS + (PACE.swimTurnRadS - PACE.turnRadS) * member.swim;
-    if (go && member.goalM > 0.05) member.yaw = turnToward(member.yaw, Math.atan2(dx, dz), turnRate * dt);
-    const facing = Math.max(0, Math.cos(angleBetween(member.yaw, Math.atan2(dx, dz))));
-    const want = go ? Math.min(topSpeed(member, env), PACE.slowMs + member.goalM * PACE.easeRate) * facing : 0;
-    member.speed = approach(member.speed, want, PACE.accelMs2 * dt);
-    const moved = Math.min(member.speed * dt, member.goalM);
-    member.x += Math.sin(member.yaw) * moved;
-    member.z += Math.cos(member.yaw) * moved;
-    member.strides += moved / (strideLength(member.depthM, false) * member.scale);
-    writeAfoot(member, env, DOING.IDLE);
-    return there && member.goalM <= options.arriveM;
-  }
-
-  return {
-    enter(member) {
-      member.frame = null;
-      member.goalM = Infinity;
     },
     step,
   };

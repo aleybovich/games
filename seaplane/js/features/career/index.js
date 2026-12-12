@@ -1,9 +1,10 @@
-// Work mode (PLAN 1.2): cabins with names and discovery, and the work loop: pick a job at a dock's
-// board, fly it, UNLOAD, get paid; money buys upgrades and aircraft in the hangar. Provides the 'career'
-// service and emits 'cabin:discovered', 'job:accepted', 'job:done', 'job:lost', 'career:money' and
-// 'career:bought' (docs/ARCHITECTURE.md 4.18). Wiring only:
-// discovery-wiring.js, dock-wiring.js, skill-wiring.js, journey-wiring.js, work-ui-wiring.js and work-task.js wire
-// the models and views. Skill jobs are planned and scored by the missions feature, through its 'missions' service.
+// The game (PLAN 1.2): cabins with names and discovery, and the work loop: pick a job at a dock's board, fly it,
+// UNLOAD, get paid; money buys upgrades and aircraft in the hangar. On the way things happen: a distress call, a
+// rough engine, a fuel leak. Provides the 'career' service and emits 'cabin:discovered', 'job:accepted', 'job:done',
+// 'job:lost', 'career:money', 'career:bought', 'career:call' and 'rescue:done' (docs/ARCHITECTURE.md 4.18). Wiring
+// only: discovery-wiring.js, dock-wiring.js, skill-wiring.js, rescue-wiring.js, events-wiring.js,
+// mechanic-wiring.js, journey-wiring.js, work-ui-wiring.js and work-task.js wire the models and views. The people
+// (sightseers, survivors, the mechanic) are the missions feature's, through its 'missions' service.
 import { LEVEL_DEFAULT, LEVELS, LEVEL_SETTING_ID, LEVEL_SETTING_LABEL, STORE_KEY, WORK_TASK_ID } from './config.js';
 import { nextGoal } from './goal-model.js';
 import { capacityOf } from './hangar-model.js';
@@ -11,7 +12,10 @@ import { discoveredCount, restoreSites, serializeSites } from './sites-model.js'
 import { createDiscovery } from './discovery-wiring.js';
 import { installDockSocks } from './dock-sock-wiring.js';
 import { createDocks } from './dock-wiring.js';
+import { createEvents } from './events-wiring.js';
 import { createJourney } from './journey-wiring.js';
+import { createMechanic } from './mechanic-wiring.js';
+import { createRescue } from './rescue-wiring.js';
 import { createSkills } from './skill-wiring.js';
 import { createWorkUi } from './work-ui-wiring.js';
 import { createWorkTask } from './work-task.js';
@@ -65,6 +69,8 @@ function workService(journey, docks, levelId) {
     paint: journey.paint,
     goal: () => nextGoal(work.hangar, work.money),
     lastSlip: () => copy(work.lastSlip),
+    call: () => copy(work.call),
+    event: () => copy(work.event),
     jobsDone: () => work.jobsDone,
     streak: () => work.streak,
     taskId: WORK_TASK_ID,
@@ -91,7 +97,10 @@ export function install(sim) {
   const journey = createJourney(sim, state, save, docks, discovery, level.level, skills);
   const actions = { tow: () => false };
   ui = createWorkUi(sim, journey, docks, actions);
-  const task = createWorkTask(sim, journey, docks, ui, skills);
+  const rescue = createRescue(sim, journey);
+  const events = createEvents(sim, journey, docks, rescue, ui);
+  const mechanic = createMechanic(sim, journey, docks, skills);
+  const task = createWorkTask(sim, { journey, docks, ui, skills, rescue, events, mechanic });
   actions.tow = task.tow;
   sim.registerTask(task.def);
   installDockSocks(sim);

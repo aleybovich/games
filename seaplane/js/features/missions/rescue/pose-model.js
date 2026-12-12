@@ -118,6 +118,58 @@ export function writeWave(pose, timeS, member, big) {
   return pose;
 }
 
+/* ---------- at work on an engine ---------- */
+
+const WORK = Object.freeze({ lean: 0.2, spine: 0.3, reach: 1.45, elbow: 0.55, wrenchRate: 5.2, wrench: 0.22, shiftRate: 0.6, shift: 0.12, peerRate: 0.23 });
+
+/**
+ * Working on an engine at shoulder height in front of them: leaning in, both hands up in it, the right one
+ * turning a spanner in short strokes, the weight shifting, a look down at the tool now and then.
+ */
+export function writeWork(pose, timeS, member) {
+  standStraight(pose);
+  const stroke = Math.sin(timeS * WORK.wrenchRate * member.tempo + member.offset);
+  const shift = Math.sin(timeS * WORK.shiftRate + member.offset);
+  const busy = 0.5 + 0.5 * Math.sin(timeS * 0.9 + member.offset * 2);
+  pose.pitch = WORK.lean;
+  pose.spine = WORK.spine + 0.04 * shift;
+  pose.spineTwist = WORK.shift * shift;
+  pose.neck = 0.22 - 0.3 * Math.max(0, Math.sin(timeS * WORK.peerRate * Math.PI * 2 + member.offset));
+  pose.fwdL = WORK.reach + 0.1 * shift;
+  pose.elbowL = WORK.elbow;
+  pose.outL = 0.2;
+  pose.fwdR = WORK.reach - 0.12 + WORK.wrench * 0.4 * stroke * busy;
+  pose.elbowR = WORK.elbow + 0.25 + WORK.wrench * stroke * busy;
+  pose.elbowInR = 0.2 * stroke * busy;
+  pose.outR = 0.16;
+  pose.kneeL = 0.16;
+  pose.hipL = 0.08;
+  pose.ankleL = 0.08;
+  pose.hipR = -0.12;
+  return pose;
+}
+
+const POUR = Object.freeze({ reach: 1.2, elbow: 0.95, tipRate: 0.35, tip: 0.1 });
+
+/** Pouring from a can held in both hands at chest height into a filler in front of them, tipping it further as it empties. */
+export function writePour(pose, timeS, member) {
+  standStraight(pose);
+  const sway = Math.sin(timeS * 1.1 + member.offset);
+  const tip = POUR.tip * Math.sin(timeS * POUR.tipRate + member.offset);
+  pose.pitch = 0.1;
+  pose.spine = 0.18 + 0.02 * sway;
+  pose.neck = -0.18;
+  pose.fwdR = POUR.reach + 0.25 + tip;
+  pose.elbowR = POUR.elbow - 0.2;
+  pose.outR = 0.3;
+  pose.fwdL = POUR.reach - 0.2;
+  pose.elbowL = POUR.elbow + 0.2;
+  pose.elbowInL = 0.35;
+  pose.kneeL = 0.1;
+  pose.kneeR = 0.1;
+  return pose;
+}
+
 /* ---------- walking and wading ---------- */
 
 /**
@@ -278,11 +330,6 @@ export function writeSwim(pose, timeS, member) {
   sampleTrack(STROKE, cycle, true, pose);
   pose.pelvisY = SWIM.pelvisM + SWIM.bobM * Math.sin(TWO_PI * (cycle - 0.3));
   return pose;
-}
-
-/** How fast a swimmer goes through the stroke, as a share of the mean: a surge after the kick, a glide before the pull. */
-export function strokeSurge(timeS, member) {
-  return 1 + 0.3 * Math.sin(TWO_PI * (strokeCycle(timeS, member) - 0.62));
 }
 
 const TREAD = Object.freeze({ pelvisM: -0.42, bobM: 0.025, rate: 3.1, pitch: 0.14 });

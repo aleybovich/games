@@ -8,7 +8,10 @@ function setNum(el,v,unit){el.firstChild.nodeValue=v;}
 function rpmReadout(){
   const idle=0.12;
   const rpm=st.rpm>=idle?700+st.rpm*1600:st.rpm/idle*(700+idle*1600);
-  return Math.round(rpm/10)*10;
+  // a rough engine (sim.aircraft.engine.roughness, read-out only) hunts by up to about 60 rpm
+  const rough=SIM.aircraft.engine.roughness||0,t=st.time;
+  const hunt=rough&&st.rpm>=idle?rough*(38*Math.sin(t*6.1)+24*Math.sin(t*14.3+1)):0;
+  return Math.round((rpm+hunt)/10)*10;
 }
 // Line of sight to the target (js/core/target-sight.js): a hollow, dimmed marker and a mountain by the distance when
 // terrain is in the way, with the altitude it shows from (not on the edge arrow).
@@ -44,6 +47,43 @@ function yieldMarker(sx,sy,edge,dt){
   const under=markerOverHud(sx,sy,edge);
   if(under!==y.under){y.under=under;H.mk.classList.toggle('under-hud',under);}
 }
+/* The second mark (sim.map.setMark): a pin in its own colour beside the target marker, or an arrow at the screen's
+   edge; it yields to the HUD's boxes like the target marker. */
+const MARK2={el:$('mk2'),k:$('mk2-k'),pos:null,v:new THREE.Vector3(),under:false,kind:''};
+SIM.on('map:mark',m=>{MARK2.pos=m;});
+function updateMark2(){
+  const m=MARK2.pos,el=MARK2.el;
+  if(!m||mode!=='fly'){el.hidden=true;return;}
+  const d=Math.hypot(m.x-st.pos.x,m.z-st.pos.z);
+  const p=MARK2.v.set(m.x,m.y,m.z);if(p.y===0)p.y=waveHeight(p.x,p.z,st.time)+3;p.project(camera);
+  const W=innerWidth,Hh=innerHeight,edgeM=60;let sx=(p.x*0.5+0.5)*W,sy=(-p.y*0.5+0.5)*Hh,edge=false;const behind=p.z>1;
+  if(behind||sx<edgeM||sx>W-edgeM||sy<edgeM||sy>Hh-edgeM){edge=true;let vx=sx-W/2,vy=sy-Hh/2;if(behind){vx=-vx;vy=-vy;}if(Math.abs(vx)<1&&Math.abs(vy)<1)vy=1;
+    const s=Math.min((W/2-edgeM)/Math.abs(vx||1e-6),(Hh/2-edgeM)/Math.abs(vy||1e-6));sx=W/2+vx*s;sy=Hh/2+vy*s;el.style.setProperty('--a',(Math.atan2(vy,vx)/D2R+90)+'deg');}
+  el.hidden=false;el.classList.toggle('edge',edge);
+  if(m.kind!==MARK2.kind){MARK2.kind=m.kind;el.classList.toggle('help',m.kind==='help');}
+  el.style.transform=`translate(${sx}px,${sy}px) translate(-50%,${edge?-50:-100}%)`;
+  const k=(m.label?m.label+' · ':'')+(d>950?(d/1000).toFixed(1)+' km':Math.round(d)+' m');if(MARK2.k.textContent!==k)MARK2.k.textContent=k;
+  if(!targetPos){const y=MARKER_YIELD;y.sinceS+=HUD_EVERY_S;if(y.sinceS>=y.everyS){y.sinceS=0;readMarkerBlockers();}} // no target marker to keep the boxes read
+  const under=markerOverHud(sx,sy,edge);if(under!==MARK2.under){MARK2.under=under;el.classList.toggle('under-hud',under);}
+}
+/* A phone held upright: the objective and the nav map stand under the left slot (css/base.css, --pt-y). The slot is
+   one row high as a rule; when it holds more, they all go down by the difference (--pt-more). */
+const PORTRAIT_PHONE=matchMedia('(orientation:portrait) and (pointer:coarse)');
+const SLOT_CLEAR_PX=6;
+let portraitMorePx=0;
+function fitUnderLeftSlot(){
+  let more=0;
+  if(PORTRAIT_PHONE.matches){
+    const top=parseFloat(getComputedStyle(document.querySelector('.tc')).top)-portraitMorePx;
+    more=Math.max(0,Math.round($('slot-left').getBoundingClientRect().bottom+SLOT_CLEAR_PX-top));
+  }
+  if(more===portraitMorePx)return;
+  portraitMorePx=more;
+  document.documentElement.style.setProperty('--pt-more',more+'px');
+}
+if(window.ResizeObserver)new ResizeObserver(fitUnderLeftSlot).observe($('slot-left'));
+window.addEventListener('resize',fitUnderLeftSlot);
+
 function updateHUD(dt){
   hudT+=dt;if(hudT<HUD_EVERY_S)return;const hudDt=hudT;hudT=0;
   H.ias.firstChild.nodeValue=String(Math.round(st.ias*1.944));
@@ -75,5 +115,6 @@ function updateHUD(dt){
     yieldMarker(sx,sy,edge,hudDt);
     showTargetSight(updateTargetSight(hudDt,targetPos),edge);
   } else {H.mk.hidden=true;clearTargetSight();}
+  updateMark2();
   if(MAP.on){if(MAP.pos&&MAP.vk!==innerWidth+'x'+innerHeight+(MAP.big?'L':''))placeNav();drawMap();}
 }

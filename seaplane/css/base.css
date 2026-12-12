@@ -142,6 +142,9 @@ canvas#gl{position:fixed;left:0;top:0;width:100vw;height:100%;height:100dvh;disp
 /* ... but it fades out where it would cover a HUD box: the instruments, the objective panel, the nav map, a button
    (yieldMarker in js/core/hud.js); they show the target in their own way */
 .marker.under-hud{opacity:0}
+/* the second mark (sim.map.setMark): red for people who need help, pale blue for help on its way */
+.marker.alt{--nav:#ff5347;--nav-text:#ffe3df}
+.marker.alt.help{--nav:#8fd8ff;--nav-text:#e6f6ff}
 .marker .d{width:14px;height:14px;border:2px solid var(--nav);transform:rotate(45deg);background:rgba(253,231,76,.15)}
 .marker .k{font:600 calc(13px + var(--tx))/1 var(--f-num);color:var(--nav-text);text-shadow:var(--nav-halo);white-space:nowrap;font-variant-numeric:tabular-nums}
 .marker.edge .d{border-width:0;width:0;height:0;border-left:9px solid transparent;border-right:9px solid transparent;border-bottom:16px solid var(--nav);background:none;transform:rotate(var(--a,0deg))}
@@ -263,8 +266,10 @@ kbd{font:600 calc(12px + var(--tx))/1 var(--f-num);border:1px solid var(--line);
    - the throttle and its readouts at the bottom left; the action button standing over the flaps at the right, and
      the coach pad over both */
 @media (orientation:portrait) and (pointer:coarse){
-  :root{--pt-y:calc(142px + env(safe-area-inset-top,0px));--pt-mid:calc(322px + env(safe-area-inset-top,0px))}
-  html[data-text-size="medium"]{--pt-y:calc(150px + env(safe-area-inset-top,0px));--pt-mid:calc(342px + env(safe-area-inset-top,0px))}
+  /* --pt-more: how far a left slot that holds more than its one row (a radio call, a second row of boxes) pushes
+     them all down; js/core/hud.js sets it */
+  :root{--pt-y:calc(142px + var(--pt-more,0px) + env(safe-area-inset-top,0px));--pt-mid:calc(322px + var(--pt-more,0px) + env(safe-area-inset-top,0px))}
+  html[data-text-size="medium"]{--pt-y:calc(150px + var(--pt-more,0px) + env(safe-area-inset-top,0px));--pt-mid:calc(342px + var(--pt-more,0px) + env(safe-area-inset-top,0px))}
   .inst{min-width:58px}
   .inst .val{font-size:calc(24px + var(--tx))}
   .tr{gap:6px}

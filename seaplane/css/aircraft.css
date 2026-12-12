@@ -1,10 +1,11 @@
 /* Styles for the aircraft feature (js/features/aircraft/). Reuse the variables and classes of base.css. */
 
 /* One row of compact instrument boxes in the left HUD slot: fuel, load and, when it matters,
-   the engine-out warning. The row is one .inst.sm high, so the slot
-   keeps room for another feature's widget on a phone. */
-.ac-panel{display:flex;gap:4px;align-items:stretch;max-width:196px}
-.ac-panel .inst.sm{min-width:0;padding:3px 5px 4px}
+   the engine box (out, off, rough). The row is one .inst.sm high, so the slot
+   keeps room for another feature's widget on a phone. No box is squeezed: when the three are too wide for the
+   slot (the fuel box named "Fuel leak", the engine "Rough"), the engine box goes on a second row. */
+.ac-panel{display:flex;flex-wrap:wrap;gap:4px;align-items:stretch;max-width:196px}
+.ac-panel .inst.sm{flex:0 0 auto;min-width:0;padding:3px 5px 4px}
 /* labels spaced less than elsewhere: three boxes share the slot's width */
 .ac-panel .inst .lbl{letter-spacing:.03em;white-space:nowrap}
 .ac-panel .inst.sm .val{font-size:calc(19px + var(--tx));white-space:nowrap}
@@ -34,3 +35,9 @@ html[data-text-size="medium"] .ac-panel .inst .val small{margin-left:1px}
 
 /* the setting's label is longer than the others: two lines in the same column keep the controls aligned */
 .setting[data-setting="fuel"] .lab{max-width:76px;line-height:1.25}
+/* a fuel leak: the fuel box goes amber and names itself; a rough engine: a small amber engine box */
+.ac-leak{border-color:var(--caution)}
+.ac-leak .lbl,.ac-leak .val,.ac-leak .sub{color:var(--caution)}
+.ac-engine-rough{border-color:var(--caution)}
+.ac-engine-rough .lbl,.ac-engine-rough .val{color:var(--caution)}
+.ac-panel .ac-engine-rough .val{font-size:calc(14px + var(--tx))}

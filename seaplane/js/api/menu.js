@@ -1,10 +1,12 @@
 'use strict';
 /* Menu tabs and extra menu sections (sim.ui.addMenuSection).
    The menu shows one pane at a time so it stays usable on a phone: the built-in panes
-   (missions, settings, help) are in index.html, features add their own (job board, logbook).
+   (lessons, settings, help) are in index.html, features add their own (the game's board, the logbook).
+   One section may be the main one (`main: true`, the work game): its tab comes first, it is the tab the menu
+   opens on, and its Start button is the menu's on every tab that has none of its own.
    Works on the DOM only; knows nothing about the simulation. */
 (function () {
-  const FIRST_TAB = 'missions';
+  const FIRST_TAB = 'lessons';
 
   /**
    * tabBar: element that receives the tab buttons. paneHost: element holding the panes.
@@ -14,6 +16,9 @@
   function createMenuUi(tabBar, paneHost, onShown) {
     const tabs = new Map(); // id -> { id, title, button, pane, render, start }
     let activeId = null;
+    let mainId = null;
+    /** The player has picked a tab: a main section registered later does not take the menu over. */
+    let picked = false;
 
     function addTab(id, title, pane, render) {
       const button = document.createElement('button');
@@ -23,6 +28,7 @@
       button.dataset.tab = id;
       button.textContent = title;
       button.addEventListener('click', function () {
+        picked = true;
         select(id);
       });
       tabBar.appendChild(button);
@@ -54,7 +60,7 @@
 
     /** Shows one pane. Sections with a render function are drawn afresh each time they are shown. */
     function select(id) {
-      const next = tabs.get(id) || tabs.get(FIRST_TAB);
+      const next = tabs.get(id) || tabs.get(mainId) || tabs.get(FIRST_TAB);
       if (!next) return;
       activeId = next.id;
       tabs.forEach(function (tab) {
@@ -77,6 +83,7 @@
       tab.button.remove();
       tab.pane.remove();
       tabs.delete(id);
+      if (mainId === id) mainId = null;
       if (activeId === id) select(FIRST_TAB);
     }
 
@@ -84,8 +91,8 @@
      * Adds a tab with its own pane. render(container) fills the (emptied) pane; it runs
      * whenever the tab is shown, when the menu opens on it, and on handle.refresh().
      * start: optional { label() -> text | null, run() }: while this tab shows, the menu's Start
-     * button reads label() and calls run() (hidden while label() is null); otherwise it starts the
-     * mission picked in the Missions list. Registering an id again replaces the earlier section.
+     * button reads label() and calls run() (hidden while label() is null). main: true makes this the main
+     * section (see the top of this file). Registering an id again replaces the earlier section.
      */
     function addSection(spec) {
       if (!spec || !spec.id || typeof spec.render !== 'function') {
@@ -98,6 +105,7 @@
       paneHost.appendChild(pane);
       const tab = addTab(spec.id, spec.title || spec.id, pane, spec.render);
       tab.start = validStart(spec.start);
+      if (spec.main) makeMain(tab);
       return {
         element: pane,
         refresh: function () {
@@ -114,6 +122,13 @@
           removeTab(tab.id);
         },
       };
+    }
+
+    /** The main section: its tab first in the bar, and shown now unless the player has picked another. */
+    function makeMain(tab) {
+      mainId = tab.id;
+      tabBar.insertBefore(tab.button, tabBar.firstChild);
+      if (!picked) select(tab.id);
     }
 
     /** A section's own Start button { label() -> text or null, run() }, or null when it has none (or a bad one). */
@@ -135,6 +150,11 @@
       /** The Start button of the tab showing ({ label, run } from addSection's `start`), or null. */
       activeStart: function () {
         const tab = tabs.get(activeId);
+        return tab && tab.start ? tab.start : null;
+      },
+      /** The main section's Start button, or null when there is no main section. */
+      mainStart: function () {
+        const tab = tabs.get(mainId);
         return tab && tab.start ? tab.start : null;
       },
     };

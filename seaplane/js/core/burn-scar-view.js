@@ -197,7 +197,7 @@ function forEachTreeNear(x,z,r,fn){
 
 /* ---- when it goes ---- */
 
-SIM.on('task:start',e=>{if(!e||!e.continued)clearBurnScar();});
+SIM.on('task:start',()=>clearBurnScar());
 SIM.on('reset',()=>clearBurnScar());
 // a rewind to before a drop takes its part back
 SIM.on('rewind',e=>{

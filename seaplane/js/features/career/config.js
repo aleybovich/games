@@ -12,11 +12,10 @@ export const SAVE_VERSION = 1;
 /* ------------------------------ discovery ----------------------------- */
 
 /**
- * Tasks in which taxiing up to a berth discovers the cabin: free flight (it gives exploring a point)
- * and the work mode's own task. Missions are left alone: no banner over their objectives, and
- * a cabin is only found by someone who went there to look.
+ * Tasks in which taxiing up to a berth discovers the cabin: the work game, and the hidden test flight (the tests'
+ * plain start from home). Lessons are left alone: no banner over their objectives.
  */
-export const DISCOVERY_TASK_IDS = ['free', 'career'];
+export const DISCOVERY_TASK_IDS = ['career', 'free'];
 
 /**
  * "At the berth": afloat within this of the berth point (the aircraft's centre; the berth has 9 m
@@ -155,8 +154,8 @@ export const WORK_TASK_ID = 'career';
 /** The menu section (tab) of the work mode. */
 export const WORK_TAB_ID = 'career';
 export const WORK_TAB_TITLE = 'Work';
-/** Version of the work part of the save (`work` inside the career object). 2: the simple work mode. */
-export const WORK_VERSION = 2;
+/** Version of the work part of the save (`work` inside the career object). 2: the simple work mode. 3: one game (events, calls). */
+export const WORK_VERSION = 3;
 
 /**
  * Money at the first start: a cushion for a first repair. Money never goes below zero: a repair, a tow or the fuel
@@ -281,34 +280,131 @@ export const REPAIR_USD = 300;
 export const TOW_USD = 50;
 
 /**
- * Skill jobs (PLAN 1.2, row WF): about one card in four (never the first on a board, never a special) is a scenic
- * tour (sightseers over two or three sights on the way, tipped for smooth flying), a rescue pick-up (somebody
- * adrift on open water on the way, tipped for the landing beside them) or a short-lake delivery (to a small lake
- * with no dock: stop at its buoy; tipped for the landing on it). The missions feature plans them and scores the
- * skill through its service ('missions'); without it there are none. They pay SKILL_PAY_FACTOR times, by the
- * length of the whole route, and their tip takes the place of the landing tip: SKILL_TIP_MAX of the pay for a
- * skill score of 100, nothing at SKILL_TIP_FROM_SCORE or below, none after a rewind.
+ * Special jobs (PLAN 1.2): about one card in four (never the first on a board, never a "Special") is a scenic tour
+ * (sightseers over two or three sights on the way, tipped for smooth flying), a supply run (an urgent load to an
+ * outpost pier with no cabin: stop at its berth) or a water bomber job (a fire on land: scoop, drop, paid by radio
+ * when it is out, tipped for few drops). A rescue is a card only when a distress call reaches a dock
+ * (events-model.js). Scenic tours and supply runs pay SKILL_PAY_FACTOR times the plain rate, by the length of the
+ * whole route; the tip of a special job takes the place of the landing tip: SKILL_TIP_MAX of the pay for a score of
+ * 100, nothing at SKILL_TIP_FROM_SCORE or below, none after a rewind. In the code a special job is a job with a
+ * `skill` part (skill-model.js).
  */
 export const SKILL_CHANCE = 0.25;
 export const SKILL_PAY_FACTOR = 1.25;
 export const SKILL_TIP_MAX = 0.3;
 export const SKILL_TIP_FROM_SCORE = 50;
 /** The tag on the card and the start of the objective's title. */
-export const SKILL_LABELS = { scenic: 'Scenic tour', rescue: 'Rescue', shortlake: 'Short lake' };
+export const SKILL_LABELS = { scenic: 'Scenic tour', supplyrun: 'Supply run', bomber: 'Water bomber', rescue: 'Rescue' };
 /** The pay line on the slip. */
-export const SKILL_PAY_LABELS = { scenic: 'Scenic tour', rescue: 'Rescue flight', shortlake: 'Short-lake delivery' };
-/** The tip line on the slip, before the score. */
-export const SKILL_TIP_LABELS = { scenic: 'Smooth flying', rescue: 'Rescue landing', shortlake: 'Short-lake landing' };
-/** Scenic tours carry sightseers (one, many); rescues one person adrift. */
+export const SKILL_PAY_LABELS = { scenic: 'Scenic tour', supplyrun: 'Supply run', bomber: 'Fire out', rescue: 'Rescue flight' };
+/** The tip line on the slip, before the score (a rescue has no tip). */
+export const SKILL_TIP_LABELS = { scenic: 'Smooth flying', supplyrun: 'Smooth landing', bomber: 'Few drops' };
+/** Scenic tours carry sightseers (one, many). */
 export const SIGHTSEER_KIND = ['a sightseer', 'sightseers'];
-export const RESCUE_PEOPLE = ['a kayaker', 'an angler', 'a canoeist', 'a swimmer'];
-/** Short-lake loads: from SUPPLY_MIN_KG up to this (kg), never more than the aircraft carries. */
-export const SHORT_LAKE_MAX_KG = 300;
-/** Mixed into the seed of the draw that makes a card a skill job, and of its plan. */
+/** Mixed into the seed of the draw that makes a card a special job, and of its plan. */
 export const SKILL_SALT = 0x5c11;
 export const SKILL_PLAN_SALT = 0x91a7;
-/** Without the missions feature a short lake's buoy counts as reached within this, at rest (m). */
-export const BERTHLESS_STOP_M = 45;
+
+/**
+ * A supply run: an urgent load for an outpost pier. The pier is looked for off a shore in this ring round the
+ * board's dock (m); it stands this far out from the shore's high ground and the aircraft stops within OUTPOST_STOP_M
+ * of its berth, OUTPOST_BERTH_M off the pier's seaward end (the old Supply run task's numbers).
+ */
+export const OUTPOST_MIN_M = 2200;
+export const OUTPOST_MAX_M = 6000;
+export const OUTPOST_FROM_SHORE_M = 40;
+export const OUTPOST_BERTH_M = 14;
+export const OUTPOST_STOP_M = 32;
+export const OUTPOST_GOODS = ['Medicine', 'A generator part', 'Radio batteries', 'Survey gear', 'Pump spares', 'Winter stores'];
+export const OUTPOST_NAMES = ['Outpost', 'Survey camp', 'Fish camp', 'Ranger pier', 'Logging pier', 'Weather post'];
+
+/**
+ * A water bomber job: a fire on land in this ring round the board's dock (m), on ground between these heights (m,
+ * the old Water bomber task's). No load. Paid by radio when the fire is out: BOMBER_BASE_USD and BOMBER_PER_KM_USD
+ * for each km from the dock to the fire (a scoop-and-drop run takes about as long as two deliveries of that
+ * length). The tip is for few drops: the score is 100 with one drop, 75 with two, 50 (no tip) from three on, which
+ * with SKILL_TIP_MAX gives +30 % and +15 %. The fire's strength is 1 when the job is drawn and is saved with it.
+ */
+export const BOMBER_MIN_M = 2000;
+export const BOMBER_MAX_M = 6000;
+export const BOMBER_GROUND_MIN_M = 25;
+export const BOMBER_GROUND_MAX_M = 240;
+export const BOMBER_BASE_USD = 150;
+export const BOMBER_PER_KM_USD = 25;
+export const BOMBER_DROP_SCORES = [100, 75];
+export const BOMBER_LATE_SCORE = 50;
+
+/**
+ * A rescue (a distress call that reaches a dock is a paid job; one heard in flight is voluntary and unpaid): 1 to
+ * 3 survivors (at most RESCUE_BOAT_MAX in a skiff, which has two thwarts), each SURVIVOR_KG aboard. Paid like
+ * passengers over the whole route (dock, survivors, drop-off) times RESCUE_PAY_FACTOR, plus RESCUE_CALL_OUT_USD.
+ */
+export const RESCUE_MAX_PEOPLE = 3;
+export const RESCUE_BOAT_MAX = 2;
+export const SURVIVOR_KG = 85;
+export const SURVIVOR_CARGO_LABEL = 'Survivors';
+export const RESCUE_PAY_FACTOR = 1.5;
+export const RESCUE_CALL_OUT_USD = 60;
+/** Survivors are looked for between these distances from the aircraft or the dock (m); the drop-off dock within RESCUE_DROP_MAX_M of them. */
+export const RESCUE_MIN_M = 1200;
+export const RESCUE_MAX_M = 6000;
+export const RESCUE_DROP_MAX_M = 9000;
+/** A skiff adrift is looked for up to this far away (m); the share of calls that come from people on a dock. */
+export const RESCUE_BOAT_FAR_M = 4000;
+export const RESCUE_DECK_SHARE = 0.5;
+/** A village within this many times the distance of the nearest dock is the drop-off (people are brought to people). */
+export const RESCUE_VILLAGE_REACH = 1.6;
+/** Stopped within this of a dock's berth (m), the people on its deck come down to the aircraft. */
+export const RESCUE_DECK_STOP_M = 40;
+/** The people of a finished rescue stay on the dock until the aircraft is this far away (m). */
+export const RESCUE_LEAVE_M = 400;
+/** The logbook entry type of a call answered, the colour of its mark on the map, and how long its thanks stay (s). */
+export const RESCUE_LOG_TYPE = 'rescue';
+export const RESCUE_MARK_COLOR = '#ff5347';
+/** Nearer than this (m) the HUD's mark of a call is not shown: the survivors are plain to see. */
+export const RESCUE_MARK_NEAR_M = 60;
+/** The colour of the mechanic's launch on the map. */
+export const MECHANIC_MARK_COLOR = '#8fd8ff';
+export const THANKS_TOAST_S = 6;
+
+/**
+ * Events (events-model.js): things that happen on a work flight. One seeded roll per flight leg (the journey's seed
+ * and the leg's number). EVENT_RATES: the chance that a leg has an event, by the Events setting. A leg takes three
+ * to five minutes, and two quiet legs follow every event, so Rare (18 %) is an event about every eight legs, some
+ * 30 minutes of flying: "not too often, not on every ride"; Normal (36 %) about every five legs. EVENT_SHARES: what
+ * the event is (a leak share is no event at Fuel & weight Off: nothing is burnt then). The first legs of a new
+ * journey are quiet. An in-flight event comes after between EVENT_DELAY_MIN_S and EVENT_DELAY_MAX_S in the air.
+ */
+export const EVENTS_SETTING_ID = 'events';
+export const EVENTS_SETTING_LABEL = 'Events';
+export const EVENTS_OFF = 'off';
+export const EVENTS_RARE = 'rare';
+export const EVENTS_NORMAL = 'normal';
+export const EVENTS_DEFAULT = EVENTS_RARE;
+export const EVENT_RATES = { [EVENTS_OFF]: 0, [EVENTS_RARE]: 0.18, [EVENTS_NORMAL]: 0.36 };
+export const EVENT_SHARES = [['call', 0.3], ['dockCall', 0.2], ['rough', 0.3], ['leak', 0.2]];
+export const EVENT_QUIET_LEGS = 2;
+export const EVENT_QUIET_START_LEGS = 2;
+export const EVENT_DELAY_MIN_S = 40;
+export const EVENT_DELAY_MAX_S = 110;
+/** A leg begins once the aircraft has been in the air this long (s) after a berth. */
+export const LEG_AIRBORNE_S = 3;
+/** A distress call heard in flight can be taken for this long (s of flight); the keys that take and pass it. */
+export const CALL_OFFER_S = 40;
+export const CALL_TAKE_KEY = 'KeyY';
+export const CALL_PASS_KEY = 'KeyN';
+/** Mixed into the seed of a leg's roll and of a call's plan. */
+export const EVENT_SALT = 0x7e11;
+
+/**
+ * A fuel leak is mended by a mechanic: at any dock for REPAIR_LEAK_USD (he walks down the dock), on open water for
+ * CALL_MECHANIC_USD (he comes out in his launch: the call-out is the difference); the fuel he puts in is charged at
+ * FUEL_USD_PER_KG on top. As a tow or a repair, it charges what money there is, down to $0.
+ */
+export const REPAIR_LEAK_USD = 60;
+export const CALL_MECHANIC_USD = 140;
+/** "Stopped" for calling the mechanic out: on the water, slower than this (m/s). */
+export const MECHANIC_STOPPED_MPS = 2;
 
 /**
  * Weather and wind bonuses (PLAN 1.2, row WG). When a board is drawn the conditions are looked at once for every
