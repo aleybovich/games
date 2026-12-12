@@ -1,6 +1,6 @@
 // What the mechanic brings and what he opens: his fuel can, his spanner, and the cowling panel on the side of the
 // aircraft's nose that he swings up to get at the engine (drawn only while it is open: shut, the aircraft's own
-// cowling is all there is to see). THREE only (global THREE).
+// cowling is all there is to see). The panel has the cowling's own paint. THREE only (global THREE).
 import { block, createPaint, paintMesh, tube } from '../rescue/paint-view.js';
 
 const CAN_COLORS = Object.freeze({ body: 0xc8362a, cap: 0x1d1f22, band: 0xe8c12a });
@@ -37,11 +37,17 @@ export const COWL = Object.freeze({
   halfWidthM: 0.655, halfHeightM: 0.65, centreY: -0.2, foreZ: -2.25, aftZ: -1.4, lowRad: -0.8, highRad: 0.7,
   /** swung up about its hinge by this much (radians): it stands out over his head like a gull's wing */
   openRad: 1.75,
-  color: 0x1a283a,
-  /** the inside of the panel: zinc chromate primer, so that the open panel is seen from far off */
-  primer: 0xa9b24e,
+  /** the cowling's paint as the model is built (the `nose` part of a paint scheme, sim.aircraft.look()), and its finish */
+  color: 0x1a283a, roughness: 0.42, metalness: 0.04,
   inside: 0x08090b, crankcase: 0x3a3e44, barrel: 0xb3b8be, fin: 0x5d6268, rod: 0x15171a, exhaust: 0x9a5a33,
 });
+
+/**
+ * Where the aircraft's model has its origin (m from plane.pos) and the lowest point of its floats in model space
+ * (js/core/aircraft-model.js MO, js/core/aircraft-look.js keelY): a bigger type is the model scaled about that origin
+ * and lifted so that its keels stay where they were, and the panel goes with it.
+ */
+const MODEL = Object.freeze({ originY: -0.15, originZ: 0.95, keelY: -2.33 });
 
 /** The engine in the opening: the heads of a radial's cylinders at these angles round the nose (radians). */
 const CYLINDERS_RAD = Object.freeze([-0.4, 0.02, 0.44]);
@@ -101,33 +107,55 @@ function engineBay(paint) {
   );
 }
 
+/** The panel wears the cowling's paint on both faces, with the gloss of the aircraft's paint (one material for every panel). */
+let cowlMaterial = null;
+
+function cowlPaint() {
+  if (!cowlMaterial) cowlMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: COWL.roughness, metalness: COWL.metalness });
+  return cowlMaterial;
+}
+
+/** Puts `group` (drawn for the standard aircraft) where a look ({ span, length }) has the nose. */
+function fitToLook(group, look) {
+  const span = look.span || 1;
+  const length = look.length || 1;
+  group.scale.set(span, span, length);
+  group.position.set(0, MODEL.originY * (1 - span) + MODEL.keelY * (1 - span), MODEL.originZ * (1 - length));
+}
+
 /**
- * createCowlPanel() -> { object, set(side, open), dispose() }. object: to be placed at plane.pos with the
- * aircraft's attitude. set(side, open): the panel on the float's side (+1: the aircraft's +x), open 0..1.
+ * createCowlPanel(look) -> { object, set(side, open), dispose() }. look: how the aircraft is drawn now
+ * (sim.aircraft.look(): { span, length, paint }); the panel has the cowling's colour and the model's size.
+ * object: to be placed at plane.pos with the aircraft's attitude. set(side, open): the panel on the float's side
+ * (+1: the aircraft's +x), open 0..1.
  */
-export function createCowlPanel() {
+export function createCowlPanel(look) {
+  const color = look.paint && look.paint.nose != null ? look.paint.nose : COWL.color;
   const hinge = ovalPoint(COWL.highRad, 0.012, 0);
   const bayPaint = createPaint();
   engineBay(bayPaint);
   const panelPaint = createPaint();
-  arcStrip(panelPaint, 0.012, COWL.color, hinge, false);
-  arcStrip(panelPaint, 0.004, COWL.primer, hinge, true);
+  arcStrip(panelPaint, 0.012, color, hinge, false);
+  arcStrip(panelPaint, 0.004, color, hinge, true);
   const bayGeometry = bayPaint.build();
   const panelGeometry = panelPaint.build();
   const bay = paintMesh(bayGeometry, false);
-  const panel = paintMesh(panelGeometry, false);
+  const panel = new THREE.Mesh(panelGeometry, cowlPaint());
+  panel.receiveShadow = true;
   const swing = new THREE.Group();
   swing.position.set(hinge[0], hinge[1], 0);
   swing.add(panel);
   const mirror = new THREE.Group();
   mirror.add(bay, swing);
+  fitToLook(mirror, look);
+  const size = mirror.scale.x;
   const object = new THREE.Group();
   object.add(mirror);
   object.visible = false;
 
   function set(side, open) {
     object.visible = open > 0.01;
-    mirror.scale.x = side;
+    mirror.scale.x = side * size;
     swing.rotation.z = COWL.openRad * open;
   }
 

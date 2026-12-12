@@ -1,9 +1,10 @@
 // The hull of the mechanic's motor launch: an open aluminium workboat with a raised bow and a foredeck, a V
-// bottom, a steering console with a windscreen amidships, a helm seat behind it and a big outboard on the transom.
+// bottom, a steering console with a windscreen amidships, a helm seat behind it and a big outboard on the transom (outboard-view.js).
 // One painted geometry (paint-view.js) and a pane of glass. Its origin is on the waterline amidships, the bow
 // toward +z; its floor is where the rescue's skiff has it, so the man aboard stands and sits at the same heights.
 // THREE only (global THREE).
 import { block, createPaint, paintMesh, tube } from '../rescue/paint-view.js';
+import { addOutboard } from './outboard-view.js';
 
 export const LAUNCH_HULL = Object.freeze({
   /** the transom and the stem, m from amidships; the greatest half beam */
@@ -24,7 +25,7 @@ const STATIONS = 10;
 const WALL_M = 0.05;
 const COLORS = Object.freeze({
   topside: 0xb7c0c6, bottom: 0x25323c, band: 0xe8702a, inside: 0x8f9aa0, deck: 0xa4aeb4, console: 0xe9ebe8, dark: 0x1b1e22, seat: 0x2a4a63,
-  motor: 0x17191c, motorBand: 0xd8dadb, rail: 0xcfd5d8,
+  rail: 0xcfd5d8,
 });
 const GLASS = Object.freeze({ color: 0xa8d4e6, opacity: 0.38 });
 
@@ -113,17 +114,6 @@ function helm(paint) {
   paint.add(block(0.52, 0.06, 0.42).translate(0, floor + 0.3, LAUNCH_HULL.seatZ), COLORS.seat);
 }
 
-/** The outboard on the transom: the powerhead under its cowl, the leg down into the water, the bracket. */
-function outboard(paint) {
-  const z = LAUNCH_HULL.sternZ;
-  paint.add(block(0.3, 0.36, 0.46).translate(0, 0.84, z - 0.2), COLORS.motor);
-  paint.add(block(0.305, 0.05, 0.465).translate(0, 0.78, z - 0.2), COLORS.motorBand);
-  paint.add(block(0.24, 0.08, 0.38).translate(0, 1.05, z - 0.2), COLORS.motor);
-  paint.add(block(0.1, 0.86, 0.17).translate(0, 0.24, z - 0.22), COLORS.motor);
-  paint.add(block(0.3, 0.03, 0.4).translate(0, -0.06, z - 0.3), COLORS.motor);
-  paint.add(block(0.24, 0.3, 0.12).translate(0, 0.52, z - 0.04), COLORS.dark);
-}
-
 /** A low rail round the foredeck and a cleat on it. */
 function foredeck(paint) {
   const from = station(0.82);
@@ -153,7 +143,7 @@ export function createLaunchHull(shadows) {
   const paint = createPaint();
   hull(paint);
   helm(paint);
-  outboard(paint);
+  addOutboard(paint, LAUNCH_HULL.sternZ);
   foredeck(paint);
   const geometry = paint.build();
   const glass = windscreen();
