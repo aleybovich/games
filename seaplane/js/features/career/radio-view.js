@@ -34,7 +34,7 @@ export function createRadioCard(actions, keys) {
   const drop = button('wk-radio-drop', 'Hand on', null, actions.drop);
   row.append(take, pass, drop);
   element.append(head, text, row);
-  const shown = { on: false, text: null, offer: null, left: null, canDrop: null };
+  const shown = { on: false, text: null, offer: null, left: null, canDrop: null, row: null };
 
   function show(state) {
     shown.on = true;
@@ -52,7 +52,12 @@ export function createRadioCard(actions, keys) {
     if (canDrop !== shown.canDrop) {
       shown.canDrop = canDrop;
       drop.hidden = !canDrop;
-      row.hidden = !state.offer && !canDrop;
+    }
+    // the row of buttons takes no room while it has none to show (a call taken, the survivors coming aboard)
+    const rowShown = state.offer || canDrop;
+    if (rowShown !== shown.row) {
+      shown.row = rowShown;
+      row.hidden = !rowShown;
     }
     const seconds = state.offer ? Math.ceil(state.leftS) + ' s' : '';
     if (seconds !== shown.left) {

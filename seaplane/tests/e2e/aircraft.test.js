@@ -64,12 +64,6 @@ function fittedTakeoff({ fit, cargoKg }) {
   return takeoff ? { runM: Math.hypot(takeoff.x - start.x, takeoff.z - start.z), ias: takeoff.ias } : null;
 }
 
-/** Page-side: the label on the action button, or null. */
-function actionLabel() {
-  const button = document.getElementById('b-act');
-  return button.hidden ? null : document.getElementById('b-act-l').textContent;
-}
-
 test('the Fuel & weight setting is there, Off by default, and the service reports it', async () => {
   const found = await game.evaluate(() => {
     const row = document.querySelector('#settings [data-setting="fuel"]');

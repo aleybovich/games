@@ -72,12 +72,16 @@ function parkAt([x, z, headingDeg]) {
   sim.service('aircraft').stopEngine();
 }
 
-/** Advances a second at a time until `done(report)` or `maxS` have passed; returns the last report. */
-async function until(done, maxS) {
+/**
+ * Advances `stepS` at a time (default a second) until `done(report)` or `maxS` have passed; returns the last report.
+ * waitMs: the real time given after each step to what the game asks of the world (docks, depths), which answers in
+ * real time, not in simulated time.
+ */
+async function until(done, maxS, { stepS = 1, waitMs = 50 } = {}) {
   let seen = await game.evaluate(report);
-  for (let s = 0; s < maxS && !done(seen); s++) {
-    await game.advance(1);
-    await game.page.waitForTimeout(50); // what the game asks of the world (docks, depths) answers in real time
+  for (let s = 0; s < maxS && !done(seen); s += stepS) {
+    await game.advance(stepS);
+    await game.page.waitForTimeout(waitMs);
     seen = await game.evaluate(report);
   }
   return seen;
@@ -117,7 +121,8 @@ test('a distress call in flight: a radio card to take or pass; taken, a red seco
     work.quietLegs = 0;
     work.event = { kind: 'call', leg: 4, atS: 0.6, flownS: 0, roll: 0.5, fired: false };
   });
-  const offered = await until(seen => seen.call && seen.radio, 30);
+  // the docks around are looked up in real time (many chunks): short steps, so that a loaded machine has the time
+  const offered = await until(seen => seen.call && seen.radio, 30, { stepS: 0.25, waitMs: 250 });
   assert.equal(offered.call.state, 'offer');
   assert.match(offered.radio, /Mayday: \d people/);
   assert.match(offered.radio, /Take.*Pass/);

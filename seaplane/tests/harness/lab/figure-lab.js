@@ -1,10 +1,11 @@
-// The figure bench (figure-lab.html): rows of the rescue's figures, each in a pose of pose-model.js, lit like a clear
+// The figure bench (figure-lab.html): rows of the work game's people (survivors, the mechanic), each in a pose of
+// js/features/missions/rescue/pose-model.js, lit like a clear
 // day. ?sheet=<name> picks the row; window.labReady is set once it is drawn.
 /* global THREE */
 import { applyPose, createFigure } from '../../../js/features/missions/rescue/figure-view.js';
 import { crowdLooks } from '../../../js/features/missions/rescue/look-model.js';
 import {
-  MOVES, createPose, writeIdle, writeMove, writeRow, writeSit, writeSwim, writeTread, writeWalk, writeWave,
+  MOVES, createPose, writeIdle, writeMove, writePour, writeRow, writeSit, writeWalk, writeWave, writeWork,
 } from '../../../js/features/missions/rescue/pose-model.js';
 
 const params = new URLSearchParams(location.search);
@@ -75,14 +76,11 @@ function look(x, y, z, distance, height, side = 0) {
 
 const SIDE_ON = Math.PI / 2;
 const SAND = 0xb9a98a;
-const SEA = 0x3f7f9a;
 
 /** A move in eight frames, side on: from a floor up a step of riseM, acrossM further on. */
 function moveSheet(moveOf, riseM, acrossM, backward) {
   const count = 8;
-  const low = moveOf === MOVES.climbOut ? -riseM : 0;
-  floor(low === 0 ? 0 : -2.4, SAND);
-  if (low < 0) floor(0, SEA, 0.45);
+  floor(0, SAND);
   for (let i = 0; i < count; i++) {
     const x = (i - (count - 1) / 2) * 1.7;
     writeMove(pose, moveOf, i / (count - 1), backward, way);
@@ -90,13 +88,12 @@ function moveSheet(moveOf, riseM, acrossM, backward) {
     const across = backward ? 1 - way.across : way.across;
     if (riseM > 0) {
       const step = slab(0.8, riseM + 0.4, 0.8, 0xd3d8dc, 1);
-      step.position.set(x + acrossM + 0.3, low + riseM / 2 - 0.2, 0);
+      step.position.set(x + acrossM + 0.3, riseM / 2 - 0.2, 0);
       scene.add(step);
     }
-    const base = low + (backward ? riseM * (1 - up) : riseM * up) + (low < 0 ? riseM * (1 - up) * 0 : 0);
+    const base = backward ? riseM * (1 - up) : riseM * up;
     const at = backward ? acrossM * (1 - across) : acrossM * across;
-    const depth = low < 0 ? (1 - up) * riseM : 0;
-    place(i % 2, x + at - 0.1, base + depth, 0, SIDE_ON, () => writeMove(pose, moveOf, i / (count - 1), backward, way));
+    place(i % 2, x + at - 0.1, base, 0, SIDE_ON, () => writeMove(pose, moveOf, i / (count - 1), backward, way));
   }
   look(0, 0.7, 0, 15, 1.8);
 }
@@ -125,38 +122,24 @@ const SHEETS = {
   },
   walk() {
     floor(0, SAND);
-    for (let i = 0; i < 10; i++) place(0, (i - 4.5) * 0.95, 0, 0, SIDE_ON, () => writeWalk(pose, i / 10, 0, false));
+    for (let i = 0; i < 10; i++) place(0, (i - 4.5) * 0.95, 0, 0, SIDE_ON, () => writeWalk(pose, i / 10, false));
     look(0, 0.9, 0, 9.5, 1.3);
   },
   walkfront() {
     floor(0, SAND);
-    for (let i = 0; i < 8; i++) place(2, (i - 3.5) * 1.0, 0, 0, 0.5, () => writeWalk(pose, i / 8, 0, false));
+    for (let i = 0; i < 8; i++) place(2, (i - 3.5) * 1.0, 0, 0, 0.5, () => writeWalk(pose, i / 8, false));
     look(0, 0.9, 0, 8.6, 1.5);
   },
-  wade() {
-    floor(-0.6, SAND);
-    floor(0, SEA, 0.55);
-    for (let i = 0; i < 10; i++) place(1, (i - 4.5) * 0.95, -0.6, 0, SIDE_ON, () => writeWalk(pose, i / 10, 0.6, false));
-    look(0, 0.4, 0, 9.5, 1.3);
+  narrow() {
+    floor(0, SAND);
+    for (let i = 0; i < 10; i++) place(1, (i - 4.5) * 0.95, 0, 0, SIDE_ON, () => writeWalk(pose, i / 10, true));
+    look(0, 0.9, 0, 9.5, 1.3);
   },
-  swim() {
-    floor(-2.4, SAND);
-    floor(0, SEA, 0.45);
-    for (let i = 0; i < 6; i++) place(2, (i - 2.5) * 2.0, 0, 0, SIDE_ON, () => writeSwim(pose, i / 6 / 0.85, { offset: 0, tempo: 1 }));
-    look(0, -0.1, 0, 11, 1.6);
-  },
-  swimtop() {
-    floor(-2.4, SAND);
-    floor(0, SEA, 0.45);
-    for (let i = 0; i < 6; i++) place(2, (i - 2.5) * 2.0, 0, 0, SIDE_ON, () => writeSwim(pose, i / 6 / 0.85, { offset: 0, tempo: 1 }));
-    camera.position.set(0, 9, 5.5);
-    camera.lookAt(0, 0, 0);
-  },
-  tread() {
-    floor(-2.4, SAND);
-    floor(0, SEA, 0.45);
-    for (let i = 0; i < 6; i++) place(3, (i - 2.5) * 1.5, 0, 0, 0.3, () => writeTread(pose, i * 0.35, member));
-    look(0, 0, 0, 8.5, 1.6);
+  work() {
+    floor(0, SAND);
+    for (let i = 0; i < 4; i++) place(0, (i - 3.5) * 1.15, 0, 0, SIDE_ON, () => writeWork(pose, i * 0.45, member));
+    for (let i = 0; i < 4; i++) place(1, (i + 0.5) * 1.15, 0, 0, SIDE_ON, () => writePour(pose, i * 0.9, member));
+    look(0, 1.0, 0, 9.5, 1.5);
   },
   sit() {
     floor(0, SAND);
@@ -167,7 +150,6 @@ const SHEETS = {
     for (let i = 0; i < 6; i++) place(4, -1.2 + i * 0.95, 0, 0, SIDE_ON, () => writeRow(pose, i / 6 / 0.55));
     look(0, 0.5, 0, 8.5, 1.4);
   },
-  climbout: () => moveSheet(MOVES.climbOut, 0.59, 0.75, false),
   climbin: () => moveSheet(MOVES.climbIn, 1.26, 0.85, false),
   climbdown: () => moveSheet(MOVES.climbIn, 1.26, 0.85, true),
   step: () => moveSheet(MOVES.stepAcross, 0.5, 0.9, false),

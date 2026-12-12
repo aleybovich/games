@@ -20,7 +20,7 @@ const ctx={
   action(label,fn){SIM.ui.action(label,fn,'task');},
   toast(m){showToast(m);},
   complete(text,stats){finishTask(true,text,stats);},
-  // headline replaces the result title "Crashed" for failures that are not crashes ("Search called off")
+  // headline replaces the result title "Crashed" for failures that are not crashes
   fail(text,stats,headline){finishTask(false,text,stats||[],headline);}
 };
 // The task's navigation target is the 'task' target of sim.map (js/api/map-target.js); targetPos follows whatever
