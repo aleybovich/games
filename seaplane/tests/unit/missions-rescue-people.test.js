@@ -1,36 +1,31 @@
-// Search and rescue: how the people move (js/features/missions/rescue/people-model.js and the journeys, the skiff
-// and the pier under it). They never go faster than somebody walks, wades or swims, never jump from one place to
-// another, come aboard by the float on their side and the cabin door, row the skiff alongside, get out of the door
-// where the aircraft actually lies at the pier, walk its deck and then stand still.
+// Survivors: how the people move (js/features/missions/rescue/people-model.js and the journeys, the skiff and the
+// deck under it). They never go faster than somebody walks, never jump from one place to another, come aboard by the
+// float that lies against their deck and the cabin door, row the skiff alongside, get out of the door where the
+// aircraft actually lies at the pier, walk its deck and then stand still.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { RESCUE } from '../../js/features/missions/config.js';
 import { BODY } from '../../js/features/missions/rescue/body-model.js';
 import { ankleOfLeg } from '../../js/features/missions/rescue/body-model.js';
-import { DOING, PACE, createMember, hold, path, placeMember, setJourney, stepMember, toLocal, toWorld } from '../../js/features/missions/rescue/journey-model.js';
+import { DOING, PACE, createFrame, createMember, hold, path, rideFrame, setFrame, setJourney, stepMember, toLocal, toWorld } from '../../js/features/missions/rescue/journey-model.js';
 import {
-  PHASE, createParty, isAboard, isAshore, isBoarding, landingNow, placeInSkiff, placeOnShore, startAshore, startBoarding, stepParty,
+  PHASE, createParty, isAboard, isAshore, isBoarding, landingNow, placeInSkiff, placeOnDeck, startAshore, startBoarding, stepParty,
   wantsEngineStopped,
 } from '../../js/features/missions/rescue/people-model.js';
-import { DECK, pierLocal, pierOffShore, pierPoint, standOnPier } from '../../js/features/missions/rescue/pier-model.js';
+import { DECK, pierLocal, standOnPier, waitOnPier } from '../../js/features/missions/rescue/pier-model.js';
+import { cabinDeck, homeDeck, outpostDeck } from '../../js/features/missions/rescue/deck-model.js';
 import { SKIFF_MODE } from '../../js/features/missions/rescue/skiff-model.js';
 import { seededRand } from './helpers/fake-terrain.js';
 
 const DT = 1 / 60;
-/** A beach: dry land north of z = 0, the sea bed falling away to the south. */
-const beach = (x, z) => -z * 0.22;
-const deepSea = () => -20;
-/**
- * The fastest anybody goes: a swimmer's surge after the kick (a walker is slower), and the body in the middle of a
- * long step across a gap. Riders move with what they ride.
- */
+/** The fastest anybody goes: a brisk walk, and the body in the middle of a long step across a gap. Riders move with what they ride. */
 const TOP_SPEED_MS = 1.5;
 const TOP_STEP_MS = 1.9;
 /** The fastest somebody's hips rise or sink: climbing onto a float, stepping down from a door. */
 const TOP_RISE_MS = 1.9;
 
-function world(heightAt, plane) {
-  return { heightAt, waveAt: () => 0, timeS: 0, plane };
+function world(plane) {
+  return { waveAt: () => 0, timeS: 0, plane };
 }
 
 function planeAt(x, z, yaw) {
@@ -71,138 +66,133 @@ function watchMotion(craftSpeed = 0) {
   };
 }
 
-function shoreParty(count = 3) {
+/** An outpost pier whose own +z (toward the shore) points east. */
+const pier = outpostDeck({ x: 1075, z: 500, facing: Math.PI / 2 });
+
+/** A point of the dock's own axes in the world (the reverse of pierLocal). */
+function pierPoint(deck, x, z, out) {
+  const cos = Math.cos(deck.facing);
+  const sin = Math.sin(deck.facing);
+  out.x = deck.x + x * cos + z * sin;
+  out.z = deck.z - x * sin + z * cos;
+  return out;
+}
+
+/** The aircraft at a place of a deck's own axes, its nose turned `off` radians from pointing along the deck's +z. */
+function lyingAt(deck, localX, localZ, off = 0) {
+  const at = pierPoint(deck, localX, localZ, { x: 0, z: 0 });
+  return planeAt(at.x, at.z, deck.facing + Math.PI + off);
+}
+
+function deckParty(deck, count = 3) {
   const party = createParty({ count, rand: seededRand(7) });
-  const stands = [];
-  for (let i = 0; i < count; i++) stands.push({ x: (i - (count - 1) / 2) * 1.5, z: -1.4 });
-  placeOnShore(party, stands, 0);
+  placeOnDeck(party, deck, () => 0);
   return party;
 }
 
+/** The decks people are picked up from, each with a place where a float lies within a step of where they wait. */
+const CABIN_DOCK = cabinDeck({ dockX: -400, dockZ: 250, waterAngle: 0.6, deckY: 1.1, dockLengthM: 6 });
+const HOME_DOCK = homeDeck({ x: 60, z: -90, heading: 0.8 });
+const PICKUPS = [
+  { name: 'the outpost pier', deck: pier, lie: [-3.3, -11, 0] },
+  { name: 'a cabin dock', deck: CABIN_DOCK, lie: [0, -4.0, Math.PI / 2] },
+  { name: 'the home pontoon', deck: HOME_DOCK, lie: [0, 0, Math.PI] },
+];
+
 /* ---------- waiting ---------- */
 
-test('waiting, they signal with both arms from afar and wave when the aircraft is close; nobody leaves the ground', () => {
-  const party = shoreParty();
-  const env = world(beach, planeAt(0, 2000, 0));
+test('waiting on a deck, they signal with both arms from afar and wave when the aircraft is close; nobody leaves the deck', () => {
+  const party = deckParty(pier);
+  const far = pierPoint(pier, 0, -2000, { x: 0, z: 0 });
+  const env = world(planeAt(far.x, far.z, 0));
   const hips = [];
   live(party, env, 3, null, member => hips.push(member.pose.pelvisY));
   assert.ok(party.members.every(member => member.doing === DOING.HAIL), 'far off: both arms');
-  env.plane = planeAt(0, 200, 0);
+  const near = pierPoint(pier, 0, -200, { x: 0, z: 0 });
+  env.plane = planeAt(near.x, near.z, 0);
   live(party, env, 3, null, member => hips.push(member.pose.pelvisY));
   assert.ok(party.members.every(member => member.doing === DOING.WAVE), 'close: a wave');
   assert.ok(Math.max(...hips) - Math.min(...hips) < 0.08, 'they stand: the hips hardly move, ' + (Math.max(...hips) - Math.min(...hips)));
-  for (const member of party.members) {
-    assert.equal(member.z, -1.4, 'where they were put');
-    assert.ok(Math.abs(member.baseY - beach(member.x, member.z)) < 1e-9, 'feet on the beach');
-  }
+  party.members.forEach((member, index) => {
+    const at = pierLocal(pier, member.x, member.z, { x: 0, z: 0 });
+    const wait = waitOnPier(index, pier);
+    assert.ok(Math.abs(at.x - wait.x) < 1e-6 && Math.abs(at.z - wait.z) < 1e-6, 'where they were put');
+    assert.ok(Math.abs(member.baseY - pier.deckY) < 1e-9, 'feet on the deck');
+  });
   assert.equal(wantsEngineStopped(party), false);
 });
 
-/* ---------- coming aboard from a beach ---------- */
+/* ---------- coming aboard from a deck ---------- */
 
-test('from a beach they walk in, wade, swim out and climb aboard: at a person\'s speed, without a jump', () => {
-  const party = shoreParty();
-  const env = world(beach, planeAt(3, 30, Math.PI / 2 + 0.2));
-  stepParty(party, env, DT);
-  startBoarding(party);
-  assert.equal(isBoarding(party), true);
-  assert.equal(wantsEngineStopped(party), true, 'nobody swims up to a turning propeller');
-  const motion = watchMotion();
-  const did = new Set();
-  let swimmingLow = 0;
-  live(party, env, 200, () => isAboard(party), (member, before) => {
-    motion.each(member, before);
-    did.add(member.doing);
-    if (member.doing === DOING.SWIM) swimmingLow = Math.min(swimmingLow, member.pose.pelvisY);
-  });
-  assert.equal(isAboard(party), true, 'everybody is in');
-  for (const doing of [DOING.WADE, DOING.SWIM, DOING.MOVE, DOING.WALK, DOING.GONE]) assert.ok(did.has(doing), 'they ' + doing);
-  assert.ok(swimmingLow < -0.1, 'a swimmer lies in the water: the hips ' + swimmingLow.toFixed(2) + ' m under it');
-  assert.ok(env.timeS > 25 && env.timeS < 110, 'about a minute for 30 m and three people: ' + env.timeS.toFixed(0) + ' s');
-  assert.ok(motion.seen.speed > 0.9, 'they did move: ' + motion.seen.speed);
-  assert.equal(wantsEngineStopped(party), false, 'all in: the engine may run again');
-  assert.ok(party.members.every(member => !member.visible && member.aboard));
+test('from a deck they step down onto the float that lies against it and climb aboard: at a walk, without a jump', () => {
+  for (const { name, deck, lie } of PICKUPS) {
+    const party = deckParty(deck);
+    const env = world(lyingAt(deck, lie[0], lie[1], lie[2]));
+    stepParty(party, env, DT);
+    assert.equal(landingNow(party, deck).ok, true, `${name}: a float within a step of the deck (gap ${landingNow(party, deck).gapM.toFixed(2)} m)`);
+    startBoarding(party);
+    assert.equal(isBoarding(party), true);
+    const motion = watchMotion();
+    const did = new Set();
+    let lowest = Infinity;
+    live(party, env, 200, () => isAboard(party), (member, before) => {
+      motion.each(member, before);
+      did.add(member.doing);
+      if (member.visible) lowest = Math.min(lowest, member.baseY);
+      if (member.visible && member.frame === party.craft) assert.equal(wantsEngineStopped(party), true, 'nobody is on a float beside a turning propeller');
+    });
+    assert.equal(isAboard(party), true, `${name}: everybody is in`);
+    for (const doing of [DOING.MOVE, DOING.WALK, DOING.GONE]) assert.ok(did.has(doing), `${name}: they ${doing}`);
+    assert.ok(lowest > 0, `${name}: nobody gets wet: the lowest feet ${lowest.toFixed(2)} m above the sea`);
+    assert.ok(env.timeS > 8 && env.timeS < 90, `${name}: three people take ${env.timeS.toFixed(0)} s`);
+    assert.equal(wantsEngineStopped(party), false, 'all in: the engine may run again');
+    assert.ok(party.members.every(member => !member.visible && member.aboard));
+  }
 });
 
-test('they come aboard by the float on their side and the cabin door, one at a time on the float', () => {
-  for (const yaw of [Math.PI / 2, -Math.PI / 2, 0.3, Math.PI - 0.4]) {
-    const party = shoreParty();
-    const env = world(beach, planeAt(2, 28, yaw));
+test('they come aboard by the float against the deck and the cabin door, one at a time on the float', () => {
+  for (const { name, deck, lie } of PICKUPS) {
+    const party = deckParty(deck);
+    const env = world(lyingAt(deck, lie[0], lie[1], lie[2]));
     stepParty(party, env, DT);
     startBoarding(party);
-    const local = { x: 0, z: 0 };
-    const beachSide = toLocal(party.craft, 0, -1.4, local).x >= 0 ? 1 : -1;
-    assert.equal(party.side, beachSide, 'the float toward the beach');
+    const side = landingNow(party, deck).side;
     const last = party.members.map(() => ({ x: 0, z: 0 }));
-    let onFloat = 0;
-    live(party, env, 240, () => isAboard(party), member => {
+    live(party, env, 200, () => isAboard(party), member => {
       if (!member.visible) return;
       toLocal(party.craft, member.x, member.z, last[member.index]);
-      const at = last[member.index];
-      // on the aircraft they are on that float, or going in at the door: never across its middle or on the far float
-      if (member.frame === party.craft) assert.ok(party.side * at.x > 0, 'on their side of the aircraft');
-      // in the water they keep clear of the propeller: never close in front of the nose
-      if (!member.frame) assert.ok(!(Math.abs(at.x) < 1 && at.z < -2.5 && at.z > -7), 'not under the propeller');
+      if (member.frame === party.craft) assert.equal(Math.sign(last[member.index].x), side, `${name}: on the float against the deck`);
+      const riders = party.members.filter(other => other.visible && other.frame === party.craft);
+      assert.ok(riders.length <= 2, 'two on the aircraft at most');
+      if (riders.length === 2) assert.ok(Math.hypot(riders[0].x - riders[1].x, riders[0].z - riders[1].z) > 0.9, 'apart');
     });
-    party.members.forEach(member => {
-      if (member.frame === party.craft && member.visible) onFloat++;
-    });
-    assert.equal(onFloat, 0);
-    assert.equal(isAboard(party), true, 'yaw ' + yaw);
+    assert.equal(isAboard(party), true, name);
     for (const at of last) {
       assert.ok(Math.abs(at.z - RESCUE.DOOR_Z_M) < 0.05, 'they vanish at the door: ' + at.z);
-      assert.ok(Math.abs(at.x - party.side * RESCUE.CABIN_X_M) < 0.05, 'inside the cabin: ' + at.x);
+      assert.ok(Math.abs(at.x - side * RESCUE.CABIN_X_M) < 0.05, 'inside the cabin: ' + at.x);
     }
   }
 });
 
-test('on the float they keep out of each other\'s way, and swimmers keep apart', () => {
-  const party = shoreParty();
-  const env = world(beach, planeAt(3, 30, Math.PI / 2));
+test('they stay on the deck until a float lies against it; an aircraft that drifts off is given up until it is back', () => {
+  const party = deckParty(pier);
+  const env = world(lyingAt(pier, -9, -11));
+  stepParty(party, env, DT);
+  assert.equal(landingNow(party, pier).ok, false, 'too far off to step across');
+  startBoarding(party);
+  live(party, env, 20);
+  assert.equal(wantsEngineStopped(party), false, 'the engine runs: the pilot has to come closer');
+  for (const member of party.members) assert.ok(Math.abs(member.baseY - pier.deckY) < 1e-9, 'still on the deck');
+  // far off: they wait again
+  env.plane = lyingAt(pier, -9 - RESCUE.BOARD_GIVE_UP_M, -11);
+  live(party, env, 2);
+  assert.equal(party.phase, PHASE.WAIT, 'they wait again');
+  // alongside: they come aboard
+  env.plane = lyingAt(pier, -3.3, -11);
   stepParty(party, env, DT);
   startBoarding(party);
-  let closest = Infinity;
-  live(party, env, 200, () => isAboard(party), () => {
-    // one climbs in at the door while the next hauls themselves out of the water further aft: never more
-    const riders = party.members.filter(member => member.visible && (member.frame === party.craft || member.doing === DOING.MOVE));
-    assert.ok(riders.length <= 2, 'two on the aircraft at most');
-    if (riders.length === 2) assert.ok(Math.hypot(riders[0].x - riders[1].x, riders[0].z - riders[1].z) > 0.9, 'apart');
-    const swimmers = party.members.filter(member => member.visible && !member.frame && member.doing === DOING.SWIM);
-    for (const a of swimmers) for (const b of swimmers) if (a !== b) closest = Math.min(closest, Math.hypot(a.x - b.x, a.z - b.z));
-  });
-  assert.ok(closest > 0.7, 'swimmers do not swim into each other: ' + closest.toFixed(2) + ' m');
-});
-
-test('an aircraft that still drifts a little is boarded all the same; one that drifts off is given up until it is back', () => {
-  const party = shoreParty();
-  const env = world(beach, planeAt(3, 26, Math.PI / 2));
-  stepParty(party, env, DT);
-  startBoarding(party);
-  env.plane.speed = 0.3;
-  const motion = watchMotion(0.3);
-  live(party, env, 300, () => isAboard(party), (member, before) => {
-    if (member.index === 0) env.plane.x += 0.3 * DT / 3;
-    motion.each(member, before);
-  });
-  assert.equal(isAboard(party), true, 'boarded while drifting at 0.3 m/s');
-  // drifting away faster than anybody swims
-  const left = shoreParty();
-  const off = world(beach, planeAt(3, 26, Math.PI / 2));
-  stepParty(left, off, DT);
-  startBoarding(left);
-  off.plane.speed = 2.5;
-  live(left, off, 120, () => !isBoarding(left), member => {
-    if (member.index === 0) off.plane.z += 2.5 * DT;
-  });
-  assert.equal(left.phase, PHASE.WAIT, 'they wait again');
-  assert.equal(wantsEngineStopped(left), false, 'the engine is started for the pilot to come back');
-  assert.ok(left.planeAwayM > RESCUE.BOARD_GIVE_UP_M);
-  off.plane.speed = 0;
-  off.plane.z = left.members[0].z + 20;
-  stepParty(left, off, DT);
-  startBoarding(left);
-  live(left, off, 300, () => isAboard(left), watchMotion().each);
-  assert.equal(isAboard(left), true, 'and come aboard when it is back');
+  live(party, env, 200, () => isAboard(party), watchMotion().each);
+  assert.equal(isAboard(party), true, 'and come aboard when it is back');
 });
 
 /* ---------- coming aboard from the skiff ---------- */
@@ -211,7 +201,7 @@ test('the skiff is rowed over, made fast and hauled alongside the float; its cre
   for (const [count, yaw] of [[2, 0.4], [1, 2.6], [2, -1.9]]) {
     const party = createParty({ count, rand: seededRand(3) });
     placeInSkiff(party, 0, 0, yaw);
-    const env = world(deepSea, planeAt(15, 9, 1.1));
+    const env = world(planeAt(15, 9, 1.1));
     live(party, env, 1);
     assert.equal(party.skiff.mode, SKIFF_MODE.ADRIFT);
     for (const member of party.members) assert.ok(Math.abs(member.baseY - 0.17) < 1e-6, 'standing on the floor boards');
@@ -257,7 +247,7 @@ test('the skiff is rowed over, made fast and hauled alongside the float; its cre
 test('one person in the skiff rows it themselves; passengers sit while the first rows', () => {
   const party = createParty({ count: 2, rand: seededRand(5) });
   placeInSkiff(party, 0, 0, 0);
-  const env = world(deepSea, planeAt(20, 5, 0.5));
+  const env = world(planeAt(20, 5, 0.5));
   live(party, env, 0.5);
   startBoarding(party);
   live(party, env, 8);
@@ -273,14 +263,10 @@ test('one person in the skiff rows it themselves; passengers sit while the first
 
 /* ---------- coming ashore at the pier ---------- */
 
-const WATER = { x: 1000, z: 500, shoreAng: 0, shoreDist: 120 }; // the shore is to the east
-const pier = pierOffShore(WATER);
-
-/** The aircraft at a place of the dock's own axes, its nose turned `off` radians from pointing at the shore. */
-function berthedAt(localX, localZ, off = 0) {
-  const at = pierPoint(pier, localX, localZ, { x: 0, z: 0 });
-  return planeAt(at.x, at.z, pier.facing + Math.PI + off);
-}
+/** The aircraft at a place of the pier's own axes, its nose turned `off` radians from pointing at the shore. */
+const berthedAt = (localX, localZ, off = 0) => lyingAt(pier, localX, localZ, off);
+/** Where the aircraft lies alongside the pier in these tests, in the pier's own axes (m). */
+const BERTH = { x: -3.3, z: -6 };
 
 function partyAboard(env, count = 3) {
   const party = createParty({ count, rand: seededRand(11) });
@@ -292,9 +278,9 @@ function partyAboard(env, count = 3) {
 const onDeck = (at, rect, slack = 0.02) => at.x >= rect.x0 - slack && at.x <= rect.x1 + slack && at.z >= rect.z0 - slack && at.z <= rect.z1 + slack;
 
 test('at the pier they get out of the cabin door where the aircraft lies, not at the end of the pier', () => {
-  const berths = [[RESCUE.PIER_BERTH_X_M, RESCUE.PIER_BERTH_Z_M, 0], [-3.3, 4, 0], [3.2, -2, Math.PI], [0.4, -15.3, Math.PI / 2]];
+  const berths = [[BERTH.x, BERTH.z, 0], [-3.3, 4, 0], [3.2, -2, Math.PI], [0.4, -15.3, Math.PI / 2]];
   for (const [x, z, off] of berths) {
-    const env = world(deepSea, berthedAt(x, z, off));
+    const env = world(berthedAt(x, z, off));
     const party = partyAboard(env);
     assert.ok(party.members.every(member => !member.visible), 'in the cabin');
     const first = party.members.map(() => null);
@@ -313,8 +299,8 @@ test('at the pier they get out of the cabin door where the aircraft lies, not at
 });
 
 test('they step down onto the float, across onto the deck beside it, walk the deck to the shed and stand still', () => {
-  for (const [x, z, off] of [[RESCUE.PIER_BERTH_X_M, RESCUE.PIER_BERTH_Z_M, 0], [0.4, -15.3, Math.PI / 2], [3.3, 6, Math.PI]]) {
-    const env = world(deepSea, berthedAt(x, z, off));
+  for (const [x, z, off] of [[BERTH.x, BERTH.z, 0], [0.4, -15.3, Math.PI / 2], [3.3, 6, Math.PI]]) {
+    const env = world(berthedAt(x, z, off));
     const party = partyAboard(env);
     assert.equal(party.side, landingNow(party, pier).side, 'the float against the pier');
     const motion = watchMotion();
@@ -332,7 +318,7 @@ test('they step down onto the float, across onto the deck beside it, walk the de
       if (!steppedOn[member.index]) steppedOn[member.index] = { x: local.x, z: local.z };
       assert.ok(onDeck(local, DECK.pier) || onDeck(local, DECK.platform), `on the deck: ${local.x.toFixed(2)}, ${local.z.toFixed(2)}`);
       assert.ok(!onDeck(local, DECK.shed, -0.15), 'not through the shed');
-      assert.ok(Math.abs(member.baseY - RESCUE.PIER_DECK_M) < 1e-6, 'feet on the deck');
+      assert.ok(Math.abs(member.baseY - pier.deckY) < 1e-6, 'feet on the deck');
       for (const other of party.members) {
         if (other !== member && other.frame === party.dock) closest = Math.min(closest, Math.hypot(other.x - member.x, other.z - member.z));
       }
@@ -361,7 +347,7 @@ test('they step down onto the float, across onto the deck beside it, walk the de
 });
 
 test('they stay in the cabin until a float lies against the pier, and the engine is stopped only then', () => {
-  const env = world(deepSea, berthedAt(-9, -6));
+  const env = world(berthedAt(-9, -6));
   const party = partyAboard(env);
   live(party, env, 6);
   assert.ok(party.members.every(member => !member.visible), 'six metres off: nobody gets out');
@@ -369,7 +355,7 @@ test('they stay in the cabin until a float lies against the pier, and the engine
   const landing = landingNow(party, pier);
   assert.equal(landing.ok, false);
   assert.ok(landing.gapM > 5 && landing.gapM < 7.5, 'the nearer float is ' + landing.gapM.toFixed(1) + ' m from the deck');
-  Object.assign(env.plane, berthedAt(RESCUE.PIER_BERTH_X_M, RESCUE.PIER_BERTH_Z_M));
+  Object.assign(env.plane, berthedAt(BERTH.x, BERTH.z));
   live(party, env, 3);
   assert.equal(wantsEngineStopped(party), true, 'alongside');
   assert.ok(party.members.some(member => member.visible), 'out they come');
@@ -378,7 +364,7 @@ test('they stay in the cabin until a float lies against the pier, and the engine
 });
 
 test('an aircraft that slides along the pier while they get out does not carry anybody through the air', () => {
-  const env = world(deepSea, berthedAt(RESCUE.PIER_BERTH_X_M, -8));
+  const env = world(berthedAt(BERTH.x, -8));
   const party = partyAboard(env);
   const along = pierPoint(pier, 0, 1, { x: 0, z: 0 });
   const way = { x: along.x - pier.x, z: along.z - pier.z };
@@ -397,12 +383,12 @@ test('an aircraft that slides along the pier while they get out does not carry a
 test('end-on or at the platform, they get out by whichever float lies against the deck, and all get ashore', () => {
   // land() is called as the aircraft comes in (its floats not yet where they will rest), then it lies:
   const rests = [
-    [0, RESCUE.PIER_BERTH_Z_M - 9, 0, 0, DECK.pier.z0 - 2.4, Math.PI / 2], // across the pier's end
-    [0, RESCUE.PIER_BERTH_Z_M - 9, 0, 0.6, DECK.pier.z0 - 4.1, 0], // nose in to it
+    [0, BERTH.z - 9, 0, 0, DECK.pier.z0 - 2.4, Math.PI / 2], // across the pier's end
+    [0, BERTH.z - 9, 0, 0.6, DECK.pier.z0 - 4.1, 0], // nose in to it
     [6, 13.4, 0, DECK.platform.x1 + 1.9, 13.4, 0], // along the platform's side, the right float against it
   ];
   for (const [x0, z0, off0, x, z, off] of rests) {
-    const env = world(deepSea, berthedAt(x0, z0, off0));
+    const env = world(berthedAt(x0, z0, off0));
     const party = partyAboard(env);
     Object.assign(env.plane, berthedAt(x, z, off));
     const motion = watchMotion();
@@ -418,7 +404,7 @@ test('end-on or at the platform, they get out by whichever float lies against th
 });
 
 test('if the aircraft drifts off with somebody on the float, they climb back in, the engine is released, and they get out again once it is back', () => {
-  const env = world(deepSea, berthedAt(RESCUE.PIER_BERTH_X_M, RESCUE.PIER_BERTH_Z_M));
+  const env = world(berthedAt(BERTH.x, BERTH.z));
   const party = partyAboard(env);
   let onFloat = null;
   live(party, env, 20, () => party.members.some(m => m.visible && m.frame === party.craft && (onFloat = m)));
@@ -446,7 +432,7 @@ test('if the aircraft drifts off with somebody on the float, they climb back in,
   const landing = landingNow(party, pier);
   assert.ok(!landing.ok && landing.gapM > 3, 'the gap is there for the objective to tell: ' + landing.gapM.toFixed(1) + ' m');
   // brought alongside again (nobody is out while it is moved): out they come, and all get ashore
-  Object.assign(env.plane, berthedAt(RESCUE.PIER_BERTH_X_M, RESCUE.PIER_BERTH_Z_M + 3));
+  Object.assign(env.plane, berthedAt(BERTH.x, BERTH.z + 3));
   live(party, env, 150, () => isAshore(party), watchMotion().each);
   assert.equal(isAshore(party), true);
 });
@@ -455,9 +441,10 @@ test('if the aircraft drifts off with somebody on the float, they climb back in,
 
 test('walking, the planted foot stays where it was put, and the walk ends standing', () => {
   const member = createMember(0, seededRand(2));
-  placeMember(member, 0, 0, 0);
-  setJourney(member, [path({ frame: null, points: (m, env, corners) => corners.push(0, 9) }), hold({})]);
-  const env = { heightAt: () => 0.4, waveAt: () => 0, timeS: 0 };
+  const deck = setFrame(createFrame(), 0, 0.4, 0, 0, 0);
+  rideFrame(member, deck, 0, 0, 0, 0);
+  setJourney(member, [path({ frame: deck, points: (m, env, corners) => corners.push(0, 9) }), hold({})]);
+  const env = { waveAt: () => 0, timeS: 0 };
   const ankle = { fwd: 0, up: 0 };
   const feet = { L: null, R: null };
   let planted = 0;

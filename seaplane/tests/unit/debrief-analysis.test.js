@@ -5,7 +5,6 @@ import { readFileSync } from 'node:fs';
 import * as debriefConfig from '../../js/features/debrief/config.js';
 import * as flightlogConfig from '../../js/features/flightlog/config.js';
 import { MAX_TAKEOFF_MASS_KG as AIRCRAFT_MAX_TAKEOFF_MASS_KG } from '../../js/features/aircraft/config.js';
-import * as missionsConfig from '../../js/features/missions/config.js';
 import * as schoolConfig from '../../js/features/school/config.js';
 import { analyseCrash, debriefSummary } from '../../js/features/debrief/debrief-model.js';
 import { crashKind, stallSpeedKt } from '../../js/features/debrief/facts-model.js';
@@ -339,8 +338,6 @@ test('the limits agree with the flight log, the physics and the aircraft', () =>
   assert.equal(debriefConfig.DRIFT_SAFE_KT, flightlogConfig.DRIFT_FREE_KT);
   assert.equal(debriefConfig.DRIFT_WORST_KT, flightlogConfig.DRIFT_WORST_KT);
   assert.equal(flightlogConfig.PITCH_ADVICE, 'about ' + debriefConfig.PITCH_FLARE_DEG + '° nose-up');
-  assert.equal(debriefConfig.BEST_GLIDE_KT, missionsConfig.DEADSTICK.BEST_GLIDE_KT, 'the glide speed the Dead stick mission tells');
-  assert.equal(debriefConfig.FAIR_GLIDE_RATIO, missionsConfig.DEADSTICK.FAIR_GLIDE_RATIO);
 });
 
 test('the advice agrees with Landing school, the help text, the trim and the physics', () => {

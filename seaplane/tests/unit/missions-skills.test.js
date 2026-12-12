@@ -1,14 +1,13 @@
-// The missions' answers for the work mode's skill jobs (the 'missions' service, skills/): sights along a route,
-// a pickup on open water, the short lakes around a dock, "stopped there", and smooth flying from any start.
+// The missions' answers for the work game's jobs (the 'missions' service, skills/): sights along a route, a pickup
+// on open water, "stopped there", and smooth flying from any start.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { COMFORT, RESCUE, SCENIC, SHORTLAKE, SKILLS } from '../../js/features/missions/config.js';
+import { COMFORT, RESCUE, SCENIC, SKILLS } from '../../js/features/missions/config.js';
 import {
-  findShortLakes, isAtLakeStop, isAtPickupSpot, isClearOfEnds, orderAlongRoute, placeRandom, planPickupNear, planSightsAlong,
-  routeViewpoints, shareAlong,
+  isAtPickupSpot, isClearOfEnds, orderAlongRoute, placeRandom, planPickupNear, planSightsAlong, routeViewpoints, shareAlong,
+  sightArea,
 } from '../../js/features/missions/skills/skills-model.js';
 import { createSmoothness, feelPlane, smoothLanding, smoothReport, smoothScore } from '../../js/features/missions/skills/smoothness-model.js';
-import { isAtPickup } from '../../js/features/missions/rescue/search-model.js';
 import { isSightSeen } from '../../js/features/missions/scenic/sights-model.js';
 import { isStoppedNear } from '../../js/features/missions/shared/stop-model.js';
 import { isClearWater } from '../../js/features/missions/shared/terrain-probe.js';
@@ -81,8 +80,9 @@ test('sights along routes in the real terrain are close to the route and can be 
   for (const [from, to] of routes) {
     const sights = planSightsAlong(terrainHeight, from, to, seededRand(11));
     assert.ok(sights.length >= 2 && sights.length <= 3);
-    const reach = Math.max(SKILLS.SIGHT_SEARCH_MIN_RADIUS_M, distance2d(from, to) / 2 + SKILLS.SIGHT_ROUTE_MARGIN_M);
-    const middle = { x: (from.x + to.x) / 2, z: (from.z + to.z) / 2 };
+    const middle = sightArea(from, to);
+    const reach = middle.radiusM;
+    assert.equal(reach, Math.max(SKILLS.SIGHT_SEARCH_MIN_RADIUS_M, distance2d(from, to) / 2 + SKILLS.SIGHT_ROUTE_MARGIN_M));
     for (const sight of sights) {
       assert.ok(distance2d(middle, sight) <= reach + SCENIC.PEAK_CLIMB_STEP_M * SCENIC.PEAK_CLIMB_STEPS, 'near the route');
       assert.ok(isSightSeen(sight, { x: sight.x, y: Math.max(0, sight.y) + 150, z: sight.z }), 'seen flying over it low');
@@ -111,37 +111,15 @@ test('a pickup on open water near the middle of the route, with landing room; no
   assert.ok(real && terrainHeight(real.x, real.z) < -1.5, 'the real coast has water for it');
 });
 
-test('stopped there: afloat, slower than a crawl, close enough (the rescue and short lake rules)', () => {
+test('stopped there: afloat, slower than a crawl, close enough (the pick-up rule)', () => {
   const spot = { x: 100, z: 0 };
   const here = over => plane(Object.assign({ onWater: true, groundSpeed: 0.5, pos: { x: 100 + 30, z: 0 } }, over));
   assert.equal(isStoppedNear(here(), spot, 45), true);
   assert.equal(isStoppedNear(here({ onWater: false }), spot, 45), false, 'not in the air');
   assert.equal(isStoppedNear(here({ groundSpeed: 3 }), spot, 45), false, 'still moving');
   assert.equal(isStoppedNear(here({ pos: { x: 160, z: 0 } }), spot, 45), false, 'too far');
-  assert.equal(isAtPickup(here({ pos: { x: 155, z: 0 } }), spot), true, `the rescue takes ${RESCUE.PICKUP_RADIUS_M} m`);
-  assert.equal(isAtPickupSpot(here({ pos: { x: 155, z: 0 } }), spot), true);
-  assert.equal(isAtLakeStop(here({ pos: { x: 155, z: 0 } }), spot), false, `the lake's buoy ${SHORTLAKE.PICKUP_RADIUS_M} m`);
-  assert.equal(isAtLakeStop(here(), spot), true);
-});
-
-/* ---------- short lakes ---------- */
-
-test('short lakes around a place in the real terrain: named, with a buoy in the water, the same every time', () => {
-  const { terrainHeight } = loadTerrain();
-  const centre = { x: 3000, z: -2000 };
-  const lakes = findShortLakes(terrainHeight, centre);
-  assert.ok(lakes.length >= 1, 'the coast has short lakes');
-  for (const lake of lakes) {
-    assert.match(lake.id, /^lake:-?\d+,-?\d+$/);
-    assert.match(lake.name, /(Tarn|Pond|Hole|Basin)( \d+)?$/);
-    assert.ok(terrainHeight(lake.x, lake.z) < -1.5, 'the buoy is in deep water');
-    const away = distance2d(centre, lake.lake);
-    assert.ok(away >= SKILLS.LAKE_SEARCH_MIN_M - 600 && away <= SKILLS.LAKE_SEARCH_MAX_M + 600, `in the ring: ${away}`);
-    assert.ok(lake.lengthM >= SHORTLAKE.LENGTH_MIN_M && lake.lengthM <= SHORTLAKE.LENGTH_MAX_M, 'short');
-  }
-  assert.equal(new Set(lakes.map(lake => lake.name)).size, lakes.length, 'no two alike');
-  assert.deepEqual(findShortLakes(terrainHeight, centre), lakes);
-  assert.deepEqual(findShortLakes(openSea(), centre), [], 'none in open sea');
+  assert.equal(isAtPickupSpot(here({ pos: { x: 155, z: 0 } }), spot), true, `a pick-up takes ${RESCUE.PICKUP_RADIUS_M} m`);
+  assert.equal(isAtPickupSpot(here({ pos: { x: 165, z: 0 } }), spot), false);
 });
 
 test('a place always gets the same random series', () => {

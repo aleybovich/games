@@ -247,7 +247,7 @@ function launchJourney(mech, cfg) {
   ];
 }
 
-/** The mechanic at the tiller of a launch (launch-model.js createLaunch) that is on its way. side: the float it makes for. */
+/** The mechanic at the wheel of a launch (launch-model.js createLaunch) that is on its way. side: the float it makes for. */
 export function placeInLaunch(mech, launch, side, cfg = MECHANIC) {
   const party = mech.party;
   const skiff = launch.skiff;

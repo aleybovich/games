@@ -200,7 +200,7 @@ function everyone(party, test) {
 }
 
 /**
- * One step of the party's time. env: { heightAt(x, z), waveAt(x, z), timeS, plane, wind } with plane null (nobody
+ * One step of the party's time. env: { waveAt(x, z), timeS, plane, wind } with plane null (nobody
  * about) or { x, y, z, yaw (its rotation.y), pitch, speed, onWater }; wind: the air at the party, { x, z } m/s (it
  * carries a skiff; left out: calm).
  */

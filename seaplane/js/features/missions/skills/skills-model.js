@@ -43,6 +43,7 @@ function sightSearch(radiusM, cfg) {
   return Object.assign({}, SCENIC, {
     SEARCH_MIN_M: 0,
     SEARCH_MAX_M: radiusM,
+    LANDMARK_MAX_M: radiusM,
     SIGHT_COUNT: cfg.SIGHT_COUNT,
     SIGHT_COUNT_MIN: cfg.SIGHT_COUNT_MIN,
     PROBES_PER_KIND: cfg.SIGHT_PROBES_PER_KIND,
@@ -63,14 +64,23 @@ export function routeViewpoints(heightAt, from, to, rand, cfg = SKILLS) {
   });
 }
 
+/** Sights for the route from -> to are looked for round this point, this far out: { x, z, radiusM }. */
+export function sightArea(from, to, cfg = SKILLS) {
+  const middle = midpoint(from, to);
+  middle.radiusM = Math.max(cfg.SIGHT_SEARCH_MIN_RADIUS_M, distance2d(from, to) * HALF + cfg.SIGHT_ROUTE_MARGIN_M);
+  return middle;
+}
+
 /**
- * Two or three named sights (a peak, a narrow fjord, an island, a sea cliff: the scenic flight's finder) near
- * the route from `from` to `to`, in the order a flight along it passes them: [{ kind, name, x, y, z }]. Never
- * empty: plain viewpoints beside the route where the terrain offers nothing.
+ * Two or three named sights near the route from `from` to `to`, in the order a flight along it passes them:
+ * [{ kind, name, x, y, z }]: landmarks first (`landmarks`: sights of kind 'landmark' in the sight area: a
+ * lighthouse, a waterfall, a glacier), then a peak, a narrow fjord, an island, a sea cliff. Never empty: plain
+ * viewpoints beside the route where the terrain offers nothing.
  */
-export function planSightsAlong(heightAt, from, to, rand, cfg = SKILLS) {
-  const radiusM = Math.max(cfg.SIGHT_SEARCH_MIN_RADIUS_M, distance2d(from, to) * HALF + cfg.SIGHT_ROUTE_MARGIN_M);
-  const found = planTour(heightAt, midpoint(from, to), rand, sightSearch(radiusM, cfg)).filter(sight => isClearOfEnds(from, to, sight, cfg));
+export function planSightsAlong(heightAt, from, to, rand, cfg = SKILLS, landmarks = []) {
+  const area = sightArea(from, to, cfg);
+  const near = landmarks.filter(sight => isClearOfEnds(from, to, sight, cfg));
+  const found = planTour(heightAt, area, rand, sightSearch(area.radiusM, cfg), near).filter(sight => isClearOfEnds(from, to, sight, cfg));
   const sights = found.length >= cfg.SIGHT_COUNT_MIN ? found : routeViewpoints(heightAt, from, to, rand, cfg);
   return orderAlongRoute(from, to, sights);
 }

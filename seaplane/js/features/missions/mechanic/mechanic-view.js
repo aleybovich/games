@@ -107,7 +107,7 @@ export function createMechanicView(sim, spec, rand) {
   const loose = new THREE.Group(); // the can while it stands on the float
   const craft = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, speed: 0, onWater: false };
   const air = { x: 0, z: 0 };
-  const env = { heightAt: (x, z) => world.heightAt(x, z), waveAt: (x, z) => world.waveAt(x, z), timeS: 0, plane: craft, wind: air };
+  const env = { waveAt: (x, z) => world.waveAt(x, z), timeS: 0, plane: craft, wind: air };
   const spot = { x: 0, z: 0 };
   const mark = { x: 0, z: 0 };
   let launchScene = null;
@@ -136,7 +136,7 @@ export function createMechanicView(sim, spec, rand) {
       placeAtDock(mech, spec.deck, env.waveAt);
       return;
     }
-    const from = launchStart(env.heightAt, craft, rand() * Math.PI * 2);
+    const from = launchStart((x, z) => world.heightAt(x, z), craft, rand() * Math.PI * 2);
     cameFrom = Math.atan2(Math.sin(from.bearing), -Math.cos(from.bearing));
     const launch = createLaunch(from.x, from.z, craft);
     // it makes for the float on the side it comes from

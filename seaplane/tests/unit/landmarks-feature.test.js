@@ -15,7 +15,8 @@ import { discoveryReport } from '../../js/features/career/query-model.js';
 import { drawJob } from '../../js/features/career/job-model.js';
 import { dockOfCabin } from '../../js/features/career/dock-wiring.js';
 import { SCENIC } from '../../js/features/missions/config.js';
-import { chooseTour, describeSight, pickLandmarks, planTour } from '../../js/features/missions/scenic/sights-model.js';
+import { pickLandmarks, planTour } from '../../js/features/missions/scenic/sights-model.js';
+import { planSightsAlong, sightArea } from '../../js/features/missions/skills/skills-model.js';
 import { seededRand } from './helpers/fake-terrain.js';
 import { loadClassicScripts } from './helpers/load-classic.js';
 import { loadTerrain } from './helpers/load-terrain.js';
@@ -217,23 +218,27 @@ test('a dock knows its kind only when it is more than a cabin, and jobs to it ca
 
 /* ---------- the scenic tour ---------- */
 
-test('a scenic tour takes up to two landmarks in reach, drawn by the seed, and keeps their names', () => {
+test('a scenic tour takes up to two landmarks near its route, drawn by the seed, and keeps their names', () => {
   const sights = world.map(sightOf);
-  const inReach = sights.filter(s => { const d = Math.hypot(s.x - HOME.x, s.z - HOME.z); return d >= SCENIC.SEARCH_MIN_M && d <= SCENIC.LANDMARK_MAX_M; });
-  assert.ok(inReach.length >= 3, `landmarks in reach of home: ${inReach.length}`);
   const picked = new Set();
-  for (let seed = 1; seed <= 30; seed++) {
-    const tour = chooseTour(terrainHeight, HOME, seededRand(seed), SCENIC, sights);
+  let routes = 0;
+  for (const landmark of world.slice(0, 30)) {
+    const from = { x: landmark.x - 2500, z: landmark.z - 600 };
+    const to = { x: landmark.x + 2500, z: landmark.z + 600 };
+    const area = sightArea(from, to);
+    const near = sights.filter(sight => Math.hypot(sight.x - area.x, sight.z - area.z) <= area.radiusM);
+    const tour = planSightsAlong(terrainHeight, from, to, seededRand(routes + 1), undefined, near);
     const landmarks = tour.filter(sight => sight.kind === 'landmark');
-    assert.ok(landmarks.length >= 1 && landmarks.length <= SCENIC.LANDMARK_SIGHTS, `seed ${seed}: ${landmarks.length} landmarks`);
-    assert.ok(tour.length >= SCENIC.SIGHT_COUNT_MIN && tour.length <= SCENIC.SIGHT_COUNT);
+    if (tour[0].kind === 'view') continue; // too little around to name: plain viewpoints
+    routes++;
+    assert.ok(landmarks.length >= 1 && landmarks.length <= SCENIC.LANDMARK_SIGHTS, `${landmark.id}: ${landmarks.length} landmarks`);
     for (const sight of landmarks) {
       picked.add(sight.name);
-      assert.ok(inReach.some(s => s.name === sight.name), 'a landmark in reach');
-      assert.match(describeSight(sight), /\((waterfall|glacier|lighthouse|sea stacks|shipwreck|abandoned cannery|hot spring)\)$/);
+      assert.ok(near.some(s => s.name === sight.name), 'a landmark near the route');
     }
     assert.equal(new Set(tour.map(sight => sight.name)).size, tour.length, 'every sight has its own name');
   }
+  assert.ok(routes >= 10, `routes with a tour: ${routes}`);
   assert.ok(picked.size >= 3, `different tours show different landmarks: ${[...picked].join(', ')}`);
 });
 

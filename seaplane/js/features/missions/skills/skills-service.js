@@ -9,13 +9,20 @@ import { deckOf } from '../rescue/deck-model.js';
 import { createPartyView } from '../rescue/party-view.js';
 import { createMechanicView } from '../mechanic/mechanic-view.js';
 import { feelPlane, createSmoothness, smoothLanding, smoothReport, smoothScore } from './smoothness-model.js';
-import { isAtPickupSpot, placeRandom, planPickupNear, planSightsAlong } from './skills-model.js';
+import { isAtPickupSpot, placeRandom, planPickupNear, planSightsAlong, sightArea } from './skills-model.js';
 
 /** What the pilot is told when pushing the power lever while the mechanic is at work. */
 const MECHANIC_HOLD_HINT = 'Engine stopped while the mechanic works: power stays at idle';
 
 export function createMissionsService(sim) {
   const heightAt = (x, z) => sim.world.heightAt(x, z);
+
+  /** The landmarks a tour from -> to may show (the landmarks feature's, when it is there). */
+  function landmarksNear(from, to) {
+    const landmarks = sim.service('landmarks');
+    const area = sightArea(from, to);
+    return landmarks ? landmarks.sights(area.x, area.z, area.radiusM) : [];
+  }
 
   /** A passenger who feels the flying: { feel(plane, dt), land(landingScore) -> points, score(), report() }. */
   function smoothness(startScore) {
@@ -113,7 +120,7 @@ export function createMissionsService(sim) {
 
   return {
     smoothness,
-    planSights: (from, to, rand) => planSightsAlong(heightAt, from, to, rand),
+    planSights: (from, to, rand) => planSightsAlong(heightAt, from, to, rand, undefined, landmarksNear(from, to)),
     sightSeen: (sight, position) => isSightSeen(sight, position),
     planPickup: (near, rand) => planPickupNear(heightAt, near, rand),
     atPickup: (plane, spot) => isAtPickupSpot(plane, spot),
