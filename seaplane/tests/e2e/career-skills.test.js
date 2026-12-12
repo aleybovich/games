@@ -1,8 +1,9 @@
-// Skill jobs in the work mode (PLAN 1.2, row WF; ARCHITECTURE 4.18): about one card in four is a scenic tour, a
-// rescue pick-up or a short-lake delivery, marked with its own icon and tag. Each is flown to the end here with the
-// debug teleports the other work tests use: the scenic tour's sights are shown and its tip follows the comfort; the
-// rescue's person comes aboard at the pickup on open water and the tip follows the landing there; the short lake has
-// no dock: stopping at its buoy offers UNLOAD. The plans and the scoring come from the missions feature's service.
+// Special jobs in the work game (PLAN 1.2; ARCHITECTURE 4.18): some cards on a board are a scenic tour, a supply run
+// to an outpost pier or a water bomber job, marked with their own icon and tag. Each is flown to the end here with
+// the debug teleports the other work tests use: the scenic tour's sights are shown and its tip follows the comfort;
+// the supply run ends at a pier with no board, where stopping at its berth offers UNLOAD; the water bomber scoops,
+// drops, and is paid by radio when the fire is out. (A paid rescue is a card only when a distress call reaches the
+// dock: tests/unit/career-rescue.test.js, tests/e2e/career-events.test.js.)
 // Phone-size screenshots at Small and Medium text go to tests/artifacts/skilljobs/.
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -95,19 +96,6 @@ function floatAt([spot, offsetM, headingDeg]) {
   window.SeaplaneSim.debug.reset({ x: spot.x + offsetM, z: spot.z, headingDeg: headingDeg || 0 });
 }
 
-/** Where the people of a rescue to be seen are: [{ x, y, z }] (the figures carry the name 'rescue-person'). */
-function peopleShown() {
-  /* global scene */
-  const shown = [];
-  scene.traverse(object => {
-    if (object.name !== 'rescue-person') return;
-    for (let o = object; o; o = o.parent) if (!o.visible) return;
-    const at = object.getWorldPosition(new THREE.Vector3());
-    shown.push({ x: at.x, y: at.y, z: at.z });
-  });
-  return shown;
-}
-
 /** A landing graded by the flight log (as it reports a real one). */
 function gradeLanding([grade, score]) {
   window.SeaplaneSim.emit('landing:graded', { grade, score, crashed: false, touchAndGo: false });
@@ -143,8 +131,19 @@ function pressAction() {
 async function takeAt(found) {
   await game.evaluate(parkAt, found.dockId);
   await game.advance(SETTLE_S);
+  // a dock far from where the aircraft was is asked of the world, which answers in real time
+  const atDock = () => game.evaluate(() => (window.SeaplaneSim.service('career').dock() || {}).id);
+  for (let tries = 0; tries < 20 && (await atDock()) !== found.dockId; tries++) {
+    await game.page.waitForTimeout(250);
+    await game.advance(0.5);
+  }
   const job = await game.evaluate(id => window.SeaplaneSim.service('career').accept(id), found.job.id);
-  assert.ok(job, 'taken: ' + found.job.id);
+  const here = job ? null : await game.evaluate(async () => {
+    const career = window.SeaplaneSim.service('career');
+    const board = await career.board();
+    return { dock: career.dock() && career.dock().id, cards: board && board.jobs.map(card => card.id), job: career.job() && career.job().id, call: career.call(), event: career.event(), crashed: window.SeaplaneSim.plane.crashed };
+  });
+  assert.ok(job, 'taken: ' + found.job.id + ' ' + JSON.stringify(here));
   await game.advance(0.3);
   return job;
 }
@@ -189,8 +188,8 @@ test('boards offer skill cards: their own icon and tag, the route, what they ask
   assert.equal(cards[0].skill, null, 'never the first card');
   const skills = cards.filter(card => card.skill);
   assert.ok(skills.length >= 1);
-  const TAGS = { scenic: 'Scenic tour', rescue: 'Rescue', shortlake: 'Short lake' };
-  const NOTES = { scenic: /· \d sights ·/, rescue: /· pick-up at sea ·/, shortlake: /· no dock ·/ };
+  const TAGS = { scenic: 'Scenic tour', supplyrun: 'Supply run', bomber: 'Water bomber' };
+  const NOTES = { scenic: /· \d sights ·/, supplyrun: /· outpost pier ·/, bomber: /· scoop and drop ·/ };
   for (const card of skills) {
     assert.equal(card.icon, true, 'a skill icon');
     assert.equal(card.tag, TAGS[card.skill]);
@@ -267,118 +266,120 @@ test('scenic tour: the sights lead the way, UNLOAD waits for them, and the tip f
   game.assertNoErrors();
 });
 
-test('rescue: fly to the person adrift, land, taxi up and stop, then bring them to the dock', async () => {
-  const found = await game.evaluate(findSkillJob, 'rescue');
-  assert.ok(found, 'a rescue on a board near home');
+test('supply run: an urgent load to an outpost pier with no board; stopped at its berth, UNLOAD there', async () => {
+  const found = await game.evaluate(findSkillJob, 'supplyrun');
+  assert.ok(found, 'a supply run on a board near home');
   const job = await takeAt(found);
-  const pickup = job.skill.pickup;
+  assert.equal(job.dest.berthless, true, 'no board at the pier');
   let state = await game.evaluate(report);
-  assert.equal(state.payload.kg, 0, 'nobody aboard yet');
-  assert.equal(state.payload.crewKg, CREW_KG);
-  assert.deepEqual(state.target, { x: pickup.x, z: pickup.z, label: 'Pick-up' }, 'the pickup is the target');
+  assert.equal(state.payload.kg, job.kg, 'the load is aboard');
+  assert.deepEqual([state.target.x, state.target.z], [job.dest.x, job.dest.z], 'the pier is the target');
 
-  await game.evaluate(approach, [job.origin, pickup, 900, 120]);
-  await game.advance(1);
-  state = await game.evaluate(report);
-  assert.match(state.objective, new RegExp('^Rescue · ' + job.dest.name + ' \\| \\d+\\.\\d km [NESW]{1,2} · land near the skiff'));
-  assert.deepEqual(state.target, { x: pickup.x, z: pickup.z, label: 'Pick-up' }, 'the marker stays on them all the way');
-  // the person adrift stands in the skiff, waving (the mission's own figure, through the missions service)
-  let people = await game.evaluate(peopleShown);
-  assert.equal(people.length, 1, 'one seat, one person');
-  assert.ok(Math.hypot(people[0].x - pickup.x, people[0].z - pickup.z) < 3, 'in the skiff at the pickup');
-  assert.ok(Math.abs(people[0].y) < 1.5, 'on its floor boards');
-  await shootBoth('rescue-flight');
-
-  // landed near them (graded B, 80), taxied up and stopped alongside
-  await game.evaluate(gradeLanding, ['B', 80]);
-  await game.evaluate(floatAt, [pickup, 15, 90]);
+  await game.evaluate(gradeLanding, ['A', 90]);
+  await game.evaluate(spot => {
+    // on the water 150 m off the pier, whichever way the water lies
+    const sim = window.SeaplaneSim;
+    for (let k = 0; k < 16; k++) {
+      const a = k / 16 * Math.PI * 2;
+      const at = { x: spot.x + Math.sin(a) * 150, z: spot.z - Math.cos(a) * 150 };
+      const mid = { x: spot.x + Math.sin(a) * 75, z: spot.z - Math.cos(a) * 75 };
+      if (sim.world.heightAt(at.x, at.z) < -1.5 && sim.world.heightAt(mid.x, mid.z) < -1) return sim.debug.reset({ x: at.x, z: at.z, headingDeg: 0 });
+    }
+    throw new Error('no water 150 m off the pier');
+  }, job.dest);
   await game.advance(1.5);
-  // they sit down to the oars and row over: nobody is aboard until they have climbed in, the engine stopped meanwhile
   state = await game.evaluate(report);
-  assert.equal(state.job.skill.aboard, false, 'still in the skiff');
-  assert.equal(state.payload.kg, 0);
-  assert.equal(await game.evaluate(() => window.SeaplaneSim.aircraft.engine.running), false, 'the engine is stopped while they come over');
-  people = await game.evaluate(peopleShown);
-  assert.equal(people.length, 1, 'on the way to the aircraft');
-  let before = people[0];
-  let rowed = 0;
-  for (let t = 0; t < 120 && !(await game.evaluate(report)).job.skill.aboard; t += 0.5) {
-    await game.advance(0.5);
-    const now = (await game.evaluate(peopleShown))[0];
-    if (!now) continue;
-    const moved = Math.hypot(now.x - before.x, now.z - before.z);
-    assert.ok(moved <= 1.3, 'no faster than a skiff is rowed or a person steps: ' + moved.toFixed(2) + ' m in half a second');
-    rowed += moved;
-    before = now;
-  }
-  assert.ok(rowed > 5, 'they came over by themselves: ' + rowed.toFixed(1) + ' m');
-  const plane = await game.evaluate(() => ({ x: window.SeaplaneSim.plane.pos.x, z: window.SeaplaneSim.plane.pos.z }));
-  assert.ok(Math.hypot(before.x - plane.x, before.z - plane.z) < 2.5, 'last seen at the aircraft\'s door');
+  assert.equal(state.action, null, 'not at the pier yet');
+  // at the pier's berth, lying along the pier with the nose out to sea
+  await game.evaluate(floatAt, [job.dest, 0, -job.skill.pier.facing * 180 / Math.PI]);
+  await game.advance(1.5);
   state = await game.evaluate(report);
-  assert.equal(state.job.skill.aboard, true, 'picked up');
-  assert.equal(await game.evaluate(() => window.SeaplaneSim.aircraft.engine.running), true, 'the engine runs again');
-  assert.equal(state.job.skill.score, 80, 'the landing beside them is the skill');
-  assert.equal(state.payload.kg, PASSENGER_KG, 'aboard');
-  assert.equal(state.work.job.skill.aboard, true, 'saved at once');
-  assert.deepEqual([state.target.x, state.target.z], [job.dest.x, job.dest.z], 'now to the dock');
-  assert.equal(state.action, null, 'nothing to unload out here');
-  assert.equal((await game.evaluate(peopleShown)).length, 0, 'in the cabin');
-
-  await game.evaluate(gradeLanding, ['A', 99]); // the landing at the dock does not change the rescue's tip
-  await game.evaluate(parkAt, job.dest.id);
-  await game.advance(SETTLE_S);
-  assert.equal((await game.evaluate(report)).action, 'UNLOAD');
+  assert.equal(state.action, 'UNLOAD', 'stopped at the pier');
+  assert.equal(state.dock, null, 'no dock with a board here');
+  await shootBoth('supplyrun-pier');
+  const before = state.money;
   const slip = await unload();
-  const ids = slip.lines.map(line => line.id);
-  assert.deepEqual(ids.filter(id => id !== 'streak'), ['pay', 'skill']);
-  assert.equal(slip.lines[0].label, 'Rescue flight');
-  assert.equal(slip.lines[1].label, 'Rescue landing (80)');
-  assert.equal(slip.lines[1].usd, expectedTip(job.pay, 80));
+  assert.equal(slip.lines[0].id, 'pay');
+  assert.equal(slip.lines[0].usd, job.pay);
+  assert.ok(!slip.lines.some(line => line.id === 'fuel'), 'no fuel: no berth with a pump');
+  state = await game.evaluate(report);
+  assert.equal(state.money, before + slip.totalUsd);
+  assert.equal(state.job, null);
+  assert.equal(state.payload.kg, 0);
   await game.advance(6.5);
+  assert.equal((await game.evaluate(report)).mode, 'fly', 'lying at the pier, the aircraft comes to no harm');
   game.assertNoErrors();
 });
 
-test('short lake: no dock; land on the lake, stop at the buoy and UNLOAD there', async () => {
-  const found = await game.evaluate(findSkillJob, 'shortlake');
-  assert.ok(found, 'a short-lake delivery on a board near home');
+/** Page side: on the step in the home bay until the tank is full (the DROP button comes). -> the seconds it took. */
+function scoopUntilFull() {
+  const sim = window.SeaplaneSim;
+  sim.debug.reset({ x: 47.9, z: -475.4, headingDeg: 40, speed: 24 }); // open water north-east of home
+  let seconds = 0;
+  const full = () => !document.getElementById('b-act').hidden && document.getElementById('b-act-l').textContent === 'DROP';
+  for (; seconds < 40 && !full(); seconds += 0.1) {
+    // held on the step just under flying speed: power on below 23.5 m/s, off above
+    sim.debug.setControls({ pitch: -0.2, roll: 0, yaw: 0, throttle: sim.plane.groundSpeed < 23.5 ? 1 : 0.2, flaps: 0 });
+    sim.debug.advance(0.1);
+  }
+  sim.debug.setControls(null);
+  return { seconds, full: full(), onWater: sim.debug.snapshot().onWater };
+}
+
+/** Page side: level over the fire along the approach with the lowest ground; DROP where the water will land on it. */
+function dropOnFire(fire) {
+  const sim = window.SeaplaneSim;
+  let best = null;
+  for (let k = 0; k < 16; k++) {
+    const a = k / 16 * Math.PI * 2;
+    const ux = Math.sin(a);
+    const uz = -Math.cos(a);
+    let top = -1e9;
+    for (let d = -700; d <= 300; d += 20) top = Math.max(top, sim.world.heightAt(fire.x + ux * d, fire.z + uz * d));
+    if (!best || top < best.top) best = { top, ux, uz, headingDeg: a * 180 / Math.PI };
+  }
+  /* global WATER_DROP_CFG, dropRelease, dropImpact */
+  const groundM = Math.max(0, sim.world.heightAt(fire.x, fire.z));
+  const y = Math.max(groundM + 80, best.top + 50);
+  const speed = 50;
+  // where the model says a load released level at this height and speed lands: that far before the fire
+  const release = dropRelease({ x: 0, y, z: 0 }, { x: best.ux * speed, y: 0, z: best.uz * speed }, 0, 0, WATER_DROP_CFG);
+  const throwM = dropImpact(release, () => groundM, WATER_DROP_CFG).throwM;
+  sim.debug.reset({ x: fire.x - best.ux * (throwM + 100), z: fire.z - best.uz * (throwM + 100), y, speed, headingDeg: best.headingDeg });
+  sim.debug.setControls({ pitch: 0, roll: 0, yaw: 0, throttle: 0.6, flaps: 0 });
+  const before = () => (fire.x - sim.plane.pos.x) * best.ux + (fire.z - sim.plane.pos.z) * best.uz;
+  for (let i = 0; i < 600 && before() > throwM; i++) sim.debug.advance(1 / 60);
+  const released = sim.ui.pressAction();
+  for (let i = 0; i < 12 * 60 && sim.service('career').job() && sim.service('career').job().skill.drops < 1; i++) sim.debug.advance(1 / 60);
+  sim.debug.setControls(null);
+  return { released, crashed: sim.plane.crashed };
+}
+
+test('water bomber: no load; scoop on the step, drop on the fire, and the job is paid by radio when it is out', async () => {
+  await game.evaluate(() => window.SeaplaneSim.store.set('set.dropReplay', 'off')); // the replay is tests/e2e/drop-replay.test.js
+  const found = await game.evaluate(findSkillJob, 'bomber');
+  assert.ok(found, 'a water bomber job on a board near home');
   const job = await takeAt(found);
-  assert.equal(job.dest.berthless, true);
-  assert.match(job.dest.id, /^lake:/);
+  assert.equal(job.kg, 0, 'no load');
   let state = await game.evaluate(report);
-  assert.equal(state.payload.kg, job.kg, 'loaded');
-  assert.deepEqual(state.target, { x: job.dest.x, z: job.dest.z, label: job.dest.name });
-
-  await game.evaluate(approach, [job.origin, job.dest, 1300, 150]);
-  await game.advance(1);
-  state = await game.evaluate(report);
-  assert.match(state.objective, new RegExp('^Short lake · ' + job.dest.name + ' \\| .*land on the lake, stop at the yellow buoy'));
-  await shootBoth('shortlake-flight');
-
-  // landed on the lake, rolling: not yet
-  await game.evaluate(gradeLanding, ['A', 90]);
-  await game.evaluate(floatAt, [job.dest, 120, 0]);
-  await game.advance(1.5);
-  assert.equal((await game.evaluate(report)).action, null, 'not at the buoy yet');
-  await game.evaluate(floatAt, [job.dest, 12, 0]);
-  await game.advance(1.5);
-  state = await game.evaluate(report);
-  assert.equal(state.action, 'UNLOAD', 'stopped at the buoy');
-  assert.equal(state.dock, null, 'no dock here');
-  assert.match(state.objective, /At the buoy: press UNLOAD\./);
-  await shootBoth('shortlake-buoy');
+  assert.equal(state.payload.kg, 0);
+  assert.deepEqual([state.target.x, state.target.z], [job.skill.fire.x, job.skill.fire.z], 'the fire is the target');
+  assert.equal(state.action === 'DROP', false, 'no DROP with an empty tank');
   const before = state.money;
-  const slip = await unload();
-  assert.deepEqual(slip.lines.map(line => line.id).filter(id => id !== 'streak'), ['pay', 'skill'], 'no fuel: no berth');
-  assert.equal(slip.lines[0].label, 'Short-lake delivery');
-  assert.equal(slip.lines[1].label, 'Short-lake landing (90)');
-  assert.equal(slip.lines[1].usd, expectedTip(job.pay, 90));
+
+  const scoop = await game.evaluate(scoopUntilFull);
+  assert.equal(scoop.full, true, `the tank fills on the step: ${JSON.stringify(scoop)}`);
+  const pass = await game.evaluate(dropOnFire, job.skill.fire);
+  assert.equal(pass.released, true, 'DROP released the load');
+  assert.equal(pass.crashed, false);
+  await game.advance(0.5);
   state = await game.evaluate(report);
-  assert.equal(state.money, before + slip.totalUsd);
-  assert.equal(state.payload.kg, 0, 'unloaded');
-  assert.equal(state.job, null);
-  assert.equal(state.action, null, 'no board on a lake');
-  assert.equal(state.work.lastDock.id, found.dockId, 'the journey goes on from the last dock');
-  await shootBoth('slip-shortlake');
+  assert.equal(state.job, null, 'the fire is out: the job is done by itself');
+  const slip = await game.evaluate(() => window.SeaplaneSim.service('career').lastSlip());
+  assert.equal(slip.lines[0].id, 'pay');
+  assert.equal(slip.lines[0].usd, job.pay);
+  assert.equal(state.money, before + slip.totalUsd, 'paid by radio');
+  await shootBoth('bomber-paid');
   await game.advance(6.5);
   game.assertNoErrors();
 });

@@ -308,12 +308,13 @@ export const SKILL_PLAN_SALT = 0x91a7;
 /**
  * A supply run: an urgent load for an outpost pier. The pier is looked for off a shore in this ring round the
  * board's dock (m); it stands this far out from the shore's high ground and the aircraft stops within OUTPOST_STOP_M
- * of its berth, OUTPOST_BERTH_M off the pier's seaward end (the old Supply run task's numbers).
+ * of its berth (the old Supply run task's numbers). The berth, which the target marks, lies OUTPOST_BERTH_M out from
+ * the pier's middle: its deck ends 13 m out, so an aircraft stopped right on the marker lies a wing's length clear.
  */
 export const OUTPOST_MIN_M = 2200;
 export const OUTPOST_MAX_M = 6000;
 export const OUTPOST_FROM_SHORE_M = 40;
-export const OUTPOST_BERTH_M = 14;
+export const OUTPOST_BERTH_M = 24;
 export const OUTPOST_STOP_M = 32;
 export const OUTPOST_GOODS = ['Medicine', 'A generator part', 'Radio batteries', 'Survey gear', 'Pump spares', 'Winter stores'];
 export const OUTPOST_NAMES = ['Outpost', 'Survey camp', 'Fish camp', 'Ranger pier', 'Logging pier', 'Weather post'];

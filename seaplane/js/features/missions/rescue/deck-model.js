@@ -57,7 +57,10 @@ export function cabinDeck(site) {
   };
 }
 
-/** The home pontoon. home: { x, z, heading (radians, the heading the aircraft lies at in the berth) }. */
+/**
+ * The home pontoon. home: { x, z, heading (radians, the heading the aircraft lies at in the berth) }. standsLeadAway:
+ * its places to stand lead away from the berth one behind the other, so the first out takes the furthest one used.
+ */
 export function homeDeck(home) {
   return {
     shape: 'home',
@@ -69,6 +72,7 @@ export function homeDeck(home) {
     rects: [HOME.deck],
     clutter: [],
     stands: HOME.stands,
+    standsLeadAway: true,
     waits: HOME.waits,
     start: HOME.start,
   };

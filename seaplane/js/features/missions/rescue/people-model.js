@@ -458,20 +458,25 @@ function standingAshore(member) {
   return sinceS % (WAVE_FOR_S + WAVE_AGAIN_S) < WAVE_FOR_S ? DOING.WAVE : DOING.IDLE;
 }
 
-/** How far the person who went ashore before this one is, while both are on the deck (m). */
+/**
+ * How far the person who went ashore before this one is, while both walk the deck (m). Somebody who stands in their
+ * place is not waited for: on a small deck (the home pontoon) that place is a step from where the next one gets out.
+ */
 function walkerAhead(party, member) {
   const before = party.members[member.index - 1];
-  if (!before || before.frame !== party.dock) return Infinity;
+  if (!before || before.frame !== party.dock || before.arrived) return Infinity;
   return Math.hypot(before.x - member.x, before.z - member.z);
 }
 
 /**
  * Where person `index` of `count` goes to stand, having stepped onto the deck at `from` (the dock's own axes): the
  * first out walks furthest, so nobody has to pass somebody already standing. Up the pier that is the place nearest
- * the shed; coming off the platform, the one furthest down the pier.
+ * the shed; coming off the platform, the one furthest down the pier; on the home pontoon, the one furthest from the
+ * berth.
  */
 function placeAshore(party, index, count, from) {
-  return standOnPier(isOffPlatform(party.pier, from) ? count - 1 - index : index, party.pier);
+  const furthestFirst = party.pier.standsLeadAway || isOffPlatform(party.pier, from);
+  return standOnPier(furthestFirst ? count - 1 - index : index, party.pier);
 }
 
 /* ---------- coming aboard from a deck ---------- */

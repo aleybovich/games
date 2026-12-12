@@ -403,6 +403,26 @@ test('end-on or at the platform, they get out by whichever float lies against th
   }
 });
 
+test('at every kind of dock, two to four people all get ashore, and nobody walks through somebody who stands', () => {
+  for (const { name, deck, lie } of PICKUPS) {
+    for (const count of [2, 3, 4]) {
+      const env = world(lyingAt(deck, ...lie));
+      const party = createParty({ count, rand: seededRand(11) });
+      stepParty(party, env, DT);
+      startAshore(party, deck, env.waveAt);
+      let nearest = Infinity;
+      live(party, env, 200, () => isAshore(party), member => {
+        if (member.arrived || member.frame !== party.dock) return;
+        for (const other of party.members) {
+          if (other.arrived) nearest = Math.min(nearest, Math.hypot(other.x - member.x, other.z - member.z));
+        }
+      });
+      assert.equal(isAshore(party), true, `${count} people ashore at ${name}`);
+      assert.ok(nearest > 0.45, `${count} at ${name}: a walker came within ${nearest.toFixed(2)} m of somebody standing`);
+    }
+  }
+});
+
 test('if the aircraft drifts off with somebody on the float, they climb back in, the engine is released, and they get out again once it is back', () => {
   const env = world(berthedAt(BERTH.x, BERTH.z));
   const party = partyAboard(env);
