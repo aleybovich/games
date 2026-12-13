@@ -1,4 +1,4 @@
-// sim.ui and sim.map: settings, menu sections, HUD slots, toast, banner, action button, map layers.
+// sim.ui and sim.map: settings, menu sections, HUD slots, toast, action button, map layers.
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -8,6 +8,8 @@ import { launchGame, SIZES } from '../harness/game.mjs';
 const ARTIFACTS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'artifacts');
 /** The longest kind of toast the game says (the short lake mission's, after loading). */
 const LONG_TOAST = '250 kg of drill cores aboard. Too heavy to get out? UNLOAD leaves crates.';
+/** The longest landing grade the toast shows (the flight log, js/features/flightlog/index.js). */
+const LONG_GRADE_TOAST = 'Poor landing · F\u00a035\u00a0· Nose-down touchdown (-3°): the float bows can dig in.';
 
 let game;
 before(async () => {
@@ -349,60 +351,30 @@ test('empty slots take no room', async () => {
   assert.deepEqual(sizes, [0, 0, 0]);
 });
 
-test('toast and banner show their text; the banner takes a kind and can be hidden', async () => {
+test('the toast shows its text and kind and can be hidden; nothing is put in the middle of the view', async () => {
   await game.setSize('phone');
   await game.startTask('free');
   const result = await game.evaluate(() => {
     const sim = window.SeaplaneSim;
-    sim.ui.toast('Cabin discovered');
-    sim.ui.banner('Smooth landing', { text: '-120 fpm, on the centreline', kind: 'good', seconds: 60 });
-    const banner = document.getElementById('banner');
     const toast = document.getElementById('toast');
-    const r = banner.getBoundingClientRect();
-    const shown = {
-      toast: toast.textContent,
-      toastOn: toast.classList.contains('on'),
-      title: document.getElementById('banner-t').textContent,
-      text: document.getElementById('banner-s').textContent,
-      className: banner.className,
-      hidden: banner.hidden,
-      rect: { left: r.left, top: r.top, right: r.right, bottom: r.bottom },
-      view: { width: innerWidth, height: innerHeight },
-    };
-    return shown;
+    sim.ui.toast('Cabin discovered');
+    const plain = { text: toast.textContent, on: toast.classList.contains('on'), kind: toast.dataset.kind };
+    sim.ui.toast('Low fuel: about 20 min left at cruise', 60, 'warn');
+    const edge = getComputedStyle(toast).borderLeftColor;
+    const warn = { text: toast.textContent, on: toast.classList.contains('on'), kind: toast.dataset.kind, className: toast.className };
+    // the stall warning's class is not a toast's: a 'warn' toast keeps the toast's place and size
+    const fontPx = parseFloat(getComputedStyle(toast).fontSize);
+    sim.ui.toast(null);
+    const hidden = !toast.classList.contains('on');
+    return { plain, warn, edge, fontPx, hidden, banner: 'banner' in sim.ui, bannerEl: !!document.getElementById('banner') };
   });
-  assert.equal(result.toast, 'Cabin discovered');
-  assert.equal(result.toastOn, true);
-  assert.equal(result.title, 'Smooth landing');
-  assert.equal(result.text, '-120 fpm, on the centreline');
-  assert.equal(result.className, 'banner good');
-  assert.equal(result.hidden, false);
-  assert.ok(result.rect.left >= 0 && result.rect.right <= result.view.width && result.rect.bottom < result.view.height * 0.7);
-  await game.screenshot(path.join(ARTIFACTS, 'hud-banner-phone.png'));
-  const after = await game.evaluate(() => {
-    window.SeaplaneSim.ui.banner(null);
-    return document.getElementById('banner').hidden;
-  });
-  assert.equal(after, true);
-});
-
-test('the pilot can close the banner: it takes taps, and a tap on it or on its × hides it', async () => {
-  await game.setSize('phone');
-  await game.startTask('free');
-  const result = await game.evaluate(() => {
-    const sim = window.SeaplaneSim;
-    const banner = document.getElementById('banner');
-    const show = () => sim.ui.banner('Wind NW 15-20 kt', { text: 'Gusts to 25 kt.', kind: 'warn', seconds: 60 });
-    show();
-    const takesTaps = getComputedStyle(banner).pointerEvents !== 'none';
-    document.getElementById('banner-x').click();
-    const closedByX = banner.hidden;
-    show();
-    document.getElementById('banner-t').click();
-    const closedByBody = banner.hidden;
-    return { takesTaps, closedByX, closedByBody };
-  });
-  assert.deepEqual(result, { takesTaps: true, closedByX: true, closedByBody: true });
+  assert.deepEqual(result.plain, { text: 'Cabin discovered', on: true, kind: 'info' });
+  assert.deepEqual(result.warn, { text: 'Low fuel: about 20 min left at cruise', on: true, kind: 'warn', className: 'toast on' });
+  assert.equal(result.edge, 'rgb(255, 178, 62)', 'an amber edge (--caution)');
+  assert.ok(result.fontPx <= 14, `small text (${result.fontPx} px)`);
+  assert.equal(result.hidden, true);
+  assert.equal(result.banner, false, 'sim.ui.banner is gone');
+  assert.equal(result.bannerEl, false, 'no #banner element');
 });
 
 test('the action button is shared: the latest owner is on the button and removing it reveals the one below', async () => {
@@ -538,7 +510,7 @@ async function measureUpright() {
   await window.SeaplaneSim.debug.renderFrames(3);
   const selectors = {
     instruments: '.tl-row', aircraft: '#slot-left', buttons: '.tr', chips: '#slot-top-center', objective: '#obj', navMap: '#nav',
-    caption: '.school-cap.on', banner: '#banner', coach: '#coach', throttle: '#thr', power: '.thr .rd',
+    caption: '.school-cap.on', coach: '#coach', throttle: '#thr', power: '.thr .rd',
     bottomLeft: '#slot-bottom-left', engine: '#b-eng', action: '#b-act', flaps: '#b-flaps', toast: '#toast.on',
   };
   const boxes = {};
@@ -649,7 +621,7 @@ test('a toast is compact and keeps clear of the aircraft, the controls and the H
     for (const task of ['free', 'rings']) {
       await game.startTask(task, { seed: 4 });
       await game.advance(1);
-      for (const message of ['Engine off: press START (or I) to start it', LONG_TOAST]) {
+      for (const message of ['Engine off: press START (or I) to start it', LONG_TOAST, LONG_GRADE_TOAST, 'Resuming in 3…']) {
         const layout = await game.evaluate(toastLayout, message);
         const label = `${name}, ${task}, "${message.slice(0, 20)}..."`;
         assert.equal(layout.on, true, `${label}: shown`);

@@ -56,7 +56,7 @@ async function shots(quality, dir) {
       await shoot(game, dir, quality, name);
     }
     await game.startTask('free', { seed: 1 });
-    await game.evaluate(() => { document.getElementById('banner').hidden = true; });
+    await game.evaluate(() => window.SeaplaneSim.ui.toast(null));
     await shoot(game, dir, quality, 'free-start');
     // from above and behind-left: the shore, the platform, the pier, the gangway and the aircraft at the pontoon
     await game.evaluate(holdCamera, [-20, 55, 55, -18, 0, 0]);

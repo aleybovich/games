@@ -33,7 +33,7 @@ function slipLine(label, amount, className) {
 }
 
 /**
- * The pay slip: a card in the upper middle of the view (where banners go), never in the way of a
+ * The pay slip: a card in the upper middle of the view, under the objective panel, never in the way of a
  * touch (pointer-events: none). { element, show(slip, balanceUsd), hide(), shown() }.
  */
 export function createSlipCard() {

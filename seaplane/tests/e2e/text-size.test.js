@@ -27,7 +27,7 @@ function fontSizes() {
   const selectors = [
     '.brand', '.tab', '.seg button', '#settings .lab', '.help', '.mis .h', '.mis .p', '.go',
     '.inst .lbl', '.inst .val', '.inst .sub', '.obj .t', '.obj .s', '.thr .rd .lbl', '.thr .rd .v',
-    '#h-rpm', '.trim-v', '.big b', '.banner .t', '.banner .s', '.toast', '.marker .k', '.btn', '.stats', '.tag',
+    '#h-rpm', '.trim-v', '.big b', '#warn', '.wk-slip', '.toast', '.marker .k', '.btn', '.stats', '.tag',
   ];
   const out = {};
   for (const selector of selectors) {
@@ -60,7 +60,7 @@ function textSizeState() {
 
 /**
  * Rectangles of the HUD's parts and of the controls nothing may cover (the stick zone is left out: the top bar,
- * the banner and the pay slip sit over it by design), and any HUD text that is cut off.
+ * and the pay slip sit over it by design), and any HUD text that is cut off.
  */
 function measureHud() {
   const rect = el => {
@@ -71,7 +71,7 @@ function measureHud() {
   const selectors = {
     instruments: '.tl-row', leftSlot: '#slot-left', toast: '#toast.on', topCenter: '#slot-top-center', objective: '#obj',
     buttons: '.tr', navMap: '#nav', throttle: '#thr', power: '.thr .rd', bottomLeft: '#slot-bottom-left',
-    action: '#b-act', flaps: '#b-flaps', banner: '#banner', slip: '.wk-slip',
+    action: '#b-act', flaps: '#b-flaps', slip: '.wk-slip',
   };
   const boxes = {};
   for (const [name, selector] of Object.entries(selectors)) {
@@ -82,7 +82,7 @@ function measureHud() {
     }
   }
   // text that spills out of its box (an instrument, chip, button or panel) or off the screen
-  const BOX = '.inst, .chip, .btn, .obj, .banner, .wk-slip, .toast';
+  const BOX = '.inst, .chip, .btn, .obj, .wk-slip, .toast';
   const clipped = [];
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -253,11 +253,12 @@ test('at Medium on a phone the HUD stays clear of itself and the controls: a mis
   assertHudClear(await game.evaluate(measureHud), 'fire with a toast', ['toast', 'leftSlot', 'objective', 'throttle', 'power']);
   await game.screenshot(path.join(ARTIFACTS, 'text-size-medium-phone-toast.png'));
   await game.evaluate(() => document.getElementById('toast').classList.remove('on'));
-  await game.evaluate(() => window.SeaplaneSim.ui.banner('Fuel low', { text: 'Twenty minutes left: head for a dock.', kind: 'warn', seconds: 30 }));
-  assertHudClear(await game.evaluate(measureHud), 'fire with a banner', ['banner']);
+  // the longest kind of message that used to sit in the middle of the view: a landing grade
+  await game.evaluate(() => window.SeaplaneSim.ui.toast('Poor landing · F\u00a035\u00a0· Nose-down touchdown (-3°): the float bows can dig in.', 30, 'bad'));
+  assertHudClear(await game.evaluate(measureHud), 'fire with a landing grade', ['toast', 'leftSlot', 'objective', 'throttle', 'power']);
   await game.screenshot(path.join(ARTIFACTS, 'text-size-medium-phone-fire.png'));
   await game.evaluate(() => {
-    window.SeaplaneSim.ui.banner(null);
+    window.SeaplaneSim.ui.toast(null);
     window.SeaplaneSim.ui.action(null, null, 'test');
   });
 });

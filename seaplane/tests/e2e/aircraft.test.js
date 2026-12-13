@@ -113,7 +113,7 @@ test('Real: fuel burns with power and the panel shows fuel and load, and no take
   game.assertNoErrors();
 });
 
-test('Real: an empty tank stops the engine, with a banner and an event; refuelling restarts it', async () => {
+test('Real: an empty tank stops the engine, with a toast and an event; refuelling restarts it', async () => {
   await game.evaluate(setLevel, 'real');
   await game.startTask('free', { seed: 1 });
   const result = await game.evaluate(() => {
@@ -122,19 +122,28 @@ test('Real: an empty tank stops the engine, with a banner and an event; refuelli
     const events = [];
     const off = sim.on('aircraft:engine', report => events.push(report));
     const lowEvents = [];
+    const toast = document.getElementById('toast');
+    const lowToasts = []; // the low-fuel toast, read on the frame after the warning (the engine-out toast replaces it later)
     const offLow = sim.on('aircraft:fuel-low', info => lowEvents.push(info));
+    const offFrame = sim.on('frame', () => {
+      const line = toast.textContent + ' / ' + toast.dataset.kind;
+      if (/^Low fuel/.test(line) && !lowToasts.includes(line)) lowToasts.push(line);
+    });
     service.setFuel(0.05);
     sim.debug.setControls({ pitch: 0, roll: 0, yaw: 0, throttle: 1 });
     sim.debug.advance(5);
-    const dry = { running: sim.aircraft.engine.running, engine: service.engine(), banner: document.getElementById('banner-t').textContent };
+    const dry = { running: sim.aircraft.engine.running, engine: service.engine(), toast: toast.textContent, kind: toast.dataset.kind, on: toast.classList.contains('on') };
     const added = service.refuel(30);
     off();
     offLow();
-    return { dry, added, running: sim.aircraft.engine.running, events, lowEvents: lowEvents.length };
+    offFrame();
+    return { dry, added, running: sim.aircraft.engine.running, events, lowEvents: lowEvents.length, lowToasts };
   });
   assert.equal(result.dry.running, false);
   assert.deepEqual(result.dry.engine, { running: false, failed: true, reason: 'fuel' });
-  assert.equal(result.dry.banner, 'Engine out');
+  assert.deepEqual([result.dry.toast, result.dry.kind, result.dry.on], ['Engine out: no fuel. Glide to open water and land', 'bad', true]);
+  assert.equal(result.lowToasts.length, 1, `low fuel came first, as a toast: ${result.lowToasts}`);
+  assert.match(result.lowToasts[0], /^Low fuel: about \d+ min left at cruise \/ warn$/);
   assert.equal(result.added, 30);
   assert.equal(result.running, true);
   assert.deepEqual(result.events.map(event => event.running), [false, true]);
@@ -149,7 +158,7 @@ test('engine failure API: fail, read, restore; works at Off too', async () => {
     sim.debug.reset({ x: 0, z: 0, headingDeg: 0, y: 500, speed: 45 });
     const failed = service.failEngine({ reason: 'oil pressure' });
     sim.debug.advance(3);
-    const out = { engine: service.engine(), rpm: sim.plane.rpm, banner: document.getElementById('banner-t').textContent };
+    const out = { engine: service.engine(), rpm: sim.plane.rpm, toast: document.getElementById('toast').textContent };
     const panel = document.querySelector('.ac-panel .ac-status').textContent;
     const restored = service.restoreEngine();
     return { failed, out, panel, restored, running: sim.aircraft.engine.running };
@@ -157,7 +166,7 @@ test('engine failure API: fail, read, restore; works at Off too', async () => {
   assert.equal(result.failed, true);
   assert.deepEqual(result.out.engine, { running: false, failed: true, reason: 'oil pressure' });
   assert.ok(result.out.rpm < 0.5, 'propeller winding down');
-  assert.equal(result.out.banner, 'Engine out');
+  assert.equal(result.out.toast, 'Engine out: glide to open water and land');
   assert.match(result.panel, /OUT.*oil pressure/);
   assert.equal(result.restored, true);
   assert.equal(result.running, true);

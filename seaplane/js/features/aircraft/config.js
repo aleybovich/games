@@ -63,9 +63,13 @@ export const UNLOAD_CONFIRM_WINDOW_S = 4;
 /* ---- HUD ---- */
 /** Owner name of this feature's action on the shared action button. */
 export const ACTION_OWNER = 'aircraft';
-/** Seconds the engine-out and low-fuel banners stay up. */
-export const ENGINE_BANNER_S = 5;
-export const FUEL_BANNER_S = 4;
+/** An engine that stops by itself, and low fuel: toasts (never a message in the middle of the view), and their seconds. */
+export const ENGINE_OUT_TOAST = {
+  [ENGINE_REASON_FUEL]: 'Engine out: no fuel. Glide to open water and land',
+  [ENGINE_REASON_DEFAULT]: 'Engine out: glide to open water and land',
+};
+export const ENGINE_OUT_TOAST_S = 5;
+export const FUEL_TOAST_S = 4;
 /** stopped by the pilot with the engine switch (or a flight that starts cold): shown as off; the pilot starts it */
 export const ENGINE_REASON_PILOT = 'pilot';
 
@@ -113,7 +117,7 @@ export const TROUBLE_LEAK = 'leak';
 export const LEAK_CANNOT_START = 'Fuel leak: the engine stays off until a mechanic has mended it';
 /** Said when START is pressed while a rough engine that stopped has not rested long enough. */
 export const ROUGH_CANNOT_START = 'The engine will not start yet: give it half a minute';
-/** The small messages of a trouble (toasts: never a banner in the middle of the view), and how long they stay (s). */
+/** The small messages of a trouble (toasts), and how long they stay (s). */
 export const TROUBLE_TOAST = {
   [TROUBLE_ROUGH]: 'Engine rough: a third of the power is gone. Land and let it idle half a minute',
   [TROUBLE_LEAK]: 'Fuel leak: the tank is draining. Land at a dock, or stop on open water',

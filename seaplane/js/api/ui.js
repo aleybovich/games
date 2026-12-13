@@ -26,17 +26,11 @@
       throttle: byId('slot-throttle'),
     },
     toast: byId('toast'),
-    banner: byId('banner'),
-    bannerTitle: byId('banner-t'),
-    bannerText: byId('banner-s'),
     actionButton: byId('b-act'),
     actionLabel: byId('b-act-l'),
     flash: byId('flash'),
     flashMark: byId('flash-m'),
     // what needs the pilot's attention is announced (Turbo drops back to 1x on these) and a flash sounds
-    onBanner: function (title, kind) {
-      sim.emit('ui:banner', { title: title, kind: kind });
-    },
     onActionShown: function (label) {
       sim.emit('ui:action', { label: label });
     },
@@ -99,7 +93,6 @@
     addHudWidget: hud.addHudWidget,
     hudSlots: hud.slots,
     toast: hud.toast,
-    banner: hud.banner,
     flash: hud.flash,
     action: hud.action,
     pressAction: hud.pressAction,

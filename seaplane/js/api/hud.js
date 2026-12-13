@@ -1,15 +1,14 @@
 'use strict';
-/* HUD extension points: widget slots, toast, banner and the shared action button
-   (sim.ui.addHudWidget / toast / banner / action). Works on the DOM only. */
+/* HUD extension points: widget slots, toast, flash and the shared action button
+   (sim.ui.addHudWidget / toast / flash / action). Works on the DOM only. */
 (function () {
   const TOAST_SECONDS = 2.6;
-  const BANNER_SECONDS = 3;
-  const BANNER_KINDS = ['info', 'good', 'warn', 'bad'];
+  const TOAST_KINDS = ['info', 'good', 'warn', 'bad'];
   const TASK_OWNER = 'task'; // the owner ctx.action uses
 
   /**
-   * dom: { slots: { name: element }, toast, banner, bannerTitle, bannerText, actionButton, actionLabel, flash, flashMark }
-   * and optional hooks: onBanner(title, kind) when a banner shows, onActionShown(label) when a new action
+   * dom: { slots: { name: element }, toast, actionButton, actionLabel, flash, flashMark }
+   * and optional hooks: onActionShown(label) when a new action
    * comes up on the button, onFlash(kind, options) when a flash shows (the core plays its sound).
    */
   function createHudUi(dom) {
@@ -47,61 +46,27 @@
     }
 
     /* ---- toast: a compact message under the instruments, out of the way of the aircraft (css/base.css) ---- */
+    // Every message of the game goes here: nothing is put in the middle of the view (PLAN row 39).
     let toastTimer = null;
 
-    function toast(message, seconds) {
-      dom.toast.textContent = message;
-      dom.toast.classList.add('on');
+    /**
+     * toast('Low fuel: about 20 min left', 4, 'warn') shows one short line for `seconds` (default 2.6).
+     * kind: 'info' (default), 'good', 'warn' or 'bad' colours its edge. A new toast replaces the one shown;
+     * toast(null) hides it.
+     */
+    function toast(message, seconds, kind) {
       clearTimeout(toastTimer);
+      if (!message) {
+        dom.toast.classList.remove('on');
+        return;
+      }
+      dom.toast.textContent = message;
+      dom.toast.dataset.kind = TOAST_KINDS.indexOf(kind) >= 0 ? kind : 'info';
+      dom.toast.classList.add('on');
       toastTimer = setTimeout(function () {
         dom.toast.classList.remove('on');
       }, (seconds || TOAST_SECONDS) * 1000);
     }
-
-    /* ---- banner: a short-lived message in the middle of the view ---- */
-    let bannerTimer = null;
-
-    let bannerOnTap = null; // what the shown banner asked to run when the pilot taps it away
-
-    /**
-     * banner('Smooth landing', { text: '-120 fpm', kind: 'good', seconds: 4, onTap }).
-     * kind: 'info' (default), 'good', 'warn' or 'bad'. A new banner replaces the current one;
-     * banner(null) hides it. onTap runs when the pilot taps the banner to close it (not when it
-     * times out or is replaced).
-     */
-    function banner(title, options) {
-      clearTimeout(bannerTimer);
-      bannerOnTap = null;
-      if (!title) {
-        dom.banner.hidden = true;
-        return;
-      }
-      const opts = options || {};
-      bannerOnTap = typeof opts.onTap === 'function' ? opts.onTap : null;
-      const kind = BANNER_KINDS.indexOf(opts.kind) >= 0 ? opts.kind : 'info';
-      dom.bannerTitle.textContent = title;
-      dom.bannerText.textContent = opts.text || '';
-      dom.bannerText.hidden = !opts.text;
-      dom.banner.className = 'banner ' + kind;
-      dom.banner.hidden = false;
-      bannerTimer = setTimeout(function () {
-        dom.banner.hidden = true;
-      }, (opts.seconds || BANNER_SECONDS) * 1000);
-      if (dom.onBanner) dom.onBanner(title, kind);
-    }
-
-    // a tap or click anywhere on the banner (its × included) closes it early
-    function closeBannerOnTap() {
-      const onTap = bannerOnTap;
-      banner(null);
-      if (!onTap) return;
-      try {
-        onTap();
-      } catch (err) {
-        console.error('[sim] banner onTap failed:', err);
-      }
-    }
-    dom.banner.addEventListener('click', closeBannerOnTap);
 
     /* ---- action button: one big button, shared by the current task and by features ---- */
     // Each owner has at most one action. The running task's action (owner 'task') is always on
@@ -188,7 +153,6 @@
       flash: flash,
       addHudWidget: addHudWidget,
       toast: toast,
-      banner: banner,
       action: action,
       pressAction: pressAction,
       slots: Object.keys(dom.slots),

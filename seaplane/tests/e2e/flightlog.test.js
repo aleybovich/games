@@ -52,7 +52,8 @@ test('a gentle landing is graded well, announced, logged and emitted', async () 
     const sim = window.SeaplaneSim;
     return {
       last: sim.service('flightlog').lastLanding(),
-      banner: document.getElementById('banner').hidden ? null : document.getElementById('banner-t').textContent,
+      toast: document.getElementById('toast').classList.contains('on') ? document.getElementById('toast').textContent : null,
+      kind: document.getElementById('toast').dataset.kind,
       entries: sim.service('flightlog').entries(),
       totals: sim.service('flightlog').totals(),
     };
@@ -63,7 +64,9 @@ test('a gentle landing is graded well, announced, logged and emitted', async () 
   assert.ok(result.last.sinkFpm < 200, `sink ${result.last.sinkFpm}`);
   assert.equal(typeof result.last.feedback, 'string');
   assert.equal(result.last.taskId, 'free');
-  assert.ok(result.banner && result.banner.includes(result.last.grade), `banner ${result.banner}`);
+  // the grade in the compact toast: "Greaser · A 98 · 90 ft/min, nose 5° up."
+  assert.equal(result.toast, `${result.last.title} · ${result.last.grade}\u00a0${result.last.score}\u00a0· ${result.last.note}`);
+  assert.equal(result.kind, 'good');
   assert.equal(result.entries[0].type, 'flight');
   assert.match(result.entries[0].title, /landing A \(\d+\)/);
   assert.equal(result.totals.landings, 1);
@@ -92,8 +95,8 @@ test('a crash is graded F and counted as a crash', async () => {
   assert.equal(flown.graded.grade, 'F');
   assert.equal(flown.graded.crashed, true);
   assert.match(flown.graded.feedback, /^Crashed/);
-  const banner = await game.evaluate(() => (document.getElementById('banner').hidden ? null : document.getElementById('banner-t').textContent));
-  assert.ok(!banner || !/crash/i.test(banner), `no grade banner over the view after a crash (the crash screen explains it): ${banner}`);
+  const toast = await game.evaluate(() => document.getElementById('toast').textContent);
+  assert.ok(!/ · F 0 · /.test(toast), `no grade after a crash (the crash screen explains it): ${toast}`);
   const totals = await game.evaluate(() => window.SeaplaneSim.service('flightlog').totals());
   assert.equal(totals.crashes, before.crashes + 1);
   assert.equal(totals.landings, before.landings);
@@ -155,7 +158,7 @@ test('the Logbook tab shows totals and entries; screenshots at desktop and phone
   await game.setSize('desktop');
 });
 
-test('the grade banner on touchdown, desktop and phone', async () => {
+test('the grade toast on touchdown, desktop and phone', async () => {
   for (const size of ['desktop', 'phone']) {
     await game.setSize(size);
     await game.startTask('free', { seed: 1 });

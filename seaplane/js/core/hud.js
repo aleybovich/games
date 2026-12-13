@@ -25,7 +25,7 @@ function showTargetSight(hidden,edge){
    a button or another panel, it fades out (class under-hud); those show the target in their own way. The boxes'
    places and the marker's size are read a few times a second (MARKER_YIELD.everyS), not on every update. */
 const MARKER_YIELD={everyS:0.25,sinceS:Infinity,n:0,box:new Float32Array(4*32),w:40,h:40,under:false,
-  selector:'.tl .inst,#slot-left>*,#slot-top-center>*,#obj,.tr .btn,#nav,#banner,.school-cap.on,.wk-slip,#coach,.thr,.br .btn,#slot-bottom-left>*'};
+  selector:'.tl .inst,#slot-left>*,#slot-top-center>*,#obj,.tr .btn,#nav,.toast.on,.school-cap.on,.wk-slip,#coach,.thr,.br .btn,#slot-bottom-left>*'};
 function readMarkerBlockers(){
   const y=MARKER_YIELD,max=y.box.length/4;y.n=0;
   for(const el of document.querySelectorAll(y.selector)){

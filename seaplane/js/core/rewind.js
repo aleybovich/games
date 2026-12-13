@@ -9,7 +9,7 @@ const REWIND={
   depthS:40,        // how far back the history reaches: the 30 s offered plus a margin
   defaultS:30,      // what the buttons and the R key rewind by
   holdS:3,          // real seconds the flight waits after a rewind, counting down, before it goes on
-  countBannerS:60,  // the countdown banner outlasts any slow frame rate: the end of the wait closes it
+  countToastS:60,   // the countdown toast outlasts any slow frame rate: the end of the wait hides it
 };
 const REWIND_TIME_EPS_S=1e-6; // simulation time is a sum of 1/120 s steps: compare with a little slack
 
@@ -133,7 +133,7 @@ function showHoldCountdown(){
   const count=Math.ceil(rewindHold.leftS);
   if(count===rewindHold.shown)return;
   rewindHold.shown=count;
-  SIM.ui.banner('Resuming in '+count+'…',{kind:'info',seconds:REWIND.countBannerS,onTap:endRewindHold});
+  SIM.ui.toast('Resuming in '+count+'…',REWIND.countToastS);
 }
 
 function startRewindHold(){
@@ -142,14 +142,14 @@ function startRewindHold(){
   showHoldCountdown();
 }
 
-// The wait is over: the countdown banner goes and the flight goes on from a clean step.
+// The wait is over: the countdown toast goes and the flight goes on from a clean step.
 function finishRewindHold(){
   rewindHold.leftS=0;
   acc=0;
-  SIM.ui.banner(null);
+  SIM.ui.toast(null);
 }
 
-// Ends the wait early (a tap on the countdown banner, sim.debug.advance); nothing to do when there is none.
+// Ends the wait early (sim.debug.advance); nothing to do when there is none.
 function endRewindHold(){
   if(rewindHold.leftS>0)finishRewindHold();
 }
@@ -213,7 +213,7 @@ function addRewindState(part){
 // A new start (task, reset, placement in the air) begins a new history.
 function forgetFlightHistory(){
   flightHistory.clear();
-  if(rewindHold.leftS>0)SIM.ui.banner(null);
+  if(rewindHold.leftS>0)SIM.ui.toast(null);
   rewindHold.leftS=0;
 }
 

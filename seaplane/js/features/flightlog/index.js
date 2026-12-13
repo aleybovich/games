@@ -2,7 +2,7 @@
 // 'landing:graded' (docs/ARCHITECTURE.md 4.14). This file only wires the pure models (landing
 // tracker, grading, flight tracker, logbook) and the Logbook tab to the simulator's events.
 import {
-  GRADE_BANNER_S,
+  GRADE_TOAST_S,
   MENU_SECTION_ID,
   MIN_ABANDONED_FLIGHT_S,
   QUIET_TASK_IDS,
@@ -27,7 +27,7 @@ import {
 } from './logbook-model.js';
 import { renderLogbook } from './logbook-view.js';
 
-const BANNER_KIND = { A: 'good', B: 'good', C: 'info', D: 'warn', F: 'bad' };
+const TOAST_KIND = { A: 'good', B: 'good', C: 'info', D: 'warn', F: 'bad' };
 // seconds the floats are clear of the water before the core announces a take-off (ARCHITECTURE 5)
 const TAKEOFF_CONFIRM_S = 1.5;
 
@@ -57,11 +57,13 @@ export function install(sim) {
     renderLogbook(container, summarizeTotals(log.totals), entries, log.entries.length - entries.length, extraTotals.list());
   }
 
-  // A crash gets no banner: the crash screen comes up and its debrief says why (docs/ARCHITECTURE.md 4.17).
+  // A toast ("Good landing · B 82 · Firm: 380 ft/min."); the advice is in the logbook. A crash gets none: the crash
+  // screen comes up and its debrief says why (docs/ARCHITECTURE.md 4.17).
   function showGrade(result) {
     if (result.crashed || QUIET_TASK_IDS.indexOf(sim.activeTaskId()) >= 0) return;
-    const title = result.title + ' · ' + result.grade + ' ' + result.score;
-    sim.ui.banner(title, { text: result.feedback, kind: BANNER_KIND[result.grade], seconds: GRADE_BANNER_S });
+    // "D 45 ·" stays on one line when the toast wraps
+    const text = result.title + ' · ' + result.grade + '\u00a0' + result.score + '\u00a0· ' + result.note;
+    sim.ui.toast(text, GRADE_TOAST_S, TOAST_KIND[result.grade]);
   }
 
   /* ---- flights ---- */

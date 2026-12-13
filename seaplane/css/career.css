@@ -58,8 +58,8 @@
 .wk-paint-price{font-style:normal;font-variant-numeric:tabular-nums;color:var(--ink-dim)}
 .wk-paint-on .wk-paint-price{color:var(--good)}
 
-/* ---- HUD: money chip (bottom-left slot) and the pay slip, which sits where banners go (below the objective panel)
-   and lets touches through ---- */
+/* ---- HUD: money chip (bottom-left slot) and the pay slip, which sits in the upper middle of the view (below the
+   objective panel) and lets touches through ---- */
 .wk-chip-v{font-variant-numeric:tabular-nums}
 /* the radio (a distress call): a small card in the left slot, under the fuel and load boxes. Its buttons are small
    but a full touch target high; it never sits over the aircraft or a control */
@@ -92,7 +92,7 @@ html[data-text-size="medium"] .wk-radio{max-width:216px}
 .wk-slip-total .wk-slip-usd{color:var(--good);font-size:calc(18px + var(--tx))}
 .wk-slip-bal{font:600 calc(12px + var(--tx))/1.2 var(--f-num);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-dim);margin-top:2px}
 
-/* Text size Medium (ARCHITECTURE 4.8): the slip starts where the banner does, under a two-line objective panel */
+/* Text size Medium (ARCHITECTURE 4.8): the slip starts lower, under a two-line objective panel */
 html[data-text-size="medium"] .wk-slip{top:max(31%,138px)}
 
 @media (max-height:430px){

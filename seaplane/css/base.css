@@ -61,26 +61,20 @@ canvas#gl{position:fixed;left:0;top:0;width:100vw;height:100%;height:100dvh;disp
 .inst.sm{min-width:58px;padding:3px 8px 4px}
 .inst.sm .val{font-size:calc(20px + var(--tx))}
 .inst.sm .sub{font-size:calc(12px + var(--tx))}
-/* short-lived message in the middle of the view (sim.ui.banner) */
-.banner{z-index:4;position:absolute;left:50%;top:max(31%,126px);transform:translateX(-50%);text-align:center;max-width:min(520px,70vw);background:var(--glass-strong);border:1px solid var(--line);border-left:3px solid var(--ink);border-radius:6px;padding:7px 16px 8px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
-/* the banner can be closed: a tap anywhere on it dismisses it (the × is the visible hint) */
-.banner{pointer-events:auto;cursor:pointer;padding-right:34px;padding-left:34px;touch-action:manipulation}
-.banner-x{position:absolute;top:3px;right:3px;width:28px;height:28px;padding:0;display:grid;place-items:center;border:0;border-radius:5px;background:transparent;color:var(--ink-dim);font:400 22px/1 var(--f-text);cursor:pointer}
-.banner-x:hover,.banner-x:focus-visible{color:var(--ink);background:rgba(255,255,255,.08)}
-.banner-x:focus-visible{outline:2px solid var(--sel);outline-offset:1px}
-.banner .t{font:700 calc(24px + var(--tx))/1.05 var(--f-num);letter-spacing:.08em;text-transform:uppercase}
-.banner .s{font:500 calc(14px + var(--tx))/1.3 var(--f-text);color:var(--ink-dim);margin-top:3px}
-.banner.good{border-left-color:var(--good)}.banner.good .t{color:var(--good)}
-.banner.warn{border-left-color:var(--caution)}.banner.warn .t{color:var(--caution)}
-.banner.bad{border-left-color:var(--warn)}.banner.bad .t{color:var(--warn)}
-.warn:not(.banner){z-index:4;position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);font:700 calc(28px + var(--tx))/1 var(--f-num);letter-spacing:.2em;color:var(--caution);text-shadow:0 0 12px rgba(0,0,0,.6);padding:4px 14px;border:2px solid currentColor;border-radius:4px;background:rgba(0,0,0,.28)}
+/* the stall warning (js/core/hud.js), a cockpit warning in the view */
+.warn{z-index:4;position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);font:700 calc(28px + var(--tx))/1 var(--f-num);letter-spacing:.2em;color:var(--caution);text-shadow:0 0 12px rgba(0,0,0,.6);padding:4px 14px;border:2px solid currentColor;border-radius:4px;background:rgba(0,0,0,.28)}
 .warn.red{color:var(--warn)}
-/* short-lived message (sim.ui.toast): a compact line in the left column under the instruments (and the left slot),
-   clear of the aircraft in the middle of the view, the objective panel, the banner and the controls; it wraps
+/* short-lived message (sim.ui.toast), the only one the game has: a compact line in the left column under the
+   instruments (and the left slot), clear of the aircraft in the middle of the view, the objective panel and the
+   controls; it wraps
    rather than reach the top-centre column (half its widest, min(560px,60vw), or with the map min(560px,100vw - 400px)).
    On a phone held sideways it stands over the left slot instead (below) */
 .toast{position:relative;z-index:4;box-sizing:border-box;max-width:min(320px,calc(50vw - min(280px,30vw) - 20px));font:600 calc(14px + var(--tx))/1.2 var(--f-num);letter-spacing:.03em;text-wrap:balance;background:var(--glass-strong);border:1px solid var(--line);border-left:3px solid var(--sel);border-radius:5px;padding:3px 8px 4px;opacity:0;visibility:hidden;transition:opacity .35s,visibility .35s}
 .toast.on{opacity:1;visibility:visible}
+/* its kind (sim.ui.toast's third argument) colours its edge: a landing grade, a find, low fuel, an engine out */
+.toast[data-kind="good"]{border-left-color:var(--good)}
+.toast[data-kind="warn"]{border-left-color:var(--caution)}
+.toast[data-kind="bad"]{border-left-color:var(--warn)}
 .btn{pointer-events:auto;cursor:pointer;background:var(--glass);border:1px solid var(--line);color:var(--ink);border-radius:8px;font:600 calc(13px + var(--tx))/1 var(--f-num);letter-spacing:.12em;text-transform:uppercase;padding:9px 11px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);touch-action:none}
 .btn:focus-visible{outline:2px solid var(--sel);outline-offset:2px}
 .btn:active{background:rgba(111,224,255,.22)}
@@ -196,8 +190,6 @@ canvas#gl{position:fixed;left:0;top:0;width:100vw;height:100%;height:100dvh;disp
 html[data-text-size="medium"] .slot-left{max-width:216px}
 @media (orientation:landscape){html[data-text-size="medium"] .hud.map-on .tc{max-width:min(560px,calc(100vw - 456px))}
   html[data-text-size="medium"] .hud.map-on .toast{max-width:min(320px,calc(50vw - min(280px,50vw - 228px) - 20px))}}
-/* ... and the banner starts lower, under an objective panel with two lines of text at the larger size */
-html[data-text-size="medium"] .banner{top:max(31%,138px)}
 
 /* overlays */
 .ov{position:fixed;inset:0;z-index:5;display:flex;align-items:center;justify-content:flex-start;padding:calc(16px + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) calc(16px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));background:linear-gradient(90deg,rgba(6,12,16,.86) 0%,rgba(6,12,16,.62) 46%,rgba(6,12,16,0) 80%);overflow:auto}
@@ -261,7 +253,7 @@ kbd{font:600 calc(12px + var(--tx))/1 var(--f-num);border:1px solid var(--line);
      under MAP | CAM | MENU, right of the aircraft panel and above the nav map
    - from --pt-y down: the top-centre chips (wind, clock) and the objective panel at the left, the nav map at the right
      beside them
-   - from --pt-mid down (under both): the school's caption, the pay slip, the banner a little lower
+   - from --pt-mid down (under both): the school's caption, the pay slip
    - the flash and the warning mid-view
    - the throttle and its readouts at the bottom left; the action button standing over the flaps at the right, and
      the coach pad over both */
@@ -280,7 +272,6 @@ kbd{font:600 calc(12px + var(--tx))/1 var(--f-num);border:1px solid var(--line);
   .hud.map-on .tc{max-width:calc(100vw - 212px)}
   .tc-row{flex-wrap:wrap;justify-content:flex-start}
   .obj{text-align:left}
-  #banner{top:calc(var(--pt-mid) + 64px)} /* an id: it outranks the Text size Medium rule above */
   .flash{top:50%}
   .tc-row{min-height:0}
   .toast{position:fixed;top:calc(50px + env(safe-area-inset-top,0px));right:calc(12px + env(safe-area-inset-right,0px));max-width:calc(100vw - 236px);font-size:calc(12px + var(--tx));line-height:1.15;padding:3px 7px 4px}
@@ -301,7 +292,6 @@ kbd{font:600 calc(12px + var(--tx))/1 var(--f-num);border:1px solid var(--line);
   .menu-panel .tag{display:none}
   .menu-panel .go{padding:10px 20px}
   .tab{padding:7px 10px}
-  .banner .t{font-size:calc(19px + var(--tx))}
   .inst .val{font-size:calc(24px + var(--tx))}
   .big{width:70px;height:70px}
   .big.act{min-width:70px;border-radius:35px}

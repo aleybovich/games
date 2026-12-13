@@ -140,7 +140,6 @@ export function createWorkUi(sim, journey, docks, actions) {
 
   /** job:done: the pay slip for a few seconds. */
   function showSlip(done) {
-    sim.ui.banner(null); // a "cabin found" or landing-grade banner would sit on top of it
     slip.show(done.slip, done.money);
     slipLeftS = SLIP_SHOW_S;
   }

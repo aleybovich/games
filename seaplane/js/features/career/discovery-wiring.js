@@ -2,7 +2,7 @@
 // watch (berth-model.js), the saved discoveries (sites-model.js), names (names-model.js), the words
 // and queries (query-model.js) and the nav-map layer (map-view.js). index.js puts its answers into
 // the 'career' service; the work loop asks it which cabin the aircraft is berthed at.
-import { DISCOVERY_BANNER_S, DISCOVERY_TASK_IDS, LOG_ENTRY_TYPE } from './config.js';
+import { DISCOVERY_TASK_IDS, DISCOVERY_TOAST_S, LOG_ENTRY_TYPE } from './config.js';
 import { berthedCabinId, createBerthWatch, resetBerthWatch, updateBerthWatch } from './berth-model.js';
 import { cabinName, parseCabinId } from './names-model.js';
 import { describeCabin, discoveryReport, nearestRecord } from './query-model.js';
@@ -84,7 +84,7 @@ export function createDiscovery(sim, state, save) {
 
   function announce(record) {
     const report = discoveryReport(record, discoveredCount(state), sim.world.home);
-    sim.ui.banner(report.banner.title, { text: report.banner.text, kind: 'good', seconds: DISCOVERY_BANNER_S });
+    sim.ui.toast(report.toast, DISCOVERY_TOAST_S, 'good');
     const log = sim.service('flightlog');
     if (log) {
       const data = { id: record.id, name: cabinName(record), x: record.x, z: record.z };
