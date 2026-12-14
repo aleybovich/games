@@ -138,7 +138,7 @@ footer{font:500 12px/1.6 var(--f-mono);color:var(--ink-dim);letter-spacing:.04em
     <div class="side">
       <span class="status" id="offline" hidden><i></i><span id="offline-t">Ready offline</span></span>
       <button class="install" id="install" type="button" hidden>Install app</button>
-      <span class="count" id="count">1 game</span>
+      <span class="count" id="count">2 games</span>
     </div>
   </header>
 
@@ -148,6 +148,10 @@ footer{font:500 12px/1.6 var(--f-mono);color:var(--ink-dim);letter-spacing:.04em
       <article class="card">
         <a class="cover" href="seaplane/" tabindex="-1" aria-hidden="true"><img src="seaplane/cover.jpg" alt="" width="1280" height="720"></a>
         <div class="body"><h2><a href="seaplane/">Fjord Floatplane</a></h2><div class="actions"><a class="play" href="seaplane/">Play</a></div></div>
+      </article>
+      <article class="card">
+        <a class="cover" href="danang/" tabindex="-1" aria-hidden="true"><img src="danang/cover.jpg" alt="" width="1280" height="720"></a>
+        <div class="body"><h2><a href="danang/">Da Nang Moto</a></h2><div class="actions"><a class="play" href="danang/">Play</a></div></div>
       </article>
     </section>
   </main>
@@ -170,6 +174,17 @@ const GAMES = [
     desc: 'Fly a bush plane on floats over an endless coastline of islands, forests and snowy ridges. Take off from the water, land in sheltered coves and fly missions: supply runs, water bombing, ring courses and spot landings.',
     chips: ['Phone & desktop', 'Installs as an app', 'Works offline', 'Landing school'],
     specs: [['Controls', 'Phone tilt, touch stick or keyboard'], ['Missions', '7, from tutorial to hard']]
+  },
+  {
+    path: 'danang/',
+    title: 'Da Nang Moto',
+    genre: '3D scooter ride',
+    badge: 'New',
+    cover: 'danang/cover.jpg',
+    coverSmall: 'danang/cover-640.jpg',
+    desc: 'Ride a scooter through the real Da Nang, built from OpenStreetMap: the An Thuong expat streets with their real cafés and bars, My Khe beach road, the Dragon Bridge, the Han River and up Son Tra to the Lady Buddha. Paint your own bike in the garage.',
+    chips: ['Phone & desktop', 'Real city map', 'Works offline', 'Garage'],
+    specs: [['Controls', 'Touch pad and pedals, keyboard or gamepad'], ['Map', '20,000 buildings, 11,000 streets']]
   }
 ];
 

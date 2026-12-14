@@ -160,7 +160,7 @@ for e in roads:
     for p in e['geometry']:
         x, z = xy(p['lat'], p['lon']); flat += [round(x, 1), round(z, 1)]
     rec = [c, 1 if t.get('bridge') in ('yes', 'viaduct') else 0, flat]
-    if t.get('name') and c <= 2: rec.append(t['name'])
+    if t.get('name'): rec.append(t['name'].replace('Đường ', ''))
     R.append(rec)
 print('roads', len(R), 'bridges', sum(r[1] for r in R))
 

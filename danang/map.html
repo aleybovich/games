@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Da Nang 3D</title>
+<style>
+  :root { --glass: rgba(14, 28, 40, .62); --ink: #fff; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #a9cde6; font: 13px/1.35 system-ui, -apple-system, sans-serif; color: var(--ink); }
+  canvas { display: block; touch-action: none; }
+  #hud { position: fixed; left: 12px; top: 12px; background: var(--glass); padding: 8px 11px; border-radius: 9px; max-width: calc(100vw - 48px); }
+  #hud b { font-size: 15px; }
+  #views { position: fixed; left: 12px; bottom: 26px; display: flex; flex-wrap: wrap; gap: 6px; max-width: calc(100vw - 24px); }
+  #views button { font: inherit; color: var(--ink); background: var(--glass); border: 1px solid rgba(255,255,255,.25); border-radius: 16px; padding: 6px 11px; cursor: pointer; }
+  #views button.on { background: #e8b830; color: #1b1b1b; border-color: #e8b830; }
+  #legend { margin-top: 5px; display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; }
+  #legend i, .lbl i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; }
+  .lbl { position: fixed; transform: translate(-50%, -100%); background: rgba(10, 24, 36, .72); padding: 2px 6px; border-radius: 4px;
+         white-space: nowrap; pointer-events: none; font-size: 12px; }
+  .lbl.big { font-size: 13px; font-weight: 600; background: rgba(10, 24, 36, .82); }
+  .lbl.street { background: none; color: #fff; text-shadow: 0 1px 2px #000, 0 0 4px #000; font-style: italic; transform: translate(-50%, -50%); }
+  #credit { position: fixed; right: 8px; bottom: 6px; opacity: .85; font-size: 11px; text-shadow: 0 1px 2px #000; }
+  #loading { position: fixed; inset: 0; display: grid; place-items: center; font-size: 16px; text-shadow: 0 1px 3px #000; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="hud"><b>Da Nang</b> <span id="stat"></span>
+  <div id="legend"></div>
+</div>
+<div id="labels"></div>
+<div id="views"></div>
+<div id="loading">Building Da Nang…</div>
+<div id="credit">© OpenStreetMap contributors · elevation: SRTM via AWS Terrain Tiles</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="js/world.js"></script>
+<script src="js/sky.js"></script>
+<script src="js/map.js"></script>
+</body>
+</html>

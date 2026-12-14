@@ -3,6 +3,7 @@
 Browser games. Live at https://aleybovich.github.io/games/
 
 - [Fjord Floatplane](seaplane/) - 3D seaplane simulator
+- [Da Nang Moto](danang/) - ride a scooter around the real Da Nang (map viewer: [danang/map.html](danang/map.html))
 
 Install the hub page as an app and every game works offline.
 To add a game: put it in its own folder, add an entry to `GAMES` in `index.html`,
