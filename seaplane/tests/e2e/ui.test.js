@@ -265,7 +265,7 @@ function overlaps(a, b) {
 }
 
 /** Controls a widget may share space with: the stick zone covers the whole right half on touch devices. */
-const MAY_OVERLAP = { 'slot-top-center': ['stickZone'] };
+const MAY_OVERLAP = { 'slot-top-center': ['stickZone'], 'slot-card': ['stickZone'] };
 
 /** The six test widgets plus the engine switch, which the aircraft feature always shows (under the throttle). */
 function assertWidgetsClear(layout, label, count = 7) {
@@ -305,7 +305,7 @@ test('addHudWidget rejects unknown slots and replaces a widget registered twice'
     return { error, slots: sim.ui.hudSlots, count, firstGone, left: document.querySelectorAll('[data-widget="dup"]').length };
   });
   assert.match(result.error, /unknown HUD slot "middle"/);
-  assert.deepEqual(result.slots, ['left', 'top-center', 'bottom-left', 'throttle']);
+  assert.deepEqual(result.slots, ['left', 'top-center', 'bottom-left', 'throttle', 'card']);
   assert.equal(result.count, 1);
   assert.equal(result.firstGone, true);
   assert.equal(result.left, 0);
@@ -330,8 +330,8 @@ for (const size of ['phone', 'desktop']) {
     await game.evaluate(() => document.getElementById('nav-big').click());
     await game.advance(1);
     const school = await game.evaluate(measureHud);
-    // the six, plus the lesson's phase chip where there is room for it (not on a phone: css/school.css)
-    assertWidgetsClear(school, `${size} (landing school, large map)`, size === 'phone' ? 7 : 8);
+    // the seven, the lesson's caption (card slot) and its phase chip where there is room for it (not on a phone: css/school.css)
+    assertWidgetsClear(school, `${size} (landing school, large map)`, size === 'phone' ? 8 : 9);
     await game.screenshot(path.join(ARTIFACTS, `hud-widgets-${size}-school.png`));
     await game.evaluate(() => {
       document.getElementById('nav-big').click();
@@ -344,11 +344,11 @@ for (const size of ['phone', 'desktop']) {
 }
 
 test('empty slots take no room', async () => {
-  const sizes = await game.evaluate(() => ['slot-left', 'slot-top-center', 'slot-bottom-left'].map(id => {
+  const sizes = await game.evaluate(() => ['slot-left', 'slot-top-center', 'slot-bottom-left', 'slot-card'].map(id => {
     const r = document.getElementById(id).getBoundingClientRect();
     return r.width * r.height;
   }));
-  assert.deepEqual(sizes, [0, 0, 0]);
+  assert.deepEqual(sizes, [0, 0, 0, 0]);
 });
 
 test('the toast shows its text and kind and can be hidden; nothing is put in the middle of the view', async () => {
@@ -369,7 +369,7 @@ test('the toast shows its text and kind and can be hidden; nothing is put in the
     return { plain, warn, edge, fontPx, hidden, banner: 'banner' in sim.ui, bannerEl: !!document.getElementById('banner') };
   });
   assert.deepEqual(result.plain, { text: 'Cabin discovered', on: true, kind: 'info' });
-  assert.deepEqual(result.warn, { text: 'Low fuel: about 20 min left at cruise', on: true, kind: 'warn', className: 'toast on' });
+  assert.deepEqual(result.warn, { text: 'Low fuel: about 20 min left at cruise', on: true, kind: 'warn', className: 'toast msg-tap on' });
   assert.equal(result.edge, 'rgb(255, 178, 62)', 'an amber edge (--caution)');
   assert.ok(result.fontPx <= 14, `small text (${result.fontPx} px)`);
   assert.equal(result.hidden, true);
@@ -611,7 +611,8 @@ async function toastLayout(message) {
     aircraft.top = Math.min(aircraft.top, sy); aircraft.bottom = Math.max(aircraft.bottom, sy);
   }
   const toast = document.getElementById('toast');
-  return { toast: rect(toast), on: toast.classList.contains('on'), fontPx: parseFloat(getComputedStyle(toast).fontSize), aircraft, boxes, view: { width: innerWidth, height: innerHeight } };
+  const solid = /^rgb\(/.test(getComputedStyle(toast).backgroundColor); // rgb(), not rgba(): no see-through
+  return { toast: rect(toast), on: toast.classList.contains('on'), fontPx: parseFloat(getComputedStyle(toast).fontSize), solid, aircraft, boxes, view: { width: innerWidth, height: innerHeight } };
 }
 
 test('a toast is compact and keeps clear of the aircraft, the controls and the HUD, at desktop, sideways and upright', async () => {
@@ -621,17 +622,17 @@ test('a toast is compact and keeps clear of the aircraft, the controls and the H
     for (const task of ['free', 'rings']) {
       await game.startTask(task, { seed: 4 });
       await game.advance(1);
-      for (const message of ['Engine off: press START (or I) to start it', LONG_TOAST, LONG_GRADE_TOAST, 'Resuming in 3…']) {
+      for (const message of ['Engine off: press START (or I) to start it', LONG_TOAST, LONG_GRADE_TOAST]) {
         const layout = await game.evaluate(toastLayout, message);
         const label = `${name}, ${task}, "${message.slice(0, 20)}..."`;
         assert.equal(layout.on, true, `${label}: shown`);
-        assert.ok(layout.fontPx <= 14, `${label}: small text (${layout.fontPx} px)`);
+        assert.ok(layout.fontPx <= 13, `${label}: small text (${layout.fontPx} px)`);
+        assert.equal(layout.solid, true, `${label}: a solid ground, nothing shows through`);
         assert.ok(layout.toast.bottom - layout.toast.top <= 80, `${label}: a slim box ${JSON.stringify(layout.toast)}`);
         const { toast, view } = layout;
         assert.ok(toast.left >= 0 && toast.top >= 0 && toast.right <= view.width && toast.bottom <= view.height, `${label}: inside the screen`);
         assert.ok(!overlaps(toast, layout.aircraft), `${label}: clear of the aircraft ${JSON.stringify([toast, layout.aircraft])}`);
         for (const [box, r] of Object.entries(layout.boxes)) {
-          if (name === 'sideways' && box === 'leftSlot') continue; // there it stands over the left slot by design
           assert.ok(!overlaps(toast, r), `${label}: clear of ${box} ${JSON.stringify([toast, r])}`);
         }
       }
@@ -641,6 +642,74 @@ test('a toast is compact and keeps clear of the aircraft, the controls and the H
   }
   await game.startTask('free');
   await game.setSize('phone');
+});
+
+/* ---------- a tap closes a message ---------- */
+
+/** Page side: the centre of the element `selector`, and whether a tap there lands on it (nothing is over it). */
+function tapPoint(selector) {
+  const el = document.querySelector(selector);
+  const r = el.getBoundingClientRect();
+  const x = r.left + r.width * 0.3, y = r.top + r.height / 2;
+  const top = document.elementFromPoint(x, y);
+  return { x, y, onIt: !!top && el.contains(top) };
+}
+
+/** Page side: counts every touch that reaches the window (the stick, the orbit camera and the map listen there or below). */
+function countReached() {
+  window.reachedWindow = 0;
+  if (window.countReachedOn) return;
+  window.countReachedOn = true;
+  const count = () => { window.reachedWindow += 1; };
+  window.addEventListener('pointerdown', count);
+  window.addEventListener('touchstart', count, { passive: true });
+}
+
+async function tapOn(selector) {
+  const point = await game.evaluate(tapPoint, selector);
+  assert.equal(point.onIt, true, `${selector}: nothing is over it`);
+  await game.page.touchscreen.tap(point.x, point.y);
+  await game.page.waitForTimeout(50);
+}
+
+test('a tap anywhere on a message closes it, does not reach the controls under it, and a button on a card still works', async () => {
+  for (const size of [{ width: 844, height: 390 }, { width: 390, height: 844 }]) {
+    await game.setSize(size);
+    await game.startTask('free', { seed: 4 });
+    await game.advance(1);
+    await game.evaluate(countReached);
+    // the toast
+    await game.evaluate(() => window.SeaplaneSim.ui.toast('Waterfall found: Fossli Falls', 30, 'good'));
+    await tapOn('#toast');
+    assert.equal(await game.evaluate(() => document.getElementById('toast').classList.contains('on')), false, 'the toast closed');
+    // the task card: closed until its words change
+    await tapOn('#obj');
+    await game.advance(1);
+    assert.equal(await game.evaluate(() => document.getElementById('obj').hidden), true, 'the task card closed and stays closed');
+    // a card with a button (the radio card is one): the button works and keeps the card; a tap beside it closes it
+    await game.evaluate(() => {
+      const sim = window.SeaplaneSim;
+      const card = document.createElement('div');
+      card.className = 'wk-slip';
+      // the button well away from the words: a tap close to a button lands on it (the browser's touch adjustment)
+      card.innerHTML = '<div class="wk-slip-t">A call</div><button type="button" class="wk-radio-btn" style="margin-top:48px">Take</button>';
+      window.testCard = { pressed: 0, closed: 0 };
+      card.querySelector('button').addEventListener('click', () => { window.testCard.pressed += 1; });
+      const widget = sim.ui.addHudWidget({ id: 'test-card', slot: 'card', element: card });
+      sim.ui.tapToClose(card, () => { window.testCard.closed += 1; widget.remove(); });
+    });
+    await tapOn('[data-widget="test-card"] button');
+    assert.deepEqual(await game.evaluate(() => window.testCard), { pressed: 1, closed: 0 }, 'the button works; the card stays');
+    await tapOn('[data-widget="test-card"] .wk-slip-t');
+    assert.deepEqual(await game.evaluate(() => window.testCard), { pressed: 1, closed: 1 }, 'a tap beside the button closes the card');
+    assert.equal(await game.evaluate(() => window.reachedWindow), 0, 'no tap on a message reached the flight controls or the map');
+    // a new task card shows again
+    await game.startTask('free', { seed: 4 });
+    await game.advance(0.5);
+    assert.equal(await game.evaluate(() => document.getElementById('obj').hidden), false, 'the next task card shows');
+  }
+  await game.setSize('phone');
+  game.assertNoErrors();
 });
 
 /* ---------- nav map ---------- */

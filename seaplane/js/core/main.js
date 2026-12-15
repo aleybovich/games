@@ -113,8 +113,6 @@ const turboFrameIo={
   budgetMs:()=>turbo.budgetMs,
 };
 function updateSim(dt){
-  // after a rewind the flight waits a moment, counting down: the flight does not move and features get frame(0)
-  if(mode==='fly'&&holdAfterRewind(dt)){SIM.emit('frame',0);stepWorldMotion(dt);return;}
   if(mode!=='fly'){simFrame(dt);return;}
   // a cinematic (cinematic.js, the drop replay) takes the frame instead of the flight: nothing of the flight moves and
   // features get frame(0); when it ends the flight goes on with the next frame as if no time had passed (4.23)

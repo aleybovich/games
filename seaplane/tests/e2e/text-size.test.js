@@ -27,7 +27,7 @@ function fontSizes() {
   const selectors = [
     '.brand', '.tab', '.seg button', '#settings .lab', '.help', '.mis .h', '.mis .p', '.go',
     '.inst .lbl', '.inst .val', '.inst .sub', '.obj .t', '.obj .s', '.thr .rd .lbl', '.thr .rd .v',
-    '#h-rpm', '.trim-v', '.big b', '#warn', '.wk-slip', '.toast', '.marker .k', '.btn', '.stats', '.tag',
+    '#h-rpm', '.trim-v', '.big b', '#warn', '.toast', '.marker .k', '.btn', '.stats', '.tag',
   ];
   const out = {};
   for (const selector of selectors) {
@@ -106,9 +106,6 @@ function overlaps(a, b) {
   return a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
 }
 
-/** On a phone held sideways the toast stands over the left slot for the seconds it shows (css/base.css). */
-const OVER_BY_DESIGN = new Set(['leftSlot+toast']);
-
 function assertHudClear(layout, label, needed) {
   for (const name of needed) assert.ok(layout.boxes[name], `${label}: ${name} is on screen for the check`);
   const names = Object.keys(layout.boxes);
@@ -118,7 +115,6 @@ function assertHudClear(layout, label, needed) {
       `${label}: ${name} is inside the screen (${JSON.stringify(box)})`);
     for (const other of names) {
       if (other <= name) continue;
-      if (layout.view.height <= 430 && OVER_BY_DESIGN.has(`${name}+${other}`)) continue;
       assert.ok(!overlaps(box, layout.boxes[other]), `${label}: ${name} overlaps ${other}`);
     }
   }
@@ -141,7 +137,7 @@ test('Text size is a setting after Sound: Small by default, which is the origina
   // a few of the original sizes at 844x390 (base.css), unchanged at Small
   assert.equal(sizes['.inst .lbl'], 11);
   assert.equal(sizes['.inst .val'], 24);
-  assert.equal(sizes['.toast'], 13, 'the toast is compact (13 px on a phone held sideways, 14 px on a larger screen)');
+  assert.equal(sizes['.toast'], 12, 'the toast is compact (12 px on a phone held sideways, 13 px on a larger screen)');
   assert.equal(sizes['.tab'], 14);
   assert.equal(sizes['#h-rpm'], 18);
 });
@@ -149,7 +145,7 @@ test('Text size is a setting after Sound: Small by default, which is the origina
 let smallSizes;
 test('Medium makes every UI text 2 px larger, the canvas text too, and Small puts it back', async () => {
   smallSizes = await game.evaluate(fontSizes);
-  assert.ok(Object.keys(smallSizes).length >= 25, Object.keys(smallSizes).join(' '));
+  assert.ok(Object.keys(smallSizes).length >= 24, Object.keys(smallSizes).join(' '));
   await game.evaluate(() => {
     window.textSizeEvents = [];
     window.SeaplaneSim.on('ui:text-size', payload => window.textSizeEvents.push(payload.size));

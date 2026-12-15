@@ -572,11 +572,9 @@ golden flights are the same bit for bit.
   `task:fail` then `task:end`. A task that wants its own state to go back registers it with
   `sim.addRewindState`.
 - *Right after.* The aircraft is restored exactly; the throttle lever, flaps button and HUD show the restored
-  values, spray and foam are cleared and the camera is where it was. The flight then waits 3 s
-  (`REWIND.holdS`, real time) with a toast "Resuming in 3…" counting down to 1 (it goes when the flight goes on; the toast takes no tap, so the wait is not cut short), so the pilot can see the picture,
-  set the throttle and (with tilt steering) settle the phone before the same approach comes at them again;
-  tilt is re-centred meanwhile. During the wait nothing moves and `frame` is emitted with dt 0. Pausing pauses
-  the wait. `sim.debug.advance()` ends the wait and flies at once.
+  values, spray and foam are cleared and the camera is where it was. The flight goes on at once, from a clean
+  step, with no countdown and no wait (PLAN 39: the owner asked for no "Resuming in N…"); tilt is re-centred.
+  The pause menu's Resume and Continue flight go on at once too.
 - *Features.* `sim.addRewindState({ create() -> slot, capture(slot), restore(slot) })`: `create` is called
   once per snapshot when registering (so capturing allocates nothing), `capture` fills a slot 2 times a second,
   `restore` gets the slot rewound to, after the core state is back and before `rewind` is emitted. Registering
@@ -948,9 +946,11 @@ motorSound(level, pitch) another engine near by (the mechanic's outboard): 0..1 
 openMenu(tabId) -> true when it paused the flight and opened the menu (on that tab), as the Menu button does; only while flying
 closeMenu() -> true when it went back to the paused flight, as Resume does
 addHudWidget({ id, slot, element }) -> { element, remove() }
-hudSlots  -> ['left', 'top-center', 'bottom-left', 'throttle']
+hudSlots  -> ['left', 'top-center', 'bottom-left', 'throttle', 'card']
 toast(text, seconds = 2.6, kind = 'info')   kind: 'info' | 'good' | 'warn' | 'bad' (the colour of its edge); toast(null) hides it.
-                                            The game's only message: nothing is put in the middle of the view (6)
+                                            A small line at the top, never in the middle of the view (6); a tap closes it
+tapToClose(element, close) -> undo()        a message: a tap anywhere on it calls close() (not a tap on a button in
+                                            it, which does its own work) and the tap reaches nothing under it
 flash('ok' | 'miss', { sound = true, seconds = 0.8 })   a quick translucent green tick or red cross above the centre
 action(label, fn, owner = 'feature')    action(null, null, owner) removes that owner's action
 pressAction() -> true when an action ran
@@ -1014,10 +1014,19 @@ textSizeStoreKey -> 'set.textSize'        where the setting is saved (read by si
   Sound setting: nothing at all while Sound is Off. The ridge run uses it for every ring (passed, missed, skipped) and
   the water bomber for every drop (water on the fire, or a miss); any mission may. `seconds` stretches it (screenshots). `ui:flash { kind, sound }` is emitted.
 - **Toast**: one short line (keep it under about 75 characters: on a phone held upright it wraps in a 154 px column),
-  replaced by the next one. Every message of the game is a toast, those that once stood in the middle of the view
-  too (PLAN 39): a landing grade, a cabin, landmark or settlement found, low fuel, an engine out, the rewind
-  countdown. A start or a stop with the engine switch has none: the switch and the HUD's engine box show it. The
-  toast takes no tap. Its `kind` sets `data-kind` on `#toast` (not a class: `.warn` is the stall warning's).
+  replaced by the next one. Every short message of the game is a toast, those that once stood in the middle of the
+  view too (PLAN 39): a landing grade, a cabin, landmark or settlement found, low fuel, an engine out. A start or a
+  stop with the engine switch has none: the switch and the HUD's engine box show it. A tap anywhere on the toast
+  closes it (`tapToClose`, below). Its `kind` sets `data-kind` on `#toast` (not a class: `.warn` is the stall
+  warning's).
+- **Tap to close**: every message closes on a tap anywhere on it, with no × button: the toast, the task card
+  (`#obj`: hidden until its words change, `js/core/task-runtime.js`), the pay slip, the lesson caption (hidden
+  until the next line) and the radio card. `sim.ui.tapToClose(element, close)` gives the element the class
+  `msg-tap` (it takes touches), stops the tap there (`pointerdown`, `touchstart` and `click` do not reach the
+  stick, the orbit camera or the map) and calls `close()` on a click that is not on a `button` in it. A card that
+  asks for a decision keeps its buttons: a tap on the radio card beside TAKE and PASS hides it for that call in
+  that state (it comes back when the call is taken), `Y` and `N` still answer, and an offer nobody answers passes
+  after `CALL_OFFER_S` as before.
 - **Attention events**: a new label on the action button emits `ui:action { label }` (not when the same action is
   set again). Turbo drops back to 1x on it (4.21). A toast emits nothing.
 - HUD slots are described in section 6.
@@ -1086,8 +1095,8 @@ have to be, where it is now, to see the target with 20 m to spare.
   backing. The nav map draws its diamond hollow and puts the mountain after the bearing and distance in its target
   box.
 - **Yields to the HUD:** the 3D marker (or its edge arrow) fades out where it would cover one of the HUD's boxes: the
-  objective panel, the nav map, a button, the instruments, the school's caption, the toast or the pay
-  slip (`yieldMarker` in `js/core/hud.js`, class `under-hud`; the boxes' places are read four times a second). They
+  objective panel, the nav map, a button, the instruments, the toast or a card in the `card` slot (the pay slip,
+  the school's caption) (`yieldMarker` in `js/core/hud.js`, class `under-hud`; the boxes' places are read four times a second). They
   show the target in their own way. `tests/e2e/ui.test.js` puts a marker on the objective panel and one in the clear.
 - **Colour:** the navigation colour (`--nav` in `css/base.css`, `MAP_TARGET_COLOR` in `js/core/nav-map.js`) is lemon
   yellow `#fde74c`; it was magenta, which read badly over sky and water. The coach pad, the throttle ghost and the
@@ -1163,12 +1172,10 @@ the next animation frame, otherwise with the HUD.
 ```
 advance(seconds) -> { frames, mode }   fast-forward the flight; no rendering. Only in mode 'fly';
                                        stops early when the task ends (or the crash screen comes up).
-                                       Ends the wait after a rewind.
 reset({ x, z, headingDeg, y, speed })  aircraft at rest on the water, or airborne when y (m) and
                                        speed (airspeed, m/s) are given; sim clock back to 0
 snapshot()                             plain-data copy of the state (JSON-safe), fields as sim.plane plus
                                        mode, task, taskTime, pos/vel/q/angVel/wind as arrays, gs, liftoff,
-                                       rewindHoldS (real seconds the flight still waits after a rewind),
                                        trimAbsorbed (pitch input Auto trim has taken over)
 setPilot(fn(dt, plane) | null)         scripted pilot returning a control command each frame
 setControls(command | null)            hold one command
@@ -2127,7 +2134,8 @@ Things happen on a work flight, not often. There is one setting, **Events** (Off
   are planned 1.2 to 6 km away (`rescue-model.js` `planRun`: a skiff adrift through `missions.planPickup`, or
   people on a dock) with a drop-off dock; a plan that finds no place is no event. The radio card
   (`radio-view.js`, HUD slot `left`) says who and where, with TAKE and PASS (keys `Y` and `N`) for `CALL_OFFER_S`
-  (40 s of flight); not answered, another aircraft takes it.
+  (40 s of flight); not answered, another aircraft takes it. A tap on the card beside its buttons hides it for that
+  call in that state (6); the keys still answer and the offer still passes at its time.
   - Taken, the call is a second errand beside the job in the slot: the job stays aboard and stays paid. The
     survivors have the second mark (`sim.map.setMark`, 4.9, kind `alert`, red) on the HUD and the map; the card
     stays with one line and a DROP CALL button (hand it on to another crew) until they are aboard.
@@ -2310,8 +2318,8 @@ and the instructor says what comes next and corrects gently. The choice of lesso
   important one is offered when the screen has been quiet for 2.5 s (Few: 7 s) and the same one was not said in
   the last 10 s (Few: 22 s). Words: "A bit fast: ease the throttle back", "Too low: add a little power",
   "Line up: you're right of the centreline", "Turn left to 270°".
-- **On screen.** One caption line under the wind chip's row (`.school-cap`, where the objective panel would be;
-  the lesson shows none), fading in and out, each line 2.6 to 6 s by its length, cut short after 2.2 s when
+- **On screen.** One caption line under the wind chip's row (`.school-cap`, a widget of the HUD's `card` slot, where
+  the objective panel would be; the lesson shows none; a tap hides it until the next line), fading in and out, each line 2.6 to 6 s by its length, cut short after 2.2 s when
   another waits; corrections with an amber edge. The phase chip in the top-center slot ("Downwind 800 ft ·
   80 kt"; left out below 900 px wide, where the wind chip fills the slot). The target marker on the next turn. The nav map draws the circuit dashed, the current leg in cyan,
   the lane in yellow and the touchdown point. In the world: six pairs of buoys along the touchdown zone and four
@@ -2755,7 +2763,7 @@ stick does: only where the drawn frame's camera stands (the golden trajectories 
 
 | Event | Payload | When |
 |---|---|---|
-| `frame` | `dt` (s) | once per simulated frame (with Turbo several per drawn frame, each with the real frame's dt: 4.21), after physics, the task update and the events below; the world's own motion (camera, particles, clouds) is stepped right after it. Emitted in every mode (in the menu too); not while the loop is frozen by `sim.debug`. With dt 0 while the flight waits after a rewind |
+| `frame` | `dt` (s) | once per simulated frame (with Turbo several per drawn frame, each with the real frame's dt: 4.21), after physics, the task update and the events below; the world's own motion (camera, particles, clouds) is stepped right after it. Emitted in every mode (in the menu too); not while the loop is frozen by `sim.debug`. |
 | `physics` | `dt` = 1/120 | after every physics step in flight |
 | `render` | `dt` | after a frame was drawn |
 | `reset` | `{ x, z, headingDeg, airborne }` | the aircraft was put somewhere (task start, `placeAirborne`, debug reset). A reset on the water is followed by another with `airborne: true` when a task starts in the air |
@@ -2808,6 +2816,7 @@ and on desktop; `tests/e2e/ui.test.js` checks this with two widgets in every slo
 | `top-center` | a row at the top, centred | the top bar is at most 60% of the width; keep to two short chips | wind, clock |
 | `bottom-left` | a row to the right of the power read-out, wrapping upward | `max(120px, 45vw - 170px)` wide | money, timers |
 | `throttle` | under the power lever, as wide as its box | one button | the engine switch |
+| `card` | in the top-centre column under the objective panel (at the left edge on an upright phone) | as wide as the column; a small card on a solid ground | a message card that closes on a tap: the pay slip, the lesson caption |
 
 The throttle column holds the core's read-outs: the TURBO button on top (4.21: held down to run; hidden with the Turbo setting Off), PWR, RPM and the trim indicator (with its ▲ ▼ buttons
 on Manual, 34x30 px, 4.6).
@@ -2817,30 +2826,30 @@ Ready-made classes: `.inst` / `.inst.sm` (instrument box with `.lbl`, `.val`, `.
 must be tappable sets `pointer-events: auto` itself. An empty slot takes no room.
 Update a widget's text only when the value changes (PLAN rule 8).
 
-Nothing puts a message in the middle of the view (PLAN 39): every message is the toast. The middle of the view keeps
-only the stall warning (`#warn`, a cockpit warning), the flash (a tick or a cross for 0.8 s) and the work game's pay
-slip (6 s after UNLOAD, below the objective panel). The toast is a compact line (14 px; 13 px on a phone held
-sideways, 12 px upright) off the aircraft and the controls: on a landscape screen in the left column under the
-instruments and the `left` slot (no wider than the room left of the top bar); on a phone held sideways (430 px high or
-less) in the same column but over the `left` slot, which it covers for the seconds it shows (under the slot it would
-reach the power read-out); on an upright phone at the top right under MAP | CAM | MENU, above the nav map. The
-top-centre row keeps the height of MAP | CAM | MENU (less its gap) even without chips, so the objective panel never
-rises beside those buttons. `tests/e2e/ui.test.js` checks a long toast at 1280x720, 844x390 and 390x844 against the aircraft, the
-controls and the HUD boxes.
+Nothing puts a message in the middle of the view (PLAN 39). The middle keeps only the stall warning (`#warn`, a
+cockpit warning) and the flash (a tick or a cross for 0.8 s). The messages are small (the toast 13 px, 12 px on a
+phone held sideways, 11 px upright; the task card's line 13 / 12 px), on a solid ground (`--msg-bg`: nothing shows
+through them), and stack in the top-centre column under the chips: the task card (`#obj`), the `card` slot (the pay
+slip for 6 s after UNLOAD, the lesson caption), then the toast. So they stay clear of the aircraft, the
+instruments, the `left` slot (fuel, load, engine), the nav map, the throttle and the buttons. On a phone held
+sideways (430 px high or less) the task card steps aside while a card shows, so the column stays above the
+aircraft. On an upright phone the toast is at the top right under MAP | CAM | MENU, above the nav map, and the task
+card and the `card` slot are at the left edge. The top-centre row keeps the height of MAP | CAM | MENU (less its
+gap) even without chips, so the objective panel never rises beside those buttons. A tap anywhere on a message closes
+it and reaches nothing under it (`sim.ui.tapToClose`, 4.8). `tests/e2e/ui.test.js` checks a long toast at 1280x720,
+844x390 and 390x844 against the aircraft, the controls and the HUD boxes, and the tap on each kind of message.
 On touch devices the stick zone is the right 55% of the screen below the top 22% (the nav map panel above it
-takes its own touches, 4.9); the
-top-center slot lets touches through, and so does the toast. Keep toasts short.
-The work game's pay slip (4.18) also takes the upper third, below the objective panel, for 6 s after UNLOAD;
-it lets touches through. The radio card of a distress call (4.18.3) is a widget of the `left` slot with its own
-TAKE / PASS buttons; the second mark (`sim.map.setMark`, 4.9) is the HUD's `#mk2` pin beside the target marker.
+takes its own touches, 4.9); the top-center slot lets touches through. Keep messages short.
+The radio card of a distress call (4.18.3) is a widget of the `left` slot with its own TAKE / PASS buttons (solid,
+like the messages); the second mark (`sim.map.setMark`, 4.9) is the HUD's `#mk2` pin beside the target marker.
 
 **A phone held upright** (`@media (orientation:portrait) and (pointer:coarse)` in `css/base.css`, with a line each in
 `school.css` and `career.css`). Every control scheme works this way up (the touch stick does not care, and tilt reads
 the phone in the screen's own frame via `screen.orientation.angle`, `js/core/input.js`), so nothing asks the pilot to
 turn the phone; the HUD is laid out for the narrow screen, top to bottom: IAS and ALT with a compact MAP | CAM | MENU
 row that clears them and the toast under that row, the `left` slot; from `--pt-y` (142 px, 150 at Text size Medium) the
-wind chip and the objective panel at the left (178 px wide while the map shows) and the nav map at the right
-beside them; from `--pt-mid` (322 / 342 px) the school's caption and the pay slip; the flash
+wind chip, the objective panel and the `card` slot (the pay slip, the school's caption) at the left (178 px wide
+while the map shows) and the nav map at the right beside them; the flash
 at mid-height; then the throttle, readouts and buttons. The action button stands
 over the flaps, the coach pad over both, and a `bottom-left` chip stacks its label over its value, clear of the flaps.
 `tests/e2e/ui.test.js` checks at 390x844, Small and Medium, that none of these boxes overlap and that no prompt asks

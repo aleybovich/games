@@ -8,8 +8,6 @@ const REWIND={
   recordEveryS:0.5, // simulation seconds between two snapshots
   depthS:40,        // how far back the history reaches: the 30 s offered plus a margin
   defaultS:30,      // what the buttons and the R key rewind by
-  holdS:3,          // real seconds the flight waits after a rewind, counting down, before it goes on
-  countToastS:60,   // the countdown toast outlasts any slow frame rate: the end of the wait hides it
 };
 const REWIND_TIME_EPS_S=1e-6; // simulation time is a sum of 1/120 s steps: compare with a little slack
 
@@ -54,7 +52,6 @@ function createFlightSlot(){
 
 const flightHistory=createRewindHistory(Math.ceil(REWIND.depthS/REWIND.recordEveryS)+1,createFlightSlot);
 let rewindCrashTimeS=0; // simulation time of the last crash: a rewind from a crash counts back from there
-const rewindHold={leftS:0,shown:0};
 
 /* ---- recording ---- */
 
@@ -127,42 +124,6 @@ function returnToFlight(){
   recentreTilt();
 }
 
-/* ---- the countdown after a rewind ---- */
-
-function showHoldCountdown(){
-  const count=Math.ceil(rewindHold.leftS);
-  if(count===rewindHold.shown)return;
-  rewindHold.shown=count;
-  SIM.ui.toast('Resuming in '+count+'…',REWIND.countToastS);
-}
-
-function startRewindHold(){
-  rewindHold.leftS=REWIND.holdS;
-  rewindHold.shown=0;
-  showHoldCountdown();
-}
-
-// The wait is over: the countdown toast goes and the flight goes on from a clean step.
-function finishRewindHold(){
-  rewindHold.leftS=0;
-  acc=0;
-  SIM.ui.toast(null);
-}
-
-// Ends the wait early (sim.debug.advance); nothing to do when there is none.
-function endRewindHold(){
-  if(rewindHold.leftS>0)finishRewindHold();
-}
-
-// Called by the frame loop while flying: true while the flight still waits after a rewind (nothing moves).
-function holdAfterRewind(dt){
-  if(rewindHold.leftS<=0)return false;
-  rewindHold.leftS-=dt;
-  if(rewindHold.leftS<=0)finishRewindHold();
-  else showHoldCountdown();
-  return true;
-}
-
 /* ---- the public part: sim.rewind, sim.canRewind, sim.addRewindState ---- */
 
 // A rewind is possible during a task with something recorded: flying, on the crash screen or paused.
@@ -187,8 +148,7 @@ function rewindFlight(seconds){
   restoreAircraft(slot);
   restoreCockpit(slot);
   restoreParts(slot);
-  returnToFlight();
-  startRewindHold();
+  returnToFlight(); // the flight goes on at once, from a clean step (restoreAircraft cleared the accumulator)
   const info={fromTime,toTime,seconds:fromTime-toTime,crashed};
   SIM.emit('rewind',info);
   return info;
@@ -213,8 +173,6 @@ function addRewindState(part){
 // A new start (task, reset, placement in the air) begins a new history.
 function forgetFlightHistory(){
   flightHistory.clear();
-  if(rewindHold.leftS>0)SIM.ui.toast(null);
-  rewindHold.leftS=0;
 }
 
 /* ---- wiring ---- */

@@ -24,6 +24,7 @@
       'top-center': byId('slot-top-center'),
       'bottom-left': byId('slot-bottom-left'),
       throttle: byId('slot-throttle'),
+      card: byId('slot-card'),
     },
     toast: byId('toast'),
     actionButton: byId('b-act'),
@@ -91,6 +92,7 @@
       sfx.motorSound(level, pitch);
     },
     addHudWidget: hud.addHudWidget,
+    tapToClose: hud.tapToClose,
     hudSlots: hud.slots,
     toast: hud.toast,
     flash: hud.flash,

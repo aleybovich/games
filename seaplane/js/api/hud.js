@@ -45,8 +45,36 @@
       widgets.delete(id);
     }
 
-    /* ---- toast: a compact message under the instruments, out of the way of the aircraft (css/base.css) ---- */
-    // Every message of the game goes here: nothing is put in the middle of the view (PLAN row 39).
+    /* ---- a message the pilot closes with a tap anywhere on it ---- */
+
+    /**
+     * tapToClose(element, close): a tap or click anywhere on `element` calls close(), except on a button inside it
+     * (a card that asks for a decision keeps its buttons). The tap goes no further: not to the stick, the orbit
+     * camera or the map under it. Returns a function that undoes it.
+     */
+    function tapToClose(element, close) {
+      const stop = function (event) {
+        event.stopPropagation();
+      };
+      const onClick = function (event) {
+        event.stopPropagation();
+        if (event.target.closest && event.target.closest('button')) return;
+        close();
+      };
+      element.classList.add('msg-tap');
+      element.addEventListener('pointerdown', stop);
+      element.addEventListener('touchstart', stop, { passive: true });
+      element.addEventListener('click', onClick);
+      return function () {
+        element.classList.remove('msg-tap');
+        element.removeEventListener('pointerdown', stop);
+        element.removeEventListener('touchstart', stop);
+        element.removeEventListener('click', onClick);
+      };
+    }
+
+    /* ---- toast: a compact message at the top, under the task card (css/base.css) ---- */
+    // Every short message of the game goes here: nothing is put in the middle of the view (PLAN row 39).
     let toastTimer = null;
 
     /**
@@ -67,6 +95,9 @@
         dom.toast.classList.remove('on');
       }, (seconds || TOAST_SECONDS) * 1000);
     }
+    tapToClose(dom.toast, function () {
+      toast(null);
+    });
 
     /* ---- action button: one big button, shared by the current task and by features ---- */
     // Each owner has at most one action. The running task's action (owner 'task') is always on
@@ -153,6 +184,7 @@
       flash: flash,
       addHudWidget: addHudWidget,
       toast: toast,
+      tapToClose: tapToClose,
       action: action,
       pressAction: pressAction,
       slots: Object.keys(dom.slots),
