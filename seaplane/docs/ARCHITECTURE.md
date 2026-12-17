@@ -3038,7 +3038,9 @@ new version takes over while the menu is showing (never during a flight).
 `node tools/gen-precache.mjs` rewrites `CORE` and `VERSION` in `seaplane/sw.js` and the
 seaplane part of `GAMES_FILES` and `VERSION` in `../sw.js` from the files present (everything
 under `seaplane/` except `tests/`, `tools/`, `docs/`, hidden files, `package.json`, the
-README and `sw.js` itself; the cover pictures go to the hub only). It is idempotent;
+README and `sw.js` itself; the cover pictures go to the hub only). It also rewrites the part
+of `GAMES_FILES` of every other game that has `name:begin` / `name:end` comment lines there
+(`glasswright`), from that game's folder by the same rules. It is idempotent;
 `--check` only reports. Do not edit the lists by hand. CDN libraries are listed in `LIBS` in
 both workers.
 

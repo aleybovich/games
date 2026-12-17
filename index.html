@@ -138,13 +138,17 @@ footer{font:500 12px/1.6 var(--f-mono);color:var(--ink-dim);letter-spacing:.04em
     <div class="side">
       <span class="status" id="offline" hidden><i></i><span id="offline-t">Ready offline</span></span>
       <button class="install" id="install" type="button" hidden>Install app</button>
-      <span class="count" id="count">1 game</span>
+      <span class="count" id="count">2 games</span>
     </div>
   </header>
 
   <main>
     <section class="grid" id="grid" aria-label="Games">
       <!-- rendered from GAMES below; this static copy shows if scripts are off -->
+      <article class="card">
+        <a class="cover" href="glasswright/" tabindex="-1" aria-hidden="true"><img src="glasswright/cover.jpg" alt="" width="1280" height="720"></a>
+        <div class="body"><h2><a href="glasswright/">Glasswright</a></h2><div class="actions"><a class="play" href="glasswright/">Play</a></div></div>
+      </article>
       <article class="card">
         <a class="cover" href="seaplane/" tabindex="-1" aria-hidden="true"><img src="seaplane/cover.jpg" alt="" width="1280" height="720"></a>
         <div class="body"><h2><a href="seaplane/">Fjord Floatplane</a></h2><div class="actions"><a class="play" href="seaplane/">Play</a></div></div>
@@ -161,10 +165,20 @@ footer{font:500 12px/1.6 var(--f-mono);color:var(--ink-dim);letter-spacing:.04em
 /* To add a game: put it in its own folder and add one entry here. */
 const GAMES = [
   {
+    path: 'glasswright/',
+    title: 'Glasswright',
+    genre: 'Triangle puzzle',
+    badge: 'New',
+    cover: 'glasswright/cover.jpg',
+    coverSmall: 'glasswright/cover-640.jpg',
+    desc: 'Fit every piece of stained glass into the frame. It starts with two pieces and a hexagon; later the frames grow, the glass has to be turned and flipped, and some frames have gaps.',
+    chips: ['Phone & desktop', 'Works offline', 'Hints', 'Endless levels'],
+    specs: [['Controls', 'Drag to place, tap to turn, hold to flip'], ['Levels', '120 in six chapters, then endless']]
+  },
+  {
     path: 'seaplane/',
     title: 'Fjord Floatplane',
     genre: '3D flight sim',
-    badge: 'New',
     cover: 'seaplane/cover.jpg',
     coverSmall: 'seaplane/cover-640.jpg',
     desc: 'Fly a bush plane on floats over an endless coastline of islands, forests and snowy ridges. Take off from the water, land in sheltered coves and fly missions: supply runs, water bombing, ring courses and spot landings.',

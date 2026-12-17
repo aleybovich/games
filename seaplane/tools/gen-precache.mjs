@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Regenerates the offline file lists and cache versions of both service workers:
 //   seaplane/sw.js   CORE (every file the game loads) and VERSION
-//   sw.js (the hub)  the seaplane part of GAMES_FILES and VERSION
+//   sw.js (the hub)  GAMES_FILES (this game's part, and the part of every other game marked there) and VERSION
 // Run it after adding, removing or changing any file the game loads:
 //   node tools/gen-precache.mjs          rewrite what is out of date
 //   node tools/gen-precache.mjs --check  change nothing; exit 1 when something is out of date
@@ -149,9 +149,19 @@ function renderGameWorker(source) {
   return replaceVersion(withList, 'fjord-' + hashFiles(GAME_DIR, files));
 }
 
+/** The other games the hub saves: folders beside this one that have their own marked part in the hub's list. */
+export function otherGamesIn(source, hubDir = HUB_DIR) {
+  return [...source.matchAll(/\/\* ([\w-]+):begin/g)].map(match => match[1])
+    .filter(name => name !== GAME_NAME && fs.existsSync(path.join(hubDir, name, 'index.html')));
+}
+
 function renderHubWorker(source) {
   const urls = toUrls(listHubFilesOfGame(), `./${GAME_NAME}/`);
-  const withList = replaceRegion(source, GAME_NAME, formatList(urls));
+  let withList = replaceRegion(source, GAME_NAME, formatList(urls));
+  // other games follow the same layout: everything in the folder but its tests, tools and docs
+  for (const name of otherGamesIn(withList)) {
+    withList = replaceRegion(withList, name, formatList(toUrls(walk(path.join(HUB_DIR, name)), `./${name}/`)));
+  }
   // the hub's version covers everything it saves: its own page and every game file it lists
   const version = hashFiles(HUB_DIR, localFilesNamedIn(withList));
   return replaceVersion(withList, version);

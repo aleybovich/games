@@ -53,7 +53,9 @@ test('every local file index.html loads is in the game service worker list', () 
 });
 
 test('the hub saves every game file plus the cover pictures', () => {
-  const hub = new Set(listIn(fs.readFileSync(path.join(GAME_DIR, '..', 'sw.js'), 'utf8'), 'GAMES_FILES'));
+  // the hub's list also holds the other games
+  const hub = new Set(listIn(fs.readFileSync(path.join(GAME_DIR, '..', 'sw.js'), 'utf8'), 'GAMES_FILES')
+    .filter(url => url.startsWith('./seaplane/')));
   for (const url of listIn(read('sw.js'), 'CORE')) assert.ok(hub.has('./seaplane/' + url.slice(2)), `${url} is saved by the hub`);
   assert.ok(hub.has('./seaplane/cover.jpg') && hub.has('./seaplane/cover-640.jpg'));
   assert.equal(hub.size, listHubFilesOfGame().length + 1);

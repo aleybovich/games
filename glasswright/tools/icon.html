@@ -1,0 +1,43 @@
+<!doctype html>
+<!-- The app icon, drawn with the game's own glass. tools/make-art.mjs photographs it at each size.
+     ?size=512 sets the canvas size, ?fill=0.8 how much of it the window takes (smaller for maskable icons). -->
+<meta charset="utf-8">
+<style>html,body{margin:0;background:#14111d}canvas{display:block}</style>
+<canvas id="icon"></canvas>
+<script type="module">
+import { around } from '../js/tri.js';
+import { frameGeometry, paintFrameRim, paintGlass, poseGeometry } from '../js/paint.js';
+
+const query = new URLSearchParams(location.search);
+const size = Number(query.get('size')) || 512;
+const fill = Number(query.get('fill')) || 0.86;
+const TINT_ORDER = [0, 2, 4, 6, 8, 9];
+
+const canvas = document.getElementById('icon');
+canvas.width = canvas.height = size;
+const ctx = canvas.getContext('2d');
+const ground = ctx.createRadialGradient(size / 2, size * 0.42, 0, size / 2, size / 2, size * 0.75);
+ground.addColorStop(0, '#3a2d5c');
+ground.addColorStop(0.6, '#1b1528');
+ground.addColorStop(1, '#0e0b14');
+ctx.fillStyle = ground;
+ctx.fillRect(0, 0, size, size);
+
+// six panes round a point: a hexagon two cell sides wide
+const unit = size * fill / 2;
+const panes = around(0, 0);
+panes.forEach((cell, i) => {
+  const geo = poseGeometry([cell], i + 3);
+  ctx.save();
+  ctx.translate(size / 2 + geo.cx * unit, size / 2 + geo.cy * unit);
+  ctx.scale(unit, unit);
+  paintGlass(ctx, geo, TINT_ORDER[i], { unit, lit: 1, raised: 0, ratio: 1 });
+  ctx.restore();
+});
+ctx.save();
+ctx.translate(size / 2, size / 2);
+ctx.scale(unit, unit);
+paintFrameRim(ctx, frameGeometry(panes), unit * 0.62, 0);
+ctx.restore();
+document.title = 'ready';
+</script>
