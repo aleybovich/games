@@ -136,7 +136,6 @@ SIM.on('crash',()=>dropTurbo('crash'));
 SIM.on('touchdown',()=>dropTurbo('water'));
 SIM.on('aircraft:fuel-low',()=>{turbo.fuelLow=true;dropTurbo('fuel');});
 SIM.on('aircraft:engine',()=>{if(aircraftEngineOut())dropTurbo('engine');});
-SIM.on('ui:banner',()=>dropTurbo('message'));
 SIM.on('ui:action',()=>dropTurbo('action'));
 SIM.on('map:target',t=>{turboTarget.on=!!t;if(t){turboTarget.x=t.x;turboTarget.z=t.z;}});
 

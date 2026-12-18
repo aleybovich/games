@@ -1,4 +1,4 @@
-// Work mode in the running game: taxiing up to a cabin's berth discovers it (banner, store,
+// Work mode in the running game: taxiing up to a cabin's berth discovers it (toast, store,
 // logbook, the 'career' service and the cabin:discovered event), missions are left alone, a reload
 // keeps what was found, and the nav map names the cabins found and marks the others nearby.
 import test, { after, before } from 'node:test';
@@ -34,17 +34,17 @@ async function parkAtBerth(id) {
   return record;
 }
 
-/** Page side: what the career, the banner, the store and the logbook say now. */
+/** Page side: what the career, the toast, the store and the logbook say now. */
 function report() {
   const sim = window.SeaplaneSim;
   const career = sim.service('career');
-  const banner = document.getElementById('banner');
+  const toast = document.getElementById('toast');
   const saved = JSON.parse(localStorage.getItem('ff.career') || 'null');
   const lastLog = sim.service('flightlog').entries(1)[0] || null;
   return {
     cabins: career.cabins().map(c => ({ id: c.id, name: c.name, discovered: c.discovered, berthX: c.berthX })),
     berthed: career.berthed() ? career.berthed().id : null,
-    banner: banner.hidden ? null : { title: document.getElementById('banner-t').textContent, text: document.getElementById('banner-s').textContent },
+    toast: toast.classList.contains('on') ? { text: toast.textContent, kind: toast.dataset.kind } : null,
     saved,
     lastLog,
     events: window.discoveredEvents.map(c => c.id),
@@ -66,7 +66,7 @@ test('taxiing up to a berth in free flight discovers the cabin', async () => {
   assert.equal(record.kind, 'lighthouse');
   assert.deepEqual(found.cabins, [{ id: NEAREST, name, discovered: true, berthX: record.berthX }]);
   assert.equal(found.berthed, NEAREST, 'the service knows the aircraft is at this berth');
-  assert.deepEqual(found.banner, { title: name, text: 'Lighthouse station found · the 1st place on your map' });
+  assert.deepEqual(found.toast, { text: 'Lighthouse station found: ' + name, kind: 'good' });
   assert.equal(found.saved.v, 1);
   assert.equal(found.saved.sites[NEAREST].discovered, true);
   assert.ok(found.saved.sites[NEAREST].discoveredAt > 0);
@@ -75,8 +75,8 @@ test('taxiing up to a berth in free flight discovers the cabin', async () => {
   assert.equal(found.lastLog.detail, '1.9 km NW of home · the 1st place found');
   assert.deepEqual(found.lastLog.data, { id: NEAREST, name, x: record.x, z: record.z });
   assert.deepEqual(found.events, [NEAREST], 'cabin:discovered once');
-  // the banner closes after a few real seconds, longer than software GL takes to draw a frame: show
-  // the frame drawn before, with the map redrawn (2D, at once) and the banner over it
+  // the toast goes after a few real seconds, longer than software GL takes to draw a frame: show
+  // the frame drawn before, with the map redrawn (2D, at once) and the toast over it
   await game.evaluate(() => {
     /* global setMap, drawMap */
     setMap(true);
@@ -88,14 +88,14 @@ test('taxiing up to a berth in free flight discovers the cabin', async () => {
   assert.deepEqual((await game.evaluate(report)).events, [NEAREST], 'sitting on does not discover it again');
 });
 
-test('a mission is left alone: no discovery, no banner', async () => {
+test('a mission is left alone: no discovery, no toast', async () => {
   await game.startTask('rings', { seed: 1 });
-  await game.evaluate(() => window.SeaplaneSim.ui.banner(null));
+  await game.evaluate(() => window.SeaplaneSim.ui.toast(null));
   await game.evaluate(parkAtBerth, SECOND);
   await game.advance(SETTLE_S);
   const during = await game.evaluate(report);
   assert.deepEqual(during.cabins.map(c => c.id), [NEAREST]);
-  assert.equal(during.banner, null);
+  assert.ok(!during.toast || !/ found: /.test(during.toast.text), JSON.stringify(during.toast));
   assert.equal(during.berthed, null);
   assert.equal(during.saved.sites[SECOND], undefined);
 });

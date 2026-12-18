@@ -13,7 +13,7 @@ export const SAVE_VERSION = 1;
 
 /**
  * Tasks in which taxiing up to a berth discovers the cabin: the work game, and the hidden test flight (the tests'
- * plain start from home). Lessons are left alone: no banner over their objectives.
+ * plain start from home). Lessons are left alone: no message during a lesson.
  */
 export const DISCOVERY_TASK_IDS = ['career', 'free'];
 
@@ -34,8 +34,8 @@ export const BERTH_DWELL_S = 1.5;
  */
 export const PARK_AHEAD_M = 0.8;
 
-/** How long the "found" banner stays (it closes earlier on a tap). */
-export const DISCOVERY_BANNER_S = 4.5;
+/** How long the "found" toast stays (s). */
+export const DISCOVERY_TOAST_S = 4.5;
 
 /** Logbook entry type of a cabin found (flightlog `record`). */
 export const LOG_ENTRY_TYPE = 'cabin';

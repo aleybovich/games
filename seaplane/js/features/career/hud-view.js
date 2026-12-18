@@ -1,5 +1,5 @@
 // The work mode's HUD: a chip with the money and the distance to go (bottom-left slot), and the pay
-// slip card shown for a few seconds after UNLOAD (its lines, the total, the balance). DOM only.
+// slip card shown for a few seconds after UNLOAD (its lines, the total, the balance; card slot). DOM only.
 import { money, signedMoney } from './format-model.js';
 
 function el(tag, className, text) {
@@ -33,14 +33,13 @@ function slipLine(label, amount, className) {
 }
 
 /**
- * The pay slip: a card in the upper middle of the view (where banners go), never in the way of a
- * touch (pointer-events: none). { element, show(slip, balanceUsd), hide(), shown() }.
+ * The pay slip: a small card for the HUD's card slot (under the task card, top centre; at the left edge on a phone
+ * held upright). The caller mounts it. { element, show(slip, balanceUsd), hide(), shown() }.
  */
 export function createSlipCard() {
   const element = el('div', 'wk-slip');
   element.hidden = true;
   element.setAttribute('role', 'status');
-  document.body.append(element);
 
   function show(slip, balanceUsd) {
     element.textContent = '';

@@ -35,7 +35,7 @@ const TURBO_REASONS=['crash','water','engine','stall','fuel','low','terrain','de
 const TURBO_OFF_NOTES={
   crash:'Turbo off: crashed',water:'Turbo off: on the water',engine:'Turbo off: engine failure',stall:'Turbo off: stall warning',
   fuel:'Turbo off: low fuel',low:'Turbo off: below 300 ft',terrain:'Turbo off: terrain ahead',descent:'Turbo off: descending low',
-  target:'Turbo off: approaching target',message:'Turbo off: new message',action:'Turbo off: action ready',
+  target:'Turbo off: approaching target',action:'Turbo off: action ready',
 };
 const TURBO_REFUSE_NOTES={
   crash:'Turbo: not after a crash',water:'Turbo works in the air only',engine:'Turbo: not with the engine out',stall:'Turbo: not in a stall',

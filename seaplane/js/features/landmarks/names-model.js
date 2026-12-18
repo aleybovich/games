@@ -1,5 +1,5 @@
 // Landmark names and words. Pure: the same landmark record always has the same name, so names are never saved.
-import { KINDS, NAME_STEP_X, NAME_STEP_Z, PLACE_ENDINGS, ROOTS, SHIP_KINDS, SHIP_STEP_X, SHIP_STEP_Z, SITE_FOUND_TEXT, SITE_WORDS } from './config.js';
+import { KINDS, NAME_STEP_X, NAME_STEP_Z, PLACE_ENDINGS, ROOTS, SHIP_KINDS, SHIP_STEP_X, SHIP_STEP_Z, SITE_WORDS } from './config.js';
 
 function modulo(value, divisor) {
   return ((value % divisor) + divisor) % divisor;
@@ -59,27 +59,27 @@ export function siteWord(kind) {
 }
 
 /**
- * The words of a settlement found from the air: { banner: { title, text }, log: { title, detail } }, like a
- * landmark's. name: what it is called (the career feature's name for it), or '' when nobody names it.
+ * The words of a settlement found from the air: { toast, log: { title, detail } }, like a landmark's. name: what it
+ * is called (the career feature's name for it), or '' when nobody names it.
  */
 export function sightingReport(site, name) {
   const word = siteWord(site.kind);
   return {
-    banner: { title: name || word, text: word + ' ' + SITE_FOUND_TEXT },
+    toast: word + ' found' + (name ? ': ' + name : ''),
     log: { title: word + ' found' + (name ? ' · ' + name : ''), detail: 'Seen from the air. Dock there to open it for work' },
   };
 }
 
 /**
- * The words of a find: { banner: { title, text }, log: { title, detail } }. count: landmarks found so far, this one
- * included.
+ * The words of a find: { toast, log: { title, detail } }. count: landmarks found so far, this one included (the
+ * logbook says it).
  */
 export function findReport(landmark, count) {
   const name = landmarkName(landmark);
   const word = kindWord(landmark.kind);
   const tally = count === 1 ? 'your first landmark' : count + ' landmarks found';
   return {
-    banner: { title: name, text: word + ' found · ' + tally },
+    toast: word + ' found: ' + name,
     log: { title: word + ' found · ' + name, detail: tally },
   };
 }
