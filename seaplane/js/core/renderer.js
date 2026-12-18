@@ -7,7 +7,7 @@ const renderer=new THREE.WebGLRenderer({canvas,antialias:!HQ,logarithmicDepthBuf
 const GL2=renderer.capabilities.isWebGL2;
 const POST=HQ&&GL2&&!!renderer.extensions.get('EXT_color_buffer_float')&&!!THREE.EffectComposer&&!!THREE.UnrealBloomPass&&!!THREE.FXAAShader;
 renderer.outputEncoding=POST?THREE.LinearEncoding:THREE.sRGBEncoding;
-renderer.toneMapping=POST?THREE.NoToneMapping:THREE.ACESFilmicToneMapping;
+// tone mapping (renderer.toneMapping, the Colour setting): js/core/tone.js
 renderer.toneMappingExposure=1.0;
 renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=false;
 const PIXEL_RATIO=Math.min(window.devicePixelRatio||1,HQ?1.5:1.3);
