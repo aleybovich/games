@@ -35,6 +35,22 @@
     if(matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches)btn.hidden=true;
   }
 
+  // The version that runs, at the bottom of the Settings tab: the saved version's hash from the worker that
+  // serves this page ('Version 1fc0198b2400'; 'hub' when the games hub's worker serves it), or 'not saved'.
+  function showVersion(){
+    const line=document.createElement('div');line.className='app-version';line.id='app-version';line.textContent='Version: not saved';
+    document.getElementById('pane-settings').appendChild(line);
+    if(!canWork)return;
+    const sw=navigator.serviceWorker;
+    sw.addEventListener('message',e=>{
+      const v=e.data&&e.data.version;if(typeof v!=='string')return;
+      line.textContent='Version '+v.replace(/^fjord-/,'').replace(/^games-hub-/,'hub ');
+    });
+    const ask=()=>{if(sw.controller)sw.controller.postMessage('version');};
+    ask();sw.addEventListener('controllerchange',ask);
+  }
+
   if(canWork){registerWorker();reloadWhenUpdated();}
+  showVersion();
   offerInstall();
 })();
