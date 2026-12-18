@@ -37,6 +37,8 @@ seaplane/
     postfx.js particles.js
     warmup.js aircraft-model.js aircraft-look.js
     static-merge.js        parts fixed to a model drawn as one mesh per material (the aircraft: 4.4.4; unit-tested)
+    tone.js                the tone curve: Filmic (ACES) or Neutral, the Colour setting (4.4.5)
+    alpha-hash.js          hashed alpha test for the tree cards, on High (4.4.5)
     trim-model.js          elevator trim, pure logic (unit-tested in Node); trim.js wires it (setting, keys, HUD)
     turbo-model.js         Turbo, the time fast-forward, pure (unit-tested); turbo.js wires it (setting, button, key, auto-off, 4.21)
     session-model.js       where the player left off and what a reset clears, pure (unit-tested); session.js wires it (4.22)
@@ -406,6 +408,35 @@ cascades on High), so many small meshes cost more than a few large ones of the s
   (413 to 194) and 545 fewer on High (1420 to 875); with it out of view (its shadows are still drawn) 107 and 321
   fewer. The same triangles, and the same pixels within the run-to-run noise. If the add-on did not load the aircraft
   is drawn as built.
+
+#### 4.4.5 Colour and the tree cards' edges (core internals)
+
+- **Colour** (setting `tone`, saved as `set.tone`: **Filmic (ACES)**, the default, or **Neutral**; `js/core/tone.js`).
+  Filmic is three.js's ACES Filmic curve, the look the game was tuned in. Neutral is Khronos PBR Neutral (three.js
+  r162 `NeutralToneMapping`, written again for r128 as `NEUTRAL_TONE_GLSL`): it keeps hues and saturation and only
+  compresses the top of the range, where ACES darkens the shadows and washes bright colours out (a blue sky goes
+  grey). `TONE.neutralExposure` (1.33) puts Neutral's mid-grey where Filmic's is (0.18 in: Filmic 0.21, Neutral 0.20
+  out), so the choice changes colour and contrast, not brightness; the curve itself is Khronos's. With the
+  post-processing on (High) the grade pass in `postfx.js` tone-maps (uniform `uNeutral`; `applyToneLive()` switches
+  at once, no shader is rebuilt) and its saturation, warm highlights, cool shadows and vignette follow either curve.
+  Without it (Fast) the renderer tone-maps: Neutral is r128's `THREE.CustomToneMapping`, whose empty body
+  `tone.js` replaces in `ShaderChunk.tonemapping_pars_fragment` before any shader is built, so the sky, water and
+  particle shaders (they include `tonemapping_fragment`) follow too. r128 does not rebuild a program when
+  `renderer.toneMapping` changes, so on Fast a new choice reloads the page, as Graphics does. If the chunk is not
+  the expected one, `toneNeutral()` is false and Filmic is drawn.
+- **Hashed alpha test** of the tree cards (`js/core/alpha-hash.js`, three.js r154 `alphaHash` written again for r128;
+  Wyman and McGuire 2017). The plain test (`alphaTest` 0.42) cuts each texel hard; where the atlas is minified its
+  mip levels average needles and gaps below the cut and a distant tree thins to its trunk. The hash drops a fragment
+  whose alpha is under a random threshold fixed to the object-space position (before the sway, so it stays on the
+  needles), scaled to the pixel footprint: soft fringes close up, a tree that keeps its body far away, no sorting.
+  `ALPHA_HASH.gain` (2) doubles the alpha first, so texels of 0.5 and more always stay and near trees keep the
+  density they had. **High only** (`ALPHA_HASH.on = HQ`): with no temporal anti-aliasing a hashed fringe is redrawn
+  as the view moves. Measured on a slow sideways pan (4 cm a frame) over trees 110 m away, the tree pixels that
+  change from one frame to the next went from 7.6 % to 11.3 % on Fast (MSAA does not smooth a discard) and from
+  1.1 % to 2.0 % on High (FXAA does); close up the same as the cut on both. Fast keeps the cut and its picture.
+  The shadow depth material keeps the cut on both. A material opts in with `useAlphaHash(material, cut)`, calls
+  `alphaHashHook(shader)` in its `onBeforeCompile` and adds `alphaHashKey()` to its `customProgramCacheKey`;
+  `setAlphaHash(on)` switches every such material (tests and comparisons; the next frame rebuilds them).
 
 ### 4.5 Aircraft: `sim.aircraft` (features write, the core reads)
 
@@ -989,7 +1020,8 @@ textSizeStoreKey -> 'set.textSize'        where the setting is saved (read by si
   on the next visit. `onChange(value)` fires on a change, not at registration: read the start
   value with `handle.get()`. Works at any time, also after the menu was first drawn. The
   three original settings are registered this way (`controls`, `graphics`, `sound`), and so are
-  `resolution` (Sharp / Adaptive, `js/core/adaptive-resolution.js`, 4.4.3) and `textSize` (Text size, below).
+  `resolution` (Sharp / Adaptive, `js/core/adaptive-resolution.js`, 4.4.3), `tone` (Colour: Filmic (ACES) / Neutral,
+  4.4.5) and `textSize` (Text size, below).
 - **Menu sections**: each gets a tab next to the built-in ones (ids `lessons`, `settings`, `help`). One section
   may be the main one (`main: true`: the work game, id `career`): its tab comes first, the menu opens on it, and
   its `start` is the menu's Start button on every tab that has none of its own (the Lessons tab starts the lesson
@@ -3057,7 +3089,10 @@ end; `tests/e2e/career-hangar.test.js`: upgrades and the second aircraft, 4.18);
 keys, every weather, blends, the Changing roll; `tests/e2e/atmosphere.test.js`: the three settings, a whole cycle
 without a jump, blends without a pop, fog in the picture, overrides, rewind, a reload, the phone layout, 4.19); the
 cinematic pause and the drop replay (`tests/unit/cinematic-model.test.js`, `tests/unit/drop-replay-model.test.js`,
-`tests/e2e/drop-replay.test.js`, frame sequences by `tests/harness/drop-replay-seq.mjs`, 4.23).
+`tests/e2e/drop-replay.test.js`, frame sequences by `tests/harness/drop-replay-seq.mjs`, 4.23); draw calls and
+colour (`tests/unit/static-merge.test.js`: what is merged and what is kept, positions in the model's space;
+`tests/e2e/colour.test.js`: the Colour setting's buttons, Filmic and Neutral on Fast and High, Neutral switched at
+once on High, the tree cards' cut on Fast and hash on High, 4.4.4, 4.4.5).
 
 The golden fixture (`tests/fixtures/golden.json`) was first recorded from the original
 single-file game; since piece 14 (PLAN 1.7) it holds the trajectories of the realistic drag and

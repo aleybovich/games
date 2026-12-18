@@ -98,9 +98,12 @@ function treeHook(cards){return sh=>{sh.uniforms.tNoise=U.tNoise;sh.uniforms.uTi
     .replace('#include <normal_fragment_begin>','float faceDirection=1.0;vec3 normal=normalize(vNormal);vec3 geometryNormal=normal;')
     .replace('#include <color_fragment>','#include <color_fragment>\ndiffuseColor.rgb*=mix(0.45,1.0,smoothstep(0.0,0.75,vTreeH));')
     .replace('#include <lights_fragment_end>','#include <lights_fragment_end>\n{float cs=cloudShadow(vFogWorld);reflectedLight.directDiffuse*=cs;reflectedLight.directSpecular*=cs*0.08;reflectedLight.indirectSpecular*=0.15;reflectedLight.indirectDiffuse+=diffuseColor.rgb*0.06*cs*ENV_LIGHT;}');};}
-const treeMat=new THREE.MeshStandardMaterial({map:ATLAS,alphaTest:0.42,side:THREE.DoubleSide,roughness:0.86,metalness:0,envMapIntensity:0.45});
-treeMat.onBeforeCompile=treeHook(true);treeMat.customProgramCacheKey=()=>'treecards';prepMat(treeMat);
-const treeDepth=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,map:ATLAS,alphaTest:0.42,side:THREE.DoubleSide});
+const TREE_ALPHA_CUT=0.42;
+const treeMat=new THREE.MeshStandardMaterial({map:ATLAS,alphaTest:TREE_ALPHA_CUT,side:THREE.DoubleSide,roughness:0.86,metalness:0,envMapIntensity:0.45});
+// the cards' edges: hashed alpha test where it is on (js/core/alpha-hash.js), the plain cut where not
+{const hook=treeHook(true);treeMat.onBeforeCompile=sh=>{hook(sh);alphaHashHook(sh);};}
+treeMat.customProgramCacheKey=()=>'treecards'+alphaHashKey();useAlphaHash(treeMat,TREE_ALPHA_CUT);prepMat(treeMat);
+const treeDepth=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,map:ATLAS,alphaTest:TREE_ALPHA_CUT,side:THREE.DoubleSide});
 const coneMat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.9,metalness:0,envMapIntensity:0.4});
 coneMat.onBeforeCompile=treeHook(false);coneMat.customProgramCacheKey=()=>'treecones';prepMat(coneMat);
 // boulders
