@@ -1,0 +1,237 @@
+# Starward: architecture
+
+This is the reference for everyone who adds to the game. `docs/PLAN.md` says what the game
+is, how it measures up against the 1984 trading-and-combat classic that started the genre,
+and what comes next; this file says how the code is laid out. If the code and this file
+disagree, that is a bug: fix one of them in the same change.
+
+Contents: 1 file map, 2 how it loads, 3 conventions and units, 4 the models, 5 the engine,
+6 the game, 7 the UI, 8 tests, 9 offline, 10 running inside a frame, 11 adding a feature,
+12 gotchas.
+
+## 1. File map
+
+```
+starward/
+  index.html               markup only: canvas, HUD, station screens, map, menu, the <script> tags
+  css/base.css             tokens, type, buttons, panels
+  css/flight.css           HUD, scanner, reticle, touch controls
+  css/station.css          docked screens (market, outfitter, contracts, status)
+  css/map.css              galaxy map
+  css/menu.css             title, pause menu, settings, end screens
+  js/main.js               entry module: builds everything, wires the UI, starts the loop
+  js/pwa.js                install prompt and service worker registration (skipped when framed)
+  js/model/                pure rules: no DOM, no three.js, unit-tested in Node
+    rng.js                 seeded generators
+    galaxy.js              galaxies, systems, names, governments, economies, events
+    economy.js             the 16 goods, markets, contraband, best cargoes
+    equipment.js           lasers, upgrades, ship stats, ranks
+    career.js              the save: new, load, revive, cargo, settings
+    contracts.js           offers, deadlines, settling on dock
+    flight-model.js        cruise, mass lock, heat, boost tank, shields, scanner
+    balance.js             difficulty levels, enemy aim, pack sizes, shield recharge
+    ships.js               every ship type as numbers (hull, shield, speed, guns, bounty)
+    station-model.js       the port: contact, clear-to-enter, guidance beam, autodock path
+  js/engine/               drawing: three.js only, no rules
+    three.js               `export const THREE = globalThis.THREE`
+    glsl.js                shared shader chunks (noise, fbm)
+    gfx.js                 renderer, HDR chain (bloom, grade, FXAA), quality levels, resize
+    textures.js            generated textures (glow sprites, hull panels)
+    backdrop.js            star field, nebulae, dust
+    planet.js              planets baked to cube maps, atmosphere, rings, moons
+    sun.js                 photosphere and corona
+    asteroids.js           rocks: displaced geometry, triplanar skin
+    station.js             the three station kinds and their port
+    ships.js               the ship toolkit (hull, wing, band, ...) and every ship design
+    particles.js           one pooled point cloud for sparks, trails, debris
+    fx.js                  lasers, explosions, the jump tunnel, shield flashes
+  js/game/                 the running game: owns state, calls models and engine
+    bus.js                 tiny event bus
+    state.js               the one `game` object
+    storage.js             localStorage, or memory when it is not usable
+    world.js               builds a system (or deep space) from the galaxy data
+    player.js              controls to motion, docking, guidance, heat, scooping
+    npc.js                 traders, pirates, police, the Kryl: spawn and behaviour
+    weapons.js             lasers, missiles, ECM, damage, kills, loot
+    travel.js              jumps, cruise, launch, dock, the galactic drive
+    audio.js               generated sound and music (Web Audio, no files)
+    loop.js                fixed-rate step and the frame
+  js/ui/                   DOM only
+    dom.js messages.js     helpers, the message line
+    hud.js                 flight HUD, scanner, tips
+    station-ui.js          docked screens
+    map-ui.js              galaxy map
+    menu-ui.js             title, pause, settings
+    input.js               keyboard, mouse, touch
+  icons/ cover.jpg cover-640.jpg manifest.webmanifest sw.js
+  tools/gen-precache.mjs   regenerates the offline file lists (section 9)
+  tests/unit/              Node tests of the models and of the precache lists
+  tests/e2e/               browser tests (Playwright) that play the game
+  tests/harness/           the test page: serves the folder, stops the clock, steps the game
+  docs/                    this file and PLAN.md
+```
+
+## 2. How it loads
+
+`index.html` loads three.js r128 and its post-processing passes as classic scripts from
+the two CDNs the games hub already caches, then `js/main.js` as a module. Modules reach
+three.js through `js/engine/three.js`, never through the global directly, so a test or a
+future bundler has one place to swap it.
+
+Dependencies point one way: `model` imports nothing but other models; `engine` imports
+three.js and models; `game` imports all three; `ui` imports `game` and `model`; `main.js`
+ties them together. A model that needs the DOM, or an engine file that decides a rule,
+is in the wrong folder.
+
+There is no build step and no package to install. What is in the folder is what ships.
+
+## 3. Conventions and units
+
+- Distances in metres, speeds in m/s, time in seconds, angles in radians. One game day
+  passes per jump light-year; contracts and events count in days.
+- The ship flies along its own −z; the station port opens along the station's +z.
+- Money is credits, whole numbers. Cargo is tonnes, whole numbers.
+- Everything random that the player can revisit (galaxies, markets, events, contract
+  offers, rock shapes) comes from a seeded generator in `rng.js`. `Math.random()` is for
+  things nobody can come back to: sparks, a pirate's jink.
+- Colours passed to three.js are linear working values; the grade pass does the tone map.
+- Saved under `starward.save.v1` and `starward.settings.v1`. Change the shape of a save
+  only with a migration in `reviveCareer`; a published build has saves in the wild.
+- Names are our own. No ship, place, rank or term is borrowed from another game.
+
+## 4. The models
+
+Pure functions and tables. They take numbers and plain objects and return the same, so
+every rule in the game can be tested without a browser.
+
+- **galaxy.js**: `genGalaxy(index)` gives 300 systems (position, government, economy,
+  tech level, star, planet type, station kind, belt). `eventAt(galaxy, system, day)` rolls the
+  news that moves prices (famine, boom, blockade, ...). `dangerOf(system)` is how lawless.
+- **economy.js**: `marketFor(system, day, event)` prices and stock for the 16 goods;
+  `routeMargin` and `bestCargoes` drive the map's trade hints; `isContraband`.
+- **equipment.js**: `LASERS`, `UPGRADES`, `shipStats(upgrades)`, `RANKS`.
+- **career.js**: `newCareer()`, `reviveCareer(text)` (validates and migrates),
+  `loadCareer/saveCareer(storage)`, cargo helpers, `ejectCareer` (the escape pod),
+  `DEFAULT_SETTINGS`.
+- **contracts.js**: `genOffers(system, day, career)`, `settleOnDock`, `expiredContracts`.
+- **flight-model.js**: `cruiseSpeed`, `massLockReason`, `cabinHeat`, `boostTank`,
+  `absorb(shield, hull, amount)`, `scannerBlip`.
+- **balance.js**: `DIFFICULTIES` (relaxed, standard, veteran: how hard hits land, how
+  well enemies aim, how big packs are), `aimError`, `shieldRegen`, `threatLevel(career)`,
+  `pirateCount`, `heavyChance`. Tune combat here, nowhere else.
+- **ships.js**: the stat block of every type. Looks live in `engine/ships.js`, keyed by
+  the same ids.
+- **station-model.js**: all of docking as geometry in the station's local frame.
+  `stationContact` says dock, bump or nothing; `clearToEnter` is the HUD's promise and
+  must never be true where `stationContact` would bump; `portGuidance` is the beam that
+  centres a ship on final approach and holds its speed; `autoDockGoal` is the autopilot.
+
+## 5. The engine
+
+`gfx.js` owns the renderer and the chain: scene → bloom (high quality only) → grade
+(exposure, filmic tone map) → FXAA (high only). Quality `high` or `low` also sets pixel
+ratio, rock detail and star counts; every engine file reads it from `gfx`.
+
+Planets are painted by a shader once into a cube map when a system is built, then drawn
+as a lit sphere with an atmosphere shell, so a planet costs one texture lookup per pixel
+in flight. Rocks are icospheres pushed around by lumps, craters and cuts, skinned with a
+tiling texture projected from three sides. The sun's corona is turned to the camera in
+its vertex shader.
+
+Ships are built from a small toolkit in `engine/ships.js`: `hull(stations)` lofts a
+fuselage through cross-sections, `wing(sections)` an aerofoil, `band` paints a stripe or
+armour belt over a hull, `mirror` copies a part across the centre line, and `addGun`,
+`addEngine`, `addIntake`, `addStrip`, `addLight` dress it. A new ship is a function that
+returns a group; register it under its id and give it a stat block in `model/ships.js`.
+
+## 6. The game
+
+`state.js` exports the single `game` object: everything that is true right now and is
+not saved. The mode (`title`, `flight`, `docked`, `dead`), the current system, the
+player's motion, the NPC list, flags like `cruise`, `guided`, `paused`. The saved career
+hangs off it as `game.S`. Modules read and write `game` directly; news that others care
+about goes over `bus.js` (`docked`, `launched`, `dead`, `tunnel`, `msg`, `banner`,
+`flash`, `hud`, `view`, `quality`, `openMap`), so the HUD, the audio and the screens can
+listen without the sender knowing them.
+
+`loop.js` runs one simulation step per frame with the frame's own `dt`, clamped to 50 ms
+so a hitch cannot tunnel a ship through a station. A step is: `updatePlayer` → every
+NPC → bolts and missiles → effects and particles → the world (orbits, beacons, dust,
+the sun's flare), then one draw. The career is saved on dock, on launch and on arrival
+from a jump (`travel.js: save()`), and when the menu returns to the title.
+
+`main.js` also publishes `globalThis.Starward` with the game object and `step(dt)`,
+`stopLoop()`, `renderOnce()` and a few builders. That is the test hook; the game itself
+does not use it.
+
+## 7. The UI
+
+Plain DOM over the canvas. `hud.js` redraws from `game` every frame and touches the DOM
+only when a value changed. `station-ui.js` and `map-ui.js` rebuild their panels on open
+and on the events that change them. `input.js` turns keyboard, mouse and touch (two thumb
+pads and buttons) into `game.input`, which `player.js` reads, and calls the
+commands (jump, cruise, dock, fire a missile); nothing else looks at raw input. No `alert`, `confirm` or `prompt` anywhere: a destructive button
+asks by changing its own label and needing a second press.
+
+## 8. Tests
+
+```
+npm run test:unit     models and the offline lists, Node only
+npm run test:e2e      plays the game in Chromium (needs a global Playwright)
+```
+
+The e2e harness serves the folder at a fake origin, stops the real-time loop and drives
+`Starward.step(dt)`, so a test runs the same simulation at any machine speed. The files:
+`boot` (title, new career, save and restore), `trade` (buy, fly, sell), `combat` (kills,
+bounty, death, difficulty), `docking` (straight, off-centre, fast, crooked, the ring),
+`systems` (missiles, ECM, mining, fuel scooping, escape pod, outfitting, contracts, the
+galactic drive) and `touch` (real touch events on a phone-sized page). The whole e2e run
+takes a couple of minutes; run one file while working on its area.
+
+A rule change comes with a unit test. A change to something the player does comes with
+an e2e test that does it.
+
+## 9. Offline
+
+`sw.js` precaches a generated list (`CORE`) under a generated `VERSION`. The hub's
+`../sw.js` holds the same list in a marked region so the games page can cache the game
+before it is first opened. After adding, removing or changing any file the game loads:
+
+```
+node tools/gen-precache.mjs          regenerate both
+node tools/gen-precache.mjs --check  fail if they are stale (the unit tests run this)
+```
+
+The unit test also walks the import graph from `main.js` and fails if a module is
+missing from the list.
+
+## 10. Running inside a frame
+
+The game is also published as a preview page that runs inside a sandboxed frame. There,
+storage can throw, service workers are refused, and dialogs do nothing. So: all storage
+goes through `game/storage.js`; `pwa.js` does nothing when `window.top !== window.self`;
+the link back to the games page is hidden. Publish `index.html`, `css/`, `js/`, `icons/`
+and `manifest.webmanifest`; not `sw.js`, the covers, tests, tools or docs.
+
+## 11. Adding a feature
+
+1. Put the rule in a model, with a unit test.
+2. Draw it in the engine, if it has a look.
+3. Wire it in `game/`, announce it on the bus if others care.
+4. Show it in `ui/`, with its own CSS in the matching file.
+5. Add an e2e test that does it the way a player would.
+6. Run `node tools/gen-precache.mjs`, then both test suites.
+7. Update this file and the plan.
+
+## 12. Gotchas
+
+- three.js r128: cube render targets need `format: THREE.RGBAFormat`; lights are not
+  physically scaled; `onBeforeCompile` chunks are r128's names.
+- Bloom's threshold is 0.92 in linear light. Keep big surfaces (a sun's disc, a planet's
+  day side) under it or they bloom into a white blob.
+- Anything shown after a `setTimeout` (the end screen appears two seconds after death)
+  needs `waitForFunction` in tests, not a fixed number of steps.
+- The game's pads use pointer events; tests must send real touches (CDP), not synthetic
+  `TouchEvent`s.
+- A save is written at launch, so Continue resumes in flight outside the station, not
+  docked.

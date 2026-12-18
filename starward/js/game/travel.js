@@ -68,7 +68,7 @@ function enterTunnel() {
   const stars = starsObject();
   if (stars) stars.visible = false;
   gfx.scene.background = null;
-  emit('tunnel', true);
+  emit('tunnel', true, !!hyper.galactic);
   audio.jump();
 }
 

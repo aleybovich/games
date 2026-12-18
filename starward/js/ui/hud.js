@@ -239,7 +239,8 @@ function drawScanner(origin, hidden) {
   g.textAlign = 'center'; g.font = '600 12px "IBM Plex Mono",monospace';
   g.fillStyle = game.cruise ? C.blue : player.boosting ? C.amber : C.ink;
   let line = (game.cruise ? 'CRUISE ' : player.boosting ? 'BURN ' : '') + (speed >= 10000 ? (speed / 1000).toFixed(1) + ' km/s' : speed + ' m/s');
-  if (world.planet) line += '  ·  ALT ' + fmtDistance(origin.length() - world.planet.R);
+  if (inTunnel()) { line = 'HYPERSPACE'; g.fillStyle = C.blue; }
+  else if (world.planet) line += '  ·  ALT ' + fmtDistance(origin.length() - world.planet.R);
   g.fillText(line, cx, cy + ry + 16);
   // throttle and afterburner gauges (touch has its own throttle bar)
   const tx = cx + rx + 50, th = ry * 2;

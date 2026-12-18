@@ -202,30 +202,84 @@ export function updateDust(velocity, show, maxStreak, bright) {
 }
 
 /* ---------- the hyperspace tunnel ---------- */
-let tunnel = null;
+// A long tube fixed to the camera. Its walls are opaque, so nothing of the system left behind shows through:
+// drifting plasma, three layers of light streaks rushing at the viewer, shock rings, and a hot core at the far end.
+const TUNNEL_RADIUS = 70, TUNNEL_LENGTH = 5000, TUNNEL_BEHIND = 200;
+let tunnel = null, tunnelCore = null;
 export function initTunnel() {
+  const uniforms = { t: { value: 0 }, fade: { value: 0 }, warm: { value: 0 } };
   const material = new THREE.ShaderMaterial({
-    uniforms: { t: { value: 0 }, fade: { value: 0 } },
+    uniforms,
     vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
-    fragmentShader: /* glsl */`uniform float t;uniform float fade;varying vec2 vUv;${NOISE}
-void main(){float a=vUv.x*6.2831853;vec3 q=vec3(cos(a)*4.0,sin(a)*4.0,vUv.y*24.0-t*16.0);
-  float s=pow(vnoise(q*vec3(3.0,3.0,1.0)),5.0)*3.5+pow(vnoise(q*0.5+vec3(0.0,0.0,t*2.0)),2.0)*0.5;
-  float arcs=pow(vnoise(vec3(cos(a)*1.5,sin(a)*1.5,vUv.y*60.0-t*40.0)),7.0)*5.0;
-  vec3 col=mix(vec3(0.15,0.4,1.0),vec3(0.9,0.3,1.0),vnoise(vec3(cos(a)*2.0,sin(a)*2.0,vUv.y*4.0+t)));
-  float edge=smoothstep(0.0,0.2,vUv.y)*smoothstep(1.0,0.75,vUv.y);
-  gl_FragColor=vec4((col*s+vec3(0.8,0.9,1.0)*arcs)*edge*fade*1.6,1.0);}`,
-    side: THREE.BackSide, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, depthTest: false,
+    fragmentShader: /* glsl */`uniform float t;uniform float fade;uniform float warm;varying vec2 vUv;${NOISE}
+float h1(float n){return fract(sin(n*127.1+3.7)*43758.5453);}
+// one layer of streaks: lanes around the tube, each with a dash of light running towards the viewer
+vec3 streaks(float turn,float d,float lanes,float len,float speed,float seed,vec3 cool,vec3 hot){
+  float x=turn*lanes;float id=floor(x);float fx=fract(x)-0.5;
+  float r=h1(id+seed),r2=h1(id*1.7+seed+3.1),r3=h1(id*2.3+seed+7.7);
+  float line=smoothstep(mix(0.12,0.38,r2),0.0,abs(fx));
+  float seg=fract(d/(len*mix(0.6,1.7,r3))+t*speed*mix(0.7,1.6,r)+r2*17.0);
+  float dash=pow(1.0-seg,2.5)*smoothstep(0.0,0.03,seg);
+  vec3 tint=mix(mix(cool,hot,r3),vec3(1.0),pow(1.0-seg,10.0)*0.8);
+  return tint*line*dash*step(0.42,r);
+}
+void main(){
+  float turn=vUv.x;float a=turn*6.2831853;
+  float d=(1.0-vUv.y)*${TUNNEL_LENGTH.toFixed(1)}-${TUNNEL_BEHIND.toFixed(1)};          // metres ahead of the eye
+  vec3 cool=mix(vec3(0.18,0.42,1.0),vec3(1.0,0.62,0.22),warm);
+  vec3 hot=mix(vec3(0.78,0.36,1.0),vec3(1.0,0.9,0.55),warm);
+  vec3 deep=mix(vec3(0.012,0.02,0.07),vec3(0.07,0.03,0.012),warm);
+  // plasma on the walls, stretched along the tube and sliding past
+  float l=log(max(d,1.0));
+  vec3 q=vec3(cos(a)*2.2,sin(a)*2.2,l*3.2+t*2.6);
+  float clouds=fbm3(q)*0.65+fbm3(q*2.7+vec3(4.0,1.0,t*1.5))*0.35;
+  float veins=pow(1.0-abs(fbm3(q*1.6+vec3(9.0,2.0,t*0.8))*2.0-1.0),6.0);
+  vec3 col=deep+mix(cool,hot,smoothstep(0.35,0.75,clouds))*(pow(clouds,3.0)*0.55+veins*0.22);
+  col+=streaks(turn,d,120.0,420.0,2.6,0.0,cool,hot)*2.4;
+  col+=streaks(turn+0.003,d,70.0,900.0,1.7,31.0,cool,hot)*1.6;
+  col+=streaks(turn+0.007,d,210.0,260.0,3.4,77.0,vec3(0.8,0.9,1.0),vec3(1.0))*1.2*smoothstep(900.0,60.0,d);
+  // shock rings running up the tube
+  float ring=pow(0.5+0.5*sin(d*0.011+t*9.0),40.0);
+  col+=mix(cool,vec3(1.0),0.5)*ring*0.35*smoothstep(1800.0,150.0,d);
+  // the far end glows: everything melts into the core's light
+  float haze=1.0-exp(-d/1500.0);
+  col=mix(col,mix(cool,vec3(1.0),0.55)*1.6,haze*haze);
+  col*=smoothstep(8.0,70.0,d);                                // the wall right beside the eye stays dark
+  gl_FragColor=vec4(col*fade,1.0);}`,
+    side: THREE.BackSide, transparent: true, depthWrite: false, depthTest: false,   // 'transparent' only so it draws after everything else
   });
-  const geometry = new THREE.CylinderGeometry(70, 70, 5000, 40, 1, true);
+  const geometry = new THREE.CylinderGeometry(TUNNEL_RADIUS, TUNNEL_RADIUS, TUNNEL_LENGTH, 64, 1, true);
   geometry.rotateX(Math.PI / 2);
   tunnel = new THREE.Mesh(geometry, material);
-  tunnel.position.z = -2300;
+  tunnel.position.z = TUNNEL_BEHIND - TUNNEL_LENGTH / 2;
   tunnel.visible = false;
   tunnel.renderOrder = 50;
+  tunnel.frustumCulled = false;
   gfx.camera.add(tunnel);
+
+  // the light at the end, a disc closing the tube with a flare that spills over its rim
+  const coreMaterial = new THREE.ShaderMaterial({
+    uniforms,
+    vertexShader: 'varying vec2 vUv;void main(){vUv=uv*2.0-1.0;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
+    fragmentShader: /* glsl */`uniform float t;uniform float fade;uniform float warm;varying vec2 vUv;
+void main(){float r=length(vUv);float a=atan(vUv.y,vUv.x);
+  vec3 tint=mix(vec3(0.45,0.7,1.0),vec3(1.0,0.78,0.4),warm);
+  float rays=0.75+0.25*sin(a*9.0+t*3.0)*sin(a*5.0-t*2.2);
+  float glow=exp(-r*r*90.0)*5.0+exp(-r*14.0)*1.3*rays+exp(-r*4.5)*0.28;
+  gl_FragColor=vec4(mix(tint,vec3(1.0),exp(-r*30.0))*glow*fade*smoothstep(1.0,0.6,r),1.0);}`,
+    blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, depthTest: false,
+  });
+  tunnelCore = new THREE.Mesh(new THREE.PlaneGeometry(2600, 2600), coreMaterial);
+  tunnelCore.position.z = TUNNEL_BEHIND - TUNNEL_LENGTH + 40;
+  tunnelCore.visible = false;
+  tunnelCore.renderOrder = 51;
+  tunnelCore.frustumCulled = false;
+  gfx.camera.add(tunnelCore);
 }
-export function showTunnel(on) {
-  tunnel.visible = on;
+/** `warm` is the gold tunnel of a jump between galaxies. */
+export function showTunnel(on, warm = false) {
+  tunnel.visible = tunnelCore.visible = on;
+  tunnel.material.uniforms.warm.value = warm ? 1 : 0;
   if (!on) tunnel.material.uniforms.fade.value = 0;
 }
 export function updateTunnel(dt) {

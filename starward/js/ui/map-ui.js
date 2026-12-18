@@ -67,6 +67,7 @@ export function drawMap() {
   if (target && target !== here) { const [tx, ty] = toScreen(target.x, target.y); g.strokeStyle = 'rgba(255,181,71,.8)'; g.setLineDash([6, 4]); g.beginPath(); g.moveTo(hx, hy); g.lineTo(tx, ty); g.stroke(); g.setLineDash([]); }
   const contractSystems = new Set(S.missions.filter(m => m.gal === S.gal).map(m => m.sys));
   const labels = map.zoom >= 13;
+  const names = [];
   for (const system of galaxy.systems) {
     const [x, y] = toScreen(system.x, system.y);
     if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
@@ -81,7 +82,24 @@ export function drawMap() {
     if (contractSystems.has(system.i)) { g.strokeStyle = '#ffb547'; g.lineWidth = 1.4; g.beginPath(); g.moveTo(x, y - r - 7); g.lineTo(x + r + 7, y); g.lineTo(x, y + r + 7); g.lineTo(x - r - 7, y); g.closePath(); g.stroke(); g.lineWidth = 1; }
     // news travels: a red tick marks a system where something is happening
     if (map.zoom >= 7 && eventAt(galaxy.index, system.i, S.day)) { g.fillStyle = '#ff7a8a'; g.fillRect(x + r + 1, y - r - 5, 3, 3); }
-    if (labels || (map.zoom >= 8 && distance <= S.fuel + 0.01)) { g.fillStyle = reach ? 'rgba(228,245,242,.85)' : 'rgba(139,164,166,.7)'; g.font = '500 11px "IBM Plex Mono",monospace'; g.textAlign = 'left'; g.fillText(system.name, x + r + 5, y + 4); }
+    if (system !== here && system !== target && (labels || (map.zoom >= 8 && distance <= S.fuel + 0.01))) names.push({ name: system.name, x: x + r + 5, y: y + 4, reach, distance });
+  }
+  // names: yours and the target's always show; the rest give way to them and to each other, nearest first
+  const taken = [];
+  const claim = (x, y, width, height) => {
+    for (const box of taken) if (x < box.x + box.w && x + width > box.x && y < box.y + box.h && y + height > box.y) return false;
+    taken.push({ x, y, w: width, h: height });
+    return true;
+  };
+  g.font = '600 12px "Chakra Petch",sans-serif';
+  claim(hx + 12, hy - 22, g.measureText(here.name.toUpperCase() + ' · YOU').width + 8, 18);
+  if (target && target !== here) { const [tx, ty] = toScreen(target.x, target.y); claim(tx + 11, ty - 22, g.measureText(target.name.toUpperCase()).width + 8, 18); }
+  g.font = '500 11px "IBM Plex Mono",monospace'; g.textAlign = 'left';
+  names.sort((a, b) => a.distance - b.distance);
+  for (const label of names) {
+    if (!claim(label.x - 2, label.y - 10, g.measureText(label.name).width + 4, 13)) continue;
+    g.fillStyle = label.reach ? 'rgba(228,245,242,.85)' : 'rgba(139,164,166,.7)';
+    g.fillText(label.name, label.x, label.y);
   }
   g.strokeStyle = '#74f2e0'; g.lineWidth = 1.5; g.beginPath();
   g.moveTo(hx - 14, hy); g.lineTo(hx - 5, hy); g.moveTo(hx + 5, hy); g.lineTo(hx + 14, hy); g.moveTo(hx, hy - 14); g.lineTo(hx, hy - 5); g.moveTo(hx, hy + 5); g.lineTo(hx, hy + 14); g.stroke();
