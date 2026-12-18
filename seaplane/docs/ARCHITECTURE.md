@@ -1531,7 +1531,8 @@ passenger. Its one client is the work game (4.18), through the service and never
 the game once had (Scenic flight, Search and rescue, Dead stick, Short lake) are gone; what they left is here.
 
 - **Folders.** `rescue/` the people, the skiff, the line and the decks; `passengers/` the passengers of a work
-  job, who walk on and off at the docks; `mechanic/` the mechanic, his kit and his launch; `scenic/` the sights and the comfort; `shared/` geometry, terrain probes, names, the engine hold, the
+  job, who walk on and off at the docks; `cargo/` the dock hands and the load they carry; `mechanic/` the mechanic,
+  his kit and his launch; `scenic/` the sights and the comfort; `shared/` geometry, terrain probes, names, the engine hold, the
   "stopped there" rule, the air at a place; `skills/` the service (`skills-service.js`, wiring) and its pure rules
   (`skills-model.js`, `smoothness-model.js`). Every tunable is in `config.js`. Pure `*-model.js` files are
   unit-tested with made-up terrain (`tests/unit/helpers/fake-terrain.js`) and with the real terrain.
@@ -1575,6 +1576,14 @@ showMechanic({ dock }) -> the mechanic who mends a fuel leak. dock: the deck he 
                           landing(), repaired(), fuelled(), done(), gone(), dispose() }. job(): 'coming' |
                           'waiting' | 'boarding' | 'working' | 'refuel' | 'leaving' | 'stuck' | 'done'; marker():
                           the launch while it is far off ({ x, z }), else null
+showCargo({ dock, count, kinds, mode }) -> a job's load on a dock and the two dock hands who carry it. count: 3 to
+                          10 pieces; kinds: the kinds of piece in turn ('crate', 'carton', 'sack', 'keg', 'bottle',
+                          'case', 'cooler', 'bundle'); mode: 'load' (stacked on the dock) or 'unload' (in the
+                          cabin). -> { update(timeS), start(), moved(), toGo(), done(), clear(), stuck(),
+                          alongside(), landing(), dispose() }. start(): they may begin (whenever a float lies
+                          against the deck); moved(): pieces in the cabin (load) or on the stack (unload); done():
+                          the last one is there; clear(): done and nobody on the float; stuck(): the float hand
+                          waits out on the float for the deck; landing(): as showSurvivors'
 ```
 A dock is given as the work game records it: `{ shape: 'cabin', dockX, dockZ, waterAngle, deckY, dockLengthM }`,
 `{ shape: 'home', x, z, heading }` or `{ shape: 'pier', x, z, facing }` (an outpost pier of `sim.world.addDock`);
@@ -1713,6 +1722,27 @@ drift-off rule are the survivors' (`people-model.js`, which takes the passengers
   transparent copy of the paint (made once, on the first fade) and casts no shadow while it fades; a solid figure
   shares the one material as before.
 
+**The dock hands** (`cargo/`, PLAN row 45). A party of two (the people's layers above, in work clothes and life jackets) on
+journeys of their own (`crew-model.js`, pure), a bucket brigade: the *deck hand* squats at the pallet and lifts the
+top piece off, carries it to the edge of the deck opposite the cabin door and hands it down; the *float hand* steps
+down onto the float that lies against the deck (the survivors' rule: one at a time on the float, a long step),
+takes it, turns and puts it in through the door (the piece goes in and is gone). Unloading is the same backwards,
+the deck hand stacking the pieces layer on layer. They work only while a float lies against the deck; the engine is
+held stopped while they do and while the float hand is on the float; with the aircraft drifted off for 4 s he waits
+there and the engine is given back, and once the float is back against the deck the work goes on.
+- *The carry pose* (`carry-pose-model.js`, pure): three arm shapes over any pose, the carry (hands at the waist, a
+  piece's width apart), the reach (up and out, to the door sill or to the other's hands) and the low reach of the
+  lift, which with the hips dropped, knees apart and the back bent brings the hands to a piece on the pallet
+  (`liftDepthFor`: how deep for a height, by bisection over the forward kinematics `handsOf`, the figure view's
+  joint chain).
+- *The stack* (`stack-model.js`, pure): the kinds of piece (sizes in m; each fits a cabin door), one row on a 13 cm
+  pallet with layers on top, the pallet's place on each kind of deck (clear of the clutter, the walk, the places
+  survivors wait and the edge a float comes to) and where the hands idle.
+- *Drawn* by `cargo-view.js`: the figures (`crowd-view.js`), one plain mesh per piece sharing one geometry per kind
+  (`piece-view.js`: the crate with its battens, the carton with its tape, the sack, the keg and the gas bottle, the
+  case, the cooler, the timber bundle; about 40 to 200 triangles each, the people's vertex-coloured material), the
+  pallet; the pieces are placed where the model has them (in the hands, sliding off the stack, through the door).
+
 **The mechanic** (`mechanic/`). A party of one on journeys of his own (`mechanic-model.js`, pure).
 - *At a dock* he walks down the deck with a fuel can, steps onto the float that lies against it, goes forward to
   the engine, opens the cowling (1.4 s), works (9 s, the pose `writeWork`), closes it, goes aft to the filler, pours
@@ -1741,7 +1771,9 @@ lies), `missions-rescue-line.test.js` (the line, the skiff shoved by a float and
 `missions-mechanic.test.js` (the mechanic's journeys and his launch), `missions-passengers.test.js` (the ways on
 the docks against the core's numbers, the looks, coming down and the gangway's slope, boarding at a cabin dock and
 at home, eight in a queue, waiting for a float, the engine stopped from the moment the aircraft lies against the
-deck, drifting off, getting out and fading). In the browser the work game's tests fly
+deck, drifting off, getting out and fading) and `missions-cargo.test.js` (the carry pose, the stack on each deck,
+loading and unloading at a cabin dock, the pontoon and a pier, feet on the boards, a piece at the hands, the engine
+hold). In the browser the work game's tests fly
 them: `tests/e2e/career-events.test.js` (4.18.3). For looking at: `node tests/harness/figure-lab.mjs` renders the
 figures and every pose and move on a bench page (`tests/harness/lab/`) into `tests/artifacts/figure-lab/`.
 
@@ -2025,7 +2057,8 @@ goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, 
   `work-ui-wiring.js` (Work tab, HUD line, slip), `totals-wiring.js` (logbook totals), `dock-sock-wiring.js` (windsocks), `outlook-wiring.js` (the conditions a card is drawn in), `work-task.js` (the task and its action button). Special
   jobs (4.18.1): `skill-model.js`, `skill-wiring.js`, `skill-view.js`. Events (4.18.3): `events-model.js`,
   `events-wiring.js`, `rescue-model.js`, `rescue-wiring.js`, `survivors-wiring.js`, `mechanic-wiring.js`,
-  `radio-view.js`. Passengers on and off at the docks: `passengers-model.js`, `passengers-wiring.js`.
+  `radio-view.js`. Passengers on and off at the docks: `passengers-model.js`, `passengers-wiring.js`. Freight
+  carried by dock hands: `cargo-model.js`, `cargo-wiring.js`.
 - **Boards.** Every dock (home and each cabin) offers `BOARD_JOBS` (3; 5 with the dispatch radio) jobs to
   distinct destinations: the cabins within 7 km, plus discovered cabins up to 25 km (long hauls). A board is
   drawn from `mixSeed(journey seed, dock id, jobs done)`, so a reload or a rewind shows the same cards and every
@@ -2084,6 +2117,20 @@ goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, 
     they come, the fade, how far up the dock). Tests: `tests/unit/career-passengers.test.js`; in the browser the
     scenic tour of `tests/e2e/career-skills.test.js` waits for its sightseers at a cabin dock, lays a float against
     it, sees them climb in (the load, the save) and get out again at the destination.
+- **Freight on and off** (`cargo-model.js`, pure; `cargo-wiring.js`; the dock hands and the pieces are the missions
+  service's `showCargo`, 4.15). A freight job (`isFreight`: a supply job with a load, so not the water bomber and
+  not people) is `cargoLoad(job)`: 3 to 10 pieces, one for about `CARGO_KG_PER_PIECE` (50 kg), of the kinds its
+  goods come in (`GOODS_KINDS`: Propane in gas bottles, Feed and seed in sacks, Timber in bundles...). Taken at a
+  dock (`job:accepted`), the load is stacked on that dock and the dock hands carry it aboard while a float lies
+  against the deck; the objective's words (through its `notice`, `cargoWords`) count the pieces or say how far the
+  float is from the deck, and once the aircraft is more than 80 m from that dock the target and the words lead back
+  to it ("Go back to ...: the load is still on the dock"). The weight is aboard from the start (`equip`, as
+  before). At the destination the dock hands wait on the dock from 400 m out; UNLOAD (offered only when nothing is
+  being loaded or unloaded) has them carry it out, and `journey.deliver()` pays when the last piece is stacked
+  (`career.unload()` of the service still pays at once). The stack stays on that dock until the aircraft is 400 m
+  away. Nothing of it is saved: a `reset` or `rewind` finishes a load under way and calls off an unloading (it is
+  aboard either way); a job lost or done takes the scene away. Without the missions service, or at a place with no
+  deck (a moored boat), a load goes on at once and UNLOAD pays at once.
 - **Crash, rewind, tow.** The crash screen gets a note with the repair price (`sim.ui.resultNote`). Rewinding
   costs nothing but the landing tip. Giving up (Fly again, or leaving) loses the job and charges the repair
   (`REPAIR_USD` times the level's factor, never more than the money in hand); the aircraft is back at the last
@@ -2141,9 +2188,11 @@ goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, 
   'passed', count?, kind? }`; `rescue:done` `{ count, paid, at }`. Each delivery is a logbook entry (type `job`),
   each distress call answered in flight one of type `rescue`.
 - **Tests.** Unit: `career-board`, `career-pay`, `career-work`, `career-menu`, `career-hangar`, `career-goal`, `career-dock-sock`, `career-skill`,
-  `career-outlook`, `career-events`, `career-rescue`, `career-passengers`, `career-balance` (`tests/unit/`; the economy simulation is `tests/unit/helpers/work-economy.js`).
+  `career-outlook`, `career-events`, `career-rescue`, `career-passengers`, `career-cargo`, `career-balance` (`tests/unit/`; the economy simulation is `tests/unit/helpers/work-economy.js`).
   Browser: `tests/e2e/career-work.test.js` (the loop end to end, resume, crash and repair, tow, the target to a dock
-  with no job, Fuel & weight)
+  with no job, Fuel & weight), `career-cargo.test.js` (a load carried aboard at home and out at a cabin dock, paid
+  on the last piece, a reset under way; the work tests lay a float against the dock with
+  `tests/harness/alongside.mjs` and wait for the slip; pictures: `node tests/harness/cargo-shots.mjs`)
   and `career-hangar.test.js` (buying, the fit in the physics, the Otter flying a job, saving; other modes
   untouched), `career-goal.test.js` (the goal line, the logbook totals, a reload), `career-look.test.js` (the default look bit for bit, the Otter's proportions, paints bought, worn and
   saved, the hangar on a phone), `career-windsock.test.js` (a windsock on

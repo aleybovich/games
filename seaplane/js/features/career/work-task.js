@@ -1,10 +1,11 @@
 // The `career` task: the game. One long-running flight from dock to dock, no end screen. Starting it begins the
 // journey or puts the aircraft back where it was left; every frame it notices a dock reached, follows a special job
 // (skill-wiring.js), a rescue run (rescue-wiring.js), the passengers on and off the docks (passengers-wiring.js),
-// the flight's events (events-wiring.js) and the mechanic (mechanic-wiring.js), and keeps the action button
-// (UNLOAD / DROP / REPAIR / CALL MECHANIC / BOARD), the objective, the target (the job's next stop; with no job, the
-// dock the objective sends the pilot to), the second mark and the chip up to date. Wiring only: the journey is
-// journey-wiring.js, the screens work-ui-wiring.js.
+// a freight job's load going on and off (cargo-wiring.js), the flight's events (events-wiring.js) and the mechanic
+// (mechanic-wiring.js), and keeps the action button (UNLOAD / DROP / REPAIR / CALL MECHANIC / BOARD), the objective,
+// the target (the job's next stop; while a load waits on its dock, that dock; with no job, the dock the objective
+// sends the pilot to), the second mark and the chip up to date. Wiring only: the journey is journey-wiring.js, the
+// screens work-ui-wiring.js.
 import { WORK_TASK_ID } from './config.js';
 import { chipText, dockTargetFor, objectiveFor } from './objective-model.js';
 import { resumePlan } from './pose-model.js';
@@ -19,12 +20,13 @@ const ACTION_UNLOAD = 'UNLOAD';
 const FIRE_MARK_UP_M = 12;
 
 /**
- * parts: { journey, docks, ui, skills, rescue, events, mechanic, passengers } (journey-wiring.js, dock-wiring.js,
- * work-ui-wiring.js, skill-wiring.js, rescue-wiring.js, events-wiring.js, mechanic-wiring.js, passengers-wiring.js).
+ * parts: { journey, docks, ui, skills, rescue, events, mechanic, passengers, cargo } (journey-wiring.js,
+ * dock-wiring.js, work-ui-wiring.js, skill-wiring.js, rescue-wiring.js, events-wiring.js, mechanic-wiring.js,
+ * passengers-wiring.js, cargo-wiring.js).
  * Returns { def: the task definition, tow() -> { paidUsd } or false }.
  */
 export function createWorkTask(sim, parts) {
-  const { journey, docks, ui, skills, rescue, events, mechanic, passengers } = parts;
+  const { journey, docks, ui, skills, rescue, events, mechanic, passengers, cargo } = parts;
   const work = journey.work;
   /** The running task's context, to put the aircraft somewhere after a tow. */
   let live = null;
@@ -91,8 +93,9 @@ export function createWorkTask(sim, parts) {
   /* ---- the action button ---- */
 
   function unload() {
-    // the slip comes up on job:done (work-ui-wiring.js), however the job was delivered
-    if (journey.deliver()) refreshSoon();
+    // the slip comes up on job:done (work-ui-wiring.js), however the job was delivered; a freight job's is paid
+    // when the dock hands have carried its load out (cargo-wiring.js)
+    if (cargo.unload() || journey.deliver()) refreshSoon();
   }
 
   const unloadAction = { label: ACTION_UNLOAD, run: unload };
@@ -103,7 +106,7 @@ export function createWorkTask(sim, parts) {
    * then the way out of a fuel leak (REPAIR, CALL MECHANIC); BOARD at any other dock.
    */
   function actionFor(dock) {
-    if (journey.atJobEnd(dock)) return unloadAction;
+    if (journey.atJobEnd(dock)) return cargo.canUnload() ? unloadAction : null;
     return skills.action() || mechanic.action() || (dock && !mechanic.active() ? boardAction : null);
   }
 
@@ -129,22 +132,26 @@ export function createWorkTask(sim, parts) {
   }
 
   /** What the target is, as a key: the job and its stage, else the dock pointed at, else '' (none). */
-  function targetKey(job) {
+  function targetKey(job, loadStop) {
+    if (loadStop) return 'load/' + loadStop.x + '/' + loadStop.z;
     if (job) return 'job/' + job.id + '/' + stageOf(job);
     return dockTarget ? 'dock/' + dockTarget.id : '';
   }
 
   /**
-   * The navigation target, set only when it changes: the job's next stop; with no job, the dock where work is posted
+   * The navigation target, set only when it changes: while a freight job's load still waits on its dock (the pilot
+   * left before it was all in), that dock; else the job's next stop; with no job, the dock where work is posted
    * that the objective names (a fire put out in the air, a job handed back, a delivery to an outpost pier, a resume
    * away from a dock), cleared at its berth.
    */
   function showTarget(ctx) {
     const job = work.job;
-    const key = targetKey(job);
+    const loadStop = cargo.target();
+    const key = targetKey(job, loadStop);
     if (key === shown.targetKey) return;
     shown.targetKey = key;
-    if (job) pointAtStop(ctx, nextStop(job));
+    if (loadStop) ctx.target({ x: loadStop.x, y: 0, z: loadStop.z }, loadStop.label);
+    else if (job) pointAtStop(ctx, nextStop(job));
     else if (dockTarget) ctx.target(dockTarget, dockTarget.label);
     else ctx.target(null);
   }
@@ -161,7 +168,7 @@ export function createWorkTask(sim, parts) {
       comfort: skills.comfort(),
       bomber: skills.bomber(),
       people: rescue.words() || passengers.pickupWords(),
-      notice: mechanic.words() || passengers.notice(),
+      notice: mechanic.words() || passengers.notice() || cargo.words(),
     };
     dockTarget = dockTargetFor(facts);
     const next = objectiveFor(facts);
@@ -171,7 +178,7 @@ export function createWorkTask(sim, parts) {
       shown.progress = next.progress;
       ctx.objective(next.title, next.text, next.progress);
     }
-    const stop = work.job && nextStop(work.job);
+    const stop = cargo.target() || (work.job && nextStop(work.job));
     const toGo = stop ? Math.hypot(stop.x - plane.pos.x, stop.z - plane.pos.z) : null;
     ui.setChip(chipText(work.money, toGo));
   }
@@ -200,6 +207,7 @@ export function createWorkTask(sim, parts) {
     if (skills.update(dt)) dropLanded();
     if (rescue.update(ctx.time)) refreshSoon();
     if (passengers.update(ctx.time)) refreshSoon();
+    if (cargo.update(ctx.time)) refreshSoon();
     events.update(dt);
     mechanic.update(ctx.time);
     sim.map.setMark(rescue.mark() || mechanic.mark());
@@ -224,6 +232,7 @@ export function createWorkTask(sim, parts) {
     skills.hide();
     rescue.hide();
     passengers.hide();
+    cargo.hide();
     events.hide();
     mechanic.hide();
     journey.end();

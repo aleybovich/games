@@ -3,14 +3,15 @@
 // rough engine, a fuel leak. Provides the 'career' service and emits 'cabin:discovered', 'job:accepted', 'job:done',
 // 'job:lost', 'career:money', 'career:bought', 'career:call' and 'rescue:done' (docs/ARCHITECTURE.md 4.18). Wiring
 // only: discovery-wiring.js, dock-wiring.js, skill-wiring.js, rescue-wiring.js, events-wiring.js,
-// mechanic-wiring.js, journey-wiring.js, work-ui-wiring.js and work-task.js wire the models and views. The people
-// (sightseers, survivors, the mechanic) are the missions feature's, through its 'missions' service.
+// mechanic-wiring.js, cargo-wiring.js, journey-wiring.js, work-ui-wiring.js and work-task.js wire the models and views. The people
+// (sightseers, survivors, the mechanic, the dock hands) are the missions feature's, through its 'missions' service.
 import { LEVEL_DEFAULT, LEVELS, LEVEL_SETTING_ID, LEVEL_SETTING_LABEL, STORE_KEY, WORK_TASK_ID } from './config.js';
 import { nextGoal } from './goal-model.js';
 import { capacityOf } from './hangar-model.js';
 import { discoveredCount, restoreSites, serializeSites } from './sites-model.js';
 import { createDiscovery } from './discovery-wiring.js';
 import { installDockSocks } from './dock-sock-wiring.js';
+import { createCargo } from './cargo-wiring.js';
 import { createDocks } from './dock-wiring.js';
 import { createEvents } from './events-wiring.js';
 import { createJourney } from './journey-wiring.js';
@@ -102,7 +103,8 @@ export function install(sim) {
   const events = createEvents(sim, journey, docks, rescue, ui);
   const mechanic = createMechanic(sim, journey, docks, skills);
   const passengers = createPassengers(sim, journey, docks);
-  const task = createWorkTask(sim, { journey, docks, ui, skills, rescue, events, mechanic, passengers });
+  const cargo = createCargo(sim, journey, docks);
+  const task = createWorkTask(sim, { journey, docks, ui, skills, rescue, events, mechanic, passengers, cargo });
   actions.tow = task.tow;
   sim.registerTask(task.def);
   installDockSocks(sim);
