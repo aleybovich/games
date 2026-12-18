@@ -36,6 +36,7 @@ seaplane/
                            lighthouse's light, the waterfall's streaks, mist and steam (4.7)
     postfx.js particles.js
     warmup.js aircraft-model.js aircraft-look.js
+    static-merge.js        parts fixed to a model drawn as one mesh per material (the aircraft: 4.4.4; unit-tested)
     trim-model.js          elevator trim, pure logic (unit-tested in Node); trim.js wires it (setting, keys, HUD)
     turbo-model.js         Turbo, the time fast-forward, pure (unit-tested); turbo.js wires it (setting, button, key, auto-off, 4.21)
     session-model.js       where the player left off and what a reset clears, pure (unit-tested); session.js wires it (4.22)
@@ -382,6 +383,29 @@ function behind it. The shader differs from it in two small ways: it samples the
 (16 m texels, loaded chunks only: 4.5 km around the aircraft on Fast, 6.5 km on High, open
 water beyond), and it stretches the probe distances by 0.7 to 1.3 from place to place so the
 five distances do not show as bands. Physics should use the plain rule.
+
+#### 4.4.4 Draw calls (core internals)
+
+Every mesh is one draw call in the view and one more in each shadow map it casts into (one light on Fast, three
+cascades on High), so many small meshes cost more than a few large ones of the same triangles.
+- **Scenery** is already built that way: a chunk is one terrain mesh, one instanced mesh per tree kind and one for its
+  rocks; a cabin, its dock and its settlement are written straight into one vertex-coloured geometry per material
+  (`dock-view.js`, `cabin-view.js`: timber, roof, glass and the lamp halo); a landmark likewise. Each is disposed with
+  its chunk. There is nothing small and separate left to merge there.
+- **The aircraft** was the exception: about 160 meshes, most under 100 triangles (nine cylinders of six parts each,
+  struts, cleats, gauges, the pilot and the passenger), each casting a shadow. `mergeStaticMeshes(model, keep)`
+  (`js/core/static-merge.js`) runs once at the end of `buildPlane()`: every mesh fixed to the airframe is copied into
+  the model's own space and merged with the others of its material and draw settings
+  (`THREE.BufferGeometryUtils.mergeBufferGeometries`, the r128 add-on from the CDN, in the precache). The model still
+  moves, turns and scales as one (`aircraft-look.js`), and the paint finds its colours in the merged geometries as it
+  did in the parts. Kept apart (`keep`): the propeller, the four wing surfaces, the elevator, the rudder, the fuselage
+  and its glass and interior (one geometry, three materials), the landing light and the six lights and their glows
+  (strobes and beacon blink). Never merged: transparent meshes (sorted one by one), instanced meshes, meshes with
+  children or a material array, mirrored meshes. The gauges' six needles share one material so that they merge.
+  Result (1280 x 720, home berth): 46 meshes; a frame with the aircraft in view draws about 220 fewer calls on Fast
+  (413 to 194) and 545 fewer on High (1420 to 875); with it out of view (its shadows are still drawn) 107 and 321
+  fewer. The same triangles, and the same pixels within the run-to-run noise. If the add-on did not load the aircraft
+  is drawn as built.
 
 ### 4.5 Aircraft: `sim.aircraft` (features write, the core reads)
 
