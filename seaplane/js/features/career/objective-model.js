@@ -1,5 +1,5 @@
 // The words of the work task's objective panel and HUD chip. Pure.
-import { OBJECTIVE_NEAR_M } from './config.js';
+import { BERTH_RADIUS_M, OBJECTIVE_NEAR_M } from './config.js';
 import { km, money } from './format-model.js';
 import { cargoText, jobTitle } from './job-model.js';
 import { compassPoint } from './query-model.js';
@@ -98,6 +98,19 @@ function idleObjective(facts) {
 export function objectiveFor(facts) {
   const normal = facts.job ? jobObjective(facts) : idleObjective(facts);
   return { title: normal.title, text: facts.notice || normal.text, progress: facts.notice || normal.progress == null ? null : normal.progress };
+}
+
+/**
+ * The dock the idle objective sends the pilot to, as the navigation target: { id, x, y, z, label (its name) }, the
+ * yellow marker of the HUD and the map. null with a job aboard (its stop is the target), at a dock's berth (BOARD is
+ * there), within BERTH_RADIUS_M of the dock (there already: a resume at a berth, before it counts as arrived) or with
+ * no dock known. facts: as objectiveFor's ({ x, z, job, dock, nearestDock }).
+ */
+export function dockTargetFor(facts) {
+  const near = facts.nearestDock;
+  if (facts.job || facts.dock || !near) return null;
+  if (Math.hypot(near.x - facts.x, near.z - facts.z) <= BERTH_RADIUS_M) return null;
+  return { id: near.id, x: near.x, y: 0, z: near.z, label: near.name };
 }
 
 /** "$1,240" or, with a job, "$1,240 · 6.1 km" to go. */
