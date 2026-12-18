@@ -1524,8 +1524,8 @@ mechanic who comes on foot or in a motor launch, the sights of a scenic tour and
 passenger. Its one client is the work game (4.18), through the service and never through an import. The missions
 the game once had (Scenic flight, Search and rescue, Dead stick, Short lake) are gone; what they left is here.
 
-- **Folders.** `rescue/` the people, the skiff, the line and the decks; `mechanic/` the mechanic, his kit and his
-  launch; `scenic/` the sights and the comfort; `shared/` geometry, terrain probes, names, the engine hold, the
+- **Folders.** `rescue/` the people, the skiff, the line and the decks; `passengers/` the passengers of a work
+  job, who walk on and off at the docks; `mechanic/` the mechanic, his kit and his launch; `scenic/` the sights and the comfort; `shared/` geometry, terrain probes, names, the engine hold, the
   "stopped there" rule, the air at a place; `skills/` the service (`skills-service.js`, wiring) and its pure rules
   (`skills-model.js`, `smoothness-model.js`). Every tunable is in `config.js`. Pure `*-model.js` files are
   unit-tested with made-up terrain (`tests/unit/helpers/fake-terrain.js`) and with the real terrain.
@@ -1556,6 +1556,14 @@ showSurvivors({ count, seed: { x, z }, at }) -> the survivors of a rescue run in
                           'tooFast' | 'line' | 'climbing'; aboard(): they are in. land(dock): they get out at
                           that dock as soon as a float lies within a step of its deck; landing(): how a float
                           lies to the deck ({ ok, gapM }, or null); ashore(): they all stand on it
+showPassengers({ count, seed: { x, z }, at }) -> the passengers of a work job in the world. at: the dock they are
+                          picked up at (as land() takes one; they come down to it from the shore and wait on it),
+                          or null (already in the cabin). -> { update(timeS), board(), boarding(), aboard(),
+                          land(dock), landing(), ashore(), gone(), dispose() }. board(): the aircraft has stopped
+                          for them; boarding() while they come (false again should it drift out of reach: board()
+                          once more); aboard(): the last is in. land(dock): they get out there as soon as a float
+                          lies within a step of its deck; landing(): { ok, gapM } or null; ashore(): all stand on
+                          the deck; gone(): all have walked off up it out of the picture
 showMechanic({ dock }) -> the mechanic who mends a fuel leak. dock: the deck he walks down, or left out: he comes
                           over open water in his launch. -> { update(timeS), job(), cameFrom(), marker(),
                           landing(), repaired(), fuelled(), done(), gone(), dispose() }. job(): 'coming' |
@@ -1671,6 +1679,34 @@ the door onto the float, step up onto the deck where the aircraft lies, walk the
   to a place of their own, where they turn to the aircraft and wave. Should the aircraft drift off with somebody on
   the float for 4 s, they go back up into the cabin and the engine is given back. Nobody is left out on a float.
 
+**Passengers** (`passengers/`, PLAN row 43). The people of a passenger flight or a scenic tour, not people in
+trouble: calm (they stand about, nobody waves or hails), no life jackets, about half with a backpack
+(`looks-model.js` over the rescue crowd's looks; `figure-view.js` draws the jacket only when `look.jacket !== false`
+and a pack when `look.bag === 'backpack'`). The party, the float one at a time, getting out, the engine hold and the
+drift-off rule are the survivors' (`people-model.js`, which takes the passengers' journeys through
+`startBoarding(party, journeyOf)` / `startAshore(..., journeyOf)` and gives `stepOffFloat` and `comeAlongside`);
+`passengers-model.js` (pure) has their own journeys, `route-model.js` (pure) the ways on the docks, and
+`passengers-view.js` draws them through `rescue/crowd-view.js`.
+- *Coming down.* One after the other 1.4 s apart, from where the dock leaves the picture: on a cabin dock from up to
+  7 m up its walk; at home 9 m along the pier and down the gangway (`HOME_SHORE`: its line, length and the pier's
+  height are the core's `defaultDockConfig().home`, checked in the unit tests; the feet follow the ramp's slope, down
+  its middle between the rails). Each fades in over the first 1.8 m (`FADE_M`) and walks to a place of its own
+  (`waitSpot`: on the cabin dock's head along its middle, clear of the crates, the drum, the lamp and the windsock;
+  on the pontoon in two lines, each filled from its far end so nobody walks past somebody standing). The corners of
+  every walk go round people standing and the clutter (`clearWalk`).
+- *Boarding.* `board()` once the aircraft has stopped within reach. As soon as a float lies against the deck the
+  engine is stopped (while they still come down, so the aircraft stays where they can reach it) and stays stopped
+  until the last is in (passengers-model.js `wantsEngineStopped`). When all are down they queue nearest first: each
+  walks to the edge where the float lies, steps down onto it once nobody else is on it (the next may come to the
+  edge while the one before climbs), walks the float to the cabin door and climbs in. A float that drifts out of
+  reach leaves the one at the edge standing there (they let the float go and wait for it, `again`); should the
+  aircraft drift off altogether (85 m, nobody on it) they go back to their places and wait to be asked again.
+- *Getting out.* `land(dock)`: out of the door, onto the float, a step up onto the deck (`stepOffFloat`), then off
+  up the dock toward the shore the way they came (`wayAshore`), fading out over the last 1.8 m.
+- *Fading.* `crowd-view.js` honours `member.opacity`: a figure that is neither fully there nor gone gets its own
+  transparent copy of the paint (made once, on the first fade) and casts no shadow while it fades; a solid figure
+  shares the one material as before.
+
 **The mechanic** (`mechanic/`). A party of one on journeys of his own (`mechanic-model.js`, pure).
 - *At a dock* he walks down the deck with a fuel can, steps onto the float that lies against it, goes forward to
   the engine, opens the cowling (1.4 s), works (9 s, the pose `writeWork`), closes it, goes aft to the filler, pours
@@ -1696,7 +1732,10 @@ landing plan and the walk), `missions-rescue-pose.test.js` (proportions, the leg
 `missions-rescue-people.test.js` (the journeys: nobody faster than a person walks or steps, no jump between two
 steps, the planted foot does not slide, boarding from the skiff and from a dock, getting out where the aircraft
 lies), `missions-rescue-line.test.js` (the line, the skiff shoved by a float and never passed through) and
-`missions-mechanic.test.js` (the mechanic's journeys and his launch). In the browser the work game's tests fly
+`missions-mechanic.test.js` (the mechanic's journeys and his launch), `missions-passengers.test.js` (the ways on
+the docks against the core's numbers, the looks, coming down and the gangway's slope, boarding at a cabin dock and
+at home, eight in a queue, waiting for a float, the engine stopped from the moment the aircraft lies against the
+deck, drifting off, getting out and fading). In the browser the work game's tests fly
 them: `tests/e2e/career-events.test.js` (4.18.3). For looking at: `node tests/harness/figure-lab.mjs` renders the
 figures and every pose and move on a bench page (`tests/harness/lab/`) into `tests/artifacts/figure-lab/`.
 
@@ -1957,7 +1996,8 @@ job()                -> the job in the one slot, or null: { id, kind: 'supply' |
                         bonus (4.18.2: { share, usd, reasons, text, label }, only on a card that has one) }
 dock()               -> the dock whose berth the aircraft sits at ({ id: 'home' | cabin id, name, x, z }), or null
 board(dockId)        -> Promise of { dock, jobs } (default: the dock the aircraft is at), or null
-accept(jobId)        -> the job, loaded aboard, or null (not at that dock, slot taken)
+accept(jobId)        -> the job, loaded aboard (passengers: once they have walked on, below), or null (not at
+                        that dock, slot taken)
 unload()             -> the pay slip { jobId, title, lines: [{ id, label, usd }], totalUsd }, or null when not
                         at the job's destination. Line ids: pay, weather (4.18.2), landing (a skill job: skill,
                         4.18.1), streak, fuel
@@ -1979,7 +2019,7 @@ goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, 
   `work-ui-wiring.js` (Work tab, HUD line, slip), `totals-wiring.js` (logbook totals), `dock-sock-wiring.js` (windsocks), `outlook-wiring.js` (the conditions a card is drawn in), `work-task.js` (the task and its action button). Special
   jobs (4.18.1): `skill-model.js`, `skill-wiring.js`, `skill-view.js`. Events (4.18.3): `events-model.js`,
   `events-wiring.js`, `rescue-model.js`, `rescue-wiring.js`, `survivors-wiring.js`, `mechanic-wiring.js`,
-  `radio-view.js`.
+  `radio-view.js`. Passengers on and off at the docks: `passengers-model.js`, `passengers-wiring.js`.
 - **Boards.** Every dock (home and each cabin) offers `BOARD_JOBS` (3; 5 with the dispatch radio) jobs to
   distinct destinations: the cabins within 7 km, plus discovered cabins up to 25 km (long hauls). A board is
   drawn from `mixSeed(journey seed, dock id, jobs done)`, so a reload or a rewind shows the same cards and every
@@ -2013,6 +2053,31 @@ goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, 
   pilot with a marker to fly to. None at a dock's berth (BOARD is there: the start at home, a delivery, a tow, a
   repair) or within `BERTH_RADIUS_M` of the dock (a resume at a berth before it counts as arrived); a job taken
   replaces it. `work-task.js` sets the target only when its key (the job and its stage, or the dock) changes.
+- **Passengers walk on and off** (PLAN row 43; `passengers-model.js` pure, `passengers-wiring.js`; the people
+  are the missions service's `showPassengers`, 4.15). A passenger job or a scenic tour (not a rescue: its survivors
+  are 4.18.3) taken where people can be shown (the missions feature is there and the dock has a deck; a moored boat
+  has none) is saved with `aboard: false` (`markTaken`); a job without the field (an older save, or taken where
+  nobody can be shown) has them in.
+  - *While they wait* (`waitingAtOrigin`): their weight is not aboard (`loadAboardKg`, used by `journey.equip`),
+    the job's next stop is the dock it was taken at (`pickupStop`, step `pickup`: the target and the objective's
+    "lay a float against the dock for 3 anglers" / "3 anglers wait there: pick them up"), `stageOf` is -1,
+    `isReady` is false (so UNLOAD is never offered) and a scenic tour neither follows its sights nor grades a
+    landing. Within `PASSENGERS_SHOW_M` (1.5 km) of that dock they come down to it (seeded by the dock and the
+    job's id, so two jobs from one dock bring different people) and are asked aboard once the aircraft is stopped
+    within `RESCUE_DECK_STOP_M` of the berth. While they come the objective says "Lay a float against the dock: N
+    m to go" or "Hold still: your passengers are coming aboard" (`dockWords`). When the last is in:
+    `journey.passengersIn()` (aboard, equip, save) and a toast, "Your 3 anglers are aboard. Now to Heron Arm".
+  - *Put somewhere* (a `reset`: a reload, a tow, a debug reset; a `rewind`) while they wait: within
+    `PASSENGERS_NEAR_DOCK_M` (120 m) of the dock they come down to it again; anywhere else they came along and are
+    in (`boardedByMove`). So a test that teleports to the destination finds them aboard.
+  - *Delivered* (`job:done`, pay unchanged and at once): they get out where the aircraft lies against the
+    destination's dock ("Lay a float against the dock: …" / "Hold still: your passengers are getting out" as the
+    objective's notice until they are on the deck), walk off up it and are disposed once gone, or once the
+    aircraft is `PASSENGERS_LEAVE_M` (300 m) away.
+  - Numbers: `PASSENGERS_*` in `config.js` (the career's) and `PASSENGERS` in the missions' `config.js` (how fast
+    they come, the fade, how far up the dock). Tests: `tests/unit/career-passengers.test.js`; in the browser the
+    scenic tour of `tests/e2e/career-skills.test.js` waits for its sightseers at a cabin dock, lays a float against
+    it, sees them climb in (the load, the save) and get out again at the destination.
 - **Crash, rewind, tow.** The crash screen gets a note with the repair price (`sim.ui.resultNote`). Rewinding
   costs nothing but the landing tip. Giving up (Fly again, or leaving) loses the job and charges the repair
   (`REPAIR_USD` times the level's factor, never more than the money in hand); the aircraft is back at the last
@@ -2070,7 +2135,7 @@ goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, 
   'passed', count?, kind? }`; `rescue:done` `{ count, paid, at }`. Each delivery is a logbook entry (type `job`),
   each distress call answered in flight one of type `rescue`.
 - **Tests.** Unit: `career-board`, `career-pay`, `career-work`, `career-menu`, `career-hangar`, `career-goal`, `career-dock-sock`, `career-skill`,
-  `career-outlook`, `career-events`, `career-rescue`, `career-balance` (`tests/unit/`; the economy simulation is `tests/unit/helpers/work-economy.js`).
+  `career-outlook`, `career-events`, `career-rescue`, `career-passengers`, `career-balance` (`tests/unit/`; the economy simulation is `tests/unit/helpers/work-economy.js`).
   Browser: `tests/e2e/career-work.test.js` (the loop end to end, resume, crash and repair, tow, the target to a dock
   with no job, Fuel & weight)
   and `career-hangar.test.js` (buying, the fit in the physics, the Otter flying a job, saving; other modes

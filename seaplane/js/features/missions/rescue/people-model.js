@@ -54,12 +54,13 @@ const FAR_AWAY_M = 1e9;
 const NOBODY = -1;
 
 /**
- * createParty({ count, rand, scale }) -> the party: its phase, its people (journey-model.js members), which float
+ * createParty({ count, rand, scale, calm }) -> the party: its phase, its people (journey-model.js members), which float
  * they use (side: +1 the one at the aircraft's +x) and who is on it (floatUser: one at a time), the things they
  * ride on (craft: the aircraft's float decks; boat: the skiff's floor; dock: the pier's deck), how the aircraft is
  * moving (craftMotion) and whether it is slow enough to row after (craftSlow), the skiff (or null), whether a float
  * touched it in the last step (touch: skiff-contact-model.js TOUCH) and the pier (or null); alongside: at the pier, a float lies against the deck and they are getting out. scale: how
- * much larger than life the figures are drawn.
+ * much larger than life the figures are drawn. calm: people who are not in trouble (passengers): they stand about while
+ * they wait, nobody hails or waves at the aircraft.
  */
 export function createParty(options) {
   const members = [];
@@ -89,6 +90,7 @@ export function createParty(options) {
     pier: null,
     landing: { ok: false, gapM: Infinity, side: 1, floatZ: 0, x: 0, z: 0 },
     alongside: false,
+    calm: Boolean(options.calm),
     cfg: options.cfg || RESCUE,
   };
   for (const member of members) setJourney(member, [waiting(party)]);
@@ -103,10 +105,10 @@ export function lookAtCraft(party, out) {
   return true;
 }
 
-/** Waiting to be found: both arms up from afar, a wave once the aircraft is close, turned toward it. */
+/** Waiting to be found: both arms up from afar, a wave once the aircraft is close, turned toward it (calm: just standing). */
 function waiting(party) {
   return hold({
-    doing: member => (member.seated ? DOING.SIT : party.greeting ? DOING.WAVE : DOING.HAIL),
+    doing: member => (member.seated ? DOING.SIT : party.calm ? DOING.IDLE : party.greeting ? DOING.WAVE : DOING.HAIL),
     face: (member, env, out) => lookAtCraft(party, out),
   });
 }
@@ -220,7 +222,13 @@ export function stepParty(party, env, dt) {
 /** The aircraft has drifted out of reach with nobody on its float (its engine is stopped while they board). */
 function hasDriftedOff(party) {
   const skiffBusy = party.skiff && isMadeFast(party.skiff);
-  return party.floatUser === NOBODY && !skiffBusy && party.planeAwayM > party.cfg.BOARD_GIVE_UP_M;
+  return party.floatUser === NOBODY && !skiffBusy && !someoneOnCraft(party) && party.planeAwayM > party.cfg.BOARD_GIVE_UP_M;
+}
+
+/** Is somebody on the aircraft and not yet in: on a float, or climbing in at the door? */
+function someoneOnCraft(party) {
+  for (const member of party.members) if (!member.aboard && member.frame === party.craft) return true;
+  return false;
 }
 
 /** They give up for now and wait where they are (on the deck, in the skiff) for the aircraft to come back. */
@@ -234,7 +242,7 @@ function stopBoarding(party) {
  * At a dock: alongside once a float lies within a step of the deck with the aircraft slow; no longer once it has
  * come to rest out of reach with nobody on the float (the pilot has to bring it in again).
  */
-function comeAlongside(party) {
+export function comeAlongside(party) {
   const cfg = party.cfg;
   const inReach = party.craftThere && landingNow(party, party.pier).ok;
   if (!party.alongside) party.alongside = inReach && party.craftSpeed < cfg.BERTH_PLANE_MAX_MS;
@@ -382,8 +390,9 @@ function boardFromSkiff(party, member) {
 /**
  * The aircraft has stopped for them: everybody not yet in it sets off for it, by the float on their side of it.
  * Needs the aircraft in the last stepParty's env. Should it drift out of reach (BOARD_GIVE_UP_M) they wait again.
+ * journeyOf(party, member): the way aboard from a deck (default: boardFromDeck); a skiff's crew always rows over.
  */
-export function startBoarding(party) {
+export function startBoarding(party, journeyOf = boardFromDeck) {
   const first = party.members[0];
   party.side = party.skiff ? nearerFloat(party, first.x, first.z) : landingNow(party, party.pier).side;
   party.phase = PHASE.BOARD;
@@ -391,7 +400,7 @@ export function startBoarding(party) {
   party.floatUser = NOBODY;
   if (party.skiff) party.skiff.mode = SKIFF_MODE.READY;
   for (const member of party.members) {
-    if (!member.aboard) setJourney(member, party.skiff ? boardFromSkiff(party, member) : boardFromDeck(party, member));
+    if (!member.aboard) setJourney(member, party.skiff ? boardFromSkiff(party, member) : journeyOf(party, member));
   }
 }
 
@@ -525,9 +534,13 @@ function boardFromDeck(party, member) {
 
 /* ---------- coming ashore at a dock ---------- */
 
-function goAshore(party, member) {
+/**
+ * Out of the cabin and onto the deck: each in turn waits until a float lies against it, climbs down out of the door,
+ * walks the float to where the deck is nearest and steps up onto it (back into the cabin should the aircraft drift
+ * off). The stages end with the person standing on the deck, off the float.
+ */
+export function stepOffFloat(party) {
   const cfg = party.cfg;
-  const count = party.members.length;
   const spot = { x: 0, z: 0 };
   return [
     hold({ until: m => m.stageS >= m.index * cfg.ASHORE_STAGGER_S && canGetOut(party) && takeFloat(party, m) }),
@@ -584,6 +597,14 @@ function goAshore(party, member) {
       },
     }),
     run(m => leaveFloat(party, m)),
+  ];
+}
+
+function goAshore(party, member) {
+  const count = party.members.length;
+  const spot = { x: 0, z: 0 };
+  return [
+    ...stepOffFloat(party),
     path({ frame: party.dock, ahead: m => walkerAhead(party, m), points: (m, env, corners) => deckWalk(pierLocal(party.pier, m.x, m.z, spot), placeAshore(party, m.index, count, spot), corners, party.pier) }),
     run(m => {
       m.arrived = true;
@@ -595,8 +616,9 @@ function goAshore(party, member) {
 /**
  * At a dock: they climb out where the aircraft lies, one after the other. pier: a deck (deck-model.js). They
  * wait in the cabin until the aircraft is alongside: slow, a float within a step of the deck (landingNow().ok).
+ * journeyOf(party, member): their way out and on (default: onto the deck, to a place there, waving at the aircraft).
  */
-export function startAshore(party, pier, waveAt) {
+export function startAshore(party, pier, waveAt, journeyOf = goAshore) {
   party.pier = pier;
   party.phase = PHASE.ASHORE;
   party.alongside = false;
@@ -607,6 +629,6 @@ export function startAshore(party, pier, waveAt) {
     member.visible = false;
     member.speed = 0;
     inCabin(party, member);
-    setJourney(member, goAshore(party, member));
+    setJourney(member, journeyOf(party, member));
   }
 }
