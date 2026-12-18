@@ -259,6 +259,7 @@ test('scenic tour: the sights lead the way, UNLOAD waits for them, and the tip f
   await shootBoth('slip-scenic');
   assert.equal(state.job, null);
   assert.equal(state.payload.kg, 0);
+  assert.equal(state.target, null, 'at a dock with a board: no target');
   await game.advance(6.5);
   game.assertNoErrors();
 });
@@ -303,6 +304,8 @@ test('supply run: an urgent load to an outpost pier with no board; stopped at it
   assert.equal(state.money, before + slip.totalUsd);
   assert.equal(state.job, null);
   assert.equal(state.payload.kg, 0);
+  assert.ok(state.target, 'an outpost pier has no board: the yellow target leads to a dock with work');
+  assert.ok(state.objective.startsWith('Work | Work is posted at docks: ' + state.target.label + ', '), `that dock is named: ${state.objective}`);
   await game.advance(6.5);
   assert.equal((await game.evaluate(report)).mode, 'fly', 'lying at the pier, the aircraft comes to no harm');
   game.assertNoErrors();
@@ -376,6 +379,8 @@ test('water bomber: no load; scoop on the step, drop on the fire, and the job is
   assert.equal(slip.lines[0].id, 'pay');
   assert.equal(slip.lines[0].usd, job.pay);
   assert.equal(state.money, before + slip.totalUsd, 'paid by radio');
+  assert.ok(state.target, 'the fire is out: the yellow target leads to a dock with work');
+  assert.ok(state.objective.startsWith('Work | Work is posted at docks: ' + state.target.label + ', '), `that dock is named: ${state.objective}`);
   await shootBoth('bomber-paid');
   await game.advance(6.5);
   game.assertNoErrors();

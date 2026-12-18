@@ -2,10 +2,11 @@
 // journey or puts the aircraft back where it was left; every frame it notices a dock reached, follows a special job
 // (skill-wiring.js), a rescue run (rescue-wiring.js), the flight's events (events-wiring.js) and the mechanic
 // (mechanic-wiring.js), and keeps the action button (UNLOAD / DROP / REPAIR / CALL MECHANIC / BOARD), the objective,
-// the target, the second mark and the chip up to date. Wiring only: the journey is journey-wiring.js, the screens
+// the target (the job's next stop; with no job, the dock the objective sends the pilot to), the second mark and the
+// chip up to date. Wiring only: the journey is journey-wiring.js, the screens
 // work-ui-wiring.js.
 import { WORK_TASK_ID } from './config.js';
-import { objectiveFor, chipText } from './objective-model.js';
+import { chipText, dockTargetFor, objectiveFor } from './objective-model.js';
 import { resumePlan } from './pose-model.js';
 import { nextStop, stageOf } from './skill-model.js';
 
@@ -28,7 +29,9 @@ export function createWorkTask(sim, parts) {
   /** The running task's context, to put the aircraft somewhere after a tow. */
   let live = null;
   /** What the HUD shows now, so it is written only when it changes. */
-  const shown = { dockId: null, action: null, objective: '', progress: null, targetJobId: undefined, targetStage: 0, sinceHudS: 0 };
+  const shown = { dockId: null, jobId: null, action: null, objective: '', progress: null, targetKey: undefined, sinceHudS: 0 };
+  /** With no job aboard: the dock the objective names, as the target (dockTargetFor), worked out with the objective. */
+  let dockTarget = null;
 
   /* ---- where the flight begins ---- */
 
@@ -74,7 +77,8 @@ export function createWorkTask(sim, parts) {
     shown.action = null;
     shown.objective = '';
     shown.progress = null;
-    shown.targetJobId = undefined;
+    shown.targetKey = undefined;
+    dockTarget = null;
     shown.sinceHudS = HUD_EVERY_S;
     journey.saveHere();
   }
@@ -114,21 +118,35 @@ export function createWorkTask(sim, parts) {
 
   /* ---- objective, target, chip ---- */
 
-  /** The next stop of the job (a sight, the survivors, the fire, else the destination) is the navigation target. */
-  function showTarget(ctx) {
-    const job = work.job;
-    const jobId = job ? job.id : null;
-    const stage = stageOf(job);
-    if (jobId === shown.targetJobId && stage === shown.targetStage) return;
-    shown.targetJobId = jobId;
-    shown.targetStage = stage;
-    const stop = job && nextStop(job);
+  /** The job's next stop (a sight, the survivors, the fire, else the destination) as the navigation target. */
+  function pointAtStop(ctx, stop) {
     if (!stop) {
       ctx.target(null);
       return;
     }
     const y = stop.step === 'fire' ? Math.max(0, sim.world.heightAt(stop.x, stop.z)) + FIRE_MARK_UP_M : stop.y;
     ctx.target({ x: stop.x, y, z: stop.z }, stop.label);
+  }
+
+  /** What the target is, as a key: the job and its stage, else the dock pointed at, else '' (none). */
+  function targetKey(job) {
+    if (job) return 'job/' + job.id + '/' + stageOf(job);
+    return dockTarget ? 'dock/' + dockTarget.id : '';
+  }
+
+  /**
+   * The navigation target, set only when it changes: the job's next stop; with no job, the dock where work is posted
+   * that the objective names (a fire put out in the air, a job handed back, a delivery to an outpost pier, a resume
+   * away from a dock), cleared at its berth.
+   */
+  function showTarget(ctx) {
+    const job = work.job;
+    const key = targetKey(job);
+    if (key === shown.targetKey) return;
+    shown.targetKey = key;
+    if (job) pointAtStop(ctx, nextStop(job));
+    else if (dockTarget) ctx.target(dockTarget, dockTarget.label);
+    else ctx.target(null);
   }
 
   function showObjective(ctx, dock) {
@@ -145,6 +163,7 @@ export function createWorkTask(sim, parts) {
       people: rescue.words(),
       notice: mechanic.words(),
     };
+    dockTarget = dockTargetFor(facts);
     const next = objectiveFor(facts);
     const key = next.title + '\n' + next.text;
     if (key !== shown.objective || next.progress !== shown.progress) {
@@ -184,7 +203,15 @@ export function createWorkTask(sim, parts) {
     mechanic.update(ctx.time);
     sim.map.setMark(rescue.mark() || mechanic.mark());
     showAction(ctx, dock);
+    showHud(ctx, dock, dt);
     showTarget(ctx);
+  }
+
+  /** The objective and chip every HUD_EVERY_S, and at once when a job is taken or ends (with the target after them). */
+  function showHud(ctx, dock, dt) {
+    const jobId = work.job ? work.job.id : null;
+    if (jobId !== shown.jobId) refreshSoon();
+    shown.jobId = jobId;
     shown.sinceHudS += dt;
     if (shown.sinceHudS < HUD_EVERY_S) return;
     shown.sinceHudS = 0;
