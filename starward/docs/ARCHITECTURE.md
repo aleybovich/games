@@ -170,7 +170,17 @@ Plain DOM over the canvas. `hud.js` redraws from `game` every frame and touches 
 only when a value changed. `station-ui.js` and `map-ui.js` rebuild their panels on open
 and on the events that change them. `input.js` turns keyboard, mouse and touch (two thumb
 pads and buttons) into `game.input`, which `player.js` reads, and calls the
-commands (jump, cruise, dock, fire a missile); nothing else looks at raw input. No `alert`, `confirm` or `prompt` anywhere: a destructive button
+commands (jump, cruise, dock, fire a missile); nothing else looks at raw input.
+
+The mouse moves a crosshair; the guns fire at the crosshair and the ship turns to put
+its nose on it (`weapons.js: playerAim`, `player.js: aimOffset`, and the arithmetic in
+`flight-model.js: mouseSteer, moveCrosshair`). In flight the game captures the mouse
+(pointer lock): the crosshair is then a direction held in space, kept in the ship's frame
+as `player.aim`, so it stays on what it was put on while the ship swings round. A click
+on the view, or any click or key that starts or resumes a flight, captures; the map, the
+menu, docking and death release; Esc releases (the browser's rule) and so opens the menu.
+Where capture is refused, the free pointer is the crosshair instead, fixed on the screen.
+No `alert`, `confirm` or `prompt` anywhere: a destructive button
 asks by changing its own label and needing a second press.
 
 ## 8. Tests
@@ -182,7 +192,7 @@ npm run test:e2e      plays the game in Chromium (needs a global Playwright)
 
 The e2e harness serves the folder at a fake origin, stops the real-time loop and drives
 `Starward.step(dt)`, so a test runs the same simulation at any machine speed. The files:
-`boot` (title, new career, save and restore), `trade` (buy, fly, sell), `combat` (kills,
+`boot` (title, new career, save and restore), `mouse` (the crosshair, captured and free), `trade` (buy, fly, sell), `combat` (kills,
 bounty, death, difficulty), `docking` (straight, off-centre, fast, crooked, the ring),
 `systems` (missiles, ECM, mining, fuel scooping, escape pod, outfitting, contracts, the
 galactic drive) and `touch` (real touch events on a phone-sized page). The whole e2e run
@@ -233,5 +243,7 @@ and `manifest.webmanifest`; not `sw.js`, the covers, tests, tools or docs.
   needs `waitForFunction` in tests, not a fixed number of steps.
 - The game's pads use pointer events; tests must send real touches (CDP), not synthetic
   `TouchEvent`s.
+- While the mouse is captured, clicks go to the view, not to HUD buttons: every HUD button has a key.
+- A test browser's captured-mouse movements are garbage: tests push `game.input.dx/dy` instead.
 - A save is written at launch, so Continue resumes in flight outside the station, not
   docked.

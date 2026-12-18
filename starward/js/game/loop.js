@@ -140,4 +140,4 @@ export function startLoop() {
 }
 /** For tests: stop the real-time loop, then drive the game with step() and renderOnce(). */
 export function stopLoop() { running = false; }
-export function renderOnce() { draw(0.016, performance.now() / 1000); }
+export function renderOnce() { draw(0.016, performance.now() / 1000); afterFrame(0.016); }

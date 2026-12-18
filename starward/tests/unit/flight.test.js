@@ -1,7 +1,7 @@
 // The arithmetic of flying, docking and getting shot at.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cruiseSpeed, massLockReason, MASS_LOCK_RANGE, cabinHeat, boostTank, absorb, scannerBlip } from '../../js/model/flight-model.js';
+import { cruiseSpeed, massLockReason, MASS_LOCK_RANGE, cabinHeat, boostTank, absorb, scannerBlip, mouseSteer, moveCrosshair, LOCKED_STEER, POINTER_STEER, GIMBAL } from '../../js/model/flight-model.js';
 import { stationContact, clearToEnter, portGuidance, autoDockGoal, PORT_RADIUS, PORT_INNER_Z, PORT_OUTER_Z, MAX_DOCK_SPEED, RING_RADIUS, STATION_KINDS, radialOf } from '../../js/model/station-model.js';
 import { DIFFICULTIES, difficultyOf, shieldRegen, SHIELD_REST_SECONDS, SHIELD_TRICKLE, threatLevel, pirateCount, heavyChance, aimError } from '../../js/model/balance.js';
 import { SHIPS, isHostile, scaledStats, bountyFor } from '../../js/model/ships.js';
@@ -157,4 +157,43 @@ test('ship tables are complete and later galaxies are tougher', () => {
   assert.ok(bountyFor('talon', 0, 0.5) > bountyFor('wasp', 0, 0.5));
   assert.equal(isHostile({ role: 'pirate' }), true);
   assert.equal(isHostile({ role: 'trader' }), false);
+});
+
+test('the crosshair steers in straight proportion, the same in every direction', () => {
+  for (const mode of [LOCKED_STEER, POINTER_STEER]) {
+    const steer = (x, y) => mouseSteer(x, y, mode);
+    assert.deepEqual(steer(0, 0), { x: 0, y: 0 });
+    assert.deepEqual(steer(mode.dead * 0.9, 0), { x: 0, y: 0 }, 'a crosshair resting on the nose flies straight');
+    const a = steer(0.1, 0).x, b = steer(0.2, 0).x, c = steer(0.3, 0).x;
+    assert.ok(a > 0 && b > a && c > b);
+    assert.ok(Math.abs((c - b) - (b - a)) < 1e-9, 'equal steps of the mouse give equal steps of turn: no curve to learn');
+    // up, down, left, right and the diagonals all ask for the same amount of turn at the same reach
+    const amount = (x, y) => Math.hypot(steer(x, y).x, steer(x, y).y);
+    assert.ok(Math.abs(amount(0, 0.2) - b) < 1e-9);
+    assert.ok(Math.abs(amount(-0.2, 0) - b) < 1e-9);
+    assert.ok(Math.abs(amount(0.2 * Math.SQRT1_2, -0.2 * Math.SQRT1_2) - b) < 1e-9);
+    assert.equal(steer(0, -0.3).x, 0);
+    assert.ok(steer(0, -0.3).y < 0);
+    // the full rate arrives at `full` and never goes past it
+    assert.ok(Math.abs(steer(mode.full, 0).x - 1) < 1e-9);
+    assert.ok(Math.abs(amount(3, 2) - 1) < 1e-9);
+  }
+  assert.ok(Math.tan(GIMBAL) > LOCKED_STEER.full, 'the crosshair can reach far enough to ask for the full turn');
+});
+
+test('the mouse moves the crosshair across the screen exactly as far as it would move a pointer', () => {
+  const fov = 70 * Math.PI / 180, height = 720;
+  const pixels = t => t / Math.tan(fov / 2) * (height / 2);      // a tangent offset as pixels from the middle of the view
+  let at = moveCrosshair(0, 0, 50, 0, height, fov);
+  assert.ok(Math.abs(pixels(at.x) - 50) < 1e-9 && at.y === 0);
+  at = moveCrosshair(at.x, at.y, -20, -30, height, fov);
+  assert.ok(Math.abs(pixels(at.x) - 30) < 1e-9);
+  assert.ok(Math.abs(pixels(at.y) - 30) < 1e-9, 'mouse up is crosshair up');
+  // it stops at the edge of the guns' reach, and comes straight back from there
+  at = moveCrosshair(0, 0, 5000, 0, height, fov);
+  assert.ok(Math.abs(at.x - Math.tan(GIMBAL)) < 1e-9);
+  at = moveCrosshair(at.x, at.y, 3000, 4000, height, fov);
+  assert.ok(Math.abs(Math.hypot(at.x, at.y) - Math.tan(GIMBAL)) < 1e-9);
+  const back = moveCrosshair(Math.tan(GIMBAL), 0, -10, 0, height, fov);
+  assert.ok(back.x < Math.tan(GIMBAL));
 });

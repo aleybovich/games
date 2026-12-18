@@ -149,7 +149,7 @@ function boot() {
   startLoop();
 
   // A handle for tests and for poking at the game from the console.
-  globalThis.Starward = { game, gfx, step, stopLoop, startLoop, renderOnce, startCareer, toTitle, newCareer, genGalaxy, pickStart, buildSystem, buildDeepSpace, npc, weapons, travel, fx };
+  globalThis.Starward = { game, gfx, step, stopLoop, startLoop, renderOnce, startCareer, toTitle, newCareer, genGalaxy, pickStart, buildSystem, buildDeepSpace, npc, weapons, travel, fx, setView };
   document.documentElement.dataset.ready = '1';
 }
 

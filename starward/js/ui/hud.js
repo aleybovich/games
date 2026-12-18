@@ -8,8 +8,8 @@ import { FUEL_TANK_LY, MISSILE_RACK, WANTED_AT, legalName } from '../model/equip
 import { HEAT_DAMAGE_FROM, scannerBlip } from '../model/flight-model.js';
 import { clearToEnter, PORT_OUTER_Z, MAX_DOCK_SPEED, DOCK_ALIGN, radialOf } from '../model/station-model.js';
 import { isHostile } from '../model/ships.js';
-import { game, stats, inTunnel } from '../game/state.js';
-import { leadPoint, PLAYER_BOLT_SPEED, AIM_ASSIST } from '../game/weapons.js';
+import { game, stats, inTunnel, mouseAiming } from '../game/state.js';
+import { leadPoint, PLAYER_BOLT_SPEED, playerAim } from '../game/weapons.js';
 import { $, fmt, fmtDistance } from './dom.js';
 
 const SCANNER_RANGE = 7000;
@@ -80,11 +80,22 @@ function diamond(x, y, r) {
 
 function drawReticle(origin, facing) {
   const player = game.player;
-  const aim = project(v4.copy(origin).addScaledVector(facing, 1200));
+  // the crosshair sits where the guns point: on the pointer when the mouse flies the ship, else dead ahead
+  const aim = project(v4.copy(origin).addScaledVector(playerAim(v3), player.aimReach));
   if (!aim) return;
-  const target = player.target;
-  let lock = false;
-  if (target && target.alive) { leadPoint(origin, PLAYER_BOLT_SPEED, target.pos, target.vel, v3); lock = v3.sub(origin).normalize().angleTo(facing) < AIM_ASSIST; }
+  const lock = player.onTarget;
+  if (!IS_TOUCH && game.settings.mouse && !game.input.locked && !game.input.lockRefused && !game.paused) {
+    g.font = FONT.small; g.textAlign = 'center'; g.fillStyle = 'rgba(116,242,224,.85)';
+    g.fillText('CLICK TO FLY WITH THE MOUSE', aim.x, aim.y + 44);
+  }
+  if (mouseAiming()) {
+    // a quiet mark for the nose, so you can see which way the ship is turning to catch up
+    const nose = project(v4.copy(origin).addScaledVector(facing, player.aimReach));
+    if (nose && Math.hypot(nose.x - aim.x, nose.y - aim.y) > 14) {
+      g.strokeStyle = 'rgba(116,242,224,.4)'; g.lineWidth = 1.2; g.beginPath();
+      g.moveTo(nose.x - 9, nose.y + 5); g.lineTo(nose.x, nose.y); g.lineTo(nose.x + 9, nose.y + 5); g.stroke();
+    }
+  }
   const color = player.over ? C.red : lock ? C.green : 'rgba(116,242,224,.9)';
   g.strokeStyle = color; g.fillStyle = color; g.lineWidth = 1.5;
   const arm = 11, gap = 5 + player.kick * 5;
@@ -287,9 +298,13 @@ function drawAlerts() {
   alerts.forEach(([text, color], i) => { g.font = FONT.alert; g.textAlign = 'center'; g.fillStyle = color; g.fillText(text, W / 2, H * 0.3 + i * 18); });
 }
 
+let pointerHidden = false;
 export function drawHud() {
   g.setTransform(ratio, 0, 0, ratio, 0, 0);
   g.clearRect(0, 0, W, H);
+  // while the pointer is the crosshair the system's arrow is hidden: the crosshair is drawn in its place
+  const aiming = game.mode === 'flight' && !game.paused && mouseAiming() && !inTunnel();
+  if (aiming !== pointerHidden) { pointerHidden = aiming; document.body.classList.toggle('aiming', aiming); }
   if (game.mode !== 'flight') return;
   camInverse.copy(gfx.camera.quaternion).invert();
   const player = game.player;
@@ -298,15 +313,7 @@ export function drawHud() {
   if (player.view === 'rear') facing.negate();
   const tunnel = inTunnel();
   const small = W < 560;
-  const input = game.input;
   if (!tunnel) drawReticle(origin, facing);
-  // where the mouse is steering
-  if (!IS_TOUCH && game.settings.mouse && input.mouseOn && !input.overUI && (Math.abs(input.mx) > 0.05 || Math.abs(input.my) > 0.05)) {
-    g.strokeStyle = 'rgba(116,242,224,.35)'; g.setLineDash([3, 4]);
-    g.beginPath(); g.moveTo(W / 2, H / 2); g.lineTo(W / 2 + input.mx * W / 2, H / 2 + input.my * H / 2); g.stroke();
-    g.setLineDash([]);
-    g.beginPath(); g.arc(W / 2 + input.mx * W / 2, H / 2 + input.my * H / 2, 5, 0, TAU); g.stroke();
-  }
   if (!tunnel) { drawShips(origin); drawPlaces(origin, forwardOf(player.obj.quaternion, v4.clone()), small); }
   drawScanner(origin, tunnel);
   drawStatus(small);

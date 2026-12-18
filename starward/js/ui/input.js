@@ -3,7 +3,8 @@ import { IS_TOUCH } from '../engine/gfx.js';
 import { clamp } from '../model/rng.js';
 import { game, galaxyNow } from '../game/state.js';
 import { audio } from '../game/audio.js';
-import { toggleCruise, toggleDock, cycleTarget, cycleView, toggleRearView, massLock } from '../game/player.js';
+import { toggleCruise, toggleDock, cycleTarget, cycleView, toggleRearView, massLock, centreAim } from '../game/player.js';
+import { msg, on } from '../game/bus.js';
 import { playerMissile, ecm, shockCharge } from '../game/weapons.js';
 import { startJump } from '../game/travel.js';
 import { AUTODOCK_RANGE } from '../model/station-model.js';
@@ -46,6 +47,8 @@ function initKeyboard() {
   addEventListener('keydown', e => {
     audio.init();
     if (e.code === 'Escape' || e.code === 'KeyP') {
+      // a browser that also passes on the Esc which freed the mouse must not close the menu that Esc just opened
+      if (e.code === 'Escape' && performance.now() - freedAt < 300) { e.preventDefault(); return; }
       if (isMapOpen()) closeMap(); else if (isMenuOpen()) closeMenu(); else openMenu();
       e.preventDefault();
       return;
@@ -62,22 +65,81 @@ function initKeyboard() {
   document.addEventListener('visibilitychange', () => { if (document.hidden && game.mode === 'flight' && !game.paused) openMenu(); });
 }
 
+/* ---------- the mouse ---------- */
+// In flight the game captures the mouse (pointer lock), so that it moves the crosshair instead of a pointer and can
+// never run out of screen. A click on the view captures it; so does any click that starts or resumes a flight.
+// Esc frees it, as the browser insists, and that opens the menu. Where capture is refused the pointer itself is
+// the crosshair, which also works.
+let view = null;
+/** True when the game should be holding the mouse right now. */
+const wantsMouse = () => !IS_TOUCH && game.settings.mouse && game.mode === 'flight' && !game.paused && !isMapOpen() && !isMenuOpen();
+let askedByClickOnView = false, freedAt = -1e9;
+function captureMouse(byClickOnView = false) {
+  if (!view || !view.requestPointerLock || game.input.locked || game.input.lockRefused || !wantsMouse()) return;
+  askedByClickOnView = byClickOnView;
+  try {
+    const asked = view.requestPointerLock();
+    if (asked && asked.catch) asked.catch(() => {});   // refused: the 'pointerlockerror' handler takes note
+  } catch { if (byClickOnView && !game.input.everLocked) game.input.lockRefused = true; }
+}
+/** Hands the pointer back. `ownChoice` marks it as the game's doing, so that it is not taken for the player's Esc. */
+let ownRelease = false;
+function freeMouse() {
+  if (!game.input.locked || !document.exitPointerLock) return;
+  ownRelease = true;
+  document.exitPointerLock();
+}
+/** Lets go of the mouse when the game no longer wants it (docked, map, menu, dead). Called every frame. */
+function releaseMouse() { if (!wantsMouse()) freeMouse(); }
 function initMouse(canvas) {
   const input = game.input;
+  view = canvas;
+  if (!canvas.requestPointerLock) input.lockRefused = true;   // no capture in this browser: the free pointer is the crosshair
   addEventListener('pointermove', e => {
     if (e.pointerType !== 'mouse') return;
     input.mouseOn = true;
+    if (input.locked) {
+      // some browsers report one wild jump when the capture starts or the window regains focus: no hand moves that far in a frame
+      const dx = e.movementX || 0, dy = e.movementY || 0;
+      if (Math.abs(dx) < 400 && Math.abs(dy) < 400) { input.dx += dx; input.dy += dy; }
+      input.overUI = false;
+      return;
+    }
     input.mx = clamp((e.clientX / innerWidth) * 2 - 1, -1, 1);
     input.my = clamp((e.clientY / innerHeight) * 2 - 1, -1, 1);
+    // the same offset in half-heights of the view: what steering goes by while the pointer is free
+    input.px = (e.clientX - innerWidth / 2) / (innerHeight / 2); input.py = (e.clientY - innerHeight / 2) / (innerHeight / 2);
     input.overUI = !!(e.target.closest && e.target.closest('button,.panel,#mapov'));
   });
-  document.addEventListener('mouseleave', () => { input.mouseOn = false; });
+  document.addEventListener('mouseleave', () => { if (!input.locked) input.mouseOn = false; });
+  document.addEventListener('pointerlockchange', () => {
+    const was = input.locked;
+    input.locked = document.pointerLockElement === canvas;
+    input.dx = input.dy = 0;
+    if (input.locked) { input.mouseOn = true; input.overUI = false; centreAim(); if (!input.everLocked) { input.everLocked = true; msg('Mouse captured: it moves the crosshair. Esc frees it.'); } }
+    // the player pressed Esc (the browser keeps that key to itself while the mouse is held): that is the menu key
+    else if (was && !ownRelease && wantsMouse()) { freedAt = performance.now(); openMenu(); }
+    // freed: the pointer comes back wherever it was left. It steers nothing until it is actually moved
+    if (!input.locked) { ownRelease = false; input.mouseOn = false; }
+    if (!input.locked) input.mouseFire = false;
+  });
+  // a refusal straight after Esc, or of a request not made by a click, means "not now". Only a click on the view that
+  // is refused before any capture ever worked means "not here": then the free pointer is the crosshair for good
+  document.addEventListener('pointerlockerror', () => { if (askedByClickOnView && !input.everLocked) input.lockRefused = true; });
   canvas.addEventListener('pointerdown', e => {
     audio.init();
     if (e.pointerType !== 'mouse' || game.mode !== 'flight' || game.paused) return;
+    // the first click on the view takes hold of the mouse; it does not also fire
+    if (!input.locked && !input.lockRefused && wantsMouse() && canvas.requestPointerLock) { captureMouse(true); return; }
     if (e.button === 0) input.mouseFire = true;
     if (e.button === 2) playerMissile();
   });
+  // docked or dead: hand the pointer back at once, without waiting for the next frame to notice
+  on('docked', freeMouse); on('dead', freeMouse); on('openMap', freeMouse);
+  addEventListener('keydown', () => releaseMouse());   // after the key has opened the map or the menu
+  // a click on Launch, Resume, Close map: the flight is on again, take the mouse back
+  addEventListener('click', () => setTimeout(captureMouse, 0));
+  addEventListener('keyup', () => setTimeout(captureMouse, 0));   // and so does closing the map or the menu from the keyboard
   addEventListener('pointerup', e => { if (e.pointerType === 'mouse' && e.button === 0) input.mouseFire = false; });
   canvas.addEventListener('contextmenu', e => e.preventDefault());
 }
@@ -148,6 +210,7 @@ function initButtons() {
 
 /** Keeps the context buttons (cruise, dock, jump, ECM) in step with what is possible right now. */
 export function updateContext() {
+  releaseMouse();
   if (game.mode !== 'flight') return;
   const S = game.S, player = game.player;
   const cruise = $('#bCruise');

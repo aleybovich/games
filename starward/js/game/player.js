@@ -1,16 +1,16 @@
 // The player's ship in flight: controls to motion, weapons heat, shields, hazards, targeting, cruise, the
 // docking computer, and what happens when the hull gives out.
 import { THREE, v1, v2, v3, q2, forwardOf } from '../engine/three.js';
-import { IS_TOUCH } from '../engine/gfx.js';
+import { gfx } from '../engine/gfx.js';
 import { updateEngines } from '../engine/ships.js';
 import { explode, sparks, shieldHit } from '../engine/fx.js';
 import { approach, clamp } from '../model/rng.js';
 import { FUEL_TANK_LY, RANKS, rankOf } from '../model/equipment.js';
-import { cruiseSpeed, massLockReason, HOSTILE_LOCK_RANGE, MASS_LOCK_RANGE, cabinHeat, HEAT_DAMAGE_FROM, SCOOP_RANGE, BOOST_FACTOR, boostTank } from '../model/flight-model.js';
+import { cruiseSpeed, massLockReason, HOSTILE_LOCK_RANGE, MASS_LOCK_RANGE, cabinHeat, HEAT_DAMAGE_FROM, SCOOP_RANGE, BOOST_FACTOR, boostTank, mouseSteer, moveCrosshair, LOCKED_STEER, POINTER_STEER } from '../model/flight-model.js';
 import { stationContact, autoDockGoal, AUTODOCK_RANGE, MAX_DOCK_SPEED, portGuidance } from '../model/station-model.js';
 import { difficultyOf, shieldRegen } from '../model/balance.js';
 import { isHostile } from '../model/ships.js';
-import { game, stats } from './state.js';
+import { game, stats, mouseAiming, aimHeld } from './state.js';
 import { msg, flash, emit } from './bus.js';
 import { audio } from './audio.js';
 import { nearestMassDistance } from './world.js';
@@ -21,7 +21,6 @@ const TARGET_RANGE = 12000;
 const SENSOR_RANGE = 15000;
 const CRASH_ALTITUDE = 40;
 const LOW_ALTITUDE = 2500;
-const MOUSE_DEADZONE = 0.04;
 const STEER_RATES = { gentle: 0.72, normal: 1, quick: 1.3 };   // the Steering setting scales every turn rate
 const FUEL_SCOOP_RATE = 0.35;   // light-years per second
 
@@ -62,10 +61,34 @@ export function toggleDock() {
   audio.beep();
 }
 
+/* ---------- the crosshair ---------- */
+// With the mouse captured the crosshair is a direction held in space. It is kept in the ship's own frame, so each
+// step it is carried against the ship's turn, then moved by the mouse. The ship steers to put its nose on it.
+const aimWorld = new THREE.Vector3(), shipInverse = new THREE.Quaternion();
+const lookingBack = () => game.player.view === 'rear';
+/** Puts the crosshair back on the nose (the tail, when looking behind). */
+export function centreAim() { game.player.aim.set(0, 0, lookingBack() ? 1 : -1); game.input.dx = game.input.dy = 0; }
+/** The crosshair's offset from the middle of the view, as tangents: x to the right, y up. */
+function aimOffset() {
+  const { player, input } = game;
+  if (!aimHeld()) { const scale = Math.tan(gfx.camera.fov * Math.PI / 360); return { x: input.px * scale, y: -input.py * scale }; }
+  const back = lookingBack(), aim = player.aim;
+  const depth = Math.max(0.2, back ? aim.z : -aim.z);
+  return { x: (back ? -aim.x : aim.x) / depth, y: aim.y / depth };
+}
+function moveAim() {
+  const { player, input } = game;
+  const at = aimOffset(), back = lookingBack();
+  const moved = moveCrosshair(at.x, at.y, input.dx, game.settings.invert ? -input.dy : input.dy, innerHeight, gfx.camera.fov * Math.PI / 180);
+  input.dx = input.dy = 0;
+  player.aim.set(back ? -moved.x : moved.x, moved.y, back ? 1 : -1).normalize();
+}
+
 const VIEWS = ['cockpit', 'chase'];
 export function setView(view) {
   const player = game.player;
   player.view = view;
+  centreAim();
   if (player.model) player.model.visible = view === 'chase';
   emit('view', view);
 }
@@ -190,20 +213,17 @@ function readControls(dt) {
   if (keys.ArrowRight || keys.KeyD) roll += 1;
   if (keys.KeyQ) yaw -= 1;
   if (keys.KeyZ) yaw += 1;
-  if (settings.mouse && input.mouseOn && !input.overUI && !IS_TOUCH) {
-    // small movements near the middle steer finely; the full turn rate comes only toward the edge
-    const eased = v => {
-      const past = Math.max(0, Math.abs(v) - MOUSE_DEADZONE) / (1 - MOUSE_DEADZONE);
-      return Math.sign(v) * Math.pow(Math.min(1, past), 1.6);
-    };
-    yaw += eased(input.mx);
-    pitch += -eased(input.my) * invert;
+  if (mouseAiming()) {
+    const at = aimOffset();
+    const turn = mouseSteer(at.x, at.y, aimHeld() ? LOCKED_STEER : POINTER_STEER);
+    yaw += turn.x;
+    pitch += turn.y;   // the crosshair is a place to go to, not a stick: "invert" flips the mouse itself instead (moveAim)
   }
   if (input.stick) {
     pitch += -input.sy * invert;
     if (settings.stickRoll) roll += input.sx; else { yaw += input.sx; roll += input.sx * 0.35; }
   }
-  if (player.view === 'rear') { yaw = -yaw; pitch = -pitch; }   // looking back, the stick still steers what you see
+  if (player.view === 'rear') pitch = -pitch;   // looking back, the controls still steer what you see: the tail rises as the nose drops
   if (keys.KeyW) player.throttle = clamp(player.throttle + dt * 0.8, 0, 1);
   if (keys.KeyS) player.throttle = clamp(player.throttle - dt * 0.8, 0, 1);
   return { pitch, yaw, roll, boost: !!(keys.ShiftLeft || keys.ShiftRight || input.boost) };
@@ -312,11 +332,16 @@ export function updatePlayer(dt) {
   const steer = game.autopilot ? 1 : STEER_RATES[game.settings.steer] || 1;
   const pitchRate = 1.45 * st.turn * agility * steer, yawRate = (game.autopilot ? 1.4 : 1.2 * agility * steer) * st.turn, rollRate = 2.4 * st.turn * steer;
   // the ship answers the controls quickly and stops turning when they are let go: no long drift to fight
-  const answer = 1 - Math.exp(-dt * 10);
+  const held = aimHeld() && !game.autopilot;
+  const answer = 1 - Math.exp(-dt * (held ? 14 : 10));
   player.rot.x += (clamp(controls.pitch, -1, 1) * pitchRate - player.rot.x) * answer;
   player.rot.y += (clamp(controls.yaw, -1, 1) * yawRate - player.rot.y) * answer;
   player.rot.z += (clamp(controls.roll, -1, 1) * rollRate - player.rot.z) * answer;
+  if (held) aimWorld.copy(player.aim).applyQuaternion(ship.quaternion);
   ship.rotateX(player.rot.x * dt); ship.rotateY(-player.rot.y * dt); ship.rotateZ(-player.rot.z * dt);
+  // the crosshair stays on its spot in space as the ship turns under it, then goes where the mouse sends it
+  if (held) { player.aim.copy(aimWorld).applyQuaternion(shipInverse.copy(ship.quaternion).invert()); moveAim(); }
+  else centreAim();
 
   if (game.cruise) {
     const toMass = nearestMassDistance(ship.position);

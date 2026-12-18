@@ -41,3 +41,33 @@ export function scannerBlip(local, range) {
   if (distance > range) return null;
   return { x: local.x / range, y: local.z / range, lift: local.y / range };
 }
+
+/* ---------- steering with the mouse ---------- */
+// The mouse moves a crosshair, and the ship turns to bring its nose onto it. The crosshair's offset from the nose
+// (as the tangent of the angle, so 0.1 is about 6 degrees) asks for a turn: nothing inside `dead`, then in straight
+// proportion up to the full rate at `full`. Past that it only gives direction. Up, down and sideways count the same.
+/** The mouse is captured: the crosshair stays on the spot in space you put it on while the nose swings round to it. */
+export const LOCKED_STEER = { dead: 0.008, full: 0.4 };
+/** The pointer is free: the crosshair is the pointer, fixed on the screen, and the view turns under it. */
+export const POINTER_STEER = { dead: 0.025, full: 0.52 };
+export function mouseSteer(x, y, { dead, full } = LOCKED_STEER) {
+  const reach = Math.hypot(x, y);
+  if (reach <= dead) return { x: 0, y: 0 };
+  const amount = Math.min(1, (reach - dead) / (full - dead));
+  return { x: x / reach * amount, y: y / reach * amount };
+}
+/** How far off the nose the guns swing to follow the crosshair, and so how far the crosshair can go: radians. */
+export const GIMBAL = 0.5;
+/**
+ * Moves the crosshair by a mouse movement. `x`, `y`: where it is, as tangents of the angle off the nose (right and
+ * up are positive). `dx`, `dy`: the movement in pixels (down is positive, as the browser reports it). `viewHeight`:
+ * the view's height in pixels and `fov` its vertical field of view in radians, so that the crosshair moves across
+ * the screen exactly as far as a pointer would. It stops at the edge of the guns' reach.
+ */
+export function moveCrosshair(x, y, dx, dy, viewHeight, fov) {
+  const perPixel = 2 * Math.tan(fov / 2) / viewHeight;
+  let nx = x + dx * perPixel, ny = y - dy * perPixel;
+  const reach = Math.hypot(nx, ny), limit = Math.tan(GIMBAL);
+  if (reach > limit) { nx *= limit / reach; ny *= limit / reach; }
+  return { x: nx, y: ny };
+}

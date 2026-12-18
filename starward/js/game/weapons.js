@@ -7,9 +7,10 @@ import { emit as particle } from '../engine/particles.js';
 import { explode, sparks, flashAt, shatter } from '../engine/fx.js';
 import { approach } from '../model/rng.js';
 import { LASERS } from '../model/equipment.js';
+import { GIMBAL } from '../model/flight-model.js';
 import { GOODS, GOOD_INDEX } from '../model/economy.js';
 import { addCargo, cargoFree } from '../model/career.js';
-import { game, flying } from './state.js';
+import { game, flying, mouseAiming, aimHeld } from './state.js';
 import { msg, flash } from './bus.js';
 import { audio } from './audio.js';
 import { damageShip } from './npc.js';
@@ -105,6 +106,41 @@ export function leadPoint(src, speed, tpos, tvel, out) {
   return out.copy(tpos).addScaledVector(tvel, src.distanceTo(tpos) / speed);
 }
 
+export { GIMBAL };
+const CONVERGENCE = 1500;             // m: where the guns meet the crosshair's line of sight with nothing targeted
+const aimEye = new THREE.Vector3(), aimRay = new THREE.Vector3(), aimNose = new THREE.Vector3(), aimLead = new THREE.Vector3(), aimTurn = new THREE.Quaternion();
+/**
+ * Where the player's guns point, as a unit vector in `out`. With the mouse it is the crosshair: a direction held in
+ * space while the mouse is captured, else the line from the ship to what the free pointer is on; kept within GIMBAL
+ * of the nose (the tail, in the rear view). Without the mouse it is straight along the nose. Either way the guns
+ * snap to the target's lead point when the aim is within AIM_ASSIST of it, and `player.onTarget` says whether they
+ * have; `player.aimReach` is how far out the guns converge.
+ */
+export function playerAim(out) {
+  const { player, input } = game;
+  const origin = player.obj.position;
+  forwardOf(player.obj.quaternion, aimNose);
+  if (player.view === 'rear') aimNose.negate();
+  out.copy(aimNose);
+  const target = player.target && player.target.alive ? player.target : null;
+  player.aimReach = target ? Math.max(200, target.pos.distanceTo(origin)) : CONVERGENCE;
+  if (aimHeld()) out.copy(player.aim).applyQuaternion(player.obj.quaternion).normalize();
+  else if (mouseAiming()) {
+    const camera = gfx.camera;
+    aimEye.setFromMatrixPosition(camera.matrixWorld);
+    aimRay.set(input.mx, -input.my, 0.5).unproject(camera).sub(aimEye).normalize();
+    out.copy(aimEye).addScaledVector(aimRay, player.aimReach).sub(origin).normalize();
+  }
+  const off = out.angleTo(aimNose);
+  if (off > GIMBAL) { aimTurn.setFromUnitVectors(aimNose, out); out.copy(aimNose).applyQuaternion(q1.identity().slerp(aimTurn, GIMBAL / off)); }
+  if (target) {
+    leadPoint(origin, PLAYER_BOLT_SPEED, target.pos, target.vel, aimLead).sub(origin).normalize();
+    if (aimLead.angleTo(out) < AIM_ASSIST) { out.copy(aimLead); player.onTarget = true; return out; }
+  }
+  player.onTarget = false;
+  return out;
+}
+
 /** Fires the player's laser: forward, or backward from the aft mount when looking behind. */
 export function playerFire() {
   const { player, S } = game;
@@ -116,15 +152,7 @@ export function playerFire() {
   player.heat += laser.heat;
   if (player.heat >= 100) { player.heat = 100; player.over = true; msg('Lasers overheated. Let them cool.', 'warn'); }
   const q = player.obj.quaternion;
-  const facing = forwardOf(q, new THREE.Vector3());
-  if (aft) facing.negate();
-  const dir = facing.clone();
-  const target = player.target;
-  if (target && target.alive) {
-    const lead = leadPoint(player.obj.position, PLAYER_BOLT_SPEED, target.pos, target.vel, v1);
-    const toLead = v2.subVectors(lead, player.obj.position).normalize();
-    if (toLead.angleTo(facing) < AIM_ASSIST) dir.copy(toLead);
-  }
+  const dir = playerAim(new THREE.Vector3());
   player.gun ^= 1;
   const muzzle = new THREE.Vector3(player.gun ? 5.5 : -5.5, -1.6, aft ? 16 : -14).applyQuaternion(q).add(player.obj.position);
   spawnBolt(muzzle, dir, PLAYER_BOLT_SPEED, laser.dmg, 'player', laser.col, laser.rock);

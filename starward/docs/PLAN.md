@@ -60,8 +60,9 @@ the 1984 experience.
   hulls so fights last; three difficulty levels; shields that trickle under fire.
 - Docking: the "clear" cue now only shows when the way really is clear; a guidance beam
   centres the ship and holds its speed on final; docking happens inside the bay.
-- Steering: a dead zone and a response curve on the mouse, lower turn rates, quick
-  settle, and a Gentle / Normal / Quick setting.
+- Steering: the mouse moves a crosshair that stays on what you point at; the guns fire
+  at it and the ship turns to follow. Lower turn rates, quick settle, and a Gentle /
+  Normal / Quick setting.
 - Installable, offline, on the games page; runs inside an embedded preview as well.
 
 ## 3. What is still rough

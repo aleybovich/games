@@ -33,3 +33,6 @@ body.touch .hbtn kbd{display:none}
 #throttle{position:absolute;right:max(10px,calc(env(safe-area-inset-right,0px) + 6px));bottom:calc(env(safe-area-inset-bottom,0px) + 22px);width:38px;height:min(44vh,210px);border:1px solid var(--line-hi);border-radius:19px;background:rgba(5,12,18,.55);pointer-events:auto;overflow:hidden}
 #thrFill{position:absolute;left:0;right:0;bottom:0;height:0;background:linear-gradient(0deg,rgba(116,242,224,.6),rgba(116,242,224,.14))}
 #throttle span{position:absolute;left:0;right:0;top:8px;text-align:center;font-family:var(--f-mono);font-size:9px;color:var(--muted);letter-spacing:.1em}
+
+/* flying with the mouse: the crosshair on the HUD stands in for the pointer */
+body.aiming #gl,body.aiming #hud{cursor:none}

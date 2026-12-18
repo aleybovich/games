@@ -1,6 +1,7 @@
 // Everything that is true right now and is not saved: the mode, the current system's objects, the ships in it.
 // `game.S` is the saved career (model/career.js).
 import { THREE } from '../engine/three.js';
+import { IS_TOUCH } from '../engine/gfx.js';
 import { genGalaxy } from '../model/galaxy.js';
 import { shipStats } from '../model/equipment.js';
 
@@ -28,9 +29,12 @@ export const game = {
     view: 'cockpit',        // cockpit | chase | rear
     missileCd: 0, ecmCd: 0, temp: 0, heatDamage: 0, lowAltitude: false,
     boost: 1, boosting: false,
+    aim: new THREE.Vector3(0, 0, -1),   // the crosshair's direction in the ship's own frame, while the mouse is captured
+    aimReach: 1500,         // m: how far out the crosshair is drawn and the guns converge
+    onTarget: false,        // the guns are held on the target's lead point (weapons.js: playerAim)
     hitMarker: 0,           // seconds left to show the hit marker
   },
-  input: { keys: {}, sx: 0, sy: 0, stick: false, fire: false, mouseFire: false, mx: 0, my: 0, mouseOn: false, overUI: false, boost: false },
+  input: { keys: {}, sx: 0, sy: 0, stick: false, fire: false, mouseFire: false, mx: 0, my: 0, px: 0, py: 0, dx: 0, dy: 0, locked: false, lockRefused: false, everLocked: false, mouseOn: false, overUI: false, boost: false },
 };
 
 export const galaxyNow = () => genGalaxy(game.S.gal);
@@ -38,4 +42,13 @@ export const systemNow = () => galaxyNow().systems[game.S.sys];
 export const stats = () => shipStats(game.S.up);
 export const inTunnel = () => !!(game.hyper && game.hyper.phase === 'tunnel');
 /** True while the player can be shot at. */
+/**
+ * True while the mouse is the crosshair: mouse flying on, and the mouse captured. Where the browser refuses capture
+ * the free pointer does the job instead, while it is over the view and not over a button. A mouse that could be
+ * captured but is not yet (the player has to click first) flies nothing: no half-state to get lost in.
+ */
+export const mouseAiming = () => !IS_TOUCH && game.settings.mouse
+  && (game.input.locked || (game.input.lockRefused && game.input.mouseOn && !game.input.overUI));
+/** True while the crosshair is held in space (the mouse is captured) rather than pinned to the pointer. */
+export const aimHeld = () => game.input.locked && mouseAiming();
 export const flying = () => game.mode === 'flight' && !inTunnel();
