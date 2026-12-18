@@ -2004,6 +2004,15 @@ goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, 
   applies: REPAIR or CALL MECHANIC (a fuel leak, 4.18.3), DROP (a water bomber job with water in the tank,
   4.18.1), UNLOAD at the job's destination, BOARD at a berth. In flight the HUD shows the money and one line for the job (place, distance, direction); the map
   layer marks the destination. After UNLOAD the slip shows for `SLIP_SHOW_S`.
+- **The navigation target** (`ctx.target`, the yellow marker of the HUD and the map, 4.9) is the job's next stop
+  (`nextStop`: a sight, the survivors, the fire, else the destination). With no job aboard it is the dock the
+  objective sends the pilot to for work ("Work is posted at docks: Heron Arm, 6.1 km NW."): the nearest dock known
+  (home and the cabins found), labelled with its name (`dockTargetFor` in `objective-model.js`, worked out with the
+  objective every 0.25 s and at once when a job is taken or ends). So a fire put out in the air, a delivery to an
+  outpost pier (no board), a job handed back or lost away from a dock, and a resume away from a dock all leave the
+  pilot with a marker to fly to. None at a dock's berth (BOARD is there: the start at home, a delivery, a tow, a
+  repair) or within `BERTH_RADIUS_M` of the dock (a resume at a berth before it counts as arrived); a job taken
+  replaces it. `work-task.js` sets the target only when its key (the job and its stage, or the dock) changes.
 - **Crash, rewind, tow.** The crash screen gets a note with the repair price (`sim.ui.resultNote`). Rewinding
   costs nothing but the landing tip. Giving up (Fly again, or leaving) loses the job and charges the repair
   (`REPAIR_USD` times the level's factor, never more than the money in hand); the aircraft is back at the last
@@ -2062,7 +2071,8 @@ goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, 
   each distress call answered in flight one of type `rescue`.
 - **Tests.** Unit: `career-board`, `career-pay`, `career-work`, `career-menu`, `career-hangar`, `career-goal`, `career-dock-sock`, `career-skill`,
   `career-outlook`, `career-events`, `career-rescue`, `career-balance` (`tests/unit/`; the economy simulation is `tests/unit/helpers/work-economy.js`).
-  Browser: `tests/e2e/career-work.test.js` (the loop end to end, resume, crash and repair, tow, Fuel & weight)
+  Browser: `tests/e2e/career-work.test.js` (the loop end to end, resume, crash and repair, tow, the target to a dock
+  with no job, Fuel & weight)
   and `career-hangar.test.js` (buying, the fit in the physics, the Otter flying a job, saving; other modes
   untouched), `career-goal.test.js` (the goal line, the logbook totals, a reload), `career-look.test.js` (the default look bit for bit, the Otter's proportions, paints bought, worn and
   saved, the hangar on a phone), `career-windsock.test.js` (a windsock on
