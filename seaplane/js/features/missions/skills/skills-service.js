@@ -7,6 +7,7 @@ import { createEngineHold } from '../shared/engine.js';
 import { isSightSeen } from '../scenic/sights-model.js';
 import { deckOf } from '../rescue/deck-model.js';
 import { createPartyView } from '../rescue/party-view.js';
+import { createPassengersView } from '../passengers/passengers-view.js';
 import { createMechanicView } from '../mechanic/mechanic-view.js';
 import { feelPlane, createSmoothness, smoothLanding, smoothReport, smoothScore } from './smoothness-model.js';
 import { isAtPickupSpot, placeRandom, planPickupNear, planSightsAlong, sightArea } from './skills-model.js';
@@ -85,6 +86,39 @@ export function createMissionsService(sim) {
   }
 
   /**
+   * Passengers of a work job: showPassengers({ count, seed: { x, z }, at }) -> { update(timeS), board(), boarding(),
+   * aboard(), land(dock), landing(), ashore(), gone(), dispose() }. at: the dock they are picked up at (as land()
+   * takes one: { shape: 'cabin', ... } or { shape: 'home', x, z, heading }; they come down from the shore and wait on
+   * it), or null (they are in the cabin). board(): the aircraft has stopped for them: once all of them are down on
+   * the dock and a float lies against it they step down onto it one after the other and climb in; boarding() while
+   * they do (false again should the aircraft drift out of reach: board() once more); aboard(): they are in.
+   * land(dock): they get out there as soon as a float lies against its deck; landing(): how a float lies to the deck
+   * ({ ok, gapM }, or null); ashore(): all of them stand on it; gone(): all have walked off out of the picture. The
+   * engine is stopped while people step between the deck and a float.
+   */
+  function showPassengers(spec) {
+    const view = createPassengersView(sim, spec.at ? deckOf(spec.at) : null, { count: spec.count, rand: placeRandom(spec.seed.x, spec.seed.z) });
+    const engine = createEngineHold(sim);
+    return {
+      update(timeS) {
+        view.update(timeS);
+        engine.set(view.engineStopped());
+      },
+      board: view.board,
+      boarding: view.boarding,
+      aboard: view.aboard,
+      land: dock => view.land(deckOf(dock)),
+      landing: view.landing,
+      ashore: view.ashore,
+      gone: view.gone,
+      dispose() {
+        engine.release();
+        view.dispose();
+      },
+    };
+  }
+
+  /**
    * The mechanic who mends a fuel leak: showMechanic({ dock }) -> { update(timeS), job(), cameFrom(), marker(),
    * landing(), repaired(), fuelled(), done(), gone(), dispose() }. dock: the dock he comes down (as for
    * showSurvivors' land(); also { shape: 'pier', x, z, facing } for an outpost pier), or left out: he comes over
@@ -125,6 +159,7 @@ export function createMissionsService(sim) {
     planPickup: (near, rand) => planPickupNear(heightAt, near, rand),
     atPickup: (plane, spot) => isAtPickupSpot(plane, spot),
     showSurvivors,
+    showPassengers,
     showMechanic,
   };
 }

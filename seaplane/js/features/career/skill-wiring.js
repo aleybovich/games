@@ -9,6 +9,7 @@ import {
 } from './config.js';
 import { hashString, mixSeed, pick, seededRandom } from './rand-model.js';
 import { BOARD_SKILL_KINDS, noteDrop, seeSights, stageOf, stoppedNear } from './skill-model.js';
+import { waitingAtOrigin } from './passengers-model.js';
 import { createSkillView } from './skill-view.js';
 
 /** A passenger complains only about a landing that cost at least this much comfort (points). */
@@ -136,7 +137,8 @@ export function createSkills(sim, getWork) {
   /** One frame of the work task's flight. -> true when a drop landed on (or by) the fire of the job. */
   function update(dt) {
     const job = getWork().job;
-    if (job && job.skill && job.skill.kind === 'scenic' && !plane.crashed) followScenic(job, dt);
+    // the sightseers feel the flying and see the sights once they are aboard
+    if (job && job.skill && job.skill.kind === 'scenic' && !plane.crashed && !waitingAtOrigin(job)) followScenic(job, dt);
     showJob(job);
     view.update(dt);
     const was = moved;
@@ -147,7 +149,7 @@ export function createSkills(sim, getWork) {
   /** A landing with a scenic job aboard: the sightseers feel it. */
   function onLanding(landing) {
     const job = getWork().job;
-    if (!job || !job.skill || job.skill.kind !== 'scenic' || !Number.isFinite(landing.score)) return;
+    if (!job || !job.skill || job.skill.kind !== 'scenic' || waitingAtOrigin(job) || !Number.isFinite(landing.score)) return;
     const passengers = passengersOf(job);
     if (!passengers) return;
     const cost = passengers.land(landing.score);

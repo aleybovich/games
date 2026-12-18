@@ -359,6 +359,14 @@ export const RESCUE_VILLAGE_REACH = 1.6;
 export const RESCUE_DECK_STOP_M = 40;
 /** The people of a finished rescue stay on the dock until the aircraft is this far away (m). */
 export const RESCUE_LEAVE_M = 400;
+/**
+ * The passengers of a job (passengers-wiring.js) are on the dock it was taken at while the aircraft is within
+ * PASSENGERS_SHOW_M of it; put somewhere farther than PASSENGERS_NEAR_DOCK_M from it (a reload, a tow), they came
+ * along. Those put down stay until the aircraft is PASSENGERS_LEAVE_M away (m).
+ */
+export const PASSENGERS_SHOW_M = 1500;
+export const PASSENGERS_NEAR_DOCK_M = 120;
+export const PASSENGERS_LEAVE_M = 300;
 /** The logbook entry type of a call answered, the colour of its mark on the map, and how long its thanks stay (s). */
 export const RESCUE_LOG_TYPE = 'rescue';
 export const RESCUE_MARK_COLOR = '#ff5347';
