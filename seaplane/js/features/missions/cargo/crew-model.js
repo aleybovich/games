@@ -18,7 +18,7 @@ import {
 import { deckWalk, pierLocal } from '../rescue/pier-model.js';
 import { MOVES, mixPose, copyPose } from '../rescue/pose-model.js';
 import { handsOf, liftDepthFor, liftReach, reachShareFor, writeArms, writeCarry, writeLift, REACH } from './carry-pose-model.js';
-import { PALLET, liftSpot, palletSpot, palletToDeck, restSpot, stackSlots } from './stack-model.js';
+import { PALLET, liftSpot, palletClutter, palletSize, palletSpot, palletToDeck, restSpot, stackSlots } from './stack-model.js';
 
 export const CREW = Object.freeze({
   /** a lift off the stack, and setting a piece down on it (s) */
@@ -100,6 +100,7 @@ export function createCrew(options) {
     party,
     mode: options.mode,
     spot: palletSpot(options.deck),
+    size: palletSize(options.count, options.kinds),
     slots,
     pieces: slots.map((slot, index) => ({ index, slot, state: loading ? PIECE.STACK : PIECE.ABOARD, holder: NOBODY, from: NOBODY, t: 0 })),
     started: false,
@@ -123,7 +124,8 @@ export function createCrew(options) {
 /** The crew on its deck: the deck hand by the pallet, the float hand by the water; each on their journey. */
 function placeCrew(crew, deck, waveAt) {
   const party = crew.party;
-  party.pier = deck;
+  // the deck with the pallet on it: the hands' walks between the head and a cabin dock's walk go round it
+  party.pier = Object.assign({}, deck, { clutter: (deck.clutter || []).concat(palletClutter(crew.spot, crew.size)) });
   setFrame(party.dock, deck.x, deckHeight(deck, waveAt), deck.z, deck.facing, 0);
   const [deckHand, floatHand] = party.members;
   const rest = restSpot(deck, DECK_HAND);

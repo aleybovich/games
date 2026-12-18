@@ -882,7 +882,8 @@ rope, a heap of net, a crate), leaving its middle clear.
 `dockWalk` is the way people walk between the door and the aircraft (the passengers and the dock hands of the work
 game, the rescue's people): the door (porch floor), the porch front, the foot of the steps (a straight stair line;
 the treads as drawn may stand higher where the ground asks), along the pier and round the L's corners, down the
-ramp onto a floating head, to the middle of the head. Every leg runs along the dock line or across it (model axes),
+ramp onto a floating head, to the middle of the head (the walking people keep to a lane beside it, `deck-model.js`
+`lane`, 4.15). Every leg runs along the dock line or across it (model axes),
 never climbs on the way out and never turns back; the points are world x, z, with `y` above the sea (on a floating
 head above the water there: add the wave height, as `deckFloats` says). The rescue's deck (`deck-model.js`
 `cabinDeck`) takes its rectangles, the point where it comes onto the head (`entry`) and where somebody from the shore
@@ -1754,6 +1755,17 @@ the door onto the float, step up onto the deck where the aircraft lies, walk the
   float to where the deck is nearest, a long step up onto the deck (`stepOntoDeck`) and along it (`deckWalk`) each
   to a place of their own, where they turn to the aircraft and wave. Should the aircraft drift off with somebody on
   the float for 4 s, they go back up into the cabin and the engine is given back. Nobody is left out on a float.
+  A cabin dock's deck (`cabinDeck`) is read from the record's walk (`dockWalk`, 4.7) whatever its layout: the head
+  (every layout has the same one, so its clutter, the crates, the drum, the lamp and the windsock corner, is the
+  same), a rectangle for each leg of the pier, `entry` where the walk comes onto the head, and the `lane` people
+  walk up and down the pier: each leg of the walk at the pier's height `LANE_OFF_M` (0.35 m) off its line, away
+  from the edge the props stand on (on an L's run out to the head toward the dock line, clear of the windsock
+  corner), across a landing along its middle, round the L's corners; `laneY` its height. A floating head (`floats`)
+  has the head alone as its deck, riding the waves as drawn (`bobScale` 0.85, as the home pontoon), and its `ramp`
+  ({ x, footZ: where it rests on the head, the middle of its landing plate; topZ, topY: its hinge at the pier });
+  its lane runs from the ramp's top along the middle of the pier's landing (clear of its lamp and bollard), then
+  the lane. `deckWalk` between the head and a place up the walk follows the lane (`laneNearest`, `laneCorners`),
+  round what stands on the head (`clearWalk`), so no corner is cut over the water.
 
 **Passengers** (`passengers/`, PLAN row 43). The people of a passenger flight or a scenic tour, not people in
 trouble: calm (they stand about, nobody waves or hails), no life jackets, about half with a backpack
@@ -1764,9 +1776,14 @@ drift-off rule are the survivors' (`people-model.js`, which takes the passengers
 `passengers-model.js` (pure) has their own journeys, `route-model.js` (pure) the ways on the docks, and
 `passengers-view.js` draws them through `rescue/crowd-view.js`.
 - *Coming down.* One after the other 1.4 s apart, from where the dock leaves the picture: on a cabin dock from up to
-  7 m up its walk; at home 9 m along the pier and down the gangway (`HOME_SHORE`: its line, length and the pier's
-  height are the core's `defaultDockConfig().home`, checked in the unit tests; the feet follow the ramp's slope, down
-  its middle between the rails). Each fades in over the first 1.8 m (`FADE_M`) and walks to a place of its own
+  7 m up its walk (2 m short of the foot of the steps on a short one), along the deck's `lane` whatever the layout:
+  down a straight jetty or stone quay, round the corners of an L-shaped pier and onto the head at its end, or along
+  the pier to a floating head's ramp and down the ramp onto the head (the frames `pier` at the pier's height and
+  `ramp` from the riding head up to the hinge: the feet follow the ramp as it tilts with the waves, down its middle
+  between the rails; a way that would begin or end less than `FADE_M` up the pier begins or ends at the ramp's top,
+  so nobody fades across the hinge); at home 9 m along the pier and down the gangway (`HOME_SHORE`: its line, length
+  and the pier's height are the core's `defaultDockConfig().home`, checked in the unit tests; the feet follow the
+  ramp's slope, down its middle between the rails). Each fades in over the first 1.8 m (`FADE_M`) and walks to a place of its own
   (`waitSpot`: on the cabin dock's head along its middle, clear of the crates, the drum, the lamp and the windsock;
   on the pontoon in two lines, each filled from its far end so nobody walks past somebody standing). The corners of
   every walk go round people standing and the clutter (`clearWalk`).
@@ -1778,7 +1795,16 @@ drift-off rule are the survivors' (`people-model.js`, which takes the passengers
   reach leaves the one at the edge standing there (they let the float go and wait for it, `again`); should the
   aircraft drift off altogether (85 m, nobody on it) they go back to their places and wait to be asked again.
 - *Getting out.* `land(dock)`: out of the door, onto the float, a step up onto the deck (`stepOffFloat`), then off
-  up the dock toward the shore the way they came (`wayAshore`), fading out over the last 1.8 m.
+  up the dock toward the shore the way they came (`wayAshore`: round the head's clutter to where the lane meets it,
+  up the lane; from a float laid against the pier itself, onto the lane beside them and up it), fading out over the
+  last 1.8 m. The walk to the edge where the float lies (`walkOnDeck`) is round the clutter on the head, along the
+  lane when the float lies against the pier.
+- *Every layout* is checked in `tests/unit/missions-dock-layouts.test.js` on real sites of the world (jetties, L-piers,
+  quays, pontoons, lighthouse stations), every step of everybody against the dock as the core lays it out
+  (`layoutCabinDock`): feet on its boards or its ramp at their height (also with the pontoon lifted by a swell), never
+  over the water, clear of its posts, rails, props, crates, lamp and windsock, the dock hands clear of the pallet;
+  and the traffic's taxi in to the berth and its mooring there clear of the dock. Pictures:
+  `node tests/harness/layout-walk-shots.mjs`.
 - *Fading.* `crowd-view.js` honours `member.opacity`: a figure that is neither fully there nor gone gets its own
   transparent copy of the paint (made once, on the first fade) and casts no shadow while it fades; a solid figure
   shares the one material as before.
@@ -1798,7 +1824,9 @@ there and the engine is given back, and once the float is back against the deck 
   joint chain).
 - *The stack* (`stack-model.js`, pure): the kinds of piece (sizes in m; each fits a cabin door), one row on a 13 cm
   pallet with layers on top, the pallet's place on each kind of deck (clear of the clutter, the walk, the places
-  survivors wait and the edge a float comes to) and where the hands idle.
+  survivors wait and the edge a float comes to; on a cabin dock whose walk comes onto the head at its end, an
+  L-shaped pier, on the head's other half, `cabinEnd`) and where the hands idle. The crew's deck has the pallet as
+  clutter (`palletClutter`), so a hand's walk between the head and the pier goes round it.
 - *Drawn* by `cargo-view.js`: the figures (`crowd-view.js`), one plain mesh per piece sharing one geometry per kind
   (`piece-view.js`: the crate with its battens, the carton with its tape, the sack, the keg and the gas bottle, the
   case, the cooler, the timber bundle; about 40 to 200 triangles each, the people's vertex-coloured material), the

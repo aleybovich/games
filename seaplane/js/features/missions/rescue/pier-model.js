@@ -4,6 +4,7 @@
 // deck where the aircraft has stopped, where do they land, which way do they walk the deck, where do they stand.
 // Pure.
 import { RESCUE } from '../config.js';
+import { laneCorners, laneNearest, lanePoint, onHead } from './deck-model.js';
 
 /**
  * The deck of the dock, in its own axes (m; +z toward the shore): the pier and the platform with the shed at its
@@ -188,8 +189,9 @@ function shedSide(x) {
  */
 export function deckWalk(from, stand, corners, pier) {
   if (pier && pier.rects) {
-    // a shaped deck (deck-model.js) is open between any two of its places on the head, and between the head and its
-    // walk by way of where the walk comes onto the head (an L-shaped pier comes in at the end of the head)
+    // a shaped deck (deck-model.js) is open between any two of its places on the head; its walk up to the shore is
+    // walked along its lane (round the L's corners), from and to where the lane meets the head
+    if (pier.lane && !pier.floats && (!onHead(pier, from) || !onHead(pier, stand))) return laneWalk(pier, from, stand, corners);
     const entry = pier.entry;
     if (entry && (from.z > entry.z + 0.05) !== (stand.z > entry.z + 0.05)) corners.push(entry.x, entry.z);
     corners.push(stand.x, stand.z);
@@ -202,6 +204,24 @@ export function deckWalk(from, stand, corners, pier) {
   corners.push(middleAt(merge), merge);
   if (passes(z, stand.z, AISLE.fromZ)) corners.push(AISLE.x, toward > 0 ? AISLE.fromZ : AISLE.toZ);
   if (passes(z, stand.z, AISLE.toZ)) corners.push(AISLE.x, toward > 0 ? AISLE.toZ : AISLE.fromZ);
+  corners.push(stand.x, stand.z);
+  return corners;
+}
+
+/**
+ * Along a cabin dock's lane between two places of which at least one is up the walk (deck-model.js lane): onto the
+ * lane where it meets the head (or where the place up the walk is beside it), along it, off it to the place.
+ */
+function laneWalk(pier, from, stand, corners) {
+  const lane = pier.lane;
+  const fromAlong = onHead(pier, from) ? 0 : laneNearest(lane, from).along;
+  const toAlong = onHead(pier, stand) ? 0 : laneNearest(lane, stand).along;
+  const start = lanePoint(lane, fromAlong);
+  // off the head round what stands on it (the clutter: a deck's own, and whatever stands there for the while)
+  if (onHead(pier, from)) clearWalk(from, start, pier.clutter, corners);
+  else corners.push(start.x, start.z);
+  laneCorners(lane, fromAlong, toAlong, corners);
+  if (onHead(pier, stand)) return clearWalk(lanePoint(lane, toAlong), stand, pier.clutter, corners);
   corners.push(stand.x, stand.z);
   return corners;
 }
@@ -227,4 +247,31 @@ function offPlatform(from, corners) {
   // across the head of the pier on the side away from the crate that stands there
   corners.push(DECK.pier.x1 - EDGE_IN_M, frontZ);
   return frontZ;
+}
+
+/**
+ * Clear of what stands on a deck (clutter: [x, z, radius]): the corners of a straight walk from `from` to `to` (both
+ * { x, z }) pushed onto `corners`, with a corner round anything in the way (radius + 0.45 m off its middle, on the
+ * side the walk passes it). Returns corners.
+ */
+export function clearWalk(from, to, clutter, corners) {
+  const dx = to.x - from.x;
+  const dz = to.z - from.z;
+  const length = Math.hypot(dx, dz);
+  const round = [];
+  for (const [x, z, radius] of clutter || []) {
+    if (length < 1e-6) break;
+    const along = ((x - from.x) * dx + (z - from.z) * dz) / (length * length);
+    if (along <= 0 || along >= 1) continue;
+    const side = ((x - from.x) * dz - (z - from.z) * dx) / length;
+    if (Math.abs(side) >= radius + 0.3) continue;
+    // leave the thing on the side it is on: the corner goes the other way, out past its edge
+    const away = side >= 0 ? -1 : 1;
+    round.push({ along, x: x + away * (dz / length) * (radius + 0.45), z: z - away * (dx / length) * (radius + 0.45) });
+  }
+  // in the order they come along the way
+  round.sort((a, b) => a.along - b.along);
+  for (const corner of round) corners.push(corner.x, corner.z);
+  corners.push(to.x, to.z);
+  return corners;
 }

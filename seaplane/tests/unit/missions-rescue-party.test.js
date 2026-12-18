@@ -229,7 +229,7 @@ test('a dock is told by its shape: a cabin dock, the home pontoon, an outpost pi
   const pier = deckOf({ shape: 'pier', x: 5, z: 6, facing: 1 });
   assert.equal(pier.rects, undefined, 'the outpost pier has the shape pier-model.js knows');
   assert.equal(deckHeight(pier, () => 0.4), 1.1, 'on piles');
-  assert.ok(close(deckHeight(home, () => 0.4), 0.85, 1e-9), 'the pontoon rides the water');
+  assert.ok(close(deckHeight(home, () => 0.4), 0.45 + 0.4 * 0.85, 1e-9), 'the pontoon rides the water as drawn (bobScale)');
 });
 
 test('the pontoon of the deck model is the home pontoon of the core', () => {
@@ -307,5 +307,5 @@ test('a floating head: people come down the ramp onto it and stay on it; it ride
   assert.equal(deck.floats, true);
   assert.ok(close(deck.entry.x, 0, 1e-9) && close(deck.entry.z, 1.5, 1e-9), 'the foot of the ramp');
   assert.ok(deck.start.z <= 1.5 && deck.start.z > 0.5, 'setting off from the foot of the ramp');
-  assert.ok(close(deckHeight(deck, () => 0.3), 0.8, 1e-9), 'riding the water');
+  assert.ok(close(deckHeight(deck, () => 0.3), 0.5 + 0.3 * 0.85, 1e-9), 'riding the water as drawn (bobScale)');
 });

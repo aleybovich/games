@@ -15,7 +15,7 @@ import {
 import { deckHeight } from '../rescue/deck-model.js';
 import { pierLocal } from '../rescue/pier-model.js';
 import { MOVES } from '../rescue/pose-model.js';
-import { clearWalk, fadeShare, shoreFrames, waitSpot, wayAshore, wayDown } from './route-model.js';
+import { fadeShare, shoreFrames, walkOnDeck, waitSpot, wayAshore, wayDown } from './route-model.js';
 
 /** Each next passenger comes into the picture this long after the one before (s). */
 export const ARRIVE_GAP_S = PASSENGERS.ARRIVE_GAP_S;
@@ -213,7 +213,7 @@ function comeAboard(party) {
         const at = onDeck(party, m);
         FROM.x = at.x;
         FROM.z = at.z;
-        return clearWalk(FROM, party.landing, party.pier.clutter, corners);
+        return walkOnDeck(party.pier, FROM, party.landing, corners);
       },
     }),
     hold({
