@@ -29,7 +29,8 @@ export const SIZES = {
 
 const BOOT_TIMEOUT_MS = 180000;
 // Fast graphics and no sound; touch-stick steering so a touch context does not wait for tilt sensors.
-const DEFAULT_STORAGE = { 'ff.q': '"low"', 'ff.snd': 'false', 'ff.set.engineStart': '"running"' };
+// No air traffic (docs/ARCHITECTURE.md 4.26): a test that wants it sets ff.set.traffic or spawns an aircraft itself.
+const DEFAULT_STORAGE = { 'ff.q': '"low"', 'ff.snd': 'false', 'ff.set.engineStart': '"running"', 'ff.set.traffic': '"off"' };
 const TOUCH_STORAGE = { 'ff.ctl': '"stick"' };
 
 /**
