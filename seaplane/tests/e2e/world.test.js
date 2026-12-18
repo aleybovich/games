@@ -143,7 +143,7 @@ test('a cabin record says where the cabin, its dock, the berth and the way in ar
   const numbers = ['cx', 'cz', 'x', 'y', 'z', 'floorY', 'padReliefM', 'waterAngle', 'dockHeadingDeg', 'shoreX', 'shoreZ', 'dockX',
     'dockZ', 'dockLengthM', 'deckY', 'berthX', 'berthZ', 'berthHeadingDeg', 'approachX', 'approachZ', 'approachHeadingDeg',
     'openWaterM', 'runwayM', 'runwayHeadingDeg', 'shelter'];
-  const look = ['house', 'houseSide', 'dock', 'dockWalk', 'deckFloats']; // how it looks (ARCHITECTURE 4.7, PLAN row 42)
+  const look = ['house', 'houseSide', 'dock', 'dockWalk', 'deckFloats']; // how it looks (ARCHITECTURE 4.7, PLAN row 46)
   assert.deepEqual(Object.keys(cabin).sort(), numbers.concat('id', 'kind', 'lots', look).sort(), 'the documented fields, no more and no less');
   assert.equal(typeof cabin.house, 'string', 'which buildings stand there');
   assert.equal(typeof cabin.dock, 'string', 'which dock');
@@ -262,7 +262,7 @@ test('sim.env and sim.aircraft start with the values the core has always used', 
   close(values.core.ambientSky, rgb(values.sky.ambientSkyColor), 'applied ambientSkyColor');
   close(values.core.ambientGround, rgb(values.sky.ambientGroundColor), 'applied ambientGroundColor');
   assert.deepEqual(values.aircraft, {
-    emptyMassKg: 1560, payloadKg: 160, fuelKg: 180, fuelCapacityKg: 260, engine: { running: true, powerScale: 1, idleHold: null, switchedOff: false, idleStart: false },
+    emptyMassKg: 1560, payloadKg: 160, fuelKg: 180, fuelCapacityKg: 260, engine: { running: true, powerScale: 1, idleHold: null, switchedOff: false, idleStart: false, roughness: 0 },
     liftScale: 1, dragScale: 1,
   });
   assert.equal(values.mass, 1900);

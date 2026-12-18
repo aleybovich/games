@@ -21,13 +21,17 @@ const toBody=(x,y,z)=>new THREE.Vector3(x,y,z).add(MO);
 const FLOAT_PTS=[];[-1.35,1.35].forEach(x=>{FLOAT_PTS.push(toBody(x,-2.15,-2.75),toBody(x,-2.30,-0.75),toBody(x,-2.12,1.45));});
 const HARD_PTS=[{p:toBody(-7.25,1.15,-0.6),n:'wingtip'},{p:toBody(7.25,1.15,-0.6),n:'wingtip'},{p:toBody(0,-0.66,-0.5),n:'fuselage'},
   {p:toBody(0,0.45,5.85),n:'tail'},{p:toBody(0,-1.36,-3.42),n:'propeller'},{p:toBody(0,-0.2,-3.35),n:'nose'},{p:toBody(0,2.15,5.4),n:'fin'}];
-const st={pos:new THREE.Vector3(),vel:new THREE.Vector3(),q:new THREE.Quaternion(),w:new THREE.Vector3(),
+// The flight state of one aircraft: the player's (st) or another one's (createAircraftBody, air traffic).
+function newFlightState(){
+  return {pos:new THREE.Vector3(),vel:new THREE.Vector3(),q:new THREE.Quaternion(),w:new THREE.Vector3(),
   throttle:0,rpm:0.12,flaps:0,flapPos:0,crashed:false,onWater:true,wet:0,airT:0,waterT:0,stall:false,alpha:0,beta:0,
   lastTouch:null,touchVS:0,airTLast:0,ay:0,time:0,ias:0,vs:0,agl:0,bank:0,pitch:0,heading:0,crashReason:'',maxG:1,g:1,
   // ias: speed through the air (m/s). gs: horizontal speed over the ground (m/s). wind: air velocity at the aircraft (m/s).
   gs:0,wind:new THREE.Vector3(),mass:1900,
   // flying: a take-off has been announced and no touchdown has followed yet. liftoff: where the floats last left the water.
   flying:false,liftoff:null};
+}
+const st=newFlightState();
 const input={pitch:0,roll:0,yaw:0};
 const ctrl={pitch:0,roll:0,yaw:0}; // smoothed
 const _v=new THREE.Vector3(),_f=new THREE.Vector3(),_u=new THREE.Vector3(),_r=new THREE.Vector3(),_vb=new THREE.Vector3(),_qi=new THREE.Quaternion(),
@@ -83,13 +87,14 @@ function placeOnWater(pos,hdg){
 // physicsStep derives read-outs (speeds, attitude angles) at the end of each step. After the state has been
 // set by hand they are stale until the next step; this brings them in line at once, so task logic and
 // pilots never see values left over from the previous flight.
-function refreshDerivedState(){
-  _f.set(0,0,-1).applyQuaternion(st.q);_r.set(1,0,0).applyQuaternion(st.q);
-  st.ias=_va.copy(st.vel).sub(sampleWind(st.wind)).length();
-  st.gs=Math.hypot(st.vel.x,st.vel.z);st.vs=st.vel.y;
-  st.pitch=Math.asin(clamp(_f.y,-1,1));st.bank=-Math.asin(clamp(_r.y,-1,1));
-  st.heading=(Math.atan2(_f.x,-_f.z)/D2R+360)%360;
-  st.alpha=0;st.beta=0;st.stall=false;st.g=1;
+function refreshDerivedState(){refreshFlightState(st);}
+function refreshFlightState(s){
+  _f.set(0,0,-1).applyQuaternion(s.q);_r.set(1,0,0).applyQuaternion(s.q);
+  s.ias=_va.copy(s.vel).sub(sampleWindAt(s,s.wind)).length();
+  s.gs=Math.hypot(s.vel.x,s.vel.z);s.vs=s.vel.y;
+  s.pitch=Math.asin(clamp(_f.y,-1,1));s.bank=-Math.asin(clamp(_r.y,-1,1));
+  s.heading=(Math.atan2(_f.x,-_f.z)/D2R+360)%360;
+  s.alpha=0;s.beta=0;s.stall=false;s.g=1;
 }
 
 function crash(reason){if(st.crashed)return;st.crashed=true;st.crashReason=reason;
@@ -107,10 +112,12 @@ function airframeDragScale(){return SeaplaneApi.aircraftDragScale(SIM.aircraft);
 // Air velocity at the aircraft, from the sampler in sim.env.wind. A sampler that throws
 // or returns nonsense counts as still air (and is reported once), so it cannot wreck the flight.
 let brokenWindSampler=null;
-function sampleWind(out){
+function sampleWind(out){return sampleWindAt(st,out);}
+// The same at the aircraft whose state is s (its place and clock).
+function sampleWindAt(s,out){
   const sampler=SIM.env.wind;
   try{
-    sampler(st.pos.x,st.pos.y,st.pos.z,st.time,out);
+    sampler(s.pos.x,s.pos.y,s.pos.z,s.time,out);
   }catch(err){
     if(sampler!==brokenWindSampler){brokenWindSampler=sampler;console.error('[sim] sim.env.wind failed; using still air:',err);}
     out.x=NaN;
@@ -129,8 +136,8 @@ const WATER_WIND={dragAreaM2:8,weathervane:0.003};
 // Adds the wind's push to the force F and returns the yaw acceleration (rad/s^2, positive = nose left) that turns
 // the nose into the wind. wet: 0..1, the share of the float points in the water. Both effects are products of the
 // wind vector, so they are exactly zero in still air.
-function waterWindage(wet){
-  const wx=st.wind.x,wz=st.wind.z;
+function waterWindage(s,wet){
+  const wx=s.wind.x,wz=s.wind.z;
   const speed=Math.hypot(wx,wz);
   const push=0.5*PHY.rho*WATER_WIND.dragAreaM2*speed*wet;
   F.x+=push*wx;
@@ -155,7 +162,11 @@ const PITCH={
 
 // The angle of attack the nose settles at with the stick centred, rad: flaps and the elevator trim (trim.js).
 function stickNeutralAlphaRad(flapPos){
-  return PITCH.neutralAlphaRad-flapPos*PITCH.neutralAlphaPerFlapRad+trimAlphaRad(trimState.position,TRIM_CFG);
+  return neutralAlphaRad(flapPos,trimAlphaRad(trimState.position,TRIM_CFG));
+}
+// ... for any aircraft: its flap travel and the angle of attack its trim adds (rad).
+function neutralAlphaRad(flapPos,trimRad){
+  return PITCH.neutralAlphaRad-flapPos*PITCH.neutralAlphaPerFlapRad+trimRad;
 }
 
 // How far the angle of attack is now beyond the stick-neutral one, rad (Auto trim: is the aircraft settled?).
@@ -204,10 +215,10 @@ function releaseFloatsFromGround(){
 }
 // Float point i (world position _pw, offset from the centre _rw, velocity _vp) touches the ground at height
 // `ground`: adds the ground's push and friction to F and T. Returns the slope of the ground there (rise per metre).
-function floatOnGround(i,ground){
+function floatOnGround(B,i,ground){
   const e=GROUND_CFG.slopeProbeM;
   const slopeX=(terrainHeight(_pw.x+e,_pw.z)-ground)/e,slopeZ=(terrainHeight(_pw.x,_pw.z+e)-ground)/e;
-  const f=groundContactForce(_pw,_vp,ground,slopeX,slopeZ,GROUND_GRIPS[i],GROUND_CFG,_groundForce);
+  const f=groundContactForce(_pw,_vp,ground,slopeX,slopeZ,B.grips[i],GROUND_CFG,_groundForce);
   _tmp.set(f.x,f.y,f.z);
   F.add(_tmp);_tmp.crossVectors(_rw,_tmp);T.add(_tmp);
   return Math.hypot(slopeX,slopeZ);
@@ -229,11 +240,11 @@ const TREE_NEAR=new Float64Array(TREE_PROBE.maxTrees*5);
 const _ta=new THREE.Vector3(),_tb=new THREE.Vector3();
 // The crash reason when a part of the aircraft is inside a tree, else null. Only trees near the aircraft and with
 // their top above its lowest possible part are looked at, so in the air or over the water this is a map lookup.
-function treeStrikeReason(q){
-  const n=treesNear(st.pos.x,st.pos.z,TREE_PROBE.searchM,st.pos.y-TREE_PROBE.reachM,TREE_NEAR,TREE_PROBE.maxTrees);
+function treeStrikeReason(pos,q){
+  const n=treesNear(pos.x,pos.z,TREE_PROBE.searchM,pos.y-TREE_PROBE.reachM,TREE_NEAR,TREE_PROBE.maxTrees);
   for(let p=0;p<TREE_PARTS.length&&n>0;p++){
     const part=TREE_PARTS[p];
-    _ta.copy(part.a).applyQuaternion(q).add(st.pos);_tb.copy(part.b).applyQuaternion(q).add(st.pos);
+    _ta.copy(part.a).applyQuaternion(q).add(pos);_tb.copy(part.b).applyQuaternion(q).add(pos);
     for(let k=0;k<n;k++){
       const o=k*5;
       const t=segmentTreeHit(_ta,_tb,TREE_NEAR[o],TREE_NEAR[o+1],TREE_NEAR[o+2],TREE_NEAR[o+3],TREE_NEAR[o+4],TREE_CFG);
@@ -284,14 +295,14 @@ function struckReason(reason,what){
   return what?reason.replace('the dock',what):reason;
 }
 // Pushes the aircraft out of the docks near it (adds to F and T). Returns the crash reason when it hit one, or null.
-function dockContact(q){
-  if(st.pos.y>DOCK_SEARCH.maxHeightM&&st.pos.y>dockTallestM+DOCK_SEARCH.clearM)return null;
-  const n=collectDockSolids(st.pos.x,st.pos.z,DOCK_SEARCH.radiusM,DOCK_NEAR);
+function dockContact(s,q){
+  if(s.pos.y>DOCK_SEARCH.maxHeightM&&s.pos.y>dockTallestM+DOCK_SEARCH.clearM)return null;
+  const n=collectDockSolids(s.pos.x,s.pos.z,DOCK_SEARCH.radiusM,DOCK_NEAR);
   if(!n)return null;
   for(let i=0;i<DOCK_PROBES.length;i++){
     const probe=DOCK_PROBES[i];
-    _rw.copy(probe.p).applyQuaternion(q);_pw.copy(_rw).add(st.pos);
-    _vp.crossVectors(_ww,_rw).add(st.vel);
+    _rw.copy(probe.p).applyQuaternion(q);_pw.copy(_rw).add(s.pos);
+    _vp.crossVectors(_ww,_rw).add(s.vel);
     for(let k=0;k<n;k++){
       const depth=dockProbeDepth(DOCK_NEAR[k],_pw.x,_pw.y,_pw.z,probe.r,probe.hh,_dockWay);
       if(depth<=0)continue;
@@ -305,7 +316,7 @@ function dockContact(q){
     }
   }
   for(let i=0;i<DOCK_STRIKE_PTS.length;i++){
-    _pw.copy(DOCK_STRIKE_PTS[i].p).applyQuaternion(q).add(st.pos);
+    _pw.copy(DOCK_STRIKE_PTS[i].p).applyQuaternion(q).add(s.pos);
     for(let k=0;k<n;k++){
       if(dockPointDepth(DOCK_NEAR[k],_pw.x,_pw.y,_pw.z,_dockWay)>DOCK_SEARCH.strikeDepthM){dockHitWay.nx=_dockWay.nx;dockHitWay.nz=_dockWay.nz;return struckReason(DOCK_STRIKE_PTS[i].reason,DOCK_NEAR[k].what);}
     }
@@ -313,17 +324,83 @@ function dockContact(q){
   return null;
 }
 
-function physicsStep(dt){
+/* ---------------------------- aircraft bodies ----------------------------
+   The flight model steps a body: one aircraft's state, controls and float grips, and where its mass, power, lift,
+   drag and trim come from. The player's aircraft is PLAYER_BODY (st, ctrl, sim.aircraft, the elevator trim); other
+   aircraft (the air traffic feature, through sim.world.createAircraftBody, ARCHITECTURE 4.26) are bodies of their own,
+   stepped by the same stepAircraft. Only the player's body raises events, makes sound and crashes the flight. */
+const PLAYER_BODY={st,ctrl,grips:GROUND_GRIPS,groundRun,player:true,effects:true,
+  massKg:aircraftMassKg,thrustScale:engineThrustScale,liftScale:wingLiftScale,dragScale:airframeDragScale,
+  trimAlphaRad:()=>trimAlphaRad(trimState.position,TRIM_CFG),onCrash:null};
+
+// Another aircraft of the standard airframe: its own state (at rest at the origin), controls and float grips.
+// spec: { massKg } (default 1900). The body's power (0..1, 0 with the engine off) and mass may be changed later;
+// effects: spray and foam from its floats (only worth it near the camera); onCrash(reason) when it crashes.
+function createAircraftBody(spec){
+  const o=spec||{};
+  const B={st:newFlightState(),ctrl:{pitch:0,roll:0,yaw:0},grips:FLOAT_PTS.concat(FLOAT_TIP_PTS).map(createGroundGrip),
+    groundRun:{dryRunM:0,dryS:0},player:false,effects:false,power:1,mass:o.massKg>0?o.massKg:1900,trim:0,onCrash:null};
+  B.massKg=()=>B.mass;
+  B.thrustScale=()=>B.power;
+  B.liftScale=()=>1;
+  B.dragScale=()=>1;
+  B.trimAlphaRad=()=>B.trim;
+  return B;
+}
+
+// A body that is not the player's crashes on its own: it stops flying and settles (stepAircraft's wreck branch).
+function crashBody(B,reason){
+  if(B.player){crash(reason);return;}
+  if(B.st.crashed)return;
+  B.st.crashed=true;B.st.crashReason=reason;
+  if(B.onCrash)B.onCrash(reason);
+}
+
+// The floats of a body let go of the ground.
+function releaseBodyFloats(B){
+  for(let i=0;i<B.grips.length;i++)releaseGroundGrip(B.grips[i]);
+  B.groundRun.dryRunM=0;B.groundRun.dryS=0;
+}
+
+// Puts a body in the air at pos, flying level along hdg (radians) at airspeed speed (m/s) in the wind there, its
+// engine at cruise speed: as placeAirborne does for the player. timeS: the world clock (the water and the wind).
+function placeBodyAirborne(B,pos,hdg,speed,timeS){
+  const s=B.st;
+  s.time=timeS;s.pos.copy(pos);s.q.setFromAxisAngle(_ax.set(0,1,0),-hdg);
+  s.vel.set(Math.sin(hdg),0,-Math.cos(hdg)).multiplyScalar(speed).add(sampleWindAt(s,s.wind));
+  s.w.set(0,0,0);s.onWater=false;s.airT=10;s.airTLast=10;s.waterT=0;s.crashed=false;s.crashReason='';s.lastTouch=null;
+  s.rpm=0.35;s.flaps=0;s.flapPos=0;s.flying=true;s.liftoff=null;
+  B.ctrl.pitch=B.ctrl.roll=B.ctrl.yaw=0;releaseBodyFloats(B);
+  refreshFlightState(s);
+}
+
+// Puts a body at rest on the water at (x, z), its nose along hdg (radians), engine idling: as resetPlane does.
+function placeBodyOnWater(B,x,z,hdg,timeS){
+  const s=B.st;
+  s.time=timeS;s.pos.set(x,2.3,z);s.vel.set(0,0,0);s.w.set(0,0,0);s.q.setFromAxisAngle(_ax.set(0,1,0),-hdg);
+  s.throttle=0;s.rpm=0.12;s.flaps=0;s.flapPos=0;s.crashed=false;s.crashReason='';s.onWater=true;s.airT=0;s.waterT=5;
+  s.airTLast=0;s.lastTouch=null;s.flying=false;s.liftoff=null;
+  B.ctrl.pitch=B.ctrl.roll=B.ctrl.yaw=0;releaseBodyFloats(B);
+  refreshFlightState(s);
+}
+
+function physicsStep(dt){stepAircraft(PLAYER_BODY,dt);}
+
+// One fixed step of the flight model for one aircraft (B: PLAYER_BODY or a body from createAircraftBody). The model
+// is the same for every aircraft; what differs is in B: its state and controls, its float grips, its mass, power and
+// trim, and whether it is the player's (events, sound) and shows its spray (effects).
+function stepAircraft(B,dt){
+  const st=B.st,ctrl=B.ctrl; // this body's state and controls (the player's: the globals of the same names)
   st.time+=dt;
   if(st.crashed){st.vel.multiplyScalar(Math.exp(-2*dt));st.w.multiplyScalar(Math.exp(-3*dt));st.pos.addScaledVector(st.vel,dt);
     const wh=waveHeight(st.pos.x,st.pos.z,st.time);st.pos.y=lerp(st.pos.y,Math.max(wh-0.6,terrainHeight(st.pos.x,st.pos.z)+0.5),1-Math.exp(-1.5*dt));return;}
   const q=st.q;_qi.copy(q).invert();
   _f.set(0,0,-1).applyQuaternion(q);_u.set(0,1,0).applyQuaternion(q);_r.set(1,0,0).applyQuaternion(q);
   // aerodynamics work on velocity through the air; water and terrain contact below stay ground-relative
-  _va.copy(st.vel).sub(sampleWind(st.wind));
+  _va.copy(st.vel).sub(sampleWindAt(st,st.wind));
   _vb.copy(_va).applyQuaternion(_qi);
   const V=_va.length(),Vg=st.vel.length(),uF=-_vb.z;
-  const mass=aircraftMassKg();st.mass=mass;
+  const mass=B.massKg();st.mass=mass;
   const alpha=V>2?Math.atan2(-_vb.y,Math.max(uF,0.5)):0;
   const beta=V>2?Math.atan2(_vb.x,Math.max(Math.abs(uF),1)):0;
   st.alpha=alpha;st.beta=beta;
@@ -336,9 +413,9 @@ function physicsStep(dt){
   let CL=CLlin;const stalled=a>aS;
   if(stalled)CL=Math.max(CLmax-(a-aS)*3.4,0.85*Math.sin(2*a));
   else if(a<-12*D2R)CL=Math.min(-0.6,0.85*Math.sin(2*a));
-  CL*=wingLiftScale();
+  CL*=B.liftScale();
   st.stall=a>aS-2.5*D2R;
-  const CD=PHY.CD0*airframeDragScale()+PHY.K*CL*CL+fp*0.022+(stalled?0.9*Math.sin(a)**2:0);
+  const CD=PHY.CD0*B.dragScale()+PHY.K*CL*CL+fp*0.022+(stalled?0.9*Math.sin(a)**2:0);
   F.set(0,-mass*9.81,0);T.set(0,0,0);
   if(V>0.5){
     _v.copy(_va).divideScalar(V);
@@ -348,7 +425,7 @@ function physicsStep(dt){
     F.addScaledVector(_r,-qd*PHY.S*0.85*beta);
   }
   // engine
-  const power=engineThrustScale(); // 0 when the engine is not running: the propeller winds down and there is no thrust
+  const power=B.thrustScale(); // 0 when the engine is not running: the propeller winds down and there is no thrust
   const rpmT=power>0?0.12+0.88*st.throttle:0;st.rpm+=(rpmT-st.rpm)*(1-Math.exp(-dt/(rpmT>st.rpm?0.9:0.6)));
   const r01=Math.max(0,(st.rpm-0.12)/0.88);
   F.addScaledVector(_f,propellerThrustN(uF,r01,power));
@@ -365,11 +442,11 @@ function physicsStep(dt){
     _vp.crossVectors(_ww,_rw).add(st.vel);
     if(ground>_pw.y-GROUND_CFG.skinM){ // touching ground / beach
       const sp=_vp.length();
-      if(sp>4.5){crash(ground>h?'Ran aground at speed':'Floats struck the bottom');return;}
+      if(sp>4.5){crashBody(B,ground>h?'Ran aground at speed':'Floats struck the bottom');return;}
       groundPts++;
-      const slope=floatOnGround(i,ground);
+      const slope=floatOnGround(B,i,ground);
       if(slope>groundSlope)groundSlope=slope;
-    }else releaseGroundGrip(GROUND_GRIPS[i]);
+    }else releaseGroundGrip(B.grips[i]);
     if(depth>0){
       wetPts++;if(depth>maxDepth)maxDepth=depth;
       const d=Math.min(depth,0.75);const sub=d/0.3;
@@ -382,7 +459,7 @@ function physicsStep(dt){
       F.add(_tmp);
       const tq=_v.crossVectors(_rw,_tmp);T.add(tq);
       // spray & wake
-      if(Math.random()<0.5&&Math.abs(vf)>3){
+      if(B.effects&&Math.random()<0.5&&Math.abs(vf)>3){
         const sp=Math.abs(vf);const sideX=_r.x*(i<3?-1:1),sideZ=_r.z*(i<3?-1:1);
         const k=Math.random();
         if(sp>6&&(i%3)<2)spray.emit(_pw.x,h+0.05,_pw.z,sideX*sp*0.22+st.vel.x*0.35,1.5+sp*0.18*k,sideZ*sp*0.22+st.vel.z*0.35,0.5,2.2,0.7+k*0.6,0.95,0.97,1.0,0.55*Math.min(1,sp/18),9.8,1.2);
@@ -396,32 +473,32 @@ function physicsStep(dt){
     const ground=terrainHeight(_pw.x,_pw.z);
     if(ground>_pw.y-GROUND_CFG.skinM){
       _vp.crossVectors(_ww,_rw).add(st.vel);
-      if(_vp.length()>4.5){crash(ground>waveHeight(_pw.x,_pw.z,t)?'Ran aground at speed':'Floats struck the bottom');return;}
+      if(_vp.length()>4.5){crashBody(B,ground>waveHeight(_pw.x,_pw.z,t)?'Ran aground at speed':'Floats struck the bottom');return;}
       groundPts++;
-      const slope=floatOnGround(i,ground);
+      const slope=floatOnGround(B,i,ground);
       if(slope>groundSlope)groundSlope=slope;
-    }else releaseGroundGrip(GROUND_GRIPS[i]);
+    }else releaseGroundGrip(B.grips[i]);
   }
   // airframe strike detection
   for(const hp of HARD_PTS){_rw.copy(hp.p).applyQuaternion(q);_pw.copy(_rw).add(st.pos);
-    const g=terrainHeight(_pw.x,_pw.z);if(g>_pw.y){crash(hp.n==='wingtip'?'Wingtip hit the terrain':'Collided with terrain');return;}
-    const h=waveHeight(_pw.x,_pw.z,t);if(h>_pw.y+0.05&&Vg>6){crash(hp.n==='wingtip'?'Wingtip caught the water':hp.n==='propeller'?'Propeller struck the water':'Nosed into the water');return;}}
-  const treeHit=treeStrikeReason(q);
-  if(treeHit){crash(treeHit);return;}
-  const dockHit=dockContact(q);
+    const g=terrainHeight(_pw.x,_pw.z);if(g>_pw.y){crashBody(B,hp.n==='wingtip'?'Wingtip hit the terrain':'Collided with terrain');return;}
+    const h=waveHeight(_pw.x,_pw.z,t);if(h>_pw.y+0.05&&Vg>6){crashBody(B,hp.n==='wingtip'?'Wingtip caught the water':hp.n==='propeller'?'Propeller struck the water':'Nosed into the water');return;}}
+  const treeHit=treeStrikeReason(st.pos,q);
+  if(treeHit){crashBody(B,treeHit);return;}
+  const dockHit=dockContact(st,q);
   if(dockHit){
-    crash(dockHit);
+    crashBody(B,dockHit);
     // the wreck stops at the dock instead of coasting on through it (the crash has its speeds already)
     const into=st.vel.x*dockHitWay.nx+st.vel.z*dockHitWay.nz;
     if(into<0){st.vel.x-=into*dockHitWay.nx;st.vel.z-=into*dockHitWay.nz;}
     return;
   }
 
-  if(groundPts>0||groundRun.dryS>0){
-    const aground=agroundReason(groundRun,groundPts>0&&wetPts===0,Math.hypot(st.vel.x,st.vel.z),groundSlope,dt,GROUND_CFG);
-    if(aground){crash(aground);return;}
+  if(groundPts>0||B.groundRun.dryS>0){
+    const aground=agroundReason(B.groundRun,groundPts>0&&wetPts===0,Math.hypot(st.vel.x,st.vel.z),groundSlope,dt,GROUND_CFG);
+    if(aground){crashBody(B,aground);return;}
   }
-  const windYaw=wetPts>0?waterWindage(wetPts/FLOAT_PTS.length):0;
+  const windYaw=wetPts>0?waterWindage(st,wetPts/FLOAT_PTS.length):0;
   const wasAir=!st.onWater;
   st.onWater=wetPts>0;
   if(st.onWater){st.waterT+=dt;st.airT=0;}else{st.airT+=dt;st.waterT=0;}
@@ -429,16 +506,15 @@ function physicsStep(dt){
   if(!st.onWater&&!st.flying&&st.airT>TAKEOFF_CONFIRM_S){
     st.flying=true;
     const lift=st.liftoff||{x:st.pos.x,z:st.pos.z,time:st.time};
-    events.push({type:'takeoff',x:lift.x,z:lift.z,time:lift.time,ias:V,gs:Math.hypot(st.vel.x,st.vel.z)});
+    if(B.player)events.push({type:'takeoff',x:lift.x,z:lift.z,time:lift.time,ias:V,gs:Math.hypot(st.vel.x,st.vel.z)});
   }
   if(st.onWater&&wasAir&&st.airTLast>TAKEOFF_CONFIRM_S){
     st.flying=false;
     st.touchVS=st.vel.y;st.lastTouch={x:st.pos.x,z:st.pos.z,vs:st.vel.y,ias:V,gs:Math.hypot(st.vel.x,st.vel.z),time:st.time,pitch:st.pitch,bank:st.bank};
-    events.push({type:'touchdown',...st.lastTouch});
-    sfx.splash(Math.min(1,-st.vel.y/3+0.3));
-    if(st.vel.y<-4.2){crash('Hard landing — '+Math.round(-st.vel.y*196.85)+' ft/min');return;}
-    if(st.pitch<-5*D2R&&Vg>18){crash('Floats dug in — nose-down touchdown');return;}
-    for(let k=0;k<40;k++){const a=Math.random()*6.28;spray.emit(st.pos.x+Math.cos(a)*2,0.2,st.pos.z+Math.sin(a)*2,Math.cos(a)*3+st.vel.x*0.3,2+Math.random()*3,Math.sin(a)*3+st.vel.z*0.3,0.8,3,1.2,0.95,0.97,1,0.5,9.8,0.8);}
+    if(B.player){events.push({type:'touchdown',...st.lastTouch});sfx.splash(Math.min(1,-st.vel.y/3+0.3));}
+    if(st.vel.y<-4.2){crashBody(B,'Hard landing — '+Math.round(-st.vel.y*196.85)+' ft/min');return;}
+    if(st.pitch<-5*D2R&&Vg>18){crashBody(B,'Floats dug in — nose-down touchdown');return;}
+    if(B.effects)for(let k=0;k<40;k++){const a=Math.random()*6.28;spray.emit(st.pos.x+Math.cos(a)*2,0.2,st.pos.z+Math.sin(a)*2,Math.cos(a)*3+st.vel.x*0.3,2+Math.random()*3,Math.sin(a)*3+st.vel.z*0.3,0.8,3,1.2,0.95,0.97,1,0.5,9.8,0.8);}
   }
   if(!st.onWater&&st.airT>0.02)st.airTLast=st.airT;
   if(st.onWater&&st.waterT>2)st.airTLast=0;
@@ -453,7 +529,7 @@ function physicsStep(dt){
   const w=st.w;
   const bankR=-Math.asin(clamp(_r.y,-1,1));
   let dpx;
-  const trimA=stickNeutralAlphaRad(fp);
+  const trimA=neutralAlphaRad(fp,B.trimAlphaRad());
   if(st.onWater){dpx=pc*3.75*effT-7.0*(alpha-trimA)*eff-3.4*w.x*effD;}
   else{
     // in the air the stick commands pitch rate (holds attitude when centred), with turn compensation and a real stall break

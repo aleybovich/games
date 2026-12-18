@@ -28,6 +28,7 @@ import { distanceKm } from './job-model.js';
 import { jobPay } from './pay-model.js';
 import { pick, randomInt } from './rand-model.js';
 import { runGoods, runStop, validRun } from './rescue-model.js';
+import { pickupStop, waitingAtOrigin } from './passengers-model.js';
 
 /** The kinds a board draws by chance (a rescue is a card only when a distress call reaches the dock). */
 export const BOARD_SKILL_KINDS = ['scenic', 'supplyrun', 'bomber'];
@@ -151,8 +152,12 @@ function seenCount(job) {
   return count;
 }
 
-/** How far the job has got, as a number that grows with every step done (sights seen, survivors aboard, drops made). */
+/**
+ * How far the job has got, as a number that grows with every step done (passengers aboard, sights seen, survivors
+ * aboard, drops made); -1 while a job's passengers still wait at the dock it was taken at.
+ */
 export function stageOf(job) {
+  if (waitingAtOrigin(job)) return -1;
   if (!job || !job.skill) return 0;
   const skill = job.skill;
   if (skill.kind === 'scenic') return seenCount(job);
@@ -163,9 +168,11 @@ export function stageOf(job) {
 
 /**
  * Where to fly next: { x, y, z, label, step: 'sight' | 'pickup' | 'fire' | 'dest', index (of the sight), of }.
- * A sight's y is its top (the target marker points there); a place on the water has y 0.
+ * A sight's y is its top (the target marker points there); a place on the water has y 0. Passengers still on the
+ * dock the job was taken at are picked up first.
  */
 export function nextStop(job) {
+  if (waitingAtOrigin(job)) return pickupStop(job);
   const skill = job.skill;
   if (skill && skill.kind === 'scenic') {
     const index = skill.points.findIndex(point => !point.seen);
@@ -203,8 +210,9 @@ export function noteDrop(job, strength, out) {
   return job;
 }
 
-/** Every step before the destination is done: all sights shown, the survivors aboard. */
+/** Every step before the destination is done: the passengers aboard, all sights shown, the survivors aboard. */
 export function isReady(job) {
+  if (waitingAtOrigin(job)) return false;
   const skill = job && job.skill;
   if (!skill) return true;
   if (skill.kind === 'scenic') return seenCount(job) === skill.points.length;

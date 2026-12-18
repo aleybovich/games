@@ -15,6 +15,7 @@
     {"src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
   ],
   "shortcuts": [
-    {"name": "Fjord Floatplane", "url": "seaplane/", "icons": [{"src": "seaplane/icons/icon-192.png", "sizes": "192x192", "type": "image/png"}]}
+    {"name": "Fjord Floatplane", "url": "seaplane/", "icons": [{"src": "seaplane/icons/icon-192.png", "sizes": "192x192", "type": "image/png"}]},
+    {"name": "Starward", "url": "starward/", "icons": [{"src": "starward/icons/icon-192.png", "sizes": "192x192", "type": "image/png"}]}
   ]
 }

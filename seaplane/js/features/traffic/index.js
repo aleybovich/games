@@ -1,0 +1,368 @@
+// Air traffic (docs/ARCHITECTURE.md 4.26): now and then another floatplane cruising by, landing at a dock or
+// taking off from one. Each flies the core's own flight model (sim.world.createAircraftBody: the player's physics,
+// stepped the same way), driven by a pilot that moves the controls (pilot-model.js), sees the player and keeps
+// clear by the right-of-way rules, and keeps clear of the ground. Wiring only: the setting, the fleet, the bodies,
+// the views, the nav-map layer, the engine sound and the 'traffic' service.
+import * as CFG from './config.js';
+import { RANGE, RESET_CLEAR_RADIUS_M, RETRY_S, SETTING, SHAPE, STEP, TASKS_WITH_TRAFFIC } from './config.js';
+import { createFlight, readFlight } from './flight-model.js';
+import {
+  aircraftNear, createFleet, goneReason, removeAircraft, retrySoon, scheduleNext, spawnDue, startFleet, stopFleet,
+} from './fleet-model.js';
+import { namedLook, pickLook } from './livery-model.js';
+import { createTrafficPilot, stepTrafficPilot } from './pilot-model.js';
+import { seededRandom, trafficSeed } from './rand-model.js';
+import { chooseScenario, planFlight } from './spawn-model.js';
+import { sweptContact } from './collision-model.js';
+import { createAircraftViews } from './aircraft-view.js';
+import { createMapLayer } from './map-view.js';
+import { createEngineSound } from './sound-view.js';
+
+const MODE_FLY = 'fly';
+const SOUND_ON = true;
+const D2R = Math.PI / 180;
+const STANDARD_MASS_KG = 1900;
+const MASS_SPREAD_KG = 250;
+
+/** Called once by js/features/index.js with the public API (docs/ARCHITECTURE.md). */
+export function install(sim) {
+  const THREE = globalThis.THREE;
+  const views = createAircraftViews({ world: sim.world });
+  for (const object of views.warmUpObjects()) sim.world.warmUp(object);
+  const sound = createEngineSound({ soundOn: () => sim.ui.getSetting('sound') === SOUND_ON });
+  const fleet = createFleet();
+  let rand = seededRandom(1);
+  let taskId = null;
+  let pendingSteps = 0;
+  const player = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, headingDeg: 0, trackDeg: 0, heightM: 0, onWater: true };
+  const playerBefore = { x: 0, y: 0, z: 0 };
+  let playerKnown = false;
+  const stats = { steps: 0, ms: 0, aircraft: 0 };
+  const mapList = [];
+  const windNow = { x: 0, y: 0, z: 0 };
+
+  const setting = sim.ui.addSetting({
+    id: SETTING.id, label: SETTING.label, options: SETTING.options, default: SETTING.default, onChange: applySetting,
+  });
+
+  function density() {
+    return CFG.DENSITY[setting.get()] || null;
+  }
+
+  function trafficAllowed() {
+    return TASKS_WITH_TRAFFIC.includes(taskId) && !!density();
+  }
+
+  function applySetting() {
+    if (!density()) clearAll();
+    if (trafficAllowed()) {
+      if (!fleet.flying) startFleet(fleet, density(), rand);
+    } else {
+      stopFleet(fleet);
+    }
+  }
+
+  /* ---- the aircraft ---- */
+
+  function addSolid(a) {
+    const object = new THREE.Group();
+    object.name = 'traffic:solid';
+    sim.world.add(object);
+    a.solidObject = object;
+    a.solid = sim.world.addSolid(object, SHAPE.WATER_BOXES, { what: SHAPE.WATER_WHAT });
+    a.solid.enable(false);
+  }
+
+  function launch(plan, look) {
+    const a = {
+      id: `traffic-${fleet.nextId++}`, plan, look: look.look, type: look.type, livery: look.livery,
+      body: sim.world.createAircraftBody({ massKg: STANDARD_MASS_KG + (rand() - 0.5) * MASS_SPREAD_KG }),
+      tp: null, f: createFlight(), x: plan.place.x, z: plan.place.z, distanceM: Infinity,
+      crashed: false, crashedS: 0, lightPhaseS: rand() * 10, before: { x: 0, y: 0, z: 0 }, view: null,
+    };
+    const p = plan.place;
+    const time = sim.plane.time;
+    if (p.onWater) {
+      a.body.placeOnWater({ x: p.x, z: p.z }, p.headingDeg, time);
+      a.body.setEngine(false);
+    } else {
+      a.body.placeAirborne({ x: p.x, y: p.y, z: p.z }, p.headingDeg, p.speedMs, time);
+      a.body.command({ throttle: plan.kind === 'arrive' ? CFG.AUTOPILOT.POWER_INBOUND : CFG.AUTOPILOT.POWER_CRUISE, flaps: plan.kind === 'arrive' ? 1 : 0 }, 0);
+    }
+    a.tp = createTrafficPilot(plan);
+    a.body.onCrash(() => {
+      a.crashed = true;
+    });
+    a.before.x = p.x;
+    a.before.y = a.body.state.pos.y;
+    a.before.z = p.z;
+    addSolid(a);
+    views.add(a);
+    fleet.list.push(a);
+    return a;
+  }
+
+  function remove(a) {
+    views.remove(a);
+    if (a.solid) a.solid.remove();
+    if (a.solidObject && a.solidObject.parent) a.solidObject.parent.remove(a.solidObject);
+    removeAircraft(fleet, a);
+  }
+
+  function clearAll() {
+    while (fleet.list.length) remove(fleet.list[0]);
+  }
+
+  /* ---- planning a new one ---- */
+
+  function worldForPlanning() {
+    const target = sim.map.target();
+    sim.env.wind(player.x, player.y, player.z, sim.plane.time, windNow);
+    return {
+      heightAt: sim.world.heightAt,
+      cabins: sim.world.cabins(32),
+      player: { x: player.x, z: player.z, vx: player.vx, vz: player.vz },
+      avoid: { player, home: sim.world.home, target },
+      wind: { x: windNow.x || 0, z: windNow.z || 0 },
+    };
+  }
+
+  function planOne(kind) {
+    return planFlight(kind || chooseScenario(CFG.SCENARIO_WEIGHTS, rand), worldForPlanning(), rand, CFG);
+  }
+
+  function maybeSpawn(dt) {
+    const d = density();
+    if (!spawnDue(fleet, dt, d)) return;
+    const plan = planOne();
+    if (!plan) {
+      retrySoon(fleet, RETRY_S);
+      return;
+    }
+    launch(plan, pickLook(rand));
+    scheduleNext(fleet, d, rand);
+  }
+
+  /* ---- every frame ---- */
+
+  function readPlayer() {
+    const p = sim.plane;
+    playerBefore.x = player.x;
+    playerBefore.y = player.y;
+    playerBefore.z = player.z;
+    player.x = p.pos.x;
+    player.y = p.pos.y;
+    player.z = p.pos.z;
+    player.vx = p.vel.x;
+    player.vy = p.vel.y;
+    player.vz = p.vel.z;
+    player.headingDeg = p.heading;
+    player.trackDeg = Math.hypot(p.vel.x, p.vel.z) > 0.5 ? (Math.atan2(p.vel.x, -p.vel.z) / D2R + 360) % 360 : p.heading;
+    player.heightM = p.pos.y - CFG.UNITS.FLOAT_DEPTH_M;
+    player.onWater = p.onWater;
+    if (!playerKnown) {
+      playerBefore.x = player.x;
+      playerBefore.y = player.y;
+      playerBefore.z = player.z;
+      playerKnown = true;
+    }
+  }
+
+  /** The steps of this frame for one aircraft: all of them near, fewer and longer far away in the air. */
+  function stepBody(a, steps) {
+    const body = a.body;
+    const far = a.distanceM > STEP.fullRateM && !body.state.onWater;
+    a.solid.enable(false); // its own solid is not in its own way
+    if (!far) {
+      const n = Math.min(steps, STEP.maxStepsPerFrame);
+      body.setClock(sim.plane.time - n * STEP.fixedS);
+      for (let i = 0; i < n; i++) body.step(STEP.fixedS);
+      stats.steps += n;
+    } else {
+      a.farSteps = (a.farSteps || 0) + steps;
+      const n = Math.min(Math.floor(a.farSteps / STEP.farEvery), STEP.maxStepsPerFrame);
+      a.farSteps -= n * STEP.farEvery;
+      const dt = STEP.fixedS * STEP.farEvery;
+      body.setClock(sim.plane.time - n * dt);
+      for (let i = 0; i < n; i++) body.step(dt);
+      stats.steps += n;
+    }
+    a.solid.enable(body.state.onWater && !body.state.crashed);
+  }
+
+  function placeSolid(a) {
+    const s = a.body.state;
+    a.solidObject.position.set(s.pos.x, 0, s.pos.z);
+    a.solidObject.rotation.y = -s.heading * D2R;
+    a.solid.setVelocity(s.vel.x, s.vel.z);
+  }
+
+  function checkCollision(a) {
+    const s = a.body.state;
+    if (a.crashed || a.distanceM > SHAPE.REACH_M * 4) return;
+    if (player.onWater && s.onWater) return; // on the water the solid does it (sim.world.addSolid)
+    if (!sweptContact(playerBefore, player, sim.plane.q, a.before, s.pos, s.q, SHAPE)) return;
+    sim.world.crash(SHAPE.CRASH_REASON);
+    a.body.crash(SHAPE.CRASH_REASON);
+  }
+
+  function flyOne(a, steps, dtSim) {
+    const s = a.body.state;
+    a.before.x = s.pos.x;
+    a.before.y = s.pos.y;
+    a.before.z = s.pos.z;
+    readFlight(s, a.f);
+    if (!a.crashed && dtSim > 0) {
+      const c = stepTrafficPilot(a.tp, a.f, player, sim.world.heightAt, dtSim, CFG);
+      a.body.command(c, dtSim);
+      a.body.setTrim(c.trim);
+      a.body.setEngine(a.tp.targets.engine);
+    }
+    a.body.setEffects(a.distanceM < RANGE.effectsM);
+    if (steps > 0) stepBody(a, steps);
+    placeSolid(a);
+    if (a.crashed) a.crashedS += dtSim;
+    a.x = s.pos.x;
+    a.z = s.pos.z;
+    if (sim.mode() === MODE_FLY && !sim.plane.crashed) checkCollision(a);
+  }
+
+  function distanceTo(a) {
+    const p = a.body.state.pos;
+    return Math.hypot(p.x - player.x, p.y - player.y, p.z - player.z);
+  }
+
+  function simulate(steps) {
+    const dtSim = steps * STEP.fixedS;
+    maybeSpawn(dtSim);
+    for (let i = fleet.list.length - 1; i >= 0; i--) {
+      const a = fleet.list[i];
+      a.distanceM = distanceTo(a);
+      flyOne(a, steps, dtSim);
+      if (goneReason(a, CFG)) remove(a);
+    }
+  }
+
+  function closingSpeed(a) {
+    const s = a.body.state;
+    const dx = s.pos.x - player.x;
+    const dy = s.pos.y - player.y;
+    const dz = s.pos.z - player.z;
+    const d = Math.max(1, Math.hypot(dx, dy, dz));
+    return -((s.vel.x - player.vx) * dx + (s.vel.y - player.vy) * dy + (s.vel.z - player.vz) * dz) / d;
+  }
+
+  function drawAndHear(dt) {
+    const dark = 1 - Math.max(0, Math.min(1, sim.env.sky.daylight));
+    let nearest = null;
+    mapList.length = 0;
+    for (const a of fleet.list) {
+      a.distanceM = distanceTo(a);
+      views.update(a, a.body.state, a.body.controls, a.distanceM, dark, dt);
+      if (!a.mapEntry) a.mapEntry = { x: 0, z: 0, headingDeg: 0, distanceM: 0 };
+      a.mapEntry.x = a.x;
+      a.mapEntry.z = a.z;
+      a.mapEntry.headingDeg = a.body.state.heading;
+      a.mapEntry.distanceM = a.distanceM;
+      mapList.push(a.mapEntry);
+      if (!a.crashed && a.body.engineOn() && (!nearest || a.distanceM < nearest.distanceM)) nearest = a;
+    }
+    const inFlight = sim.mode() === MODE_FLY;
+    sound.update(nearest && inFlight
+      ? { distanceM: nearest.distanceM, closingMs: closingSpeed(nearest), rpm: nearest.body.state.rpm } : null);
+  }
+
+  function onFrame(dt) {
+    if (!fleet.list.length && !fleet.flying) {
+      pendingSteps = 0;
+      return;
+    }
+    const t0 = performance.now();
+    stats.steps = 0;
+    const steps = pendingSteps;
+    pendingSteps = 0;
+    readPlayer();
+    if (sim.mode() === MODE_FLY && steps > 0) simulate(steps);
+    drawAndHear(dt);
+    stats.aircraft = fleet.list.length;
+    stats.ms = performance.now() - t0;
+  }
+
+  /* ---- flights starting and ending ---- */
+
+  function onTaskStart(event) {
+    clearAll();
+    taskId = event.id;
+    playerKnown = false;
+    if (event.seed != null) rand = seededRandom(trafficSeed(event.seed));
+    if (trafficAllowed()) startFleet(fleet, density(), rand);
+    else stopFleet(fleet);
+  }
+
+  function onTaskEnd() {
+    taskId = null;
+    clearAll();
+    stopFleet(fleet);
+    sound.stop();
+  }
+
+  // never put the player back inside one: a placement or a rewind clears the traffic round the aircraft
+  function clearAround(x, z) {
+    for (const a of aircraftNear(fleet, x, z, RESET_CLEAR_RADIUS_M)) remove(a);
+    playerKnown = false;
+  }
+
+  sim.on('physics', () => {
+    pendingSteps++;
+  });
+  sim.on('frame', onFrame);
+  sim.on('task:start', onTaskStart);
+  sim.on('task:end', onTaskEnd);
+  sim.on('reset', event => clearAround(event.x, event.z));
+  sim.on('rewind', () => clearAround(sim.plane.pos.x, sim.plane.pos.z));
+  sim.on('menu:open', () => sound.stop());
+  sim.map.addLayer(createMapLayer(() => mapList));
+
+  /* ---- the service ---- */
+
+  function describe(a) {
+    const s = a.body.state;
+    return {
+      id: a.id, kind: a.tp.pilot.plan.kind, phase: a.tp.pilot.phase, type: a.type, livery: a.livery,
+      x: s.pos.x, y: s.pos.y, z: s.pos.z, headingDeg: s.heading, bankDeg: s.bank / D2R, speedKt: s.ias * CFG.UNITS.KT_PER_MS,
+      heightM: s.pos.y - CFG.UNITS.FLOAT_DEPTH_M, onWater: s.onWater, crashed: a.crashed, distanceM: a.distanceM,
+      avoiding: a.tp.avoid.active, encounter: a.tp.avoid.kind, holding: a.tp.holding, wentAround: a.tp.pilot.wentAround,
+      throttle: s.throttle, flaps: s.flaps, engine: a.body.engineOn(), near: !!(a.view && a.view.near),
+      aim: { vertical: a.tp.targets.vertical, heightM: a.tp.targets.heightM, speedKt: a.tp.targets.speedKt,
+        headingDeg: a.tp.targets.headingDeg, floorM: a.tp.floorM, pitch: a.tp.controls.pitch, trim: a.tp.controls.trim },
+    };
+  }
+
+  function find(id) {
+    return fleet.list.find(a => a.id === id) || null;
+  }
+
+  sim.provide('traffic', {
+    /** The setting: 'off' | 'rare' | 'normal'. */
+    level: () => setting.get(),
+    /** True while traffic may turn up (the setting is not Off and the task is the work game or the test flight). */
+    active: () => trafficAllowed(),
+    /** The aircraft now: [{ id, kind, phase, type, livery, x, y, z, headingDeg, bankDeg, speedKt, heightM, onWater, crashed,
+     *  distanceM, avoiding, encounter, holding, wentAround, throttle, flaps, engine, near }]. */
+    list: () => fleet.list.map(describe),
+    /** A plan of a kind ('pass' | 'arrive' | 'depart') where the player is now, or null (spawn-model.js). */
+    plan: kind => (readPlayer(), planOne(kind)),
+    /** Puts an aircraft on a plan (spawn-model.js's shape) in the world now, whatever the setting; choice: { type, livery }
+     *  by name (livery-model.js), at random when left out. Returns its id. */
+    spawn: (plan, choice) => launch(plan, choice ? namedLook(choice) : pickLook(rand)).id,
+    remove: id => {
+      const a = find(id);
+      if (a) remove(a);
+    },
+    clear: clearAll,
+    /** Seconds until the next aircraft is due (Infinity when none is). */
+    dueInS: () => fleet.dueInS,
+    /** What the last frame cost: { steps (physics steps of all traffic), ms (the whole frame's traffic work), aircraft }. */
+    stats: () => Object.assign({}, stats),
+  });
+}

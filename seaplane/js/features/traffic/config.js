@@ -1,0 +1,392 @@
+// Tunables of the air traffic (docs/ARCHITECTURE.md 4.26). Units are in the names or the comments: metres, seconds,
+// m/s, knots (Kt), degrees (Deg) unless a name says otherwise.
+
+export const UNITS = Object.freeze({
+  KT_PER_MS: 1.944,
+  /** plane.pos.y is this far above the water when the floats touch it (m) */
+  FLOAT_DEPTH_M: 2.2,
+  GRAVITY_MS2: 9.81,
+});
+
+/** The menu setting (PLAN rule 11): how much other traffic there is. Store key `set.traffic`. */
+export const SETTING = Object.freeze({
+  id: 'traffic',
+  label: 'Air traffic',
+  default: 'rare',
+  options: Object.freeze([
+    Object.freeze({ value: 'off', label: 'Off' }),
+    Object.freeze({ value: 'rare', label: 'Rare' }),
+    Object.freeze({ value: 'normal', label: 'Normal' }),
+  ]),
+});
+
+/**
+ * How often a new aircraft turns up, by setting: the wait after a flight starts (s, between the two), the mean wait
+ * between one and the next (s, an exponential wait, never shorter than minGapS) and how many fly at once at most.
+ * Rare: about one every four minutes; most of the time none is in view.
+ */
+export const DENSITY = Object.freeze({
+  rare: Object.freeze({ firstAfterS: Object.freeze([60, 180]), meanGapS: 240, minGapS: 90, maxAlive: 1 }),
+  normal: Object.freeze({ firstAfterS: Object.freeze([30, 90]), meanGapS: 90, minGapS: 35, maxAlive: 2 }),
+});
+
+/** Traffic flies only in these tasks: the work game and the test flight; never in a lesson (Landing school, ridge run). */
+export const TASKS_WITH_TRAFFIC = Object.freeze(['career', 'free']);
+
+/** What kind of flight a new aircraft makes, by weight (one that finds no place falls back to a pass). */
+export const SCENARIO_WEIGHTS = Object.freeze({ pass: 0.45, arrive: 0.3, depart: 0.25 });
+
+/** The physics: the core's own model and step. Far away a body steps less often (a bigger step), never near. */
+export const STEP = Object.freeze({
+  fixedS: 1 / 120,
+  /** beyond this from the player an aircraft in the air steps every FAR_EVERY fixed steps, as one step of that length */
+  fullRateM: 2500,
+  farEvery: 4,
+  /** a frame runs at most this many steps per aircraft (a long frame drops the rest, as the player's does) */
+  maxStepsPerFrame: 24,
+});
+
+/** Distances from the player (m). */
+export const RANGE = Object.freeze({
+  /** an aircraft farther than this is gone */
+  despawnM: 9000,
+  /** the full aircraft model within this, the light one beyond */
+  detailM: 380,
+  /** ... with a margin, so it does not flick between the two */
+  detailHysteresisM: 40,
+  /** the light model is not drawn beyond this (it is a dot there; the lights still are) */
+  drawM: 9000,
+  /** spray and foam from its floats within this */
+  effectsM: 700,
+  /** shown on the nav map within this */
+  mapM: 5000,
+  /** its engine heard within this */
+  soundM: 1800,
+  /** a place to spawn at is at least this far from the player */
+  spawnMinM: 2500,
+});
+
+/** Speeds the traffic flies (kt) and taxies (m/s), and the flap notches (0, 1 = 15°, 2 = 30°). */
+export const SPEEDS = Object.freeze({
+  ROTATE_KT: 55,
+  CLIMB_KT: 70,
+  CLIMB_CLEAN_KT: 82,
+  CRUISE_KT: 95,
+  INBOUND_KT: 75,
+  APPROACH_KT: 63,
+  FLAPS_30_BELOW_KT: 74,
+  TAXI_MS: 4,
+  TAXI_SLOW_MS: 1.6,
+  /** the airspeed the aircraft is placed at in the air (m/s): a pass at cruise, an arrival on its approach */
+  PLACE_CRUISE_MS: 48,
+  PLACE_INBOUND_MS: 38,
+});
+
+/** Heights (m above the water) at which things happen. */
+export const HEIGHTS = Object.freeze({
+  AIRBORNE_M: 8,
+  FLAPS_UP_M: 60,
+  FLARE_M: 6,
+  FLARE_IDLE_M: 0.3,
+  /** a go-around climbs to this before it turns for home */
+  GO_AROUND_M: 180,
+});
+
+/** The approach to a landing on the water. */
+export const APPROACH = Object.freeze({
+  GLIDE_DEG: 4.5,
+  /** the aircraft is placed this far out on the extended centreline (m) ... */
+  PLACE_MIN_M: 3400,
+  PLACE_MAX_M: 5200,
+  /** ... with flaps 15 down to this far out, flaps 30 after (m) */
+  FLAPS_FULL_M: 2200,
+  /** touchdown this far in from where the usable water begins (m), at most this far before the approach point */
+  TOUCHDOWN_INSET_M: 160,
+  TOUCHDOWN_BEFORE_POINT_MAX_M: 450,
+  /** the water from the touchdown on must be at least this long (m) */
+  RUN_MIN_M: 520,
+  /** the glide path clears the ground by this (m), also this far either side (m), checked every STEP_M */
+  CLEARANCE_M: 35,
+  SWATH_M: 140,
+  STEP_M: 100,
+  /** a go-around: still this high this far past the touchdown point, or this far off the line late on final */
+  GO_AROUND_HEIGHT_M: 15,
+  GO_AROUND_PAST_M: 200,
+  GO_AROUND_OFF_LINE_M: 140,
+  GO_AROUND_LATE_M: 450,
+  /** the rollout ends (taxiing begins) below this ground speed (m/s) */
+  ROLLOUT_END_MS: 5,
+});
+
+/** A take-off from the water. */
+export const DEPARTURE = Object.freeze({
+  /** water straight ahead of the take-off point at least this long (m) */
+  RUN_MIN_M: 750,
+  /** the climb-out is planned at this gradient (height per distance), clearing the ground by CLEARANCE_M, from LIFTOFF_M on */
+  CLIMB_GRADIENT: 0.08,
+  CLEARANCE_M: 40,
+  SWATH_M: 150,
+  LIFTOFF_M: 550,
+  CHECK_M: 2500,
+  STEP_M: 120,
+  /** moored at the berth this long before the engine starts (s, between the two) */
+  WAIT_S: Object.freeze([6, 20]),
+  /** lined up: heading within this of the run (degrees) */
+  LINED_UP_DEG: 8,
+  /** the exit: how far it flies on after the climb before it is gone (m) */
+  EXIT_M: 9000,
+});
+
+/** A pass: an aircraft cruising by, along the low ground (the fjords). */
+export const PASS = Object.freeze({
+  /** where the player will be this far ahead (s), the line passes this far to the side of it (m) */
+  LEAD_S: 30,
+  OFFSET_MIN_M: 250,
+  OFFSET_MAX_M: 1600,
+  /** the route runs this far before and after that point (m), tried in this many directions */
+  BEFORE_M: 3800,
+  AFTER_M: 4200,
+  DIRECTIONS: 10,
+  /** looking stops once this many routes are found (planning a route costs about a millisecond) */
+  ENOUGH_LINES: 4,
+  /** the route goes on in steps of ROUTE_STEP_M, each the turn (of ROUTE_TURNS_DEG) with the least ground (summed
+   *  every ROUTE_STEP_M) over the next ROUTE_LOOK_M; a turn costs ROUTE_TURN_COST_M of ground per degree, straying
+   *  from the heading more than ROUTE_FREE_STRAY_DEG ROUTE_STRAY_COST_M per degree; a waypoint every
+   *  ROUTE_POINT_EVERY steps. The turns are tried straight on first, then the smaller, the right before the left: a tie
+   *  goes to the first */
+  ROUTE_STEP_M: 300,
+  ROUTE_LOOK_M: 1200,
+  ROUTE_TURNS_DEG: Object.freeze([0, 15, -15, 30, -30]),
+  ROUTE_TURN_COST_M: 1.2,
+  ROUTE_FREE_STRAY_DEG: 50,
+  ROUTE_STRAY_COST_M: 6,
+  ROUTE_POINT_EVERY: 2,
+  /** the ground is looked at this far either side of the route (m) */
+  SWATH_M: 160,
+  /** cruise height: the highest ground plus CLEARANCE_M, at least MIN_HEIGHT_M, at most MAX_HEIGHT_M (m) */
+  CLEARANCE_M: 140,
+  MIN_HEIGHT_M: 180,
+  MAX_HEIGHT_M: 1400,
+  /** a little higher than needed, at random up to this (m) */
+  EXTRA_HEIGHT_M: 120,
+  /** the lowest lines are the likeliest: a line's weight falls by half per this many metres of height needed */
+  HALF_WEIGHT_PER_M: 120,
+});
+
+/** Where an aircraft lands or takes off: a cabin's dock (sim.world.cabins), not the player's. */
+export const PLACES = Object.freeze({
+  /** the berth this far from the player at least and at most (m) */
+  ARRIVE_MIN_M: 700,
+  ARRIVE_MAX_M: 4500,
+  DEPART_MIN_M: 500,
+  DEPART_MAX_M: 3500,
+  /** never the player's berth: this far from the player, from home and from the map target at least (m) */
+  CLEAR_OF_PLAYER_M: 400,
+  CLEAR_OF_HOME_M: 600,
+  CLEAR_OF_TARGET_M: 200,
+  /** usable water: the sea bed at least this deep (m) */
+  WATER_DEPTH_M: 1.5,
+  /** the run of water is measured this far either way of the approach point, in steps of STEP_M (m) */
+  RUN_LOOK_M: 2000,
+  RUN_STEP_M: 25,
+  /** a wind under this (m/s) is calm: any direction */
+  CALM_MS: 2,
+  /** moored after an arrival: gone once this long there and the player farther than LEAVE_M (s, m) */
+  MOORED_MIN_S: 45,
+  LEAVE_M: 1400,
+});
+
+/** The autopilot (autopilot-model.js): gains of the control laws, limits, smoothing. */
+export const AUTOPILOT = Object.freeze({
+  BANK_MAX_DEG: 25,
+  BANK_MAX_FINAL_DEG: 15,
+  BANK_PER_HEADING_DEG: 1.6,
+  BANK_RATE_DEG_S: 12,
+  /** full roll input commands this bank (physics.js: rc * 60°) */
+  ROLL_FULL_BANK_DEG: 60,
+  /** following a line: degrees of track per metre off it, at most this many */
+  LINE_DEG_PER_M: 0.3,
+  LINE_MAX_DEG: 25,
+  /** on the water: rudder per degree of heading error */
+  WATER_YAW_PER_DEG: 0.06,
+
+  ATTITUDE_GAIN: 3,
+  ATTITUDE_INPUT_MAX: 0.5,
+  RUN_ATTITUDE_DEG: 2,
+  ROTATE_ATTITUDE_DEG: 8,
+  CLIMB_ATTITUDE_DEG: 10,
+  CLIMB_ATTITUDE_PER_KT: 0.6,
+  CLIMB_ATTITUDE_MIN_DEG: 0,
+  CLIMB_ATTITUDE_MAX_DEG: 14,
+  CLIMB_ATTITUDE_I: 0.08,
+  CLIMB_ATTITUDE_I_MAX_DEG: 8,
+  ATTITUDE_I: 1.2,
+  ATTITUDE_I_MAX: 0.4,
+
+  PATH_VS_PER_M: 0.12,
+  PATH_VS_MAX_MS: 2.5,
+  VS_SLEW_MS2: 0.5,
+  VS_GAIN: 0.14,
+  VS_I: 0.04,
+  VS_I_MAX: 0.3,
+  PITCH_DAMPING: 0.5,
+  PITCH_INPUT_MAX: 0.55,
+
+  FLARE_VS_MS: -0.35,
+  FLARE_VS_PER_M: -0.2,
+  FLARE_VS_GAIN: 0.5,
+  FLARE_ATTITUDE_MAX_DEG: 9,
+  FLARE_ATTITUDE_MIN_DEG: 2,
+  ROLLOUT_STICK: 0.5,
+
+  POWER_PER_KT: 0.035,
+  POWER_PER_KT_S: 0.05,
+  SPEED_RATE_SMOOTH_S: 0.8,
+  POWER_I: 0.006,
+  POWER_I_MAX: 0.3,
+  POWER_MIN: 0.03,
+  THROTTLE_RATE_S: 0.25,
+  POWER_CRUISE: 0.6,
+  POWER_INBOUND: 0.32,
+  POWER_APPROACH: 0.23,
+  POWER_FLARE: 0.15,
+
+  /** taxiing: throttle per m/s of ground speed short, its integral per m/s s and the integral's limit, the most power */
+  TAXI_POWER_PER_MS: 0.06,
+  TAXI_POWER_I: 0.02,
+  TAXI_POWER_I_MAX: 0.12,
+  TAXI_POWER_MAX: 0.3,
+  /** the trim wheel (position -1..1) follows the held pitch input at this rate (positions per s per unit input) */
+  TRIM_PER_INPUT_S: 0.15,
+  TRIM_RATE_S: 0.2,
+});
+
+/** Seeing the player and keeping clear (avoid-model.js). */
+export const AVOID = Object.freeze({
+  /** the player is looked at within this distance (m) ... */
+  LOOK_M: 2000,
+  /** ... a threat when the closest approach is closer than MISS_M across and VERTICAL_M up or down, within LOOK_S */
+  LOOK_S: 18,
+  MISS_M: 320,
+  VERTICAL_M: 120,
+  /** on the water: a threat within this, closing (m), and the taxiing aircraft stops */
+  WATER_M: 140,
+  /** head-on: the player within this of dead ahead and flying within this of the reverse course (degrees) */
+  HEAD_ON_BEARING_DEG: 25,
+  HEAD_ON_COURSE_DEG: 35,
+  /** behind: the player in this arc behind us (degrees from dead astern) */
+  ASTERN_DEG: 60,
+  /** the turn away (degrees), its bank, and the height to gain or lose (m) when the player is near our height */
+  TURN_DEG: 45,
+  BANK_DEG: 35,
+  HEIGHT_CHANGE_M: 110,
+  /** the climb or descent is kept above this much ground (m) */
+  MIN_GROUND_M: 150,
+  /** the manoeuvre is held at least this long (s), and until the player is past (no longer closing) or beyond LOOK_M */
+  HOLD_S: 8,
+});
+
+/** Keeping clear of the ground (terrain-model.js). */
+export const TERRAIN = Object.freeze({
+  /** the ground is looked at this many seconds ahead, and this many degrees either side */
+  LOOK_S: Object.freeze([0, 4, 8, 13, 19]),
+  SPREAD_DEG: 8,
+  /** the height to keep above the highest ground ahead (m) */
+  CLEARANCE_M: 130,
+  /** a turn away is needed when the ground within ESCAPE_LOOK_M rises faster than CLIMB_GRADIENT can climb over */
+  ESCAPE_LOOK_M: 2600,
+  ESCAPE_STEP_M: 150,
+  /** ... or when the ground straight on within CLOSE_LOOK_M does (turning from the track then, not the heading wanted) */
+  CLOSE_LOOK_M: 1200,
+  CLIMB_GRADIENT: 0.1,
+  /** turns tried, each side (degrees) */
+  ESCAPE_TURNS_DEG: Object.freeze([30, 60, 90, 120, 150]),
+});
+
+/** A collision between the player and a traffic aircraft (collision-model.js): their shapes, metres in body axes. */
+export const SHAPE = Object.freeze({
+  /** segments from a to b with a radius, in the physics' body axes (the model's plus its offset): the wing (its chord
+   *  as the radius), the fuselage, the floats, the fin and the tailplane */
+  SEGMENTS: Object.freeze([
+    Object.freeze({ a: Object.freeze([-7.3, 1.0, 0.3]), b: Object.freeze([7.3, 1.0, 0.3]), r: 0.6 }),
+    Object.freeze({ a: Object.freeze([0, -0.6, -2.5]), b: Object.freeze([0, 0.3, 6.9]), r: 0.65 }),
+    Object.freeze({ a: Object.freeze([-1.35, -2.0, -2.75]), b: Object.freeze([-1.35, -2.0, 4.85]), r: 0.4 }),
+    Object.freeze({ a: Object.freeze([1.35, -2.0, -2.75]), b: Object.freeze([1.35, -2.0, 4.85]), r: 0.4 }),
+    Object.freeze({ a: Object.freeze([0, 0.5, 6.3]), b: Object.freeze([0, 2.0, 6.4]), r: 0.3 }),
+    Object.freeze({ a: Object.freeze([-2.6, 0.5, 6.4]), b: Object.freeze([2.6, 0.5, 6.4]), r: 0.3 }),
+  ]),
+  /** nothing can touch when the centres are farther apart than this (m) */
+  REACH_M: 17,
+  /** the frame's motion is checked in steps of at most this (m) */
+  SWEEP_STEP_M: 0.5,
+  /** what the player hit, and what the traffic aircraft's crash is called */
+  CRASH_REASON: 'Collided with another aircraft',
+  /** solid on the water (sim.world.addSolid), in the aircraft's own space: the floats and the fuselage */
+  WATER_BOXES: Object.freeze([
+    Object.freeze({ x0: -1.76, x1: -0.94, y0: -0.5, y1: 0.55, z0: -2.75, z1: 4.85 }),
+    Object.freeze({ x0: 0.94, x1: 1.76, y0: -0.5, y1: 0.55, z0: -2.75, z1: 4.85 }),
+    Object.freeze({ x0: -0.65, x1: 0.65, y0: 1.3, y1: 3.1, z0: -2.5, z1: 6.9 }),
+  ]),
+  WATER_WHAT: 'a floatplane',
+});
+
+/** The engine heard from another aircraft (sound-view.js). */
+export const SOUND = Object.freeze({
+  GAIN: 0.16,
+  /** the note at idle and its rise with engine speed (Hz) */
+  BASE_HZ: 34,
+  PER_RPM_HZ: 118,
+  /** the speed of sound (m/s): the note rises toward us and falls away */
+  SOUND_MS: 340,
+});
+
+/** Its lights (view): blink phases are shifted per aircraft; glow sizes (m). */
+export const LIGHTS = Object.freeze({
+  NAV_SIZE_M: 0.9,
+  STROBE_SIZE_M: 2.4,
+  BEACON_SIZE_M: 1.2,
+  /** far away the lights keep a few pixels: a nav light at least this many metres across per km away (the strobes
+   *  and the beacon in proportion; the nav lights only at dusk and at night) */
+  MIN_SIZE_PER_KM_M: 4,
+});
+
+/** The nav map's aircraft icon (CSS pixels, multiplied by view.unit). */
+export const MAP_ICON = Object.freeze({
+  SPAN_PX: 9,
+  LENGTH_PX: 9,
+  FILL: 'rgba(255,255,255,0.95)',
+  OUTLINE: 'rgba(20,24,28,0.9)',
+  OUTLINE_PX: 1,
+});
+
+/** The phases of a flight (plan-model.js). */
+export const PLAN = Object.freeze({
+  /** a route's point is passed within this (m) */
+  WAYPOINT_M: 500,
+  /** taxiing: slow down this far from the berth, a taxi point is passed within TAXI_PASS_M, the berth reached within TAXI_ARRIVED_M */
+  TAXI_SLOW_FROM_M: 70,
+  TAXI_PASS_M: 25,
+  TAXI_ARRIVED_M: 9,
+  /** the engine runs this long at the berth before the aircraft taxies out (s) */
+  ENGINE_WARM_S: 6,
+});
+
+/** The pilot (pilot-model.js): how often it looks at the ground ahead (s); how far below the terrain floor it climbs at
+ *  full power (m); on final, the player counts as in the way within this miss (m: on the water beside the lane is fine). */
+export const PILOT = Object.freeze({
+  TERRAIN_EVERY_S: 0.5,
+  CLIMB_FOR_FLOOR_M: 60,
+  FINAL_MISS_M: 90,
+});
+
+/** A wreck stays this long (s): near the player, and out of the detail range. */
+export const WRECK = Object.freeze({ NEAR_S: 90, FAR_S: 25 });
+
+/** A reset or a rewind clears the traffic this close to the aircraft (m), so the pilot is never put back into one. */
+export const RESET_CLEAR_RADIUS_M = 600;
+
+/** When no place for a flight is found, try again after this (s). */
+export const RETRY_S = 20;
+
+/** The model drawn (view): the offset of the model from the physics' centre and the floats' keel, as the core's (m). */
+export const MODEL = Object.freeze({ OFFSET: Object.freeze([0, -0.15, 0.95]), KEEL_Y: -2.33 });

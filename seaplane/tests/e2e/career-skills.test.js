@@ -9,6 +9,7 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { layAlongside, unloadAll } from '../harness/alongside.mjs';
 import { launchGame } from '../harness/game.mjs';
 
 const ARTIFACTS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'artifacts', 'skilljobs');
@@ -71,6 +72,27 @@ async function parkAt(id) {
   return berth;
 }
 
+/**
+ * At rest with a float against a dock's deck: at a cabin dock across its head, 3.45 m off its middle; at home the
+ * berth (the left float lies against the pontoon there).
+ */
+async function alongside(id) {
+  const sim = window.SeaplaneSim;
+  if (id === 'home') {
+    sim.debug.reset({ x: sim.world.home.x, z: sim.world.home.z, headingDeg: sim.world.home.heading * 180 / Math.PI });
+  } else {
+    const [cx, cz] = id.split(',').map(Number);
+    const record = await sim.world.cabinInChunk(cx, cz);
+    // the dock's own axes (missions rescue/deck-model.js): +z toward the shore
+    const facing = Math.atan2(-Math.cos(record.waterAngle), -Math.sin(record.waterAngle));
+    const x = record.dockX - 3.45 * Math.sin(facing);
+    const z = record.dockZ - 3.45 * Math.cos(facing);
+    const yaw = facing + Math.PI * 1.5;
+    sim.debug.reset({ x, z, headingDeg: ((-yaw * 180 / Math.PI) % 360 + 360) % 360 });
+  }
+  sim.service('aircraft').setFuel(260);
+}
+
 /** Level in the air `backM` short of `spot` { x, y, z } along the way from `from`, heightM above it, heading for it. */
 function approach([from, spot, backM, heightM]) {
   const sim = window.SeaplaneSim;
@@ -86,11 +108,6 @@ function approach([from, spot, backM, heightM]) {
   sim.debug.reset({ x, z, y, speed: 48, headingDeg });
   sim.debug.setThrottle(0.6);
   return { x, z, y, headingDeg };
-}
-
-/** At rest on the water `offsetM` east of a spot. */
-function floatAt([spot, offsetM, headingDeg]) {
-  window.SeaplaneSim.debug.reset({ x: spot.x + offsetM, z: spot.z, headingDeg: headingDeg || 0 });
 }
 
 /** A landing graded by the flight log (as it reports a real one). */
@@ -205,8 +222,27 @@ test('scenic tour: the sights lead the way, UNLOAD waits for them, and the tip f
   const points = job.skill.points;
   assert.ok(points.length >= 2 && points.length <= 3, 'two or three sights');
   assert.equal(job.kind, 'passengers');
+  await game.advance(1);
   let state = await game.evaluate(report);
+  assert.equal(state.job.aboard, false, 'the sightseers come down the dock first');
+  assert.equal(state.payload.kg, 0, 'their weight goes on when they are in');
+  assert.deepEqual([state.target.x, state.target.z], [job.origin.x, job.origin.z], 'the dock is the target until they are in');
+  assert.equal(state.action, 'BOARD', 'nothing to unload');
+
+  // a float laid against the dock: they step down onto it one after the other and climb in
+  await game.evaluate(alongside, found.dockId);
+  await game.advance(1);
+  state = await game.evaluate(report);
+  assert.match(state.objective, /Hold still: your passengers are coming aboard/);
+  for (let waitedS = 0; waitedS < 150 && !state.job.aboard; waitedS += 5) {
+    await game.advance(5);
+    state = await game.evaluate(report);
+  }
+  assert.equal(state.job.aboard, true, 'all of them came aboard');
+  assert.equal(state.work.job.aboard, true, 'saved');
   assert.equal(state.payload.kg, job.kg, 'the sightseers are aboard');
+  await game.advance(0.5);
+  state = await game.evaluate(report);
   assert.deepEqual([state.target.x, state.target.z, state.target.label], [points[0].x, points[0].z, points[0].name], 'the first sight is the target');
 
   // straight to the destination: no UNLOAD before the sights
@@ -243,7 +279,7 @@ test('scenic tour: the sights lead the way, UNLOAD waits for them, and the tip f
   assert.ok(shaken < smooth - 3, `a steep, sudden bank costs comfort: ${smooth} -> ${shaken}`);
 
   await game.evaluate(gradeLanding, ['A', 96]);
-  await game.evaluate(parkAt, job.dest.id);
+  await game.evaluate(alongside, job.dest.id); // a float against the dock, for the sightseers to get out
   await game.advance(SETTLE_S);
   state = await game.evaluate(report);
   assert.equal(state.action, 'UNLOAD');
@@ -256,10 +292,19 @@ test('scenic tour: the sights lead the way, UNLOAD waits for them, and the tip f
   assert.equal(slip.lines[1].usd, expectedTip(job.pay, score));
   state = await game.evaluate(report);
   assert.match(state.slip, /Smooth flying \(\d+\)\s+\+\$\d+/);
+  assert.match(state.objective, /Hold still: your passengers are getting out/, 'paid; now they get out');
   await shootBoth('slip-scenic');
   assert.equal(state.job, null);
   assert.equal(state.payload.kg, 0);
+  assert.equal(state.target, null, 'at a dock with a board: no target');
   await game.advance(6.5);
+  // they climb out onto the float, step up onto the dock and walk off up it
+  state = await game.evaluate(report);
+  for (let waitedS = 0; waitedS < 120 && /passengers/.test(state.objective); waitedS += 5) {
+    await game.advance(5);
+    state = await game.evaluate(report);
+  }
+  assert.doesNotMatch(state.objective, /passengers|Lay a float/, 'all of them out on the dock');
   game.assertNoErrors();
 });
 
@@ -287,15 +332,16 @@ test('supply run: an urgent load to an outpost pier with no board; stopped at it
   await game.advance(1.5);
   state = await game.evaluate(report);
   assert.equal(state.action, null, 'not at the pier yet');
-  // at the pier's berth, lying along the pier with the nose out to sea
-  await game.evaluate(floatAt, [job.dest, 0, -job.skill.pier.facing * 180 / Math.PI]);
+  // against the pier, lying along it by its seaward end: where the dock hands can reach the float
+  await game.evaluate(layAlongside, [{ pier: job.skill.pier }]);
   await game.advance(1.5);
   state = await game.evaluate(report);
   assert.equal(state.action, 'UNLOAD', 'stopped at the pier');
   assert.equal(state.dock, null, 'no dock with a board here');
   await shootBoth('supplyrun-pier');
   const before = state.money;
-  const slip = await unload();
+  const slip = await unloadAll(game); // the dock hands carry the load out onto the pier first
+  assert.ok(slip, 'paid when the load is on the pier');
   assert.equal(slip.lines[0].id, 'pay');
   assert.equal(slip.lines[0].usd, job.pay);
   assert.ok(!slip.lines.some(line => line.id === 'fuel'), 'no fuel: no berth with a pump');
@@ -303,6 +349,8 @@ test('supply run: an urgent load to an outpost pier with no board; stopped at it
   assert.equal(state.money, before + slip.totalUsd);
   assert.equal(state.job, null);
   assert.equal(state.payload.kg, 0);
+  assert.ok(state.target, 'an outpost pier has no board: the yellow target leads to a dock with work');
+  assert.ok(state.objective.startsWith('Work | Work is posted at docks: ' + state.target.label + ', '), `that dock is named: ${state.objective}`);
   await game.advance(6.5);
   assert.equal((await game.evaluate(report)).mode, 'fly', 'lying at the pier, the aircraft comes to no harm');
   game.assertNoErrors();
@@ -376,6 +424,8 @@ test('water bomber: no load; scoop on the step, drop on the fire, and the job is
   assert.equal(slip.lines[0].id, 'pay');
   assert.equal(slip.lines[0].usd, job.pay);
   assert.equal(state.money, before + slip.totalUsd, 'paid by radio');
+  assert.ok(state.target, 'the fire is out: the yellow target leads to a dock with work');
+  assert.ok(state.objective.startsWith('Work | Work is posted at docks: ' + state.target.label + ', '), `that dock is named: ${state.objective}`);
   await shootBoth('bomber-paid');
   await game.advance(6.5);
   game.assertNoErrors();
