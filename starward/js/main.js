@@ -23,7 +23,7 @@ import { initMessages } from './ui/messages.js';
 import { initHud, drawHud, refreshLayout, hudLayout } from './ui/hud.js';
 import { initStation, renderStation } from './ui/station-ui.js';
 import { initMap, mapPoint } from './ui/map-ui.js';
-import { initMenu, showHowTo } from './ui/menu-ui.js';
+import { initMenu, showHowTo, showInstall } from './ui/menu-ui.js';
 import { initInput, updateContext } from './ui/input.js';
 import { initPwa } from './pwa.js';
 import { storage } from './game/storage.js';
@@ -116,7 +116,7 @@ function boot() {
   initMap(() => renderStation());
   initMenu({ toTitle, startCareer });
   initInput($('#gl'));
-  initPwa();
+  initPwa(showInstall);
   // embedded somewhere (a preview frame, an app shell): there is no games page above this one to go back to
   if (window.top !== window.self) for (const link of document.querySelectorAll('a.back')) link.hidden = true;
 

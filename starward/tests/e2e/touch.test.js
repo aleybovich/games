@@ -335,3 +335,29 @@ for (const [name, size] of PHONES) {
     game.assertNoErrors();
   });
 }
+
+test('an iPhone is shown how to add the game to its Home Screen; a computer is not', async () => {
+  const chromeOnIphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0.6778.73 Mobile/15E148 Safari/604.1';
+  const phone = await launchGame({ size: 'iphone16', touch: true, userAgent: chromeOnIphone });
+  games.push(phone);
+  const button = (await boxesOf(phone, ['#tInstall']))['#tInstall'];
+  assert.ok(button, 'the button is on the title screen');
+  assert.ok(button.x >= 0 && button.x + button.w <= 393 && button.y + button.h <= 852, 'inside the screen');
+  assert.equal(await phone.eval(() => document.querySelector('#tInstall').textContent), 'Add to Home Screen');
+  await phone.page.tap('#tInstall');
+  const text = await phone.eval(() => document.querySelector('#menu').hidden ? '' : document.querySelector('#menuBody').textContent);
+  assert.match(text, /Share/, 'it names the Share button');
+  assert.match(text, /address bar/, 'where Chrome keeps it');
+  assert.match(text, /Add to Home Screen/);
+  const panel = await boxesOf(phone, ['#menuBody', '[data-m="close"]']);
+  assert.ok(panel['[data-m="close"]'].y + panel['[data-m="close"]'].h <= 852, 'Got it is on the screen without scrolling');
+  await phone.screenshot();
+  await phone.page.tap('[data-m="close"]');
+  assert.ok(await phone.eval(() => document.querySelector('#menu').hidden), 'and it closes');
+  phone.assertNoErrors();
+
+  const desk = await launchGame({ size: 'hd' });
+  games.push(desk);
+  assert.equal((await boxesOf(desk, ['#tInstall']))['#tInstall'], null, 'no such button on a computer until the browser offers an install');
+  desk.assertNoErrors();
+});

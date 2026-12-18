@@ -34,6 +34,7 @@ starward/
     ships.js               every ship type as numbers (hull, shield, speed, guns, bounty)
     station-model.js       the port: contact, clear-to-enter, guidance beam, autodock path
     hud-layout.js          where everything on the flight screen goes, for a desktop and a phone either way up
+    install.js             an iPhone's steps for adding the game to the Home Screen
   js/engine/               drawing: three.js only, no rules
     three.js               `export const THREE = globalThis.THREE`
     glsl.js                shared shader chunks (noise, fbm)
@@ -281,6 +282,10 @@ node tools/gen-precache.mjs --check  fail if they are stale (the unit tests run 
 
 The unit test also walks the import graph from `main.js` and fails if a module is
 missing from the list.
+
+An iPhone has no install prompt a page can raise, so on one the title screen's button reads
+"Add to Home Screen" and shows where that browser keeps it (`model/install.js:
+iosInstallSteps`, wired in `pwa.js`). It stays hidden once installed and inside a frame.
 
 ## 10. Running inside a frame
 

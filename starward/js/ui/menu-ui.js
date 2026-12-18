@@ -63,6 +63,12 @@ export function showHowTo() {
   $('#menu').hidden = false;
 }
 
+/** An iPhone's way of putting the game on the Home Screen: `help` comes from `iosInstallSteps`. */
+export function showInstall(help) {
+  $('#menuBody').innerHTML = `<div class="eyebrow">Full screen, and with no internet</div><h2>Add to Home Screen</h2><p class="lead">An iPhone keeps this in ${help.browser}'s own menu, not on the page:</p><ol class="steps">${help.steps.map(step => `<li>${step}</li>`).join('')}</ol>${help.note ? `<p class="lead">${help.note}</p>` : ''}<div class="menu-actions"><button class="btn primary" data-m="close">Got it</button></div>`;
+  $('#menu').hidden = false;
+}
+
 export function initMenu(flow) {
   $('#menuBody').addEventListener('click', event => {
     const button = event.target.closest('button');

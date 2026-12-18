@@ -19,3 +19,6 @@
 .tog>span{flex:1 1 200px;min-width:0}
 @media (max-width:480px){.menu-panel{padding:18px 16px}.menu-panel h2{font-size:24px}}
 .menu-actions.top{margin:0 0 8px}
+.menu-panel .lead{color:var(--muted);margin:10px 0;line-height:1.5}
+.steps{margin:12px 0;padding-left:22px;display:flex;flex-direction:column;gap:10px;line-height:1.5}
+.steps b,.menu-panel .lead b{color:var(--ink);font-weight:600}
