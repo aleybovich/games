@@ -217,22 +217,25 @@ overlaps. To move anything on the flight screen, change the model and its test, 
 CSS position.
 
 On a phone the stick is the whole view (`#stickZone`): a thumb put down anywhere that is
-not a button gets the stick under it, either hand. The ring in the corner only shows
-where a thumb usually rests. Fire, Burn (its fill is the afterburner tank), Msl (with the
+not a button gets the stick under it, either hand; nothing is drawn while no thumb is down
+(the layout keeps the corner where that thumb rests clear of the HUD). Fire, Burn (its fill is the afterburner tank), Msl (with the
 count) and Tgt sit on an arc beside the throttle bar; the "Fire buttons" setting
-(`settings.touchSide`) mirrors the lot. `gfx.js: baseFov()` widens the view on a tall
+(`settings.fireSide`, left by default: steer with the right thumb) mirrors the lot. `gfx.js: baseFov()` widens the view on a tall
 screen so the sideways field of view stays playable. The station is always marked on the
 scanner (a green diamond, held at the rim with its distance when out of range).
 
-A thumb stick cannot follow a ship crossing the view, so thumbs get aim help
-(`flight-model.js: aimHelp`, applied in `player.js: stickHelp`): while the stick or the Fire
-button is held and the hostile target is within `HELP_CONE` of the nose, the ship turns
-itself toward the lead point (at most `HELP_PULL` of its turn rate) and the stick is slowed
-when nearly on. A full push on the stick always wins. A broken ring round the crosshair
-shows it has hold; `settings.aimHelp` turns it off. The numbers were set with a simulated
-thumb (a quarter-second lag, a shaky slow stick) ambushed from behind: without help its
-guns were on target under a tenth of the time and one pirate mostly outlived 150 seconds;
-with it a single pirate takes ten to fifteen. Retune with that kind of run, not by feel.
+A thumb shoves the stick all the way and overshoots, so thumbs get aim help
+(`flight-model.js: steerAssist`, applied in `player.js: helpTarget`): while the stick or the
+Fire button is held and the hostile target is within `HELP_CONE` of the nose, a push toward it
+is held to what stops the nose on it (`HELP_SETTLE` per radian still to go), a stick at rest
+gets a gentle pull, and sideways stick is damped near it. A push away is never changed. On a
+phone the guns also bend onto the lead point from further off the nose (`weapons.js:
+AIM_ASSIST`, 0.42 rad against 0.1 for a mouse). A broken ring round the crosshair shows the
+help has hold; `settings.aimHelp` turns it off. Tune it with a simulated thumb that only
+knows what the screen shows, jams the stick (full at 12 degrees off), reacts a third of a
+second late and meets the packs the game sends: with guns alone it won 3 of 10 fights against
+one Jackal and none against two or more before this, and all of them after, with the guns on
+target about 30 to 55 per cent of the time.
 The target that is out of the view, behind or off to a side, gets an arrow at the edge.
 
 Flight buttons (`input.js: press`) act when a finger lifts off them, not on the click

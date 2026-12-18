@@ -2,6 +2,11 @@
 import { game } from './game/state.js';
 import { iosInstallSteps } from './model/install.js';
 
+/** Which version runs, for the bottom of the menu: the saved version's id, 'hub …' when the games page's worker
+ * serves the game, or 'not saved' (a first visit, or a page that cannot keep an offline copy). */
+let running = 'not saved';
+export const runningVersion = () => running;
+
 /** `showSteps(help)`: shows an iPhone's own way of adding the game to the Home Screen. */
 export function initPwa(showSteps) {
   // an embedded frame gets no offline copy: it has no worker file to fetch, and some refuse the API outright
@@ -17,6 +22,12 @@ export function initPwa(showSteps) {
     const ownWorkerUrl = new URL('sw.js', location.href).href;
     const servedByOwnWorker = !!sw.controller && sw.controller.scriptURL === ownWorkerUrl;
     let reloading = false;
+    sw.addEventListener('message', event => {
+      const version = event.data && event.data.version;
+      if (typeof version === 'string') running = version.replace(/^starward-/, '').replace(/^games-hub-/, 'hub ');
+    });
+    const ask = () => { if (sw.controller) sw.controller.postMessage('version'); };
+    ask(); sw.addEventListener('controllerchange', ask);
     sw.addEventListener('controllerchange', () => {
       if (!servedByOwnWorker || reloading || game.mode !== 'title') return;
       reloading = true;

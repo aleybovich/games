@@ -148,10 +148,10 @@ function initMouse(canvas) {
 function initTouch() {
   const input = game.input;
   // The stick: put a thumb down anywhere on the view that is not a button and it appears under it. Either thumb,
-  // any height: nothing to find or to miss. The ring at rest in the corner only shows where a thumb usually sits.
-  const zone = $('#stickZone'), live = $('#stickLive'), knob = $('#stickKnob'), rest = $('#stickRest');
+  // any height: nothing to find or to miss, and nothing drawn while no thumb is down.
+  const zone = $('#stickZone'), live = $('#stickLive'), knob = $('#stickKnob');
   let stickId = null, ox = 0, oy = 0;
-  const releaseStick = () => { stickId = null; input.stick = false; input.sx = input.sy = 0; live.style.display = 'none'; rest.classList.remove('away'); };
+  const releaseStick = () => { stickId = null; input.stick = false; input.sx = input.sy = 0; live.style.display = 'none'; };
   zone.addEventListener('pointerdown', e => {
     audio.init();
     if (stickId !== null) return;          // a thumb already on the stick keeps it
@@ -161,7 +161,6 @@ function initTouch() {
     live.style.display = 'block'; live.style.left = ox + 'px'; live.style.top = oy + 'px';
     knob.style.transform = 'translate(0,0)';
     input.stick = true; input.sx = 0; input.sy = 0;
-    rest.classList.add('away');
   });
   zone.addEventListener('pointermove', e => {
     if (e.pointerId !== stickId) return;

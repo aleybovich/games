@@ -22,3 +22,4 @@
 .menu-panel .lead{color:var(--muted);margin:10px 0;line-height:1.5}
 .steps{margin:12px 0;padding-left:22px;display:flex;flex-direction:column;gap:10px;line-height:1.5}
 .steps b,.menu-panel .lead b{color:var(--ink);font-weight:600}
+.app-version{margin-top:18px;font-family:var(--f-mono);font-size:11px;color:var(--muted);letter-spacing:.06em}

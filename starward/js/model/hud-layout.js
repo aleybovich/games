@@ -12,7 +12,7 @@ const STALK_ROOM = 1.3;               // of the disc's half-height: room above i
 const SPEED_LINE = 18;                // the line of text under the disc
 
 // the touch controls: a big FIRE button with three smaller ones in an arc round it, the throttle beside them,
-// and a ring that shows where the stick thumb usually rests (the stick itself appears wherever the thumb lands)
+// and the corner where the steering thumb usually rests, kept clear (the stick appears wherever the thumb lands)
 const FIRE_R = 44, SMALL_R = 28, ARC_GAP = 8, THROTTLE_W = 40, THROTTLE_GAP = 12, STICK_R = 62;
 const ARC = FIRE_R + ARC_GAP + SMALL_R;
 const LOG_MAX = 560, LOG_MIN = 240;

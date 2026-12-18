@@ -5,7 +5,7 @@ import { initParticles } from './engine/particles.js';
 import { initFx, initDust, initTunnel, clearFx } from './engine/fx.js';
 import { buildModels, cloneModel, enginesOf } from './engine/ships.js';
 import { genGalaxy, pickStart, SYSTEMS_PER_GALAXY } from './model/galaxy.js';
-import { loadCareer, saveCareer, newCareer, loadSettings } from './model/career.js';
+import { loadCareer, saveCareer, newCareer, loadSettings, saveSettings } from './model/career.js';
 import { game, galaxyNow, systemNow } from './game/state.js';
 import { on, msg } from './game/bus.js';
 import { audio } from './game/audio.js';
@@ -125,6 +125,12 @@ function boot() {
     const S = game.S;
     const tips = IS_TOUCH ? TOUCH_TIPS : TIPS;
     if (S.tips < tips.length) { msg(tips[S.tips], ''); S.tips++; save(); }
+    const settings = game.settings;
+    if (IS_TOUCH && (settings.stickTips || 0) < 3) {
+      const steer = settings.fireSide === 'right' ? 'left' : 'right';
+      msg(`Steer: put your ${steer} thumb anywhere on the view and drag. Fire, Msl and Burn are under the other thumb.`, '');
+      settings.stickTips = (settings.stickTips || 0) + 1; saveSettings(storage, settings);
+    }
   });
 
   $('#tFine').textContent = `${SYSTEMS_PER_GALAXY} systems per galaxy · galaxies without end`;

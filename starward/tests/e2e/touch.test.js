@@ -9,7 +9,9 @@ const PHONES = [
   ['an iPhone 16 upright inside the Claude app', 'iphone16app'],
   ['an older, shorter phone on its side', 'phone'],
 ];
-const CONTROLS = ['#topbar', '#stickRest', '#throttle', '#btnFire', '#btnBoost', '#btnMsl', '#btnTgt'];
+const CONTROLS = ['#topbar', '#throttle', '#btnFire', '#btnBoost', '#btnMsl', '#btnTgt'];
+/** Where the steering thumb usually rests: the corner the layout keeps clear for it. */
+const stickHome = game => game.eval(() => { const s = Starward.hudLayout().controls.stick; return { x: s.x, y: s.y }; });
 
 const games = [];
 after(async () => { for (const game of games) await game.close(); });
@@ -21,7 +23,7 @@ const boxesOf = (game, selectors) => game.eval(list => Object.fromEntries((Starw
   const shown = box && box.width > 0 && box.height > 0 && getComputedStyle(node).visibility !== 'hidden' && getComputedStyle(node).display !== 'none';
   return [sel, shown ? { x: box.left, y: box.top, w: box.width, h: box.height } : null];
 })), selectors);
-const ROUND = /^#(btn|stickRest)/;
+const ROUND = /^#btn/;
 const boxesCross = (a, b) => a.x < b.x + b.w - 0.5 && b.x < a.x + a.w - 0.5 && a.y < b.y + b.h - 0.5 && b.y < a.y + a.h - 0.5;
 /** Do two things overlap? The thumb buttons are round, and sit closer than their square boxes would allow. */
 function overlapOf(boxes, a, b) {
@@ -95,7 +97,7 @@ for (const [name, size] of PHONES) {
     const boxes = await boxesOf(game, CONTROLS);
     // three places a thumb might land: low on the left, the middle of the view, and the far side
     const spots = [
-      centre(boxes['#stickRest']),
+      await stickHome(game),
       { x: viewport.w / 2, y: viewport.h / 2 },
       viewport.h > viewport.w ? { x: viewport.w * 0.8, y: viewport.h * 0.45 } : { x: viewport.w * 0.3, y: viewport.h * 0.3 },
     ];
@@ -146,7 +148,7 @@ for (const [name, size] of PHONES) {
       const ship = npc.spawnShip('jackal', 'pirate', ahead, p.obj.position);
       ship.dmg = 0; p.target = null; game.testPirate = ship;
     });
-    const stick = centre(boxes['#stickRest']);
+    const stick = await stickHome(game);
     const steering = () => game.eval(() => { const i = Starward.game.input; return i.stick && Math.hypot(i.sx, i.sy) > 0.05; });
     await touch.press(1, stick);
     await touch.move(1, { x: stick.x + 12, y: stick.y });
@@ -209,7 +211,7 @@ for (const [name, size] of PHONES) {
       const nose = new THREE.Vector3(0, 0, -1).applyQuaternion(p.obj.quaternion);
       return nose.angleTo(game.testPirate.pos.clone().sub(p.obj.position));
     });
-    const stick = centre(boxes['#stickRest']);
+    const stick = await stickHome(game);
 
     await park();
     assert.ok(Math.abs(await off() - 0.25) < 0.01);
@@ -270,26 +272,29 @@ for (const [name, size] of PHONES) {
     game.assertNoErrors();
   });
 
-  test(`${name}: the Fire buttons setting swaps the sides`, async () => {
+  test(`${name}: fire is under the left thumb by default, and the Fire buttons setting moves it right for a left-handed pilot`, async () => {
     const before = await boxesOf(game, CONTROLS);
-    assert.ok(centre(before['#btnFire']).x > viewport.w / 2, 'fire starts on the right');
-    assert.ok(centre(before['#stickRest']).x < viewport.w / 2);
+    assert.ok(centre(before['#btnFire']).x < viewport.w / 2, 'fire starts on the left');
+    assert.ok(centre(before['#throttle']).x < viewport.w / 2, 'with the throttle');
+    assert.ok((await stickHome(game)).x > viewport.w / 2, 'leaving the right side to steer');
+    assert.equal(await game.eval(() => document.querySelector('#stickRest')), null, 'and no ring drawn there: the stick is wherever the thumb lands');
     await game.page.tap('#bMenu');
-    const menu = await boxesOf(game, ['[data-m="resume"]', '[data-set="touchSide:left"]']);
+    const menu = await boxesOf(game, ['[data-m="resume"]', '[data-set="fireSide:right"]']);
     assert.ok(menu['[data-m="resume"]'] && menu['[data-m="resume"]'].y + menu['[data-m="resume"]'].h <= viewport.h, 'Resume is on the screen without scrolling');
-    await game.page.locator('[data-set="touchSide:left"]').scrollIntoViewIfNeeded();
-    await game.page.tap('[data-set="touchSide:left"]');
+    assert.match(await game.eval(() => document.querySelector('.app-version').textContent), /^Version /, 'the menu says which version runs');
+    await game.page.locator('[data-set="fireSide:right"]').scrollIntoViewIfNeeded();
+    await game.page.tap('[data-set="fireSide:right"]');
     await game.page.locator('[data-m="resume"]').scrollIntoViewIfNeeded();
     await game.page.tap('[data-m="resume"]');
     const mirrored = await boxesOf(game, [...CONTROLS, '#ctx', '#log']);
-    assert.ok(centre(mirrored['#btnFire']).x < viewport.w / 2, 'fire is on the left now');
-    assert.ok(centre(mirrored['#throttle']).x < viewport.w / 2);
-    assert.ok(centre(mirrored['#stickRest']).x > viewport.w / 2, 'and the stick ring on the right');
+    assert.ok(centre(mirrored['#btnFire']).x > viewport.w / 2, 'fire is on the right now');
+    assert.ok(centre(mirrored['#throttle']).x > viewport.w / 2);
+    assert.ok((await stickHome(game)).x < viewport.w / 2, 'and the steering corner on the left');
     const names = Object.keys(mirrored);
     for (let i = 0; i < names.length; i++) for (let j = i + 1; j < names.length; j++) {
       assert.ok(!overlapOf(mirrored, names[i], names[j]), `mirrored, ${names[i]} and ${names[j]} do not overlap`);
     }
-    assert.equal(await game.eval(() => JSON.parse(localStorage.getItem('starward.settings.v1')).touchSide), 'left', 'and it is remembered');
+    assert.equal(await game.eval(() => JSON.parse(localStorage.getItem('starward.settings.v1')).fireSide), 'right', 'and it is remembered');
     game.assertNoErrors();
   });
 

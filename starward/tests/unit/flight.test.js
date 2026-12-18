@@ -1,7 +1,7 @@
 // The arithmetic of flying, docking and getting shot at.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cruiseSpeed, massLockReason, MASS_LOCK_RANGE, cabinHeat, boostTank, absorb, scannerBlip, mouseSteer, moveCrosshair, LOCKED_STEER, POINTER_STEER, GIMBAL, aimHelp, HELP_CONE, HELP_FULL, HELP_PULL, HELP_GRIP } from '../../js/model/flight-model.js';
+import { cruiseSpeed, massLockReason, MASS_LOCK_RANGE, cabinHeat, boostTank, absorb, scannerBlip, mouseSteer, moveCrosshair, LOCKED_STEER, POINTER_STEER, GIMBAL, steerAssist, HELP_CONE, HELP_PULL, HELP_SETTLE } from '../../js/model/flight-model.js';
 import { stationContact, clearToEnter, portGuidance, autoDockGoal, PORT_RADIUS, PORT_INNER_Z, PORT_OUTER_Z, MAX_DOCK_SPEED, RING_RADIUS, STATION_KINDS, radialOf } from '../../js/model/station-model.js';
 import { DIFFICULTIES, difficultyOf, shieldRegen, SHIELD_REST_SECONDS, SHIELD_TRICKLE, threatLevel, pirateCount, heavyChance, aimError } from '../../js/model/balance.js';
 import { SHIPS, isHostile, scaledStats, bountyFor } from '../../js/model/ships.js';
@@ -198,29 +198,33 @@ test('the mouse moves the crosshair across the screen exactly as far as it would
   assert.ok(back.x < Math.tan(GIMBAL));
 });
 
-test('aim help pulls the nose toward a target near it, and never beats a full push on the stick', () => {
-  // dead on: nothing to pull, but the stick is slowed so the nose stays put
-  const on = aimHelp(0, 0);
-  assert.equal(on.x, 0); assert.equal(on.y, 0); assert.equal(on.grip, HELP_GRIP);
-  // a little off to the right and above: pulled right and up
-  const near = aimHelp(0.1, 0.05);
-  assert.ok(near.x > 0 && near.y > 0, 'toward the target');
-  assert.ok(Math.abs(near.y / near.x - 0.5) < 1e-9, 'straight at it');
-  assert.ok(near.grip > 0 && near.grip < HELP_GRIP);
-  // left and below pulls left and down
-  const other = aimHelp(-0.2, -0.2);
-  assert.ok(other.x < 0 && other.y < 0);
-  // the pull grows with the error, then holds at its cap inside the full-strength ring
-  assert.ok(Math.hypot(aimHelp(0.05, 0).x) < Math.hypot(aimHelp(0.2, 0).x));
-  assert.ok(Math.abs(aimHelp(HELP_FULL, 0).x - HELP_PULL) < 1e-9);
-  // it fades to nothing at the edge of the cone, and there is none outside
-  assert.ok(aimHelp((HELP_FULL + HELP_CONE) / 2, 0).x < HELP_PULL);
-  assert.deepEqual(aimHelp(HELP_CONE, 0), { x: 0, y: 0, grip: 0 });
-  assert.deepEqual(aimHelp(0, -1.5), { x: 0, y: 0, grip: 0 });
-  // whatever the angle, the pull is under the stick's full push: the pilot can always turn away
-  for (let a = 0; a < HELP_CONE; a += 0.01) for (const [cx, cy] of [[1, 0], [0.7, 0.7], [0, -1]]) {
-    const h = aimHelp(a * cx, a * cy);
-    assert.ok(Math.hypot(h.x, h.y) <= HELP_PULL + 1e-9);
-    assert.ok(1 - h.grip > Math.hypot(h.x, h.y), 'a full push away still wins');
+test('aim help: a thumb shoved toward a pirate slows the nose onto it instead of flying past', () => {
+  // full stick straight at a pirate 0.1 rad to the right: the turn is cut to what stops on it
+  const near = steerAssist(0.1, 0, 1, 0);
+  assert.ok(Math.abs(near.x - 0.1 * HELP_SETTLE) < 1e-9, `turn ${near.x}`);
+  assert.equal(near.y, 0);
+  // the nearer the nose, the gentler the turn toward it
+  assert.ok(steerAssist(0.05, 0, 1, 0).x < steerAssist(0.2, 0, 1, 0).x);
+  // far enough out, a full push is a full turn
+  assert.equal(steerAssist(1 / HELP_SETTLE + 0.01, 0, 1, 0).x, 1);
+  // a stick at rest gets a gentle pull, never more than it takes to settle
+  const rest = steerAssist(0.2, 0.1, 0, 0);
+  assert.ok(rest.x > 0 && rest.y > 0, 'toward the target');
+  assert.ok(Math.abs(rest.y / rest.x - 0.5) < 1e-9, 'straight at it');
+  assert.ok(Math.hypot(rest.x, rest.y) <= HELP_PULL + 1e-9);
+  assert.ok(Math.hypot(...Object.values(steerAssist(0.02, 0, 0, 0))) <= 0.02 * HELP_SETTLE + 1e-9);
+  // sideways stick is damped with the nose on the target
+  assert.ok(Math.abs(steerAssist(0.05, 0, 0, 1).y) < 1);
+  // pushing away is never changed: the pilot can always turn off
+  for (const [yaw, pitch] of [[0.1, 0], [0.3, -0.2], [-0.5, 0.1]]) {
+    const off = Math.hypot(yaw, pitch), away = [-yaw / off, -pitch / off];
+    const turn = steerAssist(yaw, pitch, away[0], away[1]);
+    assert.ok(Math.abs(turn.x - away[0]) < 1e-9 && Math.abs(turn.y - away[1]) < 1e-9);
   }
+  // outside the cone the stick is the stick
+  assert.deepEqual(steerAssist(HELP_CONE, 0, 0.7, -0.3), { x: 0.7, y: -0.3 });
+  assert.deepEqual(steerAssist(0, -1.4, 0, 0), { x: 0, y: 0 });
+  // at the edge of the cone the help fades: a full push loses only a little
+  const edge = steerAssist(HELP_CONE - 0.01, 0, 1, 0).x;
+  assert.ok(edge > 0.9 && edge <= 1);
 });

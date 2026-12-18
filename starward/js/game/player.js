@@ -6,7 +6,7 @@ import { updateEngines } from '../engine/ships.js';
 import { explode, sparks, shieldHit } from '../engine/fx.js';
 import { approach, clamp } from '../model/rng.js';
 import { FUEL_TANK_LY, RANKS, rankOf } from '../model/equipment.js';
-import { cruiseSpeed, massLockReason, HOSTILE_LOCK_RANGE, MASS_LOCK_RANGE, cabinHeat, HEAT_DAMAGE_FROM, SCOOP_RANGE, BOOST_FACTOR, boostTank, mouseSteer, moveCrosshair, LOCKED_STEER, POINTER_STEER, aimHelp, HELP_RANGE } from '../model/flight-model.js';
+import { cruiseSpeed, massLockReason, HOSTILE_LOCK_RANGE, MASS_LOCK_RANGE, cabinHeat, HEAT_DAMAGE_FROM, SCOOP_RANGE, BOOST_FACTOR, boostTank, mouseSteer, moveCrosshair, LOCKED_STEER, POINTER_STEER, steerAssist, HELP_RANGE, HELP_CONE } from '../model/flight-model.js';
 import { stationContact, autoDockGoal, AUTODOCK_RANGE, MAX_DOCK_SPEED, portGuidance } from '../model/station-model.js';
 import { difficultyOf, shieldRegen } from '../model/balance.js';
 import { isHostile } from '../model/ships.js';
@@ -230,10 +230,10 @@ function readControls(dt) {
 }
 
 /**
- * Aim help for thumbs: while the stick or the Fire button is held and a hostile target is near the nose, the turn
- * the ship adds by itself and how much of the stick it takes away. Null when there is none to give.
+ * Aim help for thumbs: while the stick or the Fire button is held and a hostile target is near the nose, the
+ * target's lead point as angles off the nose ({ yaw, pitch }, radians), or null when there is no help to give.
  */
-function stickHelp() {
+function helpTarget() {
   const { player, input, settings } = game;
   if (settings.aimHelp === false || !(input.stick || input.fire)) return null;
   if (game.autopilot || game.cruise || game.hyper || player.view === 'rear') return null;
@@ -242,7 +242,7 @@ function stickHelp() {
   const origin = player.obj.position;
   if (target.pos.distanceTo(origin) > HELP_RANGE) return null;
   leadPoint(origin, PLAYER_BOLT_SPEED, target.pos, target.vel, v1).sub(origin).applyQuaternion(q2.copy(player.obj.quaternion).invert());
-  return aimHelp(Math.atan2(v1.x, -v1.z), Math.atan2(v1.y, Math.hypot(v1.x, v1.z)));
+  return { yaw: Math.atan2(v1.x, -v1.z), pitch: Math.atan2(v1.y, Math.hypot(v1.x, v1.z)) };
 }
 
 function autoDockControls(station) {
@@ -343,11 +343,11 @@ export function updatePlayer(dt) {
   player.boost = boostTank(player.boost, wantBoost, dt, st.boost);
   if (wantBoost) targetSpeed = st.maxSpeed * BOOST_FACTOR;
 
-  const help = stickHelp();
-  player.helped = !!help && (help.x !== 0 || help.y !== 0 || help.grip > 0);
-  if (help) {
-    controls.pitch = controls.pitch * (1 - help.grip) + help.y;
-    controls.yaw = controls.yaw * (1 - help.grip) + help.x;
+  const aimAt = helpTarget();
+  player.helped = !!aimAt && Math.hypot(aimAt.yaw, aimAt.pitch) < HELP_CONE;
+  if (aimAt) {
+    const turn = steerAssist(aimAt.yaw, aimAt.pitch, clamp(controls.yaw, -1, 1), clamp(controls.pitch, -1, 1));
+    controls.yaw = turn.x; controls.pitch = turn.y;
   }
   // slower ships turn tighter
   const agility = 1 + (1 - clamp(Math.abs(player.speed) / st.maxSpeed, 0, 1)) * 0.5;
