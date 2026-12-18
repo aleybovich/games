@@ -9,6 +9,7 @@ import { deckOf } from '../rescue/deck-model.js';
 import { createPartyView } from '../rescue/party-view.js';
 import { createPassengersView } from '../passengers/passengers-view.js';
 import { createMechanicView } from '../mechanic/mechanic-view.js';
+import { createShowCargo } from '../cargo/cargo-service.js';
 import { feelPlane, createSmoothness, smoothLanding, smoothReport, smoothScore } from './smoothness-model.js';
 import { isAtPickupSpot, placeRandom, planPickupNear, planSightsAlong, sightArea } from './skills-model.js';
 
@@ -161,5 +162,6 @@ export function createMissionsService(sim) {
     showSurvivors,
     showPassengers,
     showMechanic,
+    showCargo: createShowCargo(sim),
   };
 }

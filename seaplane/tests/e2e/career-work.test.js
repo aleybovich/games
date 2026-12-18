@@ -7,6 +7,7 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { layAlongside, unloadAll } from '../harness/alongside.mjs';
 import { launchGame } from '../harness/game.mjs';
 
 const ARTIFACTS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'artifacts');
@@ -111,14 +112,17 @@ async function takeFirstJob() {
   return (await game.evaluate(report)).job;
 }
 
-/** Parks at the job's destination with `fuelKg` aboard, waits for the berth and presses UNLOAD. Returns the state and the slip. */
+/**
+ * Lays a float against the job's destination dock with `fuelKg` aboard, waits for the berth and presses UNLOAD; a
+ * load of goods is paid once the dock hands have carried it out. Returns the state and the slip.
+ */
 async function deliverAt(job, fuelKg) {
-  await game.evaluate(parkAt, [job.dest.id, fuelKg]);
+  await game.evaluate(layAlongside, [job.dest.id, fuelKg]);
   await game.advance(SETTLE_S);
   assert.equal((await game.evaluate(report)).action, 'UNLOAD');
-  await game.evaluate(pressAction);
-  await game.advance(0.1);
-  return { state: await game.evaluate(report), slip: await game.evaluate(() => window.SeaplaneSim.service('career').lastSlip()) };
+  const slip = await unloadAll(game);
+  assert.ok(slip, 'paid');
+  return { state: await game.evaluate(report), slip };
 }
 
 function lineUsd(slip, id) {
