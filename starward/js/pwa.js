@@ -2,10 +2,12 @@
 import { game } from './game/state.js';
 
 export function initPwa() {
-  const canWork = 'serviceWorker' in navigator && location.protocol !== 'file:';
+  // some embedded frames expose the API and then refuse it: treat any refusal as "no offline copy"
+  let canWork = false;
+  try { canWork = 'serviceWorker' in navigator && !!navigator.serviceWorker && location.protocol !== 'file:'; } catch (error) { canWork = false; }
   if (canWork) {
     addEventListener('load', () => {
-      navigator.serviceWorker.register('sw.js').catch(error => console.warn('Service worker not registered:', error));
+      try { navigator.serviceWorker.register('sw.js').catch(error => console.warn('Service worker not registered:', error.message)); } catch (error) { /* refused outright */ }
     });
     // A new version took over while this page was open: load it, unless a flight is under way.
     // Not on a first visit, and not when the games hub's worker served the page.

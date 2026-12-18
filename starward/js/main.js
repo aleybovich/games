@@ -25,6 +25,7 @@ import { initMap } from './ui/map-ui.js';
 import { initMenu, showHowTo } from './ui/menu-ui.js';
 import { initInput, updateContext } from './ui/input.js';
 import { initPwa } from './pwa.js';
+import { storage } from './game/storage.js';
 
 function fatal() {
   $('#fatal').hidden = false;
@@ -39,7 +40,7 @@ function showFlightUi(show) {
 
 /** The title screen orbits the station of the saved career's system, or the starting one. */
 function toTitle() {
-  const saved = loadCareer(localStorage);
+  const saved = loadCareer(storage);
   game.mode = 'title';
   game.paused = false;
   game.cruise = false; game.autopilot = false; game.hyper = null;
@@ -54,6 +55,7 @@ function toTitle() {
   if (game.player.model) game.player.model.visible = false;
 }
 
+const NEW_CAREER_LABEL = 'New career';
 const TIPS = [
   'Point at the station and press J to cruise there. C auto-docks once you are within 14 km.',
   'Open the map with G, pick a system inside the blue ring, then press H to jump.',
@@ -91,7 +93,7 @@ function startCareer(career) {
 
 function boot() {
   if (!globalThis.THREE || !THREE.EffectComposer) { fatal(); return; }
-  game.settings = loadSettings(localStorage);
+  game.settings = loadSettings(storage);
   try { initGfx($('#gl')); } catch (error) { console.error(error); fatal(); return; }
   applyQuality(game.settings.quality);
   initParticles(); initFx(); initDust(); initTunnel();
@@ -113,6 +115,8 @@ function boot() {
   initMenu({ toTitle, startCareer });
   initInput($('#gl'));
   initPwa();
+  // embedded somewhere (a preview frame, an app shell): there is no games page above this one to go back to
+  if (window.top !== window.self) for (const link of document.querySelectorAll('a.back')) link.hidden = true;
 
   on('hud', show => showFlightUi(show));
   on('launched', () => {
@@ -122,12 +126,20 @@ function boot() {
   });
 
   $('#tFine').textContent = `${SYSTEMS_PER_GALAXY} systems per galaxy · galaxies without end`;
-  $('#tContinue').onclick = () => { audio.init(); const saved = loadCareer(localStorage); if (saved) startCareer(saved); };
+  $('#tContinue').onclick = () => { audio.init(); const saved = loadCareer(storage); if (saved) startCareer(saved); };
   $('#tNew').onclick = () => {
     audio.init();
-    if (loadCareer(localStorage) && !confirm('Start a new career? The saved one will be replaced.')) return;
+    // a saved career is only replaced on a second press (no browser dialog: embedded pages cannot show one)
+    const button = $('#tNew');
+    if (loadCareer(storage) && !button.dataset.armed) {
+      button.dataset.armed = '1';
+      button.textContent = 'Replace the saved career?';
+      setTimeout(() => { delete button.dataset.armed; button.textContent = NEW_CAREER_LABEL; }, 4000);
+      return;
+    }
+    delete button.dataset.armed; button.textContent = NEW_CAREER_LABEL;
     const career = newCareer();
-    saveCareer(localStorage, career);
+    saveCareer(storage, career);
     startCareer(career);
   };
   $('#tHow').onclick = () => showHowTo();

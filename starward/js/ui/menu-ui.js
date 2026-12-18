@@ -7,6 +7,7 @@ import { on, emit } from '../game/bus.js';
 import { audio } from '../game/audio.js';
 import { $, fmt } from './dom.js';
 import { isMapOpen } from './map-ui.js';
+import { storage } from '../game/storage.js';
 
 const toggle = (key, label, isOn) => `<div class="tog"><span>${label}</span><button class="sw ${isOn ? 'on' : ''}" data-set="${key}" aria-pressed="${isOn}" aria-label="${label}"></button></div>`;
 
@@ -27,7 +28,7 @@ export function toggleSetting(key) {
   else s[key] = !s[key];
   if (key === 'sound') audio.setSound(s.sound);
   if (key === 'music') audio.setMusic(s.music);
-  saveSettings(localStorage, s);
+  saveSettings(storage, s);
 }
 
 function controlsHTML() {
@@ -68,7 +69,7 @@ export function initMenu(flow) {
       return;
     }
     if (button.dataset.m === 'resume' || button.dataset.m === 'close') closeMenu();
-    if (button.dataset.m === 'title') { saveCareer(localStorage, game.S); closeMenu(); flow.toTitle(); }
+    if (button.dataset.m === 'title') { saveCareer(storage, game.S); closeMenu(); flow.toTitle(); }
   });
   on('dead', info => {
     const lost = `Rank ${info.rank}, ${info.kills} kills, ${fmt(info.earned)} credits earned along the way.`;
@@ -83,9 +84,9 @@ export function initMenu(flow) {
   });
   $('#dRestore').onclick = () => {
     $('#dead').hidden = true;
-    if ($('#dRestore').dataset.ejected) { ejectCareer(game.S); saveCareer(localStorage, game.S); flow.startCareer(game.S); return; }
-    const saved = loadCareer(localStorage);
+    if ($('#dRestore').dataset.ejected) { ejectCareer(game.S); saveCareer(storage, game.S); flow.startCareer(game.S); return; }
+    const saved = loadCareer(storage);
     if (saved) flow.startCareer(saved); else flow.toTitle();
   };
-  $('#dNew').onclick = () => { const career = newCareer(); saveCareer(localStorage, career); $('#dead').hidden = true; flow.startCareer(career); };
+  $('#dNew').onclick = () => { const career = newCareer(); saveCareer(storage, career); $('#dead').hidden = true; flow.startCareer(career); };
 }

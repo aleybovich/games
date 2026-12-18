@@ -16,6 +16,7 @@ import { buildSystem, buildDeepSpace, clearEntities } from './world.js';
 import { spawnPolice, spawnTrader, spawnPirates, spawnKryl, spawnBoss, removeShip } from './npc.js';
 import { bump } from './player.js';
 import { POD_REWARD } from './weapons.js';
+import { storage } from './storage.js';
 
 const COUNTDOWN = 3;
 const TUNNEL_SECONDS = 2.6;
@@ -26,7 +27,7 @@ const DEEP_RECHARGE_SECONDS = 25;
 const ARRIVAL_DISTANCE = 16000;
 const LEGAL_FADE_PER_JUMP = 8;
 
-export function save() { saveCareer(localStorage, game.S); }
+export function save() { saveCareer(storage, game.S); }
 
 /* ---------- hyperspace ---------- */
 
