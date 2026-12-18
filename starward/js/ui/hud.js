@@ -166,11 +166,11 @@ function drawPlaces(origin, facing, small) {
       const portAt = project(port);
       if (portAt && local.z > 0) {
         const s = clamp(70 * 900 / Math.max(200, port.distanceTo(origin)), 10, 120);
-        g.strokeStyle = ok ? C.green : C.amber; g.lineWidth = 2; g.beginPath(); g.arc(portAt.x, portAt.y, s, 0, TAU); g.stroke();
+        g.strokeStyle = ok || game.guided ? C.green : C.amber; g.lineWidth = 2; g.beginPath(); g.arc(portAt.x, portAt.y, s, 0, TAU); g.stroke();
       }
       const lined = align < DOCK_ALIGN && radialOf(local) < 70 && local.z > 0;
-      const tip = game.autopilot ? 'DOCKING COMPUTER ACTIVE' : ok ? 'CLEAR TO ENTER' : local.z < 0 ? 'PORT IS ON THE FAR SIDE' : !lined ? 'LINE UP WITH THE PORT' : `SLOW DOWN · UNDER ${MAX_DOCK_SPEED} M/S`;
-      g.textAlign = 'center'; g.font = '600 12px "Chakra Petch",sans-serif'; g.fillStyle = ok ? C.green : C.amber;
+      const tip = game.autopilot ? 'DOCKING COMPUTER ACTIVE' : game.guided ? 'GUIDANCE BEAM HAS YOU · FLY IN' : ok ? 'CLEAR TO ENTER' : local.z < 0 ? 'PORT IS ON THE FAR SIDE' : !lined ? 'LINE UP WITH THE PORT' : `SLOW DOWN · UNDER ${MAX_DOCK_SPEED} M/S`;
+      g.textAlign = 'center'; g.font = '600 12px "Chakra Petch",sans-serif'; g.fillStyle = ok || game.guided ? C.green : C.amber;
       g.fillText(tip, W / 2, H * 0.22 + (small ? 30 : 0));
     }
   }

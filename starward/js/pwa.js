@@ -2,9 +2,9 @@
 import { game } from './game/state.js';
 
 export function initPwa() {
-  // some embedded frames expose the API and then refuse it: treat any refusal as "no offline copy"
+  // an embedded frame gets no offline copy: it has no worker file to fetch, and some refuse the API outright
   let canWork = false;
-  try { canWork = 'serviceWorker' in navigator && !!navigator.serviceWorker && location.protocol !== 'file:'; } catch (error) { canWork = false; }
+  try { canWork = 'serviceWorker' in navigator && !!navigator.serviceWorker && location.protocol !== 'file:' && window.top === window.self; } catch (error) { canWork = false; }
   if (canWork) {
     addEventListener('load', () => {
       try { navigator.serviceWorker.register('sw.js').catch(error => console.warn('Service worker not registered:', error.message)); } catch (error) { /* refused outright */ }

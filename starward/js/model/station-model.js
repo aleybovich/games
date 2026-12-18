@@ -18,6 +18,11 @@ export const STATION_KINDS = {
 };
 export const MAX_DOCK_SPEED = 190;      // m/s
 export const DOCK_ALIGN = -0.82;        // forward . axis must be below this (heading into the port)
+export const ENTRY_ALIGN = -0.5;        // inside the bay, anything pointing roughly inward is let through
+export const DOCK_DEPTH_Z = 132;        // the ship is taken in hand once it is this far into the bay
+export const GUIDE_REACH = 460;         // the guidance beam: how far out from the hub it reaches along the axis
+export const GUIDE_RADIUS = 135;        // and how far off the axis it can still catch a ship
+export const GUIDE_SPEED = 160;         // the speed it holds an arriving ship to
 export const STATION_CLEARANCE = 500;   // treat the station as a sphere of this radius for mass lock
 export const AUTODOCK_RANGE = 14000;
 const STANDOFF_RADIUS = 1150;        // the docking computer keeps this far from the axis while beside the station
@@ -28,9 +33,9 @@ export const radialOf = local => Math.hypot(local.x, local.y);
 
 /**
  * What a ship at `local` (station frame) is touching.
- *   'dock'        inside the port, slow and lined up: docked
- *   'fast'        inside the port but over the speed limit
- *   'misaligned'  inside the port but not heading in
+ *   'dock'        well inside the bay, slow and heading in: docked
+ *   'fast'        inside the bay but over the speed limit
+ *   'misaligned'  inside the bay but pointing out of it
  *   'hull'        hit the hub
  *   'ring'        hit a habitat ring
  *   null          clear
@@ -40,8 +45,9 @@ export function stationContact(local, speed, align, cruising = false, kind = 'ri
   const radial = radialOf(local);
   const inPort = local.z > PORT_INNER_Z && local.z < PORT_OUTER_Z && radial < PORT_RADIUS;
   if (inPort) {
-    if (align < DOCK_ALIGN && speed <= MAX_DOCK_SPEED && !cruising) return 'dock';
-    return speed > MAX_DOCK_SPEED ? 'fast' : 'misaligned';
+    if (speed > MAX_DOCK_SPEED || cruising) return 'fast';
+    if (align > ENTRY_ALIGN) return 'misaligned';
+    return local.z < DOCK_DEPTH_Z ? 'dock' : null;     // flying down the bay until the clamps take over
   }
   // the bay is a hole in the hub's front face: the lip in front of the port mouth is not hull
   const inBayMouth = radial < PORT_RADIUS && local.z >= PORT_OUTER_Z;
@@ -58,7 +64,20 @@ export function stationContact(local, speed, align, cruising = false, kind = 'ri
 
 /** True when a ship at `local` heading along `align` could fly straight in. */
 export function clearToEnter(local, speed, align) {
-  return align < DOCK_ALIGN && radialOf(local) < PORT_RADIUS + 6 && local.z > 0 && speed <= MAX_DOCK_SPEED;
+  return align < DOCK_ALIGN && radialOf(local) < PORT_RADIUS - 6 && local.z > 0 && speed <= MAX_DOCK_SPEED;
+}
+
+/**
+ * The station's guidance beam. A ship in front of the port and heading roughly at it is eased onto the
+ * axis and held to a safe speed, so the last few hundred metres forgive a sloppy line.
+ * Returns null out of the beam, else { pull: metres per second toward the axis, speedLimit }.
+ */
+export function portGuidance(local, align) {
+  const radial = radialOf(local);
+  if (local.z < DOCK_DEPTH_Z || local.z > HUB_FRONT_Z + GUIDE_REACH || radial > GUIDE_RADIUS || align > -0.7) return null;
+  // gentle at the edge of its reach, firm at the mouth
+  const near = 1 - clamp((local.z - HUB_FRONT_Z) / GUIDE_REACH, 0, 1);
+  return { pull: Math.min(radial * 3, 22 + 70 * near), speedLimit: GUIDE_SPEED };
 }
 
 /**

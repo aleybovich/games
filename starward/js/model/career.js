@@ -50,7 +50,7 @@ export function saveCareer(storage, career) {
   try { storage.setItem(SAVE_KEY, JSON.stringify(career)); } catch (error) { /* private mode or full: play on unsaved */ }
 }
 
-export const DEFAULT_SETTINGS = { sound: true, music: true, quality: 'high', invert: false, mouse: true, stickRoll: false, cockpit: true, difficulty: 'standard' };
+export const DEFAULT_SETTINGS = { sound: true, music: true, quality: 'high', invert: false, mouse: true, stickRoll: false, cockpit: true, difficulty: 'standard', steer: 'normal' };
 export function loadSettings(storage) {
   let saved = {};
   try { saved = JSON.parse(storage.getItem(SETTINGS_KEY) || '{}') || {}; } catch (error) { saved = {}; }

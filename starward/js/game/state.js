@@ -18,6 +18,7 @@ export const game = {
   market: null, offers: [],
   npcs: [], bolts: [], missiles: [], cans: [], pending: [],
   spawnTimer: 10,
+  guided: false,          // the station's guidance beam has the ship
   player: {
     obj: new THREE.Object3D(), model: null, engines: null,
     speed: 0, throttle: 0, rot: new THREE.Vector3(), prev: new THREE.Vector3(),

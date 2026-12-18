@@ -14,7 +14,9 @@ const toggle = (key, label, isOn) => `<div class="tog"><span>${label}</span><but
 export function settingsHTML() {
   const s = game.settings;
   const levels = Object.entries(DIFFICULTIES).map(([id, level]) => `<button class="seg ${s.difficulty === id ? 'on' : ''}" data-set="difficulty:${id}">${level.name}</button>`).join('');
+  const steering = [['gentle', 'Gentle'], ['normal', 'Normal'], ['quick', 'Quick']].map(([id, name]) => `<button class="seg ${(s.steer || 'normal') === id ? 'on' : ''}" data-set="steer:${id}">${name}</button>`).join('');
   return `<div class="tog"><span>Difficulty<small>How hard enemies hit, how well they aim, how many come.</small></span><div class="segs">${levels}</div></div>`
+    + `<div class="tog"><span>Steering<small>How fast the ship turns for the same push on the controls.</small></span><div class="segs">${steering}</div></div>`
     + toggle('sound', 'Sound', s.sound) + toggle('music', 'Music', s.music)
     + toggle('quality', 'High graphics (bloom, sharper image)', s.quality === 'high')
     + toggle('invert', 'Invert pitch', s.invert)
@@ -23,7 +25,7 @@ export function settingsHTML() {
 
 export function toggleSetting(key) {
   const s = game.settings;
-  if (key.startsWith('difficulty:')) s.difficulty = key.split(':')[1];
+  if (key.includes(':')) { const [name, value] = key.split(':'); s[name] = value; }
   else if (key === 'quality') { s.quality = s.quality === 'high' ? 'low' : 'high'; applyQuality(s.quality); emit('quality'); }
   else s[key] = !s[key];
   if (key === 'sound') audio.setSound(s.sound);

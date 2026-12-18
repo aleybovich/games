@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cruiseSpeed, massLockReason, MASS_LOCK_RANGE, cabinHeat, boostTank, absorb, scannerBlip } from '../../js/model/flight-model.js';
-import { stationContact, clearToEnter, autoDockGoal, PORT_RADIUS, PORT_INNER_Z, PORT_OUTER_Z, MAX_DOCK_SPEED, RING_RADIUS, STATION_KINDS, radialOf } from '../../js/model/station-model.js';
+import { stationContact, clearToEnter, portGuidance, autoDockGoal, PORT_RADIUS, PORT_INNER_Z, PORT_OUTER_Z, MAX_DOCK_SPEED, RING_RADIUS, STATION_KINDS, radialOf } from '../../js/model/station-model.js';
 import { DIFFICULTIES, difficultyOf, shieldRegen, SHIELD_REST_SECONDS, SHIELD_TRICKLE, threatLevel, pirateCount, heavyChance, aimError } from '../../js/model/balance.js';
 import { SHIPS, isHostile, scaledStats, bountyFor } from '../../js/model/ships.js';
 import { newCareer } from '../../js/model/career.js';
@@ -45,19 +45,54 @@ test('the scanner drops contacts beyond its range and keeps their bearing', () =
   assert.ok(ahead.y < 0 && ahead.lift > 0 && ahead.x === 0);
 });
 
-test('docking: slow and lined up gets in; fast, crooked or off-centre does not', () => {
-  const inPort = { x: 10, y: 5, z: (PORT_INNER_Z + PORT_OUTER_Z) / 2 };
-  assert.equal(stationContact(inPort, 120, -0.95), 'dock');
-  assert.equal(stationContact(inPort, MAX_DOCK_SPEED + 50, -0.95), 'fast');
-  assert.equal(stationContact(inPort, 120, -0.3), 'misaligned');
-  assert.equal(stationContact(inPort, 120, -0.95, true), 'misaligned');
+test('docking: slow and heading in gets in; fast, backwards or off-centre does not', () => {
+  const deep = { x: 10, y: 5, z: PORT_INNER_Z + 30 };          // well down the bay
+  const mouth = { x: 10, y: 5, z: PORT_OUTER_Z - 10 };         // just inside the mouth
+  assert.equal(stationContact(deep, 120, -0.95), 'dock');
+  assert.equal(stationContact(mouth, 120, -0.95), null, 'the ship flies down the bay before the clamps take it');
+  assert.equal(stationContact(deep, 120, -0.6), 'dock', 'a sloppy heading still docks once inside');
+  assert.equal(stationContact(deep, MAX_DOCK_SPEED + 50, -0.95), 'fast');
+  assert.equal(stationContact(mouth, MAX_DOCK_SPEED + 50, -0.95), 'fast');
+  assert.equal(stationContact(deep, 120, -0.3), 'misaligned');
+  assert.equal(stationContact(deep, 120, -0.95, true), 'fast', 'never under cruise drive');
   assert.equal(stationContact({ x: PORT_RADIUS + 30, y: 0, z: 100 }, 120, -0.95), 'hull');
   assert.equal(stationContact({ x: RING_RADIUS, y: 0, z: 0 }, 100, 0), 'ring');
   assert.equal(stationContact({ x: RING_RADIUS, y: 0, z: 0 }, 100, 0, false, 'spindle'), null);
   assert.equal(stationContact({ x: 30, y: 0, z: -500 }, 100, 0, false, 'spindle'), 'hull');
   assert.equal(stationContact({ x: 30, y: 0, z: -500 }, 100, 0, false, 'ring'), null);
   assert.equal(stationContact({ x: 0, y: 0, z: 900 }, 100, -1), null);
-  for (const kind of Object.keys(STATION_KINDS)) assert.equal(stationContact(inPort, 100, -1, false, kind), 'dock');
+  for (const kind of Object.keys(STATION_KINDS)) assert.equal(stationContact(deep, 100, -1, false, kind), 'dock');
+});
+
+test('"clear to enter" is only shown where flying straight on really does get in', () => {
+  for (let x = 0; x < 140; x += 2) {
+    if (!clearToEnter({ x, y: 0, z: 400 }, 120, -1)) continue;
+    // straight down the axis direction from there, to the back of the bay
+    let outcome = null;
+    for (let z = 400; z > PORT_INNER_Z && outcome === null; z -= 2) outcome = stationContact({ x, y: 0, z }, 120, -1);
+    assert.equal(outcome, 'dock', `from ${x} m off the axis`);
+  }
+});
+
+test('the guidance beam catches a ship that is a little off line and brings it in', () => {
+  assert.equal(portGuidance({ x: 0, y: 0, z: 2000 }, -1), null, 'out of reach');
+  assert.equal(portGuidance({ x: 300, y: 0, z: 300 }, -1), null, 'too far off the axis');
+  assert.equal(portGuidance({ x: 50, y: 0, z: 300 }, 0.2), null, 'not heading in');
+  assert.ok(portGuidance({ x: 0, y: 0, z: 300 }, -1).speedLimit < MAX_DOCK_SPEED, 'it holds the ship under the port speed limit');
+  // a ship 100 m off the axis, 400 m out, flying straight in at the guided speed: the lip would stop it otherwise
+  for (const start of [100, 70, 40]) {
+    const local = { x: start, y: 0, z: 400 };
+    let outcome = null;
+    for (let t = 0; t < 20 && outcome === null; t += 1 / 30) {
+      const guide = portGuidance(local, -1);
+      const speed = guide ? guide.speedLimit : 180;
+      if (guide) local.x = Math.max(0, local.x - guide.pull / 30);
+      local.z -= speed / 30;
+      outcome = stationContact(local, speed, -1);
+    }
+    assert.equal(outcome, 'dock', `from ${start} m off the axis`);
+  }
+  assert.ok(portGuidance({ x: 60, y: 0, z: 200 }, -1).pull > portGuidance({ x: 60, y: 0, z: 600 }, -1).pull, 'firmer near the mouth');
 });
 
 test('the docking computer reaches the port from anywhere without touching the station', () => {

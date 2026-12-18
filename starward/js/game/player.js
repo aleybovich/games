@@ -7,7 +7,7 @@ import { explode, sparks, shieldHit } from '../engine/fx.js';
 import { approach, clamp } from '../model/rng.js';
 import { FUEL_TANK_LY, RANKS, rankOf } from '../model/equipment.js';
 import { cruiseSpeed, massLockReason, HOSTILE_LOCK_RANGE, MASS_LOCK_RANGE, cabinHeat, HEAT_DAMAGE_FROM, SCOOP_RANGE, BOOST_FACTOR, boostTank } from '../model/flight-model.js';
-import { stationContact, autoDockGoal, AUTODOCK_RANGE, MAX_DOCK_SPEED } from '../model/station-model.js';
+import { stationContact, autoDockGoal, AUTODOCK_RANGE, MAX_DOCK_SPEED, portGuidance } from '../model/station-model.js';
 import { difficultyOf, shieldRegen } from '../model/balance.js';
 import { isHostile } from '../model/ships.js';
 import { game, stats } from './state.js';
@@ -21,7 +21,8 @@ const TARGET_RANGE = 12000;
 const SENSOR_RANGE = 15000;
 const CRASH_ALTITUDE = 40;
 const LOW_ALTITUDE = 2500;
-const MOUSE_DEADZONE = 0.05;
+const MOUSE_DEADZONE = 0.04;
+const STEER_RATES = { gentle: 0.72, normal: 1, quick: 1.3 };   // the Steering setting scales every turn rate
 const FUEL_SCOOP_RATE = 0.35;   // light-years per second
 
 /* ---------- state questions ---------- */
@@ -190,9 +191,13 @@ function readControls(dt) {
   if (keys.KeyQ) yaw -= 1;
   if (keys.KeyZ) yaw += 1;
   if (settings.mouse && input.mouseOn && !input.overUI && !IS_TOUCH) {
-    const eased = v => (Math.abs(v) < MOUSE_DEADZONE ? 0 : (v - Math.sign(v) * MOUSE_DEADZONE) / (1 - MOUSE_DEADZONE));
-    yaw += clamp(eased(input.mx) * 1.25, -1, 1);
-    pitch += clamp(-eased(input.my) * 1.25, -1, 1) * invert;
+    // small movements near the middle steer finely; the full turn rate comes only toward the edge
+    const eased = v => {
+      const past = Math.max(0, Math.abs(v) - MOUSE_DEADZONE) / (1 - MOUSE_DEADZONE);
+      return Math.sign(v) * Math.pow(Math.min(1, past), 1.6);
+    };
+    yaw += eased(input.mx);
+    pitch += -eased(input.my) * invert;
   }
   if (input.stick) {
     pitch += -input.sy * invert;
@@ -244,6 +249,15 @@ function checkHazards(dt, facing) {
   return game.mode === 'flight';
 }
 
+/** The guidance beam's hold on the ship right now, or null. */
+function guidanceNow() {
+  const { player, world } = game;
+  const station = world.station;
+  if (!station || player.grace > 0) return null;
+  const local = v1.copy(player.obj.position).sub(station.pos).applyQuaternion(station.qInv);
+  return portGuidance(local, forwardOf(player.obj.quaternion, v2).dot(station.axis));
+}
+
 function checkStation(facing) {
   const { player, world } = game;
   const station = world.station;
@@ -274,6 +288,18 @@ export function updatePlayer(dt) {
     targetSpeed = Math.min(auto.speed, st.maxSpeed);
     player.throttle = targetSpeed / st.maxSpeed;
   }
+  // the station's guidance beam eases an arriving ship onto the port's axis and holds its speed down
+  const guide = game.cruise ? null : guidanceNow();
+  game.guided = !!guide;
+  if (guide) {
+    targetSpeed = Math.min(targetSpeed, guide.speedLimit);
+    controls.boost = false;
+    const station = game.world.station;
+    const along = v3.copy(ship.position).sub(station.pos).dot(station.axis);
+    const toAxis = v3.copy(station.pos).addScaledVector(station.axis, along).sub(ship.position);
+    const off = toAxis.length();
+    if (off > 0.01) ship.position.addScaledVector(toAxis, Math.min(1, guide.pull * dt / off));
+  }
   // afterburner: a burst of speed from a tank that refills when you let go
   const wantBoost = controls.boost && !game.cruise && player.boost > 0.02 && (player.boosting || player.boost > 0.2);
   if (wantBoost && !player.boosting) audio.boost();
@@ -283,10 +309,13 @@ export function updatePlayer(dt) {
 
   // slower ships turn tighter
   const agility = 1 + (1 - clamp(Math.abs(player.speed) / st.maxSpeed, 0, 1)) * 0.5;
-  const pitchRate = 1.9 * st.turn * agility, yawRate = (game.autopilot ? 1.4 : 1.5 * agility) * st.turn, rollRate = 2.6 * st.turn;
-  player.rot.x = approach(player.rot.x, clamp(controls.pitch, -1, 1) * pitchRate, dt * 5);
-  player.rot.y = approach(player.rot.y, clamp(controls.yaw, -1, 1) * yawRate, dt * 5);
-  player.rot.z = approach(player.rot.z, clamp(controls.roll, -1, 1) * rollRate, dt * 7);
+  const steer = game.autopilot ? 1 : STEER_RATES[game.settings.steer] || 1;
+  const pitchRate = 1.45 * st.turn * agility * steer, yawRate = (game.autopilot ? 1.4 : 1.2 * agility * steer) * st.turn, rollRate = 2.4 * st.turn * steer;
+  // the ship answers the controls quickly and stops turning when they are let go: no long drift to fight
+  const answer = 1 - Math.exp(-dt * 10);
+  player.rot.x += (clamp(controls.pitch, -1, 1) * pitchRate - player.rot.x) * answer;
+  player.rot.y += (clamp(controls.yaw, -1, 1) * yawRate - player.rot.y) * answer;
+  player.rot.z += (clamp(controls.roll, -1, 1) * rollRate - player.rot.z) * answer;
   ship.rotateX(player.rot.x * dt); ship.rotateY(-player.rot.y * dt); ship.rotateZ(-player.rot.z * dt);
 
   if (game.cruise) {
