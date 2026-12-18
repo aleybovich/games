@@ -30,7 +30,7 @@ const POD_REWARD = 120;
 
 function gfxAssist() {
   const touch = typeof window !== 'undefined' && ((window.matchMedia && matchMedia('(pointer: coarse)').matches) || 'ontouchstart' in window);
-  return touch ? 0.17 : 0.1;   // radians: within this of the lead point, shots bend onto it
+  return touch ? 0.2 : 0.1;   // radians: within this of the lead point, shots bend onto it. A thumb gets more
 }
 
 // A bolt is two long crossed blades and a small disc at the head, all soft-edged and additive,

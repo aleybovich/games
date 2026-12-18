@@ -95,8 +95,10 @@ function project(world) {
 function edgeArrow(world, color, label) {
   point.copy(world).sub(gfx.camera.position).applyQuaternion(camInverse);
   const angle = Math.atan2(-point.y, point.x);
-  const x = W / 2 + Math.cos(angle) * W * 0.42, y = H / 2 + Math.sin(angle) * H * 0.38;
-  g.save(); g.translate(x, y); g.rotate(angle);
+  // on a tall screen the arrow keeps to the open band between the scanner and the thumbs
+  const x = W / 2 + Math.cos(angle) * W * 0.42, y = H / 2 + Math.sin(angle) * Math.min(H * 0.38, W * 0.5);
+  const size = IS_TOUCH ? 1.5 : 1;
+  g.save(); g.translate(x, y); g.rotate(angle); g.scale(size, size);
   g.fillStyle = color;
   g.beginPath(); g.moveTo(12, 0); g.lineTo(-6, -8); g.lineTo(-2, 0); g.lineTo(-6, 8); g.closePath(); g.fill();
   g.restore();
@@ -140,6 +142,11 @@ function drawReticle(origin, facing) {
       g.moveTo(nose.x - 9, nose.y + 5); g.lineTo(nose.x, nose.y); g.lineTo(nose.x + 9, nose.y + 5); g.stroke();
     }
   }
+  if (player.helped && !lock) {
+    // aim help has hold of the nose: a broken ring round the crosshair
+    g.strokeStyle = 'rgba(116,242,224,.45)'; g.lineWidth = 1.2; g.setLineDash([5, 7]);
+    g.beginPath(); g.arc(aim.x, aim.y, 30, 0, TAU); g.stroke(); g.setLineDash([]);
+  }
   const color = player.over ? C.red : lock ? C.green : 'rgba(116,242,224,.9)';
   g.strokeStyle = color; g.fillStyle = color; g.lineWidth = 1.5;
   const arm = 11, gap = 5 + player.kick * 5;
@@ -167,7 +174,8 @@ function drawShips(origin) {
     const at = project(ship.pos);
     const color = roleColor(ship);
     const isTarget = ship === player.target;
-    if (!at) { if (isTarget) edgeArrow(ship.pos, color, fmtDistance(distance)); continue; }
+    // out of the view, behind or off to a side: an arrow at the edge says which way to turn
+    if (!at || at.x < 0 || at.x > W || at.y < 0 || at.y > H) { if (isTarget) edgeArrow(ship.pos, color, fmtDistance(distance)); continue; }
     const s = clamp(ship.r * 900 / distance, isTarget ? 14 : 7, 60);
     g.strokeStyle = color; g.lineWidth = isTarget ? 1.8 : 1.1;
     const corner = s * 0.45;

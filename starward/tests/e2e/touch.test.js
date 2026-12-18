@@ -190,6 +190,63 @@ for (const [name, size] of PHONES) {
     game.assertNoErrors();
   });
 
+  test(`${name}: aim help draws the nose onto a pirate near the middle of the view, and can be switched off`, async () => {
+    const touch = await fingers(game);
+    const boxes = await boxesOf(game, CONTROLS);
+    // a pirate parked a quarter of a radian off the nose; returns how far off it is now
+    const park = () => game.eval(() => {
+      const { game, npc } = Starward, p = game.player;
+      game.spawnTimer = 1e9; p.grace = 99;
+      for (const ship of [...game.npcs]) if (ship.role === 'pirate') npc.removeShip(ship);
+      const at = new THREE.Vector3(Math.sin(0.25) * 1500, 0, -Math.cos(0.25) * 1500).applyQuaternion(p.obj.quaternion).add(p.obj.position);
+      const ship = npc.spawnShip('jackal', 'pirate', at, p.obj.position);
+      ship.maxSpeed = 0; ship.speed = 0; ship.turn = 0; ship.dmg = 0; ship.missiles = 0;
+      p.target = ship; game.testPirate = ship;
+      p.throttle = 0; p.speed = 0;        // parked too, so only turning changes the angle
+    });
+    const off = () => game.eval(() => {
+      const { game } = Starward, p = game.player;
+      const nose = new THREE.Vector3(0, 0, -1).applyQuaternion(p.obj.quaternion);
+      return nose.angleTo(game.testPirate.pos.clone().sub(p.obj.position));
+    });
+    const stick = centre(boxes['#stickRest']);
+
+    await park();
+    assert.ok(Math.abs(await off() - 0.25) < 0.01);
+    await game.advance(1.5);
+    assert.ok(Math.abs(await off() - 0.25) < 0.02, 'hands off, the ship flies straight: no help without a thumb down');
+
+    await touch.press(1, stick);                 // a thumb resting on the stick, not pushing
+    await game.advance(1.5);
+    const helped = await off();
+    assert.ok(helped < 0.08, `with a thumb on the stick the nose comes onto the pirate (${helped.toFixed(3)} rad off)`);
+    assert.ok(await game.eval(() => Starward.game.player.helped), 'and the game knows it is helping');
+
+    // a full push the other way still turns the ship away
+    await touch.move(1, { x: stick.x - 55, y: stick.y });
+    await game.advance(1.2);
+    assert.ok(await off() > 0.5, 'the pilot can always pull off the target');
+    await touch.lift(1);
+
+    // switched off in the menu, the ship leaves the nose alone
+    await game.page.tap('#bMenu');   // straight after a flick of the stick: the tap must still count
+    await game.page.locator('[data-set="aimHelp"]').scrollIntoViewIfNeeded();
+    await game.page.tap('[data-set="aimHelp"]');
+    await game.page.locator('[data-m="resume"]').scrollIntoViewIfNeeded();
+    await game.page.tap('[data-m="resume"]');
+    assert.equal(await game.eval(() => Starward.game.settings.aimHelp), false);
+    await game.advance(0.8);                     // let the turn from that push die away
+    await park();
+    await touch.press(1, stick);
+    await game.advance(1.5);
+    assert.ok(Math.abs(await off() - 0.25) < 0.02, 'no pull with aim help off');
+    await touch.lift(1);
+
+    // back on for whoever plays next, and the sky cleared
+    await game.eval(() => { const { game, npc } = Starward; game.settings.aimHelp = true; for (const ship of [...game.npcs]) if (ship.role === 'pirate') npc.removeShip(ship); game.player.target = null; });
+    game.assertNoErrors();
+  });
+
   test(`${name}: the throttle bar, the missile button and the burn button work under a thumb`, async () => {
     const touch = await fingers(game);
     const boxes = await boxesOf(game, CONTROLS);

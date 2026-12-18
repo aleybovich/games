@@ -223,6 +223,20 @@ count) and Tgt sit on an arc beside the throttle bar; the "Fire buttons" setting
 screen so the sideways field of view stays playable. The station is always marked on the
 scanner (a green diamond, held at the rim with its distance when out of range).
 
+A thumb stick cannot follow a ship crossing the view, so thumbs get aim help
+(`flight-model.js: aimHelp`, applied in `player.js: stickHelp`): while the stick or the Fire
+button is held and the hostile target is within `HELP_CONE` of the nose, the ship turns
+itself toward the lead point (at most `HELP_PULL` of its turn rate) and the stick is slowed
+when nearly on. A full push on the stick always wins. A broken ring round the crosshair
+shows it has hold; `settings.aimHelp` turns it off. The numbers were set with a simulated
+thumb (a quarter-second lag, a shaky slow stick) ambushed from behind: without help its
+guns were on target under a tenth of the time and one pirate mostly outlived 150 seconds;
+with it a single pirate takes ten to fifteen. Retune with that kind of run, not by feel.
+The target that is out of the view, behind or off to a side, gets an arrow at the edge.
+
+Flight buttons (`input.js: press`) act when a finger lifts off them, not on the click
+that follows: Chromium swallows the click of a tap made just after a flick of the stick.
+
 The mouse moves a crosshair; the guns fire at the crosshair and the ship turns to put
 its nose on it (`weapons.js: playerAim`, `player.js: aimOffset`, and the arithmetic in
 `flight-model.js: mouseSteer, moveCrosshair`). In flight the game captures the mouse

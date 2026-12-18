@@ -82,6 +82,10 @@ the 1984 experience.
   buttons sit on an arc by the throttle and can be swapped to the other hand. The scanner
   moved to the top on an upright phone, always marks the station, and reads more
   clearly. Station screens, the galaxy map and the menu each fit a phone both ways up.
+- **A fair fight for thumbs.** Aim help for the stick (the nose is drawn onto a pirate near
+  the middle of the view, the guns reach a little further off the nose), an arrow to the
+  target whenever it is out of the view, and flight buttons that cannot lose a tap. Mouse
+  and keyboard play is unchanged.
 
 ## 3. What is still rough
 

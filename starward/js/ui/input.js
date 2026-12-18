@@ -203,16 +203,34 @@ function initTouch() {
   throttle.addEventListener('pointercancel', () => { dragging = false; });
 }
 
+/**
+ * A flight button. A finger acts as it lifts off the button, not on the click that follows: a browser can swallow
+ * the click of a tap made just after a flick of the stick, and ECM must not be lost to that. A mouse still clicks.
+ */
+function press(button, action) {
+  let touched = -1e9;
+  button.addEventListener('pointerup', e => {
+    if (e.pointerType !== 'touch') return;
+    const box = button.getBoundingClientRect();
+    if (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom) return;   // slid off: changed their mind
+    touched = performance.now();
+    action();
+  });
+  button.onclick = () => { if (performance.now() - touched > 700) action(); };   // within that, it is the same tap's click
+  // and that click must not happen at all: it would land on whatever the action just opened under the finger
+  button.addEventListener('touchend', e => { if (e.cancelable) e.preventDefault(); });
+}
+
 function initButtons() {
-  $('#bView').onclick = () => cycleView();
-  $('#bRear').onclick = () => toggleRearView();
-  $('#bMap').onclick = () => openMap();
-  $('#bMenu').onclick = () => openMenu();
-  $('#bCruise').onclick = () => toggleCruise();
-  $('#bDock').onclick = () => toggleDock();
-  $('#bEcm').onclick = () => ecm();
-  $('#bShock').onclick = () => shockCharge();
-  $('#bJump').onclick = () => { if (!game.hyper) startJump(); };
+  press($('#bView'), () => cycleView());
+  press($('#bRear'), () => toggleRearView());
+  press($('#bMap'), () => openMap());
+  press($('#bMenu'), () => openMenu());
+  press($('#bCruise'), () => toggleCruise());
+  press($('#bDock'), () => toggleDock());
+  press($('#bEcm'), () => ecm());
+  press($('#bShock'), () => shockCharge());
+  press($('#bJump'), () => { if (!game.hyper) startJump(); });
   document.querySelectorAll('.hbtn').forEach(b => b.addEventListener('pointerdown', e => e.stopPropagation()));
 }
 

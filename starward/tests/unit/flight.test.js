@@ -1,7 +1,7 @@
 // The arithmetic of flying, docking and getting shot at.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cruiseSpeed, massLockReason, MASS_LOCK_RANGE, cabinHeat, boostTank, absorb, scannerBlip, mouseSteer, moveCrosshair, LOCKED_STEER, POINTER_STEER, GIMBAL } from '../../js/model/flight-model.js';
+import { cruiseSpeed, massLockReason, MASS_LOCK_RANGE, cabinHeat, boostTank, absorb, scannerBlip, mouseSteer, moveCrosshair, LOCKED_STEER, POINTER_STEER, GIMBAL, aimHelp, HELP_CONE, HELP_FULL, HELP_PULL, HELP_GRIP } from '../../js/model/flight-model.js';
 import { stationContact, clearToEnter, portGuidance, autoDockGoal, PORT_RADIUS, PORT_INNER_Z, PORT_OUTER_Z, MAX_DOCK_SPEED, RING_RADIUS, STATION_KINDS, radialOf } from '../../js/model/station-model.js';
 import { DIFFICULTIES, difficultyOf, shieldRegen, SHIELD_REST_SECONDS, SHIELD_TRICKLE, threatLevel, pirateCount, heavyChance, aimError } from '../../js/model/balance.js';
 import { SHIPS, isHostile, scaledStats, bountyFor } from '../../js/model/ships.js';
@@ -196,4 +196,31 @@ test('the mouse moves the crosshair across the screen exactly as far as it would
   assert.ok(Math.abs(Math.hypot(at.x, at.y) - Math.tan(GIMBAL)) < 1e-9);
   const back = moveCrosshair(Math.tan(GIMBAL), 0, -10, 0, height, fov);
   assert.ok(back.x < Math.tan(GIMBAL));
+});
+
+test('aim help pulls the nose toward a target near it, and never beats a full push on the stick', () => {
+  // dead on: nothing to pull, but the stick is slowed so the nose stays put
+  const on = aimHelp(0, 0);
+  assert.equal(on.x, 0); assert.equal(on.y, 0); assert.equal(on.grip, HELP_GRIP);
+  // a little off to the right and above: pulled right and up
+  const near = aimHelp(0.1, 0.05);
+  assert.ok(near.x > 0 && near.y > 0, 'toward the target');
+  assert.ok(Math.abs(near.y / near.x - 0.5) < 1e-9, 'straight at it');
+  assert.ok(near.grip > 0 && near.grip < HELP_GRIP);
+  // left and below pulls left and down
+  const other = aimHelp(-0.2, -0.2);
+  assert.ok(other.x < 0 && other.y < 0);
+  // the pull grows with the error, then holds at its cap inside the full-strength ring
+  assert.ok(Math.hypot(aimHelp(0.05, 0).x) < Math.hypot(aimHelp(0.2, 0).x));
+  assert.ok(Math.abs(aimHelp(HELP_FULL, 0).x - HELP_PULL) < 1e-9);
+  // it fades to nothing at the edge of the cone, and there is none outside
+  assert.ok(aimHelp((HELP_FULL + HELP_CONE) / 2, 0).x < HELP_PULL);
+  assert.deepEqual(aimHelp(HELP_CONE, 0), { x: 0, y: 0, grip: 0 });
+  assert.deepEqual(aimHelp(0, -1.5), { x: 0, y: 0, grip: 0 });
+  // whatever the angle, the pull is under the stick's full push: the pilot can always turn away
+  for (let a = 0; a < HELP_CONE; a += 0.01) for (const [cx, cy] of [[1, 0], [0.7, 0.7], [0, -1]]) {
+    const h = aimHelp(a * cx, a * cy);
+    assert.ok(Math.hypot(h.x, h.y) <= HELP_PULL + 1e-9);
+    assert.ok(1 - h.grip > Math.hypot(h.x, h.y), 'a full push away still wins');
+  }
 });
