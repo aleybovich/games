@@ -23,7 +23,9 @@ seaplane/
     events.js services.js store.js env.js aircraft.js map-layers.js map-target.js   pure parts (unit-tested in Node)
     create-sim.js          builds window.SeaplaneSim from the pure parts
     menu.js settings.js text-size.js hud.js ui.js                     sim.ui (DOM only; text-size.js is pure apart from <html>)
-    tasks.js world.js debug.js                                        bridges into the core, loaded after it
+    tasks.js world.js other-aircraft.js debug.js                      bridges into the core, loaded after it
+                                                                      (other-aircraft.js: sim.world.createAircraftBody
+                                                                      and aircraftCopy, 4.26)
     sim.js                 ES module: `export const sim = window.SeaplaneSim`
   js/core/                 the simulator, classic scripts sharing one global scope
     util.js terrain.js waves.js renderer.js env-uniforms.js sky.js textures.js env-map.js lights.js water.js
@@ -36,6 +38,8 @@ seaplane/
                            lighthouse's light, the waterfall's streaks, mist and steam (4.7)
     postfx.js particles.js
     warmup.js aircraft-model.js aircraft-look.js
+    aircraft-copies.js     copies of the player's aircraft model with their own paint and proportions, animated like
+                           it: the other aircraft of the air traffic (4.26)
     static-merge.js        parts fixed to a model drawn as one mesh per material (the aircraft: 4.4.4; unit-tested)
     tone.js                the tone curve: Filmic (ACES) or Neutral, the Colour setting (4.4.5)
     alpha-hash.js          hashed alpha test for the tree cards, on High (4.4.5)
@@ -83,7 +87,8 @@ seaplane/
                            discovery, the work loop, the hangar, special jobs, events, 4.18); missions (no task:
                            the people and places of the jobs, 4.15); atmosphere (time of day
                            and weather, 4.19); school (Landing school's two
-                           lessons, 4.20)
+                           lessons, 4.20); traffic (other aircraft flying the player's flight
+                           model, 4.26)
   sw.js                    service worker; VERSION and CORE are generated
   tools/gen-precache.mjs   regenerates the offline lists in seaplane/sw.js and ../sw.js
   tools/measure-idle-energy.mjs measures the flight model: glide polar, idle deceleration, level speeds, climbs
@@ -96,6 +101,7 @@ seaplane/
                            atmosphere-shots.mjs (pictures of every time of day and weather),
                            dock-shots.mjs (pictures of the docks and of the target marker in view and behind terrain),
                            landmark-shots.mjs (pictures of every landmark and settlement, from the air and the water),
+                           traffic-shots.mjs (pictures of air traffic and a top-down trace of an avoidance, 4.26),
                            render-env-suite.mjs (the rendering tests, run once per graphics setting)
   tests/fixtures/golden.json   reference trajectories of two scripted flights (recorded with the piece 14 flight model)
   docs/                    PLAN.md, ARCHITECTURE.md
@@ -115,8 +121,8 @@ The site is static (GitHub Pages, `.nojekyll`). three.js r128 comes from the CDN
    the saved Text size on `<html>` here, before anything is drawn.
 4. `js/core/*.js` in dependency order. The core reads `sim.env` / `sim.aircraft`, emits events
    and registers its own settings and tasks through the same API features use.
-5. `js/api/tasks.js world.js debug.js`: `sim.registerTask`, `sim.tasks`, `sim.startTask`,
-   `sim.plane`, `sim.mode`, `sim.world`, `sim.debug`.
+5. `js/api/tasks.js world.js other-aircraft.js debug.js`: `sim.registerTask`, `sim.tasks`, `sim.startTask`,
+   `sim.plane`, `sim.mode`, `sim.world` (other-aircraft.js adds the bodies and copies of 4.26), `sim.debug`.
 6. `js/core/pwa.js` (service worker registration).
 7. `<script type="module" src="js/features/index.js">`: modules run after all classic scripts,
    so a feature's `install(sim)` always sees the complete API. When every feature is installed
@@ -2889,6 +2895,110 @@ stick does: only where the drawn frame's camera stands (the golden trajectories 
   fingers), `tests/e2e/orbit-camera.test.js` (CDP touches on a phone held upright: to the side, to the front, up and
   down, the stick kept or handed back, the map, throttle and buttons left alone, the glide, tilt, the mouse; pictures
   `tests/artifacts/orbit-*.png`), `tests/unit/session-model.test.js` and `tests/e2e/session.test.js` (an old camera 1).
+
+### 4.26 Air traffic: `sim.service('traffic')`, `sim.world.createAircraftBody`, `sim.world.aircraftCopy`
+
+Now and then another floatplane: cruising by along a fjord, coming down a glide path to a cabin's dock, landing on
+the water and taxiing to the berth, or casting off from one, taxiing out, taking off and climbing away (PLAN piece
+42). Provided by `js/features/traffic/` (may be `null` if that feature failed to load).
+
+**The same physics as the player.** A traffic aircraft is a *body* of the core's own flight model: its own flight
+state, controls, float grips and ground run, stepped by the same `stepAircraft(B, dt)` the player is
+(`js/core/physics.js`). The player's step is `physicsStep(dt) = stepAircraft(PLAYER_BODY, dt)`, where `PLAYER_BODY`
+holds the global `st` / `ctrl`, the aircraft service's mass and fit and the trim wheel; `newFlightState()` makes the
+state, `refreshFlightState(s)`, `sampleWindAt(s, out)`, `waterWindage(s, wet)`, `floatOnGround(B, i, ground)` and
+`dockContact(s, q)` take the body or state they work on. Only the player's body emits the take-off and touchdown
+events, plays the splash and ends the flight; any body throws spray when `effects` is on. The arithmetic and its
+order are unchanged, so the golden flights are the same bit for bit (`tests/e2e/golden.test.js`).
+
+`sim.world` (js/api/other-aircraft.js):
+
+```
+createAircraftBody({ massKg })  -> a body of its own, not the player's:
+  state                          its flight state (the fields of sim.plane's state: pos, vel, q, w, heading, ias, onWater,
+                                 throttle, flaps, rpm, crashed, ...), live
+  controls                       its smoothed stick { pitch, roll, yaw }
+  placeAirborne(pos, headingDeg, airspeedMs, timeS)   placeOnWater(pos, headingDeg, timeS)
+  command({ pitch, roll, yaw, throttle, flaps }, dt)  the pilot's hands: the stick eases in as the player's does
+                                 (1 - e^-9dt), the throttle 0..1, the flaps a notch 0..2
+  setTrim(position)  setEngine(on)  engineOn()  setMassKg(kg)  setEffects(on)  setClock(timeS)
+  step(dt)                       one step of the core's flight model (FIXED is 1/120 s)
+  onCrash(fn)  crash(reason)     ground, trees, docks and the water end it like the player's: state.crashed, crashReason
+aircraftCopy({ span, length, paint })  -> { root, setLook(look), animate(state, controls, timeS, dt), dispose() }:
+                                 a copy of the player's aircraft model (js/core/aircraft-copies.js) with its own paint
+                                 and proportions (the paint of sim.aircraft.look), animated as the player's is (the
+                                 propeller and its blur disc, flaps, ailerons, elevator, rudder, strobes, beacon)
+```
+
+**When one turns up.** The setting **Air traffic: Off / Rare / Normal** (store key `set.traffic`, Rare by default).
+Only in the work game and the test flight (`career`, `free`), never in Landing school or the ridge run, and never in
+a test unless it asks (the harness stores Off, `tests/harness/game.mjs`). Rare: the first after 1 to 3 minutes of a
+flight, then an exponential wait of mean 4 min (at least 1.5), one at a time; Normal: 30 to 90 s, mean 90 s, two at
+a time. The series is seeded from the task's seed (`rand-model.js`), so a test that fixes the seed gets the same
+traffic. Scenarios pass 45 %, arrive 30 %, depart 25 % (`spawn-model.js`, pure):
+- *pass*: a route through a point beside where the player will be in 30 s, tried in up to 10 directions; each route
+  bends along the low ground (`lowRoute`: every 300 m the turn of 0, ±15, ±30° with the least ground over the next
+  1.2 km), so it follows a fjord or a sound; cruise height the highest ground under it plus 140 m (at least 180 m),
+  the lowest routes the likeliest. It starts at least 2.5 km away, out of sight.
+- *arrive*: a cabin 0.7 to 4.5 km away (not home, not the player's berth, not the map target), landing along its run
+  of water into the wind first, the touchdown inside the water, the 4.5° glide path clear of the ground; placed 3.4
+  to 5.2 km out on the extended centreline, 75 kt, flaps 15, then flaps 30 and 63 kt from 2.2 km.
+- *depart*: a cabin 0.5 to 3.5 km away whose run has 750 m of water ahead and a climb-out clear at 8 %: moored 6 to
+  20 s, the engine started, taxi to the approach point, line up, take off with flaps 15, flaps up at 60 m, then away
+  along a low route.
+- No place for an arrival or a departure: a pass. No pass either (mountains everywhere): try again in 20 s.
+
+**The pilot** (`pilot-model.js`, pure) flies the plan (`plan-model.js`: cruise, climb, final, flare, rollout,
+taxi, moored, lineup, takeoff) through the autopilot (`autopilot-model.js`: Landing school's control laws, with a
+heading for a circuit leg, taxiing and an auto-trim; not imported, features do not import each other) into the
+controls a pilot has. It sees the player (`avoid-model.js`): the closest approach if both fly on; within 2 km and
+18 s, closer than 320 m across and 120 m in height is a threat; it turns 45° by the right-of-way rules (head-on:
+right; the player on its right: right, behind them; on its left or behind: the turn that opens the miss more) at
+35° of bank, and climbs or descends 110 m away from the player's height (down only with 150 m of ground below),
+holds that at least 8 s and until the player is past (no longer closing) or 2 km off, turning a further 45° once if
+the threat is still there.
+On final a threat (within 90 m) is a go-around; taxiing it stops for the player close by on the water. The ground
+(`terrain-model.js`): it holds at least 130 m over the highest ground ahead along its track (0 to 19 s ahead, ±8°),
+climbing at full power when far below that, and turns to the nearest open heading when the ground ahead rises
+faster than a 10 % climb could clear (within 2.6 km along the heading it wants, or 1.2 km straight on).
+
+**Stepping.** Bodies step at the player's rate (120 Hz) within 2.5 km and on the water, every fourth step at four
+times the step beyond (cheaper, the same model), at most 24 steps a frame, counted from the player's own steps (the
+`physics` event), so Turbo and `sim.debug.advance` run them as far. An aircraft is gone beyond 9 km, at the end of
+its route once 2.5 km away, moored 45 s after an arrival with the player 1.4 km away, or a wreck after 90 s (25 s
+when not in view). A reset or a rewind clears the traffic within 600 m of the player.
+
+**Collision.** In the air both aircraft are a few round-ended segments (wing, fuselage, floats, fin, tailplane;
+`collision-model.js`, pure), swept through the frame in 0.5 m steps so a head-on pass cannot jump through; touching
+crashes both, "Collided with another aircraft". On the water the traffic aircraft is solid the docks' way
+(`sim.world.addSolid`: a soft push at taxi speed, a crash closing fast, "Struck a floatplane").
+
+**Drawn and heard.** Within 380 m (40 m of hysteresis) the full model, a pooled copy of the player's aircraft (at
+most two copies are ever made, repainted for the next), with a livery (`livery-model.js`: Beaver or the larger
+Otter, six paint schemes); beyond, a light model of boxes (about 400 triangles, one draw call) with its nav lights,
+strobes and beacon as additive sprites kept a few pixels across far away. The nav map shows a small aircraft along
+its heading within 5 km. The nearest one's engine is heard within 1.8 km (its own small WebAudio graph: the player's
+engine recipe, louder near, Doppler-shifted), only with Sound On.
+
+```
+sim.service('traffic'):
+level()           -> 'off' | 'rare' | 'normal'
+active()          -> true while traffic may turn up (setting not Off, the work game or the test flight)
+list()            -> [{ id, kind, phase, type, livery, x, y, z, headingDeg, bankDeg, speedKt, heightM, onWater, crashed,
+                       distanceM, avoiding, encounter, holding, wentAround, throttle, flaps, engine, near,
+                       aim: { vertical, heightM, speedKt, headingDeg, floorM, pitch, trim } }]
+plan(kind)        -> a plan of that kind ('pass' | 'arrive' | 'depart') where the player is now, or null
+spawn(plan, { type, livery }?)  -> id: puts an aircraft on a plan in the world now, whatever the setting
+remove(id)  clear()
+dueInS()          -> seconds until the next one is due (Infinity when none is)
+stats()           -> { steps, ms, aircraft } of the last frame
+```
+
+Cost, measured in headless Chromium (software GL): see PLAN piece 42. Tests: `tests/unit/traffic/*.test.js`
+(geometry, autopilot on a toy aircraft, avoidance, terrain, spawn planning on made-up terrain, collision, fleet,
+plan phases, liveries, the seeded series, the sound's level and Doppler), `tests/e2e/traffic.test.js` (the setting,
+none in Landing school, the first aircraft of a flight, a pass, an arrival to the berth, a departure, head-on
+avoidance, a collision, the map). Pictures and an avoidance trace: `node tests/harness/traffic-shots.mjs`.
 
 ## 5. Events
 

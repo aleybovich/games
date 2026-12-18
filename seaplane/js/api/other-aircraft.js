@@ -1,0 +1,94 @@
+'use strict';
+/* Other aircraft in the world (ARCHITECTURE 4.26): sim.world.createAircraftBody, a body that the core's own flight
+   model steps (js/core/physics.js stepAircraft, the player's model, the same code path), and sim.world.aircraftCopy,
+   a copy of the aircraft model with its own paint (js/core/aircraft-copies.js). Loaded after the core files it reads. */
+(function () {
+  /** How fast the controls follow a command, 1/s: as the player's stick (js/core/input.js readInput). */
+  const CONTROL_FOLLOW_PER_S = 9;
+  const FLAP_NOTCHES = 2;
+
+  function ease(from, to, share) {
+    return from + (to - from) * share;
+  }
+
+  /**
+   * A body of the standard airframe, flown by the core's flight model. spec: { massKg } (default 1900).
+   * The state is live and read only; change it only through the methods.
+   */
+  function createBodyHandle(spec) {
+    const B = createAircraftBody(spec); // the core's (js/core/physics.js)
+    const handle = {
+      /** The flight state, the same fields as the player's (sim.debug.snapshot names them): pos, vel, q, w, ias, vs,
+       *  gs, heading (degrees), pitch, bank (radians), alpha, stall, onWater, crashed, crashReason, rpm, throttle,
+       *  flaps, flapPos, time, airT, waterT, lastTouch, flying, wind. */
+      state: B.st,
+      /** The smoothed stick and rudder { pitch, roll, yaw } (-1..1), as the controls stand now. */
+      controls: B.ctrl,
+      /** In the air at pos { x, y, z }, level along headingDeg at airspeedMs; timeS: the world clock. */
+      placeAirborne(pos, headingDeg, airspeedMs, timeS) {
+        placeBodyAirborne(B, new THREE.Vector3(pos.x, pos.y, pos.z), headingDeg * D2R, airspeedMs, timeS);
+      },
+      /** At rest on the water at { x, z }, its nose along headingDeg, engine idling. */
+      placeOnWater(pos, headingDeg, timeS) {
+        placeBodyOnWater(B, pos.x, pos.z, headingDeg * D2R, timeS);
+      },
+      /**
+       * A pilot's hands for the next dt seconds: { pitch, roll, yaw } -1..1 (the stick eases toward them as the
+       * player's does), throttle 0..1, flaps 0, 1 or 2.
+       */
+      command(c, dt) {
+        const share = 1 - Math.exp(-dt * CONTROL_FOLLOW_PER_S);
+        B.ctrl.pitch = ease(B.ctrl.pitch, clamp(c.pitch || 0, -1, 1), share);
+        B.ctrl.roll = ease(B.ctrl.roll, clamp(c.roll || 0, -1, 1), share);
+        B.ctrl.yaw = ease(B.ctrl.yaw, clamp(c.yaw || 0, -1, 1), share);
+        if (c.throttle != null) B.st.throttle = clamp(c.throttle, 0, 1);
+        if (c.flaps != null) B.st.flaps = clamp(Math.round(c.flaps), 0, FLAP_NOTCHES);
+      },
+      /** Elevator trim position -1 (nose down) .. 0 (take-off) .. 1 (nose up), as the player's trim wheel. */
+      setTrim(position) {
+        B.trim = trimAlphaRad(clamp(position, -1, 1), TRIM_CFG);
+      },
+      /** Engine running (true) or stopped (false): with it stopped the propeller winds down and pushes nothing. */
+      setEngine(on) {
+        B.power = on ? 1 : 0;
+      },
+      engineOn() {
+        return B.power > 0;
+      },
+      setMassKg(kg) {
+        if (kg > 0) B.mass = kg;
+      },
+      /** Spray and foam from the floats, as the player's aircraft throws (only worth it near the camera). */
+      setEffects(on) {
+        B.effects = !!on;
+      },
+      /** Sets the body's clock (the water's and the wind's time) to the world's: call before a frame's steps. */
+      setClock(timeS) {
+        B.st.time = timeS;
+      },
+      /** One step of the flight model, dt seconds (the player's step is sim.debug.stepSeconds). */
+      step(dt) {
+        stepAircraft(B, dt);
+      },
+      /** fn(reason) when the body crashes (into the terrain, the water, a dock, a hard landing). */
+      onCrash(fn) {
+        B.onCrash = fn || null;
+      },
+      /** Makes it crash now (a collision the feature found): it stops flying and settles. */
+      crash(reason) {
+        crashBody(B, String(reason));
+      },
+    };
+    return handle;
+  }
+
+  /** A copy of the aircraft model (js/core/aircraft-copies.js), not yet in the scene: { root, setLook, animate, dispose }. */
+  function aircraftCopy(look) {
+    return buildAircraftCopy(look);
+  }
+
+  Object.assign(SIM.world, {
+    createAircraftBody: createBodyHandle,
+    aircraftCopy: aircraftCopy,
+  });
+})();
