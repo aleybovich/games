@@ -1,4 +1,4 @@
-// Answers for the career service and the words for a discovery (banner, logbook). Pure.
+// Answers for the career service and the words for a discovery (toast, logbook). Pure.
 import { KIND_WORDS } from './config.js';
 import { cabinName } from './names-model.js';
 
@@ -61,8 +61,8 @@ export function whereFromHome(record, home) {
 }
 
 /**
- * The words for a cabin just found: { title, text } for the banner, { title, detail } for the
- * logbook. count: cabins found so far, this one included.
+ * The words for a cabin just found: one short line for the toast ("Cabin found: Birch Cove"), { title, detail }
+ * for the logbook. count: cabins found so far, this one included (the logbook says it).
  */
 export function discoveryReport(record, count, home) {
   const name = cabinName(record);
@@ -70,12 +70,12 @@ export function discoveryReport(record, count, home) {
   const what = KIND_WORDS[record.kind];
   if (what) {
     return {
-      banner: { title: name, text: what + ' found · the ' + nth + ' place on your map' },
+      toast: what + ' found: ' + name,
       log: { title: what + ' found · ' + name, detail: whereFromHome(record, home) + ' · the ' + nth + ' place found' },
     };
   }
   return {
-    banner: { title: name, text: 'Cabin found · the ' + nth + ' on your map' },
+    toast: 'Cabin found: ' + name,
     log: { title: 'Cabin found · ' + name, detail: whereFromHome(record, home) + ' · the ' + nth + ' cabin found' },
   };
 }

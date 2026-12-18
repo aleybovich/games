@@ -36,6 +36,9 @@ seaplane/
                            lighthouse's light, the waterfall's streaks, mist and steam (4.7)
     postfx.js particles.js
     warmup.js aircraft-model.js aircraft-look.js
+    static-merge.js        parts fixed to a model drawn as one mesh per material (the aircraft: 4.4.4; unit-tested)
+    tone.js                the tone curve: Filmic (ACES) or Neutral, the Colour setting (4.4.5)
+    alpha-hash.js          hashed alpha test for the tree cards, on High (4.4.5)
     trim-model.js          elevator trim, pure logic (unit-tested in Node); trim.js wires it (setting, keys, HUD)
     turbo-model.js         Turbo, the time fast-forward, pure (unit-tested); turbo.js wires it (setting, button, key, auto-off, 4.21)
     session-model.js       where the player left off and what a reset clears, pure (unit-tested); session.js wires it (4.22)
@@ -383,6 +386,58 @@ function behind it. The shader differs from it in two small ways: it samples the
 water beyond), and it stretches the probe distances by 0.7 to 1.3 from place to place so the
 five distances do not show as bands. Physics should use the plain rule.
 
+#### 4.4.4 Draw calls (core internals)
+
+Every mesh is one draw call in the view and one more in each shadow map it casts into (one light on Fast, three
+cascades on High), so many small meshes cost more than a few large ones of the same triangles.
+- **Scenery** is already built that way: a chunk is one terrain mesh, one instanced mesh per tree kind and one for its
+  rocks; a cabin, its dock and its settlement are written straight into one vertex-coloured geometry per material
+  (`dock-view.js`, `cabin-view.js`: timber, roof, glass and the lamp halo); a landmark likewise. Each is disposed with
+  its chunk. There is nothing small and separate left to merge there.
+- **The aircraft** was the exception: about 160 meshes, most under 100 triangles (nine cylinders of six parts each,
+  struts, cleats, gauges, the pilot and the passenger), each casting a shadow. `mergeStaticMeshes(model, keep)`
+  (`js/core/static-merge.js`) runs once at the end of `buildPlane()`: every mesh fixed to the airframe is copied into
+  the model's own space and merged with the others of its material and draw settings
+  (`THREE.BufferGeometryUtils.mergeBufferGeometries`, the r128 add-on from the CDN, in the precache). The model still
+  moves, turns and scales as one (`aircraft-look.js`), and the paint finds its colours in the merged geometries as it
+  did in the parts. Kept apart (`keep`): the propeller, the four wing surfaces, the elevator, the rudder, the fuselage
+  and its glass and interior (one geometry, three materials), the landing light and the six lights and their glows
+  (strobes and beacon blink). Never merged: transparent meshes (sorted one by one), instanced meshes, meshes with
+  children or a material array, mirrored meshes. The gauges' six needles share one material so that they merge.
+  Result (1280 x 720, home berth): 46 meshes; a frame with the aircraft in view draws about 220 fewer calls on Fast
+  (413 to 194) and 545 fewer on High (1420 to 875); with it out of view (its shadows are still drawn) 107 and 321
+  fewer. The same triangles, and the same pixels within the run-to-run noise. If the add-on did not load the aircraft
+  is drawn as built.
+
+#### 4.4.5 Colour and the tree cards' edges (core internals)
+
+- **Colour** (setting `tone`, saved as `set.tone`: **Filmic (ACES)**, the default, or **Neutral**; `js/core/tone.js`).
+  Filmic is three.js's ACES Filmic curve, the look the game was tuned in. Neutral is Khronos PBR Neutral (three.js
+  r162 `NeutralToneMapping`, written again for r128 as `NEUTRAL_TONE_GLSL`): it keeps hues and saturation and only
+  compresses the top of the range, where ACES darkens the shadows and washes bright colours out (a blue sky goes
+  grey). `TONE.neutralExposure` (1.33) puts Neutral's mid-grey where Filmic's is (0.18 in: Filmic 0.21, Neutral 0.20
+  out), so the choice changes colour and contrast, not brightness; the curve itself is Khronos's. With the
+  post-processing on (High) the grade pass in `postfx.js` tone-maps (uniform `uNeutral`; `applyToneLive()` switches
+  at once, no shader is rebuilt) and its saturation, warm highlights, cool shadows and vignette follow either curve.
+  Without it (Fast) the renderer tone-maps: Neutral is r128's `THREE.CustomToneMapping`, whose empty body
+  `tone.js` replaces in `ShaderChunk.tonemapping_pars_fragment` before any shader is built, so the sky, water and
+  particle shaders (they include `tonemapping_fragment`) follow too. r128 does not rebuild a program when
+  `renderer.toneMapping` changes, so on Fast a new choice reloads the page, as Graphics does. If the chunk is not
+  the expected one, `toneNeutral()` is false and Filmic is drawn.
+- **Hashed alpha test** of the tree cards (`js/core/alpha-hash.js`, three.js r154 `alphaHash` written again for r128;
+  Wyman and McGuire 2017). The plain test (`alphaTest` 0.42) cuts each texel hard; where the atlas is minified its
+  mip levels average needles and gaps below the cut and a distant tree thins to its trunk. The hash drops a fragment
+  whose alpha is under a random threshold fixed to the object-space position (before the sway, so it stays on the
+  needles), scaled to the pixel footprint: soft fringes close up, a tree that keeps its body far away, no sorting.
+  `ALPHA_HASH.gain` (2) doubles the alpha first, so texels of 0.5 and more always stay and near trees keep the
+  density they had. **High only** (`ALPHA_HASH.on = HQ`): with no temporal anti-aliasing a hashed fringe is redrawn
+  as the view moves. Measured on a slow sideways pan (4 cm a frame) over trees 110 m away, the tree pixels that
+  change from one frame to the next went from 7.6 % to 11.3 % on Fast (MSAA does not smooth a discard) and from
+  1.1 % to 2.0 % on High (FXAA does); close up the same as the cut on both. Fast keeps the cut and its picture.
+  The shadow depth material keeps the cut on both. A material opts in with `useAlphaHash(material, cut)`, calls
+  `alphaHashHook(shader)` in its `onBeforeCompile` and adds `alphaHashKey()` to its `customProgramCacheKey`;
+  `setAlphaHash(on)` switches every such material (tests and comparisons; the next frame rebuilds them).
+
 ### 4.5 Aircraft: `sim.aircraft` (features write, the core reads)
 
 ```
@@ -572,11 +627,9 @@ golden flights are the same bit for bit.
   `task:fail` then `task:end`. A task that wants its own state to go back registers it with
   `sim.addRewindState`.
 - *Right after.* The aircraft is restored exactly; the throttle lever, flaps button and HUD show the restored
-  values, spray and foam are cleared and the camera is where it was. The flight then waits 3 s
-  (`REWIND.holdS`, real time) with a banner "Resuming in 3…" counting down to 1 (it closes when the flight goes on; tapping it goes on at once), so the pilot can see the picture,
-  set the throttle and (with tilt steering) settle the phone before the same approach comes at them again;
-  tilt is re-centred meanwhile. During the wait nothing moves and `frame` is emitted with dt 0. Pausing pauses
-  the wait. `sim.debug.advance()` ends the wait and flies at once.
+  values, spray and foam are cleared and the camera is where it was. The flight goes on at once, from a clean
+  step, with no countdown and no wait (PLAN 39: the owner asked for no "Resuming in N…"); tilt is re-centred.
+  The pause menu's Resume and Continue flight go on at once too.
 - *Features.* `sim.addRewindState({ create() -> slot, capture(slot), restore(slot) })`: `create` is called
   once per snapshot when registering (so capturing allocates nothing), `capture` fills a slot 2 times a second,
   `restore` gets the slot rewound to, after the core state is back and before `rewind` is emitted. Registering
@@ -948,10 +1001,11 @@ motorSound(level, pitch) another engine near by (the mechanic's outboard): 0..1 
 openMenu(tabId) -> true when it paused the flight and opened the menu (on that tab), as the Menu button does; only while flying
 closeMenu() -> true when it went back to the paused flight, as Resume does
 addHudWidget({ id, slot, element }) -> { element, remove() }
-hudSlots  -> ['left', 'top-center', 'bottom-left', 'throttle']
-toast(text, seconds = 2.6)
-banner(title, { text, kind: 'info' | 'good' | 'warn' | 'bad', seconds = 3, onTap })   banner(null) hides it; the pilot closes it with a tap
-                                                     (onTap runs then, not on a timeout or a replacement)
+hudSlots  -> ['left', 'top-center', 'bottom-left', 'throttle', 'card']
+toast(text, seconds = 2.6, kind = 'info')   kind: 'info' | 'good' | 'warn' | 'bad' (the colour of its edge); toast(null) hides it.
+                                            A small line at the top, never in the middle of the view (6); a tap closes it
+tapToClose(element, close) -> undo()        a message: a tap anywhere on it calls close() (not a tap on a button in
+                                            it, which does its own work) and the tap reaches nothing under it
 flash('ok' | 'miss', { sound = true, seconds = 0.8 })   a quick translucent green tick or red cross above the centre
 action(label, fn, owner = 'feature')    action(null, null, owner) removes that owner's action
 pressAction() -> true when an action ran
@@ -966,7 +1020,8 @@ textSizeStoreKey -> 'set.textSize'        where the setting is saved (read by si
   on the next visit. `onChange(value)` fires on a change, not at registration: read the start
   value with `handle.get()`. Works at any time, also after the menu was first drawn. The
   three original settings are registered this way (`controls`, `graphics`, `sound`), and so are
-  `resolution` (Sharp / Adaptive, `js/core/adaptive-resolution.js`, 4.4.3) and `textSize` (Text size, below).
+  `resolution` (Sharp / Adaptive, `js/core/adaptive-resolution.js`, 4.4.3), `tone` (Colour: Filmic (ACES) / Neutral,
+  4.4.5) and `textSize` (Text size, below).
 - **Menu sections**: each gets a tab next to the built-in ones (ids `lessons`, `settings`, `help`). One section
   may be the main one (`main: true`: the work game, id `career`): its tab comes first, the menu opens on it, and
   its `start` is the menu's Start button on every tab that has none of its own (the Lessons tab starts the lesson
@@ -989,12 +1044,12 @@ textSizeStoreKey -> 'set.textSize'        where the setting is saved (read by si
   height, so keep an ordinary note short. The crash debrief has a two-column crash screen of its own (4.17).
 - **Text size** (`js/api/text-size.js`): the setting **Text size: Small / Medium** in Settings, after Sound
   (registered by `js/core/menu.js` like the other core settings). Small is the original look. Medium adds
-  2 px to every UI font size: the HUD, banners, the objective panel, chips, the menu and every tab, the pay slip,
+  2 px to every UI font size: the HUD, toasts, the objective panel, chips, the menu and every tab, the pay slip,
   the result and crash screens, the nav map's labels. How it works: `<html>` carries the custom property `--tx`
   (`0px` or `2px`) and `data-text-size="small" | "medium"`, and every font size in `css/*.css` is written
   `calc(Npx + var(--tx))` (in the `font` shorthand too: `font:600 calc(11px + var(--tx))/1 var(--f-num)`).
   **A new view does the same**: write its font sizes as `calc(Npx + var(--tx))`, never a bare px (icon glyphs
-  in a fixed-size button, like the banner's x and the map's zoom buttons, stay bare). Text drawn on a canvas
+  in a fixed-size button, like the map's zoom buttons, stay bare). Text drawn on a canvas
   uses `sim.ui.textPx(n)`, or `view.fontPx(n)` in a map layer (4.9). A rule that only matters at Medium keys
   on `html[data-text-size="medium"]`. Changing the setting emits `ui:text-size { size }` (for a view that
   caches text measurements). At 844x390 Medium keeps the HUD clear of the controls (`tests/e2e/text-size.test.js`).
@@ -1014,8 +1069,22 @@ textSizeStoreKey -> 'set.textSize'        where the setting is saved (read by si
   bright two-note chime or a short low buzz through its own audio (`sfx.cue`, `js/core/audio.js`), which follows the
   Sound setting: nothing at all while Sound is Off. The ridge run uses it for every ring (passed, missed, skipped) and
   the water bomber for every drop (water on the fire, or a miss); any mission may. `seconds` stretches it (screenshots). `ui:flash { kind, sound }` is emitted.
-- **Attention events**: a banner that comes up emits `ui:banner { title, kind }`, a new label on the action button
-  `ui:action { label }` (not when the same action is set again). Turbo drops back to 1x on both (4.21).
+- **Toast**: one short line (keep it under about 75 characters: on a phone held upright it wraps in a 154 px column),
+  replaced by the next one. Every short message of the game is a toast, those that once stood in the middle of the
+  view too (PLAN 39): a landing grade, a cabin, landmark or settlement found, low fuel, an engine out. A start or a
+  stop with the engine switch has none: the switch and the HUD's engine box show it. A tap anywhere on the toast
+  closes it (`tapToClose`, below). Its `kind` sets `data-kind` on `#toast` (not a class: `.warn` is the stall
+  warning's).
+- **Tap to close**: every message closes on a tap anywhere on it, with no × button: the toast, the task card
+  (`#obj`: hidden until its words change, `js/core/task-runtime.js`), the pay slip, the lesson caption (hidden
+  until the next line) and the radio card. `sim.ui.tapToClose(element, close)` gives the element the class
+  `msg-tap` (it takes touches), stops the tap there (`pointerdown`, `touchstart` and `click` do not reach the
+  stick, the orbit camera or the map) and calls `close()` on a click that is not on a `button` in it. A card that
+  asks for a decision keeps its buttons: a tap on the radio card beside TAKE and PASS hides it for that call in
+  that state (it comes back when the call is taken), `Y` and `N` still answer, and an offer nobody answers passes
+  after `CALL_OFFER_S` as before.
+- **Attention events**: a new label on the action button emits `ui:action { label }` (not when the same action is
+  set again). Turbo drops back to 1x on it (4.21). A toast emits nothing.
 - HUD slots are described in section 6.
 
 ### 4.9 Nav map: `sim.map`
@@ -1082,8 +1151,8 @@ have to be, where it is now, to see the target with 20 m to spare.
   backing. The nav map draws its diamond hollow and puts the mountain after the bearing and distance in its target
   box.
 - **Yields to the HUD:** the 3D marker (or its edge arrow) fades out where it would cover one of the HUD's boxes: the
-  objective panel, the nav map, a button, the instruments, the school's caption, a banner or the pay
-  slip (`yieldMarker` in `js/core/hud.js`, class `under-hud`; the boxes' places are read four times a second). They
+  objective panel, the nav map, a button, the instruments, the toast or a card in the `card` slot (the pay slip,
+  the school's caption) (`yieldMarker` in `js/core/hud.js`, class `under-hud`; the boxes' places are read four times a second). They
   show the target in their own way. `tests/e2e/ui.test.js` puts a marker on the objective panel and one in the clear.
 - **Colour:** the navigation colour (`--nav` in `css/base.css`, `MAP_TARGET_COLOR` in `js/core/nav-map.js`) is lemon
   yellow `#fde74c`; it was magenta, which read badly over sky and water. The coach pad, the throttle ghost and the
@@ -1159,12 +1228,10 @@ the next animation frame, otherwise with the HUD.
 ```
 advance(seconds) -> { frames, mode }   fast-forward the flight; no rendering. Only in mode 'fly';
                                        stops early when the task ends (or the crash screen comes up).
-                                       Ends the wait after a rewind.
 reset({ x, z, headingDeg, y, speed })  aircraft at rest on the water, or airborne when y (m) and
                                        speed (airspeed, m/s) are given; sim clock back to 0
 snapshot()                             plain-data copy of the state (JSON-safe), fields as sim.plane plus
                                        mode, task, taskTime, pos/vel/q/angVel/wind as arrays, gs, liftoff,
-                                       rewindHoldS (real seconds the flight still waits after a rewind),
                                        trimAbsorbed (pitch input Auto trim has taken over)
 setPilot(fn(dt, plane) | null)         scripted pilot returning a control command each frame
 setControls(command | null)            hold one command
@@ -1258,7 +1325,7 @@ windsocks()                  -> [{ x, y, z, floating, shown, towardDeg, speedKt 
   tailwind, down a headwind, sideways a crosswind from the other side (`arrowRotationDeg(fromDeg, headingDeg)`,
   `fromDeg + 180 - heading`). The arrow turns every frame with the heading and the wind, but its `transform` is
   written only when the angle has moved more than `READOUT.arrowMinTurnDeg` (2 degrees, `arrowNeedsTurn`); the text
-  changes at most twice a second. There is no start-of-flight wind banner any more (it went at the owner's request,
+  changes at most twice a second. There is no start-of-flight wind message any more (it went at the owner's request,
   PLAN 35: the chip tells the wind).
 - `wind:changed` `{ level, reason: 'roll' | 'override', report, forecast }` is emitted when the
   level changes, conditions are rolled and an override is set or cleared (not for the slow drift).
@@ -1295,7 +1362,9 @@ runs and kills it (reason `'pilot'`: no thrust, the propeller winds down; not id
 stays there until START, `engine.switchedOff`, 4.5), and START (green) while the pilot
 has it off, which starts it at idle (`sim.aircraft.engine.idleStart`, 4.5), on the water or in the air. An engine
 stopped for another reason (no fuel, a failure, a mission holding it while people board) shows START dimmed and a press
-only says why. The setting **Engine at start: Off / Running** (store key `set.engineStart`, default Off) decides how a
+only says why. A start or a stop with the switch puts up no message: the switch and the HUD's engine box show it. An
+engine that stops by itself (no fuel, a failure) gets a red toast ("Engine out: no fuel. Glide to open water and
+land", `ENGINE_OUT_TOAST`) and the engine box reads OUT in red. The setting **Engine at start: Off / Running** (store key `set.engineStart`, default Off) decides how a
 flight that starts on the water begins: Off kills the engine at every reset on the water (a task start), quietly, and
 the task start says "Engine off: press START (or I) to start it". Running is the original game. A rewind brings the
 switch back as it was. The test harness pins it to Running (`tests/harness/game.mjs`), so every older test flies as
@@ -1327,7 +1396,7 @@ fit(spec)                  -> the airframe afterwards. spec: { emptyMassKg, fuel
 defaultFit()               -> the standard airframe as a spec (a copy)
 failEngine({ reason })     -> true when it was running. Never random: only another feature calls it. The reason
                               'shutdown' is an engine stopped on purpose (people on the floats, 4.15): the
-                              panel says "Engine OFF, stopped" and the banner is calm
+                              panel says "Engine OFF, stopped" and no message comes up
 restoreEngine()            -> true when running afterwards (a tank run dry stays dry)
 startEngine()              -> the pilot's START: starts only an engine the pilot stopped (reason 'pilot'), at idle
                               (sim.aircraft.engine.idleStart); false otherwise. Landing school's Watch calls it
@@ -1350,8 +1419,9 @@ defaults()                 -> { payloadKg, fuelKg } every task starts with
   nothing loaded the feature writes nothing to `sim.aircraft`, so the golden trajectories are
   unchanged.
 - **Real**: fuel burns with engine power (24 kg/h at idle to 96 kg/h at full power; a full
-  260 kg tank lasts about 3 h 10 in cruise) and its weight goes with it, a low-fuel banner
-  comes at 40 kg, an empty tank stops the engine (reason `'fuel'`; refuelling restarts it).
+  260 kg tank lasts about 3 h 10 in cruise) and its weight goes with it, a low-fuel toast
+  ("Low fuel: about 25 min left at cruise", amber) comes at 40 kg, an empty tank stops the engine (reason `'fuel'`;
+  refuelling restarts it).
   The left HUD slot shows fuel (kg and endurance), load (payload and all-up mass) and, while
   the engine is out or off, why. (The take-off read-out that stood there went at the owner's
   request, PLAN 35.)
@@ -1383,7 +1453,7 @@ it (4.18.2) and nothing else does.
 - *A fuel leak* (Fuel & weight Real only) multiplies the fuel flow by 2 to 4 (the roll) while the engine runs. The
   fuel box turns amber and reads FUEL LEAK. An engine stopped on the water with a leak does not start again until
   `repair()`.
-- A toast tells the pilot when a trouble starts (never a banner in the middle of the view). A reset on the water
+- A toast tells the pilot when a trouble starts. A reset on the water
   ends any trouble; a rewind puts it back as it was. `aircraft:trouble` `{ kind, state }` (state `'start'`,
   `'cleared'`, `'repaired'`) tells other features. There is no take-off estimate any more: `estimateRun` and
   `takeoff-model.js` went with the short lake mission, their only user.
@@ -1424,7 +1494,8 @@ The feedback is one line about the costliest fault: what happened and what to do
 ("Firm: 520 ft/min. Hold the nose up and let it settle."). Every constant is in
 `js/features/flightlog/config.js`.
 
-The grade shows as a banner for 4.5 s (a tap closes it), except in Landing school's two lessons, which
+The grade shows as a toast for 4.5 s ("Good landing · B 82 · Firm: 380 ft/min.": the title, the grade and score, and
+`note`, what happened without the advice; the logbook keeps the whole `feedback`), except in Landing school's two lessons, which
 put it in their own result (`QUIET_TASK_IDS`; it is logged there too), and after a crash, which the crash
 screen's debrief explains (4.17). `landing:graded` carries the facts
 (`sinkFpm`, `pitchDeg`, `bankDeg`, `speedKt`, `groundSpeedKt`, `driftKt`, `crosswindKt`,
@@ -1578,7 +1649,7 @@ the door onto the float, step up onto the deck where the aircraft lies, walk the
   - *The engine.* The idling propeller pushes the aircraft along at about 1 m/s, so nothing could be boarded:
     while `people-model.js` `wantsEngineStopped` (boarding, getting out at a dock, the mechanic at work) the
     engine is stopped and given back after (`shared/engine.js` `createEngineHold`, reason `'shutdown'`, which the
-    aircraft feature shows as "Engine OFF, stopped" and a calm banner, not as a failure). A skiff's crew rows after one slower than 4 m/s and steps across once the skiff is
+    aircraft feature shows as "Engine OFF, stopped" with no message, not as a failure). A skiff's crew rows after one slower than 4 m/s and steps across once the skiff is
     held alongside; they step ashore from one slower than 0.6 m/s. The hold also keeps
     the power lever at idle (`sim.aircraft.engine.idleHold`, 4.5): pushing it says "Engine stopped while people
     board: power stays at idle", and the engine starts again at idle, not at the power the lever was left at.
@@ -1851,7 +1922,7 @@ whenLoaded()         -> Promise, resolved (to the number of cabins) once the cab
   it, as do a reset, a rewind and a task start. Only the cabin of the chunk the aircraft floats in is checked (a
   berth lies 45 m or more inside its chunk): it is looked up with `sim.world.cabinInChunk` when the aircraft is on
   the water in a new chunk, and at once after a `reset`, so it does not depend on loaded terrain.
-- **When a cabin is found**: a banner (`sim.ui.banner`, the name and "Cabin found · the 3rd on your map", 4.5 s),
+- **When a cabin is found**: a toast ("Cabin found: Heron Arm", "Fishing village found: Heron Harbour", 4.5 s),
   a logbook entry through the flight log's `record` (type `cabin`, "Cabin found · Heron Arm", detail "1.4 km NE of
   home · the 3rd cabin found", `data: { id, name, x, z }`), the event `cabin:discovered` (the record as
   `cabins()` gives it) and a save.
@@ -1866,7 +1937,7 @@ whenLoaded()         -> Promise, resolved (to the number of cabins) once the cab
 - Every constant (thresholds, word lists, lattice numbers, map sizes and colours) is in `js/features/career/config.js`.
 - Tests: `tests/unit/career-names.test.js` (format, determinism, both radii over a wide area, the real coast),
   `career-berth.test.js`, `career-sites.test.js`, `career-query.test.js`; `tests/e2e/career-cabins.test.js`
-  (discovery at a berth with banner, store, logbook and event; a mission left alone; the service; the map labels;
+  (discovery at a berth with toast, store, logbook and event; a mission left alone; the service; the map labels;
   a reload; screenshots `career-found-desktop.png`, `career-map-desktop.png`, `career-map-phone.png`,
   `career-map-phone-large.png`).
 
@@ -2119,7 +2190,8 @@ Things happen on a work flight, not often. There is one setting, **Events** (Off
   are planned 1.2 to 6 km away (`rescue-model.js` `planRun`: a skiff adrift through `missions.planPickup`, or
   people on a dock) with a drop-off dock; a plan that finds no place is no event. The radio card
   (`radio-view.js`, HUD slot `left`) says who and where, with TAKE and PASS (keys `Y` and `N`) for `CALL_OFFER_S`
-  (40 s of flight); not answered, another aircraft takes it.
+  (40 s of flight); not answered, another aircraft takes it. A tap on the card beside its buttons hides it for that
+  call in that state (6); the keys still answer and the offer still passes at its time.
   - Taken, the call is a second errand beside the job in the slot: the job stays aboard and stays paid. The
     survivors have the second mark (`sim.map.setMark`, 4.9, kind `alert`, red) on the HUD and the map; the card
     stays with one line and a DROP CALL button (hand it on to another crew) until they are aboard.
@@ -2302,15 +2374,15 @@ and the instructor says what comes next and corrects gently. The choice of lesso
   important one is offered when the screen has been quiet for 2.5 s (Few: 7 s) and the same one was not said in
   the last 10 s (Few: 22 s). Words: "A bit fast: ease the throttle back", "Too low: add a little power",
   "Line up: you're right of the centreline", "Turn left to 270°".
-- **On screen.** One caption line under the wind chip's row (`.school-cap`, where the objective panel would be;
-  the lesson shows none), fading in and out, each line 2.6 to 6 s by its length, cut short after 2.2 s when
+- **On screen.** One caption line under the wind chip's row (`.school-cap`, a widget of the HUD's `card` slot, where
+  the objective panel would be; the lesson shows none; a tap hides it until the next line), fading in and out, each line 2.6 to 6 s by its length, cut short after 2.2 s when
   another waits; corrections with an amber edge. The phase chip in the top-center slot ("Downwind 800 ft ·
   80 kt"; left out below 900 px wide, where the wind chip fills the slot). The target marker on the next turn. The nav map draws the circuit dashed, the current leg in cyan,
   the lane in yellow and the touchdown point. In the world: six pairs of buoys along the touchdown zone and four
   gates down the glide path. In Watch the instructor's stick display (`ctx.coach`).
 - **The end.** Stopped on the water, the lesson waits up to 4 s for `landing:graded` and completes with the
   grade (A · 95), sink, speed, distance off the centreline and who flew ("the instructor", "you, from
-  downwind", "you, all of it"). The flight log's banner stays quiet in both lessons (4.14).
+  downwind", "you, all of it"). The flight log's grade toast stays quiet in both lessons (4.14).
 - **Rewind.** `sim.addRewindState` keeps the phase, its time, the cues said and the level-off; after a rewind
   the captions and the coach start afresh and Watch primes the autopilot from the flight again. A crash shows
   the crash screen with its debrief and Rewind 30 s, as in any task.
@@ -2367,7 +2439,7 @@ sim.turbo.holdSteps     [{ heldS: 0, rate: 2 }, { heldS: 1, rate: 4 }, { heldS: 
   flight log), and everything `stepWorldMotion(dt)` moves once per simulation frame: the propeller, the clouds, the
   ripples, the shader clock `uTime` (swaying trees, strobes, beacon), the particles (spray, wake foam, fire smoke and
   embers) and the **chase camera**. Only the pacing of work stays on real time: drawing, terrain uploads, the HUD's
-  refresh, the frame budget, the menu orbit, toasts, banners and the hold steps. `renderFrame` moves nothing by itself:
+  refresh, the frame budget, the menu orbit, toasts and the hold steps. `renderFrame` moves nothing by itself:
   with the loop frozen (`sim.debug.setRealtime(false)`) drawn frames show a paused world; `advance()` and
   `sim.debug.frame()` move it. The golden trajectories are untouched (Turbo is 1x there), and a flight flown at 4x is
   bit-identical to the same frames flown at 1x (`tests/e2e/turbo.test.js`).
@@ -2401,7 +2473,6 @@ sim.turbo.holdSteps     [{ heldS: 0, rate: 2 }, { heldS: 1, rate: 4 }, { heldS: 
   | `low` | below 300 ft above the ground or the sea under the aircraft | below 300 ft |
   | `terrain` / `descent` | the straight path 4, 8, 12, 16 and 20 s ahead (with the vertical speed) comes within 300 ft of land / of the sea | terrain ahead / descending low |
   | `target` | the navigation target shown (4.9) within 1 km, or reached within 60 s at the present ground speed | approaching target |
-  | `message` | a banner comes up (`ui:banner`) | new message |
   | `action` | a new action comes up on the action button (`ui:action`) | action ready |
 
   Dropped silently (also cutting a hold): the menu opening, a reset, a task start or end, a rewind, a cinematic
@@ -2682,7 +2753,7 @@ sights(x, z, radiusM)   -> the landmarks within radiusM (at most 6 km) as sights
 - **Finding.** In any task, while flying, the loaded landmarks are checked every 0.4 s: the first time the aircraft
   comes within the range of one (straight-line distance, so not from high above) it is found. One find per look, so two in range are
   announced one after the other.
-- **A find** shows a banner (the name and "Waterfall found · 3 landmarks found", 4.5 s), writes a logbook entry
+- **A find** shows a toast ("Waterfall found: Silver Falls", 4.5 s; the logbook says how many), writes a logbook entry
   through the flight log's `record` (type `landmark`, `data: { id, kind, name, x, z }`), emits `landmark:found` (the
   record as `found()` gives it) and is saved.
 - **Saved** under store key `landmarks` as `{ v: 1, found: { "<id>": { at, site? } } }` (`site: true`: a settlement); names, kinds and places come back
@@ -2698,11 +2769,10 @@ sights(x, z, radiusM)   -> the landmarks within radiusM (at most 6 km) as sights
   dimmer and without a name).
 - **Settlements found from the air.** A settlement (4.7: a fishing village, lighthouse station, logging camp,
   research station or fishing boat, a cabin record whose kind `siteWord` knows) is found the same way, in the same
-  range, when no landmark is waiting to be found: the same banner (its career name and "Fishing village found · on
-  your map"), a logbook entry ("Fishing village found · Heron Harbour", "Seen from the air. Dock there to open it for
+  range, when no landmark is waiting to be found: the same toast ("Fishing village found: Heron Harbour"), a logbook entry ("Fishing village found · Heron Harbour", "Seen from the air. Dock there to open it for
   work"), `settlement:found` (`{ id, kind, name, what, x, z }`), saved in the same list with `site: true` (not
   counted among the landmarks found) and drawn on the nav map. One the pilot has docked at already is only noted
-  (no banner). Docking there is still what opens it for work (4.18).
+  (no toast). Docking there is still what opens it for work (4.18).
 - `sighted()` -> the settlements found from the air (their cabin records), in the order found.
 - Tests: `tests/unit/landmarks-feature.test.js`, `tests/e2e/landmarks.test.js`.
 
@@ -2749,7 +2819,7 @@ stick does: only where the drawn frame's camera stands (the golden trajectories 
 
 | Event | Payload | When |
 |---|---|---|
-| `frame` | `dt` (s) | once per simulated frame (with Turbo several per drawn frame, each with the real frame's dt: 4.21), after physics, the task update and the events below; the world's own motion (camera, particles, clouds) is stepped right after it. Emitted in every mode (in the menu too); not while the loop is frozen by `sim.debug`. With dt 0 while the flight waits after a rewind |
+| `frame` | `dt` (s) | once per simulated frame (with Turbo several per drawn frame, each with the real frame's dt: 4.21), after physics, the task update and the events below; the world's own motion (camera, particles, clouds) is stepped right after it. Emitted in every mode (in the menu too); not while the loop is frozen by `sim.debug`. |
 | `physics` | `dt` = 1/120 | after every physics step in flight |
 | `render` | `dt` | after a frame was drawn |
 | `reset` | `{ x, z, headingDeg, airborne }` | the aircraft was put somewhere (task start, `placeAirborne`, debug reset). A reset on the water is followed by another with `airborne: true` when a task starts in the air |
@@ -2771,7 +2841,7 @@ stick does: only where the drawn frame's camera stands (the golden trajectories 
 | `features:ready` | `{ loaded, failed }` | every feature is installed |
 | `map:target` | the target shown `{ x, y, z, label, owner }`, or null | the navigation target shown changed (4.9): another owner, a move, a new label, or none |
 | `turbo:changed` | `{ rate, reason }` | Turbo's rate changed (4.21); `reason` the auto-off rule, or null |
-| `ui:banner`, `ui:action`, `ui:flash` | `{ title, kind }`, `{ label }`, `{ kind, sound }` | a banner came up, a new action on the button, a flash (4.8) |
+| `ui:action`, `ui:flash` | `{ label }`, `{ kind, sound }` | a new action on the button, a flash (4.8) |
 | `session:reset` | `{ scope, keys }` | saved data is being reset, just before the page reloads (4.22) |
 | `cinematic:start`, `cinematic:end` | `{ label, durationS }`, `{ reason }` | a cinematic was asked for (the flight pauses from the next drawn frame), and it ended: `reason` `'done'`, `'skip'` or `'cancel'` (4.23) |
 | `pilot:input` | `{ control }` | the pilot touched the controls while a task's autopilot flies: `'throttle'` (lever, W/S), `'flaps'` (button, F) at once, `'stick'` (stick, arrow keys, rudder keys, tilt) once held past 0.3 for 0.25 s. A listener that clears the autopilot gets that frame's input at once; the flaps then move as asked (4.19) |
@@ -2802,6 +2872,7 @@ and on desktop; `tests/e2e/ui.test.js` checks this with two widgets in every slo
 | `top-center` | a row at the top, centred | the top bar is at most 60% of the width; keep to two short chips | wind, clock |
 | `bottom-left` | a row to the right of the power read-out, wrapping upward | `max(120px, 45vw - 170px)` wide | money, timers |
 | `throttle` | under the power lever, as wide as its box | one button | the engine switch |
+| `card` | in the top-centre column under the objective panel (at the left edge on an upright phone) | as wide as the column; a small card on a solid ground | a message card that closes on a tap: the pay slip, the lesson caption |
 
 The throttle column holds the core's read-outs: the TURBO button on top (4.21: held down to run; hidden with the Turbo setting Off), PWR, RPM and the trim indicator (with its ▲ ▼ buttons
 on Manual, 34x30 px, 4.6).
@@ -2811,29 +2882,30 @@ Ready-made classes: `.inst` / `.inst.sm` (instrument box with `.lbl`, `.val`, `.
 must be tappable sets `pointer-events: auto` itself. An empty slot takes no room.
 Update a widget's text only when the value changes (PLAN rule 8).
 
-The centre of the screen belongs to `sim.ui.banner` (upper third). The toast is a compact line (14 px; 13 px on a phone held
-sideways, 12 px upright) off the aircraft and the controls: on a landscape screen in the left column under the
-instruments and the `left` slot (no wider than the room left of the top bar); on a phone held sideways (430 px high or
-less) in the same column but over the `left` slot, which it covers for the seconds it shows (under the slot it would
-reach the power read-out); on an upright phone at the top right under MAP | CAM | MENU, above the nav map. The
-top-centre row keeps the height of MAP | CAM | MENU (less its gap) even without chips, so the objective panel never
-rises beside those buttons. `tests/e2e/ui.test.js` checks a long toast at 1280x720, 844x390 and 390x844 against the aircraft, the
-controls and the HUD boxes.
+Nothing puts a message in the middle of the view (PLAN 39). The middle keeps only the stall warning (`#warn`, a
+cockpit warning) and the flash (a tick or a cross for 0.8 s). The messages are small (the toast 13 px, 12 px on a
+phone held sideways, 11 px upright; the task card's line 13 / 12 px), on a solid ground (`--msg-bg`: nothing shows
+through them), and stack in the top-centre column under the chips: the task card (`#obj`), the `card` slot (the pay
+slip for 6 s after UNLOAD, the lesson caption), then the toast. So they stay clear of the aircraft, the
+instruments, the `left` slot (fuel, load, engine), the nav map, the throttle and the buttons. On a phone held
+sideways (430 px high or less) the task card steps aside while a card shows, so the column stays above the
+aircraft. On an upright phone the toast is at the top right under MAP | CAM | MENU, above the nav map, and the task
+card and the `card` slot are at the left edge. The top-centre row keeps the height of MAP | CAM | MENU (less its
+gap) even without chips, so the objective panel never rises beside those buttons. A tap anywhere on a message closes
+it and reaches nothing under it (`sim.ui.tapToClose`, 4.8). `tests/e2e/ui.test.js` checks a long toast at 1280x720,
+844x390 and 390x844 against the aircraft, the controls and the HUD boxes, and the tap on each kind of message.
 On touch devices the stick zone is the right 55% of the screen below the top 22% (the nav map panel above it
-takes its own touches, 4.9); the
-top-center slot lets touches through. The banner does not: a tap anywhere on it (or on its x)
-closes it early, so the pilot can always clear it out of the view. Keep banners short.
-The work game's pay slip (4.18) also takes the upper third, below the objective panel, for 6 s after UNLOAD;
-it lets touches through. The radio card of a distress call (4.18.3) is a widget of the `left` slot with its own
-TAKE / PASS buttons; the second mark (`sim.map.setMark`, 4.9) is the HUD's `#mk2` pin beside the target marker.
+takes its own touches, 4.9); the top-center slot lets touches through. Keep messages short.
+The radio card of a distress call (4.18.3) is a widget of the `left` slot with its own TAKE / PASS buttons (solid,
+like the messages); the second mark (`sim.map.setMark`, 4.9) is the HUD's `#mk2` pin beside the target marker.
 
 **A phone held upright** (`@media (orientation:portrait) and (pointer:coarse)` in `css/base.css`, with a line each in
 `school.css` and `career.css`). Every control scheme works this way up (the touch stick does not care, and tilt reads
 the phone in the screen's own frame via `screen.orientation.angle`, `js/core/input.js`), so nothing asks the pilot to
 turn the phone; the HUD is laid out for the narrow screen, top to bottom: IAS and ALT with a compact MAP | CAM | MENU
 row that clears them and the toast under that row, the `left` slot; from `--pt-y` (142 px, 150 at Text size Medium) the
-wind chip and the objective panel at the left (178 px wide while the map shows) and the nav map at the right
-beside them; from `--pt-mid` (322 / 342 px) the school's caption and the pay slip, the banner 64 px lower; the flash
+wind chip, the objective panel and the `card` slot (the pay slip, the school's caption) at the left (178 px wide
+while the map shows) and the nav map at the right beside them; the flash
 at mid-height; then the throttle, readouts and buttons. The action button stands
 over the flaps, the coach pad over both, and a `bottom-left` chip stacks its label over its value, clear of the flaps.
 `tests/e2e/ui.test.js` checks at 390x844, Small and Medium, that none of these boxes overlap and that no prompt asks
@@ -2970,7 +3042,7 @@ menu backdrop at four angles of its orbit, the start of a flight, the pier from 
 What exists: API unit tests; boot without errors; every built-in task starts and survives
 20 simulated seconds; scripted take-off; events; **golden trajectories** (two scripted
 flights compared sample by sample with a recording, tolerance 0); the wind, mass,
-engine and swell seams; settings, menu, HUD slots, banner, action button, map layers; the nav map (`tests/unit/map-view-model.test.js`,
+engine and swell seams; settings, menu, HUD slots, toast, action button, map layers; the nav map (`tests/unit/map-view-model.test.js`,
 `tests/unit/map-gesture-model.test.js`, `tests/unit/api-map-target.test.js`: camera, gestures, the target store;
 `tests/e2e/nav-map.test.js`: real multi-touch through CDP `Input.dispatchTouchEvent`, also one finger moved per event
 as a phone sends them and a cancelled touch, the mouse, nothing reaching the flight controls, the target and its edge
@@ -3017,7 +3089,10 @@ end; `tests/e2e/career-hangar.test.js`: upgrades and the second aircraft, 4.18);
 keys, every weather, blends, the Changing roll; `tests/e2e/atmosphere.test.js`: the three settings, a whole cycle
 without a jump, blends without a pop, fog in the picture, overrides, rewind, a reload, the phone layout, 4.19); the
 cinematic pause and the drop replay (`tests/unit/cinematic-model.test.js`, `tests/unit/drop-replay-model.test.js`,
-`tests/e2e/drop-replay.test.js`, frame sequences by `tests/harness/drop-replay-seq.mjs`, 4.23).
+`tests/e2e/drop-replay.test.js`, frame sequences by `tests/harness/drop-replay-seq.mjs`, 4.23); draw calls and
+colour (`tests/unit/static-merge.test.js`: what is merged and what is kept, positions in the model's space;
+`tests/e2e/colour.test.js`: the Colour setting's buttons, Filmic and Neutral on Fast and High, Neutral switched at
+once on High, the tree cards' cut on Fast and hash on High, 4.4.4, 4.4.5).
 
 The golden fixture (`tests/fixtures/golden.json`) was first recorded from the original
 single-file game; since piece 14 (PLAN 1.7) it holds the trajectories of the realistic drag and
@@ -3033,7 +3108,10 @@ the game is many files, both follow the same rule: a version is saved whole and 
 from the server, and the page is answered from that saved version just like its files, so
 page and files always match. Each `VERSION` is a content hash of the files in its list; the
 browser installs the new worker when it changes. `js/core/pwa.js` reloads the page when a
-new version takes over while the menu is showing (never during a flight).
+new version takes over while the menu is showing (never during a flight). The bottom of the
+Settings tab shows the running version: `pwa.js` posts the message `'version'` to the worker
+that controls the page and shows the `VERSION` it answers (`Version 1fc0198b2400`, or
+`Version hub …` when the hub's worker serves the page; `Version: not saved` with no worker).
 
 `node tools/gen-precache.mjs` rewrites `CORE` and `VERSION` in `seaplane/sw.js` and the
 seaplane part of `GAMES_FILES` and `VERSION` in `../sw.js` from the files present (everything

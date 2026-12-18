@@ -251,7 +251,7 @@ export function createSchool(sim, coachingLevel) {
       autopilot: createAutopilot(),
       coach: createCoach(),
       captions: createCaptions(),
-      caption: createCaption(document),
+      caption: createCaption(sim),
       chip: createPhaseChip(sim, document),
       tookPhase: lesson === 'guided' ? 'prepare' : null,
       touch: null,

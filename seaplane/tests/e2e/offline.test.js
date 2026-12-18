@@ -39,6 +39,7 @@ test('after one visit the game starts and flies with no network at all', async (
     }
     assert.ok(saved.urls.some(url => url.endsWith('/three.min.js')), 'the 3D library is saved');
     assert.ok(saved.urls.some(url => url.endsWith('/csm/CSM.js')), 'the add-on libraries are saved');
+    assert.ok(saved.urls.some(url => url.endsWith('/utils/BufferGeometryUtils.js')), 'the geometry merge add-on is saved');
 
     // a second visit, as on a phone that opens the app again; the web font is kept from here on
     await game.reload();

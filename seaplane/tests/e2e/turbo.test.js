@@ -126,8 +126,10 @@ test('Turbo is refused on the water and low down, with a note', async () => {
     new Function('return ' + cruiseSrc)()({ y: 60 });
     sim.debug.frame(1 / 60);
     sim.turbo.press();
+    // the note comes with the press (a later toast, such as a landmark found near by, may replace it)
+    const toast = document.getElementById('toast').textContent;
     for (let i = 0; i < 90; i++) sim.debug.frame(1 / 60); // held on: it still does not engage
-    const out = { rate: sim.turbo.rate(), toast: document.getElementById('toast').textContent };
+    const out = { rate: sim.turbo.rate(), toast };
     sim.turbo.release();
     return out;
   }, [cruise.toString()]);
@@ -194,7 +196,7 @@ test('auto-off: descending toward the water, terrain ahead, below 300 ft', async
   game.assertNoErrors();
 });
 
-test('auto-off: stall, low fuel, engine failure, a message, an action, the menu, a crash', async () => {
+test('auto-off: stall, low fuel, engine failure, an action, the menu, a crash', async () => {
   const stall = await dropAfter('', { start: { pitch: 1, throttle: 0 } });
   assert.equal(stall.reason, 'stall', JSON.stringify(stall));
   assert.equal(stall.toast, 'Turbo off: stall warning');
@@ -205,10 +207,8 @@ test('auto-off: stall, low fuel, engine failure, a message, an action, the menu,
 
   const engine = await dropAfter(`sim.service('aircraft').failEngine({ reason: 'test' });`, { limit: 3 });
   assert.equal(engine.reason, 'engine');
-  assert.equal(engine.toast, 'Turbo off: engine failure');
-
-  const message = await dropAfter(`sim.ui.banner('Smoke sighted', { seconds: 1 });`, { limit: 3 });
-  assert.equal(message.reason, 'message');
+  // the engine-out toast comes after Turbo's note and replaces it: it says why, and what to do
+  assert.equal(engine.toast, 'Engine out: glide to open water and land');
 
   const action = await dropAfter(`sim.ui.action('DROP', () => {}, 'test');`, { limit: 3 });
   assert.equal(action.reason, 'action');
@@ -343,13 +343,14 @@ test('an auto-off rule cuts a hold: holding on does not bring it back, letting g
     const sim = window.SeaplaneSim;
     for (let i = 0; i < 70; i++) sim.debug.frame(1 / 60);
     const before = sim.turbo.rate();
-    sim.ui.banner('Smoke sighted', { seconds: 1 });
+    sim.ui.action('DROP', () => {}, 'test');
     sim.debug.frame(1 / 60);
     const toast = document.getElementById('toast').textContent;
     for (let i = 0; i < 200; i++) sim.debug.frame(1 / 60);
+    sim.ui.action(null, null, 'test');
     return { before, toast, held: sim.turbo.held(), after: sim.turbo.rate() };
   });
-  assert.deepEqual(cut, { before: 4, toast: 'Turbo off: new message', held: true, after: 1 });
+  assert.deepEqual(cut, { before: 4, toast: 'Turbo off: action ready', held: true, after: 1 });
   await game.page.keyboard.up('t');
   await game.page.keyboard.down('t');
   assert.equal(await game.evaluate(() => window.SeaplaneSim.turbo.rate()), 2, 'pressed again: on again');

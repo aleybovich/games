@@ -83,6 +83,23 @@ test('a crash is an F with score 0 and advice that fits the cause', () => {
   assert.match(wing.feedback, /Level the wings/);
 });
 
+test('the note on the screen says what happened, short, without the advice (the logbook keeps that)', () => {
+  assert.equal(gradeLanding(gentle()).note, '100 ft/min, nose 5° up.');
+  assert.equal(gradeLanding(gentle({ sinkFpm: 520 })).note, 'Firm: 520 ft/min.');
+  assert.equal(gradeLanding(gentle({ pitchDeg: -3 })).note, 'Nose-down touchdown (-3°): the float bows can dig in.');
+  assert.equal(gradeLanding(gentle({ bounces: 2 })).note, 'Bounced twice.');
+  // a crosswind held is praised in the logbook only
+  const windy = gradeLanding(gentle({ crosswindKt: -9 }));
+  assert.match(windy.feedback, /9 kt crosswind/);
+  assert.equal(windy.note, '100 ft/min, nose 5° up.');
+  // every note with its grade fits the compact toast: no longer than the longest toast the HUD is checked with
+  for (const facts of [gentle({ pitchDeg: -3, sinkFpm: 700, bankDeg: 20 }), gentle({ driftKt: -14 }), gentle({ speedKt: 99 })]) {
+    const result = gradeLanding(facts);
+    const line = result.title + ' · ' + result.grade + ' ' + result.score + ' · ' + result.note;
+    assert.ok(line.length <= 80, line);
+  }
+});
+
 test('the result keeps the facts it was given', () => {
   const result = gradeLanding(gentle({ x: 10, z: -20 }));
   assert.equal(result.x, 10);

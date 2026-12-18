@@ -14,7 +14,7 @@ const ctx={
   // the flap notch (0, 1, 2) and the elevator trim (-1..1) of a flight put back where it was left; the pilot can change them at once
   setFlaps(n){st.flaps=clamp(Math.round(n)||0,0,2);st.flapPos=st.flaps;updateFlapsUI();},
   setTrim(v){trimState.position=clampTrimPosition(v);},
-  objective(t,s,prog){$('obj').hidden=false;$('obj-t').textContent=t;$('obj-s').textContent=s;if(prog==null){$('obj-barw').hidden=true;}else{$('obj-barw').hidden=false;$('obj-bar').style.width=(clamp(prog,0,1)*100)+'%';}},
+  objective(t,s,prog){showObjective(t,s,prog);},
   // where to fly: a point { x, y, z } (y 0: on the water) and an optional label, or null; the map and HUD show it (sim.map.setTarget)
   target(v,label){setTaskTarget(v,label);},
   action(label,fn){SIM.ui.action(label,fn,'task');},
@@ -43,6 +43,19 @@ const planeView={
   get trim(){return trimState.position;} // elevator trim, -1 full nose-down .. 0 take-off .. +1 full nose-up
 };
 function showToast(m){SIM.ui.toast(m);}
+// The task card (#obj, top centre; on an upright phone at the left): its words are written only when they change. A tap
+// anywhere on it hides it until they change again (sim.ui.tapToClose).
+const OBJ_SHOWN={t:null,s:null,closed:false};
+function showObjective(t,s,prog){
+  if(t!==OBJ_SHOWN.t||s!==OBJ_SHOWN.s){
+    OBJ_SHOWN.t=t;OBJ_SHOWN.s=s;OBJ_SHOWN.closed=false;
+    $('obj-t').textContent=t;$('obj-s').textContent=s;
+  }
+  $('obj').hidden=OBJ_SHOWN.closed;
+  if(prog==null){$('obj-barw').hidden=true;}else{$('obj-barw').hidden=false;$('obj-bar').style.width=(clamp(prog,0,1)*100)+'%';}
+}
+function hideObjective(){OBJ_SHOWN.t=OBJ_SHOWN.s=null;OBJ_SHOWN.closed=false;$('obj').hidden=true;}
+SIM.ui.tapToClose($('obj'),()=>{OBJ_SHOWN.closed=true;$('obj').hidden=true;});
 function pressAction(){if(mode==='fly')SIM.ui.pressAction();}
 $('b-act').addEventListener('click',pressAction);
 // seed for the next task's ctx.rand; tests fix it through sim.debug.setTaskSeed, normally it is random
@@ -55,7 +68,7 @@ function startTask(id){
   // the seed of this start: ctx.rand runs on it, and features get it with task:start to derive their own repeatable series
   const seed=taskSeed!=null?taskSeed:(Math.random()*1e9)|0;
   ctx.rand=mulberry32(seed);
-  activeTask=def;taskTime=0;SIM.map.clearTarget('task');ctx.action(null);$('obj').hidden=true;
+  activeTask=def;taskTime=0;SIM.map.clearTarget('task');ctx.action(null);hideObjective();
   try{def.start&&def.start(ctx);}catch(e){console.error(e);}
   SIM.emit('task:start',{id:def.id,task:def,seed});
   carryWithAirMass(); // this flight's wind was chosen on task:start: an aircraft placed in the air flies on in it

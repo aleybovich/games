@@ -65,8 +65,8 @@ function pointBehindRidge() {
 }
 
 async function shoot(game, dir, quality, name) {
-  // the start-of-task banner would sit over the marker
-  await game.evaluate(() => { document.getElementById('banner').hidden = true; });
+  // a start-of-task message would sit over the picture
+  await game.evaluate(() => window.SeaplaneSim.ui.toast(null));
   const file = path.join(dir, `${quality}-${name}.png`);
   await game.screenshot(file, { frames: 4 });
   console.log(file);

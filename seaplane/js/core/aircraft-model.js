@@ -304,10 +304,11 @@ function buildPlane(){
   const dash=new THREE.Mesh(new THREE.BoxGeometry(1.15,0.26,0.22),new THREE.MeshStandardMaterial({color:0x15191d,roughness:0.85}));dash.position.set(0,0.40,-1.88);model.add(dash);
   const gMat=new THREE.MeshStandardMaterial({color:0x0a0c0e,roughness:0.4,emissive:0x0a0c0e});
   const rimMat=new THREE.MeshStandardMaterial({color:0xb9c0c6,metalness:0.8,roughness:0.3});
+  const needleMat=new THREE.MeshBasicMaterial({color:0xffffff}); // one for all six, so that they merge (static-merge.js)
   for(let i=0;i<6;i++){const x=-0.42+(i%3)*0.13,y=0.47-(i>=3?0.11:0);
     const g=new THREE.Mesh(new THREE.CircleGeometry(0.048,20),gMat);g.position.set(x,y,-1.765);model.add(g);
     const r=new THREE.Mesh(new THREE.RingGeometry(0.048,0.056,20),rimMat);r.position.set(x,y,-1.764);model.add(r);
-    const nd=new THREE.Mesh(new THREE.PlaneGeometry(0.004,0.04),new THREE.MeshBasicMaterial({color:0xffffff}));nd.position.set(x,y+0.012,-1.763);nd.rotation.z=(i*1.3)%3-1.5;model.add(nd);}
+    const nd=new THREE.Mesh(new THREE.PlaneGeometry(0.004,0.04),needleMat);nd.position.set(x,y+0.012,-1.763);nd.rotation.z=(i*1.3)%3-1.5;model.add(nd);}
   const post=new THREE.MeshStandardMaterial({color:0x2a2f33,roughness:0.7});
   [[0,0.86,-1.72,0.035,0.42,0.03,0.68],[-0.5,0.78,-1.30,0.04,0.55,0.04,0],[0.5,0.78,-1.30,0.04,0.55,0.04,0]].forEach(([x,y,z,w,h,d,rx])=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),post);m.position.set(x,y,z);m.rotation.x=rx;model.add(m);});
   const yoke=new THREE.Mesh(new THREE.TorusGeometry(0.11,0.012,8,20,Math.PI),post);yoke.position.set(-0.3,0.30,-1.62);yoke.rotation.z=Math.PI;model.add(yoke);
@@ -327,7 +328,11 @@ function buildPlane(){
   const beacon=mkLight(new THREE.Vector3(0,2.26,5.38),new THREE.Color(8,0.3,0.2),0.04,0.01);
 
   root.traverse(o=>{if(o.isMesh&&o!==fusG&&!o.material.isMeshBasicMaterial){o.castShadow=true;o.receiveShadow=true;}});
-  return {root,model,prop,blades,disc,sFL,sFR,sAL,sAR,elevP,rudP,interior,pilot,pax,strobes:[strL,strR],beacon};
+  // the parts fixed to the airframe as one mesh per material (about 150 meshes to 40); what moves, blinks or is
+  // painted on its own stays apart
+  const lights=[navL,navR,navT,strL,strR,beacon].flatMap(l=>[l.m,l.sp]);
+  mergeStaticMeshes(model,[prop,sFL.parent,sFR.parent,sAL.parent,sAR.parent,elevP,rudP,fus,fusG,interior,lens,...lights]);
+  return {root,model,prop,blades,disc,sFL,sFR,sAL,sAR,elevP,rudP,interior,strobes:[strL,strR],beacon};
 }
 const plane=buildPlane();scene.add(plane.root);prepObj(plane.root);
 

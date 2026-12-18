@@ -33,6 +33,9 @@ export function createEvents(sim, journey, docks, rescue, ui) {
   const radio = createRadioCard({ take, pass, drop: pass }, { take: 'Y', pass: 'N' });
   const radioState = { text: '', offer: false, leftS: 0, canDrop: false };
   let radioWidget = null;
+  /** The pilot tapped the card away (outside its buttons): it stays hidden for this call in this state. Y and N
+   * still answer an offer, and an offer nobody answers passes after CALL_OFFER_S, as it always did. */
+  const tappedAway = { call: null, offer: false };
   let airborneS = 0;
   /** A call is being planned (the docks around are looked up). */
   let planning = false;
@@ -124,15 +127,26 @@ export function createEvents(sim, journey, docks, rescue, ui) {
     if (event.code === CALL_PASS_KEY) pass();
   }
 
+  function removeRadio() {
+    if (radioWidget) radioWidget.remove();
+    radioWidget = null;
+    radio.hide();
+  }
+
+  function tapAway() {
+    tappedAway.call = work.call;
+    tappedAway.offer = radioState.offer;
+    removeRadio();
+  }
+
   function showRadio() {
     const call = work.call;
-    if (!call) {
-      if (radioWidget) radioWidget.remove();
-      radioWidget = null;
-      radio.hide();
+    const offer = !!call && call.state === 'offer';
+    if (!call || (tappedAway.call === call && tappedAway.offer === offer)) {
+      removeRadio();
       return;
     }
-    radioState.offer = call.state === 'offer';
+    radioState.offer = offer;
     radioState.text = radioState.offer ? call.text : rescue.status();
     radioState.leftS = call.leftS;
     radioState.canDrop = !call.run.aboard && !rescue.busy();
@@ -191,12 +205,11 @@ export function createEvents(sim, journey, docks, rescue, ui) {
   }
 
   function hide() {
-    if (radioWidget) radioWidget.remove();
-    radioWidget = null;
-    radio.hide();
+    removeRadio();
     airborneS = 0;
   }
 
+  sim.ui.tapToClose(radio.element, tapAway);
   window.addEventListener('keydown', onKey);
 
   return { update, arrive, hide };

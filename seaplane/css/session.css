@@ -1,5 +1,6 @@
 /* Saved data (js/core/session.js): the reset row at the foot of the Settings tab, and its question. */
 .saved-data{border-top:1px solid var(--line);padding-top:10px}
+.app-version{margin-top:12px;font-size:11px;opacity:.6;text-align:center;user-select:text}
 .sd-row .btn{touch-action:manipulation}
 .sd-ask{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .sd-ask .btn{touch-action:manipulation}

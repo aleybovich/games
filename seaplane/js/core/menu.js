@@ -26,7 +26,8 @@ function renderHelp(){const h=$('help');const c=settings.control;
   h.innerHTML+=' <b>Look around.</b> '+(c==='keys'?'Drag the view with the mouse':c==='tilt'?'Drag the view with a finger':'Slide two fingers on the view')
     +' to swing the camera around the aircraft; it glides back behind a few seconds after you let go.';
   h.innerHTML+=' <b>Target.</b> A solid yellow diamond means you can see it from here; a hollow one with a small mountain means high ground is in the way: climb above the height it shows, or fly round.';
-  h.innerHTML+=' <br><b>Rewind.</b> Crashed a landing? <b>Rewind 30 s</b> on the crash screen puts you back where you were half a minute earlier, job and all, to fly it again. It is in this menu too while you fly.';
+  h.innerHTML+=' <br><b>Rewind.</b> Crashed a landing? <b>Rewind 30 s</b> on the crash screen puts you back where you were half a minute earlier, job and all, to fly it again: the flight goes on at once. It is in this menu too while you fly.';
+  h.innerHTML+=' <br><b>Messages</b> are small lines at the top of the view; '+(c==='keys'?'click':'tap')+' one to close it.';
   h.innerHTML+=' <br><b>Turbo</b> (above the power read-out): hold it down, or hold <kbd>T</kbd>, to let time pass faster while you cruise somewhere: 2 times at once, 4 after a second, 8 after a few. The aircraft flies at its own speed, only the trip takes less of your time. Let go and time is normal again. It also stops by itself when you get low, near terrain or your target, or something needs you: let go and hold it again to carry on.';
   h.innerHTML+=' <br><b>Trim</b> sets the speed the aircraft flies with the stick centred. On <b>Auto</b> it takes over a pitch input you hold steady for a couple of seconds, so you can let go and keep that speed; on <b>Manual</b> use the ▲ ▼ buttons under the power read-out or <kbd>]</kbd> nose up and <kbd>[</kbd> nose down.';
   h.innerHTML+=' <br><b>Flaps</b> make the wing curve more, so it lifts more at low speed and adds drag. Use 15° for take-off, 30° to land, 0° to cruise. New to this? Open <b>Lessons</b> and start with <b>Landing school: watch</b>: the instructor flies a whole circuit and says what and why; touch any control to take over. Then <b>Landing school: fly it</b> yourself while the instructor coaches. <br><b>Flying tip.</b> Flaps 15 for take-off, full power, ease back at 55 kt. Land at 60 kt with flaps 30 and a slight nose-up attitude.';}
@@ -46,6 +47,11 @@ SIM.ui.addSetting({id:'sound',label:'Sound',storeKey:'snd',default:settings.soun
 SIM.ui.addSetting({id:'textSize',label:'Text size',storeKey:SIM.ui.textSizeStoreKey,default:'small',
   options:[{value:'small',label:'Small'},{value:'medium',label:'Medium'}],
   onChange:v=>{SIM.ui.setTextSize(v);SIM.emit('ui:text-size',{size:SIM.ui.textSize()});}});
+// Colour: the tone curve (js/core/tone.js, ARCHITECTURE 4.4.5). Filmic is the look the game was tuned in; High
+// switches at once, Fast reloads.
+SIM.ui.addSetting({id:'tone',label:'Colour',default:'filmic',
+  options:[{value:'filmic',label:'Filmic (ACES)'},{value:'neutral',label:'Neutral'}],
+  onChange:v=>{TONE.mode=v;if(applyToneLive())return;showToast('Restarting with new colour…');setTimeout(()=>location.reload(),350);}});
 
 function openMenu(paused){mode='menu';$('menu').hidden=false;$('hud').hidden=true;$('b-resume').hidden=!running;updateStartButton();renderMissions();renderHelp();
   SIM.emit('menu:open',{paused:running});}
