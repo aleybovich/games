@@ -3108,7 +3108,10 @@ the game is many files, both follow the same rule: a version is saved whole and 
 from the server, and the page is answered from that saved version just like its files, so
 page and files always match. Each `VERSION` is a content hash of the files in its list; the
 browser installs the new worker when it changes. `js/core/pwa.js` reloads the page when a
-new version takes over while the menu is showing (never during a flight).
+new version takes over while the menu is showing (never during a flight). The bottom of the
+Settings tab shows the running version: `pwa.js` posts the message `'version'` to the worker
+that controls the page and shows the `VERSION` it answers (`Version 1fc0198b2400`, or
+`Version hub …` when the hub's worker serves the page; `Version: not saved` with no worker).
 
 `node tools/gen-precache.mjs` rewrites `CORE` and `VERSION` in `seaplane/sw.js` and the
 seaplane part of `GAMES_FILES` and `VERSION` in `../sw.js` from the files present (everything
