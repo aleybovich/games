@@ -25,6 +25,7 @@ starward/
     rng.js                 seeded generators
     galaxy.js              galaxies, systems, names, governments, economies, events
     economy.js             the 16 goods, markets, contraband, best cargoes
+    living.js              the living galaxy: powers, wars, blockades, piracy, market memory, standing, news
     equipment.js           lasers, upgrades, ship stats, ranks
     career.js              the save: new, load, revive, cargo, settings
     contracts.js           offers, deadlines, settling on dock
@@ -50,6 +51,7 @@ starward/
     state.js               the one `game` object
     storage.js             localStorage, or memory when it is not usable
     world.js               builds a system (or deep space) from the galaxy data
+    living.js              keeps the career's world on today's date; reports what the player did to it
     player.js              controls to motion, docking, guidance, heat, scooping
     npc.js                 traders, pirates, police, the Kryl: spawn and behaviour
     weapons.js             lasers, missiles, ECM, damage, kills, loot
@@ -59,8 +61,8 @@ starward/
   js/ui/                   DOM only
     dom.js messages.js     helpers, the message line
     hud.js                 flight HUD, scanner, tips
-    station-ui.js          docked screens
-    map-ui.js              galaxy map
+    station-ui.js          docked screens: market, shipyard, contracts, news, commander
+    map-ui.js              galaxy map, with each power's space tinted and blockades ringed
     menu-ui.js             title, pause, settings
     input.js               keyboard, mouse, touch
   icons/ cover.jpg cover-640.jpg manifest.webmanifest sw.js
@@ -107,10 +109,29 @@ every rule in the game can be tested without a browser.
 - **galaxy.js**: `genGalaxy(index)` gives 300 systems (position, government, economy,
   tech level, star, planet type, station kind, belt). `eventAt(galaxy, system, day)` rolls the
   news that moves prices (famine, boom, blockade, ...). `dangerOf(system)` is how lawless.
-- **economy.js**: `marketFor(system, day, event)` prices and stock for the 16 goods;
-  `routeMargin` and `bestCargoes` drive the map's trade hints; `isContraband`.
+- **economy.js**: `marketFor(galaxy, system, day, opts)` prices and stock for the 16
+  goods. `opts` is what the living galaxy knows about the place (`event`, `moved`,
+  `terms`; see living.js) and defaults to a galaxy where nothing has happened. A price
+  moves with every tonne, so a deal is priced with `quote(…, tonnes, 'buy' | 'sell')` and
+  `affordable(…, credits, limit)`, never `price × tonnes`. `routeMargin` and `bestCargoes`
+  drive the map's trade hints; `isContraband`.
+- **living.js**: the galaxy that answers back. `factionsOf(galaxy)` are its five powers
+  (fixed by the galaxy: name, colour, capital, how warlike, how well policed). The rest
+  is one plain object, the `world`, which lives in the save as `career.world`:
+  who holds each system, wars and truces, blockades, pirate "heat" per system, what the
+  player has sold and bought where, their standing with each power, and the last forty
+  news items. `newWorld(galaxy, day)` starts one with 45 days of history already lived;
+  `advanceWorld(world, galaxy, day)` lives the days up to `day`, one deterministic tick
+  per day (seeded by galaxy and day, so the same days always tell the same story).
+  Readers: `ownerOf`, `siegeAt`, `conditionAt` (a blockade, or the system's own event
+  unless the player ended it), `piracyAt`, `piracyTrend`, `standing`, `marketTerms` (the
+  `opts` for `marketFor`), `newsFor`. Writers, each called once when the player does the
+  thing, each returning outcomes to announce and pay: `recordTrade`, `recordKill`,
+  `recordSmuggling`, `recordContract`. All tuning (how often wars start, how far a kill
+  quiets a lane, how fast a market forgets) is constants at the top of each section.
 - **equipment.js**: `LASERS`, `UPGRADES`, `shipStats(upgrades)`, `RANKS`.
-- **career.js**: `newCareer()`, `reviveCareer(text)` (validates and migrates),
+- **career.js**: `newCareer()`, `reviveCareer(text)` (validates and migrates; a save
+  without a `world`, or with one from another galaxy, is given a new one),
   `loadCareer/saveCareer(storage)`, cargo helpers, `ejectCareer` (the escape pod),
   `DEFAULT_SETTINGS`.
 - **contracts.js**: `genOffers(system, day, career)`, `settleOnDock`, `expiredContracts`.
@@ -160,6 +181,15 @@ NPC → bolts and missiles → effects and particles → the world (orbits, beac
 the sun's flare), then one draw. The career is saved on dock, on launch and on arrival
 from a jump (`travel.js: save()`), and when the menu returns to the title.
 
+`game/living.js` is the only door between the running game and the living galaxy.
+`worldNow()` returns `S.world` brought up to `S.day` (and replaced after a galactic
+jump). `refreshSystem()` copies what the flight code asks every frame onto `game.world`:
+`event`, `holder`, `siege`, `wardensHostile`, `navyHostile`. `traded`, `killed`,
+`smuggled` and `contractDone` tell the model what the player did, pay any bonus and post
+the message. Nothing else calls the `record…` functions. In a blockaded system
+`travel.js` spawns the besieger's warships (role `navy`, carrying `ship.faction`); they
+and the wardens fight each other, and they turn on a player their power distrusts.
+
 `main.js` also publishes `globalThis.Starward` with the game object and `step(dt)`,
 `stopLoop()`, `renderOnce()` and a few builders. That is the test hook; the game itself
 does not use it.
@@ -195,7 +225,8 @@ The e2e harness serves the folder at a fake origin, stops the real-time loop and
 `boot` (title, new career, save and restore), `mouse` (the crosshair, captured and free), `trade` (buy, fly, sell), `combat` (kills,
 bounty, death, difficulty), `docking` (straight, off-centre, fast, crooked, the ring),
 `systems` (missiles, ECM, mining, fuel scooping, escape pod, outfitting, contracts, the
-galactic drive) and `touch` (real touch events on a phone-sized page). The whole e2e run
+galactic drive), `living` (markets that remember, the news screen, the map's territories,
+a blockade, hostile powers, relief, old saves) and `touch` (real touch events on a phone-sized page). The whole e2e run
 takes a couple of minutes; run one file while working on its area.
 
 A rule change comes with a unit test. A change to something the player does comes with
@@ -247,3 +278,8 @@ and `manifest.webmanifest`; not `sw.js`, the covers, tests, tools or docs.
 - A test browser's captured-mouse movements are garbage: tests push `game.input.dx/dy` instead.
 - A save is written at launch, so Continue resumes in flight outside the station, not
   docked.
+- The living galaxy must stay deterministic: its tick draws only from its own seeded
+  generator, never `Math.random()`. Stored news can be dated day 0 or earlier (the
+  warm-up history), so show ages ("3 days ago"), not day numbers.
+- `game.market` is a snapshot. After anything that changes a market (a trade, relief, a
+  change of standing) rebuild it with `marketFor(…, termsOf(sys))`; do not edit it.

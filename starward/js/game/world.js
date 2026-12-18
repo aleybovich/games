@@ -8,16 +8,17 @@ import { buildStation } from '../engine/station.js';
 import { buildField } from '../engine/asteroids.js';
 import { clearFx } from '../engine/fx.js';
 import { mulberry32, hash2 } from '../model/rng.js';
-import { STAR_COLORS, eventAt } from '../model/galaxy.js';
+import { STAR_COLORS } from '../model/galaxy.js';
 import { STATION_CLEARANCE } from '../model/station-model.js';
 import { game } from './state.js';
+import { refreshSystem } from './living.js';
 
 const STATION_ALTITUDE = 2600;     // above twice the planet's radius
 const BELT_DISTANCE = 27000;       // from the station, off to one side
 const ROCK_TINTS = [0x8a7a6a, 0x6f6a66, 0x9a6f4c, 0x77808a];
 
 function emptyWorld() {
-  return { group: null, station: null, planet: null, sun: null, sys: null, deep: false, moons: [], belt: null, event: null };
+  return { group: null, station: null, planet: null, sun: null, sys: null, deep: false, moons: [], belt: null, event: null, holder: null, siege: null, wardensHostile: false, navyHostile: false };
 }
 
 /** Removes every ship, shot and loose object, keeping the system. */
@@ -51,7 +52,7 @@ export function buildSystem(galaxy, system) {
   world.group = new THREE.Group();
   gfx.scene.add(world.group);
   world.sys = system;
-  world.event = game.S ? eventAt(galaxy.index, system.i, game.S.day) : null;
+  refreshSystem();
 
   const sunDir = new THREE.Vector3(rand() - 0.5, (rand() - 0.5) * 0.6, rand() - 0.5).normalize();
   const starColor = new THREE.Color(STAR_COLORS[system.star]);

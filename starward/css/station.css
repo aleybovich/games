@@ -34,3 +34,4 @@
 /* the news wire at the top of the market */
 .news{margin:12px 0 4px;padding:10px 14px;border-left:2px solid var(--amber);background:rgba(255,181,71,.07);font-size:13px;line-height:1.5;color:#f1dcb8}
 .news b{color:var(--amber);letter-spacing:.04em}
+.row .nm .dot,.map-legend .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:8px;vertical-align:1px}

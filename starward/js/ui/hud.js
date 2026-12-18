@@ -64,6 +64,7 @@ function roleColor(ship) {
   if (isHostile(ship)) return ship.role === 'kryl' ? C.kryl : C.red;
   if (ship.role === 'police') return C.blue;
   if (ship.role === 'hunter') return C.violet;
+  if (ship.role === 'navy') return ship.tint || C.violet;       // a blockading fleet flies its power's colour
   return C.amber;
 }
 

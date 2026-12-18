@@ -1,6 +1,7 @@
-// The docked screens: market, shipyard, contracts, commander.
+// The docked screens: market, shipyard, contracts, news, commander.
 import { GOVERNMENTS, ECONOMIES, PLANET_NAMES, sysDist, genGalaxy } from '../model/galaxy.js';
-import { GOODS, isContraband } from '../model/economy.js';
+import { GOODS, isContraband, marketFor, quote, affordable, movedFactor } from '../model/economy.js';
+import { holdings, enemiesOf, piracyTrend } from '../model/living.js';
 import { LASERS, UPGRADES, RANKS, rankOf, legalName, WANTED_AT, FUEL_TANK_LY, FUEL_PRICE_PER_LY, HULL_REPAIR_PRICE, MISSILE_PRICE, MISSILE_RACK, GALACTIC_DRIVE_PRICE, GALACTIC_DRIVE_TECH, SHOCK_CHARGE_PRICE, SHOCK_CHARGE_TECH } from '../model/equipment.js';
 import { cargoUsed, MAX_CONTRACTS } from '../model/career.js';
 import { contractTitle, describeContract } from '../model/contracts.js';
@@ -9,6 +10,7 @@ import { game, galaxyNow, systemNow, stats } from '../game/state.js';
 import { on, msg } from '../game/bus.js';
 import { audio } from '../game/audio.js';
 import { launch, save } from '../game/travel.js';
+import { worldNow, factions, holderOf, standingWith, termsOf, newsHere, piracyOf, traded, smuggled } from '../game/living.js';
 import { $, fmt, esc } from './dom.js';
 import { settingsHTML, toggleSetting } from './menu-ui.js';
 import { openMap } from './map-ui.js';
@@ -38,10 +40,10 @@ export function showStation(which) {
 export function renderStation() {
   if ($('#station').hidden) return;
   const S = game.S, galaxy = galaxyNow(), system = systemNow(), st = stats();
-  const event = game.world.event;
+  const event = game.world.event, holder = holderOf(S.sys);
   $('#stGal').textContent = `${galaxy.name} · Galaxy ${galaxy.index + 1}`;
   $('#stName').textContent = `${system.name} ${STATION_KINDS[system.stationKind].name.split(' ').pop()}`;
-  $('#stSub').textContent = `${ECONOMIES[system.econ].name} · ${GOVERNMENTS[system.gov]} · Tech ${system.tech} · ${PLANET_NAMES[system.ptype]} world`;
+  $('#stSub').textContent = `${ECONOMIES[system.econ].name} · ${GOVERNMENTS[system.gov]} · Tech ${system.tech} · ${PLANET_NAMES[system.ptype]} world · ${holder.id ? 'Held by the ' + holder.name : 'Unclaimed space'}`;
   $('#stCr').textContent = fmt(S.credits) + ' cr';
   $('#stHold').textContent = cargoUsed(S) + ' / ' + st.cap + ' t';
   $('#stFuel').textContent = S.fuel.toFixed(1) + ' LY';
@@ -51,6 +53,7 @@ export function renderStation() {
   const news = event ? `<div class="news"><b>${esc(event.name)}</b> ${esc(event.desc)} <span>Until day ${event.endsDay}.</span></div>` : '';
   const body = $('#stBody');
   if (tab === 'market') body.innerHTML = news + marketHTML();
+  else if (tab === 'news') body.innerHTML = newsHTML();
   else if (tab === 'outfit') body.innerHTML = outfitHTML();
   else if (tab === 'contracts') body.innerHTML = contractsHTML();
   else body.innerHTML = commanderHTML();
@@ -61,17 +64,63 @@ const row = (name, desc, price, action) => `<div class="row"><div class="nm"><b>
 function marketHTML() {
   const S = game.S, system = systemNow();
   const free = stats().cap - cargoUsed(S);
-  let html = '<div class="note" style="margin:10px 0 4px">Every world makes some things and lacks others: farms sell food cheap, mines sell ore, labs sell tech. Buy where it is made, sell where it is wanted. The galaxy map shows what pays between two systems.</div>';
+  let html = '<div class="note" style="margin:10px 0 4px">Every world makes some things and lacks others: farms sell food cheap, mines sell ore, labs sell tech. Buy where it is made, sell where it is wanted. Prices move as you trade and take days to settle, so one route will not pay forever.</div>';
+  const holder = holderOf(S.sys), favour = standingWith(holder.id);
+  const edge = Math.round((1 - favour.terms) * 100);
+  if (holder.id && edge) html += `<div class="note" style="margin:4px 0">${esc(holder.name)} standing: <b style="color:${edge > 0 ? 'var(--green)' : 'var(--red)'}">${favour.tier.name}</b>. Prices here are ${Math.abs(edge)}% ${edge > 0 ? 'in your favour' : 'against you'}.</div>`;
   GOODS.forEach((good, k) => {
     const line = game.market[k], have = S.cargo[good.id] || 0;
     if (good.rare && !have) return;
     const made = line.shift <= -0.2, wanted = line.shift >= 0.25;
     const trend = line.event ? '<span class="hi">● in the news</span>' : made ? '<span class="lo">▼ made here</span>' : wanted ? '<span class="hi">▲ wanted here</span>' : '<span style="color:var(--muted)">◆ average</span>';
     const canBuy = line.qty > 0 && S.credits >= line.price && free > 0;
-    html += `<div class="row"><div class="nm"><b>${good.n}</b>${isContraband(good, system) ? '<span class="tag bad">Contraband</span>' : good.restricted ? '<span class="tag amb">Restricted</span>' : ''}<small>Stock ${line.qty} t · In hold ${have} t</small></div>
+    // what the player's own trading has done to this price, while the market still feels it
+    const swing = Math.round((movedFactor(line.moved) - 1) * 100);
+    const yours = swing ? ` · <span class="${swing < 0 ? 'lo' : 'hi'}">your trading ${swing > 0 ? '+' : '−'}${Math.abs(swing)}%</span>` : '';
+    html += `<div class="row"><div class="nm"><b>${good.n}</b>${isContraband(good, system) ? '<span class="tag bad">Contraband</span>' : good.restricted ? '<span class="tag amb">Restricted</span>' : ''}<small>Stock ${line.qty} t · In hold ${have} t${yours}</small></div>
     <div class="pr">Buy ${line.price} · Sell ${line.sell}<br>${trend}</div>
     <div class="act"><button data-buy="${k}" data-n="1" ${canBuy ? '' : 'disabled'}>+1</button><button data-buy="${k}" data-n="max" ${canBuy ? '' : 'disabled'}>Max</button><button class="sell" data-sell="${k}" data-n="1" ${have ? '' : 'disabled'}>−1</button><button class="sell" data-sell="${k}" data-n="all" ${have ? '' : 'disabled'}>Sell all</button></div></div>`;
   });
+  return html;
+}
+
+const TREND_WORDS = { falling: ', and getting rarer', rising: ', and gathering', steady: '' };
+const piracyWord = level => (level < 0.2 ? 'rare' : level < 0.45 ? 'about' : level < 0.7 ? 'common' : 'everywhere');
+const DISPATCHES_SHOWN = 12, NEARBY_SHOWN = 8;
+const daysAgo = days => (days <= 0 ? 'Today' : days === 1 ? 'Yesterday' : `${days} days ago`);
+
+/** The news screen: where you stand with the powers, the state of the lanes here, and what has been happening. */
+function newsHTML() {
+  const S = game.S, galaxy = galaxyNow(), world = worldNow(), powers = factions();
+  const held = holdings(world), here = holderOf(S.sys);
+  let html = `<div class="note" style="margin:10px 0 4px">Five powers hold most of ${esc(galaxy.name)}. They go to war, blockade each other's worlds and take them. What you carry, who you shoot and where you sell all count: with them, and with the pirates who follow the money.</div>`;
+  html += `<div class="sect">${esc(systemNow().name)} today</div><div class="note" style="padding:6px 0">${here.id ? 'Held by the ' + esc(here.name) : 'Nobody holds this system'}. Pirates are ${piracyWord(piracyOf(S.sys))} here${TREND_WORDS[piracyTrend(world, S.sys, S.day)]}.</div>`;
+  html += '<div class="sect">The powers and your standing</div>';
+  for (const power of powers.slice(1)) {
+    const favour = standingWith(power.id), enemies = enemiesOf(world, power.id).map(id => powers[id].short);
+    const color = favour.value >= 15 ? 'var(--green)' : favour.value < -15 ? 'var(--red)' : 'var(--muted)';
+    const capital = galaxy.systems[power.capital];
+    html += row(`<i class="dot" style="background:${power.color}"></i>${esc(power.name)}${enemies.length ? `<span class="tag bad">At war</span>` : ''}`,
+      `Capital ${esc(capital.name)} · ${held[power.id]} systems${enemies.length ? ' · fighting the ' + enemies.map(esc).join(' and the ') : ' · at peace'}`,
+      `<span style="color:${color}">${favour.tier.name}</span><br><span style="color:var(--muted)">${favour.value > 0 ? '+' : ''}${Math.round(favour.value)}</span>`,
+      power.capital === S.sys ? '' : `<button data-course="${power.capital}">Set course</button>`);
+  }
+  // two columns of the same wire: what the powers and the player have been doing, then today's troubles close by
+  const items = newsHere();
+  const story = item => {
+    const system = galaxy.systems[item.sys];
+    return row(`${esc(system.name)}${item.you ? '<span class="tag">You</span>' : ''}`, esc(item.text),
+      `${daysAgo(S.day - item.day)}<br><span style="color:var(--muted)">${item.distance < 0.05 ? 'here' : item.distance.toFixed(1) + ' LY'}</span>`,
+      item.sys === S.sys ? '' : `<button data-course="${item.sys}">Set course</button>`);
+  };
+  const dispatches = items.filter(item => item.kind !== 'event').slice(0, DISPATCHES_SHOWN);
+  const nearby = items.filter(item => item.kind === 'event').sort((a, b) => a.distance - b.distance).slice(0, NEARBY_SHOWN);
+  html += '<div class="sect">Dispatches</div>';
+  if (!dispatches.length) html += '<div class="note" style="padding:10px 0">Nothing to report.</div>';
+  html += dispatches.map(story).join('');
+  html += '<div class="sect">Nearby today</div>';
+  if (!nearby.length) html += '<div class="note" style="padding:10px 0">All quiet within reach.</div>';
+  html += nearby.map(story).join('');
   return html;
 }
 
@@ -142,19 +191,25 @@ function onAction(event) {
   const S = game.S, st = stats(), data = button.dataset;
   let changed = true;
   if (data.buy != null) {
+    // every tonne bought makes the next one dearer, so the bill is worked out tonne by tonne
     const k = +data.buy, line = game.market[k], good = GOODS[k];
     const free = st.cap - cargoUsed(S);
-    const most = Math.min(line.qty, free, Math.floor(S.credits / line.price));
-    const n = data.n === 'max' ? most : Math.min(1, most);
-    if (n > 0) { S.credits -= n * line.price; line.qty -= n; S.cargo[good.id] = (S.cargo[good.id] || 0) + n; audio.cash(true); }
+    const deal = affordable(galaxyNow(), systemNow(), S.day, termsOf(S.sys), k, S.credits, Math.min(line.qty, free, data.n === 'max' ? Infinity : 1));
+    if (deal.tonnes > 0) {
+      S.credits -= deal.total; S.cargo[good.id] = (S.cargo[good.id] || 0) + deal.tonnes;
+      traded(k, -deal.tonnes, deal.total);
+      audio.cash(true);
+    }
   } else if (data.sell != null) {
-    const k = +data.sell, line = game.market[k], good = GOODS[k], have = S.cargo[good.id] || 0;
+    const k = +data.sell, good = GOODS[k], have = S.cargo[good.id] || 0;
     const n = data.n === 'all' ? have : Math.min(1, have);
     if (n > 0) {
-      S.credits += n * line.sell; line.qty += n;
+      const total = quote(galaxyNow(), systemNow(), S.day, termsOf(S.sys), k, n, 'sell');
+      S.credits += total;
       S.cargo[good.id] = have - n;
       if (!S.cargo[good.id]) delete S.cargo[good.id];
-      if (isContraband(good, systemNow())) { S.legal += n; msg('Selling contraband here was noticed. Legal +' + n, 'warn'); }
+      if (isContraband(good, systemNow())) { S.legal += n; smuggled(n); msg('Selling contraband here was noticed. Legal +' + n, 'warn'); }
+      traded(k, n, total);
       audio.cash(false);
     }
   } else if (data.act === 'fuel') {
@@ -193,5 +248,6 @@ function onAction(event) {
   } else if (data.course) { S.target = +data.course; msg('Course set'); }
   else if (data.set) toggleSetting(data.set);
   else changed = false;
-  if (changed) { save(); renderStation(); }
+  // the market as it stands after whatever was just done to it
+  if (changed) { game.market = marketFor(galaxyNow(), systemNow(), S.day, termsOf(S.sys)); save(); renderStation(); }
 }

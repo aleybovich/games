@@ -5,7 +5,6 @@ import { cloneModel, enginesOf, updateEngines } from '../engine/ships.js';
 import { emit as particle } from '../engine/particles.js';
 import { explode, shieldHit } from '../engine/fx.js';
 import { approach, lerp, clamp } from '../model/rng.js';
-import { dangerOf } from '../model/galaxy.js';
 import { SHIPS, HOSTILE_ROLES, OUTLAW_ROLES, scaledStats, bountyFor, lootFor } from '../model/ships.js';
 import { RANKS, rankOf, WANTED_AT, legalName } from '../model/equipment.js';
 import { difficultyOf, threatLevel, pirateCount, heavyChance, aimError } from '../model/balance.js';
@@ -15,6 +14,7 @@ import { game, flying } from './state.js';
 import { msg, banner } from './bus.js';
 import { audio } from './audio.js';
 import { safePosition } from './world.js';
+import { piracyOf, killed, factions } from './living.js';
 import { spawnBolt, launchMissile, spawnCan, leadPoint } from './weapons.js';
 
 const NPC_BOLT_SPEED = 2600;
@@ -41,7 +41,7 @@ function makeTrail(color) {
 /** Other ships are drawn (and can be hit) this much larger than their model, so a fight at range still reads. */
 const SHIP_SCALE = 1.5;
 
-export function spawnShip(type, role, pos, lookAt) {
+export function spawnShip(type, role, pos, lookAt, trailColor) {
   const S = game.S;
   const base = scaledStats(type, S.gal);
   const mesh = cloneModel(type);
@@ -62,7 +62,7 @@ export function spawnShip(type, role, pos, lookAt) {
     vel: new THREE.Vector3(), alive: true, engines: enginesOf(mesh),
     phase: 0, fleeT: 0, patrol: Math.random() * TAU, breakDir: new THREE.Vector3(),
     crime: false, lastHit: 9, gun: 0, jettisoned: false, spores: 0, sporeCd: 6 + Math.random() * 6,
-    trail: role === 'trader' ? null : makeTrail(base.col),
+    trail: role === 'trader' ? null : makeTrail(trailColor || base.col),
   };
   mesh.traverse(node => { if (node.userData.ring) ship.ring = node; });
   game.npcs.push(ship);
@@ -120,6 +120,24 @@ export function spawnPolice(near) {
   const pos = station.pos.clone().addScaledVector(station.axis, 900).add(randUnit(v1).multiplyScalar(near ? 600 : 1500));
   spawnShip('warden', 'police', pos, station.pos);
 }
+/** Warships of a power blockading this system. They fight the wardens, and anyone their power has no love for. */
+export function spawnNavy(count, factionId) {
+  const station = game.world.station;
+  if (!station) return;
+  const faction = factions()[factionId];
+  const across = v2.crossVectors(station.axis, UP).normalize();
+  const base = station.pos.clone().addScaledVector(station.axis, NAVY_STANDOFF).addScaledVector(across, -2600);
+  for (let i = 0; i < count; i++) {
+    const ship = spawnShip('lancer', 'navy', safePosition(scatter(base, 500 + i * 120)), station.pos, faction.color);
+    ship.name = `${faction.short} Lancer (blockade)`;
+    ship.faction = factionId; ship.tint = faction.color;
+    ship.bounty = 0;                 // the defenders pay for these, not the bounty office
+    ship.patrol = (i / count) * TAU;
+  }
+}
+const NAVY_STANDOFF = 5200;     // m out along the docking lane: where a blockade sits
+const BLOCKADE_SHIPS = 3;
+
 /** A bounty hunter: hunts pirates, or you if you are an outlaw. */
 export function spawnHunter() {
   const ship = spawnShip('lancer', 'hunter', nearPlayer(6000, 2000), game.player.obj.position);
@@ -160,7 +178,7 @@ export function spawnManager(dt) {
   game.spawnTimer -= dt;
   if (game.spawnTimer > 0) return;
   game.spawnTimer = 16 + Math.random() * 24;
-  const danger = Math.min(1, dangerOf(world.sys) + (world.event ? world.event.danger : 0));
+  const danger = piracyOf(world.sys.i);
   const difficulty = difficultyOf(game.settings);
   const nearStation = world.station && game.player.obj.position.distanceTo(world.station.pos) < 7000;
   const roll = Math.random();
@@ -172,7 +190,9 @@ export function spawnManager(dt) {
     spawnHunter();
   } else if (roll > 0.93 && countRole('hunter') < 1 && danger > 0.3) {
     spawnHunter();
-  } else if (countRole('trader') < 3 && roll < 0.75) {
+  } else if (world.siege && countRole('navy') < BLOCKADE_SHIPS && roll > 0.5) {
+    spawnNavy(1, world.siege.by);      // the fleet replaces its losses
+  } else if (countRole('trader') < (world.siege ? 1 : 3) && roll < 0.75) {
     spawnTrader();
   } else if (countRole('police') < 1 + Math.floor(world.sys.gov / 3) + (S.legal >= WANTED_AT ? 2 : 0)) {
     spawnPolice(false);
@@ -211,6 +231,7 @@ export function damageShip(ship, amount, source, fromPos) {
       }
     } else if (ship.role === 'police') { crime(ship, 30); ship.target = 'player'; }
     else if (ship.role === 'hunter' && ship.target !== 'player') { crime(ship, 20); ship.target = 'player'; }
+    else if (ship.role === 'navy') ship.target = 'player';      // no crime in shooting a blockader, but it will answer
     else if (!ship.target) ship.target = 'player';
   } else if (source && source.alive && ship.role !== 'trader' && !(ship.role === 'police' && source.role === 'police')) {
     ship.target = source;
@@ -243,6 +264,7 @@ function killShip(ship, source) {
       }
     }
     if (after > before) setTimeout(() => banner('Rank up', RANKS[after][1]), 600);
+    killed(ship);
   }
   const loot = lootFor(ship.role);
   if (Math.random() < loot.chance) {
@@ -338,6 +360,15 @@ function combat(ship, dt) {
   }
 }
 
+function nearestOfRole(from, range, role) {
+  let best = null, bestDistance = range;
+  for (const other of game.npcs) {
+    if (!other.alive || other.role !== role) continue;
+    const d = other.pos.distanceTo(from);
+    if (d < bestDistance) { bestDistance = d; best = other; }
+  }
+  return best;
+}
 function nearestOutlaw(from, range) {
   let best = null, bestDistance = range;
   for (const other of game.npcs) {
@@ -359,8 +390,14 @@ export function updateNPC(ship, dt) {
   if (ship.target && ship.target !== 'player' && !ship.target.alive) ship.target = null;
 
   if (ship.role === 'police') {
-    if ((S.legal >= WANTED_AT || game.policeAggro) && canSeePlayer && ship.pos.distanceTo(playerPos) < 12000) ship.target = 'player';
-    else if (!ship.target && station) ship.target = nearestOutlaw(station.pos, 6000);
+    if ((S.legal >= WANTED_AT || game.policeAggro || game.world.wardensHostile) && canSeePlayer && ship.pos.distanceTo(playerPos) < 12000) ship.target = 'player';
+    else if (!ship.target && station) ship.target = nearestOutlaw(station.pos, 6000) || nearestOfRole(station.pos, 9000, 'navy');
+  }
+  if (ship.role === 'navy') {
+    // a known blockade runner is fair game for whichever warships are nearer to it than to their own fight
+    const range = ship.pos.distanceTo(playerPos);
+    if (game.world.navyHostile && canSeePlayer && ship.target !== 'player' && range < 9000 && (!ship.target || range < ship.pos.distanceTo(ship.target.pos))) ship.target = 'player';
+    else if (!ship.target) ship.target = nearestOfRole(ship.pos, 7000, 'police');
   }
   if (ship.role === 'hunter' && !ship.target) {
     ship.target = S.legal >= WANTED_AT && canSeePlayer ? 'player' : nearestOutlaw(ship.pos, 9000);
@@ -392,11 +429,14 @@ export function updateNPC(ship, dt) {
   } else if (ship.target) {
     combat(ship, dt);
     if (!ship.alive) return;
-  } else if (ship.role === 'police' && station) {
+  } else if ((ship.role === 'police' || ship.role === 'navy') && station) {
+    // wardens circle close in over the port; a blockade circles further out, across the lane
+    const navy = ship.role === 'navy';
     ship.patrol += dt * 0.12;
     const across = v3.crossVectors(station.axis, UP).normalize();
     const over = v4.crossVectors(station.axis, across);
-    const point = new THREE.Vector3().copy(station.pos).addScaledVector(station.axis, 900).addScaledVector(across, Math.cos(ship.patrol) * 2200).addScaledVector(over, Math.sin(ship.patrol) * 2200);
+    const out = navy ? NAVY_STANDOFF : 900, radius = navy ? 2600 : 2200;
+    const point = new THREE.Vector3().copy(station.pos).addScaledVector(station.axis, out).addScaledVector(across, Math.cos(ship.patrol) * radius).addScaledVector(over, Math.sin(ship.patrol) * radius);
     steer(ship, point, dt, 0.8);
     ship.speed = approach(ship.speed, ship.maxSpeed * 0.45, dt * 80);
   } else {

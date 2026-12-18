@@ -14,6 +14,7 @@ import * as npc from './game/npc.js';
 import * as weapons from './game/weapons.js';
 import * as travel from './game/travel.js';
 import * as fx from './engine/fx.js';
+import * as living from './game/living.js';
 import { openStation, resumeInFlight, save } from './game/travel.js';
 import { setView } from './game/player.js';
 import { setFrameHooks, startLoop, stopLoop, step, renderOnce } from './game/loop.js';
@@ -149,7 +150,7 @@ function boot() {
   startLoop();
 
   // A handle for tests and for poking at the game from the console.
-  globalThis.Starward = { game, gfx, step, stopLoop, startLoop, renderOnce, startCareer, toTitle, newCareer, genGalaxy, pickStart, buildSystem, buildDeepSpace, npc, weapons, travel, fx, setView };
+  globalThis.Starward = { game, gfx, step, stopLoop, startLoop, renderOnce, startCareer, toTitle, newCareer, genGalaxy, pickStart, buildSystem, buildDeepSpace, npc, weapons, travel, fx, living, setView };
   document.documentElement.dataset.ready = '1';
 }
 

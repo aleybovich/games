@@ -2,7 +2,7 @@
 import { THREE, UP, v1, forwardOf, lookQuat } from '../engine/three.js';
 import { gfx, BASE_FOV } from '../engine/gfx.js';
 import { starsObject } from '../engine/backdrop.js';
-import { genGalaxy, sysDist, GOVERNMENTS, ECONOMIES, dangerOf, LAWFUL_FROM } from '../model/galaxy.js';
+import { genGalaxy, sysDist, GOVERNMENTS, ECONOMIES, LAWFUL_FROM } from '../model/galaxy.js';
 import { marketFor, GOODS } from '../model/economy.js';
 import { genOffers, settleOnDock, expiredContracts, contractTitle } from '../model/contracts.js';
 import { saveCareer } from '../model/career.js';
@@ -13,7 +13,8 @@ import { game, galaxyNow, systemNow, stats } from './state.js';
 import { msg, banner, flash, emit } from './bus.js';
 import { audio } from './audio.js';
 import { buildSystem, buildDeepSpace, clearEntities } from './world.js';
-import { spawnPolice, spawnTrader, spawnPirates, spawnKryl, spawnBoss, removeShip } from './npc.js';
+import { spawnPolice, spawnTrader, spawnPirates, spawnKryl, spawnBoss, spawnNavy, removeShip } from './npc.js';
+import { worldNow, piracyOf, termsOf, contractDone, smuggled, factions } from './living.js';
 import { bump } from './player.js';
 import { POD_REWARD } from './weapons.js';
 import { storage } from './storage.js';
@@ -26,6 +27,8 @@ const INTERDICTION_FROM_KILLS = 5;
 const DEEP_RECHARGE_SECONDS = 25;
 const ARRIVAL_DISTANCE = 16000;
 const LEGAL_FADE_PER_JUMP = 8;
+const BLOCKADE_SHIPS = 3;
+const HEADLINE_LY = 20;             // how far away a day's big story can be and still be called out on arrival
 
 export function save() { saveCareer(storage, game.S); }
 
@@ -141,9 +144,10 @@ function startTraffic(system, withPirates) {
   const { S, world } = game;
   const wardens = 1 + Math.floor(system.gov / 3);
   for (let i = 0; i < wardens; i++) spawnPolice(true);
-  for (let i = 0; i < 1 + Math.floor(Math.random() * 2); i++) spawnTrader();
+  if (world.siege) spawnNavy(BLOCKADE_SHIPS, world.siege.by);      // a blockade: few freighters get through
+  else for (let i = 0; i < 1 + Math.floor(Math.random() * 2); i++) spawnTrader();
   if (!withPirates) return;
-  const danger = Math.min(1, dangerOf(system) + (world.event ? world.event.danger : 0));
+  const danger = piracyOf(system.i);
   const difficulty = difficultyOf(game.settings);
   if (Math.random() < danger * 0.6 * difficulty.packs) {
     game.pending.push({ t: 9 + Math.random() * 6, fn: () => { if (game.mode === 'flight' && world.sys === system) spawnPirates(pirateCount(danger, threatLevel(S), difficulty.packs, Math.random())); } });
@@ -166,8 +170,13 @@ export function arrive(systemIndex, options) {
   const system = galaxy.systems[systemIndex];
   buildSystem(galaxy, system);
   placeAtArrival(250);
-  const event = game.world.event;
-  banner(system.name, `${options.galactic ? galaxy.name + ' · ' : ''}${GOVERNMENTS[system.gov]} · ${ECONOMIES[system.econ].name} · Tech ${system.tech}${event ? ' · ' + event.name : ''}`);
+  const { event, holder, siege } = game.world;
+  banner(system.name, `${options.galactic ? galaxy.name + ' · ' : ''}${holder.id ? holder.name : GOVERNMENTS[system.gov]} · ${ECONOMIES[system.econ].name} · Tech ${system.tech}${event ? ' · ' + event.name : ''}`);
+  if (siege) msg(`${factions()[siege.by].name} warships are blockading ${system.name}.${game.world.navyHostile ? ' They know your ship, and they will fire.' : ' They are not after you, yet.'}`, 'warn');
+  if (game.world.wardensHostile) msg(`The ${holder.name} has you marked as an enemy. Its wardens will fire on sight.`, 'bad');
+  // the day's big story, if it happened near enough to matter
+  const headline = worldNow().news.find(item => item.day === S.day && !item.you && sysDist(system, galaxy.systems[item.sys]) <= HEADLINE_LY);
+  if (headline) game.pending.push({ t: 5, fn: () => msg('News: ' + headline.text) });
   for (const mission of expiredContracts(S.missions, S.day)) {
     S.missions = S.missions.filter(m => m !== mission);
     msg(`Contract failed: ${contractTitle(mission)} ran out of time`, 'bad');
@@ -191,7 +200,7 @@ export function resumeInFlight() {
 export function openStation(tab = 'market') {
   const S = game.S;
   const galaxy = galaxyNow();
-  game.market = marketFor(galaxy, systemNow(), S.day);
+  game.market = marketFor(galaxy, systemNow(), S.day, termsOf(S.sys));
   game.offers = genOffers(galaxy, S.sys, S.day, S.kills);
   emit('hud', false);
   emit('docked', tab);
@@ -208,7 +217,7 @@ export function dock() {
   for (const ship of game.npcs) if (ship.target === 'player' && ship.role !== 'police') ship.target = null;
   for (const missile of game.missiles) gfx.scene.remove(missile.m);
   game.missiles.length = 0;
-  for (const mission of settleOnDock(S)) msg(`${contractTitle(mission)}: complete · +${mission.reward.toLocaleString('en-US')} cr`, 'good');
+  for (const mission of settleOnDock(S)) { contractDone(); msg(`${contractTitle(mission)}: complete · +${mission.reward.toLocaleString('en-US')} cr`, 'good'); }
   if (S.rescued) {
     const reward = S.rescued * POD_REWARD;
     S.credits += reward; S.earned += reward;
@@ -236,10 +245,13 @@ export function launch() {
   for (const good of GOODS) if (good.restricted) contraband += S.cargo[good.id] || 0;
   if (contraband > 0 && systemNow().gov >= LAWFUL_FROM - 1) {
     S.legal += Math.min(30, contraband);
+    smuggled(contraband);
     msg(`Customs scan flagged ${contraband} t of contraband. Legal status: ${legalName(S.legal)}`, 'bad');
   }
   for (const ship of game.npcs.slice()) {
     if ((ship.role === 'pirate' || ship.role === 'kryl') && ship.pos.distanceTo(station.pos) < 7000) removeShip(ship);
+    // a blockade lets a launching ship clear the port before it takes an interest
+    if (ship.role === 'navy' && ship.target === 'player') ship.target = null;
   }
   emit('hud', true);
   emit('launched');

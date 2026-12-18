@@ -15,7 +15,8 @@ export const game = {
   hyper: null,              // { phase: 'count' | 'tunnel', t, dest, dist, galactic, free }
   deepRecharge: 0, deepDest: null,
   policeAggro: false,
-  world: { group: null, station: null, planet: null, sun: null, sys: null, deep: false, moons: [], belt: null, event: null },
+  // event, holder, siege and the two hostile flags come from the living galaxy (game/living.js: refreshSystem)
+  world: { group: null, station: null, planet: null, sun: null, sys: null, deep: false, moons: [], belt: null, event: null, holder: null, siege: null, wardensHostile: false, navyHostile: false },
   market: null, offers: [],
   npcs: [], bolts: [], missiles: [], cans: [], pending: [],
   spawnTimer: 10,

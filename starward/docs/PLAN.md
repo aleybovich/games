@@ -18,7 +18,8 @@ roadmap, 5 the order to build it in, 6 rules.
 |---|---|---|---|
 | Universe | 8 galaxies × 256 systems, generated | endless galaxies × 300 systems, generated, with a spiral map | ahead |
 | Systems | one star, one planet, one station | star, planet (7 kinds, some ringed), moons, asteroid belt, 3 station kinds | ahead |
-| Trade | 17 goods, price by economy, some illegal | 16 goods, price by economy and tech, contraband by government, **events** that move prices (famine, blockade, boom, ...), route hints on the map | ahead |
+| Trade | 17 goods, price by economy, some illegal | 16 goods, price by economy and tech, contraband by government, **events** that move prices (famine, blockade, boom, ...), markets that remember what you sold and bought, route hints on the map | ahead |
+| The galaxy itself | static: nothing ever changes | five powers per galaxy that go to war, blockade and take systems; pirates that follow money and flee your guns; standing with each power; a news wire | far ahead |
 | Ship upgrades | lasers ×4 kinds on 4 mounts, missiles, ECM, scoop, pod, energy bomb, energy unit, docking computer, galactic drive, big hold | 5 lasers, aft mount, missiles, ECM, shock charge, scoop, pod, shield, hull, engine, fusion cell, big hold, autodock, galactic drive | level |
 | Views and mounts | front, rear, left, right, a laser on each | cockpit, chase, rear (with aft laser) | **behind**: no side views or side mounts |
 | Shields | fore and aft, fed from energy banks | one shield, recharges; trickle while under fire | simpler |
@@ -64,11 +65,24 @@ the 1984 experience.
   at it and the ship turns to follow. Lower turn rates, quick settle, and a Gentle /
   Normal / Quick setting.
 - Installable, offline, on the games page; runs inside an embedded preview as well.
+- **The living galaxy** (4.2, with the first layer of 4.3). Five powers hold most of each
+  galaxy and the map shows whose space is whose. They declare wars, blockade each other's
+  systems (warships really are there, fighting the wardens) and systems change hands.
+  Markets remember: sell a hold of grain and the price stays down for days; buy a station
+  out and it stays empty. Bring a starving world its food and the famine ends, with a
+  bonus and a line in the news. Kill enough pirates somewhere and the lanes go quiet (and
+  the neighbours get a little worse); sell a fortune in one place and raiders gather.
+  Each power keeps a standing for you that moves prices a few per cent and, at the
+  bottom, sets its wardens on you. Arm a besieged garrison or shoot its blockaders and
+  it is likelier to hold; shoot its wardens and it is likelier to fall. A News tab at
+  every station reports all of it, with a Set course button on every story.
 
 ## 3. What is still rough
 
-- The jump tunnel, the station screens on a phone and map labels in dense regions have
-  not had the close visual review the ships and planets got.
+- The station screens and the map's legend on a phone have had one look each, not a
+  close review.
+- The living galaxy's pace (how often wars start, how fast a market forgets, how far a
+  kill quiets a lane) is tuned by simulated years, not yet by people playing them.
 - Mouse feel is tuned by numbers and by automated flying, not yet by many hands.
 - One player ship. One save.
 - Stations are places to click. Nobody talks to you.
@@ -91,6 +105,13 @@ month or more.
 
 ### 4.2 A galaxy that lives (L) — the multiplier
 
+**Built** (see section 2), as described below. Still open under this heading: powers
+trading and raiding each other outside of wars; patrols that answer piracy on their own;
+booms in lanes the player has cleared; contracts written by the simulation ("run medicine
+into the blockade of X"); battles bigger than three warships and a few wardens (needs
+4.5's capital ships); the war reaching the player on its own initiative (a recruiter, a
+press gang, a price on your head).
+
 - **Factions own space.** Five or six powers with borders on the map. Each week of game
   time they trade, raid, blockade and take systems from each other. The map you open on
   day 200 is not the one you started with.
@@ -107,6 +128,10 @@ contract is a job; a contract to run medicine through a blockade your own gun-ru
 helped cause is a story.
 
 ### 4.3 Standing, and what you are known for (M)
+
+**First layer built**: standing with each power, six tiers from Hostile to Honoured,
+moved by kills, contracts, relief, smuggling and blockade running; it moves prices and
+makes enemies shoot. The guilds, perks, exclusive stations and gear below are still to do.
 
 - Reputation with each faction and with four guilds: haulers, hunters, smugglers,
   surveyors. Each has ranks, perks, exclusive stations, gear and work.
@@ -194,7 +219,8 @@ helped cause is a story.
 
 1. **4.1 the three gaps** and **4.10 chatter**: small, and they finish the "at least as
    good" promise.
-2. **4.2 the living galaxy**, with **4.3 standing** on top: the multiplier.
+2. **4.2 the living galaxy**, with **4.3 standing** on top: the multiplier. *Done: the
+   core of both. Next from here: simulation-written contracts, then the guilds.*
 3. **4.4 the hangar, fitting and power**: the most asked-for thing in any game of this
    kind, and the base for crew and wingmen.
 4. **4.5 subsystems, a nemesis, then capital ships.**

@@ -1,18 +1,24 @@
-// The galaxy map: pan, zoom, pick a destination, read what is there and what would sell there.
+// The galaxy map: pan, zoom, pick a destination, read what is there and what would sell there, and see who
+// holds what: each power's space is tinted in its colour, and a blockaded system wears a broken ring.
 import { THREE, TAU } from '../engine/three.js';
 import { clamp } from '../model/rng.js';
-import { GOVERNMENTS, ECONOMIES, PLANET_NAMES, STAR_COLORS, SYSTEMS_PER_GALAXY, MAP_CENTER, sysDist, eventAt } from '../model/galaxy.js';
+import { GOVERNMENTS, ECONOMIES, PLANET_NAMES, STAR_COLORS, SYSTEMS_PER_GALAXY, MAP_CENTER, sysDist } from '../model/galaxy.js';
+import { ownerOf, siegeAt, conditionAt, holdings, atWar, piracyAt, piracyTrend } from '../model/living.js';
 import { bestCargoes } from '../model/economy.js';
 import { STATION_KINDS } from '../model/station-model.js';
 import { game, galaxyNow, systemNow } from '../game/state.js';
 import { on } from '../game/bus.js';
 import { audio } from '../game/audio.js';
 import { startJump, startGalacticJump, save } from '../game/travel.js';
+import { worldNow, factions, standingWith, termsOf } from '../game/living.js';
 import { $, esc } from './dom.js';
 
 const MIN_ZOOM = 3, MAX_ZOOM = 48, PICK_RADIUS = 26;
+const TERRITORY_LY = 3.4;      // how far a held system colours the map around it
+const TERRITORY_ALPHA = 0.16;
 const map = { open: false, zoom: 10, cx: MAP_CENTER.x, cy: MAP_CENTER.y, pointers: new Map(), moved: false, pinch: null };
 let canvas, g, W = 1, H = 1;
+let wash = null;               // an offscreen canvas: one power's space is drawn solid on it, then laid over the map faintly
 let onClose = () => {};
 
 export const isMapOpen = () => map.open;
@@ -29,6 +35,7 @@ export function openMap() {
   map.zoom = clamp(Math.min(W, H) / 34, 6, 24);
   drawMap();
   renderInfo();
+  renderLegend();
 }
 export function closeMap() {
   map.open = false;
@@ -59,6 +66,8 @@ export function drawMap() {
   for (let x = -10; x <= 110; x += 10) { const [a] = toScreen(x, 0); g.moveTo(a, 0); g.lineTo(a, H); }
   for (let y = -10; y <= 80; y += 10) { const [, b] = toScreen(0, y); g.moveTo(0, b); g.lineTo(W, b); }
   g.stroke();
+  const world = worldNow(), powers = factions();
+  drawTerritory(galaxy, world, powers);
   const [hx, hy] = toScreen(here.x, here.y);
   // fuel range
   g.setLineDash([4, 5]); g.strokeStyle = 'rgba(105,166,255,.55)'; g.beginPath(); g.arc(hx, hy, Math.max(1, S.fuel * map.zoom), 0, TAU); g.stroke(); g.setLineDash([]);
@@ -81,7 +90,16 @@ export function drawMap() {
     if (S.visited[S.gal + ':' + system.i] && system !== here) { g.strokeStyle = 'rgba(116,242,224,.35)'; g.beginPath(); g.arc(x, y, r + 3, 0, TAU); g.stroke(); }
     if (contractSystems.has(system.i)) { g.strokeStyle = '#ffb547'; g.lineWidth = 1.4; g.beginPath(); g.moveTo(x, y - r - 7); g.lineTo(x + r + 7, y); g.lineTo(x, y + r + 7); g.lineTo(x - r - 7, y); g.closePath(); g.stroke(); g.lineWidth = 1; }
     // news travels: a red tick marks a system where something is happening
-    if (map.zoom >= 7 && eventAt(galaxy.index, system.i, S.day)) { g.fillStyle = '#ff7a8a'; g.fillRect(x + r + 1, y - r - 5, 3, 3); }
+    const siege = siegeAt(world, system.i);
+    if (siege) {
+      // under blockade: a broken ring in the colour of the fleet that holds the lanes
+      g.strokeStyle = powers[siege.by].color; g.lineWidth = 1.6; g.setLineDash([3, 3]); g.beginPath(); g.arc(x, y, r + 7, 0, TAU); g.stroke(); g.setLineDash([]); g.lineWidth = 1;
+    } else if (map.zoom >= 7 && conditionAt(world, galaxy, system.i, S.day)) { g.fillStyle = '#ff7a8a'; g.fillRect(x + r + 1, y - r - 5, 3, 3); }
+    const owner = ownerOf(world, system.i);
+    if (owner && powers[owner].capital === system.i) {
+      // a capital: a small square in its power's colour
+      g.strokeStyle = powers[owner].color; g.lineWidth = 1.4; g.strokeRect(x - r - 4, y - r - 4, (r + 4) * 2, (r + 4) * 2); g.lineWidth = 1;
+    }
     if (system !== here && system !== target && (labels || (map.zoom >= 8 && distance <= S.fuel + 0.01))) names.push({ name: system.name, x: x + r + 5, y: y + 4, reach, distance });
   }
   // names: yours and the target's always show; the rest give way to them and to each other, nearest first
@@ -111,6 +129,52 @@ export function drawMap() {
   $('#mGalName').textContent = galaxy.name;
 }
 
+/** Tints the space each power holds. Each is drawn solid offscreen first, so overlapping systems make one even wash. */
+function drawTerritory(galaxy, world, powers) {
+  if (!wash) wash = document.createElement('canvas');
+  if (wash.width !== canvas.width || wash.height !== canvas.height) { wash.width = canvas.width; wash.height = canvas.height; }
+  const w = wash.getContext('2d'), ratio = canvas.width / W;
+  const radius = TERRITORY_LY * map.zoom;
+  for (const power of powers.slice(1)) {
+    w.setTransform(1, 0, 0, 1, 0, 0);
+    w.clearRect(0, 0, wash.width, wash.height);
+    w.setTransform(ratio, 0, 0, ratio, 0, 0);
+    w.fillStyle = power.color;
+    w.beginPath();
+    let any = false;
+    for (const system of galaxy.systems) {
+      if (ownerOf(world, system.i) !== power.id) continue;
+      const [x, y] = toScreen(system.x, system.y);
+      if (x < -radius || y < -radius || x > W + radius || y > H + radius) continue;
+      w.moveTo(x + radius, y); w.arc(x, y, radius, 0, TAU);
+      any = true;
+    }
+    if (!any) continue;
+    w.fill();
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalAlpha = TERRITORY_ALPHA;
+    g.drawImage(wash, 0, 0);
+    g.restore();
+  }
+}
+
+/** Who holds how much, who is fighting whom, and where the player stands with each. */
+function renderLegend() {
+  const world = worldNow(), powers = factions(), held = holdings(world);
+  let html = '';
+  for (const power of powers.slice(1)) {
+    const enemies = powers.slice(1).filter(other => other.id !== power.id && atWar(world, power.id, other.id));
+    const favour = standingWith(power.id);
+    const mood = favour.value >= 15 ? 'good' : favour.value < -15 ? 'bad' : '';
+    html += `<div class="${mood}"><i class="dot" style="background:${power.color}"></i><b>${esc(power.name)}</b><span>${held[power.id]}</span>${enemies.length ? `<em>at war with ${enemies.map(e => esc(e.short)).join(', ')}</em>` : ''}</div>`;
+  }
+  $('#mLegend').innerHTML = html;
+}
+
+const PIRACY_WORDS = [[0.2, 'Rare'], [0.45, 'Some'], [0.7, 'Common'], [2, 'Everywhere']];
+const TREND_NOTES = { falling: ', falling', rising: ', rising', steady: '' };
+
 function renderInfo() {
   const S = game.S, galaxy = galaxyNow(), here = galaxy.systems[S.sys];
   const system = S.target != null ? galaxy.systems[S.target] : here;
@@ -122,7 +186,10 @@ function renderInfo() {
   }
   if (game.mode === 'flight' && S.galDrives > 0 && !game.world.deep) actions += `<button class="btn sm" id="miGal">Galactic jump (${S.galDrives})</button>`;
   const contracts = S.missions.filter(m => m.gal === S.gal && m.sys === system.i);
-  const event = eventAt(galaxy.index, system.i, S.day);
+  const world = worldNow(), powers = factions();
+  const event = conditionAt(world, galaxy, system.i, S.day);
+  const holder = powers[ownerOf(world, system.i)], favour = standingWith(holder.id);
+  const piracy = PIRACY_WORDS.find(([below]) => piracyAt(world, galaxy, system.i, S.day) < below)[1] + TREND_NOTES[piracyTrend(world, system.i, S.day)];
   const features = [STATION_KINDS[system.stationKind].name];
   if (system.belt) features.push('asteroid field');
   if (system.ringed) features.push('ringed world');
@@ -130,14 +197,14 @@ function renderInfo() {
   // what would pay on this run, from today's prices
   let trade = '';
   if (!isHere) {
-    const cargoes = bestCargoes(galaxy, here, system, S.day, 3);
+    const cargoes = bestCargoes(galaxy, here, system, S.day, 3, termsOf);
     trade = cargoes.length
       ? `<p class="trade"><span>Carry from ${esc(here.name)}</span>${cargoes.map(c => `${c.good.n} <b>+${c.margin}</b>`).join(' · ')} <i>cr/t</i></p>`
       : '<p class="trade"><span>Trade</span>Nothing sold here pays there today.</p>';
   }
   const range = isHere ? 'Current system' : inRange ? `${distance.toFixed(1)} LY · in range` : `${distance.toFixed(1)} LY · needs ${(distance - S.fuel).toFixed(1)} LY more fuel`;
   $('#mInfo').innerHTML = `<div class="eyebrow">${range}</div><h3>${esc(system.name)}</h3>
-  <div class="mi"><span>Economy</span><div>${ECONOMIES[system.econ].name}</div><span>Government</span><div>${GOVERNMENTS[system.gov]}${system.gov <= 1 ? ' <span class="tag bad">dangerous</span>' : system.gov >= 6 ? ' <span class="tag">safe</span>' : ''}</div><span>Tech level</span><div>${system.tech}</div><span>Population</span><div>${system.pop} billion</div><span>World</span><div>${PLANET_NAMES[system.ptype]}, class ${system.star} star</div><span>In orbit</span><div>${features.join(', ')}</div></div>
+  <div class="mi"><span>Economy</span><div>${ECONOMIES[system.econ].name}</div><span>Government</span><div>${GOVERNMENTS[system.gov]}${system.gov <= 1 ? ' <span class="tag bad">dangerous</span>' : system.gov >= 6 ? ' <span class="tag">safe</span>' : ''}</div><span>Held by</span><div>${holder.id ? `<i class="dot" style="background:${holder.color}"></i>${esc(holder.name)}${favour.tier.id !== 'neutral' ? ` <span class="tag${favour.value < 0 ? ' bad' : ''}">${favour.tier.name}</span>` : ''}` : 'Nobody'}</div><span>Pirates</span><div>${piracy}</div><span>Tech level</span><div>${system.tech}</div><span>Population</span><div>${system.pop} billion</div><span>World</span><div>${PLANET_NAMES[system.ptype]}, class ${system.star} star</div><span>In orbit</span><div>${features.join(', ')}</div></div>
   ${event ? `<p class="newsline"><b>${esc(event.name)}.</b> ${esc(event.desc)}</p>` : ''}
   <p>${esc(system.desc)}</p>${trade}${contracts.length ? `<p style="color:var(--amber)">Contract here: ${contracts.map(m => (m.type === 'bounty' ? 'bounty on ' + esc(m.name) : m.type === 'supply' ? `${m.tonnes} t ${esc(m.goodName)} wanted` : 'delivery')).join(', ')}.</p>` : ''}<div class="mi-act">${actions}</div>`;
   const jump = $('#miJump'); if (jump) jump.onclick = () => { closeMap(); startJump(); };

@@ -122,6 +122,8 @@ function initMouse(canvas) {
     // freed: the pointer comes back wherever it was left. It steers nothing until it is actually moved
     if (!input.locked) { ownRelease = false; input.mouseOn = false; }
     if (!input.locked) input.mouseFire = false;
+    // the capture can be granted a moment after it was asked for, by which time the ship may have docked
+    if (input.locked && !wantsMouse()) freeMouse();
   });
   // a refusal straight after Esc, or of a request not made by a click, means "not now". Only a click on the view that
   // is refused before any capture ever worked means "not here": then the free pointer is the crosshair for good

@@ -17,3 +17,13 @@
 .map-info .trade b{color:var(--green);font-weight:600}
 .map-info .trade i{color:var(--muted);font-style:normal}
 .mi-act{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+/* who holds what */
+.map-legend{position:absolute;right:max(16px,env(safe-area-inset-right,0px));top:calc(env(safe-area-inset-top,0px) + 64px);display:flex;flex-direction:column;gap:3px;font-family:var(--f-mono);font-size:11px;color:var(--ink);pointer-events:none;text-align:left;background:rgba(2,4,10,.55);padding:8px 10px;border:1px solid var(--line);border-radius:3px}
+.map-legend div{display:grid;grid-template-columns:auto 1fr auto;align-items:center;column-gap:0}
+.map-legend b{font-weight:500}
+.map-legend .good b{color:var(--green)}
+.map-legend .bad b{color:#ffb1bc}
+.map-legend span{color:var(--muted);padding-left:14px;font-variant-numeric:tabular-nums}
+.map-legend em{grid-column:2 / 4;font-style:normal;font-size:10px;color:#ff9aa6}
+.map-info .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px}
+@media (max-width:640px){.map-legend{font-size:10px;padding:6px 8px;top:calc(env(safe-area-inset-top,0px) + 96px)}}

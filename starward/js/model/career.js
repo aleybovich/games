@@ -1,6 +1,7 @@
 // The saved career: everything that survives closing the game. Pure (storage is passed in).
 import { genGalaxy, pickStart } from './galaxy.js';
 import { FUEL_TANK_LY, shipStats } from './equipment.js';
+import { newWorld, advanceWorld } from './living.js';
 
 export const SAVE_VERSION = 1;
 export const SAVE_KEY = 'starward.save.v1';
@@ -27,6 +28,7 @@ export function newCareer() {
     visited: { ['0:' + start]: 1 },
     earned: 0, mined: 0, pods: 0,
     docked: true, tips: 0,
+    world: newWorld(genGalaxy(0), 1),   // the living galaxy: see living.js
   };
 }
 
@@ -38,7 +40,10 @@ export function reviveCareer(text) {
   if (!saved || saved.v !== SAVE_VERSION || typeof saved.credits !== 'number') return null;
   // fields added since the first release default to what a new career has
   const fresh = newCareer();
-  for (const key of Object.keys(fresh)) if (saved[key] === undefined) saved[key] = fresh[key];
+  for (const key of Object.keys(fresh)) if (key !== 'world' && saved[key] === undefined) saved[key] = fresh[key];
+  // a save from before the galaxy came alive, or one left in another galaxy: give it the world it stands in
+  if (!saved.world || saved.world.gal !== saved.gal || !Array.isArray(saved.world.owner)) saved.world = newWorld(genGalaxy(saved.gal), saved.day);
+  else advanceWorld(saved.world, genGalaxy(saved.gal), saved.day);
   return saved;
 }
 
