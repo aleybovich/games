@@ -44,7 +44,8 @@ async function fingers(game) {
   return {
     async press(id, point) { down.set(id, point); await send('touchStart'); },
     async move(id, point) { down.set(id, point); await send('touchMove'); },
-    async lift(id) { down.delete(id); await send('touchEnd'); },
+    // touchEnd names the finger that lifts; the others stay down
+    async lift(id) { const point = down.get(id); down.delete(id); await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [{ x: point.x, y: point.y, id }] }); },
   };
 }
 
@@ -131,6 +132,61 @@ for (const [name, size] of PHONES) {
     await touch.lift(2);
     await touch.lift(1);
     assert.equal(await game.eval(() => Starward.game.input.fire), false, 'lifting the thumb stops the guns');
+    game.assertNoErrors();
+  });
+
+  test(`${name}: while one thumb steers, the other fires lasers, launches a missile, burns and picks targets`, async () => {
+    const touch = await fingers(game);
+    const boxes = await boxesOf(game, CONTROLS);
+    // a pirate dead ahead, inside missile range
+    await game.eval(() => {
+      const { game, npc } = Starward, p = game.player;
+      game.spawnTimer = 1e9; p.grace = 99;
+      const ahead = new THREE.Vector3(0, 0, -1).applyQuaternion(p.obj.quaternion).multiplyScalar(1800).add(p.obj.position);
+      const ship = npc.spawnShip('jackal', 'pirate', ahead, p.obj.position);
+      ship.dmg = 0; p.target = null; game.testPirate = ship;
+    });
+    const stick = centre(boxes['#stickRest']);
+    const steering = () => game.eval(() => { const i = Starward.game.input; return i.stick && Math.hypot(i.sx, i.sy) > 0.05; });
+    await touch.press(1, stick);
+    await touch.move(1, { x: stick.x + 12, y: stick.y });
+    assert.ok(await steering(), 'the stick is held');
+
+    await touch.press(2, centre(boxes['#btnTgt']));
+    await touch.lift(2);
+    assert.ok(await game.eval(() => !!Starward.game.player.target), 'Tgt picks a target');
+    assert.ok(await steering(), 'and the stick is still held');
+
+    // Tgt cycles through everything in range: lock the one that is ahead
+    await game.eval(() => { Starward.game.player.target = Starward.game.testPirate; });
+    const loaded = (await game.snapshot()).career.missiles;
+    await touch.press(2, centre(boxes['#btnMsl']));
+    await touch.lift(2);
+    assert.equal((await game.snapshot()).career.missiles, loaded - 1, 'Msl launches a missile');
+    assert.ok(await game.eval(() => Starward.game.missiles.length > 0), 'and it is flying');
+    assert.ok(await steering(), 'and the stick is still held');
+
+    // a third finger: guns held with the thumb, a missile with a fingertip
+    await touch.press(2, centre(boxes['#btnFire']));
+    await touch.press(3, centre(boxes['#btnMsl']));
+    await touch.lift(3);
+    await game.advance(0.4);
+    assert.equal((await game.snapshot()).career.missiles, loaded - 2, 'a second missile goes while the guns are held');
+    assert.ok((await game.snapshot()).bolts > 0, 'the guns keep firing');
+    assert.ok(await game.eval(() => Starward.game.input.fire), 'Fire is still held');
+    assert.ok(await steering(), 'and the stick is still held');
+    await touch.lift(2);
+
+    await touch.press(2, centre(boxes['#btnBoost']));
+    await game.advance(0.5);
+    assert.ok(await game.eval(() => Starward.game.player.boosting), 'Burn lights the afterburner');
+    assert.ok(await steering(), 'and the stick is still held');
+    await touch.lift(2);
+    await touch.lift(1);
+    assert.equal(await game.eval(() => Starward.game.input.stick), false);
+    // put things back for the tests that follow
+    await game.eval(() => { const { game } = Starward; for (const ship of [...game.npcs]) if (ship.role === 'pirate') ship.alive = false, ship.hp = 0; game.S.missiles = 3; game.player.boost = 1; game.player.target = null; });
+    await game.advance(0.2);
     game.assertNoErrors();
   });
 

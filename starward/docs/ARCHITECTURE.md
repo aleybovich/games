@@ -295,7 +295,8 @@ and `manifest.webmanifest`; not `sw.js`, the covers, tests, tools or docs.
 - Anything shown after a `setTimeout` (the end screen appears two seconds after death)
   needs `waitForFunction` in tests, not a fixed number of steps.
 - The game's pads use pointer events; tests must send real touches (CDP), not synthetic
-  `TouchEvent`s.
+  `TouchEvent`s. To lift one finger of several, send `touchEnd` naming that finger: the others
+  stay down (see `fingers()` in `tests/e2e/touch.test.js`).
 - While the mouse is captured, clicks go to the view, not to HUD buttons: every HUD button has a key.
 - A test browser's captured-mouse movements are garbage: tests push `game.input.dx/dy` instead.
 - A save is written at launch, so Continue resumes in flight outside the station, not
