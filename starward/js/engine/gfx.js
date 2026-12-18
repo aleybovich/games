@@ -4,6 +4,15 @@ import { THREE } from './three.js';
 
 export const IS_TOUCH = typeof window !== 'undefined' && ((window.matchMedia && matchMedia('(pointer: coarse)').matches) || 'ontouchstart' in window);
 const BASE_FOV = 70;
+const MIN_SIDEWAYS_FOV = 52;   // degrees: on an upright phone the view is widened to keep at least this much left to right
+const MAX_FOV = 96;
+/** The resting field of view (vertical, degrees) for the window as it is: 70 on a wide screen, more on a tall one. */
+export function baseFov() {
+  const aspect = innerWidth / Math.max(1, innerHeight);
+  if (aspect >= 1) return BASE_FOV;
+  const needed = 2 * Math.atan(Math.tan(MIN_SIDEWAYS_FOV * Math.PI / 360) / aspect) * 180 / Math.PI;
+  return Math.min(MAX_FOV, Math.max(BASE_FOV, needed));
+}
 const NEAR = 2;
 const FAR = 1.3e6;
 

@@ -33,6 +33,7 @@ starward/
     balance.js             difficulty levels, enemy aim, pack sizes, shield recharge
     ships.js               every ship type as numbers (hull, shield, speed, guns, bounty)
     station-model.js       the port: contact, clear-to-enter, guidance beam, autodock path
+    hud-layout.js          where everything on the flight screen goes, for a desktop and a phone either way up
   js/engine/               drawing: three.js only, no rules
     three.js               `export const THREE = globalThis.THREE`
     glsl.js                shared shader chunks (noise, fbm)
@@ -198,9 +199,29 @@ does not use it.
 
 Plain DOM over the canvas. `hud.js` redraws from `game` every frame and touches the DOM
 only when a value changed. `station-ui.js` and `map-ui.js` rebuild their panels on open
-and on the events that change them. `input.js` turns keyboard, mouse and touch (two thumb
-pads and buttons) into `game.input`, which `player.js` reads, and calls the
-commands (jump, cruise, dock, fire a missile); nothing else looks at raw input.
+and on the events that change them. `input.js` turns keyboard, mouse and touch into
+`game.input`, which `player.js` reads, and calls the commands (jump, cruise, dock, fire a
+missile); nothing else looks at raw input.
+
+Where things are on the flight screen is decided in one place, `model/hud-layout.js:
+flightLayout({ W, H, safe, touch, mirror, topbarW })`: status bars, scanner, messages,
+tips, the context buttons and, on a phone, every thumb control. `hud.js: refreshLayout()`
+runs it on every resize and applies it: the canvas HUD draws from it and the DOM controls
+are placed from it, so the two cannot drift apart. Three shapes: a desktop (scanner at the
+bottom centre with compass, missile rack and gauges); a phone on its side (scanner between
+the thumbs, context buttons in a block under the top-right buttons); a phone upright
+(scanner at the top beside the status bars, context buttons in rows above the thumbs).
+`layoutBoxes` and `boxesOverlap` let the unit test check a dozen screen sizes for
+overlaps. To move anything on the flight screen, change the model and its test, never a
+CSS position.
+
+On a phone the stick is the whole view (`#stickZone`): a thumb put down anywhere that is
+not a button gets the stick under it, either hand. The ring in the corner only shows
+where a thumb usually rests. Fire, Burn (its fill is the afterburner tank), Msl (with the
+count) and Tgt sit on an arc beside the throttle bar; the "Fire buttons" setting
+(`settings.touchSide`) mirrors the lot. `gfx.js: baseFov()` widens the view on a tall
+screen so the sideways field of view stays playable. The station is always marked on the
+scanner (a green diamond, held at the rim with its distance when out of range).
 
 The mouse moves a crosshair; the guns fire at the crosshair and the ship turns to put
 its nose on it (`weapons.js: playerAim`, `player.js: aimOffset`, and the arithmetic in
@@ -226,7 +247,8 @@ The e2e harness serves the folder at a fake origin, stops the real-time loop and
 bounty, death, difficulty), `docking` (straight, off-centre, fast, crooked, the ring),
 `systems` (missiles, ECM, mining, fuel scooping, escape pod, outfitting, contracts, the
 galactic drive), `living` (markets that remember, the news screen, the map's territories,
-a blockade, hostile powers, relief, old saves) and `touch` (real touch events on a phone-sized page). The whole e2e run
+a blockade, hostile powers, relief, old saves) and `touch` (real touches on an iPhone 16 upright, on its side and inside
+the Claude app's viewer, and an older short phone: nothing overlaps, any thumb steers, every screen fits). The whole e2e run
 takes a couple of minutes; run one file while working on its area.
 
 A rule change comes with a unit test. A change to something the player does comes with

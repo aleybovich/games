@@ -1,11 +1,13 @@
 // The flight HUD, painted on a canvas above the 3D view: reticle, target brackets and lead marker, the
-// scanner disc, compass, status bars, speed and alerts.
+// scanner disc, compass, status bars, speed and alerts. Where each thing goes comes from model/hud-layout.js,
+// which this file also applies to the DOM parts of the flight screen (buttons, touch controls, messages).
 import { THREE, TAU, v1, v2, v3, v4, q2, forwardOf } from '../engine/three.js';
 import { gfx, IS_TOUCH } from '../engine/gfx.js';
 import { clamp } from '../model/rng.js';
 import { GOODS } from '../model/economy.js';
 import { FUEL_TANK_LY, MISSILE_RACK, WANTED_AT, legalName } from '../model/equipment.js';
 import { HEAT_DAMAGE_FROM, scannerBlip } from '../model/flight-model.js';
+import { flightLayout } from '../model/hud-layout.js';
 import { clearToEnter, PORT_OUTER_Z, MAX_DOCK_SPEED, DOCK_ALIGN, radialOf } from '../model/station-model.js';
 import { isHostile } from '../model/ships.js';
 import { game, stats, inTunnel, mouseAiming } from '../game/state.js';
@@ -20,6 +22,7 @@ const FONT = { label: '600 11px "Chakra Petch",sans-serif', small: '600 10px "Ch
 let canvas, g;
 let W = 1, H = 1, ratio = 1;
 const SAFE = { t: 0, r: 0, b: 0, l: 0 };
+let layout = flightLayout({ W: 1280, H: 720 });
 const camInverse = new THREE.Quaternion();
 const point = new THREE.Vector3();
 
@@ -37,9 +40,49 @@ function resizeHud(width, height) {
   SAFE.b = parseFloat(style.paddingBottom) || 0; SAFE.l = parseFloat(style.paddingLeft) || 0;
   canvas.width = Math.round(width * ratio);
   canvas.height = Math.round(height * ratio);
+  refreshLayout();
 }
-/** The scanner's half-width in CSS pixels: the context buttons sit just above it. */
-export const scannerRadius = () => Math.min(W * (IS_TOUCH ? 0.2 : 0.18), 175);
+
+const px = value => Math.round(value) + 'px';
+function place(node, box) {
+  if (!node) return;
+  const style = node.style;
+  if (box.r != null) { style.left = px(box.x - box.r); style.top = px(box.y - box.r); style.width = style.height = px(box.r * 2); }
+  else { style.left = px(box.x); style.top = px(box.y); style.width = px(box.w); style.height = px(box.h); }
+}
+/**
+ * Works out where everything goes for the window as it is now, and moves the DOM parts of the flight screen
+ * there. Run when the window changes, when the flight screen appears (its buttons can only be measured then)
+ * and when the player moves the fire buttons to the other side.
+ */
+/** Where everything on the flight screen is right now (tests read it). */
+export const hudLayout = () => layout;
+
+export function refreshLayout() {
+  if (!canvas) return;
+  const topbar = $('#topbar');
+  document.body.classList.toggle('narrow', W < 400);
+  const measured = topbar && !topbar.hidden ? topbar.getBoundingClientRect().width : 0;
+  layout = flightLayout({ W, H, safe: SAFE, touch: IS_TOUCH, mirror: !!game.settings && game.settings.touchSide === 'left', topbarW: measured || (W < 400 ? 226 : W < 560 ? 250 : 300) });
+  document.body.classList.toggle('upright', layout.portrait);
+  const log = $('#log').style;
+  log.left = px(layout.log.left); log.top = px(layout.log.top); log.width = px(layout.log.width);
+  $('#banner').style.top = px(layout.bannerTop);
+  const ctx = $('#ctx').style, at = layout.ctx;
+  if (at.anchor === 'bottom') {
+    ctx.left = px(at.cx - at.w / 2); ctx.width = px(at.w); ctx.bottom = px(at.bottom); ctx.top = 'auto'; ctx.right = 'auto';
+    ctx.justifyContent = 'center'; ctx.flexWrap = 'wrap-reverse'; ctx.maxHeight = 'none';
+  } else {
+    ctx.right = px(at.right); ctx.top = px(at.top); ctx.width = px(at.w); ctx.left = 'auto'; ctx.bottom = 'auto';
+    ctx.justifyContent = 'flex-end'; ctx.flexWrap = 'wrap'; ctx.maxHeight = px(at.h);
+  }
+  const controls = layout.controls;
+  if (!controls) return;
+  place($('#stickRest'), controls.stick);
+  place($('#btnFire'), controls.fire); place($('#btnBoost'), controls.boost);
+  place($('#btnMsl'), controls.missile); place($('#btnTgt'), controls.target);
+  place($('#throttle'), controls.throttle);
+}
 
 /** World point to screen pixels, or null when it is behind the camera. */
 function project(world) {
@@ -158,7 +201,7 @@ function drawShips(origin) {
   }
 }
 
-function drawPlaces(origin, facing, small) {
+function drawPlaces(origin, facing) {
   const { world, player } = game;
   const station = world.station;
   if (station) {
@@ -183,7 +226,7 @@ function drawPlaces(origin, facing, small) {
       const lined = align < DOCK_ALIGN && radialOf(local) < 70 && local.z > 0;
       const tip = game.autopilot ? 'DOCKING COMPUTER ACTIVE' : game.guided ? 'GUIDANCE BEAM HAS YOU · FLY IN' : ok ? 'CLEAR TO ENTER' : local.z < 0 ? 'PORT IS ON THE FAR SIDE' : !lined ? 'LINE UP WITH THE PORT' : `SLOW DOWN · UNDER ${MAX_DOCK_SPEED} M/S`;
       g.textAlign = 'center'; g.font = '600 12px "Chakra Petch",sans-serif'; g.fillStyle = ok || game.guided ? C.green : C.amber;
-      g.fillText(tip, W / 2, H * 0.22 + (small ? 30 : 0));
+      g.fillText(tip, W / 2, layout.tipY);
     }
   }
   if (world.belt) {
@@ -203,25 +246,31 @@ function drawPlaces(origin, facing, small) {
 
 function drawScanner(origin, hidden) {
   const { player, S, world } = game;
-  const rx = scannerRadius(), ry = rx * 0.34;
-  const cx = W / 2, cy = H - ry - (IS_TOUCH ? 30 : 44) - SAFE.b;
+  const { cx, cy, rx, ry } = layout.scanner;
   const fill = g.createRadialGradient(cx, cy, 0, cx, cy, rx);
-  fill.addColorStop(0, 'rgba(10,34,44,.62)'); fill.addColorStop(1, 'rgba(4,12,18,.5)');
-  g.fillStyle = fill; g.strokeStyle = 'rgba(116,242,224,.55)'; g.lineWidth = 1;
+  fill.addColorStop(0, 'rgba(10,34,44,.72)'); fill.addColorStop(1, 'rgba(4,12,18,.62)');
+  g.fillStyle = fill; g.strokeStyle = 'rgba(116,242,224,.7)'; g.lineWidth = 1.2;
   g.beginPath(); g.ellipse(cx, cy, rx, ry, 0, 0, TAU); g.fill(); g.stroke();
-  g.strokeStyle = 'rgba(116,242,224,.16)';
+  g.strokeStyle = 'rgba(116,242,224,.2)'; g.lineWidth = 1;
   g.beginPath();
   g.ellipse(cx, cy, rx * 0.66, ry * 0.66, 0, 0, TAU);
   g.moveTo(cx + rx * 0.33, cy); g.ellipse(cx, cy, rx * 0.33, ry * 0.33, 0, 0, TAU);
   g.moveTo(cx - rx, cy); g.lineTo(cx + rx, cy); g.moveTo(cx, cy - ry); g.lineTo(cx, cy + ry);
-  // the cone you are looking down
-  g.moveTo(cx, cy); g.lineTo(cx - rx * 0.7, cy - ry * 0.7); g.moveTo(cx, cy); g.lineTo(cx + rx * 0.7, cy - ry * 0.7);
   g.stroke();
+  // the cone you are looking down, lightly filled so "ahead" reads at a glance
+  g.fillStyle = 'rgba(116,242,224,.07)'; g.strokeStyle = 'rgba(116,242,224,.3)';
+  g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx - rx * 0.7, cy - ry * 0.7); g.ellipse(cx, cy, rx, ry, 0, Math.PI * 1.25, Math.PI * 1.75); g.lineTo(cx, cy); g.fill(); g.stroke();
+  // you, in the middle, nose up the screen
+  g.fillStyle = C.hud; g.beginPath(); g.moveTo(cx, cy - 5); g.lineTo(cx + 4, cy + 4); g.lineTo(cx, cy + 2); g.lineTo(cx - 4, cy + 4); g.closePath(); g.fill();
+  g.font = FONT.tiny; g.textAlign = 'left'; g.fillStyle = 'rgba(139,164,166,.9)';
+  g.fillText(`SCAN ${SCANNER_RANGE / 1000} KM`, cx - rx, cy + ry + 14);
   const inverse = q2.copy(player.obj.quaternion).invert();
+  const big = IS_TOUCH ? 1.3 : 1;
   const blip = (pos, color, size) => {
     const spot = scannerBlip(v1.copy(pos).sub(origin).applyQuaternion(inverse), SCANNER_RANGE);
     if (!spot) return;
     const bx = cx + spot.x * rx, by = cy + spot.y * ry, top = by - spot.lift * ry * 1.7;
+    size *= big;
     g.strokeStyle = color; g.lineWidth = 1; g.beginPath(); g.moveTo(bx, by); g.lineTo(bx, top); g.stroke();
     g.fillStyle = color; g.fillRect(bx - size / 2, top - size / 2, size, size * 0.75);
   };
@@ -230,47 +279,70 @@ function drawScanner(origin, hidden) {
     for (const ship of game.npcs) if (ship.alive) blip(ship.pos, roleColor(ship), ship === player.target ? 6 : 4);
     for (const can of game.cans) blip(can.pos, can.kind === 'pod' ? '#ff8070' : '#ffffff', 3);
     for (const missile of game.missiles) blip(missile.pos, C.amber, 3);
-    if (world.station) blip(world.station.pos, C.green, 7);
+    if (world.station) stationMark(v1.copy(world.station.pos).sub(origin).applyQuaternion(inverse), cx, cy, rx, ry);
   }
   // compass: where the station is, filled when ahead, hollow when behind
-  if (world.station && !hidden) {
-    const kx = cx - rx - 34, kr = 20;
-    g.strokeStyle = 'rgba(116,242,224,.5)'; g.beginPath(); g.arc(kx, cy, kr, 0, TAU); g.stroke();
+  if (layout.compass && world.station && !hidden) {
+    const { x: kx, y: ky, r: kr } = layout.compass;
+    g.strokeStyle = 'rgba(116,242,224,.5)'; g.lineWidth = 1; g.beginPath(); g.arc(kx, ky, kr, 0, TAU); g.stroke();
     const dir = v1.copy(world.station.pos).sub(origin).applyQuaternion(inverse).normalize();
     g.fillStyle = C.green; g.strokeStyle = C.green;
-    g.beginPath(); g.arc(kx + dir.x * kr * 0.85, cy - dir.y * kr * 0.85, 3.5, 0, TAU);
+    g.beginPath(); g.arc(kx + dir.x * kr * 0.85, ky - dir.y * kr * 0.85, 3.5, 0, TAU);
     if (dir.z < 0) g.fill(); else g.stroke();
-    g.font = FONT.tiny; g.textAlign = 'center'; g.fillStyle = 'rgba(125,255,160,.8)'; g.fillText('STN', kx, cy + kr + 12);
+    g.font = FONT.tiny; g.textAlign = 'center'; g.fillStyle = 'rgba(125,255,160,.8)'; g.fillText('STN', kx, ky + kr + 12);
   }
-  // missile rack
-  const mx = cx + rx + 22, my = cy - 10;
-  for (let i = 0; i < MISSILE_RACK; i++) { g.fillStyle = i < S.missiles ? C.amber : 'rgba(255,181,71,.18)'; g.fillRect(mx, my + i * 7, 14, 4); }
-  g.font = FONT.tiny; g.fillStyle = 'rgba(255,181,71,.8)'; g.textAlign = 'left'; g.fillText('MSL', mx - 2, my + 38);
+  // missile rack (on a phone the count is on the missile button)
+  if (layout.rack) {
+    const { x: mx, y: my } = layout.rack;
+    for (let i = 0; i < MISSILE_RACK; i++) { g.fillStyle = i < S.missiles ? C.amber : 'rgba(255,181,71,.18)'; g.fillRect(mx, my + i * 7, 14, 4); }
+    g.font = FONT.tiny; g.fillStyle = 'rgba(255,181,71,.8)'; g.textAlign = 'left'; g.fillText('MSL', mx - 2, my + 38);
+  }
   // speed line
   const speed = Math.round(Math.abs(player.speed));
-  g.textAlign = 'center'; g.font = '600 12px "IBM Plex Mono",monospace';
+  g.textAlign = layout.portrait ? 'right' : 'center'; g.font = '600 12px "IBM Plex Mono",monospace';
   g.fillStyle = game.cruise ? C.blue : player.boosting ? C.amber : C.ink;
   let line = (game.cruise ? 'CRUISE ' : player.boosting ? 'BURN ' : '') + (speed >= 10000 ? (speed / 1000).toFixed(1) + ' km/s' : speed + ' m/s');
   if (inTunnel()) { line = 'HYPERSPACE'; g.fillStyle = C.blue; }
-  else if (world.planet) line += '  ·  ALT ' + fmtDistance(origin.length() - world.planet.R);
-  g.fillText(line, cx, cy + ry + 16);
-  // throttle and afterburner gauges (touch has its own throttle bar)
-  const tx = cx + rx + 50, th = ry * 2;
-  if (!IS_TOUCH) {
-    g.strokeStyle = 'rgba(116,242,224,.4)'; g.strokeRect(tx, cy - ry, 8, th);
-    g.fillStyle = 'rgba(116,242,224,.75)'; g.fillRect(tx, cy + ry - th * player.throttle, 8, th * player.throttle);
-    g.font = FONT.tiny; g.textAlign = 'left'; g.fillText('THR', tx - 4, cy + ry + 12);
+  else if (world.planet && !layout.portrait) line += '  ·  ALT ' + fmtDistance(origin.length() - world.planet.R);
+  g.fillText(line, layout.portrait ? cx + rx : cx, layout.speedY);
+  // throttle and afterburner gauges (a phone has its own throttle bar, and its Burn button shows the tank)
+  if (layout.thrGauge) {
+    const { x: tx, y: ty, w: tw, h: th } = layout.thrGauge;
+    g.strokeStyle = 'rgba(116,242,224,.4)'; g.strokeRect(tx, ty, tw, th);
+    g.fillStyle = 'rgba(116,242,224,.75)'; g.fillRect(tx, ty + th - th * player.throttle, tw, th * player.throttle);
+    g.font = FONT.tiny; g.textAlign = 'left'; g.fillText('THR', tx - 4, ty + th + 12);
   }
-  const bx = IS_TOUCH ? tx - 22 : tx + 18;
-  g.strokeStyle = 'rgba(255,181,71,.4)'; g.strokeRect(bx, cy - ry, 5, th);
-  g.fillStyle = player.boost < 0.2 ? 'rgba(255,79,100,.8)' : 'rgba(255,181,71,.8)'; g.fillRect(bx, cy + ry - th * player.boost, 5, th * player.boost);
-  g.font = FONT.tiny; g.textAlign = 'left'; g.fillStyle = 'rgba(255,181,71,.8)'; g.fillText('AB', bx - 3, cy + ry + 12);
+  if (layout.burnGauge) {
+    const { x: bx, y: by, w: bw, h: bh } = layout.burnGauge;
+    g.strokeStyle = 'rgba(255,181,71,.4)'; g.strokeRect(bx, by, bw, bh);
+    g.fillStyle = player.boost < 0.2 ? 'rgba(255,79,100,.8)' : 'rgba(255,181,71,.8)'; g.fillRect(bx, by + bh - bh * player.boost, bw, bh * player.boost);
+    g.font = FONT.tiny; g.textAlign = 'left'; g.fillStyle = 'rgba(255,181,71,.8)'; g.fillText('AB', bx - 3, by + bh + 12);
+  }
 }
 
-function drawStatus(small) {
+/**
+ * The station on the scanner: a green diamond with its name. Out of scanner range it does not vanish: it sits on
+ * the rim in its direction, hollow, with the distance, so the scanner always says which way home is.
+ */
+function stationMark(local, cx, cy, rx, ry) {
+  const distance = local.length();
+  const inRange = distance <= SCANNER_RANGE;
+  const flat = Math.hypot(local.x, local.z) || 1;
+  const reach = inRange ? 1 / SCANNER_RANGE : 0.97 / flat;                 // beyond range: out to the rim, along its bearing
+  const bx = cx + local.x * reach * rx, by = cy + local.z * reach * ry;
+  const top = by - clamp(local.y / (inRange ? SCANNER_RANGE : distance), -1, 1) * ry * 1.7;
+  g.strokeStyle = C.green; g.fillStyle = C.green; g.lineWidth = 1.2;
+  g.beginPath(); g.moveTo(bx, by); g.lineTo(bx, top); g.stroke();
+  g.beginPath(); g.moveTo(bx, top - 5); g.lineTo(bx + 5, top); g.lineTo(bx, top + 5); g.lineTo(bx - 5, top); g.closePath();
+  if (inRange) g.fill(); else { g.fillStyle = 'rgba(4,12,18,.9)'; g.fill(); g.stroke(); }
+  g.font = FONT.tiny; g.fillStyle = C.green; g.textAlign = bx > cx ? 'right' : 'left';
+  g.fillText(inRange ? 'STN' : 'STN ' + fmtDistance(distance), bx + (bx > cx ? -8 : 8), top + 3);
+}
+
+function drawStatus() {
   const { player, S } = game;
   const st = stats();
-  const x = 16 + SAFE.l, y = 26 + SAFE.t, w = small ? 96 : 128;
+  const { x, y, w } = layout.status;
   bar(x, y, w, 5, S.shield / st.maxShield, C.hud, 'SHIELD', Math.round(S.shield) + '');
   bar(x, y + 24, w, 5, S.hull / st.maxHull, S.hull / st.maxHull < 0.3 ? C.red : '#e4f5f2', 'HULL', Math.round(S.hull) + '');
   bar(x, y + 48, w, 5, player.heat / 100, player.over ? C.red : C.amber, 'LASER HEAT', '');
@@ -281,9 +353,10 @@ function drawStatus(small) {
   if (S.legal > 0) { g.fillStyle = S.legal >= WANTED_AT ? C.red : C.amber; g.fillText(legalName(S.legal).toUpperCase(), x, ty); ty += 15; }
   if (player.temp > 0.35) {
     g.fillStyle = player.temp > HEAT_DAMAGE_FROM ? C.red : C.amber;
-    g.fillText('CABIN TEMP ' + Math.round(player.temp * 100) + '%' + (S.up.scoop && S.fuel < FUEL_TANK_LY ? ' · SCOOPING' : ''), x, ty); ty += 15;
+    const scooping = S.up.scoop && S.fuel < FUEL_TANK_LY;
+    g.fillText(layout.small ? `CABIN ${Math.round(player.temp * 100)}%${scooping ? ' SCOOP' : ''}` : `CABIN TEMP ${Math.round(player.temp * 100)}%${scooping ? ' · SCOOPING' : ''}`, x, ty); ty += 15;
   }
-  if (S.shocks > 0) { g.fillStyle = C.blue; g.fillText('SHOCK CHARGE READY', x, ty); }
+  if (S.shocks > 0) { g.fillStyle = C.blue; g.fillText(layout.small ? 'SHOCK READY' : 'SHOCK CHARGE READY', x, ty); }
 }
 
 function drawAlerts() {
@@ -296,7 +369,7 @@ function drawAlerts() {
   if (player.lowAltitude && !inTunnel()) alerts.push(['LOW ALTITUDE', C.amber]);
   if (world.deep && game.deepRecharge > 0) alerts.push(['HYPERDRIVE RECHARGE ' + Math.ceil(game.deepRecharge) + ' S', C.kryl]);
   else if (world.deep && !hyper) alerts.push(['HYPERDRIVE READY · RESUME JUMP', C.kryl]);
-  alerts.forEach(([text, color], i) => { g.font = FONT.alert; g.textAlign = 'center'; g.fillStyle = color; g.fillText(text, W / 2, H * 0.3 + i * 18); });
+  alerts.forEach(([text, color], i) => { g.font = FONT.alert; g.textAlign = 'center'; g.fillStyle = color; g.fillText(text, W / 2, layout.alertY + i * 18); });
 }
 
 let pointerHidden = false;
@@ -313,10 +386,9 @@ export function drawHud() {
   const facing = forwardOf(player.obj.quaternion, new THREE.Vector3());
   if (player.view === 'rear') facing.negate();
   const tunnel = inTunnel();
-  const small = W < 560;
   if (!tunnel) drawReticle(origin, facing);
-  if (!tunnel) { drawShips(origin); drawPlaces(origin, forwardOf(player.obj.quaternion, v4.clone()), small); }
+  if (!tunnel) { drawShips(origin); drawPlaces(origin, forwardOf(player.obj.quaternion, v4.clone())); }
   drawScanner(origin, tunnel);
-  drawStatus(small);
+  drawStatus();
   drawAlerts();
 }

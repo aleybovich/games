@@ -1,6 +1,6 @@
 // Getting from place to place: hyperspace between systems and galaxies, interdiction, docking and launching.
 import { THREE, UP, v1, forwardOf, lookQuat } from '../engine/three.js';
-import { gfx, BASE_FOV } from '../engine/gfx.js';
+import { gfx, baseFov } from '../engine/gfx.js';
 import { starsObject } from '../engine/backdrop.js';
 import { genGalaxy, sysDist, GOVERNMENTS, ECONOMIES, LAWFUL_FROM } from '../model/galaxy.js';
 import { marketFor, GOODS } from '../model/economy.js';
@@ -82,7 +82,7 @@ function leaveTunnel() {
   emit('tunnel', false);
   const stars = starsObject();
   if (stars) stars.visible = true;
-  gfx.camera.fov = BASE_FOV;
+  gfx.camera.fov = baseFov();
   gfx.camera.updateProjectionMatrix();
   if (hyper.galactic) {
     S.galDrives--;
@@ -111,7 +111,7 @@ export function updateHyper(dt) {
   if (!hyper) return;
   hyper.t -= dt;
   if (hyper.phase === 'count') { if (hyper.t <= 0) enterTunnel(); return; }
-  gfx.camera.fov = lerp(gfx.camera.fov, 100, Math.min(1, dt * 2));
+  gfx.camera.fov = lerp(gfx.camera.fov, Math.max(100, baseFov() + 8), Math.min(1, dt * 2));
   gfx.camera.updateProjectionMatrix();
   game.player.speed = 4000;
   if (hyper.t <= 0) leaveTunnel();

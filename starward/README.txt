@@ -8,7 +8,8 @@ css/, js/, icons/, manifest.webmanifest and sw.js are what the game needs; tests
 and docs/ are for development. Open the link, then use the browser's "Install app" or
 "Add to Home screen".
 
-Keyboard and mouse on a computer, thumb pads on a phone (landscape). It saves itself and
+Keyboard and mouse on a computer; on a phone a stick under either thumb and thumb buttons,
+held upright or on its side. It saves itself and
 plays offline after the first visit. Three.js is loaded from a CDN on that first visit.
 
 Development (no dependencies, no build step):

@@ -34,7 +34,7 @@ roadmap, 5 the order to build it in, 6 rules.
 | Scanner | 3D ellipse with stalks | 3D ellipse with stalks, colour by role | level |
 | Graphics | wireframe, hidden lines removed | lit, textured, HDR with bloom; shaded planets with atmosphere, a boiling sun, modelled ships and stations, real rocks | far ahead |
 | Sound | beeps (a waltz on some versions) | generated effects and music | ahead |
-| Controls | keyboard, joystick | keyboard and mouse, touch pads on phones | ahead |
+| Controls | keyboard, joystick | keyboard and mouse; on phones a stick under either thumb, upright or sideways | ahead |
 | Platform | home computers | any browser, installable, works offline, saves itself | ahead |
 
 So: as a game it does everything the classic did, with three honest exceptions. Docking
@@ -76,11 +76,18 @@ the 1984 experience.
   bottom, sets its wardens on you. Arm a besieged garrison or shoot its blockaders and
   it is likelier to hold; shoot its wardens and it is likelier to fall. A News tab at
   every station reports all of it, with a Set course button on every story.
+- **Phones.** The flight screen is laid out by one model (`hud-layout.js`) for a desktop, a
+  phone on its side and a phone upright, and tested so nothing overlaps on any of them.
+  The stick appears under a thumb anywhere on the view; fire, burn, missile and target
+  buttons sit on an arc by the throttle and can be swapped to the other hand. The scanner
+  moved to the top on an upright phone, always marks the station, and reads more
+  clearly. Station screens, the galaxy map and the menu each fit a phone both ways up.
 
 ## 3. What is still rough
 
-- The station screens and the map's legend on a phone have had one look each, not a
-  close review.
+- Phones: laid out and tested at iPhone 16 sizes in an emulated browser (upright, on its
+  side, inside the Claude app). Notch and home-bar insets and the feel under real thumbs
+  have not been checked on a device.
 - The living galaxy's pace (how often wars start, how fast a market forgets, how far a
   kill quiets a lane) is tuned by simulated years, not yet by people playing them.
 - Mouse feel is tuned by numbers and by automated flying, not yet by many hands.

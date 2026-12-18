@@ -35,3 +35,34 @@
 .news{margin:12px 0 4px;padding:10px 14px;border-left:2px solid var(--amber);background:rgba(255,181,71,.07);font-size:13px;line-height:1.5;color:#f1dcb8}
 .news b{color:var(--amber);letter-spacing:.04em}
 .row .nm .dot,.map-legend .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:8px;vertical-align:1px}
+
+/* A phone. Upright: the panel is the whole screen and the six tabs make two rows of three, so none is off the edge. */
+@media (max-width:640px){
+  #station{padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
+  .station-panel{width:100%;height:100%;border-radius:0;border-width:0}
+  .st-head{padding:14px 14px 10px;gap:8px 18px}
+  .st-head h2{font-size:24px}
+  .st-sub{font-size:12px}
+  .st-stats{gap:16px}
+  .st-stats b{font-size:16px}
+  .tabs{display:grid;grid-template-columns:repeat(3,1fr);padding:0 6px;overflow:visible}
+  .tabs button{padding:10px 4px 8px;font-size:12px;letter-spacing:.06em}
+  .st-body{padding:4px 14px 16px}
+  .st-foot{padding:10px 14px}
+  .row{padding:10px 0}
+  .row .pr{flex:1 1 120px}
+  .row .act button{padding:9px 9px;min-width:42px}
+}
+/* On its side there is little height: the header shrinks to one line so the list gets the room. */
+@media (max-height:480px){
+  #station{padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
+  .station-panel{width:100%;height:100%;border-radius:0;border-width:0}
+  .st-head{padding:8px 16px 6px;align-items:center;flex-wrap:nowrap}
+  .st-head .eyebrow,.st-sub{display:none}
+  .st-head h2{font-size:20px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .st-stats div{flex-direction:row;align-items:baseline;gap:6px}
+  .st-stats b{font-size:14px}
+  .tabs button{padding:8px 12px 6px;font-size:12px}
+  .st-foot{padding:6px 16px}
+  .st-foot .btn{padding:8px 16px}
+}

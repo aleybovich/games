@@ -35,7 +35,7 @@ button:focus-visible,a:focus-visible{outline:2px solid var(--hud);outline-offset
 .btn:hover{background:rgba(116,242,224,.12);border-color:var(--hud)}
 .btn.primary{background:var(--hud);color:#04201c;border-color:var(--hud)}
 .btn.primary:hover{background:#a2fcef}
-.btn.ghost{border-color:transparent;background:transparent;color:var(--muted)}
+.btn.ghost{border-color:transparent;background:rgba(4,10,16,.35);color:#b7cbcc}
 .btn.ghost:hover{color:var(--ink)}
 .btn.danger{border-color:rgba(255,79,100,.6);color:#ffc5cd}
 .btn:disabled{opacity:.35;cursor:not-allowed}

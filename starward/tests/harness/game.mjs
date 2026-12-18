@@ -24,13 +24,16 @@ export const SIZES = {
   desktop: { width: 1100, height: 620 },
   phone: { width: 844, height: 390 },
   hd: { width: 1280, height: 720 },
+  iphone16: { width: 393, height: 852 },       // upright
+  iphone16land: { width: 852, height: 393 },   // on its side
+  iphone16app: { width: 393, height: 740 },    // upright inside the Claude app's viewer
 };
 const BOOT_TIMEOUT_MS = 180000;
 const QUIET_SETTINGS = { sound: false, music: false, quality: 'low' };
 
 /**
  * Options:
- *   size      'desktop' | 'phone' | 'hd' | { width, height }
+ *   size      'desktop' | 'phone' | 'hd' | 'iphone16' | 'iphone16land' | 'iphone16app' | { width, height }
  *   settings  game settings merged over the quiet, low-graphics defaults
  *   career    a saved career object to start from (written to storage before the game loads)
  *   touch     emulate a touch device

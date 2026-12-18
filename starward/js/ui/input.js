@@ -11,10 +11,9 @@ import { AUTODOCK_RANGE } from '../model/station-model.js';
 import { $ } from './dom.js';
 import { openMap, closeMap, isMapOpen } from './map-ui.js';
 import { openMenu, closeMenu, isMenuOpen } from './menu-ui.js';
-import { scannerRadius } from './hud.js';
 
 const THROTTLE_KEYS = { Digit0: 0, Backquote: 0, Digit1: 0.25, Digit2: 0.5, Digit3: 0.75, Digit4: 1 };
-const STICK_REACH = 54;
+const STICK_REACH = 55;
 const STICK_DEADZONE = 0.1;
 const HELD_KEYS = ['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'];
 
@@ -148,17 +147,21 @@ function initMouse(canvas) {
 
 function initTouch() {
   const input = game.input;
+  // The stick: put a thumb down anywhere on the view that is not a button and it appears under it. Either thumb,
+  // any height: nothing to find or to miss. The ring at rest in the corner only shows where a thumb usually sits.
   const zone = $('#stickZone'), live = $('#stickLive'), knob = $('#stickKnob'), rest = $('#stickRest');
   let stickId = null, ox = 0, oy = 0;
+  const releaseStick = () => { stickId = null; input.stick = false; input.sx = input.sy = 0; live.style.display = 'none'; rest.classList.remove('away'); };
   zone.addEventListener('pointerdown', e => {
     audio.init();
-    if (stickId !== null) return;
-    stickId = e.pointerId; zone.setPointerCapture(e.pointerId);
+    if (stickId !== null) return;          // a thumb already on the stick keeps it
+    stickId = e.pointerId;
+    try { zone.setPointerCapture(e.pointerId); } catch { /* the finger is already gone */ }
     ox = e.clientX; oy = e.clientY;
     live.style.display = 'block'; live.style.left = ox + 'px'; live.style.top = oy + 'px';
     knob.style.transform = 'translate(0,0)';
     input.stick = true; input.sx = 0; input.sy = 0;
-    rest.style.opacity = 0;
+    rest.classList.add('away');
   });
   zone.addEventListener('pointermove', e => {
     if (e.pointerId !== stickId) return;
@@ -170,8 +173,11 @@ function initTouch() {
     const shape = v => { const a = Math.abs(v) < STICK_DEADZONE ? 0 : (v - Math.sign(v) * STICK_DEADZONE) / (1 - STICK_DEADZONE); return Math.sign(a) * a * a * 0.35 + a * 0.65; };
     input.sx = shape(dx / STICK_REACH); input.sy = shape(dy / STICK_REACH);
   });
-  const endStick = e => { if (e.pointerId !== stickId) return; stickId = null; input.stick = false; input.sx = input.sy = 0; live.style.display = 'none'; rest.style.opacity = 0.55; };
+  const endStick = e => { if (e.pointerId === stickId) releaseStick(); };
   zone.addEventListener('pointerup', endStick); zone.addEventListener('pointercancel', endStick);
+  // every finger is off the glass: the stick is free again, even if the phone never said its finger was lifted
+  addEventListener('touchend', e => { if (e.touches.length === 0 && stickId !== null) releaseStick(); });
+  addEventListener('touchcancel', e => { if (e.touches.length === 0 && stickId !== null) releaseStick(); });
 
   const hold = (el, flag) => {
     el.addEventListener('pointerdown', e => { audio.init(); el.setPointerCapture(e.pointerId); input[flag] = true; el.classList.add('on'); });
@@ -211,6 +217,7 @@ function initButtons() {
 }
 
 /** Keeps the context buttons (cruise, dock, jump, ECM) in step with what is possible right now. */
+const shown = { missiles: -1, tank: -1 };
 export function updateContext() {
   releaseMouse();
   if (game.mode !== 'flight') return;
@@ -233,7 +240,12 @@ export function updateContext() {
   $('#bRear').classList.toggle('on', player.view === 'rear');
   const fill = $('#thrFill');
   if (fill) fill.style.height = (player.throttle * 100) + '%';
-  document.documentElement.style.setProperty('--ctxb', (scannerRadius() * 0.68 + (IS_TOUCH ? 72 : 90)) + 'px');
+  if (IS_TOUCH) {
+    // a phone has no room for a missile rack or a burn gauge: the buttons carry them
+    if (shown.missiles !== S.missiles) { shown.missiles = S.missiles; $('#mslCount').textContent = S.missiles; $('#btnMsl').classList.toggle('empty', !S.missiles); }
+    const tank = Math.round(player.boost * 20) * 5;
+    if (shown.tank !== tank) { shown.tank = tank; $('#btnBoost').style.setProperty('--tank', tank + '%'); $('#btnBoost').classList.toggle('low', tank < 20); }
+  }
 }
 
 export function initInput(canvas) {

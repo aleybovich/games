@@ -20,9 +20,9 @@ import { setView } from './game/player.js';
 import { setFrameHooks, startLoop, stopLoop, step, renderOnce } from './game/loop.js';
 import { $ } from './ui/dom.js';
 import { initMessages } from './ui/messages.js';
-import { initHud, drawHud } from './ui/hud.js';
+import { initHud, drawHud, refreshLayout, hudLayout } from './ui/hud.js';
 import { initStation, renderStation } from './ui/station-ui.js';
-import { initMap } from './ui/map-ui.js';
+import { initMap, mapPoint } from './ui/map-ui.js';
 import { initMenu, showHowTo } from './ui/menu-ui.js';
 import { initInput, updateContext } from './ui/input.js';
 import { initPwa } from './pwa.js';
@@ -37,6 +37,7 @@ function showFlightUi(show) {
   $('#topbar').hidden = !show;
   $('#ctx').hidden = !show;
   $('#touch').hidden = !(show && IS_TOUCH);
+  if (show) refreshLayout();      // the buttons can only be measured once they are on the page
 }
 
 /** The title screen orbits the station of the saved career's system, or the starting one. */
@@ -150,7 +151,7 @@ function boot() {
   startLoop();
 
   // A handle for tests and for poking at the game from the console.
-  globalThis.Starward = { game, gfx, step, stopLoop, startLoop, renderOnce, startCareer, toTitle, newCareer, genGalaxy, pickStart, buildSystem, buildDeepSpace, npc, weapons, travel, fx, living, setView };
+  globalThis.Starward = { game, gfx, step, stopLoop, startLoop, renderOnce, startCareer, toTitle, newCareer, genGalaxy, pickStart, buildSystem, buildDeepSpace, npc, weapons, travel, fx, living, setView, hudLayout, mapPoint };
   document.documentElement.dataset.ready = '1';
 }
 

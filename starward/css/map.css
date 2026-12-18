@@ -4,8 +4,9 @@
 .map-top{position:absolute;top:calc(env(safe-area-inset-top,0px) + 12px);left:max(16px,env(safe-area-inset-left,0px));right:max(16px,env(safe-area-inset-right,0px));display:flex;justify-content:space-between;align-items:flex-start;gap:12px;pointer-events:none}
 .map-top>*{pointer-events:auto}
 .map-top h2{margin:2px 0 0;font-size:clamp(20px,3.4vw,28px);letter-spacing:.04em}
-.map-btns{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.map-btns{display:flex;gap:6px;flex:0 0 auto}
 .map-info{position:absolute;left:max(16px,env(safe-area-inset-left,0px));bottom:calc(env(safe-area-inset-bottom,0px) + 16px);width:min(390px,calc(100% - 32px));padding:14px 16px;max-height:58%;overflow:auto;touch-action:pan-y}
+.map-info .mi-act{margin:0 0 10px}
 .map-info h3{margin:4px 0 8px;font-size:22px;letter-spacing:.03em}
 .mi{display:grid;grid-template-columns:auto 1fr;gap:3px 14px;font-size:13px}
 .mi span{font-family:var(--f-mono);font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);padding-top:2px}
@@ -23,7 +24,23 @@
 .map-legend b{font-weight:500}
 .map-legend .good b{color:var(--green)}
 .map-legend .bad b{color:#ffb1bc}
-.map-legend span{color:var(--muted);padding-left:14px;font-variant-numeric:tabular-nums}
+.map-legend div>span{color:var(--muted);padding-left:14px;font-variant-numeric:tabular-nums}
 .map-legend em{grid-column:2 / 4;font-style:normal;font-size:10px;color:#ff9aa6}
 .map-info .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px}
-@media (max-width:640px){.map-legend{font-size:10px;padding:6px 8px;top:calc(env(safe-area-inset-top,0px) + 96px)}}
+.map-legend .short,.map-legend u{display:none}
+/* A phone upright: what you picked is a sheet along the bottom, and the legend shrinks to a strip of names under the title. */
+@media (max-width:640px){
+  .map-top{left:12px;right:10px}
+  .map-top h2{font-size:20px}
+  .map-info{left:0;right:0;bottom:0;width:100%;max-height:44%;border-radius:8px 8px 0 0;border-width:1px 0 0;padding:12px 14px calc(env(safe-area-inset-bottom,0px) + 12px)}
+  .map-info h3{font-size:20px;margin:2px 0 8px}
+  .map-legend{left:12px;right:12px;top:calc(env(safe-area-inset-top,0px) + 66px);flex-direction:row;flex-wrap:wrap;gap:2px 12px;padding:5px 8px;font-size:10.5px}
+  .map-legend div{display:flex;align-items:center}
+  .map-legend .dot{margin-right:5px}
+  .map-legend .full,.map-legend em{display:none}
+  .map-legend .short{display:inline}
+  .map-legend div>span{padding-left:5px}
+  .map-legend u{display:inline;text-decoration:none;color:#ff9aa6;padding-left:4px;font-size:9px;letter-spacing:.06em}
+}
+/* On its side: the panel may use nearly the whole height. */
+@media (max-height:480px){.map-info{max-height:calc(100% - 76px);bottom:calc(env(safe-area-inset-bottom,0px) + 8px)}.map-legend{font-size:10px;padding:5px 8px;top:calc(env(safe-area-inset-top,0px) + 56px)}.map-legend .full,.map-legend em{display:none}.map-legend .short{display:inline}.map-legend u{display:inline;text-decoration:none;color:#ff9aa6;font-size:9px;letter-spacing:.06em;padding-left:4px}.map-legend div{display:flex;align-items:center}.map-legend .dot{margin-right:5px}.map-legend div>span{padding-left:6px}}

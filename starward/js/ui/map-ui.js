@@ -16,7 +16,8 @@ import { $, esc } from './dom.js';
 const MIN_ZOOM = 3, MAX_ZOOM = 48, PICK_RADIUS = 26;
 const TERRITORY_LY = 3.4;      // how far a held system colours the map around it
 const TERRITORY_ALPHA = 0.16;
-const map = { open: false, zoom: 10, cx: MAP_CENTER.x, cy: MAP_CENTER.y, pointers: new Map(), moved: false, pinch: null };
+// vx, vy: the point on the screen that the map is centred on: the middle of what the info panel leaves uncovered
+const map = { open: false, zoom: 10, cx: MAP_CENTER.x, cy: MAP_CENTER.y, vx: 0, vy: 0, pointers: new Map(), moved: false, pinch: null };
 let canvas, g, W = 1, H = 1;
 let wash = null;               // an offscreen canvas: one power's space is drawn solid on it, then laid over the map faintly
 let onClose = () => {};
@@ -33,9 +34,21 @@ export function openMap() {
   map.cx = here.x; map.cy = here.y;
   fitCanvas();
   map.zoom = clamp(Math.min(W, H) / 34, 6, 24);
-  drawMap();
   renderInfo();
   renderLegend();
+  findViewCentre();
+  drawMap();
+}
+/**
+ * The info panel covers part of the map: the bottom of an upright phone, the left of one on its side. The map is
+ * centred on the middle of what is left, so the system you are in is never under the panel.
+ */
+function findViewCentre() {
+  map.vx = W / 2; map.vy = H / 2;
+  const panel = $('#mInfo').getBoundingClientRect();
+  if (!panel.width) return;
+  if (panel.width > W * 0.7) { const top = $('#mLegend').getBoundingClientRect().bottom || 60; map.vy = (top + panel.top) / 2; }
+  else if (panel.right > W / 2 - 120) map.vx = (panel.right + W) / 2;
 }
 export function closeMap() {
   map.open = false;
@@ -50,7 +63,10 @@ function fitCanvas() {
   canvas.width = Math.round(W * ratio); canvas.height = Math.round(H * ratio);
   g.setTransform(ratio, 0, 0, ratio, 0, 0);
 }
-const toScreen = (x, y) => [(x - map.cx) * map.zoom + W / 2, (y - map.cy) * map.zoom + H / 2];
+const toScreen = (x, y) => [(x - map.cx) * map.zoom + map.vx, (y - map.cy) * map.zoom + map.vy];
+
+/** Where a point of the galaxy is on the screen (tests read it). */
+export const mapPoint = (x, y) => toScreen(x, y);
 
 export function drawMap() {
   if (!map.open) return;
@@ -167,7 +183,7 @@ function renderLegend() {
     const enemies = powers.slice(1).filter(other => other.id !== power.id && atWar(world, power.id, other.id));
     const favour = standingWith(power.id);
     const mood = favour.value >= 15 ? 'good' : favour.value < -15 ? 'bad' : '';
-    html += `<div class="${mood}"><i class="dot" style="background:${power.color}"></i><b>${esc(power.name)}</b><span>${held[power.id]}</span>${enemies.length ? `<em>at war with ${enemies.map(e => esc(e.short)).join(', ')}</em>` : ''}</div>`;
+    html += `<div class="${mood}"><i class="dot" style="background:${power.color}"></i><b><span class="full">${esc(power.name)}</span><span class="short">${esc(power.short)}</span></b><span>${held[power.id]}</span>${enemies.length ? `<u>war</u><em>at war with ${enemies.map(e => esc(e.short)).join(', ')}</em>` : ''}</div>`;
   }
   $('#mLegend').innerHTML = html;
 }
@@ -203,10 +219,10 @@ function renderInfo() {
       : '<p class="trade"><span>Trade</span>Nothing sold here pays there today.</p>';
   }
   const range = isHere ? 'Current system' : inRange ? `${distance.toFixed(1)} LY · in range` : `${distance.toFixed(1)} LY · needs ${(distance - S.fuel).toFixed(1)} LY more fuel`;
-  $('#mInfo').innerHTML = `<div class="eyebrow">${range}</div><h3>${esc(system.name)}</h3>
+  $('#mInfo').innerHTML = `<div class="eyebrow">${range}</div><h3>${esc(system.name)}</h3><div class="mi-act">${actions}</div>
   <div class="mi"><span>Economy</span><div>${ECONOMIES[system.econ].name}</div><span>Government</span><div>${GOVERNMENTS[system.gov]}${system.gov <= 1 ? ' <span class="tag bad">dangerous</span>' : system.gov >= 6 ? ' <span class="tag">safe</span>' : ''}</div><span>Held by</span><div>${holder.id ? `<i class="dot" style="background:${holder.color}"></i>${esc(holder.name)}${favour.tier.id !== 'neutral' ? ` <span class="tag${favour.value < 0 ? ' bad' : ''}">${favour.tier.name}</span>` : ''}` : 'Nobody'}</div><span>Pirates</span><div>${piracy}</div><span>Tech level</span><div>${system.tech}</div><span>Population</span><div>${system.pop} billion</div><span>World</span><div>${PLANET_NAMES[system.ptype]}, class ${system.star} star</div><span>In orbit</span><div>${features.join(', ')}</div></div>
   ${event ? `<p class="newsline"><b>${esc(event.name)}.</b> ${esc(event.desc)}</p>` : ''}
-  <p>${esc(system.desc)}</p>${trade}${contracts.length ? `<p style="color:var(--amber)">Contract here: ${contracts.map(m => (m.type === 'bounty' ? 'bounty on ' + esc(m.name) : m.type === 'supply' ? `${m.tonnes} t ${esc(m.goodName)} wanted` : 'delivery')).join(', ')}.</p>` : ''}<div class="mi-act">${actions}</div>`;
+  <p>${esc(system.desc)}</p>${trade}${contracts.length ? `<p style="color:var(--amber)">Contract here: ${contracts.map(m => (m.type === 'bounty' ? 'bounty on ' + esc(m.name) : m.type === 'supply' ? `${m.tonnes} t ${esc(m.goodName)} wanted` : 'delivery')).join(', ')}.</p>` : ''}`;
   const jump = $('#miJump'); if (jump) jump.onclick = () => { closeMap(); startJump(); };
   const galactic = $('#miGal'); if (galactic) galactic.onclick = () => { closeMap(); startGalacticJump(); };
 }
@@ -228,7 +244,7 @@ export function initMap(whenClosed) {
   canvas = $('#mapc');
   g = canvas.getContext('2d');
   on('openMap', openMap);
-  addEventListener('resize', () => { if (map.open) drawMap(); });
+  addEventListener('resize', () => { if (map.open) { fitCanvas(); findViewCentre(); drawMap(); } });
   const zoomBy = factor => { map.zoom = clamp(map.zoom * factor, MIN_ZOOM, MAX_ZOOM); drawMap(); };
   canvas.addEventListener('pointerdown', e => {
     canvas.setPointerCapture(e.pointerId);
@@ -263,7 +279,7 @@ export function initMap(whenClosed) {
     e.preventDefault();
     const before = map.zoom;
     map.zoom = clamp(map.zoom * Math.exp(-e.deltaY * 0.0015), MIN_ZOOM, MAX_ZOOM);
-    const mx = e.clientX - W / 2, my = e.clientY - H / 2;
+    const mx = e.clientX - map.vx, my = e.clientY - map.vy;
     map.cx += mx / before - mx / map.zoom; map.cy += my / before - my / map.zoom;
     drawMap();
   }, { passive: false });

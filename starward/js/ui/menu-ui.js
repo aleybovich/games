@@ -6,6 +6,7 @@ import { game } from '../game/state.js';
 import { on, emit } from '../game/bus.js';
 import { audio } from '../game/audio.js';
 import { $, fmt } from './dom.js';
+import { refreshLayout } from './hud.js';
 import { isMapOpen } from './map-ui.js';
 import { storage } from '../game/storage.js';
 
@@ -15,17 +16,20 @@ export function settingsHTML() {
   const s = game.settings;
   const levels = Object.entries(DIFFICULTIES).map(([id, level]) => `<button class="seg ${s.difficulty === id ? 'on' : ''}" data-set="difficulty:${id}">${level.name}</button>`).join('');
   const steering = [['gentle', 'Gentle'], ['normal', 'Normal'], ['quick', 'Quick']].map(([id, name]) => `<button class="seg ${(s.steer || 'normal') === id ? 'on' : ''}" data-set="steer:${id}">${name}</button>`).join('');
+  const sides = [['left', 'Left'], ['right', 'Right']].map(([id, name]) => `<button class="seg ${(s.touchSide || 'right') === id ? 'on' : ''}" data-set="touchSide:${id}">${name}</button>`).join('');
   return `<div class="tog"><span>Difficulty<small>How hard enemies hit, how well they aim, how many come.</small></span><div class="segs">${levels}</div></div>`
     + `<div class="tog"><span>Steering<small>How fast the ship turns for the same push on the controls.</small></span><div class="segs">${steering}</div></div>`
     + toggle('sound', 'Sound', s.sound) + toggle('music', 'Music', s.music)
     + toggle('quality', 'High graphics (bloom, sharper image)', s.quality === 'high')
     + toggle('invert', 'Invert pitch', s.invert)
-    + (IS_TOUCH ? toggle('stickRoll', 'Stick left/right rolls instead of turning', s.stickRoll) : toggle('mouse', 'Aim and steer with the mouse', s.mouse));
+    + (IS_TOUCH
+      ? `<div class="tog"><span>Fire buttons<small>Which thumb shoots. The stick works under either thumb, anywhere on the view.</small></span><div class="segs">${sides}</div></div>` + toggle('stickRoll', 'Stick left/right rolls instead of turning', s.stickRoll)
+      : toggle('mouse', 'Aim and steer with the mouse', s.mouse));
 }
 
 export function toggleSetting(key) {
   const s = game.settings;
-  if (key.includes(':')) { const [name, value] = key.split(':'); s[name] = value; }
+  if (key.includes(':')) { const [name, value] = key.split(':'); s[name] = value; if (name === 'touchSide') refreshLayout(); }
   else if (key === 'quality') { s.quality = s.quality === 'high' ? 'low' : 'high'; applyQuality(s.quality); emit('quality'); }
   else s[key] = !s[key];
   if (key === 'sound') audio.setSound(s.sound);
@@ -35,8 +39,8 @@ export function toggleSetting(key) {
 
 function controlsHTML() {
   return IS_TOUCH
-    ? `<div class="keys"><kbd>Left thumb</kbd><span>Steer: drag anywhere on the left side</span><kbd>Fire</kbd><span>Hold to shoot lasers</span><kbd>THR bar</kbd><span>Slide to set speed</span><kbd>Burn</kbd><span>Hold for the afterburner</span><kbd>Msl</kbd><span>Fire a homing missile at your target</span><kbd>Tgt</kbd><span>Cycle targets</span><kbd>Cruise</kbd><span>Fast travel inside a system</span><kbd>Auto-dock</kbd><span>Docking computer flies you in</span><kbd>Map → Jump</kbd><span>Hyperspace to another star</span></div>`
-    : `<div class="keys"><kbd>Mouse</kbd><span>Moves the crosshair. Guns fire at it and the ship turns to follow. Click the view to capture the mouse, Esc frees it</span><kbd>Click / Space</kbd><span>Fire lasers</span><kbd>W / S</kbd><span>Throttle up / down</span><kbd>Shift</kbd><span>Afterburner (hold)</span><kbd>A / D · ← →</kbd><span>Roll</span><kbd>↑ ↓</kbd><span>Pitch</span><kbd>Q / Z</kbd><span>Yaw</span><kbd>Right click / M</kbd><span>Missile</span><kbd>T / Tab</kbd><span>Cycle target</span><kbd>J</kbd><span>Cruise</span><kbd>C</kbd><span>Auto-dock near a station</span><kbd>G</kbd><span>Galaxy map</span><kbd>H</kbd><span>Hyperspace jump</span><kbd>E</kbd><span>ECM (if fitted)</span><kbd>X</kbd><span>Shock charge (if loaded)</span><kbd>V · B</kbd><span>Cockpit / chase view · rear view</span><kbd>Esc</kbd><span>Pause menu</span></div>`;
+    ? `<div class="keys"><kbd>Stick</kbd><span>Put a thumb down anywhere on the view and drag: the stick appears under it</span><kbd>Fire</kbd><span>Hold to shoot lasers</span><kbd>THR bar</kbd><span>Slide to set speed</span><kbd>Burn</kbd><span>Hold for the afterburner. The button empties as the tank does</span><kbd>Msl</kbd><span>Fire a homing missile at your target. The number is how many are left</span><kbd>Scanner</kbd><span>You are the arrow in the middle and ahead is up. A stalk shows how far above or below. Red attacks, blue is the law, amber trades; the green diamond is the station</span><kbd>Tgt</kbd><span>Cycle targets</span><kbd>Cruise</kbd><span>Fast travel inside a system</span><kbd>Auto-dock</kbd><span>Docking computer flies you in</span><kbd>Map → Jump</kbd><span>Hyperspace to another star</span></div>`
+    : `<div class="keys"><kbd>Mouse</kbd><span>Moves the crosshair. Guns fire at it and the ship turns to follow. Click the view to capture the mouse, Esc frees it</span><kbd>Click / Space</kbd><span>Fire lasers</span><kbd>W / S</kbd><span>Throttle up / down</span><kbd>Shift</kbd><span>Afterburner (hold)</span><kbd>A / D · ← →</kbd><span>Roll</span><kbd>↑ ↓</kbd><span>Pitch</span><kbd>Q / Z</kbd><span>Yaw</span><kbd>Right click / M</kbd><span>Missile</span><kbd>T / Tab</kbd><span>Cycle target</span><kbd>J</kbd><span>Cruise</span><kbd>C</kbd><span>Auto-dock near a station</span><kbd>G</kbd><span>Galaxy map</span><kbd>H</kbd><span>Hyperspace jump</span><kbd>E</kbd><span>ECM (if fitted)</span><kbd>X</kbd><span>Shock charge (if loaded)</span><kbd>V · B</kbd><span>Cockpit / chase view · rear view</span><kbd>Esc</kbd><span>Pause menu</span><kbd>Scanner</kbd><span>You are the arrow in the middle and ahead is up. A stalk shows how far above or below. Red attacks, blue is the law, amber trades; the green diamond is the station</span></div>`;
 }
 const HOW_TO = '<p class="note">You start docked with 100 credits. Buy goods that are made here, plot a course on the galaxy map, launch and jump. Dock at the other end and sell. Pirates attack in lawless systems; their bounties pay well. Asteroid fields can be mined with a mining laser. Stations sell better lasers and upgrades, and a galactic hyperdrive opens the next galaxy. There is no last galaxy.</p>';
 
@@ -47,7 +51,7 @@ export function openMenu() {
   if (game.mode !== 'flight') return;
   game.paused = true;
   game.input.fire = false; game.input.mouseFire = false;
-  $('#menuBody').innerHTML = `<div class="eyebrow">Paused</div><h2>Flight menu</h2>${settingsHTML()}<div class="sect">Controls</div>${controlsHTML()}<div class="menu-actions"><button class="btn primary" data-m="resume">Resume</button><button class="btn" data-m="title">Save & quit to title</button></div>`;
+  $('#menuBody').innerHTML = `<div class="eyebrow">Paused</div><h2>Flight menu</h2><div class="menu-actions top"><button class="btn primary" data-m="resume">Resume</button><button class="btn" data-m="title">Save & quit to title</button></div>${settingsHTML()}<div class="sect">Controls</div>${controlsHTML()}`;
   $('#menu').hidden = false;
 }
 export function closeMenu() {

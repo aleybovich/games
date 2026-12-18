@@ -1,6 +1,6 @@
 // The frame: advance the simulation, move the camera, draw.
 import { THREE, v1, v2, v3, v4, forwardOf } from '../engine/three.js';
-import { gfx, renderFrame, BASE_FOV } from '../engine/gfx.js';
+import { gfx, renderFrame, baseFov } from '../engine/gfx.js';
 import { updateStars } from '../engine/backdrop.js';
 import { updateParticles } from '../engine/particles.js';
 import { updateFx, updateDust, updateTunnel, showTunnel } from '../engine/fx.js';
@@ -40,7 +40,7 @@ function orbitCamera(dt, far) {
     .addScaledVector(across, Math.cos(orbitAngle) * distance * 0.7).addScaledVector(over, Math.sin(orbitAngle) * distance * 0.4 + distance * 0.15);
   camera.up.copy(over);
   camera.lookAt(v3.copy(station.pos).addScaledVector(station.axis, far ? -2200 : -200));
-  if (camera.fov !== BASE_FOV) { camera.fov = BASE_FOV; camera.updateProjectionMatrix(); }
+  if (camera.fov !== baseFov()) { camera.fov = baseFov(); camera.updateProjectionMatrix(); }
 }
 
 function flightCamera(dt) {
@@ -68,7 +68,8 @@ function flightCamera(dt) {
   }
   if (!inTunnel()) {
     const speedShare = clamp(player.speed / stats().maxSpeed, 0, 1);
-    const want = game.cruise ? 84 : BASE_FOV + speedShare * 4 + (player.boosting ? 9 : 0);
+    const rest = baseFov();
+    const want = game.cruise ? rest + 14 : rest + speedShare * 4 + (player.boosting ? 9 : 0);
     camera.fov = lerp(camera.fov, want, Math.min(1, dt * 3));
     camera.updateProjectionMatrix();
   }
