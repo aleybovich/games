@@ -1,9 +1,9 @@
 // The `career` task: the game. One long-running flight from dock to dock, no end screen. Starting it begins the
 // journey or puts the aircraft back where it was left; every frame it notices a dock reached, follows a special job
-// (skill-wiring.js), a rescue run (rescue-wiring.js), the flight's events (events-wiring.js) and the mechanic
-// (mechanic-wiring.js), and keeps the action button (UNLOAD / DROP / REPAIR / CALL MECHANIC / BOARD), the objective,
-// the target, the second mark and the chip up to date. Wiring only: the journey is journey-wiring.js, the screens
-// work-ui-wiring.js.
+// (skill-wiring.js), a rescue run (rescue-wiring.js), the passengers on and off the docks (passengers-wiring.js),
+// the flight's events (events-wiring.js) and the mechanic (mechanic-wiring.js), and keeps the action button
+// (UNLOAD / DROP / REPAIR / CALL MECHANIC / BOARD), the objective, the target, the second mark and the chip up to
+// date. Wiring only: the journey is journey-wiring.js, the screens work-ui-wiring.js.
 import { WORK_TASK_ID } from './config.js';
 import { objectiveFor, chipText } from './objective-model.js';
 import { resumePlan } from './pose-model.js';
@@ -18,12 +18,12 @@ const ACTION_UNLOAD = 'UNLOAD';
 const FIRE_MARK_UP_M = 12;
 
 /**
- * parts: { journey, docks, ui, skills, rescue, events, mechanic } (journey-wiring.js, dock-wiring.js,
- * work-ui-wiring.js, skill-wiring.js, rescue-wiring.js, events-wiring.js, mechanic-wiring.js).
+ * parts: { journey, docks, ui, skills, rescue, events, mechanic, passengers } (journey-wiring.js, dock-wiring.js,
+ * work-ui-wiring.js, skill-wiring.js, rescue-wiring.js, events-wiring.js, mechanic-wiring.js, passengers-wiring.js).
  * Returns { def: the task definition, tow() -> { paidUsd } or false }.
  */
 export function createWorkTask(sim, parts) {
-  const { journey, docks, ui, skills, rescue, events, mechanic } = parts;
+  const { journey, docks, ui, skills, rescue, events, mechanic, passengers } = parts;
   const work = journey.work;
   /** The running task's context, to put the aircraft somewhere after a tow. */
   let live = null;
@@ -142,8 +142,8 @@ export function createWorkTask(sim, parts) {
       atEnd: journey.atJobEnd(dock),
       comfort: skills.comfort(),
       bomber: skills.bomber(),
-      people: rescue.words(),
-      notice: mechanic.words(),
+      people: rescue.words() || passengers.pickupWords(),
+      notice: mechanic.words() || passengers.notice(),
     };
     const next = objectiveFor(facts);
     const key = next.title + '\n' + next.text;
@@ -180,6 +180,7 @@ export function createWorkTask(sim, parts) {
     followDock(dock);
     if (skills.update(dt)) dropLanded();
     if (rescue.update(ctx.time)) refreshSoon();
+    if (passengers.update(ctx.time)) refreshSoon();
     events.update(dt);
     mechanic.update(ctx.time);
     sim.map.setMark(rescue.mark() || mechanic.mark());
@@ -195,6 +196,7 @@ export function createWorkTask(sim, parts) {
     live = null;
     skills.hide();
     rescue.hide();
+    passengers.hide();
     events.hide();
     mechanic.hide();
     journey.end();

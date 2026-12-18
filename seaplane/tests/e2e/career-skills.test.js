@@ -71,6 +71,27 @@ async function parkAt(id) {
   return berth;
 }
 
+/**
+ * At rest with a float against a dock's deck: at a cabin dock across its head, 3.45 m off its middle; at home the
+ * berth (the left float lies against the pontoon there).
+ */
+async function alongside(id) {
+  const sim = window.SeaplaneSim;
+  if (id === 'home') {
+    sim.debug.reset({ x: sim.world.home.x, z: sim.world.home.z, headingDeg: sim.world.home.heading * 180 / Math.PI });
+  } else {
+    const [cx, cz] = id.split(',').map(Number);
+    const record = await sim.world.cabinInChunk(cx, cz);
+    // the dock's own axes (missions rescue/deck-model.js): +z toward the shore
+    const facing = Math.atan2(-Math.cos(record.waterAngle), -Math.sin(record.waterAngle));
+    const x = record.dockX - 3.45 * Math.sin(facing);
+    const z = record.dockZ - 3.45 * Math.cos(facing);
+    const yaw = facing + Math.PI * 1.5;
+    sim.debug.reset({ x, z, headingDeg: ((-yaw * 180 / Math.PI) % 360 + 360) % 360 });
+  }
+  sim.service('aircraft').setFuel(260);
+}
+
 /** Level in the air `backM` short of `spot` { x, y, z } along the way from `from`, heightM above it, heading for it. */
 function approach([from, spot, backM, heightM]) {
   const sim = window.SeaplaneSim;
@@ -205,8 +226,27 @@ test('scenic tour: the sights lead the way, UNLOAD waits for them, and the tip f
   const points = job.skill.points;
   assert.ok(points.length >= 2 && points.length <= 3, 'two or three sights');
   assert.equal(job.kind, 'passengers');
+  await game.advance(1);
   let state = await game.evaluate(report);
+  assert.equal(state.job.aboard, false, 'the sightseers come down the dock first');
+  assert.equal(state.payload.kg, 0, 'their weight goes on when they are in');
+  assert.deepEqual([state.target.x, state.target.z], [job.origin.x, job.origin.z], 'the dock is the target until they are in');
+  assert.equal(state.action, 'BOARD', 'nothing to unload');
+
+  // a float laid against the dock: they step down onto it one after the other and climb in
+  await game.evaluate(alongside, found.dockId);
+  await game.advance(1);
+  state = await game.evaluate(report);
+  assert.match(state.objective, /Hold still: your passengers are coming aboard/);
+  for (let waitedS = 0; waitedS < 150 && !state.job.aboard; waitedS += 5) {
+    await game.advance(5);
+    state = await game.evaluate(report);
+  }
+  assert.equal(state.job.aboard, true, 'all of them came aboard');
+  assert.equal(state.work.job.aboard, true, 'saved');
   assert.equal(state.payload.kg, job.kg, 'the sightseers are aboard');
+  await game.advance(0.5);
+  state = await game.evaluate(report);
   assert.deepEqual([state.target.x, state.target.z, state.target.label], [points[0].x, points[0].z, points[0].name], 'the first sight is the target');
 
   // straight to the destination: no UNLOAD before the sights
@@ -243,7 +283,7 @@ test('scenic tour: the sights lead the way, UNLOAD waits for them, and the tip f
   assert.ok(shaken < smooth - 3, `a steep, sudden bank costs comfort: ${smooth} -> ${shaken}`);
 
   await game.evaluate(gradeLanding, ['A', 96]);
-  await game.evaluate(parkAt, job.dest.id);
+  await game.evaluate(alongside, job.dest.id); // a float against the dock, for the sightseers to get out
   await game.advance(SETTLE_S);
   state = await game.evaluate(report);
   assert.equal(state.action, 'UNLOAD');
@@ -256,10 +296,18 @@ test('scenic tour: the sights lead the way, UNLOAD waits for them, and the tip f
   assert.equal(slip.lines[1].usd, expectedTip(job.pay, score));
   state = await game.evaluate(report);
   assert.match(state.slip, /Smooth flying \(\d+\)\s+\+\$\d+/);
+  assert.match(state.objective, /Hold still: your passengers are getting out/, 'paid; now they get out');
   await shootBoth('slip-scenic');
   assert.equal(state.job, null);
   assert.equal(state.payload.kg, 0);
   await game.advance(6.5);
+  // they climb out onto the float, step up onto the dock and walk off up it
+  state = await game.evaluate(report);
+  for (let waitedS = 0; waitedS < 120 && /passengers/.test(state.objective); waitedS += 5) {
+    await game.advance(5);
+    state = await game.evaluate(report);
+  }
+  assert.doesNotMatch(state.objective, /passengers|Lay a float/, 'all of them out on the dock');
   game.assertNoErrors();
 });
 

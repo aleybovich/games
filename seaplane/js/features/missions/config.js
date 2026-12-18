@@ -218,6 +218,20 @@ export const RESCUE = Object.freeze({
 });
 
 
+/* ------------------ Passengers of a work job (passengers/, ARCHITECTURE 4.15) ------------------ */
+export const PASSENGERS = Object.freeze({
+  /* each next passenger comes into the picture this long after the one before (s) */
+  ARRIVE_GAP_S: 1.4,
+  /* a person fades in or out over this much of the way (m) */
+  FADE_M: 1.8,
+  /* they come down a cabin dock's walk from this far up it at most (m; 2 m short of its shore end on a shorter one) */
+  CABIN_UP_M: 7,
+  /* at home they come this far along the pier (m) before the gangway */
+  PIER_WALK_M: 9,
+  /* the share of them with a day pack on their back */
+  PACK_SHARE: 0.5,
+});
+
 /* ------------------ Skill jobs (the 'missions' service) ------------------ */
 /** What the missions offer the work mode's skill jobs through the 'missions' service (skills/, ARCHITECTURE 4.15). */
 export const SKILLS = Object.freeze({

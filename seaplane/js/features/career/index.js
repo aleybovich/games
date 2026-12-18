@@ -15,6 +15,7 @@ import { createDocks } from './dock-wiring.js';
 import { createEvents } from './events-wiring.js';
 import { createJourney } from './journey-wiring.js';
 import { createMechanic } from './mechanic-wiring.js';
+import { createPassengers } from './passengers-wiring.js';
 import { createRescue } from './rescue-wiring.js';
 import { createSkills } from './skill-wiring.js';
 import { createWorkUi } from './work-ui-wiring.js';
@@ -100,7 +101,8 @@ export function install(sim) {
   const rescue = createRescue(sim, journey);
   const events = createEvents(sim, journey, docks, rescue, ui);
   const mechanic = createMechanic(sim, journey, docks, skills);
-  const task = createWorkTask(sim, { journey, docks, ui, skills, rescue, events, mechanic });
+  const passengers = createPassengers(sim, journey, docks);
+  const task = createWorkTask(sim, { journey, docks, ui, skills, rescue, events, mechanic, passengers });
   actions.tow = task.tow;
   sim.registerTask(task.def);
   installDockSocks(sim);
