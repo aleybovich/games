@@ -3,7 +3,8 @@
    DOM, no THREE, no sim; unit-tested in Node). A site's kind (js/core/cabin-sites.js) decides:
      village     houses in red, ochre, white, blue and green on the lots, a white church when there is room, red
                  boathouses at the water's edge either side of the pier, small fishing boats moored along the pier
-     lighthouse  the tower on the nearest lot (its lantern glows at dusk, its beam turns at night), a store beside it
+     lighthouse  the tower on the nearest lot (its lantern glows at dusk, its beam turns at night), a store beside it;
+                 with no lot, the keeper's house carries the lantern (js/core/outpost-model.js)
      logging     log piles, an open sawmill shed, a skidder, a second bunkhouse, a raft of logs afloat by the pier
      research    a radio mast and a radome, solar panels and a weather screen
      boat        no cabin and no dock: a trawler at anchor, the berth alongside its working deck
@@ -33,10 +34,10 @@ const SETTLEMENT_LOOK={
   boathouseWidthM:7,
   boathouseDepthM:11,
   boathouseClearOfHeadM:12, // the seaward end stays this far shoreward of the dock head, where the aircraft berths
-  towerHeightM:27,         // the station's lighthouse, plinth to gallery
+  towerHeightsM:[16,19,22,27], // the station's lighthouse, plinth to gallery
   mastHeightM:30,
   radomeRadiusM:4.6,
-  cabinWalls:{village:'red',lighthouse:'white',research:'orange',logging:'tar'}, // the site's own cabin, by kind
+  cabinWalls:{village:'red',lighthouse:'white',research:'orange',logging:'tar'}, // the site's own cabin, by kind (its far block)
 };
 
 // A small repeatable choice: integer 0..n-1 from a seed and an index.
@@ -135,13 +136,15 @@ function layoutVillage(layout,lots,spec){
 }
 
 /* ---- lighthouse station ---- */
+// The tower on the nearest lot (16 to 27 m, by the site's seed) and a red store on the next. The keeper's house is
+// the site's main building (js/core/outpost-model.js), which carries a lantern of its own where there is no lot.
 function layoutLighthouseStation(layout,lots,spec){
-  const T=STRUCTURE_TONES,lot=lots[0],REACH=5;
+  const S=SETTLEMENT_LOOK,T=STRUCTURE_TONES,lot=lots[0],REACH=5;
   const under=footprintGround(spec.ground,lot.x-REACH,lot.x+REACH,lot.z-REACH,lot.z+REACH);
-  addLighthouseTower(layout,{x:lot.x,z:lot.z,groundLow:under.low,groundHigh:under.high,heightM:SETTLEMENT_LOOK.towerHeightM,detail:spec.detail});
-  // the keeper's house: white under a red roof, like the tower
-  if(lots[1])addHouse(layout,{x:lots[1].x,z:lots[1].z,widthM:10,depthM:7.5,wallM:3.8,riseM:3,wallTone:T.white,roofTone:T.tile,
-    ridgeAlongX:true,ground:spec.ground,detail:spec.detail});
+  const heightM=S.towerHeightsM[settlementPick(spec.seed,7,S.towerHeightsM.length)];
+  addLighthouseTower(layout,{x:lot.x,z:lot.z,groundLow:under.low,groundHigh:under.high,heightM,detail:spec.detail});
+  if(lots[1])addHouse(layout,{x:lots[1].x,z:lots[1].z,widthM:6.5,depthM:5,wallM:3,riseM:2.2,wallTone:T.red,roofTone:null,
+    ridgeAlongX:true,ground:spec.ground,detail:spec.detail,chimney:false});
 }
 
 /* ---- logging camp ---- */

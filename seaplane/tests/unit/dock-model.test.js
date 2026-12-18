@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { loadClassicScripts } from './helpers/load-classic.js';
 
 loadClassicScripts('js/core/dock-model.js');
-const { defaultDockConfig, layoutCabinDock, layoutHomeDock, planHomeDock, turnDockLayout, layoutMissionDock, layoutFarSite, dockPartsBounds, dockWindsockSpot } = globalThis;
+const { defaultDockConfig, layoutCabinDock, layoutHomeDock, planHomeDock, turnDockLayout, layoutMissionDock, layoutFarSite, layoutFarDock, dockPartsBounds, dockWindsockSpot } = globalThis;
 
 const CFG = defaultDockConfig();
 const DECK_Y = 1.1; // the cabin record's deckY (cabin-sites.js RULE.dockDeckM)
@@ -253,4 +253,96 @@ test('every deck has a skirt: from its top down, out to the fender posts, the fa
   assert.ok(Math.abs(mission[0].z0 - (CFG.mission.z0 - reach)) < 1e-9, 'the berth end, out to its fender posts');
   const turned = turnDockLayout({ timber: [], roof: [], glass: [], skirt: [{ kind: 'box', x0: 0, x1: 2, y0: -3, y1: 1, z0: 3, z1: 4, tone: null, yaw: 0, roll: 0 }] }, 10, 20);
   assert.deepEqual([turned.skirt[0].x0, turned.skirt[0].x1, turned.skirt[0].z0, turned.skirt[0].z1], [13, 14, 18, 20]);
+});
+
+/* ---------- the variety of cabin docks: a jetty, an L-shaped pier, a stone quay, a pontoon ---------- */
+// The beach of SPEC (waterline at z = 12, dock end at z = 26); the walk of each style as cabin-sites.js lays it in
+// the record (dockWalk), from the end of the steps (pierZ0) to the middle of the head.
+const HEAD_Z0 = SPEC.headZ - CFG.head.depthM / 2;
+const STYLES = {
+  jetty: { spec: {}, walk: [[0, 9], [0, HEAD_Z0], [0, SPEC.headZ]] },
+  quay: { spec: {}, walk: [[0, 9], [0, HEAD_Z0], [0, SPEC.headZ]] },
+  lpier: { spec: { jogZ: 13, offsetX: 3.9 }, walk: [[0, 9], [0, 13], [3.9, 13], [3.9, HEAD_Z0], [3.9, SPEC.headZ]] },
+  pontoon: { spec: { rampTopZ: HEAD_Z0 - 4.2, deckY: 0.5, pierY: DECK_Y }, walk: [[0, 9], [0, HEAD_Z0 - 4.2], [0, HEAD_Z0], [0, SPEC.headZ]] },
+};
+const styled = style => layoutCabinDock({ ...SPEC, style, ...STYLES[style].spec, props: ['barrels', 'pots', 'net', 'rope', 'crates'], seed: 9 }, CFG);
+/** Points every half metre along a walk [[x, z], ...]. */
+function along(walk) {
+  const points = [];
+  for (let i = 1; i < walk.length; i++) {
+    const [ax, az] = walk[i - 1], [bx, bz] = walk[i], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.5));
+    for (let k = 0; k <= n; k++) points.push([ax + (bx - ax) * k / n, az + (bz - az) * k / n]);
+  }
+  return points;
+}
+const inside = (p, x, z) => x >= p.x0 - 1e-9 && x <= p.x1 + 1e-9 && z >= p.z0 - 1e-9 && z <= p.z1 + 1e-9;
+
+test('every dock style ends in the same head: berth face, fittings, the lamp corner and the windsock corner', () => {
+  const headZ1 = SPEC.headZ + CFG.head.depthM / 2, reach = CFG.fascia.thicknessM + CFG.fender.sizeM;
+  for (const style of Object.keys(STYLES)) {
+    const layout = styled(style), head = style === 'pontoon' ? layout.float : layout;
+    const deckY = style === 'pontoon' ? 0.5 : DECK_Y;
+    const headSkirt = head.skirt.find(s => Math.abs(s.z1 - (headZ1 + reach)) < 1e-9);
+    assert.ok(headSkirt, `${style}: a skirt out to the fender posts`);
+    assert.ok(Math.abs(headSkirt.x1 - (CFG.head.widthM / 2 + CFG.fascia.thicknessM)) < 1e-9 && headSkirt.y1 === deckY, `${style}: the head's width and height`);
+    assert.deepEqual(head.windsock, dockWindsockSpot(CFG, SPEC.headZ, deckY), `${style}: the windsock corner`);
+    if (style === 'pontoon') {
+      // the floating head is one mesh: its lamp stands on the pier's landing, where the ramp leaves
+      assert.equal(head.lamp, null);
+      assert.equal(head.glass.length, 0);
+      assert.ok(layout.lamp && layout.lamp.x < 0 && Math.abs(layout.lamp.z - STYLES.pontoon.spec.rampTopZ) < 0.5, 'the lamp on the landing');
+    } else {
+      assert.ok(head.lamp && head.lamp.x < -CFG.head.widthM / 2 + 1 && head.lamp.z < SPEC.headZ, `${style}: the lamp corner`);
+    }
+    const b = dockPartsBounds(layout.timber.concat(head === layout ? [] : head.timber));
+    assert.ok(SPEC.headZ + BERTH_OFFSET_M - b.max[2] > FLOAT_OUTER_M + 0.5, `${style}: a floatplane at the berth floats clear of it`);
+    for (const p of layout.timber.concat(layout.glass, head === layout ? [] : head.timber, head === layout ? [] : head.glass)) {
+      assert.ok(top(p) < WING_Y_ON_WATER - 1, `${style}: a part ${top(p).toFixed(2)} m up`);
+    }
+  }
+});
+
+test('every dock style decks its whole walk, and what stands on it leaves the middle of the walk clear', () => {
+  for (const style of Object.keys(STYLES)) {
+    const layout = styled(style);
+    const skirts = layout.skirt.concat(layout.float ? layout.float.skirt : []);
+    for (const [x, z] of along(STYLES[style].walk)) {
+      // the ramp hangs between the pier and the floating head: it has no skirt (it is not in the water)
+      if (style === 'pontoon' && z > STYLES.pontoon.spec.rampTopZ + 0.01 && z < HEAD_Z0 - 0.01) continue;
+      assert.ok(skirts.some(p => inside(p, x, z)), `${style}: the walk at ${x.toFixed(1)}, ${z.toFixed(1)} is decked`);
+    }
+    // nothing taller than a plank stands within 0.2 m of the walk's line on the pier (the head has its own fittings)
+    const tall = layout.timber.filter(p => p.y1 > DECK_Y + 0.1 && p.y0 >= DECK_Y - 0.1);
+    for (const [x, z] of along(STYLES[style].walk.slice(0, -1))) {
+      if (z > HEAD_Z0 - 0.3) continue;
+      const blocking = tall.filter(p => overlapsXZ(p, x - 0.2, x + 0.2, z - 0.05, z + 0.05));
+      assert.deepEqual(blocking.map(p => p.tone), [], `${style}: the walk at ${x.toFixed(1)}, ${z.toFixed(1)} is clear`);
+    }
+    const props = layout.timber.filter(p => p.y0 >= DECK_Y - 1e-9 && dockPartsBounds([p]).max[2] < HEAD_Z0 && p.y1 > DECK_Y + 0.15);
+    assert.ok(props.length > 0, `${style}: props stand on its pier`);
+  }
+});
+
+test('the pontoon\'s ramp reaches from the pier to the floating head; the stone quay is solid stone to the sea bed', () => {
+  const pontoon = styled('pontoon');
+  const rampLength = dockPartsBounds(pontoon.ramp.timber).max[2];
+  assert.ok(rampLength >= HEAD_Z0 - STYLES.pontoon.spec.rampTopZ, 'the ramp reaches the head');
+  assert.ok(rampLength < HEAD_Z0 - STYLES.pontoon.spec.rampTopZ + 1, 'and rests on its edge');
+  const float = dockPartsBounds(pontoon.float.timber);
+  assert.ok(float.min[1] < 0 && float.min[1] > -1.2, 'the floats are in the water');
+  const quay = styled('quay');
+  const core = quay.timber.filter(p => p.kind === 'box' && p.y0 < -0.5 && p.x1 - p.x0 > 2);
+  assert.ok(core.length >= 2, 'the causeway and the head have stone cores');
+  assert.ok(quay.timber.filter(p => p.kind === 'box' && p.y0 > 0.5 && p.y1 <= DECK_Y + 1e-9).length > 20, 'dressed blocks and cap slabs');
+});
+
+test('the far dock follows the walk of every style', () => {
+  const far = style => layoutFarDock({ style, shoreZ: 12, headZ: SPEC.headZ, deckY: style === 'pontoon' ? 0.5 : DECK_Y, pierY: DECK_Y, ...STYLES[style].spec }, CFG);
+  for (const style of Object.keys(STYLES)) {
+    const layout = far(style);
+    assert.ok(layout.timber.length >= 2 && layout.timber.length <= 4, `${style}: a handful of slabs`);
+    for (const [x, z] of along(STYLES[style].walk.slice(1))) {
+      assert.ok(layout.timber.some(p => inside(p, x, z)), `${style}: a slab at ${x.toFixed(1)}, ${z.toFixed(1)}`);
+    }
+  }
 });

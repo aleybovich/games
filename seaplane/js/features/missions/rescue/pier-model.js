@@ -188,7 +188,10 @@ function shedSide(x) {
  */
 export function deckWalk(from, stand, corners, pier) {
   if (pier && pier.rects) {
-    // a shaped deck (deck-model.js) is open between any two of its places
+    // a shaped deck (deck-model.js) is open between any two of its places on the head, and between the head and its
+    // walk by way of where the walk comes onto the head (an L-shaped pier comes in at the end of the head)
+    const entry = pier.entry;
+    if (entry && (from.z > entry.z + 0.05) !== (stand.z > entry.z + 0.05)) corners.push(entry.x, entry.z);
     corners.push(stand.x, stand.z);
     return corners;
   }

@@ -5,8 +5,10 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { launchGame } from '../harness/game.mjs';
 
-const CABIN_CHUNK = [1, -1]; // the cabin nearest to home
+const CABIN_CHUNK = [1, -1]; // the cabin nearest to home: a boathouse and an L-shaped pier
+const PONTOON_CHUNK = [2, 4]; // a boathouse and a floating head
 const DRAW_CALLS_PER_DOCK = 4; // timber, roof, glass and the lamp's halo at most
+const FLOATING_HEAD_CALLS = 2; // a floating head and its ramp ride the waves on their own, one mesh each
 const VERTICES_PER_DOCK = 40000;
 const SMALL = { width: 400, height: 225 };
 
@@ -29,55 +31,83 @@ function drawCost(group) {
   return { calls, vertices };
 }
 
+/** Page side: a cabin's dock as drawn, sampled by rays from above along its walk (dockWalk), and its cost. */
+async function cabinDockSeen([cx, cz, drawCostSrc]) {
+  /* global chunks, chunkKey, THREE */
+  const cost = new Function(`return ${drawCostSrc}`)();
+  const sim = window.SeaplaneSim;
+  const r = await sim.world.cabinInChunk(cx, cz);
+  sim.debug.reset({ x: r.berthX, z: r.berthZ, headingDeg: (r.approachHeadingDeg + 180) % 360 });
+  await sim.debug.renderFrames(2); // the terrain streams in first
+  const model = chunks.get(chunkKey(cx, cz)).group.children.find(child => child.isGroup);
+  model.updateMatrixWorld(true);
+  const meshes = [];
+  model.traverse(o => { if (o.isMesh) meshes.push(o); });
+  const down = (x, z) => {
+    const ray = new THREE.Raycaster(new THREE.Vector3(x, 30, z), new THREE.Vector3(0, -1, 0));
+    const hit = ray.intersectObjects(meshes)[0];
+    return hit ? hit.point.y : null;
+  };
+  // across the dock head, and halfway along every level leg of the walk on the pier
+  const d = { x: Math.cos(r.waterAngle), z: Math.sin(r.waterAngle) };
+  const legs = [];
+  for (let i = 1; i < r.dockWalk.length - 1; i++) {
+    const a = r.dockWalk[i - 1], b = r.dockWalk[i];
+    if (a.y === b.y && a.y === 1.1 && Math.hypot(a.x - b.x, a.z - b.z) > 1) legs.push({ y: a.y, at: down((a.x + b.x) / 2, (a.z + b.z) / 2) });
+  }
+  return {
+    record: r,
+    head: down(r.dockX + d.x * 0.3, r.dockZ + d.z * 0.3),
+    headSide: down(r.dockX - d.z * 3, r.dockZ + d.x * 3),
+    legs,
+    berth: down(r.berthX, r.berthZ),
+    layers: model.layers.mask,
+    cabin: cost(model),
+  };
+}
+
 test('every cabin berth has its dock: deck at the record\'s height under the dock end, open water at the berth', async () => {
   const game = await launch({ size: SMALL });
   await game.startTask('free');
-  const seen = await game.evaluate(async ([cx, cz, drawCostSrc]) => {
-    /* global chunks, chunkKey, THREE, HOME_DOCK, buildMissionDock */
+  const seen = await game.evaluate(cabinDockSeen, [...CABIN_CHUNK, drawCost.toString()]);
+  const others = await game.evaluate(drawCostSrc => {
+    /* global HOME_DOCK, buildMissionDock */
     const cost = new Function(`return ${drawCostSrc}`)();
     const sim = window.SeaplaneSim;
-    const r = await sim.world.cabinInChunk(cx, cz);
-    sim.debug.reset({ x: r.berthX, z: r.berthZ, headingDeg: (r.approachHeadingDeg + 180) % 360 });
-    await sim.debug.renderFrames(2); // the terrain streams in first
-    const model = chunks.get(chunkKey(cx, cz)).group.children.find(child => child.isGroup);
-    model.updateMatrixWorld(true);
-    const down = (x, z) => {
-      const ray = new THREE.Raycaster(new THREE.Vector3(x, 30, z), new THREE.Vector3(0, -1, 0));
-      const hit = ray.intersectObjects(model.children.filter(child => child.isMesh))[0];
-      return hit ? hit.point.y : null;
-    };
-    // across the dock head, and halfway along the pier
-    const d = { x: Math.cos(r.waterAngle), z: Math.sin(r.waterAngle) };
-    const pierX = (r.shoreX + r.dockX) / 2 - d.x * 1.5, pierZ = (r.shoreZ + r.dockZ) / 2 - d.z * 1.5;
-    const mission = buildMissionDock();
     return {
-      record: r,
-      head: down(r.dockX + d.x * 0.3, r.dockZ + d.z * 0.3),
-      headSide: down(r.dockX - d.z * 3, r.dockZ + d.x * 3),
-      pier: down(pierX, pierZ),
-      berth: down(r.berthX, r.berthZ),
-      layers: model.layers.mask,
-      cabin: cost(model),
       home: cost(HOME_DOCK.group),
-      mission: cost(mission),
+      mission: cost(buildMissionDock()),
       homeAtStart: [HOME_DOCK.group.position.x, HOME_DOCK.group.position.z],
       homeBerth: [sim.world.home.x, sim.world.home.z],
     };
-  }, [...CABIN_CHUNK, drawCost.toString()]);
+  }, drawCost.toString());
+  assert.equal(seen.record.dock, 'lpier');
   // planks are 6 cm thick on top of the deck frame: the first thing a ray from above meets is the deck top
   assert.ok(Math.abs(seen.head - seen.record.deckY) < 0.02, `the head deck at ${seen.head} m`);
   assert.ok(Math.abs(seen.headSide - seen.record.deckY) < 0.02, 'the head reaches 3 m to the side');
-  assert.ok(Math.abs(seen.pier - seen.record.deckY) < 0.02, `the pier deck at ${seen.pier} m`);
+  assert.ok(seen.legs.length >= 3, `the L's legs: ${seen.legs.length}`);
+  for (const leg of seen.legs) assert.ok(Math.abs(leg.at - leg.y) < 0.02, `the pier along the walk at ${leg.at} m`);
   assert.equal(seen.berth, null, 'nothing of the dock stands in the berth');
   assert.equal(seen.layers, 1, 'the dock is on the layer the camera draws');
   assert.ok(seen.cabin.calls <= DRAW_CALLS_PER_DOCK, `cabin and dock: ${seen.cabin.calls} draw calls`);
   // the home dock: the pier's four, and its pontoon and gangway, which ride the waves on their own
-  assert.ok(seen.home.calls <= DRAW_CALLS_PER_DOCK + 2, `home dock: ${seen.home.calls} draw calls`);
-  assert.ok(seen.mission.calls <= DRAW_CALLS_PER_DOCK, `supply-run dock: ${seen.mission.calls} draw calls`);
-  for (const [name, c] of Object.entries({ cabin: seen.cabin, home: seen.home, mission: seen.mission })) {
+  assert.ok(others.home.calls <= DRAW_CALLS_PER_DOCK + 2, `home dock: ${others.home.calls} draw calls`);
+  assert.ok(others.mission.calls <= DRAW_CALLS_PER_DOCK, `supply-run dock: ${others.mission.calls} draw calls`);
+  for (const [name, c] of Object.entries({ cabin: seen.cabin, home: others.home, mission: others.mission })) {
     assert.ok(c.vertices < VERTICES_PER_DOCK, `${name}: ${c.vertices} vertices`);
   }
-  assert.deepEqual(seen.homeAtStart, seen.homeBerth, 'the home dock is at the start');
+  assert.deepEqual(others.homeAtStart, others.homeBerth, 'the home dock is at the start');
+
+  // a floating head rides the water at its deck height, the pier to it stands at the cabin docks' height
+  const floating = await game.evaluate(cabinDockSeen, [...PONTOON_CHUNK, drawCost.toString()]);
+  assert.equal(floating.record.dock, 'pontoon');
+  assert.equal(floating.record.deckFloats, true);
+  assert.ok(Math.abs(floating.head - floating.record.deckY) < 0.7, `the floating head at ${floating.head} m`);
+  assert.ok(floating.legs.length >= 1);
+  for (const leg of floating.legs) assert.ok(Math.abs(leg.at - leg.y) < 0.02, `the pier along the walk at ${leg.at} m`);
+  assert.equal(floating.berth, null, 'nothing of the dock stands in the berth');
+  assert.ok(floating.cabin.calls <= DRAW_CALLS_PER_DOCK + FLOATING_HEAD_CALLS, `cabin and floating dock: ${floating.cabin.calls} draw calls`);
+  assert.ok(floating.cabin.vertices < VERTICES_PER_DOCK, `${floating.cabin.vertices} vertices`);
   game.assertNoErrors();
 });
 

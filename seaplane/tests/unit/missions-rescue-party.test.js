@@ -266,3 +266,46 @@ test('a shaped deck is open between any two of its places', () => {
   const cabin = cabinDeck({ dockX: 0, dockZ: 0, waterAngle: 0, deckY: 1.1, dockLengthM: 6 });
   assert.deepEqual(deckWalk({ x: 0, z: -1 }, standOnPier(0, cabin), [], cabin), [-0.9, 0.75]);
 });
+
+/* ---------- the walk of the record: an L-shaped pier and a floating head (js/core/cabin-sites.js dockWalk) ---------- */
+// A site with the water to +x of the world: model x (along the shore) is world -z, model z (out along the dock) world x.
+const modelWalk = points => points.map(([x, y, z]) => ({ x: z, y, z: -x }));
+const L_SITE = {
+  dockX: 26, dockZ: 0, waterAngle: 0, deckY: 1.1, dockLengthM: 14, deckFloats: false,
+  dockWalk: modelWalk([[0, 3.5, 2.5], [0, 3.5, 4.9], [0, 1.1, 9], [0, 1.1, 13], [3.9, 1.1, 13], [3.9, 1.1, 24.5], [3.9, 1.1, 26], [0, 1.1, 26]]),
+};
+const PONTOON_SITE = {
+  dockX: 26, dockZ: 0, waterAngle: 0, deckY: 0.5, dockLengthM: 14, deckFloats: true,
+  dockWalk: modelWalk([[0, 3.5, 2.5], [0, 3.5, 4.9], [0, 1.1, 9], [0, 1.1, 20.3], [0, 0.5, 24.5], [0, 0.5, 26]]),
+};
+
+test('an L-shaped pier: its legs are deck, people come onto the head at its end and never walk over the water', () => {
+  const deck = cabinDeck(L_SITE);
+  assert.equal(deck.rects.length, 4, 'the head, out along the dock line, across, and out to the head');
+  assert.ok(close(Math.abs(deck.entry.x), 3.9, 1e-9) && close(deck.entry.z, 1.5, 1e-9), `onto the head at its end: ${JSON.stringify(deck.entry)}`);
+  assert.ok(close(deck.start.x, deck.entry.x, 1e-9) && deck.start.z > 1.5 && deck.start.z < 1.5 + 11, 'setting off up the last leg');
+  const onDeck = (x, z) => deck.rects.some(r => x >= r.x0 - 1e-9 && x <= r.x1 + 1e-9 && z >= r.z0 - 1e-9 && z <= r.z1 + 1e-9);
+  for (let i = 0; i < 4; i++) {
+    const stand = standOnPier(i, deck);
+    for (const [from, to] of [[deck.start, stand], [stand, deck.start]]) {
+      const corners = deckWalk(from, to, [from.x, from.z], deck);
+      for (let k = 0; k + 3 < corners.length; k += 2) {
+        for (let share = 0; share <= 1; share += 0.05) {
+          const x = corners[k] + (corners[k + 2] - corners[k]) * share;
+          const z = corners[k + 1] + (corners[k + 3] - corners[k + 1]) * share;
+          assert.ok(onDeck(x, z), `on the deck at ${x.toFixed(2)}, ${z.toFixed(2)}`);
+        }
+      }
+    }
+  }
+  assert.equal(deckHeight(deck, () => 0.4), 1.1, 'on piles');
+});
+
+test('a floating head: people come down the ramp onto it and stay on it; it rides the water', () => {
+  const deck = cabinDeck(PONTOON_SITE);
+  assert.equal(deck.rects.length, 1, 'the head alone (the pier above it is higher)');
+  assert.equal(deck.floats, true);
+  assert.ok(close(deck.entry.x, 0, 1e-9) && close(deck.entry.z, 1.5, 1e-9), 'the foot of the ramp');
+  assert.ok(deck.start.z <= 1.5 && deck.start.z > 0.5, 'setting off from the foot of the ramp');
+  assert.ok(close(deckHeight(deck, () => 0.3), 0.8, 1e-9), 'riding the water');
+});

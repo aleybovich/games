@@ -9,7 +9,7 @@ import { loadTerrain } from './helpers/load-terrain.js';
 
 const { terrainHeight, createCabinSiteSearch } = loadTerrain();
 loadClassicScripts('js/core/landmark-sites.js', 'js/core/dock-model.js', 'js/core/dock-collision-model.js', 'js/core/structure-model.js',
-  'js/core/settlement-model.js', 'js/core/landmark-model.js');
+  'js/core/settlement-model.js', 'js/core/outpost-model.js', 'js/core/landmark-model.js');
 const G = globalThis;
 const SETTLEMENT_LOOK = vm.runInThisContext('SETTLEMENT_LOOK');
 
@@ -263,9 +263,15 @@ test('a village has boathouses at the water\'s edge, clear of the dock head and 
 
 test('a lighthouse station has a tower with a light; a camp and a research station have their own things', () => {
   for (const station of world.sites.lighthouse) {
+    // the tower stands on a lot; where there is none, the lantern is built onto the keeper's house (outpost-model.js)
     const layout = settlementOf(station, true);
-    assert.equal(layout.beacons.length, 1);
-    assert.ok(Math.max(...layout.solids.map(partTop)) > 15, 'a tower');
+    const ground = shoreGround(station.waterAngle, station.x, station.z);
+    const look = G.outpostHouseLook(station, cabins.rule, 7);
+    const house = G.layoutOutpostHouse(look, { floorY: station.floorY, frontZ: cabins.rule.cabinDepthM / 2, ground, detail: true, boathouseSideM: 8, waterlineAt: () => null }).layout;
+    assert.equal(look.tower, station.lots.length ? 'lot' : 'attached');
+    assert.equal(layout.beacons.length + house.beacons.length, 1, `lighthouse ${station.id}: one light`);
+    const tallest = Math.max(...layout.solids.concat(house.solids).map(partTop));
+    assert.ok(tallest > (station.lots.length ? 15 : station.floorY + 9), `lighthouse ${station.id}: a tower`);
   }
   for (const camp of world.sites.logging) assert.ok(settlementOf(camp, true).shell.length > 50, 'logs and sheds');
   for (const station of world.sites.research) assert.ok(settlementOf(station, true).solids.length >= 1, 'huts');

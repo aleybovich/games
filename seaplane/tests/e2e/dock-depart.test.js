@@ -15,7 +15,7 @@ const DESKTOP = { width: 1280, height: 720 };
 const SETTLE_S = 2.5;
 const CABIN = '1,-1'; // a cabin 1.9 km north-east of home, across the bay
 const VILLAGE = '2,0';
-const LIGHTHOUSE = '-3,-1';
+const LIGHTHOUSE = '3,2'; // on a cape, its lantern on the keeper's house
 /** The approach: from this far off the face and back along it, the nose turned this much toward the dock. */
 const APPROACH = { offM: 7.3, backM: 10, intoDeg: 25 };
 /** Nearer in, for a pilot who then holds the nose against the dock. */

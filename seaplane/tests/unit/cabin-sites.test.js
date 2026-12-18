@@ -83,7 +83,9 @@ function siteProblems(site, heightAt, rule) {
   expect(Math.abs(heightAt(site.shoreX, site.shoreZ)) < 0.3, 'shoreX/shoreZ is not on the waterline');
   expect(Math.abs(Math.atan2(dock.dz, dock.dx) - site.waterAngle) < 1e-6, 'waterAngle and dockHeadingDeg disagree');
   expect(site.id === `${site.cx},${site.cz}`, `id ${site.id} is not "cx,cz"`);
-  expect(site.deckY === (boat ? rule.boatDeckM : rule.dockDeckM), 'deckY is not the deck height');
+  expect(site.deckY === (boat ? rule.boatDeckM : site.dock === 'pontoon' ? rule.pontoonDeckM : rule.dockDeckM), 'deckY is not the deck height');
+  // (a site straight from bestSiteInChunk has no look yet: findSite adds it)
+  expect(boat || site.dock === undefined || site.deckFloats === (site.dock === 'pontoon'), 'deckFloats is not whether the head floats');
 
   // a moored aircraft lies along the dock head, turned toward the side it comes in from
   const moored = headingVector(site.berthHeadingDeg);
@@ -334,7 +336,8 @@ test('a settlement has lots for its buildings: dry, level enough, off the cabin 
       assert.deepEqual(site.lots, [], `${site.kind} ${site.id} has no lots`);
       continue;
     }
-    assert.ok(site.lots.length >= 1, `${site.kind} ${site.id} has lots`);
+    const least = site.kind === 'lighthouse' ? rule.lighthouseLotsMin : 1; // a lighthouse's lantern may stand on its house
+    assert.ok(site.lots.length >= least, `${site.kind} ${site.id} has lots`);
     for (const lot of site.lots) {
       const where = `${site.kind} ${site.id}, lot at ${lot.x.toFixed(0)},${lot.z.toFixed(0)}`;
       assert.ok(terrainHeight(lot.x, lot.z) >= rule.highWaterM, `${where}: dry`);
@@ -390,4 +393,102 @@ test('most cabins are sheltered: coves are preferred over headlands', () => {
   const shelters = realWorld.cabins.map(cabin => cabin.shelter).sort((a, b) => a - b);
   const median = shelters[Math.floor(shelters.length / 2)];
   assert.ok(median >= 0.6, `median shelter ${median}`);
+});
+
+/* ---------- tests: how an outpost looks (its main building, its dock, the walk from the door to the dock head) ---------- */
+
+const DOCK_STYLES = ['jetty', 'lpier', 'quay', 'pontoon'];
+const outposts = realWorld.cabins.filter(site => site.kind !== 'boat');
+/** A world point of a site in its model space: x along the shore, z out along the dock line. */
+function toModel(site, p) {
+  const dirX = Math.cos(site.waterAngle);
+  const dirZ = Math.sin(site.waterAngle);
+  const dx = p.x - site.x;
+  const dz = p.z - site.z;
+  return { x: dx * dirZ - dz * dirX, y: p.y, z: dx * dirX + dz * dirZ };
+}
+
+test('every outpost has a main building, a side for its other buildings and a dock; a boat has none', () => {
+  const rule = realSearch.rule;
+  for (const site of outposts) {
+    assert.ok(rule.houseSizes[site.house], `${site.id}: house ${site.house}`);
+    assert.ok(site.houseSide === 1 || site.houseSide === -1, `${site.id}: side ${site.houseSide}`);
+    assert.ok(DOCK_STYLES.includes(site.dock), `${site.id}: dock ${site.dock}`);
+    if (site.kind === 'lighthouse') assert.ok(['keeper', 'cabin'].includes(site.house), `${site.id}: a lighthouse's house is the keeper's`);
+    else assert.notEqual(site.house, 'keeper');
+    if (site.kind !== 'cabin') assert.ok(['cabin', 'twostorey', 'store', 'keeper'].includes(site.house), `${site.id}: a settlement's main building leaves its lots and beach to it`);
+    if (site.kind === 'village' || site.kind === 'logging') assert.ok(['jetty', 'quay'].includes(site.dock), `${site.id}: boats and rafts lie along a straight pier`);
+  }
+  for (const boat of realWorld.cabins.filter(site => site.kind === 'boat')) assert.equal(boat.dockWalk, undefined);
+});
+
+test('the walk runs from the door down to the middle of the dock head, square to the dock line, never climbing', () => {
+  const rule = realSearch.rule;
+  for (const site of outposts) {
+    const walk = site.dockWalk.map(p => toModel(site, p));
+    const first = walk[0];
+    const last = walk[walk.length - 1];
+    assert.ok(Math.abs(first.x) < 1e-6 && Math.abs(first.z - rule.cabinDepthM / 2) < 1e-6 && first.y === site.floorY, `${site.id}: starts at the door`);
+    assert.ok(Math.hypot(site.dockWalk[site.dockWalk.length - 1].x - site.dockX, site.dockWalk[site.dockWalk.length - 1].z - site.dockZ) < 1e-6, `${site.id}: ends at the dock end`);
+    assert.equal(last.y, site.deckY, `${site.id}: on the head`);
+    for (let i = 1; i < walk.length; i++) {
+      const a = walk[i - 1];
+      const b = walk[i];
+      assert.ok(Math.abs(a.x - b.x) < 1e-6 || Math.abs(a.z - b.z) < 1e-6, `${site.id}: leg ${i} runs along or across the dock line`);
+      assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > 0.05, `${site.id}: leg ${i} has a length`);
+      assert.ok(b.y <= a.y + 1e-9, `${site.id}: leg ${i} never climbs`);
+      assert.ok(b.z >= a.z - 1e-9, `${site.id}: leg ${i} never turns back`);
+    }
+    // the pier is at the dock deck's height, a floating head lower
+    for (const p of walk.slice(2, -1)) assert.ok(p.y === rule.dockDeckM || p.y === site.deckY, `${site.id}: on the pier at ${p.y}`);
+    if (site.dock === 'lpier') {
+      const corner = walk.find(p => Math.abs(p.x) > 0.5);
+      assert.ok(corner && Math.abs(corner.x - rule.lOffsetM) < 1e-6, `${site.id}: the L turns to the end of the head`);
+      assert.ok(terrainHeight(site.dockWalk[walk.indexOf(corner)].x, site.dockWalk[walk.indexOf(corner)].z) < rule.dockDeckM - 0.5, `${site.id}: its corner stands over the water`);
+    }
+  }
+});
+
+test('the world has every main building and every dock, and the plain jetty is no longer the rule', () => {
+  const houses = {};
+  const docks = {};
+  for (const site of outposts) {
+    houses[site.house] = (houses[site.house] || 0) + 1;
+    docks[site.dock] = (docks[site.dock] || 0) + 1;
+  }
+  for (const house of Object.keys(realSearch.rule.houseSizes)) assert.ok(houses[house] >= 3, `${house}: ${houses[house] || 0}`);
+  for (const dock of DOCK_STYLES) assert.ok(docks[dock] >= 8, `${dock}: ${docks[dock] || 0}`);
+  assert.ok(docks.jetty < outposts.length * 0.7, `jetties: ${docks.jetty} of ${outposts.length}`);
+  assert.ok(houses.cabin < outposts.length * 0.4, `plain cabins: ${houses.cabin} of ${outposts.length}`);
+});
+
+test('a boathouse has a beach beside the dock and stays shoreward of the head; trees keep off it', () => {
+  const rule = realSearch.rule;
+  for (const site of outposts.filter(s => s.house === 'boathouse')) {
+    const headZ = Math.hypot(site.dockX - site.x, site.dockZ - site.z);
+    const waterline = realSearch.boathouseWaterline(site, site.houseSide, headZ);
+    assert.ok(waterline !== null, `${site.id}: a waterline for the boathouse`);
+    const dirX = Math.cos(site.waterAngle);
+    const dirZ = Math.sin(site.waterAngle);
+    const x = site.houseSide * rule.boathouseSideM;
+    assert.equal(realSearch.keepsClearOfSite(site, site.x + x * dirZ + waterline * dirX, site.z - x * dirX + waterline * dirZ, 1), false, `${site.id}: cleared`);
+  }
+});
+
+test('lighthouses stand on capes: every cape site is a lighthouse unless its chunk wished for a village or a boat', () => {
+  const rule = realSearch.rule;
+  const lighthouses = outposts.filter(site => site.kind === 'lighthouse');
+  assert.ok(lighthouses.length >= 8, `lighthouses: ${lighthouses.length}`);
+  assert.ok(lighthouses.some(site => site.lots.length === 0), 'some carry their lantern on the keeper\'s house');
+  assert.ok(lighthouses.some(site => site.lots.length > 0), 'some have a tower of their own');
+  for (const site of outposts) {
+    const cape = realSearch.seawardShare(site.x, site.z) >= rule.capeShare;
+    if (site.kind === 'lighthouse') assert.ok(cape, `${site.id}: a lighthouse on a cape`);
+    else if (cape) assert.ok(['village', 'boat'].includes(realSearch.kindWish(site.cx, site.cz)), `${site.id}: a ${site.kind} on a cape`);
+  }
+  // a straight shore is no cape, a cove still less
+  const straight = createCabinSiteSearch(straightShore(GENTLE_SLOPE));
+  assert.ok(straight.seawardShare(500, 450) < rule.capeShare, 'a straight shore');
+  const lake = createCabinSiteSearch(roundLake(400, GENTLE_SLOPE));
+  assert.ok(lake.seawardShare(500, 80) < 0.5, 'the shore of a lake');
 });
