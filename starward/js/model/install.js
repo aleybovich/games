@@ -15,8 +15,8 @@ export function iosInstallSteps(env) {
   const viaSafari = 'If <b>Add to Home Screen</b> is not in the list, open this page in Safari and do the same there.';
   if (/CriOS/.test(agent)) return {
     browser: 'Chrome',
-    steps: ['Tap the <b>Share</b> button at the right end of the address bar: a square with an arrow pointing up.', 'Scroll down the list and tap <b>Add to Home Screen</b>.', done],
-    note: viaSafari,
+    steps: ['Tap the <b>Share</b> button: a square with an arrow pointing up, at the right end of the address bar or under the <b>•••</b> menu.', 'Scroll down the list and tap <b>Add to Home Screen</b>. If it is not there, tap <b>Edit Actions</b> at the bottom of the list and switch it on.', done],
+    note: viaSafari.replace('is not in the list', 'is still missing'),
   };
   if (/FxiOS|EdgiOS|OPiOS|DuckDuckGo/.test(agent)) return {
     browser: 'this browser',
