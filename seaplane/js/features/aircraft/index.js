@@ -5,9 +5,7 @@
 import {
   ACTION_OWNER,
   DEFAULT_LEVEL,
-  ENGINE_BANNER_S,
   ENGINE_REASON_DEFAULT,
-  ENGINE_REASON_FUEL,
   ENGINE_REASON_PILOT,
   ENGINE_REASON_SHUTDOWN,
   ENGINE_CANNOT_START,
@@ -20,13 +18,15 @@ import {
   TROUBLE_LEAK,
   TROUBLE_ROUGH,
   ENGINE_COLD_HINT,
+  ENGINE_OUT_TOAST,
+  ENGINE_OUT_TOAST_S,
+  FUEL_TOAST_S,
   ENGINE_SWITCH_KEY,
   DEFAULT_START,
   START_OFF,
   START_OPTIONS,
   START_SETTING_ID,
   START_SETTING_LABEL,
-  FUEL_BANNER_S,
   LEVEL_OPTIONS,
   LEVEL_REAL,
   SETTING_ID,
@@ -46,12 +46,6 @@ import { canLeaveCargo, createUnloadPrompt, pressPrompt, promptLabel, updateProm
 
 const WIDGET_ID = 'aircraft';
 const SWITCH_WIDGET_ID = 'engine-switch';
-const ENGINE_OUT_TEXT = {
-  [ENGINE_REASON_FUEL]: 'Out of fuel. Glide to open water and land.',
-  [ENGINE_REASON_DEFAULT]: 'Power lost. Pick open water and glide to it.',
-};
-const ENGINE_STOPPED_TEXT = 'Shut down while people are on the floats.';
-const ENGINE_RUNNING_BANNER_S = 2;
 
 /** Called once by js/features/index.js with the public API (docs/ARCHITECTURE.md). */
 export function install(sim) {
@@ -138,21 +132,14 @@ export function install(sim) {
 
   /* ---- announcements ---- */
 
-  function showEngineBanner(report) {
-    if (report.running) {
-      sim.ui.banner('Engine running', { kind: 'good', seconds: ENGINE_RUNNING_BANNER_S });
-      return;
-    }
-    if (report.reason === ENGINE_REASON_PILOT) {
-      sim.ui.banner('Engine off', { text: 'Press START to start it again.', kind: 'good', seconds: ENGINE_RUNNING_BANNER_S });
-      return;
-    }
-    if (report.reason === ENGINE_REASON_SHUTDOWN) {
-      sim.ui.banner('Engine stopped', { text: ENGINE_STOPPED_TEXT, kind: 'good', seconds: ENGINE_RUNNING_BANNER_S });
-      return;
-    }
-    const text = ENGINE_OUT_TEXT[report.reason] || ENGINE_OUT_TEXT[ENGINE_REASON_DEFAULT];
-    sim.ui.banner('Engine out', { text, kind: 'bad', seconds: ENGINE_BANNER_S });
+  /**
+   * An engine that stops by itself (no fuel, a failure) gets a toast; the HUD's engine box says OUT as well. A start
+   * or a stop the pilot made (the switch) or a mission made (people on the floats) gets none: the box and the switch
+   * show it.
+   */
+  function toastEngineOut(report) {
+    if (report.running || report.reason === ENGINE_REASON_PILOT || report.reason === ENGINE_REASON_SHUTDOWN) return;
+    sim.ui.toast(ENGINE_OUT_TOAST[report.reason] || ENGINE_OUT_TOAST[ENGINE_REASON_DEFAULT], ENGINE_OUT_TOAST_S, 'bad');
   }
 
   /** Tells listeners (and, unless quiet, the pilot) when the engine has stopped or started. */
@@ -161,7 +148,7 @@ export function install(sim) {
     engineWasRunning = aircraft.engine.running;
     const report = systems.engine();
     sim.emit('aircraft:engine', report);
-    if (!quiet && isFlying()) showEngineBanner(report);
+    if (!quiet && isFlying()) toastEngineOut(report);
   }
 
   function announceLowFuel() {
@@ -169,7 +156,7 @@ export function install(sim) {
     const state = systems.fuel();
     sim.emit('aircraft:fuel-low', { kg: state.kg, cruiseEnduranceMin: state.cruiseEnduranceMin });
     const minutes = Math.floor(state.cruiseEnduranceMin);
-    sim.ui.banner('Low fuel', { text: 'About ' + minutes + ' minutes left at cruise power.', kind: 'warn', seconds: FUEL_BANNER_S });
+    sim.ui.toast('Low fuel: about ' + minutes + ' min left at cruise', FUEL_TOAST_S, 'warn');
   }
 
   function warnIfOverweight() {

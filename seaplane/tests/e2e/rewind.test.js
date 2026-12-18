@@ -110,7 +110,8 @@ function installPageHelpers({ TASK_ID, CRUISE_HEIGHT_M }) {
         action: shown('b-act') ? document.getElementById('b-act-l').textContent : null,
         lever: document.getElementById('thr').getAttribute('aria-valuenow'),
         flapsLabel: document.getElementById('h-flaps').textContent,
-        banner: shown('banner') ? document.getElementById('banner-t').textContent : null,
+        // the countdown is a toast (nothing is put in the middle of the view)
+        toast: document.getElementById('toast').classList.contains('on') ? document.getElementById('toast').textContent : null,
       };
     },
   };
@@ -162,7 +163,7 @@ test('the crash screen offers Rewind 30 s; the flight goes back 30 s before the 
   assert.deepEqual(await takeEvents(), []);
 
   await game.evaluate(() => document.getElementById('r-rewind').click());
-  const after = await game.evaluate(() => ({ state: window.rw.state(), screen: window.rw.screen(), events: window.rw.events.splice(0), hold: window.SeaplaneSim.debug.snapshot().rewindHoldS }));
+  const after = await game.evaluate(() => ({ state: window.rw.state(), screen: window.rw.screen(), events: window.rw.events.splice(0) }));
   assert.deepEqual(after.events.map(event => event.name), ['rewind'], 'no task:fail, no task:end');
   const info = after.events[0].payload;
   assert.equal(info.fromTime, crash.time);
@@ -180,8 +181,7 @@ test('the crash screen offers Rewind 30 s; the flight goes back 30 s before the 
   assert.equal(after.screen.action, 'MARK');
   assert.equal(after.screen.lever, String(Math.round(recorded.throttle * 100)), 'throttle lever');
   assert.equal(after.screen.flapsLabel, '0°');
-  assert.equal(after.screen.banner, 'Resuming in 3…');
-  assert.equal(after.hold, 3, 'the flight waits for a countdown');
+  assert.equal(after.screen.toast, null, 'no countdown: the flight goes on at once');
   assert.equal(await game.evaluate(() => window.SeaplaneSim.plane.crashed), false);
 });
 
@@ -255,7 +255,6 @@ test('a flight shorter than 30 s goes back to its start; a new task starts a new
   assert.equal(info.toTime, startTime);
   assert.ok(info.seconds < 30);
   assertSameState(await game.evaluate(() => window.rw.state()), startState, 'back at the start');
-  assert.equal(await game.evaluate(() => window.rw.screen().banner), 'Resuming in 3…');
 
   const nextStart = await startTestTask();
   assert.equal(await game.evaluate(() => window.SeaplaneSim.rewind(30)), null, 'nothing recorded yet');
@@ -298,63 +297,24 @@ test('the pause menu has no rewind outside a flight', async () => {
   assert.equal(await game.evaluate(() => window.SeaplaneSim.rewind()), null);
 });
 
-test('after a rewind the flight waits for a countdown in real time; advance() goes on at once', async () => {
+test('after a rewind the flight goes on at once: the next real frame moves it, and no countdown shows', async () => {
   await startTestTask();
   await game.evaluate(() => window.rw.flyUntil('hold', 5));
-  await game.evaluate(() => window.SeaplaneSim.rewind(2));
-  const before = await game.evaluate(() => ({ time: window.SeaplaneSim.plane.time, hold: window.SeaplaneSim.debug.snapshot().rewindHoldS }));
-  assert.equal(before.hold, 3);
-  await game.evaluate(() => window.SeaplaneSim.debug.setRealtime(true));
-  await game.evaluate(() => new Promise(resolve => setTimeout(resolve, 1500)));
-  await game.evaluate(() => window.SeaplaneSim.debug.setRealtime(false));
-  const held = await game.evaluate(() => ({ time: window.SeaplaneSim.plane.time, hold: window.SeaplaneSim.debug.snapshot().rewindHoldS, text: document.getElementById('banner-t').textContent }));
-  assert.equal(held.time, before.time, 'nothing moved');
-  assert.ok(held.hold < 3, `counting down: ${held.hold}`);
-  assert.match(held.text, /^Resuming in [123]…$/);
-  await game.advance(0.5);
-  const flying = await game.evaluate(() => ({ time: window.SeaplaneSim.plane.time, hold: window.SeaplaneSim.debug.snapshot().rewindHoldS, banner: !document.getElementById('banner').hidden }));
-  assert.equal(flying.hold, 0);
-  assert.ok(flying.time > before.time);
-  assert.equal(flying.banner, false, 'the countdown banner closes when the flight goes on');
-});
-
-test('when the countdown runs out by itself, the banner closes and the flight goes on', async () => {
-  await startTestTask();
-  await game.evaluate(() => window.rw.flyUntil('hold', 5));
-  await game.evaluate(() => window.SeaplaneSim.rewind(2));
-  // the frame loop's own path (not advance(), which ends the wait early): three 1 s frames, then one more
   const seen = await game.evaluate(() => {
-    const shown = () => (document.getElementById('banner').hidden ? null : document.getElementById('banner-t').textContent);
-    const steps = [];
-    for (let i = 0; i < 4; i++) steps.push({ waiting: holdAfterRewind(1), banner: shown() });
-    return steps;
+    const sim = window.SeaplaneSim;
+    sim.ui.toast(null);
+    const info = sim.rewind(2);
+    const toast = document.getElementById('toast');
+    const shown = toast.classList.contains('on') ? toast.textContent : null;
+    const before = sim.plane.time;
+    const ran = sim.debug.frame(1 / 60); // the main loop's own path, as a real frame
+    return { rewound: info !== null, shown, moved: sim.plane.time - before, frames: ran.frames, mode: sim.mode(), hold: 'rewindHoldS' in sim.debug.snapshot() };
   });
-  assert.deepEqual(seen.map(step => step.waiting), [true, true, true, false]);
-  assert.deepEqual(seen.slice(0, 2).map(step => step.banner), ['Resuming in 2…', 'Resuming in 1…']);
-  assert.equal(seen[2].banner, null, 'the banner closes when the countdown ends');
-  assert.equal(seen[3].banner, null);
-  assert.equal(await game.evaluate(() => window.SeaplaneSim.debug.snapshot().rewindHoldS), 0);
-});
-
-test('tapping the countdown banner goes on at once', async () => {
-  await startTestTask();
-  await game.evaluate(() => window.rw.flyUntil('hold', 5));
-  await game.evaluate(() => window.SeaplaneSim.rewind(2));
-  const after = await game.evaluate(() => {
-    document.getElementById('banner').click();
-    return {
-      hold: window.SeaplaneSim.debug.snapshot().rewindHoldS,
-      banner: !document.getElementById('banner').hidden,
-      waiting: holdAfterRewind(0.1),
-      mode: window.SeaplaneSim.mode(),
-    };
-  });
-  assert.deepEqual(after, { hold: 0, banner: false, waiting: false, mode: 'fly' });
-  // a banner that only timed out or was replaced does not end anything
-  await game.evaluate(() => window.SeaplaneSim.rewind(2));
-  await game.evaluate(() => window.SeaplaneSim.ui.banner('Something else', { seconds: 1 }));
-  assert.ok(await game.evaluate(() => window.SeaplaneSim.debug.snapshot().rewindHoldS) > 0);
-  await game.evaluate(() => window.SeaplaneSim.debug.advance(0.1));
+  assert.equal(seen.rewound, true);
+  assert.equal(seen.shown, null, 'no "Resuming in 3…"');
+  assert.equal(seen.mode, 'fly');
+  assert.ok(seen.frames >= 1 && seen.moved > 0, `the flight moved at once: ${JSON.stringify(seen)}`);
+  assert.equal(seen.hold, false, 'the snapshot has no rewind hold any more');
 });
 
 test('with Fuel & weight Real the fuel comes back, and an engine that ran dry runs again', async () => {

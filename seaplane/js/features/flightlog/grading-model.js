@@ -177,9 +177,12 @@ function crosswindNote(facts) {
   return ' Well held in a ' + Math.round(crosswind) + ' kt crosswind.';
 }
 
+function praiseFigures(facts) {
+  return Math.round(facts.sinkFpm) + ' ft/min, nose ' + Math.round(facts.pitchDeg) + '° up.';
+}
+
 function praise(facts, greaser) {
-  const lead = greaser ? 'Greaser: ' : 'Smooth: ';
-  return lead + Math.round(facts.sinkFpm) + ' ft/min, nose ' + Math.round(facts.pitchDeg) + '° up.' + crosswindNote(facts);
+  return (greaser ? 'Greaser: ' : 'Smooth: ') + praiseFigures(facts) + crosswindNote(facts);
 }
 
 /** Which fault a crash reason points at (the core's wording), so that the advice fits the crash. */
@@ -214,6 +217,14 @@ export function landingFeedback(facts, deductions, greaser) {
   return remark.saw + ' ' + remark.advice;
 }
 
+/** What happened, without the advice: the short line on the screen ("Firm: 380 ft/min."). The logbook keeps the feedback. */
+export function landingNote(facts, deductions) {
+  const worst = worstDeduction(deductions);
+  if (facts.crashed) return crashFeedback(facts, worst);
+  if (!worst) return praiseFigures(facts);
+  return remarkFor(worst.factor, facts).saw;
+}
+
 function isGreaser(grade, facts) {
   return grade === GRADE_STEPS[0].grade && facts.sinkFpm <= GREASER_MAX_SINK_FPM && !facts.bounces;
 }
@@ -226,7 +237,7 @@ function titleFor(grade, facts, greaser) {
 
 /**
  * Grades a landing. Returns the facts plus
- * { score, grade, title, feedback, deductions: [{ factor, points }] }.
+ * { score, grade, title, feedback, note, deductions: [{ factor, points }] }.
  */
 export function gradeLanding(facts) {
   const deductions = landingDeductions(facts);
@@ -242,6 +253,7 @@ export function gradeLanding(facts) {
     grade,
     title: titleFor(grade, facts, greaser),
     feedback: landingFeedback(facts, deductions, greaser),
+    note: landingNote(facts, deductions),
     deductions: deductions.map(deduction => ({ factor: deduction.factor, points: Math.round(deduction.points * 10) / 10 })),
   });
 }

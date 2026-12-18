@@ -26,15 +26,14 @@ function clickWindLevel(label) {
 function readHud() {
   const chip = document.querySelector('#slot-top-center [data-widget="wind"]');
   const arrow = chip && chip.querySelector('.wind-arrow');
-  const banner = document.getElementById('banner');
+  const toast = document.getElementById('toast');
   return {
     chipShown: !!chip && chip.getBoundingClientRect().width > 0,
     text: chip && chip.querySelector('.wind-text').textContent,
     arrowShown: !!arrow && arrow.style.visibility !== 'hidden',
     arrowTransform: arrow && arrow.style.transform,
-    bannerShown: !banner.hidden,
-    bannerTitle: document.getElementById('banner-t').textContent,
-    bannerText: document.getElementById('banner-s').textContent,
+    // a wind message would be a toast now (there is no other message): there is none, the chip tells the wind
+    windMessage: toast.classList.contains('on') && /wind|kt/i.test(toast.textContent) ? toast.textContent : null,
   };
 }
 
@@ -75,7 +74,7 @@ test('Off is the default: still air, the core sampler untouched, no read-out', a
   assert.deepEqual(state.wind, [0, 0, 0]);
   const hud = await game.evaluate(readHud);
   assert.equal(hud.chipShown, false);
-  assert.equal(hud.bannerShown, false, 'no wind message when the wind is off');
+  assert.equal(hud.windMessage, null, 'no wind message when the wind is off');
   const service = await game.evaluate(() => {
     const wind = window.SeaplaneSim.service('wind');
     return { report: wind.report(), override: wind.override({ speedKt: 20, fromDeg: 0 }), sea: window.SeaplaneSim.env.sea };
@@ -90,7 +89,7 @@ test('Easy: a light, steady wind the pilot sees on the HUD chip, with no message
   assert.equal(await game.evaluate(clickWindLevel, 'Easy'), 'easy');
   await game.startTask('free', { seed: 5 });
   const start = await game.evaluate(readHud);
-  assert.equal(start.bannerShown, false, 'the chip tells the wind: no start-of-flight message');
+  assert.equal(start.windMessage, null, 'the chip tells the wind: no start-of-flight message');
 
   const felt = await game.evaluate(feelWind, 60);
   assert.ok(Math.max(...felt.speeds) <= 10, `strongest ${Math.max(...felt.speeds)} kt`);
@@ -179,7 +178,7 @@ test('Real: a wider range across flights, and the HUD shows only the forecast', 
         report: wind.report(),
         forecast: wind.forecast(),
         chip: document.querySelector('.wind-chip .wind-text').textContent,
-        banner: !document.getElementById('banner').hidden,
+        message: document.getElementById('toast').classList.contains('on') ? document.getElementById('toast').textContent : null,
       });
     }
     return seen;
@@ -191,7 +190,7 @@ test('Real: a wider range across flights, and the HUD shows only the forecast', 
   for (const flight of flights) {
     assert.match(flight.chip, FORECAST_TEXT);
     assert.equal(flight.chip, flight.forecast.text);
-    assert.equal(flight.banner, false, 'no start-of-flight message');
+    assert.ok(!/wind|kt/i.test(flight.message || ''), `no start-of-flight wind message: ${flight.message}`);
     assert.ok(flight.report.speedKt >= flight.forecast.minKt - 1e-9 && flight.report.speedKt <= flight.forecast.maxKt);
     assert.ok(flight.report.gustKt <= 30);
   }
@@ -246,12 +245,12 @@ test('switching to Off in the middle of a flight stops the wind and hides the re
 });
 
 test('switching the wind on in the middle of a flight starts it and shows it on the chip, without a message', async () => {
-  await game.evaluate(() => window.SeaplaneSim.ui.banner(null));
+  await game.evaluate(() => window.SeaplaneSim.ui.toast(null));
   assert.equal(await game.evaluate(clickWindLevel, 'Easy'), 'easy');
   await game.evaluate(() => window.SeaplaneSim.emit('menu:close'));
   await game.advance(1);
   const hud = await game.evaluate(readHud);
-  assert.equal(hud.bannerShown, false);
+  assert.equal(hud.windMessage, null);
   assert.equal(hud.chipShown, true);
   assert.match(hud.text, LIVE_TEXT);
 });
