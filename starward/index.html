@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Starward</title>
+<meta name="claude:search" content="Starward is a 3D space trading and combat game played in the browser. You fly a small armed trader between star systems, buy and sell cargo, dock at stations, fight pirates, take contracts and upgrade your ship across an endless procedural galaxy. It has a cockpit and chase view, a galaxy chart and touch or keyboard and mouse controls. An open-world space sim in the tradition of the classic 1980s space traders.">
+<meta name="description" content="A space trading and combat game in a procedural universe without end. Trade, fight, mine, explore.">
+<meta name="theme-color" content="#03050a">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Starward">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/flight.css">
+<link rel="stylesheet" href="css/station.css">
+<link rel="stylesheet" href="css/map.css">
+<link rel="stylesheet" href="css/menu.css">
+</head>
+<body>
+<canvas id="gl"></canvas>
+<canvas id="hud"></canvas>
+<div id="flash"></div>
+<div id="safeM"></div>
+<div id="log" aria-live="polite"></div>
+<div id="banner"><h2 id="bnT"></h2><p id="bnS"></p></div>
+
+<div id="topbar" hidden>
+  <button class="hbtn" id="bView">Chase<kbd>V</kbd></button>
+  <button class="hbtn" id="bRear">Rear<kbd>B</kbd></button>
+  <button class="hbtn" id="bMap">Map<kbd>G</kbd></button>
+  <button class="hbtn" id="bMenu">Menu<kbd>Esc</kbd></button>
+</div>
+<div id="ctx" hidden>
+  <button class="hbtn" id="bCruise">Cruise<kbd>J</kbd></button>
+  <button class="hbtn" id="bDock" hidden>Auto-dock<kbd>C</kbd></button>
+  <button class="hbtn" id="bJump" hidden>Jump<kbd>H</kbd></button>
+  <button class="hbtn" id="bEcm" hidden>ECM<kbd>E</kbd></button>
+  <button class="hbtn" id="bShock" hidden>Shock<kbd>X</kbd></button>
+</div>
+
+<div id="touch" hidden>
+  <div id="stickZone"></div>
+  <div class="stick" id="stickRest"><i></i></div>
+  <div class="stick" id="stickLive"><i id="stickKnob"></i></div>
+  <div id="throttle"><div id="thrFill"></div><span>THR</span></div>
+  <button class="tbtn" id="btnTgt">Tgt</button>
+  <button class="tbtn" id="btnBoost"><span>Burn</span></button>
+  <button class="tbtn" id="btnMsl">Msl<b id="mslCount">0</b></button>
+  <button class="tbtn" id="btnFire">Fire</button>
+</div>
+
+<div id="title" class="overlay">
+  <div class="title-card">
+    <div class="eyebrow">Trade · Fight · Mine · Explore</div>
+    <h1>STAR<br>WARD</h1>
+    <p class="lede">One ship, a hundred credits and a universe with no edge. Every galaxy is grown from a seed the moment you arrive.</p>
+    <div class="title-actions">
+      <button class="btn primary" id="tContinue" hidden>Continue career</button>
+      <button class="btn" id="tNew">New career</button>
+      <button class="btn ghost" id="tHow">How to fly</button>
+      <button class="btn ghost" id="tInstall" hidden>Install app</button>
+    </div>
+    <p class="fine" id="tFine"></p>
+    <a class="fine back" href="../">‹ All games</a>
+  </div>
+</div>
+
+<div id="station" class="overlay" hidden>
+  <div class="panel station-panel">
+    <header class="st-head">
+      <div class="st-title">
+        <div class="eyebrow" id="stGal"></div>
+        <h2 id="stName"></h2>
+        <div class="st-sub" id="stSub"></div>
+      </div>
+      <div class="st-stats">
+        <div><span>Credits</span><b id="stCr"></b></div>
+        <div><span>Hold</span><b id="stHold"></b></div>
+        <div><span>Fuel</span><b id="stFuel"></b></div>
+      </div>
+    </header>
+    <nav class="tabs" id="stTabs">
+      <button data-tab="market" class="on">Market</button>
+      <button data-tab="outfit">Shipyard</button>
+      <button data-tab="contracts">Contracts</button>
+      <button data-tab="news">News</button>
+      <button data-tab="commander">Commander</button>
+      <button data-tab="map">Galaxy map</button>
+    </nav>
+    <section class="st-body" id="stBody"></section>
+    <footer class="st-foot">
+      <div class="hint" id="stHint"></div>
+      <button class="btn primary" id="btnLaunch">Launch</button>
+    </footer>
+  </div>
+</div>
+
+<div id="mapov" class="overlay" hidden>
+  <canvas id="mapc"></canvas>
+  <div class="map-top">
+    <div><div class="eyebrow" id="mGalN"></div><h2 id="mGalName"></h2></div>
+    <div class="map-btns">
+      <button class="btn sm" id="mOut" aria-label="Zoom out">−</button>
+      <button class="btn sm" id="mIn" aria-label="Zoom in">+</button>
+      <button class="btn sm" id="mHome">Here</button>
+      <button class="btn sm primary" id="mClose">Close</button>
+    </div>
+  </div>
+  <div class="map-legend" id="mLegend"></div>
+  <div class="map-info panel" id="mInfo"></div>
+</div>
+
+<div id="menu" class="overlay" hidden>
+  <div class="panel menu-panel" id="menuBody"></div>
+</div>
+
+<div id="dead" class="overlay" hidden>
+  <div class="panel menu-panel">
+    <div class="eyebrow" id="deadEyebrow">Signal lost</div>
+    <h2 id="deadT">Ship destroyed</h2>
+    <p class="note" id="deadS"></p>
+    <div class="menu-actions">
+      <button class="btn primary" id="dRestore">Restore last save</button>
+      <button class="btn" id="dNew">New career</button>
+    </div>
+  </div>
+</div>
+
+<div id="fatal" class="overlay" hidden><div>Starward needs WebGL and could not load its 3D engine.<br>Try a current desktop or mobile browser.</div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/FXAAShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
