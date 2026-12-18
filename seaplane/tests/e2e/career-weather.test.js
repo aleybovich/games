@@ -7,6 +7,7 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { layAlongside, unloadAll } from '../harness/alongside.mjs';
 import { launchGame } from '../harness/game.mjs';
 
 const ARTIFACTS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'artifacts', 'bonus');
@@ -159,11 +160,11 @@ test('the pay slip has the bonus as a line of its own', async () => {
   const moneyBefore = await game.evaluate(() => window.SeaplaneSim.service('career').money());
 
   await game.evaluate(() => window.SeaplaneSim.service('atmosphere').setWeather('fog', { seconds: 0 }));
-  await game.evaluate(parkAt, job.dest.id);
+  await game.evaluate(layAlongside, [job.dest.id]);
   await game.advance(SETTLE_S);
-  assert.equal(await game.evaluate(() => window.SeaplaneSim.ui.pressAction()), true, 'UNLOAD');
-  await game.advance(0.1);
-  const slip = await game.evaluate(() => window.SeaplaneSim.service('career').lastSlip());
+  assert.equal(await game.evaluate(() => document.getElementById('b-act-l').textContent), 'UNLOAD');
+  const slip = await unloadAll(game); // a load of goods is carried out by the dock hands first
+  assert.ok(slip, 'paid');
   const weather = slip.lines.find(line => line.id === 'weather');
   assert.deepEqual(weather, { id: 'weather', label: card.bonus.label, usd: card.bonus.usd });
   assert.equal(slip.lines[0].usd, job.pay, 'the pay line is the pay without the bonus');

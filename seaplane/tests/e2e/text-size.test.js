@@ -6,6 +6,7 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { layAlongside, unloadAll } from '../harness/alongside.mjs';
 import { launchGame } from '../harness/game.mjs';
 
 const ARTIFACTS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'artifacts');
@@ -324,20 +325,14 @@ test('at Medium on a phone the work HUD, the aircraft panel and the pay slip sta
   assertHudClear(await game.evaluate(measureHud), 'work, in flight', ['objective', 'bottomLeft', 'leftSlot']);
   await game.screenshot(path.join(ARTIFACTS, 'text-size-medium-phone-work.png'));
 
-  // at the destination's berth: the aircraft panel shows fuel and load, then the pay slip
-  await game.evaluate(async () => {
-    const sim = window.SeaplaneSim;
-    const [cx, cz] = sim.service('career').job().dest.id.split(',').map(Number);
-    const record = await sim.world.cabinInChunk(cx, cz);
-    sim.debug.reset({ x: record.berthX, z: record.berthZ, headingDeg: (record.approachHeadingDeg + 180) % 360 });
-    sim.service('aircraft').setFuel(240);
-  });
+  // against the destination's dock: the aircraft panel shows fuel and load, then the pay slip
+  const destId = await game.evaluate(() => window.SeaplaneSim.service('career').job().dest.id);
+  await game.evaluate(layAlongside, [destId, 240]);
   await game.advance(SETTLE_S);
   const berth = await game.evaluate(measureHud);
   assertHudClear(berth, 'work, at the berth', ['action', 'leftSlot']);
   assert.ok(berth.boxes.leftSlot.bottom < berth.boxes.power.top, 'the aircraft panel stays one row above the power read-out');
-  assert.equal(await game.evaluate(() => window.SeaplaneSim.ui.pressAction()), true, 'UNLOAD');
-  await game.advance(0.1);
+  assert.ok(await unloadAll(game), 'paid (a load of goods once the dock hands have carried it out)');
   assertHudClear(await game.evaluate(measureHud), 'the pay slip', ['slip', 'action']);
   await game.screenshot(path.join(ARTIFACTS, 'text-size-medium-phone-slip.png'));
   game.assertNoErrors();

@@ -9,6 +9,7 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { layAlongside, unloadAll } from '../harness/alongside.mjs';
 import { launchGame } from '../harness/game.mjs';
 
 const ARTIFACTS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'artifacts', 'skilljobs');
@@ -86,11 +87,6 @@ function approach([from, spot, backM, heightM]) {
   sim.debug.reset({ x, z, y, speed: 48, headingDeg });
   sim.debug.setThrottle(0.6);
   return { x, z, y, headingDeg };
-}
-
-/** At rest on the water `offsetM` east of a spot. */
-function floatAt([spot, offsetM, headingDeg]) {
-  window.SeaplaneSim.debug.reset({ x: spot.x + offsetM, z: spot.z, headingDeg: headingDeg || 0 });
 }
 
 /** A landing graded by the flight log (as it reports a real one). */
@@ -287,15 +283,16 @@ test('supply run: an urgent load to an outpost pier with no board; stopped at it
   await game.advance(1.5);
   state = await game.evaluate(report);
   assert.equal(state.action, null, 'not at the pier yet');
-  // at the pier's berth, lying along the pier with the nose out to sea
-  await game.evaluate(floatAt, [job.dest, 0, -job.skill.pier.facing * 180 / Math.PI]);
+  // against the pier, lying along it by its seaward end: where the dock hands can reach the float
+  await game.evaluate(layAlongside, [{ pier: job.skill.pier }]);
   await game.advance(1.5);
   state = await game.evaluate(report);
   assert.equal(state.action, 'UNLOAD', 'stopped at the pier');
   assert.equal(state.dock, null, 'no dock with a board here');
   await shootBoth('supplyrun-pier');
   const before = state.money;
-  const slip = await unload();
+  const slip = await unloadAll(game); // the dock hands carry the load out onto the pier first
+  assert.ok(slip, 'paid when the load is on the pier');
   assert.equal(slip.lines[0].id, 'pay');
   assert.equal(slip.lines[0].usd, job.pay);
   assert.ok(!slip.lines.some(line => line.id === 'fuel'), 'no fuel: no berth with a pump');
