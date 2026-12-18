@@ -74,8 +74,8 @@ test('the roots are all different, and the real landmarks within 12 km of each o
 test('the words of a find: the first and the later ones', () => {
   const fall = { kind: 'waterfall', cx: 1, cz: -3, id: '1,-3' };
   const first = findReport(fall, 1);
-  assert.equal(first.banner.title, landmarkName(fall));
-  assert.equal(first.banner.text, 'Waterfall found · your first landmark');
+  assert.equal(first.toast, 'Waterfall found: ' + landmarkName(fall));
+  assert.equal(first.log.detail, 'your first landmark');
   assert.equal(findReport(fall, 4).log.title, 'Waterfall found · ' + landmarkName(fall));
   assert.equal(findReport(fall, 4).log.detail, '4 landmarks found');
 });
@@ -151,16 +151,15 @@ test('a settlement found from the air reads like a landmark find; a plain cabin 
   assert.equal(siteWord('cabin'), '');
   assert.equal(siteWord(undefined), '');
   const named = sightingReport({ kind: 'village' }, 'Heron Harbour');
-  assert.equal(named.banner.title, 'Heron Harbour');
-  assert.match(named.banner.text, /^Fishing village found/);
+  assert.equal(named.toast, 'Fishing village found: Heron Harbour');
   assert.match(named.log.title, /Fishing village found · Heron Harbour/);
   const unnamed = sightingReport({ kind: 'boat' }, '');
-  assert.equal(unnamed.banner.title, 'Fishing boat');
+  assert.equal(unnamed.toast, 'Fishing boat found');
   assert.equal(unnamed.log.title, 'Fishing boat found');
-  // the same shape of banner as a landmark's
+  // the same shape of report as a landmark's
   const landmark = findReport({ kind: 'waterfall', cx: 1, cz: 2, id: '1,2' }, 1);
-  assert.deepEqual(Object.keys(named.banner), Object.keys(landmark.banner));
-  assert.match(landmark.banner.text, / found/);
+  assert.deepEqual(Object.keys(named), Object.keys(landmark));
+  assert.match(landmark.toast, /^Waterfall found: /);
 });
 
 /* ---------- the career: places that are more than a cabin ---------- */
@@ -184,10 +183,11 @@ test('finding one says what it is; finding a cabin reads as it always did', () =
   const home = { x: 0, z: 0 };
   const village = { id: '2,0', cx: 2, cz: 0, kind: 'village', x: 2856, z: 626 };
   const report = discoveryReport(village, 3, home);
-  assert.equal(report.banner.text, 'Fishing village found · the 3rd place on your map');
+  assert.match(report.toast, /^Fishing village found: .+ Harbour$/);
+  assert.match(report.log.detail, /the 3rd place found$/);
   assert.match(report.log.title, /^Fishing village found · .+ Harbour$/);
   const cabin = discoveryReport({ id: '1,-1', cx: 1, cz: -1, kind: 'cabin', x: 1500, z: -900 }, 2, home);
-  assert.equal(cabin.banner.text, 'Cabin found · the 2nd on your map');
+  assert.match(cabin.toast, /^Cabin found: /);
   assert.match(cabin.log.detail, /the 2nd cabin found$/);
 });
 

@@ -52,8 +52,6 @@ export const SITE_WORDS = {
   research: 'Research station',
   boat: 'Fishing boat',
 };
-/** What the banner of a settlement found from the air says after its kind (a landmark's: "found · 3 landmarks found"). */
-export const SITE_FOUND_TEXT = 'found · on your map';
 
 /** The setting "Landmark range": how close the aircraft has to come for a landmark to count as found. */
 export const RANGE_SETTING = {
@@ -84,8 +82,8 @@ export const MAP_SETTING = {
 
 /** Seconds between two looks for a landmark in range (the look is a handful of distances). */
 export const LOOK_EVERY_S = 0.4;
-/** How long the banner of a find stays. */
-export const BANNER_S = 4.5;
+/** How long the toast of a find stays (s). */
+export const TOAST_S = 4.5;
 /** The logbook entry of a find (the flightlog service's `type`). */
 export const LOG_ENTRY_TYPE = 'landmark';
 /** Landmarks further from the aircraft than this are not offered to a scenic tour. */

@@ -47,11 +47,11 @@ test('ordinals', () => {
     ['1st', '2nd', '3rd', '4th', '11th', '12th', '13th', '21st', '22nd', '101st', '111th']);
 });
 
-test('the words of a discovery: banner and logbook', () => {
+test('the words of a discovery: toast and logbook', () => {
   const name = cabinName(CABIN);
   assert.equal(whereFromHome(CABIN, HOME), '1.5 km E of home');
   assert.equal(whereFromHome({ x: 10, z: 10 }, HOME), 'at home');
   const report = discoveryReport(CABIN, 3, HOME);
-  assert.deepEqual(report.banner, { title: name, text: 'Cabin found · the 3rd on your map' });
+  assert.equal(report.toast, 'Cabin found: ' + name);
   assert.deepEqual(report.log, { title: 'Cabin found · ' + name, detail: '1.5 km E of home · the 3rd cabin found' });
 });

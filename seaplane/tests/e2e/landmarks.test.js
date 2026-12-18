@@ -1,5 +1,5 @@
 // Landmarks and settlements in the running game: the models on loaded chunks, that they are solid, that nothing
-// compiles a shader when one comes into view, the lighthouse's light at dusk, finding a landmark (banner, save,
+// compiles a shader when one comes into view, the lighthouse's light at dusk, finding a landmark (toast, save,
 // service), and the berths of a village and of an anchored boat.
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -131,15 +131,16 @@ test('the lighthouse is dark by day and turns its light at night', async () => {
   assert.equal(seen.night.programs, seen.day.programs, 'the light compiles no shader');
 });
 
-test('flying within range finds a landmark once: a banner, the save, the service and the map layer', async () => {
+test('flying within range finds a landmark once: a toast, the save, the service and the map layer', async () => {
   const out = await game.evaluate(async ([cx, cz]) => {
     const sim = window.SeaplaneSim;
     await sim.startTask('free'); // a fresh flight: an earlier test ended in a crash
     const landmarks = sim.service('landmarks');
     const fall = sim.world.landmarkInChunk(cx, cz);
-    const banners = [], events = [];
-    const offBanner = sim.on('ui:banner', b => banners.push(b.title));
-    const offFound = sim.on('landmark:found', l => events.push(l));
+    const toasts = [], events = [];
+    // the toast is up when the event comes (the feature shows it first)
+    const toast = document.getElementById('toast');
+    const offFound = sim.on('landmark:found', l => { events.push(l); toasts.push(toast.textContent + ' / ' + toast.dataset.kind); });
     const before = landmarks.found().length;
     // far off first, high over whatever lies there: nothing; then toward it from over the fjord at 300 m
     const headingDeg = (fall.headingDeg + 180) % 360;
@@ -153,9 +154,9 @@ test('flying within range finds a landmark once: a banner, the save, the service
     const afterFirst = events.length;
     sim.debug.advance(2);
     await sim.debug.renderFrames(2); // the nav map draws the layer
-    offBanner(); offFound();
+    offFound();
     return {
-      name: landmarks.nameOf(fall), before, farFinds, afterFirst, events, banners,
+      name: landmarks.nameOf(fall), before, farFinds, afterFirst, events, toasts,
       crashed: sim.plane.crashed, found: landmarks.found(), isFound: landmarks.isFound(fall.id), saved: sim.store.get('landmarks', null),
       sights: landmarks.sights(sim.world.home.x, sim.world.home.z, 5600).length,
     };
@@ -167,7 +168,7 @@ test('flying within range finds a landmark once: a banner, the save, the service
   assert.match(out.name, / Falls$/);
   assert.equal(out.events[0].name, out.name);
   assert.equal(out.events[0].what, 'Waterfall');
-  assert.ok(out.banners.includes(out.name), `banners: ${out.banners}`);
+  assert.deepEqual(out.toasts, ['Waterfall found: ' + out.name + ' / good']);
   assert.equal(out.isFound, true);
   assert.equal(out.found.length, out.before + 1);
   assert.ok(out.saved && out.saved.found[`${LANDMARKS.waterfall}`], 'saved');
@@ -175,16 +176,16 @@ test('flying within range finds a landmark once: a banner, the save, the service
   game.assertNoErrors();
 });
 
-test('flying near a settlement finds it from the air, with a banner like a landmark\'s, once, and keeps it on the map', async () => {
+test('flying near a settlement finds it from the air, with a toast like a landmark\'s, once, and keeps it on the map', async () => {
   const out = await game.evaluate(async ([cx, cz]) => {
     const sim = window.SeaplaneSim;
     await sim.startTask('free');
     const landmarks = sim.service('landmarks');
     const village = await sim.world.cabinInChunk(cx, cz);
-    const banners = [], events = [];
-    // the banner's title comes with the event; its line under the title is read off the page
-    const offBanner = sim.on('ui:banner', b => banners.push(b.title + ' / ' + document.getElementById('banner-s').textContent));
-    const offFound = sim.on('settlement:found', e => events.push(e));
+    const toasts = [], events = [];
+    // the toast is up when the event comes (the feature shows it first)
+    const toast = document.getElementById('toast');
+    const offFound = sim.on('settlement:found', e => { events.push(e); toasts.push(toast.textContent); });
     // over the water off it, 350 m up, flying toward it (in range, 800 m, about 8 s later)
     const outX = Math.cos(village.waterAngle), outZ = Math.sin(village.waterAngle);
     const headingDeg = (Math.atan2(-outX, outZ) * 180 / Math.PI + 360) % 360;
@@ -196,10 +197,10 @@ test('flying near a settlement finds it from the air, with a banner like a landm
     await sim.debug.renderFrames(1);
     const first = events.length;
     sim.debug.advance(3);
-    offBanner(); offFound();
+    offFound();
     const career = sim.service('career');
     return {
-      far, first, events, banners,
+      far, first, events, toasts,
       sighted: landmarks.sighted().map(site => site.id), id: village.id, saved: sim.store.get('landmarks', null),
       name: career ? career.cabinName(village) : '', crashed: sim.plane.crashed,
     };
@@ -209,7 +210,7 @@ test('flying near a settlement finds it from the air, with a banner like a landm
   assert.equal(out.first, 1, 'found on coming within range');
   assert.equal(out.events.length, 1, 'and only once');
   assert.equal(out.events[0].kind, 'village');
-  assert.ok(out.banners.some(text => text.startsWith(out.name + ' / Fishing village found')), `banners: ${out.banners}`);
+  assert.deepEqual(out.toasts, ['Fishing village found: ' + out.name]);
   assert.ok(out.sighted.includes(out.id));
   assert.equal(out.saved.found[out.id].site, true, 'saved as a settlement');
   game.assertNoErrors();

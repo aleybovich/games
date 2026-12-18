@@ -2,6 +2,7 @@
 :root{
   --glass: rgba(8,14,18,.46);
   --glass-strong: rgba(8,14,18,.78);
+  --msg-bg: #0d171c; /* a message's ground: solid, so nothing under it shows through */
   --line: rgba(220,236,242,.18);
   --ink: #eef4f6;
   --ink-dim: #9fb3ba;
@@ -39,10 +40,10 @@ canvas#gl{position:fixed;left:0;top:0;width:100vw;height:100%;height:100dvh;disp
 .inst .val{font:600 calc(30px + var(--tx))/1.05 var(--f-num);font-variant-numeric:tabular-nums;letter-spacing:.01em}
 .inst .val small{font-size:calc(14px + var(--tx));color:var(--ink-dim);margin-left:3px;font-weight:500}
 .inst .sub{font:500 calc(13px + var(--tx))/1.1 var(--f-num);color:var(--ink-dim);font-variant-numeric:tabular-nums}
-.obj{background:var(--glass-strong);border:1px solid var(--line);border-radius:6px;padding:7px 12px 8px;text-align:center;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
-.obj .t{font:600 calc(11px + var(--tx))/1 var(--f-num);letter-spacing:.16em;text-transform:uppercase;color:var(--nav-text);text-shadow:var(--nav-halo)}
-.obj .s{font:500 calc(15px + var(--tx))/1.3 var(--f-text);margin-top:4px;text-wrap:balance}
-.obj .bar{height:3px;background:rgba(255,255,255,.12);border-radius:2px;margin-top:6px;overflow:hidden}
+.obj{background:var(--msg-bg);border:1px solid var(--line);border-radius:5px;padding:4px 9px 5px;text-align:center;max-width:min(420px,100%);box-sizing:border-box}
+.obj .t{font:600 calc(10px + var(--tx))/1 var(--f-num);letter-spacing:.14em;text-transform:uppercase;color:var(--nav-text);text-shadow:var(--nav-halo)}
+.obj .s{font:500 calc(13px + var(--tx))/1.25 var(--f-text);margin-top:2px;text-wrap:balance}
+.obj .bar{height:3px;background:rgba(255,255,255,.12);border-radius:2px;margin-top:4px;overflow:hidden}
 .obj .bar b{display:block;height:100%;width:0;background:var(--sel);transition:width .2s}
 /* HUD slots for feature widgets (sim.ui.addHudWidget). They sit where nothing is touched: clear of the
    throttle, the stick zone (right 55% of the screen), the flaps and action buttons and the nav map. */
@@ -61,26 +62,22 @@ canvas#gl{position:fixed;left:0;top:0;width:100vw;height:100%;height:100dvh;disp
 .inst.sm{min-width:58px;padding:3px 8px 4px}
 .inst.sm .val{font-size:calc(20px + var(--tx))}
 .inst.sm .sub{font-size:calc(12px + var(--tx))}
-/* short-lived message in the middle of the view (sim.ui.banner) */
-.banner{z-index:4;position:absolute;left:50%;top:max(31%,126px);transform:translateX(-50%);text-align:center;max-width:min(520px,70vw);background:var(--glass-strong);border:1px solid var(--line);border-left:3px solid var(--ink);border-radius:6px;padding:7px 16px 8px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
-/* the banner can be closed: a tap anywhere on it dismisses it (the × is the visible hint) */
-.banner{pointer-events:auto;cursor:pointer;padding-right:34px;padding-left:34px;touch-action:manipulation}
-.banner-x{position:absolute;top:3px;right:3px;width:28px;height:28px;padding:0;display:grid;place-items:center;border:0;border-radius:5px;background:transparent;color:var(--ink-dim);font:400 22px/1 var(--f-text);cursor:pointer}
-.banner-x:hover,.banner-x:focus-visible{color:var(--ink);background:rgba(255,255,255,.08)}
-.banner-x:focus-visible{outline:2px solid var(--sel);outline-offset:1px}
-.banner .t{font:700 calc(24px + var(--tx))/1.05 var(--f-num);letter-spacing:.08em;text-transform:uppercase}
-.banner .s{font:500 calc(14px + var(--tx))/1.3 var(--f-text);color:var(--ink-dim);margin-top:3px}
-.banner.good{border-left-color:var(--good)}.banner.good .t{color:var(--good)}
-.banner.warn{border-left-color:var(--caution)}.banner.warn .t{color:var(--caution)}
-.banner.bad{border-left-color:var(--warn)}.banner.bad .t{color:var(--warn)}
-.warn:not(.banner){z-index:4;position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);font:700 calc(28px + var(--tx))/1 var(--f-num);letter-spacing:.2em;color:var(--caution);text-shadow:0 0 12px rgba(0,0,0,.6);padding:4px 14px;border:2px solid currentColor;border-radius:4px;background:rgba(0,0,0,.28)}
+/* the stall warning (js/core/hud.js), a cockpit warning in the view */
+.warn{z-index:4;position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);font:700 calc(28px + var(--tx))/1 var(--f-num);letter-spacing:.2em;color:var(--caution);text-shadow:0 0 12px rgba(0,0,0,.6);padding:4px 14px;border:2px solid currentColor;border-radius:4px;background:rgba(0,0,0,.28)}
 .warn.red{color:var(--warn)}
-/* short-lived message (sim.ui.toast): a compact line in the left column under the instruments (and the left slot),
-   clear of the aircraft in the middle of the view, the objective panel, the banner and the controls; it wraps
-   rather than reach the top-centre column (half its widest, min(560px,60vw), or with the map min(560px,100vw - 400px)).
-   On a phone held sideways it stands over the left slot instead (below) */
-.toast{position:relative;z-index:4;box-sizing:border-box;max-width:min(320px,calc(50vw - min(280px,30vw) - 20px));font:600 calc(14px + var(--tx))/1.2 var(--f-num);letter-spacing:.03em;text-wrap:balance;background:var(--glass-strong);border:1px solid var(--line);border-left:3px solid var(--sel);border-radius:5px;padding:3px 8px 4px;opacity:0;visibility:hidden;transition:opacity .35s,visibility .35s}
-.toast.on{opacity:1;visibility:visible}
+/* Messages: the task card (#obj), the card slot (a pay slip, a lesson line) and the toast (sim.ui.toast) stack in the
+   top-centre column under the chips, small and on a solid ground, clear of the aircraft in the middle of the view,
+   the instruments, the nav map and the controls. On a phone held upright they go to the edges (below).
+   A tap anywhere on a message closes it (sim.ui.tapToClose, class msg-tap) and does not reach the controls under it */
+.msg-tap{pointer-events:auto;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.slot-card{flex-direction:column;align-items:center;gap:6px;max-width:100%}
+.slot-card:not(:has(> :not([hidden]))){display:none}
+.toast{position:relative;z-index:4;box-sizing:border-box;max-width:min(360px,100%);font:600 calc(13px + var(--tx))/1.2 var(--f-num);letter-spacing:.03em;text-align:center;text-wrap:balance;background:var(--msg-bg);border:1px solid var(--line);border-left:3px solid var(--sel);border-radius:5px;padding:3px 8px 4px;opacity:0;visibility:hidden;transition:opacity .3s,visibility .3s}
+.toast.on{opacity:1;visibility:visible;transition:opacity .3s,visibility 0s} /* takes a tap at once */
+/* its kind (sim.ui.toast's third argument) colours its edge: a landing grade, a find, low fuel, an engine out */
+.toast[data-kind="good"]{border-left-color:var(--good)}
+.toast[data-kind="warn"]{border-left-color:var(--caution)}
+.toast[data-kind="bad"]{border-left-color:var(--warn)}
 .btn{pointer-events:auto;cursor:pointer;background:var(--glass);border:1px solid var(--line);color:var(--ink);border-radius:8px;font:600 calc(13px + var(--tx))/1 var(--f-num);letter-spacing:.12em;text-transform:uppercase;padding:9px 11px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);touch-action:none}
 .btn:focus-visible{outline:2px solid var(--sel);outline-offset:2px}
 .btn:active{background:rgba(111,224,255,.22)}
@@ -190,14 +187,11 @@ canvas#gl{position:fixed;left:0;top:0;width:100vw;height:100%;height:100dvh;disp
 /* on tall screens the enlarged map drops below the objective box instead of covering it */
 @media (min-height:560px){.nav.lg{top:calc(126px + env(safe-area-inset-top,0px));--ms:clamp(170px,min(calc(100vh - 276px),42vw),520px)}}
 @media (pointer:coarse){.nav-h button{width:30px;height:28px}.nav-rc{width:36px;height:36px}.nav-h .lbl b{display:none}.nav{--ms:clamp(150px,27vh,210px)}}
-@media (orientation:landscape){.hud.map-on .tc{max-width:min(560px,calc(100vw - 400px))}.hud.map-on .toast{max-width:min(320px,calc(50vw - min(280px,50vw - 200px) - 20px))}}
+@media (orientation:landscape){.hud.map-on .tc{max-width:min(560px,calc(100vw - 400px))}}
 /* Text size Medium: the left slot is 20 px wider (the aircraft panel keeps to one row) and the top bar keeps clear
    of it */
 html[data-text-size="medium"] .slot-left{max-width:216px}
-@media (orientation:landscape){html[data-text-size="medium"] .hud.map-on .tc{max-width:min(560px,calc(100vw - 456px))}
-  html[data-text-size="medium"] .hud.map-on .toast{max-width:min(320px,calc(50vw - min(280px,50vw - 228px) - 20px))}}
-/* ... and the banner starts lower, under an objective panel with two lines of text at the larger size */
-html[data-text-size="medium"] .banner{top:max(31%,138px)}
+@media (orientation:landscape){html[data-text-size="medium"] .hud.map-on .tc{max-width:min(560px,calc(100vw - 456px))}}
 
 /* overlays */
 .ov{position:fixed;inset:0;z-index:5;display:flex;align-items:center;justify-content:flex-start;padding:calc(16px + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) calc(16px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));background:linear-gradient(90deg,rgba(6,12,16,.86) 0%,rgba(6,12,16,.62) 46%,rgba(6,12,16,0) 80%);overflow:auto}
@@ -258,10 +252,9 @@ kbd{font:600 calc(12px + var(--tx))/1 var(--f-num);border:1px solid var(--line);
 .loading[hidden]{display:none!important}
 /* a phone held upright (every control scheme works this way up), top to bottom:
    - IAS and ALT, and a compact MAP | CAM | MENU row that clears them; the aircraft panel under IAS and ALT; the toast
-     under MAP | CAM | MENU, right of the aircraft panel and above the nav map
-   - from --pt-y down: the top-centre chips (wind, clock) and the objective panel at the left, the nav map at the right
-     beside them
-   - from --pt-mid down (under both): the school's caption, the pay slip, the banner a little lower
+     under MAP | CAM | MENU at the right edge, right of the aircraft panel and above the nav map
+   - from --pt-y down: the top-centre chips (wind, clock), the task card and the card slot (a pay slip, a lesson line)
+     at the left edge, the nav map at the right beside them
    - the flash and the warning mid-view
    - the throttle and its readouts at the bottom left; the action button standing over the flaps at the right, and
      the coach pad over both */
@@ -279,11 +272,12 @@ kbd{font:600 calc(12px + var(--tx))/1 var(--f-num);border:1px solid var(--line);
   .tc{left:calc(12px + env(safe-area-inset-left,0px));transform:none;align-items:flex-start;top:var(--pt-y);max-width:calc(100vw - 24px)}
   .hud.map-on .tc{max-width:calc(100vw - 212px)}
   .tc-row{flex-wrap:wrap;justify-content:flex-start}
-  .obj{text-align:left}
-  #banner{top:calc(var(--pt-mid) + 64px)} /* an id: it outranks the Text size Medium rule above */
+  .obj,.toast{text-align:left}
+  .slot-card{align-items:flex-start}
+  .obj .s{font-size:calc(12px + var(--tx))}
   .flash{top:50%}
   .tc-row{min-height:0}
-  .toast{position:fixed;top:calc(50px + env(safe-area-inset-top,0px));right:calc(12px + env(safe-area-inset-right,0px));max-width:calc(100vw - 236px);font-size:calc(12px + var(--tx));line-height:1.15;padding:3px 7px 4px}
+  .toast{position:fixed;top:calc(50px + env(safe-area-inset-top,0px));right:calc(12px + env(safe-area-inset-right,0px));max-width:calc(100vw - 236px);font-size:calc(11px + var(--tx));line-height:1.15;padding:2px 6px 3px}
   html[data-text-size="medium"] .toast{max-width:calc(100vw - 248px)}
   .br{flex-direction:column}
   html[data-text-size="medium"] .tr .btn{padding:9px 6px;letter-spacing:.03em}
@@ -301,7 +295,6 @@ kbd{font:600 calc(12px + var(--tx))/1 var(--f-num);border:1px solid var(--line);
   .menu-panel .tag{display:none}
   .menu-panel .go{padding:10px 20px}
   .tab{padding:7px 10px}
-  .banner .t{font-size:calc(19px + var(--tx))}
   .inst .val{font-size:calc(24px + var(--tx))}
   .big{width:70px;height:70px}
   .big.act{min-width:70px;border-radius:35px}
@@ -310,12 +303,12 @@ kbd{font:600 calc(12px + var(--tx))/1 var(--f-num);border:1px solid var(--line);
      panels in the left slot above */
   .btn.eng{height:38px}
   .thr-col:has(.slot-throttle:not(:empty)) .track{height:calc(42vh - 50px)}
-  .obj .s{font-size:calc(13px + var(--tx))}
-  /* the toast stands over the left slot, in the same cell under the instruments, for the few seconds it shows:
-     under the slot it would reach the power read-out */
-  .tl{display:grid;grid-template-columns:max-content;justify-items:start;align-items:start;row-gap:6px}
-  .tl > .slot-left,.tl > .toast{grid-row:2;grid-column:1}
-  .toast{font-size:calc(13px + var(--tx));line-height:1.15}
+  /* a phone held sideways: the column is short (the aircraft is under it), so the messages are smaller and the task
+     card steps aside while a card (a pay slip, a lesson line) shows */
+  .tc{gap:4px}
+  .obj .s{font-size:calc(12px + var(--tx))}
+  .toast{font-size:calc(12px + var(--tx));line-height:1.15;padding:2px 7px 3px}
+  .tc:has(> .slot-card > :not([hidden])) > .obj{display:none}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 /* performance overlay (?perf): js/core/perf-overlay.js */

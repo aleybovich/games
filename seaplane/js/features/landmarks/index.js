@@ -1,9 +1,9 @@
 // Landmarks found and named (docs/ARCHITECTURE.md 4.24). The core puts the rare landmarks into the world
 // (js/core/landmark-sites.js, landmark-view.js); this feature is what the pilot gets for flying to one: the first
-// time the aircraft comes within range it is found, named with a banner, written into the logbook and put on the
+// time the aircraft comes within range it is found, named with a toast, written into the logbook and put on the
 // nav map for good. Wiring only: the saved finds (discovery-model.js), names (names-model.js), the map layer
 // (map-view.js), two settings and the 'landmarks' service (other features ask it for names and for sights).
-import { BANNER_S, LOG_ENTRY_TYPE, LOOK_EVERY_S, MAP_SETTING, RANGE_SETTING, SIGHTS_MAX_M, STORE_KEY } from './config.js';
+import { LOG_ENTRY_TYPE, LOOK_EVERY_S, MAP_SETTING, RANGE_SETTING, SIGHTS_MAX_M, STORE_KEY, TOAST_S } from './config.js';
 import {
   foundCount, foundIds, isFound, isSite, landmarksInRange, markFound, parseLandmarkId, restoreFinds, serializeFinds,
 } from './discovery-model.js';
@@ -73,7 +73,7 @@ export function install(sim) {
 
   function announce(record) {
     const report = findReport(record, foundCount(state));
-    sim.ui.banner(report.banner.title, { text: report.banner.text, kind: 'good', seconds: BANNER_S });
+    sim.ui.toast(report.toast, TOAST_S, 'good');
     const log = sim.service('flightlog');
     if (log) {
       const data = { id: record.id, kind: record.kind, name: landmarkName(record), x: record.x, z: record.z };
@@ -89,7 +89,7 @@ export function install(sim) {
     sim.emit('landmark:found', describe(record));
   }
 
-  /** A settlement seen from the air for the first time: found, on the map from now on, with a banner like a landmark's. */
+  /** A settlement seen from the air for the first time: found, on the map from now on, with a toast like a landmark's. */
   function sight(site) {
     if (!markFound(state, site.id, Date.now(), true)) return;
     sighted.set(site.id, site);
@@ -98,7 +98,7 @@ export function install(sim) {
     const report = sightingReport(site, name);
     // one the pilot has docked at already is no news: it is only noted
     if (docked(site)) return;
-    sim.ui.banner(report.banner.title, { text: report.banner.text, kind: 'good', seconds: BANNER_S });
+    sim.ui.toast(report.toast, TOAST_S, 'good');
     const log = sim.service('flightlog');
     if (log) log.record({ type: LOG_ENTRY_TYPE, title: report.log.title, detail: report.log.detail, data: { id: site.id, kind: site.kind, name, x: site.x, z: site.z } });
     sim.emit('settlement:found', { id: site.id, kind: site.kind, name, what: siteWord(site.kind), x: site.x, z: site.z });
@@ -107,7 +107,7 @@ export function install(sim) {
   function look() {
     const radiusM = RANGE_SETTING.radiusM[range.get()] || RANGE_SETTING.radiusM[RANGE_SETTING.default];
     const near = landmarksInRange(state, sim.world.landmarks(), plane.pos, radiusM);
-    // one find at a time: a second one in range is found at the next look, after the first banner
+    // one find at a time: a second one in range is found at the next look, after the first toast
     if (near.length) {
       find(near[0]);
       return;

@@ -10,6 +10,8 @@ import { acceptedText, hangarModel, paneModel, startLabel } from './menu-model.j
 
 const CHIP_SLOT = 'bottom-left';
 const CHIP_ID = 'career-money';
+const SLIP_SLOT = 'card'; // under the task card (css/base.css)
+const SLIP_ID = 'career-slip';
 const NOTE_OWNER = 'career';
 
 /**
@@ -22,6 +24,7 @@ export function createWorkUi(sim, journey, docks, actions) {
   const chip = createMoneyChip();
   const slip = createSlipCard();
   let chipWidget = null;
+  let slipWidget = null;
   let slipLeftS = 0;
   /** The Work tab shows the board or the hangar. */
   let view = 'board';
@@ -140,13 +143,15 @@ export function createWorkUi(sim, journey, docks, actions) {
 
   /** job:done: the pay slip for a few seconds. */
   function showSlip(done) {
-    sim.ui.banner(null); // a "cabin found" or landing-grade banner would sit on top of it
     slip.show(done.slip, done.money);
+    if (!slipWidget) slipWidget = sim.ui.addHudWidget({ id: SLIP_ID, slot: SLIP_SLOT, element: slip.element });
     slipLeftS = SLIP_SHOW_S;
   }
 
   function hideSlip() {
     slip.hide();
+    if (slipWidget) slipWidget.remove();
+    slipWidget = null;
     slipLeftS = 0;
   }
 
@@ -170,6 +175,7 @@ export function createWorkUi(sim, journey, docks, actions) {
     if (result.crashed && journey.working()) sim.ui.resultNote(NOTE_OWNER, crashNote());
   }
 
+  sim.ui.tapToClose(slip.element, hideSlip);
   sim.on('job:done', showSlip);
   sim.on('frame', onFrame);
   sim.on('menu:open', hideSlip);

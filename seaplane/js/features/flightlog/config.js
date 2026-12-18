@@ -74,7 +74,7 @@ export const BOUNCE_MIN_AIR_S = 0.3;
 export const GO_AROUND_S = 5;
 
 /* ---- showing the grade ---- */
-export const GRADE_BANNER_S = 4.5;
+export const GRADE_TOAST_S = 4.5;
 /** Tasks that coach or rate the landing themselves (Landing school's two lessons): the grade is logged but not put on the screen. */
 export const QUIET_TASK_IDS = ['school', 'school-fly'];
 

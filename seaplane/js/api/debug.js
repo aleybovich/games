@@ -17,7 +17,6 @@
   function advance(seconds) {
     const frames = Math.round(seconds * FRAMES_PER_SECOND);
     let done = 0;
-    endRewindHold(); // scripted flying goes on at once after a rewind
     while (done < frames && mode === 'fly') {
       skipCinematic(); // and a replay (sim.cinematic) is skipped: scripted flying goes on
       if (mode !== 'fly') break; // the replay's end finished the task
@@ -35,7 +34,6 @@
    */
   function frame(dtS, options) {
     const o = options || {};
-    endRewindHold();
     let frames = 0;
     const stop = SIM.on('frame', function () {
       frames++;
@@ -135,7 +133,6 @@
       crashReason: st.crashReason,
       lastTouch: lastTouchCopy(),
       liftoff: st.liftoff ? Object.assign({}, st.liftoff) : null,
-      rewindHoldS: Math.max(0, rewindHold.leftS),
       cinematic: CINE.active,
       trim: trimState.position,
       trimAbsorbed: trimState.absorbed,

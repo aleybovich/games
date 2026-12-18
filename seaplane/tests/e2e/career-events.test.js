@@ -135,15 +135,26 @@ test('a distress call in flight: a radio card to take or pass; taken, a red seco
   });
   assert.ok(layout.width < layout.viewport * 0.7, `a small card: ${layout.width} of ${layout.viewport} px`);
 
-  await game.page.click('.wk-radio-take');
+  // a tap on the card beside its buttons hides it; the call is still offered and Y still takes it
+  await game.page.click('.wk-radio-t');
+  await game.advance(0.5);
+  const tapped = await game.evaluate(report);
+  assert.equal(tapped.radio, null, 'the card is hidden');
+  assert.equal(tapped.call.state, 'offer', 'the call waits: an offer nobody answers passes after its time');
+  await game.page.keyboard.press('KeyY');
   await game.advance(0.5);
   const taken = await game.evaluate(report);
   assert.equal(taken.call.state, 'taken');
+  assert.ok(taken.radio, 'taken, the card shows again with the news of the survivors');
   assert.equal(taken.mark.kind, 'alert', 'the survivors are marked in red');
   assert.ok(Math.hypot(taken.mark.x - taken.call.run.at.x, taken.mark.z - taken.call.run.at.z) < 1, 'the marker is on the survivors');
   assert.equal(taken.money, offered.money, 'voluntary: nothing is paid for taking it');
   const stillJob = await game.evaluate(() => window.SeaplaneSim.service('career').job().id);
   assert.equal(stillJob, job.id, 'the job aboard goes on');
+  // a button on the card works (a click on it does not hide the card): Hand on passes the call
+  await game.page.click('.wk-radio-drop');
+  await game.advance(0.5);
+  assert.equal((await game.evaluate(report)).call, null, 'Hand on: the call is passed on');
   game.assertNoErrors();
 });
 
