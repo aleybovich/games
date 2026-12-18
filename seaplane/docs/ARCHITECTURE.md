@@ -34,6 +34,9 @@ seaplane/
     structure-model.js settlement-model.js   buildings as numbers (houses, a church, a lighthouse tower, hulls, log
                            piles, masts) and what stands on a settlement's lots, pure (unit-tested); cabin-view.js
                            merges them into the cabin's meshes (4.7)
+    outpost-model.js       how an outpost's main building looks (a cabin, a two-storey house, a boathouse, a fishing
+                           hut and rack, a store, a cluster, a keeper's house) and what stands beside it, pure
+                           (unit-tested); cabin-view.js merges it in too (4.7)
     landmark-model.js landmark-view.js   the landmarks' shapes as numbers, pure (unit-tested), and their meshes, the
                            lighthouse's light, the waterfall's streaks, mist and steam (4.7)
     postfx.js particles.js
@@ -129,7 +132,8 @@ The site is static (GitHub Pages, `.nojekyll`). three.js r128 comes from the CDN
    `sim.features.ready` becomes true and `features:ready` is emitted.
 
 Within the core, `landmark-sites.js`, `structure-model.js` and `settlement-model.js` load right after
-`cabin-sites.js` (before `cabin-view.js` and `chunks.js`, which use them when called); `landmark-model.js` and
+`cabin-sites.js`, and `outpost-model.js` right after `dock-model.js` (all before `cabin-view.js` and `chunks.js`, which
+use them when called); `landmark-model.js` and
 `landmark-view.js` load after `warmup.js`, because the view registers its materials for warm-up as it loads and
 `chunks.js` only calls it once a chunk has arrived.
 
@@ -785,7 +789,7 @@ degrees (0 = north = -z, 90 = east = +x, section 3):
 | `shoreX`, `shoreZ` | where the dock line crosses the waterline |
 | `dockX`, `dockZ` | outer end of the dock (centre of its head), over water at least 2 m deep |
 | `dockLengthM` | from the porch to `dockX, dockZ` (at most 46 m) |
-| `deckY` | dock deck height above the sea (1.1 m) |
+| `deckY` | the dock head's deck height above the sea (1.1 m; a floating head's 0.5 m above the water it floats on) |
 | `berthX`, `berthZ` | where a floatplane stops: on the dock line, 6 m beyond the dock end, usable water 9 m all round |
 | `berthHeadingDeg` | which way a moored floatplane points: across the dock, along its head, turned toward the side the approach comes from |
 | `approachX`, `approachZ` | a point 150 m out on the water from which to taxi straight to the berth |
@@ -795,6 +799,11 @@ degrees (0 = north = -z, 90 = east = +x, section 3):
 | `shelter` | 0..1, the share of 16 directions from the berth that meet land within 800 m (1: a closed cove) |
 | `kind` | what the place is: `'cabin'`, `'village'`, `'lighthouse'`, `'logging'`, `'research'` or `'boat'` (below) |
 | `lots` | where a settlement's other buildings stand: `[{ x, z, y, row, column }]`; empty for a cabin and a boat |
+| `house` | its main building: `'cabin'`, `'twostorey'`, `'boathouse'`, `'fishing'`, `'store'`, `'cluster'` or `'keeper'` (below; none for a boat) |
+| `houseSide` | `1` or `-1`: the side of the dock line (model x, below) where its other buildings stand |
+| `dock` | `'jetty'` (a straight pier and a T-head), `'lpier'` (an L-shaped pier), `'quay'` (stone) or `'pontoon'` (a floating head) |
+| `deckFloats` | true for a floating head: it rides the waves, its `deckY` is above the water there |
+| `dockWalk` | the walk from the door of the main building to the middle of the dock head: `[{ x, y, z }]` (world x, z; `y` the top of what is walked on), below |
 
 "Usable water" means sea bed at least 1.5 m down (`heightAt < -1.5`). Cabin, shore, dock end
 and berth lie on one straight line, in that order.
@@ -829,22 +838,71 @@ self-contained (no outside names but its `heightAt` argument).
 The model (`js/core/cabin-view.js`) is built for every loaded chunk of 32 segments or finer and
 fitted to the ground as drawn: floor levelled on braced posts, porch, steps down to the dock (landings
 a metre or longer are planked like it), then the dock. Coarser chunks (the far rings) get a far level of
-detail instead (`buildFarCabin`: the cabin as a block under its roof, the dock as two slabs from the
-waterline; two draw calls, no shadow), so a distant cabin and its dock still show. In cabin chunks the
-trees and boulders that would stand in the cabin, on the dock or in the berth are left out
-(`keepsClearOfSite`); no other chunk changes.
+detail instead (`buildFarCabin`: the main building without windows on a block from below the ground, the dock as
+slabs along its walk; two or three draw calls, no shadow), so a distant outpost and its dock still show. In cabin
+chunks the trees and boulders that would stand in the main building, a boathouse, on the dock or in the berth are
+left out (`keepsClearOfSite`); no other chunk changes.
+
+**How an outpost looks: `house`, `dock`, `dockWalk`** (PLAN row 46). No two outposts need look alike: the record
+says what stands there, chosen by a hash of the chunk (`lookSalt`) where the ground allows, and
+`js/core/outpost-model.js` how it looks, by a hash of the site (`cabinSeed`: wall colour, roof shape, pitch and
+finish, a porch roof, a chimney, a flagpole with a pennant), in Norwegian colours (falu red, ochre, white, tar brown,
+grey blue; white or cream trim, green, blue or red doors; slate, red tile, red sheet, tarred felt or sod roofs).
+Every main building's front wall is the cabin's (model z 2.5 m) and its door opens onto the porch, so the porch,
+the steps and the walk are where they always were.
+
+| `house` | What stands there | Share |
+|---|---|---|
+| `cabin` | the small cabin (6 x 5 m): a hip, gable, gable-to-the-water or sod roof | the rest (about 25 %) |
+| `twostorey` | a house of two floors (7.6 x 6.2 m) under a gable | 16 % |
+| `boathouse` | the cabin, and a boathouse (naust) at the waterline 8 m beside the dock line, gable and doors to the water, half on a stone footing, half on posts over the water; only where the shore there is a beach clear of the head | 20 % |
+| `fishing` | a fishing hut (5 x 4.2 m) and a drying rack (hjell) hung with fish beside it | 16 % |
+| `store` | a large red store (8 x 6.6 m), its gable to the water: double doors, a loft door and a hoist beam | 12 % |
+| `cluster` | a small cabin, a storehouse on posts (stabbur) beside it and a woodshed on the other side | 14 % |
+| `keeper` | a lighthouse station's keeper's house, white under a red roof; where the station has no lot, its lantern tower (9.5 m, a red cap, the light that turns at night) is built onto the house | lighthouses |
+
+A larger building than the cabin is kept only where its footprint is dry and level enough and its floor at most
+1.2 m higher than the cabin's would be (`floorY` is then its floor); else the site has the cabin. A settlement's main
+building is a cabin, a two-storey house or a store in the colour of its kind (the beach and the lots are the
+settlement's). The other buildings stand on `houseSide`.
+
+| `dock` | What it is | Share |
+|---|---|---|
+| `jetty` | the pier straight out along the dock line to the T-head | the rest; always at a village and a camp (their boats and rafts lie along it) unless a quay |
+| `lpier` | straight out to a corner 1 m past the waterline, a landing across to `+x` 3.9 m, then a pier along it that meets the head at its end (over water all the way) | 26 % |
+| `quay` | a causeway of dressed stone courses capped with slabs, a stone head; only where the dock reaches 15 m or less | 20 % |
+| `pontoon` | the pier to a landing, a railed ramp 4.2 m down to a floating head (two floats under it) that rides the waves; `deckY` 0.5, `deckFloats` true | 24 % |
+
+Every style ends in the same head (9.6 x 3 m, centred on `dockX, dockZ`, its berth face, fenders, bollards, cleats,
+ladder, the lamp at the shoreward -x corner and the free +x corner for a windsock), so the berth, the collision
+skirts and the docking logic are the same at every dock. Planks come in four weathered palettes (brown, silvered
+grey, fresh pine, dark tarred) and the pier carries a few things along its -x edge (barrels, lobster pots, a coil of
+rope, a heap of net, a crate), leaving its middle clear.
+
+`dockWalk` is the way people walk between the door and the aircraft (the passengers and the dock hands of the work
+game, the rescue's people): the door (porch floor), the porch front, the foot of the steps (a straight stair line;
+the treads as drawn may stand higher where the ground asks), along the pier and round the L's corners, down the
+ramp onto a floating head, to the middle of the head (the walking people keep to a lane beside it, `deck-model.js`
+`lane`, 4.15). Every leg runs along the dock line or across it (model axes),
+never climbs on the way out and never turns back; the points are world x, z, with `y` above the sea (on a floating
+head above the water there: add the wave height, as `deckFloats` says). The rescue's deck (`deck-model.js`
+`cabinDeck`) takes its rectangles, the point where it comes onto the head (`entry`) and where somebody from the shore
+sets off from it. In model space (the cabin's: origin at its centre, `x` along the shore, `z` out along the dock):
+world `x = site.x + x * sin(waterAngle) + z * cos(waterAngle)`, `z = site.z - x * cos(waterAngle) + z * sin(waterAngle)`.
 
 **What a site is: `kind` and `lots`** (PLAN piece 31). Most sites are a cabin (`kind: 'cabin'`, `lots: []`). A chunk's
-hash may wish its site to be more (`kindWish`: a fishing village 24 %, a lighthouse station 10 %, a logging camp 12 %,
-a research station 8 %, an anchored fishing boat 10 %), and the site is that where the ground or the water allows;
-else it stays a cabin. Everything else in the record keeps its meaning, so whatever docks at a cabin docks at these
+hash may wish its site to be more (`kindWish`: a fishing village 24 %, a logging camp 12 %, a research station 8 %, an
+anchored fishing boat 10 %), and the site is that where the ground or the water allows; else it stays a cabin. A site
+on a cape is a **lighthouse station** whatever the chunk wished (but a village or a boat): its cabin has water at
+least 1 m deep within 120 m along 66 % or more of 24 rays round it (`seawardShare`, `capeShare`; a straight shore
+gives about a half, a cove less). That is about one site in seven, never in a cove. Everything else in the record keeps its meaning, so whatever docks at a cabin docks at these
 (the work game, the windsock on the dock, the rescue pier, the nav map):
 
 | `kind` | What stands there | `lots` |
 |---|---|---|
 | `cabin` | the cabin and its dock | none |
 | `village` | houses (9 to 11 m wide, every other one of two floors) in white, red, ochre and blue behind the cabin under bright tile, green and blue roofs, a church among them, up to four red boathouses at the water's edge either side of the pier, skiffs moored at the dock | 4 to 9 |
-| `lighthouse` | a red and white tower (27 m) with a light that turns at night, a keeper's house | 1 or 2 |
+| `lighthouse` | a red and white tower (16 to 27 m) with a light that turns at night on its first lot and a red store on the next; the keeper's house is the main building, and carries the lantern where there is no lot | 0 to 2 |
 | `logging` | log piles, an open shed, a skidder, a raft of logs by the dock | 1 to 4 |
 | `research` | huts, a radome, a 30 m mast, solar panels, a weather station | 1 or 2 |
 | `boat` | no cabin and no dock: a 22 m trawler (red hull, white wheelhouse) at anchor 22 m off where the dock would end | none |
@@ -856,9 +914,9 @@ shore, ground between 1 m below and 5 m above the water), where the boathouses s
 **boat** the record is re-derived for the hull: `x, z` its middle (`y` 0), `dockX, dockZ` on its seaward half, the
 berth 6 m beyond that (the aircraft lies along the hull, its wing over the bulwark, 1.2 m clear), `deckY` and
 `floorY` the deck (1.3 m), `dockLengthM` 0, and the lane, the runway and the shelter measured again from the new
-berth; `shoreX, shoreZ` stay the shore behind it. Measured over 25 x 25 chunks round home: 29 cabins, 9 villages,
-8 lighthouse stations, 5 camps, 4 research stations, 3 boats; from home the nearest are the lighthouse station
-'-3,-1' (1.9 km), the village '2,0' (3.4 km) and the boat '0,-4' (3.9 km).
+berth; `shoreX, shoreZ` stay the shore behind it. Measured over 41 x 41 chunks round home: 21 lighthouse stations
+among 138 outposts; from home the nearest are the cabins '-3,-1' and '1,-1' (1.9 km), the village '2,0' (3.4 km),
+the boat '0,-4' (3.9 km) and the lighthouse station '3,2' (4.4 km, its lantern on the keeper's house).
 
 The buildings are numbers first (`js/core/structure-model.js`: a kit of houses, a church, a lighthouse tower, hulls,
 log piles, masts, as lists of dock parts, flat triangles and quads; `js/core/settlement-model.js`: what stands on
@@ -959,8 +1017,11 @@ in a wing's way there anyway. At the berth itself, 6 m off the dock end, nothing
 posts: room for an aircraft lying along the head (`berthHeadingDeg`), but tail to the dock its float sterns (4.85 m
 behind its middle) reach the fender line, so the work game parks an aircraft 0.8 m further out (4.18).
 - **Cost.** A layout is a list of boxes and posts written straight into one vertex-coloured geometry per material:
-  a cabin's dock is merged into the cabin's own meshes, so a cabin and its dock are four draw calls (timber, roof,
-  glass, the lamp's halo), about 20,000 vertices. Every dock uses `cabinMats`, which are compiled while the game
+  a cabin's dock is merged into the cabin's own meshes, so a cabin and its dock are at most four draw calls (timber,
+  roof, glass, the lamp's halo; the roof mesh only when something on the site has a slate roof, the glass only when
+  it has windows), about 20,000 vertices whatever the house and dock (PLAN row 46). A floating pontoon head adds two
+  (the pontoon and its ramp, which move with the waves: `updateCabinFloats`), a lighthouse's lantern one more
+  (its beacon light). Every dock uses `cabinMats`, which are compiled while the game
   loads (`js/core/warmup.js`): a dock coming into view compiles nothing.
 - **Home** (`js/core/home-site.js`, `planHomeDock` / `layoutHomeDock` in `dock-model.js`). Every flight starts at
   `START` (`sim.world.home`): x -526, z 82, heading 025, on 7.8 m of water off the west shore of the start bay, with
@@ -1585,7 +1646,8 @@ showCargo({ dock, count, kinds, mode }) -> a job's load on a dock and the two do
                           the last one is there; clear(): done and nobody on the float; stuck(): the float hand
                           waits out on the float for the deck; landing(): as showSurvivors'
 ```
-A dock is given as the work game records it: `{ shape: 'cabin', dockX, dockZ, waterAngle, deckY, dockLengthM }`,
+A dock is given as the work game records it: `{ shape: 'cabin', dockX, dockZ, waterAngle, deckY, dockLengthM,
+dockWalk, deckFloats }` (4.7),
 `{ shape: 'home', x, z, heading }` or `{ shape: 'pier', x, z, facing }` (an outpost pier of `sim.world.addDock`);
 `rescue/deck-model.js` `deckOf` turns each into a deck people walk (rects, clutter, where they wait and stand; the
 numbers are the core's, `js/core/dock-model.js`, checked in the unit tests). The aircraft's engine is stopped while
@@ -1693,6 +1755,17 @@ the door onto the float, step up onto the deck where the aircraft lies, walk the
   float to where the deck is nearest, a long step up onto the deck (`stepOntoDeck`) and along it (`deckWalk`) each
   to a place of their own, where they turn to the aircraft and wave. Should the aircraft drift off with somebody on
   the float for 4 s, they go back up into the cabin and the engine is given back. Nobody is left out on a float.
+  A cabin dock's deck (`cabinDeck`) is read from the record's walk (`dockWalk`, 4.7) whatever its layout: the head
+  (every layout has the same one, so its clutter, the crates, the drum, the lamp and the windsock corner, is the
+  same), a rectangle for each leg of the pier, `entry` where the walk comes onto the head, and the `lane` people
+  walk up and down the pier: each leg of the walk at the pier's height `LANE_OFF_M` (0.35 m) off its line, away
+  from the edge the props stand on (on an L's run out to the head toward the dock line, clear of the windsock
+  corner), across a landing along its middle, round the L's corners; `laneY` its height. A floating head (`floats`)
+  has the head alone as its deck, riding the waves as drawn (`bobScale` 0.85, as the home pontoon), and its `ramp`
+  ({ x, footZ: where it rests on the head, the middle of its landing plate; topZ, topY: its hinge at the pier });
+  its lane runs from the ramp's top along the middle of the pier's landing (clear of its lamp and bollard), then
+  the lane. `deckWalk` between the head and a place up the walk follows the lane (`laneNearest`, `laneCorners`),
+  round what stands on the head (`clearWalk`), so no corner is cut over the water.
 
 **Passengers** (`passengers/`, PLAN row 43). The people of a passenger flight or a scenic tour, not people in
 trouble: calm (they stand about, nobody waves or hails), no life jackets, about half with a backpack
@@ -1703,9 +1776,14 @@ drift-off rule are the survivors' (`people-model.js`, which takes the passengers
 `passengers-model.js` (pure) has their own journeys, `route-model.js` (pure) the ways on the docks, and
 `passengers-view.js` draws them through `rescue/crowd-view.js`.
 - *Coming down.* One after the other 1.4 s apart, from where the dock leaves the picture: on a cabin dock from up to
-  7 m up its walk; at home 9 m along the pier and down the gangway (`HOME_SHORE`: its line, length and the pier's
-  height are the core's `defaultDockConfig().home`, checked in the unit tests; the feet follow the ramp's slope, down
-  its middle between the rails). Each fades in over the first 1.8 m (`FADE_M`) and walks to a place of its own
+  7 m up its walk (2 m short of the foot of the steps on a short one), along the deck's `lane` whatever the layout:
+  down a straight jetty or stone quay, round the corners of an L-shaped pier and onto the head at its end, or along
+  the pier to a floating head's ramp and down the ramp onto the head (the frames `pier` at the pier's height and
+  `ramp` from the riding head up to the hinge: the feet follow the ramp as it tilts with the waves, down its middle
+  between the rails; a way that would begin or end less than `FADE_M` up the pier begins or ends at the ramp's top,
+  so nobody fades across the hinge); at home 9 m along the pier and down the gangway (`HOME_SHORE`: its line, length
+  and the pier's height are the core's `defaultDockConfig().home`, checked in the unit tests; the feet follow the
+  ramp's slope, down its middle between the rails). Each fades in over the first 1.8 m (`FADE_M`) and walks to a place of its own
   (`waitSpot`: on the cabin dock's head along its middle, clear of the crates, the drum, the lamp and the windsock;
   on the pontoon in two lines, each filled from its far end so nobody walks past somebody standing). The corners of
   every walk go round people standing and the clutter (`clearWalk`).
@@ -1717,7 +1795,16 @@ drift-off rule are the survivors' (`people-model.js`, which takes the passengers
   reach leaves the one at the edge standing there (they let the float go and wait for it, `again`); should the
   aircraft drift off altogether (85 m, nobody on it) they go back to their places and wait to be asked again.
 - *Getting out.* `land(dock)`: out of the door, onto the float, a step up onto the deck (`stepOffFloat`), then off
-  up the dock toward the shore the way they came (`wayAshore`), fading out over the last 1.8 m.
+  up the dock toward the shore the way they came (`wayAshore`: round the head's clutter to where the lane meets it,
+  up the lane; from a float laid against the pier itself, onto the lane beside them and up it), fading out over the
+  last 1.8 m. The walk to the edge where the float lies (`walkOnDeck`) is round the clutter on the head, along the
+  lane when the float lies against the pier.
+- *Every layout* is checked in `tests/unit/missions-dock-layouts.test.js` on real sites of the world (jetties, L-piers,
+  quays, pontoons, lighthouse stations), every step of everybody against the dock as the core lays it out
+  (`layoutCabinDock`): feet on its boards or its ramp at their height (also with the pontoon lifted by a swell), never
+  over the water, clear of its posts, rails, props, crates, lamp and windsock, the dock hands clear of the pallet;
+  and the traffic's taxi in to the berth and its mooring there clear of the dock. Pictures:
+  `node tests/harness/layout-walk-shots.mjs`.
 - *Fading.* `crowd-view.js` honours `member.opacity`: a figure that is neither fully there nor gone gets its own
   transparent copy of the paint (made once, on the first fade) and casts no shadow while it fades; a solid figure
   shares the one material as before.
@@ -1737,7 +1824,9 @@ there and the engine is given back, and once the float is back against the deck 
   joint chain).
 - *The stack* (`stack-model.js`, pure): the kinds of piece (sizes in m; each fits a cabin door), one row on a 13 cm
   pallet with layers on top, the pallet's place on each kind of deck (clear of the clutter, the walk, the places
-  survivors wait and the edge a float comes to) and where the hands idle.
+  survivors wait and the edge a float comes to; on a cabin dock whose walk comes onto the head at its end, an
+  L-shaped pier, on the head's other half, `cabinEnd`) and where the hands idle. The crew's deck has the pallet as
+  clutter (`palletClutter`), so a hand's walk between the head and the pier goes round it.
 - *Drawn* by `cargo-view.js`: the figures (`crowd-view.js`), one plain mesh per piece sharing one geometry per kind
   (`piece-view.js`: the crate with its battens, the carton with its tape, the sack, the keg and the gas bottle, the
   case, the cooler, the timber bundle; about 40 to 200 triangles each, the people's vertex-coloured material), the
@@ -1979,11 +2068,13 @@ whenLoaded()         -> Promise, resolved (to the number of cabins) once the cab
                         are listed by cabins() and drawn on the map (their records are looked up again at load)
 ```
 - **Places that are more than a cabin** (the record's `kind`, 4.7) are named after what they are, from the same
-  root: "Heron Harbour" (village), "Heron Light" (lighthouse station), "Heron Timber Camp", "Heron Station",
+  root: "Heron Harbour" (village), "Heron Lighthouse" (lighthouse station), "Heron Timber Camp", "Heron Station",
   "MV Heron" (boat) (`KIND_NAMES`). An id alone does not say what the place is, so `cabinName(id)` looks the record up
   among the cabins found and loaded and falls back to the cabin's name. Finding one says what it is ("Fishing
   village found · the 3rd place on your map"); jobs to one carry what such a place needs (`KIND_GOODS`,
-  `KIND_PASSENGERS`: lamp parts to a light, loggers to a camp, instruments to a station), drawn with the same random
+  `KIND_PASSENGERS`: food and building materials to a lighthouse station on its cape, `LIGHTHOUSE_NEEDS`: groceries,
+  provisions, fresh water, cement, timber, roofing felt, window glass, lamp parts; keepers, inspectors and masons
+  fly there; loggers to a camp, instruments to a station), drawn with the same random
   numbers as a cabin's, so loads and pay are unchanged; a dock (`dockOfCabin`) carries `kind` only when it is one.
 - **Names** (`names-model.js`) come from the cabin id alone, so they are never saved and are the same in every
   save: a root and a suffix, "Heron Arm", "Lindvik Cabin". 48 words of the coast take a water suffix (Arm, Cove,

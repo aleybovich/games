@@ -143,7 +143,11 @@ test('a cabin record says where the cabin, its dock, the berth and the way in ar
   const numbers = ['cx', 'cz', 'x', 'y', 'z', 'floorY', 'padReliefM', 'waterAngle', 'dockHeadingDeg', 'shoreX', 'shoreZ', 'dockX',
     'dockZ', 'dockLengthM', 'deckY', 'berthX', 'berthZ', 'berthHeadingDeg', 'approachX', 'approachZ', 'approachHeadingDeg',
     'openWaterM', 'runwayM', 'runwayHeadingDeg', 'shelter'];
-  assert.deepEqual(Object.keys(cabin).sort(), numbers.concat('id', 'kind', 'lots').sort(), 'the documented fields, no more and no less');
+  const look = ['house', 'houseSide', 'dock', 'dockWalk', 'deckFloats']; // how it looks (ARCHITECTURE 4.7, PLAN row 46)
+  assert.deepEqual(Object.keys(cabin).sort(), numbers.concat('id', 'kind', 'lots', look).sort(), 'the documented fields, no more and no less');
+  assert.equal(typeof cabin.house, 'string', 'which buildings stand there');
+  assert.equal(typeof cabin.dock, 'string', 'which dock');
+  assert.ok(Array.isArray(cabin.dockWalk) && cabin.dockWalk.length >= 2, 'the walk from the door to the dock head');
   assert.equal(cabin.kind, 'cabin', 'what the place is: this one a plain cabin');
   assert.deepEqual(cabin.lots, [], 'a cabin has no other buildings');
   assert.equal(cabin.id, '1,-1', 'id is "cx,cz"');

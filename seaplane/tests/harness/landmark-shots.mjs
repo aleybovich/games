@@ -17,7 +17,7 @@ const SEAPLANE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 
 // name, 'site' (a cabin record) or 'landmark', the chunk it is in: the nearest of its kind to home
 const PLACES = [
   ['village', 'site', 2, 0],
-  ['lighthouse-station', 'site', -3, -1],
+  ['lighthouse-station', 'site', -7, 3],
   ['fishing-boat', 'site', 0, -4],
   ['research-station', 'site', -2, 5],
   ['logging-camp', 'site', 6, 6],

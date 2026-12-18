@@ -37,6 +37,13 @@ export const GOODS_KINDS = Object.freeze({
   'A generator part': ['crate'],
   'Pump spares': ['crate'],
   'Winter stores': ['sack', 'carton'],
+  'Provisions': ['sack', 'carton'],
+  'Fresh water': ['keg'],
+  'Coffee and flour': ['sack', 'carton'],
+  'Tinned food': ['carton', 'crate'],
+  'Cement': ['sack'],
+  'Roofing felt': ['bundle'],
+  'Window glass': ['crate'],
 });
 export const DEFAULT_KINDS = Object.freeze(['crate', 'carton']);
 

@@ -15,7 +15,7 @@ const DESKTOP = { width: 1280, height: 720 };
 const SETTLE_S = 2.5;
 const CABIN = '1,-1'; // a cabin 1.9 km north-east of home, across the bay
 const VILLAGE = '2,0';
-const LIGHTHOUSE = '-3,-1';
+const LIGHTHOUSE = '3,2'; // on a cape, its lantern on the keeper's house
 /** The approach: from this far off the face and back along it, the nose turned this much toward the dock. */
 const APPROACH = { offM: 7.3, backM: 10, intoDeg: 25 };
 /** Nearer in, for a pilot who then holds the nose against the dock. */
@@ -227,6 +227,16 @@ test('docked at a work cabin with a job taken: the rudder turns the aircraft awa
     return { mode: sim.mode(), job: !!sim.service('career').job(), running: engine.running, idleHold: engine.idleHold };
   });
   assert.deepEqual(loaded, { mode: 'fly', job: true, running: true, idleHold: null }, 'the job is aboard, the engine runs, the lever is free');
+  // freight or passengers: the engine stops while they come aboard; the pilot waits for them, then leaves
+  let held = true;
+  for (let s = 0; s < 240 && held; s += 2) {
+    await game.advance(2);
+    held = await game.evaluate(() => {
+      const engine = window.SeaplaneSim.aircraft.engine;
+      return !engine.running || !!engine.idleHold;
+    });
+  }
+  assert.equal(held, false, 'whoever came aboard is aboard, and the engine runs again');
   await leave(CABIN, 0.4, 60);
   game.assertNoErrors();
 });

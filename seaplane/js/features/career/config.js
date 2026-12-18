@@ -89,12 +89,12 @@ export const HOMESTEAD_SUFFIXES = ['Cabin', 'Landing', 'Dock', 'Camp'];
 
 /**
  * The places that are more than a cabin (the record's `kind`, js/core/cabin-sites.js) are named after what they
- * are: the chunk's root with these words before and after it ("Heron Harbour", "Lindvik Light", "MV Osprey").
+ * are: the chunk's root with these words before and after it ("Heron Harbour", "Lindvik Lighthouse", "MV Osprey").
  * A plain cabin keeps the name the lattice gives it.
  */
 export const KIND_NAMES = {
   village: { before: '', after: ' Harbour' },
-  lighthouse: { before: '', after: ' Light' },
+  lighthouse: { before: '', after: ' Lighthouse' },
   logging: { before: '', after: ' Timber Camp' },
   research: { before: '', after: ' Station' },
   boat: { before: 'MV ', after: '' },
@@ -218,10 +218,18 @@ export const LONG_HAUL_RADIUS_M = 25000;
 export const SUPPLY_MIN_KG = 60;
 export const SUPPLY_STEP_KG = 10;
 export const SUPPLY_GOODS = ['Groceries', 'Propane', 'Timber', 'Hardware', 'Paint and tools', 'Feed and seed'];
+/**
+ * What a lighthouse station needs (it stands alone on its cape): food for the keepers, and materials to keep the
+ * tower and the houses standing against the weather.
+ */
+export const LIGHTHOUSE_NEEDS = {
+  food: ['Groceries', 'Provisions', 'Fresh water', 'Coffee and flour', 'Tinned food'],
+  building: ['Cement', 'Timber', 'Roofing felt', 'Window glass', 'Paint and tools', 'Lamp parts'],
+};
 /** What goes to a place that is more than a cabin, by its kind, instead of SUPPLY_GOODS. */
 export const KIND_GOODS = {
   village: ['Mail and parcels', 'Ice and bait', 'Groceries', 'Fishing gear', 'Engine parts', 'School books'],
-  lighthouse: ['Lamp parts', 'Mail and parcels', 'Groceries', 'Paint and tools', 'Fuel drums'],
+  lighthouse: LIGHTHOUSE_NEEDS.food.concat(LIGHTHOUSE_NEEDS.building),
   logging: ['Chainsaw parts', 'Diesel', 'Groceries', 'Wire rope', 'Hardware'],
   research: ['Instruments', 'Sample cases', 'Batteries', 'Groceries', 'Radio parts'],
   boat: ['Ice and bait', 'Net floats', 'Engine parts', 'Groceries'],
@@ -229,7 +237,7 @@ export const KIND_GOODS = {
 /** And who flies there, instead of PASSENGER_KINDS. */
 export const KIND_PASSENGERS = {
   village: [['a fisherman', 'fishermen'], ['a teacher', 'teachers'], ['a villager', 'villagers'], ['a weekender', 'weekenders']],
-  lighthouse: [['a lighthouse keeper', 'lighthouse keepers'], ['an inspector', 'inspectors']],
+  lighthouse: [['a lighthouse keeper', 'lighthouse keepers'], ['an inspector', 'inspectors'], ['a mason', 'masons']],
   logging: [['a logger', 'loggers'], ['a forester', 'foresters']],
   research: [['a scientist', 'scientists'], ['a student', 'students']],
   boat: [['a deckhand', 'deckhands'], ['a skipper', 'skippers']],

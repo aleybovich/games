@@ -9,7 +9,7 @@ import { launchGame } from '../harness/game.mjs';
 
 const ARTIFACTS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'artifacts');
 const DESKTOP = { width: 1280, height: 720 };
-const NEAREST = '-3,-1'; // the place nearest to home (1.9 km north-west, over the hills): a lighthouse station
+const NEAREST = '-3,-1'; // the place nearest to home (1.9 km north-west, over the hills): a cabin
 const SECOND = '1,-1'; // the next one (1.9 km north-east, across the bay)
 const THIRD = '2,0'; // a fishing village
 /** Longer than the time the aircraft has to sit at the berth (BERTH_DWELL_S). */
@@ -62,17 +62,17 @@ test('taxiing up to a berth in free flight discovers the cabin', async () => {
   await game.advance(SETTLE_S);
   const found = await game.evaluate(report);
   const name = await game.evaluate(id => window.SeaplaneSim.service('career').cabinName(id), NEAREST);
-  assert.match(name, /^[A-Z][a-z]+ Light$/, name);
-  assert.equal(record.kind, 'lighthouse');
+  assert.match(name, /^[A-Z]\S* [A-Z][a-z]+$/, name);
+  assert.equal(record.kind, 'cabin');
   assert.deepEqual(found.cabins, [{ id: NEAREST, name, discovered: true, berthX: record.berthX }]);
   assert.equal(found.berthed, NEAREST, 'the service knows the aircraft is at this berth');
-  assert.deepEqual(found.toast, { text: 'Lighthouse station found: ' + name, kind: 'good' });
+  assert.deepEqual(found.toast, { text: 'Cabin found: ' + name, kind: 'good' });
   assert.equal(found.saved.v, 1);
   assert.equal(found.saved.sites[NEAREST].discovered, true);
   assert.ok(found.saved.sites[NEAREST].discoveredAt > 0);
   assert.equal(found.lastLog.type, 'cabin');
-  assert.equal(found.lastLog.title, 'Lighthouse station found · ' + name);
-  assert.equal(found.lastLog.detail, '1.9 km NW of home · the 1st place found');
+  assert.equal(found.lastLog.title, 'Cabin found · ' + name);
+  assert.equal(found.lastLog.detail, '1.9 km NW of home · the 1st cabin found');
   assert.deepEqual(found.lastLog.data, { id: NEAREST, name, x: record.x, z: record.z });
   assert.deepEqual(found.events, [NEAREST], 'cabin:discovered once');
   // the toast goes after a few real seconds, longer than software GL takes to draw a frame: show

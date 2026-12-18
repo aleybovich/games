@@ -5,6 +5,8 @@
 // `home`: the pontoon, the gangway at z 4.6 from its outer edge, the pier at 1.1 m), checked in the unit tests. Pure.
 
 import { PASSENGERS } from '../config.js';
+import { laneCorners, laneLength, laneNearest, lanePoint, onHead } from '../rescue/deck-model.js';
+import { clearWalk, deckWalk } from '../rescue/pier-model.js';
 
 /** The home dock beyond the pontoon (home model space = the home deck's axes). */
 export const HOME_SHORE = Object.freeze({
@@ -52,8 +54,9 @@ export function waitSpot(deck, index) {
   return spots[Math.min(spots.length - 1, Math.max(0, index))];
 }
 
-/** How far up a cabin dock's walk people go (m from the head's shoreward edge). */
+/** How far up a cabin dock's walk people go (m from the head's shoreward edge; a record without a walk: its pier). */
 function cabinUpM(deck) {
+  if (deck.lane) return cabinWay(deck).upM;
   const walk = deck.rects && deck.rects[1];
   if (!walk) return 0;
   const lengthM = walk.z1 - walk.z0;
@@ -61,11 +64,42 @@ function cabinUpM(deck) {
 }
 
 /**
- * The frames beyond the deck itself (the home dock's gangway and pier), placed in the deck's axes: [{ id, x, z (its
- * origin), turn (its yaw against the deck's), y (fixed height; null: the deck's own height there), topY and runM (a
- * ramp from the deck's height up to topY over runM) }]. Its own +z leads away from the deck.
+ * The way up a cabin dock's walk (deck-model.js lane), by its layout: { upM (how far up it people go: CABIN_UP_M, or
+ * CABIN_UP_SHORT_M short of the foot of the steps; on a floating head counted from the ramp's foot), rampM (a floating
+ * head's ramp, along the dock line from its foot to its top; 0: none), pierM (how far along the pier's lane from the
+ * head, or from the ramp's top, the way ends) }. On a floating head a way that would end less than FADE_M up the pier
+ * ends at the ramp's top instead, so that people fade on the pier, or on the ramp, and not across the two.
+ */
+function cabinWay(deck) {
+  const laneM = laneLength(deck.lane);
+  const rampM = deck.ramp ? deck.ramp.topZ - deck.ramp.footZ : 0;
+  let upM = Math.max(0, Math.min(CABIN_UP_M, rampM + laneM - CABIN_UP_SHORT_M));
+  if (rampM > 0 && upM > rampM && upM - rampM < FADE_M) upM = rampM;
+  return { upM, rampM, pierM: Math.max(0, upM - rampM) };
+}
+
+/** The corners from where the walk comes onto a cabin dock's head (onto it: x, z) to a place on it, along its back. */
+function headTo(onto, spot, corners) {
+  corners.push(onto.x, CABIN_BACK_Z);
+  if (Math.abs(spot.x - onto.x) > 0.05) corners.push(spot.x, CABIN_BACK_Z);
+  corners.push(spot.x, spot.z);
+  return corners;
+}
+
+/**
+ * The frames beyond the deck itself (the home dock's gangway and pier; a floating cabin head's ramp and pier),
+ * placed in the deck's axes: [{ id, x, z (its origin), turn (its yaw against the deck's), y (fixed height; null: the
+ * deck's own height there), topY and runM (a ramp from the deck's height up to topY over runM) }]. Its own +z leads
+ * away from the deck.
  */
 export function shoreFrames(deck) {
+  if (deck.shape === 'cabin' && deck.ramp) {
+    const R = deck.ramp;
+    return [
+      { id: 'ramp', x: R.x, z: R.footZ, turn: 0, y: null, topY: R.topY, runM: R.topZ - R.footZ },
+      { id: 'pier', x: 0, z: 0, turn: 0, y: deck.laneY, topY: deck.laneY, runM: 0 },
+    ];
+  }
   if (deck.shape !== 'home') return [];
   const S = HOME_SHORE;
   return [
@@ -82,12 +116,42 @@ export function shoreFrames(deck) {
 export function wayAshore(deck, from) {
   if (deck.shape === 'home') return homeAshore(from);
   if (deck.shape !== 'cabin') return [];
+  if (deck.lane) return laneAshore(deck, from);
   const up = cabinUpM(deck);
-  const across = clampTo(from.x, -2.9, 2.9);
-  const corners = [];
-  if (from.z < -0.2) corners.push(across, -0.35);
-  corners.push(0, CABIN_BACK_Z, 0, CABIN_HEAD_EDGE_Z + up);
+  const corners = clearWalk(from, { x: 0, z: CABIN_BACK_Z }, deck.clutter, []);
+  corners.push(0, CABIN_HEAD_EDGE_Z + up);
   return [{ frame: 'dock', corners, fade: true }];
+}
+
+/** Off a cabin dock with a walk in its record: to where the walk meets the head, up the pier (down a ramp's), fading. */
+function laneAshore(deck, from) {
+  const way = cabinWay(deck);
+  const lane = deck.lane;
+  const corners = [];
+  if (way.rampM > 0) {
+    // the head floats: across it to the ramp's foot, up the ramp, along the pier
+    clearWalk(from, { x: deck.ramp.x, z: CABIN_BACK_Z }, deck.clutter, corners);
+    corners.push(deck.ramp.x, deck.ramp.footZ);
+    if (way.pierM <= 0) {
+      return [{ frame: 'dock', corners, fade: false }, { frame: 'ramp', corners: [0, way.rampM], fade: true }];
+    }
+    return [
+      { frame: 'dock', corners, fade: false },
+      { frame: 'ramp', corners: [0, way.rampM], fade: false },
+      { frame: 'pier', corners: laneCorners(lane, 0, way.pierM, []), fade: true },
+    ];
+  }
+  if (!onHead(deck, from)) {
+    // stepped up onto the walk itself: onto its lane and up it, at least far enough to fade out on the way
+    const near = laneNearest(lane, from);
+    const endM = Math.min(laneLength(lane), Math.max(way.upM, near.along + FADE_M + 0.5));
+    corners.push(near.x, near.z);
+    return [{ frame: 'dock', corners: laneCorners(lane, near.along, endM, corners), fade: true }];
+  }
+  const onto = lane[0];
+  clearWalk(from, { x: onto.x, z: CABIN_BACK_Z }, deck.clutter, corners);
+  corners.push(onto.x, onto.z);
+  return [{ frame: 'dock', corners: laneCorners(lane, 0, way.upM, corners), fade: true }];
 }
 
 function homeAshore(from) {
@@ -109,11 +173,48 @@ function homeAshore(from) {
 export function wayDown(deck, spot) {
   if (deck.shape === 'home') return homeDown(spot);
   if (deck.shape !== 'cabin') return null;
+  if (deck.lane) return laneDown(deck, spot);
   const up = cabinUpM(deck);
   return {
     start: { frame: 'dock', x: 0, z: CABIN_HEAD_EDGE_Z + up },
     legs: [{ frame: 'dock', corners: [0, CABIN_BACK_Z, spot.x, CABIN_BACK_Z, spot.x, spot.z], fade: true }],
   };
+}
+
+/** Down a cabin dock with a walk in its record: along the pier's lane (and down a ramp) to the head, to the spot. */
+function laneDown(deck, spot) {
+  const way = cabinWay(deck);
+  const lane = deck.lane;
+  if (way.rampM > 0) {
+    const onHeadCorners = headTo({ x: deck.ramp.x, z: deck.ramp.footZ }, spot, []);
+    if (way.pierM <= 0) {
+      return {
+        start: { frame: 'ramp', x: 0, z: way.upM },
+        legs: [{ frame: 'ramp', corners: [0, 0], fade: true }, { frame: 'dock', corners: onHeadCorners, fade: false }],
+      };
+    }
+    const top = lanePoint(lane, way.pierM);
+    return {
+      start: { frame: 'pier', x: top.x, z: top.z },
+      legs: [
+        { frame: 'pier', corners: laneCorners(lane, way.pierM, 0, []), fade: true },
+        { frame: 'ramp', corners: [0, 0], fade: false },
+        { frame: 'dock', corners: onHeadCorners, fade: false },
+      ],
+    };
+  }
+  const start = lanePoint(lane, way.upM);
+  const corners = laneCorners(lane, way.upM, 0, []);
+  return { start: { frame: 'dock', x: start.x, z: start.z }, legs: [{ frame: 'dock', corners: headTo(lane[0], spot, corners), fade: true }] };
+}
+
+/**
+ * The way across a deck between two places of it (deck axes): round what stands on the head (clearWalk); between the
+ * head and a cabin dock's walk along its lane (pier-model.js deckWalk). Pushes the corners after `from`.
+ */
+export function walkOnDeck(deck, from, to, corners) {
+  if (deck.shape === 'cabin' && deck.lane && !deck.floats && (!onHead(deck, from) || !onHead(deck, to))) return deckWalk(from, to, corners, deck);
+  return clearWalk(from, to, deck.clutter, corners);
 }
 
 function homeDown(spot) {
@@ -140,25 +241,4 @@ export function fadeShare(fadingIn, leftM, doneM) {
   return clampTo((fadingIn ? doneM : leftM) / FADE_M, 0, 1);
 }
 
-/**
- * Clear of what stands on a deck (clutter: [x, z, radius]): the corners of a straight walk from `from` to `to` (both
- * { x, z }) pushed onto `corners`, with a corner round anything in the way (radius + 0.45 m off its middle, on the
- * side the walk passes it). Returns corners.
- */
-export function clearWalk(from, to, clutter, corners) {
-  const dx = to.x - from.x;
-  const dz = to.z - from.z;
-  const length = Math.hypot(dx, dz);
-  for (const [x, z, radius] of clutter || []) {
-    if (length < 1e-6) break;
-    const along = ((x - from.x) * dx + (z - from.z) * dz) / (length * length);
-    if (along <= 0 || along >= 1) continue;
-    const side = ((x - from.x) * dz - (z - from.z) * dx) / length;
-    if (Math.abs(side) >= radius + 0.3) continue;
-    // leave the thing on the side it is on: the corner goes the other way, out past its edge
-    const away = side >= 0 ? -1 : 1;
-    corners.push(x + away * (dz / length) * (radius + 0.45), z - away * (dx / length) * (radius + 0.45));
-  }
-  corners.push(to.x, to.z);
-  return corners;
-}
+export { clearWalk };

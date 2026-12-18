@@ -71,7 +71,9 @@ test('a loaded chunk carries its cabin record and a model: the full one near, th
     assert.equal(chunk.far, chunk.segs < seen.minSegs, `chunk (${chunk.cx},${chunk.cz}) at ${chunk.segs} segments: far model ${chunk.far}`);
   }
 
-  assert.deepEqual(seen.materials.sort(), ['glass', 'roof', 'timber'], 'three meshes: timber, roof, glass');
+  // timber, glass and, under a slate roof, the roofing (a tiled, sod or tarred roof is timber-coloured, js/core/outpost-model.js)
+  assert.ok(seen.materials.includes('timber') && seen.materials.includes('glass'), `meshes: ${seen.materials}`);
+  assert.ok(seen.materials.length <= 3 && seen.materials.every(name => ['timber', 'roof', 'glass'].includes(name)), `meshes: ${seen.materials}`);
   assert.equal(seen.sprites, 1, 'and the halo of the dock lamp');
   assert.equal(seen.shadows, true);
   assert.ok(Math.abs(seen.chunkOrigin[0] + seen.position[0] - cabin.x) < 1e-6, 'placed at the cabin x');
@@ -84,16 +86,16 @@ test('a loaded chunk carries its cabin record and a model: the full one near, th
   assert.ok(seen.timberBox.maxZ > dockEndZ + 1 && seen.timberBox.maxZ < dockEndZ + 2, 'the dock reaches the dock end of the record');
   assert.ok(seen.timberBox.maxZ < dockEndZ + 6 - 3, 'and stops well short of the berth');
   assert.ok(seen.timberBox.minY >= -3.01 && seen.timberBox.minY < 0, 'the dock piles stand in the water');
-  assert.ok(seen.timberBox.maxY > cabin.floorY + 5 && seen.timberBox.maxY < cabin.floorY + 7, 'the chimney tops the cabin');
+  assert.ok(seen.timberBox.maxY > cabin.floorY + 4 && seen.timberBox.maxY < cabin.floorY + 12, `the roof, a chimney or a flagpole tops it: ${seen.timberBox.maxY - cabin.floorY}`);
 });
 
 test('the cabin stands clear of the drawn ground and its dock clear of the waves', async () => {
   const fit = await game.evaluate(([cx, cz]) => {
-    /* global cabinFrame, walkLevels, cabinSites */
+    /* global cabinFrame, cabinDockPlan, cabinHouseLook, walkLevels, cabinSites */
     const sim = window.SeaplaneSim;
     const site = chunks.get(chunkKey(cx, cz)).cabin;
-    const frame = cabinFrame(site, sim.world.heightAt);
-    const levels = walkLevels(frame);
+    const frame = cabinFrame(site, sim.world.heightAt, cabinHouseLook(site));
+    const levels = walkLevels(frame, cabinDockPlan(site, frame).walkEndZ);
     let lowestClearance = Infinity;
     let climbs = false;
     let tallestStep = 0;

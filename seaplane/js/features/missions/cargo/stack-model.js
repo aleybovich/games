@@ -36,12 +36,15 @@ export const PALLET = Object.freeze({ heightM: 0.13, gapM: 0.05, marginM: 0.06, 
  * the berth's axes), turned by yaw so that its front (its own +z) faces the way the hands come from; and where the
  * two hands stand about when idle. Each is clear of what stands on that deck (its clutter, the windsock, the walk to
  * the shore, the places survivors wait and stand) and of the edge where a float comes alongside.
- *   cabin: on the head's -x half, shoreward, its front toward the water.
+ *   cabin: on the head's -x half, shoreward, its front toward the water (the walk comes onto the head in its middle).
+ *   cabinEnd: a cabin dock whose walk comes onto the head at its -x end (an L-shaped pier, deck-model.js entry): on
+ *     the +x half, between the middle and the crates.
  *   home: on the pontoon ahead of the berth, its front toward the aircraft's side.
  *   pier: on the outpost pier between the crates and the shed, its front toward the pier's middle.
  */
 export const PALLET_SPOTS = Object.freeze({
   cabin: Object.freeze({ x: -2.3, z: 0.86, yaw: Math.PI, rest: Object.freeze([[-0.95, 0.3], [-3.7, -0.45]]) }),
+  cabinEnd: Object.freeze({ x: 1.4, z: 0.86, yaw: Math.PI, rest: Object.freeze([[-0.05, 0.3], [-2.3, -0.45]]) }),
   home: Object.freeze({ x: -4.72, z: -2.3, yaw: Math.PI / 2, rest: Object.freeze([[-4.0, -0.6], [-4.3, 0.6]]) }),
   pier: Object.freeze({ x: 0.74, z: -5.6, yaw: -Math.PI / 2, rest: Object.freeze([[-0.45, -4.4], [-0.5, -6.6]]) }),
 });
@@ -58,9 +61,33 @@ export function kindOf(kinds, index) {
   return PIECES[kind] ? kind : DEFAULT_KIND;
 }
 
-/** The pallet's spot on a deck (deck-model.js) by its shape. */
+/** A cabin dock's walk comes onto its head this far or further toward its -x end (an L-shaped pier) (m). */
+const END_ENTRY_M = 2;
+
+/** The pallet's spot on a deck (deck-model.js) by its shape, and on a cabin dock by where its walk comes onto the head. */
 export function palletSpot(deck) {
+  if (deck.shape === 'cabin' && deck.entry && deck.entry.x < -END_ENTRY_M) return PALLET_SPOTS.cabinEnd;
   return PALLET_SPOTS[deck.shape] || PALLET_SPOTS.cabin;
+}
+
+/** A pallet cell is covered by a circle this much wider than half its diagonal (m). */
+const PALLET_CLUTTER_MARGIN_M = 0.05;
+
+/**
+ * The pallet as what stands on the deck (deck-model.js clutter: [x, z, radius] in the deck's axes): circles along it,
+ * each over a share of it no longer than about 0.7 m, for the walks that go round it.
+ */
+export function palletClutter(spot, size) {
+  const count = Math.max(1, Math.ceil(size.widthM / 0.7));
+  const cell = size.widthM / count;
+  const radius = Math.hypot(cell, size.depthM) / 2 + PALLET_CLUTTER_MARGIN_M;
+  const out = [];
+  const at = { x: 0, z: 0 };
+  for (let k = 0; k < count; k++) {
+    palletToDeck(spot, -size.widthM / 2 + cell * (k + 0.5), 0, at);
+    out.push([at.x, at.z, radius]);
+  }
+  return out;
 }
 
 /**
