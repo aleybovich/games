@@ -1,0 +1,125 @@
+// The arithmetic of flying, docking and getting shot at.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { cruiseSpeed, massLockReason, MASS_LOCK_RANGE, cabinHeat, boostTank, absorb, scannerBlip } from '../../js/model/flight-model.js';
+import { stationContact, clearToEnter, autoDockGoal, PORT_RADIUS, PORT_INNER_Z, PORT_OUTER_Z, MAX_DOCK_SPEED, RING_RADIUS, STATION_KINDS, radialOf } from '../../js/model/station-model.js';
+import { DIFFICULTIES, difficultyOf, shieldRegen, SHIELD_REST_SECONDS, SHIELD_TRICKLE, threatLevel, pirateCount, heavyChance, aimError } from '../../js/model/balance.js';
+import { SHIPS, isHostile, scaledStats, bountyFor } from '../../js/model/ships.js';
+import { newCareer } from '../../js/model/career.js';
+
+test('cruise is faster in open space and never stalls', () => {
+  assert.ok(cruiseSpeed(100) > 0);
+  assert.ok(cruiseSpeed(50000) > cruiseSpeed(5000));
+  assert.equal(cruiseSpeed(1e9), cruiseSpeed(1e8));
+});
+
+test('mass lock: hostiles first, then anything big and near', () => {
+  assert.equal(massLockReason(1e6, true), 'hostiles');
+  assert.equal(massLockReason(MASS_LOCK_RANGE - 1, false), 'mass');
+  assert.equal(massLockReason(MASS_LOCK_RANGE + 1, false), null);
+});
+
+test('a star heats the cabin as you close in', () => {
+  assert.equal(cabinHeat(1e9, 18000), 0);
+  assert.ok(cabinHeat(2000, 18000) > cabinHeat(12000, 18000));
+  assert.ok(cabinHeat(0, 18000) <= 1.2);
+});
+
+test('the afterburner drains in its rated seconds and refills on its own', () => {
+  let tank = 1;
+  for (let t = 0; t < 4; t += 0.1) tank = boostTank(tank, true, 0.1, 4);
+  assert.ok(tank < 0.02);
+  for (let t = 0; t < 10; t += 0.1) tank = boostTank(tank, false, 0.1, 4);
+  assert.equal(tank, 1);
+});
+
+test('shields soak damage before the hull', () => {
+  assert.deepEqual(absorb(50, 100, 20), { shield: 30, hull: 100, toHull: 0 });
+  assert.deepEqual(absorb(10, 100, 25), { shield: 0, hull: 85, toHull: 15 });
+  assert.deepEqual(absorb(0, 40, 10), { shield: 0, hull: 30, toHull: 10 });
+});
+
+test('the scanner drops contacts beyond its range and keeps their bearing', () => {
+  assert.equal(scannerBlip({ x: 0, y: 0, z: -9000 }, 8000), null);
+  const ahead = scannerBlip({ x: 0, y: 400, z: -4000 }, 8000);
+  assert.ok(ahead.y < 0 && ahead.lift > 0 && ahead.x === 0);
+});
+
+test('docking: slow and lined up gets in; fast, crooked or off-centre does not', () => {
+  const inPort = { x: 10, y: 5, z: (PORT_INNER_Z + PORT_OUTER_Z) / 2 };
+  assert.equal(stationContact(inPort, 120, -0.95), 'dock');
+  assert.equal(stationContact(inPort, MAX_DOCK_SPEED + 50, -0.95), 'fast');
+  assert.equal(stationContact(inPort, 120, -0.3), 'misaligned');
+  assert.equal(stationContact(inPort, 120, -0.95, true), 'misaligned');
+  assert.equal(stationContact({ x: PORT_RADIUS + 30, y: 0, z: 100 }, 120, -0.95), 'hull');
+  assert.equal(stationContact({ x: RING_RADIUS, y: 0, z: 0 }, 100, 0), 'ring');
+  assert.equal(stationContact({ x: RING_RADIUS, y: 0, z: 0 }, 100, 0, false, 'spindle'), null);
+  assert.equal(stationContact({ x: 30, y: 0, z: -500 }, 100, 0, false, 'spindle'), 'hull');
+  assert.equal(stationContact({ x: 30, y: 0, z: -500 }, 100, 0, false, 'ring'), null);
+  assert.equal(stationContact({ x: 0, y: 0, z: 900 }, 100, -1), null);
+  for (const kind of Object.keys(STATION_KINDS)) assert.equal(stationContact(inPort, 100, -1, false, kind), 'dock');
+});
+
+test('the docking computer reaches the port from anywhere without touching the station', () => {
+  const starts = [{ x: 0, y: 0, z: 6000 }, { x: 3000, y: 800, z: 2500 }, { x: 200, y: 100, z: -3000 }, { x: -1500, y: 0, z: 0 }, { x: 0, y: 900, z: -300 }];
+  for (const kind of Object.keys(STATION_KINDS)) {
+    for (const start of starts) {
+      const p = { ...start };
+      let docked = false;
+      for (let i = 0; i < 6000 && !docked; i++) {
+        const goal = autoDockGoal(p);
+        const dx = goal.x - p.x, dy = goal.y - p.y, dz = goal.z - p.z;
+        const length = Math.hypot(dx, dy, dz) || 1;
+        const move = Math.min(length, goal.speed * 0.05);
+        p.x += dx / length * move; p.y += dy / length * move; p.z += dz / length * move;
+        const contact = stationContact(p, goal.speed, -1, false, kind);
+        if (contact === 'dock') docked = true;
+        else assert.equal(contact, null, `${kind} from ${JSON.stringify(start)} hit ${contact} at ${JSON.stringify(p)}`);
+      }
+      assert.ok(docked, `${kind} from ${JSON.stringify(start)} never docked (ended ${JSON.stringify(p)})`);
+      assert.ok(radialOf(p) < PORT_RADIUS);
+    }
+  }
+  assert.equal(clearToEnter({ x: 0, y: 0, z: 500 }, 100, -0.99), true);
+  assert.equal(clearToEnter({ x: 0, y: 0, z: 500 }, 100, 0.5), false);
+});
+
+test('difficulty: relaxed hurts least, veteran most, unknown means standard', () => {
+  assert.ok(DIFFICULTIES.relaxed.hurt < DIFFICULTIES.standard.hurt && DIFFICULTIES.standard.hurt < DIFFICULTIES.veteran.hurt);
+  assert.equal(difficultyOf({ difficulty: 'nope' }), DIFFICULTIES.standard);
+  assert.equal(difficultyOf(null), DIFFICULTIES.standard);
+});
+
+test('shields trickle under fire and recharge fully once left alone', () => {
+  assert.equal(shieldRegen(10, SHIELD_REST_SECONDS + 1, 1), 10);
+  assert.equal(shieldRegen(10, 0.1, 1), 10 * SHIELD_TRICKLE);
+});
+
+test('a rookie meets one pirate at a time in safe space; an ace in lawless space meets a pack', () => {
+  const rookie = newCareer();
+  assert.ok(threatLevel(rookie) < 0.05);
+  for (let roll = 0; roll < 1; roll += 0.05) assert.equal(pirateCount(0.2, threatLevel(rookie), 1, roll), 1);
+  const ace = { ...newCareer(), kills: 400, laser: 'beam', up: { shield: 1, engine: 1, hull: 1, energy: 1, ecm: 1 } };
+  assert.ok(threatLevel(ace) > 0.8);
+  assert.ok(pirateCount(1, threatLevel(ace), 1, 0.95) >= 4);
+  assert.ok(pirateCount(1, 1, 1.3, 1) <= 5);
+  assert.ok(heavyChance(0, 0) < heavyChance(1, 0));
+  // the worst a rookie faces on day one, anywhere: never more than two
+  for (let roll = 0; roll <= 1; roll += 0.05) assert.ok(pirateCount(1, threatLevel(rookie), 1, roll) <= 2);
+});
+
+test('rookie pirates spray, aces do not, and relaxed makes everyone worse', () => {
+  assert.ok(aimError(0.2, 1) > aimError(0.9, 1));
+  assert.ok(aimError(0.5, DIFFICULTIES.relaxed.aim) > aimError(0.5, DIFFICULTIES.veteran.aim));
+});
+
+test('ship tables are complete and later galaxies are tougher', () => {
+  for (const [type, ship] of Object.entries(SHIPS)) {
+    assert.ok(ship.hp > 0 && ship.speed > 0 && ship.r > 0, type);
+    assert.ok(ship.skill >= 0 && ship.skill <= 1, type);
+  }
+  assert.ok(scaledStats('jackal', 4).hp > scaledStats('jackal', 0).hp);
+  assert.ok(bountyFor('talon', 0, 0.5) > bountyFor('wasp', 0, 0.5));
+  assert.equal(isHostile({ role: 'pirate' }), true);
+  assert.equal(isHostile({ role: 'trader' }), false);
+});

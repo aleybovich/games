@@ -1,0 +1,316 @@
+// The player's ship in flight: controls to motion, weapons heat, shields, hazards, targeting, cruise, the
+// docking computer, and what happens when the hull gives out.
+import { THREE, v1, v2, v3, q2, forwardOf } from '../engine/three.js';
+import { IS_TOUCH } from '../engine/gfx.js';
+import { updateEngines } from '../engine/ships.js';
+import { explode, sparks, shieldHit } from '../engine/fx.js';
+import { approach, clamp } from '../model/rng.js';
+import { FUEL_TANK_LY, RANKS, rankOf } from '../model/equipment.js';
+import { cruiseSpeed, massLockReason, HOSTILE_LOCK_RANGE, MASS_LOCK_RANGE, cabinHeat, HEAT_DAMAGE_FROM, SCOOP_RANGE, BOOST_FACTOR, boostTank } from '../model/flight-model.js';
+import { stationContact, autoDockGoal, AUTODOCK_RANGE, MAX_DOCK_SPEED } from '../model/station-model.js';
+import { difficultyOf, shieldRegen } from '../model/balance.js';
+import { isHostile } from '../model/ships.js';
+import { game, stats } from './state.js';
+import { msg, flash, emit } from './bus.js';
+import { audio } from './audio.js';
+import { nearestMassDistance } from './world.js';
+import { playerFire, updateCans } from './weapons.js';
+import { dock } from './travel.js';
+
+const TARGET_RANGE = 12000;
+const SENSOR_RANGE = 15000;
+const CRASH_ALTITUDE = 40;
+const LOW_ALTITUDE = 2500;
+const MOUSE_DEADZONE = 0.05;
+const FUEL_SCOOP_RATE = 0.35;   // light-years per second
+
+/* ---------- state questions ---------- */
+
+export function hostileNear(range) {
+  const position = game.player.obj.position;
+  for (const ship of game.npcs) if (ship.alive && ship.target === 'player' && ship.pos.distanceTo(position) < range) return true;
+  for (const missile of game.missiles) if (missile.target === 'player') return true;
+  return false;
+}
+/** Why cruise is unavailable right now: 'hostiles', 'mass' or null. */
+export function massLock() {
+  return massLockReason(nearestMassDistance(game.player.obj.position), hostileNear(HOSTILE_LOCK_RANGE));
+}
+
+/* ---------- commands ---------- */
+
+export function toggleCruise() {
+  if (game.mode !== 'flight' || game.hyper) return;
+  if (game.cruise) { game.cruise = false; msg('Cruise disengaged'); return; }
+  if (game.world.deep) { msg('No gravity well to ride out here', 'warn'); return; }
+  const lock = massLock();
+  if (lock) { msg(lock === 'hostiles' ? 'Mass locked: hostiles nearby' : 'Mass locked: too close to a large body', 'warn'); return; }
+  game.cruise = true; game.autopilot = false;
+  msg('Cruise engaged. Speed scales with distance to the nearest body.');
+  audio.tone(120, 600, 0.6, 'sine', 0.07);
+}
+
+export function toggleDock() {
+  if (game.mode !== 'flight') return;
+  if (game.autopilot) { game.autopilot = false; msg('Docking computer off'); return; }
+  const station = game.world.station;
+  if (!station) return;
+  if (game.player.obj.position.distanceTo(station.pos) > AUTODOCK_RANGE) { msg('Get within 14 km of the station first (cruise with J)', 'warn'); return; }
+  game.autopilot = true; game.cruise = false;
+  msg('Docking computer engaged. Hands off the stick.');
+  audio.beep();
+}
+
+const VIEWS = ['cockpit', 'chase'];
+export function setView(view) {
+  const player = game.player;
+  player.view = view;
+  if (player.model) player.model.visible = view === 'chase';
+  emit('view', view);
+}
+export function cycleView() {
+  const current = VIEWS.indexOf(game.player.view);
+  setView(VIEWS[(current + 1) % VIEWS.length]);
+}
+export function toggleRearView() {
+  setView(game.player.view === 'rear' ? 'cockpit' : 'rear');
+  if (game.player.view === 'rear' && !game.S.up.aft) msg('Rear view. No aft laser fitted.');
+}
+
+/* ---------- targeting ---------- */
+
+function bestTarget(hostileOnly) {
+  const origin = game.player.obj;
+  const facing = forwardOf(origin.quaternion, v2);
+  if (game.player.view === 'rear') facing.negate();
+  let best = null, bestScore = 1e9;
+  for (const ship of game.npcs) {
+    if (!ship.alive) continue;
+    if (hostileOnly && !isHostile(ship)) continue;
+    const to = v1.subVectors(ship.pos, origin.position);
+    const distance = to.length();
+    if (distance > TARGET_RANGE) continue;
+    const score = to.normalize().angleTo(facing) + distance / TARGET_RANGE * 0.8;
+    if (score < bestScore) { bestScore = score; best = ship; }
+  }
+  return best;
+}
+
+export function cycleTarget() {
+  const origin = game.player.obj.position;
+  const player = game.player;
+  const list = game.npcs.filter(ship => ship.alive && ship.pos.distanceTo(origin) < SENSOR_RANGE)
+    .sort((a, b) => (isHostile(b) - isHostile(a)) || (a.pos.distanceTo(origin) - b.pos.distanceTo(origin)));
+  if (!list.length) { player.target = null; msg('No ships in sensor range'); return; }
+  const next = list[(list.indexOf(player.target) + 1) % list.length];
+  if (player.target) player.target.manual = false;
+  next.manual = true;
+  player.target = next;
+  player.targetTimer = 3;
+  audio.beep();
+  const km = next.pos.distanceTo(origin);
+  msg(`Target: ${next.name} · ${km >= 1000 ? (km / 1000).toFixed(1) + ' km' : Math.round(km) + ' m'}`, isHostile(next) ? 'bad' : '');
+}
+
+function autoTarget(dt) {
+  const player = game.player;
+  player.targetTimer -= dt;
+  if (player.targetTimer > 0) return;
+  player.targetTimer = 0.4;
+  const t = player.target;
+  const stale = !t || !t.alive || t.pos.distanceTo(player.obj.position) > TARGET_RANGE || (!isHostile(t) && !t.manual);
+  if (!stale) return;
+  const best = bestTarget(true);
+  if (best) player.target = best; else if (t && !t.alive) player.target = null;
+}
+
+/* ---------- damage ---------- */
+
+/** `fromPos`: where the hit came from, so the shield flares on that side. */
+export function hurtPlayer(amount, fromPos) {
+  if (game.mode !== 'flight') return;
+  const { player, S } = game;
+  amount *= difficultyOf(game.settings).hurt;
+  player.lastHit = 0;
+  if (S.shield > 0) {
+    const soaked = Math.min(S.shield, amount);
+    S.shield -= soaked; amount -= soaked;
+    flash('radial-gradient(ellipse at center,rgba(80,200,255,0) 40%,rgba(80,200,255,.22) 100%)', 1);
+    if (player.view === 'chase' && fromPos) shieldHit(player.obj, 30, fromPos);
+    if (amount <= 0) audio.shieldHit();
+  }
+  if (amount > 0) {
+    S.hull -= amount;
+    flash('radial-gradient(ellipse at center,rgba(255,60,80,0) 30%,rgba(255,60,80,.5) 100%)', 1);
+    player.shake = Math.max(player.shake, 0.6);
+    audio.hit();
+  }
+  if (S.hull <= 0) { S.hull = 0; die('Hull breach. Your Kestrel came apart.'); }
+}
+
+export function die(reason) {
+  if (game.mode === 'dead') return;
+  const { player, S } = game;
+  game.mode = 'dead';
+  game.cruise = false; game.autopilot = false; game.hyper = null;
+  if (player.model) player.model.visible = false;
+  const where = player.obj.position.clone().addScaledVector(forwardOf(player.obj.quaternion, v1), 40);
+  explode(where, 2.2);
+  audio.boom(2, 0);
+  emit('hud', false);
+  emit('tunnel', false);
+  const ejected = !!S.up.pod && !game.world.deep;
+  emit('dead', { reason, ejected, rank: RANKS[rankOf(S.kills)][1], kills: S.kills, earned: S.earned });
+}
+
+/** A collision: bounce back to where you were, lose speed, take damage. */
+export function bump(text, damage) {
+  const player = game.player;
+  const hit = damage == null ? Math.max(8, player.speed * 0.12) : damage;
+  player.obj.position.copy(player.prev);
+  player.speed = -Math.min(80, player.speed * 0.3);
+  player.throttle = 0;
+  game.autopilot = false; game.cruise = false;
+  msg(text, 'bad');
+  hurtPlayer(hit / difficultyOf(game.settings).hurt);   // rocks and walls hit as hard on every difficulty
+  player.grace = 0.6;
+}
+
+/* ---------- the frame ---------- */
+
+function readControls(dt) {
+  const { player, input, settings } = game;
+  const keys = input.keys;
+  const invert = settings.invert ? -1 : 1;
+  let pitch = 0, yaw = 0, roll = 0;
+  if (keys.ArrowUp) pitch += invert;
+  if (keys.ArrowDown) pitch -= invert;
+  if (keys.ArrowLeft || keys.KeyA) roll -= 1;
+  if (keys.ArrowRight || keys.KeyD) roll += 1;
+  if (keys.KeyQ) yaw -= 1;
+  if (keys.KeyZ) yaw += 1;
+  if (settings.mouse && input.mouseOn && !input.overUI && !IS_TOUCH) {
+    const eased = v => (Math.abs(v) < MOUSE_DEADZONE ? 0 : (v - Math.sign(v) * MOUSE_DEADZONE) / (1 - MOUSE_DEADZONE));
+    yaw += clamp(eased(input.mx) * 1.25, -1, 1);
+    pitch += clamp(-eased(input.my) * 1.25, -1, 1) * invert;
+  }
+  if (input.stick) {
+    pitch += -input.sy * invert;
+    if (settings.stickRoll) roll += input.sx; else { yaw += input.sx; roll += input.sx * 0.35; }
+  }
+  if (player.view === 'rear') { yaw = -yaw; pitch = -pitch; }   // looking back, the stick still steers what you see
+  if (keys.KeyW) player.throttle = clamp(player.throttle + dt * 0.8, 0, 1);
+  if (keys.KeyS) player.throttle = clamp(player.throttle - dt * 0.8, 0, 1);
+  return { pitch, yaw, roll, boost: !!(keys.ShiftLeft || keys.ShiftRight || input.boost) };
+}
+
+function autoDockControls(station) {
+  const player = game.player;
+  const local = v1.copy(player.obj.position).sub(station.pos).applyQuaternion(station.qInv);
+  const goal = autoDockGoal(local);
+  const world = v3.set(goal.x, goal.y, goal.z).applyQuaternion(station.q).add(station.pos);
+  const toGoal = world.sub(player.obj.position).applyQuaternion(q2.copy(player.obj.quaternion).invert());
+  return { pitch: clamp(Math.atan2(toGoal.y, -toGoal.z) * 2.4, -1, 1), yaw: clamp(Math.atan2(toGoal.x, -toGoal.z) * 2.4, -1, 1), speed: goal.speed };
+}
+
+function checkHazards(dt, facing) {
+  const { player, S, world } = game;
+  const ship = player.obj;
+  if (world.planet) {
+    const altitude = ship.position.length() - world.planet.R;
+    if (altitude < CRASH_ALTITUDE) { S.hull = 0; die('You flew into the planet.'); return false; }
+    player.lowAltitude = altitude < LOW_ALTITUDE;
+  }
+  for (const moon of world.moons) {
+    if (ship.position.distanceTo(moon.pos) < moon.R + CRASH_ALTITUDE) { S.hull = 0; die('You flew into a moon.'); return false; }
+  }
+  if (world.sun) {
+    const toSurface = ship.position.distanceTo(world.sun.pos) - world.sun.R;
+    player.temp = cabinHeat(toSurface, world.sun.R);
+    if (player.temp > HEAT_DAMAGE_FROM) {
+      player.heatDamage += (player.temp - HEAT_DAMAGE_FROM) * 40 * dt;
+      if (player.heatDamage > 3) { hurtPlayer(player.heatDamage); player.heatDamage = 0; }
+    }
+    if (S.up.scoop && toSurface < world.sun.R * SCOOP_RANGE && S.fuel < FUEL_TANK_LY) {
+      S.fuel = Math.min(FUEL_TANK_LY, S.fuel + FUEL_SCOOP_RATE * dt);
+      if (Math.random() < dt * 2) sparks(ship.position.clone().addScaledVector(facing, 30), 0xffc060, 3);
+    }
+  } else player.temp = 0;
+  if (world.belt && player.grace <= 0) {
+    for (const rock of world.belt.rocks) {
+      if (rock.alive && ship.position.distanceToSquared(rock.pos) < (rock.r * 0.92 + 9) ** 2) { bump('Collision with an asteroid!'); break; }
+    }
+  }
+  return game.mode === 'flight';
+}
+
+function checkStation(facing) {
+  const { player, world } = game;
+  const station = world.station;
+  if (!station || player.grace > 0) return;
+  const local = v1.copy(player.obj.position).sub(station.pos).applyQuaternion(station.qInv);
+  const contact = stationContact(local, player.speed, facing.dot(station.axis), game.cruise, station.kind);
+  if (contact === 'dock') dock();
+  else if (contact === 'fast') bump(`Too fast for the port. Keep it under ${MAX_DOCK_SPEED} m/s.`);
+  else if (contact === 'misaligned') bump('Line up with the port before entering.');
+  else if (contact === 'hull') bump('Collision with the station hull!');
+  else if (contact === 'ring') bump('Collision with the habitat ring!');
+}
+
+export function updatePlayer(dt) {
+  const { player, S, input } = game;
+  const ship = player.obj;
+  const st = stats();
+  player.cd -= dt; player.missileCd -= dt; player.ecmCd -= dt; player.lastHit += dt; player.grace -= dt;
+  player.hitMarker = Math.max(0, player.hitMarker - dt);
+  player.kick = Math.max(0, player.kick - dt * 6);
+
+  const controls = readControls(dt);
+  if (game.autopilot && (Math.abs(controls.pitch) > 0.3 || Math.abs(controls.roll) > 0.3 || Math.abs(controls.yaw) > 0.3)) { game.autopilot = false; msg('Docking computer off: manual control'); }
+  let targetSpeed = player.throttle * st.maxSpeed;
+  if (game.autopilot && game.world.station) {
+    const auto = autoDockControls(game.world.station);
+    controls.pitch = auto.pitch; controls.yaw = auto.yaw; controls.roll = 0; controls.boost = false;
+    targetSpeed = Math.min(auto.speed, st.maxSpeed);
+    player.throttle = targetSpeed / st.maxSpeed;
+  }
+  // afterburner: a burst of speed from a tank that refills when you let go
+  const wantBoost = controls.boost && !game.cruise && player.boost > 0.02 && (player.boosting || player.boost > 0.2);
+  if (wantBoost && !player.boosting) audio.boost();
+  player.boosting = wantBoost;
+  player.boost = boostTank(player.boost, wantBoost, dt, st.boost);
+  if (wantBoost) targetSpeed = st.maxSpeed * BOOST_FACTOR;
+
+  // slower ships turn tighter
+  const agility = 1 + (1 - clamp(Math.abs(player.speed) / st.maxSpeed, 0, 1)) * 0.5;
+  const pitchRate = 1.9 * st.turn * agility, yawRate = (game.autopilot ? 1.4 : 1.5 * agility) * st.turn, rollRate = 2.6 * st.turn;
+  player.rot.x = approach(player.rot.x, clamp(controls.pitch, -1, 1) * pitchRate, dt * 5);
+  player.rot.y = approach(player.rot.y, clamp(controls.yaw, -1, 1) * yawRate, dt * 5);
+  player.rot.z = approach(player.rot.z, clamp(controls.roll, -1, 1) * rollRate, dt * 7);
+  ship.rotateX(player.rot.x * dt); ship.rotateY(-player.rot.y * dt); ship.rotateZ(-player.rot.z * dt);
+
+  if (game.cruise) {
+    const toMass = nearestMassDistance(ship.position);
+    if (toMass < MASS_LOCK_RANGE || hostileNear(HOSTILE_LOCK_RANGE)) { game.cruise = false; msg('Cruise dropped: mass lock', 'warn'); }
+    else player.speed = approach(player.speed, cruiseSpeed(toMass), dt * Math.max(2000, player.speed * 1.5));
+  }
+  if (!game.cruise) {
+    const braking = player.speed > Math.max(targetSpeed, st.maxSpeed) * 1.05;
+    player.speed = approach(player.speed, targetSpeed, dt * (braking ? Math.max(900, player.speed * 2) : wantBoost ? 520 : 260));
+  }
+  player.prev.copy(ship.position);
+  const facing = forwardOf(ship.quaternion, new THREE.Vector3());
+  ship.position.addScaledVector(facing, player.speed * dt);
+
+  if ((input.fire || input.keys.Space || input.mouseFire) && !game.hyper) playerFire();
+  player.heat = Math.max(0, player.heat - st.cool * dt);
+  if (player.over && player.heat < 35) player.over = false;
+  S.shield = Math.min(st.maxShield, S.shield + shieldRegen(st.regen, player.lastHit, dt));
+
+  autoTarget(dt);
+  if (!checkHazards(dt, facing)) return;
+  checkStation(facing);
+  if (game.mode !== 'flight') return;
+  updateCans(dt, true);
+  if (player.engines) updateEngines(player.engines, 0.2 + player.throttle * 0.8 + (game.cruise ? 0.7 : 0) + (player.boosting ? 0.9 : 0), game.time);
+}

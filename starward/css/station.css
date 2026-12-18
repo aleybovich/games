@@ -1,0 +1,36 @@
+/* The docked screens. */
+#station{background:radial-gradient(ellipse at center,rgba(3,5,10,.25),rgba(3,5,10,.6))}
+.station-panel{width:min(1000px,100%);height:min(700px,100%);display:flex;flex-direction:column;overflow:hidden}
+.st-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:12px 24px;padding:18px 20px 14px;border-bottom:1px solid var(--line)}
+.st-title{min-width:0}
+.st-head h2{margin:4px 0 2px;font-size:clamp(24px,4vw,34px);letter-spacing:.03em;line-height:1.05}
+.st-sub{color:var(--muted);font-size:13px}
+.st-stats{display:flex;gap:20px;flex-wrap:wrap}
+.st-stats div{display:flex;flex-direction:column;gap:2px}
+.st-stats span{font-family:var(--f-mono);font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+.st-stats b{font-family:var(--f-mono);font-size:18px;font-weight:500;font-variant-numeric:tabular-nums}
+.tabs{display:flex;gap:2px;padding:0 12px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none;flex:0 0 auto;touch-action:pan-x}
+.tabs::-webkit-scrollbar{display:none}
+.tabs button{background:none;border:0;border-bottom:2px solid transparent;padding:13px 14px 11px;font-size:13px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);white-space:nowrap}
+.tabs button.on{color:var(--hud);border-bottom-color:var(--hud)}
+.st-body{flex:1;overflow:auto;padding:6px 20px 20px;-webkit-overflow-scrolling:touch;touch-action:pan-y;min-height:0}
+.st-foot{padding:12px 20px;border-top:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.st-foot .hint{font-family:var(--f-mono);font-size:11.5px;color:var(--muted);flex:1 1 220px;min-width:0}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:12px 2px;border-bottom:1px solid rgba(116,242,224,.08)}
+.row .nm{flex:1 1 190px;min-width:0}
+.row .nm b{font-size:15px;font-weight:600;letter-spacing:.02em}
+.row .nm small{display:block;color:var(--muted);font-size:12.5px;margin-top:2px;line-height:1.4}
+.row .pr{flex:0 0 172px;font-family:var(--f-mono);font-size:13px;font-variant-numeric:tabular-nums;line-height:1.45}
+.row .act{display:flex;gap:5px;margin-left:auto;flex-wrap:wrap;justify-content:flex-end}
+.row .act button{background:rgba(116,242,224,.06);border:1px solid var(--line);color:var(--ink);font-size:12px;font-weight:600;letter-spacing:.06em;padding:8px 10px;border-radius:3px;min-width:44px;text-transform:uppercase}
+.row .act button:hover:not(:disabled){border-color:var(--hud);background:rgba(116,242,224,.14)}
+.row .act button.sell{border-color:rgba(255,181,71,.35)}
+.row .act button:disabled{opacity:.3;cursor:not-allowed}
+.kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px 20px;margin:12px 0}
+.kv div span{display:block;font-family:var(--f-mono);font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+.kv div b{font-size:16px;font-weight:600}
+.bar{height:6px;background:rgba(116,242,224,.12);border-radius:3px;overflow:hidden;margin-top:6px;max-width:320px}
+.bar i{display:block;height:100%;background:var(--hud)}
+/* the news wire at the top of the market */
+.news{margin:12px 0 4px;padding:10px 14px;border-left:2px solid var(--amber);background:rgba(255,181,71,.07);font-size:13px;line-height:1.5;color:#f1dcb8}
+.news b{color:var(--amber);letter-spacing:.04em}
