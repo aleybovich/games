@@ -243,6 +243,39 @@ test('a fuel leak at a dock: REPAIR, and the mechanic walks down the dock for le
   game.assertNoErrors();
 });
 
+/** Page side: the aircraft at rest across the cabin dock's head, `offM` further out than a float against it. */
+function parkOffDock([deck, offM]) {
+  const r = 3.6 + offM; // 3.6 m out: a float against the deck (tests/harness/alongside.mjs)
+  const x = deck.dockX + Math.cos(deck.waterAngle) * r;
+  const z = deck.dockZ + Math.sin(deck.waterAngle) * r;
+  const sim = window.SeaplaneSim;
+  sim.debug.reset({ x, z, headingDeg: (deck.waterAngle * 180 / Math.PI + 180) % 360 });
+  sim.debug.setControls({ pitch: 0, roll: 0, yaw: 0, throttle: 0, flaps: 0 });
+  sim.debug.advance(0.5);
+  sim.service('aircraft').stopEngine();
+}
+
+test('a fuel leak with the aircraft stopped off a dock: the mechanic draws it in with a line and mends it', async () => {
+  // the owner's case: the engine will not start on the water with a leak, so the pilot cannot bring it in
+  await game.evaluate(parkOffDock, [DOCK.deck, 1.2]);
+  await game.evaluate(() => window.SeaplaneSim.service('aircraft').startTrouble('leak', 0.5));
+  // the dock's record comes from the world in real time: until then it is open water (CALL MECHANIC)
+  const leaking = await until(seen => seen.action === 'REPAIR $' + REPAIR_LEAK_USD, 30, { stepS: 0.5, waitMs: 150 });
+  assert.equal(leaking.action, 'REPAIR $' + REPAIR_LEAK_USD, 'at the cabin dock');
+  assert.match(leaking.objective, /Fuel leak: press REPAIR/);
+  await game.evaluate(() => window.SeaplaneSim.ui.pressAction());
+  const said = new Set();
+  const mended = await until(seen => {
+    said.add(seen.objective);
+    return !seen.trouble && seen.money < leaking.money;
+  }, 150, { stepS: 0.5 });
+  const words = [...said].join(' | ');
+  assert.equal(mended.trouble, null, `mended: ${words}`);
+  assert.ok(words.includes('The mechanic is pulling you in with a line'), words);
+  assert.ok(!/m to go/.test(words), 'never how far to go while the pilot can do nothing: ' + words);
+  game.assertNoErrors();
+});
+
 test('survivors adrift in a skiff row over to the stopped aircraft and climb in', async () => {
   const adrift = { x: OPEN_WATER.x + 300, z: OPEN_WATER.z - 200 };
   await restage(work => {

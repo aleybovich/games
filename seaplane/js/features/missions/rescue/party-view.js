@@ -6,9 +6,10 @@ import { RESCUE } from '../config.js';
 import { createCrowdView } from './crowd-view.js';
 import { bowPoint, cleatPoint, lineGap, linePoints, lineReach, lineSag } from './line-model.js';
 import { createLine } from './line-view.js';
+import { throwerHand } from '../shared/dock-line-view.js';
 import {
   PHASE, boardingStage, createParty, driftSkiff, isAboard, isAdrift, isAshore, isBoarding, landingNow, placeAboard, placeInSkiff,
-  placeOnDeck, startAshore, startBoarding, stepParty, wantsEngineStopped, wantsMooring,
+  lineThrower, placeOnDeck, startAshore, startBoarding, stepParty, waitsForFloat, wantsEngineStopped, wantsMooring,
 } from './people-model.js';
 import { ROW_DRIVE, rowCycle } from './pose-model.js';
 import { skiffSolids } from './skiff-contact-model.js';
@@ -119,7 +120,9 @@ function createScene(sim, target, party, root, crowd, rand) {
 
 /**
  * createPartyView(sim, target, { count, rand }) -> { update(timeS, position, windX, windZ), where(), board(),
- * boarding(), stage(), adrift(), aboard(), land(pier), landing(), ashore(), engineStopped(), moored(), dispose() }
+ * boarding(), stage(), adrift(), aboard(), land(pier), landing(), alongside(), ashore(), engineStopped(), moored(), dockParty(),
+ * waitsForFloat(), lineReady(), lineHand(out), dispose() } (dockParty .. lineHand: a line from the dock, thrown by the
+ * first of them standing on it, shared/dock-hold.js)
  * target: { kind: 'boat', x, z } (a skiff adrift there), { kind: 'deck', deck } (people on a deck of deck-model.js)
  * or null (they are in the cabin already); position: where a boat has drifted to (while its crew
  * waits). where(): the middle of the people still to be picked up, { x, z } (null: none). board(): the aircraft has
@@ -216,8 +219,13 @@ export function createPartyView(sim, target, options) {
     aboard: () => isAboard(party),
     engineStopped: () => wantsEngineStopped(party),
     moored: () => wantsMooring(party),
+    dockParty: () => party,
+    waitsForFloat: () => waitsForFloat(party),
+    lineReady: () => lineThrower(party) !== null,
+    lineHand: out => throwerHand(crowd, lineThrower(party), out),
     land,
     landing: () => (party.pier ? landingNow(party, party.pier) : null),
+    alongside: () => party.alongside,
     ashore: () => isAshore(party),
     dispose,
   };

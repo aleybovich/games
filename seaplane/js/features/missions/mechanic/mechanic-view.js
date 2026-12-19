@@ -9,12 +9,14 @@ import { bowPoint, cleatPoint, lineGap, linePoints, lineReach, lineSag } from '.
 import { createLine } from '../rescue/line-view.js';
 import { MECHANIC_LOOK } from '../rescue/look-model.js';
 import { landingNow } from '../rescue/people-model.js';
+import { throwerHand } from '../shared/dock-line-view.js';
 import { skiffSolids } from '../rescue/skiff-contact-model.js';
 import { createCan, createCowlPanel, createSpanner } from './kit-view.js';
 import { LAUNCH, LAUNCH_STATE, createLaunch, launchStart, planing } from './launch-model.js';
 import { createLaunchView } from './launch-view.js';
 import {
-  CAN, JOB, MECHANIC, createMechanic, mechanicGone, mechanicWantsEngineStopped, placeAtDock, placeInLaunch, stepMechanic,
+  CAN, JOB, MECHANIC, createMechanic, mechanicGone, mechanicHoldsLine, mechanicLineReady, mechanicWaitsForFloat,
+  mechanicWantsEngineStopped, mechanicWantsMooring, placeAtDock, placeInLaunch, stepMechanic,
 } from './mechanic-model.js';
 
 const LINE_POINTS = 12;
@@ -86,13 +88,17 @@ function createLaunchScene(sim, mech, shadows) {
 }
 
 /**
- * createMechanicView(sim, spec, rand) -> { update(timeS), job(), cameFrom(), marker(), landing(), repaired(),
- * fuelled(), done(), gone(), engineStopped(), dispose() }
+ * createMechanicView(sim, spec, rand) -> { update(timeS), job(), cameFrom(), marker(), landing(), alongside(),
+ * repaired(), fuelled(), done(), gone(), engineStopped(), moored(), dockParty(), waitsForFloat(), lineReady(),
+ * lineHand(out), dispose() }
  * spec: { deck } (a deck of deck-model.js: he comes down it) or {} (open water: he comes in the launch). job():
  * what he is about (mechanic-model.js JOB); cameFrom(): the bearing the launch came from (radians, 0 north, clockwise;
  * null at a dock); marker(): the launch while it is far off, { x, z } (else null); landing(): at a dock, how a float
  * lies to the deck ({ ok, gapM }); repaired(), fuelled(): his work on the engine, then his can in the tank, is done;
- * done(): he is off the float; gone(): and out of sight. engineStopped(): the engine should be stopped now.
+ * done(): he is off the float; gone(): and out of sight. engineStopped(): the engine should be stopped now;
+ * moored(): the aircraft held to the dock (shared/mooring.js); alongside(): a float lies against the deck (held there:
+ * it may ride a little off it); dockParty(), waitsForFloat(), lineReady(), lineHand(): for a line from the dock that
+ * he throws once he stands at the edge and holds while it draws the aircraft in (shared/dock-hold.js).
  */
 export function createMechanicView(sim, spec, rand) {
   const world = sim.world;
@@ -186,6 +192,12 @@ export function createMechanicView(sim, spec, rand) {
     showKit(dt);
   }
 
+  /** Where his free hand is while he holds the line on the deck (shared/dock-hold.js): writes out, or false. */
+  function lineHand(out) {
+    const member = party.members[0];
+    return throwerHand(crowd, mechanicHoldsLine(mech) && member.visible ? member : null, out);
+  }
+
   function marker() {
     const launch = mech.launch;
     if (!launch || launch.state !== LAUNCH_STATE.RUN || launch.awayM < MARKER_FROM_M) return null;
@@ -210,11 +222,17 @@ export function createMechanicView(sim, spec, rand) {
     cameFrom: () => cameFrom,
     marker,
     landing: () => (party.pier ? landingNow(party, party.pier) : null),
+    alongside: () => party.alongside,
     repaired: () => mech.repaired,
     fuelled: () => mech.fuelled,
     done: () => mech.job === JOB.DONE,
     gone: () => mechanicGone(mech),
     engineStopped: () => mechanicWantsEngineStopped(mech),
+    moored: () => mechanicWantsMooring(mech),
+    dockParty: () => party,
+    waitsForFloat: () => mechanicWaitsForFloat(mech),
+    lineReady: () => mechanicLineReady(mech),
+    lineHand,
     dispose,
   };
 }

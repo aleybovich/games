@@ -3,6 +3,7 @@
 // the drop-off dock. The same for a paid rescue job and for a call taken in flight. Wiring only: what they do is the
 // missions feature's (through its service, never an import).
 import { RESCUE_DECK_STOP_M, RESCUE_LEAVE_M } from './config.js';
+import { floatWords, lineAtWork, sceneFloat } from './float-words-model.js';
 import { stoppedNear } from './skill-model.js';
 
 /** What a step of the run brought: nothing, the survivors came aboard, or they stand on the drop-off dock. */
@@ -119,9 +120,9 @@ export function createSurvivors(sim) {
     return RUN_EVENT.NONE;
   }
 
-  function gapWords(landing, verb) {
-    if (!landing || landing.ok) return '';
-    return 'Lay a float against the dock: ' + Math.max(1, Math.round(landing.gapM)) + ' m to go' + verb;
+  /** The float and the dock, by the rule of every dock (float-words-model.js); '' with a float against it. */
+  function gapWords(pulling) {
+    return floatWords(sceneFloat(scene), { pulling });
   }
 
   const STAGE_WORDS = { coming: 'Hold still: they are rowing over', tooFast: 'Slow down: they cannot catch you', line: 'They have a line on your float', climbing: 'They are climbing in' };
@@ -131,13 +132,18 @@ export function createSurvivors(sim) {
     if (!run || !scene) return '';
     if (run.aboard) {
       const near = Math.hypot(plane.pos.x - run.drop.x, plane.pos.z - run.drop.z) < RESCUE_DECK_STOP_M * 2;
-      return near ? gapWords(scene.landing(), '') || 'Hold still: they are getting out' : '';
+      return near ? gapWords('They are pulling you in with a line') || 'Hold still: they are getting out' : '';
     }
     if (run.at.kind === 'deck') {
       if (!coming) return '';
-      return gapWords(scene.landing(), '') || 'Hold still: they are climbing in';
+      return gapWords('They are pulling you in with a line') || 'Hold still: they are climbing in';
     }
     return coming ? STAGE_WORDS[scene.stage()] || '' : '';
+  }
+
+  /** Is a line from the dock they wait on coming or drawing the aircraft in (their words then come first)? */
+  function drawing() {
+    return !!scene && !!scene.line && lineAtWork(scene.line()) && words() !== '';
   }
 
   /** Are the people of the run busy with the aircraft now (coming over, climbing in or out)? */
@@ -145,5 +151,5 @@ export function createSurvivors(sim) {
     return !!run && !!scene && (coming || (run.aboard && words() !== ''));
   }
 
-  return { show, update, words, busy, hide };
+  return { show, update, words, busy, drawing, hide };
 }

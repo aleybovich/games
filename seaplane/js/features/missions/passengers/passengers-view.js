@@ -2,11 +2,12 @@
 // clothes (looks-model.js), given the waves and the aircraft each step. THREE only (global THREE).
 import { RESCUE } from '../config.js';
 import { createCrowdView } from '../rescue/crowd-view.js';
-import { landingNow } from '../rescue/people-model.js';
+import { landingNow, lineThrower } from '../rescue/people-model.js';
+import { throwerHand } from '../shared/dock-line-view.js';
 import { passengerLooks } from './looks-model.js';
 import {
   allGone, arriveOnDeck, askAboard, createPassengers, isAboard, isAshore, isBoarding, putAshore, seatPassengers, stepPassengers,
-  wantsEngineStopped, wantsMooring,
+  waitsForFloat, wantsEngineStopped, wantsMooring,
 } from './passengers-model.js';
 
 const MAX_STEP_S = 0.25;
@@ -14,8 +15,9 @@ const DEG_TO_RAD = Math.PI / 180;
 
 /**
  * createPassengersView(sim, deck, { count, rand }) -> { update(timeS), board(), boarding(), aboard(), land(deck),
- * landing(), alongside(), ashore(), gone(), engineStopped(), moored(), dispose() }. deck: the deck (rescue/deck-model.js) they come down to
- * and wait on, or null: they are in the cabin already. board(): the aircraft has stopped for them (they come aboard
+ * landing(), alongside(), ashore(), gone(), engineStopped(), moored(), dockParty(), waitsForFloat(), lineReady(),
+ * lineHand(out), dispose() }. deck: the deck (rescue/deck-model.js) they come down to and wait on (the first of them
+ * down on it throws a line from the dock, shared/dock-hold.js), or null: they are in the cabin already. board(): the aircraft has stopped for them (they come aboard
  * once all are down on the dock and a float lies against it); aboard() once the last is in; land(deck): they get out
  * there once a float lies against it; alongside(): a float lies against the deck now (they keep going while it lies
  * there, though it rides a little off the fenders); ashore() once all stand on it; gone() once all have walked out of the picture.
@@ -75,6 +77,10 @@ export function createPassengersView(sim, deck, options) {
     gone: () => allGone(party),
     engineStopped: () => wantsEngineStopped(party),
     moored: () => wantsMooring(party),
+    dockParty: () => party,
+    waitsForFloat: () => waitsForFloat(party),
+    lineReady: () => lineThrower(party) !== null,
+    lineHand: out => throwerHand(crowd, lineThrower(party), out),
     dispose,
   };
 }

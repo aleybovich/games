@@ -1,16 +1,30 @@
 // A fuel leak mended (PLAN 1.2): the two ways out, as the action button offers them. At a dock (or stopped at an
 // outpost pier) REPAIR: the mechanic walks down the dock onto the float. On open water with the engine stopped
 // CALL MECHANIC: he comes out in his motor launch. Either way he opens the cowling, mends the line, fills the tank
-// and goes; then the bill is paid. Wiring only: the mechanic himself is the missions feature's (through its
-// 'missions' service, never an import).
+// and goes; then the bill is paid. At a dock the aircraft is held there while he works, as for passengers; lying a
+// few metres off, with the engine that will not start, he throws a line and pulls it in; too far for his line, CALL
+// MECHANIC brings him out in the launch instead. Wiring only: the mechanic himself is the missions feature's (through
+// its 'missions' service, never an import).
 import { CALL_MECHANIC_USD, MECHANIC_MARK_COLOR, MECHANIC_STOPPED_MPS, REPAIR_LEAK_USD, RESCUE_LEAVE_M } from './config.js';
 import { drawStops } from './skill-view.js';
 import { money } from './format-model.js';
+import { DOCK_LINE, floatWords, sceneFloat } from './float-words-model.js';
 
 const REPAIR_LABEL = 'REPAIR';
 const CALL_LABEL = 'CALL MECHANIC';
 const MOVING_WORDS = 'Fuel leak: stop the engine to call the mechanic out, or taxi to a dock.';
+const FLOAT_WORDS = {
+  forWhom: ' for the mechanic',
+  coming: 'The mechanic is coming down to throw you a line',
+  pulling: 'The mechanic is pulling you in with a line',
+  tooFar: 'Too far from the dock for his line: press ' + CALL_LABEL + ', he comes out in his launch',
+};
+const STUCK_WORDS = {
+  pulling: 'The mechanic is pulling the float back to the dock with a line',
+  tooFar: 'The mechanic cannot step off: too far from the dock for a line',
+};
 const JOB_WORDS = {
+  waiting: 'The mechanic is coming to the float: hold still.',
   coming: 'The mechanic is on his way: hold still.',
   boarding: 'The mechanic is coming aboard: hold still.',
   working: 'The mechanic is mending the fuel line: hold still.',
@@ -80,21 +94,39 @@ export function createMechanic(sim, journey, docks, skills) {
 
   const repairAction = { label: REPAIR_LABEL + ' ' + money(REPAIR_LEAK_USD), run: () => start(deckHere(), REPAIR_LEAK_USD) };
   const callAction = { label: CALL_LABEL + ' ' + money(CALL_MECHANIC_USD), run: () => start(null, CALL_MECHANIC_USD) };
+  /** He waits on the dock, the aircraft out of reach of his line and the engine will not start: he comes by launch. */
+  const callOutAction = {
+    label: callAction.label,
+    run() {
+      stop();
+      start(null, CALL_MECHANIC_USD);
+    },
+  };
 
-  /** The button for a leak: REPAIR where a deck is in reach, CALL MECHANIC stopped on open water. */
+  /** Waiting on the deck with the aircraft out of reach of his line, and nothing the pilot can do about it? */
+  function outOfReach() {
+    return Boolean(scene) && scene.job() === 'waiting' && scene.line() === DOCK_LINE.TOO_FAR;
+  }
+
+  /**
+   * The button for a leak: REPAIR where a deck is in reach, CALL MECHANIC stopped on open water, and CALL MECHANIC
+   * while he waits on the dock for an aircraft too far off for his line that cannot be brought in.
+   */
   function action() {
-    if (scene || plane.crashed || !journey.leaking() || !plane.onWater) return null;
+    if (plane.crashed || !journey.leaking() || !plane.onWater) return null;
+    if (scene) return outOfReach() && stoppedOnWater() ? callOutAction : null;
     if (deckHere()) return repairAction;
     return stoppedOnWater() ? callAction : null;
   }
 
+  /** At a dock, waiting for a float or stuck out on one: the rule of every dock (float-words-model.js). */
   function sceneWords() {
     const job = scene.job();
     if (job === 'waiting') {
-      const landing = scene.landing();
-      const gap = landing && !landing.ok ? ': ' + Math.max(1, Math.round(landing.gapM)) + ' m to go' : '';
-      return 'Lay a float against the dock for the mechanic' + gap + '.';
+      const asked = floatWords(sceneFloat(scene), FLOAT_WORDS);
+      return asked ? asked + '.' : JOB_WORDS.waiting;
     }
+    if (job === 'stuck' && scene.line() !== DOCK_LINE.NONE) return floatWords(sceneFloat(scene), STUCK_WORDS) + '.';
     return JOB_WORDS[job] || '';
   }
 
@@ -126,6 +158,11 @@ export function createMechanic(sim, journey, docks, skills) {
     const away = Math.hypot(plane.pos.x - startedAt.x, plane.pos.z - startedAt.z);
     if (scene.gone() || plane.crashed || away > RESCUE_LEAVE_M) stop();
   }
+
+  // put somewhere else (a reset, a rewind, a tow): he is not left out on a float that is no longer there; the leak
+  // stays, and REPAIR or CALL MECHANIC is offered again
+  sim.on('reset', stop);
+  sim.on('rewind', stop);
 
   return { update, action, words, mark, active: () => !!scene, hide: stop };
 }

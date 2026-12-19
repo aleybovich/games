@@ -1,5 +1,6 @@
 // A freight job's load as the dock hands carry it (the missions service's showCargo): which jobs have one, how many
 // pieces and of what kind, and what the pilot is asked to do while it goes aboard or comes out. Pure.
+import { DOCK_LINE, floatWords } from './float-words-model.js';
 
 /** A load is shown as this many kilograms a piece, never fewer than PIECES_MIN pieces nor more than PIECES_MAX. */
 export const CARGO_KG_PER_PIECE = 50;
@@ -62,22 +63,22 @@ export function cargoLoad(job) {
   return { count, kinds: kinds.slice() };
 }
 
-function gapWords(landing) {
-  return 'Lay a float against the dock: ' + Math.max(1, Math.round(landing.gapM)) + ' m to go';
-}
-
 /**
  * What the pilot is asked to do about the load now ('' when nothing). facts: { mode, started (the hands may
  * work), done, moved (pieces carried), count, landing ({ ok, gapM } of a float near the deck, or null), alongside,
- * stuck (a hand waits on the float, the deck out of reach), near (the aircraft is by the dock), dockName }.
+ * stuck (a hand waits on the float, the deck out of reach), near (the aircraft is by the dock), dockName, line (a line
+ * from the dock: float-words-model.js DOCK_LINE, or left out) }.
  */
 export function cargoWords(facts) {
   if (!facts.started || facts.done) return '';
-  if (facts.stuck) return 'Bring the float back against the dock: a dock hand is on it';
   const loading = facts.mode === CARGO_MODE.LOAD;
-  if (!facts.near) return loading ? 'Go back to ' + facts.dockName + ': the load is still on the dock' : '';
+  const near = facts.near;
+  const asked = near ? floatWords(facts, { pulling: 'The dock hands are pulling you in with a line' }) : '';
+  if (asked && facts.line && facts.line !== DOCK_LINE.NONE) return asked;
+  if (facts.stuck) return 'Bring the float back against the dock: a dock hand is on it';
+  if (!near) return loading ? 'Go back to ' + facts.dockName + ': the load is still on the dock' : '';
   if (!facts.alongside) {
-    if (facts.landing && !facts.landing.ok) return gapWords(facts.landing);
+    if (asked) return asked;
     return loading ? 'Taxi up and lay a float against the dock: the load is waiting' : 'Lay a float against the dock';
   }
   return loading

@@ -459,7 +459,7 @@ emptyMassKg: 1560, payloadKg: 160, fuelKg: 180, fuelCapacityKg: 260,
 engine: { running: true, powerScale: 1, idleHold: null, switchedOff: false, idleStart: false },
 liftScale: 1   multiplies the wing's lift coefficient (a STOL kit, a bigger wing: above 1)
 dragScale: 1   multiplies the airframe's parasite drag (fairings: below 1)
-moor: null     or { x, z, headingDeg }: a line made fast to a dock (people or freight going over a float)
+moor: null     or { x, z, headingDeg, pullMs? }: a line made fast to a dock (people or freight going over a float)
 totalMassKg()  -> empty + payload + fuel (never below 800)
 thrustScale()  -> engine.running ? max(0, powerScale) : 0
 setLook(look)  -> the look now. How the aircraft is drawn: { span, length, paint } (below). null: the default
@@ -490,8 +490,11 @@ that place (`aircraftMooringSpeed` in `js/api/aircraft.js`: taken up at 4/s, a p
 most 0.5 m/s) and its rate of turn toward its heading (`aircraftMooringTurn`), so wind, waves and current do not
 move it off the fenders. The core lets the line go (sets it back to null) as soon as the throttle is above idle
 (0.05: the pilot is leaving, and the missions' drift-off rule applies as before) or once the aircraft is more than
-6 m from it (a reset, a placement, a rewind). Null by default: physics reads nothing then, the golden flights are
-bit-identical.
+6 m from it (a reset, a placement, a rewind). `pullMs` (left out on a plain line): a line thrown from a dock to an
+aircraft lying a few metres off that the pilot cannot bring in (4.15, *A line from the dock*) is made fast where the
+float will lie against the fenders and draws the aircraft in there no faster than this (m/s; up to
+`MOOR.maxLinePullMs`, 1; anything else, NaN and 0 among them, reads as the plain 0.5). Null by default: physics reads
+nothing then, the golden flights are bit-identical.
 
 **The look** (`js/core/aircraft-look.js`; what a look may be: `aircraftLook` in `js/api/aircraft.js`). Looks
 only: the physics never reads it, so the golden trajectories cannot change with it.
@@ -1643,7 +1646,7 @@ the game once had (Scenic flight, Search and rescue, Dead stick, Short lake) are
 - **Folders.** `rescue/` the people, the skiff, the line and the decks; `passengers/` the passengers of a work
   job, who walk on and off at the docks; `cargo/` the dock hands and the load they carry; `mechanic/` the mechanic,
   his kit and his launch; `scenic/` the sights and the comfort; `shared/` geometry, terrain probes, names, the engine hold, the
-  "stopped there" rule, the air at a place; `skills/` the service (`skills-service.js`, wiring) and its pure rules
+  mooring and the line from the dock (`dock-hold.js`, `draw-in-model.js`, `dock-line-view.js`), the "stopped there" rule, the air at a place; `skills/` the service (`skills-service.js`, wiring) and its pure rules
   (`skills-model.js`, `smoothness-model.js`). Every tunable is in `config.js`. Pure `*-model.js` files are
   unit-tested with made-up terrain (`tests/unit/helpers/fake-terrain.js`) and with the real terrain.
 - **Difficulty** (PLAN rule 11): nothing here sets Wind, Waves or Fuel & weight. How often the events come is the
@@ -1667,7 +1670,8 @@ atPickup(plane, spot)  -> at rest on the water within 60 m (shared/stop-model.js
 showSurvivors({ count, seed: { x, z }, at }) -> the survivors of a rescue run in the world. at: { kind: 'boat',
                           x, z } (adrift in a skiff, one holding a hand flare), { kind: 'deck', deck } (waiting
                           on a dock) or null (already in the cabin). -> { update(timeS), where(), board(),
-                          boarding(), stage(), aboard(), landing(), land(dock), ashore(), dispose() }.
+                          boarding(), stage(), aboard(), landing(), alongside(), line(), land(dock), ashore(),
+                          dispose() }.
                           board(): the aircraft has stopped for them; boarding() while they come (false again
                           should the aircraft drift out of reach: board() once more); stage(): 'coming' |
                           'tooFast' | 'line' | 'climbing'; aboard(): they are in. land(dock): they get out at
@@ -1676,7 +1680,7 @@ showSurvivors({ count, seed: { x, z }, at }) -> the survivors of a rescue run in
 showPassengers({ count, seed: { x, z }, at }) -> the passengers of a work job in the world. at: the dock they are
                           picked up at (as land() takes one; they come down to it from the shore and wait on it),
                           or null (already in the cabin). -> { update(timeS), board(), boarding(), aboard(),
-                          land(dock), landing(), alongside(), ashore(), gone(), engineStopped(), moored(),
+                          land(dock), landing(), alongside(), line(), ashore(), gone(), engineStopped(), moored(),
                           dispose() }. board(): the aircraft has stopped for them; boarding() while they come
                           (false again should it drift out of reach: board() once more); aboard(): the last is in. land(dock): they get out there as soon as a float
                           lies within a step of its deck; landing(): { ok, gapM } or null; alongside(): a float
@@ -1684,14 +1688,14 @@ showPassengers({ count, seed: { x, z }, at }) -> the passengers of a work job in
                           the deck; gone(): all have walked off up it out of the picture
 showMechanic({ dock }) -> the mechanic who mends a fuel leak. dock: the deck he walks down, or left out: he comes
                           over open water in his launch. -> { update(timeS), job(), cameFrom(), marker(),
-                          landing(), repaired(), fuelled(), done(), gone(), dispose() }. job(): 'coming' |
+                          landing(), alongside(), line(), repaired(), fuelled(), done(), gone(), dispose() }. job(): 'coming' |
                           'waiting' | 'boarding' | 'working' | 'refuel' | 'leaving' | 'stuck' | 'done'; marker():
                           the launch while it is far off ({ x, z }), else null
 showCargo({ dock, count, kinds, mode }) -> a job's load on a dock and the four dock hands who carry it. count: 3 to
                           10 pieces; kinds: the kinds of piece in turn ('crate', 'carton', 'sack', 'keg', 'bottle',
                           'case', 'cooler', 'bundle'); mode: 'load' (stacked on the dock) or 'unload' (in the
                           cabin). -> { update(timeS), start(), moved(), toGo(), done(), clear(), stuck(),
-                          alongside(), landing(), dispose() }. start(): they may begin (whenever a float lies
+                          alongside(), landing(), line(), dispose() }. start(): they may begin (whenever a float lies
                           against the deck); moved(): pieces in the cabin (load) or on the stack (unload); done():
                           the last one is there; clear(): done and nobody on the float; stuck(): the float hand
                           waits out on the float for the deck; landing(): as showSurvivors'
@@ -1705,8 +1709,31 @@ people are on or about its floats (`shared/engine.js` `createEngineHold`). While
 and a dock the aircraft is held there (`shared/mooring.js` `createMooring`: `sim.aircraft.moor`, 4.5, made fast where
 it lies with the float against the deck, taken up over 1.2 s; the core lets it go when the pilot opens the throttle,
 and it is made fast again once the throttle is back at idle with the float still against the deck; each view's
-`moored()` says when it is wanted: the survivors and passengers at a dock, the dock hands; not the mechanic, not a
-skiff). The skills and cargo services set it every frame and let it go on dispose.
+`moored()` says when it is wanted: the survivors and passengers at a dock, the dock hands, the mechanic at a dock
+(`mechanicWantsMooring`: from the moment a float lies against the deck for him until he is back on it); not a
+skiff). The skills and cargo services set it every frame and let it go on dispose (`shared/dock-hold.js`
+`createDockHold`: the engine hold, the mooring, the line from the dock and its rope, one per scene).
+
+**A line from the dock** (`shared/draw-in-model.js`, pure; PLAN row 49). Whoever waits on a deck for a float (the
+mechanic, passengers boarding or getting out, the dock hands, survivors; each view's `waitsForFloat()`) throws a line
+when the aircraft has come to rest a few metres off and the pilot cannot bring it in (`shared/engine.js`
+`pilotCannotTaxi`: the engine off and held stopped for the work, a fuel leak that keeps it from starting on the
+water, a rough engine resting). `decideLine`: nothing within a step of the deck (`STEP_REACH_M`, 1.2 m: alongside by
+the one rule every party shares, `people-model.js` `comeAlongside` / `canGetOut`), `drawing` up to `REACH_M` (6 m,
+from the float's middle line to the deck's edge, `pier-model.js` `nearestGap`) with the aircraft slower than
+`BERTH_PLANE_MAX_MS`, `tooFar` past it. `drawInTarget` moves the aircraft straight in, keeping its heading, until the
+nearest float lies `TO_GAP_M` (0.65 m) off the edge: no spot of either float comes nearer the boards. That is made
+fast as `sim.aircraft.moor` with `pullMs` 0.65 (4.5; about 0.4 m/s against the water's drag on the floats), in
+place of the plain line the mooring made where the aircraft lay (`createMooring` `set(wanted, timeS, drawTo)`), never
+over somebody else's. `lineForParty` writes `party.line` (`'none' | 'coming' | 'drawing' | 'tooFar'`), `lineTo` and
+where the line is made fast on the deck (`lineAt`, once). Somebody on the deck throws it, from their hand: the
+mechanic once he has walked to the edge (`coming` until then: `mechanicLineReady`); passengers coming down from the
+cabin once the first of them stands on the deck (`people-model.js` `lineThrower`); getting out at a deck only one
+already up on it (nobody there, no line: with a leak REPAIR brings the mechanic, who throws one). Pictures:
+`node tests/harness/dock-line-shots.mjs` (the mechanic and passengers, phone and desktop; `--label before` on older
+code). `shared/dock-line-view.js` draws the rope (orange,
+from the hand or the deck's edge to the float's cleat, thrown over 0.9 s). The service's `line()` gives the state;
+the work game says it (4.18.3; `career/float-words-model.js`). The pilot opening the throttle lets it go as before.
 
 **Survivors** (`rescue/`). They signal with both arms while the aircraft is far off and wave once it has come for
 them. From a skiff they sit down, row over, get a line onto the float, haul the skiff alongside, step across one
@@ -1917,7 +1944,11 @@ deck the work goes on.
 **The mechanic** (`mechanic/`). A party of one on journeys of his own (`mechanic-model.js`, pure).
 - *At a dock* he walks down the deck with a fuel can, steps onto the float that lies against it, goes forward to
   the engine, opens the cowling (1.4 s), works (9 s, the pose `writeWork`), closes it, goes aft to the filler, pours
-  his can into the tank (6 s, `writePour`) and steps back onto the deck.
+  his can into the tank (6 s, `writePour`) and steps back onto the deck. A float is close enough for him by the
+  passengers' rule (alongside, `canGetOut`); the aircraft is moored while a float lies against the deck for him and
+  while he is on it (`mechanicWantsMooring`). Lying a few metres off with the engine dead he goes down to the edge
+  (`atEdge`), throws a line and waits there while it draws the aircraft in (*A line from the dock*, above); drawn
+  off again before he steps across, he waits where he stands.
 - *On open water* he comes in a motor launch (`launch-model.js`, pure). It appears 450 m off on the side with the
   most clear water, runs in on the plane at 14 m/s for where the aircraft will be, comes off the plane 45 m short
   and idles up abeam of a float until a line gets across; from there the survivors' line model holds it
@@ -1939,7 +1970,9 @@ landing plan and the walk), `missions-rescue-pose.test.js` (proportions, the leg
 `missions-rescue-people.test.js` (the journeys: nobody faster than a person walks or steps, no jump between two
 steps, the planted foot does not slide, boarding from the skiff and from a dock, getting out where the aircraft
 lies), `missions-rescue-line.test.js` (the line, the skiff shoved by a float and never passed through) and
-`missions-mechanic.test.js` (the mechanic's journeys and his launch), `missions-passengers.test.js` (the ways on
+`missions-mechanic.test.js` (the mechanic's journeys and his launch), `missions-draw-in.test.js` (the line from
+the dock: when it is thrown, where it draws the aircraft, the mechanic drawing it in from 1 to 6 m off and mending,
+too far for it, and one rule for close enough for the mechanic and the passengers), `missions-passengers.test.js` (the ways on
 the docks against the core's numbers, the looks, coming down and the gangway's slope, boarding at a cabin dock and
 at home, eight in a queue, waiting for a float, the engine stopped from the moment the aircraft lies against the
 deck, drifting off, getting out and fading) and `missions-cargo.test.js` (the carry pose, the stack on each deck,
@@ -2224,7 +2257,8 @@ goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, 
 ```
 - **Files.** Numbers: `config.js`, `hangar-config.js`. Pure models: `job-model.js` (one job), `board-model.js`
   (a dock's board), `pay-model.js` (quotes and the slip), `outlook-model.js` (weather and wind bonuses, 4.18.2),
-  `work-model.js` (the saved journey and every change to it), `hangar-model.js`, `goal-model.js`, `dock-sock-model.js`, `menu-model.js` and `objective-model.js` (what the views show), `pose-model.js`. Views:
+  `work-model.js` (the saved journey and every change to it), `hangar-model.js`, `goal-model.js`, `dock-sock-model.js`, `menu-model.js` and `objective-model.js` (what the views show), `float-words-model.js` (what is said about a
+  float and a dock where somebody waits for it, 4.18.3), `pose-model.js`. Views:
   `board-view.js`, `hangar-view.js`, `hud-view.js`, `map-view.js`. Wiring: `dock-wiring.js` (docks and
   destinations), `journey-wiring.js` (the journey against the sim: money, fuel, jobs, crash, saving),
   `work-ui-wiring.js` (Work tab, HUD line, slip), `totals-wiring.js` (logbook totals), `dock-sock-wiring.js` (windsocks), `outlook-wiring.js` (the conditions a card is drawn in), `work-task.js` (the task and its action button). Special
@@ -2523,7 +2557,14 @@ Things happen on a work flight, not often. There is one setting, **Events** (Off
   pier, and CALL MECHANIC $140 (`CALL_MECHANIC_USD`) on open water with the engine off and slower than 2 m/s. The
   launch has the second mark (kind `help`, pale blue) while it is far off. When he has closed the cowling the
   service's `repair()` mends the leak; then he fills the tank, charged at `FUEL_USD_PER_KG` on top. As a tow, it
-  charges what money there is, down to $0. A toast says what was paid and to press START.
+  charges what money there is, down to $0. A toast says what was paid and to press START. At a dock with the
+  aircraft lying off it and the engine dead (the leak keeps it from starting on the water), the words follow the
+  missions' line (`float-words-model.js` `floatWords`, one rule for every party at a dock): "The mechanic is coming
+  down to throw you a line", "The mechanic is pulling you in with a line: hold still", never "1 m to go" while the
+  pilot can do nothing. Too far off for his line (6 m), the action button offers CALL MECHANIC instead
+  (`callOutAction`: he leaves the deck and comes out in his launch) and the words say so. A reset or a rewind ends
+  his scene. The work tab's action (`work-task.js` `actionFor`) puts his call-out first, and at a job's end with a
+  leak offers REPAIR whenever nothing is left to unload.
 - **Tests.** Unit: `tests/unit/career-events.test.js` (the roll, the rates and shares, quiet legs, what is saved),
   `career-rescue.test.js` (the plan, the drop-off, the texts), `aircraft-trouble.test.js` (4.13) and
   `missions-mechanic.test.js` (4.15). Browser: `tests/e2e/career-events.test.js` (the Events setting; a call in

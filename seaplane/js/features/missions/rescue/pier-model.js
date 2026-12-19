@@ -144,6 +144,34 @@ export function landingPlan(pier, craft, out, cfg = RESCUE, easyGapM = 0) {
   return out;
 }
 
+/** A point of the dock's own axes in the world (pierLocal backward): writes out { x, z } and returns it. */
+export function pierWorld(pier, x, z, out) {
+  const cos = Math.cos(pier.facing);
+  const sin = Math.sin(pier.facing);
+  const wx = pier.x + x * cos + z * sin;
+  out.z = pier.z - x * sin + z * cos;
+  out.x = wx;
+  return out;
+}
+
+/**
+ * Where a float comes nearest the deck: of every spot searched along both floats (as landingPlan), the nearest to any
+ * part of the deck. Writes out { gapM (from the float's middle line to the deck's edge), side, floatZ, deckX, deckZ
+ * (that nearest point of the deck, in the dock's own axes) } and returns it.
+ */
+export function nearestGap(pier, craft, out, cfg = RESCUE) {
+  out.gapM = Infinity;
+  eachFloatSpot(pier, craft, cfg, (side, floatZ, rect, gapM) => {
+    if (gapM >= out.gapM) return;
+    out.gapM = gapM;
+    out.side = side;
+    out.floatZ = floatZ;
+    out.deckX = NEAR.x;
+    out.deckZ = NEAR.z;
+  });
+  return out;
+}
+
 /**
  * Stepping onto the deck from a point of the world (somebody standing on a float): writes out { ok (within a step:
  * STEP_REACH_M), gapM, x, z (where they land, in the dock's own axes) } and returns it.

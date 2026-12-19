@@ -32,9 +32,10 @@
         // tachometer hunt and the picture shakes a little; the power it has lost is in powerScale.
         roughness: 0,
       },
-      // null, or { x, z, headingDeg }: a line made fast to a dock (people or freight going between a float and the deck).
-      // The physics holds the aircraft there against wind, waves and current (aircraftMooringSpeed, aircraftMooringTurn)
-      // and lets go (sets it back to null) as soon as the pilot opens the throttle above idle.
+      // null, or { x, z, headingDeg, pullMs? }: a line made fast to a dock (people or freight going between a float and
+      // the deck). The physics holds the aircraft there against wind, waves and current (aircraftMooringSpeed,
+      // aircraftMooringTurn) and lets go (sets it back to null) as soon as the pilot opens the throttle above idle.
+      // pullMs: the aircraft is drawn in to that place by the line no faster than this (people hauling it to the deck).
       moor: null,
       liftScale: 1, // multiplies the wing's lift coefficient; 1 = the original wing (a STOL kit, a bigger wing: above 1)
       dragScale: 1, // multiplies the airframe's parasite drag; 1 = the original airframe (fairings: below 1)
@@ -110,6 +111,8 @@
     /** the pilot opening the throttle above this lets the line go; so does the aircraft put this far away (m) */
     letGoThrottle: 0.05,
     letGoM: 6,
+    /** a line's own pullMs (drawing the aircraft in from a few metres off) may be at most this (m/s) */
+    maxLinePullMs: 1,
   });
 
   /** The mooring a feature wrote, or null when there is none (or it is not a place and a heading). */
@@ -119,17 +122,25 @@
     return moor;
   }
 
+  /** How fast the line may draw the aircraft in (m/s): the line's own pullMs (up to maxLinePullMs), else maxPullMs. */
+  function mooringPullMs(moor) {
+    const pullMs = moor.pullMs;
+    return pullMs > 0 && pullMs <= MOOR.maxLinePullMs ? pullMs : MOOR.maxPullMs; // also catches NaN and undefined
+  }
+
   /**
    * The aircraft's speed over the water with the line made fast, one step on: from (vx, vz) toward the speed that
-   * brings it back to where it was made fast. Writes out.x, out.z (m/s) and returns out.
+   * brings it back to where it was made fast (or draws it in there, a line made fast some metres off: at most
+   * moor.pullMs). Writes out.x, out.z (m/s) and returns out.
    */
   function aircraftMooringSpeed(moor, x, z, vx, vz, dt, out) {
     let px = (moor.x - x) * MOOR.pull;
     let pz = (moor.z - z) * MOOR.pull;
     const pullMs = Math.hypot(px, pz);
-    if (pullMs > MOOR.maxPullMs) {
-      px *= MOOR.maxPullMs / pullMs;
-      pz *= MOOR.maxPullMs / pullMs;
+    const maxMs = mooringPullMs(moor);
+    if (pullMs > maxMs) {
+      px *= maxMs / pullMs;
+      pz *= maxMs / pullMs;
     }
     const k = 1 - Math.exp(-dt * MOOR.holdRate);
     out.x = vx + (px - vx) * k;

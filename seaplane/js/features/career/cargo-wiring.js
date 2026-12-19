@@ -6,6 +6,7 @@
 // (a moored boat), it is the old way: loaded at once, paid on UNLOAD. Wiring only.
 import { RESCUE_DECK_STOP_M, RESCUE_LEAVE_M } from './config.js';
 import { CARGO_MODE, cargoLoad, cargoWords, isFreight } from './cargo-model.js';
+import { lineAtWork } from './float-words-model.js';
 
 /** How often the destination's dock is looked for (s), and how near it the dock hands come out (m). */
 const LOOK_EVERY_S = 0.5;
@@ -199,9 +200,15 @@ export function createCargo(sim, journey, docks) {
       landing: view.landing(),
       alongside: view.alongside(),
       stuck: view.stuck(),
+      line: view.line(),
       near: nearDock(scene.at),
       dockName: scene.at.name,
     });
+  }
+
+  /** Is a line from the dock coming or drawing the aircraft in for the dock hands (their words then come first)? -> those words, or ''. */
+  function drawing() {
+    return scene && lineAtWork(scene.view.line()) ? words() : '';
   }
 
   /** A reset or rewind: a load under way is aboard, an unloading is called off (the load is still aboard). */
@@ -221,5 +228,5 @@ export function createCargo(sim, journey, docks) {
   sim.on('reset', settleNow);
   sim.on('rewind', settleNow);
 
-  return { update, loading, unloading, canUnload, unload, target, words, busy, hide };
+  return { update, loading, unloading, canUnload, unload, target, words, busy, drawing, hide };
 }

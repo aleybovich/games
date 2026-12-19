@@ -41,8 +41,9 @@ function showOpacity(figure, opacity, shadows) {
 }
 
 /**
- * createCrowdView(sim, party, rand, looks) -> { object, hand(i), update(), dispose() }
- * party: people-model.js createParty. hand(i): the forearm of figure i's right arm (something held goes there).
+ * createCrowdView(sim, party, rand, looks) -> { object, hand(i), leftHand(i), update(), dispose() }
+ * party: people-model.js createParty. hand(i): the forearm of figure i's right arm (something held goes there);
+ * leftHand(i): of the left arm.
  * looks: what each person looks like (look-model.js; left out: drawn at random).
  */
 export function createCrowdView(sim, party, rand, looks) {
@@ -79,5 +80,5 @@ export function createCrowdView(sim, party, rand, looks) {
     if (object.parent) object.parent.remove(object);
   }
 
-  return { object, hand: index => figures[index].armR.lower, update, dispose };
+  return { object, hand: index => figures[index].armR.lower, leftHand: index => figures[index].armL.lower, update, dispose };
 }
