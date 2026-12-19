@@ -12,6 +12,7 @@ import {
 import { namedLook, pickLook } from './livery-model.js';
 import { createTrafficPilot, stepTrafficPilot } from './pilot-model.js';
 import { seededRandom, trafficSeed } from './rand-model.js';
+import { pickRegistration, registrationInk, registrationSeed } from './registration-model.js';
 import { chooseScenario, planFlight } from './spawn-model.js';
 import { sweptContact } from './collision-model.js';
 import { createAircraftViews } from './aircraft-view.js';
@@ -31,7 +32,9 @@ export function install(sim) {
   for (const object of views.warmUpObjects()) sim.world.warmUp(object);
   const sound = createEngineSound({ soundOn: () => sim.ui.getSetting('sound') === SOUND_ON });
   const fleet = createFleet();
-  let rand = seededRandom(1);
+  const DEFAULT_SERIES_SEED = 1;
+  let seriesSeed = DEFAULT_SERIES_SEED;
+  let rand = seededRandom(seriesSeed);
   let taskId = null;
   let pendingSteps = 0;
   const player = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, headingDeg: 0, trackDeg: 0, heightM: 0, onWater: true };
@@ -73,9 +76,17 @@ export function install(sim) {
     a.solid.enable(false);
   }
 
+  /** The letters aircraft number `index` wears, from its own seed: never the player's nor one flying now. */
+  function registrationFor(index, look) {
+    const avoid = [sim.aircraft.registration()].concat(fleet.list.map(a => a.registration.text));
+    return { text: pickRegistration(registrationSeed(seriesSeed, index), avoid), ink: registrationInk(look.paint) };
+  }
+
   function launch(plan, look) {
+    const index = fleet.nextId++;
     const a = {
-      id: `traffic-${fleet.nextId++}`, plan, look: look.look, type: look.type, livery: look.livery,
+      id: `traffic-${index}`, plan, look: look.look, type: look.type, livery: look.livery,
+      registration: registrationFor(index, look.look),
       body: sim.world.createAircraftBody({ massKg: STANDARD_MASS_KG + (rand() - 0.5) * MASS_SPREAD_KG }),
       tp: null, f: createFlight(), x: plan.place.x, z: plan.place.z, distanceM: Infinity,
       crashed: false, crashedS: 0, lightPhaseS: rand() * 10, before: { x: 0, y: 0, z: 0 }, view: null,
@@ -294,7 +305,10 @@ export function install(sim) {
     clearAll();
     taskId = event.id;
     playerKnown = false;
-    if (event.seed != null) rand = seededRandom(trafficSeed(event.seed));
+    if (event.seed != null) {
+      seriesSeed = trafficSeed(event.seed);
+      rand = seededRandom(seriesSeed);
+    }
     if (trafficAllowed()) startFleet(fleet, density(), rand);
     else stopFleet(fleet);
   }
@@ -329,6 +343,7 @@ export function install(sim) {
     const s = a.body.state;
     return {
       id: a.id, kind: a.tp.pilot.plan.kind, phase: a.tp.pilot.phase, type: a.type, livery: a.livery,
+      registration: a.registration.text,
       x: s.pos.x, y: s.pos.y, z: s.pos.z, headingDeg: s.heading, bankDeg: s.bank / D2R, speedKt: s.ias * CFG.UNITS.KT_PER_MS,
       heightM: s.pos.y - CFG.UNITS.FLOAT_DEPTH_M, onWater: s.onWater, crashed: a.crashed, distanceM: a.distanceM,
       avoiding: a.tp.avoid.active, encounter: a.tp.avoid.kind, holding: a.tp.holding, wentAround: a.tp.pilot.wentAround,
@@ -347,7 +362,7 @@ export function install(sim) {
     level: () => setting.get(),
     /** True while traffic may turn up (the setting is not Off and the task is the work game or the test flight). */
     active: () => trafficAllowed(),
-    /** The aircraft now: [{ id, kind, phase, type, livery, x, y, z, headingDeg, bankDeg, speedKt, heightM, onWater, crashed,
+    /** The aircraft now: [{ id, kind, phase, type, livery, registration, x, y, z, headingDeg, bankDeg, speedKt, heightM, onWater, crashed,
      *  distanceM, avoiding, encounter, holding, wentAround, throttle, flaps, engine, near }]. */
     list: () => fleet.list.map(describe),
     /** A plan of a kind ('pass' | 'arrive' | 'depart') where the player is now, or null (spawn-model.js). */

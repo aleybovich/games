@@ -390,3 +390,22 @@ export const RETRY_S = 20;
 
 /** The model drawn (view): the offset of the model from the physics' centre and the floats' keel, as the core's (m). */
 export const MODEL = Object.freeze({ OFFSET: Object.freeze([0, -0.15, 0.95]), KEEL_Y: -2.33 });
+
+/**
+ * The registrations the traffic wears (registration-model.js): Norwegian (LN- and three letters) most of the time,
+ * otherwise Canadian (C-F or C-G and three letters, as the player's own); never the player's. The letters are in the
+ * livery's colour that stands out most from its body, or near black or near white when none stands out enough
+ * (a contrast ratio below MIN_CONTRAST).
+ */
+export const REGISTRATION = Object.freeze({
+  NORWAY_SHARE: 0.75,
+  NORWAY_PREFIX: 'LN-',
+  CANADA_PREFIXES: Object.freeze(['C-F', 'C-G']),
+  LETTERS: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
+  SUFFIX_LENGTH: 3,
+  /** tries for one no other aircraft wears before the series gives up looking (it never ends on an avoided one) */
+  TRIES: 20,
+  MIN_CONTRAST: 3,
+  DARK_INK: 0x1a1d22,
+  LIGHT_INK: 0xf2efe6,
+});
