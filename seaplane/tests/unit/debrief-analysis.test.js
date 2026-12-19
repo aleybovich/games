@@ -354,7 +354,7 @@ test('the advice agrees with Landing school, the help text, the trim and the phy
   const sinkFpm = SPEEDS.APPROACH_KT / debriefConfig.MS_TO_KT * Math.tan(CIRCUIT.GLIDE_DEG * Math.PI / 180) * debriefConfig.M_TO_FT * 60;
   assert.ok(Math.abs(sinkFpm - debriefConfig.APPROACH_SINK_FPM) < 25, 'the glide sinks about ' + sinkFpm + ' ft/min');
   assert.equal(Math.round(HEIGHTS.FLARE_M * debriefConfig.M_TO_FT / 10) * 10, debriefConfig.FLARE_HEIGHT_FT, 'Landing school flares below 6 m');
-  const help = readFileSync(new URL('../../js/core/menu.js', import.meta.url), 'utf8');
+  const help = readFileSync(new URL('../../js/core/help-model.js', import.meta.url), 'utf8');
   assert.ok(help.includes('Land at ' + debriefConfig.LANDING_SPEED_KT + ' kt with flaps 30'));
   const trim = readFileSync(new URL('../../js/core/trim-model.js', import.meta.url), 'utf8');
   assert.ok(trim.includes('stall + ' + debriefConfig.STALL_MARGIN_KT + ' kt'), 'the trim\'s slowest hands-off speed');

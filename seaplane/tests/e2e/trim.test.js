@@ -251,7 +251,7 @@ test('the Trim setting is saved, Auto by default', async () => {
   await setTrimMode('Manual');
   assert.equal(await game.evaluate(() => window.SeaplaneSim.store.get('set.trim', null)), 'manual');
   const help = await game.evaluate(() => document.getElementById('help').textContent);
-  assert.match(help, /Trim sets the speed/);
+  assert.match(help, /Trim, Manual.*Choose it in Settings, Trim/s);
 });
 
 for (const size of ['desktop', 'phone']) {

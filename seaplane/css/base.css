@@ -231,8 +231,30 @@ html[data-text-size="medium"] .panel{width:min(560px,100%)}
 /* a phone in portrait: a row of many choices (Time of day, Weather) wraps inside its box instead of running off the screen */
 @media (max-width:480px){.seg{flex-wrap:wrap;max-width:100%}.seg button{flex:1 1 auto}}
 .lab{font:600 calc(11px + var(--tx))/1 var(--f-num);letter-spacing:.16em;text-transform:uppercase;color:var(--ink-dim);min-width:64px}
-.help{font-size:calc(13px + var(--tx));line-height:1.5;color:var(--ink-dim)}
-.help b{color:var(--ink);font-weight:600}
+/* the Help tab (js/core/help-view.js): a collapsible card per section, a term and its line per row, key caps */
+.help{display:flex;flex-direction:column;gap:6px;font-size:calc(13px + var(--tx));line-height:1.4;color:var(--ink-dim)}
+.hs{border:1px solid var(--line);border-radius:8px;background:var(--glass-strong)}
+.hs[open]{border-color:rgba(111,224,255,.35)}
+.hs summary{pointer-events:auto;cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px;padding:10px 12px;font:600 calc(15px + var(--tx))/1.1 var(--f-num);letter-spacing:.08em;text-transform:uppercase;color:var(--ink)}
+.hs summary::-webkit-details-marker{display:none}
+.hs summary::after{content:"";margin-left:auto;flex:none;width:7px;height:7px;border-right:2px solid var(--ink-dim);border-bottom:2px solid var(--ink-dim);transform:translateY(-2px) rotate(45deg)}
+.hs[open] summary::after{transform:translateY(2px) rotate(-135deg)}
+.hs summary:focus-visible{outline:2px solid var(--sel);outline-offset:-2px;border-radius:8px}
+.hs-list{margin:0;padding:0 12px 10px;display:flex;flex-direction:column;gap:7px}
+.hs-row{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:10px;align-items:baseline}
+.hs-row dt{color:var(--ink);font-weight:600}
+.hs-row dd{margin:0;font-size:calc(14px + var(--tx));line-height:1.4;overflow-wrap:anywhere}
+.help .hs-ui{font:600 calc(13px + var(--tx))/1 var(--f-num);letter-spacing:.06em;text-transform:uppercase;color:var(--sel)}
+.help kbd{background:rgba(255,255,255,.06);margin:0 1px;white-space:nowrap} /* inline: a hint "(I)" never breaks before its cap */
+.hs-keys{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 14px;padding:0 12px 10px}
+.hs-key{display:grid;grid-template-columns:4.6em minmax(0,1fr);gap:8px;align-items:center;color:var(--ink)}
+.hs-caps{display:flex;gap:3px;flex-wrap:wrap}
+.hs-does{font-size:calc(13px + var(--tx));color:var(--ink-dim)}
+/* a narrow pane (a phone held upright): the term over its line, the keys in one column */
+@media (max-width:480px){
+  .hs-row{grid-template-columns:minmax(0,1fr);gap:1px}
+  .hs-keys{grid-template-columns:minmax(0,1fr)}
+}
 kbd{font:600 calc(12px + var(--tx))/1 var(--f-num);border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:2px 5px;color:var(--ink)}
 .result .brand{font-size:calc(clamp(30px,5vw,46px) + var(--tx))}
 .result .brand.bad span{color:var(--warn)}
