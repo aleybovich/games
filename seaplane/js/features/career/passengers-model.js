@@ -3,6 +3,7 @@
 // last of them is in. Saved with the job as `aboard`: false while they are on the dock; a job of an older version (no
 // field) or one taken where nobody can be shown has them in at once. The people themselves are the missions
 // feature's (passengers-wiring.js). Pure.
+import { DOCK_LINE, floatWords } from './float-words-model.js';
 
 /** Does the job carry people who walk on and off at its docks (not survivors: they are a rescue run of their own)? */
 export function carriesPeople(job) {
@@ -39,12 +40,20 @@ export function aboardText(job) {
 }
 
 /**
+ * A line from the dock: the passengers on the deck throw it (getting out: those already up on it). Coming: the first
+ * of them is still on the way down to the deck.
+ */
+const LINE_WORDS = { coming: 'Your passengers are coming down to throw you a line', pulling: 'Your passengers are pulling you in with a line' };
+
+/**
  * What the pilot is asked while people step between the dock and the aircraft. landing: how a float lies to the deck
  * ({ ok, gapM }, or null); getting: 'in' | 'out'; alongside: a float lies against it already (held there: they
- * keep going though it rides a little off the fenders). -> words, e.g. "Lay a float against the dock: 3 m to go".
+ * keep going though it rides a little off the fenders); line: the line from the dock (float-words-model.js DOCK_LINE).
+ * -> words, e.g. "Lay a float against the dock: 3 m to go" (the rule of every dock, float-words-model.js).
  */
-export function dockWords(landing, getting, alongside) {
-  if (landing && !landing.ok && !alongside) return 'Lay a float against the dock: ' + Math.max(1, Math.round(landing.gapM)) + ' m to go';
+export function dockWords(landing, getting, alongside, line = DOCK_LINE.NONE) {
+  const asked = floatWords({ landing, alongside, line }, LINE_WORDS);
+  if (asked) return asked;
   return getting === 'in' ? 'Hold still: your passengers are coming aboard' : 'Hold still: your passengers are getting out';
 }
 

@@ -102,11 +102,15 @@ export function createWorkTask(sim, parts) {
   const boardAction = { label: ACTION_BOARD, run: () => ui.openBoard() };
 
   /**
-   * UNLOAD where the job can be unloaded (its berth, or an outpost pier's); else what a special job asks for (DROP),
-   * then the way out of a fuel leak (REPAIR, CALL MECHANIC); BOARD at any other dock.
+   * The mechanic's own way on while he is out (CALL MECHANIC when the aircraft is too far off for his line); UNLOAD
+   * where the job can be unloaded (its berth, or an outpost pier's), and there, while the load comes off, the way out
+   * of a fuel leak; else what a special job asks for (DROP), then the way out of a fuel leak (REPAIR, CALL MECHANIC);
+   * BOARD at any other dock.
    */
   function actionFor(dock) {
-    if (journey.atJobEnd(dock)) return cargo.canUnload() ? unloadAction : null;
+    const callOut = mechanic.active() ? mechanic.action() : null;
+    if (callOut) return callOut;
+    if (journey.atJobEnd(dock)) return cargo.canUnload() ? unloadAction : mechanic.action();
     return skills.action() || mechanic.action() || (dock && !mechanic.active() ? boardAction : null);
   }
 
@@ -160,6 +164,17 @@ export function createWorkTask(sim, parts) {
     else ctx.target(null);
   }
 
+  /**
+   * The words that come before the job's: the mechanic's while he is out; else, while a line from the dock draws the
+   * aircraft in, what the people there say (they are pulling: hold still), then the leak, then passengers getting out
+   * and the load.
+   */
+  function noticeWords() {
+    if (mechanic.active()) return mechanic.words();
+    const pulling = passengers.drawing() || cargo.drawing() || (rescue.drawing() ? rescue.words() : '');
+    return pulling || mechanic.words() || passengers.notice() || cargo.words();
+  }
+
   function showObjective(ctx, dock) {
     const plane = ctx.plane;
     const facts = {
@@ -172,7 +187,7 @@ export function createWorkTask(sim, parts) {
       comfort: skills.comfort(),
       bomber: skills.bomber(),
       people: rescue.words() || passengers.pickupWords(),
-      notice: mechanic.words() || passengers.notice() || cargo.words(),
+      notice: noticeWords(),
     };
     dockTarget = dockTargetFor(facts);
     const next = objectiveFor(facts);
