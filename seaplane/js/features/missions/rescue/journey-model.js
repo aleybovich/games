@@ -214,9 +214,10 @@ const STANDING = Object.freeze({
 });
 
 /**
- * hold({ doing, until, face }): stays where it is (on its frame, if it rides one). doing: a DOING name or
+ * hold({ doing, until, face, turnRadS }): stays where it is (on its frame, if it rides one). doing: a DOING name or
  * (member, env) -> name; until(member, env) -> true ends the
- * stage (default: never); face(member, env, out) -> a point to turn toward (default: stays as it is).
+ * stage (default: never); face(member, env, out) -> a point to turn toward (default: stays as it is); turnRadS: how
+ * fast they turn on the spot (default: an unhurried half of PACE.turnRadS; somebody at work turns briskly).
  */
 export function hold(options) {
   const look = { x: 0, z: 0 };
@@ -229,7 +230,7 @@ export function hold(options) {
   function turn(member, env, dt) {
     if (!options.face || !options.face(member, env, look)) return;
     const goal = Math.atan2(look.x - member.x, look.z - member.z);
-    const yaw = turnToward(member.yaw, goal, PACE.turnRadS * 0.5 * dt);
+    const yaw = turnToward(member.yaw, goal, (options.turnRadS || PACE.turnRadS * 0.5) * dt);
     member.localYaw += yaw - member.yaw;
     member.yaw = yaw;
   }
@@ -259,10 +260,12 @@ export function hold(options) {
 /* ---------- walking a line ---------- */
 
 /**
- * path({ frame, points, speedMs, narrow, ahead, up }): walks a line on a frame (a deck, a float).
+ * path({ frame, points, speedMs, narrow, ahead, up, abort, replan }): walks a line on a frame (a deck, a float).
  * points(member, env, out) fills out (an array) with the corners x0, z0, x1, z1, ... in the frame's own axes, after
- * where the person stands; speedMs: the top speed; narrow: a float or a gunwale; ahead(member) -> how far the
- * person in front on the same line is (m; Infinity: nobody); up: the height above the frame's deck (default 0).
+ * where the person stands; speedMs: the top speed; narrow: a float or a gunwale; ahead(member, env, dt) -> how far the
+ * person in front on the same line is (m; Infinity: nobody); up: the height above the frame's deck (default 0);
+ * abort(member, env) -> true ends the walk where the person is (their way has changed under them); replan(member,
+ * env) -> true takes the corners afresh from where the person is (somebody has come to stand in their way).
  */
 export function path(options) {
   const corners = [];
@@ -332,9 +335,11 @@ export function path(options) {
   }
 
   function step(member, env, dt) {
+    if (options.abort && options.abort(member, env)) return stand(member, env, dt);
+    if (options.replan && options.replan(member, env)) enter(member, env);
     const top = options.speedMs || PACE.walkMs;
     const left = total - along;
-    const gap = options.ahead ? options.ahead(member) : Infinity;
+    const gap = options.ahead ? options.ahead(member, env, dt) : Infinity;
     const room = clamp01((gap - PACE.gapStopM) / (PACE.gapM - PACE.gapStopM));
     const ease = Math.sqrt(2 * PACE.accelMs2 * Math.max(0, left)) + 0.04;
     member.speed = approach(member.speed, Math.min(top * room * facing(member), ease), PACE.accelMs2 * dt);
@@ -355,16 +360,26 @@ export function path(options) {
     return total - along <= 0.01;
   }
 
+  /** The walk called off: they stop where they are (the next stage takes over from a standstill). */
+  function stand(member, env, dt) {
+    member.speed = approach(member.speed, 0, PACE.accelMs2 * dt);
+    followFrame(member);
+    writeIdle(member.aim, env.timeS, member);
+    member.doing = DOING.IDLE;
+    return true;
+  }
+
   return { enter, step };
 }
 
 /* ---------- moves ---------- */
 
 /**
- * act({ move, backward, frame, to }): a move that takes a moment (pose-model.js MOVES), from where the person is to
- * a place on a frame. to(member, env, out) -> writes out.x, out.z (the frame's own axes), out.up
+ * act({ move, backward, frame, to, seconds }): a move that takes a moment (pose-model.js MOVES), from where the person
+ * is to a place on a frame. to(member, env, out) -> writes out.x, out.z (the frame's own axes), out.up
  * (above its deck) and out.yaw (in its axes: the way the person faces through the move). Both ends may be moving:
- * the person is carried from the one to the other.
+ * the person is carried from the one to the other. seconds: how long it takes (default: the move's own time; the
+ * same move done more briskly).
  */
 export function act(options) {
   const way = { across: 0, up: 0 };
@@ -386,7 +401,7 @@ export function act(options) {
   }
 
   function step(member, env, dt) {
-    at = Math.min(1, at + dt / options.move.seconds);
+    at = Math.min(1, at + dt / (options.seconds || options.move.seconds));
     writeMove(member.aim, options.move, at, Boolean(options.backward), way);
     toWorld(start.frame, start.x, start.z, a);
     toWorld(options.frame, goal.x, goal.z, b);

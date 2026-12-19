@@ -1,9 +1,9 @@
 // A freight job's load in the world (cargo-model.js): stacked on the job's dock when it is taken, carried aboard by
-// two dock hands while a float lies against the dock; at the destination UNLOAD has them carry it out and stack it,
-// and the job is paid when the last piece is on the dock. The pieces are the missions feature's (its service's
-// showCargo, never an import). Nothing of it is saved: a reset or rewind finishes a load under way (it is aboard)
-// and calls off an unloading (it is still aboard). Without the missions feature, or at a place with no deck (a
-// moored boat), it is the old way: loaded at once, paid on UNLOAD. Wiring only.
+// four dock hands in a chain while a float lies against the dock; at the destination UNLOAD has them carry it out and
+// stack it, and the job is paid when the last piece is on the dock. The pieces are the missions feature's (its
+// service's showCargo, never an import). Nothing of it is saved: a reset or rewind finishes a load under way (it is
+// aboard) and calls off an unloading (it is still aboard). Without the missions feature, or at a place with no deck
+// (a moored boat), it is the old way: loaded at once, paid on UNLOAD. Wiring only.
 import { RESCUE_DECK_STOP_M, RESCUE_LEAVE_M } from './config.js';
 import { CARGO_MODE, cargoLoad, cargoWords, isFreight } from './cargo-model.js';
 
@@ -17,7 +17,7 @@ const NEAR_DOCK_M = RESCUE_DECK_STOP_M * 2;
  * journey: journey-wiring.js; docks: dock-wiring.js. -> { update(timeS) -> true when the
  * load moved on (all aboard, all out and paid), loading(), unloading(), canUnload(), unload() -> true when the
  * dock hands took it on, target() -> { x, z, label } (the job's dock while its load waits there) or null, words(),
- * hide() }.
+ * busy() (the load goes on or comes off at the dock the aircraft lies at), hide() }.
  */
 export function createCargo(sim, journey, docks) {
   const work = journey.work;
@@ -179,6 +179,14 @@ export function createCargo(sim, journey, docks) {
     return loading() && !nearDock(scene.at) ? { x: scene.at.x, z: scene.at.z, label: scene.at.name } : null;
   }
 
+  /**
+   * Is the load going on or coming off at the dock a float lies against? (The navigation target is hidden meanwhile;
+   * before the float is laid against it, the target still shows the way in.)
+   */
+  function busy() {
+    return (loading() || unloading()) && nearDock(scene.at) && scene.view.alongside();
+  }
+
   function words() {
     if (!scene || (scene.mode === CARGO_MODE.UNLOAD && !scene.started)) return '';
     const view = scene.view;
@@ -213,5 +221,5 @@ export function createCargo(sim, journey, docks) {
   sim.on('reset', settleNow);
   sim.on('rewind', settleNow);
 
-  return { update, loading, unloading, canUnload, unload, target, words, hide };
+  return { update, loading, unloading, canUnload, unload, target, words, busy, hide };
 }

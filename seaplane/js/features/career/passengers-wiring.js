@@ -20,8 +20,9 @@ function seedOf(job, site) {
 
 /**
  * journey: journey-wiring.js, docks: dock-wiring.js. -> { update(timeS) -> true when the passengers came aboard,
- * pickupWords(), notice(), hide() }. pickupWords(): what the passengers on the dock ask of the pilot now ('' when
- * nothing); notice(): the same for passengers put down and still to get out.
+ * pickupWords(), notice(), busy(), hide() }. pickupWords(): what the passengers on the dock ask of the pilot now (''
+ * when nothing); notice(): the same for passengers put down and still to get out; busy(): they are coming aboard or
+ * getting out at the dock the aircraft lies at.
  */
 export function createPassengers(sim, journey, docks) {
   const plane = sim.plane;
@@ -143,14 +144,29 @@ export function createPassengers(sim, journey, docks) {
   function pickupWords() {
     const job = work.job;
     if (!waiting || !waiting.coming || !job || !nearOrigin(job, RESCUE_DECK_STOP_M * 2)) return '';
-    return dockWords(waiting.scene.landing(), 'in');
+    return dockWords(waiting.scene.landing(), 'in', waiting.scene.alongside());
   }
 
   /** What the passengers put down ask of the pilot until they are out. */
   function notice() {
     if (!leaving || leaving.scene.ashore()) return '';
     if (Math.hypot(plane.pos.x - leaving.x, plane.pos.z - leaving.z) > RESCUE_DECK_STOP_M * 2) return '';
-    return dockWords(leaving.scene.landing(), 'out');
+    return dockWords(leaving.scene.landing(), 'out', leaving.scene.alongside());
+  }
+
+  /**
+   * Are people going between the aircraft and the dock a float lies against (coming aboard, or getting out)? The
+   * navigation target is hidden meanwhile: the pilot is where they should be. Before the float is laid against the
+   * dock, the target still shows the way in.
+   */
+  function busy() {
+    const job = work.job;
+    if (waiting && waiting.coming && job && nearOrigin(job, RESCUE_DECK_STOP_M * 2) && !waiting.scene.aboard()) {
+      return waiting.scene.alongside();
+    }
+    if (!leaving || leaving.scene.ashore()) return false;
+    const near = Math.hypot(plane.pos.x - leaving.x, plane.pos.z - leaving.z) <= RESCUE_DECK_STOP_M * 2;
+    return near && leaving.scene.alongside();
   }
 
   function hide() {
@@ -163,5 +179,5 @@ export function createPassengers(sim, journey, docks) {
   sim.on('reset', relocated);
   sim.on('rewind', relocated);
 
-  return { update, pickupWords, notice, hide };
+  return { update, pickupWords, notice, busy, hide };
 }

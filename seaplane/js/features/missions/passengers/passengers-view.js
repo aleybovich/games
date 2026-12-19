@@ -6,7 +6,7 @@ import { landingNow } from '../rescue/people-model.js';
 import { passengerLooks } from './looks-model.js';
 import {
   allGone, arriveOnDeck, askAboard, createPassengers, isAboard, isAshore, isBoarding, putAshore, seatPassengers, stepPassengers,
-  wantsEngineStopped,
+  wantsEngineStopped, wantsMooring,
 } from './passengers-model.js';
 
 const MAX_STEP_S = 0.25;
@@ -14,10 +14,11 @@ const DEG_TO_RAD = Math.PI / 180;
 
 /**
  * createPassengersView(sim, deck, { count, rand }) -> { update(timeS), board(), boarding(), aboard(), land(deck),
- * landing(), ashore(), gone(), engineStopped(), dispose() }. deck: the deck (rescue/deck-model.js) they come down to
+ * landing(), alongside(), ashore(), gone(), engineStopped(), moored(), dispose() }. deck: the deck (rescue/deck-model.js) they come down to
  * and wait on, or null: they are in the cabin already. board(): the aircraft has stopped for them (they come aboard
  * once all are down on the dock and a float lies against it); aboard() once the last is in; land(deck): they get out
- * there once a float lies against it; ashore() once all stand on it; gone() once all have walked out of the picture.
+ * there once a float lies against it; alongside(): a float lies against the deck now (they keep going while it lies
+ * there, though it rides a little off the fenders); ashore() once all stand on it; gone() once all have walked out of the picture.
  */
 export function createPassengersView(sim, deck, options) {
   const world = sim.world;
@@ -69,9 +70,11 @@ export function createPassengersView(sim, deck, options) {
     aboard: () => isAboard(party),
     land,
     landing: () => (party.pier ? landingNow(party, party.pier) : null),
+    alongside: () => party.alongside,
     ashore: () => isAshore(party),
     gone: () => allGone(party),
     engineStopped: () => wantsEngineStopped(party),
+    moored: () => wantsMooring(party),
     dispose,
   };
 }

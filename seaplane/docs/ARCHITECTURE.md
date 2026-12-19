@@ -455,6 +455,7 @@ emptyMassKg: 1560, payloadKg: 160, fuelKg: 180, fuelCapacityKg: 260,
 engine: { running: true, powerScale: 1, idleHold: null, switchedOff: false, idleStart: false },
 liftScale: 1   multiplies the wing's lift coefficient (a STOL kit, a bigger wing: above 1)
 dragScale: 1   multiplies the airframe's parasite drag (fairings: below 1)
+moor: null     or { x, z, headingDeg }: a line made fast to a dock (people or freight going over a float)
 totalMassKg()  -> empty + payload + fuel (never below 800)
 thrustScale()  -> engine.running ? max(0, powerScale) : 0
 setLook(look)  -> the look now. How the aircraft is drawn: { span, length, paint } (below). null: the default
@@ -477,6 +478,15 @@ task, `sim.debug`), and the pilot pushing it up is shown the words as a toast (a
 starts again while the aircraft sits on the water (a hold released, fuel again) starts at idle, whatever the lever
 was left at; in the air the lever stays where it is. A reset, a placement or a rewind sets the lever itself
 (`js/core/input.js`, `settleThrottleForEngine`). Every reset on the water puts it back to null.
+`moor`: null, or the line a mission made fast to a dock while people or freight go between a float and the deck
+(4.15 `shared/mooring.js`): `{ x, z, headingDeg }` where the aircraft lay. While it is set and the aircraft is on
+the water the core holds it there, like a line to a cleat: its speed over the water goes toward a small pull back to
+that place (`aircraftMooringSpeed` in `js/api/aircraft.js`: taken up at 4/s, a pull of 1.5 m/s per metre off, at
+most 0.5 m/s) and its rate of turn toward its heading (`aircraftMooringTurn`), so wind, waves and current do not
+move it off the fenders. The core lets the line go (sets it back to null) as soon as the throttle is above idle
+(0.05: the pilot is leaving, and the missions' drift-off rule applies as before) or once the aircraft is more than
+6 m from it (a reset, a placement, a rewind). Null by default: physics reads nothing then, the golden flights are
+bit-identical.
 
 **The look** (`js/core/aircraft-look.js`; what a look may be: `aircraftLook` in `js/api/aircraft.js`). Looks
 only: the physics never reads it, so the golden trajectories cannot change with it.
@@ -1627,17 +1637,18 @@ showSurvivors({ count, seed: { x, z }, at }) -> the survivors of a rescue run in
 showPassengers({ count, seed: { x, z }, at }) -> the passengers of a work job in the world. at: the dock they are
                           picked up at (as land() takes one; they come down to it from the shore and wait on it),
                           or null (already in the cabin). -> { update(timeS), board(), boarding(), aboard(),
-                          land(dock), landing(), ashore(), gone(), dispose() }. board(): the aircraft has stopped
-                          for them; boarding() while they come (false again should it drift out of reach: board()
-                          once more); aboard(): the last is in. land(dock): they get out there as soon as a float
-                          lies within a step of its deck; landing(): { ok, gapM } or null; ashore(): all stand on
+                          land(dock), landing(), alongside(), ashore(), gone(), engineStopped(), moored(),
+                          dispose() }. board(): the aircraft has stopped for them; boarding() while they come
+                          (false again should it drift out of reach: board() once more); aboard(): the last is in. land(dock): they get out there as soon as a float
+                          lies within a step of its deck; landing(): { ok, gapM } or null; alongside(): a float
+                          lies against the deck now (held there; it may ride a little off it); ashore(): all stand on
                           the deck; gone(): all have walked off up it out of the picture
 showMechanic({ dock }) -> the mechanic who mends a fuel leak. dock: the deck he walks down, or left out: he comes
                           over open water in his launch. -> { update(timeS), job(), cameFrom(), marker(),
                           landing(), repaired(), fuelled(), done(), gone(), dispose() }. job(): 'coming' |
                           'waiting' | 'boarding' | 'working' | 'refuel' | 'leaving' | 'stuck' | 'done'; marker():
                           the launch while it is far off ({ x, z }), else null
-showCargo({ dock, count, kinds, mode }) -> a job's load on a dock and the two dock hands who carry it. count: 3 to
+showCargo({ dock, count, kinds, mode }) -> a job's load on a dock and the four dock hands who carry it. count: 3 to
                           10 pieces; kinds: the kinds of piece in turn ('crate', 'carton', 'sack', 'keg', 'bottle',
                           'case', 'cooler', 'bundle'); mode: 'load' (stacked on the dock) or 'unload' (in the
                           cabin). -> { update(timeS), start(), moved(), toGo(), done(), clear(), stuck(),
@@ -1651,7 +1662,12 @@ dockWalk, deckFloats }` (4.7),
 `{ shape: 'home', x, z, heading }` or `{ shape: 'pier', x, z, facing }` (an outpost pier of `sim.world.addDock`);
 `rescue/deck-model.js` `deckOf` turns each into a deck people walk (rects, clutter, where they wait and stand; the
 numbers are the core's, `js/core/dock-model.js`, checked in the unit tests). The aircraft's engine is stopped while
-people are on or about its floats (`shared/engine.js` `createEngineHold`).
+people are on or about its floats (`shared/engine.js` `createEngineHold`). While people or freight go between a float
+and a dock the aircraft is held there (`shared/mooring.js` `createMooring`: `sim.aircraft.moor`, 4.5, made fast where
+it lies with the float against the deck, taken up over 1.2 s; the core lets it go when the pilot opens the throttle,
+and it is made fast again once the throttle is back at idle with the float still against the deck; each view's
+`moored()` says when it is wanted: the survivors and passengers at a dock, the dock hands; not the mechanic, not a
+skiff). The skills and cargo services set it every frame and let it go on dispose.
 
 **Survivors** (`rescue/`). They signal with both arms while the aircraft is far off and wave once it has come for
 them. From a skiff they sit down, row over, get a line onto the float, haul the skiff alongside, step across one
@@ -1789,34 +1805,60 @@ drift-off rule are the survivors' (`people-model.js`, which takes the passengers
   every walk go round people standing and the clutter (`clearWalk`).
 - *Boarding.* `board()` once the aircraft has stopped within reach. As soon as a float lies against the deck the
   engine is stopped (while they still come down, so the aircraft stays where they can reach it) and stays stopped
-  until the last is in (passengers-model.js `wantsEngineStopped`). When all are down they queue nearest first: each
-  walks to the edge where the float lies, steps down onto it once nobody else is on it (the next may come to the
-  edge while the one before climbs), walks the float to the cabin door and climbs in. A float that drifts out of
-  reach leaves the one at the edge standing there (they let the float go and wait for it, `again`); should the
-  aircraft drift off altogether (85 m, nobody on it) they go back to their places and wait to be asked again.
-- *Getting out.* `land(dock)`: out of the door, onto the float, a step up onto the deck (`stepOffFloat`), then off
-  up the dock toward the shore the way they came (`wayAshore`: round the head's clutter to where the lane meets it,
-  up the lane; from a float laid against the pier itself, onto the lane beside them and up it), fading out over the
-  last 1.8 m. The walk to the edge where the float lies (`walkOnDeck`) is round the clutter on the head, along the
-  lane when the float lies against the pier.
+  until the last is in (passengers-model.js `wantsEngineStopped`), and the aircraft is held to the dock meanwhile
+  (`wantsMooring`, `shared/mooring.js`). They go in single file (`file-model.js`, pure): the order is set once, those
+  standing ready nearest the edge first, then the rest as they come down (`member.order`); each walks to the edge
+  where the float lies a step behind the one before (`fileAhead`: the nearest person in front of a walker, in the
+  cone of the way they face or close by on the side they head to, of those who go before them), steps down onto the
+  float as soon as the one before has gone on along it (or is climbing in right there), walks the float behind them
+  and climbs in (2.3 s, `PASSENGERS.CLIMB_S`) as soon as the one before is far enough through the door
+  (`doorFree`). Nobody passes anybody: four are in about 13 s after the float is against the deck. A float that
+  drifts out of reach leaves the one at the edge standing there (they let the float go and wait for it, `again`);
+  should the aircraft drift off altogether (85 m, nobody on it) they go back to their places and wait to be asked
+  again, in the same order.
+- *Getting out.* `land(dock)`: in the same single file: out of the door as soon as the one before is out of its way
+  (`mayComeOut`: climbed out and a metre along the float, or stepping up, or ashore), along the float behind whoever
+  is in front, a step up onto the deck (`stepFrom`, 1.5 s) once nobody stands where they would land (`deckSpotClear`),
+  then off up the dock toward the shore the way they came (`wayAshore`: round the head's clutter to where the lane
+  meets it, up the lane; from a float laid against the pier itself, onto the lane beside them and up it), fading out
+  over the last 1.8 m. Four are on the deck about 12 s after UNLOAD. Should the aircraft drift off with somebody out
+  on the float (the pilot motored off: the line holds it otherwise), everybody out there goes back in, and back
+  alongside they come out again in the same order: whoever came out first comes out first again.
 - *Every layout* is checked in `tests/unit/missions-dock-layouts.test.js` on real sites of the world (jetties, L-piers,
   quays, pontoons, lighthouse stations), every step of everybody against the dock as the core lays it out
   (`layoutCabinDock`): feet on its boards or its ramp at their height (also with the pontoon lifted by a swell), never
   over the water, clear of its posts, rails, props, crates, lamp and windsock, the dock hands clear of the pallet;
+  passengers boarding and getting out a step apart (0.7 m on a float, 0.6 m on the dock as one walks past another
+  waiting) and in their order, the dock hands 0.55 m apart at the closest;
   and the traffic's taxi in to the berth and its mooring there clear of the dock. Pictures:
   `node tests/harness/layout-walk-shots.mjs`.
 - *Fading.* `crowd-view.js` honours `member.opacity`: a figure that is neither fully there nor gone gets its own
   transparent copy of the paint (made once, on the first fade) and casts no shadow while it fades; a solid figure
   shares the one material as before.
 
-**The dock hands** (`cargo/`, PLAN row 45). A party of two (the people's layers above, in work clothes and life jackets) on
-journeys of their own (`crew-model.js`, pure), a bucket brigade: the *deck hand* squats at the pallet and lifts the
-top piece off, carries it to the edge of the deck opposite the cabin door and hands it down; the *float hand* steps
-down onto the float that lies against the deck (the survivors' rule: one at a time on the float, a long step),
-takes it, turns and puts it in through the door (the piece goes in and is gone). Unloading is the same backwards,
-the deck hand stacking the pieces layer on layer. They work only while a float lies against the deck; the engine is
-held stopped while they do and while the float hand is on the float; with the aircraft drifted off for 4 s he waits
-there and the engine is given back, and once the float is back against the deck the work goes on.
+**The dock hands** (`cargo/`, PLAN row 45). A party of four (the people's layers above, in work clothes and life
+jackets) on journeys of their own (`crew-model.js`, pure), a chain as it is done at a floatplane dock: the *stack
+hand* lifts the top piece off the pallet and turns with it to the *middle hand*, who hands it on to the *edge hand*
+at the edge of the deck where the float lies, who hands it down to the *float hand*, who has stepped down onto the
+float (a long step, 1.5 s) and puts it in at the cabin door. The chain meets the float at the spot nearest the door
+across which a piece can be handed (within `CREW.HAND_ACROSS_M`, 1.1 m from the deck's edge to the float's middle;
+`landingPlan`'s `easyGapM`), not only where the float lies nearest the deck: an aircraft lying a few degrees off the
+pontoon would otherwise have the float hand carry every piece metres along the float (and he does walk along it when
+the deck lies against the float only away from the door). Every hand holds one piece at most and takes the next as soon as his hands are free, so up to four
+pieces are on their way at once; pieces keep their order (top of the stack first; unloading, the bottom layer is set
+down first). Unloading is the same backwards. Where the hands stand (`chain-model.js`, pure): along the way across
+the deck from the pallet's front to the edge spot, the middle hand a pass (1.4 m) from the pallet; where the way is
+longer than two passes the stack hand and the middle hand each carry a piece half the rest of the way and walk back
+(at the home pontoon a few steps; along the outpost pier's aisle further). They come to their places in turn, the
+farthest along the way first (float, edge, middle, stack), walk round a hand standing in their way (`walkRound`, a
+corner on the boards 0.78 m off him) and give way to one who goes before them (`handAhead`); when the last piece is
+where it goes they walk to their idle places, a hand whose place is where the float hand steps up first stepping
+aside along the way. About 3.3 s a piece at a cabin dock, 4 s at the home pontoon (8 pieces in 23 to 28 s, the work
+done in 35 to 45 s from the float against the deck); the outpost pier, with its long aisle, about 8 s. They work only
+while a float lies against the deck; the engine is held stopped while they do and while the float hand is on the
+float, and the aircraft is held to the dock (`crewWantsMooring`, `shared/mooring.js`); with the aircraft drifted off
+for 4 s (the pilot motored off) he waits there and the engine is given back, and once the float is back against the
+deck the work goes on.
 - *The carry pose* (`carry-pose-model.js`, pure): three arm shapes over any pose, the carry (hands at the waist, a
   piece's width apart), the reach (up and out, to the door sill or to the other's hands) and the low reach of the
   lift, which with the hips dropped, knees apart and the back bent brings the hands to a piece on the pallet
@@ -1825,7 +1867,8 @@ there and the engine is given back, and once the float is back against the deck 
 - *The stack* (`stack-model.js`, pure): the kinds of piece (sizes in m; each fits a cabin door), one row on a 13 cm
   pallet with layers on top, the pallet's place on each kind of deck (clear of the clutter, the walk, the places
   survivors wait and the edge a float comes to; on a cabin dock whose walk comes onto the head at its end, an
-  L-shaped pier, on the head's other half, `cabinEnd`) and where the hands idle. The crew's deck has the pallet as
+  L-shaped pier, on the head's other half, `cabinEnd`) and where the four hands idle (each toward his part of the
+  chain). The crew's deck has the pallet as
   clutter (`palletClutter`), so a hand's walk between the head and the pier goes round it.
 - *Drawn* by `cargo-view.js`: the figures (`crowd-view.js`), one plain mesh per piece sharing one geometry per kind
   (`piece-view.js`: the crate with its battens, the carton with its tape, the sack, the keg and the gas bottle, the
@@ -2183,6 +2226,11 @@ goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, 
   pilot with a marker to fly to. None at a dock's berth (BOARD is there: the start at home, a delivery, a tow, a
   repair) or within `BERTH_RADIUS_M` of the dock (a resume at a berth before it counts as arrived); a job taken
   replaces it. `work-task.js` sets the target only when its key (the job and its stage, or the dock) changes.
+  While people or freight go between the aircraft and a dock a float lies against (`passengers.busy()`,
+  `cargo.busy()`: boarding, getting out, loading, unloading) there is none: the pilot is where they should be; it
+  comes back when they are done, or as soon as the aircraft drifts off the dock. Within `OBJECTIVE_HERE_M` (50 m)
+  of the place it names the objective leaves out the distance and bearing ("Hold still: your passengers are coming
+  aboard", not "0.0 km SE · ..."), as the money chip does.
 - **Passengers walk on and off** (PLAN row 43; `passengers-model.js` pure, `passengers-wiring.js`; the people
   are the missions service's `showPassengers`, 4.15). A passenger job or a scenic tour (not a rescue: its survivors
   are 4.18.3) taken where people can be shown (the missions feature is there and the dock has a deck; a moored boat
@@ -2195,7 +2243,8 @@ goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, 
     landing. Within `PASSENGERS_SHOW_M` (1.5 km) of that dock they come down to it (seeded by the dock and the
     job's id, so two jobs from one dock bring different people) and are asked aboard once the aircraft is stopped
     within `RESCUE_DECK_STOP_M` of the berth. While they come the objective says "Lay a float against the dock: N
-    m to go" or "Hold still: your passengers are coming aboard" (`dockWords`). When the last is in:
+    m to go" or "Hold still: your passengers are coming aboard" (`dockWords`; once a float lies against the deck
+    the gap words stay away while they keep going, though the float rides a little off it). When the last is in:
     `journey.passengersIn()` (aboard, equip, save) and a toast, "Your 3 anglers are aboard. Now to Heron Arm".
   - *Put somewhere* (a `reset`: a reload, a tow, a debug reset; a `rewind`) while they wait: within
     `PASSENGERS_NEAR_DOCK_M` (120 m) of the dock they come down to it again; anywhere else they came along and are

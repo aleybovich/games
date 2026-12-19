@@ -4,6 +4,7 @@
 // fuel leak. Wiring only: the rules are skills-model.js, smoothness-model.js, rescue/ and mechanic/.
 import { airAt } from '../shared/air-at.js';
 import { createEngineHold } from '../shared/engine.js';
+import { createMooring } from '../shared/mooring.js';
 import { isSightSeen } from '../scenic/sights-model.js';
 import { deckOf } from '../rescue/deck-model.js';
 import { createPartyView } from '../rescue/party-view.js';
@@ -65,11 +66,13 @@ export function createMissionsService(sim) {
     const point = { x: where.x, y: 0, z: where.z };
     const air = { x: 0, y: 0, z: 0 };
     const engine = createEngineHold(sim);
+    const line = createMooring(sim);
     return {
       update(timeS) {
         airAt(sim, point, air);
         view.update(timeS, where, air.x, air.z);
         engine.set(view.engineStopped());
+        line.set(view.moored(), timeS);
       },
       where: view.where,
       board: view.board,
@@ -81,6 +84,7 @@ export function createMissionsService(sim) {
       ashore: view.ashore,
       dispose() {
         engine.release();
+        line.release();
         view.dispose();
       },
     };
@@ -88,32 +92,37 @@ export function createMissionsService(sim) {
 
   /**
    * Passengers of a work job: showPassengers({ count, seed: { x, z }, at }) -> { update(timeS), board(), boarding(),
-   * aboard(), land(dock), landing(), ashore(), gone(), dispose() }. at: the dock they are picked up at (as land()
-   * takes one: { shape: 'cabin', ... } or { shape: 'home', x, z, heading }; they come down from the shore and wait on
-   * it), or null (they are in the cabin). board(): the aircraft has stopped for them: once all of them are down on
-   * the dock and a float lies against it they step down onto it one after the other and climb in; boarding() while
-   * they do (false again should the aircraft drift out of reach: board() once more); aboard(): they are in.
+   * aboard(), land(dock), landing(), alongside(), ashore(), gone(), dispose() }. at: the dock they are picked up at
+   * (as land() takes one: { shape: 'cabin', ... } or { shape: 'home', x, z, heading }; they come down from the shore
+   * and wait on it), or null (they are in the cabin). board(): the aircraft has stopped for them: once a float lies
+   * against the dock they step down onto it in single file and climb in, each as soon as the door is free; boarding()
+   * while they do (false again should the aircraft drift out of reach: board() once more); aboard(): they are in.
    * land(dock): they get out there as soon as a float lies against its deck; landing(): how a float lies to the deck
-   * ({ ok, gapM }, or null); ashore(): all of them stand on it; gone(): all have walked off out of the picture. The
-   * engine is stopped while people step between the deck and a float.
+   * ({ ok, gapM }, or null); alongside(): a float lies against the deck now; ashore(): all of them stand on it;
+   * gone(): all have walked off out of the picture. The engine is stopped, and the aircraft held to the dock by a
+   * line (shared/mooring.js), while people step between the deck and a float.
    */
   function showPassengers(spec) {
     const view = createPassengersView(sim, spec.at ? deckOf(spec.at) : null, { count: spec.count, rand: placeRandom(spec.seed.x, spec.seed.z) });
     const engine = createEngineHold(sim);
+    const line = createMooring(sim);
     return {
       update(timeS) {
         view.update(timeS);
         engine.set(view.engineStopped());
+        line.set(view.moored(), timeS);
       },
       board: view.board,
       boarding: view.boarding,
       aboard: view.aboard,
       land: dock => view.land(deckOf(dock)),
       landing: view.landing,
+      alongside: view.alongside,
       ashore: view.ashore,
       gone: view.gone,
       dispose() {
         engine.release();
+        line.release();
         view.dispose();
       },
     };

@@ -40,10 +40,11 @@ export function aboardText(job) {
 
 /**
  * What the pilot is asked while people step between the dock and the aircraft. landing: how a float lies to the deck
- * ({ ok, gapM }, or null); getting: 'in' | 'out'. -> words, e.g. "Lay a float against the dock: 3 m to go".
+ * ({ ok, gapM }, or null); getting: 'in' | 'out'; alongside: a float lies against it already (held there: they
+ * keep going though it rides a little off the fenders). -> words, e.g. "Lay a float against the dock: 3 m to go".
  */
-export function dockWords(landing, getting) {
-  if (landing && !landing.ok) return 'Lay a float against the dock: ' + Math.max(1, Math.round(landing.gapM)) + ' m to go';
+export function dockWords(landing, getting, alongside) {
+  if (landing && !landing.ok && !alongside) return 'Lay a float against the dock: ' + Math.max(1, Math.round(landing.gapM)) + ' m to go';
   return getting === 'in' ? 'Hold still: your passengers are coming aboard' : 'Hold still: your passengers are getting out';
 }
 

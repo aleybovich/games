@@ -1,17 +1,22 @@
-// Freight at a dock in the world: the two dock hands (crowd-view.js figures in work clothes), the pallet and the
+// Freight at a dock in the world: the four dock hands (crowd-view.js figures in work clothes), the pallet and the
 // pieces (piece-view.js), drawn where crew-model.js has them. This file gives the model the world it needs (the
 // waves, the aircraft) and copies places onto meshes; it decides nothing. update() allocates nothing. THREE only.
 import { RESCUE } from '../config.js';
 import { createCrowdView } from '../rescue/crowd-view.js';
 import { paintMesh } from '../rescue/paint-view.js';
-import { createCrew, crewClear, crewWantsEngineStopped, pieceAt, piecesToGo, startCrew, stepCrew } from './crew-model.js';
+import {
+  createCrew, crewClear, crewWantsEngineStopped, crewWantsMooring, pieceAt, piecesToGo, startCrew, stepCrew,
+} from './crew-model.js';
 import { palletGeometry, pieceGeometry } from './piece-view.js';
 import { kindOf, palletSize, palletSpot } from './stack-model.js';
 
 const MAX_STEP_S = 0.25;
 const DEG_TO_RAD = Math.PI / 180;
 
-/** The dock hands: work clothes, a beanie and a cap; life size (as the crew model reaches), the build of the body model. */
+/**
+ * The four dock hands (crew-model.js HAND): work clothes, a beanie, a cap, bare heads; life size (as the crew model
+ * reaches), the build of the body model.
+ */
 export const DOCKHAND_LOOKS = Object.freeze([
   Object.freeze({
     skin: 0xdba77a, hair: 0x5c3b1e, hairStyle: 'beanie', hat: 0x2f6fb0, shirt: 0x4d4338, trousers: 0x2f3b52, boots: 0x7a4e27,
@@ -20,6 +25,14 @@ export const DOCKHAND_LOOKS = Object.freeze([
   Object.freeze({
     skin: 0xf1c7a2, hair: 0x9a9a94, hairStyle: 'cap', hat: 0xf0b323, shirt: 0x2f8f6b, trousers: 0x4d4338, boots: 0x2a221c,
     sleeves: 'short', legs: 'trousers', height: 1, build: 1,
+  }),
+  Object.freeze({
+    skin: 0x8d5a3b, hair: 0x1f1a16, hairStyle: 'short', hat: 0x1f1a16, shirt: 0xc4572e, trousers: 0x3a3f45, boots: 0x4a3524,
+    sleeves: 'long', legs: 'trousers', height: 1.04, build: 1.05,
+  }),
+  Object.freeze({
+    skin: 0xe8b993, hair: 0xb5651d, hairStyle: 'ponytail', hat: 0xb5651d, shirt: 0x5b6f8a, trousers: 0x2f3b52, boots: 0x2a221c,
+    sleeves: 'short', legs: 'trousers', height: 0.97, build: 0.95,
   }),
 ]);
 
@@ -39,8 +52,9 @@ function createPieces(count, kinds, shadows) {
 
 /**
  * createCargoView(sim, { deck, count, kinds, mode, rand }) -> { update(timeS), start(), moved(), toGo(), done(),
- * clear(), stuck(), landing(), engineStopped(), dispose() }. deck: a deck of deck-model.js; mode: 'load' (the pieces
- * stand on the pallet) or 'unload' (they are in the cabin). start(): the work may begin (crew-model.js startCrew).
+ * clear(), stuck(), landing(), engineStopped(), moored(), dispose() }. deck: a deck of deck-model.js; mode: 'load'
+ * (the pieces stand on the pallet) or 'unload' (they are in the cabin). start(): the work may begin (crew-model.js
+ * startCrew). moored(): the aircraft is to be held to the dock while the hands work (shared/mooring.js).
  */
 export function createCargoView(sim, spec) {
   const world = sim.world;
@@ -126,6 +140,7 @@ export function createCargoView(sim, spec) {
     alongside: () => party.alongside,
     landing: () => landingOf(crew),
     engineStopped: () => crewWantsEngineStopped(crew),
+    moored: () => crewWantsMooring(crew),
     dispose,
   };
 }
