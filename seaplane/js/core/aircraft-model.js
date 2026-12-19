@@ -96,14 +96,14 @@ function buildPlane(){
     ft.ca.fillStyle=g;ft.ca.beginPath();ft.ca.moveTo(x0,y-18);ft.ca.lineTo(x1,y-60);ft.ca.lineTo(x1,y+50);ft.ca.lineTo(x0,y+22);ft.ca.fill();}
   // belly oil streaks
   for(let i=0;i<14;i++){const y=rnd()<0.5?rnd()*30:FH-rnd()*30;const x0=U_(-2.1),x1=U_(-2.1+2+rnd()*4);const g=ft.ca.createLinearGradient(x0,0,x1,0);g.addColorStop(0,'rgba(60,50,35,0.35)');g.addColorStop(1,'rgba(60,50,35,0)');ft.ca.fillStyle=g;ft.ca.fillRect(x0,y-2,x1-x0,4);}
-  // registration: right side reads tail->nose (mirrored in texture), left side flipped vertically
-  const REG='C-GFLT';
-  const regDraw=(side)=>{const zC=2.65,y0=0.50,y1=0.76;const V=side?Vl:Vr;const top=V(thetaAt(zC,y1)),bot=V(thetaAt(zC,y0));
-    const hpx=Math.abs(bot-top);const x=U_(zC);for(const ctx of [ft.ca,ft.cb]){ctx.save();ctx.translate(x,(top+bot)/2);
-      if(side===0)ctx.scale(-1,1);else ctx.scale(1,-1);ctx.scale(0.66,1);
-      ctx.font=`bold ${Math.round(hpx*1.12)}px Arial, Helvetica, sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';
-      ctx.fillStyle=ctx===ft.ca?'rgb(26,40,58)':'rgb(140,140,140)';ctx.fillText(REG,0,hpx*0.06);ctx.restore();}};
-  regDraw(0);regDraw(1);
+  // registration (aircraft-registration.js): right side reads tail->nose (mirrored in texture), left side flipped
+  // vertically; what lies under it is kept first, for the copies' own
+  const REG=AIRCRAFT_REGISTRATION;
+  const regSpot=(side)=>{const zC=2.65,y0=0.50,y1=0.76;const V=side?Vl:Vr;const top=V(thetaAt(zC,y1)),bot=V(thetaAt(zC,y0));
+    return {x:U_(zC),y:(top+bot)/2,hpx:Math.abs(bot-top),turn:side===0?'mirrorX':'mirrorY',stretch:0.66,fontScale:1.12,lift:0.06};};
+  const fusRegSpots=[regSpot(0),regSpot(1)];
+  const fusRegPatches={map:fusRegSpots.map(s=>keepRegistrationPatch(ft.ca,s)),bump:fusRegSpots.map(s=>keepRegistrationPatch(ft.cb,s))};
+  for(const s of fusRegSpots){drawRegistration(ft.ca,s,REG.player,REG.ink);drawRegistration(ft.cb,s,REG.player,REG.bumpInk);}
   const fusMap=texFrom(ft.a,true),fusBump=texFrom(ft.b,false);
   const coat={clearcoat:0.85,clearcoatRoughness:0.07};
   const paint=new THREE.MeshPhysicalMaterial({vertexColors:true,map:fusMap,bumpMap:fusBump,bumpScale:0.012,roughness:0.42,metalness:0.04,envMapIntensity:0.9,...coat});
@@ -112,7 +112,7 @@ function buildPlane(){
     sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying float vWin;').replace('void main() {','void main() {\n'+(inside?'if(vWin<=0.0) discard;':'if(vWin>0.0) discard;'));
     if(!inside)sh.fragmentShader=sh.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\ndiffuseColor.rgb*=mix(1.0,0.12,smoothstep(-0.028,-0.012,vWin));');
     if(extra)extra(sh);};
-  paint.onBeforeCompile=winHook(false);paint.customProgramCacheKey=()=>'fus-paint';
+  const paintHook=winHook(false);paint.onBeforeCompile=paintHook;paint.customProgramCacheKey=()=>'fus-paint';
   const fus=new THREE.Mesh(fusGeo,paint);fus.castShadow=fus.receiveShadow=true;model.add(fus);
   // see-through glass: diffuse fades with alpha, reflections stay full strength
   const glass=new THREE.MeshStandardMaterial({color:lin(0x2a3a40),roughness:0.04,metalness:0,transparent:true,opacity:0.30,premultipliedAlpha:true,envMapIntensity:1.8,depthWrite:false});
@@ -189,16 +189,19 @@ function buildPlane(){
   [0.12,0.25,0.62].forEach(xc=>[true,false].forEach(up=>{const y=WYp(wv(xc,up));wt.cb.strokeStyle='rgb(85,85,85)';wt.cb.lineWidth=2;wt.cb.beginPath();wt.cb.moveTo(0,y);wt.cb.lineTo(2048,y);wt.cb.stroke();
     wt.ca.strokeStyle='rgba(50,52,56,0.35)';wt.ca.lineWidth=1.5;wt.ca.beginPath();wt.ca.moveTo(0,y);wt.ca.lineTo(2048,y);wt.ca.stroke();}));
   // registration: on top of the right wing and under the left one, letter tops toward the leading edge
-  {const band=(up)=>[WYp(wv(0.16,up)),WYp(wv(0.66,up))];
-    const put=(xc,up)=>{const [y0,y1]=band(up);const hpx=Math.abs(y1-y0);wt.ca.save();wt.ca.translate(WX(xc),(y0+y1)/2);if(!up)wt.ca.rotate(Math.PI);wt.ca.scale(1.5,1);
-      wt.ca.font=`bold ${Math.round(hpx*1.05)}px Arial, Helvetica, sans-serif`;wt.ca.textAlign='center';wt.ca.textBaseline='middle';wt.ca.fillStyle='rgb(26,40,58)';wt.ca.fillText('C-GFLT',0,hpx*0.04);wt.ca.restore();};
-    put(3.75,true);put(-3.75,false);
-    // black anti-slip walkways beside the cabin roof
-    [-0.98,0.98].forEach(x=>{const y0=WYp(wv(0.08,true)),y1=WYp(wv(0.74,true));wt.ca.fillStyle='rgba(22,24,26,0.92)';wt.ca.fillRect(WX(x)-22,Math.min(y0,y1),44,Math.abs(y1-y0));});}
+  // (the walkways and fuel caps drawn after it lie clear of the patches kept under it)
+  const band=(up)=>[WYp(wv(0.16,up)),WYp(wv(0.66,up))];
+  const wingRegSpot=(xc,up)=>{const [y0,y1]=band(up);return {x:WX(xc),y:(y0+y1)/2,hpx:Math.abs(y1-y0),turn:up?null:'half',stretch:1.5,fontScale:1.05,lift:0.04};};
+  const wingRegSpots=[wingRegSpot(3.75,true),wingRegSpot(-3.75,false)];
+  const wingRegPatches={map:wingRegSpots.map(s=>keepRegistrationPatch(wt.ca,s))};
+  for(const s of wingRegSpots)drawRegistration(wt.ca,s,REG.player,REG.ink);
+  // black anti-slip walkways beside the cabin roof
+  [-0.98,0.98].forEach(x=>{const y0=WYp(wv(0.08,true)),y1=WYp(wv(0.74,true));wt.ca.fillStyle='rgba(22,24,26,0.92)';wt.ca.fillRect(WX(x)-22,Math.min(y0,y1),44,Math.abs(y1-y0));});
   // fuel caps and walkway near the root
   [-1.25,1.25].forEach(x=>{const px=WX(x),py=WYp(wv(0.3,true));wt.ca.fillStyle='rgb(40,40,42)';wt.ca.beginPath();wt.ca.ellipse(px,py,7,18,0,0,7);wt.ca.fill();
     wt.ca.strokeStyle='rgb(170,170,170)';wt.ca.lineWidth=3;wt.ca.stroke();wt.cb.fillStyle='rgb(160,160,160)';wt.cb.beginPath();wt.cb.ellipse(px,py,8,20,0,0,7);wt.cb.fill();});
-  const wingMat=new THREE.MeshPhysicalMaterial({vertexColors:true,map:texFrom(wt.a,true),bumpMap:texFrom(wt.b,false),bumpScale:0.01,roughness:0.42,metalness:0.04,side:THREE.DoubleSide,envMapIntensity:0.9,...coat});
+  const wingMap=texFrom(wt.a,true);
+  const wingMat=new THREE.MeshPhysicalMaterial({vertexColors:true,map:wingMap,bumpMap:texFrom(wt.b,false),bumpScale:0.01,roughness:0.42,metalness:0.04,side:THREE.DoubleSide,envMapIntensity:0.9,...coat});
   const wing=new THREE.Mesh(wg,wingMat);wing.castShadow=wing.receiveShadow=true;model.add(wing);
   const surfMat=new THREE.MeshPhysicalMaterial({color:C.white,roughness:0.42,metalness:0.04,envMapIntensity:0.9,...coat});
   const tipMat=new THREE.MeshPhysicalMaterial({color:C.red,roughness:0.42,metalness:0.04,envMapIntensity:0.9,...coat});
@@ -332,7 +335,12 @@ function buildPlane(){
   // painted on its own stays apart
   const lights=[navL,navR,navT,strL,strR,beacon].flatMap(l=>[l.m,l.sp]);
   mergeStaticMeshes(model,[prop,sFL.parent,sFR.parent,sAL.parent,sAR.parent,elevP,rudP,fus,fusG,interior,lens,...lights]);
-  return {root,model,prop,blades,disc,sFL,sFR,sAL,sAR,elevP,rudP,interior,strobes:[strL,strR],beacon};
+  // what a copy needs to wear a registration of its own (aircraft-copies.js)
+  const registration={
+    fuselage:{material:paint,hook:paintHook,map:fusMap,bump:fusBump,spots:fusRegSpots,patches:fusRegPatches},
+    wing:{material:wingMat,hook:null,map:wingMap,bump:null,spots:wingRegSpots,patches:wingRegPatches},
+  };
+  return {root,model,prop,blades,disc,sFL,sFR,sAL,sAR,elevP,rudP,interior,strobes:[strL,strR],beacon,registration};
 }
 const plane=buildPlane();scene.add(plane.root);prepObj(plane.root);
 

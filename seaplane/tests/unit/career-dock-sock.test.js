@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DOCK_SOCK } from '../../js/features/career/config.js';
-import { sockCabins, sockChanges, sockSpot } from '../../js/features/career/dock-sock-model.js';
+import { sockCabins, sockChanges, sockHeight, sockSpot } from '../../js/features/career/dock-sock-model.js';
 
 /** A cabin whose dock runs toward `waterAngle` (radians, atan2(dz, dx)) and ends at (dockX, dockZ). */
 function cabin(id, dockX, dockZ, waterAngle) {
@@ -56,4 +56,13 @@ test('a dock that keeps its windsock is left alone; new ones go up, gone ones co
   assert.deepEqual(sockChanges(['a', 'c'], wanted), { add: [wanted[1]], remove: ['c'] });
   assert.deepEqual(sockChanges(['a', 'b'], wanted), { add: [], remove: [] });
   assert.deepEqual(sockChanges(['a'], []), { add: [], remove: ['a'] });
+});
+
+test('on a floating head the sock rides the head\'s heave; on a fixed dock it stays', () => {
+  const spot = { x: 1, y: 0.5, z: 2 };
+  assert.equal(sockHeight({ deckFloats: true }, spot, 0.3), 0.8);
+  assert.equal(sockHeight({ deckFloats: true }, spot, -0.25), 0.25);
+  assert.equal(sockHeight({ deckFloats: false }, spot, 0.3), 0.5);
+  assert.equal(sockHeight({}, spot, 0.3), 0.5);
+  assert.equal(sockHeight({ deckFloats: true }, spot, NaN), 0.5, 'no heave known: where it was put');
 });

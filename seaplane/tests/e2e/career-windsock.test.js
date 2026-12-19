@@ -121,6 +121,42 @@ test('screenshots: the windsock on the dock, desktop and phone', async () => {
   game.assertNoErrors();
 });
 
+test('on a floating head (a pontoon) the windsock rides the head up and down', async () => {
+  const seen = await game.evaluate(async () => {
+    const sim = window.SeaplaneSim;
+    const record = (await sim.world.cabinsWithin(sim.world.home.x, sim.world.home.z, 9000)).find(c => c.deckFloats);
+    if (!record) return null;
+    sim.debug.reset({ x: record.berthX, z: record.berthZ, headingDeg: (record.approachHeadingDeg + 180) % 360 });
+    await sim.debug.renderFrames(2);
+    sim.debug.advance(1);
+    const samples = [];
+    for (let i = 0; i < 8; i++) {
+      sim.debug.advance(0.7);
+      await sim.debug.renderFrames(1);
+      const cab = sim.world.cabins(64).find(c => c.id === record.id);
+      const sock = sim.service('wind').windsocks().find(s => !s.floating && Math.hypot(s.x - record.dockX, s.z - record.dockZ) < 4);
+      let drawn = null;
+      sim.world.scene.traverse(o => {
+        if (o.name === 'windsock-sock' && drawn === null) {
+          const top = o.parent;
+          if (top && Math.hypot(top.position.x - sock.x, top.position.z - sock.z) < 1e-6) drawn = top.position.y;
+        }
+      });
+      samples.push({ heave: sim.world.dockHeave(cab), sockY: sock.y, deckY: cab.deckY, drawn });
+    }
+    return { samples, fixed: sim.world.dockHeave(Object.assign({}, record, { deckFloats: false })) };
+  });
+  assert.ok(seen, 'a pontoon within 9 km of home');
+  assert.equal(seen.fixed, 0, 'a fixed head does not move');
+  for (const s of seen.samples) {
+    assert.ok(Math.abs(s.sockY - (s.deckY + s.heave)) < 1e-9, `the post on the deck as it rides: ${JSON.stringify(s)}`);
+    if (s.drawn !== null) assert.ok(Math.abs(s.drawn - s.sockY) < 1e-9, 'drawn where it is listed');
+  }
+  const heaves = seen.samples.map(s => s.heave);
+  assert.ok(Math.max(...heaves) - Math.min(...heaves) > 0.02, `the head moves with the waves: ${heaves}`);
+  game.assertNoErrors();
+});
+
 test('the windsock goes when its terrain is unloaded', async () => {
   const seen = await game.evaluate(async ([c, farM]) => {
     const sim = window.SeaplaneSim;

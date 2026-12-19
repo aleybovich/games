@@ -41,6 +41,9 @@ seaplane/
                            lighthouse's light, the waterfall's streaks, mist and steam (4.7)
     postfx.js particles.js
     warmup.js aircraft-model.js aircraft-look.js
+    aircraft-registration.js   the registration painted on an aircraft: the player's (C-GFLT) and every copy's, by the
+                           same code (font, size, places on the fuselage and the wings), and the patches kept under
+                           the player's so a copy can draw its own instead (4.26)
     aircraft-copies.js     copies of the player's aircraft model with their own paint and proportions, animated like
                            it: the other aircraft of the air traffic (4.26)
     static-merge.js        parts fixed to a model drawn as one mesh per material (the aircraft: 4.4.4; unit-tested)
@@ -459,6 +462,7 @@ totalMassKg()  -> empty + payload + fuel (never below 800)
 thrustScale()  -> engine.running ? max(0, powerScale) : 0
 setLook(look)  -> the look now. How the aircraft is drawn: { span, length, paint } (below). null: the default
 look()         -> the look now (a copy): { span: 1, length: 1, paint: null } by default
+registration() -> 'C-GFLT': the player's registration (js/core/aircraft-registration.js); other aircraft never wear it
 ```
 Physics reads the total mass, the thrust scale and the two scales on every step (default 1900 kg, full
 thrust and both scales 1, which multiply by exactly 1: the flight is bit-identical to before). A value
@@ -766,6 +770,12 @@ addSolid(object, boxes, { what, soft })  makes something a feature draws on the 
                                remove() }: enable(false) lets the aircraft through for a while; setVelocity says
                                how the thing is going over the water (m/s), so the push and the crash limit go by
                                the speed the two close at. The rescue's skiff (4.15)
+dockHeave(cabin)               -> how far the head of a cabin's dock rides above where it lies on still water now (m):
+                               a floating head (a record with deckFloats: a pontoon) heaves with the waves at its
+                               middle as the core draws it (cabin-view.js cabinFloatHeave; it does not tilt), any
+                               other is fixed (0). What stands on the head at deckY stands at deckY + this. Read it
+                               on 'render', when the core moves the head, to keep to it to the frame (the work
+                               game's dock windsock, 4.18)
 warmUp(object)                 registers a model a feature will show later (a boat, a whale, a stand-in with the
                                same materials): it is drawn once off screen, behind the loading screen or at the
                                next frame, so its shaders compile then and never in the middle of a flight
@@ -2257,7 +2267,11 @@ goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, 
   corner away from the lamp. "Near" is `sim.world.cabins(64)`: the chunk the aircraft is in and its neighbours
   (two rings at High), at most `DOCK_SOCK.max` (6), the nearest first. The set is looked at again one frame after
   a `chunk:add` or `chunk:remove`: a dock whose terrain went loses its windsock, one that stays keeps it. The
-  home dock has the wind feature's floating one beside the start.
+  home dock has the wind feature's floating one beside the start. On a floating head (a pontoon, `deckFloats`)
+  the sock's post rides the head: on every `render` it is put `sim.world.dockHeave(cabin)` above the deck's
+  still-water height (`sockHeight`), as the core moves the head and its crates, drum, bollards, cleats, fenders
+  and ladder (one group); the wind service's `windsocks()` lists that height. The lamp stands on the fixed pier.
+  The people, the dock hands and the cargo pallet on a floating deck ride it through `deckHeight` (4.15).
 - **The goal line** (`goal-model.js`). Under the Work tab's heading, on the board and in the hangar, one line
   says what to save for next: the cheapest upgrade or aircraft not owned yet and what is still missing ("Next:
   Cargo pod · $420 to go", "Next: the Otter · ready to buy in the Hangar"). Nothing once everything is bought.
@@ -3064,10 +3078,13 @@ createAircraftBody({ massKg })  -> a body of its own, not the player's:
   setTrim(position)  setEngine(on)  engineOn()  setMassKg(kg)  setEffects(on)  setClock(timeS)
   step(dt)                       one step of the core's flight model (FIXED is 1/120 s)
   onCrash(fn)  crash(reason)     ground, trees, docks and the water end it like the player's: state.crashed, crashReason
-aircraftCopy({ span, length, paint })  -> { root, setLook(look), animate(state, controls, timeS, dt), dispose() }:
+aircraftCopy({ span, length, paint }, { text, ink }?)  -> { root, setLook(look), setRegistration({ text, ink }),
+                                 registration(), animate(state, controls, timeS, dt), dispose() }:
                                  a copy of the player's aircraft model (js/core/aircraft-copies.js) with its own paint
                                  and proportions (the paint of sim.aircraft.look), animated as the player's is (the
-                                 propeller and its blur disc, flaps, ailerons, elevator, rudder, strobes, beacon)
+                                 propeller and its blur disc, flaps, ailerons, elevator, rudder, strobes, beacon), and
+                                 its own registration: text (capitals, digits, dashes, at most 8; none: no letters)
+                                 in ink (0xRRGGBB), where the player's aircraft wears C-GFLT
 ```
 
 **When one turns up.** The setting **Air traffic: Off / Rare / Normal** (store key `set.traffic`, Rare by default).
@@ -3115,16 +3132,33 @@ crashes both, "Collided with another aircraft". On the water the traffic aircraf
 
 **Drawn and heard.** Within 380 m (40 m of hysteresis) the full model, a pooled copy of the player's aircraft (at
 most two copies are ever made, repainted for the next), with a livery (`livery-model.js`: Beaver or the larger
-Otter, six paint schemes); beyond, a light model of boxes (about 400 triangles, one draw call) with its nav lights,
+Otter, six paint schemes) and a registration of its own (`registration-model.js`: LN- and three letters three times
+in four, otherwise C-F or C-G and three letters; from the aircraft's own seed, `registrationSeed(series seed, its
+number)`, so it takes nothing from the traffic's series; never the player's `sim.aircraft.registration()` nor one
+flying now; its letters in the livery's nose, accent or trim colour that stands out most from the body, or near
+black or near white when none stands out by a contrast ratio of 3); beyond, a light model of boxes (about 400 triangles, one draw call) with its nav lights,
 strobes and beacon as additive sprites kept a few pixels across far away. The nav map shows a small aircraft along
 its heading within 5 km. The nearest one's engine is heard within 1.8 km (its own small WebAudio graph: the player's
 engine recipe, louder near, Doppler-shifted), only with Sound On.
+
+**A copy's registration** (`js/core/aircraft-registration.js`, `aircraft-copies.js`). The player's C-GFLT is drawn
+into the model's colour and bump textures (the fuselage's two sides, on top of the right wing and under the left)
+by `drawRegistration` at fixed spots; before it is drawn, the pixels under each spot are kept (`keepRegistrationPatch`;
+reading them changes nothing, so the player's textures are what they were, bit for bit). A copy draws on the
+player's own textures (no full-size texture is made again). Its fuselage and wing materials read, inside the
+rectangles the player's letters cover, the **clean atlas** instead (one 2048x512 texture for every copy, made at the
+first: the kept patches, colour and bump, at full resolution) and the copy's **letters** (its own 1024x128 texture:
+its registration as an alpha mask at half resolution), and put the ink where the mask is, after the paint, so light
+letters show on a dark livery; on the fuselage the letters stand proud on the bump as the player's do. The two
+programs (fuselage, wing) are shared by the copies and compiled while the game loads (`warmup.js`). A text wider
+than C-GFLT is drawn narrower, so it covers no more than that did. GPU memory: about 5.3 MB once for the atlas and
+0.7 MB a copy (`aircraftCopyLetteringBytes()`, with mipmaps). `dispose()` frees the copy's letters texture.
 
 ```
 sim.service('traffic'):
 level()           -> 'off' | 'rare' | 'normal'
 active()          -> true while traffic may turn up (setting not Off, the work game or the test flight)
-list()            -> [{ id, kind, phase, type, livery, x, y, z, headingDeg, bankDeg, speedKt, heightM, onWater, crashed,
+list()            -> [{ id, kind, phase, type, livery, registration, x, y, z, headingDeg, bankDeg, speedKt, heightM, onWater, crashed,
                        distanceM, avoiding, encounter, holding, wentAround, throttle, flaps, engine, near,
                        aim: { vertical, heightM, speedKt, headingDeg, floorM, pitch, trim } }]
 plan(kind)        -> a plan of that kind ('pass' | 'arrive' | 'depart') where the player is now, or null
@@ -3136,9 +3170,9 @@ stats()           -> { steps, ms, aircraft } of the last frame
 
 Cost, measured in headless Chromium (software GL): see PLAN piece 42. Tests: `tests/unit/traffic/*.test.js`
 (geometry, autopilot on a toy aircraft, avoidance, terrain, spawn planning on made-up terrain, collision, fleet,
-plan phases, liveries, the seeded series, the sound's level and Doppler), `tests/e2e/traffic.test.js` (the setting,
+plan phases, liveries, registrations and their ink, the seeded series, the sound's level and Doppler), `tests/e2e/traffic.test.js` (the setting,
 none in Landing school, the first aircraft of a flight, a pass, an arrival to the berth, a departure, head-on
-avoidance, a collision, the map). Pictures and an avoidance trace: `node tests/harness/traffic-shots.mjs`.
+avoidance, a collision, the map, each copy's own registration with the player's textures untouched). Pictures and an avoidance trace: `node tests/harness/traffic-shots.mjs`.
 
 ## 5. Events
 

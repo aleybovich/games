@@ -348,10 +348,14 @@ function buildAnchoredBoat(site,groundAt,detail){
 }
 
 /* ---- the floating head ---- */
-// A pontoon's head rides the waves at its middle, and the ramp down to it turns about its hinge to keep resting on it.
+// A pontoon's head rides the waves at its middle (it heaves; it does not tilt), and the ramp down to it turns about
+// its hinge to keep resting on it.
 const CABIN_FLOATS=[]; // { float, ramp, x, z (world, the head's middle), deckY, pierY, reach }
+// How far a floating head whose middle is at world (x, z) rides above where it lies on still water, now (m).
+function cabinFloatHeave(x,z){
+  return waveHeight(x,z,st.time)*DOCK_CFG.home.bobScale;
+}
 function updateCabinFloats(){
-  const scale=DOCK_CFG.home.bobScale;
   for(let i=CABIN_FLOATS.length-1;i>=0;i--){
     const f=CABIN_FLOATS[i];
     if(!dockPlacement(f.float,_cabinFloatPlace)){
@@ -359,7 +363,7 @@ function updateCabinFloats(){
       continue;
     }
     f.attached=true;
-    const bob=waveHeight(f.x,f.z,st.time)*scale;
+    const bob=cabinFloatHeave(f.x,f.z);
     f.float.position.y=bob;
     f.ramp.rotation.x=Math.atan2(f.pierY-(f.deckY+bob),f.reach);
   }

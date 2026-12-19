@@ -93,3 +93,5 @@ function setAircraftLook(spec){
 
 SIM.aircraft.setLook=setAircraftLook;
 SIM.aircraft.look=()=>JSON.parse(aircraftLookKey);
+// The player's registration, painted on its fuselage and wings (aircraft-registration.js): other aircraft never wear it.
+SIM.aircraft.registration=()=>AIRCRAFT_REGISTRATION.player;
