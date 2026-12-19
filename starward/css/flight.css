@@ -25,9 +25,6 @@ body.touch .hbtn kbd{display:none}
 #stickZone{position:absolute;inset:0;pointer-events:auto;touch-action:none}
 .stick{position:absolute;width:124px;height:124px;border-radius:50%;border:1px solid var(--line-hi);background:radial-gradient(circle,rgba(116,242,224,.1),rgba(116,242,224,.02));pointer-events:none}
 .stick i{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;background:rgba(116,242,224,.3);border:1px solid var(--hud)}
-#stickRest{opacity:.5;transition:opacity .2s}
-#stickRest.away{opacity:0}
-#stickRest::after{content:"STICK";position:absolute;left:0;right:0;top:9px;text-align:center;font-family:var(--f-mono);font-size:9px;letter-spacing:.14em;color:var(--muted)}
 #stickLive{display:none;transform:translate(-50%,-50%);border-color:var(--hud);background:rgba(8,14,18,.3)}
 .tbtn{position:absolute;pointer-events:auto;border-radius:50%;font-weight:700;letter-spacing:.08em;font-size:11px;display:flex;align-items:center;justify-content:center;text-transform:uppercase;padding:0;touch-action:none;overflow:hidden}
 #btnFire{border:2px solid var(--red);background:rgba(255,79,100,.18);color:#ffd7dc;font-size:14px}

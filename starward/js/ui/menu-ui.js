@@ -9,6 +9,7 @@ import { $, fmt } from './dom.js';
 import { refreshLayout } from './hud.js';
 import { isMapOpen } from './map-ui.js';
 import { storage } from '../game/storage.js';
+import { runningVersion } from '../pwa.js';
 
 const toggle = (key, label, isOn) => `<div class="tog"><span>${label}</span><button class="sw ${isOn ? 'on' : ''}" data-set="${key}" aria-pressed="${isOn}" aria-label="${label}"></button></div>`;
 
@@ -16,20 +17,20 @@ export function settingsHTML() {
   const s = game.settings;
   const levels = Object.entries(DIFFICULTIES).map(([id, level]) => `<button class="seg ${s.difficulty === id ? 'on' : ''}" data-set="difficulty:${id}">${level.name}</button>`).join('');
   const steering = [['gentle', 'Gentle'], ['normal', 'Normal'], ['quick', 'Quick']].map(([id, name]) => `<button class="seg ${(s.steer || 'normal') === id ? 'on' : ''}" data-set="steer:${id}">${name}</button>`).join('');
-  const sides = [['left', 'Left'], ['right', 'Right']].map(([id, name]) => `<button class="seg ${(s.touchSide || 'right') === id ? 'on' : ''}" data-set="touchSide:${id}">${name}</button>`).join('');
+  const sides = [['left', 'Left'], ['right', 'Right']].map(([id, name]) => `<button class="seg ${(s.fireSide || 'left') === id ? 'on' : ''}" data-set="fireSide:${id}">${name}</button>`).join('');
   return `<div class="tog"><span>Difficulty<small>How hard enemies hit, how well they aim, how many come.</small></span><div class="segs">${levels}</div></div>`
     + `<div class="tog"><span>Steering<small>How fast the ship turns for the same push on the controls.</small></span><div class="segs">${steering}</div></div>`
     + toggle('sound', 'Sound', s.sound) + toggle('music', 'Music', s.music)
     + toggle('quality', 'High graphics (bloom, sharper image)', s.quality === 'high')
     + toggle('invert', 'Invert pitch', s.invert)
     + (IS_TOUCH
-      ? `<div class="tog"><span>Fire buttons<small>Which thumb shoots. The stick works under either thumb, anywhere on the view.</small></span><div class="segs">${sides}</div></div>` + toggle('aimHelp', 'Aim help: the ship helps keep its nose on a pirate near the middle of the view', s.aimHelp !== false) + toggle('stickRoll', 'Stick left/right rolls instead of turning', s.stickRoll)
+      ? `<div class="tog"><span>Fire buttons<small>Left: fire with the left thumb, steer with the right. Left-handed? Pick Right. The stick works anywhere on the view, under either thumb.</small></span><div class="segs">${sides}</div></div>` + toggle('aimHelp', 'Aim help: the ship helps keep its nose on a pirate near the middle of the view', s.aimHelp !== false) + toggle('stickRoll', 'Stick left/right rolls instead of turning', s.stickRoll)
       : toggle('mouse', 'Aim and steer with the mouse', s.mouse));
 }
 
 export function toggleSetting(key) {
   const s = game.settings;
-  if (key.includes(':')) { const [name, value] = key.split(':'); s[name] = value; if (name === 'touchSide') refreshLayout(); }
+  if (key.includes(':')) { const [name, value] = key.split(':'); s[name] = value; if (name === 'fireSide') refreshLayout(); }
   else if (key === 'quality') { s.quality = s.quality === 'high' ? 'low' : 'high'; applyQuality(s.quality); emit('quality'); }
   else s[key] = !s[key];
   if (key === 'sound') audio.setSound(s.sound);
@@ -51,7 +52,7 @@ export function openMenu() {
   if (game.mode !== 'flight') return;
   game.paused = true;
   game.input.fire = false; game.input.mouseFire = false;
-  $('#menuBody').innerHTML = `<div class="eyebrow">Paused</div><h2>Flight menu</h2><div class="menu-actions top"><button class="btn primary" data-m="resume">Resume</button><button class="btn" data-m="title">Save & quit to title</button></div>${settingsHTML()}<div class="sect">Controls</div>${controlsHTML()}`;
+  $('#menuBody').innerHTML = `<div class="eyebrow">Paused</div><h2>Flight menu</h2><div class="menu-actions top"><button class="btn primary" data-m="resume">Resume</button><button class="btn" data-m="title">Save & quit to title</button></div>${settingsHTML()}<div class="sect">Controls</div>${controlsHTML()}<div class="app-version">Version ${runningVersion()}</div>`;
   $('#menu').hidden = false;
 }
 export function closeMenu() {
@@ -60,6 +61,12 @@ export function closeMenu() {
 }
 export function showHowTo() {
   $('#menuBody').innerHTML = `<div class="eyebrow">Flight school</div><h2>How to fly</h2>${HOW_TO}<div class="sect">Controls</div>${controlsHTML()}<div class="menu-actions"><button class="btn primary" data-m="close">Got it</button></div>`;
+  $('#menu').hidden = false;
+}
+
+/** An iPhone's way of putting the game on the Home Screen: `help` comes from `iosInstallSteps`. */
+export function showInstall(help) {
+  $('#menuBody').innerHTML = `<div class="eyebrow">Full screen, and with no internet</div><h2>Add to Home Screen</h2><p class="lead">An iPhone keeps this in ${help.browser}'s own menu, not on the page:</p><ol class="steps">${help.steps.map(step => `<li>${step}</li>`).join('')}</ol>${help.note ? `<p class="lead">${help.note}</p>` : ''}<div class="menu-actions"><button class="btn primary" data-m="close">Got it</button></div>`;
   $('#menu').hidden = false;
 }
 

@@ -38,6 +38,7 @@ const QUIET_SETTINGS = { sound: false, music: false, quality: 'low' };
  *   career    a saved career object to start from (written to storage before the game loads)
  *   touch     emulate a touch device
  *   scale     deviceScaleFactor (default 1)
+ *   userAgent what the browser says it is (default: Chromium's own)
  *   serviceWorkers  'block' (default) or 'allow'
  */
 export async function launchGame(options = {}) {
@@ -61,6 +62,7 @@ export class Game {
     this.context = await this.browser.newContext({
       viewport,
       hasTouch: !!this.options.touch,
+      ...(this.options.userAgent ? { userAgent: this.options.userAgent } : {}),
       deviceScaleFactor: this.options.scale || 1,
       serviceWorkers: this.options.serviceWorkers || 'block',
     });

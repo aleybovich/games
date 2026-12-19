@@ -73,23 +73,35 @@ export function moveCrosshair(x, y, dx, dy, viewHeight, fov) {
 }
 
 /* ---------- aim help for a thumb stick ---------- */
-export const HELP_CONE = 0.6;       // rad: a target this near the nose gets help
-export const HELP_FULL = 0.3;       // rad: inside this the help is at full strength
-export const HELP_PULL = 0.35;      // the share of the ship's turn rate the help may use
-export const HELP_GRIP = 0.4;       // how much of the stick is taken away with the nose on the target
+export const HELP_CONE = 0.7;       // rad: a target this near the nose gets help
+export const HELP_FULL = 0.4;       // rad: inside this the help is at full strength
+export const HELP_PULL = 0.35;      // the share of the ship's turn rate the help may use on its own
+export const HELP_SETTLE = 3.5;     // toward the target, the turn allowed per radian still to go: the nose slows onto it
+export const HELP_GRIP = 0.5;       // how much of the sideways stick is taken away with the nose on the target
 export const HELP_RANGE = 3500;     // m
 /**
- * A thumb stick cannot follow a ship crossing the view. With a hostile target near the nose, the ship turns itself
- * toward where the guns must point, and the stick is slowed so the nose stays there. `yaw`, `pitch`: the lead
- * point's angles off the nose in radians (right and up positive). Returns turn demands `x`, `y` (each a share of
- * the ship's turn rate, at most HELP_PULL together) and `grip`, the share of the stick to take away. Outside the
- * cone all are 0, and a full push on the stick always beats the pull.
+ * A thumb shoves the stick all the way and overshoots: the nose flies past a ship it was chasing. With a hostile
+ * target near the nose, this reshapes the stick. `yaw`, `pitch`: the lead point's angles off the nose in radians
+ * (right and up positive); `cx`, `cy`: the turn the stick asks for (yaw and pitch, each -1..1). Returns the turn
+ * to make, `{ x, y }`.
+ * Toward the target the turn is held to what stops the nose on it (HELP_SETTLE per radian), and a stick at rest
+ * still gets a gentle pull (HELP_PULL). Across, the stick is damped near the target. Away from it nothing is
+ * changed: the pilot can always turn off. Outside HELP_CONE the stick is returned as it is.
  */
-export function aimHelp(yaw, pitch) {
+export function steerAssist(yaw, pitch, cx, cy) {
   const off = Math.hypot(yaw, pitch);
-  if (off >= HELP_CONE || off < 1e-6) return { x: 0, y: 0, grip: off < 1e-6 ? HELP_GRIP : 0 };
+  if (off >= HELP_CONE) return { x: cx, y: cy };
   const strength = off <= HELP_FULL ? 1 : (HELP_CONE - off) / (HELP_CONE - HELP_FULL);
-  const pull = Math.min(1, off * 4) * HELP_PULL * strength;   // gentle when nearly on, firm further out
-  const grip = HELP_GRIP * Math.max(0, 1 - off / 0.25);
-  return { x: yaw / off * pull, y: pitch / off * pull, grip };
+  const ux = off > 1e-6 ? yaw / off : 0, uy = off > 1e-6 ? pitch / off : 0;
+  const along = cx * ux + cy * uy;
+  let acrossX = cx - along * ux, acrossY = cy - along * uy;
+  let toward = along;
+  if (along > -0.2) {
+    const settle = Math.min(1, off * HELP_SETTLE);
+    toward = Math.max(Math.min(along, settle), Math.min(settle, HELP_PULL));
+  }
+  const grip = 1 - HELP_GRIP * Math.max(0, 1 - off / 0.3) * strength;
+  acrossX *= grip; acrossY *= grip;
+  toward = along + (toward - along) * strength;
+  return { x: toward * ux + acrossX, y: toward * uy + acrossY };
 }

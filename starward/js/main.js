@@ -5,7 +5,7 @@ import { initParticles } from './engine/particles.js';
 import { initFx, initDust, initTunnel, clearFx } from './engine/fx.js';
 import { buildModels, cloneModel, enginesOf } from './engine/ships.js';
 import { genGalaxy, pickStart, SYSTEMS_PER_GALAXY } from './model/galaxy.js';
-import { loadCareer, saveCareer, newCareer, loadSettings } from './model/career.js';
+import { loadCareer, saveCareer, newCareer, loadSettings, saveSettings } from './model/career.js';
 import { game, galaxyNow, systemNow } from './game/state.js';
 import { on, msg } from './game/bus.js';
 import { audio } from './game/audio.js';
@@ -23,7 +23,7 @@ import { initMessages } from './ui/messages.js';
 import { initHud, drawHud, refreshLayout, hudLayout } from './ui/hud.js';
 import { initStation, renderStation } from './ui/station-ui.js';
 import { initMap, mapPoint } from './ui/map-ui.js';
-import { initMenu, showHowTo } from './ui/menu-ui.js';
+import { initMenu, showHowTo, showInstall } from './ui/menu-ui.js';
 import { initInput, updateContext } from './ui/input.js';
 import { initPwa } from './pwa.js';
 import { storage } from './game/storage.js';
@@ -116,7 +116,7 @@ function boot() {
   initMap(() => renderStation());
   initMenu({ toTitle, startCareer });
   initInput($('#gl'));
-  initPwa();
+  initPwa(showInstall);
   // embedded somewhere (a preview frame, an app shell): there is no games page above this one to go back to
   if (window.top !== window.self) for (const link of document.querySelectorAll('a.back')) link.hidden = true;
 
@@ -125,6 +125,12 @@ function boot() {
     const S = game.S;
     const tips = IS_TOUCH ? TOUCH_TIPS : TIPS;
     if (S.tips < tips.length) { msg(tips[S.tips], ''); S.tips++; save(); }
+    const settings = game.settings;
+    if (IS_TOUCH && (settings.stickTips || 0) < 3) {
+      const steer = settings.fireSide === 'right' ? 'left' : 'right';
+      msg(`Steer: put your ${steer} thumb anywhere on the view and drag. Fire, Msl and Burn are under the other thumb.`, '');
+      settings.stickTips = (settings.stickTips || 0) + 1; saveSettings(storage, settings);
+    }
   });
 
   $('#tFine').textContent = `${SYSTEMS_PER_GALAXY} systems per galaxy · galaxies without end`;

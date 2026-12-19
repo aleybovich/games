@@ -63,7 +63,7 @@ export function refreshLayout() {
   const topbar = $('#topbar');
   document.body.classList.toggle('narrow', W < 400);
   const measured = topbar && !topbar.hidden ? topbar.getBoundingClientRect().width : 0;
-  layout = flightLayout({ W, H, safe: SAFE, touch: IS_TOUCH, mirror: !!game.settings && game.settings.touchSide === 'left', topbarW: measured || (W < 400 ? 226 : W < 560 ? 250 : 300) });
+  layout = flightLayout({ W, H, safe: SAFE, touch: IS_TOUCH, mirror: !game.settings || game.settings.fireSide !== 'right', topbarW: measured || (W < 400 ? 226 : W < 560 ? 250 : 300) });
   document.body.classList.toggle('upright', layout.portrait);
   const log = $('#log').style;
   log.left = px(layout.log.left); log.top = px(layout.log.top); log.width = px(layout.log.width);
@@ -78,7 +78,6 @@ export function refreshLayout() {
   }
   const controls = layout.controls;
   if (!controls) return;
-  place($('#stickRest'), controls.stick);
   place($('#btnFire'), controls.fire); place($('#btnBoost'), controls.boost);
   place($('#btnMsl'), controls.missile); place($('#btnTgt'), controls.target);
   place($('#throttle'), controls.throttle);
