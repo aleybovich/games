@@ -3160,13 +3160,17 @@ stands, and which finger the touch stick takes and when (the golden trajectories
   - a finger on the zone with nothing else down is **pending**: the stick is not shown and gives no input. A second
     finger landing anywhere now makes both an orbit; not one frame of the first one's input has reached the controls.
   - It goes **live**, the stick shown where the finger went down and steering with all of its move from there, once
-    it moves further than `stickIntentPx` (22 px, 40 % of the 55 px throw `stickRadiusPx`: a deliberate stick input),
-    or once it has been down `claimMs` (300 ms) with no second finger (a timer shows it then, though it sends no
-    move). A live finger is the stick's until it lifts; no orbit takes it.
-  - **The first input's lag**: the input comes on the move that crosses 22 px, with the whole move so far (none is
-    lost). At 16 ms frames: 48 ms into a full throw in 100 ms or a 500 px/s move, 80 ms into a 300 px/s move or a
-    flick to 45 px in 150 ms (the plane's controls, smoothed at 1 - e^-9dt, trail the old immediate stick by at most
-    0.03 to 0.06 of full deflection). A small input that stays within 22 px waits for the 300 ms: that is the price.
+    it has been down `claimMs` (300 ms) with no second finger: time alone decides, however far it moved meanwhile
+    (the owner: "it should be only time based - if second finger didn't touch within 300ms, draw stick"; a first
+    version also made it live past 22 px of move). A timer and every drawn frame (`stepOrbitCam`) check the time, so
+    it shows though the finger sends no move. A live finger is the stick's until it lifts; no orbit takes it.
+  - **The price**: every stick input starts 300 ms after the finger lands, with the whole move so far (none is lost).
+  - **A finger whose up never came** (iOS can drop a pointerup): the gesture would follow it for ever, waiting for a
+    partner, and pair every new stick finger into an orbit, so the stick never showed (the owner saw exactly that on
+    an iPhone). On every `touchstart` the wiring compares the fingers it follows (`orbitTrackedCount`) with
+    `e.touches.length`; more than are on the screen, it drops them all (`orbitGestureReset`) and replays the new
+    finger's own pointerdown if that came first (`ORBIT_LAST_DOWN`). Either order of pointerdown and touchstart is
+    safe: the check never fires falsely.
   - **Steer and look round**: beside a live stick one finger on the view (or the zone) drags the view, past the slop,
     and a second finger joins it (their midpoint). A finger on the zone that lands beside such a one-finger look, with
     the stick free, is the stick's at once; so is a mouse on the zone. A finger on the view that waits for a partner

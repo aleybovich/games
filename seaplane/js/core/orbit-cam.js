@@ -4,8 +4,8 @@
    gesture are pure (js/core/orbit-cam-model.js); js/core/camera.js applies ORBIT_CAM to the camera each drawn frame.
    What starts a drag (ARCHITECTURE 4.25):
    - the touch stick on screen: two fingers on the view (the stick zone included). One finger on the zone is the
-     stick, but it shows and steers only once it is the stick's for sure (moved past the intent, or down 300 ms with
-     no second finger); until then a second finger makes both an orbit, before any of its input reaches the controls.
+     stick, but it shows and steers only once it is the stick's for sure (down 300 ms with no second finger);
+     until then a second finger makes both an orbit, before any of its input reaches the controls.
      Beside a stick that flies, one finger on the view drags it (steer and look around);
    - no stick on screen (tilt steering): one finger on the view;
    - a mouse: a left-button drag on the view.
@@ -28,11 +28,33 @@ function applyOrbitGesture(o){
   drawStick(orbitGestureStick(ORBIT_GESTURE)); // input.js: shown, moved or let go as the gesture decided
 }
 
-// A finger the stick holds pending goes live after claimMs with no second finger, though it sends no move: show it.
+// A finger the stick holds pending goes live after claimMs with no second finger: show it then, whether or not it
+// moves. Checked by a timer and on every drawn frame (stepOrbitCam), so a late or dropped timer never leaves it hidden.
+function settleStickNow(){
+  if(orbitGestureTick(ORBIT_GESTURE,performance.now()))drawStick(orbitGestureStick(ORBIT_GESTURE));
+}
 function settleStickLater(){
   if(!stickFingerPending(ORBIT_GESTURE.stick))return;
-  setTimeout(()=>{if(orbitGestureTick(ORBIT_GESTURE,performance.now()))drawStick(orbitGestureStick(ORBIT_GESTURE));},
-    ORBIT_CAM_CFG.claimMs+1);
+  setTimeout(settleStickNow,ORBIT_CAM_CFG.claimMs+1);
+}
+
+// Fingers the gesture follows (the stick's included). More than are on the screen means one's up was never sent
+// (iOS can drop a pointerup): that finger would block the stick and wait for a partner for ever.
+function orbitTrackedCount(g){
+  const stickApart=g.stick.id>=0&&!orbitGesturePointerOf(g,g.stick.id)?1:0;
+  return g.count+stickApart;
+}
+const ORBIT_LAST_DOWN={id:-1,x:0,y:0,ms:-1e9,need:2,inZone:false};
+// A finger lands (touchstart, before or after its pointerdown): if the gesture follows more fingers than are on the
+// screen, drop what it follows and start again from this finger's own pointerdown, if that came first.
+function onOrbitTouchStart(e){
+  if(orbitTrackedCount(ORBIT_GESTURE)<=e.touches.length)return;
+  const d=ORBIT_LAST_DOWN;
+  const replay=performance.now()-d.ms<100&&orbitGestureTracks(ORBIT_GESTURE,d.id);
+  applyOrbitGesture(orbitGestureReset(ORBIT_GESTURE));
+  if(!replay)return;
+  applyOrbitGesture(orbitGestureDown(ORBIT_GESTURE,d.id,d.x,d.y,d.ms,d.need,d.inZone));
+  settleStickLater();
 }
 
 function onOrbitPointerDown(e){
@@ -41,8 +63,9 @@ function onOrbitPointerDown(e){
   const mouse=e.pointerType==='mouse';
   if(mouse&&!inZone&&e.button!==0)return;
   try{if(inZone||mouse)e.currentTarget.setPointerCapture(e.pointerId);}catch(err){/* the pointer is already gone */}
-  applyOrbitGesture(orbitGestureDown(ORBIT_GESTURE,e.pointerId,e.clientX,e.clientY,performance.now(),
-    orbitPointersNeeded(e),inZone));
+  const d=ORBIT_LAST_DOWN;
+  d.id=e.pointerId;d.x=e.clientX;d.y=e.clientY;d.ms=performance.now();d.need=orbitPointersNeeded(e);d.inZone=inZone;
+  applyOrbitGesture(orbitGestureDown(ORBIT_GESTURE,d.id,d.x,d.y,d.ms,d.need,inZone));
   settleStickLater();
 }
 function onOrbitPointerMove(e){
@@ -62,6 +85,7 @@ zone.addEventListener('pointerdown',onOrbitPointerDown); // the touch stick's fi
 addEventListener('pointermove',onOrbitPointerMove);
 addEventListener('pointerup',onOrbitPointerUp);
 addEventListener('pointercancel',onOrbitPointerUp);
+addEventListener('touchstart',onOrbitTouchStart,{passive:true});
 addEventListener('touchend',onOrbitTouchEnd);
 addEventListener('touchcancel',onOrbitTouchEnd);
 
@@ -80,6 +104,7 @@ function syncOrbitView(){if(ORBIT_VIEW.camMode!==camMode){ORBIT_VIEW.camMode=cam
 // Once per drawn frame (camera.js), dt real seconds: the hold and the glide back. Returns true while the view is turned.
 function stepOrbitCam(dt){
   syncOrbitView();
+  settleStickNow();
   return orbitCamStep(ORBIT_CAM,ORBIT_CAM_CFG,dt);
 }
 SIM.on('reset',()=>orbitCamReset(ORBIT_CAM)); // the aircraft was put somewhere: the camera starts behind it
