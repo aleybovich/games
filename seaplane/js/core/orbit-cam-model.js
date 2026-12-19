@@ -25,11 +25,10 @@ function defaultOrbitCamConfig(){
                             // than ahead of it, and no longer leans with its bank
     slopPx:6,               // a pointer that moved less than this (CSS px) is not a drag yet
     // The touch stick's finger (see "the stick's finger" below): it shows and steers only once it is the stick's
-    // for sure, and until then a second finger makes both an orbit.
+    // for sure, and until then a second finger makes both an orbit. Time alone decides (the owner: "if second
+    // finger didn't touch within 300ms, draw stick"), however the finger moves meanwhile.
     claimMs:300,            // ... a finger down this long with no second finger is the stick's (two-finger
                             //     gestures land 20 to 200 ms apart)
-    stickIntentPx:22,       // ... so is one that moved further than this from where it went down (40 % of the throw:
-                            //     a deliberate stick input, past the 5 to 20 px a finger jitters as it lands)
     stickRadiusPx:55,       // the stick's throw: a finger this far from where it went down is full deflection
   };
 }
@@ -138,29 +137,25 @@ function orbitCamAmount(yaw,pitch,cfg){
    apart, jittering 5 to 20 px as they land, and either may land on the zone. So a finger the stick takes is first
    *pending*: the stick is not shown and gives no input, and a second finger landing now makes both an orbit (the
    stick lets go of it; not one frame of its input has reached the controls). It becomes *live*, the stick shown where
-   it went down and steering from there with all of its move so far, once it moves further than stickIntentPx (a
-   deliberate stick input: the first input comes when the finger crosses it, 55 to 75 ms into a brisk move) or once it
-   has been down claimMs with no second finger. A live finger is the stick's until it lifts: no orbit takes it. A
+   it went down and steering from there with all of its move so far, once it has been down claimMs with no second
+   finger, by time alone (how it moved meanwhile does not count). A live finger is the stick's until it lifts: no orbit takes it. A
    mouse on the zone (nothing can join it) and a finger landing beside a one-finger look are live at once. */
 
-function createStickFinger(){return {id:-1,x0:0,y0:0,x:0,y:0,downMs:0,far:0,live:false};}
+function createStickFinger(){return {id:-1,x0:0,y0:0,x:0,y:0,downMs:0,live:false};}
 
 function takeStickFinger(s,id,x,y,nowMs,live){
-  s.id=id;s.x=s.x0=x;s.y=s.y0=y;s.downMs=nowMs;s.far=0;s.live=!!live;
+  s.id=id;s.x=s.x0=x;s.y=s.y0=y;s.downMs=nowMs;s.live=!!live;
 }
 function freeStickFinger(s){s.id=-1;s.live=false;}
-function moveStickFinger(s,x,y){
-  s.x=x;s.y=y;
-  s.far=Math.max(s.far,Math.hypot(x-s.x0,y-s.y0)); // the furthest it went: a jitter there and back still counts
-}
+function moveStickFinger(s,x,y){s.x=x;s.y=y;}
 
 /** The stick has a finger that may still become half of an orbit. */
 function stickFingerPending(s){return s.id>=0&&!s.live;}
 
-/** A pending finger that has moved past stickIntentPx, or has been down claimMs, goes live. True when it just did. */
+/** A pending finger down claimMs (no second finger came) goes live, however it moved. True when it just did. */
 function settleStickFinger(s,cfg,nowMs){
   if(!stickFingerPending(s))return false;
-  if(s.far<=cfg.stickIntentPx&&nowMs-s.downMs<cfg.claimMs)return false;
+  if(nowMs-s.downMs<cfg.claimMs)return false;
   s.live=true;
   return true;
 }
@@ -247,7 +242,7 @@ function dropOrbitPointer(g,p){
   if(g.count<=0){g.count=0;g.mode='idle';}
 }
 
-// The stick's pending finger went live (moved past the intent, or down long enough): it is no longer the gesture's.
+// The stick's pending finger went live (down claimMs with no second finger): it is no longer the gesture's.
 function settleOrbitStick(g,nowMs){
   if(!settleStickFinger(g.stick,g.cfg,nowMs))return false;
   const p=orbitGesturePointerOf(g,g.stick.id);

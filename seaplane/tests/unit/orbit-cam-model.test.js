@@ -160,14 +160,20 @@ test('a finger flying the stick stays the stick\'s; one it holds pending is clai
   assert.deepEqual(down(k, 3, 150, 300, { now: 2000 }), { type: 'none', dx: 0, dy: 0, claim: -1 }, 'a second joins');
   assert.equal(move(k, 3, 160, 300, 2010).type, 'move');
   assert.equal(k.stick.id, 1, 'the stick keeps its finger throughout');
-  // the stick's finger moved past the intent: a real stick input, never part of an orbit
+  // time alone decides: a finger that moved far is still pending, and claimed, before claimMs; live after it
   const m = G();
   down(m, 1, 300, 500, { now: 0, zone: true });
-  move(m, 1, 300, 500 + CFG.stickIntentPx + 1, 40);
-  assert.deepEqual([m.mode, m.stick.live], ['idle', true]);
-  assert.equal(down(m, 2, 100, 300, { now: 60 }).claim, -1);
-  assert.equal(down(m, 3, 150, 300, { now: 70 }).claim, -1);
-  assert.equal(m.stick.id, 1);
+  move(m, 1, 300, 560, 40);
+  assert.deepEqual([m.stick.live, orbitGestureStick(m).on], [false, false], 'moved 60 px in 40 ms: still pending');
+  assert.equal(down(m, 2, 100, 300, { now: CFG.claimMs - 1 }).claim, 1, 'a second finger in time: an orbit');
+  const n = G();
+  down(n, 1, 300, 500, { now: 0, zone: true });
+  move(n, 1, 300, 560, 40);
+  move(n, 1, 300, 570, CFG.claimMs);
+  assert.deepEqual([n.mode, n.stick.live], ['idle', true]);
+  assert.equal(down(n, 2, 100, 300, { now: CFG.claimMs + 20 }).claim, -1);
+  assert.equal(down(n, 3, 150, 300, { now: CFG.claimMs + 30 }).claim, -1);
+  assert.equal(n.stick.id, 1);
 });
 
 /* ---------- the stick's finger, replayed with real timing and jitter ---------- */
@@ -252,43 +258,26 @@ test('two fingers landing 20, 120 or 220 ms apart, jittering 5 to 20 px, either 
   }
 });
 
-test('the cause: with the old 6 px and 250 ms, landing jitter made the stick\'s finger a stick input', () => {
-  // Before, a zone finger was the stick's past the 6 px slop (and steered from its first move even when claimed).
-  // The same replay with those numbers: 15 px of jitter before the second finger lands at 120 ms flies the stick.
-  const old = { ...CFG, stickIntentPx: 6, claimMs: 250 };
-  const r = replay(twoFingers('first on the zone', 120, 15), 700, old);
-  assert.equal(r.stickShown, true);
-  assert.ok(r.maxStick > 0.2, `the stick steered: ${r.maxStick}`);
-  assert.deepEqual(r.claims, [], 'and no orbit took it');
-  assert.equal(replay(twoFingers('first on the zone', 220, 3), 800, old).stickShown, false, 'still fingers were claimed');
+test('the cause: before, a zone finger past 6 px of landing jitter became a stick input; now time alone decides', () => {
+  // The same two-finger landing (15 px of jitter before the second finger lands at 120 ms) never shows the stick.
+  const r = replay(twoFingers('first on the zone', 120, 15), 700);
+  assert.deepEqual([r.stickShown, r.maxStick, r.claims], [false, 0, [1]]);
 });
 
-test('one finger on the stick: shown and steering as soon as it moves past the intent; its first input lag measured', () => {
-  // brisk and slow stick moves from rest: first input when the finger crosses stickIntentPx, with all of its move
-  const lags = {};
-  for (const [name, pxPerS] of [['brisk 500 px/s', 500], ['steady 300 px/s', 300]]) {
-    const ev = [{ t: 0, kind: 'down', id: 1, x: 280, y: 520, zone: true }];
-    for (let t = FRAME_MS; t <= 240; t += FRAME_MS) ev.push({ t, kind: 'move', id: 1, x: 280 + Math.min(50, pxPerS * t / 1000), y: 520 });
-    const r = replay(ev, 260);
-    lags[name] = r.live[0];
-    assert.ok(r.stickShown && r.maxStick > 0.8, `${name}: steers to nearly full: ${r.maxStick}`);
-  }
-  // a minimum-jerk bank input to 45 px in 150 ms (how a thumb flicks a stick)
+test('one finger on the stick: shown and steering claimMs after it went down, by time alone, with all of its move', () => {
+  // a brisk move from rest: nothing before claimMs, then the stick from where it went down, with all of the move
   const ev = [{ t: 0, kind: 'down', id: 1, x: 280, y: 520, zone: true }];
-  for (let t = FRAME_MS; t <= 240; t += FRAME_MS) {
-    const u = Math.min(1, t / 150);
-    ev.push({ t, kind: 'move', id: 1, x: 280 + 45 * (10 * u ** 3 - 15 * u ** 4 + 6 * u ** 5), y: 520 });
-  }
-  lags['flick to 45 px in 150 ms'] = replay(ev, 260).live[0];
-  assert.deepEqual(lags, { 'brisk 500 px/s': 48, 'steady 300 px/s': 80, 'flick to 45 px in 150 ms': 80 });
-  // at that moment it steers with all of the move so far, measured from where the finger went down
+  for (let t = FRAME_MS; t <= 400; t += FRAME_MS) ev.push({ t, kind: 'move', id: 1, x: 280 + Math.min(50, 500 * t / 1000), y: 520 });
+  const r = replay(ev, 420);
+  assert.ok(r.live[0] >= CFG.claimMs && r.live[0] < CFG.claimMs + FRAME_MS, `live at ${r.live[0]} ms`);
+  assert.ok(r.maxStick > 0.85, `steers with all of its move: ${r.maxStick}`);
   const g = G();
   orbitGestureDown(g, 1, 280, 520, 0, 2, true);
-  orbitGestureMove(g, 1, 280 + CFG.stickIntentPx - 1, 520, 30);
-  assert.deepEqual(pick2(orbitGestureStick(g)), { on: false, x: 0, y: 0 }, 'within the intent: nothing yet');
-  orbitGestureMove(g, 1, 280 + 33, 520 - 11, 45);
+  orbitGestureMove(g, 1, 280 + 40, 520, 30);
+  assert.deepEqual(pick2(orbitGestureStick(g)), { on: false, x: 0, y: 0 }, 'moved 40 px but too soon: nothing yet');
+  orbitGestureMove(g, 1, 280 + 33, 520 - 11, CFG.claimMs + 5);
   assert.deepEqual(pick2(orbitGestureStick(g)), { on: true, x: 33 / CFG.stickRadiusPx, y: -11 / CFG.stickRadiusPx });
-  orbitGestureMove(g, 1, 280 + 200, 520, 60);
+  orbitGestureMove(g, 1, 280 + 200, 520, CFG.claimMs + 20);
   close(orbitGestureStick(g).x, 1, 1e-12, 'within the throw');
   close(orbitGestureStick(g).dx, CFG.stickRadiusPx, 1e-9, 'the knob at the rim');
   // a finger held still: the stick's after claimMs (no second finger came), shown where it went down
@@ -327,6 +316,8 @@ test('lifting one finger of an orbit: the other never becomes the stick, until e
     // all lifted: a finger on the zone is the stick's again
     orbitGestureDown(g, 4, 300, 400, 2000, 2, true);
     assert.equal(orbitGestureMove(g, 4, 330, 400, 2030).type, 'none');
+    assert.equal(orbitGestureStick(g).on, false, 'pending until claimMs');
+    assert.equal(orbitGestureMove(g, 4, 330, 400, 2000 + CFG.claimMs).type, 'none');
     assert.equal(orbitGestureStick(g).on, true);
   }
 });
@@ -376,13 +367,13 @@ test('without the stick (tilt) or with a mouse one pointer drags, once past the 
 test('lost ups: a pointer down again, or no finger left on the screen, ends the drag (the stick\'s too)', () => {
   const s = G();
   orbitGestureDown(s, 7, 300, 500, 0, 2, true);
-  orbitGestureMove(s, 7, 340, 500, 30);
+  orbitGestureMove(s, 7, 340, 500, CFG.claimMs);
   assert.equal(orbitGestureStick(s).on, true);
   orbitGestureReset(s);
   assert.deepEqual([orbitGestureStick(s).on, orbitGestureStick(s).x, orbitGestureTracks(s, 7)], [false, 0, false]);
   orbitGestureDown(s, 7, 300, 500, 100, 2, true);
-  orbitGestureMove(s, 7, 340, 500, 130);
-  assert.equal(orbitGestureDown(s, 7, 250, 500, 200, 2, true).type, 'none', 'the stick\'s finger down again: afresh');
+  orbitGestureMove(s, 7, 340, 500, 100 + CFG.claimMs);
+  assert.equal(orbitGestureDown(s, 7, 250, 500, 200 + CFG.claimMs, 2, true).type, 'none', 'the stick\'s finger down again: afresh');
   assert.deepEqual([orbitGestureStick(s).on, s.stick.x0], [false, 250]);
   const g = G();
   down(g, 1, 0, 0);

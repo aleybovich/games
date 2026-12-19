@@ -227,18 +227,22 @@ test('two fingers landing apart and jittering, either on the stick zone: the cam
   await backBehind();
 });
 
-test('one finger on the stick steers at once: shown and steering with its first move past the intent, or after 300 ms still', async () => {
+test('one finger on the stick: nothing for 300 ms (a second finger may come), then the stick with all of its move', async () => {
   await watchStick();
   const f = { id: 21, x: 300, y: 650 };
   await send('touchStart', [f]);
-  f.x += 30; // a stick input: past the 22 px intent
+  f.x += 30;
   await send('touchMove', [f]);
+  const early = await controlsNow();
+  assert.equal(early.stickShown, false, 'moved 30 px at once: not yet the stick');
+  assert.equal((await view()).stickId, null);
+  await sleep(400);
   const moved = await view();
-  assert.ok(moved.stickId !== null, 'the stick took it');
+  assert.ok(moved.stickId !== null, 'the stick\'s after 300 ms, though no move came since');
   assert.ok(Math.abs(moved.stickX - 30 / 55) < 1e-9 && moved.stickY === 0, `all of the move: ${moved.stickX}`);
   const c = await controlsNow();
   assert.equal(c.stickShown, true);
-  assert.ok(c.roll > 0.15, `the controls get it on the next frame: ${c.roll}`);
+  assert.ok(c.roll > 0.15, `the controls get it: ${c.roll}`);
   assert.deepEqual([moved.yaw, moved.pitch], [0, 0], 'no orbit');
   await send('touchEnd', []);
   const off = await controlsNow();
@@ -254,6 +258,27 @@ test('one finger on the stick steers at once: shown and steering with its first 
   g.y -= 10;
   await send('touchMove', [g]);
   assert.ok(Math.abs((await view()).stickY + 10 / 55) < 1e-9, 'it steers from there');
+  await send('touchEnd', []);
+  await backBehind();
+});
+
+test('a finger whose up never came (iOS can drop a pointerup) does not block the stick', async () => {
+  // a finger on the view the gesture still follows, though it is off the screen: it would wait for a partner and pair
+  // the next stick finger into an orbit for ever
+  await game.evaluate(() => {
+    /* global orbitGestureDown, ORBIT_GESTURE */
+    orbitGestureDown(ORBIT_GESTURE, 999, 100, 400, performance.now(), 2, false);
+  });
+  assert.equal(await game.evaluate(() => ORBIT_GESTURE.count), 1, 'a stale finger is followed');
+  const f = { id: 31, x: 300, y: 650 };
+  await send('touchStart', [f]);
+  await sleep(400);
+  f.x += 20;
+  await send('touchMove', [f]);
+  const v = await view();
+  assert.ok(v.stickId !== null && v.stickX > 0.3, `the stick shows and steers: ${v.stickId} ${v.stickX}`);
+  assert.equal((await controlsNow()).stickShown, true);
+  assert.deepEqual([v.yaw, v.pitch], [0, 0], 'no orbit with the stale finger');
   await send('touchEnd', []);
   await backBehind();
 });
@@ -283,6 +308,7 @@ test('a finger flying the stick keeps it while other fingers look round; one jus
   await send('touchStart', [t]);
   t.x -= 30;
   await send('touchMove', [t]);
+  await new Promise(resolve => setTimeout(resolve, 350)); // 300 ms with no second finger: the stick's
   const look = { id: 13, x: 100, y: 400 };
   await send('touchStart', [t, look]);
   await slide([look], 10, 0, 5, [t]);
