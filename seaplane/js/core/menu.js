@@ -1,5 +1,6 @@
 'use strict';
-/* js/core/menu.js: Menu: the Lessons list, settings, help text, start and resume, flaps and camera buttons. */
+/* js/core/menu.js: Menu: the Lessons list, settings, start and resume, flaps and camera buttons. The Help tab is
+   js/core/help-model.js (the words) and help-view.js (renderHelp). */
 // The Lessons list: the tasks a player can pick (the landing school, the ridge run). Hidden tasks (the work game,
 // which has the first tab, and the test flight) are not in it.
 function listedTasks(){return TASKS.filter(t=>!t.hidden);}
@@ -10,27 +11,6 @@ function renderMissions(){const box=$('missions');if(!box)return;box.innerHTML='
     const p=document.createElement('div');p.className='p';p.textContent=t.brief||'';b.append(h,p);
     b.onclick=()=>{selectedTask=t.id;renderMissions();updateStartButton();};b.ondblclick=()=>go(t.id);box.append(b);});}
 SIM.on('tasks:changed',renderMissions);
-// The game in a few lines, first in the Help tab.
-const HELP_GAME='<b>The game.</b> You fly a floatplane for a living. Taxi up to a dock, press <b>BOARD</b> and take a job from its board: cargo and passengers, a scenic tour, a supply run to an outpost, a fire to put out. Fly it, press <b>UNLOAD</b> at the berth and you are paid. Money buys upgrades and a bigger aircraft in the <b>Hangar</b>. Your journey is saved as you go: <b>Continue</b> puts you back where you left off. Stuck on a beach or out of fuel? The <b>Work</b> tab has a <b>Tow</b> to the last dock.'
-  +' <br><b>Engine.</b> A flight starts with the engine off: press <b>ENGINE START</b> under the power lever (or <kbd>I</kbd>). The same switch stops it, on the water or in the air. The <b>Engine at start</b> setting gives you a running engine instead.'
-  +' <br><b>Distress calls.</b> Now and then somebody needs help: people adrift in a boat or stranded on a dock. In flight the radio asks; <b>TAKE</b> it (or press <kbd>Y</kbd>) and a red marker leads to them and then to where they go, beside your job, which waits. It is not paid, but it goes in your logbook. At a dock the same call is a paid job on the board. For a boat, land near it and stop: they row over. For a dock, lay a float against it: they step aboard.'
-  +' <br><b>Trouble.</b> An engine may run rough (land, let it idle half a minute and it clears; fly on too long and it stops), and with Fuel &amp; weight Real a tank may leak: fly to any dock and press <b>REPAIR</b>, or land, stop the engine and press <b>CALL MECHANIC</b>: a boat comes out. With a leak the engine does not start again on the water until the leak is mended. The <b>Events</b> setting says how often all of this happens: Off, Rare or Normal.<br>';
-function renderHelp(){const h=$('help');const c=settings.control;
-  h.innerHTML=c==='keys'?'<b>Keyboard.</b> <kbd>↑</kbd><kbd>↓</kbd> pitch, <kbd>←</kbd><kbd>→</kbd> roll and water steering, <kbd>A</kbd><kbd>D</kbd> rudder, <kbd>W</kbd><kbd>S</kbd> throttle, <kbd>F</kbd> flaps, <kbd>C</kbd> camera, <kbd>M</kbd> map (<kbd>-</kbd><kbd>=</kbd> zoom), <kbd>Space</kbd> action, <kbd>T</kbd> turbo (hold), <kbd>I</kbd> engine start and stop, <kbd>Y</kbd> <kbd>N</kbd> take or pass a distress call, <kbd>Esc</kbd> menu, <kbd>R</kbd> rewind 30 s (after a crash or in the menu).'
-  :c==='tilt'?'<b>Phone tilt.</b> Hold the phone like a yoke, sideways or upright. Tilt it like a steering wheel to bank and steer on the water; tip the top edge away to lower the nose, toward you to raise it. Drag the power lever on the left. The angle you hold the phone at when a flight starts or resumes counts as level, so hold it comfortably; tap <b>Level</b> to re-centre any time. If your browser blocks motion sensors the touch stick takes over.'
-  :'<b>Touch stick.</b> Drag anywhere on the right half of the screen: left and right bank and steer, down raises the nose, up lowers it. Power lever on the left, flaps bottom right.';
-  h.innerHTML=HELP_GAME+h.innerHTML;
-  h.innerHTML+=c==='keys'
-    ?' <b>Map.</b> Drag the map to move it; the mouse wheel zooms, a right-drag (or Shift + drag) looks around, and the ◎ button follows the aircraft again. The yellow line runs to where you are headed, with its bearing and distance.'
-    :' <b>Map</b> (top right) shows or hides the moving map. Drag it with one finger to move it; pinch to zoom and drag with two fingers to look around, and tap ◎ to follow the aircraft again (it does so by itself after a few seconds). The yellow line runs to where you are headed, with its bearing and distance.';
-  h.innerHTML+=' <b>Look around.</b> '+(c==='keys'?'Drag the view with the mouse':c==='tilt'?'Drag the view with a finger':'Slide two fingers on the view')
-    +' to swing the camera around the aircraft; it glides back behind a few seconds after you let go.';
-  h.innerHTML+=' <b>Target.</b> A solid yellow diamond means you can see it from here; a hollow one with a small mountain means high ground is in the way: climb above the height it shows, or fly round.';
-  h.innerHTML+=' <br><b>Rewind.</b> Crashed a landing? <b>Rewind 30 s</b> on the crash screen puts you back where you were half a minute earlier, job and all, to fly it again: the flight goes on at once. It is in this menu too while you fly.';
-  h.innerHTML+=' <br><b>Messages</b> are small lines at the top of the view; '+(c==='keys'?'click':'tap')+' one to close it.';
-  h.innerHTML+=' <br><b>Turbo</b> (above the power read-out): hold it down, or hold <kbd>T</kbd>, to let time pass faster while you cruise somewhere: 2 times at once, 4 after a second, 8 after a few. The aircraft flies at its own speed, only the trip takes less of your time. Let go and time is normal again. It also stops by itself when you get low, near terrain or your target, or something needs you: let go and hold it again to carry on.';
-  h.innerHTML+=' <br><b>Trim</b> sets the speed the aircraft flies with the stick centred. On <b>Auto</b> it takes over a pitch input you hold steady for a couple of seconds, so you can let go and keep that speed; on <b>Manual</b> use the ▲ ▼ buttons under the power read-out or <kbd>]</kbd> nose up and <kbd>[</kbd> nose down.';
-  h.innerHTML+=' <br><b>Flaps</b> make the wing curve more, so it lifts more at low speed and adds drag. Use 15° for take-off, 30° to land, 0° to cruise. New to this? Open <b>Lessons</b> and start with <b>Landing school: watch</b>: the instructor flies a whole circuit and says what and why; touch any control to take over. Then <b>Landing school: fly it</b> yourself while the instructor coaches. <br><b>Flying tip.</b> Flaps 15 for take-off, full power, ease back at 55 kt. Land at 60 kt with flaps 30 and a slight nose-up attitude.';}
 // The three original settings use the same extension point as feature settings (sim.ui.addSetting).
 // They keep their old storage keys, so existing players keep their choices.
 SIM.ui.addSetting({id:'controls',label:'Controls',storeKey:'ctl',default:settings.control,

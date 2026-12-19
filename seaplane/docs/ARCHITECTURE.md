@@ -65,6 +65,7 @@ seaplane/
                            burn-scar-view.js draws it and keeps it for the rest of the mission (4.23)
     physics.js input.js audio.js task-helpers.js tasks.js tasks/*.js task-runtime.js
     dock-view.js (draws the home dock beside START, 4.7)
+    help-model.js help-view.js   the menu's Help tab: its words as data, pure (unit-tested), and drawn (section 6)
     menu.js trim.js render-pose.js orbit-cam-model.js orbit-cam.js camera.js cinematic-model.js cinematic.js
     drop-replay-model.js drop-replay-view.js
     orbit-cam-model.js     looking around the aircraft, pure (unit-tested): the drag's angles and clamps, the hold and
@@ -2111,7 +2112,7 @@ every crash; the crash screen shows it as a result note (4.8) beside or under th
   screen stays one column, the notes scroll and the buttons stay below them (base.css).
 
 Every limit and where it comes from is in `js/features/debrief/config.js`; `tests/unit/debrief-analysis.test.js`
-checks that those shared with the flight log, the physics, the aircraft, Landing school, the help text and the
+checks that those shared with the flight log, the physics, the aircraft, Landing school, the help text (`js/core/help-model.js`) and the
 trim agree; `tests/unit/debrief-guidance.test.js` covers the targets, the timeline and the
 recipe for every cause.
 
@@ -3337,6 +3338,20 @@ to turn the phone sideways.
 
 The menu is a column: title, tab bar, one scrolling pane, Start row. At 844x390 the tag line
 is hidden and the pane gets about 240 px of height. Put long content in your own tab.
+
+**The Help tab** (`#pane-help > #help`). The words are data in `js/core/help-model.js` (pure, a classic script,
+unit-tested in `tests/unit/help-model.test.js`): `helpSections(control)` gives, for the Controls setting (`keys`,
+`tilt`, `stick`), the same nine sections in the same order (Getting started, Your controls, On the screen, Flaps trim
+and turbo, Work and jobs, Distress calls and traffic, Trouble and repair, Rewind, Flying tips and lessons), each
+`{ id, title, open, items: [{ term, text }] }`; only the keyboard's `controls` section adds `keys` (a table of key caps,
+`helpKeyRows()`), and a key hint in a line shows only on the keyboard. In a line, `` `I` `` is a key cap and `{BOARD}`
+a button or label on the screen (`helpRuns(line)` splits them). `js/core/help-view.js` draws it (`renderHelp()`,
+textContent only): one `<details class="hs">` per section (the first two open), the items as a `<dl>` (term beside its
+line from 481 px wide, over it on an upright phone), the keys in two columns (one on a phone). `menu.js` calls
+`renderHelp()` when the menu opens and when Controls changes; a section the player opened or closed stays so. Sizes
+are `calc(Npx + var(--tx))` (Text size). When the game changes what a player does, change the line here: the help
+text must match the game (the debrief's landing speed is checked against it, 4.17). `tests/e2e/ui.test.js` checks the
+sections, the Controls switch and that nothing runs off the side at 390x844, Small and Medium.
 
 ## 7. Adding a feature
 
