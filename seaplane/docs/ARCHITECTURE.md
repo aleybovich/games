@@ -1221,6 +1221,20 @@ have to be, where it is now, to see the target with 20 m to spare.
   objective panel, the nav map, a button, the instruments, the toast or a card in the `card` slot (the pay slip,
   the school's caption) (`yieldMarker` in `js/core/hud.js`, class `under-hud`; the boxes' places are read four times a second). They
   show the target in their own way. `tests/e2e/ui.test.js` puts a marker on the objective panel and one in the clear.
+
+**The second mark** (`sim.map.setMark`; `updateMark2` in `js/core/hud.js`, `#mk2`; `drawMapMark2` in
+`js/core/nav-map.js`). On the HUD it is a pin in its own colour (`.marker.alt`, red; `.help` pale blue) with its label
+and distance, or an arrow at the screen's edge, as the target marker. It does **not** fade under the HUD's boxes: it is
+often the only sign of people who need help, and on a phone held upright the nav map stands on the horizon ahead and
+the WORK chip at the foot of the screen, where it used to vanish (the owner: "I accept the mayday but I don't get a red
+marker for the direction of the survivors"). Where it would cover a box, or the target marker where that shows, it
+moves up or down to the nearest height just clear of it (4 px) that covers nothing and stays on the screen, keeping its
+place across the screen, which is the direction (`mark2Height`); it fades (`under-hud`) only where no such height is
+free. An edge arrow is kept far enough in for its label to stay on the screen. Its size is read with the boxes, four
+times a second. On the nav map the feature that set it draws it where it is (the call's red ring, the mechanic's
+launch); off the map the map draws an arrow on the rim toward it in its colour, 9 px inside the target's (so both show
+when they lie the same way) and over the target's box in the lower-left corner (a mark behind the aircraft is at the
+map's foot). `tests/e2e/career-events-mark.test.js` takes a call with a job aboard on a desktop and an upright phone.
 - **Colour:** the navigation colour (`--nav` in `css/base.css`, `MAP_TARGET_COLOR` in `js/core/nav-map.js`) is lemon
   yellow `#fde74c`; it was magenta, which read badly over sky and water. The coach pad, the throttle ghost and the
   work mode's job card share it.
@@ -2436,7 +2450,9 @@ Things happen on a work flight, not often. There is one setting, **Events** (Off
   `career-rescue.test.js` (the plan, the drop-off, the texts), `aircraft-trouble.test.js` (4.13) and
   `missions-mechanic.test.js` (4.15). Browser: `tests/e2e/career-events.test.js` (the Events setting; a call in
   flight with its radio card, taken, the red second mark, no pay; survivors on a dock and adrift in a skiff coming
-  aboard and getting out, the logbook entry; the leak mended from the launch and at a dock, with what is charged).
+  aboard and getting out, the logbook entry; the leak mended from the launch and at a dock, with what is charged);
+  `tests/e2e/career-events-mark.test.js` (a call taken in flight with a job aboard: the red mark on the HUD, clear of
+  its boxes, ahead and behind, and on the nav map with the survivors off it; desktop and a phone held upright, 4.9).
 
 ### 4.19 Time of day and weather: `sim.service('atmosphere')`
 
