@@ -6,10 +6,8 @@
    The drag moves the scene with the fingers ("grab the world"). Let go, the view stays where it was put for holdS,
    then glides back behind the aircraft in returnS, eased; a new drag stops the glide
    where it is. Times are real seconds (drawn frames): the orbit is the pilot's eye, not the simulation.
-   Also: the gesture tracker that turns pointers into those drags (and decides which finger is the touch stick's),
-   and the geometry the chase camera applies.
-   Wired by js/core/orbit-cam.js (input), applied by js/core/camera.js. Nothing here touches the physics; the touch
-   stick (input.js) reads its input from here. */
+   Also: the gesture tracker that turns pointers into those drags, and the geometry the chase camera applies.
+   Wired by js/core/orbit-cam.js (input), applied by js/core/camera.js. Nothing here touches the physics or the controls. */
 
 // The constants, with units. A function so that Node tests see them too (top-level const is not global there).
 function defaultOrbitCamConfig(){
@@ -24,12 +22,6 @@ function defaultOrbitCamConfig(){
     aimShareRad:0.6,        // turned this far (yaw or elevation), the camera aims at the aircraft itself rather
                             // than ahead of it, and no longer leans with its bank
     slopPx:6,               // a pointer that moved less than this (CSS px) is not a drag yet
-    // The touch stick's finger (see "the stick's finger" below): it shows and steers only once it is the stick's
-    // for sure, and until then a second finger makes both an orbit. Time alone decides (the owner: "if second
-    // finger didn't touch within 300ms, draw stick"), however the finger moves meanwhile.
-    claimMs:300,            // ... a finger down this long with no second finger is the stick's (two-finger
-                            //     gestures land 20 to 200 ms apart)
-    stickRadiusPx:55,       // the stick's throw: a finger this far from where it went down is full deflection
   };
 }
 
@@ -132,64 +124,18 @@ function orbitCamAmount(yaw,pitch,cfg){
   return orbitEase(Math.max(Math.abs(orbitWrap(yaw)),Math.abs(pitch))/cfg.aimShareRad);
 }
 
-/* ---------------- the stick's finger ---------------- */
-/* A finger on the stick zone is the touch stick's, but not at once: two fingers meant to orbit land 20 to 200 ms
-   apart, jittering 5 to 20 px as they land, and either may land on the zone. So a finger the stick takes is first
-   *pending*: the stick is not shown and gives no input, and a second finger landing now makes both an orbit (the
-   stick lets go of it; not one frame of its input has reached the controls). It becomes *live*, the stick shown where
-   it went down and steering from there with all of its move so far, once it has been down claimMs with no second
-   finger, by time alone (how it moved meanwhile does not count). A live finger is the stick's until it lifts: no orbit takes it. A
-   mouse on the zone (nothing can join it) and a finger landing beside a one-finger look are live at once. */
-
-function createStickFinger(){return {id:-1,x0:0,y0:0,x:0,y:0,downMs:0,live:false};}
-
-function takeStickFinger(s,id,x,y,nowMs,live){
-  s.id=id;s.x=s.x0=x;s.y=s.y0=y;s.downMs=nowMs;s.live=!!live;
-}
-function freeStickFinger(s){s.id=-1;s.live=false;}
-function moveStickFinger(s,x,y){s.x=x;s.y=y;}
-
-/** The stick has a finger that may still become half of an orbit. */
-function stickFingerPending(s){return s.id>=0&&!s.live;}
-
-/** A pending finger down claimMs (no second finger came) goes live, however it moved. True when it just did. */
-function settleStickFinger(s,cfg,nowMs){
-  if(!stickFingerPending(s))return false;
-  if(nowMs-s.downMs<cfg.claimMs)return false;
-  s.live=true;
-  return true;
-}
-
-/** What the stick shows and steers with, in out { on, id, x0, y0 (where it went down), dx, dy (the knob, CSS px,
-    within the throw), x, y (-1..1: right, and down = stick back) }: all zero unless live. */
-function stickFingerInput(s,cfg,out){
-  out.on=s.live;out.id=s.live?s.id:-1;out.x0=s.x0;out.y0=s.y0;
-  if(!s.live){out.dx=out.dy=out.x=out.y=0;return out;}
-  const R=cfg.stickRadiusPx;
-  let dx=s.x-s.x0,dy=s.y-s.y0;
-  const l=Math.hypot(dx,dy);
-  if(l>R){dx*=R/l;dy*=R/l;}
-  out.dx=dx;out.dy=dy;out.x=dx/R;out.y=dy/R;
-  return out;
-}
-
 /* ---------------- the gesture: pointers into drags ---------------- */
-/* Pointers that went down on the 3D view and on the stick zone (inZone) come here. need: how many it takes to drag,
-   1 (a mouse, or a finger when the stick is not on screen) or 2 (fingers while the stick is). Every call returns the
-   same output object: out.type is 'none' | 'start' (a drag begins: grab the view, then turn it by dx, dy) | 'move'
-   (turn by dx, dy: the move of the fingers' midpoint, CSS px) | 'release' (the drag is over); out.claim is a finger
-   the stick had pending and an orbit took, or -1. The stick's own state is g.stick (orbitGestureStick reads it).
-   With the stick on screen:
-   - a finger on the zone with nothing else down is the stick's, pending (above); a second finger anywhere while it
-     is pending makes both an orbit;
-   - a finger on the view waits for a partner; a second one anywhere makes both an orbit (the stick does not take it);
-   - beside a live stick one finger is enough: it drags the view once past the slop (steer and look around), and a
-     second finger joins it (their midpoint drags);
-   - a third finger is ignored, by the stick too;
-   - when one of two fingers lifts the drag ends; the finger left behind waits for a new partner and is never the
-     stick's (it was not, or the orbit took it), until it lifts. */
+/* Pointers that went down on the 3D view (and on the stick zone) come here. need: how many it takes to drag, 1 (a
+   mouse, or a finger when the stick is not on screen) or 2 (fingers while the stick is). Any two fingers make an
+   orbit, a finger the stick took (isStick) too, however long it has flown it: out.claim then names it, and the
+   caller takes it from the stick, which stays off until the orbit's fingers have lifted (owner: "when we start
+   rotating the screen, simply disable stick until rotation stopped"). Every call returns the same output object: out.type is 'none' | 'start' (a drag
+   begins: grab the view, then turn it by dx, dy) | 'move' (turn by dx, dy: the move of the fingers' midpoint, CSS
+   px) | 'release' (the drag is over); out.claim is the stick's pointer to take from it, or -1. A third finger is
+   ignored. When one of two fingers lifts the drag ends; the finger left behind waits (with need 1 it drags again
+   once it moves past the slop, with need 2 a new second finger starts a new drag). */
 
-function createOrbitPointer(){return {active:false,id:-1,x:0,y:0,x0:0,y0:0};}
+function createOrbitPointer(){return {active:false,id:-1,x:0,y:0,x0:0,y0:0,downMs:0,stick:false};}
 
 function createOrbitGesture(cfg){
   return {
@@ -199,9 +145,7 @@ function createOrbitGesture(cfg){
     count:0,
     a:createOrbitPointer(),b:createOrbitPointer(),
     midX:0,midY:0,   // the dragging pointers' midpoint at the last event
-    stick:createStickFinger(),
     out:{type:'none',dx:0,dy:0,claim:-1},
-    stickOut:{on:false,id:-1,x0:0,y0:0,dx:0,dy:0,x:0,y:0},
   };
 }
 
@@ -217,17 +161,12 @@ function orbitGesturePointerOf(g,id){
   return null;
 }
 
-/** The gesture or the stick follows this pointer. */
-function orbitGestureTracks(g,id){return g.stick.id===id||!!orbitGesturePointerOf(g,id);}
-
-/** The stick as it is now (stickFingerInput's output, reused). */
-function orbitGestureStick(g){return stickFingerInput(g.stick,g.cfg,g.stickOut);}
-
-function startOrbitPointer(p,id,x,y){
-  p.active=true;p.id=id;p.x=p.x0=x;p.y=p.y0=y;
+function startOrbitPointer(p,id,x,y,nowMs,isStick){
+  p.active=true;p.id=id;p.x=p.x0=x;p.y=p.y0=y;p.downMs=nowMs;p.stick=!!isStick;
 }
 
 function orbitPointerMoved(p){return Math.hypot(p.x-p.x0,p.y-p.y0);}
+
 
 // The midpoint of the pointers down (one or two) becomes the place the next move is measured from.
 function rebaseOrbitMid(g){
@@ -242,57 +181,31 @@ function dropOrbitPointer(g,p){
   if(g.count<=0){g.count=0;g.mode='idle';}
 }
 
-// The stick's pending finger went live (down claimMs with no second finger): it is no longer the gesture's.
-function settleOrbitStick(g,nowMs){
-  if(!settleStickFinger(g.stick,g.cfg,nowMs))return false;
-  const p=orbitGesturePointerOf(g,g.stick.id);
-  if(p)dropOrbitPointer(g,p);
-  return true;
-}
-
-/** Real time passing (nowMs): a pending stick finger down claimMs goes live. True when the stick changed. */
-function orbitGestureTick(g,nowMs){return settleOrbitStick(g,nowMs);}
-
-// Does the stick take a finger that went down on its zone? Only while free, and only when no finger on the view
-// waits for a partner (a one-finger look beside the stick waits for none). Live at once when nothing can claim it.
-function takeZoneFinger(g,id,x,y,nowMs,need){
-  if(g.stick.id>=0||(g.count>0&&g.need!==1))return false;
-  takeStickFinger(g.stick,id,x,y,nowMs,need===1||g.count>0);
-  return true;
-}
-
-/** A pointer went down on the view, or on the stick zone (inZone). need: 1 or 2 (see above). */
-function orbitGestureDown(g,id,x,y,nowMs,need,inZone){
+/** A pointer went down on the view. need: 1 or 2 (see above); isStick: the stick took this pointer. */
+function orbitGestureDown(g,id,x,y,nowMs,need,isStick){
   // a pointer already tracked goes down again: its up was missed, so what was tracked is over and this starts afresh
-  const ended=orbitGestureTracks(g,id)&&orbitGestureReset(g).type==='release';
-  settleOrbitStick(g,nowMs);
-  if(g.count>=2)return orbitGestureOut(g,ended?'release':'none'); // a third finger: nobody's
-  if(inZone&&takeZoneFinger(g,id,x,y,nowMs,need)&&g.stick.live)return orbitGestureOut(g,ended?'release':'none');
+  const ended=!!orbitGesturePointerOf(g,id)&&orbitGestureReset(g).type==='release';
   if(g.count===0){
-    startOrbitPointer(g.a,id,x,y);
+    startOrbitPointer(g.a,id,x,y,nowMs,isStick);
     g.b.active=false;
-    g.count=1;g.mode='wait';
-    g.need=need===1||g.stick.live?1:2; // beside a live stick one finger looks around
+    g.count=1;g.need=need===1?1:2;g.mode='wait';
     return orbitGestureOut(g,ended?'release':'none');
   }
+  if(g.count>=2)return orbitGestureOut(g,'none');
   const first=g.a.active?g.a:g.b,second=g.a.active?g.b:g.a;
-  startOrbitPointer(second,id,x,y);
+  startOrbitPointer(second,id,x,y,nowMs,isStick);
   g.count=2;
   const wasOrbit=g.mode==='orbit';
   g.mode='orbit';
   rebaseOrbitMid(g);
   const o=orbitGestureOut(g,wasOrbit?'none':'start');
-  if(g.stick.id===first.id){o.claim=first.id;freeStickFinger(g.stick);} // pending: the orbit's now, no input given
+  o.claim=first.stick?first.id:second.stick?second.id:-1;
+  first.stick=second.stick=false;
   return o;
 }
 
-/** A pointer moved to (x, y) at nowMs. */
-function orbitGestureMove(g,id,x,y,nowMs){
-  if(g.stick.id===id){
-    moveStickFinger(g.stick,x,y);
-    settleOrbitStick(g,nowMs);
-    if(g.stick.live)return orbitGestureOut(g,'none');
-  }
+/** A tracked pointer moved to (x, y). */
+function orbitGestureMove(g,id,x,y){
   const p=orbitGesturePointerOf(g,id);
   if(!p)return orbitGestureOut(g,'none');
   p.x=x;p.y=y;
@@ -303,7 +216,8 @@ function orbitGestureMove(g,id,x,y,nowMs){
     o.dx=g.midX-mx;o.dy=g.midY-my;
     return o;
   }
-  if(g.mode!=='wait'||g.need!==1||g.count!==1||orbitPointerMoved(p)<=g.cfg.slopPx)return orbitGestureOut(g,'none');
+  if(g.mode!=='wait'||orbitPointerMoved(p)<=g.cfg.slopPx)return orbitGestureOut(g,'none');
+  if(g.need!==1||g.count!==1)return orbitGestureOut(g,'none');
   g.mode='orbit';
   rebaseOrbitMid(g);
   const o=orbitGestureOut(g,'start');
@@ -311,9 +225,8 @@ function orbitGestureMove(g,id,x,y,nowMs){
   return o;
 }
 
-/** A pointer went up or was cancelled. */
+/** A tracked pointer went up or was cancelled. */
 function orbitGestureUp(g,id){
-  if(g.stick.id===id)freeStickFinger(g.stick);
   const p=orbitGesturePointerOf(g,id);
   if(!p)return orbitGestureOut(g,'none');
   const wasOrbit=g.mode==='orbit';
@@ -322,16 +235,15 @@ function orbitGestureUp(g,id){
     // the finger left behind waits, measured from where it is now
     g.mode='wait';
     const q=g.a.active?g.a:g.b;
-    q.x0=q.x;q.y0=q.y;
+    q.x0=q.x;q.y0=q.y;q.stick=false;
   }
   return orbitGestureOut(g,wasOrbit?'release':'none');
 }
 
-/** Every pointer is gone (all fingers off the screen, though an up never came): ends what was tracked, the stick too. */
+/** Every pointer is gone (all fingers off the screen, though an up never came): ends what was tracked. */
 function orbitGestureReset(g){
   const wasOrbit=g.mode==='orbit';
   g.a.active=g.b.active=false;
   g.count=0;g.mode='idle';
-  freeStickFinger(g.stick);
   return orbitGestureOut(g,wasOrbit?'release':'none');
 }

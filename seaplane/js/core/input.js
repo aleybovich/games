@@ -60,27 +60,22 @@ async function enableTilt(){
   return tilt.got;
 }
 // touch stick
-/* Which finger is the stick's, and when it shows and steers, is decided with the orbit camera's gesture (one finger on
-   the zone is the stick, two fingers orbit: orbit-cam-model.js, "the stick's finger"; wired by orbit-cam.js). A finger
-   that may still be half of an orbit shows nothing and steers nothing. stick: what readInput steers with (x right,
-   y down = stick back, -1..1) and the pointer flying it (null: none). */
 const stickEl=document.getElementById('stick'),knob=document.getElementById('stickknob'),zone=document.getElementById('stickzone');
-const stick={id:null,x:0,y:0};
-// Shows the stick as the gesture has it (s: stickFingerInput's output): where its finger went down, the knob where
-// the finger is, within the throw.
-function drawStick(s){
-  if(!s.on){
-    if(stick.id!==null)stickEl.hidden=true;
-    stick.id=null;stick.x=stick.y=0;
-    return;
-  }
-  if(stick.id!==s.id){
-    const r=zone.getBoundingClientRect();
-    stickEl.style.left=(s.x0-r.left)+'px';stickEl.style.top=(s.y0-r.top)+'px';stickEl.hidden=false;
-  }
-  stick.id=s.id;stick.x=s.x;stick.y=s.y;
-  knob.style.transform=s.dx||s.dy?`translate(${s.dx}px,${s.dy}px)`:'';
-}
+// off: a two-finger camera orbit is going on (js/core/orbit-cam.js): the stick lets go and takes no finger until the
+// orbit's fingers have lifted.
+const stick={id:null,ox:0,oy:0,x:0,y:0,off:false};
+// A finger already on the stick keeps it: another finger never takes it over. A second finger anywhere on the view
+// makes both a camera orbit (js/core/orbit-cam.js), which takes the stick's finger back: releaseStick.
+zone.addEventListener('pointerdown',e=>{if(stick.id!==null||stick.off)return;stick.id=e.pointerId;zone.setPointerCapture(e.pointerId);stick.ox=e.clientX;stick.oy=e.clientY;stick.x=stick.y=0;
+  const r=zone.getBoundingClientRect();stickEl.style.left=(e.clientX-r.left)+'px';stickEl.style.top=(e.clientY-r.top)+'px';stickEl.hidden=false;knob.style.transform='';});
+zone.addEventListener('pointermove',e=>{if(e.pointerId!==stick.id)return;const R=55;let dx=e.clientX-stick.ox,dy=e.clientY-stick.oy;const l=Math.hypot(dx,dy);if(l>R){dx*=R/l;dy*=R/l;}
+  stick.x=dx/R;stick.y=dy/R;knob.style.transform=`translate(${dx}px,${dy}px)`;});
+function releaseStick(){stick.id=null;stick.x=stick.y=0;stickEl.hidden=true;}
+const endStick=e=>{if(e.pointerId===stick.id)releaseStick();};
+// every finger is off the screen: the stick is free again, even if iOS never sent its finger's pointerup
+addEventListener('touchend',e=>{if(e.touches.length===0&&stick.id!==null)releaseStick();});
+addEventListener('touchcancel',e=>{if(e.touches.length===0&&stick.id!==null)releaseStick();});
+zone.addEventListener('pointerup',endStick);zone.addEventListener('pointercancel',endStick);
 // throttle
 const thrEl=document.getElementById('thr'),thrKnob=document.getElementById('thrknob'),thrFill=document.getElementById('thrfill');
 // Moves the power lever (0..1). While a mission holds it at idle (engineIdleHold) it stays at 0.
