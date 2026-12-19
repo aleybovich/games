@@ -57,7 +57,7 @@ test('after one visit the game starts and flies with no network at all', async (
     assert.equal(state.controlled, true);
     assert.equal(state.features.ready, true);
     assert.deepEqual(state.features.failed, []);
-    assert.equal(state.features.loaded.length, 10, 'every feature module loaded from the saved copy');
+    assert.equal(state.features.loaded.length, 11, 'every feature module loaded from the saved copy');
     assert.deepEqual(state.tasks, ['free', 'school', 'school-fly', 'rings', 'career'], 'the work game, the lessons and the test flight');
 
     await game.startTask('career'); // the game itself: Start flying
@@ -91,7 +91,7 @@ test('the games hub saves the game: it starts offline even if it was never opene
       failed: window.SeaplaneSim.features.failed,
     }));
     assert.equal(state.mode, 'menu');
-    assert.equal(state.loaded, 10);
+    assert.equal(state.loaded, 11);
     assert.deepEqual(state.failed, []);
     await game.startTask('career'); // the game itself: Start flying
     await game.advance(2);

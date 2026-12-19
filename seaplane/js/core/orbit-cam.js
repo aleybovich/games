@@ -3,13 +3,15 @@
    the aircraft; let go, it stays a moment and glides back behind. The maths and the
    gesture are pure (js/core/orbit-cam-model.js); js/core/camera.js applies ORBIT_CAM to the camera each drawn frame.
    What starts a drag (ARCHITECTURE 4.25):
-   - the touch stick on screen: two fingers on the view (the stick zone included); a finger already flying the stick
-     stays the stick's, and one the stick took a moment ago with no move yet is taken back for the orbit;
+   - the touch stick on screen: two fingers on the view (the stick zone included). One finger on the zone is the
+     stick, but it shows and steers only once it is the stick's for sure (moved past the intent, or down 300 ms with
+     no second finger); until then a second finger makes both an orbit, before any of its input reaches the controls.
+     Beside a stick that flies, one finger on the view drags it (steer and look around);
    - no stick on screen (tilt steering): one finger on the view;
    - a mouse: a left-button drag on the view.
    It turns the chase and wide cameras (there is no cabin view any more).
    Only the bare view (#gl, the canvas under the HUD) and the stick zone start one: the map, the throttle, the buttons
-   and the other HUD controls keep their own touches. None of this changes the physics or the controls. */
+   and the other HUD controls keep their own touches. None of this changes the physics. */
 const ORBIT_CAM_CFG=defaultOrbitCamConfig();
 const ORBIT_CAM=createOrbitCam();
 const ORBIT_GESTURE=createOrbitGesture(ORBIT_CAM_CFG);
@@ -20,33 +22,43 @@ function orbitPointersNeeded(e){return e.pointerType==='mouse'||zone.hidden?1:2;
 
 function applyOrbitGesture(o){
   syncOrbitView();
-  if(o.claim>=0&&stick.id===o.claim)releaseStick(); // a finger the stick only just took: the orbit's now
   if(o.type==='start')orbitCamGrab(ORBIT_CAM);
   if(o.type==='start'||o.type==='move'){if(o.dx||o.dy)orbitCamDrag(ORBIT_CAM,ORBIT_CAM_CFG,o.dx,o.dy);}
   else if(o.type==='release')orbitCamRelease(ORBIT_CAM);
+  drawStick(orbitGestureStick(ORBIT_GESTURE)); // input.js: shown, moved or let go as the gesture decided
+}
+
+// A finger the stick holds pending goes live after claimMs with no second finger, though it sends no move: show it.
+function settleStickLater(){
+  if(!stickFingerPending(ORBIT_GESTURE.stick))return;
+  setTimeout(()=>{if(orbitGestureTick(ORBIT_GESTURE,performance.now()))drawStick(orbitGestureStick(ORBIT_GESTURE));},
+    ORBIT_CAM_CFG.claimMs+1);
 }
 
 function onOrbitPointerDown(e){
   if(mode!=='fly')return;
-  if(e.pointerType==='mouse'){
-    if(e.button!==0)return;
-    try{ORBIT_VIEW.el.setPointerCapture(e.pointerId);}catch(err){/* the pointer is already gone */}
-  }
-  const isStick=stick.id===e.pointerId; // the stick zone's own handler (input.js) ran first
-  applyOrbitGesture(orbitGestureDown(ORBIT_GESTURE,e.pointerId,e.clientX,e.clientY,performance.now(),orbitPointersNeeded(e),isStick));
+  const inZone=e.currentTarget===zone;
+  const mouse=e.pointerType==='mouse';
+  if(mouse&&!inZone&&e.button!==0)return;
+  try{if(inZone||mouse)e.currentTarget.setPointerCapture(e.pointerId);}catch(err){/* the pointer is already gone */}
+  applyOrbitGesture(orbitGestureDown(ORBIT_GESTURE,e.pointerId,e.clientX,e.clientY,performance.now(),
+    orbitPointersNeeded(e),inZone));
+  settleStickLater();
 }
 function onOrbitPointerMove(e){
-  if(!orbitGesturePointerOf(ORBIT_GESTURE,e.pointerId))return;
+  if(!orbitGestureTracks(ORBIT_GESTURE,e.pointerId))return;
   // a mouse moving with no button held: its up was missed (let go outside the window)
   if(e.pointerType==='mouse'&&e.buttons===0){applyOrbitGesture(orbitGestureUp(ORBIT_GESTURE,e.pointerId));return;}
-  applyOrbitGesture(orbitGestureMove(ORBIT_GESTURE,e.pointerId,e.clientX,e.clientY));
+  applyOrbitGesture(orbitGestureMove(ORBIT_GESTURE,e.pointerId,e.clientX,e.clientY,performance.now()));
 }
-function onOrbitPointerUp(e){applyOrbitGesture(orbitGestureUp(ORBIT_GESTURE,e.pointerId));}
-// every finger is off the screen: nothing is down any more, even if iOS never sent a pointerup
+function onOrbitPointerUp(e){
+  if(orbitGestureTracks(ORBIT_GESTURE,e.pointerId))applyOrbitGesture(orbitGestureUp(ORBIT_GESTURE,e.pointerId));
+}
+// every finger is off the screen: nothing is down any more, even if iOS never sent a pointerup (the stick neither)
 function onOrbitTouchEnd(e){if(e.touches.length===0)applyOrbitGesture(orbitGestureReset(ORBIT_GESTURE));}
 
 ORBIT_VIEW.el.addEventListener('pointerdown',onOrbitPointerDown);
-zone.addEventListener('pointerdown',onOrbitPointerDown); // registered after the stick's own (input.js loads first)
+zone.addEventListener('pointerdown',onOrbitPointerDown); // the touch stick's fingers too
 addEventListener('pointermove',onOrbitPointerMove);
 addEventListener('pointerup',onOrbitPointerUp);
 addEventListener('pointercancel',onOrbitPointerUp);

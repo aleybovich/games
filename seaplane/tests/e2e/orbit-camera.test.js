@@ -1,7 +1,8 @@
 // Looking around the aircraft (ARCHITECTURE 4.25) on a phone held upright with the touch stick: real touches (CDP
 // Input.dispatchTouchEvent, one finger moved per event as a phone sends them). Two fingers on the view swing the chase
-// camera round the aircraft (to the side, to the front) and up, never under the water; a finger flying the stick
-// keeps it; the map, the throttle and the buttons start nothing; the view stays 3 s after the fingers lift and glides
+// camera round the aircraft (to the side, to the front) and up, never under the water; two fingers landing apart and
+// jittering, either of them on the stick zone, never show the stick nor give it input (the owner's bug), while one
+// finger on the stick still steers at once; a finger flying the stick keeps it, beside it one finger looks; the map, the throttle and the buttons start nothing; the view stays 3 s after the fingers lift and glides
 // back; without the stick (tilt) one finger drags, and a mouse drags on a desktop. There is no cabin view: an old
 // saved session's camera 1 comes back as the chase camera.
 import test, { after, before } from 'node:test';
@@ -11,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { launchGame } from '../harness/game.mjs';
 
 const ARTIFACTS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'artifacts');
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 let game;
 let cdp;
@@ -79,6 +81,41 @@ const backBehind = () => game.evaluate(() => {
   camMode = 0;
 });
 
+/** Page side: from now on, whether #stick was ever shown and the largest stick input, sampled after every pointer
+    event (the game's own handlers ran first) and every change to #stick; and when each pointer went down. */
+const watchStick = () => game.evaluate(() => {
+  /* global stick */
+  const el = document.getElementById('stick');
+  const log = window.__stickLog = { shown: !el.hidden, maxStick: 0, downs: [] };
+  const note = () => {
+    if (window.__stickLog !== log) return;
+    if (!el.hidden) log.shown = true;
+    log.maxStick = Math.max(log.maxStick, Math.abs(stick.x), Math.abs(stick.y));
+  };
+  new MutationObserver(note).observe(el, { attributes: true });
+  addEventListener('pointerdown', () => { log.downs.push(performance.now()); note(); });
+  addEventListener('pointermove', note);
+  addEventListener('pointerup', note);
+});
+const stickLog = () => game.evaluate(() => window.__stickLog);
+/** One flying frame (readInput runs): what the stick gives the controls, before trim and smoothing. */
+const controlsNow = () => game.evaluate(() => {
+  /* global userStick */
+  window.SeaplaneSim.debug.advance(1 / 60);
+  return { pitch: userStick.pitch, roll: userStick.roll, stickShown: !document.getElementById('stick').hidden };
+});
+/** A finger landing: its contact point wanders 15 px from where it went down over about 30 ms. */
+async function land(finger, others) {
+  const x0 = finger.x, y0 = finger.y;
+  await send('touchStart', [...others, finger]);
+  for (const [dx, dy] of [[6, 4], [11, 8], [12, 9]]) { // 15 px from where it went down
+    await sleep(10);
+    finger.x = x0 + dx;
+    finger.y = y0 + dy;
+    await send('touchMove', [...others, finger]);
+  }
+}
+
 /* ---------- the chase camera ---------- */
 
 test('two fingers slid sideways swing the camera round the aircraft, to the side and to the front, without the stick', async () => {
@@ -144,7 +181,84 @@ test('let go, the view stays about 3 s, then glides back behind in about 0.6 s; 
   assert.ok(Math.abs(behind.aroundDeg) < 1, `behind: ${behind.aroundDeg}`);
 });
 
-test('a finger flying the stick keeps it while two other fingers orbit; a fresh one is taken back', async () => {
+test('two fingers landing apart and jittering, either on the stick zone: the camera turns, the stick never shows nor steers', async () => {
+  await watchStick();
+  const zoneAt = { x: 300, y: 600 }, viewAt = { x: 110, y: 600 }, zoneToo = { x: 250, y: 470 };
+  const cases = [
+    ['first on the zone', 20, zoneAt, viewAt], ['first on the zone', 120, zoneAt, viewAt],
+    ['second on the zone', 120, viewAt, zoneAt], ['both on the zone', 120, zoneAt, zoneToo],
+  ];
+  const ids = await game.evaluate(pts => pts.map(p => document.elementFromPoint(p.x, p.y).id), [zoneAt, viewAt, zoneToo]);
+  assert.deepEqual(ids, ['stickzone', 'gl', 'stickzone']);
+  for (const [where, gapMs, at1, at2] of cases) {
+    await backBehind();
+    await watchStick();
+    const label = `${where}, ${gapMs} ms apart`;
+    const a = { id: 11, ...at1 }, b = { id: 12, ...at2 };
+    const t0 = Date.now();
+    await land(a, []);
+    await sleep(Math.max(0, gapMs - (Date.now() - t0)));
+    await land(b, [a]);
+    const landed = await stickLog();
+    const gap = landed.downs[1] - landed.downs[0];
+    assert.ok(gap >= gapMs - 5 && gap < 250, `${label}: the second finger landed ${gap.toFixed(0)} ms after the first`);
+    const before = await controlsNow();
+    await slide([a, b], -10, 0, 4); // the orbit: 40 px to the left so far
+    const mid = await controlsNow();
+    if (where === 'first on the zone' && gapMs === 120) {
+      await game.screenshot(path.join(ARTIFACTS, 'orbit-stick-hidden-phone.png'), { frames: 2 });
+    }
+    await slide([a, b], -10, 0, 4);
+    const turned = await view();
+    assert.ok(turned.yaw > 0.7, `${label}: the camera turned with the fingers: ${turned.yaw}`);
+    assert.equal(turned.gesture, 'orbit', label);
+    for (const c of [before, mid]) assert.deepEqual(c, { pitch: 0, roll: 0, stickShown: false }, `${label}: no stick input reaches the controls`);
+    // one finger lifts, the other goes on sliding: it is not the stick, until every finger is up
+    await send('touchEnd', [b]); // CDP lifts the points it lists
+    await slide([a], 0, -12, 5);
+    const left = await view();
+    assert.deepEqual([left.gesture, left.stickId, left.stickX, left.stickY], ['wait', null, 0, 0], `${label}: the finger left behind`);
+    assert.deepEqual(await controlsNow(), { pitch: 0, roll: 0, stickShown: false }, `${label}: after one finger lifted`);
+    await send('touchEnd', []);
+    const log = await stickLog();
+    assert.equal(log.shown, false, `${label}: #stick stayed hidden`);
+    assert.equal(log.maxStick, 0, `${label}: stick.x and stick.y stayed 0 after every pointer event`);
+  }
+  await backBehind();
+});
+
+test('one finger on the stick steers at once: shown and steering with its first move past the intent, or after 300 ms still', async () => {
+  await watchStick();
+  const f = { id: 21, x: 300, y: 650 };
+  await send('touchStart', [f]);
+  f.x += 30; // a stick input: past the 22 px intent
+  await send('touchMove', [f]);
+  const moved = await view();
+  assert.ok(moved.stickId !== null, 'the stick took it');
+  assert.ok(Math.abs(moved.stickX - 30 / 55) < 1e-9 && moved.stickY === 0, `all of the move: ${moved.stickX}`);
+  const c = await controlsNow();
+  assert.equal(c.stickShown, true);
+  assert.ok(c.roll > 0.15, `the controls get it on the next frame: ${c.roll}`);
+  assert.deepEqual([moved.yaw, moved.pitch], [0, 0], 'no orbit');
+  await send('touchEnd', []);
+  const off = await controlsNow();
+  assert.deepEqual(off, { pitch: 0, roll: 0, stickShown: false }, 'let go');
+  // held still: the stick's after 300 ms with no second finger, shown where it went down
+  const g = { id: 22, x: 320, y: 600 };
+  await send('touchStart', [g]);
+  assert.equal((await controlsNow()).stickShown, false, 'not yet: a second finger may come');
+  await sleep(400);
+  const held = await view();
+  assert.ok(held.stickId !== null, 'the stick\'s after 300 ms');
+  assert.equal((await controlsNow()).stickShown, true);
+  g.y -= 10;
+  await send('touchMove', [g]);
+  assert.ok(Math.abs((await view()).stickY + 10 / 55) < 1e-9, 'it steers from there');
+  await send('touchEnd', []);
+  await backBehind();
+});
+
+test('a finger flying the stick keeps it while other fingers look round; one just down is taken back', async () => {
   const s = { id: 5, x: 300, y: 650 };
   await send('touchStart', [s]);
   s.x += 30;
@@ -162,6 +276,20 @@ test('a finger flying the stick keeps it while two other fingers orbit; a fresh 
   await send('touchEnd', []); // CDP lifts every finger at once
   const up = await view();
   assert.deepEqual([up.held, up.stickId], [false, null]);
+  await backBehind();
+
+  // beside the stick one finger on the view is enough: steer and look round
+  const t = { id: 10, x: 300, y: 650 };
+  await send('touchStart', [t]);
+  t.x -= 30;
+  await send('touchMove', [t]);
+  const look = { id: 13, x: 100, y: 400 };
+  await send('touchStart', [t, look]);
+  await slide([look], 10, 0, 5, [t]);
+  const steering = await view();
+  assert.ok(Math.abs(steering.yaw + 0.5) < 0.02, `one finger turned the view: ${steering.yaw}`);
+  assert.ok(Math.abs(steering.stickX + 30 / 55) < 1e-9, `the stick still steers left: ${steering.stickX}`);
+  await send('touchEnd', []);
   await backBehind();
 
   // two fingers landing together on the stick zone: the stick lets go of the first, both orbit
