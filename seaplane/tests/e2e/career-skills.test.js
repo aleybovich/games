@@ -234,6 +234,7 @@ test('scenic tour: the sights lead the way, UNLOAD waits for them, and the tip f
   await game.advance(1);
   state = await game.evaluate(report);
   assert.match(state.objective, /Hold still: your passengers are coming aboard/);
+  assert.equal(state.target, null, 'no target while they come aboard at the dock the float lies against');
   for (let waitedS = 0; waitedS < 150 && !state.job.aboard; waitedS += 5) {
     await game.advance(5);
     state = await game.evaluate(report);

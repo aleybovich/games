@@ -1,5 +1,5 @@
 // The words of the work task's objective panel and HUD chip. Pure.
-import { BERTH_RADIUS_M, OBJECTIVE_NEAR_M } from './config.js';
+import { BERTH_RADIUS_M, OBJECTIVE_HERE_M, OBJECTIVE_NEAR_M } from './config.js';
 import { km, money } from './format-model.js';
 import { cargoText, jobTitle } from './job-model.js';
 import { compassPoint } from './query-model.js';
@@ -12,6 +12,15 @@ const WORK_TITLE = 'Work';
 /** "6.1 km NW": how far and which way a site ({ x, z }) lies from (x, z). */
 export function bearingText(x, z, site) {
   return km(Math.hypot(site.x - x, site.z - z)) + ' ' + compassPoint(x, z, site.x, site.z);
+}
+
+/**
+ * What to do at a site, with how far and which way it lies ("0.4 km N · land and taxi up to the berth"), or, the
+ * aircraft there already (within OBJECTIVE_HERE_M), just what to do ("Hold still: your passengers are coming aboard").
+ */
+function atSite(x, z, site, words) {
+  if (Math.hypot(site.x - x, site.z - z) >= OBJECTIVE_HERE_M) return bearingText(x, z, site) + ' · ' + words;
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 const AT_BERTH_TEXT = 'At the berth: press UNLOAD.';
@@ -70,7 +79,7 @@ function skillObjective(facts) {
   if (facts.atEnd) return { title, text: job.dest.berthless ? AT_PIER_TEXT : AT_BERTH_TEXT };
   const stop = nextStop(job);
   const near = Math.hypot(stop.x - facts.x, stop.z - facts.z) < OBJECTIVE_NEAR_M;
-  const text = bearingText(facts.x, facts.z, stop) + ' · ' + STEP_WORDS[stop.step](job, stop, near, facts);
+  const text = atSite(facts.x, facts.z, stop, STEP_WORDS[stop.step](job, stop, near, facts));
   return { title, text, progress: stop.step === 'fire' ? tankProgress(facts) : null };
 }
 
@@ -80,9 +89,8 @@ function jobObjective(facts) {
   const title = jobTitle(job);
   if (facts.dock && facts.dock.id === job.dest.id) return { title, text: AT_BERTH_TEXT };
   const distanceM = Math.hypot(job.dest.x - facts.x, job.dest.z - facts.z);
-  const where = bearingText(facts.x, facts.z, job.dest);
-  if (distanceM < OBJECTIVE_NEAR_M) return { title, text: where + ' · land and taxi up to the berth.' };
-  return { title, text: where + ' · ' + cargoText(job) };
+  if (distanceM < OBJECTIVE_NEAR_M) return { title, text: atSite(facts.x, facts.z, job.dest, 'land and taxi up to the berth.') };
+  return { title, text: bearingText(facts.x, facts.z, job.dest) + ' · ' + cargoText(job) };
 }
 
 function idleObjective(facts) {
@@ -119,8 +127,8 @@ export function dockTargetFor(facts) {
   return { id: near.id, x: near.x, y: 0, z: near.z, label: near.name };
 }
 
-/** "$1,240" or, with a job, "$1,240 · 6.1 km" to go. */
+/** "$1,240" or, with a job, "$1,240 · 6.1 km" to go (not "0.0 km" there: within OBJECTIVE_HERE_M, the cash alone). */
 export function chipText(moneyUsd, distanceM) {
   const cash = money(moneyUsd);
-  return Number.isFinite(distanceM) ? cash + ' · ' + km(distanceM) : cash;
+  return Number.isFinite(distanceM) && distanceM >= OBJECTIVE_HERE_M ? cash + ' · ' + km(distanceM) : cash;
 }

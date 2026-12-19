@@ -477,6 +477,11 @@ export const RESUME_MIN_CLEARANCE_M = 20;
 export const SLIP_SHOW_S = 6;
 /** Closer than this to the destination the objective says how to finish ("land and taxi to the berth"). */
 export const OBJECTIVE_NEAR_M = 1500;
+/**
+ * Closer than this the stop is where the aircraft lies (at its dock, the people or the load being moved): the
+ * objective says what to do without how far and which way (it would read "0.0 km SE": under 50 m).
+ */
+export const OBJECTIVE_HERE_M = 50;
 /** Logbook entry type of a job delivered or lost (flightlog `record`). */
 export const JOB_LOG_TYPE = 'job';
 

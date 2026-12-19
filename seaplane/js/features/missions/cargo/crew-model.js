@@ -1,13 +1,16 @@
-// Two dock hands who load a job's freight into the aircraft or take it out, piece by piece, the way it is done at a
-// floatplane dock. The load stands stacked on a pallet on the deck (stack-model.js). Loading: the deck hand lifts
-// the top piece off the stack, carries it to the edge where a float lies against the deck and hands it down to the
-// float hand, who has stepped down onto the float; he takes it along the float to the cabin door and puts it in.
-// Unloading is the same backward: out of the door, along the float, up to the deck hand, carried to the pallet and
-// set down on the stack. They work only while a float lies within a step of the deck (pier-model.js), as the
-// survivors board (people-model.js), and one at a time on the float. A float hand left out there with the deck out
-// of reach waits for the pilot to bring the aircraft back (the mechanic's rule, mechanic-model.js). Each piece is
-// always somewhere: on its place in the stack, in somebody's hands, between two pairs of hands, going through the
-// door, or in the cabin (pieceAt says where in the world). Pure: nothing is allocated once a crew is made.
+// The dock hands who load a job's freight into the aircraft or take it out, piece by piece, the way it is done at a
+// floatplane dock: in a chain. The load stands stacked on a pallet on the deck (stack-model.js). Loading: the stack
+// hand lifts the top piece off the stack and turns with it to the middle hand, who hands it on to the edge hand
+// (carrying it a few steps between where the way across the deck is long, chain-model.js); the edge hand, at the edge
+// where a float lies against the deck, hands it down to the float hand, who has stepped down onto the float, and he
+// puts it in at the cabin door (along the float first, when the deck lies against it away from the door). Every hand
+// holds one piece at most and takes the next as soon as his hands are free, so four pieces may be on their way at once.
+// Unloading is the same backward: out of the door, up to the edge hand, on to the middle hand, and the stack hand sets
+// each down on the stack, the bottom layer first. Pieces keep their order all the way. They work only while a float
+// lies within a step of the deck (pier-model.js), as the survivors board (people-model.js); a float hand left out
+// there with the deck out of reach waits for the pilot to bring the aircraft back (the mechanic's rule). Each piece is
+// always somewhere: on its place in the stack, in somebody's hands, between two pairs of hands, going through the door,
+// or in the cabin (pieceAt says where in the world). Pure: nothing is allocated once a crew is made.
 import { RESCUE } from '../config.js';
 import { deckHeight } from '../rescue/deck-model.js';
 import { DOING, PACE, act, hold, path, rideFrame, run, setFrame, setJourney, toLocal, toWorld } from '../rescue/journey-model.js';
@@ -15,26 +18,39 @@ import {
   PHASE, canGetOut, canStepAshore, createParty, facingInboard, landingNow, leaveFloat, lookAtCraft, offLanding, stepFrom, stepParty,
   takeFloat,
 } from '../rescue/people-model.js';
-import { deckWalk, pierLocal } from '../rescue/pier-model.js';
+import { deckWalk, landingPlan, onBoards, pierLocal } from '../rescue/pier-model.js';
 import { MOVES, mixPose, copyPose } from '../rescue/pose-model.js';
 import { handsOf, liftDepthFor, liftReach, reachShareFor, writeArms, writeCarry, writeLift, REACH } from './carry-pose-model.js';
+import { chainAlong, createChain, wayPoint } from './chain-model.js';
 import { PALLET, liftSpot, palletClutter, palletSize, palletSpot, palletToDeck, restSpot, stackSlots } from './stack-model.js';
 
 export const CREW = Object.freeze({
   /** a lift off the stack, and setting a piece down on it (s) */
-  LIFT_S: 1.5,
+  LIFT_S: 0.9,
   /** handing a piece from one pair of hands to the other (s) */
-  PASS_S: 0.9,
+  PASS_S: 0.6,
   /** putting a piece in at the cabin door, or taking one out (s) */
-  DOOR_S: 1.3,
+  DOOR_S: 0.8,
   /** the arms come up to a piece, or go back down, over this long (s) */
-  ARMS_S: 0.35,
-  /** the two hands are at most this far apart for a piece to go from one to the other (m, their middles) */
+  ARMS_S: 0.3,
+  /** a hand at work turns on the spot this fast (radians/s) */
+  TURN_RAD_S: 4.5,
+  /** two hands are at most this far apart for a piece to go from one to the other (m, their middles) */
   PASS_REACH_M: 2.1,
   /** the float hand stands this far toward the deck from the float's middle line while a piece is handed across (m) */
   FLOAT_LEAN_M: 0.18,
-  /** the deck hand hands a piece down standing this far in from the deck's edge (m; where people step up is 0.4) */
+  /** the edge hand hands a piece down standing this far in from the deck's edge (m; where people step up is 0.4) */
   EDGE_IN_M: 0.28,
+  /**
+   * a piece is handed across between the deck's edge and the float's middle line anywhere this near (m): the chain
+   * meets the float there nearest the cabin door, not only where the float lies nearest the deck (an aircraft lying a
+   * few degrees off the dock would have the float hand carry every piece metres along the float)
+   */
+  HAND_ACROSS_M: 1.1,
+  /** a hand this far off his place goes back to it (m) */
+  OFF_PLACE_M: 0.6,
+  /** the float hand steps up onto the deck only with the edge hand at least this far from where he lands (m) */
+  EDGE_CLEAR_M: 0.9,
   /** on the float with the deck out of reach for this long (s), the engine is given back for the pilot to bring it in */
   WAIT_S: 4,
   /** inside the cabin a piece is put down this far in from the float's middle line (m, toward the aircraft's middle) */
@@ -66,10 +82,16 @@ export const PIECE = Object.freeze({
 /** What a hand is about, for the pose written over their walking and standing. */
 const TASK = Object.freeze({ NONE: 0, LIFT: 1, SET: 2, GIVE: 3, TAKE: 4, DOOR: 5 });
 
-/** The deck hand is member 0, the float hand member 1. */
-const DECK_HAND = 0;
-const FLOAT_HAND = 1;
+/** The hands: at the stack, on the float, in the middle, at the edge (their member index). */
+export const HAND = Object.freeze({ STACK: 0, FLOAT: 1, MIDDLE: 2, EDGE: 3 });
+const HANDS_COUNT = 4;
+/** The way a piece goes from hand to hand, loading (unloading: the other way round). */
+const LOAD_CHAIN = Object.freeze([HAND.STACK, HAND.MIDDLE, HAND.EDGE, HAND.FLOAT]);
+const UNLOAD_CHAIN = Object.freeze([HAND.FLOAT, HAND.EDGE, HAND.MIDDLE, HAND.STACK]);
 const NOBODY = -1;
+/** A piece not yet come to the chain, and one gone through it. */
+const BEFORE_CHAIN = -1;
+const AFTER_CHAIN = 99;
 
 function clamp01(value) {
   return Math.max(0, Math.min(1, value));
@@ -85,24 +107,31 @@ function approach(value, goal, step) {
 }
 
 /**
- * createCrew({ count, kinds, mode, deck, rand, waveAt }) -> the crew: party (people-model.js, two members, phase
- * WORK), mode, the pallet (spot on the deck, the pieces' places: stack-model.js), pieces [{ slot, state, holder,
- * from, t }], started (the pilot has asked for the work: load at once, unload on UNLOAD), moved (pieces in the cabin
- * when loading, on the stack when unloading), stuck (the float hand waits out there for the deck), done.
- * kinds: the kinds of piece in turn (stack-model.js PIECES). deck: a deck of deck-model.js.
+ * createCrew({ count, kinds, mode, deck, rand, waveAt }) -> the crew: party (people-model.js, four hands, phase
+ * WORK), mode, chain (the hands in the order a piece goes through them), the pallet (spot on the deck, the pieces'
+ * places: stack-model.js), pieces [{ slot, state, holder, from, t }], started (the pilot has asked for the work: load
+ * at once, unload on UNLOAD), moved (pieces in the cabin when loading, on the stack when unloading), stuck (the float
+ * hand waits out there for the deck), done. kinds: the kinds of piece in turn (stack-model.js PIECES). deck: a deck of
+ * deck-model.js.
  */
 export function createCrew(options) {
-  const party = createParty({ count: 2, rand: options.rand, scale: CREW.SCALE, cfg: options.cfg || RESCUE });
+  const party = createParty({ count: HANDS_COUNT, rand: options.rand, scale: CREW.SCALE, cfg: options.cfg || RESCUE });
   party.phase = PHASE.WORK;
   const slots = stackSlots(options.count, options.kinds);
   const loading = options.mode === MODE.LOAD;
   const crew = {
     party,
     mode: options.mode,
+    chain: loading ? LOAD_CHAIN : UNLOAD_CHAIN,
     spot: palletSpot(options.deck),
     size: palletSize(options.count, options.kinds),
     slots,
     pieces: slots.map((slot, index) => ({ index, slot, state: loading ? PIECE.STACK : PIECE.ABOARD, holder: NOBODY, from: NOBODY, t: 0 })),
+    way: [],
+    stations: createChain(),
+    handOver: { ok: false, gapM: Infinity, side: 1, floatZ: 0, x: 0, z: 0 },
+    standers: [],
+    standerSpots: [0, 1, 2, 3].map(() => [0, 0]),
     started: false,
     moved: 0,
     stuck: false,
@@ -116,25 +145,29 @@ export function createCrew(options) {
     member.reachShare = 0;
     member.liftHeightM = 0;
     member.misplaced = false;
+    member.heldUpS = 0;
+    member.replanned = false;
+    member.arrived = false;
   }
   placeCrew(crew, options.deck, options.waveAt);
   return crew;
 }
 
-/** The crew on its deck: the deck hand by the pallet, the float hand by the water; each on their journey. */
+/** The crew on its deck, each hand in his idle place, on his journey. */
 function placeCrew(crew, deck, waveAt) {
   const party = crew.party;
   // the deck with the pallet on it: the hands' walks between the head and a cabin dock's walk go round it
   party.pier = Object.assign({}, deck, { clutter: (deck.clutter || []).concat(palletClutter(crew.spot, crew.size)) });
   setFrame(party.dock, deck.x, deckHeight(deck, waveAt), deck.z, deck.facing, 0);
-  const [deckHand, floatHand] = party.members;
-  const rest = restSpot(deck, DECK_HAND);
-  rideFrame(deckHand, party.dock, rest.x, rest.z, Math.PI, 0);
-  const wait = restSpot(deck, FLOAT_HAND);
-  rideFrame(floatHand, party.dock, wait.x, wait.z, Math.PI, 0);
+  party.members.forEach((member, index) => {
+    const rest = restSpot(deck, index);
+    rideFrame(member, party.dock, rest.x, rest.z, Math.PI, 0);
+  });
   const loading = crew.mode === MODE.LOAD;
-  setJourney(deckHand, loading ? deckHandLoading(crew) : deckHandUnloading(crew));
-  setJourney(floatHand, loading ? floatHandLoading(crew) : floatHandUnloading(crew));
+  setJourney(party.members[HAND.STACK], loading ? stackHandLoading(crew) : stackHandUnloading(crew));
+  setJourney(party.members[HAND.FLOAT], loading ? floatHandLoading(crew) : floatHandUnloading(crew));
+  setJourney(party.members[HAND.MIDDLE], chainHand(crew, HAND.MIDDLE));
+  setJourney(party.members[HAND.EDGE], chainHand(crew, HAND.EDGE));
 }
 
 /** The pilot asks for the work: loading goes on whenever a float lies against the deck; unloading begins. */
@@ -144,31 +177,65 @@ export function startCrew(crew) {
 
 /* ---------- counting ---------- */
 
-/** Pieces still to go: on the stack or being lifted (load), in the cabin (unload). */
-function piecesLeft(crew, state) {
-  let left = 0;
-  for (const piece of crew.pieces) if (piece.state === state) left++;
-  return left;
-}
-
 /** Pieces not yet where the work takes them (in the cabin when loading, on the stack when unloading). */
 export function piecesToGo(crew) {
   return crew.pieces.length - crew.moved;
+}
+
+/** Where a piece is along the chain: before it, at a hand (his place in the chain), or through it. */
+function pieceAlong(crew, piece) {
+  const loading = crew.mode === MODE.LOAD;
+  if (piece.state === PIECE.STACK) return loading ? BEFORE_CHAIN : AFTER_CHAIN;
+  if (piece.state === PIECE.ABOARD) return loading ? AFTER_CHAIN : BEFORE_CHAIN;
+  return crew.chain.indexOf(piece.holder);
+}
+
+/** Will no more pieces come to this hand: none before him in the chain? */
+function nothingMoreFor(crew, hand) {
+  const at = crew.chain.indexOf(hand);
+  for (const piece of crew.pieces) if (pieceAlong(crew, piece) < at) return false;
+  return true;
+}
+
+/** The hand after this one in the chain (who he gives to), and the one before (who he takes from). */
+function nextHand(crew, hand) {
+  return crew.chain[crew.chain.indexOf(hand) + 1];
+}
+
+function handBefore(crew, hand) {
+  return crew.chain[crew.chain.indexOf(hand) - 1];
 }
 
 /* ---------- places ---------- */
 
 const SPOT = { x: 0, z: 0, yaw: 0 };
 const LOCAL = { x: 0, z: 0 };
+const MIDDLE_LIFT = { x: 0, z: 0, yaw: 0 };
+const FROM = { x: 0, z: 0 };
 
 function landing(crew) {
   return landingNow(crew.party, crew.party.pier);
 }
 
-/** The deck hand's place at the edge, in the deck's axes: where people step up, a little nearer the edge. */
+const CHAIN_CRAFT = { x: 0, z: 0, yaw: 0 };
+
+/**
+ * Where the chain meets the float (pier-model.js landingPlan): the spot nearest the cabin door across which a piece
+ * can be handed (HAND_ACROSS_M), else where the float lies nearest the deck. Stepping down and up goes by landing().
+ */
+function handOver(crew) {
+  const party = crew.party;
+  landingNow(party, party.pier);
+  CHAIN_CRAFT.x = party.craft.x;
+  CHAIN_CRAFT.z = party.craft.z;
+  CHAIN_CRAFT.yaw = party.craft.yaw;
+  return landingPlan(party.pier, CHAIN_CRAFT, crew.handOver, party.cfg, CREW.HAND_ACROSS_M);
+}
+
+/** The edge hand's place at the edge, in the deck's axes: where people step up, a little nearer the edge. */
 function edgeSpot(crew, out) {
   const party = crew.party;
-  const plan = landing(crew);
+  const plan = handOver(crew);
   // from the landing (0.4 in from the edge) toward the float's spot by the difference
   toWorld(party.craft, party.side * party.cfg.FLOAT_X_M, plan.floatZ, SPOT);
   pierLocal(party.pier, SPOT.x, SPOT.z, LOCAL);
@@ -181,9 +248,51 @@ function edgeSpot(crew, out) {
   return out;
 }
 
-/** Where on the float the float hand stands to take a piece from the deck (or hand one up): opposite the deck hand. */
+/**
+ * The chain's places for the aircraft as it lies now (chain-model.js): the way from in front of the middle of the
+ * pallet to the edge spot, round what stands on the deck, and where the middle hand takes and gives along it.
+ */
+function stations(crew) {
+  const party = crew.party;
+  const middle = crew.slots[Math.floor((crew.slots.length - 1) / 2)];
+  liftSpot(crew.spot, { x: 0, z: 0, heightM: middle.heightM }, liftReach(0.5, CREW.SCALE), MIDDLE_LIFT);
+  edgeSpot(crew, FROM);
+  crew.way.length = 0;
+  crew.way.push(MIDDLE_LIFT.x, MIDDLE_LIFT.z);
+  deckWalk(MIDDLE_LIFT, FROM, crew.way, party.pier);
+  return chainAlong(crew.way, crew.stations);
+}
+
+/**
+ * Where a hand of the chain stands to take a piece (taking: true) or to give it on, in the deck's axes. The edge hand
+ * at the edge; the middle hand where the chain has him: loading he takes at its pallet end, unloading at its edge end.
+ */
+function placeOf(crew, hand, taking, out) {
+  if (hand === HAND.EDGE) return edgeSpot(crew, out);
+  const chain = stations(crew);
+  const atPallet = taking === (crew.mode === MODE.LOAD);
+  const at = atPallet ? chain.take : chain.give;
+  out.x = at.x;
+  out.z = at.z;
+  return out;
+}
+
+/**
+ * Where the stack hand hands a piece on to the middle hand, or takes one from him (deck axes): in front of the pallet,
+ * or a few steps along the way where it is long; where he stands (after a lift) when that is within a step of it.
+ */
+function stackPlace(crew, member, out) {
+  const chain = stations(crew);
+  pierLocal(crew.party.pier, member.x, member.z, LOCAL);
+  const near = chain.stackM < 0.05 && Math.hypot(LOCAL.x - chain.stack.x, LOCAL.z - chain.stack.z) < CREW.OFF_PLACE_M * 1.5;
+  out.x = near ? LOCAL.x : chain.stack.x;
+  out.z = near ? LOCAL.z : chain.stack.z;
+  return out;
+}
+
+/** Where on the float the float hand stands to take a piece from the deck (or hand one up): opposite the edge hand. */
 function floatSpotZ(crew) {
-  return landing(crew).floatZ;
+  return handOver(crew).floatZ;
 }
 
 /** The float hand's place on the float, in the aircraft's axes: a little toward the deck from the middle line. */
@@ -200,16 +309,153 @@ function liftAt(crew, slot, out) {
   return out;
 }
 
+/** Slower than this (m/s), a hand counts as standing: walks go round him. */
+const STANDING_MS = 0.12;
+/** Slower than this (m/s), a hand is in the way of a walk planned round whoever stands (or all but) on the deck. */
+const SLOW_MS = 0.4;
+/** A walker's corner round somebody stands at least this far in from the deck's edge (m). */
+const ROUND_IN_M = 0.2;
+const AHEAD_CONE = Math.cos(65 * Math.PI / 180);
+/** Closer than this (m), a hand on the side a walker heads to counts as in front of him (two converging). */
+const AHEAD_SIDE_M = 1.1;
+
+/** The hands standing on the deck but `member` ([x, z] in the deck's axes). */
+function standersFor(crew, member) {
+  const list = crew.standers;
+  list.length = 0;
+  for (const other of crew.party.members) {
+    if (other === member || other.frame !== crew.party.dock || other.speed > SLOW_MS) continue;
+    const spot = crew.standerSpots[other.index];
+    pierLocal(crew.party.pier, other.x, other.z, LOCAL);
+    spot[0] = LOCAL.x;
+    spot[1] = LOCAL.z;
+    list.push(spot);
+  }
+  return list;
+}
+
+/** A walk passes a hand standing in it this far off his middle (m). */
+const ROUND_M = 0.78;
+/** A hand standing closer than this to the line of a walk (m) is in its way. */
+const IN_WAY_M = 0.65;
+
+/**
+ * Pushes the corners of a straight walk from `a` to `b` (deck axes) onto `corners`, with a corner round every hand
+ * standing in its way: on the side away from him where that is on the boards, else on the other side, else none (the
+ * walker then waits for him: handAhead). Returns corners.
+ */
+function roundStanders(pier, a, b, standers, corners) {
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  const length = Math.hypot(dx, dz);
+  const first = corners.length;
+  if (length > 1e-6) {
+    for (const [x, z] of standers) {
+      const along = ((x - a.x) * dx + (z - a.z) * dz) / (length * length);
+      if (along <= 0.05 || along >= 0.95) continue;
+      const side = ((x - a.x) * dz - (z - a.z) * dx) / length;
+      if (Math.abs(side) >= IN_WAY_M) continue;
+      // the side away from him first; the corner's offset is across the walk (its normal is (dz, -dx) / length)
+      for (const away of side >= 0 ? [-1, 1] : [1, -1]) {
+        const cx = x + away * (dz / length) * ROUND_M;
+        const cz = z - away * (dx / length) * ROUND_M;
+        if (!onBoards(pier, cx, cz, ROUND_IN_M)) continue;
+        insertCorner(corners, first, along, cx, cz, a, dx, dz, length);
+        break;
+      }
+    }
+  }
+  corners.push(b.x, b.z);
+  return corners;
+}
+
+/** Puts a corner into corners (after `first`) in the order the corners come along the walk from `a`. */
+function insertCorner(corners, first, along, x, z, a, dx, dz, length) {
+  let at = corners.length;
+  while (at > first && ((corners[at - 2] - a.x) * dx + (corners[at - 1] - a.z) * dz) / (length * length) > along) at -= 2;
+  corners.splice(at, 0, x, z);
+}
+
+/** The corners of a walk (`way`, after `from`) with corners round the hands standing in it (roundStanders). */
+function walkRound(crew, member, from, way, corners) {
+  const standers = standersFor(crew, member);
+  FROM_AT.x = from.x;
+  FROM_AT.z = from.z;
+  for (let i = 0; i + 1 < way.length; i += 2) {
+    TO_AT.x = way[i];
+    TO_AT.z = way[i + 1];
+    roundStanders(crew.party.pier, FROM_AT, TO_AT, standers, corners);
+    FROM_AT.x = TO_AT.x;
+    FROM_AT.z = TO_AT.z;
+  }
+  return corners;
+}
+
+const FROM_AT = { x: 0, z: 0 };
+const TO_AT = { x: 0, z: 0 };
+
+/** Who gives way to whom walking on the deck: the hand going farther along the way goes first (lower first). */
+const RANK = Object.freeze([3, 0, 2, 1]);
+
+/** A walker held up this long (s) by a hand standing in his way walks on (round him or not): nobody waits for ever. */
+const HELD_UP_S = 1.5;
+/** Held up this long (s), a walker takes his way afresh round whoever stands in it. */
+const REPLAN_S = 0.25;
+/** A walker stops this close to a hand standing in his way (m). */
+const STANDER_STOP_M = 0.6;
+
+/**
+ * How far the nearest hand in front of a walker on the deck is, as path's ahead counts it (m): a walking hand who
+ * goes before him (RANK), or anybody else right in his way (standing, or giving way to him: counted so that he
+ * stops STANDER_STOP_M short, for HELD_UP_S at most). Infinity: nobody.
+ */
+function handAhead(crew, member, dt) {
+  let nearest = Infinity;
+  let blocked = false;
+  for (const other of crew.party.members) {
+    if (other === member || other.frame !== member.frame) continue;
+    const dx = other.x - member.x;
+    const dz = other.z - member.z;
+    const d = Math.hypot(dx, dz, other.baseY - member.baseY);
+    const facing = (dx * Math.sin(member.yaw) + dz * Math.cos(member.yaw)) / (Math.hypot(dx, dz) || 1);
+    if (other.speed > STANDING_MS && RANK[other.index] < RANK[member.index]) {
+      if (facing >= AHEAD_CONE || (d < AHEAD_SIDE_M && facing > 0)) nearest = Math.min(nearest, d);
+    } else if (facing >= AHEAD_CONE) {
+      const gap = d + PACE.gapStopM - STANDER_STOP_M;
+      if (gap < PACE.gapM) blocked = true;
+      if (member.heldUpS < HELD_UP_S) nearest = Math.min(nearest, gap);
+    }
+  }
+  // held up: the time counts while he stands, and on while he walks past (until nobody stands in his way)
+  if (!blocked) {
+    member.heldUpS = 0;
+    member.replanned = false;
+  } else if (member.speed < 0.05 || member.heldUpS >= HELD_UP_S) member.heldUpS += dt;
+  return nearest;
+}
+
+/** Held up a moment by a hand standing in his way, a walker takes his way afresh, round him (once each time). */
+function replanRound(member) {
+  if (member.replanned || member.heldUpS < REPLAN_S) return false;
+  member.replanned = true;
+  return true;
+}
+
 function deckPath(crew, target) {
   const party = crew.party;
   const goal = { x: 0, z: 0 };
   const from = { x: 0, z: 0 };
+  const way = [];
   return path({
     frame: party.dock,
     points(member, env, corners) {
       target(member, goal);
-      deckWalk(pierLocal(party.pier, member.x, member.z, from), goal, corners, party.pier);
+      way.length = 0;
+      deckWalk(pierLocal(party.pier, member.x, member.z, from), goal, way, party.pier);
+      walkRound(crew, member, from, way, corners);
     },
+    ahead: (member, env, dt) => handAhead(crew, member, dt),
+    replan: replanRound,
   });
 }
 
@@ -223,9 +469,9 @@ function floatPath(crew, zM, toDeck) {
   });
 }
 
-/** A hold that turns toward a point (world) given by face(member, out) -> true. */
+/** A hold that turns (briskly, at work) toward a point (world) given by face(member, out) -> true. */
 function standFacing(face, until, doing) {
-  return hold({ doing: doing || DOING.IDLE, face, until });
+  return hold({ doing: doing || DOING.IDLE, face, until, turnRadS: CREW.TURN_RAD_S });
 }
 
 function faceCraft(crew) {
@@ -257,6 +503,12 @@ function faceSlot(crew, slotOf) {
   };
 }
 
+/** Is a hand on the deck more than OFF_PLACE_M from where he should stand (deck axes)? */
+function offPlace(crew, member, place) {
+  pierLocal(crew.party.pier, member.x, member.z, LOCAL);
+  return Math.hypot(LOCAL.x - place.x, LOCAL.z - place.z) > CREW.OFF_PLACE_M;
+}
+
 /* ---------- the pieces change hands ---------- */
 
 /** Starts a timed piece of work: member.task for the pose, the piece's state with it. */
@@ -281,10 +533,14 @@ function nextAboard(crew) {
   return NOBODY;
 }
 
-/** Can a piece go from `giver` to `taker` now: both in their places, near enough, the float against the deck? */
+/**
+ * Can a piece go from `giver` to `taker` now: the taker ready with empty hands, near enough, and between the deck and
+ * the float only with the float against the deck?
+ */
 function canPass(crew, giver, taker) {
-  if (!taker.ready || taker.holding !== NOBODY || giver.holding === NOBODY) return false;
-  if (!crew.party.alongside) return false;
+  if (!taker.ready || taker.holding !== NOBODY || giver.holding === NOBODY || giver.task !== TASK.NONE) return false;
+  const acrossTheGap = giver.index === HAND.FLOAT || taker.index === HAND.FLOAT;
+  if (acrossTheGap && !crew.party.alongside) return false;
   return Math.hypot(giver.x - taker.x, giver.z - taker.z) <= CREW.PASS_REACH_M;
 }
 
@@ -300,6 +556,18 @@ function startPass(crew, giver, taker) {
   taker.ready = false;
   giver.holding = NOBODY;
   taker.holding = piece.index;
+}
+
+/** Gives the piece in hand on to the next hand of the chain as soon as he is ready, and waits until it is his. */
+function giveOn(crew) {
+  return [
+    standFacing(
+      (member, env, out) => faceMember(crew, nextHand(crew, member.index))(member, env, out),
+      member => canPass(crew, member, crew.party.members[nextHand(crew, member.index)]),
+    ),
+    run(member => startPass(crew, member, crew.party.members[nextHand(crew, member.index)])),
+    standFacing((member, env, out) => faceMember(crew, nextHand(crew, member.index))(member, env, out), member => member.task === TASK.NONE),
+  ];
 }
 
 /* ---------- journeys with named places ---------- */
@@ -328,23 +596,120 @@ function journey() {
 }
 
 function floatHandOnFloat(crew) {
-  return crew.party.members[FLOAT_HAND].frame === crew.party.craft;
+  return crew.party.members[HAND.FLOAT].frame === crew.party.craft;
+}
+
+/** The work goes on: asked for, the float against the deck, and the float hand down on it (the edge is his way down). */
+function working(crew) {
+  return crew.started && crew.party.alongside && floatHandOnFloat(crew);
+}
+
+/**
+ * The hands come to their places in turn, the farthest along the way first, so nobody has to get past anybody who
+ * already stands in it: the float hand down onto the float, then the edge hand to the edge, then the middle hand, then
+ * the stack hand to the stack. Has `hand` come to his place (once), or will no piece come to him?
+ */
+function inPlace(crew, hand) {
+  return crew.party.members[hand].arrived || nothingMoreFor(crew, hand);
+}
+
+/** Following a hand who walks to his place ahead keeps this far behind him to start with (m). */
+const FOLLOW_M = 1.6;
+
+/** May `member` set off for his place: the hand who goes before him is in it, or well on his way there? */
+function mayFollow(crew, member, hand) {
+  if (inPlace(crew, hand)) return true;
+  const other = crew.party.members[hand];
+  return other.speed > STANDING_MS && Math.hypot(other.x - member.x, other.z - member.z) > FOLLOW_M;
+}
+
+/**
+ * Once the last piece is where it goes, to the idle place and stand there, turned to the aircraft (a hand done before
+ * waits where he is: the way back may be narrow, and the others are still at work in it).
+ */
+function toRest(crew) {
+  const party = crew.party;
+  return [
+    standFacing(faceCraft(crew), () => piecesToGo(crew) === 0),
+    deckPath(crew, (member, out) => restPlace(crew, member, out)),
+    standFacing(faceCraft(crew), () => !floatHandOnFloat(crew)),
+    deckPath(crew, (member, out) => Object.assign(out, restSpot(party.pier, member.index))),
+    standFacing(faceCraft(crew)),
+  ];
+}
+
+/**
+ * Where a hand goes when the work is done (deck axes): his idle place, or while the float hand is still to come up
+ * and that place is where he would step, a step in from the edge along the chain's way (out of his way).
+ */
+function restPlace(crew, member, out) {
+  Object.assign(out, restSpot(crew.party.pier, member.index));
+  if (member.index === HAND.FLOAT || !floatHandOnFloat(crew)) return out;
+  const plan = landing(crew);
+  const clearM = CREW.EDGE_CLEAR_M + 0.3;
+  if (Math.hypot(out.x - plan.x, out.z - plan.z) >= clearM) return out;
+  const chain = stations(crew);
+  return wayPoint(crew.way, Math.max(0, chain.lengthM - clearM - (member.index === HAND.EDGE ? 0 : 1)), out);
+}
+
+/* ---------- the hands of the chain on the deck ---------- */
+
+/**
+ * The middle hand and the edge hand: once the work goes on, to his place to take a piece; takes it from the hand
+ * before him; to his place to give it (the same place but for the middle hand on a long way) and on to the next hand;
+ * again until no more will come, then to his idle place.
+ */
+function chainHand(crew, hand) {
+  const party = crew.party;
+  const place = { x: 0, z: 0 };
+  const j = journey();
+  j.mark('wait');
+  // the edge hand once the float hand is down on the float (working), the middle hand once the edge hand is at the edge
+  const comes = member => working(crew) && (hand === HAND.EDGE || mayFollow(crew, member, HAND.EDGE));
+  j.add(standFacing(faceCraft(crew), member => member.stageS > 0.3 && (nothingMoreFor(crew, hand) || comes(member))));
+  j.goTo('end', () => nothingMoreFor(crew, hand));
+  j.mark('take');
+  j.add(
+    deckPath(crew, (member, out) => placeOf(crew, hand, true, out)),
+    run(member => {
+      member.ready = true;
+      member.arrived = true;
+    }),
+    standFacing(faceMember(crew, handBefore(crew, hand)), member => {
+      member.misplaced = member.holding === NOBODY && party.alongside && offPlace(crew, member, placeOf(crew, hand, true, place));
+      return member.holding !== NOBODY || member.misplaced || nothingMoreFor(crew, hand);
+    }),
+    run(member => {
+      member.ready = false;
+    }),
+  );
+  j.goTo('take', member => member.misplaced);
+  j.goTo('end', member => member.holding === NOBODY);
+  j.add(
+    standFacing(faceMember(crew, handBefore(crew, hand)), member => member.task === TASK.NONE),
+  );
+  j.mark('give');
+  j.add(deckPath(crew, (member, out) => placeOf(crew, hand, false, out)));
+  j.add(...giveOn(crew));
+  j.goTo('take', () => true);
+  j.mark('end');
+  j.add(...toRest(crew));
+  return j.stages;
 }
 
 /* ---------- loading ---------- */
 
-/** The deck hand: lifts the top piece off the stack, carries it to the edge, hands it down; again until none is left. */
-function deckHandLoading(crew) {
+/** The stack hand: lifts the top piece off the stack and gives it to the middle hand; again until none is left. */
+function stackHandLoading(crew) {
   const party = crew.party;
   const reach = { x: 0, z: 0, yaw: 0 };
-  const edge = { x: 0, z: 0 };
   let claim = NOBODY;
   const slotOf = () => crew.pieces[claim].slot;
   const j = journey();
   j.mark('wait');
   // by the stack until there is work: the float against the deck and a piece on the stack
   j.add(
-    standFacing(faceCraft(crew), member => member.stageS > 0.3 && (topOfStack(crew) === NOBODY || (crew.started && party.alongside))),
+    standFacing(faceCraft(crew), member => (member.arrived || member.stageS > 0.2) && (topOfStack(crew) === NOBODY || (crew.started && party.alongside && mayFollow(crew, member, HAND.MIDDLE)))),
     run(() => {
       claim = topOfStack(crew);
     }),
@@ -356,8 +721,9 @@ function deckHandLoading(crew) {
       out.x = reach.x;
       out.z = reach.z;
     }),
-    standFacing(faceSlot(crew, () => claim), member => member.stageS >= 0.25),
+    standFacing(faceSlot(crew, () => claim), member => member.stageS >= 0.15),
     run(member => {
+      member.arrived = true;
       member.liftHeightM = PALLET.heightM + slotOf().y + slotOf().heightM / 2;
       member.holding = claim;
       begin(member, TASK.LIFT, crew.pieces[claim], PIECE.LIFT);
@@ -367,59 +733,36 @@ function deckHandLoading(crew) {
       member.task = TASK.NONE;
       crew.pieces[claim].state = PIECE.HELD;
     }),
-    // the float hand gets down onto the float first: the edge is his way down
-    standFacing(faceCraft(crew), () => floatHandOnFloat(crew)),
-  );
-  j.mark('edge');
-  j.add(
-    deckPath(crew, (member, out) => edgeSpot(crew, out)),
-    standFacing(faceMember(crew, FLOAT_HAND), member => {
-      member.misplaced = offEdge(crew, member, edge);
-      return member.misplaced || canPass(crew, member, party.members[FLOAT_HAND]);
-    }),
-  );
-  j.goTo('edge', member => member.misplaced);
-  j.add(
-    run(member => startPass(crew, member, party.members[FLOAT_HAND])),
-    standFacing(faceMember(crew, FLOAT_HAND), member => member.task === TASK.NONE),
+    // a few steps toward the middle hand where the way is long (chain-model.js), and on to him
+    deckPath(crew, (member, out) => stackPlace(crew, member, out)),
+    ...giveOn(crew),
   );
   j.goTo('wait', () => true);
   j.mark('end');
-  j.add(
-    deckPath(crew, (member, out) => Object.assign(out, restSpot(party.pier, DECK_HAND))),
-    standFacing(faceCraft(crew)),
-  );
+  j.add(...toRest(crew));
   return j.stages;
 }
 
-/** Is the deck hand no longer at the edge opposite the float spot (the aircraft has moved)? */
-function offEdge(crew, member, edge) {
-  if (!crew.party.alongside) return false;
-  edgeSpot(crew, edge);
-  pierLocal(crew.party.pier, member.x, member.z, LOCAL);
-  return Math.hypot(LOCAL.x - edge.x, LOCAL.z - edge.z) > 0.6;
-}
-
 /**
- * The float hand: steps down onto the float that lies against the deck, takes each piece from the deck hand, puts it
+ * The float hand: steps down onto the float that lies against the deck, takes each piece from the edge hand, puts it
  * in at the cabin door, and steps back up when the last is in.
  */
 function floatHandLoading(crew) {
   const party = crew.party;
   const cfg = party.cfg;
   const j = journey();
-  j.add(...stepDown(crew, () => crew.started && (topOfStack(crew) !== NOBODY || party.members[DECK_HAND].holding !== NOBODY)));
+  j.add(...stepDown(crew, () => crew.started && !nothingMoreFor(crew, HAND.FLOAT)));
   j.mark('ready');
-  // opposite the deck hand, until a piece comes (or nothing more will)
+  // opposite the edge hand, until a piece comes (or nothing more will)
   j.add(
     floatPath(crew, () => floatSpotZ(crew), true),
     run(member => {
       member.ready = true;
     }),
-    standFacing(faceMember(crew, DECK_HAND), member => {
+    standFacing(faceMember(crew, HAND.EDGE), member => {
       member.misplaced = member.holding === NOBODY && Math.abs(member.localZ - floatSpotZ(crew)) > 0.4 && landing(crew).ok;
       markStuck(crew, member);
-      return member.holding !== NOBODY || member.misplaced || nothingMoreToLoad(crew);
+      return member.holding !== NOBODY || member.misplaced || nothingMoreFor(crew, HAND.FLOAT);
     }),
     run(member => {
       member.ready = false;
@@ -429,9 +772,9 @@ function floatHandLoading(crew) {
   j.goTo('ready', member => member.misplaced);
   j.goTo('off', member => member.holding === NOBODY);
   j.add(
-    standFacing(faceMember(crew, DECK_HAND), member => member.task === TASK.NONE),
+    standFacing(faceMember(crew, HAND.EDGE), member => member.task === TASK.NONE),
     floatPath(crew, () => cfg.DOOR_Z_M, false),
-    standFacing(faceInboard(crew), member => member.stageS >= 0.2),
+    standFacing(faceInboard(crew), member => member.stageS >= 0.1),
     run(member => begin(member, TASK.DOOR, crew.pieces[member.holding], PIECE.DOOR)),
     standFacing(faceInboard(crew), member => member.stageS >= CREW.DOOR_S),
     run(member => {
@@ -444,15 +787,10 @@ function floatHandLoading(crew) {
       crew.done = crew.moved === crew.pieces.length;
     }),
   );
-  j.goTo('ready', () => !nothingMoreToLoad(crew));
+  j.goTo('ready', () => !nothingMoreFor(crew, HAND.FLOAT));
   j.mark('off');
   j.add(...stepUp(crew));
   return j.stages;
-}
-
-/** Every piece is in the cabin or in the float hand's hands: nothing more will come down to the float. */
-function nothingMoreToLoad(crew) {
-  return topOfStack(crew) === NOBODY && crew.party.members[DECK_HAND].holding === NOBODY;
 }
 
 /** The float hand at the float's spot opposite the deck with the deck out of reach for a while: the pilot is asked to come back. */
@@ -472,7 +810,10 @@ function stepDown(crew, wanted) {
   j.add(standFacing(faceCraft(crew), member => wanted() && canGetOut(party) && takeFloat(party, member)));
   j.mark('walk');
   j.add(
-    path({ frame: party.dock, points: (member, env, corners) => corners.push(party.landing.x, party.landing.z) }),
+    deckPath(crew, (member, out) => {
+      out.x = party.landing.x;
+      out.z = party.landing.z;
+    }),
     hold({
       until(member) {
         member.stranded = !party.alongside;
@@ -485,6 +826,7 @@ function stepDown(crew, wanted) {
   j.goTo('walk', member => offLanding(party, member));
   j.add(act({
     move: MOVES.stepAcross,
+    seconds: 1.5,
     frame: party.craft,
     to(member, env, out) {
       out.x = party.side * party.cfg.FLOAT_X_M;
@@ -493,6 +835,17 @@ function stepDown(crew, wanted) {
     },
   }));
   return j.stages;
+}
+
+/** Nobody of the deck stands where the float hand would land stepping up (the edge hand has gone from the edge)? */
+function deckClearFor(crew, member) {
+  const onto = stepFrom(crew.party, member);
+  toWorld(crew.party.dock, onto.x, onto.z, SPOT);
+  for (const other of crew.party.members) {
+    if (other === member || other.frame !== crew.party.dock) continue;
+    if (Math.hypot(other.x - SPOT.x, other.z - SPOT.z) < CREW.EDGE_CLEAR_M) return false;
+  }
+  return true;
 }
 
 /** Back up onto the deck where it is within a step, and over to their place by the stack (mechanic-model.js). */
@@ -506,7 +859,7 @@ function stepUp(crew) {
     hold({
       until(member) {
         markStuck(crew, member);
-        return canStepAshore(party, member) || (!stepFrom(party, member).ok && landing(crew).ok);
+        return (canStepAshore(party, member) && deckClearFor(crew, member)) || (!stepFrom(party, member).ok && landing(crew).ok);
       },
     }),
   );
@@ -514,6 +867,7 @@ function stepUp(crew) {
   j.add(
     act({
       move: MOVES.stepAcross,
+      seconds: 1.5,
       frame: party.dock,
       to(member, env, out) {
         const onto = stepFrom(party, member);
@@ -526,15 +880,14 @@ function stepUp(crew) {
       leaveFloat(party, member);
       crew.stuck = false;
     }),
-    deckPath(crew, (member, out) => Object.assign(out, restSpot(party.pier, FLOAT_HAND))),
-    standFacing(faceCraft(crew)),
+    ...toRest(crew),
   );
   return j.stages;
 }
 
 /* ---------- unloading ---------- */
 
-/** The float hand: down onto the float, each piece out of the cabin door, along the float, up to the deck hand. */
+/** The float hand: down onto the float, each piece out of the cabin door, to opposite the edge hand, up to him. */
 function floatHandUnloading(crew) {
   const party = crew.party;
   const cfg = party.cfg;
@@ -544,7 +897,7 @@ function floatHandUnloading(crew) {
   j.goTo('off', () => nextAboard(crew) === NOBODY);
   j.add(
     floatPath(crew, () => cfg.DOOR_Z_M, false),
-    standFacing(faceInboard(crew), member => member.stageS >= 0.2),
+    standFacing(faceInboard(crew), member => member.stageS >= 0.1),
     run(member => {
       const index = nextAboard(crew);
       member.holding = index;
@@ -557,13 +910,13 @@ function floatHandUnloading(crew) {
     }),
   );
   j.mark('up');
-  // along the float to opposite the deck hand, and up to him
+  // along the float to opposite the edge hand, and up to him
   j.add(
     floatPath(crew, () => floatSpotZ(crew), true),
-    standFacing(faceMember(crew, DECK_HAND), member => {
+    standFacing(faceMember(crew, HAND.EDGE), member => {
       member.misplaced = Math.abs(member.localZ - floatSpotZ(crew)) > 0.4 && landing(crew).ok;
       markStuck(crew, member);
-      return member.misplaced || canPass(crew, member, party.members[DECK_HAND]);
+      return member.misplaced || canPass(crew, member, party.members[HAND.EDGE]);
     }),
     run(() => {
       crew.stuck = false;
@@ -571,8 +924,8 @@ function floatHandUnloading(crew) {
   );
   j.goTo('up', member => member.misplaced);
   j.add(
-    run(member => startPass(crew, member, party.members[DECK_HAND])),
-    standFacing(faceMember(crew, DECK_HAND), member => member.task === TASK.NONE),
+    run(member => startPass(crew, member, party.members[HAND.EDGE])),
+    standFacing(faceMember(crew, HAND.EDGE), member => member.task === TASK.NONE),
   );
   j.goTo('door', () => true);
   j.mark('off');
@@ -580,36 +933,28 @@ function floatHandUnloading(crew) {
   return j.stages;
 }
 
-/** The deck hand: at the edge to take each piece up from the float, carries it to the pallet and sets it down. */
-function deckHandUnloading(crew) {
-  const party = crew.party;
+/** The stack hand: takes each piece from the middle hand in front of the pallet, and sets it down on the stack. */
+function stackHandUnloading(crew) {
   const reach = { x: 0, z: 0, yaw: 0 };
-  const edge = { x: 0, z: 0 };
   let slot = NOBODY;
-  const allOut = () => nothingMoreToTake(crew);
   const j = journey();
   j.mark('wait');
-  // until the work begins with a float against the deck, and the float hand is down on it
-  j.add(standFacing(faceCraft(crew), member => member.stageS > 0.3 && (crew.moved === crew.pieces.length || (crew.started && floatHandOnFloat(crew)))));
-  j.goTo('end', allOut);
-  j.mark('edge');
+  j.add(standFacing(faceCraft(crew), member => member.stageS > 0.2 && (nothingMoreFor(crew, HAND.STACK) || (working(crew) && mayFollow(crew, member, HAND.MIDDLE)))));
+  j.goTo('end', () => nothingMoreFor(crew, HAND.STACK));
+  j.mark('take');
   j.add(
-    deckPath(crew, (member, out) => edgeSpot(crew, out)),
+    deckPath(crew, (member, out) => stackPlace(crew, member, out)),
     run(member => {
       member.ready = true;
     }),
-    standFacing(faceMember(crew, FLOAT_HAND), member => {
-      member.misplaced = offEdge(crew, member, edge);
-      return member.holding !== NOBODY || member.misplaced || (!party.alongside && allOut());
-    }),
+    standFacing(faceMember(crew, HAND.MIDDLE), member => member.holding !== NOBODY || nothingMoreFor(crew, HAND.STACK)),
     run(member => {
       member.ready = false;
     }),
   );
-  j.goTo('edge', member => member.misplaced);
-  j.goTo('wait', member => member.holding === NOBODY);
+  j.goTo('end', member => member.holding === NOBODY);
   j.add(
-    standFacing(faceMember(crew, FLOAT_HAND), member => member.task === TASK.NONE),
+    standFacing(faceMember(crew, HAND.MIDDLE), member => member.task === TASK.NONE),
     run(member => {
       slot = member.holding;
     }),
@@ -618,7 +963,7 @@ function deckHandUnloading(crew) {
       out.x = reach.x;
       out.z = reach.z;
     }),
-    standFacing(faceSlot(crew, () => slot), member => member.stageS >= 0.25),
+    standFacing(faceSlot(crew, () => slot), member => member.stageS >= 0.15),
     run(member => {
       const piece = crew.pieces[slot];
       member.liftHeightM = PALLET.heightM + piece.slot.y + piece.slot.heightM / 2;
@@ -635,19 +980,10 @@ function deckHandUnloading(crew) {
       crew.done = crew.moved === crew.pieces.length;
     }),
   );
-  j.goTo('wait', () => true);
+  j.goTo('take', () => !nothingMoreFor(crew, HAND.STACK));
   j.mark('end');
-  j.add(
-    deckPath(crew, (member, out) => Object.assign(out, restSpot(party.pier, DECK_HAND))),
-    standFacing(faceCraft(crew)),
-  );
+  j.add(...toRest(crew));
   return j.stages;
-}
-
-/** Every piece is on the stack or with the deck hand: nothing more will come up from the float. */
-function nothingMoreToTake(crew) {
-  for (const piece of crew.pieces) if (piece.state !== PIECE.STACK && piece.holder !== DECK_HAND) return false;
-  return true;
 }
 
 /* ---------- the crew's time ---------- */
@@ -831,14 +1167,22 @@ function doorPlace(crew, piece, out) {
 export function crewWantsEngineStopped(crew) {
   if (!crew.started || crew.stuck) return false;
   const party = crew.party;
-  const onFloat = party.floatUser !== NOBODY || party.members[FLOAT_HAND].frame === party.craft;
+  const onFloat = party.floatUser !== NOBODY || party.members[HAND.FLOAT].frame === party.craft;
   return onFloat || (party.alongside && !crew.done);
+}
+
+/**
+ * Should the aircraft be held to the dock (shared/mooring.js)? While the engine is stopped for the hands and a float
+ * lies against the deck: it stays there whatever the wind (let go, it would not be held away from the deck).
+ */
+export function crewWantsMooring(crew) {
+  return crew.party.alongside && crewWantsEngineStopped(crew);
 }
 
 /** Is the float hand off the float and the work done (the aircraft is the pilot's again)? */
 export function crewClear(crew) {
   const party = crew.party;
-  return crew.done && party.floatUser === NOBODY && party.members[FLOAT_HAND].frame !== party.craft;
+  return crew.done && party.floatUser === NOBODY && party.members[HAND.FLOAT].frame !== party.craft;
 }
 
 /** The world point of a deck spot (deck axes): writes out { x, z } (for the view and the tests). */

@@ -32,6 +32,10 @@
         // tachometer hunt and the picture shakes a little; the power it has lost is in powerScale.
         roughness: 0,
       },
+      // null, or { x, z, headingDeg }: a line made fast to a dock (people or freight going between a float and the deck).
+      // The physics holds the aircraft there against wind, waves and current (aircraftMooringSpeed, aircraftMooringTurn)
+      // and lets go (sets it back to null) as soon as the pilot opens the throttle above idle.
+      moor: null,
       liftScale: 1, // multiplies the wing's lift coefficient; 1 = the original wing (a STOL kit, a bigger wing: above 1)
       dragScale: 1, // multiplies the airframe's parasite drag; 1 = the original airframe (fairings: below 1)
       /** All-up mass in kg used by the physics this step. */
@@ -93,7 +97,57 @@
     return { span: lookScale(look.span), length: lookScale(look.length), paint: lookPaint(look.paint) };
   }
 
+  /* ---- moored to a dock: sim.aircraft.moor (ARCHITECTURE 4.5) ---- */
+  const MOOR = Object.freeze({
+    /** the line takes up the aircraft's way over this long (1/s): its speed goes toward the line's at this rate */
+    holdRate: 4,
+    /** off the place it was made fast at, it is drawn back at this speed per metre (1/s), at most maxPullMs */
+    pull: 1.5,
+    maxPullMs: 0.5,
+    /** turned off the heading it was made fast at, it is turned back at this rate per radian (1/s), reached at turnRate */
+    turnGain: 2,
+    turnRate: 3,
+    /** the pilot opening the throttle above this lets the line go; so does the aircraft put this far away (m) */
+    letGoThrottle: 0.05,
+    letGoM: 6,
+  });
+
+  /** The mooring a feature wrote, or null when there is none (or it is not a place and a heading). */
+  function aircraftMooring(aircraft) {
+    const moor = aircraft && aircraft.moor;
+    if (!moor || !Number.isFinite(moor.x) || !Number.isFinite(moor.z) || !Number.isFinite(moor.headingDeg)) return null;
+    return moor;
+  }
+
+  /**
+   * The aircraft's speed over the water with the line made fast, one step on: from (vx, vz) toward the speed that
+   * brings it back to where it was made fast. Writes out.x, out.z (m/s) and returns out.
+   */
+  function aircraftMooringSpeed(moor, x, z, vx, vz, dt, out) {
+    let px = (moor.x - x) * MOOR.pull;
+    let pz = (moor.z - z) * MOOR.pull;
+    const pullMs = Math.hypot(px, pz);
+    if (pullMs > MOOR.maxPullMs) {
+      px *= MOOR.maxPullMs / pullMs;
+      pz *= MOOR.maxPullMs / pullMs;
+    }
+    const k = 1 - Math.exp(-dt * MOOR.holdRate);
+    out.x = vx + (px - vx) * k;
+    out.z = vz + (pz - vz) * k;
+    return out;
+  }
+
+  /** How fast the heading turns with the line made fast (rad/s, + as the heading grows), one step on from `rate`. */
+  function aircraftMooringTurn(moor, headingDeg, rate, dt) {
+    const offRad = ((((moor.headingDeg - headingDeg) % 360) + 540) % 360 - 180) * Math.PI / 180;
+    return rate + (offRad * MOOR.turnGain - rate) * (1 - Math.exp(-dt * MOOR.turnRate));
+  }
+
   window.SeaplaneApi = window.SeaplaneApi || {};
+  window.SeaplaneApi.aircraftMooring = aircraftMooring;
+  window.SeaplaneApi.aircraftMooringSpeed = aircraftMooringSpeed;
+  window.SeaplaneApi.aircraftMooringTurn = aircraftMooringTurn;
+  window.SeaplaneApi.MOOR = MOOR;
   window.SeaplaneApi.aircraftLook = aircraftLook;
   window.SeaplaneApi.createAircraft = createAircraft;
   window.SeaplaneApi.aircraftTotalMassKg = totalMassKg;

@@ -67,10 +67,13 @@ test('the objective: pick them up from afar, lay a float near, what they ask for
   const job = markTaken(passengerJob(), true);
   const far = objectiveFor({ x: -3000, z: 0, job, dock: null, people: '', notice: '' });
   assert.match(far.text, /3 anglers wait there: pick them up/);
-  const near = objectiveFor({ x: ORIGIN.x + 10, z: ORIGIN.z, job, dock: null, people: '', notice: '' });
-  assert.match(near.text, /lay a float against the dock for 3 anglers/);
-  const busy = objectiveFor({ x: ORIGIN.x, z: ORIGIN.z, job, dock: null, people: dockWords({ ok: true, gapM: 0.3 }, 'in'), notice: '' });
-  assert.match(busy.text, /Hold still: your passengers are coming aboard/);
+  const near = objectiveFor({ x: ORIGIN.x + 300, z: ORIGIN.z, job, dock: null, people: '', notice: '' });
+  assert.equal(near.text, '0.3 km W · lay a float against the dock for 3 anglers');
+  // at the dock: what to do, without "0.0 km"
+  const there = objectiveFor({ x: ORIGIN.x + 10, z: ORIGIN.z, job, dock: null, people: '', notice: '' });
+  assert.equal(there.text, 'Lay a float against the dock for 3 anglers');
+  const busy = objectiveFor({ x: ORIGIN.x + 12, z: ORIGIN.z - 20, job, dock: null, people: dockWords({ ok: true, gapM: 0.3 }, 'in'), notice: '' });
+  assert.equal(busy.text, 'Hold still: your passengers are coming aboard');
   job.aboard = true;
   assert.doesNotMatch(objectiveFor({ x: 0, z: 0, job, dock: null, people: '', notice: '' }).text, /pick them up/);
 });
@@ -80,6 +83,8 @@ test('the words: how far the float is from the dock, or hold still', () => {
   assert.equal(dockWords({ ok: false, gapM: 0.2 }, 'out'), 'Lay a float against the dock: 1 m to go');
   assert.equal(dockWords({ ok: true, gapM: 0.1 }, 'out'), 'Hold still: your passengers are getting out');
   assert.equal(dockWords(null, 'in'), 'Hold still: your passengers are coming aboard');
+  // lying against the deck already (held there), a float a little off the fenders: they keep going
+  assert.equal(dockWords({ ok: false, gapM: 1.1 }, 'in', true), 'Hold still: your passengers are coming aboard');
   assert.equal(aboardText(passengerJob()), 'Your 3 anglers are aboard. Now to Home dock');
   assert.equal(aboardText(passengerJob({ seats: 1, goods: 'a doctor' })), 'Your doctor is aboard. Now to Home dock');
 });
