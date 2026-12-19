@@ -1440,13 +1440,27 @@ windsocks()                  -> [{ x, y, z, floating, shown, towardDeg, speedKt 
   samples) and blends in between; measured 0.8 microseconds per call in headless Chromium, i.e.
   under 0.1 ms per simulated second. `sampleAt` looks at the terrain on every call (about
   3 microseconds): fine for a windsock, not for hundreds of particles a frame.
-- **Windsocks** (`windsock-model.js`, `windsock-view.js`, `windsock-wiring.js`): one floats beside the
+- **Windsocks** (`windsock-model.js`, `windsock-cloth-model.js`, `windsock-view.js`, `windsock-wiring.js`): one floats beside the
   start, 50 m ahead of the aircraft and 24 m to its right; other features put theirs up with
   `addWindsock` (the work game puts one on every cabin dock near the aircraft, 4.18). A sock looks the wind up at its mouth four times a second (`sampleAt`, so gusts and
-  the shelter of the land show) and swings to it over about a second. It has five bands and each
-  fills with another 3 kt: hanging in a calm, half out at 7 to 8 kt, straight out from 15 kt. Socks
+  the shelter of the land show) and swings to it over about a second. Socks
   are hidden while the wind is off, and they move on `frame`, so `sim.debug.advance` moves them too.
   They are scenery: the aircraft cannot hit them.
+- **The sock's cloth** is one continuous tube (`windsock-cloth-model.js`, pure, unit-tested in
+  `wind-windsock-cloth.test.js`): 51 rings, ten to each of the five orange and white bands, each ring an ellipse
+  with its centre, frame (tangent and normal in the bend's plane) and half height and width. `poseCloth(speedKt,
+  timeS, rings)` lays it out; the wind fills it from the mouth outward (`fillAt`: hanging in a calm, half out at
+  7 to 8 kt, straight out and round from 15 kt). Filled cloth points nearly level, limp cloth falls toward hanging
+  straight down and flattens, and two rules of cloth keep the bend smooth: the upper seam does not stretch and the
+  lower seam never runs backward, so the tube never bends tighter than its own thickness. In still air the rings fan
+  round the hoop's bottom rim: the cloth drapes from the hoop's top rim just behind the hoop and hangs as a flat,
+  narrower sock in soft folds, clear of the post. A sway runs down the cloth (most at the tail, more in a wind), on
+  top of the whole sock's wag (`flutterRad`). The hoop is a rigid ring on top of the post. The view
+  (`windsock-view.js`, `pose(yawRad, speedKt, timeS)`) writes the rings into one mesh in place every frame (vertex
+  colours for the bands, normals from the neighbouring points, nothing allocated): the cloth is one draw call (it
+  was five, a rigid tube per band), beside the hoop, the post and, afloat, the pontoon's deck and two floats. The dock socks (4.18) are the same view at 0.6 of its size.
+  Pictures: `node tests/harness/windsock-shots.mjs` (the start's and a dock's sock at 0, 4, 8 and 15 kt, from the
+  side and three quarters ahead, desktop and upright phone).
 - The level tables (speed bands and their odds), gust, terrain, read-out and windsock constants are in
   `js/features/wind/config.js`.
 

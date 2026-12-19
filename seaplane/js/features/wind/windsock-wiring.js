@@ -1,6 +1,6 @@
 // Windsocks in the world: puts them in the scene and keeps them turned into and filled by
 // the wind where they stand. Wiring only: the look is windsock-view.js, the stance
-// windsock-model.js. Installed by index.js.
+// windsock-model.js, the lie of the cloth windsock-cloth-model.js. Installed by index.js.
 import { WINDSOCK } from './config.js';
 import { compassOfYaw, easeAngle, flutterRad, speedKtOf, yawDownwind } from './windsock-model.js';
 import { createWindsockView } from './windsock-view.js';
@@ -46,7 +46,7 @@ export function installWindsocks(sim, sampleWindAt) {
     const share = 1 - Math.exp(-dt / WINDSOCK.swingS);
     sock.yawRad = easeAngle(sock.yawRad, sock.targetYaw, share);
     sock.speedKt += (sock.targetKt - sock.speedKt) * share;
-    sock.view.pose(sock.yawRad + flutterRad(sock.speedKt, sim.plane.time), sock.speedKt);
+    sock.view.pose(sock.yawRad + flutterRad(sock.speedKt, sim.plane.time), sock.speedKt, sim.plane.time);
     if (sock.floating) rideTheWaves(sock);
   }
 
