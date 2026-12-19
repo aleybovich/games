@@ -1,12 +1,12 @@
 'use strict';
 /* js/core/aircraft-copies.js: copies of the aircraft model for other aircraft (the air traffic feature,
-   sim.world.aircraftCopy, ARCHITECTURE 4.26). A copy shares the player's geometries and materials, so it costs little
-   memory and no shader program but the two of its lettering (compiled while the game loads); what it paints, scales
-   or animates on its own is its own: the painted geometries
-   and materials (its paint scheme), the propeller disc's and the beacon's materials (they fade and blink per aircraft),
-   its moving parts and its lights, and its registration: its own colour and bump textures for the fuselage and the
-   wing, the player's without the player's registration (C-GFLT), with the copy's drawn where that was
-   (aircraft-registration.js). Looks only, as aircraft-look.js: nothing here is read by the physics. */
+   sim.world.aircraftCopy, ARCHITECTURE 4.26). A copy shares the player's geometries, materials and textures, so it
+   costs little memory and no shader program but the two of its lettering (compiled while the game loads); what it
+   paints, scales or animates on its own is its own: the painted geometries and materials (its paint scheme), the
+   propeller disc's and the beacon's materials (they fade and blink per aircraft), its moving parts and its lights,
+   and its registration: a small texture of its letters, read with one clean atlas shared by every copy where the
+   player's letters (C-GFLT) are on the player's textures (aircraft-registration.js). Looks only, as
+   aircraft-look.js: nothing here is read by the physics. */
 
 // Where the moving parts and the lights sit in the player's model, as child indices from plane.root: a copy made with
 // clone(true) has the same tree, so the same paths find its own parts.
@@ -57,136 +57,203 @@ function ownPaintedParts(root){
 }
 
 /* ---- the copy's registration ---- */
-// A copy's letters are not painted into the colour texture but cut out of its alpha: its shader puts the ink there,
-// after the paint, so a registration can be lighter than the paint under it (cream letters on a dark green aircraft).
-const AIRCRAFT_COPY_INK={
+// A copy wears the player's own textures (no texture of that size is made again). Inside the rectangles the player's
+// letters cover, its shader reads instead:
+//   the clean atlas   one texture for every copy: what lies under the player's letters (the patches kept before they
+//                     were drawn, aircraft-registration.js), colour and bump, at the full texture's resolution
+//   its letters       a small texture of the copy's own: its registration as a mask (alpha), at lettersScale of that
+// and puts the ink where the mask is, after the paint, so light letters show on a dark livery; on the fuselage the
+// letters stand proud on the bump as the player's do.
+const AIRCRAFT_COPY_LETTERS={
   keys:{fuselage:'fus-paint-reg',wing:'wing-reg'},  // one shader program each, shared by every copy
-  fallback:0x1a283a,                                // ink of a registration given none
+  fallback:0x1a283a,     // ink of a registration given none
+  padPx:8,               // between the patches in an atlas, so that its mipmaps do not run one into the next
+  lettersScale:0.5,      // a copy's letters at this share of the full texture's resolution
+  maxWidthPx:2048,       // an atlas's widest
+  bumpInk:140/255,       // AIRCRAFT_REGISTRATION.bumpInk as a texture value
+  spots:2,               // registrations per surface (the fuselage's sides; on top of one wing and under the other)
 };
-function withRegistrationInk(fragmentShader){
-  return fragmentShader
-    .replace('#include <common>','#include <common>\nuniform vec3 regInk;')
-    .replace('#include <map_fragment>',[
-      'float regMask=0.0;',
-      '#ifdef USE_MAP',
-      'vec4 texelColor=texture2D(map,vUv);',
-      'regMask=1.0-texelColor.a;',
-      'texelColor=mapTexelToLinear(texelColor);',
-      'diffuseColor.rgb*=texelColor.rgb;',
-      '#endif',
-    ].join('\n'))
-    .replace('#include <alphamap_fragment>','diffuseColor.rgb=mix(diffuseColor.rgb,regInk,regMask);\n#include <alphamap_fragment>');
+
+// The smallest power of two at least n (mipmaps on WebGL 1 need one).
+function powerOfTwoAtLeast(n){let p=1;while(p<n)p*=2;return p;}
+// Packs rectangles { w, h } (pixels) in rows, pad apart, no wider than maxWidth: { width, height (powers of two),
+// at: [{ x, y }] }.
+function packRegistrationSlots(sizes,maxWidth,pad){
+  const at=[];let x=pad,y=pad,rowH=0,width=0;
+  for(const r of sizes){
+    if(x+r.w+pad>maxWidth&&x>pad){x=pad;y+=rowH+pad;rowH=0;}
+    at.push({x,y});
+    x+=r.w+pad;rowH=Math.max(rowH,r.h);width=Math.max(width,x);
+  }
+  return {width:powerOfTwoAtLeast(width),height:powerOfTwoAtLeast(y+rowH+pad),at};
 }
-// A copy of a surface's material (plane.registration.fuselage or .wing) on the given textures, with the ink:
-// { material, ink (its uniform) }.
-function registrationMaterial(surface,map,bump,key){
-  const material=surface.material.clone();
-  material.map=map;
-  if(bump)material.bumpMap=bump;
-  const ink={value:lin(AIRCRAFT_COPY_INK.fallback)};
-  const own=surface.hook;
-  material.onBeforeCompile=(shader,r)=>{
-    if(own)own(shader,r);
-    shader.uniforms.regInk=ink;
-    shader.fragmentShader=withRegistrationInk(shader.fragmentShader);
-  };
-  material.customProgramCacheKey=()=>key;
-  return {material,ink};
+// A rectangle of a canvas (x, y, w, h pixels from the top) in the texture's uv (flipped: v counts from the bottom),
+// as { x: u0, y: v0, z: du, w: dv }.
+function uvRectOf(x,y,w,h,width,height){
+  return new THREE.Vector4(x/width,1-(y+h)/height,w/width,h/height);
 }
 
-// The player's textures without the player's registration (the patches kept under it put back): made at the first
-// copy, the image every copy's own textures start from.
-let aircraftRegistrationBlanks=null;
-function registrationBlankCanvas(source,patches){
-  const canvas=document.createElement('canvas');
-  canvas.width=source.width;canvas.height=source.height;
-  const ctx=canvas.getContext('2d');
-  ctx.drawImage(source,0,0);
-  for(const p of patches)ctx.putImageData(p.image,p.x,p.y);
-  return canvas;
-}
-function registrationBlanks(){
-  if(aircraftRegistrationBlanks)return aircraftRegistrationBlanks;
-  const R=plane.registration,blanks={};
+// Where everything goes, from the spots and patches of plane.registration: made once. -> { clean: { width, height,
+// slots: [{ patch, x, y }] }, letters: { width, height, slots: [{ surface, spot, patch, x, y }] }, uniforms by
+// surface: { regRect, regSlot, regBumpSlot, regLetterSlot } (arrays of Vector4, one a spot) }.
+const AIRCRAFT_COPY_LAYOUT=(()=>{
+  const L=AIRCRAFT_COPY_LETTERS,R=plane.registration,s=L.lettersScale;
+  const clean=[],letters=[];
   for(const name of Object.keys(R)){
     const surface=R[name];
-    blanks[name]={
-      map:registrationBlankCanvas(surface.map.image,surface.patches.map),
-      bump:surface.bump?registrationBlankCanvas(surface.bump.image,surface.patches.bump):null,
-    };
+    surface.spots.forEach((spot,i)=>{
+      clean.push({name,i,kind:'map',patch:surface.patches.map[i]});
+      if(surface.bump)clean.push({name,i,kind:'bump',patch:surface.patches.bump[i]});
+      letters.push({name,i,spot,patch:surface.patches.map[i]});
+    });
   }
-  aircraftRegistrationBlanks=blanks;
-  return blanks;
-}
-// A texture of the copy's own on canvas, set up as the player's texture `like` is.
-function ownTexture(like,canvas){
-  const texture=new THREE.CanvasTexture(canvas);
-  texture.encoding=like.encoding;texture.anisotropy=like.anisotropy;
-  return texture;
-}
-
-// Gives the copy under root its own registration textures and materials: [{ surface, material, ink, map, bump }].
-function ownRegistration(root){
-  const R=plane.registration,blanks=registrationBlanks(),parts=[];
-  for(const name of Object.keys(R)){
-    const surface=R[name],blank=blanks[name];
-    const map=ownTexture(surface.map,blank.map),bump=blank.bump?ownTexture(surface.bump,blank.bump):null;
-    const {material,ink}=registrationMaterial(surface,map,bump,AIRCRAFT_COPY_INK.keys[name]);
-    parts.push({surface,material,ink,map,bump});
-  }
-  root.traverse(o=>{
-    if(!o.isMesh)return;
-    for(const part of parts)if(o.material===part.surface.material)o.material=part.material;
+  const cleanPack=packRegistrationSlots(clean.map(e=>({w:e.patch.w,h:e.patch.h})),L.maxWidthPx,L.padPx);
+  const lettersPack=packRegistrationSlots(letters.map(e=>({w:Math.ceil(e.patch.w*s),h:Math.ceil(e.patch.h*s)})),L.maxWidthPx,L.padPx);
+  const uniforms={};
+  for(const name of Object.keys(R))uniforms[name]={regRect:[],regSlot:[],regBumpSlot:[],regLetterSlot:[]};
+  clean.forEach((e,k)=>{
+    const p=e.patch,at=cleanPack.at[k],u=uniforms[e.name];
+    if(e.kind==='map'){
+      const image=R[e.name].map.image;
+      u.regRect[e.i]=uvRectOf(p.x,p.y,p.w,p.h,image.width,image.height);
+      u.regSlot[e.i]=uvRectOf(at.x,at.y,p.w,p.h,cleanPack.width,cleanPack.height);
+    } else u.regBumpSlot[e.i]=uvRectOf(at.x,at.y,p.w,p.h,cleanPack.width,cleanPack.height);
   });
-  return parts;
+  letters.forEach((e,k)=>{
+    const p=e.patch,at=lettersPack.at[k];
+    uniforms[e.name].regLetterSlot[e.i]=uvRectOf(at.x,at.y,p.w*s,p.h*s,lettersPack.width,lettersPack.height);
+  });
+  for(const name of Object.keys(R)){
+    const u=uniforms[name];
+    if(u.regRect.length!==L.spots)throw new Error('aircraft-copies: '+L.spots+' registrations a surface expected');
+    if(!u.regBumpSlot.length)u.regBumpSlot=u.regSlot; // no bump of its own (the wing's): never read
+  }
+  return {
+    clean:{width:cleanPack.width,height:cleanPack.height,slots:clean.map((e,k)=>({patch:e.patch,x:cleanPack.at[k].x,y:cleanPack.at[k].y}))},
+    letters:{width:lettersPack.width,height:lettersPack.height,slots:letters.map((e,k)=>({spot:e.spot,patch:e.patch,x:lettersPack.at[k].x,y:lettersPack.at[k].y}))},
+    uniforms,
+  };
+})();
+
+// The clean atlas: made at the first copy, shared by all of them for the rest of the session.
+let aircraftCleanAtlas=null;
+function registrationCleanAtlas(){
+  if(aircraftCleanAtlas)return aircraftCleanAtlas;
+  const C=AIRCRAFT_COPY_LAYOUT.clean,canvas=document.createElement('canvas');
+  canvas.width=C.width;canvas.height=C.height;
+  const ctx=canvas.getContext('2d');
+  for(const slot of C.slots)ctx.putImageData(slot.patch.image,slot.x,slot.y);
+  aircraftCleanAtlas=new THREE.CanvasTexture(canvas);
+  aircraftCleanAtlas.anisotropy=plane.registration.fuselage.map.anisotropy;
+  return aircraftCleanAtlas;
 }
 
-// The canvas of one patch: what lies under the registration at spot, and text on it (fill null: cut out of the
-// alpha, for the ink; otherwise drawn in fill).
-function registrationPatchCanvas(patch,spot,text,fill){
-  const canvas=document.createElement('canvas');
-  canvas.width=patch.w;canvas.height=patch.h;
-  const ctx=canvas.getContext('2d');
-  ctx.putImageData(patch.image,0,0);
+const REGISTRATION_SHADER={
+  common:[
+    '#define REG_SPOTS '+AIRCRAFT_COPY_LETTERS.spots,
+    'uniform vec3 regInk;uniform sampler2D regClean;uniform sampler2D regLetters;',
+    'uniform vec4 regRect[REG_SPOTS];uniform vec4 regSlot[REG_SPOTS];uniform vec4 regBumpSlot[REG_SPOTS];uniform vec4 regLetterSlot[REG_SPOTS];',
+    'float regInside(vec2 uv,vec4 r){vec2 q=step(r.xy,uv)*step(uv,r.xy+r.zw);return q.x*q.y;}',
+    'vec2 regAt(vec2 uv,vec4 r,vec4 s){return s.xy+(uv-r.xy)/r.zw*s.zw;}',
+  ].join('\n'),
+  // every texture read happens everywhere (no read inside a branch), so the mipmaps are right at the edges
+  map:[
+    'float regMask=0.0;',
+    '#ifdef USE_MAP',
+    'vec4 texelColor=texture2D(map,vUv);',
+    'for(int i=0;i<REG_SPOTS;i++){',
+    '  float inside=regInside(vUv,regRect[i]);',
+    '  texelColor=mix(texelColor,texture2D(regClean,regAt(vUv,regRect[i],regSlot[i])),inside);',
+    '  regMask=max(regMask,inside*texture2D(regLetters,regAt(vUv,regRect[i],regLetterSlot[i])).a);',
+    '}',
+    'texelColor=mapTexelToLinear(texelColor);',
+    'diffuseColor.rgb*=texelColor.rgb;',
+    '#endif',
+  ].join('\n'),
+  bump:[
+    'vec4 regBump(vec2 uv){',
+    '  vec4 b=texture2D(bumpMap,uv);',
+    '  for(int i=0;i<REG_SPOTS;i++){',
+    '    float inside=regInside(uv,regRect[i]);',
+    '    vec4 clean=texture2D(regClean,regAt(uv,regRect[i],regBumpSlot[i]));',
+    '    float m=texture2D(regLetters,regAt(uv,regRect[i],regLetterSlot[i])).a;',
+    '    b=mix(b,mix(clean,vec4('+AIRCRAFT_COPY_LETTERS.bumpInk.toFixed(6)+'),m),inside);',
+    '  }',
+    '  return b;',
+    '}',
+  ].join('\n'),
+};
+function withRegistrationLetters(fragmentShader,bump){
+  let out=fragmentShader
+    .replace('#include <common>','#include <common>\n'+REGISTRATION_SHADER.common)
+    .replace('#include <map_fragment>',REGISTRATION_SHADER.map)
+    .replace('#include <alphamap_fragment>','diffuseColor.rgb=mix(diffuseColor.rgb,regInk,regMask);\n#include <alphamap_fragment>');
+  if(bump){
+    const chunk=THREE.ShaderChunk.bumpmap_pars_fragment.split('texture2D( bumpMap, ').join('regBump( ')
+      .replace('uniform float bumpScale;','uniform float bumpScale;\n'+REGISTRATION_SHADER.bump);
+    out=out.replace('#include <bumpmap_pars_fragment>',chunk);
+  }
+  return out;
+}
+// A copy of a surface's material (plane.registration.fuselage or .wing) on the player's own textures, reading the
+// clean atlas and the letters texture given inside the registrations' rectangles, in the ink uniform given.
+function registrationMaterial(name,clean,letters,ink){
+  const surface=plane.registration[name],u=AIRCRAFT_COPY_LAYOUT.uniforms[name];
+  const material=surface.material.clone();
+  const uniforms={regInk:ink,regClean:{value:clean},regLetters:{value:letters},
+    regRect:{value:u.regRect},regSlot:{value:u.regSlot},regBumpSlot:{value:u.regBumpSlot},regLetterSlot:{value:u.regLetterSlot}};
+  const own=surface.hook,bump=!!surface.bump;
+  material.onBeforeCompile=(shader,r)=>{
+    if(own)own(shader,r);
+    Object.assign(shader.uniforms,uniforms);
+    shader.fragmentShader=withRegistrationLetters(shader.fragmentShader,bump);
+  };
+  material.customProgramCacheKey=()=>AIRCRAFT_COPY_LETTERS.keys[name];
+  return material;
+}
+
+// A copy's own lettering: its letters canvas and texture, the ink, and its fuselage and wing materials, put on the
+// meshes under root that wear the player's. -> { canvas, texture, ink, materials }.
+function ownRegistration(root){
+  const Lt=AIRCRAFT_COPY_LAYOUT.letters,canvas=document.createElement('canvas');
+  canvas.width=Lt.width;canvas.height=Lt.height;
+  const texture=new THREE.CanvasTexture(canvas);
+  const ink={value:lin(AIRCRAFT_COPY_LETTERS.fallback)},clean=registrationCleanAtlas(),R=plane.registration;
+  const swap=new Map(Object.keys(R).map(name=>[R[name].material,registrationMaterial(name,clean,texture,ink)]));
+  root.traverse(o=>{if(o.isMesh&&swap.has(o.material))o.material=swap.get(o.material);});
+  return {canvas,texture,ink,materials:[...swap.values()]};
+}
+
+// Draws text (cleanRegistration's) as the copy's letters mask, in ink (0xRRGGBB).
+function paintCopyRegistration(lettering,text,ink){
+  const Lt=AIRCRAFT_COPY_LAYOUT.letters,s=AIRCRAFT_COPY_LETTERS.lettersScale,ctx=lettering.canvas.getContext('2d');
+  lettering.ink.value.copy(lin(ink));
+  ctx.clearRect(0,0,Lt.width,Lt.height);
   if(text){
-    ctx.save();ctx.translate(-patch.x,-patch.y);
-    if(fill===null)ctx.globalCompositeOperation='destination-out';
-    drawRegistration(ctx,spot,text,fill||'#000',registrationStretch(ctx,spot,text));
-    ctx.restore();
+    for(const slot of Lt.slots){
+      ctx.save();
+      ctx.translate(slot.x,slot.y);ctx.scale(s,s);ctx.translate(-slot.patch.x,-slot.patch.y);
+      drawRegistration(ctx,slot.spot,text,'#fff',registrationStretch(ctx,slot.spot,text));
+      ctx.restore();
+    }
   }
-  return canvas;
-}
-// Writes the patches' canvases into the texture on the GPU (only those pixels: no whole texture is sent again; its
-// mipmaps are made again once, after the last).
-function uploadRegistrationPatches(texture,patches,canvases){
-  const height=texture.image.height,mipmaps=texture.generateMipmaps;
-  for(let i=0;i<patches.length;i++){
-    const p=patches[i];
-    texture.generateMipmaps=mipmaps&&i===patches.length-1;
-    // the texture is flipped (flipY): its rows count from the canvas's bottom
-    renderer.copyTextureToTexture(new THREE.Vector2(p.x,height-p.y-p.h),new THREE.CanvasTexture(canvases[i]),texture);
-  }
-  texture.generateMipmaps=mipmaps;
-}
-// Paints text (cleanRegistration's) in ink (0xRRGGBB) on the copy's own registration parts.
-function paintCopyRegistration(parts,text,ink){
-  for(const part of parts){
-    part.ink.value.copy(lin(ink));
-    const {spots,patches}=part.surface;
-    uploadRegistrationPatches(part.map,patches.map,spots.map((spot,i)=>registrationPatchCanvas(patches.map[i],spot,text,null)));
-    if(part.bump)uploadRegistrationPatches(part.bump,patches.bump,spots.map((spot,i)=>registrationPatchCanvas(patches.bump[i],spot,text,AIRCRAFT_REGISTRATION.bumpInk)));
-  }
+  lettering.texture.needsUpdate=true;
 }
 // The registration a copy may be given: { text, ink } -> { text (cleanRegistration's), ink (0xRRGGBB) }.
 function copyRegistration(spec){
-  const ink=spec&&Number.isInteger(spec.ink)&&spec.ink>=0&&spec.ink<=0xffffff?spec.ink:AIRCRAFT_COPY_INK.fallback;
+  const ink=spec&&Number.isInteger(spec.ink)&&spec.ink>=0&&spec.ink<=0xffffff?spec.ink:AIRCRAFT_COPY_LETTERS.fallback;
   return {text:cleanRegistration(spec&&spec.text),ink};
 }
+// What the copies' lettering costs on the GPU, in bytes (RGBA, with mipmaps): { shared, eachCopy }.
+function aircraftCopyLetteringBytes(){
+  const bytes=(w,h)=>Math.round(w*h*4*4/3);
+  return {shared:bytes(AIRCRAFT_COPY_LAYOUT.clean.width,AIRCRAFT_COPY_LAYOUT.clean.height),eachCopy:bytes(AIRCRAFT_COPY_LAYOUT.letters.width,AIRCRAFT_COPY_LAYOUT.letters.height)};
+}
 
-// The copies' shader programs compile while the game loads (warmup.js), on the player's own textures.
+// The copies' shader programs compile while the game loads (warmup.js), with the player's own textures standing in.
 addWarmUpMaterials(Object.keys(plane.registration).map(name=>{
-  const surface=plane.registration[name];
-  return registrationMaterial(surface,surface.map,surface.bump,AIRCRAFT_COPY_INK.keys[name]).material;
+  const map=plane.registration[name].map;
+  return registrationMaterial(name,map,map,{value:lin(AIRCRAFT_COPY_LETTERS.fallback)});
 }));
 
 // A copy of the aircraft model. look: { span, length, paint } (js/api/aircraft.js aircraftLook); registration:
@@ -208,7 +275,7 @@ function buildAircraftCopy(look,registration){
   parts.beacon={m:find(P.beacon.m),sp:find(P.beacon.sp),base:plane.beacon.base};
   const own=ownPaintedParts(root);
   const lettering=ownRegistration(root);
-  for(const part of lettering){own.materials.push(part.material);own.textures.push(part.map);if(part.bump)own.textures.push(part.bump);}
+  own.materials.push(...lettering.materials);own.textures.push(lettering.texture);
   parts.disc.material=parts.disc.material.clone();own.materials.push(parts.disc.material);
   parts.beacon.m.material=parts.beacon.m.material.clone();own.materials.push(parts.beacon.m.material);
   const work=findAircraftPaintwork(parts.model);

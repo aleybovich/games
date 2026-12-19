@@ -137,6 +137,8 @@ test('every aircraft wears a registration of its own, never the player\'s; the p
   await game.startTask('free', { seed: 7 });
   await game.evaluate(chooseSetting, 'Off');
   const before = await game.evaluate(playerTextureHashes);
+  await game.evaluate(() => window.SeaplaneSim.debug.renderFrames(1));
+  const texturesBefore = await game.evaluate(() => renderer.info.memory.textures); /* global renderer */
   const seen = await game.evaluate(() => {
     const sim = window.SeaplaneSim;
     const p = sim.plane.pos;
@@ -161,7 +163,8 @@ test('every aircraft wears a registration of its own, never the player\'s; the p
       player: sim.aircraft.registration(),
       lettered: lettered.length,
       materials: new Set(lettered).size,
-      sharesPlayerMap: lettered.some(m => playerMaps.has(m.map)),
+      onPlayerMaps: lettered.every(m => playerMaps.has(m.map)),
+      bytes: aircraftCopyLetteringBytes(), /* global aircraftCopyLetteringBytes */
     };
   });
   assert.equal(seen.player, 'C-GFLT');
@@ -173,8 +176,12 @@ test('every aircraft wears a registration of its own, never the player\'s; the p
   }
   assert.notEqual(seen.list[0].registration, seen.list[1].registration);
   assert.equal(seen.materials, 4, 'each copy its own fuselage and wing material');
-  assert.equal(seen.sharesPlayerMap, false, 'on textures of their own');
+  assert.equal(seen.onPlayerMaps, true, 'on the player\'s own textures: no full-size texture is made again');
   await game.evaluate(() => window.SeaplaneSim.debug.renderFrames(1)); // their shaders compile and draw
+  const textures = await game.evaluate(() => renderer.info.memory.textures);
+  assert.ok(textures - texturesBefore <= 3, `one clean atlas for all and one small letters texture each: +${textures - texturesBefore}`);
+  const extraMb = (seen.bytes.shared + 2 * seen.bytes.eachCopy) / 1048576;
+  assert.ok(extraMb < 8, `the lettering of two copies costs ${extraMb.toFixed(1)} MB on the GPU`);
   await game.evaluate(() => window.SeaplaneSim.service('traffic').clear());
   assert.deepEqual(await game.evaluate(playerTextureHashes), before, 'the player\'s textures are untouched');
   game.assertNoErrors();

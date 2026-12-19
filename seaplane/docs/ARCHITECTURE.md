@@ -3144,13 +3144,15 @@ engine recipe, louder near, Doppler-shifted), only with Sound On.
 **A copy's registration** (`js/core/aircraft-registration.js`, `aircraft-copies.js`). The player's C-GFLT is drawn
 into the model's colour and bump textures (the fuselage's two sides, on top of the right wing and under the left)
 by `drawRegistration` at fixed spots; before it is drawn, the pixels under each spot are kept (`keepRegistrationPatch`;
-reading them changes nothing, so the player's textures are what they were, bit for bit). At the first copy the
-player's textures with those patches put back are made once (the blanks); each copy has its own textures on them,
-its own fuselage and wing materials, and draws its letters into the patches only (`copyTextureToTexture`: a few
-small rectangles go to the GPU, never a whole texture again). A copy's letters are cut out of its colour texture's
-alpha, and its shader (one program for the fuselage, one for the wing, shared by the copies and compiled while the
-game loads, `warmup.js`) puts the ink there after the paint, so light letters show on a dark livery. A text wider
-than C-GFLT is drawn narrower, so it covers no more than that did. `dispose()` frees the copy's textures.
+reading them changes nothing, so the player's textures are what they were, bit for bit). A copy draws on the
+player's own textures (no full-size texture is made again). Its fuselage and wing materials read, inside the
+rectangles the player's letters cover, the **clean atlas** instead (one 2048x512 texture for every copy, made at the
+first: the kept patches, colour and bump, at full resolution) and the copy's **letters** (its own 1024x128 texture:
+its registration as an alpha mask at half resolution), and put the ink where the mask is, after the paint, so light
+letters show on a dark livery; on the fuselage the letters stand proud on the bump as the player's do. The two
+programs (fuselage, wing) are shared by the copies and compiled while the game loads (`warmup.js`). A text wider
+than C-GFLT is drawn narrower, so it covers no more than that did. GPU memory: about 5.3 MB once for the atlas and
+0.7 MB a copy (`aircraftCopyLetteringBytes()`, with mipmaps). `dispose()` frees the copy's letters texture.
 
 ```
 sim.service('traffic'):
