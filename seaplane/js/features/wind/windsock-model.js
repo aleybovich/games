@@ -1,5 +1,5 @@
-// How a windsock stands in the wind: which way it points and how far each band of it
-// fills. Pure: no THREE, no sim. Angles are radians.
+// How a windsock stands in the wind: which way it points, how it swings to the wind and wags in it. Pure: no
+// THREE, no sim. Angles are radians. How its cloth lies is windsock-cloth-model.js.
 import { KT_PER_MS, WINDSOCK } from './config.js';
 
 const RAD_PER_DEG = Math.PI / 180;
@@ -12,18 +12,6 @@ function clamp01(value) {
 /** Speed in knots of an air velocity (x, z) in m/s. */
 export function speedKtOf(x, z) {
   return Math.hypot(x, z) * KT_PER_MS;
-}
-
-/** How full band `index` (0 at the post) is, 0 limp .. 1 standing out: one band per ktPerSegment of wind. */
-export function bandFill(index, speedKt) {
-  const t = clamp01(speedKt / WINDSOCK.ktPerSegment - index);
-  return t * t * (3 - 2 * t);
-}
-
-/** How far band `index` hangs below the horizontal. The first band is held half open by the hoop. */
-export function bandDroopRad(index, speedKt) {
-  const limpDeg = index === 0 ? WINDSOCK.heldOpenDroopDeg : WINDSOCK.limpDroopDeg;
-  return limpDeg * RAD_PER_DEG * (1 - bandFill(index, speedKt));
 }
 
 /**
