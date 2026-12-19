@@ -109,6 +109,7 @@ seaplane/
                            dock-shots.mjs (pictures of the docks and of the target marker in view and behind terrain),
                            landmark-shots.mjs (pictures of every landmark and settlement, from the air and the water),
                            traffic-shots.mjs (pictures of air traffic and a top-down trace of an avoidance, 4.26),
+                           complete-shots.mjs (pictures of the Complete note of the work game, 4.18),
                            render-env-suite.mjs (the rendering tests, run once per graphics setting)
   tests/fixtures/golden.json   reference trajectories of two scripted flights (recorded with the piece 14 flight model)
   docs/                    PLAN.md, ARCHITECTURE.md
@@ -1092,7 +1093,7 @@ motorSound(level, pitch) another engine near by (the mechanic's outboard): 0..1 
 openMenu(tabId) -> true when it paused the flight and opened the menu (on that tab), as the Menu button does; only while flying
 closeMenu() -> true when it went back to the paused flight, as Resume does
 addHudWidget({ id, slot, element }) -> { element, remove() }
-hudSlots  -> ['left', 'top-center', 'bottom-left', 'throttle', 'card']
+hudSlots  -> ['left', 'top-center', 'bottom-left', 'throttle', 'card', 'bottom']
 toast(text, seconds = 2.6, kind = 'info')   kind: 'info' | 'good' | 'warn' | 'bad' (the colour of its edge); toast(null) hides it.
                                             A small line at the top, never in the middle of the view (6); a tap closes it
 tapToClose(element, close) -> undo()        a message: a tap anywhere on it calls close() (not a tap on a button in
@@ -1714,6 +1715,15 @@ and it is made fast again once the throttle is back at idle with the float still
 skiff). The skills and cargo services set it every frame and let it go on dispose (`shared/dock-hold.js`
 `createDockHold`: the engine hold, the mooring, the line from the dock and its rope, one per scene).
 
+Skipping the wait: the scenes of people and freight can be played to their end at once (the work game's Complete
+note, 4.18). `showPassengers` and `showSurvivors` also give `transfer()` ('in' while they board from a dock with a
+float alongside, 'out' while they get out at one, else null), `moved()` (how many are in, or out) and `complete()`;
+`showCargo` and `showMechanic` give `atWork()` (hands carrying with a float alongside; the mechanic past waiting,
+or on a dock with a float alongside) and `complete()`. complete() steps the scene's pure model with the aircraft
+frozen where it lies until the model says it is over (`finishPassengers`, `finishTransfer`, `finishCrew`,
+`finishMechanic`, on `playToEnd` of `shared/finish-model.js`, `FINISH` in `config.js`), then draws once: the same
+end as the animation, since it is the same model (`tests/unit/missions-finish.test.js`).
+
 **A line from the dock** (`shared/draw-in-model.js`, pure; PLAN row 49). Whoever waits on a deck for a float (the
 mechanic, passengers boarding or getting out, the dock hands, survivors; each view's `waitsForFloat()`) throws a line
 when the aircraft has come to rest a few metres off and the pilot cannot bring it in (`shared/engine.js`
@@ -2265,7 +2275,8 @@ goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, 
   jobs (4.18.1): `skill-model.js`, `skill-wiring.js`, `skill-view.js`. Events (4.18.3): `events-model.js`,
   `events-wiring.js`, `rescue-model.js`, `rescue-wiring.js`, `survivors-wiring.js`, `mechanic-wiring.js`,
   `radio-view.js`. Passengers on and off at the docks: `passengers-model.js`, `passengers-wiring.js`. Freight
-  carried by dock hands: `cargo-model.js`, `cargo-wiring.js`.
+  carried by dock hands: `cargo-model.js`, `cargo-wiring.js`. The Complete note: `transfer-note-model.js` (pure),
+  `transfer-note-view.js`, `transfer-note-wiring.js`.
 - **Boards.** Every dock (home and each cabin) offers `BOARD_JOBS` (3; 5 with the dispatch radio) jobs to
   distinct destinations: the cabins within 7 km, plus discovered cabins up to 25 km (long hauls). A board is
   drawn from `mixSeed(journey seed, dock id, jobs done)`, so a reload or a rewind shows the same cards and every
@@ -2304,6 +2315,29 @@ goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, 
   comes back when they are done, or as soon as the aircraft drifts off the dock. Within `OBJECTIVE_HERE_M` (50 m)
   of the place it names the objective leaves out the distance and bearing ("Hold still: your passengers are coming
   aboard", not "0.0 km SE · ..."), as the money chip does.
+- **The Complete note** (PLAN row 51; `transfer-note-model.js` pure, `transfer-note-view.js`,
+  `transfer-note-wiring.js`). While people or freight go on or off at a dock, a small note in the HUD's `bottom`
+  slot (6) says what is under way and how far it is ("Passengers boarding · 2 of 4", "Unloading freight · 3 of 8",
+  "Mechanic at work"; `transferText`) and carries a **Complete** button (the X key, `COMPLETE_KEY`, read by the
+  note's own listener: no repeat, no modifiers, only while flying the work game). Each wiring that shows a scene
+  (`passengers-wiring`, `rescue-wiring`/`survivors-wiring`, `cargo-wiring`, `mechanic-wiring`) offers
+  `transfer()` -> `{ kind, done, total }` or null and `complete()`; the note shows the first by `TRANSFER_ORDER`
+  (getting out, survivors out, unloading, mechanic, survivors in, boarding, loading: what ends a job before what
+  starts the next), so back to back the second note follows when the first is over, with its own button.
+  - *Complete fakes nothing.* It calls the scene's `complete()` (4.15), which plays the scene's own pure model to
+    its end at once with the aircraft where it lies (`playToEnd`, `missions/shared/finish-model.js`: steps of
+    `FINISH.STEP_S` 0.1 s, at most `FINISH.MAX_S`). The next frame the wiring finds what it always finds at the end
+    and does what it always does: `journey.passengersIn()` and its toast, `journey.deliver()` and the slip, the
+    leak mended, the scene disposed, the engine hold and the mooring let go, the next action started. So the job
+    state, load, pay, slip and toasts are those of the full animation (`tests/e2e/career-complete.test.js` plays
+    both side by side; `tests/unit/missions-finish.test.js` compares the models).
+  - *What gets the button*: passengers boarding and getting out (getting out plays on until they have walked off
+    the deck, so the next job's people can come at once), freight loading and unloading, survivors boarding from a
+    dock and getting out at one, and the mechanic once he is at work (on the float, or on a dock with a float
+    alongside). *What does not*: anything that waits for the pilot or moves the aircraft, since there is no
+    animation to skip: people waiting for a float to come alongside, the line pulling the aircraft in (physics),
+    survivors rowing over from a skiff or boarding from a boat, the mechanic's launch on its way.
+  - Pictures: `node tests/harness/complete-shots.mjs [--out dir] [--size phone,desktop] [--case loading,unloading,boarding,backToBack] [--quality high]`.
 - **Passengers walk on and off** (PLAN row 43; `passengers-model.js` pure, `passengers-wiring.js`; the people
   are the missions service's `showPassengers`, 4.15). A passenger job or a scenic tour (not a rescue: its survivors
   are 4.18.3) taken where people can be shown (the missions feature is there and the dock has a deck; a moored boat
@@ -3344,7 +3378,7 @@ Features emit their own namespaced events (`landing:graded`, `cabin:discovered`,
 
 ## 6. HUD and menu layout
 
-Three slots take feature widgets. They are sized so that nothing covers the throttle, the
+Six slots take feature widgets. They are sized so that nothing covers the throttle, the
 stick zone, the flaps and action buttons, the objective panel or the nav map at 844x390
 and on desktop; `tests/e2e/ui.test.js` checks this with two widgets in every slot.
 
@@ -3354,6 +3388,7 @@ and on desktop; `tests/e2e/ui.test.js` checks this with two widgets in every slo
 | `top-center` | a row at the top, centred | the top bar is at most 60% of the width; keep to two short chips | wind, clock |
 | `bottom-left` | a row to the right of the power read-out, wrapping upward | `max(120px, 45vw - 170px)` wide | money, timers |
 | `throttle` | under the power lever, as wide as its box | one button | the engine switch |
+| `bottom` | at the bottom: in the middle where the screen is wide (900 px and more), else left of the action button and the flaps; over them and the power read-out, right of the power lever, on an upright phone | one small note of one or two lines (`min(420px, 100vw - 760px)` wide in the middle) on a solid ground; it takes its own touches (the stick zone lies under it on a phone) | a note with a button about what is under way: the work game's Complete note (4.18) |
 | `card` | in the top-centre column under the objective panel (at the left edge on an upright phone) | as wide as the column; a small card on a solid ground | a message card that closes on a tap: the pay slip, the lesson caption |
 
 The throttle column holds the core's read-outs: the TURBO button on top (4.21: held down to run; hidden with the Turbo setting Off), PWR, RPM and the trim indicator (with its ▲ ▼ buttons
