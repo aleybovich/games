@@ -94,6 +94,15 @@
      * addSolid(object, boxes, { what, soft }) -> { enable(on), remove() }.
      */
     addSolid: addSolid,
+    /**
+     * How far the head of a cabin's dock rides above where it lies on still water now (m): a floating head (a record
+     * with deckFloats, a pontoon) heaves with the waves at its middle as the core draws it (js/core/cabin-view.js; it
+     * does not tilt), any other is fixed (0). Something standing on the head at deckY stands at deckY + this. Read it
+     * on 'render', when the core moves the head, to stay with it to the frame.
+     */
+    dockHeave: function (cabin) {
+      return cabin && cabin.deckFloats ? cabinFloatHeave(cabin.dockX, cabin.dockZ) : 0;
+    },
     /** Edge length of a terrain chunk in metres; chunk (cx, cz) covers x in [cx*size, (cx+1)*size). */
     chunkSize: CH.size,
     /** Where every task starts: { x, z, heading } (heading in radians). */

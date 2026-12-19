@@ -1,7 +1,8 @@
 // A traffic aircraft as drawn. Within RANGE.detailM of the player it is the full model, a copy of the player's own
 // (sim.world.aircraftCopy: the same meshes and materials, its own paint and proportions, propeller, control
-// surfaces, flaps and lights); farther out the light model of far-view.js with its lights (lights-view.js). Copies
-// are pooled: a copy is made once and repainted for the next aircraft that comes close.
+// surfaces, flaps and lights, and its own registration); farther out the light model of far-view.js with its lights
+// (lights-view.js). Copies are pooled: a copy is made once and repainted (and re-lettered) for the next aircraft that
+// comes close.
 
 import { RANGE } from './config.js';
 import { createFarModels } from './far-view.js';
@@ -18,14 +19,15 @@ export function createAircraftViews(options) {
   const pool = [];
   let made = 0;
 
-  function takeCopy(look) {
+  function takeCopy(look, registration) {
     let copy = pool.pop();
     if (!copy) {
       if (made >= POOL_MAX) return null;
-      copy = world.aircraftCopy(look);
+      copy = world.aircraftCopy(look, registration);
       made++;
     }
     copy.setLook(look);
+    copy.setRegistration(registration);
     return copy;
   }
 
@@ -34,7 +36,7 @@ export function createAircraftViews(options) {
     pool.push(copy);
   }
 
-  /** Makes the view of aircraft a ({ id, look }): a.view. */
+  /** Makes the view of aircraft a ({ id, look, registration: { text, ink } }): a.view. */
   function add(a) {
     const root = new THREE.Group();
     root.name = 'traffic:aircraft';
@@ -58,7 +60,7 @@ export function createAircraftViews(options) {
     const v = a.view;
     if (near === v.near) return;
     if (near) {
-      v.copy = takeCopy(a.look);
+      v.copy = takeCopy(a.look, a.registration);
       if (!v.copy) return;
       v.root.add(v.copy.root);
       v.near = true;

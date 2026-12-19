@@ -82,9 +82,13 @@
     return handle;
   }
 
-  /** A copy of the aircraft model (js/core/aircraft-copies.js), not yet in the scene: { root, setLook, animate, dispose }. */
-  function aircraftCopy(look) {
-    return buildAircraftCopy(look);
+  /**
+   * A copy of the aircraft model (js/core/aircraft-copies.js), not yet in the scene:
+   * { root, setLook, setRegistration, registration, animate, dispose }. registration: { text, ink } (ink 0xRRGGBB),
+   * the letters it wears where the player's aircraft wears its own; none: no letters.
+   */
+  function aircraftCopy(look, registration) {
+    return buildAircraftCopy(look, registration);
   }
 
   Object.assign(SIM.world, {

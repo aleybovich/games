@@ -113,6 +113,73 @@ test('a pass cruises along its route at its height and speed, on the flight mode
   game.assertNoErrors();
 });
 
+/** Page side: a hash of the pixels of every texture on the player's aircraft model, by texture. */
+function playerTextureHashes() {
+  /* global plane */
+  const seen = new Set();
+  const hashes = [];
+  plane.root.traverse(o => {
+    if (!o.isMesh) return;
+    for (const key of ['map', 'bumpMap']) {
+      const t = o.material[key];
+      if (!t || seen.has(t)) continue;
+      seen.add(t);
+      const d = t.image.getContext('2d').getImageData(0, 0, t.image.width, t.image.height).data;
+      let h = 2166136261;
+      for (let i = 0; i < d.length; i += 3) h = Math.imul(h ^ d[i], 16777619);
+      hashes.push(h >>> 0);
+    }
+  });
+  return hashes;
+}
+
+test('every aircraft wears a registration of its own, never the player\'s; the player\'s textures stay as they were', async () => {
+  await game.startTask('free', { seed: 7 });
+  await game.evaluate(chooseSetting, 'Off');
+  const before = await game.evaluate(playerTextureHashes);
+  const seen = await game.evaluate(() => {
+    const sim = window.SeaplaneSim;
+    const p = sim.plane.pos;
+    sim.debug.reset({ x: p.x, z: p.z, headingDeg: 0, y: 400, speed: 48 });
+    const svc = sim.service('traffic');
+    for (const [i, livery] of [[1, 'spruce'], [2, 'harbour']]) {
+      svc.spawn({
+        kind: 'pass', place: { x: p.x + 40 * i, y: 400, z: p.z, headingDeg: 0, speedMs: 48, onWater: false },
+        route: [{ x: p.x + 40 * i, z: p.z - 3000 }, { x: p.x + 40 * i, z: p.z - 8000 }], cruiseHeightM: 398,
+      }, { type: 'beaver', livery });
+    }
+    sim.debug.advance(0.1);
+    // the copies drawn: their own fuselage and wing materials and textures, not the player's
+    const playerMaps = new Set();
+    plane.root.traverse(o => { if (o.isMesh && o.material.map) playerMaps.add(o.material.map); });
+    const lettered = [];
+    sim.world.scene.traverse(o => {
+      if (o.isMesh && o.material.customProgramCacheKey && /-reg$/.test(o.material.customProgramCacheKey())) lettered.push(o.material);
+    });
+    return {
+      list: svc.list().map(a => ({ registration: a.registration, near: a.near })),
+      player: sim.aircraft.registration(),
+      lettered: lettered.length,
+      materials: new Set(lettered).size,
+      sharesPlayerMap: lettered.some(m => playerMaps.has(m.map)),
+    };
+  });
+  assert.equal(seen.player, 'C-GFLT');
+  assert.equal(seen.list.length, 2);
+  for (const a of seen.list) {
+    assert.match(a.registration, /^(LN-[A-Z]{3}|C-[FG][A-Z]{3})$/);
+    assert.notEqual(a.registration, seen.player);
+    assert.equal(a.near, true, 'drawn as the full model');
+  }
+  assert.notEqual(seen.list[0].registration, seen.list[1].registration);
+  assert.equal(seen.materials, 4, 'each copy its own fuselage and wing material');
+  assert.equal(seen.sharesPlayerMap, false, 'on textures of their own');
+  await game.evaluate(() => window.SeaplaneSim.debug.renderFrames(1)); // their shaders compile and draw
+  await game.evaluate(() => window.SeaplaneSim.service('traffic').clear());
+  assert.deepEqual(await game.evaluate(playerTextureHashes), before, 'the player\'s textures are untouched');
+  game.assertNoErrors();
+});
+
 test('an arrival flies the glide path, lands on the water, taxis to the berth and moors', async () => {
   await game.startTask('free', { seed: 8 });
   await game.evaluate(() => window.SeaplaneSim.service('traffic').clear());

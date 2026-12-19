@@ -18,6 +18,14 @@ export function sockSpot(cabin) {
   };
 }
 
+/**
+ * Where the post of a windsock at spot (sockSpot) stands now: on a floating head (a pontoon, cabin.deckFloats) it rides
+ * the head up and down, heaveM (sim.world.dockHeave) above the deck's still-water height; on a fixed dock it stays.
+ */
+export function sockHeight(cabin, spot, heaveM) {
+  return cabin.deckFloats && Number.isFinite(heaveM) ? spot.y + heaveM : spot.y;
+}
+
 function distanceSq(cabin, x, z) {
   const dx = cabin.dockX - x;
   const dz = cabin.dockZ - z;
