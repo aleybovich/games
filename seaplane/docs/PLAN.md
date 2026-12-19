@@ -85,7 +85,7 @@ Only purchases need the money in hand.
 | Speed fairings | $2,000 | cruises about 5 kt faster |
 | Three-blade propeller | $2,500 | take-off run 15 % shorter, 5 kt faster |
 | STOL kit | $3,500 | lifts off 5 kt slower: take-off run 17 % shorter, gentler landings |
-| **Otter** (second aircraft) | $15,000 | 800 kg or 8 seats, about 13 kt faster; heavy: fully loaded it needs a third more water (640 m against 480 m) |
+| **Otter** (second aircraft) | $10,000 (owner: "change price of new plane from 15k to 10k"; was $15,000) | 800 kg or 8 seats, about 13 kt faster; heavy: fully loaded it needs a third more water (640 m against 480 m) |
 
 **Paint**: Ocean blue, Forest green, Bush yellow, Midnight, $300 each beside the original red and white; for
 looks only, worn by whichever aircraft is flown, changed for nothing among those owned.
@@ -98,7 +98,7 @@ destination on the nav map. The board: a card per job with the place, distance a
 load and the pay. The pay slip: pay, tip, streak, fuel, total. No other numbers.
 
 **Balance** (piece 10). Targets on Normal: the dispatch radio ($1,200) after about 4 to 6 jobs, the Otter
-($15,000) after 25 to 40; Easy clearly faster; skill jobs, specials and weather bonuses worth taking but never most
+($10,000) after 17 to 28; Easy clearly faster; skill jobs, specials and weather bonuses worth taking but never most
 of the money; a repair stings (about half a job's pay or more) and never ruins (money never goes below zero).
 Measured by playing journeys with the game's own boards, pay, slips and hangar on the real coast
 (`node tools/measure-economy.mjs`; `tests/unit/career-balance.test.js` checks the targets on a made-up coast with

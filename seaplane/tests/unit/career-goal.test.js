@@ -23,7 +23,7 @@ test('with the money in hand the line says so; an aircraft takes its article', (
   const hangar = createHangar();
   assert.equal(goalText(nextGoal(hangar, 1200)), 'Next: Dispatch radio · ready to buy in the Hangar');
   hangar.upgrades = ALL_UPGRADES.slice();
-  assert.equal(goalText(nextGoal(hangar, 8800)), 'Next: the Otter · $6,200 to go');
+  assert.equal(goalText(nextGoal(hangar, 8800)), 'Next: the Otter · $1,200 to go');
   assert.equal(nextGoal(hangar, 8800).id, 'otter');
 });
 
