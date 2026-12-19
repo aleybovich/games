@@ -147,8 +147,29 @@ export const SEA = {
 export const WINDSOCK = {
   segments: 5, // alternating orange and white bands
   ktPerSegment: 3, // each band fills with another 3 kt of wind: the whole sock stands out at 15 kt
-  heldOpenDroopDeg: 30, // the first band is held by the hoop and cannot hang lower than this
-  limpDroopDeg: 84, // the other bands hang almost straight down in still air
+  // the cloth, one tube from the hoop to the tail (windsock-cloth-model.js)
+  cloth: {
+    ringsPerBand: 10, // rings across each band (the tube bends between them)
+    sides: 18, // points round each ring
+    fillSpanM: 3, // the stretch of cloth between full and limp
+    fillPower: 0.75, // the first knots fill it most: how far the wind reaches into the sock goes as speed ** fillPower
+    hangDeg: 88, // limp cloth hangs this far below the horizontal
+    lightDroopDeg: 40, // the filled cloth points this far down in the lightest wind, level in a full one
+    settlePerM: 2.2, // how quickly along the cloth it turns toward where it wants to point
+    maxBendPerM: 1.7, // rad/m: the tightest curve the cloth takes
+    holdM: 1.8, // the hoop holds the cloth round this far beyond it (and lets it go flat gradually)
+    collapsePerM: 0.48, // how quickly a limp tube flattens along its length at most (half height per metre)
+    seamSlipShare: 0.2, // the lower seam goes on by at least this share of the step (it bunches, never folds back)
+    limpThickShare: 0.48, // a limp tube's half height in its bend, as a share of its round radius
+    limpWidthShare: 0.82, // and its half width
+    wrinkleShare: 0.2, // limp cloth's outline ripples by this share in soft folds
+    folds: 5, // round the tube
+    foldTwistPerM: 1.1, // rad/m: the folds wander along it
+    swayM: 0.22, // the tail sways sideways this far (a wave running down the cloth)
+    calmSwayShare: 0.25, // a share of that in still air
+    swayPerS: 6.5, // rad/s
+    swayWaveM: 4.5, // the length of the wave along the cloth
+  },
   flutterDeg: 4, // the sock wags this far in a wind that fills it
   flutterPerS: 9, // rad/s
   lengthM: 6,
