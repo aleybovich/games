@@ -208,6 +208,72 @@ test('the menu fits the screen at phone and desktop sizes with a feature tab and
   await game.setSize('phone');
 });
 
+/** Page-side: the Help tab as drawn (js/core/help-view.js), and whether anything in it runs off the side. */
+function helpState() {
+  window.SeaplaneSim.ui.selectMenuTab('help');
+  const pane = document.getElementById('menu-panes').getBoundingClientRect();
+  const sections = [...document.querySelectorAll('#help > details.hs')];
+  const offside = [...document.querySelectorAll('#help summary, #help dt, #help dd, #help kbd, #help .hs-key')]
+    .filter(el => el.getClientRects().length)
+    .filter(el => { const r = el.getBoundingClientRect(); return r.left < pane.left - 0.5 || r.right > pane.right + 0.5; })
+    .map(el => el.textContent.slice(0, 30));
+  return {
+    ids: sections.map(d => d.dataset.section),
+    open: sections.filter(d => d.open).map(d => d.dataset.section),
+    titles: sections.map(d => d.querySelector('summary').textContent),
+    keyRows: document.querySelectorAll('#help .hs-keys .hs-key').length,
+    emptyRows: [...document.querySelectorAll('#help .hs-row')].filter(row => !row.querySelector('dt').textContent.trim() || !row.querySelector('dd').textContent.trim()).length,
+    labels: document.querySelectorAll('#help dd b.hs-ui').length,
+    pageScroll: document.documentElement.scrollWidth - innerWidth,
+    paneScroll: document.getElementById('menu-panes').scrollWidth - document.getElementById('menu-panes').clientWidth,
+    offside,
+  };
+}
+
+function setControls(label) {
+  const row = document.querySelector('#settings [data-setting="controls"]');
+  [...row.querySelectorAll('.seg button')].find(button => button.textContent === label).click();
+}
+
+test('the Help tab is sections that open and close, follows the Controls setting, and fits an upright phone', async () => {
+  const stick = await game.evaluate(helpState);
+  assert.deepEqual(stick.ids, ['start', 'controls', 'screen', 'aids', 'work', 'calls', 'trouble', 'rewind', 'tips']);
+  assert.deepEqual(stick.open, ['start', 'controls'], 'the first two are open');
+  assert.equal(stick.titles[1], 'Your controls: touch stick');
+  assert.equal(stick.keyRows, 0, 'no keyboard table with the touch stick');
+  assert.equal(stick.emptyRows, 0);
+  assert.ok(stick.labels > 5, 'on-screen labels are marked');
+
+  // the player closes one and opens another; a change of Controls redraws the words and keeps that
+  await game.evaluate(() => {
+    document.querySelector('#help details[data-section="start"]').open = false;
+    document.querySelector('#help details[data-section="work"]').open = true;
+  });
+  await game.evaluate(setControls, 'Keyboard');
+  const keys = await game.evaluate(helpState);
+  assert.equal(keys.titles[1], 'Your controls: keyboard');
+  assert.ok(keys.keyRows >= 12, 'the keyboard table: ' + keys.keyRows);
+  assert.deepEqual(keys.open, ['controls', 'work'], 'what the player opened and closed stays so');
+
+  // every section open on a phone held upright, at both text sizes: nothing runs off the side
+  await game.setSize({ width: 390, height: 844 });
+  for (const label of ['Keyboard', 'Touch stick', 'Phone tilt']) {
+    await game.evaluate(setControls, label);
+    await game.evaluate(() => document.querySelectorAll('#help details').forEach(d => { d.open = true; }));
+    for (const size of ['small', 'medium']) {
+      await game.evaluate(s => window.SeaplaneSim.ui.setTextSize(s), size);
+      const fit = await game.evaluate(helpState);
+      assert.ok(fit.pageScroll <= 0 && fit.paneScroll <= 0, `${label} / ${size}: no sideways scroll`);
+      assert.deepEqual(fit.offside, [], `${label} / ${size}: everything inside the pane`);
+    }
+  }
+  await game.screenshot(path.join(ARTIFACTS, 'menu-help-portrait.png'), { frames: 1 });
+  await game.evaluate(s => window.SeaplaneSim.ui.setTextSize(s), 'small');
+  await game.evaluate(setControls, 'Touch stick');
+  await game.evaluate(() => window.SeaplaneSim.ui.selectMenuTab('lessons'));
+  await game.setSize('phone');
+});
+
 /* ---------- HUD ---------- */
 
 /** Page-side: fills every HUD slot with widgets of the size features are expected to add. */
