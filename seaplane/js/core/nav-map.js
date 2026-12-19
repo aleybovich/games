@@ -305,15 +305,28 @@ function drawMapTargetDiamond(g,q,u){
   g.strokeStyle=MAP_TARGET_COLOR;g.lineWidth=2*u;if(!targetHidden())g.fill();g.stroke();g.restore();
   g.fillStyle=MAP_TARGET_COLOR;g.beginPath();g.arc(q[0],q[1],1.6*u,0,6.2832);g.fill();
 }
+// An arrow on the rim, mg canvas px in, toward q (a projected point off the map): where the line from the aircraft
+// leaves the map, else (the aircraft off the map too) on the line from the map's centre.
+function drawMapRimArrow(g,q,mg,size,fill){
+  const W=mapView.size,ax=mapView.planeX,ay=mapView.planeY;
+  if(clipMapSegment(ax,ay,q[0],q[1],mg,W-mg,MAP_SEG))drawMapEdgeArrow(g,MAP_SEG[2],MAP_SEG[3],Math.atan2(q[1]-ay,q[0]-ax),size,fill);
+  else{mapEdgePoint(W/2,W/2,q[0],q[1],mg,W-mg,MAP_Q);drawMapEdgeArrow(g,MAP_Q[0],MAP_Q[1],Math.atan2(q[1]-W/2,q[0]-W/2),size,fill);}
+}
 // The navigation target: the course line from the aircraft, a diamond on it, or an arrow on the rim when it is off the map.
 function drawMapTarget(g,u){
   const t=MAP.target;if(!t)return;
   const W=mapView.size,mg=10*u,ax=mapView.planeX,ay=mapView.planeY,q=mapView.project(t.x,t.z,MAP_Q2);
-  const onMap=mapView.inside(q,mg),crosses=clipMapSegment(ax,ay,q[0],q[1],mg,W-mg,MAP_SEG);
-  if(crosses)drawMapCourse(g,MAP_SEG[0],MAP_SEG[1],MAP_SEG[2],MAP_SEG[3],u);
-  if(onMap)drawMapTargetDiamond(g,q,u);
-  else if(crosses)drawMapEdgeArrow(g,MAP_SEG[2],MAP_SEG[3],Math.atan2(q[1]-ay,q[0]-ax),5.5*u,MAP_TARGET_COLOR);
-  else{mapEdgePoint(W/2,W/2,q[0],q[1],mg,W-mg,MAP_Q);drawMapEdgeArrow(g,MAP_Q[0],MAP_Q[1],Math.atan2(q[1]-W/2,q[0]-W/2),5.5*u,MAP_TARGET_COLOR);}
+  if(clipMapSegment(ax,ay,q[0],q[1],mg,W-mg,MAP_SEG))drawMapCourse(g,MAP_SEG[0],MAP_SEG[1],MAP_SEG[2],MAP_SEG[3],u);
+  if(mapView.inside(q,mg))drawMapTargetDiamond(g,q,u);
+  else drawMapRimArrow(g,q,mg,5.5*u,MAP_TARGET_COLOR);
+}
+// The second mark (sim.map.setMark, the HUD's MARK2) off the map: an arrow on the rim in its colour, a little inside
+// the target's so that both show when they lie the same way. On the map its feature draws it (a ring, 4.9).
+const MAP_MARK2_COLOR={alert:'#ff5347',help:'#8fd8ff'};
+function drawMapMark2(g,u){
+  const m=MARK2.pos;if(!m)return;
+  const mg=10*u,q=mapView.project(m.x,m.z,MAP_Q2);if(mapView.inside(q,mg))return;
+  drawMapRimArrow(g,q,mg+9*u,5.5*u,MAP_MARK2_COLOR[m.kind]||MAP_MARK2_COLOR.alert);
 }
 // Label, bearing and distance of the target in the map's lower-left corner. The text is rebuilt only when it changes.
 const MAP_INFO={label:null,brg:-1,step:-1,line:'',labelW:0,lineW:0,font:''};
@@ -385,6 +398,7 @@ function drawMap(){
   drawMapTarget(g,u);
   drawMapCompass(g,u);
   if(MAP.target)drawMapTargetInfo(g,MAP.target,u); // over the compass letters: a turned map puts one in that corner
+  drawMapMark2(g,u); // over the target's box: survivors behind are at the foot of the map
   drawMapAircraft(g,u);
   showRecentre(!MAP.cam.follow);
 }

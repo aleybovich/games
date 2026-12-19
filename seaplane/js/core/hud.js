@@ -34,12 +34,17 @@ function readMarkerBlockers(){
     const i=4*y.n++;y.box[i]=r.left;y.box[i+1]=r.top;y.box[i+2]=r.right;y.box[i+3]=r.bottom;
   }
   if(H.mk.offsetWidth){y.w=H.mk.offsetWidth;y.h=H.mk.offsetHeight;}
+  if(MARK2.el.offsetWidth){MARK2.w=MARK2.el.offsetWidth;MARK2.h=MARK2.el.offsetHeight;}
+}
+// Does the box l..r, t..b overlap one of the n boxes in box (left, top, right, bottom each)?
+function overBoxes(box,n,l,t,r,b){
+  for(let i=0;i<4*n;i+=4)if(l<box[i+2]&&r>box[i]&&t<box[i+3]&&b>box[i+1])return true;
+  return false;
 }
 // Would the marker cover a HUD box? (sx, sy): the foot of its pin, or the middle of the edge arrow.
 function markerOverHud(sx,sy,edge){
-  const y=MARKER_YIELD,l=sx-y.w/2,r=sx+y.w/2,t=edge?sy-y.h/2:sy-y.h,b=edge?sy+y.h/2:sy;
-  for(let i=0;i<4*y.n;i+=4)if(l<y.box[i+2]&&r>y.box[i]&&t<y.box[i+3]&&b>y.box[i+1])return true;
-  return false;
+  const y=MARKER_YIELD;
+  return overBoxes(y.box,y.n,sx-y.w/2,edge?sy-y.h/2:sy-y.h,sx+y.w/2,edge?sy+y.h/2:sy);
 }
 function yieldMarker(sx,sy,edge,dt){
   const y=MARKER_YIELD;
@@ -48,9 +53,40 @@ function yieldMarker(sx,sy,edge,dt){
   if(under!==y.under){y.under=under;H.mk.classList.toggle('under-hud',under);}
 }
 /* The second mark (sim.map.setMark): a pin in its own colour beside the target marker, or an arrow at the screen's
-   edge; it yields to the HUD's boxes like the target marker. */
-const MARK2={el:$('mk2'),k:$('mk2-k'),pos:null,v:new THREE.Vector3(),under:false,kind:''};
+   edge. It is often the only sign of people who need help, so it does not fade under the HUD's boxes as the target
+   marker does (on a phone held upright the nav map stands on the horizon ahead, where it would vanish): where it would
+   cover a box, or the target marker, it moves up or down just clear of it, keeping its place across the screen (the
+   direction); it fades (under-hud) only where no height is free. An edge arrow stays whole on the screen. */
+const MARK2={el:$('mk2'),k:$('mk2-k'),pos:null,v:new THREE.Vector3(),under:false,kind:'',w:120,h:40,
+  box:new Float32Array(MARKER_YIELD.box.length+4),n:0,gapPx:4,screenPx:8};
+const TARGET_BOX={on:false,l:0,t:0,r:0,b:0}; // the target marker where it shows (not under a box), for the second mark
 SIM.on('map:mark',m=>{MARK2.pos=m;});
+function noteTargetBox(sx,sy,edge){
+  const y=MARKER_YIELD,b=TARGET_BOX;b.on=!y.under;
+  b.l=sx-y.w/2;b.r=sx+y.w/2;b.t=edge?sy-y.h/2:sy-y.h;b.b=edge?sy+y.h/2:sy;
+}
+// The boxes the second mark keeps clear of: the HUD's boxes and the target marker while it shows.
+function fillMark2Boxes(){
+  const y=MARKER_YIELD,m=MARK2;m.box.set(y.box.subarray(0,4*y.n));m.n=y.n;
+  const b=TARGET_BOX;if(targetPos&&b.on){const i=4*m.n++;m.box[i]=b.l;m.box[i+1]=b.t;m.box[i+2]=b.r;m.box[i+3]=b.b;}
+}
+/* The height for the second mark at sx: sy itself when it covers no box, else the nearest height just above or below a
+   box in its way that covers none and stays on the screen; NaN when there is none. up, down: how far its box reaches
+   above and below sy. */
+function mark2Height(sx,sy,up,down){
+  const m=MARK2,l=sx-m.w/2,r=sx+m.w/2,lo=m.screenPx+up,hi=innerHeight-m.screenPx-down;
+  if(!overBoxes(m.box,m.n,l,sy-up,r,sy+down))return sy;
+  let best=NaN;
+  for(let i=0;i<4*m.n;i+=4){
+    if(!(l<m.box[i+2]&&r>m.box[i]))continue;
+    for(let k=0;k<2;k++){
+      const y=k?m.box[i+1]-m.gapPx-down:m.box[i+3]+m.gapPx+up;
+      if(y<lo||y>hi||Math.abs(y-sy)>=Math.abs(best-sy))continue;
+      if(!overBoxes(m.box,m.n,l,y-up,r,y+down))best=y;
+    }
+  }
+  return best;
+}
 function updateMark2(){
   const m=MARK2.pos,el=MARK2.el;
   if(!m||mode!=='fly'){el.hidden=true;return;}
@@ -58,13 +94,16 @@ function updateMark2(){
   const p=MARK2.v.set(m.x,m.y,m.z);if(p.y===0)p.y=waveHeight(p.x,p.z,st.time)+3;p.project(camera);
   const W=innerWidth,Hh=innerHeight,edgeM=60;let sx=(p.x*0.5+0.5)*W,sy=(-p.y*0.5+0.5)*Hh,edge=false;const behind=p.z>1;
   if(behind||sx<edgeM||sx>W-edgeM||sy<edgeM||sy>Hh-edgeM){edge=true;let vx=sx-W/2,vy=sy-Hh/2;if(behind){vx=-vx;vy=-vy;}if(Math.abs(vx)<1&&Math.abs(vy)<1)vy=1;
-    const s=Math.min((W/2-edgeM)/Math.abs(vx||1e-6),(Hh/2-edgeM)/Math.abs(vy||1e-6));sx=W/2+vx*s;sy=Hh/2+vy*s;el.style.setProperty('--a',(Math.atan2(vy,vx)/D2R+90)+'deg');}
+    const s=Math.min((W/2-edgeM)/Math.abs(vx||1e-6),(Hh/2-edgeM)/Math.abs(vy||1e-6));sx=W/2+vx*s;sy=Hh/2+vy*s;el.style.setProperty('--a',(Math.atan2(vy,vx)/D2R+90)+'deg');
+    sx=clamp(sx,MARK2.w/2+MARK2.screenPx,W-MARK2.w/2-MARK2.screenPx);} // the arrow's label stays on the screen
+  if(!targetPos){const y=MARKER_YIELD;y.sinceS+=HUD_EVERY_S;if(y.sinceS>=y.everyS){y.sinceS=0;readMarkerBlockers();}} // no target marker to keep the boxes read
+  fillMark2Boxes();
+  const clearY=mark2Height(sx,sy,edge?MARK2.h/2:MARK2.h,edge?MARK2.h/2:0),under=Number.isNaN(clearY);if(!under)sy=clearY;
   el.hidden=false;el.classList.toggle('edge',edge);
   if(m.kind!==MARK2.kind){MARK2.kind=m.kind;el.classList.toggle('help',m.kind==='help');}
   el.style.transform=`translate(${sx}px,${sy}px) translate(-50%,${edge?-50:-100}%)`;
   const k=(m.label?m.label+' · ':'')+(d>950?(d/1000).toFixed(1)+' km':Math.round(d)+' m');if(MARK2.k.textContent!==k)MARK2.k.textContent=k;
-  if(!targetPos){const y=MARKER_YIELD;y.sinceS+=HUD_EVERY_S;if(y.sinceS>=y.everyS){y.sinceS=0;readMarkerBlockers();}} // no target marker to keep the boxes read
-  const under=markerOverHud(sx,sy,edge);if(under!==MARK2.under){MARK2.under=under;el.classList.toggle('under-hud',under);}
+  if(under!==MARK2.under){MARK2.under=under;el.classList.toggle('under-hud',under);}
 }
 /* A phone held upright: the objective and the nav map stand under the left slot (css/base.css, --pt-y). The slot is
    one row high as a rule; when it holds more, they all go down by the difference (--pt-more). */
@@ -112,7 +151,7 @@ function updateHUD(dt){
       const s=Math.min((W/2-m)/Math.abs(vx||1e-6),(Hh/2-m)/Math.abs(vy||1e-6));sx=W/2+vx*s;sy=Hh/2+vy*s;H.mk.style.setProperty('--a',(Math.atan2(vy,vx)/D2R+90)+'deg');}
     // on screen the marker is a pin: its stem ends on the target (translate -100%); at the edge an arrow, centred
     H.mk.hidden=false;H.mk.classList.toggle('edge',edge);H.mk.style.transform=`translate(${sx}px,${sy}px) translate(-50%,${edge?-50:-100}%)`;const k=d>950?(d/1000).toFixed(1)+' km':Math.round(d)+' m';if(H.mkk.textContent!==k)H.mkk.textContent=k;
-    yieldMarker(sx,sy,edge,hudDt);
+    yieldMarker(sx,sy,edge,hudDt);noteTargetBox(sx,sy,edge);
     showTargetSight(updateTargetSight(hudDt,targetPos),edge);
   } else {H.mk.hidden=true;clearTargetSight();}
   updateMark2();
