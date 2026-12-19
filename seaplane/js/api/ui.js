@@ -25,6 +25,7 @@
       'bottom-left': byId('slot-bottom-left'),
       throttle: byId('slot-throttle'),
       card: byId('slot-card'),
+      bottom: byId('slot-bottom'),
     },
     toast: byId('toast'),
     actionButton: byId('b-act'),

@@ -23,6 +23,7 @@ import { MOVES, mixPose, copyPose } from '../rescue/pose-model.js';
 import { handsOf, liftDepthFor, liftReach, reachShareFor, writeArms, writeCarry, writeLift, REACH } from './carry-pose-model.js';
 import { chainAlong, createChain, wayPoint } from './chain-model.js';
 import { PALLET, liftSpot, palletClutter, palletSize, palletSpot, palletToDeck, restSpot, stackSlots } from './stack-model.js';
+import { playToEnd } from '../shared/finish-model.js';
 
 export const CREW = Object.freeze({
   /** a lift off the stack, and setting a piece down on it (s) */
@@ -1201,4 +1202,28 @@ export function deckPoint(crew, x, z, out) {
 /** A world point in the deck's axes (for the tests). */
 export function deckLocal(crew, x, z, out) {
   return toLocal(crew.party.dock, x, z, out);
+}
+
+/* ---------- the rest at once ---------- */
+
+/** Is the load going on or coming off now: asked for, not all moved yet, a float against the deck? */
+export function crewAtWork(crew) {
+  return crew.started && !crew.done && crew.party.alongside;
+}
+
+/** At work, or done and the float hand still to step back up onto the deck (not while he is stuck out there). */
+function crewBusy(crew) {
+  return crewAtWork(crew) || (crew.done && !crew.stuck && !crewClear(crew));
+}
+
+/**
+ * Complete: the rest of the work at once (shared/finish-model.js), the aircraft lying where it lies: every piece
+ * through the chain to where it goes (the cabin, or its place on the stack) and the float hand back up on the deck.
+ * -> true when the last piece is there (false: no work was under way, or the float no longer lies against the deck
+ * and the rest waits for it).
+ */
+export function finishCrew(crew, env) {
+  if (!crewAtWork(crew)) return false;
+  playToEnd(dt => stepCrew(crew, env, dt), () => !crewBusy(crew));
+  return crew.done;
 }

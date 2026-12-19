@@ -90,6 +90,13 @@ canvas#gl{position:fixed;left:0;top:0;width:100vw;height:100%;height:100dvh;disp
 .big[disabled]{opacity:.4}
 .thr-col{display:flex;flex-direction:column;gap:12px} /* room for the knob, which stands out below the track at idle */
 .slot-throttle{flex-direction:column}
+/* the bottom slot: a small note with a button of its own (the work game's Complete). It stands beside the action
+   button and the flaps, to their left and never under them however wide the action's label is; in the bottom middle
+   where the screen is wide; over the two buttons on an upright phone (below). A widget takes its own touches */
+.slot-bottom{position:absolute;right:calc(100% + 10px);bottom:0;flex-direction:column;align-items:flex-end;width:max-content;max-width:max(150px,calc(100vw - 600px))}
+@media (min-width:900px) and (min-height:431px){
+  .slot-bottom{position:fixed;left:50%;right:auto;bottom:calc(14px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);align-items:center;max-width:min(420px,calc(100vw - 760px))}
+}
 /* the engine switch (js/features/aircraft): a box right under the power lever, as wide as its box and drawn like it;
    STOP in red while it runs, START in green while it is off, dimmed while START would not start it */
 .btn.eng{box-sizing:border-box;width:64px;height:46px;flex:none;padding:0;border-radius:10px;border:1.5px solid var(--warn,#ff6b5e);
@@ -304,6 +311,9 @@ kbd{font:600 calc(12px + var(--tx))/1 var(--f-num);border:1px solid var(--line);
   .br{flex-direction:column}
   html[data-text-size="medium"] .tr .btn{padding:9px 6px;letter-spacing:.03em}
   .slot-bottom-left{max-width:calc(100vw - 290px)} /* clear of the flaps */
+  /* over the action button's place and the flaps (there whether or not an action shows) and over the power readout,
+     right of the power lever */
+  .slot-bottom{position:fixed;left:auto;right:calc(14px + env(safe-area-inset-right,0px));bottom:calc(246px + env(safe-area-inset-bottom,0px));transform:none;align-items:flex-end;max-width:calc(100vw - 110px)}
   .slot-bottom-left .chip{white-space:normal;flex-direction:column;align-items:flex-start;gap:0}
   /* the coach pad stands over the action button and the flaps (the bottom middle is too narrow there) */
   .coach{left:auto;right:calc(14px + env(safe-area-inset-right,0px));bottom:calc(206px + env(safe-area-inset-bottom,0px));transform:none}

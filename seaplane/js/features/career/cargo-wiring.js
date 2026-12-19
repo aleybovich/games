@@ -7,6 +7,7 @@
 import { RESCUE_DECK_STOP_M, RESCUE_LEAVE_M } from './config.js';
 import { CARGO_MODE, cargoLoad, cargoWords, isFreight } from './cargo-model.js';
 import { lineAtWork } from './float-words-model.js';
+import { TRANSFER } from './transfer-note-model.js';
 
 /** How often the destination's dock is looked for (s), and how near it the dock hands come out (m). */
 const LOOK_EVERY_S = 0.5;
@@ -18,7 +19,8 @@ const NEAR_DOCK_M = RESCUE_DECK_STOP_M * 2;
  * journey: journey-wiring.js; docks: dock-wiring.js. -> { update(timeS) -> true when the
  * load moved on (all aboard, all out and paid), loading(), unloading(), canUnload(), unload() -> true when the
  * dock hands took it on, target() -> { x, z, label } (the job's dock while its load waits there) or null, words(),
- * busy() (the load goes on or comes off at the dock the aircraft lies at), hide() }.
+ * busy() (the load goes on or comes off at the dock the aircraft lies at), transfer() (that, for the Complete note:
+ * { kind, moved, count }, or null), complete() (the rest of it at once -> true when the last piece is there), hide() }.
  */
 export function createCargo(sim, journey, docks) {
   const work = journey.work;
@@ -188,6 +190,20 @@ export function createCargo(sim, journey, docks) {
     return (loading() || unloading()) && nearDock(scene.at) && scene.view.alongside();
   }
 
+  /** What Complete may finish now (transfer-note-model.js): the loading or the unloading under way, or null. */
+  function transfer() {
+    if (!busy() || !scene.view.atWork()) return null;
+    return { kind: scene.mode === CARGO_MODE.LOAD ? TRANSFER.LOADING : TRANSFER.UNLOADING, moved: scene.view.moved(), count: scene.count };
+  }
+
+  /**
+   * Complete: every piece through the chain at once and the float hand back on the dock. update() then does what it
+   * does when the last piece is there: a load flies on, an unloading is paid. -> true when the last piece is there.
+   */
+  function complete() {
+    return Boolean(transfer()) && scene.view.complete();
+  }
+
   function words() {
     if (!scene || (scene.mode === CARGO_MODE.UNLOAD && !scene.started)) return '';
     const view = scene.view;
@@ -228,5 +244,5 @@ export function createCargo(sim, journey, docks) {
   sim.on('reset', settleNow);
   sim.on('rewind', settleNow);
 
-  return { update, loading, unloading, canUnload, unload, target, words, busy, drawing, hide };
+  return { update, loading, unloading, canUnload, unload, target, words, busy, drawing, transfer, complete, hide };
 }

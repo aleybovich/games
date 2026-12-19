@@ -9,6 +9,7 @@ import { CALL_MECHANIC_USD, MECHANIC_MARK_COLOR, MECHANIC_STOPPED_MPS, REPAIR_LE
 import { drawStops } from './skill-view.js';
 import { money } from './format-model.js';
 import { DOCK_LINE, floatWords, sceneFloat } from './float-words-model.js';
+import { TRANSFER } from './transfer-note-model.js';
 
 const REPAIR_LABEL = 'REPAIR';
 const CALL_LABEL = 'CALL MECHANIC';
@@ -35,7 +36,8 @@ const JOB_WORDS = {
 
 /**
  * journey, docks, skills: journey-wiring.js, dock-wiring.js, skill-wiring.js. -> { update(timeS), action(), words(),
- * mark(), active(), hide() }. action(): the button to show now ({ label, run }) or null; words(): what the
+ * mark(), active(), transfer(), complete(), hide() }. transfer(): his visit while the pilot only has to wait, for the
+ * Complete note ({ kind }, or null); complete(): the rest of it at once -> true when he is off the float. action(): the button to show now ({ label, run }) or null; words(): what the
  * objective panel says about the leak ('' without one); mark(): the launch while it is far off ({ x, z, label,
  * kind }) or null.
  */
@@ -159,10 +161,22 @@ export function createMechanic(sim, journey, docks, skills) {
     if (scene.gone() || plane.crashed || away > RESCUE_LEAVE_M) stop();
   }
 
+  const AT_WORK = Object.freeze({ kind: TRANSFER.MECHANIC });
+
+  /** What Complete may finish now (transfer-note-model.js): his visit once he is at the float, or null. */
+  function transfer() {
+    return scene && !paid && scene.atWork() ? AT_WORK : null;
+  }
+
+  /** Complete: the rest of his visit at once; update() then pays the bill and says so, as when he steps off. */
+  function complete() {
+    return Boolean(transfer()) && scene.complete();
+  }
+
   // put somewhere else (a reset, a rewind, a tow): he is not left out on a float that is no longer there; the leak
   // stays, and REPAIR or CALL MECHANIC is offered again
   sim.on('reset', stop);
   sim.on('rewind', stop);
 
-  return { update, action, words, mark, active: () => !!scene, hide: stop };
+  return { update, action, words, mark, active: () => !!scene, transfer, complete, hide: stop };
 }

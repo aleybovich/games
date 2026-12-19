@@ -48,7 +48,7 @@ export function createMissionsService(sim) {
 
   /**
    * Survivors: showSurvivors({ count, seed: { x, z }, at }) -> { update(timeS), where(), board(), boarding(),
-   * stage(), aboard(), landing(), alongside(), land(dock), ashore(), line(), dispose() }. at: { kind: 'boat', x, z } (adrift in a skiff,
+   * stage(), aboard(), landing(), alongside(), land(dock), ashore(), line(), transfer(), moved(), complete(), dispose() }. at: { kind: 'boat', x, z } (adrift in a skiff,
    * waving, with a hand flare), { kind: 'deck', deck } (waiting on a dock; deck: { shape: 'cabin', dockX, dockZ,
    * waterAngle, deckY, dockLengthM }) or null (already in the cabin). board(): the aircraft has stopped for them:
    * from the skiff they row over, come alongside a float and climb in; from a deck they step down onto a float that
@@ -57,8 +57,11 @@ export function createMissionsService(sim) {
    * they are in. land(dock): they get out at a dock ({ shape: 'cabin', ... } or { shape: 'home', x, z, heading }) as
    * soon as a float lies within a step of its deck; landing(): how a float lies to the deck they wait on or get out
    * at ({ ok, gapM }, or null); ashore(): they all stand on it; line(): a line from the dock ('none', 'drawing' the
-   * aircraft in, 'tooFar' for one: shared/draw-in-model.js). The aircraft's engine is stopped while people are on or
-   * about its floats (shared/dock-hold.js).
+   * aircraft in, 'tooFar' for one: shared/draw-in-model.js). transfer(): 'in' | 'out' while they go between a deck and
+   * the float that lies against it (not from a skiff), else null; moved(): how many are in the cabin (in) or up on the
+   * deck (out); complete(): the rest of that at once, as if it had been waited for (shared/finish-model.js) -> true
+   * when they are in, or on the deck. The aircraft's engine is stopped while people are on or about its floats
+   * (shared/dock-hold.js).
    */
   function showSurvivors(spec) {
     const where = spec.at && spec.at.kind === 'boat' ? { x: spec.at.x, z: spec.at.z } : { x: spec.seed.x, z: spec.seed.z };
@@ -82,6 +85,9 @@ export function createMissionsService(sim) {
       land: dock => view.land(deckOf(dock)),
       ashore: view.ashore,
       line: hold.line,
+      transfer: view.transfer,
+      moved: view.moved,
+      complete: view.complete,
       dispose() {
         hold.release();
         view.dispose();
@@ -91,14 +97,17 @@ export function createMissionsService(sim) {
 
   /**
    * Passengers of a work job: showPassengers({ count, seed: { x, z }, at }) -> { update(timeS), board(), boarding(),
-   * aboard(), land(dock), landing(), alongside(), ashore(), gone(), dispose() }. at: the dock they are picked up at
+   * aboard(), land(dock), landing(), alongside(), ashore(), gone(), line(), transfer(), moved(), complete(), dispose() }.
+   * at: the dock they are picked up at
    * (as land() takes one: { shape: 'cabin', ... } or { shape: 'home', x, z, heading }; they come down from the shore
    * and wait on it), or null (they are in the cabin). board(): the aircraft has stopped for them: once a float lies
    * against the dock they step down onto it in single file and climb in, each as soon as the door is free; boarding()
    * while they do (false again should the aircraft drift out of reach: board() once more); aboard(): they are in.
    * land(dock): they get out there as soon as a float lies against its deck; landing(): how a float lies to the deck
    * ({ ok, gapM }, or null); alongside(): a float lies against the deck now; ashore(): all of them stand on it;
-   * gone(): all have walked off out of the picture; line(): a line from the dock, as showSurvivors'. The engine is
+   * gone(): all have walked off out of the picture; line(): a line from the dock, as showSurvivors'. transfer(), moved():
+   * as showSurvivors'; complete(): the rest of the boarding at once, or of the getting out (then they have walked
+   * off and are gone) -> true when it is over. The engine is
    * stopped, and the aircraft held to the dock by a line (shared/mooring.js), while people step between the deck and a
    * float.
    */
@@ -119,6 +128,9 @@ export function createMissionsService(sim) {
       ashore: view.ashore,
       gone: view.gone,
       line: hold.line,
+      transfer: view.transfer,
+      moved: view.moved,
+      complete: view.complete,
       dispose() {
         hold.release();
         view.dispose();
@@ -128,13 +140,16 @@ export function createMissionsService(sim) {
 
   /**
    * The mechanic who mends a fuel leak: showMechanic({ dock }) -> { update(timeS), job(), cameFrom(), marker(),
-   * landing(), alongside(), line(), repaired(), fuelled(), done(), gone(), dispose() }. dock: the dock he comes down (as for
+   * landing(), alongside(), line(), repaired(), fuelled(), done(), atWork(), complete(), gone(), dispose() }. dock: the
+   * dock he comes down (as for
    * showSurvivors' land(); also { shape: 'pier', x, z, facing } for an outpost pier), or left out: he comes over
    * open water in a motor launch. job(): 'coming', 'waiting' (on the deck, for a float to lie against it),
    * 'boarding', 'working', 'refuel', 'leaving', 'stuck' (on the float, the deck out of reach), 'done'. cameFrom():
    * the bearing the launch came from (radians, 0 north, clockwise). marker(): the launch while it is far off
    * ({ x, z }), else null. repaired(), fuelled(): the engine work, then the fuel, is done. done(): he is off the
-   * float; gone(): and out of sight. alongside(): at a dock, a float lies against the deck (held there); line(): a
+   * float; atWork(): his visit is under way and the pilot only has to wait (he is on the float, or on his way to one
+   * that lies against the deck); complete(): the rest of it at once -> true when he is off the float; gone(): and out
+   * of sight. alongside(): at a dock, a float lies against the deck (held there); line(): a
    * line from the dock, as showSurvivors'. The aircraft's engine is stopped while he is on or about its floats, and
    * at a dock it is held there by a line (shared/mooring.js) as for the passengers.
    */
@@ -156,6 +171,8 @@ export function createMissionsService(sim) {
       repaired: view.repaired,
       fuelled: view.fuelled,
       done: view.done,
+      atWork: view.atWork,
+      complete: view.complete,
       gone: view.gone,
       dispose() {
         hold.release();

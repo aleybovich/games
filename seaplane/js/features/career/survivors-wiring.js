@@ -5,12 +5,15 @@
 import { RESCUE_DECK_STOP_M, RESCUE_LEAVE_M } from './config.js';
 import { floatWords, lineAtWork, sceneFloat } from './float-words-model.js';
 import { stoppedNear } from './skill-model.js';
+import { TRANSFER } from './transfer-note-model.js';
 
 /** What a step of the run brought: nothing, the survivors came aboard, or they stand on the drop-off dock. */
 export const RUN_EVENT = Object.freeze({ NONE: null, ABOARD: 'aboard', ASHORE: 'ashore' });
 
 /**
- * createSurvivors(sim) -> { show(run), update(timeS) -> RUN_EVENT, words(), busy(), hide() }. show(run): the people of
+ * createSurvivors(sim) -> { show(run), update(timeS) -> RUN_EVENT, words(), busy(), drawing(), transfer(), complete(),
+ * hide() }. transfer(): they step between a dock and the float against it (not from a skiff), for the Complete note
+ * ({ kind, moved, count }, or null); complete(): the rest of that at once -> true when it is over. show(run): the people of
  * this run (null: none; a finished run's people stay on their dock until the aircraft has left). words(): what
  * the pilot is asked to do about them right now ('' when nothing).
  */
@@ -151,5 +154,17 @@ export function createSurvivors(sim) {
     return !!run && !!scene && (coming || (run.aboard && words() !== ''));
   }
 
-  return { show, update, words, busy, drawing, hide };
+  /** What Complete may finish now (transfer-note-model.js): their boarding from a dock or their getting out at one. */
+  function transfer() {
+    const way = run && scene ? scene.transfer() : null;
+    if (!way || (way === 'in' && !coming)) return null;
+    return { kind: way === 'in' ? TRANSFER.SURVIVORS_IN : TRANSFER.SURVIVORS_OUT, moved: scene.moved(), count: run.count };
+  }
+
+  /** Complete: the rest at once; update() then reports them aboard, or ashore, as when the last one gets there. */
+  function complete() {
+    return Boolean(transfer()) && scene.complete();
+  }
+
+  return { show, update, words, busy, drawing, transfer, complete, hide };
 }

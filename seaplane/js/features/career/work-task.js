@@ -2,7 +2,8 @@
 // journey or puts the aircraft back where it was left; every frame it notices a dock reached, follows a special job
 // (skill-wiring.js), a rescue run (rescue-wiring.js), the passengers on and off the docks (passengers-wiring.js),
 // a freight job's load going on and off (cargo-wiring.js), the flight's events (events-wiring.js) and the mechanic
-// (mechanic-wiring.js), and keeps the action button (UNLOAD / DROP / REPAIR / CALL MECHANIC / BOARD), the objective,
+// (mechanic-wiring.js), shows the Complete note while one of those is under way at a dock (transfer-note-wiring.js),
+// and keeps the action button (UNLOAD / DROP / REPAIR / CALL MECHANIC / BOARD), the objective,
 // the target (the job's next stop; while a load waits on its dock, that dock; with no job, the dock the objective
 // sends the pilot to), the second mark and the chip up to date. Wiring only: the journey is journey-wiring.js, the
 // screens work-ui-wiring.js.
@@ -20,13 +21,13 @@ const ACTION_UNLOAD = 'UNLOAD';
 const FIRE_MARK_UP_M = 12;
 
 /**
- * parts: { journey, docks, ui, skills, rescue, events, mechanic, passengers, cargo } (journey-wiring.js,
+ * parts: { journey, docks, ui, skills, rescue, events, mechanic, passengers, cargo, notes } (journey-wiring.js,
  * dock-wiring.js, work-ui-wiring.js, skill-wiring.js, rescue-wiring.js, events-wiring.js, mechanic-wiring.js,
- * passengers-wiring.js, cargo-wiring.js).
+ * passengers-wiring.js, cargo-wiring.js, transfer-note-wiring.js).
  * Returns { def: the task definition, tow() -> { paidUsd } or false }.
  */
 export function createWorkTask(sim, parts) {
-  const { journey, docks, ui, skills, rescue, events, mechanic, passengers, cargo } = parts;
+  const { journey, docks, ui, skills, rescue, events, mechanic, passengers, cargo, notes } = parts;
   const work = journey.work;
   /** The running task's context, to put the aircraft somewhere after a tow. */
   let live = null;
@@ -229,6 +230,7 @@ export function createWorkTask(sim, parts) {
     if (cargo.update(ctx.time)) refreshSoon();
     events.update(dt);
     mechanic.update(ctx.time);
+    notes.update();
     sim.map.setMark(rescue.mark() || mechanic.mark());
     showAction(ctx, dock);
     showHud(ctx, dock, dt);
@@ -254,6 +256,7 @@ export function createWorkTask(sim, parts) {
     cargo.hide();
     events.hide();
     mechanic.hide();
+    notes.hide();
     journey.end();
     ui.setChip(null);
     ui.hideSlip();

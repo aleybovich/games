@@ -6,6 +6,7 @@ import { PASSENGERS_LEAVE_M, PASSENGERS_NEAR_DOCK_M, PASSENGERS_SHOW_M, RESCUE_D
 import { aboardText, boardedByMove, carriesPeople, dockWords, waitingAtOrigin } from './passengers-model.js';
 import { lineAtWork } from './float-words-model.js';
 import { stoppedNear } from './skill-model.js';
+import { TRANSFER } from './transfer-note-model.js';
 
 /** A number from a job's id, so that two jobs from one dock bring different people. */
 function idNumber(id) {
@@ -21,9 +22,10 @@ function seedOf(job, site) {
 
 /**
  * journey: journey-wiring.js, docks: dock-wiring.js. -> { update(timeS) -> true when the passengers came aboard,
- * pickupWords(), notice(), busy(), drawing(), hide() }. pickupWords(): what the passengers on the dock ask of the pilot now (''
+ * pickupWords(), notice(), busy(), drawing(), transfer(), complete(), hide() }. pickupWords(): what the passengers on the dock ask of the pilot now (''
  * when nothing); notice(): the same for passengers put down and still to get out; busy(): they are coming aboard or
- * getting out at the dock the aircraft lies at.
+ * getting out at the dock the aircraft lies at; transfer(): that, for the Complete note ({ kind, moved, count }, or
+ * null); complete(): the rest of it at once -> true when it is over.
  */
 export function createPassengers(sim, journey, docks) {
   const plane = sim.plane;
@@ -33,7 +35,7 @@ export function createPassengers(sim, journey, docks) {
   const decks = new Map();
   /** The passengers of the job in the slot on the dock it was taken at: { jobId, scene, coming }. */
   let waiting = null;
-  /** Passengers put down at a dock, getting out and walking off: { scene, x, z }. */
+  /** Passengers put down at a dock, getting out and walking off: { scene, x, z, count }. */
   let leaving = null;
 
   /** The deck of a job's dock: the deck, null (none), or undefined while it is looked up. */
@@ -127,7 +129,7 @@ export function createPassengers(sim, journey, docks) {
     hideLeaving();
     const scene = service.showPassengers({ count: job.seats, seed: seedOf(job, job.dest), at: null });
     scene.land(deck);
-    leaving = { scene, x: job.dest.x, z: job.dest.z };
+    leaving = { scene, x: job.dest.x, z: job.dest.z, count: job.seats };
   }
 
   /**
@@ -167,13 +169,43 @@ export function createPassengers(sim, journey, docks) {
    * dock, the target still shows the way in.
    */
   function busy() {
+    const scene = boardingScene() || leavingScene();
+    return Boolean(scene) && scene.alongside();
+  }
+
+  /** The people asked aboard at the dock the aircraft is by and not all in yet: their scene, or null. */
+  function boardingScene() {
     const job = work.job;
-    if (waiting && waiting.coming && job && nearOrigin(job, RESCUE_DECK_STOP_M * 2) && !waiting.scene.aboard()) {
-      return waiting.scene.alongside();
-    }
-    if (!leaving || leaving.scene.ashore()) return false;
+    const coming = waiting && waiting.coming && job && nearOrigin(job, RESCUE_DECK_STOP_M * 2) && !waiting.scene.aboard();
+    return coming ? waiting.scene : null;
+  }
+
+  /** The people put down at the dock the aircraft is by and not all up on its deck yet: their scene, or null. */
+  function leavingScene() {
+    if (!leaving || leaving.scene.ashore()) return null;
     const near = Math.hypot(plane.pos.x - leaving.x, plane.pos.z - leaving.z) <= RESCUE_DECK_STOP_M * 2;
-    return near && leaving.scene.alongside();
+    return near ? leaving.scene : null;
+  }
+
+  /**
+   * What Complete may finish now (transfer-note-model.js): the boarding, or the getting out, under way at the float
+   * against the dock: { kind, moved, count }, or null.
+   */
+  function transfer() {
+    if (!busy()) return null;
+    const boarding = boardingScene();
+    const scene = boarding || leavingScene();
+    if (!scene.transfer()) return null;
+    return { kind: boarding ? TRANSFER.BOARDING : TRANSFER.GETTING_OUT, moved: scene.moved(), count: boarding ? work.job.seats : leaving.count };
+  }
+
+  /**
+   * Complete: the rest at once. Boarding, the last is in (update() then loads them and says so, as ever); getting
+   * out, they have walked off and are gone (update() then takes them away). -> true when it is over.
+   */
+  function complete() {
+    if (!transfer()) return false;
+    return (boardingScene() || leavingScene()).complete();
   }
 
   function hide() {
@@ -186,5 +218,5 @@ export function createPassengers(sim, journey, docks) {
   sim.on('reset', relocated);
   sim.on('rewind', relocated);
 
-  return { update, pickupWords, notice, busy, drawing, hide };
+  return { update, pickupWords, notice, busy, drawing, transfer, complete, hide };
 }

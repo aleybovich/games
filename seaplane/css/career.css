@@ -78,6 +78,25 @@
 .wk-radio-btn kbd{display:none;margin-left:5px;padding:1px 4px;border:1px solid currentColor;border-radius:3px;font:600 calc(10px + var(--tx))/1 var(--f-num);opacity:.7}
 @media (hover:hover) and (pointer:fine){.wk-radio-btn kbd{display:inline-block}}
 html[data-text-size="medium"] .wk-radio{max-width:216px}
+
+/* ---- the Complete note (bottom slot): while people or freight go between the aircraft and a dock, one line about it
+   and a small button that finishes the rest at once. Solid, like the messages; it takes its own touches, so a tap on
+   it never moves the stick ---- */
+.wk-xfer{pointer-events:auto;box-sizing:border-box;max-width:100%;display:flex;align-items:center;gap:8px;background:var(--msg-bg);
+  border:1px solid var(--line);border-left:3px solid var(--sel);border-radius:6px;padding:3px 3px 3px 9px;touch-action:manipulation}
+.wk-xfer-t{flex:1 1 auto;min-width:0;display:flex;flex-wrap:wrap;align-items:baseline;column-gap:.5em;font:600 calc(13px + var(--tx))/1.15 var(--f-num);letter-spacing:.03em;color:var(--ink)}
+.wk-xfer-w,.wk-xfer-n{white-space:nowrap}
+.wk-xfer-n{font-variant-numeric:tabular-nums;color:var(--sel)}
+.wk-xfer-n[hidden]{display:none}
+.wk-xfer-b{flex:0 0 auto;min-height:32px;padding:0 10px;border-radius:5px;border:1px solid rgba(111,224,255,.6);background:rgba(111,224,255,.16);color:var(--ink);
+  font:700 calc(13px + var(--tx))/1 var(--f-num);letter-spacing:.1em;text-transform:uppercase;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.wk-xfer-b:active{background:rgba(111,224,255,.34)}
+.wk-xfer-b:focus-visible{outline:2px solid var(--sel);outline-offset:2px}
+.wk-xfer-b kbd{display:none;margin-left:6px;padding:1px 4px;border:1px solid currentColor;border-radius:3px;font:600 calc(10px + var(--tx))/1 var(--f-num);opacity:.7}
+@media (hover:hover) and (pointer:fine){.wk-xfer-b kbd{display:inline-block}}
+@media (pointer:coarse){.wk-xfer-b{min-height:36px}}
+/* an upright phone: the line a size smaller, as the toast is there, so most notes stay on one line */
+@media (orientation:portrait) and (pointer:coarse){.wk-xfer{gap:6px;padding-left:7px}.wk-xfer-t{font-size:calc(12px + var(--tx))}.wk-xfer-b{padding:0 8px;letter-spacing:.07em}}
 /* a phone held sideways: the left slot has one row before the lever begins, so the card stands over the work chip
    at the bottom left, clear of the lever, its read-outs and the aircraft */
 @media (max-height:430px){.wk-radio{position:fixed;width:196px;left:calc(166px + env(safe-area-inset-left,0px));bottom:calc(46px + env(safe-area-inset-bottom,0px))}}

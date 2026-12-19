@@ -7,7 +7,8 @@ import { paintMesh } from '../rescue/paint-view.js';
 import { lineThrower } from '../rescue/people-model.js';
 import { throwerHand } from '../shared/dock-line-view.js';
 import {
-  createCrew, crewClear, crewWaitsForFloat, crewWantsEngineStopped, crewWantsMooring, pieceAt, piecesToGo, startCrew, stepCrew,
+  createCrew, crewAtWork, crewClear, crewWaitsForFloat, crewWantsEngineStopped, crewWantsMooring, finishCrew, pieceAt, piecesToGo,
+  startCrew, stepCrew,
 } from './crew-model.js';
 import { palletGeometry, pieceGeometry } from './piece-view.js';
 import { kindOf, palletSize, palletSpot } from './stack-model.js';
@@ -54,7 +55,8 @@ function createPieces(count, kinds, shadows) {
 
 /**
  * createCargoView(sim, { deck, count, kinds, mode, rand }) -> { update(timeS), start(), moved(), toGo(), done(),
- * clear(), stuck(), alongside(), landing(), engineStopped(), moored(), dockParty(), waitsForFloat(), lineHand(out), dispose() }. deck: a deck of deck-model.js; mode: 'load'
+ * atWork() (the load goes on or comes off now, a float against the deck), complete() (the rest of it at once ->
+ * true when the last piece is there), clear(), stuck(), alongside(), landing(), engineStopped(), moored(), dockParty(), waitsForFloat(), lineHand(out), dispose() }. deck: a deck of deck-model.js; mode: 'load'
  * (the pieces stand on the pallet) or 'unload' (they are in the cabin). start(): the work may begin (crew-model.js
  * startCrew). moored(): the aircraft is to be held to the dock while the hands work (shared/mooring.js).
  */
@@ -115,6 +117,11 @@ export function createCargoView(sim, spec) {
     env.timeS = timeS;
     watchPlane();
     stepCrew(crew, env, dt);
+    draw();
+  }
+
+  /** The hands, the pallet and the pieces where the model has them (nothing while the aircraft is far off). */
+  function draw() {
     const near = party.planeAwayM < RESCUE.PEOPLE_VISIBLE_M;
     crowd.object.visible = near;
     root.visible = near;
@@ -122,6 +129,14 @@ export function createCargoView(sim, spec) {
     crowd.update();
     showPallet();
     showPieces();
+  }
+
+  /** The rest of the work at once (crew-model.js finishCrew), with the aircraft where it lies; drawn at once too. */
+  function complete() {
+    watchPlane();
+    const over = finishCrew(crew, env);
+    draw();
+    return over;
   }
 
   function dispose() {
@@ -137,6 +152,8 @@ export function createCargoView(sim, spec) {
     moved: () => crew.moved,
     toGo: () => piecesToGo(crew),
     done: () => crew.done,
+    atWork: () => crewAtWork(crew),
+    complete,
     clear: () => crewClear(crew),
     stuck: () => crew.stuck,
     alongside: () => party.alongside,
