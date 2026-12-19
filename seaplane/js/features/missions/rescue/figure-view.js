@@ -116,10 +116,27 @@ function jacketCollar(paint) {
   paint.add(collar, JACKET.color);
 }
 
+/**
+ * A day pack on the back, with a lid and a strap down the front of either shoulder (a passenger's: look.bag
+ * 'backpack', in look.bagColor). Origin: the waist; the back is toward -z.
+ */
+function backpack(paint, look) {
+  const hex = look.bagColor;
+  paint.add(block(0.27, 0.34, 0.13).translate(0, 0.19, -0.17), hex);
+  paint.add(block(0.25, 0.06, 0.145).translate(0, 0.37, -0.168), hex);
+  paint.add(block(0.2, 0.12, 0.035).translate(0, 0.12, -0.25), hex);
+  for (const side of [-1, 1]) {
+    paint.add(block(0.04, 0.26, 0.018).translate(side * 0.085, 0.2, 0.108), FACE.belt);
+    paint.add(block(0.04, 0.05, 0.2).translate(side * 0.085, 0.345, -0.01), FACE.belt);
+  }
+}
+
 function torsoGeometry(look) {
   const paint = createPaint();
   shirt(paint, look);
-  lifeJacket(paint);
+  // anybody out on the water wears a life jacket; a passenger walking a dock (look.jacket false) does not
+  if (look.jacket !== false) lifeJacket(paint);
+  if (look.bag === 'backpack') backpack(paint, look);
   return paint.build();
 }
 

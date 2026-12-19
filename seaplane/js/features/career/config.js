@@ -89,12 +89,12 @@ export const HOMESTEAD_SUFFIXES = ['Cabin', 'Landing', 'Dock', 'Camp'];
 
 /**
  * The places that are more than a cabin (the record's `kind`, js/core/cabin-sites.js) are named after what they
- * are: the chunk's root with these words before and after it ("Heron Harbour", "Lindvik Light", "MV Osprey").
+ * are: the chunk's root with these words before and after it ("Heron Harbour", "Lindvik Lighthouse", "MV Osprey").
  * A plain cabin keeps the name the lattice gives it.
  */
 export const KIND_NAMES = {
   village: { before: '', after: ' Harbour' },
-  lighthouse: { before: '', after: ' Light' },
+  lighthouse: { before: '', after: ' Lighthouse' },
   logging: { before: '', after: ' Timber Camp' },
   research: { before: '', after: ' Station' },
   boat: { before: 'MV ', after: '' },
@@ -218,10 +218,18 @@ export const LONG_HAUL_RADIUS_M = 25000;
 export const SUPPLY_MIN_KG = 60;
 export const SUPPLY_STEP_KG = 10;
 export const SUPPLY_GOODS = ['Groceries', 'Propane', 'Timber', 'Hardware', 'Paint and tools', 'Feed and seed'];
+/**
+ * What a lighthouse station needs (it stands alone on its cape): food for the keepers, and materials to keep the
+ * tower and the houses standing against the weather.
+ */
+export const LIGHTHOUSE_NEEDS = {
+  food: ['Groceries', 'Provisions', 'Fresh water', 'Coffee and flour', 'Tinned food'],
+  building: ['Cement', 'Timber', 'Roofing felt', 'Window glass', 'Paint and tools', 'Lamp parts'],
+};
 /** What goes to a place that is more than a cabin, by its kind, instead of SUPPLY_GOODS. */
 export const KIND_GOODS = {
   village: ['Mail and parcels', 'Ice and bait', 'Groceries', 'Fishing gear', 'Engine parts', 'School books'],
-  lighthouse: ['Lamp parts', 'Mail and parcels', 'Groceries', 'Paint and tools', 'Fuel drums'],
+  lighthouse: LIGHTHOUSE_NEEDS.food.concat(LIGHTHOUSE_NEEDS.building),
   logging: ['Chainsaw parts', 'Diesel', 'Groceries', 'Wire rope', 'Hardware'],
   research: ['Instruments', 'Sample cases', 'Batteries', 'Groceries', 'Radio parts'],
   boat: ['Ice and bait', 'Net floats', 'Engine parts', 'Groceries'],
@@ -229,7 +237,7 @@ export const KIND_GOODS = {
 /** And who flies there, instead of PASSENGER_KINDS. */
 export const KIND_PASSENGERS = {
   village: [['a fisherman', 'fishermen'], ['a teacher', 'teachers'], ['a villager', 'villagers'], ['a weekender', 'weekenders']],
-  lighthouse: [['a lighthouse keeper', 'lighthouse keepers'], ['an inspector', 'inspectors']],
+  lighthouse: [['a lighthouse keeper', 'lighthouse keepers'], ['an inspector', 'inspectors'], ['a mason', 'masons']],
   logging: [['a logger', 'loggers'], ['a forester', 'foresters']],
   research: [['a scientist', 'scientists'], ['a student', 'students']],
   boat: [['a deckhand', 'deckhands'], ['a skipper', 'skippers']],
@@ -359,6 +367,14 @@ export const RESCUE_VILLAGE_REACH = 1.6;
 export const RESCUE_DECK_STOP_M = 40;
 /** The people of a finished rescue stay on the dock until the aircraft is this far away (m). */
 export const RESCUE_LEAVE_M = 400;
+/**
+ * The passengers of a job (passengers-wiring.js) are on the dock it was taken at while the aircraft is within
+ * PASSENGERS_SHOW_M of it; put somewhere farther than PASSENGERS_NEAR_DOCK_M from it (a reload, a tow), they came
+ * along. Those put down stay until the aircraft is PASSENGERS_LEAVE_M away (m).
+ */
+export const PASSENGERS_SHOW_M = 1500;
+export const PASSENGERS_NEAR_DOCK_M = 120;
+export const PASSENGERS_LEAVE_M = 300;
 /** The logbook entry type of a call answered, the colour of its mark on the map, and how long its thanks stay (s). */
 export const RESCUE_LOG_TYPE = 'rescue';
 export const RESCUE_MARK_COLOR = '#ff5347';
@@ -461,6 +477,11 @@ export const RESUME_MIN_CLEARANCE_M = 20;
 export const SLIP_SHOW_S = 6;
 /** Closer than this to the destination the objective says how to finish ("land and taxi to the berth"). */
 export const OBJECTIVE_NEAR_M = 1500;
+/**
+ * Closer than this the stop is where the aircraft lies (at its dock, the people or the load being moved): the
+ * objective says what to do without how far and which way (it would read "0.0 km SE": under 50 m).
+ */
+export const OBJECTIVE_HERE_M = 50;
 /** Logbook entry type of a job delivered or lost (flightlog `record`). */
 export const JOB_LOG_TYPE = 'job';
 

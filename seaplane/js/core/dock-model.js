@@ -97,7 +97,7 @@ function dockPost(list,tone,x,z,y0,y1,r,sides){
   list.push({kind:'post',x,z,y0,y1,r,sides,tone});
 }
 function createDockLayout(){
-  return {timber:[],roof:[],glass:[],skirt:[],lamp:null,windsock:null};
+  return {timber:[],roof:[],glass:[],skirt:[],shell:[],lamp:null,windsock:null};
 }
 // The skirt of a deck with its top at topY: the block x0..x1, z0..z1 from bottomY (default: cfg.skirt.bottomM) up to
 // the deck's top that the aircraft cannot enter. Give it the deck's outline as the aircraft meets it: out to the
@@ -278,39 +278,76 @@ function addShed(layout,x0,x1,z0,z1,floorY,wallM,riseM,overhangM,tone,trimTone,d
 /* ---- the dock of a cabin ---- */
 /**
  * spec: { pierZ0 (where the planked pier starts), pierY (its deck top; default deckY), headZ (centre of the head:
- *   the record's dock end), deckY (deck top of the head), ground(x, z) (model space; null: all water), seed (integer) }.
- * Model space as the cabin's: x along the shore, +z out to the water along the dock.
+ *   the record's dock end), deckY (deck top of the head; a floating head's above the water it floats on), ground(x, z)
+ *   (model space; null: all water), seed (integer), and for the variety (js/core/outpost-model.js, the record's
+ *   `dock`): style ('jetty' (default) | 'lpier' | 'quay' | 'pontoon'), jogZ and offsetX (an L: the corner and the
+ *   pier's line after it), rampTopZ (a pontoon: where the ramp leaves the pier), tones (the planks' palette), props
+ *   (what stands on the pier: names of DOCK_PROPS), stoneTones (a quay's) }.
+ * Model space as the cabin's: x along the shore, +z out to the water along the dock. Every style ends in the same
+ * head (the berth face, its fittings, the lamp corner and the windsock corner): a pontoon's floats and comes as its
+ * own layout, `float` (heights above the water), with the ramp down to it as `ramp` (its own space: hinged at the
+ * origin, reaching out along +z).
  */
 function layoutCabinDock(spec,cfg){
-  const layout=createDockLayout(),H=cfg.head,D=cfg.deck;
-  const deckY=spec.deckY,halfW=H.widthM/2,halfD=H.depthM/2,halfPier=D.widthM/2;
-  const headZ0=spec.headZ-halfD,headZ1=spec.headZ+halfD;
-  // the pier, from the end of the steps to the head
-  if(headZ0-spec.pierZ0>0.05){
-    const pierY=spec.pierY==null?deckY:spec.pierY; // the walk may arrive a step above the head on a short dock
-    addPlankDeck(layout,cfg,-halfPier,halfPier,spec.pierZ0,headZ0,pierY,false,spec.seed);
-    addPileBents(layout,cfg,spec.ground,halfPier,spec.pierZ0+cfg.pile.spacingM/2,headZ0-cfg.cap.widthM,pierY);
-    addDeckSkirt(layout,cfg,-halfPier-cfg.cap.overhangM,halfPier+cfg.cap.overhangM,spec.pierZ0,headZ0,pierY);
+  const c=spec.tones?withPlankTones(cfg,spec.tones):cfg,style=spec.style||'jetty',layout=createDockLayout();
+  if(style==='lpier')addLPier(layout,c,spec);
+  else if(style==='quay')addStoneQuay(layout,c,spec);
+  else if(style==='pontoon')addPontoonPier(layout,c,spec);
+  else addStraightPier(layout,c,spec,spec.headZ-c.head.depthM/2);
+  if(style==='pontoon'){
+    layout.float=layoutPontoonHead(c,spec);
+    layout.ramp=layoutRamp(c,spec.headZ-c.head.depthM/2-spec.rampTopZ);
+    layout.windsock=layout.float.windsock;
+  } else {
+    addCabinHead(layout,c,spec,style==='quay');
   }
-  // the head: planks along z, across the pier's
-  addPlankDeck(layout,cfg,-halfW,halfW,headZ0,headZ1,deckY,true,spec.seed+1);
-  addHeadPiles(layout,cfg,spec.ground,spec.headZ,deckY);
+  addPierProps(layout,c,spec,style);
+  return layout;
+}
+// The config with another palette of plank tones (a dock's own weathering).
+function withPlankTones(cfg,tones){
+  return Object.assign({},cfg,{deck:Object.assign({},cfg.deck,{tones})});
+}
+// The pier from the end of the steps straight out along the dock line to z1, on pairs of piles.
+function addStraightPier(layout,cfg,spec,z1){
+  if(z1-spec.pierZ0<=0.05)return;
+  const halfPier=cfg.deck.widthM/2,pierY=spec.pierY==null?spec.deckY:spec.pierY; // the walk may arrive a step above the head on a short dock
+  addPlankDeck(layout,cfg,-halfPier,halfPier,spec.pierZ0,z1,pierY,false,spec.seed);
+  addPileBents(layout,cfg,spec.ground,halfPier,spec.pierZ0+cfg.pile.spacingM/2,z1-cfg.cap.widthM,pierY);
+  addDeckSkirt(layout,cfg,-halfPier-cfg.cap.overhangM,halfPier+cfg.cap.overhangM,spec.pierZ0,z1,pierY);
+}
+// The head: planks along z (across the pier's), piles in a grid, the berth face with fenders, bollards, cleats and a
+// ladder, the lamp at the shoreward -x corner with crates and a drum, the +x corner free for a windsock. On a stone
+// quay the head is stone too (addStoneQuay), and only its fittings are added here.
+function addCabinHead(layout,cfg,spec,stone){
+  const H=cfg.head,deckY=spec.deckY,halfW=H.widthM/2,halfD=H.depthM/2;
+  const headZ0=spec.headZ-halfD,headZ1=spec.headZ+halfD;
+  if(!stone){
+    addPlankDeck(layout,cfg,-halfW,halfW,headZ0,headZ1,deckY,true,spec.seed+1);
+    addHeadPiles(layout,cfg,spec.ground,spec.headZ,deckY);
+  }
   addFenderFace(layout,cfg,-halfW,halfW,headZ1,1,deckY);
   addFasciaEnd(layout,cfg,-halfW,-1,headZ0,headZ1,deckY);
   addFasciaEnd(layout,cfg,halfW,1,headZ0,headZ1,deckY);
   addDeckSkirt(layout,cfg,-halfW-cfg.fascia.thicknessM,halfW+cfg.fascia.thicknessM,headZ0,headZ1+dockFenderReach(cfg),deckY);
   // berth side: bollards at the corners, cleats between them, the ladder near the +x end
   const B=cfg.bollard,C=cfg.cleat;
-  for(const side of [-1,1])addBollard(layout,cfg,spec.ground,side*(halfW-B.insetM),headZ1-B.insetM,deckY);
+  for(const side of [-1,1]){
+    if(stone)addPostBollard(layout,cfg,side*(halfW-B.insetM),headZ1-B.insetM,deckY);
+    else addBollard(layout,cfg,spec.ground,side*(halfW-B.insetM),headZ1-B.insetM,deckY);
+  }
   for(const side of [-1,1])addCleat(layout,cfg,side*C.offsetM,headZ1-C.insetM,deckY);
   addLadder(layout,cfg,halfW-cfg.ladder.endInsetM,headZ1+cfg.fender.sizeM+cfg.fascia.thicknessM,1,deckY);
-  // the shoreward corners: the lamp at -x, crates and the drum beside it; +x is kept free for a windsock
-  const L=cfg.lamp;
-  layout.lamp=addLampPost(layout,cfg,-halfW+L.insetM,headZ0+L.insetM,deckY,L.headPoleHeightM);
-  addCrates(layout,cfg,-halfW+1.2,spec.headZ+0.25,deckY);
-  addDrum(layout,cfg,-halfW+0.55,spec.headZ+0.7,deckY);
-  layout.windsock=dockWindsockSpot(cfg,spec.headZ,deckY);
-  return layout;
+  addHeadCorner(layout,cfg,spec.headZ,deckY);
+}
+// The shoreward corners of a head: the lamp at -x (a floating head's stands on the pier: noLamp), crates and the
+// drum beside it; +x is kept free for a windsock.
+function addHeadCorner(layout,cfg,headZ,deckY,noLamp){
+  const L=cfg.lamp,halfW=cfg.head.widthM/2,headZ0=headZ-cfg.head.depthM/2;
+  if(!noLamp)layout.lamp=addLampPost(layout,cfg,-halfW+L.insetM,headZ0+L.insetM,deckY,L.headPoleHeightM);
+  addCrates(layout,cfg,-halfW+1.2,headZ+0.25,deckY);
+  addDrum(layout,cfg,-halfW+0.55,headZ+0.7,deckY);
+  layout.windsock=dockWindsockSpot(cfg,headZ,deckY);
 }
 // Piles under the head in a grid; the berth-side corners are the bollards (added on their own).
 function addHeadPiles(layout,cfg,ground,headZ,deckY){
@@ -331,6 +368,239 @@ function addHeadPiles(layout,cfg,ground,headZ,deckY){
 function dockWindsockSpot(cfg,headZ,deckY){
   const inset=cfg.windsockInsetM;
   return {x:cfg.head.widthM/2-inset,y:deckY,z:headZ-cfg.head.depthM/2+inset};
+}
+
+/* ---- the variety of the cabin docks (the record's `dock`; js/core/outpost-model.js picks the rest) ---- */
+const DOCK_LOOKS={
+  // plank palettes: weathered brown (the original), silvered grey, fresh pine, dark tarred
+  plankTones:[
+    [0xa4835f,0x8c6d4f,0xb08f6a,0x7d6046,0x987657,0xa98a66],
+    [0x9d988e,0x8a857c,0xaaa59a,0x7b776f,0x949087,0xb2ada2],
+    [0xc29a62,0xb38b56,0xcfa872,0xa98250,0xbe9661,0xc9a46e],
+    [0x5d4c3d,0x4f4135,0x685646,0x473a30,0x614f40,0x6d5a49],
+  ],
+  stoneTones:[0x8b8d8a,0x7d807c,0x979893,0x6f726e,0x8a867e,0x9a948a],
+  capStone:0xa3a39c,
+  ironTone:0x2a2c2e,
+  // things that stand along one edge of a pier, near its shore end, leaving the walk clear
+  props:['barrels','pots','rope','barrels','net','crates'],
+  quay:{halfWidthM:1.5,course:0.45,blockM:[1.1,1.45,0.9,1.3,1.6],proudM:0.03,capM:0.22},
+  lpier:{},
+  pontoon:{floatDepthM:0.55,floatWidthM:1.1,landingM:2.4,landingWidthM:3},
+  ramp:{widthM:1.2,landingM:0.45,railM:0.9,tone:0x6b5a48,railTone:0x8d9296},
+};
+
+/** How a cabin's dock is dressed, by its seed: { tones (planks), props (names), stoneTones }. */
+function dockLookOf(seed){
+  const pick=(i,n)=>{
+    let h=Math.imul(i+31,0x9e3779b1)^Math.imul(seed+3,0x85ebca77);
+    h=Math.imul(h^(h>>>15),0x2c1b3c6d);
+    return ((h^(h>>>13))>>>0)%n;
+  };
+  const P=DOCK_LOOKS.props,count=pick(2,3);
+  const props=[];
+  for(let k=0;k<count;k++){
+    const name=P[pick(3+k,P.length)];
+    if(props.indexOf(name)<0)props.push(name);
+  }
+  return {tones:DOCK_LOOKS.plankTones[pick(1,DOCK_LOOKS.plankTones.length)],props,stoneTones:DOCK_LOOKS.stoneTones};
+}
+
+// Moves parts list[from..] by dx along x (a pier laid out on the dock line, put beside it).
+function shiftDockParts(list,from,dx){
+  for(let i=from;i<list.length;i++){
+    const p=list[i];
+    if(p.kind==='post')p.x+=dx;
+    else {p.x0+=dx;p.x1+=dx;}
+  }
+}
+// A straight run of pier along z from z0 to z1 with its centre line at x: planks, pairs of piles, the skirt.
+function addPierRun(layout,cfg,ground,x,z0,z1,topY,seed){
+  if(z1-z0<=0.05)return;
+  const marks={timber:layout.timber.length,skirt:layout.skirt.length},halfPier=cfg.deck.widthM/2;
+  const local=ground?(px,pz)=>ground(px+x,pz):null;
+  addPlankDeck(layout,cfg,-halfPier,halfPier,z0,z1,topY,false,seed);
+  addPileBents(layout,cfg,local,halfPier,z0+cfg.pile.spacingM/2,z1-cfg.cap.widthM,topY);
+  addDeckSkirt(layout,cfg,-halfPier-cfg.cap.overhangM,halfPier+cfg.cap.overhangM,z0,z1,topY);
+  shiftDockParts(layout.timber,marks.timber,x);
+  shiftDockParts(layout.skirt,marks.skirt,x);
+}
+// A landing across a pier: planks along z over x0..x1, z0..z1, two rows of piles, fascia on its open ends.
+function addLanding(layout,cfg,ground,x0,x1,z0,z1,topY,seed){
+  addPlankDeck(layout,cfg,x0,x1,z0,z1,topY,true,seed);
+  const capTop=dockFrameBottom(cfg,topY),capBottom=capTop-cfg.cap.heightM,inset=cfg.stringer.insetM;
+  const cols=Math.max(2,Math.ceil((x1-x0)/cfg.pile.spacingM)+1);
+  for(let c=0;c<cols;c++){
+    const x=x0+inset+(x1-x0-2*inset)*c/(cols-1);
+    for(const z of [z0+inset,z1-inset])addPile(layout,cfg,ground,x,z,capBottom);
+    dockBox(layout.timber,cfg.cap.tone,x-cfg.cap.widthM/2,x+cfg.cap.widthM/2,capBottom,capTop,z0+0.05,z1-0.05);
+  }
+  addFasciaEnd(layout,cfg,x0,-1,z0,z1,topY);
+  addFasciaEnd(layout,cfg,x1,1,z0,z1,topY);
+  addDeckSkirt(layout,cfg,x0-cfg.fascia.thicknessM,x1+cfg.fascia.thicknessM,z0,z1,topY);
+}
+
+/* An L-shaped pier: straight out along the dock line to the corner (jogZ), a landing across to offsetX, then a pier
+   along x = offsetX that meets the head at its +x end. */
+function addLPier(layout,cfg,spec){
+  const half=cfg.deck.widthM/2,pierY=spec.pierY==null?spec.deckY:spec.pierY,headZ0=spec.headZ-cfg.head.depthM/2;
+  const jogZ=spec.jogZ,x=spec.offsetX;
+  addStraightPier(layout,cfg,spec,jogZ-half);
+  addLanding(layout,cfg,spec.ground,-half,x+half,jogZ-half,jogZ+half,pierY,spec.seed+5);
+  addPierRun(layout,cfg,spec.ground,x,jogZ+half,headZ0,spec.deckY,spec.seed+6);
+  // a bollard at the outer corner of the landing, where a skiff ties up
+  addBollard(layout,cfg,spec.ground,-half+cfg.bollard.insetM,jogZ+half-cfg.bollard.insetM,pierY);
+}
+
+/* A short stone quay: a causeway of dressed stone from the end of the steps to a stone head of the same size as a
+   timber one, capped with slabs, the timber berth face, fenders and fittings of every dock on it. */
+function addStoneQuay(layout,cfg,spec){
+  const Q=DOCK_LOOKS.quay,H=cfg.head,deckY=spec.deckY,headZ0=spec.headZ-H.depthM/2,headZ1=spec.headZ+H.depthM/2;
+  const tones=spec.stoneTones||DOCK_LOOKS.stoneTones,seed=spec.seed||0;
+  const ground=spec.ground||(()=>-3),bottomAt=(x,z)=>Math.max(-3,Math.min(ground(x,z),0)-0.6);
+  if(headZ0-spec.pierZ0>0.05){
+    addStoneBlock(layout,-Q.halfWidthM,Q.halfWidthM,spec.pierZ0,headZ0,deckY,bottomAt,tones,seed,'quay');
+    addDeckSkirt(layout,cfg,-Q.halfWidthM-Q.proudM,Q.halfWidthM+Q.proudM,spec.pierZ0,headZ0,deckY);
+  }
+  addStoneBlock(layout,-H.widthM/2,H.widthM/2,headZ0,headZ1,deckY,bottomAt,tones,seed+9,'head');
+  // iron mushroom bollards along the causeway
+  for(let z=spec.pierZ0+3;z<headZ0-1.5;z+=5)addPostBollard(layout,cfg,(seed%2?1:-1)*(Q.halfWidthM-0.3),z,deckY);
+}
+// A block of dressed stone over x0..x1, z0..z1 up to topY: its core, courses of blocks on its open faces (not the face
+// a head shares with its causeway), and cap slabs. Every block's tone comes from the stone palette by a hash.
+function addStoneBlock(layout,x0,x1,z0,z1,topY,bottomAt,tones,seed,what){
+  const Q=DOCK_LOOKS.quay,capY=topY-Q.capM;
+  let low=Infinity;
+  for(const x of [x0,(x0+x1)/2,x1])for(const z of [z0,(z0+z1)/2,z1])low=Math.min(low,bottomAt(x,z));
+  dockBox(layout.timber,tones[3],x0+Q.proudM,x1-Q.proudM,low,capY,z0+Q.proudM,z1-Q.proudM);
+  let n=0;
+  const tone=()=>tones[(Math.imul(seed+n++,0x9e3779b1)>>>7)%tones.length];
+  const courses=[];
+  for(let y=capY;y>Math.max(low,-0.9);y-=Q.course)courses.push([Math.max(low,y-Q.course),y]);
+  // the long faces (x0 and x1) and the seaward end (z1); a head also its shoreward face beside the causeway
+  const faces=[['x',x0,-1,z0,z1],['x',x1,1,z0,z1],['z',z1,1,x0,x1]];
+  if(what==='head')faces.push(['z',z0,-1,x0,-Q.halfWidthM],['z',z0,-1,Q.halfWidthM,x1]);
+  courses.forEach(([y0,y1],row)=>{
+    for(const [axis,at,dir,a0,a1] of faces){
+      let a=a0-(row%2)*0.45;
+      for(let k=0;a<a1;k++){
+        const len=Q.blockM[(k+row+seed)%Q.blockM.length],b=Math.min(a1,a+len),from=Math.max(a0,a);
+        if(b-from>0.08){
+          if(axis==='x')dockBox(layout.timber,tone(),at,at+dir*Q.proudM,y0+0.02,y1-0.02,from+0.02,b-0.02);
+          else dockBox(layout.timber,tone(),from+0.02,b-0.02,y0+0.02,y1-0.02,at,at+dir*Q.proudM);
+        }
+        a=b;
+      }
+    }
+  });
+  // cap slabs across the top, a little proud, the walk's surface
+  const across=what==='head';
+  const a0=across?x0:z0,a1=across?x1:z1;
+  for(let a=a0,k=0;a<a1-0.05;k++){
+    const b=Math.min(a1,a+Q.blockM[(k+seed)%Q.blockM.length]*0.8);
+    if(across)dockBox(layout.timber,k%3?DOCK_LOOKS.capStone:tone(),a+0.01,b-0.01,capY,topY,z0-0.04,z1+0.04);
+    else dockBox(layout.timber,k%3?DOCK_LOOKS.capStone:tone(),x0-0.04,x1+0.04,capY,topY,a+0.01,b-0.01);
+    a=b;
+  }
+}
+
+/* A pier for a floating head: straight out along the dock line to a landing where the ramp leaves it (rampTopZ), with
+   the dock's lamp on it. */
+function addPontoonPier(layout,cfg,spec){
+  const P=DOCK_LOOKS.pontoon,pierY=spec.pierY==null?cfg.home.pier.deckM:spec.pierY,half=P.landingWidthM/2;
+  const landingZ0=spec.rampTopZ-P.landingM;
+  addStraightPier(layout,cfg,Object.assign({},spec,{pierY,deckY:pierY}),landingZ0);
+  addLanding(layout,cfg,spec.ground,-half,half,landingZ0,spec.rampTopZ,pierY,spec.seed+7);
+  addBollard(layout,cfg,spec.ground,half-cfg.bollard.insetM,spec.rampTopZ-cfg.bollard.insetM,pierY);
+  // the dock lamp at the landing's -x corner, where the ramp leaves (it lights the way down; the head floats)
+  layout.lamp=addLampPost(layout,cfg,-half+cfg.lamp.insetM,spec.rampTopZ-cfg.lamp.insetM,pierY,cfg.lamp.headPoleHeightM);
+}
+/* The floating head (heights above the water it floats on): the planked deck of a head on two floats, the berth face
+   with fenders, bollards bolted to the deck, cleats, a short ladder, the crates and the drum, the windsock corner. One
+   draw call: its lamp stands on the pier. */
+function layoutPontoonHead(cfg,spec){
+  const layout=createDockLayout(),H=cfg.head,P=DOCK_LOOKS.pontoon,deckY=spec.deckY,halfW=H.widthM/2;
+  const headZ0=spec.headZ-H.depthM/2,headZ1=spec.headZ+H.depthM/2;
+  const frameBottom=addPlankDeck(layout,cfg,-halfW,halfW,headZ0,headZ1,deckY,true,spec.seed+1);
+  for(const z of [headZ0+H.depthM*0.27,headZ1-H.depthM*0.27]){
+    dockBox(layout.timber,cfg.home.pontoonM.tone,-halfW+0.3,halfW-0.3,frameBottom-P.floatDepthM,frameBottom,z-P.floatWidthM/2,z+P.floatWidthM/2);
+  }
+  addFenderFace(layout,cfg,-halfW,halfW,headZ1,1,deckY);
+  for(const t of layout.timber)if(t.tone===cfg.fender.tone)t.y0=frameBottom-0.15;
+  addFasciaEnd(layout,cfg,-halfW,-1,headZ0,headZ1,deckY);
+  addFasciaEnd(layout,cfg,halfW,1,headZ0,headZ1,deckY);
+  addDeckSkirt(layout,cfg,-halfW-cfg.fascia.thicknessM,halfW+cfg.fascia.thicknessM,headZ0,headZ1+dockFenderReach(cfg),deckY,frameBottom-P.floatDepthM);
+  const B=cfg.bollard,C=cfg.cleat;
+  for(const side of [-1,1])addPostBollard(layout,cfg,side*(halfW-B.insetM),headZ1-B.insetM,deckY);
+  for(const side of [-1,1])addCleat(layout,cfg,side*C.offsetM,headZ1-C.insetM,deckY);
+  const L=cfg.ladder,face=headZ1+cfg.fender.sizeM+cfg.fascia.thicknessM,x=halfW-L.endInsetM,half=L.widthM/2,r=L.railM/2,z=face+L.standOffM+r;
+  for(const s of [-1,1])dockBox(layout.timber,L.tone,x+s*half-r,x+s*half+r,frameBottom-0.5,deckY+L.aboveDeckM,z-r,z+r);
+  for(let y=frameBottom-0.3;y<deckY-0.1;y+=L.rungSpacingM)dockBox(layout.timber,L.tone,x-half,x+half,y-L.rungM/2,y+L.rungM/2,z-L.rungM/2,z+L.rungM/2);
+  addHeadCorner(layout,cfg,spec.headZ,deckY,true);
+  return layout;
+}
+/* The ramp from the pier down to a floating head, in its own space: hinged at the origin (the top of the pier's
+   end), reaching out along +z, flat; the view turns it about x to rest on the head. Planks across it, a handrail on
+   either side, a short landing plate at its far end. */
+function layoutRamp(cfg,reachM){
+  const R=DOCK_LOOKS.ramp,layout=createDockLayout(),len=reachM+R.landingM,half=R.widthM/2;
+  addPlankDeck(layout,cfg,-half,half,0,len,0,false,17);
+  for(const side of [-1,1]){
+    const x=side*(half-0.04);
+    dockBox(layout.timber,R.tone,x-0.04,x+0.04,-0.3,-0.06,0,len-R.landingM);
+    dockBox(layout.timber,R.railTone,x-0.025,x+0.025,R.railM-0.03,R.railM,0,len-R.landingM);
+    for(const z of [0.05,(len-R.landingM)/2,len-R.landingM-0.05])dockBox(layout.timber,R.railTone,x-0.025,x+0.025,0,R.railM,z-0.025,z+0.025);
+  }
+  return layout;
+}
+
+/* ---- what stands on a pier ---- */
+// Small things along the -x edge of the pier near its shore end, never in the walk's middle (it keeps 1.1 m clear):
+// a pair of barrels, a stack of lobster pots, a coil of rope, a heap of net, a crate. On a quay along its side.
+function addPierProps(layout,cfg,spec,style){
+  const props=spec.props||[];
+  if(!props.length)return;
+  const half=style==='quay'?DOCK_LOOKS.quay.halfWidthM:cfg.deck.widthM/2;
+  const y=style==='pontoon'?(spec.pierY==null?cfg.home.pier.deckM:spec.pierY):(spec.pierY==null?spec.deckY:spec.pierY);
+  const end=style==='lpier'?spec.jogZ-cfg.deck.widthM/2-0.4:style==='pontoon'?spec.rampTopZ-DOCK_LOOKS.pontoon.landingM-0.3:spec.headZ-cfg.head.depthM/2-1.2;
+  let z=spec.pierZ0+1.2;
+  for(const name of props){
+    if(z>end-0.8)break;
+    z+=addPierProp(layout,cfg,name,-half+0.38,z,y,spec.seed||0)+0.5;
+  }
+}
+// One prop with its middle at x, z (its far side to the pier's -x edge); returns how much of the pier it takes along z.
+function addPierProp(layout,cfg,name,x,z,y,seed){
+  const T={wood:0x7a5a3a,hoop:0x2f2a26,blue:0x2d5d8e,pot:0x3e4a3c,potFrame:0x6b5a44,rope:0xc8b48a,net:0x3d5a4f,float:0xd8572a};
+  if(name==='barrels'){
+    const tone=seed%2?T.blue:T.wood;
+    for(const dz of [0,0.66]){
+      dockPost(layout.timber,tone,x,z+dz,y,y+0.85,0.29,10);
+      if(tone===T.wood)for(const f of [0.2,0.75])dockPost(layout.timber,T.hoop,x,z+dz,y+0.85*f-0.02,y+0.85*f+0.02,0.3,10);
+    }
+    return 0.95;
+  }
+  if(name==='pots'){
+    for(let k=0;k<3;k++){
+      const py=y+(k===2?0.42:0),pz=z+(k===2?0.3:k*0.6);
+      dockBox(layout.timber,T.potFrame,x-0.3,x+0.3,py,py+0.42,pz-0.27,pz+0.27);
+      dockBox(layout.timber,T.pot,x-0.31,x+0.31,py+0.06,py+0.36,pz-0.28,pz+0.28);
+    }
+    return 1.2;
+  }
+  if(name==='rope'){
+    dockPost(layout.timber,T.rope,x,z,y,y+0.12,0.32,10);
+    dockPost(layout.timber,T.rope,x,z,y+0.12,y+0.22,0.27,10);
+    return 0.7;
+  }
+  if(name==='net'){
+    dockBox(layout.timber,T.net,x-0.3,x+0.3,y,y+0.28,z-0.5,z+0.5,0.2);
+    dockBox(layout.timber,T.net,x-0.22,x+0.22,y+0.28,y+0.42,z-0.3,z+0.35,0.5);
+    for(const dz of [-0.35,0.1,0.42])dockPost(layout.timber,T.float,x+0.05,z+dz,y+0.28,y+0.4,0.08,6);
+    return 1.1;
+  }
+  addCrate(layout,cfg,x,z,y,0.6,0.15);
+  return 0.7;
 }
 
 /* ---- the home dock ---- */
@@ -555,6 +825,30 @@ function layoutFarSite(spec,cfg){
   const bottom=spec.deckY-F.deckThicknessM,headZ0=spec.headZ-H.depthM/2;
   if(headZ0>spec.shoreZ)dockBox(layout.timber,F.deckTone,-halfPier,halfPier,bottom,spec.deckY,spec.shoreZ,headZ0);
   dockBox(layout.timber,F.deckTone,-H.widthM/2,H.widthM/2,bottom,spec.deckY,headZ0,spec.headZ+H.depthM/2);
+  return layout;
+}
+
+/**
+ * A cabin's dock of any style (layoutCabinDock) as a few slabs, for chunks too coarse for the full model. spec: {
+ * style, shoreZ, headZ, deckY (the head's), pierY (the pier's), jogZ, offsetX (an L-shaped pier), rampTopZ (a
+ * pontoon) }. A floating head's
+ * slab stands at its deck height above the calm sea.
+ */
+function layoutFarDock(spec,cfg){
+  const layout=createDockLayout(),F=cfg.far,H=cfg.head,half=spec.style==='quay'?DOCK_LOOKS.quay.halfWidthM:cfg.deck.widthM/2;
+  const pierY=spec.pierY==null?spec.deckY:spec.pierY,headZ0=spec.headZ-H.depthM/2;
+  const slab=(x0,x1,z0,z1,y)=>{if(z1-z0>0.05)dockBox(layout.timber,F.deckTone,x0,x1,y-F.deckThicknessM,y,z0,z1);};
+  if(spec.style==='lpier'){
+    slab(-half,half,spec.shoreZ,spec.jogZ+half,pierY);
+    slab(half,spec.offsetX+half,spec.jogZ-half,spec.jogZ+half,pierY);
+    slab(spec.offsetX-half,spec.offsetX+half,spec.jogZ+half,headZ0,pierY);
+  } else if(spec.style==='pontoon'){
+    slab(-half,half,spec.shoreZ,spec.rampTopZ,pierY);
+    slab(-DOCK_LOOKS.ramp.widthM/2,DOCK_LOOKS.ramp.widthM/2,spec.rampTopZ,headZ0,(pierY+spec.deckY)/2);
+  } else {
+    slab(-half,half,spec.shoreZ,headZ0,pierY);
+  }
+  slab(-H.widthM/2,H.widthM/2,headZ0,spec.headZ+H.depthM/2,spec.deckY);
   return layout;
 }
 

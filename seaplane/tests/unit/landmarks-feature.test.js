@@ -9,7 +9,7 @@ import {
 import {
   findReport, kindWord, landmarkName, nameRoot, sightingReport, sightOf, siteWord,
 } from '../../js/features/landmarks/names-model.js';
-import { KIND_GOODS, KIND_NAMES, KIND_PASSENGERS, KIND_WORDS, PASSENGER_KINDS, SUPPLY_GOODS } from '../../js/features/career/config.js';
+import { KIND_GOODS, KIND_NAMES, KIND_PASSENGERS, KIND_WORDS, LIGHTHOUSE_NEEDS, PASSENGER_KINDS, SUPPLY_GOODS } from '../../js/features/career/config.js';
 import { cabinName, nameForChunk } from '../../js/features/career/names-model.js';
 import { discoveryReport } from '../../js/features/career/query-model.js';
 import { drawJob } from '../../js/features/career/job-model.js';
@@ -171,7 +171,7 @@ test('a village, a lighthouse station, a camp, a station and a boat are named af
   assert.equal(cabinName('2,0'), nameForChunk(2, 0), 'an id alone');
   const root = nameForChunk(2, 0).split(' ')[0];
   assert.equal(cabinName(Object.assign({ kind: 'village' }, at)), root + ' Harbour');
-  assert.equal(cabinName(Object.assign({ kind: 'lighthouse' }, at)), root + ' Light');
+  assert.equal(cabinName(Object.assign({ kind: 'lighthouse' }, at)), root + ' Lighthouse');
   assert.equal(cabinName(Object.assign({ kind: 'boat' }, at)), 'MV ' + root);
   for (const kind of Object.keys(KIND_NAMES)) {
     assert.ok(KIND_WORDS[kind] && KIND_GOODS[kind].length >= 3 && KIND_PASSENGERS[kind].length >= 2, kind);
@@ -214,6 +214,23 @@ test('a dock knows its kind only when it is more than a cabin, and jobs to it ca
       assert.ok(KIND_PASSENGERS.research.some(words => toStation.goods.indexOf(words[0]) >= 0 || toStation.goods.indexOf(words[1]) >= 0), toStation.goods);
     }
   }
+});
+
+test('a lighthouse station on its cape is supplied with food and building materials, and nothing else', () => {
+  const origin = { id: 'home', name: 'Home', x: 0, z: 0 };
+  const capacity = { cargoKg: 400, seats: 3 };
+  const dest = { id: '3,2', name: 'Skarvøy Lighthouse', x: 3000, z: 900, kind: 'lighthouse' };
+  const seen = { food: new Set(), building: new Set() };
+  for (let seed = 1; seed <= 120; seed++) {
+    const job = drawJob(seededRand(seed), { id: 'j', origin, dest, capacity, special: false, newPlace: false, payFactor: 1 });
+    if (job.kind !== 'supply') continue;
+    const need = LIGHTHOUSE_NEEDS.food.indexOf(job.goods) >= 0 ? 'food' : LIGHTHOUSE_NEEDS.building.indexOf(job.goods) >= 0 ? 'building' : null;
+    assert.ok(need, `${job.goods} is food or building material`);
+    seen[need].add(job.goods);
+  }
+  assert.ok(seen.food.size >= 3 && seen.building.size >= 3, `food: ${[...seen.food]}; building: ${[...seen.building]}`);
+  assert.deepEqual(KIND_GOODS.lighthouse, LIGHTHOUSE_NEEDS.food.concat(LIGHTHOUSE_NEEDS.building));
+  assert.match(cabinName({ kind: 'lighthouse', cx: 3, cz: 2 }), / Lighthouse$/);
 });
 
 /* ---------- the scenic tour ---------- */

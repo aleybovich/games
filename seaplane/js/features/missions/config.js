@@ -218,6 +218,34 @@ export const RESCUE = Object.freeze({
 });
 
 
+/* ------------------ Passengers of a work job (passengers/, ARCHITECTURE 4.15) ------------------ */
+export const PASSENGERS = Object.freeze({
+  /* each next passenger comes into the picture this long after the one before (s) */
+  ARRIVE_GAP_S: 1.4,
+  /* a person fades in or out over this much of the way (m) */
+  FADE_M: 1.8,
+  /* they come down a cabin dock's walk from this far up it at most (m; 2 m short of its shore end on a shorter one) */
+  CABIN_UP_M: 7,
+  /* at home they come this far along the pier (m) before the gangway */
+  PIER_WALK_M: 9,
+  /* the share of them with a day pack on their back */
+  PACK_SHARE: 0.5,
+  /* In single file between the dock and the cabin door (passengers/file-model.js). The step between the deck and a
+     float, and the climb in or out at the door, take this long (s; the moves of rescue/pose-model.js done briskly) */
+  STEP_S: 1.5,
+  CLIMB_S: 2.3,
+  /* the next climbs in (or starts out) once the one before is this far through the climb (share of it) */
+  DOOR_FREE_SHARE: 0.75,
+  /* the next steps down onto the float where somebody climbs in once that one is this far up (share of the climb) */
+  STEP_AFTER_SHARE: 0.35,
+  /* nobody steps down onto a float closer than this to somebody standing on it, nor up onto a deck closer than this
+     to somebody on it (m, between their middles) */
+  FLOAT_CLEAR_M: 1.0,
+  DECK_CLEAR_M: 0.9,
+  /* somebody walking keeps their distance from those in front of them, within this angle of the way they face (deg) */
+  AHEAD_CONE_DEG: 65,
+});
+
 /* ------------------ Skill jobs (the 'missions' service) ------------------ */
 /** What the missions offer the work mode's skill jobs through the 'missions' service (skills/, ARCHITECTURE 4.15). */
 export const SKILLS = Object.freeze({

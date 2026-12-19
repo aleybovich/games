@@ -7,7 +7,7 @@ import { launchGame } from '../harness/game.mjs';
 
 // the nearest of each kind to home (tests/unit/landmark-sites.test.js checks that the world holds every kind)
 const LANDMARKS = { lighthouse: [-1, -2], glacier: [-2, 1], waterfall: [2, -3], cannery: [-2, 4], hotspring: [-5, 2], stacks: [-1, -4], wreck: [-5, -3] };
-const SITES = { village: [2, 0], lighthouse: [-3, -1], boat: [0, -4], research: [-2, 5] };
+const SITES = { village: [2, 0], lighthouse: [3, 2], boat: [0, -4], research: [-2, 5] };
 
 let game;
 before(async () => {

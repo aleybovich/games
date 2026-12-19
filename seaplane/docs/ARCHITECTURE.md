@@ -23,7 +23,9 @@ seaplane/
     events.js services.js store.js env.js aircraft.js map-layers.js map-target.js   pure parts (unit-tested in Node)
     create-sim.js          builds window.SeaplaneSim from the pure parts
     menu.js settings.js text-size.js hud.js ui.js                     sim.ui (DOM only; text-size.js is pure apart from <html>)
-    tasks.js world.js debug.js                                        bridges into the core, loaded after it
+    tasks.js world.js other-aircraft.js debug.js                      bridges into the core, loaded after it
+                                                                      (other-aircraft.js: sim.world.createAircraftBody
+                                                                      and aircraftCopy, 4.26)
     sim.js                 ES module: `export const sim = window.SeaplaneSim`
   js/core/                 the simulator, classic scripts sharing one global scope
     util.js terrain.js waves.js renderer.js env-uniforms.js sky.js textures.js env-map.js lights.js water.js
@@ -32,10 +34,18 @@ seaplane/
     structure-model.js settlement-model.js   buildings as numbers (houses, a church, a lighthouse tower, hulls, log
                            piles, masts) and what stands on a settlement's lots, pure (unit-tested); cabin-view.js
                            merges them into the cabin's meshes (4.7)
+    outpost-model.js       how an outpost's main building looks (a cabin, a two-storey house, a boathouse, a fishing
+                           hut and rack, a store, a cluster, a keeper's house) and what stands beside it, pure
+                           (unit-tested); cabin-view.js merges it in too (4.7)
     landmark-model.js landmark-view.js   the landmarks' shapes as numbers, pure (unit-tested), and their meshes, the
                            lighthouse's light, the waterfall's streaks, mist and steam (4.7)
     postfx.js particles.js
     warmup.js aircraft-model.js aircraft-look.js
+    aircraft-registration.js   the registration painted on an aircraft: the player's (C-GFLT) and every copy's, by the
+                           same code (font, size, places on the fuselage and the wings), and the patches kept under
+                           the player's so a copy can draw its own instead (4.26)
+    aircraft-copies.js     copies of the player's aircraft model with their own paint and proportions, animated like
+                           it: the other aircraft of the air traffic (4.26)
     static-merge.js        parts fixed to a model drawn as one mesh per material (the aircraft: 4.4.4; unit-tested)
     tone.js                the tone curve: Filmic (ACES) or Neutral, the Colour setting (4.4.5)
     alpha-hash.js          hashed alpha test for the tree cards, on High (4.4.5)
@@ -83,7 +93,8 @@ seaplane/
                            discovery, the work loop, the hangar, special jobs, events, 4.18); missions (no task:
                            the people and places of the jobs, 4.15); atmosphere (time of day
                            and weather, 4.19); school (Landing school's two
-                           lessons, 4.20)
+                           lessons, 4.20); traffic (other aircraft flying the player's flight
+                           model, 4.26)
   sw.js                    service worker; VERSION and CORE are generated
   tools/gen-precache.mjs   regenerates the offline lists in seaplane/sw.js and ../sw.js
   tools/measure-idle-energy.mjs measures the flight model: glide polar, idle deceleration, level speeds, climbs
@@ -96,6 +107,7 @@ seaplane/
                            atmosphere-shots.mjs (pictures of every time of day and weather),
                            dock-shots.mjs (pictures of the docks and of the target marker in view and behind terrain),
                            landmark-shots.mjs (pictures of every landmark and settlement, from the air and the water),
+                           traffic-shots.mjs (pictures of air traffic and a top-down trace of an avoidance, 4.26),
                            render-env-suite.mjs (the rendering tests, run once per graphics setting)
   tests/fixtures/golden.json   reference trajectories of two scripted flights (recorded with the piece 14 flight model)
   docs/                    PLAN.md, ARCHITECTURE.md
@@ -115,15 +127,16 @@ The site is static (GitHub Pages, `.nojekyll`). three.js r128 comes from the CDN
    the saved Text size on `<html>` here, before anything is drawn.
 4. `js/core/*.js` in dependency order. The core reads `sim.env` / `sim.aircraft`, emits events
    and registers its own settings and tasks through the same API features use.
-5. `js/api/tasks.js world.js debug.js`: `sim.registerTask`, `sim.tasks`, `sim.startTask`,
-   `sim.plane`, `sim.mode`, `sim.world`, `sim.debug`.
+5. `js/api/tasks.js world.js other-aircraft.js debug.js`: `sim.registerTask`, `sim.tasks`, `sim.startTask`,
+   `sim.plane`, `sim.mode`, `sim.world` (other-aircraft.js adds the bodies and copies of 4.26), `sim.debug`.
 6. `js/core/pwa.js` (service worker registration).
 7. `<script type="module" src="js/features/index.js">`: modules run after all classic scripts,
    so a feature's `install(sim)` always sees the complete API. When every feature is installed
    `sim.features.ready` becomes true and `features:ready` is emitted.
 
 Within the core, `landmark-sites.js`, `structure-model.js` and `settlement-model.js` load right after
-`cabin-sites.js` (before `cabin-view.js` and `chunks.js`, which use them when called); `landmark-model.js` and
+`cabin-sites.js`, and `outpost-model.js` right after `dock-model.js` (all before `cabin-view.js` and `chunks.js`, which
+use them when called); `landmark-model.js` and
 `landmark-view.js` load after `warmup.js`, because the view registers its materials for warm-up as it loads and
 `chunks.js` only calls it once a chunk has arrived.
 
@@ -445,10 +458,12 @@ emptyMassKg: 1560, payloadKg: 160, fuelKg: 180, fuelCapacityKg: 260,
 engine: { running: true, powerScale: 1, idleHold: null, switchedOff: false, idleStart: false },
 liftScale: 1   multiplies the wing's lift coefficient (a STOL kit, a bigger wing: above 1)
 dragScale: 1   multiplies the airframe's parasite drag (fairings: below 1)
+moor: null     or { x, z, headingDeg }: a line made fast to a dock (people or freight going over a float)
 totalMassKg()  -> empty + payload + fuel (never below 800)
 thrustScale()  -> engine.running ? max(0, powerScale) : 0
 setLook(look)  -> the look now. How the aircraft is drawn: { span, length, paint } (below). null: the default
 look()         -> the look now (a copy): { span: 1, length: 1, paint: null } by default
+registration() -> 'C-GFLT': the player's registration (js/core/aircraft-registration.js); other aircraft never wear it
 ```
 Physics reads the total mass, the thrust scale and the two scales on every step (default 1900 kg, full
 thrust and both scales 1, which multiply by exactly 1: the flight is bit-identical to before). A value
@@ -467,6 +482,15 @@ task, `sim.debug`), and the pilot pushing it up is shown the words as a toast (a
 starts again while the aircraft sits on the water (a hold released, fuel again) starts at idle, whatever the lever
 was left at; in the air the lever stays where it is. A reset, a placement or a rewind sets the lever itself
 (`js/core/input.js`, `settleThrottleForEngine`). Every reset on the water puts it back to null.
+`moor`: null, or the line a mission made fast to a dock while people or freight go between a float and the deck
+(4.15 `shared/mooring.js`): `{ x, z, headingDeg }` where the aircraft lay. While it is set and the aircraft is on
+the water the core holds it there, like a line to a cleat: its speed over the water goes toward a small pull back to
+that place (`aircraftMooringSpeed` in `js/api/aircraft.js`: taken up at 4/s, a pull of 1.5 m/s per metre off, at
+most 0.5 m/s) and its rate of turn toward its heading (`aircraftMooringTurn`), so wind, waves and current do not
+move it off the fenders. The core lets the line go (sets it back to null) as soon as the throttle is above idle
+(0.05: the pilot is leaving, and the missions' drift-off rule applies as before) or once the aircraft is more than
+6 m from it (a reset, a placement, a rewind). Null by default: physics reads nothing then, the golden flights are
+bit-identical.
 
 **The look** (`js/core/aircraft-look.js`; what a look may be: `aircraftLook` in `js/api/aircraft.js`). Looks
 only: the physics never reads it, so the golden trajectories cannot change with it.
@@ -756,6 +780,12 @@ addSolid(object, boxes, { what, soft })  makes something a feature draws on the 
                                remove() }: enable(false) lets the aircraft through for a while; setVelocity says
                                how the thing is going over the water (m/s), so the push and the crash limit go by
                                the speed the two close at. The rescue's skiff (4.15)
+dockHeave(cabin)               -> how far the head of a cabin's dock rides above where it lies on still water now (m):
+                               a floating head (a record with deckFloats: a pontoon) heaves with the waves at its
+                               middle as the core draws it (cabin-view.js cabinFloatHeave; it does not tilt), any
+                               other is fixed (0). What stands on the head at deckY stands at deckY + this. Read it
+                               on 'render', when the core moves the head, to keep to it to the frame (the work
+                               game's dock windsock, 4.18)
 warmUp(object)                 registers a model a feature will show later (a boat, a whale, a stand-in with the
                                same materials): it is drawn once off screen, behind the loading screen or at the
                                next frame, so its shaders compile then and never in the middle of a flight
@@ -779,7 +809,7 @@ degrees (0 = north = -z, 90 = east = +x, section 3):
 | `shoreX`, `shoreZ` | where the dock line crosses the waterline |
 | `dockX`, `dockZ` | outer end of the dock (centre of its head), over water at least 2 m deep |
 | `dockLengthM` | from the porch to `dockX, dockZ` (at most 46 m) |
-| `deckY` | dock deck height above the sea (1.1 m) |
+| `deckY` | the dock head's deck height above the sea (1.1 m; a floating head's 0.5 m above the water it floats on) |
 | `berthX`, `berthZ` | where a floatplane stops: on the dock line, 6 m beyond the dock end, usable water 9 m all round |
 | `berthHeadingDeg` | which way a moored floatplane points: across the dock, along its head, turned toward the side the approach comes from |
 | `approachX`, `approachZ` | a point 150 m out on the water from which to taxi straight to the berth |
@@ -789,6 +819,11 @@ degrees (0 = north = -z, 90 = east = +x, section 3):
 | `shelter` | 0..1, the share of 16 directions from the berth that meet land within 800 m (1: a closed cove) |
 | `kind` | what the place is: `'cabin'`, `'village'`, `'lighthouse'`, `'logging'`, `'research'` or `'boat'` (below) |
 | `lots` | where a settlement's other buildings stand: `[{ x, z, y, row, column }]`; empty for a cabin and a boat |
+| `house` | its main building: `'cabin'`, `'twostorey'`, `'boathouse'`, `'fishing'`, `'store'`, `'cluster'` or `'keeper'` (below; none for a boat) |
+| `houseSide` | `1` or `-1`: the side of the dock line (model x, below) where its other buildings stand |
+| `dock` | `'jetty'` (a straight pier and a T-head), `'lpier'` (an L-shaped pier), `'quay'` (stone) or `'pontoon'` (a floating head) |
+| `deckFloats` | true for a floating head: it rides the waves, its `deckY` is above the water there |
+| `dockWalk` | the walk from the door of the main building to the middle of the dock head: `[{ x, y, z }]` (world x, z; `y` the top of what is walked on), below |
 
 "Usable water" means sea bed at least 1.5 m down (`heightAt < -1.5`). Cabin, shore, dock end
 and berth lie on one straight line, in that order.
@@ -823,22 +858,71 @@ self-contained (no outside names but its `heightAt` argument).
 The model (`js/core/cabin-view.js`) is built for every loaded chunk of 32 segments or finer and
 fitted to the ground as drawn: floor levelled on braced posts, porch, steps down to the dock (landings
 a metre or longer are planked like it), then the dock. Coarser chunks (the far rings) get a far level of
-detail instead (`buildFarCabin`: the cabin as a block under its roof, the dock as two slabs from the
-waterline; two draw calls, no shadow), so a distant cabin and its dock still show. In cabin chunks the
-trees and boulders that would stand in the cabin, on the dock or in the berth are left out
-(`keepsClearOfSite`); no other chunk changes.
+detail instead (`buildFarCabin`: the main building without windows on a block from below the ground, the dock as
+slabs along its walk; two or three draw calls, no shadow), so a distant outpost and its dock still show. In cabin
+chunks the trees and boulders that would stand in the main building, a boathouse, on the dock or in the berth are
+left out (`keepsClearOfSite`); no other chunk changes.
+
+**How an outpost looks: `house`, `dock`, `dockWalk`** (PLAN row 46). No two outposts need look alike: the record
+says what stands there, chosen by a hash of the chunk (`lookSalt`) where the ground allows, and
+`js/core/outpost-model.js` how it looks, by a hash of the site (`cabinSeed`: wall colour, roof shape, pitch and
+finish, a porch roof, a chimney, a flagpole with a pennant), in Norwegian colours (falu red, ochre, white, tar brown,
+grey blue; white or cream trim, green, blue or red doors; slate, red tile, red sheet, tarred felt or sod roofs).
+Every main building's front wall is the cabin's (model z 2.5 m) and its door opens onto the porch, so the porch,
+the steps and the walk are where they always were.
+
+| `house` | What stands there | Share |
+|---|---|---|
+| `cabin` | the small cabin (6 x 5 m): a hip, gable, gable-to-the-water or sod roof | the rest (about 25 %) |
+| `twostorey` | a house of two floors (7.6 x 6.2 m) under a gable | 16 % |
+| `boathouse` | the cabin, and a boathouse (naust) at the waterline 8 m beside the dock line, gable and doors to the water, half on a stone footing, half on posts over the water; only where the shore there is a beach clear of the head | 20 % |
+| `fishing` | a fishing hut (5 x 4.2 m) and a drying rack (hjell) hung with fish beside it | 16 % |
+| `store` | a large red store (8 x 6.6 m), its gable to the water: double doors, a loft door and a hoist beam | 12 % |
+| `cluster` | a small cabin, a storehouse on posts (stabbur) beside it and a woodshed on the other side | 14 % |
+| `keeper` | a lighthouse station's keeper's house, white under a red roof; where the station has no lot, its lantern tower (9.5 m, a red cap, the light that turns at night) is built onto the house | lighthouses |
+
+A larger building than the cabin is kept only where its footprint is dry and level enough and its floor at most
+1.2 m higher than the cabin's would be (`floorY` is then its floor); else the site has the cabin. A settlement's main
+building is a cabin, a two-storey house or a store in the colour of its kind (the beach and the lots are the
+settlement's). The other buildings stand on `houseSide`.
+
+| `dock` | What it is | Share |
+|---|---|---|
+| `jetty` | the pier straight out along the dock line to the T-head | the rest; always at a village and a camp (their boats and rafts lie along it) unless a quay |
+| `lpier` | straight out to a corner 1 m past the waterline, a landing across to `+x` 3.9 m, then a pier along it that meets the head at its end (over water all the way) | 26 % |
+| `quay` | a causeway of dressed stone courses capped with slabs, a stone head; only where the dock reaches 15 m or less | 20 % |
+| `pontoon` | the pier to a landing, a railed ramp 4.2 m down to a floating head (two floats under it) that rides the waves; `deckY` 0.5, `deckFloats` true | 24 % |
+
+Every style ends in the same head (9.6 x 3 m, centred on `dockX, dockZ`, its berth face, fenders, bollards, cleats,
+ladder, the lamp at the shoreward -x corner and the free +x corner for a windsock), so the berth, the collision
+skirts and the docking logic are the same at every dock. Planks come in four weathered palettes (brown, silvered
+grey, fresh pine, dark tarred) and the pier carries a few things along its -x edge (barrels, lobster pots, a coil of
+rope, a heap of net, a crate), leaving its middle clear.
+
+`dockWalk` is the way people walk between the door and the aircraft (the passengers and the dock hands of the work
+game, the rescue's people): the door (porch floor), the porch front, the foot of the steps (a straight stair line;
+the treads as drawn may stand higher where the ground asks), along the pier and round the L's corners, down the
+ramp onto a floating head, to the middle of the head (the walking people keep to a lane beside it, `deck-model.js`
+`lane`, 4.15). Every leg runs along the dock line or across it (model axes),
+never climbs on the way out and never turns back; the points are world x, z, with `y` above the sea (on a floating
+head above the water there: add the wave height, as `deckFloats` says). The rescue's deck (`deck-model.js`
+`cabinDeck`) takes its rectangles, the point where it comes onto the head (`entry`) and where somebody from the shore
+sets off from it. In model space (the cabin's: origin at its centre, `x` along the shore, `z` out along the dock):
+world `x = site.x + x * sin(waterAngle) + z * cos(waterAngle)`, `z = site.z - x * cos(waterAngle) + z * sin(waterAngle)`.
 
 **What a site is: `kind` and `lots`** (PLAN piece 31). Most sites are a cabin (`kind: 'cabin'`, `lots: []`). A chunk's
-hash may wish its site to be more (`kindWish`: a fishing village 24 %, a lighthouse station 10 %, a logging camp 12 %,
-a research station 8 %, an anchored fishing boat 10 %), and the site is that where the ground or the water allows;
-else it stays a cabin. Everything else in the record keeps its meaning, so whatever docks at a cabin docks at these
+hash may wish its site to be more (`kindWish`: a fishing village 24 %, a logging camp 12 %, a research station 8 %, an
+anchored fishing boat 10 %), and the site is that where the ground or the water allows; else it stays a cabin. A site
+on a cape is a **lighthouse station** whatever the chunk wished (but a village or a boat): its cabin has water at
+least 1 m deep within 120 m along 66 % or more of 24 rays round it (`seawardShare`, `capeShare`; a straight shore
+gives about a half, a cove less). That is about one site in seven, never in a cove. Everything else in the record keeps its meaning, so whatever docks at a cabin docks at these
 (the work game, the windsock on the dock, the rescue pier, the nav map):
 
 | `kind` | What stands there | `lots` |
 |---|---|---|
 | `cabin` | the cabin and its dock | none |
 | `village` | houses (9 to 11 m wide, every other one of two floors) in white, red, ochre and blue behind the cabin under bright tile, green and blue roofs, a church among them, up to four red boathouses at the water's edge either side of the pier, skiffs moored at the dock | 4 to 9 |
-| `lighthouse` | a red and white tower (27 m) with a light that turns at night, a keeper's house | 1 or 2 |
+| `lighthouse` | a red and white tower (16 to 27 m) with a light that turns at night on its first lot and a red store on the next; the keeper's house is the main building, and carries the lantern where there is no lot | 0 to 2 |
 | `logging` | log piles, an open shed, a skidder, a raft of logs by the dock | 1 to 4 |
 | `research` | huts, a radome, a 30 m mast, solar panels, a weather station | 1 or 2 |
 | `boat` | no cabin and no dock: a 22 m trawler (red hull, white wheelhouse) at anchor 22 m off where the dock would end | none |
@@ -850,9 +934,9 @@ shore, ground between 1 m below and 5 m above the water), where the boathouses s
 **boat** the record is re-derived for the hull: `x, z` its middle (`y` 0), `dockX, dockZ` on its seaward half, the
 berth 6 m beyond that (the aircraft lies along the hull, its wing over the bulwark, 1.2 m clear), `deckY` and
 `floorY` the deck (1.3 m), `dockLengthM` 0, and the lane, the runway and the shelter measured again from the new
-berth; `shoreX, shoreZ` stay the shore behind it. Measured over 25 x 25 chunks round home: 29 cabins, 9 villages,
-8 lighthouse stations, 5 camps, 4 research stations, 3 boats; from home the nearest are the lighthouse station
-'-3,-1' (1.9 km), the village '2,0' (3.4 km) and the boat '0,-4' (3.9 km).
+berth; `shoreX, shoreZ` stay the shore behind it. Measured over 41 x 41 chunks round home: 21 lighthouse stations
+among 138 outposts; from home the nearest are the cabins '-3,-1' and '1,-1' (1.9 km), the village '2,0' (3.4 km),
+the boat '0,-4' (3.9 km) and the lighthouse station '3,2' (4.4 km, its lantern on the keeper's house).
 
 The buildings are numbers first (`js/core/structure-model.js`: a kit of houses, a church, a lighthouse tower, hulls,
 log piles, masts, as lists of dock parts, flat triangles and quads; `js/core/settlement-model.js`: what stands on
@@ -953,8 +1037,11 @@ in a wing's way there anyway. At the berth itself, 6 m off the dock end, nothing
 posts: room for an aircraft lying along the head (`berthHeadingDeg`), but tail to the dock its float sterns (4.85 m
 behind its middle) reach the fender line, so the work game parks an aircraft 0.8 m further out (4.18).
 - **Cost.** A layout is a list of boxes and posts written straight into one vertex-coloured geometry per material:
-  a cabin's dock is merged into the cabin's own meshes, so a cabin and its dock are four draw calls (timber, roof,
-  glass, the lamp's halo), about 20,000 vertices. Every dock uses `cabinMats`, which are compiled while the game
+  a cabin's dock is merged into the cabin's own meshes, so a cabin and its dock are at most four draw calls (timber,
+  roof, glass, the lamp's halo; the roof mesh only when something on the site has a slate roof, the glass only when
+  it has windows), about 20,000 vertices whatever the house and dock (PLAN row 46). A floating pontoon head adds two
+  (the pontoon and its ramp, which move with the waves: `updateCabinFloats`), a lighthouse's lantern one more
+  (its beacon light). Every dock uses `cabinMats`, which are compiled while the game
   loads (`js/core/warmup.js`): a dock coming into view compiles nothing.
 - **Home** (`js/core/home-site.js`, `planHomeDock` / `layoutHomeDock` in `dock-model.js`). Every flight starts at
   `START` (`sim.world.home`): x -526, z 82, heading 025, on 7.8 m of water off the west shore of the start bay, with
@@ -1154,6 +1241,20 @@ have to be, where it is now, to see the target with 20 m to spare.
   objective panel, the nav map, a button, the instruments, the toast or a card in the `card` slot (the pay slip,
   the school's caption) (`yieldMarker` in `js/core/hud.js`, class `under-hud`; the boxes' places are read four times a second). They
   show the target in their own way. `tests/e2e/ui.test.js` puts a marker on the objective panel and one in the clear.
+
+**The second mark** (`sim.map.setMark`; `updateMark2` in `js/core/hud.js`, `#mk2`; `drawMapMark2` in
+`js/core/nav-map.js`). On the HUD it is a pin in its own colour (`.marker.alt`, red; `.help` pale blue) with its label
+and distance, or an arrow at the screen's edge, as the target marker. It does **not** fade under the HUD's boxes: it is
+often the only sign of people who need help, and on a phone held upright the nav map stands on the horizon ahead and
+the WORK chip at the foot of the screen, where it used to vanish (the owner: "I accept the mayday but I don't get a red
+marker for the direction of the survivors"). Where it would cover a box, or the target marker where that shows, it
+moves up or down to the nearest height just clear of it (4 px) that covers nothing and stays on the screen, keeping its
+place across the screen, which is the direction (`mark2Height`); it fades (`under-hud`) only where no such height is
+free. An edge arrow is kept far enough in for its label to stay on the screen. Its size is read with the boxes, four
+times a second. On the nav map the feature that set it draws it where it is (the call's red ring, the mechanic's
+launch); off the map the map draws an arrow on the rim toward it in its colour, 9 px inside the target's (so both show
+when they lie the same way) and over the target's box in the lower-left corner (a mark behind the aircraft is at the
+map's foot). `tests/e2e/career-events-mark.test.js` takes a call with a job aboard on a desktop and an upright phone.
 - **Colour:** the navigation colour (`--nav` in `css/base.css`, `MAP_TARGET_COLOR` in `js/core/nav-map.js`) is lemon
   yellow `#fde74c`; it was magenta, which read badly over sky and water. The coach pad, the throttle ghost and the
   work mode's job card share it.
@@ -1524,8 +1625,9 @@ mechanic who comes on foot or in a motor launch, the sights of a scenic tour and
 passenger. Its one client is the work game (4.18), through the service and never through an import. The missions
 the game once had (Scenic flight, Search and rescue, Dead stick, Short lake) are gone; what they left is here.
 
-- **Folders.** `rescue/` the people, the skiff, the line and the decks; `mechanic/` the mechanic, his kit and his
-  launch; `scenic/` the sights and the comfort; `shared/` geometry, terrain probes, names, the engine hold, the
+- **Folders.** `rescue/` the people, the skiff, the line and the decks; `passengers/` the passengers of a work
+  job, who walk on and off at the docks; `cargo/` the dock hands and the load they carry; `mechanic/` the mechanic,
+  his kit and his launch; `scenic/` the sights and the comfort; `shared/` geometry, terrain probes, names, the engine hold, the
   "stopped there" rule, the air at a place; `skills/` the service (`skills-service.js`, wiring) and its pure rules
   (`skills-model.js`, `smoothness-model.js`). Every tunable is in `config.js`. Pure `*-model.js` files are
   unit-tested with made-up terrain (`tests/unit/helpers/fake-terrain.js`) and with the real terrain.
@@ -1556,17 +1658,40 @@ showSurvivors({ count, seed: { x, z }, at }) -> the survivors of a rescue run in
                           'tooFast' | 'line' | 'climbing'; aboard(): they are in. land(dock): they get out at
                           that dock as soon as a float lies within a step of its deck; landing(): how a float
                           lies to the deck ({ ok, gapM }, or null); ashore(): they all stand on it
+showPassengers({ count, seed: { x, z }, at }) -> the passengers of a work job in the world. at: the dock they are
+                          picked up at (as land() takes one; they come down to it from the shore and wait on it),
+                          or null (already in the cabin). -> { update(timeS), board(), boarding(), aboard(),
+                          land(dock), landing(), alongside(), ashore(), gone(), engineStopped(), moored(),
+                          dispose() }. board(): the aircraft has stopped for them; boarding() while they come
+                          (false again should it drift out of reach: board() once more); aboard(): the last is in. land(dock): they get out there as soon as a float
+                          lies within a step of its deck; landing(): { ok, gapM } or null; alongside(): a float
+                          lies against the deck now (held there; it may ride a little off it); ashore(): all stand on
+                          the deck; gone(): all have walked off up it out of the picture
 showMechanic({ dock }) -> the mechanic who mends a fuel leak. dock: the deck he walks down, or left out: he comes
                           over open water in his launch. -> { update(timeS), job(), cameFrom(), marker(),
                           landing(), repaired(), fuelled(), done(), gone(), dispose() }. job(): 'coming' |
                           'waiting' | 'boarding' | 'working' | 'refuel' | 'leaving' | 'stuck' | 'done'; marker():
                           the launch while it is far off ({ x, z }), else null
+showCargo({ dock, count, kinds, mode }) -> a job's load on a dock and the four dock hands who carry it. count: 3 to
+                          10 pieces; kinds: the kinds of piece in turn ('crate', 'carton', 'sack', 'keg', 'bottle',
+                          'case', 'cooler', 'bundle'); mode: 'load' (stacked on the dock) or 'unload' (in the
+                          cabin). -> { update(timeS), start(), moved(), toGo(), done(), clear(), stuck(),
+                          alongside(), landing(), dispose() }. start(): they may begin (whenever a float lies
+                          against the deck); moved(): pieces in the cabin (load) or on the stack (unload); done():
+                          the last one is there; clear(): done and nobody on the float; stuck(): the float hand
+                          waits out on the float for the deck; landing(): as showSurvivors'
 ```
-A dock is given as the work game records it: `{ shape: 'cabin', dockX, dockZ, waterAngle, deckY, dockLengthM }`,
+A dock is given as the work game records it: `{ shape: 'cabin', dockX, dockZ, waterAngle, deckY, dockLengthM,
+dockWalk, deckFloats }` (4.7),
 `{ shape: 'home', x, z, heading }` or `{ shape: 'pier', x, z, facing }` (an outpost pier of `sim.world.addDock`);
 `rescue/deck-model.js` `deckOf` turns each into a deck people walk (rects, clutter, where they wait and stand; the
 numbers are the core's, `js/core/dock-model.js`, checked in the unit tests). The aircraft's engine is stopped while
-people are on or about its floats (`shared/engine.js` `createEngineHold`).
+people are on or about its floats (`shared/engine.js` `createEngineHold`). While people or freight go between a float
+and a dock the aircraft is held there (`shared/mooring.js` `createMooring`: `sim.aircraft.moor`, 4.5, made fast where
+it lies with the float against the deck, taken up over 1.2 s; the core lets it go when the pilot opens the throttle,
+and it is made fast again once the throttle is back at idle with the float still against the deck; each view's
+`moored()` says when it is wanted: the survivors and passengers at a dock, the dock hands; not the mechanic, not a
+skiff). The skills and cargo services set it every frame and let it go on dispose.
 
 **Survivors** (`rescue/`). They signal with both arms while the aircraft is far off and wave once it has come for
 them. From a skiff they sit down, row over, get a line onto the float, haul the skiff alongside, step across one
@@ -1670,6 +1795,109 @@ the door onto the float, step up onto the deck where the aircraft lies, walk the
   float to where the deck is nearest, a long step up onto the deck (`stepOntoDeck`) and along it (`deckWalk`) each
   to a place of their own, where they turn to the aircraft and wave. Should the aircraft drift off with somebody on
   the float for 4 s, they go back up into the cabin and the engine is given back. Nobody is left out on a float.
+  A cabin dock's deck (`cabinDeck`) is read from the record's walk (`dockWalk`, 4.7) whatever its layout: the head
+  (every layout has the same one, so its clutter, the crates, the drum, the lamp and the windsock corner, is the
+  same), a rectangle for each leg of the pier, `entry` where the walk comes onto the head, and the `lane` people
+  walk up and down the pier: each leg of the walk at the pier's height `LANE_OFF_M` (0.35 m) off its line, away
+  from the edge the props stand on (on an L's run out to the head toward the dock line, clear of the windsock
+  corner), across a landing along its middle, round the L's corners; `laneY` its height. A floating head (`floats`)
+  has the head alone as its deck, riding the waves as drawn (`bobScale` 0.85, as the home pontoon), and its `ramp`
+  ({ x, footZ: where it rests on the head, the middle of its landing plate; topZ, topY: its hinge at the pier });
+  its lane runs from the ramp's top along the middle of the pier's landing (clear of its lamp and bollard), then
+  the lane. `deckWalk` between the head and a place up the walk follows the lane (`laneNearest`, `laneCorners`),
+  round what stands on the head (`clearWalk`), so no corner is cut over the water.
+
+**Passengers** (`passengers/`, PLAN row 43). The people of a passenger flight or a scenic tour, not people in
+trouble: calm (they stand about, nobody waves or hails), no life jackets, about half with a backpack
+(`looks-model.js` over the rescue crowd's looks; `figure-view.js` draws the jacket only when `look.jacket !== false`
+and a pack when `look.bag === 'backpack'`). The party, the float one at a time, getting out, the engine hold and the
+drift-off rule are the survivors' (`people-model.js`, which takes the passengers' journeys through
+`startBoarding(party, journeyOf)` / `startAshore(..., journeyOf)` and gives `stepOffFloat` and `comeAlongside`);
+`passengers-model.js` (pure) has their own journeys, `route-model.js` (pure) the ways on the docks, and
+`passengers-view.js` draws them through `rescue/crowd-view.js`.
+- *Coming down.* One after the other 1.4 s apart, from where the dock leaves the picture: on a cabin dock from up to
+  7 m up its walk (2 m short of the foot of the steps on a short one), along the deck's `lane` whatever the layout:
+  down a straight jetty or stone quay, round the corners of an L-shaped pier and onto the head at its end, or along
+  the pier to a floating head's ramp and down the ramp onto the head (the frames `pier` at the pier's height and
+  `ramp` from the riding head up to the hinge: the feet follow the ramp as it tilts with the waves, down its middle
+  between the rails; a way that would begin or end less than `FADE_M` up the pier begins or ends at the ramp's top,
+  so nobody fades across the hinge); at home 9 m along the pier and down the gangway (`HOME_SHORE`: its line, length
+  and the pier's height are the core's `defaultDockConfig().home`, checked in the unit tests; the feet follow the
+  ramp's slope, down its middle between the rails). Each fades in over the first 1.8 m (`FADE_M`) and walks to a place of its own
+  (`waitSpot`: on the cabin dock's head along its middle, clear of the crates, the drum, the lamp and the windsock;
+  on the pontoon in two lines, each filled from its far end so nobody walks past somebody standing). The corners of
+  every walk go round people standing and the clutter (`clearWalk`).
+- *Boarding.* `board()` once the aircraft has stopped within reach. As soon as a float lies against the deck the
+  engine is stopped (while they still come down, so the aircraft stays where they can reach it) and stays stopped
+  until the last is in (passengers-model.js `wantsEngineStopped`), and the aircraft is held to the dock meanwhile
+  (`wantsMooring`, `shared/mooring.js`). They go in single file (`file-model.js`, pure): the order is set once, those
+  standing ready nearest the edge first, then the rest as they come down (`member.order`); each walks to the edge
+  where the float lies a step behind the one before (`fileAhead`: the nearest person in front of a walker, in the
+  cone of the way they face or close by on the side they head to, of those who go before them), steps down onto the
+  float as soon as the one before has gone on along it (or is climbing in right there), walks the float behind them
+  and climbs in (2.3 s, `PASSENGERS.CLIMB_S`) as soon as the one before is far enough through the door
+  (`doorFree`). Nobody passes anybody: four are in about 13 s after the float is against the deck. A float that
+  drifts out of reach leaves the one at the edge standing there (they let the float go and wait for it, `again`);
+  should the aircraft drift off altogether (85 m, nobody on it) they go back to their places and wait to be asked
+  again, in the same order.
+- *Getting out.* `land(dock)`: in the same single file: out of the door as soon as the one before is out of its way
+  (`mayComeOut`: climbed out and a metre along the float, or stepping up, or ashore), along the float behind whoever
+  is in front, a step up onto the deck (`stepFrom`, 1.5 s) once nobody stands where they would land (`deckSpotClear`),
+  then off up the dock toward the shore the way they came (`wayAshore`: round the head's clutter to where the lane
+  meets it, up the lane; from a float laid against the pier itself, onto the lane beside them and up it), fading out
+  over the last 1.8 m. Four are on the deck about 12 s after UNLOAD. Should the aircraft drift off with somebody out
+  on the float (the pilot motored off: the line holds it otherwise), everybody out there goes back in, and back
+  alongside they come out again in the same order: whoever came out first comes out first again.
+- *Every layout* is checked in `tests/unit/missions-dock-layouts.test.js` on real sites of the world (jetties, L-piers,
+  quays, pontoons, lighthouse stations), every step of everybody against the dock as the core lays it out
+  (`layoutCabinDock`): feet on its boards or its ramp at their height (also with the pontoon lifted by a swell), never
+  over the water, clear of its posts, rails, props, crates, lamp and windsock, the dock hands clear of the pallet;
+  passengers boarding and getting out a step apart (0.7 m on a float, 0.6 m on the dock as one walks past another
+  waiting) and in their order, the dock hands 0.55 m apart at the closest;
+  and the traffic's taxi in to the berth and its mooring there clear of the dock. Pictures:
+  `node tests/harness/layout-walk-shots.mjs`.
+- *Fading.* `crowd-view.js` honours `member.opacity`: a figure that is neither fully there nor gone gets its own
+  transparent copy of the paint (made once, on the first fade) and casts no shadow while it fades; a solid figure
+  shares the one material as before.
+
+**The dock hands** (`cargo/`, PLAN row 45). A party of four (the people's layers above, in work clothes and life
+jackets) on journeys of their own (`crew-model.js`, pure), a chain as it is done at a floatplane dock: the *stack
+hand* lifts the top piece off the pallet and turns with it to the *middle hand*, who hands it on to the *edge hand*
+at the edge of the deck where the float lies, who hands it down to the *float hand*, who has stepped down onto the
+float (a long step, 1.5 s) and puts it in at the cabin door. The chain meets the float at the spot nearest the door
+across which a piece can be handed (within `CREW.HAND_ACROSS_M`, 1.1 m from the deck's edge to the float's middle;
+`landingPlan`'s `easyGapM`), not only where the float lies nearest the deck: an aircraft lying a few degrees off the
+pontoon would otherwise have the float hand carry every piece metres along the float (and he does walk along it when
+the deck lies against the float only away from the door). Every hand holds one piece at most and takes the next as soon as his hands are free, so up to four
+pieces are on their way at once; pieces keep their order (top of the stack first; unloading, the bottom layer is set
+down first). Unloading is the same backwards. Where the hands stand (`chain-model.js`, pure): along the way across
+the deck from the pallet's front to the edge spot, the middle hand a pass (1.4 m) from the pallet; where the way is
+longer than two passes the stack hand and the middle hand each carry a piece half the rest of the way and walk back
+(at the home pontoon a few steps; along the outpost pier's aisle further). They come to their places in turn, the
+farthest along the way first (float, edge, middle, stack), walk round a hand standing in their way (`walkRound`, a
+corner on the boards 0.78 m off him) and give way to one who goes before them (`handAhead`); when the last piece is
+where it goes they walk to their idle places, a hand whose place is where the float hand steps up first stepping
+aside along the way. About 3.3 s a piece at a cabin dock, 4 s at the home pontoon (8 pieces in 23 to 28 s, the work
+done in 35 to 45 s from the float against the deck); the outpost pier, with its long aisle, about 8 s. They work only
+while a float lies against the deck; the engine is held stopped while they do and while the float hand is on the
+float, and the aircraft is held to the dock (`crewWantsMooring`, `shared/mooring.js`); with the aircraft drifted off
+for 4 s (the pilot motored off) he waits there and the engine is given back, and once the float is back against the
+deck the work goes on.
+- *The carry pose* (`carry-pose-model.js`, pure): three arm shapes over any pose, the carry (hands at the waist, a
+  piece's width apart), the reach (up and out, to the door sill or to the other's hands) and the low reach of the
+  lift, which with the hips dropped, knees apart and the back bent brings the hands to a piece on the pallet
+  (`liftDepthFor`: how deep for a height, by bisection over the forward kinematics `handsOf`, the figure view's
+  joint chain).
+- *The stack* (`stack-model.js`, pure): the kinds of piece (sizes in m; each fits a cabin door), one row on a 13 cm
+  pallet with layers on top, the pallet's place on each kind of deck (clear of the clutter, the walk, the places
+  survivors wait and the edge a float comes to; on a cabin dock whose walk comes onto the head at its end, an
+  L-shaped pier, on the head's other half, `cabinEnd`) and where the four hands idle (each toward his part of the
+  chain). The crew's deck has the pallet as
+  clutter (`palletClutter`), so a hand's walk between the head and the pier goes round it.
+- *Drawn* by `cargo-view.js`: the figures (`crowd-view.js`), one plain mesh per piece sharing one geometry per kind
+  (`piece-view.js`: the crate with its battens, the carton with its tape, the sack, the keg and the gas bottle, the
+  case, the cooler, the timber bundle; about 40 to 200 triangles each, the people's vertex-coloured material), the
+  pallet; the pieces are placed where the model has them (in the hands, sliding off the stack, through the door).
 
 **The mechanic** (`mechanic/`). A party of one on journeys of his own (`mechanic-model.js`, pure).
 - *At a dock* he walks down the deck with a fuel can, steps onto the float that lies against it, goes forward to
@@ -1696,7 +1924,12 @@ landing plan and the walk), `missions-rescue-pose.test.js` (proportions, the leg
 `missions-rescue-people.test.js` (the journeys: nobody faster than a person walks or steps, no jump between two
 steps, the planted foot does not slide, boarding from the skiff and from a dock, getting out where the aircraft
 lies), `missions-rescue-line.test.js` (the line, the skiff shoved by a float and never passed through) and
-`missions-mechanic.test.js` (the mechanic's journeys and his launch). In the browser the work game's tests fly
+`missions-mechanic.test.js` (the mechanic's journeys and his launch), `missions-passengers.test.js` (the ways on
+the docks against the core's numbers, the looks, coming down and the gangway's slope, boarding at a cabin dock and
+at home, eight in a queue, waiting for a float, the engine stopped from the moment the aircraft lies against the
+deck, drifting off, getting out and fading) and `missions-cargo.test.js` (the carry pose, the stack on each deck,
+loading and unloading at a cabin dock, the pontoon and a pier, feet on the boards, a piece at the hands, the engine
+hold). In the browser the work game's tests fly
 them: `tests/e2e/career-events.test.js` (4.18.3). For looking at: `node tests/harness/figure-lab.mjs` renders the
 figures and every pose and move on a bench page (`tests/harness/lab/`) into `tests/artifacts/figure-lab/`.
 
@@ -1902,11 +2135,13 @@ whenLoaded()         -> Promise, resolved (to the number of cabins) once the cab
                         are listed by cabins() and drawn on the map (their records are looked up again at load)
 ```
 - **Places that are more than a cabin** (the record's `kind`, 4.7) are named after what they are, from the same
-  root: "Heron Harbour" (village), "Heron Light" (lighthouse station), "Heron Timber Camp", "Heron Station",
+  root: "Heron Harbour" (village), "Heron Lighthouse" (lighthouse station), "Heron Timber Camp", "Heron Station",
   "MV Heron" (boat) (`KIND_NAMES`). An id alone does not say what the place is, so `cabinName(id)` looks the record up
   among the cabins found and loaded and falls back to the cabin's name. Finding one says what it is ("Fishing
   village found · the 3rd place on your map"); jobs to one carry what such a place needs (`KIND_GOODS`,
-  `KIND_PASSENGERS`: lamp parts to a light, loggers to a camp, instruments to a station), drawn with the same random
+  `KIND_PASSENGERS`: food and building materials to a lighthouse station on its cape, `LIGHTHOUSE_NEEDS`: groceries,
+  provisions, fresh water, cement, timber, roofing felt, window glass, lamp parts; keepers, inspectors and masons
+  fly there; loggers to a camp, instruments to a station), drawn with the same random
   numbers as a cabin's, so loads and pay are unchanged; a dock (`dockOfCabin`) carries `kind` only when it is one.
 - **Names** (`names-model.js`) come from the cabin id alone, so they are never saved and are the same in every
   save: a root and a suffix, "Heron Arm", "Lindvik Cabin". 48 words of the coast take a water suffix (Arm, Cove,
@@ -1957,7 +2192,8 @@ job()                -> the job in the one slot, or null: { id, kind: 'supply' |
                         bonus (4.18.2: { share, usd, reasons, text, label }, only on a card that has one) }
 dock()               -> the dock whose berth the aircraft sits at ({ id: 'home' | cabin id, name, x, z }), or null
 board(dockId)        -> Promise of { dock, jobs } (default: the dock the aircraft is at), or null
-accept(jobId)        -> the job, loaded aboard, or null (not at that dock, slot taken)
+accept(jobId)        -> the job, loaded aboard (passengers: once they have walked on, below), or null (not at
+                        that dock, slot taken)
 unload()             -> the pay slip { jobId, title, lines: [{ id, label, usd }], totalUsd }, or null when not
                         at the job's destination. Line ids: pay, weather (4.18.2), landing (a skill job: skill,
                         4.18.1), streak, fuel
@@ -1979,7 +2215,8 @@ goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, 
   `work-ui-wiring.js` (Work tab, HUD line, slip), `totals-wiring.js` (logbook totals), `dock-sock-wiring.js` (windsocks), `outlook-wiring.js` (the conditions a card is drawn in), `work-task.js` (the task and its action button). Special
   jobs (4.18.1): `skill-model.js`, `skill-wiring.js`, `skill-view.js`. Events (4.18.3): `events-model.js`,
   `events-wiring.js`, `rescue-model.js`, `rescue-wiring.js`, `survivors-wiring.js`, `mechanic-wiring.js`,
-  `radio-view.js`.
+  `radio-view.js`. Passengers on and off at the docks: `passengers-model.js`, `passengers-wiring.js`. Freight
+  carried by dock hands: `cargo-model.js`, `cargo-wiring.js`.
 - **Boards.** Every dock (home and each cabin) offers `BOARD_JOBS` (3; 5 with the dispatch radio) jobs to
   distinct destinations: the cabins within 7 km, plus discovered cabins up to 25 km (long hauls). A board is
   drawn from `mixSeed(journey seed, dock id, jobs done)`, so a reload or a rewind shows the same cards and every
@@ -2004,6 +2241,60 @@ goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, 
   applies: REPAIR or CALL MECHANIC (a fuel leak, 4.18.3), DROP (a water bomber job with water in the tank,
   4.18.1), UNLOAD at the job's destination, BOARD at a berth. In flight the HUD shows the money and one line for the job (place, distance, direction); the map
   layer marks the destination. After UNLOAD the slip shows for `SLIP_SHOW_S`.
+- **The navigation target** (`ctx.target`, the yellow marker of the HUD and the map, 4.9) is the job's next stop
+  (`nextStop`: a sight, the survivors, the fire, else the destination). With no job aboard it is the dock the
+  objective sends the pilot to for work ("Work is posted at docks: Heron Arm, 6.1 km NW."): the nearest dock known
+  (home and the cabins found), labelled with its name (`dockTargetFor` in `objective-model.js`, worked out with the
+  objective every 0.25 s and at once when a job is taken or ends). So a fire put out in the air, a delivery to an
+  outpost pier (no board), a job handed back or lost away from a dock, and a resume away from a dock all leave the
+  pilot with a marker to fly to. None at a dock's berth (BOARD is there: the start at home, a delivery, a tow, a
+  repair) or within `BERTH_RADIUS_M` of the dock (a resume at a berth before it counts as arrived); a job taken
+  replaces it. `work-task.js` sets the target only when its key (the job and its stage, or the dock) changes.
+  While people or freight go between the aircraft and a dock a float lies against (`passengers.busy()`,
+  `cargo.busy()`: boarding, getting out, loading, unloading) there is none: the pilot is where they should be; it
+  comes back when they are done, or as soon as the aircraft drifts off the dock. Within `OBJECTIVE_HERE_M` (50 m)
+  of the place it names the objective leaves out the distance and bearing ("Hold still: your passengers are coming
+  aboard", not "0.0 km SE · ..."), as the money chip does.
+- **Passengers walk on and off** (PLAN row 43; `passengers-model.js` pure, `passengers-wiring.js`; the people
+  are the missions service's `showPassengers`, 4.15). A passenger job or a scenic tour (not a rescue: its survivors
+  are 4.18.3) taken where people can be shown (the missions feature is there and the dock has a deck; a moored boat
+  has none) is saved with `aboard: false` (`markTaken`); a job without the field (an older save, or taken where
+  nobody can be shown) has them in.
+  - *While they wait* (`waitingAtOrigin`): their weight is not aboard (`loadAboardKg`, used by `journey.equip`),
+    the job's next stop is the dock it was taken at (`pickupStop`, step `pickup`: the target and the objective's
+    "lay a float against the dock for 3 anglers" / "3 anglers wait there: pick them up"), `stageOf` is -1,
+    `isReady` is false (so UNLOAD is never offered) and a scenic tour neither follows its sights nor grades a
+    landing. Within `PASSENGERS_SHOW_M` (1.5 km) of that dock they come down to it (seeded by the dock and the
+    job's id, so two jobs from one dock bring different people) and are asked aboard once the aircraft is stopped
+    within `RESCUE_DECK_STOP_M` of the berth. While they come the objective says "Lay a float against the dock: N
+    m to go" or "Hold still: your passengers are coming aboard" (`dockWords`; once a float lies against the deck
+    the gap words stay away while they keep going, though the float rides a little off it). When the last is in:
+    `journey.passengersIn()` (aboard, equip, save) and a toast, "Your 3 anglers are aboard. Now to Heron Arm".
+  - *Put somewhere* (a `reset`: a reload, a tow, a debug reset; a `rewind`) while they wait: within
+    `PASSENGERS_NEAR_DOCK_M` (120 m) of the dock they come down to it again; anywhere else they came along and are
+    in (`boardedByMove`). So a test that teleports to the destination finds them aboard.
+  - *Delivered* (`job:done`, pay unchanged and at once): they get out where the aircraft lies against the
+    destination's dock ("Lay a float against the dock: …" / "Hold still: your passengers are getting out" as the
+    objective's notice until they are on the deck), walk off up it and are disposed once gone, or once the
+    aircraft is `PASSENGERS_LEAVE_M` (300 m) away.
+  - Numbers: `PASSENGERS_*` in `config.js` (the career's) and `PASSENGERS` in the missions' `config.js` (how fast
+    they come, the fade, how far up the dock). Tests: `tests/unit/career-passengers.test.js`; in the browser the
+    scenic tour of `tests/e2e/career-skills.test.js` waits for its sightseers at a cabin dock, lays a float against
+    it, sees them climb in (the load, the save) and get out again at the destination.
+- **Freight on and off** (`cargo-model.js`, pure; `cargo-wiring.js`; the dock hands and the pieces are the missions
+  service's `showCargo`, 4.15). A freight job (`isFreight`: a supply job with a load, so not the water bomber and
+  not people) is `cargoLoad(job)`: 3 to 10 pieces, one for about `CARGO_KG_PER_PIECE` (50 kg), of the kinds its
+  goods come in (`GOODS_KINDS`: Propane in gas bottles, Feed and seed in sacks, Timber in bundles...). Taken at a
+  dock (`job:accepted`), the load is stacked on that dock and the dock hands carry it aboard while a float lies
+  against the deck; the objective's words (through its `notice`, `cargoWords`) count the pieces or say how far the
+  float is from the deck, and once the aircraft is more than 80 m from that dock the target and the words lead back
+  to it ("Go back to ...: the load is still on the dock"). The weight is aboard from the start (`equip`, as
+  before). At the destination the dock hands wait on the dock from 400 m out; UNLOAD (offered only when nothing is
+  being loaded or unloaded) has them carry it out, and `journey.deliver()` pays when the last piece is stacked
+  (`career.unload()` of the service still pays at once). The stack stays on that dock until the aircraft is 400 m
+  away. Nothing of it is saved: a `reset` or `rewind` finishes a load under way and calls off an unloading (it is
+  aboard either way); a job lost or done takes the scene away. Without the missions service, or at a place with no
+  deck (a moored boat), a load goes on at once and UNLOAD pays at once.
 - **Crash, rewind, tow.** The crash screen gets a note with the repair price (`sim.ui.resultNote`). Rewinding
   costs nothing but the landing tip. Giving up (Fly again, or leaving) loses the job and charges the repair
   (`REPAIR_USD` times the level's factor, never more than the money in hand); the aircraft is back at the last
@@ -2039,7 +2330,11 @@ goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, 
   corner away from the lamp. "Near" is `sim.world.cabins(64)`: the chunk the aircraft is in and its neighbours
   (two rings at High), at most `DOCK_SOCK.max` (6), the nearest first. The set is looked at again one frame after
   a `chunk:add` or `chunk:remove`: a dock whose terrain went loses its windsock, one that stays keeps it. The
-  home dock has the wind feature's floating one beside the start.
+  home dock has the wind feature's floating one beside the start. On a floating head (a pontoon, `deckFloats`)
+  the sock's post rides the head: on every `render` it is put `sim.world.dockHeave(cabin)` above the deck's
+  still-water height (`sockHeight`), as the core moves the head and its crates, drum, bollards, cleats, fenders
+  and ladder (one group); the wind service's `windsocks()` lists that height. The lamp stands on the fixed pier.
+  The people, the dock hands and the cargo pallet on a floating deck ride it through `deckHeight` (4.15).
 - **The goal line** (`goal-model.js`). Under the Work tab's heading, on the board and in the hangar, one line
   says what to save for next: the cheapest upgrade or aircraft not owned yet and what is still missing ("Next:
   Cargo pod · $420 to go", "Next: the Otter · ready to buy in the Hangar"). Nothing once everything is bought.
@@ -2061,8 +2356,11 @@ goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, 
   'passed', count?, kind? }`; `rescue:done` `{ count, paid, at }`. Each delivery is a logbook entry (type `job`),
   each distress call answered in flight one of type `rescue`.
 - **Tests.** Unit: `career-board`, `career-pay`, `career-work`, `career-menu`, `career-hangar`, `career-goal`, `career-dock-sock`, `career-skill`,
-  `career-outlook`, `career-events`, `career-rescue`, `career-balance` (`tests/unit/`; the economy simulation is `tests/unit/helpers/work-economy.js`).
-  Browser: `tests/e2e/career-work.test.js` (the loop end to end, resume, crash and repair, tow, Fuel & weight)
+  `career-outlook`, `career-events`, `career-rescue`, `career-passengers`, `career-cargo`, `career-balance` (`tests/unit/`; the economy simulation is `tests/unit/helpers/work-economy.js`).
+  Browser: `tests/e2e/career-work.test.js` (the loop end to end, resume, crash and repair, tow, the target to a dock
+  with no job, Fuel & weight), `career-cargo.test.js` (a load carried aboard at home and out at a cabin dock, paid
+  on the last piece, a reset under way; the work tests lay a float against the dock with
+  `tests/harness/alongside.mjs` and wait for the slip; pictures: `node tests/harness/cargo-shots.mjs`)
   and `career-hangar.test.js` (buying, the fit in the physics, the Otter flying a job, saving; other modes
   untouched), `career-goal.test.js` (the goal line, the logbook totals, a reload), `career-look.test.js` (the default look bit for bit, the Otter's proportions, paints bought, worn and
   saved, the hangar on a phone), `career-windsock.test.js` (a windsock on
@@ -2215,7 +2513,9 @@ Things happen on a work flight, not often. There is one setting, **Events** (Off
   `career-rescue.test.js` (the plan, the drop-off, the texts), `aircraft-trouble.test.js` (4.13) and
   `missions-mechanic.test.js` (4.15). Browser: `tests/e2e/career-events.test.js` (the Events setting; a call in
   flight with its radio card, taken, the red second mark, no pay; survivors on a dock and adrift in a skiff coming
-  aboard and getting out, the logbook entry; the leak mended from the launch and at a dock, with what is charged).
+  aboard and getting out, the logbook entry; the leak mended from the launch and at a dock, with what is charged);
+  `tests/e2e/career-events-mark.test.js` (a call taken in flight with a job aboard: the red mark on the HUD, clear of
+  its boxes, ahead and behind, and on the nav map with the survivors off it; desktop and a phone held upright, 4.9).
 
 ### 4.19 Time of day and weather: `sim.service('atmosphere')`
 
@@ -2814,6 +3114,130 @@ stick does: only where the drawn frame's camera stands (the golden trajectories 
   fingers), `tests/e2e/orbit-camera.test.js` (CDP touches on a phone held upright: to the side, to the front, up and
   down, the stick kept or handed back, the map, throttle and buttons left alone, the glide, tilt, the mouse; pictures
   `tests/artifacts/orbit-*.png`), `tests/unit/session-model.test.js` and `tests/e2e/session.test.js` (an old camera 1).
+
+### 4.26 Air traffic: `sim.service('traffic')`, `sim.world.createAircraftBody`, `sim.world.aircraftCopy`
+
+Now and then another floatplane: cruising by along a fjord, coming down a glide path to a cabin's dock, landing on
+the water and taxiing to the berth, or casting off from one, taxiing out, taking off and climbing away (PLAN piece
+42). Provided by `js/features/traffic/` (may be `null` if that feature failed to load).
+
+**The same physics as the player.** A traffic aircraft is a *body* of the core's own flight model: its own flight
+state, controls, float grips and ground run, stepped by the same `stepAircraft(B, dt)` the player is
+(`js/core/physics.js`). The player's step is `physicsStep(dt) = stepAircraft(PLAYER_BODY, dt)`, where `PLAYER_BODY`
+holds the global `st` / `ctrl`, the aircraft service's mass and fit and the trim wheel; `newFlightState()` makes the
+state, `refreshFlightState(s)`, `sampleWindAt(s, out)`, `waterWindage(s, wet)`, `floatOnGround(B, i, ground)` and
+`dockContact(s, q)` take the body or state they work on. Only the player's body emits the take-off and touchdown
+events, plays the splash and ends the flight; any body throws spray when `effects` is on. The arithmetic and its
+order are unchanged, so the golden flights are the same bit for bit (`tests/e2e/golden.test.js`).
+
+`sim.world` (js/api/other-aircraft.js):
+
+```
+createAircraftBody({ massKg })  -> a body of its own, not the player's:
+  state                          its flight state (the fields of sim.plane's state: pos, vel, q, w, heading, ias, onWater,
+                                 throttle, flaps, rpm, crashed, ...), live
+  controls                       its smoothed stick { pitch, roll, yaw }
+  placeAirborne(pos, headingDeg, airspeedMs, timeS)   placeOnWater(pos, headingDeg, timeS)
+  command({ pitch, roll, yaw, throttle, flaps }, dt)  the pilot's hands: the stick eases in as the player's does
+                                 (1 - e^-9dt), the throttle 0..1, the flaps a notch 0..2
+  setTrim(position)  setEngine(on)  engineOn()  setMassKg(kg)  setEffects(on)  setClock(timeS)
+  step(dt)                       one step of the core's flight model (FIXED is 1/120 s)
+  onCrash(fn)  crash(reason)     ground, trees, docks and the water end it like the player's: state.crashed, crashReason
+aircraftCopy({ span, length, paint }, { text, ink }?)  -> { root, setLook(look), setRegistration({ text, ink }),
+                                 registration(), animate(state, controls, timeS, dt), dispose() }:
+                                 a copy of the player's aircraft model (js/core/aircraft-copies.js) with its own paint
+                                 and proportions (the paint of sim.aircraft.look), animated as the player's is (the
+                                 propeller and its blur disc, flaps, ailerons, elevator, rudder, strobes, beacon), and
+                                 its own registration: text (capitals, digits, dashes, at most 8; none: no letters)
+                                 in ink (0xRRGGBB), where the player's aircraft wears C-GFLT
+```
+
+**When one turns up.** The setting **Air traffic: Off / Rare / Normal** (store key `set.traffic`, Rare by default).
+Only in the work game and the test flight (`career`, `free`), never in Landing school or the ridge run, and never in
+a test unless it asks (the harness stores Off, `tests/harness/game.mjs`). Rare: the first after 1 to 3 minutes of a
+flight, then an exponential wait of mean 4 min (at least 1.5), one at a time; Normal: 30 to 90 s, mean 90 s, two at
+a time. The series is seeded from the task's seed (`rand-model.js`), so a test that fixes the seed gets the same
+traffic. Scenarios pass 45 %, arrive 30 %, depart 25 % (`spawn-model.js`, pure):
+- *pass*: a route through a point beside where the player will be in 30 s, tried in up to 10 directions; each route
+  bends along the low ground (`lowRoute`: every 300 m the turn of 0, ±15, ±30° with the least ground over the next
+  1.2 km), so it follows a fjord or a sound; cruise height the highest ground under it plus 140 m (at least 180 m),
+  the lowest routes the likeliest. It starts at least 2.5 km away, out of sight.
+- *arrive*: a cabin 0.7 to 4.5 km away (not home, not the player's berth, not the map target), landing along its run
+  of water into the wind first, the touchdown inside the water, the 4.5° glide path clear of the ground; placed 3.4
+  to 5.2 km out on the extended centreline, 75 kt, flaps 15, then flaps 30 and 63 kt from 2.2 km.
+- *depart*: a cabin 0.5 to 3.5 km away whose run has 750 m of water ahead and a climb-out clear at 8 %: moored 6 to
+  20 s, the engine started, taxi to the approach point, line up, take off with flaps 15, flaps up at 60 m, then away
+  along a low route.
+- No place for an arrival or a departure: a pass. No pass either (mountains everywhere): try again in 20 s.
+
+**The pilot** (`pilot-model.js`, pure) flies the plan (`plan-model.js`: cruise, climb, final, flare, rollout,
+taxi, moored, lineup, takeoff) through the autopilot (`autopilot-model.js`: Landing school's control laws, with a
+heading for a circuit leg, taxiing and an auto-trim; not imported, features do not import each other) into the
+controls a pilot has. It sees the player (`avoid-model.js`): the closest approach if both fly on; within 2 km and
+18 s, closer than 320 m across and 120 m in height is a threat; it turns 45° by the right-of-way rules (head-on:
+right; the player on its right: right, behind them; on its left or behind: the turn that opens the miss more) at
+35° of bank, and climbs or descends 110 m away from the player's height (down only with 150 m of ground below),
+holds that at least 8 s and until the player is past (no longer closing) or 2 km off, turning a further 45° once if
+the threat is still there.
+On final a threat (within 90 m) is a go-around; taxiing it stops for the player close by on the water. The ground
+(`terrain-model.js`): it holds at least 130 m over the highest ground ahead along its track (0 to 19 s ahead, ±8°),
+climbing at full power when far below that, and turns to the nearest open heading when the ground ahead rises
+faster than a 10 % climb could clear (within 2.6 km along the heading it wants, or 1.2 km straight on).
+
+**Stepping.** Bodies step at the player's rate (120 Hz) within 2.5 km and on the water, every fourth step at four
+times the step beyond (cheaper, the same model), at most 24 steps a frame, counted from the player's own steps (the
+`physics` event), so Turbo and `sim.debug.advance` run them as far. An aircraft is gone beyond 9 km, at the end of
+its route once 2.5 km away, moored 45 s after an arrival with the player 1.4 km away, or a wreck after 90 s (25 s
+when not in view). A reset or a rewind clears the traffic within 600 m of the player.
+
+**Collision.** In the air both aircraft are a few round-ended segments (wing, fuselage, floats, fin, tailplane;
+`collision-model.js`, pure), swept through the frame in 0.5 m steps so a head-on pass cannot jump through; touching
+crashes both, "Collided with another aircraft". On the water the traffic aircraft is solid the docks' way
+(`sim.world.addSolid`: a soft push at taxi speed, a crash closing fast, "Struck a floatplane").
+
+**Drawn and heard.** Within 380 m (40 m of hysteresis) the full model, a pooled copy of the player's aircraft (at
+most two copies are ever made, repainted for the next), with a livery (`livery-model.js`: Beaver or the larger
+Otter, six paint schemes) and a registration of its own (`registration-model.js`: LN- and three letters three times
+in four, otherwise C-F or C-G and three letters; from the aircraft's own seed, `registrationSeed(series seed, its
+number)`, so it takes nothing from the traffic's series; never the player's `sim.aircraft.registration()` nor one
+flying now; its letters in the livery's nose, accent or trim colour that stands out most from the body, or near
+black or near white when none stands out by a contrast ratio of 3); beyond, a light model of boxes (about 400 triangles, one draw call) with its nav lights,
+strobes and beacon as additive sprites kept a few pixels across far away. The nav map shows a small aircraft along
+its heading within 5 km. The nearest one's engine is heard within 1.8 km (its own small WebAudio graph: the player's
+engine recipe, louder near, Doppler-shifted), only with Sound On.
+
+**A copy's registration** (`js/core/aircraft-registration.js`, `aircraft-copies.js`). The player's C-GFLT is drawn
+into the model's colour and bump textures (the fuselage's two sides, on top of the right wing and under the left)
+by `drawRegistration` at fixed spots; before it is drawn, the pixels under each spot are kept (`keepRegistrationPatch`;
+reading them changes nothing, so the player's textures are what they were, bit for bit). A copy draws on the
+player's own textures (no full-size texture is made again). Its fuselage and wing materials read, inside the
+rectangles the player's letters cover, the **clean atlas** instead (one 2048x512 texture for every copy, made at the
+first: the kept patches, colour and bump, at full resolution) and the copy's **letters** (its own 1024x128 texture:
+its registration as an alpha mask at half resolution), and put the ink where the mask is, after the paint, so light
+letters show on a dark livery; on the fuselage the letters stand proud on the bump as the player's do. The two
+programs (fuselage, wing) are shared by the copies and compiled while the game loads (`warmup.js`). A text wider
+than C-GFLT is drawn narrower, so it covers no more than that did. GPU memory: about 5.3 MB once for the atlas and
+0.7 MB a copy (`aircraftCopyLetteringBytes()`, with mipmaps). `dispose()` frees the copy's letters texture.
+
+```
+sim.service('traffic'):
+level()           -> 'off' | 'rare' | 'normal'
+active()          -> true while traffic may turn up (setting not Off, the work game or the test flight)
+list()            -> [{ id, kind, phase, type, livery, registration, x, y, z, headingDeg, bankDeg, speedKt, heightM, onWater, crashed,
+                       distanceM, avoiding, encounter, holding, wentAround, throttle, flaps, engine, near,
+                       aim: { vertical, heightM, speedKt, headingDeg, floorM, pitch, trim } }]
+plan(kind)        -> a plan of that kind ('pass' | 'arrive' | 'depart') where the player is now, or null
+spawn(plan, { type, livery }?)  -> id: puts an aircraft on a plan in the world now, whatever the setting
+remove(id)  clear()
+dueInS()          -> seconds until the next one is due (Infinity when none is)
+stats()           -> { steps, ms, aircraft } of the last frame
+```
+
+Cost, measured in headless Chromium (software GL): see PLAN piece 42. Tests: `tests/unit/traffic/*.test.js`
+(geometry, autopilot on a toy aircraft, avoidance, terrain, spawn planning on made-up terrain, collision, fleet,
+plan phases, liveries, registrations and their ink, the seeded series, the sound's level and Doppler), `tests/e2e/traffic.test.js` (the setting,
+none in Landing school, the first aircraft of a flight, a pass, an arrival to the berth, a departure, head-on
+avoidance, a collision, the map, each copy's own registration with the player's textures untouched). Pictures and an avoidance trace: `node tests/harness/traffic-shots.mjs`.
 
 ## 5. Events
 

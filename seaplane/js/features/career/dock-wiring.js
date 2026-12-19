@@ -19,7 +19,10 @@ const RAD_TO_DEG = 180 / Math.PI;
 /** The deck of a cabin's dock as the missions service takes it (people walk it); null for a moored boat, which has none. */
 function cabinDeck(cabin) {
   if (cabin.kind === 'boat') return null;
-  return { shape: 'cabin', dockX: cabin.dockX, dockZ: cabin.dockZ, waterAngle: cabin.waterAngle, deckY: cabin.deckY, dockLengthM: cabin.dockLengthM };
+  return {
+    shape: 'cabin', dockX: cabin.dockX, dockZ: cabin.dockZ, waterAngle: cabin.waterAngle, deckY: cabin.deckY, dockLengthM: cabin.dockLengthM,
+    dockWalk: cabin.dockWalk, deckFloats: cabin.deckFloats,
+  };
 }
 
 /**

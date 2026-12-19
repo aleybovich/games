@@ -21,6 +21,7 @@ import { deliverySlip, fuelCostUsd } from './pay-model.js';
 import { capturePose } from './pose-model.js';
 import { createOutlook } from './outlook-wiring.js';
 import { activeRun, runLoadKg } from './rescue-model.js';
+import { loadAboardKg, markTaken } from './passengers-model.js';
 import { isAtJobEnd, isDoneByItself, rescueJob, skillScore } from './skill-model.js';
 import {
   acceptJob, arriveAt, beginWork, crashOutcome, deliverJob, earn, loseJob, noteCrash, noteLanding, noteRewind, pay, restoreWork,
@@ -152,9 +153,10 @@ export function createJourney(sim, state, save, docks, discovery, level, skills)
   }
 
   /**
-   * The hangar's airframe (aircraft type and upgrades), the pilot alone (CREW_KG), the job's cargo and the
-   * survivors of a rescue once they are in (and off again once they are ashore). Safe to call again: it loads only
-   * what is missing. The cargo is `fixed`: a job's load is delivered whole, never left on the water.
+   * The hangar's airframe (aircraft type and upgrades), the pilot alone (CREW_KG), the job's cargo (passengers once
+   * they are in, passengers-model.js) and the survivors of a rescue once they are in (and off again once they are
+   * ashore). Safe to call again: it loads only what is missing. The cargo is `fixed`: a job's load is delivered whole,
+   * never left on the water.
    */
   function equip() {
     const service = aircraft();
@@ -163,7 +165,7 @@ export function createJourney(sim, state, save, docks, discovery, level, skills)
     service.fit(Object.assign(fitOf(work.hangar, service.defaultFit()), { look: lookOf(work.hangar) }));
     service.setCrew(CREW_KG);
     const job = work.job;
-    if (job) topUp(service, job.label, job.kg);
+    if (job) topUp(service, job.label, loadAboardKg(job));
     const now = activeRun(work);
     const survivorsKg = now ? runLoadKg(now.run) : 0;
     if (survivorsKg > 0) topUp(service, SURVIVOR_CARGO_LABEL, survivorsKg);
@@ -348,13 +350,18 @@ export function createJourney(sim, state, save, docks, discovery, level, skills)
     return cards.filter(job => job.id !== mine);
   }
 
-  /** Takes job `jobId` off the board of the dock the aircraft sits at and loads it. -> the job, or null. */
+  /**
+   * Takes job `jobId` off the board of the dock the aircraft sits at and loads it: cargo at once, passengers once they
+   * have come aboard (passengers-wiring.js; at once where nobody can be shown: no missions feature, a dock with no
+   * deck). -> the job, or null.
+   */
   function accept(jobId) {
     const dock = docks.current();
     if (!working() || !dock || work.job) return null;
     const cards = cardsAt(dock);
     const job = cards && cards.find(card => card.id === jobId);
     if (!job || !acceptJob(work, job)) return null;
+    markTaken(work.job, !!sim.service('missions') && !!dock.deck);
     if (job.skill && job.skill.kind === 'rescue') work.event = null; // the call is answered: it is the job now
     equip();
     saveHere();
@@ -369,6 +376,14 @@ export function createJourney(sim, state, save, docks, discovery, level, skills)
   function atJobEnd(dock) {
     const job = work.job;
     return !!job && isAtJobEnd(job, dock ? dock.id : null, skills.stoppedAtSpot(job));
+  }
+
+  /** The passengers of the job in the slot are in: their weight goes on and the journey is saved. */
+  function passengersIn() {
+    if (!work.job) return;
+    work.job.aboard = true;
+    equip();
+    saveHere();
   }
 
   /** The job's cargo off at its destination, paid. -> the pay slip, or null when not there. */
@@ -492,6 +507,7 @@ export function createJourney(sim, state, save, docks, discovery, level, skills)
     arrive,
     boardOf,
     accept,
+    passengersIn,
     atJobEnd,
     deliver,
     finish,

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { FUEL_USD_PER_KG, NEW_PLACE_BONUS_USD, STREAK_MAX } from '../../js/features/career/config.js';
 import { km, money, signedMoney } from '../../js/features/career/format-model.js';
 import { deliverySlip, fuelChargeUsd, fuelCostUsd, jobPay, landingShare, quotePay, streakShare, sumLines } from '../../js/features/career/pay-model.js';
-import { bearingText, chipText, objectiveFor } from '../../js/features/career/objective-model.js';
+import { bearingText, chipText, dockTargetFor, objectiveFor } from '../../js/features/career/objective-model.js';
 
 const SUPPLY = {
   id: 'home/0/0', kind: 'supply', kg: 220, seats: 0, distanceKm: 8, goods: 'Groceries', special: false, newPlace: false, pay: 432,
@@ -108,4 +108,17 @@ test('the objective: a dock to go to, the board, the job on its way, the berth t
   assert.equal(bearingText(0, 0, { x: -3000, z: 0 }), '3.0 km W');
   assert.equal(chipText(1240, null), '$1,240');
   assert.equal(chipText(1240, 6130), '$1,240 · 6.1 km');
+  assert.equal(chipText(1240, 20), '$1,240', 'there already: no "0.0 km"');
+});
+
+test('the target with no job: the dock the objective names, with its name; none at a berth, with a job or no dock', () => {
+  const near = { id: '3,-1', name: 'Heron Arm', x: 1000, z: -1000, headingDeg: 90 };
+  const after = { x: 0, z: 0, job: null, dock: null, nearestDock: near };
+  assert.deepEqual(dockTargetFor(after), { id: '3,-1', x: 1000, y: 0, z: -1000, label: 'Heron Arm' }, 'a fire put out: fly to the dock');
+  assert.match(objectiveFor(after).text, /Heron Arm/, 'the dock the objective names');
+  assert.equal(dockTargetFor(Object.assign({}, after, { dock: near })), null, 'at its berth: BOARD, no target');
+  assert.equal(dockTargetFor(Object.assign({}, after, { job: SUPPLY })), null, "a job aboard: the job's stop is the target");
+  assert.equal(dockTargetFor(Object.assign({}, after, { nearestDock: null })), null, 'no dock known');
+  assert.equal(dockTargetFor(Object.assign({}, after, { x: 1010, z: -1010 })), null, 'at the dock already, before the berth counts');
+  assert.ok(dockTargetFor(Object.assign({}, after, { x: 1040, z: -1000 })), 'taxiing up 40 m off: still marked');
 });

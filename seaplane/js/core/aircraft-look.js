@@ -12,9 +12,10 @@ const AIRCRAFT_LOOK={
   keelY:-2.33,      // lowest point of the floats in model space: the scaled model is lifted so that it stays where it was
 };
 
-// Everything on the model that wears one of the four paint colours, found once: vertex colours (fuselage, wing,
-// tail, propeller tips) and plain painted materials (control surfaces, tips, cowl lip, rudder band).
-const aircraftPaintwork=(()=>{
+// Everything on a model that wears one of the four paint colours: vertex colours (fuselage, wing, tail, propeller
+// tips) and plain painted materials (control surfaces, tips, cowl lip, rudder band). Found once per model: the
+// player's here, a copy's in aircraft-copies.js.
+function findAircraftPaintwork(model){
   const keys=Object.keys(AIRCRAFT_LOOK.basePaint);
   const base=keys.map(key=>lin(AIRCRAFT_LOOK.basePaint[key]));
   const near=(a,b)=>Math.abs(a-b)<AIRCRAFT_LOOK.colorMatch;
@@ -28,7 +29,7 @@ const aircraftPaintwork=(()=>{
     seenGeometries.add(geometry);
     const parts=new Int8Array(attribute.count);let painted=0;
     for(let i=0;i<attribute.count;i++){parts[i]=partOf(attribute.getX(i),attribute.getY(i),attribute.getZ(i));if(parts[i]>=0)painted++;}
-    if(painted)geometries.push({attribute,parts,original:attribute.array.slice()});
+    if(painted)geometries.push({geometry,attribute,parts,original:attribute.array.slice()});
   };
   const noteMaterial=material=>{
     if(seenMaterials.has(material)||material.vertexColors||!material.color)return;
@@ -36,13 +37,14 @@ const aircraftPaintwork=(()=>{
     const part=partOf(material.color.r,material.color.g,material.color.b);
     if(part>=0)materials.push({material,part,original:material.color.clone()});
   };
-  plane.model.traverse(object=>{
+  model.traverse(object=>{
     if(!object.isMesh)return;
     noteGeometry(object.geometry);
     noteMaterial(object.material);
   });
   return {keys,geometries,materials};
-})();
+}
+const aircraftPaintwork=findAircraftPaintwork(plane.model);
 
 // The colours of a paint scheme by part index (linear), null where the part keeps its own. paint: null or { body, ... }.
 function aircraftPaintColors(paint){
@@ -50,9 +52,11 @@ function aircraftPaintColors(paint){
 }
 
 // Writes a paint scheme onto the model (null: the paint it was built with).
-function paintAircraft(paint){
+function paintAircraft(paint){paintAircraftWork(aircraftPaintwork,paint);}
+// ... onto the paintwork of any model (findAircraftPaintwork).
+function paintAircraftWork(work,paint){
   const colors=aircraftPaintColors(paint);
-  for(const entry of aircraftPaintwork.geometries){
+  for(const entry of work.geometries){
     const array=entry.attribute.array;
     for(let i=0;i<entry.parts.length;i++){
       const color=entry.parts[i]>=0?colors[entry.parts[i]]:null;
@@ -61,14 +65,15 @@ function paintAircraft(paint){
     }
     entry.attribute.needsUpdate=true;
   }
-  for(const entry of aircraftPaintwork.materials)entry.material.color.copy(colors[entry.part]||entry.original);
+  for(const entry of work.materials)entry.material.color.copy(colors[entry.part]||entry.original);
 }
 
 // Sets the model's proportions: span scales it sideways and in height alike (so the propeller disc stays round),
 // length along the fuselage. The floats keep their keel where it was, so the aircraft still sits on the water.
-function scaleAircraft(span,length){
-  plane.model.scale.set(span,span,length);
-  plane.model.position.y=MO.y+AIRCRAFT_LOOK.keelY*(1-span);
+function scaleAircraft(span,length){scaleAircraftModel(plane.model,span,length);}
+function scaleAircraftModel(model,span,length){
+  model.scale.set(span,span,length);
+  model.position.y=MO.y+AIRCRAFT_LOOK.keelY*(1-span);
 }
 
 let aircraftLookNow=window.SeaplaneApi.aircraftLook(null);
@@ -88,3 +93,5 @@ function setAircraftLook(spec){
 
 SIM.aircraft.setLook=setAircraftLook;
 SIM.aircraft.look=()=>JSON.parse(aircraftLookKey);
+// The player's registration, painted on its fuselage and wings (aircraft-registration.js): other aircraft never wear it.
+SIM.aircraft.registration=()=>AIRCRAFT_REGISTRATION.player;

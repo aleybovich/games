@@ -7,6 +7,7 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { layAlongside, unloadAll } from '../harness/alongside.mjs';
 import { launchGame } from '../harness/game.mjs';
 
 const ARTIFACTS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'artifacts');
@@ -56,6 +57,7 @@ function report() {
     job: career.job(),
     streak: career.streak(),
     dock: career.dock() ? career.dock().id : null,
+    target: sim.map.target(),
     action: document.getElementById('b-act').hidden ? null : text('b-act-l'),
     objective: document.getElementById('obj').hidden ? null : text('obj-t') + ' | ' + text('obj-s'),
     chip: chip && chip.isConnected ? chip.textContent : null,
@@ -110,14 +112,17 @@ async function takeFirstJob() {
   return (await game.evaluate(report)).job;
 }
 
-/** Parks at the job's destination with `fuelKg` aboard, waits for the berth and presses UNLOAD. Returns the state and the slip. */
+/**
+ * Lays a float against the job's destination dock with `fuelKg` aboard, waits for the berth and presses UNLOAD; a
+ * load of goods is paid once the dock hands have carried it out. Returns the state and the slip.
+ */
 async function deliverAt(job, fuelKg) {
-  await game.evaluate(parkAt, [job.dest.id, fuelKg]);
+  await game.evaluate(layAlongside, [job.dest.id, fuelKg]);
   await game.advance(SETTLE_S);
   assert.equal((await game.evaluate(report)).action, 'UNLOAD');
-  await game.evaluate(pressAction);
-  await game.advance(0.1);
-  return { state: await game.evaluate(report), slip: await game.evaluate(() => window.SeaplaneSim.service('career').lastSlip()) };
+  const slip = await unloadAll(game);
+  assert.ok(slip, 'paid');
+  return { state: await game.evaluate(report), slip };
 }
 
 function lineUsd(slip, id) {
@@ -183,6 +188,7 @@ test('the Work tab starts the journey at home: starting money, the pilot alone, 
   assert.equal(state.dock, 'home');
   assert.equal(state.action, 'BOARD');
   assert.equal(state.objective, 'Home dock | Press BOARD for the jobs posted here.');
+  assert.equal(state.target, null, 'at the dock with the jobs: no target');
   assert.equal(state.chip, '$300');
   assert.equal(state.work.started, true);
   assert.equal(await game.evaluate(() => window.SeaplaneSim.service('career').level()), 'easy');
@@ -281,6 +287,7 @@ test('UNLOAD at the destination berth pays the card price, a tip for the landing
   assert.equal(paid.streak, 1);
   assert.equal(paid.payload.kg, 0, 'the hold is empty');
   assert.equal(paid.action, 'BOARD', "this dock's board is next");
+  assert.equal(paid.target, null, 'at the dock with the next jobs: no target');
   assert.match(paid.slip, /PAY SLIP/i);
   assert.match(paid.slip, /Delivery\s+\+\$\d+/);
   assert.match(paid.slip, /Smooth landing \(A\)\s+\+\$\d+/);
@@ -440,6 +447,50 @@ test('stuck away from a dock: the Work tab offers a tow to the last dock, which 
   assert.equal(towed.job.id, job.id, 'the job is still aboard');
   assert.equal(towed.payload.kg, job.kg);
   assert.equal(await game.evaluate(() => !!window.SeaplaneSim.service('career').dropJob()), true);
+  game.assertNoErrors();
+});
+
+/** Page side: the id of the dock whose berth is at (x, z) ('home' or a cabin id). */
+async function dockIdAt(at) {
+  const sim = window.SeaplaneSim;
+  if (Math.hypot(sim.world.home.x - at.x, sim.world.home.z - at.z) < 1) return 'home';
+  const records = await sim.world.cabinsWithin(at.x, at.z, 100);
+  const record = records.find(r => Math.hypot(r.berthX - at.x, r.berthZ - at.z) < 1);
+  return record ? record.id : null;
+}
+
+test('no job away from a dock: the yellow target leads to the dock the objective names; at its berth it goes', async () => {
+  const job = await takeFirstJob();
+  await game.evaluate(() => window.SeaplaneSim.debug.reset({ x: 400, z: -900, headingDeg: 45 }));
+  await game.advance(1);
+  assert.equal((await game.evaluate(report)).target.label, job.dest.name, "with a job: the job's destination");
+  assert.ok(await game.evaluate(() => !!window.SeaplaneSim.service('career').dropJob()), 'handed back on the water');
+  await game.advance(0.1);
+  const idle = await game.evaluate(report);
+  assert.equal(idle.job, null);
+  assert.ok(idle.target, 'a target with no job');
+  assert.equal(idle.target.owner, 'task');
+  assert.equal(idle.target.y, 0);
+  assert.ok(idle.objective.startsWith('Work | Work is posted at docks: ' + idle.target.label + ', '), `the dock named: ${idle.objective}`);
+  const hud = await game.evaluate(() => {
+    /* global targetPos */
+    return targetPos ? { x: targetPos.x, z: targetPos.z } : null;
+  });
+  assert.deepEqual(hud, { x: idle.target.x, z: idle.target.z }, 'the HUD marker points at it');
+  const id = await game.evaluate(dockIdAt, { x: idle.target.x, z: idle.target.z });
+  assert.ok(id, 'the target is a dock berth');
+  await game.evaluate(() => window.SeaplaneSim.startTask('career')); // Continue: back where the work was left
+  await game.advance(0.5);
+  const resumed = await game.evaluate(report);
+  assert.equal(resumed.task, 'career');
+  assert.deepEqual(resumed.target, idle.target, 'a resume away from a dock points to it too');
+
+  await game.evaluate(parkAt, [id, TANK_KG]);
+  await game.advance(SETTLE_S);
+  const there = await game.evaluate(report);
+  assert.equal(there.dock, id);
+  assert.equal(there.action, 'BOARD');
+  assert.equal(there.target, null, 'arrived: the target goes');
   game.assertNoErrors();
 });
 
