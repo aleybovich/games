@@ -92,7 +92,8 @@ function helpScreen(w){
     }),
     {term:'Messages',text:'Short lines at the top. '+w.tap+' one to close it.'},
     {term:'Look around',text:w.by({keys:'Drag the view with the mouse',tilt:'Drag the view with one finger',stick:'Slide two fingers on the view'})
-      +' to swing the camera round the aircraft. It glides back behind soon after you let go.'},
+      +' to swing the camera round the aircraft. It glides back behind soon after you let go.'
+      +w.by({keys:'',tilt:'',stick:' While you steer, one finger is enough.'})},
     {term:'Camera',text:'{Cam}'+w.key('`C`')+' switches between the chase and the wide view.'},
   ]};
 }
