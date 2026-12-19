@@ -3,8 +3,7 @@
 // on smooth flying, survivors picked up from a skiff or a dock and put ashore at another, the mechanic who mends a
 // fuel leak. Wiring only: the rules are skills-model.js, smoothness-model.js, rescue/ and mechanic/.
 import { airAt } from '../shared/air-at.js';
-import { createEngineHold } from '../shared/engine.js';
-import { createMooring } from '../shared/mooring.js';
+import { createDockHold } from '../shared/dock-hold.js';
 import { isSightSeen } from '../scenic/sights-model.js';
 import { deckOf } from '../rescue/deck-model.js';
 import { createPartyView } from '../rescue/party-view.js';
@@ -49,7 +48,7 @@ export function createMissionsService(sim) {
 
   /**
    * Survivors: showSurvivors({ count, seed: { x, z }, at }) -> { update(timeS), where(), board(), boarding(),
-   * stage(), aboard(), landing(), land(dock), ashore(), dispose() }. at: { kind: 'boat', x, z } (adrift in a skiff,
+   * stage(), aboard(), landing(), alongside(), land(dock), ashore(), line(), dispose() }. at: { kind: 'boat', x, z } (adrift in a skiff,
    * waving, with a hand flare), { kind: 'deck', deck } (waiting on a dock; deck: { shape: 'cabin', dockX, dockZ,
    * waterAngle, deckY, dockLengthM }) or null (already in the cabin). board(): the aircraft has stopped for them:
    * from the skiff they row over, come alongside a float and climb in; from a deck they step down onto a float that
@@ -57,22 +56,21 @@ export function createMissionsService(sim) {
    * board() once more when it is back); stage(): how it stands ('coming', 'tooFast', 'line', 'climbing'); aboard():
    * they are in. land(dock): they get out at a dock ({ shape: 'cabin', ... } or { shape: 'home', x, z, heading }) as
    * soon as a float lies within a step of its deck; landing(): how a float lies to the deck they wait on or get out
-   * at ({ ok, gapM }, or null); ashore(): they all stand on it. The aircraft's engine is stopped while people are
-   * on or about its floats.
+   * at ({ ok, gapM }, or null); ashore(): they all stand on it; line(): a line from the dock ('none', 'drawing' the
+   * aircraft in, 'tooFar' for one: shared/draw-in-model.js). The aircraft's engine is stopped while people are on or
+   * about its floats (shared/dock-hold.js).
    */
   function showSurvivors(spec) {
     const where = spec.at && spec.at.kind === 'boat' ? { x: spec.at.x, z: spec.at.z } : { x: spec.seed.x, z: spec.seed.z };
     const view = createPartyView(sim, partyTarget(spec.at), { count: spec.count, rand: placeRandom(spec.seed.x, spec.seed.z) });
     const point = { x: where.x, y: 0, z: where.z };
     const air = { x: 0, y: 0, z: 0 };
-    const engine = createEngineHold(sim);
-    const line = createMooring(sim);
+    const hold = createDockHold(sim, view);
     return {
       update(timeS) {
         airAt(sim, point, air);
         view.update(timeS, where, air.x, air.z);
-        engine.set(view.engineStopped());
-        line.set(view.moored(), timeS);
+        hold.update(timeS);
       },
       where: view.where,
       board: view.board,
@@ -80,11 +78,12 @@ export function createMissionsService(sim) {
       stage: view.stage,
       aboard: view.aboard,
       landing: view.landing,
+      alongside: view.alongside,
       land: dock => view.land(deckOf(dock)),
       ashore: view.ashore,
+      line: hold.line,
       dispose() {
-        engine.release();
-        line.release();
+        hold.release();
         view.dispose();
       },
     };
@@ -99,18 +98,17 @@ export function createMissionsService(sim) {
    * while they do (false again should the aircraft drift out of reach: board() once more); aboard(): they are in.
    * land(dock): they get out there as soon as a float lies against its deck; landing(): how a float lies to the deck
    * ({ ok, gapM }, or null); alongside(): a float lies against the deck now; ashore(): all of them stand on it;
-   * gone(): all have walked off out of the picture. The engine is stopped, and the aircraft held to the dock by a
-   * line (shared/mooring.js), while people step between the deck and a float.
+   * gone(): all have walked off out of the picture; line(): a line from the dock, as showSurvivors'. The engine is
+   * stopped, and the aircraft held to the dock by a line (shared/mooring.js), while people step between the deck and a
+   * float.
    */
   function showPassengers(spec) {
     const view = createPassengersView(sim, spec.at ? deckOf(spec.at) : null, { count: spec.count, rand: placeRandom(spec.seed.x, spec.seed.z) });
-    const engine = createEngineHold(sim);
-    const line = createMooring(sim);
+    const hold = createDockHold(sim, view);
     return {
       update(timeS) {
         view.update(timeS);
-        engine.set(view.engineStopped());
-        line.set(view.moored(), timeS);
+        hold.update(timeS);
       },
       board: view.board,
       boarding: view.boarding,
@@ -120,9 +118,9 @@ export function createMissionsService(sim) {
       alongside: view.alongside,
       ashore: view.ashore,
       gone: view.gone,
+      line: hold.line,
       dispose() {
-        engine.release();
-        line.release();
+        hold.release();
         view.dispose();
       },
     };
@@ -130,33 +128,37 @@ export function createMissionsService(sim) {
 
   /**
    * The mechanic who mends a fuel leak: showMechanic({ dock }) -> { update(timeS), job(), cameFrom(), marker(),
-   * landing(), repaired(), fuelled(), done(), gone(), dispose() }. dock: the dock he comes down (as for
+   * landing(), alongside(), line(), repaired(), fuelled(), done(), gone(), dispose() }. dock: the dock he comes down (as for
    * showSurvivors' land(); also { shape: 'pier', x, z, facing } for an outpost pier), or left out: he comes over
    * open water in a motor launch. job(): 'coming', 'waiting' (on the deck, for a float to lie against it),
    * 'boarding', 'working', 'refuel', 'leaving', 'stuck' (on the float, the deck out of reach), 'done'. cameFrom():
    * the bearing the launch came from (radians, 0 north, clockwise). marker(): the launch while it is far off
    * ({ x, z }), else null. repaired(), fuelled(): the engine work, then the fuel, is done. done(): he is off the
-   * float; gone(): and out of sight. The aircraft's engine is stopped while he is on or about its floats.
+   * float; gone(): and out of sight. alongside(): at a dock, a float lies against the deck (held there); line(): a
+   * line from the dock, as showSurvivors'. The aircraft's engine is stopped while he is on or about its floats, and
+   * at a dock it is held there by a line (shared/mooring.js) as for the passengers.
    */
   function showMechanic(spec) {
     const seed = sim.plane.pos;
     const view = createMechanicView(sim, spec.dock ? { deck: deckOf(spec.dock) } : {}, placeRandom(seed.x, seed.z));
-    const engine = createEngineHold(sim, MECHANIC_HOLD_HINT);
+    const hold = createDockHold(sim, view, MECHANIC_HOLD_HINT);
     return {
       update(timeS) {
         view.update(timeS);
-        engine.set(view.engineStopped());
+        hold.update(timeS);
       },
       job: view.job,
       cameFrom: view.cameFrom,
       marker: view.marker,
       landing: view.landing,
+      alongside: view.alongside,
+      line: hold.line,
       repaired: view.repaired,
       fuelled: view.fuelled,
       done: view.done,
       gone: view.gone,
       dispose() {
-        engine.release();
+        hold.release();
         view.dispose();
       },
     };

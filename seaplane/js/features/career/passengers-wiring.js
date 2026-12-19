@@ -4,6 +4,7 @@
 // passengers-model.js; the people are the missions feature's (its service's showPassengers, never an import).
 import { PASSENGERS_LEAVE_M, PASSENGERS_NEAR_DOCK_M, PASSENGERS_SHOW_M, RESCUE_DECK_STOP_M } from './config.js';
 import { aboardText, boardedByMove, carriesPeople, dockWords, waitingAtOrigin } from './passengers-model.js';
+import { lineAtWork } from './float-words-model.js';
 import { stoppedNear } from './skill-model.js';
 
 /** A number from a job's id, so that two jobs from one dock bring different people. */
@@ -20,7 +21,7 @@ function seedOf(job, site) {
 
 /**
  * journey: journey-wiring.js, docks: dock-wiring.js. -> { update(timeS) -> true when the passengers came aboard,
- * pickupWords(), notice(), busy(), hide() }. pickupWords(): what the passengers on the dock ask of the pilot now (''
+ * pickupWords(), notice(), busy(), drawing(), hide() }. pickupWords(): what the passengers on the dock ask of the pilot now (''
  * when nothing); notice(): the same for passengers put down and still to get out; busy(): they are coming aboard or
  * getting out at the dock the aircraft lies at.
  */
@@ -144,14 +145,20 @@ export function createPassengers(sim, journey, docks) {
   function pickupWords() {
     const job = work.job;
     if (!waiting || !waiting.coming || !job || !nearOrigin(job, RESCUE_DECK_STOP_M * 2)) return '';
-    return dockWords(waiting.scene.landing(), 'in', waiting.scene.alongside());
+    return dockWords(waiting.scene.landing(), 'in', waiting.scene.alongside(), waiting.scene.line());
   }
 
   /** What the passengers put down ask of the pilot until they are out. */
   function notice() {
     if (!leaving || leaving.scene.ashore()) return '';
     if (Math.hypot(plane.pos.x - leaving.x, plane.pos.z - leaving.z) > RESCUE_DECK_STOP_M * 2) return '';
-    return dockWords(leaving.scene.landing(), 'out', leaving.scene.alongside());
+    return dockWords(leaving.scene.landing(), 'out', leaving.scene.alongside(), leaving.scene.line());
+  }
+
+  /** Is a line from the dock coming or drawing the aircraft in for them (their words then come first)? -> those words, or ''. */
+  function drawing() {
+    const pickup = waiting && lineAtWork(waiting.scene.line()) ? pickupWords() : '';
+    return pickup || (leaving && lineAtWork(leaving.scene.line()) ? notice() : '');
   }
 
   /**
@@ -179,5 +186,5 @@ export function createPassengers(sim, journey, docks) {
   sim.on('reset', relocated);
   sim.on('rewind', relocated);
 
-  return { update, pickupWords, notice, busy, hide };
+  return { update, pickupWords, notice, busy, drawing, hide };
 }

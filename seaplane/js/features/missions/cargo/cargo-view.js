@@ -4,8 +4,10 @@
 import { RESCUE } from '../config.js';
 import { createCrowdView } from '../rescue/crowd-view.js';
 import { paintMesh } from '../rescue/paint-view.js';
+import { lineThrower } from '../rescue/people-model.js';
+import { throwerHand } from '../shared/dock-line-view.js';
 import {
-  createCrew, crewClear, crewWantsEngineStopped, crewWantsMooring, pieceAt, piecesToGo, startCrew, stepCrew,
+  createCrew, crewClear, crewWaitsForFloat, crewWantsEngineStopped, crewWantsMooring, pieceAt, piecesToGo, startCrew, stepCrew,
 } from './crew-model.js';
 import { palletGeometry, pieceGeometry } from './piece-view.js';
 import { kindOf, palletSize, palletSpot } from './stack-model.js';
@@ -52,7 +54,7 @@ function createPieces(count, kinds, shadows) {
 
 /**
  * createCargoView(sim, { deck, count, kinds, mode, rand }) -> { update(timeS), start(), moved(), toGo(), done(),
- * clear(), stuck(), landing(), engineStopped(), moored(), dispose() }. deck: a deck of deck-model.js; mode: 'load'
+ * clear(), stuck(), alongside(), landing(), engineStopped(), moored(), dockParty(), waitsForFloat(), lineHand(out), dispose() }. deck: a deck of deck-model.js; mode: 'load'
  * (the pieces stand on the pallet) or 'unload' (they are in the cabin). start(): the work may begin (crew-model.js
  * startCrew). moored(): the aircraft is to be held to the dock while the hands work (shared/mooring.js).
  */
@@ -141,6 +143,9 @@ export function createCargoView(sim, spec) {
     landing: () => landingOf(crew),
     engineStopped: () => crewWantsEngineStopped(crew),
     moored: () => crewWantsMooring(crew),
+    dockParty: () => party,
+    waitsForFloat: () => crewWaitsForFloat(crew),
+    lineHand: out => throwerHand(crowd, lineThrower(party), out),
     dispose,
   };
 }

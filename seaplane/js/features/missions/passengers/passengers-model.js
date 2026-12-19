@@ -8,8 +8,8 @@
 import { PASSENGERS } from '../config.js';
 import { DOING, createFrame, gone, hold, path, rideFrame, run, setFrame, setJourney } from '../rescue/journey-model.js';
 import {
-  PHASE, comeAlongside, createParty, isAboard, isAshore, isBoarding, landingNow, lookAtCraft, placeAboard, startAshore, stepParty,
-  wantsEngineStopped as stepping,
+  PHASE, comeAlongside, createParty, isAboard, isAshore, isBoarding, landingNow, lineThrower, lookAtCraft, placeAboard, startAshore,
+  stepParty, wantsEngineStopped as stepping,
 } from '../rescue/people-model.js';
 import { deckHeight } from '../rescue/deck-model.js';
 import { pierLocal } from '../rescue/pier-model.js';
@@ -310,6 +310,17 @@ export function wantsEngineStopped(party) {
 /** Should the aircraft be moored to the dock (shared/mooring.js)? While its engine is stopped for them. */
 export function wantsMooring(party) {
   return Boolean(party.pier) && wantsEngineStopped(party);
+}
+
+/**
+ * Do they wait at the deck for a float (shared/draw-in-model.js)? Asked aboard (the pilot has stopped for them) and
+ * while they board; getting out, once one of them stands on the deck (people-model.js lineThrower).
+ */
+export function waitsForFloat(party) {
+  if (!party.pier) return false;
+  if (party.phase === PHASE.WAIT) return Boolean(party.wantBoard);
+  if (party.phase === PHASE.BOARD) return true;
+  return party.phase === PHASE.ASHORE && lineThrower(party) !== null;
 }
 
 /** Have they all gone out of the picture after getting out? */

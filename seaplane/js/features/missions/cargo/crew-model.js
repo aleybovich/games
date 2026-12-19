@@ -1179,6 +1179,14 @@ export function crewWantsMooring(crew) {
   return crew.party.alongside && crewWantsEngineStopped(crew);
 }
 
+/**
+ * Do the hands wait at the deck for a float (shared/draw-in-model.js)? From the start of the work until it is done and
+ * the float hand is off the float.
+ */
+export function crewWaitsForFloat(crew) {
+  return crew.started && !crewClear(crew);
+}
+
 /** Is the float hand off the float and the work done (the aircraft is the pilot's again)? */
 export function crewClear(crew) {
   const party = crew.party;

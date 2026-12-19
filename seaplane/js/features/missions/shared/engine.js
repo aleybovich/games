@@ -53,3 +53,18 @@ export function createEngineHold(sim, hint = ENGINE_HOLD_HINT) {
 export function engineRunning(sim) {
   return sim.aircraft.engine.running;
 }
+
+/**
+ * Can the pilot not move the aircraft on the water now? The engine is off and will not start (a fuel leak not yet
+ * mended: the aircraft service's trouble, 4.13; a rough engine that stopped and has not rested), or a mission holds
+ * it stopped (sim.aircraft.engine.idleHold). An engine the pilot merely switched off can be started: not this.
+ */
+export function pilotCannotTaxi(sim) {
+  const engine = sim.aircraft.engine;
+  if (engine.running) return false;
+  if (engine.idleHold) return true;
+  const service = sim.service('aircraft');
+  const trouble = service && service.trouble ? service.trouble() : null;
+  if (!trouble) return false;
+  return trouble.kind === 'leak' || (trouble.kind === 'rough' && Boolean(trouble.stopped));
+}

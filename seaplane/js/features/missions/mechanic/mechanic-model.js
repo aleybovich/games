@@ -13,6 +13,7 @@ import {
 import { pierLocal } from '../rescue/pier-model.js';
 import { MOVES } from '../rescue/pose-model.js';
 import { SKIFF_MODE, alongFloat, castOff } from '../rescue/skiff-model.js';
+import { LINE } from '../shared/draw-in-model.js';
 import { LAUNCH_STATE, departLaunch, stepLaunch } from './launch-model.js';
 
 export const MECHANIC = Object.freeze({
@@ -56,12 +57,13 @@ export const CAN = Object.freeze({ HAND: 'hand', FLOAT: 'float', POURING: 'pouri
 /**
  * createMechanic({ rand }) -> the mechanic: party (people-model.js, one member), launch (launch-model.js) or
  * null, job (JOB), cowl (0 shut .. 1 open: where the cowling panel should be), can (CAN) and canZ, tool (a spanner
- * in his hand), repaired (the engine work is done) and fuelled (the can is in the tank).
+ * in his hand), repaired (the engine work is done), fuelled (the can is in the tank) and atEdge (at a dock, he stands
+ * at the deck's edge where the float comes: he throws a line from there).
  */
 export function createMechanic(options) {
   const party = createParty({ count: 1, rand: options.rand, cfg: options.cfg || RESCUE });
   party.phase = PHASE.WORK;
-  return { party, launch: null, job: JOB.WAITING, cowl: 0, can: CAN.HAND, canZ: 0, tool: false, repaired: false, fuelled: false };
+  return { party, launch: null, job: JOB.WAITING, cowl: 0, can: CAN.HAND, canZ: 0, tool: false, repaired: false, fuelled: false, atEdge: false };
 }
 
 function onFloat(party, zM) {
@@ -123,23 +125,42 @@ function workOnFloat(mech, cfg) {
 
 const SPOT = { x: 0, z: 0 };
 
-/** From the deck onto the float that lies against it, the work, and back onto the deck to where he came from. */
+/**
+ * Is a line from the dock wanted, or drawing the aircraft in (shared/draw-in-model.js)? He goes down to the edge with
+ * it, throws it once he stands there (atEdge: the line's `ready`) and waits there for the float.
+ */
+function hauling(party) {
+  return party.line === LINE.COMING || party.line === LINE.DRAWING;
+}
+
+/**
+ * From the deck onto the float that lies against it, the work, and back onto the deck to where he came from. While a
+ * line draws the aircraft in he walks to the edge and waits there for the float (the passengers' rule: alongside, a
+ * float within a step, people-model.js canGetOut); should it drift off before he steps across he waits where he is.
+ */
 function dockJourney(mech, cfg) {
   const party = mech.party;
   const rescue = party.cfg;
   const start = party.pier.start;
   return [
-    hold({ face: (member, env, out) => lookAtCraft(party, out), until: member => canGetOut(party) && takeFloat(party, member) }),
+    hold({ face: (member, env, out) => lookAtCraft(party, out), until: member => (canGetOut(party) || hauling(party)) && takeFloat(party, member) }),
     path({ frame: party.dock, points: (member, env, corners) => corners.push(party.landing.x, party.landing.z) }),
+    run(() => {
+      mech.atEdge = true;
+    }),
     hold({
+      face: (member, env, out) => lookAtCraft(party, out),
       until(member) {
-        member.stranded = !party.alongside;
+        member.stranded = !party.alongside && !hauling(party);
         if (member.stranded) leaveFloat(party, member);
         return member.stranded || canGetOut(party);
       },
     }),
-    again(member => member.stranded, 3),
-    again(member => offLanding(party, member), 3),
+    again(member => member.stranded, 4),
+    again(member => offLanding(party, member), 4),
+    run(() => {
+      mech.atEdge = false;
+    }),
     act({
       move: MOVES.stepAcross,
       frame: party.craft,
@@ -285,4 +306,33 @@ export function mechanicGone(mech) {
 export function mechanicWantsEngineStopped(mech) {
   if (mech.job === JOB.DONE || mech.job === JOB.STUCK) return false;
   return Boolean(mech.launch) || mech.party.alongside || mech.party.floatUser === 0;
+}
+
+/** Is he at a dock and not yet done (on the deck for a float, on the float, stuck out there)? */
+function atDock(mech) {
+  return Boolean(mech.party.pier) && !mech.launch && mech.job !== JOB.DONE;
+}
+
+/**
+ * Should the aircraft be moored to the dock (shared/mooring.js)? As for the passengers (people-model.js
+ * wantsMooring): while a float lies against the deck for him or he is on it, until he is back on the deck. Stuck out
+ * there with the deck out of reach it is held where it lies (a line from the dock draws it in when the pilot cannot).
+ */
+export function mechanicWantsMooring(mech) {
+  return atDock(mech) && (mech.party.alongside || mech.party.floatUser === 0);
+}
+
+/** Does he wait at the deck for a float, or on the float for the deck (shared/draw-in-model.js)? Until he is done. */
+export function mechanicWaitsForFloat(mech) {
+  return atDock(mech);
+}
+
+/** May his line be thrown (shared/draw-in-model.js `ready`)? Waiting on the deck, once he stands at its edge. */
+export function mechanicLineReady(mech) {
+  return mech.job !== JOB.WAITING || mech.atEdge;
+}
+
+/** Does he hold the line in his hand now: on the deck at its edge, until he steps across (then it is made fast there)? */
+export function mechanicHoldsLine(mech) {
+  return mech.job === JOB.WAITING && mech.atEdge;
 }

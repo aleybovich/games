@@ -53,14 +53,15 @@ function ring(line, i, points, position, normal) {
 }
 
 /**
- * createLine(points) -> { object, set(line), hide(), dispose() }. set(line): draws the rope through `points`
- * places of the world, line[0 .. points*3) as x, y, z; hide(): there is no line.
+ * createLine(points, ropeColor) -> { object, set(line), hide(), dispose() }. set(line): draws the rope through `points`
+ * places of the world, line[0 .. points*3) as x, y, z; hide(): there is no line. ropeColor: 0xRRGGBB (default the
+ * skiff's pale painter).
  */
-export function createLine(points) {
+export function createLine(points, ropeColor = ROPE_COLOR) {
   const position = new Float32Array(points * SIDES * 3);
   const normal = new Float32Array(points * SIDES * 3);
   const color = new Float32Array(points * SIDES * 3);
-  const linear = new THREE.Color(ROPE_COLOR).convertSRGBToLinear();
+  const linear = new THREE.Color(ropeColor).convertSRGBToLinear();
   for (let i = 0; i < color.length; i += 3) linear.toArray(color, i);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(position, 3));

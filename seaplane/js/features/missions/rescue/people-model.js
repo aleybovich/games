@@ -274,6 +274,28 @@ export function wantsMooring(party) {
   return Boolean(party.pier) && wantsEngineStopped(party);
 }
 
+/**
+ * Do they wait at a deck for a float to lie against it (shared/draw-in-model.js: a line is thrown to an aircraft lying
+ * a few metres off that the pilot cannot bring in)? From a deck while they board; getting out at one, once one of them
+ * stands on it (nobody on the deck, nobody throws a line).
+ */
+export function waitsForFloat(party) {
+  if (!party.pier) return false;
+  if (party.phase === PHASE.BOARD) return !party.skiff;
+  return party.phase === PHASE.ASHORE && lineThrower(party) !== null;
+}
+
+/**
+ * Who throws a line from the deck: the first of them standing on it (down and waiting there: not still coming down to
+ * it, `ready` false), or null.
+ */
+export function lineThrower(party) {
+  for (const member of party.members) {
+    if (!member.aboard && member.visible !== false && member.frame === party.dock && member.ready !== false) return member;
+  }
+  return null;
+}
+
 export function isBoarding(party) {
   return party.phase === PHASE.BOARD;
 }
