@@ -1,7 +1,8 @@
 // showCargo of the 'missions' service (ARCHITECTURE 4.15): a job's freight at a dock, loaded into the aircraft or
-// taken out of it by two dock hands (crew-model.js), with the aircraft's engine stopped while they work at its float.
-// Wiring only.
+// taken out of it by four dock hands in a chain (crew-model.js), with the aircraft's engine stopped and the aircraft
+// held to the dock (shared/mooring.js) while they work at its float. Wiring only.
 import { createEngineHold } from '../shared/engine.js';
+import { createMooring } from '../shared/mooring.js';
 import { deckOf } from '../rescue/deck-model.js';
 import { placeRandom } from '../skills/skills-model.js';
 import { createCargoView } from './cargo-view.js';
@@ -20,10 +21,12 @@ export function createShowCargo(sim) {
     const deck = deckOf(spec.dock);
     const view = createCargoView(sim, { deck, count: spec.count, kinds: spec.kinds, mode: spec.mode, rand: placeRandom(deck.x, deck.z) });
     const engine = createEngineHold(sim, CARGO_HOLD_HINT);
+    const line = createMooring(sim);
     return {
       update(timeS) {
         view.update(timeS);
         engine.set(view.engineStopped());
+        line.set(view.moored(), timeS);
       },
       start: view.start,
       moved: view.moved,
@@ -35,6 +38,7 @@ export function createShowCargo(sim) {
       landing: view.landing,
       dispose() {
         engine.release();
+        line.release();
         view.dispose();
       },
     };

@@ -13,7 +13,8 @@ import {
   PALLET, PIECES, PIECES_MAX, PIECES_MIN, kindOf, palletSize, palletSpot, palletToDeck, pieceCount, restSpot, stackSlots,
 } from '../../js/features/missions/cargo/stack-model.js';
 import {
-  CREW, MODE, PIECE, createCrew, crewClear, crewWantsEngineStopped, deckLocal, handsAt, pieceAt, piecesToGo, startCrew, stepCrew,
+  CREW, MODE, PIECE, createCrew, crewClear, crewWantsEngineStopped, crewWantsMooring, deckLocal, handsAt, pieceAt, piecesToGo,
+  startCrew, stepCrew,
 } from '../../js/features/missions/cargo/crew-model.js';
 import { seededRand } from './helpers/fake-terrain.js';
 
@@ -118,9 +119,13 @@ test('the pallet and the hands\' idle places are on the boards, clear of the clu
       for (const [cx, cz, r] of deck.clutter) assert.ok(Math.hypot(corner.x - cx, corner.z - cz) > r, name + ': clear of the clutter');
     }
     for (const wait of deck.waits) assert.ok(Math.hypot(wait.x - spot.x, wait.z - spot.z) > 1, name + ': clear of the places people wait');
-    for (const index of [0, 1]) {
+    for (const index of [0, 1, 2, 3]) {
       const rest = restSpot(deck, index);
       assert.ok(onRects(deck, rest.x, rest.z, 0.2), `${name}: hand ${index} idles on the deck`);
+      for (const other of [0, 1, 2, 3].filter(i => i > index)) {
+        const there = restSpot(deck, other);
+        assert.ok(Math.hypot(rest.x - there.x, rest.z - there.z) > 0.9, `${name}: hands ${index} and ${other} idle apart`);
+      }
     }
   }
 });
@@ -136,11 +141,13 @@ function lying(deck, lx, lz, off) {
 
 /** Where each deck's float lies against it. */
 const ALONGSIDE = { cabin: [0, -4.0, Math.PI / 2], home: [0, 0, Math.PI], pier: [-3.3, -11, 0] };
+/** The home pontoon with the aircraft's nose 4.5 degrees out from it (as it lay in the game on a breezy day). */
+const ASKEW = [0, 0, Math.PI + 0.08];
 
-function crewAt(name, mode, count = 5) {
+function crewAt(name, mode, count = 5, lie = ALONGSIDE[name]) {
   const deck = DECKS[name];
   const crew = createCrew({ count, kinds: ['crate', 'carton'], mode, deck, rand: seededRand(7), waveAt: FLAT });
-  const env = { waveAt: FLAT, timeS: 0, plane: lying(deck, ...ALONGSIDE[name]), wind: null };
+  const env = { waveAt: FLAT, timeS: 0, plane: lying(deck, ...lie), wind: null };
   return { crew, env, deck };
 }
 
@@ -167,11 +174,65 @@ for (const mode of [MODE.LOAD, MODE.UNLOAD]) {
       assert.ok(crew.pieces.every(piece => piece.state === where), name + ': all ' + where);
       assert.ok(took > 5 * 4 && took < 5 * 20, `${name}: ${took.toFixed(1)} s for 5 pieces`);
       work(crew, env, 15, () => crewClear(crew));
-      assert.equal(crewClear(crew), true, name + ': both hands back on the dock');
+      assert.equal(crewClear(crew), true, name + ': the float hand back on the dock');
       assert.equal(crewWantsEngineStopped(crew), false, name + ': the engine is the pilot\'s again');
     }
   });
 }
+
+/** The order the pieces arrive in (their index), as each gets where the work takes it. */
+function watchArrivals(crew, arrived) {
+  const where = crew.mode === MODE.LOAD ? PIECE.ABOARD : PIECE.STACK;
+  crew.pieces.forEach((piece, index) => {
+    if (piece.state === where && !arrived.includes(index)) arrived.push(index);
+  });
+}
+
+for (const mode of [MODE.LOAD, MODE.UNLOAD]) {
+  test(`${mode}: four hands in a chain, eight pieces flowing at about 3 to 4 s apiece, in their order, a pass apart`, () => {
+    // askew: the float lies nearest the pontoon well aft of the door, but the chain still meets it at the door
+    for (const [name, most, lie] of [['cabin', 3.6], ['home', 4.4], ['home', 4.6, ASKEW]]) {
+      const { crew, env } = crewAt(name, mode, 8, lie);
+      assert.equal(crew.party.members.length, 4, 'four hands');
+      startCrew(crew);
+      const arrived = [];
+      const firstLast = [];
+      let closest = Infinity;
+      work(crew, env, 200, () => crew.done, () => {
+        const before = arrived.length;
+        watchArrivals(crew, arrived);
+        if (arrived.length > before) firstLast[arrived.length === 1 ? 0 : 1] = env.timeS;
+        const ms = crew.party.members;
+        for (let i = 0; i < ms.length; i++) {
+          for (let j = i + 1; j < ms.length; j++) closest = Math.min(closest, Math.hypot(ms[i].x - ms[j].x, ms[i].z - ms[j].z, ms[i].baseY - ms[j].baseY));
+        }
+      });
+      assert.equal(crew.done, true, name);
+      // loading the top of the stack goes first; unloading the bottom layer is set down first (the cabin's first out)
+      const order = mode === MODE.LOAD ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
+      assert.deepEqual(arrived, order, `${name}: the pieces keep their order`);
+      const each = (firstLast[1] - firstLast[0]) / 7;
+      assert.ok(each > 2 && each < most, `${name}: ${each.toFixed(2)} s a piece`);
+      assert.ok(closest > 0.55, `${name}: the hands ${closest.toFixed(2)} m apart at the closest`);
+    }
+  });
+}
+
+test('the aircraft is held to the dock while the hands work at its float, and let go when they are done', () => {
+  const { crew, env } = crewAt('cabin', MODE.LOAD);
+  assert.equal(crewWantsMooring(crew), false, 'not before the work is asked for');
+  startCrew(crew);
+  let held = false;
+  work(crew, env, 200, () => crew.done, () => {
+    if (crew.party.members[1].frame === crew.party.craft) {
+      assert.equal(crewWantsMooring(crew), true, 'a hand on the float: held');
+      held = true;
+    }
+  });
+  assert.ok(held);
+  work(crew, env, 15, () => crewClear(crew));
+  assert.equal(crewWantsMooring(crew), false, 'done: let go');
+});
 
 test('nothing is unloaded before UNLOAD; a load waits for a float against the dock', () => {
   const unload = crewAt('cabin', MODE.UNLOAD);

@@ -35,6 +35,7 @@ function report() {
     action: document.getElementById('b-act').hidden ? null : text('b-act-l'),
     objective,
     target: sim.map.target(),
+    moored: Boolean(sim.aircraft.moor),
     engine: sim.aircraft.engine.running,
     hold: sim.aircraft.engine.idleHold || null,
     pallet: pallet && { x: pallet.x, z: pallet.z },
@@ -101,16 +102,19 @@ test('taken at the home dock, the load is carried aboard piece by piece while th
   assert.ok(first.pallet, 'a pallet on the dock');
   assert.ok(first.pieces >= 3, 'the pieces stand on it: ' + first.pieces);
   assert.match(first.objective, /^Hold still: loading, 0 of \d+ aboard$/);
-  assert.equal(first.target.label, job.dest.name, 'at the dock the destination stays the target');
+  assert.equal(first.target, null, 'no target while the load goes on at the dock the float lies against');
 
   const working = await until(seen => /loading, 1 of/.test(seen.objective || ''), 30);
   assert.match(working.objective, /loading, 1 of/, 'one piece in');
   assert.equal(working.engine, false, 'the engine is held stopped while they work');
   assert.ok(working.hold, 'the power lever is held at idle');
+  assert.ok(working.moored, 'the aircraft is held to the dock while they work');
 
   const loaded = await until(seen => !/^Hold still/.test(seen.objective || ''), 120);
   assert.doesNotMatch(loaded.objective, /loading/, 'all aboard: ' + loaded.objective);
   assert.equal(loaded.pieces, 0, 'nothing left on the pallet');
+  await game.advance(0.5);
+  assert.equal((await game.evaluate(report)).target.label, job.dest.name, 'loaded: the destination is the target again');
   const free = await until(seen => !seen.hold, 15);
   assert.equal(free.hold, null, 'the engine is the pilot\'s again once the float hand is back on the dock');
   game.assertNoErrors();

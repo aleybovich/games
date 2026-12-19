@@ -8,13 +8,14 @@ import assert from 'node:assert/strict';
 import { RESCUE } from '../../js/features/missions/config.js';
 import { DOING } from '../../js/features/missions/rescue/journey-model.js';
 import { PHASE, landingNow } from '../../js/features/missions/rescue/people-model.js';
+import { apartM } from '../../js/features/missions/passengers/file-model.js';
 import { cabinDeck, homeDeck } from '../../js/features/missions/rescue/deck-model.js';
 import { pierLocal } from '../../js/features/missions/rescue/pier-model.js';
 import { FADE_M, HOME_SHORE, clearWalk, fadeShare, hasShoreWay, shoreFrames, waitSpot, wayAshore, wayDown } from '../../js/features/missions/passengers/route-model.js';
 import { passengerLooks } from '../../js/features/missions/passengers/looks-model.js';
 import {
   allGone, arriveOnDeck, askAboard, createPassengers, isAboard, isAshore, putAshore, seatPassengers, stepPassengers,
-  wantsEngineStopped,
+  wantsEngineStopped, wantsMooring,
 } from '../../js/features/missions/passengers/passengers-model.js';
 import { loadClassicScripts } from './helpers/load-classic.js';
 import { seededRand } from './helpers/fake-terrain.js';
@@ -230,7 +231,29 @@ function waitDown(party, env) {
   live(party, env, 60, () => party.members.every(member => member.ready));
 }
 
-test('aboard by the float against the dock and the door: one at a time onto the float, at a walk, the engine stopped', () => {
+/** On a float people walk in single file at least this far apart (their feet, m: file-model.js apartM). */
+const FILE_GAP_M = 0.7;
+
+/** Fails when two people on the float are closer than FILE_GAP_M; returns how many are on it. */
+function watchFile(party, name) {
+  const onFloat = party.members.filter(m => m.visible && !m.aboard && m.frame === party.craft);
+  for (let i = 0; i < onFloat.length; i++) {
+    for (let j = i + 1; j < onFloat.length; j++) {
+      const gap = apartM(onFloat[i], onFloat[j]);
+      assert.ok(gap >= FILE_GAP_M, `${name}: ${onFloat[i].index} and ${onFloat[j].index} ${gap.toFixed(2)} m apart on the float`);
+    }
+  }
+  return onFloat.length;
+}
+
+/** The orders of the passengers in the order they got in (`into`, an array), as they go through the door. */
+function watchAboard(party, into) {
+  for (const member of party.members) if (member.aboard && !into.includes(member.order)) into.push(member.order);
+}
+
+const inTurn = orders => orders.every((order, i) => i === 0 || order > orders[i - 1]);
+
+test('aboard by the float against the dock and the door: in single file, one after the other, at a walk, the engine stopped', () => {
   for (const { name, deck, lie } of ALONGSIDE) {
     const env = world(lyingAt(deck, lie[0], lie[1], lie[2]));
     const party = passengersOn(deck, 4, env);
@@ -239,19 +262,60 @@ test('aboard by the float against the dock and the door: one at a time onto the 
     askAboard(party);
     const startS = env.timeS;
     const did = new Set();
+    const aboard = [];
     live(party, env, 120, () => isAboard(party), (member, before) => {
       watchMotion(party)(member, before);
       did.add(member.doing);
-      const onCraft = party.members.filter(other => other.visible && other.frame === party.craft);
-      assert.ok(onCraft.length <= 1, `${name}: one on the float at a time`);
-      if (onCraft.length) assert.equal(wantsEngineStopped(party), true, `${name}: nobody on a float beside a turning propeller`);
+      watchAboard(party, aboard);
+      if (watchFile(party, name)) {
+        assert.equal(wantsEngineStopped(party), true, `${name}: nobody on a float beside a turning propeller`);
+        assert.equal(wantsMooring(party), true, `${name}: the aircraft held to the dock while they are on the float`);
+      }
     });
     assert.equal(isAboard(party), true, `${name}: all in`);
     for (const doing of [DOING.MOVE, DOING.WALK, DOING.GONE]) assert.ok(did.has(doing), `${name}: they ${doing}`);
+    assert.ok(inTurn(aboard), `${name}: in their turn, nobody passing anybody (${aboard.join(', ')})`);
+    // one after the other, each climbing in as soon as the one before is through the door (all were waiting at the edge)
     const tookS = env.timeS - startS;
-    assert.ok(tookS > 10 && tookS < 50, `${name}: four take ${tookS.toFixed(0)} s`);
+    assert.ok(tookS > 8 && tookS < 18, `${name}: four take ${tookS.toFixed(1)} s`);
     assert.equal(wantsEngineStopped(party), false, 'all in: the engine may run');
+    assert.equal(wantsMooring(party), false, 'all in: the line is let go');
   }
+});
+
+test('with the deck against the end of a float they walk it in single file to the door, a step apart, and back out the same way', () => {
+  // the aircraft lies turned off the dock: only the float's nose is against it, three metres and more from the door
+  const lie = [0, -3.9, Math.PI / 2 - 0.3];
+  const env = world(lyingAt(CABIN, ...lie));
+  const party = passengersOn(CABIN, 4, env);
+  waitDown(party, env);
+  askAboard(party);
+  let most = 0;
+  const aboard = [];
+  live(party, env, 120, () => isAboard(party), (member, before) => {
+    watchMotion(party)(member, before);
+    watchAboard(party, aboard);
+    most = Math.max(most, watchFile(party, 'in'));
+  });
+  assert.equal(isAboard(party), true);
+  assert.ok(most >= 2, `several on the float at once (${most})`);
+  assert.ok(inTurn(aboard), `in their turn (${aboard.join(', ')})`);
+
+  const off = createPassengers({ count: 4, rand: seededRand(5), scale: RESCUE.PEOPLE_SCALE });
+  const outEnv = world(lyingAt(CABIN, ...lie));
+  seatPassengers(off);
+  stepPassengers(off, outEnv, 0);
+  putAshore(off, CABIN, outEnv.waveAt);
+  const ashore = [];
+  most = 0;
+  live(off, outEnv, 120, () => off.members.every(m => m.arrived), (member, before) => {
+    watchMotion(off)(member, before);
+    most = Math.max(most, watchFile(off, 'out'));
+    for (const m of off.members) if (m.visible && m.frame === off.dock && !ashore.includes(m.order)) ashore.push(m.order);
+  });
+  assert.ok(off.members.every(m => m.arrived), 'all out');
+  assert.ok(most >= 2, `several on the float at once (${most})`);
+  assert.deepEqual(ashore, [0, 1, 2, 3], 'up onto the dock in their order');
 });
 
 test('asked aboard while they still come down, an aircraft lying against the dock has its engine stopped at once', () => {
@@ -347,6 +411,56 @@ test('put down at a dock they climb out onto the float, step up onto the deck an
     for (const doing of [DOING.MOVE, DOING.WALK, DOING.GONE]) assert.ok(did.has(doing), `${name}: they ${doing}`);
     assert.ok(lastOnDeck && deck.rects.some(rect => onRect(lastOnDeck, rect, -0.01)), `${name}: on the deck all the way`);
   }
+});
+
+test('four get out one after the other: the next climbs out as soon as the one before is out of the door\'s way', () => {
+  for (const { name, deck, lie } of ALONGSIDE) {
+    const env = world(lyingAt(deck, lie[0], lie[1], lie[2]));
+    const party = createPassengers({ count: 4, rand: seededRand(5), scale: RESCUE.PEOPLE_SCALE });
+    seatPassengers(party);
+    stepPassengers(party, env, 0);
+    putAshore(party, deck, env.waveAt);
+    const ashore = [];
+    live(party, env, 60, () => party.members.every(m => m.arrived), (member, before) => {
+      watchMotion(party)(member, before);
+      watchFile(party, name);
+      for (const m of party.members) if (m.visible && m.frame === party.dock && !ashore.includes(m.order)) ashore.push(m.order);
+      if (party.members.some(m => m.visible && m.frame === party.craft)) {
+        assert.equal(wantsMooring(party), true, `${name}: held to the dock while they are on the float`);
+      }
+    });
+    assert.ok(party.members.every(m => m.arrived), `${name}: all on the dock`);
+    assert.deepEqual(ashore, [0, 1, 2, 3], `${name}: in their order`);
+    assert.ok(env.timeS < 15, `${name}: the last on the dock after ${env.timeS.toFixed(1)} s`);
+  }
+});
+
+test('the aircraft drifts off with one of them out on the float: he goes back in, and back alongside he comes out first again', () => {
+  const lie = [0, -3.45, Math.PI / 2];
+  const env = world(lyingAt(CABIN, ...lie));
+  const party = createPassengers({ count: 2, rand: seededRand(5), scale: RESCUE.PEOPLE_SCALE });
+  seatPassengers(party);
+  stepPassengers(party, env, 0);
+  putAshore(party, CABIN, env.waveAt);
+  const outOnFloat = () => party.members.find(m => m.visible && m.frame === party.craft && m.outOfDoor && !m.climbing);
+  live(party, env, 30, () => Boolean(outOnFloat()));
+  const first = outOnFloat();
+  assert.ok(first, 'one is out on the float');
+  assert.equal(first.order, 0, 'the first to come out');
+  // the line let go and the aircraft blown off the dock (shared/mooring.js holds it there unless the pilot leaves)
+  env.plane = lyingAt(CABIN, 0, -3.45 - RESCUE.BOARD_GIVE_UP_M - 2, Math.PI / 2);
+  live(party, env, 30, () => party.members.every(m => !m.visible));
+  assert.ok(party.members.every(m => !m.visible), 'both in the cabin again');
+  live(party, env, 0.5);
+  assert.equal(wantsMooring(party), false, 'off the dock: no line');
+  env.plane = lyingAt(CABIN, ...lie);
+  const ashore = [];
+  live(party, env, 60, () => party.members.every(m => m.arrived), () => {
+    for (const m of party.members) if (m.visible && m.frame === party.dock && !ashore.includes(m.index)) ashore.push(m.index);
+    const out = party.members.filter(m => m.visible);
+    if (out.length === 1) assert.equal(out[0], first, 'the same one comes out first again');
+  });
+  assert.deepEqual(ashore, [first.index, 1 - first.index], 'he is the first on the dock');
 });
 
 test('with no float against the dock they stay in the cabin', () => {

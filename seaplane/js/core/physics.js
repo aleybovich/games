@@ -108,6 +108,15 @@ function engineThrustScale(){return SeaplaneApi.aircraftThrustScale(SIM.aircraft
 // Lift and parasite-drag multipliers of the airframe (sim.aircraft.liftScale, dragScale): exactly 1 for the default aircraft.
 function wingLiftScale(){return SeaplaneApi.aircraftLiftScale(SIM.aircraft);}
 function airframeDragScale(){return SeaplaneApi.aircraftDragScale(SIM.aircraft);}
+// The line a feature made fast to a dock (sim.aircraft.moor, ARCHITECTURE 4.5), or null: let go once the pilot opens
+// the throttle above idle (the pilot is leaving), or once the aircraft is somewhere else (a reset, a placement, a rewind).
+function playerMooring(){
+  const moor=SeaplaneApi.aircraftMooring(SIM.aircraft);
+  if(!moor)return null;
+  if(st.throttle>SeaplaneApi.MOOR.letGoThrottle||Math.hypot(st.pos.x-moor.x,st.pos.z-moor.z)>SeaplaneApi.MOOR.letGoM){SIM.aircraft.moor=null;return null;}
+  return moor;
+}
+const _moorSpeed={x:0,z:0};
 
 // Air velocity at the aircraft, from the sampler in sim.env.wind. A sampler that throws
 // or returns nonsense counts as still air (and is reported once), so it cannot wreck the flight.
@@ -329,7 +338,7 @@ function dockContact(s,q){
    drag and trim come from. The player's aircraft is PLAYER_BODY (st, ctrl, sim.aircraft, the elevator trim); other
    aircraft (the air traffic feature, through sim.world.createAircraftBody, ARCHITECTURE 4.26) are bodies of their own,
    stepped by the same stepAircraft. Only the player's body raises events, makes sound and crashes the flight. */
-const PLAYER_BODY={st,ctrl,grips:GROUND_GRIPS,groundRun,player:true,effects:true,
+const PLAYER_BODY={st,ctrl,grips:GROUND_GRIPS,groundRun,player:true,effects:true,moor:playerMooring,
   massKg:aircraftMassKg,thrustScale:engineThrustScale,liftScale:wingLiftScale,dragScale:airframeDragScale,
   trimAlphaRad:()=>trimAlphaRad(trimState.position,TRIM_CFG),onCrash:null};
 
@@ -345,6 +354,7 @@ function createAircraftBody(spec){
   B.liftScale=()=>1;
   B.dragScale=()=>1;
   B.trimAlphaRad=()=>B.trim;
+  B.moor=()=>null;
   return B;
 }
 
@@ -549,11 +559,15 @@ function stepAircraft(B,dt){
   _tmp.copy(T).applyQuaternion(_qi);
   dpx+=_tmp.x/PHY.I.x;dpy+=_tmp.y/PHY.I.y;dpz+=_tmp.z/PHY.I.z;
   w.x+=dpx*dt;w.y+=dpy*dt;w.z+=dpz*dt;
+  // moored to a dock: the line holds the heading it was made fast at (a positive yaw rate turns the heading down)
+  const moor=st.onWater?B.moor():null;
+  if(moor)w.y=-SeaplaneApi.aircraftMooringTurn(moor,st.heading,-w.y,dt);
   const wl=w.length();if(wl>1e-6){_ax.copy(w).divideScalar(wl);_dq.setFromAxisAngle(_ax,wl*dt);q.multiply(_dq).normalize();}
   // linear
   const acc=_tmp.copy(F).divideScalar(mass);
   st.g=(acc.dot(_u)+9.81*_u.y)/9.81;st.ay+=(acc.y-st.ay)*Math.min(1,dt*20);
   st.vel.addScaledVector(acc,dt);
+  if(moor){SeaplaneApi.aircraftMooringSpeed(moor,st.pos.x,st.pos.z,st.vel.x,st.vel.z,dt,_moorSpeed);st.vel.x=_moorSpeed.x;st.vel.z=_moorSpeed.z;}
   st.pos.addScaledVector(st.vel,dt);
   if(st.pos.y>9000){st.pos.y=9000;st.vel.y=Math.min(0,st.vel.y);}
   // derived

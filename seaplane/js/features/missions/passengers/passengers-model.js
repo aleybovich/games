@@ -1,21 +1,20 @@
 // Passengers of a work job: people with somewhere to go, not people in trouble. Picked up at a dock they come down
 // from the shore one after the other (fading in where they come into the picture), stand about on the dock, and once
-// a float lies against it each walks to the edge, steps down onto the float, walks it to the cabin door and climbs
-// in; the next comes to the edge while the one before climbs. Put down at a dock they climb out of the door onto the
-// float, step up onto the deck and walk off up the dock toward the shore, fading out where they leave the picture.
-// What they share with the survivors (the party, the float one at a time, getting out, the engine stopped while
-// people step between the deck and a float, giving up when the aircraft drifts off) is people-model.js; the ways on
-// the dock are route-model.js. Pure.
+// a float lies against it they come aboard in single file (file-model.js), those still coming down joining the end
+// of it. Put down at a dock they climb out of the door one after the other, step up onto the deck and walk off up the
+// dock toward the shore, fading out where they leave the picture. What they share with the survivors (the party,
+// getting out, the engine stopped while people step between the deck and a float, giving up when the aircraft drifts
+// off) is people-model.js; the ways on the dock are route-model.js. Pure.
 import { PASSENGERS } from '../config.js';
-import { DOING, PACE, act, again, createFrame, gone, hold, path, rideFrame, run, setFrame, setJourney } from '../rescue/journey-model.js';
+import { DOING, createFrame, gone, hold, path, rideFrame, run, setFrame, setJourney } from '../rescue/journey-model.js';
 import {
-  PHASE, canGetOut, comeAlongside, createParty, facingInboard, isAboard, isAshore, isBoarding, landingNow, leaveFloat, lookAtCraft, offLanding,
-  placeAboard, startAshore, startBoarding, stepOffFloat, stepParty, takeFloat, wantsEngineStopped as stepping,
+  PHASE, comeAlongside, createParty, isAboard, isAshore, isBoarding, landingNow, lookAtCraft, placeAboard, startAshore, stepParty,
+  wantsEngineStopped as stepping,
 } from '../rescue/people-model.js';
 import { deckHeight } from '../rescue/deck-model.js';
 import { pierLocal } from '../rescue/pier-model.js';
-import { MOVES } from '../rescue/pose-model.js';
-import { fadeShare, shoreFrames, walkOnDeck, waitSpot, wayAshore, wayDown } from './route-model.js';
+import { comeAboard, comeOut, refreshFloat, resetFile } from './file-model.js';
+import { fadeShare, shoreFrames, waitSpot, wayAshore, wayDown } from './route-model.js';
 
 /** Each next passenger comes into the picture this long after the one before (s). */
 export const ARRIVE_GAP_S = PASSENGERS.ARRIVE_GAP_S;
@@ -32,13 +31,16 @@ export function createPassengers(options) {
   party.ramp = createFrame();
   party.shore = createFrame();
   party.wantBoard = false;
+  party.queued = false;
+  party.outStranded = false;
+  party.waitAgain = member => waitAgain(party, member);
   party.deckY = 0;
   for (const member of party.members) {
     member.opacity = 1;
     member.order = member.index;
     member.ready = false;
-    member.onCraft = false;
     member.leaving = false;
+    resetFile(member);
   }
   return party;
 }
@@ -120,11 +122,6 @@ function walkLegs(party, legs, fadingIn, cornersOf, onTheWay) {
   });
 }
 
-/** Standing on the dock waiting for the aircraft: at ease, turned toward it. */
-function standingBy(party) {
-  return hold({ doing: DOING.IDLE, face: (member, env, out) => lookAtCraft(party, out) });
-}
-
 const LOCAL = { x: 0, z: 0 };
 
 /** Where somebody on the deck is, in its axes. */
@@ -147,7 +144,7 @@ export function arriveOnDeck(party, deck, waveAt) {
     if (!way) {
       rideFrame(member, party.dock, spot.x, spot.z, Math.PI, 0);
       member.ready = true;
-      setJourney(member, [standingBy(party)]);
+      setJourney(member, waitToBoard(party));
       continue;
     }
     rideFrame(member, frameOf(party, way.start.frame), way.start.x, way.start.z, Math.PI, 0);
@@ -164,7 +161,7 @@ export function arriveOnDeck(party, deck, waveAt) {
         m.ready = true;
         m.opacity = 1;
       }),
-      standingBy(party),
+      ...waitToBoard(party),
     ]);
   }
 }
@@ -176,126 +173,79 @@ export function seatPassengers(party) {
 
 /* ---------- coming aboard ---------- */
 
-/** Is everybody before this person in the queue on the aircraft (on its float or in it) already? */
-function isNext(party, member) {
-  for (const other of party.members) {
-    if (other !== member && other.order < member.order && !other.onCraft && !other.aboard) return false;
-  }
-  return true;
-}
-
-/** Is nobody else on the aircraft's float or at its door now (the next steps down only onto a clear float)? */
-function floatClear(party, member) {
-  for (const other of party.members) {
-    if (other !== member && other.onCraft && !other.aboard) return false;
-  }
-  return true;
-}
-
-const FROM = { x: 0, z: 0 };
-
 /**
- * One passenger's way aboard: standing by until it is their turn and a float lies against the deck, to the edge
- * where it is nearest (round what stands on the deck), down onto the float once nobody else is on it, along it to
- * the door and up into the cabin. Should the aircraft drift off before the step they wait on the deck for it.
+ * The file: those down on the dock nearest the place where they step down first, so nobody walks past somebody still
+ * standing; those still coming down after them, in the order they come. Made once: after an interruption (the
+ * aircraft drifted off) the same order holds.
  */
-function comeAboard(party) {
-  const cfg = party.cfg;
-  return [
-    hold({
-      doing: DOING.IDLE,
-      face: (m, env, out) => lookAtCraft(party, out),
-      until: m => isNext(party, m) && canGetOut(party) && takeFloat(party, m),
-    }),
-    path({
-      frame: party.dock,
-      points: (m, env, corners) => {
-        const at = onDeck(party, m);
-        FROM.x = at.x;
-        FROM.z = at.z;
-        return walkOnDeck(party.pier, FROM, party.landing, corners);
-      },
-    }),
-    hold({
-      until(m) {
-        // out of reach, the float is nobody's: the aircraft counts as drifted off once it has come to rest
-        const reach = canGetOut(party);
-        if (!reach) leaveFloat(party, m);
-        m.stranded = !party.alongside;
-        return m.stranded || (reach && takeFloat(party, m) && floatClear(party, m));
-      },
-    }),
-    again(m => m.stranded, 3),
-    again(m => offLanding(party, m), 3),
-    act({
-      move: MOVES.stepAcross,
-      frame: party.craft,
-      to(m, env, out) {
-        out.x = party.side * cfg.FLOAT_X_M;
-        out.z = party.landing.floatZ;
-        out.yaw = facingInboard(party.side);
-      },
-    }),
-    run(m => {
-      m.onCraft = true;
-    }),
-    path({ frame: party.craft, narrow: true, speedMs: PACE.narrowMs, points: (m, env, corners) => corners.push(party.side * cfg.FLOAT_X_M, cfg.DOOR_Z_M) }),
-    // at the door: the deck's edge is free for the next while this one climbs in
-    run(m => leaveFloat(party, m)),
-    act({
-      move: MOVES.climbIn,
-      frame: party.craft,
-      to(m, env, out) {
-        out.x = party.side * cfg.CABIN_X_M;
-        out.z = cfg.DOOR_Z_M;
-        out.up = cfg.CABIN_FLOOR_UP_M;
-        out.yaw = facingInboard(party.side);
-      },
-    }),
-    run(m => {
-      m.aboard = true;
-    }),
-    gone(),
-  ];
-}
-
-/** The queue: nearest the place where they step down first, so nobody walks past somebody still standing. */
 function queueUp(party) {
+  if (party.queued) return;
+  party.queued = true;
   const landing = landingNow(party, party.pier);
-  const waiting = party.members.filter(member => !member.aboard);
   const away = member => {
     const at = onDeck(party, member);
     return Math.hypot(at.x - landing.x, at.z - landing.z);
   };
-  waiting.sort((a, b) => away(a) - away(b));
-  waiting.forEach((member, order) => {
+  const down = party.members.filter(member => !member.aboard && member.ready).sort((a, b) => away(a) - away(b));
+  const coming = party.members.filter(member => !member.aboard && !member.ready);
+  down.concat(coming).forEach((member, order) => {
     member.order = order;
   });
 }
 
-/** The aircraft has stopped for them: they come aboard as soon as all of them are down on the dock. */
+/** The aircraft has stopped for them: they come aboard, those still coming down from the shore after the others. */
 export function askAboard(party) {
   party.wantBoard = true;
 }
 
-function everyoneReady(party) {
-  for (const member of party.members) if (!member.aboard && !member.ready) return false;
-  return true;
+function someoneReady(party) {
+  for (const member of party.members) if (!member.aboard && member.ready) return true;
+  return false;
+}
+
+/** A stage that gives the person their way aboard (journey-model.js: the new journey begins with the next step). */
+function joinFile(party) {
+  return {
+    step(member) {
+      setJourney(member, comeAboard(party));
+      return false;
+    },
+  };
+}
+
+/** Down on the dock: they stand about until the boarding begins, then take their place in the file. */
+function waitToBoard(party) {
+  return [
+    hold({ doing: DOING.IDLE, face: (member, env, out) => lookAtCraft(party, out), until: () => party.phase === PHASE.BOARD }),
+    joinFile(party),
+  ];
+}
+
+/** After a drift-off: those down wait where they stand; those still coming down come on down. */
+function waitAgain(party, member) {
+  return member.ready ? waitToBoard(party) : null;
 }
 
 function startComing(party) {
   const alongside = party.alongside;
   party.wantBoard = false;
   queueUp(party);
-  startBoarding(party, comeAboard);
+  party.side = landingNow(party, party.pier).side;
+  party.phase = PHASE.BOARD;
+  party.floatUser = -1;
+  for (const member of party.members) {
+    if (member.aboard || !member.ready) continue;
+    resetFile(member);
+    setJourney(member, comeAboard(party));
+  }
   party.alongside = alongside; // already lying against the deck: the engine stays stopped
 }
 
 /* ---------- getting out ---------- */
 
 /**
- * One passenger's way off: out of the door onto the float once a float lies against the deck (people-model.js
- * stepOffFloat), onto the deck, and off up the dock toward the shore, fading out where it leaves the picture.
+ * One passenger's way off: out of the door onto the float in their turn once a float lies against the deck
+ * (file-model.js comeOut), onto the deck, and off up the dock toward the shore, fading out where it leaves the picture.
  */
 function goAshore(party) {
   const deck = party.pier;
@@ -306,7 +256,7 @@ function goAshore(party) {
     return wayAshore(deck, at)[index].corners;
   };
   return [
-    ...stepOffFloat(party),
+    ...comeOut(party),
     run(m => {
       m.arrived = true;
       m.leaving = true;
@@ -324,8 +274,16 @@ function goAshore(party) {
 export function putAshore(party, deck, waveAt) {
   party.pier = deck;
   placeFrames(party, waveAt);
+  party.outStranded = false;
+  for (const member of party.members) {
+    member.order = member.index;
+    resetFile(member);
+  }
   startAshore(party, deck, waveAt, goAshore);
-  for (const member of party.members) member.opacity = 1;
+  for (const member of party.members) {
+    member.opacity = 1;
+    member.aboard = false; // in the cabin still, but on their way out: the file counts them
+  }
 }
 
 /* ---------- the party's time ---------- */
@@ -333,10 +291,11 @@ export function putAshore(party, deck, waveAt) {
 /** One step of the passengers' time (env as people-model.js stepParty's). */
 export function stepPassengers(party, env, dt) {
   placeFrames(party, env.waveAt);
+  if (party.phase === PHASE.BOARD || party.phase === PHASE.ASHORE) refreshFloat(party);
   stepParty(party, env, dt);
   if (!party.wantBoard || party.phase !== PHASE.WAIT) return;
   comeAlongside(party);
-  if (everyoneReady(party)) startComing(party);
+  if (someoneReady(party)) startComing(party);
 }
 
 /**
@@ -346,6 +305,11 @@ export function stepPassengers(party, env, dt) {
 export function wantsEngineStopped(party) {
   if (party.phase === PHASE.WAIT) return party.wantBoard && party.alongside;
   return stepping(party);
+}
+
+/** Should the aircraft be moored to the dock (shared/mooring.js)? While its engine is stopped for them. */
+export function wantsMooring(party) {
+  return Boolean(party.pier) && wantsEngineStopped(party);
 }
 
 /** Have they all gone out of the picture after getting out? */

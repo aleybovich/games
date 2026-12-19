@@ -108,6 +108,7 @@ test('the objective: a dock to go to, the board, the job on its way, the berth t
   assert.equal(bearingText(0, 0, { x: -3000, z: 0 }), '3.0 km W');
   assert.equal(chipText(1240, null), '$1,240');
   assert.equal(chipText(1240, 6130), '$1,240 · 6.1 km');
+  assert.equal(chipText(1240, 20), '$1,240', 'there already: no "0.0 km"');
 });
 
 test('the target with no job: the dock the objective names, with its name; none at a berth, with a job or no dock', () => {

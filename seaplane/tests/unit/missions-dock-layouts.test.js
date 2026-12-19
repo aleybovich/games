@@ -1,9 +1,11 @@
 // The people of the work game on every kind of cabin dock (js/core/cabin-sites.js `dock`, `dockWalk`): the passengers
-// coming down, waiting, boarding, getting out and walking off (missions/passengers/), the dock hands with the load
-// (missions/cargo/), on a straight jetty, an L-shaped pier, a stone quay, a floating pontoon with its ramp, and at a
-// lighthouse station, on real sites of the world. Every step of everybody is checked against the dock as the core
-// lays it out (js/core/dock-model.js layoutCabinDock): feet on its deck or its ramp at the height of its boards, never
-// over the water, clear of what stands on it (posts, rails, props, crates, the lamp, the windsock) and of the pallet.
+// coming down, waiting, boarding and getting out in single file (a step apart on the float, nobody passing anybody),
+// and walking off (missions/passengers/), the dock hands with the load in their chain (missions/cargo/), on a
+// straight jetty, an L-shaped pier, a stone quay, a floating pontoon with its ramp, and at a lighthouse station, on
+// real sites of the world. Every step of everybody is checked against the dock as the core lays it out
+// (js/core/dock-model.js layoutCabinDock): feet on its deck or its ramp at the height of its boards, never over the
+// water, clear of what stands on it (posts, rails, props, crates, the lamp, the windsock), of the pallet and of each
+// other.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
@@ -15,6 +17,7 @@ import { shoreFrames, waitSpot, wayAshore, wayDown } from '../../js/features/mis
 import {
   allGone, arriveOnDeck, askAboard, createPassengers, isAboard, putAshore, seatPassengers, stepPassengers,
 } from '../../js/features/missions/passengers/passengers-model.js';
+import { apartM } from '../../js/features/missions/passengers/file-model.js';
 import { MODE, PIECE, createCrew, crewClear, piecesToGo, startCrew, stepCrew } from '../../js/features/missions/cargo/crew-model.js';
 import { PIECES_MAX, palletSize, palletSpot, palletToDeck, restSpot } from '../../js/features/missions/cargo/stack-model.js';
 import { loadTerrain } from './helpers/load-terrain.js';
@@ -168,6 +171,46 @@ function watch(dock, party, wave, problems) {
   }
 }
 
+/**
+ * Nobody walks into anybody: the feet of any two people in the picture (on the dock or on a float, not in the cabin)
+ * at least `minM` apart (file-model.js apartM, the height between them counted: one up in the door is clear), and
+ * `floatM` on the float. Keeps the closest seen in spacing.min and spacing.float.
+ */
+function watchSpacing(party, minM, spacing, problems, floatM = minM) {
+  const shown = party.members.filter(m => m.visible && !m.aboard && m.opacity > 0.5);
+  for (let i = 0; i < shown.length; i++) {
+    for (let j = i + 1; j < shown.length; j++) {
+      const gap = apartM(shown[i], shown[j]);
+      const onFloat = shown[i].frame === party.craft && shown[j].frame === party.craft;
+      spacing.min = Math.min(spacing.min, gap);
+      if (onFloat) spacing.float = Math.min(spacing.float, gap);
+      if (gap < (onFloat ? floatM : minM) && problems.length < 5) {
+        problems.push(`${shown[i].index} and ${shown[j].index} ${gap.toFixed(2)} m apart${onFloat ? ' on the float' : ''}`);
+      }
+    }
+  }
+}
+
+/** The order people came aboard in (`seen`: index -> true), as each goes in through the door. */
+function watchAboard(party, seen, order) {
+  for (const member of party.members) {
+    if (member.aboard && !seen[member.index]) {
+      seen[member.index] = true;
+      order.push(member.order);
+    }
+  }
+}
+
+/** The order people got out in: as each steps up onto the dock off the float. */
+function watchAshore(party, seen, order) {
+  for (const member of party.members) {
+    if (!seen[member.index] && member.visible && member.frame === party.dock) {
+      seen[member.index] = true;
+      order.push(member.order);
+    }
+  }
+}
+
 const DOCKS = CASES.map(({ name, site }) => ({ name, dock: dockOf(site) }));
 
 test('the survey has every kind of dock and lighthouse stations', () => {
@@ -282,16 +325,25 @@ test('between the head and anywhere on the walk the way follows the lane (no cor
 });
 
 /** Steps the passengers, each step checking everybody on the dock. */
-function livePassengers(party, env, seconds, done, dock, wave, problems) {
+/**
+ * The passengers in single file on the float a step apart at least (feet, m); on the dock one may walk past another
+ * who waits in the line a little closer.
+ */
+const FILE_GAP_M = 0.7;
+const PAST_GAP_M = 0.6;
+
+/** Lives the passengers until done(); each(): what else to watch at every step (their spacing, their order). */
+function livePassengers(party, env, seconds, done, dock, wave, problems, each) {
   for (let t = 0; t < seconds && !done(); t += DT) {
     env.timeS += DT;
     stepPassengers(party, env, DT);
     watch(dock, party, wave, problems);
+    if (each) each();
   }
 }
 
 for (const wave of [0, 0.3]) {
-  test(`passengers come down every kind of dock, board, and get out and walk off it${wave ? ' (a swell lifting the pontoon)' : ''}`, () => {
+  test(`passengers come down every kind of dock, board and get out in single file and in their order, and walk off it${wave ? ' (a swell lifting the pontoon)' : ''}`, () => {
     for (const { name, dock } of DOCKS) {
       const deck = dock.deck;
       const env = { waveAt: () => wave, timeS: 0, plane: alongside(deck), wind: null };
@@ -302,17 +354,32 @@ for (const wave of [0, 0.3]) {
       assert.deepEqual(problems, [], `${name}: coming down`);
       assert.ok(party.members.every(m => m.ready), `${name}: all down`);
       askAboard(party);
-      livePassengers(party, env, 150, () => isAboard(party), dock, wave, problems);
+      const boarded = [];
+      const seenAboard = {};
+      const spacing = { min: Infinity, float: Infinity };
+      livePassengers(party, env, 150, () => isAboard(party), dock, wave, problems, () => {
+        watchAboard(party, seenAboard, boarded);
+        watchSpacing(party, PAST_GAP_M, spacing, problems, FILE_GAP_M);
+      });
       assert.deepEqual(problems, [], `${name}: boarding`);
       assert.ok(isAboard(party), `${name}: all aboard`);
+      // single file: nobody passes anybody on the way in
+      assert.deepEqual(boarded, [...boarded].sort((a, b) => a - b), `${name}: aboard in their order`);
 
       const off = createPassengers({ count: 6, rand: seededRand(5), scale: RESCUE.PEOPLE_SCALE });
       seatPassengers(off);
       stepPassengers(off, env, 0);
       putAshore(off, deck, env.waveAt);
-      livePassengers(off, env, 150, () => allGone(off), dock, wave, problems);
+      const landed = [];
+      const seenAshore = {};
+      // in single file until the last is on the dock (the walk off it is the walk down it backward)
+      livePassengers(off, env, 150, () => allGone(off), dock, wave, problems, () => {
+        watchAshore(off, seenAshore, landed);
+        if (landed.length < off.members.length) watchSpacing(off, PAST_GAP_M, spacing, problems, FILE_GAP_M);
+      });
       assert.deepEqual(problems, [], `${name}: getting out and walking off`);
       assert.ok(allGone(off), `${name}: all gone up the dock`);
+      assert.deepEqual(landed, [0, 1, 2, 3, 4, 5], `${name}: out in their order`);
     }
   });
 }
@@ -331,7 +398,7 @@ test('the pallet and the dock hands\' idle places on every kind of dock: on the 
       const onto = deck.floats ? { x: deck.ramp.x, z: deck.ramp.footZ } : deck.lane[0];
       assert.ok(Math.hypot(corner.x - onto.x, corner.z - onto.z) > 0.9, `${name}: the pallet leaves the way onto the head open`);
     }
-    for (const index of [0, 1]) {
+    for (const index of [0, 1, 2, 3]) {
       const rest = restSpot(deck, index);
       const w = deckPoint(deck, rest.x, rest.z);
       assert.equal(problemAt(dock, w.x, w.z, deck.deckY, 0), '', `${name}: hand ${index} idles on the boards`);
@@ -339,8 +406,11 @@ test('the pallet and the dock hands\' idle places on every kind of dock: on the 
   }
 });
 
+/** Dock hands in their chain hand a piece across about a pass apart, and walk round each other (feet, m). */
+const HANDS_GAP_M = 0.55;
+
 for (const mode of [MODE.LOAD, MODE.UNLOAD]) {
-  test(`dock hands ${mode} on every kind of dock: on the boards, clear of its things and of the pallet`, () => {
+  test(`dock hands ${mode} on every kind of dock: on the boards, clear of its things, of the pallet and of each other`, () => {
     for (const { name, dock } of DOCKS) {
       const deck = dock.deck;
       const crew = createCrew({ count: 8, kinds: ['crate', 'sack'], mode, deck, rand: seededRand(7), waveAt: () => 0 });
@@ -349,11 +419,13 @@ for (const mode of [MODE.LOAD, MODE.UNLOAD]) {
       const size = palletSize(8, ['crate', 'sack']);
       const local = {};
       const problems = [];
+      const spacing = { min: Infinity, float: Infinity };
       startCrew(crew);
       for (let t = 0; t < 300 && !crew.done; t += DT) {
         env.timeS += DT;
         stepCrew(crew, env, DT);
         watch(dock, crew.party, 0, problems);
+        watchSpacing(crew.party, HANDS_GAP_M, spacing, problems);
         for (const member of crew.party.members) {
           if (member.frame !== crew.party.dock) continue;
           // into the pallet: the middle of a person within its rectangle (a hand stands at its front to lift)
@@ -369,8 +441,12 @@ for (const mode of [MODE.LOAD, MODE.UNLOAD]) {
       assert.equal(crew.done, true, `${name}: done`);
       assert.equal(piecesToGo(crew), 0);
       assert.ok(crew.pieces.every(p => p.state === (mode === MODE.LOAD ? PIECE.ABOARD : PIECE.STACK)));
-      for (let t = 0; t < 15 && !crewClear(crew); t += DT) stepCrew(crew, env, DT);
+      for (let t = 0; t < 15 && !crewClear(crew); t += DT) {
+        stepCrew(crew, env, DT);
+        watchSpacing(crew.party, HANDS_GAP_M, spacing, problems);
+      }
       assert.ok(crewClear(crew), `${name}: back on the dock`);
+      assert.deepEqual(problems, [], `${name}: going back to their places`);
     }
   });
 }

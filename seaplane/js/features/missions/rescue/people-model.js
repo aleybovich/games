@@ -231,11 +231,19 @@ function someoneOnCraft(party) {
   return false;
 }
 
-/** They give up for now and wait where they are (on the deck, in the skiff) for the aircraft to come back. */
+/**
+ * They give up for now and wait where they are (on the deck, in the skiff) for the aircraft to come back.
+ * party.waitAgain(member), when the party has one, gives a person's way of waiting instead (null: they go on as they
+ * are, as passengers still coming down from the shore do).
+ */
 function stopBoarding(party) {
   party.phase = PHASE.WAIT;
   if (party.skiff) party.skiff.mode = SKIFF_MODE.READY;
-  for (const member of party.members) if (!member.aboard) setJourney(member, [waiting(party)]);
+  for (const member of party.members) {
+    if (member.aboard) continue;
+    const journey = party.waitAgain ? party.waitAgain(member) : [waiting(party)];
+    if (journey) setJourney(member, journey);
+  }
 }
 
 /**
@@ -256,6 +264,14 @@ export function comeAlongside(party) {
 export function wantsEngineStopped(party) {
   if (party.phase === PHASE.BOARD) return !party.pier || party.alongside;
   return party.phase === PHASE.ASHORE && party.alongside;
+}
+
+/**
+ * Should the aircraft be moored to the dock (shared/mooring.js)? Whenever the engine is stopped for people stepping
+ * between a deck and a float: it stays against the deck however the wind blows. Not for a skiff in open water.
+ */
+export function wantsMooring(party) {
+  return Boolean(party.pier) && wantsEngineStopped(party);
 }
 
 export function isBoarding(party) {
@@ -441,7 +457,7 @@ export function canStepAshore(party, member) {
 }
 
 /** The aircraft has moved under them: the deck is within a step somewhere else along the float now. */
-function mustMoveAlong(party, member) {
+export function mustMoveAlong(party, member) {
   return !stepFrom(party, member).ok;
 }
 
@@ -449,14 +465,14 @@ function mustMoveAlong(party, member) {
  * On the float with the deck out of reach from anywhere along it, for a while now (the aircraft has drifted off):
  * they climb back in rather than wait out there, and the pilot is asked to bring it alongside again.
  */
-function strandedOnFloat(party, member) {
+export function strandedOnFloat(party, member) {
   if (member.stageS < party.cfg.ASHORE_GIVE_UP_S || stepFrom(party, member).ok) return false;
   const landing = landingNow(party, party.pier);
   return !(landing.ok && landing.side === party.side);
 }
 
 /** Where they wait in the cabin to get out, on the side they will get out by. */
-function inCabin(party, member) {
+export function inCabin(party, member) {
   const cfg = party.cfg;
   rideFrame(member, party.craft, party.side * cfg.CABIN_X_M, cfg.DOOR_Z_M, facingInboard(party.side), cfg.CABIN_FLOOR_UP_M);
 }

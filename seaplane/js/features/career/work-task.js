@@ -139,18 +139,22 @@ export function createWorkTask(sim, parts) {
   }
 
   /**
-   * The navigation target, set only when it changes: while a freight job's load still waits on its dock (the pilot
-   * left before it was all in), that dock; else the job's next stop; with no job, the dock where work is posted
-   * that the objective names (a fire put out in the air, a job handed back, a delivery to an outpost pier, a resume
-   * away from a dock), cleared at its berth.
+   * The navigation target, set only when it changes: none while people or freight go between the aircraft and the
+   * dock a float lies against (the pilot is where they should be; it comes back when they are done, or should the
+   * aircraft drift off); while a freight job's
+   * load still waits on its dock (the pilot left before it was all in), that dock; else the job's next stop; with no
+   * job, the dock where work is posted that the objective names (a fire put out in the air, a job handed back, a
+   * delivery to an outpost pier, a resume away from a dock), cleared at its berth.
    */
   function showTarget(ctx) {
     const job = work.job;
+    const busy = passengers.busy() || cargo.busy();
     const loadStop = cargo.target();
-    const key = targetKey(job, loadStop);
+    const key = busy ? 'busy' : targetKey(job, loadStop);
     if (key === shown.targetKey) return;
     shown.targetKey = key;
-    if (loadStop) ctx.target({ x: loadStop.x, y: 0, z: loadStop.z }, loadStop.label);
+    if (busy) ctx.target(null);
+    else if (loadStop) ctx.target({ x: loadStop.x, y: 0, z: loadStop.z }, loadStop.label);
     else if (job) pointAtStop(ctx, nextStop(job));
     else if (dockTarget) ctx.target(dockTarget, dockTarget.label);
     else ctx.target(null);
