@@ -69,8 +69,7 @@ seaplane/
     menu.js trim.js render-pose.js orbit-cam-model.js orbit-cam.js camera.js cinematic-model.js cinematic.js
     drop-replay-model.js drop-replay-view.js
     orbit-cam-model.js     looking around the aircraft, pure (unit-tested): the drag's angles and clamps, the hold and
-                           the glide back, the chase camera's swing, the gesture and which finger is the touch
-                           stick's; orbit-cam.js wires it, input.js draws the stick (4.25)
+                           the glide back, the chase camera's swing, the gesture; orbit-cam.js wires it (4.25)
     sightline-model.js target-sight.js hud.js nav-map.js nav-map-input.js
     rewind-history.js rewind.js
     dock-model.js          the wooden docks as numbers, pure (unit-tested in Node); dock-view.js draws them (4.7)
@@ -3137,44 +3136,24 @@ sights(x, z, radiusM)   -> the landmarks within radiusM (at most 6 km) as sights
 
 The pilot swings the camera around the aircraft to see what is there (PLAN piece 34). Pure logic in
 `js/core/orbit-cam-model.js` (constants in `defaultOrbitCamConfig()`), the input in `js/core/orbit-cam.js`, applied by
-`updateCamera` in `js/core/camera.js` once per drawn frame. It changes no physics: only where the drawn frame's camera
-stands, and which finger the touch stick takes and when (the golden trajectories are untouched).
+`updateCamera` in `js/core/camera.js` once per drawn frame. It changes no physics, no control input and nothing the
+stick does: only where the drawn frame's camera stands (the golden trajectories are untouched).
 
 - **The gesture.** Only the bare 3D view (`#gl`, where the HUD lets touches through) and the stick zone start one: the
   nav map, the throttle, the buttons and the other HUD controls keep their touches. With the touch stick on screen
-  it takes **two fingers** (one finger there is the stick): anywhere on the view, the stick zone included. With no
-  stick on screen (**tilt**: tilt uses no touches on the view, only the Level button) **one finger** drags; and a
-  **mouse** drags with the left button. The drag is the move of the fingers' midpoint. When one of two fingers lifts
-  the drag ends; the finger left behind waits for a new partner (with one-finger dragging it drags again once it moves
-  past the slop) and is never the stick's until it lifts. A third finger is ignored, by the stick too. A `touchend`
-  with no finger left on the screen forgets every pointer (lost ups), the stick's too. The view and the stick zone
-  take `touch-action: none` and cancel `touchstart`, `touchmove` and Safari's `gesture*` events, so iOS neither
-  scrolls nor zooms the page.
-- **The stick's finger** (PLAN row 50; the owner: "when I use two fingers to rotate camera, it usually also triggers
-  stick and the plane turns as well"). Two fingers meant to orbit land 20 to 200 ms apart and jitter 5 to 20 px as
-  they land, and either may land on the stick zone. Before, the stick took a zone finger at once, showed and steered
-  with every move, and an orbit could take it back only within 250 ms and 6 px: landing jitter alone was past that, so
-  the stick flew the whole gesture and no orbit started, and a finger taken back had already steered. Now the
-  gesture decides which finger is the stick's (`orbit-cam-model.js`, `g.stick`; input.js only draws it and reads
-  `stick.x`, `stick.y`):
-  - a finger on the zone with nothing else down is **pending**: the stick is not shown and gives no input. A second
-    finger landing anywhere now makes both an orbit; not one frame of the first one's input has reached the controls.
-  - It goes **live**, the stick shown where the finger went down and steering with all of its move from there, once
-    it has been down `claimMs` (300 ms) with no second finger: time alone decides, however far it moved meanwhile
-    (the owner: "it should be only time based - if second finger didn't touch within 300ms, draw stick"; a first
-    version also made it live past 22 px of move). A timer and every drawn frame (`stepOrbitCam`) check the time, so
-    it shows though the finger sends no move. A live finger is the stick's until it lifts; no orbit takes it.
-  - **The price**: every stick input starts 300 ms after the finger lands, with the whole move so far (none is lost).
-  - **A finger whose up never came** (iOS can drop a pointerup): the gesture would follow it for ever, waiting for a
-    partner, and pair every new stick finger into an orbit, so the stick never showed (the owner saw exactly that on
-    an iPhone). On every `touchstart` the wiring compares the fingers it follows (`orbitTrackedCount`) with
-    `e.touches.length`; more than are on the screen, it drops them all (`orbitGestureReset`) and replays the new
-    finger's own pointerdown if that came first (`ORBIT_LAST_DOWN`). Either order of pointerdown and touchstart is
-    safe: the check never fires falsely.
-  - **Steer and look round**: beside a live stick one finger on the view (or the zone) drags the view, past the slop,
-    and a second finger joins it (their midpoint). A finger on the zone that lands beside such a one-finger look, with
-    the stick free, is the stick's at once; so is a mouse on the zone. A finger on the view that waits for a partner
-    still pairs with a zone finger however long it waited (the stick does not take it).
+  it takes **two fingers** (one finger there is the stick, shown and steering at once): anywhere on the view, the
+  stick zone included. **Any two fingers orbit**, the stick's finger too however long it has flown: when the second
+  lands the stick lets go of its finger (`releaseStick`, input.js) and is **off** (`stick.off`) until the orbit's
+  fingers have all lifted: it shows nothing, steers nothing and takes no new finger (the owner: "when we start
+  rotating the screen, simply disable stick until rotation stopped"; an attempt that day to hold every stick finger
+  300 ms, in case a second came, was undone as too slow). The stick may steer for the moment between the two fingers
+  landing; that is the price of a stick with no delay. Steering and looking round at once is not possible. With no stick on screen (**tilt**: tilt uses no touches
+  on the view, only the Level button) **one finger** drags; and a **mouse** drags with the left button. The drag is the
+  move of the fingers' midpoint. When one of two fingers lifts the drag ends; the finger left behind waits for a new
+  partner (with one-finger dragging it drags again once it moves past the slop). A third finger is ignored. A
+  `touchend` with no finger left on the screen forgets every pointer (lost ups), for the stick too. The view and the
+  stick zone take `touch-action: none` and cancel `touchstart`, `touchmove` and Safari's `gesture*` events, so iOS
+  neither scrolls nor zooms the page.
 - **The views.** It turns the chase and the wide camera (`camMode` 0 and 2). The scene moves with the fingers: sideways turns the camera around the aircraft, all the
   way round (`yawPerPx` 0.01 rad a CSS px: a drag across a phone held upright is about 220°), up and down raises or
   lowers it (`pitchPerPx` 0.006: a change of its elevation above the aircraft, kept between about level and 80°,
@@ -3190,12 +3169,8 @@ stands, and which finger the touch stick takes and when (the golden trajectories
   and goes on from there. Another view (CAM) and a `reset` start from behind. The times are real seconds of drawn
   frames (the dt `renderFrame` gets): the orbit is the pilot's eye, not the simulation, and Turbo does not hurry it.
 - Tests: `tests/unit/orbit-cam-model.test.js` (angles, clamps, the glide, the geometry, the gesture and the stick's
-  fingers, replayed with 16 ms frames and landing jitter: either finger or both on the zone, 20 / 120 / 220 ms apart,
-  5 / 15 / 20 px, no stick input; the old 6 px and 250 ms failing the same replay; the first input's lag; one finger
-  of an orbit lifted), `tests/e2e/orbit-camera.test.js` (CDP touches on a phone held upright: to the side, to the
-  front, up and down, two fingers landing apart and jittering with `#stick` hidden and `stick.x`, `stick.y` and the
-  controls at zero throughout, one finger steering at once, the stick kept or handed back, one finger looking round
-  beside it, the map, throttle and buttons left alone, the glide, tilt, the mouse; pictures
+  fingers), `tests/e2e/orbit-camera.test.js` (CDP touches on a phone held upright: to the side, to the front, up and
+  down, the stick kept or handed back, the map, throttle and buttons left alone, the glide, tilt, the mouse; pictures
   `tests/artifacts/orbit-*.png`), `tests/unit/session-model.test.js` and `tests/e2e/session.test.js` (an old camera 1).
 
 ### 4.26 Air traffic: `sim.service('traffic')`, `sim.world.createAircraftBody`, `sim.world.aircraftCopy`
