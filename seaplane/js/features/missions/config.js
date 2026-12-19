@@ -246,6 +246,15 @@ export const PASSENGERS = Object.freeze({
   AHEAD_CONE_DEG: 65,
 });
 
+/* ------------------ Complete: the rest of a dock scene at once ------------------ */
+/** Playing a scene at a dock to its end in one go (shared/finish-model.js; the work game's Complete button). */
+export const FINISH = Object.freeze({
+  /* the model's own time step while it is played to the end (s): no longer than a slow frame's (the views' 0.25 s) */
+  STEP_S: 0.1,
+  /* no scene is played on for longer than this (s): the longest, ten pieces down an outpost pier, takes under 2 min */
+  MAX_S: 300,
+});
+
 /* ------------------ Skill jobs (the 'missions' service) ------------------ */
 /** What the missions offer the work mode's skill jobs through the 'missions' service (skills/, ARCHITECTURE 4.15). */
 export const SKILLS = Object.freeze({

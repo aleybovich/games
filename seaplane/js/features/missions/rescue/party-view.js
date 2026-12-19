@@ -8,8 +8,9 @@ import { bowPoint, cleatPoint, lineGap, linePoints, lineReach, lineSag } from '.
 import { createLine } from './line-view.js';
 import { throwerHand } from '../shared/dock-line-view.js';
 import {
-  PHASE, boardingStage, createParty, driftSkiff, isAboard, isAdrift, isAshore, isBoarding, landingNow, placeAboard, placeInSkiff,
-  lineThrower, placeOnDeck, startAshore, startBoarding, stepParty, waitsForFloat, wantsEngineStopped, wantsMooring,
+  PHASE, TRANSFER, boardingStage, countAboard, countAshore, createParty, deckTransfer, driftSkiff, finishTransfer, isAboard, isAdrift,
+  isAshore, isBoarding, landingNow, placeAboard, placeInSkiff, lineThrower, placeOnDeck, startAshore, startBoarding, stepParty,
+  waitsForFloat, wantsEngineStopped, wantsMooring,
 } from './people-model.js';
 import { ROW_DRIVE, rowCycle } from './pose-model.js';
 import { skiffSolids } from './skiff-contact-model.js';
@@ -120,7 +121,8 @@ function createScene(sim, target, party, root, crowd, rand) {
 
 /**
  * createPartyView(sim, target, { count, rand }) -> { update(timeS, position, windX, windZ), where(), board(),
- * boarding(), stage(), adrift(), aboard(), land(pier), landing(), alongside(), ashore(), engineStopped(), moored(), dockParty(),
+ * boarding(), stage(), adrift(), aboard(), land(pier), landing(), alongside(), ashore(), transfer(), moved(), complete(),
+ * engineStopped(), moored(), dockParty(),
  * waitsForFloat(), lineReady(), lineHand(out), dispose() } (dockParty .. lineHand: a line from the dock, thrown by the
  * first of them standing on it, shared/dock-hold.js)
  * target: { kind: 'boat', x, z } (a skiff adrift there), { kind: 'deck', deck } (people on a deck of deck-model.js)
@@ -130,7 +132,10 @@ function createScene(sim, target, party, root, crowd, rand) {
  * of reach); stage(): how the boarding stands (people-model.js BOARDING); adrift(): a skiff is still where the
  * drift has it (false once its crew rows it); aboard() once the last is in. land(deck): they get out at a deck
  * (deck-model.js) as soon as a float lies within a step of it; landing(): how a float lies to the deck they wait on
- * or get out at ({ ok, gapM }: pier-model.js landingPlan; null: no deck); ashore() once they all stand on it. engineStopped(): the aircraft's engine should be stopped now (people are on or
+ * or get out at ({ ok, gapM }: pier-model.js landingPlan; null: no deck); ashore() once they all stand on it.
+ * transfer(): 'in' | 'out' while they go between a deck and the float against it, else null (people-model.js
+ * deckTransfer); moved(): how many are in, or up on the deck; complete(): the rest of that at once -> true when it is
+ * over. engineStopped(): the aircraft's engine should be stopped now (people are on or
  * about its floats); whoever wires the party to a mission sees to that.
  */
 export function createPartyView(sim, target, options) {
@@ -202,6 +207,14 @@ export function createPartyView(sim, target, options) {
     startAshore(party, deck, env.waveAt);
   }
 
+  /** The rest of their way between the deck and the float at once (people-model.js finishTransfer); drawn at once too. */
+  function complete() {
+    watchPlane();
+    const over = finishTransfer(party, env);
+    if (crowd.object.visible) crowd.update();
+    return over;
+  }
+
   /** Takes the party out of the scene (the task's end would too: it is tracked). */
   function dispose() {
     if (root.parent) root.parent.remove(root);
@@ -227,6 +240,9 @@ export function createPartyView(sim, target, options) {
     landing: () => (party.pier ? landingNow(party, party.pier) : null),
     alongside: () => party.alongside,
     ashore: () => isAshore(party),
+    transfer: () => deckTransfer(party),
+    moved: () => (deckTransfer(party) === TRANSFER.OUT ? countAshore(party) : countAboard(party)),
+    complete,
     dispose,
   };
 }

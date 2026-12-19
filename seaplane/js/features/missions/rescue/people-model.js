@@ -17,6 +17,7 @@ import { deckWalk, isOffPlatform, landingPlan, pierLocal, standOnPier, stepOntoD
 import { MOVES } from './pose-model.js';
 import { TOUCH, bumpSkiff } from './skiff-contact-model.js';
 import { SKIFF_MODE, alongFloat, castOff, createSkiff, isMadeFast, stepSkiff } from './skiff-model.js';
+import { playToEnd } from '../shared/finish-model.js';
 
 /** How the boarding stands, for the words the pilot is given. */
 export const BOARDING = Object.freeze({
@@ -669,4 +670,44 @@ export function startAshore(party, pier, waveAt, journeyOf = goAshore) {
     inCabin(party, member);
     setJourney(member, journeyOf(party, member));
   }
+}
+
+/* ---------- between a deck and the float against it: how far they are, and the rest at once ---------- */
+
+/** The ways people go between a deck and a float that lies against it. */
+export const TRANSFER = Object.freeze({ NONE: null, IN: 'in', OUT: 'out' });
+
+/**
+ * Are they going between a deck and the float that lies against it now (TRANSFER)? Coming aboard from a deck (not
+ * from a skiff: that is rowed), or getting out onto one. NONE with no float against the deck: they wait for it.
+ */
+export function deckTransfer(party) {
+  if (!party.pier || !party.alongside) return TRANSFER.NONE;
+  if (party.phase === PHASE.BOARD) return party.skiff ? TRANSFER.NONE : TRANSFER.IN;
+  return party.phase === PHASE.ASHORE ? TRANSFER.OUT : TRANSFER.NONE;
+}
+
+/** How many of them are in the cabin (while they board). */
+export function countAboard(party) {
+  let count = 0;
+  for (const member of party.members) if (member.aboard) count++;
+  return count;
+}
+
+/** How many of them are out of the aircraft and up on the deck, or gone on from it (while they get out). */
+export function countAshore(party) {
+  let count = 0;
+  for (const member of party.members) if (member.arrived || member.frame !== party.craft) count++;
+  return count;
+}
+
+/**
+ * Complete: the rest of their way between the deck and the float at once (shared/finish-model.js), the aircraft lying
+ * where it lies: boarding, until the last is in; getting out, until the last stands on the deck. -> true when they
+ * are (false: nothing was under way, or the float no longer lies against the deck and they wait for it).
+ */
+export function finishTransfer(party, env) {
+  if (!deckTransfer(party)) return false;
+  playToEnd(dt => stepParty(party, env, dt), () => !deckTransfer(party));
+  return isAboard(party) || isAshore(party);
 }

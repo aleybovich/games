@@ -15,6 +15,7 @@ import { MOVES } from '../rescue/pose-model.js';
 import { SKIFF_MODE, alongFloat, castOff } from '../rescue/skiff-model.js';
 import { LINE } from '../shared/draw-in-model.js';
 import { LAUNCH_STATE, departLaunch, stepLaunch } from './launch-model.js';
+import { playToEnd } from '../shared/finish-model.js';
 
 export const MECHANIC = Object.freeze({
   /** he works at the engine standing on the float this far ahead of plane.pos (m; the cowling is at -2.4 to -1.6) */
@@ -335,4 +336,30 @@ export function mechanicLineReady(mech) {
 /** Does he hold the line in his hand now: on the deck at its edge, until he steps across (then it is made fast there)? */
 export function mechanicHoldsLine(mech) {
   return mech.job === JOB.WAITING && mech.atEdge;
+}
+
+/* ---------- the rest at once ---------- */
+
+/** On the float, from his step across until he is off it again. */
+const ON_FLOAT = Object.freeze([JOB.BOARDING, JOB.WORKING, JOB.REFUEL, JOB.LEAVING]);
+
+/**
+ * Is his visit under way where the pilot only has to wait: on the float (from a dock or his launch), or at a dock
+ * on his way to a float that lies against the deck? Not while his launch is still coming, while he waits for a float
+ * or is stuck out on one: those are the pilot's to mend.
+ */
+export function mechanicAtWork(mech) {
+  if (ON_FLOAT.includes(mech.job)) return true;
+  return mech.job === JOB.WAITING && !mech.launch && mech.party.alongside;
+}
+
+/**
+ * Complete: the rest of his visit at once (shared/finish-model.js), the aircraft lying where it lies: the leak
+ * mended, the can in the tank, and he off the float (back on the deck, or in his launch and cast off). -> true when
+ * he is (false: he was not at work, or cannot step off: the deck is out of reach).
+ */
+export function finishMechanic(mech, env) {
+  if (!mechanicAtWork(mech)) return false;
+  playToEnd(dt => stepMechanic(mech, env, dt), () => !mechanicAtWork(mech));
+  return mech.job === JOB.DONE;
 }

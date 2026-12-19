@@ -11,7 +11,7 @@ const CARGO_HOLD_HINT = 'Engine stopped while the dock hands work: power stays a
 
 /**
  * createShowCargo(sim) -> showCargo({ dock, count, kinds, mode }) -> { update(timeS), start(), moved(), toGo(),
- * done(), clear(), stuck(), alongside(), landing(), dispose() }. dock: as for showSurvivors' land() (a cabin dock,
+ * done(), atWork(), complete(), clear(), stuck(), alongside(), landing(), dispose() }. dock: as for showSurvivors' land() (a cabin dock,
  * home or an outpost pier); count: pieces; kinds: the kinds of piece in turn ('crate', 'carton', 'sack', 'keg',
  * 'bottle', 'case', 'cooler', 'bundle'); mode: 'load' (stacked on the dock) or 'unload' (in the cabin).
  */
@@ -29,6 +29,8 @@ export function createShowCargo(sim) {
       moved: view.moved,
       toGo: view.toGo,
       done: view.done,
+      atWork: view.atWork,
+      complete: view.complete,
       clear: view.clear,
       stuck: view.stuck,
       alongside: view.alongside,

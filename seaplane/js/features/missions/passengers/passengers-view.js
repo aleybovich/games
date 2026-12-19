@@ -6,8 +6,8 @@ import { landingNow, lineThrower } from '../rescue/people-model.js';
 import { throwerHand } from '../shared/dock-line-view.js';
 import { passengerLooks } from './looks-model.js';
 import {
-  allGone, arriveOnDeck, askAboard, createPassengers, isAboard, isAshore, isBoarding, putAshore, seatPassengers, stepPassengers,
-  waitsForFloat, wantsEngineStopped, wantsMooring,
+  allGone, arriveOnDeck, askAboard, createPassengers, finishPassengers, isAboard, isAshore, isBoarding, passengerTransfer,
+  passengersMoved, putAshore, seatPassengers, stepPassengers, waitsForFloat, wantsEngineStopped, wantsMooring,
 } from './passengers-model.js';
 
 const MAX_STEP_S = 0.25;
@@ -15,12 +15,15 @@ const DEG_TO_RAD = Math.PI / 180;
 
 /**
  * createPassengersView(sim, deck, { count, rand }) -> { update(timeS), board(), boarding(), aboard(), land(deck),
- * landing(), alongside(), ashore(), gone(), engineStopped(), moored(), dockParty(), waitsForFloat(), lineReady(),
- * lineHand(out), dispose() }. deck: the deck (rescue/deck-model.js) they come down to and wait on (the first of them
+ * landing(), alongside(), ashore(), gone(), transfer(), moved(), complete(), engineStopped(), moored(), dockParty(),
+ * waitsForFloat(), lineReady(), lineHand(out), dispose() }. deck: the deck (rescue/deck-model.js) they come down to and wait on (the first of them
  * down on it throws a line from the dock, shared/dock-hold.js), or null: they are in the cabin already. board(): the aircraft has stopped for them (they come aboard
  * once all are down on the dock and a float lies against it); aboard() once the last is in; land(deck): they get out
  * there once a float lies against it; alongside(): a float lies against the deck now (they keep going while it lies
  * there, though it rides a little off the fenders); ashore() once all stand on it; gone() once all have walked out of the picture.
+ * transfer(): 'in' | 'out' while they come aboard or get out at the float against the deck, else null; moved(): how
+ * many are in (boarding) or up on the deck (getting out); complete(): the rest of that at once
+ * (passengers-model.js finishPassengers) -> true when it is over.
  */
 export function createPassengersView(sim, deck, options) {
   const world = sim.world;
@@ -61,6 +64,14 @@ export function createPassengersView(sim, deck, options) {
     putAshore(party, onto, waveAt);
   }
 
+  /** The rest of the boarding or the getting out at once, with the aircraft where it lies; drawn at once too. */
+  function complete() {
+    watchPlane();
+    const over = finishPassengers(party, env);
+    crowd.update();
+    return over;
+  }
+
   function dispose() {
     crowd.dispose();
   }
@@ -75,6 +86,9 @@ export function createPassengersView(sim, deck, options) {
     alongside: () => party.alongside,
     ashore: () => isAshore(party),
     gone: () => allGone(party),
+    transfer: () => passengerTransfer(party),
+    moved: () => passengersMoved(party),
+    complete,
     engineStopped: () => wantsEngineStopped(party),
     moored: () => wantsMooring(party),
     dockParty: () => party,

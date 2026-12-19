@@ -8,9 +8,10 @@
 import { PASSENGERS } from '../config.js';
 import { DOING, createFrame, gone, hold, path, rideFrame, run, setFrame, setJourney } from '../rescue/journey-model.js';
 import {
-  PHASE, comeAlongside, createParty, isAboard, isAshore, isBoarding, landingNow, lineThrower, lookAtCraft, placeAboard, startAshore,
-  stepParty, wantsEngineStopped as stepping,
+  PHASE, TRANSFER, comeAlongside, countAboard, countAshore, createParty, deckTransfer, isAboard, isAshore, isBoarding, landingNow,
+  lineThrower, lookAtCraft, placeAboard, startAshore, stepParty, wantsEngineStopped as stepping,
 } from '../rescue/people-model.js';
+import { playToEnd } from '../shared/finish-model.js';
 import { deckHeight } from '../rescue/deck-model.js';
 import { pierLocal } from '../rescue/pier-model.js';
 import { comeAboard, comeOut, refreshFloat, resetFile } from './file-model.js';
@@ -328,6 +329,40 @@ export function allGone(party) {
   if (party.phase !== PHASE.THANKS) return false;
   for (const member of party.members) if (member.visible || member.leaving) return false;
   return true;
+}
+
+/* ---------- on and off, for the pilot: how far they are, and the rest at once ---------- */
+
+/**
+ * Are they coming aboard or getting out at the dock a float lies against now (people-model.js TRANSFER)? Coming
+ * aboard from the moment the aircraft lies there for them, those still on their way down from the shore too.
+ */
+export function passengerTransfer(party) {
+  if (party.phase !== PHASE.WAIT) return deckTransfer(party);
+  return party.pier && party.wantBoard && party.alongside ? TRANSFER.IN : TRANSFER.NONE;
+}
+
+/** How many have made it: in the cabin while they board, up on the deck (or gone on from it) while they get out. */
+export function passengersMoved(party) {
+  return party.phase === PHASE.ASHORE || party.phase === PHASE.THANKS ? countAshore(party) : countAboard(party);
+}
+
+/** Getting out and not yet all gone: on the float, on the deck, or walking off up the dock. */
+function leavingStill(party) {
+  return (party.phase === PHASE.ASHORE && party.alongside) || (party.phase === PHASE.THANKS && !allGone(party));
+}
+
+/**
+ * Complete: the rest at once (shared/finish-model.js), the aircraft lying where it lies. Coming aboard: until the
+ * last is in. Getting out: until the last has stepped up, walked off up the dock and gone out of the picture. -> true
+ * when that is so (false: nothing was under way, or the float no longer lies against the deck and they wait for it).
+ */
+export function finishPassengers(party, env) {
+  const kind = passengerTransfer(party);
+  if (!kind) return false;
+  const underWay = kind === TRANSFER.IN ? () => passengerTransfer(party) === TRANSFER.IN : () => leavingStill(party);
+  playToEnd(dt => stepPassengers(party, env, dt), () => !underWay());
+  return kind === TRANSFER.IN ? isAboard(party) : allGone(party);
 }
 
 export { isAboard, isAshore, isBoarding };

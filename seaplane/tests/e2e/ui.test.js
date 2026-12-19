@@ -298,6 +298,7 @@ function addSampleWidgets() {
     sim.ui.addHudWidget({ id: 'test-clock', slot: 'top-center', element: chip('', '18:40') }),
     sim.ui.addHudWidget({ id: 'test-money', slot: 'bottom-left', element: chip('$', '1 250') }),
     sim.ui.addHudWidget({ id: 'test-job', slot: 'bottom-left', element: chip('JOB', '12:30') }),
+    sim.ui.addHudWidget({ id: 'test-note', slot: 'bottom', element: chip('NOTE', 'Passengers boarding · 2 of 4') }),
   ];
   sim.ui.action('UNLOAD', () => {}, 'test');
 }
@@ -331,10 +332,10 @@ function overlaps(a, b) {
 }
 
 /** Controls a widget may share space with: the stick zone covers the whole right half on touch devices. */
-const MAY_OVERLAP = { 'slot-top-center': ['stickZone'], 'slot-card': ['stickZone'] };
+const MAY_OVERLAP = { 'slot-top-center': ['stickZone'], 'slot-card': ['stickZone'], 'slot-bottom': ['stickZone'] };
 
-/** The six test widgets plus the engine switch, which the aircraft feature always shows (under the throttle). */
-function assertWidgetsClear(layout, label, count = 7) {
+/** The seven test widgets plus the engine switch, which the aircraft feature always shows (under the throttle). */
+function assertWidgetsClear(layout, label, count = 8) {
   const names = Object.keys(layout.widgets);
   assert.equal(names.length, count, `${label}: all widgets are laid out`);
   for (const name of names) {
@@ -371,7 +372,7 @@ test('addHudWidget rejects unknown slots and replaces a widget registered twice'
     return { error, slots: sim.ui.hudSlots, count, firstGone, left: document.querySelectorAll('[data-widget="dup"]').length };
   });
   assert.match(result.error, /unknown HUD slot "middle"/);
-  assert.deepEqual(result.slots, ['left', 'top-center', 'bottom-left', 'throttle', 'card']);
+  assert.deepEqual(result.slots, ['left', 'top-center', 'bottom-left', 'throttle', 'card', 'bottom']);
   assert.equal(result.count, 1);
   assert.equal(result.firstGone, true);
   assert.equal(result.left, 0);
@@ -396,8 +397,8 @@ for (const size of ['phone', 'desktop']) {
     await game.evaluate(() => document.getElementById('nav-big').click());
     await game.advance(1);
     const school = await game.evaluate(measureHud);
-    // the seven, the lesson's caption (card slot) and its phase chip where there is room for it (not on a phone: css/school.css)
-    assertWidgetsClear(school, `${size} (landing school, large map)`, size === 'phone' ? 8 : 9);
+    // the eight, the lesson's caption (card slot) and its phase chip where there is room for it (not on a phone: css/school.css)
+    assertWidgetsClear(school, `${size} (landing school, large map)`, size === 'phone' ? 9 : 10);
     await game.screenshot(path.join(ARTIFACTS, `hud-widgets-${size}-school.png`));
     await game.evaluate(() => {
       document.getElementById('nav-big').click();
@@ -410,11 +411,11 @@ for (const size of ['phone', 'desktop']) {
 }
 
 test('empty slots take no room', async () => {
-  const sizes = await game.evaluate(() => ['slot-left', 'slot-top-center', 'slot-bottom-left', 'slot-card'].map(id => {
+  const sizes = await game.evaluate(() => ['slot-left', 'slot-top-center', 'slot-bottom-left', 'slot-card', 'slot-bottom'].map(id => {
     const r = document.getElementById(id).getBoundingClientRect();
     return r.width * r.height;
   }));
-  assert.deepEqual(sizes, [0, 0, 0, 0]);
+  assert.deepEqual(sizes, [0, 0, 0, 0, 0]);
 });
 
 test('the toast shows its text and kind and can be hidden; nothing is put in the middle of the view', async () => {

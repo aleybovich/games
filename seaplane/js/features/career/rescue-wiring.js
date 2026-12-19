@@ -9,7 +9,7 @@ import { RUN_EVENT, createSurvivors } from './survivors-wiring.js';
 
 /**
  * journey: journey-wiring.js. -> { update(timeS) -> true when the run moved on (aboard, ashore), words(), busy(), drawing(),
- * status(), mark(), hide() }. words(): what the survivors ask of the pilot now; status(): the one line about a call
+ * transfer(), complete() (the survivors', for the Complete note: survivors-wiring.js), status(), mark(), hide() }. words(): what the survivors ask of the pilot now; status(): the one line about a call
  * taken ('' without); mark(): the next stop of a call taken, for the HUD's second mark ({ x, z, label, kind }), or null.
  */
 export function createRescue(sim, journey) {
@@ -86,5 +86,15 @@ export function createRescue(sim, journey) {
     marked = false;
   }
 
-  return { update, words: people.words, busy: people.busy, drawing: people.drawing, status, mark: () => (marked ? markAt : null), hide };
+  return {
+    update,
+    words: people.words,
+    busy: people.busy,
+    drawing: people.drawing,
+    transfer: people.transfer,
+    complete: people.complete,
+    status,
+    mark: () => (marked ? markAt : null),
+    hide,
+  };
 }

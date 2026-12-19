@@ -6,8 +6,8 @@
    Text is plain, with two marks that helpRuns() splits out: `I` is a key cap and {BOARD} a button or label on the
    screen. Drawn by js/core/help-view.js; check every claim against the game when the game changes. */
 
-// The keyboard, a row per key (js/core/input.js, trim.js, turbo.js, rewind.js; the engine switch and the radio
-// call's keys are the aircraft and career features').
+// The keyboard, a row per key (js/core/input.js, trim.js, turbo.js, rewind.js; the engine switch, the radio call's
+// keys and Complete are the aircraft and career features').
 function helpKeyRows(){
   return [
     {keys:['↑','↓'],text:'Nose down, nose up'},
@@ -23,6 +23,7 @@ function helpKeyRows(){
     {keys:['M'],text:'Map on or off'},
     {keys:['-','='],text:'Map zoom out, in'},
     {keys:['Y','N'],text:'Take or pass a distress call'},
+    {keys:['X'],text:'Complete: skip a boarding or loading'},
     {keys:['Esc'],text:'Menu and pause (P too)'},
     {keys:['R'],text:'Rewind 30 s (crash, menu)'},
   ];
@@ -108,13 +109,14 @@ function helpAids(w){
   ]};
 }
 
-function helpWork(){
+function helpWork(w){
   return {id:'work',title:'Work and jobs',open:false,items:[
     {term:'Board',text:'Stop at a dock and press {BOARD}. Pick a job: freight, passengers, a scenic tour, a supply run, a fire to put out.'},
     {term:'Passengers',text:'They walk down to the dock. Lay a float against it and hold still. The engine stops while they climb in and starts again at idle when they are in.'},
     {term:'Freight',text:'Dock hands carry it aboard while a float lies against the dock. Hold still until the last piece is in.'},
     {term:'Moored',text:'While people or freight cross the float, the aircraft is held to the dock. Open the throttle to cast off.'},
     {term:'Unload',text:'At the destination, stop at the dock and press {UNLOAD}. Keep a float against it while they unload.'},
+    {term:'Skip the wait',text:'While people or freight go on or off, or the mechanic works, a note at the bottom says how far it is. {Complete}'+w.key('`X`')+' finishes the rest at once. Nothing is lost: same load, same pay.'},
     {term:'Pay',text:'Good landings and jobs in a row pay more. With Fuel & weight Real, the fuel is taken off the pay.'},
     {term:'Hangar',text:'Money buys upgrades, paint and the bigger Otter: {Work} tab, {Hangar}, at a dock.'},
     {term:'Tow',text:'Stuck on a beach or out of fuel? The {Work} tab has a {Tow} to the last dock. It costs money.'},
