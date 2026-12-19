@@ -91,7 +91,7 @@ test('the Work tab names the next thing to save for, on the board and in the han
   await game.evaluate(() => window.SeaplaneSim.service('career').earn(9500, "test"));
   const left = await game.evaluate(() => ['pod', 'fairings', 'prop', 'stol'].map(id => window.SeaplaneSim.service('career').buy(id)));
   assert.deepEqual(left, [null, null, null, null]);
-  assert.equal(await game.evaluate(goalOn, 'hangar'), 'Next: the Otter · $15,000 to go');
+  assert.equal(await game.evaluate(goalOn, 'hangar'), 'Next: the Otter · $10,000 to go');
   await screenshotBoth('career-goal-otter');
   await game.evaluate(() => window.SeaplaneSim.ui.closeMenu());
   game.assertNoErrors();

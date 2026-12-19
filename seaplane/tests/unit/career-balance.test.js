@@ -1,7 +1,7 @@
 // Work mode: the balance pass (PLAN 1.2 "Balance", piece 10). Journeys played with the game's own boards, pay, slips
 // and hangar (tests/unit/helpers/work-economy.js) on a made-up coast with the real coast's cabin density, by a typical
 // pilot (the best-paying card every other time, any card otherwise; landings, skill scores, crashes and tows at fixed
-// odds). The targets: the dispatch radio after about 3 to 6 jobs ($300 to start), the Otter after 25 to 40 on
+// odds). The targets: the dispatch radio after about 3 to 6 jobs ($300 to start), the Otter after 17 to 28 on
 // Normal, Easy clearly faster; skill jobs, specials and weather bonuses worth taking but not most of the money; a
 // repair stings and never ruins. tools/measure-economy.mjs prints the same on the real coast.
 import test from 'node:test';
@@ -21,22 +21,22 @@ test('the made-up coast is like the real one: about 14 cabins within 7 km of hom
   assert.ok(near >= 10 && near <= 18, String(near));
 });
 
-test('Normal: the dispatch radio after about 3 to 6 jobs ($300 to start), the Otter after 25 to 40', () => {
+test('Normal: the dispatch radio after about 3 to 6 jobs ($300 to start), the Otter after 17 to 28', () => {
   assert.ok(normal.boughtAt.radio >= 3 && normal.boughtAt.radio <= 6, 'radio after ' + normal.boughtAt.radio);
-  assert.ok(normal.boughtAt.otter >= 25 && normal.boughtAt.otter <= 40, 'Otter after ' + normal.boughtAt.otter);
+  assert.ok(normal.boughtAt.otter >= 17 && normal.boughtAt.otter <= 28, 'Otter after ' + normal.boughtAt.otter);
 });
 
 test('the pilot who takes the best pay is faster, the one who takes any card slower, both near the range', () => {
   const best = playMany({ docks, level: 'normal', plan: 'radioThenOtter', choose: 'bestPay' }, RUNS);
   const any = playMany({ docks, level: 'normal', plan: 'radioThenOtter', choose: 'any' }, RUNS);
-  assert.ok(best.boughtAt.otter >= 20 && best.boughtAt.otter <= normal.boughtAt.otter, 'best pay: ' + best.boughtAt.otter);
-  assert.ok(any.boughtAt.otter >= normal.boughtAt.otter && any.boughtAt.otter <= 48, 'any card: ' + any.boughtAt.otter);
+  assert.ok(best.boughtAt.otter >= 14 && best.boughtAt.otter <= normal.boughtAt.otter, 'best pay: ' + best.boughtAt.otter);
+  assert.ok(any.boughtAt.otter >= normal.boughtAt.otter && any.boughtAt.otter <= 34, 'any card: ' + any.boughtAt.otter);
   assert.ok(best.boughtAt.radio >= 2 && any.boughtAt.radio <= 6, `radio ${best.boughtAt.radio} .. ${any.boughtAt.radio}`);
 });
 
 test('buying every upgrade first puts the Otter later, but not out of reach', () => {
   const all = playMany({ docks, level: 'normal', plan: 'goalLine', choose: 'typical' }, RUNS);
-  assert.ok(all.boughtAt.otter > normal.boughtAt.otter && all.boughtAt.otter <= 50, 'Otter after ' + all.boughtAt.otter);
+  assert.ok(all.boughtAt.otter > normal.boughtAt.otter && all.boughtAt.otter <= 40, 'Otter after ' + all.boughtAt.otter);
   assert.ok(all.allBought, 'every journey gets there');
 });
 

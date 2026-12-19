@@ -25,7 +25,7 @@ export const PLANES = {
   otter: {
     id: 'otter',
     name: 'Otter',
-    priceUsd: 15000,
+    priceUsd: 10000,
     cargoKg: 800,
     seats: 8,
     effect: '800 kg or 8 seats, 13 kt faster. Needs a third more water.',

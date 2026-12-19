@@ -140,7 +140,7 @@ test('the Otter: bought with no job aboard, a heavier and stronger airframe that
   await game.evaluate(() => window.SeaplaneSim.service('career').dropJob());
 
   const hangar = await game.evaluate(openHangar);
-  assert.match(hangar.rows.find(row => row.id === 'otter').text, /^Otter \$15,000 800 kg or 8 seats/i);
+  assert.match(hangar.rows.find(row => row.id === 'otter').text, /^Otter \$10,000 800 kg or 8 seats/i);
   await game.evaluate(() => document.querySelector('.wk-card[data-item="otter"] .wk-buy').click());
   const shown = await game.evaluate(() => ({
     aircraft: document.querySelector('.wk-aircraft').textContent,
@@ -153,7 +153,7 @@ test('the Otter: bought with no job aboard, a heavier and stronger airframe that
   await screenshotBoth('career-hangar-otter');
   await game.evaluate(() => window.SeaplaneSim.ui.closeMenu());
   const otter = await game.evaluate(aircraftNow);
-  assert.equal(otter.money, START_MONEY_USD + 40000 - UPGRADES_USD - 15000);
+  assert.equal(otter.money, START_MONEY_USD + 40000 - UPGRADES_USD - 10000);
   assert.equal(otter.hangar.plane, 'otter');
   assert.deepEqual([otter.emptyMassKg, otter.maxTakeoffMassKg, otter.maxCargoKg, otter.lift], [2000, 3300, 1150, 1.1 * 1.15]);
   assert.ok(Math.abs(otter.power - 1.36 * 1.12) < 1e-9 && Math.abs(otter.drag - 0.85 * 0.85) < 1e-9);
@@ -164,6 +164,9 @@ test('the Otter: bought with no job aboard, a heavier and stronger airframe that
     const service = sim.service('career');
     const jobs = (await service.board()).jobs;
     service.accept(jobs[0].id);
+    // freight or passengers come aboard first (the hands start a moment after the job is taken): the engine is held until the last is in (cargo/passengers wiring)
+    const engine = sim.aircraft.engine;
+    for (let s = 0; s < 240 && (s < 5 || !engine.running || engine.idleHold); s += 1) sim.debug.advance(1);
     const rotateKt = 55 * Math.sqrt(sim.aircraft.totalMassKg() / 1900 / sim.aircraft.liftScale);
     let lifted = false;
     const stop = sim.on('takeoff', () => { lifted = true; });
