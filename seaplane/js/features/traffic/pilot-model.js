@@ -8,7 +8,7 @@
 import { createAutopilot, primeAutopilot, stepAutopilot } from './autopilot-model.js';
 import { createAvoidance, shouldHoldOnWater, stepAvoidance } from './avoid-model.js';
 import { AIR_PHASES, TAXI_PHASES, createPilot, createTargets, stepPlan } from './plan-model.js';
-import { escapeHeadingDeg, terrainFloorM } from './terrain-model.js';
+import { escapeHeadingDeg, legEscapeDeg, terrainFloorM } from './terrain-model.js';
 
 /** The pilot of one aircraft flying `plan`. */
 export function createTrafficPilot(plan) {
@@ -33,7 +33,8 @@ function groundUnderM(heightAt, f) {
 
 /**
  * The terrain floor and the way out from the heading wanted, looked at every cfg.PILOT.TERRAIN_EVERY_S. Turning away
- * from the player the heading is held only a while: its way is looked along as far as the ground close ahead.
+ * from the player the heading is held only a while: its way is looked along as far as the ground close ahead. A ferry
+ * on its planned way looks only as far as the end of its leg (terrain-model.js legEscapeDeg).
  */
 function lookAtTerrain(tp, f, wantedDeg, heightAt, dt, cfg) {
   tp.terrainS += dt;
@@ -41,8 +42,21 @@ function lookAtTerrain(tp, f, wantedDeg, heightAt, dt, cfg) {
   tp.terrainS = 0;
   const speed = Math.max(f.gsMs, 30);
   tp.floorM = terrainFloorM(heightAt, f.x, f.z, f.trackDeg, speed, cfg.TERRAIN);
+  const legM = tp.avoid.active ? null : ferryLegM(tp.pilot, f);
+  if (legM != null) {
+    tp.escapeDeg = legEscapeDeg(heightAt, f.x, f.z, wantedDeg, f.trackDeg, f.heightM, cfg.TERRAIN, tp.escapeDeg, legM);
+    return;
+  }
   const lookM = tp.avoid.active ? cfg.TERRAIN.CLOSE_LOOK_M : cfg.TERRAIN.ESCAPE_LOOK_M;
   tp.escapeDeg = escapeHeadingDeg(heightAt, f.x, f.z, wantedDeg, f.trackDeg, f.heightM, cfg.TERRAIN, tp.escapeDeg, lookM);
+}
+
+/** A ferry on its planned way (ferry-model.js, cleared of the ground by its planner): how far to the leg's end; else null. */
+function ferryLegM(pilot, f) {
+  const plan = pilot.plan;
+  if (plan.kind !== 'ferry' || !plan.route || pilot.done) return null;
+  const to = plan.route[pilot.wp];
+  return Math.hypot(to.x - f.x, to.z - f.z);
 }
 
 function applyAvoidance(t, avoid, cfg) {

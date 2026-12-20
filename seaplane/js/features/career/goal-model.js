@@ -1,5 +1,7 @@
 // What the pilot is working toward, in one line of the Work tab ("Next: Cargo pod · $420 to go"), and
 // the work mode's totals for the logbook (jobs flown, money earned, cabins found). Pure.
+import { COMPANY_NAME, COMPANY_TOTAL } from './company-config.js';
+import { hirePriceUsd } from './company-model.js';
 import { money } from './format-model.js';
 import { PLANES, UPGRADES } from './hangar-config.js';
 
@@ -19,36 +21,50 @@ function owned(hangar, id) {
   return hangar.planes.indexOf(id) >= 0 || hangar.upgrades.indexOf(id) >= 0;
 }
 
+/** The next pilot for the company (company-model.js), as a ware: null once every pilot is hired (or without a company). */
+function nextPilot(company) {
+  const priceUsd = company ? hirePriceUsd(company) : null;
+  return priceUsd == null ? null : { id: 'pilot', name: 'a pilot for ' + COMPANY_NAME, priceUsd, where: 'Company' };
+}
+
 /**
  * The next thing to save for: the cheapest upgrade or aircraft not owned yet (of two at one price the
- * one listed first), so the goal is always the nearest one. -> { id, name, priceUsd, toGoUsd (0 when
- * the money is there) }, or null when everything is bought.
+ * one listed first), and once the hangar is bought out the next pilot for Coast Air, so the goal is always the
+ * nearest one. -> { id, name, priceUsd, where ('Hangar' | 'Company'), toGoUsd (0 when the money is there) }, or null
+ * when everything is bought and every pilot hired.
  */
-export function nextGoal(hangar, moneyUsd) {
+export function nextGoal(hangar, moneyUsd, company) {
   let next = null;
   for (const item of wares()) {
     if (owned(hangar, item.id)) continue;
-    if (!next || item.priceUsd < next.priceUsd) next = item;
+    if (!next || item.priceUsd < next.priceUsd) next = Object.assign(item, { where: 'Hangar' });
   }
+  const pilot = nextPilot(company);
+  if (pilot && (!next || pilot.priceUsd < next.priceUsd)) next = pilot;
   if (!next) return null;
   return Object.assign(next, { toGoUsd: Math.max(0, Math.ceil(next.priceUsd - moneyUsd)) });
 }
 
-/** "Next: Cargo pod · $420 to go", "Next: the Sea Eagle · ready to buy in the Hangar"; null without a goal. */
+/**
+ * "Next: Cargo pod · $420 to go", "Next: the Sea Eagle · ready to buy in the Hangar", "Next: a pilot for Coast Air ·
+ * ready to hire under Company"; null without a goal.
+ */
 export function goalText(goal) {
   if (!goal) return null;
-  const rest = goal.toGoUsd > 0 ? money(goal.toGoUsd) + ' to go' : 'ready to buy in the Hangar';
+  const ready = goal.where === 'Company' ? 'ready to hire under Company' : 'ready to buy in the Hangar';
+  const rest = goal.toGoUsd > 0 ? money(goal.toGoUsd) + ' to go' : ready;
   return 'Next: ' + goal.name + ' · ' + rest;
 }
 
 /**
  * The totals the logbook shows for the work mode, each as text or null (left out: nothing to show yet).
- * facts: { started, jobsDone, earnedUsd, cabins }. -> [{ id, label, value }].
+ * facts: { started, jobsDone, earnedUsd, cabins, pilots, companyUsd (what Coast Air has earned) }. -> [{ id, label, value }].
  */
 export function workTotals(facts) {
   return [
     Object.assign({ value: facts.started ? String(facts.jobsDone) : null }, TOTAL_JOBS),
     Object.assign({ value: facts.started ? money(facts.earnedUsd) : null }, TOTAL_EARNED),
     Object.assign({ value: facts.cabins > 0 ? String(facts.cabins) : null }, TOTAL_CABINS),
+    Object.assign({ value: facts.started && facts.pilots > 0 ? money(facts.companyUsd) : null }, COMPANY_TOTAL),
   ];
 }

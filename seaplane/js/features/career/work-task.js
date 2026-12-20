@@ -91,6 +91,9 @@ export function createWorkTask(sim, parts) {
     shown.sinceHudS = HUD_EVERY_S;
   }
 
+  // the money chip shows a payment at once (a Coast Air run paid while flying, the price of a pilot)
+  sim.on('career:money', refreshSoon);
+
   /* ---- the action button ---- */
 
   function unload() {

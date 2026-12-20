@@ -7,7 +7,10 @@ const FLIGHTLOG = 'flightlog';
 
 /** work: the journey (work-model.js); cabinCount(): how many cabins are found. */
 export function installWorkTotals(sim, work, cabinCount) {
-  const facts = () => ({ started: work.started, jobsDone: work.jobsDone, earnedUsd: work.earnedUsd, cabins: cabinCount() });
+  const facts = () => ({
+    started: work.started, jobsDone: work.jobsDone, earnedUsd: work.earnedUsd, cabins: cabinCount(),
+    pilots: work.company.pilots.length, companyUsd: work.company.earnedUsd,
+  });
 
   /** One logbook box per total; each reads its own line of workTotals() when asked. */
   function register(flightlog) {

@@ -72,3 +72,13 @@ function lowerSide(heightAt, x, z, right, left, cfg) {
   const l = groundAheadM(heightAt, x, z, left, cfg.ESCAPE_LOOK_M / cfg.LOOK_S[cfg.LOOK_S.length - 1], cfg);
   return l < r ? left : right;
 }
+
+/**
+ * The way out for the pilot of a ferry on a leg of its planned way (ferry-model.js, flown in its planner's head
+ * first): null while the way along the wanted heading is open as far as the leg's end (legM) or LEG_LOOK_M, the
+ * nearer, whatever lies beyond it or across the track in a turn; otherwise as escapeHeadingDeg.
+ */
+export function legEscapeDeg(heightAt, x, z, wantedDeg, trackDeg, heightM, cfg, before, legM) {
+  if (!wayBlocked(heightAt, x, z, wantedDeg, heightM, Math.min(legM, cfg.LEG_LOOK_M), cfg)) return null;
+  return escapeHeadingDeg(heightAt, x, z, wantedDeg, trackDeg, heightM, cfg, before);
+}

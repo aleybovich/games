@@ -6,6 +6,7 @@
 import * as CFG from './config.js';
 import { RANGE, RESET_CLEAR_RADIUS_M, RETRY_S, SETTING, SHAPE, STEP, TASKS_WITH_TRAFFIC, modelShape } from './config.js';
 import { createFlight, readFlight } from './flight-model.js';
+import { createFerryPlanner, homeDockRecord } from './ferry-model.js';
 import {
   aircraftNear, createFleet, goneReason, removeAircraft, retrySoon, scheduleNext, spawnDue, startFleet, stopFleet,
 } from './fleet-model.js';
@@ -76,23 +77,35 @@ export function install(sim) {
     a.solid.enable(false);
   }
 
-  /** The letters aircraft number `index` wears, from its own seed: never the player's nor one flying now. */
-  function registrationFor(index, look) {
+  /**
+   * The letters aircraft number `index` wears, from its own seed: never the player's nor one flying now; or the letters
+   * it was given (`text`: the work game's company names its own).
+   */
+  function registrationFor(index, look, text) {
+    if (text) return { text, ink: registrationInk(look.paint) };
     const avoid = [sim.aircraft.registration()].concat(fleet.list.map(a => a.registration.text));
     return { text: pickRegistration(registrationSeed(seriesSeed, index), avoid), ink: registrationInk(look.paint) };
   }
 
-  function launch(plan, look) {
+  /**
+   * Puts an aircraft on `plan` in the world. look: livery-model.js's { type, livery, look }. options (the work game's
+   * company): { registration (its letters), keep (it goes only when taken away, far away or a wreck: fleet-model.js),
+   * tag (anything, given back by list()), seed (its own numbers, so the traffic's series takes none) }.
+   */
+  function launch(plan, look, options) {
+    const opts = options || {};
+    const own = opts.seed != null ? seededRandom(opts.seed) : rand;
     const index = fleet.nextId++;
     const a = {
       id: `traffic-${index}`, plan, look: look.look, type: look.type, livery: look.livery,
-      registration: registrationFor(index, look.look),
+      registration: registrationFor(index, look.look, opts.registration),
       shape: modelShape(look.look.model),
       body: sim.world.createAircraftBody({
-        massKg: STANDARD_MASS_KG + (rand() - 0.5) * MASS_SPREAD_KG, airframe: look.look.model,
+        massKg: STANDARD_MASS_KG + (own() - 0.5) * MASS_SPREAD_KG, airframe: look.look.model,
       }),
       tp: null, f: createFlight(), x: plan.place.x, z: plan.place.z, distanceM: Infinity,
-      crashed: false, crashedS: 0, lightPhaseS: rand() * 10, before: { x: 0, y: 0, z: 0 }, view: null,
+      crashed: false, crashedS: 0, lightPhaseS: own() * 10, before: { x: 0, y: 0, z: 0 }, view: null,
+      keep: opts.keep === true, tag: opts.tag === undefined ? null : opts.tag,
     };
     const p = plan.place;
     const time = sim.plane.time;
@@ -279,7 +292,7 @@ export function install(sim) {
       a.mapEntry.z = a.z;
       a.mapEntry.headingDeg = a.body.state.heading;
       a.mapEntry.distanceM = a.distanceM;
-      mapList.push(a.mapEntry);
+      if (!a.keep) mapList.push(a.mapEntry); // the company draws its own on the map
       if (!a.crashed && a.body.engineOn() && (!nearest || a.distanceM < nearest.distanceM)) nearest = a;
     }
     const inFlight = sim.mode() === MODE_FLY;
@@ -351,7 +364,8 @@ export function install(sim) {
       x: s.pos.x, y: s.pos.y, z: s.pos.z, headingDeg: s.heading, bankDeg: s.bank / D2R, speedKt: s.ias * CFG.UNITS.KT_PER_MS,
       heightM: s.pos.y - CFG.UNITS.FLOAT_DEPTH_M, onWater: s.onWater, crashed: a.crashed, distanceM: a.distanceM,
       avoiding: a.tp.avoid.active, encounter: a.tp.avoid.kind, holding: a.tp.holding, wentAround: a.tp.pilot.wentAround,
-      throttle: s.throttle, flaps: s.flaps, engine: a.body.engineOn(), near: !!(a.view && a.view.near),
+      throttle: s.throttle, flaps: s.flaps, engine: a.body.engineOn(), near: !!(a.view && a.view.near), keep: a.keep, tag: a.tag,
+      done: a.tp.pilot.done, paint: a.look.paint ? Object.assign({}, a.look.paint) : null,
       aim: { vertical: a.tp.targets.vertical, heightM: a.tp.targets.heightM, speedKt: a.tp.targets.speedKt,
         headingDeg: a.tp.targets.headingDeg, floorM: a.tp.floorM, pitch: a.tp.controls.pitch, trim: a.tp.controls.trim },
     };
@@ -361,19 +375,62 @@ export function install(sim) {
     return fleet.list.find(a => a.id === id) || null;
   }
 
+  /** The look of a spawn's choice: a look of the caller's own ({ look: { model, paint, ... } }), or a type and livery by name. */
+  function lookOfChoice(choice) {
+    if (!choice) return pickLook(rand);
+    if (choice.look) return { type: choice.look.model || 'beaver', livery: choice.livery || 'own', look: Object.assign({ span: 1, length: 1 }, choice.look) };
+    return namedLook(choice);
+  }
+
+  /** A dock to plan a ferry with: 'home', or a cabin record (sim.world.cabins). */
+  function dockRecord(dock) {
+    return dock === 'home' || (dock && dock.id === 'home') ? homeDockRecord(sim.world.home, CFG) : dock;
+  }
+
+  /** The ferries' planner (ferry-model.js): it remembers the ground and the ways it has worked out. */
+  let planner = null;
+  function ferryPlanner() {
+    if (!planner) planner = createFerryPlanner(sim.world.heightAt, CFG);
+    return planner;
+  }
+
+  /** A ferry where the world is now: spec { from, to (docks as dockRecord takes them), start, seed }. */
+  function ferryPlan(spec) {
+    const from = dockRecord(spec.from);
+    sim.env.wind(from.berthX, 0, from.berthZ, sim.plane.time, windNow);
+    const wind = { x: windNow.x || 0, z: windNow.z || 0 };
+    return ferryPlanner().plan(from, dockRecord(spec.to), spec.start, wind, seededRandom(spec.seed || 1));
+  }
+
   sim.provide('traffic', {
     /** The setting: 'off' | 'rare' | 'normal'. */
     level: () => setting.get(),
     /** True while traffic may turn up (the setting is not Off and the task is the work game or the test flight). */
     active: () => trafficAllowed(),
     /** The aircraft now: [{ id, kind, phase, type, livery, registration, x, y, z, headingDeg, bankDeg, speedKt, heightM, onWater, crashed,
-     *  distanceM, avoiding, encounter, holding, wentAround, throttle, flaps, engine, near }]. */
+     *  distanceM, avoiding, encounter, holding, wentAround, throttle, flaps, engine, near, keep, tag, done, paint }]. */
     list: () => fleet.list.map(describe),
     /** A plan of a kind ('pass' | 'arrive' | 'depart') where the player is now, or null (spawn-model.js). */
     plan: kind => (readPlayer(), planOne(kind)),
-    /** Puts an aircraft on a plan (spawn-model.js's shape) in the world now, whatever the setting; choice: { type, livery }
-     *  by name (livery-model.js), at random when left out. Returns its id. */
-    spawn: (plan, choice) => launch(plan, choice ? namedLook(choice) : pickLook(rand)).id,
+    /** Puts an aircraft on a plan (spawn-model.js's or ferry-model.js's shape) in the world now, whatever the setting;
+     *  choice: { type, livery } by name (livery-model.js), at random when left out, or { look } of the caller's own; and
+     *  for the work game's company { registration, keep, tag, seed } (launch above). Returns its id. */
+    spawn: (plan, choice) => launch(plan, lookOfChoice(choice), choice).id,
+    /** A ferry (ferry-model.js) from one dock to another where the world is now, or null: spec { from, to: 'home' or a
+     *  cabin record, start: { kind: 'moored', waitS } | { kind: 'air', fraction } | { kind: 'air', x, z, headingDeg,
+     *  heightM } | { kind: 'final' }, seed }. */
+    planFerry: ferryPlan,
+    /** The flight from one dock to another in a calm (ferry-model.js route): { km, path: [{ x, z }] }, or null when
+     *  no ferry can fly it. */
+    ferryRoute: (from, to) => ferryPlanner().route(dockRecord(from), dockRecord(to)),
+    /** Gives aircraft `id` a new plan from where it is (a ferry moored off the dock it came to). -> false when not there. */
+    replan: (id, plan) => {
+      const a = find(id);
+      if (!a || a.crashed) return false;
+      a.plan = plan;
+      a.tp = createTrafficPilot(plan);
+      return true;
+    },
     remove: id => {
       const a = find(id);
       if (a) remove(a);

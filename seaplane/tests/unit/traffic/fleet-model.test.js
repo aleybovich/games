@@ -62,3 +62,24 @@ test('the aircraft near a point', () => {
   fleet.list.push({ id: 1, x: 0, z: 0 }, { id: 2, x: 1000, z: 0 });
   assert.deepEqual(aircraftNear(fleet, 100, 0, 600).map(a => a.id), [1]);
 });
+
+test('an aircraft kept by the company: not counted against the density, gone only far away or as a wreck', () => {
+  const fleet = createFleet();
+  startFleet(fleet, rare, () => 0);
+  fleet.list.push({ id: 1, keep: true });
+  assert.equal(spawnDue(fleet, rare.firstAfterS[0] + 1, rare), true, 'the company aircraft leaves room for the traffic');
+  const arrival = Object.assign({}, passPlan, { kind: 'arrive', runway: { x: 0, z: 0, headingDeg: 0 }, taxi: [{ x: 0, z: 0 }] });
+  const kept = { tp: createTrafficPilot(arrival), crashed: false, crashedS: 0, distanceM: CFG.PLACES.LEAVE_M + 1, keep: true };
+  kept.tp.pilot.phase = 'moored';
+  kept.tp.pilot.mooredS = CFG.PLACES.MOORED_MIN_S + 1;
+  assert.equal(goneReason(kept, CFG), null, 'moored off a dock it stays');
+  kept.tp.pilot.done = true;
+  kept.distanceM = 3000;
+  assert.equal(goneReason(kept, CFG), null, 'at the end of a route it stays');
+  kept.distanceM = CFG.RANGE.despawnM + 1;
+  assert.equal(goneReason(kept, CFG), 'far');
+  kept.distanceM = 1000;
+  kept.crashed = true;
+  kept.crashedS = CFG.WRECK.NEAR_S + 1;
+  assert.equal(goneReason(kept, CFG), 'wreck');
+});

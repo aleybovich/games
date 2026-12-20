@@ -2,7 +2,7 @@
 // last dock, where the aircraft is, and what happens on accepting, delivering and crashing. Pure.
 // Saved inside the career object as `work` (sites-model.js keeps it):
 // { v, started, seed, money, fuelKg, fuelDueKg, job, lastDock, where, crashPending, lastSlip, jobsDone, earnedUsd, streak, hangar,
-//   outlook, legs, legOpen, quietLegs, event, call, trouble }
+//   outlook, legs, legOpen, quietLegs, event, call, trouble, company }
 //   job:       the accepted job (job-model.js, skill-model.js, its weather bonus outlook-model.js) plus
 //              { grade, rewound, landingScore }, or null
 //   fuelDueKg: fuel put in at berths since the last pay slip (it is charged there)
@@ -15,7 +15,9 @@
 //   legs, legOpen, quietLegs, event: the flight legs flown and the event of this one (events-model.js)
 //   call:      a distress call offered or taken in flight (events-model.js), or null
 //   trouble:   the aircraft's trouble (a rough engine, a fuel leak: the aircraft service's record), or null
+//   company:   Coast Air, the pilots hired and their runs on played time (company-model.js)
 import { START_MONEY_USD, WORK_VERSION } from './config.js';
+import { createCompany, restoreCompany } from './company-model.js';
 import { createHangar, restoreHangar } from './hangar-model.js';
 import { EVENT_QUIET_START_LEGS } from './config.js';
 import { restoreCall, restoreEvent } from './events-model.js';
@@ -48,6 +50,7 @@ export function createWork() {
     event: null,
     call: null,
     trouble: null,
+    company: createCompany(),
   };
 }
 
@@ -119,6 +122,7 @@ export function restoreWork(saved) {
     event: restoreEvent(saved.event),
     call: restoreCall(saved.call),
     trouble: isPlainObject(saved.trouble) ? saved.trouble : null,
+    company: restoreCompany(saved.company),
   });
 }
 

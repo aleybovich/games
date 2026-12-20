@@ -1,4 +1,4 @@
-// The Work tab's board (a menu section): heading with the Board | Hangar switch and the money, the job
+// The Work tab's board (a menu section): heading with the Board | Hangar | Company switch and the money, the job
 // in the slot, the dock's job cards with a Take button each, a tow for a pilot who is stuck, the last
 // pay slip in a line. The hangar's list is hangar-view.js.
 // DOM only; what to show comes from menu-model.js.
@@ -110,9 +110,9 @@ export function renderBoard(pane, model, actions) {
   if (model.lastSlip) pane.append(el('p', 'wk-note wk-last', model.lastSlip));
 }
 
-const VIEWS = [['board', 'Board'], ['hangar', 'Hangar']];
+const VIEWS = [['board', 'Board'], ['hangar', 'Hangar'], ['company', 'Company']];
 
-/** The Board | Hangar switch (a .seg control). */
+/** The Board | Hangar | Company switch (a .seg control). */
 function viewSwitch(current, onView) {
   const seg = el('div', 'seg wk-switch');
   for (const [id, label] of VIEWS) {
@@ -125,7 +125,7 @@ function viewSwitch(current, onView) {
 }
 
 /**
- * The pane with its heading: title, the Board | Hangar switch once the journey has begun (view: the one
+ * The pane with its heading: title, the Board | Hangar | Company switch once the journey has begun (view: the one
  * showing, onView(id)), the money, and under it the goal line. Returns the pane to fill.
  */
 export function renderWorkPane(container, model, view, onView) {

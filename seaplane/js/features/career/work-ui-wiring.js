@@ -1,6 +1,6 @@
-// The game's screens wired to the sim: the Work tab, which is the menu's main section (the board or the hangar,
+// The game's screens wired to the sim: the Work tab, which is the menu's main section (the board, the hangar or Coast Air,
 // the job, the menu's Start button), the HUD chip and the pay slip. Wiring only: menu-model.js says what to show, board-view.js,
-// hangar-view.js and hud-view.js draw it.
+// hangar-view.js and hud-view.js draw it; the Company view is company-wiring.js's.
 import { SLIP_SHOW_S, WORK_TAB_ID, WORK_TAB_TITLE, WORK_TASK_ID } from './config.js';
 import { renderBoard, renderWorkPane } from './board-view.js';
 import { renderHangar } from './hangar-view.js';
@@ -16,9 +16,9 @@ const NOTE_OWNER = 'career';
 
 /**
  * journey, docks: journey-wiring.js, dock-wiring.js; actions: { tow() } filled in by index.js once the
- * task exists. Returns { setChip, hideSlip, refresh, openBoard }.
+ * task exists; company: company-wiring.js (its render(pane, refresh)). Returns { setChip, hideSlip, refresh, openBoard }.
  */
-export function createWorkUi(sim, journey, docks, actions) {
+export function createWorkUi(sim, journey, docks, actions, company) {
   const work = journey.work;
   const plane = sim.plane;
   const chip = createMoneyChip();
@@ -26,7 +26,7 @@ export function createWorkUi(sim, journey, docks, actions) {
   let chipWidget = null;
   let slipWidget = null;
   let slipLeftS = 0;
-  /** The Work tab shows the board or the hangar. */
+  /** The Work tab shows the board, the hangar or the company. */
   let view = 'board';
 
   /* ---- the Work tab ---- */
@@ -52,6 +52,7 @@ export function createWorkUi(sim, journey, docks, actions) {
       lastDock: work.lastDock,
       lastSlip: work.lastSlip,
       hangar: work.hangar,
+      company: work.company,
     };
   }
 
@@ -103,6 +104,10 @@ export function createWorkUi(sim, journey, docks, actions) {
         use: hangarAction(journey.paint, 'Painted'),
       };
       renderHangar(pane, hangarModel(work.hangar, journey.hangarFacts()), actions);
+      return;
+    }
+    if (view === 'company' && work.started) {
+      company.render(pane, () => section.refresh());
       return;
     }
     renderBoard(pane, model, { accept, drop, tow });

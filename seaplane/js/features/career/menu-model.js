@@ -153,7 +153,7 @@ function lastSlipText(facts) {
 /**
  * facts: { started, working, x, z (the aircraft), dock (the berth it sits at, or null), job, board
  * (jobs, or null while loading), moneyUsd, jobsDone, streak, where (saved pose), nearestDock, lastDock,
- * lastSlip, hangar }. -> { title, meta, goal, status, job, cards, note, tow, lastSlip }.
+ * lastSlip, hangar, company (Coast Air: company-model.js) }. -> { title, meta, goal, status, job, cards, note, tow, lastSlip }.
  * goal: the one line that says what to save for next, once the journey has begun.
  */
 export function paneModel(facts) {
@@ -161,7 +161,7 @@ export function paneModel(facts) {
   return {
     title: facts.working && facts.dock ? facts.dock.name : WORK_TITLE,
     meta: facts.started ? money(facts.moneyUsd) : '',
-    goal: facts.started && facts.hangar ? goalText(nextGoal(facts.hangar, facts.moneyUsd)) : null,
+    goal: facts.started && facts.hangar ? goalText(nextGoal(facts.hangar, facts.moneyUsd, facts.company)) : null,
     status: statusOf(facts),
     job: facts.job ? jobCard(facts.job, facts.working) : null,
     cards: board.cards,

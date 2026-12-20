@@ -161,7 +161,11 @@ export function playJourney(options) {
   let dock = home;
   let streak = 0;
   const maxJobs = options.maxJobs || 400;
-  while (plan.length && out.delivered < maxJobs) {
+  // after everything in the plan is bought, this many deliveries more, counted apart (out.after)
+  let extraJobs = options.extraJobs || 0;
+  out.after = { jobs: 0, minutes: 0, incomeUsd: 0 };
+  while ((plan.length || extraJobs > 0) && out.delivered < maxJobs) {
+    const counting = !plan.length;
     const capacity = capacityOf(hangar);
     const boardLook = lookOf(rand);
     const cards = boardAt({
@@ -181,6 +185,7 @@ export function playJourney(options) {
     const job = choose(cards, minutesOf, rand);
     const minutes = minutesOf(job);
     out.minutes += minutes;
+    if (counting) out.after.minutes += minutes;
     out.attempts++;
     const fuelKg = options.fuel === false ? 0 : minutes * BURN_KG_PER_MIN;
     if (rand() < pilot.towShare) {
@@ -188,6 +193,7 @@ export function playJourney(options) {
       out.money -= towUsd;
       out.earned.tow -= towUsd;
       out.tows++;
+      if (counting) out.after.incomeUsd -= towUsd;
     }
     let rewound = false;
     if (rand() < pilot.crashShare) {
@@ -197,6 +203,7 @@ export function playJourney(options) {
         out.money -= repairUsd;
         out.earned.repair -= repairUsd;
         out.repairs++;
+        if (counting) out.after.incomeUsd -= repairUsd;
         out.lowestUsd = Math.min(out.lowestUsd, out.money);
         continue; // the job is lost; back at the same dock, same board round
       }
@@ -215,6 +222,11 @@ export function playJourney(options) {
     out.money += slip.totalUsd;
     out.lowestUsd = Math.min(out.lowestUsd, out.money);
     out.delivered++;
+    if (counting) {
+      out.after.jobs++;
+      out.after.incomeUsd += slip.totalUsd;
+      extraJobs--;
+    }
     streak++;
     if (!job.dest.berthless) {
       dock = all.find(other => other.id === job.dest.id);
@@ -268,6 +280,28 @@ export function playMany(options, runs = 60) {
     lowestUsd: Math.min(...results.map(result => result.lowestUsd)),
     allBought: results.every(result => plan.every(id => result.boughtAt[id] != null)),
   };
+}
+
+/**
+ * Play time a job takes beyond its flight (WEATHER_FLIGHT_OVERHEAD_MIN and the cruise): at the dock, reading the
+ * board, loading, mooring and the slip. The rate per hour of play counts it; the flight minutes alone do not.
+ */
+export const DOCK_MIN_PER_JOB = 1;
+
+/**
+ * What a pilot earns per hour of play once the plan is bought (the Sea Eagle and, with plan goalLine, every upgrade):
+ * `extraJobs` deliveries more on each of `runs` journeys (options as playJourney), income less repairs and tows over
+ * flight minutes plus DOCK_MIN_PER_JOB a job. -> dollars an hour.
+ */
+export function playedRatePerHour(options, runs = 60) {
+  let incomeUsd = 0;
+  let minutes = 0;
+  for (let i = 0; i < runs; i++) {
+    const result = playJourney(Object.assign({ extraJobs: 40 }, options, { seed: 1000 + i * 7919 }));
+    incomeUsd += result.after.incomeUsd;
+    minutes += result.after.minutes + result.after.jobs * DOCK_MIN_PER_JOB;
+  }
+  return incomeUsd / minutes * 60;
 }
 
 /* ---- weather for the simulation: Wind Real, Weather Changing, a day cycle ---- */

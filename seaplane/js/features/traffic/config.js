@@ -137,6 +137,133 @@ export const DEPARTURE = Object.freeze({
   EXIT_M: 9000,
 });
 
+/**
+ * A ferry: a flight of the work game's own company (Coast Air, ARCHITECTURE 4.18.4) from one dock to another, on the
+ * whole way: moored off the first dock, taxi out, take off, cruise to the second, land and moor off it. The work
+ * game asks for one (planFerry, ferry-model.js) and keeps it (it never goes by itself but beyond RANGE.despawnM).
+ */
+export const FERRY = Object.freeze({
+  /** after the lift-off it climbs straight out along the run this far before it turns for the other dock (m) */
+  CLIMB_OUT_M: 800,
+  /** the final approach starts this far out on the extended centreline (m): the longest whose glide path is clear */
+  FINALS_M: Object.freeze([3000, 2200, 1500]),
+  /** the leg before the final is flown along the centreline too, at least this long (m) ... */
+  LINE_UP_MIN_M: 1500,
+  LINE_UP_MAX_M: 6000,
+  /** the line-up is made longer (to come down from where the way flown in the planner's head comes in high, or by
+   *  LINE_UP_STEP_M where it comes in off the line) this often at most */
+  LINE_UP_TRIES: 3,
+  LINE_UP_STEP_M: 1500,
+  /** a way that meets the ground within TURN_NEAR_M of the end of the climb-out (or of the line-up point) is tried
+   *  again turning first to a side there (a point TURN_SIDE_M to that side, each of TURN_AHEADS_M on; or a longer line-up) */
+  TURN_NEAR_M: 2500,
+  TURN_SIDE_M: 900,
+  TURN_AHEADS_M: Object.freeze([300, 1800]),
+  /** a way that comes in off the line (or meets the ground turning onto it) flies a circuit: a base point BASE_SIDE_M
+   *  to the side of the line-up point, then the line-up */
+  BASE_SIDE_M: 1200,
+  /** ... the line-up after a base leg at least this long (the turn onto it lines the aircraft up) */
+  BASE_LINE_UP_M: 900,
+  /** ... and failing that, a whole circuit: first a downwind point DOWNWIND_M past the final's start, abeam it */
+  DOWNWIND_M: 500,
+  /** coming in high, it first tries an orbit at the line-up point: at most ORBIT_TURNS_MAX turns round a circle of
+   *  ORBIT_RADIUS_M, a point every 360 / ORBIT_POINTS degrees */
+  ORBIT_RADIUS_M: 750,
+  ORBIT_POINTS: 6,
+  ORBIT_TURNS_MAX: 3,
+  /** the turns are enough to come down ORBIT_MARGIN_M more than the planner's flight needs (the pilot overshoots its
+   *  heights a little); the orbit is held over the ground within ORBIT_SEEN_M of its centre (as far as the pilot looks
+   *  ahead along its turn, TERRAIN.LOOK_S at about 55 m/s) */
+  ORBIT_MARGIN_M: 100,
+  ORBIT_SEEN_M: 1300,
+  /** ... long enough to come down from the cruise to the start of the glide path at this rate and speed (m/s; the
+   *  autopilot's AUTOPILOT.PATH_VS_MAX_MS bounds the rate); none when the way already comes in within STRAIGHT_IN_DEG
+   *  of the centreline (the last leg joins the centreline at most AUTOPILOT.LINE_MAX_DEG across it, plan-model.js) */
+  DESCENT_MS: 1.8,
+  DESCENT_SPEED_MS: 48,
+  STRAIGHT_IN_DEG: 25,
+  /**
+   * The take-offs and landings at a dock (ferry-docks-model.js): along its own run of water first, then every
+   * HEADING_STEP_DEG; from its approach point first, then from spots TAXI_SPOTS_M out from it (every 360 /
+   * TAXI_SPOT_BEARINGS degrees) on water it can taxi to. At most DEPARTURES_MAX take-offs and ARRIVALS_MAX landings,
+   * no two within OPTION_APART_DEG of each other. A metre of taxiing counts TAXI_COST metres of the way.
+   */
+  HEADING_STEP_DEG: 15,
+  TAXI_SPOTS_M: Object.freeze([300, 600, 900]),
+  TAXI_SPOT_BEARINGS: 12,
+  DEPARTURES_MAX: 4,
+  ARRIVALS_MAX: 6,
+  OPTION_APART_DEG: 40,
+  TAXI_COST: 3,
+  /**
+   * The way between (ferry-path-model.js): a grid of GRID_M cells, GRID_MARGIN_M round the two ends; a metre over ground
+   * costs GROUND_COST more per metre of its height (the water first), never over ground higher than GROUND_MAX_M; legs
+   * at most LEG_MAX_M long over ground no more than LEG_GROUND_SLACK_M higher than the cells they replace, each flown
+   * CLEARANCE_M over the highest ground under it, at least CRUISE_MIN_M
+   */
+  GRID_M: 150,
+  GRID_MARGIN_M: 4000,
+  GROUND_COST: 0.004,
+  GROUND_MAX_M: 700,
+  /** ... and none whose ground is not this far under the height the aircraft can have climbed to by then (from where
+   *  the way starts, at DEPARTURE.CLIMB_GRADIENT along it) */
+  CLIMB_CLEARANCE_M: 60,
+  LEG_MAX_M: 5000,
+  LEG_GROUND_SLACK_M: 20,
+  CLEARANCE_M: 140,
+  CRUISE_MIN_M: 150,
+  /** a leg before a higher one climbs to it, planned at this gradient (the cruise climbs at AUTOPILOT.PATH_VS_MAX_MS) */
+  CLIMB_AHEAD_GRADIENT: 0.05,
+  /**
+   * The way is flown in the planner's head first (ferry-fly-model.js) in steps of FLY_STEP_S at DESCENT_SPEED_MS, for at
+   * most FLY_LONGEST times its length; at the start of the final it must be within CAPTURE_OFF_M of the centreline and
+   * CAPTURE_DEG of its heading
+   */
+  FLY_STEP_S: 1,
+  /** the climb of the aircraft in the planner's head, at full power (the traffic's Beaver climbs about 0.12; the plan's
+   *  own climb, DEPARTURE.CLIMB_GRADIENT, is the cautious one the way over the ground is planned with) */
+  FLY_CLIMB_GRADIENT: 0.11,
+  /** a way on which the pilot would turn away from the ground (terrain-model.js legEscapeDeg) for longer than this
+   *  (s) is not flown: where its turns away take it cannot be foreseen well enough (real flights crashed after them) */
+  ESCAPE_STEPS_MAX: 0,
+  /** a way that turns more than this at a point is not flown (either way round would do: the pilot's drift decides) ... */
+  TURN_MAX_DEG: 160,
+  /** ... unless the ground within TURN_ROOM_M is low enough (a turn's whole circle either way, at the autopilot's bank) */
+  TURN_ROOM_M: 1600,
+  FLY_LONGEST: 2,
+  CAPTURE_OFF_M: 250,
+  CAPTURE_DEG: 35,
+  /** a landing needs this much water ahead of where its glide path meets the water (the float and the run out, m) */
+  LANDING_RUN_M: 850,
+  /** the aircraft at least this high over the ground (m; low down 0.6 of its height) this far either side at every
+   *  point, and down to the glide path by the final (no higher than this share of the final's length over it) */
+  PROFILE_CLEARANCE_M: 60,
+  PROFILE_SWATH_M: 120,
+  /** ... low down the swath is narrower: this plus the height (the take-off and the climb-out hold the run's line) */
+  PROFILE_SWATH_LOW_M: 30,
+  ARRIVE_HIGH_SHARE: 0.01,
+  /** a dock pair is worked out with at most this many ways flown in the planner's head (some 3 s; the ways found
+   *  first need up to some 1,700) */
+  FLIGHTS_MAX: 2000,
+  /** of the take-offs and landings of two docks, the WAYS_MAX pairs nearest each other are tried at most */
+  WAYS_MAX: 40,
+  /** of the ways that fit, the shortest is flown; one that takes off or lands downwind (in more wind than
+   *  PLACES.CALM_MS) counts this much longer for each (m) */
+  DOWNWIND_PENALTY_M: 20000,
+  /**
+   * Moored off a dock, not at its berth (the player's): the first spot of these that has water at least DEPTH_M deep
+   * within RADIUS_M all round and on the way to it from the approach point. A spot is OUT_M out from the berth toward
+   * the approach point and SIDE_M to one side of the lane, right first.
+   */
+  MOOR_OUT_M: Object.freeze([35, 60, 85]),
+  MOOR_SIDE_M: Object.freeze([45, -45, 65, -65]),
+  MOOR_DEPTH_M: 2.5,
+  MOOR_RADIUS_M: 14,
+  MOOR_PATH_STEP_M: 15,
+  /** the approach point of the home berth (which has no cabin record) is this far out along its heading (m) */
+  HOME_APPROACH_M: 150,
+});
+
 /** A pass: an aircraft cruising by, along the low ground (the fjords). */
 export const PASS = Object.freeze({
   /** where the player will be this far ahead (s), the line passes this far to the side of it (m) */
@@ -298,6 +425,8 @@ export const TERRAIN = Object.freeze({
   ESCAPE_STEP_M: 150,
   /** ... or when the ground straight on within CLOSE_LOOK_M does (turning from the track then, not the heading wanted) */
   CLOSE_LOOK_M: 1200,
+  /** ... a ferry on its planned way (flown first in its planner's head): only within LEG_LOOK_M along its leg */
+  LEG_LOOK_M: 600,
   CLIMB_GRADIENT: 0.1,
   /** turns tried, each side (degrees) */
   ESCAPE_TURNS_DEG: Object.freeze([30, 60, 90, 120, 150]),
@@ -395,8 +524,11 @@ export const MAP_ICON = Object.freeze({
 
 /** The phases of a flight (plan-model.js). */
 export const PLAN = Object.freeze({
-  /** a route's point is passed within this (m) */
+  /** a route's point is passed within this (m); a ferry leads each turn by TURN_RADIUS_M times the tangent of half the
+   *  turn, at least LEAD_MIN_M (its turn at AUTOPILOT.BANK_MAX_DEG and its cruise is some 500 m across) */
   WAYPOINT_M: 500,
+  TURN_RADIUS_M: 520,
+  LEAD_MIN_M: 120,
   /** taxiing: slow down this far from the berth, a taxi point is passed within TAXI_PASS_M, the berth reached within TAXI_ARRIVED_M */
   TAXI_SLOW_FROM_M: 70,
   TAXI_PASS_M: 25,

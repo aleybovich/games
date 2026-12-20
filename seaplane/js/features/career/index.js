@@ -1,10 +1,11 @@
 // The game (PLAN 1.2): cabins with names and discovery, and the work loop: pick a job at a dock's board, fly it,
 // UNLOAD, get paid; money buys upgrades and aircraft in the hangar. On the way things happen: a distress call, a
-// rough engine, a fuel leak. Provides the 'career' service and emits 'cabin:discovered', 'job:accepted', 'job:done',
-// 'job:lost', 'career:money', 'career:bought', 'career:call' and 'rescue:done' (docs/ARCHITECTURE.md 4.18). Wiring
-// only: discovery-wiring.js, dock-wiring.js, skill-wiring.js, rescue-wiring.js, events-wiring.js,
-// mechanic-wiring.js, cargo-wiring.js, transfer-note-wiring.js, journey-wiring.js, work-ui-wiring.js and work-task.js wire the
-// models and views. The people
+// rough engine, a fuel leak. Once the hangar is bought out, the money hires pilots for Coast Air, who fly for the
+// company while the player plays. Provides the 'career' service and emits 'cabin:discovered', 'job:accepted', 'job:done',
+// 'job:lost', 'career:money', 'career:bought', 'career:call', 'rescue:done', 'company:hired' and 'company:delivered'
+// (docs/ARCHITECTURE.md 4.18). Wiring only: discovery-wiring.js, dock-wiring.js, skill-wiring.js, rescue-wiring.js,
+// events-wiring.js, mechanic-wiring.js, cargo-wiring.js, transfer-note-wiring.js, journey-wiring.js, company-wiring.js,
+// work-ui-wiring.js and work-task.js wire the models and views. The people
 // (sightseers, survivors, the mechanic, the dock hands) are the missions feature's, through its 'missions' service.
 import { LEVEL_DEFAULT, LEVELS, LEVEL_SETTING_ID, LEVEL_SETTING_LABEL, STORE_KEY, WORK_TASK_ID } from './config.js';
 import { nextGoal } from './goal-model.js';
@@ -13,6 +14,7 @@ import { discoveredCount, restoreSites, serializeSites } from './sites-model.js'
 import { createDiscovery } from './discovery-wiring.js';
 import { installDockSocks } from './dock-sock-wiring.js';
 import { createCargo } from './cargo-wiring.js';
+import { createCompany } from './company-wiring.js';
 import { createDocks } from './dock-wiring.js';
 import { createEvents } from './events-wiring.js';
 import { createJourney } from './journey-wiring.js';
@@ -42,7 +44,7 @@ function discoveryService(discovery) {
 }
 
 /** The answers and actions of the work loop. */
-function workService(journey, docks, levelId) {
+function workService(journey, docks, levelId, company) {
   const work = journey.work;
 
   /** Promise of { dock, jobs } for a dock id ('home' or a cabin id; default: the dock the aircraft is at), or null. */
@@ -71,7 +73,11 @@ function workService(journey, docks, levelId) {
     buy: journey.buy,
     fly: journey.fly,
     paint: journey.paint,
-    goal: () => nextGoal(work.hangar, work.money),
+    goal: () => nextGoal(work.hangar, work.money, work.company),
+    company: company.describe,
+    hire: company.hire,
+    setRoute: company.setRoute,
+    companyDocks: company.knownDocks,
     lastSlip: () => copy(work.lastSlip),
     call: () => copy(work.call),
     event: () => copy(work.event),
@@ -100,7 +106,8 @@ export function install(sim) {
   const skills = createSkills(sim, () => state.work);
   const journey = createJourney(sim, state, save, docks, discovery, level.level, skills);
   const actions = { tow: () => false };
-  ui = createWorkUi(sim, journey, docks, actions);
+  const company = createCompany(sim, journey, docks, discovery, level.level);
+  ui = createWorkUi(sim, journey, docks, actions, company);
   const rescue = createRescue(sim, journey);
   const events = createEvents(sim, journey, docks, rescue, ui);
   const mechanic = createMechanic(sim, journey, docks, skills);
@@ -112,5 +119,5 @@ export function install(sim) {
   sim.registerTask(task.def);
   installDockSocks(sim);
   installWorkTotals(sim, journey.work, () => discoveredCount(state));
-  sim.provide('career', Object.assign(discoveryService(discovery), workService(journey, docks, level.id)));
+  sim.provide('career', Object.assign(discoveryService(discovery), workService(journey, docks, level.id, company)));
 }

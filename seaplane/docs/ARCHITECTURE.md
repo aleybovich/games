@@ -2347,7 +2347,7 @@ recipe for every cause.
 Provided by `js/features/career/` (may be `null`): the game itself (PLAN 1.2 and 1.5). There is one continuous
 work game; its menu tab is the first one and its start button is the menu's (`sim.ui.addMenuSection` with
 `main: true`, 4.8). First the cabins with names and discovery, then the work loop, the hangar, the special jobs
-(4.18.1), the weather bonuses (4.18.2) and the events (4.18.3).
+(4.18.1), the weather bonuses (4.18.2), the events (4.18.3) and the company, Coast Air (4.18.4).
 
 ```
 cabins()             -> the discovered cabins, in the order found: copies of their cabin records (4.7) plus
@@ -2432,7 +2432,15 @@ paint(id)            -> puts on a paint already bought: null, or 'unknown' (not 
 lastSlip(), jobsDone(), streak(), taskId
 call()               -> the distress call heard in flight (4.18.3): { state: 'offer' | 'taken', leftS, run }, or null
 event()              -> the event of the flight leg under way (4.18.3): { kind, inS, fired }, or null
-goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, or null when everything is bought
+goal()               -> what to save for next: { id, name, priceUsd, where: 'Hangar' | 'Company', toGoUsd }, or null
+                        when everything is bought and every pilot hired
+company()            -> Coast Air (4.18.4): a copy of { v, clockS, earnedUsd, runs, pilots } plus name and
+                        nextPriceUsd; each pilot with now ({ phase, from, to, leftS, x, z }) and aircraft (the
+                        traffic id of the aircraft in the world, or null)
+hire({ a, b })       -> hires the next pilot on the route between docks a and b (ids: 'home' or a cabin found): null,
+                        or why not: 'full' | 'away' (not at a dock) | 'route' | 'money'
+setRoute(pilotId, { a, b }) -> null, or 'away' | 'unknown' | 'route' | 'same'
+companyDocks()       -> the docks a route may join: home and the cabins found, [{ id, name, x, z }]
 ```
 - **Files.** Numbers: `config.js`, `hangar-config.js`. Pure models: `job-model.js` (one job), `board-model.js`
   (a dock's board), `pay-model.js` (quotes and the slip), `outlook-model.js` (weather and wind bonuses, 4.18.2),
@@ -2445,7 +2453,9 @@ goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, 
   `events-wiring.js`, `rescue-model.js`, `rescue-wiring.js`, `survivors-wiring.js`, `mechanic-wiring.js`,
   `radio-view.js`. Passengers on and off at the docks: `passengers-model.js`, `passengers-wiring.js`. Freight
   carried by dock hands: `cargo-model.js`, `cargo-wiring.js`. The Complete note: `transfer-note-model.js` (pure),
-  `transfer-note-view.js`, `transfer-note-wiring.js`.
+  `transfer-note-view.js`, `transfer-note-wiring.js`. Coast Air (4.18.4): `company-config.js`, `company-model.js`,
+  `company-visual-model.js`, `company-menu-model.js` (pure), `company-view.js`, `company-map-view.js`,
+  `company-wiring.js`.
 - **Boards.** Every dock (home and each cabin) offers `BOARD_JOBS` (3; 5 with the dispatch radio) jobs to
   distinct destinations: the cabins within 7 km, plus discovered cabins up to 25 km (long hauls). A board is
   drawn from `mixSeed(journey seed, dock id, jobs done)`, so a reload or a rewind shows the same cards and every
@@ -2613,26 +2623,31 @@ goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, 
   The people, the dock hands and the cargo pallet on a floating deck ride it through `deckHeight` (4.15).
 - **The goal line** (`goal-model.js`). Under the Work tab's heading, on the board and in the hangar, one line
   says what to save for next: the cheapest upgrade or aircraft not owned yet and what is still missing ("Next:
-  Cargo pod · $420 to go", "Next: the Sea Eagle · ready to buy in the Hangar"). Nothing once everything is bought.
+  Cargo pod · $420 to go", "Next: the Sea Eagle · ready to buy in the Hangar"). Once the hangar is bought out (or
+  when it is cheaper) it is the next pilot for Coast Air ("Next: a pilot for Coast Air · ready to hire under
+  Company", 4.18.4). Nothing once everything is bought and every pilot hired.
 - **Logbook totals** (`totals-wiring.js`). Through the flight log's `addTotal` (4.14) the Logbook tab shows
   Jobs (deliveries), Earned (what the pay slips came to, `earnedUsd` in the journey; spending never lowers it)
-  and Cabins (found). Jobs and Earned show once the journey has begun, Cabins once one is found. The flight
-  log may be missing or installed later (`service:added`).
+  and Cabins (found), and Coast Air (what the company has earned, once a pilot is hired). Jobs and Earned show once
+  the journey has begun, Cabins once one is found. The flight log may be missing or installed later
+  (`service:added`).
 - **Saved** in the `career` object beside `sites` as `work` (`WORK_VERSION` 3; an older or damaged one starts a
   new journey, the cabins found are kept): seed, money, fuel, fuel due, the job with its landing grade and
   rewind mark, the last dock, the pose, a pending crash, the last slip, jobs done, the money earned in all, the
   streak, the hangar (aircraft, upgrades, paints), the conditions the cards of this round were drawn in
   (`outlook`, 4.18.2), and for the events (4.18.3) the legs flown (`legs`, `legOpen`, `quietLegs`), the event of
   the leg (`event`), the distress call (`call`) and the engine trouble (`trouble`, the aircraft service's record,
-  4.13). Saved
+  4.13), and Coast Air (`company`, 4.18.4). Saved
   at every berth, purchase and delivery, on pause, and every `SAVE_EVERY_S` of flight.
 - **Events.** `job:accepted` `{ job }`; `job:done` `{ job, slip, money }`; `job:lost` `{ job, reason: 'crash' |
   'dropped' }`; `career:money` `{ money, change, reason: 'start' | 'job' | 'repair' | 'tow' | 'hangar' | 'earn' |
   'spend' | the caller's }`; `career:bought` `{ id, hangar }`; `career:call` `{ state: 'offer' | 'taken' |
-  'passed', count?, kind? }`; `rescue:done` `{ count, paid, at }`. Each delivery is a logbook entry (type `job`),
+  'passed', count?, kind? }`; `rescue:done` `{ count, paid, at }`; `company:hired` `{ pilot }` and
+  `company:delivered` `{ pilotId, name, registration, from, to, usd, runs }` (4.18.4; the money comes with
+  `career:money` reason `'company'`). Each delivery is a logbook entry (type `job`),
   each distress call answered in flight one of type `rescue`.
 - **Tests.** Unit: `career-board`, `career-pay`, `career-work`, `career-menu`, `career-hangar`, `career-goal`, `career-dock-sock`, `career-skill`,
-  `career-outlook`, `career-events`, `career-rescue`, `career-passengers`, `career-cargo`, `career-balance` (`tests/unit/`; the economy simulation is `tests/unit/helpers/work-economy.js`).
+  `career-outlook`, `career-events`, `career-rescue`, `career-passengers`, `career-cargo`, `career-company`, `career-balance` (`tests/unit/`; the economy simulation is `tests/unit/helpers/work-economy.js`).
   Browser: `tests/e2e/career-work.test.js` (the loop end to end, resume, crash and repair, tow, the target to a dock
   with no job, Fuel & weight), `career-cargo.test.js` (a load carried aboard at home and out at a cabin dock, paid
   on the last piece, a reset under way; the work tests lay a float against the dock with
@@ -2799,6 +2814,73 @@ Things happen on a work flight, not often. There is one setting, **Events** (Off
   aboard and getting out, the logbook entry; the leak mended from the launch and at a dock, with what is charged);
   `tests/e2e/career-events-mark.test.js` (a call taken in flight with a job aboard: the red mark on the HUD, clear of
   its boxes, ahead and behind, and on the nav map with the survivors off it; desktop and a phone held upright, 4.9).
+
+#### 4.18.4 Coast Air, the company (PLAN row 55)
+
+Once the hangar is bought out, the money has something to go on: pilots for the work game's own company, **Coast
+Air**, who fly for it and earn while the player plays.
+
+- **Hiring** (the Work tab's third view, Board | Hangar | **Company**; `company-menu-model.js`, `company-view.js`).
+  A pilot comes with a company Beaver for `HIRE_USD` (12,000, then 18,000, then 25,000; three at most). Hired at a
+  dock (as in the hangar) on a route: two different docks found (home and the cabins), 1 to 25 km apart berth to
+  berth, picked with two native selects (From: where the aircraft is; To: the nearest that fits), with what the
+  route earns. **Only routes a company aircraft can fly in full are offered**: each pair is asked of the traffic's
+  `ferryRoute` (a ferry flown both ways, 4.26), one pair at a time while the menu is open (a "Checking routes" line
+  until done, the view redrawn at most every 1.5 s), and kept for the session; a pair with no ferry either way is
+  not listed. The route's km is the ferry's cruise each way (`wayKm`, saved with it), which sets the run's time. No wages, no upkeep, no crashes, no firing. A pilot's route can be changed at a dock (free; the run
+  under way is given up unpaid and the next starts at the new route's first dock). Names come from `PILOT_NAMES`
+  by the journey's seed; registrations are the player's family, the last letter changed (C-GFLT: C-GFLA, C-GFLB,
+  C-GFLC; `companyRegistration`).
+- **Runs on played time** (`company-model.js`, pure). A pilot flies their route back and forth; a run is
+  `RUN.DOCK_S` (90 s loading) + `RUN.DEPART_S` (110 s) + the ferry's cruise that way (`runKm`; berth to berth in
+  older saves) at `RUN.CRUISE_KT` (95 kt) + `RUN.ARRIVE_S` (180 s), paid on arrival `PAY.BASE_USD + PAY.PER_KM_USD x km` (320 + 18 a km) times the Work level's pay factor
+  (Easy 1.3). The two are balanced so a pilot earns about the same per hour on any route: some $3,100 on Normal,
+  27 % of what the player makes per hour of play in the Sea Eagle with every upgrade, and three pilots together
+  about 80 % (`tests/unit/career-balance.test.js` holds 20 to 35 % and under 100 %). The company keeps its own
+  clock, `clockS`, which only goes forward: `company-wiring.js` adds the `physics` events' time (the player's own
+  steps) while the work game flies and the aircraft is not a wreck. So nothing is earned while the game is closed,
+  on the pause menu or any menu, on the crash or result screen, or in a cinematic (none of these run physics), and
+  Turbo, which runs more simulation frames per drawn frame, runs the company as fast as the world, with no cap.
+  Played time is handed over once a frame (`advanceCompany(company, dt, payFactor, sightOf)`); a long step settles
+  every run in it, the next starting when the last was due, so nothing is lost between runs. The pilots take no
+  jobs from the player's boards and need no board slot.
+- **A rewind takes nothing back.** The company is not rewind state (`sim.addRewindState` is not used): the clock,
+  the runs and their money stay as they are, and the money goes in through `journey.earn` like any other income.
+- **The note.** Each run paid is a toast, "Coast Air: Erik delivered to Fossli Landing +$480" (`NOTE_S` 4 s, kind
+  good), the event `company:delivered`, and `career:money` with reason `'company'`; the HUD's money chip
+  (`work-task.js`) is redrawn on `career:money`, so it shows the pay the moment it comes.
+- **In the world** (`company-visual-model.js`, pure, and the traffic service, 4.26; never an import). With Air
+  traffic not Off, a pilot's run near the player (within `VISUAL.SHOW_M`, 4.5 km, of where the run puts it) is
+  shown as a traffic aircraft kept for the company (`spawn(plan, { look, registration, keep: true, tag:
+  'company:<pilot>', seed })`): the Beaver in the paint the hangar's scheme gives a Beaver (`wornColorsOf(paint,
+  'beaver')`, 4.18 hangar: the factory scheme is the Beaver's red and white), with the pilot's registration. It starts where the run is: moored off the first dock
+  while loading (`wantedStart`), at the start of the take-off, in the cruise (never nearer than `POP_MIN_M`, 1.4 km,
+  to the player: no pop-in; placed along the ferry's own way, `alongPath`), or on the final early in the arrival.
+  Its flight is a **ferry** (`planFerry`, 4.26): moor, taxi, take off, the way, the final, land and moor off the far
+  dock, every route offered having one. Moored off a dock it is given the next run's flight from there
+  (`nextFlightFor`); one that went round is given a way from where it is back to the final (none from there: again
+  every 15 s from farther on, six times, then it flies on and goes). Beyond `HIDE_M` (6.5 km)
+  it goes and the run is only the run again. The run and the aircraft agree: an aircraft in view that moors at the
+  run's dock is paid then, even early; one still flying there holds the pay up to `HOLD_MAX_S` (380 s: a long taxi or a circuit makes a flight longer than its run; 99 % of the ferries near home moor within it) past the run's
+  time. A reset or rewind clears traffic within 600 m: the company aircraft is then shown again where its run is now
+  (the next frame's look), so it is not lost for the rest of the run; only a wreck is not shown again that run. Air traffic Off shows none; the runs and the pay are the same either way. Kept aircraft do not count
+  toward the traffic's density, and take no numbers from its random series (their mass and lights come from their
+  own seed), so the traffic the player meets is unchanged.
+- **Nav map** (`company-map-view.js`): each pilot's route as a dashed line in the company's sea green and the
+  aircraft as a small silhouette with the pilot's name, where its aircraft in the world is, else where the run puts
+  it. Only while working.
+- **Saved** inside the journey as `work.company` (`restoreCompany`: `{ v: 1, clockS, earnedUsd, runs, pilots: [{ id,
+  name, registration, route: { a, b } (docks { id, name, x, z }), dir, runStartS, runs, earnedUsd }] }`; a damaged
+  pilot is dropped, a run never starts after the clock), with every hire, route change and delivery saved at once.
+- **Tests.** Unit: `tests/unit/career-company.test.js` (runs, pay, hiring and its blocks, names and registrations,
+  the clock in small and Turbo-sized steps, the hold and the early arrival, route changes, the save; sight, where an
+  aircraft starts, the next flight; the Company view), `career-goal.test.js` (the pilot goal, the Coast Air total),
+  `career-balance.test.js` (the rates), `traffic/ferry-model.test.js`. Browser: `tests/e2e/career-company.test.js`
+  (the view with one dock and with two, hiring, a run paid with its note, the pause menu stopping the clock for ten
+  minutes of real frames, Turbo 4x, a rewind keeping the money and the clock, no time on a wreck, a reload; with Air
+  traffic on, the company aircraft kept, its registration and the player's paint, shown again after a reset and a
+  rewind, a whole run flown in sight from the mooring to the far mooring; the money chip at the moment of pay). Screenshots
+  `career-company-hire-*`, `career-company-hired-*`.
 
 ### 4.19 Time of day and weather: `sim.service('atmosphere')`
 
@@ -3455,6 +3537,38 @@ traffic. Scenarios pass 45 %, arrive 30 %, depart 25 % (`spawn-model.js`, pure):
   along a low route.
 - No place for an arrival or a departure: a pass. No pass either (mountains everywhere): try again in 20 s.
 
+**A ferry** (`ferry-model.js` with `ferry-docks-model.js`, `ferry-path-model.js` and `ferry-fly-model.js`, all pure;
+the work game's company, 4.18.4, asks for one with `planFerry` and `ferryRoute`): one flight from a dock to another the
+whole way. Moored off the first dock (`mooringSpot`: 35 to 85 m out from the berth toward the approach point and 45 to
+65 m to one side, on water 2.5 m deep all round that it can taxi to; never the player's berth), taxi, take off along
+a run (each direction with 750 m of water and a clear climb-out, into the wind first; home is a record of its own,
+`homeDockRecord`), climb out 800 m, then the way to the final at the other dock, land, taxi and moor. The landings
+(`arrivalOptions`): each heading every 15° whose final of 3, 2.2 or 1.5 km has a clear glide path, every final that
+fits. **The way** (`ferry-path-model.js`): over a 150 m grid of the ground (cached heights), the cheapest way over the
+water and the low ground (a metre over ground costs more by its height, none over 700 m nor over ground the aircraft
+cannot have climbed over by then), cut into straight legs, each flown 140 m over the ground under it. To the final:
+straight in when the way comes within 25° of the centreline; else to a line-up point 1.5 km out along it (made longer
+where it comes in high or off the line, an orbit of up to three turns of 750 m over the water there to come down where
+the ridges are high); else a circuit, a base point 1.2 km to a side of a 0.9 km line-up, or a whole circuit with a
+downwind point abeam the final first; where the way meets the ground or must turn back low soon after the climb-out, a
+turn to a side first (300 m or 1.8 km on, climbing straight out first). **Every way is flown in the planner's head
+first** (`ferry-fly-model.js` `flyWay`): a point that turns at the autopilot's bank (passing each point as the pilot
+does, `plan-model.js` `pointPassed`), climbs at 11 % after the take-off at the clean climb speed (82 kt, so it turns
+tighter there, as the aircraft does), holds each leg's height and the pilot's terrain floor (the ground ahead plus
+130 m), and fails where the pilot would turn away from ground ahead (`legEscapeDeg`: such turns are not to be
+foreseen), where it comes within 60 m of the ground (0.6 of its height low down), where it turns back more than 160°
+without 1.6 km of room either way round, or where it is not lined up and down to the glide path at the start of the
+final. Only a way flown so is
+planned. Of the take-offs and landings, the 40 shortest pairs are tried and the shortest way flown is kept (one that
+takes off or lands downwind counting 20 km longer). No way fits: null (the company does not offer such a route). On the
+last leg the pilot joins the extended centreline (at most 25° across it); a ferry on its last leg climbs only to the
+start of the glide path (`plan-model.js`). After the landing it taxis to the mooring and stays there, the engine off,
+until it is given its next flight (`replan`). An aircraft spawned with `keep` is never gone by the traffic's own rules
+but beyond 9 km or as a wreck, and does not count toward the density. A planner (`createFerryPlanner`) keeps the grid,
+the docks' options and every way worked out, so a dock pair costs its first plan (a quarter of a second to two seconds
+in headless Chromium), little after. Measured over the 46 docks within 12 km of home and every ordered pair 1 to 25 km
+apart: see PLAN row 55.
+
 **The pilot** (`pilot-model.js`, pure) flies the plan (`plan-model.js`: cruise, climb, final, flare, rollout,
 taxi, moored, lineup, takeoff) through the autopilot (`autopilot-model.js`: Landing school's control laws, with a
 heading for a circuit leg, taxiing and an auto-trim; not imported, features do not import each other) into the
@@ -3518,17 +3632,26 @@ sim.service('traffic'):
 level()           -> 'off' | 'rare' | 'normal'
 active()          -> true while traffic may turn up (setting not Off, the work game or the test flight)
 list()            -> [{ id, kind, phase, type, livery, registration, x, y, z, headingDeg, bankDeg, speedKt, heightM, onWater, crashed,
-                       distanceM, avoiding, encounter, holding, wentAround, throttle, flaps, engine, near,
-                       aim: { vertical, heightM, speedKt, headingDeg, floorM, pitch, trim } }]
+                       distanceM, avoiding, encounter, holding, wentAround, throttle, flaps, engine, near, keep, tag, done,
+                       paint, aim: { vertical, heightM, speedKt, headingDeg, floorM, pitch, trim } }]
 plan(kind)        -> a plan of that kind ('pass' | 'arrive' | 'depart') where the player is now, or null
-spawn(plan, { type, livery }?)  -> id: puts an aircraft on a plan in the world now, whatever the setting
+spawn(plan, choice?)  -> id: puts an aircraft on a plan in the world now, whatever the setting; choice { type, livery }
+                     by name, or { look } of the caller's own, and { registration, keep, tag, seed } (keep: gone only
+                     far off or as a wreck, not counted toward the density, not on the traffic's map layer; seed: its
+                     mass and lights from a series of its own)
+planFerry({ from, to, start, seed })  -> a ferry (above) from dock to dock ('home' or a cabin record) where the world
+                     is now: start { kind: 'moored', waitS } | { kind: 'air', fraction } (that far along the cruise) |
+                     { kind: 'air', x, z, headingDeg, heightM } (a way from there) | { kind: 'final' }; or null
+ferryRoute(from, to)  -> the ferry's way in a calm: { km (the cruise, from the climb-out to the final), path ([{ x, z }]) },
+                     or null when no ferry can be flown between them
+replan(id, plan)  -> gives aircraft `id` a new plan from where it is; false when it is not there or a wreck
 remove(id)  clear()
 dueInS()          -> seconds until the next one is due (Infinity when none is)
 stats()           -> { steps, ms, aircraft } of the last frame
 ```
 
 Cost, measured in headless Chromium (software GL): see PLAN piece 42. Tests: `tests/unit/traffic/*.test.js`
-(geometry, autopilot on a toy aircraft, avoidance, terrain, spawn planning on made-up terrain, collision, fleet,
+(geometry, autopilot on a toy aircraft, avoidance, terrain, spawn planning on made-up terrain, ferries, collision, fleet,
 plan phases, liveries, registrations and their ink, the seeded series, the sound's level and Doppler), `tests/e2e/traffic.test.js` (the setting,
 none in Landing school, the first aircraft of a flight, a pass, an arrival to the berth, a departure, head-on
 avoidance, a collision, the map, each copy's own registration with the player's textures untouched). Pictures and an avoidance trace: `node tests/harness/traffic-shots.mjs`.
@@ -3572,7 +3695,8 @@ Events of the features so far: `wind:changed` (4.12), `aircraft:engine`, `aircra
 `aircraft:loaded`, `aircraft:unloaded`, `aircraft:refuelled` (4.13), `landing:graded`,
 `flightlog:entry` (4.14), `debrief:ready` (4.17), `cabin:discovered`, `career:call`, `rescue:done` (4.18),
 `map:mark` (4.9), `aircraft:trouble` (4.13),
-`job:accepted`, `job:done`, `job:lost`, `career:money`, `career:bought` (4.18), `time:changed`,
+`job:accepted`, `job:done`, `job:lost`, `career:money`, `career:bought` (4.18), `company:hired`,
+`company:delivered` (4.18.4), `time:changed`,
 `weather:changed` (4.19), `school:planned`, `school:cue`, `school:advice` (4.20), `landmark:found`, `settlement:found` (4.24).
 
 Features emit their own namespaced events (`landing:graded`, `cabin:discovered`,

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { goalText, nextGoal, workTotals } from '../../js/features/career/goal-model.js';
 import { PLANES, UPGRADES } from '../../js/features/career/hangar-config.js';
 import { createHangar } from '../../js/features/career/hangar-model.js';
+import { createCompany } from '../../js/features/career/company-model.js';
 import { paneModel } from '../../js/features/career/menu-model.js';
 import { acceptJob, createWork, deliverJob, restoreWork } from '../../js/features/career/work-model.js';
 
@@ -12,7 +13,7 @@ const ALL_UPGRADES = UPGRADES.map(upgrade => upgrade.id);
 
 test('the goal is the cheapest thing not owned yet, with what is still missing', () => {
   const hangar = createHangar();
-  assert.deepEqual(nextGoal(hangar, 500), { id: 'radio', name: 'Dispatch radio', priceUsd: 1200, toGoUsd: 700 });
+  assert.deepEqual(nextGoal(hangar, 500), { id: 'radio', name: 'Dispatch radio', priceUsd: 1200, where: 'Hangar', toGoUsd: 700 });
   assert.equal(goalText(nextGoal(hangar, 500)), 'Next: Dispatch radio · $700 to go');
   hangar.upgrades.push('radio');
   assert.equal(goalText(nextGoal(hangar, 1080)), 'Next: Cargo pod · $420 to go');
@@ -33,6 +34,19 @@ test('everything bought: no goal, no line', () => {
   assert.equal(goalText(null), null);
 });
 
+test('with the hangar bought out the goal is the next pilot for Coast Air, until all three are hired', () => {
+  const hangar = { plane: 'seaeagle', planes: Object.keys(PLANES), upgrades: ALL_UPGRADES.slice() };
+  const company = createCompany();
+  assert.equal(goalText(nextGoal(hangar, 2000, company)), 'Next: a pilot for Coast Air · $10,000 to go');
+  assert.equal(goalText(nextGoal(hangar, 12000, company)), 'Next: a pilot for Coast Air · ready to hire under Company');
+  company.pilots.push({ id: 'p1' });
+  assert.equal(nextGoal(hangar, 0, company).priceUsd, 18000);
+  company.pilots.push({ id: 'p2' }, { id: 'p3' });
+  assert.equal(nextGoal(hangar, 0, company), null);
+  // a cheaper upgrade still comes first
+  assert.equal(nextGoal(createHangar(), 0, createCompany()).id, 'radio');
+});
+
 test('the Work tab carries the goal once the journey has begun', () => {
   const facts = {
     started: true, working: false, x: 0, z: 0, dock: null, job: null, board: null, moneyUsd: 500, jobsDone: 0, streak: 0,
@@ -43,13 +57,15 @@ test('the Work tab carries the goal once the journey has begun', () => {
 });
 
 test('the logbook totals: jobs and money once work has begun, cabins once one is found', () => {
-  assert.deepEqual(workTotals({ started: false, jobsDone: 0, earnedUsd: 0, cabins: 0 }).map(total => total.value), [null, null, null]);
-  assert.deepEqual(workTotals({ started: false, jobsDone: 0, earnedUsd: 0, cabins: 2 }).map(total => total.value), [null, null, '2']);
+  assert.deepEqual(workTotals({ started: false, jobsDone: 0, earnedUsd: 0, cabins: 0 }).map(total => total.value), [null, null, null, null]);
+  assert.deepEqual(workTotals({ started: false, jobsDone: 0, earnedUsd: 0, cabins: 2 }).map(total => total.value), [null, null, '2', null]);
   assert.deepEqual(workTotals({ started: true, jobsDone: 12, earnedUsd: 4310, cabins: 5 }), [
     { id: 'work-jobs', label: 'Jobs', value: '12' },
     { id: 'work-earned', label: 'Earned', value: '$4,310' },
     { id: 'work-cabins', label: 'Cabins', value: '5' },
+    { id: 'company-earned', label: 'Coast Air', value: null },
   ]);
+  assert.equal(workTotals({ started: true, jobsDone: 12, earnedUsd: 4310, cabins: 5, pilots: 1, companyUsd: 960 })[3].value, '$960');
 });
 
 test('the journey adds up what the pay slips came to and keeps it through a save', () => {
