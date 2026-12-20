@@ -6,18 +6,19 @@
    stays exactly 1 and no colour is written, so the original aircraft is drawn bit for bit as before. */
 
 const AIRCRAFT_LOOK={
-  // the paint the model is built with (js/core/aircraft-model.js): what each part of a paint scheme replaces
+  // the paint the Beaver is built with (js/core/aircraft-model.js): what each part of a paint scheme replaces. A
+  // model built in other colours says which in model.userData.basePaint (the Sea Eagle: SEA_EAGLE.paint).
   basePaint:{body:0xdcdeda,accent:0x9e1b1d,trim:0xd29a32,nose:0x1a283a},
   colorMatch:1e-4,  // a vertex or material colour this close to a base colour is that part of the scheme
   keelY:AIRFRAME_MODEL_KEEL_Y, // lowest point of the Beaver's floats in its model space (a model's own: model.userData.keelY)
 };
 
-// Everything on a model that wears one of the four paint colours: vertex colours (fuselage, wing, tail, propeller
-// tips) and plain painted materials (control surfaces, tips, cowl lip, rudder band). Found once per model: the
-// player's here, a copy's in aircraft-copies.js.
+// Everything on a model that wears one of the four colours it is built with (its own basePaint, else the Beaver's):
+// vertex colours (fuselage, wing, tail, propeller tips) and plain painted materials (control surfaces, tips, cowl
+// lip, rudder band). Found once per model: the player's here, a copy's in aircraft-copies.js.
 function findAircraftPaintwork(model){
-  const keys=Object.keys(AIRCRAFT_LOOK.basePaint);
-  const base=keys.map(key=>lin(AIRCRAFT_LOOK.basePaint[key]));
+  const keys=Object.keys(AIRCRAFT_LOOK.basePaint),own=model.userData.basePaint||AIRCRAFT_LOOK.basePaint;
+  const base=keys.map(key=>lin(own[key]));
   const near=(a,b)=>Math.abs(a-b)<AIRCRAFT_LOOK.colorMatch;
   // which part of the scheme the colour (r,g,b) is: an index into keys, or -1
   const partOf=(r,g,b)=>base.findIndex(c=>near(c.r,r)&&near(c.g,g)&&near(c.b,b));

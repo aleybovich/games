@@ -1,12 +1,14 @@
 // The aircraft's look in the running game (sim.aircraft.setLook, ARCHITECTURE 4.5) and what the work mode
 // makes of it: the default look is the model exactly as built (and comes back to the last bit); the Sea Eagle is
-// a model of its own on the same floats' waterline, and the Beaver comes back from it to the last bit; paints are bought in the hangar, worn by whichever
-// aircraft is flown and saved; free flight and the missions fly the standard aircraft in its original paint.
+// a model of its own on the same floats' waterline, in factory colours of its own (steel blue over white), and the
+// Beaver comes back from it to the last bit; paints are bought in the hangar, worn by whichever
+// aircraft is flown (laid out for it) and saved; free flight and the missions fly the standard aircraft in its original paint.
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchGame } from '../harness/game.mjs';
+import { PLANES } from '../../js/features/career/hangar-config.js';
 
 const ARTIFACTS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'artifacts');
 const DESKTOP = { width: 1280, height: 720 };
@@ -15,6 +17,8 @@ const BEAVER_LOOK = { model: 'beaver', span: 1, length: 1, paint: null };
 const SEA_EAGLE_LOOK = { model: 'seaeagle', span: 1, length: 1, paint: null };
 const PAINT_IDS = ['classic', 'ocean', 'forest', 'sun', 'night'];
 const PAINT_USD = 300;
+/** The colours as modelNow lists them: 'rrggbb', sorted, each once. */
+const hexes = colors => [...new Set(colors.map(color => color.toString(16).padStart(6, '0')))].sort();
 
 let game;
 before(async () => {
@@ -158,7 +162,29 @@ test('the Sea Eagle is a model of its own: a 19.8 m wing, two propellers, its fl
   assert.ok(seaEagle.spanM > 19.6 && seaEagle.spanM < 20.1, `span ${seaEagle.spanM} m`);
   assert.ok(seaEagle.lengthM > standard.lengthM * 1.4 && seaEagle.lengthM < 17.5, `length ${seaEagle.lengthM} m`);
   assert.ok(Math.abs(seaEagle.keelY - standard.keelY) < 0.01, `the keel is where the Beaver's is: ${seaEagle.keelY} against ${standard.keelY}`);
-  assert.deepEqual(seaEagle.fuselageColors, standard.fuselageColors, 'the same paint');
+  assert.deepEqual(seaEagle.fuselageColors, hexes(Object.values(PLANES.seaeagle.factory.colors)),
+    'its factory colours, as the hangar names and shows them: white, steel blue, the light line, the dark radome');
+  // the parts of a paint scheme are found on it by those colours: all four, on the fuselage, wing, tail and nacelles
+  const found = await game.evaluate(() => {
+    /* global aircraftPaintwork */
+    const count = [0, 0, 0, 0];
+    for (const entry of aircraftPaintwork.geometries) for (const part of entry.parts) if (part >= 0) count[part]++;
+    for (const entry of aircraftPaintwork.materials) count[entry.part]++;
+    return { count, basePaint: plane.model.userData.basePaint };
+  });
+  assert.deepEqual(found.basePaint, PLANES.seaeagle.factory.colors, 'the model is built in the colours the hangar shows');
+  assert.ok(found.count.every(n => n > 0), `every part of a scheme is found: ${found.count}`);
+  const repainted = await game.evaluate(() => {
+    const sim = window.SeaplaneSim;
+    sim.aircraft.setLook({ model: 'seaeagle', paint: { accent: 0x24573b } });
+    return sim.aircraft.look();
+  });
+  assert.deepEqual(repainted.paint, { accent: 0x24573b });
+  const factory = PLANES.seaeagle.factory.colors;
+  assert.deepEqual((await game.evaluate(modelNow)).fuselageColors, hexes([factory.body, 0x24573b, factory.trim, factory.nose]),
+    'another accent takes the steel blue\'s place only');
+  await game.evaluate(() => window.SeaplaneSim.aircraft.setLook({ model: 'seaeagle' }));
+  assert.deepEqual((await game.evaluate(modelNow)).fuselageColors, seaEagle.fuselageColors, 'and back to the factory colours');
   const parts = await game.evaluate(() => ({
     id: plane.id, props: plane.props.length, discs: plane.discs.length, strobes: plane.strobes.length,
     surfaces: [plane.sFL, plane.sFR, plane.sAL, plane.sAR, plane.elevP, plane.rudP].every(part => part && part.isObject3D),
@@ -272,8 +298,12 @@ test('a paint is bought with a press, put on at once and worn by whichever aircr
 
   assert.equal(await game.evaluate(() => window.SeaplaneSim.service('career').fly('seaeagle')), null);
   const seaEagle = await game.evaluate(modelNow);
-  assert.deepEqual(seaEagle.look, Object.assign({}, SEA_EAGLE_LOOK, { paint: sun.look.paint }), 'the Sea Eagle wears it too');
-  assert.deepEqual(seaEagle.fuselageColors, sun.fuselageColors, 'in the same places: black, belly, yellow, the pale line');
+  const sunOnSeaEagle = { body: 0xe2b02a, accent: 0xe2b02a, trim: 0x1b1c1f, nose: 0x1b1c1f };
+  assert.deepEqual(seaEagle.look, Object.assign({}, SEA_EAGLE_LOOK, { paint: sunOnSeaEagle }), 'the Sea Eagle wears it too, laid out for it');
+  assert.deepEqual(seaEagle.fuselageColors, ['1b1c1f', 'e2b02a'], 'yellow all over, a black line and radome');
+  const named = (await game.evaluate(openHangar)).chips;
+  assert.match(named.find(chip => chip.id === 'classic').text, /^Steel blue & white Owned$/i, 'the factory chip names the Sea Eagle\'s colours');
+  await game.evaluate(() => window.SeaplaneSim.ui.closeMenu());
 
   // every scheme, for the screenshots; the ones owned change for nothing
   for (const id of PAINT_IDS) {
@@ -308,6 +338,7 @@ test('the paint and the aircraft are saved; free flight flies the standard aircr
   assert.equal(resumed.hangar.paint, 'forest');
   assert.equal(resumed.hangar.plane, 'seaeagle');
   assert.deepEqual(resumed.look, forestSeaEagle);
+  assert.deepEqual(resumed.fuselageColors, ['1c3024', '24573b', 'c9a24a', 'e4dcc2'], 'green over cream, the gold line, a dark radome');
 
   await game.evaluate(() => window.SeaplaneSim.startTask('free'));
   await game.advance(1);

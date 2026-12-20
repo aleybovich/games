@@ -82,14 +82,38 @@ export function fitOf(hangar, defaultFit) {
 }
 
 /**
+ * The colours the paint `paintId` puts on the type `planeId`: { body, accent, trim, nose } (any of them left out
+ * keeps the type's factory colour), or null for the type's factory paint (or an unknown paint).
+ */
+export function paintColorsOf(paintId, planeId) {
+  const paint = paintById(paintId);
+  if (!paint) return null;
+  const own = paint.byPlane && Object.prototype.hasOwnProperty.call(paint.byPlane, planeId) ? paint.byPlane[planeId] : null;
+  return own || paint.colors;
+}
+
+/** What the type `planeId` looks like in the paint `paintId`: its four colours, the factory ones where the paint keeps them. */
+export function wornColorsOf(paintId, planeId) {
+  return Object.assign({}, PLANES[planeId].factory.colors, paintColorsOf(paintId, planeId));
+}
+
+/** The name of the paint `paintId` on the type `planeId`: the factory paint is called by the type's own colours. */
+export function paintNameOf(paintId, planeId) {
+  const paint = paintById(paintId);
+  if (!paint) return '';
+  return paint.colors ? paint.name : PLANES[planeId].factory.name;
+}
+
+/**
  * How the aircraft is drawn, for the `look` of aircraft.fit (ARCHITECTURE 4.13): the type's proportions and
- * the paint chosen. null for the starting aircraft in its original paint: the standard look.
+ * the paint chosen, as it is laid out on that type. null for the starting aircraft in its factory paint: the
+ * standard look. The factory paint of any type is paint null: the model as it is built.
  */
 export function lookOf(hangar) {
   const shape = PLANES[hangar.plane].look;
-  const paint = paintById(hangar.paint);
-  if (!shape && !(paint && paint.colors)) return null;
-  return Object.assign({}, shape, { paint: paint ? paint.colors : null });
+  const colors = paintColorsOf(hangar.paint, hangar.plane);
+  if (!shape && !colors) return null;
+  return Object.assign({}, shape, { paint: colors });
 }
 
 /** What aircraft.fit takes for the hangar: the airframe with its upgrades (fitOf) and its look (lookOf). */

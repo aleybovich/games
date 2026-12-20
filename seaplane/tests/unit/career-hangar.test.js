@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import { BOARD_JOBS } from '../../js/features/career/config.js';
 import { PAINT_PRICE_USD, PAINTS, PLANES, RENAMED_PLANES, START_PLANE, UPGRADES } from '../../js/features/career/hangar-config.js';
 import {
-  buy, buyBlock, capacityOf, createHangar, fitOf, fitSpecOf, fly, flyBlock, lookOf, paintBlock, planeIdNow, priceOf, restoreHangar,
-  showsHangarOnMenu, usePaint,
+  buy, buyBlock, capacityOf, createHangar, fitOf, fitSpecOf, fly, flyBlock, lookOf, paintBlock, paintColorsOf, paintNameOf, planeIdNow,
+  priceOf, restoreHangar, showsHangarOnMenu, usePaint, wornColorsOf,
 } from '../../js/features/career/hangar-model.js';
 import { hangarModel } from '../../js/features/career/menu-model.js';
 
@@ -193,6 +193,62 @@ test('the menu shows the hangar\'s aircraft only with no flight behind it', () =
   assert.equal(showsHangarOnMenu({ mode: 'fly', taskId: null, crashed: false }), false);
 });
 
+test('each type has factory colours of its own: the Beaver red and white, the Sea Eagle steel blue over white', () => {
+  const parts = ['accent', 'body', 'nose', 'trim'];
+  for (const id of Object.keys(PLANES)) {
+    const factory = PLANES[id].factory;
+    assert.equal(typeof factory.name, 'string');
+    assert.deepEqual(Object.keys(factory.colors).sort(), parts, id);
+    for (const part of parts) assert.ok(Number.isInteger(factory.colors[part]) && factory.colors[part] <= 0xffffff, `${id} ${part}`);
+    assert.equal(new Set(parts.map(part => factory.colors[part])).size, 4, `${id}: four colours apart, so each part is found by its colour`);
+    assert.equal(PLANES[id].swatch.length, 2);
+    for (const part of PLANES[id].swatch) assert.ok(parts.includes(part), `${id} swatch ${part}`);
+  }
+  assert.deepEqual(PLANES.beaver.factory, { name: 'Red & white', colors: { body: 0xdcdeda, accent: 0x9e1b1d, trim: 0xd29a32, nose: 0x1a283a } },
+    'the Beaver\'s are the paint its model is built with (aircraft-look.js basePaint)');
+  assert.equal(PLANES.seaeagle.factory.name, 'Steel blue & white');
+  const blue = PLANES.seaeagle.factory.colors.accent;
+  const [r, g, b] = [blue >> 16, (blue >> 8) & 0xff, blue & 0xff];
+  assert.ok(b > g && g > r && b - r > 50 && b < 0xa0, `a deep, greyish steel blue: #${blue.toString(16)}`);
+  // the factory paint is no paint: either type is drawn as its model is built
+  assert.equal(paintColorsOf('classic', 'beaver'), null);
+  assert.equal(paintColorsOf('classic', 'seaeagle'), null);
+  assert.deepEqual(wornColorsOf('classic', 'seaeagle'), PLANES.seaeagle.factory.colors);
+  assert.deepEqual(wornColorsOf('classic', 'beaver'), PLANES.beaver.factory.colors);
+  assert.equal(paintColorsOf('pink', 'beaver'), null, 'an unknown paint is none');
+});
+
+test('a paint is laid out on the type flown: the Beaver wears every scheme as it is, the Sea Eagle its own where it has one', () => {
+  for (const paint of PAINTS) assert.equal(paintColorsOf(paint.id, 'beaver'), paint.colors, `${paint.id} on the Beaver`);
+  const ocean = PAINTS.find(paint => paint.id === 'ocean');
+  assert.equal(paintColorsOf('ocean', 'seaeagle'), ocean.colors, 'blue over the factory white');
+  assert.deepEqual(wornColorsOf('ocean', 'seaeagle'), Object.assign({}, PLANES.seaeagle.factory.colors, ocean.colors));
+  // over the split the Sea Eagle wears the accent: Bush yellow and Midnight would be black and orange there
+  const sun = paintColorsOf('sun', 'seaeagle');
+  assert.deepEqual([sun.body, sun.accent], [0xe2b02a, 0xe2b02a], 'yellow all over');
+  assert.equal(sun.trim, 0x1b1c1f, 'with a black line');
+  const night = paintColorsOf('night', 'seaeagle');
+  assert.deepEqual([night.body, night.accent, night.trim], [0x2a3540, 0x2a3540, 0xe0742a], 'dark all over, an orange line');
+  for (const paint of PAINTS) {
+    for (const colors of Object.values(paint.byPlane || {})) {
+      assert.deepEqual(Object.keys(colors).sort(), ['accent', 'body', 'nose', 'trim'], `${paint.id}: a type's own layout gives every part`);
+    }
+  }
+  const hangar = createHangar();
+  buy(hangar, 'seaeagle');
+  buy(hangar, 'sun');
+  assert.deepEqual(lookOf(hangar), { model: 'seaeagle', paint: sun });
+  fly(hangar, 'beaver');
+  assert.deepEqual(lookOf(hangar), { paint: PAINTS.find(paint => paint.id === 'sun').colors });
+});
+
+test('the factory paint is called by the colours of the type flown; the others by their names', () => {
+  assert.equal(paintNameOf('classic', 'beaver'), 'Red & white');
+  assert.equal(paintNameOf('classic', 'seaeagle'), 'Steel blue & white');
+  assert.equal(paintNameOf('forest', 'seaeagle'), 'Forest green');
+  assert.equal(paintNameOf('pink', 'beaver'), '');
+});
+
 test('paints: bought at a dock for the money, put on at once, changed for nothing among those owned', () => {
   const hangar = createHangar();
   const atDock = { moneyUsd: 300, atDock: true, hasJob: true };
@@ -230,6 +286,25 @@ test('the hangar shows the paints as chips: on, owned, to buy, out of reach', ()
   ]);
   assert.deepEqual(chips[0].swatch, ['#dcdeda', '#9e1b1d'], 'the original body and accent');
   assert.deepEqual(chips[1].swatch, ['#dcdeda', '#1d5a8c'], 'a scheme that keeps the white body');
+  assert.equal(chips[0].name, 'Red & white');
   const away = hangarModel(hangar, { moneyUsd: 0, atDock: false, hasJob: false }).paints;
   assert.deepEqual(away.map(chip => chip.state), ['wait', 'on', 'wait', 'wait', 'wait']);
+});
+
+test('with the Sea Eagle flown, the chips show what the Sea Eagle wears: its factory colours by name and swatch', () => {
+  const hangar = createHangar();
+  buy(hangar, 'seaeagle');
+  const hex = n => '#' + n.toString(16).padStart(6, '0');
+  const chips = hangarModel(hangar, { moneyUsd: 0, atDock: true, hasJob: false }).paints;
+  const factory = PLANES.seaeagle.factory.colors;
+  assert.deepEqual([chips[0].name, chips[0].state], ['Steel blue & white', 'on']);
+  assert.deepEqual(chips[0].swatch, [hex(factory.accent), hex(factory.body)], 'steel blue over white, as it lies on the aircraft');
+  assert.deepEqual(chips.slice(1).map(chip => chip.name), ['Ocean blue', 'Forest green', 'Bush yellow', 'Midnight']);
+  const swatch = id => chips.find(chip => chip.id === id).swatch;
+  assert.deepEqual(swatch('ocean'), ['#1d5a8c', hex(factory.body)], 'over the Sea Eagle\'s own white');
+  assert.deepEqual(swatch('forest'), ['#24573b', '#e4dcc2'], 'green over cream');
+  assert.deepEqual(swatch('sun'), ['#e2b02a', '#1b1c1f'], 'one colour all over: its line is the second');
+  assert.deepEqual(swatch('night'), ['#2a3540', '#e0742a']);
+  fly(hangar, 'beaver');
+  assert.equal(hangarModel(hangar, { moneyUsd: 0, atDock: true, hasJob: false }).paints[0].name, 'Red & white', 'back on the Beaver');
 });

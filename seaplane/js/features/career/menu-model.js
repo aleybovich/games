@@ -2,8 +2,8 @@
 import { SKILL_LABELS, TOW_USD } from './config.js';
 import { money, paidText } from './format-model.js';
 import { goalText, nextGoal } from './goal-model.js';
-import { ORIGINAL_PAINT, PAINTS, PLANES, UPGRADES } from './hangar-config.js';
-import { buyBlock, capacityOf, flyBlock, paintBlock } from './hangar-model.js';
+import { PAINTS, PLANES, UPGRADES } from './hangar-config.js';
+import { buyBlock, capacityOf, flyBlock, paintBlock, paintNameOf, wornColorsOf } from './hangar-model.js';
 import { cargoText, jobTitle } from './job-model.js';
 import { offeredPay } from './pay-model.js';
 import { bearingText } from './objective-model.js';
@@ -208,18 +208,26 @@ function cssColor(hex) {
   return '#' + hex.toString(16).padStart(6, '0');
 }
 
-/** The two colours a paint is known by: its body and its accent (the original ones where the scheme keeps them). */
-function swatchOf(paint) {
-  const colors = Object.assign({}, ORIGINAL_PAINT, paint.colors);
-  return [cssColor(colors.body), cssColor(colors.accent)];
+/**
+ * The two colours a paint is known by on the aircraft flown, the upper one first as they lie on it (PLANES swatch:
+ * the Beaver's body over its accent, the Sea Eagle's accent over its body; the type's factory ones where the scheme
+ * keeps them); a scheme of one colour all over shows its line (trim) as the second.
+ */
+function swatchOf(paint, planeId) {
+  const colors = wornColorsOf(paint.id, planeId);
+  const [upper, lower] = PLANES[planeId].swatch.map(part => colors[part]);
+  return [cssColor(upper), cssColor(lower === upper ? colors.trim : lower)];
 }
 
 /**
- * One paint chip: { id, name, price (or "On" / "Owned"), state: 'on' | 'use' | 'buy' | 'wait', swatch: [body, accent] }.
+ * One paint chip: { id, name, price (or "On" / "Owned"), state: 'on' | 'use' | 'buy' | 'wait', swatch: [upper, lower] },
+ * named and coloured as it looks on the aircraft flown (the factory paint is the type's own colours).
  * 'use' and 'buy' can be pressed.
  */
 function paintRow(hangar, paint, facts) {
-  const row = { id: paint.id, name: paint.name, price: money(paint.priceUsd), state: 'wait', swatch: swatchOf(paint) };
+  const row = {
+    id: paint.id, name: paintNameOf(paint.id, hangar.plane), price: money(paint.priceUsd), state: 'wait', swatch: swatchOf(paint, hangar.plane),
+  };
   if (hangar.paints.indexOf(paint.id) >= 0) {
     const block = paintBlock(hangar, paint.id, facts);
     row.price = block === 'on' ? PAINT_ON_TEXT : OWNED_TEXT;

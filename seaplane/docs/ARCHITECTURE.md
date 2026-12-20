@@ -516,10 +516,15 @@ only: the physics never reads it, so the golden trajectories cannot change with 
   the game loads; the event `aircraft:model` (`{ model }`) follows a change. The Beaver that comes back is the
   model that was taken off, in the paint and at the size it was built with: nothing is written to it while the
   other is shown.
-- `paint` is null (the paint the model is built with) or `{ body, accent, trim, nose }` as `0xRRGGBB`, any of
-  them left out: body the white, accent the red (stripe, fin, wing tips, rudder), trim the gold line, nose the
-  cowl. The parts are found once on the model by their built colour (vertex colours and plain painted
-  materials); a scheme rewrites those and leaves windows, belly, floats and metal alone.
+- `paint` is null (the paint the model is built with: each type's factory colours) or `{ body, accent, trim, nose }`
+  as `0xRRGGBB`, any of them left out (that part keeps its factory colour). On the Beaver body is the white, accent
+  the red (stripe, fin, wing tips, rudder), trim the gold line, nose the cowl. On the Sea Eagle (below) body is the
+  white of the lower fuselage, the wing and the tailplane, accent the steel blue above the two-tone split, the fin
+  and rudder, the wing and tailplane tips and the nacelles' top halves, trim the light line in the blue just above
+  the split, nose the radome, the panel ahead of the windscreen and the intakes. The parts are found once on each
+  model by the colours it is built with (vertex colours and plain painted materials): the Beaver's are
+  `AIRCRAFT_LOOK.basePaint`, a model built in others names them in `model.userData.basePaint` (the Sea Eagle:
+  `SEA_EAGLE.paint`; copies keep it). A scheme rewrites those and leaves windows, belly, floats and metal alone.
 - The default look writes nothing: the scale stays exactly 1 and no colour is touched, so the standard aircraft is
   drawn as before (`tests/e2e/career-look.test.js` sets a look, takes it off and compares every vertex colour,
   material colour and the model's matrix bit for bit; the colour buffers of an aircraft never given a look have
@@ -558,8 +563,14 @@ floatplane, 19.8 m span and 16.4 m long, a boxy cabin with seven windows a side 
 engines under the wing, a tall fin with the tailplane part-way up it, floats 1.36 times as wide and 1.46 times as
 long as the Beaver's on a 1.98 m track. Built in its own coordinates in a group lifted 0.59 m so that the keel is
 the Beaver's, with the Beaver's helpers and its kit (`plane.kit`: the materials that carry no paint, the float's
-loft, the pilot, the lights), so the two share shader programs. It is built with the four colours the Beaver is
-built with, so every paint scheme fits it; its registration is drawn by `aircraft-registration.js` on its own
+loft, the pilot, the lights), so the two share shader programs. It is built in factory colours of its own
+(`SEA_EAGLE.paint`, PLAN 53): steel blue (`0x2b4866`, which the game's light shows as a mid steel blue) over white, split along the fuselage at 0.30 m (just under
+the windows) along the cabin, the line swept down to the radome and up to 0.60 m toward the tail cone (above the
+registration; `SEA_EAGLE.split`, `seaEagleSplitY`), a light line (`trim`) two rows of the mesh into the blue; the fin,
+fillet and rudder blue; the wing and tailplane white with blue tips; the nacelles blue over white behind a dark
+intake lip; a dark radome and anti-glare panel; the belly white. The split follows a row of the fuselage's mesh
+on every ring, so the edge runs along it. Built in four colours as the Beaver is, so every paint scheme fits it
+(the hangar lays some out differently on it, 4.18 *Paint*); its registration is drawn by `aircraft-registration.js` on its own
 fuselage and wing textures (C-GFLT on the rear fuselage both sides, on top of the right wing and under the left)
 with the clean patches kept for the copies. Measured at the home dock, summed over its meshes: about 85,000 triangles in 48 objects (the Beaver: about 76,000
 in 50); over all passes of a High frame 191 draw calls and 357,000 triangles (the Beaver: 205 and 320,000), of a
@@ -2465,7 +2476,7 @@ goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, 
   purchase. With the Beaver and no upgrades it is exactly the standard airframe. `lookOf(hangar)` is the `look`
   that goes with the fit: the Sea Eagle is a model and an airframe of its own (`fit: { airframe: 'seaeagle' }`,
   `look: { model: 'seaeagle' }` in `PLANES`; 4.5), and the paint chosen goes on whichever aircraft is flown; null
-  (the standard look) for the Beaver in its original paint. Until PLAN 52 the second aircraft was the Otter, the
+  (the standard look) for the Beaver in its factory paint. Until PLAN 52 the second aircraft was the Otter, the
   Beaver's model stretched, with the same price and numbers: `RENAMED_PLANES` (`{ otter: 'seaeagle' }`) is applied
   by `restoreHangar` to the aircraft owned and to the one flown, so a save that owns or was flying the Otter owns
   and flies the Sea Eagle from the next load, and is saved under the new name from then on. Nothing else in a save
@@ -2480,10 +2491,20 @@ goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, 
   in its original paint, which writes nothing. A flight paused behind the menu shows itself: in work that is the
   hangar's aircraft (changed at a dock, it is refitted at once), in a lesson the standard one. Every task start
   puts the standard aircraft back before the task fits its own (4.13), so a lesson still flies the Beaver.
-- **Paint** (`PAINTS` in `hangar-config.js`): Red & white (the original, free), Ocean blue, Forest green, Bush
+- **Paint** (`PAINTS` in `hangar-config.js`): the factory colours (`classic`, free), Ocean blue, Forest green, Bush
   yellow, Midnight, `PAINT_PRICE_USD` (300) each. Bought at a dock with one press on its chip (a job aboard is no
   obstacle), put on at once; the ones owned change for nothing. Saved in the hangar as `paint` and `paints`. For
-  looks only: never the goal line's next thing.
+  looks only: never the goal line's next thing. Each type has its own factory colours (`PLANES[id].factory`: a
+  name and the four colours its model is built with): the Beaver "Red & white", the Sea Eagle "Steel blue &
+  white" (4.5). `classic` is paint null, the model as built, so it is each type's own. A paint is laid out on the
+  type flown (`paintColorsOf(paintId, planeId)` in `hangar-model.js`): its `colors`, or the type's own in
+  `byPlane` where the scheme reads differently there. On the Sea Eagle the accent is the whole upper fuselage, so
+  Bush yellow is yellow all over with a black line and Midnight dark all over with an orange line instead of a
+  black or an orange top; Ocean blue and Forest green go on as they are (blue or green over the white or cream).
+  The chips tell the truth about the aircraft flown: the factory chip is named by that type's colours
+  (`paintNameOf`) and every swatch shows the two colours that type would wear, the upper one on top as on the
+  aircraft (`wornColorsOf` and `PLANES[id].swatch`: the Beaver's white over its red, the Sea Eagle's blue over its
+  white; a scheme of one colour all over shows its line as the second colour).
 - **The hangar's layout**: the aircraft flown in a line, then Aircraft, Upgrades and Paint (a row of chips with
   the scheme's two colours). On a phone (844x390) the rows stand two abreast, so both aircraft and the first two
   upgrades show without scrolling (the line about the aircraft flown is left out there). The effect lines quote numbers once measured in the real physics (take-off run,

@@ -6,11 +6,15 @@
    so both models share shader programs and their look.
 
    The same contract as the Beaver's model (what the game drives by name): props and discs (two here), blades,
-   sFL sFR sAL sAR (flaps, ailerons), elevP, rudP, strobes, beacon, interior, registration. It wears the four
-   paint colours the Beaver is built with, so every paint scheme fits it (aircraft-look.js finds the parts by
-   colour). Model axes as the Beaver's: nose -z, up +y, right wing +x, metres; its own origin is SEA_EAGLE.liftM
-   above the Beaver's, so that its deeper floats have their keel where the Beaver's is (js/api/airframes.js has
-   the same shape as numbers for the physics, in the Beaver's model axes: y there is y here plus liftM).
+   sFL sFR sAL sAR (flaps, ailerons), elevP, rudP, strobes, beacon, interior, registration. It is built in its own
+   factory colours (SEA_EAGLE.paint: steel blue over white, a two-tone split along the fuselage), in the four parts
+   of a paint scheme, so every scheme fits it: body the white (the lower fuselage, the wing, the tailplane), accent
+   the steel blue (the fuselage above the split, the fin and rudder, the tips, the nacelles' tops), trim the light
+   line in the blue just above the split, nose the radome, the panel ahead of the windscreen and the intakes.
+   aircraft-look.js finds the parts by those colours (model.userData.basePaint). Model axes as the Beaver's:
+   nose -z, up +y, right wing +x, metres; its own origin is SEA_EAGLE.liftM above the Beaver's, so that its deeper
+   floats have their keel where the Beaver's is (js/api/airframes.js has the same shape as numbers for the physics,
+   in the Beaver's model axes: y there is y here plus liftM).
    Built when first wanted (aircraftModel('seaeagle'), aircraft-look.js), not while the game loads. */
 const SEA_EAGLE={
   keelY:-2.92,          // the floats' keel in this model's own space
@@ -19,12 +23,18 @@ const SEA_EAGLE={
   float:window.SeaplaneApi.SEA_EAGLE_FLOAT, // the Beaver's float, scaled { sx, sy, sz, zOff }
   wing:{half:9.9,chord:2.05,le:-1.45,y:1.33,dihedralDeg:2,tipR:0.42,cut:0.76,surfFrom:0.94,surfTo:9.40,flapTo:5.2,tipFrom:8.7},
   engineX:2.95,propZ:-3.67,propR:1.28,
-  fin:{hingeZ:9.80,trailZ:10.60,rootY:0.95,topY:4.32,rudderTopY:4.22,goldY:1.60,redY:1.68},
+  fin:{hingeZ:9.80,trailZ:10.60,rootY:0.95,topY:4.32,rudderTopY:4.22},
   stab:{y:2.05,hingeZ:9.32,trailZ:9.80,elevHalf:3.22},
   textureW:2048,textureH:1024,wingTextureW:2048,wingTextureH:512,
   window:{from:-2.02,pitch:0.72,wide:0.47,count:7,y0:0.62,y1:1.06},
   door:{z0:2.10,z1:3.20,y0:-0.30,y1:1.14}, // the cabin door, both sides: over the float, where people and freight go in
   regZ:6.0,regY0:-0.06,regY1:0.36,          // the registration on the rear fuselage
+  // the factory colours (0xRRGGBB), as the hangar shows them (js/features/career/hangar-config.js PLANES.seaeagle)
+  paint:{body:0xdcdeda,accent:0x2b4866,trim:0xd3dde4,nose:0x1a283a},
+  // the two-tone split along the fuselage: its height (m) along the cabin, swept down to noseY at the radome and up
+  // to aftY toward the tail cone (above the registration); the light line lies trimRow rows above it, in the blue
+  split:{y:0.30,noseY:0.02,noseZ:[-5.05,-3.30],aftY:0.60,aftZ:[2.70,7.50],trimRow:2},
+  tipFromStab:3.27,      // the tailplane's tips outboard of this wear the accent (just outboard of the elevator)
 };
 
 // An aerofoil loft: stations { x (span), y, le, c (chord), th (thickness share), cut (share of the chord kept), off };
@@ -46,12 +56,13 @@ function seaEagleFoil(sts,colorFn,vertical,uvOf){
   g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setIndex(idx);g.computeVertexNormals();
   return g;
 }
-// A surface of revolution about the z axis: prof [[z, r]...], colours by z; cx, cy its centre line.
+// A surface of revolution about the z axis: prof [[z, r]...], colours by z and the angle round (0 to the right, pi/2
+// on top); cx, cy its centre line.
 function seaEagleLathe(prof,seg,colorFn,cx,cy,sy){
   const pos=[],col=[],idx=[];const rings=resample(prof,4);
   rings.forEach(([z,r])=>{for(let k=0;k<seg;k++){
     const a=k/seg*Math.PI*2;pos.push(cx+Math.cos(a)*r,cy+Math.sin(a)*r*(sy||1),z);
-    const c=colorFn?colorFn(z):{r:1,g:1,b:1};col.push(c.r,c.g,c.b);
+    const c=colorFn?colorFn(z,a):{r:1,g:1,b:1};col.push(c.r,c.g,c.b);
   }});
   for(let j=0;j<rings.length-1;j++)for(let k=0;k<seg;k++){const a=j*seg+k,b=j*seg+(k+1)%seg,c=a+seg,d=b+seg;idx.push(a,b,c,b,d,c);}
   const g=new THREE.BufferGeometry();
@@ -118,15 +129,21 @@ function seaEagleWindow(x,y,z){
   for(let i=0;i<W.count;i++){const a=W.from+i*W.pitch;w=Math.max(w,Math.min(box(z,a,a+W.wide),box(y,W.y0,W.y1),ax-0.6));}
   return w;
 }
+// The height of the two-tone split on the side at z (SEA_EAGLE.split).
+function seaEagleSplitY(z){
+  const P=SEA_EAGLE.split,ease=(a,b)=>{const t=clamp((z-a)/(b-a),0,1);return t*t*(3-2*t);};
+  return lerp(P.noseY,P.y,ease(P.noseZ[0],P.noseZ[1]))+(P.aftY-P.y)*ease(P.aftZ[0],P.aftZ[1]);
+}
 function seaEagleFuselageGeometry(F,C){
-  const rows={lo:F.row(0,0.48),hi:F.row(0,1.15),belly:F.row(0,-0.58)};
+  const P=SEA_EAGLE.split,splitRows=new Map();
+  // the first row of the blue on the ring at z: the row at the split's height, so the edge runs along the mesh
+  const splitRow=z=>{if(!splitRows.has(z))splitRows.set(z,F.row(z,seaEagleSplitY(z)));return splitRows.get(z);};
   const colorOf=(z,r)=>{
-    if(z<-5.05)return C.navy;                // the radome
-    if(z<-3.95&&r>=F.H-Math.round(F.H/6))return C.navy;      // the anti-glare panel ahead of the windscreen
-    if(z>-3.10&&r>=rows.lo&&r<=rows.hi)return C.red;
-    if(z>-3.10&&r===rows.lo-1)return C.gold;
-    if(r<=rows.belly&&z<4.6)return C.belly;
-    return C.white;
+    if(z<-5.05)return C.nose;                // the radome
+    if(z<-3.95&&r>=F.H-Math.round(F.H/6))return C.nose;      // the anti-glare panel ahead of the windscreen
+    const s=splitRow(z);
+    if(r===s+P.trimRow&&z>-4.4)return C.trim;
+    return r>=s?C.accent:C.body;
   };
   let nv=0; // loftUV asks vertex by vertex, ring by ring (M+1 a ring), then the two cap centres
   return loftUV(F.rings,F.zs,(x,y,z)=>{
@@ -196,7 +213,7 @@ function seaEagleWingGeometry(C){
   for(let i=1;i<=6;i++)axs.push(round+W.tipR*Math.sin(i/6*Math.PI/2));
   axs=axs.sort((a,b)=>a-b);
   const sts=axs.slice(1).reverse().map(a=>seaEagleWingSection(-a)).concat(axs.map(seaEagleWingSection));
-  return seaEagleFoil(sts,x=>Math.abs(x)>W.tipFrom?C.red:C.white,false,x=>(x+W.half)/(2*W.half));
+  return seaEagleFoil(sts,x=>Math.abs(x)>W.tipFrom?C.accent:C.body,false,x=>(x+W.half)/(2*W.half));
 }
 // Ribs, spar lines, the walkways beside the cabin roof and the fuel caps; the registration on top of the right wing
 // and under the left one. -> { map, bump, spots, patches }.
@@ -237,11 +254,11 @@ function buildSeaEagleWing(model,kit,C,painted){
   const W=SEA_EAGLE.wing,tex=drawSeaEagleWing();
   const mat=new THREE.MeshPhysicalMaterial({vertexColors:true,map:tex.map,bumpMap:tex.bump,bumpScale:0.01,roughness:0.42,metalness:0.04,side:THREE.DoubleSide,envMapIntensity:0.9,...kit.coat});
   model.add(new THREE.Mesh(seaEagleWingGeometry(C),mat));
-  const sFL=seaEagleWingSurface(model,-W.flapTo,-W.surfFrom,painted.white),sFR=seaEagleWingSurface(model,W.surfFrom,W.flapTo,painted.white);
-  const sAL=seaEagleWingSurface(model,-W.surfTo,-W.flapTo-0.04,painted.white),sAR=seaEagleWingSurface(model,W.flapTo+0.04,W.surfTo,painted.white);
+  const sFL=seaEagleWingSurface(model,-W.flapTo,-W.surfFrom,painted.body),sFR=seaEagleWingSurface(model,W.surfFrom,W.flapTo,painted.body);
+  const sAL=seaEagleWingSurface(model,-W.surfTo,-W.flapTo-0.04,painted.body),sAR=seaEagleWingSurface(model,W.flapTo+0.04,W.surfTo,painted.body);
   // the ailerons' outer ends wear the tips' colour
   const tipWide=W.surfTo-W.tipFrom,chord=W.chord*(1-W.cut);
-  [sAL,sAR].forEach((s,i)=>{const t=new THREE.Mesh(wedge(tipWide,chord,0.058*1.02),painted.red);t.position.x=(i?1:-1)*((W.surfTo-W.flapTo-0.04)/2-tipWide/2);s.add(t);});
+  [sAL,sAR].forEach((s,i)=>{const t=new THREE.Mesh(wedge(tipWide,chord,0.058*1.02),painted.accent);t.position.x=(i?1:-1)*((W.surfTo-W.flapTo-0.04)/2-tipWide/2);s.add(t);});
   return {sFL,sFR,sAL,sAR,surface:{material:mat,hook:null,map:tex.map,bump:null,spots:tex.spots,patches:tex.patches}};
 }
 
@@ -273,9 +290,12 @@ function seaEagleDiscTexture(){
 // to the wing behind it, and its propeller (hub, blades, blur disc). -> { prop, blades, disc }.
 function buildSeaEagleEngine(model,kit,C,painted,sd,shared){
   const S=SEA_EAGLE,x=sd*S.engineX,y=seaEagleWingY(S.engineX)-0.13,zp=S.propZ+0.05;
-  model.add(new THREE.Mesh(seaEagleLathe([[zp,0.165],[zp+0.04,0.25],[zp+0.5,0.36],[zp+1.3,0.41],[zp+2.5,0.39],[zp+3.1,0.27],[zp+3.5,0.05]],22,z=>z<zp+0.34?C.navy:C.white,x,y,1),painted.vertex));
+  // the nacelle: the intake lip in the nose colour, then the accent over the top half (as the fuselage above its
+  // split) and the body colour under it
+  model.add(new THREE.Mesh(seaEagleLathe([[zp,0.165],[zp+0.04,0.25],[zp+0.5,0.36],[zp+1.3,0.41],[zp+2.5,0.39],[zp+3.1,0.27],[zp+3.5,0.05]],22,
+    (z,a)=>z<zp+0.34?C.nose:Math.sin(a)>-0.05?C.accent:C.body,x,y,1),painted.vertex));
   [-1,1].forEach(s2=>model.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(x+s2*0.30,y-0.02,zp+0.62),new THREE.Vector3(x+s2*0.44,y-0.04,zp+0.74),new THREE.Vector3(x+s2*0.50,y-0.06,zp+1.0)]),10,0.07,10,false),shared.hot)));
-  model.add(new THREE.Mesh(seaEagleLathe([[zp+0.25,0.10],[zp+0.3,0.15],[zp+0.75,0.15],[zp+1.0,0.03]],12,()=>C.navy,x,y-0.40,0.7),painted.vertex));
+  model.add(new THREE.Mesh(seaEagleLathe([[zp+0.25,0.10],[zp+0.3,0.15],[zp+0.75,0.15],[zp+1.0,0.03]],12,()=>C.nose,x,y-0.40,0.7),painted.vertex));
   model.add(seaEagleStrut(new THREE.Vector3(sd*0.84,-0.66,-0.55),new THREE.Vector3(sd*3.55,seaEagleWingY(3.55)-0.05,-0.55),0.28,0.075,kit.alu));
   const prop=new THREE.Group();prop.position.set(x,y,S.propZ);prop.rotation.z=sd>0?0.5:1.1;model.add(prop);
   const blades=new THREE.Mesh(shared.blades,kit.bladeMat);blades.castShadow=true;prop.add(blades);
@@ -294,33 +314,31 @@ function buildSeaEagleEngines(model,kit,C,painted){
 /* ---- the tail: a tall fin with its rudder, the stabiliser part-way up it with its elevator ---- */
 function seaEagleFinStations(){
   const T=SEA_EAGLE.fin,pts=[[T.rootY,7.55,0.7],[2.2,8.05,0.7],[3.6,8.62,0.68],[4.18,8.86,0.6],[T.topY,9.02,0.3]];
-  const at=y=>{for(let i=0;i<pts.length-1;i++)if(y<=pts[i+1][0]){const t=(y-pts[i][0])/(pts[i+1][0]-pts[i][0]);return pts[i].map((v,k)=>lerp(v,pts[i+1][k],t));}return pts[pts.length-1];};
-  // extra stations either side of each colour boundary keep the band edges crisp
-  const ys=pts.map(q=>q[0]).concat([T.goldY-0.004,T.goldY+0.004,T.redY-0.004,T.redY+0.004]).sort((a,b)=>a-b);
-  return ys.map(y=>{const q=at(y);return {x:y,le:q[1],c:T.trailZ-q[1],th:q[2],cut:(T.hingeZ-q[1])/(T.trailZ-q[1])};});
+  return pts.map(([y,le,th])=>({x:y,le,c:T.trailZ-le,th,cut:(T.hingeZ-le)/(T.trailZ-le)}));
 }
+// The fin, its fillet and the rudder wear the accent all over.
 function buildSeaEagleFin(model,C,painted){
-  const T=SEA_EAGLE.fin,colorAt=y=>y<T.goldY?C.white:y<T.redY?C.gold:C.red;
-  model.add(new THREE.Mesh(seaEagleFoil(seaEagleFinStations(),colorAt,true),painted.vertex));
+  const T=SEA_EAGLE.fin;
+  model.add(new THREE.Mesh(seaEagleFoil(seaEagleFinStations(),()=>C.accent,true),painted.vertex));
   // the dorsal fillet blending the fin into the fuselage's spine
   const fillet=[[0.90,5.2,8.3,0.5],[1.30,6.6,8.5,0.5],[1.62,7.7,8.7,0.4],[1.66,8.0,8.7,0.1]].map(([y,le,te,th])=>({x:y,le,c:te-le,th,cut:1}));
-  model.add(new THREE.Mesh(seaEagleFoil(fillet,()=>C.white,true),painted.vertex));
+  model.add(new THREE.Mesh(seaEagleFoil(fillet,()=>C.accent,true),painted.vertex));
   const rudP=new THREE.Group();rudP.position.set(0,T.rootY,T.hingeZ);model.add(rudP);
-  [[T.rootY,T.goldY,painted.white],[T.goldY,T.redY,painted.gold],[T.redY,T.rudderTopY,painted.red]].forEach(([y0,y1,mat])=>{
-    const m=new THREE.Mesh(wedgeV(y1-y0,T.trailZ-T.hingeZ,0.05),mat);m.position.y=y0-T.rootY;rudP.add(m);});
+  rudP.add(new THREE.Mesh(wedgeV(T.rudderTopY-T.rootY,T.trailZ-T.hingeZ,0.05),painted.accent));
   return rudP;
 }
 function buildSeaEagleStabiliser(model,C,painted){
   const B=SEA_EAGLE.stab;
   // half the span from the root out: [ax, leading edge, trailing edge, thickness]; the elevator hangs inboard of elevHalf
+  // (the stations either side of tipFromStab keep the tips' edge crisp)
   const half=[[0,8.02,B.trailZ,0.75],[B.elevHalf+0.03,8.26,B.trailZ,0.75],[B.elevHalf+0.07,8.27,B.trailZ-0.02,0.7],[3.45,8.42,B.trailZ-0.06,0.45],[3.54,8.72,B.trailZ-0.21,0.15]];
   const st=q=>({x:q[0],y:B.y,le:q[1],c:q[2]-q[1],th:q[3],cut:Math.abs(q[0])<=B.elevHalf+0.03?(B.hingeZ-q[1])/(q[2]-q[1]):1});
   const sts=half.slice(1).reverse().map(q=>st([-q[0],q[1],q[2],q[3]])).concat(half.map(st));
-  model.add(new THREE.Mesh(seaEagleFoil(sts,()=>C.white,false),painted.vertex));
+  model.add(new THREE.Mesh(seaEagleFoil(sts,x=>Math.abs(x)>SEA_EAGLE.tipFromStab?C.accent:C.body,false),painted.vertex));
   const elevP=new THREE.Group();elevP.position.set(0,B.y,B.hingeZ);model.add(elevP);
   const side=wedge(B.elevHalf-0.10,B.trailZ-B.hingeZ,0.034),mid=(B.elevHalf+0.10)/2;
   const geo=THREE.BufferGeometryUtils?THREE.BufferGeometryUtils.mergeBufferGeometries([side.clone().translate(-mid,0,0),side.clone().translate(mid,0,0)]):side.clone().translate(mid,0,0);
-  elevP.add(new THREE.Mesh(geo,painted.white));
+  elevP.add(new THREE.Mesh(geo,painted.body));
   return elevP;
 }
 
@@ -381,9 +399,10 @@ function buildSeaEagleLights(model,kit){
 function buildSeaEagle(kit){
   const S=SEA_EAGLE,model=new THREE.Group();model.position.set(MO.x,MO.y+S.liftM,MO.z);
   model.userData.keelY=S.keelY;model.userData.baseY=MO.y+S.liftM;
-  const B=AIRCRAFT_LOOK.basePaint,C={white:lin(B.body),red:lin(B.accent),gold:lin(B.trim),navy:lin(B.nose),belly:lin(0xb2b6b8)};
+  model.userData.basePaint=Object.assign({},S.paint); // what each part of a paint scheme replaces (aircraft-look.js)
+  const C={body:lin(S.paint.body),accent:lin(S.paint.accent),trim:lin(S.paint.trim),nose:lin(S.paint.nose)};
   const plain=color=>new THREE.MeshPhysicalMaterial({color,roughness:0.42,metalness:0.04,envMapIntensity:0.9,...kit.coat});
-  const painted={white:plain(C.white),red:plain(C.red),gold:plain(C.gold),
+  const painted={body:plain(C.body),accent:plain(C.accent),
     vertex:new THREE.MeshPhysicalMaterial({vertexColors:true,roughness:0.42,metalness:0.04,side:THREE.DoubleSide,envMapIntensity:0.9,...kit.coat})};
   const fuselage=buildSeaEagleFuselage(model,kit,C);
   const wing=buildSeaEagleWing(model,kit,C,painted);

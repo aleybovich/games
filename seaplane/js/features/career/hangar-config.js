@@ -12,6 +12,10 @@
  * airframe (js/api/airframes.js: wider floats, a 19.8 m wing, the door further aft), which the physics and the
  * people at a dock go by.
  * look is how the type is drawn (sim.aircraft.setLook, ARCHITECTURE 4.5): the Sea Eagle has a model of its own.
+ * factory is the paint the type is built in, what it wears with the original paint (PAINTS `classic`): its name and
+ * its colours as the model is built with them (js/core/aircraft-model.js for the Beaver, SEA_EAGLE.paint in
+ * js/core/aircraft-model-seaeagle.js), for the hangar's chip; swatch the two parts the chip shows, the upper one first,
+ * as they lie on the aircraft (the Beaver: white with the red stripe below; the Sea Eagle: blue over white).
  * Until PLAN 52 the second aircraft was the Otter (the Beaver's model, stretched), with these same numbers:
  * RENAMED_PLANES turns a saved Otter into the Sea Eagle.
  */
@@ -24,6 +28,8 @@ export const PLANES = {
     seats: 4,
     effect: '400 kg or 4 seats. Gets out of the shortest bays.',
     fit: {},
+    factory: { name: 'Red & white', colors: { body: 0xdcdeda, accent: 0x9e1b1d, trim: 0xd29a32, nose: 0x1a283a } },
+    swatch: ['body', 'accent'],
   },
   seaeagle: {
     id: 'seaeagle',
@@ -34,6 +40,8 @@ export const PLANES = {
     effect: 'Twin turboprop: 800 kg or 8 seats, 13 kt faster. Longer runs.',
     fit: { emptyMassKg: 2000, maxTakeoffMassKg: 3150, maxCargoKg: 1000, powerScale: 1.36, liftScale: 1.1, dragScale: 0.85, airframe: 'seaeagle' },
     look: { model: 'seaeagle' },
+    factory: { name: 'Steel blue & white', colors: { body: 0xdcdeda, accent: 0x2b4866, trim: 0xd3dde4, nose: 0x1a283a } },
+    swatch: ['accent', 'body'],
   },
 };
 /** Aircraft ids of older saves and what they are now: the Otter became the Sea Eagle (PLAN 52). */
@@ -56,18 +64,28 @@ export const UPGRADES = [
 
 /**
  * Paint schemes, in the order the hangar shows them: for looks only, bought once, worn by whichever
- * aircraft is flown. colors: what replaces the original paint, as 0xRRGGBB (body: the white, accent: the
- * red stripe, fin and tips, trim: the gold line, nose: the cowl); null is the paint the model is built with.
+ * aircraft is flown. colors: what replaces the type's factory paint, as 0xRRGGBB; null is the paint the model is
+ * built with (`classic`: each type in its own factory colours, PLANES factory). On the Beaver body is the white,
+ * accent the red stripe, fin and tips, trim the gold line, nose the cowl; on the Sea Eagle body is the white below
+ * the two-tone split, the wing and the tailplane, accent the colour above the split, the fin, the tips and the
+ * nacelles' tops, trim the line in it just above the split, nose the radome and the intakes. byPlane: the colours
+ * on a type where the scheme is laid out differently from `colors` (paintColorsOf in hangar-model.js): Bush yellow
+ * is yellow all over the Sea Eagle with a black line, Midnight dark all over with an orange line, as the top
+ * colour would otherwise be their black or their orange.
  */
 export const PAINT_PRICE_USD = 300;
 export const PAINTS = [
-  { id: 'classic', name: 'Red & white', priceUsd: 0, colors: null },
+  { id: 'classic', name: 'Factory colours', priceUsd: 0, colors: null },
   { id: 'ocean', name: 'Ocean blue', priceUsd: PAINT_PRICE_USD, colors: { accent: 0x1d5a8c, trim: 0x9fd3e6, nose: 0x14304a } },
   { id: 'forest', name: 'Forest green', priceUsd: PAINT_PRICE_USD, colors: { body: 0xe4dcc2, accent: 0x24573b, trim: 0xc9a24a, nose: 0x1c3024 } },
-  { id: 'sun', name: 'Bush yellow', priceUsd: PAINT_PRICE_USD, colors: { body: 0xe2b02a, accent: 0x1b1c1f, trim: 0xf2f0ea, nose: 0x1b1c1f } },
-  { id: 'night', name: 'Midnight', priceUsd: PAINT_PRICE_USD, colors: { body: 0x2a3540, accent: 0xe0742a, trim: 0xd8dde0, nose: 0x14181d } },
+  {
+    id: 'sun', name: 'Bush yellow', priceUsd: PAINT_PRICE_USD, colors: { body: 0xe2b02a, accent: 0x1b1c1f, trim: 0xf2f0ea, nose: 0x1b1c1f },
+    byPlane: { seaeagle: { body: 0xe2b02a, accent: 0xe2b02a, trim: 0x1b1c1f, nose: 0x1b1c1f } },
+  },
+  {
+    id: 'night', name: 'Midnight', priceUsd: PAINT_PRICE_USD, colors: { body: 0x2a3540, accent: 0xe0742a, trim: 0xd8dde0, nose: 0x14181d },
+    byPlane: { seaeagle: { body: 0x2a3540, accent: 0x2a3540, trim: 0xe0742a, nose: 0x14181d } },
+  },
 ];
-/** The paint a journey starts with (the original one). */
+/** The paint a journey starts with (each type's factory colours). */
 export const START_PAINT = 'classic';
-/** What the hangar's swatch shows of the original paint (its body and accent). */
-export const ORIGINAL_PAINT = { body: 0xdcdeda, accent: 0x9e1b1d };
