@@ -41,7 +41,14 @@ const sfx=(()=>{let ac=null,master,eng,eng2,engF,engG,wind,windF,windG,wat,watG,
     twin.hissF.frequency.setTargetAtTime(s.hissHz,t,0.2);twin.hissG.gain.setTargetAtTime(s.hissGain,t,0.15);
   }
   const twinEngined=()=>SIM.aircraft.shape().sound==='twinTurbine';
-  function update(){if(!ac)return;const t=ac.currentTime;const r=st.rpm;
+  // The engine speed heard: the propeller's, wound down on the sound's own clock once the engine stops, so that a
+  // stopped engine goes quiet while the flight is paused too (behind the menu or a board the propeller's speed stands
+  // still: js/api/engine-sound.js). A reset or a rewind puts a new propeller speed in place: the wind-down starts again.
+  let windDown=null;
+  function engineRpm(t){const A=window.SeaplaneApi;
+    windDown=A.engineWindDown(windDown,A.aircraftThrustScale(SIM.aircraft)>0,st.rpm,t);return A.heardRpm(st.rpm,windDown,t);}
+  SIM.on('reset',()=>{windDown=null;});SIM.on('rewind',()=>{windDown=null;});
+  function update(){if(!ac)return;const t=ac.currentTime;const r=engineRpm(t);
     if(twinEngined()){engG.gain.setTargetAtTime(0,t,0.1);updateTwin(t,r);updateAir(t);return;}
     quietTwin(t);
     const f=(34+r*118)*roughNote(t);eng.frequency.setTargetAtTime(f,t,0.05);eng2.frequency.setTargetAtTime(f*0.5,t,0.05);
@@ -81,5 +88,9 @@ const sfx=(()=>{let ac=null,master,eng,eng2,engF,engG,wind,windF,windG,wat,watG,
     if(kind==='miss'){tone('sawtooth',98,0,0.3,0.14,520);tone('square',104,0,0.3,0.06,520);return;}
     tone('sine',880,0,0.32,0.16);tone('sine',1320,0.09,0.42,0.13);tone('sine',2640,0.09,0.2,0.025);
   }
-  return {init,update,splash,setOn,resume,cue,motorSound};})();
+  // The engine voices' loudness now, on the sound's clock: { radial, hum, whine, hiss } (the twin's null until it is
+  // first heard), or null before the sound starts. Read by the tests (engine-switch).
+  function engineLevels(){if(!ac)return null;const v=g=>twin?twin[g].gain.value:null;
+    return {radial:engG.gain.value,hum:v('humG'),whine:v('whineG'),hiss:v('hissG')};}
+  return {init,update,splash,setOn,resume,cue,motorSound,engineLevels};})();
 SIM.on('ui:flash',e=>{if(e&&e.sound!==false)sfx.cue(e.kind);});

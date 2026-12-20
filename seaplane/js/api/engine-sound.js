@@ -2,7 +2,8 @@
 /* The recipe of an engine's sound by type, as numbers (pure; js/core/audio.js plays it). The Beaver's radial is the
    game's original sound and is written out in audio.js itself; here is the twin turboprop's: the propellers' hum
    (a note per engine, a little apart, so they beat as two engines never quite in step do), the turbines' whine
-   high above it, and the hiss of the air through them. No bark: a turbine burns steadily. */
+   high above it, and the hiss of the air through them. No bark: a turbine burns steadily. And, for every type, the
+   engine speed the sound plays once the engine stops (heardRpm). */
 (function () {
   const TWIN_TURBINE = Object.freeze({
     /** the propellers' note at rest and its rise to full power (Hz): three blades on a slow, constant-speed prop */
@@ -41,7 +42,40 @@
     };
   }
 
+  const ENGINE_WIND_DOWN = Object.freeze({
+    /** how fast a stopped engine's propeller winds down (s, the time constant): the physics' own (js/core/physics.js) */
+    TIME_S: 0.6,
+    /** below this engine speed the propeller has stopped: the sound plays 0 */
+    STOPPED_RPM: 0.001,
+  });
+
+  /**
+   * The engine's wind-down as the sound keeps it: null while the engine gives power; once it stops, where the wind-down
+   * started, { atS (the sound's clock, s), rpm (the propeller's speed then) }, kept until the engine runs again.
+   */
+  function engineWindDown(windDown, powered, rpm, nowS) {
+    if (powered) return null;
+    return windDown || { atS: nowS, rpm: rpm };
+  }
+
+  /**
+   * The engine speed the sound plays: the propeller's, but never above its wind-down from the moment the engine
+   * stopped, worked out on the sound's own clock. The physics winds the propeller down only while the flight runs:
+   * behind the menu or a board the flight is paused and the propeller's speed stands still, which would hold a stopped
+   * engine's note there for as long as the menu is up.
+   */
+  function heardRpm(rpm, windDown, nowS) {
+    if (!windDown) return rpm;
+    const W = ENGINE_WIND_DOWN;
+    const left = windDown.rpm * Math.exp(-Math.max(0, nowS - windDown.atS) / W.TIME_S);
+    const heard = Math.min(rpm, left);
+    return heard < W.STOPPED_RPM ? 0 : heard;
+  }
+
   const api = window.SeaplaneApi = window.SeaplaneApi || {};
   api.TWIN_TURBINE = TWIN_TURBINE;
   api.twinTurbineSound = twinTurbineSound;
+  api.ENGINE_WIND_DOWN = ENGINE_WIND_DOWN;
+  api.engineWindDown = engineWindDown;
+  api.heardRpm = heardRpm;
 })();

@@ -22,7 +22,8 @@ seaplane/
   js/api/                  the public API, window.SeaplaneSim
     events.js services.js store.js env.js aircraft.js map-layers.js map-target.js   pure parts (unit-tested in Node)
     airframes.js engine-sound.js   the aircraft types as numbers (float points, dock and strike points, where people
-                           get on, camera distances, the engine sound's kind) and the twin turboprop's sound, pure (4.5)
+                           get on, camera distances, the engine sound's kind), the twin turboprop's sound and a stopped engine's
+                           wind-down as heard, pure (4.5)
     create-sim.js          builds window.SeaplaneSim from the pure parts
     menu.js settings.js text-size.js hud.js ui.js                     sim.ui (DOM only; text-size.js is pure apart from <html>)
     tasks.js world.js other-aircraft.js debug.js                      bridges into the core, loaded after it
@@ -564,7 +565,8 @@ registration() -> 'C-GFLT': the player's registration (js/core/aircraft-registra
 Physics reads the total mass, the thrust scale and the two scales on every step (default 1900 kg, full
 thrust and both scales 1, which multiply by exactly 1: the flight is bit-identical to before). A value
 that is not a positive number reads as 1. The moments of inertia are fixed; load does not change them. With the engine off the
-propeller slows, the RPM read-out goes to 0 and the engine sound fades out; in the air the propeller still
+propeller slows, the RPM read-out goes to 0 and the engine sound fades out (on the sound's own clock: also while the
+flight is paused behind the menu or a board, where the propeller's speed stands still; `heardRpm` below); in the air the propeller still
 windmills and drags like an idling one (`propellerDragAreaM2` in `js/core/physics.js`, PLAN 1.7).
 `plane.massKg` is the mass physics used on the last step.
 `engine.idleStart`: set for one frame by the aircraft feature when the pilot starts the engine with the engine
@@ -640,7 +642,14 @@ with, and both are data per type, in the Beaver's model axes with the floats' ke
   The twin turboprop is a graph of its own, made the first time it is heard: a sawtooth per engine through one
   lowpass, 1.3 % apart so that they beat as two engines do, two sines far above them for the turbines' whine, a
   band of noise for the hiss; no bark. Its numbers are `twinTurbineSound(rpm, { note, silent, away })` in
-  `js/api/engine-sound.js` (pure, unit-tested).
+  `js/api/engine-sound.js` (pure, unit-tested). Both types play the engine speed `heardRpm(rpm, windDown, nowS)`
+  (same file): the propeller's, but once the engine gives no power (`thrustScale()` 0: switched off, failed, out of
+  fuel) never above its wind-down from that moment (`engineWindDown`; time constant `ENGINE_WIND_DOWN.TIME_S`, 0.6 s,
+  the physics' own; 0 below 0.001), worked out on the sound's clock. The physics winds the propeller down only while
+  the flight runs, so without it a stopped engine was heard on, at the speed it had when the menu or a board paused
+  the flight. A reset or a rewind starts the wind-down again. `sfx.engineLevels()` reads the voices' loudness now
+  (`{ radial, hum, whine, hiss }`) for the tests. The twin's graph is made once and kept: a change of type quiets the
+  other type's voices, it makes and leaves no node.
 - `modelOrigin`: where the model's origin sits in the physics' body axes, `[0, -0.15, 0.95]` for every type
   (`AIRFRAME_MODEL_ORIGIN`; the core's `MO`): a model point plus it is a body point. The wildlife's collision probes
   are worked out from the airframe with it (4.16);

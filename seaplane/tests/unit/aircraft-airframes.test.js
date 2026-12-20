@@ -113,3 +113,36 @@ test('stopped, crashed or away from the cockpit: silent, or quieter', () => {
   assert.equal(api.twinTurbineSound(0.8, { note: 1.05 }).humHz, near.humHz * 1.05, 'a rough engine hunts');
   assert.equal(api.twinTurbineSound(7).humHz, api.twinTurbineSound(1).humHz);
 });
+
+/* ---- a stopped engine's sound winds down on the sound's own clock (every type) ---- */
+
+test('while the engine gives power the sound plays the propeller speed as it is', () => {
+  assert.equal(api.engineWindDown(null, true, 0.7, 10), null);
+  assert.equal(api.engineWindDown({ atS: 3, rpm: 0.5 }, true, 0.12, 10), null, 'running again: the wind-down is forgotten');
+  assert.equal(api.heardRpm(0.7, null, 10), 0.7);
+});
+
+test('once the engine stops the wind-down starts where the propeller was, and is kept', () => {
+  const started = api.engineWindDown(null, false, 0.4, 10);
+  assert.deepEqual(started, { atS: 10, rpm: 0.4 });
+  assert.equal(api.engineWindDown(started, false, 0.1, 12), started, 'not moved by the propeller slowing down');
+});
+
+test('the flight paused behind the menu: a stopped engine still winds down to silence', () => {
+  const W = api.ENGINE_WIND_DOWN;
+  const windDown = api.engineWindDown(null, false, 0.073, 0);
+  // the propeller's speed stands still (the paused physics); the heard speed falls as the physics would have it
+  const oneTime = api.heardRpm(0.073, windDown, W.TIME_S);
+  assert.ok(Math.abs(oneTime - 0.073 * Math.exp(-1)) < 1e-12);
+  assert.ok(api.heardRpm(0.073, windDown, 1) < 0.073 / 4);
+  assert.equal(api.heardRpm(0.073, windDown, 5), 0, 'stopped: exactly 0, not a tail that never ends');
+  const s = api.twinTurbineSound(api.heardRpm(0.073, windDown, 5));
+  assert.deepEqual([s.humGain, s.whineGain, s.hissGain], [0, 0, 0], 'every voice of the twin silent');
+});
+
+test('in flight the propeller winds down at least as fast: the sound follows it', () => {
+  const windDown = api.engineWindDown(null, false, 0.8, 2);
+  assert.equal(api.heardRpm(0.8, windDown, 2), 0.8, 'the moment it stops');
+  assert.equal(api.heardRpm(0.05, windDown, 2.5), 0.05, 'the propeller slower than the wind-down (Turbo): its speed');
+  assert.equal(api.heardRpm(0.8, windDown, 1), 0.8, 'a clock before the stop never raises it');
+});

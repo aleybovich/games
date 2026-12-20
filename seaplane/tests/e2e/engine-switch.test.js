@@ -1,9 +1,10 @@
 // The pilot's engine switch (js/features/aircraft): STOP / START on the HUD and the I key, and the
 // "Engine at start" setting (Off: a flight starts with the engine off). The harness pins the setting to
-// Running for every other test; here it is switched in the menu.
+// Running for every other test; here it is switched in the menu. And the engine's sound: a stopped engine goes
+// quiet also while the flight is paused behind the menu or a board (the Sea Eagle's twin turboprop and the Beaver).
 import test, { after, afterEach, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { launchGame } from '../harness/game.mjs';
+import { Game, launchGame } from '../harness/game.mjs';
 
 let game;
 before(async () => {
@@ -120,4 +121,113 @@ test('an engine out of the pilot’s hands (a failure) is not started by START',
   await game.advance(0.2);
   assert.equal((await game.evaluate(readEngine)).running, false);
   await game.evaluate(() => window.SeaplaneSim.service('aircraft').restoreEngine());
+});
+
+/* ---- the engine's sound once the engine stops ---- */
+
+/** Page-side, before the game loads: counts the audio sources started and not stopped (the engine's voices). */
+function countLiveSources() {
+  const live = new Set();
+  window.__liveSources = live;
+  for (const make of ['createOscillator', 'createBufferSource']) {
+    const real = BaseAudioContext.prototype[make];
+    BaseAudioContext.prototype[make] = function () {
+      const node = real.call(this);
+      const start = node.start.bind(node);
+      const stop = node.stop.bind(node);
+      node.start = (...args) => { live.add(node); return start(...args); };
+      node.stop = (...args) => { live.delete(node); return stop(...args); };
+      return node;
+    };
+  }
+}
+
+/** Page-side: plays the sound as the real loop does (every 50 ms) for ms of real time; the engine voices then. */
+async function listen(ms) {
+  const end = performance.now() + ms;
+  for (;;) {
+    sfx.update(); // eslint-disable-line no-undef -- the core's sound (js/core/audio.js)
+    if (performance.now() >= end) break;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  return { ...sfx.engineLevels(), mode: window.SeaplaneSim.mode(), sources: window.__liveSources.size }; // eslint-disable-line no-undef
+}
+
+/** Page-side: stops the engine the pilot's way ('STOP', the switch) or by running the tank dry at idle ('fuel', Fuel & weight Real). */
+function stopEngine(way) {
+  const sim = window.SeaplaneSim;
+  if (way === 'STOP') {
+    document.getElementById('b-eng').click();
+    return;
+  }
+  document.querySelector('#settings [data-setting="fuel"]').querySelectorAll('.seg button')[1].click();
+  sim.service('aircraft').setFuel(0.05);
+  for (let i = 0; i < 600 && sim.aircraft.engine.running; i++) sim.debug.advance(0.1);
+  if (sim.service('aircraft').engine().reason !== 'fuel') throw new Error('the tank did not run dry');
+}
+
+/** The loudest engine voice of the type flown ({ radial, hum, whine, hiss }; the twin's null before it is heard). */
+const loudest = levels => Math.max(...['radial', 'hum', 'whine', 'hiss'].map(voice => levels[voice] || 0));
+const SILENT = 1e-4;
+
+test('the Sea Eagle: a stopped engine goes quiet behind the menu too, every voice; no voice left over by a change of type', async () => {
+  const heard = new Game({ storage: { 'ff.snd': 'true' } });
+  await heard.open();
+  await heard.page.addInitScript(countLiveSources);
+  await heard.boot();
+  try {
+    await heard.evaluate(() => {
+      const sim = window.SeaplaneSim;
+      sim.startTask('career');
+      const home = sim.world.home;
+      sim.debug.reset({ x: home.x, z: home.z, headingDeg: home.heading * 180 / Math.PI });
+      sim.debug.advance(2.5);
+      sim.service('career').earn(20000, 'test');
+    });
+    assert.equal(await heard.evaluate(() => window.SeaplaneSim.service('career').buy('seaeagle')), null);
+    await heard.advance(1);
+    const running = await heard.evaluate(listen, 300);
+    assert.ok(running.hum > 0.01 && running.whine > 0 && running.hiss > 0, `the twin heard at idle: ${JSON.stringify(running)}`);
+    assert.ok(running.radial < SILENT, 'not the Beaver\'s radial');
+
+    // the ways an engine stops: the pilot's STOP, and an engine out of fuel. Each time the flight is paused a moment
+    // later (the menu, as BOARD opens it), the propeller still winding down: its speed stands still there
+    for (const stop of ['STOP', 'fuel']) {
+      await heard.evaluate(stopEngine, stop);
+      await heard.advance(0.3);
+      const winding = await heard.evaluate(() => window.SeaplaneSim.plane.rpm);
+      assert.ok(winding > 0.03, `${stop}: the propeller still turning when the flight pauses (${winding})`);
+      await heard.evaluate(() => window.SeaplaneSim.ui.openMenu());
+      const paused = await heard.evaluate(listen, 4000);
+      assert.equal(paused.mode, 'menu');
+      assert.equal(await heard.evaluate(() => window.SeaplaneSim.plane.rpm), winding, 'the paused propeller stood still');
+      assert.ok(loudest(paused) < SILENT, `${stop}: every voice silent behind the menu: ${JSON.stringify(paused)}`);
+      await heard.evaluate(() => window.SeaplaneSim.ui.closeMenu());
+      await heard.advance(3);
+      assert.ok(loudest(await heard.evaluate(listen, 300)) < SILENT, `${stop}: and silent back in the flight`);
+      await heard.evaluate(way => {
+        if (way === 'STOP') document.getElementById('b-eng').click();
+        else window.SeaplaneSim.service('aircraft').refuel(30);
+      }, stop);
+      await heard.advance(1);
+      assert.ok((await heard.evaluate(listen, 300)).hum > 0.01, `${stop}: heard again once it runs`);
+    }
+
+    // a change of type and the menu opening and closing make no new voice: the twin's graph is made once
+    const voices = (await heard.evaluate(listen, 100)).sources;
+    for (const plane of ['beaver', 'seaeagle', 'beaver']) {
+      assert.equal(await heard.evaluate(id => window.SeaplaneSim.service('career').fly(id), plane), null);
+      await heard.advance(1);
+      const flown = await heard.evaluate(listen, 1200); // the other type's voices fade in a tenth of a second or two
+      if (plane === 'beaver') assert.ok(flown.radial > 0.01 && flown.hum < SILENT && flown.whine < SILENT && flown.hiss < SILENT, `the Beaver alone: ${JSON.stringify(flown)}`);
+      else assert.ok(flown.hum > 0.01 && flown.radial < SILENT, `the Sea Eagle alone: ${JSON.stringify(flown)}`);
+      await heard.evaluate(() => window.SeaplaneSim.ui.openMenu());
+      await heard.evaluate(listen, 100);
+      await heard.evaluate(() => window.SeaplaneSim.ui.closeMenu());
+      assert.equal((await heard.evaluate(listen, 100)).sources, voices, `${plane}: no voice made again or left over`);
+    }
+    heard.assertNoErrors();
+  } finally {
+    await heard.close();
+  }
 });
