@@ -76,6 +76,9 @@ seaplane/
     orbit-cam-model.js     looking around the aircraft, pure (unit-tested): the drag's angles and clamps, the hold and
                            the glide back, the chase camera's swing, the gesture; orbit-cam.js wires it (4.25)
     sightline-model.js target-sight.js hud.js nav-map.js nav-map-input.js
+    marker-place-model.js  where the HUD's markers of places go on the screen: a pin on the target, or an arrow at the
+                           edge pointing the way to it (behind the camera too), clear of the HUD's boxes, pure
+                           (unit-tested; 4.9)
     rewind-history.js rewind.js
     dock-model.js          the wooden docks as numbers, pure (unit-tested in Node); dock-view.js draws them (4.7)
     home-site.js           where home is: START, the berth every flight starts at, and the home dock's plan (4.7)
@@ -1407,20 +1410,31 @@ have to be, where it is now, to see the target with 20 m to spare.
   which it shows; not on the edge arrow, which is only dimmed). The marker's text keeps full strength on a dark
   backing. The nav map draws its diamond hollow and puts the mountain after the bearing and distance in its target
   box.
-- **Yields to the HUD:** the 3D marker (or its edge arrow) fades out where it would cover one of the HUD's boxes: the
-  objective panel, the nav map, a button, the instruments, the toast or a card in the `card` slot (the pay slip,
-  the school's caption) (`yieldMarker` in `js/core/hud.js`, class `under-hud`; the boxes' places are read four times a second). They
-  show the target in their own way. `tests/e2e/ui.test.js` puts a marker on the objective panel and one in the clear.
+- **Always shows, clear of the HUD** (`js/core/marker-place-model.js`, pure, constants in
+  `defaultMarkerPlaceConfig()`; `placeMarker`, `showMarkerAt` and `MARKER_BOXES` in `js/core/hud.js`; the same for the
+  second mark). The marker never fades. In view (ahead of the camera and 60 px or more inside every edge) it is a pin
+  whose stem ends on the target; where the pin would cover a HUD box it moves up or down to the nearest height just
+  clear of it (4 px) that covers nothing and stays on the screen, keeping its place across the screen.
+  Out of view it is an arrow, with the distance, on the line from the screen's middle toward the target, as far out as
+  keeps it whole on the screen and 60 px in, then moved in along that line past every HUD box it would cover, so it
+  still points the way to turn; only where nothing on the line is clear before 0.3 of the way out does it stay at the
+  edge over the box. A target behind the camera is placed from the camera's own matrices (its clip coordinates, not
+  divided by a negative w): behind and to the left is an arrow on the left, straight behind straight down. The HUD's
+  boxes: the instruments, the objective panel, the chips, the nav map, a button, the toast, a card in the `card`
+  slot, the coach pad, the throttle's column and its read-outs (not the throttle's own box, mostly open view), the
+  WORK chip and the bottom slots; their places and the markers' sizes are read four times a second. The owner, on an
+  iPhone held upright: "at times I still lose the yellow marker", high over the dock (1,560 ft, 0.4 km): the dock lay
+  50 degrees down, under the view's 30, and its arrow at the foot of the screen faded under the throttle and the WORK
+  chip (on a desktop a target behind and to the left did the same). `tests/e2e/career-events-mark.test.js` holds the
+  camera level over a job's target far below, with the target behind, and in view, on a desktop and an upright phone;
+  `tests/e2e/ui.test.js` puts a marker on the objective panel and one in the clear.
 
 **The second mark** (`sim.map.setMark`; `updateMark2` in `js/core/hud.js`, `#mk2`; `drawMapMark2` in
 `js/core/nav-map.js`). On the HUD it is a pin in its own colour (`.marker.alt`, red; `.help` pale blue) with its label
-and distance, or an arrow at the screen's edge, as the target marker. It does **not** fade under the HUD's boxes: it is
-often the only sign of people who need help, and on a phone held upright the nav map stands on the horizon ahead and
-the WORK chip at the foot of the screen, where it used to vanish (the owner: "I accept the mayday but I don't get a red
-marker for the direction of the survivors"). Where it would cover a box, or the target marker where that shows, it
-moves up or down to the nearest height just clear of it (4 px) that covers nothing and stays on the screen, keeping its
-place across the screen, which is the direction (`mark2Height`); it fades (`under-hud`) only where no such height is
-free. An edge arrow is kept far enough in for its label to stay on the screen. Its size is read with the boxes, four
+and distance, or an arrow at the screen's edge, placed as the target marker (`placeMarker`, above), and it keeps clear
+of the target marker too. It is often the only sign of people who need help, and on a phone held upright the nav map
+stands on the horizon ahead and the WORK chip at the foot of the screen, where it used to vanish (the owner: "I accept
+the mayday but I don't get a red marker for the direction of the survivors"). Its size is read with the boxes, four
 times a second. On the nav map the feature that set it draws it where it is (the call's red ring, the mechanic's
 launch); off the map the map draws an arrow on the rim toward it in its colour, 9 px inside the target's (so both show
 when they lie the same way) and over the target's box in the lower-left corner (a mark behind the aircraft is at the
