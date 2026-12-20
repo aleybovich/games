@@ -76,6 +76,13 @@
     shelterAt: function (x, z, windDirX, windDirZ) {
       return window.SeaplaneApi.shelterFactor(terrainHeight, x, z, windDirX, windDirZ);
     },
+    /**
+     * The terrain function as source code (js/core/terrain.js TERRAIN_SRC): run in a worker, it defines
+     * terrainHeight(x, z), the same heights as heightAt to the bit (new Function(source + 'return terrainHeight;')()).
+     */
+    terrainSource: function () {
+      return TERRAIN_SRC;
+    },
     cabins: loadedCabins,
     /** Promise of the cabin in chunk (cx, cz), or null: same answer the terrain builder gives, without loading the chunk. */
     cabinInChunk: queryCabin,

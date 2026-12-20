@@ -1,28 +1,36 @@
 // A ferry: one flight of the work game's own company (Coast Air, docs/ARCHITECTURE.md 4.18.4 and 4.26) from one dock to
-// another, the whole way: moored off the first dock, taxi out, take off, climb out, fly the way over the water and the
-// low ground (ferry-path-model.js), line up with the landing's centreline, down the glide path, land, taxi and moor off
-// the other dock. Pure: the terrain comes in as heightAt(x, z), the docks as cabin records (sim.world.cabins) or
-// homeDockRecord(sim.world.home); where they moor, take off and land is ferry-docks-model.js. Every way is flown in the
-// planner's head first (ferry-fly-model.js): only one that clears the ground and lines up is planned.
+// another, the whole way: moored off the first dock, taxi out, take off, climb out, the way to the line-up, line up
+// with the landing's centreline, down the glide path, land, taxi and moor off the other dock. Pure: the terrain comes
+// in as heightAt(x, z), the docks as cabin records (sim.world.cabins) or homeDockRecord(sim.world.home); where they
+// moor, take off and land is ferry-docks-model.js. The way is built from geometry, as a flight management system builds
+// one (ferry-geo-model.js): a Dubins path (straight legs and arcs at the aircraft's turn radius) from the end of the
+// climb-out to the line-up, or one through the points of the way round the high ground (ferry-path-model.js lowWay)
+// when that goes far round or does not fly; its heights from the aircraft's limits (its climb, its descent, the
+// pilot's terrain floor), checked against the ground along it. Where it cannot climb or come down in time, the shape
+// is worked out from by how much (wayInShape): a longer climb-out, whole turns over the water to climb first, a longer
+// line-up, whole turns to come down last. Nothing is tried at random: the same inputs give the same plan.
 //
 // A ferry plan: { kind: 'ferry', place, taxi, runway (the take-off; null for one placed in the air), waitS, route,
-// legHeightsM (the height of the leg to each point of the route), cruiseHeightM (the highest), arrival } where arrival
+// legHeightsM (the height of the leg to each point of the route), cruiseHeightM (the highest), shape (how the way was
+// built: wayAlong's { climb, climbSide, outM, descent, descentSide, lineUpM }), arrival } where arrival
 // is an arrival plan (spawn-model.js's shape: { kind: 'arrive', runway, taxi, berthHeadingDeg, cruiseHeightM }) that
 // the pilot flies once the route is done (plan-model.js).
 //
 // A planner (createFerryPlanner) remembers what it has worked out (the ground, each dock's take-offs and landings, the
-// way between each two), since the terrain does not change: a dock pair costs its first plan, little after.
+// way for each take-off and landing, the pieces many ways share), since the terrain does not change; what it keeps
+// never changes what it plans.
 
-import { angleDiffDeg, bearingDeg, offLineM, pointFrom } from './geo-model.js';
+import { bearingDeg, pointFrom } from './geo-model.js';
 import { arrivalOptions, departureOptions, intoWind, mooringSpot, windOrder } from './ferry-docks-model.js';
-import { flyWay } from './ferry-fly-model.js';
-import { createGroundGrid, groundUnder, groundWithin, legHeightM, lowWay } from './ferry-path-model.js';
+import {
+  dubinsPaths, endOf, floorOverM, flyProfile, joinParts, legHeights, pathPart, turnRadiusM, turnToward,
+} from './ferry-geo-model.js';
+import { createGroundGrid, groundWithin, lowWay } from './ferry-path-model.js';
 
 export { homeDockRecord, mooringSpot } from './ferry-docks-model.js';
 
 const CALM = Object.freeze({ x: 0, z: 0 });
-/** the failures of a way that a turn to a side after the climb-out may mend */
-const SIDE_TRIED = new Set(['ground', 'turn', 'blocked']);
+const TAU = 2 * Math.PI;
 
 function lengthOf(points) {
   let m = 0;
@@ -34,153 +42,273 @@ function xz(p) {
   return { x: p.x, z: p.z };
 }
 
-/**
- * An orbit at the line-up point, to come down from where the way comes in high: `turns` turns round a circle of
- * ORBIT_RADIUS_M on `side` (1 right, -1 left) of the centreline, tangent to it there and ending there along it, its
- * points every 360 / ORBIT_POINTS degrees, each lower by the descent there (DESCENT_MS at DESCENT_SPEED_MS) from
- * fromHeightM, never under toHeightM nor under the ground within ORBIT_SEEN_M of its centre plus TERRAIN.CLEARANCE_M
- * (where the pilot's terrain floor would hold it). -> { points, heights }.
- */
-export function orbitAt(grid, lineUp, headingDeg, side, turns, fromHeightM, toHeightM, cfg) {
-  const F = cfg.FERRY;
-  const r = F.ORBIT_RADIUS_M;
-  const centre = pointFrom(lineUp.x, lineUp.z, headingDeg, 0, side * r);
-  const floorM = groundWithin(grid, centre.x, centre.z, F.ORBIT_SEEN_M) + cfg.TERRAIN.CLEARANCE_M;
-  const back = (headingDeg - side * 90 + 360) % 360;
-  const n = turns * F.ORBIT_POINTS;
-  const stepM = 2 * Math.PI * r / F.ORBIT_POINTS;
-  const points = [];
-  const heights = [];
-  for (let k = 1; k <= n; k++) {
-    points.push(k === n ? { x: lineUp.x, z: lineUp.z } : pointFrom(centre.x, centre.z, back + side * k * 360 / F.ORBIT_POINTS, r, 0));
-    heights.push(Math.max(toHeightM, floorM, fromHeightM - k * stepM * F.DESCENT_MS / F.DESCENT_SPEED_MS));
-  }
-  return { points, heights };
+/** The turn radius ways are built with (m): FERRY.TURN_SPEED_MS at FERRY.TURN_BANK_DEG (the autopilot banks up to
+ *  AUTOPILOT.BANK_MAX_DEG, so the aircraft turns inside the arcs planned). */
+export function planRadiusM(cfg) {
+  return turnRadiusM(cfg.FERRY.TURN_SPEED_MS, cfg.FERRY.TURN_BANK_DEG, cfg.UNITS.GRAVITY_MS2);
+}
+
+/** Where a way to `arrival` ends before its final: lineUpM (LINE_UP_MIN_M) out along the centreline, heading along it. */
+export function lineUpPose(arrival, cfg, lineUpM) {
+  const r = arrival.runway;
+  const p = pointFrom(arrival.join.x, arrival.join.z, r.headingDeg, -(lineUpM || cfg.FERRY.LINE_UP_MIN_M), 0);
+  return { x: p.x, z: p.z, headingDeg: r.headingDeg };
+}
+
+/** Where the way of a take-off begins: the end of its straight climb-out, along the run, climbing (FERRY.CLIMB_GRADIENT
+ *  from the lift-off). */
+export function climbOutStart(departure, cfg) {
+  return {
+    x: departure.out.x, z: departure.out.z, headingDeg: departure.runway.headingDeg,
+    heightM: cfg.HEIGHTS.AIRBORNE_M + cfg.FERRY.CLIMB_OUT_M * cfg.FERRY.CLIMB_GRADIENT, climbing: true,
+  };
 }
 
 /**
- * The way from `start` (ferry-fly-model.js flyWay's start), by `first` (a point to fly to first: the end of a
- * take-off's climb-out; or null), to the final of `arrival`: straight to its start when the way comes in near the
- * centreline, else over the low ground (ferry-path-model.js lowWay) to a line-up point out along the centreline
- * (wayByCircuit). Where the flight in the planner's head meets the ground soon after the climb-out (in the turn back
- * from it), or turns nearly the whole way round there, the turn is made first to one side, then the other (a point
- * TURN_SIDE_M to that side and each of TURN_AHEADS_M on: a longer climb straight out first, to turn back higher).
- * log: an array each way tried is told to ({ why, x, z, h, n, route, heights }), or omitted. budget: { left } flights
- * in the planner's head it may still fly (each try takes one; none left: no way, and budget.spent is set), or omitted.
- * -> { route, legHeightsM, cruiseHeightM, lengthM }, or null when no way is flown.
+ * What the ways over one ground are built with: the grid, the config, the turn radius, and the pieces kept (the whole
+ * turns, the straight climb-outs and the line-ups, which many ways share: pathPart).
  */
-export function wayToFinal(grid, start, first, arrival, cfg, log, budget) {
+export function createWayContext(grid, cfg) {
   const F = cfg.FERRY;
-  const joinH = arrival.joinHeightM;
-  const join = xz(arrival.join);
-  const fly = (route, heights) => {
-    if (budget && budget.left-- <= 0) {
-      budget.spent = true;
-      return { ok: false, why: 'budget', x: start.x, z: start.z, heightM: start.heightM };
-    }
-    const plan = { route, legHeightsM: heights, arrival: { runway: arrival.runway, cruiseHeightM: joinH } };
-    const flown = flyWay(grid, start, plan, arrival.finalM, cfg);
-    if (log) log.push({ why: flown.why, x: Math.round(flown.x), z: Math.round(flown.z), h: Math.round(flown.heightM), n: route.length, route, heights });
-    flown.way = { route, legHeightsM: heights, cruiseHeightM: Math.max(...heights), lengthM: lengthOf([start].concat(route)) };
-    return flown;
+  return {
+    grid, cfg, r: planRadiusM(cfg), kept: new Map(),
+    climbR: turnRadiusM(F.CLIMB_TURN_SPEED_MS, F.TURN_BANK_DEG, cfg.UNITS.GRAVITY_MS2),
   };
-  const from = first || start;
-  const head = first ? [xz(first)] : [];
-  if (Math.abs(angleDiffDeg(bearingDeg(join.x - from.x, join.z - from.z), arrival.runway.headingDeg)) <= F.STRAIGHT_IN_DEG) {
-    const straight = fly(head.concat([join]), head.map(() => joinH).concat([joinH]));
-    if (straight.ok) return straight.way;
-  }
-  const startHeightM = first ? start.heightM + F.CLIMB_OUT_M * cfg.DEPARTURE.CLIMB_GRADIENT : start.heightM;
-  const tried = wayByCircuit(grid, head, from, startHeightM, arrival, cfg, fly);
-  if (tried.way || !first || !tried.flown || !SIDE_TRIED.has(tried.flown.why)) return tried.way || null;
-  if (Math.hypot(tried.flown.x - first.x, tried.flown.z - first.z) > F.TURN_NEAR_M) return null;
-  const outDeg = start.holdDeg != null ? start.holdDeg : start.trackDeg;
-  for (const aheadM of F.TURN_AHEADS_M) {
-    for (const side of [1, -1]) {
-      const turn = pointFrom(first.x, first.z, outDeg, aheadM, side * F.TURN_SIDE_M);
-      const climbM = Math.hypot(aheadM, F.TURN_SIDE_M) * cfg.DEPARTURE.CLIMB_GRADIENT;
-      const turned = wayByCircuit(grid, head.concat([turn]), turn, startHeightM + climbM, arrival, cfg, fly);
-      if (turned.way) return turned.way;
+}
+
+function poseKey(pose) {
+  return pose.x.toFixed(2) + ',' + pose.z.toFixed(2) + ',' + pose.headingDeg.toFixed(3);
+}
+
+/** A piece of segments from a pose (at turn radius r; floorM as pathPart's), walked once and kept. */
+function keptPart(ctx, pose, segs, r, floorM) {
+  const key = poseKey(pose) + ':' + segs.map(g => g.t + g.m.toFixed(2) + (g.whole ? 'w' : '')).join(',') + ':' + (r || ctx.r)
+    + ':' + floorM;
+  if (!ctx.kept.has(key)) ctx.kept.set(key, pathPart(ctx.grid, pose, segs, ctx.cfg, r || ctx.r, floorM));
+  return ctx.kept.get(key);
+}
+
+/** A whole turn (side 1 right, -1 left) from a pose at radius r. */
+function turnPart(ctx, pose, side, r) {
+  return keptPart(ctx, pose, [{ t: side === 1 ? 'R' : 'L', m: TAU * r }], r);
+}
+
+/**
+ * A whole turn to come down in at a line-up: the pilot heads a little ahead of the circle all round it and looks
+ * ahead as it turns, so its terrain floor is taken as the highest ground within the radius and its look ahead
+ * (TERRAIN.LOOK_S at FLOOR_SPEED_MS) of the circle's centre, plus TERRAIN.CLEARANCE_M, all the way round.
+ */
+function descentTurnPart(ctx, pose, side) {
+  const T = ctx.cfg.TERRAIN;
+  const h = pose.headingDeg * Math.PI / 180;
+  const seenM = ctx.r + Math.max(...T.LOOK_S) * ctx.cfg.FERRY.FLOOR_SPEED_MS;
+  const floorM = groundWithin(ctx.grid, pose.x + side * ctx.r * Math.cos(h), pose.z + side * ctx.r * Math.sin(h), seenM)
+    + T.CLEARANCE_M;
+  return keptPart(ctx, pose, [{ t: side === 1 ? 'R' : 'L', m: TAU * ctx.r }], ctx.r, floorM);
+}
+
+/** Can a way end at this final along a line-up of lineUpM at all: is the pilot's terrain floor on it low enough? */
+function lineUpClear(ctx, arrival, lineUpM) {
+  const part = keptPart(ctx, lineUpPose(arrival, ctx.cfg, lineUpM), [{ t: 'S', m: lineUpM, whole: true }]);
+  return floorOverM(part, arrival.joinHeightM + arrival.finalM * ctx.cfg.FERRY.ARRIVE_HIGH_SHARE, ctx.cfg) <= 0;
+}
+
+/** The side (1 right, -1 left) of a pose to turn whole turns on: where the ground round its circle is lower. */
+function turnSide(grid, pose, r) {
+  const h = pose.headingDeg * Math.PI / 180;
+  const at = side => groundWithin(grid, pose.x + side * r * Math.cos(h), pose.z + side * r * Math.sin(h), r + grid.cellM);
+  return at(-1) < at(1) ? -1 : 1;
+}
+
+/** The pose `m` metres straight on from a pose. */
+function aheadOf(pose, m) {
+  const p = pointFrom(pose.x, pose.z, pose.headingDeg, m, 0);
+  return { x: p.x, z: p.z, headingDeg: pose.headingDeg };
+}
+
+/**
+ * The way from `start` ({ x, z, headingDeg, heightM, climbing }) to the final of `arrival` in a shape: shape.climb
+ * whole turns (to shape.climbSide) at the start, then shape.outM straight on (a longer climb-out), then the way between
+ * (middle(from, to): a pathPart from that pose to the line-up, or null), then shape.descent whole turns (to
+ * shape.descentSide) at the line-up, then the line-up, shape.lineUpM straight along the centreline to the start of
+ * the final. withStart: the start is the route's first point (the end of a climb-out). -> { way: { route, legHeightsM,
+ * cruiseHeightM, lengthM, shape } }, flyProfile's failure with where each piece begins ({ why, s, climbing, needM,
+ * overM, partS: { out, middle, descent, lineUp } }), or null when there is no way between.
+ */
+export function wayAlong(ctx, start, middle, arrival, shape, withStart) {
+  const cfg = ctx.cfg;
+  const F = cfg.FERRY;
+  const from = aheadOf(start, shape.outM);
+  const lineUp = lineUpPose(arrival, cfg, shape.lineUpM);
+  const between = middle(from, lineUp);
+  if (!between) return null;
+  const parts = [];
+  for (let k = 0; k < shape.climb; k++) parts.push(turnPart(ctx, start, shape.climbSide, ctx.climbR));
+  if (shape.outM > 0) parts.push(keptPart(ctx, start, [{ t: 'S', m: shape.outM }]));
+  parts.push(between);
+  for (let k = 0; k < shape.descent; k++) parts.push(descentTurnPart(ctx, lineUp, shape.descentSide));
+  parts.push(keptPart(ctx, lineUp, [{ t: 'S', m: shape.lineUpM, whole: true }]));
+  const track = joinParts(parts, withStart ? start : null);
+  const at = k => track.partS[k];
+  const out = shape.climb;
+  const mid = out + (shape.outM > 0 ? 1 : 0);
+  const partS = { out: at(out), middle: at(mid), descent: at(mid + 1), lineUp: at(parts.length - 1) };
+  // the last point is the start of the final, exactly
+  const points = track.points;
+  points[points.length - 1] = { x: arrival.join.x, z: arrival.join.z, s: points[points.length - 1].s };
+  const legHeightsM = legHeights(track, shape.climb ? partS.out : -1, arrival.joinHeightM, cfg);
+  const flown = flyProfile(ctx.grid, track, legHeightsM, {
+    startHeightM: start.heightM, climbing: start.climbing, joinHeightM: arrival.joinHeightM,
+    highM: arrival.finalM * F.ARRIVE_HIGH_SHARE, lineUpFromS: partS.lineUp,
+  }, cfg);
+  if (!flown.ok) return Object.assign({ partS }, flown);
+  return {
+    way: {
+      route: points.map(xz), legHeightsM, cruiseHeightM: Math.max(...legHeightsM), lengthM: track.lengthM,
+      shape: Object.assign({}, shape),
+    },
+  };
+}
+
+/** Up to the next EXTEND_STEP_M. */
+function stepUp(m, cfg) {
+  const step = cfg.FERRY.EXTEND_STEP_M;
+  return Math.max(step, Math.ceil(m / step) * step);
+}
+
+/**
+ * The way through `middle` (as wayAlong) in the shape it needs, worked out from where and by how much each try fails
+ * (none tried at random): first none of the extras; where it comes too low while still climbing, a longer climb-out
+ * straight on by what it lacked there at FERRY.CLIMB_GRADIENT (EXTEND_STEP_M at a time, CLIMB_OUT_MAX_M more at
+ * most), or, where the climb-out meets the ground or that gets it no farther, as many whole turns first as climb it
+ * (CLIMB_TURNS_MAX at most);
+ * where it comes in too high, a longer line-up by what it has too much at DESCENT_MS (LINE_UP_MAX_M at most), or,
+ * where the line-up meets the ground or that brings it no lower, as many whole turns at the line-up as come down by it
+ * (DESCENT_TURNS_MAX); where
+ * it meets the ground in its turns, they go the other way round (once each). Each turn to the side where the ground
+ * round the circle is lower first. TURN_TRIES_MAX tries at most. -> the way, or null.
+ */
+export function wayInShape(ctx, start, middle, arrival, withStart) {
+  const F = ctx.cfg.FERRY;
+  const turnM = TAU * ctx.r;
+  const downPerM = F.DESCENT_MS / F.DESCENT_SPEED_MS;
+  if (!lineUpClear(ctx, arrival, F.LINE_UP_MIN_M)) return null;
+  const shape = {
+    climb: 0, climbSide: turnSide(ctx.grid, start, ctx.climbR), outM: 0,
+    descent: 0, descentSide: 0, lineUpM: F.LINE_UP_MIN_M,
+  };
+  const flipped = { climb: false, descent: false };
+  const blocked = { out: false, lineUp: false };
+  let lowS = -Infinity;
+  let highM = Infinity;
+  for (let n = 0; n < F.TURN_TRIES_MAX; n++) {
+    if (!shape.descentSide) shape.descentSide = turnSide(ctx.grid, lineUpPose(arrival, ctx.cfg, shape.lineUpM), ctx.r);
+    const tried = wayAlong(ctx, start, middle, arrival, shape, withStart);
+    if (!tried) return null;
+    if (tried.way) return tried.way;
+    const p = tried.partS;
+    if (tried.why === 'floor') return null;
+    if (tried.why === 'high') {
+      const moreM = tried.overM / downPerM;
+      // a longer line-up that comes in no lower (straight on along it anyway): turns instead
+      if (shape.lineUpM > F.LINE_UP_MIN_M && tried.overM >= highM - 1) {
+        blocked.lineUp = true;
+        shape.lineUpM = F.LINE_UP_MIN_M;
+        shape.descentSide = 0;
+      }
+      highM = tried.overM;
+      if (!blocked.lineUp && shape.lineUpM + moreM <= F.LINE_UP_MAX_M) {
+        shape.lineUpM = Math.min(F.LINE_UP_MAX_M, shape.lineUpM + stepUp(moreM, ctx.cfg));
+        shape.descentSide = 0;
+        continue;
+      }
+      shape.descent += Math.max(1, Math.ceil(tried.overM / (turnM * downPerM)));
+      if (shape.descent > F.DESCENT_TURNS_MAX) return null;
+      continue;
     }
+    // low: in its turns, the other way round
+    const where = tried.s <= p.out ? 'climb' : tried.s < p.middle ? 'out'
+      : tried.s >= p.descent && tried.s < p.lineUp ? 'descent' : tried.s >= p.lineUp ? 'lineUp' : 'middle';
+    if ((where === 'climb' || where === 'descent') && shape[where] > 0) {
+      if (flipped[where]) return null;
+      flipped[where] = true;
+      shape[where + 'Side'] = -shape[where + 'Side'];
+      continue;
+    }
+    if (where === 'lineUp' && shape.lineUpM > F.LINE_UP_MIN_M) {
+      // the longer line-up meets the ground: down in turns instead
+      blocked.lineUp = true;
+      shape.lineUpM = F.LINE_UP_MIN_M;
+      shape.descentSide = 0;
+      shape.descent = Math.max(1, shape.descent);
+      continue;
+    }
+    if (!tried.climbing) return null;
+    const moreM = tried.needM / F.CLIMB_GRADIENT;
+    // a longer climb-out that meets the ground, or meets it no later on (straight on toward it): turns instead
+    if (where === 'out' || (shape.outM > 0 && tried.s <= lowS + 1)) {
+      blocked.out = true;
+      shape.outM = 0;
+    }
+    lowS = tried.s;
+    if (!blocked.out && shape.outM + moreM <= F.CLIMB_OUT_MAX_M) {
+      shape.outM += stepUp(moreM, ctx.cfg);
+      continue;
+    }
+    shape.climb += Math.max(1, Math.ceil(tried.needM / (TAU * ctx.climbR * F.CLIMB_GRADIENT)));
+    if (shape.climb > F.CLIMB_TURNS_MAX) return null;
   }
   return null;
 }
 
 /**
- * The way to the line-up straight (wayByLineUp), else, where it does not fly (but for coming in high: wayByLineUp's
- * orbit or longer line-up was tried), by a base point BASE_SIDE_M to one side of the line-up and then the other (the
- * side the way comes from first), and failing that a whole circuit: a downwind point DOWNWIND_M past the final's start
- * abeam it, the base point, the turn onto the final, as a pilot flies a circuit. -> as wayByLineUp.
+ * The shortest way straight from `start` to the final of `arrival`: each Dubins path (ferry-geo-model.js dubinsPaths,
+ * the WORDS_MAX shortest) from the end of the climb-out to the line-up, in the shape it needs (wayInShape); none tried
+ * that could not be shorter than one found. -> the way, or null.
  */
-function wayByCircuit(grid, head, from, startHeightM, arrival, cfg, fly) {
-  const F = cfg.FERRY;
-  const straight = wayByLineUp(grid, head, from, startHeightM, arrival, cfg, fly, 0);
-  const flown = straight.flown;
-  if (straight.way || !flown || flown.why === 'high' || flown.why === 'lost' || flown.why === 'budget') return straight;
-  const r = arrival.runway;
-  const farOff = Math.hypot(flown.x - arrival.join.x, flown.z - arrival.join.z) > F.LINE_UP_MAX_M;
-  if ((flown.why === 'ground' || flown.why === 'blocked') && farOff) return straight;
-  const first = offLineM(r.x, r.z, r.headingDeg, from.x, from.z) >= 0 ? 1 : -1;
-  for (const downwindM of [0, F.DOWNWIND_M]) {
-    for (const side of [first, -first]) {
-      const based = wayByLineUp(grid, head, from, startHeightM, arrival, cfg, fly, side, downwindM);
-      if (based.way) return based;
-    }
+export function directWay(ctx, start, arrival, withStart) {
+  const F = ctx.cfg.FERRY;
+  let found = null;
+  for (const path of dubinsPaths(start, lineUpPose(arrival, ctx.cfg), ctx.r).slice(0, F.WORDS_MAX)) {
+    if (found && path.m + F.LINE_UP_MIN_M >= found.lengthM) break;
+    // with a longer climb-out or line-up, the same word between the new ends
+    const middle = (from, to) => {
+      const same = dubinsPaths(from, to, ctx.r).find(w => w.word === path.word);
+      return same ? pathPart(ctx.grid, from, same.segs, ctx.cfg) : null;
+    };
+    const way = wayInShape(ctx, start, middle, arrival, withStart);
+    if (way && (!found || way.lengthM < found.lengthM)) found = way;
   }
-  return straight;
+  return found;
 }
 
 /**
- * The way by `head` (points flown first) and on from `from` over the low ground to a line-up point LINE_UP_MIN_M out
- * along the centreline (side 1 or -1: BASE_LINE_UP_M out, by a base point BASE_SIDE_M to that side of it first, and
- * with downwindM, by a downwind point that far past the final's start abeam it before that), then the final. Where
- * the flight in the planner's head (fly) comes in too high, an orbit
- * there to come down (orbitAt), else a line-up farther out (long enough to come down); where it comes in off the line,
- * or meets the ground near the line-up (in the turn onto it), one LINE_UP_STEP_M farther out. -> { way } when flown,
- * else { flown } (the last flight tried, or null when there was no way over the low ground).
+ * The way round the high ground: the low way's points (ferry-path-model.js lowWay, over the water and the low ground)
+ * flown over, a turn then straight to each (turnToward), then one of the DETOUR_ENDS_MAX shortest Dubins paths from
+ * the last to the line-up, in the shape it needs (wayInShape). -> the first that flies, or null.
  */
-function wayByLineUp(grid, head, from, startHeightM, arrival, cfg, fly, side, downwindM) {
-  const F = cfg.FERRY;
-  const heading = arrival.runway.headingDeg;
-  const joinH = arrival.joinHeightM;
-  const join = xz(arrival.join);
-  let lineUpM = side ? F.BASE_LINE_UP_M : F.LINE_UP_MIN_M;
-  let flown = null;
-  for (let tries = 0; tries < F.LINE_UP_TRIES; tries++) {
-    const lineUp = pointFrom(join.x, join.z, heading, -lineUpM, 0);
-    const base = side ? pointFrom(lineUp.x, lineUp.z, heading, 0, side * F.BASE_SIDE_M) : null;
-    const downwind = base && downwindM ? pointFrom(base.x, base.z, heading, lineUpM + downwindM, 0) : null;
-    const legs = lowWay(grid, from, downwind || base || lineUp, startHeightM, cfg);
-    if (!legs) return { flown };
-    const heights = legs.slice(1).map(p => p.heightM);
-    const route = head.concat(legs.slice(1).map(xz));
-    if (downwind) {
-      route.push(xz(base));
-      heights.push(Math.max(joinH, legHeightM(groundUnder(grid, downwind, base), cfg)));
-    }
-    if (base) {
-      route.push(lineUp);
-      heights.push(Math.max(joinH, legHeightM(groundUnder(grid, base, lineUp), cfg)));
-    }
-    const before = head.map(() => heights[0] || joinH).concat(heights);
-    flown = fly(route.concat([join]), before.concat([joinH]));
-    if (flown.ok) return { way: flown.way };
-    if (flown.why === 'high') {
-      const turns = Math.ceil((flown.heightM - joinH + F.ORBIT_MARGIN_M) / (2 * Math.PI * F.ORBIT_RADIUS_M * F.DESCENT_MS / F.DESCENT_SPEED_MS));
-      if (turns <= F.ORBIT_TURNS_MAX) {
-        for (const side of [1, -1]) {
-          const orbit = orbitAt(grid, lineUp, heading, side, turns, before[before.length - 1], joinH, cfg);
-          const circled = fly(route.concat(orbit.points, [join]), before.concat(orbit.heights, [joinH]));
-          if (circled.ok) return { way: circled.way };
-        }
+export function detourWay(ctx, start, arrival, withStart) {
+  const { grid, cfg, r } = ctx;
+  const legs = lowWay(grid, start, lineUpPose(arrival, cfg), start.heightM, cfg);
+  if (!legs) return null;
+  const inner = legs.slice(1, -1);
+  for (let end = 0; end < cfg.FERRY.DETOUR_ENDS_MAX; end++) {
+    const middle = (from, to) => {
+      const segs = [];
+      let pose = from;
+      for (const p of inner) {
+        const turn = turnToward(pose, p, r);
+        if (!turn) continue;
+        segs.push(...turn);
+        pose = endOf(pose, turn, r);
       }
-    }
-    const nearLineUp = (flown.why === 'ground' || flown.why === 'blocked') && Math.hypot(flown.x - lineUp.x, flown.z - lineUp.z) < F.TURN_NEAR_M;
-    if ((flown.why !== 'high' && flown.why !== 'line' && flown.why !== 'turn' && !nearLineUp) || lineUpM >= F.LINE_UP_MAX_M) return { flown };
-    const longer = flown.why === 'high' ? (flown.heightM - joinH) / F.DESCENT_MS * F.DESCENT_SPEED_MS : F.LINE_UP_STEP_M;
-    lineUpM = Math.min(F.LINE_UP_MAX_M, lineUpM + longer);
+      const last = dubinsPaths(pose, to, r)[end];
+      return last ? pathPart(grid, from, segs.concat(last.segs), cfg) : null;
+    };
+    const way = wayInShape(ctx, start, middle, arrival, withStart);
+    if (way) return way;
   }
-  return { flown };
+  return null;
 }
 
 function arrivalPlan(arrival) {
@@ -188,16 +316,6 @@ function arrivalPlan(arrival) {
     kind: 'arrive', runway: arrival.runway, taxi: arrival.taxi, berthHeadingDeg: arrival.berthHeadingDeg,
     cruiseHeightM: arrival.joinHeightM,
   };
-}
-
-/** An arrival placed at the start of the final (as spawn-model.js's arrive plan), on to the mooring off the dock. */
-function finalPlan(arrival, cfg) {
-  const plan = arrivalPlan(arrival);
-  plan.place = {
-    x: arrival.join.x, y: arrival.joinHeightM + cfg.UNITS.FLOAT_DEPTH_M, z: arrival.join.z, headingDeg: arrival.runway.headingDeg,
-    speedMs: cfg.SPEEDS.PLACE_INBOUND_MS, onWater: false,
-  };
-  return plan;
 }
 
 function mooredPlace(moor) {
@@ -209,13 +327,6 @@ function airPlace(at, toward, heightM, cfg) {
     x: at.x, y: heightM + cfg.UNITS.FLOAT_DEPTH_M, z: at.z, headingDeg: bearingDeg(toward.x - at.x, toward.z - at.z),
     speedMs: cfg.SPEEDS.PLACE_CRUISE_MS, onWater: false,
   };
-}
-
-/** Where the way of a take-off begins in the planner's head: at the lift-off, holding the run's heading, climbing. */
-function liftOff(departure, cfg) {
-  const r = departure.runway;
-  const p = pointFrom(r.x, r.z, r.headingDeg, cfg.DEPARTURE.LIFTOFF_M, 0);
-  return { x: p.x, z: p.z, trackDeg: r.headingDeg, heightM: cfg.HEIGHTS.AIRBORNE_M, holdDeg: r.headingDeg, climbing: true };
 }
 
 /** A way's score: its length and its final's, more for each downwind take-off or landing and for the taxiing. */
@@ -266,10 +377,12 @@ function cutAt(full, fraction, cfg) {
  *   route(from, to): the flight in a calm, as the company's route takes it: null when none fits, else { km (of the
  *     way from the end of the climb-out to the start of the final: the cruise), path ([{ x, z }]: that way, the
  *     points a start { kind: 'air', fraction } is cut along) }
- * }. Of the take-offs and landings that fit, the shortest way flown, into the wind where it can.
+ * }. Of the take-offs and landings that fit, the shortest way that flies, into the wind where it can.
  */
 export function createFerryPlanner(heightAt, cfg) {
-  const grid = createGroundGrid(heightAt, cfg.FERRY.GRID_M);
+  const F = cfg.FERRY;
+  const grid = createGroundGrid(heightAt, F.GRID_M);
+  const ctx = createWayContext(grid, cfg);
   const docks = new Map();
   const ways = new Map();
 
@@ -283,20 +396,25 @@ export function createFerryPlanner(heightAt, cfg) {
     return d;
   }
 
-  /** The way for one take-off and landing (kept, unless the budget ran out while it was worked out). */
-  function wayOf(from, departure, to, arrival, budget) {
-    const key = from.id + '/' + departure.key + '>' + to.id + '/' + arrival.key;
-    if (ways.has(key)) return ways.get(key);
-    budget.spent = false;
-    const way = wayToFinal(grid, liftOff(departure, cfg), departure.out, arrival, cfg, null, budget);
-    if (way || !budget.spent) ways.set(key, way);
-    return way;
+  /** The way for one take-off and landing, straight or round (`kind`), kept: the ground does not change. */
+  function wayOf(kind, from, departure, to, arrival) {
+    const key = kind + ':' + from.id + '/' + departure.key + '>' + to.id + '/' + arrival.key;
+    if (!ways.has(key)) {
+      const build = kind === 'direct' ? directWay : detourWay;
+      ways.set(key, build(ctx, climbOutStart(departure, cfg), arrival, true));
+    }
+    return ways.get(key);
+  }
+
+  /** Does a way go far round: longer than DETOUR_SHARE times the straight line from its start to the final? */
+  function farRound(way, start, arrival) {
+    return way.lengthM > F.DETOUR_SHARE * Math.hypot(arrival.join.x - start.x, arrival.join.z - start.z);
   }
 
   /**
-   * The best take-off, landing and way between: the ways worked out in order of their straight length, while one could
-   * still be shorter, the WAYS_MAX shortest at most, and FLIGHTS_MAX flights in the planner's head in all (so a pair
-   * of docks hemmed in by ridges costs no more than a moment).
+   * The best take-off, landing and way between: of the WAYS_MAX pairs nearest each other (in order of their straight
+   * length, while one could still be shorter), the way straight there, and, when it goes far round or there is none,
+   * the way round the high ground. The shortest by score kept.
    */
   function best(from, to, wind) {
     const departures = windOrder(dockOf(from).departures, wind, cfg);
@@ -304,20 +422,23 @@ export function createFerryPlanner(heightAt, cfg) {
     const tries = [];
     for (const departure of departures) {
       for (const arrival of arrivals) {
-        const straightM = Math.hypot(arrival.join.x - departure.runway.x, arrival.join.z - departure.runway.z);
-        tries.push({ departure, arrival, least: scoreOf(straightM - cfg.DEPARTURE.LIFTOFF_M, departure, arrival, wind, cfg) });
+        const straightM = Math.hypot(arrival.join.x - departure.out.x, arrival.join.z - departure.out.z);
+        tries.push({ departure, arrival, least: scoreOf(straightM, departure, arrival, wind, cfg) });
       }
     }
     tries.sort((p, q) => p.least - q.least);
     let found = null;
-    const budget = { left: cfg.FERRY.FLIGHTS_MAX, spent: false };
-    for (const t of tries.slice(0, cfg.FERRY.WAYS_MAX)) {
-      if (found && t.least >= found.score) break;
-      if (budget.left <= 0) break;
-      const way = wayOf(from, t.departure, to, t.arrival, budget);
-      if (!way) continue;
+    const take = (t, way) => {
+      if (!way) return;
       const score = scoreOf(way.lengthM, t.departure, t.arrival, wind, cfg);
       if (!found || score < found.score) found = { departure: t.departure, arrival: t.arrival, way, score };
+    };
+    for (const t of tries.slice(0, F.WAYS_MAX)) {
+      if (found && t.least >= found.score) break;
+      const direct = wayOf('direct', from, t.departure, to, t.arrival);
+      take(t, direct);
+      if (direct && !farRound(direct, t.departure.out, t.arrival)) continue;
+      take(t, wayOf('detour', from, t.departure, to, t.arrival));
     }
     return found;
   }
@@ -332,20 +453,20 @@ export function createFerryPlanner(heightAt, cfg) {
       route: found.way.route,
       legHeightsM: found.way.legHeightsM,
       cruiseHeightM: found.way.cruiseHeightM,
+      shape: found.way.shape,
       arrival: arrivalPlan(found.arrival),
     };
   }
 
-  /** From where a gone-round aircraft is: a way to one of the landings, the shortest (FLIGHTS_MAX flights in all). */
+  /** From where a gone-round aircraft is: the shortest way to one of the landings, straight there or round. */
   function fromHere(to, start, wind) {
     const origin = {
-      x: start.x, z: start.z, trackDeg: start.headingDeg || 0, heightM: start.heightM || cfg.HEIGHTS.GO_AROUND_M,
-      holdDeg: null, climbing: true,
+      x: start.x, z: start.z, headingDeg: start.headingDeg || 0, heightM: start.heightM || cfg.HEIGHTS.GO_AROUND_M,
+      climbing: true,
     };
     let found = null;
-    const budget = { left: cfg.FERRY.FLIGHTS_MAX, spent: false };
     for (const arrival of windOrder(dockOf(to).arrivals, wind, cfg)) {
-      const way = wayToFinal(grid, origin, null, arrival, cfg, null, budget);
+      const way = directWay(ctx, origin, arrival, false) || detourWay(ctx, origin, arrival, false);
       if (!way) continue;
       const score = scoreOf(way.lengthM, null, arrival, wind, cfg);
       if (!found || score < found.score) found = { arrival, way, score };
@@ -354,7 +475,7 @@ export function createFerryPlanner(heightAt, cfg) {
     return {
       kind: 'ferry', place: airPlace(origin, found.way.route[0], origin.heightM, cfg), taxi: [], runway: null, waitS: 0,
       route: found.way.route, legHeightsM: found.way.legHeightsM, cruiseHeightM: found.way.cruiseHeightM,
-      arrival: arrivalPlan(found.arrival),
+      shape: found.way.shape, arrival: arrivalPlan(found.arrival),
     };
   }
 
@@ -363,9 +484,7 @@ export function createFerryPlanner(heightAt, cfg) {
     if (start.kind === 'air' && start.fraction == null) return fromHere(to, start, w);
     const found = best(from, to, w);
     if (!found) return null;
-    if (start.kind === 'final') return finalPlan(found.arrival, cfg);
-    const full = fullPlan(from, found, start.waitS);
-    return start.kind === 'air' ? cutAt(full, start.fraction, cfg) : full;
+    return ferryFrom(fullPlan(from, found, 0), start, cfg);
   }
 
   function route(from, to) {
@@ -376,6 +495,26 @@ export function createFerryPlanner(heightAt, cfg) {
   }
 
   return { plan, route, grid };
+}
+
+/**
+ * The ferry from where `start` puts it, out of the whole flight (a plan from the mooring, as plan() gives it for
+ * { kind: 'moored' }): moored, waiting start.waitS; in the cruise (start.fraction, cutAt); or at the start of the final
+ * (an arrival plan). Pure and cheap: the work game asks for the whole flight once (off the page's thread) and cuts it
+ * where its run is when the aircraft is shown.
+ */
+export function ferryFrom(full, start, cfg) {
+  if (start.kind === 'final') {
+    const join = full.route[full.route.length - 1];
+    const plan = Object.assign({}, full.arrival);
+    plan.place = {
+      x: join.x, y: plan.cruiseHeightM + cfg.UNITS.FLOAT_DEPTH_M, z: join.z, headingDeg: plan.runway.headingDeg,
+      speedMs: cfg.SPEEDS.PLACE_INBOUND_MS, onWater: false,
+    };
+    return plan;
+  }
+  const moored = Object.assign({}, full, { waitS: Math.max(0, (start.kind === 'moored' && start.waitS) || 0) });
+  return start.kind === 'air' ? cutAt(moored, start.fraction, cfg) : moored;
 }
 
 /** One ferry with a planner of its own (a test, a one-off): createFerryPlanner(world.heightAt).plan(...). */

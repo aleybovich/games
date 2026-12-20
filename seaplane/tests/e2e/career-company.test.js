@@ -38,6 +38,13 @@ async function parkAt(id) {
   sim.debug.reset({ x: record.berthX, z: record.berthZ, headingDeg: (record.approachHeadingDeg + 180) % 360 });
 }
 
+/** Waits until the traffic's worker has worked out every ferry asked of it (they come in the background). */
+async function plansDone() {
+  const traffic = window.SeaplaneSim.service('traffic');
+  for (let i = 0; i < 600 && traffic.ferryStats().pending > 0; i++) await new Promise(resolve => setTimeout(resolve, 50));
+  return traffic.ferryStats();
+}
+
 /** Opens the Work tab on the Company view, waits for the routes to be checked (a ferry each way), and reads it. */
 async function openCompany() {
   const sim = window.SeaplaneSim;
@@ -287,6 +294,9 @@ test('with Air traffic on, the company aircraft is in the world: kept, its regis
     const hire = route => window.SeaplaneSim.service('career').hire(route);
     assert.equal(await traffic.evaluate(hire, { a: FOSSLI, b: 'nowhere' }), 'route', 'only docks found');
     assert.equal(await traffic.evaluate(hire, { a: FOSSLI, b: 'home' }), null);
+    // the run's ferry is worked out in the background (the traffic's worker): the aircraft shows once it is known
+    const stats = await traffic.evaluate(plansDone);
+    assert.deepEqual([stats.worker, stats.pending], [true, 0], 'planned in the worker');
     await traffic.advance(3);
     const seen = await traffic.evaluate(() => {
       const sim = window.SeaplaneSim;

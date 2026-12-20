@@ -915,6 +915,10 @@ chunkSize                      1000 (m)
 home                           { x, z, heading } where every task starts (heading in radians): the home berth, off
                                the west shore of the start bay beside the home dock (START, js/core/home-site.js)
 shelterAt(x, z, windDirX, windDirZ)   -> 0..1 wind shelter of the water at (x, z), see 4.4.2
+terrainSource()                -> the terrain function as source text (js/core/terrain.js TERRAIN_SRC: its noise,
+                               seeds and terrainHeight). Run in a Web Worker as new Function(source +
+                               'return terrainHeight;')() it gives the same heights as heightAt to the bit; the
+                               chunk builder's worker and the traffic's ferry planner worker (4.26) use it
 cabins(minSegs)                -> cabin records of the chunks loaded right now (near the aircraft); with minSegs
                                only those of chunks at least that detailed (segments per side: the near ones;
                                from 32 a chunk carries the cabin model, so 64 is "close enough to make out")
@@ -2438,8 +2442,9 @@ company()            -> Coast Air (4.18.4): a copy of { v, clockS, earnedUsd, ru
                         nextPriceUsd; each pilot with now ({ phase, from, to, leftS, x, z }) and aircraft (the
                         traffic id of the aircraft in the world, or null)
 hire({ a, b })       -> hires the next pilot on the route between docks a and b (ids: 'home' or a cabin found): null,
-                        or why not: 'full' | 'away' (not at a dock) | 'route' | 'money'
-setRoute(pilotId, { a, b }) -> null, or 'away' | 'unknown' | 'route' | 'same'
+                        or why not: 'full' | 'away' (not at a dock) | 'route' | 'money' | 'checking' (whether a
+                        company aircraft can fly it is still being worked out in the background)
+setRoute(pilotId, { a, b }) -> null, or 'away' | 'unknown' | 'route' | 'same' | 'checking'
 companyDocks()       -> the docks a route may join: home and the cabins found, [{ id, name, x, z }]
 ```
 - **Files.** Numbers: `config.js`, `hangar-config.js`. Pure models: `job-model.js` (one job), `board-model.js`
@@ -2825,9 +2830,11 @@ Air**, who fly for it and earn while the player plays.
   dock (as in the hangar) on a route: two different docks found (home and the cabins), 1 to 25 km apart berth to
   berth, picked with two native selects (From: where the aircraft is; To: the nearest that fits), with what the
   route earns. **Only routes a company aircraft can fly in full are offered**: each pair is asked of the traffic's
-  `ferryRoute` (a ferry flown both ways, 4.26), one pair at a time while the menu is open (a "Checking routes" line
-  until done, the view redrawn at most every 1.5 s), and kept for the session; a pair with no ferry either way is
-  not listed. The route's km is the ferry's cruise each way (`wayKm`, saved with it), which sets the run's time. No wages, no upkeep, no crashes, no firing. A pilot's route can be changed at a dock (free; the run
+  `ferryRouteKm` (a ferry flown both ways, 4.26), which never plans on the page's thread. Pairs among home and the
+  cabins within 25 km of home come from the table shipped with the game (`ferry-routes.json`), so the picker is
+  instant there; a pair with a dock beyond it is worked out in the traffic's Web Worker and saved (a "Checking N more
+  docks" line until known; the view is drawn again on `traffic:route`, at most every 0.4 s). A pair with no ferry
+  either way is not listed; `hire` and `setRoute` say `'checking'` while a pair is not known yet. The route's km is the ferry's cruise each way (`wayKm`, saved with it), which sets the run's time. No wages, no upkeep, no crashes, no firing. A pilot's route can be changed at a dock (free; the run
   under way is given up unpaid and the next starts at the new route's first dock). Names come from `PILOT_NAMES`
   by the journey's seed; registrations are the player's family, the last letter changed (C-GFLT: C-GFLA, C-GFLB,
   C-GFLC; `companyRegistration`).
@@ -2856,10 +2863,16 @@ Air**, who fly for it and earn while the player plays.
   'beaver')`, 4.18 hangar: the factory scheme is the Beaver's red and white), with the pilot's registration. It starts where the run is: moored off the first dock
   while loading (`wantedStart`), at the start of the take-off, in the cruise (never nearer than `POP_MIN_M`, 1.4 km,
   to the player: no pop-in; placed along the ferry's own way, `alongPath`), or on the final early in the arrival.
-  Its flight is a **ferry** (`planFerry`, 4.26): moor, taxi, take off, the way, the final, land and moor off the far
-  dock, every route offered having one. Moored off a dock it is given the next run's flight from there
-  (`nextFlightFor`); one that went round is given a way from where it is back to the final (none from there: again
-  every 15 s from farther on, six times, then it flies on and goes). Beyond `HIDE_M` (6.5 km)
+  Its flight is a **ferry** (4.26): moor, taxi, take off, the way, the final, land and moor off the far dock, every
+  route offered having one. **No flight is planned on the page's thread**: the whole ferry of a run is asked of the
+  traffic's worker once (`planFerrySoon`, from the mooring) while the run is within `HIDE_M` of the player (and at
+  the hire), and the flight from where the run is cut from it at once (`ferryFrom`); the aircraft appears at the
+  look after the plan arrives (a fraction of a second to a few seconds). The run after the one in view (from its far
+  dock, back) is asked while it flies, so moored off a dock it is given the next run's flight from there
+  (`nextFlightFor`) as soon as it is due. One that went round is given a way from where it is back to the final,
+  asked in the background while it flies on; a way that comes more than 4 s of played time after it was asked is
+  asked again from where the aircraft is then (none from there: again every 15 s from farther on, six tries in all,
+  then it flies on and goes). Beyond `HIDE_M` (6.5 km)
   it goes and the run is only the run again. The run and the aircraft agree: an aircraft in view that moors at the
   run's dock is paid then, even early; one still flying there holds the pay up to `HOLD_MAX_S` (380 s: a long taxi or a circuit makes a flight longer than its run; 99 % of the ferries near home moor within it) past the run's
   time. A reset or rewind clears traffic within 600 m: the company aircraft is then shown again where its run is now
@@ -2875,11 +2888,13 @@ Air**, who fly for it and earn while the player plays.
 - **Tests.** Unit: `tests/unit/career-company.test.js` (runs, pay, hiring and its blocks, names and registrations,
   the clock in small and Turbo-sized steps, the hold and the early arrival, route changes, the save; sight, where an
   aircraft starts, the next flight; the Company view), `career-goal.test.js` (the pilot goal, the Coast Air total),
-  `career-balance.test.js` (the rates), `traffic/ferry-model.test.js`. Browser: `tests/e2e/career-company.test.js`
+  `career-balance.test.js` (the rates), `traffic/ferry-model.test.js`, `traffic/ferry-routes.test.js`,
+  `ferry-routes.test.js` (the table). Browser: `tests/e2e/career-company.test.js`
   (the view with one dock and with two, hiring, a run paid with its note, the pause menu stopping the clock for ten
   minutes of real frames, Turbo 4x, a rewind keeping the money and the clock, no time on a wreck, a reload; with Air
   traffic on, the company aircraft kept, its registration and the player's paint, shown again after a reset and a
-  rewind, a whole run flown in sight from the mooring to the far mooring; the money chip at the moment of pay). Screenshots
+  rewind, a whole run flown in sight from the mooring to the far mooring, its ferry planned in the worker; the money
+  chip at the moment of pay). Screenshots
   `career-company-hire-*`, `career-company-hired-*`.
 
 ### 4.19 Time of day and weather: `sim.service('atmosphere')`
@@ -3537,37 +3552,93 @@ traffic. Scenarios pass 45 %, arrive 30 %, depart 25 % (`spawn-model.js`, pure):
   along a low route.
 - No place for an arrival or a departure: a pass. No pass either (mountains everywhere): try again in 20 s.
 
-**A ferry** (`ferry-model.js` with `ferry-docks-model.js`, `ferry-path-model.js` and `ferry-fly-model.js`, all pure;
+**A ferry** (`ferry-model.js` with `ferry-docks-model.js`, `ferry-path-model.js` and `ferry-geo-model.js`, all pure;
 the work game's company, 4.18.4, asks for one with `planFerry` and `ferryRoute`): one flight from a dock to another the
 whole way. Moored off the first dock (`mooringSpot`: 35 to 85 m out from the berth toward the approach point and 45 to
 65 m to one side, on water 2.5 m deep all round that it can taxi to; never the player's berth), taxi, take off along
 a run (each direction with 750 m of water and a clear climb-out, into the wind first; home is a record of its own,
 `homeDockRecord`), climb out 800 m, then the way to the final at the other dock, land, taxi and moor. The landings
 (`arrivalOptions`): each heading every 15° whose final of 3, 2.2 or 1.5 km has a clear glide path, every final that
-fits. **The way** (`ferry-path-model.js`): over a 150 m grid of the ground (cached heights), the cheapest way over the
-water and the low ground (a metre over ground costs more by its height, none over 700 m nor over ground the aircraft
-cannot have climbed over by then), cut into straight legs, each flown 140 m over the ground under it. To the final:
-straight in when the way comes within 25° of the centreline; else to a line-up point 1.5 km out along it (made longer
-where it comes in high or off the line, an orbit of up to three turns of 750 m over the water there to come down where
-the ridges are high); else a circuit, a base point 1.2 km to a side of a 0.9 km line-up, or a whole circuit with a
-downwind point abeam the final first; where the way meets the ground or must turn back low soon after the climb-out, a
-turn to a side first (300 m or 1.8 km on, climbing straight out first). **Every way is flown in the planner's head
-first** (`ferry-fly-model.js` `flyWay`): a point that turns at the autopilot's bank (passing each point as the pilot
-does, `plan-model.js` `pointPassed`), climbs at 11 % after the take-off at the clean climb speed (82 kt, so it turns
-tighter there, as the aircraft does), holds each leg's height and the pilot's terrain floor (the ground ahead plus
-130 m), and fails where the pilot would turn away from ground ahead (`legEscapeDeg`: such turns are not to be
-foreseen), where it comes within 60 m of the ground (0.6 of its height low down), where it turns back more than 160°
-without 1.6 km of room either way round, or where it is not lined up and down to the glide path at the start of the
-final. Only a way flown so is
-planned. Of the take-offs and landings, the 40 shortest pairs are tried and the shortest way flown is kept (one that
-takes off or lands downwind counting 20 km longer). No way fits: null (the company does not offer such a route). On the
-last leg the pilot joins the extended centreline (at most 25° across it); a ferry on its last leg climbs only to the
-start of the glide path (`plan-model.js`). After the landing it taxis to the mooring and stays there, the engine off,
-until it is given its next flight (`replan`). An aircraft spawned with `keep` is never gone by the traffic's own rules
-but beyond 9 km or as a wreck, and does not count toward the density. A planner (`createFerryPlanner`) keeps the grid,
-the docks' options and every way worked out, so a dock pair costs its first plan (a quarter of a second to two seconds
-in headless Chromium), little after. Measured over the 46 docks within 12 km of home and every ordered pair 1 to 25 km
-apart: see PLAN row 55.
+fits. **The way is built from geometry**, as an aircraft's flight management system builds one (`ferry-geo-model.js`),
+with no search by trial: the same inputs give the same way.
+- *The aircraft's limits as numbers* (`config.js` FERRY): turns of 563 m radius (49 m/s at 23.5° of bank; the
+  autopilot banks up to 25°, so the aircraft turns inside the arcs), whole turns to climb in at 454 m (45 m/s, the
+  clean climb's 82 kt and a little more); the climb counted at 10 % (the Beaver climbs about 12 %); the descent at
+  2.2 m/s at 48 m/s (the ground is cleared also at the autopilot's 2.5 m/s); the pilot's terrain floor (130 m over the
+  ground ahead, looked at as the pilot does, at 50 m/s); the take-off run and the landing's glide path and run on the
+  water are the dock's options (`ferry-docks-model.js`).
+- *The path*: a Dubins path (the shortest of straight legs and arcs at the turn radius from a position and heading to
+  another: the six words LSL, RSR, LSR, RSL, RLR, LRL, the three shortest tried) from the end of the climb-out to a
+  line-up point 300 m out on the final's extended centreline, heading along it; or, where that goes far round (more
+  than 1.25 times the straight line) or does not fly, one through the points of the way round the high ground
+  (`ferry-path-model.js` `lowWay`: over a 150 m grid of the ground, the cheapest way over the water and the low
+  ground, a metre over ground costing more by its height, none over 700 m), a turn then straight to each
+  (`turnToward`), and one of the three shortest Dubins paths from the last to the line-up.
+- *The heights*: each leg (route points every 30° of a turn and every 800 m of a straight) 140 m over the highest
+  ground round it (the grid's swath), at least 150 m, raised ahead of higher ground for a 5 % climb, and over the end
+  of the leg before (the pilot turns early); the last leg down to the start of the glide path.
+- *The check*: the path is sampled every 100 m and flown as the pilot flies it (`flyProfile`): climbing at full power
+  after the take-off, to a leg 60 m higher or to a terrain floor 60 m higher, else toward the leg's height, never under
+  the floor. It fails *low* where it comes within 60 m of the ground across its track (0.6 of its height low down) or
+  where the pilot would find the way to its next point too steep to climb over (`legEscapeDeg`'s rule: it would turn
+  away, which is not to be foreseen), *high* where it reaches the final more than 1 % of the final's length over the
+  glide path, *floor* where the pilot's floor alone holds it that high on the line-up.
+- *The shape it needs* (`wayInShape`), worked out from where and by how much it fails: too low while climbing, a
+  longer climb-out straight on by what it lacked at 10 % (500 m at a time, 4 km more at most), or where that meets the
+  ground or gets it no farther, as many whole turns first as climb it (four at most); too high, a longer line-up by
+  what it has too much at 2.2 m/s (6 km at most), or where that meets the ground or brings it no lower, as many whole
+  turns at the line-up as come down by it (three at most, held over the highest ground the pilot sees round the circle,
+  its radius plus 950 m); meeting the ground in its turns, the other way round. Ten tries at most for one path.
+Of the take-offs and landings, the 40 pairs nearest each other are tried in order while one could still be shorter,
+and the shortest way kept (one that takes off or lands downwind counting 20 km longer). No way fits: null (the
+company does not offer such a route). On the last leg the pilot joins the extended centreline (at most 25° across
+it); a ferry on its last leg climbs only to the start of the glide path (`plan-model.js`). After the landing it taxis
+to the mooring and stays there, the engine off, until it is given its next flight (`replan`). An aircraft spawned
+with `keep` is never gone by the traffic's own rules but beyond 9 km or as a wreck, and does not count toward the
+density. A planner (`createFerryPlanner`) keeps the grid, the docks' options, the way for each take-off and landing,
+and the pieces many ways share (whole turns, climb-outs, line-ups, each with the ground along it looked up once); what
+it keeps never changes what it plans, so **a plan depends only on its inputs**: the table below, the worker and the
+page give the same answers (checked: the 2,068 pairs within 12 km give the same ways with a fresh planner for each pair
+and with one planner for all). Measured over the 46 docks within 12 km of home and every ordered pair 1 to 25 km apart
+(node, one core; before: the planner that flew up to 2,000 sampled ways in its head per dock pair): 1,578 planned
+(76 %; 695 of 1,034 pairs both ways), before 1,576 (76 %; 688); the way's length over the straight line berth to berth
+median 1.56, p90 2.82, worst 12.81, before 1.42, 2.67, 11.29; planning a pair 73 ms median, 194 ms p90, 409 ms at
+worst with a planner that has planned other pairs (219, 489, 1,149 ms with a fresh planner for each), before 468 ms,
+1,667 ms, 5.9 s. **Checked by real flights** (`tests/harness/ferry-flights.mjs --pairs`, the core's flight model
+without rendering, the traffic's pilot): a fixed sample of 100 of those pairs, the hardest by kind (18 short hops under
+2.5 km, 18 over the highest ridges, 18 of the longest detours, 14 taking off more than 135° away from the other dock,
+8 each with climb turns, a longer climb-out, descent turns and a longer line-up): all 100 moored at the far dock, none
+went round, none crashed; 142 more planned pairs from earlier samples flew the same. Two limits were made more
+cautious on what the flights showed: descent turns are held over the ground round the circle (with the floor along
+the path only, 1 of 100 came in high in its turns, went round and did not get down in time), and a planned descent of
+2.2 m/s with the ground cleared at 2.5. A floor looked at toward each route point as well, or a climb to the floor
+carried on 150 m (a real flight went on 135 m once), lost a sixth of the routes and was left out.
+
+**Off the page's thread** (PLAN row 56). Planning a ferry takes tens to hundreds of milliseconds (a second at worst,
+more on a phone), so the game never does it on the page's thread:
+- **The route table** (`ferry-routes.json`, built by `node tools/gen-ferry-routes.mjs`, all cores: 10 min on 4; 134 KB, 52 KB gzipped).
+  The world is the same for every player (fixed noise seeds, cabins by a fixed rule), so the routes among home and
+  every cabin within 25 km of home (179 docks, 19,116 ordered pairs 1 to 25 km apart; 14,445 have a ferry, 6,104
+  pairs both ways; 9 docks have none) are worked out once, in node
+  with the game's own files (`vm` runs the core's terrain, cabin and home scripts as the browser does). Format: `{ v,
+  version, radiusM, minM, maxM, docks: [ids], routes: { from id: 'to index:km ...' } }` (km rounded to 0.01, a pair
+  not listed has no ferry). `version` is a hash of the planner's files (those `ferry-model.js` imports, followed),
+  `config.js`, `ferry-routes-model.js`, the core's `util.js`, `terrain.js`, `cabin-sites.js`, `dock-model.js` and
+  `home-site.js` and the table's own settings: `--check` (and `tests/unit/ferry-routes.test.js`) fails when any of
+  them changed and the table was not built again. The game fetches it once when the traffic starts
+  (`ferry-wiring.js`; `readRouteTable`, `tableRoute` in `ferry-routes-model.js`, pure).
+- **The worker** (`ferry-worker.js`, a module Web Worker, started by `ferry-client.js` when first needed). It gets the
+  terrain as source text (`sim.world.terrainSource()`, 4.7: the same heights to the bit) and its own planner, and
+  does one job at a time (`ferry-jobs-model.js`, pure: a flight before a route, a job asked twice done once):
+  `'plan'` (`planFerrySoon`) and `'route'` (`ferryRouteKm` / `ferryPath` for a pair the table does not hold, and the
+  way of a table route, for the map and where a run puts its aircraft). Routes worked out so are saved
+  (`sim.store` key `'traffic'`, `{ v: 1, version, routes: { 'a>b': km | null } }`), kept only for the same table
+  version. Each answer that makes a route known emits `traffic:route`. Where no module worker can run, or the worker
+  fails, the same jobs run on the page, one per task (`setTimeout`), with the page's own planner: the same answers,
+  later, and a frame held up while each runs.
+- **The company asks only these** (4.18.4): the picker reads `ferryRouteKm`, an aircraft's flight is cut
+  (`ferryFrom`) from the run's whole ferry asked once with `planFerrySoon`, and a gone-round aircraft's way back is
+  asked with `planFerrySoon` while it flies on.
 
 **The pilot** (`pilot-model.js`, pure) flies the plan (`plan-model.js`: cruise, climb, final, flare, rollout,
 taxi, moored, lineup, takeoff) through the autopilot (`autopilot-model.js`: Landing school's control laws, with a
@@ -3644,6 +3715,17 @@ planFerry({ from, to, start, seed })  -> a ferry (above) from dock to dock ('hom
                      { kind: 'air', x, z, headingDeg, heightM } (a way from there) | { kind: 'final' }; or null
 ferryRoute(from, to)  -> the ferry's way in a calm: { km (the cruise, from the climb-out to the final), path ([{ x, z }]) },
                      or null when no ferry can be flown between them
+                     planFerry and ferryRoute plan on the page's own thread (a quarter of a second to seconds): for
+                     tests and tools only; the game asks the four below, which never do
+planFerrySoon(spec)   -> a promise of planFerry(spec)'s plan (or null), worked out in the planner's Web Worker; the
+                     wind is the one at the from-berth when asked
+ferryFrom(plan, start)  -> the flight from where `start` puts it ({ kind: 'moored', waitS } | { kind: 'air', fraction } |
+                     { kind: 'final' }), cut from a whole ferry planned from the mooring: cheap, on the page
+ferryRouteKm(from, to)  -> the route as known now: its km (rounded to 0.01), null (no ferry), or undefined (not known
+                     yet: being worked out in the worker; 'traffic:route' tells when). From the shipped table when
+                     both docks are in it, else from what was worked out and saved before
+ferryPath(from, to)   -> that route's way ([{ x, z }]), null, or undefined (being worked out in the worker)
+ferryStats()      -> { worker (the planner's worker runs), pending (jobs waiting or under way), table (its version) }
 replan(id, plan)  -> gives aircraft `id` a new plan from where it is; false when it is not there or a wreck
 remove(id)  clear()
 dueInS()          -> seconds until the next one is due (Infinity when none is)
@@ -3655,6 +3737,12 @@ Cost, measured in headless Chromium (software GL): see PLAN piece 42. Tests: `te
 plan phases, liveries, registrations and their ink, the seeded series, the sound's level and Doppler), `tests/e2e/traffic.test.js` (the setting,
 none in Landing school, the first aircraft of a flight, a pass, an arrival to the berth, a departure, head-on
 avoidance, a collision, the map, each copy's own registration with the player's textures untouched). Pictures and an avoidance trace: `node tests/harness/traffic-shots.mjs`.
+The ferries: `traffic/ferry-model.test.js` (with a plan the same whatever was planned before, and the flight cut from
+the whole ferry the same as planned from there), `traffic/ferry-routes.test.js` (the table, the saved routes, the
+jobs, the worker's client with a stand-in worker and with none), `tests/unit/ferry-routes.test.js` (the shipped table
+current, well formed and the planner's own for sampled pairs). Every ferry flown for real by the traffic's pilot on
+the core's flight model: `node tests/harness/ferry-flights.mjs [--radius 12] [--shard i/n] [--out file]` (ok,
+ok after a go-around, gone round, crash, no plan, for each ordered pair).
 
 ## 5. Events
 
@@ -3696,7 +3784,8 @@ Events of the features so far: `wind:changed` (4.12), `aircraft:engine`, `aircra
 `flightlog:entry` (4.14), `debrief:ready` (4.17), `cabin:discovered`, `career:call`, `rescue:done` (4.18),
 `map:mark` (4.9), `aircraft:trouble` (4.13),
 `job:accepted`, `job:done`, `job:lost`, `career:money`, `career:bought` (4.18), `company:hired`,
-`company:delivered` (4.18.4), `time:changed`,
+`company:delivered` (4.18.4), `traffic:route` (4.26: `{ table }` when the route table is loaded, or `{ from, to,
+km }` when a route was worked out in the background), `time:changed`,
 `weather:changed` (4.19), `school:planned`, `school:cue`, `school:advice` (4.20), `landmark:found`, `settlement:found` (4.24).
 
 Features emit their own namespaced events (`landing:graded`, `cabin:discovered`,

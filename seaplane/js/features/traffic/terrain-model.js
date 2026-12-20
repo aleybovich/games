@@ -74,8 +74,8 @@ function lowerSide(heightAt, x, z, right, left, cfg) {
 }
 
 /**
- * The way out for the pilot of a ferry on a leg of its planned way (ferry-model.js, flown in its planner's head
- * first): null while the way along the wanted heading is open as far as the leg's end (legM) or LEG_LOOK_M, the
+ * The way out for the pilot of a ferry on a leg of its planned way (ferry-model.js, checked against this rule by its
+ * planner): null while the way along the wanted heading is open as far as the leg's end (legM) or LEG_LOOK_M, the
  * nearer, whatever lies beyond it or across the track in a turn; otherwise as escapeHeadingDeg.
  */
 export function legEscapeDeg(heightAt, x, z, wantedDeg, trackDeg, heightM, cfg, before, legM) {

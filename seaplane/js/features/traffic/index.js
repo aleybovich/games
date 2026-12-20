@@ -6,7 +6,7 @@
 import * as CFG from './config.js';
 import { RANGE, RESET_CLEAR_RADIUS_M, RETRY_S, SETTING, SHAPE, STEP, TASKS_WITH_TRAFFIC, modelShape } from './config.js';
 import { createFlight, readFlight } from './flight-model.js';
-import { createFerryPlanner, homeDockRecord } from './ferry-model.js';
+import { createFerries } from './ferry-wiring.js';
 import {
   aircraftNear, createFleet, goneReason, removeAircraft, retrySoon, scheduleNext, spawnDue, startFleet, stopFleet,
 } from './fleet-model.js';
@@ -382,25 +382,8 @@ export function install(sim) {
     return namedLook(choice);
   }
 
-  /** A dock to plan a ferry with: 'home', or a cabin record (sim.world.cabins). */
-  function dockRecord(dock) {
-    return dock === 'home' || (dock && dock.id === 'home') ? homeDockRecord(sim.world.home, CFG) : dock;
-  }
-
-  /** The ferries' planner (ferry-model.js): it remembers the ground and the ways it has worked out. */
-  let planner = null;
-  function ferryPlanner() {
-    if (!planner) planner = createFerryPlanner(sim.world.heightAt, CFG);
-    return planner;
-  }
-
-  /** A ferry where the world is now: spec { from, to (docks as dockRecord takes them), start, seed }. */
-  function ferryPlan(spec) {
-    const from = dockRecord(spec.from);
-    sim.env.wind(from.berthX, 0, from.berthZ, sim.plane.time, windNow);
-    const wind = { x: windNow.x || 0, z: windNow.z || 0 };
-    return ferryPlanner().plan(from, dockRecord(spec.to), spec.start, wind, seededRandom(spec.seed || 1));
-  }
+  /** The company's ferries (ferry-wiring.js): planned on the page, or in the background, and the routes known. */
+  const ferries = createFerries(sim, CFG);
 
   sim.provide('traffic', {
     /** The setting: 'off' | 'rare' | 'normal'. */
@@ -418,11 +401,23 @@ export function install(sim) {
     spawn: (plan, choice) => launch(plan, lookOfChoice(choice), choice).id,
     /** A ferry (ferry-model.js) from one dock to another where the world is now, or null: spec { from, to: 'home' or a
      *  cabin record, start: { kind: 'moored', waitS } | { kind: 'air', fraction } | { kind: 'air', x, z, headingDeg,
-     *  heightM } | { kind: 'final' }, seed }. */
-    planFerry: ferryPlan,
+     *  heightM } | { kind: 'final' }, seed }. Planned on the page's own thread (a quarter of a second to seconds): for
+     *  tests and tools; the game asks planFerrySoon. */
+    planFerry: ferries.planFerry,
+    /** The same ferry worked out in a Web Worker, never holding up a frame: a promise of the plan, or null. */
+    planFerrySoon: ferries.planFerrySoon,
+    /** The flight from where a start puts it, out of a whole ferry (a plan from the mooring): cheap, on the page. */
+    ferryFrom: ferries.ferryFrom,
     /** The flight from one dock to another in a calm (ferry-model.js route): { km, path: [{ x, z }] }, or null when
-     *  no ferry can fly it. */
-    ferryRoute: (from, to) => ferryPlanner().route(dockRecord(from), dockRecord(to)),
+     *  no ferry can fly it. Planned on the page's own thread: for tests and tools; the game asks ferryRouteKm. */
+    ferryRoute: ferries.ferryRoute,
+    /** That route as known now, never planned on the page's thread: its km, null (none), or undefined (being worked
+     *  out in the background; 'traffic:route' tells when). From the table shipped with the game near home. */
+    ferryRouteKm: ferries.ferryRouteKm,
+    /** That route's way ([{ x, z }]) as known now: null (none), undefined (being worked out in the background). */
+    ferryPath: ferries.ferryPath,
+    /** { worker (the planner's worker runs), pending (ferries waiting to be worked out), table (its version) }. */
+    ferryStats: ferries.ferryStats,
     /** Gives aircraft `id` a new plan from where it is (a ferry moored off the dock it came to). -> false when not there. */
     replan: (id, plan) => {
       const a = find(id);

@@ -43,3 +43,8 @@ function terrainHeight(x,z){
   if(h<-55)h=-55-(1-Math.exp(-(-55-h)/20))*12;
   return h;
 }
+/* The terrain function as source code, for a worker to build its own (js/core/chunks.js, sim.world.terrainSource):
+   the exact same functions and noise seeds, so a worker's heights are the page's to the bit. */
+const TERRAIN_SRC=['const clamp='+clamp.toString()+';','const lerp='+lerp.toString()+';','const smooth='+smooth.toString()+';',
+  mulberry32.toString(),makeNoise.toString(),fbm.toString(),ridged.toString(),
+  'const N1=makeNoise(1337),N2=makeNoise(4242),N3=makeNoise(777),N4=makeNoise(9001);',terrainHeight.toString()].join('\n');

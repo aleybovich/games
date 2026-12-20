@@ -153,9 +153,7 @@ function buildMapTile(tx,tz,T,R){
     const o=(j*R+i)*4,t=a/255;px[o]=r*t+16*(1-t);px[o+1]=g*t+34*(1-t);px[o+2]=b*t+46*(1-t);px[o+3]=255;}
   return px;
 }
-const WORKER_SRC=['const clamp='+clamp.toString()+';','const lerp='+lerp.toString()+';','const smooth='+smooth.toString()+';',
-  mulberry32.toString(),makeNoise.toString(),fbm.toString(),ridged.toString(),
-  'const N1=makeNoise(1337),N2=makeNoise(4242),N3=makeNoise(777),N4=makeNoise(9001);',terrainHeight.toString(),
+const WORKER_SRC=[TERRAIN_SRC,
   createCabinSiteSearch.toString(),'const cabinSites=createCabinSiteSearch(terrainHeight);',
   createLandmarkSearch.toString(),'const landmarkSites=createLandmarkSearch(terrainHeight,cabinSites.chunkMayHaveCabin,'+JSON.stringify(LANDMARK_KEEP_OUT)+');',
   findLandmark.toString(),instancesClearOfLandmark.toString(),

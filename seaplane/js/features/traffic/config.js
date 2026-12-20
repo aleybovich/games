@@ -147,41 +147,51 @@ export const FERRY = Object.freeze({
   CLIMB_OUT_M: 800,
   /** the final approach starts this far out on the extended centreline (m): the longest whose glide path is clear */
   FINALS_M: Object.freeze([3000, 2200, 1500]),
-  /** the leg before the final is flown along the centreline too, at least this long (m) ... */
-  LINE_UP_MIN_M: 1500,
+  /** the way ends at a line-up point this far out on the extended centreline, heading along it (m): the last leg,
+   *  which the pilot flies down to the start of the glide path along the centreline */
+  LINE_UP_MIN_M: 300,
+  /**
+   * The way is built from geometry (ferry-geo-model.js): straight legs and arcs of the turn radius of TURN_SPEED_MS
+   * (m/s, the cruise: SPEEDS.CRUISE_KT) at TURN_BANK_DEG (the autopilot banks up to AUTOPILOT.BANK_MAX_DEG, so the
+   * aircraft turns inside the arcs), sampled every PATH_STEP_M; its route points every ARC_STEP_DEG of a turn and every
+   * LEG_SPLIT_M of a straight (each leg its own height); the end of a leg is flown at the next one's height for
+   * LEG_LEAD_M (the pilot turns early, PLAN.WAYPOINT_M at most)
+   */
+  TURN_SPEED_MS: 49,
+  TURN_BANK_DEG: 23.5,
+  /** ... the whole turns to climb in first at the climb's speed (SPEEDS.CLIMB_CLEAN_KT, some 42 m/s) and a little
+   *  more; the whole turns to come down in are held over the highest ground the pilot sees round them */
+  CLIMB_TURN_SPEED_MS: 45,
+  PATH_STEP_M: 100,
+  ARC_STEP_DEG: 30,
+  LEG_SPLIT_M: 800,
+  LEG_LEAD_M: 500,
+  /** the pilot's terrain floor as the plan sees it: the ground ahead along the path (TERRAIN.LOOK_S at FLOOR_SPEED_MS,
+   *  a little over the cruise: it looks a little farther than the pilot does) plus TERRAIN.CLEARANCE_M */
+  FLOOR_SPEED_MS: 50,
+  /** the climb as the plan counts it (height per distance), at full power at the clean climb speed (the traffic's Beaver
+   *  climbs about 0.12) */
+  CLIMB_GRADIENT: 0.1,
+  /** where it must climb or come down more than the way allows: a longer climb-out straight on (CLIMB_OUT_MAX_M more at
+   *  most) or a longer line-up (LINE_UP_MAX_M at most), EXTEND_STEP_M at a time; where those meet the ground, whole
+   *  turns over open water at the start (CLIMB_TURNS_MAX at most) or at the line-up (DESCENT_TURNS_MAX);
+   *  TURN_TRIES_MAX ways tried for one path at most */
+  CLIMB_OUT_MAX_M: 4000,
   LINE_UP_MAX_M: 6000,
-  /** the line-up is made longer (to come down from where the way flown in the planner's head comes in high, or by
-   *  LINE_UP_STEP_M where it comes in off the line) this often at most */
-  LINE_UP_TRIES: 3,
-  LINE_UP_STEP_M: 1500,
-  /** a way that meets the ground within TURN_NEAR_M of the end of the climb-out (or of the line-up point) is tried
-   *  again turning first to a side there (a point TURN_SIDE_M to that side, each of TURN_AHEADS_M on; or a longer line-up) */
-  TURN_NEAR_M: 2500,
-  TURN_SIDE_M: 900,
-  TURN_AHEADS_M: Object.freeze([300, 1800]),
-  /** a way that comes in off the line (or meets the ground turning onto it) flies a circuit: a base point BASE_SIDE_M
-   *  to the side of the line-up point, then the line-up */
-  BASE_SIDE_M: 1200,
-  /** ... the line-up after a base leg at least this long (the turn onto it lines the aircraft up) */
-  BASE_LINE_UP_M: 900,
-  /** ... and failing that, a whole circuit: first a downwind point DOWNWIND_M past the final's start, abeam it */
-  DOWNWIND_M: 500,
-  /** coming in high, it first tries an orbit at the line-up point: at most ORBIT_TURNS_MAX turns round a circle of
-   *  ORBIT_RADIUS_M, a point every 360 / ORBIT_POINTS degrees */
-  ORBIT_RADIUS_M: 750,
-  ORBIT_POINTS: 6,
-  ORBIT_TURNS_MAX: 3,
-  /** the turns are enough to come down ORBIT_MARGIN_M more than the planner's flight needs (the pilot overshoots its
-   *  heights a little); the orbit is held over the ground within ORBIT_SEEN_M of its centre (as far as the pilot looks
-   *  ahead along its turn, TERRAIN.LOOK_S at about 55 m/s) */
-  ORBIT_MARGIN_M: 100,
-  ORBIT_SEEN_M: 1300,
-  /** ... long enough to come down from the cruise to the start of the glide path at this rate and speed (m/s; the
-   *  autopilot's AUTOPILOT.PATH_VS_MAX_MS bounds the rate); none when the way already comes in within STRAIGHT_IN_DEG
-   *  of the centreline (the last leg joins the centreline at most AUTOPILOT.LINE_MAX_DEG across it, plan-model.js) */
-  DESCENT_MS: 1.8,
+  EXTEND_STEP_M: 500,
+  CLIMB_TURNS_MAX: 4,
+  DESCENT_TURNS_MAX: 3,
+  TURN_TRIES_MAX: 10,
+  /** a way longer than DETOUR_SHARE times the straight line (or none) is tried round the high ground too, with each of
+   *  the DETOUR_ENDS_MAX shortest Dubins paths from the low way's last point to the line-up */
+  DETOUR_SHARE: 1.25,
+  DETOUR_ENDS_MAX: 3,
+  /** of the Dubins paths from the climb-out to a line-up, the WORDS_MAX shortest are tried */
+  WORDS_MAX: 3,
+  /** the plan comes down at this rate at this speed (m/s; the autopilot comes down at up to AUTOPILOT.PATH_VS_MAX_MS,
+   *  and the ground is cleared at that rate too) */
+  DESCENT_MS: 2.2,
   DESCENT_SPEED_MS: 48,
-  STRAIGHT_IN_DEG: 25,
   /**
    * The take-offs and landings at a dock (ferry-docks-model.js): along its own run of water first, then every
    * HEADING_STEP_DEG; from its approach point first, then from spots TAXI_SPOTS_M out from it (every 360 /
@@ -214,37 +224,15 @@ export const FERRY = Object.freeze({
   CRUISE_MIN_M: 150,
   /** a leg before a higher one climbs to it, planned at this gradient (the cruise climbs at AUTOPILOT.PATH_VS_MAX_MS) */
   CLIMB_AHEAD_GRADIENT: 0.05,
-  /**
-   * The way is flown in the planner's head first (ferry-fly-model.js) in steps of FLY_STEP_S at DESCENT_SPEED_MS, for at
-   * most FLY_LONGEST times its length; at the start of the final it must be within CAPTURE_OFF_M of the centreline and
-   * CAPTURE_DEG of its heading
-   */
-  FLY_STEP_S: 1,
-  /** the climb of the aircraft in the planner's head, at full power (the traffic's Beaver climbs about 0.12; the plan's
-   *  own climb, DEPARTURE.CLIMB_GRADIENT, is the cautious one the way over the ground is planned with) */
-  FLY_CLIMB_GRADIENT: 0.11,
-  /** a way on which the pilot would turn away from the ground (terrain-model.js legEscapeDeg) for longer than this
-   *  (s) is not flown: where its turns away take it cannot be foreseen well enough (real flights crashed after them) */
-  ESCAPE_STEPS_MAX: 0,
-  /** a way that turns more than this at a point is not flown (either way round would do: the pilot's drift decides) ... */
-  TURN_MAX_DEG: 160,
-  /** ... unless the ground within TURN_ROOM_M is low enough (a turn's whole circle either way, at the autopilot's bank) */
-  TURN_ROOM_M: 1600,
-  FLY_LONGEST: 2,
-  CAPTURE_OFF_M: 250,
-  CAPTURE_DEG: 35,
   /** a landing needs this much water ahead of where its glide path meets the water (the float and the run out, m) */
   LANDING_RUN_M: 850,
-  /** the aircraft at least this high over the ground (m; low down 0.6 of its height) this far either side at every
-   *  point, and down to the glide path by the final (no higher than this share of the final's length over it) */
+  /** along the way the aircraft at least this high over the ground across its track (m; low down 0.6 of its height),
+   *  PROFILE_SWATH_LOW_M plus its height either side, PROFILE_SWATH_M at most; and at the start of the final no higher
+   *  than this share of the final's length over the glide path */
   PROFILE_CLEARANCE_M: 60,
   PROFILE_SWATH_M: 120,
-  /** ... low down the swath is narrower: this plus the height (the take-off and the climb-out hold the run's line) */
   PROFILE_SWATH_LOW_M: 30,
   ARRIVE_HIGH_SHARE: 0.01,
-  /** a dock pair is worked out with at most this many ways flown in the planner's head (some 3 s; the ways found
-   *  first need up to some 1,700) */
-  FLIGHTS_MAX: 2000,
   /** of the take-offs and landings of two docks, the WAYS_MAX pairs nearest each other are tried at most */
   WAYS_MAX: 40,
   /** of the ways that fit, the shortest is flown; one that takes off or lands downwind (in more wind than
@@ -425,7 +413,7 @@ export const TERRAIN = Object.freeze({
   ESCAPE_STEP_M: 150,
   /** ... or when the ground straight on within CLOSE_LOOK_M does (turning from the track then, not the heading wanted) */
   CLOSE_LOOK_M: 1200,
-  /** ... a ferry on its planned way (flown first in its planner's head): only within LEG_LOOK_M along its leg */
+  /** ... a ferry on its planned way (checked against this by its planner): only within LEG_LOOK_M along its leg */
   LEG_LOOK_M: 600,
   CLIMB_GRADIENT: 0.1,
   /** turns tried, each side (degrees) */

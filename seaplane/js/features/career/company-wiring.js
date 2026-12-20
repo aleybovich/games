@@ -22,10 +22,14 @@ const RETRY_PLACE_S = 5;
  *  RETRY_AIR_MAX times, before it flies on as it is. */
 const RETRY_AIR_S = 15;
 const RETRY_AIR_MAX = 6;
-/** The routes are checked (a ferry planned each way: half a second each as a rule, a few seconds at most) one at a
- *  time between frames of the open menu; the Company view is drawn again with what is known at most this often (ms),
- *  and when all are done. */
-const CHECK_REDRAW_MS = 1500;
+/** The routes come from the table shipped with the game, or are worked out in the background (the traffic's worker);
+ *  the open Company view is drawn again with what became known at most this often (ms). */
+const ROUTE_REDRAW_MS = 400;
+/** A way back from where a gone-round aircraft is, worked out in the background while it flies on, is taken only when
+ *  it came within this much played time of being asked (s); a later one is asked again from where it is then. */
+const AIR_PLAN_FRESH_S = 4;
+/** A pilot's run is planned in the background (its whole ferry) while its aircraft could be shown within this (m). */
+const PLAN_AHEAD_M = VISUAL.HIDE_M;
 
 function copy(value) {
   return value == null ? null : JSON.parse(JSON.stringify(value));
@@ -64,11 +68,12 @@ export function createCompany(sim, journey, docks, discovery, level) {
   const mapEntries = [];
   /** The Company view: the pilot whose route is being changed, the picker's choices, and how to draw it again. */
   const ui = { editing: null, drafts: {}, refresh: null, menuOpen: false };
-  /** The ferry flown from one dock to another ('from\nto': { km, path } from the traffic's ferryRoute, or null when no
-   *  ferry can fly it), and the ways still to be worked out. */
-  const ways = new Map();
-  const toCheck = [];
-  const checker = { timer: null, drawnAt: 0 };
+  /** The way flown from one dock to another, once the traffic knows it ('from\nto': [{ x, z }], or null: none). */
+  const paths = new Map();
+  /** The whole ferry of a pilot's run, asked of the traffic in the background ('pilot/run/from/to': { pilotId, run,
+   *  plan }: plan undefined while it is worked out, null when none can be flown). */
+  const plans = new Map();
+  const redraw = { timer: null, drawnAt: 0 };
 
   const traffic = () => sim.service(TRAFFIC);
   const counting = () => journey.working() && sim.mode() === 'fly' && !plane.crashed;
@@ -106,104 +111,122 @@ export function createCompany(sim, journey, docks, discovery, level) {
     return discovery.cabins().find(cabin => cabin.id === id) || null;
   }
 
-  /* ---- the ways a company aircraft can fly ---- */
+  /* ---- the ways a company aircraft can fly (the traffic's, never worked out on the page's thread) ---- */
 
   function wayKey(aId, bId) {
     return aId + '\n' + bId;
   }
 
-  /** The ferry from dock aId to dock bId as known: { km, path }, null (none can fly it), undefined (not worked out yet). */
-  function knownWay(aId, bId) {
-    return ways.get(wayKey(aId, bId));
-  }
-
-  /** Works out the ferry from aId to bId now (the traffic's ferryRoute), and keeps it. */
-  function workOut(service, aId, bId) {
-    const key = wayKey(aId, bId);
-    if (!ways.has(key)) {
-      const from = recordOf(aId);
-      const to = recordOf(bId);
-      ways.set(key, from && to ? service.ferryRoute(from, to) : null);
-    }
-    return ways.get(key);
-  }
-
-  /** Works out the next way waiting, between frames, while the menu is open; draws the view again now and then. */
-  function checkNext() {
-    checker.timer = null;
+  /**
+   * Can a company aircraft fly the route between dock ids aId and bId in full, both ways (company-menu-model.js
+   * facts.flight): { wayKm: [there, back] }, null (no), undefined (still being worked out in the background; the view
+   * is drawn again when it is known). With no traffic (no ferries to fly) every route can: { wayKm: null }.
+   */
+  function flight(aId, bId) {
     const service = traffic();
-    if (!ui.menuOpen || !service || !toCheck.length) return;
-    const { aId, bId } = toCheck.shift();
-    workOut(service, aId, bId);
-    const now = Date.now();
-    if (ui.refresh && (!toCheck.length || now - checker.drawnAt >= CHECK_REDRAW_MS)) {
-      checker.drawnAt = now;
-      ui.refresh();
-    }
-    keepChecking();
+    if (!service) return { wayKm: null };
+    const from = recordOf(aId);
+    const to = recordOf(bId);
+    if (!from || !to) return null;
+    const there = service.ferryRouteKm(from, to);
+    const back = service.ferryRouteKm(to, from);
+    if (there === null || back === null) return null;
+    if (there === undefined || back === undefined) return undefined;
+    return { wayKm: [there, back] };
   }
 
-  function keepChecking() {
-    if (checker.timer == null && toCheck.length && ui.menuOpen) checker.timer = setTimeout(checkNext, 0);
+  /** The way the pilot's run under way flies (its points, for where the run puts the aircraft), or null (none known). */
+  function pathOf(pilot) {
+    const fromId = pilot.dir === 1 ? pilot.route.b.id : pilot.route.a.id;
+    const toId = pilot.dir === 1 ? pilot.route.a.id : pilot.route.b.id;
+    const key = wayKey(fromId, toId);
+    if (paths.has(key)) return paths.get(key);
+    const service = traffic();
+    const from = service && recordOf(fromId);
+    const to = service && recordOf(toId);
+    const path = from && to ? service.ferryPath(from, to) : undefined;
+    if (path !== undefined) paths.set(key, path);
+    return path || null;
   }
 
-  /** Asks for the way from aId to bId to be worked out (soon, in the open menu). */
-  function askWay(aId, bId) {
-    if (ways.has(wayKey(aId, bId)) || toCheck.some(item => item.aId === aId && item.bId === bId)) return;
-    toCheck.push({ aId, bId });
-    keepChecking();
+  /** Draws the open Company view again (routes became known), at most every ROUTE_REDRAW_MS. */
+  function routeKnown() {
+    if (!ui.menuOpen || !ui.refresh || redraw.timer != null) return;
+    const wait = redraw.drawnAt + ROUTE_REDRAW_MS - Date.now();
+    redraw.timer = setTimeout(() => {
+      redraw.timer = null;
+      redraw.drawnAt = Date.now();
+      if (ui.menuOpen && ui.refresh) ui.refresh();
+    }, Math.max(0, wait));
   }
 
   /**
-   * Can a company aircraft fly the route between dock ids aId and bId in full, both ways (company-menu-model.js
-   * facts.flight): { wayKm: [there, back] }, null (no), undefined (still being worked out). With no traffic (no
-   * ferries to fly) every route can: { wayKm: null }. now: work both ways out at once (a hire asked for).
+   * The whole ferry of a pilot's run (from the mooring at dock fromId to dock toId), asked of the traffic once, in the
+   * background: the plan, null (none can be flown), or undefined (being worked out: asked now if it was not).
    */
-  function flight(aId, bId, now) {
-    const service = traffic();
-    if (!service) return { wayKm: null };
-    if (now) {
-      workOut(service, aId, bId);
-      workOut(service, bId, aId);
-    }
-    const there = knownWay(aId, bId);
-    const back = knownWay(bId, aId);
-    if (there === undefined) askWay(aId, bId);
-    if (back === undefined) askWay(bId, aId);
-    if (there === null || back === null) return null;
-    if (there === undefined || back === undefined) return undefined;
-    return { wayKm: [there.km, back.km] };
+  function wholeFerry(service, pilot, run, fromId, toId) {
+    const key = [pilot.id, run, fromId, toId].join('/');
+    const known = plans.get(key);
+    if (known) return known.plan;
+    const from = recordOf(fromId);
+    const to = recordOf(toId);
+    if (!from || !to) return null;
+    const asked = { pilotId: pilot.id, run, plan: undefined };
+    plans.set(key, asked);
+    const spec = { from, to, start: { kind: 'moored', waitS: 0 }, seed: pilotSeed(work.seed, pilot, run) };
+    service.planFerrySoon(spec).then(plan => {
+      asked.plan = plan || null;
+    }, () => {
+      if (plans.get(key) === asked) plans.delete(key);
+    });
+    return undefined;
   }
 
-  /** The way the pilot's run under way flies (its points, for where the run puts the aircraft), or null. */
-  function pathOf(pilot) {
-    const from = pilot.dir === 1 ? pilot.route.b : pilot.route.a;
-    const to = pilot.dir === 1 ? pilot.route.a : pilot.route.b;
-    const way = knownWay(from.id, to.id);
-    return way ? way.path : null;
+  /** The flight of a run from where `start` puts it, cut from its whole ferry: a plan, null (none), undefined (soon). */
+  function flightOf(service, pilot, run, fromId, toId, start) {
+    const whole = wholeFerry(service, pilot, run, fromId, toId);
+    return whole ? service.ferryFrom(whole, start) : whole;
+  }
+
+  /** Asks for the ferry of the pilot's run under way when its aircraft could soon be shown; forgets runs gone by. */
+  function planAhead(service, pilot, now) {
+    for (const [key, asked] of plans) if (asked.pilotId === pilot.id && asked.run < pilot.runs) plans.delete(key);
+    if (now.phase !== 'due' && Math.hypot(now.x - player.x, now.z - player.z) <= PLAN_AHEAD_M) {
+      wholeFerry(service, pilot, pilot.runs, now.from.id, now.to.id);
+    }
   }
 
   /* ---- hiring and routes ---- */
 
   /**
    * A route of dock ids ({ a, b }) as docks the pilot knows, with the way flown each way (wayKm), when a company
-   * aircraft can fly it in full both ways; else null.
+   * aircraft can fly it in full both ways; null when not; undefined while that is still being worked out.
    */
   function flownRoute(route) {
     const known = resolveRoute(route);
-    const both = known && flight(known.a.id, known.b.id, true);
+    const both = known && flight(known.a.id, known.b.id);
+    if (both === undefined) return undefined;
     if (!both) return null;
     return both.wayKm ? validRoute(Object.assign(known, { wayKm: both.wayKm })) : known;
   }
 
-  /** Hires the next pilot on `route` ({ a, b }: dock ids) at a dock. -> null, or why not (company-model.js hireBlock). */
+  /**
+   * Hires the next pilot on `route` ({ a, b }: dock ids) at a dock. -> null, or why not (company-model.js hireBlock;
+   * 'checking': whether it can be flown is still being worked out in the background).
+   */
   function hire(route) {
     const known = flownRoute(route);
+    if (known === undefined) return 'checking';
     const block = hireBlock(company(), known, { moneyUsd: work.money, atDock: atDock() });
     if (block) return block;
     if (!journey.spend(hirePriceUsd(company()), 'company')) return 'money';
     const pilot = hirePilot(company(), known, { seed: work.seed, playerRegistration: sim.aircraft.registration() });
     journey.saveHere();
+    const service = traffic();
+    if (service && showing()) {
+      readPlayer();
+      planAhead(service, pilot, pilotNow(pilot, company().clockS, pathOf(pilot)));
+    }
     sim.emit('company:hired', { pilot: copy(pilot) });
     return null;
   }
@@ -217,12 +240,15 @@ export function createCompany(sim, journey, docks, discovery, level) {
     lost.delete(pilotId);
     failed.delete(pilotId);
     waitUntil.delete(pilotId);
+    for (const [key, asked] of plans) if (asked.pilotId === pilotId) plans.delete(key);
   }
 
   /** A new route for a pilot, at a dock: their next run starts at its first dock. -> null, or why not. */
   function setRoute(pilotId, route) {
     if (!atDock()) return 'away';
-    const block = changeRoute(company(), pilotId, flownRoute(route));
+    const known = flownRoute(route);
+    if (known === undefined) return 'checking';
+    const block = changeRoute(company(), pilotId, known);
     if (block) return block;
     forget(pilotId);
     journey.saveHere();
@@ -251,14 +277,42 @@ export function createCompany(sim, journey, docks, discovery, level) {
     return { model: VISUAL.MODEL, paint: wornColorsOf(work.hangar.paint, VISUAL.MODEL) };
   }
 
-  function planFor(service, pilot, fromId, toId, start) {
-    const from = recordOf(fromId);
-    const to = recordOf(toId);
+  /**
+   * A way back to the final from where a gone-round aircraft is (next: nextFlightFor's), asked in the background while
+   * it flies on as a pass: the plan, null (none from here), or undefined (being worked out, or asked again because
+   * the answer came too late: the aircraft has flown on; each such counts as a try, RETRY_AIR_MAX in all).
+   */
+  function wayBack(service, pilot, visual, next) {
+    const asked = visual.wayBack;
+    if (asked && asked.plan === undefined) return undefined;
+    const clockS = company().clockS;
+    if (asked && clockS - asked.atS <= AIR_PLAN_FRESH_S) {
+      visual.wayBack = null;
+      return asked.plan;
+    }
+    if (asked) {
+      visual.retries = (visual.retries || 0) + 1;
+      if (visual.retries > RETRY_AIR_MAX) return null;
+    }
+    const from = recordOf(next.fromId);
+    const to = recordOf(next.toId);
     if (!from || !to) return null;
-    return service.planFerry({ from, to, start, seed: pilotSeed(work.seed, pilot, pilot.runs) });
+    const ask = { atS: clockS, plan: undefined };
+    visual.wayBack = ask;
+    const spec = { from, to, start: next.start, seed: pilotSeed(work.seed, pilot, next.run) };
+    service.planFerrySoon(spec).then(plan => {
+      ask.plan = plan || null;
+    }, () => {
+      ask.plan = null;
+    });
+    return undefined;
   }
 
-  /** An aircraft for the pilot's run, where the run puts it, if one should show and its flight can be planned. */
+  /**
+   * An aircraft for the pilot's run, where the run puts it, if one should show and its flight can be flown: the
+   * flight is cut from the run's whole ferry, worked out in the background (the aircraft shows at a later look once
+   * it is known).
+   */
   function show(service, pilot, now) {
     const c = company();
     if (lost.get(pilot.id) === pilot.runs || (waitUntil.get(pilot.id) || 0) > c.clockS) return;
@@ -266,7 +320,8 @@ export function createCompany(sim, journey, docks, discovery, level) {
     if (!start) return;
     const key = pilot.runs + '/' + now.phase;
     if (failed.get(pilot.id) === key) return;
-    const plan = planFor(service, pilot, now.from.id, now.to.id, start);
+    const plan = flightOf(service, pilot, pilot.runs, now.from.id, now.to.id, start);
+    if (plan === undefined) return;
     if (!plan) {
       failed.set(pilot.id, key);
       return;
@@ -301,11 +356,16 @@ export function createCompany(sim, journey, docks, discovery, level) {
       visuals.delete(pilot.id);
       return;
     }
+    // the run after this one is from where this one ends, back: worked out while this one flies
+    if (visual.run === pilot.runs) wholeFerry(service, pilot, visual.run + 1, visual.toId, visual.fromId);
     const next = nextFlightFor(visual, aircraft, pilot, now);
     if (!next || (visual.retryAtS || 0) > company().clockS) return;
-    const plan = planFor(service, pilot, next.fromId, next.toId, next.start);
+    const plan = next.start.kind === 'air'
+      ? wayBack(service, pilot, visual, next)
+      : flightOf(service, pilot, next.run, next.fromId, next.toId, next.start);
+    if (plan === undefined) return;
     if (plan && service.replan(visual.id, plan)) {
-      Object.assign(visual, { run: next.run, fromId: next.fromId, toId: next.toId, retryAtS: 0, retries: 0 });
+      Object.assign(visual, { run: next.run, fromId: next.fromId, toId: next.toId, retryAtS: 0, retries: 0, wayBack: null });
       // what the run sees of it until the next look: its new flight, not the mooring it came to
       Object.assign(aircraft, { kind: plan.kind, phase: plan.kind === 'ferry' && plan.place.onWater ? 'moored' : 'cruise' });
       return;
@@ -342,6 +402,7 @@ export function createCompany(sim, journey, docks, discovery, level) {
     const c = company();
     for (const pilot of c.pilots) {
       const now = pilotNow(pilot, c.clockS, pathOf(pilot));
+      planAhead(service, pilot, now);
       const visual = visuals.get(pilot.id);
       if (visual) follow(service, pilot, visual, now);
       else show(service, pilot, now);
@@ -502,13 +563,12 @@ export function createCompany(sim, journey, docks, discovery, level) {
   sim.on('menu:open', () => {
     ui.editing = null;
     ui.menuOpen = true;
-    keepChecking();
   });
-  // the ways are worked out only in the menu (the game paused): never a stutter in flight
   sim.on('menu:close', () => {
     ui.menuOpen = false;
     ui.refresh = null;
   });
+  sim.on('traffic:route', routeKnown);
   sim.map.addLayer(createCompanyLayer(mapList));
 
   return { hire, setRoute, knownDocks, describe, render, shown: () => new Set(visuals.keys()) };

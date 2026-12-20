@@ -12,7 +12,7 @@ import { bearingDeg } from './geo-model.js';
 import { wayBlocked } from './terrain-model.js';
 
 const TILE = 64;
-/** The squares (m) the terrain is remembered in for the ways flown in the planner's head (heightAt of a ground grid). */
+/** The squares (m) the terrain is remembered in for the ways the planner checks (heightAt of a ground grid). */
 const FINE_M = 12;
 const TILE_OFFSET = 4096;
 const SQRT2 = Math.SQRT2;
