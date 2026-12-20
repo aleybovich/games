@@ -14,7 +14,7 @@ import {
 } from './config.js';
 import { boardAt } from './board-model.js';
 import { km, money, paidText } from './format-model.js';
-import { buy, buyBlock, capacityOf, fitOf, fly, flyBlock, lookOf, paintBlock, priceOf, usePaint } from './hangar-model.js';
+import { buy, buyBlock, capacityOf, fitSpecOf, fly, flyBlock, paintBlock, priceOf, showsHangarOnMenu, usePaint } from './hangar-model.js';
 import { endLeg } from './events-model.js';
 import { cargoText, jobTitle } from './job-model.js';
 import { deliverySlip, fuelCostUsd } from './pay-model.js';
@@ -162,7 +162,7 @@ export function createJourney(sim, state, save, docks, discovery, level, skills)
     const service = aircraft();
     if (!service) return;
     // the airframe for the physics, and with it how it is drawn: the type's proportions, the paint chosen
-    service.fit(Object.assign(fitOf(work.hangar, service.defaultFit()), { look: lookOf(work.hangar) }));
+    service.fit(fitSpecOf(work.hangar, service.defaultFit()));
     service.setCrew(CREW_KG);
     const job = work.job;
     if (job) topUp(service, job.label, loadAboardKg(job));
@@ -170,6 +170,17 @@ export function createJourney(sim, state, save, docks, discovery, level, skills)
     const survivorsKg = now ? runLoadKg(now.run) : 0;
     if (survivorsKg > 0) topUp(service, SURVIVOR_CARGO_LABEL, survivorsKg);
     else if (cargoAboardKg(service, SURVIVOR_CARGO_LABEL) > 0) service.unload({ label: SURVIVOR_CARGO_LABEL });
+  }
+
+  /**
+   * The menu with no flight behind it (the game just loaded, a task ended) shows the aircraft the pilot flies in
+   * work, in its paint and with its airframe on the water: the hangar's (a fresh game's is the Beaver). A flight
+   * paused behind the menu shows itself. Every task start puts the standard aircraft back (ARCHITECTURE 4.13).
+   */
+  function showOnMenu() {
+    const service = aircraft();
+    if (!service || !showsHangarOnMenu({ mode: sim.mode(), taskId: sim.activeTaskId(), crashed: plane.crashed })) return;
+    service.fit(fitSpecOf(work.hangar, service.defaultFit()));
   }
 
   /** Loads what is missing of `kg` under `label`. */
@@ -490,7 +501,10 @@ export function createJourney(sim, state, save, docks, discovery, level, skills)
   sim.on('landing:graded', onLanding);
   sim.on('menu:open', () => {
     if (working() && !plane.crashed) saveHere();
+    showOnMenu();
   });
+  // the menu may be up already (the features installed after the game had loaded)
+  showOnMenu();
   sim.addRewindState(rewindState);
 
   return {

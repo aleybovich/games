@@ -61,6 +61,14 @@ function openHangar() {
   };
 }
 
+/** What the menu shows behind it: the aircraft drawn (`plane` is the core's), its airframe and look, and the task behind it. */
+function menuAircraft() {
+  /* global plane */
+  const sim = window.SeaplaneSim;
+  const look = sim.aircraft.look();
+  return { mode: sim.mode(), task: sim.activeTaskId(), airframe: sim.aircraft.airframe, model: look.model, drawn: plane.id, paint: look.paint };
+}
+
 async function screenshotBoth(name) {
   await game.screenshot(path.join(ARTIFACTS, `${name}-desktop.png`));
   await game.setSize('phone');
@@ -221,7 +229,8 @@ test('the hangar is saved: after a reload Continue flies the fitted aircraft; a 
   await game.reload();
   const menu = await game.evaluate(aircraftNow);
   assert.deepEqual(menu.hangar.upgrades, UPGRADE_IDS);
-  assert.deepEqual([menu.power, menu.lift, menu.drag], [1, 1, 1], 'not fitted before work is continued');
+  assert.deepEqual([menu.power, menu.lift, menu.drag], [1.12, 1.15, 0.85], 'the menu shows the aircraft the pilot flies, fitted');
+  assert.deepEqual(await game.evaluate(menuAircraft), { mode: 'menu', task: null, airframe: 'beaver', model: 'beaver', drawn: 'beaver', paint: null });
 
   await game.evaluate(() => window.SeaplaneSim.startTask('career'));
   const working = await game.evaluate(aircraftNow);
@@ -255,6 +264,8 @@ test('an older save that was flying the Otter: after a reload it owns and flies 
   assert.deepEqual([old.plane, old.planes], ['otter', ['beaver', 'otter']]);
   await game.reload();
   await game.evaluate(() => window.SeaplaneSim.service('career').whenLoaded());
+  assert.deepEqual(await game.evaluate(menuAircraft), { mode: 'menu', task: null, airframe: 'seaeagle', model: 'seaeagle', drawn: 'seaeagle', paint: null },
+    'the menu shows the Sea Eagle the pilot flies');
 
   const menu = await game.evaluate(openHangar);
   assert.equal(menu.aircraft, 'Sea Eagle · 950 kg or 8 seats · 5 jobs a board');
@@ -277,5 +288,45 @@ test('an older save that was flying the Otter: after a reload it owns and flies 
   await game.evaluate(() => document.getElementById('b-menu').click()); // pause: that saves
   const again = JSON.parse(await game.evaluate(() => localStorage.getItem('ff.career'))).work.hangar;
   assert.deepEqual([again.plane, again.planes], ['seaeagle', ['beaver', 'seaeagle']], 'saved under its new name');
+  game.assertNoErrors();
+});
+
+/** Page side: in work at the home berth, changes to the aircraft `id` and puts on the paint `paintId` (bought when not owned), then pauses. */
+async function changeAircraft([id, paintId]) {
+  const sim = window.SeaplaneSim;
+  await sim.startTask('career');
+  const career = sim.service('career');
+  const home = sim.world.home;
+  sim.debug.reset({ x: home.x, z: home.z, headingDeg: home.heading * 180 / Math.PI });
+  sim.debug.advance(2.5);
+  if (career.hangar().plane !== id && career.fly(id) !== null) throw new Error('could not change to ' + id);
+  if (career.hangar().paint !== paintId) {
+    career.earn(5000, 'test');
+    if (career.buy(paintId) !== null && career.paint(paintId) !== null) throw new Error('could not put on ' + paintId);
+  }
+  document.getElementById('b-menu').click(); // pause: that saves
+}
+
+test('the menu shows the aircraft flown in its paint: changed at the hangar, behind the pause menu and after a reload', async () => {
+  await game.evaluate(changeAircraft, ['beaver', 'classic']);
+  assert.deepEqual(await game.evaluate(menuAircraft), { mode: 'menu', task: 'career', airframe: 'beaver', model: 'beaver', drawn: 'beaver', paint: null });
+  await game.reload();
+  assert.deepEqual(await game.evaluate(menuAircraft), { mode: 'menu', task: null, airframe: 'beaver', model: 'beaver', drawn: 'beaver', paint: null },
+    'a Beaver save shows the Beaver');
+
+  await game.evaluate(changeAircraft, ['seaeagle', 'ocean']);
+  const ocean = await game.evaluate(() => window.SeaplaneSim.aircraft.look().paint);
+  assert.ok(ocean && ocean.accent === 0x1d5a8c, 'the ocean paint is on');
+  assert.deepEqual(await game.evaluate(menuAircraft), { mode: 'menu', task: 'career', airframe: 'seaeagle', model: 'seaeagle', drawn: 'seaeagle', paint: ocean });
+  await game.reload();
+  assert.deepEqual(await game.evaluate(menuAircraft), { mode: 'menu', task: null, airframe: 'seaeagle', model: 'seaeagle', drawn: 'seaeagle', paint: ocean },
+    'after a reload the menu shows the Sea Eagle in its paint');
+  await screenshotBoth('career-hangar-menu-sea-eagle');
+
+  // a lesson flies the standard aircraft, and paused it shows itself behind the menu
+  await game.evaluate(() => window.SeaplaneSim.startTask('free'));
+  await game.evaluate(() => window.SeaplaneSim.ui.openMenu());
+  assert.deepEqual(await game.evaluate(menuAircraft), { mode: 'menu', task: 'free', airframe: 'beaver', model: 'beaver', drawn: 'beaver', paint: null },
+    'a flight paused behind the menu shows itself');
   game.assertNoErrors();
 });

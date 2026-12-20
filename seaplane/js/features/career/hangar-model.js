@@ -92,6 +92,20 @@ export function lookOf(hangar) {
   return Object.assign({}, shape, { paint: paint ? paint.colors : null });
 }
 
+/** What aircraft.fit takes for the hangar: the airframe with its upgrades (fitOf) and its look (lookOf). */
+export function fitSpecOf(hangar, defaultFit) {
+  return Object.assign(fitOf(hangar, defaultFit), { look: lookOf(hangar) });
+}
+
+/**
+ * Does the menu show the hangar's aircraft behind it? Only with no flight there: the menu up (mode 'menu') and no
+ * task running (the game just loaded, or a task ended from its result screen), the aircraft in one piece. A
+ * flight paused behind the menu shows itself, and a wreck stays one. facts: { mode, taskId, crashed }.
+ */
+export function showsHangarOnMenu(facts) {
+  return facts.mode === 'menu' && facts.taskId == null && !facts.crashed;
+}
+
 /** The item with this id: { kind: 'plane' | 'upgrade' | 'paint', item, owned }, or null. */
 function find(hangar, id) {
   if (PLANES[id]) return { kind: 'plane', item: PLANES[id], owned: hangar.planes.indexOf(id) >= 0 };

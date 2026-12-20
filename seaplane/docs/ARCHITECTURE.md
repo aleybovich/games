@@ -546,6 +546,9 @@ with, and both are data per type, in the Beaver's model axes with the floats' ke
   lowpass, 1.3 % apart so that they beat as two engines do, two sines far above them for the turbines' whine, a
   band of noise for the hiss; no bark. Its numbers are `twinTurbineSound(rpm, { note, silent, away })` in
   `js/api/engine-sound.js` (pure, unit-tested).
+- `modelOrigin`: where the model's origin sits in the physics' body axes, `[0, -0.15, 0.95]` for every type
+  (`AIRFRAME_MODEL_ORIGIN`; the core's `MO`): a model point plus it is a body point. The wildlife's collision probes
+  are worked out from the airframe with it (4.16);
 - `floatOuterM`: how far out the floats' outer sides are. A flight starts at the home berth laid out for the
   Beaver's floats; the aircraft service moves an aircraft that is still exactly there to its right by the
   difference when the fit gives it wider floats (and back), so the Sea Eagle starts beside the pontoon, not in it.
@@ -2106,8 +2109,15 @@ remove(id)  clearSpawned()   take hand-placed things away again
   scenery: they cannot be hit.
 - **Collisions** (`collision-model.js`): touching a boat, a ferry or the back of a surfaced whale
   ends the flight through `sim.world.crash` with "Collided with a fishing boat" / "a ferry" /
-  "a whale". The aircraft is 22 probe points (along the floats, nose, cabin, tail, fin, and the
-  wing every 1.2 m to the tips) turned by `sim.plane.q`, each 0.65 m round; a boat is three solid
+  "a whale". The aircraft is a set of probe points turned by `sim.plane.q`, each 0.65 m round, for the airframe
+  flown (`probe-set-model.js` `probeSetFor(sim.aircraft.shape())`, read every frame, so a change of type at the
+  hangar counts at once). The Beaver keeps its own 22 points to the bit (`config.js` `AIRCRAFT`: along the floats,
+  nose, cabin, tail, fin, and the wing every 1.2 m to the tips at ±7.25 m). Another type's are worked out from its
+  airframe record (4.5), moved into body axes by its `modelOrigin`: both floats from bow tip to stern tip at most
+  every 2.6 m at the float's middle height, the fuselage probes' centres, the hard points (propellers, nose, tail,
+  fin), the strike points (the tailplane's tips) and the wing's chord line every 1.2 m with its dihedral, out to the
+  wingtips; with them its reach (the early-out) and its half span (for vessels giving way). The Sea Eagle has 44,
+  the wing out to ±9.8 m at about 2.1 m above the reference point. A boat is three solid
   boxes (hull to the gunwale, wheelhouse, mast) placed as its model draws them, a ferry one box
   up to its bridge, a whale the middle of its body up to its back. So a wing can pass over a
   boat's stern but not its wheelhouse. Birds cannot be hit. Checked once per frame in mode 'fly'.
@@ -2459,7 +2469,17 @@ goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, 
   Beaver's model stretched, with the same price and numbers: `RENAMED_PLANES` (`{ otter: 'seaeagle' }`) is applied
   by `restoreHangar` to the aircraft owned and to the one flown, so a save that owns or was flying the Otter owns
   and flies the Sea Eagle from the next load, and is saved under the new name from then on. Nothing else in a save
-  names the aircraft (the session and the logbook do not).
+  names the aircraft (the session and the logbook do not). `fitSpecOf(hangar, defaultFit)` is the two together,
+  what `aircraft.fit` takes.
+- **The menu shows the aircraft flown.** The menu's background is the live scene, the camera circling the player's
+  aircraft (`camera.js`, the airframe's `view.menuOrbitM`). With no flight behind the menu (the game just loaded,
+  or a task ended from its result screen: `showsHangarOnMenu({ mode, taskId, crashed })` in `hangar-model.js`, the
+  aircraft not a wreck) the journey fits the hangar's aircraft there (`journey-wiring.js` `showOnMenu`, on
+  `menu:open` and at install when the menu is up already): its type and airframe on the water (the Sea Eagle is
+  moved off the home pontoon as at a task start, 4.13), its upgrades and its paint. A fresh game's is the Beaver
+  in its original paint, which writes nothing. A flight paused behind the menu shows itself: in work that is the
+  hangar's aircraft (changed at a dock, it is refitted at once), in a lesson the standard one. Every task start
+  puts the standard aircraft back before the task fits its own (4.13), so a lesson still flies the Beaver.
 - **Paint** (`PAINTS` in `hangar-config.js`): Red & white (the original, free), Ocean blue, Forest green, Bush
   yellow, Midnight, `PAINT_PRICE_USD` (300) each. Bought at a dock with one press on its chip (a job aboard is no
   obstacle), put on at once; the ones owned change for nothing. Saved in the hangar as `paint` and `paints`. For
@@ -2507,8 +2527,8 @@ goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, 
   on the last piece, a reset under way; the work tests lay a float against the dock with
   `tests/harness/alongside.mjs` and wait for the slip; pictures: `node tests/harness/cargo-shots.mjs`)
   and `career-hangar.test.js` (buying, the fit in the physics, the Sea Eagle flying a job, saving, an Otter save loading as the Sea Eagle; other modes
-  untouched), `career-goal.test.js` (the goal line, the logbook totals, a reload), `career-look.test.js` (the default look bit for bit, the Sea Eagle's model and the Beaver back from it bit for bit, paints bought, worn and
-  saved, the hangar on a phone), `career-windsock.test.js` (a windsock on
+  untouched; the menu showing the aircraft flown in its paint, paused and after a reload), `career-goal.test.js` (the goal line, the logbook totals, a reload), `career-look.test.js` (the default look bit for bit, the Sea Eagle's model and the Beaver back from it bit for bit, paints bought, worn and
+  saved and shown behind the menu after a reload, the hangar on a phone), `career-windsock.test.js` (a windsock on
   the dock, turning with the wind, gone with its terrain, hidden with the wind off). Screenshots `career-board-*`, `career-objective-*`, `career-slip-*`, `career-crash-*`,
   `career-hangar-*` at 1280x720 and 844x390.
 
@@ -2982,7 +3002,7 @@ delivery, on pause and every few seconds of flight). The session record is saved
 when the menu opens, at every task start, and when the page is hidden (`visibilitychange`) or closed (`pagehide`).
 
 **Coming back.** At the next visit the menu opens as always (a tap is needed anyway for sound, full screen and
-tilt), on the Work tab, whose Start button says **Continue work** once a journey exists: the game goes on where the
+tilt), with the aircraft the journey flies behind it in its paint (4.18), on the Work tab, whose Start button says **Continue work** once a journey exists: the game goes on where the
 journey stands. A lesson is never continued: it starts again from its beginning when it is picked in the Lessons
 list. The camera view and the large map come back at once; the map's zoom and place were already saved.
 Missing, damaged or other-version data is read field by field and falls back to "nothing saved". Keys of things the
@@ -3671,7 +3691,7 @@ every model on made-up terrain and the real one; flown in the browser by `tests/
 `career-events.test.js`, 4.18.1 and 4.18.3; `tests/harness/fire-task.mjs` registers a test-only fire task for
 `fire-drop.test.js` and `drop-replay.test.js`); the living world (`tests/unit/wildlife/`:
 every model, planning on the real coast; `tests/e2e/wildlife.test.js`: spawning, caps on a long
-flight, the setting, the map); the crash
+flight, the setting, the map, a mast beside the Sea Eagle's outer wing); the crash
 debrief (`tests/unit/debrief-analysis.test.js`: a synthetic flight for every cause, the record, the limits;
 `tests/unit/debrief-guidance.test.js`: the figures at impact and the recipe for every cause, targets per mass and
 flaps, the timeline's key moments; `tests/e2e/debrief.test.js`: a fast and steep landing, a dive, a nose-down

@@ -297,10 +297,11 @@ export const BIRD_ACTIVE_RADIUS_M = 900;
 /* ------------------------------- collisions ---------------------------- */
 
 /**
- * The aircraft as points that can touch things: along both floats, the nose and propeller, the
- * cabin, the tail and fin, and along the wing every 1.2 m out to the tips. Metres from the
- * aircraft's reference point (sim.plane.pos) in its own axes: x right, y up, z toward the tail.
- * A point touches what comes within probeRadiusM of it.
+ * The standard airframe (the Beaver) as points that can touch things: along both floats, the nose
+ * and propeller, the cabin, the tail and fin, and along the wing every 1.2 m out to the tips.
+ * Metres from the aircraft's reference point (sim.plane.pos) in its own axes: x right, y up, z
+ * toward the tail. A point touches what comes within probeRadiusM of it. Another type's points
+ * are worked out from its airframe (probe-set-model.js), in the same form.
  */
 export const AIRCRAFT = {
   /** The floats hang this far below the reference point. */

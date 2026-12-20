@@ -7,6 +7,7 @@ import {
 } from './world-model.js';
 import { MANUAL_KINDS, manualSpec } from './manual-model.js';
 import { countEntities, describeKind, nearestOfKind } from './query-model.js';
+import { probeSetFor } from './probe-set-model.js';
 import { createBoatViews } from './boat-view.js';
 import { createFerryViews } from './ferry-view.js';
 import { createNavLightMaterials } from './lights-view.js';
@@ -39,7 +40,8 @@ export function install(sim) {
     flock: createBirdViews({ world: sim.world, quality, capacity: birdCapacity(world.caps) }),
   };
   const wakes = createWakeViews({ world: sim.world, env: sim.env, capacity: world.caps.wakeSamples });
-  const aircraft = { x: 0, y: 0, z: 0, q: null };
+  // probeSet: the points of the airframe flown that can touch things (probe-set-model.js), read every frame
+  const aircraft = { x: 0, y: 0, z: 0, q: null, probeSet: probeSetFor(null) };
   // one stand-in of every model drawn by itself (the birds' meshes are always in the scene): drawn once off
   // screen while the game loads, so no shader is compiled when the first boat or whale comes into view
   for (const view of [views.boat, views.ferry, views.pod, wakes]) {
@@ -116,6 +118,12 @@ export function install(sim) {
     aircraft.y = pos.y;
     aircraft.z = pos.z;
     aircraft.q = sim.plane.q;
+    aircraft.probeSet = probeSetFor(airframeShape());
+  }
+
+  /** The airframe the player flies now (it changes at the hangar): sim.aircraft.shape(), or null without one. */
+  function airframeShape() {
+    return typeof sim.aircraft.shape === 'function' ? sim.aircraft.shape() : null;
   }
 
   // hitting a boat, a ferry or a surfaced whale ends the flight, with what was hit as the reason

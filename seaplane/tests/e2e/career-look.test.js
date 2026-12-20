@@ -300,13 +300,14 @@ test('a paint is bought with a press, put on at once and worn by whichever aircr
 test('the paint and the aircraft are saved; free flight flies the standard aircraft in its original paint', async () => {
   await game.evaluate(() => window.SeaplaneSim.service('career').paint('forest'));
   await game.reload();
-  assert.deepEqual((await game.evaluate(modelNow)).look, BEAVER_LOOK, 'behind the menu: the standard aircraft');
+  const forestSeaEagle = Object.assign({}, SEA_EAGLE_LOOK, { paint: { body: 0xe4dcc2, accent: 0x24573b, trim: 0xc9a24a, nose: 0x1c3024 } });
+  assert.deepEqual((await game.evaluate(modelNow)).look, forestSeaEagle, 'behind the menu: the aircraft flown, in its paint');
   await game.evaluate(() => window.SeaplaneSim.startTask('career'));
   await game.advance(SETTLE_S);
   const resumed = await game.evaluate(modelNow);
   assert.equal(resumed.hangar.paint, 'forest');
   assert.equal(resumed.hangar.plane, 'seaeagle');
-  assert.deepEqual(resumed.look, Object.assign({}, SEA_EAGLE_LOOK, { paint: { body: 0xe4dcc2, accent: 0x24573b, trim: 0xc9a24a, nose: 0x1c3024 } }));
+  assert.deepEqual(resumed.look, forestSeaEagle);
 
   await game.evaluate(() => window.SeaplaneSim.startTask('free'));
   await game.advance(1);

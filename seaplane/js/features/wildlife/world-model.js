@@ -23,7 +23,7 @@ import {
   WORLD_SEED,
 } from './config.js';
 import {
-  aircraftHitsVessel, aircraftHitsWhale, aircraftIsOnTheWater, createProbes, isInTheWay, placeProbes,
+  aircraftHitsVessel, aircraftHitsWhale, aircraftIsOnTheWater, createProbes, isInTheWay, placeProbes, useProbeSet,
 } from './collision-model.js';
 import { createFlock, moveFlockHome, stepFlock } from './flock-model.js';
 import { homeKeepOut } from './placement-model.js';
@@ -288,6 +288,11 @@ function leaveWake(world, vessel) {
   recordTrail(vessel.wake, vessel.sternX, vessel.sternZ, world.clockS, settings.spacingM);
 }
 
+/** The aircraft's probe set (probe-set-model.js): its own `probeSet`, else the standard airframe's (config AIRCRAFT). */
+function probeSetOf(aircraft) {
+  return aircraft.probeSet || AIRCRAFT;
+}
+
 function ferryIsInTheWay(world, boat, heading) {
   const ferries = world.lists.ferry;
   for (let i = 0; i < ferries.length; i++) {
@@ -304,7 +309,7 @@ function stepVessel(world, vessel, index, dt, aircraft, aircraftIsLow) {
   const stepS = vessel.pendingS;
   vessel.pendingS = 0;
   const heading = travelHeading(vessel);
-  const aircraftAhead = aircraftIsLow && isInTheWay(vessel, heading, aircraft.x, aircraft.z, AIRCRAFT.halfSpanM);
+  const aircraftAhead = aircraftIsLow && isInTheWay(vessel, heading, aircraft.x, aircraft.z, probeSetOf(aircraft).halfSpanM);
   if (vessel.kind === 'boat') {
     stepBoat(vessel, stepS, world.clockS, aircraftAhead || ferryIsInTheWay(world, vessel, heading));
   } else {
@@ -349,8 +354,9 @@ function stepFlocks(world, dt, aircraft) {
 }
 
 /**
- * Advances the world by dt seconds. aircraft: { x, y, z } (y = height of its reference
- * point above sea level). Does nothing while the world is switched off.
+ * Advances the world by dt seconds. aircraft: { x, y, z, probeSet } (y = height of its reference
+ * point above sea level; probeSet: probe-set-model.js probeSetFor, left out for the standard
+ * airframe). Does nothing while the world is switched off.
  */
 export function updateWorld(world, dt, aircraft) {
   if (!world.enabled) return;
@@ -398,11 +404,13 @@ function whaleHit(world, aircraft) {
 /**
  * What the aircraft is touching right now: { kind: 'boat' | 'ferry' | 'whale', id, entity }
  * (the same object every time, valid until the next call) or null.
- * aircraft: { x, y, z, q } (q: its attitude quaternion, see collision-model.js placeProbes).
+ * aircraft: { x, y, z, q, probeSet } (q: its attitude quaternion, see collision-model.js placeProbes;
+ * probeSet: the points of the airframe flown, probe-set-model.js, left out for the standard one).
  */
 export function findCollision(world, aircraft) {
-  if (!world.enabled || aircraft.y - AIRCRAFT.reachM > FERRY.topM) return null;
-  placeProbes(aircraft, world.probes);
+  const set = probeSetOf(aircraft);
+  if (!world.enabled || aircraft.y - set.reachM > FERRY.topM) return null;
+  placeProbes(aircraft, useProbeSet(world.probes, set));
   return vesselHit(world, 'boat', aircraft) || vesselHit(world, 'ferry', aircraft) || whaleHit(world, aircraft);
 }
 

@@ -3,7 +3,7 @@
    with the helpers and the shared materials of this one) and its blob shadow. */
 /* ---------------------------- the aircraft ---------------------------- */
 // Model axes: nose toward -Z, up +Y, right wing +X. Metres. DHC-2-class bush plane on floats.
-const MO=new THREE.Vector3(0,-0.15,0.95);
+const MO=new THREE.Vector3(...window.SeaplaneApi.AIRFRAME_MODEL_ORIGIN); // (0, -0.15, 0.95): the model's origin in body axes (js/api/airframes.js)
 const AIRFRAME_MODEL_KEEL_Y=window.SeaplaneApi.AIRFRAME_KEEL_Y; // -2.33: the floats' keel, every type's (js/api/airframes.js)
 function catmull(p0,p1,p2,p3,t){const t2=t*t,t3=t2*t;return 0.5*((2*p1)+(-p0+p2)*t+(2*p0-5*p1+4*p2-p3)*t2+(-p0+3*p1-3*p2+p3)*t3);}
 function resample(st,per,linear){const out=[];

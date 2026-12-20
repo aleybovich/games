@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { BOARD_JOBS } from '../../js/features/career/config.js';
 import { PAINT_PRICE_USD, PAINTS, PLANES, RENAMED_PLANES, START_PLANE, UPGRADES } from '../../js/features/career/hangar-config.js';
 import {
-  buy, buyBlock, capacityOf, createHangar, fitOf, fly, flyBlock, lookOf, paintBlock, planeIdNow, priceOf, restoreHangar, usePaint,
+  buy, buyBlock, capacityOf, createHangar, fitOf, fitSpecOf, fly, flyBlock, lookOf, paintBlock, planeIdNow, priceOf, restoreHangar,
+  showsHangarOnMenu, usePaint,
 } from '../../js/features/career/hangar-model.js';
 import { hangarModel } from '../../js/features/career/menu-model.js';
 
@@ -171,6 +172,25 @@ test('the Sea Eagle is drawn as its own model; a paint goes with whichever aircr
   assert.deepEqual(lookOf(hangar).paint, forest);
   fly(hangar, 'beaver');
   assert.deepEqual(lookOf(hangar), { paint: forest }, 'the Beaver keeps its shape and wears the paint');
+});
+
+test('what aircraft.fit takes: the airframe with its upgrades and the look; the standard one for a new hangar', () => {
+  assert.deepEqual(fitSpecOf(createHangar(), STANDARD), Object.assign({}, STANDARD, { look: null }));
+  const hangar = hangarWith('prop', 'seaeagle', 'night');
+  const spec = fitSpecOf(hangar, STANDARD);
+  assert.deepEqual(spec.look, lookOf(hangar));
+  assert.equal(spec.look.model, 'seaeagle');
+  assert.equal(spec.airframe, 'seaeagle');
+  assert.equal(spec.powerScale, fitOf(hangar, STANDARD).powerScale);
+});
+
+test('the menu shows the hangar\'s aircraft only with no flight behind it', () => {
+  assert.equal(showsHangarOnMenu({ mode: 'menu', taskId: null, crashed: false }), true, 'the game just loaded, or a task ended');
+  assert.equal(showsHangarOnMenu({ mode: 'menu', taskId: 'career', crashed: false }), false, 'work paused: the flight shows itself');
+  assert.equal(showsHangarOnMenu({ mode: 'menu', taskId: 'school', crashed: false }), false, 'a lesson paused');
+  assert.equal(showsHangarOnMenu({ mode: 'menu', taskId: null, crashed: true }), false, 'a wreck stays one');
+  assert.equal(showsHangarOnMenu({ mode: 'loading', taskId: null, crashed: false }), false, 'not while loading');
+  assert.equal(showsHangarOnMenu({ mode: 'fly', taskId: null, crashed: false }), false);
 });
 
 test('paints: bought at a dock for the money, put on at once, changed for nothing among those owned', () => {

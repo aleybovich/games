@@ -1,5 +1,6 @@
 // Can the aircraft hit this, and is the aircraft in this vessel's way?
-// Pure. The aircraft is a set of probe points (config AIRCRAFT) turned by its attitude; a vessel
+// Pure. The aircraft is a set of probe points turned by its attitude (a probe set: config AIRCRAFT for the
+// standard airframe, probe-set-model.js for the one flown); a vessel
 // is one or more solid boxes lying along its heading (vessel-model.js `solids`), a surfaced whale
 // the middle of its body. A probe touches a box when it comes within the probe radius of it
 // across the water and is no higher than the box's top plus that radius. Headings are radians
@@ -27,10 +28,27 @@ export function floatHeight(aircraft) {
   return aircraft.y - AIRCRAFT.floatDepthM;
 }
 
-/** Room for the aircraft's probe points in world space: { count, x, y, z, lowestY }. */
-export function createProbes() {
-  const count = AIRCRAFT.probes.length;
-  return { count, x: new Float64Array(count), y: new Float64Array(count), z: new Float64Array(count), lowestY: 0 };
+/**
+ * Room for the aircraft's probe points in world space: { set, count, x, y, z, lowestY }. set: the probe set
+ * ({ probes, probeRadiusM, reachM, ... }; config AIRCRAFT unless given).
+ */
+export function createProbes(set = AIRCRAFT) {
+  const count = set.probes.length;
+  return { set, count, x: new Float64Array(count), y: new Float64Array(count), z: new Float64Array(count), lowestY: 0 };
+}
+
+/** Makes probes hold another probe set (the aircraft changed type); room is made anew only when the count differs. */
+export function useProbeSet(probes, set) {
+  if (probes.set === set) return probes;
+  const count = set.probes.length;
+  if (count !== probes.count) {
+    probes.count = count;
+    probes.x = new Float64Array(count);
+    probes.y = new Float64Array(count);
+    probes.z = new Float64Array(count);
+  }
+  probes.set = set;
+  return probes;
 }
 
 /**
@@ -45,7 +63,7 @@ export function placeProbes(aircraft, probes) {
   const qw = q ? q.w : 1;
   probes.lowestY = Infinity;
   for (let i = 0; i < probes.count; i++) {
-    const p = AIRCRAFT.probes[i];
+    const p = probes.set.probes[i];
     // v' = v + w t + q x t, with t = 2 (q x v)
     const tx = 2 * (qy * p[2] - qz * p[1]);
     const ty = 2 * (qz * p[0] - qx * p[2]);
@@ -64,7 +82,7 @@ export function placeProbes(aircraft, probes) {
  * solid: { aheadM, halfLengthM, halfBeamM, topM }.
  */
 export function probesHitSolid(probes, x, z, headingRad, solid) {
-  const r = AIRCRAFT.probeRadiusM;
+  const r = probes.set.probeRadiusM;
   if (probes.lowestY > solid.topM + r) return false;
   const sin = Math.sin(headingRad);
   const cos = Math.cos(headingRad);
@@ -86,7 +104,7 @@ export function probesHitSolid(probes, x, z, headingRad, solid) {
  * vessel: { x, z, heading, halfLengthM, halfBeamM, solids }.
  */
 export function aircraftHitsVessel(aircraft, probes, vessel) {
-  const near = circleHitsBox(aircraft.x, aircraft.z, AIRCRAFT.reachM, vessel.x, vessel.z, vessel.heading, vessel.halfLengthM, vessel.halfBeamM);
+  const near = circleHitsBox(aircraft.x, aircraft.z, probes.set.reachM, vessel.x, vessel.z, vessel.heading, vessel.halfLengthM, vessel.halfBeamM);
   if (!near) return false;
   for (let i = 0; i < vessel.solids.length; i++) {
     if (probesHitSolid(probes, vessel.x, vessel.z, vessel.heading, vessel.solids[i])) return true;
@@ -106,7 +124,7 @@ export function aircraftHitsWhale(aircraft, probes, pose, config) {
   whaleSolid.halfLengthM = config.lengthM * WHALE_HIT_HALF_LENGTH_SHARE;
   whaleSolid.halfBeamM = config.bodyRadiusM;
   whaleSolid.topM = pose.backY;
-  const near = circleHitsBox(aircraft.x, aircraft.z, AIRCRAFT.reachM, pose.bodyX, pose.bodyZ, pose.heading, whaleSolid.halfLengthM, whaleSolid.halfBeamM);
+  const near = circleHitsBox(aircraft.x, aircraft.z, probes.set.reachM, pose.bodyX, pose.bodyZ, pose.heading, whaleSolid.halfLengthM, whaleSolid.halfBeamM);
   return near && probesHitSolid(probes, pose.bodyX, pose.bodyZ, pose.heading, whaleSolid);
 }
 

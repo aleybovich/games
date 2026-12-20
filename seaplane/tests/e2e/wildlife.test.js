@@ -287,3 +287,50 @@ test('taxiing past a boat is fine; taxiing into one ends the flight with what wa
   game.assertNoErrors();
   await game.startTask('free', { seed: 1 });
 });
+
+/**
+ * Page side: puts the aircraft at rest beside the boat `boatId` lying alongside it, the wing's line through the boat's
+ * mast `outM` to the right of the aircraft's middle, gives it the airframe `airframe` and lets a second go by.
+ */
+function besideMast([boatId, airframe, outM]) {
+  const sim = window.SeaplaneSim;
+  const boat = sim.service('wildlife').vessels().find(vessel => vessel.id === boatId);
+  const h = boat.headingDeg * Math.PI / 180;
+  const MAST_AHEAD_M = 3; // a boat of layout 0 (variant 0) has its mast 3 m ahead of its middle (config BOAT_SHAPE)
+  const WING_AFT_M = 0.55; // the wing's line behind the aircraft's reference point (both types, within 0.2 m)
+  const mastX = boat.x + Math.sin(h) * MAST_AHEAD_M;
+  const mastZ = boat.z - Math.cos(h) * MAST_AHEAD_M;
+  // the aircraft heads as the boat does: its right is (cos h, sin h), its tail (-sin h, cos h)
+  const x = mastX - Math.cos(h) * outM + Math.sin(h) * WING_AFT_M;
+  const z = mastZ - Math.sin(h) * outM - Math.cos(h) * WING_AFT_M;
+  sim.debug.reset({ x, z, headingDeg: boat.headingDeg });
+  if (airframe !== 'beaver') sim.service('aircraft').fit({ airframe, look: { model: airframe } });
+  const crashes = [];
+  const stop = sim.on('crash', event => crashes.push(event.reason));
+  sim.debug.advance(1);
+  stop();
+  return { airframe: sim.aircraft.airframe, crashed: sim.plane.crashed, reason: sim.plane.crashReason, crashes };
+}
+
+test('a boat\'s mast 9.3 m out: it passes the Beaver\'s wingtip and strikes the Sea Eagle\'s outer wing', async () => {
+  await game.startTask('free', { seed: 1 });
+  const boatId = await game.evaluate(() => {
+    const sim = window.SeaplaneSim;
+    const service = sim.service('wildlife');
+    const home = sim.world.home;
+    service.clearSpawned();
+    // a drifting boat in the open water of the take-off lane, 400 m ahead of home
+    const sin = Math.sin(home.heading), cos = Math.cos(home.heading);
+    return service.spawn('boat', { x: home.x + sin * 400, z: home.z - cos * 400, headingDeg: home.heading * 180 / Math.PI, variant: 0 });
+  });
+  assert.ok(boatId);
+  const beaver = await game.evaluate(besideMast, [boatId, 'beaver', 9.3]);
+  assert.deepEqual(beaver, { airframe: 'beaver', crashed: false, reason: beaver.reason, crashes: [] }, 'the Beaver\'s 14.5 m wing clears it');
+  const seaEagle = await game.evaluate(besideMast, [boatId, 'seaeagle', 9.3]);
+  assert.equal(seaEagle.airframe, 'seaeagle');
+  assert.equal(seaEagle.crashed, true, 'the Sea Eagle\'s 19.6 m wing does not');
+  assert.equal(seaEagle.reason, 'Collided with a fishing boat');
+  assert.deepEqual(seaEagle.crashes, ['Collided with a fishing boat'], 'one crash event');
+  game.assertNoErrors();
+  await game.startTask('free', { seed: 1 });
+});

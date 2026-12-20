@@ -5,7 +5,8 @@
    js/core/aircraft-model.js (the Beaver) and js/core/aircraft-model-seaeagle.js; they are built to these numbers.
 
    Model axes, the same for every type: nose toward -z, up +y, right wing +x, metres from the model's origin (which
-   sits MODEL_ORIGIN from the physics' centre, plane.pos). The keel of the floats is at y -2.33 for every type, so
+   sits MODEL_ORIGIN from the physics' centre, plane.pos: a point in the physics' body axes is the model point plus
+   MODEL_ORIGIN, every type's `modelOrigin`). The keel of the floats is at y -2.33 for every type, so
    every type sits on the water alike.
 
    sim.aircraft.airframe names the type the physics flies ('beaver' unless a feature says otherwise);
@@ -14,6 +15,8 @@
 (function () {
   const DEFAULT_AIRFRAME = 'beaver';
   const KEEL_Y = -2.33;
+  /** Where the model's origin sits in the physics' body axes (from plane.pos), the same for every type. */
+  const MODEL_ORIGIN = [0, -0.15, 0.95];
 
   /* A float as lofted by the models: stations [z, half width, deck, chine, keel] (the Beaver's; a bigger type
      scales it). The physics slices it for the docks: [z, half width, deck, keel]. */
@@ -29,6 +32,7 @@
 
   const BEAVER = {
     id: 'beaver',
+    modelOrigin: MODEL_ORIGIN,
     /* ---- physics ---- */
     floatTrackM: 1.35, // the floats' middle lines, either side
     floatPts: [[-2.15, -2.75], [-2.30, -0.75], [-2.12, 1.45]], // [y, z] of the three points a float rides on
@@ -66,6 +70,7 @@
   const SEA_EAGLE_FLOAT = { sx: 1.36, sy: 1.34, sz: 1.46, zOff: -0.2 };
   const SEA_EAGLE = {
     id: 'seaeagle',
+    modelOrigin: MODEL_ORIGIN,
     floatTrackM: 1.98,
     // the three points of a float as the Beaver's (the same heights and places along it: it rides and rotates on
     // the water as the Beaver does), on its wider track
@@ -163,7 +168,7 @@
 
   window.SeaplaneApi = window.SeaplaneApi || {};
   Object.assign(window.SeaplaneApi, {
-    AIRFRAMES, DEFAULT_AIRFRAME, AIRFRAME_KEEL_Y: KEEL_Y, SEA_EAGLE_FLOAT,
+    AIRFRAMES, DEFAULT_AIRFRAME, AIRFRAME_KEEL_Y: KEEL_Y, AIRFRAME_MODEL_ORIGIN: MODEL_ORIGIN, SEA_EAGLE_FLOAT,
     airframe, airframeId, treePartReason, floatSlices, wingStrikePoints,
   });
 })();
