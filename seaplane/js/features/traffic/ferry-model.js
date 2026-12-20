@@ -5,14 +5,17 @@
 // moor, take off and land is ferry-docks-model.js. The way is built from geometry, as a flight management system builds
 // one (ferry-geo-model.js): a Dubins path (straight legs and arcs at the aircraft's turn radius) from the end of the
 // climb-out to the line-up, or one through the points of the way round the high ground (ferry-path-model.js lowWay)
-// when that goes far round or does not fly; its heights from the aircraft's limits (its climb, its descent, the
-// pilot's terrain floor), checked against the ground along it. Where it cannot climb or come down in time, the shape
-// is worked out from by how much (wayInShape): a longer climb-out, whole turns over the water to climb first, a longer
-// line-up, whole turns to come down last. Nothing is tried at random: the same inputs give the same plan.
+// wherever that could be shorter or the straight way does not fly; its heights from the aircraft's limits (its climb,
+// its descent, the pilot's terrain floor), checked against the ground along it. Where it cannot climb or come down in
+// time, the shapes that could are worked out from where and by how much (wayInShape): whole turns over the water to
+// climb first or to come down last, a longer climb-out, a longer line-up; the shortest that flies is kept. Nothing is
+// tried at random: the same inputs give the same plan.
 //
 // A ferry plan: { kind: 'ferry', place, taxi, runway (the take-off; null for one placed in the air), waitS, route,
-// legHeightsM (the height of the leg to each point of the route), cruiseHeightM (the highest), shape (how the way was
-// built: wayAlong's { climb, climbSide, outM, descent, descentSide, lineUpM }), arrival } where arrival
+// legHeightsM (the height of the leg to each point of the route), legTurnFloorsM (null, or for each leg the terrain
+// floor planned for it where it is part of a descending turn over the water, else null: plan-model.js turnFloorM),
+// cruiseHeightM (the highest), shape (how the way was built: wayAlong's { climb, climbSide, outM, descent,
+// descentSide, lineUpM }), arrival } where arrival
 // is an arrival plan (spawn-model.js's shape: { kind: 'arrive', runway, taxi, berthHeadingDeg, cruiseHeightM }) that
 // the pilot flies once the route is done (plan-model.js).
 //
@@ -31,6 +34,7 @@ export { homeDockRecord, mooringSpot } from './ferry-docks-model.js';
 
 const CALM = Object.freeze({ x: 0, z: 0 });
 const TAU = 2 * Math.PI;
+const KT_MS = 0.514444;
 
 function lengthOf(points) {
   let m = 0;
@@ -43,7 +47,7 @@ function xz(p) {
 }
 
 /** The turn radius ways are built with (m): FERRY.TURN_SPEED_MS at FERRY.TURN_BANK_DEG (the autopilot banks up to
- *  AUTOPILOT.BANK_MAX_DEG, so the aircraft turns inside the arcs planned). */
+ *  PILOT.FERRY_BANK_MAX_DEG, so the aircraft turns inside the arcs planned). */
 export function planRadiusM(cfg) {
   return turnRadiusM(cfg.FERRY.TURN_SPEED_MS, cfg.FERRY.TURN_BANK_DEG, cfg.UNITS.GRAVITY_MS2);
 }
@@ -80,36 +84,39 @@ function poseKey(pose) {
   return pose.x.toFixed(2) + ',' + pose.z.toFixed(2) + ',' + pose.headingDeg.toFixed(3);
 }
 
-/** A piece of segments from a pose (at turn radius r; floorM as pathPart's), walked once and kept. */
-function keptPart(ctx, pose, segs, r, floorM) {
+/** A piece of segments from a pose (at turn radius r; turn and floorM as pathPart's), walked once and kept. */
+function keptPart(ctx, pose, segs, r, turn, floorM) {
   const key = poseKey(pose) + ':' + segs.map(g => g.t + g.m.toFixed(2) + (g.whole ? 'w' : '')).join(',') + ':' + (r || ctx.r)
-    + ':' + floorM;
-  if (!ctx.kept.has(key)) ctx.kept.set(key, pathPart(ctx.grid, pose, segs, ctx.cfg, r || ctx.r, floorM));
+    + ':' + (turn || '') + ':' + floorM;
+  if (!ctx.kept.has(key)) ctx.kept.set(key, pathPart(ctx.grid, pose, segs, ctx.cfg, r || ctx.r, turn, floorM));
   return ctx.kept.get(key);
 }
 
-/** A whole turn (side 1 right, -1 left) from a pose at radius r. */
-function turnPart(ctx, pose, side, r) {
-  return keptPart(ctx, pose, [{ t: side === 1 ? 'R' : 'L', m: TAU * r }], r);
+/** A whole climbing turn (side 1 right, -1 left) from a pose at the climb's radius. */
+function turnPart(ctx, pose, side) {
+  return keptPart(ctx, pose, [{ t: side === 1 ? 'R' : 'L', m: TAU * ctx.climbR }], ctx.climbR, 'climb');
 }
 
 /**
- * A whole turn to come down in at a line-up: the pilot heads a little ahead of the circle all round it and looks
- * ahead as it turns, so its terrain floor is taken as the highest ground within the radius and its look ahead
- * (TERRAIN.LOOK_S at FLOOR_SPEED_MS) of the circle's centre, plus TERRAIN.CLEARANCE_M, all the way round.
+ * A whole turn to come down in at a line-up (side 1 right, -1 left): the pilot flies it with the terrain floor
+ * planned for it (plan.legTurnFloorsM), the highest ground within the radius and FERRY.TURN_FLOOR_MARGIN_M of the
+ * circle's centre, plus TERRAIN.CLEARANCE_M.
  */
 function descentTurnPart(ctx, pose, side) {
-  const T = ctx.cfg.TERRAIN;
   const h = pose.headingDeg * Math.PI / 180;
-  const seenM = ctx.r + Math.max(...T.LOOK_S) * ctx.cfg.FERRY.FLOOR_SPEED_MS;
-  const floorM = groundWithin(ctx.grid, pose.x + side * ctx.r * Math.cos(h), pose.z + side * ctx.r * Math.sin(h), seenM)
-    + T.CLEARANCE_M;
-  return keptPart(ctx, pose, [{ t: side === 1 ? 'R' : 'L', m: TAU * ctx.r }], ctx.r, floorM);
+  const floorM = groundWithin(ctx.grid, pose.x + side * ctx.r * Math.cos(h), pose.z + side * ctx.r * Math.sin(h),
+    ctx.r + ctx.cfg.FERRY.TURN_FLOOR_MARGIN_M) + ctx.cfg.TERRAIN.CLEARANCE_M;
+  return keptPart(ctx, pose, [{ t: side === 1 ? 'R' : 'L', m: TAU * ctx.r }], ctx.r, 'down', floorM);
+}
+
+/** The line-up: lineUpM straight along the centreline to the start of the final, one leg. */
+function lineUpPart(ctx, arrival, lineUpM) {
+  return keptPart(ctx, lineUpPose(arrival, ctx.cfg, lineUpM), [{ t: 'S', m: lineUpM, whole: true }], ctx.r, 'lineUp');
 }
 
 /** Can a way end at this final along a line-up of lineUpM at all: is the pilot's terrain floor on it low enough? */
 function lineUpClear(ctx, arrival, lineUpM) {
-  const part = keptPart(ctx, lineUpPose(arrival, ctx.cfg, lineUpM), [{ t: 'S', m: lineUpM, whole: true }]);
+  const part = lineUpPart(ctx, arrival, lineUpM);
   return floorOverM(part, arrival.joinHeightM + arrival.finalM * ctx.cfg.FERRY.ARRIVE_HIGH_SHARE, ctx.cfg) <= 0;
 }
 
@@ -132,8 +139,9 @@ function aheadOf(pose, m) {
  * (middle(from, to): a pathPart from that pose to the line-up, or null), then shape.descent whole turns (to
  * shape.descentSide) at the line-up, then the line-up, shape.lineUpM straight along the centreline to the start of
  * the final. withStart: the start is the route's first point (the end of a climb-out). -> { way: { route, legHeightsM,
- * cruiseHeightM, lengthM, shape } }, flyProfile's failure with where each piece begins ({ why, s, climbing, needM,
- * overM, partS: { out, middle, descent, lineUp } }), or null when there is no way between.
+ * legTurnFloorsM, cruiseHeightM, lengthM, shape } }, flyProfile's failure with the way's length and where each piece
+ * begins ({ why, s, climbing, needM, overM, lengthM, partS: { out, middle, descent, lineUp } }), or null when there is
+ * no way between.
  */
 export function wayAlong(ctx, start, middle, arrival, shape, withStart) {
   const cfg = ctx.cfg;
@@ -143,11 +151,11 @@ export function wayAlong(ctx, start, middle, arrival, shape, withStart) {
   const between = middle(from, lineUp);
   if (!between) return null;
   const parts = [];
-  for (let k = 0; k < shape.climb; k++) parts.push(turnPart(ctx, start, shape.climbSide, ctx.climbR));
+  for (let k = 0; k < shape.climb; k++) parts.push(turnPart(ctx, start, shape.climbSide));
   if (shape.outM > 0) parts.push(keptPart(ctx, start, [{ t: 'S', m: shape.outM }]));
   parts.push(between);
   for (let k = 0; k < shape.descent; k++) parts.push(descentTurnPart(ctx, lineUp, shape.descentSide));
-  parts.push(keptPart(ctx, lineUp, [{ t: 'S', m: shape.lineUpM, whole: true }]));
+  parts.push(lineUpPart(ctx, arrival, shape.lineUpM));
   const track = joinParts(parts, withStart ? start : null);
   const at = k => track.partS[k];
   const out = shape.climb;
@@ -161,13 +169,20 @@ export function wayAlong(ctx, start, middle, arrival, shape, withStart) {
     startHeightM: start.heightM, climbing: start.climbing, joinHeightM: arrival.joinHeightM,
     highM: arrival.finalM * F.ARRIVE_HIGH_SHARE, lineUpFromS: partS.lineUp,
   }, cfg);
-  if (!flown.ok) return Object.assign({ partS }, flown);
+  if (!flown.ok) return Object.assign({ partS, lengthM: track.lengthM }, flown);
   return {
     way: {
-      route: points.map(xz), legHeightsM, cruiseHeightM: Math.max(...legHeightsM), lengthM: track.lengthM,
-      shape: Object.assign({}, shape),
+      route: points.map(xz), legHeightsM, legTurnFloorsM: turnFloors(points, shape, partS, parts[mid + 1]),
+      cruiseHeightM: Math.max(...legHeightsM), lengthM: track.lengthM, shape: Object.assign({}, shape),
     },
   };
+}
+
+/** The terrain floor of each leg of a way that is part of its descending turns (the legs to the points in them), else
+ *  null; null for a way with none. */
+function turnFloors(points, shape, partS, turn) {
+  if (!shape.descent) return null;
+  return points.map(q => (q.s > partS.descent + 1e-6 && q.s <= partS.lineUp + 1e-6 ? turn.floorM : null));
 }
 
 /** Up to the next EXTEND_STEP_M. */
@@ -176,89 +191,114 @@ function stepUp(m, cfg) {
   return Math.max(step, Math.ceil(m / step) * step);
 }
 
+function shapeKey(shape) {
+  return [shape.climb, shape.climbSide, shape.outM, shape.descent, shape.descentSide, shape.lineUpM].join(',');
+}
+
 /**
- * The way through `middle` (as wayAlong) in the shape it needs, worked out from where and by how much each try fails
- * (none tried at random): first none of the extras; where it comes too low while still climbing, a longer climb-out
- * straight on by what it lacked there at FERRY.CLIMB_GRADIENT (EXTEND_STEP_M at a time, CLIMB_OUT_MAX_M more at
- * most), or, where the climb-out meets the ground or that gets it no farther, as many whole turns first as climb it
- * (CLIMB_TURNS_MAX at most);
- * where it comes in too high, a longer line-up by what it has too much at DESCENT_MS (LINE_UP_MAX_M at most), or,
- * where the line-up meets the ground or that brings it no lower, as many whole turns at the line-up as come down by it
- * (DESCENT_TURNS_MAX); where
- * it meets the ground in its turns, they go the other way round (once each). Each turn to the side where the ground
- * round the circle is lower first. TURN_TRIES_MAX tries at most. -> the way, or null.
+ * The shapes that could mend a way that failed (wayAlong's failure `tried`, of the shape tried at node), each with
+ * how much longer it makes the way at least (addM) and what it changes (step): too low while still climbing, whole
+ * climbing turns first, as many as climb what it lacked at FERRY.CLIMB_TURN_GRADIENT, or a longer climb-out straight
+ * on by what it lacked at CLIMB_GRADIENT (EXTEND_STEP_M at a time; not where the climb-out itself meets the ground,
+ * nor again where the last one got it no farther); in its climbing turns, the other way round; too high, whole
+ * descending turns at the line-up, as many as come down by it at TURN_DOWN_PLAN_MS (not again where the last ones
+ * brought it no lower), or a longer line-up by what it has too much at DESCENT_MS (likewise), or, with turns, the turns
+ * EXTEND_STEP_M twice farther out along the centreline; in its descending turns, the other way round or farther out;
+ * a longer line-up meeting the ground, turns at the shortest line-up instead.
+ */
+function mendShapes(ctx, shape, tried, node) {
+  const cfg = ctx.cfg;
+  const F = cfg.FERRY;
+  const out = [];
+  const add = (changes, addM, step) => out.push({ shape: Object.assign({}, shape, changes), addM, step });
+  const outward = 2 * F.EXTEND_STEP_M;
+  const moveOut = () => {
+    if (shape.lineUpM + outward <= F.LINE_UP_MAX_M) add({ lineUpM: shape.lineUpM + outward, descentSide: 0 }, outward, 'move');
+  };
+  if (tried.why === 'floor') return out;
+  if (tried.why === 'high') {
+    const overM = tried.overM;
+    const gained = node.parentOverM == null || overM < node.parentOverM - 1;
+    const turnDownPerM = F.TURN_DOWN_PLAN_MS / (cfg.PILOT.TURN_DOWN_KT * KT_MS);
+    const turns = Math.max(1, Math.ceil(overM / (TAU * ctx.r * turnDownPerM)));
+    if ((node.step !== 'descent' || gained) && shape.descent + turns <= F.DESCENT_TURNS_MAX) {
+      add({ descent: shape.descent + turns }, turns * TAU * ctx.r, 'descent');
+    }
+    const moreM = stepUp(overM / (F.DESCENT_MS / F.DESCENT_SPEED_MS), cfg);
+    if ((node.step !== 'lineUp' || gained) && shape.lineUpM + moreM <= F.LINE_UP_MAX_M) {
+      add({ lineUpM: shape.lineUpM + moreM, descentSide: 0 }, moreM, 'lineUp');
+    }
+    if (shape.descent > 0) moveOut();
+    return out;
+  }
+  const p = tried.partS;
+  const where = tried.s <= p.out ? 'climb' : tried.s < p.middle ? 'out'
+    : tried.s >= p.descent && tried.s < p.lineUp ? 'descent' : tried.s >= p.lineUp ? 'lineUp' : 'middle';
+  if (where === 'climb' && shape.climb > 0) {
+    add({ climbSide: -shape.climbSide }, 0, 'side');
+    return out;
+  }
+  if (where === 'descent' && shape.descent > 0) {
+    add({ descentSide: -shape.descentSide }, 0, 'side');
+    moveOut();
+    return out;
+  }
+  if (where === 'lineUp' && shape.lineUpM > F.LINE_UP_MIN_M) {
+    add({ lineUpM: F.LINE_UP_MIN_M, descentSide: 0, descent: Math.max(1, shape.descent) }, 0, 'descent');
+    return out;
+  }
+  if (!tried.climbing) return out;
+  const turns = Math.max(1, Math.ceil(tried.needM / (TAU * ctx.climbR * F.CLIMB_TURN_GRADIENT)));
+  if (shape.climb + turns <= F.CLIMB_TURNS_MAX) {
+    add({ climb: shape.climb + turns, outM: where === 'out' ? 0 : shape.outM }, turns * TAU * ctx.climbR, 'climb');
+  }
+  const moreM = stepUp(tried.needM / F.CLIMB_GRADIENT, cfg);
+  const gotFarther = node.step !== 'out' || tried.s > node.parentS + 1;
+  if (where !== 'out' && gotFarther && shape.outM + moreM <= F.CLIMB_OUT_MAX_M) {
+    add({ outM: shape.outM + moreM }, moreM, 'out');
+  }
+  return out;
+}
+
+/**
+ * The shortest way through `middle` (as wayAlong) in the shape it needs, worked out from where and by how much each
+ * try fails (none tried at random): first none of the extras, then the shapes that could mend it (mendShapes), the one
+ * that could be shortest first, until none could be shorter than a way that flies or SHAPE_TRIES_MAX were tried.
+ * Each turn to the side where the ground round the circle is lower first. -> the way, or null.
  */
 export function wayInShape(ctx, start, middle, arrival, withStart) {
   const F = ctx.cfg.FERRY;
-  const turnM = TAU * ctx.r;
-  const downPerM = F.DESCENT_MS / F.DESCENT_SPEED_MS;
   if (!lineUpClear(ctx, arrival, F.LINE_UP_MIN_M)) return null;
-  const shape = {
+  const first = {
     climb: 0, climbSide: turnSide(ctx.grid, start, ctx.climbR), outM: 0,
     descent: 0, descentSide: 0, lineUpM: F.LINE_UP_MIN_M,
   };
-  const flipped = { climb: false, descent: false };
-  const blocked = { out: false, lineUp: false };
-  let lowS = -Infinity;
-  let highM = Infinity;
-  for (let n = 0; n < F.TURN_TRIES_MAX; n++) {
+  const open = [{ shape: first, leastM: 0, step: null, parentS: null, parentOverM: null }];
+  const seen = new Set();
+  let found = null;
+  let tries = 0;
+  while (open.length && tries < F.SHAPE_TRIES_MAX) {
+    let k = 0;
+    for (let i = 1; i < open.length; i++) if (open[i].leastM < open[k].leastM) k = i;
+    const node = open.splice(k, 1)[0];
+    if (found && node.leastM >= found.lengthM) break;
+    const shape = node.shape;
     if (!shape.descentSide) shape.descentSide = turnSide(ctx.grid, lineUpPose(arrival, ctx.cfg, shape.lineUpM), ctx.r);
+    const key = shapeKey(shape);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    tries++;
     const tried = wayAlong(ctx, start, middle, arrival, shape, withStart);
-    if (!tried) return null;
-    if (tried.way) return tried.way;
-    const p = tried.partS;
-    if (tried.why === 'floor') return null;
-    if (tried.why === 'high') {
-      const moreM = tried.overM / downPerM;
-      // a longer line-up that comes in no lower (straight on along it anyway): turns instead
-      if (shape.lineUpM > F.LINE_UP_MIN_M && tried.overM >= highM - 1) {
-        blocked.lineUp = true;
-        shape.lineUpM = F.LINE_UP_MIN_M;
-        shape.descentSide = 0;
-      }
-      highM = tried.overM;
-      if (!blocked.lineUp && shape.lineUpM + moreM <= F.LINE_UP_MAX_M) {
-        shape.lineUpM = Math.min(F.LINE_UP_MAX_M, shape.lineUpM + stepUp(moreM, ctx.cfg));
-        shape.descentSide = 0;
-        continue;
-      }
-      shape.descent += Math.max(1, Math.ceil(tried.overM / (turnM * downPerM)));
-      if (shape.descent > F.DESCENT_TURNS_MAX) return null;
+    if (!tried) continue;
+    if (tried.way) {
+      if (!found || tried.way.lengthM < found.lengthM) found = tried.way;
       continue;
     }
-    // low: in its turns, the other way round
-    const where = tried.s <= p.out ? 'climb' : tried.s < p.middle ? 'out'
-      : tried.s >= p.descent && tried.s < p.lineUp ? 'descent' : tried.s >= p.lineUp ? 'lineUp' : 'middle';
-    if ((where === 'climb' || where === 'descent') && shape[where] > 0) {
-      if (flipped[where]) return null;
-      flipped[where] = true;
-      shape[where + 'Side'] = -shape[where + 'Side'];
-      continue;
+    for (const next of mendShapes(ctx, shape, tried, node)) {
+      open.push({ shape: next.shape, leastM: tried.lengthM + next.addM, step: next.step, parentS: tried.s, parentOverM: tried.overM });
     }
-    if (where === 'lineUp' && shape.lineUpM > F.LINE_UP_MIN_M) {
-      // the longer line-up meets the ground: down in turns instead
-      blocked.lineUp = true;
-      shape.lineUpM = F.LINE_UP_MIN_M;
-      shape.descentSide = 0;
-      shape.descent = Math.max(1, shape.descent);
-      continue;
-    }
-    if (!tried.climbing) return null;
-    const moreM = tried.needM / F.CLIMB_GRADIENT;
-    // a longer climb-out that meets the ground, or meets it no later on (straight on toward it): turns instead
-    if (where === 'out' || (shape.outM > 0 && tried.s <= lowS + 1)) {
-      blocked.out = true;
-      shape.outM = 0;
-    }
-    lowS = tried.s;
-    if (!blocked.out && shape.outM + moreM <= F.CLIMB_OUT_MAX_M) {
-      shape.outM += stepUp(moreM, ctx.cfg);
-      continue;
-    }
-    shape.climb += Math.max(1, Math.ceil(tried.needM / (TAU * ctx.climbR * F.CLIMB_GRADIENT)));
-    if (shape.climb > F.CLIMB_TURNS_MAX) return null;
   }
-  return null;
+  return found;
 }
 
 /**
@@ -285,12 +325,14 @@ export function directWay(ctx, start, arrival, withStart) {
 /**
  * The way round the high ground: the low way's points (ferry-path-model.js lowWay, over the water and the low ground)
  * flown over, a turn then straight to each (turnToward), then one of the DETOUR_ENDS_MAX shortest Dubins paths from
- * the last to the line-up, in the shape it needs (wayInShape). -> the first that flies, or null.
+ * the last to the line-up, in the shape it needs (wayInShape). shorterThanM: none is built where the low way's points
+ * alone (and the shortest line-up) are already that long. -> the first that flies, or null.
  */
-export function detourWay(ctx, start, arrival, withStart) {
+export function detourWay(ctx, start, arrival, withStart, shorterThanM) {
   const { grid, cfg, r } = ctx;
   const legs = lowWay(grid, start, lineUpPose(arrival, cfg), start.heightM, cfg);
   if (!legs) return null;
+  if (shorterThanM != null && lengthOf(legs) + cfg.FERRY.LINE_UP_MIN_M >= shorterThanM) return null;
   const inner = legs.slice(1, -1);
   for (let end = 0; end < cfg.FERRY.DETOUR_ENDS_MAX; end++) {
     const middle = (from, to) => {
@@ -309,6 +351,16 @@ export function detourWay(ctx, start, arrival, withStart) {
     if (way) return way;
   }
   return null;
+}
+
+/**
+ * The shortest way from `start` to the final of `arrival`: straight there (directWay) or round the high ground
+ * (detourWay), the latter built only where it could be the shorter. -> the way, or null.
+ */
+export function shortestWay(ctx, start, arrival, withStart) {
+  const direct = directWay(ctx, start, arrival, withStart);
+  const round = detourWay(ctx, start, arrival, withStart, direct ? direct.lengthM : null);
+  return round && (!direct || round.lengthM < direct.lengthM) ? round : direct;
 }
 
 function arrivalPlan(arrival) {
@@ -361,6 +413,7 @@ function cutAt(full, fraction, cfg) {
     return Object.assign({}, full, {
       place: airPlace(at, b, heightM, cfg), taxi: [], runway: null, waitS: 0,
       route: points.slice(i), legHeightsM: full.legHeightsM.slice(i),
+      legTurnFloorsM: full.legTurnFloorsM ? full.legTurnFloorsM.slice(i) : null,
     });
   }
   return full;
@@ -396,25 +449,17 @@ export function createFerryPlanner(heightAt, cfg) {
     return d;
   }
 
-  /** The way for one take-off and landing, straight or round (`kind`), kept: the ground does not change. */
-  function wayOf(kind, from, departure, to, arrival) {
-    const key = kind + ':' + from.id + '/' + departure.key + '>' + to.id + '/' + arrival.key;
-    if (!ways.has(key)) {
-      const build = kind === 'direct' ? directWay : detourWay;
-      ways.set(key, build(ctx, climbOutStart(departure, cfg), arrival, true));
-    }
+  /** The way for one take-off and landing, kept (the ground does not change): the shorter of the way straight there
+   *  and the way round the high ground (shortestWay). */
+  function wayOf(from, departure, to, arrival) {
+    const key = from.id + '/' + departure.key + '>' + to.id + '/' + arrival.key;
+    if (!ways.has(key)) ways.set(key, shortestWay(ctx, climbOutStart(departure, cfg), arrival, true));
     return ways.get(key);
-  }
-
-  /** Does a way go far round: longer than DETOUR_SHARE times the straight line from its start to the final? */
-  function farRound(way, start, arrival) {
-    return way.lengthM > F.DETOUR_SHARE * Math.hypot(arrival.join.x - start.x, arrival.join.z - start.z);
   }
 
   /**
    * The best take-off, landing and way between: of the WAYS_MAX pairs nearest each other (in order of their straight
-   * length, while one could still be shorter), the way straight there, and, when it goes far round or there is none,
-   * the way round the high ground. The shortest by score kept.
+   * length, while one could still be shorter), the shortest way between (wayOf). The shortest by score kept.
    */
   function best(from, to, wind) {
     const departures = windOrder(dockOf(from).departures, wind, cfg);
@@ -435,10 +480,7 @@ export function createFerryPlanner(heightAt, cfg) {
     };
     for (const t of tries.slice(0, F.WAYS_MAX)) {
       if (found && t.least >= found.score) break;
-      const direct = wayOf('direct', from, t.departure, to, t.arrival);
-      take(t, direct);
-      if (direct && !farRound(direct, t.departure.out, t.arrival)) continue;
-      take(t, wayOf('detour', from, t.departure, to, t.arrival));
+      take(t, wayOf(from, t.departure, to, t.arrival));
     }
     return found;
   }
@@ -452,6 +494,7 @@ export function createFerryPlanner(heightAt, cfg) {
       waitS: Math.max(0, waitS || 0),
       route: found.way.route,
       legHeightsM: found.way.legHeightsM,
+      legTurnFloorsM: found.way.legTurnFloorsM,
       cruiseHeightM: found.way.cruiseHeightM,
       shape: found.way.shape,
       arrival: arrivalPlan(found.arrival),
@@ -466,7 +509,7 @@ export function createFerryPlanner(heightAt, cfg) {
     };
     let found = null;
     for (const arrival of windOrder(dockOf(to).arrivals, wind, cfg)) {
-      const way = directWay(ctx, origin, arrival, false) || detourWay(ctx, origin, arrival, false);
+      const way = shortestWay(ctx, origin, arrival, false);
       if (!way) continue;
       const score = scoreOf(way.lengthM, null, arrival, wind, cfg);
       if (!found || score < found.score) found = { arrival, way, score };
@@ -474,7 +517,8 @@ export function createFerryPlanner(heightAt, cfg) {
     if (!found) return null;
     return {
       kind: 'ferry', place: airPlace(origin, found.way.route[0], origin.heightM, cfg), taxi: [], runway: null, waitS: 0,
-      route: found.way.route, legHeightsM: found.way.legHeightsM, cruiseHeightM: found.way.cruiseHeightM,
+      route: found.way.route, legHeightsM: found.way.legHeightsM, legTurnFloorsM: found.way.legTurnFloorsM,
+      cruiseHeightM: found.way.cruiseHeightM,
       shape: found.way.shape, arrival: arrivalPlan(found.arrival),
     };
   }

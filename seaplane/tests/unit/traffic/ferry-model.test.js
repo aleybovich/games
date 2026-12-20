@@ -6,8 +6,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  climbOutStart, createFerryPlanner, createWayContext, directWay, ferryFrom, homeDockRecord, lineUpPose, mooringSpot,
-  planFerry, planRadiusM,
+  climbOutStart, createFerryPlanner, createWayContext, detourWay, directWay, ferryFrom, homeDockRecord, lineUpPose,
+  mooringSpot, planFerry, planRadiusM, shortestWay,
 } from '../../../js/features/traffic/ferry-model.js';
 import { arrivalOptions, departureOptions, dockHeadings, windOrder } from '../../../js/features/traffic/ferry-docks-model.js';
 import {
@@ -15,6 +15,8 @@ import {
 } from '../../../js/features/traffic/ferry-path-model.js';
 import { createPilot, createTargets, pointPassed, stepPlan, turnLeadM } from '../../../js/features/traffic/plan-model.js';
 import { legEscapeDeg } from '../../../js/features/traffic/terrain-model.js';
+import { createTrafficPilot, stepTrafficPilot } from '../../../js/features/traffic/pilot-model.js';
+import { pathVsMs } from '../../../js/features/traffic/autopilot-model.js';
 import { createFlight } from '../../../js/features/traffic/flight-model.js';
 import { alongLineM, angleDiffDeg, distance2d, offLineM, pointFrom } from '../../../js/features/traffic/geo-model.js';
 import * as CFG from '../../../js/features/traffic/config.js';
@@ -193,16 +195,25 @@ test('a ridge straight ahead too high to climb over in time: whole turns over th
   endsOnTheFinal(way, arrival);
 });
 
-test('coming in high over the sea: a longer line-up to come down on; where that meets a hill, whole turns instead', () => {
+test('coming in high: down in whole turns over the water at the line-up, the shorter; where hills crowd them, a longer line-up', () => {
   const arrival = arrivalAt(0, -12000, 3000);
   const lineUp = lineUpPose(arrival, CFG);
   // from abeam the line-up, 4 km east of it, heading the same way
   const abeam = { x: 4000, z: lineUp.z, headingDeg: 0, heightM: 750, climbing: false };
   const open = directWay(createWayContext(createGroundGrid(sea, CFG.FERRY.GRID_M), CFG), abeam, arrival, true);
   assert.ok(open);
-  assert.ok(open.shape.lineUpM > CFG.FERRY.LINE_UP_MIN_M, JSON.stringify(open.shape));
-  assert.equal(open.shape.descent, 0);
+  assert.ok(open.shape.descent >= 1, JSON.stringify(open.shape));
+  assert.equal(open.legTurnFloorsM.filter(m => m != null).length, open.shape.descent * 360 / CFG.FERRY.ARC_STEP_DEG,
+    'each leg of the turns has its planned floor');
+  assert.ok(open.legTurnFloorsM.every(m => m == null || m === CFG.TERRAIN.CLEARANCE_M), 'over the sea: the clearance');
   endsOnTheFinal(open, arrival);
+  // hills either side of the line-up, the centreline between them clear: no room to turn there, a longer line-up
+  const crowded = (x, z) => (Math.abs(x) > 200 && Math.abs(x) < 1500 && Math.abs(z - lineUp.z) < 1200 ? 350 : -30);
+  const long = directWay(createWayContext(createGroundGrid(crowded, CFG.FERRY.GRID_M), CFG), abeam, arrival, true);
+  assert.ok(long);
+  assert.ok(long.shape.lineUpM > CFG.FERRY.LINE_UP_MIN_M, JSON.stringify(long.shape));
+  assert.ok(long.lengthM > open.lengthM);
+  endsOnTheFinal(long, arrival);
   // straight in along the centreline a longer line-up is no longer a way: down in whole turns
   const behind = { x: 0, z: 2000, headingDeg: 0, heightM: 900, climbing: false };
   const straight = directWay(createWayContext(createGroundGrid(sea, CFG.FERRY.GRID_M), CFG), behind, arrival, true);
@@ -382,4 +393,85 @@ test('a ferry on its way looks for the ground only as far as its leg goes', () =
   const ridge = (x, z) => (z < -3000 && z > -3400 ? 800 : -30);
   assert.equal(legEscapeDeg(ridge, 0, 0, 0, 0, 300, CFG.TERRAIN, null, 2000), null, 'the leg turns before the ridge');
   assert.equal(legEscapeDeg(ridge, 0, -2600, 0, 0, 300, CFG.TERRAIN, null, 2000) != null, true, 'the ridge on the leg, close: away');
+});
+
+test('a tight loop of points: the lead is the turn planned at each point, so they are not all passed at once', () => {
+  // a circle of 420 m, a point every 30 degrees, entered heading north at its south point
+  const route = [];
+  for (let k = 1; k <= 12; k++) route.push({ x: 420 - 420 * Math.cos(k * Math.PI / 6), z: -420 * Math.sin(k * Math.PI / 6) });
+  route.push({ x: 0, z: -3000 });
+  const plan = { kind: 'ferry', route };
+  // still turning onto the circle, the track well off the first leg: only the point it is at is passed
+  let wp = 0;
+  while (wp < route.length - 1 && pointPassed(plan, wp, 0, 0, 300, CFG)) wp++;
+  assert.ok(wp <= 1, 'passed ' + wp);
+});
+
+test('a planned descending turn: power back, down at up to TURN_DOWN_MS, its terrain floor the one planned', () => {
+  const route = [{ x: 0, z: -2000 }, { x: 0, z: -4000 }, { x: 0, z: -9000 }];
+  const plan = {
+    kind: 'ferry', place: { onWater: false }, route, legHeightsM: [150, 150, 200], legTurnFloorsM: [210, null, null],
+    cruiseHeightM: 200, arrival: null,
+  };
+  const tp = createTrafficPilot(plan);
+  const f = Object.assign(createFlight(), {
+    x: 0, z: 0, heightM: 600, headingDeg: 0, trackDeg: 0, kt: 90, iasMs: 46, gsMs: 46, onWater: false,
+  });
+  // a hill straight ahead the look ahead would see: the planned floor is held instead
+  const hill = (x, z) => (z < -500 && z > -900 ? 400 : -30);
+  stepTrafficPilot(tp, f, null, hill, 0.6, CFG);
+  assert.equal(tp.floorM, 210);
+  assert.equal(tp.targets.vsDownMaxMs, CFG.PILOT.TURN_DOWN_MS);
+  assert.equal(tp.targets.speedKt, CFG.PILOT.TURN_DOWN_KT);
+  assert.equal(tp.targets.heightM, 210, 'no lower than the floor planned');
+  assert.ok(pathVsMs(tp.targets, f, CFG.AUTOPILOT) <= -CFG.PILOT.TURN_DOWN_MS + 1e-9, 'down faster than a path in the cruise');
+  // on the next leg (no turn) the pilot's own look ahead again, and the autopilot's own descent
+  const g = Object.assign({}, f, { z: -2100 });
+  tp.terrainS = Infinity;
+  stepTrafficPilot(tp, g, null, sea, 0.6, CFG);
+  assert.equal(tp.pilot.wp, 1);
+  assert.equal(tp.targets.vsDownMaxMs, 0);
+  assert.equal(tp.floorM, CFG.TERRAIN.CLEARANCE_M);
+});
+
+test('on its last leg a ferry looks for the ground only as far as the start of its final, at the final\'s clearance', () => {
+  const arrival = { kind: 'arrive', runway: { x: 0, z: -6000, headingDeg: 0 }, taxi: [{ x: 0, z: -7000 }], berthHeadingDeg: 0, cruiseHeightM: 236 };
+  const plan = {
+    kind: 'ferry', place: { onWater: false }, route: [{ x: 0, z: -3000 }], legHeightsM: [236], legTurnFloorsM: null,
+    cruiseHeightM: 236, arrival,
+  };
+  // ground of 150 m under the final, 300 m beyond the start of the final (its glide path was found clear)
+  const shore = (x, z) => (z < -3300 && z > -3600 ? 150 : -30);
+  const tp = createTrafficPilot(plan);
+  const f = Object.assign(createFlight(), {
+    x: 0, z: -2300, heightM: 240, headingDeg: 0, trackDeg: 0, kt: 95, iasMs: 49, gsMs: 49, onWater: false,
+  });
+  stepTrafficPilot(tp, f, null, shore, 0.6, CFG);
+  assert.equal(tp.pilot.phase, 'cruise');
+  assert.equal(tp.floorM, CFG.PILOT.LINE_UP_CLEARANCE_M, 'the shore beyond the start of the final is not looked at');
+  const near = (x, z) => (z < -2450 && z > -2650 ? 150 : -30);
+  const tq = createTrafficPilot(plan);
+  stepTrafficPilot(tq, f, null, near, 0.6, CFG);
+  assert.equal(tq.floorM, 150 + CFG.PILOT.LINE_UP_CLEARANCE_M, 'ground on the line-up itself is');
+});
+
+test('a ferry banks up to FERRY_BANK_MAX_DEG in its cruise and climb; other traffic up to the autopilot\'s', () => {
+  const route = [{ x: 3000, z: 0 }];
+  const flight = Object.assign(createFlight(), { x: 0, z: 0, heightM: 300, headingDeg: 0, trackDeg: 0, kt: 95, iasMs: 49, gsMs: 49 });
+  const t = createTargets();
+  stepPlan(createPilot({ kind: 'ferry', place: { onWater: false }, route, legHeightsM: [300], cruiseHeightM: 300 }), flight, 0.1, CFG, t);
+  assert.equal(t.bankMaxDeg, CFG.PILOT.FERRY_BANK_MAX_DEG);
+  stepPlan(createPilot({ kind: 'pass', place: {}, route, cruiseHeightM: 300 }), flight, 0.1, CFG, t);
+  assert.equal(t.bankMaxDeg, CFG.AUTOPILOT.BANK_MAX_DEG);
+});
+
+test('the way round the high ground is kept only where it is the shorter; a plan carries its descending turns\' floors', () => {
+  const ctx = createWayContext(createGroundGrid(sea, CFG.FERRY.GRID_M), CFG);
+  const arrival = arrivalAt(0, -12000, 3000);
+  const start = climbOutStart({ out: { x: 0, z: -800 }, runway: { x: 0, z: 0, headingDeg: 0 } }, CFG);
+  // over open sea the low way is the straight line: never shorter than the Dubins path
+  assert.deepEqual(shortestWay(ctx, start, arrival, true), directWay(ctx, start, arrival, true));
+  assert.equal(detourWay(ctx, start, arrival, true, 1), null, 'its points alone longer than asked: not built');
+  const way = shortestWay(ctx, start, arrival, true);
+  assert.equal(way.legTurnFloorsM, null, 'no descending turns, no floors');
 });

@@ -152,16 +152,25 @@ export const FERRY = Object.freeze({
   LINE_UP_MIN_M: 300,
   /**
    * The way is built from geometry (ferry-geo-model.js): straight legs and arcs of the turn radius of TURN_SPEED_MS
-   * (m/s, the cruise: SPEEDS.CRUISE_KT) at TURN_BANK_DEG (the autopilot banks up to AUTOPILOT.BANK_MAX_DEG, so the
-   * aircraft turns inside the arcs), sampled every PATH_STEP_M; its route points every ARC_STEP_DEG of a turn and every
+   * (m/s, the cruise: SPEEDS.CRUISE_KT) at TURN_BANK_DEG (a ferry's pilot banks up to PILOT.FERRY_BANK_MAX_DEG, so
+   * the aircraft turns inside the arcs), sampled every PATH_STEP_M; its route points every ARC_STEP_DEG of a turn and every
    * LEG_SPLIT_M of a straight (each leg its own height); the end of a leg is flown at the next one's height for
    * LEG_LEAD_M (the pilot turns early, PLAN.WAYPOINT_M at most)
    */
   TURN_SPEED_MS: 49,
-  TURN_BANK_DEG: 23.5,
+  TURN_BANK_DEG: 30,
   /** ... the whole turns to climb in first at the climb's speed (SPEEDS.CLIMB_CLEAN_KT, some 42 m/s) and a little
-   *  more; the whole turns to come down in are held over the highest ground the pilot sees round them */
+   *  more, climbed at CLIMB_TURN_GRADIENT (the traffic's Beaver climbs some 5.9 m/s at 42 m/s at full power in such a
+   *  turn: 0.14) */
   CLIMB_TURN_SPEED_MS: 45,
+  CLIMB_TURN_GRADIENT: 0.12,
+  /** ... the whole turns to come down in (PILOT.TURN_DOWN_MS at PILOT.TURN_DOWN_KT, power back: the Beaver holds some
+   *  4.5 m/s in such a turn) planned at TURN_DOWN_PLAN_MS, the ground cleared also at TURN_DOWN_FAST_MS; the pilot's
+   *  terrain floor in them the highest ground within the radius and TURN_FLOOR_MARGIN_M of the circle's centre, plus
+   *  TERRAIN.CLEARANCE_M (plan.legTurnFloorsM) */
+  TURN_DOWN_PLAN_MS: 4,
+  TURN_DOWN_FAST_MS: 5,
+  TURN_FLOOR_MARGIN_M: 250,
   PATH_STEP_M: 100,
   ARC_STEP_DEG: 30,
   LEG_SPLIT_M: 800,
@@ -172,19 +181,18 @@ export const FERRY = Object.freeze({
   /** the climb as the plan counts it (height per distance), at full power at the clean climb speed (the traffic's Beaver
    *  climbs about 0.12) */
   CLIMB_GRADIENT: 0.1,
-  /** where it must climb or come down more than the way allows: a longer climb-out straight on (CLIMB_OUT_MAX_M more at
-   *  most) or a longer line-up (LINE_UP_MAX_M at most), EXTEND_STEP_M at a time; where those meet the ground, whole
-   *  turns over open water at the start (CLIMB_TURNS_MAX at most) or at the line-up (DESCENT_TURNS_MAX);
-   *  TURN_TRIES_MAX ways tried for one path at most */
+  /** where it must climb or come down more than the way allows: whole turns over the water at the start
+   *  (CLIMB_TURNS_MAX at most) or at the line-up (DESCENT_TURNS_MAX), or a longer climb-out straight on (CLIMB_OUT_MAX_M
+   *  more at most) or a longer line-up (LINE_UP_MAX_M at most), EXTEND_STEP_M at a time; the shortest that flies of
+   *  SHAPE_TRIES_MAX shapes tried at most for one path */
   CLIMB_OUT_MAX_M: 4000,
   LINE_UP_MAX_M: 6000,
   EXTEND_STEP_M: 500,
   CLIMB_TURNS_MAX: 4,
-  DESCENT_TURNS_MAX: 3,
-  TURN_TRIES_MAX: 10,
-  /** a way longer than DETOUR_SHARE times the straight line (or none) is tried round the high ground too, with each of
-   *  the DETOUR_ENDS_MAX shortest Dubins paths from the low way's last point to the line-up */
-  DETOUR_SHARE: 1.25,
+  DESCENT_TURNS_MAX: 4,
+  SHAPE_TRIES_MAX: 14,
+  /** the way round the high ground is tried too wherever it could be shorter than the way straight there (or there is
+   *  none), with each of the DETOUR_ENDS_MAX shortest Dubins paths from the low way's last point to the line-up */
   DETOUR_ENDS_MAX: 3,
   /** of the Dubins paths from the climb-out to a line-up, the WORDS_MAX shortest are tried */
   WORDS_MAX: 3,
@@ -513,9 +521,9 @@ export const MAP_ICON = Object.freeze({
 /** The phases of a flight (plan-model.js). */
 export const PLAN = Object.freeze({
   /** a route's point is passed within this (m); a ferry leads each turn by TURN_RADIUS_M times the tangent of half the
-   *  turn, at least LEAD_MIN_M (its turn at AUTOPILOT.BANK_MAX_DEG and its cruise is some 500 m across) */
+   *  turn, at least LEAD_MIN_M (its planned arcs: FERRY.TURN_SPEED_MS at FERRY.TURN_BANK_DEG, some 420 m) */
   WAYPOINT_M: 500,
-  TURN_RADIUS_M: 520,
+  TURN_RADIUS_M: 420,
   LEAD_MIN_M: 120,
   /** taxiing: slow down this far from the berth, a taxi point is passed within TAXI_PASS_M, the berth reached within TAXI_ARRIVED_M */
   TAXI_SLOW_FROM_M: 70,
@@ -531,6 +539,16 @@ export const PILOT = Object.freeze({
   TERRAIN_EVERY_S: 0.5,
   CLIMB_FOR_FLOOR_M: 60,
   FINAL_MISS_M: 90,
+  /** a ferry's planned descending turn over the water (plan.legTurnFloorsM): down at up to this (m/s, power back),
+   *  at this speed (kt) and power to begin from, its terrain floor the one planned for the turn */
+  TURN_DOWN_MS: 4.5,
+  TURN_DOWN_KT: 85,
+  TURN_DOWN_POWER: 0.15,
+  /** a ferry on its last leg, along the centreline to the start of its final, holds this over the ground ahead as far
+   *  as the start of the final (m; the final's glide path beyond was found clear) */
+  LINE_UP_CLEARANCE_M: 60,
+  /** a ferry flies the arcs of its planned way (FERRY.TURN_BANK_DEG) banking up to this in the cruise and the climb */
+  FERRY_BANK_MAX_DEG: 33,
 });
 
 /** A wreck stays this long (s): near the player, and out of the detail range. */

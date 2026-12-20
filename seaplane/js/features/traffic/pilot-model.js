@@ -7,8 +7,8 @@
 
 import { createAutopilot, primeAutopilot, stepAutopilot } from './autopilot-model.js';
 import { createAvoidance, shouldHoldOnWater, stepAvoidance } from './avoid-model.js';
-import { AIR_PHASES, TAXI_PHASES, createPilot, createTargets, stepPlan } from './plan-model.js';
-import { escapeHeadingDeg, legEscapeDeg, terrainFloorM } from './terrain-model.js';
+import { AIR_PHASES, TAXI_PHASES, createPilot, createTargets, finalAheadM, stepPlan, turnFloorM } from './plan-model.js';
+import { escapeHeadingDeg, groundAheadM, legEscapeDeg, terrainFloorM } from './terrain-model.js';
 
 /** The pilot of one aircraft flying `plan`. */
 export function createTrafficPilot(plan) {
@@ -34,14 +34,22 @@ function groundUnderM(heightAt, f) {
 /**
  * The terrain floor and the way out from the heading wanted, looked at every cfg.PILOT.TERRAIN_EVERY_S. Turning away
  * from the player the heading is held only a while: its way is looked along as far as the ground close ahead. A ferry
- * on its planned way looks only as far as the end of its leg (terrain-model.js legEscapeDeg).
+ * on its planned way looks only as far as the end of its leg (terrain-model.js legEscapeDeg); in a planned descending
+ * turn over the water its floor is the one planned for the turn (the ground round the whole circle, plan-model.js
+ * turnFloorM), not the ground straight ahead of a turning aircraft; on its last leg, along the centreline to the start
+ * of its final, it looks for the ground no farther than that (plan-model.js finalAheadM) and holds PILOT.LINE_UP_
+ * CLEARANCE_M over it, as on the final.
  */
 function lookAtTerrain(tp, f, wantedDeg, heightAt, dt, cfg) {
   tp.terrainS += dt;
   if (tp.terrainS < cfg.PILOT.TERRAIN_EVERY_S) return;
   tp.terrainS = 0;
   const speed = Math.max(f.gsMs, 30);
-  tp.floorM = terrainFloorM(heightAt, f.x, f.z, f.trackDeg, speed, cfg.TERRAIN);
+  const planned = tp.avoid.active ? null : turnFloorM(tp.pilot);
+  const finalM = tp.avoid.active ? null : finalAheadM(tp.pilot, f);
+  if (planned != null) tp.floorM = planned;
+  else if (finalM != null) tp.floorM = groundAheadM(heightAt, f.x, f.z, f.trackDeg, speed, cfg.TERRAIN, finalM) + cfg.PILOT.LINE_UP_CLEARANCE_M;
+  else tp.floorM = terrainFloorM(heightAt, f.x, f.z, f.trackDeg, speed, cfg.TERRAIN);
   const legM = tp.avoid.active ? null : ferryLegM(tp.pilot, f);
   if (legM != null) {
     tp.escapeDeg = legEscapeDeg(heightAt, f.x, f.z, wantedDeg, f.trackDeg, f.heightM, cfg.TERRAIN, tp.escapeDeg, legM);

@@ -6,13 +6,15 @@ import { headingVector } from './geo-model.js';
 
 const _dir = { x: 0, z: 0 };
 
-/** The highest ground (m, the water counts as 0) along trackDeg at the times cfg.LOOK_S at speedMs, and SPREAD_DEG either side. */
-export function groundAheadM(heightAt, x, z, trackDeg, speedMs, cfg) {
+/** The highest ground (m, the water counts as 0) along trackDeg at the times cfg.LOOK_S at speedMs, and SPREAD_DEG either
+ *  side; no farther than aheadMaxM when given. */
+export function groundAheadM(heightAt, x, z, trackDeg, speedMs, cfg, aheadMaxM) {
   let highest = 0;
   for (let side = -1; side <= 1; side++) {
     headingVector(trackDeg + side * cfg.SPREAD_DEG, _dir);
     for (let i = 0; i < cfg.LOOK_S.length; i++) {
       const d = cfg.LOOK_S[i] * speedMs;
+      if (d > aheadMaxM) break;
       const h = heightAt(x + _dir.x * d, z + _dir.z * d);
       if (h > highest) highest = h;
     }
@@ -20,9 +22,10 @@ export function groundAheadM(heightAt, x, z, trackDeg, speedMs, cfg) {
   return highest;
 }
 
-/** The height (m above the water) to hold at least: the highest ground ahead plus the clearance. */
-export function terrainFloorM(heightAt, x, z, trackDeg, speedMs, cfg) {
-  return groundAheadM(heightAt, x, z, trackDeg, speedMs, cfg) + cfg.CLEARANCE_M;
+/** The height (m above the water) to hold at least: the highest ground ahead (no farther than aheadMaxM when given)
+ *  plus the clearance. */
+export function terrainFloorM(heightAt, x, z, trackDeg, speedMs, cfg, aheadMaxM) {
+  return groundAheadM(heightAt, x, z, trackDeg, speedMs, cfg, aheadMaxM) + cfg.CLEARANCE_M;
 }
 
 /**

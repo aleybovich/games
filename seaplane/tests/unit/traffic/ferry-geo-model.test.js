@@ -26,9 +26,9 @@ function series(seed) {
 
 test('the turn radius from speed and bank: v squared over g tan(bank)', () => {
   assert.ok(near(turnRadiusM(49, 45, 9.81), 49 * 49 / 9.81, 1e-9));
-  assert.ok(R > 500 && R < 600, 'the cruise turn ' + R);
-  // the autopilot banks up to BANK_MAX_DEG: the aircraft can turn inside the arcs planned
-  assert.ok(R >= turnRadiusM(F.TURN_SPEED_MS, CFG.AUTOPILOT.BANK_MAX_DEG, CFG.UNITS.GRAVITY_MS2));
+  assert.ok(R > 380 && R < 470, 'the cruise turn ' + R);
+  // a ferry's pilot banks up to FERRY_BANK_MAX_DEG: the aircraft can turn inside the arcs planned
+  assert.ok(R >= turnRadiusM(F.TURN_SPEED_MS, CFG.PILOT.FERRY_BANK_MAX_DEG, CFG.UNITS.GRAVITY_MS2));
 });
 
 test('along a segment: straight on, a right turn and a left turn of a quarter circle', () => {
@@ -177,4 +177,49 @@ test('a line-up whose ground ahead keeps the pilot up: the floor over the final,
   const flown = flyProfile(grid, track, legHeights(track, -1, 236, CFG),
     { startHeightM: 236, climbing: false, joinHeightM: 236, highM: 30, lineUpFromS: 4000 }, CFG);
   assert.equal(flown.why, 'floor');
+});
+
+test('the line-up as the pilot flies it: the ground beyond the start of the final not looked at, the final\'s clearance', () => {
+  const hill = (x, z) => (Math.abs(x) < 300 && z < -1100 && z > -1500 ? 300 : -30);
+  const lineUp = pathPart(createGroundGrid(hill, F.GRID_M), { x: 0, z: 0, headingDeg: 0 }, [{ t: 'S', m: 500, whole: true }],
+    CFG, R, 'lineUp');
+  assert.ok(floorOverM(lineUp, CFG.PILOT.LINE_UP_CLEARANCE_M + 1, CFG) <= 0, 'the hill beyond its end');
+  const under = (x, z) => (Math.abs(x) < 300 && z < -100 && z > -300 ? 100 : -30);
+  const over = pathPart(createGroundGrid(under, F.GRID_M), { x: 0, z: 0, headingDeg: 0 }, [{ t: 'S', m: 500, whole: true }],
+    CFG, R, 'lineUp');
+  assert.ok(floorOverM(over, 100, CFG) > 0, 'ground on the line-up itself');
+});
+
+test('whole turns: climbed at CLIMB_TURN_GRADIENT, come down in at TURN_DOWN_PLAN_MS, each faster than straight', () => {
+  const start = { x: 0, z: 0, headingDeg: 0 };
+  const grid = createGroundGrid(sea, F.GRID_M);
+  const turnM = 2 * Math.PI * R;
+  const opts = { startHeightM: 900, climbing: false, joinHeightM: 150, highM: 0, lineUpFromS: turnM + 1 };
+  const flown = turn => {
+    const track = joinParts([pathPart(grid, start, [{ t: 'R', m: turnM }], CFG, R, turn, turn === 'down' ? 130 : null)], start);
+    return flyProfile(grid, track, legHeights(track, -1, 150, CFG), opts, CFG);
+  };
+  const down = flown('down');
+  const plain = flown(null);
+  assert.equal(down.why, 'high');
+  assert.equal(plain.why, 'high');
+  const knots = CFG.PILOT.TURN_DOWN_KT * 0.514444;
+  assert.ok(near(900 - 150 - down.overM, turnM * F.TURN_DOWN_PLAN_MS / knots, 40), 'down by ' + (750 - down.overM));
+  assert.ok(down.overM < plain.overM - 100, down.overM + ' ' + plain.overM);
+  // a ridge straight on after the turn: the climbing turn leaves it less to climb there
+  const wall = (x, z) => (z < -600 && z > -900 ? 450 : -30);
+  const wallGrid = createGroundGrid(wall, F.GRID_M);
+  const up = turn => {
+    const track = joinParts([
+      pathPart(wallGrid, start, [{ t: 'R', m: turnM }], CFG, R, turn), pathPart(wallGrid, start, [{ t: 'S', m: 2000 }], CFG),
+    ], start);
+    return flyProfile(wallGrid, track, legHeights(track, turnM, 150, CFG),
+      { startHeightM: 100, climbing: true, joinHeightM: 150, highM: 1000, lineUpFromS: Infinity }, CFG);
+  };
+  const climbed = up('climb');
+  const plainly = up(null);
+  assert.equal(climbed.why, 'low');
+  assert.equal(plainly.why, 'low');
+  assert.ok(near(plainly.needM - climbed.needM, turnM * (F.CLIMB_TURN_GRADIENT - F.CLIMB_GRADIENT), 30),
+    climbed.needM + ' ' + plainly.needM);
 });

@@ -3561,64 +3561,105 @@ a run (each direction with 750 m of water and a clear climb-out, into the wind f
 (`arrivalOptions`): each heading every 15° whose final of 3, 2.2 or 1.5 km has a clear glide path, every final that
 fits. **The way is built from geometry**, as an aircraft's flight management system builds one (`ferry-geo-model.js`),
 with no search by trial: the same inputs give the same way.
-- *The aircraft's limits as numbers* (`config.js` FERRY): turns of 563 m radius (49 m/s at 23.5° of bank; the
-  autopilot banks up to 25°, so the aircraft turns inside the arcs), whole turns to climb in at 454 m (45 m/s, the
-  clean climb's 82 kt and a little more); the climb counted at 10 % (the Beaver climbs about 12 %); the descent at
-  2.2 m/s at 48 m/s (the ground is cleared also at the autopilot's 2.5 m/s); the pilot's terrain floor (130 m over the
-  ground ahead, looked at as the pilot does, at 50 m/s); the take-off run and the landing's glide path and run on the
-  water are the dock's options (`ferry-docks-model.js`).
+- *The aircraft's limits as numbers* (`config.js` FERRY, PILOT): turns of 424 m radius (49 m/s at 30° of bank; a
+  ferry's pilot banks up to 33° in its cruise and climb, so the aircraft turns inside the arcs; other traffic keeps
+  25°), whole turns to climb in at 357 m (45 m/s, the clean climb's 82 kt and a little more) climbed at 12 % (the
+  traffic's Beaver climbs 5.9 m/s at 42 m/s in such a turn at full power, 14 %), a straight climb counted at 10 %;
+  the descent at 2.2 m/s at 48 m/s (the ground is cleared also at the autopilot's 2.5 m/s); whole turns to come down
+  in at 4 m/s at 85 kt (the pilot flies them power back at 85 kt, down at up to 4.5 m/s: the Beaver holds 4.4 to
+  4.7 m/s in such a turn; the ground is cleared also at 5 m/s); the pilot's terrain floor (130 m over the ground
+  ahead, looked at as the pilot does, at 50 m/s); the take-off run and the landing's glide path and run on the water
+  are the dock's options (`ferry-docks-model.js`).
 - *The path*: a Dubins path (the shortest of straight legs and arcs at the turn radius from a position and heading to
   another: the six words LSL, RSR, LSR, RSL, RLR, LRL, the three shortest tried) from the end of the climb-out to a
-  line-up point 300 m out on the final's extended centreline, heading along it; or, where that goes far round (more
-  than 1.25 times the straight line) or does not fly, one through the points of the way round the high ground
-  (`ferry-path-model.js` `lowWay`: over a 150 m grid of the ground, the cheapest way over the water and the low
-  ground, a metre over ground costing more by its height, none over 700 m), a turn then straight to each
-  (`turnToward`), and one of the three shortest Dubins paths from the last to the line-up.
+  line-up point 300 m out on the final's extended centreline, heading along it; and one through the points of the way
+  round the high ground (`ferry-path-model.js` `lowWay`: over a 150 m grid of the ground, the cheapest way over the
+  water and the low ground, a metre over ground costing more by its height, none over 700 m), a turn then straight to
+  each (`turnToward`), and one of the three shortest Dubins paths from the last to the line-up, built wherever the low
+  way's points alone are shorter than the Dubins way that flies (or none flies). The shorter that flies is kept
+  (`shortestWay`).
 - *The heights*: each leg (route points every 30° of a turn and every 800 m of a straight) 140 m over the highest
   ground round it (the grid's swath), at least 150 m, raised ahead of higher ground for a 5 % climb, and over the end
   of the leg before (the pilot turns early); the last leg down to the start of the glide path.
 - *The check*: the path is sampled every 100 m and flown as the pilot flies it (`flyProfile`): climbing at full power
   after the take-off, to a leg 60 m higher or to a terrain floor 60 m higher, else toward the leg's height, never under
-  the floor. It fails *low* where it comes within 60 m of the ground across its track (0.6 of its height low down) or
-  where the pilot would find the way to its next point too steep to climb over (`legEscapeDeg`'s rule: it would turn
-  away, which is not to be foreseen), *high* where it reaches the final more than 1 % of the final's length over the
-  glide path, *floor* where the pilot's floor alone holds it that high on the line-up.
-- *The shape it needs* (`wayInShape`), worked out from where and by how much it fails: too low while climbing, a
-  longer climb-out straight on by what it lacked at 10 % (500 m at a time, 4 km more at most), or where that meets the
-  ground or gets it no farther, as many whole turns first as climb it (four at most); too high, a longer line-up by
-  what it has too much at 2.2 m/s (6 km at most), or where that meets the ground or brings it no lower, as many whole
-  turns at the line-up as come down by it (three at most, held over the highest ground the pilot sees round the circle,
-  its radius plus 950 m); meeting the ground in its turns, the other way round. Ten tries at most for one path.
+  the floor. In the descending turns the floor is the one planned for them, the highest ground within their radius and
+  250 m of the circle's centre plus 130 m, and the plan carries it (`legTurnFloorsM`): the pilot holds that floor in
+  them, not the ground straight ahead of a turning aircraft. On the line-up (the last leg, along the centreline to the
+  start of the final) the pilot looks for the ground only as far as the start of the final and holds 60 m over it (the
+  final's glide path beyond was found clear); before, it held 130 m over the ground 950 m ahead, which kept finals with
+  a shore or an island beyond their start from being flown at all. It fails *low* where it comes within 60 m of the
+  ground across its track (0.6 of its height low down) or where the pilot would find the way to its next point too
+  steep to climb over (`legEscapeDeg`'s rule: it would turn away, which is not to be foreseen), *high* where it
+  reaches the final more than 1 % of the final's length over the glide path, *floor* where the pilot's floor alone
+  holds it that high on the line-up.
+- *The shape it needs* (`wayInShape`, `mendShapes`), worked out from where and by how much it fails, the shortest that
+  flies kept: each failure gives the shapes that could mend it, and the one that could be shortest is tried next, until
+  none could be shorter than a way that flies (14 tries at most for one path). Too low while climbing: as many whole
+  climbing turns first as climb what it lacked (four at most), or a longer climb-out straight on by what it lacked at
+  10 % (500 m at a time, 4 km more at most; not where the climb-out itself meets the ground or got it no farther).
+  Too high: as many whole descending turns at the line-up as come down by it (four at most), or a longer line-up by
+  what it has too much at 2.2 m/s (6 km at most; neither again where the last brought it no lower), or the turns 1 km
+  farther out along the centreline. Meeting the ground in its turns: the other way round, or farther out.
 Of the take-offs and landings, the 40 pairs nearest each other are tried in order while one could still be shorter,
 and the shortest way kept (one that takes off or lands downwind counting 20 km longer). No way fits: null (the
 company does not offer such a route). On the last leg the pilot joins the extended centreline (at most 25° across
-it); a ferry on its last leg climbs only to the start of the glide path (`plan-model.js`). After the landing it taxis
-to the mooring and stays there, the engine off, until it is given its next flight (`replan`). An aircraft spawned
-with `keep` is never gone by the traffic's own rules but beyond 9 km or as a wreck, and does not count toward the
-density. A planner (`createFerryPlanner`) keeps the grid, the docks' options, the way for each take-off and landing,
-and the pieces many ways share (whole turns, climb-outs, line-ups, each with the ground along it looked up once); what
-it keeps never changes what it plans, so **a plan depends only on its inputs**: the table below, the worker and the
-page give the same answers (checked: the 2,068 pairs within 12 km give the same ways with a fresh planner for each pair
-and with one planner for all). Measured over the 46 docks within 12 km of home and every ordered pair 1 to 25 km apart
-(node, one core; before: the planner that flew up to 2,000 sampled ways in its head per dock pair): 1,578 planned
-(76 %; 695 of 1,034 pairs both ways), before 1,576 (76 %; 688); the way's length over the straight line berth to berth
-median 1.56, p90 2.82, worst 12.81, before 1.42, 2.67, 11.29; planning a pair 73 ms median, 194 ms p90, 409 ms at
-worst with a planner that has planned other pairs (219, 489, 1,149 ms with a fresh planner for each), before 468 ms,
-1,667 ms, 5.9 s. **Checked by real flights** (`tests/harness/ferry-flights.mjs --pairs`, the core's flight model
-without rendering, the traffic's pilot): a fixed sample of 100 of those pairs, the hardest by kind (18 short hops under
-2.5 km, 18 over the highest ridges, 18 of the longest detours, 14 taking off more than 135° away from the other dock,
-8 each with climb turns, a longer climb-out, descent turns and a longer line-up): all 100 moored at the far dock, none
-went round, none crashed; 142 more planned pairs from earlier samples flew the same. Two limits were made more
-cautious on what the flights showed: descent turns are held over the ground round the circle (with the floor along
-the path only, 1 of 100 came in high in its turns, went round and did not get down in time), and a planned descent of
-2.2 m/s with the ground cleared at 2.5. A floor looked at toward each route point as well, or a climb to the floor
-carried on 150 m (a real flight went on 135 m once), lost a sixth of the routes and was left out.
+it); a ferry on its last leg climbs only to the start of the glide path (`plan-model.js`). A ferry's route point is
+passed within the lead of the turn planned there, from the leg into it to the leg out of it (`passWithinM`; before,
+from the track flown, which let an aircraft still turning onto a tight loop count all its points as passed at once).
+After the landing it taxis to the mooring and stays there, the engine off, until it is given its next flight
+(`replan`). An aircraft spawned with `keep` is never gone by the traffic's own rules but beyond 9 km or as a wreck, and
+does not count toward the density. A planner (`createFerryPlanner`) keeps the grid, the docks' options, the way for
+each take-off and landing, and the pieces many ways share (whole turns, climb-outs, line-ups, each with the ground
+along it looked up once); what it keeps never changes what it plans, so **a plan depends only on its inputs**: the
+table below, the worker and the page give the same answers (checked on 259 of the pairs within 12 km: the same ways
+with a fresh planner for each pair and with one planner for all).
 
-**Off the page's thread** (PLAN row 56). Planning a ferry takes tens to hundreds of milliseconds (a second at worst,
-more on a phone), so the game never does it on the page's thread:
-- **The route table** (`ferry-routes.json`, built by `node tools/gen-ferry-routes.mjs`, all cores: 10 min on 4; 134 KB, 52 KB gzipped).
+**Measured** over the 46 docks within 12 km of home and every ordered pair 1 to 25 km apart (2,068; node, one core),
+the way's length from the mooring to the start of the final over the straight line berth to berth, and the highest
+ground on that straight line (the peak):
+
+| | planned | both ways | detour median / p90 / worst | peak 0-300 m | peak 500-800 m |
+|---|---|---|---|---|---|
+| sampled ways flown in the planner's head (before row 56) | 1,576 (76 %) | 688 of 1,034 | 1.42 / 2.67 / 11.29 | | |
+| geometry, row 56 as first shipped | 1,578 (76 %) | 695 | 1.56 / 2.82 / 12.81 | 1.71 / 3.67 / 9.01 | 1.56 / 2.52 / 12.81 |
+| geometry, now | 1,762 (85 %) | 860 | 1.42 / 2.34 / 8.45 | 1.46 / 3.21 / 7.75 | 1.42 / 2.05 / 8.45 |
+
+Planning a pair now: 123 ms median, 394 ms p90, 909 ms at worst with a planner that has planned other pairs (300,
+841, 1,371 ms with a fresh planner for each, on 259 pairs); as first shipped 73, 194, 409 ms; before row 56 468 ms,
+1,667 ms, 5.9 s. What made the longest short hops so long (4,9 to 5,10: 1.88 km apart, the peak 142 m, 24.97 km
+flown; 4,9 to 4,11: 2.06 km, 156 m, 20.75 km; -17,-11 to -15,-10: 1.51 km, 54 m, 15.0 km): the docks' water lets
+them take off and land only away from each other (4,9 at 240° or 315°; 5,10 at 300° or 345°, 4,11 at 300° or 0°;
+-17,-11 at 255°, 300° or 15°), so the way turns round at each end; the turns of 563 m radius did not fit the narrow
+water and carried the way over the hills beside it (to 660 to 820 m); coming down from there at 2.2 m/s took a 3 km
+longer climb-out or a line-up of up to 5.3 km; descending turns at these docks were held over the ground within
+1.5 km of the circle (over the final there), and a fault counted the turns' last point as part of the line-up, so a
+way with them failed; climbing first in turns over the water was tried only after a straight climb-out had failed;
+and the 130 m floor on the line-up kept some finals out (at 5,10 from the south-south-east, at -15,-10 from the north
+and the south; these still find no way, for the hills round their line-up). The detour rule was not the cause for
+these three (their way straight there did not fly, or the way round was the one kept). Now: 9.69, 9.63 and 9.29 km
+(turns of 424 m: the way stays over the water, at 280 to 380 m); most of what is left is the turn round at each end.
+Over the whole route table (179 docks, 19,116 pairs; the table's km from the end of the climb-out to the line-up, so
+a short hop can be under 1): planned 14,445 before this change, 16,183 now; the detour median / p90 / worst 1.25 /
+1.94 / 13.98 before, 1.16 / 1.65 / 11.02 now; with the peak 0 to 300 m 1.05 / 2.42 / 13.25 before, 0.97 / 2.08 /
+8.01 now; 500 to 800 m 1.27 / 1.88 / 13.98 before, 1.17 / 1.60 / 11.02 now; 142 pairs over 4 before, 73 now. The
+worst now, -24,-10 to -23,-9 (1.40 km apart, 15.4 km), has a 509 m ridge between the docks and only one landing that
+fits (from the south, a 3 km final).
+**Checked by real flights** (`tests/harness/ferry-flights.mjs --pairs`, the core's flight model without rendering, the
+traffic's pilot): the fixed sample of 100 of the hardest pairs (18 short hops under 2.5 km, 18 over the highest
+ridges, 18 of the longest detours, 14 taking off more than 135° away from the other dock, 8 each with climb turns, a
+longer climb-out, descent turns and a longer line-up) and the three pairs above both ways: all 106 moored at the far
+dock, none went round, none crashed; and 100 more picked the same way from the ways planned now: the same. The first
+flights with these limits found 4 crashes and 5 go-arounds out of 106, all one fault: an aircraft still turning onto
+a tight loop counted the loop's points as passed at once (now the lead of the turn planned at each point). Tried and
+left out (row 56 as first shipped): a floor looked at toward each route point as well, or a climb to the floor carried
+on 150 m, lost a sixth of the routes; a floor looked at only to the leg's end changed the detours by 0.02 at most.
+
+**Off the page's thread** (PLAN row 56). Planning a ferry takes about a tenth of a second to a second (1.4 s at worst
+with a fresh planner, more on a phone), so the game never does it on the page's thread:
+- **The route table** (`ferry-routes.json`, built by `node tools/gen-ferry-routes.mjs`, all cores: 20 min on 4; 150 KB, 57 KB gzipped).
   The world is the same for every player (fixed noise seeds, cabins by a fixed rule), so the routes among home and
-  every cabin within 25 km of home (179 docks, 19,116 ordered pairs 1 to 25 km apart; 14,445 have a ferry, 6,104
+  every cabin within 25 km of home (179 docks, 19,116 ordered pairs 1 to 25 km apart; 16,183 have a ferry, 7,637
   pairs both ways; 9 docks have none) are worked out once, in node
   with the game's own files (`vm` runs the core's terrain, cabin and home scripts as the browser does). Format: `{ v,
   version, radiusM, minM, maxM, docks: [ids], routes: { from id: 'to index:km ...' } }` (km rounded to 0.01, a pair

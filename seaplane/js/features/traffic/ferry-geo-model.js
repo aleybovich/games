@@ -11,6 +11,7 @@
 
 
 const D2R = Math.PI / 180;
+const KT_MS = 0.514444;
 const TAU = 2 * Math.PI;
 /** a word's end must be within this of the pose it was built for (m, degrees): a guard against a bad word */
 const END_M = 0.5;
@@ -210,18 +211,22 @@ function steepNeedM(heightAt, x, z, tx, tz, T) {
  * A piece of a way (a whole turn, the way between, the line-up) walked from `pose` (walkPath: FERRY.PATH_STEP_M,
  * ARC_STEP_DEG, LEG_SPLIT_M) at the turn radius radiusM (the cruise's, TURN_SPEED_MS at TURN_BANK_DEG, when not
  * given), with the grid's swath at each sample; the rest of the ground along it is looked up when it is needed and
- * kept, so the ways tried with more or fewer turns reuse it (groundOf); floorM, when given, is the pilot's terrain
- * floor all along it. -> { samples, points, legOf (the point each sample flies toward), lengthM, end (the pose it ends
- * at), grid, cfg, floorM, and the ground kept: swath, across, floor, steep }.
+ * kept, so the ways tried with more or fewer turns reuse it (groundOf). turn, when given: 'climb' (whole turns climbed
+ * at FERRY.CLIMB_TURN_GRADIENT), 'down' (whole turns come down in, power back, as the pilot does in a planned
+ * descending turn: PILOT.TURN_DOWN_MS at PILOT.TURN_DOWN_KT, its terrain floor floorM all along it) or 'lineUp' (the
+ * last leg, along the centreline to the start of the final: the pilot looks for the ground no farther and holds
+ * PILOT.LINE_UP_CLEARANCE_M over it). -> { samples,
+ * points, legOf (the point each sample flies toward), lengthM, end (the pose it ends at), grid, cfg, turn, floorM, and
+ * the ground kept: swath, across, floor, steep }.
  */
-export function pathPart(grid, pose, segs, cfg, radiusM, floorM) {
+export function pathPart(grid, pose, segs, cfg, radiusM, turn, floorM) {
   const F = cfg.FERRY;
   const r = radiusM || turnRadiusM(F.TURN_SPEED_MS, F.TURN_BANK_DEG, cfg.UNITS.GRAVITY_MS2);
   const { points, samples } = walkPath(pose, segs, r, F.PATH_STEP_M, F.ARC_STEP_DEG, F.LEG_SPLIT_M);
   const n = samples.length;
   const part = {
     samples, points, legOf: new Int32Array(n), lengthM: pathLengthM(segs), end: endOf(pose, segs, r), grid, cfg,
-    floorM: floorM == null ? null : floorM,
+    turn: turn || null, floorM: floorM == null ? null : floorM,
     swath: new Float64Array(n), across: new Float64Array(n), floor: new Float64Array(n).fill(NaN),
     steep: new Float64Array(n),
   };
@@ -236,7 +241,7 @@ export function pathPart(grid, pose, segs, cfg, radiusM, floorM) {
 
 /**
  * The ground at sample i of a piece, looked up once: the ground across the track (PROFILE_SWATH_M either side), the
- * pilot's terrain floor (the piece's floorM, or the ground ahead along the path, TERRAIN.LOOK_S at FLOOR_SPEED_MS,
+ * pilot's terrain floor (a descending turn's floorM, or the ground ahead along the path, TERRAIN.LOOK_S at FLOOR_SPEED_MS,
  * plus TERRAIN.CLEARANCE_M), and the height it must have not to find the way to its point too steep (steepNeedM).
  */
 function groundOf(part, i) {
@@ -248,8 +253,10 @@ function groundOf(part, i) {
   const heightAt = grid.heightAt;
   const under = Math.max(0, heightAt(q.x, q.z));
   part.across[i] = acrossFrom(heightAt, q.x, q.z, q.headingDeg, cfg.FERRY.PROFILE_SWATH_M, under);
+  const lineUp = part.turn === 'lineUp';
   part.floor[i] = part.floorM != null ? part.floorM
-    : aheadFrom(heightAt, q.x, q.z, q.headingDeg, cfg.FERRY.FLOOR_SPEED_MS, T, under) + T.CLEARANCE_M;
+    : aheadFrom(heightAt, q.x, q.z, q.headingDeg, cfg.FERRY.FLOOR_SPEED_MS, T, under, lineUp ? part.lengthM - q.s : Infinity)
+      + (lineUp ? cfg.PILOT.LINE_UP_CLEARANCE_M : T.CLEARANCE_M);
   part.steep[i] = steepNeedM(heightAt, q.x, q.z, to.x, to.z, T);
 }
 
@@ -261,9 +268,9 @@ function acrossFrom(heightAt, x, z, headingDeg, halfM, under) {
   return Math.max(under, heightAt(x + cx, z + cz), heightAt(x - cx, z - cz));
 }
 
-/** terrain-model.js groundAheadM (the pilot's look ahead: TERRAIN.LOOK_S at speedMs, SPREAD_DEG either side), the
- *  same points, with the ground under the point already looked up. */
-function aheadFrom(heightAt, x, z, headingDeg, speedMs, T, under) {
+/** terrain-model.js groundAheadM (the pilot's look ahead: TERRAIN.LOOK_S at speedMs, SPREAD_DEG either side, no
+ *  farther than aheadMaxM), the same points, with the ground under the point already looked up. */
+function aheadFrom(heightAt, x, z, headingDeg, speedMs, T, under, aheadMaxM) {
   let highest = under;
   for (let side = -1; side <= 1; side++) {
     const a = (headingDeg + side * T.SPREAD_DEG) * D2R;
@@ -271,6 +278,7 @@ function aheadFrom(heightAt, x, z, headingDeg, speedMs, T, under) {
     const sz = -Math.cos(a);
     for (let k = 0; k < T.LOOK_S.length; k++) {
       const d = T.LOOK_S[k] * speedMs;
+      if (d > aheadMaxM) break;
       if (d <= 0) continue;
       const g = heightAt(x + sx * d, z + sz * d);
       if (g > highest) highest = g;
@@ -353,11 +361,12 @@ export function legHeights(track, climbEndS, joinHeightM, cfg) {
 
 /**
  * Whether the aircraft flies a track clear of the ground and down to its final, as the pilot flies it (plan-model.js,
- * pilot-model.js), at the plan's cautious limits: climbing at FERRY.CLIMB_GRADIENT (after the take-off, to a leg
- * PILOT.CLIMB_FOR_FLOOR_M higher, or to a terrain floor that much higher), else toward the leg's height at the
- * autopilot's PATH_VS_PER_M (up at most PATH_VS_MAX_MS, down at most DESCENT_MS) at DESCENT_SPEED_MS, never under the
- * pilot's terrain floor once over HEIGHTS.FLAPS_UP_M; the ground is cleared also coming down as fast as the autopilot
- * may (PATH_VS_MAX_MS). opts { startHeightM, climbing, joinHeightM, highM (how far over joinHeightM it may reach the
+ * pilot-model.js), at the plan's cautious limits: climbing at FERRY.CLIMB_GRADIENT (CLIMB_TURN_GRADIENT in whole
+ * climbing turns; after the take-off, to a leg PILOT.CLIMB_FOR_FLOOR_M higher, or to a terrain floor that much higher),
+ * else toward the leg's height at the autopilot's PATH_VS_PER_M (up at most PATH_VS_MAX_MS, down at most DESCENT_MS at
+ * DESCENT_SPEED_MS; in a descending turn TURN_DOWN_PLAN_MS at PILOT.TURN_DOWN_KT), never under the pilot's terrain
+ * floor once over HEIGHTS.FLAPS_UP_M; the ground is cleared also coming down as fast as the autopilot may
+ * (PATH_VS_MAX_MS; in a descending turn TURN_DOWN_FAST_MS). opts { startHeightM, climbing, joinHeightM, highM (how far over joinHeightM it may reach the
  * final), lineUpFromS }. It fails 'low' where it comes within PROFILE_CLEARANCE_M of the
  * ground across its track (low down 0.6 of its height; PROFILE_SWATH_LOW_M plus its height either side,
  * PROFILE_SWATH_M at most), or where the pilot would find the way to its next point too steep to climb over (it would
@@ -377,13 +386,21 @@ export function flyProfile(grid, track, legHeightsM, opts, cfg) {
   const slow = { h: opts.startHeightM, climbing: !!opts.climbing };
   const fast = { h: opts.startHeightM, climbing: !!opts.climbing };
   let floorOverM = -Infinity;
+  const turnDownSpeedMs = cfg.PILOT.TURN_DOWN_KT * KT_MS;
   for (let i = 0; i < n; i++) {
     const q = samples[i];
     const ds = i > 0 ? q.s - samples[i - 1].s : 0;
     const target = legHeightsM[q.leg];
     const g = trackGround(q, _g);
-    stepHeight(slow, target, g.floor, ds, F.DESCENT_MS, cfg);
-    stepHeight(fast, target, g.floor, ds, cfg.AUTOPILOT.PATH_VS_MAX_MS, cfg);
+    const turn = q.part.turn;
+    const climbG = turn === 'climb' ? F.CLIMB_TURN_GRADIENT : F.CLIMB_GRADIENT;
+    if (turn === 'down') {
+      stepHeight(slow, target, g.floor, ds, F.TURN_DOWN_PLAN_MS, turnDownSpeedMs, climbG, cfg);
+      stepHeight(fast, target, g.floor, ds, F.TURN_DOWN_FAST_MS, turnDownSpeedMs, climbG, cfg);
+    } else {
+      stepHeight(slow, target, g.floor, ds, F.DESCENT_MS, F.DESCENT_SPEED_MS, climbG, cfg);
+      stepHeight(fast, target, g.floor, ds, cfg.AUTOPILOT.PATH_VS_MAX_MS, F.DESCENT_SPEED_MS, climbG, cfg);
+    }
     const h = Math.min(slow.h, fast.h);
     const ground = h >= wideM ? g.across
       : groundAcross(grid.heightAt, q.x, q.z, q.headingDeg, F.PROFILE_SWATH_LOW_M + Math.max(0, h));
@@ -394,7 +411,7 @@ export function flyProfile(grid, track, legHeightsM, opts, cfg) {
       return { ok: false, why: 'low', s: q.s, climbing: slow.climbing, needM: g.steep + T.CLEARANCE_M * 0.5 - h };
     }
     // on the line-up the floor alone may keep it up: how high that leaves it at the final at best
-    if (q.s >= opts.lineUpFromS) floorOverM = Math.max(floorOverM, g.floor - downPerM * (endS - q.s) - topM);
+    if (q.s > opts.lineUpFromS + 1e-6) floorOverM = Math.max(floorOverM, g.floor - downPerM * (endS - q.s) - topM);
   }
   if (floorOverM > 0) return { ok: false, why: 'floor', s: endS };
   if (slow.h > topM) return { ok: false, why: 'high', s: endS, overM: slow.h - topM };
@@ -413,19 +430,20 @@ export function floorOverM(part, topM, cfg) {
   return over;
 }
 
-/** One step of ds metres of the height flown (st: { h, climbing }) toward a leg's height, as the pilot holds it. */
-function stepHeight(st, target, floorM, ds, downMs, cfg) {
+/** One step of ds metres of the height flown (st: { h, climbing }) toward a leg's height, as the pilot holds it: down
+ *  at most downMs at speedMs, climbing at climbGradient. */
+function stepHeight(st, target, floorM, ds, downMs, speedMs, climbGradient, cfg) {
   const F = cfg.FERRY;
   const A = cfg.AUTOPILOT;
   const floor = st.h > cfg.HEIGHTS.FLAPS_UP_M ? floorM : 0;
   const held = Math.max(target, floor);
   if (!st.climbing && held - st.h > cfg.PILOT.CLIMB_FOR_FLOOR_M) st.climbing = true;
   if (st.climbing) {
-    st.h += F.CLIMB_GRADIENT * ds;
+    st.h += climbGradient * ds;
     if (st.h >= target - 15 && floor - st.h <= cfg.PILOT.CLIMB_FOR_FLOOR_M) st.climbing = false;
     return;
   }
   const vs = Math.max(-downMs, Math.min(A.PATH_VS_MAX_MS, (held - st.h) * A.PATH_VS_PER_M));
-  const next = st.h + vs * ds / F.DESCENT_SPEED_MS;
+  const next = st.h + vs * ds / (vs < 0 ? speedMs : F.DESCENT_SPEED_MS);
   st.h = vs > 0 ? Math.min(next, held) : Math.max(next, held);
 }

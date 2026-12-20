@@ -6,7 +6,8 @@
 // - Lateral: in the air a bank toward the heading, limited and rolled in at a steady rate (full roll input
 //   commands 60° of bank in the flight model); on the water the rudder keeps the nose on the heading.
 // - Vertical: on the water and at rotation an attitude; in the climb the attitude that holds the climb speed;
-//   on a path the vertical speed that keeps to the height; the flare a sink that shrinks with the height.
+//   on a path the vertical speed that keeps to the height (down at most t.vsDownMaxMs when set: a planned descending
+//   turn); the flare a sink that shrinks with the height.
 // - Power: fixed, holding the airspeed (feed-forward plus a PI law) or the taxi speed over the water.
 // - Trim: the wheel follows a held pitch input, so the integrators need not hold it.
 //
@@ -87,7 +88,8 @@ function climbPitch(ap, f, t, dt, a) {
 
 /** The vertical speed (m/s) to aim for on a path: its own plus a correction toward the height, limited. */
 export function pathVsMs(t, f, a) {
-  return (t.vsRefMs || 0) + clamp((t.heightM - f.heightM) * a.PATH_VS_PER_M, -a.PATH_VS_MAX_MS, a.PATH_VS_MAX_MS);
+  const down = t.vsDownMaxMs || a.PATH_VS_MAX_MS;
+  return (t.vsRefMs || 0) + clamp((t.heightM - f.heightM) * a.PATH_VS_PER_M, -down, a.PATH_VS_MAX_MS);
 }
 
 function pathPitch(ap, f, t, dt, a) {

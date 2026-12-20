@@ -9,7 +9,7 @@
 // A go-around (too high or off the line late on final, or the player in the way) climbs away and becomes a pass.
 //
 // Phase targets (t): lateral 'air' | 'water' | 'none', headingDeg, bankMaxDeg; vertical 'water' | 'rotate' | 'climb' |
-// 'path' | 'flare' | 'rollout' | 'taxi'; heightM, vsRefMs; speedBy 'power' | 'taxi' | null with speedKt, powerBase,
+// 'path' | 'flare' | 'rollout' | 'taxi'; heightM, vsRefMs, vsDownMaxMs (0: the autopilot's own limit); speedBy 'power' | 'taxi' | null with speedKt, powerBase,
 // taxiMs, or a fixed power; flaps; engine (on or off).
 
 import { alongLineM, angleDiffDeg, bearingDeg, clamp, crabHeadingDeg, distance2d, joinLineDeg, offLineM, pointFrom } from './geo-model.js';
@@ -25,7 +25,7 @@ export function createPilot(plan) {
 /** An empty target set, filled by stepPlan. */
 export function createTargets() {
   return {
-    lateral: 'air', headingDeg: 0, bankMaxDeg: 25, vertical: 'path', heightM: 0, vsRefMs: 0,
+    lateral: 'air', headingDeg: 0, bankMaxDeg: 25, vertical: 'path', heightM: 0, vsRefMs: 0, vsDownMaxMs: 0,
     speedBy: null, speedKt: 0, powerBase: 0, taxiMs: 0, power: 0, flaps: 0, engine: true,
   };
 }
@@ -83,12 +83,18 @@ export function turnLeadM(trackDeg, nextDeg, cfg) {
   return clamp(cfg.PLAN.TURN_RADIUS_M * Math.tan(half), cfg.PLAN.LEAD_MIN_M, cfg.PLAN.WAYPOINT_M);
 }
 
-/** A route's point `wp` is passed within this (m): PLAN.WAYPOINT_M, a ferry's the lead of its turn there (turnLeadM). */
+/**
+ * A route's point `wp` is passed within this (m): PLAN.WAYPOINT_M, a ferry's the lead of its turn there (turnLeadM):
+ * the turn planned there, from the leg into it (the track flown, for its first point) to the leg out of it, so an
+ * aircraft still turning onto a leg does not count the points of a tight loop as passed at once.
+ */
 export function passWithinM(plan, wp, trackDeg, cfg) {
   const next = plan.kind === 'ferry' ? plan.route[wp + 1] : null;
   if (!next) return cfg.PLAN.WAYPOINT_M;
   const at = plan.route[wp];
-  return turnLeadM(trackDeg, bearingDeg(next.x - at.x, next.z - at.z), cfg);
+  const before = wp > 0 ? plan.route[wp - 1] : null;
+  const inDeg = before && distance2d(before.x, before.z, at.x, at.z) >= 1 ? bearingDeg(at.x - before.x, at.z - before.z) : trackDeg;
+  return turnLeadM(inDeg, bearingDeg(next.x - at.x, next.z - at.z), cfg);
 }
 
 /**
@@ -114,6 +120,27 @@ function waypoint(p, f, cfg) {
   const to = route[p.wp];
   if (p.wp === route.length - 1 && distance2d(f.x, f.z, to.x, to.z) < cfg.PLAN.WAYPOINT_M) p.done = true;
   return to;
+}
+
+/**
+ * The terrain floor planned for the leg a ferry flies now (m), when that leg is part of a descending turn over the
+ * water (plan.legTurnFloorsM, ferry-model.js); else null.
+ */
+export function turnFloorM(p) {
+  const floors = p.plan.legTurnFloorsM;
+  const floor = floors && p.phase === 'cruise' ? floors[p.wp] : null;
+  return floor == null ? null : floor;
+}
+
+/**
+ * How far a ferry on its last leg (along the extended centreline, to the start of its final) is from the start of the
+ * final (m): its pilot looks for the ground ahead no farther, the final's glide path beyond was found clear
+ * (spawn-model.js glidePathClear); else null.
+ */
+export function finalAheadM(p, f) {
+  if (!lastFerryLeg(p) || p.phase !== 'cruise') return null;
+  const join = p.plan.route[p.plan.route.length - 1];
+  return distance2d(f.x, f.z, join.x, join.z);
 }
 
 /** Is a ferry on its last leg, to the start of its final? */
@@ -143,6 +170,12 @@ function cruiseHeightM(p) {
   return plan.legHeightsM ? plan.legHeightsM[p.wp] : plan.cruiseHeightM;
 }
 
+/** The most bank in the cruise and the climb: a ferry's planned arcs are flown at up to PILOT.FERRY_BANK_MAX_DEG,
+ *  any other flight's turns at AUTOPILOT.BANK_MAX_DEG. */
+function bankMaxDeg(p, cfg) {
+  return p.plan.kind === 'ferry' ? cfg.PILOT.FERRY_BANK_MAX_DEG : cfg.AUTOPILOT.BANK_MAX_DEG;
+}
+
 function cruise(p, f, t, cfg, io) {
   const to = waypoint(p, f, cfg);
   if (p.done && p.plan.arrival) {
@@ -156,12 +189,18 @@ function cruise(p, f, t, cfg, io) {
     climb(p, f, t, cfg, io);
     return;
   }
-  airTargets(t, p.done ? f.headingDeg : legHeadingDeg(p, f, to, cfg), cfg.AUTOPILOT.BANK_MAX_DEG);
+  airTargets(t, p.done ? f.headingDeg : legHeadingDeg(p, f, to, cfg), bankMaxDeg(p, cfg));
   t.vertical = 'path';
   t.heightM = cruiseHeightM(p);
   t.vsRefMs = 0;
-  holdSpeed(t, cfg.SPEEDS.CRUISE_KT, cfg.AUTOPILOT.POWER_CRUISE);
   t.flaps = 0;
+  if (turnFloorM(p) != null) {
+    // a planned descending turn over the water: power back, down faster
+    t.vsDownMaxMs = cfg.PILOT.TURN_DOWN_MS;
+    holdSpeed(t, cfg.PILOT.TURN_DOWN_KT, cfg.PILOT.TURN_DOWN_POWER);
+    return;
+  }
+  holdSpeed(t, cfg.SPEEDS.CRUISE_KT, cfg.AUTOPILOT.POWER_CRUISE);
 }
 
 function climb(p, f, t, cfg, io) {
@@ -172,7 +211,7 @@ function climb(p, f, t, cfg, io) {
     finalApproach(p, f, t, cfg, io);
     return;
   }
-  airTargets(t, p.done ? f.headingDeg : legHeadingDeg(p, f, to, cfg), cfg.AUTOPILOT.BANK_MAX_DEG);
+  airTargets(t, p.done ? f.headingDeg : legHeadingDeg(p, f, to, cfg), bankMaxDeg(p, cfg));
   if (f.heightM < cfg.HEIGHTS.FLAPS_UP_M) {
     // straight out over the water first, along the run
     if (p.plan.runway) t.headingDeg = p.plan.runway.headingDeg;
@@ -344,6 +383,7 @@ export const TAXI_PHASES = Object.freeze(['taxi', 'lineup']);
 export function stepPlan(p, f, dt, cfg, t, threat, hold) {
   p.phaseS += dt;
   t.speedBy = null;
+  t.vsDownMaxMs = 0;
   t.engine = true;
   _io.dt = dt;
   _io.threat = !!threat;
