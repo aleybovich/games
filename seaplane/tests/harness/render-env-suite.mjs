@@ -16,6 +16,9 @@ const CLOUD_CLOCK_S = 100;
 const SAME_PICTURE_MAX = 0.5;
 const CHANGED_PICTURE_MIN = 2.5; // a change of the environment must move the picture at least this far
 const SUBTLE_CHANGE_MIN = 0.6; // for changes that touch a small part of this view
+// Wind against the default sea: part of this view's water lies in the far shore's hill shadow, where the water has no
+// sun glitter and its foam is in shade (ARCHITECTURE 4.4.6), so wind moves the picture a little less there.
+const WIND_CHANGE_MIN = 2.0;
 
 /** Mean absolute difference per colour channel, 0..255. */
 function pictureDifference(a, b) {
@@ -94,7 +97,7 @@ export function renderingSuite(quality) {
 
     test('chop, whitecaps and wind direction change the water', async () => {
       const glassy = await assertChangesPicture(LOOK_PRESETS.glassy, 'glassy water');
-      const windy = await assertChangesPicture(LOOK_PRESETS.windy, 'wind on the water');
+      const windy = await assertChangesPicture(LOOK_PRESETS.windy, 'wind on the water', WIND_CHANGE_MIN);
       assert.ok(pictureDifference(glassy, windy) > CHANGED_PICTURE_MIN);
       const fromTheEast = await picture({ sea: { ...LOOK_PRESETS.windy.sea, windDirX: -1, windDirZ: 0 } });
       const turned = pictureDifference(windy, fromTheEast);

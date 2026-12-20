@@ -25,6 +25,7 @@ function resize(){
   if(csm)csm.updateFrustums();
   if(composer){composer.setSize(bw,bh);fxaa.material.uniforms.resolution.value.set(1/bw,1/bh);} // composer's own ratio is 1
   if(reflRT)reflRT.setSize(Math.round(bw*0.5),Math.round(bh*0.5));
+  resizeAircraftReflection(bw,bh);
   const sc=bh/(2*Math.tan(camera.fov*D2R/2));[spray,foam,smoke,embers].forEach(p=>p.mat.uniforms.uScale.value=sc);}
 function onViewportChange(){resize();placeNav();}
 // Called every frame: a cheap look at the window size now and then, for the changes no event reported.
@@ -186,23 +187,6 @@ function followWithWater(pos){
   seaFloor.position.x=pos.x;seaFloor.position.z=pos.z;
 }
 
-// The aircraft's soft shadow on open water: cast along the direct light, fainter with height and with a weaker sun.
-const BLOB_SHADOW={opacity:0.55,maxHeightM:140,minLightElevation:0.15,minDirectShare:0.01};
-function updateBlobShadow(){
-  const light=ENV_STATE.lightDir,pos=RENDER_POSE.pos;
-  const reach=Math.max(0,pos.y)/Math.max(BLOB_SHADOW.minLightElevation,light.y);
-  const bx=pos.x-light.x*reach,bz=pos.z-light.z*reach;
-  const overWater=terrainHeight(bx,bz)<-0.6;
-  const agl=pos.y-2.2;
-  blob.visible=overWater&&agl<BLOB_SHADOW.maxHeightM&&ENV_STATE.directShare>BLOB_SHADOW.minDirectShare;
-  if(!blob.visible)return;
-  blob.position.set(bx,waveHeight(bx,bz,RENDER_POSE.time)+0.22,bz);
-  blob.rotation.y=-st.heading*D2R;
-  blob.material.opacity=BLOB_SHADOW.opacity*(1-smooth(4,BLOB_SHADOW.maxHeightM,agl))*ENV_STATE.directShare;
-  const grow=1+agl*0.006,look=plane.model.scale; // the shadow is as wide and long as the aircraft drawn (4.5)
-  blob.scale.set(grow*look.x,grow,grow*look.z);
-}
-
 // Fire smoke (task fires) drifts with the wind: with a wind sampler in sim.env.wind it is carried by the air at the
 // aircraft, as the clouds are (sky.js; sim.env.wind itself is sampled at the aircraft only). With the core's still air
 // (Wind Off) it keeps the slow drift toward the east-south-east it always had, exactly.
@@ -262,13 +246,13 @@ function renderFrame(dt){
   // strobes and beacon
   {const tt=U.uTime.value;const fl=(tt%1.3)<0.06||((tt%1.3)>0.16&&(tt%1.3)<0.2);plane.strobes.forEach(s=>{s.m.visible=fl;s.sp.scale.setScalar(fl?1.0:0.01);});
    const bc=Math.max(0,Math.sin(tt*5.5))**8;plane.beacon.sp.scale.setScalar(0.12+bc*0.6);plane.beacon.m.material.color.copy(plane.beacon.base).multiplyScalar(0.15+bc);}
-  updateBlobShadow();
   placeViewForFrame(dt);
   placeSunLight(pose.pos);
   if(mode==='fly')updateHUD(dt);
   sfx.update();
   applyFrameBudget(dt);
   if(POST&&reflectionShown())renderReflection();
+  renderAircraftOnWater(); // its shadow and, where the mirrored scene is not drawn, its own mirror image
   renderer.shadowMap.needsUpdate=true;
   if(composer)composer.render(dt);else renderer.render(scene,camera);
   SIM.emit('render',dt);

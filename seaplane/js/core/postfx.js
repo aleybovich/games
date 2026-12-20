@@ -12,13 +12,17 @@ const MIRROR_CLIP_PLANES=[clipPlane];
 const VIEW_CLIP_PLANES=[new THREE.Plane(new THREE.Vector3(0,1,0),NO_CUT_PLANE_DEPTH_M)];
 if(reflRT)renderer.clippingPlanes=VIEW_CLIP_PLANES;
 const _rf=new THREE.Vector3(),_ru=new THREE.Vector3(),_skyAt=new THREE.Vector3();
-function renderReflection(){
-  if(!reflRT)return;
+// The camera mirrored in the sea plane (y = 0), and the water's matrix from a point of the water to the mirror image.
+function placeMirrorCamera(){
   mirrorCam.position.set(camera.position.x,-camera.position.y,camera.position.z);
   _rf.set(0,0,-1).applyQuaternion(camera.quaternion);_rf.y*=-1;_ru.set(0,1,0).applyQuaternion(camera.quaternion);_ru.y*=-1;
   mirrorCam.up.copy(_ru);mirrorCam.lookAt(mirrorCam.position.x+_rf.x,mirrorCam.position.y+_rf.y,mirrorCam.position.z+_rf.z);
   mirrorCam.projectionMatrix.copy(camera.projectionMatrix);mirrorCam.projectionMatrixInverse.copy(camera.projectionMatrixInverse);mirrorCam.updateMatrixWorld();
   waterUniforms.uTexMat.value.set(0.5,0,0,0.5,0,0.5,0,0.5,0,0,0.5,0.5,0,0,0,1).multiply(mirrorCam.projectionMatrix).multiply(mirrorCam.matrixWorldInverse);
+}
+function renderReflection(){
+  if(!reflRT)return;
+  placeMirrorCamera();
   _skyAt.copy(sky.position);sky.position.copy(mirrorCam.position);
   renderer.clippingPlanes=MIRROR_CLIP_PLANES;renderer.setRenderTarget(reflRT);renderer.clear();renderer.render(scene,mirrorCam);renderer.setRenderTarget(null);renderer.clippingPlanes=VIEW_CLIP_PLANES;
   sky.position.copy(_skyAt);

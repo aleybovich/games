@@ -73,6 +73,7 @@ function withShadowCamerasKept(fn){
 // The passes of a real frame, without the post-processing (compiled at start-up) and without touching the screen.
 function drawWarmUpPasses(){
   if(POST)renderReflection();
+  renderAircraftOnWater();
   withShadowCamerasKept(()=>{
     renderer.shadowMap.needsUpdate=true;
     renderer.setRenderTarget(warmUpTarget());

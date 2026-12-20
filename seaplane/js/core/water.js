@@ -22,8 +22,27 @@ const waterUniforms={
   uSea:{value:new THREE.Vector4(1,0,0,0)},     // x chop, y whitecaps, z 1 when there is wind
   uSeaWind:{value:new THREE.Vector4(1,0,0,0)}, // xy unit vector the wind blows toward, zw how far it has carried the ripples (m)
   tNormal:{value:TT.waterN},tHeight:{value:HM.tex},uHM:{value:new THREE.Vector4(0,0,1,1)},
-  tRefl:{value:reflRT?reflRT.texture:null},uReflOn:{value:POST?1:0},uTexMat:{value:new THREE.Matrix4()}
+  tRefl:{value:reflRT?reflRT.texture:null},uReflOn:{value:POST?1:0},uTexMat:{value:new THREE.Matrix4()},
+  // the aircraft's own reflection where the mirrored scene is not drawn (js/core/aircraft-reflection.js): 0..1
+  tAirRefl:{value:null},uAirRefl:{value:0},
+  // the aircraft's sharp shadow (js/core/water-shadow.js): its texture, world -> texture, and
+  // x blur mip level, y strength (0: none), z tap offset (texture units), w 1 while the texture holds this frame's aircraft
+  tAirShadow:{value:null},uAirShadowMat:{value:new THREE.Matrix4()},uAirShadow:{value:new THREE.Vector4()},
+  // the aircraft in the scene's sun shadow, which the sharp shadow replaces on the water: xyz its centre, w its radius
+  // and a spare (m); the light's direction and the radius of the cylinder along it in which the aircraft is let off
+  uAirCentre:{value:new THREE.Vector4(0,-1e6,0,0)},uAirLight:{value:new THREE.Vector4(0,1,0,0)},
+  // per shadow map: x depth units per metre, y the dilation's mip level, z depth bias, w 1 to let the aircraft off
+  uAirCsm:{value:Array.from({length:csm?csm.lights.length:1},()=>new THREE.Vector4())},
+  // per shadow map: the view depths (m) it serves, as the cascades split the view for everything else (Fast: all)
+  uShadowSplit:{value:Array.from({length:csm?csm.lights.length:1},()=>new THREE.Vector2(0,1e9))},
+  // how much of the water body's own light a sun shadow takes away (water-shadow-model.js waterShadeDepth)
+  uShadeDepth:{value:0},
+  // the land takes the aircraft's shadow from its sharp map too (landTakesAircraftShadow): x the sun shadow maps'
+  // depth units per metre, y the dilation's mip level, z 1 to let the aircraft off in the maps
+  uAirLand:{value:new THREE.Vector4()},
 };
+// The sun's shadow maps (the cascades on High, the one map on Fast) reach the water through the light uniforms.
+Object.assign(waterUniforms,THREE.UniformsUtils.clone(THREE.UniformsLib.lights));
 
 /* ---- sim.env.sea -> water uniforms ---- */
 const RIPPLE_DRIFT_MPS=1.2;    // speed at which the wind carries the ripples along at chop 1
@@ -107,8 +126,141 @@ float whitecapCover(vec2 q,float amount,float lanes,float dist){
   return smoothstep(0.0,0.12,amount)*mix(max(flecks,blown),distantFoam,distant);
 }
 `;
+/* The sun's shadows on the water. On real water a shadow takes away what the sun itself lights: its glitter, and the
+   light the water body scatters back up (more in turbid, green water, little in clear deep water). What the surface
+   mirrors (the sky, the shore, the aircraft) stays: a shadow is a darker, duller patch, never black.
+   Two sources. The scene's sun shadow maps (the cascades on High, the one map on Fast) bring the shadows of docks,
+   cliffs, trees and boats. The aircraft is in them too, but a cascade's texels are half a metre and more: its shadow
+   there is a blurred blob. The water takes the aircraft's shadow from its own small map instead (water-shadow.js),
+   sharp close to the water and as soft as the sun makes it higher up, and lets the aircraft off in the scene's maps:
+   a texel that holds something at the aircraft's depth along the light, close to the aircraft's silhouette, is the
+   aircraft. */
+// The aircraft's own sharp shadow map, read by the water and the land alike.
+const AIR_SHADOW_GLSL=`
+uniform sampler2D tAirShadow; uniform mat4 uAirShadowMat; uniform vec4 uAirShadow; uniform vec4 uAirCentre; uniform vec4 uAirLight;
+float airShadowLod(vec2 uv,float lod){
+#if __VERSION__>=300||defined(TEXTURE_LOD_EXT)
+  return texture2DLodEXT(tAirShadow,uv,lod).r;
+#else
+  return texture2D(tAirShadow,uv).r;
+#endif
+}
+// 0..1 share of the sun hidden by the aircraft: four taps around the point, at the mip level of its penumbra
+float aircraftShadow(vec2 uv){
+  if(uAirShadow.y<=0.0||any(lessThan(uv,vec2(0.0)))||any(greaterThan(uv,vec2(1.0))))return 0.0;
+  float lod=uAirShadow.x,r=uAirShadow.z;
+  float s=airShadowLod(uv+vec2(r,r*0.4),lod)+airShadowLod(uv+vec2(-r*0.4,r),lod)
+         +airShadowLod(uv+vec2(-r,-r*0.4),lod)+airShadowLod(uv+vec2(r*0.4,-r),lod);
+  return s*0.25*uAirShadow.y;
+}
+// whether the aircraft lies along the light from this point: within a cylinder round it, and where its own square is
+// drawn, within the dilation of its silhouette (the mip level of uAirCsm[i].y)
+float nearAircraft(vec3 wp,vec2 uv,float lod){
+  vec3 d=wp-uAirCentre.xyz;
+  vec3 across=d-uAirLight.xyz*dot(d,uAirLight.xyz);
+  if(dot(across,across)>uAirLight.w*uAirLight.w)return 0.0;
+  if(uAirShadow.w<=0.0)return 1.0;
+  if(any(lessThan(uv,vec2(0.0)))||any(greaterThan(uv,vec2(1.0))))return 0.0;
+  return step(0.002,airShadowLod(uv,lod));
+}
+`;
+const WATER_SHADOW_GLSL=`
+#include <packing>
+uniform float uShadeDepth;
+${AIR_SHADOW_GLSL}
+#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
+uniform sampler2D directionalShadowMap[ NUM_DIR_LIGHT_SHADOWS ];
+uniform mat4 directionalShadowMatrix[ NUM_DIR_LIGHT_SHADOWS ];
+struct DirectionalLightShadow { float shadowBias; float shadowNormalBias; float shadowRadius; vec2 shadowMapSize; };
+uniform DirectionalLightShadow directionalLightShadows[ NUM_DIR_LIGHT_SHADOWS ];
+uniform vec4 uAirCsm[ NUM_DIR_LIGHT_SHADOWS ];
+uniform vec2 uShadowSplit[ NUM_DIR_LIGHT_SHADOWS ];
+// one texel of a sun shadow map: 1 when something nearer the sun than the water is there, unless it is the aircraft
+float sceneTap(sampler2D map,vec2 uv,float z,vec2 airSlab,float nearAir){
+  float d=unpackRGBAToDepth(texture2D(map,uv));
+  float isAir=nearAir*step(airSlab.x,d)*step(d,airSlab.y);
+  return step(d,z)*(1.0-isAir);
+}
+// bilinear filtering of four texels' answers: a soft edge one texel wide
+float sceneShadowIn(sampler2D map,vec2 size,vec3 c,vec2 airSlab,float nearAir){
+  vec2 t=c.xy*size-0.5,f=fract(t),b=(floor(t)+0.5)/size,dx=vec2(1.0/size.x,0.0),dy=vec2(0.0,1.0/size.y);
+  float a=sceneTap(map,b,c.z,airSlab,nearAir),e=sceneTap(map,b+dx,c.z,airSlab,nearAir);
+  float g=sceneTap(map,b+dy,c.z,airSlab,nearAir),h=sceneTap(map,b+dx+dy,c.z,airSlab,nearAir);
+  return mix(mix(a,e,f.x),mix(g,h,f.x),f.y);
+}
+// 0..1 share of the sun hidden by the scene, from the map that serves the point's view depth (the cascade the land
+// and everything else read there, so their shadows meet the water's at the shore)
+float sceneShadow(vec3 wp,vec2 airUv){
+  float shadow=0.0;
+  bool found=false;
+  float viewDepth=-(viewMatrix*vec4(wp,1.0)).z;
+  vec4 sc;vec4 ac;vec2 slab;float zc;
+  #pragma unroll_loop_start
+  for ( int i = 0; i < NUM_DIR_LIGHT_SHADOWS; i ++ ) {
+    if(!found&&viewDepth>=uShadowSplit[ i ].x&&viewDepth<uShadowSplit[ i ].y){
+      found=true;
+      sc=directionalShadowMatrix[ i ]*vec4(wp,1.0);
+      if(all(greaterThan(sc.xyz,vec3(0.0)))&&all(lessThan(sc.xyz,vec3(1.0)))){
+        ac=uAirCsm[ i ];
+        zc=(directionalShadowMatrix[ i ]*vec4(uAirCentre.xyz,1.0)).z;
+        slab=vec2(zc-uAirCentre.w*ac.x,zc+uAirCentre.w*ac.x);
+        float near=ac.w*nearAircraft(wp,airUv,ac.y);
+        shadow=sceneShadowIn(directionalShadowMap[ i ],directionalLightShadows[ i ].shadowMapSize,vec3(sc.xy,sc.z-ac.z),slab,near);
+      }
+    }
+  }
+  #pragma unroll_loop_end
+  return shadow;
+}
+#else
+float sceneShadow(vec3 wp,vec2 airUv){return 0.0;}
+#endif
+// 0 in full sun .. 1 in full shadow
+float sunShadow(vec3 wp){
+  vec2 airUv=(uAirShadowMat*vec4(wp,1.0)).xy;
+  return max(sceneShadow(wp,airUv),aircraftShadow(airUv));
+}
+`;
+/* The land takes the aircraft's shadow from the same sharp map (terrain-material.js), so that the shadow stays the
+   same where it crosses the shore. The sun's shadow maps hold the aircraft too, as their soft texels: every depth test
+   of a land point (texture2DCompare, through which the built-in soft filter takes all its taps) lets off a depth that
+   lies within the aircraft's slab along the light, close to its silhouette, as the water does (sceneTap). Then the
+   sun's direct light on the land is taken by the sharp shadow, on the far side of the aircraft from the sun only. */
+const LAND_AIR_SHADOW_GLSL=`${AIR_SHADOW_GLSL}
+uniform vec4 uAirLand;
+float airLandNear; float airLandLo; float airLandHi; // the let-off of this fragment (aircraftOnLand), read by every tap
+void aircraftOnLand(vec3 wp){
+  vec2 uv=(uAirShadowMat*vec4(wp,1.0)).xy;
+  airLandNear=uAirLand.z*nearAircraft(wp,uv,uAirLand.y);
+  float along=dot(uAirCentre.xyz-wp,uAirLight.xyz); // how much nearer the sun the aircraft is (m)
+  airLandLo=(along+uAirCentre.w)*uAirLand.x; airLandHi=(along-uAirCentre.w)*uAirLand.x;
+}
+// 0..1 share of the sun the aircraft hides at a land point (none on the sun's side of it)
+float aircraftShadowOnLand(vec3 wp){
+  if(dot(uAirCentre.xyz-wp,uAirLight.xyz)<=0.0)return 0.0;
+  return aircraftShadow((uAirShadowMat*vec4(wp,1.0)).xy);
+}
+`;
+const LAND_SHADOW_COMPARE='return step( compare, unpackRGBAToDepth( texture2D( depths, uv ) ) );';
+// Patches a built-in material's shader (its onBeforeCompile) so that it takes the aircraft's sharp shadow; `wp` is the
+// GLSL expression of the fragment's world position. Returns the shader.
+function landTakesAircraftShadow(sh,wp){
+  const chunk=THREE.ShaderChunk.shadowmap_pars_fragment;
+  if(!chunk.includes(LAND_SHADOW_COMPARE))throw new Error('landTakesAircraftShadow: the shadow chunk has changed');
+  Object.assign(sh.uniforms,{tAirShadow:waterUniforms.tAirShadow,uAirShadowMat:waterUniforms.uAirShadowMat,
+    uAirShadow:waterUniforms.uAirShadow,uAirCentre:waterUniforms.uAirCentre,uAirLight:waterUniforms.uAirLight,
+    uAirLand:waterUniforms.uAirLand});
+  sh.fragmentShader=sh.fragmentShader
+    .replace('#include <shadowmap_pars_fragment>',LAND_AIR_SHADOW_GLSL+chunk.replace(LAND_SHADOW_COMPARE,
+      'float d=unpackRGBAToDepth( texture2D( depths, uv ) );\n'+
+      '\t\treturn max( step( compare, d ), airLandNear*step( compare-airLandLo, d )*step( d, compare-airLandHi ) );'))
+    .replace('#include <lights_fragment_begin>','aircraftOnLand('+wp+');\n#include <lights_fragment_begin>')
+    .replace('#include <lights_fragment_end>','#include <lights_fragment_end>\n{float airLit=1.0-aircraftShadowOnLand('+wp+');'+
+      'reflectedLight.directDiffuse*=airLit;reflectedLight.directSpecular*=airLit;}');
+  return sh;
+}
 const waterMat=new THREE.ShaderMaterial({
-  uniforms:waterUniforms,transparent:true,depthWrite:true,
+  uniforms:waterUniforms,transparent:true,depthWrite:true,lights:true,extensions:{shaderTextureLOD:true},
   vertexShader:`#include <common>
 #include <logdepthbuf_pars_vertex>
 ${SWELL_GLSL}
@@ -135,7 +287,23 @@ ${SWELL_GLSL}
 uniform vec4 uSea; uniform vec4 uSeaWind;
 uniform sampler2D tNormal; uniform sampler2D tHeight; uniform vec4 uHM;
 uniform sampler2D tRefl; uniform float uReflOn; uniform mat4 uTexMat;
+uniform sampler2D tAirRefl; uniform float uAirRefl;
+${POST?'':`// the light the screen's tone curve turns into "shown" (a few Newton steps, channel by channel; Fast)
+vec3 untoneMap(vec3 shown){
+#if defined( TONE_MAPPING )
+  vec3 x=shown;
+  for(int i=0;i<4;i++){
+    vec3 t=toneMapping(x),slope=(toneMapping(x*1.02+0.001)-t)/(x*0.02+0.001);
+    x=max(x+(shown-t)/max(slope,vec3(0.05)),0.0);
+  }
+  return x;
+#else
+  return shown;
+#endif
+}
+`}
 varying vec3 vWorld; varying float vSw;
+${WATER_SHADOW_GLSL}
 #define SEA_CHOP uSea.x
 #define SEA_WHITECAPS uSea.y
 #define SEA_WIND_ON uSea.z
@@ -172,9 +340,11 @@ vec3 reflectedSky(vec3 d){
   return skyThroughFog(skyUnderCloudDeck(skyClear(d),d),vWorld,d);
 }
 // colour of the water itself: shallow to deep, darker under cloud, glowing where the sun shines through a swell
-vec3 bodyColor(float absorb,float cs,vec3 V){
+// (shade: 0..1 in a cast shadow, which takes the sun's direct share of the light inside the water away)
+vec3 bodyColor(float absorb,float cs,float shade,vec3 V){
   vec3 deep=vec3(0.003,0.020,0.030),shal=vec3(0.020,0.120,0.105);
-  vec3 body=mix(shal,deep,absorb)*(0.45+0.55*cs);
+  vec3 body=mix(shal,deep,absorb)*(0.45+0.55*cs)*(1.0-uShadeDepth*cs*shade);
+  cs*=1.0-shade;
   vec2 sunAzimuth=normalize(ENV_SUN_DIR.xz+vec2(0.00001,0.0));
   float through=pow(max(dot(V.xz,-sunAzimuth),0.0),3.0)*clamp(vSw*2.0+0.5,0.0,1.0);
   body+=vec3(0.010,0.070,0.060)*through*cs*ENV_SUN_ABOVE;
@@ -228,24 +398,29 @@ void main(){
   fres*=1.0-ROUGH_WATER_DARKENING*clamp(chop-1.0,0.0,1.0);
   vec3 R=reflect(-V,N);
   vec3 refl;
+  // where the mirror image of a point of the water lies in the reflection textures, the ripples breaking it up
+  vec4 rc=uTexMat*vec4(vWorld.x,0.0,vWorld.z,1.0);
+  vec2 ruv=clamp(rc.xy/rc.w+N.xz*0.045,0.001,0.999);
   if(uReflOn>0.0){ // uReflOn 0..1: the frame budget fades the mirrored scene out (adaptive-resolution.js)
-    vec4 rc=uTexMat*vec4(vWorld.x,0.0,vWorld.z,1.0);
-    vec2 ruv=clamp(rc.xy/rc.w+N.xz*0.045,0.001,0.999);
     refl=texture2D(tRefl,ruv).rgb;
     if(uReflOn<1.0)refl=mix(reflectedSky(normalize(vec3(R.x,abs(R.y)+0.02,R.z))),refl,uReflOn);
   } else {
     refl=reflectedSky(normalize(vec3(R.x,abs(R.y)+0.02,R.z)));
   }
-
-  // the water itself, by depth
+  vec4 airRefl=uAirRefl>0.0?texture2D(tAirRefl,ruv)*uAirRefl:vec4(0.0);
+${POST?`  refl=refl*(1.0-airRefl.a)+airRefl.rgb; // the aircraft's own mirror image (premultiplied, linear)
+`:''}
+  // the water itself, by depth; "lit": the share of the sun's direct light that reaches it (clouds, shadows)
   float depth=max(vWorld.y-terrainHeightAt(p),0.0);
   float absorb=1.0-exp(-depth*0.20);
   float cs=cloudShadow(vec3(vWorld.x,0.0,vWorld.z));
-  vec3 col=mix(bodyColor(absorb,cs,V),refl,fres);
-  col+=sunGlitter(R,cs,chop,fres);
+  float shade=sunShadow(vWorld);
+  float lit=cs*(1.0-shade);
+  vec3 col=mix(bodyColor(absorb,cs,shade,V),refl,fres);
+  col+=sunGlitter(R,lit,chop,fres);
 
   // foam: at the shore and, in wind, on breaking crests
-  vec3 foamColor=vec3(0.80,0.85,0.88)*(0.40+0.60*cs)*ENV_LIGHT;
+  vec3 foamColor=vec3(0.80,0.85,0.88)*(0.40+0.60*lit)*ENV_LIGHT;
   float shoreF=shoreFoam(p,depth);
   col=mix(col,foamColor,shoreF*0.85);
   float caps=0.0;
@@ -259,7 +434,15 @@ void main(){
   float hz=hazeAmount(cameraPosition,vWorld);
   col=mix(col,hazeColor(-V),hz);
   alpha=mix(alpha,1.0,hz);
-  gl_FragColor=vec4(col,alpha);
+${POST?'':`  // Fast: the aircraft's mirror image (drawn as the screen shows it: tone-mapped, sRGB) takes the place of the sky the
+  // surface mirrors, as on High, once it is light again (untoneMap); the haze in front of it stays
+  if(airRefl.a>0.0){
+    vec3 air=untoneMap(min(sRGBToLinear(vec4(airRefl.rgb/airRefl.a,1.0)).rgb,vec3(0.97)));
+    float airMirror=fres*(1.0-hz)*airRefl.a;
+    col=max(col+(air-refl)*airMirror,0.0);
+    alpha=max(alpha,airMirror);
+  }
+`}  gl_FragColor=vec4(col,alpha);
 #include <tonemapping_fragment>
 #include <encodings_fragment>
 }`

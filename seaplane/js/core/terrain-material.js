@@ -58,6 +58,7 @@ terrainMat.onBeforeCompile=sh=>{
     .replace('#include <roughnessmap_fragment>','float roughnessFactor=tRough;')
     .replace('#include <normal_fragment_maps>','normal=perturbH(-vViewPosition,normal,tHgt,tBump);normal=perturbH(-vViewPosition,normal,tHgt2,tBump2);')
     .replace('#include <lights_fragment_end>','#include <lights_fragment_end>\n{float cs=cloudShadow(vWPos);reflectedLight.directDiffuse*=cs;reflectedLight.directSpecular*=cs;}');
+  landTakesAircraftShadow(sh,'vWPos'); // the aircraft's sharp shadow, as on the water (water.js)
 };
 terrainMat.customProgramCacheKey=()=>'terrain5';
 prepMat(terrainMat);

@@ -87,6 +87,9 @@ seaplane/
     map-view-model.js map-gesture-model.js   the nav map's camera and gestures, pure logic (unit-tested in Node);
                            nav-map.js draws the map, nav-map-input.js wires its buttons and gestures (4.9)
     frame-budget-model.js adaptive-resolution.js perf-overlay.js main.js pwa.js
+    water-shadow-model.js water-shadow.js aircraft-reflection.js   the aircraft's shadow on the water and the land:
+                           its numbers (pure, unit-tested) and the pass that draws the aircraft from the sun; its own
+                           mirror image wherever the mirrored scene is not drawn (4.4.6)
     (smooth frames, PLAN piece 16: chunk-arrivals.js joins built terrain a few chunks a frame and uploads it;
      warmup.js compiles every shader while loading; render-pose.js gives the drawn frame a pose between two
      physics steps; frame-budget-model.js (pure, unit-tested) and adaptive-resolution.js shed details and then
@@ -114,6 +117,7 @@ seaplane/
                            landmark-shots.mjs (pictures of every landmark and settlement, from the air and the water),
                            traffic-shots.mjs (pictures of air traffic and a top-down trace of an avoidance, 4.26),
                            complete-shots.mjs (pictures of the Complete note of the work game, 4.18),
+                           water-shadow-shots.mjs (pictures of the aircraft's shadow and reflection on the water, 4.4.6),
                            render-env-suite.mjs (the rendering tests, run once per graphics setting)
   tests/fixtures/golden.json   reference trajectories of two scripted flights (recorded with the piece 14 flight model)
   docs/                    PLAN.md, ARCHITECTURE.md
@@ -259,7 +263,7 @@ The wind sampler runs 120 times a second: keep it cheap and allocation-free, and
 
 What the core adds on its own, so features need not:
 - **Sun below the horizon.** The direct light, cloud shadows, the glitter on the water and the
-  aircraft's water shadow fade out as `sunDir.y` (unit vector) goes from +0.02 to -0.05. The
+  shadows on the water (4.4.6) fade out as `sunDir.y` (unit vector) goes from +0.02 to -0.05. The
   light and its shadows never come from lower than 5.7 degrees (y = 0.10). Sky colours, sun
   disc and glow follow `sunDir` as given, so an afterglow above a sun that has set just works.
 - **Unlit surfaces** (water body, foam, spray, smoke, the trees' fill light) are scaled by
@@ -333,7 +337,7 @@ first shed **details**, in this order, and only then (on Adaptive) lower the **p
 | 2 | `farShadows` (High only): the far shadow cascades are redrawn every third frame | draw calls 1236 to 931, triangles 7.1 M to 5.4 M (shadow passes) | `CSM_LAZY.farEvery` 3 (`js/core/lights.js`); a skipped cascade keeps its map and its light position together, so nothing swims |
 | 3 | `wakeFoam`: the wake's foam sprites | about a fifth of the frame in the take-off run (large overlapping sprites: fill rate) | `uFade` of the foam particles fades out over 0.6 s, then they are hidden |
 | 4 | `bloom` (High only): the glow around bright light | a further fifth of what is left (13 passes over the screen and its mips) | the bloom strength fades out over 0.6 s, then the pass is off |
-| 5 | `reflection` (High only): the water mirrors the sky instead of the scene | draw calls 917 to 691, triangles 5.4 M to 4.3 M (the mirrored scene pass) | `uReflOn` fades 1 to 0 over 0.6 s, then the mirror pass is skipped |
+| 5 | `reflection` (High only): the water mirrors the sky instead of the scene | draw calls 917 to 691, triangles 5.4 M to 4.3 M (the mirrored scene pass) | `uReflOn` fades 1 to 0 over 0.6 s, then the mirror pass is skipped; the aircraft's own mirror image fades in as it goes (4.4.6) |
 | 6.. | the pixel ratio, x0.9 a step (Adaptive only) | pixels: 1.5 to 1.125 is 44 % fewer (fill rate on a real GPU) | one resize per step |
 
 Measured with `renderer.info` and software GL on a 3x phone in portrait, High, in the take-off run with spray and
@@ -457,6 +461,92 @@ cascades on High), so many small meshes cost more than a few large ones of the s
   `alphaHashHook(shader)` in its `onBeforeCompile` and adds `alphaHashKey()` to its `customProgramCacheKey`;
   `setAlphaHash(on)` switches every such material (tests and comparisons; the next frame rebuilds them).
 
+#### 4.4.6 Shadows and reflections on the water (core internals)
+
+**What it replaced, and why that looked wrong.** The aircraft's shadow used to be a flat cross-shaped quad
+(`updateBlobShadow` in `main.js`). It was drawn with a basic material, and three.js r128 sets `cameraPosition` only
+for standard, phong, toon and shader materials (and any with an envMap), so the haze of a basic or lambert material
+was worked out from (0, 0, 0), the middle of the home bay: kilometres away the dark quad turned the haze colour, light
+grey to white. The fog chunks now take the eye from `viewMatrix`, which every material gets (`sky.js`), so this is
+fixed for every basic and lambert material. The quad lay at the wave height under its centre: swell buried parts of it
+and it flickered; it turned with the heading only (no stretch along the sun, no bank or pitch), sat too close to the
+aircraft in a low sun and stopped above 140 m. On High the aircraft's mirror image (white) also came and went as the
+frame budget shed and restored the reflection (rung 5, 4.4.3).
+
+**The sun's shadow maps on the water.** The water's ShaderMaterial has `lights: true`, so three.js hands it the
+directional shadow maps (the three cascades on High, the one sun map on Fast) and their matrices.
+`WATER_SHADOW_GLSL` (`water.js`) reads the cascade that serves the point's view depth, split as the cascades split
+the view for the land (`uShadowSplit`, so a shadow crosses the shore without a seam), four taps filtered between
+texels, with a bias of 0.25 m plus 1.5 texels of that cascade (`sceneShadowBiasM`: no speckle along shores). Docks,
+cliffs, trees and boats now shadow the water; nothing new is drawn for it. Looking toward a low sun the side edges of a
+hill's shadow on the water run toward the sun, so they stand almost upright on the screen.
+
+**The aircraft's own shadow** (`water-shadow.js`, numbers in `water-shadow-model.js`, pure,
+`tests/unit/water-shadow-model.test.js`). The cascades hold the aircraft too, but at half a metre to a metre a texel
+it is a blob. So every frame the aircraft's shadow-casting meshes (the parts the shadow maps take; stand-ins share
+their geometry and matrices, drawn white with no lighting) are drawn, seen from the sun, into a square texture of
+their own (1024 px on High, 512 on Fast, with mips) just big enough for the aircraft and its soft edge, cut at the
+water so a float's hull in the water casts nothing. The water projects each point along the light into the square:
+the shape is whatever model is drawn, at any heading, bank, pitch and sun, the Sea Eagle as much as the Beaver. Its
+edge is softened over the penumbra of the sun's disc (0.53 degrees) and its aureole, wider in haze
+(`sunSpreadRad`): crisp on the water, a third of a metre at 30 m, the struts gone at 100 m. Four taps at the mip
+level whose texels are half the penumbra (`shadowSampling`). It is not drawn when the sun gives no direct light, when
+the blurred shadow would be fainter than 3 % (`shadowWorthDrawing`: some hundreds of metres up) or when it lies
+outside the view. Within a cylinder along the light round the aircraft, and only for depths in the shadow maps that
+are the aircraft's own (its depth along the light, give or take its radius), the water ignores the cascades where
+the silhouette, widened by two of that cascade's texels (`dilateLod`), is empty: the blob is gone and a dock's or a
+tree's shadow next to the aircraft stays. The shadow lands where the light's path from the aircraft first meets land
+or water (`shadowReachM`: twelve steps of `terrainHeight` along it), so over a hill or a shore under a low sun the
+penumbra is that of the land it falls on, and the pass is skipped only when that whole path is out of view.
+
+**The same shadow on the land.** The terrain takes the aircraft's shadow from the same square
+(`landTakesAircraftShadow` in `water.js`, called from `terrain-material.js`), so it stays the same shape and
+sharpness where it crosses the waterline (before, it turned at the shore from the crisp shape on the water to the
+cascades' soft blob, half a metre a texel). The built-in soft filter takes all its taps through `texture2DCompare`;
+in the terrain's copy of that chunk a tap lets off a depth within the aircraft's slab along the light, near its
+widened silhouette (`aircraftOnLand`, one mip level: that of the cascade at the shadow, `uAirLand`), and after the
+lights the sun's direct light is taken by the sharp shadow on the far side of the aircraft from the sun. Every other
+shadow on the land is as it was. The aircraft still shadows itself, the docks, rocks and trees through the cascades
+(those receivers keep its soft copy). Cost: inside the cylinder round the aircraft, one mip read and the four taps of
+the square; elsewhere two dot products a pixel and a multiply per shadow tap. No draw call is added (High at the berth, taxiing,
+at 30 m and at 100 m: 935 / 875 / 818 / 819 before and after; the frame times moved within the noise).
+
+**How a shadow darkens the water.** In shadow the sun's direct light is taken away, nothing else: the glitter goes
+(looking toward the sun the shadow is a hole in the glitter path), foam and the light the sun sends through a swell
+fall to their shade, and the water's own colour (the light scattered up from inside it) loses the sun's share,
+`uShadeDepth = 0.8 x directShare` (`waterShadeDepth`): on a clear day with the sun 25 to 55 degrees up the direct
+beam is about four fifths of the light reaching the water. The sky the surface mirrors (the Fresnel term) stays. So a
+shadow is darker, never black and never white: clear over the shallow teal at the dock and seen from above, faint at
+a grazing look over deep water (that water is mostly mirrored sky), weaker as the direct light weakens (haze, dusk)
+and gone under an overcast. Far away it fades into the haze like the water around it. Checked against photographs of
+floatplanes over water (among them the U.S. Fish and Wildlife Service's public-domain "Floatplane casts its shadow
+over lake near Kodiak Refuge"): a sharp dark shape alongside a moored aircraft, a soft cross that loses its struts a
+few dozen metres up, faint over deep water seen at a low angle.
+
+**The aircraft's mirror image** (`aircraft-reflection.js`). On High the mirrored scene (4.4.3, `renderReflection`)
+holds the aircraft. Once the frame budget sheds it (rung 5, `uReflOn` fading to 0) the aircraft alone is drawn from
+the mirror camera (`placeMirrorCamera`, `postfx.js`) into a half-size texture (layer 6, which the aircraft and the
+lights carry; the same programs), and the water lays it over the sky it mirrors, `uAirRefl = 1 - amount`, broken by
+the ripples like the rest of the reflection. At level 0 the pass is skipped and the picture is the same to the bit.
+Fast has no mirrored scene, so it always draws the aircraft's image: with the screen's own programs, tone-mapped and
+sRGB; the water undoes both (`sRGBToLinear`, `untoneMap`: four Newton steps through the screen's curve) and swaps
+the mirrored sky for it before its own curve, as High does (at the home dock the two settings' reflections are within
+a few levels of each other). Fast cuts its pass at the water under the aircraft with the mirror camera's near plane
+(`clipMirrorAtWater`: an oblique projection, as three's `Reflector` does; only the projection's depth row changes),
+so the floats' hulls under the surface no longer show in the mirror image; a clip plane would have given every
+material of the aircraft a second program on Fast, which draws the view with none. (The thin bright line that runs
+down from the tail in the mirror image, on both settings, is the fin's own reflection seen edge on from behind.)
+
+**Cost** (`node tests/harness/water-shadow-shots.mjs --perf 1`, software GL, so the times only compare). The
+aircraft's pass is one draw per shadow-casting part into the small square (33 to 36 on the Beaver), always on, and
+its texture's mips: High at 1280 x 720, 913 / 843 / 789 / 791 draw calls at the berth, taxiing, at 30 m and at 100 m
+became 949 / 879 / 822 / 824; a phone held upright on High 771 / 726 / 684 / 686 became 807 / 762 / 717 / 720. Fast
+also draws the aircraft's mirror image while it can be in view (on and just over the water; the pass is skipped once
+the image is off the screen): 206 / 190 / 183 / 183 became 285 / 269 / 216 / 216. Triangles grow by under 1 %. The
+frame times moved within the run-to-run noise (two runs of the same High build differed by up to 15 %). On the water
+every pixel takes four taps of one shadow cascade and four of the aircraft's square, the widened silhouette only
+inside the cylinder round the aircraft.
+
 ### 4.5 Aircraft: `sim.aircraft` (features write, the core reads)
 
 ```
@@ -505,8 +595,8 @@ nothing then, the golden flights are bit-identical.
 only: the physics never reads it, so the golden trajectories cannot change with it.
 - `span` scales the model sideways and in height alike (so the propeller disc stays round), `length` along the
   fuselage; both 0.5 to 2, anything else reads as 1. The model is lifted so that the keel of its floats stays
-  where it was: a bigger type still sits on the water. The cockpit camera and the soft shadow on the water follow
-  the scale.
+  where it was: a bigger type still sits on the water. The cockpit camera follows the scale; the shadow and the
+  mirror image on the water are those of the model as drawn (4.4.6).
 - `model` names the model drawn: `'beaver'` (the default; anything unknown reads as it) or `'seaeagle'`. The
   player's aircraft is one root (`plane.root`) with one model under it; `showAircraftModel(id)` takes the model
   shown off the root, puts the other on, and points `plane`'s parts at it (`AIRCRAFT_VIEW_PARTS`: `model`, `props`,
@@ -3681,6 +3771,12 @@ dock, a cabin dock from three distances, the supply-run dock and the target mark
 `node tests/harness/home-dock-shots.mjs [--quality low,high] [--out dir]` renders the home dock on the shore: the
 menu backdrop at four angles of its orbit, the start of a flight, the pier from above and close views, to
 `tests/artifacts/home-dock/<quality>-<shot>.png`.
+`node tests/harness/water-shadow-shots.mjs [--sizes desktop,phone] [--shots a,b] [--quality high|low] [--perf 1] [--out dir]`
+renders the aircraft's shadow and reflection on the water (4.4.6): at the home dock, taxiing (also toward the sun),
+low passes at 30 m and 100 m, a bank turn and along a shore, in the morning, at noon, under a high summer sun and an
+overcast, on calm and choppy water, from the chase and the wide camera, on a 1280x720 desktop and a 390x844 phone at
+scale 2, to `tests/artifacts/water-shadow/<size>-<shot>.png`; `--perf 1` adds frame time and draw calls
+(`<size>-perf.json`). It exports its page-side helpers (`SHOTS`, `applyLight`, `applySea`, `placeScene`).
 
 What exists: API unit tests; boot without errors; every built-in task starts and survives
 20 simulated seconds; scripted take-off; events; **golden trajectories** (two scripted

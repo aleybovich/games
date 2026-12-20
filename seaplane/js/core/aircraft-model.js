@@ -1,6 +1,6 @@
 'use strict';
 /* js/core/aircraft-model.js: The aircraft model (the Beaver; the Sea Eagle is aircraft-model-seaeagle.js, built
-   with the helpers and the shared materials of this one) and its blob shadow. */
+   with the helpers and the shared materials of this one). */
 /* ---------------------------- the aircraft ---------------------------- */
 // Model axes: nose toward -Z, up +Y, right wing +X. Metres. DHC-2-class bush plane on floats.
 const MO=new THREE.Vector3(...window.SeaplaneApi.AIRFRAME_MODEL_ORIGIN); // (0, -0.15, 0.95): the model's origin in body axes (js/api/airframes.js)
@@ -354,8 +354,3 @@ function buildPlane(){
 }
 const plane=buildPlane();scene.add(plane.root);prepObj(plane.root);
 
-// soft shadow of the aircraft on the water surface
-const blob=(()=>{const c=document.createElement('canvas');c.width=256;c.height=192;const x=c.getContext('2d');x.filter='blur(6px)';x.fillStyle='rgba(0,0,0,0.9)';
-  x.fillRect(10,66,236,22);x.beginPath();x.ellipse(128,96,16,70,0,0,7);x.fill();x.fillRect(86,150,84,10);x.fillRect(92,40,10,110);x.fillRect(154,40,10,110);
-  const t=new THREE.CanvasTexture(c);const m=new THREE.Mesh(new THREE.PlaneGeometry(15.5,11.6).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({map:t,transparent:true,depthWrite:false,opacity:0.5,color:0x000000,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}));
-  m.layers.set(1);m.renderOrder=2;scene.add(m);return m;})();
