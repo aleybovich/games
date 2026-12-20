@@ -254,7 +254,7 @@ export const PASSENGER_CARGO_LABEL = 'Passengers';
  * Pay at Normal: base + rate * direct km * load (kg / 100 for supplies, seats for passengers), SPECIAL_PAY_FACTOR
  * times that for a special, plus NEW_PLACE_BONUS_USD for a cabin not found yet. The card shows this one number.
  * A supply run of 230 kg over 4.5 km pays 50 + 15 * 4.5 * 2.3 = $205 ($267 at Easy).
- * Balanced in piece 10 (PLAN 1.2, "Balance"): the radio in about 4 jobs, the Otter in about 30 on Normal.
+ * Balanced in piece 10 (PLAN 1.2, "Balance"): the radio in about 4 jobs, the second aircraft (the Sea Eagle; the Otter until PLAN 52) in about 30 on Normal.
  */
 export const PAY_SUPPLY_BASE_USD = 50;
 export const PAY_SUPPLY_PER_KM_PER_100KG_USD = 15;

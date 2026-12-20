@@ -104,7 +104,7 @@ function landingScene() {
   const fx = Math.sin(h), fz = -Math.cos(h);
   // 250 m on past the touchdown point, 110 m to the left: watching it come in
   sim.debug.reset({ x: r.x + fx * 250 + fz * 110, z: r.z + fz * 250 - fx * 110, headingDeg: (r.headingDeg + 200) % 360 });
-  const id = svc.spawn(plan, { type: 'otter', livery: 'harbour' });
+  const id = svc.spawn(plan, { type: 'seaeagle', livery: 'harbour' });
   return { id, runway: r };
 }
 

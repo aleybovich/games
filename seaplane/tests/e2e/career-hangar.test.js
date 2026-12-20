@@ -132,33 +132,33 @@ test('Buy fits an upgrade at once: the money goes, the aircraft and the boards c
   game.assertNoErrors();
 });
 
-test('the Otter: bought with no job aboard, a heavier and stronger airframe that flies a job; Fly changes back', async () => {
+test('the Sea Eagle: bought with no job aboard, a heavier and stronger airframe that flies a job; Fly changes back', async () => {
   await game.evaluate(() => window.SeaplaneSim.service('career').earn(20000, 'test'));
   const jobId = await game.evaluate(async () => (await window.SeaplaneSim.service('career').board()).jobs[0].id);
   await game.evaluate(id => window.SeaplaneSim.service('career').accept(id), jobId);
-  assert.equal(await game.evaluate(() => window.SeaplaneSim.service('career').buy('otter')), 'loaded', 'not with a job aboard');
+  assert.equal(await game.evaluate(() => window.SeaplaneSim.service('career').buy('seaeagle')), 'loaded', 'not with a job aboard');
   await game.evaluate(() => window.SeaplaneSim.service('career').dropJob());
 
   const hangar = await game.evaluate(openHangar);
-  assert.match(hangar.rows.find(row => row.id === 'otter').text, /^Otter \$10,000 800 kg or 8 seats/i);
-  await game.evaluate(() => document.querySelector('.wk-card[data-item="otter"] .wk-buy').click());
+  assert.match(hangar.rows.find(row => row.id === 'seaeagle').text, /^Sea Eagle \$10,000 Twin turboprop: 800 kg or 8 seats/i);
+  await game.evaluate(() => document.querySelector('.wk-card[data-item="seaeagle"] .wk-buy').click());
   const shown = await game.evaluate(() => ({
     aircraft: document.querySelector('.wk-aircraft').textContent,
-    otter: document.querySelector('.wk-card[data-item="otter"]').innerText.replace(/\s+/g, ' '),
+    seaEagle: document.querySelector('.wk-card[data-item="seaeagle"]').innerText.replace(/\s+/g, ' '),
     beaver: document.querySelector('.wk-card[data-item="beaver"] .wk-buy').textContent,
   }));
-  assert.equal(shown.aircraft, 'Otter · 950 kg or 8 seats · 5 jobs a board');
-  assert.match(shown.otter, /^Otter FLYING/i);
+  assert.equal(shown.aircraft, 'Sea Eagle · 950 kg or 8 seats · 5 jobs a board');
+  assert.match(shown.seaEagle, /^Sea Eagle FLYING/i);
   assert.equal(shown.beaver, 'Fly');
-  await screenshotBoth('career-hangar-otter');
+  await screenshotBoth('career-hangar-sea-eagle');
   await game.evaluate(() => window.SeaplaneSim.ui.closeMenu());
-  const otter = await game.evaluate(aircraftNow);
-  assert.equal(otter.money, START_MONEY_USD + 40000 - UPGRADES_USD - 10000);
-  assert.equal(otter.hangar.plane, 'otter');
-  assert.deepEqual([otter.emptyMassKg, otter.maxTakeoffMassKg, otter.maxCargoKg, otter.lift], [2000, 3300, 1150, 1.1 * 1.15]);
-  assert.ok(Math.abs(otter.power - 1.36 * 1.12) < 1e-9 && Math.abs(otter.drag - 0.85 * 0.85) < 1e-9);
+  const seaEagle = await game.evaluate(aircraftNow);
+  assert.equal(seaEagle.money, START_MONEY_USD + 40000 - UPGRADES_USD - 10000);
+  assert.equal(seaEagle.hangar.plane, 'seaeagle');
+  assert.deepEqual([seaEagle.emptyMassKg, seaEagle.maxTakeoffMassKg, seaEagle.maxCargoKg, seaEagle.lift], [2000, 3300, 1150, 1.1 * 1.15]);
+  assert.ok(Math.abs(seaEagle.power - 1.36 * 1.12) < 1e-9 && Math.abs(seaEagle.drag - 0.85 * 0.85) < 1e-9);
 
-  // a job aboard: the Otter gets off the water and climbs away
+  // a job aboard: the Sea Eagle gets off the water and climbs away
   const flown = await game.evaluate(async () => {
     const sim = window.SeaplaneSim;
     const service = sim.service('career');
@@ -196,9 +196,9 @@ test('the Otter: bought with no job aboard, a heavier and stronger airframe that
   await game.evaluate(() => document.querySelector('.wk-card[data-item="beaver"] .wk-buy').click());
   await game.evaluate(() => window.SeaplaneSim.ui.closeMenu());
   const beaver = await game.evaluate(aircraftNow);
-  assert.deepEqual(beaver.hangar.planes, ['beaver', 'otter']);
+  assert.deepEqual(beaver.hangar.planes, ['beaver', 'seaeagle']);
   assert.deepEqual([beaver.emptyMassKg, beaver.power, beaver.lift, beaver.drag, beaver.maxTakeoffMassKg], [1560, 1.12, 1.15, 0.85, 2460]);
-  assert.equal(beaver.money, otter.money, 'changing aircraft is free');
+  assert.equal(beaver.money, seaEagle.money, 'changing aircraft is free');
   game.assertNoErrors();
 });
 
@@ -231,5 +231,51 @@ test('the hangar is saved: after a reload Continue flies the fitted aircraft; a 
   const free = await game.evaluate(aircraftNow);
   assert.deepEqual([free.power, free.lift, free.drag, free.maxTakeoffMassKg, free.crewKg], [1, 1, 1, 2310, 160], 'free flight flies the standard aircraft');
   assert.equal(free.money, working.money);
+  game.assertNoErrors();
+});
+
+test('an older save that was flying the Otter: after a reload it owns and flies the Sea Eagle, and saves it so', async () => {
+  // the save as the game before the Sea Eagle wrote it, the pilot in the Otter at the moment of saving
+  await game.evaluate(() => {
+    const sim = window.SeaplaneSim;
+    sim.startTask('career');
+    const career = sim.service('career');
+    const home = sim.world.home;
+    sim.debug.reset({ x: home.x, z: home.z, headingDeg: home.heading * 180 / Math.PI });
+    sim.debug.advance(2.5);
+    if (career.fly('seaeagle') !== null) throw new Error('could not change to the Sea Eagle');
+    document.getElementById('b-menu').click();
+    sim.store.lock();
+    const saved = JSON.parse(localStorage.getItem('ff.career'));
+    saved.work.hangar.plane = 'otter';
+    saved.work.hangar.planes = saved.work.hangar.planes.map(id => (id === 'seaeagle' ? 'otter' : id));
+    localStorage.setItem('ff.career', JSON.stringify(saved));
+  });
+  const old = JSON.parse(await game.evaluate(() => localStorage.getItem('ff.career'))).work.hangar;
+  assert.deepEqual([old.plane, old.planes], ['otter', ['beaver', 'otter']]);
+  await game.reload();
+  await game.evaluate(() => window.SeaplaneSim.service('career').whenLoaded());
+
+  const menu = await game.evaluate(openHangar);
+  assert.equal(menu.aircraft, 'Sea Eagle · 950 kg or 8 seats · 5 jobs a board');
+  assert.match(menu.rows.find(row => row.id === 'seaeagle').text, /^Sea Eagle FLYING/i);
+  assert.equal(menu.rows.some(row => /otter/i.test(row.text)), false, 'no Otter anywhere in the hangar');
+
+  await game.evaluate(() => window.SeaplaneSim.startTask('career'));
+  await game.advance(SETTLE_S);
+  const flown = await game.evaluate(() => {
+    /* global plane */
+    const sim = window.SeaplaneSim;
+    return { ...sim.service('career').hangar(), airframe: sim.aircraft.airframe, model: sim.aircraft.look().model, drawn: plane.id, crashed: sim.plane.crashed };
+  });
+  assert.deepEqual([flown.plane, flown.planes, flown.upgrades], ['seaeagle', ['beaver', 'seaeagle'], UPGRADE_IDS]);
+  assert.deepEqual([flown.airframe, flown.model, flown.drawn, flown.crashed], ['seaeagle', 'seaeagle', 'seaeagle', false]);
+  const fitted = await game.evaluate(aircraftNow);
+  assert.deepEqual([fitted.emptyMassKg, fitted.maxTakeoffMassKg, fitted.maxCargoKg], [2000, 3300, 1150], 'the Otter\'s numbers are the Sea Eagle\'s');
+  await screenshotBoth('career-hangar-otter-save-as-sea-eagle');
+
+  await game.evaluate(() => document.getElementById('b-menu').click()); // pause: that saves
+  const again = JSON.parse(await game.evaluate(() => localStorage.getItem('ff.career'))).work.hangar;
+  assert.deepEqual([again.plane, again.planes], ['seaeagle', ['beaver', 'seaeagle']], 'saved under its new name');
   game.assertNoErrors();
 });

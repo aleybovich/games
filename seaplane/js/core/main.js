@@ -150,7 +150,7 @@ function simFrame(dt){
    (renderFrame) only shows the result. sim.debug.advance steps it as well. */
 function stepWorldMotion(dt){
   updateRenderPose();
-  plane.prop.rotation.z+=(st.crashed?0:st.rpm*95)*dt;
+  for(let i=0;i<plane.props.length;i++)plane.props[i].rotation.z+=(st.crashed?0:st.rpm*95)*dt;
   U.uTime.value+=dt;driftClouds(dt);driftSeaRipples(SIM.env.sea,dt);
   driftSmokeWithWind();
   emitFireParticles();
@@ -247,7 +247,7 @@ function renderFrame(dt){
   const pose=RENDER_POSE;
   // aircraft visuals
   plane.root.position.copy(pose.pos);plane.root.quaternion.copy(pose.q);
-  const blur=clamp((st.rpm-0.3)/0.4,0,1);plane.disc.material.opacity=blur*0.9;plane.blades.forEach(b=>b.visible=blur<0.85);
+  const blur=clamp((st.rpm-0.3)/0.4,0,1);plane.discs.forEach(d=>d.material.opacity=blur*0.9);plane.blades.forEach(b=>b.visible=blur<0.85);
   const fd=st.flapPos/2*32*D2R;plane.sFL.rotation.x=fd+ctrl.roll*12*D2R*0;plane.sFR.rotation.x=fd;
   plane.sAL.rotation.x=ctrl.roll*14*D2R;plane.sAR.rotation.x=-ctrl.roll*14*D2R;
   plane.elevP.rotation.x=-ctrl.pitch*20*D2R;plane.rudP.rotation.y=clamp(ctrl.yaw+(st.onWater?ctrl.roll*0.9:ctrl.roll*0.22),-1,1)*22*D2R;

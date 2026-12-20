@@ -91,8 +91,8 @@ test('the Work tab names the next thing to save for, on the board and in the han
   await game.evaluate(() => window.SeaplaneSim.service('career').earn(9500, "test"));
   const left = await game.evaluate(() => ['pod', 'fairings', 'prop', 'stol'].map(id => window.SeaplaneSim.service('career').buy(id)));
   assert.deepEqual(left, [null, null, null, null]);
-  assert.equal(await game.evaluate(goalOn, 'hangar'), 'Next: the Otter · $10,000 to go');
-  await screenshotBoth('career-goal-otter');
+  assert.equal(await game.evaluate(goalOn, 'hangar'), 'Next: the Sea Eagle · $10,000 to go');
+  await screenshotBoth('career-goal-sea-eagle');
   await game.evaluate(() => window.SeaplaneSim.ui.closeMenu());
   game.assertNoErrors();
 });
@@ -128,6 +128,6 @@ test('the totals come back after a reload', async () => {
   const before = (await game.evaluate(logbookTotals)).extra;
   await game.reload();
   assert.deepEqual((await game.evaluate(logbookTotals)).extra, before);
-  assert.match(await game.evaluate(goalOn, 'board'), /^Next: the Otter · \$[\d,]+ to go$/);
+  assert.match(await game.evaluate(goalOn, 'board'), /^Next: the Sea Eagle · \$[\d,]+ to go$/);
   game.assertNoErrors();
 });

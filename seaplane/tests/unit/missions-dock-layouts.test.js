@@ -10,6 +10,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { RESCUE } from '../../js/features/missions/config.js';
+import { craftConfig } from '../../js/features/missions/shared/craft-config.js';
 import { DOING } from '../../js/features/missions/rescue/journey-model.js';
 import { LANE_OFF_M, PONTOON, cabinDeck, onHead } from '../../js/features/missions/rescue/deck-model.js';
 import { deckWalk, pierLocal } from '../../js/features/missions/rescue/pier-model.js';
@@ -25,7 +26,7 @@ import { loadClassicScripts } from './helpers/load-classic.js';
 import { seededRand } from './helpers/fake-terrain.js';
 
 const { terrainHeight, createCabinSiteSearch } = loadTerrain();
-loadClassicScripts('js/core/dock-model.js');
+const AIRFRAMES = loadClassicScripts('js/api/airframes.js', 'js/core/dock-model.js').AIRFRAMES;
 const CFG = globalThis.defaultDockConfig();
 const DOCK_LOOKS = vm.runInThisContext('DOCK_LOOKS');
 const search = createCabinSiteSearch(terrainHeight);
@@ -156,9 +157,17 @@ function deckPoint(deck, x, z) {
   return { x: deck.x + x * cos + z * sin, z: deck.z - x * sin + z * cos };
 }
 
-/** The aircraft lying with its right float against the head's berth face, its door opposite the middle of the head. */
-function alongside(deck) {
-  const at = deckPoint(deck, 0.4, -3.45);
+/**
+ * The aircraft types of the work game (js/api/airframes.js): the missions' numbers for each (shared/craft-config.js)
+ * and how much further out than the Beaver its middle line lies when its float is against a dock (m).
+ */
+const CRAFTS = ['beaver', 'seaeagle'].map(id => ({
+  id, cfg: craftConfig(AIRFRAMES[id]), outM: AIRFRAMES[id].floatOuterM - AIRFRAMES.beaver.floatOuterM,
+}));
+
+/** The aircraft lying with its right float against the head's berth face, the Beaver's door opposite the middle of the head. */
+function alongside(deck, craft = CRAFTS[0]) {
+  const at = deckPoint(deck, 0.4, -3.45 - craft.outM);
   return { x: at.x, y: 2.2, z: at.z, yaw: deck.facing + Math.PI + Math.PI / 2, pitch: 0.03, speed: 0, onWater: true };
 }
 
@@ -212,6 +221,8 @@ function watchAshore(party, seen, order) {
 }
 
 const DOCKS = CASES.map(({ name, site }) => ({ name, dock: dockOf(site) }));
+/** Every dock with every aircraft type lying at it. */
+const DOCK_CRAFTS = DOCKS.flatMap(({ name, dock }) => CRAFTS.map(craft => ({ name: `${name}, ${craft.id}`, dock, craft })));
 
 test('the survey has every kind of dock and lighthouse stations', () => {
   for (const style of STYLES) assert.ok(CASES.some(c => c.site.dock === style), style);
@@ -344,10 +355,10 @@ function livePassengers(party, env, seconds, done, dock, wave, problems, each) {
 
 for (const wave of [0, 0.3]) {
   test(`passengers come down every kind of dock, board and get out in single file and in their order, and walk off it${wave ? ' (a swell lifting the pontoon)' : ''}`, () => {
-    for (const { name, dock } of DOCKS) {
+    for (const { name, dock, craft } of DOCK_CRAFTS) {
       const deck = dock.deck;
-      const env = { waveAt: () => wave, timeS: 0, plane: alongside(deck), wind: null };
-      const party = createPassengers({ count: 6, rand: seededRand(4), scale: RESCUE.PEOPLE_SCALE });
+      const env = { waveAt: () => wave, timeS: 0, plane: alongside(deck, craft), wind: null };
+      const party = createPassengers({ count: 6, rand: seededRand(4), scale: RESCUE.PEOPLE_SCALE, cfg: craft.cfg });
       arriveOnDeck(party, deck, env.waveAt);
       const problems = [];
       livePassengers(party, env, 60, () => party.members.every(m => m.ready), dock, wave, problems);
@@ -366,7 +377,7 @@ for (const wave of [0, 0.3]) {
       // single file: nobody passes anybody on the way in
       assert.deepEqual(boarded, [...boarded].sort((a, b) => a - b), `${name}: aboard in their order`);
 
-      const off = createPassengers({ count: 6, rand: seededRand(5), scale: RESCUE.PEOPLE_SCALE });
+      const off = createPassengers({ count: 6, rand: seededRand(5), scale: RESCUE.PEOPLE_SCALE, cfg: craft.cfg });
       seatPassengers(off);
       stepPassengers(off, env, 0);
       putAshore(off, deck, env.waveAt);
@@ -411,10 +422,10 @@ const HANDS_GAP_M = 0.55;
 
 for (const mode of [MODE.LOAD, MODE.UNLOAD]) {
   test(`dock hands ${mode} on every kind of dock: on the boards, clear of its things, of the pallet and of each other`, () => {
-    for (const { name, dock } of DOCKS) {
+    for (const { name, dock, craft } of DOCK_CRAFTS) {
       const deck = dock.deck;
-      const crew = createCrew({ count: 8, kinds: ['crate', 'sack'], mode, deck, rand: seededRand(7), waveAt: () => 0 });
-      const env = { waveAt: () => 0, timeS: 0, plane: alongside(deck), wind: null };
+      const crew = createCrew({ count: 8, kinds: ['crate', 'sack'], mode, deck, rand: seededRand(7), waveAt: () => 0, cfg: craft.cfg });
+      const env = { waveAt: () => 0, timeS: 0, plane: alongside(deck, craft), wind: null };
       const spot = palletSpot(deck);
       const size = palletSize(8, ['crate', 'sack']);
       const local = {};
@@ -454,11 +465,13 @@ for (const mode of [MODE.LOAD, MODE.UNLOAD]) {
 /* ---------- other aircraft at the cabins (js/features/traffic: they taxi from the approach point to the berth) ---------- */
 
 test('an aircraft of the air traffic taxis in to the berth of every kind of dock and lies there clear of it', () => {
-  // a Beaver or an Otter on the water: floats 1.35 m off its middle line (0.41 wide), the wing 14.6 to 17.7 m across
-  const FLOAT_OUTER_M = 1.35 + 0.41;
-  const HALF_LENGTH_M = 6.5;
-  const WING_Y_M = 2.2 + 1.08;
-  for (const { name, dock } of DOCKS) {
+  for (const { name, dock, craft } of DOCK_CRAFTS) {
+    // on the water: its floats' outer sides off its middle line, its length, and its wing above the water and across
+    const frame = AIRFRAMES[craft.id];
+    const FLOAT_OUTER_M = frame.floatOuterM;
+    const HALF_LENGTH_M = Math.max(6.5, frame.floatSlices.toZ + 1);
+    const WING_Y_M = 2.2 + frame.wing.rootY - 0.07;
+    const HALF_SPAN_M = frame.wing.toX + 0.4;
     const site = dock.site;
     const berth = toModel(site, { x: site.berthX, z: site.berthZ, y: 0 });
     const approach = toModel(site, { x: site.approachX, z: site.approachZ, y: 0 });
@@ -480,7 +493,7 @@ test('an aircraft of the air traffic taxis in to the berth of every kind of dock
       const lengthwise = Math.abs(cx * ux + cz * uz);
       const across = Math.abs(cx * uz - cz * ux);
       if (lengthwise < HALF_LENGTH_M && across < FLOAT_OUTER_M + 0.3) assert.ok(p.y1 < -0.2, `${name}: a part under the floats at the berth`);
-      assert.ok(p.y1 < WING_Y_M - 0.5 || across > 9, `${name}: a part ${p.y1.toFixed(2)} m up under the wing`);
+      assert.ok(p.y1 < WING_Y_M - 0.5 || across > HALF_SPAN_M, `${name}: a part ${p.y1.toFixed(2)} m up under the wing`);
     }
   }
 });

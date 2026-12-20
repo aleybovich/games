@@ -123,6 +123,16 @@ function fitToLook(group, look) {
   group.position.set(0, MODEL.originY * (1 - span) + MODEL.keelY * (1 - span), MODEL.originZ * (1 - length));
 }
 
+/** The model this panel is cut for: the Beaver's nose. Another model's engines (the Sea Eagle's two, under its
+ *  wing above the float) have no such panel: the mechanic works on the engine with nothing opened. */
+const COWL_MODEL = 'beaver';
+
+function noPanel() {
+  const object = new THREE.Group();
+  object.visible = false;
+  return { object, set() {}, dispose() {} };
+}
+
 /**
  * createCowlPanel(look) -> { object, set(side, open), dispose() }. look: how the aircraft is drawn now
  * (sim.aircraft.look(): { span, length, paint }); the panel has the cowling's colour and the model's size.
@@ -130,6 +140,7 @@ function fitToLook(group, look) {
  * (+1: the aircraft's +x), open 0..1.
  */
 export function createCowlPanel(look) {
+  if (look.model && look.model !== COWL_MODEL) return noPanel();
   const color = look.paint && look.paint.nose != null ? look.paint.nose : COWL.color;
   const hinge = ovalPoint(COWL.highRad, 0.012, 0);
   const bayPaint = createPaint();

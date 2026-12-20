@@ -46,6 +46,10 @@ import { canLeaveCargo, createUnloadPrompt, pressPrompt, promptLabel, updateProm
 
 const WIDGET_ID = 'aircraft';
 const SWITCH_WIDGET_ID = 'engine-switch';
+/** The standard airframe's floats reach this far out (m; js/api/airframes.js floatOuterM): the home berth is laid out for it. */
+const STANDARD_FLOAT_OUTER_M = 1.76;
+/** The aircraft is where a flight starts when it is within this of that spot (m): it has not moved since. */
+const AT_BERTH_M = 0.02;
 
 /** Called once by js/features/index.js with the public API (docs/ARCHITECTURE.md). */
 export function install(sim) {
@@ -210,12 +214,15 @@ export function install(sim) {
 
   /**
    * Fits another airframe (an upgrade, a bigger type): { emptyMassKg, fuelCapacityKg, maxTakeoffMassKg,
-   * maxCargoKg, powerScale, liftScale, dragScale, look }; what is left out is the default. Until the next task
-   * start, like the crew. look: how it is drawn (sim.aircraft.setLook), not part of the fit returned. Returns the fit now.
+   * maxCargoKg, powerScale, liftScale, dragScale, airframe, look }; what is left out is the default. Until the next
+   * task start, like the crew. airframe: the type's shape on the water and at a dock (sim.aircraft.airframe,
+   * ARCHITECTURE 4.5: 'beaver', 'seaeagle'); look: how it is drawn (sim.aircraft.setLook). Neither is part of the
+   * fit returned. Returns the fit now.
    */
   function fit(spec) {
     const now = systems.fit(spec);
     applyTrouble();
+    setAirframe(spec ? spec.airframe : null);
     showLook(spec ? spec.look : null);
     refreshHud();
     return now;
@@ -225,6 +232,34 @@ export function install(sim) {
    * The look that goes with a fit (another type's proportions, a paint): drawn by the core
    * (sim.aircraft.setLook, ARCHITECTURE 4.5); null is the standard aircraft. Looks only.
    */
+  /** The airframe the physics flies (js/api/airframes.js); null or an unknown name is the standard one. */
+  function setAirframe(id) {
+    const before = shapeNow();
+    sim.aircraft.airframe = typeof id === 'string' ? id : 'beaver';
+    keepOffHomePontoon(before, shapeNow());
+  }
+
+  function shapeNow() {
+    return typeof sim.aircraft.shape === 'function' ? sim.aircraft.shape() : null;
+  }
+
+  /**
+   * A flight starts at the home berth with the left float beside the pontoon. An aircraft put there with one
+   * airframe's floats and then given wider ones (the fit comes after the reset) is moved to its right by the
+   * difference, so that it lies beside the pontoon as the standard one does; and back for narrower ones.
+   */
+  function keepOffHomePontoon(before, after) {
+    const home = sim.world.home;
+    if (!before || !after || !home || before.floatOuterM === after.floatOuterM) return;
+    const offM = before.floatOuterM - STANDARD_FLOAT_OUTER_M;
+    const atX = home.x + Math.cos(home.heading) * offM;
+    const atZ = home.z + Math.sin(home.heading) * offM;
+    if (Math.abs(plane.pos.x - atX) > AT_BERTH_M || Math.abs(plane.pos.z - atZ) > AT_BERTH_M || !plane.onWater) return;
+    const moveM = after.floatOuterM - before.floatOuterM;
+    plane.pos.x += Math.cos(home.heading) * moveM;
+    plane.pos.z += Math.sin(home.heading) * moveM;
+  }
+
   function showLook(look) {
     if (typeof sim.aircraft.setLook === 'function') sim.aircraft.setLook(look || null);
   }
@@ -438,6 +473,7 @@ export function install(sim) {
       mend(trouble);
       applyTrouble();
       startColdIfWanted();
+      setAirframe(null);
       showLook(null);
       withdrawUnloadOffer();
       announceEngineChange(true);

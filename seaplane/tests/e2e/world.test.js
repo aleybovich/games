@@ -262,8 +262,8 @@ test('sim.env and sim.aircraft start with the values the core has always used', 
   close(values.core.ambientSky, rgb(values.sky.ambientSkyColor), 'applied ambientSkyColor');
   close(values.core.ambientGround, rgb(values.sky.ambientGroundColor), 'applied ambientGroundColor');
   assert.deepEqual(values.aircraft, {
-    emptyMassKg: 1560, payloadKg: 160, fuelKg: 180, fuelCapacityKg: 260, engine: { running: true, powerScale: 1, idleHold: null, switchedOff: false, idleStart: false, roughness: 0 },
-    liftScale: 1, dragScale: 1,
+    airframe: 'beaver', emptyMassKg: 1560, payloadKg: 160, fuelKg: 180, fuelCapacityKg: 260, engine: { running: true, powerScale: 1, idleHold: null, switchedOff: false, idleStart: false, roughness: 0 },
+    moor: null, liftScale: 1, dragScale: 1,
   });
   assert.equal(values.mass, 1900);
   assert.equal(values.thrustScale, 1);

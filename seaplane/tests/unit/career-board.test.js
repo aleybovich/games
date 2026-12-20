@@ -88,17 +88,17 @@ test('every job is a well-formed supply run or passenger flight within what the 
 });
 
 test('a bigger aircraft is offered bigger loads; the Work level scales the pay', () => {
-  const otter = { cargoKg: 800, seats: 8 };
+  const seaEagle = { cargoKg: 800, seats: 8 };
   let heaviest = 0;
   let mostSeats = 0;
   for (let round = 0; round < 200; round++) {
-    for (const job of boardAt(board(round, { capacity: otter }))) {
+    for (const job of boardAt(board(round, { capacity: seaEagle }))) {
       heaviest = Math.max(heaviest, job.kind === 'supply' ? job.kg : 0);
       mostSeats = Math.max(mostSeats, job.seats);
     }
   }
-  assert.ok(heaviest > BEAVER.cargoKg && heaviest <= otter.cargoKg, String(heaviest));
-  assert.ok(mostSeats > BEAVER.seats && mostSeats <= otter.seats, String(mostSeats));
+  assert.ok(heaviest > BEAVER.cargoKg && heaviest <= seaEagle.cargoKg, String(heaviest));
+  assert.ok(mostSeats > BEAVER.seats && mostSeats <= seaEagle.seats, String(mostSeats));
   const normal = boardAt(board(7));
   const easy = boardAt(board(7, { payFactor: 1.3 }));
   for (let i = 0; i < normal.length; i++) {

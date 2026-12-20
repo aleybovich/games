@@ -14,6 +14,10 @@ import { landingNow } from '../../js/features/missions/rescue/people-model.js';
 import { pierLocal } from '../../js/features/missions/rescue/pier-model.js';
 import { SKIFF_MODE } from '../../js/features/missions/rescue/skiff-model.js';
 import { openSea, seededRand, straightShore } from './helpers/fake-terrain.js';
+import { craftConfig } from '../../js/features/missions/shared/craft-config.js';
+import { loadClassicScripts } from './helpers/load-classic.js';
+
+const AIRFRAMES = loadClassicScripts('js/api/airframes.js').AIRFRAMES;
 
 const DT = 1 / 60;
 /** The fastest he goes on his feet, and in the middle of a long step across a gap (m/s, over what he stands on). */
@@ -141,8 +145,8 @@ test('from the launch: across onto the float, the cowling, the work, the can, ba
         const speed = Math.hypot(at.x - before.x, at.z - before.z) / DT;
         assert.ok(speed <= (member.doing === DOING.MOVE ? TOP_STEP_MS : TOP_SPEED_MS), `${member.doing}: ${speed.toFixed(2)} m/s along the float`);
       }
-      if (member.doing === DOING.WORK) assert.ok(Math.abs(at.z - MECHANIC.WORK_Z_M) < 0.05, 'at the engine: ' + at.z.toFixed(2));
-      if (member.doing === DOING.POUR) assert.ok(Math.abs(at.z - MECHANIC.FILL_Z_M) < 0.05, 'at the filler: ' + at.z.toFixed(2));
+      if (member.doing === DOING.WORK) assert.ok(Math.abs(at.z - RESCUE.ENGINE_Z_M) < 0.05, 'at the engine: ' + at.z.toFixed(2));
+      if (member.doing === DOING.POUR) assert.ok(Math.abs(at.z - RESCUE.FILLER_Z_M) < 0.05, 'at the filler: ' + at.z.toFixed(2));
       before.x = at.x;
       before.z = at.z;
     }
@@ -181,16 +185,25 @@ function lyingAt(deck, localX, localZ, off) {
   return planeAt(at.x, at.z, deck.facing + Math.PI + off);
 }
 
+/**
+ * The aircraft types: the missions' numbers for each (shared/craft-config.js) and how much further out than the
+ * Beaver its middle line lies with a float against a dock (m; each dock's `out` is that way in its own axes).
+ */
+const CRAFTS = ['beaver', 'seaeagle'].map(id => ({
+  id, cfg: craftConfig(AIRFRAMES[id]), outM: AIRFRAMES[id].floatOuterM - AIRFRAMES.beaver.floatOuterM,
+}));
+
 const DOCKS = [
-  { name: 'a cabin dock', deck: cabinDeck({ dockX: -400, dockZ: 250, waterAngle: 0.6, deckY: 1.1, dockLengthM: 6 }), lie: [0, -4.0, Math.PI / 2] },
-  { name: 'the home pontoon', deck: homeDeck({ x: 60, z: -90, heading: 0.8 }), lie: [0, 0, Math.PI] },
-  { name: 'an outpost pier', deck: outpostDeck({ x: 1075, z: 500, facing: Math.PI / 2 }), lie: [-3.3, -6, 0] },
+  { name: 'a cabin dock', deck: cabinDeck({ dockX: -400, dockZ: 250, waterAngle: 0.6, deckY: 1.1, dockLengthM: 6 }), lie: [0, -4.0, Math.PI / 2], out: [0, -1] },
+  { name: 'the home pontoon', deck: homeDeck({ x: 60, z: -90, heading: 0.8 }), lie: [0, 0, Math.PI], out: [1, 0] },
+  { name: 'an outpost pier', deck: outpostDeck({ x: 1075, z: 500, facing: Math.PI / 2 }), lie: [-3.3, -6, 0], out: [-1, 0] },
 ];
 
 test('at a dock: down the deck, onto the float against it, the work, and back to where he came from', () => {
-  for (const { name, deck, lie } of DOCKS) {
-    const mech = createMechanic({ rand: seededRand(5) });
-    const env = { waveAt: () => 0, timeS: 0, plane: lyingAt(deck, lie[0], lie[1], lie[2]) };
+  for (const { name, deck, lie, craft } of DOCKS.flatMap(dock => CRAFTS.map(c => ({ ...dock, name: `${dock.name}, ${c.id}`, craft: c })))) {
+    const out = DOCKS.find(dock => dock.deck === deck).out;
+    const mech = createMechanic({ rand: seededRand(5), cfg: craft.cfg });
+    const env = { waveAt: () => 0, timeS: 0, plane: lyingAt(deck, lie[0] + out[0] * craft.outM, lie[1] + out[1] * craft.outM, lie[2]) };
     placeAtDock(mech, deck, env.waveAt);
     const party = mech.party;
     const member = party.members[0];

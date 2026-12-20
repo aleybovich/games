@@ -1,6 +1,6 @@
 'use strict';
-/* js/core/aircraft-look.js: how the aircraft looks, changed at run time: its proportions (another type on the
-   same model: a wider span, a longer fuselage) and its paint (four colours). sim.aircraft.setLook(look) sets it,
+/* js/core/aircraft-look.js: how the aircraft looks, changed at run time: which model is drawn (the Beaver or the
+   Sea Eagle), its proportions (a wider span, a longer fuselage) and its paint (four colours). sim.aircraft.setLook(look) sets it,
    sim.aircraft.look() reads it; the look itself (what is allowed, the default) is js/api/aircraft.js.
    Looks only: the flight physics never reads any of this. The default look changes nothing at all: the scale
    stays exactly 1 and no colour is written, so the original aircraft is drawn bit for bit as before. */
@@ -9,7 +9,7 @@ const AIRCRAFT_LOOK={
   // the paint the model is built with (js/core/aircraft-model.js): what each part of a paint scheme replaces
   basePaint:{body:0xdcdeda,accent:0x9e1b1d,trim:0xd29a32,nose:0x1a283a},
   colorMatch:1e-4,  // a vertex or material colour this close to a base colour is that part of the scheme
-  keelY:-2.33,      // lowest point of the floats in model space: the scaled model is lifted so that it stays where it was
+  keelY:AIRFRAME_MODEL_KEEL_Y, // lowest point of the Beaver's floats in its model space (a model's own: model.userData.keelY)
 };
 
 // Everything on a model that wears one of the four paint colours: vertex colours (fuselage, wing, tail, propeller
@@ -44,11 +44,44 @@ function findAircraftPaintwork(model){
   });
   return {keys,geometries,materials};
 }
-const aircraftPaintwork=findAircraftPaintwork(plane.model);
+
+/* ---- the models: one per airframe (js/api/airframes.js), the player's `plane` shows one of them ---- */
+// What `plane` holds of the model it shows: the model and the parts the game drives by name.
+const AIRCRAFT_VIEW_PARTS=['id','model','prop','props','blades','disc','discs','sFL','sFR','sAL','sAR','elevP','rudP','interior','strobes','beacon','registration'];
+function aircraftViewOf(source){
+  const view={};
+  for(const name of AIRCRAFT_VIEW_PARTS)view[name]=source[name];
+  view.paintwork=findAircraftPaintwork(view.model);
+  return view;
+}
+const AIRCRAFT_MODELS={beaver:aircraftViewOf(plane)};
+const AIRCRAFT_MODEL_BUILDERS={seaeagle:()=>buildSeaEagle(plane.kit)};
+// The model of an airframe: built when first wanted (a model nobody flies costs nothing), then kept.
+function aircraftModel(id){
+  const key=AIRCRAFT_MODEL_BUILDERS[id]?id:'beaver';
+  if(!AIRCRAFT_MODELS[key]){
+    const view=aircraftViewOf(AIRCRAFT_MODEL_BUILDERS[key]());
+    prepObj(view.model);
+    AIRCRAFT_MODELS[key]=view;
+  }
+  return AIRCRAFT_MODELS[key];
+}
+// Puts the model of an airframe under the player's aircraft in place of the one shown, in the paint and at the
+// size it was built with, and points `plane` at its parts.
+function showAircraftModel(id){
+  const view=aircraftModel(id);
+  if(view.model===plane.model)return;
+  paintAircraftWork(aircraftPaintwork,null);scaleAircraftModel(plane.model,1,1);
+  plane.root.remove(plane.model);plane.root.add(view.model);
+  for(const name of AIRCRAFT_VIEW_PARTS)plane[name]=view[name];
+  aircraftPaintwork=view.paintwork;
+}
+// The paintwork of the model the player's aircraft shows.
+let aircraftPaintwork=AIRCRAFT_MODELS.beaver.paintwork;
 
 // The colours of a paint scheme by part index (linear), null where the part keeps its own. paint: null or { body, ... }.
 function aircraftPaintColors(paint){
-  return aircraftPaintwork.keys.map(key=>(paint&&paint[key]!=null?lin(paint[key]):null));
+  return Object.keys(AIRCRAFT_LOOK.basePaint).map(key=>(paint&&paint[key]!=null?lin(paint[key]):null));
 }
 
 // Writes a paint scheme onto the model (null: the paint it was built with).
@@ -73,7 +106,7 @@ function paintAircraftWork(work,paint){
 function scaleAircraft(span,length){scaleAircraftModel(plane.model,span,length);}
 function scaleAircraftModel(model,span,length){
   model.scale.set(span,span,length);
-  model.position.y=MO.y+AIRCRAFT_LOOK.keelY*(1-span);
+  model.position.y=model.userData.baseY+model.userData.keelY*(1-span);
 }
 
 let aircraftLookNow=window.SeaplaneApi.aircraftLook(null);
@@ -85,6 +118,11 @@ function setAircraftLook(spec){
   const next=window.SeaplaneApi.aircraftLook(spec);
   const key=JSON.stringify(next);
   if(key===aircraftLookKey)return aircraftLookNow;
+  if(next.model!==aircraftLookNow.model){
+    showAircraftModel(next.model); // as built: scale 1, its own paint
+    aircraftLookNow=window.SeaplaneApi.aircraftLook({model:next.model});
+    SIM.emit('aircraft:model',{model:next.model});
+  }
   if(next.span!==aircraftLookNow.span||next.length!==aircraftLookNow.length)scaleAircraft(next.span,next.length);
   if(JSON.stringify(next.paint)!==JSON.stringify(aircraftLookNow.paint))paintAircraft(next.paint);
   aircraftLookNow=next;aircraftLookKey=key;
@@ -93,5 +131,9 @@ function setAircraftLook(spec){
 
 SIM.aircraft.setLook=setAircraftLook;
 SIM.aircraft.look=()=>JSON.parse(aircraftLookKey);
+// The shape of the airframe the physics flies (sim.aircraft.airframe; js/api/airframes.js): frozen numbers.
+SIM.aircraft.shape=()=>window.SeaplaneApi.airframe(SIM.aircraft.airframe);
+// How far back the cameras sit from the model drawn (camera.js).
+function aircraftViewDistances(){return window.SeaplaneApi.airframe(aircraftLookNow.model).view;}
 // The player's registration, painted on its fuselage and wings (aircraft-registration.js): other aircraft never wear it.
 SIM.aircraft.registration=()=>AIRCRAFT_REGISTRATION.player;

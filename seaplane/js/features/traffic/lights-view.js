@@ -11,7 +11,7 @@ const D2R = Math.PI / 180;
 const WING_Y = 1.08 + 7.3 * Math.tan(1.6 * D2R);
 
 /** Where each light is in model space (as the player's model has them), its colour and size. */
-const PLACES = [
+const BEAVER_PLACES = [
   { id: 'navL', at: [-7.33, WING_Y, -0.75], colour: 'red', size: LIGHTS.NAV_SIZE_M, kind: 'nav' },
   { id: 'navR', at: [7.33, WING_Y, -0.75], colour: 'green', size: LIGHTS.NAV_SIZE_M, kind: 'nav' },
   { id: 'navT', at: [0, 0.58, 6.0], colour: 'white', size: LIGHTS.NAV_SIZE_M, kind: 'nav' },
@@ -19,6 +19,20 @@ const PLACES = [
   { id: 'strR', at: [7.33, WING_Y, -0.55], colour: 'strobe', size: LIGHTS.STROBE_SIZE_M, kind: 'strobe' },
   { id: 'beacon', at: [0, 2.26, 5.38], colour: 'beacon', size: LIGHTS.BEACON_SIZE_M, kind: 'beacon' },
 ];
+
+const EAGLE_TIP_Y = 1.33 + 0.59 + 9.9 * Math.tan(2 * D2R);
+
+/** The Sea Eagle's (js/core/aircraft-model-seaeagle.js), in the same model space. */
+const SEA_EAGLE_PLACES = [
+  { id: 'navL', at: [-9.92, EAGLE_TIP_Y, -0.62], colour: 'red', size: LIGHTS.NAV_SIZE_M, kind: 'nav' },
+  { id: 'navR', at: [9.92, EAGLE_TIP_Y, -0.62], colour: 'green', size: LIGHTS.NAV_SIZE_M, kind: 'nav' },
+  { id: 'navT', at: [0, 1.43, 10.34], colour: 'white', size: LIGHTS.NAV_SIZE_M, kind: 'nav' },
+  { id: 'strL', at: [-9.92, EAGLE_TIP_Y, -0.4], colour: 'strobe', size: LIGHTS.STROBE_SIZE_M, kind: 'strobe' },
+  { id: 'strR', at: [9.92, EAGLE_TIP_Y, -0.4], colour: 'strobe', size: LIGHTS.STROBE_SIZE_M, kind: 'strobe' },
+  { id: 'beacon', at: [0, 4.96, 9.45], colour: 'beacon', size: LIGHTS.BEACON_SIZE_M, kind: 'beacon' },
+];
+
+const PLACES = { beaver: BEAVER_PLACES, seaeagle: SEA_EAGLE_PLACES };
 
 function glowTexture() {
   const canvas = document.createElement('canvas');
@@ -52,7 +66,7 @@ export function createLightMaterials() {
 
 /** The lights of one light model, added to `parent` (its root, the physics' centre): { sprites, update }. */
 export function addLights(parent, materials, look) {
-  const sprites = PLACES.map(place => {
+  const sprites = (PLACES[look.model] || BEAVER_PLACES).map(place => {
     const s = new THREE.Sprite(materials[place.colour]);
     s.position.set(
       MODEL.OFFSET[0] + place.at[0] * look.span,

@@ -6,11 +6,14 @@
  * Aircraft types. cargoKg and seats are what a board offers the type (the heaviest supply load, the
  * most passengers). fit is what differs from the standard airframe (aircraft.fit, ARCHITECTURE 4.13):
  * nothing for the Beaver, which is the aircraft every other mode flies.
- * The Otter carries twice the load and cruises faster, but is heavy: fully loaded it needs about a
- * third more water than a loaded Beaver (measured: 640 m against 480 m, flaps 15, still air), so the
- * short bays want a lighter job, more flap or a headwind. It keeps the Beaver's tank.
- * look is how the type is drawn (sim.aircraft.setLook, ARCHITECTURE 4.5): the Otter is the same model with a
- * wider span and a longer fuselage, about as much bigger as the real one is (looks only, the physics is `fit`).
+ * The Sea Eagle, a twin turboprop, carries twice the load and cruises faster, but is heavy: fully loaded it
+ * needs about a third more water than a loaded Beaver (measured: 640 m against 480 m, flaps 15, still air), so
+ * the short bays want a lighter job, more flap or a headwind. It keeps the Beaver's tank. Its fit names its
+ * airframe (js/api/airframes.js: wider floats, a 19.8 m wing, the door further aft), which the physics and the
+ * people at a dock go by.
+ * look is how the type is drawn (sim.aircraft.setLook, ARCHITECTURE 4.5): the Sea Eagle has a model of its own.
+ * Until PLAN 52 the second aircraft was the Otter (the Beaver's model, stretched), with these same numbers:
+ * RENAMED_PLANES turns a saved Otter into the Sea Eagle.
  */
 export const PLANES = {
   beaver: {
@@ -22,17 +25,19 @@ export const PLANES = {
     effect: '400 kg or 4 seats. Gets out of the shortest bays.',
     fit: {},
   },
-  otter: {
-    id: 'otter',
-    name: 'Otter',
+  seaeagle: {
+    id: 'seaeagle',
+    name: 'Sea Eagle',
     priceUsd: 10000,
     cargoKg: 800,
     seats: 8,
-    effect: '800 kg or 8 seats, 13 kt faster. Needs a third more water.',
-    fit: { emptyMassKg: 2000, maxTakeoffMassKg: 3150, maxCargoKg: 1000, powerScale: 1.36, liftScale: 1.1, dragScale: 0.85 },
-    look: { span: 1.16, length: 1.3 },
+    effect: 'Twin turboprop: 800 kg or 8 seats, 13 kt faster. Longer runs.',
+    fit: { emptyMassKg: 2000, maxTakeoffMassKg: 3150, maxCargoKg: 1000, powerScale: 1.36, liftScale: 1.1, dragScale: 0.85, airframe: 'seaeagle' },
+    look: { model: 'seaeagle' },
   },
 };
+/** Aircraft ids of older saves and what they are now: the Otter became the Sea Eagle (PLAN 52). */
+export const RENAMED_PLANES = { otter: 'seaeagle' };
 /** The aircraft a journey starts with. */
 export const START_PLANE = 'beaver';
 

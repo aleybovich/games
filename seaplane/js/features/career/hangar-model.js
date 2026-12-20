@@ -3,7 +3,7 @@
 // Saved inside the work object as `hangar`:
 // { plane: id, planes: [ids owned], upgrades: [ids fitted], paint: id, paints: [ids owned] }.
 import { BOARD_JOBS } from './config.js';
-import { PAINTS, PLANES, START_PAINT, START_PLANE, UPGRADES } from './hangar-config.js';
+import { PAINTS, PLANES, RENAMED_PLANES, START_PAINT, START_PLANE, UPGRADES } from './hangar-config.js';
 
 /** A journey's first hangar: the starting aircraft, nothing fitted. */
 export function createHangar() {
@@ -27,13 +27,23 @@ function knownIds(list, isKnown) {
   return out;
 }
 
-/** The hangar from what the store gave back: unknown aircraft and upgrades are dropped, the starting aircraft is always owned. */
+/** The id an aircraft of a save has now: an older save's Otter is the Sea Eagle (RENAMED_PLANES); any other id is itself. */
+export function planeIdNow(id) {
+  return Object.prototype.hasOwnProperty.call(RENAMED_PLANES, id) ? RENAMED_PLANES[id] : id;
+}
+
+/**
+ * The hangar from what the store gave back: unknown aircraft and upgrades are dropped, the starting aircraft is
+ * always owned, and an aircraft that has been replaced since the save is the one that replaced it (owned or flown).
+ */
 export function restoreHangar(saved) {
   const hangar = createHangar();
   if (!saved || typeof saved !== 'object') return hangar;
-  hangar.planes = knownIds([START_PLANE].concat(saved.planes), id => !!PLANES[id]);
+  const planes = Array.isArray(saved.planes) ? saved.planes.map(planeIdNow) : [];
+  const flown = planeIdNow(saved.plane);
+  hangar.planes = knownIds([START_PLANE].concat(planes), id => !!PLANES[id]);
   hangar.upgrades = knownIds(saved.upgrades, id => !!upgradeById(id));
-  if (hangar.planes.indexOf(saved.plane) >= 0) hangar.plane = saved.plane;
+  if (hangar.planes.indexOf(flown) >= 0) hangar.plane = flown;
   hangar.paints = knownIds([START_PAINT].concat(saved.paints), id => !!paintById(id));
   if (hangar.paints.indexOf(saved.paint) >= 0) hangar.paint = saved.paint;
   return hangar;

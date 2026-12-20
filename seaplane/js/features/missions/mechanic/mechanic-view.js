@@ -3,6 +3,7 @@
 // line-view.js). What he does is mechanic-model.js; this file gives that model the world it needs (the waves, the
 // aircraft, the deck) and draws what it says. THREE only (global THREE).
 import { RESCUE } from '../config.js';
+import { craftConfigOf } from '../shared/craft-config.js';
 import { createCrowdView } from '../rescue/crowd-view.js';
 import { toWorld } from '../rescue/journey-model.js';
 import { bowPoint, cleatPoint, lineGap, linePoints, lineReach, lineSag } from '../rescue/line-model.js';
@@ -104,7 +105,7 @@ function createLaunchScene(sim, mech, shadows) {
 export function createMechanicView(sim, spec, rand) {
   const world = sim.world;
   const shadows = sim.ui.getSetting('graphics') === 'high';
-  const mech = createMechanic({ rand });
+  const mech = createMechanic({ rand, cfg: craftConfigOf(sim) });
   const party = mech.party;
   const crowd = createCrowdView(sim, party, rand, [MECHANIC_LOOK]);
   const can = createCan(shadows);

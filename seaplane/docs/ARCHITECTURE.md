@@ -21,6 +21,8 @@ seaplane/
   css/<feature>.css        one file per feature (empty stubs today), already linked
   js/api/                  the public API, window.SeaplaneSim
     events.js services.js store.js env.js aircraft.js map-layers.js map-target.js   pure parts (unit-tested in Node)
+    airframes.js engine-sound.js   the aircraft types as numbers (float points, dock and strike points, where people
+                           get on, camera distances, the engine sound's kind) and the twin turboprop's sound, pure (4.5)
     create-sim.js          builds window.SeaplaneSim from the pure parts
     menu.js settings.js text-size.js hud.js ui.js                     sim.ui (DOM only; text-size.js is pure apart from <html>)
     tasks.js world.js other-aircraft.js debug.js                      bridges into the core, loaded after it
@@ -41,10 +43,12 @@ seaplane/
                            lighthouse's light, the waterfall's streaks, mist and steam (4.7)
     postfx.js particles.js
     warmup.js aircraft-model.js aircraft-look.js
+    aircraft-model-seaeagle.js   the Sea Eagle's model (the work game's second aircraft), built with the Beaver's
+                           helpers and materials when first wanted (4.5)
     aircraft-registration.js   the registration painted on an aircraft: the player's (C-GFLT) and every copy's, by the
                            same code (font, size, places on the fuselage and the wings), and the patches kept under
                            the player's so a copy can draw its own instead (4.26)
-    aircraft-copies.js     copies of the player's aircraft model with their own paint and proportions, animated like
+    aircraft-copies.js     copies of an aircraft model (either type) with their own paint and proportions, animated like
                            it: the other aircraft of the air traffic (4.26)
     static-merge.js        parts fixed to a model drawn as one mesh per material (the aircraft: 4.4.4; unit-tested)
     tone.js                the tone curve: Filmic (ACES) or Neutral, the Colour setting (4.4.5)
@@ -100,7 +104,7 @@ seaplane/
   tools/gen-precache.mjs   regenerates the offline lists in seaplane/sw.js and ../sw.js
   tools/measure-idle-energy.mjs measures the flight model: glide polar, idle deceleration, level speeds, climbs
   tools/record-golden.mjs       re-records tests/fixtures/golden.json (only for an intended change to the flight model)
-  tools/measure-economy.mjs     plays work-game journeys on the real coast: jobs to the first upgrade and the Otter (PLAN 1.2)
+  tools/measure-economy.mjs     plays work-game journeys on the real coast: jobs to the first upgrade and the Sea Eagle (PLAN 1.2)
   tests/unit/              node --test, no browser
   tests/e2e/               node --test + headless Chromium through tests/harness
   tests/harness/           game.mjs (launch, step, snapshot, screenshot), routes.mjs, three-cache.mjs,
@@ -502,7 +506,16 @@ only: the physics never reads it, so the golden trajectories cannot change with 
 - `span` scales the model sideways and in height alike (so the propeller disc stays round), `length` along the
   fuselage; both 0.5 to 2, anything else reads as 1. The model is lifted so that the keel of its floats stays
   where it was: a bigger type still sits on the water. The cockpit camera and the soft shadow on the water follow
-  the scale. Another aircraft type is this one model with other proportions (the work game's Otter: 1.16 and 1.3).
+  the scale.
+- `model` names the model drawn: `'beaver'` (the default; anything unknown reads as it) or `'seaeagle'`. The
+  player's aircraft is one root (`plane.root`) with one model under it; `showAircraftModel(id)` takes the model
+  shown off the root, puts the other on, and points `plane`'s parts at it (`AIRCRAFT_VIEW_PARTS`: `model`, `props`,
+  `discs`, `blades`, `sFL sFR sAL sAR`, `elevP`, `rudP`, `interior`, `strobes`, `beacon`, `registration`), so the
+  frame loop, the cameras, the drop replay and the copies drive either by the same names (`props` and `discs` are
+  arrays: one propeller or two). A model is built the first time it is wanted (`aircraftModel(id)`), never while
+  the game loads; the event `aircraft:model` (`{ model }`) follows a change. The Beaver that comes back is the
+  model that was taken off, in the paint and at the size it was built with: nothing is written to it while the
+  other is shown.
 - `paint` is null (the paint the model is built with) or `{ body, accent, trim, nose }` as `0xRRGGBB`, any of
   them left out: body the white, accent the red (stripe, fin, wing tips, rudder), trim the gold line, nose the
   cowl. The parts are found once on the model by their built colour (vertex colours and plain painted
@@ -513,6 +526,41 @@ only: the physics never reads it, so the golden trajectories cannot change with 
   never been written). Setting the look that is on already does nothing.
 - Features set the look through the aircraft service's `fit` (4.13), which also puts the default back at every
   reset on the water: every task starts with the standard aircraft in its original paint.
+
+**The airframe** (`js/api/airframes.js`, pure; `sim.aircraft.airframe`, `'beaver'` by default; `sim.aircraft.shape()`
+gives its frozen record). Where the look says what is drawn, the airframe says what the physics touches the world
+with, and both are data per type, in the Beaver's model axes with the floats' keel at y -2.33 for every type:
+- for the physics (`js/core/physics.js` `buildAirframeShape`, read at every step through `B.shape()`): the float
+  track and the three points each float rides on, the bow and stern points that touch only the ground, the float's
+  loft sliced for the docks, the fuselage's probes, the hard points (wing tips, propellers, nose, tail, fin), the
+  parts a tree can stand in with what the crash is called along them, the wing's points over a dock and the strike
+  points (tail, propellers). The Beaver's numbers are the original constants, moved: the same arithmetic gives the
+  same bits, so the golden flights did not move. A body of the traffic takes its own
+  (`createAircraftBody({ airframe })`, 4.26);
+- `people`: where the missions put people and lines (float track and deck height, the float's ends, the door, the
+  cabin floor, the cleats, the spreader bars, the engine and the fuel filler). The missions read them through
+  `shared/craft-config.js` (4.15);
+- `view`: how far back and up the chase and the wide camera and the menu's orbit sit (`camera.js`);
+- `sound`: `'radial'` or `'twinTurbine'` (`js/core/audio.js`). The radial is the game's original sound, untouched.
+  The twin turboprop is a graph of its own, made the first time it is heard: a sawtooth per engine through one
+  lowpass, 1.3 % apart so that they beat as two engines do, two sines far above them for the turbines' whine, a
+  band of noise for the hiss; no bark. Its numbers are `twinTurbineSound(rpm, { note, silent, away })` in
+  `js/api/engine-sound.js` (pure, unit-tested).
+- `floatOuterM`: how far out the floats' outer sides are. A flight starts at the home berth laid out for the
+  Beaver's floats; the aircraft service moves an aircraft that is still exactly there to its right by the
+  difference when the fit gives it wider floats (and back), so the Sea Eagle starts beside the pontoon, not in it.
+
+**The Sea Eagle** (`js/core/aircraft-model-seaeagle.js`, `airframes.js` `seaeagle`): a twin-turboprop high-wing
+floatplane, 19.8 m span and 16.4 m long, a boxy cabin with seven windows a side and a door over each float, the
+engines under the wing, a tall fin with the tailplane part-way up it, floats 1.36 times as wide and 1.46 times as
+long as the Beaver's on a 1.98 m track. Built in its own coordinates in a group lifted 0.59 m so that the keel is
+the Beaver's, with the Beaver's helpers and its kit (`plane.kit`: the materials that carry no paint, the float's
+loft, the pilot, the lights), so the two share shader programs. It is built with the four colours the Beaver is
+built with, so every paint scheme fits it; its registration is drawn by `aircraft-registration.js` on its own
+fuselage and wing textures (C-GFLT on the rear fuselage both sides, on top of the right wing and under the left)
+with the clean patches kept for the copies. Measured at the home dock, summed over its meshes: about 85,000 triangles in 48 objects (the Beaver: about 76,000
+in 50); over all passes of a High frame 191 draw calls and 357,000 triangles (the Beaver: 205 and 320,000), of a
+Fast frame 82 and 147,000 (the Beaver: 88 and 132,000). The static parts are merged per material (4.4.4).
 
 ### 4.6 Tasks and flight state
 
@@ -1508,8 +1556,9 @@ setFuel(kg)                -> the fuel aboard afterwards (limited to the tank). 
 setCrew(kg)                -> the crew weight afterwards (default 160 kg, pilot and one; work flies the pilot
                               alone, 80 kg). Cargo stays aboard; back to the default at the next reset on the water
 fit(spec)                  -> the airframe afterwards. spec: { emptyMassKg, fuelCapacityKg, maxTakeoffMassKg,
-                              maxCargoKg, powerScale, liftScale, dragScale, look }; what is left out (or not a positive
-                              number) is the default. look: how it is drawn, { span, length, paint }, handed to
+                              maxCargoKg, powerScale, liftScale, dragScale, airframe, look }; what is left out (or not a positive
+                              number) is the default. airframe: the type the physics flies ('seaeagle'; 4.5 *The
+                              airframe*), the Beaver when left out. look: how it is drawn, { model, span, length, paint }, handed to
                               sim.aircraft.setLook (4.5; not part of what fit returns), the default when left out. An upgrade or another aircraft type; the load limits, the
                               overweight warning follow it. Back to the default at the
                               next reset on the water, so whoever fits it does so again after a reset (4.18)
@@ -1972,7 +2021,16 @@ deck the work goes on.
 - *The cowling panel* is drawn only while it is open: the dark engine bay with three cylinder heads laid just
   outside the aircraft's own cowling, and the panel swung up about its hinge. The panel has the cowling's paint on
   both faces (the `nose` colour of `sim.aircraft.look()`, 4.5, with the gloss of the aircraft's paint) and the
-  model's proportions (`fitToLook`), so it is right on the Otter and in every paint scheme.
+  model's proportions (`fitToLook`), so it is right in every paint scheme. It is cut for the Beaver's nose: on
+  another model (the Sea Eagle, whose engines are under the wing above the float) nothing is opened, and the
+  mechanic works at `ENGINE_Z_M` with his spanner.
+- *The aircraft flown* (`shared/craft-config.js`, pure). `RESCUE` (config.js) has the numbers of the Beaver: where
+  the floats are, the door, the cleats, the engine and the filler. `craftConfig(sim.aircraft.shape())` gives the
+  same object for the Beaver and, for another airframe, a frozen copy with that airframe's `people` numbers in
+  their place (and the skiff's and the launch's places alongside moved out by the wider float). Every scene's view
+  takes it once when it is made (`cfg: craftConfigOf(sim)`) and the models read `party.cfg`, never `RESCUE`, for
+  anything about the aircraft. `tests/unit/missions-dock-layouts.test.js` walks the passengers and the dock hands
+  on every kind of dock with each type lying at it.
 
 Tests: `tests/unit/missions-skills.test.js` (the service's rules), `missions-scenic.test.js`, `missions-shared.test.js`,
 `missions-rescue.test.js` (somebody adrift), `missions-rescue-party.test.js` (looks, where they wait, the decks, the
@@ -2290,7 +2348,7 @@ goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, 
   hand-back ends it) and takes off the fuel.
 - **Balance.** A new journey starts with `START_MONEY_USD` ($300). These numbers come from the balance pass of
   PLAN 1.2 ("Balance"): `node tools/measure-economy.mjs` plays journeys on the real coast with these models and
-  prints the jobs to the radio and the Otter; `tests/unit/career-balance.test.js` holds the targets. Run it after
+  prints the jobs to the radio and the Sea Eagle; `tests/unit/career-balance.test.js` holds the targets. Run it after
   changing a number here or in `hangar-config.js`.
 - **Fuel** is automatic. At Fuel & weight Real the tank is filled whenever the aircraft comes to rest at a berth;
   the kg put in are remembered (`fuelDueKg`, kept through a rewind by a `sim.addRewindState` state) and charged at
@@ -2395,9 +2453,13 @@ goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, 
   `boardJobs`); `fitOf(hangar, aircraft.defaultFit())` gives the airframe handed to `aircraft.fit` (4.13) at
   task start, after every water reset while working (a reset restores the standard airframe) and after a
   purchase. With the Beaver and no upgrades it is exactly the standard airframe. `lookOf(hangar)` is the `look`
-  that goes with the fit: the Otter is the same 3D model drawn wider and longer (`look: { span: 1.16, length:
-  1.3 }` in `PLANES`), and the paint chosen goes on whichever aircraft is flown; null (the standard look) for the
-  Beaver in its original paint.
+  that goes with the fit: the Sea Eagle is a model and an airframe of its own (`fit: { airframe: 'seaeagle' }`,
+  `look: { model: 'seaeagle' }` in `PLANES`; 4.5), and the paint chosen goes on whichever aircraft is flown; null
+  (the standard look) for the Beaver in its original paint. Until PLAN 52 the second aircraft was the Otter, the
+  Beaver's model stretched, with the same price and numbers: `RENAMED_PLANES` (`{ otter: 'seaeagle' }`) is applied
+  by `restoreHangar` to the aircraft owned and to the one flown, so a save that owns or was flying the Otter owns
+  and flies the Sea Eagle from the next load, and is saved under the new name from then on. Nothing else in a save
+  names the aircraft (the session and the logbook do not).
 - **Paint** (`PAINTS` in `hangar-config.js`): Red & white (the original, free), Ocean blue, Forest green, Bush
   yellow, Midnight, `PAINT_PRICE_USD` (300) each. Bought at a dock with one press on its chip (a job aboard is no
   obstacle), put on at once; the ones owned change for nothing. Saved in the hangar as `paint` and `paints`. For
@@ -2420,7 +2482,7 @@ goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, 
   The people, the dock hands and the cargo pallet on a floating deck ride it through `deckHeight` (4.15).
 - **The goal line** (`goal-model.js`). Under the Work tab's heading, on the board and in the hangar, one line
   says what to save for next: the cheapest upgrade or aircraft not owned yet and what is still missing ("Next:
-  Cargo pod · $420 to go", "Next: the Otter · ready to buy in the Hangar"). Nothing once everything is bought.
+  Cargo pod · $420 to go", "Next: the Sea Eagle · ready to buy in the Hangar"). Nothing once everything is bought.
 - **Logbook totals** (`totals-wiring.js`). Through the flight log's `addTotal` (4.14) the Logbook tab shows
   Jobs (deliveries), Earned (what the pay slips came to, `earnedUsd` in the journey; spending never lowers it)
   and Cabins (found). Jobs and Earned show once the journey has begun, Cabins once one is found. The flight
@@ -2444,8 +2506,8 @@ goal()               -> what to save for next: { id, name, priceUsd, toGoUsd }, 
   with no job, Fuel & weight), `career-cargo.test.js` (a load carried aboard at home and out at a cabin dock, paid
   on the last piece, a reset under way; the work tests lay a float against the dock with
   `tests/harness/alongside.mjs` and wait for the slip; pictures: `node tests/harness/cargo-shots.mjs`)
-  and `career-hangar.test.js` (buying, the fit in the physics, the Otter flying a job, saving; other modes
-  untouched), `career-goal.test.js` (the goal line, the logbook totals, a reload), `career-look.test.js` (the default look bit for bit, the Otter's proportions, paints bought, worn and
+  and `career-hangar.test.js` (buying, the fit in the physics, the Sea Eagle flying a job, saving, an Otter save loading as the Sea Eagle; other modes
+  untouched), `career-goal.test.js` (the goal line, the logbook totals, a reload), `career-look.test.js` (the default look bit for bit, the Sea Eagle's model and the Beaver back from it bit for bit, paints bought, worn and
   saved, the hangar on a phone), `career-windsock.test.js` (a windsock on
   the dock, turning with the wind, gone with its terrain, hidden with the wind off). Screenshots `career-board-*`, `career-objective-*`, `career-slip-*`, `career-crash-*`,
   `career-hangar-*` at 1280x720 and 844x390.
@@ -3225,7 +3287,7 @@ order are unchanged, so the golden flights are the same bit for bit (`tests/e2e/
 `sim.world` (js/api/other-aircraft.js):
 
 ```
-createAircraftBody({ massKg })  -> a body of its own, not the player's:
+createAircraftBody({ massKg, airframe })  -> a body of its own, not the player's (airframe: 4.5, the Beaver's when left out):
   state                          its flight state (the fields of sim.plane's state: pos, vel, q, w, heading, ias, onWater,
                                  throttle, flaps, rpm, crashed, ...), live
   controls                       its smoothed stick { pitch, roll, yaw }
@@ -3235,9 +3297,9 @@ createAircraftBody({ massKg })  -> a body of its own, not the player's:
   setTrim(position)  setEngine(on)  engineOn()  setMassKg(kg)  setEffects(on)  setClock(timeS)
   step(dt)                       one step of the core's flight model (FIXED is 1/120 s)
   onCrash(fn)  crash(reason)     ground, trees, docks and the water end it like the player's: state.crashed, crashReason
-aircraftCopy({ span, length, paint }, { text, ink }?)  -> { root, setLook(look), setRegistration({ text, ink }),
+aircraftCopy({ model, span, length, paint }, { text, ink }?)  -> { root, setLook(look), setRegistration({ text, ink }),
                                  registration(), animate(state, controls, timeS, dt), dispose() }:
-                                 a copy of the player's aircraft model (js/core/aircraft-copies.js) with its own paint
+                                 a copy of the model named (js/core/aircraft-copies.js; setLook changes it too) with its own paint
                                  and proportions (the paint of sim.aircraft.look), animated as the player's is (the
                                  propeller and its blur disc, flaps, ailerons, elevator, rudder, strobes, beacon), and
                                  its own registration: text (capitals, digits, dashes, at most 8; none: no letters)
@@ -3284,12 +3346,13 @@ when not in view). A reset or a rewind clears the traffic within 600 m of the pl
 
 **Collision.** In the air both aircraft are a few round-ended segments (wing, fuselage, floats, fin, tailplane;
 `collision-model.js`, pure), swept through the frame in 0.5 m steps so a head-on pass cannot jump through; touching
-crashes both, "Collided with another aircraft". On the water the traffic aircraft is solid the docks' way
+crashes both, "Collided with another aircraft". Each model has its own shape (`MODEL_SHAPES` in `config.js`,
+`modelShape(look.model)`: the Sea Eagle's longer wing, its engines, its tall fin and its tailplane part-way up it),
+the player's by the model it is drawn as. On the water the traffic aircraft is solid the docks' way
 (`sim.world.addSolid`: a soft push at taxi speed, a crash closing fast, "Struck a floatplane").
 
 **Drawn and heard.** Within 380 m (40 m of hysteresis) the full model, a pooled copy of the player's aircraft (at
-most two copies are ever made, repainted for the next), with a livery (`livery-model.js`: Beaver or the larger
-Otter, six paint schemes) and a registration of its own (`registration-model.js`: LN- and three letters three times
+most two copies are ever made, repainted for the next), with a livery (`livery-model.js`: the Beaver, or one in four the Sea Eagle, as its own model and airframe; six paint schemes) and a registration of its own (`registration-model.js`: LN- and three letters three times
 in four, otherwise C-F or C-G and three letters; from the aircraft's own seed, `registrationSeed(series seed, its
 number)`, so it takes nothing from the traffic's series; never the player's `sim.aircraft.registration()` nor one
 flying now; its letters in the livery's nose, accent or trim colour that stands out most from the body, or near
@@ -3297,6 +3360,14 @@ black or near white when none stands out by a contrast ratio of 3); beyond, a li
 strobes and beacon as additive sprites kept a few pixels across far away. The nav map shows a small aircraft along
 its heading within 5 km. The nearest one's engine is heard within 1.8 km (its own small WebAudio graph: the player's
 engine recipe, louder near, Doppler-shifted), only with Sound On.
+
+**Per model.** A type of the traffic names its model (`TYPES` in `livery-model.js`), and what depends on the shape
+is data by model: the copy (`aircraftCopyKit(model)` in `aircraft-copies.js`: the parts by their path in that
+model, its clean atlas and registration layout; the pool repaints a copy to another model by `setLook`), the light
+model's boxes (`far-view.js`), where its lights are (`lights-view.js`), its collision shape and its solid boxes on
+the water (`config.js`), and its body's airframe (float points, dock and tree contacts: 4.5). A Sea Eagle of the
+traffic is flown by the same autopilot with the Beaver's mass and flight numbers; its engine is heard as the same
+far-off drone.
 
 **A copy's registration** (`js/core/aircraft-registration.js`, `aircraft-copies.js`). The player's C-GFLT is drawn
 into the model's colour and bump textures (the fuselage's two sides, on top of the right wing and under the left)

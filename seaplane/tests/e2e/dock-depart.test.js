@@ -44,7 +44,7 @@ before(async () => {
 after(() => game && game.close());
 
 /* ---------- page-side helpers ---------- */
-/* global homeToWorld, START, DOCK_CFG, collectDockSolids, DOCK_PROBES, dockProbeDepth */
+/* global homeToWorld, START, DOCK_CFG, collectDockSolids, playerShape, dockProbeDepth */
 
 /**
  * The berth face of a dock ('home' or a cabin id): { x, z (its middle), nx, nz (out to the water), ax, az (along
@@ -84,7 +84,7 @@ function deepestInDock() {
   const p = window.SeaplaneSim.plane, solids = [], way = { nx: 0, nz: 0 };
   const n = collectDockSolids(p.pos.x, p.pos.z, 12, solids);
   let deepest = 0;
-  for (const probe of DOCK_PROBES) {
+  for (const probe of playerShape().dockProbes) {
     const v = probe.p.clone().applyQuaternion(p.q).add(p.pos);
     for (let k = 0; k < n; k++) deepest = Math.max(deepest, dockProbeDepth(solids[k], v.x, v.y, v.z, probe.r, probe.hh, way));
   }

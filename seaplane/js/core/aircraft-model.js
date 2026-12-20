@@ -1,8 +1,10 @@
 'use strict';
-/* js/core/aircraft-model.js: The aircraft model and its blob shadow. */
+/* js/core/aircraft-model.js: The aircraft model (the Beaver; the Sea Eagle is aircraft-model-seaeagle.js, built
+   with the helpers and the shared materials of this one) and its blob shadow. */
 /* ---------------------------- the aircraft ---------------------------- */
 // Model axes: nose toward -Z, up +Y, right wing +X. Metres. DHC-2-class bush plane on floats.
 const MO=new THREE.Vector3(0,-0.15,0.95);
+const AIRFRAME_MODEL_KEEL_Y=window.SeaplaneApi.AIRFRAME_KEEL_Y; // -2.33: the floats' keel, every type's (js/api/airframes.js)
 function catmull(p0,p1,p2,p3,t){const t2=t*t,t3=t2*t;return 0.5*((2*p1)+(-p0+p2)*t+(2*p0-5*p1+4*p2-p3)*t2+(-p0+3*p1-3*p2+p3)*t3);}
 function resample(st,per,linear){const out=[];
   for(let i=0;i<st.length-1;i++){for(let s=0;s<per;s++){const t=s/per;const row=[];
@@ -292,7 +294,7 @@ function buildPlane(){
   const shirt=new THREE.MeshStandardMaterial({color:lin(0x6b2420),roughness:0.85});
   const shirt2=new THREE.MeshStandardMaterial({color:lin(0x2f4a5e),roughness:0.85});
   const blackM=new THREE.MeshStandardMaterial({color:0x121314,roughness:0.6});
-  const person=(x,mat,cap)=>{const g=new THREE.Group();g.position.set(x,0,-0.95);
+  const personAt=(parent,x,y,z,mat,cap)=>{const g=new THREE.Group();g.position.set(x,y,z);
     const seatB=new THREE.Mesh(new THREE.BoxGeometry(0.42,0.62,0.10),seatMat);seatB.position.set(0,0.42,0.20);seatB.rotation.x=-0.15;g.add(seatB);
     const seat=new THREE.Mesh(new THREE.BoxGeometry(0.42,0.10,0.42),seatMat);seat.position.set(0,0.07,0.0);g.add(seat);
     const torso=new THREE.Mesh(new THREE.CylinderGeometry(0.15,0.18,0.50,12),mat);torso.position.set(0,0.40,0.10);torso.scale.z=0.75;g.add(torso);
@@ -302,7 +304,8 @@ function buildPlane(){
     if(cap){const c=new THREE.Mesh(new THREE.SphereGeometry(0.11,14,8,0,Math.PI*2,0,Math.PI/2),shirt2);c.position.set(0,0.83,0.04);g.add(c);
       const b=new THREE.Mesh(new THREE.BoxGeometry(0.16,0.012,0.10),shirt2);b.position.set(0,0.835,-0.07);g.add(b);}
     for(const s of [-1,1]){const arm=new THREE.Mesh(new THREE.CylinderGeometry(0.045,0.04,0.34,8),mat);arm.position.set(s*0.17,0.42,-0.08);arm.rotation.x=1.0;g.add(arm);}
-    model.add(g);return g;};
+    parent.add(g);return g;};
+  const person=(x,mat,cap)=>personAt(model,x,0,-0.95,mat,cap);
   const pilot=person(-0.28,shirt,false),pax=person(0.28,shirt2,true);
   const dash=new THREE.Mesh(new THREE.BoxGeometry(1.15,0.26,0.22),new THREE.MeshStandardMaterial({color:0x15191d,roughness:0.85}));dash.position.set(0,0.40,-1.88);model.add(dash);
   const gMat=new THREE.MeshStandardMaterial({color:0x0a0c0e,roughness:0.4,emissive:0x0a0c0e});
@@ -321,8 +324,9 @@ function buildPlane(){
   const wire=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0,1.08,0.9),new THREE.Vector3(0,2.12,5.30)]),new THREE.LineBasicMaterial({color:0x222222}));model.add(wire);
   const glowTex=(()=>{const c=document.createElement('canvas');c.width=c.height=64;const x=c.getContext('2d');const g=x.createRadialGradient(32,32,0,32,32,32);
     g.addColorStop(0,'rgba(255,255,255,1)');g.addColorStop(0.2,'rgba(255,255,255,0.55)');g.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=g;x.fillRect(0,0,64,64);return new THREE.CanvasTexture(c);})();
-  const mkLight=(p,c,size,glow)=>{const m=new THREE.Mesh(new THREE.SphereGeometry(size,10,8),new THREE.MeshBasicMaterial({color:c}));m.position.copy(p);model.add(m);
-    const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex,color:c,blending:THREE.AdditiveBlending,depthWrite:false,transparent:true,fog:true}));sp.scale.setScalar(glow);sp.position.copy(p);model.add(sp);return {m,sp,base:c.clone()};};
+  const mkLightOn=(parent,p,c,size,glow)=>{const m=new THREE.Mesh(new THREE.SphereGeometry(size,10,8),new THREE.MeshBasicMaterial({color:c}));m.position.copy(p);parent.add(m);
+    const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex,color:c,blending:THREE.AdditiveBlending,depthWrite:false,transparent:true,fog:true}));sp.scale.setScalar(glow);sp.position.copy(p);parent.add(sp);return {m,sp,base:c.clone()};};
+  const mkLight=(p,c,size,glow)=>mkLightOn(model,p,c,size,glow);
   const navL=mkLight(new THREE.Vector3(-7.33,WY+7.3*dih,-0.75),new THREE.Color(6,0.25,0.2),0.035,0.38);
   const navR=mkLight(new THREE.Vector3(7.33,WY+7.3*dih,-0.75),new THREE.Color(0.2,5,0.7),0.035,0.38);
   const navT=mkLight(new THREE.Vector3(0,0.58,6.0),new THREE.Color(5,5,5),0.03,0.3);
@@ -340,7 +344,13 @@ function buildPlane(){
     fuselage:{material:paint,hook:paintHook,map:fusMap,bump:fusBump,spots:fusRegSpots,patches:fusRegPatches},
     wing:{material:wingMat,hook:null,map:wingMap,bump:null,spots:wingRegSpots,patches:wingRegPatches},
   };
-  return {root,model,prop,blades,disc,sFL,sFR,sAL,sAR,elevP,rudP,interior,strobes:[strL,strR],beacon,registration};
+  // what another type's model is built with (aircraft-model-seaeagle.js): the materials that carry no paint, the
+  // float's loft, the textures and the small builders, so the two models share programs, textures and their look
+  const kit={coat,winHook,glass,interiorMat,alu,dark,rubber,finMat,bladeMat,discTex,floatMat,floatStations:fr,floatRing:fRing,
+    seatMat,skin,shirt,shirt2,blackM,gMat,rimMat,needleMat,post,personAt,mkLightOn,lensMat:lens.material};
+  // keelY: the lowest point of the floats in the model's own space; baseY: where the model's origin sits at scale 1
+  model.userData.keelY=AIRFRAME_MODEL_KEEL_Y;model.userData.baseY=MO.y;
+  return {id:'beaver',root,model,prop,props:[prop],blades,disc,discs:[disc],sFL,sFR,sAL,sAR,elevP,rudP,interior,strobes:[strL,strR],beacon,registration,kit};
 }
 const plane=buildPlane();scene.add(plane.root);prepObj(plane.root);
 

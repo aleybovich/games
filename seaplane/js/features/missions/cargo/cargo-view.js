@@ -2,6 +2,7 @@
 // pieces (piece-view.js), drawn where crew-model.js has them. This file gives the model the world it needs (the
 // waves, the aircraft) and copies places onto meshes; it decides nothing. update() allocates nothing. THREE only.
 import { RESCUE } from '../config.js';
+import { craftConfigOf } from '../shared/craft-config.js';
 import { createCrowdView } from '../rescue/crowd-view.js';
 import { paintMesh } from '../rescue/paint-view.js';
 import { lineThrower } from '../rescue/people-model.js';
@@ -64,7 +65,7 @@ export function createCargoView(sim, spec) {
   const world = sim.world;
   const shadows = sim.ui.getSetting('graphics') === 'high';
   const waveAt = (x, z) => world.waveAt(x, z);
-  const crew = createCrew({ count: spec.count, kinds: spec.kinds, mode: spec.mode, deck: spec.deck, rand: spec.rand, waveAt });
+  const crew = createCrew({ count: spec.count, kinds: spec.kinds, mode: spec.mode, deck: spec.deck, rand: spec.rand, waveAt, cfg: craftConfigOf(sim) });
   const party = crew.party;
   const crowd = createCrowdView(sim, party, spec.rand, DOCKHAND_LOOKS);
   const pieces = createPieces(spec.count, spec.kinds, shadows);

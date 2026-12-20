@@ -37,6 +37,9 @@
       // aircraftMooringTurn) and lets go (sets it back to null) as soon as the pilot opens the throttle above idle.
       // pullMs: the aircraft is drawn in to that place by the line no faster than this (people hauling it to the deck).
       moor: null,
+      // the type the physics flies (js/api/airframes.js: its floats, its wing, where it touches a dock); an unknown
+      // name is the standard one. The drawn model is the look's `model` (aircraftLook below).
+      airframe: window.SeaplaneApi.DEFAULT_AIRFRAME,
       liftScale: 1, // multiplies the wing's lift coefficient; 1 = the original wing (a STOL kit, a bigger wing: above 1)
       dragScale: 1, // multiplies the airframe's parasite drag; 1 = the original airframe (fairings: below 1)
       /** All-up mass in kg used by the physics this step. */
@@ -89,13 +92,14 @@
   }
 
   /**
-   * A look made safe: { span, length, paint }. span scales the model sideways and in height, length along the
+   * A look made safe: { model, span, length, paint }. model: the airframe drawn (js/api/airframes.js: 'beaver',
+   * 'seaeagle'; anything else is the Beaver). span scales the model sideways and in height, length along the
    * fuselage (1 = the original; out of range or not a number reads as 1). paint: null (the original paint) or
    * { body, accent, trim, nose } as 0xRRGGBB, any of them left out. aircraftLook(null) is the default look.
    */
   function aircraftLook(spec) {
     const look = spec && typeof spec === 'object' ? spec : {};
-    return { span: lookScale(look.span), length: lookScale(look.length), paint: lookPaint(look.paint) };
+    return { model: window.SeaplaneApi.airframeId(look.model), span: lookScale(look.span), length: lookScale(look.length), paint: lookPaint(look.paint) };
   }
 
   /* ---- moored to a dock: sim.aircraft.moor (ARCHITECTURE 4.5) ---- */

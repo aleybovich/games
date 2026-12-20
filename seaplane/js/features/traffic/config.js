@@ -330,6 +330,40 @@ export const SHAPE = Object.freeze({
   WATER_WHAT: 'a floatplane',
 });
 
+const seg = (a, b, r) => Object.freeze({ a: Object.freeze(a), b: Object.freeze(b), r });
+
+/**
+ * The shape of each model that is not the Beaver (SHAPE above is the Beaver's), by the look's `model`: SEGMENTS and
+ * WATER_BOXES as SHAPE's, and REACH_M, how far from its centre any part is (m). The Sea Eagle: its wing, fuselage,
+ * floats, fin, tailplane (part-way up the fin) and the two engines.
+ */
+export const MODEL_SHAPES = Object.freeze({
+  beaver: Object.freeze({ SEGMENTS: SHAPE.SEGMENTS, WATER_BOXES: SHAPE.WATER_BOXES, REACH_M: SHAPE.REACH_M / 2 }),
+  seaeagle: Object.freeze({
+    SEGMENTS: Object.freeze([
+      seg([-9.85, 2.0, 0.55], [9.85, 2.3, 0.55], 0.85),
+      seg([0, 0.55, -4.5], [0, 1.3, 11.1], 0.95),
+      seg([-1.98, -1.9, -4.3], [-1.98, -1.9, 6.2], 0.55),
+      seg([1.98, -1.9, -4.3], [1.98, -1.9, 6.2], 0.55),
+      seg([0, 1.5, 10.6], [0, 4.6, 10.9], 0.35),
+      seg([-3.3, 2.5, 10.3], [3.3, 2.5, 10.3], 0.35),
+      seg([-2.95, 1.05, -2.6], [-2.95, 1.3, 0.4], 0.5),
+      seg([2.95, 1.05, -2.6], [2.95, 1.3, 0.4], 0.5),
+    ]),
+    WATER_BOXES: Object.freeze([
+      Object.freeze({ x0: -2.54, x1: -1.42, y0: -0.5, y1: 0.95, z0: -4.3, z1: 6.2 }),
+      Object.freeze({ x0: 1.42, x1: 2.54, y0: -0.5, y1: 0.95, z0: -4.3, z1: 6.2 }),
+      Object.freeze({ x0: -0.86, x1: 0.86, y0: 2.0, y1: 4.3, z0: -4.5, z1: 11.1 }),
+    ]),
+    REACH_M: 12.5,
+  }),
+});
+
+/** The shape of a model by name (the Beaver's when not known). */
+export function modelShape(model) {
+  return MODEL_SHAPES[model] || MODEL_SHAPES.beaver;
+}
+
 /** The engine heard from another aircraft (sound-view.js). */
 export const SOUND = Object.freeze({
   GAIN: 0.16,

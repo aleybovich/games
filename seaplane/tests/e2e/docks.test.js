@@ -180,7 +180,7 @@ test('home is a dock on the shore: the pier from the pontoon beside the aircraft
  * between the wing's chord line (and the fin top) and any solid under it.
  */
 async function takeOffFromHome([seed, flaps, yaw, seconds]) {
-  /* global collectDockSolids, DOCK_PROBES, DOCK_STRIKE_PTS, dockProbeDepth */
+  /* global collectDockSolids, playerShape, dockProbeDepth */
   const sim = window.SeaplaneSim;
   await sim.startTask('free', { seed });
   const home = sim.world.home;
@@ -196,11 +196,11 @@ async function takeOffFromHome([seed, flaps, yaw, seconds]) {
     const p = sim.plane;
     const n = collectDockSolids(p.pos.x, p.pos.z, 14, solids);
     solidsNear = Math.max(solidsNear, n);
-    for (const probe of DOCK_PROBES) {
+    for (const probe of playerShape().dockProbes) {
       v.copy(probe.p).applyQuaternion(p.q).add(p.pos);
       for (let k = 0; k < n; k++) deepest = Math.max(deepest, dockProbeDepth(solids[k], v.x, v.y, v.z, probe.r, probe.hh, way));
     }
-    for (const point of DOCK_STRIKE_PTS) {
+    for (const point of playerShape().strikePts) {
       v.copy(point.p).applyQuaternion(p.q).add(p.pos);
       for (let k = 0; k < n; k++) {
         const s = solids[k];

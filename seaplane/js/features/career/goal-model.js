@@ -10,7 +10,7 @@ const TOTAL_CABINS = { id: 'work-cabins', label: 'Cabins' };
 /** Everything that does something for the money (paint is for looks, never a goal): [{ id, name, priceUsd }]. */
 function wares() {
   const list = UPGRADES.map(upgrade => ({ id: upgrade.id, name: upgrade.name, priceUsd: upgrade.priceUsd }));
-  // an aircraft reads better with its article: "Next: the Otter"
+  // an aircraft reads better with its article: "Next: the Sea Eagle"
   for (const id of Object.keys(PLANES)) list.push({ id, name: 'the ' + PLANES[id].name, priceUsd: PLANES[id].priceUsd });
   return list;
 }
@@ -34,7 +34,7 @@ export function nextGoal(hangar, moneyUsd) {
   return Object.assign(next, { toGoUsd: Math.max(0, Math.ceil(next.priceUsd - moneyUsd)) });
 }
 
-/** "Next: Cargo pod · $420 to go", "Next: the Otter · ready to buy in the Hangar"; null without a goal. */
+/** "Next: Cargo pod · $420 to go", "Next: the Sea Eagle · ready to buy in the Hangar"; null without a goal. */
 export function goalText(goal) {
   if (!goal) return null;
   const rest = goal.toGoUsd > 0 ? money(goal.toGoUsd) + ' to go' : 'ready to buy in the Hangar';

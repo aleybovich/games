@@ -18,10 +18,8 @@ import { LAUNCH_STATE, departLaunch, stepLaunch } from './launch-model.js';
 import { playToEnd } from '../shared/finish-model.js';
 
 export const MECHANIC = Object.freeze({
-  /** he works at the engine standing on the float this far ahead of plane.pos (m; the cowling is at -2.4 to -1.6) */
-  WORK_Z_M: -2.0,
-  /** the tank's filler is in the fuselage side ahead of the cabin door: he pours standing here (m) */
-  FILL_Z_M: -0.35,
+  /* where he works at the engine and where he pours (m along the float) are the aircraft's own: the party's
+     cfg.ENGINE_Z_M (the Beaver's cowling is at -2.4 to -1.6) and cfg.FILLER_Z_M (config.js, shared/craft-config.js) */
   /** opening the cowling, the work in the engine, closing it, and emptying the can (s) */
   OPEN_S: 1.4,
   WORK_S: 9,
@@ -87,7 +85,7 @@ function workOnFloat(mech, cfg) {
     run(() => {
       mech.job = JOB.BOARDING;
     }),
-    onFloat(party, () => cfg.WORK_Z_M),
+    onFloat(party, () => party.cfg.ENGINE_Z_M),
     run(member => {
       mech.can = CAN.FLOAT;
       mech.canZ = member.localZ + 0.55;
@@ -109,7 +107,7 @@ function workOnFloat(mech, cfg) {
       mech.can = CAN.HAND;
       mech.job = JOB.REFUEL;
     }),
-    onFloat(party, () => cfg.FILL_Z_M),
+    onFloat(party, () => party.cfg.FILLER_Z_M),
     run(() => {
       mech.can = CAN.POURING;
     }),
@@ -289,7 +287,7 @@ export function placeInLaunch(mech, launch, side, cfg = MECHANIC) {
 /** One step: the launch's own way, then the party's (the float, the line, the deck, his journey). env: as stepParty's. */
 export function stepMechanic(mech, env, dt) {
   const party = mech.party;
-  if (mech.launch && party.craftThere) stepLaunch(mech.launch, party.craft, party.craftMotion, party.side, dt);
+  if (mech.launch && party.craftThere) stepLaunch(mech.launch, party.craft, party.craftMotion, party.side, dt, undefined, party.cfg);
   stepParty(party, env, dt);
 }
 

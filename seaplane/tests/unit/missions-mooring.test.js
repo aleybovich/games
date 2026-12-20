@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { MOOR_TAKE_UP_S, createMooring } from '../../js/features/missions/shared/mooring.js';
 import { loadClassicScripts } from './helpers/load-classic.js';
 
-const api = loadClassicScripts('js/api/aircraft.js');
+const api = loadClassicScripts('js/api/airframes.js', 'js/api/aircraft.js');
 const DT = 1 / 60;
 
 test('a new aircraft has no line out, and only a whole line counts', () => {

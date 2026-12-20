@@ -1,7 +1,7 @@
 // Work mode: the balance pass (PLAN 1.2 "Balance", piece 10). Journeys played with the game's own boards, pay, slips
 // and hangar (tests/unit/helpers/work-economy.js) on a made-up coast with the real coast's cabin density, by a typical
 // pilot (the best-paying card every other time, any card otherwise; landings, skill scores, crashes and tows at fixed
-// odds). The targets: the dispatch radio after about 3 to 6 jobs ($300 to start), the Otter after 17 to 28 on
+// odds). The targets: the dispatch radio after about 3 to 6 jobs ($300 to start), the Sea Eagle after 17 to 28 on
 // Normal, Easy clearly faster; skill jobs, specials and weather bonuses worth taking but not most of the money; a
 // repair stings and never ruins. tools/measure-economy.mjs prints the same on the real coast.
 import test from 'node:test';
@@ -12,7 +12,7 @@ import { mixedConditions, PILOT, playMany, syntheticDocks } from './helpers/work
 
 const RUNS = 60;
 const docks = syntheticDocks(5);
-const typical = level => playMany({ docks, level, plan: 'radioThenOtter', choose: 'typical' }, RUNS);
+const typical = level => playMany({ docks, level, plan: 'radioThenSeaEagle', choose: 'typical' }, RUNS);
 const normal = typical('normal');
 const easy = typical('easy');
 
@@ -21,29 +21,29 @@ test('the made-up coast is like the real one: about 14 cabins within 7 km of hom
   assert.ok(near >= 10 && near <= 18, String(near));
 });
 
-test('Normal: the dispatch radio after about 3 to 6 jobs ($300 to start), the Otter after 17 to 28', () => {
+test('Normal: the dispatch radio after about 3 to 6 jobs ($300 to start), the Sea Eagle after 17 to 28', () => {
   assert.ok(normal.boughtAt.radio >= 3 && normal.boughtAt.radio <= 6, 'radio after ' + normal.boughtAt.radio);
-  assert.ok(normal.boughtAt.otter >= 17 && normal.boughtAt.otter <= 28, 'Otter after ' + normal.boughtAt.otter);
+  assert.ok(normal.boughtAt.seaeagle >= 17 && normal.boughtAt.seaeagle <= 28, 'Sea Eagle after ' + normal.boughtAt.seaeagle);
 });
 
 test('the pilot who takes the best pay is faster, the one who takes any card slower, both near the range', () => {
-  const best = playMany({ docks, level: 'normal', plan: 'radioThenOtter', choose: 'bestPay' }, RUNS);
-  const any = playMany({ docks, level: 'normal', plan: 'radioThenOtter', choose: 'any' }, RUNS);
-  assert.ok(best.boughtAt.otter >= 14 && best.boughtAt.otter <= normal.boughtAt.otter, 'best pay: ' + best.boughtAt.otter);
-  assert.ok(any.boughtAt.otter >= normal.boughtAt.otter && any.boughtAt.otter <= 34, 'any card: ' + any.boughtAt.otter);
+  const best = playMany({ docks, level: 'normal', plan: 'radioThenSeaEagle', choose: 'bestPay' }, RUNS);
+  const any = playMany({ docks, level: 'normal', plan: 'radioThenSeaEagle', choose: 'any' }, RUNS);
+  assert.ok(best.boughtAt.seaeagle >= 14 && best.boughtAt.seaeagle <= normal.boughtAt.seaeagle, 'best pay: ' + best.boughtAt.seaeagle);
+  assert.ok(any.boughtAt.seaeagle >= normal.boughtAt.seaeagle && any.boughtAt.seaeagle <= 34, 'any card: ' + any.boughtAt.seaeagle);
   assert.ok(best.boughtAt.radio >= 2 && any.boughtAt.radio <= 6, `radio ${best.boughtAt.radio} .. ${any.boughtAt.radio}`);
 });
 
-test('buying every upgrade first puts the Otter later, but not out of reach', () => {
+test('buying every upgrade first puts the Sea Eagle later, but not out of reach', () => {
   const all = playMany({ docks, level: 'normal', plan: 'goalLine', choose: 'typical' }, RUNS);
-  assert.ok(all.boughtAt.otter > normal.boughtAt.otter && all.boughtAt.otter <= 40, 'Otter after ' + all.boughtAt.otter);
+  assert.ok(all.boughtAt.seaeagle > normal.boughtAt.seaeagle && all.boughtAt.seaeagle <= 40, 'Sea Eagle after ' + all.boughtAt.seaeagle);
   assert.ok(all.allBought, 'every journey gets there');
 });
 
 test('Easy is clearly faster', () => {
   assert.ok(easy.boughtAt.radio <= normal.boughtAt.radio);
-  assert.ok(easy.boughtAt.otter <= normal.boughtAt.otter * 0.88, `Easy ${easy.boughtAt.otter}, Normal ${normal.boughtAt.otter}`);
-  assert.ok(easy.hoursToOtter < normal.hoursToOtter);
+  assert.ok(easy.boughtAt.seaeagle <= normal.boughtAt.seaeagle * 0.88, `Easy ${easy.boughtAt.seaeagle}, Normal ${normal.boughtAt.seaeagle}`);
+  assert.ok(easy.hoursToSeaEagle < normal.hoursToSeaEagle);
 });
 
 test('skill jobs and specials are worth taking but not most of the money; tips and the streak count', () => {
@@ -58,21 +58,21 @@ test('skill jobs and specials are worth taking but not most of the money; tips a
 });
 
 test('weather and wind bonuses: on many cards on a rough day, a real but small part of the money', () => {
-  const rough = playMany({ docks, level: 'normal', plan: 'radioThenOtter', choose: 'typical', conditions: mixedConditions(LEVEL_BANDS.real) }, RUNS);
+  const rough = playMany({ docks, level: 'normal', plan: 'radioThenSeaEagle', choose: 'typical', conditions: mixedConditions(LEVEL_BANDS.real) }, RUNS);
   assert.ok(rough.bonusCardShare > 0.3 && rough.bonusCardShare < 0.85, 'cards with a bonus ' + rough.bonusCardShare.toFixed(2));
   assert.ok(rough.meanBonusShare >= 0.1 && rough.meanBonusShare <= WEATHER_BONUS_MAX, 'mean bonus ' + rough.meanBonusShare.toFixed(2));
   assert.ok(rough.shares.weather >= 0.03 && rough.shares.weather <= 0.15, 'of the income ' + rough.shares.weather.toFixed(2));
-  assert.ok(rough.boughtAt.otter < normal.boughtAt.otter && rough.boughtAt.otter >= normal.boughtAt.otter * 0.8,
-    `the Otter a little sooner: ${rough.boughtAt.otter} against ${normal.boughtAt.otter}`);
+  assert.ok(rough.boughtAt.seaeagle < normal.boughtAt.seaeagle && rough.boughtAt.seaeagle >= normal.boughtAt.seaeagle * 0.8,
+    `the Sea Eagle a little sooner: ${rough.boughtAt.seaeagle} against ${normal.boughtAt.seaeagle}`);
 });
 
-test('repairs and tows sting but never ruin: money stays at or above zero, a clumsy pilot still gets the Otter', () => {
+test('repairs and tows sting but never ruin: money stays at or above zero, a clumsy pilot still gets the Sea Eagle', () => {
   assert.ok(REPAIR_USD >= normal.perJobUsd * 0.3, `a repair is ${(REPAIR_USD / normal.perJobUsd).toFixed(2)} of a job's pay`);
   assert.ok(normal.shares.repairs > 0 && normal.shares.repairs < 0.08, 'repairs and tows ' + normal.shares.repairs.toFixed(3));
   assert.ok(normal.shares.fuel > 0 && normal.shares.fuel < 0.06, 'fuel ' + normal.shares.fuel.toFixed(3));
   const clumsy = Object.assign({}, PILOT, { crashShare: 0.3, gradeOdds: [['A', 0.05], ['B', 0.25], ['C', 0.7]], towShare: 0.1 });
-  const hard = playMany({ docks, level: 'normal', plan: 'radioThenOtter', choose: 'typical', pilot: clumsy }, RUNS);
+  const hard = playMany({ docks, level: 'normal', plan: 'radioThenSeaEagle', choose: 'typical', pilot: clumsy }, RUNS);
   assert.ok(hard.lowestUsd >= 0);
-  assert.ok(hard.allBought, 'every clumsy journey gets the Otter in the end');
-  assert.ok(hard.boughtAt.otter > normal.boughtAt.otter, `slower: ${hard.boughtAt.otter}`);
+  assert.ok(hard.allBought, 'every clumsy journey gets the Sea Eagle in the end');
+  assert.ok(hard.boughtAt.seaeagle > normal.boughtAt.seaeagle, `slower: ${hard.boughtAt.seaeagle}`);
 });

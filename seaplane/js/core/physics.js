@@ -18,9 +18,32 @@ const PHY={
   propDragAreaM2:0.32,    // drag area of a windmilling propeller (idle or engine dead), m^2; fades out with power
 };
 const toBody=(x,y,z)=>new THREE.Vector3(x,y,z).add(MO);
-const FLOAT_PTS=[];[-1.35,1.35].forEach(x=>{FLOAT_PTS.push(toBody(x,-2.15,-2.75),toBody(x,-2.30,-0.75),toBody(x,-2.12,1.45));});
-const HARD_PTS=[{p:toBody(-7.25,1.15,-0.6),n:'wingtip'},{p:toBody(7.25,1.15,-0.6),n:'wingtip'},{p:toBody(0,-0.66,-0.5),n:'fuselage'},
-  {p:toBody(0,0.45,5.85),n:'tail'},{p:toBody(0,-1.36,-3.42),n:'propeller'},{p:toBody(0,-0.2,-3.35),n:'nose'},{p:toBody(0,2.15,5.4),n:'fin'}];
+/* What an airframe touches the world with, in body axes (js/api/airframes.js has the numbers by type, in model axes):
+   floatPts (three a float: the water and the ground act on them), floatTipPts (the float tips touch only the ground:
+   with them a float rides up a beach on its bow instead of pivoting about its first float point and digging the bow
+   in), hardPts (must not meet the ground or the water), treeParts, dockProbes and strikePts (docks, below). Every
+   airframe has as many float points and tips as the next, so a body's ground grips fit any of them. */
+function buildAirframeShape(frame){
+  const A=window.SeaplaneApi,sides=[-frame.floatTrackM,frame.floatTrackM];
+  const floatPts=[];sides.forEach(x=>{for(const [y,z] of frame.floatPts)floatPts.push(toBody(x,y,z));});
+  const floatTipPts=[];sides.forEach(x=>{for(const [y,z] of frame.floatTipPts)floatTipPts.push(toBody(x,y,z));});
+  const hardPts=frame.hardPts.map(([x,y,z,n])=>({p:toBody(x,y,z),n}));
+  const treeParts=frame.treeParts.map(part=>({a:toBody(...part.a),b:toBody(...part.b),reason:t=>A.treePartReason(part,t)}));
+  // the floats, sliced along their length, then the fuselage: { p: body point, r: radius m, hh: half height m }
+  const dockProbes=A.floatSlices(frame).map(s=>({p:toBody(s.x,s.y,s.z),r:s.r,hh:s.hh}));
+  for(const [x,y,z,r,hh] of frame.bodyProbes)dockProbes.push({p:toBody(x,y,z),r,hh});
+  // { p, reason }: points along the wing's chord line (its root height and dihedral as drawn), the top of the fin
+  const strikePts=A.wingStrikePoints(frame).map(w=>({p:toBody(w.x,w.y,w.z),reason:w.tip?'Wingtip struck the dock':'Wing struck the dock'}));
+  for(const [x,y,z,reason] of frame.strikePts)strikePts.push({p:toBody(x,y,z),reason});
+  return {id:frame.id,floatPts,floatTipPts,hardPts,treeParts,dockProbes,strikePts,reachM:frame.treeReachM,searchM:frame.treeSearchM};
+}
+const AIRFRAME_SHAPES={};
+for(const id of Object.keys(window.SeaplaneApi.AIRFRAMES))AIRFRAME_SHAPES[id]=buildAirframeShape(window.SeaplaneApi.AIRFRAMES[id]);
+const DEFAULT_SHAPE=AIRFRAME_SHAPES[window.SeaplaneApi.DEFAULT_AIRFRAME];
+// The shape of the airframe named id (the standard one for an unknown name).
+function airframeShape(id){return AIRFRAME_SHAPES[id]||DEFAULT_SHAPE;}
+// The player's: sim.aircraft.airframe, read every step (a feature may change the type between flights).
+function playerShape(){return airframeShape(SIM.aircraft.airframe);}
 // The flight state of one aircraft: the player's (st) or another one's (createAircraftBody, air traffic).
 function newFlightState(){
   return {pos:new THREE.Vector3(),vel:new THREE.Vector3(),q:new THREE.Quaternion(),w:new THREE.Vector3(),
@@ -211,10 +234,7 @@ function propellerDragAreaM2(r01){
 
 // Floats on the ground (js/core/ground-contact-model.js): one grip per float point, and the run over dry ground.
 const GROUND_CFG=defaultGroundContactConfig();
-// The float tips touch only the ground (the water acts on FLOAT_PTS alone): with them a float rides up a beach on its
-// bow instead of pivoting about its first float point and digging the bow in.
-const FLOAT_TIP_PTS=[];[-1.35,1.35].forEach(x=>{FLOAT_TIP_PTS.push(toBody(x,-1.92,-3.35),toBody(x,-1.9,3.6));});
-const GROUND_GRIPS=FLOAT_PTS.concat(FLOAT_TIP_PTS).map(createGroundGrip);
+const GROUND_GRIPS=DEFAULT_SHAPE.floatPts.concat(DEFAULT_SHAPE.floatTipPts).map(createGroundGrip);
 const groundRun={dryRunM:0,dryS:0};
 const _groundForce={x:0,y:0,z:0,slipping:false,loadN:0};
 // The ground lets go of every float (a reset, a placement, a rewind).
@@ -235,24 +255,19 @@ function floatOnGround(B,i,ground){
 
 // Trees (treesNear in js/core/scenery.js, js/core/tree-collision-model.js): the straight parts of the aircraft that
 // can run into one, in body axes, and what the crash is called by where along the part it touched (0 at a, 1 at b).
-const TREE_PARTS=[
-  {a:toBody(-7.25,1.15,-0.6),b:toBody(7.25,1.15,-0.6),reason:t=>t<0.2||t>0.8?'Wingtip hit a tree':'Wing hit a tree'},
-  {a:toBody(0,-1.36,-3.42),b:toBody(0,0.45,5.85),reason:t=>t<0.15?'Propeller hit a tree':t>0.8?'Tail hit a tree':'Fuselage hit a tree'},
-  {a:toBody(0,0.45,5.85),b:toBody(0,2.15,5.4),reason:()=>'Tail hit a tree'},
-];
+// (a shape's treeParts; its reachM: no part of the aircraft is farther than this from its centre, the Beaver's
+// wingtips 7.3 m; its searchM: trees whose trunk is within this of the centre can touch it)
 const TREE_PROBE={
-  reachM:8,     // no part of the aircraft is farther than this from its centre (the wingtips: 7.3 m)
-  searchM:16,   // trees whose trunk is within this of the centre can touch it (reach plus the widest crown)
   maxTrees:64,  // trees looked at per step, at most
 };
 const TREE_NEAR=new Float64Array(TREE_PROBE.maxTrees*5);
 const _ta=new THREE.Vector3(),_tb=new THREE.Vector3();
 // The crash reason when a part of the aircraft is inside a tree, else null. Only trees near the aircraft and with
 // their top above its lowest possible part are looked at, so in the air or over the water this is a map lookup.
-function treeStrikeReason(pos,q){
-  const n=treesNear(pos.x,pos.z,TREE_PROBE.searchM,pos.y-TREE_PROBE.reachM,TREE_NEAR,TREE_PROBE.maxTrees);
-  for(let p=0;p<TREE_PARTS.length&&n>0;p++){
-    const part=TREE_PARTS[p];
+function treeStrikeReason(S,pos,q){
+  const n=treesNear(pos.x,pos.z,S.searchM,pos.y-S.reachM,TREE_NEAR,TREE_PROBE.maxTrees);
+  for(let p=0;p<S.treeParts.length&&n>0;p++){
+    const part=S.treeParts[p];
     _ta.copy(part.a).applyQuaternion(q).add(pos);_tb.copy(part.b).applyQuaternion(q).add(pos);
     for(let k=0;k<n;k++){
       const o=k*5;
@@ -268,28 +283,6 @@ function treeStrikeReason(pos,q){
 // DOCK_CONTACT_CFG.crashClosingMs is a crash. The wings and the fin pass over a deck and only meet the tall things
 // on it (a shed, a lamp, a flagpole): that is a crash. Model axes, as the drawn floats (js/core/aircraft-model.js):
 // z along the float, its half width, the height of its deck and of its keel.
-const FLOAT_SHAPE=[[-3.7,0.04,-1.65,-1.71],[-3.35,0.22,-1.62,-1.9],[-2.8,0.34,-1.63,-2.13],[-1.9,0.4,-1.65,-2.28],
-  [0.2,0.41,-1.66,-2.33],[1.6,0.34,-1.68,-2.09],[3,0.22,-1.72,-1.93],[3.9,0.05,-1.77,-1.82]];
-const DOCK_PROBES=[]; // { p: body point, r: radius m, hh: half height m }
-(function sliceFloats(){
-  const SLICE_M=0.5;
-  for(let z=-3.5;z<=3.75;z+=SLICE_M){
-    let k=0;while(k<FLOAT_SHAPE.length-2&&FLOAT_SHAPE[k+1][0]<z)k++;
-    const a=FLOAT_SHAPE[k],b=FLOAT_SHAPE[k+1],f=clamp((z-a[0])/(b[0]-a[0]),0,1);
-    const hw=lerp(a[1],b[1],f),deck=lerp(a[2],b[2],f),keel=lerp(a[3],b[3],f);
-    for(const x of [-1.35,1.35])DOCK_PROBES.push({p:toBody(x,(deck+keel)/2,z),r:hw,hh:(deck-keel)/2});
-  }
-  // the cowling and propeller, the cabin's belly, the rear fuselage and the tail
-  DOCK_PROBES.push({p:toBody(0,-0.75,-3.3),r:0.6,hh:0.65},{p:toBody(0,-0.55,-1.3),r:0.6,hh:0.3},{p:toBody(0,-0.35,1),r:0.5,hh:0.3},
-    {p:toBody(0,-0.05,3.2),r:0.35,hh:0.25},{p:toBody(0,0.35,5.6),r:0.3,hh:0.3});
-})();
-// { p, reason }: points along the wing's chord line (its root height and dihedral as drawn) and the top of the fin
-const DOCK_STRIKE_PTS=[];
-const WING_ROOT_Y=1.08,WING_DIHEDRAL=Math.tan(1.6*D2R),WING_MID_CHORD_Z=-0.64;
-for(let x=-7.2;x<=7.21;x+=1.2){
-  DOCK_STRIKE_PTS.push({p:toBody(x,WING_ROOT_Y+Math.abs(x)*WING_DIHEDRAL,WING_MID_CHORD_Z),reason:Math.abs(x)>5.5?'Wingtip struck the dock':'Wing struck the dock'});
-}
-DOCK_STRIKE_PTS.push({p:toBody(0,2.15,5.4),reason:'Tail struck the dock'});
 const DOCK_SEARCH={
   maxHeightM:14, // a centre higher than this above the water is clear of every dock (sheds, flagpoles)
   clearM:4,      // and of anything taller that is solid (a lighthouse, a sea stack) this far above its top
@@ -304,7 +297,8 @@ function struckReason(reason,what){
   return what?reason.replace('the dock',what):reason;
 }
 // Pushes the aircraft out of the docks near it (adds to F and T). Returns the crash reason when it hit one, or null.
-function dockContact(s,q){
+function dockContact(S,s,q){
+  const DOCK_PROBES=S.dockProbes,DOCK_STRIKE_PTS=S.strikePts;
   if(s.pos.y>DOCK_SEARCH.maxHeightM&&s.pos.y>dockTallestM+DOCK_SEARCH.clearM)return null;
   const n=collectDockSolids(s.pos.x,s.pos.z,DOCK_SEARCH.radiusM,DOCK_NEAR);
   if(!n)return null;
@@ -338,16 +332,17 @@ function dockContact(s,q){
    drag and trim come from. The player's aircraft is PLAYER_BODY (st, ctrl, sim.aircraft, the elevator trim); other
    aircraft (the air traffic feature, through sim.world.createAircraftBody, ARCHITECTURE 4.26) are bodies of their own,
    stepped by the same stepAircraft. Only the player's body raises events, makes sound and crashes the flight. */
-const PLAYER_BODY={st,ctrl,grips:GROUND_GRIPS,groundRun,player:true,effects:true,moor:playerMooring,
+const PLAYER_BODY={st,ctrl,grips:GROUND_GRIPS,groundRun,player:true,effects:true,moor:playerMooring,shape:playerShape,
   massKg:aircraftMassKg,thrustScale:engineThrustScale,liftScale:wingLiftScale,dragScale:airframeDragScale,
   trimAlphaRad:()=>trimAlphaRad(trimState.position,TRIM_CFG),onCrash:null};
 
-// Another aircraft of the standard airframe: its own state (at rest at the origin), controls and float grips.
-// spec: { massKg } (default 1900). The body's power (0..1, 0 with the engine off) and mass may be changed later;
+// Another aircraft: its own state (at rest at the origin), controls and float grips.
+// spec: { massKg } (default 1900), { airframe } (js/api/airframes.js; default the standard one). The body's power (0..1, 0 with the engine off) and mass may be changed later;
 // effects: spray and foam from its floats (only worth it near the camera); onCrash(reason) when it crashes.
 function createAircraftBody(spec){
   const o=spec||{};
-  const B={st:newFlightState(),ctrl:{pitch:0,roll:0,yaw:0},grips:FLOAT_PTS.concat(FLOAT_TIP_PTS).map(createGroundGrip),
+  const shape=airframeShape(o.airframe);
+  const B={st:newFlightState(),ctrl:{pitch:0,roll:0,yaw:0},grips:shape.floatPts.concat(shape.floatTipPts).map(createGroundGrip),
     groundRun:{dryRunM:0,dryS:0},player:false,effects:false,power:1,mass:o.massKg>0?o.massKg:1900,trim:0,onCrash:null};
   B.massKg=()=>B.mass;
   B.thrustScale=()=>B.power;
@@ -355,6 +350,7 @@ function createAircraftBody(spec){
   B.dragScale=()=>1;
   B.trimAlphaRad=()=>B.trim;
   B.moor=()=>null;
+  B.shape=()=>shape;
   return B;
 }
 
@@ -445,6 +441,7 @@ function stepAircraft(B,dt){
   let wetPts=0;const t=st.time;
   _ww.copy(st.w).applyQuaternion(q);
   let maxDepth=0,groundPts=0,groundSlope=0;
+  const S=B.shape(),FLOAT_PTS=S.floatPts,FLOAT_TIP_PTS=S.floatTipPts;
   for(let i=0;i<FLOAT_PTS.length;i++){
     _rw.copy(FLOAT_PTS[i]).applyQuaternion(q);_pw.copy(_rw).add(st.pos);
     const h=waveHeight(_pw.x,_pw.z,t);const depth=h-_pw.y;
@@ -490,12 +487,12 @@ function stepAircraft(B,dt){
     }else releaseGroundGrip(B.grips[i]);
   }
   // airframe strike detection
-  for(const hp of HARD_PTS){_rw.copy(hp.p).applyQuaternion(q);_pw.copy(_rw).add(st.pos);
+  for(const hp of S.hardPts){_rw.copy(hp.p).applyQuaternion(q);_pw.copy(_rw).add(st.pos);
     const g=terrainHeight(_pw.x,_pw.z);if(g>_pw.y){crashBody(B,hp.n==='wingtip'?'Wingtip hit the terrain':'Collided with terrain');return;}
     const h=waveHeight(_pw.x,_pw.z,t);if(h>_pw.y+0.05&&Vg>6){crashBody(B,hp.n==='wingtip'?'Wingtip caught the water':hp.n==='propeller'?'Propeller struck the water':'Nosed into the water');return;}}
-  const treeHit=treeStrikeReason(st.pos,q);
+  const treeHit=treeStrikeReason(S,st.pos,q);
   if(treeHit){crashBody(B,treeHit);return;}
-  const dockHit=dockContact(st,q);
+  const dockHit=dockContact(S,st,q);
   if(dockHit){
     crashBody(B,dockHit);
     // the wreck stops at the dock instead of coasting on through it (the crash has its speeds already)

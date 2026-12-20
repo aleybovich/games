@@ -1,6 +1,7 @@
 // Passengers in the world: the people of passengers-model.js drawn as figures (rescue/crowd-view.js) in their own
 // clothes (looks-model.js), given the waves and the aircraft each step. THREE only (global THREE).
 import { RESCUE } from '../config.js';
+import { craftConfigOf } from '../shared/craft-config.js';
 import { createCrowdView } from '../rescue/crowd-view.js';
 import { landingNow, lineThrower } from '../rescue/people-model.js';
 import { throwerHand } from '../shared/dock-line-view.js';
@@ -27,7 +28,7 @@ const DEG_TO_RAD = Math.PI / 180;
  */
 export function createPassengersView(sim, deck, options) {
   const world = sim.world;
-  const party = createPassengers({ count: options.count, rand: options.rand, scale: RESCUE.PEOPLE_SCALE });
+  const party = createPassengers({ count: options.count, rand: options.rand, scale: RESCUE.PEOPLE_SCALE, cfg: craftConfigOf(sim) });
   const crowd = createCrowdView(sim, party, options.rand, passengerLooks(options.count, options.rand));
   const craft = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, speed: 0, onWater: false };
   const waveAt = (x, z) => world.waveAt(x, z);

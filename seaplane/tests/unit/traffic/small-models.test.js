@@ -27,10 +27,12 @@ test('a look: a type and a livery, the beaver the commoner; by name too', () => 
     assert.ok(LIVERIES.some(x => x.id === l.livery));
     assert.ok(l.look.span > 0 && l.look.length > 0 && l.look.paint.body != null);
   }
-  assert.ok(counts.beaver > counts.otter * 2);
-  const otter = namedLook({ type: 'otter', livery: 'mail' });
-  assert.equal(otter.type, 'otter');
-  assert.equal(otter.look.span, TYPES.find(t => t.id === 'otter').span);
+  assert.ok(counts.beaver > counts.seaeagle * 2);
+  const seaEagle = namedLook({ type: 'seaeagle', livery: 'mail' });
+  assert.equal(seaEagle.type, 'seaeagle');
+  assert.equal(seaEagle.look.model, 'seaeagle', 'its own model, at its own size');
+  assert.deepEqual([seaEagle.look.span, seaEagle.look.length], [1, 1]);
+  assert.equal(namedLook({ type: 'beaver', livery: 'mail' }).look.model, 'beaver');
   assert.equal(namedLook({ type: 'nope', livery: 'nope' }).type, TYPES[0].id);
 });
 

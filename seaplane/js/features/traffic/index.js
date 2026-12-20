@@ -4,7 +4,7 @@
 // clear by the right-of-way rules, and keeps clear of the ground. Wiring only: the setting, the fleet, the bodies,
 // the views, the nav-map layer, the engine sound and the 'traffic' service.
 import * as CFG from './config.js';
-import { RANGE, RESET_CLEAR_RADIUS_M, RETRY_S, SETTING, SHAPE, STEP, TASKS_WITH_TRAFFIC } from './config.js';
+import { RANGE, RESET_CLEAR_RADIUS_M, RETRY_S, SETTING, SHAPE, STEP, TASKS_WITH_TRAFFIC, modelShape } from './config.js';
 import { createFlight, readFlight } from './flight-model.js';
 import {
   aircraftNear, createFleet, goneReason, removeAircraft, retrySoon, scheduleNext, spawnDue, startFleet, stopFleet,
@@ -72,7 +72,7 @@ export function install(sim) {
     object.name = 'traffic:solid';
     sim.world.add(object);
     a.solidObject = object;
-    a.solid = sim.world.addSolid(object, SHAPE.WATER_BOXES, { what: SHAPE.WATER_WHAT });
+    a.solid = sim.world.addSolid(object, a.shape.WATER_BOXES, { what: SHAPE.WATER_WHAT });
     a.solid.enable(false);
   }
 
@@ -87,7 +87,10 @@ export function install(sim) {
     const a = {
       id: `traffic-${index}`, plan, look: look.look, type: look.type, livery: look.livery,
       registration: registrationFor(index, look.look),
-      body: sim.world.createAircraftBody({ massKg: STANDARD_MASS_KG + (rand() - 0.5) * MASS_SPREAD_KG }),
+      shape: modelShape(look.look.model),
+      body: sim.world.createAircraftBody({
+        massKg: STANDARD_MASS_KG + (rand() - 0.5) * MASS_SPREAD_KG, airframe: look.look.model,
+      }),
       tp: null, f: createFlight(), x: plan.place.x, z: plan.place.z, distanceM: Infinity,
       crashed: false, crashedS: 0, lightPhaseS: rand() * 10, before: { x: 0, y: 0, z: 0 }, view: null,
     };
@@ -210,9 +213,10 @@ export function install(sim) {
 
   function checkCollision(a) {
     const s = a.body.state;
-    if (a.crashed || a.distanceM > SHAPE.REACH_M * 4) return;
+    if (a.crashed || a.distanceM > SHAPE.REACH_M * 6) return;
     if (player.onWater && s.onWater) return; // on the water the solid does it (sim.world.addSolid)
-    if (!sweptContact(playerBefore, player, sim.plane.q, a.before, s.pos, s.q, SHAPE)) return;
+    const own = modelShape(sim.aircraft.look().model);
+    if (!sweptContact(playerBefore, player, sim.plane.q, a.before, s.pos, s.q, SHAPE, own, a.shape)) return;
     sim.world.crash(SHAPE.CRASH_REASON);
     a.body.crash(SHAPE.CRASH_REASON);
   }

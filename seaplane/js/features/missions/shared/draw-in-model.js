@@ -52,10 +52,15 @@ function craftWorld(craft, x, z, out) {
   return out;
 }
 
+/** The gap the line draws the float's middle line in to: TO_GAP_M for the standard float, a wider float's that much more. */
+export function drawnInGapM(cfg = RESCUE) {
+  return DRAW_IN.TO_GAP_M + (cfg.FLOAT_WIDER_M || 0);
+}
+
 /**
  * Where the line draws the aircraft to: moved straight toward the deck (no turn), along the way from the float's
- * nearest spot to the deck's nearest point, until that gap is TO_GAP_M. No spot of either float then comes nearer the
- * deck than TO_GAP_M (each moved at most as far as the gap closed), so it ends with a float against the deck, clear
+ * nearest spot to the deck's nearest point, until that gap is drawnInGapM(cfg). No spot of either float then comes nearer the
+ * deck than that (each moved at most as far as the gap closed), so it ends with a float against the deck, clear
  * of the boards. near: nearestGap's answer for this craft. Writes out { x, z, headingDeg, pullMs } (a mooring for
  * sim.aircraft.moor) and returns it.
  */
@@ -65,7 +70,7 @@ export function drawInTarget(pier, craft, near, out, cfg = RESCUE) {
   const dx = DECK.x - FLOAT.x;
   const dz = DECK.z - FLOAT.z;
   const gap = Math.hypot(dx, dz);
-  const move = gap > 1e-6 ? Math.max(0, gap - DRAW_IN.TO_GAP_M) / gap : 0;
+  const move = gap > 1e-6 ? Math.max(0, gap - drawnInGapM(cfg)) / gap : 0;
   out.x = craft.x + dx * move;
   out.z = craft.z + dz * move;
   out.headingDeg = ((-craft.yaw * 180 / Math.PI) % 360 + 360) % 360;

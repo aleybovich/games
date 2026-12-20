@@ -164,7 +164,7 @@ function buildReplayBlack(layer){
 // A copy of the aircraft with its own materials (nothing new to compile), flown along the pass.
 function buildReplayPlane(){
   const g=plane.root.clone();
-  dr.passProp=cloneCounterpart(plane.root,g,plane.prop);
+  dr.passProp=plane.props.map(prop=>cloneCounterpart(plane.root,g,prop)).filter(Boolean);
   g.visible=false;
   scene.add(g);
   return g;
@@ -183,7 +183,7 @@ function placeReplayPlane(s,moved){
   const p=replayGhostAt(dr.plan.ghost,s,dr.passAt);
   g.position.set(p.x,p.y,p.z);
   g.quaternion.copy(dr.q0).slerp(dr.q1,p.turn);
-  if(dr.passProp)dr.passProp.rotation.z+=st.rpm*95*moved;
+  if(dr.passProp)for(const prop of dr.passProp)prop.rotation.z+=st.rpm*95*moved;
 }
 
 /* ---- the fire ---- */

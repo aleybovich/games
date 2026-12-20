@@ -3,6 +3,7 @@
 // come aboard, come ashore at a dock); this file gives that model the world it needs (the waves, the aircraft, the
 // deck), and puts the skiff, the smoke and the figures (crowd-view.js) where it says. THREE only (global THREE).
 import { RESCUE } from '../config.js';
+import { craftConfigOf } from '../shared/craft-config.js';
 import { createCrowdView } from './crowd-view.js';
 import { bowPoint, cleatPoint, lineGap, linePoints, lineReach, lineSag } from './line-model.js';
 import { createLine } from './line-view.js';
@@ -140,7 +141,7 @@ function createScene(sim, target, party, root, crowd, rand) {
  */
 export function createPartyView(sim, target, options) {
   const world = sim.world;
-  const party = createParty({ count: options.count, rand: options.rand, scale: RESCUE.PEOPLE_SCALE });
+  const party = createParty({ count: options.count, rand: options.rand, scale: RESCUE.PEOPLE_SCALE, cfg: craftConfigOf(sim) });
   const crowd = createCrowdView(sim, party, options.rand);
   const root = new THREE.Group();
   const scene = createScene(sim, target, party, root, crowd, options.rand);

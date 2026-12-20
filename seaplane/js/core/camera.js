@@ -18,7 +18,8 @@ function stepChaseCamera(dt){
   if(!chaseCameraActive())return;
   const pose=RENDER_POSE;
   const fwd=_f.set(0,0,-1).applyQuaternion(pose.q);const fh=_v.set(fwd.x,0,fwd.z);if(fh.lengthSq()<1e-4)fh.set(0,0,-1);fh.normalize();
-  const dist=camMode===2?34:15.5,height=camMode===2?9:4.2;
+  const view=aircraftViewDistances(); // the model drawn: a bigger aircraft is seen from further back (js/api/airframes.js)
+  const dist=camMode===2?view.wideM:view.chaseM,height=camMode===2?view.wideUpM:view.chaseUpM;
   const des=_pw.copy(pose.pos).addScaledVector(fh,-dist).add(_rw.set(0,height-fwd.y*dist*0.35,0));
   const wh=Math.max(waveHeight(des.x,des.z,pose.time),terrainHeight(des.x,des.z))+1.4;if(des.y<wh)des.y=wh;
   const aim=_rw.copy(pose.pos).addScaledVector(fwd,6).add(_ww.set(0,1.2,0)); // 6 m ahead of the aircraft, 1.2 m up
@@ -56,7 +57,7 @@ function updateCamera(dt){
   if(window.__camHold)return;
   if(cinematicCamera(camera))return; // a cinematic (cinematic.js) has the camera
   const pose=RENDER_POSE;
-  if(mode==='menu'||mode==='loading'){orbitA+=dt*0.08;const r=17;camPos.set(pose.pos.x+Math.sin(orbitA)*r,pose.pos.y+3.2,pose.pos.z+Math.cos(orbitA)*r);
+  if(mode==='menu'||mode==='loading'){orbitA+=dt*0.08;const r=aircraftViewDistances().menuOrbitM;camPos.set(pose.pos.x+Math.sin(orbitA)*r,pose.pos.y+3.2,pose.pos.z+Math.cos(orbitA)*r);
     camera.position.copy(camPos);camera.up.set(0,1,0);camera.lookAt(pose.pos.x-2,pose.pos.y+1.2,pose.pos.z);camInit=false;return;}
   const turned=stepOrbitCam(dt);
   if(!camInit)stepChaseCamera(0); // moved (a reset, a new view) with no simulation frame since: jump there

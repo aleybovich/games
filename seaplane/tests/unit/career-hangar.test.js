@@ -3,9 +3,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BOARD_JOBS } from '../../js/features/career/config.js';
-import { PAINT_PRICE_USD, PAINTS, PLANES, START_PLANE, UPGRADES } from '../../js/features/career/hangar-config.js';
+import { PAINT_PRICE_USD, PAINTS, PLANES, RENAMED_PLANES, START_PLANE, UPGRADES } from '../../js/features/career/hangar-config.js';
 import {
-  buy, buyBlock, capacityOf, createHangar, fitOf, fly, flyBlock, lookOf, paintBlock, priceOf, restoreHangar, usePaint,
+  buy, buyBlock, capacityOf, createHangar, fitOf, fly, flyBlock, lookOf, paintBlock, planeIdNow, priceOf, restoreHangar, usePaint,
 } from '../../js/features/career/hangar-model.js';
 import { hangarModel } from '../../js/features/career/menu-model.js';
 
@@ -65,31 +65,32 @@ test('buying: at a dock, with the money, once', () => {
   assert.equal(buyBlock(hangar, 'radio', AT_DOCK), 'owned');
 });
 
-test('the Otter: bought and flown at a dock with no job aboard; carries twice the load; upgrades stay fitted', () => {
+test('the Sea Eagle: bought and flown at a dock with no job aboard; carries twice the load; upgrades stay fitted', () => {
   const hangar = hangarWith('pod');
-  assert.equal(priceOf('otter'), 10000);
-  assert.equal(buyBlock(hangar, 'otter', { moneyUsd: 9999, atDock: true, hasJob: false }), 'money');
-  assert.equal(buyBlock(hangar, 'otter', { moneyUsd: 10000, atDock: true, hasJob: true }), 'loaded');
-  assert.equal(buyBlock(hangar, 'otter', { moneyUsd: 10000, atDock: false, hasJob: false }), 'away');
-  assert.equal(flyBlock(hangar, 'otter', AT_DOCK), 'unknown', 'not owned yet');
-  assert.equal(buy(hangar, 'otter'), 10000);
-  assert.deepEqual(hangar, { plane: 'otter', planes: [START_PLANE, 'otter'], upgrades: ['pod'], paint: 'classic', paints: ['classic'] });
+  assert.equal(priceOf('seaeagle'), 10000);
+  assert.equal(buyBlock(hangar, 'seaeagle', { moneyUsd: 9999, atDock: true, hasJob: false }), 'money');
+  assert.equal(buyBlock(hangar, 'seaeagle', { moneyUsd: 10000, atDock: true, hasJob: true }), 'loaded');
+  assert.equal(buyBlock(hangar, 'seaeagle', { moneyUsd: 10000, atDock: false, hasJob: false }), 'away');
+  assert.equal(flyBlock(hangar, 'seaeagle', AT_DOCK), 'unknown', 'not owned yet');
+  assert.equal(buy(hangar, 'seaeagle'), 10000);
+  assert.deepEqual(hangar, { plane: 'seaeagle', planes: [START_PLANE, 'seaeagle'], upgrades: ['pod'], paint: 'classic', paints: ['classic'] });
   assert.deepEqual(capacityOf(hangar), { cargoKg: 950, seats: 8, boardJobs: BOARD_JOBS });
-  const otter = fitOf(hangar, STANDARD);
-  assert.deepEqual(otter, { emptyMassKg: 2000, fuelCapacityKg: 260, maxTakeoffMassKg: 3300, maxCargoKg: 1150, powerScale: 1.36, liftScale: 1.1, dragScale: 0.85 });
-  assert.ok(otter.emptyMassKg + 80 + 260 + 950 <= otter.maxTakeoffMassKg, 'a full load and full tanks stay within the weight limit');
+  const seaEagle = fitOf(hangar, STANDARD);
+  assert.deepEqual(seaEagle, { emptyMassKg: 2000, fuelCapacityKg: 260, maxTakeoffMassKg: 3300, maxCargoKg: 1150, powerScale: 1.36, liftScale: 1.1, dragScale: 0.85, airframe: 'seaeagle' });
+  assert.ok(seaEagle.emptyMassKg + 80 + 260 + 950 <= seaEagle.maxTakeoffMassKg, 'a full load and full tanks stay within the weight limit');
 
-  assert.equal(flyBlock(hangar, 'otter', AT_DOCK), 'flying');
+  assert.equal(flyBlock(hangar, 'seaeagle', AT_DOCK), 'flying');
   assert.equal(flyBlock(hangar, START_PLANE, { moneyUsd: 0, atDock: true, hasJob: true }), 'loaded');
   assert.equal(flyBlock(hangar, START_PLANE, { moneyUsd: 0, atDock: false, hasJob: false }), 'away');
   assert.equal(flyBlock(hangar, START_PLANE, { moneyUsd: 0, atDock: true, hasJob: false }), null, 'changing back is free');
   fly(hangar, START_PLANE);
   assert.equal(hangar.plane, START_PLANE);
   assert.equal(fitOf(hangar, STANDARD).emptyMassKg, 1560);
+  assert.equal(fitOf(hangar, STANDARD).airframe, undefined, 'the Beaver is the standard airframe');
   assert.deepEqual(restoreHangar(JSON.parse(JSON.stringify(hangar))), hangar);
 
   const rows = hangarModel(hangar, AT_DOCK).planes;
-  assert.deepEqual(rows.map(row => [row.id, row.state, row.button]), [[START_PLANE, 'flying', null], ['otter', 'fly', 'Fly']]);
+  assert.deepEqual(rows.map(row => [row.id, row.state, row.button]), [[START_PLANE, 'flying', null], ['seaeagle', 'fly', 'Fly']]);
   const fresh = hangarModel(createHangar(), AT_DOCK).planes[1];
   assert.deepEqual([fresh.state, fresh.button, fresh.price], ['buy', 'Buy', '$10,000']);
 });
@@ -100,6 +101,40 @@ test('restoring: unknown and repeated ids are dropped; the starting aircraft is 
     { plane: START_PLANE, planes: [START_PLANE], upgrades: ['stol', 'pod'], paint: 'classic', paints: ['classic'] });
   const hangar = hangarWith('pod', 'radio');
   assert.deepEqual(restoreHangar(JSON.parse(JSON.stringify(hangar))), hangar);
+});
+
+/* ---- older saves: the Otter became the Sea Eagle ---- */
+
+test('a save that owns the Otter owns the Sea Eagle; one that was flying it flies the Sea Eagle', () => {
+  assert.deepEqual(RENAMED_PLANES, { otter: 'seaeagle' });
+  assert.equal(planeIdNow('otter'), 'seaeagle');
+  assert.equal(planeIdNow('beaver'), 'beaver');
+  assert.equal(planeIdNow('constructor'), 'constructor', 'only its own names');
+
+  // flying the Otter at the moment of saving, upgrades and a paint with it
+  const flying = restoreHangar({ plane: 'otter', planes: ['beaver', 'otter'], upgrades: ['pod', 'radio'], paint: 'forest', paints: ['classic', 'forest'] });
+  assert.deepEqual(flying, { plane: 'seaeagle', planes: ['beaver', 'seaeagle'], upgrades: ['pod', 'radio'], paint: 'forest', paints: ['classic', 'forest'] });
+  assert.deepEqual(capacityOf(flying), { cargoKg: 950, seats: 8, boardJobs: BOARD_JOBS + 2 }, 'what it carried, it carries');
+  assert.equal(fitOf(flying, STANDARD).airframe, 'seaeagle');
+  assert.equal(lookOf(flying).model, 'seaeagle');
+  assert.equal(hangarModel(flying, AT_DOCK).planes.find(row => row.id === 'seaeagle').state, 'flying');
+
+  // owned, the Beaver flown
+  const owned = restoreHangar({ plane: 'beaver', planes: ['beaver', 'otter'], upgrades: [] });
+  assert.deepEqual([owned.plane, owned.planes], ['beaver', ['beaver', 'seaeagle']]);
+  assert.equal(flyBlock(owned, 'seaeagle', AT_DOCK), null, 'it can be flown without buying it again');
+  assert.equal(buyBlock(owned, 'seaeagle', AT_DOCK), 'owned');
+});
+
+test('older saves: a save with both names has one Sea Eagle; the Otter cannot be bought or flown by its old name', () => {
+  const both = restoreHangar({ plane: 'otter', planes: ['otter', 'seaeagle', 'beaver', 'otter'], upgrades: [] });
+  assert.deepEqual([both.plane, both.planes], ['seaeagle', ['beaver', 'seaeagle']]);
+  assert.equal(restoreHangar({ plane: 'otter', planes: ['beaver'] }).plane, START_PLANE, 'flown but never owned: the starting aircraft');
+  assert.equal(PLANES.otter, undefined);
+  assert.equal(buyBlock(createHangar(), 'otter', AT_DOCK), 'unknown');
+  assert.equal(priceOf('seaeagle'), 10000, 'the price is the Otter\'s');
+  // a restored hangar saves under the new name
+  assert.equal(JSON.stringify(both).indexOf('otter'), -1);
 });
 
 test('what the hangar shows: the aircraft in a line, a row per upgrade with Buy where it can be bought', () => {
@@ -120,17 +155,17 @@ test('what the hangar shows: the aircraft in a line, a row per upgrade with Buy 
 });
 
 
-/* ---- the look: the Otter's proportions and the paint ---- */
+/* ---- the look: the Sea Eagle's model and the paint ---- */
 
 test('the starting aircraft in its original paint has no look of its own', () => {
   assert.equal(lookOf(createHangar()), null, 'the standard aircraft is drawn as in every other mode');
 });
 
-test('the Otter is drawn wider and longer; a paint goes with whichever aircraft is flown', () => {
+test('the Sea Eagle is drawn as its own model; a paint goes with whichever aircraft is flown', () => {
   const hangar = createHangar();
-  buy(hangar, 'otter');
-  assert.deepEqual(lookOf(hangar), { span: PLANES.otter.look.span, length: PLANES.otter.look.length, paint: null });
-  assert.ok(PLANES.otter.look.span > 1 && PLANES.otter.look.length > PLANES.otter.look.span, 'bigger, and longer still');
+  buy(hangar, 'seaeagle');
+  assert.deepEqual(lookOf(hangar), { model: 'seaeagle', paint: null });
+  assert.equal(PLANES.seaeagle.fit.airframe, 'seaeagle', 'and flown as its own airframe');
   buy(hangar, 'forest');
   const forest = PAINTS.find(paint => paint.id === 'forest').colors;
   assert.deepEqual(lookOf(hangar).paint, forest);

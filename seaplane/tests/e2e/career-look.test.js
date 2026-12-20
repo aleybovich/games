@@ -1,6 +1,6 @@
 // The aircraft's look in the running game (sim.aircraft.setLook, ARCHITECTURE 4.5) and what the work mode
-// makes of it: the default look is the model exactly as built (and comes back to the last bit); the Otter is
-// drawn wider and longer on the same floats' waterline; paints are bought in the hangar, worn by whichever
+// makes of it: the default look is the model exactly as built (and comes back to the last bit); the Sea Eagle is
+// a model of its own on the same floats' waterline, and the Beaver comes back from it to the last bit; paints are bought in the hangar, worn by whichever
 // aircraft is flown and saved; free flight and the missions fly the standard aircraft in its original paint.
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,7 +11,8 @@ import { launchGame } from '../harness/game.mjs';
 const ARTIFACTS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'artifacts');
 const DESKTOP = { width: 1280, height: 720 };
 const SETTLE_S = 2.5;
-const OTTER_LOOK = { span: 1.16, length: 1.3 };
+const BEAVER_LOOK = { model: 'beaver', span: 1, length: 1, paint: null };
+const SEA_EAGLE_LOOK = { model: 'seaeagle', span: 1, length: 1, paint: null };
 const PAINT_IDS = ['classic', 'ocean', 'forest', 'sun', 'night'];
 const PAINT_USD = 300;
 
@@ -119,9 +120,10 @@ async function screenshotBoth(name) {
 /* ---------- the tests ---------- */
 
 let standard;
+let untouched;
 test('the default look is the model as it was built: scale 1, where it was, the original paint', async () => {
   standard = await game.evaluate(modelNow);
-  assert.deepEqual(standard.look, { span: 1, length: 1, paint: null });
+  assert.deepEqual(standard.look, BEAVER_LOOK);
   assert.deepEqual(standard.scale, [1, 1, 1]);
   assert.deepEqual(standard.offset, [0, 0, 0]);
   assert.deepEqual(standard.fuselageColors, ['1a283a', '9e1b1d', 'b2b6b8', 'd29a32', 'dcdeda'], 'navy, red, belly, gold, white');
@@ -132,10 +134,10 @@ test('the default look is the model as it was built: scale 1, where it was, the 
 test('a look and back: the standard aircraft is exactly what it was, to the last bit', async () => {
   // (two frames of the same state are not the same bytes here: the clouds drift in real time. So what goes to the
   // GPU is compared instead: every vertex colour, every material colour and the model's matrix.)
-  const untouched = await game.evaluate(drawnState);
+  untouched = await game.evaluate(drawnState);
   assert.equal(untouched.colorWrites, 0, 'the default look has written no colour at all');
   const changed = await game.evaluate(() => window.SeaplaneSim.aircraft.setLook({ span: 1.16, length: 1.3, paint: { body: 0xe2b02a, accent: 0x1b1c1f } }));
-  assert.deepEqual(changed, { span: 1.16, length: 1.3, paint: { body: 0xe2b02a, accent: 0x1b1c1f } });
+  assert.deepEqual(changed, { model: 'beaver', span: 1.16, length: 1.3, paint: { body: 0xe2b02a, accent: 0x1b1c1f } });
   const painted = await game.evaluate(drawnState);
   assert.notEqual(painted.colors, untouched.colors, 'the paint shows');
   assert.notEqual(painted.matrix, untouched.matrix, 'the proportions show');
@@ -147,22 +149,46 @@ test('a look and back: the standard aircraft is exactly what it was, to the last
   game.assertNoErrors();
 });
 
-test('the Otter is drawn wider and longer, its floats on the same waterline', async () => {
+test('the Sea Eagle is a model of its own: a 19.8 m wing, two propellers, its floats on the same waterline', async () => {
   await game.evaluate(() => window.SeaplaneSim.service('career').earn(20000, 'test'));
-  assert.equal(await game.evaluate(() => window.SeaplaneSim.service('career').buy('otter')), null);
-  const otter = await game.evaluate(modelNow);
-  assert.deepEqual(otter.look, { span: OTTER_LOOK.span, length: OTTER_LOOK.length, paint: null });
-  assert.ok(Math.abs(otter.spanM / standard.spanM - OTTER_LOOK.span) < 0.01, `span ${otter.spanM} m`);
-  assert.ok(Math.abs(otter.lengthM / standard.lengthM - OTTER_LOOK.length) < 0.01, `length ${otter.lengthM} m`);
-  assert.ok(Math.abs(otter.keelY - standard.keelY) < 0.01, `the keel stays where it was: ${otter.keelY} against ${standard.keelY}`);
-  assert.deepEqual(otter.fuselageColors, standard.fuselageColors, 'the same paint');
+  assert.equal(await game.evaluate(() => window.SeaplaneSim.service('career').buy('seaeagle')), null);
+  const seaEagle = await game.evaluate(modelNow);
+  assert.deepEqual(seaEagle.look, SEA_EAGLE_LOOK);
+  assert.deepEqual(seaEagle.scale, [1, 1, 1], 'at its own size, not a stretched Beaver');
+  assert.ok(seaEagle.spanM > 19.6 && seaEagle.spanM < 20.1, `span ${seaEagle.spanM} m`);
+  assert.ok(seaEagle.lengthM > standard.lengthM * 1.4 && seaEagle.lengthM < 17.5, `length ${seaEagle.lengthM} m`);
+  assert.ok(Math.abs(seaEagle.keelY - standard.keelY) < 0.01, `the keel is where the Beaver's is: ${seaEagle.keelY} against ${standard.keelY}`);
+  assert.deepEqual(seaEagle.fuselageColors, standard.fuselageColors, 'the same paint');
+  const parts = await game.evaluate(() => ({
+    id: plane.id, props: plane.props.length, discs: plane.discs.length, strobes: plane.strobes.length,
+    surfaces: [plane.sFL, plane.sFR, plane.sAL, plane.sAR, plane.elevP, plane.rudP].every(part => part && part.isObject3D),
+    shown: plane.root.children.filter(child => child === plane.model).length, airframe: window.SeaplaneSim.aircraft.airframe,
+    shape: window.SeaplaneSim.aircraft.shape().id,
+  }));
+  assert.deepEqual(parts, { id: 'seaeagle', props: 2, discs: 2, strobes: 2, surfaces: true, shown: 1, airframe: 'seaeagle', shape: 'seaeagle' });
 
-  // side by side for the screenshot: a copy of the model as the Beaver wears it, 19 m to the left
-  await game.evaluate(() => {
+  // both propellers turn, the flaps and the rudder move with the controls
+  const moved = await game.evaluate(async () => {
     const sim = window.SeaplaneSim;
-    const beaver = plane.root.clone();
-    beaver.children[0].scale.set(1, 1, 1);
-    beaver.children[0].position.copy(MO);
+    const turn = () => plane.props.map(prop => prop.rotation.z);
+    const before = { props: turn(), flap: plane.sFL.rotation.x, rudder: plane.rudP.rotation.y };
+    sim.debug.setControls({ pitch: 0, roll: 0, yaw: 1, throttle: 0.4, flaps: 2 });
+    sim.debug.advance(3);
+    await sim.debug.renderFrames(2);
+    const after = { props: turn(), flap: plane.sFL.rotation.x, rudder: plane.rudP.rotation.y };
+    sim.debug.setControls({ pitch: 0, roll: 0, yaw: 0, throttle: 0, flaps: 0 });
+    return { props: after.props.map((angle, i) => angle !== before.props[i]), flap: after.flap !== before.flap, rudder: after.rudder !== before.rudder };
+  });
+  assert.deepEqual(moved, { props: [true, true], flap: true, rudder: true });
+
+  // side by side for the screenshot: a copy of the Beaver's model, 19 m to the left
+  await game.evaluate(() => {
+    /* global AIRCRAFT_MODELS */
+    const sim = window.SeaplaneSim;
+    const beaver = new THREE.Group();
+    beaver.position.copy(plane.root.position);
+    beaver.quaternion.copy(plane.root.quaternion);
+    beaver.add(AIRCRAFT_MODELS.beaver.model.clone());
     const heading = (sim.plane.heading * Math.PI) / 180;
     beaver.position.x -= Math.cos(heading) * 19;
     beaver.position.z -= Math.sin(heading) * 19;
@@ -170,7 +196,7 @@ test('the Otter is drawn wider and longer, its floats on the same waterline', as
     window.__beaver = beaver;
   });
   await game.evaluate(lookAtAircraft, [20, -9.5, 13]);
-  await screenshotBoth('career-otter-beside-beaver');
+  await screenshotBoth('career-sea-eagle-beside-beaver');
   await game.evaluate(() => {
     window.SeaplaneSim.world.scene.remove(window.__beaver);
   });
@@ -178,9 +204,16 @@ test('the Otter is drawn wider and longer, its floats on the same waterline', as
   // a water reset restores the standard aircraft; the work mode puts its own back at once
   await game.evaluate(() => window.SeaplaneSim.debug.reset({ x: window.SeaplaneSim.world.home.x, z: window.SeaplaneSim.world.home.z, headingDeg: window.SeaplaneSim.world.home.heading * 180 / Math.PI }));
   await game.advance(SETTLE_S);
-  assert.deepEqual((await game.evaluate(modelNow)).look.span, OTTER_LOOK.span);
+  assert.deepEqual((await game.evaluate(modelNow)).look, SEA_EAGLE_LOOK);
   assert.equal(await game.evaluate(() => window.SeaplaneSim.service('career').fly('beaver')), null);
-  assert.deepEqual(await game.evaluate(modelNow).then(now => now.look), { span: 1, length: 1, paint: null }, 'Fly changes back to the Beaver');
+  assert.deepEqual(await game.evaluate(modelNow).then(now => now.look), BEAVER_LOOK, 'Fly changes back to the Beaver');
+  // ... which is the model it was, to the last bit: nothing of the Sea Eagle's stay is left on it
+  const back = await game.evaluate(drawnState);
+  assert.equal(back.colors, untouched.colors, 'every colour as it was built');
+  assert.equal(back.matrix, untouched.matrix, 'the model where and as big as it was');
+  const beaver = await game.evaluate(modelNow);
+  const drawn = now => [now.look, now.scale, now.offset, now.spanM, now.lengthM, now.keelY, now.fuselageColors];
+  assert.deepEqual(drawn(beaver), drawn(standard));
   game.assertNoErrors();
 });
 
@@ -196,8 +229,8 @@ test('the hangar: aircraft first, then the upgrades, then the paints as chips', 
   }
   const fits = await game.evaluate(() => {
     const pane = document.querySelector('.work');
-    const otter = document.querySelector('.wk-card[data-item="otter"]').getBoundingClientRect();
-    return { overflowX: pane.scrollWidth > pane.clientWidth + 1, otterBottom: otter.bottom, viewport: window.innerHeight };
+    const seaEagle = document.querySelector('.wk-card[data-item="seaeagle"]').getBoundingClientRect();
+    return { overflowX: pane.scrollWidth > pane.clientWidth + 1, seaEagleBottom: seaEagle.bottom, viewport: window.innerHeight };
   });
   assert.equal(fits.overflowX, false);
   await screenshotBoth('career-hangar-paint');
@@ -215,10 +248,10 @@ test('the hangar: aircraft first, then the upgrades, then the paints as chips', 
     const bottom = id => document.querySelector('.wk-card[data-item="' + id + '"]').getBoundingClientRect().bottom;
     const pane = document.querySelector('.work').parentElement.getBoundingClientRect();
     const buttons = document.getElementById('b-resume').getBoundingClientRect();
-    return { otter: bottom('otter'), pod: bottom('pod'), fold: Math.min(pane.bottom, buttons.top) };
+    return { seaEagle: bottom('seaeagle'), pod: bottom('pod'), fold: Math.min(pane.bottom, buttons.top) };
   });
   await game.setSize(DESKTOP);
-  assert.ok(phone.otter <= phone.fold, `on a phone the Otter shows without scrolling: ${JSON.stringify(phone)}`);
+  assert.ok(phone.seaEagle <= phone.fold, `on a phone the Sea Eagle shows without scrolling: ${JSON.stringify(phone)}`);
   assert.ok(phone.pod <= phone.fold + 1, `and the first upgrades: ${JSON.stringify(phone)}`);
   game.assertNoErrors();
 });
@@ -237,9 +270,10 @@ test('a paint is bought with a press, put on at once and worn by whichever aircr
   assert.deepEqual(sun.fuselageColors, ['1b1c1f', 'b2b6b8', 'e2b02a', 'f2f0ea'], 'black, belly, yellow, the pale line');
   assert.deepEqual(sun.scale, [1, 1, 1], 'a paint changes no proportion');
 
-  assert.equal(await game.evaluate(() => window.SeaplaneSim.service('career').fly('otter')), null);
-  const otter = await game.evaluate(modelNow);
-  assert.deepEqual(otter.look, { span: OTTER_LOOK.span, length: OTTER_LOOK.length, paint: sun.look.paint }, 'the Otter wears it too');
+  assert.equal(await game.evaluate(() => window.SeaplaneSim.service('career').fly('seaeagle')), null);
+  const seaEagle = await game.evaluate(modelNow);
+  assert.deepEqual(seaEagle.look, Object.assign({}, SEA_EAGLE_LOOK, { paint: sun.look.paint }), 'the Sea Eagle wears it too');
+  assert.deepEqual(seaEagle.fuselageColors, sun.fuselageColors, 'in the same places: black, belly, yellow, the pale line');
 
   // every scheme, for the screenshots; the ones owned change for nothing
   for (const id of PAINT_IDS) {
@@ -266,13 +300,13 @@ test('a paint is bought with a press, put on at once and worn by whichever aircr
 test('the paint and the aircraft are saved; free flight flies the standard aircraft in its original paint', async () => {
   await game.evaluate(() => window.SeaplaneSim.service('career').paint('forest'));
   await game.reload();
-  assert.deepEqual((await game.evaluate(modelNow)).look, { span: 1, length: 1, paint: null }, 'behind the menu: the standard aircraft');
+  assert.deepEqual((await game.evaluate(modelNow)).look, BEAVER_LOOK, 'behind the menu: the standard aircraft');
   await game.evaluate(() => window.SeaplaneSim.startTask('career'));
   await game.advance(SETTLE_S);
   const resumed = await game.evaluate(modelNow);
   assert.equal(resumed.hangar.paint, 'forest');
-  assert.equal(resumed.hangar.plane, 'otter');
-  assert.deepEqual(resumed.look, { span: OTTER_LOOK.span, length: OTTER_LOOK.length, paint: { body: 0xe4dcc2, accent: 0x24573b, trim: 0xc9a24a, nose: 0x1c3024 } });
+  assert.equal(resumed.hangar.plane, 'seaeagle');
+  assert.deepEqual(resumed.look, Object.assign({}, SEA_EAGLE_LOOK, { paint: { body: 0xe4dcc2, accent: 0x24573b, trim: 0xc9a24a, nose: 0x1c3024 } }));
 
   await game.evaluate(() => window.SeaplaneSim.startTask('free'));
   await game.advance(1);

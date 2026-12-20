@@ -1,6 +1,7 @@
 'use strict';
 /* js/core/aircraft-copies.js: copies of the aircraft model for other aircraft (the air traffic feature,
-   sim.world.aircraftCopy, ARCHITECTURE 4.26). A copy shares the player's geometries, materials and textures, so it
+   sim.world.aircraftCopy, ARCHITECTURE 4.26). A copy is of one model (the Beaver, or the Sea Eagle: its look's `model`, js/api/airframes.js) and shares that
+   model's geometries, materials and textures, so it
    costs little memory and no shader program but the two of its lettering (compiled while the game loads); what it
    paints, scales or animates on its own is its own: the painted geometries and materials (its paint scheme), the
    propeller disc's and the beacon's materials (they fade and blink per aircraft), its moving parts and its lights,
@@ -8,11 +9,11 @@
    player's letters (C-GFLT) are on the player's textures (aircraft-registration.js). Looks only, as
    aircraft-look.js: nothing here is read by the physics. */
 
-// Where the moving parts and the lights sit in the player's model, as child indices from plane.root: a copy made with
+// Where the moving parts and the lights sit in a model, as child indices from the model's group: a copy made with
 // clone(true) has the same tree, so the same paths find its own parts.
-function aircraftPartPath(object){
+function aircraftPartPath(object,top){
   const path=[];
-  for(let o=object;o&&o!==plane.root;o=o.parent)path.unshift(o.parent.children.indexOf(o));
+  for(let o=object;o&&o!==top;o=o.parent)path.unshift(o.parent.children.indexOf(o));
   return path;
 }
 function followPartPath(root,path){
@@ -20,25 +21,32 @@ function followPartPath(root,path){
   for(let i=0;i<path.length;i++)o=o.children[path[i]];
   return o;
 }
-const AIRCRAFT_COPY_PATHS=(()=>{
-  const light=l=>({m:aircraftPartPath(l.m),sp:aircraftPartPath(l.sp)});
+const AIRCRAFT_COPY_SINGLE_PARTS=['sFL','sFR','sAL','sAR','elevP','rudP'];
+function aircraftCopyPaths(view){
+  const at=o=>aircraftPartPath(o,view.model),light=l=>({m:at(l.m),sp:at(l.sp)});
   const paths={};
-  for(const name of ['model','prop','disc','sFL','sFR','sAL','sAR','elevP','rudP'])paths[name]=aircraftPartPath(plane[name]);
-  paths.blades=plane.blades.map(aircraftPartPath);
-  paths.strobes=plane.strobes.map(light);
-  paths.beacon=light(plane.beacon);
+  for(const name of AIRCRAFT_COPY_SINGLE_PARTS)paths[name]=at(view[name]);
+  for(const name of ['props','discs','blades'])paths[name]=view[name].map(at);
+  paths.strobes=view.strobes.map(light);
+  paths.beacon=light(view.beacon);
   return paths;
-})();
-// The geometries and materials that carry paint on the player's model: a copy gets its own of these.
-const AIRCRAFT_PAINTED=(()=>{
-  const geometries=new Set(aircraftPaintwork.geometries.map(e=>e.geometry));
-  const materials=new Set(aircraftPaintwork.materials.map(e=>e.material));
-  return {geometries,materials};
-})();
+}
+// What the copies of one model share, made at the first copy of it: the model (aircraft-look.js aircraftModel), the
+// paths to its parts, the geometries and materials that carry its paint (a copy gets its own of these), where its
+// registrations go (registrationLayout) and, once a copy wears letters, its clean atlas.
+const AIRCRAFT_COPY_KITS={};
+function aircraftCopyKit(id){
+  const view=aircraftModel(id);
+  if(!AIRCRAFT_COPY_KITS[view.id]){
+    const painted={geometries:new Set(view.paintwork.geometries.map(e=>e.geometry)),materials:new Set(view.paintwork.materials.map(e=>e.material))};
+    AIRCRAFT_COPY_KITS[view.id]={view,paths:aircraftCopyPaths(view),painted,layout:registrationLayout(view.registration),cleanAtlas:null};
+  }
+  return AIRCRAFT_COPY_KITS[view.id];
+}
 
 // Gives the copy under root its own painted geometries and materials (one copy of each, shared within the copy).
-function ownPaintedParts(root){
-  const geometries=new Map(),materials=new Map();
+function ownPaintedParts(root,kit){
+  const geometries=new Map(),materials=new Map(),AIRCRAFT_PAINTED=kit.painted,aircraftPaintwork=kit.view.paintwork;
   root.traverse(o=>{
     if(!o.isMesh)return;
     if(AIRCRAFT_PAINTED.geometries.has(o.geometry)){
@@ -93,11 +101,11 @@ function uvRectOf(x,y,w,h,width,height){
   return new THREE.Vector4(x/width,1-(y+h)/height,w/width,h/height);
 }
 
-// Where everything goes, from the spots and patches of plane.registration: made once. -> { clean: { width, height,
+// Where everything goes, from the spots and patches of a model's registration (R): made once a model. -> { clean: { width, height,
 // slots: [{ patch, x, y }] }, letters: { width, height, slots: [{ surface, spot, patch, x, y }] }, uniforms by
 // surface: { regRect, regSlot, regBumpSlot, regLetterSlot } (arrays of Vector4, one a spot) }.
-const AIRCRAFT_COPY_LAYOUT=(()=>{
-  const L=AIRCRAFT_COPY_LETTERS,R=plane.registration,s=L.lettersScale;
+function registrationLayout(R){
+  const L=AIRCRAFT_COPY_LETTERS,s=L.lettersScale;
   const clean=[],letters=[];
   for(const name of Object.keys(R)){
     const surface=R[name];
@@ -133,19 +141,18 @@ const AIRCRAFT_COPY_LAYOUT=(()=>{
     letters:{width:lettersPack.width,height:lettersPack.height,slots:letters.map((e,k)=>({spot:e.spot,patch:e.patch,x:lettersPack.at[k].x,y:lettersPack.at[k].y}))},
     uniforms,
   };
-})();
+}
 
-// The clean atlas: made at the first copy, shared by all of them for the rest of the session.
-let aircraftCleanAtlas=null;
-function registrationCleanAtlas(){
-  if(aircraftCleanAtlas)return aircraftCleanAtlas;
-  const C=AIRCRAFT_COPY_LAYOUT.clean,canvas=document.createElement('canvas');
+// A model's clean atlas: made at its first copy, shared by all of them for the rest of the session.
+function registrationCleanAtlas(kit){
+  if(kit.cleanAtlas)return kit.cleanAtlas;
+  const C=kit.layout.clean,canvas=document.createElement('canvas');
   canvas.width=C.width;canvas.height=C.height;
   const ctx=canvas.getContext('2d');
   for(const slot of C.slots)ctx.putImageData(slot.patch.image,slot.x,slot.y);
-  aircraftCleanAtlas=new THREE.CanvasTexture(canvas);
-  aircraftCleanAtlas.anisotropy=plane.registration.fuselage.map.anisotropy;
-  return aircraftCleanAtlas;
+  kit.cleanAtlas=new THREE.CanvasTexture(canvas);
+  kit.cleanAtlas.anisotropy=kit.view.registration.fuselage.map.anisotropy;
+  return kit.cleanAtlas;
 }
 
 const REGISTRATION_SHADER={
@@ -195,10 +202,10 @@ function withRegistrationLetters(fragmentShader,bump){
   }
   return out;
 }
-// A copy of a surface's material (plane.registration.fuselage or .wing) on the player's own textures, reading the
-// clean atlas and the letters texture given inside the registrations' rectangles, in the ink uniform given.
-function registrationMaterial(name,clean,letters,ink){
-  const surface=plane.registration[name],u=AIRCRAFT_COPY_LAYOUT.uniforms[name];
+// A copy of a surface's material (the model's registration.fuselage or .wing) on the model's own textures, reading
+// the clean atlas and the letters texture given inside the registrations' rectangles, in the ink uniform given.
+function registrationMaterial(kit,name,clean,letters,ink){
+  const surface=kit.view.registration[name],u=kit.layout.uniforms[name];
   const material=surface.material.clone();
   const uniforms={regInk:ink,regClean:{value:clean},regLetters:{value:letters},
     regRect:{value:u.regRect},regSlot:{value:u.regSlot},regBumpSlot:{value:u.regBumpSlot},regLetterSlot:{value:u.regLetterSlot}};
@@ -214,19 +221,19 @@ function registrationMaterial(name,clean,letters,ink){
 
 // A copy's own lettering: its letters canvas and texture, the ink, and its fuselage and wing materials, put on the
 // meshes under root that wear the player's. -> { canvas, texture, ink, materials }.
-function ownRegistration(root){
-  const Lt=AIRCRAFT_COPY_LAYOUT.letters,canvas=document.createElement('canvas');
+function ownRegistration(root,kit){
+  const Lt=kit.layout.letters,canvas=document.createElement('canvas');
   canvas.width=Lt.width;canvas.height=Lt.height;
   const texture=new THREE.CanvasTexture(canvas);
-  const ink={value:lin(AIRCRAFT_COPY_LETTERS.fallback)},clean=registrationCleanAtlas(),R=plane.registration;
-  const swap=new Map(Object.keys(R).map(name=>[R[name].material,registrationMaterial(name,clean,texture,ink)]));
+  const ink={value:lin(AIRCRAFT_COPY_LETTERS.fallback)},clean=registrationCleanAtlas(kit),R=kit.view.registration;
+  const swap=new Map(Object.keys(R).map(name=>[R[name].material,registrationMaterial(kit,name,clean,texture,ink)]));
   root.traverse(o=>{if(o.isMesh&&swap.has(o.material))o.material=swap.get(o.material);});
-  return {canvas,texture,ink,materials:[...swap.values()]};
+  return {canvas,texture,ink,layout:Lt,materials:[...swap.values()]};
 }
 
 // Draws text (cleanRegistration's) as the copy's letters mask, in ink (0xRRGGBB).
 function paintCopyRegistration(lettering,text,ink){
-  const Lt=AIRCRAFT_COPY_LAYOUT.letters,s=AIRCRAFT_COPY_LETTERS.lettersScale,ctx=lettering.canvas.getContext('2d');
+  const Lt=lettering.layout,s=AIRCRAFT_COPY_LETTERS.lettersScale,ctx=lettering.canvas.getContext('2d');
   lettering.ink.value.copy(lin(ink));
   ctx.clearRect(0,0,Lt.width,Lt.height);
   if(text){
@@ -244,19 +251,22 @@ function copyRegistration(spec){
   const ink=spec&&Number.isInteger(spec.ink)&&spec.ink>=0&&spec.ink<=0xffffff?spec.ink:AIRCRAFT_COPY_LETTERS.fallback;
   return {text:cleanRegistration(spec&&spec.text),ink};
 }
-// What the copies' lettering costs on the GPU, in bytes (RGBA, with mipmaps): { shared, eachCopy }.
-function aircraftCopyLetteringBytes(){
-  const bytes=(w,h)=>Math.round(w*h*4*4/3);
-  return {shared:bytes(AIRCRAFT_COPY_LAYOUT.clean.width,AIRCRAFT_COPY_LAYOUT.clean.height),eachCopy:bytes(AIRCRAFT_COPY_LAYOUT.letters.width,AIRCRAFT_COPY_LAYOUT.letters.height)};
+// What the copies' lettering costs on the GPU, in bytes (RGBA, with mipmaps): { shared, eachCopy }, for the copies
+// of one model (id; the Beaver's when left out).
+function aircraftCopyLetteringBytes(id){
+  const bytes=(w,h)=>Math.round(w*h*4*4/3),layout=aircraftCopyKit(id).layout;
+  return {shared:bytes(layout.clean.width,layout.clean.height),eachCopy:bytes(layout.letters.width,layout.letters.height)};
 }
 
-// The copies' shader programs compile while the game loads (warmup.js), with the player's own textures standing in.
+// The copies' shader programs compile while the game loads (warmup.js), with the Beaver's own textures standing in
+// (every model's lettering runs on the same two programs).
 addWarmUpMaterials(Object.keys(plane.registration).map(name=>{
   const map=plane.registration[name].map;
-  return registrationMaterial(name,map,map,{value:lin(AIRCRAFT_COPY_LETTERS.fallback)});
+  return registrationMaterial(aircraftCopyKit('beaver'),name,map,map,{value:lin(AIRCRAFT_COPY_LETTERS.fallback)});
 }));
 
-// A copy of the aircraft model. look: { span, length, paint } (js/api/aircraft.js aircraftLook); registration:
+// A copy of an aircraft model. look: { model, span, length, paint } (js/api/aircraft.js aircraftLook; the model is
+// the copy's for good: a later setLook changes its paint and proportions only); registration:
 // { text, ink } (copyRegistration; none: no letters). Returns
 //   root           the THREE group to place (position and quaternion as the physics state's pos and q)
 //   setLook(look)  another paint and proportions
@@ -264,19 +274,21 @@ addWarmUpMaterials(Object.keys(plane.registration).map(name=>{
 //   animate(state, controls, timeS, dt)   propeller, control surfaces, flaps, strobes and beacon from a flight state
 //   dispose()      frees what the copy owns (the shared geometries and materials stay)
 function buildAircraftCopy(look,registration){
-  const root=plane.root.clone(true);
-  root.position.set(0,0,0);root.quaternion.identity();
-  const P=AIRCRAFT_COPY_PATHS,find=path=>followPartPath(root,path);
-  const parts={};
-  for(const name of ['model','prop','disc','sFL','sFR','sAL','sAR','elevP','rudP'])parts[name]=find(P[name]);
-  // sFL..sAR are the inner groups the player's model deflects (aircraft-model.js deflect): the same here
-  parts.blades=P.blades.map(find);
+  const kit=aircraftCopyKit(window.SeaplaneApi.aircraftLook(look).model),view=kit.view;
+  const root=new THREE.Group(),model=view.model.clone(true);
+  root.add(model);
+  const P=kit.paths,find=path=>followPartPath(model,path);
+  const parts={model};
+  // sFL..sAR are the inner groups the model deflects (aircraft-model.js deflect): the same here
+  for(const name of AIRCRAFT_COPY_SINGLE_PARTS)parts[name]=find(P[name]);
+  for(const name of ['props','discs','blades'])parts[name]=P[name].map(find);
   parts.strobes=P.strobes.map(l=>({m:find(l.m),sp:find(l.sp)}));
-  parts.beacon={m:find(P.beacon.m),sp:find(P.beacon.sp),base:plane.beacon.base};
-  const own=ownPaintedParts(root);
-  const lettering=ownRegistration(root);
+  parts.beacon={m:find(P.beacon.m),sp:find(P.beacon.sp),base:view.beacon.base};
+  const own=ownPaintedParts(root,kit);
+  const lettering=ownRegistration(root,kit);
   own.materials.push(...lettering.materials);own.textures.push(lettering.texture);
-  parts.disc.material=parts.disc.material.clone();own.materials.push(parts.disc.material);
+  const discMaterial=parts.discs[0].material.clone();own.materials.push(discMaterial);
+  for(const disc of parts.discs)disc.material=discMaterial;
   parts.beacon.m.material=parts.beacon.m.material.clone();own.materials.push(parts.beacon.m.material);
   const work=findAircraftPaintwork(parts.model);
   prepObj(root);
@@ -305,9 +317,9 @@ function buildAircraftCopy(look,registration){
 // What renderFrame does for the player's aircraft (js/core/main.js), for a copy: s the flight state, c the controls
 // ({ pitch, roll, yaw }), timeS the clock of its lights (an aircraft's own phase), dt the seconds since the last call.
 function animateAircraftCopy(parts,s,c,timeS,dt){
-  parts.prop.rotation.z+=(s.crashed?0:s.rpm*95)*dt;
+  for(let i=0;i<parts.props.length;i++)parts.props[i].rotation.z+=(s.crashed?0:s.rpm*95)*dt;
   const blur=clamp((s.rpm-0.3)/0.4,0,1);
-  parts.disc.material.opacity=blur*0.9;
+  parts.discs[0].material.opacity=blur*0.9; // one material for a copy's discs
   for(let i=0;i<parts.blades.length;i++)parts.blades[i].visible=blur<0.85;
   const fd=s.flapPos/2*32*D2R;
   parts.sFL.rotation.x=fd;parts.sFR.rotation.x=fd;

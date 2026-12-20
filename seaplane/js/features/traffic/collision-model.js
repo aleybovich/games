@@ -90,22 +90,26 @@ const _pb = { x: 0, y: 0, z: 0 };
 
 /**
  * Did aircraft A and B touch while moving from (a0, b0) to (a1, b1) this frame? a0, a1, b0, b1: positions { x, y, z };
- * qa, qb: their turns now (used through the frame). shape: SHAPE (config.js).
+ * qa, qb: their turns now (used through the frame). shape: SHAPE (config.js); shapeA, shapeB: each one's own
+ * { SEGMENTS, REACH_M } when it is not the standard one (modelShape, config.js).
  */
-export function sweptContact(a0, a1, qa, b0, b1, qb, shape) {
+export function sweptContact(a0, a1, qa, b0, b1, qb, shape, shapeA, shapeB) {
+  const segmentsA = shapeA ? shapeA.SEGMENTS : shape.SEGMENTS;
+  const segmentsB = shapeB ? shapeB.SEGMENTS : shape.SEGMENTS;
+  const reachM = shapeA && shapeB ? shapeA.REACH_M + shapeB.REACH_M : shape.REACH_M;
   const rx0 = b0.x - a0.x, ry0 = b0.y - a0.y, rz0 = b0.z - a0.z;
   const rx1 = b1.x - a1.x, ry1 = b1.y - a1.y, rz1 = b1.z - a1.z;
   // the closest the centres come in the frame, on the straight relative path
   const dx = rx1 - rx0, dy = ry1 - ry0, dz = rz1 - rz0;
   const moved = Math.hypot(dx, dy, dz);
   const k = moved > 1e-9 ? clamp01(-(rx0 * dx + ry0 * dy + rz0 * dz) / (moved * moved)) : 1;
-  if (Math.hypot(rx0 + dx * k, ry0 + dy * k, rz0 + dz * k) > shape.REACH_M) return false;
+  if (Math.hypot(rx0 + dx * k, ry0 + dy * k, rz0 + dz * k) > reachM) return false;
   const steps = Math.min(64, Math.max(1, Math.ceil(moved / shape.SWEEP_STEP_M)));
   for (let i = 1; i <= steps; i++) {
     const u = i / steps;
     _pa.x = a0.x + (a1.x - a0.x) * u; _pa.y = a0.y + (a1.y - a0.y) * u; _pa.z = a0.z + (a1.z - a0.z) * u;
     _pb.x = b0.x + (b1.x - b0.x) * u; _pb.y = b0.y + (b1.y - b0.y) * u; _pb.z = b0.z + (b1.z - b0.z) * u;
-    if (shapesTouch(placeShape(shape.SEGMENTS, _pa, qa, _shapeA), placeShape(shape.SEGMENTS, _pb, qb, _shapeB))) return true;
+    if (shapesTouch(placeShape(segmentsA, _pa, qa, _shapeA), placeShape(segmentsB, _pb, qb, _shapeB))) return true;
   }
   return false;
 }

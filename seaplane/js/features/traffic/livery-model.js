@@ -1,11 +1,15 @@
-// How the traffic looks: a type (the model's proportions, as sim.aircraft.setLook takes them) and a paint scheme
+// How the traffic looks: a type (the model drawn and its proportions, as sim.aircraft.setLook takes them) and a paint scheme
 // ({ body, accent, trim, nose } as 0xRRGGBB). Pure. Bush operators' colours: none is the player's own red on white.
 
-/** Types: the model drawn as a Beaver or as the longer, wider Otter (the work game's Otter, 4.18). */
+/** Types: the Beaver, or the Sea Eagle (the work game's bigger twin, 4.18); `model` names the model drawn. */
 export const TYPES = Object.freeze([
-  Object.freeze({ id: 'beaver', span: 1, length: 1, weight: 3 }),
-  Object.freeze({ id: 'otter', span: 1.16, length: 1.3, weight: 1 }),
+  Object.freeze({ id: 'beaver', model: 'beaver', span: 1, length: 1, weight: 3 }),
+  Object.freeze({ id: 'seaeagle', model: 'seaeagle', span: 1, length: 1, weight: 1 }),
 ]);
+
+function lookOf(type, livery) {
+  return { model: type.model, span: type.span, length: type.length, paint: livery.paint };
+}
 
 export const LIVERIES = Object.freeze([
   Object.freeze({ id: 'harbour', paint: Object.freeze({ body: 0xe8e4d8, accent: 0x1f3f78, trim: 0xd8b04a, nose: 0x1f3f78 }) }),
@@ -16,7 +20,7 @@ export const LIVERIES = Object.freeze([
   Object.freeze({ id: 'forestry', paint: Object.freeze({ body: 0xc94a2b, accent: 0xf1efe8, trim: 0x2b2b2b, nose: 0x2b2b2b }) }),
 ]);
 
-/** A look for a new aircraft: { type, livery, look: { span, length, paint } }. */
+/** A look for a new aircraft: { type, livery, look: { model, span, length, paint } }. */
 export function pickLook(rand) {
   let total = 0;
   for (const t of TYPES) total += t.weight;
@@ -30,12 +34,12 @@ export function pickLook(rand) {
     }
   }
   const livery = LIVERIES[Math.floor(rand() * LIVERIES.length) % LIVERIES.length];
-  return { type: type.id, livery: livery.id, look: { span: type.span, length: type.length, paint: livery.paint } };
+  return { type: type.id, livery: livery.id, look: lookOf(type, livery) };
 }
 
 /** The look of a type and livery by name ({ type, livery }; the first of each when not known). */
 export function namedLook(choice) {
   const type = TYPES.find(t => t.id === choice.type) || TYPES[0];
   const livery = LIVERIES.find(l => l.id === choice.livery) || LIVERIES[0];
-  return { type: type.id, livery: livery.id, look: { span: type.span, length: type.length, paint: livery.paint } };
+  return { type: type.id, livery: livery.id, look: lookOf(type, livery) };
 }

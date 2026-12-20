@@ -1,7 +1,7 @@
 // A small simulation of the work mode's economy (PLAN 1.2, piece 10: the balance pass). Pure: it plays journeys
 // with the game's own models (boards, pay, slips, hangar, weather bonuses) over a list of docks, with a pilot whose
 // landings, skill scores, crashes and tows follow fixed odds, and counts the deliveries until the first upgrade and
-// the Otter. Used by tests/unit/career-balance.test.js (a made-up coast with the real cabin density) and by
+// the Sea Eagle. Used by tests/unit/career-balance.test.js (a made-up coast with the real cabin density) and by
 // tools/measure-economy.mjs (the real coast around home).
 import {
   DESTINATION_MIN_M, DESTINATION_RADIUS_M, LEVELS, LONG_HAUL_RADIUS_M, REPAIR_USD, START_MONEY_USD, TOW_USD,
@@ -29,7 +29,7 @@ export const PILOT = {
 /** Fuel & weight Real: about what a Beaver burns at cruise power (kg per minute of flight), $2 a kg on the slip. */
 export const BURN_KG_PER_MIN = 1.2;
 /** Faster aircraft: knots over the Beaver's cruise (hangar-config.js effects). */
-const SPEED_UP_KT = { otter: 13, fairings: 5, prop: 5 };
+const SPEED_UP_KT = { seaEagle: 13, fairings: 5, prop: 5 };
 const KM_PER_MIN_PER_KT = WEATHER_CRUISE_KM_PER_MIN / 95;
 
 /** A made-up coast: about `perKm2` cabins per km² (the real coast has 0.089) within `radiusM` of home, 1 km apart or more. */
@@ -96,22 +96,22 @@ function pickGrade(rand, pilot) {
 
 /** Cruise in km per minute of the hangar's aircraft with its upgrades. */
 function cruiseKmPerMin(hangar) {
-  let kt = 95 + (hangar.plane === 'otter' ? SPEED_UP_KT.otter : 0);
+  let kt = 95 + (hangar.plane === 'seaeagle' ? SPEED_UP_KT.seaEagle : 0);
   for (const id of hangar.upgrades) kt += SPEED_UP_KT[id] || 0;
   return kt * KM_PER_MIN_PER_KT;
 }
 
-const PRICES = Object.fromEntries(UPGRADES.map(item => [item.id, item.priceUsd]).concat([['otter', PLANES.otter.priceUsd]]));
-/** What a pilot buys, in order: the radio and then straight to the Otter, or everything the goal line names. */
+const PRICES = Object.fromEntries(UPGRADES.map(item => [item.id, item.priceUsd]).concat([['seaeagle', PLANES.seaeagle.priceUsd]]));
+/** What a pilot buys, in order: the radio and then straight to the Sea Eagle, or everything the goal line names. */
 export const PLANS = {
-  radioThenOtter: ['radio', 'otter'],
-  goalLine: UPGRADES.map(item => item.id).sort((a, b) => PRICES[a] - PRICES[b]).concat(['otter']),
+  radioThenSeaEagle: ['radio', 'seaeagle'],
+  goalLine: UPGRADES.map(item => item.id).sort((a, b) => PRICES[a] - PRICES[b]).concat(['seaeagle']),
 };
 
 function buy(hangar, id) {
-  if (id === 'otter') {
-    hangar.planes.push('otter');
-    hangar.plane = 'otter';
+  if (id === 'seaeagle') {
+    hangar.planes.push('seaeagle');
+    hangar.plane = 'seaeagle';
   } else {
     hangar.upgrades.push(id);
   }
@@ -139,14 +139,14 @@ const CHOOSERS = {
 /**
  * One journey. options: { docks, seed, level: 'easy' | 'normal', plan: PLANS key, choose: CHOOSERS key, conditions:
  * (rand) -> the conditions of a board (default: quiet), fuel: true (Fuel & weight Real), pilot (default PILOT), maxJobs }.
- * -> { boughtAt: deliveries when each item was bought ({ radio: 4, otter: 33, ... }), minutes, earned (by line), money,
+ * -> { boughtAt: deliveries when each item was bought ({ radio: 4, seaeagle: 33, ... }), minutes, earned (by line), money,
  * lowestUsd (the least money held after the start), ... }.
  */
 export function playJourney(options) {
   const rand = seededRandom(options.seed);
   const pilot = options.pilot || PILOT;
   const level = LEVELS[options.level];
-  const plan = PLANS[options.plan || 'radioThenOtter'].slice();
+  const plan = PLANS[options.plan || 'radioThenSeaEagle'].slice();
   const choose = CHOOSERS[options.choose || 'bestPay'];
   const lookOf = options.conditions || (() => quietConditions());
   const home = { id: 'home', name: 'Home dock', x: 0, z: 0, headingDeg: 0 };
@@ -239,7 +239,7 @@ export function median(values) {
 
 /**
  * Many journeys: options as playJourney (docks, level, plan, choose, conditions) and runs. -> medians of the
- * deliveries at each purchase, flight hours to the Otter, and the shares of the money from each line.
+ * deliveries at each purchase, flight hours to the Sea Eagle, and the shares of the money from each line.
  */
 export function playMany(options, runs = 60) {
   const results = [];
@@ -247,12 +247,12 @@ export function playMany(options, runs = 60) {
   const at = id => median(results.map(result => result.boughtAt[id] == null ? Infinity : result.boughtAt[id]));
   const sum = key => results.reduce((total, result) => total + result.earned[key], 0);
   const income = sum('pay') + sum('weather') + sum('tip') + sum('skillTip') + sum('streak');
-  const plan = PLANS[options.plan || 'radioThenOtter'];
+  const plan = PLANS[options.plan || 'radioThenSeaEagle'];
   const cards = results.reduce((total, result) => total + result.cards, 0);
   const bonusCards = results.reduce((total, result) => total + result.bonusCards, 0);
   return {
     boughtAt: Object.fromEntries(plan.map(id => [id, at(id)])),
-    hoursToOtter: median(results.map(result => result.minutes)) / 60,
+    hoursToSeaEagle: median(results.map(result => result.minutes)) / 60,
     perJobUsd: income / results.reduce((total, result) => total + result.delivered, 0),
     shares: {
       weather: sum('weather') / income,

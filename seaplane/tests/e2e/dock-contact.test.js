@@ -36,7 +36,7 @@ async function runAtDock([dock, start, pilot, seconds]) {
     sim.debug.advance(0.5);
     const p = sim.plane;
     const n = collectDockSolids(p.pos.x, p.pos.z, 12, solids); // eslint-disable-line no-undef
-    for (const probe of DOCK_PROBES) { // eslint-disable-line no-undef
+    for (const probe of playerShape().dockProbes) { // eslint-disable-line no-undef
       const v = probe.p.clone().applyQuaternion(p.q).add(p.pos);
       for (let k = 0; k < n; k++) deepest = Math.max(deepest, dockProbeDepth(solids[k], v.x, v.y, v.z, probe.r, probe.hh, way)); // eslint-disable-line no-undef
     }

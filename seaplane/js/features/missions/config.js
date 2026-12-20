@@ -133,7 +133,9 @@ export const RESCUE = Object.freeze({
   /** the figures are drawn only within this distance of the aircraft (m): beyond it they are smaller than a pixel */
   PEOPLE_VISIBLE_M: 1600,
   /* The aircraft where people get on and off (js/core/aircraft-model.js), in its own axes: metres from plane.pos,
-     +x the right wing, the nose along -z. The floats' middle lines and decks, the cabin door and the cabin floor. */
+     +x the right wing, the nose along -z. The floats' middle lines and decks, the cabin door and the cabin floor.
+     These (and the cleats, the float's width and the spreader bars below) are the standard airframe's, the Beaver's;
+     for another type shared/craft-config.js puts the type's own in their place (a party's `cfg`). */
   FLOAT_X_M: 1.35,
   FLOAT_DECK_Y_M: -1.61,
   FLOAT_FORE_Z_M: -3.0,
@@ -141,6 +143,9 @@ export const RESCUE = Object.freeze({
   DOOR_Z_M: 0.9,
   CABIN_X_M: 0.55,
   CABIN_FLOOR_UP_M: 1.15,
+  /** the engine a mechanic works at from the float, and the tank's filler in the fuselage side (m aft of plane.pos) */
+  ENGINE_Z_M: -2.0,
+  FILLER_Z_M: -0.35,
   /* The skiff comes over (skiff-model.js): rowed at this speed (m/s), harder (up to the second speed) after an
      aircraft that is drifting, turning this fast (radians/s); it rows for where the aircraft will be, looking at most
      this far ahead (s) ... */
@@ -190,6 +195,9 @@ export const RESCUE = Object.freeze({
   /** ... a float is this wide where it touches (half, m), and so are the struts and spreader bars between the floats,
       from this far ahead of plane.pos to this far aft of it (m) */
   FLOAT_HALF_WIDTH_M: 0.4,
+  /** how much wider (half, m) the floats of the aircraft flown are than those these numbers are for: 0 here; a
+      bigger type's lie that much further from a deck with their side against it (shared/craft-config.js) */
+  FLOAT_WIDER_M: 0,
   SPREADER_FORE_Z_M: -1.8,
   SPREADER_AFT_Z_M: 0.6,
   /** the floats are in the water for a skiff to meet while their decks are lower than this above it (m) */
