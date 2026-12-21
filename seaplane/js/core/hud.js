@@ -23,12 +23,13 @@ function showTargetSight(hidden,edge){
 }
 /* The HUD markers of places in the world, the target marker and the second mark, are placed by
    js/core/marker-place-model.js: a pin on the target, or an arrow at the screen's edge pointing the way to it, never
-   faded and never on the HUD's boxes (the instruments, the objective panel, the nav map, a button, another panel, the
-   throttle by its column and its read-outs: the throttle's own box is mostly open view). The boxes' places and the
-   markers' sizes are read a few times a second (MARKER_BOXES.everyS), not on every update. */
+   faded and never on the HUD's boxes (the instruments, the objective panel, the nav map, a button, the Reset view
+   button under MAP while it shows, another panel, the throttle by its column and its read-outs: the throttle's own
+   box is mostly open view). The boxes' places and the markers' sizes are read a few times a second
+   (MARKER_BOXES.everyS), not on every update. */
 const MARKER_PLACE=defaultMarkerPlaceConfig();
 const MARKER_BOXES={everyS:0.25,sinceS:Infinity,n:0,box:new Float32Array(4*32),w:40,h:40,
-  selector:'.tl .inst,#b-view-reset,#slot-left>*,#slot-top-center>*,#obj,.tr .btn,#nav,.toast.on,#slot-card>*,#coach,.thr-col,.thr .rd,.br .btn,#slot-bottom-left>*,#slot-bottom>*'};
+  selector:'.tl .inst,#slot-left>*,#slot-top-center>*,#obj,.tr .btn,#nav,.toast.on,#slot-card>*,#coach,.thr-col,.thr .rd,.br .btn,#slot-bottom-left>*,#slot-bottom>*'};
 function readMarkerBlockers(){
   const y=MARKER_BOXES,max=y.box.length/4;y.n=0;
   for(const el of document.querySelectorAll(y.selector)){
@@ -86,8 +87,7 @@ function updateMark2(){
   const k=(m.label?m.label+' · ':'')+distanceText(d);if(MARK2.k.textContent!==k)MARK2.k.textContent=k;
 }
 /* A phone held upright: the objective and the nav map stand under the left slot (css/base.css, --pt-y). The slot is
-   one row high as a rule; when it holds more, or stands lower under the Reset view button, they all go down by the
-   difference (--pt-more). The button alone, with the slot empty, fits over them. */
+   one row high as a rule; when it holds more, they all go down by the difference (--pt-more). */
 const PORTRAIT_PHONE=matchMedia('(orientation:portrait) and (pointer:coarse)');
 const SLOT_CLEAR_PX=6;
 let portraitMorePx=0;
@@ -101,8 +101,7 @@ function fitUnderLeftSlot(){
   portraitMorePx=more;
   document.documentElement.style.setProperty('--pt-more',more+'px');
 }
-// the slot's own size, and the Reset view button over it (js/core/orbit-cam.js), which moves the slot down as it shows
-if(window.ResizeObserver){const seen=new ResizeObserver(fitUnderLeftSlot);seen.observe($('slot-left'));seen.observe($('b-view-reset'));}
+if(window.ResizeObserver)new ResizeObserver(fitUnderLeftSlot).observe($('slot-left'));
 window.addEventListener('resize',fitUnderLeftSlot);
 
 function updateHUD(dt){

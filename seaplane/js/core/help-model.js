@@ -93,7 +93,7 @@ function helpScreen(w){
     }),
     {term:'Messages',text:'Short lines at the top. '+w.tap+' one to close it.'},
     {term:'Look around',text:w.by({keys:'Drag the view with the mouse',tilt:'Drag the view with one finger',stick:'Slide two fingers on the view'})
-      +' to swing the camera round the aircraft. It stays where you put it, in both views. {Reset view}, under the speed and height, brings it back behind.'},
+      +' to swing the camera round the aircraft. It stays where you put it, in both views. {↺}, the square button under {Map}, brings it back behind.'},
     {term:'Camera',text:'{Cam}'+w.key('`C`')+' switches between the chase and the wide view.'},
   ]};
 }

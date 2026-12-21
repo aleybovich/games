@@ -3,9 +3,11 @@
 // camera round the aircraft (to the side, to the front) and up, never under the water; a finger flying the stick
 // keeps it; the map, the throttle and the buttons start nothing; without the stick (tilt) one finger drags, and a
 // mouse drags on a desktop. The view stays where it was put: no timer brings it back, the CAM button and a reset of
-// the flight keep it, and only the Reset view button (shown while the view is turned, clear of the HUD's boxes and
-// the stick zone) eases it back behind; its tap moves no stick and starts no orbit. A new load of the page starts
-// behind the aircraft. There is no cabin view: an old saved session's camera 1 comes back as the chase camera.
+// the flight keep it, and only the Reset view button eases it back behind: a square button with the icon alone,
+// right under MAP, shown while the view is turned, clear of the HUD's boxes, the toast and the nav map, over the
+// stick zone where it reaches it; nothing in the HUD moves when it comes or goes (upright, sideways, a desktop); its
+// tap moves no stick and starts no orbit. A new load of the page starts behind the aircraft. There is no cabin view:
+// an old saved session's camera 1 comes back as the chase camera.
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -86,25 +88,111 @@ const backBehind = () => game.evaluate(() => {
 
 /* ---------- the Reset view button ---------- */
 
-/** Page side: the button, where to tap it, and the HUD boxes (and the stick zone) it lies on: none, when it is placed well. */
+/**
+ * Page side: the button, where to tap it, the MAP button over it, the HUD boxes it lies on (none, when it is placed
+ * well) and whether a touch anywhere on it is its own (the stick zone is under it where it reaches the zone).
+ */
 function resetButtonState() {
   const el = document.getElementById('b-view-reset');
   const r = el.getBoundingClientRect();
   const shown = !el.hidden && el.getClientRects().length > 0;
   const boxes = '.tl .inst,#slot-left>*,#slot-top-center>*,#obj,.tr .btn,#nav,.toast.on,#slot-card>*,#coach,.thr-col,.thr .rd,'
-    + '.br .btn,#slot-bottom-left>*,#slot-bottom>*,#stickzone';
+    + '.br .btn,#slot-bottom-left>*,#slot-bottom>*';
   const on = [];
   if (shown) {
     for (const box of document.querySelectorAll(boxes)) {
+      if (box === el) continue;
       const q = box.getBoundingClientRect();
       if (q.width && q.height && q.left < r.right && q.right > r.left && q.top < r.bottom && q.bottom > r.top) on.push(box.id || box.className);
     }
   }
-  const top = shown ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null;
+  // its middle, the middle of each edge and a point inside each rounded corner
+  const mx = r.left + r.width / 2, my = r.top + r.height / 2;
+  const points = [[mx, my], [mx, r.top + 1], [mx, r.bottom - 1], [r.left + 1, my], [r.right - 1, my],
+    [r.left + 3, r.top + 3], [r.right - 3, r.top + 3], [r.left + 3, r.bottom - 3], [r.right - 3, r.bottom - 3]];
+  const own = ([x, y]) => { const top = document.elementFromPoint(x, y); return !!top && top.closest('#b-view-reset') === el; };
+  const zone = document.getElementById('stickzone'), z = zone.getBoundingClientRect();
+  const map = document.getElementById('b-map').getBoundingClientRect();
   return {
-    shown, x: r.left + r.width / 2, y: r.top + r.height / 2, width: r.width, height: r.height, on,
-    takesTheTap: !!top && top.closest('#b-view-reset') === el, inView: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
+    shown, x: r.left + r.width / 2, y: r.top + r.height / 2, left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height, on,
+    takesTheTap: shown && points.every(own), inView: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
+    reachesStickZone: shown && !zone.hidden && z.left < r.right && z.right > r.left && z.top < r.bottom && z.bottom > r.top,
+    map: { left: map.left, top: map.top, right: map.right, bottom: map.bottom },
+    label: el.getAttribute('aria-label'), title: el.title, text: el.textContent.trim(), icon: !!el.querySelector('svg'),
   };
+}
+/**
+ * Page side: every HUD box that shows, by name, without the Reset view button: what must not move when it comes or
+ * goes. (Not the toast, nor the column it is the last box of: its box follows its text, shown or not.)
+ */
+function hudBoxes() {
+  const boxes = {};
+  const selector = '.tl .inst,#slot-left,#slot-left>*,#slot-top-center>*,#obj,.tr,.tr .btn,#nav,#slot-card>*,.thr-col,.thr .rd,.br .btn,#slot-bottom-left>*,#slot-bottom>*';
+  for (const [i, el] of [...document.querySelectorAll(selector)].entries()) {
+    if (el.id === 'b-view-reset') continue;
+    const r = el.getBoundingClientRect();
+    if (r.width && r.height) boxes[i + ' ' + (el.id || el.className)] = [r.left, r.top, r.right, r.bottom];
+  }
+  return boxes;
+}
+/** Page side: turns the view (the button shows) or puts it back behind (it hides), as a drag and Reset view leave it. */
+function turnView(on) {
+  /* global orbitCamDrag, orbitCamRelease */
+  orbitCamReset(ORBIT_CAM);
+  if (on) {
+    orbitCamDrag(ORBIT_CAM, ORBIT_CAM_CFG, 120, -20);
+    orbitCamRelease(ORBIT_CAM);
+  }
+  syncOrbitResetButton();
+  return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+}
+/** Page side: the nav map shown or hidden (the MAP button). */
+function showNavMap(on) {
+  const button = document.getElementById('b-map');
+  if ((button.getAttribute('aria-pressed') === 'true') !== on) button.click();
+}
+/** The longest lines the toast says (tests/e2e/ui.test.js). */
+const LONG_TOASTS = ['250 kg of drill cores aboard. Too heavy to get out? UNLOAD leaves crates.',
+  'Poor landing · F\u00a035\u00a0· Nose-down touchdown (-3°): the float bows can dig in.'];
+/**
+ * The button's place in the layout `page` shows now (`label` names it), the view turned by the caller's `turn`: a
+ * square of 44 px or more right under MAP, clear of every HUD box with the nav map shown and hidden and with the
+ * longest toasts, every touch on it its own; and no HUD box moves when it comes or goes.
+ */
+async function assertButtonPlace(page, label) {
+  for (const mapShown of [true, false]) {
+    const where = `${label}, the map ${mapShown ? 'shown' : 'hidden'}`;
+    await page.evaluate(showNavMap, mapShown);
+    await page.evaluate(turnView, false);
+    const before = await page.evaluate(hudBoxes);
+    assert.equal((await page.evaluate(resetButtonState)).shown, false, `${where}: behind the aircraft, no button`);
+    await page.evaluate(turnView, true);
+    const button = await page.evaluate(resetButtonState);
+    assert.equal(button.shown, true, `${where}: the view is turned, the button shows`);
+    assert.deepEqual(await page.evaluate(hudBoxes), before, `${where}: no HUD box moved when the button came`);
+    assert.ok(Math.abs(button.width - button.height) < 0.01 && button.height >= 44, `${where}: a square, 44 px or more: ${button.width} x ${button.height}`);
+    assert.ok(button.height >= button.map.bottom - button.map.top, `${where}: no lower than MAP | CAM | MENU`);
+    assert.ok(button.top >= button.map.bottom && button.top - button.map.bottom <= 8, `${where}: right under the row: ${button.top} under ${button.map.bottom}`);
+    assert.ok(button.left >= button.map.left - 0.5 && button.left < button.map.right, `${where}: under MAP: ${button.left} in ${button.map.left}..${button.map.right}`);
+    assert.deepEqual(button.on, [], `${where}: clear of every HUD box`);
+    assert.ok(button.takesTheTap && button.inView, `${where}: on screen, every touch on it its own`);
+    for (const message of LONG_TOASTS) {
+      await page.evaluate(text => window.SeaplaneSim.ui.toast(text, 60), message);
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      const toasted = await page.evaluate(resetButtonState);
+      assert.deepEqual(toasted.on, [], `${where}: clear of the toast "${message.slice(0, 20)}..."`);
+      const hud = await page.evaluate(() => {
+        const rect = id => { const r = document.getElementById(id).getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, shown: r.width > 0 }; };
+        return { toast: rect('toast'), nav: rect('nav'), obj: rect('obj') };
+      });
+      const hit = (a, b) => a.shown && b.shown && a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+      assert.ok(!hit(hud.toast, hud.nav) && !hit(hud.toast, hud.obj), `${where}: the toast is clear of the map and the objective ${JSON.stringify(hud)}`);
+    }
+    await page.evaluate(() => window.SeaplaneSim.ui.toast(null));
+    await page.evaluate(turnView, false);
+    assert.deepEqual(await page.evaluate(hudBoxes), before, `${where}: no HUD box moved when the button went`);
+  }
+  await page.evaluate(showNavMap, true);
 }
 const resetButton = () => game.evaluate(resetButtonState);
 /** One finger taps (x, y) with no other finger on the screen. */
@@ -124,11 +212,11 @@ const resetS = () => game.evaluate(() => /* global ORBIT_CAM_CFG */ ORBIT_CAM_CF
 /* ---------- the chase camera ---------- */
 
 test('two fingers slid sideways swing the camera round the aircraft, to the side and to the front, without the stick', async () => {
-  const where = await game.evaluate(() => [document.elementFromPoint(120, 330).id, document.elementFromPoint(220, 330).id]);
+  const where = await game.evaluate(() => [document.elementFromPoint(120, 345).id, document.elementFromPoint(220, 345).id]);
   assert.deepEqual(where, ['gl', 'stickzone'], 'one finger on the bare view, one on the stick zone');
   const start = await view();
   assert.ok(Math.abs(start.aroundDeg) < 1, `behind the aircraft: ${start.aroundDeg}`);
-  const a = { id: 1, x: 120, y: 330 }, b = { id: 2, x: 220, y: 330 };
+  const a = { id: 1, x: 120, y: 345 }, b = { id: 2, x: 220, y: 345 }; // under the task card and the nav map
   await send('touchStart', [a]);
   await send('touchStart', [a, b]);
   await slide([a, b], -15, 0, 10); // 150 px to the left
@@ -159,7 +247,7 @@ test('two fingers slid sideways swing the camera round the aircraft, to the side
   await backBehind();
 });
 
-test('let go: the view stays where it was put, with no timer back, and the Reset view button shows, clear of the HUD', async () => {
+test('let go: the view stays where it was put, with no timer back, and the Reset view button shows under MAP, clear of the HUD', async () => {
   assert.equal((await resetButton()).shown, false, 'behind the aircraft: no button');
   const a = { id: 1, x: 100, y: 300 }, b = { id: 2, x: 160, y: 300 };
   await send('touchStart', [a]);
@@ -181,10 +269,13 @@ test('let go: the view stays where it was put, with no timer back, and the Reset
   assert.ok(Math.abs(still.aroundDeg - turned.aroundDeg) < 0.5 && Math.abs(still.aroundDeg) > 25, `still a side view: ${still.aroundDeg}`);
   const button = await resetButton();
   assert.equal(button.shown, true, 'the button stays while the view is turned');
-  assert.deepEqual(button.on, [], 'clear of every HUD box and outside the stick zone');
+  assert.deepEqual(button.on, [], 'clear of every HUD box');
+  assert.equal(button.reachesStickZone, false, 'upright: above the stick zone');
   assert.ok(button.takesTheTap && button.inView, 'on screen, nothing over it');
-  assert.ok(button.height >= 26 && button.width < 150, `small, and big enough for a finger: ${button.width} x ${button.height}`);
-  assert.equal(await game.evaluate(() => document.getElementById('b-view-reset').textContent), 'Reset view');
+  assert.ok(Math.abs(button.width - button.height) < 0.01 && button.height >= 44, `a square big enough for a thumb: ${button.width} x ${button.height}`);
+  assert.ok(button.top >= button.map.bottom && button.top - button.map.bottom <= 8, `right under MAP | CAM | MENU: ${button.top}`);
+  assert.ok(button.left >= button.map.left - 0.5 && button.left < button.map.right, `under MAP: ${button.left} in ${button.map.left}..${button.map.right}`);
+  assert.deepEqual([button.label, button.title, button.text, button.icon], ['Reset view', 'Reset view', '', true], 'the icon alone, named for a screen reader');
   await game.screenshot(path.join(ARTIFACTS, 'orbit-reset-button-phone.png'), { frames: 2 });
 });
 
@@ -288,6 +379,87 @@ test('a thumb flying the stick keeps it while another finger taps Reset view', a
   await backBehind();
 });
 
+test('the button\'s place under MAP is kept free upright and sideways: nothing moves when it comes or goes', async () => {
+  // an aircraft panel in the left slot and a wind chip, as the career game shows them; the free flight has a task card
+  await game.evaluate(() => {
+    const sim = window.SeaplaneSim;
+    const instrument = (label, value, sub) => {
+      const el = document.createElement('div');
+      el.className = 'inst sm';
+      el.innerHTML = `<div class="lbl">${label}</div><div class="val">${value}</div><div class="sub">${sub}</div>`;
+      return el;
+    };
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;gap:4px';
+    row.append(instrument('FUEL', '260<small>kg</small>', '3 h 10'), instrument('LOAD', '760<small>kg</small>', 'gross 3020'));
+    const chip = document.createElement('div');
+    chip.className = 'chip';
+    chip.innerHTML = '<span class="lbl">WIND</span><span>270° 12 kt</span>';
+    window.testOrbitWidgets = [sim.ui.addHudWidget({ id: 'test-orbit-panel', slot: 'left', element: row }),
+      sim.ui.addHudWidget({ id: 'test-orbit-wind', slot: 'top-center', element: chip })];
+  });
+  try {
+    for (const text of ['small', 'medium']) {
+      await game.evaluate(size => window.SeaplaneSim.ui.setTextSize(size), text);
+      await assertButtonPlace(game, `upright 390 x 844, text ${text}`);
+      await game.evaluate(turnView, true);
+      const upright = await resetButton();
+      // the left slot's edge (12 + 196 px, 216 at Text size Medium) and 6 px: the row is wider than the place under it in the test's font
+      const edge = (text === 'medium' ? 228 : 208) + 6;
+      assert.ok(Math.abs(upright.left - Math.max(upright.map.left, edge)) < 0.6, `in line with MAP's left edge, or at the left slot's limit: ${upright.left}, MAP ${upright.map.left}`);
+      const toast = await game.evaluate(async message => {
+        window.SeaplaneSim.ui.toast(message, 60);
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const r = document.getElementById('toast').getBoundingClientRect();
+        window.SeaplaneSim.ui.toast(null);
+        return { top: r.top, left: r.left };
+      }, LONG_TOASTS[0]);
+      assert.ok(toast.top >= upright.bottom, `upright: the toast stands under the button's place: ${toast.top} under ${upright.bottom}`);
+      await game.evaluate(turnView, false);
+    }
+    await game.evaluate(size => window.SeaplaneSim.ui.setTextSize(size), 'small');
+
+    // a wider phone: the row fits over the free place, the left edges are in line
+    await game.setSize({ width: 430, height: 932 });
+    await assertButtonPlace(game, 'upright 430 x 932');
+    await game.evaluate(turnView, true);
+    const wide = await resetButton();
+    assert.ok(Math.abs(wide.left - wide.map.left) < 0.6, `its left edge in line with MAP's: ${wide.left}, ${wide.map.left}`);
+    await game.evaluate(turnView, false);
+
+    // sideways: the nav map stands under the button's place, over the flaps
+    await game.setSize({ width: 844, height: 390 });
+    await assertButtonPlace(game, 'sideways 844 x 390');
+    await game.evaluate(turnView, true);
+    const sideways = await resetButton();
+    const under = await game.evaluate(() => {
+      const rect = id => { const r = document.getElementById(id).getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; };
+      return { nav: rect('nav'), flaps: rect('b-flaps'), column: document.querySelector('.tc').getBoundingClientRect().right, half: parseFloat(getComputedStyle(document.querySelector('.tc')).maxWidth) / 2 };
+    });
+    assert.ok(under.nav.top >= sideways.bottom && under.nav.top - sideways.bottom <= 8, `the map right under the button's place: ${under.nav.top} under ${sideways.bottom}`);
+    assert.ok(under.nav.bottom <= under.flaps.top, `and over the flaps: ${under.nav.bottom}, ${under.flaps.top}`);
+    assert.ok(Math.abs(sideways.left - Math.max(sideways.map.left, 422 + under.half + 6)) < 0.6,
+      `in line with MAP's left edge, or 6 px clear of the top-centre column at its widest: ${sideways.left}, MAP ${sideways.map.left}`);
+    await game.screenshot(path.join(ARTIFACTS, 'orbit-reset-button-sideways.png'), { frames: 2 });
+    // the button's lower edge reaches the stick zone's box: the button is over it, and a tap there is the button's
+    assert.equal(sideways.reachesStickZone, true, 'sideways the stick zone starts higher than the button ends');
+    assert.equal(sideways.takesTheTap, true);
+    await tap(sideways.x, sideways.bottom - 2);
+    const pressed = await view();
+    assert.equal(await game.evaluate(() => ORBIT_CAM.easing), true, 'a tap on its lower edge resets the view');
+    assert.deepEqual([pressed.stickId, pressed.stickX, pressed.stickY], [null, 0, 0], 'and moves no stick');
+    assert.deepEqual([pressed.gesture, pressed.held], ['idle', false], 'and starts no orbit');
+  } finally {
+    await game.evaluate(() => {
+      window.testOrbitWidgets.forEach(widget => widget.remove());
+      window.SeaplaneSim.ui.setTextSize('small');
+      window.SeaplaneSim.ui.toast(null);
+    });
+    await game.setSize({ width: 390, height: 844 });
+    await backBehind();
+  }
+});
+
 test('a second finger turns the view: the stick lets go at once and stays off until the fingers lift', async () => {
   const s = { id: 5, x: 300, y: 650 };
   await send('touchStart', [s]);
@@ -373,7 +545,7 @@ test('without the stick (tilt) one finger drags; a mouse drags on the view', asy
   await backBehind();
 });
 
-test('a desktop: a mouse drag turns the view, it stays, and the Reset view button under the instruments brings it back', async () => {
+test('a desktop: a mouse drag turns the view, it stays, and the Reset view button under MAP brings it back', async () => {
   const desktop = await launchGame({ size: 'desktop' });
   try {
     await desktop.startTask('free', { seed: 1 });
@@ -398,7 +570,11 @@ test('a desktop: a mouse drag turns the view, it stays, and the Reset view butto
     assert.equal(button.shown, true);
     assert.deepEqual(button.on, [], 'clear of every HUD box');
     assert.ok(button.takesTheTap && button.inView);
+    assert.ok(Math.abs(button.left - button.map.left) < 0.6, `its left edge in line with MAP's: ${button.left}, ${button.map.left}`);
     await desktop.screenshot(path.join(ARTIFACTS, 'orbit-reset-button-desktop.png'), { frames: 2 });
+    await assertButtonPlace(desktop, 'a desktop');
+    await desktop.evaluate(turnView, true);
+    await desktop.evaluate(yawWas => { ORBIT_CAM.yaw = yawWas; ORBIT_CAM.pitch = 0; }, turned); // as the mouse left it
     await desktop.page.mouse.click(button.x, button.y);
     await frame();
     assert.equal((await desktop.evaluate(resetButtonState)).shown, false, 'clicked: hidden');

@@ -3778,23 +3778,46 @@ stick does: only where the drawn frame's camera stands (the golden trajectories 
   piece 34 (`holdS`, `returnS`) are gone. `orbitCamRelease` only ends the drag (and wraps the yaw to -π..π, the same
   view).
 - **Reset view, the only way back.** While the view is off the default (`orbitCamResetOffered`: yaw or pitch not 0
-  and no ease back under way) a small button **Reset view** (`#b-view-reset`, `.btn.view-reset`, `index.html`,
-  `css/base.css`) shows in the HUD, from the first move of the drag, the fingers still down. Pressed, it hides at
+  and no ease back under way) a square button with the ↺ icon alone, **Reset view** by its `aria-label` and `title`
+  (`#b-view-reset`, `.btn.view-reset`, `index.html`, `css/base.css`), shows in the HUD, from the first move of the
+  drag, the fingers still down. Pressed, it hides at
   once and the view eases back behind the aircraft in 0.5 s, smoothstep (`resetS`, `orbitCamEaseBack`,
   `orbitCamStep`), the short way round (the yaw is wrapped first). A new drag stops the ease where it is: the view
   stays there and the button is back. A second press on its way back changes nothing. The times are real seconds of
   drawn frames (the dt `renderFrame` gets): the orbit is the pilot's eye, not the simulation, and Turbo does not
   hurry it.
-  - *Where it is.* In the top-left column, right under the IAS / ALT boxes and above the `left` slot (section 6):
-    at 12, 77 to 131, 105 px on a phone (upright 390x844 and sideways 844x390; 12, 84 on a desktop), 28 px high.
-    That place is left of the stick zone in both phone layouts, and clear of the objective panel, the toast, the
-    nav map, MAP | CAM | MENU, the throttle and the `bottom` slot's Complete note; the button never moves, so the
-    pilot finds it in the same place. What the `left` slot holds (the fuel and load boxes, the radio card of a
-    distress call) stands under it. On an upright phone, where the objective panel and the nav map stand under the
-    `left` slot, the button alone fits in the free row over them; with the slot in use they go down by the button's
-    height (`--pt-more`, `fitUnderLeftSlot` in `js/core/hud.js`, which watches the button too). The target marker
-    keeps clear of it like any HUD box (`MARKER_BOXES`). Near CAM was not possible: the nav map is under it
-    sideways and the toast upright.
+  - *Where it is.* Right under MAP | CAM | MENU, at the row's left end: under MAP, the left edges in line, where
+    the right thumb finds it (the owner: "Should be a square button in the left corner under map cam menu buttons.
+    Easy to see, easy to press"; its first place, a wide text button under IAS / ALT that pushed the left column
+    down 34 px, was "very inconvenient"). It is a child of the row's box (`.tr`), placed under it: 44 x 44 px
+    (`--rv`) in every layout, 6 px under the row (49 to 93 px from the top; 51 to 95 at Text size Medium, where the
+    row is 2 px higher). With the game's own font its left edge is MAP's: 241 px on an upright phone 390x844, 665
+    px sideways 844x390, 921 px on a desktop 1100x620.
+  - *Its place is kept free, so nothing moves.* The place is empty while the button is hidden, and no HUD box moves
+    when it comes or goes (the 34 px `--pt-more` shift of its first place is gone; `fitUnderLeftSlot` in
+    `js/core/hud.js` watches the `left` slot alone again). What stood under the row stands under the button's place
+    now (`--under-rv`, 98 px from the top, 100 at Text size Medium): **the nav map** sideways and on a desktop (it
+    was at 54 px), and on an upright phone **the toast** (it was at 50 px), with the objective panel and the nav map
+    under the toast's room (`--pt-y`: 162 px, 188 at Text size Medium; they were at 142 and 150). That room
+    (`--pt-toast`, 64 px, 88 at Medium, 13 px more on a screen under 381 px wide) holds the longest toast in a
+    fallback font as wide as the test browser's: four lines, five at Medium. Sideways, the top-centre column keeps
+    its map-shown width (`--tc-half`) with the map hidden too, so a wide card never reaches the place.
+  - *Where the row is wider than the free place under it* (a fallback font wider than Barlow Condensed, the Level
+    button of tilt steering, a narrow screen) the button does not follow MAP's left edge into another box: it stands
+    6 px clear of the top-centre column at its widest (sideways and on a desktop) or of the `left` slot's edge (an
+    upright phone: 214 px from the left, 234 at Medium). In the test browser's font that is 214 px upright at
+    390x844 (MAP's edge is at 207) and 650 px sideways at 844x390 (MAP's at 632); on a 430 px wide phone and on a
+    desktop the edges are in line there too.
+  - *A phone held sideways, 430 px high or less.* The nav map under the button's place must end over the flaps, so
+    its side is `clamp(110px, 100vh - 240px, 150px)`: 150 px at 390 px high as before, 135 at 375, 120 at 360. The
+    large map (`.nav.lg`) has the same limit there (`min(100vh - 240px, 42vw)`): it is 150 px at 390 px high (it was
+    185), 190 at 430; where the screen is higher its limit is `100vh - 249px` in place of `100vh - 205px`, and from
+    560 px high it stands at 126 px as before. A large map that is no larger than the normal one on a sideways
+    phone 390 px high is the price of the button's free place; the pilot can still drag the map anywhere.
+  - *Over the stick zone.* Sideways the stick zone starts at 22% of the height (86 px at 390), 7 px higher than the
+    button ends. The button is above the zone (`z-index: 3`, like the nav map), so a touch anywhere on it is the
+    button's and never the stick's. Upright the zone starts far below it.
+  - The target marker keeps clear of it like any HUD box (`MARKER_BOXES`: it is one of the `.tr .btn`).
   - *Its touch.* The button is an element of its own over the view: its touch reaches neither `#gl` nor the stick
     zone, so it starts no orbit and moves no stick. It acts on `click` (a finger alone, the mouse, the keyboard).
     A finger that taps it while another finger is on the screen (the thumb flying the stick) gets no click from
@@ -3813,10 +3836,14 @@ stick does: only where the drawn frame's camera stands (the golden trajectories 
   short way round, a drag that stops it, the button's rule, the geometry, the gesture and the stick's fingers),
   `tests/e2e/orbit-camera.test.js` (CDP touches on a phone held upright: to the side, to the front, up and down,
   the stick kept or handed back, the map, throttle and buttons left alone, tilt, the mouse; the view still turned
-  well past the old 3.6 s with the button shown clear of every HUD box and the stick zone; CAM, the C key, a reset
-  of the flight and the menu keep the turn; a tap on Reset view eases back and hides the button, moves no stick and
-  starts no orbit; a drag stops the ease; a second finger's tap with the thumb on the stick; a desktop with the
-  mouse; a new load starts behind; pictures `tests/artifacts/orbit-*.png`), `tests/unit/session-model.test.js` and
+  well past the old 3.6 s with the button shown: a square of 44 px right under MAP, the icon alone, named Reset
+  view; CAM, the C key, a reset of the flight and the menu keep the turn; a tap on Reset view eases back and hides
+  the button, moves no stick and starts no orbit; a drag stops the ease; a second finger's tap with the thumb on the
+  stick; the button's place upright at 390x844 (Small and Medium) and 430x932, sideways at 844x390 and on a
+  desktop, the map shown and hidden: no HUD box moves when it comes or goes, it lies on no HUD box, the longest
+  toasts and the nav map keep clear of it and of each other, every touch on it is its own, and sideways a tap on
+  its lower edge, over the stick zone, moves no stick; a desktop with the mouse; a new load starts behind;
+  pictures `tests/artifacts/orbit-*.png`), `tests/unit/session-model.test.js` and
   `tests/e2e/session.test.js` (an old camera 1).
 
 ### 4.26 Air traffic: `sim.service('traffic')`, `sim.world.createAircraftBody`, `sim.world.aircraftCopy`
@@ -4312,7 +4339,7 @@ and on desktop; `tests/e2e/ui.test.js` checks this with two widgets in every slo
 
 | Slot | Where | Room | Use |
 |---|---|---|---|
-| `left` | a column under the IAS / ALT instruments (under the Reset view button while the view is turned, 4.25) | 196 px wide (216 at Text size Medium, where the top bar narrows to keep clear); about 130 px high on a phone (two `.inst.sm`) | small instruments: the aircraft panel (fuel, load, engine out) takes one row |
+| `left` | a column under the IAS / ALT instruments | 196 px wide (216 at Text size Medium, where the top bar narrows to keep clear); about 130 px high on a phone (two `.inst.sm`) | small instruments: the aircraft panel (fuel, load, engine out) takes one row |
 | `top-center` | a row at the top, centred | the top bar is at most 60% of the width; keep to two short chips | wind, clock |
 | `bottom-left` | a row to the right of the power read-out, wrapping upward | `max(120px, 45vw - 170px)` wide | money, timers |
 | `throttle` | under the power lever, as wide as its box | one button | the engine switch |
@@ -4334,8 +4361,8 @@ through them), and stack in the top-centre column under the chips: the task card
 slip for 6 s after UNLOAD, the lesson caption), then the toast. So they stay clear of the aircraft, the
 instruments, the `left` slot (fuel, load, engine), the nav map, the throttle and the buttons. On a phone held
 sideways (430 px high or less) the task card steps aside while a card shows, so the column stays above the
-aircraft. On an upright phone the toast is at the top right under MAP | CAM | MENU, above the nav map, and the task
-card and the `card` slot are at the left edge. The top-centre row keeps the height of MAP | CAM | MENU (less its
+aircraft. On an upright phone the toast is at the top right under MAP | CAM | MENU and the place of the Reset view
+button (4.25), above the nav map, and the task card and the `card` slot are at the left edge. The top-centre row keeps the height of MAP | CAM | MENU (less its
 gap) even without chips, so the objective panel never rises beside those buttons. A tap anywhere on a message closes
 it and reaches nothing under it (`sim.ui.tapToClose`, 4.8). `tests/e2e/ui.test.js` checks a long toast at 1280x720,
 844x390 and 390x844 against the aircraft, the controls and the HUD boxes, and the tap on each kind of message.
@@ -4348,8 +4375,8 @@ like the messages); the second mark (`sim.map.setMark`, 4.9) is the HUD's `#mk2`
 `school.css` and `career.css`). Every control scheme works this way up (the touch stick does not care, and tilt reads
 the phone in the screen's own frame via `screen.orientation.angle`, `js/core/input.js`), so nothing asks the pilot to
 turn the phone; the HUD is laid out for the narrow screen, top to bottom: IAS and ALT with a compact MAP | CAM | MENU
-row that clears them and the toast under that row, the Reset view button while the view is turned (4.25), the `left`
-slot; from `--pt-y` (142 px, 150 at Text size Medium) the
+row that clears them, under that row the place of the Reset view button (kept free, 4.25) and under it the toast, the
+`left` slot under IAS and ALT; from `--pt-y` (162 px, 188 at Text size Medium: the toast's room ends there) the
 wind chip, the objective panel and the `card` slot (the pay slip, the school's caption) at the left (178 px wide
 while the map shows) and the nav map at the right beside them; the flash
 at mid-height; then the throttle, readouts and buttons. The action button stands
