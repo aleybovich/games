@@ -136,7 +136,8 @@ test('a card keeps the conditions it was drawn in: clear skies again, and a relo
   assert.deepEqual(await game.evaluate(boardOf, 'home'), homeBoard, 'the same bonuses in clear weather');
   const saved = await game.evaluate(() => JSON.parse(localStorage.getItem('ff.career')).work.outlook);
   assert.equal(saved.round, 0);
-  for (const card of homeBoard) assert.equal(saved.cards[card.id].weather, 'fog', 'kept with the journey: ' + card.id);
+  // kept under the card's id and where it goes (outlook-model.js keptKey)
+  for (const card of homeBoard) assert.equal(saved.cards[card.id + '>' + card.dest].weather, 'fog', 'kept with the journey: ' + card.id);
 
   await game.reload();
   assert.deepEqual(await game.evaluate(boardOf, 'home'), homeBoard, 'after a reload, before Continue');

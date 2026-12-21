@@ -14,7 +14,8 @@ import {
 } from './config.js';
 import { boardAt } from './board-model.js';
 import { km, money, paidText } from './format-model.js';
-import { pilotRegistrations } from './company-model.js';
+import { claimJob, isClaimed, releaseJob, unclaimed } from './board-claims-model.js';
+import { nextBoardPostS, slotRounds } from './posting-model.js';
 import { buy, buyBlock, capacityOf, fitSpecOf, fly, flyBlock, paintBlock, priceOf, showsHangarOnMenu, usePaint } from './hangar-model.js';
 import { endLeg } from './events-model.js';
 import { cargoText, jobTitle } from './job-model.js';
@@ -250,14 +251,14 @@ export function createJourney(sim, state, save, docks, discovery, level, skills)
   }
 
   /**
-   * Buys an upgrade (fitted at once), an aircraft (a new one for the fleet, flown at once; its registration clear of
-   * Coast Air's pilots' aircraft) or a paint (put on at once) at a dock. -> null, or why not (hangar-model.js buyBlock).
+   * Buys an upgrade (fitted at once), an aircraft (a new one for the fleet, flown at once) or a paint (put on at once)
+   * at a dock. -> null, or why not (hangar-model.js buyBlock).
    */
   function buyItem(id) {
     const block = buyBlock(work.hangar, id, hangarFacts());
     if (block) return block;
     spend(work, priceOf(id));
-    buy(work.hangar, id, pilotRegistrations(work.company));
+    buy(work.hangar, id);
     equip();
     moneyMoved(-priceOf(id), 'hangar');
     sim.emit('career:bought', { id, hangar: copy(work.hangar) });
@@ -294,6 +295,7 @@ export function createJourney(sim, state, save, docks, discovery, level, skills)
   function lose(reason) {
     const job = loseJob(work);
     if (!job) return null;
+    releaseJob(work.company.claims, job.id); // back on its board while its slot still posts it
     log('Job lost · ' + jobTitle(job), LOST_TEXT[reason] || reason, { jobId: job.id, reason });
     sim.emit('job:lost', { job: copy(job), reason });
     return job;
@@ -316,8 +318,13 @@ export function createJourney(sim, state, save, docks, discovery, level, skills)
     saveHere();
   }
 
-  /** The input of the board model for `dock` now, or null while its destinations are being looked up. */
-  function boardInput(dock) {
+  /**
+   * The input of the board model for `dock` at clock `clockS` (the company's played time: each slot's card as posted
+   * then, posting-model.js), or null while its destinations are being looked up. withOutlook: the cards carry their
+   * weather and wind bonus (the player's boards; the conditions of a card seen for the first time are kept while it is
+   * posted); without it (a captain's look) nothing is kept and no card has a bonus, the cards the same.
+   */
+  function boardInput(dock, withOutlook, clockS) {
     const destinations = docks.destinationsNow(dock);
     if (!destinations) return null;
     const carries = capacity();
@@ -325,13 +332,13 @@ export function createJourney(sim, state, save, docks, discovery, level, skills)
       seed: work.seed,
       site: dock,
       destinations,
-      round: work.jobsDone,
+      rounds: slotRounds(work.seed, dock.id, carries.boardJobs, clockS),
       count: carries.boardJobs,
       capacity: carries,
       payFactor: level().payFactor,
       isNew: id => id !== HOME_SITE_ID && !discovery.isDiscovered(id),
       skills: skills.boardSkills(dock),
-      outlook: outlook.forBoard(),
+      outlook: withOutlook ? outlook.forBoard() : null,
     };
   }
 
@@ -351,18 +358,43 @@ export function createJourney(sim, state, save, docks, discovery, level, skills)
 
   /** Every card of the board of `dock` (a distress call first), or null while its destinations are looked up. */
   function cardsAt(dock) {
-    const input = boardInput(dock);
+    const input = boardInput(dock, true, work.company.clockS);
     if (!input) return null;
     const call = callCard(dock);
     return (call ? [call] : []).concat(drawBoard(input));
   }
 
+  /** The cards still on a board: none taken, by the player or a Coast Air captain (the shared board), nor the job in the slot. */
+  function stillThere(cards) {
+    const mine = work.job ? work.job.id : null;
+    return unclaimed(cards, work.company.claims).filter(job => job.id !== mine);
+  }
+
   /** The jobs on the board of `dock` now (the one in the slot left out), or null while its destinations are looked up. */
   function boardOf(dock) {
     const cards = cardsAt(dock);
-    if (!cards) return null;
-    const mine = work.job ? work.job.id : null;
-    return cards.filter(job => job.id !== mine);
+    return cards ? stillThere(cards) : null;
+  }
+
+  /**
+   * Played time (s) until the board of `dock` posts its next card; null where it posts none (nowhere to send work) or
+   * while its destinations are looked up. What the Work tab says on a board whose cards are all taken.
+   */
+  function nextPostInS(dock) {
+    const destinations = docks.destinationsNow(dock);
+    if (!destinations || !destinations.some(dest => dest.id !== dock.id)) return null;
+    const clockS = work.company.clockS;
+    return nextBoardPostS(work.seed, dock.id, capacity().boardJobs, clockS) - clockS;
+  }
+
+  /**
+   * The jobs a Coast Air captain finds on the board of `dock` at clock `clockS` (default: now): the player's board
+   * there (the same cards, less those taken and the player's job), with no distress call and no weather bonus, and
+   * nothing kept; null while the dock's destinations are looked up (the terrain worker, once per dock and session).
+   */
+  function postedJobs(dock, clockS) {
+    const input = boardInput(dock, false, clockS == null ? work.company.clockS : clockS);
+    return input ? stillThere(boardAt(input)) : null;
   }
 
   /**
@@ -375,7 +407,8 @@ export function createJourney(sim, state, save, docks, discovery, level, skills)
     if (!working() || !dock || work.job) return null;
     const cards = cardsAt(dock);
     const job = cards && cards.find(card => card.id === jobId);
-    if (!job || !acceptJob(work, job)) return null;
+    if (!job || isClaimed(work.company.claims, job.id) || !acceptJob(work, job)) return null;
+    claimJob(work.company.claims, job.id); // gone from every board until its slot posts the next card
     markTaken(work.job, !!sim.service('missions') && !!dock.deck);
     if (job.skill && job.skill.kind === 'rescue') work.event = null; // the call is answered: it is the job now
     equip();
@@ -524,6 +557,8 @@ export function createJourney(sim, state, save, docks, discovery, level, skills)
     paint: wearPaint,
     arrive,
     boardOf,
+    nextPostInS,
+    postedJobs,
     accept,
     passengersIn,
     atJobEnd,

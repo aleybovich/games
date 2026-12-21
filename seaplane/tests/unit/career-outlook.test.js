@@ -8,7 +8,8 @@ import {
 import { boardAt } from '../../js/features/career/board-model.js';
 import { cardOf, paneModel } from '../../js/features/career/menu-model.js';
 import {
-  bonusReasons, bonusShare, cardConditions, cleanConditions, createOutlook, flightMinutes, keptConditions, quietConditions,
+  bonusReasons, bonusShare, cardConditions, cleanConditions, createOutlook, flightMinutes, keptConditions, keptKey,
+  quietConditions,
   restoreOutlook,
   weatherBonus, withBonus,
 } from '../../js/features/career/outlook-model.js';
@@ -238,6 +239,17 @@ test('conditions kept per card: the first look stays for the round, a new round 
   assert.deepEqual(Object.keys(outlook.cards), ['home/3/0'], 'the last round is forgotten');
   for (let i = 0; i < 5; i++) cardConditions(outlook, 4, 'x/' + i, look({}), 3);
   assert.deepEqual(Object.keys(outlook.cards), ['x/2', 'x/3', 'x/4'], 'at most `keep`, the oldest go first');
+});
+
+test('a posted card that is dealt another destination is looked at anew: the conditions are kept by card and place', () => {
+  const outlook = createOutlook();
+  const card = { id: 'home/3/0', dest: { id: '1,-1' } };
+  const moved = { id: 'home/3/0', dest: { id: '2,0' } };
+  assert.notEqual(keptKey(card), keptKey(moved));
+  assert.equal(keptKey(card), keptKey({ id: 'home/3/0', dest: { id: '1,-1', name: 'Heron Arm' } }));
+  cardConditions(outlook, 0, keptKey(card), () => ({ ...quietConditions(), windKt: 14, placeKt: 14, crossKt: 14 }), WEATHER_KEPT_CARDS);
+  assert.equal(keptConditions(outlook, 0, keptKey(card)).crossKt, 14);
+  assert.equal(keptConditions(outlook, 0, keptKey(moved)), null, 'the wind at the other dock was not looked at yet');
 });
 
 test('saved: the kept conditions and a taken job keep their bonus through a reload; damaged parts are dropped', () => {

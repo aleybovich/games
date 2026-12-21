@@ -1,16 +1,18 @@
 // Work mode: the balance pass (PLAN 1.2 "Balance", piece 10). Journeys played with the game's own boards, pay, slips
 // and hangar (tests/unit/helpers/work-economy.js) on a made-up coast with the real coast's cabin density, by a typical
 // pilot (the best-paying card every other time, any card otherwise; landings, skill scores, crashes and tows at fixed
-// odds), and Coast Air's pilots (PLAN row 55) against the player's rate per hour of play. The targets: the dispatch radio after about 3 to 6 jobs ($300 to start), the Sea Eagle after 17 to 28 on
+// odds), and Coast Air's captains (PLAN row 60) against the player's rate per hour of play. The targets: the dispatch radio after about 3 to 6 jobs ($300 to start), the Sea Eagle after 17 to 28 on
 // Normal, Easy clearly faster; skill jobs, specials and weather bonuses worth taking but not most of the money; a
 // repair stings and never ruins. tools/measure-economy.mjs prints the same on the real coast.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LEVEL_BANDS } from '../../js/features/wind/config.js';
 import { LEVELS, REPAIR_USD, WEATHER_BONUS_MAX } from '../../js/features/career/config.js';
-import { HIRE_USD } from '../../js/features/career/company-config.js';
-import { ratePerHourUsd } from '../../js/features/career/company-model.js';
-import { mixedConditions, PILOT, playedRatePerHour, playMany, syntheticDocks } from './helpers/work-economy.js';
+import { CAPTAIN } from '../../js/features/career/company-config.js';
+import { PLANES } from '../../js/features/career/hangar-config.js';
+import {
+  mixedConditions, PILOT, playCaptains, playedRatePerHour, playMany, syntheticDocks,
+} from './helpers/work-economy.js';
 
 const RUNS = 60;
 const docks = syntheticDocks(5);
@@ -79,31 +81,63 @@ test('repairs and tows sting but never ruin: money stays at or above zero, a clu
   assert.ok(hard.boughtAt.seaeagle > normal.boughtAt.seaeagle, `slower: ${hard.boughtAt.seaeagle}`);
 });
 
-/** Coast Air on the made-up coast: the mean rate of a pilot over every route of two docks 2 to 15 km apart. */
-function companyRate(payFactor) {
-  const all = [{ x: 0, z: 0 }].concat(docks);
-  const rates = [];
-  for (let i = 0; i < all.length; i++) {
-    for (let j = i + 1; j < all.length; j++) {
-      const km = Math.hypot(all[i].x - all[j].x, all[i].z - all[j].z) / 1000;
-      if (km >= 2 && km <= 15) rates.push(ratePerHourUsd(km, payFactor));
-    }
-  }
-  return rates.reduce((sum, rate) => sum + rate, 0) / rates.length;
+/** Coast Air's captains in Beavers beside the player for six hours of play, on 20 journeys (work-economy.js playCaptains). */
+function captainRuns(level, captains, foundLimit) {
+  const runs = [];
+  for (let i = 0; i < 20; i++) runs.push(playCaptains({ docks, seed: 1000 + i * 7919, level, captains, hours: 6, foundLimit }));
+  const mean = key => runs.reduce((sum, run) => sum + run[key], 0) / runs.length;
+  return { runs, share: mean('shareUsdPerHour'), gross: mean('grossUsdPerHour'), idle: mean('idleShare') };
 }
 
-test('Coast Air: one pilot earns 20 to 35 % of the player in the Sea Eagle per hour of play, three less than the player', () => {
+test('Coast Air: one Beaver captain earns the player a modest share of their own hour, three together far less than the player', () => {
   for (const level of ['normal', 'easy']) {
     const player = playedRatePerHour({ docks, level, plan: 'goalLine', choose: 'typical' });
-    const pilot = companyRate(LEVELS[level].payFactor);
-    const share = pilot / player;
-    assert.ok(share >= 0.2 && share <= 0.35, level + ': a pilot ' + pilot.toFixed(0) + ' an hour, the player ' + player.toFixed(0) + ' (' + share.toFixed(2) + ')');
-    assert.ok(3 * pilot < player, level + ': three pilots ' + (3 * share).toFixed(2) + ' of the player');
+    const one = captainRuns(level, 1);
+    const three = captainRuns(level, 3);
+    const share = one.share / player;
+    const what = level + ': the player ' + player.toFixed(0) + ' an hour; one captain ' + one.share.toFixed(0) + ' (' + share.toFixed(3)
+      + '), three ' + three.share.toFixed(0) + ' (' + (three.share / player).toFixed(3) + ')';
+    assert.ok(share >= 0.03 && share <= 0.12, what);
+    assert.ok(three.share < player * 0.5, what);
+    assert.ok(three.share > one.share * 2.4, 'three captains share the boards but still earn near three times one: ' + what);
+    assert.ok(Math.abs(one.share - one.gross * CAPTAIN.SHARE) < 1, 'the player\'s share is 25 % of the captain\'s pay');
   }
 });
 
-test('Coast Air: a pilot pays back in some hours of play, not minutes nor days', () => {
-  const hours = HIRE_USD.map(price => price / companyRate(1));
-  assert.ok(hours[0] >= 2 && hours[0] <= 6, 'the first pays back in ' + hours[0].toFixed(1) + ' h');
-  assert.ok(hours[2] <= 10, 'the third in ' + hours[2].toFixed(1) + ' h');
+test('Coast Air: with the docks of a journey found, a captain always finds work; with three found it still works', () => {
+  const later = captainRuns('normal', 3);
+  assert.ok(later.idle < 0.05, 'idle at a dock ' + later.idle.toFixed(3) + ' of the time');
+  const early = captainRuns('normal', 1, 3);
+  assert.ok(early.runs.every(run => run.jobs > 0), 'every captain delivers: ' + early.runs.map(run => run.jobs).join(' '));
+  assert.ok(early.share < later.share / 3, 'fewer docks found, less work');
+});
+
+test('boards posted on played time (PLAN 60) pay the player as boards drawn anew at each delivery did, within 3 %', () => {
+  for (const level of ['normal', 'easy']) {
+    const options = { docks, level, plan: 'goalLine', choose: 'typical' };
+    const posted = playedRatePerHour(options);
+    const perDelivery = playedRatePerHour(Object.assign({ posting: false }, options));
+    assert.ok(Math.abs(posted / perDelivery - 1) < 0.03, level + ': ' + posted.toFixed(0) + ' an hour against ' + perDelivery.toFixed(0));
+  }
+});
+
+test('Coast Air is deterministic: the same journey and played time give the same legs, however the time is cut and however slow the background', () => {
+  const options = { docks, seed: 1000 + 3 * 7919, level: 'normal', captains: 3, hours: 3 };
+  const legsOf = over => playCaptains(Object.assign({}, options, over)).legs;
+  const base = legsOf({});
+  assert.ok(base.length > 40 && new Set(base.map(leg => leg[0])).size === 3, 'three captains, many legs: ' + base.length);
+  assert.deepEqual(legsOf({}), base, 'played again');
+  assert.deepEqual(legsOf({ stepS: 1 / 3 }), base, 'in frames');
+  assert.deepEqual(legsOf({ stepS: 2.7 }), base, 'in Turbo-sized frames');
+  assert.deepEqual(legsOf({ stepS: 900 }), base, 'in twelve long steps');
+  assert.deepEqual(legsOf({ routeDelayS: 11 }), base, 'routes worked out in the background: the same legs at the same times');
+  assert.deepEqual(legsOf({ routeDelayS: 11, stepS: 1 / 3 }), base);
+  // no card is flown twice
+  const jobs = base.filter(leg => leg[1] === 'job').map(leg => leg[5]);
+  assert.equal(new Set(jobs).size, jobs.length, 'each card taken once');
+});
+
+test('Coast Air: a Beaver given to a captain pays back in some hours of play, not minutes nor days', () => {
+  const hours = PLANES.beaver.priceUsd / captainRuns('normal', 1).share;
+  assert.ok(hours >= 3 && hours <= 15, 'a Beaver pays back in ' + hours.toFixed(1) + ' h');
 });

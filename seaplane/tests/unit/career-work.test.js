@@ -218,18 +218,26 @@ test('poses: on the water at rest, in the air level; resuming keeps height and s
   assert.equal(resumePlan(null, 0), null);
 });
 
-test('a journey saved before the fleet: its aircraft become the fleet, their registrations clear of Coast Air\'s pilots\'', () => {
-  const pilot = (id, registration) => ({
-    id, name: 'Erik' + id, registration, route: { a: HOME, b: CABIN }, dir: 0, runStartS: 0, runs: 2, earnedUsd: 900,
+test('a journey saved before the fleet and the captains: its aircraft become the fleet, its pilots captains in their Beavers', () => {
+  const pilot = (id, name, registration) => ({
+    id, name, registration, route: { a: HOME, b: CABIN }, dir: 0, runStartS: 0, runs: 2, earnedUsd: 900,
   });
   const work = restoreWork({
     started: true,
     money: 4000,
     hangar: { plane: 'seaeagle', planes: ['beaver', 'seaeagle'], upgrades: ['pod'], paint: 'classic', paints: ['classic'] },
-    company: { v: 1, clockS: 100, earnedUsd: 1800, runs: 4, pilots: [pilot('p1', 'C-GFLA'), pilot('p2', 'C-GFLB')] },
+    company: { v: 1, clockS: 100, earnedUsd: 1800, runs: 4, pilots: [pilot('p1', 'Erik', 'C-GFLA'), pilot('p2', 'Ingrid', 'C-GFLB')] },
   });
-  assert.deepEqual(work.hangar.fleet, [{ id: 'a1', type: 'beaver', registration: 'C-GFLC' }, { id: 'a2', type: 'seaeagle', registration: 'C-GFLT' }]);
+  assert.deepEqual(work.hangar.fleet, [
+    { id: 'a1', type: 'beaver', registration: 'C-GFLC' }, { id: 'a2', type: 'seaeagle', registration: 'C-GFLT' },
+    { id: 'a3', type: 'beaver', registration: 'C-GFLA' }, { id: 'a4', type: 'beaver', registration: 'C-GFLB' },
+  ], 'the types owned, then each pilot\'s Beaver with its registration');
   assert.equal(work.hangar.flown, 'a2', 'the Sea Eagle flown keeps C-GFLT');
-  assert.deepEqual(work.company.pilots.map(p => [p.id, p.registration, p.runs]), [['p1', 'C-GFLA', 2], ['p2', 'C-GFLB', 2]], 'the pilots as they were');
+  assert.deepEqual(work.company.captains.map(c => [c.id, c.name, c.aircraftId, c.dock]), [['c1', 'Erik', 'a3', null], ['c2', 'Ingrid', 'a4', null]],
+    'the pilots are captains (put at home by the wiring)');
+  assert.equal(work.money, 4000 + 8000 + 14000, 'the hire prices less a Beaver each');
+  assert.equal(work.company.earnedUsd, 1800, 'what the company earned stays');
+  assert.match(work.company.notice, /^Coast Air has changed: your pilots' Beavers C-GFLA and C-GFLB are now yours, flown by captains Erik and Ingrid/);
+  assert.match(work.company.notice, /Refunded: \$22,000\.$/);
   assert.deepEqual(restoreWork(JSON.parse(JSON.stringify(work))), work, 'converted once: saved and read again it is the same');
 });

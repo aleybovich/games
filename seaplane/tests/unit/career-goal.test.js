@@ -5,7 +5,6 @@ import assert from 'node:assert/strict';
 import { goalText, nextGoal, workTotals } from '../../js/features/career/goal-model.js';
 import { PLANES, UPGRADES } from '../../js/features/career/hangar-config.js';
 import { buy, createHangar } from '../../js/features/career/hangar-model.js';
-import { createCompany } from '../../js/features/career/company-model.js';
 import { paneModel } from '../../js/features/career/menu-model.js';
 import { acceptJob, createWork, deliverJob, restoreWork } from '../../js/features/career/work-model.js';
 
@@ -35,23 +34,18 @@ function boughtOut() {
   return hangar;
 }
 
-test('everything bought: no goal, no line; a second aircraft of a type is never the goal', () => {
+test('with the hangar bought out the goal is a Beaver for a Coast Air captain, until there is one for each of three', () => {
   const hangar = boughtOut();
-  assert.equal(nextGoal(hangar, 0), null);
+  assert.equal(hangar.fleet.length, 3, 'the first Beaver, one more and a Sea Eagle');
+  assert.deepEqual(nextGoal(hangar, 1000), { id: 'beaver', name: 'a Beaver for a Coast Air captain', priceUsd: 4000, where: 'Hangar', toGoUsd: 3000 });
+  assert.equal(goalText(nextGoal(hangar, 1000)), 'Next: a Beaver for a Coast Air captain · $3,000 to go');
+  assert.equal(goalText(nextGoal(hangar, 4000)), 'Next: a Beaver for a Coast Air captain · ready to buy in the Hangar');
+  buy(hangar, 'beaver');
+  assert.equal(hangar.fleet.length, 4, 'the player\'s aircraft and three for captains');
+  assert.equal(nextGoal(hangar, 0), null, 'one for each captain: no goal');
   assert.equal(goalText(null), null);
-});
-
-test('with the hangar bought out the goal is the next pilot for Coast Air, until all three are hired', () => {
-  const hangar = boughtOut();
-  const company = createCompany();
-  assert.equal(goalText(nextGoal(hangar, 2000, company)), 'Next: a pilot for Coast Air · $10,000 to go');
-  assert.equal(goalText(nextGoal(hangar, 12000, company)), 'Next: a pilot for Coast Air · ready to hire under Company');
-  company.pilots.push({ id: 'p1' });
-  assert.equal(nextGoal(hangar, 0, company).priceUsd, 18000);
-  company.pilots.push({ id: 'p2' }, { id: 'p3' });
-  assert.equal(nextGoal(hangar, 0, company), null);
   // a cheaper upgrade still comes first
-  assert.equal(nextGoal(createHangar(), 0, createCompany()).id, 'radio');
+  assert.equal(nextGoal(createHangar(), 0).id, 'radio');
 });
 
 test('the Work tab carries the goal once the journey has begun', () => {
@@ -72,7 +66,9 @@ test('the logbook totals: jobs and money once work has begun, cabins once one is
     { id: 'work-cabins', label: 'Cabins', value: '5' },
     { id: 'company-earned', label: 'Coast Air', value: null },
   ]);
-  assert.equal(workTotals({ started: true, jobsDone: 12, earnedUsd: 4310, cabins: 5, pilots: 1, companyUsd: 960 })[3].value, '$960');
+  assert.equal(workTotals({ started: true, jobsDone: 12, earnedUsd: 4310, cabins: 5, captains: 1, companyUsd: 960 })[3].value, '$960');
+  assert.equal(workTotals({ started: true, jobsDone: 12, earnedUsd: 4310, cabins: 5, captains: 0, companyUsd: 960 })[3].value, '$960',
+    'kept after the last captain is taken back');
 });
 
 test('the journey adds up what the pay slips came to and keeps it through a save', () => {

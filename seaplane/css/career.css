@@ -149,37 +149,27 @@ html[data-text-size="medium"] .wk-radio{max-width:216px}
 }
 
 
-/* ---- Coast Air: the Work tab's Company view (company-view.js). The pilots as cards, the hire card with its route
-   picker (two native selects: on a phone they open the system's own list), all in the company's sea green ---- */
+/* ---- Coast Air: the Work tab's Company view (company-view.js). A card per captain with Take back, the card to assign a
+   captain with a row per free aircraft, all in the company's sea green; held upright on a phone every line wraps and
+   the buttons take the card's width ---- */
 .co-heading{color:var(--ink);font-weight:600}
-.co-pilot{border-color:rgba(120,232,214,.45);align-items:flex-start}
-.co-pilot .wk-l1 b{color:#d9fff8}
-.co-earned{flex:0 0 auto;font-size:calc(13px + var(--tx))}
-.co-status{color:var(--ink)}
-.co-edit,.co-cancel{flex:0 0 auto;align-self:center}
-.co-hire{border-style:dashed;border-color:rgba(120,232,214,.6);align-items:flex-end}
-.co-hire-go{align-self:flex-end}
-.co-hire-go:disabled,.co-save:disabled{opacity:.4;cursor:default}
-.co-hire-note{color:var(--caution)}
-.co-picker{display:flex;flex-direction:column;gap:4px;margin-top:6px}
-.co-pick-row{display:flex;flex-wrap:wrap;gap:6px 10px}
-.co-pick{display:flex;flex-direction:column;gap:3px;flex:1 1 180px;min-width:0}
-.co-pick-l{color:var(--ink-dim)}
-.co-select{box-sizing:border-box;width:100%;min-height:36px;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:#122028;color:var(--ink);
-  font:600 calc(14px + var(--tx))/1.2 var(--f-num);letter-spacing:.03em;touch-action:manipulation}
-.co-select:focus-visible{outline:2px solid var(--sel);outline-offset:1px}
-.co-select:disabled{color:var(--ink-dim)}
-.co-estimate{white-space:normal;color:#a8eee2}
-.co-buttons{display:flex;gap:8px;margin-top:6px}
-.co-save{font-size:calc(13px + var(--tx));padding:9px 12px}
-@media (max-height:430px){
-  .co-select{min-height:32px;padding:3px 6px;font-size:calc(13px + var(--tx))}
-  .co-pick{flex-basis:150px}
-}
+.co-notice{color:#a8eee2;border-left:3px solid rgba(120,232,214,.6);padding-left:8px;white-space:normal}
+.co-captain{border-color:rgba(120,232,214,.45);align-items:flex-start}
+.co-captain .wk-l1 b{color:#d9fff8}
+.co-aircraft{flex:0 0 auto}
+.co-status{color:var(--ink);white-space:normal}
+.co-pay{color:#a8eee2}
+.co-total{color:var(--ink-dim)}
+.co-back{flex:0 0 auto;align-self:center}
+.co-assign-card{border-style:dashed;border-color:rgba(120,232,214,.6)}
+.co-free{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:6px}
+.co-free-l{font:600 calc(14px + var(--tx))/1.2 var(--f-num);letter-spacing:.03em;color:var(--ink)}
+.co-assign{flex:0 0 auto;font-size:calc(13px + var(--tx));padding:8px 14px}
+.co-assign-note{color:var(--caution);white-space:normal;margin-top:4px}
 @media (max-width:480px){
-  .co-pilot,.co-hire{flex-wrap:wrap}
-  .co-pilot .wk-l1,.co-hire .wk-l1{flex-wrap:wrap;row-gap:3px}
-  .co-pilot .wk-l1 b,.co-hire .wk-l1 b{flex:1 0 100%}
-  .co-hire-go{flex:1 1 100%}
-  .co-l2,.co-route,.co-status{white-space:normal}
+  .co-captain{flex-wrap:wrap}
+  .co-captain .wk-l1{flex-wrap:wrap;row-gap:3px}
+  .co-captain .wk-l1 b{flex:1 0 100%}
+  .co-back{flex:1 1 100%}
+  .co-pay,.co-total{white-space:normal}
 }

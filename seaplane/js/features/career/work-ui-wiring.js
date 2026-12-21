@@ -16,7 +16,7 @@ const NOTE_OWNER = 'career';
 
 /**
  * journey, docks: journey-wiring.js, dock-wiring.js; actions: { tow() } filled in by index.js once the
- * task exists; company: company-wiring.js (its render(pane, refresh)). Returns { setChip, hideSlip, refresh, openBoard }.
+ * task exists; company: company-wiring.js (its render(pane, refresh), fly(id)). Returns { setChip, hideSlip, refresh, openBoard }.
  */
 export function createWorkUi(sim, journey, docks, actions, company) {
   const work = journey.work;
@@ -44,6 +44,7 @@ export function createWorkUi(sim, journey, docks, actions, company) {
       dock,
       job: work.job,
       board: dock ? journey.boardOf(dock) : null,
+      nextPostInS: dock ? journey.nextPostInS(dock) : null,
       moneyUsd: work.money,
       jobsDone: work.jobsDone,
       streak: work.streak,
@@ -52,7 +53,6 @@ export function createWorkUi(sim, journey, docks, actions, company) {
       lastDock: work.lastDock,
       lastSlip: work.lastSlip,
       hangar: work.hangar,
-      company: work.company,
     };
   }
 
@@ -100,10 +100,10 @@ export function createWorkUi(sim, journey, docks, actions, company) {
     if (view === 'hangar' && work.started) {
       const actions = {
         buy: hangarAction(journey.buy, id => boughtText(work.hangar, id)),
-        fly: hangarAction(journey.fly, 'Ready to fly'),
+        fly: hangarAction(company.fly, 'Ready to fly'),
         use: hangarAction(journey.paint, 'Painted'),
       };
-      renderHangar(pane, hangarModel(work.hangar, journey.hangarFacts()), actions);
+      renderHangar(pane, hangarModel(work.hangar, Object.assign({ company: work.company }, journey.hangarFacts())), actions);
       return;
     }
     if (view === 'company' && work.started) {

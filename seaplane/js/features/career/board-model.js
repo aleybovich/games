@@ -1,7 +1,9 @@
 // A dock's job board (PLAN 1.2). Pure.
-// A board is drawn from (career seed, site id, round), the round being the number of jobs delivered so
-// far: the same board comes back after a reload or a rewind, and every delivery brings new boards. Its
-// jobs go to different places as long as there are enough; nothing runs out on a clock.
+// A board is drawn from (career seed, site id, round): the same board comes back for the same round. With one round
+// for the whole board its jobs go to different places as long as there are enough. The game gives each place its own
+// round (`rounds`, posting-model.js: a slot posts a new card on played time), and then each card is drawn on its own,
+// from its own round and place only, so one slot's new card never changes another's. The dock's destinations are then
+// dealt out to the slots (slotDest), so the cards posted together still go to different places.
 import { SKILL_SALT, SPECIAL_CHANCE } from './config.js';
 import { drawJob } from './job-model.js';
 import { weatherBonus, withBonus } from './outlook-model.js';
@@ -33,10 +35,10 @@ function shuffled(rand, list) {
  * else the card as it is. Never the first card, never a special. Its own seeded series, so the other cards and
  * every card on a board without skills stay as they were.
  */
-function withSkill(board, siteHash, place, job, used) {
+function withSkill(board, siteHash, round, place, job, used) {
   const skills = board.skills;
   if (!skills || place === 0 || job.special) return job;
-  const rand = seededRandom(mixSeed(board.seed, siteHash, board.round, place, SKILL_SALT));
+  const rand = seededRandom(mixSeed(board.seed, siteHash, round, place, SKILL_SALT));
   const kind = pickSkill(rand, skills.kinds);
   const plan = kind && skills.plan(kind, job, used);
   return plan ? skillJob(job, kind, plan, rand, board.capacity, board.payFactor) : job;
@@ -52,9 +54,52 @@ function withWeather(board, card, place) {
   return conditions ? withBonus(card, weatherBonus(conditions, card.distanceKm)) : card;
 }
 
+/** The destinations of a board in the seeded order of `round`. */
+function orderOf(board, siteHash, round, destinations) {
+  return shuffled(seededRandom(mixSeed(board.seed, siteHash, round, ORDER_SALT)), destinations);
+}
+
 /**
- * The jobs on a dock's board. board: { seed, site ({ id, name, x, z }), destinations (sites), round,
- * count (jobs wanted), capacity ({ cargoKg, seats }), payFactor, isNew(siteId) -> the place is not
+ * Where slot `place` of a board of `count` slots sends its card of `round`, when each slot posts on its own. The
+ * dock's destinations in their seeded order (`order`) are dealt out to the slots like cards (slot 0 gets the 1st, the
+ * 4th, the 7th of three slots' ...), and a slot goes through its own in turn, round by round. So the cards posted
+ * together never go to the same place, whatever the rounds of their slots, as long as the dock has a destination for
+ * each slot; a slot left with none takes one of the others' (some must repeat then). Round 0 is the order's start.
+ */
+export function slotDest(order, count, place, round) {
+  const mine = Math.ceil((order.length - place) / count);
+  if (mine <= 0) return order[place % order.length];
+  return order[place + (round % mine) * count];
+}
+
+/** Where each place's card goes: -> (place, round) -> a destination. own: every place has its own round (slotDest). */
+function destFinder(board, siteHash, destinations, own) {
+  if (own) {
+    const dealt = orderOf(board, siteHash, 0, destinations);
+    return (place, round) => slotDest(dealt, board.count, place, round);
+  }
+  const order = orderOf(board, siteHash, board.round, destinations);
+  return place => order[place % order.length];
+}
+
+/** The card at `place`, drawn from its round alone. */
+function drawCard(board, siteHash, place, round, dest) {
+  const rand = seededRandom(mixSeed(board.seed, siteHash, round, place));
+  return drawJob(rand, {
+    id: jobId(board.site.id, round, place),
+    origin: board.site,
+    dest,
+    capacity: board.capacity,
+    special: place > 0 && rand() < SPECIAL_CHANCE,
+    newPlace: !!board.isNew && board.isNew(dest.id),
+    payFactor: board.payFactor,
+  });
+}
+
+/**
+ * The jobs on a dock's board. board: { seed, site ({ id, name, x, z }), destinations (sites), round, or rounds (a
+ * round for each place: the card at each place is then drawn alone, from its round, to a destination of its slot's own:
+ * slotDest), count (jobs wanted), capacity ({ cargoKg, seats }), payFactor, isNew(siteId) -> the place is not
  * found yet, skills (optional): { kinds: the skill kinds that can be planned here, plan(kind, job, usedDestIds)
  * -> the plan for that card (always the same for the same job id) or null }, outlook (optional): (card, place) ->
  * the conditions for that card (outlook-model.js; always the same for the same job id in a round) or null }.
@@ -64,22 +109,16 @@ export function boardAt(board) {
   const siteHash = hashString(board.site.id);
   const destinations = board.destinations.filter(dest => dest.id !== board.site.id);
   if (!destinations.length) return [];
-  const order = shuffled(seededRandom(mixSeed(board.seed, siteHash, board.round, ORDER_SALT)), destinations);
+  const own = Array.isArray(board.rounds);
+  const destOf = destFinder(board, siteHash, destinations, own);
   const jobs = [];
   const used = [];
   for (let place = 0; place < board.count; place++) {
-    const rand = seededRandom(mixSeed(board.seed, siteHash, board.round, place));
-    const dest = order[place % order.length];
-    const job = drawJob(rand, {
-      id: jobId(board.site.id, board.round, place),
-      origin: board.site,
-      dest,
-      capacity: board.capacity,
-      special: place > 0 && rand() < SPECIAL_CHANCE,
-      newPlace: !!board.isNew && board.isNew(dest.id),
-      payFactor: board.payFactor,
-    });
-    const card = withSkill(board, siteHash, place, job, used);
+    const round = own ? board.rounds[place] : board.round;
+    const dest = destOf(place, round);
+    const job = drawCard(board, siteHash, place, round, dest);
+    // a card of its own round is planned alone: what the other slots post never changes it
+    const card = withSkill(board, siteHash, round, place, job, own ? [] : used);
     used.push(card.dest.id);
     jobs.push(withWeather(board, card, card.dest.id === dest.id ? dest : card.dest));
   }

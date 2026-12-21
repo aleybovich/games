@@ -187,11 +187,15 @@ export const HOME_SITE_ID = 'home';
 export const HOME_SITE_NAME = 'Home dock';
 
 /**
- * Boards. Every dock offers BOARD_JOBS jobs (the dispatch radio adds more, hangar-config.js). They are
- * drawn from (career seed, site id, jobs delivered so far, place on the board): the same board comes
- * back after a reload or a rewind, and every delivery brings new boards everywhere. Nothing runs on a clock.
+ * Boards. Every dock offers BOARD_JOBS jobs (the dispatch radio adds more, hangar-config.js). Each place on a
+ * board is a slot that posts a new card every BOARD_SLOT_S of played time (the company's clock, which goes on
+ * whoever delivers), the slots of a dock out of step with each other (posting-model.js). A card is drawn from
+ * (career seed, site id, the slot's round, place on the board): the same board comes back after a reload or a
+ * rewind, and the same played time gives the same boards.
  */
 export const BOARD_JOBS = 3;
+/** How long a card stays posted in its slot, in seconds of played time, before the slot posts a new one. */
+export const BOARD_SLOT_S = 300;
 /** Share of passenger jobs; the rest are supply runs. */
 export const BOARD_PASSENGER_SHARE = 0.4;
 /** A job is a special (pays SPECIAL_PAY_FACTOR times) with this chance; never the first on a board. */

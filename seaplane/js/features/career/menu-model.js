@@ -1,4 +1,6 @@
 // What the Work tab shows, as plain data: the board for board-view.js, the hangar for hangar-view.js. Pure.
+import { COMPANY_NAME } from './company-config.js';
+import { captainOfAircraft } from './company-model.js';
 import { SKILL_LABELS, TOW_USD } from './config.js';
 import { money, paidText } from './format-model.js';
 import { goalText, nextGoal } from './goal-model.js';
@@ -19,6 +21,8 @@ const INTRO = 'Pick a job from a dock’s board, fly it there, taxi up to the be
   + 'Your journey is saved as you go.';
 const AWAY_TEXT = 'No board here. Land at a dock and taxi up to its berth for work.';
 const EMPTY_TEXT = 'No work posted here.';
+const TAKEN_TEXT = 'Every job here is taken. The next one is posted in ';
+const TAKEN_TEXT_END = ' of play (the clock stands still in this menu).';
 const LOADING_TEXT = 'Reading the board…';
 const ONE_SLOT_TEXT = 'One job at a time: deliver yours first.';
 const TAG_SPECIAL = 'Special';
@@ -116,6 +120,20 @@ function statusOf(facts) {
   return null;
 }
 
+/** "about 3 min", "under a minute": the played time until a board posts its next card. */
+function postInText(seconds) {
+  const minutes = Math.round(seconds / 60);
+  return minutes < 1 ? 'under a minute' : 'about ' + minutes + ' min';
+}
+
+/**
+ * What an empty board says: its cards are all taken (by the player or Coast Air's captains) and a slot posts again in
+ * facts.nextPostInS, or it posts nothing.
+ */
+function emptyText(facts) {
+  return Number.isFinite(facts.nextPostInS) ? TAKEN_TEXT + postInText(facts.nextPostInS) + TAKEN_TEXT_END : EMPTY_TEXT;
+}
+
 /** The board part: cards and a note (loading, empty, one slot). */
 function boardPart(facts) {
   const out = { cards: [], note: null };
@@ -126,7 +144,7 @@ function boardPart(facts) {
   }
   const canAccept = !facts.job;
   out.cards = facts.board.map(job => cardOf(job, canAccept));
-  if (!out.cards.length) out.note = EMPTY_TEXT;
+  if (!out.cards.length) out.note = emptyText(facts);
   else if (!canAccept) out.note = ONE_SLOT_TEXT;
   return out;
 }
@@ -152,8 +170,8 @@ function lastSlipText(facts) {
 
 /**
  * facts: { started, working, x, z (the aircraft), dock (the berth it sits at, or null), job, board
- * (jobs, or null while loading), moneyUsd, jobsDone, streak, where (saved pose), nearestDock, lastDock,
- * lastSlip, hangar, company (Coast Air: company-model.js) }. -> { title, meta, goal, status, job, cards, note, tow, lastSlip }.
+ * (jobs, or null while loading), nextPostInS (played time until the board posts its next card, or null: it posts
+ * none), moneyUsd, jobsDone, streak, where (saved pose), nearestDock, lastDock, lastSlip, hangar }. -> { title, meta, goal, status, job, cards, note, tow, lastSlip }.
  * goal: the one line that says what to save for next, once the journey has begun.
  */
 export function paneModel(facts) {
@@ -161,7 +179,7 @@ export function paneModel(facts) {
   return {
     title: facts.working && facts.dock ? facts.dock.name : WORK_TITLE,
     meta: facts.started ? money(facts.moneyUsd) : '',
-    goal: facts.started && facts.hangar ? goalText(nextGoal(facts.hangar, facts.moneyUsd, facts.company)) : null,
+    goal: facts.started && facts.hangar ? goalText(nextGoal(facts.hangar, facts.moneyUsd)) : null,
     status: statusOf(facts),
     job: facts.job ? jobCard(facts.job, facts.working) : null,
     cards: board.cards,
@@ -209,7 +227,10 @@ function buyPlaneRow(hangar, plane, facts) {
  */
 function fleetRow(hangar, aircraft, facts) {
   const plane = PLANES[aircraft.type];
-  const row = { id: aircraft.id, type: aircraft.type, name: plane.name, registration: aircraft.registration, effect: plane.effect };
+  const captain = facts.company ? captainOfAircraft(facts.company, aircraft.id) : null;
+  // an aircraft a Coast Air captain flies says so: Fly takes it back from them
+  const effect = captain ? 'Captain ' + captain.name + ' flies it for ' + COMPANY_NAME + '. Fly takes it back.' : plane.effect;
+  const row = { id: aircraft.id, type: aircraft.type, name: plane.name, registration: aircraft.registration, effect };
   if (aircraft.id === hangar.flown) return Object.assign(row, { state: 'flying', button: null });
   const block = flyBlock(hangar, aircraft.id, facts);
   return Object.assign(row, { state: block ? 'wait' : 'fly', button: block ? null : BUTTON_FLY });
@@ -264,7 +285,7 @@ function fleetTitle(hangar) {
 /**
  * The hangar: the aircraft flown in a line, then the fleet (a row per aircraft owned), the aircraft types to buy (or a
  * line saying the hangar is full), the upgrades as rows and the paints as chips. hangar: work.hangar; facts:
- * { moneyUsd, atDock, hasJob }. -> { aircraft, note, fleetTitle, fleet: rows, buyTitle, planes: rows to buy, full
+ * { moneyUsd, atDock, hasJob, company (Coast Air: an aircraft a captain flies says so; optional) }. -> { aircraft, note, fleetTitle, fleet: rows, buyTitle, planes: rows to buy, full
  * (text, or null), upgrades: rows, paints: chips }.
  */
 export function hangarModel(hangar, facts) {

@@ -269,7 +269,11 @@ test('back to back: passengers get out with the next job taken; Complete, then t
       await pressButton(game);
       await game.advance(0.1);
       const gone = await see(game);
-      assert.equal(gone.people, 0, 'they have walked off and are gone');
+      assert.ok(!gone.note || !gone.note.startsWith('Passengers getting out'), 'their note is over at once: ' + gone.note);
+      // they have walked off and are gone; who stands there now is of the next job, whose scene begins at once: its
+      // passengers, or the four dock hands with its freight (which it is depends on the card posted at that time)
+      const theirs = next.kind === 'passengers' ? next.seats : 4;
+      assert.ok(gone.people === 0 || gone.people === theirs, `gone: ${gone.people} shown, ${theirs} of the next job`);
     }
     const words = next.kind === 'passengers' ? 'Passengers boarding' : 'Loading freight';
     const second = await until(game, seen => Boolean(seen.note) && seen.note.startsWith(words), 120, 0.25);

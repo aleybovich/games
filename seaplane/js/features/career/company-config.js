@@ -1,5 +1,5 @@
-// Coast Air, the work game's own company (PLAN row 55, ARCHITECTURE 4.18.4): hired pilots who fly a route between two
-// docks the player has found and earn for the company on played time. Units are in the names: _USD dollars, _S seconds
+// Coast Air, the work game's own company (PLAN rows 55 and 60, ARCHITECTURE 4.18.4): captains who fly the player's
+// spare aircraft, take jobs off the same boards as the player and earn a share for the player on played time. Units are in the names: _USD dollars, _S seconds
 // of played time (simulation time while the work game flies: never while the game is closed, paused or in a menu;
 // Turbo runs it faster like everything else), _M metres, _KT knots, _PX CSS pixels (times the map's view.unit).
 
@@ -7,51 +7,51 @@
 export const COMPANY_NAME = 'Coast Air';
 
 /**
- * What a pilot costs to hire, with the company aircraft (a Beaver) that comes with them: the first, the second, the
- * third. There are no more pilots than prices. Nothing else costs anything: no wages, no upkeep, no crashes.
+ * The captains (PLAN row 60, ARCHITECTURE 4.18.4). The player gives an aircraft they own and do not fly to a captain,
+ * for nothing; at most MAX captains fly at once. A captain is an agent like the player: it starts at the home dock,
+ * reads the board of the dock it is at (the same jobs the player sees there: one shared board) and takes the job that
+ * pays most among those it can do: transport only (passengers, freight, a scenic tour), to a dock the player has found,
+ * with a ferry the company aircraft can fly both ways (the traffic's route table and worker), and a load its aircraft's
+ * TYPE carries (no upgrades). It is paid the card's pay (the Work level's, no weather bonus, no tips); the player keeps
+ * SHARE of it, paid into the money when the job is delivered.
+ * A leg's played time: LOAD_S moored off the first dock while the load comes aboard (none on a ferry flown empty),
+ * DEPART_S taxiing out, taking off and climbing out, the ferry's cruise at the type's CRUISE_KT, ARRIVE_S lining up,
+ * landing and taxiing to the mooring, then UNLOAD_S while the load goes ashore (a job only). The four together take what
+ * the player spends on a job beside its cruise (the economy's WEATHER_FLIGHT_OVERHEAD_MIN, 3 min, for taking off and
+ * landing, and 1 min at the docks with the Complete button: tests/unit/helpers/work-economy.js). With nothing to take, it
+ * flies empty to the nearest dock found (the ferry's km, then the dock id) whose board holds a job it can take, looking
+ * at FERRY_SCAN docks at most; with none, it waits WAIT_S and looks again. A board or a route not known yet (being
+ * worked out in the background) is looked at again after RETRY_S, so what a captain chooses never depends on how fast
+ * the background is. OLD_HIRE_USD is what a pilot cost before captains (PLAN row 55), for old saves (refunded).
  */
-export const HIRE_USD = Object.freeze([12000, 18000, 25000]);
-
-/**
- * A run: one flight of a pilot from one dock of the route to the other, paid on arrival. Its played time:
- * DOCK_S moored off the first dock (loading), DEPART_S taxiing out, taking off and climbing out, the distance berth to
- * berth at CRUISE_KT, ARRIVE_S lining up, landing and taxiing to the mooring off the other dock. These are what the
- * company aircraft shown in the world take to do the same (calibrated by tests/e2e/career-company.test.js).
- */
-export const RUN = Object.freeze({
-  DOCK_S: 90,
-  DEPART_S: 110,
-  ARRIVE_S: 180,
-  CRUISE_KT: 95,
+export const CAPTAIN = Object.freeze({
+  MAX: 3,
+  SHARE: 0.25,
+  LOAD_S: 30,
+  DEPART_S: 90,
+  ARRIVE_S: 90,
+  UNLOAD_S: 30,
+  WAIT_S: 120,
+  RETRY_S: 3,
+  FERRY_SCAN: 12,
+  CRUISE_KT: Object.freeze({ beaver: 95, seaeagle: 108 }),
+  OLD_HIRE_USD: Object.freeze([12000, 18000, 25000]),
 });
 export const MPS_PER_KT = 0.5144;
 
-/**
- * The pay of a run: BASE_USD plus PER_KM_USD per km berth to berth, times the Work level's pay factor (Easy 1.3, as the
- * player's pay). BASE_USD / (DOCK_S + DEPART_S + ARRIVE_S) is about PER_KM_USD / (the seconds a km takes at CRUISE_KT),
- * so a pilot earns about the same per hour on every route (some $3,100 on Normal): a route is chosen for where the
- * player wants to see the aircraft, not for the money. The balance pass (tests/unit/career-balance.test.js) holds one
- * pilot at 20 to 35 % of what the player earns per hour of play in the Sea Eagle with every upgrade, and three pilots
- * together under the player alone.
- */
-export const PAY = Object.freeze({
-  BASE_USD: 320,
-  PER_KM_USD: 18,
-});
-
-/** A route is two different docks the player has found (home included), this far apart berth to berth. */
+/** A leg joins two different docks this far apart berth to berth (the route table's range). */
 export const ROUTE_MIN_M = 1000;
 export const ROUTE_MAX_M = 25000;
 
 /**
- * A run whose aircraft is in the world (shown near the player) is paid when that aircraft moors at the far dock, sooner
- * or later than its played time says, but at most HOLD_MAX_S later: what the player sees and what is paid agree. The
- * flight itself can take longer than the run's time (a long taxi out to its take-off, a circuit or an orbit before the
+ * A leg whose aircraft is in the world (shown near the player) is delivered when that aircraft moors at the far dock,
+ * sooner or later than its played time says, but at most HOLD_MAX_S later: what the player sees and what is paid agree.
+ * The flight itself can take longer than the leg's time (a long taxi out to its take-off, a circuit or an orbit before the
  * final, waiting for the player to clear the lane): measured over every ferry near home, 99 % moor within this.
  */
 export const HOLD_MAX_S = 380;
 
-/** The pilots' first names, as hired: the first not taken after a pick by the journey's seed. */
+/** The captains' first names, as assigned: the first not taken after a pick by the journey's seed. */
 export const PILOT_NAMES = Object.freeze([
   'Erik', 'Ingrid', 'Sigrid', 'Lars', 'Astrid', 'Nils', 'Kari', 'Olav', 'Maren', 'Tor', 'Liv', 'Henrik',
   'Solveig', 'Anders', 'Ragnhild', 'Jonas', 'Hanne', 'Magnus', 'Tove', 'Arne', 'Eli', 'Knut', 'Signe', 'Per',
@@ -63,18 +63,23 @@ export const PILOT_NAMES = Object.freeze([
  */
 export const REGISTRATION_LAST_LETTERS = 'ABCDEGHJKMNPRSUVWXYZ';
 
-/** The company note when a run is delivered (a toast): this long, in the colour of good news. */
+/** The company note when a job is delivered (a toast): this long, in the colour of good news; an old save's note longer. */
 export const NOTE_S = 4;
+export const CONVERTED_NOTE_S = 9;
 export const NOTE_KIND = 'good';
 
 /**
- * The company's aircraft in the world (through the traffic service, as Coast Air's own: in the player's paint and
- * registration family, flying the core's physics). Only while Air traffic is not Off. Shown when the player is within
- * SHOW_M of where the run puts it, and not nearer than POP_MIN_M in the air (it never appears out of nothing close by);
- * moored off a dock only when the player is MOORED_CLEAR_M from that mooring or more. Taken away beyond HIDE_M. Looked at
- * every CHECK_EVERY_S of played time. The type is the Beaver. An arrival is shown only with at least ARRIVE_SHOW_LEFT of
- * the arrival's time left. A route is only offered where the traffic's pilot can fly the ferry in full both ways
- * (moor, taxi, take off, cruise, land, moor: the traffic's ferryRoute), so every aircraft shown arrives.
+ * The company's aircraft in the world (through the traffic service, as Coast Air's own: in the player's paint, with
+ * the registration of the captain's aircraft, flying the core's physics). Only while Air traffic is not Off. Shown when
+ * the player is within SHOW_M of where the leg puts it, and not nearer than POP_MIN_M in the air (it never appears out
+ * of nothing close by); moored off a dock only when the player is MOORED_CLEAR_M from that mooring or more. Taken away
+ * beyond HIDE_M. Looked at every CHECK_EVERY_S of played time. An arrival is shown only with at least ARRIVE_SHOW_LEFT
+ * of the arrival's time left. A captain only flies where the traffic's pilot can fly the ferry in full both ways (moor,
+ * taxi, take off, cruise, land, moor: the traffic's ferryRoute), so every aircraft shown arrives. MODEL is drawn for
+ * every type: a captain's Sea Eagle is shown as the Beaver until the Sea Eagle's moorings are proven (its 19.8 m wing
+ * at the ferry's mooring spots). A captain at a dock with no flight under way (waiting for work, or unloading) is
+ * shown moored there, engine off, at the ferry's mooring spot off the dock (never the player's berth), for PARK_WAIT_S
+ * at most (in effect for good: it is given its next leg's flight as soon as that leg begins).
  */
 export const VISUAL = Object.freeze({
   SHOW_M: 4500,
@@ -83,10 +88,11 @@ export const VISUAL = Object.freeze({
   MOORED_CLEAR_M: 40,
   CHECK_EVERY_S: 1,
   ARRIVE_SHOW_LEFT: 0.7,
+  PARK_WAIT_S: 1e6,
   MODEL: 'beaver',
 });
 
-/** On the nav map: the route as a dashed line, the aircraft as a silhouette with the pilot's name, in the company colour. */
+/** On the nav map: the way to the leg's dock as a dashed line, the aircraft as a silhouette with the captain's name, in the company colour. */
 export const COMPANY_MAP = Object.freeze({
   color: 'rgba(120,232,214,0.95)',
   route: 'rgba(120,232,214,0.45)',

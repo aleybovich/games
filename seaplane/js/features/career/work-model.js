@@ -15,9 +15,9 @@
 //   legs, legOpen, quietLegs, event: the flight legs flown and the event of this one (events-model.js)
 //   call:      a distress call offered or taken in flight (events-model.js), or null
 //   trouble:   the aircraft's trouble (a rough engine, a fuel leak: the aircraft service's record), or null
-//   company:   Coast Air, the pilots hired and their runs on played time (company-model.js)
+//   company:   Coast Air, its captains and their jobs on played time, the cards they took (company-model.js)
 import { START_MONEY_USD, WORK_VERSION } from './config.js';
-import { createCompany, pilotRegistrations, restoreCompany } from './company-model.js';
+import { convertOldCompany, createCompany, isOldCompany, oldPilots, restoreCompany } from './company-model.js';
 import { createHangar, restoreHangar } from './hangar-model.js';
 import { EVENT_QUIET_START_LEGS } from './config.js';
 import { restoreCall, restoreEvent } from './events-model.js';
@@ -100,11 +100,15 @@ function restoreSlip(slip) {
 export function restoreWork(saved) {
   const work = createWork();
   if (!isPlainObject(saved)) return work;
-  const company = restoreCompany(saved.company);
+  // an older hangar becomes a fleet whose registrations keep clear of an old company's pilots' aircraft; those
+  // pilots then become captains flying their Beavers, added to the fleet, and the hire prices less the Beavers come back
+  const hangar = restoreHangar(saved.hangar, oldPilots(saved.company).map(p => p.registration));
+  const old = isOldCompany(saved.company) ? convertOldCompany(saved.company, hangar) : null;
+  const company = old ? old.company : restoreCompany(saved.company, hangar);
   return Object.assign(work, {
     started: saved.started === true,
     seed: finiteOr(saved.seed, 0) >>> 0,
-    money: Math.max(0, finiteOr(saved.money, 0)),
+    money: Math.max(0, finiteOr(saved.money, 0)) + (old ? old.refundUsd : 0),
     fuelKg: Number.isFinite(saved.fuelKg) ? saved.fuelKg : null,
     fuelDueKg: Math.max(0, finiteOr(saved.fuelDueKg, 0)),
     job: restoreJob(saved.job),
@@ -115,8 +119,7 @@ export function restoreWork(saved) {
     jobsDone: countOr0(saved.jobsDone),
     earnedUsd: Math.max(0, finiteOr(saved.earnedUsd, 0)),
     streak: countOr0(saved.streak),
-    // an older hangar becomes a fleet whose registrations keep clear of the pilots' aircraft
-    hangar: restoreHangar(saved.hangar, pilotRegistrations(company)),
+    hangar,
     outlook: restoreOutlook(saved.outlook),
     legs: countOr0(saved.legs),
     legOpen: saved.legOpen === true,

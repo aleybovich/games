@@ -1,28 +1,27 @@
-// Coast Air, the work game's own company (PLAN row 55, ARCHITECTURE 4.18.4): pilots hired for a price, each flying a
-// route between two docks the player has found, back and forth, paid for each run on arrival. Pure.
+// Coast Air, the work game's own company (PLAN rows 55 and 60, ARCHITECTURE 4.18.4): captains who fly aircraft the
+// player owns, take jobs off the same boards as the player and earn the player a share of their pay. Pure. One
+// captain's state machine is captain-model.js; the shared board's taken cards board-claims-model.js.
 //
 // Time is played time: the company's clock (`clockS`) only goes forward, by the simulation time the work game flies
 // (the wiring adds it step by step; nothing while the game is closed, paused, in a menu or on the crash screen; Turbo
-// runs it as fast as the world). A rewind does not take it back, nor the money paid: the company is not part of the
-// flight that a rewind restores. Saved inside the journey as `work.company`:
-// { v, clockS, earnedUsd, runs, pilots: [pilot] }
-//   pilot: { id, name, registration, route: { a, b (docks { id, name, x, z }: the berths), wayKm ([a to b, b to a]:
-//            the cruise of the ferry flown each way, the traffic's ferryRoute; missing in older saves: berth to berth) },
-//            dir (0: a to b, 1: b to a), runStartS (the clock when the run under way began), runs, earnedUsd }
-import {
-  HIRE_USD, HOLD_MAX_S, MPS_PER_KT, PAY, PILOT_NAMES, REGISTRATION_LAST_LETTERS, ROUTE_MAX_M, ROUTE_MIN_M, RUN,
-} from './company-config.js';
+// runs it as fast as the world). A rewind does not take it back, nor the money paid. Saved inside the journey as
+// `work.company`:
+// { v: 2, clockS, earnedUsd (the player's share of all captains' jobs, and of jobs given up part way), jobs (delivered),
+//   captains: [captain-model.js], claims: board-claims-model.js, notice (a note to show once after the load, or null) }
+// A save of v 1 (PLAN row 55: pilots hired for a price on one route) is turned into captains by convertOldCompany.
+import { CAPTAIN, COMPANY_NAME, PILOT_NAMES } from './company-config.js';
+import { claimJob, createClaims, pruneClaims, releaseJob, restoreClaims } from './board-claims-model.js';
+import { captainDock, changeDueS, createCaptain, restoreCaptain, settleCaptain, stopCaptain } from './captain-model.js';
+import { FLEET, PLANES } from './hangar-config.js';
+import { addAircraft, aircraftById } from './hangar-model.js';
+import { money } from './format-model.js';
 
-export const COMPANY_VERSION = 1;
-const METRES_PER_KM = 1000;
-const SECONDS_PER_HOUR = 3600;
-/** A step never settles more runs than this for one pilot (a guard: one step is a fraction of a second). */
-const MAX_RUNS_PER_STEP = 1000;
-const FALLBACK_REGISTRATION = 'C-GFLT';
+export const COMPANY_VERSION = 2;
+const CAPTAIN_ID_PREFIX = 'c';
 
-/** A company with nobody hired yet. */
+/** A company with no captain yet. */
 export function createCompany() {
-  return { v: COMPANY_VERSION, clockS: 0, earnedUsd: 0, runs: 0, pilots: [] };
+  return { v: COMPANY_VERSION, clockS: 0, earnedUsd: 0, jobs: 0, captains: [], claims: createClaims(), notice: null };
 }
 
 function isPlainObject(value) {
@@ -33,117 +32,120 @@ function finiteOr(value, fallback) {
   return Number.isFinite(value) ? value : fallback;
 }
 
-/** A dock as a route keeps it: { id, name, x, z }, or null. */
-export function routeDock(dock) {
-  if (!isPlainObject(dock) || typeof dock.id !== 'string' || !Number.isFinite(dock.x) || !Number.isFinite(dock.z)) return null;
-  return { id: dock.id, name: String(dock.name || ''), x: dock.x, z: dock.z };
-}
-
-/** Berth to berth, in km. */
-export function routeKm(route) {
-  return Math.hypot(route.b.x - route.a.x, route.b.z - route.a.z) / METRES_PER_KM;
-}
-
-function validWayKm(wayKm) {
-  return Array.isArray(wayKm) && wayKm.length === 2 && wayKm.every(km => Number.isFinite(km) && km > 0) ? [wayKm[0], wayKm[1]] : null;
-}
+/* ---- the save ---- */
 
 /**
- * A route { a, b } of two different docks ROUTE_MIN_M to ROUTE_MAX_M apart, as kept (with its wayKm when it has
- * them); null when it is not one.
+ * The company from a save of this version: a captain whose aircraft the hangar does not own, flies, or another captain
+ * has is dropped (and so is one past CAPTAIN.MAX), the rest kept.
  */
-export function validRoute(route) {
-  if (!isPlainObject(route)) return null;
-  const a = routeDock(route.a);
-  const b = routeDock(route.b);
-  if (!a || !b || a.id === b.id) return null;
-  const metres = Math.hypot(b.x - a.x, b.z - a.z);
-  if (metres < ROUTE_MIN_M || metres > ROUTE_MAX_M) return null;
-  const wayKm = validWayKm(route.wayKm);
-  return wayKm ? { a, b, wayKm } : { a, b };
-}
-
-/** The cruise of a run from the route's a to b (dir 0) or back (dir 1), in km: the way flown, else berth to berth. */
-export function runKm(route, dir) {
-  return route.wayKm ? route.wayKm[dir === 1 ? 1 : 0] : routeKm(route);
-}
-
-function restorePilot(saved, clockS) {
-  if (!isPlainObject(saved) || typeof saved.id !== 'string' || typeof saved.name !== 'string') return null;
-  const route = validRoute(saved.route);
-  if (!route) return null;
-  return {
-    id: saved.id,
-    name: saved.name,
-    registration: typeof saved.registration === 'string' ? saved.registration : '',
-    route,
-    dir: saved.dir === 1 ? 1 : 0,
-    runStartS: Math.min(clockS, finiteOr(saved.runStartS, clockS)),
-    runs: Math.max(0, Math.floor(finiteOr(saved.runs, 0))),
-    earnedUsd: Math.max(0, finiteOr(saved.earnedUsd, 0)),
-  };
-}
-
-/** The company from what the store gave back (missing, damaged or older): a bad pilot is dropped, the rest kept. */
-export function restoreCompany(saved) {
+export function restoreCompany(saved, hangar) {
   const company = createCompany();
-  if (!isPlainObject(saved)) return company;
+  if (!isPlainObject(saved) || saved.v !== COMPANY_VERSION) return company;
   company.clockS = Math.max(0, finiteOr(saved.clockS, 0));
   company.earnedUsd = Math.max(0, finiteOr(saved.earnedUsd, 0));
-  company.runs = Math.max(0, Math.floor(finiteOr(saved.runs, 0)));
-  const pilots = Array.isArray(saved.pilots) ? saved.pilots : [];
-  for (const entry of pilots) {
-    const pilot = restorePilot(entry, company.clockS);
-    if (pilot && company.pilots.length < HIRE_USD.length && !company.pilots.some(p => p.id === pilot.id)) company.pilots.push(pilot);
+  company.jobs = Math.max(0, Math.floor(finiteOr(saved.jobs, 0)));
+  company.claims = restoreClaims(saved.claims);
+  company.notice = typeof saved.notice === 'string' && saved.notice ? saved.notice : null;
+  for (const entry of Array.isArray(saved.captains) ? saved.captains : []) {
+    const captain = restoreCaptain(entry, company.clockS);
+    if (!captain || company.captains.length >= CAPTAIN.MAX) continue;
+    if (company.captains.some(c => c.id === captain.id || c.aircraftId === captain.aircraftId)) continue;
+    if (!hangar || !aircraftById(hangar, captain.aircraftId) || hangar.flown === captain.aircraftId) continue;
+    company.captains.push(captain);
   }
   return company;
 }
 
-/* ---- runs: their time and their pay ---- */
-
-/** The played time of a run over `km`: { dockS, departS, cruiseS, arriveS, totalS }. */
-export function runTimes(km) {
-  const cruiseS = Math.max(0, km) * METRES_PER_KM / (RUN.CRUISE_KT * MPS_PER_KT);
-  return {
-    dockS: RUN.DOCK_S, departS: RUN.DEPART_S, cruiseS, arriveS: RUN.ARRIVE_S,
-    totalS: RUN.DOCK_S + RUN.DEPART_S + cruiseS + RUN.ARRIVE_S,
-  };
+/** Is this a company saved before captains (PLAN row 55, v 1: pilots hired on a route)? */
+export function isOldCompany(saved) {
+  return isPlainObject(saved) && saved.v !== COMPANY_VERSION && Array.isArray(saved.pilots);
 }
 
-/** What a run over `km` pays, at the Work level's pay factor: whole dollars. */
-export function runPayUsd(km, payFactor) {
-  return Math.round((PAY.BASE_USD + PAY.PER_KM_USD * Math.max(0, km)) * (payFactor > 0 ? payFactor : 1));
+/** The pilots of an old company that can be read: [{ name, registration }], in the order hired, three at most. */
+export function oldPilots(saved) {
+  if (!isOldCompany(saved)) return [];
+  const out = [];
+  for (const pilot of saved.pilots) {
+    if (out.length >= CAPTAIN.OLD_HIRE_USD.length) break;
+    if (!isPlainObject(pilot) || typeof pilot.name !== 'string' || typeof pilot.registration !== 'string' || !pilot.registration) continue;
+    if (out.some(p => p.registration === pilot.registration)) continue;
+    out.push({ name: pilot.name, registration: pilot.registration });
+  }
+  return out;
 }
 
-/** What a pilot on a route of `km` earns per hour of played time. */
-export function ratePerHourUsd(km, payFactor) {
-  return runPayUsd(km, payFactor) / runTimes(km).totalS * SECONDS_PER_HOUR;
+function listText(items) {
+  if (items.length < 2) return items.join('');
+  return items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1];
 }
 
-/** A route's runs there and back: { payUsd (each; berth to berth), totalS (each, on average), perHourUsd }. */
-export function routeEarnings(route, payFactor) {
-  const payUsd = runPayUsd(routeKm(route), payFactor);
-  const totalS = (runTimes(runKm(route, 0)).totalS + runTimes(runKm(route, 1)).totalS) / 2;
-  return { payUsd, totalS, perHourUsd: payUsd / totalS * SECONDS_PER_HOUR };
-}
-
-/* ---- hiring ---- */
-
-/** The price of the next pilot, or null when every one is hired. */
-export function hirePriceUsd(company) {
-  return company.pilots.length < HIRE_USD.length ? HIRE_USD[company.pilots.length] : null;
+/** The one note after the load that says what became of the pilots. */
+function convertedNotice(kept, dropped, refundUsd) {
+  const parts = [];
+  if (kept.length) {
+    parts.push(COMPANY_NAME + ' has changed: ' + (kept.length === 1 ? 'your pilot\'s Beaver ' : 'your pilots\' Beavers ')
+      + listText(kept.map(p => p.registration)) + (kept.length === 1 ? ' is' : ' are') + ' now yours, flown by '
+      + (kept.length === 1 ? 'captain ' : 'captains ') + listText(kept.map(p => p.name)) + '. You keep '
+      + Math.round(CAPTAIN.SHARE * 100) + ' % of the pay of each job.');
+  }
+  if (dropped.length) {
+    parts.push('The hangar holds ' + FLEET.MAX_AIRCRAFT + ' aircraft, so ' + listText(dropped.map(p => p.name)) + ' left.');
+  }
+  parts.push('Refunded: ' + money(refundUsd) + '.');
+  return parts.join(' ');
 }
 
 /**
- * What stands in the way of hiring a pilot for `route`, or null: 'full' (every pilot hired) | 'away' (not at a dock) |
- * 'route' (not a route: two docks found, far enough apart and not too far) | 'money'. facts: { moneyUsd, atDock }.
+ * An old company (v 1) as captains: each pilot's Beaver becomes an aircraft of the fleet (it keeps its registration),
+ * flown by that pilot as a captain from the home dock; the hire price paid comes back less the Beaver's price ($8,000,
+ * $14,000, $21,000). A pilot past the fleet's limit leaves, and their whole hire price comes back. The run under way
+ * is not paid. The hangar is changed in place. -> { company, refundUsd }; company.notice says it once.
  */
-export function hireBlock(company, route, facts) {
-  const price = hirePriceUsd(company);
-  if (price == null) return 'full';
-  if (!facts.atDock) return 'away';
-  if (!validRoute(route)) return 'route';
-  return facts.moneyUsd >= price ? null : 'money';
+export function convertOldCompany(saved, hangar) {
+  const company = createCompany();
+  company.clockS = Math.max(0, finiteOr(saved.clockS, 0));
+  company.earnedUsd = Math.max(0, finiteOr(saved.earnedUsd, 0));
+  const pilots = oldPilots(saved);
+  const kept = [];
+  const dropped = [];
+  let refundUsd = 0;
+  pilots.forEach((pilot, i) => {
+    const paidUsd = CAPTAIN.OLD_HIRE_USD[i];
+    const aircraft = addAircraft(hangar, 'beaver', pilot.registration);
+    if (!aircraft) {
+      dropped.push(pilot);
+      refundUsd += paidUsd;
+      return;
+    }
+    kept.push(pilot);
+    refundUsd += paidUsd - PLANES.beaver.priceUsd;
+    company.captains.push(createCaptain(CAPTAIN_ID_PREFIX + (company.captains.length + 1), pilot.name, aircraft.id, null, company.clockS));
+  });
+  if (pilots.length) company.notice = convertedNotice(kept, dropped, refundUsd);
+  return { company, refundUsd };
+}
+
+/* ---- captains ---- */
+
+/** The captain flying aircraft `aircraftId`, or null. */
+export function captainOfAircraft(company, aircraftId) {
+  return company.captains.find(captain => captain.aircraftId === aircraftId) || null;
+}
+
+/** The ids of the aircraft captains fly. */
+export function captainAircraftIds(company) {
+  return company.captains.map(captain => captain.aircraftId);
+}
+
+/**
+ * What stands in the way of giving aircraft `aircraftId` to a captain, or null: 'full' (CAPTAIN.MAX fly) | 'unknown'
+ * (not owned) | 'flown' (the player flies it) | 'busy' (a captain has it).
+ */
+export function assignBlock(company, hangar, aircraftId) {
+  if (company.captains.length >= CAPTAIN.MAX) return 'full';
+  if (!aircraftById(hangar, aircraftId)) return 'unknown';
+  if (hangar.flown === aircraftId) return 'flown';
+  return captainOfAircraft(company, aircraftId) ? 'busy' : null;
 }
 
 function mixSeed(seed, n) {
@@ -152,10 +154,10 @@ function mixSeed(seed, n) {
   return (h ^ (h >>> 13)) >>> 0;
 }
 
-/** The name of the next pilot: a pick by the journey's seed, moved on past the names taken. */
-export function nextPilotName(company, seed) {
-  const taken = new Set(company.pilots.map(p => p.name));
-  const start = mixSeed(seed, company.pilots.length) % PILOT_NAMES.length;
+/** The name of the next captain: a pick by the journey's seed and the captains assigned so far, past the names flying. */
+export function nextCaptainName(company, seed, assigned) {
+  const taken = new Set(company.captains.map(c => c.name));
+  const start = mixSeed(seed, assigned) % PILOT_NAMES.length;
   for (let i = 0; i < PILOT_NAMES.length; i++) {
     const name = PILOT_NAMES[(start + i) % PILOT_NAMES.length];
     if (!taken.has(name)) return name;
@@ -163,166 +165,136 @@ export function nextPilotName(company, seed) {
   return PILOT_NAMES[start];
 }
 
-/** A registration of the player's family: theirs with the last letter changed (C-GFLT: C-GFLA, C-GFLB, ...), none taken. */
-export function companyRegistration(playerRegistration, taken) {
-  const own = typeof playerRegistration === 'string' && playerRegistration.length > 1 ? playerRegistration : FALLBACK_REGISTRATION;
-  const prefix = own.slice(0, -1);
-  const used = new Set(taken || []);
-  for (const letter of REGISTRATION_LAST_LETTERS) {
-    const text = prefix + letter;
-    if (text !== own && !used.has(text)) return text;
+/** The lowest captain id not in use ('c1', 'c2', 'c3'): the order captains act in on the same tick. */
+function nextCaptainId(company) {
+  for (let n = 1; ; n++) {
+    const id = CAPTAIN_ID_PREFIX + n;
+    if (!company.captains.some(c => c.id === id)) return id;
   }
-  return prefix + REGISTRATION_LAST_LETTERS[0];
-}
-
-/** The registrations the pilots' aircraft carry. */
-export function pilotRegistrations(company) {
-  return company.pilots.map(p => p.registration);
 }
 
 /**
- * Hires the next pilot on `route` (the caller has checked hireBlock and taken the price): they start their first run
- * at the route's first dock now. options: { seed (the journey's), playerRegistration, taken (registrations in use
- * elsewhere: the hangar's fleet) }. -> the pilot.
+ * Gives aircraft `aircraftId` to a new captain (the caller has checked assignBlock): it starts at `home` (the home
+ * dock) and looks at its board at once. seed: the journey's; assigned: how many captains were ever assigned (for the
+ * name). -> the captain.
  */
-export function hirePilot(company, route, options) {
-  const pilot = {
-    id: 'p' + (company.pilots.length + 1),
-    name: nextPilotName(company, options.seed),
-    registration: companyRegistration(options.playerRegistration, pilotRegistrations(company).concat(options.taken || [])),
-    route: validRoute(route),
-    dir: 0,
-    runStartS: company.clockS,
-    runs: 0,
-    earnedUsd: 0,
-  };
-  company.pilots.push(pilot);
-  return pilot;
+export function assignCaptain(company, aircraftId, home, seed, assigned) {
+  const captain = createCaptain(nextCaptainId(company), nextCaptainName(company, seed, assigned), aircraftId, home, company.clockS);
+  company.captains.push(captain);
+  company.captains.sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1)));
+  return captain;
 }
 
 /**
- * A new route for pilot `pilotId`: their next run starts at its first dock now (the run under way is given up, unpaid).
- * -> null when done, else why not: 'unknown' | 'route' | 'same'.
+ * The player takes a captain's aircraft back: the captain leaves at once. A job under way and not delivered goes back
+ * on its board (while its slot has not posted the next card) and the player keeps their share of the part
+ * flown, added to the company's total. type: the aircraft's. -> { captain, job, shareUsd }, or null for no such captain.
  */
-export function changeRoute(company, pilotId, route) {
-  const pilot = company.pilots.find(p => p.id === pilotId);
-  if (!pilot) return 'unknown';
-  const next = validRoute(route);
-  if (!next) return 'route';
-  if (next.a.id === pilot.route.a.id && next.b.id === pilot.route.b.id) return 'same';
-  pilot.route = next;
-  pilot.dir = 0;
-  pilot.runStartS = company.clockS;
-  return null;
+export function takeBack(company, captainId, type) {
+  const at = company.captains.findIndex(c => c.id === captainId);
+  if (at < 0) return null;
+  const captain = company.captains[at];
+  const stopped = stopCaptain(captain, type, company.clockS);
+  if (stopped.job) releaseJob(company.claims, stopped.job.id);
+  company.earnedUsd += stopped.shareUsd;
+  company.captains.splice(at, 1);
+  return { captain, job: stopped.job, shareUsd: stopped.shareUsd };
 }
 
-/* ---- where a pilot is ---- */
-
-/** The run under way: from and to. */
-export function legOf(pilot) {
-  return pilot.dir === 1 ? { from: pilot.route.b, to: pilot.route.a } : { from: pilot.route.a, to: pilot.route.b };
-}
-
-function bearingDeg(dx, dz) {
-  return (Math.atan2(dx, -dz) * 180 / Math.PI + 360) % 360;
-}
-
-/** The point `fraction` (0..1) of the way along `path` ([{ x, z }], two points at least), and the heading there. */
-export function alongPath(path, fraction) {
-  let total = 0;
-  for (let i = 1; i < path.length; i++) total += Math.hypot(path[i].x - path[i - 1].x, path[i].z - path[i - 1].z);
-  let left = Math.max(0, Math.min(1, fraction)) * total;
-  for (let i = 1; i < path.length; i++) {
-    const a = path[i - 1];
-    const b = path[i];
-    const length = Math.hypot(b.x - a.x, b.z - a.z);
-    if (left > length && i < path.length - 1) {
-      left -= length;
-      continue;
-    }
-    const share = length > 0 ? Math.min(1, left / length) : 1;
-    return { x: a.x + (b.x - a.x) * share, z: a.z + (b.z - a.z) * share, headingDeg: bearingDeg(b.x - a.x, b.z - a.z) };
-  }
-  return { x: path[0].x, z: path[0].z, headingDeg: 0 };
-}
-
-/**
- * Where a pilot's run stands at clock `clockS`: { phase: 'dock' (moored off `from`, loading) | 'depart' (taxiing out,
- * taking off) | 'cruise' | 'arrive' (landing at `to`) | 'due' (the time is up; waiting for the aircraft seen),
- * from, to, runS, leftS (to the end of the run), phaseLeftS, fraction (of the cruise flown), x, z (where the run
- * puts the aircraft: the dock, or in the cruise along `path` (the way flown, [{ x, z }]) when given, else the straight
- * line), headingDeg (along the way, or from `from` to `to`), times }.
- */
-export function pilotNow(pilot, clockS, path) {
-  const { from, to } = legOf(pilot);
-  const times = runTimes(runKm(pilot.route, pilot.dir));
-  const runS = Math.max(0, clockS - pilot.runStartS);
-  const cruiseFrom = times.dockS + times.departS;
-  const arriveFrom = cruiseFrom + times.cruiseS;
-  let phase = 'due';
-  let phaseEndS = Infinity;
-  if (runS < times.dockS) [phase, phaseEndS] = ['dock', times.dockS];
-  else if (runS < cruiseFrom) [phase, phaseEndS] = ['depart', cruiseFrom];
-  else if (runS < arriveFrom) [phase, phaseEndS] = ['cruise', arriveFrom];
-  else if (runS < times.totalS) [phase, phaseEndS] = ['arrive', times.totalS];
-  const fraction = phase === 'cruise' ? (runS - cruiseFrom) / Math.max(1e-9, times.cruiseS) : phase === 'arrive' || phase === 'due' ? 1 : 0;
-  const onWay = phase === 'cruise' && Array.isArray(path) && path.length > 1 ? alongPath(path, fraction) : null;
-  return {
-    phase, from, to, runS, fraction, times,
-    leftS: Math.max(0, times.totalS - runS),
-    phaseLeftS: Math.max(0, phaseEndS - runS),
-    x: onWay ? onWay.x : from.x + (to.x - from.x) * fraction,
-    z: onWay ? onWay.z : from.z + (to.z - from.z) * fraction,
-    headingDeg: onWay ? onWay.headingDeg : bearingDeg(to.x - from.x, to.z - from.z),
-  };
+/** Captains whose dock is not set yet (an old save's) are put at `home`. */
+export function placeAtHome(company, home) {
+  const dock = captainDock(home);
+  for (const captain of company.captains) if (!captain.dock) captain.dock = dock;
 }
 
 /* ---- the clock goes on ---- */
 
-/** Pays pilot `pilot` for the run under way and starts the next, back the other way, at `nextStartS`. */
-function deliverRun(company, pilot, payFactor, nextStartS, out) {
-  const { from, to } = legOf(pilot);
-  const usd = runPayUsd(routeKm(pilot.route), payFactor);
-  pilot.runs += 1;
-  pilot.earnedUsd += usd;
-  company.runs += 1;
-  company.earnedUsd += usd;
-  pilot.dir = 1 - pilot.dir;
-  pilot.runStartS = nextStartS;
-  out.push({ pilotId: pilot.id, name: pilot.name, registration: pilot.registration, from, to, usd, runs: pilot.runs });
+/**
+ * The jobs the other captains fly empty to take (a ferry leg's `forJob`): a captain looking for a dock to ferry to
+ * leaves them out, so two never ferry to the same dock for the same job. -> (jobId) -> reserved.
+ */
+function reservedBy(company, captain) {
+  return jobId => company.captains.some(other => other !== captain && other.leg && other.leg.kind === 'ferry'
+    && other.leg.deliveredS == null && other.leg.forJob === jobId);
 }
 
+/** One step never settles more than this many changes (a guard: a step is a fraction of a second, a change takes minutes). */
+const MAX_CHANGES_PER_STEP = 3000;
+
 /**
- * The runs of one pilot that end now. sight: what the world shows of this run's aircraft (company-visual-model.js):
- * null (nothing), 'flying' (on its way to this run's dock: the pay waits for it, at most HOLD_MAX_S past the run's
- * time) or 'arrived' (moored off this run's dock: paid now, even before the run's time).
+ * The captain whose next change is due first at the company's clock, the lowest id of those due at the same time; null
+ * when none is due. sights: Map captain -> what the world shows of its leg under way (captain-model.js).
  */
-function settlePilot(company, pilot, payFactor, sight, out) {
-  let seen = sight;
-  for (let i = 0; i < MAX_RUNS_PER_STEP; i++) {
-    const totalS = runTimes(runKm(pilot.route, pilot.dir)).totalS;
-    const runS = company.clockS - pilot.runStartS;
-    if (seen === 'arrived') {
-      deliverRun(company, pilot, payFactor, company.clockS, out);
-    } else if (runS < totalS || (seen === 'flying' && runS < totalS + HOLD_MAX_S)) {
-      return;
-    } else {
-      // on time (nothing seen) the next run starts when this one was due, so no played time is lost between runs
-      deliverRun(company, pilot, payFactor, seen ? company.clockS : pilot.runStartS + totalS, out);
-    }
-    seen = null;
+function firstDue(company, world, sights) {
+  let first = null;
+  let firstS = Infinity;
+  for (const captain of company.captains) {
+    const dueS = changeDueS(captain, world.typeOf(captain), company.clockS, sights.get(captain) || null, world.holdMaxS);
+    if (dueS < firstS) [first, firstS] = [captain, dueS];
+  }
+  return first;
+}
+
+/** What the world shows of each captain's leg under way as the step begins: Map captain -> sight (world.sightOf). */
+function sightsNow(company, world) {
+  const sights = new Map();
+  if (world.sightOf) for (const captain of company.captains) sights.set(captain, world.sightOf(captain));
+  return sights;
+}
+
+/** Adds what a captain delivered (the events from `from` on) to the company's totals. */
+function countDelivered(company, out, from) {
+  for (let i = from; i < out.length; i++) {
+    if (out[i].kind !== 'delivered') continue;
+    company.jobs += 1;
+    company.earnedUsd += out[i].shareUsd;
   }
 }
 
+/** Forgets the taken cards that no choice still to come can meet: over before the choice horizon. */
+function forgetOver(company, world) {
+  if (!world.over) return;
+  const horizonS = choiceHorizonS(company);
+  pruneClaims(company.claims, id => !world.over(id, horizonS));
+}
+
 /**
- * Played time goes on by dtS seconds: every run that ends is paid (at the Work level's payFactor) and the pilot turns
- * round. sightOf(pilot): what the world shows of the pilot's run (settlePilot), or omitted. -> the deliveries, in
- * order: [{ pilotId, name, registration, from, to, usd, runs }].
+ * The clock no choice still to come can be made for before: the company's clock, or the time an idle captain is due to
+ * choose for (earlier than the clock while its choice waits for the background). A card over by then is of no more use.
  */
-export function advanceCompany(company, dtS, payFactor, sightOf) {
+function choiceHorizonS(company) {
+  let horizonS = company.clockS;
+  for (const captain of company.captains) if (!captain.leg) horizonS = Math.min(horizonS, captain.waitUntilS);
+  return horizonS;
+}
+
+/**
+ * Played time goes on by dtS seconds and the captains act: legs end, jobs are delivered (the player's share added to
+ * the company's total), new jobs are taken off the shared board (claimed: gone for all) and ferries begun; the taken
+ * cards whose slot has posted again are forgotten. The changes are settled one at a time in the order of their played time (of
+ * equal times the lowest captain id first), so the same played time gives the same legs however it is cut into
+ * steps: a captain who was due to look at a board first takes its best card, in a frame, a Turbo frame or a long step
+ * alike. While the choice that is due first waits for something not known yet (a route or a board worked out in the
+ * background: captain-model.js RETRY_S), no later change is settled either: when it is known, every change is settled
+ * for its own time, so how fast the background is changes nothing. world: { over(jobId, clockS) (has the card's
+ * slot posted the next one by then: posting-model.js isOver; omitted: never), holdMaxS, typeOf(captain), sightOf(captain) (what the world shows of its leg, or omitted), docks, board(dock, atS),
+ * found(id), routeKm(from, to) }. -> what happened, in order (captain-model.js stepCaptain).
+ */
+export function advanceCompany(company, dtS, world) {
   const out = [];
   if (!(dtS > 0)) return out;
   company.clockS += dtS;
-  for (const pilot of company.pilots) settlePilot(company, pilot, payFactor, sightOf ? sightOf(pilot) : null, out);
+  const claim = jobId => claimJob(company.claims, jobId);
+  const sights = sightsNow(company, world);
+  for (let i = 0; i < MAX_CHANGES_PER_STEP; i++) {
+    const captain = firstDue(company, world, sights);
+    if (!captain) break;
+    const facts = Object.assign({}, world, { type: world.typeOf(captain), claim, reserved: reservedBy(company, captain) });
+    const start = out.length;
+    if (!settleCaptain(captain, company.clockS, facts, sights.get(captain) || null, out)) break;
+    sights.delete(captain); // it told of the leg under way as the step began, not of what follows
+    countDelivered(company, out, start);
+  }
+  forgetOver(company, world);
   return out;
 }

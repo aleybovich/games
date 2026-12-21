@@ -67,6 +67,11 @@ test('with a job in the slot: the job, the board without Take, and why', () => {
 test('loading, an empty board, away from a dock (with a tow), not working, never started', () => {
   assert.equal(paneModel(facts({ board: null })).note, 'Reading the board…');
   assert.equal(paneModel(facts({ board: [] })).note, 'No work posted here.');
+  // every card taken (the shared board: the player's own job, Coast Air's captains): when the next one is posted
+  assert.equal(paneModel(facts({ board: [], nextPostInS: 170 })).note,
+    'Every job here is taken. The next one is posted in about 3 min of play (the clock stands still in this menu).');
+  assert.match(paneModel(facts({ board: [], nextPostInS: 20 })).note, /posted in under a minute of play/);
+  assert.equal(paneModel(facts({ nextPostInS: 170 })).note, null, 'a board with cards says nothing of it');
   const away = paneModel(facts({ dock: null, x: 0, z: 1000, nearestDock: HOME }));
   assert.equal(away.title, 'Work');
   assert.equal(away.status, 'No board here. Land at a dock and taxi up to its berth for work. Nearest: Home dock, 1.0 km N.');

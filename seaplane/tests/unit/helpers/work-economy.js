@@ -12,7 +12,12 @@ import { boardAt } from '../../../js/features/career/board-model.js';
 import { buy, capacityOf, createHangar, flownType } from '../../../js/features/career/hangar-model.js';
 import { quietConditions } from '../../../js/features/career/outlook-model.js';
 import { deliverySlip, offeredPay } from '../../../js/features/career/pay-model.js';
-import { seededRandom } from '../../../js/features/career/rand-model.js';
+import { hashString, mixSeed, seededRandom } from '../../../js/features/career/rand-model.js';
+import { claimJob, createClaims, pruneClaims, releaseJob, unclaimed } from '../../../js/features/career/board-claims-model.js';
+import { isOver, isPosted, nextBoardPostS, slotRounds } from '../../../js/features/career/posting-model.js';
+import { captainNow, legTimes } from '../../../js/features/career/captain-model.js';
+import { HOLD_MAX_S } from '../../../js/features/career/company-config.js';
+import { advanceCompany, assignCaptain, createCompany } from '../../../js/features/career/company-model.js';
 
 /**
  * The pilot (Normal and Easy alike): a landing graded A, B or C at these odds; a skill job scored between these;
@@ -155,15 +160,38 @@ export function playJourney(options) {
   // after everything in the plan is bought, this many deliveries more, counted apart (out.after)
   let extraJobs = options.extraJobs || 0;
   out.after = { jobs: 0, minutes: 0, incomeUsd: 0 };
+  out.waitMinutes = 0;
+  // the boards as the game posts them: each slot on played time (posting-model.js), the cards the pilot took gone
+  // until their slot posts again; posting false: a new round of boards at each delivery (the game before PLAN 60)
+  const posting = options.posting !== false;
+  const taken = createClaims();
+  let clockS = 0;
   while ((plan.length || extraJobs > 0) && out.delivered < maxJobs) {
     const counting = !plan.length;
     const capacity = capacityOf(hangar);
     const boardLook = lookOf(rand);
-    const cards = boardAt({
-      seed: options.seed, site: dock, destinations: destinationsOf(dock, all, found), round: out.delivered,
+    const input = {
+      seed: options.seed, site: dock, destinations: destinationsOf(dock, all, found),
       count: capacity.boardJobs, capacity, payFactor: level.payFactor, isNew: id => !found.has(id),
       skills: skillStub(dock, rand), outlook: () => boardLook,
-    });
+    };
+    if (posting) input.rounds = slotRounds(options.seed, dock.id, capacity.boardJobs, clockS);
+    else input.round = out.delivered;
+    let cards = boardAt(input);
+    if (posting) {
+      pruneClaims(taken, id => isPosted(options.seed, id, clockS));
+      cards = unclaimed(cards, taken);
+      if (!cards.length) {
+        // everything here taken: the pilot waits for the next card (in play they would fly on: much the same time)
+        const nextS = nextBoardPostS(options.seed, dock.id, capacity.boardJobs, clockS);
+        const waitMin = (nextS - clockS) / 60;
+        clockS = nextS;
+        out.minutes += waitMin;
+        out.waitMinutes += waitMin;
+        if (counting) out.after.minutes += waitMin;
+        continue;
+      }
+    }
     if (!cards.length) throw new Error('no work at ' + dock.id);
     out.cards += cards.length;
     for (const card of cards) {
@@ -175,6 +203,10 @@ export function playJourney(options) {
     const minutesOf = card => WEATHER_FLIGHT_OVERHEAD_MIN + card.distanceKm / cruiseKmPerMin(hangar);
     const job = choose(cards, minutesOf, rand);
     const minutes = minutesOf(job);
+    if (posting) {
+      claimJob(taken, job.id);
+      clockS += (minutes + DOCK_MIN_PER_JOB) * 60;
+    }
     out.minutes += minutes;
     if (counting) out.after.minutes += minutes;
     out.attempts++;
@@ -196,7 +228,8 @@ export function playJourney(options) {
         out.repairs++;
         if (counting) out.after.incomeUsd -= repairUsd;
         out.lowestUsd = Math.min(out.lowestUsd, out.money);
-        continue; // the job is lost; back at the same dock, same board round
+        releaseJob(taken, job.id); // the job is lost: back on its board while its slot still posts it
+        continue; // back at the same dock
       }
       rewound = true;
     }
@@ -230,6 +263,8 @@ export function playJourney(options) {
       plan.shift();
     }
   }
+  out.found = [...found];
+  out.capacity = capacityOf(hangar);
   return out;
 }
 
@@ -332,3 +367,105 @@ export function mixedConditions(windBands) {
     };
   };
 }
+
+/* ---- Coast Air's captains beside the player (PLAN row 60) ---- */
+
+/**
+ * A ferry's km (the route table's: the cruise) from the berth-to-berth km on the real coast, the least-squares line
+ * through all 15,857 routes of ferry-routes.json: km = 1.054 x + 1.87 (short routes go round more: 2.25 km apart, 5.8 km).
+ */
+export const FERRY_KM = Object.freeze({ PER_KM: 1.054, PLUS_KM: 1.87 });
+/** Captains are stepped this often (s of played time). */
+const CAPTAIN_STEP_S = 5;
+
+/**
+ * Captains in Beavers flying beside a player for `hours` of play on the made-up coast, with the game's own models: the
+ * boards (board-model.js) the player would see, drawn with the player's aircraft (the Sea Eagle with every upgrade, as
+ * their journey ends), less the cards taken (board-claims-model.js); the captains' choice and legs (captain-model.js,
+ * company-model.js); the docks the player found on their journey (playJourney); the boards posted on the company's
+ * clock (posting-model.js). The cards the player takes are not taken off (one card in many). options: { docks, seed,
+ * level, captains (how many), hours, foundLimit (only the first so many docks found, home included; default all),
+ * stepS (the played time handed over at a time; default 5), routeDelayS (a ferry's km is not known until so long
+ * after it was first asked for, as when the traffic's worker works it out; default 0: known at once) }.
+ * -> { shareUsdPerHour (the player's 25 %), grossUsdPerHour, jobs, ferries, idleShare (of the captains' time at a
+ * dock with nothing to take), found (docks found), legs (every leg begun: [captain id, kind, startS, from, to, job id
+ * or the job flown empty for]) }.
+ */
+export function playCaptains(options) {
+  const level = LEVELS[options.level];
+  const journey = playJourney({ docks: options.docks, seed: options.seed, level: options.level, plan: 'goalLine', choose: 'typical', extraJobs: 40 });
+  const home = { id: 'home', name: 'Home dock', x: 0, z: 0, headingDeg: 0 };
+  const all = [home].concat(options.docks);
+  // the docks found, in the order found (home first); foundLimit: only so many, as early in a journey
+  const found = new Set(journey.found.slice(0, options.foundLimit || Infinity));
+  const known = all.filter(dock => found.has(dock.id));
+  const company = createCompany();
+  for (let i = 0; i < options.captains; i++) assignCaptain(company, 'a' + (i + 2), home, options.seed, i);
+  const count = journey.capacity.boardJobs;
+  const boardOf = (dock, atS) => {
+    const rounds = slotRounds(options.seed, dock.id, count, atS == null ? company.clockS : atS);
+    const cards = boardAt({
+      seed: options.seed, site: dock, destinations: destinationsOf(dock, all, found), rounds,
+      count, capacity: journey.capacity, payFactor: level.payFactor, isNew: id => !found.has(id),
+      skills: skillStub(dock, seededRandom(mixSeed(options.seed, hashString(dock.id), rounds[0]))), outlook: null,
+    });
+    return unclaimed(cards, company.claims);
+  };
+  const stepS = options.stepS || CAPTAIN_STEP_S;
+  // a route asked for the first time is known routeDelayS of played time later (0: at once)
+  const askedAtS = new Map();
+  const routeKnown = key => {
+    if (!askedAtS.has(key)) askedAtS.set(key, company.clockS);
+    return company.clockS - askedAtS.get(key) >= (options.routeDelayS || 0);
+  };
+  const world = {
+    over: (jobId, clockS) => isOver(options.seed, jobId, clockS),
+    holdMaxS: HOLD_MAX_S,
+    typeOf: () => 'beaver',
+    docks: known,
+    board: boardOf,
+    found: id => found.has(id),
+    routeKm: (a, b) => {
+      if (!routeKnown(a + '>' + b)) return undefined;
+      const p = all.find(dock => dock.id === a);
+      const q = all.find(dock => dock.id === b);
+      return Math.round((distance(p, q) / 1000 * FERRY_KM.PER_KM + FERRY_KM.PLUS_KM) * 100) / 100;
+    },
+  };
+  let idleS = 0;
+  let ferries = 0;
+  const legs = [];
+  // where the captains' time goes, by the legs begun: at the docks and taking off and landing, the cruise with a load,
+  // flown empty
+  const time = { overheadS: 0, cruiseS: 0, emptyS: 0 };
+  const totalS = options.hours * 3600;
+  for (let t = 0; t < totalS; t += stepS) {
+    for (const event of advanceCompany(company, stepS, world)) {
+      if (event.kind === 'ferry') ferries++;
+      if (event.kind !== 'took' && event.kind !== 'ferry') continue;
+      const leg = event.leg;
+      legs.push([event.captainId, leg.kind, leg.startS, leg.from.id, leg.to.id, leg.job ? leg.job.id : leg.forJob]);
+      const times = legTimes(event.leg, 'beaver');
+      if (event.kind === 'ferry') time.emptyS += times.totalS;
+      else {
+        time.cruiseS += times.cruiseS;
+        time.overheadS += times.totalS - times.cruiseS;
+      }
+    }
+    for (const captain of company.captains) if (captainNow(captain, 'beaver', company.clockS).phase === 'idle') idleS += stepS;
+  }
+  const grossUsd = company.captains.reduce((sum, captain) => sum + captain.grossUsd, 0);
+  return {
+    shareUsdPerHour: company.earnedUsd / options.hours,
+    grossUsdPerHour: grossUsd / options.hours,
+    jobs: company.jobs,
+    ferries,
+    idleShare: idleS / (totalS * options.captains),
+    found: found.size,
+    legs,
+    overheadShare: time.overheadS / (totalS * options.captains),
+    cruiseShare: time.cruiseS / (totalS * options.captains),
+    emptyShare: time.emptyS / (totalS * options.captains),
+  };
+}
+

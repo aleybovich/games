@@ -6,7 +6,7 @@
 // A save without `v` (before PLAN 59) lists types: { plane: type flown, planes: [types owned], ... }; it is turned into
 // the fleet as it is read (restoreHangar).
 import { BOARD_JOBS } from './config.js';
-import { companyRegistration } from './company-model.js';
+import { REGISTRATION_LAST_LETTERS } from './company-config.js';
 import { FLEET, PAINTS, PLANES, RENAMED_PLANES, START_PAINT, START_PLANE, UPGRADES } from './hangar-config.js';
 
 const AIRCRAFT_ID_PREFIX = 'a';
@@ -70,9 +70,13 @@ export function ownsType(hangar, type) {
   return hangar.fleet.some(aircraft => aircraft.type === type);
 }
 
-/** The aircraft owned and not flown, in the fleet's order: what Coast Air's captains may be given (a later step). */
-export function freeAircraft(hangar) {
-  return hangar.fleet.filter(aircraft => aircraft.id !== hangar.flown);
+/**
+ * The aircraft owned, not flown and not given to a Coast Air captain (`busy`: the ids captains fly), in the fleet's
+ * order: what a new captain may be given.
+ */
+export function freeAircraft(hangar, busy) {
+  const taken = busy || [];
+  return hangar.fleet.filter(aircraft => aircraft.id !== hangar.flown && taken.indexOf(aircraft.id) < 0);
 }
 
 /** Every registration the fleet carries. */
@@ -97,7 +101,19 @@ function nextAircraftId(fleet) {
   return AIRCRAFT_ID_PREFIX + (most + 1);
 }
 
-/** The next registration of the family after the first: none the fleet has, none in `taken` (Coast Air's pilots' aircraft). */
+/** A registration of the player's family: theirs with the last letter changed (C-GFLT: C-GFLA, C-GFLB, ...), none taken. */
+export function companyRegistration(playerRegistration, taken) {
+  const own = typeof playerRegistration === 'string' && playerRegistration.length > 1 ? playerRegistration : FLEET.FIRST_REGISTRATION;
+  const prefix = own.slice(0, -1);
+  const used = new Set(taken || []);
+  for (const letter of REGISTRATION_LAST_LETTERS) {
+    const text = prefix + letter;
+    if (text !== own && !used.has(text)) return text;
+  }
+  return prefix + REGISTRATION_LAST_LETTERS[0];
+}
+
+/** The next registration of the family after the first: none the fleet has, none in `taken` (old saves' pilots' aircraft). */
 function nextRegistration(fleet, taken) {
   return companyRegistration(FLEET.FIRST_REGISTRATION, fleet.map(aircraft => aircraft.registration).concat(taken || []));
 }
@@ -105,6 +121,19 @@ function nextRegistration(fleet, taken) {
 /** A new aircraft of `type` for the fleet (not added to it): the next id and registration. */
 function newAircraft(fleet, type, taken) {
   return { id: nextAircraftId(fleet), type, registration: nextRegistration(fleet, taken) };
+}
+
+/**
+ * Adds an aircraft of `type` to the fleet with `registration` (an old save's pilot's Beaver, PLAN row 60; a new one of
+ * the family when the fleet carries that one already). -> the aircraft, or null when the fleet is full.
+ */
+export function addAircraft(hangar, type, registration) {
+  if (hangar.fleet.length >= FLEET.MAX_AIRCRAFT || !isPlaneType(type)) return null;
+  const used = hangar.fleet.some(aircraft => aircraft.registration === registration);
+  const aircraft = newAircraft(hangar.fleet, type);
+  if (registration && !used && registration !== FLEET.FIRST_REGISTRATION) aircraft.registration = registration;
+  hangar.fleet.push(aircraft);
+  return aircraft;
 }
 
 /* ---- restoring a save ---- */

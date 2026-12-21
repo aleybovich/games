@@ -1,15 +1,16 @@
 // The game (PLAN 1.2): cabins with names and discovery, and the work loop: pick a job at a dock's board, fly it,
 // UNLOAD, get paid; money buys upgrades and aircraft in the hangar. On the way things happen: a distress call, a
-// rough engine, a fuel leak. Once the hangar is bought out, the money hires pilots for Coast Air, who fly for the
-// company while the player plays. Provides the 'career' service and emits 'cabin:discovered', 'job:accepted', 'job:done',
-// 'job:lost', 'career:money', 'career:bought', 'career:call', 'rescue:done', 'company:hired' and 'company:delivered'
+// rough engine, a fuel leak. Aircraft the player owns and does not fly can be given to captains of Coast Air, who take
+// jobs off the same boards while the player plays and earn them a share. Provides the 'career' service and emits
+// 'cabin:discovered', 'job:accepted', 'job:done', 'job:lost', 'career:money', 'career:bought', 'career:call',
+// 'rescue:done', 'company:assigned', 'company:released' and 'company:delivered'
 // (docs/ARCHITECTURE.md 4.18). Wiring only: discovery-wiring.js, dock-wiring.js, skill-wiring.js, rescue-wiring.js,
 // events-wiring.js, mechanic-wiring.js, cargo-wiring.js, transfer-note-wiring.js, journey-wiring.js, company-wiring.js,
 // work-ui-wiring.js and work-task.js wire the models and views. The people
 // (sightseers, survivors, the mechanic, the dock hands) are the missions feature's, through its 'missions' service.
 import { LEVEL_DEFAULT, LEVELS, LEVEL_SETTING_ID, LEVEL_SETTING_LABEL, STORE_KEY, WORK_TASK_ID } from './config.js';
 import { nextGoal } from './goal-model.js';
-import { capacityOf, flownAircraft, flownType, freeAircraft } from './hangar-model.js';
+import { capacityOf, flownAircraft, flownType } from './hangar-model.js';
 import { discoveredCount, restoreSites, serializeSites } from './sites-model.js';
 import { createDiscovery } from './discovery-wiring.js';
 import { installDockSocks } from './dock-sock-wiring.js';
@@ -72,14 +73,14 @@ function workService(journey, docks, levelId, company) {
     hangar: () => Object.assign(copy(work.hangar), {
       plane: flownType(work.hangar), registration: flownAircraft(work.hangar).registration, capacity: capacityOf(work.hangar),
     }),
-    freeAircraft: () => copy(freeAircraft(work.hangar)),
+    freeAircraft: () => copy(company.free()),
     buy: journey.buy,
-    fly: journey.fly,
+    fly: company.fly,
     paint: journey.paint,
-    goal: () => nextGoal(work.hangar, work.money, work.company),
+    goal: () => nextGoal(work.hangar, work.money),
     company: company.describe,
-    hire: company.hire,
-    setRoute: company.setRoute,
+    assign: company.assign,
+    takeBack: company.takeBack,
     companyDocks: company.knownDocks,
     lastSlip: () => copy(work.lastSlip),
     call: () => copy(work.call),
@@ -109,7 +110,7 @@ export function install(sim) {
   const skills = createSkills(sim, () => state.work);
   const journey = createJourney(sim, state, save, docks, discovery, level.level, skills);
   const actions = { tow: () => false };
-  const company = createCompany(sim, journey, docks, discovery, level.level);
+  const company = createCompany(sim, journey, docks, discovery);
   ui = createWorkUi(sim, journey, docks, actions, company);
   const rescue = createRescue(sim, journey);
   const events = createEvents(sim, journey, docks, rescue, ui);

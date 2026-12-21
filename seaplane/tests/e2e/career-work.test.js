@@ -1,14 +1,16 @@
 // Work mode in the running game: the Work tab starts the journey at home; BOARD at a berth pauses on the
 // board; Take loads the aircraft and sets the objective and target; UNLOAD at the destination's berth pays
 // and shows the pay slip (a tip for a smooth landing, the streak, the fuel put in); the journey is saved
-// anywhere and resumed where it was; boards are the same after a reload and new after a delivery; a crash
-// rewound keeps the job, given up it costs a repair and the job; a tow; free flight and missions leave it alone.
+// anywhere and resumed where it was; boards are the same after a reload and post on played time, whoever delivers;
+// a crash rewound keeps the job (its card stays taken), given up it costs a repair and the job (back on its board); a
+// tow; free flight and missions leave it alone.
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { layAlongside, unloadAll } from '../harness/alongside.mjs';
 import { launchGame } from '../harness/game.mjs';
+import { isPosted } from '../../js/features/career/posting-model.js';
 
 const ARTIFACTS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'artifacts');
 const DESKTOP = { width: 1280, height: 720 };
@@ -65,6 +67,7 @@ function report() {
     payload: sim.service('aircraft').payload(),
     fuelKg: sim.service('aircraft').fuel().kg,
     work: saved && saved.work,
+    clockS: career.company().clockS,
     events: window.workEvents.slice(),
   };
 }
@@ -320,8 +323,16 @@ test('UNLOAD at the destination berth pays the card price, a tip for the landing
 
 let second;
 test('the next job comes from this dock; a second delivery in a row adds the streak', async () => {
-  const jobs = await game.evaluate(async () => (await window.SeaplaneSim.service('career').board()).jobs);
-  assert.ok(jobs.every(job => job.origin.id === first.dest.id && job.id.split('/')[1] === '1'), 'a new board after the delivery');
+  const { jobs, clockS, seed } = await game.evaluate(async () => {
+    const career = window.SeaplaneSim.service('career');
+    const saved = JSON.parse(localStorage.getItem('ff.career')).work;
+    return { jobs: (await career.board()).jobs, clockS: career.company().clockS, seed: saved.seed };
+  });
+  assert.equal(jobs.length, 3);
+  assert.ok(jobs.every(job => job.origin.id === first.dest.id), "this dock's board");
+  // boards post on played time, not on deliveries (posting-model.js): the cards are those its slots post now
+  assert.ok(jobs.every(job => isPosted(seed, job.id, clockS)), 'the cards posted at this played time: ' + jobs.map(job => job.id));
+  assert.equal(new Set(jobs.map(job => job.dest.id)).size, 3, 'to three different places');
   second = await takeFirstJob();
   assert.equal(second.id, jobs[0].id);
   const { state: paid, slip } = await deliverAt(second, TANK_KG);
@@ -398,6 +409,11 @@ test('a crash: rewinding keeps the job (no tip, the streak is over); giving up c
   assert.equal(rewound.job.rewound, true, 'and costs its landing tip');
   assert.equal(rewound.work.crashPending, false);
   assert.equal(rewound.money, state0.money, 'a rewind costs no money');
+  // the rewind takes back neither the job nor the played time: its card stays taken, so it cannot be had twice
+  const originBoard = () => window.SeaplaneSim.service('career').board(window.jobOrigin).then(board => board.jobs.map(job => job.id));
+  await game.evaluate(id => { window.jobOrigin = id; }, third.origin.id);
+  assert.ok(!(await game.evaluate(originBoard)).includes(third.id), 'the job aboard is not on its board after the rewind');
+  assert.ok(rewound.clockS >= crashed.clockS, 'the played-time clock the boards post on never goes back');
 
   await game.evaluate(() => window.SeaplaneSim.world.crash('Hit a test pylon'));
   await game.advance(2.5);
@@ -407,6 +423,9 @@ test('a crash: rewinding keeps the job (no tip, the streak is over); giving up c
   assert.equal(lost.work.job, null);
   assert.equal(lost.money, state0.money - REPAIR_EASY_USD, 'the repair bill');
   assert.deepEqual(lost.events.slice(-1).map(e => [e.name, e.id, e.reason]), [['job:lost', third.id, 'crash']]);
+  // lost, not gone: the card is back on its board while its slot still posts it
+  assert.equal(isPosted(lost.work.seed, third.id, lost.clockS), true, 'still posted (the test is quick)');
+  assert.ok((await game.evaluate(originBoard)).includes(third.id), 'the lost job is back on its board');
   assert.equal(lost.work.where.kind, 'water');
   assert.equal(lost.work.lastDock.id, second.dest.id);
   const log = await game.evaluate(() => window.SeaplaneSim.service('flightlog').entries(1)[0]);

@@ -175,6 +175,15 @@ export function restoreOutlook(saved) {
   return out;
 }
 
+/**
+ * What a card's conditions are kept under (the `jobId` of keptConditions and cardConditions): its id and where it
+ * goes. A posted card that is dealt another destination (a place found, a slot more on the board; board-model.js)
+ * is looked at anew, for the wind at its new dock.
+ */
+export function keptKey(card) {
+  return card.id + '>' + card.dest.id;
+}
+
 /** The conditions kept for card `jobId` in `round`, or null. */
 export function keptConditions(outlook, round, jobId) {
   return outlook.round === round && outlook.cards[jobId] ? outlook.cards[jobId] : null;

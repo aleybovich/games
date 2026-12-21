@@ -9,7 +9,7 @@ const FLIGHTLOG = 'flightlog';
 export function installWorkTotals(sim, work, cabinCount) {
   const facts = () => ({
     started: work.started, jobsDone: work.jobsDone, earnedUsd: work.earnedUsd, cabins: cabinCount(),
-    pilots: work.company.pilots.length, companyUsd: work.company.earnedUsd,
+    captains: work.company.captains.length, companyUsd: work.company.earnedUsd,
   });
 
   /** One logbook box per total; each reads its own line of workTotals() when asked. */

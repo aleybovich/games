@@ -16,6 +16,8 @@ import { createSkillView } from './skill-view.js';
 const WINCE_POINTS = 1;
 const FIRE_NAME = 'Spot fire';
 const DROP_LABEL = 'DROP';
+/** Plans kept for the cards read (hours of boards: a card is posted for minutes). */
+const PLANS_KEPT = 600;
 
 /**
  * getWork(): the journey (work-model.js; its `job` is read live). Returns { boardSkills(dock), update(dt) -> true
@@ -25,7 +27,11 @@ const DROP_LABEL = 'DROP';
 export function createSkills(sim, getWork) {
   const plane = sim.plane;
   const missions = () => sim.service('missions');
-  /** Plans by job id (the same card always gets the same plan). */
+  /**
+   * Plans by card (its id, kind and destination: the same card always gets the same plan; a card whose destination
+   * changed, a place found or a slot more on the board, is planned anew). The oldest go once PLANS_KEPT are kept:
+   * boards post new cards as played time goes on (posting-model.js), and the cards read are the newest.
+   */
   const plans = new Map();
   const view = createSkillView(sim, onDrop);
   const shown = { jobId: null, stage: -1 };
@@ -80,8 +86,12 @@ export function createSkills(sim, getWork) {
   /** The board model's `skills` input for `dock` (board-model.js). */
   function boardSkills(dock) {
     const plan = (kind, job) => {
-      if (!plans.has(job.id)) plans.set(job.id, makePlan(kind, job, dock));
-      return plans.get(job.id);
+      const key = job.id + '\n' + kind + '\n' + job.dest.id;
+      if (!plans.has(key)) {
+        if (plans.size >= PLANS_KEPT) plans.delete(plans.keys().next().value);
+        plans.set(key, makePlan(kind, job, dock));
+      }
+      return plans.get(key);
     };
     return { kinds: kindsHere(), plan };
   }
