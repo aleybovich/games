@@ -16,6 +16,8 @@ import { seededRandom, trafficSeed } from './rand-model.js';
 import { pickRegistration, registrationInk, registrationSeed } from './registration-model.js';
 import { chooseScenario, planFlight } from './spawn-model.js';
 import { sweptContact } from './collision-model.js';
+import { flightNumbers, typeBody, typeConfig, typeId } from './type-config.js';
+import { lookThatFits } from './type-fit-model.js';
 import { createAircraftViews } from './aircraft-view.js';
 import { createMapLayer } from './map-view.js';
 import { createEngineSound } from './sound-view.js';
@@ -23,15 +25,16 @@ import { createEngineSound } from './sound-view.js';
 const MODE_FLY = 'fly';
 const SOUND_ON = true;
 const D2R = Math.PI / 180;
-const STANDARD_MASS_KG = 1900;
-const MASS_SPREAD_KG = 250;
 
 /** Called once by js/features/index.js with the public API (docs/ARCHITECTURE.md). */
 export function install(sim) {
   const THREE = globalThis.THREE;
   const views = createAircraftViews({ world: sim.world });
   for (const object of views.warmUpObjects()) sim.world.warmUp(object);
-  const sound = createEngineSound({ soundOn: () => sim.ui.getSetting('sound') === SOUND_ON });
+  const sound = createEngineSound({
+    soundOn: () => sim.ui.getSetting('sound') === SOUND_ON,
+    twinRecipe: () => (globalThis.SeaplaneApi && globalThis.SeaplaneApi.twinTurbineSound) || null,
+  });
   const fleet = createFleet();
   const DEFAULT_SERIES_SEED = 1;
   let seriesSeed = DEFAULT_SERIES_SEED;
@@ -90,19 +93,23 @@ export function install(sim) {
   /**
    * Puts an aircraft on `plan` in the world. look: livery-model.js's { type, livery, look }. options (the work game's
    * company): { registration (its letters), keep (it goes only when taken away, far away or a wreck: fleet-model.js),
-   * tag (anything, given back by list()), seed (its own numbers, so the traffic's series takes none) }.
+   * tag (anything, given back by list()), seed (its own numbers, so the traffic's series takes none), massKg (its mass:
+   * a captain's aircraft flies the mass its whole flight was flown with) }.
    */
   function launch(plan, look, options) {
     const opts = options || {};
     const own = opts.seed != null ? seededRandom(opts.seed) : rand;
     const index = fleet.nextId++;
+    // the model drawn names the type flown: its body (airframe, mass, fit) and the numbers its pilot goes by
+    const flown = typeId(look.look.model);
+    const kind = typeBody(flown);
+    const cfg = typeConfig(flown);
+    const massKg = opts.massKg > 0 ? opts.massKg : kind.massKg + (own() - 0.5) * kind.massSpreadKg;
     const a = {
-      id: `traffic-${index}`, plan, look: look.look, type: look.type, livery: look.livery,
+      id: `traffic-${index}`, plan, look: look.look, type: look.type, livery: look.livery, flown, cfg, sound: kind.sound, massKg,
       registration: registrationFor(index, look.look, opts.registration),
       shape: modelShape(look.look.model),
-      body: sim.world.createAircraftBody({
-        massKg: opts.massKg > 0 ? opts.massKg : STANDARD_MASS_KG + (own() - 0.5) * MASS_SPREAD_KG, airframe: look.look.model,
-      }),
+      body: sim.world.createAircraftBody(Object.assign({ massKg, airframe: kind.airframe }, kind.fit)),
       tp: null, f: createFlight(), x: plan.place.x, z: plan.place.z, distanceM: Infinity,
       crashed: false, crashedS: 0, lightPhaseS: own() * 10, before: { x: 0, y: 0, z: 0 }, view: null,
       keep: opts.keep === true, tag: opts.tag === undefined ? null : opts.tag,
@@ -114,7 +121,7 @@ export function install(sim) {
       a.body.setEngine(false);
     } else {
       a.body.placeAirborne({ x: p.x, y: p.y, z: p.z }, p.headingDeg, p.speedMs, time);
-      a.body.command({ throttle: plan.kind === 'arrive' ? CFG.AUTOPILOT.POWER_INBOUND : CFG.AUTOPILOT.POWER_CRUISE, flaps: plan.kind === 'arrive' ? 1 : 0 }, 0);
+      a.body.command({ throttle: plan.kind === 'arrive' ? cfg.AUTOPILOT.POWER_INBOUND : cfg.AUTOPILOT.POWER_CRUISE, flaps: plan.kind === 'arrive' ? 1 : 0 }, 0);
     }
     a.tp = createTrafficPilot(plan);
     a.body.onCrash(() => {
@@ -166,7 +173,8 @@ export function install(sim) {
       retrySoon(fleet, RETRY_S);
       return;
     }
-    launch(plan, pickLook(rand));
+    // the look is picked after the plan, as before types: a type the place does not fit flies as the Beaver planned for
+    launch(plan, lookThatFits(pickLook(rand), plan, sim.world.heightAt));
     scheduleNext(fleet, d, rand);
   }
 
@@ -241,7 +249,7 @@ export function install(sim) {
     a.before.z = s.pos.z;
     readFlight(s, a.f);
     if (!a.crashed && dtSim > 0) {
-      const c = stepTrafficPilot(a.tp, a.f, player, sim.world.heightAt, dtSim, CFG);
+      const c = stepTrafficPilot(a.tp, a.f, player, sim.world.heightAt, dtSim, a.cfg);
       a.body.command(c, dtSim);
       a.body.setTrim(c.trim);
       a.body.setEngine(a.tp.targets.engine);
@@ -287,7 +295,7 @@ export function install(sim) {
     for (const a of fleet.list) {
       a.distanceM = distanceTo(a);
       views.update(a, a.body.state, a.body.controls, a.distanceM, dark, dt);
-      if (!a.mapEntry) a.mapEntry = { x: 0, z: 0, headingDeg: 0, distanceM: 0 };
+      if (!a.mapEntry) a.mapEntry = { x: 0, z: 0, headingDeg: 0, distanceM: 0, model: a.look.model };
       a.mapEntry.x = a.x;
       a.mapEntry.z = a.z;
       a.mapEntry.headingDeg = a.body.state.heading;
@@ -297,7 +305,7 @@ export function install(sim) {
     }
     const inFlight = sim.mode() === MODE_FLY;
     sound.update(nearest && inFlight
-      ? { distanceM: nearest.distanceM, closingMs: closingSpeed(nearest), rpm: nearest.body.state.rpm } : null);
+      ? { distanceM: nearest.distanceM, closingMs: closingSpeed(nearest), rpm: nearest.body.state.rpm, sound: nearest.sound } : null);
   }
 
   function onFrame(dt) {
@@ -352,14 +360,15 @@ export function install(sim) {
   sim.on('reset', event => clearAround(event.x, event.z));
   sim.on('rewind', () => clearAround(sim.plane.pos.x, sim.plane.pos.z));
   sim.on('menu:open', () => sound.stop());
-  sim.map.addLayer(createMapLayer(() => mapList));
+  sim.map.addLayer(createMapLayer(() => mapList, sim.map.aircraftOutline));
 
   /* ---- the service ---- */
 
   function describe(a) {
     const s = a.body.state;
     return {
-      id: a.id, kind: a.tp.pilot.plan.kind, phase: a.tp.pilot.phase, type: a.type, livery: a.livery,
+      id: a.id, kind: a.tp.pilot.plan.kind, phase: a.tp.pilot.phase, type: a.type, livery: a.livery, model: a.look.model,
+      massKg: a.massKg, sound: a.sound,
       registration: a.registration.text,
       x: s.pos.x, y: s.pos.y, z: s.pos.z, headingDeg: s.heading, bankDeg: s.bank / D2R, speedKt: s.ias * CFG.UNITS.KT_PER_MS,
       heightM: s.pos.y - CFG.UNITS.FLOAT_DEPTH_M, onWater: s.onWater, crashed: a.crashed, distanceM: a.distanceM,
@@ -383,14 +392,17 @@ export function install(sim) {
   }
 
   /** The company's ferries (ferry-wiring.js): planned on the page, or in the background, and the routes known. */
-  const ferries = createFerries(sim, CFG);
+  const ferries = createFerries(sim);
 
   sim.provide('traffic', {
     /** The setting: 'off' | 'rare' | 'normal'. */
     level: () => setting.get(),
     /** True while traffic may turn up (the setting is not Off and the task is the work game or the test flight). */
     active: () => trafficAllowed(),
-    /** The aircraft now: [{ id, kind, phase, type, livery, registration, x, y, z, headingDeg, bankDeg, speedKt, heightM, onWater, crashed,
+    /** What an aircraft type flies by (type-config.js flightNumbers: its body and the speeds, turns, climb, descent and
+     *  runs its pilot and its ferry planner count with), 'beaver' when the type is not known. */
+    typeNumbers: type => flightNumbers(type),
+    /** The aircraft now: [{ id, kind, phase, type, livery, model, massKg, sound, registration, x, y, z, headingDeg, bankDeg, speedKt, heightM, onWater, crashed,
      *  distanceM, avoiding, encounter, holding, wentAround, throttle, flaps, engine, near, keep, tag, done, paint }]. */
     list: () => fleet.list.map(describe),
     /** A plan of a kind ('pass' | 'arrive' | 'depart') where the player is now, or null (spawn-model.js). */
@@ -447,5 +459,7 @@ export function install(sim) {
     dueInS: () => fleet.dueInS,
     /** What the last frame cost: { steps (physics steps of all traffic), ms (the whole frame's traffic work), aircraft }. */
     stats: () => Object.assign({}, stats),
+    /** The engine heard now, for the tests: { radial, hum, whine, hiss } loudness (the twin's null until one was heard), or null. */
+    soundLevels: () => sound.levels(),
   });
 }

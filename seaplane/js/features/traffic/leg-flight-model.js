@@ -7,6 +7,7 @@
 import { createFlight, readFlight } from './flight-model.js';
 import { LEG_FLIGHT, TRACK_CODE } from './leg-flight-config.js';
 import { createTrafficPilot, stepTrafficPilot } from './pilot-model.js';
+import { typeBody } from './type-config.js';
 
 const OUT_CODES = Object.freeze({ moored: TRACK_CODE.MOORED, taxi: TRACK_CODE.TAXI_OUT, lineup: TRACK_CODE.LINEUP, takeoff: TRACK_CODE.TAKEOFF });
 const IN_CODES = Object.freeze({
@@ -75,15 +76,16 @@ function placeBody(body, plan, clockS, trafficCfg) {
 /**
  * A flight of `plan` (a whole ferry from the mooring: ferry-model.js; or the rest of one, cut from a moment of it:
  * leg-track-model.js flightFrom) to be flown in steps. world: { createAircraftBody,
- * heightAt } (flight-core.js, or sim.world); trafficCfg: the traffic's config.js; type: the aircraft type (LEG_FLIGHT.
- * TYPES). -> { step(steps) -> done (flies up to that many steps of the flight model), result() }. The result, once
+ * heightAt } (flight-core.js, or sim.world); type: the aircraft type, whose body is flown (type-config.js typeBody:
+ * its airframe, its standard mass, its fit); trafficCfg: the config of that type's pilot (type-config.js typeConfig;
+ * config.js for the Beaver). -> { step(steps) -> done (flies up to that many steps of the flight model), result() }. The result, once
  * done: { ok: true, s (from the mooring to moored at the far dock), rollS, airS, finalS, waterS, track } or { ok:
  * false, reason: 'crash' | 'goaround' | 'timeout', detail, s }. A flight that goes round is not a flight a captain
  * takes: with no player in the way it means the plan does not fly.
  */
 export function createLegFlight(plan, world, trafficCfg, type, cfg = LEG_FLIGHT) {
-  const spec = cfg.TYPES[type] || cfg.TYPES.beaver;
-  const body = world.createAircraftBody({ massKg: spec.massKg, airframe: spec.airframe });
+  const kind = typeBody(type);
+  const body = world.createAircraftBody(Object.assign({ massKg: kind.massKg, airframe: kind.airframe }, kind.fit));
   const tp = createTrafficPilot(plan);
   const f = createFlight();
   const limitS = flightLimitS(plan, cfg);

@@ -338,17 +338,20 @@ const PLAYER_BODY={st,ctrl,grips:GROUND_GRIPS,groundRun,player:true,effects:true
   trimAlphaRad:()=>trimAlphaRad(trimState.position,TRIM_CFG),onCrash:null};
 
 // Another aircraft: its own state (at rest at the origin), controls and float grips.
-// spec: { massKg } (default 1900), { airframe } (js/api/airframes.js; default the standard one). The body's power (0..1, 0 with the engine off) and mass may be changed later;
+// spec: { massKg } (default 1900), { airframe } (js/api/airframes.js; default the standard one), { powerScale, liftScale,
+// dragScale } (the type's fit; default 1). The body's power (0..1, 0 with the engine off) and mass may be changed later;
 // effects: spray and foam from its floats (only worth it near the camera); onCrash(reason) when it crashes.
 function createAircraftBody(spec){
   const o=spec||{};
   const shape=airframeShape(o.airframe);
   const B={st:newFlightState(),ctrl:{pitch:0,roll:0,yaw:0},grips:shape.floatPts.concat(shape.floatTipPts).map(createGroundGrip),
     groundRun:{dryRunM:0,dryS:0},player:false,effects:false,power:1,mass:o.massKg>0?o.massKg:1900,trim:0,onCrash:null};
+  // the type's fit (4.13: more power, a bigger wing, less drag), exactly 1 when left out: the standard airframe
+  const scale=v=>(v>0?v:1),powerScale=scale(o.powerScale),liftScale=scale(o.liftScale),dragScale=scale(o.dragScale);
   B.massKg=()=>B.mass;
-  B.thrustScale=()=>B.power;
-  B.liftScale=()=>1;
-  B.dragScale=()=>1;
+  B.thrustScale=()=>B.power*powerScale;
+  B.liftScale=()=>liftScale;
+  B.dragScale=()=>dragScale;
   B.trimAlphaRad=()=>B.trim;
   B.moor=()=>null;
   B.shape=()=>shape;

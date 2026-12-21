@@ -12,7 +12,9 @@
   }
 
   /**
-   * A body of the standard airframe, flown by the core's flight model. spec: { massKg } (default 1900).
+   * A body flown by the core's flight model. spec: { massKg } (default 1900), { airframe } (js/api/airframes.js, the
+   * Beaver's when left out) and the type's fit { powerScale, liftScale, dragScale } (factors on the engine's thrust,
+   * the wing's lift and the airframe's drag, as the aircraft service's fit gives the player's: 4.13; 1 when left out).
    * The state is live and read only; change it only through the methods.
    */
   function createBodyHandle(spec) {

@@ -11,12 +11,12 @@ import {
   advanceCompany, assignBlock, assignCaptain, captainAircraftIds, captainOfAircraft, placeAtHome, takeBack,
 } from './company-model.js';
 import { assignedText, companyModel, deliveredText, takenBackText } from './company-menu-model.js';
-import { nextFlightFor, placeAllowed, shouldHide, sightOf, wantedStart, windStart } from './company-visual-model.js';
+import { nextFlightFor, placeAllowed, placeFree, shouldHide, sightOf, wantedStart, windStart } from './company-visual-model.js';
 import { createCompanyLayer } from './company-map-view.js';
 import { renderCompany } from './company-view.js';
 import { dockOfCabin } from './dock-wiring.js';
 import { isOver } from './posting-model.js';
-import { aircraftById, aircraftFor, flyBlock, freeAircraft, wornColorsOf } from './hangar-model.js';
+import { aircraftById, aircraftFor, flyBlock, freeAircraft, modelOf, wornColorsOf } from './hangar-model.js';
 
 const TRAFFIC = 'traffic';
 const TAG_PREFIX = 'company:';
@@ -70,6 +70,8 @@ export function createCompany(sim, journey, docks, discovery) {
   const waitUntil = new Map();
   /** The company's aircraft as the traffic describes them, by traffic id, from the last look. */
   let seen = new Map();
+  /** Where aircraft were put in this look (not yet among `seen`): a second one is not put into the first. */
+  const placed = [];
   const player = { x: 0, z: 0 };
   const mapEntries = [];
   /** The Company view: the old save's note, kept for the view for the rest of the session once told. */
@@ -121,15 +123,16 @@ export function createCompany(sim, journey, docks, discovery) {
   /* ---- what captains decide by (captain-model.js decide's facts) ---- */
 
   /**
-   * The ferry's km from dock id a to b: the traffic's (its table, or worked out in its worker: undefined until known;
-   * null where no ferry flies); with no traffic feature, berth to berth.
+   * The ferry's km from dock id a to b for an aircraft of `type`: the traffic's for that type (its table, or worked
+   * out in its worker: undefined until known; null where that type flies no ferry); with no traffic feature, berth to
+   * berth.
    */
-  function routeKm(fromId, toId) {
+  function routeKm(fromId, toId, type) {
     const from = recordOf(fromId);
     const to = recordOf(toId);
     if (!from || !to) return null;
     const service = traffic();
-    if (service) return service.ferryRouteKm(from, to);
+    if (service) return service.ferryRouteKm(from, to, type);
     const a = knownNow().docks.find(dock => dock.id === fromId);
     const b = knownNow().docks.find(dock => dock.id === toId);
     return Math.hypot(a.x - b.x, a.z - b.z) / METRES_PER_KM;
@@ -199,11 +202,13 @@ export function createCompany(sim, journey, docks, discovery) {
   }
 
   /**
-   * A ferry from the mooring at dock fromId toward dock toId, asked of the traffic once, in the background: the plan,
-   * null (none can be flown), or undefined (being worked out: asked now if it was not).
+   * A ferry from the mooring at dock fromId toward dock toId, planned for the type of the captain's aircraft, asked of
+   * the traffic once, in the background: the plan, null (none can be flown), or undefined (being worked out: asked now
+   * if it was not).
    */
   function wholeFerry(service, captain, run, fromId, toId) {
-    const key = [captain.id, run, fromId, toId].join('/');
+    const type = typeOf(captain);
+    const key = [captain.id, run, fromId, toId, type].join('/');
     const asked = plans.get(key);
     if (asked) return asked.plan;
     const from = recordOf(fromId);
@@ -211,7 +216,7 @@ export function createCompany(sim, journey, docks, discovery) {
     if (!from || !to) return null;
     const ask = { captainId: captain.id, run, plan: undefined };
     plans.set(key, ask);
-    const spec = { from, to, start: { kind: 'moored', waitS: 0 }, seed: captainSeed(work.seed, captain, run) };
+    const spec = { from, to, type, start: { kind: 'moored', waitS: 0 }, seed: captainSeed(work.seed, captain, run) };
     service.planFerrySoon(spec).then(plan => {
       ask.plan = plan || null;
     }, () => {
@@ -282,11 +287,13 @@ export function createCompany(sim, journey, docks, discovery) {
   }
 
   /**
-   * The look of the company's aircraft: the Beaver (VISUAL.MODEL, whatever the captain's type: company-config.js) in
-   * the paint the player's aircraft wears, as that paint is laid out on a Beaver (hangar-model.js wornColorsOf).
+   * The look of a captain's aircraft: the model of its type (the traffic flies it with that type's body, numbers and
+   * sound) in the paint the player's aircraft wears, as that paint is laid out on that type (hangar-model.js
+   * wornColorsOf).
    */
-  function companyLook() {
-    return { model: VISUAL.MODEL, paint: wornColorsOf(work.hangar.paint, VISUAL.MODEL) };
+  function companyLook(captain) {
+    const type = typeOf(captain);
+    return { model: modelOf(type), paint: wornColorsOf(work.hangar.paint, type) };
   }
 
   function registrationOf(captain) {
@@ -316,7 +323,7 @@ export function createCompany(sim, journey, docks, discovery) {
     if (!from || !to) return null;
     const ask = { atS: clockS, plan: undefined };
     visual.wayBack = ask;
-    const spec = { from, to, start: next.start, seed: captainSeed(work.seed, captain, next.run) };
+    const spec = { from, to, type: typeOf(captain), start: next.start, seed: captainSeed(work.seed, captain, next.run) };
     service.planFerrySoon(spec).then(plan => {
       ask.plan = plan || null;
     }, () => {
@@ -327,18 +334,19 @@ export function createCompany(sim, journey, docks, discovery) {
 
   /**
    * The dock a parked aircraft's ferry is planned toward (only its mooring off `dockId` is used: it never leaves on
-   * it): the dock the leg came from while unloading, else the nearest dock found that a ferry flies to; null: none,
-   * undefined: a route is still being worked out.
+   * it): the dock the leg came from while unloading, else the nearest dock found that a ferry of its type flies to;
+   * null: none, undefined: a route is still being worked out.
    */
   function parkToward(captain, dockId) {
     if (captain.leg && captain.leg.from.id !== dockId) return captain.leg.from.id;
     const here = knownNow().docks.find(dock => dock.id === dockId);
     if (!here) return null;
+    const type = typeOf(captain);
     let best = null;
     let pending = false;
     for (const dock of knownNow().docks) {
       if (dock.id === dockId) continue;
-      const km = routeKm(dockId, dock.id);
+      const km = routeKm(dockId, dock.id, type);
       if (km === undefined) pending = true;
       if (typeof km === 'number' && (!best || km < best.km)) best = { id: dock.id, km };
     }
@@ -374,15 +382,16 @@ export function createCompany(sim, journey, docks, discovery) {
       failed.set(captain.id, key);
       return;
     }
-    if (!placeAllowed(plan.place, player, VISUAL)) {
+    if (!placeAllowed(plan.place, player, VISUAL) || !placeFree(plan.place, [...seen.values(), ...placed], VISUAL)) {
       waitUntil.set(captain.id, c.clockS + (plan.place.onWater ? RETRY_PLACE_S : VISUAL.CHECK_EVERY_S));
       return;
     }
     const flight = parked ? null : legFlightOf(captain);
     const id = service.spawn(plan, {
-      look: companyLook(), registration: registrationOf(captain), keep: true, tag: TAG_PREFIX + captain.id,
+      look: companyLook(captain), registration: registrationOf(captain), keep: true, tag: TAG_PREFIX + captain.id,
       seed: captainSeed(work.seed, captain, captain.legs), massKg: flight ? flight.massKg : 0,
     });
+    placed.push(plan.place);
     visuals.set(captain.id, parked
       ? { id, run: captain.legs, fromId: start.dockId, toId: start.dockId, parked: true }
       : { id, run: captain.legs, fromId: now.from.id, toId: now.to.id });
@@ -463,6 +472,7 @@ export function createCompany(sim, journey, docks, discovery) {
     }
     readPlayer();
     seen = readAircraft(service);
+    placed.length = 0;
     for (const captain of company().captains) {
       const now = nowOf(captain);
       forgetOld(captain);
@@ -582,14 +592,14 @@ export function createCompany(sim, journey, docks, discovery) {
   /* ---- the map ---- */
 
   function mapEntry(i) {
-    if (!mapEntries[i]) mapEntries[i] = { name: '', x: 0, z: 0, headingDeg: 0, target: null, way: null, shown: true };
+    if (!mapEntries[i]) mapEntries[i] = { name: '', model: '', x: 0, z: 0, headingDeg: 0, target: null, way: null, shown: true };
     return mapEntries[i];
   }
 
   /**
-   * Where each captain's aircraft is for the map: where its aircraft in the world is, else where its whole flight's
-   * track puts it now (never a guess: with no track at hand in the air it is not drawn), the dock its leg goes to and
-   * the way its flight takes.
+   * Where each captain's aircraft is for the map (and its model, for the silhouette): where its aircraft in the world
+   * is, else where its whole flight's track puts it now (never a guess: with no track at hand in the air it is not
+   * drawn), the dock its leg goes to and the way its flight takes.
    */
   function mapList() {
     const captains = journey.working() ? company().captains : [];
@@ -601,6 +611,7 @@ export function createCompany(sim, journey, docks, discovery) {
       const flying = !!captain.leg && now.phase !== 'unload';
       const flight = flying ? legFlightOf(captain) : null;
       entry.name = captain.name;
+      entry.model = modelOf(typeOf(captain));
       entry.x = aircraft ? aircraft.x : now.x;
       entry.z = aircraft ? aircraft.z : now.z;
       entry.headingDeg = aircraft ? aircraft.headingDeg : now.headingDeg;
@@ -673,7 +684,7 @@ export function createCompany(sim, journey, docks, discovery) {
   discovery.whenLoaded().then(() => {
     known = null;
   });
-  sim.map.addLayer(createCompanyLayer(mapList));
+  sim.map.addLayer(createCompanyLayer(mapList, sim.map.aircraftOutline));
 
   return {
     assign, takeBack: release, fly, free, knownDocks, describe, render, shown: () => new Set(visuals.keys()),

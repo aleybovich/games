@@ -75,15 +75,15 @@ export function fitsType(job, type) {
 }
 
 /**
- * The cruise of a leg from dock aId to bId: the ferry's km that way when a company aircraft can fly it both ways, null
- * when it cannot (or the docks are too near or too far), undefined while a way is not known yet. facts.routeKm(from,
- * to): the traffic's ferryRouteKm (km, null, undefined).
+ * The cruise of a leg from dock aId to bId for an aircraft of `type`: the ferry's km that way when that type can fly it
+ * both ways, null when it cannot (or the docks are too near or too far), undefined while a way is not known yet.
+ * facts.routeKm(from, to, type): the traffic's ferryRouteKm for the type (km, null, undefined).
  */
-export function legKm(facts, a, b) {
+export function legKm(facts, a, b, type) {
   const metres = distanceM(a, b);
   if (a.id === b.id || metres < ROUTE_MIN_M || metres > ROUTE_MAX_M) return null;
-  const there = facts.routeKm(a.id, b.id);
-  const back = facts.routeKm(b.id, a.id);
+  const there = facts.routeKm(a.id, b.id, type);
+  const back = facts.routeKm(b.id, a.id, type);
   if (there === null || back === null) return null;
   if (there === undefined || back === undefined) return undefined;
   return there;
@@ -150,13 +150,14 @@ function candidates(cards, here, type, facts) {
  * do; of equal pay the shorter ferry, then the lower job id; one whose whole flight does not fly is passed over.
  * -> { job, km (the leg's cruise), tourKm (a scenic tour's round, of that), flight }, null (none), or undefined (a
  * card it could take waits for its route or its flight to be known: look again soon, so the choice never depends on
- * how fast the background is). facts: { found(dockId), routeKm(fromId, toId), flightOf(fromId, toId, type) }. ahead:
- * looking at another dock's board for a ferry there: the flights from that dock are not asked for (flight null).
+ * how fast the background is). facts: { found(dockId), routeKm(fromId, toId, type), flightOf(fromId, toId, type) }: the
+ * route and the flight of the captain's own aircraft type. ahead: looking at another dock's board for a ferry there:
+ * the flights from that dock are not asked for (flight null).
  */
 export function chooseJob(cards, here, type, facts, ahead) {
   const options = [];
   for (const job of candidates(cards, here, type, facts)) {
-    const km = legKm(facts, here, job.dest);
+    const km = legKm(facts, here, job.dest, type);
     if (km === undefined) return undefined;
     if (km !== null) options.push({ job, km: cruiseKmOf(job, km), ferryKm: km });
   }
@@ -181,7 +182,7 @@ export function chooseFerry(here, type, facts, atS) {
   const reach = [];
   for (const dock of facts.docks) {
     if (dock.id === here.id) continue;
-    const km = legKm(facts, here, dock);
+    const km = legKm(facts, here, dock, type);
     if (km === undefined) return undefined;
     if (km !== null) reach.push({ dock, km });
   }

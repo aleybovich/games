@@ -77,14 +77,15 @@ export const NOTE_KIND = 'good';
  * The company's aircraft in the world (through the traffic service, as Coast Air's own: in the player's paint, with
  * the registration of the captain's aircraft, flying the core's physics). Only while Air traffic is not Off. Shown when
  * the player is within SHOW_M of where the leg puts it, and not nearer than POP_MIN_M in the air (it never appears out
- * of nothing close by); moored off a dock only when the player is MOORED_CLEAR_M from that mooring or more. Taken away
+ * of nothing close by); moored off a dock only when the player is MOORED_CLEAR_M from that mooring or more, and no
+ * other company aircraft lies on the water within MOORED_APART_M of it (they all moor at the same spot). Taken away
  * beyond HIDE_M. Looked at every CHECK_EVERY_S of played time. A leg's whole flight was flown in a calm: with a wind
  * of more than CALM_MS (m/s) at either of the leg's docks its aircraft in the world flies a ferry planned into the
  * wind as it is now instead, and an arrival is then shown only with at least ARRIVE_SHOW_LEFT of the arrival's time
  * left. A captain only flies where the traffic's pilot can fly the ferry in full both ways (moor,
- * taxi, take off, cruise, land, moor: the traffic's ferryRoute), so every aircraft shown arrives. MODEL is drawn for
- * every type: a captain's Sea Eagle is shown as the Beaver until the Sea Eagle's moorings are proven (its 19.8 m wing
- * at the ferry's mooring spots). A captain at a dock with no flight under way (waiting for work, or unloading) is
+ * taxi, take off, cruise, land, moor: the traffic's ferryRoute for the type of its aircraft), so every aircraft shown
+ * arrives. Each is drawn and flown as its type: a captain's Sea Eagle is a Sea Eagle, with that type's body, numbers,
+ * sound and mooring (traffic/type-config.js). A captain at a dock with no flight under way (waiting for work, or unloading) is
  * shown moored there, engine off, at the ferry's mooring spot off the dock (never the player's berth), for PARK_WAIT_S
  * at most (in effect for good: it is given its next leg's flight as soon as that leg begins).
  */
@@ -93,11 +94,11 @@ export const VISUAL = Object.freeze({
   HIDE_M: 6500,
   POP_MIN_M: 1400,
   MOORED_CLEAR_M: 40,
+  MOORED_APART_M: 40,
   CHECK_EVERY_S: 1,
   CALM_MS: 0.5,
   ARRIVE_SHOW_LEFT: 0.7,
   PARK_WAIT_S: 1e6,
-  MODEL: 'beaver',
 });
 
 /** On the nav map: the way to the leg's dock as a dashed line, the aircraft as a silhouette with the captain's name, in the company colour. */

@@ -99,15 +99,19 @@ test('a pass cruises along its route at its height and speed, on the flight mode
   const id = await game.evaluate(p => window.SeaplaneSim.service('traffic').spawn(p), plan);
   const samples = await game.evaluate(follow, [id, 'false', 60, 2]);
   assert.equal(samples.length, 30);
+  // the type picked for it flies its own cruise (the Beaver 95 kt, the Sea Eagle 108 kt: type-config.js)
+  const cruiseKt = await game.evaluate(model => window.SeaplaneSim.service('traffic').typeNumbers(model).cruiseKt, samples[0].model);
+  assert.ok([95, 108].includes(cruiseKt), `${samples[0].model} cruises at ${cruiseKt} kt`);
   const settled = samples.slice(10);
   for (const s of settled) {
     assert.equal(s.crashed, false);
     assert.equal(s.onWater, false);
-    assert.ok(s.speedKt > 80 && s.speedKt < 110, `speed ${s.speedKt} kt at ${s.t} s`);
+    assert.ok(s.speedKt > cruiseKt - 15 && s.speedKt < cruiseKt + 15, `speed ${s.speedKt} kt at ${s.t} s (cruise ${cruiseKt})`);
     assert.ok(s.heightM > plan.cruiseHeightM - 40, `height ${s.heightM} m at ${s.t} s (cruise ${plan.cruiseHeightM})`);
   }
   const moved = Math.hypot(samples[29].x - plan.place.x, samples[29].z - plan.place.z);
-  assert.ok(moved > 2400 && moved < 3200, `about 48 m/s for a minute: ${moved} m`);
+  const cruiseM = cruiseKt / 1.94384 * 60;
+  assert.ok(moved > cruiseM * 0.82 && moved < cruiseM * 1.09, `about the cruise for a minute (${Math.round(cruiseM)} m): ${moved} m`);
   const drawn = await game.evaluate(() => window.SeaplaneSim.world.scene.children.filter(c => c.name === 'traffic:aircraft').length);
   assert.equal(drawn, 1);
   game.assertNoErrors();

@@ -1,10 +1,12 @@
-// The seeded series, the liveries, the flight snapshot and the engine sound's level and Doppler.
+// The seeded series, the liveries, the flight snapshot, the engine sound's level and Doppler, and the twin's voices.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { seededRandom, trafficSeed } from '../../../js/features/traffic/rand-model.js';
 import { LIVERIES, TYPES, namedLook, pickLook } from '../../../js/features/traffic/livery-model.js';
 import { createFlight, readFlight } from '../../../js/features/traffic/flight-model.js';
-import { dopplerFactor, engineLevel } from '../../../js/features/traffic/sound-view.js';
+import { TWIN_TURBINE, dopplerFactor, engineLevel, twinVoices } from '../../../js/features/traffic/sound-view.js';
+import { typeBody } from '../../../js/features/traffic/type-config.js';
+import { loadClassicScripts } from '../helpers/load-classic.js';
 import { RANGE, UNITS } from '../../../js/features/traffic/config.js';
 
 test('the same seed gives the same series; the traffic seed is not the task seed', () => {
@@ -56,4 +58,27 @@ test('the engine heard: louder near, nothing beyond its range; higher closing, l
   assert.ok(dopplerFactor(50) > 1);
   assert.ok(dopplerFactor(-50) < 1);
   assert.equal(dopplerFactor(0), 1);
+});
+
+test('a Sea Eagle is heard as a twin turboprop: the player\'s recipe from outside, fainter with the distance, shifted by its closing speed', () => {
+  const api = loadClassicScripts('js/api/engine-sound.js');
+  assert.equal(typeBody('seaeagle').sound, TWIN_TURBINE);
+  assert.notEqual(typeBody('beaver').sound, TWIN_TURBINE);
+  const recipe = api.twinTurbineSound;
+  const away = recipe(0.8, { away: true });
+  const near = twinVoices(recipe, 0.8, 1, 0);
+  const far = twinVoices(recipe, 0.8, 0.25, 0);
+  assert.equal(near.humHz, away.humHz);
+  assert.equal(near.whineHz, away.whineHz);
+  assert.ok(near.humGain > 0 && near.whineGain > 0 && near.hissGain > 0);
+  assert.ok(far.humGain < near.humGain && far.whineGain < near.whineGain && far.hissGain < near.hissGain);
+  assert.ok(far.whineGain / near.whineGain < far.humGain / near.humGain, 'the whine and the hiss fade sooner than the hum');
+  assert.ok(far.lowpassHz < near.lowpassHz, 'the far hum is duller');
+  const silent = twinVoices(recipe, 0.8, 0, 0);
+  assert.deepEqual([silent.humGain, silent.whineGain, silent.hissGain], [0, 0, 0]);
+  const closing = twinVoices(recipe, 0.8, 1, 50);
+  const going = twinVoices(recipe, 0.8, 1, -50);
+  assert.ok(closing.humHz > near.humHz && closing.whineHz > near.whineHz);
+  assert.ok(going.humHz < near.humHz && going.whine2Hz < near.whine2Hz);
+  assert.ok(twinVoices(recipe, 1, 1, 0).humHz > twinVoices(recipe, 0.3, 1, 0).humHz, 'higher with the engine speed');
 });

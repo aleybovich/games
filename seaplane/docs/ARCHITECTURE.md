@@ -644,8 +644,8 @@ with, and both are data per type, in the Beaver's model axes with the floats' ke
   loft sliced for the docks, the fuselage's probes, the hard points (wing tips, propellers, nose, tail, fin), the
   parts a tree can stand in with what the crash is called along them, the wing's points over a dock and the strike
   points (tail, propellers). The Beaver's numbers are the original constants, moved: the same arithmetic gives the
-  same bits, so the golden flights did not move. A body of the traffic takes its own
-  (`createAircraftBody({ airframe })`, 4.26);
+  same bits, so the golden flights did not move. A body of the traffic takes its own, and its type's fit
+  (`createAircraftBody({ airframe, powerScale, liftScale, dragScale })`, 4.26);
 - `people`: where the missions put people and lines (float track and deck height, the float's ends, the door, the
   cabin floor, the cleats, the spreader bars, the engine and the fuel filler). The missions read them through
   `shared/craft-config.js` (4.15);
@@ -1437,6 +1437,13 @@ addSavedDataButton({ id, label, onClick }) -> { element, setLabel(text), setHidd
 
 ```
 sim.map.addLayer(draw(g, view)) -> remove()
+sim.map.aircraftOutline(model) -> { points: [[x, y]], size }  the shape an aircraft of that model is shown with: a
+                                                              closed outline, nose up, in units of the icon's size
+                                                              (half a span 0.5 across), and the icon's size over
+                                                              the Beaver's. 'beaver' (also for a model not known),
+                                                              'seaeagle' (1.3 times the size, its two engines ahead
+                                                              of the wing). The traffic's and the company's layers
+                                                              draw these (js/api/map-layers.js, plain data)
 sim.map.setTarget({ x, z, y?, label? }, owner = 'feature')   where the pilot is flying to now (world m; y 0: on the water)
 sim.map.clearTarget(owner = 'feature')
 sim.map.target() -> { x, y, z, label, owner } | null          the target shown (a copy)
@@ -3029,12 +3036,16 @@ who take jobs off the same boards the player reads and pay the player a share wh
   with nothing under way, at the time the last leg ended (`waitUntilS`), a captain looks at the dock's board as it
   is posted then (`board(dock, atS)`) and takes the job that pays best of those it can do: a transport
   (`isTransport`: passengers or freight with a load, a scenic tour; no fire, drop, rescue or berthless work), to a
-  dock the player has found (`world.found`), whose ferry is known both ways (`legKm`: the route table, or the
-  traffic's worker for other pairs, 4.26; a pair no ferry flies is skipped), that fits the type's seats and kg
-  (`fitsType`, `PLANES`). Ties: the pay, then the shorter ferry, then the job id. **Its flight must fly** (PLAN row
+  dock the player has found (`world.found`), whose ferry **for the type of its aircraft** is known both ways
+  (`legKm(facts, a, b, type)` asks `facts.routeKm(from, to, type)`: that type's route table, or the traffic's worker
+  for other pairs, 4.26, *Routes per type*; a pair no ferry of that type flies is skipped, so a Sea Eagle captain
+  never takes a job to a dock a Sea Eagle cannot fly to and back from, and its leg's km is its own way's), that
+  fits the type's seats and kg (`fitsType`, `PLANES`). Ties: the pay, then the shorter ferry, then the job id. **Its flight must fly** (PLAN row
   64; `flightFor`, `world.flightOf`): the options are gone through in that order, and the first whose whole flight
   (below) ends moored at the job's dock is taken; a job whose flight goes round, crashes or runs out of time is
-  passed over for every captain of that type, always, and stays on the board for the player. With no job for it
+  passed over for every captain of that type, always, and stays on the board for the player (the flight is the
+  type's own: a Sea Eagle's leg is planned with the Sea Eagle's planner and flown with its body and its pilot's
+  numbers, 4.26 *Per type*). With no job for it
   there it ferries empty to the nearest found dock (ferry km, then id; of the `FERRY_SCAN` 12 nearest) whose board
   has a job it can take now and that its whole flight reaches (the flights from that dock on are not asked for
   then: `chooseJob(..., ahead)`). The ferry leg keeps that job's id (`forJob`): another captain looking for a dock
@@ -3137,9 +3148,12 @@ who take jobs off the same boards the player reads and pay the player a share wh
 - **In the world** (`company-visual-model.js`, pure, and the traffic service, 4.26; never an import). With Air
   traffic not Off, a captain's leg near the player (within `VISUAL.SHOW_M`, 4.5 km, of where the leg puts it) is
   shown as a traffic aircraft kept for the company (`spawn(plan, { look, registration, keep: true, tag:
-  'company:<captain>', seed })`): always the Beaver model (`VISUAL.MODEL`; a Sea Eagle captain is shown as a
-  Beaver) in the paint the hangar's scheme gives a Beaver (`wornColorsOf(paint, 'beaver')`), with the aircraft's
-  registration. It starts **where the leg's flight is** (`wantedStart`): moored off the first dock while loading
+  'company:<captain>', seed, massKg })`): the model of its type (`companyLook`: `modelOf(type)`; a captain's Sea
+  Eagle is a Sea Eagle) in the paint the hangar's scheme gives that type (`wornColorsOf(paint, type)`), with the
+  aircraft's registration. The traffic flies it as that type (4.26, *Per type*: its body, its pilot's numbers, its
+  engine's sound, its shape on the water and in a collision), on the whole flight flown for that type
+  (`ferryFlight(from, to, type)`; `type` also in every `planFerrySoon` spec and `ferryRouteKm`), and the map layer
+  draws that model's silhouette (`mapList` gives `model`). It starts **where the leg's flight is** (`wantedStart`): moored off the first dock while loading
   (`{ kind: 'moored', waitS }`: the flight's own plan, `ferryFlightMoored`), else at the place, height and heading
   the flight's track has at this moment (`{ kind: 'track', tS }`: the plan cut there, `ferryFlightFrom`, 4.26:
   taxiing out, lined up, climbing, in the cruise, on the final, taxiing in; never in the take-off run, the first
@@ -3167,7 +3181,11 @@ who take jobs off the same boards the player reads and pay the player a share wh
   way (waiting for work, or unloading) is shown **moored** there with the engine off (`wantedStart` gives `{ kind:
   'parked', dockId }`, `parkedAt`): the wiring plans a ferry from that dock, keeps only its moored start
   (`VISUAL.PARK_WAIT_S`) and puts the aircraft at the ferry's mooring spot, off the berth, so the player's berth
-  stays free; when the next leg begins the same aircraft is given that leg's flight from there. Its
+  stays free; when the next leg begins the same aircraft is given that leg's flight from there. Every company
+  aircraft at a dock moors at that one spot, so an aircraft is never put on the water within `MOORED_APART_M`
+  (40 m) of another company aircraft (`placeFree`; before this rule two captains waiting at one dock were put
+  into each other and the first was wrecked): the second shows when the spot is free. Not covered: an aircraft
+  that arrives while another lies at the mooring taxis to the same spot (see PLAN row 65, known gaps). Its
   flight is a **ferry** (4.26). **No flight is planned or flown on the page's thread**: the leg's whole flight and
   its plan came from the traffic's worker when the captain chose (`legFlightOf`: used only while its length is the
   leg's own, `TRACK_FITS_S`), and the cut from it is cheap. Moored off the dock it flew to, it is given the next
@@ -3928,7 +3946,10 @@ order are unchanged, so the golden flights are the same bit for bit (`tests/e2e/
 `sim.world` (js/api/other-aircraft.js):
 
 ```
-createAircraftBody({ massKg, airframe })  -> a body of its own, not the player's (airframe: 4.5, the Beaver's when left out):
+createAircraftBody({ massKg, airframe, powerScale, liftScale, dragScale })  -> a body of its own, not the player's
+                                 (airframe: 4.5, the Beaver's when left out; the three scales: the type's fit, as the
+                                 hangar gives the player's aircraft, each 1 when left out; body.thrustScale(),
+                                 liftScale(), dragScale() and massKg() are what the flight model reads):
   state                          its flight state (the fields of sim.plane's state: pos, vel, q, w, heading, ias, onWater,
                                  throttle, flaps, rpm, crashed, ...), live
   controls                       its smoothed stick { pitch, roll, yaw }
@@ -4067,6 +4088,25 @@ flights with these limits found 4 crashes and 5 go-arounds out of 106, all one f
 a tight loop counted the loop's points as passed at once (now the lead of the turn planned at each point). Tried and
 left out (row 56 as first shipped): a floor looked at toward each route point as well, or a climb to the floor carried
 on 150 m, lost a sixth of the routes; a floor looked at only to the leg's end changed the detours by 0.02 at most.
+**The Sea Eagle, checked the same way** (`--type seaeagle`: its body, its pilot's numbers, plans of its own planner;
+`--mass kg` fixes the mass, `--over '{...}'` tries pilot numbers without changing the plan; `wentAroundAt` says where
+a go-around began). Its sample is picked from its own plans (`ferry-sample.mjs --pick`, the same groups, the pairs
+only the Sea Eagle flies first); 141 pairs: that sample and the one picked before the terrain look was changed. With
+the Beaver's 19 s look: 100 flights, 94 moored at once, 6 after one go-around (all six still 32 to 76 m up at 77
+to 91 kt 200 m past the touchdown point: the full-power climb for ground beside a planned arc, *Per type*), no
+crash, none without a way back. With the Sea Eagle's own look (17 s, the plan 1,090 m): 141 of 141 moored at the
+far dock at 2,340 kg, none went round, none crashed; 141 of 141 at 2,465 kg (its heaviest); at 2,215 kg (its
+lightest, climbing fastest) 139 at once and 2 after one go-around, none crashed; and all 42 pairs near home that
+only the Sea Eagle plans: moored, none went round. The Beaver's sample of 100 flown again after the change: 100
+moored, none went round, none crashed. **With the final numbers** (a floor held on the path, *Per type*; the plans
+made again): 141 of 141 moored at 2,340 kg, 141 of 141 at 2,465 kg and 141 of 141 at 2,215 kg, none went round,
+none crashed; the 42 pairs only the Sea Eagle planned: 42 moored; the 15 pairs it plans only with the final
+numbers (all to dock `7,-5`): 15 of 15 moored at each of the three masses. Over the whole route table the whole flights
+(*Whole flights*, `tools/measure-leg-flights.mjs --type seaeagle --every 30`) are the wider check: 497 of 498
+moored, none went round, one ran aground taxiing out; with the table built again 498 of 500, none went round, two
+ran aground (*Per type*). Tried and left out for the go-arounds: a quicker bank (`BANK_PER_HEADING_DEG`,
+`BANK_RATE_DEG_S`), a longer lead into a turn, and a faster change of the vertical speed (`VS_SLEW_MS2` 1: one
+crash in six flights).
 
 **Off the page's thread** (PLAN row 56). Planning a ferry takes about a tenth of a second to a second (1.4 s at worst
 with a fresh planner, more on a phone), so the game never does it on the page's thread:
@@ -4113,11 +4153,14 @@ track. The captain then follows that flight on the company's played-time clock (
 - **The flight** (`leg-flight-model.js` `createLegFlight(plan, world, cfg, type)`, `flyLeg`; numbers in
   `leg-flight-config.js` `LEG_FLIGHT`). The ferry is planned in a calm from the mooring (`startFlightJob`,
   `{ kind: 'moored', waitS: 0 }`) and flown by `createTrafficPilot` and `stepTrafficPilot` with no other aircraft
-  in its sight, at a fixed clock (`CLOCK_S`), a fixed mass (1,900 kg: the traffic's standard) and fixed steps
+  in its sight, at a fixed clock (`CLOCK_S`), a fixed mass (the type's standard: 1,900 kg the Beaver, 2,340 kg the
+  Sea Eagle) and fixed steps
   (1/120 s on the water, 1/30 s in the air, as the traffic steps a body far from the player). So a flight is a
   **pure function of (from, to, type)**: the same on every device, at any frame rate, with any Turbo. `type` picks
-  the airframe and mass (`LEG_FLIGHT.TYPES`; the Sea Eagle flies the Beaver's numbers until the traffic flies a
-  Sea Eagle airframe). The answer: `{ ok: true, s, rollS, airS, finalS, waterS, track, plan }` (s from the mooring:
+  everything the flight is flown with (PLAN row 65, *Per type* below): the planner (`createTypePlanner`), the body
+  (`typeBody(type)`: the airframe, the mass and the fit) and the pilot's numbers (`cfg` is `typeConfig(type)`), in
+  the worker and on the page alike, so the flight the money follows and the flight seen are both the real Sea
+  Eagle's for a Sea Eagle. The answer: `{ ok: true, s, rollS, airS, finalS, waterS, track, plan }` (s from the mooring:
   moored again, the take-off run begun, the lift-off, the final begun, the touchdown), or `{ ok: false, reason:
   'goaround' | 'crash' | 'timeout', detail, s }`. **A flight that goes round at all is not flown** (with no player
   in the way a go-around means the plan does not fly), nor one that hits something or takes longer than
@@ -4154,6 +4197,37 @@ track. The captain then follows that flight on the company's played-time clock (
   worst); on the page the company's frame handler took 0.003 ms on average and 10.2 ms at worst (4 of 180,151 calls
   over 4 ms: the choices and the save), the handling of a worker's answer 2.9 ms at worst.
 
+**Routes per type** (PLAN row 65; `ferry-types-model.js`, pure; `ferry-wiring.js`). Every call above takes the
+aircraft type (`type` in a spec, the last argument of `ferryRoute`, `ferryRouteKm` and `ferryPath`; the Beaver when
+left out or not known); a plan carries the type it was planned for (`plan.type`), and `ferryFrom` cuts it with that
+type's numbers. A type plans with its own planner (`createTypePlanner(heightAt, type)`: `createFerryPlanner` with
+`typeConfig(type)`, and for a type other than the Beaver no flight to or from a dock with no mooring spot, *Moorings
+per type*), on the page and in the worker (one planner a type, made when first asked; a job's key carries the type).
+Measured before the design was chosen, over the 46 docks within 12 km of home (2,068 ordered pairs, `node
+tests/harness/ferry-sample.mjs --type T --out plans.json`, then `--compare`): the Beaver plans 1,762, the Sea Eagle
+1,712; 1,670 both, 92 only the Beaver, 42 only the Sea Eagle (it climbs steeper), 264 neither; where both fly, the
+Sea Eagle's way is 0.95 (10th percentile), 1.06 (median), 1.32 (90th) and at most 4.61 times the Beaver's (with the
+first numbers, before a floor was held on the path, *Per type*: 1,697, 15 fewer, all to one dock). One pair in
+fifteen differs in whether it can be flown at all and nearly every km differs, so a flag on the Beaver's table
+would not do: **each type has its own table**, the Beaver's `ferry-routes.json` unchanged (the same file, bytes and
+version) and `ferry-routes-seaeagle.json` (`tableFileOf`; `node tools/gen-ferry-routes.mjs --type seaeagle`; the
+same format with `"type"`; 148 KB, 56 KB gzipped). Over the whole table (179 docks, 19,116 ordered pairs): the Beaver has a
+ferry on 16,183, the Sea Eagle on 15,960; 15,514 both, 669 only the Beaver,
+446 only the Sea Eagle; 7,489 pairs both ways for the Sea Eagle (the Beaver 7,637);
+10 docks have no Sea Eagle ferry at all (the Beaver's 9 and the fishing boat `22,-6`, *Moorings per type*); where
+both fly, the Sea Eagle's km over the Beaver's is 0.96 / 1.05 / 1.27 (10th percentile / median / 90th), and the km
+differs on 15,314 of the 15,514. A captain's choice asks for a ferry both ways: of the ordered pairs 14,150 are
+so for both types, 1,124 only for the Beaver, 828 only for the Sea Eagle. A type's table version is the Beaver's hash inputs and, for
+another type, `type-config.js`, `ferry-types-model.js` and the type's name: a change to the Sea Eagle's numbers
+makes only its table stale; a change to the planner or the world both (`--check` and
+`tests/unit/ferry-routes.test.js` check every type's table). The game fetches the Beaver's table when the traffic
+starts and another type's when a route of that type is first asked (a captain is given a Sea Eagle); until it is
+read `ferryRouteKm` says `undefined`, as for any route not known yet. Routes worked out in the worker are saved by
+type, each for its own table's version: the store key `'traffic'` keeps the Beaver's `{ v, version, routes }` as
+before and adds `types: { seaeagle: { v, version, routes } }` (`restoreTypeRoutes`, `saveTypeRoutes`).
+`ferryStats().tables` gives each type's table version (null: not read, or none), and `traffic:route` events carry
+`type`.
+
 **The pilot** (`pilot-model.js`, pure) flies the plan (`plan-model.js`: cruise, climb, final, flare, rollout,
 taxi, moored, lineup, takeoff) through the autopilot (`autopilot-model.js`: Landing school's control laws, with a
 heading for a circuit leg, taxiing and an auto-trim; not imported, features do not import each other) into the
@@ -4188,16 +4262,115 @@ number)`, so it takes nothing from the traffic's series; never the player's `sim
 flying now; its letters in the livery's nose, accent or trim colour that stands out most from the body, or near
 black or near white when none stands out by a contrast ratio of 3); beyond, a light model of boxes (about 400 triangles, one draw call) with its nav lights,
 strobes and beacon as additive sprites kept a few pixels across far away. The nav map shows a small aircraft along
-its heading within 5 km. The nearest one's engine is heard within 1.8 km (its own small WebAudio graph: the player's
-engine recipe, louder near, Doppler-shifted), only with Sound On.
+its heading within 5 km, as the silhouette of its model (`sim.map.aircraftOutline`, 4.9). The nearest one's engine
+is heard within 1.8 km (its own small WebAudio graph: the player's engine recipe, louder near, Doppler-shifted), only
+with Sound On: a Beaver's radial, or a Sea Eagle's twin turboprop (`sound-view.js` `twinVoices`: the player's
+recipe `SeaplaneApi.twinTurbineSound` heard from outside, two hums through a lowpass, two whines and a hiss, built
+when the first Sea Eagle is heard; `soundLevels()` says what plays).
 
 **Per model.** A type of the traffic names its model (`TYPES` in `livery-model.js`), and what depends on the shape
 is data by model: the copy (`aircraftCopyKit(model)` in `aircraft-copies.js`: the parts by their path in that
 model, its clean atlas and registration layout; the pool repaints a copy to another model by `setLook`), the light
 model's boxes (`far-view.js`), where its lights are (`lights-view.js`), its collision shape and its solid boxes on
-the water (`config.js`), and its body's airframe (float points, dock and tree contacts: 4.5). A Sea Eagle of the
-traffic is flown by the same autopilot with the Beaver's mass and flight numbers; its engine is heard as the same
-far-off drone.
+the water (`config.js`), its silhouette on the map (4.9) and its body's airframe (float points, dock and tree
+contacts: 4.5).
+
+**Per type** (PLAN row 65; `type-config.js`, pure). The model drawn names the type flown (`typeId(look.model)`:
+'beaver', 'seaeagle'; a model not known flies as the Beaver). A type is a body (`TYPE_BODIES`: its airframe, its
+mass as flown with the spread between one aircraft and the next, its fit `{ powerScale, liftScale, dragScale }`, its
+engine's sound) and the numbers its pilot and its ferry planner go by where they differ from the Beaver's
+(`TYPE_OVERRIDES`, laid over `config.js` section by section: `typeConfig(type)` is a config of the same shape, the
+Beaver's `config.js` itself, to the object). `pilot-model.js`, `plan-model.js`, `autopilot-model.js`,
+`terrain-model.js` and the ferry planner all take the config as an argument, so nothing in them knows of types: the
+traffic steps each aircraft's pilot with its type's config (`a.cfg`), and a ferry is planned with its type's
+(`createTypePlanner`). `flightNumbers(type)` (the service's `typeNumbers`) gives a type's numbers to whoever plans
+with it.
+
+The Sea Eagle is the aircraft the work game sells (`PLANES.seaeagle.fit`: 1.36 times the power, 1.1 the lift,
+0.85 the drag, the Sea Eagle airframe; `tests/unit/traffic/type-config.test.js` holds the two together), flown at
+2,340 kg +-125 (empty 2,000 kg, a pilot and a small load, the tanks two thirds full: the rule that gives the
+Beaver its 1,900 +-125). **Its numbers were measured, not guessed**: `node tests/harness/type-numbers.mjs --type
+seaeagle [--mass kg]` flies the real pilot and autopilot on a body of the core's flight model with the type's fit
+over open water in still air and prints the stall, the take-off, the climb, level, climbing and descending turns,
+the descent, landings from four finals, and the taxi. At 2,465 kg, the heaviest flown (the Beaver at 2,025 kg beside
+it; the method gives the Beaver's documented numbers):
+
+| | Sea Eagle (measured) | Sea Eagle (pilot / planner) | Beaver (measured) | Beaver (config.js) |
+|---|---|---|---|---|
+| stall clean / flaps 15 / flaps 30 | 65.4 / 59.6 / 56.4 kt | | 62.3 / 56.7 / 53.8 kt | |
+| rotate, climb with flaps, clean climb | off the water at 67 kt | 60, 76, 89 kt | | 55, 70, 82 kt |
+| take-off: lift-off, 8 m up, 60 m up | 295, 457, 778 m | lift-off within 550 m, 750 m of water | 284, 507, 848 m | the same |
+| climb straight (clean) | 7.0 m/s, 0.154 | planned 0.10 | 5.6 m/s, 0.133 | planned 0.10 |
+| climbing turn | 6.2-6.4 m/s, 0.137-0.141, radius 309-350 m | planned 0.12, radius 407 m | 5.4-5.6 m/s, 0.13 | planned 0.12, radius 358 m |
+| cruise | 108 kt at 0.61 of the power | 108 kt | 95 kt | 95 kt |
+| level turn at 30 deg / 33 deg of bank | radius 541 / 480 m | planned 554 m | 436 m at 30 deg | planned 424 m |
+| descent in the cruise | 2.5 m/s is 0.045; 4 m/s (0.072) holds 108 kt at 0.29 of the power | the pilot up to 4 m/s; planned 0.040 | 0.051 at 2.5 m/s | 2.5 m/s; planned 0.046 |
+| climb on the path at the cruise's speed | 4 m/s (0.073) at 0.92 of the power, 0.96 in a turn at 34 deg; 5 m/s wants all of it in a turn | the pilot up to 4 m/s; planned 0.04 | | 2.5 m/s; planned 0.045 |
+| descending turn (power back) | 4.5 m/s at 92 kt, radius 373-421 m | planned 4 m/s | 4.5 m/s at 85 kt | planned 4 m/s |
+| inbound, approach, flaps 30 below | touch at 54-57 kt, sink 0.2-1.1 m/s | 81, 68, 86 kt | | 75, 63, 74 kt |
+| landing: touch / stopped, past the point | 190-270 m / at most 423 m | water ahead of the point 1,000 m (a traffic arrival 660 m) | 99-133 m / at most 285 m | 850 m (520 m) |
+| taxi, a half turn's width | 4.1 m/s, 16 m | 4 m/s | 4.1 m/s, 12 m | 4 m/s |
+
+At 2,340 kg it lifts off after 147 m and climbs 7.5 m/s (0.167); at 2,215 kg 8.1 m/s (0.181). At its limit of
+3,150 kg with the Beaver's speeds it lifts off after 354 m, climbs 0.115 and breaks on landing, which is why the
+speeds are its own and the mass flown is fixed (it does not follow the job's load, as the Beaver's does not). Each
+speed keeps the Beaver's margin over the stall. Two numbers come from flights over real ground, not from the open
+water: the pilot looks at the ground ahead `TERRAIN.LOOK_S` up to 17 s, not 19 s (the same 950 m at its cruise as
+the Beaver's; it climbs steeper, so the same room is enough), and the plan's look along the path is 1,090 m
+(`FERRY.FLOOR_SPEED_MS` 64). With the Beaver's 19 s the faster aircraft, a little outside a planned arc while it
+rolls into it, saw ground beside six of 100 planned ways, climbed for it at full power, came to the final 100 to
+200 m high and went round.
+
+**A floor is held on the path, not climbed to at full power** (`PILOT.CLIMB_FOR_FLOOR_M` 250, the Beaver's 60;
+`AUTOPILOT.PATH_VS_MAX_MS` 4, the Beaver's 2.5). The first whole flights over the route table (`node
+tools/measure-leg-flights.mjs --type seaeagle --every 30`: 498 pairs with a ferry both ways) found what the sample
+near home had not: 478 moored, 15 went round, 5 crashed. Seventeen were one fault. Rolling into a planned turn the
+pilot sees for two to four seconds the ground straight ahead, beyond the turn (the plan looks from its own points on
+the arc, 30 degrees apart, and does not see it). The Beaver's rule is a full-power climb at the climb's speed for a
+floor 60 m over it (the Beaver flies 19 of these 20 pairs to the mooring with its own plans). The Sea Eagle, with
+1.36 times the power and 21 kt to give up between its cruise and its climb, went up 230 m in half a minute for a
+floor seen for four seconds (`19,0` to `20,-7`: from 328 m to 562 m), could not come down again at 2.5 m/s before
+its final, and went round (15) or landed long and ran out of water (2). So the Sea Eagle holds a floor, or a leg, less
+than 250 m over it on the path, at up to 4 m/s (a rate it was measured to hold at its cruise speed at its heaviest),
+comes down at up to 4 m/s too, and takes full power only for more. The plan counts with the same two numbers
+(`ferry-geo-model.js` `stepHeight`: where the slower climb does not clear the ground no way is planned), and still
+plans its own way down and up at 0.04. The same 498 pairs planned and flown again: **497 moored, none went round, 1
+crashed**. That one (`13,-7` to `-2,-22`) taxies 900 m out from the dock along a lane whose centre line is 3 m
+deep or more, as the plan checks it, with an islet 12 m beside it; the aircraft taxies 10 to 13 m off the line and
+runs aground. The plan checks a lane's centre line only, for either type (not changed here: the leg's whole flight
+fails, so no captain takes it). One more of the first five crashes is the Beaver's too (`-8,7` to `-18,13`: after a
+descending turn down to the turn's floor the aircraft meets the final 80 m under its glide path and flies level
+into ground the glide path clears): a gap of the planner for either type, found by the whole flights and refused
+by them; with the Sea Eagle's new numbers its own plan for that pair flies.
+
+The table built again from these numbers gives the tool another sample (500 pairs): **498 moored, none went round,
+2 crashed**. `13,-7` to `-5,-10` is the taxi lane above again (other legs from that dock fly). `-7,12` to `0,10`
+is the first fault with a higher floor: in a planned turn of more than 180 degrees close before the final the look
+ahead saw ground 300 m over the aircraft, more than the 250 m held on the path; it took full power, went up 225 m,
+came to the final 150 m high and fast, landed long and ran out of water. The Beaver flies both pairs with its own
+plans. So about one Sea Eagle leg in 250 that the table lists does not fly (the Beaver: 2 of 764 went round,
+*Whole flights*); the leg's whole flight fails, the same every time, and no captain takes it. Not mended here: the
+pilot's look ahead goes straight on in a planned turn, and a taxi lane is checked on its centre line; both are the
+pilot's and the planner's for either type.
+
+Other traffic keeps what it was: the random series is untouched (a place is planned with the Beaver's numbers
+before the look is picked, as before types), and a Sea Eagle picked for a place flies it only where the place fits a
+Sea Eagle (`type-fit-model.js` `lookThatFits`: an arrival's water past the touchdown point 660 m, a departure's
+water and climb-out), else the Beaver flies it in the same livery. A Sea Eagle of the traffic then flies with its
+own body, numbers and sound.
+
+**Moorings per type** (`tests/unit/traffic/type-moorings.test.js`, on the docks as the core lays them out:
+`tests/unit/helpers/dock-sites.js`). A ferry of either type moors at the same spot off a dock (`mooringSpot`: 35 to
+85 m out from the berth, 45 or 65 m beside the lane). With the Sea Eagle's footprint (`SeaplaneApi.dockFootprint`:
+19.8 m of wing, it reaches 11.0 m from its centre, the Beaver 7.2 m) at every dock within 26 km of the origin (241
+docks of every kind: jetty, L-shaped pier, quay, pontoon, village, lighthouse, logging camp, research station,
+fishing boat, and home): every part of it is at least 20 m from every solid of the dock, over water at least
+2.5 m deep, and 32 m or more from the player's aircraft of either type at the berth (`berthPose`); on the taxi lane
+from the mooring to the approach point the water under the whole wing is at least 3.4 m deep and no solid comes
+within 5 m. One dock in the table's area has no mooring spot (the fishing boat 22,-6, in a pool too small): there
+a Beaver ferry lies at the berth point itself, as before; **a Sea Eagle does not fly to or from such a dock**
+(`ferry-types-model.js` `dockTakesType`, in `createTypePlanner`: no plan and no route, the same every time), so a
+Sea Eagle captain never takes a job there.
 
 **A copy's registration** (`js/core/aircraft-registration.js`, `aircraft-copies.js`). The player's C-GFLT is drawn
 into the model's colour and bump textures (the fuselage's two sides, on top of the right wing and under the left)
@@ -4216,18 +4389,23 @@ than C-GFLT is drawn narrower, so it covers no more than that did. GPU memory: a
 sim.service('traffic'):
 level()           -> 'off' | 'rare' | 'normal'
 active()          -> true while traffic may turn up (setting not Off, the work game or the test flight)
-list()            -> [{ id, kind, phase, type, livery, registration, x, y, z, headingDeg, bankDeg, speedKt, heightM, onWater, crashed,
+typeNumbers(type) -> what an aircraft type flies by (type-config.js flightNumbers): { type, body: { airframe, massKg,
+                     massSpreadKg, fit, sound }, rotateKt, climbKt, cruiseKt, inboundKt, approachKt, taxiMs,
+                     turnRadiusM, climbTurnRadiusM, climbGradient, climbTurnGradient, descentGradient, turnDownMs,
+                     glideDeg, liftoffM, takeoffWaterM, landingWaterM, config }; the Beaver's for a type not known
+list()            -> [{ id, kind, phase, type, livery, model, massKg, sound, registration, x, y, z, headingDeg, bankDeg, speedKt, heightM, onWater, crashed,
                        distanceM, avoiding, encounter, holding, wentAround, throttle, flaps, engine, near, keep, tag, done,
                        paint, aim: { vertical, heightM, speedKt, headingDeg, floorM, pitch, trim } }]
 plan(kind)        -> a plan of that kind ('pass' | 'arrive' | 'depart') where the player is now, or null
 spawn(plan, choice?)  -> id: puts an aircraft on a plan in the world now, whatever the setting; choice { type, livery }
                      by name, or { look } of the caller's own, and { registration, keep, tag, seed } (keep: gone only
                      far off or as a wreck, not counted toward the density, not on the traffic's map layer; seed: its
-                     mass and lights from a series of its own)
-planFerry({ from, to, start, seed })  -> a ferry (above) from dock to dock ('home' or a cabin record) where the world
+                     mass and lights from a series of its own). The look's model names the type flown (its body,
+                     numbers and sound): give a ferry planned for that type
+planFerry({ from, to, start, seed, type })  -> a ferry (above) from dock to dock ('home' or a cabin record) where the world
                      is now: start { kind: 'moored', waitS } | { kind: 'air', fraction } (that far along the cruise) |
                      { kind: 'air', x, z, headingDeg, heightM } (a way from there) | { kind: 'final' }; or null
-ferryRoute(from, to)  -> the ferry's way in a calm: { km (the cruise, from the climb-out to the final), path ([{ x, z }]) },
+ferryRoute(from, to, type)  -> the ferry's way in a calm: { km (the cruise, from the climb-out to the final), path ([{ x, z }]) },
                      or null when no ferry can be flown between them
                      planFerry and ferryRoute plan on the page's own thread (a quarter of a second to seconds): for
                      tests and tools only; the game asks the four below, which never do
@@ -4235,13 +4413,16 @@ planFerrySoon(spec)   -> a promise of planFerry(spec)'s plan (or null), worked o
                      wind is the one at the from-berth when asked
 ferryFrom(plan, start)  -> the flight from where `start` puts it ({ kind: 'moored', waitS } | { kind: 'air', fraction } |
                      { kind: 'final' }), cut from a whole ferry planned from the mooring: cheap, on the page
-ferryRouteKm(from, to)  -> the route as known now: its km (rounded to 0.01), null (no ferry), or undefined (not known
-                     yet: being worked out in the worker; 'traffic:route' tells when). From the shipped table when
-                     both docks are in it, else from what was worked out and saved before
-ferryPath(from, to)   -> that route's way ([{ x, z }]), null, or undefined (being worked out in the worker)
+ferryRouteKm(from, to, type)  -> the route as known now for that type: its km (rounded to 0.01), null (no ferry of
+                     that type), or undefined (not known yet: its table being read, or the route being worked out in
+                     the worker; 'traffic:route' tells when). From the type's shipped table when both docks are in
+                     it, else from what was worked out and saved before
+ferryPath(from, to, type)   -> that route's way ([{ x, z }]), null, or undefined (being worked out in the worker)
+                     every ferry call takes the aircraft type ('beaver' when left out or not known): Routes per type
 ferryFlight(from, to, type)  -> the whole flight of a ferry from dock to dock for an aircraft type ('beaver',
-                     'seaeagle'), flown in the worker: { s, rollS, airS, finalS, waterS, track, plan, massKg }, null
-                     (no ferry, or its flight does not end moored there), or undefined (being flown: 'traffic:flight'
+                     'seaeagle'), planned with that type's planner and flown in the worker with its body and its
+                     pilot's numbers: { s, rollS, airS, finalS, waterS, track, plan, massKg }, null (no ferry, or its
+                     flight does not end moored there), or undefined (being flown: 'traffic:flight'
                      { from, to, type, s (null: it does not fly) } tells when)
 ferryFlightAt(flight, tS, out?)  -> where that flight is tS seconds after it left the mooring: { x, z, y, headingDeg,
                      speedMs, climbMs, code, index }
@@ -4249,8 +4430,11 @@ ferryFlightFrom(flight, tS)  -> the plan of the rest of the flight from that mom
                      moment an aircraft cannot be put at (the take-off run, low in the climb or on the final, the flare)
 ferryFlightMoored(flight, waitS)  -> the flight's whole plan from its mooring, the engine started after waitS
 ferryFlightPath(flight)  -> the way the flight takes ([{ x, z }]), for the map
-ferryStats()      -> { worker (the planner's worker runs), pending (jobs waiting or under way), table (its version),
-                     flights: { known, flown, failed, ms, maxMs, fails } }
+ferryStats()      -> { worker (the planner's worker runs), pending (jobs waiting or under way), table (the Beaver's
+                     table's version), tables: { type: version | null }, flights: { known, flown, failed, ms, maxMs,
+                     fails } }
+soundLevels()     -> the loudness of the engine heard now: { radial, hum, whine, hiss } (the twin's three null until a
+                     Sea Eagle was heard), or null before any sound
 replan(id, plan)  -> gives aircraft `id` a new plan from where it is; false when it is not there or a wreck
 remove(id)  clear()
 dueInS()          -> seconds until the next one is due (Infinity when none is)
@@ -4259,7 +4443,8 @@ stats()           -> { steps, ms, aircraft } of the last frame
 
 Cost, measured in headless Chromium (software GL): see PLAN piece 42. Tests: `tests/unit/traffic/*.test.js`
 (geometry, autopilot on a toy aircraft, avoidance, terrain, spawn planning on made-up terrain, ferries, collision, fleet,
-plan phases, liveries, registrations and their ink, the seeded series, the sound's level and Doppler), `tests/e2e/traffic.test.js` (the setting,
+plan phases, liveries, registrations and their ink, the seeded series, the sound's level and Doppler, the twin's
+voices; `type-config`, `type-fit-model`, `ferry-types-model` and `type-moorings` for the types), `tests/e2e/traffic.test.js` (the setting,
 none in Landing school, the first aircraft of a flight, a pass, an arrival to the berth, a departure, head-on
 avoidance, a collision, the map, each copy's own registration with the player's textures untouched). Pictures and an avoidance trace: `node tests/harness/traffic-shots.mjs`.
 The ferries: `traffic/ferry-model.test.js` (with a plan the same whatever was planned before, and the flight cut from

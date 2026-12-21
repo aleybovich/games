@@ -75,6 +75,17 @@ export function placeAllowed(place, player, cfg) {
 }
 
 /**
+ * Is a place on the water free of the company's other aircraft in the world (others: [{ x, z, onWater }]): none on the
+ * water within cfg.MOORED_APART_M of it? Every company aircraft at a dock moors at the same spot off it (the ferry's):
+ * a second one is not put into the first, it shows when the spot is free. A place in the air is always free.
+ */
+export function placeFree(place, others, cfg) {
+  if (!place.onWater) return true;
+  for (const other of others) if (other.onWater && distance(place, other.x, other.z) < cfg.MOORED_APART_M) return false;
+  return true;
+}
+
+/**
  * Is the aircraft so far from the player that it goes back to being only the leg (it comes again when near)? Not
  * while its leg would show it again at once (`wanted`: the leg's own place is near the player, the aircraft is far
  * only because it flies another way round, into a wind): it stays, and never goes and comes again elsewhere.

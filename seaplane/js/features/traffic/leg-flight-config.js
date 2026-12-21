@@ -9,14 +9,6 @@ export const LEG_FLIGHT = Object.freeze({
   AIR_STEP_S: 1 / 30,
   /** The body's clock when the flight begins (the swell's time): the same for every flight. */
   CLOCK_S: 1000,
-  /**
-   * What an aircraft type flies as: the airframe (js/api/airframes.js) and its all-up mass. Both types fly the
-   * Beaver's numbers, as the traffic's Sea Eagle does (4.26, *Per model*).
-   */
-  TYPES: Object.freeze({
-    beaver: Object.freeze({ airframe: 'beaver', massKg: 1900 }),
-    seaeagle: Object.freeze({ airframe: 'beaver', massKg: 1900 }),
-  }),
   /** A flight is given up after this long: LIMIT_BASE_S and LIMIT_PER_M for each metre of its route. */
   LIMIT_BASE_S: 900,
   LIMIT_PER_M: 1 / 30,

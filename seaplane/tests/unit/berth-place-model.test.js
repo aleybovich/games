@@ -7,43 +7,20 @@
 // somewhere.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import vm from 'node:vm';
 import { BERTH_RADIUS_M } from '../../js/features/career/config.js';
-import { loadTerrain } from './helpers/load-terrain.js';
-import { loadClassicScripts } from './helpers/load-classic.js';
+import { API, FOOTPRINTS, START, homeSolids, siteSolids, survey } from './helpers/dock-sites.js';
 
-const { terrainHeight, createCabinSiteSearch } = loadTerrain();
-const API = loadClassicScripts('js/api/airframes.js', 'js/core/dock-model.js', 'js/core/home-site.js', 'js/core/dock-collision-model.js',
-  'js/core/structure-model.js', 'js/core/settlement-model.js', 'js/core/berth-place-model.js');
 const {
-  defaultDockConfig, defaultDockContactConfig, dockSolids, dockSolidToWorld, layoutCabinDock, layoutHomeDock, homeGroundAt, layoutSettlement,
   defaultBerthPlaceConfig, berthAheadM, berthLowSpots, berthPose, berthToWorld, footprintDepth, footprintStruck, footprintInDock,
   footprintClear, clearPose, createPlacementWatch, armPlacementWatch, stepPlacementWatch,
 } = globalThis;
-const START = vm.runInThisContext('START');
-const HOME_PLAN = vm.runInThisContext('HOME_PLAN');
-const DOCK = defaultDockConfig();
-const CONTACT = defaultDockContactConfig();
 const CFG = defaultBerthPlaceConfig();
-const search = createCabinSiteSearch(terrainHeight);
-const RULE = search.rule;
-const FOOTPRINTS = { beaver: API.dockFootprint(API.AIRFRAMES.beaver), seaeagle: API.dockFootprint(API.AIRFRAMES.seaeagle) };
 const D2R = Math.PI / 180;
 /** What the career put every type ahead of the berth point by, before the types differed (PLAN 63). */
 const OLD_PARK_AHEAD_M = 0.8;
 
 /* ---------- real sites, and their docks as the core lays them out ---------- */
 
-function survey(radius) {
-  const sites = [];
-  for (let cz = -radius; cz <= radius; cz++) {
-    for (let cx = -radius; cx <= radius; cx++) {
-      const site = search.findSite(cx, cz, 1000);
-      if (site) sites.push(site);
-    }
-  }
-  return sites;
-}
 const SITES = survey(10);
 const laneOffDeg = site => (((site.approachHeadingDeg + 180 - site.dockHeadingDeg) % 360) + 540) % 360 - 180;
 const KINDS = ['village', 'lighthouse', 'logging', 'research', 'boat'];
@@ -58,71 +35,6 @@ for (const style of ['jetty', 'lpier', 'quay', 'pontoon']) {
 }
 for (const kind of KINDS) {
   for (const site of SITES.filter(s => s.kind === kind).slice(0, 2)) CASES.push({ name: `${kind}${site.dock ? ` (${site.dock})` : ''} ${site.id}`, site });
-}
-
-/** A point of the world in a site's model space (as js/core/cabin-view.js: +z out along the dock). */
-function toModel(site, p) {
-  const dirX = Math.cos(site.waterAngle), dirZ = Math.sin(site.waterAngle);
-  const dx = p.x - site.x, dz = p.z - site.z;
-  return { x: dx * dirZ - dz * dirX, y: p.y, z: dx * dirX + dz * dirZ };
-}
-
-/** The core's layout of a site's dock, with every prop a dock may have. */
-function siteDock(site) {
-  const walk = site.dockWalk.map(p => toModel(site, p));
-  const headZ = Math.hypot(site.dockX - site.x, site.dockZ - site.z);
-  const headZ0 = headZ - DOCK.head.depthM / 2;
-  const pierAt = walk.findIndex((p, i) => i >= 2 && p.y === RULE.dockDeckM);
-  const corner = walk.findIndex(p => Math.abs(p.x) > 0.5);
-  const dirX = Math.cos(site.waterAngle), dirZ = Math.sin(site.waterAngle);
-  const ground = (x, z) => terrainHeight(site.x + x * dirZ + z * dirX, site.z - x * dirX + z * dirZ);
-  const spec = {
-    style: site.dock, pierZ0: walk[Math.max(1, pierAt)].z, pierY: RULE.dockDeckM, headZ, deckY: site.deckY, ground, seed: 11,
-    jogZ: corner > 0 ? walk[corner - 1].z : null, offsetX: corner > 0 ? walk[corner].x : null,
-    rampTopZ: site.dock === 'pontoon' ? headZ0 - RULE.rampM : null, props: ['barrels', 'pots', 'rope', 'net', 'crates'],
-  };
-  return { layout: layoutCabinDock(spec, DOCK), spec };
-}
-
-/**
- * The solids of a site in the world: its dock, a pontoon's floating head and its ramp (lying flat), and all that
- * stands at the site besides (js/core/cabin-view.js finishSettlement: houses, boathouses and moored boats, a tower,
- * a camp's gear). A fishing boat at anchor has no dock: the boat itself and its buoy.
- */
-function siteSolids(site) {
-  const yaw = Math.PI / 2 - site.waterAngle;
-  const place = (s, dy, dz) => {
-    const moved = Object.assign({}, s);
-    if (moved.kind === 'post') { moved.z += dz; moved.y0 += dy; moved.y1 += dy; } else { moved.cz += dz; moved.cy += dy; }
-    return dockSolidToWorld(moved, site.x, 0, site.z, yaw, {});
-  };
-  const solids = [];
-  if (site.dock) {
-    const { layout, spec } = siteDock(site);
-    solids.push(...dockSolids(layout, CONTACT).map(s => place(s, 0, 0)));
-    if (layout.float) solids.push(...dockSolids(layout.float, CONTACT).map(s => place(s, 0, 0)));
-    if (layout.ramp) solids.push(...dockSolids(layout.ramp, CONTACT).map(s => place(s, spec.pierY, spec.rampTopZ)));
-  }
-  const dirX = Math.cos(site.waterAngle), dirZ = Math.sin(site.waterAngle);
-  const ground = (x, z) => terrainHeight(site.x + x * dirZ + z * dirX, site.z - x * dirX + z * dirZ);
-  const headZ0 = Math.hypot(site.dockX - site.x, site.dockZ - site.z) - DOCK.head.depthM / 2;
-  const seed = ((site.cx * 73856093) ^ (site.cz * 19349663)) & 0xffff; // cabin-view.js cabinSeed
-  const settlement = layoutSettlement(site, RULE, { ground, headZ0, seed, detail: true });
-  for (const solid of settlement.solids) solids.push(...dockSolids({ timber: [solid] }, CONTACT).map(s => place(s, 0, 0)));
-  return solids;
-}
-
-/** The home dock's solids in the world: the pier with its platform and shed, the pontoon, the gangway (lying flat). */
-function homeSolids() {
-  const layout = layoutHomeDock(DOCK, HOME_PLAN, homeGroundAt(START));
-  const put = (s, dx, dy, dz) => {
-    const moved = Object.assign({}, s);
-    if (moved.kind === 'post') { moved.x += dx; moved.z += dz; moved.y0 += dy; moved.y1 += dy; } else { moved.cx += dx; moved.cz += dz; moved.cy += dy; }
-    return dockSolidToWorld(moved, START.x, 0, START.z, -START.heading, {});
-  };
-  return dockSolids(layout.pier, CONTACT).map(s => put(s, 0, 0, 0))
-    .concat(dockSolids(layout.pontoon, CONTACT).map(s => put(s, 0, 0, 0)))
-    .concat(dockSolids(layout.gangway, CONTACT).map(s => put(s, HOME_PLAN.pierX1, DOCK.home.pier.deckM, HOME_PLAN.lineZ)));
 }
 
 const headBerth = (site, headingDeg) => ({ x: site.berthX, z: site.berthZ, headingDeg, kind: 'head' });

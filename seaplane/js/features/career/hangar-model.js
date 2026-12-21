@@ -243,6 +243,12 @@ export function wornColorsOf(paintId, planeId) {
   return Object.assign({}, PLANES[planeId].factory.colors, paintColorsOf(paintId, planeId));
 }
 
+/** The model a type is drawn with (its look's `model`: PLANES; the Beaver's is the standard one, 'beaver'). */
+export function modelOf(planeId) {
+  const plane = PLANES[planeId];
+  return (plane && plane.look && plane.look.model) || 'beaver';
+}
+
 /** The name of the paint `paintId` on the type `planeId`: the factory paint is called by the type's own colours. */
 export function paintNameOf(paintId, planeId) {
   const paint = paintById(paintId);

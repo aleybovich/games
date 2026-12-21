@@ -176,7 +176,7 @@ test('the jobs: a plan the player waits for goes before a whole flight, a flight
 
 function clientWith(startWorker) {
   return createFerryClient({
-    startWorker, terrainSource: () => '', planHere: () => planner, roundKm: routeKm, coreHere: () => Promise.resolve(core), cfg: CFG,
+    startWorker, terrainSource: () => '', planHere: () => planner, roundKm: routeKm, coreHere: () => Promise.resolve(core), cfgOf: () => CFG,
     now: () => performance.now(),
   });
 }

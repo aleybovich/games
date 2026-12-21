@@ -10,7 +10,9 @@ import {
   advanceCompany, assignBlock, assignCaptain, captainOfAircraft, convertOldCompany, createCompany, nextCaptainName, placeAtHome,
   restoreCompany, takeBack,
 } from '../../js/features/career/company-model.js';
-import { nextFlightFor, placeAllowed, shouldHide, sightOf, wantedStart, windStart } from '../../js/features/career/company-visual-model.js';
+import {
+  nextFlightFor, placeAllowed, placeFree, shouldHide, sightOf, wantedStart, windStart,
+} from '../../js/features/career/company-visual-model.js';
 import { companyModel, deliveredText, payText, statusText, takenBackText } from '../../js/features/career/company-menu-model.js';
 import { buy, createHangar, fleetRegistrations, freeAircraft } from '../../js/features/career/hangar-model.js';
 import { createWork, restoreWork } from '../../js/features/career/work-model.js';
@@ -266,6 +268,15 @@ test('where an aircraft is put: moored while loading, where its flight\'s track 
   const clear = VISUAL.MOORED_CLEAR_M;
   assert.equal(placeAllowed({ x: 0, z: 0, onWater: true }, { x: clear - 5, z: 0 }, VISUAL), false, 'not on the player');
   assert.equal(placeAllowed({ x: 0, z: 0, onWater: true }, { x: clear + 5, z: 0 }, VISUAL), true, 'beside the player');
+  // every company aircraft at a dock moors at the same spot: a second one is not put into the first
+  const apart = VISUAL.MOORED_APART_M;
+  const spot = { x: 0, z: 0, onWater: true };
+  assert.equal(placeFree(spot, [], VISUAL), true);
+  assert.equal(placeFree(spot, [{ x: apart - 5, z: 0, onWater: true }], VISUAL), false, 'another lies there');
+  assert.equal(placeFree(spot, [{ x: apart + 5, z: 0, onWater: true }], VISUAL), true, 'far enough');
+  assert.equal(placeFree(spot, [{ x: 0, z: 0, onWater: false }], VISUAL), true, 'one flying over is not in the way');
+  assert.equal(placeFree({ x: 0, z: 0, onWater: false }, [{ x: 0, z: 0, onWater: true }], VISUAL), true, 'in the air: free');
+  assert.ok(apart >= 2 * 11 + 10, 'two Sea Eagles reach 11 m from their centres');
   assert.equal(shouldHide({ distanceM: VISUAL.HIDE_M + 1 }, VISUAL), true);
   assert.equal(shouldHide({ distanceM: VISUAL.SHOW_M + 1 }, VISUAL), false, 'between show and hide it stays');
   assert.equal(shouldHide({ distanceM: VISUAL.HIDE_M + 1 }, VISUAL, true), false, 'far, but its leg is near: it stays');

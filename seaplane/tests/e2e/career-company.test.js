@@ -5,13 +5,15 @@
 // the boards posting on played time; every leg with the times of its whole flight, flown in the traffic's worker
 // (the same legs and money whatever the frame step and however slow the worker); and with Air traffic on, the
 // captain's aircraft in the world in the player's paint and the aircraft's registration, where the flight's track
-// puts it, also moored off a dock while it waits for work.
+// puts it, also moored off a dock while it waits for work; a Sea Eagle given to a captain is a Sea Eagle in the world
+// (its model, paint, sound, mass and speeds).
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchGame } from '../harness/game.mjs';
 import { isPosted } from '../../js/features/career/posting-model.js';
+import { PLANES } from '../../js/features/career/hangar-config.js';
 
 const ARTIFACTS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'artifacts');
 const DESKTOP = { width: 1280, height: 720 };
@@ -718,6 +720,107 @@ test('with Air traffic on, a captain waiting for work is moored off the dock nea
     assert.deepEqual(left.ids, [seen.id], 'the same aircraft: ' + JSON.stringify(left));
     assert.equal(left.phases.includes('none'), false, 'never gone: ' + left.phases.join(' '));
     assert.match(left.phases[left.phases.length - 1], /^ferry:taxi$/, 'it taxis out from the mooring: ' + left.phases.join(' '));
+    traffic.assertNoErrors();
+  } finally {
+    await traffic.close();
+  }
+});
+
+test('with Air traffic on, a Sea Eagle given to a captain is a Sea Eagle in the world, flown with its own numbers', async () => {
+  // only Fossli found: the captain waits at home, then flies a job or a ferry to Fossli in sight of the player (whose
+  // engine is off, as the game has it at a berth: an aircraft left idling drifts into the taxi lane in a few minutes)
+  const storage = { 'ff.set.traffic': '"rare"', 'ff.set.engineStart': '"off"', 'ff.career': sitesSave([FOSSLI]) };
+  const traffic = await launchGame({ size: DESKTOP, storage });
+  try {
+    await traffic.startTask('career', { seed: 7 });
+    await traffic.advance(SETTLE_S);
+    await traffic.evaluate(boardsKnown);
+    // the Sea Eagle bought is the one flown: the player takes the Beaver again and gives the Sea Eagle away
+    const given = await traffic.evaluate(() => {
+      const career = window.SeaplaneSim.service('career');
+      career.earn(30000, 'test');
+      return [career.buy('seaeagle'), career.fly('a1'), career.assign('a2')];
+    });
+    assert.deepEqual(given, [null, null, null]);
+    let seen = null;
+    for (let i = 0; i < 20 && !seen; i++) {
+      await traffic.advance(1);
+      seen = await traffic.evaluate(async () => {
+        const sim = window.SeaplaneSim;
+        const service = sim.service('traffic');
+        for (let j = 0; j < 600 && service.ferryStats().pending > 0; j++) await new Promise(resolve => setTimeout(resolve, 50));
+        const [a] = service.list().filter(x => x.keep);
+        const [captain] = sim.service('career').company().captains;
+        const home = sim.world.home;
+        const numbers = service.typeNumbers('seaeagle');
+        return a ? {
+          captain: [captain.type, captain.registration, captain.now.phase],
+          aircraft: [a.tag, a.model, a.type, a.registration, a.sound, a.kind, a.phase],
+          massKg: a.massKg, paint: a.paint, fromBerthM: Math.hypot(a.x - home.x, a.z - home.z),
+          numbers: [numbers.type, numbers.cruiseKt, numbers.body.airframe, service.typeNumbers('beaver').cruiseKt],
+          tables: service.ferryStats().tables,
+        } : null;
+      });
+    }
+    assert.ok(seen, 'shown');
+    assert.deepEqual(seen.captain, ['seaeagle', 'C-GFLA', 'idle']);
+    assert.deepEqual(seen.aircraft, ['company:c1', 'seaeagle', 'seaeagle', 'C-GFLA', 'twinTurbine', 'ferry', 'moored']);
+    assert.ok(seen.massKg > 2000 && seen.massKg <= 2465, 'a Sea Eagle\'s mass: ' + seen.massKg);
+    assert.deepEqual(seen.paint, PLANES.seaeagle.factory.colors, 'the paint the player wears, as it lies on a Sea Eagle');
+    assert.ok(seen.fromBerthM > 40 && seen.fromBerthM < 250, 'moored off the home dock, clear of the berth: ' + seen.fromBerthM);
+    assert.deepEqual(seen.numbers, ['seaeagle', 108, 'seaeagle', 95]);
+    assert.match(seen.tables.seaeagle, /^[0-9a-f]{12}$/, 'the Sea Eagle\'s own route table is loaded');
+    assert.match(seen.tables.beaver, /^[0-9a-f]{12}$/);
+    assert.notEqual(seen.tables.seaeagle, seen.tables.beaver);
+
+    // played time until its first job is flown and unloaded: the same aircraft taxis out, takes off, cruises, lands
+    // and moors, on the whole flight the worker flew for a Sea Eagle
+    const flown = await traffic.evaluate(async () => {
+      const sim = window.SeaplaneSim;
+      const career = sim.service('career');
+      const service = sim.service('traffic');
+      const phases = [];
+      const ids = new Set();
+      let airKt = 0;
+      let liftKt = 0;
+      let crashed = false;
+      let flight = null;
+      const waiting = () => career.company().jobs === 0 || career.company().captains[0].now.phase !== 'idle';
+      for (let i = 0; i < 3600 && waiting(); i++) {
+        sim.debug.advance(1);
+        const leg = career.company().captains[0].leg;
+        if (leg && leg.kind === 'job') flight = flight || { to: leg.to.id, s: leg.flight.s };
+        for (let j = 0; j < 100 && service.ferryStats().pending > 0; j++) await new Promise(resolve => setTimeout(resolve, 30));
+        const [a] = service.list().filter(x => x.keep);
+        if (a) ids.add(a.id);
+        const phase = a ? a.phase : 'none';
+        if (phase !== phases[phases.length - 1]) phases.push(phase);
+        if (!a) continue;
+        crashed = crashed || a.crashed;
+        if (a.phase === 'climb' && !liftKt) liftKt = a.speedKt;
+        if (!a.onWater) airKt = Math.max(airKt, a.speedKt);
+      }
+      const [captain] = career.company().captains;
+      const flown = service.ferryStats().flights;
+      return {
+        phases, ids: [...ids], airKt, liftKt, crashed, jobs: career.company().jobs, at: captain.dock.id, legs: captain.legs, flight,
+        flights: [flown.flown, flown.failed],
+      };
+    });
+    assert.equal(flown.jobs, 1, 'a job flown within an hour of played time: ' + JSON.stringify(flown));
+    assert.equal(flown.at, FOSSLI);
+    assert.equal(flown.flight.to, FOSSLI);
+    assert.ok(flown.flight.s > 300 && flown.flight.s < 600, 'the leg has the time of its whole flight: ' + flown.flight.s);
+    assert.ok(flown.flights[0] >= 1 && flown.flights[1] === 0, 'flown in the worker, none failed: ' + flown.flights);
+    assert.equal(flown.crashed, false);
+    assert.equal(flown.ids.length, 1, 'the same aircraft throughout');
+    assert.equal(flown.phases.includes('none'), false, 'never gone: ' + flown.phases.join(' '));
+    for (const phase of ['moored', 'taxi', 'takeoff', 'climb', 'cruise', 'final', 'flare', 'rollout']) {
+      assert.ok(flown.phases.includes(phase), phase + ' in ' + flown.phases.join(' '));
+    }
+    assert.equal(flown.phases[flown.phases.length - 1], 'moored', 'moored at Fossli: ' + flown.phases.join(' '));
+    assert.ok(flown.liftKt > 60 && flown.liftKt < 90, 'off the water at a Sea Eagle\'s speed: ' + flown.liftKt);
+    assert.ok(flown.airKt > 100 && flown.airKt < 120, 'up to its cruise of 108 kt, faster than a Beaver flies: ' + flown.airKt);
     traffic.assertNoErrors();
   } finally {
     await traffic.close();

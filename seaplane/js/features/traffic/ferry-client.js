@@ -11,12 +11,13 @@ const FLIGHT_SLICE_STEPS = 64;
 
 /**
  * startWorker(): a Worker running ferry-worker.js, or null (none here); terrainSource(): sim.world.terrainSource();
- * planHere(): the page's own planner (ferry-model.js createFerryPlanner), made when first needed; roundKm: the
- * table's rounding (ferry-routes-model.js routeKm); coreHere(): a promise of the flight model built on the page
- * (flight-core.js), cfg: the traffic's config.js, now(): ms, for whole flights where no worker runs.
+ * planHere(type): the page's own planner for an aircraft type (ferry-types-model.js createTypePlanner), made when first
+ * needed; roundKm: the table's rounding (ferry-routes-model.js routeKm); coreHere(): a promise of the flight model
+ * built on the page (flight-core.js), cfgOf(type): the traffic's config for an aircraft type (type-config.js), now():
+ * ms, for whole flights where no worker runs.
  * -> { ask(key, op, args) -> Promise, usingWorker(), pending() }.
  */
-export function createFerryClient({ startWorker, terrainSource, planHere, roundKm, coreHere, cfg, now }) {
+export function createFerryClient({ startWorker, terrainSource, planHere, roundKm, coreHere, cfgOf, now }) {
   const queue = createJobQueue();
   let worker = null;
   let started = false;
@@ -74,7 +75,7 @@ export function createFerryClient({ startWorker, terrainSource, planHere, roundK
   /** A whole flight on the page: planned in one task, then flown a short run of steps a task until it ends. */
   function flyHere(job, world) {
     const t0 = now();
-    const begun = startFlightJob(planHere(), world, job.args, cfg);
+    const begun = startFlightJob(planHere(job.args.type), world, job.args, cfgOf(job.args.type));
     let spentMs = now() - t0;
     const fly = () => {
       const from = now();
@@ -99,7 +100,7 @@ export function createFerryClient({ startWorker, terrainSource, planHere, roundK
     let result = null;
     let error = null;
     try {
-      result = runJob(planHere(), job.op, job.args, roundKm);
+      result = runJob(planHere(job.args.type), job.op, job.args, roundKm);
     } catch (err) {
       error = String(err && err.message || err);
     }
@@ -114,7 +115,8 @@ export function createFerryClient({ startWorker, terrainSource, planHere, roundK
     else setTimeout(() => runHere(job), 0);
   }
 
-  /** A job ('route' { from, to } | 'plan' { from, to, start, wind } | 'flight' { from, to, type }) worked out in the background. */
+  /** A job ('route' { from, to, type } | 'plan' { from, to, start, wind, type } | 'flight' { from, to, type }) worked out
+   *  in the background. */
   function ask(key, op, args) {
     return new Promise((resolve, reject) => {
       addJob(queue, key, op, args).waiters.push({ resolve, reject });

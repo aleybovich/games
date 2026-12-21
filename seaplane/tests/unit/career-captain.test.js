@@ -58,6 +58,35 @@ test('the choice: the highest pay it can do, then the shorter ferry, then the jo
   assert.equal(legKm(facts, HOME, { id: 'x', x: 300, z: 0 }), null, 'too near for a ferry');
 });
 
+test('a captain takes only a job whose route its own type flies: the routes are asked for by type', () => {
+  // the Sea Eagle flies no ferry to Seal Harbour (either way), and a longer way to Fossli
+  const asked = [];
+  const routeKm = (a, b, type) => {
+    asked.push(type);
+    if (type === 'seaeagle' && (a === SEAL.id || b === SEAL.id)) return null;
+    return routeKmOf(a, b) + (type === 'seaeagle' ? 1 : 0);
+  };
+  const facts = factsWith({}, { routeKm });
+  const board = [card(0, HOME, FOSSLI, { pay: 300 }), card(1, HOME, SEAL, { pay: 420 })];
+  assert.equal(chooseJob(board, HOME, 'beaver', facts).job.id, 'home/0/1', 'the Beaver takes the better paid job to Seal Harbour');
+  assert.ok(asked.length > 0 && asked.every(type => type === 'beaver'));
+  asked.length = 0;
+  const eagle = chooseJob(board, HOME, 'seaeagle', facts);
+  assert.equal(eagle.job.id, 'home/0/0', 'the Sea Eagle the one it can fly');
+  assert.equal(eagle.km, routeKmOf('home', FOSSLI.id) + 1, 'by its own way\'s length');
+  assert.ok(asked.every(type => type === 'seaeagle'));
+  assert.equal(chooseJob([board[1]], HOME, 'seaeagle', facts), null, 'nothing it can fly');
+  assert.equal(legKm(facts, HOME, SEAL, 'seaeagle'), null);
+  assert.equal(legKm(facts, HOME, SEAL, 'beaver'), routeKmOf('home', SEAL.id));
+  // flying empty: never toward a dock its type does not fly to, whatever work waits there
+  const boards = { home: [], [SEAL.id]: [card(0, SEAL, HOME, { pay: 900 })], [FOSSLI.id]: [card(0, FOSSLI, HOME, { pay: 100 })] };
+  const empty = factsWith(boards, { routeKm });
+  assert.equal(chooseFerry(HOME, 'beaver', empty).to.id, SEAL.id);
+  assert.equal(chooseFerry(HOME, 'seaeagle', empty).to.id, FOSSLI.id);
+  const captain = createCaptain('c1', 'Erik', 'a2', HOME, 0);
+  assert.equal(decide(captain, 'seaeagle', factsWith({ home: [board[1]], [SEAL.id]: [card(0, SEAL, HOME)] }, { routeKm })).kind, 'wait');
+});
+
 test('nothing to take: it flies empty to the nearest dock found with work it can do, else waits', () => {
   const boards = { home: [card(0, HOME, LOST)], [SEAL.id]: [card(0, SEAL, HOME)], [FOSSLI.id]: [card(0, FOSSLI, HOME, { pay: 999 })] };
   const facts = factsWith(boards);

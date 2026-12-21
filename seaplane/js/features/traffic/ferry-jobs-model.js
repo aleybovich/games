@@ -49,8 +49,9 @@ export function finishJob(queue, id) {
 }
 
 /**
- * What a job does with a planner (ferry-model.js createFerryPlanner): 'route' { from, to } -> { km (rounded as the
- * table, roundKm), path } or null; 'plan' { from, to, start, wind } -> the plan, or null.
+ * What a job does with a planner (ferry-model.js createFerryPlanner; the caller gives the planner of the job's aircraft
+ * type, args.type): 'route' { from, to } -> { km (rounded as the table, roundKm), path } or null; 'plan' { from, to,
+ * start, wind } -> the plan, or null.
  */
 export function runJob(planner, op, args, roundKm) {
   if (op === 'route') {
@@ -64,7 +65,8 @@ export function runJob(planner, op, args, roundKm) {
 /**
  * A 'flight' job begun: the ferry from dock args.from to args.to planned in a calm from the mooring, and its flight
  * ready to be flown in steps (leg-flight-model.js) by an aircraft of args.type. world: { createAircraftBody, heightAt }
- * (flight-core.js); trafficCfg: config.js. -> { plan, flight }, or null when no ferry can be planned.
+ * (flight-core.js); planner and trafficCfg: that type's (ferry-types-model.js createTypePlanner, type-config.js
+ * typeConfig). -> { plan, flight }, or null when no ferry can be planned.
  */
 export function startFlightJob(planner, world, args, trafficCfg) {
   const plan = planner.plan(args.from, args.to, { kind: 'moored', waitS: 0 }, CALM);

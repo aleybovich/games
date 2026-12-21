@@ -163,3 +163,30 @@ test('a look keeps sane proportions and whole colours; anything else reads as th
   assert.equal(api.aircraftLook({ paint: { body: 1.5 } }).paint, null);
   assert.equal(api.aircraftLook({ paint: {} }).paint, null);
 });
+
+test('the map shows an aircraft by its model: a closed outline, the same either side; a Sea Eagle larger, with its engines', () => {
+  const layers = api.createMapLayers();
+  const beaver = layers.aircraftOutline('beaver');
+  const eagle = layers.aircraftOutline('seaeagle');
+  assert.equal(layers.aircraftOutline('otter'), beaver, 'a model not known is shown as the Beaver');
+  assert.equal(layers.aircraftOutline(undefined), beaver);
+  assert.equal(api.mapAircraftOutline('seaeagle'), eagle);
+  assert.equal(beaver.size, 1);
+  assert.ok(eagle.size > 1.2 && eagle.size < 1.5);
+  for (const outline of [beaver, eagle]) {
+    const keys = new Set(outline.points.map(p => p.join(',')));
+    assert.equal(keys.size, outline.points.length, 'no point twice');
+    for (const [x, y] of outline.points) {
+      assert.ok(Math.abs(x) <= 0.5 && Math.abs(y) <= 0.5);
+      assert.ok(keys.has((x === 0 ? 0 : -x) + ',' + y), `mirrored: ${x},${y}`);
+    }
+    assert.deepEqual(outline.points[0], [0, -0.5], 'from the nose');
+    assert.ok(outline.points.some(([x]) => x === 0.5) && outline.points.some(([x]) => x === -0.5), 'the wing tips');
+    assert.ok(Object.isFrozen(outline) && Object.isFrozen(outline.points));
+  }
+  // the Beaver's is the shape the traffic and the company always drew
+  assert.deepEqual(beaver.points.slice(0, 4), [[0, -0.5], [0.07, -0.35], [0.07, -0.12], [0.5, -0.06]]);
+  assert.equal(beaver.points.length, 18);
+  const ahead = eagle.points.filter(([x, y]) => Math.abs(x) > 0.1 && Math.abs(x) < 0.3 && y < -0.2);
+  assert.equal(ahead.length, 4, 'two engines ahead of the wing');
+});

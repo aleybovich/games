@@ -51,6 +51,7 @@
     map: {
       addLayer: mapLayers.addLayer,
       drawLayers: mapLayers.drawLayers,
+      aircraftOutline: mapLayers.aircraftOutline,
       setTarget: mapTarget.set,
       clearTarget: mapTarget.clear,
       target: mapTarget.copy,

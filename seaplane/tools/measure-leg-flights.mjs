@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Flies a sample of Coast Air's routes whole, as the ferries' worker flies a captain's leg (docs/ARCHITECTURE.md 4.26,
-// *Whole flights*; js/features/traffic/leg-flight-model.js): the route table's pairs that have a ferry both ways, every
-// n-th of them, planned in a calm from the mooring and flown by the traffic's pilot on the core's flight model, in
-// node. Prints how many moored, went round, crashed or ran out of time, how long the flights took beside their cruise
+// *Whole flights*; js/features/traffic/leg-flight-model.js): the pairs of an aircraft type's route table that have a
+// ferry both ways, every n-th of them, planned in a calm from the mooring with that type's planner and flown by the
+// traffic's pilot with that type's body and numbers on the core's flight model, in node. Prints how many moored, went round, crashed or ran out of time, how long the flights took beside their cruise
 // (the fit the balance simulation uses: tests/unit/helpers/work-economy.js), and what a flight costs to work out.
 //
 //   node tools/measure-leg-flights.mjs [--every 25] [--shard 0/1] [--type beaver] [--out file.json]
@@ -10,7 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { readTable, tableDocks } from './gen-ferry-routes.mjs';
+import { readTable, tableDocks, tableFile } from './gen-ferry-routes.mjs';
 
 const GAME_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const load = file => import(pathToFileURL(path.join(GAME_DIR, file)).href);
@@ -74,14 +74,16 @@ function summary(rows) {
 
 async function fly(o) {
   const { loadFlightCore } = await load('tests/unit/helpers/flight-core.js');
-  const CFG = await load('js/features/traffic/config.js');
-  const { createFerryPlanner } = await load('js/features/traffic/ferry-model.js');
+  const { typeConfig, typeId } = await load('js/features/traffic/type-config.js');
+  const { createTypePlanner } = await load('js/features/traffic/ferry-types-model.js');
   const { flyLeg } = await load('js/features/traffic/leg-flight-model.js');
   const { TRACK_STRIDE } = await load('js/features/traffic/leg-flight-config.js');
   const core = loadFlightCore();
-  const docks = await tableDocks();
-  const planner = createFerryPlanner(core.heightAt, CFG);
-  const pairs = bothWays(readTable()).filter((p, n) => n % o.every === 0).filter((p, n) => n % o.shards === o.shard);
+  const type = typeId(o.type);
+  const CFG = typeConfig(type);
+  const docks = await tableDocks(type);
+  const planner = createTypePlanner(core.heightAt, type);
+  const pairs = bothWays(readTable(tableFile(type))).filter((p, n) => n % o.every === 0).filter((p, n) => n % o.shards === o.shard);
   const rows = [];
   for (const [i, j, km] of pairs) {
     let t0 = performance.now();
@@ -93,7 +95,7 @@ async function fly(o) {
       continue;
     }
     t0 = performance.now();
-    const flight = flyLeg(plan, core, CFG, o.type);
+    const flight = flyLeg(plan, core, CFG, type);
     row.flyMs = Math.round(performance.now() - t0);
     row.result = flight.ok ? 'ok' : flight.reason;
     row.s = flight.s;

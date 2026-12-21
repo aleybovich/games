@@ -1,19 +1,16 @@
-// Coast Air on the nav map (sim.map.addLayer; ARCHITECTURE 4.18.4): each captain's aircraft as a silhouette along its
-// heading with the captain's name beside it, and the way its leg's whole flight takes as a dashed line, in the company
-// colour, at any distance: where the aircraft shown in the world is, else where the flight's track puts it now.
+// Coast Air on the nav map (sim.map.addLayer; ARCHITECTURE 4.18.4): each captain's aircraft as the silhouette of its
+// model (sim.map.aircraftOutline) along its heading with the captain's name beside it, and the way its leg's whole
+// flight takes as a dashed line, in the company colour, at any distance: where the aircraft shown in the world is,
+// else where the flight's track puts it now.
 import { COMPANY_MAP } from './company-config.js';
 
 const D2R = Math.PI / 180;
-/** The silhouette, nose up, in units of its size (as the traffic's: fuselage, wing, tailplane). */
-const OUTLINE = [
-  [0, -0.5], [0.07, -0.35], [0.07, -0.12], [0.5, -0.06], [0.5, 0.04], [0.07, 0.06], [0.05, 0.34],
-  [0.2, 0.4], [0.2, 0.47], [0, 0.45], [-0.2, 0.47], [-0.2, 0.4], [-0.05, 0.34], [-0.07, 0.06],
-  [-0.5, 0.04], [-0.5, -0.06], [-0.07, -0.12], [-0.07, -0.35],
-];
-
-/** list(): [{ name, x, z, headingDeg, shown (false: no place known, not drawn), target: { x, z } (the leg's dock) or null
- *  (at a dock), way: [{ x, z }] (the flight's way) or null }], read on every redraw. */
-export function createCompanyLayer(list) {
+/**
+ * list(): [{ name, model, x, z, headingDeg, shown (false: no place known, not drawn), target: { x, z } (the leg's dock)
+ * or null (at a dock), way: [{ x, z }] (the flight's way) or null }], read on every redraw; outlineOf(model): the
+ * model's shape ({ points, size }: sim.map.aircraftOutline).
+ */
+export function createCompanyLayer(list, outlineOf) {
   const a = [0, 0];
   const b = [0, 0];
   const at = [0, 0];
@@ -59,13 +56,14 @@ export function createCompanyLayer(list) {
     if (entry.shown === false) return;
     view.project(entry.x, entry.z, at);
     if (!view.inside(at, 0)) return;
-    const span = M.spanPx * view.unit;
-    const length = M.lengthPx * view.unit;
+    const outline = outlineOf(entry.model);
+    const span = M.spanPx * outline.size * view.unit;
+    const length = M.lengthPx * outline.size * view.unit;
     g.save();
     g.translate(at[0], at[1]);
     g.rotate(entry.headingDeg * D2R - view.headingRad);
     g.beginPath();
-    OUTLINE.forEach(([x, y], i) => (i ? g.lineTo(x * span, y * length) : g.moveTo(x * span, y * length)));
+    outline.points.forEach(([x, y], i) => (i ? g.lineTo(x * span, y * length) : g.moveTo(x * span, y * length)));
     g.closePath();
     g.fillStyle = M.color;
     g.strokeStyle = M.outline;
