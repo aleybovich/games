@@ -8,6 +8,7 @@
 // sends the pilot to), the second mark and the chip up to date. Wiring only: the journey is journey-wiring.js, the
 // screens work-ui-wiring.js.
 import { WORK_TASK_ID } from './config.js';
+import { flownAirframe } from './hangar-model.js';
 import { chipText, dockTargetFor, objectiveFor } from './objective-model.js';
 import { resumePlan } from './pose-model.js';
 import { nextStop, stageOf } from './skill-model.js';
@@ -38,13 +39,23 @@ export function createWorkTask(sim, parts) {
 
   /* ---- where the flight begins ---- */
 
+  /**
+   * Where the aircraft goes on the water for a plan: where the pilot left it; brought to a dock (a tow, a repair:
+   * plan.berth), where the type flown lies at that dock's berth (sim.world.berthPose: a longer type further out).
+   */
+  function waterSpot(plan) {
+    if (!plan.berth || typeof sim.world.berthPose !== 'function') return plan;
+    return sim.world.berthPose({ x: plan.x, z: plan.z, headingDeg: plan.headingDeg }, flownAirframe(work.hangar));
+  }
+
   /** Back where the journey was left (at home on the first start: the task runner put it there). -> the plan, or null. */
   function place(ctx) {
     const where = work.where;
     const plan = where && resumePlan(where, sim.world.heightAt(where.x, where.z));
     if (!plan) return null;
     if (plan.kind === 'water') {
-      ctx.placeOnWater({ x: plan.x, z: plan.z }, plan.headingRad);
+      const spot = waterSpot(plan);
+      ctx.placeOnWater({ x: spot.x, z: spot.z }, plan.headingRad);
     } else {
       ctx.placeAirborne({ x: plan.x, y: plan.y, z: plan.z }, plan.headingRad, plan.airspeedMps);
       ctx.setThrottle(plan.throttle);

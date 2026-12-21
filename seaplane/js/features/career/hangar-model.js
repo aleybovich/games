@@ -65,6 +65,11 @@ export function flownType(hangar) {
   return flownAircraft(hangar).type;
 }
 
+/** The airframe of the aircraft the pilot flies (a name of js/api/airframes.js), or null for the standard one. */
+export function flownAirframe(hangar) {
+  return PLANES[flownType(hangar)].fit.airframe || null;
+}
+
 /** Does the fleet hold an aircraft of this type? */
 export function ownsType(hangar, type) {
   return hangar.fleet.some(aircraft => aircraft.type === type);

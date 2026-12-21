@@ -100,6 +100,7 @@ function restoreAircraft(slot){
   ctrl.pitch=input.pitch=slot.ctrl.pitch;ctrl.roll=input.roll=slot.ctrl.roll;ctrl.yaw=input.yaw=slot.ctrl.yaw;
   copyFields(REWIND_TRIM_FIELDS,slot.trim,trimState);
   events=[];pendingCrash=null;acc=0;releaseFloatsFromGround();
+  watchPlacement(); // back at an earlier moment: should it lie in a dock there, it is moved clear (js/core/berth-place.js)
 }
 
 // The cockpit and the scene follow the restored state: throttle lever, flaps button, no spray left from the crash.

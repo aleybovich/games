@@ -126,26 +126,28 @@ async function startApproach([id, approach]) {
 }
 
 /**
- * Puts the aircraft where the career puts one it brings to this dock (a tow, a repair: parkedPose) and lets it lie
- * for `seconds`. Returns how deep it is in the dock at once and how far it has moved since.
+ * Puts the aircraft where the career puts one it brings to this dock (a tow, a repair: sim.world.berthPose, where
+ * the type flown lies at the berth) and lets it lie for `seconds`. Returns how deep it is in the dock at once and
+ * how far it has moved since.
  */
 async function parkedAt([id, seconds]) {
   const sim = window.SeaplaneSim;
-  const { parkedPose } = await import('./js/features/career/pose-model.js');
   let dock = { x: sim.world.home.x, z: sim.world.home.z, headingDeg: sim.world.home.heading * 180 / Math.PI };
   if (id !== 'home') {
     const [cx, cz] = id.split(',').map(Number);
     const record = await sim.world.cabinInChunk(cx, cz);
     dock = { x: record.berthX, z: record.berthZ, headingDeg: (record.approachHeadingDeg + 180) % 360 }; // as dock-wiring.js
   }
-  const pose = parkedPose(dock);
+  const pose = sim.world.berthPose(dock);
   sim.debug.reset(pose);
   await sim.debug.renderFrames(2);
   sim.debug.reset(pose);
   sim.debug.advance(1 / 60);
   const deepest = window.deepestInDock();
+  const offM = () => Math.hypot(sim.plane.pos.x - pose.x, sim.plane.pos.z - pose.z);
+  const atOnceM = offM(); // an aircraft put in a dock would have been moved clear of it at once (js/core/berth-place.js)
   sim.debug.advance(seconds);
-  return { deepest, movedM: Math.hypot(sim.plane.pos.x - pose.x, sim.plane.pos.z - pose.z), crashed: sim.plane.crashed };
+  return { deepest, atOnceM, movedM: offM(), crashed: sim.plane.crashed };
 }
 
 /** Is anything on a dock in the way of the wings of an aircraft at the berth, whichever way it points? */
@@ -282,6 +284,7 @@ test('put at a dock the aircraft is clear of it, and at the berth the wings are 
     const parked = await game.evaluate(parkedAt, [id, 4]);
     assert.equal(parked.crashed, false);
     assert.equal(parked.deepest, 0, `${id}: put at the dock, ${parked.deepest} m in it`);
+    assert.ok(parked.atOnceM < 0.05, `${id}: it lies where it was put: ${parked.atOnceM} m off`);
     assert.ok(parked.movedM < 3, `${id}: it lies there: ${parked.movedM} m in 4 s at idle`);
     const clear = await game.evaluate(wingsClearAtBerth, [id, WING_HALF_SPAN_M + 0.3]);
     assert.ok(clear.solids > 0, `${id}: the dock is there`);

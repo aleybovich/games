@@ -88,6 +88,9 @@ seaplane/
     tree-collision-model.js the trees as solid things, pure (unit-tested): shape, grid index, a straight part in a tree;
                            scenery.js indexes each chunk's trees and answers treesNear (4.7)
     ground-contact-model.js floats on land, pure (unit-tested): Coulomb friction and the running-aground rule (4.6)
+    berth-place-model.js   an aircraft put at a dock, pure (unit-tested): where each airframe lies at a berth, how
+                           one that lies in a dock is moved clear, the watch on an aircraft just put somewhere;
+                           berth-place.js wires it (sim.world.berthPose, `placement:clear`; 4.6)
     sightline-model.js     line of sight to the navigation target, pure (unit-tested); target-sight.js runs it (4.9)
     map-view-model.js map-gesture-model.js   the nav map's camera and gestures, pure logic (unit-tested in Node);
                            nav-map.js draws the map, nav-map-input.js wires its buttons and gestures (4.9)
@@ -660,6 +663,9 @@ with, and both are data per type, in the Beaver's model axes with the floats' ke
 - `floatOuterM`: how far out the floats' outer sides are. A flight starts at the home berth laid out for the
   Beaver's floats; the aircraft service moves an aircraft that is still exactly there to its right by the
   difference when the fit gives it wider floats (and back), so the Sea Eagle starts beside the pontoon, not in it.
+- `SeaplaneApi.dockFootprint(frame)`: what a type meets a dock with, in body axes, for the placement at a berth
+  (4.6 "Put at a dock"): `probes` (the float slices and the fuselage, upright cylinders `{ x, y, z, r, hh }`),
+  `tips` (the two ends of each float as drawn), `points` (the wing's and the strike points) and `floatOuterM`.
 
 **The Sea Eagle** (`js/core/aircraft-model-seaeagle.js`, `airframes.js` `seaeagle`): a twin-turboprop high-wing
 floatplane, 19.8 m span and 16.4 m long, a boxy cabin with seven windows a side and a door over each float, the
@@ -794,6 +800,57 @@ golden flights are the same bit for bit.
   under way (`setVelocity`: the contact and the 3.2 m/s crash limit then go by the speed the two close at, not the
   aircraft's own) and light (`soft`: the aircraft feels that share of the push). Both are read only for such a
   solid: a dock is pushed against exactly as before, and the golden flights are unchanged.
+- *Put at a dock* (PLAN 63; `js/core/berth-place-model.js`, pure, and `js/core/berth-place.js`). A dock's push is
+  for an aircraft that taxies against it. An aircraft that is *put* into a dock (a tow, a repair, a journey that
+  goes on, a reset) is deep in it at once, and the push then throws it: the Sea Eagle's float sterns reach 6.44 m
+  behind its middle, the Beaver's 4.85 m, and the place the work game used to tow every type to was worked out for
+  the Beaver (0.8 m ahead of the berth point). There the Sea Eagle's sterns were 1.2 m inside the head's skirt. At
+  a straight jetty the push pitched its nose up, its tail dropped into the head and two tail probes held it there
+  against the engine (the owner's "towed to a dock and now it's stuck"); at an L-pier and a quay it was thrown 5
+  to 10 m off; at Lindvik it was "Struck the dock". Two things keep an aircraft out of a dock now.
+  - **Where a type lies at a berth** is one pure function for every airframe: `berthPose(berth, footprint, cfg)`,
+    in the game `sim.world.berthPose(berth, airframe)` (4.7). The footprint is the airframe's own
+    (`SeaplaneApi.dockFootprint` in `js/api/airframes.js`: the dock probes, the ends of the floats, the wing's and
+    the strike points). Off a dock's head the aircraft lies nose out along the berth's lane, so far ahead of the
+    berth point that every part of it that is not higher than all that stands at a berth is 0.4 m seaward of the
+    fender line, whatever the angle between lane and dock, up to 60 degrees (`berthAheadM`). What stands at a berth
+    reaches 2.2 m above the water on a head (4.7) and 2.04 m at a fishing boat's side; the rule is 2.3 m
+    (`lowBelowM`), and it is asked of the aircraft as it floats, not as it is put: `resetPlane` puts the middle
+    2.3 m up, and the aircraft then settles onto its floats, to 1.9 m light and 1.65 m at four tonnes (`settleM`
+    0.7). So the floats, the fuselage and a Beaver's whole tail (its last probe floats 1.5 m up) are beside the
+    dock, and only the last 2.4 m of a Sea Eagle's tail (2.35 m up and more) lies over it: the Beaver is put
+    2.94 m ahead of the berth point, the Sea Eagle 4.49 m, their float sterns 2.4 m off the fenders. (A Beaver put
+    0.8 m ahead was itself not clear: with the lane 40 degrees off the dock its tail lay 0.24 m in what stands on
+    the head, and at a fishing boat its tail, over the hull's side when it was put, was 1.2 m in it two seconds
+    later and the boat threw the aircraft off at 3.8 m/s.) Nose out along the surveyed lane, the way off is open
+    water: ENGINE START and power is all it takes to leave, for both types, at every dock; the float sterns are
+    within the 6 m a line from the dock reaches (4.15), and to load at the deck the pilot lays a float against it
+    as after any arrival. At the home berth (within 1 m of START) the aircraft lies
+    beside the pontoon, to its right by what its floats are wider than the Beaver's (`berthBesidePontoonM`: the Sea
+    Eagle 0.78 m). `tests/unit/berth-place-model.test.js` puts both types at real sites (cabins with a jetty, an
+    L-pier, a quay and a floating pontoon; villages, lighthouses, logging camps and research stations with all
+    that stands there; the home dock), the lane swept from -60 to 60 degrees, and asks for no part in a solid, put
+    or settled, no wing point in one, the berth within boarding distance and a clear way straight off; every
+    fishing boat within 16 chunks with its own lane (a boat's wheelhouse and mast are taller than a wing: a lane
+    that swings a Sea Eagle's tail into one is the watch's to mend, below). `tests/e2e/dock-berth.test.js` tows
+    both types to docks in the game, starts the engine and taxies away.
+  - **The placement watch** is the safety net. `resetPlane` and a rewind's restore arm it (`watchPlacement`);
+    it ends when the pilot opens the power lever, when the aircraft is 6 m from where it was put, in the air or
+    crashed, or after 30 s of flight. While it is armed, `settlePlacement` runs before each step of the player's
+    aircraft (`physicsStep`): at rest (under 1 m/s), with the docks that have streamed in so far within 16 m
+    (`collectDockSolids`, the light solids of features left out), an aircraft that lies **in** a dock (a probe
+    deeper than 0.3 m, three times what a fender gives, where it is or where it will be once it has settled, or a
+    wing or strike point inside a solid) is moved to
+    the nearest clear place (`clearPose`): straight ahead in steps of 0.25 m, up to 25 m, unless another of twelve
+    ways round the compass is shorter by more than 4 m; only where the water is 1.2 m deep under the middle and
+    under the ends of both floats. It is put there level and at rest, as `resetPlane` does, with nothing else of
+    the flight touched (the engine, the fuel, the load, the job aboard), and `placement:clear` is emitted (5). An
+    aircraft that lies *against* a dock, as a pilot who taxied in leaves it (a tenth of a metre into the fender),
+    is not touched, so a normal docking feels as it did and a journey saved alongside comes back alongside. This
+    is how a journey saved while stuck is mended: it is loaded where it was saved, the dock streams in, the watch
+    finds the aircraft in it and moves it out, once. The docks stream in after the aircraft is put, which is why
+    the watch looks at every step and not only at the first. Away from every dock the watch costs one comparison
+    a step and changes nothing: the golden flights are bit-identical.
 
 **Rewind** (PLAN 1.6, `js/core/rewind.js`; the ring buffer is `js/core/rewind-history.js`, pure).
 - *Recording.* At the start of every flying frame, at most every 0.5 s of simulation time
@@ -944,6 +1001,11 @@ treesNear(x, z, radiusM)       -> the trees of the loaded chunks within radiusM 
 docksNear(x, z, radiusM)       -> the solid volumes of the built docks near x, z, in world space: boxes { kind:
                                'box', cx, cy, cz, hx, hy, hz, yaw } and posts { kind: 'post', x, z, y0, y1, r }
                                (4.6: every dock is solid, from its own layout)
+berthPose(berth, airframe)     -> { x, z, headingDeg }: where an airframe lies at the berth { x, z, headingDeg
+                               (nose out, a career dock's own) }, clear of the dock (4.6 "Put at a dock"): the
+                               longer its floats, the further out. airframe: a name ('beaver', 'seaeagle'); the one
+                               flown when left out. The home berth gives the place beside the pontoon. Whoever
+                               puts the aircraft at a dock (ctx.placeOnWater, sim.debug.reset) asks this first
 addSolid(object, boxes, { what, soft })  makes something a feature draws on the water solid for the aircraft, on the
                                docks' own path (4.6). object: the THREE object that draws it, in the scene; its
                                place and turn about y are read at every physics step, so it may move. boxes:
@@ -1209,7 +1271,8 @@ apart, passed through its pole. The lamps at the sheds (the home platform, the s
 in a wing's way there anyway. At the berth itself, 6 m off the dock end, nothing at all is within a wing's reach
 (7.3 m), whichever way the aircraft points (`tests/e2e/dock-depart.test.js`). The berth is 4.3 m off the fender
 posts: room for an aircraft lying along the head (`berthHeadingDeg`), but tail to the dock its float sterns (4.85 m
-behind its middle) reach the fender line, so the work game parks an aircraft 0.8 m further out (4.18).
+behind a Beaver's middle, 6.44 m behind a Sea Eagle's) reach the fender line, so an aircraft that is put at a
+berth lies further out by what its own floats need (`sim.world.berthPose`, 4.6 "Put at a dock").
 - **Cost.** A layout is a list of boxes and posts written straight into one vertex-coloured geometry per material:
   a cabin's dock is merged into the cabin's own meshes, so a cabin and its dock are at most four draw calls (timber,
   roof, glass, the lamp's halo; the roof mesh only when something on the site has a slate roof, the glass only when
@@ -2624,9 +2687,12 @@ companyDocks()       -> the docks a captain may fly to: home and the cabins foun
   (`REPAIR_USD` times the level's factor, never more than the money in hand); the aircraft is back at the last
   dock with a full tank on the house (a fuel leak stays until it is mended). Away from every berth the Work tab offers a tow to the last dock (`TOW_USD`,
   `towPrice` in `menu-model.js`; `journey.tow()` returns the dollars charged, which the toast shows). Brought to a
-  dock either way, the aircraft is put nose out 0.8 m ahead of the berth point (`parkedPose` in `pose-model.js`,
-  `PARK_AHEAD_M`): the berth is 4.3 m off the dock's fender posts and the float sterns reach 4.85 m behind the
-  aircraft's middle, so at the berth point itself, tail to the dock, they would be in the dock (4.7).
+  dock either way, the aircraft is put at the dock's berth for the type flown (PLAN 63): `parkedPose` in
+  `pose-model.js` is the berth point with `berth: true`, and `work-task.js` `waterSpot` turns such a pose into the
+  place itself with `sim.world.berthPose(pose, flownAirframe(hangar))` (4.6 "Put at a dock") just before
+  `ctx.placeOnWater`. The type comes from the hangar, not from `sim.aircraft`: the aircraft is placed before the
+  journey fits the airframe (a reset puts the standard one back first). A pose saved where the pilot came to rest
+  has no flag and is used as it is; the core's placement watch moves an aircraft that lies in a dock there.
 - **Money never goes below zero.** Every charge goes as far as the money in hand and no further: the repair
   (`repairUsd()`), the tow (`work-model.js` `pay`, used by `crashOutcome` and `towOutcome`) and the slip's fuel
   line (`pay-model.js` `fuelChargeUsd`, from the `moneyUsd` fact, so the slip shows what was charged); the plane is
@@ -4004,6 +4070,7 @@ ok after a go-around, gone round, crash, no plan, for each ordered pair).
 | `physics` | `dt` = 1/120 | after every physics step in flight |
 | `render` | `dt` | after a frame was drawn |
 | `reset` | `{ x, z, headingDeg, airborne }` | the aircraft was put somewhere (task start, `placeAirborne`, debug reset). A reset on the water is followed by another with `airborne: true` when a task starts in the air |
+| `placement:clear` | `{ x, z, headingDeg, fromX, fromZ, movedM }` | the aircraft, just put somewhere, lay in a dock and was moved clear of it (4.6 "Put at a dock"): where it is now and where it was. No `reset` goes with it: the flight goes on as it was |
 | `task:start` | `{ id, task, seed, continued? }` | after `def.start(ctx)`. `seed` is the integer `ctx.rand` was seeded with (fixed by `sim.debug.setTaskSeed`): derive your own repeatable series from it rather than drawing from `ctx.rand`. `continued: true` (no `seed`) when free flight goes on after a finished mission |
 | `task:end` | `{ id, task }` | a task was ended or replaced |
 | `task:complete`, `task:fail` | `{ id, task, text, stats }` | the result screen is about to show; followed by `task:end`. After a crash `task:fail` comes only when the pilot ends the task from the crash screen (Fly again, Missions, another task start), immediately before `task:end`; a rewind instead means no failure (4.6) |

@@ -97,6 +97,12 @@
     /** The solid volumes of the docks in the scene within radiusM of world x, z (js/core/dock-collision.js). */
     docksNear: docksNear,
     /**
+     * Where an airframe lies at a berth (js/core/berth-place.js): berthPose({ x, z, headingDeg }, airframe) ->
+     * { x, z, headingDeg }. berth: a dock's berth point and the way out to open water; airframe: a name of
+     * js/api/airframes.js (left out: the one flown). Whoever brings the aircraft to a dock puts it there.
+     */
+    berthPose: berthPoseFor,
+    /**
      * Makes something a feature draws on the water solid for the aircraft (js/core/dock-collision.js addSolid):
      * addSolid(object, boxes, { what, soft }) -> { enable(on), remove() }.
      */

@@ -3,8 +3,10 @@
 // { kind: 'air', x, y, z, headingDeg, airspeedMps, throttle } level in the air; and with either, how the pilot left
 // the aircraft: flaps (the notch, 0..2), trim (-1..1) and engineOff (true: stopped). Speeds on the water are not
 // kept (resuming puts the aircraft at rest), and nothing of the rewind history is. A pose of an older version has
-// no flaps, trim or engineOff: the aircraft then comes back clean, as it always did.
-import { PARK_AHEAD_M, RESUME_MIN_AIRSPEED_MPS, RESUME_MIN_CLEARANCE_M } from './config.js';
+// no flaps, trim or engineOff: the aircraft then comes back clean, as it always did. A water pose with `berth: true`
+// is a dock's berth point, not a place the aircraft was at: the aircraft is put where its type lies at that berth
+// (sim.world.berthPose, ARCHITECTURE 4.7), whichever type the pilot then flies.
+import { RESUME_MIN_AIRSPEED_MPS, RESUME_MIN_CLEARANCE_M } from './config.js';
 
 const DEG_TO_RAD = Math.PI / 180;
 
@@ -45,23 +47,19 @@ export function dockPose(dock) {
 }
 
 /**
- * Where an aircraft brought to a dock (a tow, a repair) is put: at rest, nose out, PARK_AHEAD_M ahead of the
- * berth, so that its float sterns and its tail are clear of the dock behind it.
+ * Where an aircraft brought to a dock (a tow, a repair) goes: the dock's berth, marked `berth`. Whoever puts the
+ * aircraft there asks the core where the type flown lies at it (nose out, its float sterns and its tail clear of
+ * the dock behind it; at home beside the pontoon): the pose itself knows no aircraft type.
  */
 export function parkedPose(dock) {
-  const heading = dock.headingDeg * DEG_TO_RAD;
-  return dockPose({
-    x: dock.x + Math.sin(heading) * PARK_AHEAD_M,
-    z: dock.z - Math.cos(heading) * PARK_AHEAD_M,
-    headingDeg: dock.headingDeg,
-  });
+  return Object.assign(dockPose(dock), { berth: true });
 }
 
 /** A saved pose cleaned, or null when it cannot be used (missing or not-a-number fields). */
 export function validPose(where) {
   if (!where || typeof where !== 'object') return null;
   if (!finite(where.x) || !finite(where.z) || !finite(where.headingDeg)) return null;
-  if (where.kind === 'water') return withCockpit(dockPose(where), where);
+  if (where.kind === 'water') return withCockpit(where.berth === true ? parkedPose(where) : dockPose(where), where);
   if (where.kind !== 'air' || !finite(where.y) || !finite(where.airspeedMps)) return null;
   return capturePose({ x: where.x, y: where.y, z: where.z, onWater: false, headingDeg: where.headingDeg,
     airspeedMps: where.airspeedMps, throttle: finite(where.throttle) ? where.throttle : 0, flaps: where.flaps, trim: where.trim,
@@ -69,7 +67,8 @@ export function validPose(where) {
 }
 
 /**
- * How to put the aircraft back: { kind: 'water', x, z, headingRad } or { kind: 'air', x, y, z,
+ * How to put the aircraft back: { kind: 'water', x, z, headingRad, headingDeg, berth (true: x, z is a dock's berth
+ * point, parkedPose) } or { kind: 'air', x, y, z,
  * headingRad, airspeedMps, throttle } (level), each with flaps, trim and engineOff where the pose has them (else
  * undefined: left as the reset has them), or null. In the air it is never put lower than
  * RESUME_MIN_CLEARANCE_M above `surfaceY` (the ground or sea under it) nor slower than
@@ -80,7 +79,9 @@ export function resumePlan(where, surfaceY) {
   if (!pose) return null;
   const headingRad = pose.headingDeg * DEG_TO_RAD;
   const cockpit = { flaps: pose.flaps, trim: pose.trim, engineOff: pose.engineOff };
-  if (pose.kind === 'water') return Object.assign({ kind: 'water', x: pose.x, z: pose.z, headingRad }, cockpit);
+  if (pose.kind === 'water') {
+    return Object.assign({ kind: 'water', x: pose.x, z: pose.z, headingRad, headingDeg: pose.headingDeg, berth: pose.berth === true }, cockpit);
+  }
   const floorY = (finite(surfaceY) ? Math.max(0, surfaceY) : 0) + RESUME_MIN_CLEARANCE_M;
   return Object.assign({
     kind: 'air',

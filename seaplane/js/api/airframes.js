@@ -166,9 +166,31 @@
     return out;
   }
 
+  /**
+   * What the airframe meets a dock with, in the physics' body axes (model axes plus `modelOrigin`; the nose toward -z):
+   * probes [{ x, y, z, r, hh }] (upright cylinders: the float slices, then the fuselage), tips [{ x, y, z }] (the bows
+   * and sterns of the floats) and points [{ x, y, z }] (the wing's chord line, the fin, the propellers: what must not
+   * be inside anything that stands on a dock). The numbers the physics touches a dock with (js/core/physics.js), as
+   * plain data: js/core/berth-place-model.js works out from them where the type lies at a berth.
+   */
+  function dockFootprint(frame) {
+    const [ox, oy, oz] = frame.modelOrigin;
+    const probes = floatSlices(frame).map(s => ({ x: s.x + ox, y: s.y + oy, z: s.z + oz, r: s.r, hh: s.hh }));
+    for (const [x, y, z, r, hh] of frame.bodyProbes) probes.push({ x: x + ox, y: y + oy, z: z + oz, r, hh });
+    // the floats as drawn end at the first and the last station of their shape, beyond the last slice
+    const tips = [];
+    const ends = [frame.floatShape[0], frame.floatShape[frame.floatShape.length - 1]];
+    for (const side of [-frame.floatTrackM, frame.floatTrackM]) {
+      for (const [z, , deck, keel] of ends) tips.push({ x: side + ox, y: (deck + keel) / 2 + oy, z: z + oz });
+    }
+    const points = wingStrikePoints(frame).map(w => ({ x: w.x + ox, y: w.y + oy, z: w.z + oz }));
+    for (const [x, y, z] of frame.strikePts) points.push({ x: x + ox, y: y + oy, z: z + oz });
+    return { id: frame.id, floatOuterM: frame.floatOuterM, probes, tips, points };
+  }
+
   window.SeaplaneApi = window.SeaplaneApi || {};
   Object.assign(window.SeaplaneApi, {
     AIRFRAMES, DEFAULT_AIRFRAME, AIRFRAME_KEEL_Y: KEEL_Y, AIRFRAME_MODEL_ORIGIN: MODEL_ORIGIN, SEA_EAGLE_FLOAT,
-    airframe, airframeId, treePartReason, floatSlices, wingStrikePoints,
+    airframe, airframeId, treePartReason, floatSlices, wingStrikePoints, dockFootprint,
   });
 })();

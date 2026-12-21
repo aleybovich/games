@@ -24,8 +24,8 @@ const FUEL_USD_PER_KG = 2;
 const REPAIR_EASY_USD = 150;
 const TOW_USD = 50;
 const EASY_PAY_FACTOR = 1.3;
-/** Brought to a dock (a tow, a repair) the aircraft lies 0.8 m ahead of the berth point, clear of the dock (PARK_AHEAD_M), and idles on a little. */
-const PARKED_WITHIN_M = 2.5;
+/** Brought to a dock (a tow, a repair) the Beaver lies 2.9 m ahead of the berth point, clear of the dock (sim.world.berthPose), and idles on a little. */
+const PARKED_WITHIN_M = 4.5;
 
 let game;
 before(async () => {

@@ -100,7 +100,7 @@ test('a crash ends the streak; giving up loses the job, pays the repair and goes
   assert.equal(work.job, null);
   assert.equal(work.crashPending, false);
   assert.equal(work.fuelKg, null, 'a full tank after the repair');
-  assert.deepEqual(work.where, parkedPose(CABIN), 'at the last dock, nose out, clear of it');
+  assert.deepEqual(work.where, parkedPose(CABIN), 'at the last dock\'s berth, nose out');
 });
 
 test('money never goes below zero: a repair or a tow takes what there is', () => {
@@ -113,7 +113,7 @@ test('money never goes below zero: a repair or a tow takes what there is', () =>
   assert.equal(towOutcome(work, 50), 20);
   assert.equal(work.money, 0);
   assert.equal(work.job.id, JOB.id, 'a tow keeps the job');
-  assert.deepEqual(work.where, parkedPose(HOME), 'put at the dock, clear of it');
+  assert.deepEqual(work.where, parkedPose(HOME), 'put at the dock\'s berth');
   assert.equal(pay(work, NaN), 0);
   assert.equal(pay(work, 50), 0, 'nothing left: nothing taken');
   work.money = 10;
@@ -193,19 +193,21 @@ test('poses: on the water at rest, in the air level; resuming keeps height and s
   const air = capturePose({ x: 5, y: 300, z: 6, onWater: false, headingDeg: -90, airspeedMps: 52, throttle: 1.4 });
   assert.deepEqual(air, { kind: 'air', x: 5, y: 300, z: 6, headingDeg: 270, airspeedMps: 52, throttle: 1 });
   assert.deepEqual(dockPose(CABIN), { kind: 'water', x: 1300, z: -600, headingDeg: 210 });
-  // brought to a dock (a tow, a repair): 0.8 m ahead of the berth along the nose (210: south-south-west), so the
-  // float sterns are clear of the dock behind
-  const parked = parkedPose(CABIN);
-  assert.equal(parked.kind, 'water');
-  assert.equal(parked.headingDeg, 210);
-  assert.ok(Math.abs(parked.x - (1300 - 0.4)) < 1e-9 && Math.abs(parked.z - (-600 + 0.8 * Math.cos(Math.PI / 6))) < 1e-9, JSON.stringify(parked));
-  assert.deepEqual(parkedPose(HOME), { kind: 'water', x: 0, z: -0.8, headingDeg: 0 }, 'north is -z');
+  // brought to a dock (a tow, a repair): the dock's berth, marked as one: the aircraft is put where the type flown
+  // lies at it (sim.world.berthPose), so the pose knows no type; the mark is kept in a save, and only `true` is one
+  assert.deepEqual(parkedPose(CABIN), { kind: 'water', x: 1300, z: -600, headingDeg: 210, berth: true });
+  assert.deepEqual(parkedPose(HOME), { kind: 'water', x: 0, z: 0, headingDeg: 0, berth: true });
+  assert.deepEqual(validPose(JSON.parse(JSON.stringify(parkedPose(CABIN)))), parkedPose(CABIN));
+  assert.deepEqual(validPose({ kind: 'water', x: 5, z: 6, headingDeg: 10, berth: 'yes' }), water);
+  assert.equal(resumePlan(parkedPose(CABIN), 0).berth, true);
+  assert.equal(resumePlan(parkedPose(CABIN), 0).headingDeg, 210);
   assert.deepEqual(validPose(air), air);
   assert.equal(validPose({ kind: 'water', x: 1 }), null);
   assert.equal(validPose({ kind: 'boat', x: 1, z: 2, headingDeg: 0 }), null);
 
   const onWater = resumePlan(water, 0);
   assert.equal(onWater.kind, 'water');
+  assert.equal(onWater.berth, false, 'where the pilot left it: put back there');
   assert.ok(Math.abs(onWater.headingRad - Math.PI / 18) < 1e-12);
   const flying = resumePlan(air, 100);
   assert.equal(flying.y, 300);

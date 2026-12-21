@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { BOARD_JOBS } from '../../js/features/career/config.js';
 import { FLEET, PAINT_PRICE_USD, PAINTS, PLANES, RENAMED_PLANES, START_PLANE, UPGRADES } from '../../js/features/career/hangar-config.js';
 import {
-  aircraftFor, buy, buyBlock, capacityOf, createHangar, fitOf, fitSpecOf, fleetFull, fleetRegistrations, flownAircraft, flownType, fly, flyBlock,
+  aircraftFor, buy, buyBlock, capacityOf, createHangar, fitOf, fitSpecOf, fleetFull, fleetRegistrations, flownAircraft, flownAirframe, flownType, fly,
+  flyBlock,
   freeAircraft, lookOf, ownsType, paintBlock, paintColorsOf, paintNameOf, planeIdNow, priceOf, restoreHangar, showsHangarOnMenu, usePaint, wornColorsOf,
 } from '../../js/features/career/hangar-model.js';
 import { boughtText, hangarModel } from '../../js/features/career/menu-model.js';
@@ -31,6 +32,7 @@ test('a new hangar: the starting Beaver, C-GFLT, flown; nothing fitted; exactly 
   assert.deepEqual(hangar, { v: 2, fleet: [START], flown: 'a1', upgrades: [], paint: 'classic', paints: ['classic'] });
   assert.deepEqual(flownAircraft(hangar), START);
   assert.equal(flownType(hangar), START_PLANE);
+  assert.equal(flownAirframe(hangar), null, 'the standard airframe');
   assert.deepEqual(freeAircraft(hangar), [], 'no aircraft free: the one owned is flown');
   assert.deepEqual(fitOf(hangar, STANDARD), STANDARD, 'the other modes fly this very aircraft');
   assert.deepEqual(capacityOf(hangar), { cargoKg: 400, seats: 4, boardJobs: BOARD_JOBS });
@@ -88,6 +90,7 @@ test('the Sea Eagle: bought and flown at a dock with no job aboard; carries twic
     v: 2, fleet: [START, { id: 'a2', type: 'seaeagle', registration: 'C-GFLA' }], flown: 'a2', upgrades: ['pod'], paint: 'classic', paints: ['classic'],
   });
   assert.deepEqual(freeAircraft(hangar), [START], 'the Beaver left in the hangar is free');
+  assert.equal(flownAirframe(hangar), 'seaeagle', 'its own airframe: where it lies at a berth goes by it');
   assert.deepEqual(capacityOf(hangar), { cargoKg: 950, seats: 8, boardJobs: BOARD_JOBS });
   const seaEagle = fitOf(hangar, STANDARD);
   assert.deepEqual(seaEagle, { emptyMassKg: 2000, fuelCapacityKg: 260, maxTakeoffMassKg: 3300, maxCargoKg: 1150, powerScale: 1.36, liftScale: 1.1, dragScale: 0.85, airframe: 'seaeagle' });
@@ -100,6 +103,7 @@ test('the Sea Eagle: bought and flown at a dock with no job aboard; carries twic
   assert.equal(flyBlock(hangar, 'a9', AT_DOCK), 'unknown');
   fly(hangar, 'a1');
   assert.equal(flownType(hangar), START_PLANE);
+  assert.equal(flownAirframe(hangar), null);
   assert.equal(fitOf(hangar, STANDARD).emptyMassKg, 1560);
   assert.equal(fitOf(hangar, STANDARD).airframe, undefined, 'the Beaver is the standard airframe');
   assert.deepEqual(saved(hangar), hangar);

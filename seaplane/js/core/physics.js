@@ -73,6 +73,7 @@ function resetPlane(x,z,heading){
   st.flying=false;st.liftoff=null;pendingCrash=null;events=[];releaseFloatsFromGround();
   refreshDerivedState();
   spray.clear();foam.clear();setThrottle(0);updateFlapsUI();adoptEngineState();
+  watchPlacement(); // put somewhere: should it lie in a dock there, it is moved clear (js/core/berth-place.js)
   SIM.emit('reset',{x,z,headingDeg:heading/D2R,airborne:false});
 }
 
@@ -390,7 +391,7 @@ function placeBodyOnWater(B,x,z,hdg,timeS){
   refreshFlightState(s);
 }
 
-function physicsStep(dt){stepAircraft(PLAYER_BODY,dt);}
+function physicsStep(dt){settlePlacement();stepAircraft(PLAYER_BODY,dt);}
 
 // One fixed step of the flight model for one aircraft (B: PLAYER_BODY or a body from createAircraftBody). The model
 // is the same for every aircraft; what differs is in B: its state and controls, its float grips, its mass, power and
