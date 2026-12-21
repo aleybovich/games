@@ -2,8 +2,8 @@
 import { SKILL_LABELS, TOW_USD } from './config.js';
 import { money, paidText } from './format-model.js';
 import { goalText, nextGoal } from './goal-model.js';
-import { PAINTS, PLANES, UPGRADES } from './hangar-config.js';
-import { buyBlock, capacityOf, flyBlock, paintBlock, paintNameOf, wornColorsOf } from './hangar-model.js';
+import { FLEET, PAINTS, PLANES, UPGRADES } from './hangar-config.js';
+import { buyBlock, capacityOf, flownAircraft, flownType, flyBlock, paintBlock, paintNameOf, wornColorsOf } from './hangar-model.js';
 import { cargoText, jobTitle } from './job-model.js';
 import { offeredPay } from './pay-model.js';
 import { bearingText } from './objective-model.js';
@@ -176,8 +176,12 @@ export function paneModel(facts) {
 const HANGAR_AWAY_TEXT = 'Taxi up to a dock to buy or change aircraft.';
 const HANGAR_LOADED_TEXT = 'Deliver your job before changing aircraft.';
 const BUTTON_BUY = 'Buy';
+const FLEET_TITLE = 'Your aircraft';
+const BUY_TITLE = 'Buy an aircraft';
+/** The note after anything but an aircraft is bought. */
+const BOUGHT_TEXT = 'Fitted';
 const BUTTON_FLY = 'Fly';
-/** In place of the price of an aircraft or a paint owned but not in use. */
+/** In place of the price of a paint owned but not worn. */
 const OWNED_TEXT = 'Owned';
 /** In place of the price of the paint the aircraft wears. */
 const PAINT_ON_TEXT = 'On';
@@ -193,14 +197,22 @@ function upgradeRow(hangar, upgrade, facts) {
   return hangarRow(upgrade, block ? 'wait' : 'buy', block ? null : BUTTON_BUY);
 }
 
-function planeRow(hangar, plane, facts) {
-  if (hangar.plane === plane.id) return hangarRow(plane, 'flying', null);
-  if (hangar.planes.indexOf(plane.id) >= 0) {
-    const block = flyBlock(hangar, plane.id, facts);
-    return Object.assign(hangarRow(plane, block ? 'wait' : 'fly', block ? null : BUTTON_FLY), { price: OWNED_TEXT });
-  }
+/** An aircraft type to buy: its price and a Buy button where it can be bought (one more of a type owned can be). */
+function buyPlaneRow(hangar, plane, facts) {
   const block = buyBlock(hangar, plane.id, facts);
   return hangarRow(plane, block ? 'wait' : 'buy', block ? null : BUTTON_BUY);
+}
+
+/**
+ * One aircraft of the fleet: { id (the aircraft's), type, name (the type's), registration, effect, state: 'flying' |
+ * 'fly' | 'wait', button }. Any aircraft owned can be flown from any dock.
+ */
+function fleetRow(hangar, aircraft, facts) {
+  const plane = PLANES[aircraft.type];
+  const row = { id: aircraft.id, type: aircraft.type, name: plane.name, registration: aircraft.registration, effect: plane.effect };
+  if (aircraft.id === hangar.flown) return Object.assign(row, { state: 'flying', button: null });
+  const block = flyBlock(hangar, aircraft.id, facts);
+  return Object.assign(row, { state: block ? 'wait' : 'fly', button: block ? null : BUTTON_FLY });
 }
 
 /** "#1d5a8c" for the swatch of a paint chip. */
@@ -226,7 +238,7 @@ function swatchOf(paint, planeId) {
  */
 function paintRow(hangar, paint, facts) {
   const row = {
-    id: paint.id, name: paintNameOf(paint.id, hangar.plane), price: money(paint.priceUsd), state: 'wait', swatch: swatchOf(paint, hangar.plane),
+    id: paint.id, name: paintNameOf(paint.id, flownType(hangar)), price: money(paint.priceUsd), state: 'wait', swatch: swatchOf(paint, flownType(hangar)),
   };
   if (hangar.paints.indexOf(paint.id) >= 0) {
     const block = paintBlock(hangar, paint.id, facts);
@@ -244,18 +256,38 @@ function hangarNote(facts) {
   return facts.hasJob ? HANGAR_LOADED_TEXT : null;
 }
 
+/** "Your aircraft · 2 of 5". */
+function fleetTitle(hangar) {
+  return FLEET_TITLE + ' · ' + hangar.fleet.length + ' of ' + FLEET.MAX_AIRCRAFT;
+}
+
 /**
- * The hangar: the aircraft flown in a line, then the aircraft types and the upgrades as rows and the paints
- * as chips. hangar: work.hangar; facts: { moneyUsd, atDock, hasJob }.
- * -> { aircraft, note, upgrades: rows, planes: rows, paints: chips }.
+ * The hangar: the aircraft flown in a line, then the fleet (a row per aircraft owned), the aircraft types to buy (or a
+ * line saying the hangar is full), the upgrades as rows and the paints as chips. hangar: work.hangar; facts:
+ * { moneyUsd, atDock, hasJob }. -> { aircraft, note, fleetTitle, fleet: rows, buyTitle, planes: rows to buy, full
+ * (text, or null), upgrades: rows, paints: chips }.
  */
 export function hangarModel(hangar, facts) {
   const carries = capacityOf(hangar);
+  const flown = flownAircraft(hangar);
+  const full = hangar.fleet.length >= FLEET.MAX_AIRCRAFT;
   return {
-    aircraft: PLANES[hangar.plane].name + ' · ' + carries.cargoKg + ' kg or ' + carries.seats + ' seats · ' + carries.boardJobs + ' jobs a board',
+    aircraft: PLANES[flown.type].name + ' ' + flown.registration + ' · ' + carries.cargoKg + ' kg or ' + carries.seats + ' seats · '
+      + carries.boardJobs + ' jobs a board',
     note: hangarNote(facts),
+    fleetTitle: fleetTitle(hangar),
+    fleet: hangar.fleet.map(aircraft => fleetRow(hangar, aircraft, facts)),
+    buyTitle: BUY_TITLE,
+    planes: full ? [] : Object.keys(PLANES).map(id => buyPlaneRow(hangar, PLANES[id], facts)),
+    full: full ? 'The hangar is full: ' + FLEET.MAX_AIRCRAFT + ' aircraft.' : null,
     upgrades: UPGRADES.map(upgrade => upgradeRow(hangar, upgrade, facts)),
-    planes: Object.keys(PLANES).map(id => planeRow(hangar, PLANES[id], facts)),
     paints: PAINTS.map(paint => paintRow(hangar, paint, facts)),
   };
+}
+
+/** The note after Buy in the hangar: an aircraft by its type and registration ("Bought: Sea Eagle C-GFLA"), else "Fitted". */
+export function boughtText(hangar, id) {
+  if (!Object.prototype.hasOwnProperty.call(PLANES, id)) return BOUGHT_TEXT;
+  const flown = flownAircraft(hangar);
+  return 'Bought: ' + PLANES[flown.type].name + ' ' + flown.registration;
 }

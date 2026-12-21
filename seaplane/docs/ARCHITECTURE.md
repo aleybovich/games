@@ -2432,7 +2432,7 @@ whenLoaded()         -> Promise, resolved (to the number of cabins) once the cab
 
 **The work loop** (PLAN 1.2): one continuous task `career` (hidden from the Lessons list, 4.6; started from the
 menu tab **Work**, id `career`): pick a job from a dock's board,
-fly it, UNLOAD at the destination's berth, get paid; money buys upgrades and a second aircraft in the hangar.
+fly it, UNLOAD at the destination's berth, get paid; money buys upgrades and more aircraft in the hangar.
 There is no clock, nothing expires and nothing is charged for time. The service also has:
 
 ```
@@ -2452,9 +2452,15 @@ unload()             -> the pay slip { jobId, title, lines: [{ id, label, usd }]
                         at the job's destination. Line ids: pay, weather (4.18.2), landing (a skill job: skill,
                         4.18.1), streak, fuel
 dropJob()            -> the job handed back (no cost; the streak ends), or null
-hangar()             -> { plane, planes, upgrades, paint, paints, capacity: { cargoKg, seats, boardJobs } }
-buy(id), fly(id)     -> null when done, else why not: 'unknown' | 'owned' | 'flying' | 'away' (not at a
-                        dock) | 'loaded' (an aircraft is not changed with a job aboard) | 'money'
+hangar()             -> { v, fleet: [{ id, type, registration }], flown (the id of the aircraft flown), upgrades, paint,
+                        paints, plane (the type flown), registration (of the aircraft flown), capacity: { cargoKg,
+                        seats, boardJobs } }
+freeAircraft()       -> the aircraft owned and not flown, [{ id, type, registration }] (for Coast Air's captains)
+buy(id)              -> buys an upgrade, a paint or an aircraft type ('beaver', 'seaeagle': one more for the fleet,
+                        flown at once): null when done, else why not: 'unknown' | 'owned' | 'full' (5 aircraft) |
+                        'away' (not at a dock) | 'loaded' (an aircraft is not changed with a job aboard) | 'money'
+fly(id)              -> changes to an aircraft owned: its id ('a2'), or a type (the first owned of it): null, or
+                        'unknown' | 'flying' | 'away' | 'loaded'
 paint(id)            -> puts on a paint already bought: null, or 'unknown' (not owned) | 'on' | 'away'
 lastSlip(), jobsDone(), streak(), taskId
 call()               -> the distress call heard in flight (4.18.3): { state: 'offer' | 'taken', leftS, run }, or null
@@ -2597,6 +2603,19 @@ companyDocks()       -> the docks a route may join: home and the cabins found, [
   (`repairUsd()`), the tow (`work-model.js` `pay`, used by `crashOutcome` and `towOutcome`) and the slip's fuel
   line (`pay-model.js` `fuelChargeUsd`, from the `moneyUsd` fact, so the slip shows what was charged); the plane is
   repaired, towed and fuelled all the same. Purchases (`spend`) are the only charge that needs the money in hand.
+- **The fleet** (PLAN 59; `FLEET` in `hangar-config.js`, `hangar-model.js`). Each aircraft owned is an item of its
+  own, `{ id: 'a1', type: 'beaver' | 'seaeagle', registration }`, and the hangar keeps the id of the one flown
+  (`flown`); `flownAircraft`, `flownType` read it. A journey starts with one Beaver, C-GFLT (`FLEET.FIRST_REGISTRATION`,
+  what the player's model wears). More are bought at a dock with no job aboard, any number of either type, at the
+  type's `priceUsd` (one more Beaver $4,000, each Sea Eagle $10,000), up to `FLEET.MAX_AIRCRAFT` (5; `buyBlock` says
+  `'full'`); none is sold. A new aircraft gets the next id (`a` and one more than the highest) and the next
+  registration of the family (`companyRegistration` of 4.18.4 from C-GFLT: C-GFLA, C-GFLB, C-GFLC, C-GFLD), never
+  one the fleet or a Coast Air pilot's aircraft carries (the caller hands in `pilotRegistrations(company)`; hiring a
+  pilot hands in `fleetRegistrations(hangar)` the other way, so the two never clash); it is flown at once. Aircraft
+  have no place: any owned one can be flown from any dock (`flyBlock`: at a dock, no job aboard), and the upgrades and
+  the paint go with whichever is flown. `freeAircraft(hangar)` (the service's `freeAircraft()`) is the aircraft owned
+  and not flown, what a later step gives to Coast Air's captains. The model the player flies still wears C-GFLT
+  whatever aircraft of the fleet it is (4.5); the hangar names each by its own registration.
 - **The hangar** (`hangar-config.js`, `hangar-model.js`). Upgrades and aircraft types are data: a price, one
   line of effect, and what they change. `capacityOf(hangar)` gives what boards may offer (`cargoKg`, `seats`,
   `boardJobs`); `fitOf(hangar, aircraft.defaultFit())` gives the airframe handed to `aircraft.fit` (4.13) at
@@ -2608,7 +2627,14 @@ companyDocks()       -> the docks a route may join: home and the cabins found, [
   Beaver's model stretched, with the same price and numbers: `RENAMED_PLANES` (`{ otter: 'seaeagle' }`) is applied
   by `restoreHangar` to the aircraft owned and to the one flown, so a save that owns or was flying the Otter owns
   and flies the Sea Eagle from the next load, and is saved under the new name from then on. Nothing else in a save
-  names the aircraft (the session and the logbook do not). `fitSpecOf(hangar, defaultFit)` is the two together,
+  names the aircraft (the session and the logbook do not).
+- **Older hangars become the fleet** (`restoreHangar(saved, taken)`, versioned: the hangar is saved with `v: 2`,
+  `FLEET.VERSION`). A save without `v` lists types (`plane`, `planes`); it is read once into the fleet: one aircraft
+  of each type owned (the Beaver always, an Otter as the Sea Eagle), ids `a1`, `a2` in the save's order; the one
+  flown keeps C-GFLT and the others take the next registrations past those of Coast Air's pilots' aircraft (`taken`:
+  `restoreWork` reads the company first). From then on it is saved as a fleet. A fleet save drops an aircraft with a
+  bad id, an unknown type, or an id or registration seen before, keeps at most five, and flies the first when the one
+  flown was dropped; with none left it is a new hangar. Coast Air's pilots are not changed. `fitSpecOf(hangar, defaultFit)` is the two together,
   what `aircraft.fit` takes.
 - **The menu shows the aircraft flown.** The menu's background is the live scene, the camera circling the player's
   aircraft (`camera.js`, the airframe's `view.menuOrbitM`). With no flight behind the menu (the game just loaded,
@@ -2633,9 +2659,13 @@ companyDocks()       -> the docks a route may join: home and the cabins found, [
   (`paintNameOf`) and every swatch shows the two colours that type would wear, the upper one on top as on the
   aircraft (`wornColorsOf` and `PLANES[id].swatch`: the Beaver's white over its red, the Sea Eagle's blue over its
   white; a scheme of one colour all over shows its line as the second colour).
-- **The hangar's layout**: the aircraft flown in a line, then Aircraft, Upgrades and Paint (a row of chips with
-  the scheme's two colours). On a phone (844x390) the rows stand two abreast, so both aircraft and the first two
-  upgrades show without scrolling (the line about the aircraft flown is left out there). The effect lines quote numbers once measured in the real physics (take-off run,
+- **The hangar's layout**: the aircraft flown in a line ("Sea Eagle C-GFLA · 950 kg or 8 seats · 5 jobs a board"),
+  then **Your aircraft · 3 of 5** (a row per aircraft owned, in the order bought: the type, its registration, and
+  Flying or a Fly button), **Buy an aircraft** (a row per type with its price and Buy; at five, "The hangar is full:
+  5 aircraft." in their place), Upgrades and Paint (a row of chips with the scheme's two colours). Held upright
+  (390x844) every row is the pane's width and nothing runs past it. On a phone held sideways (844x390) the rows stand
+  two abreast and an aircraft owned is one line (its type's line is on the Buy row), so the aircraft owned, those to
+  buy and the Upgrades heading show without scrolling (the line about the aircraft flown is left out there). The effect lines quote numbers once measured in the real physics (take-off run,
   cruise); the tool that measured them went with the take-off estimate (4.13), so measure again by hand after
   changing the numbers.
 - **Windsocks at the docks** (`dock-sock-model.js`, `dock-sock-wiring.js`). Every cabin dock near the aircraft
@@ -2650,7 +2680,8 @@ companyDocks()       -> the docks a route may join: home and the cabins found, [
   and ladder (one group); the wind service's `windsocks()` lists that height. The lamp stands on the fixed pier.
   The people, the dock hands and the cargo pallet on a floating deck ride it through `deckHeight` (4.15).
 - **The goal line** (`goal-model.js`). Under the Work tab's heading, on the board and in the hangar, one line
-  says what to save for next: the cheapest upgrade or aircraft not owned yet and what is still missing ("Next:
+  says what to save for next: the cheapest upgrade or aircraft type not owned yet (a second of a type never) and
+  what is still missing ("Next:
   Cargo pod · $420 to go", "Next: the Sea Eagle · ready to buy in the Hangar"). Once the hangar is bought out (or
   when it is cheaper) it is the next pilot for Coast Air ("Next: a pilot for Coast Air · ready to hire under
   Company", 4.18.4). Nothing once everything is bought and every pilot hired.
@@ -2662,7 +2693,7 @@ companyDocks()       -> the docks a route may join: home and the cabins found, [
 - **Saved** in the `career` object beside `sites` as `work` (`WORK_VERSION` 3; an older or damaged one starts a
   new journey, the cabins found are kept): seed, money, fuel, fuel due, the job with its landing grade and
   rewind mark, the last dock, the pose, a pending crash, the last slip, jobs done, the money earned in all, the
-  streak, the hangar (aircraft, upgrades, paints), the conditions the cards of this round were drawn in
+  streak, the hangar (the fleet and the aircraft flown, upgrades, paints), the conditions the cards of this round were drawn in
   (`outlook`, 4.18.2), and for the events (4.18.3) the legs flown (`legs`, `legOpen`, `quietLegs`), the event of
   the leg (`event`), the distress call (`call`) and the engine trouble (`trouble`, the aircraft service's record,
   4.13), and Coast Air (`company`, 4.18.4). Saved
@@ -2680,7 +2711,9 @@ companyDocks()       -> the docks a route may join: home and the cabins found, [
   with no job, Fuel & weight), `career-cargo.test.js` (a load carried aboard at home and out at a cabin dock, paid
   on the last piece, a reset under way; the work tests lay a float against the dock with
   `tests/harness/alongside.mjs` and wait for the slip; pictures: `node tests/harness/cargo-shots.mjs`)
-  and `career-hangar.test.js` (buying, the fit in the physics, the Sea Eagle flying a job, saving, an Otter save loading as the Sea Eagle; other modes
+  and `career-hangar.test.js` (buying, the fit in the physics, the Sea Eagle flying a job, saving, an Otter save of
+  types loading as a fleet with the Sea Eagle flown as C-GFLT, a second Beaver and Sea Eagles to the full hangar of
+  five with their registrations, Fly on a row, the fleet after a reload; other modes
   untouched; the menu showing the aircraft flown in its paint, paused and after a reload), `career-goal.test.js` (the goal line, the logbook totals, a reload), `career-look.test.js` (the default look bit for bit, the Sea Eagle's model and the Beaver back from it bit for bit, paints bought, worn and
   saved and shown behind the menu after a reload, the hangar on a phone), `career-windsock.test.js` (a windsock on
   the dock, turning with the wind, gone with its terrain, hidden with the wind off). Screenshots `career-board-*`, `career-objective-*`, `career-slip-*`, `career-crash-*`,
@@ -2860,7 +2893,7 @@ Air**, who fly for it and earn while the player plays.
   either way is not listed; `hire` and `setRoute` say `'checking'` while a pair is not known yet. The route's km is the ferry's cruise each way (`wayKm`, saved with it), which sets the run's time. No wages, no upkeep, no crashes, no firing. A pilot's route can be changed at a dock (free; the run
   under way is given up unpaid and the next starts at the new route's first dock). Names come from `PILOT_NAMES`
   by the journey's seed; registrations are the player's family, the last letter changed (C-GFLT: C-GFLA, C-GFLB,
-  C-GFLC; `companyRegistration`).
+  C-GFLC; `companyRegistration`), past any the hangar's fleet carries (4.18, *The fleet*; `hirePilot`'s `taken`).
 - **Runs on played time** (`company-model.js`, pure). A pilot flies their route back and forth; a run is
   `RUN.DOCK_S` (90 s loading) + `RUN.DEPART_S` (110 s) + the ferry's cruise that way (`runKm`; berth to berth in
   older saves) at `RUN.CRUISE_KT` (95 kt) + `RUN.ARRIVE_S` (180 s), paid on arrival `PAY.BASE_USD + PAY.PER_KM_USD x km` (320 + 18 a km) times the Work level's pay factor
@@ -4100,7 +4133,7 @@ fades; `tests/e2e/frame-budget.test.js`: details before resolution, rungs restor
 render targets and FXAA following the ratio, the canvas filling the viewport at phone sizes); the work game (`tests/unit/career-*.test.js`: names, the berth watch, the saved sites, the
 queries, boards, pay, the journey, the Work tab, the hangar; `tests/e2e/career-cabins.test.js`:
 discovery, missions left alone, the service, the map, a reload; `tests/e2e/career-work.test.js`: the work loop end to
-end; `tests/e2e/career-hangar.test.js`: upgrades and the second aircraft, 4.18); time of day and weather
+end; `tests/e2e/career-hangar.test.js`: upgrades and the fleet of aircraft, 4.18); time of day and weather
 (`tests/unit/atmosphere-sun-clock.test.js`, `atmosphere-sky-weather.test.js`: the sun's path, the clock, the sky
 keys, every weather, blends, the Changing roll; `tests/e2e/atmosphere.test.js`: the three settings, a whole cycle
 without a jump, blends without a pop, fog in the picture, overrides, rewind, a reload, the phone layout, 4.19); the

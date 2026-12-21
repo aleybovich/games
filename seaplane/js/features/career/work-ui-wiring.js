@@ -6,7 +6,7 @@ import { renderBoard, renderWorkPane } from './board-view.js';
 import { renderHangar } from './hangar-view.js';
 import { money } from './format-model.js';
 import { createMoneyChip, createSlipCard } from './hud-view.js';
-import { acceptedText, hangarModel, paneModel, startLabel } from './menu-model.js';
+import { acceptedText, boughtText, hangarModel, paneModel, startLabel } from './menu-model.js';
 
 const CHIP_SLOT = 'bottom-left';
 const CHIP_ID = 'career-money';
@@ -85,10 +85,10 @@ export function createWorkUi(sim, journey, docks, actions, company) {
     section.refresh();
   }
 
-  /** Buy or Fly in the hangar: the aircraft is refitted at once; the list shows the new state. */
+  /** Buy or Fly in the hangar: the aircraft is refitted at once; the list shows the new state. done: the note, or a function of the id giving it. */
   function hangarAction(act, done) {
     return id => {
-      if (!act(id)) sim.ui.toast(done);
+      if (!act(id)) sim.ui.toast(typeof done === 'function' ? done(id) : done);
       section.refresh();
     };
   }
@@ -99,7 +99,7 @@ export function createWorkUi(sim, journey, docks, actions, company) {
     const pane = renderWorkPane(container, model, view, showView);
     if (view === 'hangar' && work.started) {
       const actions = {
-        buy: hangarAction(journey.buy, 'Fitted'),
+        buy: hangarAction(journey.buy, id => boughtText(work.hangar, id)),
         fly: hangarAction(journey.fly, 'Ready to fly'),
         use: hangarAction(journey.paint, 'Painted'),
       };

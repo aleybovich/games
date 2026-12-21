@@ -1,13 +1,21 @@
-// The hangar: which aircraft the pilot owns and flies, which upgrades are fitted, what they make of
+// The hangar: the fleet of aircraft the pilot owns and the one they fly, which upgrades are fitted, what they make of
 // the airframe and of the boards, and what can be bought. Pure.
 // Saved inside the work object as `hangar`:
-// { plane: id, planes: [ids owned], upgrades: [ids fitted], paint: id, paints: [ids owned] }.
+// { v: 2, fleet: [{ id: 'a1', type: 'beaver', registration: 'C-GFLT' }], flown: id of the aircraft flown,
+//   upgrades: [ids fitted], paint: id, paints: [ids owned] }.
+// A save without `v` (before PLAN 59) lists types: { plane: type flown, planes: [types owned], ... }; it is turned into
+// the fleet as it is read (restoreHangar).
 import { BOARD_JOBS } from './config.js';
-import { PAINTS, PLANES, RENAMED_PLANES, START_PAINT, START_PLANE, UPGRADES } from './hangar-config.js';
+import { companyRegistration } from './company-model.js';
+import { FLEET, PAINTS, PLANES, RENAMED_PLANES, START_PAINT, START_PLANE, UPGRADES } from './hangar-config.js';
 
-/** A journey's first hangar: the starting aircraft, nothing fitted. */
+const AIRCRAFT_ID_PREFIX = 'a';
+const AIRCRAFT_ID = /^a[1-9][0-9]*$/;
+
+/** A journey's first hangar: the starting aircraft with the first registration, nothing fitted. */
 export function createHangar() {
-  return { plane: START_PLANE, planes: [START_PLANE], upgrades: [], paint: START_PAINT, paints: [START_PAINT] };
+  const first = { id: AIRCRAFT_ID_PREFIX + 1, type: START_PLANE, registration: FLEET.FIRST_REGISTRATION };
+  return { v: FLEET.VERSION, fleet: [first], flown: first.id, upgrades: [], paint: START_PAINT, paints: [START_PAINT] };
 }
 
 function upgradeById(id) {
@@ -16,6 +24,10 @@ function upgradeById(id) {
 
 function paintById(id) {
   return PAINTS.find(paint => paint.id === id) || null;
+}
+
+function isPlainObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 /** Known ids of a saved list, each once, in the list's order. */
@@ -32,18 +44,118 @@ export function planeIdNow(id) {
   return Object.prototype.hasOwnProperty.call(RENAMED_PLANES, id) ? RENAMED_PLANES[id] : id;
 }
 
+function isPlaneType(type) {
+  return Object.prototype.hasOwnProperty.call(PLANES, type);
+}
+
+/* ---- the fleet ---- */
+
+/** The owned aircraft with this id ('a2'), or null. */
+export function aircraftById(hangar, id) {
+  return hangar.fleet.find(aircraft => aircraft.id === id) || null;
+}
+
+/** The aircraft the pilot flies: { id, type, registration }. */
+export function flownAircraft(hangar) {
+  return aircraftById(hangar, hangar.flown);
+}
+
+/** The type of the aircraft the pilot flies ('beaver' | 'seaeagle'). */
+export function flownType(hangar) {
+  return flownAircraft(hangar).type;
+}
+
+/** Does the fleet hold an aircraft of this type? */
+export function ownsType(hangar, type) {
+  return hangar.fleet.some(aircraft => aircraft.type === type);
+}
+
+/** The aircraft owned and not flown, in the fleet's order: what Coast Air's captains may be given (a later step). */
+export function freeAircraft(hangar) {
+  return hangar.fleet.filter(aircraft => aircraft.id !== hangar.flown);
+}
+
+/** Every registration the fleet carries. */
+export function fleetRegistrations(hangar) {
+  return hangar.fleet.map(aircraft => aircraft.registration);
+}
+
 /**
- * The hangar from what the store gave back: unknown aircraft and upgrades are dropped, the starting aircraft is
- * always owned, and an aircraft that has been replaced since the save is the one that replaced it (owned or flown).
+ * The owned aircraft `id` names: an aircraft's id ('a2'), or a type ('seaeagle': the aircraft flown when it is of that
+ * type, else the first of that type in the fleet). null when none.
  */
-export function restoreHangar(saved) {
+export function aircraftFor(hangar, id) {
+  const own = aircraftById(hangar, id);
+  if (own || !isPlaneType(id)) return own;
+  const flown = flownAircraft(hangar);
+  return flown.type === id ? flown : hangar.fleet.find(aircraft => aircraft.type === id) || null;
+}
+
+function nextAircraftId(fleet) {
+  let most = 0;
+  for (const aircraft of fleet) most = Math.max(most, Number(aircraft.id.slice(AIRCRAFT_ID_PREFIX.length)));
+  return AIRCRAFT_ID_PREFIX + (most + 1);
+}
+
+/** The next registration of the family after the first: none the fleet has, none in `taken` (Coast Air's pilots' aircraft). */
+function nextRegistration(fleet, taken) {
+  return companyRegistration(FLEET.FIRST_REGISTRATION, fleet.map(aircraft => aircraft.registration).concat(taken || []));
+}
+
+/** A new aircraft of `type` for the fleet (not added to it): the next id and registration. */
+function newAircraft(fleet, type, taken) {
+  return { id: nextAircraftId(fleet), type, registration: nextRegistration(fleet, taken) };
+}
+
+/* ---- restoring a save ---- */
+
+/** A saved fleet item as it can be kept, or null: a well-formed id, a known type (an Otter is a Sea Eagle), a registration, none repeated. */
+function restoreAircraft(saved, fleet) {
+  if (!isPlainObject(saved) || typeof saved.id !== 'string' || !AIRCRAFT_ID.test(saved.id)) return null;
+  const type = planeIdNow(saved.type);
+  if (!isPlaneType(type) || typeof saved.registration !== 'string' || !saved.registration) return null;
+  if (fleet.some(aircraft => aircraft.id === saved.id || aircraft.registration === saved.registration)) return null;
+  return { id: saved.id, type, registration: saved.registration };
+}
+
+/** The fleet of a save of this version: its aircraft that can be kept, at most MAX_AIRCRAFT. -> { fleet, flown }, or null when none. */
+function restoreFleet(saved) {
+  const fleet = [];
+  for (const item of Array.isArray(saved.fleet) ? saved.fleet : []) {
+    const aircraft = fleet.length < FLEET.MAX_AIRCRAFT ? restoreAircraft(item, fleet) : null;
+    if (aircraft) fleet.push(aircraft);
+  }
+  if (!fleet.length) return null;
+  return { fleet, flown: fleet.some(aircraft => aircraft.id === saved.flown) ? saved.flown : fleet[0].id };
+}
+
+/**
+ * The fleet of a save before PLAN 59, which listed the types owned and the one flown: one aircraft of each type owned
+ * (the starting one always, an Otter as the Sea Eagle), in the save's order. The one flown keeps the first registration
+ * (C-GFLT, what its model wears); the others take the next ones of the family, past any in `taken` (Coast Air's pilots'
+ * aircraft). -> { fleet, flown }.
+ */
+function fleetOfTypes(saved, taken) {
+  const types = knownIds([START_PLANE].concat(Array.isArray(saved.planes) ? saved.planes.map(planeIdNow) : []), isPlaneType);
+  const flownIndex = Math.max(0, types.indexOf(planeIdNow(saved.plane)));
+  const fleet = types.map((type, i) => ({ id: AIRCRAFT_ID_PREFIX + (i + 1), type, registration: '' }));
+  fleet[flownIndex].registration = FLEET.FIRST_REGISTRATION;
+  for (const aircraft of fleet) {
+    if (!aircraft.registration) aircraft.registration = nextRegistration(fleet.filter(other => other.registration), taken);
+  }
+  return { fleet, flown: fleet[flownIndex].id };
+}
+
+/**
+ * The hangar from what the store gave back: unknown aircraft, upgrades and paints are dropped; an aircraft that has
+ * been replaced since the save is the one that replaced it. A save before the fleet (no `v`) is turned into one
+ * (fleetOfTypes); `taken` is the registrations Coast Air's pilots' aircraft carry, which the fleet then keeps clear of.
+ */
+export function restoreHangar(saved, taken) {
   const hangar = createHangar();
-  if (!saved || typeof saved !== 'object') return hangar;
-  const planes = Array.isArray(saved.planes) ? saved.planes.map(planeIdNow) : [];
-  const flown = planeIdNow(saved.plane);
-  hangar.planes = knownIds([START_PLANE].concat(planes), id => !!PLANES[id]);
+  if (!isPlainObject(saved)) return hangar;
+  Object.assign(hangar, (saved.v === FLEET.VERSION && restoreFleet(saved)) || fleetOfTypes(saved, taken));
   hangar.upgrades = knownIds(saved.upgrades, id => !!upgradeById(id));
-  if (hangar.planes.indexOf(flown) >= 0) hangar.plane = flown;
   hangar.paints = knownIds([START_PAINT].concat(saved.paints), id => !!paintById(id));
   if (hangar.paints.indexOf(saved.paint) >= 0) hangar.paint = saved.paint;
   return hangar;
@@ -55,7 +167,7 @@ function fitted(hangar) {
 
 /** What the aircraft carries on a job and how many jobs a board offers it: { cargoKg, seats, boardJobs }. */
 export function capacityOf(hangar) {
-  const plane = PLANES[hangar.plane];
+  const plane = PLANES[flownType(hangar)];
   const out = { cargoKg: plane.cargoKg, seats: plane.seats, boardJobs: BOARD_JOBS };
   for (const upgrade of fitted(hangar)) {
     out.cargoKg += upgrade.cargoKg || 0;
@@ -70,7 +182,7 @@ export function capacityOf(hangar) {
  * drag multiply). With the starting aircraft and no upgrades this is exactly the standard airframe.
  */
 export function fitOf(hangar, defaultFit) {
-  const fit = Object.assign({}, defaultFit, PLANES[hangar.plane].fit);
+  const fit = Object.assign({}, defaultFit, PLANES[flownType(hangar)].fit);
   for (const upgrade of fitted(hangar)) {
     fit.maxTakeoffMassKg += upgrade.cargoKg || 0;
     fit.maxCargoKg += upgrade.cargoKg || 0;
@@ -110,8 +222,9 @@ export function paintNameOf(paintId, planeId) {
  * standard look. The factory paint of any type is paint null: the model as it is built.
  */
 export function lookOf(hangar) {
-  const shape = PLANES[hangar.plane].look;
-  const colors = paintColorsOf(hangar.paint, hangar.plane);
+  const type = flownType(hangar);
+  const shape = PLANES[type].look;
+  const colors = paintColorsOf(hangar.paint, type);
   if (!shape && !colors) return null;
   return Object.assign({}, shape, { paint: colors });
 }
@@ -130,33 +243,43 @@ export function showsHangarOnMenu(facts) {
   return facts.mode === 'menu' && facts.taskId == null && !facts.crashed;
 }
 
-/** The item with this id: { kind: 'plane' | 'upgrade' | 'paint', item, owned }, or null. */
+/** The item with this id: { kind: 'plane' | 'upgrade' | 'paint', item, owned } (an aircraft type is never owned: one more can be bought), or null. */
 function find(hangar, id) {
-  if (PLANES[id]) return { kind: 'plane', item: PLANES[id], owned: hangar.planes.indexOf(id) >= 0 };
+  if (isPlaneType(id)) return { kind: 'plane', item: PLANES[id], owned: false };
   const paint = paintById(id);
   if (paint) return { kind: 'paint', item: paint, owned: hangar.paints.indexOf(id) >= 0 };
   const upgrade = upgradeById(id);
   return upgrade ? { kind: 'upgrade', item: upgrade, owned: hangar.upgrades.indexOf(id) >= 0 } : null;
 }
 
+/** Is the fleet at its limit (FLEET.MAX_AIRCRAFT)? */
+export function fleetFull(hangar) {
+  return hangar.fleet.length >= FLEET.MAX_AIRCRAFT;
+}
+
 /**
- * What stands in the way of buying `id` (an upgrade, an aircraft or a paint), or null when it can be bought:
- * 'unknown' | 'owned' | 'away' (not at a dock) | 'loaded' (an aircraft cannot be changed with a job
- * aboard) | 'money'. facts: { moneyUsd, atDock, hasJob }.
+ * What stands in the way of buying `id` (an upgrade, an aircraft type or a paint), or null when it can be bought:
+ * 'unknown' | 'owned' (an upgrade or a paint) | 'full' (the fleet holds FLEET.MAX_AIRCRAFT) | 'away' (not at a dock) |
+ * 'loaded' (an aircraft cannot be changed with a job aboard) | 'money'. facts: { moneyUsd, atDock, hasJob }.
  */
 export function buyBlock(hangar, id, facts) {
   const found = find(hangar, id);
   if (!found) return 'unknown';
   if (found.owned) return 'owned';
+  if (found.kind === 'plane' && fleetFull(hangar)) return 'full';
   if (!facts.atDock) return 'away';
   if (found.kind === 'plane' && facts.hasJob) return 'loaded';
   return facts.moneyUsd >= found.item.priceUsd ? null : 'money';
 }
 
-/** What stands in the way of changing to the owned aircraft `id`, or null: 'unknown' | 'flying' (it is the one flown) | 'away' | 'loaded'. */
+/**
+ * What stands in the way of changing to the owned aircraft `id` (its id, or a type: aircraftFor), or null:
+ * 'unknown' | 'flying' (it is the one flown) | 'away' | 'loaded'. Any aircraft owned can be flown from any dock.
+ */
 export function flyBlock(hangar, id, facts) {
-  if (!PLANES[id] || hangar.planes.indexOf(id) < 0) return 'unknown';
-  if (hangar.plane === id) return 'flying';
+  const aircraft = aircraftFor(hangar, id);
+  if (!aircraft) return 'unknown';
+  if (aircraft.id === hangar.flown) return 'flying';
   if (!facts.atDock) return 'away';
   return facts.hasJob ? 'loaded' : null;
 }
@@ -173,12 +296,17 @@ export function usePaint(hangar, id) {
   hangar.paint = id;
 }
 
-/** Buys `id` (the money is the caller's business): an upgrade is fitted, an aircraft is owned and flown, a paint is owned and put on. -> its price. */
-export function buy(hangar, id) {
+/**
+ * Buys `id` (the money is the caller's business): an upgrade is fitted; an aircraft type adds a new aircraft to the
+ * fleet, with the next registration clear of `taken` (Coast Air's pilots' aircraft), and it is flown; a paint is owned
+ * and put on. -> its price.
+ */
+export function buy(hangar, id, taken) {
   const found = find(hangar, id);
   if (found.kind === 'plane') {
-    hangar.planes.push(id);
-    hangar.plane = id;
+    const aircraft = newAircraft(hangar.fleet, id, taken);
+    hangar.fleet.push(aircraft);
+    hangar.flown = aircraft.id;
   } else if (found.kind === 'paint') {
     hangar.paints.push(id);
     hangar.paint = id;
@@ -188,12 +316,12 @@ export function buy(hangar, id) {
   return found.item.priceUsd;
 }
 
-/** Changes to an owned aircraft. */
+/** Changes to an owned aircraft (its id, or a type: aircraftFor). */
 export function fly(hangar, id) {
-  hangar.plane = id;
+  hangar.flown = aircraftFor(hangar, id).id;
 }
 
-/** The price of an upgrade, an aircraft or a paint, or null for an unknown id. */
+/** The price of an upgrade, an aircraft type or a paint, or null for an unknown id. */
 export function priceOf(id) {
   const found = find(createHangar(), id);
   return found ? found.item.priceUsd : null;

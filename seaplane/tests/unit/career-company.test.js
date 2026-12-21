@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { HIRE_USD, HOLD_MAX_S, RUN, VISUAL } from '../../js/features/career/company-config.js';
 import {
   advanceCompany, changeRoute, companyRegistration, createCompany, hireBlock, hirePilot, hirePriceUsd, nextPilotName,
-  alongPath, pilotNow, ratePerHourUsd, restoreCompany, routeEarnings, routeKm, runKm, runPayUsd, runTimes, validRoute,
+  pilotRegistrations, alongPath, pilotNow, ratePerHourUsd, restoreCompany, routeEarnings, routeKm, runKm, runPayUsd, runTimes, validRoute,
 } from '../../js/features/career/company-model.js';
 import {
   nextFlightFor, placeAllowed, shouldHide, sightOf, wantedStart,
@@ -68,6 +68,11 @@ test('names follow the journey seed; registrations are the player\'s family and 
   assert.equal(companyRegistration('C-GFLA', []), 'C-GFLB', 'never the player\'s own');
   assert.equal(companyRegistration('C-FXYZ', ['C-FXYA']), 'C-FXYB');
   assert.equal(companyRegistration(null, []), 'C-GFLA');
+  // the hangar's fleet carries registrations of the same family: a pilot's aircraft takes none of them
+  const withFleet = createCompany();
+  hirePilot(withFleet, ROUTE, Object.assign({}, OPTIONS, { taken: ['C-GFLT', 'C-GFLA', 'C-GFLB'] }));
+  hirePilot(withFleet, ROUTE, Object.assign({}, OPTIONS, { taken: ['C-GFLT', 'C-GFLA', 'C-GFLB'] }));
+  assert.deepEqual(pilotRegistrations(withFleet), ['C-GFLC', 'C-GFLD']);
 });
 
 test('played time: the run goes dock, depart, cruise, arrive; it is paid on arrival and the pilot turns round', () => {

@@ -10,14 +10,14 @@
 //   where:     the pose to resume (pose-model.js), or null for home
 //   earnedUsd: what the pay slips came to, all told (a total for the logbook; never spent from)
 //   streak:    deliveries in a row without a crash
-//   hangar:    the aircraft owned and flown and the upgrades fitted (hangar-model.js)
+//   hangar:    the fleet of aircraft owned, the one flown and the upgrades fitted (hangar-model.js)
 //   outlook:   the conditions each card of this round's boards was drawn in (outlook-model.js), so its bonus stays
 //   legs, legOpen, quietLegs, event: the flight legs flown and the event of this one (events-model.js)
 //   call:      a distress call offered or taken in flight (events-model.js), or null
 //   trouble:   the aircraft's trouble (a rough engine, a fuel leak: the aircraft service's record), or null
 //   company:   Coast Air, the pilots hired and their runs on played time (company-model.js)
 import { START_MONEY_USD, WORK_VERSION } from './config.js';
-import { createCompany, restoreCompany } from './company-model.js';
+import { createCompany, pilotRegistrations, restoreCompany } from './company-model.js';
 import { createHangar, restoreHangar } from './hangar-model.js';
 import { EVENT_QUIET_START_LEGS } from './config.js';
 import { restoreCall, restoreEvent } from './events-model.js';
@@ -100,6 +100,7 @@ function restoreSlip(slip) {
 export function restoreWork(saved) {
   const work = createWork();
   if (!isPlainObject(saved)) return work;
+  const company = restoreCompany(saved.company);
   return Object.assign(work, {
     started: saved.started === true,
     seed: finiteOr(saved.seed, 0) >>> 0,
@@ -114,7 +115,8 @@ export function restoreWork(saved) {
     jobsDone: countOr0(saved.jobsDone),
     earnedUsd: Math.max(0, finiteOr(saved.earnedUsd, 0)),
     streak: countOr0(saved.streak),
-    hangar: restoreHangar(saved.hangar),
+    // an older hangar becomes a fleet whose registrations keep clear of the pilots' aircraft
+    hangar: restoreHangar(saved.hangar, pilotRegistrations(company)),
     outlook: restoreOutlook(saved.outlook),
     legs: countOr0(saved.legs),
     legOpen: saved.legOpen === true,
@@ -122,7 +124,7 @@ export function restoreWork(saved) {
     event: restoreEvent(saved.event),
     call: restoreCall(saved.call),
     trouble: isPlainObject(saved.trouble) ? saved.trouble : null,
-    company: restoreCompany(saved.company),
+    company,
   });
 }
 

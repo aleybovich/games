@@ -1,7 +1,7 @@
-// The Work tab's hangar: the aircraft flown in a line, then the aircraft types and the upgrades, each a
-// row with its name, what it does, its price and a Buy or Fly button, and the paints as a row of chips.
-// The aircraft come first: the next one is what the pilot saves for. DOM only; what to show comes from
-// menu-model.js hangarModel().
+// The Work tab's hangar: the aircraft flown in a line, then the fleet (a row per aircraft owned: its type and
+// registration, Flying or a Fly button), the aircraft types to buy and the upgrades (each a row with its name, what it
+// does, its price and a Buy button), and the paints as a row of chips. The aircraft come first: the next one is what
+// the pilot saves for. DOM only; what to show comes from menu-model.js hangarModel().
 import { button, el } from './board-view.js';
 
 const STATE_TEXT = { fitted: 'Fitted', flying: 'Flying' };
@@ -33,6 +33,21 @@ function paintChip(item, actions) {
   return node;
 }
 
+/** An aircraft of the fleet: its type and registration, Flying or a Fly button. */
+function fleetRow(item, actions) {
+  const node = el('div', 'wk-card wk-fleet wk-hangar-' + item.state);
+  node.dataset.item = item.id;
+  node.dataset.type = item.type;
+  const main = el('div', 'wk-main');
+  const top = el('div', 'wk-l1');
+  top.append(el('b', null, item.name), el('span', 'wk-reg', item.registration));
+  if (STATE_TEXT[item.state]) top.append(el('span', 'wk-tag wk-tag-have', STATE_TEXT[item.state]));
+  main.append(top, el('div', 'wk-l2', item.effect));
+  node.append(main);
+  if (item.button) node.append(button('go wk-accept wk-buy', item.button, () => actions[item.state](item.id)));
+  return node;
+}
+
 function paintList(title, chips, actions) {
   const box = el('div', 'wk-paints');
   box.append(el('div', 'wk-label wk-list-title', title));
@@ -42,16 +57,27 @@ function paintList(title, chips, actions) {
   return box;
 }
 
-function list(title, rows, actions) {
+function list(title, rows, actions, draw) {
   const box = el('div', 'wk-cards wk-hangar-list');
   box.append(el('div', 'wk-label wk-list-title', title));
-  for (const item of rows) box.append(row(item, actions));
+  for (const item of rows) box.append((draw || row)(item, actions));
   return box;
 }
 
-/** Fills `pane` (under the heading). model: menu-model.js hangarModel(); actions: { buy(id), fly(id), use(id): put on a paint }. */
+/** The aircraft types to buy, or the line that says the hangar is full. */
+function buyList(model, actions) {
+  const box = list(model.buyTitle, model.planes, actions);
+  if (model.full) box.append(el('p', 'wk-note wk-hangar-full', model.full));
+  return box;
+}
+
+/**
+ * Fills `pane` (under the heading). model: menu-model.js hangarModel(); actions: { buy(id): a type, an upgrade or a
+ * paint, fly(id): an aircraft of the fleet, use(id): put on a paint }.
+ */
 export function renderHangar(pane, model, actions) {
   pane.append(el('p', 'wk-note wk-aircraft', model.aircraft));
   if (model.note) pane.append(el('p', 'wk-note wk-hangar-note', model.note));
-  pane.append(list('Aircraft', model.planes, actions), list('Upgrades', model.upgrades, actions), paintList('Paint', model.paints, actions));
+  pane.append(list(model.fleetTitle, model.fleet, actions, fleetRow), buyList(model, actions), list('Upgrades', model.upgrades, actions),
+    paintList('Paint', model.paints, actions));
 }

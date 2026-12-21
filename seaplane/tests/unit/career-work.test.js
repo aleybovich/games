@@ -217,3 +217,19 @@ test('poses: on the water at rest, in the air level; resuming keeps height and s
   assert.equal(resumePlan(Object.assign({}, air, { y: 3 }), -40).y, RESUME_MIN_CLEARANCE_M, 'over water: above the sea');
   assert.equal(resumePlan(null, 0), null);
 });
+
+test('a journey saved before the fleet: its aircraft become the fleet, their registrations clear of Coast Air\'s pilots\'', () => {
+  const pilot = (id, registration) => ({
+    id, name: 'Erik' + id, registration, route: { a: HOME, b: CABIN }, dir: 0, runStartS: 0, runs: 2, earnedUsd: 900,
+  });
+  const work = restoreWork({
+    started: true,
+    money: 4000,
+    hangar: { plane: 'seaeagle', planes: ['beaver', 'seaeagle'], upgrades: ['pod'], paint: 'classic', paints: ['classic'] },
+    company: { v: 1, clockS: 100, earnedUsd: 1800, runs: 4, pilots: [pilot('p1', 'C-GFLA'), pilot('p2', 'C-GFLB')] },
+  });
+  assert.deepEqual(work.hangar.fleet, [{ id: 'a1', type: 'beaver', registration: 'C-GFLC' }, { id: 'a2', type: 'seaeagle', registration: 'C-GFLT' }]);
+  assert.equal(work.hangar.flown, 'a2', 'the Sea Eagle flown keeps C-GFLT');
+  assert.deepEqual(work.company.pilots.map(p => [p.id, p.registration, p.runs]), [['p1', 'C-GFLA', 2], ['p2', 'C-GFLB', 2]], 'the pilots as they were');
+  assert.deepEqual(restoreWork(JSON.parse(JSON.stringify(work))), work, 'converted once: saved and read again it is the same');
+});

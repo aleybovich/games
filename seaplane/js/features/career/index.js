@@ -9,7 +9,7 @@
 // (sightseers, survivors, the mechanic, the dock hands) are the missions feature's, through its 'missions' service.
 import { LEVEL_DEFAULT, LEVELS, LEVEL_SETTING_ID, LEVEL_SETTING_LABEL, STORE_KEY, WORK_TASK_ID } from './config.js';
 import { nextGoal } from './goal-model.js';
-import { capacityOf } from './hangar-model.js';
+import { capacityOf, flownAircraft, flownType, freeAircraft } from './hangar-model.js';
 import { discoveredCount, restoreSites, serializeSites } from './sites-model.js';
 import { createDiscovery } from './discovery-wiring.js';
 import { installDockSocks } from './dock-sock-wiring.js';
@@ -69,7 +69,10 @@ function workService(journey, docks, levelId, company) {
     accept: journey.accept,
     unload: journey.deliver,
     dropJob: journey.drop,
-    hangar: () => Object.assign(copy(work.hangar), { capacity: capacityOf(work.hangar) }),
+    hangar: () => Object.assign(copy(work.hangar), {
+      plane: flownType(work.hangar), registration: flownAircraft(work.hangar).registration, capacity: capacityOf(work.hangar),
+    }),
+    freeAircraft: () => copy(freeAircraft(work.hangar)),
     buy: journey.buy,
     fly: journey.fly,
     paint: journey.paint,

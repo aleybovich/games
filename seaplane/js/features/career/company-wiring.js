@@ -11,7 +11,7 @@ import { createCompanyLayer } from './company-map-view.js';
 import { renderCompany } from './company-view.js';
 import { dockOfCabin } from './dock-wiring.js';
 import { signedMoney } from './format-model.js';
-import { wornColorsOf } from './hangar-model.js';
+import { fleetRegistrations, wornColorsOf } from './hangar-model.js';
 
 const TRAFFIC = 'traffic';
 const TAG_PREFIX = 'company:';
@@ -220,7 +220,9 @@ export function createCompany(sim, journey, docks, discovery, level) {
     const block = hireBlock(company(), known, { moneyUsd: work.money, atDock: atDock() });
     if (block) return block;
     if (!journey.spend(hirePriceUsd(company()), 'company')) return 'money';
-    const pilot = hirePilot(company(), known, { seed: work.seed, playerRegistration: sim.aircraft.registration() });
+    // the aircraft comes with the pilot: a registration of the family that no aircraft of the hangar's fleet carries
+    const taken = fleetRegistrations(work.hangar);
+    const pilot = hirePilot(company(), known, { seed: work.seed, playerRegistration: sim.aircraft.registration(), taken });
     journey.saveHere();
     const service = traffic();
     if (service && showing()) {

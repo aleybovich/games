@@ -9,7 +9,7 @@ import {
 } from '../../../js/features/career/config.js';
 import { PLANES, UPGRADES } from '../../../js/features/career/hangar-config.js';
 import { boardAt } from '../../../js/features/career/board-model.js';
-import { capacityOf, createHangar } from '../../../js/features/career/hangar-model.js';
+import { buy, capacityOf, createHangar, flownType } from '../../../js/features/career/hangar-model.js';
 import { quietConditions } from '../../../js/features/career/outlook-model.js';
 import { deliverySlip, offeredPay } from '../../../js/features/career/pay-model.js';
 import { seededRandom } from '../../../js/features/career/rand-model.js';
@@ -96,7 +96,7 @@ function pickGrade(rand, pilot) {
 
 /** Cruise in km per minute of the hangar's aircraft with its upgrades. */
 function cruiseKmPerMin(hangar) {
-  let kt = 95 + (hangar.plane === 'seaeagle' ? SPEED_UP_KT.seaEagle : 0);
+  let kt = 95 + (flownType(hangar) === 'seaeagle' ? SPEED_UP_KT.seaEagle : 0);
   for (const id of hangar.upgrades) kt += SPEED_UP_KT[id] || 0;
   return kt * KM_PER_MIN_PER_KT;
 }
@@ -107,15 +107,6 @@ export const PLANS = {
   radioThenSeaEagle: ['radio', 'seaeagle'],
   goalLine: UPGRADES.map(item => item.id).sort((a, b) => PRICES[a] - PRICES[b]).concat(['seaeagle']),
 };
-
-function buy(hangar, id) {
-  if (id === 'seaeagle') {
-    hangar.planes.push('seaeagle');
-    hangar.plane = 'seaeagle';
-  } else {
-    hangar.upgrades.push(id);
-  }
-}
 
 function bestPay(cards) {
   return cards.reduce((best, card) => (offeredPay(card) > offeredPay(best) ? card : best));

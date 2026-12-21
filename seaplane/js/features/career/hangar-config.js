@@ -1,9 +1,10 @@
-// The hangar's numbers (PLAN 1.2): the aircraft types and the upgrades money buys. The effects quoted
+// The hangar's numbers (PLAN 1.2, PLAN 59): the aircraft types, the fleet, and the upgrades money buys. The effects quoted
 // to the pilot were measured in the flight physics (take-off run and cruise of every item).
 // _USD dollars, _KG kilograms.
 
 /**
- * Aircraft types. cargoKg and seats are what a board offers the type (the heaviest supply load, the
+ * Aircraft types. priceUsd is what one more of the type costs (the fleet holds any number of each, FLEET): the
+ * journey's first Beaver is its start and costs nothing. cargoKg and seats are what a board offers the type (the heaviest supply load, the
  * most passengers). fit is what differs from the standard airframe (aircraft.fit, ARCHITECTURE 4.13):
  * nothing for the Beaver, which is the aircraft every other mode flies.
  * The Sea Eagle, a twin turboprop, carries twice the load and cruises faster, but is heavy: fully loaded it
@@ -23,7 +24,7 @@ export const PLANES = {
   beaver: {
     id: 'beaver',
     name: 'Beaver',
-    priceUsd: 0,
+    priceUsd: 4000,
     cargoKg: 400,
     seats: 4,
     effect: '400 kg or 4 seats. Gets out of the shortest bays.',
@@ -48,6 +49,16 @@ export const PLANES = {
 export const RENAMED_PLANES = { otter: 'seaeagle' };
 /** The aircraft a journey starts with. */
 export const START_PLANE = 'beaver';
+
+/**
+ * The fleet (PLAN 59): each aircraft owned is an item of its own, { id, type, registration }, and the pilot flies one of
+ * them. At most MAX_AIRCRAFT, of any types; none is sold. FIRST_REGISTRATION is the journey's first aircraft's (the one
+ * painted on the player's model, sim.aircraft.registration()); every later one is of its family with the last letter
+ * changed (company-model.js companyRegistration: C-GFLA, C-GFLB, C-GFLC, C-GFLD), never one the fleet or a Coast Air
+ * pilot's aircraft has already. The hangar's save carries VERSION; a save without it lists types (`planes`) and is
+ * turned into the fleet once, as it is read (hangar-model.js restoreHangar).
+ */
+export const FLEET = Object.freeze({ MAX_AIRCRAFT: 5, FIRST_REGISTRATION: 'C-GFLT', VERSION: 2 });
 
 /**
  * Upgrades, in the order the hangar lists them. They stay fitted when the pilot changes aircraft.

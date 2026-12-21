@@ -14,6 +14,7 @@ import {
 } from './config.js';
 import { boardAt } from './board-model.js';
 import { km, money, paidText } from './format-model.js';
+import { pilotRegistrations } from './company-model.js';
 import { buy, buyBlock, capacityOf, fitSpecOf, fly, flyBlock, paintBlock, priceOf, showsHangarOnMenu, usePaint } from './hangar-model.js';
 import { endLeg } from './events-model.js';
 import { cargoText, jobTitle } from './job-model.js';
@@ -248,19 +249,22 @@ export function createJourney(sim, state, save, docks, discovery, level, skills)
     return { moneyUsd: work.money, atDock: working() && !!docks.current(), hasJob: !!work.job };
   }
 
-  /** Buys an upgrade (fitted at once), an aircraft (flown at once) or a paint (put on at once) at a dock. -> null, or why not (hangar-model.js buyBlock). */
+  /**
+   * Buys an upgrade (fitted at once), an aircraft (a new one for the fleet, flown at once; its registration clear of
+   * Coast Air's pilots' aircraft) or a paint (put on at once) at a dock. -> null, or why not (hangar-model.js buyBlock).
+   */
   function buyItem(id) {
     const block = buyBlock(work.hangar, id, hangarFacts());
     if (block) return block;
     spend(work, priceOf(id));
-    buy(work.hangar, id);
+    buy(work.hangar, id, pilotRegistrations(work.company));
     equip();
     moneyMoved(-priceOf(id), 'hangar');
     sim.emit('career:bought', { id, hangar: copy(work.hangar) });
     return null;
   }
 
-  /** Changes to an aircraft the pilot owns, at a dock with no job aboard. -> null, or why not (flyBlock). */
+  /** Changes to an aircraft the pilot owns (its id, or a type), at a dock with no job aboard. -> null, or why not (flyBlock). */
   function flyPlane(id) {
     const block = flyBlock(work.hangar, id, hangarFacts());
     if (block) return block;

@@ -175,15 +175,21 @@ export function companyRegistration(playerRegistration, taken) {
   return prefix + REGISTRATION_LAST_LETTERS[0];
 }
 
+/** The registrations the pilots' aircraft carry. */
+export function pilotRegistrations(company) {
+  return company.pilots.map(p => p.registration);
+}
+
 /**
  * Hires the next pilot on `route` (the caller has checked hireBlock and taken the price): they start their first run
- * at the route's first dock now. options: { seed (the journey's), playerRegistration }. -> the pilot.
+ * at the route's first dock now. options: { seed (the journey's), playerRegistration, taken (registrations in use
+ * elsewhere: the hangar's fleet) }. -> the pilot.
  */
 export function hirePilot(company, route, options) {
   const pilot = {
     id: 'p' + (company.pilots.length + 1),
     name: nextPilotName(company, options.seed),
-    registration: companyRegistration(options.playerRegistration, company.pilots.map(p => p.registration)),
+    registration: companyRegistration(options.playerRegistration, pilotRegistrations(company).concat(options.taken || [])),
     route: validRoute(route),
     dir: 0,
     runStartS: company.clockS,

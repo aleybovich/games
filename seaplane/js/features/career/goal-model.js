@@ -4,6 +4,7 @@ import { COMPANY_NAME, COMPANY_TOTAL } from './company-config.js';
 import { hirePriceUsd } from './company-model.js';
 import { money } from './format-model.js';
 import { PLANES, UPGRADES } from './hangar-config.js';
+import { ownsType } from './hangar-model.js';
 
 const TOTAL_JOBS = { id: 'work-jobs', label: 'Jobs' };
 const TOTAL_EARNED = { id: 'work-earned', label: 'Earned' };
@@ -17,8 +18,9 @@ function wares() {
   return list;
 }
 
+/** An upgrade fitted, or an aircraft type the fleet has one of (a second of a type is never the goal). */
 function owned(hangar, id) {
-  return hangar.planes.indexOf(id) >= 0 || hangar.upgrades.indexOf(id) >= 0;
+  return ownsType(hangar, id) || hangar.upgrades.indexOf(id) >= 0;
 }
 
 /** The next pilot for the company (company-model.js), as a ware: null once every pilot is hired (or without a company). */

@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { goalText, nextGoal, workTotals } from '../../js/features/career/goal-model.js';
 import { PLANES, UPGRADES } from '../../js/features/career/hangar-config.js';
-import { createHangar } from '../../js/features/career/hangar-model.js';
+import { buy, createHangar } from '../../js/features/career/hangar-model.js';
 import { createCompany } from '../../js/features/career/company-model.js';
 import { paneModel } from '../../js/features/career/menu-model.js';
 import { acceptJob, createWork, deliverJob, restoreWork } from '../../js/features/career/work-model.js';
@@ -28,14 +28,21 @@ test('with the money in hand the line says so; an aircraft takes its article', (
   assert.equal(nextGoal(hangar, 8800).id, 'seaeagle');
 });
 
-test('everything bought: no goal, no line', () => {
-  const hangar = { plane: 'seaeagle', planes: Object.keys(PLANES), upgrades: ALL_UPGRADES.slice() };
+/** A hangar with one of each aircraft type and every upgrade. */
+function boughtOut() {
+  const hangar = createHangar();
+  for (const id of Object.keys(PLANES).concat(ALL_UPGRADES)) buy(hangar, id);
+  return hangar;
+}
+
+test('everything bought: no goal, no line; a second aircraft of a type is never the goal', () => {
+  const hangar = boughtOut();
   assert.equal(nextGoal(hangar, 0), null);
   assert.equal(goalText(null), null);
 });
 
 test('with the hangar bought out the goal is the next pilot for Coast Air, until all three are hired', () => {
-  const hangar = { plane: 'seaeagle', planes: Object.keys(PLANES), upgrades: ALL_UPGRADES.slice() };
+  const hangar = boughtOut();
   const company = createCompany();
   assert.equal(goalText(nextGoal(hangar, 2000, company)), 'Next: a pilot for Coast Air · $10,000 to go');
   assert.equal(goalText(nextGoal(hangar, 12000, company)), 'Next: a pilot for Coast Air · ready to hire under Company');

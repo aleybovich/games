@@ -243,9 +243,9 @@ test('the Sea Eagle is a model of its own: a 19.8 m wing, two propellers, its fl
   game.assertNoErrors();
 });
 
-test('the hangar: aircraft first, then the upgrades, then the paints as chips', async () => {
+test('the hangar: the aircraft owned first, then those to buy, the upgrades, then the paints as chips', async () => {
   const hangar = await game.evaluate(openHangar);
-  assert.deepEqual(hangar.order, ['Aircraft', 'Upgrades', 'Paint']);
+  assert.deepEqual(hangar.order, ['Your aircraft · 2 of 5', 'Buy an aircraft', 'Upgrades', 'Paint']);
   assert.deepEqual(hangar.chips.map(chip => chip.id), PAINT_IDS);
   assert.match(hangar.chips[0].text, /^Red & white On$/i);
   assert.equal(hangar.chips[0].disabled, true, 'the paint worn is not a button');
@@ -255,7 +255,7 @@ test('the hangar: aircraft first, then the upgrades, then the paints as chips', 
   }
   const fits = await game.evaluate(() => {
     const pane = document.querySelector('.work');
-    const seaEagle = document.querySelector('.wk-card[data-item="seaeagle"]').getBoundingClientRect();
+    const seaEagle = document.querySelector('.wk-fleet[data-type="seaeagle"]').getBoundingClientRect();
     return { overflowX: pane.scrollWidth > pane.clientWidth + 1, seaEagleBottom: seaEagle.bottom, viewport: window.innerHeight };
   });
   assert.equal(fits.overflowX, false);
@@ -271,14 +271,19 @@ test('the hangar: aircraft first, then the upgrades, then the paints as chips', 
 
   await game.setSize('phone');
   const phone = await game.evaluate(() => {
-    const bottom = id => document.querySelector('.wk-card[data-item="' + id + '"]').getBoundingClientRect().bottom;
+    const bottom = selector => document.querySelector(selector).getBoundingClientRect().bottom;
     const pane = document.querySelector('.work').parentElement.getBoundingClientRect();
     const buttons = document.getElementById('b-resume').getBoundingClientRect();
-    return { seaEagle: bottom('seaeagle'), pod: bottom('pod'), fold: Math.min(pane.bottom, buttons.top) };
+    const upgrades = [...document.querySelectorAll('.work .wk-list-title')].find(node => node.textContent === 'Upgrades');
+    return {
+      seaEagle: bottom('.wk-fleet[data-type="seaeagle"]'), buySeaEagle: bottom('.wk-card[data-item="seaeagle"]'),
+      upgrades: upgrades.getBoundingClientRect().bottom, fold: Math.min(pane.bottom, buttons.top),
+    };
   });
   await game.setSize(DESKTOP);
-  assert.ok(phone.seaEagle <= phone.fold, `on a phone the Sea Eagle shows without scrolling: ${JSON.stringify(phone)}`);
-  assert.ok(phone.pod <= phone.fold + 1, `and the first upgrades: ${JSON.stringify(phone)}`);
+  assert.ok(phone.seaEagle <= phone.fold, `on a phone the Sea Eagle owned shows without scrolling: ${JSON.stringify(phone)}`);
+  assert.ok(phone.buySeaEagle <= phone.fold + 1, `and the aircraft to buy: ${JSON.stringify(phone)}`);
+  assert.ok(phone.upgrades <= phone.fold + 1, `the upgrades begin above the fold: ${JSON.stringify(phone)}`);
   game.assertNoErrors();
 });
 
