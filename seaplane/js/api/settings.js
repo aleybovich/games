@@ -113,6 +113,44 @@
     return { addSetting: addSetting, getSetting: getSetting };
   }
 
+  /**
+   * The features' buttons of the Saved data row at the foot of the Settings tab (sim.ui.addSavedDataButton).
+   * host: the element that holds them (the core puts it into its row, js/core/session.js).
+   */
+  function createSavedDataUi(host) {
+    /**
+     * spec: { id, label, onClick }. Returns { element, setLabel(text), setHidden(hidden), remove() }.
+     * Buttons stand in the order they were added.
+     */
+    function addButton(spec) {
+      if (!spec || !spec.label || typeof spec.onClick !== 'function') {
+        throw new TypeError('sim.ui.addSavedDataButton needs { label, onClick }');
+      }
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn';
+      button.textContent = spec.label;
+      if (spec.id) button.dataset.savedData = spec.id;
+      button.addEventListener('click', spec.onClick);
+      host.appendChild(button);
+      return {
+        element: button,
+        setLabel: function (text) {
+          button.textContent = text;
+        },
+        setHidden: function (hidden) {
+          button.hidden = !!hidden;
+        },
+        remove: function () {
+          button.remove();
+        },
+      };
+    }
+
+    return { addButton: addButton };
+  }
+
   window.SeaplaneApi = window.SeaplaneApi || {};
   window.SeaplaneApi.createSettingsUi = createSettingsUi;
+  window.SeaplaneApi.createSavedDataUi = createSavedDataUi;
 })();

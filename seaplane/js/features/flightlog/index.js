@@ -22,8 +22,10 @@ import {
   recordTouchAndGo,
   recordWaterCrash,
   restoreLog,
+  savedLogSummary,
   serializeLog,
   summarizeTotals,
+  trimSavedLog,
 } from './logbook-model.js';
 import { renderLogbook } from './logbook-view.js';
 
@@ -195,5 +197,9 @@ export function install(sim) {
       if (stored) logChanged(stored);
       return stored;
     },
+    /** A saved logbook at a glance (the value of store key `flightlog`): { flights, hours, entries, lastAt, newer }. */
+    saveSummary: savedLogSummary,
+    /** A saved logbook with only its newest `keep` entries; the totals stay exact. */
+    trimSave: trimSavedLog,
   });
 }

@@ -43,6 +43,8 @@ const TOUCH_STORAGE = { 'ff.ctl': '"stick"' };
  *   scale      device pixels per CSS pixel (deviceScaleFactor, default 1); 3 is a modern phone
  *   boot       wait for the menu and freeze the sim (default true)
  *   serviceWorkers  'block' (default) or 'allow'
+ *   launchArgs  extra command-line switches for the browser (a fake camera for the import, ARCHITECTURE 4.27)
+ *   permissions extra permissions granted to the page, e.g. ['camera']
  */
 export async function launchGame(options = {}) {
   const game = new Game(options);
@@ -63,12 +65,13 @@ export class Game {
 
   async open() {
     const viewport = resolveSize(this.options.size || 'desktop');
-    this.browser = await chromium.launch();
+    this.browser = await chromium.launch({ args: this.options.launchArgs || [] });
     this.context = await this.browser.newContext({
       viewport,
       hasTouch: !!this.options.touch,
       deviceScaleFactor: this.options.scale || 1,
       serviceWorkers: this.options.serviceWorkers || 'block',
+      permissions: this.options.permissions || [],
     });
     await installRoutes(this.context, this.net);
     const storage = { ...DEFAULT_STORAGE, ...(this.options.touch ? TOUCH_STORAGE : {}), ...(this.options.storage || {}) };
@@ -156,10 +159,11 @@ export class Game {
    * Renders the current state and saves a PNG. Rendering is switched on for a few
    * frames (so terrain can stream in and the HUD refreshes) and off again.
    */
-  async screenshot(file, { frames = 3 } = {}) {
+  async screenshot(file, { frames = 3, timeout } = {}) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     await this.page.evaluate(n => window.SeaplaneSim.debug.renderFrames(n), frames);
-    await this.page.screenshot({ path: file });
+    // `timeout` (ms): more than the browser's 30 s for a page that keeps drawing (a camera picture) on a busy machine
+    await this.page.screenshot(timeout ? { path: file, timeout } : { path: file });
     return file;
   }
 

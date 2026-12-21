@@ -1,0 +1,25 @@
+/* A dialog over everything (sim.ui.openDialog, js/api/dialog.js), and the buttons features add to the Saved data
+   row of the Settings tab (sim.ui.addSavedDataButton, js/api/settings.js). */
+.dlg-ov{position:fixed;inset:0;z-index:8;box-sizing:border-box;display:flex;align-items:center;justify-content:center;pointer-events:auto;
+  padding:calc(12px + env(safe-area-inset-top,0px)) max(12px,env(safe-area-inset-right,0px)) calc(12px + env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px));
+  background:rgba(4,9,12,.86)}
+.dlg{box-sizing:border-box;width:min(560px,100%);max-height:100%;display:flex;flex-direction:column;gap:10px;
+  background:#0f1a20;border:1px solid var(--line);border-radius:10px;padding:14px 16px;outline:none}
+.dlg.dlg-wide{width:min(940px,100%)}
+.dlg-title{margin:0;font:700 calc(20px + var(--tx))/1.1 var(--f-num);letter-spacing:.06em;text-transform:uppercase;color:var(--ink)}
+.dlg-body{flex:1 1 auto;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;
+  font:500 calc(14px + var(--tx))/1.4 var(--f-text);color:var(--ink);scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+.dlg-actions{flex:none;display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+.dlg-actions[hidden]{display:none}
+.dlg-actions .btn,.dlg-body .btn{touch-action:manipulation;padding:11px 14px}
+.btn.dlg-warn{border-color:var(--warn);color:var(--warn)}
+.btn.dlg-warn:active{background:rgba(255,75,75,.2)}
+/* a phone: less air around the panel, so more room in it */
+@media (max-width:480px),(max-height:480px){.dlg-ov{padding:calc(6px + env(safe-area-inset-top,0px)) max(6px,env(safe-area-inset-right,0px)) calc(6px + env(safe-area-inset-bottom,0px)) max(6px,env(safe-area-inset-left,0px))}.dlg{padding:10px 12px;gap:8px}}
+
+/* the features' buttons of the Saved data row: on lines of their own, above the two resets */
+.sd-actions{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:8px}
+.sd-actions:empty,.sd-actions[hidden]{display:none}
+.sd-actions .btn{touch-action:manipulation}
+.sd-actions .btn[hidden]{display:none}
+.sd-row .lab{flex:1 1 100%}

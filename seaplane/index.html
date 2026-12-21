@@ -26,6 +26,8 @@
 <link rel="stylesheet" href="css/turbo.css">
 <link rel="stylesheet" href="css/flash.css">
 <link rel="stylesheet" href="css/session.css">
+<link rel="stylesheet" href="css/dialog.css">
+<link rel="stylesheet" href="css/devicemove.css">
 <link rel="stylesheet" href="css/school.css">
 <link rel="stylesheet" href="css/cinematic.css">
 </head>
@@ -104,7 +106,7 @@
     <div class="tabs" id="menu-tabs" role="tablist"></div>
     <div class="tabpanes" id="menu-panes">
       <div class="tabpane" id="pane-lessons" data-tab="lessons" data-title="Lessons"><div class="missions" id="missions"></div></div>
-      <div class="tabpane" id="pane-settings" data-tab="settings" data-title="Settings"><div class="settings" id="settings"></div><div class="saved-data" id="saved-data"></div></div>
+      <div class="tabpane" id="pane-settings" data-tab="settings" data-title="Settings"><div class="settings" id="settings"></div><div class="saved-data" id="saved-data"><div class="sd-actions" id="sd-actions"></div></div></div>
       <div class="tabpane" id="pane-help" data-tab="help" data-title="Help"><div class="help" id="help"></div></div>
     </div>
     <div class="row"><button class="go" id="b-go">Start flying</button><button class="btn" id="b-resume" hidden>Resume</button><button class="btn" id="b-rewind" hidden>Rewind 30 s</button></div>
@@ -148,6 +150,7 @@
 <script src="js/api/settings.js"></script>
 <script src="js/api/text-size.js"></script>
 <script src="js/api/hud.js"></script>
+<script src="js/api/dialog.js"></script>
 <script src="js/api/ui.js"></script>
 <script src="js/core/util.js"></script>
 <script src="js/core/terrain.js"></script>

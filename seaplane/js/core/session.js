@@ -51,7 +51,8 @@ function savedDataButton(text,onClick,className){
   b.type='button';b.className=className||'btn';b.textContent=text;b.addEventListener('click',onClick);
   return b;
 }
-// The row at the foot of the Settings tab: two buttons, and in their place a question with Erase / Cancel.
+// The row at the foot of the Settings tab: the features' buttons (sim.ui.addSavedDataButton fills #sd-actions), the two
+// reset buttons, and in their place a question with Erase / Cancel.
 function buildSavedDataRow(host){
   const row=document.createElement('div');row.className='row sd-row';
   const label=document.createElement('span');label.className='lab';label.textContent='Saved data';
@@ -66,7 +67,7 @@ function buildSavedDataRow(host){
     ask.dataset.scope=scope;question.textContent=RESET_SCOPES[scope].ask;confirm.textContent=RESET_SCOPES[scope].yes;
     cancel.focus();
   }
-  row.append(label,savedDataButton('Reset settings…',()=>showChoice('settings')),savedDataButton('Reset saved data…',()=>showChoice('all')));
+  row.append(label,$('sd-actions'),savedDataButton('Reset settings…',()=>showChoice('settings')),savedDataButton('Reset saved data…',()=>showChoice('all')));
   host.append(row,ask);
   SIM.on('menu:open',()=>showChoice(false)); // the question never waits in a menu opened later
 }

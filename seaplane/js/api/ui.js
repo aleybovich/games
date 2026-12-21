@@ -14,6 +14,8 @@
     sim.emit('menu:tab', { id: id });
   });
   const settings = api.createSettingsUi(byId('settings'), sim.store);
+  const savedData = api.createSavedDataUi(byId('sd-actions'));
+  const dialog = api.createDialogUi(document.body);
   // the Text size setting's row is added by the core (js/core/menu.js, after Sound); the saved size is put on
   // <html> already here, before anything is drawn
   const textSize = api.createTextSize(document.documentElement);
@@ -83,6 +85,8 @@
   sim.ui = {
     addSetting: settings.addSetting,
     getSetting: settings.getSetting,
+    addSavedDataButton: savedData.addButton,
+    openDialog: dialog.open,
     addMenuSection: menu.addSection,
     selectMenuTab: menu.select,
     activeMenuTab: menu.activeTab,

@@ -40,6 +40,8 @@ test('after one visit the game starts and flies with no network at all', async (
     assert.ok(saved.urls.some(url => url.endsWith('/three.min.js')), 'the 3D library is saved');
     assert.ok(saved.urls.some(url => url.endsWith('/csm/CSM.js')), 'the add-on libraries are saved');
     assert.ok(saved.urls.some(url => url.endsWith('/utils/BufferGeometryUtils.js')), 'the geometry merge add-on is saved');
+    assert.ok(saved.urls.some(url => url.endsWith('/qrcode.min.js')), 'the library that makes QR codes is saved (ARCHITECTURE 4.27)');
+    assert.ok(saved.urls.some(url => url.endsWith('/jsQR.min.js')), 'the library that reads QR codes is saved');
 
     // a second visit, as on a phone that opens the app again; the web font is kept from here on
     await game.reload();
@@ -57,8 +59,21 @@ test('after one visit the game starts and flies with no network at all', async (
     assert.equal(state.controlled, true);
     assert.equal(state.features.ready, true);
     assert.deepEqual(state.features.failed, []);
-    assert.equal(state.features.loaded.length, 11, 'every feature module loaded from the saved copy');
+    assert.equal(state.features.loaded.length, 12, 'every feature module loaded from the saved copy');
     assert.deepEqual(state.tasks, ['free', 'school', 'school-fly', 'rings', 'career'], 'the work game, the lessons and the test flight');
+
+    // the export to another device shows its code with no network: its QR library comes from the saved copy
+    const code = await game.evaluate(async () => {
+      window.SeaplaneSim.store.set('best.rings', 71.42); // some progress to send
+      document.querySelector('[data-saved-data="devicemove-export"]').click();
+      const shown = () => document.querySelector('.dm-code-canvas') && document.querySelector('.dm-code-canvas').dataset.modules;
+      for (let i = 0; i < 600 && !shown(); i++) await new Promise(resolve => setTimeout(resolve, 100));
+      const result = { modules: Number(shown()), text: document.querySelector('.dlg-body').innerText };
+      document.querySelector('.dlg-actions [data-action="close"]').click();
+      window.SeaplaneSim.store.remove('best.rings');
+      return result;
+    });
+    assert.ok(code.modules >= 21, `a QR code shows offline: ${code.text}`);
 
     await game.startTask('career'); // the game itself: Start flying
     await game.advance(5);
@@ -81,6 +96,7 @@ test('the games hub saves the game: it starts offline even if it was never opene
       'seaplane/cover.jpg']) {
       assert.ok(saved.urls.includes(`${ORIGIN}/${needed}`), `the hub saved ${needed}`);
     }
+    for (const library of ['/qrcode.min.js', '/jsQR.min.js']) assert.ok(saved.urls.some(url => url.endsWith(library)), `the hub saved ${library}`);
 
     game.net.offline = true;
     game.clearErrors();
@@ -91,7 +107,7 @@ test('the games hub saves the game: it starts offline even if it was never opene
       failed: window.SeaplaneSim.features.failed,
     }));
     assert.equal(state.mode, 'menu');
-    assert.equal(state.loaded, 11);
+    assert.equal(state.loaded, 12);
     assert.deepEqual(state.failed, []);
     await game.startTask('career'); // the game itself: Start flying
     await game.advance(2);

@@ -42,8 +42,8 @@ test('window.SeaplaneSim exposes the documented API', async () => {
   }
   assert.deepEqual(shape.env, ['fog', 'sea', 'shelterRule', 'sky', 'wind']);
   assert.deepEqual(shape.ui, [
-    'action', 'activeMenuTab', 'addHudWidget', 'addMenuSection', 'addSetting', 'closeMenu', 'flash',
-    'getSetting', 'hudSlots', 'mainMenuStart', 'menuStart', 'motorSound', 'openMenu', 'pressAction', 'resultNote',
+    'action', 'activeMenuTab', 'addHudWidget', 'addMenuSection', 'addSavedDataButton', 'addSetting', 'closeMenu', 'flash',
+    'getSetting', 'hudSlots', 'mainMenuStart', 'menuStart', 'motorSound', 'openDialog', 'openMenu', 'pressAction', 'resultNote',
     'selectMenuTab', 'setTextSize', 'tapToClose', 'textPx', 'textSize', 'textSizeStoreKey', 'toast',
   ]);
   assert.deepEqual(shape.hudSlots, ['left', 'top-center', 'bottom-left', 'throttle', 'card', 'bottom']);
@@ -72,7 +72,7 @@ test('the Lessons list: the landing school and the ridge run; the work game and 
 test('every feature stub was loaded and installed', async () => {
   const features = await game.evaluate(() => window.SeaplaneSim.features);
   assert.equal(features.ready, true);
-  assert.deepEqual(features.loaded, ['wind', 'atmosphere', 'aircraft', 'flightlog', 'landmarks', 'career', 'missions', 'wildlife', 'traffic', 'debrief', 'school']);
+  assert.deepEqual(features.loaded, ['wind', 'atmosphere', 'aircraft', 'flightlog', 'landmarks', 'career', 'missions', 'wildlife', 'traffic', 'debrief', 'school', 'devicemove']);
   assert.deepEqual(features.failed, []);
 });
 

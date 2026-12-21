@@ -2,12 +2,13 @@
 // Every request is intercepted and answered from disk:
 //   https://game.test/...        -> the repository checkout
 //   cdnjs / jsdelivr three@0.128 -> the cached npm copy of three.js
+//   cdnjs qrcode-generator, jsqr -> the cached npm copies of the two QR libraries (loaded only by the export / import)
 //   Google Fonts                 -> an empty stylesheet (system fallback fonts are used)
 // Anything else is refused, so a test can never depend on the network.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ensureThree } from './three-cache.mjs';
+import { ensureQrLibraries, ensureThree } from './three-cache.mjs';
 
 export const ORIGIN = 'https://game.test';
 export const GAME_URL = `${ORIGIN}/seaplane/`;
@@ -15,6 +16,12 @@ export const GAME_URL = `${ORIGIN}/seaplane/`;
 const HARNESS_DIR = path.dirname(fileURLToPath(import.meta.url));
 /** The repository root (the folder that holds the hub page and `seaplane/`). */
 export const REPO_ROOT = path.resolve(HARNESS_DIR, '..', '..', '..');
+
+/** The two QR libraries on cdnjs (js/features/devicemove/config.js LIBS) and which cached file answers each. */
+const QR_LIBRARY_PATHS = {
+  '/ajax/libs/qrcode-generator/2.0.4/qrcode.min.js': 'maker',
+  '/ajax/libs/jsqr/1.4.0/jsQR.min.js': 'reader',
+};
 
 const CONTENT_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -60,6 +67,9 @@ export async function installRoutes(context, net = { offline: false }) {
     }
     if (url.hostname === 'cdnjs.cloudflare.com' && url.pathname.endsWith('/three.min.js')) {
       return fulfillFile(route, path.join(threeDir, 'build', 'three.min.js'));
+    }
+    if (url.hostname === 'cdnjs.cloudflare.com' && QR_LIBRARY_PATHS[url.pathname]) {
+      return fulfillFile(route, ensureQrLibraries()[QR_LIBRARY_PATHS[url.pathname]]);
     }
     if (url.hostname === 'cdn.jsdelivr.net') {
       const rel = url.pathname.replace(/^\/npm\/three@[^/]+\//, '');

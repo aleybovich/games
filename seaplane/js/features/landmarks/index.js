@@ -5,7 +5,7 @@
 // (map-view.js), two settings and the 'landmarks' service (other features ask it for names and for sights).
 import { LOG_ENTRY_TYPE, LOOK_EVERY_S, MAP_SETTING, RANGE_SETTING, SIGHTS_MAX_M, STORE_KEY, TOAST_S } from './config.js';
 import {
-  foundCount, foundIds, isFound, isSite, landmarksInRange, markFound, parseLandmarkId, restoreFinds, serializeFinds,
+  foundCount, foundIds, isFound, isSite, landmarksInRange, markFound, parseLandmarkId, restoreFinds, savedFindsSummary, serializeFinds,
 } from './discovery-model.js';
 import { findReport, kindWord, landmarkName, sightOf, sightingReport, siteWord } from './names-model.js';
 import { createLandmarkLayer } from './map-view.js';
@@ -151,5 +151,7 @@ export function install(sim) {
      * [{ kind: 'landmark', what, id, name, x, z, y }]. Chunks need not be loaded.
      */
     sights: (x, z, radiusM) => sim.world.landmarksWithin(x, z, Math.min(radiusM, SIGHTS_MAX_M)).map(sightOf),
+    /** A saved record of finds at a glance (the value of store key `landmarks`): { found, sighted, lastAt, newer }. */
+    saveSummary: savedFindsSummary,
   });
 }

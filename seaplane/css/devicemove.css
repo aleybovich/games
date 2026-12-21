@@ -1,0 +1,52 @@
+/* Moving the progress to another device (js/features/devicemove, ARCHITECTURE 4.27): the export's code and words,
+   the import's camera and progress, and the question with the two saves side by side. In the dialog of
+   css/dialog.css. */
+.dm{display:flex;flex-direction:column;gap:8px}
+.dm p{margin:0}
+.dm [hidden]{display:none!important}
+.dm-steps{margin:0;padding-left:1.4em;display:flex;flex-direction:column;gap:4px}
+.dm-sends{font-weight:600;font-variant-numeric:tabular-nums}
+.dm-note,.dm-hint{color:var(--ink-dim);font-size:calc(13px + var(--tx));line-height:1.35}
+.dm-hint{font-size:calc(12px + var(--tx))}
+.dm-status{font-weight:600}
+.dm-status[data-kind="note"]{color:var(--caution)}
+.dm-status[data-kind="error"],.dm-status.dm-error{color:#ff8f8f}
+
+/* the export: the code as large as the window lets it be, on white; beside the words in a wide window, above them in a tall one */
+.dm-export{align-items:center}
+.dm-code{flex:none;background:#fff;border-radius:4px;line-height:0}
+.dm-code-canvas{display:block;image-rendering:pixelated}
+.dm-side{align-self:stretch;min-width:0;display:flex;flex-direction:column;gap:8px}
+@media (orientation:landscape){
+  .dm-export{flex-direction:row;align-items:flex-start;gap:16px}
+  .dm-side{flex:1 1 0;align-self:flex-start}
+}
+/* the two small controls for tuning on a real device: quiet, under the words */
+.dm-tune{display:flex;flex-direction:column;gap:5px;border-top:1px solid var(--line);padding-top:8px}
+.dm-choice{display:flex;align-items:center;gap:8px}
+.dm-choice .lab{min-width:92px}
+.dm-choice .seg{flex-wrap:nowrap}
+.dm-choice .seg button{flex:none;padding:6px 8px;font-size:calc(11px + var(--tx));letter-spacing:.06em;touch-action:manipulation}
+
+/* the import: the camera's middle square (what is read), a frame to aim with, the progress */
+.dm-import .dm-hint{display:none}
+.dm-scanning .dm-steps,.dm-scanning .dm-note{display:none}
+.dm-scanning .dm-hint{display:block;text-align:center}
+.dm-finder{position:relative;box-sizing:border-box;max-width:100%;flex:none;align-self:center;overflow:hidden;border-radius:8px;background:#000;border:1px solid var(--line)}
+.dm-video{display:block;width:100%;height:100%;object-fit:cover}
+.dm-video.dm-mirror{transform:scaleX(-1)}
+.dm-aim{position:absolute;inset:12%;border:2px solid rgba(255,255,255,.75);border-radius:10px;pointer-events:none}
+.dm-bar{flex:none;height:8px;border-radius:4px;background:rgba(255,255,255,.14);overflow:hidden}
+.dm-bar b{display:block;height:100%;width:0;background:var(--good);transition:width .15s}
+.dm-scanning .dm-status{text-align:center}
+
+/* the question: a row per figure, this device and the other one side by side */
+.dm-table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.dm-table th,.dm-table td{text-align:left;vertical-align:top;padding:4px 10px 4px 0;border-bottom:1px solid var(--line);font-weight:500}
+.dm-table tr:first-child th{font:600 calc(11px + var(--tx))/1.2 var(--f-num);letter-spacing:.12em;text-transform:uppercase;color:var(--ink-dim)}
+.dm-table th:first-child{color:var(--ink-dim);white-space:nowrap}
+.dm-table td{font-weight:600}
+.dm-strong{font-weight:600;color:#fff;background:rgba(255,75,75,.2);border:1px solid var(--warn);border-radius:6px;padding:6px 9px}
+.dm-warn{font-weight:500}
+/* a phone held sideways: the table's rows closer, so the question and its buttons fit */
+@media (max-height:480px){.dm{gap:6px}.dm-table th,.dm-table td{padding:2px 10px 2px 0}}

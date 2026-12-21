@@ -27,6 +27,7 @@ import { createTransferNotes } from './transfer-note-wiring.js';
 import { createWorkUi } from './work-ui-wiring.js';
 import { createWorkTask } from './work-task.js';
 import { installWorkTotals } from './totals-wiring.js';
+import { saveSummary } from './save-summary-model.js';
 
 function copy(value) {
   return value == null ? null : JSON.parse(JSON.stringify(value));
@@ -88,6 +89,7 @@ function workService(journey, docks, levelId, company) {
     jobsDone: () => work.jobsDone,
     streak: () => work.streak,
     taskId: WORK_TASK_ID,
+    saveSummary,
   };
 }
 

@@ -65,6 +65,27 @@ export function serializeLog(log) {
   return { v: STORE_VERSION, totals: Object.assign({}, log.totals), entries: log.entries };
 }
 
+/* ---------- a save at a glance ---------- */
+
+/**
+ * What a saved logbook holds, without loading it (the Settings tab's export and import show it): { flights, hours,
+ * entries, lastAt (the time of the newest entry, 0 for none), newer (written by a game with a later logbook format) }.
+ */
+export function savedLogSummary(saved) {
+  const log = restoreLog(saved);
+  let lastAt = 0;
+  for (const entry of log.entries) lastAt = Math.max(lastAt, entry.time);
+  const newer = !!saved && typeof saved === 'object' && Number.isFinite(saved.v) && saved.v > STORE_VERSION;
+  return { flights: log.totals.flights, hours: log.totals.flightSeconds / SECONDS_PER_HOUR, entries: log.entries.length, lastAt, newer };
+}
+
+/** A saved logbook with only its newest `keep` entries (a copy; the totals stay as they are, so they stay exact). */
+export function trimSavedLog(saved, keep) {
+  if (!saved || typeof saved !== 'object' || !Array.isArray(saved.entries)) return saved;
+  const count = Math.max(0, Math.floor(keep));
+  return Object.assign({}, saved, { entries: count ? saved.entries.slice(-count) : [] });
+}
+
 /* ---------- texts ---------- */
 
 /** '0:42' below an hour of minutes:seconds, '1 h 05 min' from an hour on. */

@@ -63,6 +63,20 @@ export function foundCount(state) {
   return Object.keys(state.found).filter(id => !state.found[id].site).length;
 }
 
+/**
+ * What a saved record of finds holds, without loading it (the Settings tab's export and import show it): { found
+ * (landmarks), sighted (settlements), lastAt (the time of the newest find, 0 for none), newer (written by a game with
+ * a later format) }.
+ */
+export function savedFindsSummary(saved) {
+  const state = restoreFinds(saved);
+  const ids = Object.keys(state.found);
+  let lastAt = 0;
+  for (const id of ids) lastAt = Math.max(lastAt, state.found[id].at);
+  const newer = isPlainObject(saved) && Number.isFinite(saved.v) && saved.v > SAVE_VERSION;
+  return { found: foundCount(state), sighted: ids.length - foundCount(state), lastAt, newer };
+}
+
 /** Chunk coordinates of a landmark id, or null. */
 export function parseLandmarkId(id) {
   if (typeof id !== 'string' || !ID_PATTERN.test(id)) return null;

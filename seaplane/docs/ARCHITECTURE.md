@@ -9,7 +9,8 @@ Contents: 1 file map, 2 load order, 3 conventions and units, 4 the public API (4
 4.14: the flight log, 4.15: the people and places of the jobs, 4.16: the wildlife service, 4.17: the crash debrief,
 4.18: the work game (special jobs 4.18.1, weather bonuses 4.18.2, events 4.18.3),
 4.19: time of day and weather, 4.20: the landing school, 4.21: Turbo, 4.22: saved session and reset,
-4.23: the cinematic pause and the drop replay, 4.24: landmarks, 4.25: looking around the aircraft),
+4.23: the cinematic pause and the drop replay, 4.24: landmarks, 4.25: looking around the aircraft, 4.26: air traffic,
+4.27: moving the progress to another device),
 5 events, 6 HUD and menu, 7 adding a feature, 8 tests, 9 offline, 10 gotchas.
 
 ## 1. File map
@@ -25,7 +26,8 @@ seaplane/
                            get on, camera distances, the engine sound's kind), the twin turboprop's sound and a stopped engine's
                            wind-down as heard, pure (4.5)
     create-sim.js          builds window.SeaplaneSim from the pure parts
-    menu.js settings.js text-size.js hud.js ui.js                     sim.ui (DOM only; text-size.js is pure apart from <html>)
+    menu.js settings.js text-size.js hud.js dialog.js ui.js           sim.ui (DOM only; text-size.js is pure apart from <html>;
+                                                                      dialog.js: sim.ui.openDialog, css/dialog.css, 4.8)
     tasks.js world.js other-aircraft.js debug.js                      bridges into the core, loaded after it
                                                                       (other-aircraft.js: sim.world.createAircraftBody
                                                                       and aircraftCopy, 4.26)
@@ -110,7 +112,8 @@ seaplane/
                            the people and places of the jobs, 4.15); atmosphere (time of day
                            and weather, 4.19); school (Landing school's two
                            lessons, 4.20); traffic (other aircraft flying the player's flight
-                           model, 4.26)
+                           model, 4.26); devicemove (export and import of the progress between two devices by
+                           an animated QR code, 4.27)
   sw.js                    service worker; VERSION and CORE are generated
   tools/gen-precache.mjs   regenerates the offline lists in seaplane/sw.js and ../sw.js
   tools/measure-idle-energy.mjs measures the flight model: glide polar, idle deceleration, level speeds, climbs
@@ -119,6 +122,7 @@ seaplane/
   tests/unit/              node --test, no browser
   tests/e2e/               node --test + headless Chromium through tests/harness
   tests/harness/           game.mjs (launch, step, snapshot, screenshot), routes.mjs, three-cache.mjs,
+                           fake-camera.mjs (a film as the test browser's camera, 4.27),
                            golden.mjs, flights.mjs, lookbook.mjs + look-presets.mjs (pictures of sim.env presets),
                            atmosphere-shots.mjs (pictures of every time of day and weather),
                            dock-shots.mjs (pictures of the docks and of the target marker in view and behind terrain),
@@ -132,7 +136,8 @@ seaplane/
   package.json             test scripts only; there are no dependencies and no build step
 ```
 
-The site is static (GitHub Pages, `.nojekyll`). three.js r128 comes from the CDN.
+The site is static (GitHub Pages, `.nojekyll`). three.js r128 comes from the CDN; so do the two small QR code
+libraries of 4.27, fetched only when an export or an import is opened.
 
 ## 2. Load order
 
@@ -1338,6 +1343,10 @@ textSize() -> 'small' | 'medium'          the Text size setting (store key `set.
 textPx(px) -> px + 0 at Small, px + 2 at Medium   size of text that is `px` CSS pixels at Small (canvas text)
 setTextSize(size)                         what the setting calls; emits nothing (the setting emits `ui:text-size`)
 textSizeStoreKey -> 'set.textSize'        where the setting is saved (read by sim.ui before the core loads)
+openDialog({ id, title, content, actions, onClose, wide }) -> { element, body, setTitle(text), setContent(node),
+                                          setActions(actions), close(), isOpen() }   a dialog over everything (below)
+addSavedDataButton({ id, label, onClick }) -> { element, setLabel(text), setHidden(hidden), remove() }
+                                          a button in the Saved data row of the Settings tab (below)
 ```
 - **Settings**: a labelled segmented control in the Settings tab. `options` are values or
   `{ value, label }`. The value is saved under store key `set.<id>` (or `storeKey`) and restored
@@ -1366,6 +1375,19 @@ textSizeStoreKey -> 'set.textSize'        where the setting is saved (read by si
   a note too long for it scrolls (the notes box, scrolled back to the top each time) while the title and the
   buttons stay put; at 844x390 the title, reason, stats, about four lines of notes and the buttons share the
   height, so keep an ordinary note short. The crash debrief has a two-column crash screen of its own (4.17).
+- **Dialog** (`js/api/dialog.js`, `css/dialog.css`): a panel in the middle of the window, over the menu and the HUD,
+  for a thing that must be read and answered (the export and the import of 4.27). `content` is a DOM node the caller
+  owns; `actions` is the row of buttons under it, `[{ id, label, onClick, kind, focus }]` (`kind: 'warn'` for a
+  button that destroys, red; `focus: true` for the one that has the focus when the dialog opens: give it to the safe
+  answer; `id` becomes `data-action`, for tests). `wide: true` lets the panel grow to 940 px (default 560 px). While it
+  is open nothing under it takes a touch, a click, the wheel or a key (the flight's keys too); Tab stays inside it and
+  **Escape** closes it. `close()` and Escape call `onClose()` once: stop there what the dialog started (a timer, a
+  camera). One dialog at a time: opening another closes the one before. The body scrolls when the content is taller
+  than the window; nothing scrolls sideways. A button does not close the dialog by itself: its `onClick` does.
+  Markup: `.dlg-ov[data-dialog=<id>]` > `.dlg` > `.dlg-title`, `.dlg-body`, `.dlg-actions`.
+- **Saved data buttons**: `addSavedDataButton` puts a button into the **Saved data** row at the foot of the Settings
+  tab (4.22), on lines of their own above the core's two resets, in the order added (`data-saved-data=<id>`). For
+  things done to the saved progress as a whole. A feature loaded after the row was drawn still gets its button.
 - **Text size** (`js/api/text-size.js`): the setting **Text size: Small / Medium** in Settings, after Sound
   (registered by `js/core/menu.js` like the other core settings). Small is the original look. Medium adds
   2 px to every UI font size: the HUD, toasts, the objective panel, chips, the menu and every tab, the pay slip,
@@ -1844,6 +1866,11 @@ addTotal(spec)       -> another feature's own total in the Logbook tab: { id, la
 lastLanding()        -> the last landing:graded payload (a copy), or null
 record(entry)        -> adds another feature's entry { type, title, detail, time?, data? } (type required;
                         time defaults to now, ms since 1970). Returns the stored entry, or null
+saveSummary(saved)   -> a saved logbook (the value of store key `flightlog`, of this device or another) at a
+                        glance: { flights, hours, entries, lastAt (the newest entry's time, 0 for none), newer
+                        (written by a game with a later logbook format) }. Pure; nothing is loaded (4.27)
+trimSave(saved, keep) -> a copy of a saved logbook with only its newest `keep` entries; the totals and the
+                        landing grades stay exact (they are kept apart from the entries). Pure (4.27)
 ```
 
 **Landing grades.** A landing is followed from the `touchdown` until the floats have stayed on
@@ -2452,6 +2479,17 @@ berthed()            -> the cabin whose berth the aircraft has taxied up to and 
 whenLoaded()         -> Promise, resolved (to the number of cabins) once the cabins found in earlier sessions
                         are listed by cabins() and drawn on the map (their records are looked up again at load)
 ```
+- **A save at a glance** (`save-summary-model.js`, pure, unit-tested in `tests/unit/devicemove-summary.test.js`):
+  `saveSummary(raw)` -> `{ started, money, aircraft, types: [{ name, count }], upgrades, upgradesOf, captains, docks,
+  jobsDone, lastAt, newer, lost }` for any saved career record; missing or damaged data reads as a career not begun.
+  The record is read with the restore functions the game itself starts with (`restoreSites`, `restoreWork`), so the
+  figures are what the game would show after loading it, also for a save of an older format that the restore
+  converts. `captains` is the number of people who fly for Coast Air: `captainCount(company)` counts the company's
+  `captains` and, for the company before them, its `pilots`; it is the one place that knows both shapes. `newer`: a
+  record of the save has a later version than this game writes (the save, the work, the hangar or the company);
+  `lost`: what this game would drop as it reads a record of its own version (an aircraft type, an upgrade, a paint or
+  a captain it does not know), in words (`['1 aircraft']`). The export and import of 4.27 show these figures and
+  refuse or warn on the last two.
 - **Places that are more than a cabin** (the record's `kind`, 4.7) are named after what they are, from the same
   root: "Heron Harbour" (village), "Heron Lighthouse" (lighthouse station), "Heron Timber Camp", "Heron Station",
   "MV Heron" (boat) (`KIND_NAMES`). An id alone does not say what the place is, so `cabinName(id)` looks the record up
@@ -2529,6 +2567,8 @@ fly(id)              -> changes to an aircraft owned: its id ('a2'), or a type (
                         'unknown' | 'flying' | 'away' | 'loaded'. A captain flying it gives it back first (takeBack)
 paint(id)            -> puts on a paint already bought: null, or 'unknown' (not owned) | 'on' | 'away'
 lastSlip(), jobsDone(), streak(), taskId
+saveSummary(raw)     -> a saved career (the value of store key `career`, of this device or another) at a glance,
+                        without loading it (*A save at a glance*, above)
 call()               -> the distress call heard in flight (4.18.3): { state: 'offer' | 'taken', leftS, run }, or null
 event()              -> the event of the flight leg under way (4.18.3): { kind, inS, fired }, or null
 goal()               -> what to save for next: { id, name, priceUsd, where: 'Hangar', toGoUsd }, or null when
@@ -3440,6 +3480,8 @@ Core: `js/core/session-model.js` (pure, unit-tested), `js/core/session.js` (wiri
 | `atmosphere` | atmosphere (4.19) | the clock with Cycle |
 | `landmarks` | landmarks (4.24) | landmarks found |
 | `best.rings` | ridge run | best time |
+| `backup` | devicemove (4.27) | `{ v: 1, at, keys }`: the progress this device had before the last import, for Undo |
+| `set.moveCode`, `set.moveSpeed` | devicemove (4.27) | the export's Code size and Speed as last chosen on this device (settings of the device, though not in the Settings list) |
 | `perf` | perf overlay | the `?perf` switch |
 
 **The flight itself** is the work game's journey, saved by the career feature (4.18: at every berth, purchase and
@@ -3454,7 +3496,9 @@ Missing, damaged or other-version data is read field by field and falls back to 
 game once had (`missions`, a free flight in `session`) may still be in an old save; nothing reads them and Reset
 saved data removes them.
 
-**Reset** (Settings tab, at the foot): **Reset settings…** and **Reset saved data…**. Each asks first, in place of the
+**Reset** (Settings tab, at the foot, the row **Saved data**): **Reset settings…** and **Reset saved data…**; above
+them the buttons features add with `sim.ui.addSavedDataButton` (4.8: Export, Import and Undo the last import, 4.27).
+Each reset asks first, in place of the
 two buttons ("Erase everything this game saved on this device ... ?" with **Erase all** / Cancel). Reset saved data
 removes every `ff.` key (progress, logbook, work and money, cabins found, records, the session, the map, settings);
 Reset settings removes the settings keys only (`set.*`, `ctl`, `q`, `snd`, `res`, `perf`): Text size goes back to Small. Then `sim.store.lock()` stops
@@ -3691,6 +3735,8 @@ sights(x, z, radiusM)   -> the landmarks within radiusM (at most 6 km) as sights
   counted among the landmarks found) and drawn on the nav map. One the pilot has docked at already is only noted
   (no toast). Docking there is still what opens it for work (4.18).
 - `sighted()` -> the settlements found from the air (their cabin records), in the order found.
+- `saveSummary(saved)` -> a saved record (the value of store key `landmarks`, of this device or another) at a glance:
+  `{ found, sighted, lastAt (the newest find's time, 0 for none), newer (a later format) }`. Pure (4.27).
 - Tests: `tests/unit/landmarks-feature.test.js`, `tests/e2e/landmarks.test.js`.
 
 ### 4.25 Looking around the aircraft: the orbit camera
@@ -4062,6 +4108,154 @@ current, well formed and the planner's own for sampled pairs). Every ferry flown
 the core's flight model: `node tests/harness/ferry-flights.mjs [--radius 12] [--shard i/n] [--out file]` (ok,
 ok after a go-around, gone round, crash, no plan, for each ordered pair).
 
+### 4.27 Moving the progress to another device: export and import by an animated QR code
+
+Provided by `js/features/devicemove/` (PLAN row 61); `css/devicemove.css`. No service and no events: two buttons in
+the Saved data row of the Settings tab (`sim.ui.addSavedDataButton`, 4.8) and their dialogs (`sim.ui.openDialog`).
+The game has no server: the progress goes from one screen to the other device's camera, as a QR code that changes.
+Both ways are the same: a phone can send to a laptop and a laptop to a phone. There is no link, no address, no share
+sheet and no paste box, and nothing leaves the two devices.
+
+**What moves** (`config.js`, `payload-model.js`, pure): the store keys of the progress, `career`, `flightlog`,
+`landmarks`, `atmosphere`, `best.rings` (`PROGRESS_KEYS`), and the rules of play, `set.workLevel`, `set.events`,
+`set.fuel`, `set.engineStart`, `set.wind`, `set.waves`, `set.time`, `set.daylength`, `set.weather`, `set.traffic`,
+`set.wildlife`, `set.trim`, `set.turbo`, `set.dropReplay`, `set.school-coaching`, `set.landmarkRange`,
+`set.landmarkMap` (`RULE_SETTING_KEYS`). **What never moves**: the settings of the device (`DEVICE_SETTING_KEYS`:
+`ctl`, `q`, `snd`, `res`, `set.textSize`, `set.tone`, and this feature's own `set.moveCode`, `set.moveSpeed`), the
+view (`session`, `map`, `mapr`, `mappos`, `task`), caches and the backup. A new setting must be put on one of the
+two lists: `tests/e2e/device-move.test.js` presses every setting of the Settings tab and fails for a key on neither.
+An import **replaces, it never merges**: a moved key the export does not hold is removed on the receiver.
+
+**The payload.** One packing byte (0 plain, 1 deflate-raw: `CompressionStream`, plain where a browser has none) and
+the JSON of `{ f: 1, app, at, keys }`: `f` the format, `app` the save level of the game (`APP_LEVEL`, raise it when
+the game starts to save something an older game would lose without noticing), `at` the time, `keys` the values by
+store key. The logbook goes whole while the packed payload stays within 6,144 bytes (`LOGBOOK.BUDGET_BYTES`); else
+with its newest 50 entries, cut by the flight log's own `trimSave` (4.14), which keeps the totals and grades exact,
+and the export says so. A receiver takes at most 65,536 packed bytes, 400 blocks and 1 MB unpacked (`LIMITS`); an
+export with no progress in it is not sent and not taken.
+Measured on a realistic heavy save (`tests/unit/helpers/heavy-save.js`: 150 docks, 120 landmarks, a full logbook of
+200 entries, four aircraft, every upgrade, two captains, a job aboard): 80,959 bytes of JSON, 12,081 packed whole,
+**6,302 bytes sent** (newest 50 entries; 3,679 with none). A journey just begun: 693 bytes.
+
+**The fountain code** (`fountain-model.js`, pure). The payload is cut into K blocks of one length, at most the block
+size of the chosen code size (`blockPlan`: K = ceil(bytes / block), then the blocks evened out). Frame `seed` carries
+one coded block: for `seed` < K the plain block `seed`, for every later seed the XOR of a pseudo-random half of the
+blocks, drawn from the seed and the transfer id by a generator that is not linear over GF(2) (mulberry32; an
+xorshift is linear, and more than 32 blocks would then never decode from mixed frames alone). The sender shows
+seeds 0, 1, 2, ... without end. The receiver keeps every frame that brings something new and solves for the blocks
+by Gaussian elimination over GF(2) as the frames come: any K independent frames decode, in any order, whichever were
+missed. A frame is 15 header bytes and the block:
+
+| Bytes | What |
+|---|---|
+| 0..3 | the transfer id: the CRC-32 of the payload |
+| 4..6 | the payload's length |
+| 7..8 | K, the number of blocks |
+| 9..12 | the seed: which frame this is |
+| 13..14 | the frame's check: 16 bits of the CRC-32 of the rest of the frame |
+
+So a frame says by itself how the payload is cut, and **the receiver needs no setting**. A damaged frame fails its
+check and is dropped. Frames whose id or length differ belong to another export: they are ignored until 3 of them
+came in a row (`LIMITS.SWITCH_AFTER`), then the reading starts again with that export (the sender closed and opened
+the popup with other progress). Frames with the same id and length but another K are the same payload cut for
+another code size: the reading starts again with the new cut **at once**, and frames of two cuts never mix. When K
+blocks are solved the payload's own CRC-32 must equal the transfer id, or the reading starts again ("The code was
+not read correctly").
+Measured (`tests/unit/devicemove-fountain.test.js`, 300 runs each, Medium): frames needed beyond K, from mixed
+frames only, 1.6 on average for every K from 33 up (less for a small K), worst seen 9. With 30 % of the frames lost
+and the rest in order: 2,400 bytes (K 7) 8.3 frames read, 11.7 shown; 5,000 bytes (K 14) 15.5 read, 21.9 shown;
+13,000 bytes (K 35) 36.7 read, 52.2 shown.
+
+**The code** (`frame-text-model.js`, pure; `qr-view.js`). The QR text is `FF1:` and the frame in base45 (RFC 9285),
+whose 45 characters are those of the QR alphanumeric mode: 3 % more than raw bytes, and the same text out of every
+reader (the browser's own reader gives text only). The digit is the frame format: a text `FF2:` and up is a newer
+game's. Error correction level **M** (15 %; L is too little for a screen filmed by a webcam). The code is made by
+qrcode-generator 2.0.4 and drawn on a canvas, black on white with the 4 modules of quiet zone, every module a whole
+number of device pixels (`layout-model.js` `codeRaster`), as large as the window lets it be (`codeSidePx`: up to
+560 CSS px; 352 px on a phone held upright, where a module of the Medium code is 4 CSS px).
+
+| Code size (`FRAME.SIZES`) | Block | Full frame | QR version, modules |
+|---|---|---|---|
+| Small | 189 bytes | 204 bytes, 310 characters | 10, 57 x 57 |
+| **Medium** (default) | 382 bytes | 397 bytes, 600 characters | 15, 77 x 77 |
+| Large | 629 bytes | 644 bytes, 970 characters | 20, 97 x 97 |
+
+Each block size is the largest whose frame still fits its version at level M (checked with the library in
+`tests/e2e/device-move.test.js`, and against the standard's capacities in `tests/unit/devicemove-layout.test.js`).
+Because the blocks are evened out, a code can be one version under its size's largest.
+**Speed**: 1, 2 or 4 frames a second, default **2** (the owner: 6 a second was too fast for a laptop camera). The
+two choices are small controls on the export (`.dm-tune`), for tuning on real devices without a new build: a new
+code size cuts the payload again and starts at its first frame at once; a new speed goes on with the next frame at
+once. Both are remembered on the device (`set.moveCode`, `set.moveSpeed`) and never exported.
+Time to send at the default (2 a second, Medium), about (K + 1.6) / 2 seconds when every frame is read, and with 30 %
+of the frames missed: 2.4 KB 4 s (6 s), 5 KB 8 s (11 s), 13 KB 18 s (26 s); the heavy save above (6.3 KB, K 17) 9 s
+(13 s).
+
+**Export** (`export-wiring.js`, `export-view.js`): the dialog shows the code, "This sends: $48,350 · 4 aircraft ·
+2 captains · 150 docks found · 86.5 hours flown", the steps for the other device, "Keep this open until the other
+device says it has everything. Nothing changes on this device", the two controls and Close. The frames run until
+the dialog is closed; the screen is kept awake while it is open where the browser has a Wake Lock
+(`wake-lock.js`, taken again when the page comes back to the front). Nothing on the sending device changes.
+
+**Import** (`import-wiring.js`, `import-view.js`, `camera-view.js`, `receiver-model.js`): first the steps for the
+other device and **Start camera** (the camera is asked for only on that press). Then the camera's picture
+(`getUserMedia`, `facingMode: environment` as a wish: the rear camera of a phone, the one camera of a laptop;
+**Switch camera** when the device has more than one; a camera that is not the rear one is shown as a mirror), a frame
+to aim with, a progress bar and "Reading: 9 of 17". The picture is read by the browser's `BarcodeDetector` where it
+knows QR codes, else by jsQR 1.4.0 on the middle square of the video (at most 720 px), again as soon as the last
+read is done (at least 50 ms apart). Errors are said in words with what to do: the camera blocked, missing, in use,
+or not there in this browser; a QR code that is not this game's ("This is not a Fjord Floatplane code", the reading
+goes on); a newer game's code or save ("Update the game on this device first", with **Reload**); the library not
+loaded. Cancel at any time; the camera stops whenever the dialog closes.
+
+**The question.** When everything is read the camera stops and the dialog becomes "Replace the progress on this
+device?": a table with **This device** and **Other device** side by side (money, aircraft by type, upgrades,
+captains, docks found, jobs done, hours flown, last played), the warning that this device is overwritten and that a
+backup is kept, and the buttons **Cancel** (it has the focus, and Escape is Cancel) and **Replace** (red). When this
+device has more of anything, or was played later, a stronger warning names it ("Careful: this device has more money
+and docks found and was played more recently than the other device. If you replace it, that is lost."). The figures
+come from the features that own the records, through `saveSummary(raw)` of the `career`, `flightlog` and
+`landmarks` services (4.18, 4.14, 4.24; `summary-model.js` puts them together and makes the words): this feature
+never reads inside another feature's record. A save with a record of a later version (`newer`) is refused; what the
+restore would drop of a record of this version (`lost`) is named as a warning.
+
+**Replace and Undo** (`backup-model.js`, pure). Replace first writes the present values of the moved keys to store
+key `backup` (`{ v: 1, at, keys }`); if that write fails nothing is changed and the dialog says so. Then the moved
+keys are replaced (those the export does not hold removed first, which makes room); if a write fails everything is
+put back, the earlier backup too. Then `sim.store.lock()` and a reload, as a reset does (4.22): the game starts with
+the other device's progress. While a backup is kept the row has **Undo the last import (backup of 21 Dec 2026,
+14:05)**: it asks, puts the backup's values back the same way, removes the backup and reloads. One backup: a later
+import replaces it. Reset saved data removes it with everything else.
+
+**Libraries** (`libs.js`): qrcode-generator 2.0.4 (21 KB, makes the code) and jsQR 1.4.0 (130 KB, reads it) from
+cdnjs, each fetched only when an export or an import first needs it (a plain script tag, as `index.html` loads
+three.js: with `crossorigin` set, the saved copy did not answer it in the offline test), and in `LIBS` of both service
+workers (section 9), so both work offline (`tests/e2e/offline.test.js`: both libraries are saved, and the export shows
+its code with no network).
+
+**Files.** Pure, unit-tested: `config.js` (every number and word), `fountain-model.js`, `frame-text-model.js`,
+`payload-model.js`, `receiver-model.js`, `summary-model.js`, `backup-model.js`, `layout-model.js`. DOM and wiring:
+`index.js`, `export-wiring.js`, `export-view.js`, `import-wiring.js`, `import-view.js`, `camera-view.js`,
+`qr-view.js`, `libs.js`, `compress.js`, `wake-lock.js`, `dom.js`.
+
+**Tests.** Unit: `tests/unit/devicemove-fountain.test.js` (every order, losses, mixed frames only, more than 32
+blocks, two exports never mix, another cut starts again, damaged frames, the measured overhead),
+`devicemove-payload.test.js` (there and back, the logbook budget, sizes of the heavy save, a newer game refused),
+`devicemove-summary.test.js` (the figures by owner, both shapes of the company, the warnings),
+`devicemove-backup.test.js` (replace, a failed write put back, undo), `devicemove-layout.test.js` (sizes, whole
+device pixels, block sizes against the QR capacities, the libraries in both `LIBS`). Browser:
+`tests/e2e/device-move.test.js`. Its round trip goes through the real camera path: the sender's code is filmed off
+its canvas as a camera would see it (scaled down, in the middle of a grey picture), 30 % of the frames are dropped
+and the rest shuffled, and the receiver's browser plays that film as its camera
+(`tests/harness/fake-camera.mjs`), read by jsQR; then the question with both saves, Cancel (nothing changes),
+Replace (the sender's progress and rules after the reload, the device's settings its own) and Undo. Codes no sender
+shows (a foreign one, a newer format, a newer save, no progress) go through a stand-in for `BarcodeDetector` that
+hands over texts, which also tests that path's wiring. It also checks both popups on a 390x844 touch phone and a
+desktop (nothing outside the window, no sideways scroll), the code's size and colours, the speeds and code sizes.
+**Not tested here, for real devices**: a real camera reading a real screen (focus, glare, moire, hand shake, screen
+brightness, the distance), the real `BarcodeDetector` (headless Chromium on Linux has none), the rear camera and
+Switch camera on a phone, the Wake Lock, the camera permission prompts of iOS Safari and Android Chrome.
+
 ## 5. Events
 
 | Event | Payload | When |
@@ -4272,7 +4466,8 @@ fast-forward with `advance()`. Use `game.evaluate(() => element.click())`, not `
 
 ```js
 import { launchGame } from '../harness/game.mjs';
-const game = await launchGame();                 // { size: 'desktop' | 'phone' | {width,height}, touch, storage, boot, serviceWorkers }
+const game = await launchGame();                 // { size: 'desktop' | 'phone' | {width,height}, touch, storage, boot, serviceWorkers,
+                                                 //   scale, launchArgs, permissions }
 await game.startTask('free', { seed: 1 });       // -> snapshot
 await game.advance(20);                          // 20 simulated seconds -> { frames, mode }
 const state = await game.snapshot();
@@ -4285,7 +4480,12 @@ game.clearErrors();                              // after provoking one on purpo
 await game.close();
 ```
 Defaults: Fast graphics and sound off (`ff.q`, `ff.snd`), service workers blocked, touch
-contexts use the touch stick. `tests/harness/flights.mjs` has page-side helpers
+contexts use the touch stick. `storage` entries are put in before every load of the page when the key is not there,
+so a key the game removed comes back with a reload: set such a key in the page instead. `launchArgs` are extra
+switches for the browser and `permissions` extra permissions of the page: `tests/harness/fake-camera.mjs` gives the
+browser a camera that plays a film the test wrote (`writeFilm(pictures, side, fps)` -> a `.y4m` file,
+`cameraArgs(file)` -> the switches, `removeFilm(file)`; 4.27). The two QR libraries of 4.27 are answered from their
+npm copies (`three-cache.mjs`: `ensureQrLibraries()`), like three.js. `tests/harness/flights.mjs` has page-side helpers
 (`flyTakeoff`, `restoreDefaults`).
 
 Pictures: `node tests/harness/lookbook.mjs [--quality low|high] [--size desktop|phone|hd] [--presets a,b] [--views a,b] [--out dir]`
@@ -4390,7 +4590,9 @@ seaplane part of `GAMES_FILES` and `VERSION` in `../sw.js` from the files presen
 under `seaplane/` except `tests/`, `tools/`, `docs/`, hidden files, `package.json`, the
 README and `sw.js` itself; the cover pictures go to the hub only). It is idempotent;
 `--check` only reports. Do not edit the lists by hand. CDN libraries are listed in `LIBS` in
-both workers.
+both workers, by hand: three.js with its add-ons, and the two QR code libraries of 4.27 (qrcode-generator 2.0.4 and
+jsQR 1.4.0 from cdnjs), so an export and an import work with no network once the game was saved
+(`tests/unit/devicemove-layout.test.js` checks that both lists hold them).
 
 ## 10. Gotchas
 
