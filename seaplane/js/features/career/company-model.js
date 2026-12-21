@@ -6,9 +6,11 @@
 // (the wiring adds it step by step; nothing while the game is closed, paused, in a menu or on the crash screen; Turbo
 // runs it as fast as the world). A rewind does not take it back, nor the money paid. Saved inside the journey as
 // `work.company`:
-// { v: 2, clockS, earnedUsd (the player's share of all captains' jobs, and of jobs given up part way), jobs (delivered),
+// { v: 3, clockS, earnedUsd (the player's share of all captains' jobs, and of jobs given up part way), jobs (delivered),
 //   captains: [captain-model.js], claims: board-claims-model.js, notice (a note to show once after the load, or null) }
-// A save of v 1 (PLAN row 55: pilots hired for a price on one route) is turned into captains by convertOldCompany.
+// v 3 (PLAN row 64): a leg keeps its whole flight's length and marks (`flight`, `tourS`). A save of v 2 (PLAN row 60)
+// is read as it is: a leg under way goes on by the timer it began with. A save of v 1 (PLAN row 55: pilots hired for
+// a price on one route) is turned into captains by convertOldCompany.
 import { CAPTAIN, COMPANY_NAME, PILOT_NAMES } from './company-config.js';
 import { claimJob, createClaims, pruneClaims, releaseJob, restoreClaims } from './board-claims-model.js';
 import { captainDock, changeDueS, createCaptain, restoreCaptain, settleCaptain, stopCaptain } from './captain-model.js';
@@ -16,7 +18,9 @@ import { FLEET, PLANES } from './hangar-config.js';
 import { addAircraft, aircraftById } from './hangar-model.js';
 import { money } from './format-model.js';
 
-export const COMPANY_VERSION = 2;
+export const COMPANY_VERSION = 3;
+/** The saves read as captains: this version, and the one before whole flights (its legs have no `flight`). */
+const CAPTAIN_VERSIONS = Object.freeze([2, COMPANY_VERSION]);
 const CAPTAIN_ID_PREFIX = 'c';
 
 /** A company with no captain yet. */
@@ -34,20 +38,26 @@ function finiteOr(value, fallback) {
 
 /* ---- the save ---- */
 
+/** Is this a company saved with captains (this version, or the one before whole flights), read as it is? */
+export function isCaptainSave(saved) {
+  return isPlainObject(saved) && CAPTAIN_VERSIONS.includes(saved.v);
+}
+
 /**
- * The company from a save of this version: a captain whose aircraft the hangar does not own, flies, or another captain
+ * The company from a save with captains: a captain whose aircraft the hangar does not own, flies, or another captain
  * has is dropped (and so is one past CAPTAIN.MAX), the rest kept.
  */
 export function restoreCompany(saved, hangar) {
   const company = createCompany();
-  if (!isPlainObject(saved) || saved.v !== COMPANY_VERSION) return company;
+  if (!isCaptainSave(saved)) return company;
   company.clockS = Math.max(0, finiteOr(saved.clockS, 0));
   company.earnedUsd = Math.max(0, finiteOr(saved.earnedUsd, 0));
   company.jobs = Math.max(0, Math.floor(finiteOr(saved.jobs, 0)));
   company.claims = restoreClaims(saved.claims);
   company.notice = typeof saved.notice === 'string' && saved.notice ? saved.notice : null;
   for (const entry of Array.isArray(saved.captains) ? saved.captains : []) {
-    const captain = restoreCaptain(entry, company.clockS);
+    const aircraft = hangar && isPlainObject(entry) ? aircraftById(hangar, entry.aircraftId) : null;
+    const captain = restoreCaptain(entry, company.clockS, aircraft ? aircraft.type : 'beaver');
     if (!captain || company.captains.length >= CAPTAIN.MAX) continue;
     if (company.captains.some(c => c.id === captain.id || c.aircraftId === captain.aircraftId)) continue;
     if (!hangar || !aircraftById(hangar, captain.aircraftId) || hangar.flown === captain.aircraftId) continue;
@@ -58,7 +68,7 @@ export function restoreCompany(saved, hangar) {
 
 /** Is this a company saved before captains (PLAN row 55, v 1: pilots hired on a route)? */
 export function isOldCompany(saved) {
-  return isPlainObject(saved) && saved.v !== COMPANY_VERSION && Array.isArray(saved.pilots);
+  return isPlainObject(saved) && !isCaptainSave(saved) && Array.isArray(saved.pilots);
 }
 
 /** The pilots of an old company that can be read: [{ name, registration }], in the order hired, three at most. */
@@ -278,7 +288,8 @@ function choiceHorizonS(company) {
  * background: captain-model.js RETRY_S), no later change is settled either: when it is known, every change is settled
  * for its own time, so how fast the background is changes nothing. world: { over(jobId, clockS) (has the card's
  * slot posted the next one by then: posting-model.js isOver; omitted: never), holdMaxS, typeOf(captain), sightOf(captain) (what the world shows of its leg, or omitted), docks, board(dock, atS),
- * found(id), routeKm(from, to) }. -> what happened, in order (captain-model.js stepCaptain).
+ * found(id), routeKm(from, to), flightOf(from, to, type) (the whole flight of a leg: captain-model.js flightFor) }.
+ * -> what happened, in order (captain-model.js stepCaptain).
  */
 export function advanceCompany(company, dtS, world) {
   const out = [];

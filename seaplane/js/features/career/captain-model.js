@@ -7,17 +7,22 @@
 //                                dock (idle); or, with nothing anywhere, wait and look again
 //
 // The choice is a pure function of the board at the dock (the shared board: board-model.js less what was taken,
-// board-claims-model.js), the docks the player has found, the ferry routes known (the traffic's table and worker) and
-// the aircraft's type. The leg's times come from CAPTAIN (company-config.js). The clock drives the leg (stepCaptain);
-// what the world shows of its aircraft (`sight`) may end a leg early (moored at its dock: 'arrived') or hold it
-// ('flying' there, up to holdMaxS), so a flight in the world, or later a whole flight worked out elsewhere, can drive
-// the same machine in place of the timer.
+// board-claims-model.js), the docks the player has found, the ferry routes known (the traffic's table and worker), the
+// aircraft's type and the whole flights known (PLAN row 64: every leg is a real flight, flown ahead of time by the
+// traffic's pilot on the flight model in the traffic's worker, `facts.flightOf`; a job whose flight does not end
+// moored at its dock is not taken). A leg keeps its flight's length and marks (`flight`), so its times are the
+// flight's own: loading (a job), the flight from the mooring to moored at the far dock, unloading. The clock drives
+// the leg (stepCaptain); what the world shows of its aircraft (`sight`) may end a leg early (moored at its dock:
+// 'arrived') or hold it ('flying' there, up to holdMaxS): near the player the traffic's live pilot flies the same
+// plan and reacts to the player, and the leg follows what is seen.
 //
 // Saved inside the company as:
 // { id ('c1'), name, aircraftId (the fleet's 'a2'), dock ({ id, name, x, z }: where it is, or where its leg began; null
 //   until put at home), leg (null, or { kind: 'job' | 'ferry', n, from, to, km (the cruise), startS, deliveredS (null
 //   until delivered), job (a job leg's card: { id, kind, goods, seats, kg, pay, distanceKm, scenic }), forJob (a ferry
-//   leg: the id of the job it flies to take, reserved from the other captains' ferries, or null) }), waitUntilS
+//   leg: the id of the job it flies to take, reserved from the other captains' ferries, or null), flight ({ s, rollS,
+//   airS, finalS, waterS }: the whole flight's length and the times of its take-off run, lift-off, final and
+//   touchdown, in s from the mooring), tourS (a scenic tour's round of its sights, added to the cruise) }), waitUntilS
 //   (idle: the clock it chooses its next leg for, and that leg begins at), retryS (idle: not before this does it ask
 //   again for a board or a route that was not known; 0 after a load), legs (legs begun), jobs (delivered), grossUsd (what
 //   its jobs paid), shareUsd (the player's share of it) }
@@ -86,8 +91,53 @@ export function legKm(facts, a, b) {
 
 /** A scenic tour flies by its sights: its cruise is longer than the ferry's by its round the sights. */
 function cruiseKmOf(job, ferryKm) {
+  if (!job.skill || job.skill.kind !== 'scenic') return ferryKm;
   const straightKm = distanceM(job.origin, job.dest) / METRES_PER_KM;
   return ferryKm + Math.max(0, job.distanceKm - straightKm);
+}
+
+/* ---- the flight of a leg ---- */
+
+function cruiseSeconds(km, type) {
+  const kt = CAPTAIN.CRUISE_KT[type] || CAPTAIN.CRUISE_KT.beaver;
+  return Math.max(0, km) * METRES_PER_KM / (kt * MPS_PER_KT);
+}
+
+/**
+ * The flight of a leg whose whole flight is not to be had (no traffic feature; an old save's leg under way), by the
+ * timer of PLAN row 60: DEPART_S to the lift-off, the cruise (km at the type's CRUISE_KT), ARRIVE_S from the final to
+ * moored. -> { s, rollS, airS, finalS, waterS }.
+ */
+export function timerFlight(km, type) {
+  const cruiseS = cruiseSeconds(km, type);
+  const s = CAPTAIN.DEPART_S + cruiseS + CAPTAIN.ARRIVE_S;
+  return {
+    s, rollS: CAPTAIN.DEPART_S * CAPTAIN.TIMER_ROLL, airS: CAPTAIN.DEPART_S, finalS: CAPTAIN.DEPART_S + cruiseS,
+    waterS: s - CAPTAIN.ARRIVE_S * CAPTAIN.TIMER_TAXI_IN,
+  };
+}
+
+/**
+ * What a leg keeps of a whole flight (the traffic's ferryFlight, or a save): its length and its marks in order, or null
+ * when they are not such numbers.
+ */
+export function legFlight(flight) {
+  if (!isPlainObject(flight)) return null;
+  const { s, rollS, airS, finalS, waterS } = flight;
+  const inOrder = [rollS, airS, finalS, waterS, s].every(Number.isFinite) && rollS >= 0 && rollS <= airS && airS <= finalS
+    && finalS <= waterS && waterS <= s;
+  return inOrder ? { s, rollS, airS, finalS, waterS } : null;
+}
+
+/**
+ * The whole flight of a leg from dock `from` to dock `to` (km: its ferry) for an aircraft of `type`: its length and
+ * marks, null (the flight does not end moored at `to`: not a leg a captain flies), or undefined (being flown in the
+ * background: asked again soon). facts.flightOf(fromId, toId, type): the traffic's ferryFlight; with none, the timer.
+ */
+function flightFor(facts, from, to, km, type) {
+  if (!facts.flightOf) return timerFlight(km, type);
+  const flight = facts.flightOf(from.id, to.id, type);
+  return flight ? legFlight(flight) : flight;
 }
 
 /** The cards a captain of this type could take at dock `here`: transport, fitting, to another dock the player found. */
@@ -97,11 +147,13 @@ function candidates(cards, here, type, facts) {
 
 /**
  * The job a captain takes from `cards` (the board at `here` as it is now): the one that pays most among those it can
- * do; of equal pay the shorter ferry, then the lower job id. -> { job, km (the leg's cruise) }, null (none), or
- * undefined (a card it could take waits for its route to be known: look again soon, so the choice never depends on
- * how fast the background is). facts: { found(dockId), routeKm(fromId, toId) }.
+ * do; of equal pay the shorter ferry, then the lower job id; one whose whole flight does not fly is passed over.
+ * -> { job, km (the leg's cruise), tourKm (a scenic tour's round, of that), flight }, null (none), or undefined (a
+ * card it could take waits for its route or its flight to be known: look again soon, so the choice never depends on
+ * how fast the background is). facts: { found(dockId), routeKm(fromId, toId), flightOf(fromId, toId, type) }. ahead:
+ * looking at another dock's board for a ferry there: the flights from that dock are not asked for (flight null).
  */
-export function chooseJob(cards, here, type, facts) {
+export function chooseJob(cards, here, type, facts, ahead) {
   const options = [];
   for (const job of candidates(cards, here, type, facts)) {
     const km = legKm(facts, here, job.dest);
@@ -109,15 +161,21 @@ export function chooseJob(cards, here, type, facts) {
     if (km !== null) options.push({ job, km: cruiseKmOf(job, km), ferryKm: km });
   }
   options.sort((p, q) => q.job.pay - p.job.pay || p.ferryKm - q.ferryKm || (p.job.id < q.job.id ? -1 : p.job.id > q.job.id ? 1 : 0));
-  return options.length ? { job: options[0].job, km: options[0].km } : null;
+  for (const option of options) {
+    const flight = ahead ? null : flightFor(facts, here, option.job.dest, option.ferryKm, type);
+    if (flight === undefined) return undefined;
+    if (ahead || flight) return { job: option.job, km: option.km, tourKm: option.km - option.ferryKm, flight };
+  }
+  return null;
 }
 
 /**
  * Where a captain with nothing to take at `here` flies empty: the nearest dock the player found (by the ferry's km,
  * then the dock id), among the FERRY_SCAN nearest it can fly to and back, whose board holds a job it could take that
- * no other captain is already flying empty to take. -> { to, km, forJob (that job's id) }, null (none anywhere: wait),
- * or undefined (a board or a route not known yet: look again soon). facts: { docks (the docks found, home included),
- * board(dock, atS) -> cards or null, found, routeKm, reserved(jobId) (optional) }; atS: the clock it looks at.
+ * no other captain is already flying empty to take, and that its whole flight reaches. -> { to, km, forJob (that
+ * job's id), flight }, null (none anywhere: wait), or undefined (a board, a route or the flight not known yet: look
+ * again soon). facts: { docks (the docks found, home included), board(dock, atS) -> cards or null, found, routeKm,
+ * flightOf, reserved(jobId) (optional) }; atS: the clock it looks at.
  */
 export function chooseFerry(here, type, facts, atS) {
   const reach = [];
@@ -132,17 +190,20 @@ export function chooseFerry(here, type, facts, atS) {
     const cards = facts.board(dock, atS);
     if (!cards) return undefined;
     const free = facts.reserved ? cards.filter(job => !facts.reserved(job.id)) : cards;
-    const there = chooseJob(free, dock, type, facts);
+    const there = chooseJob(free, dock, type, facts, true);
     if (there === undefined) return undefined;
-    if (there) return { to: captainDock(dock), km, forJob: there.job.id };
+    if (!there) continue;
+    const flight = flightFor(facts, here, dock, km, type);
+    if (flight === undefined) return undefined;
+    if (flight) return { to: captainDock(dock), km, forJob: there.job.id, flight };
   }
   return null;
 }
 
 /**
- * What a captain at a dock does at clock `atS` (the boards as they are posted then): { kind: 'job', job, km } |
- * { kind: 'ferry', to, km, forJob } | { kind: 'wait', retry } (retry: something was not known yet, look again after
- * RETRY_S; else nothing anywhere, after WAIT_S).
+ * What a captain at a dock does at clock `atS` (the boards as they are posted then): { kind: 'job', job, km, tourKm,
+ * flight } | { kind: 'ferry', to, km, forJob, flight } | { kind: 'wait', retry } (retry: something was not known yet,
+ * look again after RETRY_S; else nothing anywhere, after WAIT_S).
  */
 export function decide(captain, type, facts, atS) {
   const here = captain.dock;
@@ -150,10 +211,11 @@ export function decide(captain, type, facts, atS) {
   if (!cards) return { kind: 'wait', retry: true };
   const job = chooseJob(cards, here, type, facts);
   if (job === undefined) return { kind: 'wait', retry: true };
-  if (job) return { kind: 'job', job: job.job, km: job.km };
+  if (job) return { kind: 'job', job: job.job, km: job.km, tourKm: job.tourKm, flight: job.flight };
   const ferry = chooseFerry(here, type, facts, atS);
   if (ferry === undefined) return { kind: 'wait', retry: true };
-  return ferry ? { kind: 'ferry', to: ferry.to, km: ferry.km, forJob: ferry.forJob } : { kind: 'wait', retry: false };
+  if (!ferry) return { kind: 'wait', retry: false };
+  return { kind: 'ferry', to: ferry.to, km: ferry.km, forJob: ferry.forJob, flight: ferry.flight };
 }
 
 /* ---- a leg ---- */
@@ -166,21 +228,38 @@ function legJob(job) {
   };
 }
 
-/** The played time of a leg for an aircraft of `type`: { loadS, departS, cruiseS, arriveS, unloadS, flightS, totalS }. */
+/** The flight a leg flies: its own (kept when it began), else the timer's for its km. */
+function flightOfLeg(leg, type) {
+  return leg.flight || timerFlight(leg.km, type);
+}
+
+/**
+ * The played time of a leg: { loadS, departS (from the mooring to the lift-off), cruiseS (to the start of the final,
+ * a scenic tour's round added: tourS), arriveS (the final, the landing, the taxi to the mooring), unloadS, flightS (to
+ * the delivery: the loading and the whole flight), totalS, tourS, flight (its { s, rollS, airS, finalS, waterS }) }.
+ * type: the aircraft's, for a leg with no flight of its own (the timer).
+ */
 export function legTimes(leg, type) {
-  const kt = CAPTAIN.CRUISE_KT[type] || CAPTAIN.CRUISE_KT.beaver;
-  const cruiseS = Math.max(0, leg.km) * METRES_PER_KM / (kt * MPS_PER_KT);
+  const flight = flightOfLeg(leg, type);
+  const tourS = Math.max(0, leg.tourS || 0);
   const loaded = leg.kind === 'job';
   const loadS = loaded ? CAPTAIN.LOAD_S : 0;
   const unloadS = loaded ? CAPTAIN.UNLOAD_S : 0;
-  const flightS = loadS + CAPTAIN.DEPART_S + cruiseS + CAPTAIN.ARRIVE_S;
-  return { loadS, departS: CAPTAIN.DEPART_S, cruiseS, arriveS: CAPTAIN.ARRIVE_S, unloadS, flightS, totalS: flightS + unloadS };
+  const departS = flight.airS;
+  const cruiseS = flight.finalS - flight.airS + tourS;
+  const arriveS = flight.s - flight.finalS;
+  const flightS = loadS + departS + cruiseS + arriveS;
+  return { loadS, departS, cruiseS, arriveS, unloadS, flightS, totalS: flightS + unloadS, tourS, flight };
 }
 
-/** Begins a leg from where the captain is (a decision: { kind, job?, to?, km }) at clock `startS`. */
-export function startLeg(captain, decision, startS) {
+/**
+ * Begins a leg from where the captain is (a decision: { kind, job?, to?, km, tourKm?, flight? }) at clock `startS`.
+ * type: the aircraft's (the timer of a leg with no flight, and the time a scenic tour's round takes).
+ */
+export function startLeg(captain, decision, startS, type) {
   captain.legs += 1;
   const job = decision.kind === 'job' ? decision.job : null;
+  const tourKm = Math.max(0, decision.tourKm || 0);
   captain.leg = {
     kind: decision.kind,
     n: captain.legs,
@@ -191,6 +270,8 @@ export function startLeg(captain, decision, startS) {
     deliveredS: null,
     job: job ? legJob(job) : null,
     forJob: !job && typeof decision.forJob === 'string' ? decision.forJob : null,
+    flight: legFlight(decision.flight) || timerFlight(decision.km - tourKm, type),
+    tourS: cruiseSeconds(tourKm, type),
   };
   return captain.leg;
 }
@@ -199,74 +280,85 @@ function bearingDeg(dx, dz) {
   return (Math.atan2(dx, -dz) * 180 / Math.PI + 360) % 360;
 }
 
-/** The point `fraction` (0..1) of the way along `path` ([{ x, z }], two points at least), and the heading there. */
-export function alongPath(path, fraction) {
-  let total = 0;
-  for (let i = 1; i < path.length; i++) total += Math.hypot(path[i].x - path[i - 1].x, path[i].z - path[i - 1].z);
-  let left = Math.max(0, Math.min(1, fraction)) * total;
-  for (let i = 1; i < path.length; i++) {
-    const a = path[i - 1];
-    const b = path[i];
-    const length = Math.hypot(b.x - a.x, b.z - a.z);
-    if (left > length && i < path.length - 1) {
-      left -= length;
-      continue;
-    }
-    const share = length > 0 ? Math.min(1, left / length) : 1;
-    return { x: a.x + (b.x - a.x) * share, z: a.z + (b.z - a.z) * share, headingDeg: bearingDeg(b.x - a.x, b.z - a.z) };
-  }
-  return { x: path[0].x, z: path[0].z, headingDeg: 0 };
+/**
+ * The phase of a leg not yet delivered, `runS` into it: [phase, step (what the aircraft does within it), the end of
+ * the step (s into the leg)].
+ */
+function flightPhase(runS, times) {
+  const F = times.flight;
+  const at = mark => times.loadS + mark;
+  if (runS < times.loadS) return ['dock', 'load', times.loadS];
+  if (runS < at(F.rollS)) return ['depart', 'taxi-out', at(F.rollS)];
+  if (runS < at(F.airS)) return ['depart', 'takeoff', at(F.airS)];
+  if (runS < at(F.finalS) + times.tourS) return ['cruise', 'cruise', at(F.finalS) + times.tourS];
+  if (runS < at(F.waterS) + times.tourS) return ['arrive', 'final', at(F.waterS) + times.tourS];
+  if (runS < times.flightS) return ['arrive', 'taxi-in', times.flightS];
+  return ['due', 'due', Infinity];
 }
 
-/** The phase of a leg not yet delivered, `runS` into it: [phase, the end of the phase (s into the leg)]. */
-function flightPhase(runS, times) {
-  const departFrom = times.loadS;
-  const cruiseFrom = departFrom + times.departS;
-  const arriveFrom = cruiseFrom + times.cruiseS;
-  if (runS < departFrom) return ['dock', departFrom];
-  if (runS < cruiseFrom) return ['depart', cruiseFrom];
-  if (runS < arriveFrom) return ['cruise', arriveFrom];
-  if (runS < times.flightS) return ['arrive', times.flightS];
-  return ['due', Infinity];
+/**
+ * The time of the whole flight (s from its mooring) a leg is at, `runS` into the leg: 0 while loading, the flight's
+ * length once it is over; a scenic tour's round is spent in the cruise (the flight's cruise is gone through that much
+ * more slowly).
+ */
+export function trackTimeS(runS, times) {
+  const F = times.flight;
+  const r = Math.max(0, runS - times.loadS);
+  if (r <= F.airS) return r;
+  const cruiseS = F.finalS - F.airS;
+  if (r < F.airS + cruiseS + times.tourS) return F.airS + (r - F.airS) * cruiseS / Math.max(1e-9, cruiseS + times.tourS);
+  return Math.min(F.s, r - times.tourS);
 }
 
 /** Where an idle captain is: at its dock. */
 function idleNow(captain, clockS) {
   const dock = captain.dock;
   return {
-    phase: 'idle', kind: null, job: null, from: dock, to: dock, n: captain.legs, runS: 0, fraction: 0, leftS: 0,
+    phase: 'idle', step: 'idle', kind: null, job: null, from: dock, to: dock, n: captain.legs, runS: 0, fraction: 0, leftS: 0,
     phaseLeftS: Math.max(0, captain.waitUntilS - clockS), x: dock ? dock.x : 0, z: dock ? dock.z : 0, headingDeg: 0, times: null,
+    trackS: null, at: null, placed: true,
+  };
+}
+
+/** Where a leg puts the aircraft with no track at hand: at its docks; in the air a straight line's guess (not placed). */
+function guessedPlace(leg, phase, fraction) {
+  const { from, to } = leg;
+  const share = phase === 'dock' || phase === 'depart' ? 0 : phase === 'cruise' ? fraction : 1;
+  return {
+    x: from.x + (to.x - from.x) * share, z: from.z + (to.z - from.z) * share, headingDeg: bearingDeg(to.x - from.x, to.z - from.z),
+    placed: phase !== 'cruise',
   };
 }
 
 /**
  * Where a captain stands at clock `clockS`: { phase: 'idle' (at its dock, looking for work) | 'dock' (moored off
- * `from`, loading) | 'depart' | 'cruise' | 'arrive' | 'due' (the time is up; waiting for the aircraft seen) | 'unload'
- * (delivered, the load going ashore), kind ('job' | 'ferry' | null), job, from, to, n (the leg's number), runS, leftS
- * (to the delivery), phaseLeftS, fraction (of the cruise flown), x, z (the dock, or in the cruise along `path`, the way
- * flown, when given, else the straight line), headingDeg, times }.
+ * `from`, loading) | 'depart' (from the mooring to the lift-off) | 'cruise' (to the start of the final) | 'arrive'
+ * (the final, the landing, the taxi to the mooring) | 'due' (the time is up; waiting for the aircraft seen) | 'unload'
+ * (delivered, the load going ashore), step (within the phase: 'load' | 'taxi-out' | 'takeoff' | 'cruise' | 'final' |
+ * 'taxi-in' | 'due' | 'unload' | 'idle'), kind ('job' | 'ferry' | null), job, from, to, n (the leg's number), runS,
+ * leftS (to the delivery), phaseLeftS (of the step), fraction (of the cruise flown), trackS (the time of its whole
+ * flight it is at), at (where that flight's track puts it then: trackAt(trackS), the traffic's ferryFlightAt; null
+ * with no track), x, z, headingDeg (the track's; with none its docks, and placed false in the cruise: a guess along the
+ * straight line), times }.
  */
-export function captainNow(captain, type, clockS, path) {
+export function captainNow(captain, type, clockS, trackAt) {
   const leg = captain.leg;
   if (!leg) return idleNow(captain, clockS);
   const times = legTimes(leg, type);
   const runS = Math.max(0, clockS - leg.startS);
-  let phase;
-  let phaseEndS;
-  if (leg.deliveredS != null) [phase, phaseEndS] = ['unload', leg.deliveredS - leg.startS + times.unloadS];
-  else [phase, phaseEndS] = flightPhase(runS, times);
+  const delivered = leg.deliveredS != null;
+  const [phase, step, stepEndS] = delivered ? ['unload', 'unload', leg.deliveredS - leg.startS + times.unloadS] : flightPhase(runS, times);
   const cruiseFrom = times.loadS + times.departS;
   const fraction = phase === 'cruise' ? (runS - cruiseFrom) / Math.max(1e-9, times.cruiseS)
     : phase === 'arrive' || phase === 'due' || phase === 'unload' ? 1 : 0;
-  const onWay = phase === 'cruise' && Array.isArray(path) && path.length > 1 ? alongPath(path, fraction) : null;
-  const { from, to } = leg;
+  const trackS = delivered ? times.flight.s : trackTimeS(runS, times);
+  const at = trackAt ? trackAt(trackS) : null;
+  const place = at ? { x: at.x, z: at.z, headingDeg: at.headingDeg, placed: true } : guessedPlace(leg, phase, fraction);
   return {
-    phase, kind: leg.kind, job: leg.job, from, to, n: leg.n, runS, fraction, times,
-    leftS: leg.deliveredS != null ? 0 : Math.max(0, times.flightS - runS),
-    phaseLeftS: Math.max(0, phaseEndS - runS),
-    x: onWay ? onWay.x : from.x + (to.x - from.x) * fraction,
-    z: onWay ? onWay.z : from.z + (to.z - from.z) * fraction,
-    headingDeg: onWay ? onWay.headingDeg : bearingDeg(to.x - from.x, to.z - from.z),
+    phase, step, kind: leg.kind, job: leg.job, from: leg.from, to: leg.to, n: leg.n, runS, fraction, times, trackS, at,
+    leftS: delivered ? 0 : Math.max(0, times.flightS - runS),
+    phaseLeftS: Math.max(0, stepEndS - runS),
+    x: place.x, z: place.z, headingDeg: place.headingDeg, placed: place.placed,
   };
 }
 
@@ -353,7 +445,7 @@ function settleIdle(captain, clockS, world, out) {
     captain.waitUntilS = clockS + CAPTAIN.RETRY_S;
     return true;
   }
-  const leg = startLeg(captain, decision, atS);
+  const leg = startLeg(captain, decision, atS, world.type);
   out.push({ kind: decision.kind === 'job' ? 'took' : 'ferry', captainId: captain.id, leg: JSON.parse(JSON.stringify(leg)) });
   return true;
 }
@@ -420,7 +512,7 @@ function restoreLegJob(saved) {
   };
 }
 
-function restoreLeg(saved, clockS) {
+function restoreLeg(saved, clockS, type) {
   if (!isPlainObject(saved) || (saved.kind !== 'job' && saved.kind !== 'ferry')) return null;
   const from = captainDock(saved.from);
   const to = captainDock(saved.to);
@@ -429,14 +521,23 @@ function restoreLeg(saved, clockS) {
   const startS = Math.min(clockS, finiteOr(saved.startS, clockS));
   const deliveredS = job && Number.isFinite(saved.deliveredS) ? Math.min(clockS, Math.max(startS, saved.deliveredS)) : null;
   const forJob = saved.kind === 'ferry' && typeof saved.forJob === 'string' ? saved.forJob : null;
-  return { kind: saved.kind, n: Math.max(1, Math.floor(finiteOr(saved.n, 1))), from, to, km: saved.km, startS, deliveredS, job, forJob };
+  // a leg saved before whole flights (PLAN row 60) goes on by the timer it began with, and ends when it would have
+  const flight = legFlight(saved.flight) || timerFlight(saved.km, type);
+  const tourS = Math.max(0, finiteOr(saved.tourS, 0));
+  return {
+    kind: saved.kind, n: Math.max(1, Math.floor(finiteOr(saved.n, 1))), from, to, km: saved.km, startS, deliveredS, job, forJob,
+    flight, tourS,
+  };
 }
 
-/** A captain from a save, or null when it cannot be one (its leg dropped when damaged: it is at the leg's first dock). */
-export function restoreCaptain(saved, clockS) {
+/**
+ * A captain from a save, or null when it cannot be one (its leg dropped when damaged: it is at the leg's first dock).
+ * type: its aircraft's (the timer of a leg saved with no flight).
+ */
+export function restoreCaptain(saved, clockS, type) {
   if (!isPlainObject(saved) || typeof saved.id !== 'string' || !/^c[1-9][0-9]*$/.test(saved.id)) return null;
   if (typeof saved.name !== 'string' || typeof saved.aircraftId !== 'string') return null;
-  const leg = restoreLeg(saved.leg, clockS);
+  const leg = restoreLeg(saved.leg, clockS, type);
   const dock = captainDock(saved.dock) || (leg ? leg.from : null);
   const legs = Math.max(leg ? leg.n : 0, Math.floor(finiteOr(saved.legs, 0)));
   return {

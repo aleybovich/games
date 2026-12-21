@@ -101,7 +101,7 @@ export function install(sim) {
       registration: registrationFor(index, look.look, opts.registration),
       shape: modelShape(look.look.model),
       body: sim.world.createAircraftBody({
-        massKg: STANDARD_MASS_KG + (own() - 0.5) * MASS_SPREAD_KG, airframe: look.look.model,
+        massKg: opts.massKg > 0 ? opts.massKg : STANDARD_MASS_KG + (own() - 0.5) * MASS_SPREAD_KG, airframe: look.look.model,
       }),
       tp: null, f: createFlight(), x: plan.place.x, z: plan.place.z, distanceM: Infinity,
       crashed: false, crashedS: 0, lightPhaseS: own() * 10, before: { x: 0, y: 0, z: 0 }, view: null,
@@ -416,6 +416,18 @@ export function install(sim) {
     ferryRouteKm: ferries.ferryRouteKm,
     /** That route's way ([{ x, z }]) as known now: null (none), undefined (being worked out in the background). */
     ferryPath: ferries.ferryPath,
+    /** The whole flight of that ferry by an aircraft of `type`, flown ahead of time in the worker (leg-flight-model.js):
+     *  { s, rollS, airS, finalS, waterS, track, plan }, null (it does not fly), or undefined (being worked out;
+     *  'traffic:flight' tells when). */
+    ferryFlight: ferries.ferryFlight,
+    /** Where that flight is tS seconds after it began: { x, z, y, headingDeg, speedMs, climbMs, code, index }. */
+    ferryFlightAt: ferries.ferryFlightAt,
+    /** The plan of an aircraft put into the world where that flight is at tS (for spawn or replan), or null. */
+    ferryFlightFrom: ferries.ferryFlightFrom,
+    /** That flight's plan from its mooring, the engine started after waitS (below zero: it left that long ago). */
+    ferryFlightMoored: ferries.ferryFlightMoored,
+    /** That flight's way over the map: [{ x, z }]. */
+    ferryFlightPath: ferries.ferryFlightPath,
     /** { worker (the planner's worker runs), pending (ferries waiting to be worked out), table (its version) }. */
     ferryStats: ferries.ferryStats,
     /** Gives aircraft `id` a new plan from where it is (a ferry moored off the dock it came to). -> false when not there. */

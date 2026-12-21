@@ -1,11 +1,12 @@
-// Coast Air's captains (PLAN row 60, ARCHITECTURE 4.18.4): one captain's state machine on played time
-// (captain-model.js) and the shared board's taken cards (board-claims-model.js).
+// Coast Air's captains (PLAN rows 60 and 64, ARCHITECTURE 4.18.4): one captain's state machine on played time
+// (captain-model.js), each leg with the times of its whole flight, and the shared board's taken cards
+// (board-claims-model.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CAPTAIN, HOLD_MAX_S, MPS_PER_KT } from '../../js/features/career/company-config.js';
 import {
-  alongPath, captainNow, changeDueS, chooseFerry, chooseJob, createCaptain, decide, fitsType, isTransport, legKm, legTimes, restoreCaptain,
-  shareOf, startLeg, stepCaptain, stopCaptain,
+  captainNow, changeDueS, chooseFerry, chooseJob, createCaptain, decide, fitsType, isTransport, legFlight, legKm, legTimes,
+  restoreCaptain, shareOf, startLeg, stepCaptain, stopCaptain, timerFlight, trackTimeS,
 } from '../../js/features/career/captain-model.js';
 import {
   claimJob, createClaims, isClaimed, pruneClaims, releaseJob, restoreClaims, unclaimed,
@@ -62,8 +63,10 @@ test('nothing to take: it flies empty to the nearest dock found with work it can
   const facts = factsWith(boards);
   const captain = createCaptain('c1', 'Erik', 'a2', HOME, 0);
   const forJob = SEAL.id + '/0/0';
-  assert.deepEqual(chooseFerry(HOME, 'beaver', facts), { to: SEAL, km: routeKmOf('home', SEAL.id), forJob }, 'Seal Harbour is nearer than Fossli');
-  assert.deepEqual(decide(captain, 'beaver', facts), { kind: 'ferry', to: SEAL, km: routeKmOf('home', SEAL.id), forJob });
+  const km = routeKmOf('home', SEAL.id);
+  const flight = timerFlight(km, 'beaver'); // no whole flights to be had in these facts: the timer's
+  assert.deepEqual(chooseFerry(HOME, 'beaver', facts), { to: SEAL, km, forJob, flight }, 'Seal Harbour is nearer than Fossli');
+  assert.deepEqual(decide(captain, 'beaver', facts), { kind: 'ferry', to: SEAL, km, forJob, flight });
   const nothing = factsWith({ home: [], [SEAL.id]: [], [FOSSLI.id]: [] });
   assert.deepEqual(decide(captain, 'beaver', nothing), { kind: 'wait', retry: false });
   const unknownBoard = factsWith({}, { board: dock => (dock.id === 'home' ? [] : null) });
@@ -87,7 +90,6 @@ test('a job leg: loading, take-off, cruise at the type\'s speed, landing, delive
   assert.equal(times.loadS, CAPTAIN.LOAD_S);
   assert.ok(Math.abs(times.cruiseS - cruiseS(km)) < 1e-9);
   assert.equal(times.flightS, CAPTAIN.LOAD_S + CAPTAIN.DEPART_S + times.cruiseS + CAPTAIN.ARRIVE_S);
-  assert.ok(legTimes(captain.leg, 'seaeagle').cruiseS < times.cruiseS, 'the Sea Eagle cruises faster');
   const at = s => captainNow(captain, 'beaver', s);
   assert.equal(at(10).phase, 'dock');
   assert.equal(at(CAPTAIN.LOAD_S + 5).phase, 'depart');
@@ -215,24 +217,163 @@ test('stopped at once: the share of the part flown, the job handed back; nothing
   assert.deepEqual(stopCaptain(captain, 'beaver', times.flightS + 2), { job: null, shareUsd: 0 }, 'delivered and paid');
 });
 
-test('where it is: along the way flown in the cruise, at the dock otherwise', () => {
-  const path = [{ x: 0, z: -500 }, { x: 2000, z: -500 }, { x: 2000, z: -5500 }];
-  assert.deepEqual(alongPath(path, 0), { x: 0, z: -500, headingDeg: 90 });
-  const mid = alongPath(path, 0.5);
-  assert.ok(Math.abs(mid.x - 2000) < 1e-9 && Math.abs(mid.z + 2000) < 1e-9);
+test('where it is: where its flight\'s track puts it; with no track at its docks, and a guess in the cruise', () => {
   const captain = createCaptain('c1', 'Erik', 'a2', HOME, 0);
-  assert.deepEqual([captainNow(captain, 'beaver', 0).phase, captainNow(captain, 'beaver', 0).x], ['idle', 0]);
-  startLeg(captain, { kind: 'job', job: card(0, HOME, FOSSLI), km: 6 }, 0);
+  const idle = captainNow(captain, 'beaver', 0);
+  assert.deepEqual([idle.phase, idle.step, idle.x, idle.placed], ['idle', 'idle', 0, true]);
+  startLeg(captain, { kind: 'job', job: card(0, HOME, FOSSLI), km: 6, flight: FLIGHT }, 0, 'beaver');
+  const asked = [];
+  const trackAt = tS => {
+    asked.push(tS);
+    return { x: 100 + tS, z: -tS, y: 3, headingDeg: 45 };
+  };
+  const loading = captainNow(captain, 'beaver', 10, trackAt);
+  assert.deepEqual([loading.trackS, loading.x, loading.z, loading.headingDeg, loading.placed], [0, 100, -0, 45, true]);
+  const flying = captainNow(captain, 'beaver', CAPTAIN.LOAD_S + 300, trackAt);
+  assert.deepEqual([flying.trackS, flying.x, flying.z, flying.at.y], [300, 400, -300, 3], 'the track at the time of the flight');
+  assert.deepEqual(asked, [0, 300]);
+  const guess = captainNow(captain, 'beaver', CAPTAIN.LOAD_S + (FLIGHT.airS + FLIGHT.finalS) / 2);
+  assert.deepEqual([guess.phase, guess.placed, guess.at], ['cruise', false, null], 'no track: not a place to show');
+  assert.ok(Math.abs(guess.z + 3000) < 1e-6, 'half way along the straight line');
+  assert.deepEqual([captainNow(captain, 'beaver', 10).x, captainNow(captain, 'beaver', 10).placed], [HOME.x, true], 'at the dock');
+});
+
+/* ---- every leg is a whole flight ---- */
+
+/** A whole flight as the traffic's worker tells it: 600 s from the mooring to moored. */
+const FLIGHT = { s: 600, rollS: 70, airS: 95, finalS: 380, waterS: 450 };
+
+test('a leg takes its flight\'s own times and steps: taxi out, take-off, cruise, final, taxi to the mooring', () => {
+  const flown = [];
+  const flightOf = (from, to, type) => {
+    flown.push([from, to, type]);
+    return Object.assign({ track: [1, 2, 3], plan: {} }, FLIGHT);
+  };
+  const facts = factsWith({ home: [card(0, HOME, FOSSLI, { pay: 400 })] }, { flightOf });
+  const captain = createCaptain('c1', 'Erik', 'a2', HOME, 0);
+  const out = stepCaptain(captain, 0, facts, null, []);
+  assert.deepEqual(flown, [['home', FOSSLI.id, 'beaver']]);
+  assert.deepEqual(captain.leg.flight, FLIGHT, 'the leg keeps the marks only');
+  assert.deepEqual(out[0].leg.flight, FLIGHT);
+  assert.equal(captain.leg.tourS, 0);
   const times = legTimes(captain.leg, 'beaver');
-  const cruise = captainNow(captain, 'beaver', times.loadS + times.departS + times.cruiseS / 2, path);
-  assert.ok(Math.abs(cruise.x - 2000) < 1e-6 && Math.abs(cruise.z + 2000) < 1e-6);
-  assert.equal(captainNow(captain, 'beaver', 10, path).x, HOME.x, 'moored at the dock, not on the way');
+  assert.deepEqual([times.loadS, times.departS, times.cruiseS, times.arriveS, times.unloadS], [CAPTAIN.LOAD_S, 95, 285, 220, CAPTAIN.UNLOAD_S]);
+  assert.equal(times.flightS, CAPTAIN.LOAD_S + 600);
+  const step = s => {
+    const now = captainNow(captain, 'beaver', s);
+    return [now.phase, now.step, Math.round(now.phaseLeftS)];
+  };
+  const L = CAPTAIN.LOAD_S;
+  assert.deepEqual(step(10), ['dock', 'load', L - 10]);
+  assert.deepEqual(step(L + 10), ['depart', 'taxi-out', 60]);
+  assert.deepEqual(step(L + 80), ['depart', 'takeoff', 15]);
+  assert.deepEqual(step(L + 100), ['cruise', 'cruise', 280]);
+  assert.deepEqual(step(L + 400), ['arrive', 'final', 50]);
+  assert.deepEqual(step(L + 500), ['arrive', 'taxi-in', 100]);
+  assert.equal(captainNow(captain, 'beaver', L + 600).step, 'due');
+  assert.equal(captainNow(captain, 'beaver', L + 500).leftS, 100);
+  stepCaptain(captain, L + 601, facts, null, out);
+  assert.deepEqual([out[1].kind, out[1].atS], ['delivered', L + 600], 'paid when its flight is moored');
+  assert.equal(captainNow(captain, 'beaver', L + 601).step, 'unload');
+});
+
+test('the flight\'s marks: only numbers in order are a flight; the timer stands in with the times of row 60', () => {
+  assert.deepEqual(legFlight(Object.assign({ track: [] }, FLIGHT)), FLIGHT);
+  assert.equal(legFlight(null), null);
+  assert.equal(legFlight({ s: 600, rollS: 70, airS: 60, finalS: 380, waterS: 450 }), null, 'lift-off before the run');
+  assert.equal(legFlight({ s: 600, rollS: 70, airS: 95, finalS: 380 }), null);
+  const timer = timerFlight(8, 'beaver');
+  assert.ok(Math.abs(timer.s - (CAPTAIN.DEPART_S + cruiseS(8) + CAPTAIN.ARRIVE_S)) < 1e-9);
+  assert.equal(timer.airS, CAPTAIN.DEPART_S);
+  assert.deepEqual(legFlight(timer), timer, 'in order too');
+  assert.ok(timerFlight(8, 'seaeagle').s < timer.s);
+});
+
+test('a flight that does not fly is not taken: the next best job, or a ferry elsewhere; the job stays on the board', () => {
+  const cards = [card(0, HOME, FOSSLI, { pay: 500 }), card(1, HOME, SEAL, { pay: 300 })];
+  const noFossli = (from, to) => (to === FOSSLI.id ? null : FLIGHT);
+  const claimed = [];
+  const facts = factsWith({ home: cards }, { flightOf: noFossli, claim: id => claimed.push(id) > 0 });
+  const captain = createCaptain('c1', 'Erik', 'a2', HOME, 0);
+  stepCaptain(captain, 0, facts, null, []);
+  assert.equal(captain.leg.job.id, 'home/0/1', 'the lower pay, whose flight flies');
+  assert.deepEqual(claimed, ['home/0/1'], 'the other card is never taken');
+  // the only job does not fly: the captain flies empty to the nearest dock with work that its flight reaches
+  const boards = { home: [cards[1]], [SEAL.id]: [card(0, SEAL, FOSSLI)], [FOSSLI.id]: [card(0, FOSSLI, SEAL)] };
+  const noSeal = (from, to) => (from === HOME.id && to === SEAL.id ? null : FLIGHT);
+  const ferry = decide(createCaptain('c2', 'Ingrid', 'a3', HOME, 0), 'beaver', factsWith(boards, { flightOf: noSeal }), 0);
+  assert.deepEqual([ferry.kind, ferry.to.id, ferry.flight], ['ferry', FOSSLI.id, FLIGHT], 'past Seal Harbour, which it cannot reach');
+  const none = decide(createCaptain('c3', 'Odd', 'a4', HOME, 0), 'beaver', factsWith({ home: [cards[0]] }, { flightOf: () => null }), 0);
+  assert.deepEqual(none, { kind: 'wait', retry: false }, 'nothing it can fly: it waits');
+});
+
+test('a flight being flown in the background: the choice waits, then is made for its own time, whatever the wait', () => {
+  const cards = [card(0, HOME, FOSSLI, { pay: 500 }), card(1, HOME, SEAL, { pay: 300 })];
+  const run = answerAtS => {
+    let known = false;
+    const asked = [];
+    const flightOf = (from, to) => {
+      asked.push(to);
+      return known ? FLIGHT : undefined;
+    };
+    const facts = factsWith({ home: cards }, { flightOf });
+    const captain = createCaptain('c1', 'Erik', 'a2', HOME, 0);
+    const out = [];
+    for (let s = 0; s <= 2000; s += 0.5) {
+      if (s >= answerAtS) known = true;
+      stepCaptain(captain, s, facts, null, out);
+    }
+    return { captain, out, asked };
+  };
+  const quick = run(0);
+  const slow = run(700);
+  assert.equal(quick.captain.leg && quick.captain.legs, slow.captain.legs);
+  assert.deepEqual(slow.captain, quick.captain, 'the same legs at the same times');
+  assert.deepEqual(slow.out, quick.out, 'the same events, with the same times');
+  assert.equal(slow.out[0].leg.startS, 0, 'the leg began when the choice was due');
+  assert.ok(slow.asked.length < 700 / CAPTAIN.RETRY_S + 20, 'asked again every RETRY_S only: ' + slow.asked.length);
+  assert.equal(slow.asked[0], FOSSLI.id, 'the best pay first');
+  // looking at another dock's board for a ferry does not ask for the flights from there
+  const far = [];
+  const aheadFacts = factsWith({ [SEAL.id]: [card(0, SEAL, FOSSLI)] }, { flightOf: (from, to) => far.push(from + '>' + to) && FLIGHT });
+  assert.equal(decide(createCaptain('c2', 'Ingrid', 'a3', HOME, 0), 'beaver', aheadFacts, 0).kind, 'ferry');
+  assert.deepEqual(far, ['home>' + SEAL.id]);
+});
+
+test('a scenic tour\'s round of its sights is time added to the cruise of its flight', () => {
+  const tour = card(0, HOME, FOSSLI, { distanceKm: 10, skill: { kind: 'scenic' } });
+  const picked = chooseJob([tour], HOME, 'beaver', factsWith({}, { flightOf: () => FLIGHT }));
+  const ferryKm = routeKmOf('home', FOSSLI.id);
+  assert.ok(Math.abs(picked.tourKm - 4) < 1e-9 && Math.abs(picked.km - (ferryKm + 4)) < 1e-9);
+  const captain = createCaptain('c1', 'Erik', 'a2', HOME, 0);
+  startLeg(captain, Object.assign({ kind: 'job' }, picked), 0, 'beaver');
+  const times = legTimes(captain.leg, 'beaver');
+  assert.ok(Math.abs(times.tourS - cruiseS(4)) < 1e-9);
+  assert.ok(Math.abs(times.cruiseS - (285 + cruiseS(4))) < 1e-9);
+  assert.ok(Math.abs(times.flightS - (CAPTAIN.LOAD_S + 600 + cruiseS(4))) < 1e-9);
+  // the track's time: 1:1 to the lift-off, slower through the cruise, 1:1 from the final on
+  const L = CAPTAIN.LOAD_S;
+  assert.equal(trackTimeS(L - 5, times), 0);
+  assert.equal(trackTimeS(L + 50, times), 50);
+  const mid = trackTimeS(L + 95 + times.cruiseS / 2, times);
+  assert.ok(Math.abs(mid - (95 + 285 / 2)) < 1e-9, 'half the cruise');
+  assert.ok(Math.abs(trackTimeS(L + 95 + times.cruiseS + 20, times) - 400) < 1e-9);
+  assert.equal(trackTimeS(times.flightS + 50, times), 600, 'never past moored');
 });
 
 test('a captain comes back from a save; a damaged leg is dropped and it stands at the leg\'s first dock', () => {
   const captain = createCaptain('c1', 'Erik', 'a2', HOME, 0);
   stepCaptain(captain, 100, factsWith({ home: [card(0, HOME, FOSSLI)] }), null, []);
-  assert.deepEqual(restoreCaptain(JSON.parse(JSON.stringify(captain)), 200), captain);
+  assert.deepEqual(restoreCaptain(JSON.parse(JSON.stringify(captain)), 200, 'beaver'), captain);
+  const old = JSON.parse(JSON.stringify(captain));
+  delete old.leg.flight;
+  delete old.leg.tourS;
+  const converted = restoreCaptain(old, 200, 'beaver');
+  assert.deepEqual(converted, captain, 'a leg saved before whole flights goes on by the timer it began with');
+  assert.equal(legTimes(converted.leg, 'beaver').flightS, CAPTAIN.LOAD_S + CAPTAIN.DEPART_S + cruiseS(converted.leg.km) + CAPTAIN.ARRIVE_S);
+  const kept = JSON.parse(JSON.stringify(captain));
+  kept.leg.flight = FLIGHT;
+  assert.deepEqual(restoreCaptain(kept, 200, 'beaver').leg.flight, FLIGHT, 'a leg keeps its flight');
   assert.equal(restoreCaptain({ id: 'p1', name: 'X', aircraftId: 'a2' }, 0), null, 'a pilot id is not a captain\'s');
   const broken = Object.assign(JSON.parse(JSON.stringify(captain)), { dock: null });
   broken.leg.to = null;

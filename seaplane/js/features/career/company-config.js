@@ -14,11 +14,14 @@ export const COMPANY_NAME = 'Coast Air';
  * with a ferry the company aircraft can fly both ways (the traffic's route table and worker), and a load its aircraft's
  * TYPE carries (no upgrades). It is paid the card's pay (the Work level's, no weather bonus, no tips); the player keeps
  * SHARE of it, paid into the money when the job is delivered.
- * A leg's played time: LOAD_S moored off the first dock while the load comes aboard (none on a ferry flown empty),
- * DEPART_S taxiing out, taking off and climbing out, the ferry's cruise at the type's CRUISE_KT, ARRIVE_S lining up,
- * landing and taxiing to the mooring, then UNLOAD_S while the load goes ashore (a job only). The four together take what
- * the player spends on a job beside its cruise (the economy's WEATHER_FLIGHT_OVERHEAD_MIN, 3 min, for taking off and
- * landing, and 1 min at the docks with the Complete button: tests/unit/helpers/work-economy.js). With nothing to take, it
+ * A leg's played time (PLAN row 64): LOAD_S moored off the first dock while the load comes aboard (none on a ferry
+ * flown empty), then the leg's whole flight, as long as the traffic's pilot takes to fly it from the mooring to moored
+ * off the far dock on the flight model (worked out ahead of time in the traffic's worker: ARCHITECTURE 4.26, *Whole
+ * flights*), then UNLOAD_S while the load goes ashore (a job only). A scenic tour's round of its sights is flown at the
+ * type's CRUISE_KT and added to the cruise. Where no whole flight is to be had (no traffic feature, or a leg saved
+ * before whole flights), the timer of PLAN row 60 stands in: DEPART_S to the lift-off (its take-off run from
+ * TIMER_ROLL of that), the cruise at CRUISE_KT, ARRIVE_S from the final to moored (the last TIMER_TAXI_IN of it on the
+ * water). With nothing to take, it
  * flies empty to the nearest dock found (the ferry's km, then the dock id) whose board holds a job it can take, looking
  * at FERRY_SCAN docks at most; with none, it waits WAIT_S and looks again. A board or a route not known yet (being
  * worked out in the background) is looked at again after RETRY_S, so what a captain chooses never depends on how fast
@@ -30,6 +33,8 @@ export const CAPTAIN = Object.freeze({
   LOAD_S: 30,
   DEPART_S: 90,
   ARRIVE_S: 90,
+  TIMER_ROLL: 2 / 3,
+  TIMER_TAXI_IN: 1 / 3,
   UNLOAD_S: 30,
   WAIT_S: 120,
   RETRY_S: 3,
@@ -73,8 +78,10 @@ export const NOTE_KIND = 'good';
  * the registration of the captain's aircraft, flying the core's physics). Only while Air traffic is not Off. Shown when
  * the player is within SHOW_M of where the leg puts it, and not nearer than POP_MIN_M in the air (it never appears out
  * of nothing close by); moored off a dock only when the player is MOORED_CLEAR_M from that mooring or more. Taken away
- * beyond HIDE_M. Looked at every CHECK_EVERY_S of played time. An arrival is shown only with at least ARRIVE_SHOW_LEFT
- * of the arrival's time left. A captain only flies where the traffic's pilot can fly the ferry in full both ways (moor,
+ * beyond HIDE_M. Looked at every CHECK_EVERY_S of played time. A leg's whole flight was flown in a calm: with a wind
+ * of more than CALM_MS (m/s) at either of the leg's docks its aircraft in the world flies a ferry planned into the
+ * wind as it is now instead, and an arrival is then shown only with at least ARRIVE_SHOW_LEFT of the arrival's time
+ * left. A captain only flies where the traffic's pilot can fly the ferry in full both ways (moor,
  * taxi, take off, cruise, land, moor: the traffic's ferryRoute), so every aircraft shown arrives. MODEL is drawn for
  * every type: a captain's Sea Eagle is shown as the Beaver until the Sea Eagle's moorings are proven (its 19.8 m wing
  * at the ferry's mooring spots). A captain at a dock with no flight under way (waiting for work, or unloading) is
@@ -87,6 +94,7 @@ export const VISUAL = Object.freeze({
   POP_MIN_M: 1400,
   MOORED_CLEAR_M: 40,
   CHECK_EVERY_S: 1,
+  CALM_MS: 0.5,
   ARRIVE_SHOW_LEFT: 0.7,
   PARK_WAIT_S: 1e6,
   MODEL: 'beaver',

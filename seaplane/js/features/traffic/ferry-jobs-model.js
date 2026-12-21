@@ -1,9 +1,13 @@
 // The ferries worked out in the background (docs/ARCHITECTURE.md 4.26): the jobs waiting for the planner's worker, one
-// at a time, a flight before a route (an aircraft about to show waits for nobody), each asked once however often it
-// is asked; and what a job does with a planner (the worker's and the page's own do the same). Pure.
+// at a time, a plan before a whole flight before a route (an aircraft about to show waits for nobody; a captain's
+// choice waits for its flight), each asked once however often it is asked; and what a job does with a planner (the
+// worker's and the page's own do the same). Pure.
+import { createLegFlight } from './leg-flight-model.js';
 
-/** Job kinds, first done first: a flight to show (PLAN), then a route for the company's picker (ROUTE). */
-export const JOB_ORDER = Object.freeze({ plan: 0, route: 1 });
+/** Job kinds, first done first: a plan for an aircraft to show (PLAN), a whole flight for a captain's leg (FLIGHT),
+ *  then a route (ROUTE). */
+export const JOB_ORDER = Object.freeze({ plan: 0, flight: 1, route: 2 });
+const CALM = Object.freeze({ x: 0, z: 0 });
 
 /** An empty queue: { waiting: [], byKey: Map, busy: null, nextId }. */
 export function createJobQueue() {
@@ -55,4 +59,31 @@ export function runJob(planner, op, args, roundKm) {
   }
   if (op === 'plan') return planner.plan(args.from, args.to, args.start, args.wind);
   throw new Error('unknown ferry job: ' + op);
+}
+
+/**
+ * A 'flight' job begun: the ferry from dock args.from to args.to planned in a calm from the mooring, and its flight
+ * ready to be flown in steps (leg-flight-model.js) by an aircraft of args.type. world: { createAircraftBody, heightAt }
+ * (flight-core.js); trafficCfg: config.js. -> { plan, flight }, or null when no ferry can be planned.
+ */
+export function startFlightJob(planner, world, args, trafficCfg) {
+  const plan = planner.plan(args.from, args.to, { kind: 'moored', waitS: 0 }, CALM);
+  return plan ? { plan, flight: createLegFlight(plan, world, trafficCfg, args.type) } : null;
+}
+
+/**
+ * What a 'flight' job answers once flown to its end: null (no plan), { ok: false, reason, detail, s } (the flight went
+ * round, crashed or ran out of time: no captain flies it), or { ok: true, s, rollS, airS, finalS, waterS, track, plan }.
+ */
+export function flightJobResult(job) {
+  if (!job) return null;
+  const result = job.flight.result();
+  return result.ok ? Object.assign({ plan: job.plan }, result) : result;
+}
+
+/** A 'flight' job done at once, start to end (the worker). */
+export function runFlightJob(planner, world, args, trafficCfg) {
+  const job = startFlightJob(planner, world, args, trafficCfg);
+  while (job && !job.flight.step(4096)) { /* flown in runs of steps */ }
+  return flightJobResult(job);
 }

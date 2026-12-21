@@ -10,7 +10,7 @@ import {
   advanceCompany, assignBlock, assignCaptain, captainOfAircraft, convertOldCompany, createCompany, nextCaptainName, placeAtHome,
   restoreCompany, takeBack,
 } from '../../js/features/career/company-model.js';
-import { nextFlightFor, placeAllowed, shouldHide, sightOf, wantedStart } from '../../js/features/career/company-visual-model.js';
+import { nextFlightFor, placeAllowed, shouldHide, sightOf, wantedStart, windStart } from '../../js/features/career/company-visual-model.js';
 import { companyModel, deliveredText, payText, statusText, takenBackText } from '../../js/features/career/company-menu-model.js';
 import { buy, createHangar, fleetRegistrations, freeAircraft } from '../../js/features/career/hangar-model.js';
 import { createWork, restoreWork } from '../../js/features/career/work-model.js';
@@ -165,6 +165,16 @@ test('the company is kept with the journey and comes back from a save; a captain
   const back = restoreWork(JSON.parse(JSON.stringify(work)));
   assert.deepEqual(back.company, work.company);
   assert.deepEqual(restoreWork({ started: true }).company, createCompany(), 'a save from before the company');
+  // a save of PLAN row 60 (v 2: legs with no flight of their own): read as it is, the leg under way goes on by the timer
+  assert.equal(work.company.v, 3);
+  const flying = createCompany();
+  assignCaptain(flying, 'a2', HOME, 7, 0);
+  advanceCompany(flying, 100, worldWith({ home: [card(0, HOME, FOSSLI)] }));
+  const v2 = JSON.parse(JSON.stringify(flying));
+  v2.v = 2;
+  delete v2.captains[0].leg.flight;
+  delete v2.captains[0].leg.tourS;
+  assert.deepEqual(restoreCompany(v2, work.hangar), flying, 'the same company, now v 3');
   const saved = JSON.parse(JSON.stringify(work.company));
   const hangar = work.hangar;
   const twin = Object.assign({}, saved.captains[0], { id: 'c2' });
@@ -227,33 +237,51 @@ test('sight: arrived when moored at the end of this leg, flying while on it, not
   assert.equal(sightOf(visual, { kind: 'arrive', phase: 'moored' }, unloading), null, 'delivered: moored there, it says no more');
 });
 
-test('where an aircraft is put: moored while loading, in the cruise away from the player, early on the final; moored idle', () => {
+test('where an aircraft is put: moored while loading, where its flight\'s track is from then on; moored idle; never from a guess', () => {
   const captain = onLeg();
   const times = legTimes(captain.leg, 'beaver');
-  const now = s => captainNow(captain, 'beaver', s);
+  // the flight's track: north along the line from home to Fossli Landing, 10 m each second
+  const trackAt = tS => ({ x: 0, z: -10 * tS, y: 0, headingDeg: 0 });
+  const now = s => captainNow(captain, 'beaver', s, trackAt);
   const near = { x: 300, z: -200 };
-  assert.deepEqual(wantedStart(now(30), near, VISUAL, CAPTAIN), { kind: 'moored', waitS: CAPTAIN.LOAD_S - 30 });
-  assert.deepEqual(wantedStart(now(CAPTAIN.LOAD_S + 10), near, VISUAL, CAPTAIN), { kind: 'moored', waitS: 0 });
-  assert.equal(wantedStart(now(CAPTAIN.LOAD_S + CAPTAIN.DEPART_S - 5), near, VISUAL, CAPTAIN), null, 'too late to show the take-off');
-  assert.equal(wantedStart(now(30), { x: 9000, z: 0 }, VISUAL, CAPTAIN), null, 'too far');
+  assert.deepEqual(wantedStart(now(10), near, VISUAL), { kind: 'moored', waitS: CAPTAIN.LOAD_S - 10 });
+  assert.deepEqual(wantedStart(now(CAPTAIN.LOAD_S + 10), near, VISUAL), { kind: 'track', tS: 10 }, 'taxiing out: from where it is');
+  assert.deepEqual(wantedStart(now(CAPTAIN.LOAD_S + 85), near, VISUAL), { kind: 'track', tS: 85 }, 'the traffic says if it can be put there');
+  assert.equal(wantedStart(now(10), { x: 9000, z: 0 }, VISUAL), null, 'too far');
   const cruise = now(times.loadS + times.departS + times.cruiseS / 2);
-  assert.deepEqual(wantedStart(cruise, { x: 2500, z: cruise.z }, VISUAL, CAPTAIN), { kind: 'air', fraction: cruise.fraction });
-  assert.equal(wantedStart(cruise, { x: 500, z: cruise.z }, VISUAL, CAPTAIN), null, 'never out of nothing close by');
+  assert.deepEqual(wantedStart(cruise, { x: 2500, z: cruise.z }, VISUAL), { kind: 'track', tS: cruise.trackS });
+  assert.equal(cruise.z, -10 * cruise.trackS, 'the place is the track\'s');
+  assert.equal(wantedStart(cruise, { x: 2500, z: cruise.z + VISUAL.SHOW_M }, VISUAL), null, 'too far from where it really is');
+  assert.equal(wantedStart(captainNow(captain, 'beaver', cruise.runS), { x: 2500, z: cruise.z }, VISUAL), null, 'no track: never from a guess');
   const fossli = { x: 0, z: -6200 };
-  assert.deepEqual(wantedStart(now(times.flightS - CAPTAIN.ARRIVE_S + 5), fossli, VISUAL, CAPTAIN), { kind: 'final' });
-  assert.equal(wantedStart(now(times.flightS - 20), fossli, VISUAL, CAPTAIN), null);
-  assert.equal(wantedStart(now(times.flightS + 5), fossli, VISUAL, CAPTAIN), null, 'due: nothing to show');
+  const final = now(times.flightS - 60);
+  assert.deepEqual(wantedStart(final, { x: 0, z: final.z - 500 }, VISUAL), { kind: 'track', tS: final.trackS });
+  assert.equal(wantedStart(now(times.flightS + 5), fossli, VISUAL), null, 'due: nothing to show');
   const idle = captainNow(Object.assign({}, captain, { leg: null }), 'beaver', 0);
-  assert.deepEqual(wantedStart(idle, near, VISUAL, CAPTAIN), { kind: 'parked', dockId: HOME.id }, 'waiting at a dock: moored off it');
-  assert.equal(wantedStart(idle, { x: 9000, z: 0 }, VISUAL, CAPTAIN), null, 'too far');
+  assert.deepEqual(wantedStart(idle, near, VISUAL), { kind: 'parked', dockId: HOME.id }, 'waiting at a dock: moored off it');
+  assert.equal(wantedStart(idle, { x: 9000, z: 0 }, VISUAL), null, 'too far');
   const unloading = captainNow(Object.assign({}, captain, { leg: Object.assign({}, captain.leg, { deliveredS: times.flightS }) }), 'beaver', times.flightS + 5);
   assert.equal(unloading.phase, 'unload');
-  assert.deepEqual(wantedStart(unloading, fossli, VISUAL, CAPTAIN), { kind: 'parked', dockId: FOSSLI.id }, 'unloading at the leg\'s dock');
+  assert.deepEqual(wantedStart(unloading, fossli, VISUAL), { kind: 'parked', dockId: FOSSLI.id }, 'unloading at the leg\'s dock');
   const clear = VISUAL.MOORED_CLEAR_M;
   assert.equal(placeAllowed({ x: 0, z: 0, onWater: true }, { x: clear - 5, z: 0 }, VISUAL), false, 'not on the player');
   assert.equal(placeAllowed({ x: 0, z: 0, onWater: true }, { x: clear + 5, z: 0 }, VISUAL), true, 'beside the player');
   assert.equal(shouldHide({ distanceM: VISUAL.HIDE_M + 1 }, VISUAL), true);
   assert.equal(shouldHide({ distanceM: VISUAL.SHOW_M + 1 }, VISUAL), false, 'between show and hide it stays');
+  assert.equal(shouldHide({ distanceM: VISUAL.HIDE_M + 1 }, VISUAL, true), false, 'far, but its leg is near: it stays');
+});
+
+test('in a wind the aircraft flies a ferry planned into it: moored before the run, along the cruise, early on the final', () => {
+  const flight = { s: 600, rollS: 70, airS: 95, finalS: 380, waterS: 450 };
+  assert.deepEqual(windStart({ kind: 'moored', waitS: 12 }, flight, VISUAL), { kind: 'moored', waitS: 12 });
+  assert.deepEqual(windStart({ kind: 'moored', waitS: -8 }, flight, VISUAL), { kind: 'moored', waitS: 0 }, 'it left the mooring: at once');
+  assert.deepEqual(windStart({ kind: 'track', tS: 40 }, flight, VISUAL), { kind: 'moored', waitS: 0 }, 'taxiing out: from the mooring');
+  assert.equal(windStart({ kind: 'track', tS: 80 }, flight, VISUAL), null, 'not in the take-off run');
+  assert.deepEqual(windStart({ kind: 'track', tS: 95 }, flight, VISUAL), { kind: 'air', fraction: 0 });
+  assert.deepEqual(windStart({ kind: 'track', tS: 237.5 }, flight, VISUAL), { kind: 'air', fraction: 0.5 }, 'half the cruise');
+  assert.deepEqual(windStart({ kind: 'track', tS: 380 + 0.2 * 220 }, flight, VISUAL), { kind: 'final' }, 'early in the arrival');
+  assert.equal(windStart({ kind: 'track', tS: 380 + 0.4 * 220 }, flight, VISUAL), null, 'too late to show the landing');
+  assert.ok(VISUAL.CALM_MS > 0 && VISUAL.CALM_MS < 1, 'any wind the player would notice');
 });
 
 test('an aircraft in the world flies the next leg from its mooring, and goes round to the same dock', () => {
@@ -270,6 +298,9 @@ test('an aircraft in the world flies the next leg from its mooring, and goes rou
   advanceCompany(company, CAPTAIN.UNLOAD_S + 20, world);
   const next = nextFlightFor(visual, moored, captain, captainNow(captain, 'beaver', company.clockS));
   assert.deepEqual(next, { start: { kind: 'moored', waitS: CAPTAIN.LOAD_S - 20 }, run: 2, fromId: FOSSLI.id, toId: SEAL.id });
+  // found moored there once the leg's flight has left the mooring: it starts that much into the flight, at once
+  const late = captainNow(captain, 'beaver', company.clockS + 25);
+  assert.deepEqual(nextFlightFor(visual, moored, captain, late).start, { kind: 'moored', waitS: -15 });
   const pass = { kind: 'pass', phase: 'cruise', x: 50, z: 900, headingDeg: 270, heightM: 180 };
   const round = nextFlightFor({ id: 4, run: 2, fromId: FOSSLI.id, toId: SEAL.id }, pass, captain, captainNow(captain, 'beaver', company.clockS));
   assert.deepEqual(round, { start: { kind: 'air', x: 50, z: 900, headingDeg: 270, heightM: 180 }, run: 2, fromId: FOSSLI.id, toId: SEAL.id });
@@ -352,8 +383,20 @@ test('the notes: a delivery with the player\'s share, an aircraft taken back, a 
     'Coast Air: Erik delivered Timber, 220 kg to Seal Harbour · your share +$30');
   assert.equal(takenBackText('Erik', { type: 'beaver', registration: 'C-GFLA' }, 0), 'Erik hands back Beaver C-GFLA');
   assert.equal(takenBackText('Erik', { type: 'beaver', registration: 'C-GFLA' }, 27), 'Erik hands back Beaver C-GFLA · your share of the part flown +$27');
-  const ferry = { phase: 'cruise', kind: 'ferry', to: SEAL, leftS: 200 };
-  assert.equal(statusText(ferry), 'Flying empty to Seal Harbour for work · 4 min');
-  assert.equal(statusText({ phase: 'idle', from: HOME }), 'Waiting for work at Home dock');
-  assert.equal(statusText({ phase: 'unload', kind: 'job', to: SEAL }), 'Unloading at Seal Harbour');
+  const ferry = step => statusText({ phase: 'x', step, kind: 'ferry', from: HOME, to: SEAL, leftS: 200 });
+  assert.equal(ferry('taxi-out'), 'Taxiing out empty at Home dock for Seal Harbour, where there is work');
+  assert.equal(ferry('takeoff'), 'Taking off empty for Seal Harbour, where there is work');
+  assert.equal(ferry('cruise'), 'Flying empty to Seal Harbour for work · 4 min');
+  assert.equal(ferry('final'), 'Landing at Seal Harbour');
+  assert.equal(ferry('taxi-in'), 'Taxiing to the mooring at Seal Harbour');
+  const job = step => statusText({ phase: 'x', step, kind: 'job', job: { kind: 'supply', goods: 'Timber', kg: 220 }, from: HOME, to: SEAL, leftS: 200 });
+  assert.equal(job('load'), 'Loading Timber, 220 kg at Home dock for Seal Harbour');
+  assert.equal(job('taxi-out'), 'Taxiing out at Home dock for Seal Harbour');
+  assert.equal(job('takeoff'), 'Taking off from Home dock for Seal Harbour');
+  assert.equal(job('cruise'), 'Flying to Seal Harbour · 4 min');
+  assert.equal(job('final'), 'Landing at Seal Harbour');
+  assert.equal(job('taxi-in'), 'Taxiing to the mooring at Seal Harbour');
+  assert.equal(job('due'), 'Taxiing to the mooring at Seal Harbour');
+  assert.equal(job('unload'), 'Unloading at Seal Harbour');
+  assert.equal(statusText({ phase: 'idle', step: 'idle', from: HOME }), 'Waiting for work at Home dock');
 });

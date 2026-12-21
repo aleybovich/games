@@ -1,7 +1,7 @@
 // Work mode: the balance pass (PLAN 1.2 "Balance", piece 10). Journeys played with the game's own boards, pay, slips
 // and hangar (tests/unit/helpers/work-economy.js) on a made-up coast with the real coast's cabin density, by a typical
 // pilot (the best-paying card every other time, any card otherwise; landings, skill scores, crashes and tows at fixed
-// odds), and Coast Air's captains (PLAN row 60) against the player's rate per hour of play. The targets: the dispatch radio after about 3 to 6 jobs ($300 to start), the Sea Eagle after 17 to 28 on
+// odds), and Coast Air's captains (PLAN rows 60 and 64) against the player's rate per hour of play. The targets: the dispatch radio after about 3 to 6 jobs ($300 to start), the Sea Eagle after 17 to 28 on
 // Normal, Easy clearly faster; skill jobs, specials and weather bonuses worth taking but not most of the money; a
 // repair stings and never ruins. tools/measure-economy.mjs prints the same on the real coast.
 import test from 'node:test';
@@ -11,7 +11,7 @@ import { LEVELS, REPAIR_USD, WEATHER_BONUS_MAX } from '../../js/features/career/
 import { CAPTAIN } from '../../js/features/career/company-config.js';
 import { PLANES } from '../../js/features/career/hangar-config.js';
 import {
-  mixedConditions, PILOT, playCaptains, playedRatePerHour, playMany, syntheticDocks,
+  fittedFlight, LEG_FLIGHT_FIT, mixedConditions, PILOT, playCaptains, playedRatePerHour, playMany, syntheticDocks,
 } from './helpers/work-economy.js';
 
 const RUNS = 60;
@@ -81,10 +81,21 @@ test('repairs and tows sting but never ruin: money stays at or above zero, a clu
   assert.ok(hard.boughtAt.seaeagle > normal.boughtAt.seaeagle, `slower: ${hard.boughtAt.seaeagle}`);
 });
 
-/** Coast Air's captains in Beavers beside the player for six hours of play, on 20 journeys (work-economy.js playCaptains). */
-function captainRuns(level, captains, foundLimit) {
+/**
+ * Coast Air's captains in Beavers beside the player for six hours of play, on 20 journeys (work-economy.js
+ * playCaptains). Every leg is a whole flight (PLAN row 64) with the times measured on the real coast (work-economy.js
+ * LEG_FLIGHT_FIT: a flight takes 400 s and 20.8 s a km of ferry, the median one 13 minutes, where the timer of PLAN
+ * row 60 gave 240 s and the cruise); over.timer: by that timer, to compare.
+ *
+ * What the measured flights changed (Normal; the limits below were set for the timer and all still hold, so none was
+ * moved): one captain's pay $3,232 -> $2,327 an hour, the player's share of it $808 -> $582 an hour (7.2 % -> 5.2 %
+ * of the $11,206 the player earns flying); three captains' share $1,621 an hour (14.5 %; the limit is under 50 %); a
+ * Beaver given to a captain pays back in 6.9 h of play, not 4.9 h. Easy: $709 an hour for one (4.8 %), $2,116 for
+ * three (14.3 %).
+ */
+function captainRuns(level, captains, foundLimit, over) {
   const runs = [];
-  for (let i = 0; i < 20; i++) runs.push(playCaptains({ docks, seed: 1000 + i * 7919, level, captains, hours: 6, foundLimit }));
+  for (let i = 0; i < 20; i++) runs.push(playCaptains(Object.assign({ docks, seed: 1000 + i * 7919, level, captains, hours: 6, foundLimit }, over)));
   const mean = key => runs.reduce((sum, run) => sum + run[key], 0) / runs.length;
   return { runs, share: mean('shareUsdPerHour'), gross: mean('grossUsdPerHour'), idle: mean('idleShare') };
 }
@@ -102,6 +113,18 @@ test('Coast Air: one Beaver captain earns the player a modest share of their own
     assert.ok(three.share > one.share * 2.4, 'three captains share the boards but still earn near three times one: ' + what);
     assert.ok(Math.abs(one.share - one.gross * CAPTAIN.SHARE) < 1, 'the player\'s share is 25 % of the captain\'s pay');
   }
+});
+
+test('Coast Air: whole flights take longer than the timer did: a captain earns about 0.7 of what the timer gave, never more', () => {
+  const flown = captainRuns('normal', 1);
+  const timed = captainRuns('normal', 1, undefined, { timer: true });
+  const ratio = flown.share / timed.share;
+  assert.ok(ratio > 0.6 && ratio < 0.85, 'a real flight against the timer: ' + flown.share.toFixed(0) + ' / ' + timed.share.toFixed(0) + ' = ' + ratio.toFixed(2));
+  // the fit: a ferry of 19 km (the median of the routes measured) takes 13 minutes from the mooring to moored
+  const flight = fittedFlight(19, 'home', '1,-1');
+  assert.ok(flight.s > 780 && flight.s < 810, 'the median flight: ' + flight.s);
+  assert.ok(flight.rollS < flight.airS && flight.airS < flight.finalS && flight.finalS < flight.waterS && flight.waterS < flight.s);
+  assert.equal(LEG_FLIGHT_FIT.NO_FLIGHT, 2 / 764, 'two of the 764 flights measured went round: not flown by a captain');
 });
 
 test('Coast Air: with the docks of a journey found, a captain always finds work; with three found it still works', () => {
@@ -132,6 +155,13 @@ test('Coast Air is deterministic: the same journey and played time give the same
   assert.deepEqual(legsOf({ stepS: 900 }), base, 'in twelve long steps');
   assert.deepEqual(legsOf({ routeDelayS: 11 }), base, 'routes worked out in the background: the same legs at the same times');
   assert.deepEqual(legsOf({ routeDelayS: 11, stepS: 1 / 3 }), base);
+  assert.deepEqual(legsOf({ flightDelayS: 23 }), base, 'whole flights flown in the background, late: the same legs at the same times');
+  assert.deepEqual(legsOf({ flightDelayS: 23, routeDelayS: 11, stepS: 2.7 }), base);
+  // a worker far too slow for the leaps of the played time: the captains fall behind, but every leg they begin is
+  // the leg they would have begun, at its own time (they catch up when the answers come: career-flights-determinism)
+  const late = legsOf({ flightDelayS: 1900, stepS: 900 });
+  assert.ok(late.length >= 3 && late.length < base.length, 'behind: ' + late.length + ' of ' + base.length);
+  for (const leg of late) assert.ok(base.some(other => JSON.stringify(other) === JSON.stringify(leg)), 'a leg of the same journey: ' + leg);
   // no card is flown twice
   const jobs = base.filter(leg => leg[1] === 'job').map(leg => leg[5]);
   assert.equal(new Set(jobs).size, jobs.length, 'each card taken once');

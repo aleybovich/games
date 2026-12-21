@@ -1,16 +1,17 @@
 // Coast Air, the work game's own company (PLAN rows 55 and 60, ARCHITECTURE 4.18.4), wired to the sim: the played-time
-// clock, the captains acting on it (the shared boards, the found docks, the traffic's ferry routes), their jobs paid
-// into the journey's money with a note, assigning and taking back aircraft, the Company view's state, the captains'
-// aircraft in the world (through the traffic service, never an import) and their marks on the nav map. Wiring only:
+// clock, the captains acting on it (the shared boards, the found docks, the traffic's ferry routes and the whole
+// flights of their legs, flown ahead of time in the traffic's worker: PLAN row 64), their jobs paid into the journey's
+// money with a note, assigning and taking back aircraft, the Company view's state, the captains' aircraft in the
+// world (through the traffic service, never an import) and their marks on the nav map. Wiring only:
 // the rules are company-model.js and captain-model.js, when an aircraft shows company-visual-model.js, what the view
 // shows company-menu-model.js, the drawing company-view.js and company-map-view.js.
-import { CAPTAIN, CONVERTED_NOTE_S, HOLD_MAX_S, NOTE_KIND, NOTE_S, VISUAL } from './company-config.js';
-import { captainNow } from './captain-model.js';
+import { CONVERTED_NOTE_S, HOLD_MAX_S, NOTE_KIND, NOTE_S, VISUAL } from './company-config.js';
+import { captainNow, decide } from './captain-model.js';
 import {
   advanceCompany, assignBlock, assignCaptain, captainAircraftIds, captainOfAircraft, placeAtHome, takeBack,
 } from './company-model.js';
 import { assignedText, companyModel, deliveredText, takenBackText } from './company-menu-model.js';
-import { nextFlightFor, placeAllowed, shouldHide, sightOf, wantedStart } from './company-visual-model.js';
+import { nextFlightFor, placeAllowed, shouldHide, sightOf, wantedStart, windStart } from './company-visual-model.js';
 import { createCompanyLayer } from './company-map-view.js';
 import { renderCompany } from './company-view.js';
 import { dockOfCabin } from './dock-wiring.js';
@@ -30,8 +31,11 @@ const RETRY_AIR_MAX = 6;
 /** A way back from where a gone-round aircraft is, worked out in the background while it flies on, is taken only when
  *  it came within this much played time of being asked (s); a later one is asked again from where it is then. */
 const AIR_PLAN_FRESH_S = 4;
-/** A captain's leg is planned in the background (its whole ferry) while its aircraft could be shown within this (m). */
-const PLAN_AHEAD_M = VISUAL.HIDE_M;
+/** A leg's whole flight as the traffic knows it is the leg's own when its length is within this of the leg's (s): not
+ *  so for a leg saved before whole flights (it goes on by its timer), or worked out by another browser's arithmetic. */
+const TRACK_FITS_S = 1;
+/** The flights a captain will choose among at the dock it flies to are asked for this long before it gets there (s). */
+const WARM_AHEAD_S = 240;
 
 function copy(value) {
   return value == null ? null : JSON.parse(JSON.stringify(value));
@@ -70,11 +74,14 @@ export function createCompany(sim, journey, docks, discovery) {
   const mapEntries = [];
   /** The Company view: the old save's note, kept for the view for the rest of the session once told. */
   const ui = { notice: null };
-  /** The way flown from one dock to another, once the traffic knows it ('from\nto': [{ x, z }], or null: none). */
-  const paths = new Map();
-  /** The whole ferry of a captain's leg, asked of the traffic in the background ('captain/leg/from/to': { captainId,
-   *  run, plan }: plan undefined while it is worked out, null when none can be flown). */
+  /** A ferry from a dock a captain lies moored off with nothing to do, asked of the traffic in the background for its
+   *  mooring spot ('captain/leg/from/to': { captainId, run, plan }: plan undefined while it is worked out, null when
+   *  none can be flown). */
   const plans = new Map();
+  /** Captain id -> the leg whose next choice has been looked at ahead (its flights asked for). */
+  const warmed = new Map();
+  const trackSpot = {};
+  const windSpot = {};
   /** The docks the player has found (home first) and their records, made again when a cabin is found. */
   let known = null;
 
@@ -142,6 +149,16 @@ export function createCompany(sim, journey, docks, discovery) {
     return aircraft ? aircraft.type : 'beaver';
   }
 
+  /**
+   * The whole flight of a ferry from dock id a to b by an aircraft of `type`, flown ahead of time in the traffic's
+   * worker (its ferryFlight): the flight, null (it does not fly), or undefined (being worked out).
+   */
+  function flightOf(fromId, toId, type) {
+    const from = recordOf(fromId);
+    const to = recordOf(toId);
+    return from && to ? traffic().ferryFlight(from, to, type) : null;
+  }
+
   const world = {
     over: (jobId, clockS) => isOver(work.seed, jobId, clockS),
     holdMaxS: HOLD_MAX_S,
@@ -153,35 +170,37 @@ export function createCompany(sim, journey, docks, discovery) {
     board: boardAt,
     found: id => id === HOME_ID || discovery.isDiscovered(id),
     routeKm,
+    /** With no traffic feature there are no whole flights: a leg goes by the timer (captain-model.js timerFlight). */
+    get flightOf() {
+      return traffic() ? flightOf : undefined;
+    },
   };
 
-  /* ---- the ways a company aircraft flies (the traffic's, never worked out on the page's thread) ---- */
+  /* ---- the flights a company aircraft flies (the traffic's, never worked out on the page's thread) ---- */
 
-  function wayKey(aId, bId) {
-    return aId + '\n' + bId;
-  }
-
-  /** The way the captain's leg under way flies (its points, for where the leg puts the aircraft), or null (none known). */
-  function pathOf(captain) {
+  /**
+   * The whole flight of the captain's leg under way with its track, when the traffic knows it and it is the leg's own
+   * (TRACK_FITS_S); else null (being worked out again after a load, or a leg that goes by its timer).
+   */
+  function legFlightOf(captain) {
     const leg = captain.leg;
-    if (!leg) return null;
-    const key = wayKey(leg.from.id, leg.to.id);
-    if (paths.has(key)) return paths.get(key);
-    const service = traffic();
-    const from = service && recordOf(leg.from.id);
-    const to = service && recordOf(leg.to.id);
-    const path = from && to ? service.ferryPath(from, to) : undefined;
-    if (path !== undefined) paths.set(key, path);
-    return path || null;
+    if (!leg || !traffic()) return null;
+    const flight = flightOf(leg.from.id, leg.to.id, typeOf(captain));
+    return flight && Math.abs(flight.s - leg.flight.s) <= TRACK_FITS_S ? flight : null;
   }
 
+  /** Where the captain is now: on its flight's own track when that is at hand (captain-model.js captainNow). */
   function nowOf(captain) {
-    return captainNow(captain, typeOf(captain), company().clockS, pathOf(captain));
+    const flight = legFlightOf(captain);
+    const trackAt = flight ? tS => traffic().ferryFlightAt(flight, tS, trackSpot) : null;
+    const now = captainNow(captain, typeOf(captain), company().clockS, trackAt);
+    if (now.at) now.at = Object.assign({}, now.at);
+    return now;
   }
 
   /**
-   * The whole ferry of a captain's leg (from the mooring at dock fromId to dock toId), asked of the traffic once, in
-   * the background: the plan, null (none can be flown), or undefined (being worked out: asked now if it was not).
+   * A ferry from the mooring at dock fromId toward dock toId, asked of the traffic once, in the background: the plan,
+   * null (none can be flown), or undefined (being worked out: asked now if it was not).
    */
   function wholeFerry(service, captain, run, fromId, toId) {
     const key = [captain.id, run, fromId, toId].join('/');
@@ -201,20 +220,51 @@ export function createCompany(sim, journey, docks, discovery) {
     return undefined;
   }
 
-  /** The flight of a leg from where `start` puts it, cut from its whole ferry: a plan, null (none), undefined (soon). */
-  function flightOf(service, captain, run, fromId, toId, start) {
-    const whole = wholeFerry(service, captain, run, fromId, toId);
-    return whole ? service.ferryFrom(whole, start) : whole;
+  /** Is there a wind at either dock of the leg now (more than VISUAL.CALM_MS)? */
+  function inWind(leg) {
+    return [leg.from, leg.to].some(dock => {
+      sim.env.wind(dock.x, 0, dock.z, plane.time, windSpot);
+      return Math.hypot(windSpot.x || 0, windSpot.z || 0) > VISUAL.CALM_MS;
+    });
   }
 
-  const FLYING_PHASES = new Set(['dock', 'depart', 'cruise', 'arrive']);
-
-  /** Asks for the ferry of the captain's leg under way when its aircraft could soon be shown; forgets legs gone by. */
-  function planAhead(service, captain, now) {
-    for (const [key, asked] of plans) if (asked.captainId === captain.id && asked.run < captain.legs) plans.delete(key);
-    if (FLYING_PHASES.has(now.phase) && Math.hypot(now.x - player.x, now.z - player.z) <= PLAN_AHEAD_M) {
-      wholeFerry(service, captain, captain.legs, now.from.id, now.to.id);
+  /**
+   * The plan of an aircraft put into (or, already there, sent on) the captain's leg under way where `start` puts it
+   * (company-visual-model.js: moored off the first dock, or where the whole flight is now), cut from the leg's whole
+   * flight: a plan, or null (no flight at hand, or a moment an aircraft cannot be put at: the take-off run, the
+   * landing). In a wind (inWind) the leg's own flight, flown in a calm, is not flown again: the aircraft flies a
+   * ferry planned into the wind as it is now, asked of the traffic's worker (undefined while it is worked out), from
+   * where the leg is (windStart); the leg then ends when that aircraft has moored.
+   */
+  function legPlan(service, captain, start) {
+    const flight = legFlightOf(captain);
+    if (!flight) return null;
+    if (!inWind(captain.leg)) {
+      return start.kind === 'moored' ? service.ferryFlightMoored(flight, start.waitS) : service.ferryFlightFrom(flight, start.tS);
     }
+    const whole = wholeFerry(service, captain, captain.legs, captain.leg.from.id, captain.leg.to.id);
+    if (!whole) return whole;
+    const from = windStart(start, flight, VISUAL);
+    return from ? service.ferryFrom(whole, from) : null;
+  }
+
+  /** Forgets the parked ferries of legs gone by. */
+  function forgetOld(captain) {
+    for (const [key, asked] of plans) if (asked.captainId === captain.id && asked.run < captain.legs) plans.delete(key);
+  }
+
+  /**
+   * Looks ahead for a captain soon at its leg's dock: what it would choose there at the time it gets there is worked
+   * out now, so the flights it will choose among are asked of the worker before the choice is due (the choice itself
+   * is made at its own time, from the same facts: this changes nothing but how soon they are known).
+   */
+  function warmNext(captain, now) {
+    const leg = captain.leg;
+    if (!leg || !traffic() || warmed.get(captain.id) === leg.n || now.leftS > WARM_AHEAD_S) return;
+    const doneS = leg.startS + now.times.totalS;
+    const there = { dock: leg.to };
+    const facts = Object.assign({}, world, { reserved: () => false });
+    if (!decide(there, typeOf(captain), facts, doneS).retry) warmed.set(captain.id, leg.n);
   }
 
   /* ---- the captains' aircraft in the world ---- */
@@ -300,36 +350,38 @@ export function createCompany(sim, journey, docks, discovery) {
   function parkedFlight(service, captain, dockId) {
     const toward = parkToward(captain, dockId);
     if (!toward) return toward;
-    return flightOf(service, captain, captain.legs, dockId, toward, { kind: 'moored', waitS: VISUAL.PARK_WAIT_S });
+    const whole = wholeFerry(service, captain, captain.legs, dockId, toward);
+    return whole ? service.ferryFrom(whole, { kind: 'moored', waitS: VISUAL.PARK_WAIT_S }) : whole;
   }
 
   /**
-   * An aircraft for the captain's leg, where the leg puts it, if one should show and its flight can be flown: the
-   * flight is cut from the leg's whole ferry, worked out in the background (the aircraft shows at a later look once
-   * it is known). A captain at a dock with no flight under way is shown moored off it (parkedFlight).
+   * An aircraft for the captain's leg, where the leg's whole flight is now, if one should show: its plan is cut from
+   * that flight (legPlan), so it starts where the map shows the captain and flies on as the flight went. At a moment
+   * no aircraft can be put (the take-off run, the landing) it shows at a later look. A captain at a dock with no
+   * flight under way is shown moored off it (parkedFlight).
    */
   function show(service, captain, now) {
     const c = company();
     if (lost.get(captain.id) === captain.legs || (waitUntil.get(captain.id) || 0) > c.clockS) return;
-    const start = wantedStart(now, player, VISUAL, CAPTAIN);
+    const start = wantedStart(now, player, VISUAL);
     if (!start) return;
     const key = captain.legs + '/' + now.phase;
     if (failed.get(captain.id) === key) return;
     const parked = start.kind === 'parked';
-    const plan = parked ? parkedFlight(service, captain, start.dockId)
-      : flightOf(service, captain, captain.legs, now.from.id, now.to.id, start);
-    if (plan === undefined) return;
+    const plan = parked ? parkedFlight(service, captain, start.dockId) : legPlan(service, captain, start);
+    if (plan === undefined || (!plan && !parked)) return;
     if (!plan) {
       failed.set(captain.id, key);
       return;
     }
     if (!placeAllowed(plan.place, player, VISUAL)) {
-      waitUntil.set(captain.id, c.clockS + RETRY_PLACE_S);
+      waitUntil.set(captain.id, c.clockS + (plan.place.onWater ? RETRY_PLACE_S : VISUAL.CHECK_EVERY_S));
       return;
     }
+    const flight = parked ? null : legFlightOf(captain);
     const id = service.spawn(plan, {
       look: companyLook(), registration: registrationOf(captain), keep: true, tag: TAG_PREFIX + captain.id,
-      seed: captainSeed(work.seed, captain, captain.legs),
+      seed: captainSeed(work.seed, captain, captain.legs), massKg: flight ? flight.massKg : 0,
     });
     visuals.set(captain.id, parked
       ? { id, run: captain.legs, fromId: start.dockId, toId: start.dockId, parked: true }
@@ -350,16 +402,16 @@ export function createCompany(sim, journey, docks, discovery) {
       return;
     }
     if (aircraft.crashed) visual.crashed = true;
-    if (shouldHide(aircraft, VISUAL)) {
+    if (shouldHide(aircraft, VISUAL, visual.run === captain.legs && !!wantedStart(now, player, VISUAL))) {
       service.remove(visual.id);
       visuals.delete(captain.id);
       return;
     }
     const next = nextFlightFor(visual, aircraft, captain, now);
     if (!next || (visual.retryAtS || 0) > company().clockS) return;
-    const plan = next.start.kind === 'air'
-      ? wayBack(service, captain, visual, next)
-      : flightOf(service, captain, next.run, next.fromId, next.toId, next.start);
+    // moored off the dock the next leg begins at: sent on once that leg's whole flight is at hand
+    if (next.start.kind === 'moored' && !legFlightOf(captain)) return;
+    const plan = next.start.kind === 'air' ? wayBack(service, captain, visual, next) : legPlan(service, captain, next.start);
     if (plan === undefined) return;
     if (plan && service.replan(visual.id, plan)) {
       Object.assign(visual, {
@@ -396,6 +448,7 @@ export function createCompany(sim, journey, docks, discovery) {
     lost.delete(captainId);
     failed.delete(captainId);
     waitUntil.delete(captainId);
+    warmed.delete(captainId);
     for (const [key, asked] of plans) if (asked.captainId === captainId) plans.delete(key);
   }
 
@@ -412,7 +465,7 @@ export function createCompany(sim, journey, docks, discovery) {
     seen = readAircraft(service);
     for (const captain of company().captains) {
       const now = nowOf(captain);
-      planAhead(service, captain, now);
+      forgetOld(captain);
       const visual = visuals.get(captain.id);
       if (visual) follow(service, captain, visual, now);
       else show(service, captain, now);
@@ -460,6 +513,7 @@ export function createCompany(sim, journey, docks, discovery) {
     lookS += dt;
     if (lookS >= VISUAL.CHECK_EVERY_S) {
       lookS = 0;
+      for (const captain of c.captains) warmNext(captain, nowOf(captain));
       look();
     }
     let changed = false;
@@ -528,11 +582,15 @@ export function createCompany(sim, journey, docks, discovery) {
   /* ---- the map ---- */
 
   function mapEntry(i) {
-    if (!mapEntries[i]) mapEntries[i] = { name: '', x: 0, z: 0, headingDeg: 0, target: null };
+    if (!mapEntries[i]) mapEntries[i] = { name: '', x: 0, z: 0, headingDeg: 0, target: null, way: null, shown: true };
     return mapEntries[i];
   }
 
-  /** Where each captain's aircraft is for the map, and the dock its leg goes to. */
+  /**
+   * Where each captain's aircraft is for the map: where its aircraft in the world is, else where its whole flight's
+   * track puts it now (never a guess: with no track at hand in the air it is not drawn), the dock its leg goes to and
+   * the way its flight takes.
+   */
   function mapList() {
     const captains = journey.working() ? company().captains : [];
     captains.forEach((captain, i) => {
@@ -540,11 +598,15 @@ export function createCompany(sim, journey, docks, discovery) {
       const visual = visuals.get(captain.id);
       const aircraft = visual ? seen.get(visual.id) : null;
       const now = nowOf(captain);
+      const flying = !!captain.leg && now.phase !== 'unload';
+      const flight = flying ? legFlightOf(captain) : null;
       entry.name = captain.name;
       entry.x = aircraft ? aircraft.x : now.x;
       entry.z = aircraft ? aircraft.z : now.z;
       entry.headingDeg = aircraft ? aircraft.headingDeg : now.headingDeg;
-      entry.target = captain.leg && now.phase !== 'unload' ? captain.leg.to : null;
+      entry.shown = !!aircraft || now.placed;
+      entry.target = flying ? captain.leg.to : null;
+      entry.way = flight ? traffic().ferryFlightPath(flight) : null;
     });
     mapEntries.length = captains.length;
     return mapEntries;
@@ -589,8 +651,9 @@ export function createCompany(sim, journey, docks, discovery) {
       item.type = aircraft ? aircraft.type : null;
       item.registration = aircraft ? aircraft.registration : null;
       item.now = {
-        phase: now.phase, kind: now.kind, from: now.from ? now.from.id : null, to: now.to ? now.to.id : null, leftS: now.leftS,
-        fraction: now.fraction, x: now.x, z: now.z,
+        phase: now.phase, step: now.step, kind: now.kind, from: now.from ? now.from.id : null, to: now.to ? now.to.id : null,
+        leftS: now.leftS, fraction: now.fraction, x: now.x, z: now.z, headingDeg: now.headingDeg, placed: now.placed,
+        trackS: now.trackS, heightM: now.at ? now.at.y : null, code: now.at ? now.at.code : null,
       };
       item.aircraft = visuals.has(captain.id) ? visuals.get(captain.id).id : null;
     });

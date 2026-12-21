@@ -16,10 +16,17 @@ import { alongLineM, angleDiffDeg, bearingDeg, clamp, crabHeadingDeg, distance2d
 
 const D2R = Math.PI / 180;
 
-/** The pilot's state for a plan (see spawn-model.js for the plans). */
+/**
+ * The pilot's state for a plan (see spawn-model.js for the plans). A plan cut from a flight under way (leg-track-
+ * model.js flightFrom) says where its pilot begins: `begin` (the phase), `beginWp` (the route point flown to) and
+ * `beginTaxi` (the taxi point).
+ */
 export function createPilot(plan) {
   const start = plan.kind === 'pass' ? 'cruise' : plan.kind === 'arrive' ? 'final' : plan.kind === 'ferry' && !plan.place.onWater ? 'cruise' : 'moored';
-  return { plan, phase: start, phaseS: 0, wp: 0, taxiIndex: 0, mooredS: 0, done: false, wentAround: false };
+  return {
+    plan, phase: plan.begin || start, phaseS: 0, wp: plan.beginWp || 0, taxiIndex: plan.beginTaxi || 0, mooredS: 0, done: false,
+    wentAround: false,
+  };
 }
 
 /** An empty target set, filled by stepPlan. */

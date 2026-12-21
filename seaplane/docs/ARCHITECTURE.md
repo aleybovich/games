@@ -3013,7 +3013,7 @@ Things happen on a work flight, not often. There is one setting, **Events** (Off
   `tests/e2e/career-events-mark.test.js` (a call taken in flight with a job aboard: the red mark on the HUD, clear of
   its boxes, ahead and behind, and on the nav map with the survivors off it; desktop and a phone held upright, 4.9).
 
-#### 4.18.4 Coast Air, the company (PLAN rows 55, 59, 60)
+#### 4.18.4 Coast Air, the company (PLAN rows 55, 59, 60, 64)
 
 The work game's own company, **Coast Air**: the player gives aircraft of the fleet (4.18, *The fleet*) to captains,
 who take jobs off the same boards the player reads and pay the player a share while the player plays.
@@ -3031,20 +3031,29 @@ who take jobs off the same boards the player reads and pay the player a share wh
   (`isTransport`: passengers or freight with a load, a scenic tour; no fire, drop, rescue or berthless work), to a
   dock the player has found (`world.found`), whose ferry is known both ways (`legKm`: the route table, or the
   traffic's worker for other pairs, 4.26; a pair no ferry flies is skipped), that fits the type's seats and kg
-  (`fitsType`, `PLANES`). Ties: the pay, then the shorter ferry, then the job id. With no job for it there it ferries
-  empty to the nearest found dock (ferry km, then id; of the `FERRY_SCAN` 12 nearest) whose board has a job it can
-  take now. The ferry leg keeps that job's id (`forJob`): another captain looking for a dock to ferry to leaves it
-  out (`reservedBy` in `company-model.js`), so two never fly empty for the same job. With none anywhere it waits
-  `WAIT_S` (120 s) and looks again.
+  (`fitsType`, `PLANES`). Ties: the pay, then the shorter ferry, then the job id. **Its flight must fly** (PLAN row
+  64; `flightFor`, `world.flightOf`): the options are gone through in that order, and the first whose whole flight
+  (below) ends moored at the job's dock is taken; a job whose flight goes round, crashes or runs out of time is
+  passed over for every captain of that type, always, and stays on the board for the player. With no job for it
+  there it ferries empty to the nearest found dock (ferry km, then id; of the `FERRY_SCAN` 12 nearest) whose board
+  has a job it can take now and that its whole flight reaches (the flights from that dock on are not asked for
+  then: `chooseJob(..., ahead)`). The ferry leg keeps that job's id (`forJob`): another captain looking for a dock
+  to ferry to leaves it out (`reservedBy` in `company-model.js`), so two never fly empty for the same job. With
+  none anywhere it waits `WAIT_S` (120 s) and looks again.
 - **Deterministic** (`company-model.js` `advanceCompany`, `captain-model.js` `changeDueS`, `settleCaptain`). The
   same journey, docks and played time give the same legs. Each change of a captain (a leg ends, the unloading is
   over, the next leg is chosen) has its own played time; the company settles the changes of all captains one at a
   time in the order of these times (of equal times the lowest id first), so a frame, a Turbo frame and one long
-  step give the same result. A board or a route not known yet (worked out in the background) is asked for again
-  after `RETRY_S` (3 s, `retryS`), but the choice is still made for the time it was due and the leg begins then;
-  until it is known no later change of any captain is settled either. So how fast the background is changes neither
-  what a captain takes nor when. The one thing outside this is the aircraft in view (*In the world*): what the
-  player sees ends a leg.
+  step give the same result. A board, a route or a whole flight not known yet (worked out in the background) is
+  asked for again after `RETRY_S` (3 s, `retryS`), but the choice is still made for the time it was due and the leg
+  begins then; until it is known no later change of any captain is settled either. So how fast the background is
+  changes neither what a captain takes nor when: with a slow worker, or none, the captains fall behind for a moment
+  and then catch up, each change at its own played time. A whole flight is a pure function of its two docks and the
+  aircraft type (4.26, *Whole flights*), so it is the same on every device. The one thing outside this is the
+  aircraft in view (*In the world*): what the player sees ends a leg. Checked: `career-flights-determinism.test.js`
+  (three captains, three hours: steps of 1/60 s, 2.7 s and 900 s, the worker at once or late by up to three leaps:
+  the same legs, deliveries and company to the dollar), `career-balance.test.js`, and in the browser
+  `tests/e2e/career-flights.test.js` (the real worker, one made 400 ms late, and no worker at all).
 - **The shared board** (`board-claims-model.js`, `journey-wiring.js` `postedJobs`, `boardOf`, `accept`; 4.18,
   *Boards*). A captain reads the player's cards at that dock (`boardAt` with the same seed, rounds and capacity),
   less the player's own job, the cards taken, the distress call and the weather bonus (`outlook` null: nothing is
@@ -3053,14 +3062,28 @@ who take jobs off the same boards the player reads and pay the player a share wh
   forgotten once its slot has posted the next card and no choice still to come can meet it (`pruneClaims` with
   `isOver` at the choice horizon: the clock, or the earlier time an idle captain still chooses for). Taken back part
   way, handed back or lost, a job is released and is on its board again while its slot still posts it.
-- **Legs on played time** (`captain-model.js` `legTimes`, `captainNow`, `stepCaptain`). A job leg is `LOAD_S` (30 s)
-  + `DEPART_S` (90 s) + the cruise (the route's km, a scenic tour's round of its sights added, at `CRUISE_KT`: 95 kt
-  Beaver, 108 kt Sea Eagle) + `ARRIVE_S` (90 s), delivered then and paid, then `UNLOAD_S` (30 s) before the
-  captain is at the new dock. The four make 240 s beside the cruise: what the player spends on a job (the economy's
-  3 min for taking off and landing and 1 min at the docks, `tests/unit/helpers/work-economy.js`). An empty ferry has
-  no loading or unloading. Each leg starts when the last one ended (`waitUntilS`), however long the step: nothing is
-  lost between legs. `captainNow` gives where the leg puts the aircraft (phase, from, to, time left, the fraction of
-  the cruise flown, x, z along the ferry's path).
+- **Every leg is a whole flight** (PLAN row 64; `captain-model.js` `legTimes`, `captainNow`, `stepCaptain`). A
+  captain is an agent like the player: its leg is not a timer but the real flight from the mooring off the first
+  dock to moored off the far one, flown ahead of time by the traffic's pilot on the core's flight model in the
+  traffic's worker (4.26, *Whole flights*; `world.flightOf(fromId, toId, type)` is the traffic's `ferryFlight`).
+  The leg keeps the flight's length and marks, `flight: { s, rollS, airS, finalS, waterS }` (s from the mooring:
+  moored again, the take-off run begun, the lift-off, the final begun, the touchdown), so its times are the
+  flight's own: `LOAD_S` (30 s, a job) + `flight.s` (+ `tourS`, a scenic tour's round of its sights at `CRUISE_KT`,
+  spent in the cruise), delivered then and paid, then `UNLOAD_S` (30 s). An empty ferry has no loading or
+  unloading. `captainNow(captain, type, clockS, trackAt)` gives the phase (`dock`, `depart`, `cruise`, `arrive`,
+  `due`, `unload`, `idle`), the **step** within it (`load`, `taxi-out`, `takeoff`, `cruise`, `final`, `taxi-in`,
+  `due`, `unload`, `idle`: `flightPhase`), the time of the whole flight it is at (`trackS`, `trackTimeS`: 1:1 but
+  for a scenic tour's slower cruise) and where the flight's track puts the aircraft then (`at`, `x`, `z`,
+  `headingDeg`: `trackAt` is the traffic's `ferryFlightAt`). With no track at hand (the session's flights are kept
+  for 120 pairs; a leg restored from a save asks for its flight again) the place is the leg's docks, and in the
+  cruise a straight line's guess marked `placed: false`: never shown. Each leg starts when the last one ended
+  (`waitUntilS`), however long the step. A measured flight takes 400 s + 20.8 s a km of ferry (the median 13 min:
+  82 s to the lift-off, 499 s in the air, 179 s from the touchdown to moored), where the timer of row 60 gave 240 s
+  beside the cruise. Where no traffic feature runs, and for a leg saved before row 64, the timer still stands in
+  (`timerFlight`: `DEPART_S`, the cruise, `ARRIVE_S`).
+- **Asked ahead** (`company-wiring.js` `warmNext`). From `WARM_AHEAD_S` (240 s) before a leg ends, the wiring works
+  out what the captain would choose at the far dock at that time, which asks the worker for those flights. The
+  choice itself is made at its own time from the same facts; this only makes them known sooner.
 - **The pay.** The job's pay as the card shows it to a captain: the Work level's pay factor and the special
   factor, no weather bonus, tip or streak, no upgrade. The player keeps `CAPTAIN.SHARE` (25 %, `shareOf`), paid
   on delivery through `journey.earn(share, 'company')`; the captain's 75 % is only counted (`grossUsd`). The
@@ -3072,16 +3095,17 @@ who take jobs off the same boards the player reads and pay the player a share wh
   Played time is handed over once a frame (`advanceCompany(company, dt, world)`; `world`: over, docks, board,
   found, routeKm, typeOf, sightOf, holdMaxS).
 - **Measured** (`career-balance.test.js`, `tests/unit/helpers/work-economy.js` `playCaptains`: a synthetic coast
-  whose ferry km is the route table's fit, 1.054 x berth-to-berth km + 1.87; 20 journeys, 6 h, Beaver captains
-  beside a player in a Sea Eagle with every upgrade). On Normal the player makes $11,206 an hour ($11,443 with
-  boards drawn anew at each delivery; Easy $14,782 against $14,458: the test holds the two within 3 %). One captain
-  pays the player $819 an hour (7.3 %; the captain's pay $3,273), three $2,402 (21.4 %; the test holds under 50 %);
-  on Easy $1,056 and $3,158. A Beaver ($4,000) pays back in about 4.9 h. With 2, 3, 5, 8, 12 docks found one captain
-  pays $94, $173, $296, $494, $635 an hour and is idle 70 %, 34 %, 4 %, 0 %, 0 % of the time: with two docks found
-  few cards go to a found dock. With every dock found a captain's time is 40 % at the docks and taking off and
-  landing, 50 % in the cruise with a load and 11 % flown empty. A captain's Beaver is paid about 74 % of what a
-  player in a Beaver with no upgrades earns ($4,424 an hour in the same simulation): its ferry is longer than the
-  straight line, the best-paying jobs are the longer ones, and it flies empty a tenth of the time.
+  whose ferry km is the route table's fit, 1.054 x berth-to-berth km + 1.87, and whose flights take the measured
+  times, `LEG_FLIGHT_FIT`: 400.2 s + 20.83 s a km, from `node tools/measure-leg-flights.mjs --every 20`, 764 real
+  flights; 20 journeys, 6 h, Beaver captains beside a player in a Sea Eagle with every upgrade). On Normal the
+  player makes $11,206 an hour ($11,443 with boards drawn anew at each delivery; Easy $14,782 against $14,458: the
+  test holds the two within 3 %). One captain pays the player $582 an hour (5.2 %; the captain's pay $2,327; by the
+  timer of row 60 it was $808), three $1,621 (14.5 %; the test holds under 50 %); on Easy $709 and $2,116. A Beaver
+  ($4,000) pays back in about 6.9 h. With 2, 3, 5, 8, 12 docks found one captain pays $85, $120, $183, $291, $399 an
+  hour and is idle 57 %, 25 %, 3 %, 0 %, 0 % of the time: with two docks found few cards go to a found dock. With
+  every dock found a captain's time is 45 % at the docks, taxiing, taking off and landing, 44 % in the cruise with
+  a load and 13 % flown empty; it delivers 4 jobs an hour. Of the 764 real flights 2 went round (0.26 %, both of 4
+  to 6 km) and none crashed or ran out of time: those routes are not flown by a captain.
 - **Take back** (the card's button, or Fly on that aircraft in the Hangar, `fly` in the service). The captain stops
   at once (`takeBack`, `stopCaptain`): a job under way goes back on its board (while its slot still posts it), the player gets 25 % of the part
   already flown (the job's pay x 25 % x the fraction of the cruise flown; nothing while loading), the aircraft is
@@ -3098,10 +3122,13 @@ who take jobs off the same boards the player reads and pay the player a share wh
   Beaver C-GFLA for Coast Air from Home dock".
 - **The Company view** (`company-menu-model.js` `companyModel`, `company-view.js`, `css/career.css` `.co-*`). A line
   "Coast Air · 2 captains · your share $540", the old save's note (below) for the session, the intro while no
-  captain flies, a card per captain (name; type and registration; what they do now: "Loading 4 passengers at Fossli
-  Landing for Seal Harbour", "Taking off from Fossli Landing for Seal Harbour", "Flying to Seal Harbour · 3 min",
-  "Landing at Seal Harbour", "Unloading at Seal Harbour", "Flying empty to Seal Harbour for work · 4 min", "Waiting
-  for work at Home dock"; "Job $216 · your 25 % $54"; "Your share so far $540 · 10 jobs"; Take back), then "Assign a
+  captain flies, a card per captain (name; type and registration; what they do now, by the step of the leg's
+  flight, `statusText`: "Loading 4 passengers at Fossli Landing for Seal Harbour", "Taxiing out at Fossli Landing
+  for Seal Harbour", "Taking off from Fossli Landing for Seal Harbour", "Flying to Seal Harbour · 3 min", "Landing
+  at Seal Harbour", "Taxiing to the mooring at Seal Harbour", "Unloading at Seal Harbour"; flown empty: "Taxiing out
+  empty at Home dock for Seal Harbour, where there is work", "Taking off empty for Seal Harbour, where there is
+  work", "Flying empty to Seal Harbour for work · 4 min"; "Waiting for work at Home dock"; "Job $216 · your 25 %
+  $54"; "Your share so far $540 · 10 jobs"; Take back), then "Assign a
   captain · n of 3" with a row per free aircraft and its Assign button, or "No free aircraft. Buy one in the
   Hangar." or "Three captains fly for Coast Air. Take an aircraft back to assign another.". Upright on a phone
   (390x844) each card is the pane's width, its Take back button a full-width row under it. The view is drawn when
@@ -3112,35 +3139,66 @@ who take jobs off the same boards the player reads and pay the player a share wh
   shown as a traffic aircraft kept for the company (`spawn(plan, { look, registration, keep: true, tag:
   'company:<captain>', seed })`): always the Beaver model (`VISUAL.MODEL`; a Sea Eagle captain is shown as a
   Beaver) in the paint the hangar's scheme gives a Beaver (`wornColorsOf(paint, 'beaver')`), with the aircraft's
-  registration. It starts where the leg is: moored off the first dock while loading (`wantedStart`), at the start
-  of the take-off, in the cruise (never nearer than `POP_MIN_M`, 1.4 km, to the player: no pop-in; placed along the
-  ferry's own way, `alongPath`), or on the final early in the arrival. A captain at a dock with no flight under
+  registration. It starts **where the leg's flight is** (`wantedStart`): moored off the first dock while loading
+  (`{ kind: 'moored', waitS }`: the flight's own plan, `ferryFlightMoored`), else at the place, height and heading
+  the flight's track has at this moment (`{ kind: 'track', tS }`: the plan cut there, `ferryFlightFrom`, 4.26:
+  taxiing out, lined up, climbing, in the cruise, on the final, taxiing in; never in the take-off run, the first
+  80 m of the climb, the last 50 m of the final, the flare or the rollout: it is then put a moment later; in the
+  air never nearer than `POP_MIN_M`, 1.4 km, to the player: no pop-in). Never from a guess: with no track at hand
+  nothing is shown. **Why a live pilot and not a replay.** In view the aircraft is flown live by the traffic's
+  pilot on the same plan the worker flew, from the track's own state, at the worker's mass (`massKg`), so in a calm
+  it flies the worker's flight again (measured from a cut in the taxi: within 20 m of the track all the way, moored
+  3.5 s before the track's time) and still gives way to the player, goes round and holds, as the traffic does; a
+  replay of the track would fly through the player. The price: what is seen can end a few seconds off the track
+  (an aircraft sent on from the mooring where it landed turns round first and runs about 5 s behind: 200 to 300 m
+  in the air; a wind bends a live flight, the worker flies in a calm), so in view the leg follows what is seen
+  (`sightOf`, below) and the map draws the aircraft seen. **In a wind** (more than `VISUAL.CALM_MS`, 0.5 m/s, at
+  either dock of the leg now: `inWind`) the worker's calm flight is not flown again in view: flown live in a real
+  8 m/s wind its take-off and landing lay across or down the wind and it was wrecked in the landing run (2 legs
+  of 4 measured). The aircraft then flies a ferry planned into the wind as it is now, asked of the traffic's
+  worker in the background (`wholeFerry`), from where the leg is (`windStart`, pure: moored before the take-off
+  run, that far along the cruise, at the start of the final while `ARRIVE_SHOW_LEFT` of the arrival is left;
+  nothing in the take-off run or late in the arrival), and the leg ends when that aircraft has moored. Measured
+  with Wind "Real" (5 to 9 m/s, 8 legs in view): a leg whose landing into the wind lies near its dock ended 1 to
+  28 s after the flight's time; one that must land from the far side and taxi 900 m back ended 160 to 240 s after
+  it (inside the hold); no aircraft went and came again; one of the 8 was wrecked in its landing run in a 7 to
+  9 m/s wind 60 degrees across the only lane (the traffic pilot's limit, 4.26: the wreck goes, and the leg and
+  its pay go on by the flight's time, as in row 60). A captain at a dock with no flight under
   way (waiting for work, or unloading) is shown **moored** there with the engine off (`wantedStart` gives `{ kind:
   'parked', dockId }`, `parkedAt`): the wiring plans a ferry from that dock, keeps only its moored start
   (`VISUAL.PARK_WAIT_S`) and puts the aircraft at the ferry's mooring spot, off the berth, so the player's berth
   stays free; when the next leg begins the same aircraft is given that leg's flight from there. Its
-  flight is a **ferry** (4.26). **No flight is planned on the page's thread**: the whole ferry of a leg is asked of
-  the traffic's worker once (`planFerrySoon`, from the mooring) while the leg is within `HIDE_M` of the player,
-  and the flight from where the leg is cut from it (`ferryFrom`); the aircraft appears at the look after the plan
-  arrives. Moored off the dock it flew to, it is given the next leg's flight from there (`nextFlightFor`) once that
-  is known. One that went round is given a way back to the final, asked in the background (again every 15 s from
+  flight is a **ferry** (4.26). **No flight is planned or flown on the page's thread**: the leg's whole flight and
+  its plan came from the traffic's worker when the captain chose (`legFlightOf`: used only while its length is the
+  leg's own, `TRACK_FITS_S`), and the cut from it is cheap. Moored off the dock it flew to, it is given the next
+  leg's flight from there (`nextFlightFor`: the loading left to wait out, or, found there once the flight has left
+  the mooring, that long ago: it starts at once). One that went round is given a way back to the final, asked in the background (again every 15 s from
   farther on, six tries in all, then it flies on and goes). Beyond `HIDE_M` (6.5 km) it goes and the leg is only
-  the leg again. **The leg and the aircraft agree** (`sightOf`, the hook step 3 drives): an aircraft in view that
+  the leg again (`shouldHide`; not while the leg's own place is still within `SHOW_M` of the player, so an
+  aircraft that flies a wide way round into a wind never goes and comes again elsewhere). **The leg and the aircraft agree** (`sightOf`, the hook step 3 drives): an aircraft in view that
   moors at the leg's dock ends the leg then, even early; one still flying there holds the end up to `HOLD_MAX_S`
-  (380 s) past the leg's time (a flight in the world can take longer than the leg's 240 s beside the cruise). What
+  (380 s) past the leg's time (a flight in the world can take longer than the worker's: it gives way and goes
+  round). In the browser test an aircraft that came into view in the cruise landed, moored and ended its leg within
+  40 s of the flight's time. What
   is seen tells of the leg under way only: an aircraft moored while it unloads, or parked, says nothing, so it never
   ends the next leg (`sightOf` is null for a delivered leg and a parked aircraft; `settleCaptain` uses the sight for a
   leg still flown, once). A reset or rewind clears traffic within 600 m: the aircraft is then shown again where
   its leg is now; only a wreck is not shown again that leg. Air traffic Off shows none; the legs and the pay are the
   same either way. Kept aircraft do not count toward the traffic's density, and take no numbers from its random
   series, so the traffic the player meets is unchanged.
-- **Nav map** (`company-map-view.js`): each captain's aircraft as a small silhouette with the captain's name, where
-  its aircraft in the world is, else where the leg puts it, and a dashed line in the company's sea green to the
-  dock the leg goes to. Only while working.
-- **Saved** inside the journey as `work.company` (`restoreCompany`, `COMPANY_VERSION` 2: `{ v: 2, clockS, earnedUsd,
+- **Nav map** (`company-map-view.js`, `mapList` in the wiring): each captain's aircraft as a small silhouette along
+  its heading with the captain's name, at any distance: where its aircraft in the world is, else where its
+  flight's track puts it now (taxiing off the dock, in the climb, on the way, on the final: never a straight-line
+  guess; with no track at hand in the air it is not drawn), and the whole way of the flight as a dashed line in the
+  company's sea green (`ferryFlightPath`; a straight line to the leg's dock with no track). Only while working.
+- **Saved** inside the journey as `work.company` (`restoreCompany`, `COMPANY_VERSION` 3: `{ v: 3, clockS, earnedUsd,
   jobs, captains: [{ id, name, aircraftId, dock, leg, legs, jobs, grossUsd, shareUsd, waitUntilS, retryS }], claims:
-  { ids }, notice }`, a leg `{ kind: 'job' | 'ferry', n, from, to, km, startS, deliveredS, job, forJob }`; `retryS`
-  is 0 after a load; claims saved with a `round`, by a build that drew boards anew at each delivery, are dropped). A captain with a bad
+  { ids }, notice }`, a leg `{ kind: 'job' | 'ferry', n, from, to, km, startS, deliveredS, job, forJob, flight: { s,
+  rollS, airS, finalS, waterS }, tourS }`: the money follows the saved marks, so a load never changes when a leg
+  under way ends; the track is not saved, it is flown again in the worker when asked. A save of row 60 (`v: 2`,
+  `isCaptainSave`) is read as it is: a leg under way has no flight, goes on by the timer it began with
+  (`timerFlight(leg.km, type)`) and ends when it would have; every leg begun after the load is a whole flight.
+  `retryS` is 0 after a load; claims saved with a `round`, by a build that drew boards anew at each delivery, are dropped). A captain with a bad
   id, an aircraft the fleet does not have, the aircraft flown, or an aircraft held twice is dropped; three at most.
   Every assign, take back and delivery is saved at once.
 - **Old saves** (a company with `pilots`, before captains: `isOldCompany`, `convertOldCompany`). Read once, as the
@@ -3155,7 +3213,10 @@ who take jobs off the same boards the player reads and pay the player a share wh
 - **Tests.** Unit: `tests/unit/career-captain.test.js` (the choice and its ties, transport only, found docks only,
   the type's fit, routes not known yet and the choice still made for its own time, the empty ferry and its
   reservation, the wait, leg times, the clock in small and Turbo-sized steps, sight and a sight that says nothing of
-  the next leg, take back part way, the save, the claims), `career-posting.test.js` (slots and rounds, card ids,
+  the next leg, take back part way, the save, the claims; a leg with its flight's own times and steps, the marks
+  and the timer, a flight that does not fly passed over, a flight in the background waited for and the choice made
+  for its own time, a scenic tour's round in the cruise, where the track puts it, a leg of row 60 restored),
+  `career-flights-determinism.test.js` (above), `career-posting.test.js` (slots and rounds, card ids,
   each card drawn alone, destinations dealt out: never two cards to one place, every place served),
   `career-company.test.js` (assign and its blocks, names, claims, changes settled in the order of their played time,
   a choice waiting for the background, delivery and the share, take back, old saves converted, the Company view and
@@ -3170,7 +3231,10 @@ who take jobs off the same boards the player reads and pay the player a share wh
   hand-back, an old save converted once; with Air traffic on, the captain's aircraft kept with its registration and
   the player's paint, shown again after a reset and a rewind, a job's whole leg flown in sight from mooring to
   mooring, a waiting captain moored off the home dock clear of the player's berth and the same aircraft then
-  taxiing out), `career-work.test.js` (the cards posted at the played time after a delivery; after a crash and a
+  taxiing out), `career-flights.test.js` (three captains for 46 minutes with the worker, a worker 400 ms late in
+  steps of 30 s, and no worker in steps of 10 s: the same legs, deliveries and money; far from the player nothing
+  in the world while the leg is in the air for the map, then the aircraft coming into the world in the cruise where
+  the track is, landing, moored and the leg ended then), `career-work.test.js` (the cards posted at the played time after a delivery; after a crash and a
   rewind the job aboard is not on its board, given up it is back on it). Screenshots `career-company-free-*`,
   `career-company-captain-*`, `career-company-old-save-*`.
 
@@ -4019,17 +4083,76 @@ with a fresh planner, more on a phone), so the game never does it on the page's 
   (`ferry-wiring.js`; `readRouteTable`, `tableRoute` in `ferry-routes-model.js`, pure).
 - **The worker** (`ferry-worker.js`, a module Web Worker, started by `ferry-client.js` when first needed). It gets the
   terrain as source text (`sim.world.terrainSource()`, 4.7: the same heights to the bit) and its own planner, and
-  does one job at a time (`ferry-jobs-model.js`, pure: a flight before a route, a job asked twice done once):
-  `'plan'` (`planFerrySoon`) and `'route'` (`ferryRouteKm` / `ferryPath` for a pair the table does not hold, and the
-  way of a table route, for the map and where a run puts its aircraft). Routes worked out so are saved
+  does one job at a time (`ferry-jobs-model.js`, pure: a plan before a whole flight before a route, a job asked
+  twice done once): `'plan'` (`planFerrySoon`), `'flight'` (`ferryFlight`: *Whole flights* below) and `'route'`
+  (`ferryRouteKm` / `ferryPath` for a pair the table does not hold, and the way of a table route). Routes worked out so are saved
   (`sim.store` key `'traffic'`, `{ v: 1, version, routes: { 'a>b': km | null } }`), kept only for the same table
   version. Each answer that makes a route known emits `traffic:route`. Where no module worker can run, or the worker
   fails, the same jobs run on the page, one per task (`setTimeout`), with the page's own planner: the same answers,
   later, and a frame held up while each runs.
 - **The company asks only these** (4.18.4): a captain's choice reads `ferryRouteKm` (a leg's km, and whether a
-  ferry flies a pair both ways) and `ferryPath` (where the leg puts the aircraft), an aircraft's flight is cut
-  (`ferryFrom`) from the leg's whole ferry asked once with `planFerrySoon`, and a gone-round aircraft's way back is
-  asked with `planFerrySoon` while it flies on.
+  ferry flies a pair both ways) and `ferryFlight` (the leg's whole flight), the leg's place is `ferryFlightAt`, an
+  aircraft's flight is cut from the whole flight (`ferryFlightMoored`, `ferryFlightFrom`), the map's line is
+  `ferryFlightPath`, a parked aircraft's mooring comes from `planFerrySoon` and `ferryFrom`, and a gone-round
+  aircraft's way back is asked with `planFerrySoon` while it flies on.
+
+**Whole flights** (PLAN row 64: every leg of a Coast Air captain is a real flight, near the player or far). The
+worker does not only plan a ferry: it **flies it**, from the mooring to moored off the far dock, with the traffic's
+own pilot on the core's own flight model, ahead of time, and answers with the flight's length, its marks and its
+track. The captain then follows that flight on the company's played-time clock (4.18.4).
+- **The flight model outside the page** (`flight-core.js`, `flight-math.js`). The core's flight model is classic
+  scripts that share globals, so the worker cannot import it. It fetches the text of the same files the page runs
+  (`FLIGHT_CORE_FILES`: `js/api/airframes.js`, `js/core/ground-contact-model.js`, `trim-model.js`, `waves.js`,
+  `physics.js`, `js/api/other-aircraft.js`; all in the precache) and evaluates them in one function scope with the
+  terrain's source and stand-ins for what a flight far from the player does not meet or need: no trees, docks'
+  solids, spray, foam or sound, still air, the sea's default swell. `createFlightCore(terrainSource, files, math?)`
+  gives `{ createAircraftBody, heightAt }`, the handle `sim.world.createAircraftBody` gives on the page. For `THREE`
+  it gets `flight-math.js`: `Vector3` and `Quaternion` with the operations the flight model uses, written with
+  three.js r128's own arithmetic (the unit test flies a whole flight on both: the same answer to the last digit).
+  So a rule changed in `physics.js` changes the captains' flights with no second copy to keep.
+- **The flight** (`leg-flight-model.js` `createLegFlight(plan, world, cfg, type)`, `flyLeg`; numbers in
+  `leg-flight-config.js` `LEG_FLIGHT`). The ferry is planned in a calm from the mooring (`startFlightJob`,
+  `{ kind: 'moored', waitS: 0 }`) and flown by `createTrafficPilot` and `stepTrafficPilot` with no other aircraft
+  in its sight, at a fixed clock (`CLOCK_S`), a fixed mass (1,900 kg: the traffic's standard) and fixed steps
+  (1/120 s on the water, 1/30 s in the air, as the traffic steps a body far from the player). So a flight is a
+  **pure function of (from, to, type)**: the same on every device, at any frame rate, with any Turbo. `type` picks
+  the airframe and mass (`LEG_FLIGHT.TYPES`; the Sea Eagle flies the Beaver's numbers until the traffic flies a
+  Sea Eagle airframe). The answer: `{ ok: true, s, rollS, airS, finalS, waterS, track, plan }` (s from the mooring:
+  moored again, the take-off run begun, the lift-off, the final begun, the touchdown), or `{ ok: false, reason:
+  'goaround' | 'crash' | 'timeout', detail, s }`. **A flight that goes round at all is not flown** (with no player
+  in the way a go-around means the plan does not fly), nor one that hits something or takes longer than
+  `flightLimitS` (900 s + 1 s per 30 m of the route): `ferryFlight` is then null and no captain takes that leg.
+- **The track** (`leg-track-model.js`). A flat array of numbers, `TRACK_STRIDE` 7 a point: `[tS, x, z, y,
+  headingDeg, code, index]` (`TRACK_CODE`: moored, taxi out, line-up, take-off, climb, cruise, final, flare,
+  rollout, taxi in, arrived; `index`: the pilot's waypoint, or taxi point). The flight is looked at every 0.5 s and
+  a point kept when the phase or the waypoint changes, the heading turned 4°, the speed changed 2 m/s, the climb
+  1 m/s, or 10 s passed; times to 0.01 s, places to 0.1 m, angles to 0.1°: a median of 263 points (470 at most)
+  for a flight of 13 minutes. `trackAt(track, tS, out)` gives the place, height, heading, speed, climb, code and
+  index at any time (straight between two points); `trackPath(track)` the way for the map.
+- **The plan cut from a moment** (`flightFrom(plan, at, cfg)`; the pilot's `createPilot` reads the plan's `begin`,
+  `beginWp` and `beginTaxi`): moored (the whole plan, its `waitS` below zero by the time gone), taxiing out (on the
+  water at the track's place, `begin: 'taxi'` at its taxi point), lined up, in the climb or the cruise (in the air
+  at the track's place, height, heading and speed, toward its waypoint), on the final (the plan's `arrival` from
+  there), taxiing in, moored at the far dock. Null where an aircraft cannot be put fairly: the take-off run, the
+  climb below 80 m, the final below 50 m, the flare, the rollout. Flown on from such a cut on the same flight
+  model (the unit test), the flight moors at the same spot within 8 s of the whole flight's time.
+- **On the page** (`ferry-wiring.js`). `ferryFlight(from, to, type)` answers from the session's flights (kept for
+  `FLIGHTS_KEPT` 120 pairs, by `from>to|type`; asked once, `traffic:flight` when known), else asks the worker and
+  answers undefined. Nothing of a flight is saved by the traffic: a leg keeps its marks (4.18.4), and a track is
+  flown again when it is asked for after a reload. `ferryStats().flights` counts them: `{ known, flown, failed, ms
+  (the worker's time for all), maxMs, fails }`.
+- **Where no worker runs** (`ferry-client.js` `flyHere`): the same flight on the page, on a flight model built the
+  same way (`buildCoreHere`), a run of steps at a time in tasks of about 4 ms (`FLIGHT_SLICE_MS`), so no frame
+  waits for a flight: the same answer, later. Its ferry is still planned in one task, as every plan is with no
+  worker (0.03 to 0.7 s measured; 1.7 s the first time, which also builds the planner and the flight model).
+- **Measured.** `node tools/measure-leg-flights.mjs --every 20` flies every 20th pair of the route table with a
+  ferry both ways (node, one core): of 764 flights 762 moored, 2 went round (0.26 %, pairs 4.4 and 6.0 km apart),
+  none crashed or ran out of time. A flight takes 400.2 s + 20.83 s a km of the table's km (median 795 s, 90 % under
+  1,005 s, the longest 1,289 s): 82 s to the lift-off, 499 s in the air, 179 s from the touchdown to moored. To
+  work one out: 339 ms to plan and 482 ms to fly (medians; at worst 2.5 s and 1.7 s). In headless Chromium with
+  three captains and Turbo 4x for 50 minutes of played time (18 flights): the worker took 553 ms a flight (1.4 s at
+  worst); on the page the company's frame handler took 0.003 ms on average and 10.2 ms at worst (4 of 180,151 calls
+  over 4 ms: the choices and the save), the handling of a worker's answer 2.9 ms at worst.
 
 **The pilot** (`pilot-model.js`, pure) flies the plan (`plan-model.js`: cruise, climb, final, flare, rollout,
 taxi, moored, lineup, takeoff) through the autopilot (`autopilot-model.js`: Landing school's control laws, with a
@@ -4116,7 +4239,18 @@ ferryRouteKm(from, to)  -> the route as known now: its km (rounded to 0.01), nul
                      yet: being worked out in the worker; 'traffic:route' tells when). From the shipped table when
                      both docks are in it, else from what was worked out and saved before
 ferryPath(from, to)   -> that route's way ([{ x, z }]), null, or undefined (being worked out in the worker)
-ferryStats()      -> { worker (the planner's worker runs), pending (jobs waiting or under way), table (its version) }
+ferryFlight(from, to, type)  -> the whole flight of a ferry from dock to dock for an aircraft type ('beaver',
+                     'seaeagle'), flown in the worker: { s, rollS, airS, finalS, waterS, track, plan, massKg }, null
+                     (no ferry, or its flight does not end moored there), or undefined (being flown: 'traffic:flight'
+                     { from, to, type, s (null: it does not fly) } tells when)
+ferryFlightAt(flight, tS, out?)  -> where that flight is tS seconds after it left the mooring: { x, z, y, headingDeg,
+                     speedMs, climbMs, code, index }
+ferryFlightFrom(flight, tS)  -> the plan of the rest of the flight from that moment, for spawn or replan; null at a
+                     moment an aircraft cannot be put at (the take-off run, low in the climb or on the final, the flare)
+ferryFlightMoored(flight, waitS)  -> the flight's whole plan from its mooring, the engine started after waitS
+ferryFlightPath(flight)  -> the way the flight takes ([{ x, z }]), for the map
+ferryStats()      -> { worker (the planner's worker runs), pending (jobs waiting or under way), table (its version),
+                     flights: { known, flown, failed, ms, maxMs, fails } }
 replan(id, plan)  -> gives aircraft `id` a new plan from where it is; false when it is not there or a wreck
 remove(id)  clear()
 dueInS()          -> seconds until the next one is due (Infinity when none is)
@@ -4131,7 +4265,10 @@ avoidance, a collision, the map, each copy's own registration with the player's 
 The ferries: `traffic/ferry-model.test.js` (with a plan the same whatever was planned before, and the flight cut from
 the whole ferry the same as planned from there), `traffic/ferry-routes.test.js` (the table, the saved routes, the
 jobs, the worker's client with a stand-in worker and with none), `tests/unit/ferry-routes.test.js` (the shipped table
-current, well formed and the planner's own for sampled pairs). Every ferry flown for real by the traffic's pilot on
+current, well formed and the planner's own for sampled pairs), `traffic/leg-flight.test.js` (the flight model
+outside the page against three.js r128, a leg flown whole and the same every time and a few steps at a time, the
+track, the plan cut from each kind of moment and flown on to the same mooring, a flight out of time, the jobs' order,
+the client with a worker, with one that breaks and with none). Every ferry flown for real by the traffic's pilot on
 the core's flight model: `node tests/harness/ferry-flights.mjs [--radius 12] [--shard i/n] [--out file]` (ok,
 ok after a go-around, gone round, crash, no plan, for each ordered pair).
 

@@ -1,9 +1,11 @@
-// Work mode, Coast Air in the running game (PLAN row 60, ARCHITECTURE 4.18.4): the Work tab's Company view, an
+// Work mode, Coast Air in the running game (PLAN rows 60 and 64, ARCHITECTURE 4.18.4): the Work tab's Company view, an
 // aircraft the player owns given to a captain who takes the best job on the shared boards of the docks found, the
 // player's 25 % paid into the money with a note as played time goes on, nothing while paused, nothing taken back by a
 // rewind, the aircraft taken back part way, the company kept through a reload, an old save's pilots made captains;
-// the boards posting on played time; and with Air traffic on, the captain's aircraft in the world in the player's paint
-// and the aircraft's registration, also moored off a dock while it waits for work.
+// the boards posting on played time; every leg with the times of its whole flight, flown in the traffic's worker
+// (the same legs and money whatever the frame step and however slow the worker); and with Air traffic on, the
+// captain's aircraft in the world in the player's paint and the aircraft's registration, where the flight's track
+// puts it, also moored off a dock while it waits for work.
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -39,10 +41,34 @@ function listen() {
   }
 }
 
+/**
+ * Page side (again after each reload): window.coastAir = { idle(), play(stepS, maxS, done) }. A captain's whole flights
+ * are flown in the traffic's worker while the game goes on; a test that runs played time in one go gives the worker no
+ * real time, so `play` waits for it after each step (the legs and the money are the same either way: the choices are
+ * made for their own played time; only how soon they show differs).
+ */
+function tools() {
+  const sim = window.SeaplaneSim;
+  const idle = async () => {
+    const service = sim.service('traffic');
+    for (let i = 0; i < 800 && service.ferryStats().pending > 0; i++) await new Promise(resolve => setTimeout(resolve, 25));
+  };
+  const play = async (stepS, maxS, done) => {
+    let s = 0;
+    for (; s < maxS && !done(); s += stepS) {
+      sim.debug.advance(stepS);
+      await idle();
+    }
+    return s;
+  };
+  window.coastAir = { idle, play };
+}
+
 let game;
 before(async () => {
   game = await launchGame({ size: DESKTOP, storage: { 'ff.career': sitesSave(SITES) } });
   await game.evaluate(listen);
+  await game.evaluate(tools);
   await game.startTask('career', { seed: 7 });
   await game.advance(SETTLE_S);
   await game.evaluate(boardsKnown);
@@ -119,14 +145,14 @@ function state() {
 
 /** Played time in steps of `stepS` until the company has done `jobs` jobs (at most `maxS`): the seconds it took. */
 function playUntilJobs([jobs, stepS, maxS]) {
-  const sim = window.SeaplaneSim;
-  const career = sim.service('career');
-  let s = 0;
-  while (career.company().jobs < jobs && s < maxS) {
-    sim.debug.advance(stepS);
-    s += stepS;
-  }
-  return s;
+  const career = window.SeaplaneSim.service('career');
+  return window.coastAir.play(stepS, maxS, () => career.company().jobs >= jobs);
+}
+
+/** Played time, a second at a time, until the first captain has a leg under way (its flight flown in the worker). */
+function playUntilLeg() {
+  const career = window.SeaplaneSim.service('career');
+  return window.coastAir.play(1, 30, () => !!career.company().captains[0].leg);
 }
 
 async function screenshotBoth(name) {
@@ -188,13 +214,26 @@ test('Assign: the captain starts at home and takes the best job on the shared bo
   assert.equal(assigned.saved.company.captains.length, 1, 'saved at once');
   await game.evaluate(() => window.SeaplaneSim.ui.closeMenu());
 
-  // played time: the captain looks at the home dock's board and takes the job that pays best
+  // played time: the captain looks at the home dock's board and takes the job that pays best, once its whole flight
+  // there is known (flown ahead in the traffic's worker); the leg began when the captain looked
   const board = await game.evaluate(async () => (await window.SeaplaneSim.service('career').board('home')).jobs);
-  await game.advance(1);
+  const assignedS = assigned.company.clockS;
+  await game.evaluate(playUntilLeg);
   const working = await game.evaluate(state);
   const now = working.company.captains[0];
   assert.equal(now.now.phase, 'dock', 'loading at home');
+  assert.equal(now.now.step, 'load');
   assert.equal(now.now.kind, 'job');
+  assert.ok(Math.abs(now.leg.startS - assignedS) < 0.05, 'the leg began when the captain looked: ' + now.leg.startS + ' ' + assignedS);
+  const { flight } = now.leg;
+  assert.ok(flight.rollS > 5 && flight.rollS < flight.airS && flight.airS < flight.finalS && flight.finalS < flight.waterS
+    && flight.waterS < flight.s && flight.s > 200 && flight.s < 1500, 'the marks of a whole flight: ' + JSON.stringify(flight));
+  const runS = working.company.clockS - now.leg.startS;
+  assert.ok(Math.abs(runS + now.now.leftS - (30 + flight.s + now.leg.tourS)) < 0.05, 'the leg takes the loading and its flight');
+  assert.equal(now.now.placed, true);
+  const homeDock = working.company.captains[0].leg.from;
+  const offDockM = Math.hypot(now.now.x - homeDock.x, now.now.z - homeDock.z);
+  assert.ok(offDockM > 15 && offDockM < 250, 'at the flight\'s mooring off the home dock: ' + offDockM);
   const job = now.leg.job;
   assert.ok(board.some(card => card.id === job.id), 'a job of the home dock\'s board');
   assert.deepEqual(working.company.claims.ids, [job.id]);
@@ -231,6 +270,9 @@ test('played time: the job delivered pays the player 25 % with a note; the capta
   assert.equal(almost.mode, 'fly');
   assert.equal(almost.company.jobs, 0);
   assert.equal(almost.company.captains[0].now.phase, 'arrive');
+  assert.equal(almost.company.captains[0].now.step, 'taxi-in', 'the last of its flight: the taxi to the mooring');
+  const moorM = Math.hypot(almost.company.captains[0].now.x - to.x, almost.company.captains[0].now.z - to.z);
+  assert.ok(moorM < 300, 'where its flight is: off ' + to.name + ': ' + moorM);
   // frame by frame to the payment: the money chip shows it on the next frame
   const chip = await game.evaluate(() => {
     const sim = window.SeaplaneSim;
@@ -309,9 +351,9 @@ test('Turbo runs the played time as fast as the world: no cap', async () => {
 
 test('a rewind does not take the company\'s money or time back', async () => {
   const start = await game.evaluate(state);
-  const tookS = await game.evaluate(playUntilJobs, [start.company.jobs + 1, 10, 3600]);
+  const tookS = await game.evaluate(playUntilJobs, [start.company.jobs + 1, 10, 5400]);
   const paid = await game.evaluate(state);
-  assert.equal(paid.company.jobs, start.company.jobs + 1, 'a second job within an hour: ' + tookS);
+  assert.equal(paid.company.jobs, start.company.jobs + 1, 'a second job within an hour and a half: ' + tookS);
   const info = await game.evaluate(() => window.SeaplaneSim.rewind(30));
   assert.ok(info, 'rewound');
   const rewound = await game.evaluate(state);
@@ -335,9 +377,11 @@ test('crashed, the clock waits; the company comes back with the journey after a 
   const before = await game.evaluate(state);
   await game.reload();
   await game.evaluate(listen);
+  await game.evaluate(tools);
   await game.startTask('career', { seed: 7 });
   await game.advance(1);
   const after = await game.evaluate(state);
+  assert.equal(after.saved.company.v, 3);
   assert.equal(after.company.captains.length, 1);
   const [was, is] = [before.company.captains[0], after.company.captains[0]];
   assert.deepEqual([is.name, is.aircraftId, is.jobs, is.legs], [was.name, was.aircraftId, was.jobs, was.legs]);
@@ -351,17 +395,16 @@ test('crashed, the clock waits; the company comes back with the journey after a 
 test('Take back part way: the captain stops, the player keeps 25 % of the part flown, the job is back on its board while its slot posts it', async () => {
   await game.evaluate(boardsKnown);
   // to the middle of a job's flight
-  const flying = await game.evaluate(() => {
-    const sim = window.SeaplaneSim;
-    const career = sim.service('career');
-    for (let s = 0; s < 3600; s += 5) {
+  const flying = await game.evaluate(async () => {
+    const career = window.SeaplaneSim.service('career');
+    const inCruise = () => {
       const [c] = career.company().captains;
-      if (c.now.phase === 'cruise' && c.now.kind === 'job' && c.now.fraction > 0.3) return true;
-      sim.debug.advance(5);
-    }
-    return false;
+      return c.now.phase === 'cruise' && c.now.kind === 'job' && c.now.fraction > 0.3;
+    };
+    await window.coastAir.play(5, 5400, inCruise);
+    return inCruise();
   });
-  assert.ok(flying, 'flying a job within an hour');
+  assert.ok(flying, 'flying a job within an hour and a half');
   const before = await game.evaluate(state);
   const captain = before.company.captains[0];
   const { job, from } = captain.leg;
@@ -468,7 +511,7 @@ test('an old save: each pilot\'s Beaver is the player\'s, flown by them as a cap
   const text = 'Coast Air has changed: your pilots\' Beavers C-GFLX and C-GFLY are now yours, flown by captains Erik and '
     + 'Ingrid. You keep 25 % of the pay of each job. Refunded: $22,000.';
   assert.equal(after.toast.text, text);
-  assert.equal(after.saved.company.v, 2);
+  assert.equal(after.saved.company.v, 3);
   assert.equal(after.saved.company.notice, null, 'said once');
   const view = await game.evaluate(openCompany);
   assert.equal(view.notice, text, 'and in the view for the session');
@@ -514,7 +557,7 @@ test('with Air traffic on, the captain\'s aircraft is in the world: kept, its re
           const list = sim.service('traffic').list().filter(a => a.keep).map(a => ({
             id: a.id, registration: a.registration, tag: a.tag, kind: a.kind, phase: a.phase, paint: a.paint, type: a.type,
           }));
-          return list.length ? { captain, list } : null;
+          return list.length && captain.leg ? { captain, list } : null;
         });
         if (seen) return seen;
       }

@@ -377,6 +377,24 @@ export function mixedConditions(windBands) {
 export const FERRY_KM = Object.freeze({ PER_KM: 1.054, PLUS_KM: 1.87 });
 /** Captains are stepped this often (s of played time). */
 const CAPTAIN_STEP_S = 5;
+/**
+ * A captain's leg is a whole flight (PLAN row 64): how long the real ones take, measured by flying every 20th pair of
+ * ferry-routes.json with a ferry both ways in the worker's own way (node tools/measure-leg-flights.mjs --every 20: 764
+ * flights, 762 moored, 2 went round, none crashed or ran out of time). From the mooring to moored at the far dock a
+ * flight takes BASE_S + PER_KM_S x the ferry's km (the least-squares line; the median flight 795 s); of that the
+ * medians: OUT_S to the lift-off (RUN_S of it the take-off run), FINAL_S from the start of the final to the touchdown,
+ * IN_S from the touchdown to moored. NO_FLIGHT of the routes do not fly (the flight goes round): no captain takes them.
+ */
+export const LEG_FLIGHT_FIT = Object.freeze({ BASE_S: 400.2, PER_KM_S: 20.83, OUT_S: 82, RUN_S: 21, FINAL_S: 61, IN_S: 179, NO_FLIGHT: 2 / 764 });
+
+/** The whole flight of a leg over a ferry of `km` by the measured fit, or null for the share of routes that do not fly. */
+export function fittedFlight(km, fromId, toId, fit = LEG_FLIGHT_FIT) {
+  const pick = seededRandom(mixSeed(hashString(fromId), hashString(toId), 64))();
+  if (pick < fit.NO_FLIGHT) return null;
+  const s = fit.BASE_S + fit.PER_KM_S * km;
+  const waterS = s - fit.IN_S;
+  return { s, rollS: fit.OUT_S - fit.RUN_S, airS: fit.OUT_S, finalS: waterS - fit.FINAL_S, waterS };
+}
 
 /**
  * Captains in Beavers flying beside a player for `hours` of play on the made-up coast, with the game's own models: the
@@ -386,7 +404,9 @@ const CAPTAIN_STEP_S = 5;
  * clock (posting-model.js). The cards the player takes are not taken off (one card in many). options: { docks, seed,
  * level, captains (how many), hours, foundLimit (only the first so many docks found, home included; default all),
  * stepS (the played time handed over at a time; default 5), routeDelayS (a ferry's km is not known until so long
- * after it was first asked for, as when the traffic's worker works it out; default 0: known at once) }.
+ * after it was first asked for, as when the traffic's worker works it out; default 0: known at once), flightDelayS
+ * (the same for a leg's whole flight), timer (true: the legs by the timer of PLAN row 60, 240 s beside the cruise, not
+ * by the whole flights' measured times: fittedFlight) }.
  * -> { shareUsdPerHour (the player's 25 %), grossUsdPerHour, jobs, ferries, idleShare (of the captains' time at a
  * dock with nothing to take), found (docks found), legs (every leg begun: [captain id, kind, startS, from, to, job id
  * or the job flown empty for]) }.
@@ -414,9 +434,15 @@ export function playCaptains(options) {
   const stepS = options.stepS || CAPTAIN_STEP_S;
   // a route asked for the first time is known routeDelayS of played time later (0: at once)
   const askedAtS = new Map();
-  const routeKnown = key => {
+  const knownAfter = (key, delayS) => {
     if (!askedAtS.has(key)) askedAtS.set(key, company.clockS);
-    return company.clockS - askedAtS.get(key) >= (options.routeDelayS || 0);
+    return company.clockS - askedAtS.get(key) >= (delayS || 0);
+  };
+  const routeKnown = key => knownAfter(key, options.routeDelayS);
+  const routeKm = (a, b) => {
+    const p = all.find(dock => dock.id === a);
+    const q = all.find(dock => dock.id === b);
+    return Math.round((distance(p, q) / 1000 * FERRY_KM.PER_KM + FERRY_KM.PLUS_KM) * 100) / 100;
   };
   const world = {
     over: (jobId, clockS) => isOver(options.seed, jobId, clockS),
@@ -425,13 +451,12 @@ export function playCaptains(options) {
     docks: known,
     board: boardOf,
     found: id => found.has(id),
-    routeKm: (a, b) => {
-      if (!routeKnown(a + '>' + b)) return undefined;
-      const p = all.find(dock => dock.id === a);
-      const q = all.find(dock => dock.id === b);
-      return Math.round((distance(p, q) / 1000 * FERRY_KM.PER_KM + FERRY_KM.PLUS_KM) * 100) / 100;
-    },
+    routeKm: (a, b) => (routeKnown(a + '>' + b) ? routeKm(a, b) : undefined),
   };
+  // every leg a whole flight with the measured times, known flightDelayS after it is first asked for
+  if (!options.timer) {
+    world.flightOf = (a, b) => (knownAfter('flight ' + a + '>' + b, options.flightDelayS) ? fittedFlight(routeKm(a, b), a, b) : undefined);
+  }
   let idleS = 0;
   let ferries = 0;
   const legs = [];

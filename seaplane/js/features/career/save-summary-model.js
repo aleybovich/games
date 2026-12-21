@@ -2,7 +2,7 @@
 // export and import show of a save, of this device's or of another's (the devicemove feature, 4.27). Pure. The save
 // is read with the same restore functions the game starts with, so the figures are what the game would show.
 import { SAVE_VERSION, WORK_VERSION } from './config.js';
-import { COMPANY_VERSION } from './company-model.js';
+import { COMPANY_VERSION, isCaptainSave } from './company-model.js';
 import { FLEET, PLANES, START_PAINT, UPGRADES } from './hangar-config.js';
 import { discoveredIds, restoreSites } from './sites-model.js';
 import { restoreWork } from './work-model.js';
@@ -66,7 +66,7 @@ function lostItems(raw, work) {
   if (hangar && hangar.v === FLEET.VERSION) add(listOf(hangar, 'fleet').length - work.hangar.fleet.length, 'aircraft', 'aircraft');
   if (hangar) add(distinct(listOf(hangar, 'upgrades')) - work.hangar.upgrades.length, 'upgrade', 'upgrades');
   if (hangar) add(distinct([START_PAINT].concat(listOf(hangar, 'paints'))) - work.hangar.paints.length, 'paint', 'paints');
-  if (company && company.v === COMPANY_VERSION) add(captainCount(company) - captainCount(work.company), 'captain', 'captains');
+  if (isCaptainSave(company)) add(captainCount(company) - captainCount(work.company), 'captain', 'captains');
   return lost;
 }
 

@@ -24,28 +24,38 @@ function loadText(job) {
   return cargoText(job);
 }
 
-/** What a job leg is doing now. */
+const landing = now => 'Landing at ' + now.to.name;
+const taxiingIn = now => 'Taxiing to the mooring at ' + now.to.name;
+
+/** What a job leg is doing now, by the step of its flight (captain-model.js captainNow). */
 const JOB_TEXT = {
-  dock: now => 'Loading ' + loadText(now.job) + ' at ' + now.from.name + ' for ' + now.to.name,
-  depart: now => 'Taking off from ' + now.from.name + ' for ' + now.to.name,
+  load: now => 'Loading ' + loadText(now.job) + ' at ' + now.from.name + ' for ' + now.to.name,
+  'taxi-out': now => 'Taxiing out at ' + now.from.name + ' for ' + now.to.name,
+  takeoff: now => 'Taking off from ' + now.from.name + ' for ' + now.to.name,
   cruise: now => 'Flying to ' + now.to.name + ' · ' + minutes(now.leftS),
-  arrive: now => 'Landing at ' + now.to.name,
-  due: now => 'Landing at ' + now.to.name,
+  final: landing,
+  'taxi-in': taxiingIn,
+  due: taxiingIn,
   unload: now => 'Unloading at ' + now.to.name,
 };
 
 /** What a leg flown empty is doing now (to a dock whose board has work). */
 const FERRY_TEXT = {
-  depart: now => 'Taking off empty for ' + now.to.name + ', where there is work',
+  'taxi-out': now => 'Taxiing out empty at ' + now.from.name + ' for ' + now.to.name + ', where there is work',
+  takeoff: now => 'Taking off empty for ' + now.to.name + ', where there is work',
   cruise: now => 'Flying empty to ' + now.to.name + ' for work · ' + minutes(now.leftS),
-  arrive: now => 'Landing at ' + now.to.name,
-  due: now => 'Landing at ' + now.to.name,
+  final: landing,
+  'taxi-in': taxiingIn,
+  due: taxiingIn,
 };
 
-/** "Loading 4 anglers at Fossli Landing for Seal Harbour", "Flying to Seal Harbour · 3 min", "Waiting for work at Home dock". */
+/**
+ * "Loading 4 anglers at Fossli Landing for Seal Harbour", "Taxiing out at Fossli Landing for Seal Harbour", "Flying to
+ * Seal Harbour · 3 min", "Taxiing to the mooring at Seal Harbour", "Waiting for work at Home dock".
+ */
 export function statusText(now) {
   if (now.phase === 'idle') return 'Waiting for work' + (now.from ? ' at ' + now.from.name : '');
-  const words = (now.kind === 'job' ? JOB_TEXT : FERRY_TEXT)[now.phase];
+  const words = (now.kind === 'job' ? JOB_TEXT : FERRY_TEXT)[now.step];
   return words ? words(now) : '';
 }
 
