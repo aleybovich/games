@@ -1,14 +1,14 @@
-// Looking around the aircraft (js/core/orbit-cam-model.js): the drag's angles and clamps, the hold and the eased glide
-// back, the geometry the chase camera applies, and the gesture that turns pointers (two fingers beside the touch
-// stick, one finger or a mouse otherwise) into drags without taking a finger that is flying the stick.
+// Looking around the aircraft (js/core/orbit-cam-model.js): the drag's angles and clamps, the view that stays where
+// it was put (no timer), the Reset view button's eased way back, the geometry the chase camera applies, and the
+// gesture that turns pointers (two fingers beside the touch stick, one finger or a mouse otherwise) into drags.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadClassicScripts } from './helpers/load-classic.js';
 
 loadClassicScripts('js/core/orbit-cam-model.js');
 const {
-  defaultOrbitCamConfig, createOrbitCam, orbitCamActive, orbitCamGrab, orbitCamDrag, orbitCamRelease, orbitCamReset,
-  orbitCamStep, orbitOffset, orbitCamAmount, createOrbitGesture, orbitGestureDown, orbitGestureMove, orbitGestureUp,
+  defaultOrbitCamConfig, createOrbitCam, orbitCamActive, orbitCamResetOffered, orbitCamGrab, orbitCamDrag,
+  orbitCamRelease, orbitCamEaseBack, orbitCamReset, orbitCamStep, orbitPointInBox, orbitOffset, orbitCamAmount, createOrbitGesture, orbitGestureDown, orbitGestureMove, orbitGestureUp,
   orbitGestureReset,
 } = globalThis;
 
@@ -35,45 +35,107 @@ test('a drag goes all the way round; up and down stay between level and 80°', (
   assert.ok(CFG.maxElevationRad < Math.PI / 2 && CFG.minElevationRad > -0.1);
 });
 
-/* ---------- the hold and the glide back ---------- */
+/* ---------- the view stays; only Reset view brings it back ---------- */
 
-test('let go: the view stays for holdS, then glides back in returnS, eased, the short way round', () => {
+test('let go: the view stays where it was put, however long; no timer brings it back', () => {
   const s = createOrbitCam();
+  assert.equal(orbitCamResetOffered(s), false, 'behind the aircraft: no Reset view button');
   orbitCamGrab(s);
-  orbitCamDrag(s, CFG, -500, 40); // yaw +5 rad: the short way back is through +2π
-  assert.equal(orbitCamStep(s, CFG, 10), true, 'held: it never glides');
+  orbitCamDrag(s, CFG, -500, 40); // yaw +5 rad
+  assert.equal(orbitCamResetOffered(s), true, 'the button shows from the first move of the drag');
+  assert.equal(orbitCamStep(s, CFG, 10), true, 'held');
   close(s.yaw, 5, 1e-12, 'held still');
   orbitCamRelease(s);
-  close(s.yaw, 5 - Math.PI * 2, 1e-12, 'wrapped');
+  assert.equal(s.held, false);
+  close(s.yaw, 5 - Math.PI * 2, 1e-12, 'the same view, the yaw wrapped');
   const yaw = s.yaw, pitch = s.pitch;
-  assert.equal(orbitCamStep(s, CFG, CFG.holdS - 0.01), true);
-  assert.deepEqual([s.yaw, s.pitch], [yaw, pitch], 'stays where it was put');
-  orbitCamStep(s, CFG, 0.01 + CFG.returnS / 2);
-  close(s.yaw, yaw / 2, 1e-9, 'half way at half the glide (smoothstep)');
-  close(s.pitch, pitch / 2, 1e-9, 'pitch too');
-  orbitCamStep(s, CFG, CFG.returnS / 4);
-  close(s.yaw, yaw * (1 - (0.75 * 0.75 * (3 - 1.5))), 1e-9, 'eased');
-  assert.equal(orbitCamStep(s, CFG, CFG.returnS / 4 + 1e-6), false, 'back behind the aircraft');
-  assert.deepEqual([s.yaw, s.pitch], [0, 0]);
-  assert.equal(orbitCamActive(s), false);
+  for (const dt of [0.016, 2.9, 0.7, 60, 3600]) assert.equal(orbitCamStep(s, CFG, dt), true, `still turned ${dt} s on`);
+  assert.deepEqual([s.yaw, s.pitch], [yaw, pitch], 'an hour later: exactly where it was put');
+  assert.equal(orbitCamResetOffered(s), true, 'the button stays while the view is turned');
+  assert.equal('holdS' in CFG || 'returnS' in CFG, false, 'the timed return has no constants left');
 });
 
-test('a new drag stops the glide where it is; another view or a reset starts from behind', () => {
+test('Reset view: the view eases back in resetS, smoothstep, the short way round, and the button goes at once', () => {
+  const s = createOrbitCam();
+  orbitCamDrag(s, CFG, -500, 40); // yaw +5 rad: the short way back is on through +2π
+  orbitCamRelease(s);
+  orbitCamStep(s, CFG, 30);
+  const yaw = s.yaw, pitch = s.pitch;
+  orbitCamEaseBack(s);
+  assert.equal(s.easing, true);
+  assert.equal(orbitCamResetOffered(s), false, 'pressed: the button hides while the view is on its way back');
+  assert.deepEqual([s.yaw, s.pitch], [yaw, pitch], 'it starts from where the view is');
+  assert.equal(orbitCamStep(s, CFG, CFG.resetS / 2), true);
+  close(s.yaw, yaw / 2, 1e-9, 'half way at half the time (smoothstep)');
+  close(s.pitch, pitch / 2, 1e-9, 'the pitch too');
+  assert.ok(Math.abs(s.yaw) < Math.abs(yaw) && Math.sign(s.yaw) === Math.sign(yaw), 'toward behind, never the long way round');
+  orbitCamStep(s, CFG, CFG.resetS / 4);
+  close(s.yaw, yaw * (1 - (0.75 * 0.75 * (3 - 1.5))), 1e-9, 'eased');
+  assert.equal(orbitCamStep(s, CFG, CFG.resetS / 4 + 1e-6), false, 'back behind the aircraft');
+  assert.deepEqual([s.yaw, s.pitch, s.easing], [0, 0, false]);
+  assert.equal(orbitCamActive(s), false);
+  assert.equal(orbitCamResetOffered(s), false);
+  assert.ok(CFG.resetS > 0.2 && CFG.resetS <= 0.8, 'short, and long enough to be seen');
+  // pressed again on its way back (a click after the touch that did it): the ease goes on, it does not start again
+  const twice = createOrbitCam();
+  orbitCamDrag(twice, CFG, -100, 0);
+  orbitCamEaseBack(twice);
+  orbitCamStep(twice, CFG, CFG.resetS / 2);
+  orbitCamEaseBack(twice);
+  assert.equal(twice.easeS, CFG.resetS / 2);
+  assert.equal(orbitCamStep(twice, CFG, CFG.resetS / 2), false, 'done in resetS all the same');
+  // a turn the other way round comes back the other way
+  const left = createOrbitCam();
+  orbitCamDrag(left, CFG, 400, 0); // yaw -4 rad, wrapped to about +2.28
+  orbitCamEaseBack(left);
+  close(left.yaw, Math.PI * 2 - 4, 1e-12, 'wrapped by the reset itself, a drag still on or not');
+  orbitCamStep(left, CFG, CFG.resetS / 2);
+  close(left.yaw, (Math.PI * 2 - 4) / 2, 1e-9, 'the short way');
+});
+
+test('a new drag stops the ease back where it is, and the view stays there; Reset view behind the aircraft does nothing', () => {
   const s = createOrbitCam();
   orbitCamDrag(s, CFG, -100, 0);
   orbitCamRelease(s);
-  orbitCamStep(s, CFG, CFG.holdS + CFG.returnS / 2);
+  orbitCamEaseBack(s);
+  orbitCamStep(s, CFG, CFG.resetS / 2);
   const mid = s.yaw;
   close(mid, 0.5, 1e-9, 'half way back');
   orbitCamGrab(s);
+  assert.equal(s.easing, false, 'caught');
+  assert.equal(orbitCamResetOffered(s), true, 'the button is back: the view is still turned');
   orbitCamStep(s, CFG, 5);
-  assert.equal(s.yaw, mid, 'caught mid-glide: stays');
+  assert.equal(s.yaw, mid, 'caught mid-ease: stays');
+  orbitCamDrag(s, CFG, -20, 0);
+  close(s.yaw, mid + 20 * CFG.yawPerPx, 1e-12, 'and goes on from there');
   orbitCamRelease(s);
-  orbitCamStep(s, CFG, CFG.holdS - 0.1);
-  assert.equal(s.yaw, mid, 'held for holdS again from there');
+  orbitCamStep(s, CFG, 100);
+  close(s.yaw, mid + 20 * CFG.yawPerPx, 1e-12, 'let go again: it stays, no ease is left over');
+  // a drag's move alone (no grab first) stops an ease as well
+  orbitCamEaseBack(s);
+  orbitCamDrag(s, CFG, 0, 5);
+  assert.equal(s.easing, false);
+  // at once (the end of the ease)
   orbitCamReset(s);
-  assert.deepEqual([s.yaw, s.pitch, orbitCamActive(s)], [0, 0, false]);
+  assert.deepEqual([s.yaw, s.pitch, orbitCamActive(s), s.easing], [0, 0, false, false]);
   assert.equal(orbitCamStep(s, CFG, 1), false);
+  // nothing to reset: no ease starts, so a later drag is not eased away
+  orbitCamEaseBack(s);
+  assert.equal(s.easing, false);
+  orbitCamDrag(s, CFG, -30, 0);
+  orbitCamRelease(s);
+  orbitCamStep(s, CFG, 10);
+  close(s.yaw, 0.3, 1e-12, 'stays');
+});
+
+test('a tap is on the button when its point is on the button\'s box, edges included', () => {
+  assert.equal(orbitPointInBox(50, 90, 12, 77, 131, 105), true);
+  assert.equal(orbitPointInBox(12, 77, 12, 77, 131, 105), true);
+  assert.equal(orbitPointInBox(131, 105, 12, 77, 131, 105), true);
+  assert.equal(orbitPointInBox(132, 90, 12, 77, 131, 105), false);
+  assert.equal(orbitPointInBox(50, 106, 12, 77, 131, 105), false);
+  assert.equal(orbitPointInBox(11, 90, 12, 77, 131, 105), false);
+  assert.equal(orbitPointInBox(50, 76, 12, 77, 131, 105), false);
 });
 
 /* ---------- geometry ---------- */

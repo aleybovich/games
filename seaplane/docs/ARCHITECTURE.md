@@ -73,8 +73,9 @@ seaplane/
     help-model.js help-view.js   the menu's Help tab: its words as data, pure (unit-tested), and drawn (section 6)
     menu.js trim.js render-pose.js orbit-cam-model.js orbit-cam.js camera.js cinematic-model.js cinematic.js
     drop-replay-model.js drop-replay-view.js
-    orbit-cam-model.js     looking around the aircraft, pure (unit-tested): the drag's angles and clamps, the hold and
-                           the glide back, the chase camera's swing, the gesture; orbit-cam.js wires it (4.25)
+    orbit-cam-model.js     looking around the aircraft, pure (unit-tested): the drag's angles and clamps, the view that
+                           stays, the Reset view button's ease back, the chase camera's swing, the gesture; orbit-cam.js
+                           wires it and the button (4.25)
     sightline-model.js target-sight.js hud.js nav-map.js nav-map-input.js
     marker-place-model.js  where the HUD's markers of places go on the screen: a pin on the target, or an arrow at the
                            edge pointing the way to it (behind the camera too), clear of the HUD's boxes, pure
@@ -3251,7 +3252,7 @@ Core: `js/core/session-model.js` (pure, unit-tested), `js/core/session.js` (wiri
 | Key | Owner | What |
 |---|---|---|
 | `set.<id>`, `ctl`, `q`, `snd`, `res` | settings (4.8) | every menu setting (Text size is `set.textSize`, Resolution `res`) |
-| `session` | session.js | `{ v: 1, camera, mapBig }`: the camera view (0 chase, 2 wide; a 1, the cabin view that was removed, reads as 0) and the large map. An older record may also hold `task` and `flight` (a free flight); both are ignored |
+| `session` | session.js | `{ v: 1, camera, mapBig }`: the camera view (0 chase, 2 wide; a 1, the cabin view that was removed, reads as 0) and the large map. Not the pilot's turn of the view (4.25): a new load starts behind the aircraft. An older record may also hold `task` and `flight` (a free flight); both are ignored |
 | `task` | core | the lesson picked in the Lessons list |
 | `map`, `mapr`, `mappos` | nav map (4.9) | map shown, its zoom (radius), where the panel was dragged |
 | `career` | work game (4.18) | cabins found and the journey (money, job, pose, fuel, hangar, events, ...) |
@@ -3541,17 +3542,56 @@ stick does: only where the drawn frame's camera stands (the golden trajectories 
   swung about the aircraft at the same distance (`orbitOffset`) and kept 1.4 m above the water and the ground; its aim
   turns with it and moves from the chase aim point (6 m ahead) onto the aircraft as the view turns away from behind,
   and its lean with the bank fades out the same way (`orbitCamAmount`, over 0.6 rad). The eased chase camera itself
-  is left alone, so the glide back lands exactly on it.
+  is left alone, so the ease back of Reset view lands exactly on it.
 - **No cabin view.** The old cabin (cockpit) view, `camMode` 1, is gone with its camera branch, the pilot hidden for
   it and its horizon mark (`#hz`). The saved camera keeps its numbers (0 chase, 2 wide); a session saved with 1 reads
   back as chase (`retiredCameraModes`, `session-model.js`, 4.22) and is stored again as 0.
-- **Letting go.** The view stays where it was put for 3 s (`holdS`), then glides back behind the aircraft in 0.6 s, smoothstep (`returnS`), the short way round. A new drag stops the glide where it is
-  and goes on from there. Another view (CAM) and a `reset` start from behind. The times are real seconds of drawn
-  frames (the dt `renderFrame` gets): the orbit is the pilot's eye, not the simulation, and Turbo does not hurry it.
-- Tests: `tests/unit/orbit-cam-model.test.js` (angles, clamps, the glide, the geometry, the gesture and the stick's
-  fingers), `tests/e2e/orbit-camera.test.js` (CDP touches on a phone held upright: to the side, to the front, up and
-  down, the stick kept or handed back, the map, throttle and buttons left alone, the glide, tilt, the mouse; pictures
-  `tests/artifacts/orbit-*.png`), `tests/unit/session-model.test.js` and `tests/e2e/session.test.js` (an old camera 1).
+- **Letting go: the view stays.** The view stays where it was put for as long as the pilot flies, so a side view
+  can be flown with (PLAN piece 62; the owner: "it only resets to default if I press it. Not by timer like now. If I
+  want to fly with side cameras, I should be able to"). There is no timer: the hold of 3 s and the glide back of
+  piece 34 (`holdS`, `returnS`) are gone. `orbitCamRelease` only ends the drag (and wraps the yaw to -π..π, the same
+  view).
+- **Reset view, the only way back.** While the view is off the default (`orbitCamResetOffered`: yaw or pitch not 0
+  and no ease back under way) a small button **Reset view** (`#b-view-reset`, `.btn.view-reset`, `index.html`,
+  `css/base.css`) shows in the HUD, from the first move of the drag, the fingers still down. Pressed, it hides at
+  once and the view eases back behind the aircraft in 0.5 s, smoothstep (`resetS`, `orbitCamEaseBack`,
+  `orbitCamStep`), the short way round (the yaw is wrapped first). A new drag stops the ease where it is: the view
+  stays there and the button is back. A second press on its way back changes nothing. The times are real seconds of
+  drawn frames (the dt `renderFrame` gets): the orbit is the pilot's eye, not the simulation, and Turbo does not
+  hurry it.
+  - *Where it is.* In the top-left column, right under the IAS / ALT boxes and above the `left` slot (section 6):
+    at 12, 77 to 131, 105 px on a phone (upright 390x844 and sideways 844x390; 12, 84 on a desktop), 28 px high.
+    That place is left of the stick zone in both phone layouts, and clear of the objective panel, the toast, the
+    nav map, MAP | CAM | MENU, the throttle and the `bottom` slot's Complete note; the button never moves, so the
+    pilot finds it in the same place. What the `left` slot holds (the fuel and load boxes, the radio card of a
+    distress call) stands under it. On an upright phone, where the objective panel and the nav map stand under the
+    `left` slot, the button alone fits in the free row over them; with the slot in use they go down by the button's
+    height (`--pt-more`, `fitUnderLeftSlot` in `js/core/hud.js`, which watches the button too). The target marker
+    keeps clear of it like any HUD box (`MARKER_BOXES`). Near CAM was not possible: the nav map is under it
+    sideways and the toast upright.
+  - *Its touch.* The button is an element of its own over the view: its touch reaches neither `#gl` nor the stick
+    zone, so it starts no orbit and moves no stick. It acts on `click` (a finger alone, the mouse, the keyboard).
+    A finger that taps it while another finger is on the screen (the thumb flying the stick) gets no click from
+    the browser, so its `touchend` on the button with a finger still down stands in for the click
+    (`onOrbitResetTouchEnd`); the stick flies on.
+  - *Hidden with the HUD.* It is a child of `#hud`: the menu hides it, and a cinematic fades it and takes its
+    touches away (`css/cinematic.css`), like every HUD control.
+- **What does not reset the view** (decisions of piece 62). **The CAM button** (and the C key): it changes the
+  distance only (the owner: "No, it only changes distance to camera"); the turn and the button stay (the old
+  `syncOrbitView` is gone). **A `reset` of the flight** (a task start, a retry, a placement, `sim.debug.reset`):
+  the view is the pilot's choice, not a part of the flight, so it stays too (the old `SIM.on('reset')` listener is
+  gone). **The menu and a cinematic**: the flight comes back with the view it had. **A new load of the page does
+  reset it**: the turn is not saved (the session record of 4.22 keeps the view, chase or wide, not the turn), so a
+  fresh load always starts behind the aircraft, the view every control and lesson is described for.
+- Tests: `tests/unit/orbit-cam-model.test.js` (angles, clamps, the view that stays an hour, the ease back and its
+  short way round, a drag that stops it, the button's rule, the geometry, the gesture and the stick's fingers),
+  `tests/e2e/orbit-camera.test.js` (CDP touches on a phone held upright: to the side, to the front, up and down,
+  the stick kept or handed back, the map, throttle and buttons left alone, tilt, the mouse; the view still turned
+  well past the old 3.6 s with the button shown clear of every HUD box and the stick zone; CAM, the C key, a reset
+  of the flight and the menu keep the turn; a tap on Reset view eases back and hides the button, moves no stick and
+  starts no orbit; a drag stops the ease; a second finger's tap with the thumb on the stick; a desktop with the
+  mouse; a new load starts behind; pictures `tests/artifacts/orbit-*.png`), `tests/unit/session-model.test.js` and
+  `tests/e2e/session.test.js` (an old camera 1).
 
 ### 4.26 Air traffic: `sim.service('traffic')`, `sim.world.createAircraftBody`, `sim.world.aircraftCopy`
 
@@ -3896,7 +3936,7 @@ and on desktop; `tests/e2e/ui.test.js` checks this with two widgets in every slo
 
 | Slot | Where | Room | Use |
 |---|---|---|---|
-| `left` | a column under the IAS / ALT instruments | 196 px wide (216 at Text size Medium, where the top bar narrows to keep clear); about 130 px high on a phone (two `.inst.sm`) | small instruments: the aircraft panel (fuel, load, engine out) takes one row |
+| `left` | a column under the IAS / ALT instruments (under the Reset view button while the view is turned, 4.25) | 196 px wide (216 at Text size Medium, where the top bar narrows to keep clear); about 130 px high on a phone (two `.inst.sm`) | small instruments: the aircraft panel (fuel, load, engine out) takes one row |
 | `top-center` | a row at the top, centred | the top bar is at most 60% of the width; keep to two short chips | wind, clock |
 | `bottom-left` | a row to the right of the power read-out, wrapping upward | `max(120px, 45vw - 170px)` wide | money, timers |
 | `throttle` | under the power lever, as wide as its box | one button | the engine switch |
@@ -3932,7 +3972,8 @@ like the messages); the second mark (`sim.map.setMark`, 4.9) is the HUD's `#mk2`
 `school.css` and `career.css`). Every control scheme works this way up (the touch stick does not care, and tilt reads
 the phone in the screen's own frame via `screen.orientation.angle`, `js/core/input.js`), so nothing asks the pilot to
 turn the phone; the HUD is laid out for the narrow screen, top to bottom: IAS and ALT with a compact MAP | CAM | MENU
-row that clears them and the toast under that row, the `left` slot; from `--pt-y` (142 px, 150 at Text size Medium) the
+row that clears them and the toast under that row, the Reset view button while the view is turned (4.25), the `left`
+slot; from `--pt-y` (142 px, 150 at Text size Medium) the
 wind chip, the objective panel and the `card` slot (the pay slip, the school's caption) at the left (178 px wide
 while the map shows) and the nav map at the right beside them; the flash
 at mid-height; then the throttle, readouts and buttons. The action button stands

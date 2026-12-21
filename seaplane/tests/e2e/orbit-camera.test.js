@@ -1,9 +1,11 @@
 // Looking around the aircraft (ARCHITECTURE 4.25) on a phone held upright with the touch stick: real touches (CDP
 // Input.dispatchTouchEvent, one finger moved per event as a phone sends them). Two fingers on the view swing the chase
 // camera round the aircraft (to the side, to the front) and up, never under the water; a finger flying the stick
-// keeps it; the map, the throttle and the buttons start nothing; the view stays 3 s after the fingers lift and glides
-// back; without the stick (tilt) one finger drags, and a mouse drags on a desktop. There is no cabin view: an old
-// saved session's camera 1 comes back as the chase camera.
+// keeps it; the map, the throttle and the buttons start nothing; without the stick (tilt) one finger drags, and a
+// mouse drags on a desktop. The view stays where it was put: no timer brings it back, the CAM button and a reset of
+// the flight keep it, and only the Reset view button (shown while the view is turned, clear of the HUD's boxes and
+// the stick zone) eases it back behind; its tap moves no stick and starts no orbit. A new load of the page starts
+// behind the aircraft. There is no cabin view: an old saved session's camera 1 comes back as the chase camera.
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -14,17 +16,19 @@ const ARTIFACTS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 
 
 let game;
 let cdp;
+/** Page side: the aircraft in level flight over the fjord (a reset of the flight, as a task start or a retry makes). */
+function placeInFlight() {
+  const sim = window.SeaplaneSim;
+  sim.debug.reset({ x: 0, z: -2000, y: 160, speed: 50, headingDeg: 20 });
+  sim.debug.setControls({ pitch: 0, roll: 0, yaw: 0, throttle: 0.55, flaps: 0 });
+  sim.debug.advance(2);
+  sim.debug.setControls(null);
+}
 before(async () => {
   game = await launchGame({ size: { width: 390, height: 844 }, touch: true });
   cdp = await game.context.newCDPSession(game.page);
   await game.startTask('free', { seed: 1 });
-  await game.evaluate(() => {
-    const sim = window.SeaplaneSim;
-    sim.debug.reset({ x: 0, z: -2000, y: 160, speed: 50, headingDeg: 20 });
-    sim.debug.setControls({ pitch: 0, roll: 0, yaw: 0, throttle: 0.55, flaps: 0 });
-    sim.debug.advance(2);
-    sim.debug.setControls(null);
-  });
+  await game.evaluate(placeInFlight);
 });
 after(() => game && game.close());
 
@@ -72,12 +76,50 @@ const view = async () => {
   });
 };
 const backBehind = () => game.evaluate(() => {
-  /* global orbitCamReset, orbitGestureReset, camMode */
+  /* global orbitCamReset, orbitGestureReset, syncOrbitResetButton, camMode */
   orbitGestureReset(ORBIT_GESTURE);
   orbitCamReset(ORBIT_CAM);
   ORBIT_CAM.held = false;
+  syncOrbitResetButton();
   camMode = 0;
 });
+
+/* ---------- the Reset view button ---------- */
+
+/** Page side: the button, where to tap it, and the HUD boxes (and the stick zone) it lies on: none, when it is placed well. */
+function resetButtonState() {
+  const el = document.getElementById('b-view-reset');
+  const r = el.getBoundingClientRect();
+  const shown = !el.hidden && el.getClientRects().length > 0;
+  const boxes = '.tl .inst,#slot-left>*,#slot-top-center>*,#obj,.tr .btn,#nav,.toast.on,#slot-card>*,#coach,.thr-col,.thr .rd,'
+    + '.br .btn,#slot-bottom-left>*,#slot-bottom>*,#stickzone';
+  const on = [];
+  if (shown) {
+    for (const box of document.querySelectorAll(boxes)) {
+      const q = box.getBoundingClientRect();
+      if (q.width && q.height && q.left < r.right && q.right > r.left && q.top < r.bottom && q.bottom > r.top) on.push(box.id || box.className);
+    }
+  }
+  const top = shown ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null;
+  return {
+    shown, x: r.left + r.width / 2, y: r.top + r.height / 2, width: r.width, height: r.height, on,
+    takesTheTap: !!top && top.closest('#b-view-reset') === el, inView: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
+  };
+}
+const resetButton = () => game.evaluate(resetButtonState);
+/** One finger taps (x, y) with no other finger on the screen. */
+async function tap(x, y) {
+  await send('touchStart', [{ id: 30, x, y }]);
+  await send('touchEnd', []);
+  await settle();
+}
+/** The ease back as drawn frames step it, dt real seconds each: the yaw after each. */
+const stepFrames = dts => game.evaluate(list => list.map(dt => {
+  /* global stepOrbitCam */
+  stepOrbitCam(dt);
+  return ORBIT_CAM.yaw;
+}), dts);
+const resetS = () => game.evaluate(() => /* global ORBIT_CAM_CFG */ ORBIT_CAM_CFG.resetS);
 
 /* ---------- the chase camera ---------- */
 
@@ -117,31 +159,133 @@ test('two fingers slid sideways swing the camera round the aircraft, to the side
   await backBehind();
 });
 
-test('let go, the view stays about 3 s, then glides back behind in about 0.6 s; a new drag stops the glide', async () => {
-  await twoFingerSlide({ id: 1, x: 100, y: 300 }, { id: 2, x: 160, y: 300 }, 10, 0, 6);
-  const yaw = (await view()).yaw;
-  assert.ok(Math.abs(yaw + 0.6) < 0.02, `turned: ${yaw}`);
-  const steps = await game.evaluate(() => {
-    /* global stepOrbitCam */
-    const out = [];
-    for (const dt of [2.9, 0.4]) { stepOrbitCam(dt); out.push(ORBIT_CAM.yaw); }
-    return out;
+test('let go: the view stays where it was put, with no timer back, and the Reset view button shows, clear of the HUD', async () => {
+  assert.equal((await resetButton()).shown, false, 'behind the aircraft: no button');
+  const a = { id: 1, x: 100, y: 300 }, b = { id: 2, x: 160, y: 300 };
+  await send('touchStart', [a]);
+  await send('touchStart', [a, b]);
+  assert.equal((await resetButton()).shown, false, 'two fingers down, nothing turned yet: no button');
+  await slide([a, b], 10, 0, 1);
+  await settle();
+  assert.equal((await resetButton()).shown, true, 'the button shows as the view starts to turn, the fingers still down');
+  await slide([a, b], 10, 0, 5);
+  await send('touchEnd', []);
+  const turned = await view();
+  assert.ok(Math.abs(turned.yaw + 0.6) < 0.02, `turned: ${turned.yaw}`);
+  assert.deepEqual([turned.stickId, turned.stickX, turned.stickY], [null, 0, 0], 'the stick did not move');
+  // well past the old 3 s hold and 0.6 s glide: in real time, and in drawn frames
+  await new Promise(resolve => setTimeout(resolve, 4200));
+  const later = await stepFrames([2.9, 0.4, 0.4, 60, 600]);
+  assert.deepEqual(later, later.map(() => turned.yaw), 'still where it was put');
+  const still = await view();
+  assert.ok(Math.abs(still.aroundDeg - turned.aroundDeg) < 0.5 && Math.abs(still.aroundDeg) > 25, `still a side view: ${still.aroundDeg}`);
+  const button = await resetButton();
+  assert.equal(button.shown, true, 'the button stays while the view is turned');
+  assert.deepEqual(button.on, [], 'clear of every HUD box and outside the stick zone');
+  assert.ok(button.takesTheTap && button.inView, 'on screen, nothing over it');
+  assert.ok(button.height >= 26 && button.width < 150, `small, and big enough for a finger: ${button.width} x ${button.height}`);
+  assert.equal(await game.evaluate(() => document.getElementById('b-view-reset').textContent), 'Reset view');
+  await game.screenshot(path.join(ARTIFACTS, 'orbit-reset-button-phone.png'), { frames: 2 });
+});
+
+test('the CAM button changes the distance only, and a reset of the flight keeps the view: the turn and the button stay', async () => {
+  const before = await view();
+  assert.ok(Math.abs(before.yaw + 0.6) < 0.02, `turned by the test before: ${before.yaw}`);
+  const cam = await game.evaluate(() => {
+    const r = document.getElementById('b-cam').getBoundingClientRect();
+    return [r.left + r.width / 2, r.top + r.height / 2];
   });
-  assert.equal(steps[0], yaw, 'still where it was put after 2.9 s');
-  assert.ok(steps[1] > yaw && steps[1] < 0, `gliding back at 3.3 s: ${steps[1]}`);
-  // two fingers again mid-glide: it stops where it is and goes on from there
+  await tap(...cam);
+  await game.advance(3); // the camera eases out to the wide view's distance
+  const wide = await view();
+  assert.equal(await game.evaluate(() => camMode), 2, 'the wide view');
+  assert.equal(wide.yaw, before.yaw, 'the turn is kept');
+  assert.equal(wide.pitch, before.pitch);
+  assert.ok(wide.distM > before.distM * 1.3, `further away: ${before.distM} -> ${wide.distM}`);
+  assert.ok(Math.abs(wide.aroundDeg - before.aroundDeg) < 4, `the same side view: ${before.aroundDeg} -> ${wide.aroundDeg}`);
+  assert.equal((await resetButton()).shown, true, 'the button stays');
+  await game.screenshot(path.join(ARTIFACTS, 'orbit-wide-turned-phone.png'), { frames: 2 });
+  await game.page.keyboard.press('c'); // and back to the chase view on the C key
+  await game.advance(3);
+  const chase = await view();
+  assert.equal(await game.evaluate(() => camMode), 0);
+  assert.equal(chase.yaw, before.yaw, 'kept again');
+  assert.ok(Math.abs(chase.distM - before.distM) < 1, `the chase view's distance: ${chase.distM}`);
+  // a reset of the flight (a task start, a retry, a placement): the view is the pilot's, it stays
+  await game.evaluate(placeInFlight);
+  const placed = await view();
+  assert.equal(placed.yaw, before.yaw, 'kept over a reset of the flight');
+  assert.ok(Math.abs(placed.aroundDeg - before.aroundDeg) < 4, `the same side view: ${placed.aroundDeg}`);
+  assert.equal((await resetButton()).shown, true);
+  // the menu hides the button with the HUD and changes nothing
+  await game.evaluate(() => window.SeaplaneSim.ui.openMenu());
+  assert.equal((await resetButton()).shown, false, 'hidden with the HUD behind the menu');
+  await game.evaluate(() => window.SeaplaneSim.ui.closeMenu());
+  assert.equal(await game.evaluate(() => /* global mode */ mode), 'fly');
+  assert.equal((await resetButton()).shown, true, 'back with the HUD');
+  assert.equal((await view()).yaw, before.yaw);
+});
+
+test('Reset view eases the view back behind and hides the button; its tap moves no stick and starts no orbit', async () => {
+  const turned = await view();
+  const button = await resetButton();
+  assert.equal(button.shown, true);
+  await tap(button.x, button.y);
+  const pressed = await view();
+  assert.equal((await resetButton()).shown, false, 'pressed: the button hides at once');
+  assert.equal(pressed.yaw, turned.yaw, 'the ease starts from where the view was');
+  assert.deepEqual([pressed.stickId, pressed.stickX, pressed.stickY], [null, 0, 0], 'the tap did not reach the stick');
+  assert.deepEqual([pressed.gesture, pressed.held], ['idle', false], 'and started no orbit');
+  const duration = await resetS();
+  assert.ok(duration >= 0.3 && duration <= 0.8, `short: ${duration} s`);
+  const [half] = await stepFrames([duration / 2]);
+  assert.ok(Math.abs(half - turned.yaw / 2) < 1e-9, `half way back at half the time: ${half}`);
+  // a new drag during the ease stops it where it is; the view stays there and the button is back
   const a = { id: 3, x: 100, y: 300 }, b = { id: 4, x: 160, y: 300 };
   await send('touchStart', [a]);
   await send('touchStart', [a, b]);
-  const caught = await game.evaluate(() => { stepOrbitCam(2); return [ORBIT_CAM.yaw, ORBIT_CAM.held]; });
-  assert.deepEqual(caught, [steps[1], true]);
+  await settle();
+  assert.deepEqual(await stepFrames([2, 60]), [half, half], 'caught mid-ease: stays');
   await send('touchEnd', []);
   await settle();
-  const done = await game.evaluate(() => { stepOrbitCam(3.0); const a = ORBIT_CAM.yaw; stepOrbitCam(0.61); return [a, ORBIT_CAM.yaw]; });
-  assert.equal(done[0], steps[1], 'held 3 s again');
-  assert.equal(done[1], 0, 'back behind');
+  assert.deepEqual(await stepFrames([3, 0.61, 60]), [half, half, half], 'let go: it stays there, the ease is over');
+  const again = await resetButton();
+  assert.equal(again.shown, true, 'still turned: the button is back');
+  // pressed again: all the way, to exactly the default view
+  await tap(again.x, again.y);
+  const steps = await stepFrames([duration * 0.99, duration * 0.02]);
+  assert.ok(Math.abs(steps[0]) < Math.abs(half) && Math.sign(steps[0]) === Math.sign(half), `on its way, never past behind: ${steps[0]}`);
+  assert.equal(steps[1], 0, 'back behind');
   const behind = await view();
+  assert.deepEqual([behind.yaw, behind.pitch], [0, 0]);
   assert.ok(Math.abs(behind.aroundDeg) < 1, `behind: ${behind.aroundDeg}`);
+  assert.equal((await resetButton()).shown, false, 'the default view: no button');
+  assert.deepEqual(await stepFrames([10]), [0], 'and it stays the default view');
+});
+
+test('a thumb flying the stick keeps it while another finger taps Reset view', async () => {
+  await twoFingerSlide({ id: 1, x: 100, y: 300 }, { id: 2, x: 160, y: 300 }, 10, 0, 6);
+  const turned = await view();
+  assert.ok(Math.abs(turned.yaw + 0.6) < 0.02, `turned: ${turned.yaw}`);
+  const s = { id: 5, x: 300, y: 650 };
+  await send('touchStart', [s]);
+  s.x += 30;
+  await send('touchMove', [s]);
+  const flying = await view();
+  assert.ok(flying.stickId !== null && flying.stickX > 0.4, `the stick steers: ${flying.stickX}`);
+  const button = await resetButton();
+  const t = { id: 6, x: button.x, y: button.y };
+  await send('touchStart', [s, t]);
+  await send('touchEnd', [t]); // the tapping finger lifts, the thumb stays
+  const pressed = await view();
+  assert.equal(await game.evaluate(() => ORBIT_CAM.easing), true, 'a second finger\'s tap resets the view too (it gets no click)');
+  assert.equal((await resetButton()).shown, false);
+  assert.deepEqual([pressed.stickId, pressed.stickX, pressed.stickY], [flying.stickId, flying.stickX, flying.stickY], 'the stick flies on, untouched');
+  assert.equal(pressed.held, false, 'no orbit from the tap');
+  assert.equal(await game.evaluate(() => stick.off), false, 'the stick is not switched off');
+  assert.deepEqual(await stepFrames([await resetS() + 0.01]), [0], 'back behind');
+  await send('touchEnd', []);
+  await backBehind();
 });
 
 test('a second finger turns the view: the stick lets go at once and stays off until the fingers lift', async () => {
@@ -227,6 +371,61 @@ test('without the stick (tilt) one finger drags; a mouse drags on the view', asy
   assert.ok(Math.abs(mouse.yaw - 0.5) < 0.02, `the mouse turned it: ${mouse.yaw}`);
   assert.equal(mouse.held, false);
   await backBehind();
+});
+
+test('a desktop: a mouse drag turns the view, it stays, and the Reset view button under the instruments brings it back', async () => {
+  const desktop = await launchGame({ size: 'desktop' });
+  try {
+    await desktop.startTask('free', { seed: 1 });
+    await desktop.evaluate(placeInFlight);
+    const frame = () => desktop.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const yaw = () => desktop.evaluate(() => ORBIT_CAM.yaw);
+    assert.equal((await desktop.evaluate(resetButtonState)).shown, false);
+    await desktop.page.mouse.move(520, 330);
+    await desktop.page.mouse.down();
+    await desktop.page.mouse.move(400, 330, { steps: 6 });
+    await frame();
+    assert.equal((await desktop.evaluate(resetButtonState)).shown, true, 'the button shows during the drag');
+    await desktop.page.mouse.up();
+    await frame();
+    const turned = await yaw();
+    assert.ok(Math.abs(turned - 1.2) < 0.02, `the mouse turned it: ${turned}`);
+    await new Promise(resolve => setTimeout(resolve, 4200));
+    assert.equal(await desktop.evaluate(() => { stepOrbitCam(3.7); stepOrbitCam(60); return ORBIT_CAM.yaw; }), turned, 'it stays');
+    await desktop.page.keyboard.press('c');
+    assert.deepEqual(await desktop.evaluate(() => { stepOrbitCam(0.1); return [camMode, ORBIT_CAM.yaw]; }), [2, turned], 'the C key: the wide view, the turn kept');
+    const button = await desktop.evaluate(resetButtonState);
+    assert.equal(button.shown, true);
+    assert.deepEqual(button.on, [], 'clear of every HUD box');
+    assert.ok(button.takesTheTap && button.inView);
+    await desktop.screenshot(path.join(ARTIFACTS, 'orbit-reset-button-desktop.png'), { frames: 2 });
+    await desktop.page.mouse.click(button.x, button.y);
+    await frame();
+    assert.equal((await desktop.evaluate(resetButtonState)).shown, false, 'clicked: hidden');
+    assert.equal(await desktop.evaluate(() => ORBIT_CAM.held), false, 'the click started no drag');
+    const back = await desktop.evaluate(() => { stepOrbitCam(ORBIT_CAM_CFG.resetS / 2); const half = ORBIT_CAM.yaw; stepOrbitCam(ORBIT_CAM_CFG.resetS); return [half, ORBIT_CAM.yaw, ORBIT_CAM.pitch]; });
+    assert.ok(Math.abs(back[0] - turned / 2) < 1e-9, `eased: ${back[0]}`);
+    assert.deepEqual(back.slice(1), [0, 0], 'the default view');
+    desktop.assertNoErrors();
+  } finally {
+    await desktop.close();
+  }
+});
+
+test('a new load of the page starts behind the aircraft: the turn is not saved', async () => {
+  await twoFingerSlide({ id: 1, x: 100, y: 300 }, { id: 2, x: 160, y: 300 }, 10, 0, 6);
+  assert.ok(Math.abs((await view()).yaw + 0.6) < 0.02);
+  await game.evaluate(() => window.SeaplaneSim.ui.openMenu()); // pausing saves the session
+  const saved = JSON.parse(await game.evaluate(() => localStorage.getItem('ff.session')));
+  assert.deepEqual(Object.keys(saved).filter(key => /yaw|pitch|orbit|turn/i.test(key)), [], `nothing of the turn in the session: ${JSON.stringify(saved)}`);
+  assert.equal(saved.camera, 0, 'the view (chase or wide) is what the session keeps');
+  await game.reload();
+  await game.startTask('free', { seed: 1 });
+  await game.evaluate(placeInFlight);
+  const fresh = await view();
+  assert.deepEqual([fresh.yaw, fresh.pitch], [0, 0]);
+  assert.ok(Math.abs(fresh.aroundDeg) < 1, `behind: ${fresh.aroundDeg}`);
+  assert.equal((await resetButton()).shown, false);
 });
 
 test('no unexpected errors were logged', () => game.assertNoErrors());

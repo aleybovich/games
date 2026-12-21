@@ -3,9 +3,10 @@
    The pilot drags on the 3D view (two fingers with the touch stick, one finger with tilt, the mouse on a desktop):
    the chase or wide camera swings around the aircraft, all the way round sideways (yaw), and up or down (pitch, a
    change of its elevation above the aircraft, kept between level and 80°: never under, never over the top).
-   The drag moves the scene with the fingers ("grab the world"). Let go, the view stays where it was put for holdS,
-   then glides back behind the aircraft in returnS, eased; a new drag stops the glide
-   where it is. Times are real seconds (drawn frames): the orbit is the pilot's eye, not the simulation.
+   The drag moves the scene with the fingers ("grab the world"). Let go, the view stays where it was put, for as long
+   as the pilot flies: no timer brings it back. Only the Reset view button does (orbitCamEaseBack): the view eases
+   back behind the aircraft in resetS, the short way round; a new drag stops that ease where it is. Times are real
+   seconds (drawn frames): the orbit is the pilot's eye, not the simulation.
    Also: the gesture tracker that turns pointers into those drags, and the geometry the chase camera applies.
    Wired by js/core/orbit-cam.js (input), applied by js/core/camera.js. Nothing here touches the physics or the controls. */
 
@@ -17,8 +18,7 @@ function defaultOrbitCamConfig(){
     baseElevationRad:0.26,  // the chase and wide cameras' own elevation above the aircraft (about 15°)
     minElevationRad:-0.03,  // ... the orbit takes it down to about level (the water and terrain floor holds it above them)
     maxElevationRad:1.40,   // ... and up to 80°: looking down on the aircraft, never over the top
-    holdS:3,                // let go: the view stays this long (real s) ...
-    returnS:0.6,            // ... then glides back in this long, eased (smoothstep)
+    resetS:0.5,             // the Reset view button: the view eases back in this long (real s, smoothstep)
     aimShareRad:0.6,        // turned this far (yaw or elevation), the camera aims at the aircraft itself rather
                             // than ahead of it, and no longer leans with its bank
     slopPx:6,               // a pointer that moved less than this (CSS px) is not a drag yet
@@ -38,60 +38,77 @@ function orbitWrap(a){
 
 function orbitEase(t){t=orbitClamp(t,0,1);return t*t*(3-2*t);}
 
-/* ---------------- the orbit: angles, clamps, the glide back ---------------- */
+// The point (x, y) is on the box (left, top, right, bottom; its edges count).
+function orbitPointInBox(x,y,left,top,right,bottom){return x>=left&&x<=right&&y>=top&&y<=bottom;}
+
+/* ---------------- the orbit: angles, clamps, the ease back ---------------- */
 
 function createOrbitCam(){
   return {
     yaw:0,pitch:0,   // rad: the turn around the aircraft and the change of the camera's elevation
-    held:false,      // a drag is on (fingers or mouse down): no glide
-    idleS:0,         // real seconds since it was let go
-    fromYaw:0,fromPitch:0, // where it was let go: the glide starts there
+    held:false,      // a drag is on (fingers or mouse down)
+    easing:false,    // Reset view was pressed: the view is on its way back behind the aircraft
+    easeS:0,         // real seconds into that ease
+    fromYaw:0,fromPitch:0, // where the ease started
   };
 }
 
+// The view is off the default (behind the aircraft).
 function orbitCamActive(s){return s.yaw!==0||s.pitch!==0;}
+
+// The Reset view button shows: the view is off the default and not already on its way back.
+function orbitCamResetOffered(s){return orbitCamActive(s)&&!s.easing;}
 
 // Keeps the elevation between about level and 80°. Yaw is free (all the way round).
 function clampOrbitCam(s,cfg){
   s.pitch=orbitClamp(s.pitch,cfg.minElevationRad-cfg.baseElevationRad,cfg.maxElevationRad-cfg.baseElevationRad);
 }
 
-// A drag starts: the view stays where it is now (a glide back stops there).
-function orbitCamGrab(s){s.held=true;}
+// A drag starts: the view stays where it is now (an ease back stops there).
+function orbitCamGrab(s){s.held=true;s.easing=false;}
 
 // The fingers moved by (dxPx, dyPx) CSS px. Dragging right turns the scene right: the camera goes round the other way
 // (yaw falls). Dragging down raises the camera.
 function orbitCamDrag(s,cfg,dxPx,dyPx){
   s.held=true;
+  s.easing=false;
   s.yaw-=dxPx*cfg.yawPerPx;
   s.pitch+=dyPx*cfg.pitchPerPx;
   clampOrbitCam(s,cfg);
 }
 
-// The drag is over: the view stays put for holdS, then glides back. The yaw is wrapped first, so the glide takes the
-// short way round.
+// The drag is over: the view stays where it was put (the same view, its yaw wrapped to -PI..PI).
 function orbitCamRelease(s){
   s.held=false;
-  s.idleS=0;
+  s.yaw=orbitWrap(s.yaw);
+}
+
+// The Reset view button: the view starts to ease back behind the aircraft from where it is. The yaw is wrapped first,
+// so it takes the short way round. Nothing to do when the view is already there or already on its way.
+function orbitCamEaseBack(s){
+  if(!orbitCamActive(s)||s.easing)return;
   s.yaw=orbitWrap(s.yaw);
   s.fromYaw=s.yaw;
   s.fromPitch=s.pitch;
+  s.easeS=0;
+  s.easing=true;
 }
 
-// Back behind the aircraft at once (another view, a reset). A drag still on stays on, from there.
+// Back behind the aircraft at once: the end of the ease back. A drag still on stays on, from there.
 function orbitCamReset(s){
   s.yaw=s.pitch=0;
   s.fromYaw=s.fromPitch=0;
-  s.idleS=0;
+  s.easeS=0;
+  s.easing=false;
 }
 
-// Once per drawn frame, dt real seconds: the hold, then the glide back. Returns true while the view is turned.
+// Once per drawn frame, dt real seconds: the ease back, when Reset view started one; with none the view stays where
+// it is, however long. Returns true while the view is turned.
 function orbitCamStep(s,cfg,dt){
-  if(!orbitCamActive(s))return false;
-  if(s.held)return true;
-  s.idleS+=dt;
-  const t=(s.idleS-cfg.holdS)/cfg.returnS;
-  if(t<=0)return true;
+  if(!orbitCamActive(s)){s.easing=false;return false;}
+  if(!s.easing)return true;
+  s.easeS+=dt;
+  const t=s.easeS/cfg.resetS;
   if(t>=1){orbitCamReset(s);return false;}
   const k=1-orbitEase(t);
   s.yaw=s.fromYaw*k;

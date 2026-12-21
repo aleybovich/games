@@ -36,7 +36,7 @@ SIM.on('reset',()=>{camInit=false;});
 /* The pilot looking around (js/core/orbit-cam.js, 4.25): the chase or wide camera, where stepChaseCamera eased it,
    swung about the aircraft by the orbit's yaw and elevation change, at the same distance, and kept above the water
    and the ground. Its aim turns with it and moves onto the aircraft as the view turns away from behind. Drawn frames
-   only: the eased camera (camPos, camLook) is left as it is, so the glide back lands exactly on the chase camera.
+   only: the eased camera (camPos, camLook) is left as it is, so Reset view's ease back lands exactly on the chase camera.
    Places the camera's position and fills ORBIT_AIM; returns how far it is turned (0..1). */
 const ORBIT_OFFSET=[0,0,0],ORBIT_AIM=new THREE.Vector3(),ORBIT_PIVOT=new THREE.Vector3();
 function orbitOutsideCamera(pose){

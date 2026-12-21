@@ -80,6 +80,12 @@ canvas#gl{position:fixed;left:0;top:0;width:100vw;height:100%;height:100dvh;disp
 .toast[data-kind="bad"]{border-left-color:var(--warn)}
 .btn{pointer-events:auto;cursor:pointer;background:var(--glass);border:1px solid var(--line);color:var(--ink);border-radius:8px;font:600 calc(13px + var(--tx))/1 var(--f-num);letter-spacing:.12em;text-transform:uppercase;padding:9px 11px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);touch-action:none}
 .btn:focus-visible{outline:2px solid var(--sel);outline-offset:2px}
+/* Reset view (js/core/orbit-cam.js): shown only while the pilot has turned the view. A small button under the speed
+   and height boxes, before the left slot: left of the stick zone and clear of the objective, the messages, the map
+   and the controls in every layout. On an upright phone the boxes under it go down when the left slot is in use
+   (--pt-more, js/core/hud.js) */
+.btn.view-reset{display:flex;align-items:center;gap:6px;border-radius:6px;padding:7px 10px 7px 8px;font-size:calc(11px + var(--tx))}
+.btn.view-reset svg{width:12px;height:12px;flex:none;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
 .btn:active{background:rgba(111,224,255,.22)}
 .br{position:absolute;right:calc(14px + env(safe-area-inset-right,0px));bottom:calc(14px + env(safe-area-inset-bottom,0px));display:flex;gap:10px;align-items:flex-end}
 .big{width:84px;height:84px;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:calc(12px + var(--tx));padding:0}
