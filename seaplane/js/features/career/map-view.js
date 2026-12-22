@@ -97,7 +97,7 @@ export function createCabinLayer(sources) {
     const x0 = spot.side === 'right' ? at[0] + gap : at[0] - gap - width;
     const y0 = at[1] + spot.rows * height - height / 2;
     setBox(trial, x0, y0, x0 + width, y0 + height);
-    const onMap = trial.x0 > edge && trial.y0 > edge && trial.x1 < view.size - edge && trial.y1 < view.size - edge;
+    const onMap = trial.x0 > edge && trial.y0 > edge && trial.x1 < view.width - edge && trial.y1 < view.height - edge;
     return onMap && isFree(trial);
   }
 
@@ -111,12 +111,13 @@ export function createCabinLayer(sources) {
   }
 
   function keepAircraftFree(view) {
-    const half = view.size / 2;
+    const x = view.planeX;
+    const y = view.planeY;
     const unit = view.unit;
     for (const part of AIRCRAFT_PARTS) {
       const w = part.halfWidthPx * unit;
       const h = part.halfHeightPx * unit;
-      keep(setBox(trial, half - w, half - h, half + w, half + h));
+      keep(setBox(trial, x - w, y - h, x + w, y + h));
     }
   }
 

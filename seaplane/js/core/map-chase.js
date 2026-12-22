@@ -40,11 +40,11 @@ function drawMapChaseMark(g,x,y,onRim,angle,u){
    the chase's ring. Every aircraft off the map has a tick, also one known only by its track (a captain far away: the
    map is at most 12.8 km across), so that each can be picked at any distance and zoom. */
 function drawMapChase(g,u){
-  const list=SIM.map.readAircraft(),chased=SIM.map.chasedId(),W=mapView.size,rim=MAP_CHASE_CFG.rimPx*u;
+  const list=SIM.map.readAircraft(),chased=SIM.map.chasedId(),W=mapView.width,H=mapView.height,rim=MAP_CHASE_CFG.rimPx*u;
   let n=0;
   for(let i=0;i<list.length&&n<MAP_SPOT_MAX;i++){
     const a=list[i],q=mapView.project(a.x,a.z,CHASE.q);
-    const s=mapAircraftSpot(q[0],q[1],mapView.planeX,mapView.planeY,W,rim,CHASE.spot),isChased=a.id===chased;
+    const s=mapAircraftSpot(q[0],q[1],mapView.planeX,mapView.planeY,W,H,rim,CHASE.spot),isChased=a.id===chased;
     if(isChased)drawMapChaseMark(g,s[0],s[1],s[2],s[3],u);
     else if(s[2])drawMapAircraftTick(g,s[0],s[1],s[3],u,a.color);
     const k=MAP_SPOT_STRIDE*n;
@@ -70,9 +70,13 @@ function setChaseText(el,text){if(el.textContent!==text)el.textContent=text;}
 function showChaseRow(on){
   if(CHASE.row.hidden===!on)return;
   CHASE.row.hidden=!on;
-  $('nav').classList.toggle('ch',on); // a phone held sideways: the map is smaller by the lines' height (css/base.css)
-  if(MAP.on)placeNav(); // the panel is a row taller or shorter: it stays on the screen
+  $('nav').classList.toggle('ch',on);
 }
+// The panel is taller or shorter by its lines: it stays on the screen, whatever its size, and on a phone held sideways
+// the map gives them their height (navRowCut in nav-map.js).
+function fitChaseRow(){if(MAP.on){placeNav();requestMapDraw();}}
+// The lines wrap by the panel's width and change with the aircraft's name and flight: fitted again when their height does.
+if(typeof ResizeObserver==='function')new ResizeObserver(()=>{if(!CHASE.row.hidden)fitChaseRow();}).observe(CHASE.row);
 function updateChaseRow(a){
   const dx=a.x-st.pos.x,dy=a.y-st.pos.y,dz=a.z-st.pos.z;
   setChaseText(CHASE.name,chaseNameText(a));
@@ -114,13 +118,12 @@ function updateChase(){
   updateChaseRow(a);
 }
 SIM.on('map:chase',e=>{
+  if(e.id!=null)updateChaseRow(e.aircraft); // first: the panel is fitted to the lines as they will show
   showChaseRow(e.id!=null);
+  fitChaseRow();
   if(e.id==null){
     hideChaseMarker();
     const note=chaseEndNote(e.aircraft,e.reason);if(note)SIM.ui.toast(note,CHASE_NOTE_S,'info');
-  }else{
-    updateChaseRow(e.aircraft);
   }
-  requestMapDraw();
 });
 $('nav-ch-x').addEventListener('click',()=>SIM.map.chase(null));

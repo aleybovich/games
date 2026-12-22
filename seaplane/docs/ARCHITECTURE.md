@@ -95,8 +95,9 @@ seaplane/
                            one that lies in a dock is moved clear, the watch on an aircraft just put somewhere;
                            berth-place.js wires it (sim.world.berthPose, `placement:clear`; 4.6)
     sightline-model.js     line of sight to the navigation target, pure (unit-tested); target-sight.js runs it (4.9)
-    map-view-model.js map-gesture-model.js   the nav map's camera and gestures, pure logic (unit-tested in Node);
-                           nav-map.js draws the map, nav-map-input.js wires its buttons and gestures (4.9)
+    map-view-model.js map-gesture-model.js map-panel-model.js   the nav map's camera, gestures and its panel's size,
+                           pure logic (unit-tested in Node); nav-map.js draws the map and places the panel,
+                           nav-map-input.js wires its buttons, gestures and grips (4.9)
     map-chase-model.js     the chase of another aircraft, pure (unit-tested): where a mark is on the map or its rim,
                            which mark a tap picks, the words of its lines and of its end; map-chase.js draws the rim
                            ticks and the ring, takes the tap, and shows the lines and the blue marker (4.9)
@@ -1492,20 +1493,23 @@ animation frame during a gesture), after terrain and task marks and before the n
 context (state is saved and restored around each layer). `view`:
 
 ```
-size        canvas width = height, in canvas pixels
-unit        canvas pixels per CSS pixel: multiply line widths and marker sizes by it
+width, height   the canvas in canvas pixels: the map is as wide and as high as the pilot made its panel
+size        the shorter of the two (the map was a square once: a layer that reads `size` for an edge is wrong now)
+unit        canvas pixels per CSS pixel: multiply line widths and marker sizes by it (2 at most; less on a very
+            large map)
 scale       canvas pixels per metre
-radiusM     world distance from the centre to the map edge (75 .. 6400)
+radiusM     world distance from the centre to the nearer map edge (75 .. 6400)
 centerX, centerZ   world position at the centre: the aircraft, unless the pilot has panned the map
 headingRad  the heading that points up: the aircraft's heading while the map follows it, frozen while panned
 following   true while the map is centred on the aircraft and turns with it
 planeX, planeY   the aircraft on the canvas (canvas px; off the canvas when the map is panned far away)
 project(wx, wz, out) -> [px, py]    world position to canvas pixels (pass an array to reuse)
-inside(point, margin) -> boolean    is a projected point on the map, margin pixels from the edge
+inside(point, margin) -> boolean    is a projected point on the map (its real width and height), margin pixels
+                                    from the edge
 fontPx(px) -> canvas pixels         font size for map text that is px CSS pixels at Small: follows the Text size setting (4.8)
 ```
 A layer that throws is logged once and skipped; other layers still draw. Draw anything that belongs to the aircraft
-at `planeX, planeY`, not at `size / 2`.
+at `planeX, planeY`, not at the canvas' middle.
 
 **The navigation target** (`js/api/map-target.js`, pure). One target is shown at a time: a yellow diamond with a
 dashed course line from the aircraft, or, when it is off the map, the line runs to an arrow on the map's edge (and
@@ -1581,12 +1585,24 @@ draws aircraft on the map (the traffic, 4.26; the work game's company, 4.18.4) a
 - **A tap** (`mapAircraftHit`, `tapNav` in `nav-map-input.js`): the gesture model's `tap` (a press let go within
   8 px, 4 px for a mouse; a drag or two fingers is never a tap) on the map within 22 px of a mark (`hitRadiusPx`: a
   44 px target) chases the nearest such aircraft; a tap on the one chased drops it; a tap on another moves the chase
-  there. A tap that hits no mark does what it did before (the title bar's double tap). A wreck is not picked.
+  there. A tap on the map that hits no mark does nothing. One finger that goes down on a mark and moves is a drag of
+  the panel and picks nothing; a pinch from a mark zooms. A wreck is not picked. The marks are placed on the map as wide and as high as it
+  is (`mapAircraftSpot(px, py, planeX, planeY, width, height, rim)`): the rim ticks stand on the real rim of a wide
+  or a tall map.
 - **Its lines** (`#nav-ch`, a row of the panel under the map, in the panel's width; `chaseNameText`, `chaseWhereText`,
   `chaseFlightText`): "Beaver LN-ZSH" (a captain: "Ragnhild · Beaver C-GFLT"), "2.4 km · 075°" (the distance in a
   straight line and the bearing from the aircraft), "1,200 ft · 95 kt" (its height to 10 ft and ground speed; "on
-  water · 0 kt"), and an x button that drops the chase. On a phone held sideways the map is 52 px smaller while the
-  lines show (`.nav.ch`), so the panel still ends over the flaps.
+  water · 0 kt"), and an x button that drops the chase. The row is as wide as the panel is at any size (its texts
+  wrap in a narrow one) and belongs to the panel's frame, so the panel's limits count it (`navChrome`): the panel is
+  taller by it, cut to the screen like any size, and the large map gives it room. On a phone held sideways (a screen
+  430 px high or less) the panel must not grow down over the flaps, so the map gives the lines their height while
+  they show, at its default size and at the pilot's own (`navRowCut()`, `setOwnNavSize` in `nav-map.js`: by the
+  lines' real height, 47 px for three lines of text, more for a captain's long name; never under 96 px); the size
+  remembered is the map's with no lines, also when the panel is resized while they show. The panel is fitted again
+  (`fitChaseRow` in `map-chase.js`: `placeNav`) when a chase begins or ends and whenever the lines' height changes
+  (they wrap by the panel's width and change with the aircraft's name and flight: a `ResizeObserver`). The x is above the
+  lower-right grip where the two meet. A drag on the lines moves the panel, like any one-finger drag on it; a tap on
+  them does nothing.
 - **Its marker** (`#mk3`, `.marker.chase`; `updateChase` in `map-chase.js`, called by `updateHUD` after the second
   mark): a pin on the aircraft with the distance, or an arrow at the screen's edge, placed by `placeMarker` as the
   other two and clear of them and of the HUD's boxes (so two arrows toward the same edge stand apart). It is blue
@@ -1622,65 +1638,171 @@ Who sets one: the ridge run ("Ring n"), the landing school (its glide-path point
 game (the job's next stop: a sight by name, "Survivors", "Fire", an outpost, else the destination dock by name). A feature that is not a task calls, e.g., `sim.map.setTarget({ x, z, label: 'Touchdown' },
 'school')` and `sim.map.clearTarget('school')`.
 
-**Zoom and detail.** The radius (centre to edge) runs continuously from 75 m (150 m across: docks, cabins and the
-shoreline of a small cove) to 6400 m (12.8 km across) and is saved (`ff.mapr`). Terrain tiles come from the terrain
-worker (`buildMapTile`) at five levels: 1600 m tiles of 96 px (16.7 m a pixel), then 800, 400, 200 and 100 m tiles of
-128 px (6.3 down to 0.8 m a pixel). The coarsest level no more than 2.3 times coarser than the screen is drawn
-(`mapTileLevel`, judged as if the canvas were at most 600 px wide), over the 1600 m level until all its tiles are in.
-Tiles are cached per level (280 coarse, 64 of each fine level); the nearest missing ones are asked for, four at a
+**Zoom and detail.** The radius (centre to the nearer edge: half the map's shorter side) runs continuously from 75 m
+(150 m across: docks, cabins and the shoreline of a small cove) to 6400 m (12.8 km across) and is saved (`ff.mapr`).
+Terrain tiles come from the terrain worker (`buildMapTile`) at five levels: 1600 m tiles of 96 px (16.7 m a pixel),
+then 800, 400, 200 and 100 m tiles of 128 px (6.3 down to 0.8 m a pixel). The coarsest level no more than 2.3 times
+coarser than the screen is drawn (`mapTileLevel`, judged as if the canvas' shorter side were at most 600 px), over
+the 1600 m level until all its tiles are in. Only the tiles the map shows are drawn and asked for, whatever its shape
+and rotation, with a margin of 20 % for a turn or a pan (`mapTileShows`, `MAP_TILE_MARGIN`). Tiles are cached: 280
+of the coarsest level and 220 of all finer levels together; when a tile arrives over that, a quarter goes, first the
+tiles of a level the map does not draw now, then the farthest. A map so large that a level would show more tiles
+than four fifths of its cache takes the next coarser level (`mapTileLevelFor`, `tileBudgetShare`), so a full-screen
+map never asks for more tiles than are kept (before, a large map on a desktop asked for up to 240 tiles of a level
+that kept 64, and the worker made the far ones again and again). The nearest missing tiles are asked for, four at a
 time, the coarse level first. Zoomed in far enough, the cabins of loaded chunks are drawn at their real size (cabin
 6 x 5 m, the walk 1.6 m wide, the dock head 7 x 2.6 m). A range ring at a round distance (1, 2, 2.5 or 5 times a
-power of ten, near half the radius) is drawn around the aircraft.
+power of ten, near half the radius) is drawn around the aircraft. The compass letters stand on the oval that touches
+the middle of each side.
 
 **Gestures** (`js/core/map-gesture-model.js`, pure, constants in `defaultMapGestureConfig()`; wired by
 `js/core/nav-map-input.js`). The whole panel takes its pointers (`touch-action: none`, pointer capture), so a touch on
-it never reaches the stick zone, the throttle or the page. On iOS the panel's `touchmove`, a multi-touch
+it never reaches the stick zone, the throttle, the camera or the page. On iOS the panel's `touchmove`, a multi-touch
 `touchstart` and Safari's `gesture*` events are cancelled as well; a lone touch on a button is left alone while it is
-still a tap, so it clicks.
-- One finger, or the left mouse button, anywhere on the panel moves the panel once it has moved more than 8 px
-  (4 px for a mouse: `tapSlopTouchPx`, `tapSlopMousePx`); less is a tap, and a tap on a button is its click. A drag
-  that began on a button does not press it. The place is saved as a share of the free space (`ff.mappos`), so the
-  panel stays on screen after a rotation or resize. A double tap on the title bar puts it back in its corner.
-- Two fingers pan and zoom together, the Google Maps way, with no choosing between a pinch and a pan: every move pans
-  the map by the move of the fingers' midpoint and zooms it by the change of their distance, about the midpoint, so
-  the place under the fingers stays under them (the caller pans first, then zooms about the new midpoint). Two small
-  dead zones, both measured from where the fingers went down, keep a still or wobbling hand from moving the map: the
-  pan starts once the midpoint is 8 px away (`twoPanDeadPx`) plus a quarter of how far the fingers spread or closed
-  (`twoPanDeadPerSpread`: a pinch's wobble is no pan), and then carries the whole move at once; spreading or closing
-  by less than 3 % (`twoZoomDeadRatio`) does not zoom, and beyond it the zoom is continuous. Because both are
-  measured from the start, a phone's events, which move one finger at a time (the distance swinging at every step of
-  a parallel slide), add up to the same as both fingers moving together.
+still a tap, so it clicks. The model is told where the first pointer went down (`area`): the map itself, the title
+bar (with the panel's frame and the chase's lines), or a resize grip.
+- **One finger, or the left mouse button, anywhere on the panel moves the panel** (the map and the title bar alike;
+  a grip resizes it, below) once it has moved more than 8 px (4 px for a mouse: `tapSlopTouchPx`, `tapSlopMousePx`);
+  a drag that began on one of its buttons moves the panel too and does not press the button. One finger never pans
+  the map: the owner's decision ("The title bar may become inaccessible. I want to use two fingers to move or zoom
+  like before"; a one-finger pan was built for PLAN 68 and taken out again). The place is saved as a share of the
+  free space (`ff.mappos`) and the panel is always kept on the screen (*The panel's size*, below), so it can be
+  dragged back from anywhere by the map itself.
+- Less than the slop is a **tap**: the model's output `tap` with `ax, ay` (client px), `area` (`'map'`, `'bar'`,
+  `'grip'`) and `onButton`; `tapNav(o)` in `nav-map-input.js` is the one place taps arrive (a tap on a button is its
+  click; a tap on the map picks an aircraft, *The other aircraft and the chase*; a double tap on the title bar, below).
+- **Two fingers pan and zoom together**, the Google Maps way, with no choosing between a pinch and a pan and in any
+  order: every move pans the map by the move of the fingers' midpoint and zooms it by the change of their distance,
+  about the midpoint, so the place under the fingers stays under them (the caller pans first, then zooms about the
+  new midpoint). When both fingers land before either has moved, two small dead zones, both measured from where the
+  fingers went down, keep a still or wobbling hand from moving the map: the pan starts once the midpoint is 8 px
+  away (`twoPanDeadPx`) plus a quarter of how far the fingers spread or closed (`twoPanDeadPerSpread`: a pinch's
+  wobble is no pan), and then carries the whole move at once; spreading or closing by less than 3 %
+  (`twoZoomDeadRatio`) does not zoom, and beyond it the zoom is continuous. Because both are measured from the start,
+  a phone's events, which move one finger at a time (the distance swinging at every step of a parallel slide), add up
+  to the same as both fingers moving together. A second finger that joins a finger already dragging has no dead zone:
+  the two pan at once, from where they are (nothing jumps).
 - Real fingers land one after the other: a second finger within 300 ms of the first (`secondFingerGraceMs`) undoes a
-  panel move the first one began on its own (the panel goes back); a later one keeps the panel where it was dragged.
-  The finger left behind after a two-finger gesture never moves the panel: it waits, and a new second finger starts a
-  new two-finger gesture. A third finger is ignored. A `pointercancel` (iOS) ends the gesture where it is (the pan
-  and zoom so far stay), and a `touchend` or `touchcancel` with no finger left on the screen forgets every pointer
-  still tracked (`mapGestureReset`), so a lost up never leaves a stale finger in the next gesture.
-- Why it changed (the owner, on an iPhone: "two-finger gestures on the map only work if I zoom with two fingers
-  first"; desktop Chromium never showed it). Two fingers used to choose first: a 6 % spread made a pinch, a 10 px move
-  of the midpoint a pan, and a pan turned into a pinch past 15 %, with nothing moving until then. Real fingers are
-  the likely difference: a phone moves one finger per event (a parallel slide swings the distance at every step),
-  the first finger often drags the panel before the second lands, and iOS can cancel a pointer or lose an up, which
-  left the old machine waiting with a stale finger. The new rule has no choice to get wrong and guards each case;
-  `tests/e2e/nav-map.test.js` slides two fingers one event at a time and cancels a touch mid-gesture.
+  panel move or a resize the first one began on its own (the panel goes back to where it was); a later one keeps it
+  where it is. A finger resting on the bar or a grip and a second one on the map are a two-finger gesture. When one
+  of two fingers lifts, nothing jumps and the finger left does nothing (mode `done`: it neither pans the map nor
+  moves the panel); a new second finger starts a new gesture from where the two are. A third finger is ignored. A
+  `pointercancel` (iOS) ends the gesture where it is (the pan and zoom so far stay), and a `touchend` or
+  `touchcancel` with no finger left on the screen forgets every pointer still tracked (`mapGestureReset`), so a lost
+  up never leaves a stale finger in the next gesture.
+- **A finger that lands beside the panel** (the owner, on an iPhone held upright: "i can't move around with two
+  fingers on the map unless i zoom in out first"; the same words as before the change of row 34, which made two
+  fingers pan and zoom with no choosing and did not end the fault). The cause is the size of the map, not the
+  two-finger rule: with both fingertips on the panel the map panned at once, in every test. The default map on a
+  phone held upright is 152 CSS px wide in a panel of 168 (about 25 and 28 mm on an iPhone; 120 px before PLAN 68),
+  and two fingertips side by side are 15 to 30 mm apart (95 to 190 px): one of them lands beside the panel. That
+  finger was the stick's (or, with tilt steering, turned the camera), and the one finger left on the map moved the
+  panel. A pinch begins with the fingers together, so both land on the map, are captured, and may then go anywhere:
+  "it works after I zoom". Now such a pair is one gesture on the map, in both orders; the model's two pure rules
+  say when, and `nav-map-input.js` does it (the end of that file):
+  - *The finger on the map first* (`mapGestureTakesOutside`): a finger that lands on the stick zone or the bare
+    view (never on a control: the throttle, the buttons and the other panels keep every touch) within 200 px of
+    the finger on the map (`outsideReachPx`: the widest two fingertips of one hand are put, 30 mm, and a little) is
+    the gesture's second finger when the first is still a press no older than 1 s (`outsidePressMs`), or began to
+    move the panel no more than 300 ms ago (that move is undone, as for a second finger on the panel). A capturing
+    `pointerdown` listener on the document takes it before the stick and the camera see it and captures it for the
+    panel; the stick does not show, the camera counts no finger. Where the capture does not take (its events still
+    go to the element it landed on), the same document listeners pass its moves and its lift to the map gesture and
+    stop them there (`isStrayGesturePointer`).
+  - *The finger beside the map first* (`mapGestureAdoptsOutside`): it is the stick's by then (or waits as the
+    camera's first finger). When a finger lands on the map itself within 300 ms (`outsideFirstMs`) and the first
+    has moved no more than 6 px (`outsideStillPx`, the camera's own slop: nothing has turned; the stick was
+    deflected by a tenth at most, for that moment), the stick lets go of it (`releaseStick`: centred, hidden) and
+    the camera forgets it (`orbitGestureUp`), and it becomes the map gesture's first finger, from when and where it
+    landed.
+  - *Everything else is the flight controls', at once*: a finger farther away, one that lands later, one that is
+    already steering or has held the stick for longer than 300 ms, and any finger while no finger is on the map
+    itself (the title bar, a grip and a button do not count). No touch on the stick waits for anything: there is no
+    delay on the stick (a 300 ms wait on the stick was rejected before), only a finger that is given back.
+  - What it can cost: a pilot who touches the map and within a second, with that finger still down and still,
+    starts to steer within 200 px of it has the stick's finger taken for the map and must put it down again; and one
+    who has just put a finger on the stick (under 300 ms, not yet moved) and then touches the map near it. Neither
+    is how the stick is flown. `tests/e2e/nav-map-panel.test.js` puts the pair down at 390x844 with the default map,
+    95, 140 and 190 px apart beside each other and 120 px one under the other, in both orders, with the touch stick
+    and with tilt steering: the map pans, the panel stays, the stick is never deflected, the camera never turns; and
+    the fingers that are no pair (far, late, steering) stay the stick's.
 - Mouse: the wheel zooms about the cursor (`wheelZoomPerPx`: one notch is about 1.28 times; Ctrl + wheel, a trackpad
   pinch, zooms the map and not the page); a drag with the right or middle button, or with Shift, Alt, Ctrl or Cmd
-  held, pans. The keys `-` and `=` and the panel's - and + buttons halve or double the radius about the centre.
+  held, pans; a plain left drag moves the panel. The keys `-` and `=` and the panel's - and + buttons halve or
+  double the radius about the centre.
 - A press whose up never came (a mouse let go off the panel before the pointer was captured, as after a flick off a
   button) does not stick: a mouse or pen moving over the panel with no button held ends it like a cancelled
   pointer, and a pointer that is already tracked going down again starts a fresh gesture.
 
+**The panel's size** (`js/core/map-panel-model.js`, pure, constants in `defaultMapPanelConfig()`; `placeNav` and its
+helpers in `js/core/nav-map.js`, the grips in `nav-map-input.js`; the owner: "map should have sides resizable -
+sometimes it's too small even when larger view Square").
+- **Default.** The style sheet's `--ms` is the map's default side (120 px on an upright phone, 110 to 150 sideways,
+  140 to 210 on a desktop), and the map is as wide as the panel, which is never narrower than its title bar: 152 x 120
+  on an upright phone (it was a 120 px square with 34 px of empty panel beside it), 194 wide on a desktop.
+- **Grips** (`.nav-rs`, `data-grip`): the two lower corners, each with a quiet mark of two strokes, 44 x 44 px for a
+  finger (8 px of it outside the panel, no more: the stick zone is around the panel) and 22 px for a mouse; and for a
+  mouse the left, right and lower sides (9 px strips, hidden where the pointer is coarse: a 44 px strip along a
+  side would take the map from the finger). The cursors are the usual ones (`nesw-resize`, `nwse-resize`,
+  `ew-resize`, `ns-resize`). The panel hangs in the upper right, so the lower-left corner grows it towards the free
+  screen; the lower-right one serves a panel that was moved to the left. The title bar stays where it is in every
+  resize (no grip moves the top edge). The model's `resize-move` gives the drag since the press;
+  `resizeMapPanel(box0, grip, dx, dy, bounds, min)` gives the panel's box: the grip's edges follow the pointer as far
+  as the bounds and the smallest size allow. A panel in its default corner stays hung there by the style sheet
+  (`right`, `top`) unless its right edge is the one that moves; then it is placed like a panel that was dragged.
+- **Limits.** Never smaller than a map of 96 x 96 px, and never narrower than the title bar with its four buttons
+  (`navBarWidth()` measures it; 168 px with a coarse pointer). Never outside the bounds: the screen less the safe
+  area (`env(safe-area-inset-*)`, read from the padding of a hidden element, `.safe-probe`) and a margin of 6 px.
+- **Remembered** on the device as `ff.mapsize`: `{ p: { w, h } | null, l: { w, h } | null }`, the map's size in CSS
+  px for the screen held upright (`p`) and sideways or a desktop (`l`), each its own (`mapPanelOrientation`); null is
+  the default. Like `ff.mappos` it is not part of the progress: an export does not carry it, and Reset saved data
+  removes it.
+- **Always reachable.** `placeNav()` runs when the map is shown, after a move or a resize, and whenever the window's
+  size changes (`resize`, `orientationchange`, and the HUD's look at `navViewKey()` on its redraws): it takes the size
+  for the way the screen is held now and cuts it down to what fits (the stored size is not changed, so it is back
+  when the screen is turned back). A panel in its corner is made smaller until its left and lower edges are inside
+  the bounds (`fitDockedMapPanel`); a panel that was moved is put at its share of the free space, made smaller only
+  when it is larger than the bounds (`fitMapPanel`). The frame is measured again after the width is set (the chase's
+  lines wrap by it: `fitNav`, `fillNav`). So the panel can never be lost: dragged toward any edge by one finger it
+  stops 6 px inside the safe area, and the title bar's buttons (zoom, large, close) are on the screen after any
+  move, resize or turn.
+- **The large map** (`#nav-big`, `MAP.big`, class `.lg`, saved with the session as before): the panel fills the
+  bounds, the largest size there is, on a phone held either way and on a desktop (on a sideways phone 390 px high it
+  had become as small as the normal map, PLAN 62). Pressed again: the pilot's own size and place are back; the
+  large map never replaces the size that is remembered. A large map resized by a grip is the pilot's own size from
+  then on. It cannot be moved (there is nowhere to go).
+- **A double tap on the title bar** (two taps within 350 ms) puts the panel back at its default place and size, for
+  both ways of holding the screen.
+- **What it covers.** The panel is above the top-centre column, the messages and the target markers (`z-index: 5`):
+  a map the pilot made large covers what it lies on, by choice, and the map shows the target itself. The stall
+  warning shows over it (`z-index: 6`). The style sheet keeps the HUD clear of the default panel only.
+- **Sharp at any size.** The canvas is as large as the map on screen times the screen's pixel ratio (2 at most),
+  set on the redraw that follows a change of size, so the map is never stretched; a canvas of more than 2.4 million
+  pixels (`MAP_CANVAS_MAX_PX`: no phone, a large desktop window at ratio 2) is drawn at fewer pixels per CSS pixel,
+  never under 1. A canvas of more than 350,000 pixels smooths its terrain tiles the plain way
+  (`imageSmoothingQuality` low in place of high: half the drawing time of a large map; the tiles are enlarged there,
+  which looks the same). Measured in the test browser (software drawing, each redraw finished before the clock is
+  read; a phone's graphics chip is faster): the default map 1.8 to 4.4 ms a redraw (73,000 to 91,000 canvas pixels,
+  6 to 41 tiles), the largest 9 to 26 ms (1.07 to 1.13 million pixels on a phone, 0.83 million at 1280x720; 15 to
+  84 tiles; the slowest is a radius of 1600 m, where the most tiles show): 12 to 15 times the pixels for 4 to 8 times
+  the time, at about 15 redraws a second. With other work on the same machine the times were double (5 to 10 ms and
+  22 to 42 ms): they are a measure of proportion, not of a phone.
+
 **Following** (`js/core/map-view-model.js`, pure, constants in `defaultMapViewConfig()`). The map follows the
-aircraft, heading-up. A pan, or a zoom about a point more than a tenth of the map's side from the centre
+aircraft, heading-up. A pan, or a zoom about a point more than a tenth of the map's shorter side from the centre
 (`keepFollowingShare`; a zoom about a nearer point zooms about the centre), lets go:
 the map stays where it was put with its rotation frozen, the aircraft is drawn where it is (an arrow on the edge
-when it is off the map) and a re-centre button shows in the map's lower-right corner. The button, or 12 s without
-touching the map (`followResumeS`), glides it back to the aircraft in 0.35 s (`recentreS`). A pinch about the middle
-of a following map only zooms and keeps following, as long as its midpoint stays in the pan's dead zone. A `reset` (task start, debug reset) follows again at once.
+when it is off the map) and a re-centre button shows in the map's upper-left corner (the grips have the lower
+ones). **Only the button brings it back** (it glides to the aircraft in 0.35 s, `recentreS`): there is no timer any
+more. It followed again by itself after 12 s, so that a pilot who panned away and forgot had the aircraft on the map
+again; that also took the map away from a pilot who was reading it, and the edge arrow toward the aircraft and the
+button are there for the first. The owner wants a view that stays where it was put, as with the camera (PLAN 62). A pinch about the middle of a following map only zooms and keeps following, as long as its
+midpoint stays in the pan's dead zone. A `reset` (task start, debug reset) follows again at once.
 
 Performance: a redraw allocates nothing (tile keys are small integers; scratch points, the request list and the
-fonts are made once; the target's texts are rebuilt only when they change). During a gesture the map is redrawn on
-the next animation frame, otherwise with the HUD.
+fonts are made once; the target's texts are rebuilt only when they change). During a gesture or a resize the map is
+redrawn on the next animation frame, otherwise with the HUD. The draw times at the default and the largest size are
+above (*The panel's size*).
 
 ### 4.10 Debug and tests: `sim.debug`
 
@@ -3780,7 +3902,7 @@ Core: `js/core/session-model.js` (pure, unit-tested), `js/core/session.js` (wiri
 | `set.<id>`, `ctl`, `q`, `snd`, `res` | settings (4.8) | every menu setting (Text size is `set.textSize`, Resolution `res`) |
 | `session` | session.js | `{ v: 1, camera, mapBig }`: the camera view (0 chase, 2 wide; a 1, the cabin view that was removed, reads as 0) and the large map. Not the pilot's turn of the view (4.25): a new load starts behind the aircraft. An older record may also hold `task` and `flight` (a free flight); both are ignored |
 | `task` | core | the lesson picked in the Lessons list |
-| `map`, `mapr`, `mappos` | nav map (4.9) | map shown, its zoom (radius), where the panel was dragged |
+| `map`, `mapr`, `mappos`, `mapsize` | nav map (4.9) | map shown, its zoom (radius), where the panel was dragged, the size it was dragged to (upright and sideways) |
 | `career` | work game (4.18) | cabins found and the journey (money, job, pose, fuel, hangar, events, ...) |
 | `flightlog` | flight log (4.14) | the logbook and landing grades |
 | `atmosphere` | atmosphere (4.19) | the clock with Cycle |
@@ -4119,13 +4241,12 @@ stick does: only where the drawn frame's camera stands (the golden trajectories 
     390x844 (MAP's edge is at 207) and 650 px sideways at 844x390 (MAP's at 632); on a 430 px wide phone and on a
     desktop the edges are in line there too.
   - *A phone held sideways, 430 px high or less.* The nav map under the button's place must end over the flaps, so
-    its side is `clamp(110px, 100vh - 240px, 150px)`: 150 px at 390 px high as before, 135 at 375, 120 at 360. The
-    large map (`.nav.lg`) has the same limit there (`min(100vh - 240px, 42vw)`): it is 150 px at 390 px high (it was
-    185), 190 at 430; where the screen is higher its limit is `100vh - 249px` in place of `100vh - 205px`, and from
-    560 px high it stands at 126 px as before. A large map that is no larger than the normal one on a sideways
-    phone 390 px high is the price of the button's free place; the pilot can still drag the map anywhere.
+    its default side is `clamp(110px, 100vh - 240px, 150px)`: 150 px at 390 px high as before, 135 at 375, 120 at
+    360. The large map had the same limit there and was no larger than the normal one at 390 px high; since PLAN 68
+    the large map fills the screen and the pilot gives the map any size by its grips (4.9, *The panel's size*): a map
+    made larger than the default covers the button's place and the flaps, by the pilot's choice.
   - *Over the stick zone.* Sideways the stick zone starts at 22% of the height (86 px at 390), 7 px higher than the
-    button ends. The button is above the zone (`z-index: 3`, like the nav map), so a touch anywhere on it is the
+    button ends. The button is above the zone (`z-index: 3`; the nav map is above both), so a touch anywhere on it is the
     button's and never the stick's. Upright the zone starts far below it.
   - The target marker keeps clear of it like any HUD box (`MARKER_BOXES`: it is one of the `.tr .btn`).
   - *Its touch.* The button is an element of its own over the view: its touch reaches neither `#gl` nor the stick
@@ -5130,10 +5251,15 @@ What exists: API unit tests; boot without errors; every built-in task starts and
 20 simulated seconds; scripted take-off; events; **golden trajectories** (two scripted
 flights compared sample by sample with a recording, tolerance 0); the wind, mass,
 engine and swell seams; settings, menu, HUD slots, toast, action button, map layers; the nav map (`tests/unit/map-view-model.test.js`,
-`tests/unit/map-gesture-model.test.js`, `tests/unit/api-map-target.test.js`: camera, gestures, the target store;
+`tests/unit/map-gesture-model.test.js`, `tests/unit/map-panel-model.test.js`, `tests/unit/api-map-target.test.js`:
+camera, gestures, the panel's size, the target store;
 `tests/e2e/nav-map.test.js`: real multi-touch through CDP `Input.dispatchTouchEvent`, also one finger moved per event
 as a phone sends them and a cancelled touch, the mouse, nothing reaching the flight controls, the target and its edge
-arrow, pictures at 1280x720 and 844x390); the other aircraft on the map and the chase (`tests/unit/api-map-aircraft.test.js`,
+arrow, pictures at 1280x720 and 844x390; `tests/e2e/nav-map-panel.test.js`: a phone held upright at 390x844, two
+fingers with no pinch, one finger that moves the panel and cannot lose it at any edge, two fingers of which one
+lands beside the small map (in both orders, with the stick and with tilt steering) and the fingers beside it that
+stay the stick's, the tap, the grips and their limits, the size after a reload and a turn of the screen, the large
+map, the double tap, the draw time, the chase's lines in a panel of any size, and the mouse on a desktop); the other aircraft on the map and the chase (`tests/unit/api-map-aircraft.test.js`,
 `tests/unit/map-chase-model.test.js`, `tests/e2e/chase.test.js`, 4.9); looking around the aircraft (`tests/unit/orbit-cam-model.test.js`,
 `tests/e2e/orbit-camera.test.js`, 4.25); world
 and cabins (`tests/unit/cabin-sites.test.js`: the rule on made-up coasts and the real one;

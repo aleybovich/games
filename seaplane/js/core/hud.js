@@ -135,5 +135,5 @@ function updateHUD(dt){
   } else {H.mk.hidden=true;clearTargetSight();}
   updateMark2();
   updateChase(); // the aircraft chased: its marker and its lines under the map (js/core/map-chase.js)
-  if(MAP.on){if(MAP.pos&&MAP.vk!==innerWidth+'x'+innerHeight+(MAP.big?'L':''))placeNav();drawMap();}
+  if(MAP.on){if(MAP.vk!==navViewKey())placeNav();drawMap();}
 }

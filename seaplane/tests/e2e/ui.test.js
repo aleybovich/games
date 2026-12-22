@@ -392,16 +392,15 @@ for (const size of ['phone', 'desktop']) {
     assertWidgetsClear(layout, size);
     await game.screenshot(path.join(ARTIFACTS, `hud-widgets-${size}.png`));
 
-    // the large map and the instructor's stick display are the other things that take room
+    // the instructor's stick display is the other thing that takes room (the large map fills the screen and a map the
+    // pilot made larger covers what it lies on, by choice: tests/e2e/nav-map-panel.test.js)
     await game.startTask('school', { seed: 7 });
-    await game.evaluate(() => document.getElementById('nav-big').click());
     await game.advance(1);
     const school = await game.evaluate(measureHud);
     // the eight, the lesson's caption (card slot) and its phase chip where there is room for it (not on a phone: css/school.css)
-    assertWidgetsClear(school, `${size} (landing school, large map)`, size === 'phone' ? 9 : 10);
+    assertWidgetsClear(school, `${size} (landing school)`, size === 'phone' ? 9 : 10);
     await game.screenshot(path.join(ARTIFACTS, `hud-widgets-${size}-school.png`));
     await game.evaluate(() => {
-      document.getElementById('nav-big').click();
       window.testWidgets.forEach(widget => widget.remove());
       window.SeaplaneSim.ui.action(null, null, 'test');
     });
@@ -801,7 +800,7 @@ test('a map layer is drawn with a 2D context and a view that projects world posi
       const far = view.project(sim.plane.pos.x + 1e6, sim.plane.pos.z, [0, 0]);
       seen.push({
         isContext: g instanceof CanvasRenderingContext2D,
-        size: view.size, unit: view.unit, scale: view.scale, radiusM: view.radiusM,
+        size: view.size, width: view.width, height: view.height, unit: view.unit, scale: view.scale, radiusM: view.radiusM,
         centerX: view.centerX, centerZ: view.centerZ, headingRad: view.headingRad,
         ahead: [...ahead], east: [...east], self: [...self],
         selfInside: view.inside(self, 0), farInside: view.inside(far, 0),
@@ -822,13 +821,15 @@ test('a map layer is drawn with a 2D context and a view that projects world posi
   assert.equal(result.countAfterRemove, result.count, 'a removed layer is not drawn again');
   const view = result.view;
   assert.equal(view.isContext, true);
-  const mid = view.size / 2;
-  assert.ok(Math.abs(view.self[0] - mid) < 1e-6 && Math.abs(view.self[1] - mid) < 1e-6, 'the aircraft is at the centre');
+  // the map is as wide as its panel and as high as the pilot made it: the centre is the middle of both
+  const midX = view.width / 2, midY = view.height / 2;
+  assert.ok(view.width > 0 && view.height > 0 && view.size === Math.min(view.width, view.height), 'width, height, and size: the shorter of them');
+  assert.ok(Math.abs(view.self[0] - midX) < 1e-6 && Math.abs(view.self[1] - midY) < 1e-6, 'the aircraft is at the centre');
   // heading-up map, aircraft pointing north: north is up, east is right
-  assert.ok(Math.abs(view.ahead[0] - mid) < 1e-6 && view.ahead[1] < mid, 'ahead is up');
-  assert.ok(view.east[0] > mid && Math.abs(view.east[1] - mid) < 1e-6, 'east is right');
-  assert.ok(Math.abs((mid - view.ahead[1]) - 500 * view.scale) < 1e-6, 'scale is pixels per metre');
-  assert.ok(Math.abs(view.radiusM * view.scale - mid) < 1e-6, 'radiusM is the distance to the map edge');
+  assert.ok(Math.abs(view.ahead[0] - midX) < 1e-6 && view.ahead[1] < midY, 'ahead is up');
+  assert.ok(view.east[0] > midX && Math.abs(view.east[1] - midY) < 1e-6, 'east is right');
+  assert.ok(Math.abs((midY - view.ahead[1]) - 500 * view.scale) < 1e-6, 'scale is pixels per metre');
+  assert.ok(Math.abs(view.radiusM * view.scale - view.size / 2) < 1e-6, 'radiusM is the distance to the nearer map edge');
   assert.equal(view.selfInside, true);
   assert.equal(view.farInside, false);
   const errors = game.clearErrors();

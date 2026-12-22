@@ -25,7 +25,7 @@ test('the keys that move: the progress and the rules of play, never a setting of
   const moved = movedKeys();
   assert.deepEqual(moved, PROGRESS_KEYS.concat(RULE_SETTING_KEYS));
   assert.equal(new Set(moved).size, moved.length);
-  for (const key of DEVICE_SETTING_KEYS.concat(['session', 'map', 'mapr', 'mappos', 'traffic', 'task', 'perf', 'backup'])) {
+  for (const key of DEVICE_SETTING_KEYS.concat(['session', 'map', 'mapr', 'mappos', 'mapsize', 'traffic', 'task', 'perf', 'backup'])) {
     assert.ok(!moved.includes(key), `${key} stays on the device`);
   }
   for (const key of RULE_SETTING_KEYS) assert.match(key, /^set\./);

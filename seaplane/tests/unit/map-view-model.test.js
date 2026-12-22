@@ -1,5 +1,6 @@
 // The nav map's camera and drawing helpers (js/core/map-view-model.js): following, zoom about a point, pan,
-// re-centring, the tile level, the range ring, bearing and distance, the clipping of the course line.
+// re-centring (by the button only), the tile level and the tiles a map of any shape shows, the range ring, bearing
+// and distance, the clipping of the course line.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadClassicScripts } from './helpers/load-classic.js';
@@ -7,8 +8,9 @@ import { loadClassicScripts } from './helpers/load-classic.js';
 loadClassicScripts('js/core/map-view-model.js');
 const {
   defaultMapViewConfig, createMapCamera, updateMapCamera, zoomMapCamera, panMapCamera, setMapCameraRadius,
-  recentreMapCamera, touchMapCamera, mapTileLevel, mapRingM, formatMapMetres, mapBearingDeg, mapDistanceStep,
-  formatMapDistance, formatMapBearing, clipMapSegment, mapEdgePoint, wrapAngleRad,
+  recentreMapCamera, mapTileLevel, mapTileLevelFor, mapTileShows, mapTileCount, mapRingM, formatMapMetres, mapBearingDeg,
+  mapDistanceStep, formatMapDistance, formatMapBearing, clipMapSegment, clipMapSegmentBox, mapEdgePoint, mapEdgePointBox,
+  wrapAngleRad,
 } = globalThis;
 
 const CFG = defaultMapViewConfig();
@@ -88,15 +90,17 @@ test('a pan moves the map with the fingers, in the rotated frame, and lets go of
   assert.notEqual(cam.cx, 900);
 });
 
-test('it follows again on its own after followResumeS untouched, gliding back over recentreS', () => {
+test('a map the pilot moved stays where it was put, however long it is left alone; the button glides it back', () => {
   const cam = createMapCamera(CFG, 1000);
   updateMapCamera(cam, CFG, 0, 0, 0, 0);
   panMapCamera(cam, 50, 0, SIZE);
-  touchMapCamera(cam, 1000);
-  const t = 1000 + CFG.followResumeS * 1000;
-  assert.equal(updateMapCamera(cam, CFG, 0, 0, 0, t - 1), false);
-  assert.equal(cam.follow, false, 'not yet');
   const startX = cam.cx;
+  for (const t of [1000, 13000, 3600e3, 24 * 3600e3]) {
+    assert.equal(updateMapCamera(cam, CFG, 500, 500, 1, t), false, `still at ${t} ms`);
+    assert.deepEqual([cam.follow, cam.cx, cam.cz, cam.rot], [false, startX, 0, 0], 'no timer brings it back');
+  }
+  const t = 5000;
+  recentreMapCamera(cam, t, true);
   assert.equal(updateMapCamera(cam, CFG, 0, 0, 0.4, t), true, 'gliding');
   assert.equal(cam.follow, true);
   close(cam.cx, startX, 1e-9, 'the glide starts where the map was');
@@ -176,4 +180,56 @@ test('the course line is clipped to the map; the edge point lies on the rim towa
   assert.deepEqual(edge, [100, 10]);
   const corner = mapEdgePoint(100, 100, 400, 400, 10, 190, [0, 0]);
   assert.deepEqual(corner, [190, 190]);
+});
+
+test('the tiles a map of any shape shows: every tile under it at any rotation, and none far from it', () => {
+  const T = 100;
+  for (const [halfW, halfH] of [[300, 300], [600, 200], [150, 500]]) {
+    for (const rot of [0, 0.4, Math.PI / 4, 1.2, Math.PI / 2, 2.6]) {
+      const cx = 37, cz = -412, c = Math.cos(rot), s = Math.sin(rot);
+      // points of the map (in its own frame), as world points: the tile under each must show
+      for (let u = -1; u <= 1; u += 0.125) for (let v = -1; v <= 1; v += 0.125) {
+        const ax = u * halfW, ay = v * halfH;
+        const wx = cx + ax * c - ay * s, wz = cz + ax * s + ay * c;
+        assert.ok(mapTileShows(Math.floor(wx / T), Math.floor(wz / T), T, cx, cz, c, s, halfW, halfH), `tile under (${u}, ${v}) at rot ${rot}`);
+      }
+      // and the tiles counted as shown are not many more than the map's area in tiles
+      let shown = 0;
+      for (let tz = -20; tz <= 20; tz++) for (let tx = -20; tx <= 20; tx++) if (mapTileShows(tx, tz, T, cx, cz, c, s, halfW, halfH)) shown++;
+      assert.ok(shown <= mapTileCount(2 * halfW, 2 * halfH, T), `${shown} tiles shown, at most ${mapTileCount(2 * halfW, 2 * halfH, T)} expected`);
+      assert.ok(!mapTileShows(Math.floor((cx + 3 * (halfW + halfH)) / T), Math.floor(cz / T), T, cx, cz, c, s, halfW, halfH), 'a far tile does not show');
+    }
+  }
+});
+
+test('a large map takes a coarser tile level before it would show more tiles than are kept', () => {
+  const L = CFG.tileLevels, budget = L.map((lv, i) => (i ? 176 : 224));
+  // a small square map: the level its scale asks for
+  assert.equal(mapTileLevelFor(L, 1, CFG.maxUpscale, 300, 300, budget), mapTileLevel(L, 1, CFG.maxUpscale));
+  // the same scale on a map ten times as wide and high: coarser, and within the budget
+  const fine = mapTileLevel(L, 1, CFG.maxUpscale);
+  const level = mapTileLevelFor(L, 1, CFG.maxUpscale, 3000, 3000, budget);
+  assert.ok(level < fine, `coarser than ${fine}: ${level}`);
+  assert.ok(mapTileCount(3000, 3000, L[level].sizeM) <= budget[level]);
+  assert.ok(mapTileCount(3000, 3000, L[level + 1].sizeM) > budget[level + 1], 'and no coarser than it must be');
+  // the coarsest level has no way out
+  assert.equal(mapTileLevelFor(L, 100, CFG.maxUpscale, 1e6, 1e6, budget), 0);
+});
+
+test('the course line and the edge arrow on a map that is not square', () => {
+  const seg = [0, 0, 0, 0];
+  assert.equal(clipMapSegmentBox(-50, 50, 450, 50, 10, 10, 390, 190, seg), true);
+  [10, 50, 390, 50].forEach((v, i) => close(seg[i], v, 1e-9, 'cut at the left and right edges of a wide map'));
+  assert.equal(clipMapSegmentBox(200, -100, 200, 500, 10, 10, 390, 190, seg), true);
+  [200, 10, 200, 190].forEach((v, i) => close(seg[i], v, 1e-9, 'and at its top and bottom'));
+  assert.equal(clipMapSegmentBox(0, 195, 400, 195, 10, 10, 390, 190, seg), false, 'below the map');
+  const out = [0, 0];
+  assert.deepEqual(mapEdgePointBox(200, 100, 1200, 100, 10, 10, 390, 190, out), [390, 100]);
+  assert.deepEqual(mapEdgePointBox(200, 100, 200, -900, 10, 10, 390, 190, out), [200, 10]);
+  mapEdgePointBox(200, 100, 400, 300, 10, 10, 390, 190, out);
+  assert.deepEqual(out, [290, 190], 'a diagonal leaves a wide map by its bottom');
+  // the square forms are the same functions
+  assert.equal(clipMapSegment(-50, 50, 450, 50, 10, 190, seg), true);
+  [10, 50, 190, 50].forEach((v, i) => close(seg[i], v, 1e-9, 'the square form'));
+  assert.deepEqual(mapEdgePoint(100, 100, 300, 100, 10, 190, out), [190, 100]);
 });

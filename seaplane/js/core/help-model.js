@@ -86,10 +86,10 @@ function helpScreen(w){
     {term:'Yellow diamond',text:'Where to go next, with the distance. Hollow with a small mountain: high ground is in the way. Climb above the height it shows, or fly round.'},
     {term:'Red mark',text:'The people of a distress call you took. Pale blue: the mechanic\'s boat.'},
     {term:'Action',text:'The round button by {Flaps}'+w.key('`Space`')+' shows what you can do now: {BOARD}, {UNLOAD}, {DROP}, {REPAIR}.'},
-    {term:'Map',text:'{Map}'+w.key('`M`')+' shows or hides it. The yellow line runs to the target, with bearing and distance.'},
+    {term:'Map',text:'{Map}'+w.key('`M`')+' shows or hides it. The yellow line runs to the target, with bearing and distance. The arrows button fills the screen with it.'},
     w.by({
-      keys:{term:'Map, mouse',text:'Drag to move the panel. The wheel zooms. Right-drag or Shift + drag pans. ◎ follows the aircraft again.'},
-      stick:{term:'Map, fingers',text:'Drag to move the panel. Two fingers pan and zoom. ◎ follows the aircraft again; it does so by itself after 12 s.'},
+      keys:{term:'Map, mouse',text:'Drag to move the panel, a side or a lower corner to resize it. The wheel zooms. Right-drag or Shift + drag pans. ◎ follows the aircraft again.'},
+      stick:{term:'Map, fingers',text:'One finger moves the panel, a lower corner resizes it. Two fingers pan and zoom. ◎ follows the aircraft again.'},
     }),
     {term:'Chase',text:w.tap+' another aircraft on the map: a blue marker follows it. '+w.tap+' it again to stop.'},
     {term:'Messages',text:'Short lines at the top. '+w.tap+' one to close it.'},

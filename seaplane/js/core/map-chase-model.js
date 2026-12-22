@@ -3,7 +3,7 @@
    unit-tested in Node). Where an aircraft's mark is on the map (on its place, or a tick on the rim when it is off the
    map), which mark a tap picks, and the words: the two lines in the map panel and the note when a chase ends by
    itself. The list of aircraft and the chase itself: js/api/map-aircraft.js. Drawn and wired by js/core/map-chase.js.
-   Needs js/core/map-view-model.js (clipMapSegment, mapEdgePoint, the formats). */
+   Needs js/core/map-view-model.js (clipMapSegmentBox, mapEdgePointBox, the formats). */
 
 // The constants, with units. A function so that Node tests see them too (top-level const is not global there).
 function defaultMapChaseConfig(){
@@ -15,18 +15,19 @@ function defaultMapChaseConfig(){
   };
 }
 
-/* Where the mark of an aircraft at (px, py) is on a map of side `size` (all in the same pixels), `rim` inside its
-   edge: its own place when that is on the map, else on the rim, where the line from the own aircraft (planeX, planeY)
-   to it leaves the map (from the map's middle when the own aircraft is off the map too). out: [x, y, onRim (0 | 1),
-   angle (rad, canvas: the way to it from where the line began)]. */
+/* Where the mark of an aircraft at (px, py) is on a map `width` by `height` (all in the same pixels), `rim` inside
+   its edge: its own place when that is on the map, else on the rim, where the line from the own aircraft (planeX,
+   planeY) to it leaves the map (from the map's middle when the own aircraft is off the map too). out: [x, y, onRim
+   (0 | 1), angle (rad, canvas: the way to it from where the line began)]. */
 const MAP_SPOT_SEG=[0,0,0,0],MAP_SPOT_Q=[0,0];
-function mapAircraftSpot(px,py,planeX,planeY,size,rim,out){
-  if(px>=rim&&px<=size-rim&&py>=rim&&py<=size-rim){out[0]=px;out[1]=py;out[2]=0;out[3]=0;return out;}
-  if(clipMapSegment(planeX,planeY,px,py,rim,size-rim,MAP_SPOT_SEG)){
+function mapAircraftSpot(px,py,planeX,planeY,width,height,rim,out){
+  const x1=width-rim,y1=height-rim;
+  if(px>=rim&&px<=x1&&py>=rim&&py<=y1){out[0]=px;out[1]=py;out[2]=0;out[3]=0;return out;}
+  if(clipMapSegmentBox(planeX,planeY,px,py,rim,rim,x1,y1,MAP_SPOT_SEG)){
     out[0]=MAP_SPOT_SEG[2];out[1]=MAP_SPOT_SEG[3];out[3]=Math.atan2(py-planeY,px-planeX);
   }else{
-    mapEdgePoint(size/2,size/2,px,py,rim,size-rim,MAP_SPOT_Q);
-    out[0]=MAP_SPOT_Q[0];out[1]=MAP_SPOT_Q[1];out[3]=Math.atan2(py-size/2,px-size/2);
+    mapEdgePointBox(width/2,height/2,px,py,rim,rim,x1,y1,MAP_SPOT_Q);
+    out[0]=MAP_SPOT_Q[0];out[1]=MAP_SPOT_Q[1];out[3]=Math.atan2(py-height/2,px-width/2);
   }
   out[2]=1;
   return out;

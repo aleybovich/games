@@ -1,8 +1,9 @@
-// The nav map on a phone: real touches (CDP Input.dispatchTouchEvent, multi-touch) and the mouse. One finger anywhere
-// moves the panel, two fingers pan and zoom the map together (also one finger per event, as a phone sends them, from
-// the first gesture on a map that follows the aircraft), the buttons still tap, re-centre, a cancelled touch leaves
-// nothing behind, nothing reaches the flight controls or zooms the page; the navigation target with its line,
-// bearing and distance, and the edge arrow.
+// The nav map on a phone held sideways: real touches (CDP Input.dispatchTouchEvent, multi-touch) and the mouse. One
+// finger anywhere on the panel (the map or the title bar) moves the panel; two fingers pan and zoom the map together
+// (also one finger per event, as a phone sends them, from the first gesture on a map that follows the aircraft), the
+// buttons still tap, re-centre (by its button only), a cancelled touch leaves nothing behind, nothing reaches the
+// flight controls or zooms the page; the navigation target with its line, bearing and distance, and the edge arrow.
+// The panel's size, the grips and an upright phone: tests/e2e/nav-map-panel.test.js.
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -79,10 +80,14 @@ function assertNoLeaks(state, label) {
 
 /* ---------- the panel ---------- */
 
-test('one finger dragged anywhere on the map moves the panel; it is remembered and stays on screen after a resize', async () => {
+test('one finger dragged anywhere on the map, or on the title bar, moves the panel; it is remembered and stays on screen after a resize', async () => {
   const before = await rectOf('#nav');
   const start = await rectOf('#nav-c');
-  await gesture([[start.cx, start.cy]], [[start.cx - 260, start.cy + 40]]);
+  await gesture([[start.cx, start.cy]], [[start.cx - 200, start.cy + 30]]);
+  const byMap = await rectOf('#nav');
+  assert.ok(Math.abs(byMap.left - (before.left - 200)) < 2 && Math.abs(byMap.top - (before.top + 30)) < 2, `a finger on the map moved the panel: ${before.left},${before.top} -> ${byMap.left},${byMap.top}`);
+  const bar = await rectOf('#nav-h');
+  await gesture([[bar.left + 8, bar.cy]], [[bar.left + 8 - 60, bar.cy + 10]]);
   const moved = await rectOf('#nav');
   assert.ok(Math.abs(moved.left - (before.left - 260)) < 2, `moved left: ${before.left} -> ${moved.left}`);
   assert.ok(Math.abs(moved.top - (before.top + 40)) < 2, `moved down: ${before.top} -> ${moved.top}`);
@@ -92,7 +97,7 @@ test('one finger dragged anywhere on the map moves the panel; it is remembered a
   assertNoLeaks(state, 'panel drag');
   assert.equal(state.follow, true, 'a one-finger drag does not pan the map');
 
-  // a drag that starts on a button moves the panel too, and does not press the button
+  // a drag that starts on a button of the title bar moves the panel too, and does not press the button
   const radius = state.radiusM;
   const plus = await rectOf('#nav-in');
   await gesture([[plus.cx, plus.cy]], [[plus.cx + 60, plus.cy]]);
@@ -117,12 +122,21 @@ test('the buttons still tap: zoom in and out, enlarge, and a double tap on the t
   const minus = await rectOf('#nav-out');
   await tap([minus.cx, minus.cy]);
   assert.equal((await mapState()).radiusM, 1600, '- doubles it');
-  const big = await rectOf('#nav-big');
+  const normal = await rectOf('#nav');
+  let big = await rectOf('#nav-big');
   await tap([big.cx, big.cy]);
   assert.equal(await game.evaluate(() => document.getElementById('nav').classList.contains('lg')), true);
+  const large = await rectOf('#nav');
+  assert.ok(large.width > normal.width * 2 && large.height > normal.height * 1.5,
+    `the large map is really larger on a phone held sideways: ${normal.width}x${normal.height} -> ${large.width}x${large.height}`);
+  big = await rectOf('#nav-big'); // the large map fills the screen: its buttons are at the top now
   await tap([big.cx, big.cy]);
   assert.equal(await game.evaluate(() => document.getElementById('nav').classList.contains('lg')), false);
-  const bar = await rectOf('#nav-h');
+  assert.deepEqual(await rectOf('#nav'), normal, 'and back to the size and place it had');
+  let bar = await rectOf('#nav-h');
+  await gesture([[bar.left + 8, bar.cy]], [[bar.left - 100, bar.cy + 30]]);
+  assert.notEqual(await game.evaluate(() => localStorage.getItem('ff.mappos')), 'null', 'moved away');
+  bar = await rectOf('#nav-h');
   await tap([bar.left + 8, bar.cy]);
   await tap([bar.left + 8, bar.cy]);
   assert.equal(await game.evaluate(() => localStorage.getItem('ff.mappos')), 'null', 'back in its corner');
@@ -157,7 +171,7 @@ test('a pinch off centre keeps the point between the fingers under them', async 
   const mid = [c.left + c.width * 0.3, c.top + c.height * 0.35];
   const anchor = await game.evaluate(([x, y]) => {
     const r = MAP.cv.getBoundingClientRect(), u = mapView.unit;
-    const ax = (x - r.left) * u - mapView.size / 2, ay = (y - r.top) * u - mapView.size / 2;
+    const ax = (x - r.left) * u - mapView.width / 2, ay = (y - r.top) * u - mapView.height / 2;
     const k = mapView.scale, cs = mapView.cosH, sn = mapView.sinH;
     return [mapView.centerX + (ax * cs - ay * sn) / k, mapView.centerZ + (ax * sn + ay * cs) / k];
   }, mid);
@@ -172,7 +186,7 @@ test('a pinch off centre keeps the point between the fingers under them', async 
   assert.ok(Math.hypot(after.x - mid[0], after.y - mid[1]) < 2, `the point stayed under the fingers: ${after.x},${after.y} vs ${mid}`);
 });
 
-test('a two-finger drag pans the map; the re-centre button snaps back, and so does leaving it alone', async () => {
+test('a two-finger drag pans the map; it stays where it was put until the re-centre button glides it back', async () => {
   await game.evaluate(resetMap, 800);
   const before = await mapState();
   assert.equal(before.recentreShown, false);
@@ -194,22 +208,28 @@ test('a two-finger drag pans the map; the re-centre button snaps back, and so do
   const back = await game.evaluate(async () => {
     await new Promise(resolve => setTimeout(resolve, 500)); // the glide back takes 0.35 s
     drawMap();
-    return { follow: MAP.cam.follow, plane: [mapView.planeX, mapView.planeY], size: mapView.size, shown: !document.getElementById('nav-rc').hidden };
+    return { follow: MAP.cam.follow, plane: [mapView.planeX, mapView.planeY], middle: [mapView.width / 2, mapView.height / 2], shown: !document.getElementById('nav-rc').hidden };
   });
   assert.equal(back.follow, true);
-  assert.deepEqual(back.plane, [back.size / 2, back.size / 2], 'the aircraft is in the middle again');
+  assert.deepEqual(back.plane, back.middle, 'the aircraft is in the middle again');
   assert.equal(back.shown, false);
 
-  // panned again and left alone for longer than followResumeS: it follows by itself
+  // panned again and left alone: it stays where it was put (no timer), while the aircraft flies on
   await gesture([[c.cx - 25, c.cy], [c.cx + 25, c.cy]], [[c.cx - 25, c.cy + 40], [c.cx + 25, c.cy + 40]]);
-  const resumed = await game.evaluate(() => {
-    /* global MAP_VIEW_CFG */
-    const wasFollowing = MAP.cam.follow;
-    MAP.cam.touchedMs = performance.now() - MAP_VIEW_CFG.followResumeS * 1000 - 1;
-    drawMap();
-    return { wasFollowing, follow: MAP.cam.follow };
+  const put = await mapState();
+  const later = await game.evaluate(async () => {
+    const realNow = performance.now;
+    performance.now = () => realNow.call(performance) + 3600e3; // an hour on
+    try {
+      await window.SeaplaneSim.debug.advance(5);
+      drawMap();
+      return { follow: MAP.cam.follow, cx: MAP.cam.cx, cz: MAP.cam.cz, shown: !document.getElementById('nav-rc').hidden };
+    } finally {
+      performance.now = realNow;
+    }
   });
-  assert.deepEqual(resumed, { wasFollowing: false, follow: true });
+  assert.deepEqual(later, { follow: false, cx: put.cx, cz: put.cz, shown: true }, 'still where the pilot put it, the button still offered');
+  await game.evaluate(resetMap, 800);
   assertNoLeaks(await mapState(), 'after re-centre');
 });
 
@@ -307,7 +327,14 @@ test('the mouse: the wheel zooms about the cursor, a right-drag pans, a plain dr
   await game.page.mouse.move(c.cx - 50, c.cy + 20, { steps: 4 });
   await game.page.mouse.up();
   const moved = await rectOf('#nav');
-  assert.ok(Math.abs(moved.left - (panel.left - 50)) < 2 && Math.abs(moved.top - (panel.top + 20)) < 2, 'a plain drag moves the panel');
+  assert.ok(Math.abs(moved.left - (panel.left - 50)) < 2 && Math.abs(moved.top - (panel.top + 20)) < 2, 'a plain drag on the map moves the panel');
+  const bar = await rectOf('#nav-h');
+  await game.page.mouse.move(bar.left + 8, bar.cy);
+  await game.page.mouse.down();
+  await game.page.mouse.move(bar.left + 8 + 30, bar.cy + 12, { steps: 4 });
+  await game.page.mouse.up();
+  const byBar = await rectOf('#nav');
+  assert.ok(Math.abs(byBar.left - (moved.left + 30)) < 2 && Math.abs(byBar.top - (moved.top + 12)) < 2, 'and so does a drag of the title bar');
   assertNoLeaks(await mapState(), 'mouse');
   await game.evaluate(() => {
     MAP.pos = null;

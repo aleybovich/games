@@ -118,7 +118,7 @@ export function createLandmarkLayer(sources) {
     const gap = MAP_MARK.labelGapPx * unit;
     const edge = MAP_MARK.edgeMarginPx * unit;
     // right of the diamond, or left of it when the name would leave the map
-    const x = at[0] + gap + width < view.size - edge ? at[0] + gap : at[0] - gap - width;
+    const x = at[0] + gap + width < view.width - edge ? at[0] + gap : at[0] - gap - width;
     g.textAlign = 'left';
     g.textBaseline = 'middle';
     g.lineWidth = MAP_MARK.outlinePx * unit;

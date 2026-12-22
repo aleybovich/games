@@ -12,7 +12,7 @@ const {
 } = globalThis;
 
 const CFG = defaultMapChaseConfig();
-const spot = (px, py, planeX = 60, planeY = 60) => Array.from(mapAircraftSpot(px, py, planeX, planeY, 120, 10, [0, 0, 0, 0]));
+const spot = (px, py, planeX = 60, planeY = 60) => Array.from(mapAircraftSpot(px, py, planeX, planeY, 120, 120, 10, [0, 0, 0, 0]));
 const close = (a, b, tol, label) => assert.ok(Math.abs(a - b) <= tol, `${label}: ${a} vs ${b}`);
 
 test('a finger reaches a mark: the hit area is at least 44 px across', () => {
@@ -35,6 +35,20 @@ test('an aircraft off the map has its mark on the rim, on the line from the own 
   assert.deepEqual(corner.slice(0, 3), [110, 110, 1]);
   // just outside the rim, inside the canvas: on the rim too
   assert.deepEqual(spot(117, 60).slice(0, 3), [110, 60, 1]);
+});
+
+test('a map that is not square: the rim is the map\'s own, wide or tall', () => {
+  const wide = (px, py) => Array.from(mapAircraftSpot(px, py, 160, 60, 320, 120, 10, [0, 0, 0, 0]));
+  assert.deepEqual(wide(250, 60), [250, 60, 0, 0], 'on a wide map: on its place, past where a square map ends');
+  assert.deepEqual(wide(900, 60).slice(0, 3), [310, 60, 1], 'the rim is at the wide map\'s right edge');
+  assert.deepEqual(wide(160, 400).slice(0, 3), [160, 110, 1], 'and at its lower edge');
+  const tall = (px, py) => Array.from(mapAircraftSpot(px, py, 60, 250, 120, 500, 10, [0, 0, 0, 0]));
+  assert.deepEqual(tall(60, 480), [60, 480, 0, 0]);
+  assert.deepEqual(tall(60, 900).slice(0, 3), [60, 490, 1]);
+  // the own aircraft off the map: from the middle of the map as it is
+  const off = Array.from(mapAircraftSpot(900, 60, -500, 60, 320, 120, 10, [0, 0, 0, 0]));
+  close(off[0], 310, 1e-9, 'on the right rim');
+  assert.deepEqual(off.slice(1, 3), [60, 1]);
 });
 
 test('with the own aircraft off the map too, the mark is on the line from the map\'s middle', () => {

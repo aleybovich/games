@@ -66,7 +66,7 @@ canvas#gl{position:fixed;left:0;top:0;width:100vw;height:100%;height:100dvh;disp
 .inst.sm .val{font-size:calc(20px + var(--tx))}
 .inst.sm .sub{font-size:calc(12px + var(--tx))}
 /* the stall warning (js/core/hud.js), a cockpit warning in the view */
-.warn{z-index:4;position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);font:700 calc(28px + var(--tx))/1 var(--f-num);letter-spacing:.2em;color:var(--caution);text-shadow:0 0 12px rgba(0,0,0,.6);padding:4px 14px;border:2px solid currentColor;border-radius:4px;background:rgba(0,0,0,.28)}
+.warn{z-index:6;position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);font:700 calc(28px + var(--tx))/1 var(--f-num);letter-spacing:.2em;color:var(--caution);text-shadow:0 0 12px rgba(0,0,0,.6);padding:4px 14px;border:2px solid currentColor;border-radius:4px;background:rgba(0,0,0,.28)}
 .warn.red{color:var(--warn)}
 /* Messages: the task card (#obj), the card slot (a pay slip, a lesson line) and the toast (sim.ui.toast) stack in the
    top-centre column under the chips, small and on a solid ground, clear of the aircraft in the middle of the view,
@@ -186,14 +186,16 @@ canvas#gl{position:fixed;left:0;top:0;width:100vw;height:100%;height:100dvh;disp
 .marker.los-hidden .k::before{content:'';display:inline-block;width:13px;height:9px;margin-right:4px;vertical-align:0;background:currentColor;clip-path:polygon(0 100%,34% 22%,50% 52%,68% 0,100% 100%)}
 
 /* nav panel: moving map on glass. The whole panel takes its touches (none reaches the stick zone or the page):
-   one finger anywhere moves it, two fingers pinch and pan the map (js/core/nav-map-input.js) */
+   a finger on the map pans it, two pan and zoom it; the title bar moves the panel, the grips at its lower corners
+   (and, with a mouse, its sides) resize it (js/core/nav-map-input.js). --ms: the map's default side; --mw, --mh: the
+   size the pilot dragged it to, or the screen's for the large map (set by js/core/nav-map.js). z-index 5: a map
+   made large covers the objective, the messages and the target markers it lies on (the map shows the target
+   itself); only the stall warning (z-index 6) shows over it */
 .btn[aria-pressed="true"]{border-color:rgba(111,224,255,.6);color:var(--sel)}
-.nav{position:absolute;z-index:3;right:calc(12px + env(safe-area-inset-right,0px));top:var(--under-rv);pointer-events:auto;touch-action:none;cursor:grab;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;display:flex;flex-direction:column;gap:5px;padding:6px;
+.nav{position:absolute;z-index:5;right:calc(12px + env(safe-area-inset-right,0px));top:var(--under-rv);pointer-events:auto;touch-action:none;cursor:move;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;display:flex;flex-direction:column;gap:5px;padding:6px;
   background:var(--glass);border:1px solid var(--line);border-radius:10px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:0 6px 22px rgba(0,0,0,.28);--ms:clamp(140px,27vh,210px)}
-.nav.lg{--ms:clamp(170px,min(calc(100vh - 249px),42vw),520px)}
-.nav-h{display:flex;align-items:center;gap:5px;padding:0 1px 0 3px;pointer-events:auto;cursor:grab;touch-action:none}
-.nav.drag{box-shadow:0 10px 30px rgba(0,0,0,.45);border-color:rgba(111,224,255,.5);cursor:grabbing}
-.nav.drag .nav-h{cursor:grabbing}
+.nav-h{display:flex;align-items:center;gap:5px;padding:0 1px 0 3px;pointer-events:auto;cursor:move;touch-action:none}
+.nav.drag{box-shadow:0 10px 30px rgba(0,0,0,.45);border-color:rgba(111,224,255,.5)}
 .nav-h .lbl{display:flex;align-items:center;gap:6px;font:600 calc(11px + var(--tx))/1 var(--f-num);letter-spacing:.16em;text-transform:uppercase;color:var(--ink-dim);margin-right:auto}
 .nav-h .lbl b{font-weight:600}
 .nav-h .grip{width:10px;height:14px;opacity:.75;background:radial-gradient(circle,currentColor 1.1px,transparent 1.5px) 0 0/5px 5px}
@@ -201,28 +203,48 @@ canvas#gl{position:fixed;left:0;top:0;width:100vw;height:100%;height:100dvh;disp
 .nav-h button:active{background:rgba(111,224,255,.22)}
 .nav-h button:focus-visible{outline:2px solid var(--sel);outline-offset:1px}
 .nav-h button svg{width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
-.nav-m{position:relative;width:var(--ms);height:var(--ms);border-radius:7px;overflow:hidden;border:1px solid var(--line);background:rgba(8,14,18,.30)}
-.nav-m canvas{display:block;width:100%;height:100%}
-/* re-centre: shown while the map is panned away from the aircraft */
-.nav-rc{position:absolute;right:5px;bottom:5px;width:30px;height:30px;padding:0;display:grid;place-items:center;cursor:pointer;touch-action:none;
+/* the map is as wide as the panel (never narrower than the title bar) */
+.nav-m{position:relative;align-self:stretch;min-width:var(--mw,var(--ms));height:var(--mh,var(--ms));border-radius:7px;overflow:hidden;border:1px solid var(--line);background:rgba(8,14,18,.30)}
+/* (out of the flow: the canvas' own pixel size must not widen the panel) */
+.nav-m canvas{position:absolute;left:0;top:0;display:block;width:100%;height:100%}
+/* resize grips: the lower corners (a finger's size on a touch screen, a quiet mark in the corner) and, for a mouse,
+   the left, right and lower sides. They reach a little outside the panel */
+.nav-rs{position:absolute;pointer-events:auto;touch-action:none}
+.nav-rs.l,.nav-rs.r{top:30px;bottom:14px;width:9px;cursor:ew-resize}
+.nav-rs.l{left:-4px}.nav-rs.r{right:-4px}
+.nav-rs.b{left:14px;right:14px;bottom:-4px;height:9px;cursor:ns-resize}
+.nav-rs.bl,.nav-rs.br{bottom:-8px;width:22px;height:22px;color:var(--ink)}
+.nav-rs.bl{left:-8px;cursor:nesw-resize}.nav-rs.br{right:-8px;cursor:nwse-resize}
+.nav-rs.bl::after,.nav-rs.br::after{content:'';position:absolute;bottom:10px;width:11px;height:11px;opacity:.7;filter:drop-shadow(0 0 1px rgba(0,0,0,.9))}
+.nav-rs.br::after{right:10px;background:linear-gradient(135deg,transparent 0 46%,currentColor 46% 56%,transparent 56% 72%,currentColor 72% 82%,transparent 82%)}
+.nav-rs.bl::after{left:10px;background:linear-gradient(225deg,transparent 0 46%,currentColor 46% 56%,transparent 56% 72%,currentColor 72% 82%,transparent 82%)}
+/* read by js/core/nav-map.js: the safe area's insets as this element's padding */
+.safe-probe{position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;
+  padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
+/* re-centre: shown while the map is panned away from the aircraft (the upper left: the grips have the lower corners) */
+.nav-rc{position:absolute;left:5px;top:5px;width:30px;height:30px;padding:0;display:grid;place-items:center;cursor:pointer;touch-action:none;
   border:1px solid rgba(111,224,255,.55);border-radius:50%;background:rgba(8,14,18,.72);color:var(--sel);box-shadow:0 2px 8px rgba(0,0,0,.4)}
 .nav-rc[hidden]{display:none}
 .nav-rc:active{background:rgba(111,224,255,.25)}
 .nav-rc:focus-visible{outline:2px solid var(--sel);outline-offset:1px}
 .nav-rc svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round}
 .nav-rc svg .dot{fill:currentColor;stroke:none}
-/* the aircraft chased: its lines under the map, in the style of the target's box, and the x that drops the chase */
+/* the aircraft chased: its lines under the map, in the style of the target's box, and the x that drops the chase
+   (above the corner grip where the two meet). The lines are as wide as the panel is, whatever its size, and wrap */
 .nav-ch{width:0;min-width:100%;box-sizing:border-box;display:flex;align-items:flex-start;gap:4px;padding:4px 4px 4px 7px;border-left:3px solid var(--chase);border-radius:3px;background:rgba(8,14,18,.72)}
 .nav-ch .t{flex:1;min-width:0;display:flex;flex-wrap:wrap;gap:2px 7px;font:700 calc(11px + var(--tx))/1.15 var(--f-num);color:#fff;font-variant-numeric:tabular-nums}
 .nav-ch .t b{flex:0 0 100%;color:var(--chase-text);font-weight:700;overflow-wrap:anywhere}
 .nav-ch .t span{white-space:nowrap}
-.nav-ch button{flex:none;pointer-events:auto;cursor:pointer;width:24px;height:22px;padding:0;display:grid;place-items:center;border:1px solid var(--line);border-radius:5px;background:rgba(255,255,255,.05);color:var(--ink);touch-action:none}
+.nav-ch button{flex:none;position:relative;z-index:1;pointer-events:auto;cursor:pointer;width:24px;height:22px;padding:0;display:grid;place-items:center;border:1px solid var(--line);border-radius:5px;background:rgba(255,255,255,.05);color:var(--ink);touch-action:none}
 .nav-ch button:active{background:rgba(61,139,255,.35)}
 .nav-ch button:focus-visible{outline:2px solid var(--sel);outline-offset:1px}
 .nav-ch button svg{width:11px;height:11px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round}
-/* on tall screens the enlarged map drops below the objective box instead of covering it */
-@media (min-height:560px){.nav.lg{top:calc(126px + env(safe-area-inset-top,0px));--ms:clamp(170px,min(calc(100vh - 276px),42vw),520px)}}
-@media (pointer:coarse){.nav-h button{width:30px;height:28px}.nav-ch button{width:30px;height:28px}.nav-rc{width:36px;height:36px}.nav-h .lbl b{display:none}.nav{--ms:clamp(150px,27vh,210px)}}
+@media (pointer:coarse){.nav-h button{width:30px;height:28px}.nav-ch button{width:30px;height:28px}.nav-rc{width:36px;height:36px}.nav-h .lbl b{display:none}.nav{--ms:clamp(150px,27vh,210px)}
+  /* a finger: the corner grips are 44 px (8 outside the panel, no more: the stick zone is around it), the sides are
+     the mouse's */
+  .nav-rs.l,.nav-rs.r,.nav-rs.b{display:none}
+  .nav-rs.bl,.nav-rs.br{bottom:-8px;width:44px;height:44px}
+  .nav-rs.bl{left:-8px}.nav-rs.br{right:-8px}}
 /* sideways: the top-centre column keeps clear of the nav map and of the Reset view button's place under MAP, with
    the map shown or not (the button's place does not depend on the map) */
 @media (orientation:landscape){:root{--tc-half:min(280px,30vw,calc(50vw - 200px))}}
@@ -330,7 +352,7 @@ kbd{font:600 calc(12px + var(--tx))/1 var(--f-num);border:1px solid var(--line);
   .inst .val{font-size:calc(24px + var(--tx))}
   .tr{gap:6px}
   .tr .btn{padding:9px 8px;letter-spacing:.06em}
-  .nav,.nav.lg{top:var(--pt-y)}
+  .nav{top:var(--pt-y)}
   #b-view-reset{left:max(0px,calc(100% + env(safe-area-inset-right,0px) + 226px - 100vw))}
   html[data-text-size="medium"] #b-view-reset{left:max(0px,calc(100% + env(safe-area-inset-right,0px) + 246px - 100vw))}
   .nav{--ms:120px}
@@ -367,13 +389,11 @@ kbd{font:600 calc(12px + var(--tx))/1 var(--f-num);border:1px solid var(--line);
   .big{width:70px;height:70px}
   .big.act{min-width:70px;border-radius:35px}
   .big b{font-size:calc(18px + var(--tx))}
-  /* the nav map stands under the Reset view button's place and over the flaps: it is as large as that leaves, and
-     the large map is no larger where the screen is no higher than 390 px */
+  /* the nav map stands under the Reset view button's place and over the flaps: its default size is what that leaves
+     (the pilot's own size and the large map, js/core/nav-map.js, may cover them) */
   .nav{--ms:clamp(110px,calc(100vh - 240px),150px)}
-  .nav.lg{--ms:clamp(110px,min(calc(100vh - 240px),42vw),520px)}
-  /* with a chase's lines under it (52 px) the map is that much smaller: the panel still ends over the flaps */
-  .nav.ch{--ms:clamp(96px,calc(100vh - 292px),150px)}
-  .nav.lg.ch{--ms:clamp(96px,min(calc(100vh - 292px),42vw),520px)}
+  /* (with a chase's lines under it the map is smaller by their height, so the panel still ends over the flaps:
+     navRowCut, js/core/nav-map.js) */
   /* a phone held sideways: the lever and the engine switch under it take the height the lever alone had, clear of the
      panels in the left slot above */
   .btn.eng{height:38px}
