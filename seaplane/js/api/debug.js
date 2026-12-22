@@ -177,11 +177,7 @@
           setTimeout(step, 10);
           return;
         }
-        if (HM.dirty) {
-          HM.tex.needsUpdate = true;
-          HM.dirty = false;
-          HM.t = 0;
-        }
+        if (HM.sync.dirty) sendHeightMap();
         resolve();
       }
       step();

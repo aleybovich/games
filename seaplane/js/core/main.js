@@ -238,7 +238,7 @@ function renderFrame(dt){
   // world following
   if((chunkTick++%8)===0)updateChunks(st.pos);
   integrateArrivedChunks(CHUNK_ARRIVALS.frameBudgetMs);
-  if(HM.dirty){HM.t+=dt;if(HM.t>0.25){HM.tex.needsUpdate=true;HM.dirty=false;HM.t=0;}}
+  syncHeightMap(dt);
   followWithWater(pose.pos);
   applyEnv(dt);
   for(const b of bobbers){const h=waveHeight(b.position.x,b.position.z,pose.time);b.position.y=h-0.1;b.rotation.x=Math.sin(pose.time*1.3+b.position.x)*0.08;b.rotation.z=Math.cos(pose.time*1.1+b.position.z)*0.08;}
@@ -264,7 +264,7 @@ resize();resetPlane(START.x,START.z,START.heading);updateFlapsUI();
   const t0=performance.now();
   const stepB=()=>{integrateArrivedChunks(CHUNK_ARRIVALS.bootBudgetMs);const r=updateChunks(st.pos);const done=r.total-r.missing;$('loadbar').style.width=(done/r.total*100)+'%';
     if((r.missing>0||chunkArrivalsWaiting()>0)&&performance.now()-t0<60000){setTimeout(stepB,120);return;}
-    HM.tex.needsUpdate=true;
+    sendHeightMap();
     try{renderer.compile(scene,camera);}catch(e){}
     runWarmUp();
     $('loading').hidden=true;openMenu(false);requestAnimationFrame(t=>{last=t;frame(t);});};

@@ -14,12 +14,23 @@ vec3 voro(vec2 uv,float per){vec2 p=uv*per;vec2 i=floor(p),f=fract(p);float d1=8
 `;
 const genScene=new THREE.Scene(),genCam=new THREE.OrthographicCamera(-1,1,1,-1,0,1);
 const genQuad=new THREE.Mesh(new THREE.PlaneGeometry(2,2));genQuad.frustumCulled=false;genScene.add(genQuad);
+// Every generated texture with its shader. They exist on the GPU only, so a lost WebGL context takes them; they are
+// then drawn again into the same textures (redrawGeneratedTextures, js/core/context-restore.js).
+const GEN_TEXTURES=[];
+function drawGenTex(rt,body){
+  genQuad.material=new THREE.ShaderMaterial({vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.0,1.0);}',fragmentShader:GEN_LIB+body,depthTest:false,depthWrite:false});
+  renderer.setRenderTarget(rt);renderer.render(genScene,genCam);renderer.setRenderTarget(null);
+  genQuad.material.dispose();
+}
 function genTex(size,body){
   const rt=new THREE.WebGLRenderTarget(size,size,{minFilter:THREE.LinearMipmapLinearFilter,magFilter:THREE.LinearFilter,wrapS:THREE.RepeatWrapping,wrapT:THREE.RepeatWrapping,generateMipmaps:true,depthBuffer:false,stencilBuffer:false});
   rt.texture.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
-  genQuad.material=new THREE.ShaderMaterial({vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.0,1.0);}',fragmentShader:GEN_LIB+body,depthTest:false,depthWrite:false});
-  renderer.setRenderTarget(rt);renderer.render(genScene,genCam);renderer.setRenderTarget(null);
-  genQuad.material.dispose();return rt.texture;
+  GEN_TEXTURES.push({rt,body});
+  drawGenTex(rt,body);
+  return rt.texture;
+}
+function redrawGeneratedTextures(){
+  for(const g of GEN_TEXTURES)drawGenTex(g.rt,g.body);
 }
 const TS=HQ?512:256;
 const TT={

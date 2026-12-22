@@ -335,10 +335,24 @@ function queryCabinsWithin(x,z,radiusM){
   const distance=cabin=>Math.hypot(cabin.x-x,cabin.z-z);
   return Promise.all(asked).then(found=>found.filter(cabin=>cabin&&distance(cabin)<=radiusM).sort((a,b)=>distance(a)-distance(b)));
 }
+/* The height map the water reads (js/core/water.js HM): its data in JavaScript, and what is on the GPU (the texture and
+   the uniform uHM that places it). The two go to the GPU together, when js/core/height-map-sync-model.js says so. */
+const HM_SYNC=defaultHeightMapSync();
+HM.sync=createHeightMapSyncState();
 function hmRecenter(ccx,ccz){const R=CH.radius;HM.cx=ccx;HM.cz=ccz;HM.ox=(ccx-R)*CH.size;HM.oz=(ccz-R)*CH.size;HM.data.fill(0);for(const [,rec] of chunks)hmBlit(rec);
-  waterUniforms.uHM.value.set(HM.ox,HM.oz,HM.n*CH.size/64,1/HM.n);HM.dirty=true;}
+  heightMapMoved(HM.sync);}
 function hmBlit(rec){if(HM.cx==null||!rec.hm)return;const R=CH.radius;const ix=rec.cx-(HM.cx-R),iz=rec.cz-(HM.cz-R);if(ix<0||iz<0||ix>2*R||iz>2*R)return;
-  const n=HM.n;for(let j=0;j<64;j++){HM.data.set(rec.hm.subarray(j*64,j*64+64),(iz*64+j)*n+ix*64);}HM.dirty=true;}
+  const n=HM.n;for(let j=0;j<64;j++){HM.data.set(rec.hm.subarray(j*64,j*64+64),(iz*64+j)*n+ix*64);}heightMapJoined(HM.sync);}
+// Sends the height map as it is now: the texture and its origin, a pair.
+function sendHeightMap(){
+  waterUniforms.uHM.value.set(HM.ox,HM.oz,HM.n*CH.size/64,1/HM.n);
+  HM.tex.needsUpdate=true;
+  heightMapSent(HM.sync);
+}
+// Once per drawn frame of dt seconds: sends the height map when it is due.
+function syncHeightMap(dt){
+  if(heightMapSendDue(HM.sync,dt,HM_SYNC))sendHeightMap();
+}
 let chunkTick=0;
 /* Asks the worker for every chunk around `center` that is missing or at another level of detail than its ring wants.
    A request still on its way for a chunk that already has the wanted detail is dropped (its answer is then ignored):

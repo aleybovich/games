@@ -108,6 +108,10 @@ seaplane/
     water-shadow-model.js water-shadow.js aircraft-reflection.js   the aircraft's shadow on the water and the land:
                            its numbers (pure, unit-tested) and the pass that draws the aircraft from the sun; its own
                            mirror image wherever the mirrored scene is not drawn (4.4.6)
+    height-map-sync-model.js   when the water's height map and its origin go to the GPU, pure (unit-tested; 4.4.7)
+    context-restore.js     after a lost WebGL context: what lives only on the GPU is drawn again (4.4.7)
+    flash-probe-model.js flash-probe.js   the flash log, off by default: finds a part of the picture that turns
+                           white or blank for a moment (pure, unit-tested) and shows what the game did then (4.4.7)
     (smooth frames, PLAN piece 16: chunk-arrivals.js joins built terrain a few chunks a frame and uploads it;
      warmup.js compiles every shader while loading; render-pose.js gives the drawn frame a pose between two
      physics steps; frame-budget-model.js (pure, unit-tested) and adaptive-resolution.js shed details and then
@@ -133,6 +137,7 @@ seaplane/
                            fake-camera.mjs (a film as the test browser's camera, 4.27),
                            golden.mjs, flights.mjs, lookbook.mjs + look-presets.mjs (pictures of sim.env presets),
                            atmosphere-shots.mjs (pictures of every time of day and weather),
+                           flash-watch.mjs (the flash log switched on, every drawn frame read, pictures of a hit, 4.4.7),
                            dock-shots.mjs (pictures of the docks and of the target marker in view and behind terrain),
                            landmark-shots.mjs (pictures of every landmark and settlement, from the air and the water),
                            traffic-shots.mjs (pictures of air traffic and a top-down trace of an avoidance, 4.26),
@@ -176,6 +181,10 @@ Within the core, `landmark-sites.js`, `structure-model.js` and `settlement-model
 use them when called); `landmark-model.js` and
 `landmark-view.js` load after `warmup.js`, because the view registers its materials for warm-up as it loads and
 `chunks.js` only calls it once a chunk has arrived.
+
+`height-map-sync-model.js` loads before `chunks.js`, which makes its state as it loads. `context-restore.js`,
+`flash-probe-model.js` and `flash-probe.js` load after `aircraft-reflection.js`: they name the render targets and
+uniforms of everything drawn before them.
 
 Rules that follow from this:
 - Core files are classic scripts with `'use strict'`. Top-level `const` / `let` / `function`
@@ -573,6 +582,107 @@ the image is off the screen): 206 / 190 / 183 / 183 became 285 / 269 / 216 / 216
 frame times moved within the run-to-run noise (two runs of the same High build differed by up to 15 %). On the water
 every pixel takes four taps of one shadow cascade and four of the aircraft's square, the widened silhouette only
 inside the cylinder round the aircraft.
+
+#### 4.4.7 A picture that does not flash: the height map, a lost context, the flash log (core internals)
+
+The owner's report, from the first version on, on an iPhone and on a Mac: "Time to time either full screen or parts
+of visuals go white for a half of second and then back", "at random moments when i take off or speed up on water or
+fly ... Just some parts of graphics like lake or the whole screen flash blank and back".
+
+**The cause: the water read its height map one chunk off** (proved, fixed). The water shader knows the ground under
+it from one small texture (`HM.tex`, one byte a sample, `water.js`): the heights of the chunks round the aircraft,
+placed in the world by the uniform `uHM` (its origin). Where the ground is at the surface the water is drawn as shore
+foam, pale grey to white. When the aircraft entered another chunk (every 1000 m, on the water or in the air),
+`hmRecenter` moved the origin at once, but the texture went to the GPU only with the next batch, up to 0.25 s later
+(the upload was held back so that chunks which join one after another go up together). In between every height was
+read 1000 m from where it belongs. Where that put land "under" open water, the water there was drawn as foam: the
+lake, or most of the picture, pale for up to a quarter of a second, then right again. Which border did it and how
+much of the view went pale depended on where land lies a chunk away, so it looked random. Both graphics settings,
+every device.
+- *Now* the two go together (`sendHeightMap`, `chunks.js`): the uniform is set only where the texture is flagged for
+  upload, so the shader never has one without the other. `js/core/height-map-sync-model.js` (pure, unit-tested) says
+  when: a move of the window (`heightMapMoved`) is sent with the very next frame; joined chunks
+  (`heightMapJoined`) still wait `everyS` 0.25 s and go together. `syncHeightMap(dt)` runs in `renderFrame` right
+  after `updateChunks`, so a move is on the GPU before the frame that would show it. The cost is one more upload of
+  the 448 x 448 byte texture per border crossed (it was already uploaded 0.25 s later; now the joined chunks that
+  follow make a second one).
+- *Proof* (`tests/e2e/flash.test.js`, the flash watch below): a level flight at 30 m across x = 0 from the home bay,
+  drawn frame by frame as the loop draws. Before: one hit, the lower half of an upright phone flat pale for 0.2 s
+  (`flat 0.2s 50% [0000/0000/1111/1111] chunks +2`). After: none, and the water's tiles keep their detail in every
+  frame. On High and on Fast.
+
+**A lost WebGL context** (`js/core/context-restore.js`). A browser may take the context away and give it back (iOS
+under memory pressure or after a long time in the background; any browser when its GPU process restarts). While it is
+lost the canvas is blank: dark here, the page behind it is `#0b1418` and the canvas has no alpha. three.js r128 then
+sets itself up again by itself. What was only ever drawn on the GPU did not come back: the procedural textures
+(`textures.js`: the noise of the clouds and the foam, the water's ripples, the ground) and the environment map
+(`env-map.js`), so the game went on with a sky without clouds, mirror-flat water and dark metal until the page was
+loaded again. Now `restoreGpuContent()` draws them again on `webglcontextrestored` (`redrawGeneratedTextures`,
+`bakeEnvMap`), sends the height map and asks for new shadow maps; the first frame after it is the picture from before
+(the test compares them). `CONTEXT_LOSS.lost` / `.restored` count the events.
+
+**The flash log** (`js/core/flash-probe-model.js`, pure, unit-tested; `js/core/flash-probe.js`). For a fault that only
+a real device shows. Off by default, and then it is nothing but one `null` check per frame (no listener, no element,
+no buffer). On: the Settings row **Flash log** (the last one) or `?flashlog=1` in the address (`?flashlog=0` off);
+it stays on over a reload (store key `flashlog`).
+- *What it reads.* After every drawn frame the canvas is drawn into a 24 x 24 canvas and read back; the grid is cut
+  into 4 x 4 tiles, each watched by itself: its share of near-white pixels, its mean luminance, its luminance
+  spread. A tile *jumps* when, against what it was 0.3 s ago, the white share rose by 0.4 (`white`), a picture with
+  detail turned into one flat colour of another brightness (`flat`: a blank, whatever its colour), or the mean
+  luminance changed by 60 of 255 (`bright`, `dark`; these count only when three tiles or more did so together: one
+  or two are a plume of spray or a patch of the sun's glitter). A jump that is back within 1.5 s is a flash; one that stays is
+  scenery (snow, a new view), and white that comes in slowly is not a jump at all. The constants are
+  `defaultFlashConfig()`.
+- *What it shows.* One small line at the foot of the screen (`.flash-log`, `base.css`; it takes no touches). Until
+  the first hit: `flash log on · <GPU> · point <largest point sprite> px · <graphics> <pixel ratio>`. Then the last
+  hit, two short lines the player can read out:
+  `#3 12:04:31 flat 0.2s 38% peak 0% [0000/0000/1001/1111] chunks +1` (number, clock time, kind, length, share of
+  the screen, highest white share, the tiles row by row, and what the game did in the 2 s around it) and
+  `30 m 83 kt cam0 sun 24° rung 0 16 ms spray 21 foam 0` (height, speed, `water` when on it, camera, sun height,
+  frame-budget rung, frame time, live spray and foam particles). The last 8 are kept on the device
+  (`ff.flashlog.hits`). A touch-down splash, or the plumes of a take-off run seen from behind, can give a `bright`
+  or `dark` line for the bottom row alone (`[0000/0000/0000/1111]`, `water`, spray in the hundreds): that is the
+  spray itself, drawn as it should be.
+- *The events it names* (`flashSnapshot`, compared frame to frame): the canvas size and pixel ratio, the frame-budget
+  rung, an environment-map bake, chunks joined, shader programs made, the mirrored scene, the aircraft's shadow and
+  mirror passes run or skipped, the game mode, the camera, the number of objects in the scene, the page hidden or
+  shown, `context lost` / `restored`.
+- *Checks made every frame while it is on.* `state:*`: the renderer as the main pass begins (`scene.onBeforeRender`:
+  the target, the clear colour and alpha, `autoClear`, the clipping planes, the tone mapping, the output encoding,
+  the viewport and scissor); `end:*`: the same after the frame, what a helper pass changed and did not put back;
+  `nan:*`: a shader input that is not a finite number (the water's matrices and the aircraft's shadow uniforms, the
+  height map's origin, the sea, the camera, the newest spray and foam particles). A flash with `(no event)` and none
+  of these words is not in the game's own picture changes: then the line's GPU name and the tile pattern are what
+  to go by. A flash the player sees while the log shows nothing is not in the WebGL picture at all (the browser's
+  compositing of the HUD over the canvas).
+- *For tests* (`tests/harness/flash-watch.mjs`): `watchFlashes(game)` switches the probe on with the watch's own
+  clock, `fly(seconds, { framesPerDraw })` and `draw(dt)` draw with the game's own `renderFrame(dt)` (not
+  `sim.debug.renderFrames`, which uploads the height map and lets the terrain settle first: that hid the fault
+  above), and `report(dir, label)` gives the hits (their before / during / after pictures saved as PNG) and the
+  per-frame trace.
+
+**What else was looked at, and how** (so that the next hunt does not start over). With the fix in, the flash watch
+flew about 2,570 drawn frames on Fast (8.5 minutes of flight) and 1,830 on High (6 minutes), on a phone held upright
+at 3x (two High flights at 1100 x 620 too), drawn every 0.2 s of flight by the loop's own `renderFrame`: take-off runs into the sun and away from it, a step taxi at full power, touch-downs, a pass at 6 m
+over a chunk border, both cameras (chase and wide), orbit angles down to the water behind the aircraft, six skies (morning to
+night, haze, overcast, fog), most of a day in 24 s, weather blends of 3 s, wind 0 / 12 / 25 kt on a Real sea, two
+other aircraft alongside, a climb through the cloud layer at 1700 m, a snow peak, Turbo x4 over three borders, and,
+between frames of a flight, a turned screen, the frame-budget ladder up to its top rung and back, a new environment
+map, a rewind, a camera change, new shadow maps. (On Fast only: the day, the weather blends, the snow peak.)
+- *No white and no flat hit, no `state:` / `end:` / `nan:` word in any frame.* The helper passes (the mirrored scene,
+  the aircraft's shadow and mirror image, the environment-map bake) leave the renderer as the main pass expects it.
+- *The only hits were `bright` / `dark` lines of the bottom row*: the plumes of spray behind the floats and the
+  touchdown splash, seen from behind, and the sun's glitter. They are drawn as designed (the spray's particle count is
+  steady through a take-off run, 240 to 320; on a Real sea the floats skip and the plumes come in bursts); the
+  detector now wants three tiles together for these two kinds.
+- *Bloom cannot spread one hot pixel*: the bloom pass of three.js r128 works in 8-bit targets, so a glint of the sun
+  on the water above 1.0 is clipped before it is blurred (checked: the bloom mips stay empty for it).
+- *The spray and foam sprites* stay small in the chase and wide cameras (at 390 x 844: spray to 170 px, foam to 340 px
+  of the canvas' 507); only an orbit camera put down behind the aircraft, over its wake, sees foam sprites of 800 px.
+- *The clouds* are one shader layer on the sky dome, not sprites; nothing pops when the aircraft climbs through it.
+- *Not testable off the device*: how the browser composites the HUD's blurred panels (`backdrop-filter`, seven rules)
+  over the canvas, and a GPU driver's own faults. The page behind the canvas is dark and the canvas has no alpha, so
+  a frame that is not drawn shows dark, not white.
 
 ### 4.5 Aircraft: `sim.aircraft` (features write, the core reads)
 
@@ -1380,7 +1490,8 @@ addSavedDataButton({ id, label, onClick }) -> { element, setLabel(text), setHidd
   value with `handle.get()`. Works at any time, also after the menu was first drawn. The
   three original settings are registered this way (`controls`, `graphics`, `sound`), and so are
   `resolution` (Sharp / Adaptive, `js/core/adaptive-resolution.js`, 4.4.3), `tone` (Colour: Filmic (ACES) / Neutral,
-  4.4.5) and `textSize` (Text size, below).
+  4.4.5), `textSize` (Text size, below) and `flashlog` (Flash log: **Off** / On, the last row, store key `flashlog`,
+  4.4.7).
 - **Menu sections**: each gets a tab next to the built-in ones (ids `lessons`, `settings`, `help`). One section
   may be the main one (`main: true`: the work game, id `career`): its tab comes first, the menu opens on it, and
   its `start` is the menu's Start button on every tab that has none of its own (the Lessons tab starts the lesson
@@ -5417,7 +5528,13 @@ cinematic pause and the drop replay (`tests/unit/cinematic-model.test.js`, `test
 `tests/e2e/drop-replay.test.js`, frame sequences by `tests/harness/drop-replay-seq.mjs`, 4.23); draw calls and
 colour (`tests/unit/static-merge.test.js`: what is merged and what is kept, positions in the model's space;
 `tests/e2e/colour.test.js`: the Colour setting's buttons, Filmic and Neutral on Fast and High, Neutral switched at
-once on High, the tree cards' cut on Fast and hash on High, 4.4.4, 4.4.5).
+once on High, the tree cards' cut on Fast and hash on High, 4.4.4, 4.4.5); a picture that does not flash
+(`tests/unit/height-map-sync-model.test.js`: a move is sent with the next frame, joined chunks together;
+`tests/unit/flash-probe-model.test.js`: white, flat, bright and dark flashes of a part or the whole, one frame long
+or built up over a few, slow or lasting white is scenery, the line; `tests/e2e/flash.test.js`, with
+`tests/harness/flash-watch.mjs`: the water across a chunk border, the log's line for a flash made by hand, the
+picture after a lost WebGL context, the renderer's state after every helper pass on High, the log off by default,
+4.4.7).
 
 The golden fixture (`tests/fixtures/golden.json`) was first recorded from the original
 single-file game; since piece 14 (PLAN 1.7) it holds the trajectories of the realistic drag and
@@ -5522,3 +5639,7 @@ jsQR 1.4.0 from cdnjs), so an export and an import work with no network once the
     `ENV_MAP.minIntervalS`; the sky, the light, the haze and the water follow at once.
 21. Cloud shadows are cast along `sunDir`, but never flatter than from a sun 14 degrees up, so that
     a low sun does not send them racing over the land.
+22. A uniform that places a texture and the texture itself must reach the GPU in the same frame (4.4.7): the water's
+    height map and `uHM` are only ever set together, by `sendHeightMap()`. And `sim.debug.renderFrames` is not how
+    the loop draws: it lets the terrain settle and sends the height map first. To see what a player sees over
+    several frames, draw with `renderFrame(dt)` (the flash watch does).

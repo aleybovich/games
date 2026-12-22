@@ -2,7 +2,7 @@
 /* js/core/water.js: Terrain height map for water shading, the water surface and the sea floor. */
 /* ---- terrain heightmap for water shading (depth, shore foam, wind shelter) ---- */
 const CH={size:1000,radius:HQ?6:4};
-const HM={n:(2*CH.radius+1)*64,cx:null,cz:null,ox:0,oz:0,dirty:false,t:0};
+const HM={n:(2*CH.radius+1)*64,cx:null,cz:null,ox:0,oz:0}; // sync: when it goes to the GPU (js/core/chunks.js)
 HM.data=new Uint8Array(HM.n*HM.n);
 HM.tex=new THREE.DataTexture(HM.data,HM.n,HM.n,GL2?THREE.RedFormat:THREE.LuminanceFormat,THREE.UnsignedByteType);
 HM.tex.magFilter=THREE.LinearFilter;HM.tex.minFilter=THREE.LinearFilter;HM.tex.wrapS=HM.tex.wrapT=THREE.ClampToEdgeWrapping;HM.tex.unpackAlignment=1;HM.tex.needsUpdate=true;
