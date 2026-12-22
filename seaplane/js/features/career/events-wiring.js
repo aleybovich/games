@@ -39,6 +39,8 @@ export function createEvents(sim, journey, docks, rescue, ui) {
   let airborneS = 0;
   /** A call is being planned (the docks around are looked up). */
   let planning = false;
+  /** Counts the rewinds: a call planned before one belongs to a flight that did not happen. */
+  let rewinds = 0;
 
   const missions = () => sim.service('missions');
   const aircraft = () => sim.service('aircraft');
@@ -87,7 +89,9 @@ export function createEvents(sim, journey, docks, rescue, ui) {
   function hearCall() {
     if (planning) return;
     planning = true;
+    const asked = rewinds;
     planNear({ x: plane.pos.x, z: plane.pos.z }, notIds()).then(run => {
+      if (asked !== rewinds) return;
       planning = false;
       offer(run);
     });
@@ -209,6 +213,17 @@ export function createEvents(sim, journey, docks, rescue, ui) {
     airborneS = 0;
   }
 
+  /**
+   * The flight and the journey went back in time: the leg, its event and a call are those of that moment (journey-
+   * wiring.js), so an event that came since comes again at its time; nothing asked for since is waited for.
+   */
+  function onRewind() {
+    rewinds++;
+    planning = false;
+    airborneS = 0;
+  }
+
+  sim.on('rewind', onRewind);
   sim.ui.tapToClose(radio.element, tapAway);
   window.addEventListener('keydown', onKey);
 

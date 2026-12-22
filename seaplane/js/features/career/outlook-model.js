@@ -159,11 +159,14 @@ export function validBonus(bonus) {
   return { share: bonus.share, usd: Math.round(bonus.usd), reasons: Array.isArray(bonus.reasons) ? bonus.reasons.slice() : [], text: bonus.text, label: bonus.label };
 }
 
-/* ---- the conditions kept with the journey: { round, cards: { jobId: conditions } } ---- */
+/* ---- the conditions kept with the journey: { round, cards: { jobId: conditions } } ----
+ * The conditions kept for a card are written once and never changed, and the list of them is made anew when a card
+ * is added. Both are frozen to say so: the rewind's versions take a frozen object as a value and compare it with one
+ * look, twice a second, where walking a list of 40 cards would cost (state-versions-model.js). */
 
 /** Nothing kept yet. */
 export function createOutlook() {
-  return { round: 0, cards: {} };
+  return { round: 0, cards: Object.freeze({}) };
 }
 
 /** The kept conditions from what the store gave back; anything damaged is dropped. */
@@ -171,7 +174,9 @@ export function restoreOutlook(saved) {
   const out = createOutlook();
   if (!saved || typeof saved !== 'object' || !saved.cards || typeof saved.cards !== 'object') return out;
   out.round = Number.isFinite(saved.round) ? Math.max(0, Math.floor(saved.round)) : 0;
-  for (const id of Object.keys(saved.cards)) out.cards[id] = cleanConditions(saved.cards[id]);
+  const cards = {};
+  for (const id of Object.keys(saved.cards)) cards[id] = Object.freeze(cleanConditions(saved.cards[id]));
+  out.cards = Object.freeze(cards);
   return out;
 }
 
@@ -196,12 +201,14 @@ export function keptConditions(outlook, round, jobId) {
 export function cardConditions(outlook, round, jobId, look, keep) {
   if (outlook.round !== round) {
     outlook.round = round;
-    outlook.cards = {};
+    outlook.cards = Object.freeze({});
   }
   if (outlook.cards[jobId]) return { conditions: outlook.cards[jobId], added: false };
   const ids = Object.keys(outlook.cards);
-  if (ids.length >= keep) delete outlook.cards[ids[0]];
-  const conditions = cleanConditions(look());
-  outlook.cards[jobId] = conditions;
+  const cards = {};
+  for (let i = ids.length >= keep ? ids.length - keep + 1 : 0; i < ids.length; i++) cards[ids[i]] = outlook.cards[ids[i]];
+  const conditions = Object.freeze(cleanConditions(look()));
+  cards[jobId] = conditions;
+  outlook.cards = Object.freeze(cards);
   return { conditions, added: true };
 }

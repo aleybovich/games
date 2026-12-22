@@ -68,3 +68,14 @@ test('what later pieces saved is kept: unknown fields of the object and of a sit
   assert.equal(state.sites['1,-1'].tier, 2);
   assert.equal(serializeSites(state).sites['1,-1'].prosperity, 14);
 });
+
+test('a discovery is taken back (a rewind to before it): not discovered, and it can be discovered again', async () => {
+  const { createSites, isDiscovered, markDiscovered, undiscover } = await import('../../js/features/career/sites-model.js');
+  const state = createSites();
+  assert.equal(markDiscovered(state, '2,0', 1000), true);
+  assert.equal(markDiscovered(state, '1,-1', 2000), true);
+  assert.equal(undiscover(state, '1,-1'), true);
+  assert.deepEqual([isDiscovered(state, '1,-1'), isDiscovered(state, '2,0'), Object.keys(state.sites)], [false, true, ['2,0']]);
+  assert.equal(undiscover(state, '1,-1'), false, 'not discovered: nothing to take back');
+  assert.equal(markDiscovered(state, '1,-1', 3000), true, 'discovered again');
+});

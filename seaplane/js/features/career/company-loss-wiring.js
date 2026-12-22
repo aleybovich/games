@@ -58,6 +58,8 @@ export function createLossNotes(sim, journey, counting) {
 
   sim.ui.tapToClose(card.element, close);
   sim.on('frame', onFrame);
+  // a rewind to before a loss: that loss did not happen, its card goes at once (and one of that moment shows)
+  sim.on('rewind', onFrame);
 
   return { seen, dismiss };
 }

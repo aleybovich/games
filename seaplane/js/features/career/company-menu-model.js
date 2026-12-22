@@ -12,7 +12,7 @@ const INTRO = 'Give an aircraft you own to a captain. Captains start at Home doc
   + 'best-paying passengers, freight or scenic tour they can carry to a dock you have found: the same boards you '
   + 'see, so a job one takes is gone for you. You keep ' + SHARE_PERCENT + ' of their pay. They earn while you play: '
   + 'never while the game is closed, paused or in a menu. Rarely, in a strong crosswind, a captain wrecks an aircraft '
-  + 'near you: that aircraft is lost.';
+  + 'near you: that aircraft is lost. A rewind to before the wreck brings it back.';
 const NO_FREE_TEXT = 'No free aircraft. Buy one in the Hangar.';
 const FULL_TEXT = 'Three captains fly for ' + COMPANY_NAME + '. Take an aircraft back to assign another.';
 

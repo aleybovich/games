@@ -2,7 +2,7 @@
 // four dock hands in a chain while a float lies against the dock; at the destination UNLOAD has them carry it out and
 // stack it, and the job is paid when the last piece is on the dock. The pieces are the missions feature's (its
 // service's showCargo, never an import). Nothing of it is saved: a reset or rewind finishes a load under way (it is
-// aboard) and calls off an unloading (it is still aboard). Without the missions feature, or at a place with no deck
+// aboard, when the job is the one of the moment gone back to) and calls off an unloading (it is still aboard). Without the missions feature, or at a place with no deck
 // (a moored boat), it is the old way: loaded at once, paid on UNLOAD. Wiring only.
 import { RESCUE_DECK_STOP_M, RESCUE_LEAVE_M } from './config.js';
 import { CARGO_MODE, cargoLoad, cargoWords, isFreight } from './cargo-model.js';

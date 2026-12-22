@@ -5,7 +5,7 @@
 // the jobs and their rules are skill-model.js, what shows in the world and on the map skill-view.js.
 import {
   BOMBER_GROUND_MAX_M, BOMBER_GROUND_MIN_M, BOMBER_MAX_M, BOMBER_MIN_M, OUTPOST_BERTH_M, OUTPOST_FROM_SHORE_M, OUTPOST_MAX_M, OUTPOST_MIN_M,
-  OUTPOST_NAMES, OUTPOST_STOP_M, SKILL_PLAN_SALT,
+  OUTPOST_NAMES, OUTPOST_STOP_M, SKILL_PLAN_SALT, WORK_TASK_ID,
 } from './config.js';
 import { hashString, mixSeed, pick, seededRandom } from './rand-model.js';
 import { BOARD_SKILL_KINDS, noteDrop, seeSights, stageOf, stoppedNear } from './skill-model.js';
@@ -207,12 +207,53 @@ export function createSkills(sim, getWork) {
     return fire && fire.phase === 'fly' ? dropAction : null;
   }
 
+  /* ---- a rewind ---- */
+
+  /** The slot a rewind went back to, from its restore until the `rewind` event (the journey is back by then). */
+  let wentBackTo = null;
+
+  /** The water in the tank of a bomber job goes back with a rewind (sim.addRewindState); the fire's strength is the job's. */
+  const rewindState = {
+    create: () => ({ jobId: null, tank: 0, phase: 'scoop', drops: 0 }),
+    capture(slot) {
+      const fire = view.fire();
+      slot.jobId = fire ? view.fireJobId() : null;
+      if (!fire) return;
+      slot.tank = fire.tank;
+      slot.phase = fire.phase;
+      slot.drops = fire.drops;
+    },
+    restore(slot) {
+      wentBackTo = slot;
+    },
+  };
+
+  /**
+   * After a rewind the job in the slot is the one of that moment (journey-wiring.js): the world shows it at its stage
+   * of then, its fire and tank as they were, and the sightseers' comfort goes on from the score of then.
+   */
+  function onRewind() {
+    const kept = wentBackTo;
+    wentBackTo = null;
+    if (sim.activeTaskId() !== WORK_TASK_ID) return;
+    smoothJobId = null;
+    smooth = null;
+    moved = false;
+    const job = getWork().job;
+    shown.jobId = job && job.skill ? job.id : null;
+    shown.stage = stageOf(job);
+    view.rewound(shown.jobId ? job : null, kept);
+  }
+
   /** The task ends: nothing of the job stays in the world (it shows again on the next update). */
   function hide() {
     view.hide();
     shown.jobId = null;
     shown.stage = -1;
   }
+
+  sim.on('rewind', onRewind);
+  sim.addRewindState(rewindState);
 
   return { boardSkills, update, onLanding, stoppedAtSpot, pierDeck, comfort, bomber, action, hide };
 }

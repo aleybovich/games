@@ -151,8 +151,9 @@ export function install(sim) {
     clearAround(world, event.x, event.z, RESET_CLEAR_RADIUS_M);
   }
 
-  // Boats and whales are not rolled back by a rewind: clear them round the aircraft's restored
-  // position, as at a reset, so the pilot is never put back inside one.
+  // Boats and whales are not rolled back by a rewind (the one part of the world that is not: they carry nothing of
+  // the game's state, PLAN row 69): clear them round the aircraft's restored position, as at a reset, so the pilot is
+  // never put back inside one.
   function onRewind() {
     clearAround(world, sim.plane.pos.x, sim.plane.pos.z, RESET_CLEAR_RADIUS_M);
   }

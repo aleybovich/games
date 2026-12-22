@@ -11,6 +11,71 @@
     return from + (to - from) * share;
   }
 
+  /* ---- a body's flight kept and put back (a rewind: sim.addRewindState of whoever flies the body) ---- */
+
+  /** The fields of a flight state: the vectors and the quaternion (copied into), and the plain values (assigned). */
+  const STATE_VECTORS = [];
+  const STATE_VALUES = [];
+  (function sortStateFields() {
+    const fresh = newFlightState();
+    for (const key in fresh) (fresh[key] && typeof fresh[key].copy === 'function' ? STATE_VECTORS : STATE_VALUES).push(key);
+  })();
+
+  /** lastTouch and liftoff are records made anew at each touchdown and lift-off, never changed: kept as they are. */
+  function copyFlightState(from, to) {
+    for (let i = 0; i < STATE_VALUES.length; i++) to[STATE_VALUES[i]] = from[STATE_VALUES[i]];
+    for (let i = 0; i < STATE_VECTORS.length; i++) to[STATE_VECTORS[i]].copy(from[STATE_VECTORS[i]]);
+  }
+
+  /**
+   * A place for the whole flight of any body at one moment (body.capture fills it, body.restore puts it back): the
+   * flight state, the smoothed controls, the engine, the mass, the trim, and the hold the ground has on each float
+   * point. Made once; filling it allocates nothing (but the float points' places, the first time a body is kept in it).
+   */
+  function createBodySnapshot() {
+    return { st: newFlightState(), ctrl: { pitch: 0, roll: 0, yaw: 0 }, power: 1, mass: 0, trim: 0, grips: [], dryRunM: 0, dryS: 0 };
+  }
+
+  /** The first `count` grips of `from` into `to`. */
+  function copyGrips(from, to, count) {
+    for (let i = 0; i < count; i++) {
+      to[i].on = from[i].on;
+      to[i].x = from[i].x;
+      to[i].y = from[i].y;
+      to[i].z = from[i].z;
+    }
+  }
+
+  function captureBody(B, snapshot) {
+    copyFlightState(B.st, snapshot.st);
+    snapshot.ctrl.pitch = B.ctrl.pitch;
+    snapshot.ctrl.roll = B.ctrl.roll;
+    snapshot.ctrl.yaw = B.ctrl.yaw;
+    snapshot.power = B.power;
+    snapshot.mass = B.mass;
+    snapshot.trim = B.trim;
+    while (snapshot.grips.length < B.grips.length) snapshot.grips.push(createGroundGrip());
+    copyGrips(B.grips, snapshot.grips, B.grips.length);
+    snapshot.dryRunM = B.groundRun.dryRunM;
+    snapshot.dryS = B.groundRun.dryS;
+    return snapshot;
+  }
+
+  /** The body as the snapshot has it: a wreck since then flies again, floats aground are aground as they were. */
+  function restoreBody(B, snapshot) {
+    copyFlightState(snapshot.st, B.st);
+    B.ctrl.pitch = snapshot.ctrl.pitch;
+    B.ctrl.roll = snapshot.ctrl.roll;
+    B.ctrl.yaw = snapshot.ctrl.yaw;
+    B.power = snapshot.power;
+    B.mass = snapshot.mass;
+    B.trim = snapshot.trim;
+    releaseBodyFloats(B);
+    if (snapshot.grips.length >= B.grips.length) copyGrips(snapshot.grips, B.grips, B.grips.length);
+    B.groundRun.dryRunM = snapshot.dryRunM;
+    B.groundRun.dryS = snapshot.dryS;
+  }
+
   /**
    * A body flown by the core's flight model. spec: { massKg } (default 1900), { airframe } (js/api/airframes.js, the
    * Beaver's when left out) and the type's fit { powerScale, liftScale, dragScale } (factors on the engine's thrust,
@@ -80,6 +145,14 @@
       crash(reason) {
         crashBody(B, String(reason));
       },
+      /** Fills `snapshot` (sim.world.createBodySnapshot) with the whole flight as it is now; allocates nothing. */
+      capture(snapshot) {
+        return captureBody(B, snapshot);
+      },
+      /** Puts the flight back as `snapshot` has it (a rewind): the same place, speed, attitude, controls and engine. */
+      restore(snapshot) {
+        restoreBody(B, snapshot);
+      },
     };
     return handle;
   }
@@ -95,6 +168,7 @@
 
   Object.assign(SIM.world, {
     createAircraftBody: createBodyHandle,
+    createBodySnapshot: createBodySnapshot,
     aircraftCopy: aircraftCopy,
   });
 })();

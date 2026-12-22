@@ -146,9 +146,10 @@ function helpTrouble(){
 
 function helpRewind(w){
   return {id:'rewind',title:'Rewind',open:false,items:[
-    {term:'After a crash',text:'{Rewind 30 s} on the crash screen puts you back half a minute earlier, job and all. The flight goes on at once.'},
+    {term:'After a crash',text:'{Rewind 30 s} on the crash screen puts you back half a minute earlier. The flight goes on at once.'},
     {term:'While flying',text:'Open the menu: {Rewind 30 s} is next to {Resume}'+w.key('or press `R`')+'.'},
-    {term:'The cost',text:'A job flown with a rewind gets no landing tip.'},
+    {term:'What goes back',text:'Everything: your money, your job, the boards, Coast Air and the other aircraft are as they were at that moment. What came after it did not happen.'},
+    {term:'The cost',text:'A job flown with a rewind gets no landing tip, and a crash ends your streak.'},
   ]};
 }
 

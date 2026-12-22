@@ -30,6 +30,7 @@ import {
   acceptJob, arriveAt, beginWork, crashOutcome, deliverJob, earn, loseJob, noteCrash, noteLanding, noteRewind, pay, restoreWork,
   spend, towOutcome,
 } from './work-model.js';
+import { createWorldRewind } from './world-rewind-model.js';
 
 const FUEL_REAL = 'real';
 const TROUBLE_LEAK = 'leak';
@@ -109,17 +110,12 @@ export function createJourney(sim, state, save, docks, discovery, level, skills)
     if (sinceSaveS >= SAVE_EVERY_S) saveHere();
   }
 
-  /** The fuel still to settle goes back with a rewind, like the fuel in the tank (a refill is not charged twice). */
-  const rewindState = {
-    create: () => ({ working: false, fuelDueKg: 0 }),
-    capture(slot) {
-      slot.working = working();
-      slot.fuelDueKg = work.fuelDueKg;
-    },
-    restore(slot) {
-      if (slot.working && working()) work.fuelDueKg = slot.fuelDueKg;
-    },
-  };
+  /**
+   * The whole journey goes back with a rewind (ARCHITECTURE 4.18, *A rewind takes the whole world back*): the money,
+   * the job, the claims, the hangar, the events, Coast Air with its clock, captains and losses. Recorded only while
+   * the work game flies; a history of another task holds nothing of it.
+   */
+  const worldRewind = createWorldRewind(work, working);
 
   /* ---- money ---- */
 
@@ -494,11 +490,46 @@ export function createJourney(sim, state, save, docks, discovery, level, skills)
     saveNow();
   }
 
-  function onRewind() {
+  /**
+   * What the aircraft carries is the journey's again: a load taken on after the moment gone back to comes off, and
+   * equip() puts on what is missing (a job delivered since is aboard again).
+   */
+  function loadAsJourney() {
+    const service = aircraft();
+    if (!service) return;
+    const job = work.job;
+    const wantedKg = job ? loadAboardKg(job) : 0;
+    const labels = new Set(service.payload().items.map(item => item.label));
+    labels.delete(SURVIVOR_CARGO_LABEL); // equip() takes the survivors off when no rescue has them aboard
+    for (const label of labels) {
+      const mine = !!job && label === job.label && cargoAboardKg(service, label) <= wantedKg + CARGO_EPSILON_KG;
+      if (!mine) service.unload({ label });
+    }
+    // the flight is where it was at that moment: an airframe put on again does not move it at the home berth
+    const [x, z] = [plane.pos.x, plane.pos.z];
+    equip();
+    plane.pos.x = x;
+    plane.pos.z = z;
+  }
+
+  /**
+   * The flight went back in time, and the whole journey with it (worldRewind: the money, the job, the claims, the
+   * hangar, Coast Air). What does not go back is the price of a rewind: the job aboard is marked as flown with a
+   * rewind (no tip; so is a job taken since, when it is taken again: work-model.js noteRewind), and a crash that was
+   * rewound still ended the streak. The save on disk is the journey gone back to, at once; a message on the screen
+   * may tell of something that has not happened now, so it goes.
+   */
+  function onRewind(info) {
     if (!working()) return;
-    noteRewind(work);
+    const back = worldRewind.takeBack();
+    noteRewind(work, back);
+    if (info && info.crashed) work.streak = 0;
     work.crashPending = false;
+    if (back) loadAsJourney();
     saveHere();
+    if (!back || !back.changed) return;
+    sim.ui.toast(null);
+    if (back.moneyUsd !== 0) sim.emit('career:money', { money: work.money, change: -back.moneyUsd, reason: 'rewind' });
   }
 
   /** What giving up after a crash costs at the Work level (never more than the money in hand). */
@@ -543,7 +574,7 @@ export function createJourney(sim, state, save, docks, discovery, level, skills)
   });
   // the menu may be up already (the features installed after the game had loaded)
   showOnMenu();
-  sim.addRewindState(rewindState);
+  sim.addRewindState(worldRewind.part);
 
   return {
     work,
@@ -575,5 +606,6 @@ export function createJourney(sim, state, save, docks, discovery, level, skills)
     saveHere,
     earn: earnMoney,
     spend: spendMoney,
+    versionsMade: worldRewind.versionsMade,
   };
 }

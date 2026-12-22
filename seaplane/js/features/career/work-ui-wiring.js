@@ -167,11 +167,11 @@ export function createWorkUi(sim, journey, docks, actions, company) {
     if (slipLeftS <= 0) hideSlip();
   }
 
-  /** On the crash screen: what each way out costs, in one line. */
+  /** On the crash screen: what each way out does and costs, in one line. A rewind takes the whole world back. */
   function crashNote() {
     const where = work.lastDock ? work.lastDock.name : 'the last dock';
     const lost = work.job ? ' and the job is lost' : '';
-    return 'Work: Rewind and fly on' + (work.job ? ' with your job' : '') + ', or be towed to ' + where + ': repairs '
+    return 'Work: Rewind puts everything back as it was, or be towed to ' + where + ': repairs '
       + money(journey.repairUsd()) + lost + '.';
   }
 
@@ -184,6 +184,7 @@ export function createWorkUi(sim, journey, docks, actions, company) {
   sim.on('job:done', showSlip);
   sim.on('frame', onFrame);
   sim.on('menu:open', hideSlip);
+  sim.on('rewind', hideSlip); // the delivery it tells of may be one not made yet
   sim.on('result:show', onResult);
 
   return { setChip, hideSlip, refresh: () => section.refresh(), openBoard };

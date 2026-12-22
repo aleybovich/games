@@ -2,8 +2,8 @@
 // board; Take loads the aircraft and sets the objective and target; UNLOAD at the destination's berth pays
 // and shows the pay slip (a tip for a smooth landing, the streak, the fuel put in); the journey is saved
 // anywhere and resumed where it was; boards are the same after a reload and post on played time, whoever delivers;
-// a crash rewound keeps the job (its card stays taken), given up it costs a repair and the job (back on its board); a
-// tow; free flight and missions leave it alone.
+// a crash rewound keeps the job taken before the moment gone back to (its card stays taken; the clock goes back with
+// the flight), given up it costs a repair and the job (back on its board); a tow; free flight and missions leave it alone.
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -399,7 +399,7 @@ test('a crash: rewinding keeps the job (no tip, the streak is over); giving up c
   assert.ok(crashed.job, 'not lost while a rewind is possible');
   assert.equal(crashed.streak, 0, 'a crash ends the streak');
   const note = await game.evaluate(() => document.getElementById('result').innerText);
-  assert.match(note, new RegExp('Work: Rewind and fly on with your job, or be towed to ' + second.dest.name + ': repairs \\$150 and the job is lost\\.'));
+  assert.match(note, new RegExp('Work: Rewind puts everything back as it was, or be towed to ' + second.dest.name + ': repairs \\$150 and the job is lost\\.'));
   await screenshotBoth('career-crash');
 
   await game.evaluate(() => window.SeaplaneSim.rewind(30));
@@ -409,11 +409,12 @@ test('a crash: rewinding keeps the job (no tip, the streak is over); giving up c
   assert.equal(rewound.job.rewound, true, 'and costs its landing tip');
   assert.equal(rewound.work.crashPending, false);
   assert.equal(rewound.money, state0.money, 'a rewind costs no money');
-  // the rewind takes back neither the job nor the played time: its card stays taken, so it cannot be had twice
+  // the job was taken before the moment gone back to: it is aboard and its card stays taken, so it cannot be had
+  // twice; the played-time clock the boards post on goes back with the flight (PLAN row 69)
   const originBoard = () => window.SeaplaneSim.service('career').board(window.jobOrigin).then(board => board.jobs.map(job => job.id));
   await game.evaluate(id => { window.jobOrigin = id; }, third.origin.id);
   assert.ok(!(await game.evaluate(originBoard)).includes(third.id), 'the job aboard is not on its board after the rewind');
-  assert.ok(rewound.clockS >= crashed.clockS, 'the played-time clock the boards post on never goes back');
+  assert.ok(rewound.clockS < crashed.clockS, 'the played-time clock goes back with the flight');
 
   await game.evaluate(() => window.SeaplaneSim.world.crash('Hit a test pylon'));
   await game.advance(2.5);

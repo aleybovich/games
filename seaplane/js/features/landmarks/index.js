@@ -6,6 +6,7 @@
 import { LOG_ENTRY_TYPE, LOOK_EVERY_S, MAP_SETTING, RANGE_SETTING, SIGHTS_MAX_M, STORE_KEY, TOAST_S } from './config.js';
 import {
   foundCount, foundIds, isFound, isSite, landmarksInRange, markFound, parseLandmarkId, restoreFinds, savedFindsSummary, serializeFinds,
+  unfind,
 } from './discovery-model.js';
 import { findReport, kindWord, landmarkName, sightOf, sightingReport, siteWord } from './names-model.js';
 import { createLandmarkLayer } from './map-view.js';
@@ -22,6 +23,8 @@ export function install(sim) {
   /** The cabin records of the settlements sighted from the air, by id. */
   const sighted = new Map();
   let sinceLookS = 0;
+  /** What was found in this session, in the order found: a rewind takes back what was found after its moment. */
+  const session = [];
 
   const range = sim.ui.addSetting({
     id: RANGE_SETTING.id, label: RANGE_SETTING.label, options: RANGE_SETTING.options, default: RANGE_SETTING.default,
@@ -84,6 +87,7 @@ export function install(sim) {
   function find(record) {
     if (!markFound(state, record.id, Date.now())) return;
     found.set(record.id, record);
+    session.push(record.id);
     save();
     announce(record);
     sim.emit('landmark:found', describe(record));
@@ -93,6 +97,7 @@ export function install(sim) {
   function sight(site) {
     if (!markFound(state, site.id, Date.now(), true)) return;
     sighted.set(site.id, site);
+    session.push(site.id);
     save();
     const name = siteName(site);
     const report = sightingReport(site, name);
@@ -123,6 +128,30 @@ export function install(sim) {
     sinceLookS = 0;
     look();
   }
+
+  /**
+   * A find goes back with a rewind (ARCHITECTURE 4.6 *Rewind*, the whole world): a snapshot keeps how many finds this
+   * session had; going back, the later ones are not found (off the map, saved at once) and are found again when the
+   * aircraft comes by. The logbook's entry is a record of the flying and stays.
+   */
+  sim.addRewindState({
+    create: () => ({ finds: 0 }),
+    capture(slot) {
+      slot.finds = session.length;
+    },
+    restore(slot) {
+      if (session.length <= slot.finds) return;
+      while (session.length > slot.finds) {
+        const id = session.pop();
+        if (!unfind(state, id)) continue;
+        found.delete(id);
+        sighted.delete(id);
+      }
+      sinceLookS = 0;
+      save();
+      sim.ui.toast(null); // the note of a find that did not happen
+    },
+  });
 
   loadFound();
   sim.on('frame', onFrame);

@@ -7,7 +7,7 @@
 // the rules are company-model.js and captain-model.js, when an aircraft shows company-visual-model.js, what a wreck
 // costs company-loss-model.js (told by company-loss-wiring.js), what the view shows company-menu-model.js, the drawing
 // company-view.js and company-map-view.js.
-import { CONVERTED_NOTE_S, HOLD_MAX_S, NOTE_KIND, NOTE_S, VISUAL } from './company-config.js';
+import { CAPTAIN, CONVERTED_NOTE_S, HOLD_MAX_S, NOTE_KIND, NOTE_S, VISUAL } from './company-config.js';
 import { captainNow, decide } from './captain-model.js';
 import {
   advanceCompany, assignBlock, assignCaptain, captainAircraftIds, captainOfAircraft, placeAtHome, takeBack,
@@ -414,8 +414,8 @@ export function createCompany(sim, journey, docks, discovery) {
 
   /**
    * The aircraft in the world flies on: gone, too far (back to being only the leg), or given its next flight. One
-   * taken away by a reset or a rewind (the traffic clears the aircraft round the player) is shown again where its leg
-   * now puts it (show). A wreck never comes here: its captain went with it (onWreck).
+   * taken away by a reset (the traffic clears the aircraft round the player) is shown again where its leg now puts it
+   * (show). A wreck never comes here: its captain went with it (onWreck).
    */
   function follow(service, captain, visual, now) {
     const aircraft = seen.get(visual.id);
@@ -487,8 +487,9 @@ export function createCompany(sim, journey, docks, discovery) {
   /**
    * The traffic tells of a wreck: when it is a captain's aircraft in the world, that aircraft is lost (company-loss-
    * model.js loseAircraft), at once and saved at once: the aircraft leaves the fleet, the captain goes, the leg under
-   * way is not paid. So only an aircraft in the world can be lost, and a rewind brings none back (a collision wrecks
-   * the player too: only the player's own aircraft comes back). The wreck is left to the traffic, which keeps it a
+   * way is not paid. So only an aircraft in the world can be lost. A rewind to before the wreck brings it back with
+   * everything else (the journey is rewind state: journey-wiring.js; a collision wrecks the player too, and the
+   * rewind from that crash screen brings back both aircraft). The wreck is left to the traffic, which keeps it a
    * while as any wreck; the losses' card tells the player when play goes on.
    */
   function onWreck(event) {
@@ -587,6 +588,72 @@ export function createCompany(sim, journey, docks, discovery) {
     waitUntil.clear();
     seen = new Map();
     lookS = VISUAL.CHECK_EVERY_S; // look at once
+  }
+
+  /* ---- a rewind: the company goes back with the journey; here, which aircraft in the world is whose ---- */
+
+  function createVisualSlot() {
+    return { used: false, captainId: '', id: '', run: 0, fromId: '', toId: '', parked: false, retryAtS: 0, retries: 0, wayBack: null };
+  }
+
+  function keepVisual(captainId, visual, slot) {
+    slot.used = true;
+    slot.captainId = captainId;
+    slot.id = visual.id;
+    slot.run = visual.run;
+    slot.fromId = visual.fromId;
+    slot.toId = visual.toId;
+    slot.parked = visual.parked === true;
+    slot.retryAtS = visual.retryAtS || 0;
+    slot.retries = visual.retries || 0;
+    slot.wayBack = visual.wayBack || null; // a way worked out once, never changed
+  }
+
+  function visualOf(slot) {
+    return { id: slot.id, run: slot.run, fromId: slot.fromId, toId: slot.toId, parked: slot.parked, retryAtS: slot.retryAtS,
+      retries: slot.retries, wayBack: slot.wayBack };
+  }
+
+  /**
+   * The journey's own rewind state (journey-wiring.js) takes the company back: the clock, the captains, their legs,
+   * the claims, the money, the losses. The traffic's takes each aircraft in the world back to where it was (4.26).
+   * This keeps what joins the two: which traffic aircraft is which captain's and on which leg, for each snapshot.
+   */
+  const rewindState = {
+    create: () => Array.from({ length: CAPTAIN.MAX }, createVisualSlot),
+    capture(slots) {
+      const captains = company().captains;
+      let n = 0;
+      for (let i = 0; i < captains.length && n < slots.length; i++) {
+        const visual = visuals.get(captains[i].id);
+        if (visual) keepVisual(captains[i].id, visual, slots[n++]);
+      }
+      for (; n < slots.length; n++) slots[n].used = false;
+    },
+    restore(slots) {
+      clearWorld();
+      warmed.clear();
+      pendingS = 0;
+      known = null; // a cabin found since is not found any more
+      for (const slot of slots) if (slot.used) visuals.set(slot.captainId, visualOf(slot));
+    },
+  };
+
+  /**
+   * After a rewind, when every state is back (the `rewind` event): the company and the traffic must agree. An
+   * aircraft the traffic no longer has is forgotten (it is shown again from its leg's flight at the next look), and a
+   * company aircraft in the world that is no captain's now is taken out.
+   */
+  function agreeWithTraffic() {
+    const service = traffic();
+    const there = service ? readAircraft(service) : new Map();
+    const mine = new Set();
+    for (const [captainId, visual] of [...visuals]) {
+      const captain = company().captains.find(item => item.id === captainId);
+      if (captain && there.has(visual.id)) mine.add(visual.id);
+      else visuals.delete(captainId);
+    }
+    for (const [id, aircraft] of there) if (!mine.has(id) && !aircraft.crashed) service.remove(id); // a wreck lies its time
   }
 
   /* ---- assigning and taking back ---- */
@@ -732,6 +799,8 @@ export function createCompany(sim, journey, docks, discovery) {
   sim.on(TRAFFIC_CRASH, onWreck);
   sim.on('task:start', clearWorld);
   sim.on('task:end', clearWorld);
+  sim.on('rewind', agreeWithTraffic);
+  sim.addRewindState(rewindState);
   sim.on('cabin:discovered', () => {
     known = null;
   });

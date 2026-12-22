@@ -51,4 +51,6 @@
     /** { create() -> slot, capture(slot), restore(slot) }: a feature's state that goes back with a rewind -> remove() */
     addRewindState: addRewindState,
   });
+  // which aircraft the pilot chased at each moment goes back with the flight (js/api/map-aircraft.js `rewound`)
+  addRewindState(SIM.map.chaseRewindState);
 })();

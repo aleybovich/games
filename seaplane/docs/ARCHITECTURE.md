@@ -899,11 +899,23 @@ golden flights are the same bit for bit.
   `restore` gets the slot rewound to, after the core state is back and before `rewind` is emitted. Registering
   clears the history (register at install). Errors are caught and logged. Then `rewind` `{ fromTime, toTime,
   seconds, crashed }` is emitted for everything else that wants to react (sim times in s). The aircraft
-  feature registers the fuel (an engine that ran dry since runs again; at Fuel & weight Off the fuel stays the
-  default; a mission's engine failure and the cargo stay as they are); the flight log treats a rewind like a
+  feature registers the fuel and the trouble (an engine that ran dry or quit rough since runs again, a leak that
+  began since is gone; at Fuel & weight Off the fuel stays the default; a mission's engine failure and the cargo
+  stay as they are); the flight log treats a rewind like a
   reset where the aircraft is now (a landing being judged is dropped; the crash stays logged). The wind needs
   nothing: gusts and drift are functions of the sim time, and its terrain look-up starts afresh when the
   time goes back. The Real sea state is not rolled back (it eases slowly anyway).
+- *The whole world* (PLAN row 69; the owner: "All game state should be tracked so everything should rewind to that
+  state"). After a rewind to a moment the game is in the state it had at that moment, as one world. Each part is a
+  `sim.addRewindState` state of its owner: the work game's whole journey with Coast Air (4.18, *A rewind takes the
+  whole world back*), the docks found (4.18), the air traffic and the captains' aircraft in the world (4.26, *A
+  rewind*), the aircraft's fuel and trouble (4.14), the day's clock (4.19), the landmarks and settlements found (4.24: one found since is not found, is off the map
+  and out of the save, and is found again when flown past), the chase (4.9: which aircraft was
+  chased; a chase that a wreck ended since is on again, one of an aircraft that is not in that world ends with no
+  note, the pilot's own pick or drop stays). **What does not go back**, on purpose: the records of what was flown
+  (the logbook's entries, the crash and its debrief), the mark "flown with a rewind" on a job and a streak that a
+  crash ended (4.18: the price of a rewind), the settings, and the wildlife (boats and whales carry no game state;
+  they are cleared round the aircraft, 4.16).
 - *Exact.* With the same controls, a rewound flight flies the same trajectory again bit for bit (checked in
   `tests/e2e/rewind.test.js`, still air).
 
@@ -1471,6 +1483,8 @@ sim.map.followAircraft() -> record | null                     the one chased as 
                                                               gone or a wreck (the HUD calls it, 15 times a second)
 sim.map.aircraftLost(id, reason) -> true when a chase ended   the feature tells that its aircraft `id` is gone for
                                                               good ('wrecked' | 'moored' | 'left' | 'gone')
+sim.map.chaseRewindState                                      the chase as rewind state (the core registers it:
+                                                              js/api/tasks.js); nothing a feature calls
 ```
 
 **Layers.** `draw` runs on every map redraw (about 15 times a second while the map is visible, and on the next
@@ -1583,7 +1597,12 @@ draws aircraft on the map (the traffic, 4.26; the work game's company, 4.18.4) a
   with one short toast when `followAircraft` finds the aircraft a wreck ("LN-ZSH is wrecked. Chase ended."), no
   longer among the entries (seen last in the air: "... flew out of range."; on the water: "... moored and went
   away."; one known only by its track: "... is no longer on the map."), or when its feature says so
-  (`aircraftLost`). An entry that is still listed but has no place for a moment (`shown` false: a captain whose next
+  (`aircraftLost`). **After a rewind** (PLAN row 69; `js/api/map-aircraft.js` `rewindState`, `rewound`, run on the
+  `rewind` event when every feature's aircraft are those of that moment) the chase agrees with the world gone back
+  to: when the last chase ended by itself after that moment (a wreck, moored and gone, out of range; a snapshot
+  keeps the count of chases ended), it is on again if that aircraft is among the entries again, and its note is hidden; a chase of an aircraft that is not in that world ends as
+  `'cleared'`, with no note; what the pilot picked or dropped since stays as the pilot left it (a choice, not a
+  state of the world). An entry that is still listed but has no place for a moment (`shown` false: a captain whose next
   flight's track is not at hand yet) keeps its chase waiting: the marker hides, the lines say "no position now".
   A captain keeps one id (`captain:<id>`) whether its aircraft is in the world or not, so its chase goes on through
   both changes. Event `map:chase`: `{ id, aircraft, reason }` (`'picked'`; with `id` null `'dropped'`, `'cleared'`,
@@ -2371,7 +2390,8 @@ remove(id)  clearSpawned()   take hand-placed things away again
   need water 4 m deep with no shore within 45 m. Nothing that can be hit is placed within 1 km
   of `sim.world.home` or in the take-off lane ahead of it (3.2 km by 800 m), and a `reset`
   clears boats and whales within 320 m of the aircraft until it has left the area; so does a `rewind`
-  (boats and whales are not rolled back), so the pilot is never put back inside one.
+  (boats and whales are the one part of the world a rewind does not take back: they hold nothing of the game's
+  state, and cannot be lost or paid; PLAN row 69), so the pilot is never put back inside one.
 - **Hand-placed** things count toward the caps (the farthest automatic one of the kind makes room)
   and stay until removed or the setting goes Off.
 - Views: one THREE mesh per vessel (one shared geometry per variant, one draw call), named
@@ -2678,14 +2698,14 @@ companyDocks()       -> the docks a captain may fly to: home and the cabins foun
   - **Jobs are posted on played time, not on deliveries** (`posting-model.js`, pure; PLAN row 60). Each place on a
     board is a **slot**. A slot posts a new card every `BOARD_SLOT_S` (300 s) of the company's clock
     (`work.company.clockS`, 4.18.4: the time flown in the work game, with captains or none; it stands still in a
-    menu, on pause and on a wreck, and a rewind does not take it back). The slots of a dock are out of step by a
+    menu, on pause and on a wreck; a rewind takes it back with the flight). The slots of a dock are out of step by a
     fraction of that (`slotPhase`, from the journey's seed, the dock and the place), so a board changes one card at
     a time. The slot's **round** is `floor(clockS / BOARD_SLOT_S + phase)` (`slotRound`, `slotRounds`); at clock 0
     every slot is in round 0. `nextPostS` and `nextBoardPostS` say when a slot and a board post next.
   - **A card** is drawn alone from `mixSeed(journey seed, dock id, the slot's round, place)` (`board-model.js`
     `boardAt` with `rounds`, one per place), so a slot's new card never changes another's. Its id is
     `dock/round/place` ("3,-1/12/0"; `readJobId`, `isPosted`, `isOver`). The same journey and the same played time give
-    the same boards; a reload or a rewind shows the same cards. The board does not change while the menu is open:
+    the same boards; a reload shows the same cards, and a rewind the cards of the moment gone back to. The board does not change while the menu is open:
     the clock stands still there, so a card the player sees can be taken, unless the player's own purchase changes
     the boards (below).
   - **Destinations** (`slotDest`). The dock's destinations, in a seeded order, are dealt out to the slots like cards
@@ -2698,7 +2718,7 @@ companyDocks()       -> the docks a captain may fly to: home and the cabins foun
   - **The board is shared** with Coast Air's captains (4.18.4, `board-claims-model.js`). A card taken, by the player
     (`accept`) or a captain, is **claimed**: gone from the board for all until its slot posts the next card. A job
     handed back or lost in a crash that is given up is released: it is on its board again while its slot still
-    posts it. A rewind takes back neither the job nor the claim, so a card cannot be had twice. A board whose cards
+    posts it. A rewind takes the job and the claim back together (below), so a card cannot be had twice. A board whose cards
     are all taken says when the next one is posted: "Every job here is taken. The next one is posted in about 3 min
     of play (the clock stands still in this menu)." (`menu-model.js`, `journey.nextPostInS`).
 - **Pay** (`pay-model.js`): supplies `50 + 15 x km x kg / 100`, passengers `50 + 14 x km x seats`, times the
@@ -2711,8 +2731,55 @@ companyDocks()       -> the docks a captain may fly to: home and the cabins foun
   prints the jobs to the radio and the Sea Eagle; `tests/unit/career-balance.test.js` holds the targets. Run it after
   changing a number here or in `hangar-config.js`.
 - **Fuel** is automatic. At Fuel & weight Real the tank is filled whenever the aircraft comes to rest at a berth;
-  the kg put in are remembered (`fuelDueKg`, kept through a rewind by a `sim.addRewindState` state) and charged at
-  `FUEL_USD_PER_KG` on the next slip. At Off nothing burns and the slip has no fuel line.
+  the kg put in are remembered (`fuelDueKg`; it goes back with the journey, as the fuel in the tank does with the
+  flight) and charged at `FUEL_USD_PER_KG` on the next slip. At Off nothing burns and the slip has no fuel line.
+- **A rewind takes the whole world back** (PLAN row 69; 4.6 *Rewind*). The journey (`work`: the money, the job
+  aboard, the last slip, the streak, the fuel to pay, the hangar with its fleet, upgrades and paint, the weather
+  outlook, the event and the distress call, and the whole of Coast Air: its clock, captains, legs, claims, earnings
+  and losses) is one `sim.addRewindState` state (`world-rewind-model.js`, pure, on `state-versions-model.js`, pure).
+  - *Mechanism: versions.* The journey is plain data that changes rarely (a delivery, a captain's choice, a
+    purchase), while a snapshot is taken twice a second. So a snapshot holds a **reference** to a frozen deep copy
+    of the journey (a version) and the few numbers that move in every frame (`MOVING_PATHS`: the company's clock,
+    the time flown toward an event, a call's time left, the sightseers' comfort). `createVersions(skip).take(work)`
+    compares the journey with the last version field by field (`sameState`: no object is made; skipping the moving
+    numbers and what the journey only copies from the flight at each save: `where`, `fuelKg`, `trouble`) and makes
+    a new copy **only when something changed**. Everything in the journey is covered because the whole object is
+    compared and copied: a field added later needs no code here. **An object the game has frozen is a value**
+    (`isValue`: frozen, with only values in it): it cannot change, so the version holds the very object, a restore
+    gives it back, and the comparison ends at it with one look. The records that are written once are frozen by
+    their models for this (the berth `lastDock`; a captain's dock, its leg's docks, job and flight marks; the
+    weather kept for a card, and the list of those, which is made anew when a card is added), so the walk reads
+    only what can change. A change made in a menu (a purchase, a job taken)
+    is in the next snapshot, which is taken at the start of the next frame of flight; a rewind across a menu visit
+    or from the pause menu takes it back.
+  - *Cost* (`tools/measure-rewind.mjs`: in the browser, three captains at work, four other aircraft in the world, 40
+    weather cards kept, every part of the snapshot together): a snapshot takes 0.03 ms (before this row 0.002 ms),
+    twice a second, so 0.001 ms a frame on average. No object and no array is made. The engine boxes the numbers
+    that are not small integers as generic code reads them (12 bytes each, gone at the next collection): 2.8 kB a
+    snapshot (0.2 kB the player's aircraft, as before this row; 0.5 kB the journey; 0.5 kB each other aircraft). A
+    snapshot after a change makes the version: 9 kB and 0.07 ms, a few times a minute. 81 snapshots hold at most
+    81 versions (40 s).
+  - *Restore.* `restoreInto(work, version)` makes the same `work` object the version again (every part reads its
+    sub-objects from `work` each time; a detached old sub-object, such as an event a scene still holds, is never the
+    journey's again, so scenes and late answers drop themselves by their identity checks). Then on `rewind`
+    (`journey-wiring.js` `onRewind`): the aircraft is fitted and loaded as that journey says (`loadAsJourney`: a
+    load taken on since comes off, a job delivered since is aboard again; passengers who waited at that moment wait
+    on their dock again; an unloading under way is called off), the journey is **saved at once** (so the save on
+    disk, and with it an export to another device, 4.27, is the moment gone back to), a message on the screen is
+    hidden when the journey changed, and `career:money` `{ reason: 'rewind' }` tells the money moved.
+  - *What it means in play.* A job taken after that moment is on its board again and its claim is gone (the player
+    or a captain can take it, once). A job delivered after it is aboard again and not paid; delivered again it is
+    paid once. Money earned or spent since is not earned or spent: **a purchase since is undone** (the aircraft,
+    upgrade or paint is not owned and its price is back; a purchase is made at rest at a dock, so the flight state
+    of that moment fits the aircraft of that moment). A dock found since is not found (`discovery-wiring.js`: the
+    cabins found in this session are a list, a snapshot keeps its length; `sites-model.js` `undiscover`).
+  - **What a rewind does not take back** (the price of a rewind, kept on purpose): the job aboard after it is
+    marked `rewound` (no landing tip, no skill tip); a job that was aboard before the rewind and is on its board
+    again keeps that mark when taken again (`work.rewoundIds`, the newest 12; `noteRewind`, `acceptJob`); a crash
+    that was rewound still ended the streak (`onRewind` sets it to 0 when `crashed`; a rewind with no crash gives
+    the streak of that moment). The logbook's entries (a job delivered, a dock found) and the events already told
+    (`job:done`, `company:delivered`, `cabin:discovered`) are records of what happened: they are not withdrawn, and
+    a thing done again is told and logged again.
 - **The task.** `start` puts the aircraft where the journey stands (`ctx.placeOnWater` / `placeAirborne` from
   the saved pose; a new journey starts at home with `START_MONEY_USD`), sets the crew to the pilot alone and
   fits the hangar's aircraft. The action button (owner: the task) offers one thing at a time, the first that
@@ -2771,9 +2838,11 @@ companyDocks()       -> the docks a captain may fly to: home and the cabins foun
     m to go" or "Hold still: your passengers are coming aboard" (`dockWords`; once a float lies against the deck
     the gap words stay away while they keep going, though the float rides a little off it). When the last is in:
     `journey.passengersIn()` (aboard, equip, save) and a toast, "Your 3 anglers are aboard. Now to Heron Arm".
-  - *Put somewhere* (a `reset`: a reload, a tow, a debug reset; a `rewind`) while they wait: within
+  - *Put somewhere* (a `reset`: a reload, a tow, a debug reset) while they wait: within
     `PASSENGERS_NEAR_DOCK_M` (120 m) of the dock they come down to it again; anywhere else they came along and are
-    in (`boardedByMove`). So a test that teleports to the destination finds them aboard.
+    in (`boardedByMove`). So a test that teleports to the destination finds them aboard. A `rewind` moves nobody:
+    the people shown go, and the job of that moment says whether they are aboard or wait on their dock, where they
+    come down again.
   - *Delivered* (`job:done`, pay unchanged and at once): they get out where the aircraft lies against the
     destination's dock ("Lay a float against the dock: …" / "Hold still: your passengers are getting out" as the
     objective's notice until they are on the deck), walk off up it and are disposed once gone, or once the
@@ -2794,10 +2863,11 @@ companyDocks()       -> the docks a captain may fly to: home and the cabins foun
   being loaded or unloaded) has them carry it out, and `journey.deliver()` pays when the last piece is stacked
   (`career.unload()` of the service still pays at once). The stack stays on that dock until the aircraft is 400 m
   away. Nothing of it is saved: a `reset` or `rewind` finishes a load under way and calls off an unloading (it is
-  aboard either way); a job lost or done takes the scene away. Without the missions service, or at a place with no
+  aboard either way, when the job of the moment gone back to is that job); a job lost or done takes the scene away. Without the missions service, or at a place with no
   deck (a moored boat), a load goes on at once and UNLOAD pays at once.
-- **Crash, rewind, tow.** The crash screen gets a note with the repair price (`sim.ui.resultNote`). Rewinding
-  costs nothing but the landing tip. Giving up (Fly again, or leaving) loses the job and charges the repair
+- **Crash, rewind, tow.** The crash screen gets a note with the repair price (`sim.ui.resultNote`: "Work: Rewind
+  puts everything back as it was, or be towed to …"). Rewinding takes the whole journey back to that moment (above)
+  and costs nothing but the landing tip and the streak. Giving up (Fly again, or leaving) loses the job and charges the repair
   (`REPAIR_USD` times the level's factor, never more than the money in hand); the aircraft is back at the last
   dock with a full tank on the house (a fuel leak stays until it is mended). Away from every berth the Work tab offers a tow to the last dock (`TOW_USD`,
   `towPrice` in `menu-model.js`; `journey.tow()` returns the dollars charged, which the toast shows). Brought to a
@@ -2909,7 +2979,7 @@ companyDocks()       -> the docks a captain may fly to: home and the cabins foun
   at every berth, purchase and delivery, on pause, and every `SAVE_EVERY_S` of flight.
 - **Events.** `job:accepted` `{ job }`; `job:done` `{ job, slip, money }`; `job:lost` `{ job, reason: 'crash' |
   'dropped' }`; `career:money` `{ money, change, reason: 'start' | 'job' | 'repair' | 'tow' | 'hangar' | 'earn' |
-  'spend' | the caller's }`; `career:bought` `{ id, hangar }`; `career:call` `{ state: 'offer' | 'taken' |
+  'spend' | 'rewind' (the money of the moment gone back to) | the caller's }`; `career:bought` `{ id, hangar }`; `career:call` `{ state: 'offer' | 'taken' |
   'passed', count?, kind? }`; `rescue:done` `{ count, paid, at }`; `company:assigned` `{ captain }`,
   `company:delivered` `{ kind, captainId, name, aircraftId, job, from, to, payUsd, shareUsd, atS }` and
   `company:released` `{ captain, job, shareUsd }` (4.18.4; the money comes with `career:money` reason `'company'`),
@@ -2989,7 +3059,8 @@ old missions became; their people and places come from the missions service (4.1
     "Smooth landing (88)" or "Few drops (75)" (line id `skill`); then the streak and the fuel as before.
 - **Saved** with the job: `work.job.skill`, `job.landingScore`.
   - The sights seen, the people aboard, the fire's strength and the comfort survive a reload.
-  - A rewind does not undo them; it only costs the tip.
+  - A rewind takes them back to what they were at that moment, with the job (the fire burns as strong as it did
+    then, the water in the tank is a `sim.addRewindState` state of `skill-wiring.js`); it costs the tip.
   - A saved special job whose skill part is damaged is dropped (`validSkill`).
   - Without the missions service, boards have no scenic tours and nobody is drawn; a saved job still flies
     (sights count at once, a pickup is made on the "stopped near" rule, `stoppedNear`).
@@ -3192,11 +3263,18 @@ who take jobs off the same boards the player reads and pay the player a share wh
   already flown (the job's pay x 25 % x the fraction of the cruise flown; nothing while loading), the aircraft is
   free again and its aircraft in the world goes. The note says "Erik hands back Beaver C-GFLA · your share of the
   part flown +$31".
-- **A rewind takes nothing back.** The company is not rewind state: the clock, the legs, the claims and their
-  money stay as they are, and the money goes in through `journey.earn` like any other income. The player's job is
-  no rewind state either (4.18), so after a rewind the boards, the claims and the job still agree: the job aboard
-  stays claimed, a job delivered stays delivered and its card stays off the board, and the boards go on from the
-  same clock.
+- **A rewind takes all of it back** (PLAN row 69). The company is part of the journey, and the journey is rewind
+  state (4.18, *A rewind takes the whole world back*): after a rewind the clock, every captain's leg, the claims,
+  the earnings, the money they paid in, an aircraft given or taken back since, and a loss since are those of the
+  moment gone back to, and the boards post from that clock. Because the captains are a pure function of the journey
+  and the played clock, they do the same again: a captain paid since is paid once when its delivery comes again, at
+  the same played time for the same money, and it chooses the same next leg (`career-flights-determinism.test.js`:
+  rewinds at odd times, in frames of 1/60 s and 2.7 s, give the same company to the dollar). In the wiring
+  (`company-wiring.js`) one more `sim.addRewindState` state keeps which traffic aircraft is which captain's and on
+  which leg (`visuals`), and on `rewind` the company and the traffic are made to agree (`agreeWithTraffic`): the
+  time not yet handed to the model is dropped, what the wiring worked out for the undone future is forgotten, and an
+  aircraft of a captain who is not there at that moment is taken out of the world. The session's whole flights
+  (the worker's answers) are kept: they are facts about the coast, not state.
 - **The notes.** A delivery is a toast, "Coast Air: Erik delivered 4 passengers to Fossli Landing · your share +$54"
   (`NOTE_S` 4 s, kind good), the event `company:delivered`, and `career:money` with reason `'company'`; the HUD's
   money chip is redrawn on `career:money`, so it shows the pay the moment it comes. Assigning says "Erik flies
@@ -3271,8 +3349,8 @@ who take jobs off the same boards the player reads and pay the player a share wh
   40 s of the flight's time. What
   is seen tells of the leg under way only: an aircraft moored while it unloads, or parked, says nothing, so it never
   ends the next leg (`sightOf` is null for a delivered leg and a parked aircraft; `settleCaptain` uses the sight for a
-  leg still flown, once). A reset or rewind clears traffic within 600 m: the aircraft is then shown again where
-  its leg is now. A wreck is not: its captain went with it (*A wreck is a loss*). Air traffic Off shows none; the legs and the pay are the
+  leg still flown, once). A reset clears traffic within 600 m: the aircraft is then shown again where
+  its leg is now. A rewind puts it back where it was (4.26, *A rewind*). A wreck is not: its captain went with it (*A wreck is a loss*). Air traffic Off shows none; the legs and the pay are the
   same either way. Kept aircraft do not count toward the traffic's density, and take no numbers from its random
   series, so the traffic the player meets is unchanged.
 - **A wreck is a loss** (PLAN row 66, the owner: "If a plane is wrecked on such improbable occasion, then I'm losing
@@ -3288,11 +3366,11 @@ who take jobs off the same boards the player reads and pay the player a share wh
   does not go back on a board; the claim is forgotten when its slot posts the next card, as any). What was paid
   before stays (`earnedUsd`, the money). It is saved at once. **Only an aircraft in the world can be lost**: a leg
   far from the player has no aircraft, only the whole flight that was flown and checked ahead of time, and
-  `traffic:crash` for any other aircraft changes nothing. **A rewind brings none back**: the company is no rewind
-  state, and the loss is the hangar's and the company's. **A collision with the player** in the air wrecks both by
-  the traffic's rule (4.26; before this row the company did not look while the player was a wreck, so after a
-  rewind or a restart the captain's aircraft was shown again and its leg was paid): the captain's aircraft is lost
-  too (`byPlayer`: cause `'collision'`), and the rewind brings back only the player's own. On the water the
+  `traffic:crash` for any other aircraft changes nothing. **A rewind to before the wreck brings it back** (PLAN row 69:
+  the fleet, the captain and its leg are the journey's, the aircraft in the world the traffic's; the card and the
+  "Lost:" line go, and a chase of it is on again); a rewind to a moment after the wreck keeps the loss. **A
+  collision with the player** in the air wrecks both by the traffic's rule (4.26): the captain's aircraft is lost
+  too (`byPlayer`: cause `'collision'`), and Rewind on that crash screen brings both back; given up, the loss stands. On the water the
   captain's aircraft is a solid the player strikes ("Struck a floatplane"): the player is a wreck, the captain's
   aircraft is not, and nothing is lost. **What is told** (`wreckFacts(event, from, to)`): what the traffic's pilot
   was doing (`doingOf`: its plan's kind and phase as `moored`, `taxi-out`, `takeoff`, `flying`, `landing`,
@@ -3370,8 +3448,8 @@ who take jobs off the same boards the player reads and pay the player a share wh
   `career-balance.test.js` (the rates above; the same legs however the played time is cut and however slow the
   background; boards on played time against boards per delivery), `traffic/ferry-*.test.js`. Browser:
   `tests/e2e/career-company.test.js` (no free aircraft, one free, assign and the job gone from the player's board, a
-  job paid with its note and the money chip, the pause menu stopping the clock, Turbo 4x, a rewind keeping the money
-  and the clock, no time on a wreck, a reload, take back part way and the job back on its board while posted, Fly
+  job paid with its note and the money chip, the pause menu stopping the clock, Turbo 4x, a rewind taking the pay
+  and the clock back and the job paid once when played again, no time on a wreck, a reload, take back part way and the job back on its board while posted, Fly
   taking an aircraft back, the boards posting on played time and held still in a menu, the player's claim with a
   hand-back, an old save converted once; with Air traffic on, the captain's aircraft kept with its registration and
   the player's paint, shown again after a reset and a rewind, a job's whole leg flown in sight from mooring to
@@ -3380,13 +3458,25 @@ who take jobs off the same boards the player reads and pay the player a share wh
   steps of 30 s, and no worker in steps of 10 s: the same legs, deliveries and money; far from the player nothing
   in the world while the leg is in the air for the map, then the aircraft coming into the world in the cruise where
   the track is, landing, moored and the leg ended then), `career-work.test.js` (the cards posted at the played time after a delivery; after a crash and a
-  rewind the job aboard is not on its board, given up it is back on it). `career-wreck.test.js` (with Air traffic
+  rewind the job taken before that moment is aboard and not on its board, the clock back; given up it is back on it).
+  Unit, PLAN row 69: `career-state-versions.test.js` (the comparison, a version only when the state changed, a
+  frozen record taken as a value, a restore), `career-world-rewind.test.js` (with the real models: deliver, rewind,
+  deliver pays once; a captain paid once and the same journey again; an aircraft lost and back once; a card taken
+  by the captain or the player, not both; the marks that stay), `career-flights-determinism.test.js` (rewinds at odd
+  times). `career-rewind.test.js` (PLAN row 69, the journey: money, a purchase, a captain and a job after the moment all
+  taken back, the save and the export equal to that moment; the card had once and marked; two rewinds in a row;
+  deliver, rewind into the unloading, deliver: paid once; a dock found and not found; a crash rewound; a rewind over
+  a slot's posting; across a menu visit and from the pause menu; right after a reload) and
+  `career-rewind-world.test.js` (with Air traffic on: an assignment and a take back undone, an aircraft that came
+  into the world since taken out, a captain paid once and choosing the same leg again, Turbo, an aircraft wrecked on
+  the water and one wrecked by the player back in the fleet and in the world exactly where it was, the card and the
+  chase). `career-wreck.test.js` (with Air traffic
   on: a captain's Sea Eagle with a job aboard wrecked in its take-off run by a solid put ahead of it: out of the
   fleet, the captain gone, the money unchanged, the card off the board, the loss saved, the HUD card, nothing left
   to take back or fly; a wreck that is no captain's changes nothing; the wreck there for its time and then gone;
-  the card not over a menu and back after it; a rewind; a reload with the card again and a tap; the Hangar and the
-  Company view with its line; then a Beaver with the next registration wrecked in the air by the player's own
-  aircraft: lost at once, the card after the rewind, both lines, Dismiss). Screenshots `career-company-free-*`,
+  the card not over a menu and back after it; a rewind to after the wreck; a reload with the card again and a tap;
+  the Hangar and the Company view with its line; then a Beaver with the next registration wrecked in the air by the
+  player's own aircraft: lost at once, back after the rewind, lost again and given up: the card, both lines, Dismiss). Screenshots `career-company-free-*`,
   `career-company-captain-*`, `career-company-old-save-*`, `career-wreck-card-*`, `career-wreck-hangar-*`,
   `career-wreck-company-*`.
 
@@ -3933,6 +4023,10 @@ sights(x, z, radiusM)   -> the landmarks within radiusM (at most 6 km) as sights
 - **A find** shows a toast ("Waterfall found: Silver Falls", 4.5 s; the logbook says how many), writes a logbook entry
   through the flight log's `record` (type `landmark`, `data: { id, kind, name, x, z }`), emits `landmark:found` (the
   record as `found()` gives it) and is saved.
+- **A rewind** (4.6, the whole world; PLAN row 69) to before a find takes it back: the landmark or settlement is not
+  found (`discovery-model.js` `unfind`), is off the map and out of the save at once, and the note of the find is
+  hidden; flown past again it is found again (the toast, the event and a logbook entry each time: the logbook is a
+  record of the flying). A `sim.addRewindState` state keeps how many finds this session had at each snapshot.
 - **Saved** under store key `landmarks` as `{ v: 1, found: { "<id>": { at, site? } } }` (`site: true`: a settlement); names, kinds and places come back
   from the deterministic world. Reset all data clears it with everything else (4.22).
 - **Names** (`names-model.js`, pure) come from the kind and the chunk: a root by a lattice of the chunk coordinates
@@ -4093,6 +4187,11 @@ createAircraftBody({ massKg, airframe, powerScale, liftScale, dragScale })  -> a
   setTrim(position)  setEngine(on)  engineOn()  setMassKg(kg)  setEffects(on)  setClock(timeS)
   step(dt)                       one step of the core's flight model (FIXED is 1/120 s)
   onCrash(fn)  crash(reason)     ground, trees, docks and the water end it like the player's: state.crashed, crashReason
+  capture(snapshot)  restore(snapshot)   its whole flight kept in, and put back from, a place made once with
+                                 sim.world.createBodySnapshot() (for a rewind, below): every field of the flight
+                                 state, the smoothed controls, the engine, the mass, the trim, the ground's hold on
+                                 the floats. capture makes no object; restore makes a wreck fly again
+createBodySnapshot()             -> a place for one body's flight at one moment (any airframe)
 aircraftCopy({ model, span, length, paint }, { text, ink }?)  -> { root, setLook(look), setRegistration({ text, ink }),
                                  registration(), animate(state, controls, timeS, dt), dispose() }:
                                  a copy of the model named (js/core/aircraft-copies.js; setLook changes it too) with its own paint
@@ -4380,7 +4479,22 @@ faster than a 10 % climb could clear (within 2.6 km along the heading it wants, 
 times the step beyond (cheaper, the same model), at most 24 steps a frame, counted from the player's own steps (the
 `physics` event), so Turbo and `sim.debug.advance` run them as far. An aircraft is gone beyond 9 km, at the end of
 its route once 2.5 km away, moored 45 s after an arrival with the player 1.4 km away, or a wreck after 90 s (25 s
-when not in view). A reset or a rewind clears the traffic within 600 m of the player.
+when not in view). A reset clears the traffic within 600 m of the player.
+
+**A rewind** (PLAN row 69) takes the traffic back with the flight: it is a `sim.addRewindState` state
+(`rewind-model.js`, pure; `index.js` `restoreTraffic`). A snapshot has places, made once, for
+`REWIND_AIRCRAFT_MAX` (6) aircraft: each one's whole body (the core's `body.capture(snapshot)` /
+`body.restore(snapshot)` with `sim.world.createBodySnapshot()`, `js/api/other-aircraft.js`: every field of the flight
+state, the smoothed controls, the engine, the mass, the trim and the hold of the ground on each float point), its
+pilot's whole state (`copyPilot`: the plan by reference, the phase and route point, the autopilot's integrators, an
+avoidance under way, the targets and controls), whether it is a wreck and since when, and a reference to the
+aircraft itself; with them when the next aircraft is due and how many numbers the traffic's random series has given
+(the series is run again from its seed to that count). Going back: an aircraft that came since is removed; each one
+of that moment is in the world again where it was, flying as it flew (one wrecked since flies again, one that had
+gone is put back with its view and its solid); the next arrival is due as it was then. So ordinary traffic and the
+captains' aircraft are exactly where they were, and a wreck that came after that moment does not exist. Aircraft
+ids are never given twice, so nothing is mistaken for an aircraft of the undone future. The map's list is
+refreshed in the restore, for the chase (4.9).
 
 **Collision.** In the air both aircraft are a few round-ended segments (wing, fuselage, floats, fin, tailplane;
 `collision-model.js`, pure), swept through the frame in 0.5 m steps so a head-on pass cannot jump through; touching

@@ -45,10 +45,14 @@ function distanceM(a, b) {
   return Math.hypot(a.x - b.x, a.z - b.z);
 }
 
-/** A dock as a captain keeps it: { id, name, x, z }, or null. */
+/**
+ * A dock as a captain keeps it: { id, name, x, z }, or null. The records a captain and its leg keep (a dock, the
+ * flight's marks, the job's card) are written once, and frozen to say so: a rewind's versions take a frozen record
+ * as a value and compare it with one look (state-versions-model.js).
+ */
 export function captainDock(dock) {
   if (!isPlainObject(dock) || typeof dock.id !== 'string' || !Number.isFinite(dock.x) || !Number.isFinite(dock.z)) return null;
-  return { id: dock.id, name: String(dock.name || ''), x: dock.x, z: dock.z };
+  return Object.freeze({ id: dock.id, name: String(dock.name || ''), x: dock.x, z: dock.z });
 }
 
 /** A new captain for aircraft `aircraftId`, at `dock` (the home dock; null: put there by the wiring), looking at once. */
@@ -111,10 +115,10 @@ function cruiseSeconds(km, type) {
 export function timerFlight(km, type) {
   const cruiseS = cruiseSeconds(km, type);
   const s = CAPTAIN.DEPART_S + cruiseS + CAPTAIN.ARRIVE_S;
-  return {
+  return Object.freeze({
     s, rollS: CAPTAIN.DEPART_S * CAPTAIN.TIMER_ROLL, airS: CAPTAIN.DEPART_S, finalS: CAPTAIN.DEPART_S + cruiseS,
     waterS: s - CAPTAIN.ARRIVE_S * CAPTAIN.TIMER_TAXI_IN,
-  };
+  });
 }
 
 /**
@@ -126,7 +130,7 @@ export function legFlight(flight) {
   const { s, rollS, airS, finalS, waterS } = flight;
   const inOrder = [rollS, airS, finalS, waterS, s].every(Number.isFinite) && rollS >= 0 && rollS <= airS && airS <= finalS
     && finalS <= waterS && waterS <= s;
-  return inOrder ? { s, rollS, airS, finalS, waterS } : null;
+  return inOrder ? Object.freeze({ s, rollS, airS, finalS, waterS }) : null;
 }
 
 /**
@@ -223,10 +227,10 @@ export function decide(captain, type, facts, atS) {
 
 /** What a leg keeps of the job's card: enough for the words, the pay and the board it came from. */
 function legJob(job) {
-  return {
+  return Object.freeze({
     id: job.id, kind: job.kind, goods: job.goods, seats: job.seats || 0, kg: job.kg, pay: job.pay, distanceKm: job.distanceKm,
     scenic: !!(job.skill && job.skill.kind === 'scenic'),
-  };
+  });
 }
 
 /** The flight a leg flies: its own (kept when it began), else the timer's for its km. */
@@ -506,11 +510,11 @@ export function stopCaptain(captain, type, clockS) {
 
 function restoreLegJob(saved) {
   if (!isPlainObject(saved) || typeof saved.id !== 'string' || !Number.isFinite(saved.pay) || !(saved.kg > 0)) return null;
-  return {
+  return Object.freeze({
     id: saved.id, kind: saved.kind === 'passengers' ? 'passengers' : 'supply', goods: String(saved.goods || ''),
     seats: Math.max(0, Math.floor(finiteOr(saved.seats, 0))), kg: saved.kg, pay: Math.max(0, saved.pay),
     distanceKm: Math.max(0, finiteOr(saved.distanceKm, 0)), scenic: saved.scenic === true,
-  };
+  });
 }
 
 function restoreLeg(saved, clockS, type) {

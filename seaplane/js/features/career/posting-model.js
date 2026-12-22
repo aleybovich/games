@@ -3,7 +3,7 @@
 // Jobs are posted on played time, not on deliveries: the player and Coast Air's captains read the same boards, and
 // whoever delivers, the boards go on the same. Each place on a dock's board is a slot. A slot posts a new card every
 // BOARD_SLOT_S seconds of the company's clock (company-model.js clockS: played time in the work game, never in a menu
-// or on a wreck, never taken back by a rewind); the slots start out of step by a fraction of that, drawn from the
+// or on a wreck; a rewind takes it back with the flight, and the boards with it); the slots start out of step by a fraction of that, drawn from the
 // journey's seed, the dock and the place, so a dock's cards change one at a time. The slot's round (how many cards it
 // has posted) is the round its card is drawn with (board-model.js boardAt `rounds`), and is in the card's id
 // ("3,-1/12/0": dock, round, place). At clock 0 every slot is in round 0: a new journey's first boards are the boards

@@ -1,7 +1,7 @@
 // Work mode, Coast Air in the running game (PLAN rows 60 and 64, ARCHITECTURE 4.18.4): the Work tab's Company view, an
 // aircraft the player owns given to a captain who takes the best job on the shared boards of the docks found, the
-// player's 25 % paid into the money with a note as played time goes on, nothing while paused, nothing taken back by a
-// rewind, the aircraft taken back part way, the company kept through a reload, an old save's pilots made captains;
+// player's 25 % paid into the money with a note as played time goes on, nothing while paused, a rewind taking the
+// pay and the clock back to its moment (paid once when played again), the aircraft taken back part way, the company kept through a reload, an old save's pilots made captains;
 // the boards posting on played time; every leg with the times of its whole flight, flown in the traffic's worker
 // (the same legs and money whatever the frame step and however slow the worker); and with Air traffic on, the
 // captain's aircraft in the world in the player's paint and the aircraft's registration, where the flight's track
@@ -351,7 +351,7 @@ test('Turbo runs the played time as fast as the world: no cap', async () => {
   game.assertNoErrors();
 });
 
-test('a rewind does not take the company\'s money or time back', async () => {
+test('a rewind takes the company back with the flight: a job paid since is not paid yet; played again it is paid once', async () => {
   const start = await game.evaluate(state);
   const tookS = await game.evaluate(playUntilJobs, [start.company.jobs + 1, 10, 5400]);
   const paid = await game.evaluate(state);
@@ -360,12 +360,17 @@ test('a rewind does not take the company\'s money or time back', async () => {
   assert.ok(info, 'rewound');
   const rewound = await game.evaluate(state);
   assert.equal(rewound.mode, 'fly');
-  assert.equal(rewound.company.jobs, paid.company.jobs);
-  assert.equal(rewound.company.earnedUsd, paid.company.earnedUsd);
-  assert.equal(rewound.company.clockS, paid.company.clockS, 'the played time stays');
-  assert.equal(rewound.money, paid.money);
-  await game.advance(2);
-  assert.ok((await game.evaluate(state)).company.clockS > paid.company.clockS);
+  assert.equal(rewound.company.jobs, start.company.jobs, 'the job is not delivered yet');
+  assert.equal(rewound.company.earnedUsd, start.company.earnedUsd);
+  assert.equal(rewound.money, start.money, 'and not paid');
+  assert.ok(Math.abs(paid.company.clockS - rewound.company.clockS - info.seconds) < 1e-6, 'the played time goes back with the flight');
+  assert.deepEqual([rewound.saved.money, rewound.saved.company.jobs], [start.money, start.company.jobs], 'the save says so');
+  assert.equal(rewound.toast, null, 'the note of the delivery is gone');
+  const againS = await game.evaluate(playUntilJobs, [start.company.jobs + 1, 10, 60]);
+  const again = await game.evaluate(state);
+  assert.equal(again.company.jobs, paid.company.jobs, 'delivered again within the time gone back: ' + againS);
+  assert.equal(again.company.earnedUsd, paid.company.earnedUsd, 'the same share');
+  assert.equal(again.money, paid.money, 'paid once');
   game.assertNoErrors();
 });
 

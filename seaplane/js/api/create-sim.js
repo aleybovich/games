@@ -45,6 +45,11 @@
     events.emit('map:chase', change);
   });
   events.on('task:end', mapAircraft.clear);
+  /* After a rewind the chase agrees with the world gone back to (js/api/tasks.js registers mapAircraft.rewindState):
+     a chase that a wreck ended since is on again, and the note that told of its end goes. */
+  events.on('rewind', function () {
+    if (mapAircraft.rewound() === 'restored') window.SeaplaneSim.ui.toast(null);
+  });
 
   window.SeaplaneSim = {
     on: events.on,
@@ -73,6 +78,7 @@
       chased: mapAircraft.chased,
       chasedId: mapAircraft.chasedId,
       followAircraft: mapAircraft.follow,
+      chaseRewindState: mapAircraft.rewindState,
     },
     // filled in by js/features/index.js once every feature has been installed
     features: { ready: false, loaded: [], failed: [] },

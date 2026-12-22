@@ -165,3 +165,108 @@ test('a feature tells that an aircraft is lost: a chase of it ends with that rea
   assert.equal(store.lost('traffic-1', 'no such reason'), true);
   assert.equal(events[events.length - 1].reason, 'gone');
 });
+
+/** The moment now, as a rewind keeps it (the state the core registers). */
+function moment(store) {
+  const slot = store.rewindState.create();
+  store.rewindState.capture(slot);
+  return slot;
+}
+
+/** A rewind to `slot`'s moment: what the core does (the restore of the state kept, then `rewound` on the event). */
+function rewindTo(store, slot) {
+  store.rewindState.restore(slot);
+  return store.rewound();
+}
+
+test('with no rewind there is nothing to settle', () => {
+  const { store } = setUp();
+  store.add(() => [beaver()]);
+  store.chase('traffic-1');
+  assert.equal(store.rewound(), null);
+  assert.equal(store.chasedId(), 'traffic-1');
+});
+
+test('after a rewind a chase that a wreck ended since is on again when its aircraft is back, with no note', () => {
+  const { store, events } = setUp();
+  const list = [beaver()];
+  store.add(() => list);
+  const before = moment(store); // the pilot picks it after this moment: the pick is the pilot's and stays
+  store.chase('traffic-1');
+  const chasing = moment(store);
+  list[0].crashed = true;
+  assert.equal(store.follow(), null);
+  assert.deepEqual(events.slice(-1).map(e => [e.id, e.reason]), [[null, 'wrecked']]);
+  // the rewind: the aircraft flies again
+  list[0].crashed = false;
+  assert.equal(rewindTo(store, chasing), 'restored');
+  assert.equal(store.chasedId(), 'traffic-1');
+  assert.deepEqual(events.slice(-1).map(e => [e.id, e.reason]), [['traffic-1', 'picked']]);
+  assert.equal(store.follow().id, 'traffic-1', 'and it is followed again');
+  assert.equal(store.rewound(), null, 'settled once');
+  // wrecked again, and back to before the pilot picked it: the same
+  list[0].crashed = true;
+  store.follow();
+  list[0].crashed = false;
+  assert.equal(rewindTo(store, before), 'restored');
+  assert.equal(store.chasedId(), 'traffic-1');
+});
+
+test('a chase that ended before the moment gone back to stays ended', () => {
+  const { store } = setUp();
+  const list = [beaver()];
+  store.add(() => list);
+  store.chase('traffic-1');
+  list[0].crashed = true;
+  store.follow();
+  const later = moment(store); // the wreck is older than this moment
+  list[0].crashed = false;
+  assert.equal(rewindTo(store, later), null);
+  assert.equal(store.chasedId(), null);
+});
+
+test('after a rewind: a feature\'s loss is taken back too; a wreck that is still a wreck, or an aircraft not back, is not chased', () => {
+  const { store } = setUp();
+  let list = [{ id: 'captain:c1', name: 'Aino', x: 1, z: 2 }];
+  store.add(() => list);
+  store.chase('captain:c1');
+  const chasing = moment(store);
+  list = [];
+  assert.equal(store.lost('captain:c1', 'wrecked'), true);
+  assert.equal(rewindTo(store, chasing), null, 'the captain is not there after the rewind: no chase');
+  list = [{ id: 'captain:c1', name: 'Aino', x: 1, z: 2, crashed: true }];
+  assert.equal(rewindTo(store, chasing), null, 'still a wreck at that moment');
+  list = [{ id: 'captain:c1', name: 'Aino', x: 1, z: 2, shown: false }];
+  assert.equal(rewindTo(store, chasing), 'restored', 'there again, with no place for now: the chase waits for it');
+  assert.equal(store.chasedId(), 'captain:c1');
+});
+
+test('after a rewind the pilot\'s own choice stays: a chase dropped stays dropped, one picked since goes on', () => {
+  const { store, events } = setUp();
+  const list = [beaver(), beaver({ id: 'traffic-2' })];
+  store.add(() => list);
+  store.chase('traffic-1');
+  const chasing = moment(store);
+  store.drop();
+  assert.equal(rewindTo(store, chasing), null);
+  assert.equal(store.chasedId(), null, 'dropped by the pilot: not picked again');
+  const none = moment(store);
+  store.chase('traffic-2');
+  const told = events.length;
+  assert.equal(rewindTo(store, none), null, 'picked after that moment, and the aircraft is in that world');
+  assert.equal(store.chasedId(), 'traffic-2');
+  assert.equal(events.length, told, 'nothing told');
+});
+
+test('after a rewind a chase of an aircraft that came later ends with no note', () => {
+  const { store, events } = setUp();
+  const list = [];
+  store.add(() => list);
+  const before = moment(store);
+  list.push(beaver());
+  store.chase('traffic-1');
+  list.length = 0; // the world gone back to has no such aircraft
+  assert.equal(rewindTo(store, before), 'ended');
+  assert.equal(store.chasedId(), null);
+  assert.deepEqual(events.slice(-1).map(e => [e.id, e.reason]), [[null, 'cleared']], 'the reason that has no note');
+});

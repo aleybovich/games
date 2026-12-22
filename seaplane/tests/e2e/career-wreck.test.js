@@ -2,8 +2,9 @@
 // loss*), in the running game with Air traffic on: the aircraft leaves the fleet, the captain goes and its place is
 // free, the job under way is not paid and its card stays off the board, the player gets a card in the HUD that waits
 // behind a menu and through a reload until it is tapped, the wreck stays in the world as any traffic wreck does, a
-// rewind brings nothing back, the Company view keeps a line until it is dismissed, and a collision with the player's
-// own aircraft loses the aircraft too.
+// rewind to a moment after the wreck keeps the loss (one to before it brings the aircraft back: PLAN row 69, also
+// tests/e2e/career-rewind-world.test.js), the Company view keeps a line until it is dismissed, and a collision with the
+// player's own aircraft loses the aircraft too.
 //
 // How a wreck is forced: a real wreck by the game's own rules. The first: a solid put on the water ahead of the
 // captain's aircraft in its take-off run (sim.world.addSolid, as a feature's boat is), so it strikes it at speed. The
@@ -236,7 +237,7 @@ test('a captain\'s aircraft wrecked in its take-off run is lost: out of the flee
   game.assertNoErrors();
 });
 
-test('the wreck lies there its time and then goes; the card waits behind a menu; a rewind brings nothing back', async () => {
+test('the wreck lies there its time and then goes; the card waits behind a menu; a rewind to after the wreck keeps the loss', async () => {
   // the wreck stays as any traffic wreck does, then it is gone, and nothing of the company comes in its place: the
   // mooring is free
   await game.advance(10);
@@ -259,7 +260,7 @@ test('the wreck lies there its time and then goes; the card waits behind a menu;
   await game.advance(1);
   const rewound = await game.evaluate(state);
   assert.deepEqual([rewound.fleet, rewound.company.captains.length, rewound.company.losses.length], [['beaver C-GFLT'], 0, 1],
-    'a lost aircraft stays lost after a rewind');
+    'the aircraft was lost before the moment gone back to: it stays lost');
   assert.ok(rewound.card, 'and the card stays');
   assert.deepEqual(rewound.kept, []);
   game.assertNoErrors();
@@ -289,7 +290,7 @@ test('the Hangar no longer lists the aircraft; the Company view is empty again w
   await screenshotBoth('career-wreck-hangar');
   const view = await game.evaluate(openCompany);
   assert.equal(view.heading, 'Coast Air');
-  assert.match(view.intro, /a captain wrecks an aircraft near you: that aircraft is lost/);
+  assert.match(view.intro, /a captain wrecks an aircraft near you: that aircraft is lost\. A rewind to before the wreck brings it back\./);
   assert.deepEqual(view.lost, [{ text: 'Lost: Sea Eagle C-GFLA, wrecked taking off from Home dock', button: 'Dismiss' }]);
   assert.equal(view.captains, 0);
   assert.deepEqual([view.assign, view.note], ['Assign a captain · 0 of 3', 'No free aircraft. Buy one in the Hangar.']);
@@ -298,7 +299,7 @@ test('the Hangar no longer lists the aircraft; the Company view is empty again w
   game.assertNoErrors();
 });
 
-test('a collision with the player\'s aircraft loses the captain\'s aircraft too; the card comes when play goes on', async () => {
+test('a collision with the player\'s aircraft loses the captain\'s aircraft too; Rewind brings both back; given up, the card comes when play goes on', async () => {
   // one more Beaver: not C-GFLA, the letters of the aircraft lost and still listed
   const given = await game.evaluate(() => {
     const career = window.SeaplaneSim.service('career');
@@ -318,26 +319,51 @@ test('a collision with the player\'s aircraft loses the captain\'s aircraft too;
   assert.match(loss.text, new RegExp(`^${flying.name}'s Beaver C-GFLB was wrecked in a collision with your aircraft near (Home dock|Fossli Landing)\\. The aircraft is lost`));
   assert.equal(hit.card, null, 'not on the crash screen');
 
-  // the rewind brings the player's own aircraft back, not the captain's
+  // the rewind takes the whole world back: the player's own aircraft and the captain's fly again, nothing is lost
   assert.ok(await game.evaluate(() => window.SeaplaneSim.rewind(10)), 'rewound');
   await game.advance(1);
   const rewound = await game.evaluate(state);
   assert.equal(rewound.crashed, false);
-  assert.deepEqual([rewound.fleet, rewound.company.captains.length], [['beaver C-GFLT'], 0]);
-  assert.equal(rewound.card.text, loss.text, 'told when play goes on');
+  assert.deepEqual([rewound.fleet, rewound.company.captains.length], [['beaver C-GFLT', 'beaver C-GFLB'], 1], 'the captain\'s aircraft is back');
+  assert.deepEqual(rewound.company.losses.map(item => item.registration), ['C-GFLA'], 'only the loss of before that moment');
+  assert.deepEqual(rewound.kept, [{ tag: 'company:c1', crashed: false, registration: 'C-GFLB' }], 'and it flies in the world again');
+  assert.equal(rewound.card, null, 'no card for a loss that did not happen');
+  assert.equal(rewound.saved.fleet, 2, 'saved so');
+
+  // the same collision again, and this time the pilot gives up: the loss stands, told when play goes on. The Work
+  // tab is put back on its Board first: the menu a pilot gives up to shows that tab, and the Company view (left open
+  // by the test before) would tell the loss with its line, which counts as told
+  await game.evaluate(() => {
+    const sim = window.SeaplaneSim;
+    sim.ui.openMenu('career');
+    document.querySelector('.wk-switch [data-view="board"]').click();
+    sim.ui.closeMenu();
+  });
+  const flyingAgain = await game.evaluate(playUntil, 'air');
+  assert.ok(flyingAgain, 'in the air again');
+  assert.equal(await game.evaluate(collideWith, flyingAgain.id), 'Collided with another aircraft');
+  const stands = (await game.evaluate(state)).company.losses[1];
+  assert.match(stands.text, /'s Beaver C-GFLB was wrecked in a collision with your aircraft near (Home dock|Fossli Landing)\. The aircraft is lost/);
+  await game.evaluate(() => document.getElementById('r-menu').click()); // give up: out to the menu
+  await game.evaluate(() => window.SeaplaneSim.startTask('career'));
+  await game.advance(SETTLE_S);
+  const towed = await game.evaluate(state);
+  assert.equal(towed.crashed, false);
+  assert.deepEqual([towed.fleet, towed.company.captains.length], [['beaver C-GFLT'], 0], 'lost for good');
+  assert.equal(towed.card.text, stands.text, 'told when play goes on');
 
   // the Company view lists both, and seeing it there counts as told; each line is dismissed on its own
   const view = await game.evaluate(openCompany);
   assert.deepEqual(view.lost.map(row => row.text), [
     'Lost: Sea Eagle C-GFLA, wrecked taking off from Home dock',
-    loss.line,
+    stands.line,
   ]);
-  assert.match(loss.line, /^Lost: Beaver C-GFLB, wrecked in a collision with your aircraft near /);
+  assert.match(stands.line, /^Lost: Beaver C-GFLB, wrecked in a collision with your aircraft near /);
   const dismissed = await game.evaluate(() => {
     document.querySelector('.co-lost-ok').click();
     return [...document.querySelectorAll('.co-lost-t')].map(node => node.textContent);
   });
-  assert.deepEqual(dismissed, [loss.line]);
+  assert.deepEqual(dismissed, [stands.line]);
   await game.evaluate(() => window.SeaplaneSim.ui.closeMenu());
   await game.advance(1);
   const told = await game.evaluate(state);

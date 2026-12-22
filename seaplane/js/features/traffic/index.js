@@ -14,6 +14,7 @@ import { namedLook, pickLook } from './livery-model.js';
 import { createTrafficPilot, stepTrafficPilot } from './pilot-model.js';
 import { seededRandom, trafficSeed } from './rand-model.js';
 import { pickRegistration, registrationInk, registrationSeed } from './registration-model.js';
+import { captureTraffic, createTrafficSlot, isKept, restoreAircraft } from './rewind-model.js';
 import { chooseScenario, planFlight } from './spawn-model.js';
 import { sweptContact } from './collision-model.js';
 import { flightNumbers, typeBody, typeConfig, typeId } from './type-config.js';
@@ -41,7 +42,13 @@ export function install(sim) {
   const fleet = createFleet();
   const DEFAULT_SERIES_SEED = 1;
   let seriesSeed = DEFAULT_SERIES_SEED;
-  let rand = seededRandom(seriesSeed);
+  /** The traffic's random series, and how many numbers it has given: a rewind puts the series back where it was. */
+  let series = seededRandom(seriesSeed);
+  let drawn = 0;
+  const rand = () => {
+    drawn++;
+    return series();
+  };
   let taskId = null;
   let pendingSteps = 0;
   const player = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, headingDeg: 0, trackDeg: 0, heightM: 0, onWater: true };
@@ -70,6 +77,13 @@ export function install(sim) {
     } else {
       stopFleet(fleet);
     }
+  }
+
+  /** The series from its seed again, `given` numbers along. */
+  function seedSeries(given) {
+    series = seededRandom(seriesSeed);
+    drawn = 0;
+    while (drawn < given) rand();
   }
 
   /* ---- the aircraft ---- */
@@ -369,7 +383,7 @@ export function install(sim) {
     playerKnown = false;
     if (event.seed != null) {
       seriesSeed = trafficSeed(event.seed);
-      rand = seededRandom(seriesSeed);
+      seedSeries(0);
     }
     if (trafficAllowed()) startFleet(fleet, density(), rand);
     else stopFleet(fleet);
@@ -382,10 +396,57 @@ export function install(sim) {
     sound.stop();
   }
 
-  // never put the player back inside one: a placement or a rewind clears the traffic round the aircraft
+  // never put the player back inside one: a placement clears the traffic round the aircraft
   function clearAround(x, z) {
     for (const a of aircraftNear(fleet, x, z, RESET_CLEAR_RADIUS_M)) remove(a);
     playerKnown = false;
+  }
+
+  /* ---- a rewind: the traffic goes back with the flight (rewind-model.js) ---- */
+
+  /** An aircraft that had gone since the moment gone back to is in the world again (its body and pilot are restored after). */
+  function bringBack(a) {
+    if (fleet.list.indexOf(a) >= 0) return;
+    addSolid(a);
+    views.add(a);
+    fleet.list.push(a);
+  }
+
+  /** The aircraft as its restored body has it: where it is, and solid on the water unless it is a wreck. */
+  function settle(a) {
+    const s = a.body.state;
+    a.x = s.pos.x;
+    a.z = s.pos.z;
+    a.before.x = s.pos.x;
+    a.before.y = s.pos.y;
+    a.before.z = s.pos.z;
+    a.solid.enable(s.onWater && !s.crashed);
+    placeSolid(a);
+  }
+
+  /**
+   * The traffic of the snapshot gone back to: an aircraft that came since goes, each one of then is there again where
+   * it was, flying as it flew (one wrecked since flies again, one that had left is back), and the next one is due as
+   * it was then, from the same place in the random series. With the setting turned Off since, there is none.
+   */
+  function restoreTraffic(slot) {
+    for (let i = fleet.list.length - 1; i >= 0; i--) if (!isKept(slot, fleet.list[i])) remove(fleet.list[i]);
+    for (let i = 0; i < slot.count; i++) {
+      bringBack(slot.aircraft[i].aircraft);
+      settle(restoreAircraft(slot.aircraft[i]));
+    }
+    fleet.dueInS = slot.dueInS;
+    fleet.flying = slot.flying;
+    seedSeries(slot.drawn);
+    pendingSteps = 0;
+    playerKnown = false;
+    // the map's list is this traffic at once: the chase is settled before the next frame (js/api/map-aircraft.js)
+    mapList.length = 0;
+    for (const a of fleet.list) if (!a.keep) mapList.push(mapEntryOf(a));
+    if (!density()) {
+      clearAll();
+      stopFleet(fleet);
+    }
   }
 
   sim.on('physics', () => {
@@ -395,7 +456,11 @@ export function install(sim) {
   sim.on('task:start', onTaskStart);
   sim.on('task:end', onTaskEnd);
   sim.on('reset', event => clearAround(event.x, event.z));
-  sim.on('rewind', () => clearAround(sim.plane.pos.x, sim.plane.pos.z));
+  sim.addRewindState({
+    create: () => createTrafficSlot(sim.world.createBodySnapshot),
+    capture: slot => captureTraffic(fleet, drawn, slot),
+    restore: restoreTraffic,
+  });
   sim.on('menu:open', () => sound.stop());
   sim.map.addLayer(createMapLayer(() => mapList, sim.map.aircraftOutline));
   sim.map.addAircraft(() => mapList);

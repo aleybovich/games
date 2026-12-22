@@ -263,7 +263,7 @@ export const NEW_PLACE_BONUS_USD = 50;
  * Bonuses on the pay slip, as shares of the job's pay. A smooth landing (the flight log's grade of the
  * last landing before UNLOAD) tips; a streak of deliveries without a crash adds STREAK_STEP per delivery
  * before this one, up to STREAK_MAX. A crash ends the streak, and a job flown with a rewind gets no tip:
- * a rewind costs nothing else.
+ * a rewind costs nothing else (it takes the whole journey back, but not these two: ARCHITECTURE 4.18).
  */
 export const LANDING_TIP = { A: 0.2, B: 0.1 };
 export const STREAK_STEP = 0.05;

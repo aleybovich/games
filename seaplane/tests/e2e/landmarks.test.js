@@ -176,6 +176,50 @@ test('flying within range finds a landmark once: a toast, the save, the service 
   game.assertNoErrors();
 });
 
+test('a landmark found after the moment a rewind goes back to is not found; flown past again it is found once', async () => {
+  const out = await game.evaluate(async ([cx, cz]) => {
+    const sim = window.SeaplaneSim;
+    await sim.startTask('free');
+    const landmarks = sim.service('landmarks');
+    const mark = sim.world.landmarkInChunk(cx, cz);
+    const toast = document.getElementById('toast');
+    const events = [];
+    const offFound = sim.on('landmark:found', l => events.push(l.id));
+    const state = () => ({
+      found: landmarks.isFound(mark.id), count: landmarks.found().length, saved: !!(sim.store.get('landmarks', null) || { found: {} }).found[mark.id],
+      toast: toast.classList.contains('on') ? toast.textContent : null, events: events.length, crashed: sim.plane.crashed, time: sim.plane.time,
+    });
+    /** The aircraft put some 600 m from the landmark, 500 m up, then 2 s of flight. */
+    const flyBy = async () => {
+      sim.plane.pos.set(mark.x + 200, 500, mark.z + 200);
+      await sim.debug.loadTerrain();
+      sim.debug.advance(2);
+    };
+    // high over it: not found in 3 s of flight
+    sim.debug.reset({ x: mark.x + 30, z: mark.z + 30, headingDeg: 0, y: 5000, speed: 50 });
+    await sim.debug.loadTerrain();
+    sim.debug.advance(3);
+    const high = state();
+    await flyBy();
+    const found = state();
+    const info = sim.rewind(3);
+    const back = state();
+    await flyBy();
+    const again = state();
+    offFound();
+    return { high, found, info, back, again, y: sim.plane.pos.y };
+  }, LANDMARKS.cannery); // no earlier test flew near it
+  assert.deepEqual([out.high.found, out.high.saved, out.high.events], [false, false, 0], 'not found from 5 km up');
+  assert.deepEqual([out.found.found, out.found.saved, out.found.events, out.found.crashed], [true, true, 1, false], 'found on the fly-by');
+  assert.match(out.found.toast, / found: /);
+  assert.ok(out.info.toTime < out.high.time + 0.01, 'a moment before the fly-by');
+  assert.deepEqual([out.back.found, out.back.saved, out.back.count], [false, false, out.high.count], 'after the rewind it is not found, in the game and in the save');
+  assert.equal(out.back.toast, null, 'and the note of the find is gone');
+  assert.deepEqual([out.again.found, out.again.saved, out.again.count, out.again.events], [true, true, out.found.count, 2],
+    'found again: once in the save, told each time it happened');
+  game.assertNoErrors();
+});
+
 test('flying near a settlement finds it from the air, with a toast like a landmark\'s, once, and keeps it on the map', async () => {
   const out = await game.evaluate(async ([cx, cz]) => {
     const sim = window.SeaplaneSim;

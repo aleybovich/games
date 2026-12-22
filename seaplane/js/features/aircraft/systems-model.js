@@ -282,15 +282,20 @@ export function createSystems(aircraft) {
 
   /* ---- rewind (sim.addRewindState) ---- */
 
-  /** What a rewind brings back: the fuel, whether the low-fuel warning was given, and the pilot's engine switch. */
+  /**
+   * What a rewind brings back: the fuel (and the tank it was in: the work game refits the airframe of that moment
+   * afterwards), whether the low-fuel warning was given, the pilot's engine switch, and whether the engine ran.
+   */
   function createRewindSlot() {
-    return { fuelKg: 0, lowFuelTold: false, pilotOff: false };
+    return { fuelKg: 0, capacityKg: 0, lowFuelTold: false, pilotOff: false, running: true };
   }
 
   function captureRewind(slot) {
     slot.fuelKg = aircraft.fuelKg;
+    slot.capacityKg = aircraft.fuelCapacityKg;
     slot.lowFuelTold = lowFuelTold;
     slot.pilotOff = !aircraft.engine.running && engineState.reason === ENGINE_REASON_PILOT;
+    slot.running = aircraft.engine.running;
   }
 
   /** The pilot's switch as it was in the snapshot: only an engine the pilot stopped (or would have) changes. */
@@ -307,7 +312,7 @@ export function createSystems(aircraft) {
    */
   function restoreRewind(slot) {
     if (burning()) {
-      aircraft.fuelKg = clampFuelKg(slot.fuelKg, aircraft.fuelCapacityKg);
+      aircraft.fuelKg = clampFuelKg(slot.fuelKg, slot.capacityKg > 0 ? slot.capacityKg : aircraft.fuelCapacityKg);
       lowFuelTold = slot.lowFuelTold;
     }
     restorePilotSwitch(!!slot.pilotOff);

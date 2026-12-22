@@ -133,14 +133,23 @@ export function createPassengers(sim, journey, docks) {
   }
 
   /**
-   * The aircraft was put somewhere (a reload, a tow, a rewind): those getting out are out; those waiting on the dock
-   * are in if the aircraft is away from it, else they come down to it again.
+   * The aircraft was put somewhere (a reload, a tow): those getting out are out; those waiting on the dock are in if
+   * the aircraft is away from it, else they come down to it again.
    */
   function relocated() {
     hideLeaving();
     hideWaiting();
     if (!journey.working() || !work.job) return;
     if (boardedByMove(work.job, plane.pos, PASSENGERS_NEAR_DOCK_M)) journey.equip();
+  }
+
+  /**
+   * The flight and the journey went back in time: the people shown go, and the job of that moment says where its
+   * passengers are (aboard, or waiting on their dock, where they come down again and the boarding starts anew).
+   */
+  function wentBack() {
+    hideLeaving();
+    hideWaiting();
   }
 
   /** What the passengers on the dock ask of the pilot now. */
@@ -216,7 +225,7 @@ export function createPassengers(sim, journey, docks) {
   sim.on('job:done', putDown);
   sim.on('job:lost', hideWaiting);
   sim.on('reset', relocated);
-  sim.on('rewind', relocated);
+  sim.on('rewind', wentBack);
 
   return { update, pickupWords, notice, busy, drawing, transfer, complete, hide };
 }

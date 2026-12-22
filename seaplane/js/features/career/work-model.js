@@ -51,7 +51,15 @@ export function createWork() {
     call: null,
     trouble: null,
     company: createCompany(),
+    rewoundIds: [],
   };
+}
+
+/** How many jobs flown with a rewind and back on their board since are remembered (the newest). */
+const REWOUND_KEPT = 12;
+
+function restoreRewoundIds(saved) {
+  return Array.isArray(saved) ? saved.filter(id => typeof id === 'string').slice(-REWOUND_KEPT) : [];
 }
 
 function isPlainObject(value) {
@@ -84,9 +92,10 @@ function restoreJob(job) {
   return restored;
 }
 
+/** The berth's record: written once, and frozen to say so (a value for the rewind's versions: state-versions-model.js). */
 function restoreDock(dock) {
   if (!validSite(dock)) return null;
-  return { id: dock.id, name: String(dock.name || ''), x: dock.x, z: dock.z, headingDeg: finiteOr(dock.headingDeg, 0) };
+  return Object.freeze({ id: dock.id, name: String(dock.name || ''), x: dock.x, z: dock.z, headingDeg: finiteOr(dock.headingDeg, 0) });
 }
 
 function restoreSlip(slip) {
@@ -128,6 +137,7 @@ export function restoreWork(saved) {
     call: restoreCall(saved.call),
     trouble: isPlainObject(saved.trouble) ? saved.trouble : null,
     company,
+    rewoundIds: restoreRewoundIds(saved.rewoundIds),
   });
 }
 
@@ -154,7 +164,8 @@ export function arriveAt(work, dock, fuelKg) {
 /** Takes a job off a board into the one slot. Returns false (and changes nothing) while another job is in it. */
 export function acceptJob(work, job) {
   if (work.job || !job) return false;
-  work.job = Object.assign({}, job, { grade: null, rewound: false });
+  // a job flown with a rewind that went back to before it was taken keeps that mark when it is taken again
+  work.job = Object.assign({}, job, { grade: null, rewound: work.rewoundIds.indexOf(job.id) >= 0 });
   return true;
 }
 
@@ -168,8 +179,18 @@ export function noteLanding(work, grade, score) {
   if (Number.isFinite(score)) work.job.landingScore = score;
 }
 
-/** The flight went back in time with the job aboard: no landing tip for this job. */
-export function noteRewind(work) {
+/**
+ * The flight went back in time: no landing tip for the job aboard. A rewind takes the whole journey back, but not
+ * this mark. before ({ job, rewoundIds }, or nothing when the journey itself did not go back): the job aboard and the
+ * ids remembered just before the rewind. A job that was aboard then and is not now (it was taken after the moment
+ * gone back to and is on its board again) is remembered in work.rewoundIds, so that taking it again gives the same
+ * marked job (acceptJob).
+ */
+export function noteRewind(work, before) {
+  const ids = (before && Array.isArray(before.rewoundIds) ? before.rewoundIds : work.rewoundIds).slice();
+  const left = before && before.job && !(work.job && work.job.id === before.job.id) ? before.job.id : null;
+  if (left && ids.indexOf(left) < 0) ids.push(left);
+  work.rewoundIds = ids.slice(-REWOUND_KEPT);
   if (work.job) work.job.rewound = true;
 }
 

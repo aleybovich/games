@@ -48,6 +48,13 @@ export function markFound(state, id, now, site) {
   return true;
 }
 
+/** Takes a find back (a rewind to before it): the landmark or settlement is not found. Returns false when it was not. */
+export function unfind(state, id) {
+  if (!isFound(state, id)) return false;
+  delete state.found[id];
+  return true;
+}
+
 /** True when the id is that of a settlement sighted, not of a landmark. */
 export function isSite(state, id) {
   return isFound(state, id) && state.found[id].site === true;

@@ -153,7 +153,7 @@ test('the last spare aircraft lost: the Company view is as with no captain, with
   const facts = { clockS: company.clockS, free: freeAircraft(hangar, []), aircraftOf: () => null, shown: new Set(), notice: null };
   const model = companyModel(company, facts);
   assert.equal(model.heading, 'Coast Air');
-  assert.match(model.intro, /a captain wrecks an aircraft near you: that aircraft is lost/);
+  assert.match(model.intro, /a captain wrecks an aircraft near you: that aircraft is lost\. A rewind to before the wreck brings it back\./);
   assert.deepEqual(model.captains, []);
   assert.deepEqual(model.assign, { title: 'Assign a captain · 0 of 3', rows: [], note: 'No free aircraft. Buy one in the Hangar.', canAssign: false });
   assert.deepEqual(model.losses, [{ n: 1, text: 'Lost: Sea Eagle C-GFLA, wrecked landing at Fossli Landing' }]);

@@ -96,6 +96,17 @@ export function startForbidden(trouble, onWater) {
 }
 
 /** The trouble as plain data (to save with a journey), or null without any. */
+/** Makes `to` the trouble `from` is (a rewind keeps the trouble of each moment and puts it back). Allocates nothing. */
+export function copyTrouble(from, to) {
+  to.kind = from.kind;
+  to.stopAtS = from.stopAtS;
+  to.ranS = from.ranS;
+  to.restS = from.restS;
+  to.stopped = from.stopped;
+  to.factor = from.factor;
+  return to;
+}
+
 export function troubleRecord(trouble) {
   if (!trouble.kind) return null;
   return { kind: trouble.kind, stopAtS: trouble.stopAtS, ranS: trouble.ranS, stopped: trouble.stopped, factor: trouble.factor };

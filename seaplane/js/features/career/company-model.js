@@ -4,7 +4,9 @@
 //
 // Time is played time: the company's clock (`clockS`) only goes forward, by the simulation time the work game flies
 // (the wiring adds it step by step; nothing while the game is closed, paused, in a menu or on the crash screen; Turbo
-// runs it as fast as the world). A rewind does not take it back, nor the money paid. Saved inside the journey as
+// runs it as fast as the world), and back with a rewind: the whole company is the journey's, and the journey is rewind
+// state (world-rewind-model.js), so the clock, the legs, the claims and the money paid go back together. Saved inside
+// the journey as
 // `work.company`:
 // { v: 3, clockS, earnedUsd (the player's share of all captains' jobs, and of jobs given up part way), jobs (delivered),
 //   captains: [captain-model.js], claims: board-claims-model.js, notice (a note to show once after the load, or null),

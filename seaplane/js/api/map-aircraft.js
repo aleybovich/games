@@ -3,7 +3,8 @@
    Pure: no DOM, no THREE. Features that put aircraft on the map (the traffic, the work game's company) each give a
    list of plain entries, read whenever the map or the HUD needs them; the core does the rest: a tap on one on the
    map picks it, a marker follows it in the 3D view, a line in the map panel tells how far and how fast
-   (js/core/map-chase.js). The chase belongs to the flight (cleared at task end) and is not saved.
+   (js/core/map-chase.js). The chase belongs to the flight (cleared at task end) and is not saved. After a rewind it
+   agrees with the world gone back to (`rewound`, below).
 
    An entry (a live object the feature keeps and changes; the core never changes it):
      id            its name among the entries (a string)
@@ -68,7 +69,7 @@
 
   /**
    * createMapAircraft(onChase) -> { add(list), read(), lost(id, reason), chase(id), drop(), clear(), chasedId(),
-   * chased(), follow() }.
+   * chased(), follow(), rewindState, rewound() }.
    * onChase({ id, aircraft, reason }) runs when a chase begins (id, a copy of its record, 'picked') and when it ends
    * (id null, the aircraft as last seen, 'dropped' | 'cleared' | 'wrecked' | 'moored' | 'left' | 'gone').
    */
@@ -77,6 +78,10 @@
     const records = [];
     const shown = [];
     const chase = { id: null, last: createRecord() };
+    /** How the last chase ended: whose it was and why; count: how many chases have ended so far. */
+    const ended = { id: null, reason: '', count: 0 };
+    /** The moment a rewind went back to, from its restore until `rewound` has settled the chase: the count then. */
+    const then = { set: false, count: 0 };
 
     /** list() -> the feature's entries now (above); read on every look. Returns a function that takes the list away. */
     function add(list) {
@@ -133,6 +138,9 @@
 
     function end(reason) {
       if (chase.id == null) return;
+      ended.id = chase.id;
+      ended.reason = reason;
+      ended.count += 1;
       chase.id = null;
       tell(null, reason);
     }
@@ -186,7 +194,54 @@
       return true;
     }
 
+    /* ---- a rewind: the chase agrees with the world gone back to ---- */
+
+    /** What a rewind keeps of each moment (sim.addRewindState): how many chases had ended by then. */
+    const rewindState = {
+      create: function () {
+        return { ended: 0 };
+      },
+      capture: function (slot) {
+        slot.ended = ended.count;
+      },
+      restore: function (slot) {
+        then.set = true;
+        then.count = slot.ended;
+      },
+    };
+
+    function endedByItself() {
+      return ended.reason === REASON.WRECKED || ended.reason === REASON.MOORED || ended.reason === REASON.LEFT || ended.reason === REASON.GONE;
+    }
+
+    /**
+     * The flight went back in time and every feature's aircraft are those of that moment (run on the `rewind` event).
+     * The pilot's own choice stays: an aircraft picked since is still chased, a chase dropped since stays dropped.
+     * What the world did is taken back: when the last chase ended by itself after that moment (its aircraft wrecked,
+     * moored and gone, out of range), it is on again if that aircraft is among the entries again, and a chase of an
+     * aircraft that is not in that world (it came later) ends with no note ('cleared'). -> 'restored', 'ended' or
+     * null (nothing changed).
+     */
+    function rewound() {
+      if (!then.set) return null;
+      then.set = false;
+      if (chase.id != null) {
+        if (listed(chase.id)) return null;
+        end(REASON.CLEARED);
+        return 'ended';
+      }
+      if (ended.count <= then.count || !endedByItself()) return null;
+      const record = find(ended.id);
+      if (record ? record.crashed : !listed(ended.id)) return null;
+      chase.id = ended.id;
+      if (record) copyRecord(record, chase.last);
+      tell(chase.id, REASON.PICKED);
+      return 'restored';
+    }
+
     return {
+      rewindState: rewindState,
+      rewound: rewound,
       add: add,
       read: read,
       lost: lost,

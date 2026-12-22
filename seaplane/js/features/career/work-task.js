@@ -104,6 +104,8 @@ export function createWorkTask(sim, parts) {
 
   // the money chip shows a payment at once (a Coast Air run paid while flying, the price of a pilot)
   sim.on('career:money', refreshSoon);
+  // after a rewind the job, the money and the captains are those of that moment: the words follow at once
+  sim.on('rewind', refreshSoon);
 
   /* ---- the action button ---- */
 

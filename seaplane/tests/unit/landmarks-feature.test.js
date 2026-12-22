@@ -267,3 +267,15 @@ test('without landmarks a tour is the tour it always was', () => {
   }
   assert.deepEqual(pickLandmarks(HOME, [], () => { throw new Error('no draw'); }, SCENIC), []);
 });
+
+test('a find is taken back (a rewind to before it): not found, and it can be found again', async () => {
+  const { unfind } = await import('../../js/features/landmarks/discovery-model.js');
+  const state = createFinds();
+  assert.equal(markFound(state, '1,-3', 2000), true);
+  assert.equal(markFound(state, '-4,1', 3000, true), true);
+  assert.equal(unfind(state, '-4,1'), true);
+  assert.deepEqual([isFound(state, '-4,1'), isSite(state, '-4,1'), foundCount(state)], [false, false, 1]);
+  assert.equal(unfind(state, '-4,1'), false, 'not found: nothing to take back');
+  assert.equal(markFound(state, '-4,1', 4000), true, 'found again');
+  assert.deepEqual(foundIds(state), ['1,-3', '-4,1']);
+});

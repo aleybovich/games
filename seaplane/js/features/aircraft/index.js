@@ -39,7 +39,7 @@ import { displayEnduranceMin, fuelLevel } from './fuel-model.js';
 import { panelContent } from './readout-model.js';
 import { createSystems } from './systems-model.js';
 import {
-  ROUGH_EVENT, createTrouble, flowFactor, mend, powerFactor, restoreTrouble, roughness, startForbidden, startLeak, startRough, stepRough,
+  ROUGH_EVENT, copyTrouble, createTrouble, flowFactor, mend, powerFactor, restoreTrouble, roughness, startForbidden, startLeak, startRough, stepRough,
   troubleRecord,
 } from './trouble-model.js';
 import { canLeaveCargo, createUnloadPrompt, pressPrompt, promptLabel, updatePrompt } from './unload-model.js';
@@ -335,9 +335,27 @@ export function install(sim) {
     return running;
   }
 
-  /** After a rewind: the fuel of that moment, an engine that starved since then running again. */
+  /** What a rewind keeps of each moment: the systems' (fuel, the engine switch) and the trouble (a rough engine, a leak). */
+  function createRewindSlot() {
+    return Object.assign(systems.createRewindSlot(), { trouble: createTrouble() });
+  }
+
+  function captureRewind(slot) {
+    systems.captureRewind(slot);
+    copyTrouble(trouble, slot.trouble);
+  }
+
+  /**
+   * After a rewind: the fuel of that moment, an engine that starved since then running again, and the trouble of
+   * that moment: one that began since is gone, one mended since is back, and a rough engine that quit since runs
+   * again as it did then.
+   */
   function restoreForRewind(slot) {
+    const hadQuit = trouble.stopped;
+    copyTrouble(slot.trouble, trouble);
     systems.restoreRewind(slot);
+    if (hadQuit && !trouble.stopped && slot.running) systems.restore();
+    applyTrouble();
     announceEngineChange(true);
     refreshHud();
   }
@@ -506,11 +524,7 @@ export function install(sim) {
     sayHowToStart();
   });
   showSwitch();
-  sim.addRewindState({
-    create: systems.createRewindSlot,
-    capture: systems.captureRewind,
-    restore: restoreForRewind,
-  });
+  sim.addRewindState({ create: createRewindSlot, capture: captureRewind, restore: restoreForRewind });
 
   sim.provide('aircraft', {
     level: () => systems.level(),

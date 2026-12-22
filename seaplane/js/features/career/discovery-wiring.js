@@ -6,7 +6,7 @@ import { DISCOVERY_TASK_IDS, DISCOVERY_TOAST_S, LOG_ENTRY_TYPE } from './config.
 import { berthedCabinId, createBerthWatch, resetBerthWatch, updateBerthWatch } from './berth-model.js';
 import { cabinName, parseCabinId } from './names-model.js';
 import { describeCabin, discoveryReport, nearestRecord } from './query-model.js';
-import { discoveredCount, discoveredIds, isDiscovered, markDiscovered } from './sites-model.js';
+import { discoveredCount, discoveredIds, isDiscovered, markDiscovered, undiscover } from './sites-model.js';
 import { createCabinLayer } from './map-view.js';
 
 /** The mode in which the aircraft is being flown (sim.mode()). */
@@ -27,6 +27,8 @@ export function createDiscovery(sim, state, save) {
   const here = { cx: NaN, cz: NaN, cabin: null };
   const aircraft = { x: 0, z: 0, onWater: false, crashed: false, speedMps: 0 };
   const loading = loadKnownCabins();
+  /** The cabins found in this session, in the order found: a rewind takes back those found after its moment. */
+  const found = [];
 
   /* ---- records ---- */
 
@@ -95,6 +97,7 @@ export function createDiscovery(sim, state, save) {
   function discover(record) {
     if (!markDiscovered(state, record.id, Date.now())) return;
     known.set(record.id, record);
+    found.push(record.id);
     save();
     announce(record);
     sim.emit('cabin:discovered', describeCabin(record, state.sites[record.id]));
@@ -113,6 +116,26 @@ export function createDiscovery(sim, state, save) {
     const arrived = updateBerthWatch(watch, dt, aircraft, here.cabin);
     if (arrived) discover(arrived);
   }
+
+  /**
+   * A cabin found goes back with a rewind (sim.addRewindState): a snapshot keeps how many were found in this session;
+   * going back, those found since are not found any more (not on the map, not a destination, no dock for a Coast Air
+   * captain), saved at once. The logbook's entry is a record of what happened and stays.
+   */
+  const rewindState = {
+    create: () => ({ found: 0 }),
+    capture(slot) {
+      slot.found = found.length;
+    },
+    restore(slot) {
+      if (found.length <= slot.found) return;
+      while (found.length > slot.found) {
+        const id = found.pop();
+        if (undiscover(state, id)) known.delete(id);
+      }
+      save();
+    },
+  };
 
   /** The aircraft went back in time or a task started: any visit under way is over. */
   function forgetVisit() {
@@ -175,6 +198,7 @@ export function createDiscovery(sim, state, save) {
   sim.on('reset', onReset);
   sim.on('rewind', forgetVisit);
   sim.on('task:start', forgetVisit);
+  sim.addRewindState(rewindState);
   sim.map.addLayer(createCabinLayer({ known, loaded, nameOf: cabinName }));
 
   return {

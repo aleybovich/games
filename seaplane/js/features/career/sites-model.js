@@ -56,6 +56,16 @@ export function markDiscovered(state, id, now) {
   return true;
 }
 
+/**
+ * Takes a discovery back (a rewind to before the cabin was found): the site is no longer discovered. Returns false
+ * when it was not.
+ */
+export function undiscover(state, id) {
+  if (!isDiscovered(state, id)) return false;
+  delete state.sites[id];
+  return true;
+}
+
 /** Ids of the discovered cabins, in the order they were found (oldest first). */
 export function discoveredIds(state) {
   const ids = Object.keys(state.sites).filter(id => isDiscovered(state, id));

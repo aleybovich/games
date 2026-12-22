@@ -134,6 +134,22 @@ export function createSkillView(sim, onDrop) {
     if (stops.length) removeLayer = sim.map.addLayer(drawStops(stops));
   }
 
+  /**
+   * The flight and the journey went back in time: the world shows `job` as it is now (a fire put out since burns
+   * again as strong as it did, another job's is gone), and the tank is as `kept` has it for this job ({ jobId, tank,
+   * phase, drops }: skill-wiring.js keeps it with each rewind snapshot), no load in the air.
+   */
+  function rewound(job, kept) {
+    show(job);
+    if (!fire) return;
+    fire.fire.strength = job.skill.fire.strength;
+    if (!kept || kept.jobId !== job.id) return;
+    fire.tank = kept.tank;
+    fire.phase = kept.phase;
+    fire.drops = kept.drops;
+    fire.drop = null;
+  }
+
   /** The tank fills and the water falls; a pier left behind goes once the aircraft is well away. */
   function update(dt) {
     if (fire) fire.update(dt);
@@ -151,5 +167,5 @@ export function createSkillView(sim, onDrop) {
     oldPier = null;
   }
 
-  return { show, update, fire: () => fire, hide };
+  return { show, rewound, update, fire: () => fire, fireJobId: () => fireJobId, hide };
 }
