@@ -1,6 +1,6 @@
 'use strict';
 /* Builds window.SeaplaneSim, the single entry point of the public API, from the pure
-   parts (events, services, store, env, aircraft, map layers). Loaded before the core:
+   parts (events, services, store, env, aircraft, map layers, the map's aircraft). Loaded before the core:
    the core emits events and reads sim.env / sim.aircraft from its first line on.
    The UI extension points (js/api/ui.js) and the core-backed parts (tasks, world,
    debug) attach themselves to the same object later in the load order. */
@@ -39,6 +39,13 @@
     setMark(null);
   });
 
+  /* The other aircraft on the map and the one the pilot chases (js/api/map-aircraft.js); 'map:chase' tells when a
+     chase begins or ends. A chase belongs to the flight it began in. */
+  const mapAircraft = api.createMapAircraft(function (change) {
+    events.emit('map:chase', change);
+  });
+  events.on('task:end', mapAircraft.clear);
+
   window.SeaplaneSim = {
     on: events.on,
     off: events.off,
@@ -59,6 +66,13 @@
       mark: function () {
         return mark ? Object.assign({}, mark) : null;
       },
+      addAircraft: mapAircraft.add,
+      readAircraft: mapAircraft.read,
+      aircraftLost: mapAircraft.lost,
+      chase: mapAircraft.chase,
+      chased: mapAircraft.chased,
+      chasedId: mapAircraft.chasedId,
+      followAircraft: mapAircraft.follow,
     },
     // filled in by js/features/index.js once every feature has been installed
     features: { ready: false, loaded: [], failed: [] },

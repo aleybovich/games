@@ -21,7 +21,8 @@ seaplane/
   css/base.css             all core styles (glass-cockpit look, HUD slots, menu tabs)
   css/<feature>.css        one file per feature (empty stubs today), already linked
   js/api/                  the public API, window.SeaplaneSim
-    events.js services.js store.js env.js aircraft.js map-layers.js map-target.js   pure parts (unit-tested in Node)
+    events.js services.js store.js env.js aircraft.js map-layers.js map-target.js map-aircraft.js   pure parts
+                           (unit-tested in Node; map-aircraft.js: the other aircraft on the map and the chase, 4.9)
     airframes.js engine-sound.js   the aircraft types as numbers (float points, dock and strike points, where people
                            get on, camera distances, the engine sound's kind), the twin turboprop's sound and a stopped engine's
                            wind-down as heard, pure (4.5)
@@ -96,6 +97,9 @@ seaplane/
     sightline-model.js     line of sight to the navigation target, pure (unit-tested); target-sight.js runs it (4.9)
     map-view-model.js map-gesture-model.js   the nav map's camera and gestures, pure logic (unit-tested in Node);
                            nav-map.js draws the map, nav-map-input.js wires its buttons and gestures (4.9)
+    map-chase-model.js     the chase of another aircraft, pure (unit-tested): where a mark is on the map or its rim,
+                           which mark a tap picks, the words of its lines and of its end; map-chase.js draws the rim
+                           ticks and the ring, takes the tap, and shows the lines and the blue marker (4.9)
     frame-budget-model.js adaptive-resolution.js perf-overlay.js main.js pwa.js
     water-shadow-model.js water-shadow.js aircraft-reflection.js   the aircraft's shadow on the water and the land:
                            its numbers (pure, unit-tested) and the pass that draws the aircraft from the sun; its own
@@ -156,6 +160,10 @@ libraries of 4.27, fetched only when an export or an import is opened.
 7. `<script type="module" src="js/features/index.js">`: modules run after all classic scripts,
    so a feature's `install(sim)` always sees the complete API. When every feature is installed
    `sim.features.ready` becomes true and `features:ready` is emitted.
+
+`js/api/map-aircraft.js` loads with the pure parts, after `map-target.js`. `js/core/map-chase-model.js` and
+`map-chase.js` load after `nav-map.js` (they use `mapView`, `drawMapEdgeArrow` and the marker code of `hud.js`) and
+before `nav-map-input.js`, whose tap asks `tapMapAircraft`.
 
 Within the core, `landmark-sites.js`, `structure-model.js` and `settlement-model.js` load right after
 `cabin-sites.js`, and `outpost-model.js` right after `dock-model.js` (all before `cabin-view.js` and `chunks.js`, which
@@ -1452,6 +1460,17 @@ sim.map.setMark({ x, z, y?, label?, kind? } | null)           the second mark: o
                                                               help; 'help': pale blue, help on its way). It never
                                                               replaces the target; event `map:mark`; cleared at task end
 sim.map.mark() -> the second mark (a copy) or null
+sim.map.addAircraft(list()) -> remove()                       the other aircraft a feature puts on the map: list()
+                                                              returns its entries now (below), read on every look
+sim.map.readAircraft() -> [record]                            the aircraft that have a place now (records are
+                                                              reused: read them, do not keep them)
+sim.map.chase(id | null) -> true when `id` is chased now      the pilot chases that aircraft (one at a time; null:
+                                                              none). false: no such aircraft, or a wreck
+sim.map.chasedId() -> id | null; sim.map.chased() -> a copy of its record as last seen, or null
+sim.map.followAircraft() -> record | null                     the one chased as it is now; ends the chase when it is
+                                                              gone or a wreck (the HUD calls it, 15 times a second)
+sim.map.aircraftLost(id, reason) -> true when a chase ended   the feature tells that its aircraft `id` is gone for
+                                                              good ('wrecked' | 'moored' | 'left' | 'gone')
 ```
 
 **Layers.** `draw` runs on every map redraw (about 15 times a second while the map is visible, and on the next
@@ -1532,6 +1551,49 @@ times a second. On the nav map the feature that set it draws it where it is (the
 launch); off the map the map draws an arrow on the rim toward it in its colour, 9 px inside the target's (so both show
 when they lie the same way) and over the target's box in the lower-left corner (a mark behind the aircraft is at the
 map's foot). `tests/e2e/career-events-mark.test.js` takes a call with a job aboard on a desktop and an upright phone.
+**The other aircraft and the chase** (`js/api/map-aircraft.js`, pure; `js/core/map-chase-model.js`, pure;
+`js/core/map-chase.js`; the owner: "i want to be able to see other planes on the map and maybe chase them if i want
+to"; PLAN row 67). Features never import each other, so the map's list of aircraft is the core's: each feature that
+draws aircraft on the map (the traffic, 4.26; the work game's company, 4.18.4) also gives their entries with
+`sim.map.addAircraft`, and the core does the rest.
+- **An entry** is a live object the feature keeps and changes: `{ id, x, z, y, headingDeg, speedKt, onWater, crashed,
+  type ('Beaver'), registration, name (a captain's; optional), color (of its mark), shown (false: it has no place
+  now), live (false: known only by its track, no aircraft in the world: a captain far away) }`. A list that throws
+  counts as empty.
+- **On the map** the feature draws its aircraft (its layer). The core draws, over the layers (`drawMapChase`): a small
+  arrow head on the rim, in the entry's colour, toward every aircraft off the map (also a captain known only by its
+  track: the widest map is 12.8 km across, so this is how a far one is picked), and a blue ring with a white edge
+  round the one chased (off the map: a larger blue arrow on the rim). It keeps each mark's place for the taps.
+- **A tap** (`mapAircraftHit`, `tapNav` in `nav-map-input.js`): the gesture model's `tap` (a press let go within
+  8 px, 4 px for a mouse; a drag or two fingers is never a tap) on the map within 22 px of a mark (`hitRadiusPx`: a
+  44 px target) chases the nearest such aircraft; a tap on the one chased drops it; a tap on another moves the chase
+  there. A tap that hits no mark does what it did before (the title bar's double tap). A wreck is not picked.
+- **Its lines** (`#nav-ch`, a row of the panel under the map, in the panel's width; `chaseNameText`, `chaseWhereText`,
+  `chaseFlightText`): "Beaver LN-ZSH" (a captain: "Ragnhild · Beaver C-GFLT"), "2.4 km · 075°" (the distance in a
+  straight line and the bearing from the aircraft), "1,200 ft · 95 kt" (its height to 10 ft and ground speed; "on
+  water · 0 kt"), and an x button that drops the chase. On a phone held sideways the map is 52 px smaller while the
+  lines show (`.nav.ch`), so the panel still ends over the flaps.
+- **Its marker** (`#mk3`, `.marker.chase`; `updateChase` in `map-chase.js`, called by `updateHUD` after the second
+  mark): a pin on the aircraft with the distance, or an arrow at the screen's edge, placed by `placeMarker` as the
+  other two and clear of them and of the HUD's boxes (so two arrows toward the same edge stand apart). It is blue
+  (`--chase` `#3d8bff`, a white rim, the distance on a dark plate): not the yellow of the job's target, the red of a
+  call, the pale blue of help or the cyan of the HUD's numbers. It is independent of the target: a chase never sets,
+  moves or hides the target, and both show.
+- **A chase ends** when the pilot drops it, when the flight ends (`task:end`: `'cleared'`, no note), and by itself
+  with one short toast when `followAircraft` finds the aircraft a wreck ("LN-ZSH is wrecked. Chase ended."), no
+  longer among the entries (seen last in the air: "... flew out of range."; on the water: "... moored and went
+  away."; one known only by its track: "... is no longer on the map."), or when its feature says so
+  (`aircraftLost`). An entry that is still listed but has no place for a moment (`shown` false: a captain whose next
+  flight's track is not at hand yet) keeps its chase waiting: the marker hides, the lines say "no position now".
+  A captain keeps one id (`captain:<id>`) whether its aircraft is in the world or not, so its chase goes on through
+  both changes. Event `map:chase`: `{ id, aircraft, reason }` (`'picked'`; with `id` null `'dropped'`, `'cleared'`,
+  `'wrecked'`, `'moored'`, `'left'`, `'gone'`). Nothing is saved; no reward and no mission hangs on it.
+- Core globals for tests: `CHASE` (`ids`, `spots`: the marks of the last redraw, CSS px on the map's canvas),
+  `tapMapAircraft(clientX, clientY)`. Tests: `tests/unit/api-map-aircraft.test.js`, `map-chase-model.test.js`,
+  `career-company-chase.test.js`; `tests/e2e/chase.test.js` (a click and a real touch on a mark, the marker on the
+  aircraft, both markers and two arrows at one edge, a drag and a pinch from a mark, out of range, a wreck, the end
+  of the flight, a captain far and near). Looked at and measured, no tests: `tests/harness/chase-shots.mjs`
+  (pictures), `chase-formation.mjs` (the traffic beside the player), `chase-captain.mjs` (a flight to a far captain).
 - **Colour:** the navigation colour (`--nav` in `css/base.css`, `MAP_TARGET_COLOR` in `js/core/nav-map.js`) is lemon
   yellow `#fde74c`; it was magenta, which read badly over sky and water. The coach pad, the throttle ghost and the
   work mode's job card share it.
@@ -2605,7 +2667,8 @@ companyDocks()       -> the docks a captain may fly to: home and the cabins foun
   carried by dock hands: `cargo-model.js`, `cargo-wiring.js`. The Complete note: `transfer-note-model.js` (pure),
   `transfer-note-view.js`, `transfer-note-wiring.js`. Coast Air (4.18.4): `company-config.js`, `company-model.js`,
   `captain-model.js`, `board-claims-model.js`, `company-visual-model.js`, `company-menu-model.js` (pure),
-  `company-view.js`, `company-map-view.js`, `company-wiring.js`; an aircraft lost: `company-loss-model.js` (pure),
+  `company-view.js`, `company-map-view.js`, `company-chase-model.js` (pure: a captain's aircraft as the map's list
+  reads it, 4.9), `company-wiring.js`; an aircraft lost: `company-loss-model.js` (pure),
   `company-loss-view.js`, `company-loss-wiring.js`.
 - **Boards.** Every dock (home and each cabin) offers `BOARD_JOBS` (3; 5 with the dispatch radio) jobs, to the cabins
   within 7 km, plus discovered cabins up to 25 km (long hauls). About 40 % are passengers; a supply load is 60 kg up
@@ -3258,6 +3321,18 @@ who take jobs off the same boards the player reads and pay the player a share wh
   flight's track puts it now (taxiing off the dock, in the climb, on the way, on the final: never a straight-line
   guess; with no track at hand in the air it is not drawn), and the whole way of the flight as a dashed line in the
   company's sea green (`ferryFlightPath`; a straight line to the leg's dock with no track). Only while working.
+  The same entries are the company's in the map's list of aircraft (`sim.map.addAircraft`, 4.9;
+  `company-chase-model.js` `fillMapAircraft`, pure): id `captain:<id>`, the captain's name, the type and
+  registration, and the place of its aircraft in the world (`traffic.place`, `live`) or, with none, of its track
+  (its height and speed too; `live` false), so the pilot can pick a captain at any distance (off the map by its
+  tick on the rim) and fly to it: the chase goes on when the aircraft comes into the world (4.5 km) and when it
+  leaves it (6.5 km). When the aircraft is lost (a wreck) the wiring ends its chase as one of a wreck
+  (`sim.map.aircraftLost`). Measured by a flight to a far captain (`tests/harness/chase-captain.mjs`): in a calm
+  the aircraft comes into the world 4.4 to 4.5 km from the player, 1 m from the track's place when it is in the
+  cruise and 57 m from the dock's place when it is moored (the map shows a captain with no flight at its dock, the
+  aircraft lies at the mooring off it). **In a wind** the aircraft in the world flies another flight than the track
+  (above): in a 6 m/s wind it came into the world 2.1 km from where the map showed the captain and 2.3 km from the
+  player, and the map's mark and the chase's marker go there in one step (not closed: PLAN row 67).
 - **Saved** inside the journey as `work.company` (`restoreCompany`, `COMPANY_VERSION` 3: `{ v: 3, clockS, earnedUsd,
   jobs, captains: [{ id, name, aircraftId, dock, leg, legs, jobs, grossUsd, shareUsd, waitUntilS, retryS }], claims:
   { ids }, notice, losses }` (`losses`: *A wreck is a loss*; a save without them has none, the version is the same), a leg `{ kind: 'job' | 'ferry', n, from, to, km, startS, deliveredS, job, forJob, flight: { s,
@@ -4324,8 +4399,17 @@ in four, otherwise C-F or C-G and three letters; from the aircraft's own seed, `
 number)`, so it takes nothing from the traffic's series; never the player's `sim.aircraft.registration()` nor one
 flying now; its letters in the livery's nose, accent or trim colour that stands out most from the body, or near
 black or near white when none stands out by a contrast ratio of 3); beyond, a light model of boxes (about 400 triangles, one draw call) with its nav lights,
-strobes and beacon as additive sprites kept a few pixels across far away. The nav map shows a small aircraft along
-its heading within 5 km, as the silhouette of its model (`sim.map.aircraftOutline`, 4.9). The nearest one's engine
+strobes and beacon as additive sprites kept a few pixels across far away. The nav map shows every aircraft of the
+traffic as far as it lives (9 km, the range it is taken away at; it was 5 km, in the player's white at 9 px), as the
+silhouette of its model along its heading (`sim.map.aircraftOutline`, 4.9), 15 px across in a pink of its own
+(`map-config.js` `MAP_MARK`: `#ff7bdc` with a dark edge; not the player's white, the company's sea green, the target's
+yellow or a call's red; it reads on water, forest and snow): filled in the air, dark inside with a pink edge on the
+water, the same fainter for a wreck. The same aircraft are the traffic's entries in the map's list
+(`sim.map.addAircraft`, 4.9: the type by name, the registration, the height, the ground speed), so the pilot can
+chase one; the company's (`keep`) are left to the company's layer and list. `map-config.js` holds these numbers
+because `config.js` is hashed whole into the ferry route tables (its `MAP_ICON` and `RANGE.mapM` are read no more).
+`service.place(id, out)` gives one aircraft's place cheaply (`{ x, y, z, headingDeg, speedKt, onWater, crashed }`, or
+null when it is not in the world): the company reads its captains' aircraft with it. The nearest one's engine
 is heard within 1.8 km (its own small WebAudio graph: the player's engine recipe, louder near, Doppler-shifted), only
 with Sound On: a Beaver's radial, or a Sea Eagle's twin turboprop (`sound-view.js` `twinVoices`: the player's
 recipe `SeaplaneApi.twinTurbineSound` heard from outside, two hums through a lowpass, two whines and a hiss, built
@@ -4459,6 +4543,8 @@ typeNumbers(type) -> what an aircraft type flies by (type-config.js flightNumber
 list()            -> [{ id, kind, phase, type, livery, model, massKg, sound, registration, x, y, z, headingDeg, bankDeg, speedKt, heightM, onWater, crashed,
                        distanceM, avoiding, encounter, holding, wentAround, throttle, flaps, engine, near, keep, tag, done,
                        paint, aim: { vertical, heightM, speedKt, headingDeg, floorM, pitch, trim } }]
+place(id, out?)   -> where aircraft `id` is now, cheaply: { x, y, z, headingDeg, speedKt (over the ground), onWater,
+                     crashed } (into `out` when given: nothing is made), or null when it is not in the world
 plan(kind)        -> a plan of that kind ('pass' | 'arrive' | 'depart') where the player is now, or null
 spawn(plan, choice?)  -> id: puts an aircraft on a plan in the world now, whatever the setting; choice { type, livery }
                      by name, or { look } of the caller's own, and { registration, keep, tag, seed } (keep: gone only
@@ -4694,6 +4780,7 @@ Switch camera on a phone, the Wake Lock, the camera permission prompts of iOS Sa
 | `service:added` | `{ name }` | `sim.provide` was called |
 | `features:ready` | `{ loaded, failed }` | every feature is installed |
 | `map:target` | the target shown `{ x, y, z, label, owner }`, or null | the navigation target shown changed (4.9): another owner, a move, a new label, or none |
+| `map:chase` | `{ id, aircraft, reason }` | the pilot's chase of another aircraft began (`id`, `'picked'`) or ended (`id` null; `'dropped'`, `'cleared'`, `'wrecked'`, `'moored'`, `'left'`, `'gone'`); `aircraft` its record as last seen (4.9) |
 | `turbo:changed` | `{ rate, reason }` | Turbo's rate changed (4.21); `reason` the auto-off rule, or null |
 | `ui:action`, `ui:flash` | `{ label }`, `{ kind, sound }` | a new action on the button, a flash (4.8) |
 | `session:reset` | `{ scope, keys }` | saved data is being reset, just before the page reloads (4.22) |
@@ -4707,7 +4794,7 @@ immediately before the `crash`.
 Events of the features so far: `wind:changed` (4.12), `aircraft:engine`, `aircraft:fuel-low`,
 `aircraft:loaded`, `aircraft:unloaded`, `aircraft:refuelled` (4.13), `landing:graded`,
 `flightlog:entry` (4.14), `debrief:ready` (4.17), `cabin:discovered`, `career:call`, `rescue:done` (4.18),
-`map:mark` (4.9), `aircraft:trouble` (4.13),
+`map:mark`, `map:chase` (4.9), `aircraft:trouble` (4.13),
 `job:accepted`, `job:done`, `job:lost`, `career:money`, `career:bought` (4.18), `company:assigned`,
 `company:delivered`, `company:released`, `company:lost` (4.18.4), `traffic:crash` (4.26: a traffic aircraft is a wreck),
 `traffic:route` (4.26: `{ table }` when the route table is loaded, or `{ from, to,
@@ -4755,7 +4842,8 @@ it and reaches nothing under it (`sim.ui.tapToClose`, 4.8). `tests/e2e/ui.test.j
 On touch devices the stick zone is the right 55% of the screen below the top 22% (the nav map panel above it
 takes its own touches, 4.9); the top-center slot lets touches through. Keep messages short.
 The radio card of a distress call (4.18.3) is a widget of the `left` slot with its own TAKE / PASS buttons (solid,
-like the messages); the second mark (`sim.map.setMark`, 4.9) is the HUD's `#mk2` pin beside the target marker.
+like the messages); the second mark (`sim.map.setMark`, 4.9) is the HUD's `#mk2` pin beside the target marker, and
+the chase's blue marker (`sim.map.chase`, 4.9) the `#mk3` pin; the chase's lines are a row of the nav panel (`#nav-ch`).
 
 **A phone held upright** (`@media (orientation:portrait) and (pointer:coarse)` in `css/base.css`, with a line each in
 `school.css` and `career.css`). Every control scheme works this way up (the touch stick does not care, and tilt reads
@@ -4931,7 +5019,8 @@ engine and swell seams; settings, menu, HUD slots, toast, action button, map lay
 `tests/unit/map-gesture-model.test.js`, `tests/unit/api-map-target.test.js`: camera, gestures, the target store;
 `tests/e2e/nav-map.test.js`: real multi-touch through CDP `Input.dispatchTouchEvent`, also one finger moved per event
 as a phone sends them and a cancelled touch, the mouse, nothing reaching the flight controls, the target and its edge
-arrow, pictures at 1280x720 and 844x390); looking around the aircraft (`tests/unit/orbit-cam-model.test.js`,
+arrow, pictures at 1280x720 and 844x390); the other aircraft on the map and the chase (`tests/unit/api-map-aircraft.test.js`,
+`tests/unit/map-chase-model.test.js`, `tests/e2e/chase.test.js`, 4.9); looking around the aircraft (`tests/unit/orbit-cam-model.test.js`,
 `tests/e2e/orbit-camera.test.js`, 4.25); world
 and cabins (`tests/unit/cabin-sites.test.js`: the rule on made-up coasts and the real one;
 `tests/e2e/cabins.test.js`: model, clearing, glow, map); landmarks and settlements

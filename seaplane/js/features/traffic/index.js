@@ -19,6 +19,7 @@ import { sweptContact } from './collision-model.js';
 import { flightNumbers, typeBody, typeConfig, typeId } from './type-config.js';
 import { lookThatFits } from './type-fit-model.js';
 import { createAircraftViews } from './aircraft-view.js';
+import { MAP_MARK, typeName } from './map-config.js';
 import { createMapLayer } from './map-view.js';
 import { createEngineSound } from './sound-view.js';
 
@@ -154,6 +155,8 @@ export function install(sim) {
     if (a.solid) a.solid.remove();
     if (a.solidObject && a.solidObject.parent) a.solidObject.parent.remove(a.solidObject);
     removeAircraft(fleet, a);
+    const onMap = mapList.indexOf(a.mapEntry);
+    if (onMap >= 0) mapList.splice(onMap, 1); // off the map at once, not at the next frame
   }
 
   function clearAll() {
@@ -302,6 +305,30 @@ export function install(sim) {
     return -((s.vel.x - player.vx) * dx + (s.vel.y - player.vy) * dy + (s.vel.z - player.vz) * dz) / d;
   }
 
+  /** Where an aircraft is and how it flies now, into `out`: what the map and the chase read (ARCHITECTURE 4.9). */
+  function readPlace(a, out) {
+    const s = a.body.state;
+    out.x = s.pos.x;
+    out.y = s.pos.y;
+    out.z = s.pos.z;
+    out.headingDeg = s.heading;
+    out.speedKt = Math.hypot(s.vel.x, s.vel.z) * CFG.UNITS.KT_PER_MS; // over the ground: 0 when moored
+    out.onWater = s.onWater;
+    out.crashed = a.crashed;
+    return out;
+  }
+
+  /** The aircraft's entry on the map (sim.map.addAircraft; map-view.js draws it): made once, its place read each frame. */
+  function mapEntryOf(a) {
+    if (!a.mapEntry) {
+      a.mapEntry = {
+        id: a.id, type: typeName(a.flown), registration: a.registration.text, model: a.look.model, color: MAP_MARK.COLOR,
+        x: 0, y: 0, z: 0, headingDeg: 0, speedKt: 0, onWater: false, crashed: false,
+      };
+    }
+    return readPlace(a, a.mapEntry);
+  }
+
   function drawAndHear(dt) {
     const dark = 1 - Math.max(0, Math.min(1, sim.env.sky.daylight));
     let nearest = null;
@@ -309,12 +336,7 @@ export function install(sim) {
     for (const a of fleet.list) {
       a.distanceM = distanceTo(a);
       views.update(a, a.body.state, a.body.controls, a.distanceM, dark, dt);
-      if (!a.mapEntry) a.mapEntry = { x: 0, z: 0, headingDeg: 0, distanceM: 0, model: a.look.model };
-      a.mapEntry.x = a.x;
-      a.mapEntry.z = a.z;
-      a.mapEntry.headingDeg = a.body.state.heading;
-      a.mapEntry.distanceM = a.distanceM;
-      if (!a.keep) mapList.push(a.mapEntry); // the company draws its own on the map
+      if (!a.keep) mapList.push(mapEntryOf(a)); // the company draws its own on the map
       if (!a.crashed && a.body.engineOn() && (!nearest || a.distanceM < nearest.distanceM)) nearest = a;
     }
     const inFlight = sim.mode() === MODE_FLY;
@@ -325,6 +347,7 @@ export function install(sim) {
   function onFrame(dt) {
     if (!fleet.list.length && !fleet.flying) {
       pendingSteps = 0;
+      mapList.length = 0; // none left: none on the map
       return;
     }
     const t0 = performance.now();
@@ -375,6 +398,7 @@ export function install(sim) {
   sim.on('rewind', () => clearAround(sim.plane.pos.x, sim.plane.pos.z));
   sim.on('menu:open', () => sound.stop());
   sim.map.addLayer(createMapLayer(() => mapList, sim.map.aircraftOutline));
+  sim.map.addAircraft(() => mapList);
 
   /* ---- the service ---- */
 
@@ -419,6 +443,12 @@ export function install(sim) {
     /** The aircraft now: [{ id, kind, phase, type, livery, model, massKg, sound, registration, x, y, z, headingDeg, bankDeg, speedKt, heightM, onWater, crashed,
      *  distanceM, avoiding, encounter, holding, wentAround, throttle, flaps, engine, near, keep, tag, done, paint }]. */
     list: () => fleet.list.map(describe),
+    /** Where aircraft `id` is now, cheaply (nothing made when `out` is given): { x, y, z, headingDeg, speedKt, onWater,
+     *  crashed } into `out`, or null when it is not in the world. For a feature that shows its own aircraft on the map. */
+    place: (id, out) => {
+      const a = find(id);
+      return a ? readPlace(a, out || {}) : null;
+    },
     /** A plan of a kind ('pass' | 'arrive' | 'depart') where the player is now, or null (spawn-model.js). */
     plan: kind => (readPlayer(), planOne(kind)),
     /** Puts an aircraft on a plan (spawn-model.js's or ferry-model.js's shape) in the world now, whatever the setting;

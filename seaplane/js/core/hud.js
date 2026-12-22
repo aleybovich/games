@@ -39,6 +39,7 @@ function readMarkerBlockers(){
   }
   if(H.mk.offsetWidth){y.w=H.mk.offsetWidth;y.h=H.mk.offsetHeight;}
   if(MARK2.el.offsetWidth){MARK2.w=MARK2.el.offsetWidth;MARK2.h=MARK2.el.offsetHeight;}
+  if(CHASE.el.offsetWidth){CHASE.w=CHASE.el.offsetWidth;CHASE.h=CHASE.el.offsetHeight;}
 }
 function keepBoxesRead(dt){
   const y=MARKER_BOXES;y.sinceS+=dt;if(y.sinceS>=y.everyS){y.sinceS=0;readMarkerBlockers();}
@@ -133,5 +134,6 @@ function updateHUD(dt){
     showTargetSight(updateTargetSight(hudDt,targetPos),at.edge);
   } else {H.mk.hidden=true;clearTargetSight();}
   updateMark2();
+  updateChase(); // the aircraft chased: its marker and its lines under the map (js/core/map-chase.js)
   if(MAP.on){if(MAP.pos&&MAP.vk!==innerWidth+'x'+innerHeight+(MAP.big?'L':''))placeNav();drawMap();}
 }

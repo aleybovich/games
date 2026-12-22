@@ -52,9 +52,12 @@ function zoomNavMapAt(factor,clientX,clientY,dx,dy){
 }
 function endNavMapGesture(){if(NAV_INPUT.zoomed){NAV_INPUT.zoomed=false;saveMapRadius();}}
 function isOnNavHeader(x,y){const r=$('nav-h').getBoundingClientRect();return x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom;}
-// A tap on the title bar (not on a button); a second one soon after puts the panel back in its corner.
+// A tap (not on a button): on an aircraft on the map it picks that aircraft; on the title bar a second one soon after
+// puts the panel back in its corner.
 function tapNav(o){
-  if(o.onButton||!isOnNavHeader(o.ax,o.ay))return;
+  if(o.onButton)return;
+  if(tapMapAircraft(o.ax,o.ay))return; // on an aircraft's mark on the map: it is chased, or dropped (js/core/map-chase.js)
+  if(!isOnNavHeader(o.ax,o.ay))return;
   const t=performance.now();
   if(t-NAV_INPUT.lastHeaderTap>=NAV_DOUBLE_TAP_MS){NAV_INPUT.lastHeaderTap=t;return;}
   NAV_INPUT.lastHeaderTap=0;MAP.pos=null;lsSet('ff.mappos',null);placeNav();showToast('Map back in its corner');

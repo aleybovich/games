@@ -13,6 +13,9 @@
   --halo: 0 0 2px rgba(0,0,0,.9), 0 1px 3px rgba(0,0,0,.7); /* dark halo for text with no box behind it */
   --nav-halo: var(--halo);
   --nav-plate: rgba(8,14,18,.72);
+  --chase: #3d8bff;    /* blue = the aircraft the pilot chases (its marker, its ring on the map): a full blue, deeper
+                          than the cyan of the pilot's own values and the pale blue of help on its way */
+  --chase-text: #dbe9ff;
   --sel: #6fe0ff;      /* cyan = selected / pilot-set values */
   --caution: #ffb23e;  /* amber = caution */
   --warn: #ff4b4b;
@@ -159,6 +162,13 @@ canvas#gl{position:fixed;left:0;top:0;width:100vw;height:100%;height:100dvh;disp
 /* the second mark (sim.map.setMark): red for people who need help, pale blue for help on its way */
 .marker.alt{--nav:#ff5347;--nav-text:#ffe3df}
 .marker.alt.help{--nav:#8fd8ff;--nav-text:#e6f6ff}
+/* the aircraft chased (js/core/map-chase.js): blue, and round where the target's is a diamond; a white rim (round
+   the arrow too) keeps the blue apart from the sky and the water behind it */
+.marker.chase{--nav:var(--chase);--nav-text:var(--chase-text)}
+.marker.chase:not(.edge) .d{border-radius:50%;transform:none;width:13px;height:13px;border-color:#fff}
+.marker.chase:not(.edge)::after{box-shadow:0 0 0 1px rgba(255,255,255,.85)}
+.marker.chase.edge{filter:drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff)}
+.marker.chase .k{background:var(--nav-plate);border-radius:3px;padding:2px 4px}
 .marker .d{width:14px;height:14px;border:2px solid var(--nav);transform:rotate(45deg);background:rgba(253,231,76,.15)}
 .marker .k{font:600 calc(13px + var(--tx))/1 var(--f-num);color:var(--nav-text);text-shadow:var(--nav-halo);white-space:nowrap;font-variant-numeric:tabular-nums}
 .marker.edge .d{border:0;width:18px;height:24px;background:var(--nav);clip-path:polygon(50% 0,100% 100%,50% 72%,0 100%);transform:rotate(var(--a,0deg))}
@@ -201,9 +211,18 @@ canvas#gl{position:fixed;left:0;top:0;width:100vw;height:100%;height:100dvh;disp
 .nav-rc:focus-visible{outline:2px solid var(--sel);outline-offset:1px}
 .nav-rc svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round}
 .nav-rc svg .dot{fill:currentColor;stroke:none}
+/* the aircraft chased: its lines under the map, in the style of the target's box, and the x that drops the chase */
+.nav-ch{width:0;min-width:100%;box-sizing:border-box;display:flex;align-items:flex-start;gap:4px;padding:4px 4px 4px 7px;border-left:3px solid var(--chase);border-radius:3px;background:rgba(8,14,18,.72)}
+.nav-ch .t{flex:1;min-width:0;display:flex;flex-wrap:wrap;gap:2px 7px;font:700 calc(11px + var(--tx))/1.15 var(--f-num);color:#fff;font-variant-numeric:tabular-nums}
+.nav-ch .t b{flex:0 0 100%;color:var(--chase-text);font-weight:700;overflow-wrap:anywhere}
+.nav-ch .t span{white-space:nowrap}
+.nav-ch button{flex:none;pointer-events:auto;cursor:pointer;width:24px;height:22px;padding:0;display:grid;place-items:center;border:1px solid var(--line);border-radius:5px;background:rgba(255,255,255,.05);color:var(--ink);touch-action:none}
+.nav-ch button:active{background:rgba(61,139,255,.35)}
+.nav-ch button:focus-visible{outline:2px solid var(--sel);outline-offset:1px}
+.nav-ch button svg{width:11px;height:11px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round}
 /* on tall screens the enlarged map drops below the objective box instead of covering it */
 @media (min-height:560px){.nav.lg{top:calc(126px + env(safe-area-inset-top,0px));--ms:clamp(170px,min(calc(100vh - 276px),42vw),520px)}}
-@media (pointer:coarse){.nav-h button{width:30px;height:28px}.nav-rc{width:36px;height:36px}.nav-h .lbl b{display:none}.nav{--ms:clamp(150px,27vh,210px)}}
+@media (pointer:coarse){.nav-h button{width:30px;height:28px}.nav-ch button{width:30px;height:28px}.nav-rc{width:36px;height:36px}.nav-h .lbl b{display:none}.nav{--ms:clamp(150px,27vh,210px)}}
 /* sideways: the top-centre column keeps clear of the nav map and of the Reset view button's place under MAP, with
    the map shown or not (the button's place does not depend on the map) */
 @media (orientation:landscape){:root{--tc-half:min(280px,30vw,calc(50vw - 200px))}}
@@ -352,6 +371,9 @@ kbd{font:600 calc(12px + var(--tx))/1 var(--f-num);border:1px solid var(--line);
      the large map is no larger where the screen is no higher than 390 px */
   .nav{--ms:clamp(110px,calc(100vh - 240px),150px)}
   .nav.lg{--ms:clamp(110px,min(calc(100vh - 240px),42vw),520px)}
+  /* with a chase's lines under it (52 px) the map is that much smaller: the panel still ends over the flaps */
+  .nav.ch{--ms:clamp(96px,calc(100vh - 292px),150px)}
+  .nav.lg.ch{--ms:clamp(96px,min(calc(100vh - 292px),42vw),520px)}
   /* a phone held sideways: the lever and the engine switch under it take the height the lever alone had, clear of the
      panels in the left slot above */
   .btn.eng{height:38px}

@@ -395,6 +395,7 @@ function drawMap(){
   drawMapHome(g,u);
   drawMapMarks(g,u);
   SIM.map.drawLayers(g,mapView);
+  drawMapChase(g,u); // over the features' aircraft: the rim ticks and the chase's ring (js/core/map-chase.js)
   drawMapTarget(g,u);
   drawMapCompass(g,u);
   if(MAP.target)drawMapTargetInfo(g,MAP.target,u); // over the compass letters: a turned map puts one in that corner

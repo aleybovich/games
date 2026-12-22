@@ -91,6 +91,7 @@ function helpScreen(w){
       keys:{term:'Map, mouse',text:'Drag to move the panel. The wheel zooms. Right-drag or Shift + drag pans. ◎ follows the aircraft again.'},
       stick:{term:'Map, fingers',text:'Drag to move the panel. Two fingers pan and zoom. ◎ follows the aircraft again; it does so by itself after 12 s.'},
     }),
+    {term:'Chase',text:w.tap+' another aircraft on the map: a blue marker follows it. '+w.tap+' it again to stop.'},
     {term:'Messages',text:'Short lines at the top. '+w.tap+' one to close it.'},
     {term:'Look around',text:w.by({keys:'Drag the view with the mouse',tilt:'Drag the view with one finger',stick:'Slide two fingers on the view'})
       +' to swing the camera round the aircraft. It stays where you put it, in both views. {↺}, the square button under {Map}, brings it back behind.'},

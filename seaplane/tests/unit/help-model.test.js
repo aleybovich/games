@@ -103,5 +103,7 @@ test('the newer things a player meets each have a line: boarding at the dock, mo
   assert.match(text, /held to the dock\. Open the throttle/);
   assert.match(text, /Settings, Air traffic/);
   assert.match(text, /Tap one to close it/);
+  assert.match(text, /Tap another aircraft on the map: a blue marker follows it\. Tap it again to stop\./);
   assert.match(lines(helpSections('keys')).join('\n'), /Click one to close it/);
+  assert.match(lines(helpSections('keys')).join('\n'), /Click another aircraft on the map/);
 });

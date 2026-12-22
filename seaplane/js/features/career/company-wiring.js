@@ -16,6 +16,7 @@ import { loseAircraft, lostLine, lostText, wreckFacts } from './company-loss-mod
 import { createLossNotes } from './company-loss-wiring.js';
 import { assignedText, companyModel, deliveredText, takenBackText } from './company-menu-model.js';
 import { nextFlightFor, placeAllowed, placeFree, shouldHide, sightOf, wantedStart, windStart } from './company-visual-model.js';
+import { fillMapAircraft, mapAircraftId } from './company-chase-model.js';
 import { createCompanyLayer } from './company-map-view.js';
 import { renderCompany } from './company-view.js';
 import { dockOfCabin } from './dock-wiring.js';
@@ -89,6 +90,7 @@ export function createCompany(sim, journey, docks, discovery) {
   /** Captain id -> the leg whose next choice has been looked at ahead (its flights asked for). */
   const warmed = new Map();
   const trackSpot = {};
+  const mapSpot = {};
   const windSpot = {};
   /** The docks the player has found (home first) and their records, made again when a cabin is found. */
   let known = null;
@@ -497,6 +499,7 @@ export function createCompany(sim, journey, docks, discovery) {
     const facts = wreckFacts(event, dockOf(visual.fromId) || here, dockOf(visual.toId) || here);
     const out = loseAircraft(company(), work.hangar, captain.id, facts);
     if (!out) return;
+    sim.map.aircraftLost(mapAircraftId(captain.id), 'wrecked'); // a chase of it ends as one of a wreck
     letGo(captain.id);
     journey.saveHere();
     sim.emit('company:lost', {
@@ -641,24 +644,22 @@ export function createCompany(sim, journey, docks, discovery) {
 
   /**
    * Where each captain's aircraft is for the map (and its model, for the silhouette): where its aircraft in the world
-   * is, else where its whole flight's track puts it now (never a guess: with no track at hand in the air it is not
-   * drawn), the dock its leg goes to and the way its flight takes.
+   * is now (the traffic's place: live), else where its whole flight's track puts it now (never a guess: with no track
+   * at hand in the air it is not drawn), the dock its leg goes to and the way its flight takes. The same entries are
+   * the map's list of aircraft (sim.map.addAircraft): the pilot can pick a captain's aircraft there and chase it.
    */
   function mapList() {
     const captains = journey.working() ? company().captains : [];
+    const service = traffic();
     captains.forEach((captain, i) => {
       const entry = mapEntry(i);
       const visual = visuals.get(captain.id);
-      const aircraft = visual ? seen.get(visual.id) : null;
+      const place = visual && service && service.place ? service.place(visual.id, mapSpot) : null;
       const now = nowOf(captain);
       const flying = !!captain.leg && now.phase !== 'unload';
       const flight = flying ? legFlightOf(captain) : null;
-      entry.name = captain.name;
+      fillMapAircraft(entry, captain, aircraftById(work.hangar, captain.aircraftId), place, now);
       entry.model = modelOf(typeOf(captain));
-      entry.x = aircraft ? aircraft.x : now.x;
-      entry.z = aircraft ? aircraft.z : now.z;
-      entry.headingDeg = aircraft ? aircraft.headingDeg : now.headingDeg;
-      entry.shown = !!aircraft || now.placed;
       entry.target = flying ? captain.leg.to : null;
       entry.way = flight ? traffic().ferryFlightPath(flight) : null;
     });
@@ -738,6 +739,7 @@ export function createCompany(sim, journey, docks, discovery) {
     known = null;
   });
   sim.map.addLayer(createCompanyLayer(mapList, sim.map.aircraftOutline));
+  sim.map.addAircraft(mapList);
 
   return {
     assign, takeBack: release, fly, free, knownDocks, describe, render, shown: () => new Set(visuals.keys()),
