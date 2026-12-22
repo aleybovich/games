@@ -7,13 +7,15 @@
 // runs it as fast as the world). A rewind does not take it back, nor the money paid. Saved inside the journey as
 // `work.company`:
 // { v: 3, clockS, earnedUsd (the player's share of all captains' jobs, and of jobs given up part way), jobs (delivered),
-//   captains: [captain-model.js], claims: board-claims-model.js, notice (a note to show once after the load, or null) }
+//   captains: [captain-model.js], claims: board-claims-model.js, notice (a note to show once after the load, or null),
+//   losses: [company-loss-model.js] (the aircraft captains wrecked, PLAN row 66; a save without them has none) }
 // v 3 (PLAN row 64): a leg keeps its whole flight's length and marks (`flight`, `tourS`). A save of v 2 (PLAN row 60)
 // is read as it is: a leg under way goes on by the timer it began with. A save of v 1 (PLAN row 55: pilots hired for
 // a price on one route) is turned into captains by convertOldCompany.
 import { CAPTAIN, COMPANY_NAME, PILOT_NAMES } from './company-config.js';
 import { claimJob, createClaims, pruneClaims, releaseJob, restoreClaims } from './board-claims-model.js';
 import { captainDock, changeDueS, createCaptain, restoreCaptain, settleCaptain, stopCaptain } from './captain-model.js';
+import { restoreLosses } from './company-loss-model.js';
 import { FLEET, PLANES } from './hangar-config.js';
 import { addAircraft, aircraftById } from './hangar-model.js';
 import { money } from './format-model.js';
@@ -25,7 +27,9 @@ const CAPTAIN_ID_PREFIX = 'c';
 
 /** A company with no captain yet. */
 export function createCompany() {
-  return { v: COMPANY_VERSION, clockS: 0, earnedUsd: 0, jobs: 0, captains: [], claims: createClaims(), notice: null };
+  return {
+    v: COMPANY_VERSION, clockS: 0, earnedUsd: 0, jobs: 0, captains: [], claims: createClaims(), notice: null, losses: [],
+  };
 }
 
 function isPlainObject(value) {
@@ -55,6 +59,7 @@ export function restoreCompany(saved, hangar) {
   company.jobs = Math.max(0, Math.floor(finiteOr(saved.jobs, 0)));
   company.claims = restoreClaims(saved.claims);
   company.notice = typeof saved.notice === 'string' && saved.notice ? saved.notice : null;
+  company.losses = restoreLosses(saved.losses);
   for (const entry of Array.isArray(saved.captains) ? saved.captains : []) {
     const aircraft = hangar && isPlainObject(entry) ? aircraftById(hangar, entry.aircraftId) : null;
     const captain = restoreCaptain(entry, company.clockS, aircraft ? aircraft.type : 'beaver');

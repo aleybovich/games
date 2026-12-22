@@ -118,6 +118,7 @@ function helpWork(w){
     {term:'Skip the wait',text:'While people or freight go on or off, or the mechanic works, a note at the bottom says how far it is. {Complete}'+w.key('`X`')+' finishes the rest at once. Nothing is lost: same load, same pay.'},
     {term:'Pay',text:'Good landings and jobs in a row pay more. With Fuel & weight Real, the fuel is taken off the pay.'},
     {term:'Hangar',text:'Money buys upgrades, paint and the Sea Eagle, a bigger twin: {Work} tab, {Hangar}, at a dock.'},
+    {term:'Coast Air',text:'Give a spare aircraft to a captain: {Work} tab, {Company}. You keep 25 % of the pay. An aircraft a captain wrecks near you is lost.'},
     {term:'Tow',text:'Stuck on a beach or out of fuel? The {Work} tab has a {Tow} to the last dock. It costs money.'},
   ]};
 }

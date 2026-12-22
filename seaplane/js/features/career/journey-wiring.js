@@ -19,6 +19,7 @@ import { nextBoardPostS, slotRounds } from './posting-model.js';
 import { buy, buyBlock, capacityOf, fitSpecOf, fly, flyBlock, paintBlock, priceOf, showsHangarOnMenu, usePaint } from './hangar-model.js';
 import { endLeg } from './events-model.js';
 import { cargoText, jobTitle } from './job-model.js';
+import { lostRegistrations } from './company-loss-model.js';
 import { deliverySlip, fuelCostUsd } from './pay-model.js';
 import { capturePose } from './pose-model.js';
 import { createOutlook } from './outlook-wiring.js';
@@ -258,7 +259,7 @@ export function createJourney(sim, state, save, docks, discovery, level, skills)
     const block = buyBlock(work.hangar, id, hangarFacts());
     if (block) return block;
     spend(work, priceOf(id));
-    buy(work.hangar, id);
+    buy(work.hangar, id, lostRegistrations(work.company)); // a new aircraft never wears a lost one's letters
     equip();
     moneyMoved(-priceOf(id), 'hangar');
     sim.emit('career:bought', { id, hangar: copy(work.hangar) });

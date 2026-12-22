@@ -107,6 +107,13 @@ html[data-text-size="medium"] .wk-radio{max-width:216px}
 .wk-slip{box-sizing:border-box;width:min(270px,100%);
   background:var(--msg-bg);border:1px solid var(--line);border-left:3px solid var(--good);border-radius:5px;padding:4px 9px 5px;
   font:500 calc(12px + var(--tx))/1.25 var(--f-text)}
+/* Coast Air's card for an aircraft lost (company-loss-view.js), in the card slot like the pay slip: it stays until tapped */
+.wk-loss{box-sizing:border-box;width:min(290px,100%);
+  background:var(--msg-bg);border:1px solid var(--line);border-left:3px solid var(--warn);border-radius:5px;padding:4px 9px 5px;
+  font:500 calc(12px + var(--tx))/1.25 var(--f-text)}
+.wk-loss-k{font:600 calc(10px + var(--tx))/1.1 var(--f-num);letter-spacing:.14em;text-transform:uppercase;color:#ff8f86}
+.wk-loss-t{color:var(--ink);margin-top:2px;text-wrap:pretty}
+.wk-loss-h{font:600 calc(10px + var(--tx))/1.2 var(--f-num);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-dim);margin-top:2px}
 .wk-slip-k{font:600 calc(10px + var(--tx))/1 var(--f-num);letter-spacing:.14em;text-transform:uppercase;color:var(--good)}
 .wk-slip-t{font:700 calc(13px + var(--tx))/1.15 var(--f-num);letter-spacing:.04em;text-transform:uppercase;margin:1px 0 2px}
 .wk-slip-row{display:flex;justify-content:space-between;gap:10px;color:var(--ink-dim)}
@@ -135,6 +142,7 @@ html[data-text-size="medium"] .wk-radio{max-width:216px}
   .wk-paint{padding:4px 7px 4px 5px;font-size:calc(12px + var(--tx))}
   .wk-swatch{width:18px;height:18px}
   .wk-slip{padding:3px 8px 4px;font-size:calc(11px + var(--tx))}
+  .wk-loss{padding:3px 8px 4px;font-size:calc(11px + var(--tx))}
   .wk-slip-t{font-size:calc(12px + var(--tx));margin:0 0 1px}
 }
 
@@ -166,6 +174,10 @@ html[data-text-size="medium"] .wk-radio{max-width:216px}
 .co-free-l{font:600 calc(14px + var(--tx))/1.2 var(--f-num);letter-spacing:.03em;color:var(--ink)}
 .co-assign{flex:0 0 auto;font-size:calc(13px + var(--tx));padding:8px 14px}
 .co-assign-note{color:var(--caution);white-space:normal;margin-top:4px}
+/* an aircraft lost (PLAN row 66): its line with a small Dismiss button, in the red of bad news */
+.co-lost{display:flex;align-items:center;justify-content:space-between;gap:10px;color:#ffb3ac;border-left:3px solid var(--warn);padding-left:8px;white-space:normal}
+.co-lost-t{flex:1 1 auto;min-width:0}
+.co-lost-ok{flex:0 0 auto;font-size:calc(12px + var(--tx));padding:6px 10px}
 @media (max-width:480px){
   .co-captain{flex-wrap:wrap}
   .co-captain .wk-l1{flex-wrap:wrap;row-gap:3px}

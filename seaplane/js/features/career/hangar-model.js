@@ -141,6 +141,17 @@ export function addAircraft(hangar, type, registration) {
   return aircraft;
 }
 
+/**
+ * Takes aircraft `id` out of the fleet for good (a Coast Air captain's aircraft wrecked, PLAN row 66): never the one
+ * flown, so the fleet is never empty and `flown` stays as it is; the ids and registrations of the others do not
+ * change, and the upgrades and the paint (the hangar's, on whichever is flown) stay. -> the aircraft, or null.
+ */
+export function removeAircraft(hangar, id) {
+  const at = hangar.fleet.findIndex(aircraft => aircraft.id === id);
+  if (at < 0 || id === hangar.flown) return null;
+  return hangar.fleet.splice(at, 1)[0];
+}
+
 /* ---- restoring a save ---- */
 
 /** A saved fleet item as it can be kept, or null: a well-formed id, a known type (an Otter is a Sea Eagle), a registration, none repeated. */

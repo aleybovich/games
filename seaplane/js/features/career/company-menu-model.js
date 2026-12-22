@@ -1,6 +1,7 @@
 // What the Work tab's Company view shows (Coast Air, ARCHITECTURE 4.18.4), as plain data for company-view.js. Pure.
 import { CAPTAIN, COMPANY_NAME } from './company-config.js';
 import { captainNow, shareOf } from './captain-model.js';
+import { lostLine } from './company-loss-model.js';
 import { money } from './format-model.js';
 import { PLANES } from './hangar-config.js';
 import { cargoText } from './job-model.js';
@@ -10,7 +11,8 @@ const SHARE_PERCENT = Math.round(CAPTAIN.SHARE * 100) + ' %';
 const INTRO = 'Give an aircraft you own to a captain. Captains start at Home dock and, at every dock, take the '
   + 'best-paying passengers, freight or scenic tour they can carry to a dock you have found: the same boards you '
   + 'see, so a job one takes is gone for you. You keep ' + SHARE_PERCENT + ' of their pay. They earn while you play: '
-  + 'never while the game is closed, paused or in a menu.';
+  + 'never while the game is closed, paused or in a menu. Rarely, in a strong crosswind, a captain wrecks an aircraft '
+  + 'near you: that aircraft is lost.';
 const NO_FREE_TEXT = 'No free aircraft. Buy one in the Hangar.';
 const FULL_TEXT = 'Three captains fly for ' + COMPANY_NAME + '. Take an aircraft back to assign another.';
 
@@ -110,7 +112,7 @@ function assignCard(company, facts) {
  * The Company view. company: work.company; facts: { clockS (the company's), free (the aircraft owned, not flown and
  * with no captain: [{ id, type, registration }]), aircraftOf(aircraftId) -> { type, registration } or null, shown (a
  * Set of the captain ids whose aircraft is in the world), notice (the note about an old save, or null) }.
- * -> { heading, intro, notice, captains, assign }.
+ * -> { heading, intro, notice, losses: [{ n, text }] (a line per aircraft lost and not dismissed), captains, assign }.
  */
 export function companyModel(company, facts) {
   const n = company.captains.length;
@@ -119,6 +121,7 @@ export function companyModel(company, facts) {
       ? ' · your share ' + money(company.earnedUsd) : ''),
     intro: n ? null : INTRO,
     notice: facts.notice || null,
+    losses: (company.losses || []).map(loss => ({ n: loss.n, text: lostLine(loss) })),
     captains: company.captains.map(captain => captainCard(captain, facts)),
     assign: assignCard(company, facts),
   };

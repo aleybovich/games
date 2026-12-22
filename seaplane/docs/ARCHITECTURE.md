@@ -1423,7 +1423,7 @@ addSavedDataButton({ id, label, onClick }) -> { element, setLabel(text), setHidd
   warning's).
 - **Tap to close**: every message closes on a tap anywhere on it, with no × button: the toast, the task card
   (`#obj`: hidden until its words change, `js/core/task-runtime.js`), the pay slip, the lesson caption (hidden
-  until the next line) and the radio card. `sim.ui.tapToClose(element, close)` gives the element the class
+  until the next line), the radio card and Coast Air's card for an aircraft lost. `sim.ui.tapToClose(element, close)` gives the element the class
   `msg-tap` (it takes touches), stops the tap there (`pointerdown`, `touchstart` and `click` do not reach the
   stick, the orbit camera or the map) and calls `close()` on a click that is not on a `button` in it. A card that
   asks for a decision keeps its buttons: a tap on the radio card beside TAKE and PASS hides it for that call in
@@ -2581,12 +2581,15 @@ event()              -> the event of the flight leg under way (4.18.3): { kind, 
 goal()               -> what to save for next: { id, name, priceUsd, where: 'Hangar', toGoUsd }, or null when
                         everything is bought and the fleet holds an aircraft for each captain
 company()            -> Coast Air (4.18.4): a copy of { v, clockS, earnedUsd (the player's share, all told), jobs,
-                        captains, claims, notice } plus name; each captain { id, name, aircraftId, dock, leg, legs,
+                        captains, claims, notice, losses (the aircraft lost and not dismissed, each with `text`,
+                        what the HUD's card says, and `line`, the Company view's) } plus name; each captain { id, name, aircraftId, dock, leg, legs,
                         jobs, grossUsd, shareUsd, waitUntilS } with type, registration, now ({ phase, kind, from, to,
                         leftS, fraction, x, z }) and aircraft (the traffic id of its aircraft in the world, or null)
 assign(aircraftId)   -> gives an aircraft (owned, not flown, no captain) to a new captain at the home dock: null, or
                         why not: 'full' (3 captains) | 'unknown' | 'flown' | 'busy' (a captain has it)
 takeBack(captainId)  -> the captain stops at once and gives the aircraft back: null, or 'unknown'
+dismissLoss(n)       -> takes the line of loss number `n` (an aircraft a captain wrecked, 4.18.4) out of the Company
+                        view and the save: true, or false when there is none
 companyDocks()       -> the docks a captain may fly to: home and the cabins found, [{ id, name, x, z }]
 ```
 - **Files.** Numbers: `config.js`, `hangar-config.js`. Pure models: `job-model.js` (one job), `board-model.js`
@@ -2602,7 +2605,8 @@ companyDocks()       -> the docks a captain may fly to: home and the cabins foun
   carried by dock hands: `cargo-model.js`, `cargo-wiring.js`. The Complete note: `transfer-note-model.js` (pure),
   `transfer-note-view.js`, `transfer-note-wiring.js`. Coast Air (4.18.4): `company-config.js`, `company-model.js`,
   `captain-model.js`, `board-claims-model.js`, `company-visual-model.js`, `company-menu-model.js` (pure),
-  `company-view.js`, `company-map-view.js`, `company-wiring.js`.
+  `company-view.js`, `company-map-view.js`, `company-wiring.js`; an aircraft lost: `company-loss-model.js` (pure),
+  `company-loss-view.js`, `company-loss-wiring.js`.
 - **Boards.** Every dock (home and each cabin) offers `BOARD_JOBS` (3; 5 with the dispatch radio) jobs, to the cabins
   within 7 km, plus discovered cabins up to 25 km (long hauls). About 40 % are passengers; a supply load is 60 kg up
   to the aircraft's `cargoKg`, passengers 1 up to its `seats` at 85 kg. About one card in seven is **special**
@@ -2845,7 +2849,8 @@ companyDocks()       -> the docks a captain may fly to: home and the cabins foun
   'spend' | the caller's }`; `career:bought` `{ id, hangar }`; `career:call` `{ state: 'offer' | 'taken' |
   'passed', count?, kind? }`; `rescue:done` `{ count, paid, at }`; `company:assigned` `{ captain }`,
   `company:delivered` `{ kind, captainId, name, aircraftId, job, from, to, payUsd, shareUsd, atS }` and
-  `company:released` `{ captain, job, shareUsd }` (4.18.4; the money comes with `career:money` reason `'company'`). Each delivery is a logbook entry (type `job`),
+  `company:released` `{ captain, job, shareUsd }` (4.18.4; the money comes with `career:money` reason `'company'`),
+  `company:lost` `{ captain, aircraft, job (not paid, or null), loss, text }` (a captain's aircraft wrecked, 4.18.4). Each delivery is a logbook entry (type `job`),
   each distress call answered in flight one of type `rescue`.
 - **Tests.** Unit: `career-board`, `career-pay`, `career-work`, `career-menu`, `career-hangar`, `career-goal`, `career-dock-sock`, `career-skill`,
   `career-outlook`, `career-events`, `career-rescue`, `career-passengers`, `career-cargo`, `career-company`, `career-captain`, `career-posting`, `career-balance` (`tests/unit/`; the economy simulation is `tests/unit/helpers/work-economy.js`).
@@ -3020,7 +3025,7 @@ Things happen on a work flight, not often. There is one setting, **Events** (Off
   `tests/e2e/career-events-mark.test.js` (a call taken in flight with a job aboard: the red mark on the HUD, clear of
   its boxes, ahead and behind, and on the nav map with the survivors off it; desktop and a phone held upright, 4.9).
 
-#### 4.18.4 Coast Air, the company (PLAN rows 55, 59, 60, 64)
+#### 4.18.4 Coast Air, the company (PLAN rows 55, 59, 60, 64, 66)
 
 The work game's own company, **Coast Air**: the player gives aircraft of the fleet (4.18, *The fleet*) to captains,
 who take jobs off the same boards the player reads and pay the player a share while the player plays.
@@ -3030,7 +3035,9 @@ who take jobs off the same boards the player reads and pay the player a share wh
   `freeAircraft(hangar, busy)`); Assign gives one to a new captain, free, `CAPTAIN.MAX` (3) at most
   (`assignBlock`: `'full'`, `'unknown'`, `'flown'`, `'busy'`). Names come from `PILOT_NAMES` by the journey's seed,
   never one in use; ids are `c1`, `c2`, `c3` (the lowest free). A captain starts at the home dock and is never paid
-  a wage. No failures, no crashes, no fuel. The aircraft keeps its own registration. Buying an aircraft still flies
+  a wage. No failures and no fuel; a flight that is not in the world never crashes (it was flown ahead of time and
+  checked, *Every leg is a whole flight*); an aircraft wrecked in the world is lost (*A wreck is a loss*). The
+  aircraft keeps its own registration. Buying an aircraft still flies
   it at once, so the one flown before becomes free.
 - **The choice** (`captain-model.js` `decide`, the same for every captain and for step 3's flown captains). At a dock
   with nothing under way, at the time the last leg ended (`waitUntilS`), a captain looks at the dock's board as it
@@ -3132,8 +3139,9 @@ who take jobs off the same boards the player reads and pay the player a share wh
   money chip is redrawn on `career:money`, so it shows the pay the moment it comes. Assigning says "Erik flies
   Beaver C-GFLA for Coast Air from Home dock".
 - **The Company view** (`company-menu-model.js` `companyModel`, `company-view.js`, `css/career.css` `.co-*`). A line
-  "Coast Air · 2 captains · your share $540", the old save's note (below) for the session, the intro while no
-  captain flies, a card per captain (name; type and registration; what they do now, by the step of the leg's
+  "Coast Air · 2 captains · your share $540", the old save's note (below) for the session, a line with a Dismiss
+  button per aircraft lost (*A wreck is a loss*), the intro while no captain flies (its last sentence: "Rarely, in a
+  strong crosswind, a captain wrecks an aircraft near you: that aircraft is lost."), a card per captain (name; type and registration; what they do now, by the step of the leg's
   flight, `statusText`: "Loading 4 passengers at Fossli Landing for Seal Harbour", "Taxiing out at Fossli Landing
   for Seal Harbour", "Taking off from Fossli Landing for Seal Harbour", "Flying to Seal Harbour · 3 min", "Landing
   at Seal Harbour", "Taxiing to the mooring at Seal Harbour", "Unloading at Seal Harbour"; flown empty: "Taxiing out
@@ -3176,8 +3184,8 @@ who take jobs off the same boards the player reads and pay the player a share wh
   with Wind "Real" (5 to 9 m/s, 8 legs in view): a leg whose landing into the wind lies near its dock ended 1 to
   28 s after the flight's time; one that must land from the far side and taxi 900 m back ended 160 to 240 s after
   it (inside the hold); no aircraft went and came again; one of the 8 was wrecked in its landing run in a 7 to
-  9 m/s wind 60 degrees across the only lane (the traffic pilot's limit, 4.26: the wreck goes, and the leg and
-  its pay go on by the flight's time, as in row 60). A captain at a dock with no flight under
+  9 m/s wind 60 degrees across the only lane (the traffic pilot's limit, 4.26: that aircraft is lost, *A wreck is a
+  loss*). A captain at a dock with no flight under
   way (waiting for work, or unloading) is shown **moored** there with the engine off (`wantedStart` gives `{ kind:
   'parked', dockId }`, `parkedAt`): the wiring plans a ferry from that dock, keeps only its moored start
   (`VISUAL.PARK_WAIT_S`) and puts the aircraft at the ferry's mooring spot, off the berth, so the player's berth
@@ -3201,9 +3209,50 @@ who take jobs off the same boards the player reads and pay the player a share wh
   is seen tells of the leg under way only: an aircraft moored while it unloads, or parked, says nothing, so it never
   ends the next leg (`sightOf` is null for a delivered leg and a parked aircraft; `settleCaptain` uses the sight for a
   leg still flown, once). A reset or rewind clears traffic within 600 m: the aircraft is then shown again where
-  its leg is now; only a wreck is not shown again that leg. Air traffic Off shows none; the legs and the pay are the
+  its leg is now. A wreck is not: its captain went with it (*A wreck is a loss*). Air traffic Off shows none; the legs and the pay are the
   same either way. Kept aircraft do not count toward the traffic's density, and take no numbers from its random
   series, so the traffic the player meets is unchanged.
+- **A wreck is a loss** (PLAN row 66, the owner: "If a plane is wrecked on such improbable occasion, then I'm losing
+  a plane..it should come as a notification to me"; `company-loss-model.js`, pure; `company-loss-wiring.js`,
+  `company-loss-view.js`; numbers and words in `company-config.js` `LOSS`). The traffic tells of every wreck with
+  the event `traffic:crash` (4.26). When the wreck is a captain's aircraft in the world (`company-wiring.js`
+  `onWreck`: the traffic id of a visual), at that moment and whatever the player's own aircraft does:
+  `loseAircraft(company, hangar, captainId, facts)` takes the aircraft out of the fleet for good (`hangar-model.js`
+  `removeAircraft`: never the one flown; the other aircraft keep their ids and registrations; upgrades and paint are
+  the hangar's and stay), takes the captain out of the company (its place is free: `c1` is given again), does
+  **not pay the leg under way**, not even a share of the part flown (a take-back pays that; a wreck does not), and
+  keeps the leg's job **claimed** (it is not released as a take-back's is: a card with people who were in a wreck
+  does not go back on a board; the claim is forgotten when its slot posts the next card, as any). What was paid
+  before stays (`earnedUsd`, the money). It is saved at once. **Only an aircraft in the world can be lost**: a leg
+  far from the player has no aircraft, only the whole flight that was flown and checked ahead of time, and
+  `traffic:crash` for any other aircraft changes nothing. **A rewind brings none back**: the company is no rewind
+  state, and the loss is the hangar's and the company's. **A collision with the player** in the air wrecks both by
+  the traffic's rule (4.26; before this row the company did not look while the player was a wreck, so after a
+  rewind or a restart the captain's aircraft was shown again and its leg was paid): the captain's aircraft is lost
+  too (`byPlayer`: cause `'collision'`), and the rewind brings back only the player's own. On the water the
+  captain's aircraft is a solid the player strikes ("Struck a floatplane"): the player is a wreck, the captain's
+  aircraft is not, and nothing is lost. **What is told** (`wreckFacts(event, from, to)`): what the traffic's pilot
+  was doing (`doingOf`: its plan's kind and phase as `moored`, `taxi-out`, `takeoff`, `flying`, `landing`,
+  `taxi-in`, `arrived`) and the dock of its flight it was leaving or coming to (a collision: the nearer of the
+  two). **The loss** is kept with the company, `losses: [{ n, type, registration, captain, cause: 'wreck' |
+  'collision', doing, place, unpaid, atS, told }]` (the last `LOSS.KEPT`, 5). **The card** (`createLossNotes`): the
+  first loss not told yet shows as a small card in the HUD's `card` slot (where the pay slip goes: under the task
+  card, at the edge on an upright phone, never the centre), red edge, "Coast Air · aircraft lost", then `lostText`:
+  "Ragnhild wrecked Sea Eagle C-GFLA landing at Gannet Cove. The aircraft is lost and its job is not paid." or
+  "Ragnhild's Sea Eagle C-GFLA was wrecked in a collision with your aircraft near Gannet Cove. The aircraft is
+  lost.", then "Tap to close". Only while the work game flies (`counting()`: never over a menu, the pause or the
+  crash screen), and it stays until it is tapped (`sim.ui.tapToClose`): no other message replaces it, so it cannot
+  be missed; `told` is saved, so a loss that came just before a menu, a crash screen or the game closing is told
+  when play goes on. **The line**: each loss is a line in the Company view, "Lost: Sea Eagle C-GFLA, wrecked landing
+  at Gannet Cove" (`lostLine`; a collision: "..., wrecked in a collision with your aircraft near Gannet Cove") with
+  a Dismiss button (`dismissLoss(n)`), kept through reloads until dismissed; opening the Company view counts as
+  told (`tellAll`). An aircraft bought while a loss is listed never takes its registration
+  (`lostRegistrations`, `buy(hangar, id, taken)`). **In the world** the wreck is left to the traffic (`letGo`, not
+  `remove`): it lies where it is for 90 s (25 s out of the detail range) like every traffic wreck and then goes;
+  a wreck is not solid, and no company aircraft is put within 40 m of it meanwhile (`placeFree`), so nothing
+  appears in its place at once and the mooring is free again after that time. With the last spare aircraft lost
+  the Company view is the one with no captain (the intro, "No free aircraft. Buy one in the Hangar.") and the
+  line; with the only aircraft of a type lost the goal line names that type again (`nextGoal`).
 - **Nav map** (`company-map-view.js`, `mapList` in the wiring): each captain's aircraft as a small silhouette along
   its heading with the captain's name, at any distance: where its aircraft in the world is, else where its
   flight's track puts it now (taxiing off the dock, in the climb, on the way, on the final: never a straight-line
@@ -3211,7 +3260,7 @@ who take jobs off the same boards the player reads and pay the player a share wh
   company's sea green (`ferryFlightPath`; a straight line to the leg's dock with no track). Only while working.
 - **Saved** inside the journey as `work.company` (`restoreCompany`, `COMPANY_VERSION` 3: `{ v: 3, clockS, earnedUsd,
   jobs, captains: [{ id, name, aircraftId, dock, leg, legs, jobs, grossUsd, shareUsd, waitUntilS, retryS }], claims:
-  { ids }, notice }`, a leg `{ kind: 'job' | 'ferry', n, from, to, km, startS, deliveredS, job, forJob, flight: { s,
+  { ids }, notice, losses }` (`losses`: *A wreck is a loss*; a save without them has none, the version is the same), a leg `{ kind: 'job' | 'ferry', n, from, to, km, startS, deliveredS, job, forJob, flight: { s,
   rollS, airS, finalS, waterS }, tourS }`: the money follows the saved marks, so a load never changes when a leg
   under way ends; the track is not saved, it is flown again in the worker when asked. A save of row 60 (`v: 2`,
   `isCaptainSave`) is read as it is: a leg under way has no flight, goes on by the timer it began with
@@ -3240,6 +3289,9 @@ who take jobs off the same boards the player reads and pay the player a share wh
   a choice waiting for the background, delivery and the share, take back, old saves converted, the Company view and
   notes; sight, where an aircraft starts, parked, the next flight), `career-work.test.js` (an old journey with pilots
   converted), `career-menu.test.js` (the note of a board whose cards are all taken), `career-goal.test.js`,
+  `career-company-loss.test.js` (an aircraft out of the fleet and what stays, what a wreck is told by, the loss with
+  two captains, nothing to pay, the last spare aircraft and the goal, the words, telling and dismissing, the
+  registration not taken again, the save, a save of before with a leg under way, damaged losses),
   `career-balance.test.js` (the rates above; the same legs however the played time is cut and however slow the
   background; boards on played time against boards per delivery), `traffic/ferry-*.test.js`. Browser:
   `tests/e2e/career-company.test.js` (no free aircraft, one free, assign and the job gone from the player's board, a
@@ -3253,8 +3305,15 @@ who take jobs off the same boards the player reads and pay the player a share wh
   steps of 30 s, and no worker in steps of 10 s: the same legs, deliveries and money; far from the player nothing
   in the world while the leg is in the air for the map, then the aircraft coming into the world in the cruise where
   the track is, landing, moored and the leg ended then), `career-work.test.js` (the cards posted at the played time after a delivery; after a crash and a
-  rewind the job aboard is not on its board, given up it is back on it). Screenshots `career-company-free-*`,
-  `career-company-captain-*`, `career-company-old-save-*`.
+  rewind the job aboard is not on its board, given up it is back on it). `career-wreck.test.js` (with Air traffic
+  on: a captain's Sea Eagle with a job aboard wrecked in its take-off run by a solid put ahead of it: out of the
+  fleet, the captain gone, the money unchanged, the card off the board, the loss saved, the HUD card, nothing left
+  to take back or fly; a wreck that is no captain's changes nothing; the wreck there for its time and then gone;
+  the card not over a menu and back after it; a rewind; a reload with the card again and a tap; the Hangar and the
+  Company view with its line; then a Beaver with the next registration wrecked in the air by the player's own
+  aircraft: lost at once, the card after the rewind, both lines, Dismiss). Screenshots `career-company-free-*`,
+  `career-company-captain-*`, `career-company-old-save-*`, `career-wreck-card-*`, `career-wreck-hangar-*`,
+  `career-wreck-company-*`.
 
 ### 4.19 Time of day and weather: `sim.service('atmosphere')`
 
@@ -4250,7 +4309,11 @@ when not in view). A reset or a rewind clears the traffic within 600 m of the pl
 
 **Collision.** In the air both aircraft are a few round-ended segments (wing, fuselage, floats, fin, tailplane;
 `collision-model.js`, pure), swept through the frame in 0.5 m steps so a head-on pass cannot jump through; touching
-crashes both, "Collided with another aircraft". Each model has its own shape (`MODEL_SHAPES` in `config.js`,
+crashes both, "Collided with another aircraft". **A wreck is told**: when a traffic aircraft crashes (its body's
+`onCrash`: terrain, the water, a dock or another solid, the player) the feature emits `traffic:crash` `{ id, tag,
+keep, reason, byPlayer (it touched the player's aircraft in the air), kind, phase (its pilot's plan and phase), x, z,
+onWater, registration, model }`, once; the work game's company loses a captain's aircraft by it (4.18.4, *A wreck is
+a loss*). Each model has its own shape (`MODEL_SHAPES` in `config.js`,
 `modelShape(look.model)`: the Sea Eagle's longer wing, its engines, its tall fin and its tailplane part-way up it),
 the player's by the model it is drawn as. On the water the traffic aircraft is solid the docks' way
 (`sim.world.addSolid`: a soft push at taxi speed, a crash closing fast, "Struck a floatplane").
@@ -4646,7 +4709,8 @@ Events of the features so far: `wind:changed` (4.12), `aircraft:engine`, `aircra
 `flightlog:entry` (4.14), `debrief:ready` (4.17), `cabin:discovered`, `career:call`, `rescue:done` (4.18),
 `map:mark` (4.9), `aircraft:trouble` (4.13),
 `job:accepted`, `job:done`, `job:lost`, `career:money`, `career:bought` (4.18), `company:assigned`,
-`company:delivered`, `company:released` (4.18.4), `traffic:route` (4.26: `{ table }` when the route table is loaded, or `{ from, to,
+`company:delivered`, `company:released`, `company:lost` (4.18.4), `traffic:crash` (4.26: a traffic aircraft is a wreck),
+`traffic:route` (4.26: `{ table }` when the route table is loaded, or `{ from, to,
 km }` when a route was worked out in the background), `time:changed`,
 `weather:changed` (4.19), `school:planned`, `school:cue`, `school:advice` (4.20), `landmark:found`, `settlement:found` (4.24).
 
@@ -4666,7 +4730,7 @@ and on desktop; `tests/e2e/ui.test.js` checks this with two widgets in every slo
 | `bottom-left` | a row to the right of the power read-out, wrapping upward | `max(120px, 45vw - 170px)` wide | money, timers |
 | `throttle` | under the power lever, as wide as its box | one button | the engine switch |
 | `bottom` | at the bottom: in the middle where the screen is wide (900 px and more), else left of the action button and the flaps; over them and the power read-out, right of the power lever, on an upright phone | one small note of one or two lines (`min(420px, 100vw - 760px)` wide in the middle) on a solid ground; it takes its own touches (the stick zone lies under it on a phone) | a note with a button about what is under way: the work game's Complete note (4.18) |
-| `card` | in the top-centre column under the objective panel (at the left edge on an upright phone) | as wide as the column; a small card on a solid ground | a message card that closes on a tap: the pay slip, the lesson caption |
+| `card` | in the top-centre column under the objective panel (at the left edge on an upright phone) | as wide as the column; a small card on a solid ground | a message card that closes on a tap: the pay slip, the lesson caption, Coast Air's card for an aircraft lost (4.18.4) |
 
 The throttle column holds the core's read-outs: the TURBO button on top (4.21: held down to run; hidden with the Turbo setting Off), PWR, RPM and the trim indicator (with its ▲ ▼ buttons
 on Manual, 34x30 px, 4.6).

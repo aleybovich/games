@@ -23,6 +23,8 @@ import { createMapLayer } from './map-view.js';
 import { createEngineSound } from './sound-view.js';
 
 const MODE_FLY = 'fly';
+/** Told when a traffic aircraft is wrecked (launch's `wrecked`): the work game's company loses a captain's aircraft by it. */
+const CRASH_EVENT = 'traffic:crash';
 const SOUND_ON = true;
 const D2R = Math.PI / 180;
 
@@ -91,6 +93,19 @@ export function install(sim) {
   }
 
   /**
+   * An aircraft is a wreck from now on: the event 'traffic:crash' tells whoever put it in the world (the work game's
+   * company loses that aircraft). byPlayer: it touched the player's aircraft in the air (checkCollision).
+   */
+  function wrecked(a, reason) {
+    a.crashed = true;
+    const s = a.body.state;
+    sim.emit(CRASH_EVENT, {
+      id: a.id, tag: a.tag, keep: a.keep, reason, byPlayer: a.hitPlayer === true, kind: a.tp.pilot.plan.kind, phase: a.tp.pilot.phase,
+      x: s.pos.x, z: s.pos.z, onWater: s.onWater, registration: a.registration.text, model: a.look.model,
+    });
+  }
+
+  /**
    * Puts an aircraft on `plan` in the world. look: livery-model.js's { type, livery, look }. options (the work game's
    * company): { registration (its letters), keep (it goes only when taken away, far away or a wreck: fleet-model.js),
    * tag (anything, given back by list()), seed (its own numbers, so the traffic's series takes none), massKg (its mass:
@@ -111,7 +126,7 @@ export function install(sim) {
       shape: modelShape(look.look.model),
       body: sim.world.createAircraftBody(Object.assign({ massKg, airframe: kind.airframe }, kind.fit)),
       tp: null, f: createFlight(), x: plan.place.x, z: plan.place.z, distanceM: Infinity,
-      crashed: false, crashedS: 0, lightPhaseS: own() * 10, before: { x: 0, y: 0, z: 0 }, view: null,
+      crashed: false, crashedS: 0, hitPlayer: false, lightPhaseS: own() * 10, before: { x: 0, y: 0, z: 0 }, view: null,
       keep: opts.keep === true, tag: opts.tag === undefined ? null : opts.tag,
     };
     const p = plan.place;
@@ -124,9 +139,7 @@ export function install(sim) {
       a.body.command({ throttle: plan.kind === 'arrive' ? cfg.AUTOPILOT.POWER_INBOUND : cfg.AUTOPILOT.POWER_CRUISE, flaps: plan.kind === 'arrive' ? 1 : 0 }, 0);
     }
     a.tp = createTrafficPilot(plan);
-    a.body.onCrash(() => {
-      a.crashed = true;
-    });
+    a.body.onCrash(reason => wrecked(a, reason));
     a.before.x = p.x;
     a.before.y = a.body.state.pos.y;
     a.before.z = p.z;
@@ -239,6 +252,7 @@ export function install(sim) {
     const own = modelShape(sim.aircraft.look().model);
     if (!sweptContact(playerBefore, player, sim.plane.q, a.before, s.pos, s.q, SHAPE, own, a.shape)) return;
     sim.world.crash(SHAPE.CRASH_REASON);
+    a.hitPlayer = true;
     a.body.crash(SHAPE.CRASH_REASON);
   }
 

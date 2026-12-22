@@ -84,7 +84,8 @@ export const NOTE_KIND = 'good';
  * wind as it is now instead, and an arrival is then shown only with at least ARRIVE_SHOW_LEFT of the arrival's time
  * left. A captain only flies where the traffic's pilot can fly the ferry in full both ways (moor,
  * taxi, take off, cruise, land, moor: the traffic's ferryRoute for the type of its aircraft), so every aircraft shown
- * arrives. Each is drawn and flown as its type: a captain's Sea Eagle is a Sea Eagle, with that type's body, numbers,
+ * is meant to arrive; one that is wrecked on the way all the same (a strong crosswind, a collision) is lost: LOSS
+ * below. Each is drawn and flown as its type: a captain's Sea Eagle is a Sea Eagle, with that type's body, numbers,
  * sound and mooring (traffic/type-config.js). A captain at a dock with no flight under way (waiting for work, or unloading) is
  * shown moored there, engine off, at the ferry's mooring spot off the dock (never the player's berth), for PARK_WAIT_S
  * at most (in effect for good: it is given its next leg's flight as soon as that leg begins).
@@ -99,6 +100,21 @@ export const VISUAL = Object.freeze({
   CALM_MS: 0.5,
   ARRIVE_SHOW_LEFT: 0.7,
   PARK_WAIT_S: 1e6,
+});
+
+/**
+ * A captain's aircraft wrecked in the world is lost (PLAN row 66): the aircraft leaves the fleet, the captain goes, the
+ * leg under way is not paid. The player is told by a card in the HUD's card slot (CARD_SLOT, under the task card; at
+ * the edge on a phone held upright) that stays until it is tapped, and each loss stays as a line in the Company view
+ * until it is dismissed there: the last KEPT are saved with the company. An aircraft bought meanwhile never takes the
+ * registration of one still listed.
+ */
+export const LOSS = Object.freeze({
+  KEPT: 5,
+  CARD_ID: 'company-loss',
+  CARD_SLOT: 'card',
+  CARD_TITLE: COMPANY_NAME + ' · aircraft lost',
+  CARD_HINT: 'Tap to close',
 });
 
 /** On the nav map: the way to the leg's dock as a dashed line, the aircraft as a silhouette with the captain's name, in the company colour. */

@@ -2,14 +2,18 @@
 // clock, the captains acting on it (the shared boards, the found docks, the traffic's ferry routes and the whole
 // flights of their legs, flown ahead of time in the traffic's worker: PLAN row 64), their jobs paid into the journey's
 // money with a note, assigning and taking back aircraft, the Company view's state, the captains' aircraft in the
-// world (through the traffic service, never an import) and their marks on the nav map. Wiring only:
-// the rules are company-model.js and captain-model.js, when an aircraft shows company-visual-model.js, what the view
-// shows company-menu-model.js, the drawing company-view.js and company-map-view.js.
+// world (through the traffic service, never an import) and their marks on the nav map, and an aircraft wrecked in the
+// world lost for good (PLAN row 66). Wiring only:
+// the rules are company-model.js and captain-model.js, when an aircraft shows company-visual-model.js, what a wreck
+// costs company-loss-model.js (told by company-loss-wiring.js), what the view shows company-menu-model.js, the drawing
+// company-view.js and company-map-view.js.
 import { CONVERTED_NOTE_S, HOLD_MAX_S, NOTE_KIND, NOTE_S, VISUAL } from './company-config.js';
 import { captainNow, decide } from './captain-model.js';
 import {
   advanceCompany, assignBlock, assignCaptain, captainAircraftIds, captainOfAircraft, placeAtHome, takeBack,
 } from './company-model.js';
+import { loseAircraft, lostLine, lostText, wreckFacts } from './company-loss-model.js';
+import { createLossNotes } from './company-loss-wiring.js';
 import { assignedText, companyModel, deliveredText, takenBackText } from './company-menu-model.js';
 import { nextFlightFor, placeAllowed, placeFree, shouldHide, sightOf, wantedStart, windStart } from './company-visual-model.js';
 import { createCompanyLayer } from './company-map-view.js';
@@ -19,6 +23,8 @@ import { isOver } from './posting-model.js';
 import { aircraftById, aircraftFor, flyBlock, freeAircraft, modelOf, wornColorsOf } from './hangar-model.js';
 
 const TRAFFIC = 'traffic';
+/** The traffic's event when one of its aircraft is wrecked: { id, byPlayer, kind, phase, x, z, ... } (ARCHITECTURE 4.26). */
+const TRAFFIC_CRASH = 'traffic:crash';
 const TAG_PREFIX = 'company:';
 const HOME_ID = 'home';
 const METRES_PER_KM = 1000;
@@ -51,7 +57,7 @@ function captainSeed(seed, captain, leg) {
 /**
  * journey: journey-wiring.js (its work holds the company and the hangar; postedJobs(dock) is the shared board),
  * docks: dock-wiring.js, discovery: discovery-wiring.js, level(): the Work level. Returns { assign(aircraftId),
- * takeBack(captainId), fly(id), knownDocks(), describe(), render(pane, refresh), shown(), free() }.
+ * takeBack(captainId), fly(id), knownDocks(), describe(), render(pane, refresh), shown(), free(), dismissLoss(n) }.
  */
 export function createCompany(sim, journey, docks, discovery) {
   const work = journey.work;
@@ -62,8 +68,8 @@ export function createCompany(sim, journey, docks, discovery) {
   let lookS = 0;
   /** The company's aircraft in the world, by captain id (company-visual-model.js's visual). */
   const visuals = new Map();
-  /** Captain id -> the leg whose aircraft went (a rewind, a wreck): none again in that leg. */
-  const lost = new Map();
+  /** Captain id -> the leg no flight could be given to its aircraft in the world for: none again in that leg. */
+  const unshown = new Map();
   /** Captain id -> 'leg/phase' no flight could be planned for (no water to take off or land on). */
   const failed = new Map();
   /** Captain id -> the clock until which a moored aircraft is not tried again. */
@@ -94,6 +100,8 @@ export function createCompany(sim, journey, docks, discovery) {
     const service = traffic();
     return !!service && service.active();
   };
+  /** The lost aircraft told to the player (the HUD's card, the Company view's lines). */
+  const losses = createLossNotes(sim, journey, counting);
 
   /* ---- docks ---- */
 
@@ -113,6 +121,11 @@ export function createCompany(sim, journey, docks, discovery) {
   /** The docks a captain knows: home and the cabins found, as { id, name, x, z } (the berths). */
   function knownDocks() {
     return knownNow().docks.map(dock => ({ id: dock.id, name: dock.name, x: dock.x, z: dock.z }));
+  }
+
+  /** The found dock `id` as { id, name, x, z, ... }, or null. */
+  function dockOf(id) {
+    return knownNow().docks.find(dock => dock.id === id) || null;
   }
 
   /** What the traffic plans a flight with: 'home', or the cabin's record; null for a dock not found. */
@@ -370,7 +383,7 @@ export function createCompany(sim, journey, docks, discovery) {
    */
   function show(service, captain, now) {
     const c = company();
-    if (lost.get(captain.id) === captain.legs || (waitUntil.get(captain.id) || 0) > c.clockS) return;
+    if (unshown.get(captain.id) === captain.legs || (waitUntil.get(captain.id) || 0) > c.clockS) return;
     const start = wantedStart(now, player, VISUAL);
     if (!start) return;
     const key = captain.legs + '/' + now.phase;
@@ -400,17 +413,15 @@ export function createCompany(sim, journey, docks, discovery) {
   /**
    * The aircraft in the world flies on: gone, too far (back to being only the leg), or given its next flight. One
    * taken away by a reset or a rewind (the traffic clears the aircraft round the player) is shown again where its leg
-   * now puts it (show); only a wreck is not, for the rest of its leg.
+   * now puts it (show). A wreck never comes here: its captain went with it (onWreck).
    */
   function follow(service, captain, visual, now) {
     const aircraft = seen.get(visual.id);
     if (!aircraft) {
       visuals.delete(captain.id);
-      if (visual.crashed) lost.set(captain.id, visual.run);
-      else show(service, captain, now);
+      show(service, captain, now);
       return;
     }
-    if (aircraft.crashed) visual.crashed = true;
     if (shouldHide(aircraft, VISUAL, visual.run === captain.legs && !!wantedStart(now, player, VISUAL))) {
       service.remove(visual.id);
       visuals.delete(captain.id);
@@ -438,7 +449,7 @@ export function createCompany(sim, journey, docks, discovery) {
     }
     // no flight from here: the leg goes on by the clock and nothing shows this leg again; moored (no take-off fits)
     // the aircraft goes, in the air it flies on as it is until it is far enough to go
-    lost.set(captain.id, next.run);
+    unshown.set(captain.id, next.run);
     if (next.start.kind === 'moored') {
       service.remove(visual.id);
       visuals.delete(captain.id);
@@ -453,12 +464,44 @@ export function createCompany(sim, journey, docks, discovery) {
     const visual = visuals.get(captainId);
     const service = traffic();
     if (visual && service) service.remove(visual.id);
+    letGo(captainId);
+  }
+
+  /** Forgets what was kept of captain `captainId` in the world; its aircraft there, if any, is left to the traffic. */
+  function letGo(captainId) {
     visuals.delete(captainId);
-    lost.delete(captainId);
+    unshown.delete(captainId);
     failed.delete(captainId);
     waitUntil.delete(captainId);
     warmed.delete(captainId);
     for (const [key, asked] of plans) if (asked.captainId === captainId) plans.delete(key);
+  }
+
+  /** The captain whose aircraft in the world is the traffic's aircraft `id`, or null. */
+  function captainOfVisual(id) {
+    return company().captains.find(captain => visuals.has(captain.id) && visuals.get(captain.id).id === id) || null;
+  }
+
+  /**
+   * The traffic tells of a wreck: when it is a captain's aircraft in the world, that aircraft is lost (company-loss-
+   * model.js loseAircraft), at once and saved at once: the aircraft leaves the fleet, the captain goes, the leg under
+   * way is not paid. So only an aircraft in the world can be lost, and a rewind brings none back (a collision wrecks
+   * the player too: only the player's own aircraft comes back). The wreck is left to the traffic, which keeps it a
+   * while as any wreck; the losses' card tells the player when play goes on.
+   */
+  function onWreck(event) {
+    const captain = captainOfVisual(event.id);
+    if (!captain) return;
+    const visual = visuals.get(captain.id);
+    const here = captain.dock || docks.home;
+    const facts = wreckFacts(event, dockOf(visual.fromId) || here, dockOf(visual.toId) || here);
+    const out = loseAircraft(company(), work.hangar, captain.id, facts);
+    if (!out) return;
+    letGo(captain.id);
+    journey.saveHere();
+    sim.emit('company:lost', {
+      captain: copy(out.captain), aircraft: copy(out.aircraft), job: copy(out.job), loss: copy(out.loss), text: lostText(out.loss),
+    });
   }
 
   /** Every CHECK_EVERY_S of played time: the aircraft that should show, go or fly on. */
@@ -536,7 +579,7 @@ export function createCompany(sim, journey, docks, discovery) {
 
   function clearWorld() {
     visuals.clear();
-    lost.clear();
+    unshown.clear();
     failed.clear();
     waitUntil.clear();
     seen = new Map();
@@ -638,7 +681,12 @@ export function createCompany(sim, journey, docks, discovery) {
       shown: new Set(visuals.keys()),
       notice: ui.notice || c.notice,
     };
+    losses.seen();
     renderCompany(pane, companyModel(c, facts), {
+      dismiss: n => {
+        losses.dismiss(n);
+        refresh();
+      },
       assign: aircraftId => {
         assign(aircraftId);
         refresh();
@@ -650,11 +698,15 @@ export function createCompany(sim, journey, docks, discovery) {
     });
   }
 
-  /** The company for the service: a copy, each captain with where it stands, its aircraft and whether it shows. */
+  /**
+   * The company for the service: a copy, each captain with where it stands, its aircraft and whether it shows, each
+   * loss with what the HUD's card (`text`) and the Company view's line (`line`) say of it.
+   */
   function describe() {
     const c = company();
     const out = copy(c);
     out.name = 'Coast Air';
+    out.losses.forEach(loss => Object.assign(loss, { text: lostText(loss), line: lostLine(loss) }));
     out.captains.forEach((item, i) => {
       const captain = c.captains[i];
       const now = nowOf(captain);
@@ -676,6 +728,7 @@ export function createCompany(sim, journey, docks, discovery) {
     if (counting()) pendingS += dt;
   });
   sim.on('frame', onFrame);
+  sim.on(TRAFFIC_CRASH, onWreck);
   sim.on('task:start', clearWorld);
   sim.on('task:end', clearWorld);
   sim.on('cabin:discovered', () => {
@@ -688,5 +741,6 @@ export function createCompany(sim, journey, docks, discovery) {
 
   return {
     assign, takeBack: release, fly, free, knownDocks, describe, render, shown: () => new Set(visuals.keys()),
+    dismissLoss: losses.dismiss,
   };
 }

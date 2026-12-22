@@ -3,7 +3,7 @@
 // rough engine, a fuel leak. Aircraft the player owns and does not fly can be given to captains of Coast Air, who take
 // jobs off the same boards while the player plays and earn them a share. Provides the 'career' service and emits
 // 'cabin:discovered', 'job:accepted', 'job:done', 'job:lost', 'career:money', 'career:bought', 'career:call',
-// 'rescue:done', 'company:assigned', 'company:released' and 'company:delivered'
+// 'rescue:done', 'company:assigned', 'company:released', 'company:delivered' and 'company:lost'
 // (docs/ARCHITECTURE.md 4.18). Wiring only: discovery-wiring.js, dock-wiring.js, skill-wiring.js, rescue-wiring.js,
 // events-wiring.js, mechanic-wiring.js, cargo-wiring.js, transfer-note-wiring.js, journey-wiring.js, company-wiring.js,
 // work-ui-wiring.js and work-task.js wire the models and views. The people
@@ -82,6 +82,7 @@ function workService(journey, docks, levelId, company) {
     company: company.describe,
     assign: company.assign,
     takeBack: company.takeBack,
+    dismissLoss: company.dismissLoss,
     companyDocks: company.knownDocks,
     lastSlip: () => copy(work.lastSlip),
     call: () => copy(work.call),
