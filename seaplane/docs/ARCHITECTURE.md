@@ -101,6 +101,9 @@ seaplane/
     map-chase-model.js     the chase of another aircraft, pure (unit-tested): where a mark is on the map or its rim,
                            which mark a tap picks, the words of its lines and of its end; map-chase.js draws the rim
                            ticks and the ring, takes the tap, and shows the lines and the blue marker (4.9)
+    map-shortcut-model.js  the buttons of the pilot's other aircraft in the map's title bar, pure (unit-tested):
+                           where they stand, what a tap does, the icon, the words; map-shortcuts.js builds them and
+                           makes the map's camera track the aircraft (4.9)
     frame-budget-model.js adaptive-resolution.js perf-overlay.js main.js pwa.js
     water-shadow-model.js water-shadow.js aircraft-reflection.js   the aircraft's shadow on the water and the land:
                            its numbers (pure, unit-tested) and the pass that draws the aircraft from the sun; its own
@@ -164,7 +167,9 @@ libraries of 4.27, fetched only when an export or an import is opened.
 
 `js/api/map-aircraft.js` loads with the pure parts, after `map-target.js`. `js/core/map-chase-model.js` and
 `map-chase.js` load after `nav-map.js` (they use `mapView`, `drawMapEdgeArrow` and the marker code of `hud.js`) and
-before `nav-map-input.js`, whose tap asks `tapMapAircraft`.
+before `nav-map-input.js`, whose tap asks `tapMapAircraft`. `map-shortcut-model.js` and `map-shortcuts.js` load
+after `map-chase.js`: `nav-map.js` calls their `syncMapShortcuts`, `fitNavShortcuts` and `navShortcutRowHeight` on
+every redraw and placing, which first happen when the map is on the screen, after every script has loaded.
 
 Within the core, `landmark-sites.js`, `structure-model.js` and `settlement-model.js` load right after
 `cabin-sites.js`, and `outpost-model.js` right after `dock-model.js` (all before `cabin-view.js` and `chunks.js`, which
@@ -1477,6 +1482,10 @@ sim.map.addAircraft(list()) -> remove()                       the other aircraft
                                                               returns its entries now (below), read on every look
 sim.map.readAircraft() -> [record]                            the aircraft that have a place now (records are
                                                               reused: read them, do not keep them)
+sim.map.aircraftShortcuts() -> [record]                       the aircraft that have a button in the map's title
+                                                              bar (entries with `shortcut`), with a place now or
+                                                              not: { id, name, tag, model, type, registration, color,
+                                                              placed, x, z } (reused too)
 sim.map.chase(id | null) -> true when `id` is chased now      the pilot chases that aircraft (one at a time; null:
                                                               none). false: no such aircraft, or a wreck
 sim.map.chasedId() -> id | null; sim.map.chased() -> a copy of its record as last seen, or null
@@ -1501,7 +1510,8 @@ scale       canvas pixels per metre
 radiusM     world distance from the centre to the nearer map edge (75 .. 6400)
 centerX, centerZ   world position at the centre: the aircraft, unless the pilot has panned the map
 headingRad  the heading that points up: the aircraft's heading while the map follows it, frozen while panned
-following   true while the map is centred on the aircraft and turns with it
+following   true while the map is centred on the aircraft and turns with it (false also while the map follows
+            another aircraft, picked by its button in the title bar)
 planeX, planeY   the aircraft on the canvas (canvas px; off the canvas when the map is panned far away)
 project(wx, wz, out) -> [px, py]    world position to canvas pixels (pass an array to reuse)
 inside(point, margin) -> boolean    is a projected point on the map (its real width and height), margin pixels
@@ -1576,12 +1586,21 @@ draws aircraft on the map (the traffic, 4.26; the work game's company, 4.18.4) a
 `sim.map.addAircraft`, and the core does the rest.
 - **An entry** is a live object the feature keeps and changes: `{ id, x, z, y, headingDeg, speedKt, onWater, crashed,
   type ('Beaver'), registration, name (a captain's; optional), color (of its mark), shown (false: it has no place
-  now), live (false: known only by its track, no aircraft in the world: a captain far away) }`. A list that throws
+  now), live (false: known only by its track, no aircraft in the world: a captain far away), shortcut (true: the
+  map's title bar has a button for it, *The pilot's other aircraft* below; never the traffic), tag (with `shortcut`:
+  a letter or two that tell it from the others, on its button and on its rim mark; the first letter of `name` when
+  left out), model (with `shortcut`: the outline its button shows, `sim.map.aircraftOutline`) }`. A list that throws
   counts as empty.
 - **On the map** the feature draws its aircraft (its layer). The core draws, over the layers (`drawMapChase`): a small
   arrow head on the rim, in the entry's colour, toward every aircraft off the map (also a captain known only by its
   track: the widest map is 12.8 km across, so this is how a far one is picked), and a blue ring with a white edge
   round the one chased (off the map: a larger blue arrow on the rim). It keeps each mark's place for the taps.
+  **An aircraft with a tag** (a captain's) off the map is not a small tick but a disc (`drawMapAircraftBadge`,
+  `mapRimBadgePlace`): dark inside, 17 px across, ringed in the entry's colour with its tag in it and a pointer toward
+  the aircraft, its middle 20 px inside the map's edge; two that lie the same way (two captains at one far dock) stand
+  19 px apart along the line to their aircraft, each with its own place for a finger. While the re-centre button
+  shows in the map's top left corner, a disc that would lie under it moves along the rim to stand beside it
+  (`mapRimClearCorner`, `MAP.cornerPx`). The one chased is ringed in the chase's blue with a white edge. The owner could not find the captains: their ticks were 4 px arrow heads.
 - **A tap** (`mapAircraftHit`, `tapNav` in `nav-map-input.js`): the gesture model's `tap` (a press let go within
   8 px, 4 px for a mouse; a drag or two fingers is never a tap) on the map within 22 px of a mark (`hitRadiusPx`: a
   44 px target) chases the nearest such aircraft; a tap on the one chased drops it; a tap on another moves the chase
@@ -1650,7 +1669,23 @@ tiles of a level the map does not draw now, then the farthest. A map so large th
 than four fifths of its cache takes the next coarser level (`mapTileLevelFor`, `tileBudgetShare`), so a full-screen
 map never asks for more tiles than are kept (before, a large map on a desktop asked for up to 240 tiles of a level
 that kept 64, and the worker made the far ones again and again). The nearest missing tiles are asked for, four at a
-time, the coarse level first. Zoomed in far enough, the cabins of loaded chunks are drawn at their real size (cabin
+time, the base first, then the coarse level. **Terrain everywhere** (PLAN row 71; the tall large map of a phone at
+the widest zoom showed terrain only in a turned square in its middle for seconds): since the map takes any shape
+(row 68) its longer side shows more ground, 27.7 km on a phone held upright, 241 tiles of the 1600 m level and up
+to 280 on a phone held sideways. Three things were wrong, and each is closed. (1) Tiles were asked for four at
+every redraw of the HUD, 60 a second at most: the 241 tiles took 4 s and more, and the map filled from the middle
+outward meanwhile. Now the next four are asked for as soon as the last four are in (`onMapTile` asks for a
+redraw), and under the map's own tiles lies **the base**: 6400 m tiles of 96 px (66.7 m a pixel;
+`MAP_VIEW_CFG.baseTile`, kept as one level more, `MAP_BASE_LEVEL`, 96 of them), asked for first and drawn under the
+coarsest level while that has tiles missing. The large map of a phone needs 23 of them held upright and 27 sideways, so no part of it is blank
+0.3 to 0.5 s after it opens or zooms out (measured in the test browser), and it sharpens from the middle outward.
+The base is never the map's own level. (2) The coarsest level "is used whatever it takes", but its cache was 280
+tiles whatever the map showed: a map that shows more would drop the tiles at its ends and make them again, for ever.
+Its cache is now what the map shows and a reserve (`mapCoarseCache`, `mapTileCacheFor`: 280, or the tiles shown
+over `tileKeepShare` 0.7, so the quarter dropped is never a tile shown). (3) A panel far from square (a strip the
+pilot dragged) has a widest zoom of its own (`mapMaxRadiusFor`, `limitMapRadius`): its longer side shows 32 km at
+most (`maxLongSideM`), which keeps the coarse cache under 480 tiles; every panel from 2.5:1 to 1:2.5, the large map
+of every phone and desktop among them, keeps the 6400 m. Zoomed in far enough, the cabins of loaded chunks are drawn at their real size (cabin
 6 x 5 m, the walk 1.6 m wide, the dock head 7 x 2.6 m). A range ring at a round distance (1, 2, 2.5 or 5 times a
 power of ten, near half the radius) is drawn around the aircraft. The compass letters stand on the oval that touches
 the middle of each side.
@@ -1751,7 +1786,9 @@ sometimes it's too small even when larger view Square").
   as the bounds and the smallest size allow. A panel in its default corner stays hung there by the style sheet
   (`right`, `top`) unless its right edge is the one that moves; then it is placed like a panel that was dragged.
 - **Limits.** Never smaller than a map of 96 x 96 px, and never narrower than the title bar with its four buttons
-  (`navBarWidth()` measures it; 168 px with a coarse pointer). Never outside the bounds: the screen less the safe
+  (`navBarWidth()` measures it; 168 px with a coarse pointer; the buttons of the pilot's other aircraft, below, do
+  not count: with no room in the bar they take a row of their own, which is part of the frame like the chase's
+  lines). Never outside the bounds: the screen less the safe
   area (`env(safe-area-inset-*)`, read from the padding of a hidden element, `.safe-probe`) and a margin of 6 px.
 - **Remembered** on the device as `ff.mapsize`: `{ p: { w, h } | null, l: { w, h } | null }`, the map's size in CSS
   px for the screen held upright (`p`) and sideways or a desktop (`l`), each its own (`mapPanelOrientation`); null is
@@ -1798,6 +1835,62 @@ more. It followed again by itself after 12 s, so that a pilot who panned away an
 again; that also took the map away from a pilot who was reading it, and the edge arrow toward the aircraft and the
 button are there for the first. The owner wants a view that stays where it was put, as with the camera (PLAN 62). A pinch about the middle of a following map only zooms and keeps following, as long as its
 midpoint stays in the pan's dead zone. A `reset` (task start, debug reset) follows again at once.
+
+**The pilot's other aircraft: buttons in the title bar** (`js/core/map-shortcut-model.js`, pure;
+`js/core/map-shortcuts.js`; the camera's part in `map-view-model.js`; PLAN row 71; the owner, on an iPhone held
+upright: "i see the big map now but i can't locate any of the two planes i have with captains. I moved around the
+map a lot. Maybe on the top frame of the map that is thick we should have small icons buttons of planes that will
+center on those planes?").
+- **Which.** Every entry of `sim.map.addAircraft` with `shortcut` (4.18.4: each Coast Air captain; three at most
+  today) has one button, read with `sim.map.aircraftShortcuts()` on every redraw and built again only when the list
+  changes (`mapShortcutKey`). The traffic has none. With no such aircraft there is no button and the panel is as it
+  always was.
+- **A button** (`.nav-sb` in `#nav-sc`): the outline of the aircraft's model (`sim.map.aircraftOutline`, as an SVG
+  path: `mapShortcutIconPath`) in the entry's colour and its tag (a captain's first letter; `captainTag` gives more
+  letters to two names that begin alike), or the whole name where there is room. Pressed (`aria-pressed`, filled in
+  the colour): the map follows it. A blue line under it (`.ch`): it is the one chased. Dim (`.away`): it has no
+  place now. Its words for a screen reader and its tooltip: "Show Jonas (Beaver C-GFLA) on the map" (`mapShortcutLabel`).
+  For a finger it is 28 px high in the bar like the bar's own buttons (30 px in its row) and takes a touch 40 px
+  high (the panel's edge above the bar and the gap under it; the gaps above and under its row).
+- **Where they stand** (`mapShortcutFit`, `fitNavShortcuts`, called by `placeNav` whenever the panel's width is
+  set). In the title bar's free space between the grip mark and the zoom buttons, when they fit there with their
+  tags; there they never widen the panel (`width: 0`, grown into the free space). Else in a row of their own between
+  the bar and the map (`.nav.scr`; the same element, moved in the page), as wide as the panel is: the default panel
+  of a phone (168 px, nothing free in the bar) is 35 px higher while captains exist and no wider, because a wider
+  default panel would cover the top-centre column the style sheet keeps clear of it. In either place they show the
+  whole names when those fit (two captains in the large map's bar, one in the row of the default panel). The row is
+  part of the panel's frame (`navChrome`), so the panel's limits count it; the smallest width is the bar's own parts
+  as before (`navBarWidth` leaves the buttons out). On a phone held sideways the map gives the row its height, as
+  for the chase's lines (`navRowCut`, `navShortcutRowHeight`). Other answers were weighed: a panel wide enough for
+  the buttons in its bar would be 285 px of a 390 px screen, and buttons only on a wide panel would leave the
+  default panel, where the captains are hardest to find, with nothing.
+- **A tap** (`tapMapShortcut`, `mapShortcutTap`; the button's click, so a finger that moves is a drag of the panel
+  and presses nothing, as on every button of the panel) makes the camera track that aircraft
+  (`trackMapCamera`): the map glides to it (`trackGlideS` 0.12 s, what is left of the way falls to 1/e in that
+  time) and stays centred on it, wherever it is: its track's place far away, the aircraft itself when it is in the
+  world. The rotation stays as it was (the map is heading-up for the pilot's own aircraft only: a map that turned
+  with the pilot's heading round another aircraft would spin under the eye), and the re-centre button shows. The
+  radius goes to 3200 m from a wider map and to 400 m from a closer one (`trackMaxRadiusM`, `trackMinRadiusM`: at
+  the widest zoom the docks' names crowd the mark, and an aircraft in the cruise crosses a closer map in seconds);
+  between them it stays the pilot's; it is kept like any zoom (`ff.mapr`). **No jump at the handover**: when the
+  place moves by more than 40 m and 150 m a second since the last look (`trackJumpM`, `trackJumpMs`: the aircraft
+  came into the world or left it, 1 m in the cruise in a calm, 57 m at a mooring, up to 2 km in a wind, 4.18.4), the
+  camera keeps its centre and glides over the difference; in steady flight it is on the aircraft with no lag. An
+  aircraft with no place for a moment keeps the camera where it is.
+- **It ends** with a pan or a zoom about a point off the middle (the map stays where it was put, as always; the - and
+  + buttons and a pinch about the middle keep it), with the re-centre button (back to the pilot's own aircraft: the
+  one way back, as before), with a second tap on the same button (the button is a switch: also back to the own
+  aircraft), with a tap on another button (the map goes there), when the aircraft has no button any more (the
+  captain was taken off, the work is over: back to the own aircraft) and on `reset`.
+- **Not a chase.** A tap on a button only moves the map: looking is not chasing. The chase stays a tap on the mark
+  (now in the map's middle) or on the rim disc, and the two are independent: a chased captain can be followed or
+  not. A second tap that began or ended a chase was weighed and left out: a pressed button reads as a switch for
+  what it shows pressed (the map follows), and the chase has its own blue signs.
+- Core globals for tests: `NAV_SC` (`row`, `full`, `buttons`), `tapMapShortcut(id)`, `MAP.cam.track`. Tests:
+  `tests/unit/map-shortcut-model.test.js`, `map-view-model.test.js` (tracking, the base, the cache, a strip),
+  `map-chase-model.test.js` (the rim disc), `api-map-aircraft.test.js`; `tests/e2e/nav-map-captains.test.js` (real
+  touches on a phone held upright, the row, the bar, the large map, sideways, the rim discs, and the work game's
+  own captains).
 
 Performance: a redraw allocates nothing (tile keys are small integers; scratch points, the request list and the
 fonts are made once; the target's texts are rebuilt only when they change). During a gesture or a resize the map is
@@ -2809,8 +2902,9 @@ companyDocks()       -> the docks a captain may fly to: home and the cabins foun
   carried by dock hands: `cargo-model.js`, `cargo-wiring.js`. The Complete note: `transfer-note-model.js` (pure),
   `transfer-note-view.js`, `transfer-note-wiring.js`. Coast Air (4.18.4): `company-config.js`, `company-model.js`,
   `captain-model.js`, `board-claims-model.js`, `company-visual-model.js`, `company-menu-model.js` (pure),
-  `company-view.js`, `company-map-view.js`, `company-chase-model.js` (pure: a captain's aircraft as the map's list
-  reads it, 4.9), `company-wiring.js`; an aircraft lost: `company-loss-model.js` (pure),
+  `company-view.js`, `company-map-view.js`, `company-map-model.js` (pure: where the captains' name plates go),
+  `company-chase-model.js` (pure: a captain's aircraft as the map's list reads it, and its tag, 4.9),
+  `company-wiring.js`; an aircraft lost: `company-loss-model.js` (pure),
   `company-loss-view.js`, `company-loss-wiring.js`.
 - **Boards.** Every dock (home and each cabin) offers `BOARD_JOBS` (3; 5 with the dispatch radio) jobs, to the cabins
   within 7 km, plus discovered cabins up to 25 km (long hauls). About 40 % are passengers; a supply load is 60 kg up
@@ -3516,11 +3610,25 @@ who take jobs off the same boards the player reads and pay the player a share wh
   appears in its place at once and the mooring is free again after that time. With the last spare aircraft lost
   the Company view is the one with no captain (the intro, "No free aircraft. Buy one in the Hangar.") and the
   line; with the only aircraft of a type lost the goal line names that type again (`nextGoal`).
-- **Nav map** (`company-map-view.js`, `mapList` in the wiring): each captain's aircraft as a small silhouette along
-  its heading with the captain's name, at any distance: where its aircraft in the world is, else where its
-  flight's track puts it now (taxiing off the dock, in the climb, on the way, on the final: never a straight-line
-  guess; with no track at hand in the air it is not drawn), and the whole way of the flight as a dashed line in the
-  company's sea green (`ferryFlightPath`; a straight line to the leg's dock with no track). Only while working.
+- **Nav map** (`company-map-view.js`, `company-map-model.js`, `mapList` in the wiring; numbers in `COMPANY_MAP`):
+  each captain's aircraft as the silhouette of its model along its heading with the captain's name, at any
+  distance: where its aircraft in the world is, else where its flight's track puts it now (taxiing off the dock, in
+  the climb, on the way, on the final: never a straight-line guess; with no track at hand in the air it is not
+  drawn), and the whole way of the flight as a dashed line in the company's sea green (`ferryFlightPath`; a
+  straight line to the leg's dock with no track). Only while working. **Seen at a glance** (PLAN row 71; the owner
+  could not find two captains on the large map: the mark was 13 px with a dark line that ate its colour, the name
+  small and printed over the next one's). The mark is 18 px across (the traffic's 15, the player's own 18) in sea
+  green `#3fe3bd` with a dark edge 2 px wide all round, so it stands on water, forest and snow: solid in the air,
+  dark inside on the water, as the traffic's. The colour is the company's alone: not the player's white, the
+  traffic's pink, the chase's blue, the target's yellow or the HUD's cyan. The name stands on a dark plate with the
+  colour as a bar at its left and a thin edge, right of the mark (left where the right would leave the map). The
+  plate of a captain at a dock (no flight under way) stands a row lower, under the dock's own name, so the two read
+  together as "at this dock"; plates that would cover each other (two captains at one dock, two aircraft close
+  together) are stacked one under the other, never printed over each other (`placePlates`, pure). An aircraft
+  within 10 px of the map's edge or off the map is the map's to show: a disc on the rim with the captain's tag
+  (4.9). Every captain's entry has `shortcut` and `tag` (`captainTag`: the fewest first letters of the name that no
+  other captain's begins with, "J", or "Si" beside a "Solveig"), so each has a button in the map's title bar that
+  centres the map on it and makes the map follow it (4.9, *The pilot's other aircraft*).
   The same entries are the company's in the map's list of aircraft (`sim.map.addAircraft`, 4.9;
   `company-chase-model.js` `fillMapAircraft`, pure): id `captain:<id>`, the captain's name, the type and
   registration, and the place of its aircraft in the world (`traffic.place`, `live`) or, with none, of its track
@@ -5259,7 +5367,10 @@ arrow, pictures at 1280x720 and 844x390; `tests/e2e/nav-map-panel.test.js`: a ph
 fingers with no pinch, one finger that moves the panel and cannot lose it at any edge, two fingers of which one
 lands beside the small map (in both orders, with the stick and with tilt steering) and the fingers beside it that
 stay the stick's, the tap, the grips and their limits, the size after a reload and a turn of the screen, the large
-map, the double tap, the draw time, the chase's lines in a panel of any size, and the mouse on a desktop); the other aircraft on the map and the chase (`tests/unit/api-map-aircraft.test.js`,
+map, the double tap, the draw time, the widest zoom on the tall and the wide large map (terrain everywhere from the
+base tiles, no tile made twice), the chase's lines in a panel of any size, and the mouse on a desktop;
+`tests/unit/map-shortcut-model.test.js`, `tests/e2e/nav-map-captains.test.js`: the buttons of the Coast Air captains
+in the map's title bar, 4.9); the other aircraft on the map and the chase (`tests/unit/api-map-aircraft.test.js`,
 `tests/unit/map-chase-model.test.js`, `tests/e2e/chase.test.js`, 4.9); looking around the aircraft (`tests/unit/orbit-cam-model.test.js`,
 `tests/e2e/orbit-camera.test.js`, 4.25); world
 and cabins (`tests/unit/cabin-sites.test.js`: the rule on made-up coasts and the real one;

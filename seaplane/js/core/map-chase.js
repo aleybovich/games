@@ -1,7 +1,7 @@
 'use strict';
 /* js/core/map-chase.js: the other aircraft on the nav map and the chase (DOM and canvas). The aircraft come from the
    features (sim.map.addAircraft, js/api/map-aircraft.js), which also draw them (their map layers). Here: a tick on the
-   map's rim for one that is off the map, a tap on a mark picks that aircraft as the one chased (a
+   map's rim for one that is off the map (a disc with its tag for one that has a tag: a captain's), a tap on a mark picks that aircraft as the one chased (a
    tap on it again, or the x in its line, drops it), a ring round it on the map, its two lines under the map, and its
    marker in the 3D view, placed as the target marker is (js/core/marker-place-model.js) in a colour of its own.
    What a tap picks and the words: js/core/map-chase-model.js (pure). */
@@ -29,6 +29,24 @@ function drawMapChaseArrow(g,x,y,angle,size,u){
   g.beginPath();g.moveTo(0,-size*1.2);g.lineTo(size,size);g.lineTo(-size,size);g.closePath();
   g.strokeStyle='rgba(255,255,255,0.95)';g.lineWidth=2.4*u;g.stroke();g.fillStyle=MAP_CHASE_COLOR;g.fill();g.restore();
 }
+/* The rim mark of an aircraft with a tag (a captain's, off the map): a dark disc with its tag, ringed in its colour,
+   with a pointer toward the aircraft: large enough to see and to put a finger on. Chased: ringed in the chase's blue
+   with a white edge. */
+function drawMapAircraftBadge(g,x,y,angle,u,color,tag,chased){
+  const r=MAP_CHASE_CFG.badgeRadiusPx*u,c=chased?MAP_CHASE_COLOR:color||MAP_AIRCRAFT_TICK;
+  g.save();g.translate(x,y);g.lineJoin='round';
+  g.save();g.rotate(angle);
+  g.beginPath();g.moveTo(r+5.5*u,0);g.lineTo(r-1.5*u,-5*u);g.lineTo(r-1.5*u,5*u);g.closePath();
+  g.strokeStyle=chased?'rgba(255,255,255,0.95)':'rgba(4,12,14,0.92)';g.lineWidth=2.4*u;g.stroke();g.fillStyle=c;g.fill();
+  g.restore();
+  g.beginPath();g.arc(0,0,r,0,6.2832);
+  g.strokeStyle=chased?'rgba(255,255,255,0.95)':'rgba(4,12,14,0.92)';g.lineWidth=4.6*u;g.stroke();
+  g.fillStyle='rgba(4,12,14,0.92)';g.fill();
+  g.strokeStyle=c;g.lineWidth=2*u;g.stroke();
+  const f=mapFonts(u);g.font=tag.length>1?f.label:f.info;g.textAlign='center';g.textBaseline='middle';
+  g.fillStyle=chased?'#ffffff':c;g.fillText(tag,0,0.5*u);
+  g.restore();
+}
 // The aircraft chased: a ring round its mark, or a larger arrow on the rim when it is off the map.
 function drawMapChaseMark(g,x,y,onRim,angle,u){
   if(onRim){drawMapChaseArrow(g,x,y,angle,5.5*u,u);return;}
@@ -40,17 +58,24 @@ function drawMapChaseMark(g,x,y,onRim,angle,u){
    the chase's ring. Every aircraft off the map has a tick, also one known only by its track (a captain far away: the
    map is at most 12.8 km across), so that each can be picked at any distance and zoom. */
 function drawMapChase(g,u){
-  const list=SIM.map.readAircraft(),chased=SIM.map.chasedId(),W=mapView.width,H=mapView.height,rim=MAP_CHASE_CFG.rimPx*u;
+  const list=SIM.map.readAircraft(),chased=SIM.map.chasedId(),W=mapView.width,H=mapView.height,C=MAP_CHASE_CFG,rim=C.rimPx*u;
+  const corner=MAP.cornerPx?MAP.cornerPx+C.badgeCornerPx:0; // (the re-centre button, when it shows)
   let n=0;
   for(let i=0;i<list.length&&n<MAP_SPOT_MAX;i++){
-    const a=list[i],q=mapView.project(a.x,a.z,CHASE.q);
-    const s=mapAircraftSpot(q[0],q[1],mapView.planeX,mapView.planeY,W,H,rim,CHASE.spot),isChased=a.id===chased;
-    if(isChased)drawMapChaseMark(g,s[0],s[1],s[2],s[3],u);
-    else if(s[2])drawMapAircraftTick(g,s[0],s[1],s[3],u,a.color);
-    const k=MAP_SPOT_STRIDE*n;
-    CHASE.spots[k]=s[0]/u;CHASE.spots[k+1]=s[1]/u;CHASE.spots[k+2]=s[2];CHASE.spots[k+3]=s[3];CHASE.ids[n++]=a.crashed?null:a.id;
+    const a=list[i],q=mapView.project(a.x,a.z,CHASE.q),k=MAP_SPOT_STRIDE*n;
+    const s=mapAircraftSpot(q[0],q[1],mapView.planeX,mapView.planeY,W,H,rim,CHASE.spot),badge=!!(s[2]&&a.tag);
+    CHASE.spots[k]=s[0]/u;CHASE.spots[k+1]=s[1]/u;CHASE.spots[k+2]=s[2];CHASE.spots[k+3]=s[3];
+    if(badge)mapRimBadgePlace(CHASE.spots,n,MAP_SPOT_STRIDE,C.badgeInPx,C.badgeGapPx,corner);
+    drawMapAircraftMark(g,CHASE.spots[k]*u,CHASE.spots[k+1]*u,s[2],s[3],u,a,a.id===chased,badge);
+    CHASE.ids[n++]=a.crashed?null:a.id;
   }
   CHASE.n=n;
+}
+// What the map adds to one aircraft: on the rim its disc or its tick, and the chase's ring or arrow on the one chased.
+function drawMapAircraftMark(g,x,y,onRim,angle,u,a,isChased,badge){
+  if(badge)drawMapAircraftBadge(g,x,y,angle,u,a.color,a.tag,isChased);
+  else if(isChased)drawMapChaseMark(g,x,y,onRim,angle,u);
+  else if(onRim)drawMapAircraftTick(g,x,y,angle,u,a.color);
 }
 /* A tap on the map at (clientX, clientY): the aircraft whose mark is nearest within reach is chased; a tap on the one
    chased drops it. -> true when the tap picked or dropped one. */

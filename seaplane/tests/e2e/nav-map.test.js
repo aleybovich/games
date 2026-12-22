@@ -466,7 +466,7 @@ test('pictures at 1280x720 and 844x390: normal, zoomed in on a cabin, and a targ
     return { scale: mapView.scale / mapView.unit, tiles: MAP.tileCount.slice() };
   });
   assert.ok(detail.scale > 0.9, `at the closest zoom a metre is about a pixel or more: ${detail.scale}`);
-  assert.ok(detail.tiles.slice(3).some(n => n > 0), `fine terrain tiles were drawn: ${detail.tiles}`);
+  assert.ok(detail.tiles.slice(3, 5).some(n => n > 0), `fine terrain tiles were drawn: ${detail.tiles}`); // (the last count is the base's)
   await game.evaluate(() => window.SeaplaneSim.map.clearTarget('test'));
   await game.setSize('phone');
 });

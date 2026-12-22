@@ -913,6 +913,63 @@ test('a phone held sideways: the lines take their height from the map, at the de
   assert.deepEqual([p2.sizes, p2.pos, p2.big], [null, null, false]);
 });
 
+test('the widest zoom on the tall large map and on the wide one: terrain everywhere, from the base tiles at once, and it stays', async t => {
+  for (const [label, size] of [['upright', UPRIGHT], ['sideways', SIDEWAYS]]) {
+    await turnTo(size);
+    await resetMap(800);
+    const r = await game.evaluate(async () => {
+      /* global toggleBigMap, drawMapTileLevel, MAP_BASE_LEVEL, worker */
+      MAP.tiles.clear(); // nothing kept: the map as it is first looked at
+      MAP.tileCount.fill(0);
+      if (!MAP.big) toggleBigMap();
+      setMapRadius(6400);
+      const missing = level => { MAP.g.save(); const n = drawMapTileLevel(MAP.g, level, false); MAP.g.restore(); return n; };
+      // is every part of the canvas terrain? (a tile is opaque; the map's own ground is half clear glass)
+      const covered = () => {
+        const W = MAP.cv.width, H = MAP.cv.height, d = MAP.g.getImageData(0, 0, W, H).data;
+        let blank = 0, n = 0;
+        for (let y = 2; y < H; y += 9) for (let x = 2; x < W; x += 9) { n++; if (d[4 * (y * W + x) + 3] < 250) blank++; }
+        return blank / n;
+      };
+      let asked = 0;
+      const post = worker.postMessage.bind(worker);
+      worker.postMessage = (message, transfer) => { if (message && message.map) asked++; return post(message, transfer); };
+      const out = { shown: 0, baseMs: -1, baseBlank: 1, allMs: -1, blank: 1, askedAfter: 0, kept: null, size: [MAP.cv.clientWidth, MAP.cv.clientHeight] };
+      const t0 = performance.now();
+      for (let i = 0; i < 2000 && out.allMs < 0; i++) {
+        drawMap();
+        if (!out.shown) out.shown = missing(0);
+        if (out.baseMs < 0 && missing(MAP_BASE_LEVEL) === 0) { out.baseMs = performance.now() - t0; drawMap(); out.baseBlank = covered(); out.atBase = MAP.tileCount[0]; }
+        if (missing(0) === 0) out.allMs = performance.now() - t0;
+        await new Promise(resolve => setTimeout(resolve, 30));
+      }
+      drawMap();
+      out.blank = covered();
+      // it stays: many more redraws ask the worker for nothing (no tile the map shows was dropped)
+      const before = asked;
+      for (let i = 0; i < 40; i++) { drawMap(); await new Promise(resolve => setTimeout(resolve, 10)); }
+      out.askedAfter = asked - before;
+      out.kept = MAP.tileCount.slice();
+      out.radiusM = MAP.cam.radiusM;
+      delete worker.postMessage;
+      return out;
+    });
+    t.diagnostic(`${label}: ${r.size.join('x')} px, ${r.shown} tiles of the coarsest level; the base covered it after ${Math.round(r.baseMs)} ms (${r.atBase} of them in by then), all in after ${Math.round(r.allMs)} ms; kept ${r.kept}`);
+    assert.equal(r.radiusM, 6400, `${label}: the widest zoom`);
+    assert.ok(r.shown > 200, `${label}: a map this large shows many tiles: ${r.shown}`);
+    assert.ok(r.baseMs >= 0 && r.baseMs < 5000, `${label}: the base tiles are in soon: ${r.baseMs} ms`);
+    assert.equal(r.baseBlank, 0, `${label}: with the base in, no part of the map is blank`);
+    assert.ok(r.atBase < r.shown / 2, `${label}: (the base covered the map before the map's own tiles: ${r.atBase} of ${r.shown})`);
+    assert.ok(r.allMs >= 0, `${label}: every tile came in`);
+    assert.equal(r.blank, 0, `${label}: terrain everywhere`);
+    assert.equal(r.askedAfter, 0, `${label}: no tile is dropped and made again`);
+    await game.screenshot(path.join(ARTIFACTS, `nav-map-widest-${label}.png`));
+    await game.evaluate(() => { if (MAP.big) toggleBigMap(); });
+  }
+  await turnTo(UPRIGHT);
+  await resetMap(800);
+});
+
 test('the largest map costs in proportion: a bounded canvas, no more tiles than are kept', async t => {
   await game.evaluate(() => {
     MAP.sizes = null;
@@ -942,7 +999,8 @@ test('the largest map costs in proportion: a bounded canvas, no more tiles than 
         drawMap();
         g.getImageData(0, 0, 1, 1); // the drawing is done before the clock is read
       }
-      out.push({ radiusM, ms: (performance.now() - t0) / n, tiles, pixels: MAP.cv.width * MAP.cv.height, kept: MAP.tileCount.slice(), level: MAP.level });
+      /* global mapCoarseCache */
+      out.push({ radiusM, ms: (performance.now() - t0) / n, tiles, pixels: MAP.cv.width * MAP.cv.height, kept: MAP.tileCount.slice(), level: MAP.level, coarseCache: mapCoarseCache() });
     }
     return { out, maxPixels: MAP_CANVAS_MAX_PX, cache: MAP_TILE_CACHE };
   }, large);
@@ -951,8 +1009,10 @@ test('the largest map costs in proportion: a bounded canvas, no more tiles than 
     for (const r of m.out) {
       t.diagnostic(`${label} map, radius ${r.radiusM} m: ${r.ms.toFixed(1)} ms a redraw, ${r.tiles} tiles drawn, ${r.pixels} canvas pixels, level ${r.level}`);
       assert.ok(r.pixels <= m.maxPixels, `${label}: the canvas is bounded: ${r.pixels}`);
-      assert.ok(r.tiles <= m.cache.coarse + m.cache.fine * 0.8, `${label}, ${r.radiusM} m: tiles drawn: ${r.tiles}`);
-      assert.ok(r.kept[0] <= m.cache.coarse && r.kept.slice(1).reduce((a, b) => a + b, 0) <= m.cache.fine, `${label}: tiles kept: ${r.kept}`);
+      // (the coarsest level's cache is what the map shows and a reserve, 280 or more; the last count is the base's)
+      assert.ok(r.coarseCache >= m.cache.coarse && r.coarseCache <= 480, `${label}, ${r.radiusM} m: the coarsest level's cache: ${r.coarseCache}`);
+      assert.ok(r.tiles <= r.coarseCache + m.cache.fine * 0.8 + m.cache.base, `${label}, ${r.radiusM} m: tiles drawn: ${r.tiles}`);
+      assert.ok(r.kept[0] <= r.coarseCache && r.kept.slice(1, 5).reduce((a, b) => a + b, 0) <= m.cache.fine && r.kept[5] <= m.cache.base, `${label}: tiles kept: ${r.kept}`);
     }
   }
   await game.evaluate(() => { if (MAP.big) toggleBigMap(); });

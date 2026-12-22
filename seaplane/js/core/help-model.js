@@ -92,6 +92,7 @@ function helpScreen(w){
       stick:{term:'Map, fingers',text:'One finger moves the panel, a lower corner resizes it. Two fingers pan and zoom. ◎ follows the aircraft again.'},
     }),
     {term:'Chase',text:w.tap+' another aircraft on the map: a blue marker follows it. '+w.tap+' it again to stop.'},
+    {term:'Your captains',text:'The aircraft buttons at the top of the map: '+w.tap+' one and the map goes to that captain and follows it. '+w.tap+' it again, or ◎, to come back.'},
     {term:'Messages',text:'Short lines at the top. '+w.tap+' one to close it.'},
     {term:'Look around',text:w.by({keys:'Drag the view with the mouse',tilt:'Drag the view with one finger',stick:'Slide two fingers on the view'})
       +' to swing the camera round the aircraft. It stays where you put it, in both views. {↺}, the square button under {Map}, brings it back behind.'},

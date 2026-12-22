@@ -16,7 +16,7 @@ import { loseAircraft, lostLine, lostText, wreckFacts } from './company-loss-mod
 import { createLossNotes } from './company-loss-wiring.js';
 import { assignedText, companyModel, deliveredText, takenBackText } from './company-menu-model.js';
 import { nextFlightFor, placeAllowed, placeFree, shouldHide, sightOf, wantedStart, windStart } from './company-visual-model.js';
-import { fillMapAircraft, mapAircraftId } from './company-chase-model.js';
+import { captainTag, fillMapAircraft, mapAircraftId } from './company-chase-model.js';
 import { createCompanyLayer } from './company-map-view.js';
 import { renderCompany } from './company-view.js';
 import { dockOfCabin } from './dock-wiring.js';
@@ -718,6 +718,7 @@ export function createCompany(sim, journey, docks, discovery) {
   function mapList() {
     const captains = journey.working() ? company().captains : [];
     const service = traffic();
+    const names = captains.map(captain => captain.name);
     captains.forEach((captain, i) => {
       const entry = mapEntry(i);
       const visual = visuals.get(captain.id);
@@ -725,7 +726,7 @@ export function createCompany(sim, journey, docks, discovery) {
       const now = nowOf(captain);
       const flying = !!captain.leg && now.phase !== 'unload';
       const flight = flying ? legFlightOf(captain) : null;
-      fillMapAircraft(entry, captain, aircraftById(work.hangar, captain.aircraftId), place, now);
+      fillMapAircraft(entry, captain, aircraftById(work.hangar, captain.aircraftId), place, now, captainTag(captain.name, names));
       entry.model = modelOf(typeOf(captain));
       entry.target = flying ? captain.leg.to : null;
       entry.way = flight ? traffic().ferryFlightPath(flight) : null;

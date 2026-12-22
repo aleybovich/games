@@ -119,16 +119,32 @@ export const LOSS = Object.freeze({
 
 /** On the nav map: the way to the leg's dock as a dashed line, the aircraft as a silhouette with the captain's name, in the company colour. */
 export const COMPANY_MAP = Object.freeze({
-  color: 'rgba(120,232,214,0.95)',
-  route: 'rgba(120,232,214,0.45)',
-  outline: 'rgba(8,14,18,0.8)',
-  label: '#d9fff8',
-  routeWidthPx: 1.5,
+  /** the company's sea green: not the player's white, the traffic's pink, the chase's blue or the HUD's cyan */
+  color: '#3fe3bd',
+  route: 'rgba(63,227,189,0.6)',
+  outline: 'rgba(4,12,14,0.92)',
+  label: '#e6fff8',
+  routeWidthPx: 1.6,
   dashPx: Object.freeze([5, 5]),
-  spanPx: 13,
-  lengthPx: 12,
-  outlinePx: 1.4,
-  labelGapPx: 9,
+  /** the mark: a Beaver's span and length (CSS px; the traffic's is 15, the player's own 18) */
+  spanPx: 18,
+  lengthPx: 17,
+  /** the dark edge under the colour, the colour's own line round the shape in the air, and on the water */
+  edgePx: 4.6,
+  bodyPx: 1.1,
+  waterLinePx: 1.8,
+  waterFill: 'rgba(4,12,14,0.8)',
+  /** an aircraft nearer than this to the map's edge is not drawn: the map shows its mark on the rim (as the traffic's) */
+  rimPx: 10,
+  /** the name plate: dark, with the colour as a bar at its left and a thin edge; from the mark to it; between two */
+  plate: 'rgba(4,14,16,0.88)',
+  plateEdge: 'rgba(63,227,189,0.75)',
+  plateBarPx: 2.5,
+  platePadPx: 3.5,
+  plateHeightEm: 1.4,
+  plateRowGapPx: 2,
+  plateEdgePx: 2,
+  labelGapPx: 13,
   labelFontPx: 11,
   font: '"Barlow Condensed","Arial Narrow",sans-serif',
 });

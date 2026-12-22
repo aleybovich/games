@@ -8,7 +8,7 @@ import { loadClassicScripts } from './helpers/load-classic.js';
 loadClassicScripts('js/core/map-view-model.js', 'js/core/map-chase-model.js');
 const {
   defaultMapChaseConfig, mapAircraftSpot, mapAircraftHit, chaseLabel, chaseNameText, chaseAltText, chaseWhereText, chaseFlightText,
-  chaseEndNote,
+  chaseEndNote, mapRimBadgePlace, mapRimClearCorner,
 } = globalThis;
 
 const CFG = defaultMapChaseConfig();
@@ -96,4 +96,63 @@ test('a chase that ends by itself has a short note; one dropped or cleared has n
   assert.equal(chaseEndNote(beaver, 'dropped'), '');
   assert.equal(chaseEndNote(beaver, 'cleared'), '');
   for (const reason of ['left', 'moored', 'wrecked', 'gone']) assert.ok(chaseEndNote(beaver, reason).length <= 75, 'fits a toast');
+});
+
+/* ---------- the rim mark of an aircraft with a tag (a captain's): a disc a finger can see and pick ---------- */
+test('the disc is large enough to see and to read a letter in, and stands inside the rim with its pointer on it', () => {
+  assert.ok(CFG.badgeRadiusPx * 2 >= 16, 'at least as large as the traffic\'s mark');
+  assert.ok(CFG.rimPx + CFG.badgeInPx - CFG.badgeRadiusPx >= 4, 'the whole disc is on the map');
+  assert.ok(CFG.badgeGapPx >= 2 * CFG.badgeRadiusPx, 'two discs do not overlap');
+});
+
+test('a disc on the rim moves in along the line to its aircraft', () => {
+  // off the map to the right of an aircraft in the middle: the rim mark at (110, 60), the angle 0
+  const spots = Float32Array.from(spot(400, 60));
+  mapRimBadgePlace(spots, 0, 4, CFG.badgeInPx, CFG.badgeGapPx);
+  close(spots[0], 110 - CFG.badgeInPx, 1e-4, 'x');
+  close(spots[1], 60, 1e-4, 'y');
+});
+
+test('two captains at the same far dock: their discs stand apart, each with a finger\'s place of its own', () => {
+  const spots = new Float32Array(12);
+  spots.set(spot(400, 60), 0);
+  mapRimBadgePlace(spots, 0, 4, CFG.badgeInPx, CFG.badgeGapPx);
+  spots.set(spot(400, 61), 4);
+  mapRimBadgePlace(spots, 1, 4, CFG.badgeInPx, CFG.badgeGapPx);
+  spots.set(spot(400, 59), 8);
+  mapRimBadgePlace(spots, 2, 4, CFG.badgeInPx, CFG.badgeGapPx);
+  const at = i => [spots[i * 4], spots[i * 4 + 1]];
+  for (let i = 0; i < 3; i++) for (let k = i + 1; k < 3; k++) {
+    assert.ok(Math.hypot(at(i)[0] - at(k)[0], at(i)[1] - at(k)[1]) >= CFG.badgeGapPx - 1e-3, `${i} and ${k} are apart`);
+  }
+  assert.ok(at(0)[0] > at(1)[0] && at(1)[0] > at(2)[0], 'the later ones stand farther in, on the line to their aircraft');
+  // one gap each and no more (on the small map a disc two gaps too far in is under the player's own mark)
+  close(at(0)[0] - at(1)[0], CFG.badgeGapPx, 0.6, 'the second is one gap in');
+  close(at(0)[0] - at(2)[0], 2 * CFG.badgeGapPx, 0.6, 'the third two');
+  // a tap on each picks that one
+  for (let i = 0; i < 3; i++) assert.equal(mapAircraftHit(spots, 3, 4, at(i)[0], at(i)[1], CFG.hitRadiusPx), i);
+});
+
+test('a disc keeps clear of a mark on the rim only: an aircraft on the map near it does not move it', () => {
+  const spots = new Float32Array(8);
+  spots.set([100, 60, 0, 0], 0); // on the map
+  spots.set(spot(400, 60), 4);
+  mapRimBadgePlace(spots, 1, 4, CFG.badgeInPx, CFG.badgeGapPx);
+  close(spots[4], 110 - CFG.badgeInPx, 1e-4, 'x');
+});
+
+test('a disc keeps clear of the button in the map\'s top left corner: it moves along the rim, the shorter way', () => {
+  const corner = 52, place = (x, y) => { const spots = Float32Array.from([x, y, 1, 0]); mapRimClearCorner(spots, 0, 4, corner); return [spots[0], spots[1]]; };
+  assert.deepEqual(place(30, 20), [52, 20], 'on the top rim: to the right');
+  assert.deepEqual(place(20, 30), [20, 52], 'on the left rim: down');
+  assert.deepEqual(place(60, 20), [60, 20], 'right of the button: where it was');
+  assert.deepEqual(place(20, 60), [20, 60], 'under the button: where it was');
+  const spots = Float32Array.from([30, 20, 1, 0]);
+  mapRimClearCorner(spots, 0, 4, 0);
+  assert.deepEqual([spots[0], spots[1]], [30, 20], 'no button: where it was');
+  // placed with the button there: the disc of an aircraft up and to the left comes out from under it
+  const far = new Float32Array(4);
+  far.set(spot(-400, -300), 0);
+  mapRimBadgePlace(far, 0, 4, CFG.badgeInPx, CFG.badgeGapPx, corner);
+  assert.ok(far[0] >= corner || far[1] >= corner, `clear of the corner: ${far[0]}, ${far[1]}`);
 });

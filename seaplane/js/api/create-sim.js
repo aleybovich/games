@@ -73,6 +73,7 @@
       },
       addAircraft: mapAircraft.add,
       readAircraft: mapAircraft.read,
+      aircraftShortcuts: mapAircraft.shortcuts,
       aircraftLost: mapAircraft.lost,
       chase: mapAircraft.chase,
       chased: mapAircraft.chased,

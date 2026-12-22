@@ -14,17 +14,35 @@
      color         the colour of its mark on the map (a CSS colour; optional)
      shown         false: it has no place now (not on the map; a chase of it waits: see follow)
      live          false: known only by its track, no aircraft in the world now (a far captain); true when left out
+     shortcut      true: the map's title bar has a button for it (the pilot's own aircraft with others at their
+                   controls: a Coast Air captain; never the traffic). A tap on the button centres the map on it and
+                   the map follows it (js/core/map-shortcuts.js). With it:
+     tag           a letter or two that tell it from the others in a small space ('J'): on its button, and on its
+                   mark on the map's rim when it is off the map; the first letter of `name` when left out
+     model         the outline its button shows (sim.map.aircraftOutline: 'beaver', 'seaeagle')
 
    What the core reads (`read()`): for each entry that is there a record { id, name, type, registration, color, x, y,
-   z, headingDeg, speedKt, onWater, crashed, live }. Records are reused: read them, do not keep them. */
+   z, headingDeg, speedKt, onWater, crashed, live, shortcut, tag }. Records are reused: read them, do not keep them.
+   `shortcuts()`: for each entry with `shortcut`, with a place now or not, a record { id, name, tag, model, type,
+   registration, color, placed, x, z } (reused too). */
 (function () {
   const REASON = Object.freeze({ PICKED: 'picked', DROPPED: 'dropped', CLEARED: 'cleared', WRECKED: 'wrecked', MOORED: 'moored', LEFT: 'left', GONE: 'gone' });
 
   function createRecord() {
     return {
       id: '', name: '', type: '', registration: '', color: '', x: 0, y: 0, z: 0, headingDeg: 0, speedKt: 0, onWater: false,
-      crashed: false, live: false,
+      crashed: false, live: false, shortcut: false, tag: '',
     };
+  }
+
+  function createShortcut() {
+    return { id: '', name: '', tag: '', model: '', type: '', registration: '', color: '', placed: false, x: 0, z: 0 };
+  }
+
+  /** What tells the entry apart in a small space: its tag, else the first letter of its name. */
+  function tagOf(entry) {
+    if (!entry.shortcut) return '';
+    return String(entry.tag || (entry.name || '').slice(0, 1) || '?');
   }
 
   function copyRecord(from, to) {
@@ -51,6 +69,22 @@
     record.onWater = !!entry.onWater;
     record.crashed = !!entry.crashed;
     record.live = entry.live !== false;
+    record.shortcut = !!entry.shortcut;
+    record.tag = tagOf(entry);
+    return record;
+  }
+
+  function fillShortcut(record, entry) {
+    record.id = String(entry.id);
+    record.name = entry.name || '';
+    record.tag = tagOf(entry);
+    record.model = entry.model || '';
+    record.type = entry.type || '';
+    record.registration = entry.registration || '';
+    record.color = entry.color || '';
+    record.placed = hasPlace(entry);
+    record.x = record.placed ? entry.x : 0;
+    record.z = record.placed ? entry.z : 0;
     return record;
   }
 
@@ -68,7 +102,7 @@
   }
 
   /**
-   * createMapAircraft(onChase) -> { add(list), read(), lost(id, reason), chase(id), drop(), clear(), chasedId(),
+   * createMapAircraft(onChase) -> { add(list), read(), shortcuts(), lost(id, reason), chase(id), drop(), clear(), chasedId(),
    * chased(), follow(), rewindState, rewound() }.
    * onChase({ id, aircraft, reason }) runs when a chase begins (id, a copy of its record, 'picked') and when it ends
    * (id null, the aircraft as last seen, 'dropped' | 'cleared' | 'wrecked' | 'moored' | 'left' | 'gone').
@@ -115,6 +149,27 @@
         for (let k = 0; k < list.length; k++) if (hasPlace(list[k])) shown.push(fillRecord(recordAt(shown.length), list[k]));
       }
       return shown;
+    }
+
+    const buttons = [];
+    const buttonRecords = [];
+
+    /**
+     * The entries that have a button in the map's title bar (`shortcut`), with a place now or not: [record] (the array
+     * and its records are reused by the next call).
+     */
+    function shortcuts() {
+      buttons.length = 0;
+      for (let i = 0; i < sources.length; i++) {
+        const list = entriesOf(sources[i]);
+        for (let k = 0; k < list.length; k++) {
+          const entry = list[k];
+          if (!entry || entry.id == null || !entry.shortcut) continue;
+          if (!buttonRecords[buttons.length]) buttonRecords[buttons.length] = createShortcut();
+          buttons.push(fillShortcut(buttonRecords[buttons.length], entry));
+        }
+      }
+      return buttons;
     }
 
     function find(id) {
@@ -244,6 +299,7 @@
       rewound: rewound,
       add: add,
       read: read,
+      shortcuts: shortcuts,
       lost: lost,
       chase: pick,
       drop: function () {

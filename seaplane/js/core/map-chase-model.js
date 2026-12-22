@@ -10,6 +10,11 @@ function defaultMapChaseConfig(){
   return {
     hitRadiusPx:22,   // a tap this near an aircraft's mark (CSS px) picks it: a target 44 px across for a finger
     rimPx:10,         // the tick of an aircraft off the map is this far inside the map's edge (CSS px), as the target's arrow
+    badgeInPx:10,     // the rim mark of an aircraft with a tag is a disc: its middle is this much farther in (its
+                      // pointer reaches the rim) ...
+    badgeRadiusPx:8.5,// ... it is this large (CSS px) ...
+    badgeGapPx:19,    // ... and two of them are at least this far apart (two captains at one far dock)
+    badgeCornerPx:12, // ... and its middle is this far from the re-centre button in the map's top left corner
     floatDepthM:2.2,  // an aircraft's height is counted from its floats, as the HUD's ALT
     altStepFt:10,     // the height told is rounded to this (ft)
   };
@@ -31,6 +36,32 @@ function mapAircraftSpot(px,py,planeX,planeY,width,height,rim,out){
   }
   out[2]=1;
   return out;
+}
+
+/* A rim mark that is a disc (an aircraft with a tag), mark i of `spots` (a flat array, `stride` numbers a mark: x, y,
+   onRim, the angle to the aircraft): moved in from the rim by `inPx` along the line to its aircraft, and then farther
+   in, a `gap` at a time, while it is nearer than `gap` to a rim mark before it, so that two aircraft that lie the
+   same way (two captains at one far dock) stand apart, each with its own letter and its own place for a finger. */
+function mapRimBadgePlace(spots,i,stride,inPx,gap,corner){
+  const k=i*stride,angle=spots[k+3],dx=-Math.cos(angle),dy=-Math.sin(angle);
+  spots[k]+=dx*inPx;spots[k+1]+=dy*inPx;
+  mapRimClearCorner(spots,i,stride,corner||0);
+  // (a mark one whole gap from the last is clear of it: half a pixel of slack for the arithmetic)
+  for(let tries=0;tries<i&&mapRimMarkNear(spots,i,stride,gap-0.5);tries++){spots[k]+=dx*gap;spots[k+1]+=dy*gap;}
+}
+/* A rim disc kept clear of the button in the map's top left corner (the re-centre button; the disc's middle stays
+   `corner` px from the map's left edge or from its top; 0: no button): moved along the rim, the shorter way. */
+function mapRimClearCorner(spots,i,stride,corner){
+  const k=i*stride,x=spots[k],y=spots[k+1];
+  if(x>=corner||y>=corner)return;
+  if(x>=y)spots[k]=corner;else spots[k+1]=corner;
+}
+function mapRimMarkNear(spots,i,stride,gap){
+  const x=spots[i*stride],y=spots[i*stride+1];
+  for(let j=0;j<i;j++){
+    if(spots[j*stride+2]&&Math.hypot(spots[j*stride]-x,spots[j*stride+1]-y)<gap)return true;
+  }
+  return false;
 }
 
 /* The mark a tap at (x, y) picks: the index of the nearest of the n marks in `spots` (a flat array, `stride` numbers

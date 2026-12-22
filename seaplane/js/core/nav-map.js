@@ -8,9 +8,10 @@
 // Nothing is allocated per redraw.
 const MAP_VIEW_CFG=defaultMapViewConfig();
 const MAP_PANEL_CFG=defaultMapPanelConfig();
-const MAP_TILE_CACHE={coarse:280,fine:220}; // tiles kept: of the coarsest level, and of all finer levels together (a fine tile is 64 kB)
+const MAP_TILE_CACHE={coarse:280,fine:220,base:96}; // tiles kept: of the coarsest level (more for a map that shows more: mapCoarseCache), of all finer levels together (a fine tile is 64 kB), and of the base
 // tiles a level may show: a share of what is kept (js/core/map-view-model.js mapTileLevelFor)
 const MAP_TILE_BUDGET=MAP_VIEW_CFG.tileLevels.map((lv,i)=>(i?MAP_TILE_CACHE.fine:MAP_TILE_CACHE.coarse)*MAP_VIEW_CFG.tileBudgetShare);
+const MAP_BASE_LEVEL=MAP_VIEW_CFG.tileLevels.length; // the base's tiles (MAP_VIEW_CFG.baseTile) are kept as one level more
 const MAP_TILE_PENDING=4;              // tile requests in the worker at once
 const MAP_TILE_MARGIN=1.2;             // tiles are fetched this far beyond the map's edges (1: none), ready for a turn or a pan
 const MAP_LEVEL_MAX_PX=600;            // the detail level is chosen as if the canvas' shorter side were at most this many pixels
@@ -25,8 +26,8 @@ function storedMapRadius(){
   const z=lsGet('ff.mapz',null);if(typeof z==='number')return MAP_OLD_ZOOMS[clamp(z|0,0,3)];
   return MAP_VIEW_CFG.defaultRadiusM;
 }
-const MAP={tiles:new Map(),tileCount:[0,0,0,0,0],level:0,pending:new Map(),marks:[],on:lsGet('ff.map',true)!==false,big:false,busy:false,cv:$('nav-c'),
-  cam:createMapCamera(MAP_VIEW_CFG,storedMapRadius()),target:null,drawQueued:false,recentreShown:false};
+const MAP={tiles:new Map(),tileCount:MAP_VIEW_CFG.tileLevels.map(()=>0).concat(0),level:0,pending:new Map(),marks:[],on:lsGet('ff.map',true)!==false,big:false,busy:false,cv:$('nav-c'),
+  cam:createMapCamera(MAP_VIEW_CFG,storedMapRadius()),target:null,drawQueued:false,recentreShown:false,cornerPx:0};
 MAP.g=MAP.cv.getContext('2d');
 SIM.on('map:target',t=>{MAP.target=t;});
 // a reset puts the aircraft somewhere else: the map goes with it at once
@@ -35,35 +36,52 @@ SIM.on('reset',()=>{recentreMapCamera(MAP.cam,0,false);});
 /* ---- tiles ---- */
 // a small integer (no string, no heap number per look-up): 3 bits of level, 13 bits each of tx and tz (+-4096 tiles)
 function mapTileKey(level,tx,tz){return (level<<26)|(((tx+4096)&8191)<<13)|((tz+4096)&8191);}
-function mapLevelOfSize(sizeM){const L=MAP_VIEW_CFG.tileLevels;for(let i=0;i<L.length;i++)if(L[i].sizeM===sizeM)return i;return 0;}
+// A level's tiles: side in metres and in pixels (the base is the level after the map's own).
+function mapLevelCfg(level){return level===MAP_BASE_LEVEL?MAP_VIEW_CFG.baseTile:MAP_VIEW_CFG.tileLevels[level];}
+function mapLevelOfSize(sizeM){
+  if(sizeM===MAP_VIEW_CFG.baseTile.sizeM)return MAP_BASE_LEVEL;
+  const L=MAP_VIEW_CFG.tileLevels;for(let i=0;i<L.length;i++)if(L[i].sizeM===sizeM)return i;return 0;
+}
+// The cache a level's tiles are kept in: 0 the coarsest level's, 1 the finer levels' (together), 2 the base's.
+function mapTilePool(level){return level===MAP_BASE_LEVEL?2:level>0?1:0;}
+function mapPoolCache(pool){return pool===2?MAP_TILE_CACHE.base:pool===1?MAP_TILE_CACHE.fine:mapCoarseCache();}
 function onMapTile(d){
-  const level=mapLevelOfSize(d.T||MAP_VIEW_CFG.tileLevels[0].sizeM),R=MAP_VIEW_CFG.tileLevels[level].px,k=mapTileKey(level,d.tx,d.tz);
+  const level=mapLevelOfSize(d.T||MAP_VIEW_CFG.tileLevels[0].sizeM),R=mapLevelCfg(level).px,k=mapTileKey(level,d.tx,d.tz);
   MAP.pending.delete(k);
   const c=document.createElement('canvas');c.width=c.height=R;c.getContext('2d').putImageData(new ImageData(d.px,R,R),0,0);
   if(!MAP.tiles.has(k))MAP.tileCount[level]++;
   MAP.tiles.set(k,{c,tx:d.tx,tz:d.tz,level});
-  if(mapTilesKept(level>0)>(level>0?MAP_TILE_CACHE.fine:MAP_TILE_CACHE.coarse))evictMapTiles(level>0);
+  const pool=mapTilePool(level);
+  if(mapTilesKept(pool)>mapPoolCache(pool))evictMapTiles(pool);
+  // the next tiles are asked for as soon as these are in, not at the HUD's next redraw: a wide map fills as fast
+  // as the worker makes its tiles
+  if(MAP.pending.size===0)requestMapDraw();
 }
-// How many tiles are kept: of the finer levels together, or of the coarsest.
-function mapTilesKept(fine){
-  if(!fine)return MAP.tileCount[0];
-  let n=0;for(let i=1;i<MAP.tileCount.length;i++)n+=MAP.tileCount[i];return n;
+// How many tiles of the coarsest level are kept: what the map shows now and a reserve (a tall or a wide large map
+// at the widest zoom shows up to 300; with 280 kept, the tiles at its ends would be dropped and made again for ever).
+function mapCoarseCache(){
+  const v=mapView,k=MAP_TILE_MARGIN/(v.scale||1);
+  return mapTileCacheFor(mapTileCount(v.width*k,v.height*k,MAP_VIEW_CFG.tileLevels[0].sizeM),MAP_TILE_CACHE.coarse,MAP_VIEW_CFG.tileKeepShare);
 }
-// Drops a quarter of the kept tiles (the finer levels', or the coarsest's): first those of a level the map does not
-// draw now, then the farthest from the map centre (only when a tile arrives, never per redraw).
-function evictMapTiles(fine){
+// How many tiles a cache holds now.
+function mapTilesKept(pool){
+  let n=0;for(let i=0;i<MAP.tileCount.length;i++)if(mapTilePool(i)===pool)n+=MAP.tileCount[i];return n;
+}
+// Drops a quarter of a cache's tiles: first those of a level the map does not draw now, then the farthest from the
+// map centre (only when a tile arrives, never per redraw).
+function evictMapTiles(pool){
   const cx=MAP.cam.cx,cz=MAP.cam.cz,list=[];
   for(const [k,t] of MAP.tiles){
-    if((t.level>0)!==fine)continue;
-    const T=MAP_VIEW_CFG.tileLevels[t.level].sizeM;
-    list.push([k,Math.hypot((t.tx+0.5)*T-cx,(t.tz+0.5)*T-cz)+(t.level===MAP.level?0:1e9),t.level]);
+    if(mapTilePool(t.level)!==pool)continue;
+    const T=mapLevelCfg(t.level).sizeM;
+    list.push([k,Math.hypot((t.tx+0.5)*T-cx,(t.tz+0.5)*T-cz)+(pool!==1||t.level===MAP.level?0:1e9),t.level]);
   }
   list.sort((a,b)=>b[1]-a[1]);
   const drop=Math.ceil(list.length/4);
   for(let i=0;i<drop;i++){MAP.tiles.delete(list[i][0]);MAP.tileCount[list[i][2]]--;}
 }
 function mapTileReq(level,tx,tz){
-  const k=mapTileKey(level,tx,tz),lv=MAP_VIEW_CFG.tileLevels[level];
+  const k=mapTileKey(level,tx,tz),lv=mapLevelCfg(level);
   if(MAP.tiles.has(k)||MAP.pending.has(k))return;
   if(worker){if(MAP.pending.size>=MAP_TILE_PENDING)return;MAP.pending.set(k,1);worker.postMessage({map:1,tx,tz,T:lv.sizeM,R:lv.px});}
   else if(!MAP.busy){MAP.busy=true;MAP.pending.clear();onMapTile({tx,tz,T:lv.sizeM,px:buildMapTile(tx,tz,lv.sizeM,lv.px)});}
@@ -74,12 +92,14 @@ function wantMapTile(level,tx,tz,d){
   const w=MAP_WANT;if(w.n>=w.max)return;
   w.level[w.n]=level;w.tx[w.n]=tx;w.tz[w.n]=tz;w.d[w.n]=d;w.n++;
 }
-// Asks for the nearest missing tiles; the coarse level first, as it covers the whole map at once.
+// The order tiles are asked for: the base first (it covers the whole map at once), then the coarsest level, then
+// the finer ones; in a level the nearest first.
+function mapWantRank(i){const w=MAP_WANT,level=w.level[i];return w.d[i]+(level===MAP_BASE_LEVEL?0:level+1)*1e9;}
 function requestWantedMapTiles(){
   const w=MAP_WANT;
   for(let asked=0;asked<MAP_TILE_PENDING&&w.n>0;asked++){
     let best=0;
-    for(let i=1;i<w.n;i++)if(w.d[i]+w.level[i]*1e9<w.d[best]+w.level[best]*1e9)best=i;
+    for(let i=1;i<w.n;i++)if(mapWantRank(i)<mapWantRank(best))best=i;
     mapTileReq(w.level[best],w.tx[best],w.tz[best]);
     w.n--;w.level[best]=w.level[w.n];w.tx[best]=w.tx[w.n];w.tz[best]=w.tz[w.n];w.d[best]=w.d[w.n];
   }
@@ -88,7 +108,7 @@ function requestWantedMapTiles(){
 // Draws the tiles of one level that the map shows, whatever its shape and rotation, and those within the margin
 // around it (the context is in world metres); returns how many are missing.
 function drawMapTileLevel(g,level,draw){
-  const T=MAP_VIEW_CFG.tileLevels[level].sizeM,cx=MAP.cam.cx,cz=MAP.cam.cz,v=mapView;
+  const T=mapLevelCfg(level).sizeM,cx=MAP.cam.cx,cz=MAP.cam.cz,v=mapView;
   const halfW=v.width/(2*v.scale)*MAP_TILE_MARGIN,halfH=v.height/(2*v.scale)*MAP_TILE_MARGIN;
   // the box around the turned map, in world metres
   const ex=Math.abs(v.cosH)*halfW+Math.abs(v.sinH)*halfH,ez=Math.abs(v.sinH)*halfW+Math.abs(v.cosH)*halfH;
@@ -108,12 +128,16 @@ function mapDrawLevel(){
   const v=mapView,k=MAP_TILE_MARGIN/v.scale;
   return mapTileLevelFor(MAP_VIEW_CFG.tileLevels,2*v.radiusM/Math.min(v.size,MAP_LEVEL_MAX_PX),MAP_VIEW_CFG.maxUpscale,v.width*k,v.height*k,MAP_TILE_BUDGET);
 }
+/* Each level is drawn over the next coarser one until all its tiles are in: the base under the coarsest level, the
+   coarsest under a finer one. So a map of any size and zoom shows terrain everywhere half a second after it opens
+   (the base: 35 tiles at most), and sharpens from its middle outward. */
 function drawMapTerrain(g){
   const cam=MAP.cam,k=mapView.scale,level=MAP.level=mapDrawLevel();
   g.save();g.translate(mapView.width/2,mapView.height/2);g.rotate(-cam.rot);g.scale(k,k);g.translate(-cam.cx,-cam.cz);
   g.imageSmoothingEnabled=true;g.imageSmoothingQuality=mapView.width*mapView.height>MAP_SMOOTH_HIGH_MAX_PX?'low':'high';
-  // the coarse level shows under a finer one until all of its tiles are in
-  if(level===0||drawMapTileLevel(g,level,false)>0)drawMapTileLevel(g,0,true);
+  const coarse=level===0||drawMapTileLevel(g,level,false)>0;
+  if(coarse&&drawMapTileLevel(g,0,false)>0)drawMapTileLevel(g,MAP_BASE_LEVEL,true);
+  if(coarse)drawMapTileLevel(g,0,true);
   if(level>0)drawMapTileLevel(g,level,true);
   g.restore();
   requestWantedMapTiles();
@@ -153,24 +177,28 @@ function navChrome(){
   const r=NAV_PANEL.getBoundingClientRect();
   return {w:r.width-NAV_BODY.clientWidth,h:r.height-NAV_BODY.clientHeight};
 }
-// The narrowest panel its title bar fits in: the bar's parts side by side, and the frame around the bar.
+// The narrowest panel its title bar fits in: the bar's parts side by side, and the frame around the bar. The
+// buttons of the pilot's other aircraft (js/core/map-shortcuts.js) do not count: with no room in the bar they take a
+// row of their own under it.
 function navBarWidth(){
-  const bar=$('nav-h'),cs=getComputedStyle(bar),n=bar.children.length;
-  let w=(parseFloat(cs.paddingLeft)||0)+(parseFloat(cs.paddingRight)||0)+(parseFloat(cs.columnGap)||0)*Math.max(0,n-1);
-  for(let i=0;i<n;i++)w+=bar.children[i].getBoundingClientRect().width;
+  const bar=$('nav-h'),cs=getComputedStyle(bar),gap=parseFloat(cs.columnGap)||0;
+  let w=(parseFloat(cs.paddingLeft)||0)+(parseFloat(cs.paddingRight)||0)-gap;
+  for(let i=0;i<bar.children.length;i++)if(bar.children[i]!==NAV_SC.el)w+=bar.children[i].getBoundingClientRect().width+gap;
   return Math.ceil(w+NAV_PANEL.getBoundingClientRect().width-bar.getBoundingClientRect().width);
 }
 function navMin(chrome){return mapPanelMin(chrome.w,chrome.h,navBarWidth(),MAP_PANEL_CFG);}
 function navBox(out){const r=NAV_PANEL.getBoundingClientRect();out.l=r.left;out.t=r.top;out.r=r.right;out.b=r.bottom;return out;}
 const navViewKey=()=>innerWidth+'x'+innerHeight+(MAP.big?'L':'');
-/* The chase's lines under the map (js/core/map-chase.js) are part of the panel's frame: the panel is taller by them.
-   Not on a low screen (a phone held sideways, the style sheet's max-height: 430px): there the panel must not grow
-   down over the flaps, so the map, at its default size or the pilot's own, gives the lines their height: this many
-   CSS px (0 when no lines show or the screen is higher). */
+/* The chase's lines under the map (js/core/map-chase.js) and the row of the other aircraft's buttons over it
+   (js/core/map-shortcuts.js, when the title bar has no room for them) are part of the panel's frame: the panel is
+   taller by them. Not on a low screen (a phone held sideways, the style sheet's max-height: 430px): there the panel
+   must not grow down over the flaps, so the map, at its default size or the pilot's own, gives them their height:
+   this many CSS px (0 when neither shows or the screen is higher). */
 const NAV_LOW_SCREEN=matchMedia('(max-height:430px)'),NAV_ROW=$('nav-ch');
 function navRowCut(){
-  if(NAV_ROW.hidden||!NAV_LOW_SCREEN.matches)return 0;
-  return NAV_ROW.offsetHeight+(parseFloat(getComputedStyle(NAV_PANEL).rowGap)||0);
+  if(!NAV_LOW_SCREEN.matches)return 0;
+  const lines=NAV_ROW.hidden?0:NAV_ROW.offsetHeight+(parseFloat(getComputedStyle(NAV_PANEL).rowGap)||0);
+  return lines+navShortcutRowHeight();
 }
 // The map itself w x h CSS px; without them, as large as the style sheet makes it (the default).
 function setNavMapSize(w,h){
@@ -209,12 +237,14 @@ function placeMovedNav(bounds,chrome){
 function fillNav(bounds){
   const chrome=navChrome();
   setNavBox(bounds,chrome);
+  fitNavShortcuts();
   const now=navChrome();
   if(now.h!==chrome.h)setNavBox(bounds,now);
 }
 // The map at the pilot's own size (none: the style sheet's default), less what the chase's lines take on a low screen.
 function setOwnNavSize(size){
   setNavMapSize(size&&size.w,size&&size.h);
+  fitNavShortcuts(); // by the width as it is now: in the bar, or a row of their own
   const cut=navRowCut(); // read after the width is set: the lines wrap by it
   if(!cut)return;
   const high=Math.max(MAP_PANEL_CFG.minMapPx,NAV_BODY.clientHeight-cut);
@@ -231,6 +261,12 @@ function fitNav(bounds,moved){
 function placeNav(){
   if(!MAP.on||!NAV_PANEL.getBoundingClientRect().width)return; // not on screen: nothing to measure; placed when it shows
   MAP.vk=navViewKey();
+  placeNavOnce();
+  // a panel cut down to the screen may have no room in its bar for the other aircraft's buttons any more: with
+  // them in their row the frame is higher, and the panel is fitted once more
+  if(fitNavShortcuts())placeNavOnce();
+}
+function placeNavOnce(){
   const bounds=navBounds();
   if(MAP.big){fillNav(bounds);return;}
   const size=storedMapSize(MAP.sizes,mapPanelOrientation(innerWidth,innerHeight),MAP_PANEL_CFG);
@@ -250,7 +286,12 @@ function moveNavTo(left,top){
   box.l=left;box.t=top;box.r=left+w;box.b=top+h;
   MAP.pos=navPosOf(box,navBounds());placeNav();
 }
-function showRecentre(on){if(on===MAP.recentreShown)return;MAP.recentreShown=on;$('nav-rc').hidden=!on;}
+function showRecentre(on){
+  if(on===MAP.recentreShown)return;
+  const rc=$('nav-rc');
+  MAP.recentreShown=on;rc.hidden=!on;
+  MAP.cornerPx=on?rc.offsetLeft+rc.offsetWidth:0; // (the rim discs keep clear of it: map-chase.js)
+}
 
 /* ---- drawing ---- */
 const MAP_COL={red:'#e8482c',yellow:'#f5c02e',white:'#f2f2ee'};
@@ -520,12 +561,19 @@ function mapCanvasSize(cv,cw,ch){
   if(cv.height!==H)cv.height=H;
   return u;
 }
+// A panel far from square has a widest zoom of its own (mapMaxRadiusFor): the radius is held to it.
+function limitMapRadius(cw,ch){
+  const max=mapMaxRadiusFor(MAP_VIEW_CFG,cw,ch);
+  if(MAP.cam.radiusM>max)MAP.cam.radiusM=max;
+}
 // The map's shorter side on screen (CSS px): what a pan and a zoom are measured against (js/core/map-view-model.js).
 function mapShortSidePx(){return Math.min(MAP.cv.clientWidth,MAP.cv.clientHeight);}
 function drawMap(){
-  const cv=MAP.cv,g=MAP.g,cw=cv.clientWidth,ch=cv.clientHeight;if(!cw||!ch)return;
-  const u=mapCanvasSize(cv,cw,ch),W=cv.width,H=cv.height;
-  if(updateMapCamera(MAP.cam,MAP_VIEW_CFG,st.pos.x,st.pos.z,st.heading*D2R,performance.now()))requestMapDraw();
+  const cv=MAP.cv,g=MAP.g;if(!cv.clientWidth||!cv.clientHeight)return;
+  syncMapShortcuts(); // the other aircraft's buttons (they may change the panel's frame), and where the one the map tracks is now
+  const cw=cv.clientWidth,ch=cv.clientHeight,u=mapCanvasSize(cv,cw,ch),W=cv.width,H=cv.height;
+  if(updateMapCamera(MAP.cam,MAP_VIEW_CFG,st.pos.x,st.pos.z,st.heading*D2R,performance.now(),NAV_SC.x,NAV_SC.z))requestMapDraw();
+  limitMapRadius(cw,ch);
   MAP.busy=false;
   setMapView(W,H,u);
   g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,W,H);g.fillStyle='rgba(20,52,74,0.5)';g.fillRect(0,0,W,H);
@@ -534,10 +582,10 @@ function drawMap(){
   drawMapCabins(g,mapProject,mapInside,u,mapView.scale);
   drawMapHome(g,u);
   drawMapMarks(g,u);
+  drawMapCompass(g,u); // under the features' layers: a compass letter never covers an aircraft's name
   SIM.map.drawLayers(g,mapView);
   drawMapChase(g,u); // over the features' aircraft: the rim ticks and the chase's ring (js/core/map-chase.js)
   drawMapTarget(g,u);
-  drawMapCompass(g,u);
   if(MAP.target)drawMapTargetInfo(g,MAP.target,u); // over the compass letters: a turned map puts one in that corner
   drawMapMark2(g,u); // over the target's box: survivors behind are at the foot of the map
   drawMapAircraft(g,u);

@@ -28,9 +28,31 @@ test('the lists of every feature are read into records; an entry with no place i
   assert.deepEqual(list.map(a => a.id), ['traffic-1', 'captain:c1']);
   assert.deepEqual({ ...list[0] }, {
     id: 'traffic-1', name: '', type: 'Beaver', registration: 'LN-ABC', color: '', x: 100, y: 300, z: -200, headingDeg: 75, speedKt: 95,
-    onWater: false, crashed: false, live: true,
+    onWater: false, crashed: false, live: true, shortcut: false, tag: '',
   });
   assert.deepEqual([list[1].name, list[1].live, list[1].y, list[1].speedKt, list[1].color], ['Aino', false, 0, 0, 'teal']);
+});
+
+test('the entries with a button in the map\'s title bar: listed with a place or without one, with their tag', () => {
+  const { store } = setUp();
+  const company = [
+    { id: 'captain:c1', name: 'Aino', tag: 'Ai', model: 'seaeagle', type: 'Sea Eagle', registration: 'C-GABC', x: 5, z: 6, live: false, color: 'teal', shortcut: true },
+    { id: 'captain:c2', name: 'Bo', x: 1, z: 2, shown: false, shortcut: true },
+  ];
+  store.add(() => [beaver()]);
+  store.add(() => company);
+  const buttons = store.shortcuts();
+  assert.deepEqual(buttons.map(b => ({ ...b })), [
+    { id: 'captain:c1', name: 'Aino', tag: 'Ai', model: 'seaeagle', type: 'Sea Eagle', registration: 'C-GABC', color: 'teal', placed: true, x: 5, z: 6 },
+    { id: 'captain:c2', name: 'Bo', tag: 'B', model: '', type: '', registration: '', color: '', placed: false, x: 0, z: 0 },
+  ], 'the traffic has no button; a captain with no place now keeps its button; the tag is the name\'s first letter when none is given');
+  company[0].x = 700;
+  assert.equal(store.shortcuts(), buttons, 'the array is reused');
+  assert.equal(buttons[0].x, 700);
+  const records = store.read();
+  assert.deepEqual(records.map(a => [a.id, a.shortcut, a.tag]), [['traffic-1', false, ''], ['captain:c1', true, 'Ai']], 'the records carry the tag for the rim mark');
+  company.length = 0;
+  assert.deepEqual(store.shortcuts(), []);
 });
 
 test('a list taken away is read no more; a list that throws counts as empty', () => {

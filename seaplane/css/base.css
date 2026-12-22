@@ -203,6 +203,26 @@ canvas#gl{position:fixed;left:0;top:0;width:100vw;height:100%;height:100dvh;disp
 .nav-h button:active{background:rgba(111,224,255,.22)}
 .nav-h button:focus-visible{outline:2px solid var(--sel);outline-offset:1px}
 .nav-h button svg{width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+/* the buttons of the pilot's other aircraft (a Coast Air captain's; js/core/map-shortcuts.js): in the title bar's
+   free space, where they never widen the panel (width 0, grown into the free space), or, when the bar has no room,
+   in a row of their own under it (.nav.scr: as wide as the panel is, like the chase's lines). Each: the outline of
+   its aircraft in its colour (--c) and its tag, or its whole name where there is room (.full). Pressed: the map
+   follows it. .ch: it is the one chased. .away: it has no place now */
+.nav-sc{flex:1 1 auto;width:0;min-width:0;display:flex;align-items:center;gap:5px}
+.nav-sc[hidden]{display:none}
+.nav>.nav-sc{flex:none;min-width:100%;box-sizing:border-box;flex-wrap:wrap;padding:0 1px 0 3px}
+.nav-sc .nav-sb{position:relative;z-index:1;flex:none;pointer-events:auto;cursor:pointer;touch-action:none;width:auto;min-width:30px;height:22px;padding:0 5px 0 3px;display:flex;align-items:center;gap:2px;--c:#3fe3bd;
+  border:1px solid rgba(255,255,255,.24);border-radius:5px;background:rgba(8,14,18,.55);color:#eafffa;font:700 calc(12px + var(--tx))/1 var(--f-num);letter-spacing:.02em;white-space:nowrap}
+.nav-sc .nav-sb svg{flex:none;width:16px;height:16px;stroke:rgba(4,10,12,.9);stroke-width:1;paint-order:stroke;fill:var(--c);stroke-linejoin:round}
+.nav-sc .nav-sb b{font-weight:700}
+.nav-sc .nav-sb .f,.nav-sc.full .nav-sb .s{display:none}
+.nav-sc.full .nav-sb .f{display:inline}
+.nav-sc .nav-sb:active{background:rgba(111,224,255,.22)}
+.nav-sc .nav-sb:focus-visible{outline:2px solid var(--sel);outline-offset:1px}
+.nav-sc .nav-sb[aria-pressed="true"]{border-color:#fff;background:var(--c);color:#04201a}
+.nav-sc .nav-sb[aria-pressed="true"] svg{fill:#04201a;stroke:none}
+.nav-sc .nav-sb.ch{box-shadow:inset 0 -3px 0 var(--chase)}
+.nav-sc .nav-sb.away{opacity:.55}
 /* the map is as wide as the panel (never narrower than the title bar) */
 .nav-m{position:relative;align-self:stretch;min-width:var(--mw,var(--ms));height:var(--mh,var(--ms));border-radius:7px;overflow:hidden;border:1px solid var(--line);background:rgba(8,14,18,.30)}
 /* (out of the flow: the canvas' own pixel size must not widen the panel) */
@@ -239,7 +259,12 @@ canvas#gl{position:fixed;left:0;top:0;width:100vw;height:100%;height:100dvh;disp
 .nav-ch button:active{background:rgba(61,139,255,.35)}
 .nav-ch button:focus-visible{outline:2px solid var(--sel);outline-offset:1px}
 .nav-ch button svg{width:11px;height:11px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round}
-@media (pointer:coarse){.nav-h button{width:30px;height:28px}.nav-ch button{width:30px;height:28px}.nav-rc{width:36px;height:36px}.nav-h .lbl b{display:none}.nav{--ms:clamp(150px,27vh,210px)}
+@media (pointer:coarse){.nav-h button{width:30px;height:28px}.nav-ch button{width:30px;height:28px}
+  /* a finger: a button of another aircraft is 28 px high like the bar's, and takes a touch 40 px high (the panel's
+     edge above the bar and the gap under it; in its row, 30 px and the gaps above and under it) */
+  .nav-sc .nav-sb{width:auto;min-width:36px;height:28px;padding:0 7px 0 5px}
+  .nav-sc .nav-sb::before{content:'';position:absolute;left:-3px;right:-3px;top:-7px;bottom:-7px} /* (from inside its 1 px border) */
+  .nav>.nav-sc .nav-sb{height:30px}.nav>.nav-sc .nav-sb::before{top:-6px;bottom:-6px}.nav-rc{width:36px;height:36px}.nav-h .lbl b{display:none}.nav{--ms:clamp(150px,27vh,210px)}
   /* a finger: the corner grips are 44 px (8 outside the panel, no more: the stick zone is around it), the sides are
      the mouse's */
   .nav-rs.l,.nav-rs.r,.nav-rs.b{display:none}

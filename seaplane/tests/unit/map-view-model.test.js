@@ -233,3 +233,158 @@ test('the course line and the edge arrow on a map that is not square', () => {
   [10, 50, 190, 50].forEach((v, i) => close(seg[i], v, 1e-9, 'the square form'));
   assert.deepEqual(mapEdgePoint(100, 100, 300, 100, 10, 190, out), [190, 100]);
 });
+
+/* ---------- tracking another aircraft (the buttons in the title bar: js/core/map-shortcuts.js) ---------- */
+const { trackMapCamera, mapCameraHolds, mapTileCacheFor, mapMaxRadiusFor } = globalThis;
+
+/** Redraws 15 times a second for `seconds`, the place tracked given by placeAt(t); returns the largest step of the centre (m). */
+function trackFor(cam, seconds, t0, placeAt) {
+  let step = 0;
+  for (let i = 1; i <= Math.round(seconds * 15); i++) {
+    const t = t0 + i / 15, [x, z] = placeAt(t), bx = cam.cx, bz = cam.cz;
+    updateMapCamera(cam, CFG, 0, 0, 0, t * 1000, x, z);
+    step = Math.max(step, Math.hypot(cam.cx - bx, cam.cz - bz));
+  }
+  return step;
+}
+
+test('tracking: the camera glides to the aircraft from where it is, then stays on it; the rotation is frozen', () => {
+  const cam = createMapCamera(CFG, 1600);
+  updateMapCamera(cam, CFG, 100, 200, 0.7, 0); // following the own aircraft, heading-up
+  const radius = trackMapCamera(cam, CFG, 'captain:c1', 1000);
+  assert.equal(radius, 1600);
+  assert.equal(cam.follow, false);
+  assert.equal(cam.track, 'captain:c1');
+  assert.ok(mapCameraHolds(cam));
+  assert.equal(updateMapCamera(cam, CFG, 100, 200, 0.7, 1000, 9100, -3800), true, 'on its way');
+  close(cam.cx, 100, 1e-9, 'the first redraw does not jump');
+  const far = Math.hypot(9000, 4000);
+  const largest = trackFor(cam, 1.5, 1, () => [9100, -3800]);
+  assert.ok(largest < far * 0.6, `no step is most of the way: ${largest}`);
+  close(cam.cx, 9100, 1e-6, 'on the aircraft');
+  close(cam.cz, -3800, 1e-6, 'on the aircraft');
+  assert.equal(cam.rot, 0.7, 'the rotation stays as it was');
+  // the own aircraft turns and flies on: the camera stays with the one tracked
+  assert.equal(updateMapCamera(cam, CFG, 500, 900, 2.1, 3000, 9100, -3800), false);
+  assert.deepEqual([cam.cx, cam.cz, cam.rot], [9100, -3800, 0.7]);
+});
+
+test('tracking: an aircraft in the cruise is followed with no lag', () => {
+  const cam = createMapCamera(CFG, 1600);
+  trackMapCamera(cam, CFG, 'a', 0);
+  const at = t => [1000 + 60 * t, -500 - 20 * t]; // 63 m/s
+  trackFor(cam, 2, 0, at);
+  for (let i = 1; i <= 30; i++) {
+    const t = 2 + i / 15, [x, z] = at(t);
+    updateMapCamera(cam, CFG, 0, 0, 0, t * 1000, x, z);
+    assert.deepEqual([cam.cx, cam.cz], [x, z]);
+  }
+});
+
+test('tracking: a jump of the place (the aircraft came into the world 2 km from its track) is glided over', () => {
+  const cam = createMapCamera(CFG, 1600);
+  trackMapCamera(cam, CFG, 'a', 0);
+  trackFor(cam, 1.5, 0, () => [0, 0]);
+  assert.deepEqual([cam.cx, cam.cz], [0, 0]);
+  updateMapCamera(cam, CFG, 0, 0, 0, 1567, 1500, 1400);
+  assert.ok(Math.hypot(cam.cx, cam.cz) < 1300, `the centre did not jump the 2 km: ${cam.cx}, ${cam.cz}`);
+  const largest = trackFor(cam, 1.5, 1.567, () => [1500, 1400]);
+  assert.ok(largest < 1000, `glided: ${largest}`);
+  assert.deepEqual([cam.cx, cam.cz], [1500, 1400]);
+  // the small step at a mooring (the dock's place, then the aircraft 57 m off it) is glided over too
+  updateMapCamera(cam, CFG, 0, 0, 0, 3200, 1557, 1400);
+  assert.ok(cam.cx < 1557 && cam.cx > 1500, `on its way: ${cam.cx}`);
+});
+
+test('tracking: an aircraft with no place for a moment keeps the camera where it is, and is found again', () => {
+  const cam = createMapCamera(CFG, 1600);
+  trackMapCamera(cam, CFG, 'a', 0);
+  trackFor(cam, 1.5, 0, () => [800, 800]);
+  assert.equal(updateMapCamera(cam, CFG, 0, 0, 0, 2000, NaN, NaN), false);
+  assert.deepEqual([cam.cx, cam.cz, cam.track], [800, 800, 'a']);
+  trackFor(cam, 1.5, 2, () => [900, 800]);
+  assert.deepEqual([cam.cx, cam.cz], [900, 800]);
+  // tracked before it ever had a place: the camera waits where it was
+  const waiting = createMapCamera(CFG, 1600);
+  updateMapCamera(waiting, CFG, 10, 20, 0, 0);
+  trackMapCamera(waiting, CFG, 'b', 0);
+  updateMapCamera(waiting, CFG, 10, 20, 0, 100, NaN, NaN);
+  assert.deepEqual([waiting.cx, waiting.cz], [10, 20]);
+});
+
+test('tracking: the map zooms to a radius that shows the aircraft in its surroundings, and only when it must', () => {
+  for (const [from, to] of [[6400, CFG.trackMaxRadiusM], [75, CFG.trackMinRadiusM], [1600, 1600], [800, 800]]) {
+    const cam = createMapCamera(CFG, from);
+    assert.equal(trackMapCamera(cam, CFG, 'a', 0), to);
+    assert.equal(cam.radiusM, from, 'not at once');
+    trackFor(cam, 2, 0, () => [0, 0]);
+    assert.equal(cam.radiusM, to, `${from} m`);
+    assert.equal(cam.zoomTo, 0);
+  }
+  // the pilot's own zoom during the glide wins
+  const cam = createMapCamera(CFG, 6400);
+  trackMapCamera(cam, CFG, 'a', 0);
+  updateMapCamera(cam, CFG, 0, 0, 0, 66, 0, 0);
+  setMapCameraRadius(cam, CFG, 6400);
+  trackFor(cam, 2, 0.066, () => [0, 0]);
+  assert.equal(cam.radiusM, 6400);
+});
+
+test('tracking ends with a pan, a zoom about a point off the middle, and a re-centre; a zoom about the middle keeps it', () => {
+  const tracked = () => {
+    const cam = createMapCamera(CFG, 1600);
+    trackMapCamera(cam, CFG, 'a', 0);
+    trackFor(cam, 1.5, 0, () => [5000, 5000]);
+    return cam;
+  };
+  let cam = tracked();
+  panMapCamera(cam, 20, 0, SIZE);
+  assert.deepEqual([cam.track, cam.follow, mapCameraHolds(cam)], [null, false, false], 'a pan lets go: the map stays where it was put');
+  cam = tracked();
+  assert.ok(zoomMapCamera(cam, CFG, 2, 3, 3, SIZE));
+  assert.equal(cam.track, 'a', 'a zoom about the middle keeps it');
+  assert.deepEqual([cam.cx, cam.cz, cam.radiusM], [5000, 5000, 800]);
+  assert.ok(zoomMapCamera(cam, CFG, 2, 60, 0, SIZE));
+  assert.equal(cam.track, null, 'a zoom about a point off the middle lets go');
+  cam = tracked();
+  assert.ok(setMapCameraRadius(cam, CFG, 3200));
+  assert.equal(cam.track, 'a', 'the - and + buttons keep it');
+  recentreMapCamera(cam, 5000, true);
+  assert.deepEqual([cam.track, cam.follow], [null, true], 're-centre: back to the own aircraft');
+  for (let i = 1; i <= 10; i++) updateMapCamera(cam, CFG, 40, 50, 0, 5000 + i * 66);
+  assert.deepEqual([cam.cx, cam.cz], [40, 50]);
+});
+
+/* ---------- the whole map shows terrain: the base, the coarse cache, the widest zoom of a strip ---------- */
+test('the base tiles are larger and coarser than every level of the map, and few cover the widest map', () => {
+  const base = CFG.baseTile, coarsest = CFG.tileLevels[0];
+  assert.ok(base.sizeM > coarsest.sizeM && base.sizeM / base.px > coarsest.sizeM / coarsest.px);
+  // the tall large map of a phone held upright (362 x 783 px) at the widest zoom, with the margin for a turn
+  const k = 2 * CFG.maxRadiusM / 362 * 1.2;
+  assert.ok(mapTileCount(362 * k, 783 * k, base.sizeM) <= 40, `base tiles: ${mapTileCount(362 * k, 783 * k, base.sizeM)}`);
+});
+
+test('the coarsest level\'s cache holds what the map shows at every size and zoom, with tiles to spare', () => {
+  const T = CFG.tileLevels[0].sizeM, base = 280;
+  assert.equal(mapTileCacheFor(100, base, CFG.tileKeepShare), base, 'a small map: the cache as it was');
+  const panels = [[152, 120], [362, 783], [816, 329], [1268, 660], [1908, 1030], [3428, 1380], [816, 96], [96, 783]];
+  for (const [w, h] of panels) {
+    const radiusM = mapMaxRadiusFor(CFG, w, h), k = 2 * radiusM / Math.min(w, h) * 1.2;
+    const shown = mapTileCount(w * k, h * k, T), kept = mapTileCacheFor(shown, base, CFG.tileKeepShare);
+    assert.ok(kept * 0.75 >= shown, `${w}x${h}: the quarter dropped when the cache is full is never a tile shown (${shown} of ${kept})`);
+    assert.ok(kept <= 480, `${w}x${h}: the cache stays bounded: ${kept}`);
+  }
+});
+
+test('the widest zoom: 6400 m for every panel near a square, less for a strip, never under the closest', () => {
+  assert.equal(mapMaxRadiusFor(CFG, 152, 120), CFG.maxRadiusM);
+  assert.equal(mapMaxRadiusFor(CFG, 362, 783), CFG.maxRadiusM, 'the tall large map of a phone');
+  assert.equal(mapMaxRadiusFor(CFG, 816, 329), CFG.maxRadiusM, 'the wide large map of a phone held sideways');
+  assert.equal(mapMaxRadiusFor(CFG, 1268, 660), CFG.maxRadiusM);
+  const strip = mapMaxRadiusFor(CFG, 816, 96);
+  assert.ok(strip < CFG.maxRadiusM);
+  close(2 * strip * 816 / 96, CFG.maxLongSideM, 1e-6, 'a strip shows 32 km along its longer side');
+  assert.equal(mapMaxRadiusFor(CFG, 96, 816), strip, 'the same for a tall strip');
+  assert.equal(mapMaxRadiusFor(CFG, 4000, 1), CFG.minRadiusM);
+  assert.equal(mapMaxRadiusFor(CFG, 0, 0), CFG.maxRadiusM);
+});

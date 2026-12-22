@@ -2,7 +2,7 @@
 // the live aircraft while the traffic flies it in the world, else where the leg's whole flight puts it, under one id.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fillMapAircraft, mapAircraftId } from '../../js/features/career/company-chase-model.js';
+import { captainTag, fillMapAircraft, mapAircraftId } from '../../js/features/career/company-chase-model.js';
 import { COMPANY_MAP } from '../../js/features/career/company-config.js';
 
 const captain = { id: 'c1', name: 'Aino' };
@@ -13,6 +13,7 @@ test('far away: where the whole flight\'s track puts it, with its height and spe
   const e = fillMapAircraft({}, captain, seaEagle, null, cruise);
   assert.deepEqual(e, {
     id: 'captain:c1', name: 'Aino', type: 'Sea Eagle', registration: 'C-GABC', color: COMPANY_MAP.color, live: false, shown: true,
+    shortcut: true, tag: 'A',
     x: 9000, z: -4000, headingDeg: 250, y: 412.2, speedKt: 55.6 * 1.944, onWater: false, crashed: false,
   });
   assert.equal(e.id, mapAircraftId('c1'));
@@ -37,4 +38,23 @@ test('at a dock with no track: on the water, standing still; taxiing by its trac
 test('in the air with no track at hand it has no place: not shown; an aircraft not in the hangar has no type', () => {
   const guess = fillMapAircraft({}, captain, null, null, { x: 1, z: 2, headingDeg: 90, placed: false, at: null });
   assert.deepEqual([guess.shown, guess.type, guess.registration], [false, '', '']);
+});
+
+test('a captain\'s tag: the fewest first letters of its name that tell it from the other captains', () => {
+  assert.equal(captainTag('Jonas', ['Jonas', 'Ragnhild', 'Anders']), 'J');
+  assert.equal(captainTag('Jonas', ['Jonas']), 'J');
+  assert.equal(captainTag('Jonas', null), 'J');
+  assert.equal(captainTag('Sigrid', ['Sigrid', 'Solveig', 'Lars']), 'Si');
+  assert.equal(captainTag('Solveig', ['Sigrid', 'Solveig', 'Lars']), 'So');
+  assert.equal(captainTag('Sigrid', ['Sigrid', 'Signe', 'Solveig']), 'Sigr');
+  assert.equal(captainTag('Signe', ['Sigrid', 'Signe', 'Solveig']), 'Sign');
+  assert.equal(captainTag('Eli', ['Eli', 'erik']), 'El', 'whatever the case');
+  assert.equal(captainTag('Jo', ['Jo', 'Jonas']), 'Jo', 'a name that begins another: the whole name');
+  assert.equal(captainTag('', ['Jonas']), '?');
+});
+
+test('every captain\'s aircraft has a button in the map\'s title bar, with the tag given', () => {
+  const e = fillMapAircraft({}, captain, seaEagle, null, cruise, 'Ai');
+  assert.deepEqual([e.shortcut, e.tag], [true, 'Ai']);
+  assert.deepEqual([fillMapAircraft({}, captain, seaEagle, null, cruise).tag], ['A']);
 });
