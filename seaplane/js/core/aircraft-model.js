@@ -41,7 +41,7 @@ function naca(nPts,cut){const m=0.02,p=0.4,t=0.12;const up=[],lo=[];
   return up.reverse().concat(lo.slice(1));}
 function canvasPair(w,h){const a=document.createElement('canvas');a.width=w;a.height=h;const b=document.createElement('canvas');b.width=w;b.height=h;
   const ca=a.getContext('2d'),cb=b.getContext('2d');ca.fillStyle='#fff';ca.fillRect(0,0,w,h);cb.fillStyle='rgb(128,128,128)';cb.fillRect(0,0,w,h);return {a,b,ca,cb,w,h};}
-function texFrom(c,srgb){const t=new THREE.CanvasTexture(c);t.encoding=srgb?THREE.sRGBEncoding:THREE.LinearEncoding;t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());return t;}
+function texFrom(c,srgb){const t=new THREE.CanvasTexture(c);t.colorSpace=srgb?THREE.SRGBColorSpace:THREE.NoColorSpace;t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());return t;}
 
 function buildPlane(){
   const root=new THREE.Group();const model=new THREE.Group();model.position.copy(MO);root.add(model);
@@ -119,8 +119,8 @@ function buildPlane(){
   // see-through glass: diffuse fades with alpha, reflections stay full strength
   const glass=new THREE.MeshStandardMaterial({color:lin(0x2a3a40),roughness:0.04,metalness:0,transparent:true,opacity:0.30,premultipliedAlpha:true,envMapIntensity:1.8,depthWrite:false});
   glass.onBeforeCompile=winHook(true,sh=>{sh.fragmentShader=sh.fragmentShader
-    .replace('vec3 outgoingLight = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + reflectedLight.directSpecular + reflectedLight.indirectSpecular + totalEmissiveRadiance;',
-      'vec3 outgoingLight = (reflectedLight.directDiffuse + reflectedLight.indirectDiffuse)*diffuseColor.a + reflectedLight.directSpecular + reflectedLight.indirectSpecular + totalEmissiveRadiance;')
+    .replace('vec3 totalDiffuse = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse;',
+      'vec3 totalDiffuse = (reflectedLight.directDiffuse + reflectedLight.indirectDiffuse)*diffuseColor.a;')
     .replace('#include <premultiplied_alpha_fragment>','');});
   glass.customProgramCacheKey=()=>'fus-glass';
   const fusG=new THREE.Mesh(fusGeo,glass);fusG.renderOrder=2;model.add(fusG);
@@ -162,7 +162,7 @@ function buildPlane(){
       x.beginPath();x.arc(128,128,(r0+r1)/2,a,a+0.3+Math.random()*0.8);x.stroke();}
     x.strokeStyle='rgba(214,160,54,0.45)';x.lineWidth=7;x.beginPath();x.arc(128,128,118,0,7);x.stroke();
     const g=x.createRadialGradient(128,128,10,128,128,128);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(0.2,'rgba(30,30,30,0.10)');g.addColorStop(0.95,'rgba(30,30,30,0.16)');g.addColorStop(1,'rgba(30,30,30,0)');
-    x.fillStyle=g;x.fillRect(0,0,S,S);const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;return t;})();
+    x.fillStyle=g;x.fillRect(0,0,S,S);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t;})();
   const disc=new THREE.Mesh(new THREE.CircleGeometry(1.33,64),new THREE.MeshBasicMaterial({map:discTex,transparent:true,depthWrite:false,side:THREE.DoubleSide,opacity:0}));
   disc.position.z=-0.03;disc.renderOrder=4;prop.add(disc);
 

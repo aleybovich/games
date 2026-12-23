@@ -1,14 +1,14 @@
 // Serves the game to the test browser without an HTTP server.
 // Every request is intercepted and answered from disk:
 //   https://game.test/...        -> the repository checkout
-//   cdnjs / jsdelivr three@0.128 -> the cached npm copy of three.js
+//   jsdelivr three@<version>     -> the cached npm copy of three.js (ES modules: the library and its add-ons)
 //   cdnjs qrcode-generator, jsqr -> the cached npm copies of the two QR libraries (loaded only by the export / import)
 //   Google Fonts                 -> an empty stylesheet (system fallback fonts are used)
 // Anything else is refused, so a test can never depend on the network.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ensureQrLibraries, ensureThree } from './three-cache.mjs';
+import { ensureQrLibraries, ensureThree, THREE_VERSION } from './three-cache.mjs';
 
 export const ORIGIN = 'https://game.test';
 export const GAME_URL = `${ORIGIN}/seaplane/`;
@@ -35,12 +35,15 @@ const CONTENT_TYPES = {
   '.svg': 'image/svg+xml',
 };
 
-function fulfillFile(route, file) {
+/** What a CDN sends with a file: a module script is a cross-origin request and is only run with this. */
+const CDN_HEADERS = { 'access-control-allow-origin': '*' };
+
+function fulfillFile(route, file, headers = {}) {
   if (!fs.existsSync(file) || !fs.statSync(file).isFile()) {
     return route.fulfill({ status: 404, contentType: 'text/plain', body: `not found: ${file}` });
   }
   const contentType = CONTENT_TYPES[path.extname(file)] || 'application/octet-stream';
-  return route.fulfill({ status: 200, contentType, body: fs.readFileSync(file) });
+  return route.fulfill({ status: 200, contentType, headers, body: fs.readFileSync(file) });
 }
 
 function repoFile(pathname) {
@@ -65,15 +68,14 @@ export async function installRoutes(context, net = { offline: false }) {
       const file = repoFile(url.pathname);
       return file ? fulfillFile(route, file) : route.fulfill({ status: 403, body: 'forbidden' });
     }
-    if (url.hostname === 'cdnjs.cloudflare.com' && url.pathname.endsWith('/three.min.js')) {
-      return fulfillFile(route, path.join(threeDir, 'build', 'three.min.js'));
-    }
     if (url.hostname === 'cdnjs.cloudflare.com' && QR_LIBRARY_PATHS[url.pathname]) {
       return fulfillFile(route, ensureQrLibraries()[QR_LIBRARY_PATHS[url.pathname]]);
     }
     if (url.hostname === 'cdn.jsdelivr.net') {
-      const rel = url.pathname.replace(/^\/npm\/three@[^/]+\//, '');
-      return fulfillFile(route, path.join(threeDir, rel));
+      // only the version the tests keep: a page that asks for another one would otherwise be tested with this one
+      const prefix = `/npm/three@${THREE_VERSION}/`;
+      if (!url.pathname.startsWith(prefix)) return route.fulfill({ status: 404, contentType: 'text/plain', body: `not the tested three.js: ${url.pathname}` });
+      return fulfillFile(route, path.join(threeDir, url.pathname.slice(prefix.length)), CDN_HEADERS);
     }
     if (/(^|\.)fonts\.(googleapis|gstatic)\.com$/.test(url.hostname)) {
       return route.fulfill({ status: 200, contentType: 'text/css', body: '' });

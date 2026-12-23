@@ -9,7 +9,7 @@
    Left as they are: the objects named in `keep` and everything under them (parts that move, hide, change colour or are
    found by reference: a propeller, a control surface, a light that blinks), transparent meshes (they are sorted one by
    one), instanced meshes, meshes with children or a material array, mirrored meshes and geometries with morphs.
-   Uses THREE.BufferGeometryUtils.mergeBufferGeometries (three.js examples, loaded from the CDN in index.html). */
+   Uses THREE.BufferGeometryUtils.mergeGeometries (a three.js add-on, js/core/three-global.js). */
 
 // The draw settings a merged mesh must share: material, shadows, order, layers, depth materials.
 function staticMergeKey(mesh){
@@ -46,7 +46,7 @@ function collectStaticMeshes(root,keep){
 function mergeMeshList(root,list){
   const toRoot=new THREE.Matrix4().copy(root.matrixWorld).invert(),rel=new THREE.Matrix4();
   const parts=list.map(mesh=>mesh.geometry.clone().applyMatrix4(rel.multiplyMatrices(toRoot,mesh.matrixWorld)));
-  const geometry=THREE.BufferGeometryUtils.mergeBufferGeometries(parts);
+  const geometry=THREE.BufferGeometryUtils.mergeGeometries(parts);
   parts.forEach(g=>g.dispose());
   if(!geometry)return null;
   geometry.computeBoundingSphere();

@@ -35,7 +35,7 @@ function treeAtlas(){
       x.beginPath();x.moveTo(px,py);x.lineTo(px+s*(4+r()*6),py+3+r()*6);x.stroke();}}
   x.fillStyle='#2d2418';x.fillRect(124,470,8,42);
   x.restore();
-  const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;t.anisotropy=4;return t;
+  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;return t;
 }
 const ATLAS=treeAtlas();
 const uvR=(x0,y0,w,h)=>({u0:x0/512,u1:(x0+w)/512,v0:1-(y0+h)/512,v1:1-y0/512});
@@ -95,15 +95,19 @@ transformed.x+=sw*transformed.y*transformed.y;transformed.z+=sw*0.7*transformed.
 function treeHook(cards){return sh=>{sh.uniforms.tNoise=U.tNoise;sh.uniforms.uTime=U.uTime;sh.uniforms.uCloudShift=U.uCloudShift;
   sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nuniform float uTime;varying float vTreeH;').replace('#include <begin_vertex>',TREE_WIND);
   sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying float vTreeH;\n'+FOG_GLSL+CLOUD_GLSL)
-    .replace('#include <normal_fragment_begin>','float faceDirection=1.0;vec3 normal=normalize(vNormal);vec3 geometryNormal=normal;')
+    .replace('#include <normal_fragment_begin>','float faceDirection=1.0;vec3 normal=normalize(vNormal);vec3 nonPerturbedNormal=normal;')
     .replace('#include <color_fragment>','#include <color_fragment>\ndiffuseColor.rgb*=mix(0.45,1.0,smoothstep(0.0,0.75,vTreeH));')
     .replace('#include <lights_fragment_end>','#include <lights_fragment_end>\n{float cs=cloudShadow(vFogWorld);reflectedLight.directDiffuse*=cs;reflectedLight.directSpecular*=cs*0.08;reflectedLight.indirectSpecular*=0.15;reflectedLight.indirectDiffuse+=diffuseColor.rgb*0.06*cs*ENV_LIGHT;}');};}
 const TREE_ALPHA_CUT=0.42;
 const treeMat=new THREE.MeshStandardMaterial({map:ATLAS,alphaTest:TREE_ALPHA_CUT,side:THREE.DoubleSide,roughness:0.86,metalness:0,envMapIntensity:0.45});
 // the cards' edges: hashed alpha test where it is on (js/core/alpha-hash.js), the plain cut where not
 {const hook=treeHook(true);treeMat.onBeforeCompile=sh=>{hook(sh);alphaHashHook(sh);};}
-treeMat.customProgramCacheKey=()=>'treecards'+alphaHashKey();useAlphaHash(treeMat,TREE_ALPHA_CUT);prepMat(treeMat);
-const treeDepth=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,map:ATLAS,alphaTest:TREE_ALPHA_CUT,side:THREE.DoubleSide});
+treeMat.customProgramCacheKey=()=>'treecards';useAlphaHash(treeMat,TREE_ALPHA_CUT);prepMat(treeMat);
+// The cards' shadows keep the plain cut. three.js copies the drawn material's alphaTest (0 while the hash is on) onto
+// a custom depth material each time it is used, so the cut is written into its shader.
+const treeDepth=new THREE.MeshDepthMaterial({map:ATLAS,alphaTest:TREE_ALPHA_CUT,side:THREE.DoubleSide});
+treeDepth.onBeforeCompile=sh=>{sh.fragmentShader=sh.fragmentShader.replace('#include <alphatest_fragment>','if(diffuseColor.a<'+TREE_ALPHA_CUT.toFixed(3)+')discard;');};
+treeDepth.customProgramCacheKey=()=>'treedepth';
 const coneMat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.9,metalness:0,envMapIntensity:0.4});
 coneMat.onBeforeCompile=treeHook(false);coneMat.customProgramCacheKey=()=>'treecones';prepMat(coneMat);
 // boulders

@@ -188,7 +188,7 @@ test('cabinsWithin lists the cabins around a point, nearest first; three or more
 
 test('sim.env and sim.aircraft start with the values the core has always used', async () => {
   const values = await game.evaluate(() => {
-    /* global ENV_BLOCK, ENV_AT, hemi, sun, st */
+    /* global ENV_BLOCK, ENV_AT, hemi, sun, st, LIGHT_UNITS */
     const sim = window.SeaplaneSim;
     const wind = sim.env.wind(100, 50, -200, 12, { x: 9, y: 9, z: 9 });
     const block = (name, size) => Array.from(ENV_BLOCK.slice(ENV_AT[name], ENV_AT[name] + size));
@@ -215,8 +215,9 @@ test('sim.env and sim.aircraft start with the values the core has always used', 
         cloudEdge: block('CLOUD_EDGE', 1)[0],
         light: block('LIGHT', 3),
         sunLight: [sun.color.r, sun.color.g, sun.color.b],
-        sunIntensity: sun.intensity,
-        ambient: hemi.intensity,
+        // three.js's lights are physical: the core hands a strength over times LIGHT_UNITS (js/core/lights.js)
+        sunIntensity: sun.intensity / LIGHT_UNITS,
+        ambient: hemi.intensity / LIGHT_UNITS,
         ambientSky: [hemi.color.r, hemi.color.g, hemi.color.b],
         ambientGround: [hemi.groundColor.r, hemi.groundColor.g, hemi.groundColor.b],
       },
@@ -257,8 +258,7 @@ test('sim.env and sim.aircraft start with the values the core has always used', 
   close([values.core.cloudEdge], [0.53], 'cloud threshold of the original sky');
   assert.deepEqual(values.core.light, [1, 1, 1], 'the default day is the reference for unlit surfaces');
   close(values.core.sunLight, rgb(values.sky.sunLightColor), 'applied sunLightColor');
-  assert.equal(values.core.sunIntensity, values.sky.sunLightIntensity);
-  assert.equal(values.core.ambient, values.sky.ambient);
+  close([values.core.sunIntensity, values.core.ambient], [values.sky.sunLightIntensity, values.sky.ambient], 'applied light strengths');
   close(values.core.ambientSky, rgb(values.sky.ambientSkyColor), 'applied ambientSkyColor');
   close(values.core.ambientGround, rgb(values.sky.ambientGroundColor), 'applied ambientGroundColor');
   assert.deepEqual(values.aircraft, {

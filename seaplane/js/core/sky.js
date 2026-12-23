@@ -88,11 +88,7 @@ float cloudShadow(vec3 wp){
 THREE.ShaderChunk.fog_pars_vertex='#ifdef USE_FOG\nvarying vec3 vFogWorld;\n#endif';
 THREE.ShaderChunk.fog_vertex='#ifdef USE_FOG\nvFogWorld=(vec4(mvPosition.xyz-viewMatrix[3].xyz,0.0)*viewMatrix).xyz;\n#endif';
 THREE.ShaderChunk.fog_pars_fragment='#ifdef USE_FOG\nvarying vec3 vFogWorld;\n'+FOG_GLSL+'\n#endif';
-// The eye is taken from viewMatrix, not cameraPosition: three.js r128 sets cameraPosition only for standard, phong,
-// toon and shader materials (and any with an envMap), so a basic or lambert material saw it as (0, 0, 0) and was hazed
-// as if seen from the middle of the home bay: kilometres away it turned the haze colour (the old blob shadow on the
-// water went white). viewMatrix is set for all of them.
-THREE.ShaderChunk.fog_fragment='#ifdef USE_FOG\ngl_FragColor.rgb=applyHaze(gl_FragColor.rgb,(vec4(-viewMatrix[3].xyz,0.0)*viewMatrix).xyz,vFogWorld);\n#endif';
+THREE.ShaderChunk.fog_fragment='#ifdef USE_FOG\ngl_FragColor.rgb=applyHaze(gl_FragColor.rgb,cameraPosition,vFogWorld);\n#endif';
 // switches the fog chunks on; its own colour and density are not used
 scene.fog=new THREE.FogExp2(0xffffff,0.0003);
 
@@ -196,7 +192,7 @@ void main(){
   c=skyThroughFog(c,cameraPosition,d);
   gl_FragColor=vec4(c,1.0);
 #include <tonemapping_fragment>
-#include <encodings_fragment>
+#include <colorspace_fragment>
 }`});
 }
 const sky=new THREE.Mesh(new THREE.SphereGeometry(SKY_RADIUS_M,48,24),makeSkyMaterial(true));

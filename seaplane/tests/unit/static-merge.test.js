@@ -1,11 +1,11 @@
 // js/core/static-merge.js: the parts fixed to a model drawn as one mesh per material, the moving ones left alone.
-// Runs the real three.js r128 (the copy the e2e harness keeps, tests/harness/three-cache.mjs) without a browser.
+// Runs the real three.js (the copy the e2e harness keeps, tests/harness/three-cache.mjs) without a browser.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ensureThree } from '../harness/three-cache.mjs';
 
 const SEAPLANE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -14,9 +14,10 @@ function runScript(file) {
   vm.runInThisContext(fs.readFileSync(file, 'utf8'), { filename: file });
 }
 if (!globalThis.window) globalThis.window = globalThis;
+// three.js and its add-on as modules, put together as js/core/three-global.js does on the page
 const threeDir = ensureThree();
-runScript(path.join(threeDir, 'build', 'three.js'));
-runScript(path.join(threeDir, 'examples', 'js', 'utils', 'BufferGeometryUtils.js'));
+const threeModule = file => import(pathToFileURL(path.join(threeDir, file)).href);
+globalThis.THREE = { ...await threeModule('build/three.core.js'), BufferGeometryUtils: await threeModule('examples/jsm/utils/BufferGeometryUtils.js') };
 runScript(path.join(SEAPLANE_DIR, 'js', 'core', 'static-merge.js'));
 const { THREE, mergeStaticMeshes } = globalThis;
 

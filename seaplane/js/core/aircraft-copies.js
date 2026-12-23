@@ -167,13 +167,14 @@ const REGISTRATION_SHADER={
   map:[
     'float regMask=0.0;',
     '#ifdef USE_MAP',
-    'vec4 texelColor=texture2D(map,vUv);',
+    // the map is an sRGB texture (read as linear light); the clean atlas holds bump patches too, so it is plain data
+    // and its colour patches are decoded here
+    'vec4 texelColor=texture2D(map,vMapUv);',
     'for(int i=0;i<REG_SPOTS;i++){',
-    '  float inside=regInside(vUv,regRect[i]);',
-    '  texelColor=mix(texelColor,texture2D(regClean,regAt(vUv,regRect[i],regSlot[i])),inside);',
-    '  regMask=max(regMask,inside*texture2D(regLetters,regAt(vUv,regRect[i],regLetterSlot[i])).a);',
+    '  float inside=regInside(vMapUv,regRect[i]);',
+    '  texelColor=mix(texelColor,sRGBTransferEOTF(texture2D(regClean,regAt(vMapUv,regRect[i],regSlot[i]))),inside);',
+    '  regMask=max(regMask,inside*texture2D(regLetters,regAt(vMapUv,regRect[i],regLetterSlot[i])).a);',
     '}',
-    'texelColor=mapTexelToLinear(texelColor);',
     'diffuseColor.rgb*=texelColor.rgb;',
     '#endif',
   ].join('\n'),

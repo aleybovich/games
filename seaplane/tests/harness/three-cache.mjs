@@ -1,4 +1,4 @@
-// Provides local copies of the libraries the game loads from a CDN, for tests: three.js r128, and the two QR
+// Provides local copies of the libraries the game loads from a CDN, for tests: three.js, and the two QR
 // libraries of the export and import (ARCHITECTURE 4.27).
 // Tests cannot rely on the network, so the harness serves the same files from unpacked npm tarballs kept in a
 // git-ignored cache directory. A tarball is fetched once with `npm pack`.
@@ -7,7 +7,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const THREE_VERSION = '0.128.0';
+/** The version the game loads: the one in the import map of index.html and in LIBS of both service workers. */
+export const THREE_VERSION = '0.188.0';
 const TESTS_DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const CACHE_DIR = path.join(TESTS_DIR, '.cache');
 /** The QR libraries: the npm package, its version, and the file of it that the CDN serves (minified there). */
@@ -16,7 +17,7 @@ const QR_READER = { name: 'jsqr', version: '1.4.0', file: path.join('dist', 'jsQ
 
 /** Returns the path of the unpacked `three` package, downloading it on first use. */
 export function ensureThree() {
-  return ensurePackage('three', THREE_VERSION, path.join('build', 'three.min.js'));
+  return ensurePackage('three', THREE_VERSION, path.join('build', 'three.module.js'));
 }
 
 /** The files of the two QR libraries, downloading them on first use: { maker, reader } (paths). */

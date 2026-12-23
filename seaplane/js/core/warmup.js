@@ -5,7 +5,7 @@
    Every model that can turn up later registers a stand-in here (sim.world.warmUp); the next drawn frame draws them
    all once, off screen, through every pass the game uses (mirrored reflection, shadow maps, the view itself), and
    then lets them go. The boot does this behind the loading screen, so the first flight starts with every program. */
-const WARM_UP={queue:[],target:null};
+const WARM_UP={queue:[],target:null,drawing:false,scissor:new THREE.Vector4()}; // drawing: while the stand-ins' view pass runs
 // A box with every attribute a material may read (vertex colours included); shared by the core's stand-ins.
 const WARM_UP_GEOMETRY=(()=>{
   const g=new THREE.BoxGeometry(1,1,1);
@@ -35,14 +35,32 @@ function warmUpPending(){
   return WARM_UP.queue.length>0;
 }
 
-// The view is drawn into this small target, so nothing of the stand-ins ever reaches the screen. Its encoding is the
-// screen's, so the programs compiled for it are the ones the real frames use.
+/* The view is drawn where the real frames draw it, so that the programs compiled are the ones they use: three.js
+   builds a material's program for the tone curve and the output colour space of what it draws to, and those are the
+   screen's only on the screen. With the post-processing the real frames go to a texture: so does the warm-up, a
+   small one. Without it they go to the screen: the warm-up draws there too, cut down to one pixel (a scissor), which
+   is cleared again, so nothing of the stand-ins is ever seen. */
 function warmUpTarget(){
-  if(!WARM_UP.target){
-    WARM_UP.target=new THREE.WebGLRenderTarget(16,16);
-    WARM_UP.target.texture.encoding=renderer.outputEncoding;
-  }
+  if(!WARM_UP.target)WARM_UP.target=new THREE.WebGLRenderTarget(16,16);
   return WARM_UP.target;
+}
+function drawWarmUpView(){
+  WARM_UP.drawing=true;
+  try{
+    if(POST){
+      renderer.setRenderTarget(warmUpTarget());
+      renderer.render(scene,camera);
+    } else {
+      const scissor=renderer.getScissor(WARM_UP.scissor),test=renderer.getScissorTest();
+      renderer.setRenderTarget(null);
+      renderer.setScissor(0,0,1,1);renderer.setScissorTest(true);
+      try{renderer.render(scene,camera);renderer.clear();}
+      finally{renderer.setScissor(scissor);renderer.setScissorTest(test);}
+    }
+  }finally{
+    renderer.setRenderTarget(null);
+    WARM_UP.drawing=false;
+  }
 }
 
 // Everything inside `group` is drawn whatever its visibility or place: frustum culling and hidden materials off.
@@ -76,9 +94,7 @@ function drawWarmUpPasses(){
   renderAircraftOnWater();
   withShadowCamerasKept(()=>{
     renderer.shadowMap.needsUpdate=true;
-    renderer.setRenderTarget(warmUpTarget());
-    renderer.render(scene,camera);
-    renderer.setRenderTarget(null);
+    drawWarmUpView();
   });
 }
 

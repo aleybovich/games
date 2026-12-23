@@ -24,15 +24,16 @@ function seededRand(start) {
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(innerWidth, innerHeight);
-renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 document.body.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x9fb6c4).convertSRGBToLinear();
-scene.add(new THREE.HemisphereLight(0xcfe2f2, 0x6b6456, 0.75));
-const sun = new THREE.DirectionalLight(0xfff2dc, 1.5);
+// the lights' strengths times pi, as in the game (js/core/lights.js)
+scene.add(new THREE.HemisphereLight(0xcfe2f2, 0x6b6456, 0.75 * Math.PI));
+const sun = new THREE.DirectionalLight(0xfff2dc, 1.5 * Math.PI);
 sun.position.set(-6, 10, 7);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);

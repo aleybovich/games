@@ -1,7 +1,7 @@
 // The vector and quaternion arithmetic the core's flight model uses (js/core/physics.js), for where three.js is not
 // loaded: the ferries' worker and node (docs/ARCHITECTURE.md 4.26, *Whole flights*). Each method does the same
-// operations in the same order as three.js r128, so a flight worked out with these goes as one on the page does. Pure.
-// Only the methods the flight model calls.
+// operations in the same order as the three.js the page loads (tests/unit/traffic/leg-flight.test.js compares the
+// two), so a flight worked out with these goes as one on the page does. Pure. Only the methods the flight model calls.
 
 export class Vector3 {
   constructor(x = 0, y = 0, z = 0) {
@@ -82,22 +82,21 @@ export class Vector3 {
   }
 
   applyQuaternion(q) {
-    const x = this.x;
-    const y = this.y;
-    const z = this.z;
+    const vx = this.x;
+    const vy = this.y;
+    const vz = this.z;
     const qx = q.x;
     const qy = q.y;
     const qz = q.z;
     const qw = q.w;
-    // the quaternion times the vector
-    const ix = qw * x + qy * z - qz * y;
-    const iy = qw * y + qz * x - qx * z;
-    const iz = qw * z + qx * y - qy * x;
-    const iw = -qx * x - qy * y - qz * z;
-    // times the inverse quaternion
-    this.x = ix * qw + iw * -qx + iy * -qz - iz * -qy;
-    this.y = iy * qw + iw * -qy + iz * -qx - ix * -qz;
-    this.z = iz * qw + iw * -qz + ix * -qy - iy * -qx;
+    // t: twice the cross product of the quaternion's vector part and the vector
+    const tx = 2 * (qy * vz - qz * vy);
+    const ty = 2 * (qz * vx - qx * vz);
+    const tz = 2 * (qx * vy - qy * vx);
+    // the vector, plus w times t, plus the cross product of the vector part and t
+    this.x = vx + qw * tx + qy * tz - qz * ty;
+    this.y = vy + qw * ty + qz * tx - qx * tz;
+    this.z = vz + qw * tz + qx * ty - qy * tx;
     return this;
   }
 }

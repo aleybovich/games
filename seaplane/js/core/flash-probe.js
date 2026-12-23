@@ -74,7 +74,7 @@ function flashProbeIntro(){
 function flashExpectedState(){
   const c=new THREE.Color();renderer.getClearColor(c);
   return {clear:c.getHex(),clearAlpha:renderer.getClearAlpha(),autoClear:renderer.autoClear,
-    clip:renderer.clippingPlanes,encoding:renderer.outputEncoding,size:new THREE.Vector2(),viewport:new THREE.Vector4(),colour:c};
+    clip:renderer.clippingPlanes,encoding:renderer.outputColorSpace,size:new THREE.Vector2(),viewport:new THREE.Vector4(),colour:c};
 }
 // Whether the main pass draws over the whole of its target: the canvas (the renderer's own viewport, CSS pixels) or
 // the post-processing chain's buffer (the target's own viewport, device pixels), and no scissor on either.
@@ -93,7 +93,7 @@ function flashStateFaults(expected,target,out){
   if(renderer.autoClear!==(composer?false:expected.autoClear))out.push('state:autoClear');
   if(renderer.clippingPlanes!==expected.clip)out.push('state:clip');
   if(renderer.toneMapping!==rendererToneMapping())out.push('state:tone');
-  if(renderer.outputEncoding!==expected.encoding)out.push('state:encoding');
+  if(renderer.outputColorSpace!==expected.encoding)out.push('state:encoding');
   if(!flashViewportWhole(expected,target))out.push('state:viewport');
   return out;
 }
@@ -105,12 +105,12 @@ function flashEndFaults(expected,out){
   if(renderer.autoClear!==expected.autoClear)out.push('end:autoClear');
   if(renderer.clippingPlanes!==expected.clip)out.push('end:clip');
   if(renderer.toneMapping!==rendererToneMapping())out.push('end:tone');
-  if(renderer.outputEncoding!==expected.encoding)out.push('end:encoding');
+  if(renderer.outputColorSpace!==expected.encoding)out.push('end:encoding');
   return out;
 }
 // Called by three.js as each render of the scene begins; only the main pass (the view camera, not the warm-up) counts.
 function flashCheckMainPass(p,cam,target){
-  if(cam!==camera||(WARM_UP.target&&target===WARM_UP.target))return;
+  if(cam!==camera||WARM_UP.drawing)return;
   flashStateFaults(p.expected,target,p.stateFaults);
 }
 

@@ -273,7 +273,9 @@ test('every crash reason of the core and of the wildlife has a kind', () => {
 });
 
 test('the crashes into trees, docks and the shore have kinds', () => {
-  const physics = readFileSync(new URL('../../js/core/physics.js', import.meta.url), 'utf8');
+  // physics.js words the strikes every aircraft can have; each airframe names those of its own parts (airframes.js)
+  const physics = readFileSync(new URL('../../js/core/physics.js', import.meta.url), 'utf8')
+    + readFileSync(new URL('../../js/api/airframes.js', import.meta.url), 'utf8');
   const ground = readFileSync(new URL('../../js/core/ground-contact-model.js', import.meta.url), 'utf8');
   const kinds = {
     'Wingtip hit a tree': 'wingtip-terrain', 'Wing hit a tree': 'terrain', 'Propeller hit a tree': 'terrain',
@@ -281,7 +283,7 @@ test('the crashes into trees, docks and the shore have kinds', () => {
     'Struck the dock': 'dock', 'Wing struck the dock': 'dock', 'Wingtip struck the dock': 'dock', 'Tail struck the dock': 'dock',
   };
   for (const [reason, kind] of Object.entries(kinds)) {
-    assert.ok(physics.includes("'" + reason + "'"), 'physics.js says ' + reason);
+    assert.ok(physics.includes("'" + reason + "'"), 'physics.js or airframes.js says ' + reason);
     assert.equal(crashKind(reason), kind, reason);
   }
   for (const reason of ['Ran aground', 'Ran aground on a steep bank']) {

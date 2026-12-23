@@ -37,7 +37,7 @@ test('after one visit the game starts and flies with no network at all', async (
       'js/features/wind/index.js', 'manifest.webmanifest']) {
       assert.ok(saved.urls.includes(`${ORIGIN}/seaplane/${needed}`), `saved: ${needed || '(the page address)'}`);
     }
-    assert.ok(saved.urls.some(url => url.endsWith('/three.min.js')), 'the 3D library is saved');
+    assert.ok(saved.urls.some(url => url.endsWith('/build/three.module.js')) && saved.urls.some(url => url.endsWith('/build/three.core.js')), 'the 3D library is saved');
     assert.ok(saved.urls.some(url => url.endsWith('/csm/CSM.js')), 'the add-on libraries are saved');
     assert.ok(saved.urls.some(url => url.endsWith('/utils/BufferGeometryUtils.js')), 'the geometry merge add-on is saved');
     assert.ok(saved.urls.some(url => url.endsWith('/qrcode.min.js')), 'the library that makes QR codes is saved (ARCHITECTURE 4.27)');
