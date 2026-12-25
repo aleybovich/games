@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Shahed Hunter</title>
+<meta name="claude:search" content="Shahed Hunter is a 3D attack helicopter simulator played in the browser. You fly a Ukrainian Mi-24 over a real map of the Odesa, Mykolaiv and Kherson coast and shoot down Russian attack drones with a gun, missiles and rockets, dodging air defence with flares and landing at bases to rearm. It has missions, a tactical map, a 30-second rewind, and one-thumb touch controls as well as keyboard and mouse.">
+<meta name="description" content="An attack helicopter simulator over the real coast of southern Ukraine. Hunt drones, dodge missiles, land to rearm.">
+<meta name="theme-color" content="#060a08">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Shahed Hunter">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/flight.css">
+<link rel="stylesheet" href="css/map.css">
+<link rel="stylesheet" href="css/menu.css">
+</head>
+<body>
+<canvas id="gl"></canvas>
+<canvas id="hud"></canvas>
+<div id="flash"></div>
+<div id="safeM"></div>
+<div id="log" aria-live="polite"></div>
+<div id="banner"><h2 id="bnT"></h2><p id="bnS"></p></div>
+
+<div id="flightui" hidden>
+  <button class="hbtn" id="bMap">Map<kbd>N</kbd></button>
+  <button class="hbtn" id="bView">View<kbd>V</kbd></button>
+  <button class="hbtn" id="bMenu">Menu<kbd>Esc</kbd></button>
+  <button class="hbtn ctx" id="bCtx"><span id="bCtxText">Land</span><kbd>L</kbd></button>
+</div>
+
+<div id="touch" hidden>
+  <div id="stickZone"></div>
+  <button class="tbtn lift" id="liftUp" aria-label="Climb"><i class="tri up"></i></button>
+  <button class="tbtn lift" id="liftDown" aria-label="Descend"><i class="tri down"></i></button>
+  <button class="tbtn" id="btnTgt" aria-label="Next target">Tgt</button>
+  <button class="tbtn" id="btnFlr" aria-label="Flares">Flr<b id="flrCount"></b></button>
+  <button class="tbtn" id="btnRkt" aria-label="Rockets">Rkt<b id="rktCount"></b></button>
+  <button class="tbtn" id="btnMsl" aria-label="Missile">Msl<b id="mslCount"></b></button>
+  <button class="tbtn" id="btnGun" aria-label="Gun, hold to fire">Gun</button>
+</div>
+
+<div id="title" class="overlay">
+  <div class="title-card">
+    <div class="eyebrow">Mi-24V · Odesa · Mykolaiv · Kherson</div>
+    <h1>SHAHED<br>HUNTER</h1>
+    <p class="lede">The drones come up the coast every night. One helicopter, a gun, four missiles and a real map to defend.</p>
+    <div class="title-actions">
+      <button class="btn primary" id="tFly">Fly</button>
+      <button class="btn" id="tHow">How to fly</button>
+      <button class="btn" id="tSettings">Settings</button>
+      <button class="btn ghost" id="tInstall" hidden>Install app</button>
+    </div>
+    <p class="fine" id="tKills"></p>
+    <a class="fine back" href="../">‹ All games</a>
+  </div>
+</div>
+
+<div id="missions" class="overlay" hidden>
+  <div class="panel menu-panel wide">
+    <header class="menu-head">
+      <div><div class="eyebrow">Sorties</div><h2>Choose a mission</h2></div>
+      <button class="btn sm" id="msBack">Back</button>
+    </header>
+    <div class="menu-scroll mission-list" id="msList"></div>
+  </div>
+</div>
+
+<div id="briefing" class="overlay" hidden>
+  <div class="panel menu-panel wide">
+    <header class="menu-head">
+      <div><div class="eyebrow" id="brEyebrow"></div><h2 id="brTitle"></h2></div>
+    </header>
+    <div class="menu-scroll" id="brBody"></div>
+    <footer class="menu-foot">
+      <button class="btn primary" id="brGo">Take off</button>
+      <button class="btn" id="brBack">Back</button>
+    </footer>
+  </div>
+</div>
+
+<div id="menu" class="overlay" hidden>
+  <div class="panel menu-panel" id="menuPanel">
+    <header class="menu-head">
+      <div><div class="eyebrow" id="mnEyebrow"></div><h2 id="mnTitle"></h2></div>
+    </header>
+    <div class="menu-scroll" id="mnBody"></div>
+    <footer class="menu-foot" id="mnFoot"></footer>
+  </div>
+</div>
+
+<div id="debrief" class="overlay" hidden>
+  <div class="panel menu-panel">
+    <header class="menu-head">
+      <div><div class="eyebrow" id="dbEyebrow"></div><h2 id="dbTitle"></h2></div>
+    </header>
+    <div class="menu-scroll" id="dbBody"></div>
+    <footer class="menu-foot">
+      <button class="btn" id="dbRewind">Rewind 30 s</button>
+      <button class="btn" id="dbAgain">Fly again</button>
+      <button class="btn" id="dbMissions">Missions</button>
+    </footer>
+  </div>
+</div>
+
+<div id="replaybar" class="panel" hidden>
+  <button class="btn sm" id="rpPlay" aria-label="Play or pause">Pause</button>
+  <div id="rpTrack" role="slider" aria-label="Replay position" tabindex="0"><div id="rpFill"></div><i id="rpKnob"></i></div>
+  <span id="rpTime">−0.0 s</span>
+  <button class="btn sm primary" id="rpTake">Take over here</button>
+  <button class="btn sm" id="rpBack">Back</button>
+</div>
+
+<div id="mapov" class="overlay" hidden><canvas id="mapc"></canvas><div class="map-top"><div><div class="eyebrow" id="mapEyebrow"></div><h2 id="mapTitle"></h2></div><div class="map-btns"><button class="btn sm" id="mOut" aria-label="Zoom out">−</button><button class="btn sm" id="mIn" aria-label="Zoom in">+</button><button class="btn sm" id="mMe">Me</button><button class="btn sm primary" id="mClose">Close</button></div></div><div class="map-legend" id="mLegend"></div><div class="map-info panel" id="mInfo" hidden></div></div>
+
+<div id="loading" class="overlay">
+  <div class="loading-card">
+    <div class="eyebrow">Shahed Hunter</div>
+    <p id="ldText">Loading the map…</p>
+    <div class="ld-bar"><i id="ldFill"></i></div>
+  </div>
+</div>
+
+<div id="fatal" class="overlay" hidden><div id="fatalText">Shahed Hunter needs WebGL and could not load its 3D engine.<br>Try a current desktop or mobile browser.</div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/FXAAShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

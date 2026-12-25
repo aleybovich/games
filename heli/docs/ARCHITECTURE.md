@@ -1,0 +1,275 @@
+# Shahed Hunter: architecture
+
+This is the reference for everyone who adds to the game. `docs/PLAN.md` says what the game is and
+the research behind it; this file says how the code is laid out. If the code and this file
+disagree, that is a bug: fix one of them in the same change.
+
+Contents: 1 file map, 2 how it loads, 3 conventions and units, 4 the map data, 5 the simulation,
+6 the bus, 7 the engine, 8 the screens, 9 tests and pictures, 10 offline, 11 running inside a
+frame, 12 gotchas.
+
+## 1. File map
+
+```
+heli/
+  index.html               markup only: canvases, touch controls, screens, the <script> tags
+  css/                     base.css (tokens, buttons, panels) flight.css (touch controls) menu.css map.css
+  data/                    the baked map: height.png cover1.png cover2.png aux.png lines.json
+  js/main.js               entry module: loads the map, builds everything, wires the screens, starts the loop
+  js/pwa.js                install prompt and service worker registration (skipped when framed)
+  js/model/                pure rules: no DOM, no three.js. Unit-tested in Node
+    geo.js                 the map box, the grid, latitude/longitude to world metres
+    mapdata.js             the map as numbers: heightAt, coverAt, isWater, isOccupied, lineOfSight
+    pattern.js             the ground pattern (fields, shelterbelts, plots) shared by shader and scenery
+    places.js              real towns, things to defend, bases, enemy sites, where waves come in
+    config.js              every number of the simulation, with units
+    state.js               the shape of the simulation state (plain data)
+    rng.js                 seeded random numbers, clamp, lerp, angles
+    sim.js                 createSim, stepSim: one step of everything
+    flight.js              the helicopter: stick to motion, landing, fuel, crash
+    weapons.js             target choice, the gun, missiles, rockets, flares, damage
+    air-ai.js              drones, cruise missiles, enemy helicopters
+    ground-ai.js           air defence, vehicles, boats
+    radar.js               what friendly radar sees, ground control's calls
+    missions.js            the missions: who comes from where, objectives, win and loss
+    rewind.js              the last 30 seconds: snapshots, replay poses, going back
+    career.js              the save and the settings
+    install.js             an iPhone's steps for adding the game to the Home Screen
+    hud-layout.js          where everything on the flight screen goes, desktop and phone
+    map-model.js           the tactical map's projection, zoom, what is drawn and tapped
+  js/engine/               drawing: three.js only, no rules
+    three.js               `export const THREE = globalThis.THREE`
+    gfx.js                 renderer, HDR chain (bloom, grade, FXAA), quality, resize, lights
+    env.js                 the sky's state and the shared uniform block; haze for every material
+    textures.js            generated noise and hash textures, map layers as textures
+    terrain.js             the ground and the water (nested grids, one fragment shader)
+    sky.js                 dome, sun, moon, stars, cloud deck
+    scenery.js             trees, buildings, bases, landmarks near the camera: tiles, pools, the frame budget
+    scenery-geo.js         their shapes; -plant where they stand; -shader their material; -sites bases and landmarks
+    models.js              every aircraft, vehicle and missile, built in code: the entry (makeModel, animateModel)
+    models-kit.js          the shape toolkit; models-paint.js the painted skins; -mi24 -air -ground -shots the shapes
+    particles.js           pooled point sprites: fire, smoke, sparks, spray
+    fx.js                  tracers, missile trails, explosions, flares, wrecks burning
+  js/game/                 the running game: owns `game`, calls models and engine
+    bus.js state.js storage.js
+    loop.js                fixed-rate simulation steps and the frame
+    views.js               keeps a 3D object in step with every entity of the simulation
+    camera.js              chase and front-seat cameras, the replay and title cameras, shake
+    title.js               what flies behind the title
+    flow.js                title, briefing, flight, replay, debrief: what each command does
+    audio.js               generated sound (Web Audio, no files)
+  js/ui/                   DOM and 2D canvas only
+    dom.js messages.js
+    hud.js                 the flight HUD, painted on a canvas
+    input.js               keyboard, mouse, touch: fills game.input
+    menu-ui.js             title, mission list, briefing, pause, settings, debrief
+    map-ui.js              the tactical map and the HUD's radar scope
+  tools/bake-map.py        bakes data/ from open geodata (development)
+  tools/gen-precache.mjs   regenerates the offline file lists
+  tests/unit/              Node tests of the models
+  tests/harness/           offscreen drawing and play: the whole game without a browser (section 9)
+  docs/                    this file and PLAN.md
+```
+
+## 2. How it loads
+
+`index.html` loads three.js r128 and its post-processing passes as classic scripts from the two
+CDNs the games hub already caches, then `js/main.js` as a module. Modules reach three.js through
+`js/engine/three.js`. There is no build step and no package to install: what is in the folder is
+what ships.
+
+Dependencies point one way: `model` imports only other models; `engine` imports three.js and
+models; `game` imports all three; `ui` imports `game/bus.js`, `game/state.js` and models;
+`main.js` ties them together. A model that needs the DOM, or an engine file that decides a
+rule, is in the wrong folder.
+
+## 3. Conventions and units
+
+- Metres, seconds, m/s, radians, litres, kilograms. A name carries its unit (`RANGE_M`, `speedMs`).
+- World axes: **+x east, +y up, +z south**; north is −z. The origin is the centre of the map box.
+  Sea level is y = 0.
+- **Heading (`yaw`)**: radians, 0 = north (−z), growing clockwise, so east is +π/2. The unit vector
+  of a heading is `(sin yaw, 0, −cos yaw)`. A three.js object faces its own −z, so
+  `object.rotation.set(pitch, −yaw, −roll, 'YXZ')` (pitch > 0: nose up; roll > 0: right wing down).
+- Every model is built nose along −z, up +y, in metres.
+- Colours handed to three.js are linear; the grade pass does the tone map. Light is HDR: the sun
+  is about 3, the bloom threshold is 2.4, so anything that should glow (tracers, exhaust, flares,
+  lamps) is given colour values of 4 to 30.
+- Everything random that a rewind must reproduce draws from the state's own seed
+  (`rng.js: nextRandom(state)`). `Math.random()` is only for sparks and other things nobody can
+  come back to.
+- Small named functions, one statement per line, named constants in `config.js` (no magic numbers
+  in rules), a header comment on every file saying what it is. Comments say why, in plain words.
+- No `alert`, `confirm` or `prompt`. No `setTimeout` for anything the simulation decides.
+- Saved under `shahedhunter.save.v1` and `shahedhunter.settings.v1`.
+- **Difficulty is always an option** (the repo's rule): enemy air defence, fuel and aim help each
+  have a setting, off is truly off, and the defaults are gentle.
+
+## 4. The map data
+
+`tools/bake-map.py` writes four pictures of `GRID_W` × `GRID_H` (2048 × 1024) cells covering
+30.3–33.6 E, 46.0–47.25 N (252.3 × 139.0 km), row 0 at the north edge:
+
+| file | red | green | blue |
+|---|---|---|---|
+| height.png | height, high byte | height, low byte: `(r·256+g)/256 − 32` m | distance from the shore for water cells, 40 m a step |
+| cover1.png | water share | tree share | built-up share |
+| cover2.png | cropland share | wetland share | bare sand share |
+| aux.png | near a main road | near a railway | Russian-held (DeepStateMap, 24 Dec 2026) |
+
+Water is not a separate surface: a water cell's height is its water level (0 for the sea and
+everything joined to it, its own level for a pond), and the terrain shader paints water where the
+water share passes one half. So one mesh draws land, sea and every river, and
+`mapdata.heightAt(x, z)` is the surface a wheel or a hull meets. `lines.json` holds the main
+roads and railways as longitude/latitude polylines for the tactical map.
+
+Sources and credits: Mapzen/Tilezen terrain tiles (SRTM, GMTED2010, ETOPO1); ESA WorldCover 2021
+(CC BY 4.0); DeepStateMap; Natural Earth.
+
+## 5. The simulation
+
+One plain object, `state` (`model/state.js`), advanced by `stepSim(state, map, input, dt)`. It
+holds only numbers, strings, booleans, arrays and plain objects, so `JSON` can copy it: that is
+how the rewind works. Nothing in `model/` keeps simulation data anywhere else.
+
+```
+createSim(map, missionId, options) -> state     options: { seed, threats, fuel, aim } from the settings
+stepSim(state, map, input, dt)                  one step (the loop calls it with STEP_S = 1/60)
+```
+
+`input` is `game.input`: `{ sx, sy, lift, fireGun, cmd: [] }`. The simulation empties `cmd`.
+Commands: `'missile'` (fires the right missile at the target: R-60 at an aircraft, Shturm at a
+ground or sea target), `'rockets'`, `'flare'`, `'target'` (next target), `'land'` (auto-land on
+the nearest pad, or cancel it).
+
+**Easy control is a rule of the model.** The stick is a rate stick with holds: left/right turns
+(the model banks the helicopter for the turn); forward speeds up and back slows down, and with
+the stick let go the speed is held; `lift` climbs and sinks, and let go the height is held. The
+helicopter will not sink below `HELI.SAFE_FLOOR_M` unless it is slow enough to land or `'land'`
+was asked. Missiles choose themselves; the gun's turret follows the target and fires with lead;
+the target is picked for the player (nearest threat near the nose) unless they cycle it.
+
+**Events.** Each step appends to `state.events`; the loop hands them to sound, effects and the
+screens, then empties the list. Every event is `{ type, ... }`:
+
+| type | fields | when |
+|---|---|---|
+| `gun` | `from` (-1 heli or entity id), `x y z`, `tx ty tz`, `hit` | a burst (several times a second while firing) |
+| `launch` | `shot` (id), `kind`, `owner`, `x y z` | a missile or rocket leaves |
+| `explode` | `x y z`, `size` (m), `kind` 'air' 'ground' 'water' 'big' | anything blows up |
+| `flare` | `x y z`, `vx vy vz` | each flare thrown |
+| `kill` | `id`, `kind`, `by` ('gun' 'aam' 'atgm' 'rocket' 'crash' 'other'), `score` | an enemy dies |
+| `hit` | `dmg`, `by` | the helicopter is hit |
+| `radio` | `text`, `from` ('control' 'tower' 'wing') | someone speaks to the pilot |
+| `warn` | `kind` ('missile' 'radar' 'fuel' 'pullup' 'gunhot' 'noammo' 'range') | a warning starts |
+| `impact` | `asset` (id), `x y z` | a drone reached what it came for |
+| `strike` | `base` (id) | a missile strike closed a base |
+| `service` | `base`, `done` (bool) | rearming started / finished |
+| `landed` / `takeoff` | `base` (id or null) | wheels down / up |
+| `crash` | `cause` | the helicopter is lost |
+| `objective` | `index`, `done`, `failed` | an objective changed |
+| `end` | `result` ('won' 'lost'), `reason` | the mission is over |
+
+**Rewind** (`model/rewind.js`): `createHistory()`, `record(history, state)` every step (it keeps a
+JSON snapshot every `REWIND.SNAPSHOT_EVERY_S` for `REWIND.SECONDS`), `span(history)` →
+`{ from, to }` in sim seconds, `poseAt(history, t)` → an interpolated light copy
+`{ heli, ents, shots, flares }` for drawing a replay, `restore(history, t)` → a full state to fly
+on from (and the history forgets what came after).
+
+## 6. The bus
+
+News (`emit(name, ...)`, anyone may listen):
+`msg(text, kind)` a line in the message log (kind '' 'good' 'warn' 'bad' 'radio');
+`banner(title, sub)`; `flash(css, opacity)`; `mode(mode)` the screen changed
+(`title briefing flight replay debrief`); `paused(bool)`; `sim(event)` every simulation event;
+`settings()` a setting changed; `resize()`.
+
+Commands (a screen asks, `game/flow.js` does):
+`cmd:missions` (show the list) · `cmd:brief(missionId)` · `cmd:start(missionId)` ·
+`cmd:pause` · `cmd:resume` · `cmd:restart` · `cmd:title` · `cmd:map` (open or close the map) ·
+`cmd:view` (next camera) · `cmd:rewind` (start the replay of the last 30 s) ·
+`cmd:replay-seek(t)` · `cmd:takeover` (fly on from the replay's moment) · `cmd:nav(point or null)` ·
+`cmd:setting(key, value)` · `cmd:fast` (time x4 on a quiet leg, and back) · `cmd:replay-back` (leave the
+replay for the screen it was opened from).
+
+How the pieces meet: `loop.js: frameOnce(dt)` steps the simulation (or moves the replay), hands each
+event to the effects, the sound and the bus, then draws from a *pose*: the live state, a moment of the
+replay (`poseAt`) or the title's. It also keeps a tape of the last events, so a replay flashes and
+bangs as it did. `flow.js` is the only place that changes `game.mode`, `game.paused` or `game.sim`.
+The map pauses the game while it is open. Taking over from a replay runs slow for two seconds, takes
+the booked sortie out of the career again and forgets what came after.
+
+## 7. The engine
+
+`gfx.js` owns the renderer and the chain: scene → bloom (high only) → grade (exposure, filmic
+tone map, vignette, grain) → FXAA (high only). `env.js` holds the sky's state for a time of day
+and writes it into `envBlock`, one array every shader reads as `uniform vec4 uEnv[12]`
+(`ENV_GLSL` names the slots and gives `skyBase`, `applyHaze`). `installHaze()` swaps three.js's
+fog chunks for the same haze and hands every built-in material the block, so a
+`MeshStandardMaterial` fades into the distance exactly like the ground. Any custom
+`ShaderMaterial` includes `ENV_GLSL`, takes `uEnv: envUniform()` and ends with
+`col = applyHaze(col, worldPosition)`.
+
+The ground is `terrain.js`: nested grids round the camera, each twice as coarse, heights read from
+the height picture in the vertex shader. A ring's odd vertices slide onto the even ones near its
+edge, where it meets the next ring, so there are no cracks. The fragment shader is the landscape.
+
+Models (`models.js`) are built in code from a small toolkit, nose along −z. `makeModel(kind)`
+returns a `THREE.Group` whose `userData.parts` names what moves (`rotor`, `tailRotor`, `turret`,
+`gun`, `prop`); `animateModel(group, dt, pose)` turns them.
+
+## 8. The screens
+
+The flight HUD is painted on the `#hud` canvas by `ui/hud.js` from `game.sim` every frame; where
+things go comes from `model/hud-layout.js: flightLayout({ W, H, safe, touch, leftHand })`, which
+also places the DOM touch buttons, so the two cannot drift apart and a unit test can check a
+dozen screen sizes for overlaps. Menus and the map are DOM panels and a 2D canvas.
+
+Touch: **the stick is the whole view.** A thumb put down anywhere that is not a button gets the
+stick under it. Lift (▲ ▼) is a pair of buttons under one thumb, the weapons a cluster under the
+other. A mouse drag on the view is the same stick; keys do everything too.
+
+## 9. Tests and pictures
+
+```
+npm run test:unit                                    models and the offline lists, Node only
+D=<dir with node_modules>; export HELI_SHOT_MODULES=$D HELI_WEBGL2=1
+xvfb-run -a node tests/harness/play.mjs out/ first-watch --shots 2,45,150 [--phone] [--low 25]
+xvfb-run -a node tests/harness/replay.mjs out/       shot down, debrief, replay, take over: checks each step
+xvfb-run -a node tests/harness/shot.mjs out.png --lat 46.6 --lon 31.6 --alt 200 --heading 90 --pitch -8 --hour 19.4
+node tests/harness/sim-run.mjs [mission] [--threats off|easy|real]    a scripted pilot flies the missions
+```
+
+There may be no browser where this is worked on, so the harness stands in for one. `offscreen.mjs`
+gives the engine a headless WebGL context (`gl` 10 for the WebGL 2 that browsers run, with
+`HELI_WEBGL2=1`; `gl` 8 for WebGL 1), `pngjs`, `canvas` and `three@0.128.0` from the folder named by
+`HELI_SHOT_MODULES`; none of them is a dependency of the game. `page.mjs` adds enough of a DOM to run
+`index.html` and `js/main.js` whole. `play.mjs` lets the scripted pilot (`pilot.mjs`) fly a mission
+through the real loop and saves pictures with the HUD on. The other scripts draw one part each
+(`models-shot`, `scenery-shot`, `fx-shot`, `hud-shot`, `map-shot`, `cover`). What this cannot show:
+CSS layout, real frame rates, sound, and how a thumb feels.
+
+A rule change comes with a unit test. Look at a picture after any change to a shader or a model.
+
+## 10. Offline
+
+`sw.js` precaches a generated list (`CORE`) under a generated `VERSION`; the hub's `../sw.js`
+holds the same list in a marked region. After adding, removing or changing any file the game
+loads: `node tools/gen-precache.mjs` (and `--check`).
+
+## 11. Running inside a frame
+
+Storage can throw, service workers are refused and dialogs do nothing inside a sandboxed frame.
+All storage goes through `game/storage.js`; `pwa.js` does nothing when `window.top !== window.self`.
+
+## 12. Gotchas
+
+- three.js r128: `onBeforeCompile` chunk names are r128's; do not upgrade.
+- GLSL: `smoothstep(a, b, x)` with a > b is undefined (it works on some GPUs and not others):
+  write `1.0 - smoothstep(b, a, x)`. `exp()` of a large number times zero is NaN: clamp first.
+  A NaN pixel blooms into a black or white blot over the whole screen.
+- A render target gets a 16-bit depth buffer in r128 unless it also has a stencil buffer; the
+  composer's target asks for one for that reason (the view reaches 240 km).
+- Textures that repeat or have mipmaps must be powers of two (WebGL 1 phones and the test
+  renderer); the map grid is 2048 × 1024 for that reason.
+- `THREE.Sprite` does not compile with the haze chunks: use the particle pool or a quad.

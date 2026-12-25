@@ -138,7 +138,7 @@ footer{font:500 12px/1.6 var(--f-mono);color:var(--ink-dim);letter-spacing:.04em
     <div class="side">
       <span class="status" id="offline" hidden><i></i><span id="offline-t">Ready offline</span></span>
       <button class="install" id="install" type="button" hidden>Install app</button>
-      <span class="count" id="count">2 games</span>
+      <span class="count" id="count">3 games</span>
     </div>
   </header>
 
@@ -152,6 +152,10 @@ footer{font:500 12px/1.6 var(--f-mono);color:var(--ink-dim);letter-spacing:.04em
       <article class="card">
         <a class="cover" href="starward/" tabindex="-1" aria-hidden="true"><img src="starward/cover.jpg" alt="" width="1280" height="720"></a>
         <div class="body"><h2><a href="starward/">Starward</a></h2><div class="actions"><a class="play" href="starward/">Play</a></div></div>
+      </article>
+      <article class="card">
+        <a class="cover" href="heli/" tabindex="-1" aria-hidden="true"><img src="heli/cover.jpg" alt="" width="1280" height="720"></a>
+        <div class="body"><h2><a href="heli/">Shahed Hunter</a></h2><div class="actions"><a class="play" href="heli/">Play</a></div></div>
       </article>
     </section>
   </main>
@@ -185,6 +189,17 @@ const GAMES = [
     desc: 'One small ship, a hundred credits and a galaxy that never ends. Buy low, jump, sell high; dock by hand or let the computer fly it; fight off pirates, hunt bounties, mine asteroids and skim fuel from stars. Five powers go to war over the map while you fly: they blockade worlds, move prices and remember whose side you took.',
     chips: ['Phone & desktop', 'Installs as an app', 'Works offline', 'Three difficulty levels'],
     specs: [['Controls', 'Mouse & keys, or a thumb stick with aim help'], ['Galaxy', '300 systems each, no end of them']]
+  },
+  {
+    path: 'heli/',
+    title: 'Shahed Hunter',
+    genre: '3D helicopter combat sim',
+    badge: 'New',
+    cover: 'heli/cover.jpg',
+    coverSmall: 'heli/cover-640.jpg',
+    desc: 'Fly a Ukrainian Mi-24V over the real coast of Odesa, Mykolaiv and Kherson and stop the drones before they reach the ports. Gun, heat seekers, anti-tank missiles, rockets and flares in true numbers: when they run out, land at a base to rearm. Stay low where the radar missiles are, and rewind the last 30 seconds to see what hit you.',
+    chips: ['Phone & desktop', 'Installs as an app', 'Works offline', '30-second rewind'],
+    specs: [['Controls', 'One thumb stick anywhere on the screen, or keys and mouse'], ['Missions', '8, from first watch to an endless night'], ['Map', '252 by 139 km of real terrain']]
   }
 ];
 

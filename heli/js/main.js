@@ -1,0 +1,140 @@
+// Shahed Hunter: boot. Loads the map, builds the engine and the models behind a progress line, wires the screens
+// to the game, starts the loop.
+import { THREE } from './engine/three.js';
+import { gfx, initGfx, applyQuality, IS_TOUCH } from './engine/gfx.js';
+import { initTextures } from './engine/textures.js';
+import { initTerrain } from './engine/terrain.js';
+import { initSky } from './engine/sky.js';
+import { initScenery, setBases, setAssets, updateScenery } from './engine/scenery.js';
+import { buildModels, MODEL_KINDS } from './engine/models.js';
+import { initFx } from './engine/fx.js';
+import { createMapData } from './model/mapdata.js';
+import { GRID_W, GRID_H } from './model/geo.js';
+import { BASES, ASSETS } from './model/places.js';
+import { loadCareer, loadSettings } from './model/career.js';
+import { game } from './game/state.js';
+import { on, msg } from './game/bus.js';
+import { storage } from './game/storage.js';
+import { audio } from './game/audio.js';
+import { initViews, warmViews, paintKillMarks } from './game/views.js';
+import { initFlow, updateFlow } from './game/flow.js';
+import { setFrameHooks, startLoop, stopLoop, stepGame, frameOnce } from './game/loop.js';
+import { titlePose } from './game/title.js';
+import { resetCamera } from './game/camera.js';
+import { $ } from './ui/dom.js';
+import { initMessages } from './ui/messages.js';
+import { initHud, drawHud, setScopePainter, hudLayout } from './ui/hud.js';
+import { initMap, paintScope, mapView } from './ui/map-ui.js';
+import { initInput, updateContext } from './ui/input.js';
+import { initMenu, setLoading, hideLoading, showFatal, showInstall } from './ui/menu-ui.js';
+import { initPwa } from './pwa.js';
+
+const PICTURES = ['height', 'cover1', 'cover2', 'aux'];
+const PICTURES_SHARE = 0.6;           // of the progress line; the rest is building
+const WARM_KINDS_LATER = new Set(['mi24']);
+
+function loadImage(url) {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error('Could not load ' + url));
+    image.src = url;
+  });
+}
+/** The pixels exactly as the file has them: no colour management, no premultiplied alpha. */
+async function loadPixels(url) {
+  let source = null;
+  try {
+    const blob = await (await fetch(url)).blob();
+    source = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+  } catch (error) { source = await loadImage(url); }      // an older browser without the options
+  const canvas = document.createElement('canvas');
+  canvas.width = GRID_W;
+  canvas.height = GRID_H;
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  context.drawImage(source, 0, 0);
+  return new Uint8Array(context.getImageData(0, 0, GRID_W, GRID_H).data.buffer);
+}
+async function loadMap() {
+  const pictures = {};
+  let done = 0;
+  await Promise.all(PICTURES.map(async name => {
+    pictures[name] = await loadPixels('data/' + name + '.png');
+    done++;
+    setLoading(PICTURES_SHARE * done / PICTURES.length, 'Unfolding the map');
+  }));
+  return createMapData(pictures);
+}
+
+/** Lets the page paint the progress line between two pieces of building. */
+const breathe = () => new Promise(resolve => setTimeout(resolve, 0));
+async function build(steps) {
+  for (let i = 0; i < steps.length; i++) {
+    const [text, run] = steps[i];
+    setLoading(PICTURES_SHARE + (1 - PICTURES_SHARE) * i / steps.length, text);
+    await breathe();
+    run();
+  }
+}
+
+/** Stands every tree and house round a place at once. In flight they come a few a frame; before the first frame nobody waits. */
+function fillScenery(x, y, z) {
+  while (updateScenery(x, y, z) > 0);
+}
+
+const FIRST_FLIGHT = IS_TOUCH
+  ? ['Hold ▲ to lift off. Then put a thumb anywhere on the view: push up to go faster, sideways to turn.',
+    'The gun aims itself at the marked target: close in and hold Gun.']
+  : ['Hold R to lift off. W speeds up, S slows down, A and D turn. Or drag anywhere on the view with the mouse.',
+    'The gun aims itself at the marked target: close in and hold Space.'];
+
+async function boot() {
+  if (!globalThis.THREE || !THREE.EffectComposer) { showFatal(); return; }
+  game.settings = loadSettings(storage, IS_TOUCH);
+  game.career = loadCareer(storage);
+  try { initGfx($('#gl')); } catch (error) { console.error(error); showFatal(); return; }
+  applyQuality(game.settings.quality);
+  setLoading(0.02, 'Unfolding the map');
+  try { game.map = await loadMap(); } catch (error) { console.error(error); showFatal('The map could not be loaded. Check the connection and reload the page.'); return; }
+  await build([
+    ['Growing the fields', () => { initTextures(); initTerrain(game.map, gfx.quality); initSky(); }],
+    ['Building the towns', () => {
+      initScenery(game.map, gfx.quality);
+      setBases(BASES.map(base => ({ ...base, y: game.map.heightAt(base.x, base.z) })));
+      setAssets(ASSETS);
+    }],
+    ['Rolling out the helicopter', () => { buildModels(); initViews(); }],
+    ['Loading the weapons', () => { initFx(game.map); warmViews(MODEL_KINDS.filter(kind => !WARM_KINDS_LATER.has(kind))); }],
+    ['Drawing the chart', () => initMap()],
+  ]);
+  audio.setSound(game.settings.sound);
+  initMessages();
+  initHud();
+  setScopePainter(paintScope);
+  initFlow();
+  initMenu();
+  initInput($('#gl'));
+  initPwa(showInstall);
+  paintKillMarks();
+  on('firstflight', () => FIRST_FLIGHT.forEach(text => msg(text)));
+  // embedded somewhere (a preview frame, an app shell): there is no games page above this one to go back to
+  let framed = true;
+  try { framed = window.top !== window.self; } catch (error) { framed = true; }
+  if (framed) for (const link of document.querySelectorAll('a.back')) link.hidden = true;
+
+  setFrameHooks(drawHud, dt => { updateFlow(dt); updateContext(); });
+  const over = titlePose(0).heli;
+  fillScenery(over.x, over.y, over.z);
+  hideLoading();
+  startLoop();
+  const settle = () => {
+    const heli = (game.sim || titlePose(0)).heli;
+    resetCamera();
+    fillScenery(heli.x, heli.y, heli.z);
+  };
+  // A handle for tests and for poking at the game from the console.
+  globalThis.ShahedHunter = { game, gfx, stepGame, frameOnce, startLoop, stopLoop, hudLayout, mapView, settle };
+  document.documentElement.dataset.ready = '1';
+}
+
+boot();

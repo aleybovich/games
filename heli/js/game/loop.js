@@ -1,0 +1,150 @@
+// The frame: run the simulation (or move the replay), place the camera, bring every 3D object into step, draw.
+import { gfx, syncLights, renderFrame } from '../engine/gfx.js';
+import { env, setHour, stepEnv, writeEnv } from '../engine/env.js';
+import { updateTerrain } from '../engine/terrain.js';
+import { updateSky } from '../engine/sky.js';
+import { updateScenery } from '../engine/scenery.js';
+import { simEvent, updateFx } from '../engine/fx.js';
+import { dimLamps } from '../engine/models.js';
+import { stepSim, quiet } from '../model/sim.js';
+import { record, poseAt } from '../model/rewind.js';
+import { game, flying } from './state.js';
+import { emit } from './bus.js';
+import { audio } from './audio.js';
+import { updateCamera } from './camera.js';
+import { updateViews } from './views.js';
+import { titlePose } from './title.js';
+
+const MAX_FRAME_S = 0.1;              // after a hitch the game loses time rather than jumping
+const MAX_STEP_S = 1 / 50;            // a frame longer than this is simulated in several steps
+export const FAST = 4;                // the "fast" button: this many times real speed
+const RECORD_AFTER_LOSS_S = 0.8;      // the history stops soon after a crash, so that it holds the half minute before it
+const EVENT_KEEP_S = 34;
+const EASE_IN_S = 2.2, EASE_FROM = 0.25;    // time runs slow just after taking over from a replay
+const HOUR_REFRESH_S = 1;
+
+const tape = [];                      // { t, event }: what flashed and banged, to be shown again in a replay
+let hourShown = -1, hourTimer = 0;
+let easeLeft = 0;
+let hooks = { hud() {}, after() {} };
+
+export function setFrameHooks(hud, after) { hooks = { hud, after }; }
+export function clearTape() { tape.length = 0; }
+/** Going back in time: what came after `t` never happened. */
+export function cutTape(t) {
+  while (tape.length && tape[tape.length - 1].t > t) tape.pop();
+}
+export function easeIn() { easeLeft = EASE_IN_S; }
+
+function timeScale(dt) {
+  if (easeLeft > 0) {
+    easeLeft -= dt;
+    return EASE_FROM + (1 - EASE_FROM) * (1 - Math.max(0, easeLeft) / EASE_IN_S);
+  }
+  if (game.fast && !quiet(game.sim)) game.fast = false;
+  return game.fast ? FAST : 1;
+}
+
+function hearEvents(sim) {
+  for (const event of sim.events) {
+    simEvent(event);
+    audio.event(event);
+    tape.push({ t: sim.t, event });
+    emit('sim', event);
+  }
+  sim.events.length = 0;
+  while (tape.length && tape[0].t < sim.t - EVENT_KEEP_S) tape.shift();
+}
+
+/** Advances the simulation by `dt` seconds of play. No drawing: tests drive the game with this. */
+export function stepGame(dt) {
+  const sim = game.sim;
+  const steps = Math.max(1, Math.ceil(dt / MAX_STEP_S));
+  for (let i = 0; i < steps && game.sim === sim; i++) {
+    stepSim(sim, game.map, game.input, dt / steps);
+    if (sim.heli.alive || sim.heli.crashT < RECORD_AFTER_LOSS_S) record(game.history, sim);
+    hearEvents(sim);
+  }
+}
+
+function stepReplay(dt) {
+  const replay = game.replay;
+  if (!replay.playing) return 0;
+  const before = replay.t;
+  replay.t = Math.min(replay.to, replay.t + dt);
+  if (replay.t >= replay.to) replay.playing = false;
+  for (const entry of tape) {
+    if (entry.t > before && entry.t <= replay.t) {
+      simEvent(entry.event);
+      audio.event(entry.event);
+    }
+  }
+  return replay.t - before;
+}
+
+function keepHour(sim, dt) {
+  const settings = game.settings;
+  const hour = settings && settings.hourOverride >= 0 && game.mode !== 'title' ? settings.hourOverride : sim.hour;
+  hourTimer -= dt;
+  if (hourTimer > 0 && Math.abs(hour - hourShown) < 0.05) return;
+  hourTimer = HOUR_REFRESH_S;
+  hourShown = hour;
+  setHour(hour);
+}
+
+/** One whole frame: `dt` seconds since the last. */
+export function frameOnce(dt) {
+  game.time += dt;
+  let moved = 0, pose = null;
+  if (game.mode === 'replay') {
+    moved = stepReplay(dt);
+    pose = poseAt(game.history, game.replay.t);
+    game.replay.pose = pose;
+    pose.hour = game.sim.hour;
+  } else if (game.mode === 'title' || game.mode === 'briefing') {
+    pose = titlePose(dt);
+    moved = dt;
+  } else {
+    const running = flying() || (game.mode === 'debrief' && !game.sim.heli.alive);
+    if (running) {
+      moved = dt * (game.mode === 'flight' ? timeScale(dt) : 1);
+      stepGame(moved);
+    }
+    pose = game.sim;
+  }
+  draw(pose, moved, dt);
+}
+
+function draw(pose, moved, dt) {
+  const eye = gfx.camera.position;
+  stepEnv(dt);
+  keepHour(pose, dt);
+  updateCamera(pose, dt, game.time);
+  updateViews(pose, moved, game.time);
+  updateFx(moved, game.time);
+  env.heliPos.set(pose.heli.x, pose.heli.y, pose.heli.z);
+  updateScenery(eye.x, eye.y, eye.z);
+  dimLamps(env.night);
+  updateTerrain();
+  updateSky();
+  syncLights();
+  writeEnv(eye);
+  audio.frame(game, dt);
+  renderFrame(game.time);
+  hooks.hud();
+  hooks.after(dt);
+}
+
+let last = 0, running = false;
+function frame(now) {
+  if (!running) return;
+  requestAnimationFrame(frame);
+  const dt = Math.min(MAX_FRAME_S, (now - last) / 1000);
+  last = now;
+  if (dt > 0) frameOnce(dt);
+}
+export function startLoop() {
+  running = true;
+  requestAnimationFrame(now => { last = now; frame(now); });
+}
+export function stopLoop() { running = false; }

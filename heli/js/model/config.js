@@ -1,0 +1,297 @@
+// Every number of the simulation in one place, with its unit in the name. Pure data.
+// Real-world figures are from the research in docs/PLAN.md; where the game departs from them a comment says so.
+
+/** The player's helicopter: Mi-24V. */
+export const HELI = {
+  MAX_SPEED_MS: 89,              // 320 km/h
+  CRUISE_SPEED_MS: 75,           // 270 km/h
+  BACK_SPEED_MS: 14,
+  ACCEL_MS2: 5.5,                // full stick forward
+  BRAKE_MS2: 6.5,                // full stick back
+  DRAG_HOLD: true,               // stick let go: the speed is held (the helicopter trims itself)
+  MAX_YAW_RATE_HOVER_RAD: 0.85,  // 49 deg/s in the hover
+  MAX_BANK_RAD: 0.96,            // 55 deg: what limits the turn at speed
+  TURN_G_MS2: 9.81,
+  YAW_RESPONSE_PER_S: 3.2,       // how fast the turn follows the stick
+  MAX_CLIMB_MS: 12.5,
+  MAX_SINK_MS: 14,
+  CLIMB_RESPONSE_PER_S: 1.8,
+  CEILING_M: 4500,
+  PITCH_PER_ACCEL_RAD: 0.035,    // nose down per m/s^2 of acceleration: what the eye reads as "pushing on"
+  PITCH_PER_SPEED_RAD: 0.0016,   // and a little more with speed
+  ROTOR_SPOOL_S: 9,
+  SAFE_FLOOR_M: 6,               // height over the ground the assist will not sink below unless told to land
+  LAND_MAX_SINK_MS: 3.5,         // touching down harder than this damages the gear; much harder is a crash
+  CRASH_SINK_MS: 8,
+  LAND_MAX_SPEED_MS: 9,
+  GEAR_HEIGHT_M: 2.1,            // the helicopter's origin above the ground when it stands on its wheels
+  HP: 100,
+  FUEL_L: 1840,
+  BURN_L_PER_S_CRUISE: 0.215,    // about 775 L an hour
+  BURN_L_PER_S_HOVER: 0.25,
+  FUEL_TIME_SCALE: 3,            // game: fuel burns three times as fast as in life, so a sortie lasts about 45 minutes
+  LOW_FUEL_L: 300,
+  ROTOR_RADIUS_M: 8.65,
+};
+
+/** What the helicopter carries. Counts are real loads for the Mi-24V; one full load is what a base puts back. */
+export const LOAD = { GUN_ROUNDS: 1470, AAM: 4, ATGM: 4, ROCKETS: 40, FLARES: 192 };
+
+export const GUN = {                 // Yak-B 12.7 mm four-barrel, in the chin turret
+  ROUNDS_PER_S: 70,                  // about 4,200 a minute
+  MUZZLE_MS: 810,
+  RANGE_M: 1600,
+  TRAVERSE_RAD: 1.05,                // 60 deg either side of the nose
+  ELEV_UP_RAD: 0.35, ELEV_DOWN_RAD: 1.05,
+  DISPERSION_RAD: 0.006,
+  DAMAGE: 4,
+  TRACER_EVERY: 4,
+  BURST_HEAT_PER_S: 0.22, COOL_PER_S: 0.12,   // overheats after about 4.5 s of continuous fire
+};
+export const AAM = {                 // R-60M heat seeker
+  SPEED_MS: 700, ACCEL_MS2: 420, LIFE_S: 12,
+  MIN_RANGE_M: 300,
+  LOCK_CONE_RAD: 0.35,               // 20 deg off the nose
+  LOCK_TIME_S: 1.2,
+  TURN_G: 30,
+  PROX_FUZE_M: 9, DAMAGE: 80,
+  // how far the seeker sees each kind of heat (m): a piston Geran is a faint target, a jet a bright one
+  LOCK_RANGE_M: { piston: 2600, jet: 7000, heli: 6000, missile: 4500 },
+  COOLDOWN_S: 1.0,
+};
+export const ATGM = {                // 9M114 Shturm, radio command: the target must stay in front until it hits
+  SPEED_MS: 345, LIFE_S: 16,
+  MIN_RANGE_M: 400, MAX_RANGE_M: 5000,
+  TRACK_CONE_RAD: 0.44,              // 25 deg off the nose
+  LOCK_TIME_S: 0.8,
+  DAMAGE: 220, BLAST_M: 6,
+  COOLDOWN_S: 1.5,
+};
+export const ROCKET = {              // S-8 80 mm, unguided, from two B-8V20 pods
+  SPEED_MS: 520, LIFE_S: 7, SALVO: 2, COOLDOWN_S: 0.28,
+  DISPERSION_RAD: 0.008, DAMAGE: 60, BLAST_M: 14, GRAVITY_MS2: 9.81,
+};
+export const FLARE = {
+  SALVO: 4, COOLDOWN_S: 0.9, BURN_S: 4.5,
+  COVER_S: 2.6,                      // a salvo protects for this long
+};
+
+/**
+ * Enemy aircraft. speedMs is the cruise; altM the usual height over the ground; hp is how much 12.7 mm it takes;
+ * heat names the R-60 seeker row; warheadKg sizes the blast (and the damage where it lands).
+ */
+export const AIR = {
+  geran2: { name: 'Geran-2', speedMs: 50, diveMs: 72, altM: [120, 1400], hp: 24, heat: 'piston', warheadKg: 50, spanM: 2.5, lengthM: 3.5, score: 100 },
+  geran2armed: { name: 'Geran-2 (R-60)', speedMs: 50, diveMs: 72, altM: [300, 1400], hp: 24, heat: 'piston', warheadKg: 50, spanM: 2.5, lengthM: 3.5, score: 180, rearMissile: true },
+  gerbera: { name: 'Gerbera', speedMs: 44, diveMs: 50, altM: [150, 1800], hp: 8, heat: 'piston', warheadKg: 0, spanM: 2.5, lengthM: 2.0, score: 40, decoy: true },
+  geran3: { name: 'Geran-3', speedMs: 125, diveMs: 150, altM: [1800, 3800], hp: 28, heat: 'jet', warheadKg: 50, spanM: 2.5, lengthM: 3.5, score: 260 },
+  orlan: { name: 'Orlan-10', speedMs: 30, diveMs: 30, altM: [1400, 2400], hp: 10, heat: 'piston', warheadKg: 0, spanM: 3.1, lengthM: 2.0, score: 200, spotter: true },
+  lancet: { name: 'Lancet', speedMs: 30, diveMs: 83, altM: [200, 600], hp: 6, heat: 'piston', warheadKg: 4, spanM: 1.0, lengthM: 1.65, score: 150 },
+  kh101: { name: 'Kh-101', speedMs: 195, diveMs: 220, altM: [40, 80], hp: 30, heat: 'jet', warheadKg: 400, spanM: 3.0, lengthM: 7.45, score: 600 },
+  ka52: { name: 'Ka-52', speedMs: 70, diveMs: 80, altM: [40, 250], hp: 110, heat: 'heli', warheadKg: 0, spanM: 14.5, lengthM: 14, score: 800, gunship: true },
+};
+export const DRONE = {
+  BLAST_M_PER_KG_ROOT: 9,            // a kill closer than this times the root of the warhead's kg hurts the hunter
+  BLAST_DAMAGE: 45,
+  DIVE_START_M: 1800,                // a strike drone noses over this far from its target
+  EVADE_RANGE_M: 500,                // a drone with a rear camera starts weaving when the hunter is this close behind
+  REAR_MISSILE_CONE_RAD: 0.5, REAR_MISSILE_RANGE_M: 1500, REAR_MISSILE_AIM_S: 5,
+  SPOTTER_ORBIT_M: 1500, SPOTTER_CALL_S: 240,   // an Orlan left alone this long over a base brings a missile strike
+};
+
+/** Enemy ground and sea units. rangeM/minAltM/maxAltM describe what an air-defence unit can engage. */
+export const GROUND = {
+  tor: { name: 'Tor-M2', hp: 160, sam: 'radar', rangeM: 12000, radarM: 22000, minAglM: 28, missiles: 8, reloadS: 9, score: 900 },
+  pantsir: { name: 'Pantsir-S1', hp: 140, sam: 'radar', rangeM: 15000, radarM: 28000, minAglM: 22, missiles: 12, reloadS: 7, gunRangeM: 3200, score: 900 },
+  strela: { name: 'Strela-10', hp: 110, sam: 'ir', rangeM: 5000, minAglM: 20, missiles: 4, reloadS: 12, score: 500 },
+  manpads: { name: 'Igla team', hp: 10, sam: 'ir', rangeM: 5200, minAglM: 12, missiles: 2, reloadS: 25, score: 250 },
+  zu23: { name: 'ZU-23-2', hp: 60, gunRangeM: 2200, score: 250 },
+  truck: { name: 'Supply truck', hp: 30, speedMs: 14, score: 80 },
+  btr: { name: 'BTR-82', hp: 90, speedMs: 13, gunRangeM: 1500, score: 200 },
+  tank: { name: 'T-72', hp: 240, speedMs: 10, score: 350 },
+  boat: { name: 'Assault boat', hp: 22, speedMs: 13, sea: true, score: 120 },
+  artillery: { name: 'Howitzer', hp: 80, score: 300 },
+  radar: { name: 'Radar', hp: 70, score: 500 },
+  launcher: { name: 'Drone launcher', hp: 60, score: 600 },
+  depot: { name: 'Ammunition dump', hp: 120, score: 700, bigBlast: true },
+};
+export const SAM = {
+  radar: { SPEED_MS: 820, LIFE_S: 24, TURN_G: 22, PROX_FUZE_M: 14, DAMAGE: 70, TRACK_S: 4.5 },   // flares do nothing
+  ir: { SPEED_MS: 560, LIFE_S: 13, TURN_G: 16, PROX_FUZE_M: 8, DAMAGE: 45, TRACK_S: 2.5, FLARE_DECOY: 0.78 },
+  r60: { SPEED_MS: 700, LIFE_S: 9, TURN_G: 24, PROX_FUZE_M: 9, DAMAGE: 55, FLARE_DECOY: 0.85 },
+  AA_GUN_DAMAGE_PER_S: 9,            // inside an anti-aircraft gun's range and in its sight
+  RADAR_MAST_M: 12,
+};
+
+/** Bases: how fast a standing helicopter is put back in order. Life: 15 to 25 minutes; the game: half a minute. */
+export const BASE = {
+  PAD_RADIUS_M: 60,
+  REARM_S: 26,
+  REPAIR_HP_PER_S: 6,
+  FUEL_L_PER_S: 95,
+  STRIKE_CLOSED_S: 180,
+};
+
+export const RADAR = {
+  GROUND_CONTROL_RANGE_M: 90000,     // friendly radar sees this far from any open base
+  LOW_BLIND_AGL_M: 60,               // lower than this and further than HORIZON_M from a base, a contact drops off the picture
+  HORIZON_M: 35000,
+  SWEEP_S: 4,                        // contacts refresh on the map this often
+};
+
+export const REWIND = { SECONDS: 30, SNAPSHOT_EVERY_S: 0.25 };
+export const STEP_S = 1 / 60;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Added with the simulation (model/sim.js and its parts). Game-feel numbers, not research: tune them here.
+// ---------------------------------------------------------------------------------------------------------------
+
+/** How the stick becomes motion (model/flight.js), beyond the helicopter's own figures in HELI. */
+export const FLIGHT = {
+  SPEED_TAPER_MS: 14,            // the push fades over the last this-much speed below the top speed
+  BACK_ACCEL_MS2: 3,             // backing up is gentle
+  ROLL_RESPONSE_PER_S: 4,        // how fast the bank the eye sees follows the turn
+  PITCH_RESPONSE_PER_S: 2.5,
+  PITCH_PER_CLIMB_RAD: 0.006,    // nose up per m/s of climb
+  CEILING_FADE_M: 600,           // the climb rate falls to nothing over the last this-much below the ceiling
+  LOOK_AHEAD_S: [1, 2.2, 3.6],   // the ground assist looks this many seconds along the track
+  ASSIST_CLIMB_MS: 16,           // what the assist may climb at to clear rising ground
+  ASSIST_ANTICIPATE: 0.6,        // share of that climb it counts on when it looks ahead
+  FLOOR_STIFF_PER_S: 1.2,        // sink allowed per metre of room above the floor
+  FLOOR_HARD_SHARE: 0.5,         // the helicopter is lifted back above this share of SAFE_FLOOR_M (unless landing) ...
+  PULLUP_ROOM_M: 3, PULLUP_SPEED_MS: 25,  // the pull-up warning: this far below the floor, at this speed
+  FLOOR_LIFT_MS: 40, FLOOR_LAST_M: 0.5,   // ... at this rate, and is never nearer the ground than this
+  SETTLE_AGL_M: 40,              // landing: below this the sink is eased ...
+  TOUCH_SINK_MS: 1.6,            // ... down to this at the wheels
+  TAKEOFF_LIFT: 0.1, TAKEOFF_ROTOR: 0.9,
+  DAMAGED_HP: 40,                // below this the engines lose power ...
+  DAMAGED_SHARE: 0.55,           // ... down to this share of speed and climb at 0
+  HARD_LANDING_DAMAGE: 12, HARD_SINK_DAMAGE_PER_MS: 6, HARD_SPEED_DAMAGE_PER_MS: 2,
+  CRASH_SPEED_FACTOR: 2.2,       // touching down faster than LAND_MAX_SPEED_MS times this is a crash
+  FALL_SINK_MS: 32, FALL_ACCEL_MS2: 11, FALL_SPIN_RAD_S: 2.6, FALL_MAX_S: 7,   // shot down: the last seconds
+  AUTOROT_SINK_MS: 9,            // engines out: the rotor windmills and the helicopter sinks at this
+  AUTOROT_GLIDE_MS: 22, AUTOROT_SLOW_MS2: 1.5,
+  AUTOROT_FLARE_AGL_M: 20, AUTOROT_FLARE_SINK_MS: 2.6, AUTOROT_FLARE_SLOW_MS2: 3.5,
+  FAST_BURN_SHARE: 0.35,         // extra fuel burn at top speed over the cruise burn
+  EDGE_WARN_M: 3000,             // the radio warns this far from the edge of the map
+  EDGE_TURN_M: 900,              // and here the helicopter is turned back toward the middle
+  EDGE_STOP_M: 60,
+  STILL_BEFORE_SERVICE_S: 1.5,
+  NO_FUEL_END_S: 3,              // standing with dry tanks away from an open base this long ends the sortie
+};
+
+/** 'land': the automatic approach to the nearest open pad. */
+export const AUTOLAND = {
+  RANGE_M: 2500,
+  CANCEL_STICK: 0.25,            // any input bigger than this takes the helicopter back
+  SPEED_MS: 55, SLOW_MS2: 1.8, MIN_SPEED_MS: 2.5,   // it brakes at this so as to arrive slow
+  GLIDE: 0.1,                    // height over the ground per metre still to go
+  HOVER_AGL_M: 10, MAX_AGL_M: 120,
+  NEAR_M: 25,                    // inside this it stops, turns to the pad's heading and sets down
+  CENTRED_M: 5, SLIDE_MS: 4,                   // sideways creep onto the pad's centre
+  SINK_LIFT: -0.7,
+};
+
+/** Picking a target for the player (model/weapons.js). */
+export const TARGET = {
+  RANGE_M: 9000,
+  ANGLE_WEIGHT_M: 6000,          // a radian off the nose counts like this many metres further away
+  THREAT_BONUS_M: 1500,          // something that can shoot at us counts this much nearer
+  STRIKE_BONUS_M: 600,           // so does something carrying a warhead
+  STICKY_M: 900,                 // the present target is kept unless another beats it by this much
+  RETHINK_S: 0.25,
+  MANUAL_S: 12,                  // after the player picks a target the automatic choice keeps out this long
+};
+
+/** More of the gun, the missiles and the rockets than the tables above carry. */
+export const GUNNERY = {
+  BURSTS_PER_S: 10,
+  TURRET_RATE_RAD_S: 2.2,
+  JAM_CLEAR: 0.6,                // a jammed gun fires again once its heat is below this
+  GROUND_SIZE_M: 6, BOAT_SIZE_M: 8,
+  EVADE_HIT_SHARE: 0.6,          // a weaving drone is this much harder to hit
+  FREE_CONE_RAD: 0.035,          // firing along the nose: what lies this close to the line can be hit
+  FREE_DEPRESS_RAD: 0.03,        // the gun's rest line sits a little under the nose
+  MUZZLE_FORWARD_M: 5, MUZZLE_DOWN_M: 1.6,
+  // share of 12.7 mm damage that gets through armour
+  ARMOUR: { tank: 0.06, btr: 0.45, tor: 0.6, pantsir: 0.6, strela: 0.6, depot: 0.5, ka52: 0.7 },
+};
+export const MISSILE = {
+  AAM_LOCK_ELEV_RAD: 0.7,        // the R-60's seeker is slaved to the sight: it locks this far above or below the nose
+  LOCK_FALL_S: 0.5,              // a broken lock drains in this long
+  LAUNCH_DROP_M: 1.8,
+  LAUNCH_SPEED_MS: 40,           // what the motor adds at once
+  LEAD_MAX_S: 4,
+  ATGM_TURN_G: 12, ATGM_ACCEL_MS2: 260, ATGM_HIT_M: 3,
+  MIN_STEER_SPEED_MS: 120,       // a slow missile turns as if it flew at least this fast (keeps the first moments sane)
+  AAM_POP_M: 6, MISS_POP_M: 5,   // the size of a missile's own burst, for the effect
+  ATGM_LOW_HELI_AGL_M: 60, ATGM_LOW_HELI_SPEED_MS: 15,   // a helicopter hovering this low is a Shturm target
+  LOST_LIFE_S: 2.5,              // a missile that lost its guidance flies on this long, then destroys itself
+  SAM_ACCEL_MS2: 380, SAM_LAUNCH_SPEED_MS: 120,
+  DECOY_LIFE_S: 1.6,
+  ROCKET_AIR_HIT_M: 5,
+  ROCKET_ASSIST_CONE_RAD: 0.14, ROCKET_ASSIST_MIN_M: 300, ROCKET_ASSIST_MAX_M: 2600, ROCKET_ASSIST_ELEV_RAD: 0.22,
+  PIPPER_STEP_S: 0.1,
+};
+export const FLARES = {
+  DECOY_RANGE_M: 2500,           // a heat seeker this close when the flares go rolls against them
+  THROW_MS: 22, SINK_MS2: 5, DRAG_PER_S: 0.8,
+};
+export const WRECK = {
+  KEEP_S: 6,                     // a shot-down aircraft lies burning this long, then is cleared away
+  SINK_S: 8,                     // a boat goes under in this long
+  DRAG_PER_S: 0.35, GRAVITY_MS2: 9.81, MAX_FALL_MS: 70, TUMBLE_RAD_S: 3.2,
+  CRASH_BLAST_M: 10,
+  DEPOT_BLAST_M: 90, DEPOT_DAMAGE: 150,
+};
+/** Strike drones beyond DRONE: the reach of a warhead set off by the kill, and how they fly. */
+export const DRONE_FLIGHT = {
+  // A warhead set off by the kill hurts out to BLAST_M_PER_KG_ROOT * sqrt(kg) * BLAST_REACH: 127 m for a Geran.
+  // (A quarter of the root rule, 16 m, is the blast alone; the fragments and the burning airframe reach much
+  // further, and a danger nobody ever meets is no rule at all.)
+  BLAST_REACH: 2,
+  TURN_RAD_S: 0.32, EVADE_TURN_RAD_S: 0.6,
+  WEAVE_RAD: 0.07, WEAVE_PER_S: 0.23, EVADE_WEAVE_RAD: 0.55, EVADE_WEAVE_PER_S: 0.9,
+  EVADE_DROP_M: 160, EVADE_MIN_ALT_M: 40, EVADE_REAR_RAD: 1.05,   // "behind" is within 60 deg of the tail
+  CLIMB_MS: 8, TERRAIN_FOLLOW_PER_S: 0.6, ALT_GAIN_PER_S: 0.5, LEAST_AGL_M: 15,
+  WAYPOINT_REACH_M: 450,
+  DIVE_TURN_RAD_S: 0.7, DIVE_ACCEL_MS2: 6, IMPACT_NEAR_M: 14, ASSET_HIT_M: 220,
+  LANCET_HUNT_M: 2200, LANCET_ORBIT_M: 700, LANCET_LOITER_S: 25, LANCET_SEES_M: 2600,
+  LANCET_PREY_SPEED_MS: 12, LANCET_PREY_AGL_M: 40, LANCET_BLAST_M: 16, LANCET_DAMAGE: 40,
+  STRIKE_WARN_S: 20, STRIKE_BLAST_M: 140, STRIKE_AGL_M: 40, STRIKE_DAMAGE: 70, STRIKE_SIZE_M: 70,
+};
+/** The Ka-52: how it hunts. Its Igla-V shots fly as SAM.ir. */
+export const KA52 = {
+  DETECT_M: 9000, FORGET_M: 13000, LOOK_EVERY_S: 0.5,
+  MISSILE_RANGE_M: 5000, MISSILE_CONE_RAD: 0.3, MISSILE_RELOAD_S: 14, MISSILES: 4,
+  GUN_RANGE_M: 1400, GUN_CONE_RAD: 0.3,
+  FLARE_DECOY: 0.4, FLARE_RANGE_M: 1800,
+  MAX_INTO_UA_M: 4000,           // it never goes further than this over Ukrainian-held ground
+  TURN_RAD_S: 0.34, PATROL_SHARE: 0.7,
+  MIN_AGL_M: 40, MAX_AGL_M: 250, CLIMB_MS: 9,
+  BREAK_M: 350, EXTEND_S: 13, COOL_OFF_S: 20,
+};
+/** Air defence beyond SAM and GROUND. */
+export const DEFENCE = {
+  EASY_TRACK_FACTOR: 1.6, EASY_RANGE_FACTOR: 0.8, EASY_GUN_FACTOR: 0.6,
+  RADAR_LOW_SHARE: 0.8,          // a radar missile in flight loses the helicopter below this share of the unit's floor
+  TRACK_FALL_PER_S: 1.5,         // a broken track drains this fast
+  GUN_BURST_S: 0.3, GUN_HIT_DAMAGE: 3,
+  GUN_FAR_SHARE: 0.25,           // an anti-aircraft gun at the end of its range does this share of its damage
+  GUN_CROSS_MS: 40,              // crossing its sight at this speed halves it again
+  UNIT_HEIGHT_M: 1.5,            // where our missiles aim on a unit
+  UNIT_TOP_M: 5,                 // the top of a vehicle: what the crew's sight has to see over the ground between
+  IR_SEEKER_UP_M: 2,
+};
+/** What ground control says and when. */
+export const CONTROL = {
+  VECTOR_EVERY_S: 40,
+  EYES_AIR_M: 4500,              // the crew sees aircraft this far (with a clear line)
+  EYES_GROUND_M: 7000,
+  ENTS_PER_STEP: 6,              // how many contacts the picture re-checks each step
+  LOW_M: 500, VERY_LOW_M: 100, MEDIUM_M: 2000,
+};
+/** Placing units: how far from the asked point a spawn may be moved to stand on the right kind of ground. */
+export const SPAWN = { SETTLE_STEP_M: 125, SETTLE_MAX_M: 2500, FORMATION_M: 260, COLUMN_M: 70 };
+
+export const QUIET_RANGE_M = 10000;    // "time x4" is offered only while no known enemy is nearer than this

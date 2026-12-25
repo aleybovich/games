@@ -1,0 +1,240 @@
+// From screen to screen: what each command does (title, briefing, flight, replay, debrief), and what the pilot is
+// told about what happens in the simulation.
+import { applyQuality } from '../engine/gfx.js';
+import { clearFx } from '../engine/fx.js';
+import { clearViews, paintKillMarks } from './views.js';
+import { resetCamera, shakeCamera } from './camera.js';
+import { clearTape, cutTape, easeIn } from './loop.js';
+import { createSim, quiet } from '../model/sim.js';
+import { createHistory, span, restore, poseAt } from '../model/rewind.js';
+import { recordSortie, saveCareer, saveSettings } from '../model/career.js';
+import { AIR, GROUND } from '../model/config.js';
+import { game } from './state.js';
+import { on, emit, msg, banner, flash } from './bus.js';
+import { storage } from './storage.js';
+import { audio } from './audio.js';
+import { openMap, closeMap, isMapOpen } from '../ui/map-ui.js';
+
+const DEBRIEF_AFTER_LOSS_S = 4;       // long enough to see it come down
+const DEBRIEF_AFTER_WIN_S = 2.5;
+const TIPS = 3;
+
+let endTimer = -1;
+let careerBefore = null;              // the career as it was before this sortie was booked, for a rewind that undoes it
+let replayFrom = 'flight';            // the screen the replay was opened from
+let mapOverPause = false;
+
+function setMode(mode) {
+  game.mode = mode;
+  emit('mode', mode);
+}
+function setPaused(paused) {
+  if (game.paused === paused) return;
+  game.paused = paused;
+  emit('paused', paused);
+}
+function cleanStage() {
+  clearFx();
+  clearViews();
+  resetCamera();
+}
+function leaveMap() {
+  if (isMapOpen()) closeMap();
+}
+
+/* ---------- a sortie ---------- */
+function start(missionId) {
+  leaveMap();
+  const { threats, fuel, aim } = game.settings;
+  game.missionId = missionId;
+  game.sim = createSim(game.map, missionId, { seed: (Math.random() * 1e9) | 0, threats, fuel, aim });
+  game.history = createHistory();
+  game.nav = null;
+  game.fast = false;
+  careerBefore = null;
+  endTimer = -1;
+  clearTape();
+  cleanStage();
+  paintKillMarks();
+  setPaused(false);
+  setMode('flight');
+  if (game.career.tips < TIPS) {
+    game.career.tips += 1;
+    saveCareer(storage, game.career);
+    emit('firstflight');
+  }
+}
+function toTitle() {
+  leaveMap();
+  game.sim = null;
+  game.history = null;
+  game.nav = null;
+  game.fast = false;
+  endTimer = -1;
+  setPaused(false);
+  cleanStage();
+  paintKillMarks();
+  setMode('title');
+}
+function bookSortie(result) {
+  if (careerBefore) return;
+  careerBefore = JSON.stringify(game.career);
+  recordSortie(game.career, game.missionId, result === 'won' || game.missionId === 'long-night', game.sim.score, game.sim.kills);
+  saveCareer(storage, game.career);
+}
+/** Every frame of a flight: waits a moment after the end of the mission, then shows the debrief. */
+export function updateFlow(dt) {
+  if (game.mode !== 'flight' || game.paused || endTimer < 0) return;
+  endTimer -= dt;
+  if (endTimer > 0) return;
+  endTimer = -1;
+  leaveMap();
+  setMode('debrief');
+}
+
+/* ---------- the replay ---------- */
+function openReplay() {
+  if (!game.history || !game.sim) return;
+  const { from, to } = span(game.history);
+  if (to - from < 1) return;
+  leaveMap();
+  replayFrom = game.mode === 'debrief' ? 'debrief' : 'flight';
+  Object.assign(game.replay, { from, to, t: from, playing: true, pose: poseAt(game.history, from) });
+  game.fast = false;
+  cleanStage();
+  setPaused(false);
+  setMode('replay');
+}
+function seek(t) {
+  const replay = game.replay;
+  replay.t = Math.min(replay.to, Math.max(replay.from, t));
+  clearFx();                          // smoke and fire belong to the moment they were made in
+}
+function leaveReplay() {
+  cleanStage();
+  if (replayFrom === 'debrief') {
+    setMode('debrief');
+    return;
+  }
+  setMode('flight');
+  setPaused(true);
+}
+/** Fly on from the moment the replay stands at. Whatever came after it never happened. */
+function takeOver() {
+  const state = restore(game.history, game.replay.t);
+  if (!state) return;
+  game.sim = state;
+  cutTape(state.t);
+  if (careerBefore) {
+    game.career = JSON.parse(careerBefore);
+    careerBefore = null;
+    saveCareer(storage, game.career);
+  }
+  endTimer = -1;
+  cleanStage();
+  easeIn();
+  setPaused(false);
+  setMode('flight');
+}
+
+/* ---------- the map, the views, the settings ---------- */
+function toggleMap() {
+  if (isMapOpen()) {
+    closeMap();
+    if (game.mode === 'flight' && !mapOverPause) setPaused(false);
+    else emit('paused', game.paused);
+    mapOverPause = false;
+    return;
+  }
+  if (game.mode !== 'flight') return;
+  mapOverPause = game.paused;
+  openMap();
+  setPaused(true);
+}
+function changeSetting(key, value) {
+  const settings = game.settings;
+  if (settings[key] === value) return;
+  settings[key] = value;
+  saveSettings(storage, settings);
+  if (key === 'sound') audio.setSound(value);
+  if (key === 'quality') {
+    // the ground and the scenery are built for one quality: on the title the page simply starts again with the new one
+    if (game.mode === 'title' && typeof location !== 'undefined' && location.reload) location.reload();
+    else applyQuality(value);
+  }
+  if (game.sim && key in game.sim.options) game.sim.options[key] = value;
+  emit('settings');
+}
+function toggleFast() {
+  game.fast = !game.fast && !!game.sim && quiet(game.sim);
+}
+
+/* ---------- what the pilot is told ---------- */
+const nameOf = kind => (AIR[kind] || GROUND[kind] || { name: kind }).name;
+const WARN_TEXT = {
+  range: 'No shot yet: hold the target near the nose until LOCK',
+  noammo: 'Empty. Land at a base to rearm',
+  gunhot: 'Gun too hot: let it cool',
+  fuel: 'Fuel low. Head for a base',
+};
+let lastWarn = '', lastWarnAt = -9;
+function tellWarning(kind) {
+  const text = WARN_TEXT[kind];
+  if (!text) return;
+  if (kind === lastWarn && game.time - lastWarnAt < 4) return;
+  lastWarn = kind;
+  lastWarnAt = game.time;
+  msg(text, 'warn');
+}
+function onEvent(event) {
+  switch (event.type) {
+    case 'radio': msg(event.text, 'radio'); break;
+    case 'kill': msg(`${nameOf(event.kind)} destroyed  +${event.score}`, 'good'); break;
+    case 'warn': tellWarning(event.kind); break;
+    case 'hit':
+      flash('radial-gradient(ellipse at center,rgba(255,60,50,.05) 30%,rgba(255,40,30,.55) 100%)', Math.min(1, 0.45 + event.dmg / 60));
+      shakeCamera(0.4 + event.dmg / 60);
+      break;
+    case 'explode': {
+      const heli = game.sim.heli;
+      const distance = Math.hypot(event.x - heli.x, event.y - heli.y, event.z - heli.z);
+      shakeCamera(Math.min(1, event.size * 6 / Math.max(20, distance)));
+      break;
+    }
+    case 'service': if (event.done) msg('Rearmed and refuelled. Good to go', 'good'); break;
+    case 'objective': if (event.done) banner('Objective complete', game.sim.mission.objectives[event.index].text); break;
+    case 'end':
+      endTimer = event.result === 'won' ? DEBRIEF_AFTER_WIN_S : DEBRIEF_AFTER_LOSS_S;
+      bookSortie(event.result);
+      break;
+    default: break;
+  }
+}
+
+export function initFlow() {
+  on('cmd:brief', id => {
+    game.missionId = id;
+    if (game.mode !== 'briefing') {
+      cleanStage();
+      setMode('briefing');
+    }
+  });
+  on('cmd:start', start);
+  on('cmd:restart', () => start(game.missionId));
+  on('cmd:title', toTitle);
+  on('cmd:pause', () => { if (game.mode === 'flight') setPaused(true); });
+  on('cmd:resume', () => setPaused(false));
+  on('cmd:map', toggleMap);
+  on('cmd:view', () => {
+    game.view = game.view === 'chase' ? 'cockpit' : 'chase';
+    resetCamera();
+  });
+  on('cmd:fast', toggleFast);
+  on('cmd:rewind', openReplay);
+  on('cmd:replay-seek', seek);
+  on('cmd:replay-back', leaveReplay);
+  on('cmd:takeover', takeOver);
+  on('cmd:nav', point => { game.nav = point || null; });
+  on('cmd:setting', changeSetting);
+  on('sim', onEvent);
+}

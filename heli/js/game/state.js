@@ -1,0 +1,28 @@
+// Everything that is true right now outside the simulation: which screen is up, what the player's hands are doing,
+// the settings. The simulation itself is `game.sim` (model/state.js) and never looks at any of this.
+export const game = {
+  mode: 'title',            // title | briefing | flight | replay | debrief
+  paused: false,
+  time: 0,                  // seconds of real play, for blinking and the title camera
+  map: null,                // the baked map (model/mapdata.js)
+  sim: null,                // the simulation state while a mission is loaded, else null
+  history: null,            // the rewind history (model/rewind.js)
+  missionId: null,
+  settings: null,           // model/career.js: DEFAULT_SETTINGS
+  career: null,             // model/career.js: newCareer()
+  fast: false,              // time runs four times as fast (a long quiet leg)
+  view: 'chase',            // chase | cockpit
+  nav: null,                // { x, z, name }: where the HUD's steering arrow points (a base or a contact picked on the map), or null
+  // the controls as the simulation reads them every step (model/sim.js: stepSim)
+  input: {
+    sx: 0,                  // stick right (+1) / left (-1): turn
+    sy: 0,                  // stick forward (+1: speed up) / back (-1: slow down, then back up)
+    lift: 0,                // climb (+1) / descend (-1)
+    fireGun: false,         // held
+    cmd: [],                // one-shot commands since the last step: 'missile' 'rockets' 'flare' 'target' 'land'
+    stick: false,           // a thumb or the mouse is on the stick (the HUD draws it)
+    keys: {},
+  },
+  replay: { t: 0, from: 0, to: 0, playing: false, pose: null },   // replay: sim time shown now, and the stretch that can be shown
+};
+export const flying = () => game.mode === 'flight' && !game.paused;

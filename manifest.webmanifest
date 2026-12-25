@@ -16,6 +16,7 @@
   ],
   "shortcuts": [
     {"name": "Fjord Floatplane", "url": "seaplane/", "icons": [{"src": "seaplane/icons/icon-192.png", "sizes": "192x192", "type": "image/png"}]},
-    {"name": "Starward", "url": "starward/", "icons": [{"src": "starward/icons/icon-192.png", "sizes": "192x192", "type": "image/png"}]}
+    {"name": "Starward", "url": "starward/", "icons": [{"src": "starward/icons/icon-192.png", "sizes": "192x192", "type": "image/png"}]},
+    {"name": "Shahed Hunter", "url": "heli/", "icons": [{"src": "heli/icons/icon-192.png", "sizes": "192x192", "type": "image/png"}]}
   ]
 }

@@ -1,0 +1,12 @@
+{
+  "name": "shahed-hunter",
+  "private": true,
+  "description": "Shahed Hunter: test and tool scripts. The game itself is a static site with no build step and no dependencies.",
+  "type": "module",
+  "scripts": {
+    "test": "npm run test:unit",
+    "test:unit": "node --test \"tests/unit/**/*.test.js\"",
+    "precache": "node tools/gen-precache.mjs",
+    "precache:check": "node tools/gen-precache.mjs --check"
+  }
+}

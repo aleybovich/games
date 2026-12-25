@@ -1,0 +1,142 @@
+// The cameras: the chase view behind the helicopter, the view from the front seat, the replay camera that keeps
+// both the helicopter and whatever was hunting it in the picture, and the slow orbit behind the title.
+import { THREE } from '../engine/three.js';
+import { gfx, baseFov } from '../engine/gfx.js';
+import { clamp, lerp, angleDelta } from '../model/rng.js';
+import { game } from './state.js';
+
+const CHASE_BACK_M = 24, CHASE_UP_M = 6.2;
+const CHASE_LOOK_AHEAD_M = 60, CHASE_LOOK_UP_M = 3;
+const CHASE_TURN_PER_S = 3.4;         // how fast the camera swings round behind a turning helicopter
+const CHASE_PITCH_SHARE = 0.35;       // how much of the helicopter's own pitch the view takes on
+const SPEED_PULLBACK_M = 7;           // further back at full speed
+const SPEED_FOV_DEG = 7;
+const TOP_SPEED_MS = 89;
+const SEAT_UP_M = 1.05, SEAT_FORWARD_M = 6.4;    // the gunner's place, ahead of everything that could block the view
+const GROUND_CLEAR_M = 2.2;
+const REPLAY_BACK_M = 34, REPLAY_UP_M = 9;
+const REPLAY_TURN_PER_S = 1.6;
+const THREAT_NEAR_M = 6000;
+const SHAKE_FADE_PER_S = 1.7;
+const ENEMY_SHOTS = { samRadar: true, samIr: true, r60ru: true };
+
+const view = { yaw: 0, pitch: 0, back: CHASE_BACK_M, ready: false, shake: 0, replayYaw: 0, orbit: 0 };
+const eye = new THREE.Vector3(), look = new THREE.Vector3();
+
+/** Forgets where the camera was: the next frame starts right behind the helicopter. */
+export function resetCamera() {
+  view.ready = false;
+  view.shake = 0;
+}
+export function shakeCamera(amount) {
+  view.shake = Math.min(1.4, Math.max(view.shake, amount));
+}
+
+function keepOffGround(point) {
+  const floor = game.map.heightAt(point.x, point.z) + GROUND_CLEAR_M;
+  if (point.y < floor) point.y = floor;
+}
+function setFov(target, dt) {
+  const { camera } = gfx;
+  const next = dt > 0 ? lerp(camera.fov, target, Math.min(1, dt * 3)) : target;
+  if (Math.abs(next - camera.fov) < 0.01) return;
+  camera.fov = next;
+  camera.updateProjectionMatrix();
+}
+function applyShake(dt, time) {
+  if (view.shake <= 0) return;
+  view.shake = Math.max(0, view.shake - dt * SHAKE_FADE_PER_S);
+  const a = view.shake * view.shake;
+  gfx.camera.rotateX(Math.sin(time * 71) * 0.022 * a);
+  gfx.camera.rotateY(Math.sin(time * 57 + 1) * 0.018 * a);
+  gfx.camera.rotateZ(Math.sin(time * 49 + 2) * 0.026 * a);
+}
+
+function chase(heli, dt) {
+  if (!view.ready) {
+    view.yaw = heli.yaw;
+    view.pitch = 0;
+    view.back = CHASE_BACK_M;
+    view.ready = true;
+  }
+  const ease = 1 - Math.exp(-dt * CHASE_TURN_PER_S);
+  view.yaw += angleDelta(view.yaw, heli.yaw) * ease;
+  view.pitch += (heli.pitch * CHASE_PITCH_SHARE - view.pitch) * ease;
+  const speedShare = clamp(Math.abs(heli.speed) / TOP_SPEED_MS, 0, 1);
+  view.back += (CHASE_BACK_M + SPEED_PULLBACK_M * speedShare - view.back) * ease;
+  const fx = Math.sin(view.yaw), fz = -Math.cos(view.yaw);
+  eye.set(heli.x - fx * view.back, heli.y + CHASE_UP_M - view.pitch * view.back, heli.z - fz * view.back);
+  keepOffGround(eye);
+  look.set(heli.x + fx * CHASE_LOOK_AHEAD_M, heli.y + CHASE_LOOK_UP_M + view.pitch * CHASE_LOOK_AHEAD_M, heli.z + fz * CHASE_LOOK_AHEAD_M);
+  gfx.camera.position.copy(eye);
+  gfx.camera.up.set(0, 1, 0);
+  gfx.camera.lookAt(look);
+  gfx.camera.rotateZ(-heli.roll * 0.12);        // the horizon leans a little with the turn
+  setFov(baseFov() + SPEED_FOV_DEG * speedShare, dt);
+}
+
+function seat(heli, dt) {
+  view.ready = false;
+  const { camera } = gfx;
+  camera.rotation.set(heli.pitch, -heli.yaw, -heli.roll, 'YXZ');
+  eye.set(0, SEAT_UP_M, -SEAT_FORWARD_M).applyQuaternion(camera.quaternion);
+  camera.position.set(heli.x + eye.x, heli.y + eye.y, heli.z + eye.z);
+  setFov(baseFov() + 4, dt);
+}
+
+/** The bearing from the helicopter to the nearest thing that is after it, or null. */
+function threatYaw(pose) {
+  const heli = pose.heli;
+  let best = THREAT_NEAR_M, found = null;
+  for (const shot of pose.shots) {
+    if (!ENEMY_SHOTS[shot.kind]) continue;
+    const distance = Math.hypot(shot.x - heli.x, shot.y - heli.y, shot.z - heli.z) * 0.25;    // a missile matters more than who fired it
+    if (distance < best) { best = distance; found = shot; }
+  }
+  for (const ent of pose.ents) {
+    if (!ent.alive || ent.side !== 'ru') continue;
+    const distance = Math.hypot(ent.x - heli.x, ent.y - heli.y, ent.z - heli.z);
+    if (distance < best) { best = distance; found = ent; }
+  }
+  return found ? Math.atan2(found.x - heli.x, -(found.z - heli.z)) : null;
+}
+function replay(pose, dt) {
+  const heli = pose.heli;
+  const threat = threatYaw(pose);
+  const want = threat === null ? heli.yaw + 0.5 : threat + 0.22;     // a little to the side, so the helicopter does not hide the threat
+  if (!view.ready) { view.replayYaw = want; view.ready = true; }
+  view.replayYaw += angleDelta(view.replayYaw, want) * (1 - Math.exp(-dt * REPLAY_TURN_PER_S));
+  const fx = Math.sin(view.replayYaw), fz = -Math.cos(view.replayYaw);
+  eye.set(heli.x - fx * REPLAY_BACK_M, heli.y + REPLAY_UP_M, heli.z - fz * REPLAY_BACK_M);
+  keepOffGround(eye);
+  look.set(heli.x + fx * 30, heli.y + 1, heli.z + fz * 30);
+  gfx.camera.position.copy(eye);
+  gfx.camera.up.set(0, 1, 0);
+  gfx.camera.lookAt(look);
+  setFov(baseFov(), dt);
+}
+function title(heli, dt) {
+  view.orbit += dt * 0.045;
+  const angle = heli.yaw + 2.45 + Math.sin(view.orbit) * 0.5;
+  const back = 27;
+  eye.set(heli.x + Math.sin(angle) * back, heli.y + 1.5 + Math.sin(view.orbit * 0.7) * 2.5, heli.z - Math.cos(angle) * back);
+  keepOffGround(eye);
+  gfx.camera.position.copy(eye);
+  gfx.camera.up.set(0, 1, 0);
+  // the helicopter stands to the right of the title's words (in the middle of an upright screen)
+  const aside = innerWidth > innerHeight ? 8 : 0;
+  look.set(heli.x + Math.cos(angle) * aside, heli.y + 0.5, heli.z + Math.sin(angle) * aside);
+  gfx.camera.lookAt(look);
+  setFov(46, 0);
+  view.ready = false;
+}
+
+/** Places the camera for this frame. `pose` is the simulation state, or a replay's pose: anything with heli, ents, shots. */
+export function updateCamera(pose, dt, time) {
+  if (game.mode === 'replay') replay(pose, dt);
+  else if (game.mode === 'title' || game.mode === 'briefing') title(pose.heli, dt);
+  else if (game.view === 'cockpit' && pose.heli.alive) seat(pose.heli, dt);
+  else chase(pose.heli, dt);
+  if (game.mode === 'flight') applyShake(dt, time);
+  gfx.camera.updateMatrixWorld();
+}

@@ -1,0 +1,82 @@
+// The real places on the map: towns, the things worth defending, the airfields. Pure data.
+// Coordinates are [latitude, longitude] from public maps, good to a kilometre or two. Who holds a place follows the
+// front of 24 December 2026 (DeepStateMap); the occupied-ground picture in data/aux.png is the authority in play.
+import { place } from './geo.js';
+
+const at = (lat, lon) => place(lat, lon);
+
+/** Towns for the map's labels. size 3: city, 2: town, 1: village. held: 'ua' or 'ru'. */
+export const TOWNS = [
+  { name: 'Odesa', size: 3, held: 'ua', ...at(46.4825, 30.7233) },
+  { name: 'Mykolaiv', size: 3, held: 'ua', ...at(46.9750, 31.9946) },
+  { name: 'Kherson', size: 3, held: 'ua', ...at(46.6354, 32.6169) },
+  { name: 'Chornomorsk', size: 2, held: 'ua', ...at(46.3017, 30.6569) },
+  { name: 'Pivdenne', size: 2, held: 'ua', ...at(46.6222, 31.1011) },
+  { name: 'Ochakiv', size: 2, held: 'ua', ...at(46.6128, 31.5494) },
+  { name: 'Bilhorod-Dnistrovskyi', size: 2, held: 'ua', ...at(46.1900, 30.3450) },
+  { name: 'Snihurivka', size: 1, held: 'ua', ...at(47.0756, 32.8053) },
+  { name: 'Beryslav', size: 1, held: 'ua', ...at(46.8414, 33.4283) },
+  { name: 'Stanislav', size: 1, held: 'ua', ...at(46.5708, 32.1464) },
+  { name: 'Koblevo', size: 1, held: 'ua', ...at(46.6686, 31.2169) },
+  { name: 'Dobroslav', size: 1, held: 'ua', ...at(46.8236, 30.9408) },
+  { name: 'Berezanka', size: 1, held: 'ua', ...at(46.8536, 31.3917) },
+  { name: 'Posad-Pokrovske', size: 1, held: 'ua', ...at(46.8000, 32.3300) },
+  { name: 'Nova Kakhovka', size: 2, held: 'ru', ...at(46.7547, 33.3486) },
+  { name: 'Kakhovka', size: 2, held: 'ru', ...at(46.8136, 33.4869) },
+  { name: 'Oleshky', size: 2, held: 'ru', ...at(46.6228, 32.7164) },
+  { name: 'Hola Prystan', size: 2, held: 'ru', ...at(46.5208, 32.5236) },
+  { name: 'Skadovsk', size: 2, held: 'ru', ...at(46.1161, 32.9122) },
+  { name: 'Kalanchak', size: 1, held: 'ru', ...at(46.2556, 33.2906) },
+  { name: 'Chaplynka', size: 1, held: 'ru', ...at(46.3650, 33.5400) },
+  { name: 'Lazurne', size: 1, held: 'ru', ...at(46.0833, 32.5167) },
+  { name: 'Zaliznyi Port', size: 1, held: 'ru', ...at(46.1200, 32.2900) },
+  { name: 'Krynky', size: 1, held: 'ru', ...at(46.7300, 33.0900) },
+  { name: 'Kinburn Spit', size: 1, held: 'ru', ...at(46.5500, 31.5900) },
+];
+
+/** What the drones come for. hp is how many hits it stands before the mission is lost over it. */
+export const ASSETS = [
+  { id: 'odesa-port', name: 'Odesa port', kind: 'port', hp: 6, ...at(46.4950, 30.7450) },
+  { id: 'chornomorsk-port', name: 'Chornomorsk port', kind: 'port', hp: 5, ...at(46.3300, 30.6600) },
+  { id: 'pivdennyi-port', name: 'Pivdennyi port', kind: 'port', hp: 5, ...at(46.6100, 31.0100) },
+  { id: 'mykolaiv-port', name: 'Mykolaiv port', kind: 'port', hp: 5, ...at(46.9500, 31.9700) },
+  { id: 'varvarivskyi-bridge', name: 'Varvarivskyi bridge', kind: 'bridge', hp: 4, ...at(46.9850, 31.9650) },
+  { id: 'mykolaiv-power', name: 'Mykolaiv heat and power plant', kind: 'power', hp: 4, ...at(46.9400, 32.0400) },
+  { id: 'kherson-power', name: 'Kherson heat and power plant', kind: 'power', hp: 4, ...at(46.6500, 32.5800) },
+  { id: 'odesa-power', name: 'Odesa substation', kind: 'power', hp: 4, ...at(46.5300, 30.6900) },
+  { id: 'ochakiv-harbour', name: 'Ochakiv harbour', kind: 'port', hp: 4, ...at(46.6050, 31.5450) },
+];
+
+/**
+ * Friendly bases. 'airbase' is a real airfield; 'farp' is a forward arming and refuelling point (ours are made up:
+ * real ones are not published). headingDeg is the way a parked helicopter faces.
+ */
+export const BASES = [
+  { id: 'kulbakino', name: 'Kulbakino', kind: 'airbase', headingDeg: 60, ...at(46.9380, 32.1000) },
+  { id: 'shkilnyi', name: 'Odesa Shkilnyi', kind: 'airbase', headingDeg: 340, ...at(46.4268, 30.6765) },
+  { id: 'mykolaiv-airport', name: 'Mykolaiv airport', kind: 'airbase', headingDeg: 50, ...at(47.0580, 31.9200) },
+  { id: 'farp-koblevo', name: 'FARP Koblevo', kind: 'farp', headingDeg: 120, ...at(46.7050, 31.2300) },
+  { id: 'farp-ochakiv', name: 'FARP Ochakiv', kind: 'farp', headingDeg: 150, ...at(46.6600, 31.5700) },
+  { id: 'farp-stanislav', name: 'FARP Stanislav', kind: 'farp', headingDeg: 100, ...at(46.6300, 32.1300) },
+  { id: 'farp-snihurivka', name: 'FARP Snihurivka', kind: 'farp', headingDeg: 140, ...at(47.0300, 32.7600) },
+];
+
+/** Russian-held places that missions build on. Positions of air defence are game design, not published fact. */
+export const ENEMY_SITES = [
+  { id: 'kinburn', name: 'Kinburn Spit', ...at(46.5450, 31.6200) },
+  { id: 'hola-prystan', name: 'Hola Prystan', ...at(46.5208, 32.5236) },
+  { id: 'oleshky', name: 'Oleshky', ...at(46.6000, 32.7400) },
+  { id: 'skadovsk-airfield', name: 'Skadovsk airfield', ...at(46.1300, 32.9100) },
+  { id: 'lazurne', name: 'Lazurne', ...at(46.0900, 32.5300) },
+  { id: 'nova-kakhovka', name: 'Nova Kakhovka', ...at(46.7450, 33.3400) },
+  { id: 'chaplynka', name: 'Chaplynka airfield', ...at(46.3700, 33.5000) },
+];
+
+/** Where waves enter the box: out at sea to the south-east (from Crimea) and from the east (from the Azov coast). */
+export const ENTRIES = {
+  seaSouth: at(46.03, 31.90),
+  seaSouthEast: at(46.04, 32.35),
+  crimea: at(46.02, 33.30),
+  east: at(46.55, 33.58),
+  northEast: at(46.95, 33.58),
+};
