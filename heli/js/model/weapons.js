@@ -501,7 +501,7 @@ function fireFlares(state) {
 // ---- the gun ----------------------------------------------------------------------------------------------------
 
 /** The chance one round hits something `sizeM` across at `range` when the aim is `miss` radians off it. */
-function hitChance(sizeM, range, miss) {
+export function hitChance(sizeM, range, miss) {
   const half = sizeM / 2 / Math.max(range, 1);
   const spreadSq = GUN.DISPERSION_RAD * GUN.DISPERSION_RAD;
   const onAim = 1 - Math.exp(-(half * half) / (2 * spreadSq));
