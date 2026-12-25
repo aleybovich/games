@@ -69,7 +69,7 @@ heli/
     map-ui.js              the tactical map and the HUD's radar scope
   tools/bake-map.py        bakes data/ from open geodata (development)
   tools/gen-precache.mjs   regenerates the offline file lists
-  tests/unit/              Node tests of the models
+  tests/unit/              Node tests of the models (and hud-paint: the real HUD painter against a pen that takes notes)
   tests/harness/           pictures and play: in a real browser, and the whole game without one (section 9)
   docs/                    this file and PLAN.md
 ```
@@ -307,7 +307,10 @@ dozen screen sizes for overlaps. Menus and the map are DOM panels and a 2D canva
   carries the place as `layout.heli` (the box its body, wings and tail fill, nose down as it flies)
   and `layout.heliShare`, and says so on the bus (`layout`) each time it is worked out;
   `game/camera.js` aims by that share (`chaseLookDown`) whatever the field of view and the pull-back
-  at speed, so the helicopter stays put and the horizon moves. Nothing is put on the box: the unit
+  at speed, so the helicopter stays put and the horizon moves. The eye rides up as the nose goes
+  down but hardly down as it comes up, and slow and low (or let down by the landing aid) it is 2 m
+  higher: the nose comes up to brake for a landing, and the pad must not hide behind the
+  helicopter just then. Nothing is put on the box: the unit
   test checks every screen, and the painter claims it (with the speed, the height, the scope and its
   buttons, the line of words, everything that is pressed and the nose mark) before any label in the
   view is written, so none is written over it. Words that find their place
@@ -315,11 +318,18 @@ dozen screen sizes for overlaps. Menus and the map are DOM panels and a 2D canva
   its bracket, over it or under it, and for a target that stands right on the helicopter to beside
   the helicopter; `LOCK` and `IN RANGE` follow; a missile's distance goes over or beside it. Where
   nothing is free the mark stands without words. The arrows to things out of view run on a circle
-  round the helicopter (`ringR`; on a narrow screen they come in to stand between it and the speed
-  or the height), their words outside the circle or, where that is taken, a step along it or right
-  under the arrow; the bottom of that circle would run among the buttons, so an arrow to something
-  behind stands on a floor instead (`ringFloor`), beside the helicopter with its words beside it.
-  The target's arrow is painted before the nav point's, so it has the first choice.
+  round the helicopter (`model/hud-layout.js: arrowPlace`, `ringR`; on a narrow screen they come in
+  to stand between it and the speed or the height), their words outside the circle or, where that
+  is taken, a step along it or right under the arrow. Something behind the camera is projected
+  mirrored about the middle of the screen, which with the helicopter low on the screen says nothing
+  true about up and down, so its arrow only says "turn round", by the shorter way: straight down
+  for dead astern, level for abeam, never up, however high the thing is. The bottom of the circle
+  would run among the buttons, so an arrow that points down stands on a floor instead
+  (`ringFloor`), beside the helicopter with its words beside it. Two arrows never share a spot: the
+  later one stands over the earlier (the target's is painted first and has the first choice, the
+  nav point's next, a missile's last and on top). The buttons' own boxes (`layout.pressed`) are
+  kept free of words one by one and whatever they overlap: `reserve` keeps a patch, `claim` asks
+  for one.
 - **Bare where it can be.** Speed and height are outlined numbers over a small unit, left and right
   of the helicopter and level with it, on the ground and not in the sky (a small phone on its side
   has them on the horizon, over the resting thumb); fuel and hull are two thin bars; the heading tape is a slim strip. Only what is

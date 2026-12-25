@@ -8,7 +8,7 @@
 import { THREE } from '../engine/three.js';
 import { gfx, IS_TOUCH } from '../engine/gfx.js';
 import { HELI, GUN, FLARE, FLIGHT, AIR, GROUND } from '../model/config.js';
-import { flightLayout } from '../model/hud-layout.js';
+import { flightLayout, arrowPlace } from '../model/hud-layout.js';
 import { rocketImpactPoint, rocketAirShot } from '../model/weapons.js';
 import { STICK } from '../model/stick.js';
 import { game } from '../game/state.js';
@@ -169,39 +169,26 @@ function outlined(str, x, y, color, font, align) {
  * Room for words in the view: each label out there claims the patch it covers, and one that would land on a patch
  * already claimed is left out (its mark is still drawn). The most important labels are painted first.
  */
-const MAX_PATCHES = 28, LETTER_W = 6.2;
+const MAX_PATCHES = 44, LETTER_W = 6.2;
 const patches = new Float64Array(MAX_PATCHES * 4);
 let patchCount = 0;
+/** Keeps a patch whatever is there already: the instruments' and the buttons' own places, of which some overlap. */
+function reserve(x, y, w, h) {
+  if (patchCount >= MAX_PATCHES) return;
+  patches[patchCount * 4] = x;
+  patches[patchCount * 4 + 1] = y;
+  patches[patchCount * 4 + 2] = w;
+  patches[patchCount * 4 + 3] = h;
+  patchCount += 1;
+}
+function reserveBox(b) { reserve(b.x, b.y, b.w, b.h); }
+/** Takes a patch for a label, if nothing has it yet: false when something has. */
 function claim(x, y, w, h) {
   for (let i = 0; i < patchCount * 4; i += 4) {
     if (x < patches[i] + patches[i + 2] && x + w > patches[i] && y < patches[i + 1] + patches[i + 3] && y + h > patches[i + 1]) return false;
   }
-  if (patchCount < MAX_PATCHES) {
-    patches[patchCount * 4] = x;
-    patches[patchCount * 4 + 1] = y;
-    patches[patchCount * 4 + 2] = w;
-    patches[patchCount * 4 + 3] = h;
-    patchCount += 1;
-  }
+  reserve(x, y, w, h);
   return true;
-}
-function claimBox(b) { claim(b.x, b.y, b.w, b.h); }
-const WEAPON_BUTTONS = ['gun', 'msl', 'rkt', 'flr', 'tgt'];
-/** What is pressed is no place for words either: the context button, the lift pair, the weapon buttons (or the line of counts). */
-function claimButtons(L) {
-  if (L.ctx) claimBox(L.ctx);
-  if (L.ammo) claimBox(L.ammo);
-  if (!L.gun) return;
-  claim(L.liftUp.x, L.liftUp.y, L.liftUp.w, L.liftDown.y + L.liftDown.h - L.liftUp.y);
-  let left = L.W, top = L.H, right = 0, bottom = 0;
-  for (let i = 0; i < WEAPON_BUTTONS.length; i++) {
-    const b = L[WEAPON_BUTTONS[i]];
-    left = Math.min(left, b.x);
-    top = Math.min(top, b.y);
-    right = Math.max(right, b.x + b.w);
-    bottom = Math.max(bottom, b.y + b.h);
-  }
-  claim(left, top, right - left, bottom - top);
 }
 const wordsWidth = letters => letters * LETTER_W * labelZoom;
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
@@ -373,9 +360,9 @@ function paintNose(L, heli, project, time) {
 }
 
 /**
- * An arrow on the circle round the helicopter, pointing at something that is out of view. The helicopter is low on
- * the screen, so the bottom of that circle would run among the buttons or off the screen: an arrow that points down
- * there (at something behind) stands on the floor the layout gives it (`ringFloor`), beside the helicopter. Its
+ * An arrow on the circle round the helicopter, pointing at something that is out of view. Where it stands and which
+ * way it points is model/hud-layout.js: arrowPlace (something behind is always "turn round", never up; an arrow
+ * that points down stands on a floor over the buttons, beside the helicopter; two arrows never share a spot). Its
  * words (a note, and a title over it) stand outside the circle, so they never come onto the helicopter: straight out
  * from the arrow (beside it, for one on the floor), or where that place is taken (the speed, the height, a button,
  * another arrow's words) a step or two along the circle to either side, or right under the arrow or over it (an
@@ -389,36 +376,11 @@ function arrowWords(L, tx, ty, half, tall, row, note, noteFont, title, color) {
   label(note, tx, ty + (title ? row / 2 : 0), title ? C.ink : color, noteFont || F.note, 'center');
   return true;
 }
+const arrowsPlaced = [];              // this frame's arrows, for model/hud-layout.js: arrowPlace
+const arrowAt = { x: 0, y: 0, dx: 0, dy: 1, floored: false };
 function edgeArrow(L, p, color, size, note, noteFont, title) {
-  const cx = L.heli.x + L.heli.w / 2, cy = L.heli.y + L.heli.h / 2;      // the middle of the helicopter's place
-  let dx = p.x - cx, dy = p.y - cy;
-  if (p.behind) {
-    dx = -dx;
-    dy = -dy;
-  }
-  let length = Math.hypot(dx, dy);
-  if (length < 1) {
-    dx = 0;
-    dy = 1;
-    length = 1;
-  }
-  dx /= length;
-  dy /= length;
-  // on a narrow screen the circle runs through the speed and the height: there the arrow comes in, to stand between
-  // the number and the helicopter
-  let r = L.ringR;
-  const beside = dx > 0 ? L.alt : L.speed;
-  if (cy + dy * r + size > beside.y && cy + dy * r - size < beside.y + beside.h) {
-    const room = dx > 0 ? beside.x - cx : cx - beside.x - beside.w;
-    if (Math.abs(dx) * r + size > room) r = Math.max((room - size - 1) / Math.abs(dx), L.heli.w / 2 + size * 0.6 + 2);
-  }
-  let x = cx + dx * r, y = cy + dy * r;
-  const floored = y > L.ringFloor;
-  if (floored) {
-    const aside = L.heli.w / 2 + size + 4;
-    y = L.ringFloor;
-    if (Math.abs(x - cx) < aside) x = cx + (dx < 0 ? -aside : aside);
-  }
+  const { x, y, dx, dy, floored } = arrowPlace(L, p, size, arrowsPlaced, arrowAt);
+  const cx = L.heli.x + L.heli.w / 2;
   const nx = -dy, ny = dx;
   g.beginPath();
   g.moveTo(x + dx * size, y + dy * size);
@@ -431,8 +393,8 @@ function edgeArrow(L, p, color, size, note, noteFont, title) {
   g.lineWidth = 1;
   g.strokeStyle = C.halo;
   g.stroke();
+  reserve(x - size, y - size, size * 2, size * 2);       // no words on this arrow
   if (!note) return;
-  claim(x - size, y - size, size * 2, size * 2);         // no other arrow's words on this arrow
   const row = 11 * labelZoom, out = size + 13 * labelZoom + (title ? row / 2 : 0);
   const half = wordsWidth(Math.max(note.length, title ? title.length : 0)) / 2 + 6;
   const tall = (title ? row * 2 : row) + 4, step = tall + 4;
@@ -1082,12 +1044,12 @@ function paintAmmo(L, sim, time) {
   g.restore();
 }
 
-/** Under the helicopter, while it stands on the ground or lets itself down: what it is doing, and what to press. */
 /** The helicopter has something to say about itself: it is on the ground, or on its way down to it. */
 function noteShows(heli) {
   if (!heli.alive || (!heli.landed && !heli.landing)) return false;
   return !(heli.landed && heli.baseId && heli.serviceOn);         // the context button counts the rearming
 }
+/** By the helicopter (`layout.note`), while it stands on the ground or lets itself down: what it is doing, and what to press. */
 function paintNote(L, sim) {
   const heli = sim.heli, b = L.note;
   if (!noteShows(heli)) return;
@@ -1370,16 +1332,18 @@ export function paintHud(context, layout, game, project, time) {
     const outside = game.view !== 'cockpit';
     if (!outside) paintLadder(L, heli, project);         // seen from outside, the helicopter itself shows how it leans
     // the instruments' own places first (and the helicopter's), then the marks in order of what matters most
+    // (kept whatever overlaps: on a small phone the weapon buttons' boxes do)
     patchCount = 0;
-    claimBox(L.speed);
-    claimBox(L.alt);
-    claim(L.scope.x, L.scope.y, L.scope.w, L.mapTag.y + L.mapTag.h - L.scope.y);       // the scope with its two buttons
-    claimBox(L.log);
-    if (outside) claimBox(L.heli);
-    claimButtons(L);
-    if (noteShows(heli)) claimBox(L.note);
+    arrowsPlaced.length = 0;
+    reserveBox(L.speed);
+    reserveBox(L.alt);
+    reserve(L.scope.x, L.scope.y, L.scope.w, L.mapTag.y + L.mapTag.h - L.scope.y);     // the scope with its two buttons
+    reserveBox(L.log);
+    if (outside) reserveBox(L.heli);
+    for (let i = 0; i < L.pressed.length; i++) reserveBox(L.pressed[i]);        // what is pressed is no place for words either
+    if (noteShows(heli)) reserveBox(L.note);
     noseAt(L, heli, project);
-    claim(R.x - 20, R.y - 12, 40, 20);                   // the nose mark: the target is often right beside it
+    reserve(R.x - 20, R.y - 12, 40, 20);                 // the nose mark: the target is often right beside it
     paintTarget(L, sim, project, time);
     if (game.nav) paintNav(L, sim, game.nav, game.map, project);
     paintContacts(L, sim, project);

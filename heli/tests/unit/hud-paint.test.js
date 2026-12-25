@@ -1,0 +1,198 @@
+// The flight HUD as it is really painted (js/ui/hud.js: paintHud), against a pen that only takes notes: the arrow
+// to something astern says "turn round" however high the thing is, arrows never stand on one spot, and no label is
+// written on a button, whatever the screen.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { useThreeInNode } from '../harness/three-cache.mjs';
+
+useThreeInNode();                          // js/ui/hud.js imports the engine's three.js for its vector maths
+const { paintHud, setScopePainter } = await import('../../js/ui/hud.js');
+const { flightLayout } = await import('../../js/model/hud-layout.js');
+const { CHASE, restFovDeg, chaseLookDown } = await import('../../js/model/framing.js');
+const { newState, newEntity, newShot } = await import('../../js/model/state.js');
+
+const DEG = Math.PI / 180;
+const GROUND_M = 20;
+
+/** A 2D context that draws nothing and remembers the words written and the outlines filled. */
+function notingPen() {
+  const state = { font: '11px x', textAlign: 'left', fillStyle: '' };
+  const words = [], shapes = [];
+  let path = [];
+  const does = {
+    beginPath() { path = []; },
+    moveTo(x, y) { path.push([x, y]); },
+    lineTo(x, y) { path.push([x, y]); },
+    fill() { shapes.push({ points: path.slice(), color: state.fillStyle }); },
+    measureText: str => ({ width: String(str).length * 6 }),
+    fillText(str, x, y) {
+      const px = Number((/(\d+(?:\.\d+)?)px/.exec(state.font) || [0, 11])[1]);
+      const wide = String(str).length * px * 0.5;       // on the narrow side: the test is of where words go, not of the font
+      const left = state.textAlign === 'center' ? x - wide / 2 : state.textAlign === 'right' ? x - wide : x;
+      words.push({ str: String(str), x: left, y: y - px * 0.7, w: wide, h: px * 0.7 });
+    },
+    createLinearGradient: () => ({ addColorStop() {} }),
+    createRadialGradient: () => ({ addColorStop() {} }),
+  };
+  const pen = new Proxy(state, {
+    get: (target, name) => (name in does ? does[name] : name in target ? target[name] : () => {}),
+    set: (target, name, value) => { target[name] = value; return true; },
+  });
+  return { pen, words, shapes };
+}
+
+/** The chase camera at rest behind a level helicopter, as game/camera.js aims it: a projection, and its inverse. */
+function camera(heli, layout) {
+  const { W, H } = layout;
+  const fov = restFovDeg(W, H), tan = Math.tan(fov * DEG / 2), aspect = W / H;
+  const yaw = heli.yaw, pitch = -chaseLookDown(Math.atan2(CHASE.UP_M, CHASE.BACK_M), fov, layout.heliShare);
+  const eye = { x: heli.x - Math.sin(yaw) * CHASE.BACK_M, y: heli.y + CHASE.UP_M, z: heli.z + Math.cos(yaw) * CHASE.BACK_M };
+  const f = { x: Math.sin(yaw) * Math.cos(pitch), y: Math.sin(pitch), z: -Math.cos(yaw) * Math.cos(pitch) };
+  const r = { x: Math.cos(yaw), y: 0, z: Math.sin(yaw) };
+  const u = { x: r.y * f.z - r.z * f.y, y: r.z * f.x - r.x * f.z, z: r.x * f.y - r.y * f.x };
+  function project(x, y, z, out) {
+    const dx = x - eye.x, dy = y - eye.y, dz = z - eye.z;
+    const depth = dx * f.x + dy * f.y + dz * f.z;
+    const sx = dx * r.x + dy * r.y + dz * r.z, sy = dx * u.x + dy * u.y + dz * u.z;
+    const w = Math.abs(depth) < 1e-6 ? 1e-6 : depth;      // dividing by a negative depth mirrors the point, as three.js does
+    out.x = (sx / (w * tan * aspect) * 0.5 + 0.5) * W;
+    out.y = (-sy / (w * tan) * 0.5 + 0.5) * H;
+    out.behind = depth < 1;
+    return out;
+  }
+  /** The point `depth` metres into the picture that is seen at (sx, sy) on the screen. */
+  function seenAt(sx, sy, depth) {
+    const a = (sx / W * 2 - 1) * tan * aspect * depth, b = -(sy / H * 2 - 1) * tan * depth;
+    return { x: eye.x + f.x * depth + r.x * a + u.x * b, y: eye.y + f.y * depth + r.y * a + u.y * b, z: eye.z + f.z * depth + r.z * a + u.z * b };
+  }
+  return { project, seenAt };
+}
+
+/** A point `distance` metres from the helicopter, `offDeg` right of its nose, `up` metres over it. */
+function around(heli, distance, offDeg, up) {
+  const bearing = heli.yaw + offDeg * DEG;
+  return { x: heli.x + Math.sin(bearing) * distance, y: heli.y + up, z: heli.z - Math.cos(bearing) * distance };
+}
+function drone(sim, kind, at) {
+  const e = newEntity(sim.nextId++, kind, 'air', 'ru');
+  Object.assign(e, at, { speed: 50, seen: true, known: true, hp: 20, maxHp: 20 });
+  sim.ents.push(e);
+  return e;
+}
+function flight(screen) {
+  const layout = flightLayout(screen);
+  const sim = newState(7);
+  Object.assign(sim.heli, { x: 1200, z: -800, y: GROUND_M + 120, agl: 118, yaw: 40 * DEG, speed: 50, pitch: 0, roll: 0, landed: false, rotor: 1 });
+  sim.mission = { id: 'm1', phase: 1, t: 60, objectives: [{ text: 'Shoot down every Geran', done: false, failed: false }], result: '' };
+  const game = {
+    mode: 'flight', paused: false, time: 10.1, view: 'chase', sim, map: { heightAt: () => GROUND_M }, settings: { fuel: 'game', leftHand: !!screen.leftHand },
+    nav: null, input: { stick: false, stickX: 0, stickY: 0, knobX: 0, knobY: 0 }, replay: { t: 0, from: 0, to: 0, playing: false },
+  };
+  return { layout, sim, game, heli: sim.heli, cam: camera(sim.heli, layout) };
+}
+function paint(scene, time = 10.1) {
+  const noted = notingPen();
+  setScopePainter(null);
+  paintHud(noted.pen, scene.layout, scene.game, scene.cam.project, time);
+  return noted;
+}
+/** The arrows in a picture: the filled four-cornered darts (point, barb, notch, barb), as { x, y, dx, dy, size }. */
+function arrowsIn(shapes) {
+  const arrows = [];
+  for (const { points } of shapes) {
+    if (points.length !== 4) continue;
+    const [tip, , notch] = points, reach = Math.hypot(tip[0] - notch[0], tip[1] - notch[1]);
+    const dx = (tip[0] - notch[0]) / reach, dy = (tip[1] - notch[1]) / reach, size = reach / 1.2;
+    arrows.push({ x: tip[0] - dx * size, y: tip[1] - dy * size, dx, dy, size });
+  }
+  return arrows;
+}
+const overlap = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+const boxOf = arrow => ({ x: arrow.x - arrow.size, y: arrow.y - arrow.size, w: arrow.size * 2, h: arrow.size * 2 });
+
+test('the arrow to a target astern points down beside the helicopter, however high the target is', () => {
+  // (the camera here is level behind a level helicopter; hud-layout.test.js has the arrow's rule for any view)
+  for (const screen of [{ W: 402, H: 750, touch: true }, { W: 320, H: 568, touch: true }, { W: 750, H: 402, touch: true }, { W: 1280, H: 720 }]) {
+    for (const up of [-80, 0, 300, 500, 1500]) {
+      const scene = flight(screen);
+      const target = drone(scene.sim, 'geran2', around(scene.heli, 2000, 180, up));
+      scene.heli.targetId = target.id;
+      const { shapes } = paint(scene);
+      const arrows = arrowsIn(shapes);
+      assert.equal(arrows.length, 1, `one arrow for a target astern and ${up} m higher`);
+      const [arrow] = arrows, L = scene.layout;
+      assert.ok(arrow.dy > 0.95, `${screen.W}x${screen.H}: it points down (dy ${arrow.dy.toFixed(2)}) for a target ${up} m higher`);
+      assert.ok(arrow.y <= L.ringFloor + 0.5 && arrow.y > L.heli.y + L.heli.h / 2, `it stands low, at ${Math.round(arrow.y)}`);
+      assert.ok(!overlap(boxOf(arrow), L.heli), 'beside the helicopter or under it, not on it');
+      for (const button of L.pressed) assert.ok(!overlap(boxOf(arrow), button), 'and on no button');
+    }
+  }
+  // astern and to one side: down and to that side, the shorter way round
+  for (const [offDeg, side] of [[150, 1], [-150, -1], [100, 1], [-100, -1]]) {
+    const scene = flight({ W: 402, H: 750, touch: true });
+    scene.heli.targetId = drone(scene.sim, 'geran2', around(scene.heli, 2000, offDeg, 600)).id;
+    const [arrow] = arrowsIn(paint(scene).shapes);
+    assert.ok(arrow.dy > 0 && Math.sign(arrow.dx) === side, `${offDeg} degrees off the nose: the arrow points ${arrow.dx.toFixed(2)}, ${arrow.dy.toFixed(2)}`);
+    assert.ok(Math.sign(arrow.x - 201) === side, 'and stands on that side of the helicopter');
+  }
+});
+
+test('arrows to several things astern stand apart, and the missile\'s is one of them', () => {
+  for (const screen of [{ W: 402, H: 750, touch: true }, { W: 402, H: 750, touch: true, leftHand: true }, { W: 750, H: 402, touch: true }, { W: 1280, H: 720 }]) {
+    for (const offDeg of [176, -176, 180]) {
+      const scene = flight(screen);
+      scene.heli.targetId = drone(scene.sim, 'geran2', around(scene.heli, 2000, offDeg, 300)).id;
+      const base = around(scene.heli, 6000, offDeg * 0.99, 0);
+      scene.game.nav = { x: base.x, z: base.z, name: 'Kulbakino' };
+      for (const distance of [900, 1500]) {
+        const missile = newShot(scene.sim.nextId++, 'samIr', 0);
+        Object.assign(missile, around(scene.heli, distance, offDeg * 1.01, -30), { target: -1 });
+        scene.sim.shots.push(missile);
+      }
+      let noted = paint(scene, 10.1);
+      if (arrowsIn(noted.shapes).length < 4) noted = paint(scene, 10.1 + 1 / 8);       // the missiles' arrows blink
+      const arrows = arrowsIn(noted.shapes), L = scene.layout;
+      assert.equal(arrows.length, 4, `${screen.W}x${screen.H}: the target's, the nav point's and two missiles' arrows`);
+      for (let i = 0; i < arrows.length; i++) {
+        assert.ok(!overlap(boxOf(arrows[i]), L.heli), 'no arrow is on the helicopter');
+        assert.ok(arrows[i].y <= L.ringFloor + 0.5 && arrows[i].y - arrows[i].size >= 0, 'every arrow is over its floor');
+        for (let j = i + 1; j < arrows.length; j++) {
+          assert.ok(!overlap(boxOf(arrows[i]), boxOf(arrows[j])), `${screen.W}x${screen.H}, ${offDeg} degrees: arrow ${j} stands on arrow ${i}`);
+        }
+      }
+    }
+  }
+});
+
+test('no label is written on a button or on the helicopter, on the smallest screens too', () => {
+  const screens = [
+    { W: 320, H: 568, touch: true }, { W: 360, H: 640, touch: true }, { W: 402, H: 750, touch: true }, { W: 402, H: 750, touch: true, leftHand: true },
+    { W: 568, H: 320, touch: true }, { W: 568, H: 320, touch: true, leftHand: true }, { W: 640, H: 360, touch: true }, { W: 640, H: 360, touch: true, leftHand: true },
+    { W: 667, H: 375, touch: true }, { W: 1280, H: 720 },
+  ];
+  for (const screen of screens) {
+    const scene = flight(screen), L = scene.layout;
+    // a drone seen right on each button and beside each, the marked one first on one and then on the next
+    const spots = [];
+    for (const b of L.pressed) {
+      spots.push([b.x + b.w / 2, b.y + b.h / 2], [b.x - 14, b.y + b.h / 2], [b.x + b.w + 14, b.y + b.h / 2], [b.x + b.w / 2, b.y - 14]);
+    }
+    const drones = spots.filter(([x, y]) => x > 4 && y > 4 && x < L.W - 4 && y < L.H - 4)
+      .map(([x, y], i) => drone(scene.sim, i % 2 ? 'gerbera' : 'geran2', scene.cam.seenAt(x, y, 900 + i * 40)));
+    assert.ok(drones.length >= 6);
+    for (let marked = 0; marked < drones.length; marked += 3) {
+      Object.assign(scene.heli, { targetId: drones[marked].id, lock: 1, lockKind: 'aam' });
+      const { words } = paint(scene);
+      assert.ok(words.some(word => /GERAN|GERBERA/i.test(word.str)) || marked > 0, 'the picture has labels in it at all');
+      for (const word of words) {
+        const inner = { x: word.x + 2, y: word.y + 2, w: word.w - 4, h: word.h - 4 };
+        for (const button of L.pressed) {
+          if (button === L.ammo) continue;             // the line of weapon counts is words itself
+          assert.ok(!overlap(inner, button), `${screen.W}x${screen.H}${screen.leftHand ? ' left-handed' : ''}: "${word.str}" at ${Math.round(word.x)},${Math.round(word.y)} is on a button at ${Math.round(button.x)},${Math.round(button.y)}`);
+        }
+        const speedOrHeight = overlap(inner, L.speed) || overlap(inner, L.alt);
+        assert.ok(speedOrHeight || !overlap(inner, L.heli), `${screen.W}x${screen.H}: "${word.str}" is on the helicopter`);
+      }
+    }
+  }
+});

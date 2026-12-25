@@ -11,6 +11,11 @@ const CHASE_BACK_M = CHASE.BACK_M, CHASE_UP_M = CHASE.UP_M;       // model/frami
 const CHASE_LOOK_AHEAD_M = 60;
 const CHASE_TURN_PER_S = 3.4;         // how fast the camera swings round behind a turning helicopter
 const CHASE_PITCH_SHARE = 0.35;       // how much of the helicopter's own pitch the view takes on
+// The eye rides up as the nose goes down and down as it comes up, but hardly down at all: the nose comes up to brake
+// for a landing, and a lower eye would hide the pad behind the helicopter just then. Slow and low (or let down by
+// the landing aid) the eye is higher instead, so that the pad and the ground under the nose are in view.
+const NOSE_UP_SINK_RAD = 0.03;
+const APPROACH_UP_M = 2, APPROACH_BELOW_MS = 30, APPROACH_FULL_MS = 15, APPROACH_BELOW_AGL_M = 60, APPROACH_FULL_AGL_M = 30;
 const SPEED_PULLBACK_M = 7;           // further back at full speed
 const SPEED_FOV_DEG = 7;
 const TOP_SPEED_MS = 89;
@@ -22,7 +27,7 @@ const THREAT_NEAR_M = 6000;
 const SHAKE_FADE_PER_S = 1.7;
 const ENEMY_SHOTS = { samRadar: true, samIr: true, r60ru: true };
 
-const view = { yaw: 0, pitch: 0, back: CHASE_BACK_M, ready: false, shake: 0, replayYaw: 0, orbit: 0 };
+const view = { yaw: 0, pitch: 0, back: CHASE_BACK_M, rise: 0, ready: false, shake: 0, replayYaw: 0, orbit: 0 };
 // how far down the screen the flight screen keeps the helicopter's place (a share of its height): the layout says,
 // each time it is worked out; until it has, the lowest place there is
 let heliShare = 0;
@@ -58,12 +63,23 @@ function applyShake(dt, time) {
   gfx.camera.rotateZ(Math.sin(time * 49 + 2) * 0.026 * a);
 }
 
+/** How much of a landing approach this is, 0 to 1: slow and low over the ground, or on the way down with the landing aid. */
+function approachShare(heli) {
+  if (heli.landed || !heli.alive) return 0;
+  if (heli.landing) return 1;
+  const slow = clamp((APPROACH_BELOW_MS - Math.abs(heli.speed)) / (APPROACH_BELOW_MS - APPROACH_FULL_MS), 0, 1);
+  const low = clamp((APPROACH_BELOW_AGL_M - heli.agl) / (APPROACH_BELOW_AGL_M - APPROACH_FULL_AGL_M), 0, 1);
+  return slow * low;
+}
+
 function chase(heli, dt) {
   const fresh = !view.ready;           // no easing in from wherever another camera left off: the helicopter fills its place at once
+  const rise = APPROACH_UP_M * approachShare(heli);
   if (fresh) {
     view.yaw = heli.yaw;
     view.pitch = 0;
     view.back = CHASE_BACK_M;
+    view.rise = rise;
     view.ready = true;
   }
   const ease = 1 - Math.exp(-dt * CHASE_TURN_PER_S);
@@ -71,8 +87,10 @@ function chase(heli, dt) {
   view.pitch += (heli.pitch * CHASE_PITCH_SHARE - view.pitch) * ease;
   const speedShare = clamp(Math.abs(heli.speed) / TOP_SPEED_MS, 0, 1);
   view.back += (CHASE_BACK_M + SPEED_PULLBACK_M * speedShare - view.back) * ease;
+  view.rise += (rise - view.rise) * (1 - Math.exp(-dt));          // slowly: the picture must not bob as the speed comes and goes
   const fx = Math.sin(view.yaw), fz = -Math.cos(view.yaw);
-  eye.set(heli.x - fx * view.back, heli.y + CHASE_UP_M - view.pitch * view.back, heli.z - fz * view.back);
+  const up = CHASE_UP_M + view.rise - Math.min(view.pitch, NOSE_UP_SINK_RAD) * view.back;
+  eye.set(heli.x - fx * view.back, heli.y + up, heli.z - fz * view.back);
   keepOffGround(eye);
   setFov(baseFov() + SPEED_FOV_DEG * speedShare, fresh ? 0 : dt);
   // the view is aimed so that the helicopter stands where the flight screen keeps a place clear for it, whatever

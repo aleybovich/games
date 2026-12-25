@@ -15,7 +15,7 @@
 //             and the helicopter just over that
 // In every shape the heading tape is at the top centre, speed and height stand left and right of the helicopter,
 // and one line of words at a time (the objective, or what was just said) has one place: `log`.
-import { chaseHeliBox, chaseHeliShare, chaseHeliShareOver, chaseHorizonShare, isUpright } from './framing.js';
+import { chaseHeliBox, chaseHeliShare, chaseHeliShareOver, chaseHorizonShare, isUpright, restFovDeg } from './framing.js';
 
 const EDGE_PX = 12;                 // the least gap to the edge of the screen
 const INSET_GAP_PX = 6;             // and to a notch or a home bar
@@ -56,6 +56,7 @@ const NOTE_OVER_HORIZON_PX = 16;    // upright it is written in the sky: this fa
 const RING_CLEAR_PX = 16;           // the arrows to things out of view stay this far off the helicopter,
 const RING_FLOOR_PX = 16;           // this far over the buttons under it
 const RING_EDGE_PX = 20;            // and this far from the bottom of the screen
+const ARROW_GAP_PX = 2;             // between two such arrows
 const CTX_W = 150, CTX_MIN_W = 104, CTX_H = 38;
 
 // the touch controls
@@ -65,6 +66,7 @@ const LIFT_W = 64, LIFT_H = 76, LIFT_MIN_H = 52, LIFT_GAP = 8;
 const REST_R = 60, REST_MIN_R = 36;                // the patch beside the lift pair where the steering thumb rests
 
 const ROUND = ['scope', 'gun', 'msl', 'rkt', 'flr', 'tgt', 'rest'];
+const PRESSED = ['ctx', 'ammo', 'liftUp', 'liftDown', 'gun', 'msl', 'rkt', 'flr', 'tgt'];   // out in the view, under the helicopter
 const MIRRORED = ['liftUp', 'liftDown', 'rest', 'gun', 'msl', 'rkt', 'flr', 'tgt', 'ctx', 'ammo'];
 const NAMES = ['heading', 'warn', 'log', 'status', 'bView', 'bMenu', 'speed', 'alt', 'note', 'scope', 'range', 'mapTag',
   'ammo', 'ctx', 'liftUp', 'liftDown', 'gun', 'msl', 'rkt', 'flr', 'tgt', 'rest'];
@@ -323,8 +325,10 @@ function mirror(layout) {
  * doing on the ground. Also: shape, touch, leftHand, centre { x, y }, heli (the helicopter's own place in the chase
  * view: nothing else is put there) and heliShare (how far down the screen its origin is, as a share of the height:
  * the chase camera aims by it), ringR (the radius of the circle round the helicopter on which arrows to things
- * out of view are drawn) and ringFloor (how far down the screen such an arrow may stand), bannerTop, scale (of the
- * thumb buttons), zoom (of the painted instruments), compact (a phone), topbar (the row of two).
+ * out of view are drawn) and ringFloor (how far down the screen such an arrow may stand: arrowPlace works by both),
+ * focal (the pixels from the eye to the screen, with the camera's resting field of view), pressed (the boxes of the
+ * buttons out in the view, and of the line of weapon counts: no place for a label), bannerTop, scale (of the thumb
+ * buttons), zoom (of the painted instruments), compact (a phone), topbar (the row of two).
  */
 export function flightLayout({ W, H, safe = {}, touch = false, leftHand = false }) {
   const inset = { top: safe.top || 0, right: safe.right || 0, bottom: safe.bottom || 0, left: safe.left || 0 };
@@ -341,6 +345,7 @@ export function flightLayout({ W, H, safe = {}, touch = false, leftHand = false 
     W, H, shape, touch, leftHand: touch && leftHand, safe: inset,
     centre: { x: W / 2, y: H / 2 },
     heli: null, heliShare: 0, ringFloor: H - inset.bottom - RING_EDGE_PX,
+    focal: H / (2 * Math.tan(restFovDeg(W, H) * Math.PI / 360)), pressed: [],
     scale: touch ? clamp(Math.min(W, H) / 420, 1, 1.25) : 1,
     bannerTop: Math.round(H * 0.24), ringR: 100, topbar: null,
     compact: Math.min(W, H) < 500,     // a phone: the painter leaves out what there is no room to read
@@ -354,7 +359,72 @@ export function flightLayout({ W, H, safe = {}, touch = false, leftHand = false 
   // the banner's big words come under the line of words, never on it
   layout.bannerTop = Math.max(layout.bannerTop, Math.round(bottomOf(layout.log) + GAP_PX));
   if (layout.leftHand) mirror(layout);
+  for (const name of PRESSED) if (layout[name]) layout.pressed.push(layout[name]);
   return layout;
+}
+
+/**
+ * Where the arrow to something out of view stands, and which way it points: on the circle round the helicopter
+ * (`ringR`), towards the thing.
+ *   p       where the camera's projection puts the thing: { x, y, behind }
+ *   size    of the arrow, px from its middle to its point
+ *   taken   the arrows already placed in this picture, as x, y, size, x, y, size ...: this one is added to it
+ *   out     gets { x, y } (the arrow's middle), { dx, dy } (the unit vector it points along) and `floored`
+ * Something behind the camera is projected mirrored about the middle of the screen, and with the helicopter low on
+ * the screen that says nothing true about up and down: its arrow says "turn round", by the shorter way. Straight
+ * down for dead astern, nearly level for just aft of abeam, never up, however high the thing is.
+ * The bottom of the circle would run among the buttons (upright) or off the screen, so an arrow that points down
+ * there stands on the floor instead (`ringFloor`), beside the helicopter; on a narrow screen the circle also runs
+ * through the speed and the height, and there the arrow comes in to stand between the number and the helicopter.
+ * Two arrows never stand on one spot: the later one stands clear of the earlier, over it in the column beside the
+ * helicopter or further out along the top of the circle (the missile's arrow is the last, so it is never the one
+ * that is hidden).
+ */
+export function arrowPlace(layout, p, size, taken, out) {
+  const { heli, ringR, ringFloor } = layout;
+  const cx = heli.x + heli.w / 2, cy = heli.y + heli.h / 2;      // the middle of the helicopter's place
+  let dx = p.behind ? layout.centre.x - p.x : p.x - cx;
+  let dy = p.behind ? layout.focal : p.y - cy;
+  let length = Math.hypot(dx, dy);
+  if (!(length >= 1)) {
+    dx = 0;
+    dy = 1;
+    length = 1;
+  }
+  dx /= length;
+  dy /= length;
+  let r = ringR;
+  const beside = dx > 0 ? layout.alt : layout.speed;
+  if (cy + dy * r + size > beside.y && cy + dy * r - size < beside.y + beside.h) {
+    const room = dx > 0 ? beside.x - cx : cx - beside.x - beside.w;
+    if (Math.abs(dx) * r + size > room) r = Math.max((room - size - 1) / Math.abs(dx), heli.w / 2 + size * 0.6 + 2);
+  }
+  let x = cx + dx * r, y = cy + dy * r;
+  const floored = y > ringFloor;
+  if (floored) {
+    const aside = heli.w / 2 + size + 4;
+    y = ringFloor;
+    if (Math.abs(x - cx) < aside) x = cx + (dx < 0 ? -aside : aside);
+  }
+  const column = floored || Math.abs(dx) >= Math.abs(dy);
+  for (let pass = 0; pass < 4; pass++) {
+    let moved = false;
+    for (let i = 0; i < taken.length; i += 3) {
+      const reach = size + taken[i + 2] + ARROW_GAP_PX;
+      if (Math.abs(x - taken[i]) >= reach || Math.abs(y - taken[i + 1]) >= reach) continue;
+      if (column) y = taken[i + 1] - reach;
+      else x = taken[i] + (x < cx ? -reach : reach);
+      moved = true;
+    }
+    if (!moved) break;
+  }
+  taken.push(x, y, size);
+  out.x = x;
+  out.y = y;
+  out.dx = dx;
+  out.dy = dy;
+  out.floored = floored;
+  return out;
 }
 
 /** Every box a layout puts on the screen, by name: [{ name, x, y, w, h, round? }]. For the tests and the test pictures. */

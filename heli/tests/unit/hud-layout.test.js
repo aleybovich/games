@@ -3,7 +3,7 @@
 // wide sky) and the middle of the view stay empty.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { flightLayout, layoutBoxes, boxesOverlap } from '../../js/model/hud-layout.js';
+import { flightLayout, layoutBoxes, boxesOverlap, arrowPlace } from '../../js/model/hud-layout.js';
 import { chaseHeliShare, chaseHorizonShare, chaseLookDown, restFovDeg, CHASE } from '../../js/model/framing.js';
 
 const SCREENS = [
@@ -257,6 +257,57 @@ test('the chase camera is aimed so that the helicopter stands where the layout k
   assert.ok(skyDeg(402, 750, phone.heliShare) > 42, `${skyDeg(402, 750, phone.heliShare).toFixed(1)} degrees of sky over the horizon`);
   assert.equal(restFovDeg(1280, 720), 62);
   assert.ok(restFovDeg(402, 750) > 80 && restFovDeg(402, 750) <= 92, 'an upright phone sees wider');
+});
+
+test('an arrow to something behind the camera says "turn round": never up, and to the side it is on', () => {
+  for (const screen of [{ W: 402, H: 750, touch: true }, { W: 320, H: 568, touch: true }, { W: 750, H: 402, touch: true }, { W: 1280, H: 720 }]) {
+    const layout = flightLayout(screen), { W, H } = screen, at = {};
+    const cx = layout.heli.x + layout.heli.w / 2, cy = layout.heli.y + layout.heli.h / 2;
+    // wherever the mirrored projection puts it: over the middle or under it (a thing higher than the eye is put
+    // under the middle), on the helicopter, off the screen. Whatever the nose and the camera are doing
+    for (const y of [-4000, 0, H * 0.3, H / 2 - 1, H / 2 + 1, cy - 40, cy, cy + 30, H, 6000]) {
+      for (const x of [-9000, 0, W / 2 - 60, W / 2 - 1, W / 2, W / 2 + 1, W / 2 + 60, W, 9000]) {
+        const arrow = arrowPlace(layout, { x, y, behind: true }, 13, [], at);
+        assert.ok(arrow.dy > 0 && Math.abs(Math.hypot(arrow.dx, arrow.dy) - 1) < 1e-9, `${W}x${H}: behind at ${x},${y} the arrow points ${arrow.dx.toFixed(2)},${arrow.dy.toFixed(2)}`);
+        // mirrored: what is to the right of the tail is put left of the middle, and the shorter way round to it is right
+        if (x !== W / 2) assert.equal(Math.sign(arrow.dx), Math.sign(W / 2 - x), `behind at ${x}: the shorter way round`);
+        assert.ok(arrow.y <= layout.ringFloor + 1e-9 && arrow.y >= cy, 'it stands beside the helicopter or lower, no lower than the floor');
+        // (its barbs reach 0.6 of its size back from its middle: squeezed in beside the number it stands that close)
+        assert.ok(!boxesOverlap({ x: arrow.x - 7.8, y: arrow.y - 7.8, w: 15.6, h: 15.6 }, layout.heli), 'and not on the helicopter');
+      }
+    }
+    // dead astern is straight down; just aft of abeam is nearly level; in between it turns evenly with the bearing
+    assert.ok(arrowPlace(layout, { x: W / 2, y: 0, behind: true }, 13, [], at).dy > 0.999);
+    assert.ok(Math.abs(arrowPlace(layout, { x: -1e6, y: 0, behind: true }, 13, [], at).dx - 1) < 1e-3);
+    const off45 = arrowPlace(layout, { x: W / 2 - layout.focal, y: 0, behind: true }, 13, [], at);     // 45 degrees right of the tail
+    assert.ok(Math.abs(off45.dx - off45.dy) < 1e-9 && off45.dx > 0);
+    // what is ahead and out of view keeps its arrow towards where it is seen from the helicopter's place
+    const ahead = arrowPlace(layout, { x: W + 300, y: -200, behind: false }, 13, [], at);
+    assert.ok(Math.abs(ahead.dx / ahead.dy - (W + 300 - cx) / (-200 - cy)) < 1e-9 && ahead.dy < 0 && ahead.dx > 0);
+    // a second and a third arrow the same way stand clear of the first
+    const taken = [], spots = [];
+    for (const size of [13, 10, 9, 9]) {
+      const arrow = arrowPlace(layout, { x: W / 2 - 20, y: H, behind: true }, size, taken, {});
+      for (const other of spots) {
+        assert.ok(Math.abs(arrow.x - other.x) >= size + other.size || Math.abs(arrow.y - other.y) >= size + other.size, `${W}x${H}: two arrows on one spot`);
+      }
+      assert.ok(arrow.y <= layout.ringFloor + 1e-9 && arrow.y - size > 0 && arrow.x - size > 0 && arrow.x + size < W);
+      spots.push({ x: arrow.x, y: arrow.y, size });
+    }
+    assert.equal(taken.length, 12);
+  }
+});
+
+test('what is pressed out in the view is listed, each button by itself, for the painter to keep words off', () => {
+  for (const screen of SCREENS) {
+    for (const leftHand of screen.touch ? [false, true] : [false]) {
+      const layout = flightLayout({ ...screen, leftHand });
+      const wanted = ['ctx', 'ammo', ...THUMBS].filter(name => layout[name]);
+      assert.equal(layout.pressed.length, wanted.length);
+      for (const name of wanted) assert.ok(layout.pressed.includes(layout[name]), `${screen.name}: ${name} is listed`);
+      for (const b of layout.pressed) assert.ok(!boxesOverlap({ ...b, round: false }, layout.heli), 'and none is on the helicopter');
+    }
+  }
 });
 
 test('boxesOverlap knows a circle from its box', () => {
