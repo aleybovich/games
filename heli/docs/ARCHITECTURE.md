@@ -20,8 +20,9 @@ heli/
   js/model/                pure rules: no DOM, no three.js. Unit-tested in Node
     geo.js                 the map box, the grid, latitude/longitude to world metres
     mapdata.js             the map as numbers: heightAt, coverAt, isWater, isOccupied, lineOfSight
-    pattern.js             the ground pattern (fields, shelterbelts, plots) shared by shader and scenery
+    pattern.js             the ground pattern (districts, their fields, shelterbelts, plots) shared by shader and scenery
     places.js              real towns, things to defend, bases, enemy sites, where waves come in
+    roads.js               roads and railways on the ground: the table of which pass near a point, water crossings
     config.js              every number of the simulation, with units
     state.js               the shape of the simulation state (plain data)
     rng.js                 seeded random numbers, clamp, lerp, angles
@@ -36,6 +37,7 @@ heli/
     career.js              the save and the settings
     install.js             an iPhone's steps for adding the game to the Home Screen
     stick.js               the stick under the thumb: a drag becomes the push the simulation reads
+    shadow-fit.js          the box the sun's shadow picture is drawn in: fitted to the ground ahead, moved in whole texels
     framing.js             the field of view for a window, and where the chase camera puts the helicopter on the screen
     hud-layout.js          where everything on the flight screen goes, desktop and phone: round the helicopter, never on it
     map-model.js           the tactical map's projection, zoom, what is drawn and tapped
@@ -43,7 +45,8 @@ heli/
     three.js               the one import of the library and its add-ons: `export const THREE`
     gfx.js                 renderer, HDR chain (bloom, grade, FXAA), quality, resize, lights
     env.js                 the sky's state and the shared uniform block; haze for every material
-    textures.js            generated noise and hash textures, map layers as textures
+    textures.js            generated noise, hash and ground-detail textures, map layers as textures
+    shadow.js              the sun's shadows: three.js's shadow pass, and SHADOW_GLSL for the game's own shaders
     terrain.js             the ground and the water (nested grids, one fragment shader)
     sky.js                 dome, sun, moon, stars, cloud deck
     scenery.js             trees, buildings, bases, landmarks near the camera: tiles, pools, the frame budget
@@ -143,7 +146,9 @@ Water is not a separate surface: a water cell's height is its water level (0 for
 everything joined to it, its own level for a pond), and the terrain shader paints water where the
 water share passes one half. So one mesh draws land, sea and every river, and
 `mapdata.heightAt(x, z)` is the surface a wheel or a hull meets. `lines.json` holds the main
-roads and railways as longitude/latitude polylines for the tactical map.
+roads and railways as longitude/latitude polylines: the tactical map strokes them, and the world
+is built along them (`map.roads`, section 7). `main.js` loads it with the pictures; a map made
+without it (the offscreen harness) simply has no roads.
 
 Sources and credits: Mapzen/Tilezen terrain tiles (SRTM, GMTED2010, ETOPO1); ESA WorldCover 2021
 (CC BY 4.0); DeepStateMap; Natural Earth.
@@ -280,9 +285,64 @@ step in 255, single edge pixels from the anti-aliasing, nothing in the ground, w
 Without a float render target (`gfx.hdr` false) the chain is 8-bit and there is no bloom: nothing
 is brighter than white there. A change of quality builds the chain again and frees the old one.
 
+**Shadows** (`shadow.js`). The sun is one `DirectionalLight` that casts: three.js's shadow pass draws the
+helicopter and the other models, the near trees, the town buildings, the bases and the landmarks into one depth
+picture each frame, and three.js's own materials read it the library's way (a model is `castShadow` and
+`receiveShadow`, set once on its prototype). The game's own shaders include `SHADOW_GLSL`, spread
+`shadowUniforms` into their uniforms and multiply the sun by `sunShadow(point, normal, liftTexels, biasM, cover)`:
+the same picture (a `sampler2DShadow`: one look is four compared texels, the soft setting takes four looks) and
+the same matrix. The ground takes shadows and throws none. The picture covers a circle of ground whose middle
+lies ahead of the camera; `model/shadow-fit.js` fits the box from the sun round it (flat when the sun is low, so
+the long evening shadows keep their sharpness) and moves it only in whole texels, so edges stand still in
+flight. Shadows fade out over the circle's last fifth; beyond it the helicopter's old soft disc is still
+painted (`cover` says where). A thing with a vertex shader of its own needs `customDepthMaterial`: a scenery
+material carries one in `userData.depth` (the same shrinking and swaying, nothing else). What is drawn into the
+picture is picked by `scenery.js: flagCasters` (tiles and sites that can shade the circle, given how long
+shadows are now), again whenever the circle has moved 25 m. With no sun (night, deep dusk: `env.sunUp`) or with
+shadows switched off the pass is not run at all and every shader skips its looks (`uShadowAt.w` is 0).
+
 The ground is `terrain.js`: nested grids round the camera, each twice as coarse, heights read from
 the height picture in the vertex shader. A ring's odd vertices slide onto the even ones near its
 edge, where it meets the next ring, so there are no cracks. The fragment shader is the landscape.
+
+**The pattern of the country** is `model/pattern.js`, and the shader and the planter both follow it. The land is
+cut into districts about 3.6 km across (the cells round scattered points: `districtAt`). Each district has its
+own direction, its own size of field block (380 to 620 m, up to twice as long as wide) and its own numbering of
+blocks, so fields lie at every angle and no stretch is ruled like the next; about one district in nine is
+irrigated: square blocks with a circle in each. A block is cut into one to three strips, each a crop of its own
+(the hash table, read as a texture by the shader and by `hashAt` in the planter). A belt of trees stands on some
+block edges (`beltOnLowU`, `beltOnLowV`), a track runs along every edge, and a strip of grass with a track
+divides two districts. The shader does the district's sums per pixel in whole-number GLSL (`PATTERN_GLSL`:
+`ihash` is `pattern.js: ihash` bit for bit), which is why a tree stands on its painted belt. Whether a field is
+cropland at all is asked of the land cover at the field's middle, so a field ends at its own edge.
+
+What the shader paints on that, nearest first: rows and furrows along each strip (and round a circle), whose
+sides catch a low sun; the swaths of the last machine; thin stands with soil showing; the small things of the
+ground from one generated detail picture laid twice (along the rows, and across the country at another size);
+tracks with two ruts. Everything thin is drawn by how much of the pixel it covers (`cover1`), measured along the
+district's own axes, so a belt or a track that runs away from the eye stays a line to the horizon and one that
+lies across the view melts into its field without flickering. A belt beyond the reach of the real shadows gets
+its long shadow painted across the field from the sun's direction. Texture looks per ground pixel: 23 for land
+(4 map layers, the field's middle, 7 noise, 5 hash, 2 detail, 3 cloud, 1 shadow or 4 on the soft setting), 5
+more on water, and one whole-number look at the roads' table (more only beside a road).
+
+**Roads and railways** (`model/roads.js`, `map.roads`). The lines of `lines.json` are laid on the ground with
+their corners rounded into short pieces (about 3,700 of them), and a table of cells some 250 m a side lists the
+pieces that pass within 36 m of each cell. `roads.near(x, z)` reads it in a few steps; the terrain shader reads
+the same table from two pictures with whole-number addresses (`ROADS_GLSL`: `tRoadCells`, an integer picture,
+and `tRoadList`, floats; the busiest cell holds 21 pieces) and gets, for the nearest road and the nearest
+railway, how far the pixel is from the middle line, how far along the line, and which line. From that it paints
+a road (asphalt with two polished wheel paths a lane, edge lines and worn dashes, gravel shoulders, a verge; in
+a town the verge is pavement out to where houses may stand) and a railway (bank, ballast, sleepers, two rails
+that also lie across a road at a level crossing), each by how much of the pixel it covers across its own
+direction, so both stay thin clean lines to the horizon. Nothing is drawn as geometry and nothing can fight the
+ground for depth. A road ends where the water begins; `findCrossings` walks every line for its water
+crossings, and `scenery-sites.js: buildCrossings` stands a plain low bridge on each (a girder bridge with track
+for a railway), so no line ends at a bank. The two named bridges stand on the road's own crossing: the
+Varvarivskyi bridge (its place in `places.js` is that crossing) and the ruin at Antonivka. The planter keeps
+every tree and house off the lines (`keptOut` asks `roads.clear`), and stands a line of trees beside most
+stretches of road and railway (`roadsideStands`: stretches of 260 m, each side its own, each stretch one kind of
+tree); the shader paints the same stretches' undergrowth and, far off, their shadow.
 
 Models (`models.js`) are built in code from a small toolkit, nose along −z. `makeModel(kind)`
 returns a `THREE.Group` whose `userData.parts` names what moves (`rotor`, `tailRotor`, `turret`,
@@ -456,6 +516,11 @@ All storage goes through `game/storage.js`; `pwa.js` does nothing when `window.t
 
 ## 12. Gotchas
 
+- Inside the terrain shader's `if` blocks for roads there is no `texture2D`: a picture looked at with automatic
+  mip levels inside a branch that only some pixels take has no defined derivatives. The road's one look at the
+  detail picture is `textureGrad` with the footprint worked out by hand, which also keeps the seam between two
+  pieces of a line from showing (the distance along jumps there).
+
 - three.js is a moving target: the haze (`env.js: installHaze`), the model paint
   (`models-paint.js`, `onBeforeCompile`) and `gfx.js` swap pieces of its shader text by name.
   `gfx.js` throws when a piece is gone; the other two would silently do nothing, so after a
@@ -473,3 +538,5 @@ All storage goes through `game/storage.js`; `pwa.js` does nothing when `window.t
 - The view reaches 240 km and needs a 24-bit depth buffer: the game's own context asks for
   depth, and three.js gives a render target 24 bits.
 - `THREE.Sprite` does not compile with the haze chunks: use the particle pool or a quad.
+- three.js makes the shadow picture on the first frame that draws it: `shadowUniforms.tShadow` is null until
+  then (three.js binds an empty one), and `setShadows` throws the picture away to change its size.

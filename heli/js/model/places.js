@@ -40,7 +40,8 @@ export const ASSETS = [
   { id: 'chornomorsk-port', name: 'Chornomorsk port', kind: 'port', hp: 5, ...at(46.3300, 30.6600) },
   { id: 'pivdennyi-port', name: 'Pivdennyi port', kind: 'port', hp: 5, ...at(46.6100, 31.0100) },
   { id: 'mykolaiv-port', name: 'Mykolaiv port', kind: 'port', hp: 5, ...at(46.9500, 31.9700) },
-  { id: 'varvarivskyi-bridge', name: 'Varvarivskyi bridge', kind: 'bridge', hp: 4, ...at(46.9850, 31.9650) },
+  // (where the road of data/lines.json crosses the Southern Buh: the bridge is built on that crossing)
+  { id: 'varvarivskyi-bridge', name: 'Varvarivskyi bridge', kind: 'bridge', hp: 4, ...at(46.9769, 31.9478) },
   { id: 'mykolaiv-power', name: 'Mykolaiv heat and power plant', kind: 'power', hp: 4, ...at(46.9400, 32.0400) },
   { id: 'kherson-power', name: 'Kherson heat and power plant', kind: 'power', hp: 4, ...at(46.6500, 32.5800) },
   { id: 'odesa-power', name: 'Odesa substation', kind: 'power', hp: 4, ...at(46.5300, 30.6900) },

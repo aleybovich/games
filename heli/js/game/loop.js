@@ -1,6 +1,7 @@
 // The frame: run the simulation (or move the replay), place the camera, bring every 3D object into step, draw.
 import { gfx, syncLights, renderFrame } from '../engine/gfx.js';
 import { env, setHour, stepEnv, writeEnv } from '../engine/env.js';
+import { updateShadows } from '../engine/shadow.js';
 import { updateTerrain } from '../engine/terrain.js';
 import { updateSky } from '../engine/sky.js';
 import { updateScenery } from '../engine/scenery.js';
@@ -123,11 +124,12 @@ function draw(pose, moved, dt) {
   updateViews(pose, moved, game.time);
   updateFx(moved, game.time);
   env.heliPos.set(pose.heli.x, pose.heli.y, pose.heli.z);
+  syncLights();
+  updateShadows();
   updateScenery(eye.x, eye.y, eye.z);
   dimLamps(env.night);
   updateTerrain();
   updateSky();
-  syncLights();
   writeEnv(eye);
   audio.frame(game, dt);
   renderFrame(game.time);

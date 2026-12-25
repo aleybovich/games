@@ -1,13 +1,24 @@
-// The ground pattern both the terrain shader and the scenery read: fields, shelterbelts, town plots. Pure.
-// The shader looks the same hash table up as a texture, so trees stand exactly on the belts it paints.
+// The ground pattern both the terrain shader and the scenery read: districts, their fields, shelterbelts, town
+// plots. Pure. The land is cut into districts a few kilometres across (the cells round scattered points); each has
+// its own direction and size of field block, so no two stretches of country are ruled the same way. The shader
+// works the same sums out per pixel (PATTERN_GLSL below is this file's arithmetic, written again) and looks the
+// same hash table up as a texture, so trees stand exactly on the belts it paints.
 import { makeRandom } from './rng.js';
 
 export const HASH_SIZE = 256;
-export const FIELD_M = 440;           // one block of fields
+export const TILE_M = 440;            // the scenery's tiles (scenery.js); no longer the size of a field
 export const BELT_HALF_M = 9;         // half the width of a shelterbelt
-export const BELT_WEST_MIN = 0.52;    // a block has a belt on its west edge when its third hash byte is above this
-export const BELT_NORTH_MIN = 0.60;   // and on its north edge when its fourth is above this
+export const BELT_WEST_MIN = 0.52;    // a block has a belt on its low-u edge when its third hash byte is above this
+export const BELT_NORTH_MIN = 0.60;   // and on its low-v edge when its fourth is above this
+export const BELT_TREE_M = 12;        // a belt's trees, about: how long the shadow is that the shader paints far away
 export const PLOT_M = 26;             // one building plot in a town
+export const DISTRICT_M = 3600;       // the grid the districts' middles are scattered on
+export const DISTRICT_JITTER = 0.5;   // each middle lies within this share of a grid cell round the cell's middle
+export const SEAM_HALF_M = 7;         // along the seam between two districts runs a strip of grass this wide each side, with a track
+export const BLOCK_MIN_M = 380, BLOCK_STEP_M = 40, BLOCK_STEPS = 7;     // a block is 380 to 620 m across its short side
+export const PIVOT_MIN_M = 640, PIVOT_STEP_M = 40, PIVOT_STEPS = 4;     // irrigated districts: square blocks, a circle in each
+export const PIVOT_SHARE = 30;        // of 256 districts, this many are irrigated
+export const PIVOT_RADIUS = 0.47;     // of the block's side
 
 let bytes = null;
 /** The hash table: HASH_SIZE x HASH_SIZE RGBA bytes, the same every run. */
@@ -24,11 +35,126 @@ const wrap = v => ((v % HASH_SIZE) + HASH_SIZE) % HASH_SIZE;
 export function hashAt(cx, cz, c) {
   return makeHashBytes()[(wrap(cz) * HASH_SIZE + wrap(cx)) * 4 + c] / 255;
 }
-export const fieldCell = v => Math.floor(v / FIELD_M);
-/** True when the block whose west edge is the line x = cx * FIELD_M carries a shelterbelt along that edge. */
-export function beltOnWestEdge(cx, cz) {
-  return hashAt(cx, cz, 2) > BELT_WEST_MIN;
+
+/** A whole number 0 .. 2^32-1 from two whole numbers: the shader's ihash(), bit for bit. */
+export function ihash(i, j) {
+  let h = Math.imul(i, 374761393) ^ Math.imul(j, 668265263);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return (h ^ (h >>> 16)) >>> 0;
 }
-export function beltOnNorthEdge(cx, cz) {
-  return hashAt(cx, cz, 3) > BELT_NORTH_MIN;
+const again = h => { const k = Math.imul(h, 0x9e3779b1); return (k ^ (k >>> 15)) >>> 0; };
+
+const SEED_X = new Float64Array(4), SEED_Z = new Float64Array(4), SEED_D = new Float64Array(4);
+
+/**
+ * The district a point lies in. Fills and returns `out`: id (a number of its own), cos and sin of the direction
+ * its blocks run in, blockU and blockV (a block's size along its two axes, metres), saltU and saltV (what its
+ * block numbers are shifted by before they are hashed), pivots (true: irrigated, a circle in every block), seamM
+ * (how far the point is from the nearest other district).
+ */
+export function districtAt(x, z, out) {
+  const gx = x / DISTRICT_M, gz = z / DISTRICT_M;
+  const bi = Math.floor(gx - 0.5), bj = Math.floor(gz - 0.5);
+  // the four middles round the point; the nearest is the point's district (with this little jitter no other can be)
+  let near = 0, id = 0;
+  for (let k = 0; k < 4; k++) {
+    const i = bi + (k & 1), j = bj + (k >> 1);
+    const h = ihash(i, j);
+    SEED_X[k] = (i + 0.5 + ((h & 255) / 255 - 0.5) * DISTRICT_JITTER) * DISTRICT_M;
+    SEED_Z[k] = (j + 0.5 + (((h >>> 8) & 255) / 255 - 0.5) * DISTRICT_JITTER) * DISTRICT_M;
+    SEED_D[k] = (x - SEED_X[k]) * (x - SEED_X[k]) + (z - SEED_Z[k]) * (z - SEED_Z[k]);
+    if (SEED_D[k] < SEED_D[near]) near = k;
+    if (k === near) id = h;
+  }
+  // the seam with each of the others is the line halfway between the two middles
+  let seamM = Infinity;
+  for (let k = 0; k < 4; k++) {
+    if (k === near) continue;
+    seamM = Math.min(seamM, (SEED_D[k] - SEED_D[near]) / (2 * Math.hypot(SEED_X[k] - SEED_X[near], SEED_Z[k] - SEED_Z[near])));
+  }
+  out.seamM = seamM;
+  return districtOf(id, out);
 }
+
+/** The same from a district's number alone (everything but seamM). */
+export function districtOf(id, out) {
+  const h2 = again(id);
+  const angle = ((id >>> 16) & 255) / 256 * Math.PI / 2;
+  out.id = id;
+  out.cos = Math.cos(angle);
+  out.sin = Math.sin(angle);
+  out.pivots = ((h2 >>> 8) & 255) < PIVOT_SHARE;
+  if (out.pivots) {
+    out.blockU = PIVOT_MIN_M + PIVOT_STEP_M * ((((id >>> 24) & 255) * PIVOT_STEPS) >> 8);
+    out.blockV = out.blockU;
+  } else {
+    out.blockU = BLOCK_MIN_M + BLOCK_STEP_M * ((((id >>> 24) & 255) * BLOCK_STEPS) >> 8);
+    out.blockV = out.blockU * (1 + 0.5 * (((h2 & 255) * 3) >> 8));
+  }
+  out.saltU = (h2 >>> 16) & 255;
+  out.saltV = (h2 >>> 24) & 255;
+  return out;
+}
+
+/** A world point in a district's own axes (u along its blocks' first side, v along the second), and back. */
+export const toU = (d, x, z) => d.cos * x + d.sin * z;
+export const toV = (d, x, z) => -d.sin * x + d.cos * z;
+export const toX = (d, u, v) => d.cos * u - d.sin * v;
+export const toZ = (d, u, v) => d.sin * u + d.cos * v;
+
+/** True when block (cu, cv) of a district carries a shelterbelt along its low-u edge (the line u = cu * blockU). */
+export function beltOnLowU(d, cu, cv) {
+  return hashAt(cu + d.saltU, cv + d.saltV, 2) >= BELT_WEST_MIN && !d.pivots;
+}
+export function beltOnLowV(d, cu, cv) {
+  return hashAt(cu + d.saltU, cv + d.saltV, 3) >= BELT_NORTH_MIN - 1e-6 && !d.pivots;
+}
+
+const glsl = v => (Number.isInteger(v) ? v.toFixed(1) : String(v));
+/**
+ * GLSL (ES 3.0: whole-number arithmetic) for a fragment shader: districtAt() as above. Needs nothing else.
+ * `turn` comes back as (cos, sin), `block` as (blockU, blockV), `salt` as (saltU, saltV), `pivots` as 0 or 1.
+ */
+export const PATTERN_GLSL = /* glsl */`
+uint ihash(ivec2 c){
+  uint h=uint(c.x)*374761393u^uint(c.y)*668265263u;
+  h=(h^(h>>13u))*1274126177u;
+  return h^(h>>16u);
+}
+void districtAt(vec2 p,out vec2 turn,out vec2 block,out vec2 salt,out float pivots,out float seamM){
+  vec2 g=p/${glsl(DISTRICT_M)};
+  ivec2 b=ivec2(floor(g-0.5));
+  vec2 s[4];
+  float d[4];
+  float d1=1e12;
+  vec2 s1=vec2(0.0);
+  uint id=0u;
+  for(int k=0;k<4;k++){
+    ivec2 c=b+ivec2(k&1,k>>1);
+    uint h=ihash(c);
+    s[k]=(vec2(c)+0.5+(vec2(float(h&255u),float((h>>8u)&255u))/255.0-0.5)*${glsl(DISTRICT_JITTER)})*${glsl(DISTRICT_M)};
+    vec2 e=p-s[k];
+    d[k]=dot(e,e);
+    if(d[k]<d1){d1=d[k];s1=s[k];id=h;}
+  }
+  seamM=1e9;
+  for(int k=0;k<4;k++){
+    // (the nearest one against itself gives nothing over nothing: the largest number instead)
+    float span=length(s[k]-s1);
+    seamM=min(seamM,span>1.0?(d[k]-d1)/(2.0*span):1e9);
+  }
+  uint h2=id*0x9e3779b1u;
+  h2=h2^(h2>>15u);
+  float angle=float((id>>16u)&255u)/256.0*1.5707963;
+  turn=vec2(cos(angle),sin(angle));
+  pivots=((h2>>8u)&255u)<${PIVOT_SHARE}u?1.0:0.0;
+  uint size=(id>>24u)&255u;
+  if(pivots>0.5){
+    block=vec2(${glsl(PIVOT_MIN_M)}+${glsl(PIVOT_STEP_M)}*float((size*${PIVOT_STEPS}u)>>8u));
+  }else{
+    block.x=${glsl(BLOCK_MIN_M)}+${glsl(BLOCK_STEP_M)}*float((size*${BLOCK_STEPS}u)>>8u);
+    block.y=block.x*(1.0+0.5*float(((h2&255u)*3u)>>8u));
+  }
+  salt=vec2(float((h2>>16u)&255u),float((h2>>24u)&255u));
+}
+`;

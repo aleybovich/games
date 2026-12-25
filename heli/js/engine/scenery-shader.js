@@ -3,9 +3,11 @@
 import { THREE } from './three.js';
 import { ENV_GLSL, CLOUD_GLSL, envUniform } from './env.js';
 import { textures } from './textures.js';
+import { SHADOW_GLSL, shadowUniforms } from './shadow.js';
 
 const LAMP_MIN_ANGLE = 0.0042;      // a lamp never looks smaller than this (radians, half its glow): about 2.5 pixels at 720p
 const LAMP_FAR_FADE_M = 26000;      // lamps are gone by here
+const LEAF_LIFT_TEXELS = 2.5, WALL_LIFT_TEXELS = 1.2;    // a crown is lumpy: its faces look for their shadow from farther out
 
 const VERTEX = /* glsl */`
 attribute vec3 aColor;
@@ -64,9 +66,35 @@ void main(){
   gl_Position=projectionMatrix*viewMatrix*world;
 }`;
 
+// The same shapes drawn from the sun for the shadow picture: where each point stands and nothing else. It repeats
+// VERTEX's shrinking and swaying, but takes no notice of a layer's growing in: the near trees throw the shadows
+// of the close ones too.
+const DEPTH_VERTEX = /* glsl */`
+uniform vec4 uFade;
+uniform vec3 uShape;
+${ENV_GLSL}
+void main(){
+  vec3 p=position;
+#ifdef USE_INSTANCING
+  vec3 origin=(modelMatrix*vec4(instanceMatrix[3].xyz,1.0)).xyz;
+  float d=distance(origin.xz,EYE.xz);
+  float k=1.0-clamp((d-uFade.z)/(uFade.w-uFade.z),0.0,1.0);
+  k=k*k*(3.0-2.0*k);
+  p*=mix(vec3(k),vec3(1.0,k,1.0),uShape.x);
+  float gust=sin(TIME*1.7+origin.x*0.13+origin.z*0.17)+0.5*sin(TIME*3.1+origin.z*0.31);
+  p.xz+=vec2(0.8,0.6)*gust*uShape.y*p.y*p.y;
+  vec4 world=modelMatrix*(instanceMatrix*vec4(p,1.0));
+#else
+  vec4 world=modelMatrix*vec4(p,1.0);
+#endif
+  gl_Position=projectionMatrix*viewMatrix*world;
+}`;
+const DEPTH_FRAGMENT = 'void main(){gl_FragColor=vec4(1.0);}';
+
 const FRAGMENT = /* glsl */`
 uniform sampler2D tNoise;
-uniform vec3 uLook;        // x: how far the light wraps round a shape (leaves), y: share of windows lit by night, z: their light
+uniform vec4 uLook;        // x: how far the light wraps round a shape (leaves), y: share of windows lit by night, z: their light,
+                           // w: how far (texels of the shadow picture) a point is lifted off its face before it looks for its shadow
 #ifdef HAS_UV
 varying vec2 vUv;
 #endif
@@ -79,6 +107,7 @@ varying vec3 vColor;
 varying vec2 vExtra;
 ${ENV_GLSL}
 ${CLOUD_GLSL}
+${SHADOW_GLSL}
 float hash2(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
 float line(float d,float halfWidth,float px){return 1.0-smoothstep(halfWidth-px,halfWidth+px,abs(d));}
 void main(){
@@ -152,7 +181,9 @@ void main(){
   float up=dot(toHeli,SUN_DIR);
   float off=length(toHeli-SUN_DIR*up);
   float soft=HELI_R+up*0.035;
-  sunlit*=1.0-0.72*step(0.0,up)*(1.0-smoothstep(soft*0.45,soft*1.15,off))*exp(-max(up,0.0)/900.0);
+  float cover;
+  sunlit*=sunShadow(vWorld,N,uLook.w,0.12,cover);
+  sunlit*=1.0-0.72*(1.0-cover)*step(0.0,up)*(1.0-smoothstep(soft*0.45,soft*1.15,off))*exp(-max(up,0.0)/900.0);
   float nl=max((dot(N,SUN_DIR)+uLook.x)/(1.0+uLook.x),0.0);
   vec3 light=SUN_COL*nl*sunlit+AMB_SKY*(0.55+0.45*N.y)+AMB_GROUND;
   vec3 col=base*light+glow;
@@ -169,6 +200,7 @@ void main(){
 /**
  * A scenery material. options: { facade, apron, doubleSided, fade: [in0, in1, out0, out1] metres, sinkOnly,
  * swayM, wrap, litShare, litPower, polygonOffset, apronBox: [halfW, halfL, steel, ring] }.
+ * Its `userData.depth` is the material the same shapes are drawn with into the shadow picture.
  */
 export function makeSceneryMaterial(options = {}) {
   const defines = {};
@@ -182,12 +214,19 @@ export function makeSceneryMaterial(options = {}) {
     tNoise: { value: textures.noise },
     uFade: { value: new THREE.Vector4(fade[0], fade[1], fade[2], fade[3]) },
     uShape: { value: new THREE.Vector3(options.sinkOnly ? 1 : 0, options.swayM || 0, 0) },
-    uLook: { value: new THREE.Vector3(options.wrap || 0, options.litShare || 0, options.litPower || 0) },
+    uLook: { value: new THREE.Vector4(options.wrap || 0, options.litShare || 0, options.litPower || 0, options.wrap ? LEAF_LIFT_TEXELS : WALL_LIFT_TEXELS) },
+    ...shadowUniforms,
   };
   if (options.apron) uniforms.uApron = { value: new THREE.Vector4(...options.apronBox) };
   const material = new THREE.ShaderMaterial({
     defines, uniforms, vertexShader: VERTEX, fragmentShader: FRAGMENT,
     side: options.doubleSided ? THREE.DoubleSide : THREE.FrontSide,
+  });
+  // walls and roofs are single sheets: both their sides are drawn into the shadow picture, or a roof seen from the
+  // sun would throw none. A crown is a closed lump: its far side is enough, and its near side cannot shade itself.
+  if (options.facade) material.shadowSide = THREE.DoubleSide;
+  material.userData.depth = new THREE.ShaderMaterial({
+    uniforms: { uEnv: uniforms.uEnv, uFade: uniforms.uFade, uShape: uniforms.uShape }, vertexShader: DEPTH_VERTEX, fragmentShader: DEPTH_FRAGMENT,
   });
   if (options.polygonOffset) {
     material.polygonOffset = true;
