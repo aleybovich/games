@@ -37,7 +37,7 @@ if (fontDir && existsSync(fontDir)) {
 
 const { paintHud, setRocketSight, setScopePainter } = await import('../../js/ui/hud.js');
 const { flightLayout, layoutBoxes, boxesOverlap } = await import('../../js/model/hud-layout.js');
-const { CHASE, restFovDeg, chaseHeliShare, chaseLookDown } = await import('../../js/model/framing.js');
+const { CHASE, restFovDeg, chaseLookDown } = await import('../../js/model/framing.js');
 const { newState, newEntity, newShot } = await import('../../js/model/state.js');
 
 const DEG = Math.PI / 180;
@@ -112,10 +112,10 @@ function makeGame(variant, layout) {
 }
 
 /** The chase camera as the game aims it (game/camera.js): behind and above, the helicopter at its place on the screen. */
-function makeCamera(game, W, H) {
+function makeCamera(game, W, H, heliShare) {
   const heli = game.sim.heli;
   const fov = restFovDeg(W, H);
-  const yaw = heli.yaw, pitch = -chaseLookDown(Math.atan2(CHASE.UP_M, CHASE.BACK_M), fov, chaseHeliShare(W, H));
+  const yaw = heli.yaw, pitch = -chaseLookDown(Math.atan2(CHASE.UP_M, CHASE.BACK_M), fov, heliShare);
   const eye = { x: heli.x - Math.sin(yaw) * CHASE.BACK_M, y: heli.y + CHASE.UP_M, z: heli.z + Math.cos(yaw) * CHASE.BACK_M };
   const f = { x: Math.sin(yaw) * Math.cos(pitch), y: Math.sin(pitch), z: -Math.cos(yaw) * Math.cos(pitch) };
   const r = { x: Math.cos(yaw), y: 0, z: Math.sin(yaw) };
@@ -263,7 +263,7 @@ for (const shot of SHOTS) {
   if (only && !only.slice(7).split(',').includes(shot.name)) continue;
   const layout = flightLayout({ W: shot.W, H: shot.H, safe: shot.safe, touch: !!shot.touch, leftHand: !!shot.leftHand });
   const game = makeGame(shot.variant || '', layout);
-  const project = makeCamera(game, shot.W, shot.H);
+  const project = makeCamera(game, shot.W, shot.H, layout.heliShare);
   // the rockets' sight: a spot on the ground along the nose, as the weapons model would work out
   setRocketSight(state => ({ ...ahead(state.heli, 950, 0, GROUND_M), ok: true }));
   const canvas = createCanvas(Math.round(shot.W * shot.ratio), Math.round(shot.H * shot.ratio));

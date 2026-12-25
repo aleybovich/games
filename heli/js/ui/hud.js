@@ -11,7 +11,7 @@ import { HELI, GUN, FLARE, FLIGHT, AIR, GROUND } from '../model/config.js';
 import { flightLayout } from '../model/hud-layout.js';
 import { rocketImpactPoint } from '../model/weapons.js';
 import { game } from '../game/state.js';
-import { on } from '../game/bus.js';
+import { on, emit } from '../game/bus.js';
 import { $ } from './dom.js';
 
 const C = {
@@ -169,7 +169,7 @@ function outlined(str, x, y, color, font, align) {
  * Room for words in the view: each label out there claims the patch it covers, and one that would land on a patch
  * already claimed is left out (its mark is still drawn). The most important labels are painted first.
  */
-const MAX_PATCHES = 24, LETTER_W = 6.2;
+const MAX_PATCHES = 28, LETTER_W = 6.2;
 const patches = new Float64Array(MAX_PATCHES * 4);
 let patchCount = 0;
 function claim(x, y, w, h) {
@@ -186,6 +186,23 @@ function claim(x, y, w, h) {
   return true;
 }
 function claimBox(b) { claim(b.x, b.y, b.w, b.h); }
+const WEAPON_BUTTONS = ['gun', 'msl', 'rkt', 'flr', 'tgt'];
+/** What is pressed is no place for words either: the context button, the lift pair, the weapon buttons (or the line of counts). */
+function claimButtons(L) {
+  if (L.ctx) claimBox(L.ctx);
+  if (L.ammo) claimBox(L.ammo);
+  if (!L.gun) return;
+  claim(L.liftUp.x, L.liftUp.y, L.liftUp.w, L.liftDown.y + L.liftDown.h - L.liftUp.y);
+  let left = L.W, top = L.H, right = 0, bottom = 0;
+  for (let i = 0; i < WEAPON_BUTTONS.length; i++) {
+    const b = L[WEAPON_BUTTONS[i]];
+    left = Math.min(left, b.x);
+    top = Math.min(top, b.y);
+    right = Math.max(right, b.x + b.w);
+    bottom = Math.max(bottom, b.y + b.h);
+  }
+  claim(left, top, right - left, bottom - top);
+}
 const wordsWidth = letters => letters * LETTER_W * labelZoom;
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 /** Words that may stand in one of several places: the first place that is on the screen and free is claimed and left in `spot`. */
@@ -356,12 +373,22 @@ function paintNose(L, heli, project, time) {
 }
 
 /**
- * An arrow on the circle round the helicopter, pointing at something that is out of view. Its words (a note, and a
- * title over it) stand outside the circle, so they never come onto the helicopter: straight out from the arrow, or
- * where that place is taken (the speed, the height, another arrow's words) a step or two along the circle to either
- * side; where all of those are taken the arrow stands without words. The first arrow painted gets the first choice.
+ * An arrow on the circle round the helicopter, pointing at something that is out of view. The helicopter is low on
+ * the screen, so the bottom of that circle would run among the buttons or off the screen: an arrow that points down
+ * there (at something behind) stands on the floor the layout gives it (`ringFloor`), beside the helicopter. Its
+ * words (a note, and a title over it) stand outside the circle, so they never come onto the helicopter: straight out
+ * from the arrow (beside it, for one on the floor), or where that place is taken (the speed, the height, a button,
+ * another arrow's words) a step or two along the circle to either side, or right under the arrow or over it (an
+ * arrow that stands between the speed and the helicopter has no other room); where all of those are taken the
+ * arrow stands without words. The first arrow painted gets the first choice.
  */
 const ARROW_WORD_STEPS = [0, 1, -1, 2, -2, 3, -3];
+function arrowWords(L, tx, ty, half, tall, row, note, noteFont, title, color) {
+  if (!trySpot(L, tx - half, ty - (title ? row / 2 : 0) - 9 * labelZoom, half * 2, tall)) return false;
+  if (title) label(title, tx, ty - row / 2, color, F.small, 'center');
+  label(note, tx, ty + (title ? row / 2 : 0), title ? C.ink : color, noteFont || F.note, 'center');
+  return true;
+}
 function edgeArrow(L, p, color, size, note, noteFont, title) {
   const cx = L.heli.x + L.heli.w / 2, cy = L.heli.y + L.heli.h / 2;      // the middle of the helicopter's place
   let dx = p.x - cx, dy = p.y - cy;
@@ -385,7 +412,13 @@ function edgeArrow(L, p, color, size, note, noteFont, title) {
     const room = dx > 0 ? beside.x - cx : cx - beside.x - beside.w;
     if (Math.abs(dx) * r + size > room) r = Math.max((room - size - 1) / Math.abs(dx), L.heli.w / 2 + size * 0.6 + 2);
   }
-  const x = cx + dx * r, y = cy + dy * r;
+  let x = cx + dx * r, y = cy + dy * r;
+  const floored = y > L.ringFloor;
+  if (floored) {
+    const aside = L.heli.w / 2 + size + 4;
+    y = L.ringFloor;
+    if (Math.abs(x - cx) < aside) x = cx + (dx < 0 ? -aside : aside);
+  }
   const nx = -dy, ny = dx;
   g.beginPath();
   g.moveTo(x + dx * size, y + dy * size);
@@ -403,14 +436,16 @@ function edgeArrow(L, p, color, size, note, noteFont, title) {
   const row = 11 * labelZoom, out = size + 13 * labelZoom + (title ? row / 2 : 0);
   const half = wordsWidth(Math.max(note.length, title ? title.length : 0)) / 2 + 6;
   const tall = (title ? row * 2 : row) + 4, step = tall + 4;
+  const away = x < cx ? -1 : 1, firstRow = (title ? row / 2 : 0) + 9 * labelZoom;      // from the top of the words to where they are written
+  if (floored && arrowWords(L, x + away * (size + 4 + half), y - tall / 2 + firstRow, half, tall, row, note, noteFont, title, color)) return;
   for (let i = 0; i < ARROW_WORD_STEPS.length; i++) {
     const along = ARROW_WORD_STEPS[i] * step;
     const tx = clamp(x + dx * out + nx * along, half + 2, L.W - half - 2), ty = y + dy * out + ny * along + 3;
-    if (!trySpot(L, tx - half, ty - (title ? row / 2 : 0) - 9 * labelZoom, half * 2, tall)) continue;
-    if (title) label(title, tx, ty - row / 2, color, F.small, 'center');
-    label(note, tx, ty + (title ? row / 2 : 0), title ? C.ink : color, noteFont || F.note, 'center');
-    return;
+    if (arrowWords(L, tx, ty, half, tall, row, note, noteFont, title, color)) return;
   }
+  const tx = clamp(x + away * half / 2, half + 2, L.W - half - 2);
+  if (arrowWords(L, tx, y + size + 2 + firstRow, half, tall, row, note, noteFont, title, color)) return;
+  arrowWords(L, tx, y - size - 2 - tall + firstRow, half, tall, row, note, noteFont, title, color);
 }
 
 function paintBases(L, sim, nav, project) {
@@ -1032,10 +1067,14 @@ function paintAmmo(L, sim, time) {
 }
 
 /** Under the helicopter, while it stands on the ground or lets itself down: what it is doing, and what to press. */
+/** The helicopter has something to say about itself: it is on the ground, or on its way down to it. */
+function noteShows(heli) {
+  if (!heli.alive || (!heli.landed && !heli.landing)) return false;
+  return !(heli.landed && heli.baseId && heli.serviceOn);         // the context button counts the rearming
+}
 function paintNote(L, sim) {
   const heli = sim.heli, b = L.note;
-  if (!heli.alive || (!heli.landed && !heli.landing)) return;
-  if (heli.landed && heli.baseId && heli.serviceOn) return;       // the context button counts the rearming
+  if (!noteShows(heli)) return;
   const cx = b.x + b.w / 2, row = 13 * labelZoom;
   if (!heli.landed) {
     label('LANDING', cx, b.y + row, C.hud, F.label, 'center');
@@ -1317,6 +1356,8 @@ export function paintHud(context, layout, game, project, time) {
     claim(L.scope.x, L.scope.y, L.scope.w, L.mapTag.y + L.mapTag.h - L.scope.y);       // the scope with its two buttons
     claimBox(L.log);
     if (outside) claimBox(L.heli);
+    claimButtons(L);
+    if (noteShows(heli)) claimBox(L.note);
     noseAt(L, heli, project);
     claim(R.x - 20, R.y - 12, 40, 20);                   // the nose mark: the target is often right beside it
     paintTarget(L, sim, project, time);
@@ -1426,6 +1467,7 @@ export function refreshLayout() {
   place($('#btnTgt'), layout.tgt);
   place($('#log'), layout.log);
   $('#banner').style.top = px(layout.bannerTop);
+  emit('layout', layout);              // the chase camera holds the helicopter where this layout keeps its place
 }
 
 export function initHud() {
