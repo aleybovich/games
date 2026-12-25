@@ -1,10 +1,10 @@
 // The flight screen's layout: on every screen we care about, nothing sits on top of anything else, everything is
-// inside the safe area, and the helicopter's own place in the view (where the chase camera puts it) and the middle
-// of the view stay empty.
+// inside the safe area, and the helicopter's own place in the view (where the chase camera puts it: low, under a
+// wide sky) and the middle of the view stay empty.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { flightLayout, layoutBoxes, boxesOverlap } from '../../js/model/hud-layout.js';
-import { chaseHeliShare, chaseLookDown, restFovDeg, CHASE } from '../../js/model/framing.js';
+import { chaseHeliShare, chaseHorizonShare, chaseLookDown, restFovDeg, CHASE } from '../../js/model/framing.js';
 
 const SCREENS = [
   { name: 'phone on its side (844x390)', W: 844, H: 390, touch: true },
@@ -17,6 +17,8 @@ const SCREENS = [
   { name: 'phone upright (390x844)', W: 390, H: 844, touch: true },
   { name: 'phone upright, installed (notch and home bar)', W: 390, H: 844, touch: true, safe: { top: 47, bottom: 34 } },
   { name: 'phone upright inside an app frame (393x740)', W: 393, H: 740, touch: true },
+  { name: 'phone upright in a browser (402x750)', W: 402, H: 750, touch: true },
+  { name: 'big phone upright, installed (402x874, notch and home bar)', W: 402, H: 874, touch: true, safe: { top: 59, bottom: 34 } },
   { name: 'small Android upright (360x640)', W: 360, H: 640, touch: true },
   { name: 'the smallest phone upright (320x568)', W: 320, H: 568, touch: true },
   { name: 'phone upright in a browser with its bars showing (375x553)', W: 375, H: 553, touch: true },
@@ -31,11 +33,16 @@ const SCREENS = [
 ];
 const CENTRE_CLEAR = 40;
 const SCOPE_SIZES = { desktop: [150, 220], side: [104, 150], upright: [96, 130] };
-/** Where the chase camera's horizon is on a level flight, as a share of the screen's height from the top. */
-function horizonShare(W, H) {
-  const fov = restFovDeg(W, H);
-  const down = chaseLookDown(Math.atan2(CHASE.UP_M, CHASE.BACK_M), fov, chaseHeliShare(W, H));
-  return 0.5 - Math.tan(down) / (2 * Math.tan(fov * Math.PI / 360));
+const DEG = Math.PI / 180;
+/** How far below level the chase camera looks on a level flight, in degrees (less than nothing: it looks up). */
+function lookDownDeg(W, H, heliShare) {
+  return chaseLookDown(Math.atan2(CHASE.UP_M, CHASE.BACK_M), restFovDeg(W, H), heliShare) / DEG;
+}
+/** How many degrees of sky it shows over the horizon. */
+const skyDeg = (W, H, heliShare) => restFovDeg(W, H) / 2 - lookDownDeg(W, H, heliShare);
+/** Where on the screen (px from the top) it shows something `deg` degrees over the horizon, straight ahead. */
+function seenAtPx(W, H, heliShare, deg) {
+  return H * (0.5 - Math.tan((deg + lookDownDeg(W, H, heliShare)) * DEG) / (2 * Math.tan(restFovDeg(W, H) * DEG / 2)));
 }
 const THUMBS = ['liftUp', 'liftDown', 'gun', 'msl', 'rkt', 'flr', 'tgt'];
 const describe = box => `${box.name} [${Math.round(box.x)},${Math.round(box.y)} ${Math.round(box.w)}x${Math.round(box.h)}]`;
@@ -62,10 +69,32 @@ for (const screen of SCREENS) {
       const heli = layout.heli;
       for (const box of boxes) assert.ok(!boxesOverlap({ name: 'heli', ...heli }, box), `${describe(box)} is on the helicopter`);
       assert.ok(heli.x >= 0 && heli.x + heli.w <= screen.W && heli.y >= safe.top && heli.y + heli.h <= screen.H - safe.bottom, 'the helicopter is on the screen');
-      const originY = screen.H * chaseHeliShare(screen.W, screen.H);
+      const share = layout.heliShare, originY = screen.H * share;
       assert.ok(heli.y < originY && heli.y + heli.h > originY && Math.abs(heli.x + heli.w / 2 - screen.W / 2) < 1, 'its place is round the point the camera holds it at');
-      assert.ok(heli.w >= 60 && heli.h >= 40, `its place is ${Math.round(heli.w)}x${Math.round(heli.h)}`);
-      if (layout.shape === 'upright') assert.ok(Math.abs(originY / screen.H - 0.45) < 0.011, 'upright, it flies at 45% of the height: above the thumbs');
+      assert.ok(heli.w >= 90 && heli.h >= 90, `its place is ${Math.round(heli.w)}x${Math.round(heli.h)}: no speck`);
+      // it is low on the screen, under the sky: as low as the rule says, or (upright) standing right on the buttons
+      // the thumbs have along the bottom, which is higher on a short phone
+      const lowest = chaseHeliShare(screen.W, screen.H);
+      const horizon = screen.H * chaseHorizonShare(screen.W, screen.H, share);
+      if (layout.shape === 'upright') {
+        const under = Math.min(layout.ctx.y, layout.ammo ? layout.ammo.y : Infinity);
+        assert.ok(share === lowest || Math.abs(under - (heli.y + heli.h) - 4) < 0.01, `upright, it flies just over the buttons: its place ends at ${Math.round(heli.y + heli.h)}, they begin at ${Math.round(under)}`);
+        assert.ok(share <= lowest && share >= (screen.H >= 700 ? 0.6 : 0.54), `upright, it flies at ${(share * 100).toFixed(1)}% of the height`);
+        // a phone of the usual height has the horizon about the middle of the screen and the sky over it, and what
+        // flies 20 degrees up is in view, under the scope
+        if (screen.H >= 700 && screen.W < 500) {
+          assert.ok(horizon >= screen.H * 0.5 && horizon < heli.y, `the horizon is at ${(horizon / screen.H * 100).toFixed(1)}% of the height`);
+          assert.ok(skyDeg(screen.W, screen.H, share) >= 40, `${skyDeg(screen.W, screen.H, share).toFixed(1)} degrees of sky`);
+          const up20 = seenAtPx(screen.W, screen.H, share, 20);
+          assert.ok(Math.abs(seenAtPx(screen.W, screen.H, share, 0) - horizon) < 0.01);
+          assert.ok(up20 > layout.mapTag.y + layout.mapTag.h && up20 < horizon - 100, `20 degrees up is at ${Math.round(up20)} px`);
+        }
+      } else {
+        assert.equal(share, lowest);
+        assert.ok(horizon >= screen.H * 0.5 && horizon < heli.y, 'on a wide screen the horizon is at the middle, over the helicopter');
+        assert.ok(skyDeg(screen.W, screen.H, share) >= 30);
+      }
+      assert.ok(horizon < heli.y + 1, 'the helicopter is under the horizon');
       // the middle of the view, where the nose points, is clear of all of it too (but for the helicopter's own note)
       const cx = screen.W / 2, cy = screen.H / 2;
       for (const box of boxes) {
@@ -106,7 +135,6 @@ for (const screen of SCREENS) {
       assert.ok(Math.abs(layout.heading.x + layout.heading.w / 2 - cx) < 1, 'and centred');
       if (upright) {
         // one slim band along the top; the scope under the buttons, up in the sky; the words beside it
-        const horizon = screen.H * horizonShare(screen.W, screen.H);
         assert.ok(layout.status.h <= 50 && layout.heading.h <= 34 && layout.heading.y === layout.status.y, 'status, tape and buttons share one slim band');
         assert.ok(layout.scope.x > cx && layout.scope.y >= layout.bMenu.y + layout.bMenu.h, 'the scope is top right, under the buttons');
         // (a phone in a browser with its bars showing is too short for that: there it all ends above the helicopter)
@@ -125,7 +153,24 @@ for (const screen of SCREENS) {
       assert.ok(layout.status.w >= 96, `status is ${Math.round(layout.status.w)} px wide`);
       assert.ok(layout.speed.x + layout.speed.w <= cx - 60 && layout.alt.x >= cx + 60, 'speed left and height right of the middle');
       assert.ok(layout.speed.x + layout.speed.w <= heli.x && layout.alt.x >= heli.x + heli.w, 'and of the helicopter');
+      // beside it, not up in the sky where the hunting is (a small phone on its side has them on the horizon:
+      // there the thumbs have the room beside the helicopter)
+      assert.equal(layout.speed.y, layout.alt.y);
+      assert.ok(layout.speed.y < heli.y + heli.h && layout.speed.y + layout.speed.h > heli.y, 'level with the helicopter');
+      const cramped = layout.shape === 'side' && screen.H < 380;
+      assert.ok(layout.speed.y >= horizon - (cramped ? 30 : 1), `the numbers begin at ${layout.speed.y}, the horizon is at ${Math.round(horizon)}`);
       assert.ok(layout.ringR >= 50 && layout.ringR >= Math.hypot(heli.w, heli.h) / 2, 'the arrows to things out of view have a circle to run on, round the helicopter');
+      // and a floor to stand on: an arrow (13 px from its middle to its point) comes no lower than the buttons under
+      // the helicopter, nor off the screen
+      assert.ok(layout.ringFloor >= heli.y + heli.h / 2 && layout.ringFloor + 13 <= screen.H - safe.bottom, `the arrows' floor is at ${Math.round(layout.ringFloor)}`);
+      if (upright) {
+        for (const name of ['ctx', 'ammo', ...THUMBS]) assert.ok(!layout[name] || layout.ringFloor + 13 <= layout[name].y, `the arrows' floor is over ${name}`);
+      }
+      // what the helicopter says on the ground: under it where there is room, else (upright, where the buttons are
+      // under it) in the sky over it, clear of the horizon, where the nose mark is
+      if (upright) assert.ok(layout.note.y + layout.note.h <= horizon - 12 && layout.note.y > layout.warn.y + layout.warn.h, `the note is over the horizon, at ${Math.round(layout.note.y)}`);
+      else assert.ok(layout.note.y >= heli.y + heli.h, 'the note is under the helicopter');
+      assert.ok(Math.abs(layout.note.x + layout.note.w / 2 - cx) < 1 && layout.note.w >= 130, 'and centred on it');
       // the weapon counts: on the buttons under a thumb, else one bare line
       if (screen.touch) assert.equal(layout.ammo, null, 'the weapon buttons carry the counts');
       else assert.ok(layout.ammo.w >= 200, 'a keyboard has a line of weapon counts');
@@ -192,18 +237,24 @@ test('the three shapes', () => {
 });
 
 test('the chase camera is aimed so that the helicopter stands where the layout keeps its place', () => {
-  // upright it is higher on the screen than on a wide one, with the horizon above it and ground below
-  assert.equal(chaseHeliShare(402, 750), 0.45);
-  assert.ok(chaseHeliShare(750, 402) > 0.5 && chaseHeliShare(1280, 720) > 0.5);
-  for (const [W, H] of [[402, 750], [360, 640], [750, 402], [1280, 720]]) {
-    const share = chaseHeliShare(W, H), horizon = horizonShare(W, H);
-    assert.ok(horizon > 0.2 && horizon < share - 0.1, `${W}x${H}: the horizon is at ${horizon.toFixed(2)}, the helicopter at ${share}`);
+  // low on every screen: lower than the middle by far, and the horizon at the middle or under it
+  assert.ok(chaseHeliShare(402, 750) >= 0.64 && chaseHeliShare(750, 402) >= 0.66 && chaseHeliShare(1280, 720) >= 0.66);
+  for (const [W, H, touch] of [[402, 750, true], [360, 640, true], [320, 568, true], [750, 402, true], [1280, 720, false]]) {
+    const layout = flightLayout({ W, H, touch });
+    const share = layout.heliShare, horizon = chaseHorizonShare(W, H, share);
+    assert.ok(share >= 0.55 && share <= chaseHeliShare(W, H), `${W}x${H}: the helicopter is at ${share.toFixed(3)}`);
+    assert.ok(horizon > 0.44 && horizon < share - 0.1, `${W}x${H}: the horizon is at ${horizon.toFixed(3)}, the helicopter at ${share.toFixed(3)}`);
     // the aim puts a point at the helicopter's angle back at that share of the height
     const fov = restFovDeg(W, H), drop = Math.atan2(CHASE.UP_M, CHASE.BACK_M);
     const down = chaseLookDown(drop, fov, share);
     const seenAt = 0.5 - Math.tan(down - drop) / (2 * Math.tan(fov * Math.PI / 360));
     assert.ok(Math.abs(seenAt - share) < 1e-9);
+    // and the horizon where the layout reckons it
+    assert.ok(Math.abs(0.5 - Math.tan(down) / (2 * Math.tan(fov * Math.PI / 360)) - horizon) < 1e-9);
   }
+  // the owner's phone: twice the sky it had with the helicopter at 45% of the height (21.6 degrees then)
+  const phone = flightLayout({ W: 402, H: 750, touch: true });
+  assert.ok(skyDeg(402, 750, phone.heliShare) > 42, `${skyDeg(402, 750, phone.heliShare).toFixed(1)} degrees of sky over the horizon`);
   assert.equal(restFovDeg(1280, 720), 62);
   assert.ok(restFovDeg(402, 750) > 80 && restFovDeg(402, 750) <= 92, 'an upright phone sees wider');
 });

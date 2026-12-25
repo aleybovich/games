@@ -229,7 +229,8 @@ News (`emit(name, ...)`, anyone may listen):
 urgent: it does not wait behind the others);
 `banner(title, sub)`; `flash(css, opacity)`; `mode(mode)` the screen changed
 (`title briefing flight replay debrief`); `paused(bool)`; `sim(event)` every simulation event;
-`settings()` a setting changed; `resize()`.
+`settings()` a setting changed; `resize()`; `layout(layout)` the flight screen was laid out again
+(the chase camera takes the helicopter's place on the screen from it).
 
 Commands (a screen asks, `game/flow.js` does):
 `cmd:missions` (show the list) · `cmd:brief(missionId)` · `cmd:start(missionId)` ·
@@ -296,29 +297,38 @@ dozen screen sizes for overlaps. Menus and the map are DOM panels and a 2D canva
 
 **The view of the world is the point of the flight screen.** The rules that keep it so:
 
-- **The helicopter has a place of its own.** `model/framing.js` says where the chase camera puts it:
-  its origin at 45% of the height from the top on an upright screen (above the thumbs, the horizon
-  at about 30%, ground below and ahead of it), at 60% on a wide one. `game/camera.js` aims by that
-  (`chaseLookDown`) whatever the field of view and the pull-back at speed, so the helicopter stays
-  put and the horizon moves. The layout carries the same place as `layout.heli` (the box its body,
-  wings and tail fill) and puts nothing on it; the unit test checks every screen, and the painter
-  claims the box (with the speed, the height, the scope and its buttons, the line of words and the
-  nose mark) before any label in the view is written, so none is written over it. Words that find
-  their place
+- **The helicopter has a place of its own, low on the screen, and the sky has the rest.** The hunting
+  is in the sky, so the chase camera is low and well back (`model/framing.js: CHASE`, 26 m behind and
+  5.4 m up) and holds the helicopter's origin at 68% of the height from the top on a wide screen and
+  at up to 66% on an upright one, which puts the horizon at the middle of the screen or a little
+  under it. Upright, the thumbs' buttons stand along the bottom and do not shrink with the screen, so
+  there the layout holds the helicopter just over them (`chaseHeliShareOver`: 63% on a 402x750 phone
+  with the horizon at 51% and 42 degrees of sky over it, 61% at 360x640, 57% at 320x568). The layout
+  carries the place as `layout.heli` (the box its body, wings and tail fill, nose down as it flies)
+  and `layout.heliShare`, and says so on the bus (`layout`) each time it is worked out;
+  `game/camera.js` aims by that share (`chaseLookDown`) whatever the field of view and the pull-back
+  at speed, so the helicopter stays put and the horizon moves. Nothing is put on the box: the unit
+  test checks every screen, and the painter claims it (with the speed, the height, the scope and its
+  buttons, the line of words, everything that is pressed and the nose mark) before any label in the
+  view is written, so none is written over it. Words that find their place
   taken move rather than overlap (`ui/hud.js: trySpot`): a target's name goes to the other side of
   its bracket, over it or under it, and for a target that stands right on the helicopter to beside
   the helicopter; `LOCK` and `IN RANGE` follow; a missile's distance goes over or beside it. Where
   nothing is free the mark stands without words. The arrows to things out of view run on a circle
   round the helicopter (`ringR`; on a narrow screen they come in to stand between it and the speed
-  or the height), their words outside the circle or, where that is taken, a step along it; the
-  target's arrow is painted before the nav point's, so it has the first choice.
+  or the height), their words outside the circle or, where that is taken, a step along it or right
+  under the arrow; the bottom of that circle would run among the buttons, so an arrow to something
+  behind stands on a floor instead (`ringFloor`), beside the helicopter with its words beside it.
+  The target's arrow is painted before the nav point's, so it has the first choice.
 - **Bare where it can be.** Speed and height are outlined numbers over a small unit, left and right
-  of the helicopter; fuel and hull are two thin bars; the heading tape is a slim strip. Only what is
+  of the helicopter and level with it, on the ground and not in the sky (a small phone on its side
+  has them on the horizon, over the resting thumb); fuel and hull are two thin bars; the heading tape is a slim strip. Only what is
   pressed has a frame, and the buttons are nearly clear until pressed (`css/flight.css`).
 - **What belongs to a thing in the view is written on it.** The target's name, range and lock
   (`LOCKING 70%`, `LOCK`, `IN RANGE`) are on its bracket; out of view it is an arrow with its name
   and range; with no target nothing is drawn. What the helicopter is doing on the ground
-  (`ROTOR STARTING`, `READY`, `LANDING`) is written under it (`layout.note`).
+  (`ROTOR STARTING`, `READY`, `LANDING`) is written under it on a wide screen and, upright, where the
+  buttons are under it, over it in the sky just clear of the horizon (`layout.note`).
 - **The weapon buttons are the weapons display.** MSL, RKT and FLR carry their counts, GUN its
   rounds and (filling it from the bottom) its heat; FLR is lit while flares cover; MSL is ringed
   red on a lock, and RKT is lit amber while a salvo would be led onto the marked aircraft
@@ -349,7 +359,8 @@ dozen screen sizes for overlaps. Menus and the map are DOM panels and a 2D canva
 
 The three shapes: **upright** (a phone held upright) has one slim band along the top (status, tape,
 View and Menu), the scope under the buttons up in the sky with the line of words beside it and the
-warnings under that, and everything the thumbs press along the bottom; **side** (a phone or tablet
+warnings under that, everything the thumbs press along the bottom and the helicopter just over
+that; **side** (a phone or tablet
 on its side) has the scope top-left over the lift pair and the status under the buttons top-right;
 **desktop** has the status top-left, the scope bottom-left and the weapon counts bottom-right.
 Left-handed swaps what the thumbs press and leaves the top of the screen alone. The smallest

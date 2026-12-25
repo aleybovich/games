@@ -5,6 +5,7 @@ import { gfx, baseFov } from '../engine/gfx.js';
 import { clamp, lerp, angleDelta } from '../model/rng.js';
 import { CHASE, chaseHeliShare, chaseLookDown } from '../model/framing.js';
 import { game } from './state.js';
+import { on } from './bus.js';
 
 const CHASE_BACK_M = CHASE.BACK_M, CHASE_UP_M = CHASE.UP_M;       // model/framing.js: the flight screen is laid out round them
 const CHASE_LOOK_AHEAD_M = 60;
@@ -22,6 +23,10 @@ const SHAKE_FADE_PER_S = 1.7;
 const ENEMY_SHOTS = { samRadar: true, samIr: true, r60ru: true };
 
 const view = { yaw: 0, pitch: 0, back: CHASE_BACK_M, ready: false, shake: 0, replayYaw: 0, orbit: 0 };
+// how far down the screen the flight screen keeps the helicopter's place (a share of its height): the layout says,
+// each time it is worked out; until it has, the lowest place there is
+let heliShare = 0;
+on('layout', layout => { heliShare = layout.heliShare; });
 const eye = new THREE.Vector3(), look = new THREE.Vector3();
 
 /** Forgets where the camera was: the next frame starts right behind the helicopter. */
@@ -73,7 +78,7 @@ function chase(heli, dt) {
   // the view is aimed so that the helicopter stands where the flight screen keeps a place clear for it, whatever
   // the field of view and however far back the camera is: the horizon moves, the helicopter does not
   const drop = Math.atan2(eye.y - heli.y, view.back);
-  const down = chaseLookDown(drop, gfx.camera.fov, chaseHeliShare(innerWidth, innerHeight));
+  const down = chaseLookDown(drop, gfx.camera.fov, heliShare || chaseHeliShare(innerWidth, innerHeight));
   const flat = Math.cos(down) * CHASE_LOOK_AHEAD_M;
   look.set(eye.x + fx * flat, eye.y - Math.sin(down) * CHASE_LOOK_AHEAD_M, eye.z + fz * flat);
   gfx.camera.position.copy(eye);
