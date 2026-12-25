@@ -35,6 +35,7 @@ heli/
     rewind.js              the last 30 seconds: snapshots, replay poses, going back
     career.js              the save and the settings
     install.js             an iPhone's steps for adding the game to the Home Screen
+    shadow-fit.js          the box the sun's shadow picture is drawn in: fitted to the ground ahead, moved in whole texels
     framing.js             the field of view for a window, and where the chase camera puts the helicopter on the screen
     hud-layout.js          where everything on the flight screen goes, desktop and phone: round the helicopter, never on it
     map-model.js           the tactical map's projection, zoom, what is drawn and tapped
@@ -43,6 +44,7 @@ heli/
     gfx.js                 renderer, HDR chain (bloom, grade, FXAA), quality, resize, lights
     env.js                 the sky's state and the shared uniform block; haze for every material
     textures.js            generated noise and hash textures, map layers as textures
+    shadow.js              the sun's shadows: three.js's shadow pass, and SHADOW_GLSL for the game's own shaders
     terrain.js             the ground and the water (nested grids, one fragment shader)
     sky.js                 dome, sun, moon, stars, cloud deck
     scenery.js             trees, buildings, bases, landmarks near the camera: tiles, pools, the frame budget
@@ -254,6 +256,22 @@ step in 255, single edge pixels from the anti-aliasing, nothing in the ground, w
 Without a float render target (`gfx.hdr` false) the chain is 8-bit and there is no bloom: nothing
 is brighter than white there. A change of quality builds the chain again and frees the old one.
 
+**Shadows** (`shadow.js`). The sun is one `DirectionalLight` that casts: three.js's shadow pass draws the
+helicopter and the other models, the near trees, the town buildings, the bases and the landmarks into one depth
+picture each frame, and three.js's own materials read it the library's way (a model is `castShadow` and
+`receiveShadow`, set once on its prototype). The game's own shaders include `SHADOW_GLSL`, spread
+`shadowUniforms` into their uniforms and multiply the sun by `sunShadow(point, normal, liftTexels, biasM, cover)`:
+the same picture (a `sampler2DShadow`: one look is four compared texels, the soft setting takes four looks) and
+the same matrix. The ground takes shadows and throws none. The picture covers a circle of ground whose middle
+lies ahead of the camera; `model/shadow-fit.js` fits the box from the sun round it (flat when the sun is low, so
+the long evening shadows keep their sharpness) and moves it only in whole texels, so edges stand still in
+flight. Shadows fade out over the circle's last fifth; beyond it the helicopter's old soft disc is still
+painted (`cover` says where). A thing with a vertex shader of its own needs `customDepthMaterial`: a scenery
+material carries one in `userData.depth` (the same shrinking and swaying, nothing else). What is drawn into the
+picture is picked by `scenery.js: flagCasters` (tiles and sites that can shade the circle, given how long
+shadows are now), again whenever the circle has moved 25 m. With no sun (night, deep dusk: `env.sunUp`) or with
+shadows switched off the pass is not run at all and every shader skips its looks (`uShadowAt.w` is 0).
+
 The ground is `terrain.js`: nested grids round the camera, each twice as coarse, heights read from
 the height picture in the vertex shader. A ring's odd vertices slide onto the even ones near its
 edge, where it meets the next ring, so there are no cracks. The fragment shader is the landscape.
@@ -417,3 +435,5 @@ All storage goes through `game/storage.js`; `pwa.js` does nothing when `window.t
 - The view reaches 240 km and needs a 24-bit depth buffer: the game's own context asks for
   depth, and three.js gives a render target 24 bits.
 - `THREE.Sprite` does not compile with the haze chunks: use the particle pool or a quad.
+- three.js makes the shadow picture on the first frame that draws it: `shadowUniforms.tShadow` is null until
+  then (three.js binds an empty one), and `setShadows` throws the picture away to change its size.

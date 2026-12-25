@@ -14,6 +14,7 @@ const CLOUD_ALT_M = 2300;
 const SUN_POWER = 3.0;
 const MOON_POWER = 0.16;
 const DUSK_LIFT = 0.7;
+const SHADOWS_ABOVE = 0.04;           // of the sun's full power: below this its shadows cannot be told from the dusk
 const DAY_EXPOSURE = 0.62, NIGHT_EXPOSURE = 4.2;
 
 // sky colours (linear) at four sun heights; between them they blend
@@ -33,6 +34,7 @@ export const env = {
   zenith: new THREE.Color(), horizon: new THREE.Color(),
   ambientSky: new THREE.Color(), ambientGround: new THREE.Color(), glow: new THREE.Color(),
   night: 0,
+  sunUp: true,                              // the key light is the sun (not the moon) and strong enough to throw shadows
   exposure: 1,
   fogDensity: 0.00005, fogFalloff: 1 / 1500,
   time: 0,
@@ -67,6 +69,7 @@ export function setHour(hour) {
   skyAt(s, env.zenith, env.horizon);
   const sunPower = SUN_POWER * smoothstep(-0.05, 0.14, s);
   const moonPower = MOON_POWER * smoothstep(-0.06, -0.16, s);
+  env.sunUp = sunPower >= moonPower && sunPower > SUN_POWER * SHADOWS_ABOVE;
   if (sunPower >= moonPower) {
     const warm = smoothstep(0.0, 0.34, s);
     env.sunDir.copy(sun);

@@ -2,6 +2,7 @@
 // to the game, starts the loop.
 import { gfx, initGfx, applyQuality, IS_TOUCH } from './engine/gfx.js';
 import { initTextures } from './engine/textures.js';
+import { initShadows, setShadows } from './engine/shadow.js';
 import { initTerrain } from './engine/terrain.js';
 import { initSky } from './engine/sky.js';
 import { initScenery, setBases, setAssets, updateScenery } from './engine/scenery.js';
@@ -94,7 +95,11 @@ async function boot() {
   setLoading(0.02, 'Unfolding the map');
   try { game.map = await loadMap(); } catch (error) { console.error(error); showFatal('The map could not be loaded. Check the connection and reload the page.'); return; }
   await build([
-    ['Growing the fields', () => { initTextures(); initTerrain(game.map, gfx.quality); initSky(); }],
+    ['Growing the fields', () => {
+      initShadows(game.map);
+      setShadows(gfx.quality === 'high' ? { mapSize: 2048, rangeM: 900, soft: true } : { mapSize: 1024, rangeM: 620, soft: false });
+      initTextures(); initTerrain(game.map, gfx.quality); initSky();
+    }],
     ['Building the towns', () => {
       initScenery(game.map, gfx.quality);
       setBases(BASES.map(base => ({ ...base, y: game.map.heightAt(base.x, base.z) })));

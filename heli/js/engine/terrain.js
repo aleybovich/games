@@ -5,6 +5,7 @@ import { THREE } from './three.js';
 import { gfx } from './gfx.js';
 import { ENV_GLSL, CLOUD_GLSL, envUniform } from './env.js';
 import { textures, mapTexture } from './textures.js';
+import { SHADOW_GLSL, shadowUniforms } from './shadow.js';
 import { GRID_W, GRID_H, WORLD_W_M, WORLD_H_M, CELL_X_M, CELL_Z_M } from '../model/geo.js';
 import { HEIGHT_OFFSET_M, HEIGHT_STEPS_PER_M } from '../model/mapdata.js';
 import { FIELD_M, BELT_HALF_M, BELT_WEST_MIN, BELT_NORTH_MIN, PLOT_M, HASH_SIZE } from '../model/pattern.js';
@@ -51,6 +52,7 @@ uniform vec4 uOuter;     // this ring's kept square
 varying vec3 vWorld;
 ${ENV_GLSL}
 ${CLOUD_GLSL}
+${SHADOW_GLSL}
 const vec2 WORLD=vec2(${float(WORLD_W_M)},${float(WORLD_H_M)});
 vec3 lin(vec3 c){return c*c;}
 vec4 H(vec2 cell){return texture2D(tHash,(cell+0.5)/${float(HASH_SIZE)});}
@@ -168,13 +170,16 @@ void main(){
   vec3 N=normalize(vec3(-slope.x+(n3.g-0.5)*0.16*nearK+(n4.g-0.5)*0.12*nearK,1.0,-slope.y+(n3.b-0.5)*0.16*nearK+(n4.b-0.5)*0.12*nearK));
   float cloud=cloudField(vWorld.xz+SUN_DIR.xz/SUN_DIR.y*(CLOUD_ALT-vWorld.y));
   float sunlit=1.0-0.78*cloud;
-  // the helicopter's own shadow: a soft disc under the rotor, sharper the lower it flies
+  // real shadows near the camera (shadow.js)
+  float cover;
+  sunlit*=sunShadow(vWorld,vec3(0.0,1.0,0.0),0.0,0.03,cover);
+  // beyond them the helicopter still has a shadow: a soft disc under the rotor, sharper the lower it flies
   vec3 toHeli=HELI_POS-vWorld;
   float up=dot(toHeli,SUN_DIR);
   float off=length(toHeli-SUN_DIR*up);
   float soft=HELI_R+up*0.035;
   float heliShade=step(0.0,up)*(1.0-smoothstep(soft*0.45,soft*1.15,off))*exp(-max(up,0.0)/900.0);
-  sunlit*=1.0-0.72*heliShade;
+  sunlit*=1.0-0.72*heliShade*(1.0-cover);
   float nl=max(dot(N,SUN_DIR),0.0);
   // crowns shade one another: a wood is darker than a field under the same sun
   float canopyShade=mix(1.0,0.62+0.38*n4.a,wood);
@@ -270,7 +275,7 @@ export function initTerrain(map, quality) {
     tCover2: { value: mapTexture(pictures.cover2, GRID_W, GRID_H, true) },
     tAux: { value: mapTexture(pictures.aux, GRID_W, GRID_H, true) },
     tNormal: { value: mapTexture(normalBytes(map), GRID_W, GRID_H, true) },
-    tNoise: { value: textures.noise }, tHash: { value: textures.hash }, uEnv: envUniform(),
+    tNoise: { value: textures.noise }, tHash: { value: textures.hash }, uEnv: envUniform(), ...shadowUniforms,
   };
   const geometry = ringGeometry(levelSpec.cells);
   for (let level = 0; level < levelSpec.count; level++) {

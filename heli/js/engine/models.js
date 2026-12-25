@@ -39,8 +39,17 @@ export function buildModels() {
       muzzle: info.muzzle || [0, 0, -size.z / 2], pylons: info.pylons || [], exhausts: info.exhausts || [], lights: info.lights || [],
     };
     delete proto.userData.info;
+    proto.traverse(takeShadows);
     prototypes[kind] = proto;
   }
+}
+
+/** Solid parts throw shadows and take them; the blur of a rotor and the lamps do neither. */
+function takeShadows(node) {
+  if (!node.isMesh) return;
+  const solid = !node.material.userData.blur && !node.material.isMeshBasicMaterial;
+  node.castShadow = solid;
+  node.receiveShadow = solid;
 }
 
 const smooth = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };

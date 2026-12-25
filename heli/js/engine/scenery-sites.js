@@ -58,6 +58,7 @@ function finishSite(frame, shape, lamps, extra, keepOut) {
   solid.position.set(frame.x, frame.y, frame.z);
   solid.updateMatrix();
   solid.matrixAutoUpdate = false;
+  solid.customDepthMaterial = solidMaterial.userData.depth;
   const all = [solid, ...extra];
   let lampMesh = null;
   if (lamps.length) {
@@ -69,7 +70,7 @@ function finishSite(frame, shape, lamps, extra, keepOut) {
   }
   let triangles = 0;
   for (const mesh of all) triangles += mesh.geometry.index.count / 3;
-  return { x: frame.x, z: frame.z, solid: all, lamps: lampMesh, keepOut, triangles };
+  return { x: frame.x, z: frame.z, radius: solid.geometry.boundingSphere.radius, solid: all, lamps: lampMesh, keepOut, triangles };
 }
 
 const lamp = (lamps, p, colour, sizeM, flashes = 0, byDay = 0) => lamps.push(p[0], p[1], p[2], colour[0], colour[1], colour[2], sizeM, flashes, byDay);

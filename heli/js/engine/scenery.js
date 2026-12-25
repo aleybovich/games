@@ -12,6 +12,7 @@ import { makeSceneryMaterial } from './scenery-shader.js';
 import { treeGeometry, farTreeGeometry, buildingGeometries, TREE_FAR_COLOR, TREE_HALF_WIDTH } from './scenery-geo.js';
 import { createPlanter, makeBatch } from './scenery-plant.js';
 import { buildBase, buildAsset, buildRuins } from './scenery-sites.js';
+import { shadowArea, shadesArea } from './shadow.js';
 
 // ranges in metres from the eye; wood steps are how far apart trees stand inside a wood, near and far form
 const QUALITY = {
@@ -23,6 +24,8 @@ const HANDOVER_FROM = 0.80, HANDOVER_TO = 0.93;   // the coarser form grows in o
 const LOAD_AHEAD_M = 140;             // a tile is filled this far before any of it could show
 const KEEP_BEYOND_M = 260;            // and kept this much farther, so wobbling on a border does nothing
 const RESCAN_M = 30;                  // the eye must move this far before the tiles are looked over again
+const RECAST_M = 25;                  // and the circle of shadows this far before its casters are picked again
+const TREE_SHADE_M = 18, TOWN_SHADE_M = 45, SITE_SHADE_M = 60;     // the tallest of each: how long a shadow it can throw
 const FRAME_BUDGET_MS = 2;            // filling stops for this frame once it has taken this long
 const FAR_BLOCKS = 2;                 // a far tile is this many field blocks a side
 const TREE_KINDS = 4, BUILDING_KINDS = 6;
@@ -41,6 +44,7 @@ const stats = { trees: 0, buildings: 0, drawCalls: 0, triangles: 0, siteTriangle
 const counts = new Int32Array(8), cursors = new Int32Array(8);
 const current = new Array(8).fill(null);
 let lastX = Infinity, lastZ = Infinity;
+const castAt = { live: false, x: 0, z: 0 };     // where the circle of ground with shadows was when the casters were last picked
 let baseSites = [], assetSites = [], ruinSites = null;
 const now = () => performance.now();
 
@@ -67,6 +71,7 @@ function acquire(pool, count) {
     // of the pool is filled again and again
     mesh.boundingSphere = pool.sphere;
     mesh.frustumCulled = true;
+    mesh.customDepthMaterial = pool.material.userData.depth;
     mesh.userData.pool = pool;
     mesh.userData.bits = bits;
     gfx.scene.add(mesh);
@@ -74,6 +79,7 @@ function acquire(pool, count) {
   }
   mesh.count = count;
   mesh.visible = true;
+  mesh.castShadow = false;
   return mesh;
 }
 
@@ -159,8 +165,9 @@ function fillTown(tile) {
 
 // ---- layers and their tiles
 
-function makeLayer(name, tileM, rangeM, pools, fill, isTrees) {
-  return { name, tileM, rangeM, pools, fill, isTrees, tiles: new Map() };
+/** casts: the layer's things throw shadows (one form of a tree does, not all three). */
+function makeLayer(name, tileM, rangeM, pools, fill, isTrees, casts) {
+  return { name, tileM, rangeM, pools, fill, isTrees, casts, tiles: new Map() };
 }
 
 function buildLayers() {
@@ -170,18 +177,18 @@ function buildLayers() {
     const material = makeSceneryMaterial({ ...leaves, fade: [-2, -1, closeM * FADE_FROM, closeM] });
     const pools = [];
     for (let k = 0; k < TREE_KINDS; k++) pools.push(makePool(treeGeometry(k, true), material, FIELD_M));
-    layers.push(makeLayer('close', FIELD_M, closeM, pools, fillNearTrees, true));
+    layers.push(makeLayer('close', FIELD_M, closeM, pools, fillNearTrees, true, false));
   }
   const nearIn = closeM > 0 ? [closeM * HANDOVER_FROM, closeM * HANDOVER_TO] : [-2, -1];
   const near = makeSceneryMaterial({ ...leaves, fade: [nearIn[0], nearIn[1], nearM * FADE_FROM, nearM] });
   const nearPools = [];
   for (let k = 0; k < TREE_KINDS; k++) nearPools.push(makePool(treeGeometry(k, false), near, FIELD_M));
-  layers.push(makeLayer('near', FIELD_M, nearM, nearPools, fillNearTrees, true));
+  layers.push(makeLayer('near', FIELD_M, nearM, nearPools, fillNearTrees, true, true));
   const far = makeSceneryMaterial({ wrap: 0.35, fade: [nearM * HANDOVER_FROM, nearM * HANDOVER_TO, farM * FADE_FROM, farM] });
-  layers.push(makeLayer('far', FIELD_M * FAR_BLOCKS, farM, [makePool(farTreeGeometry(), far, FIELD_M * FAR_BLOCKS)], fillFarTrees, true));
+  layers.push(makeLayer('far', FIELD_M * FAR_BLOCKS, farM, [makePool(farTreeGeometry(), far, FIELD_M * FAR_BLOCKS)], fillFarTrees, true, false));
   const walls = makeSceneryMaterial({ facade: true, sinkOnly: true, litShare: 0.07, litPower: 0.5, fade: [-2, -1, townM * FADE_FROM, townM] });
   const townPools = buildingGeometries().map(geometry => makePool(geometry, walls, FIELD_M));
-  layers.push(makeLayer('town', FIELD_M, townM, townPools, fillTown, false));
+  layers.push(makeLayer('town', FIELD_M, townM, townPools, fillTown, false, true));
 }
 
 const tileKey = (cx, cz) => (cx + 32768) * 65536 + (cz + 32768);
@@ -256,9 +263,29 @@ function nextTile(x, z) {
   return tile;
 }
 
+/** Says which of a tile's meshes are drawn into the shadow picture: those near enough to shade the ground that has shadows. */
+function flagCaster(tile) {
+  const layer = tile.layer, size = layer.tileM;
+  const casts = layer.casts && shadesArea((tile.cx + 0.5) * size, (tile.cz + 0.5) * size, size * 0.7072 + RECAST_M, layer.isTrees ? TREE_SHADE_M : TOWN_SHADE_M);
+  for (let i = 0; i < tile.meshes.length; i++) tile.meshes[i].castShadow = casts;
+}
+/** Picks again what is drawn into the shadow picture: only what can shade the ground that has shadows. */
+function flagCasters() {
+  castAt.live = shadowArea.live; castAt.x = shadowArea.x; castAt.z = shadowArea.z;
+  for (let i = 0; i < layers.length; i++) {
+    if (!layers[i].casts) continue;
+    for (const tile of layers[i].tiles.values()) flagCaster(tile);
+  }
+  for (let i = 0; i < sites.length; i++) {
+    const site = sites[i];
+    site.solid[0].castShadow = site.solid[0].visible && shadesArea(site.x, site.z, site.radius + RECAST_M, SITE_SHADE_M);
+  }
+}
+
 function fillTile(tile) {
   tile.layer.fill(tile);
   tile.filled = true;
+  flagCaster(tile);
   if (tile.layer.isTrees) stats.trees += tile.instances; else stats.buildings += tile.instances;
   stats.triangles += tile.triangles;
 }
@@ -320,11 +347,14 @@ export function initScenery(mapData, quality) {
  * two milliseconds; returns how many tiles still wait (0: everything in range stands).
  */
 export function updateScenery(eyeX, eyeY, eyeZ) {
-  if (Math.abs(eyeX - lastX) > RESCAN_M || Math.abs(eyeZ - lastZ) > RESCAN_M) {
+  const rescan = Math.abs(eyeX - lastX) > RESCAN_M || Math.abs(eyeZ - lastZ) > RESCAN_M;
+  if (rescan) {
     lastX = eyeX; lastZ = eyeZ;
     for (let i = 0; i < layers.length; i++) scanLayer(layers[i], eyeX, eyeZ);
     showSites(eyeX, eyeZ);
   }
+  // the circle of shadows swings with the view as well as moving with the eye
+  if (rescan || castAt.live !== shadowArea.live || Math.abs(shadowArea.x - castAt.x) > RECAST_M || Math.abs(shadowArea.z - castAt.z) > RECAST_M) flagCasters();
   if (queue.length === 0) return 0;
   const start = now();
   do {
