@@ -81,12 +81,12 @@ void main(){
   if(NIGHT*uSky.z>0.003)col+=stars(d)*NIGHT*uSky.z;
   if(uMoon.w>0.003)col=moon(d,col);
 
-  // the sun: a disc too bright to hold, and the glare round it that a lens or an eye makes of it
+  // the glare round the sun that a lens or an eye makes of it (the disc itself comes last, through the haze)
   float mu=max(dot(d,REAL_SUN),0.0);
   float mu8=pow(mu,8.0);
   float mu64=mu8*mu8*mu8*mu8*mu8*mu8*mu8*mu8;
-  float glare=smoothstep(0.99986,0.99996,mu)+pow(mu64,24.0)*0.030+pow(mu64,3.0)*0.012+mu8*mu8*mu8*0.0035;
-  col+=uSunDisc*glare*smoothstep(-0.012,0.004,d.y);
+  float sunUp=smoothstep(-0.012,0.004,d.y);
+  col+=uSunDisc*(pow(mu64,24.0)*0.075+pow(mu64,3.0)*0.028+mu8*mu8*mu8*0.007)*sunUp;
 
   // thin high cloud: streaks drawn out along the wind up there, lit long after the ground has lost the sun
   if(uSky.x>0.003){
@@ -113,8 +113,11 @@ void main(){
   // the horizon there is nothing else: the same haze the ground fades into, so the two meet without a seam
   float eyeY=max(EYE.y,0.0);
   float thick=FOG_DENSITY*exp(-FOG_FALLOFF*eyeY)/FOG_FALLOFF+MIST_DENSITY*exp(-MIST_FALLOFF*eyeY)/MIST_FALLOFF;
-  float veil=1.0-exp(-thick/max(d.y,0.004));
-  col=mix(col,hazeColor(d),max(veil,1.0-smoothstep(-0.06,0.0,d.y)));
+  float depth=thick/max(d.y,0.004);
+  col=mix(col,hazeColor(d),max(1.0-exp(-depth),1.0-smoothstep(-0.06,0.0,d.y)));
+  // the sun's disc: too bright to hold when it is high; low, the haze takes its blue first and its green next,
+  // and leaves a red ball one can look at. A closed deck hides it (uSunDisc is black then).
+  col+=uSunDisc*smoothstep(0.99986,0.99996,mu)*sunUp*exp(-min(depth,8.0)*vec3(0.22,0.50,1.0))*(1.0-uSky.y);
 
   // the towns: their lights on the haze, low over the horizon
   if(NIGHT>0.003){
