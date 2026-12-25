@@ -409,7 +409,7 @@ function burnFuel(state, dt) {
   if (heli.fuelL > 0) return;
   heli.engineOut = true;
   heli.landing = false;
-  state.events.push({ type: 'radio', from: 'wing', text: 'Engines out! Autorotate: find flat ground.' });
+  state.events.push({ type: 'radio', from: 'wing', urgent: true, text: 'Engines out! Autorotate: find flat ground.' });
 }
 function keepInBox(heli) {
   const limitX = HALF_W_M - FLIGHT.EDGE_STOP_M, limitZ = HALF_H_M - FLIGHT.EDGE_STOP_M;

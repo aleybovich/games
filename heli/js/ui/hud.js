@@ -40,6 +40,7 @@ const VS_FULL_MS = 12;              // the climb arrow is at its longest at this
 const VS_SHOWN_MS = 0.7;            // and is not shown under this
 const PULL_UP_S = 3;                // warn when the ground ahead is this many seconds away
 const STICK_RING_PX = 60;
+const TIGHT_CTX_PX = 140;           // a context button narrower than this gets smaller letters (css: body.tightctx)
 const SOLID_LINE = [], LADDER_DASH = [5, 4], RING_DASH = [2, 6], THREAD_DASH = [2, 3];
 const CARDINALS = ['N', '03', '06', 'E', '12', '15', 'S', '21', '24', 'W', '30', '33'];
 const WARNINGS = { pullup: 'PULL UP', missile: 'MISSILE', lock: 'RADAR LOCK', radar: 'RADAR', fuel: 'FUEL', gunhot: 'GUN HOT' };
@@ -186,6 +187,15 @@ function claim(x, y, w, h) {
 }
 function claimBox(b) { claim(b.x, b.y, b.w, b.h); }
 const wordsWidth = letters => letters * LETTER_W * labelZoom;
+const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+/** Words that may stand in one of several places: the first place that is on the screen and free is claimed and left in `spot`. */
+const spot = { x: 0, y: 0 };
+function trySpot(L, x, y, w, h) {
+  if (x < 2 || y < 2 || x + w > L.W - 2 || y + h > L.H - 2 || !claim(x, y, w, h)) return false;
+  spot.x = x;
+  spot.y = y;
+  return true;
+}
 function bar(x, y, w, share, color) {
   g.fillStyle = C.halo;               // out in the view: a dark bed, so the bar reads over a bright sky
   g.fillRect(x - 1, y - 1, w + 2, 5);
@@ -273,7 +283,8 @@ function paintLadder(L, heli, project) {
 }
 
 /** The nose mark, the ring of threat bearings round it, and the flight-path marker. Returns nothing; leaves the nose point in R. */
-function paintNose(L, heli, project, time) {
+/** Where the nose points, on the screen: left in R. */
+function noseAt(L, heli, project) {
   const cp = Math.cos(heli.pitch);
   project(heli.x + Math.sin(heli.yaw) * cp * FAR_M, heli.y + Math.sin(heli.pitch) * FAR_M, heli.z - Math.cos(heli.yaw) * cp * FAR_M, R);
   if (!onScreen(R, L, 20)) {
@@ -281,6 +292,9 @@ function paintNose(L, heli, project, time) {
     R.y = L.centre.y;
     R.behind = false;
   }
+}
+function paintNose(L, heli, project, time) {
+  noseAt(L, heli, project);
   // -o- : where the nose points
   g.beginPath();
   g.moveTo(R.x - 18, R.y);
@@ -343,8 +357,11 @@ function paintNose(L, heli, project, time) {
 
 /**
  * An arrow on the circle round the helicopter, pointing at something that is out of view. Its words (a note, and a
- * title over it) stand outside the circle, so they never come onto the helicopter.
+ * title over it) stand outside the circle, so they never come onto the helicopter: straight out from the arrow, or
+ * where that place is taken (the speed, the height, another arrow's words) a step or two along the circle to either
+ * side; where all of those are taken the arrow stands without words. The first arrow painted gets the first choice.
  */
+const ARROW_WORD_STEPS = [0, 1, -1, 2, -2, 3, -3];
 function edgeArrow(L, p, color, size, note, noteFont, title) {
   const cx = L.heli.x + L.heli.w / 2, cy = L.heli.y + L.heli.h / 2;      // the middle of the helicopter's place
   let dx = p.x - cx, dy = p.y - cy;
@@ -360,7 +377,15 @@ function edgeArrow(L, p, color, size, note, noteFont, title) {
   }
   dx /= length;
   dy /= length;
-  const x = cx + dx * L.ringR, y = cy + dy * L.ringR;
+  // on a narrow screen the circle runs through the speed and the height: there the arrow comes in, to stand between
+  // the number and the helicopter
+  let r = L.ringR;
+  const beside = dx > 0 ? L.alt : L.speed;
+  if (cy + dy * r + size > beside.y && cy + dy * r - size < beside.y + beside.h) {
+    const room = dx > 0 ? beside.x - cx : cx - beside.x - beside.w;
+    if (Math.abs(dx) * r + size > room) r = Math.max((room - size - 1) / Math.abs(dx), L.heli.w / 2 + size * 0.6 + 2);
+  }
+  const x = cx + dx * r, y = cy + dy * r;
   const nx = -dy, ny = dx;
   g.beginPath();
   g.moveTo(x + dx * size, y + dy * size);
@@ -374,11 +399,18 @@ function edgeArrow(L, p, color, size, note, noteFont, title) {
   g.strokeStyle = C.halo;
   g.stroke();
   if (!note) return;
+  claim(x - size, y - size, size * 2, size * 2);         // no other arrow's words on this arrow
   const row = 11 * labelZoom, out = size + 13 * labelZoom + (title ? row / 2 : 0);
-  const half = wordsWidth(title ? title.length : note.length) / 2 + 6;
-  const tx = Math.min(L.W - half, Math.max(half, x + dx * out)), ty = y + dy * out + 3;
-  if (title) label(title, tx, ty - row / 2, color, F.small, 'center');
-  label(note, tx, ty + (title ? row / 2 : 0), title ? C.ink : color, noteFont || F.note, 'center');
+  const half = wordsWidth(Math.max(note.length, title ? title.length : 0)) / 2 + 6;
+  const tall = (title ? row * 2 : row) + 4, step = tall + 4;
+  for (let i = 0; i < ARROW_WORD_STEPS.length; i++) {
+    const along = ARROW_WORD_STEPS[i] * step;
+    const tx = clamp(x + dx * out + nx * along, half + 2, L.W - half - 2), ty = y + dy * out + ny * along + 3;
+    if (!trySpot(L, tx - half, ty - (title ? row / 2 : 0) - 9 * labelZoom, half * 2, tall)) continue;
+    if (title) label(title, tx, ty - row / 2, color, F.small, 'center');
+    label(note, tx, ty + (title ? row / 2 : 0), title ? C.ink : color, noteFont || F.note, 'center');
+    return;
+  }
 }
 
 function paintBases(L, sim, nav, project) {
@@ -459,6 +491,29 @@ function paintContacts(L, sim, project) {
     stroke(color, 1.3);
     if (!L.compact && claim(P.x - wordsWidth(3), P.y + 5, wordsWidth(6), 11 * labelZoom)) label(memo(looseSlot(), distanceKey(distance), asDistance), P.x, P.y + 7 + 9 * labelZoom, color, F.note, 'center');
   }
+}
+
+/**
+ * A place for a target's words by its box (half-size `reach` round x, y): beside it with their top at `top`, on the
+ * side asked for first; then over it, under it, and beside it again a little lower or higher.
+ */
+function spotByBox(L, x, y, reach, w, h, top, rightFirst) {
+  const right = x + reach + 8, left = x - reach - 8 - w, first = rightFirst ? right : left, second = rightFirst ? left : right;
+  const mid = clamp(x - w / 2, 4, L.W - 4 - w);
+  return trySpot(L, first, top, w, h) || trySpot(L, second, top, w, h) || trySpot(L, mid, y - reach - 6 - h, w, h) || trySpot(L, mid, y + reach + 6, w, h)
+    || trySpot(L, first, y + 4, w, h) || trySpot(L, second, y + 4, w, h) || trySpot(L, first, y - 4 - h, w, h) || trySpot(L, second, y - 4 - h, w, h);
+}
+/**
+ * For a target that stands right on the helicopter (a vehicle on the ground ahead, seen from behind and above): a
+ * place for its words beside the helicopter instead: level with the target, or just under or over the speed and
+ * the height where those stand there, on the target's side first.
+ */
+function spotBesideHeli(L, x, y, w, h) {
+  const b = L.heli, left = b.x - 6 - w, right = b.x + b.w + 6;
+  const near = x < L.centre.x ? left : right, far = x < L.centre.x ? right : left;
+  const level = clamp(y - h / 2, b.y, b.y + b.h - h), under = L.alt.y + L.alt.h + 4, over = L.alt.y - 4 - h;
+  return trySpot(L, near, level, w, h) || trySpot(L, far, level, w, h) || trySpot(L, near, under, w, h) || trySpot(L, far, under, w, h)
+    || trySpot(L, near, over, w, h) || trySpot(L, far, over, w, h);
 }
 
 const lead = { x: 0, y: 0, z: 0 }, rel = { x: 0, y: 0, z: 0 };
@@ -577,24 +632,31 @@ function paintTarget(L, sim, project, time) {
   }
   const leadX = Q.x, leadY = Q.y;
 
-  // name and numbers beside the box, on the side with more room (a small screen has the name and the range only)
+  // name and numbers beside the box, on the side with more room (a small screen has the name and the range only).
+  // Where that place is taken (the helicopter, the speed, the height, the scope, the line of words) they move: to
+  // the other side, over the box, under it, and for a target right on the helicopter to beside the helicopter
   let rightSide = x >= L.centre.x ? x < L.W - 150 : x < 150;        // away from the middle, where the nose mark is
   if (leadOn && Math.abs(leadY - y) < reach + 20 && Math.abs(leadX - x) < reach + 60) {
     const other = leadX < x;                                         // the circle is on one side: the words take the other, if they fit
     if (other ? x < L.W - 150 : x > 150) rightSide = other;
   }
-  const tx = rightSide ? x + reach + 8 : x - reach - 8, align = rightSide ? 'left' : 'right';
-  const row = 12 * labelZoom, wide = wordsWidth(L.compact ? 9 : 11);
-  const above = L.compact && x < 150;                      // a narrow screen's edge: no room outside, so over the box
-  if (above) claim(x - wide / 2, y - reach - 6 - row * 2, wide, row * 2.4);
-  else claim(rightSide ? tx : tx - wide, y - 4 - row, wide, row * (L.compact ? 2.4 : 4.4));
+  const name = entityName(e.kind);
+  const row = 12 * labelZoom, wide = Math.max(wordsWidth(L.compact ? 9 : 11), wordsWidth(name.length) * 1.12);
+  const tall = row * (L.compact ? 2.4 : 4.4);
   claim(x - reach, y - reach, reach * 2, reach * 2);
-  const nameX = above ? x : tx, nameY = above ? y - reach - 6 - row : y - 4, nameAlign = above ? 'center' : align;
-  label(entityName(e.kind), nameX, nameY, color, F.label, nameAlign);
-  label(memo(0, distanceKey(distance), asDistance), nameX, nameY + row * 1.08, C.ink, F.mono, nameAlign);
-  if (!L.compact) {
-    label(memo(1, Math.round(targetInfo.closing * KMH / 5) * 5, asClosing), tx, y - 4 + row * 2.08, C.ink, F.note, align);
-    label(memo(2, Math.round(Math.max(0, e.y) / 10) * 10, asAlt), tx, y - 4 + row * 3, C.ink, F.note, align);
+  const heliBox = L.heli, onHeli = x + reach > heliBox.x && x - reach < heliBox.x + heliBox.w && y + reach > heliBox.y && y - reach < heliBox.y + heliBox.h;
+  const named = spotByBox(L, x, y, reach, wide, tall, y - 4 - row, rightSide) || (onHeli && spotBesideHeli(L, x, y, wide, tall));
+  const nameLeft = spot.x, nameTop = spot.y;
+  // the words turn toward the box: beside it they start (or end) at its edge, over or under it they are centred
+  const align = nameLeft >= x + reach ? 'left' : nameLeft + wide <= x - reach ? 'right' : 'center';
+  if (named) {
+    const tx = align === 'left' ? nameLeft : align === 'right' ? nameLeft + wide : nameLeft + wide / 2, ty = nameTop + row;
+    label(name, tx, ty, color, F.label, align);
+    label(memo(0, distanceKey(distance), asDistance), tx, ty + row * 1.08, C.ink, F.mono, align);
+    if (!L.compact) {
+      label(memo(1, Math.round(targetInfo.closing * KMH / 5) * 5, asClosing), tx, ty + row * 2.08, C.ink, F.note, align);
+      label(memo(2, Math.round(Math.max(0, e.y) / 10) * 10, asAlt), tx, ty + row * 3, C.ink, F.note, align);
+    }
   }
 
   if (leadOn) {
@@ -617,17 +679,27 @@ function paintTarget(L, sim, project, time) {
       g.setLineDash(SOLID_LINE);
     }
   }
-  // under the box: the missile's lock as it closes, and what can be fired now
-  let below = y + reach + 4 + 10 * labelZoom;
+  // under the box: the missile's lock as it closes, and what can be fired now. These words move too when the place
+  // is taken: over the box, beside it, or under the name wherever that went
+  const locking = !locked && !!heli.lockKind && heli.lock > 0.005;
+  const stateTall = ((locked ? 14 : locking ? 12 : 0) + (inRange ? 12 : 0)) * labelZoom;
+  if (stateTall === 0) return;
+  const stateWide = wordsWidth(12), under = clamp(x - stateWide / 2, 4, L.W - 4 - stateWide);
+  const stated = trySpot(L, under, y + reach + 4, stateWide, stateTall + 2) || trySpot(L, under, y - reach - 6 - stateTall, stateWide, stateTall + 2)
+    || trySpot(L, x + reach + 8, y - stateTall / 2, stateWide, stateTall + 2) || trySpot(L, x - reach - 8 - stateWide, y - stateTall / 2, stateWide, stateTall + 2)
+    || (named && trySpot(L, clamp(align === 'left' ? nameLeft : align === 'right' ? nameLeft + wide - stateWide : nameLeft + wide / 2 - stateWide / 2, 4, L.W - 4 - stateWide),
+      nameTop + tall + 2, stateWide, stateTall + 2));
+  if (!stated) return;                 // nowhere free: the bracket and the diamond say it without words
+  const sx = spot.x + stateWide / 2;
+  let sy = spot.y + 10 * labelZoom;
   if (locked) {
-    label('LOCK', x, below, blink(time, 2.5) ? C.red : C.hot, F.mid, 'center');      // always there, and it pulses
-    below += 14 * labelZoom;
-  } else if (heli.lockKind && heli.lock > 0.005) {
-    label(memo(17, Math.round(heli.lock * 100), asLocking), x, below, C.amber, F.small, 'center');
-    below += 12 * labelZoom;
+    label('LOCK', sx, sy, blink(time, 2.5) ? C.red : C.hot, F.mid, 'center');      // always there, and it pulses
+    sy += 14 * labelZoom;
+  } else if (locking) {
+    label(memo(17, Math.round(heli.lock * 100), asLocking), sx, sy, C.amber, F.small, 'center');
+    sy += 12 * labelZoom;
   }
-  if (inRange) label('IN RANGE', x, below, C.hud, F.small, 'center');
-  claim(x - wordsWidth(5), y + reach, wordsWidth(10), below - y - reach + 4);
+  if (inRange) label('IN RANGE', sx, sy, C.hud, F.small, 'center');
 }
 
 /** Every missile in the air at us: a blinking red diamond with its distance, or an arrow when it is out of view. */
@@ -649,7 +721,11 @@ function paintIncoming(L, sim, project, time) {
       g.fill();
     }
     stroke(C.red, 1.8);
-    label(memo(looseSlot(), distanceKey(distance), asDistance), Math.min(L.W - 28 * labelZoom, Math.max(28 * labelZoom, P.x)), P.y + 12 + 10 * labelZoom, C.red, F.mono, 'center');
+    // its distance under it, or where that place is taken (the helicopter, another label) over it or beside it
+    const wide = wordsWidth(7), tall = 13 * labelZoom, lx = clamp(P.x - wide / 2, 4, L.W - 4 - wide);
+    if (!(trySpot(L, lx, P.y + 12, wide, tall) || trySpot(L, lx, P.y - 13 - tall, wide, tall)
+      || trySpot(L, P.x + 14, P.y - tall / 2, wide, tall) || trySpot(L, P.x - 14 - wide, P.y - tall / 2, wide, tall))) continue;
+    label(memo(looseSlot(), distanceKey(distance), asDistance), spot.x + wide / 2, spot.y + 10 * labelZoom, C.red, F.mono, 'center');
   }
 }
 
@@ -1238,9 +1314,11 @@ export function paintHud(context, layout, game, project, time) {
     patchCount = 0;
     claimBox(L.speed);
     claimBox(L.alt);
-    claimBox(L.scope);
+    claim(L.scope.x, L.scope.y, L.scope.w, L.mapTag.y + L.mapTag.h - L.scope.y);       // the scope with its two buttons
     claimBox(L.log);
     if (outside) claimBox(L.heli);
+    noseAt(L, heli, project);
+    claim(R.x - 20, R.y - 12, 40, 20);                   // the nose mark: the target is often right beside it
     paintTarget(L, sim, project, time);
     if (game.nav) paintNav(L, sim, game.nav, game.map, project);
     paintContacts(L, sim, project);
@@ -1332,9 +1410,10 @@ export function refreshLayout() {
   const body = document.body.classList;
   body.toggle('narrow', W < 900);
   body.toggle('upright', layout.shape === 'upright');
+  body.toggle('tightctx', !!layout.ctx && layout.ctx.w < TIGHT_CTX_PX);
   place($('#bScope'), layout.scope);
-  place($('#bRange'), layout.range);
-  place($('#bMapTag'), layout.mapTag);
+  place($('#bRange'), layout.rangeHit);          // the two small buttons are pressed on taller patches than are painted
+  place($('#bMapTag'), layout.mapTagHit);
   place($('#bView'), layout.bView);
   place($('#bMenu'), layout.bMenu);
   place($('#bCtx'), layout.ctx);

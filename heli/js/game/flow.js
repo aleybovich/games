@@ -188,7 +188,7 @@ function tellWarning(kind) {
 }
 function onEvent(event) {
   switch (event.type) {
-    case 'radio': msg(event.text, 'radio'); break;
+    case 'radio': msg(event.text, 'radio', !!event.urgent); break;
     case 'kill': msg(`${nameOf(event.kind)} destroyed  +${event.score}`, 'good'); break;
     case 'warn': tellWarning(event.kind); break;
     case 'hit':

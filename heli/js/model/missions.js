@@ -226,8 +226,10 @@ function spawnGunship(state, map, x, z, route, group) {
 
 // ---- telling the pilot ------------------------------------------------------------------------------------------
 
-function radio(state, text, from = 'control') {
-  state.events.push({ type: 'radio', from, text });
+/** A call on the radio. An urgent one (the pilot must hear it now) goes in front of everything else that is being said. */
+function radio(state, text, from = 'control', urgent = false) {
+  if (urgent) state.events.push({ type: 'radio', from, urgent: true, text });
+  else state.events.push({ type: 'radio', from, text });
 }
 function setObjective(state, index, done, failed) {
   const objective = state.mission.objectives[index];
@@ -559,7 +561,7 @@ function commonLoss(state) {
   for (let i = 0; i < state.assets.length; i++) {
     const asset = state.assets[i];
     if (asset.hp > 0 || !mission.defended.includes(asset.id)) continue;
-    radio(state, 'Control: ' + asset.name + ' is destroyed.');
+    radio(state, 'Control: ' + asset.name + ' is destroyed.', 'control', true);
     endMission(state, 'lost', 'asset');
     return true;
   }

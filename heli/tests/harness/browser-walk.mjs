@@ -90,15 +90,26 @@ try {
   const rangeBefore = await scopeRange();
   await press('#bRange');
   assert.notEqual(await scopeRange(), rangeBefore, 'the range button steps the range of the scope');
-  // each lies exactly over what the HUD paints for it
+  // each lies over what the HUD paints for it: the scope exactly, the two small buttons on their taller patches
   const over = await page.evaluate(() => {
     const layout = globalThis.ShahedHunter.hudLayout();
-    return [['#bScope', 'scope'], ['#bRange', 'range'], ['#bMapTag', 'mapTag']].every(([id, name]) => {
+    return [['#bScope', 'scope'], ['#bRange', 'rangeHit'], ['#bMapTag', 'mapTagHit']].every(([id, name]) => {
       const at = document.querySelector(id).getBoundingClientRect(), box = layout[name];
       return Math.abs(at.left - box.x) < 1 && Math.abs(at.top - box.y) < 1 && Math.abs(at.width - box.w) < 1.5 && Math.abs(at.height - box.h) < 1.5;
     });
   });
-  assert.ok(over, 'the clear buttons lie over the scope and its two tags');
+  assert.ok(over, 'the clear buttons lie over the scope and the patches of its two tags');
+  // a thumb that aims for a small button and lands high (in the gap, on the scope's lower edge) or low still has the button
+  const under = await page.evaluate(() => {
+    const { scope, range, mapTag } = globalThis.ShahedHunter.hudLayout();
+    const at = (x, y) => (document.elementFromPoint(x, y) || {}).id;
+    const edge = scope.y + scope.h;
+    return {
+      gap: at(range.x + range.w / 2, edge + 2), high: at(range.x + range.w / 2, edge - 5), low: at(range.x + range.w / 2, range.y + range.h + 8),
+      mapGap: at(mapTag.x + mapTag.w / 2, edge + 2), middle: at(scope.x + scope.w / 2, scope.y + scope.h / 2),
+    };
+  });
+  assert.deepEqual(under, { gap: 'bRange', high: 'bRange', low: 'bRange', mapGap: 'bMapTag', middle: 'bScope' }, 'a near miss on a small button is still that button');
   if (options.desktop) {
     await page.keyboard.press('KeyN');
     assert.ok(await shown('#mapov'), 'N opens the map');

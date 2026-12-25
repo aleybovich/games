@@ -309,7 +309,10 @@ function showCount(key, value, count, button) {
 }
 /** The weapon buttons carry everything there is to know about the weapons: there is no other weapons display under a thumb. */
 function showThumbs(heli) {
-  if (heli.lockKind) missileKind = heli.lockKind;      // the button counts the kind of missile it would fire
+  // the button counts the kind of missile it would fire: the one the target calls for, and with no target the kind
+  // it counted last, or the other kind once that is spent (never a 0 while missiles remain)
+  if (heli.lockKind) missileKind = heli.lockKind;
+  else if (missileKind === 'atgm' ? heli.atgm <= 0 && heli.aam > 0 : heli.aam <= 0 && heli.atgm > 0) missileKind = missileKind === 'atgm' ? 'aam' : 'atgm';
   showCount('gun', heli.gun, '#gunCount', '#btnGun');
   showCount('aam', missileKind === 'atgm' ? heli.atgm : heli.aam, '#mslCount', '#btnMsl');
   showCount('rkt', heli.rockets, '#rktCount', '#btnRkt');
@@ -388,6 +391,9 @@ export function initInput(canvas) {
     if (flying()) emit('cmd:pause');
   });
   // no push survives a change of screen
-  on('mode', releaseAll);
+  on('mode', () => {
+    releaseAll();
+    missileKind = 'aam';            // a new sortie does not remember the last one's target
+  });
   on('paused', releaseAll);
 }

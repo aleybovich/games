@@ -181,7 +181,7 @@ screens, then empties the list. Every event is `{ type, ... }`:
 | `flare` | `x y z`, `vx vy vz` | each flare thrown |
 | `kill` | `id`, `kind`, `by` ('gun' 'aam' 'atgm' 'rocket' 'crash' 'other'), `score` | an enemy dies |
 | `hit` | `dmg`, `by` | the helicopter is hit |
-| `radio` | `text`, `from` ('control' 'tower' 'wing') | someone speaks to the pilot |
+| `radio` | `text`, `from` ('control' 'tower' 'wing'), `urgent` (only when true) | someone speaks to the pilot; an urgent call (engines out, a missile at us, a strike seconds away, the mission lost) must be heard now |
 | `warn` | `kind` ('missile' 'radar' 'fuel' 'pullup' 'gunhot' 'noammo' 'range') | a warning starts |
 | `impact` | `asset` (id), `x y z` | a drone reached what it came for |
 | `strike` | `base` (id) | a missile strike closed a base |
@@ -200,7 +200,8 @@ on from (and the history forgets what came after).
 ## 6. The bus
 
 News (`emit(name, ...)`, anyone may listen):
-`msg(text, kind)` a message on the flight screen's line of words (kind '' 'good' 'warn' 'bad' 'radio');
+`msg(text, kind, urgent)` a message on the flight screen's line of words (kind '' 'good' 'warn' 'bad' 'radio';
+urgent: it does not wait behind the others);
 `banner(title, sub)`; `flash(css, opacity)`; `mode(mode)` the screen changed
 (`title briefing flight replay debrief`); `paused(bool)`; `sim(event)` every simulation event;
 `settings()` a setting changed; `resize()`.
@@ -276,8 +277,16 @@ dozen screen sizes for overlaps. Menus and the map are DOM panels and a 2D canva
   (`chaseLookDown`) whatever the field of view and the pull-back at speed, so the helicopter stays
   put and the horizon moves. The layout carries the same place as `layout.heli` (the box its body,
   wings and tail fill) and puts nothing on it; the unit test checks every screen, and the painter
-  claims the box so that no label in the view is written over it. The arrows to things out of view
-  run on a circle round it (`ringR`), their words outside the circle.
+  claims the box (with the speed, the height, the scope and its buttons, the line of words and the
+  nose mark) before any label in the view is written, so none is written over it. Words that find
+  their place
+  taken move rather than overlap (`ui/hud.js: trySpot`): a target's name goes to the other side of
+  its bracket, over it or under it, and for a target that stands right on the helicopter to beside
+  the helicopter; `LOCK` and `IN RANGE` follow; a missile's distance goes over or beside it. Where
+  nothing is free the mark stands without words. The arrows to things out of view run on a circle
+  round the helicopter (`ringR`; on a narrow screen they come in to stand between it and the speed
+  or the height), their words outside the circle or, where that is taken, a step along it; the
+  target's arrow is painted before the nav point's, so it has the first choice.
 - **Bare where it can be.** Speed and height are outlined numbers over a small unit, left and right
   of the helicopter; fuel and hull are two thin bars; the heading tape is a slim strip. Only what is
   pressed has a frame, and the buttons are nearly clear until pressed (`css/flight.css`).
@@ -287,16 +296,26 @@ dozen screen sizes for overlaps. Menus and the map are DOM panels and a 2D canva
   (`ROTOR STARTING`, `READY`, `LANDING`) is written under it (`layout.note`).
 - **The weapon buttons are the weapons display.** MSL, RKT and FLR carry their counts, GUN its
   rounds and (filling it from the bottom) its heat; FLR is lit while flares cover; MSL is ringed
-  red on a lock (`ui/input.js: showThumbs`). A keyboard has no such buttons, so there the same
-  counts are one bare line in the corner (`layout.ammo`, null under a thumb).
+  red on a lock (`ui/input.js: showThumbs`). MSL counts the kind of missile the target calls for,
+  and with no target the kind it counted last or, once that is spent, the other. A keyboard has no
+  such buttons, so there the same counts are one bare line in the corner (`layout.ammo`, null
+  under a thumb).
 - **One line of words.** `layout.log` is the only place for sentences: `ui/messages.js` shows one
   message there at a time (a waiting one hurries the one that is up), and while none is up the HUD
-  paints the objective in the same place.
+  paints the objective in the same place. An urgent message takes the line at once and drops what
+  was waiting: the model marks its radio calls `urgent` where the pilot has seconds to act (engines
+  out, a missile fired at us, a strike on a base, the warhead that went off too close, the mission
+  lost); news, hints and chatter are not. The line's clock stands still while the game is paused or
+  the map is open, and every change of screen (a new sortie, a take-over from the rewind) starts
+  with nothing said.
 - **The radar scope is the way to the map.** A tap or click on the scope, or on the small MAP button
   under it (`layout.mapTag`), opens the map; the other small button (`layout.range`) steps the
   scope's range. The HUD paints all three and clear DOM buttons (`#bScope`, `#bMapTag`, `#bRange`)
-  lie over them, so they work under a second finger while the first holds the stick. The keys (N, Z)
-  and the pause menu's Map button do the same.
+  lie over them, so they work under a second finger while the first holds the stick. The two small
+  buttons are pressed on taller patches than are painted (`layout.rangeHit`, `layout.mapTagHit`:
+  thumb-high, up through the gap into the scope's lower edge and down below the button), so a
+  thumb that aims for the range and lands high does not open the map and pause the fight. The keys
+  (N, Z) and the pause menu's Map button do the same.
 - **The pitch ladder is for the front seat.** In the chase view the helicopter itself shows how it
   leans; the nose mark, the flight-path marker and the rockets' pipper stay in both views.
 
@@ -305,7 +324,11 @@ View and Menu), the scope under the buttons up in the sky with the line of words
 warnings under that, and everything the thumbs press along the bottom; **side** (a phone or tablet
 on its side) has the scope top-left over the lift pair and the status under the buttons top-right;
 **desktop** has the status top-left, the scope bottom-left and the weapon counts bottom-right.
-Left-handed swaps what the thumbs press and leaves the top of the screen alone.
+Left-handed swaps what the thumbs press and leaves the top of the screen alone. The smallest
+screens give way in small things rather than overlap: at 320 px wide the heading tape is short,
+the line of words has two rows more, and there is no resting patch between the lift pair and the
+weapons; beside a notch on a small phone on its side the context button is narrower, with smaller
+letters (`body.tightctx`), and the helicopter's note is as wide as the thumbs leave it.
 
 Touch: **the stick is the whole view.** A thumb put down anywhere that is not a button gets the
 stick under it. Lift (▲ ▼) is a pair of buttons under one thumb, the weapons a cluster under the

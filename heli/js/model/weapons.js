@@ -92,7 +92,7 @@ function warheadBlast(state, ent) {
   hurtHeli(state, DRONE.BLAST_DAMAGE * share * share, 'blast');
   if (heli.blastWarned) return;
   heli.blastWarned = true;
-  state.events.push({ type: 'radio', from: 'wing', text: 'Too close! Its warhead went off. Shoot from further back.' });
+  state.events.push({ type: 'radio', from: 'wing', urgent: true, text: 'Too close! Its warhead went off. Shoot from further back.' });
 }
 function depotBlast(state, ent) {
   const ents = state.ents;

@@ -29,13 +29,14 @@ const NARROW_W = 900;               // a desktop window narrower than this drops
 const STATUS_W = 200, STATUS_MIN_W = 96, STATUS_H = 44;     // fuel, hull, clock and score
 const STATUS_SIDE_W = 140;
 const HEADING_H = 24, HEADING_MIN_W = 180, HEADING_MAX_W = 460;
-const HEADING_UPRIGHT_MIN_W = 110;  // between the status and the buttons of a narrow phone
+const HEADING_UPRIGHT_MIN_W = 90;   // between the status and the buttons of a narrow phone
 const WARN_W = 320, WARN_H = 22;
 const LOG_MAX_W = 560, LOG_LINE_H = 16, LOG_LINES = 3;      // one message, wrapped onto this many rows at most
-const LOG_NARROW_W = 260;
+const LOG_NARROW_W = 260, LOG_NARROWEST_W = 220;             // a narrower line gets a row more, the narrowest two
 const ZOOM_FROM_PX = 800, ZOOM_MAX = 1.35;   // instruments grow with the screen's short side past this, up to this much
 
 const SPEED_W = 76, ALT_W = 88, READOUT_H = 56;             // a big number over its unit, no box
+const ALT_MIN_W = 76;               // on the narrowest phone the height gives up a little width to the helicopter
 const READOUT_MIN_GAP = 66;         // from the middle of the view to the inner edge of either, at least
 const READOUT_Y_SHARE = 0.47;
 const UPRIGHT_READOUT_Y_SHARE = 0.41;       // their middle, as a share of the screen's height: level with the rotor
@@ -43,10 +44,13 @@ const SCOPE_MIN = 150, SCOPE_MAX = 220;     // a desktop's scope, and (smaller) 
 const SIDE_SCOPE_SHARE = 0.3, SIDE_SCOPE_MIN = 104, SIDE_SCOPE_MAX = 150;
 const UPRIGHT_SCOPE_SHARE = 0.26, UPRIGHT_SCOPE_MIN = 96, UPRIGHT_SCOPE_MAX = 130;
 const TAG_H = 22, TAG_GAP = 4;      // the two small buttons under the scope: its range, and the map
+// a thumb needs more than they are painted: each is pressed on a taller patch, up through the gap and a little
+// into the scope's lower edge (a press that lands high is still the button, not the map) and down below itself
+const TAG_HIT_UP = 10, TAG_HIT_DOWN = 12;
 const AMMO_W = 236, AMMO_H = 30;    // a desktop has no weapon buttons to carry the counts
-const NOTE_W = 200, NOTE_H = 36;    // what the helicopter is doing on the ground, under it
+const NOTE_W = 200, NOTE_MIN_W = 130, NOTE_H = 36;          // what the helicopter is doing on the ground, under it
 const RING_CLEAR_PX = 16;           // the arrows to things out of view stay this far off the helicopter
-const CTX_W = 150, CTX_H = 38;
+const CTX_W = 150, CTX_MIN_W = 104, CTX_H = 38;
 
 // the touch controls
 const GUN_R = 44, SMALL_R = 27, ARC_GAP = 6;       // GUN, and the four smaller buttons on an arc round it
@@ -102,7 +106,13 @@ function scopeWithTags(layout, x, y, size) {
   const tagW = (size - TAG_GAP) / 2, tagY = y + size + TAG_GAP;
   layout.range = box(x, tagY, tagW, TAG_H);
   layout.mapTag = box(x + tagW + TAG_GAP, tagY, tagW, TAG_H);
+  const hitH = TAG_HIT_UP + TAG_H + TAG_HIT_DOWN;
+  layout.rangeHit = box(x, tagY - TAG_HIT_UP, tagW + TAG_GAP / 2, hitH);
+  layout.mapTagHit = box(x + tagW + TAG_GAP / 2, tagY - TAG_HIT_UP, tagW + TAG_GAP / 2, hitH);
 }
+
+/** The rows the line of words gets: three, and more where it is narrow, so the longest radio call still fits. */
+const logRows = width => LOG_LINES + (width < LOG_NARROW_W ? 1 : 0) + (width < LOG_NARROWEST_W ? 1 : 0);
 
 /** The stack under the heading tape at the top centre: the warnings, then the one line of words. */
 function topStack(layout, width) {
@@ -110,7 +120,7 @@ function topStack(layout, width) {
   const warnW = Math.min(z(WARN_W), Math.max(heading.w, 240), width);
   layout.warn = box(W / 2 - warnW / 2, bottomOf(heading) + 4, warnW, z(WARN_H));
   const logW = Math.min(LOG_MAX_W, width);
-  layout.log = box(W / 2 - logW / 2, bottomOf(layout.warn) + 4, logW, LOG_LINE_H * LOG_LINES + 2);
+  layout.log = box(W / 2 - logW / 2, bottomOf(layout.warn) + 4, logW, LOG_LINE_H * logRows(logW) + 2);
 }
 
 /** Speed left and height right of the helicopter, `innerGap` from the middle, and the ring of arrows round it. */
@@ -137,7 +147,7 @@ function desktopShape(layout, edges) {
   topStack(layout, Math.min(LOG_MAX_W, W * 0.5));
   speedAndHeight(layout, clamp(W * 0.2, 150, 280), READOUT_Y_SHARE);
   const scope = clamp(H * 0.26, SCOPE_MIN, SCOPE_MAX);
-  scopeWithTags(layout, left, floor - TAG_H - TAG_GAP - scope, scope);
+  scopeWithTags(layout, left, floor - TAG_H - TAG_GAP - scope, scope);       // the floor gap is where the buttons' patches reach
   layout.ammo = box(right - z(AMMO_W), floor - z(AMMO_H), z(AMMO_W), z(AMMO_H));
   layout.ctx = box(right - CTX_W - 30, layout.ammo.y - GAP_PX - CTX_H, CTX_W + 30, CTX_H);
 }
@@ -162,14 +172,16 @@ function sideShape(layout, edges) {
 
   // the thumbs: lift under the scope, the weapons across from it
   const cluster = weaponCluster(right, floor, k);
-  const liftRoom = floor - (bottomOf(layout.range) + GAP_PX + CTX_H + GAP_PX);
+  const liftRoom = floor - (bottomOf(layout.rangeHit) + 2 + CTX_H + GAP_PX);
   const liftH = clamp((liftRoom - LIFT_GAP) / 2, LIFT_MIN_H, LIFT_H * k);
   const liftW = LIFT_W * k;
   layout.liftUp = box(left, floor - liftH * 2 - LIFT_GAP, liftW, liftH);
   layout.liftDown = box(left, floor - liftH, liftW, liftH);
-  layout.ctx = box(left, layout.liftUp.y - GAP_PX - CTX_H, CTX_W, CTX_H);
-  const restR = clamp((cluster.left - rightOf(layout.liftUp) - 20) / 2, REST_MIN_R, REST_R * k);
-  layout.rest = disc(rightOf(layout.liftUp) + 10 + restR, floor - restR, restR);
+  // the context button is level with the two numbers: where a notch leaves it less than its width beside them (a
+  // small phone on its side), it is the button that gives way, on whichever side it stands
+  const ctxW = clamp(Math.min(layout.speed.x - 8 - left, right - rightOf(layout.alt) - 8), CTX_MIN_W, CTX_W);
+  layout.ctx = box(left, layout.liftUp.y - GAP_PX - CTX_H, ctxW, CTX_H);
+  layout.rest = restPatch(layout, cluster, floor);
   for (const name of ['gun', 'msl', 'rkt', 'flr', 'tgt']) layout[name] = cluster[name];
   if (!touch) hideThumbs(layout);
 }
@@ -191,19 +203,18 @@ function uprightShape(layout, edges) {
   const scope = clamp(W * UPRIGHT_SCOPE_SHARE, UPRIGHT_SCOPE_MIN, UPRIGHT_SCOPE_MAX);
   scopeWithTags(layout, right - scope, bandBottom + GAP_PX, scope);
   const wordsW = layout.scope.x - 8 - left;
-  const rows = wordsW >= LOG_NARROW_W ? LOG_LINES : LOG_LINES + 1;         // a narrow line needs a row more
-  layout.log = box(left, bandBottom + GAP_PX, wordsW, LOG_LINE_H * rows + 2);
+  layout.log = box(left, bandBottom + GAP_PX, wordsW, LOG_LINE_H * logRows(wordsW) + 2);
   layout.warn = box(left, bottomOf(layout.log) + 4, wordsW, z(WARN_H));
   speedAndHeight(layout, W / 2 - left - z(SPEED_W), UPRIGHT_READOUT_Y_SHARE);
-  layout.alt.x = right - z(ALT_W);
+  layout.alt.w = clamp(right - rightOf(layout.heli) - 4, ALT_MIN_W, z(ALT_W));
+  layout.alt.x = right - layout.alt.w;
 
   // the thumbs along the bottom; a window with no thumbs keeps the same places, standing on the floor
   const cluster = weaponCluster(right, floor, k);
   const liftH = clamp(H * 0.085, 56, LIFT_H) * k, liftW = LIFT_W * k;
   layout.liftUp = box(left, floor - liftH * 2 - LIFT_GAP, liftW, liftH);
   layout.liftDown = box(left, floor - liftH, liftW, liftH);
-  const restR = clamp((cluster.left - rightOf(layout.liftUp) - 20) / 2, REST_MIN_R, REST_R * k);
-  layout.rest = disc(rightOf(layout.liftUp) + 10 + restR, floor - restR, restR);
+  layout.rest = restPatch(layout, cluster, floor);
   for (const name of ['gun', 'msl', 'rkt', 'flr', 'tgt']) layout[name] = cluster[name];
   const liftTop = touch ? layout.liftUp.y : floor + 8;
   layout.ctx = box(left, liftTop - 8 - CTX_H, CTX_W, CTX_H);
@@ -213,6 +224,26 @@ function uprightShape(layout, edges) {
   }
 }
 
+/** The patch between the lift pair and the weapons where the steering thumb rests; none on a phone too narrow for one. */
+function restPatch(layout, cluster, floor) {
+  const room = (cluster.left - rightOf(layout.liftUp) - 20) / 2;
+  if (room < REST_MIN_R) return null;
+  const r = Math.min(room, REST_R * layout.scale);
+  return disc(rightOf(layout.liftUp) + 10 + r, floor - r, r);
+}
+/** What the helicopter says under itself has the width the thumbs leave it at that height (all of it, but on a small phone on its side). */
+function noteUnderHeli(layout) {
+  const { W, heli } = layout;
+  const y = bottomOf(heli) + 10;
+  let half = NOTE_W / 2;
+  for (const name of ['rest', 'liftUp', 'liftDown', 'ctx', 'gun', 'msl', 'rkt']) {
+    const b = layout[name];
+    if (!b || b.y >= y + NOTE_H || bottomOf(b) <= y) continue;
+    half = Math.min(half, b.x >= W / 2 ? b.x - W / 2 - 2 : W / 2 - rightOf(b) - 2);
+  }
+  half = Math.max(half, NOTE_MIN_W / 2);
+  return box(W / 2 - half, y, half * 2, NOTE_H);
+}
 function hideThumbs(layout) {
   for (const name of ['liftUp', 'liftDown', 'rest', 'gun', 'msl', 'rkt', 'flr', 'tgt']) layout[name] = null;
 }
@@ -231,7 +262,8 @@ function mirror(layout) {
  *   touch     thumbs, not a keyboard: adds the lift pair and the weapon buttons and moves the instruments clear of them
  *   leftHand  touch only: weapons on the left, lift on the right
  * Returns named boxes { x, y, w, h } (round things carry `round: true`: a circle inscribed in the box); what a shape
- * has no use for is null. `range` and `mapTag` are the two small buttons under the scope; `ammo` is the line of
+ * has no use for is null. `range` and `mapTag` are the two small buttons under the scope as they are painted, and
+ * `rangeHit` and `mapTagHit` the taller patches on which they are pressed; `ammo` is the line of
  * weapon counts where there are no weapon buttons to carry them; `note` is where the helicopter says what it is
  * doing on the ground. Also: shape, touch, leftHand, centre { x, y }, heli (the helicopter's own place in the chase
  * view: nothing else is put there), ringR (the radius of the circle round the helicopter on which arrows to things
@@ -261,8 +293,7 @@ export function flightLayout({ W, H, safe = {}, touch = false, leftHand = false 
   if (shape === 'desktop') desktopShape(layout, edges);
   else if (shape === 'side') sideShape(layout, edges);
   else uprightShape(layout, edges);
-  const heli = layout.heli;
-  layout.note = box(W / 2 - NOTE_W / 2, bottomOf(heli) + 10, NOTE_W, NOTE_H);
+  layout.note = noteUnderHeli(layout);
   // the banner's big words come under the line of words, never on it
   layout.bannerTop = Math.max(layout.bannerTop, Math.round(bottomOf(layout.log) + GAP_PX));
   if (layout.leftHand) mirror(layout);

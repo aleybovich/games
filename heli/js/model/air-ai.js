@@ -85,7 +85,7 @@ function stepRearMissile(state, ent, dt) {
   ent.missiles -= 1;
   ai.aimT = 0;
   launchAtHeli(state, 'r60ru', ent, 0.5);
-  state.events.push({ type: 'radio', from: 'wing', text: 'That drone just fired a missile at us! Flares!' });
+  state.events.push({ type: 'radio', from: 'wing', urgent: true, text: 'That drone just fired a missile at us! Flares!' });
 }
 /** Something reached the ground at the end of its dive: the blast, and the asset's loss if it was on its mark. */
 function strikeHome(state, map, ent, spec) {
@@ -224,7 +224,7 @@ function stepSpotter(state, map, ent, spec, dt) {
       ai.orbitT += dt;
       const warnAt = DRONE.SPOTTER_CALL_S - DRONE_FLIGHT.STRIKE_WARN_S;
       if (before < warnAt && ai.orbitT >= warnAt) {
-        state.events.push({ type: 'radio', from: 'control', text: 'Control: missile launch detected. Strike on ' + base.name + ' in 20 seconds!' });
+        state.events.push({ type: 'radio', from: 'control', urgent: true, text: 'Control: missile launch detected. Strike on ' + base.name + ' in 20 seconds!' });
       }
       if (ai.orbitT >= DRONE.SPOTTER_CALL_S) {
         ai.orbitT = 0;

@@ -56,7 +56,11 @@ test('an Orlan left alone calls a strike that closes the base, with a warning fi
   const events = run(state, flat, DRONE.SPOTTER_CALL_S + 90, (input, s) => {
     if (!struck && base.closedUntil > s.t) struck = s.t;
   });
-  for (const event of ofType(events, 'radio')) if (event.text.includes('20 seconds')) warned += 1;
+  for (const event of ofType(events, 'radio')) {
+    if (!event.text.includes('20 seconds')) continue;
+    warned += 1;
+    assert.equal(event.urgent, true, 'a strike seconds away is an urgent call: it does not wait behind other messages');
+  }
   assert.equal(warned, 1);
   assert.equal(ofType(events, 'strike')[0].base, base.id);
   assert.ok(struck > DRONE.SPOTTER_CALL_S);

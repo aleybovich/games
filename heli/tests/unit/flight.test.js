@@ -177,7 +177,9 @@ test('at the edge of the map the pilot is warned and turned back, never stopped 
   const state = emptySim(flat);
   const heli = airborne(state, flat, { x: HALF_W_M - 5000, z: 0, agl: 200, yaw: Math.PI / 2, speed: 85 });
   const events = run(state, flat, 120);
-  assert.ok(ofType(events, 'radio').some(event => event.text.includes('operating area')));
+  const turnBack = ofType(events, 'radio').find(event => event.text.includes('operating area'));
+  assert.ok(turnBack);
+  assert.equal(turnBack.urgent, undefined, 'a hint is not an urgent call');
   assert.ok(Math.abs(heli.x) < HALF_W_M && Math.abs(heli.z) < HALF_H_M);
   assert.ok(Math.sin(heli.yaw) < 0.3, 'heading back west');
   assert.ok(heli.speed > 60);

@@ -12,10 +12,14 @@ const SCREENS = [
   { name: 'small phone on its side (667x375)', W: 667, H: 375, touch: true },
   { name: 'big phone on its side (932x430) with insets', W: 932, H: 430, touch: true, safe: { left: 47, right: 47, bottom: 21 } },
   { name: 'small Android on its side (640x360)', W: 640, H: 360, touch: true },
+  { name: 'small phone on its side with a notch (667x375)', W: 667, H: 375, touch: true, safe: { left: 44, right: 44, bottom: 21 } },
+  { name: 'small Android on its side with insets (640x360)', W: 640, H: 360, touch: true, safe: { left: 47, right: 47 } },
   { name: 'phone upright (390x844)', W: 390, H: 844, touch: true },
   { name: 'phone upright, installed (notch and home bar)', W: 390, H: 844, touch: true, safe: { top: 47, bottom: 34 } },
   { name: 'phone upright inside an app frame (393x740)', W: 393, H: 740, touch: true },
   { name: 'small Android upright (360x640)', W: 360, H: 640, touch: true },
+  { name: 'the smallest phone upright (320x568)', W: 320, H: 568, touch: true },
+  { name: 'phone upright in a browser with its bars showing (375x553)', W: 375, H: 553, touch: true },
   { name: 'tablet on its side (1024x768)', W: 1024, H: 768, touch: true },
   { name: 'tablet upright (768x1024)', W: 768, H: 1024, touch: true },
   { name: 'big tablet on its side (1180x820)', W: 1180, H: 820, touch: true },
@@ -84,23 +88,39 @@ for (const screen of SCREENS) {
       assert.ok(layout.scope.w >= scopeMin && layout.scope.w <= scopeMax && layout.scope.w === layout.scope.h, `the scope is ${layout.scope.w} px`);
       // the two small buttons under the scope: its range, and the map
       for (const name of ['range', 'mapTag']) {
-        assert.ok(layout[name].w >= 44 && layout[name].h >= 22 && layout[name].y >= layout.scope.y + layout.scope.h, `${name} is under the scope and big enough to tap`);
+        assert.ok(layout[name].w >= 44 && layout[name].h >= 22 && layout[name].y >= layout.scope.y + layout.scope.h, `${name} is under the scope and big enough to read`);
+        // it is pressed on a taller patch than it is painted: thumb-high, reaching up through the gap into the scope's
+        // lower edge (a press that lands high is not the map) and down below the button, on nothing else's place
+        const tag = layout[name], hit = { name: name + 'Hit', ...layout[name + 'Hit'] };
+        assert.ok(hit.h >= 44 && hit.w >= tag.w && hit.x <= tag.x && hit.x + hit.w >= tag.x + tag.w, `${describe(hit)} is thumb-sized and covers ${name}`);
+        assert.ok(hit.y < layout.scope.y + layout.scope.h && hit.y + hit.h >= tag.y + tag.h + 10, `${describe(hit)} takes the gap over ${name} and the room under it`);
+        assert.ok(hit.y + hit.h <= screen.H - safe.bottom && hit.x >= safe.left, `${describe(hit)} is on the screen`);
+        for (const box of boxes) {
+          if (['scope', 'range', 'mapTag'].includes(box.name)) continue;
+          assert.ok(!boxesOverlap(hit, box), `${describe(hit)} overlaps ${describe(box)}`);
+        }
+        assert.ok(!boxesOverlap(hit, { name: 'heli', ...heli }), `${describe(hit)} is on the helicopter`);
       }
-      assert.ok(layout.heading.w >= (upright ? 110 : 180), `the heading tape is ${layout.heading.w} px wide`);
+      assert.ok(!boxesOverlap({ name: 'rangeHit', ...layout.rangeHit }, { name: 'mapTagHit', ...layout.mapTagHit }), 'the two patches do not share a pixel');
+      assert.ok(layout.heading.w >= (upright ? (screen.W < 360 ? 76 : 100) : 180), `the heading tape is ${layout.heading.w} px wide`);
       assert.ok(Math.abs(layout.heading.x + layout.heading.w / 2 - cx) < 1, 'and centred');
       if (upright) {
         // one slim band along the top; the scope under the buttons, up in the sky; the words beside it
         const horizon = screen.H * horizonShare(screen.W, screen.H);
         assert.ok(layout.status.h <= 50 && layout.heading.h <= 34 && layout.heading.y === layout.status.y, 'status, tape and buttons share one slim band');
         assert.ok(layout.scope.x > cx && layout.scope.y >= layout.bMenu.y + layout.bMenu.h, 'the scope is top right, under the buttons');
-        assert.ok(layout.mapTag.y + layout.mapTag.h < horizon, `the scope and its buttons end at ${Math.round(layout.mapTag.y + layout.mapTag.h)}, above the horizon at ${Math.round(horizon)}`);
+        // (a phone in a browser with its bars showing is too short for that: there it all ends above the helicopter)
+        const tall = screen.H >= 600;
+        assert.ok(!tall || layout.mapTag.y + layout.mapTag.h < horizon, `the scope and its buttons end at ${Math.round(layout.mapTag.y + layout.mapTag.h)}, above the horizon at ${Math.round(horizon)}`);
         assert.ok(layout.log.x + layout.log.w <= layout.scope.x && layout.warn.y >= layout.log.y + layout.log.h, 'the line of words is beside the scope, the warnings under it');
-        assert.ok(layout.warn.y + layout.warn.h < horizon, 'and all of it is in the sky');
+        assert.ok(tall ? layout.warn.y + layout.warn.h < horizon : layout.warn.y + layout.warn.h < heli.y, 'and all of it is in the sky');
       } else {
         assert.ok(Math.abs(layout.warn.x + layout.warn.w / 2 - cx) < 1 && layout.warn.y >= layout.heading.y + layout.heading.h, 'the warnings are under the tape');
         assert.ok(layout.log.y >= layout.warn.y + layout.warn.h, 'and the line of words under them');
       }
-      assert.ok(layout.log.w >= 230 && layout.log.h >= 50 && layout.log.h <= 70, `the line of words gets ${Math.round(layout.log.w)}x${Math.round(layout.log.h)}`);
+      // room for the longest radio call: three rows, or more rows where the line is narrow
+      const logRows = Math.floor(layout.log.h / 16);
+      assert.ok(layout.log.w >= 190 && logRows >= 3 && logRows <= 5 && layout.log.w * logRows >= 750, `the line of words gets ${Math.round(layout.log.w)}x${Math.round(layout.log.h)}`);
       assert.ok(layout.bannerTop >= layout.log.y + layout.log.h, 'the banner comes under it');
       assert.ok(layout.status.w >= 96, `status is ${Math.round(layout.status.w)} px wide`);
       assert.ok(layout.speed.x + layout.speed.w <= cx - 60 && layout.alt.x >= cx + 60, 'speed left and height right of the middle');
@@ -109,7 +129,9 @@ for (const screen of SCREENS) {
       // the weapon counts: on the buttons under a thumb, else one bare line
       if (screen.touch) assert.equal(layout.ammo, null, 'the weapon buttons carry the counts');
       else assert.ok(layout.ammo.w >= 200, 'a keyboard has a line of weapon counts');
-      assert.ok(layout.ctx.w >= 140 && layout.ctx.h >= 36, 'the context button is big enough to press');
+      // (beside a notch on a small phone on its side it gives up some width to the speed and the height)
+      const notched = layout.shape === 'side' && (safe.left > 0 || safe.right > 0) && screen.W < 700;
+      assert.ok(layout.ctx.w >= (notched ? 104 : 140) && layout.ctx.h >= 36, `the context button is ${Math.round(layout.ctx.w)} px wide: big enough to press`);
       // thumbs
       if (!screen.touch) {
         for (const name of [...THUMBS, 'rest']) assert.equal(layout[name], null, `${name} is not on a desktop`);
@@ -133,7 +155,9 @@ for (const screen of SCREENS) {
         assert.ok(reach < 110 * layout.scale, `${name} is ${Math.round(reach)} px from GUN`);
       }
       // the resting thumb has its patch beside the lift pair
-      assert.ok(layout.rest.w >= 72, `the resting thumb gets ${Math.round(layout.rest.w)} px`);
+      // (the narrowest phone has no room for one between the lift pair and the weapons)
+      if (screen.W >= 360) assert.ok(layout.rest.w >= 72, `the resting thumb gets ${Math.round(layout.rest.w)} px`);
+      else assert.ok(layout.rest === null || layout.rest.w >= 72, 'no patch rather than one too small for a thumb');
     });
   }
 }
