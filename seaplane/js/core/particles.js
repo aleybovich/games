@@ -6,8 +6,8 @@
    grows with the height on screen), and a wake of overlapping sprites became a stack of horizontal streaks.
    With `onWater`, each fragment of the sprite that lies below the water as seen from the camera takes the depth
    of the point where its view ray meets the sea, lifted ON_WATER_LIFT_M: so the water no longer cuts it, while
-   the floats and anything else in front of the sea still hide it. Needs the logarithmic depth buffer's
-   fragment depth (WebGL 2 or EXT_frag_depth); without it the sprites are drawn as before. */
+   the floats and anything else in front of the sea still hide it. It writes the logarithmic depth buffer's
+   fragment depth, as three.js's own chunk does. */
 const ON_WATER_LIFT_M=0.2;
 class Particles{
   constructor(max,blending,{onWater=false}={}){
@@ -23,6 +23,7 @@ class Particles{
     this.aAlpha=new THREE.BufferAttribute(this.alpha,1).setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('position',this.aPos);g.setAttribute('aColor',this.aCol);g.setAttribute('aSize',this.aSize);g.setAttribute('aAlpha',this.aAlpha);
     this.attributes=[this.aPos,this.aCol,this.aSize,this.aAlpha];
+    this.liveRanges=this.attributes.map(()=>({start:0,count:0})); // the part of each buffer that holds live particles
     g.setDrawRange(0,0);this.geo=g;
     // particles that glow (additive blending: embers) keep their colour; the others are lit by the day's light
     const glows=blending===THREE.AdditiveBlending;
@@ -50,13 +51,13 @@ varying vec3 vC; varying float vA; varying vec3 vW; varying float vR;
 ${onWater?'varying vec3 vMV; varying float vSize;':''}
 void main(){
 #include <logdepthbuf_fragment>
-${onWater?`#if defined(USE_LOGDEPTHBUF)&&defined(USE_LOGDEPTHBUF_EXT)
+${onWater?`#if defined(USE_LOGARITHMIC_DEPTH_BUFFER)
   {
     vec3 pb=vMV+vec3((gl_PointCoord.x-0.5)*vSize,(0.5-gl_PointCoord.y)*vSize,0.0); // this fragment on the sprite (view space)
     vec3 up=(viewMatrix*vec4(0.0,1.0,0.0,0.0)).xyz;
     float along=dot(up,pb),sea=dot(up,vMV)+${ON_WATER_LIFT_M.toFixed(2)};
     float s=along<0.0?sea/along:2.0; // the view ray meets the lifted sea at s*pb
-    if(s>0.0&&s<1.0)gl_FragDepthEXT=log2(1.0-pb.z*s)*logDepthBufFC*0.5;
+    if(s>0.0&&s<1.0)gl_FragDepth=log2(1.0-pb.z*s)*logDepthBufFC*0.5;
   }
 #endif`:''}
   float d=length(gl_PointCoord-0.5);
@@ -66,7 +67,7 @@ ${onWater?`#if defined(USE_LOGDEPTHBUF)&&defined(USE_LOGDEPTHBUF_EXT)
   vec3 c=vC*(0.85+0.3*n)${glows?'':'*ENV_LIGHT'};
   gl_FragColor=vec4(applyHaze(c,cameraPosition,vW),a);
 #include <tonemapping_fragment>
-#include <encodings_fragment>
+#include <colorspace_fragment>
 }`});
     this.points=new THREE.Points(g,this.mat);this.points.frustumCulled=false;this.points.renderOrder=3;this.points.layers.set(1);scene.add(this.points);
   }
@@ -98,9 +99,11 @@ ${onWater?`#if defined(USE_LOGDEPTHBUF)&&defined(USE_LOGDEPTHBUF_EXT)
     if(this.n===0)return;
     const attributes=this.attributes;
     for(let i=0;i<attributes.length;i++){
-      const a=attributes[i];
-      a.updateRange.offset=0;
-      a.updateRange.count=this.n*a.itemSize;
+      // one range per buffer, the same object every frame (three.js empties the list once it has sent it)
+      const a=attributes[i],range=this.liveRanges[i];
+      range.start=0;
+      range.count=this.n*a.itemSize;
+      if(a.updateRanges.length===0)a.updateRanges.push(range);
       a.needsUpdate=true;
     }
   }

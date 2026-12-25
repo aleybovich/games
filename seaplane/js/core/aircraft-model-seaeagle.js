@@ -275,7 +275,7 @@ function seaEagleBladesGeometry(count){
     const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));g.setIndex(idx);g.computeVertexNormals();return g;};
   if(!THREE.BufferGeometryUtils)return one();
   const parts=[];for(let b=0;b<count;b++)parts.push(one().rotateZ(b*Math.PI*2/count));
-  return THREE.BufferGeometryUtils.mergeBufferGeometries(parts);
+  return THREE.BufferGeometryUtils.mergeGeometries(parts);
 }
 // The blur of a turning propeller: streaks and a pale ring where the blades' light tips go round.
 function seaEagleDiscTexture(){
@@ -284,7 +284,7 @@ function seaEagleDiscTexture(){
     x.beginPath();x.arc(128,128,(r0+r1)/2,a,a+0.3+Math.random()*0.8);x.stroke();}
   x.strokeStyle='rgba(232,232,232,0.4)';x.lineWidth=7;x.beginPath();x.arc(128,128,118,0,7);x.stroke();
   const g=x.createRadialGradient(128,128,10,128,128,128);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(0.2,'rgba(30,30,30,0.10)');g.addColorStop(0.95,'rgba(30,30,30,0.16)');g.addColorStop(1,'rgba(30,30,30,0)');
-  x.fillStyle=g;x.fillRect(0,0,S,S);const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;return t;
+  x.fillStyle=g;x.fillRect(0,0,S,S);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t;
 }
 // One engine under the wing on side sd (-1 left, +1 right): the nacelle, its exhaust stubs and intake, the strut
 // to the wing behind it, and its propeller (hub, blades, blur disc). -> { prop, blades, disc }.
@@ -337,7 +337,7 @@ function buildSeaEagleStabiliser(model,C,painted){
   model.add(new THREE.Mesh(seaEagleFoil(sts,x=>Math.abs(x)>SEA_EAGLE.tipFromStab?C.accent:C.body,false),painted.vertex));
   const elevP=new THREE.Group();elevP.position.set(0,B.y,B.hingeZ);model.add(elevP);
   const side=wedge(B.elevHalf-0.10,B.trailZ-B.hingeZ,0.034),mid=(B.elevHalf+0.10)/2;
-  const geo=THREE.BufferGeometryUtils?THREE.BufferGeometryUtils.mergeBufferGeometries([side.clone().translate(-mid,0,0),side.clone().translate(mid,0,0)]):side.clone().translate(mid,0,0);
+  const geo=THREE.BufferGeometryUtils?THREE.BufferGeometryUtils.mergeGeometries([side.clone().translate(-mid,0,0),side.clone().translate(mid,0,0)]):side.clone().translate(mid,0,0);
   elevP.add(new THREE.Mesh(geo,painted.body));
   return elevP;
 }

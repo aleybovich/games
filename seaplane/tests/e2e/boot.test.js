@@ -2,6 +2,7 @@
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { launchGame } from '../harness/game.mjs';
+import { THREE_VERSION } from '../harness/three-cache.mjs';
 
 let game;
 before(async () => {
@@ -16,7 +17,7 @@ test('the menu comes up and nothing was logged as an error', async () => {
     hudHidden: document.getElementById('hud').hidden,
     three: window.THREE.REVISION,
   }));
-  assert.deepEqual(state, { mode: 'menu', menuShown: true, hudHidden: true, three: '128' });
+  assert.deepEqual(state, { mode: 'menu', menuShown: true, hudHidden: true, three: THREE_VERSION.split('.')[1] });
   game.assertNoErrors();
 });
 

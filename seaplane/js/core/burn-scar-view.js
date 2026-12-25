@@ -32,7 +32,7 @@ function burntGroundTexture(){
   ring(420,0,0.36,8,18,'28,26,24',0.75,1);         // charcoal
   ring(160,0,0.38,2,8,'62,50,40',0.5,0.9);         // dark brown
   ring(70,0,0.34,1,3,'150,146,140',0.3,0.55);      // ash
-  const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;return t;
+  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t;
 }
 // dst * (colour * alpha + 1 - alpha): the ground darkened toward the colour by the mark's alpha. No haze of their own
 // (the generic haze, sky.js, whitened marks this dark into a white paste): the ground under them has its haze already.

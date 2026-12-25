@@ -34,23 +34,29 @@ if(POST){
   const rt=new THREE.WebGLRenderTarget(4,4,{type:THREE.HalfFloatType,minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter});
   composer=new THREE.EffectComposer(renderer,rt);composer.setPixelRatio(1); // resize() hands it the canvas's buffer size in device pixels
   composer.addPass(new THREE.RenderPass(scene,camera));
-  bloom=new THREE.UnrealBloomPass(new THREE.Vector2(256,256),0.38,0.55,3.0);composer.addPass(bloom);
-  gradePass=new THREE.ShaderPass({uniforms:{tDiffuse:{value:null},uExposure:{value:1.0},uNeutral:{value:toneNeutral()?1:0}},
+  // strength 0.38 of what the blurred mips hold: the pass itself adds three times its strength (its composite
+  // shader, checked below), so it gets a third
+  bloom=new THREE.UnrealBloomPass(new THREE.Vector2(256,256),0.38/3,0.55,3.0);composer.addPass(bloom);
+  if(!bloom.compositeMaterial.fragmentShader.includes('vec3 bloom = 3.0 * bloomStrength * ('))throw new Error('postfx: the bloom composite shader has changed');
+  /* What blooms is capped at 1: one very hot pixel (a glint of the sun) then spreads as much light as a white one
+     and no more, however hot it is. The pass's textures hold more than 1 (half floats), so the cap is put into its
+     high-pass shader here; without it a glint a pixel wide blooms into a disc. */
+  {
+    const m=bloom.materialHighPassFilter,from='gl_FragColor = mix( outputColor, texel, alpha );';
+    if(!m.fragmentShader.includes(from))throw new Error('postfx: the bloom high-pass shader has changed');
+    m.fragmentShader=m.fragmentShader.replace(from,'gl_FragColor = mix( outputColor, min( texel, vec4( 1.0 ) ), alpha );');
+  }
+  // the grade: three.js's own tone curves (the chunk) at the renderer's exposure (tone.js), then saturation, warm
+  // highlights, cool shadows, a vignette and sRGB for the screen
+  gradePass=new THREE.ShaderPass({uniforms:{tDiffuse:{value:null},uNeutral:{value:toneNeutral()?1:0}},
     vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
-    fragmentShader:`uniform sampler2D tDiffuse;uniform float uExposure;uniform float uNeutral;varying vec2 vUv;${NEUTRAL_TONE_GLSL}
-vec3 RRTAndODTFit(vec3 v){vec3 a=v*(v+0.0245786)-0.000090537;vec3 b=v*(0.983729*v+0.4329510)+0.238081;return a/b;}
-vec3 aces(vec3 c){const mat3 I=mat3(0.59719,0.07600,0.02840,0.35458,0.90834,0.13383,0.04823,0.01566,0.83777);const mat3 O=mat3(1.60475,-0.10208,-0.00327,-0.53108,1.10813,-0.07276,-0.07367,-0.00605,1.07602);return clamp(O*RRTAndODTFit(I*c),0.0,1.0);}
+    fragmentShader:`uniform sampler2D tDiffuse;uniform float uNeutral;varying vec2 vUv;
+#include <tonemapping_pars_fragment>
 vec3 toSRGB(vec3 c){return mix(c*12.92,1.055*pow(c,vec3(1.0/2.4))-0.055,step(0.0031308,c));}
-void main(){vec3 c=texture2D(tDiffuse,vUv).rgb*uExposure;c=uNeutral>0.5?neutralLook(c):aces(c/0.6);
+void main(){vec3 c=texture2D(tDiffuse,vUv).rgb;c=uNeutral>0.5?NeutralToneMapping(c):ACESFilmicToneMapping(c);
   float l=dot(c,vec3(0.2126,0.7152,0.0722));c=mix(vec3(l),c,1.10);
   c=mix(c,c*vec3(1.04,1.0,0.95),smoothstep(0.45,1.0,l));c=mix(c,c*vec3(0.95,1.0,1.05),1.0-smoothstep(0.0,0.30,l));
-  vec2 q=vUv-0.5;c*=1.0-dot(q,q)*0.38;c=toSRGB(clamp(c,0.0,1.0));gl_FragColor=vec4(c,dot(c,vec3(0.299,0.587,0.114)));}`});
+  vec2 q=vUv-0.5;c*=1.0-dot(q,q)*0.38;c=toSRGB(clamp(c,0.0,1.0));gl_FragColor=vec4(c,1.0);}`});
   composer.addPass(gradePass);
   fxaa=new THREE.ShaderPass(THREE.FXAAShader);composer.addPass(fxaa);
-}
-// The Colour setting at once where the grade pass tone-maps (High); false where the renderer does (it needs a reload).
-function applyToneLive(){
-  if(!gradePass)return false;
-  gradePass.uniforms.uNeutral.value=toneNeutral()?1:0;
-  return true;
 }

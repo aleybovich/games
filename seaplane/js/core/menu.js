@@ -27,11 +27,11 @@ SIM.ui.addSetting({id:'sound',label:'Sound',storeKey:'snd',default:settings.soun
 SIM.ui.addSetting({id:'textSize',label:'Text size',storeKey:SIM.ui.textSizeStoreKey,default:'small',
   options:[{value:'small',label:'Small'},{value:'medium',label:'Medium'}],
   onChange:v=>{SIM.ui.setTextSize(v);SIM.emit('ui:text-size',{size:SIM.ui.textSize()});}});
-// Colour: the tone curve (js/core/tone.js, ARCHITECTURE 4.4.5). Filmic is the look the game was tuned in; High
-// switches at once, Fast reloads.
+// Colour: the tone curve (js/core/tone.js, ARCHITECTURE 4.4.5). Filmic is the look the game was tuned in; a new
+// choice shows at once.
 SIM.ui.addSetting({id:'tone',label:'Colour',default:'filmic',
   options:[{value:'filmic',label:'Filmic (ACES)'},{value:'neutral',label:'Neutral'}],
-  onChange:v=>{TONE.mode=v;if(applyToneLive())return;showToast('Restarting with new colour…');setTimeout(()=>location.reload(),350);}});
+  onChange:v=>{TONE.mode=v;applyTone();}});
 
 function openMenu(paused){mode='menu';$('menu').hidden=false;$('hud').hidden=true;$('b-resume').hidden=!running;updateStartButton();renderMissions();renderHelp();
   SIM.emit('menu:open',{paused:running});}

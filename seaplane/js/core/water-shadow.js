@@ -25,9 +25,9 @@ const AIR_SHADOW={
   radius:0,
   drawn:false,              // whether the square holds this frame's aircraft
   reachSteps:12,            // the steps along the light in which land that takes the shadow first is looked for
-  viewPlanes:Array.from({length:6},()=>new THREE.Plane()), // THREE.Frustum is the cascades' own class here (CSM's Frustum.js)
+  frustum:new THREE.Frustum(),
 };
-AIR_SHADOW.scene.autoUpdate=false;
+AIR_SHADOW.scene.matrixWorldAutoUpdate=false;
 AIR_SHADOW.rt=new THREE.WebGLRenderTarget(AIR_SHADOW.size,AIR_SHADOW.size,{minFilter:THREE.LinearMipmapLinearFilter,
   magFilter:THREE.LinearFilter,generateMipmaps:true,depthBuffer:false,stencilBuffer:false});
 waterUniforms.tAirShadow.value=AIR_SHADOW.rt.texture;
@@ -93,15 +93,14 @@ function setSceneShadowUniforms(boxHalf,on,dilateM){
   waterUniforms.uAirLand.value.set(1/(cam.far-cam.near),boxHalf>0?dilateLod(dilateM,boxHalf,AIR_SHADOW.size):0,on?1:0,0);
 }
 
-// The view depths each sun shadow map serves on the water: the cascades' own split of the view (CSM's linear depth,
-// view depth over far - near), the last one open-ended; Fast's one map serves everything (the default).
-const _asSplits=[];
+// The view depths each sun shadow map serves on the water: the cascades' own split of the view (csm.breaks: where
+// each cascade ends, as CSM's linear depth, view depth over far - near), the last one open-ended; Fast's one map
+// serves everything (the default).
 function setShadowSplits(){
   if(!csm)return;
-  const out=waterUniforms.uShadowSplit.value,span=Math.min(camera.far,csm.maxFar)-camera.near;
-  csm.getExtendedBreaks(_asSplits);
-  for(let i=0;i<out.length&&i<_asSplits.length;i++){
-    out[i].set(_asSplits[i].x*span,i===out.length-1?1e9:_asSplits[i].y*span);
+  const out=waterUniforms.uShadowSplit.value,breaks=csm.breaks,span=Math.min(camera.far,csm.maxFar)-camera.near;
+  for(let i=0;i<out.length&&i<breaks.length;i++){
+    out[i].set((i>0?breaks[i-1]:0)*span,i===out.length-1?1e9:breaks[i]*span);
   }
 }
 
@@ -125,18 +124,10 @@ function drawAircraftSilhouette(L,boxHalf,waterY){
   waterUniforms.uAirShadowMat.value.copy(AIR_SHADOW_BIAS).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
 }
 
-// Whether a sphere is in the camera's view: the six planes of its projection (as THREE.Frustum would find them; the
-// CSM add-on puts a class of its own under that name).
+// Whether a sphere is in the camera's view.
 function sphereInView(centre,radius){
-  const e=_asM.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).elements,pl=AIR_SHADOW.viewPlanes;
-  pl[0].setComponents(e[3]-e[0],e[7]-e[4],e[11]-e[8],e[15]-e[12]);
-  pl[1].setComponents(e[3]+e[0],e[7]+e[4],e[11]+e[8],e[15]+e[12]);
-  pl[2].setComponents(e[3]+e[1],e[7]+e[5],e[11]+e[9],e[15]+e[13]);
-  pl[3].setComponents(e[3]-e[1],e[7]-e[5],e[11]-e[9],e[15]-e[13]);
-  pl[4].setComponents(e[3]-e[2],e[7]-e[6],e[11]-e[10],e[15]-e[14]);
-  pl[5].setComponents(e[3]+e[2],e[7]+e[6],e[11]+e[10],e[15]+e[14]);
-  for(let i=0;i<6;i++){pl[i].normalize();if(pl[i].distanceToPoint(centre)<-radius)return false;}
-  return true;
+  _asS.center.copy(centre);_asS.radius=radius;
+  return AIR_SHADOW.frustum.setFromProjectionMatrix(_asM.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)).intersectsSphere(_asS);
 }
 
 // Turns the aircraft's sharp shadow off (the scene's maps keep letting the aircraft off where `letOff` says).

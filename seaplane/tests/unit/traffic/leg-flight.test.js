@@ -6,8 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as CFG from '../../../js/features/traffic/config.js';
 import { createFerryPlanner } from '../../../js/features/traffic/ferry-model.js';
 import { createFerryClient } from '../../../js/features/traffic/ferry-client.js';
@@ -20,6 +19,7 @@ import { flightFrom, trackAt, trackEndS, trackPath } from '../../../js/features/
 import { routeKm } from '../../../js/features/traffic/ferry-routes-model.js';
 import { tableDocks } from '../../../tools/gen-ferry-routes.mjs';
 import { flightCoreSources, loadFlightCore, terrainSource } from '../helpers/flight-core.js';
+import { THREE_VERSION } from '../../harness/three-cache.mjs';
 
 const core = loadFlightCore();
 const planner = createFerryPlanner(core.heightAt, CFG);
@@ -31,8 +31,8 @@ const ARGS = { from: HOME, to: CROWBERRY, type: 'beaver' };
 /** The flight every test here looks at: home to Crowberry Narrows, flown once. */
 const whole = runFlightJob(planner, core, ARGS, CFG);
 const C = TRACK_CODE;
-/** three.js r128 as the e2e tests keep it (tests/harness/three-cache.mjs); not fetched for a unit test. */
-const THREE_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '.cache', 'three-0.128.0', 'package', 'build', 'three.min.js');
+/** three.js as the e2e tests keep it (tests/harness/three-cache.mjs); not fetched for a unit test. */
+const THREE_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '.cache', `three-${THREE_VERSION}`, 'package', 'build', 'three.core.js');
 
 function codesOf(track) {
   const codes = [];
@@ -40,13 +40,13 @@ function codesOf(track) {
   return codes;
 }
 
-test('the flight model outside the page is the game\'s own: the same files, the same numbers as with three.js', t => {
+test('the flight model outside the page is the game\'s own: the same files, the same numbers as with three.js', async t => {
   if (!fs.existsSync(THREE_FILE)) {
-    t.skip('three.js r128 is not at hand (the e2e tests fetch it)');
+    t.skip('three.js is not at hand (the e2e tests fetch it)');
     return;
   }
-  const three = createRequire(import.meta.url)(THREE_FILE);
-  assert.equal(three.REVISION, '128');
+  const three = await import(pathToFileURL(THREE_FILE).href);
+  assert.equal('0.' + three.REVISION + '.0', THREE_VERSION);
   // the arithmetic the flight model uses, op by op
   const pairs = [[0.3, -1.2, 2.5, 0.7, 0.1, -0.4], [-7, 3, 0.02, 1e-3, 50, -9]];
   for (const [x, y, z, a, b, c] of pairs) {

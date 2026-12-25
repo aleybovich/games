@@ -2,6 +2,10 @@
 /* js/core/lights.js: Sun light with cascaded shadows (High) or a single shadow map (Fast), ambient light, material prep.
    Colours, strengths and the sun's direction follow sim.env.sky (applyEnvLights, once per frame). */
 /* ---- lights & shadows ---- */
+/* sim.env.sky gives the strengths of the lights as the game was tuned: a surface facing a light of strength 1 comes
+   out as bright as the light's colour. three.js's lights are physical: the same surface comes out at 1/pi of that.
+   So a light's strength is handed to three.js times pi. */
+const LIGHT_UNITS=Math.PI;
 const SUN_LIGHT_DISTANCE_M=400; // Fast graphics: how far from the aircraft the single shadow light sits
 let csm=null,sun=null;
 if(HQ&&THREE.CSM){
@@ -14,10 +18,21 @@ if(HQ&&THREE.CSM){
   scene.add(sun);scene.add(sun.target);
 }
 const hemi=new THREE.HemisphereLight(0xffffff,0xffffff,1);scene.add(hemi);
+/* The hemisphere light is the fill light of the matt surfaces only. three.js would also mirror it in the shiny ones
+   (paint, glass, bare aluminium) as a sky of its own, but the sky they mirror is the environment map (env-map.js):
+   with both, the sky is counted twice and aluminium comes out nearly twice as bright. So that reflection is taken
+   out of three.js's lighting code, for every material. */
+{
+  const chunk=THREE.ShaderChunk.lights_fragment_begin,
+    body='vec3 radiance = getIndirectLightRadiance( reflect( - geometryViewDir, radianceNormal ), radianceNormal, material.roughness );',
+    coat='clearcoatRadiance += getIndirectLightRadiance( reflect( - geometryViewDir, geometryClearcoatNormal ), geometryClearcoatNormal, material.clearcoatRoughness );';
+  if(!chunk.includes(body)||!chunk.includes(coat))throw new Error('lights: three.js\'s indirect light code has changed');
+  THREE.ShaderChunk.lights_fragment_begin=chunk.replace(body,'vec3 radiance = vec3( 0.0 );').replace(coat,'');
+}
 
 function setSunLight(light,sky,intensity){
   light.color.setRGB(sky.sunLightColor.r,sky.sunLightColor.g,sky.sunLightColor.b);
-  light.intensity=intensity;
+  light.intensity=intensity*LIGHT_UNITS;
 }
 // Sets the direct light (every cascade on High) and the sky / ground fill light from sim.env.sky.
 // The direct light fades out as the sun sets and never shines from below ENV_STATE.lightDir's lowest elevation.
@@ -31,7 +46,7 @@ function applyEnvLights(sky){
   }
   hemi.color.setRGB(sky.ambientSkyColor.r,sky.ambientSkyColor.g,sky.ambientSkyColor.b);
   hemi.groundColor.setRGB(sky.ambientGroundColor.r,sky.ambientGroundColor.g,sky.ambientGroundColor.b);
-  hemi.intensity=Math.max(finiteOr(sky.ambient,0),0);
+  hemi.intensity=Math.max(finiteOr(sky.ambient,0),0)*LIGHT_UNITS;
 }
 /* The far cascades (all but the first) may be redrawn only every CSM_LAZY.farEvery frames (the frame budget's
    farShadows rung, adaptive-resolution.js). A far cascade skipped in a frame keeps both its old map and its old

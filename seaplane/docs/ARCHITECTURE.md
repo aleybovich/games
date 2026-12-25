@@ -149,14 +149,22 @@ seaplane/
   package.json             test scripts only; there are no dependencies and no build step
 ```
 
-The site is static (GitHub Pages, `.nojekyll`). three.js r128 comes from the CDN; so do the two small QR code
-libraries of 4.27, fetched only when an export or an import is opened.
+The site is static (GitHub Pages, `.nojekyll`). three.js r188 comes from the CDN (as ES modules, section 2); so do
+the two small QR code libraries of 4.27, fetched only when an export or an import is opened.
 
 ## 2. Load order
 
 `index.html` loads, in this order:
 
-1. three.js and its add-ons (CDN, classic scripts, global `THREE`).
+1. three.js and its add-ons, as the global `THREE`. three.js ships as ES modules only, so an import map in
+   `index.html` names the version and the CDN (`three`, `three/addons/`), and the module `js/core/three-global.js`
+   imports the library and the add-ons the game uses (EffectComposer, RenderPass, ShaderPass, UnrealBloomPass,
+   FXAAShader, CSM, BufferGeometryUtils) and puts them into one plain object, `window.THREE`. A module runs after
+   the document is parsed, so **every classic script of the page has `defer`**: deferred scripts and modules run in
+   document order, after parsing, and so everything below still runs after three.js and in the order written.
+   The version is written in three places that a unit test keeps together (`tests/unit/precache.test.js`): the
+   import map, `LIBS` of both service workers (every file of three.js the page loads: the test walks the imports)
+   and `THREE_VERSION` in `tests/harness/three-cache.mjs`.
 2. `js/api/` pure parts, then `create-sim.js`: `window.SeaplaneSim` exists with `on/off/emit`,
    `provide/service`, `store`, `env`, `aircraft`, `map`, `features`.
 3. `js/api/menu.js settings.js text-size.js hud.js ui.js`: `sim.ui` exists (it needs only the DOM). `ui.js` puts
@@ -166,8 +174,8 @@ libraries of 4.27, fetched only when an export or an import is opened.
 5. `js/api/tasks.js world.js other-aircraft.js debug.js`: `sim.registerTask`, `sim.tasks`, `sim.startTask`,
    `sim.plane`, `sim.mode`, `sim.world` (other-aircraft.js adds the bodies and copies of 4.26), `sim.debug`.
 6. `js/core/pwa.js` (service worker registration).
-7. `<script type="module" src="js/features/index.js">`: modules run after all classic scripts,
-   so a feature's `install(sim)` always sees the complete API. When every feature is installed
+7. `<script type="module" src="js/features/index.js">`: the last script of the page, so it runs after all the
+   others and a feature's `install(sim)` always sees the complete API. When every feature is installed
    `sim.features.ready` becomes true and `features:ready` is emitted.
 
 `js/api/map-aircraft.js` loads with the pure parts, after `map-target.js`. `js/core/map-chase-model.js` and
@@ -333,7 +341,7 @@ texture reads, one more for the lanes on High, nothing allocated).
   (`ENV_SUN_DIR`, `ENV_FOG_DENSITY`, ...). Values derived per frame for JavaScript users are
   in `ENV_STATE` (`sunDir`, `lightDir`, `sunAbove`, `directShare`, `light`).
 - **One mechanism shares it with every material.** The uniform object is entered into
-  `THREE.UniformsLib.fog` and into every `THREE.ShaderLib` entry. three.js r128 copies those
+  `THREE.UniformsLib.fog` and into every `THREE.ShaderLib` entry. three.js copies those
   lists for each new material but hands typed arrays on by reference, so every built-in
   material (Standard, Physical, Lambert, Basic, Sprite, Points ...) reads the same array, no
   matter who creates it, when, whether it went through `prepObj`, or what its
@@ -348,6 +356,16 @@ texture reads, one more for the lanes on High, nothing allocated).
   the sky dome. Where the clouds are is not part of `sim.env`: they drift with the wind
   (`driftClouds`, 4.12). `js/core/lights.js`: `applyEnvLights()` (cascades on High, one light on
   Fast, hemisphere light). `js/core/water.js`: `applySea()` and the water shader.
+- **Colours and light strengths are the game's own, not three.js's defaults** (`renderer.js`, `lights.js`; the look
+  was tuned this way and the upgrade from r128 kept it). `THREE.ColorManagement.enabled` is false: a colour given as
+  a hex number is used as it is, and `lin(hex)` converts where a colour was picked by eye as sRGB. Textures of
+  pictures are marked `SRGBColorSpace` (the GPU decodes them). The renderer writes sRGB to the screen on Fast and
+  linear light to the post-processing on High (the grade pass encodes). A light's strength in `sim.env.sky` means
+  "a surface facing it comes out as bright as the light's colour"; three.js's lights are physical (1/pi of that), so
+  the strength is handed over times pi (`LIGHT_UNITS`). And the hemisphere light is the fill of matt surfaces only:
+  three.js would also mirror it in shiny ones as a sky of its own, on top of the environment map, so `lights.js`
+  takes that reflection out of `ShaderChunk.lights_fragment_begin` (it throws if the chunk has changed).
+  `tests/harness/look-presets.mjs` and the lookbook are how a change of look is judged.
 - `js/core/env-map.js`: the environment map (the cloudless sky, prefiltered) that paint,
   glass and terrain reflect. Baking it costs several passes, so `updateEnvMap()` bakes only
   when the block has changed by more than `ENV_MAP.minChange` (0.02: about one degree of sun
@@ -457,7 +475,7 @@ cascades on High), so many small meshes cost more than a few large ones of the s
   struts, cleats, gauges, the pilot and the passenger), each casting a shadow. `mergeStaticMeshes(model, keep)`
   (`js/core/static-merge.js`) runs once at the end of `buildPlane()`: every mesh fixed to the airframe is copied into
   the model's own space and merged with the others of its material and draw settings
-  (`THREE.BufferGeometryUtils.mergeBufferGeometries`, the r128 add-on from the CDN, in the precache). The model still
+  (`THREE.BufferGeometryUtils.mergeGeometries`, the add-on from the CDN, in the precache). The model still
   moves, turns and scales as one (`aircraft-look.js`), and the paint finds its colours in the merged geometries as it
   did in the parts. Kept apart (`keep`): the propeller, the four wing surfaces, the elevator, the rudder, the fuselage
   and its glass and interior (one geometry, three materials), the landing light and the six lights and their glows
@@ -471,19 +489,18 @@ cascades on High), so many small meshes cost more than a few large ones of the s
 #### 4.4.5 Colour and the tree cards' edges (core internals)
 
 - **Colour** (setting `tone`, saved as `set.tone`: **Filmic (ACES)**, the default, or **Neutral**; `js/core/tone.js`).
-  Filmic is three.js's ACES Filmic curve, the look the game was tuned in. Neutral is Khronos PBR Neutral (three.js
-  r162 `NeutralToneMapping`, written again for r128 as `NEUTRAL_TONE_GLSL`): it keeps hues and saturation and only
-  compresses the top of the range, where ACES darkens the shadows and washes bright colours out (a blue sky goes
-  grey). `TONE.neutralExposure` (1.33) puts Neutral's mid-grey where Filmic's is (0.18 in: Filmic 0.21, Neutral 0.20
-  out), so the choice changes colour and contrast, not brightness; the curve itself is Khronos's. With the
-  post-processing on (High) the grade pass in `postfx.js` tone-maps (uniform `uNeutral`; `applyToneLive()` switches
-  at once, no shader is rebuilt) and its saturation, warm highlights, cool shadows and vignette follow either curve.
-  Without it (Fast) the renderer tone-maps: Neutral is r128's `THREE.CustomToneMapping`, whose empty body
-  `tone.js` replaces in `ShaderChunk.tonemapping_pars_fragment` before any shader is built, so the sky, water and
-  particle shaders (they include `tonemapping_fragment`) follow too. r128 does not rebuild a program when
-  `renderer.toneMapping` changes, so on Fast a new choice reloads the page, as Graphics does. If the chunk is not
-  the expected one, `toneNeutral()` is false and Filmic is drawn.
-- **Hashed alpha test** of the tree cards (`js/core/alpha-hash.js`, three.js r154 `alphaHash` written again for r128;
+  Filmic is three.js's ACES Filmic curve, the look the game was tuned in. Neutral is Khronos PBR Neutral, three.js's
+  `NeutralToneMapping`: it keeps hues and saturation and only compresses the top of the range, where ACES darkens
+  the shadows and washes bright colours out (a blue sky goes grey). `TONE.neutralExposure` (1.33) puts Neutral's
+  mid-grey where Filmic's is (0.18 in: Filmic 0.21, Neutral 0.20 out), so the choice changes colour and contrast,
+  not brightness; it is the renderer's `toneMappingExposure` while Neutral is chosen. With the post-processing on
+  (High) the grade pass in `postfx.js` tone-maps, with three.js's own curves (`tonemapping_pars_fragment`) and the
+  renderer's exposure (uniform `uNeutral` picks the curve), and its saturation, warm highlights, cool shadows and
+  vignette follow either curve. Without it (Fast) the renderer tone-maps (`renderer.toneMapping`), and the sky,
+  water and particle shaders (they include `tonemapping_fragment`) follow. Either way a new choice shows at once
+  (`applyTone()`): three.js keeps a program of a material for each curve it has been drawn with, so on Fast the
+  first frame after a change builds the programs of the other curve (in the menu, where the setting is).
+- **Hashed alpha test** of the tree cards (`js/core/alpha-hash.js`: three.js's `material.alphaHash`;
   Wyman and McGuire 2017). The plain test (`alphaTest` 0.42) cuts each texel hard; where the atlas is minified its
   mip levels average needles and gaps below the cut and a distant tree thins to its trunk. The hash drops a fragment
   whose alpha is under a random threshold fixed to the object-space position (before the sway, so it stays on the
@@ -493,18 +510,19 @@ cascades on High), so many small meshes cost more than a few large ones of the s
   as the view moves. Measured on a slow sideways pan (4 cm a frame) over trees 110 m away, the tree pixels that
   change from one frame to the next went from 7.6 % to 11.3 % on Fast (MSAA does not smooth a discard) and from
   1.1 % to 2.0 % on High (FXAA does); close up the same as the cut on both. Fast keeps the cut and its picture.
-  The shadow depth material keeps the cut on both. A material opts in with `useAlphaHash(material, cut)`, calls
-  `alphaHashHook(shader)` in its `onBeforeCompile` and adds `alphaHashKey()` to its `customProgramCacheKey`;
-  `setAlphaHash(on)` switches every such material (tests and comparisons; the next frame rebuilds them).
+  The shadow depth material keeps the cut on both (three.js copies the drawn material's `alphaTest`, 0 while the
+  hash is on, onto a custom depth material, so the cut is written into `treeDepth`'s shader). A material opts in with
+  `useAlphaHash(material, cut)`, which sets its `alphaHash` and `alphaTest`, and calls `alphaHashHook(shader)` in its
+  `onBeforeCompile` (the gain, in front of three.js's test); `setAlphaHash(on)` switches every such material (tests
+  and comparisons; the next frame rebuilds them).
 
 #### 4.4.6 Shadows and reflections on the water (core internals)
 
 **What it replaced, and why that looked wrong.** The aircraft's shadow used to be a flat cross-shaped quad
-(`updateBlobShadow` in `main.js`). It was drawn with a basic material, and three.js r128 sets `cameraPosition` only
+(`updateBlobShadow` in `main.js`). It was drawn with a basic material, and three.js r128 set `cameraPosition` only
 for standard, phong, toon and shader materials (and any with an envMap), so the haze of a basic or lambert material
 was worked out from (0, 0, 0), the middle of the home bay: kilometres away the dark quad turned the haze colour, light
-grey to white. The fog chunks now take the eye from `viewMatrix`, which every material gets (`sky.js`), so this is
-fixed for every basic and lambert material. The quad lay at the wave height under its centre: swell buried parts of it
+grey to white. (three.js now sets `cameraPosition` for every material, and the fog chunks of `sky.js` read it.) The quad lay at the wave height under its centre: swell buried parts of it
 and it flickered; it turned with the heading only (no stretch along the sun, no bank or pitch), sat too close to the
 aircraft in a low sun and stopped above 140 m. On High the aircraft's mirror image (white) also came and went as the
 frame budget shed and restored the reflection (rung 5, 4.4.3).
@@ -512,8 +530,10 @@ frame budget shed and restored the reflection (rung 5, 4.4.3).
 **The sun's shadow maps on the water.** The water's ShaderMaterial has `lights: true`, so three.js hands it the
 directional shadow maps (the three cascades on High, the one sun map on Fast) and their matrices.
 `WATER_SHADOW_GLSL` (`water.js`) reads the cascade that serves the point's view depth, split as the cascades split
-the view for the land (`uShadowSplit`, so a shadow crosses the shore without a seam), four taps filtered between
-texels, with a bias of 0.25 m plus 1.5 texels of that cascade (`sceneShadowBiasM`: no speckle along shores). Docks,
+the view for the land (`uShadowSplit`, from `csm.breaks`, so a shadow crosses the shore without a seam), with a bias
+of 0.25 m plus 1.5 texels of that cascade (`sceneShadowBiasM`: no speckle along shores). The shadow maps are depth
+textures that the GPU compares and filters itself (`sampler2DShadow`): one read gives the lit share of the four
+texels round the point, and a depth cannot be read as a number. Docks,
 cliffs, trees and boats now shadow the water; nothing new is drawn for it. Looking toward a low sun the side edges of a
 hill's shadow on the water run toward the sun, so they stand almost upright on the screen.
 
@@ -529,8 +549,10 @@ edge is softened over the penumbra of the sun's disc (0.53 degrees) and its aure
 level whose texels are half the penumbra (`shadowSampling`). It is not drawn when the sun gives no direct light, when
 the blurred shadow would be fainter than 3 % (`shadowWorthDrawing`: some hundreds of metres up) or when it lies
 outside the view. Within a cylinder along the light round the aircraft, and only for depths in the shadow maps that
-are the aircraft's own (its depth along the light, give or take its radius), the water ignores the cascades where
-the silhouette, widened by two of that cascade's texels (`dilateLod`), is empty: the blob is gone and a dock's or a
+are the aircraft's own (its depth along the light, give or take its radius: found with two more compares, the lit
+share at the near end of that slab less the lit share at its far end or at the point, whichever is nearer the
+light), the water ignores the cascades where the silhouette, widened by two of that cascade's texels (`dilateLod`),
+is empty: the blob is gone and a dock's or a
 tree's shadow next to the aircraft stays. The shadow lands where the light's path from the aircraft first meets land
 or water (`shadowReachM`: twelve steps of `terrainHeight` along it), so over a hill or a shore under a low sun the
 penumbra is that of the land it falls on, and the pass is skipped only when that whole path is out of view.
@@ -538,7 +560,8 @@ penumbra is that of the land it falls on, and the pass is skipped only when that
 **The same shadow on the land.** The terrain takes the aircraft's shadow from the same square
 (`landTakesAircraftShadow` in `water.js`, called from `terrain-material.js`), so it stays the same shape and
 sharpness where it crosses the waterline (before, it turned at the shore from the crisp shape on the water to the
-cascades' soft blob, half a metre a texel). The built-in soft filter takes all its taps through `texture2DCompare`;
+cascades' soft blob, half a metre a texel). The built-in soft filter takes five compared taps of the shadow map
+(`LAND_SHADOW_TAP`, counted when the shader is patched: a three.js with another filter fails loudly);
 in the terrain's copy of that chunk a tap lets off a depth within the aircraft's slab along the light, near its
 widened silhouette (`aircraftOnLand`, one mip level: that of the cascade at the shadow, `uAirLand`), and after the
 lights the sun's direct light is taken by the sharp shadow on the far side of the aircraft from the sun. Every other
@@ -564,13 +587,13 @@ holds the aircraft. Once the frame budget sheds it (rung 5, `uReflOn` fading to 
 the mirror camera (`placeMirrorCamera`, `postfx.js`) into a half-size texture (layer 6, which the aircraft and the
 lights carry; the same programs), and the water lays it over the sky it mirrors, `uAirRefl = 1 - amount`, broken by
 the ripples like the rest of the reflection. At level 0 the pass is skipped and the picture is the same to the bit.
-Fast has no mirrored scene, so it always draws the aircraft's image: with the screen's own programs, tone-mapped and
-sRGB; the water undoes both (`sRGBToLinear`, `untoneMap`: four Newton steps through the screen's curve) and swaps
-the mirrored sky for it before its own curve, as High does (at the home dock the two settings' reflections are within
-a few levels of each other). Fast cuts its pass at the water under the aircraft with the mirror camera's near plane
+Fast has no mirrored scene, so it always draws the aircraft's image. On both settings the texture holds linear
+light (half floats where the GPU can draw into them): three.js tone-maps and encodes only what it draws to the
+screen, and keeps a second program of each of the aircraft's materials for this pass on Fast. The water swaps
+the mirrored sky for the image before its own curve. Fast cuts its pass at the water under the aircraft with the mirror camera's near plane
 (`clipMirrorAtWater`: an oblique projection, as three's `Reflector` does; only the projection's depth row changes),
 so the floats' hulls under the surface no longer show in the mirror image; a clip plane would have given every
-material of the aircraft a second program on Fast, which draws the view with none. (The thin bright line that runs
+material of the aircraft one more program on Fast, which draws the view with none. (The thin bright line that runs
 down from the tail in the mirror image, on both settings, is the fin's own reflection seen edge on from behind.)
 
 **Cost** (`node tests/harness/water-shadow-shots.mjs --perf 1`, software GL, so the times only compare). The
@@ -613,7 +636,7 @@ every device.
 
 **A lost WebGL context** (`js/core/context-restore.js`). A browser may take the context away and give it back (iOS
 under memory pressure or after a long time in the background; any browser when its GPU process restarts). While it is
-lost the canvas is blank: dark here, the page behind it is `#0b1418` and the canvas has no alpha. three.js r128 then
+lost the canvas is blank: dark here, the page behind it is `#0b1418` and the canvas has no alpha. three.js then
 sets itself up again by itself. What was only ever drawn on the GPU did not come back: the procedural textures
 (`textures.js`: the noise of the clouds and the foam, the water's ripples, the ground) and the environment map
 (`env-map.js`), so the game went on with a sky without clouds, mirror-flat water and dark metal until the page was
@@ -648,7 +671,7 @@ it stays on over a reload (store key `flashlog`).
   mirror passes run or skipped, the game mode, the camera, the number of objects in the scene, the page hidden or
   shown, `context lost` / `restored`.
 - *Checks made every frame while it is on.* `state:*`: the renderer as the main pass begins (`scene.onBeforeRender`:
-  the target, the clear colour and alpha, `autoClear`, the clipping planes, the tone mapping, the output encoding,
+  the target, the clear colour and alpha, `autoClear`, the clipping planes, the tone mapping, the output colour space,
   the viewport and scissor); `end:*`: the same after the frame, what a helper pass changed and did not put back;
   `nan:*`: a shader input that is not a finite number (the water's matrices and the aircraft's shadow uniforms, the
   height map's origin, the sea, the camera, the newest spray and foam particles). A flash with `(no event)` and none
@@ -675,8 +698,11 @@ map, a rewind, a camera change, new shadow maps. (On Fast only: the day, the wea
   touchdown splash, seen from behind, and the sun's glitter. They are drawn as designed (the spray's particle count is
   steady through a take-off run, 240 to 320; on a Real sea the floats skip and the plumes come in bursts); the
   detector now wants three tiles together for these two kinds.
-- *Bloom cannot spread one hot pixel*: the bloom pass of three.js r128 works in 8-bit targets, so a glint of the sun
-  on the water above 1.0 is clipped before it is blurred (checked: the bloom mips stay empty for it).
+- *Bloom cannot spread one hot pixel*: what the bloom pass blurs is capped at 1.0 (`postfx.js` writes the cap into
+  the pass's high-pass shader; its targets are half floats and would carry more), so a glint of the sun on the
+  water is no brighter to it than white paint, and at the game's threshold of 3.0 nothing that is not far brighter
+  than white blooms at all. The pass's composite shader adds three times its `strength` of the blurred mips (r128's
+  added once), so the game's 0.38 is handed over as a third; `postfx.js` throws if that shader has changed.
 - *The spray and foam sprites* stay small in the chase and wide cameras (at 390 x 844: spray to 170 px, foam to 340 px
   of the canvas' 507); only an orbit camera put down behind the aircraft, over its wake, sees foam sprites of 800 px.
 - *The clouds* are one shader layer on the sky dome, not sprites; nothing pops when the aircraft climbs through it.
@@ -4721,7 +4747,8 @@ track. The captain then follows that flight on the company's played-time clock (
   solids, spray, foam or sound, still air, the sea's default swell. `createFlightCore(terrainSource, files, math?)`
   gives `{ createAircraftBody, heightAt }`, the handle `sim.world.createAircraftBody` gives on the page. For `THREE`
   it gets `flight-math.js`: `Vector3` and `Quaternion` with the operations the flight model uses, written with
-  three.js r128's own arithmetic (the unit test flies a whole flight on both: the same answer to the last digit).
+  three.js's own arithmetic (the unit test flies a whole flight on both: the same answer to the last digit; it
+  fails when a new three.js rounds an operation differently, as r188's `applyQuaternion` did).
   So a rule changed in `physics.js` changes the captains' flights with no second copy to keep.
 - **The flight** (`leg-flight-model.js` `createLegFlight(plan, world, cfg, type)`, `flyLeg`; numbers in
   `leg-flight-config.js` `LEG_FLIGHT`). The ferry is planned in a calm from the mooring (`startFlightJob`,
@@ -5054,7 +5081,7 @@ The ferries: `traffic/ferry-model.test.js` (with a plan the same whatever was pl
 the whole ferry the same as planned from there), `traffic/ferry-routes.test.js` (the table, the saved routes, the
 jobs, the worker's client with a stand-in worker and with none), `tests/unit/ferry-routes.test.js` (the shipped table
 current, well formed and the planner's own for sampled pairs), `traffic/leg-flight.test.js` (the flight model
-outside the page against three.js r128, a leg flown whole and the same every time and a few steps at a time, the
+outside the page against three.js itself, a leg flown whole and the same every time and a few steps at a time, the
 track, the plan cut from each kind of moment and flown on to the same mooring, a flight out of time, the jobs' order,
 the client with a worker, with one that breaks and with none). Every ferry flown for real by the traffic's pilot on
 the core's flight model: `node tests/harness/ferry-flights.mjs [--radius 12] [--shard i/n] [--out file]` (ok,
@@ -5407,7 +5434,8 @@ more (its shaders are compiled for the screen). Hence:
   on few cores, so real-time waits stretch.
 Nothing is installed by these commands. The e2e suite needs the globally installed
 Playwright with Chromium; the harness loads it with `createRequire`. three.js is fetched
-once with `npm pack three@0.128.0` into `tests/.cache/` (git-ignored). Screenshots go to
+once with `npm pack three@<THREE_VERSION>` into `tests/.cache/` (git-ignored; the harness serves the CDN's URLs
+from that copy). Screenshots go to
 `tests/artifacts/` (git-ignored).
 
 **Unit tests** import ES modules directly (feature model files) or load the classic API
@@ -5631,9 +5659,9 @@ jsQR 1.4.0 from cdnjs), so an export and an import work with no network once the
     setting's own pixel ratio and every detail. `renderPixelRatio` is what is drawn now; `PIXEL_RATIO` is the
     setting's. Tests move the ladder with `setFrameBudgetLevel(level)` and `applyFrameBudget(1)` (finishes the
     fades), and feed made-up frame times to `adaptResolution(ms)`.
-19. The shared uniform block (4.4.1) relies on three.js r128 handing typed-array uniform values on by
-    reference when it copies a uniform list (`UniformsUtils.clone`). The CDN version is pinned; if
-    three.js is ever upgraded, the test "a material created later, with its own shader hook, reads the
+19. The shared uniform block (4.4.1) relies on three.js handing typed-array uniform values on by
+    reference when it copies a uniform list (`UniformsUtils.clone`; so r128, so r188). The CDN version is pinned;
+    when three.js is upgraded, the test "a material created later, with its own shader hook, reads the
     same uniform block" tells whether that still holds.
 20. Reflections on paint and glass (the environment map) lag a changing sky by up to
     `ENV_MAP.minIntervalS`; the sky, the light, the haze and the water follow at once.

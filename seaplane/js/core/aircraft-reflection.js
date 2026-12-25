@@ -4,17 +4,17 @@
    shed the mirrored scene (adaptive-resolution.js, rung `reflection`), fading in as that fades out. Only the aircraft
    is drawn, from the mirrored camera (postfx.js placeMirrorCamera), into a texture at half the screen's size that is
    clear where the aircraft is not; the water lays it over the sky it mirrors there, broken by the ripples like the
-   rest of its reflection. On High the texture is linear like the scene; on Fast it is drawn as the screen shows it
-   (tone-mapped, sRGB), so the materials draw with the very programs they use on screen.
+   rest of its reflection. The texture holds linear light like the scene, on High and on Fast (three.js tone-maps and
+   encodes only what it draws to the screen, and keeps a second program of a material for a pass like this one).
    The aircraft is found by a layer of its own (AIR_REFL.layer) that the lights carry too: the lights of the pass are
    the scene's, so no material is rebuilt between passes. */
 const AIR_REFL={
   layer:6,
   lightsOnLayer:false,
-  rt:new THREE.WebGLRenderTarget(4,4,{type:POST?THREE.HalfFloatType:THREE.UnsignedByteType,minFilter:THREE.LinearFilter,
-    magFilter:THREE.LinearFilter,generateMipmaps:false,stencilBuffer:false}),
+  // half floats where the GPU can draw into them: sunlit white paint is brighter than 1 (bytes would clip it)
+  rt:new THREE.WebGLRenderTarget(4,4,{type:renderer.extensions.has('EXT_color_buffer_float')||renderer.extensions.has('EXT_color_buffer_half_float')?THREE.HalfFloatType:THREE.UnsignedByteType,
+    minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,generateMipmaps:false,stencilBuffer:false}),
 };
-if(!POST)AIR_REFL.rt.texture.encoding=THREE.sRGBEncoding;
 waterUniforms.tAirRefl.value=AIR_REFL.rt.texture;
 const _arC=new THREE.Color(),_arV=new THREE.Vector3(),_arPlane=new THREE.Plane(),_arClip=new THREE.Vector4(),_arQ=new THREE.Vector4();
 const AIR_REFL_SPARE_M=2; // the ripples carry the mirror image this far past the aircraft's bounds

@@ -54,7 +54,7 @@ function waterfallTexture(){
   g.fillStyle=edges;
   g.fillRect(0,0,W,H);
   const t=new THREE.CanvasTexture(c);
-  t.encoding=THREE.sRGBEncoding;
+  t.colorSpace=THREE.SRGBColorSpace;
   t.wrapT=THREE.RepeatWrapping;
   return t;
 }
