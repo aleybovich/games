@@ -293,3 +293,5 @@ export const CONTROL = {
 };
 /** Placing units: how far from the asked point a spawn may be moved to stand on the right kind of ground. */
 export const SPAWN = { SETTLE_STEP_M: 125, SETTLE_MAX_M: 2500, FORMATION_M: 260, COLUMN_M: 70 };
+
+export const QUIET_RANGE_M = 10000;    // "time x4" is offered only while no known enemy is nearer than this

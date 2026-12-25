@@ -4,7 +4,7 @@
 //
 // Also here: the small read-only helpers the screens need (the map, the HUD), so that they never reach into
 // the rules themselves.
-import { HELI } from './config.js';
+import { HELI, QUIET_RANGE_M } from './config.js';
 import { newState } from './state.js';
 import { BASES, ASSETS } from './places.js';
 import { stepFlight, nearestBase, baseById, rangeLeftM } from './flight.js';
@@ -113,6 +113,20 @@ export function interceptPoint(heli, ent) {
   const ok = t > 0;
   if (!ok) t = 30;
   return { x: ent.x + ent.vx * t, z: ent.z + ent.vz * t, t, ok };
+}
+
+/**
+ * True while nothing known is near enough to need the pilot: the only time the game offers to run faster, and
+ * what ends it.
+ */
+export function quiet(state) {
+  const heli = state.heli;
+  if (!heli.alive || heli.landed || heli.landing || heli.warn.radar > 1 || heli.warn.missiles > 0) return false;
+  for (const ent of state.ents) {
+    if (!ent.alive || !ent.seen || ent.side !== 'ru') continue;
+    if (Math.abs(ent.x - heli.x) < QUIET_RANGE_M && Math.abs(ent.z - heli.z) < QUIET_RANGE_M) return false;
+  }
+  return true;
 }
 
 export {

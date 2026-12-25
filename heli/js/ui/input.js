@@ -6,6 +6,7 @@
 import { IS_TOUCH } from '../engine/gfx.js';
 import { AUTOLAND } from '../model/config.js';
 import { nearestBase } from '../model/flight.js';
+import { quiet } from '../model/sim.js';
 import { approach } from '../model/rng.js';
 import { game, flying } from '../game/state.js';
 import { on, emit } from '../game/bus.js';
@@ -191,6 +192,7 @@ function flightKey(code, repeat) {
   if (repeat) return false;
   if (code === 'KeyV') emit('cmd:view');
   else if (code === 'KeyN') emit('cmd:map');
+  else if (code === 'KeyC') emit('cmd:fast');
   else if (code === 'KeyZ') cycleScopeRange();
   else return false;
   return true;
@@ -259,20 +261,27 @@ const shown = { ui: null, ctx: null, done: -1, aam: -1, rkt: -1, flr: -1, locked
 let contextAction = '';
 let missileKind = 'aam';
 
-/** What the context button offers now: 'rewind' (the helicopter is lost), 'busy', 'cancel', 'land' or nothing. */
+/**
+ * What the context button offers now: 'rewind' (the helicopter is lost), 'busy' (rearming), 'cancel', 'land',
+ * 'fast' (time x4, on a long quiet leg), 'slow' or nothing.
+ */
 function contextState(sim) {
   const heli = sim.heli;
   if (!heli.alive) return rewindOnOffer() ? 'rewind' : '';
   if (heli.landed) return heli.serviceOn ? 'busy' : '';
   if (heli.landing) return 'cancel';
+  if (game.fast) return 'slow';
   const base = nearestBase(sim, heli.x, heli.z, true);
-  return base && Math.hypot(base.x - heli.x, base.z - heli.z) <= AUTOLAND.RANGE_M ? 'land' : '';
+  if (base && Math.hypot(base.x - heli.x, base.z - heli.z) <= AUTOLAND.RANGE_M) return 'land';
+  return quiet(sim) ? 'fast' : '';
 }
 const CONTEXT = {
   land: { text: 'Land', key: 'L', look: '' },
   cancel: { text: 'Cancel landing', key: 'L', look: 'warn' },
   busy: { text: 'Rearming', key: '', look: 'busy' },
   rewind: { text: 'Rewind 30 s', key: 'Bksp', look: 'on' },
+  fast: { text: 'Time ×4', key: 'C', look: '' },
+  slow: { text: 'Normal time', key: 'C', look: 'on' },
 };
 function showContext(sim) {
   const state = contextState(sim);
@@ -354,6 +363,7 @@ export function initInput(canvas) {
   press($('#bMenu'), () => emit('cmd:pause'));
   press($('#bCtx'), () => {
     if (contextAction === 'rewind') emit('cmd:rewind');
+    else if (contextAction === 'fast' || contextAction === 'slow') emit('cmd:fast');
     else if (contextAction === 'land' || contextAction === 'cancel') command('land');
   });
 

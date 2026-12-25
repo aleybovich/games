@@ -74,6 +74,12 @@ export function initGfx(canvas, options = {}) {
   return gfx;
 }
 
+/** r128's bloom works in 8-bit targets, whose steps show as blocky halos once the night exposure lifts them. */
+function useFloatTargets(bloom, type) {
+  const targets = [bloom.renderTargetBright, ...bloom.renderTargetsHorizontal, ...bloom.renderTargetsVertical];
+  for (const target of targets) target.texture.type = type;
+}
+
 function buildComposer() {
   const { renderer, scene, camera } = gfx;
   const type = !gfx.hdr ? THREE.UnsignedByteType : gfx.webgl2 ? THREE.HalfFloatType : THREE.FloatType;
@@ -85,6 +91,7 @@ function buildComposer() {
   gfx.bloom = null; gfx.fxaa = null;
   if (gfx.quality === 'high') {
     gfx.bloom = new THREE.UnrealBloomPass(new THREE.Vector2(256, 256), BLOOM_STRENGTH, BLOOM_RADIUS, BLOOM_THRESHOLD);
+    if (gfx.hdr) useFloatTargets(gfx.bloom, type);
     composer.addPass(gfx.bloom);
   }
   gfx.grade = new THREE.ShaderPass(GRADE_SHADER);

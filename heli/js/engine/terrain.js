@@ -54,6 +54,11 @@ ${CLOUD_GLSL}
 const vec2 WORLD=vec2(${float(WORLD_W_M)},${float(WORLD_H_M)});
 vec3 lin(vec3 c){return c*c;}
 vec4 H(vec2 cell){return texture2D(tHash,(cell+0.5)/${float(HASH_SIZE)});}
+// one noise picture laid down twice, the second time turned and at another size: neither grid of repeats survives
+const mat2 TURN=mat2(0.788,0.616,-0.616,0.788);
+vec4 twice(vec2 p,float a,float b){
+  return clamp((texture2D(tNoise,p/a)+texture2D(tNoise,TURN*p/b+0.37)-1.0)*0.72+0.5,0.0,1.0);
+}
 float band(float d){return 1.0-smoothstep(${float(BELT_HALF_M - 2)},${float(BELT_HALF_M + 2)},d);}
 vec3 cropColor(float h){
   vec3 c=lin(vec3(0.80,0.71,0.44));                         // wheat stubble
@@ -80,9 +85,9 @@ void main(){
   float dist=length(toEye);
   vec3 V=toEye/dist;
   vec4 n1=texture2D(tNoise,vWorld.xz/2100.0);
-  vec4 n2=texture2D(tNoise,vWorld.xz/260.0);
-  vec4 n3=texture2D(tNoise,vWorld.xz/31.0);
-  vec4 n4=texture2D(tNoise,vWorld.xz/5.3);
+  vec4 n2=twice(vWorld.xz,260.0,410.0);
+  vec4 n3=twice(vWorld.xz,31.0,53.0);
+  vec4 n4=twice(vWorld.xz,5.3,8.7);
 
   // ---- water: the cover picture's water share, with a ragged edge only where it is in doubt
   float doubt=1.0-abs(c1.r-0.5)*2.0;
@@ -187,10 +192,12 @@ void main(){
   // ---- water
   if(water>0.001){
     vec2 flow=vec2(TIME*1.3,TIME*0.9);
-    vec4 wa=texture2D(tNoise,(vWorld.xz+flow*3.0)/41.0);
-    vec4 wb=texture2D(tNoise,(vWorld.xz-flow*2.0)/11.0+0.31);
-    vec4 wc=texture2D(tNoise,(vWorld.xz+flow.yx*9.0)/320.0);
-    float chop=0.22*(0.35+0.65*smoothstep(0.0,0.12,nr.b));
+    vec4 wa=texture2D(tNoise,(vWorld.xz+flow*3.0)/47.0)*0.5+texture2D(tNoise,TURN*(vWorld.xz-flow*2.0)/83.0)*0.5;
+    vec4 wb=texture2D(tNoise,TURN*(vWorld.xz-flow*2.0)/13.0+0.31);
+    vec4 wc=twice(vWorld.xz+flow.yx*9.0,370.0,1130.0);
+    // gusts: patches of rougher and smoother water, kilometres across
+    float gust=0.55+0.9*n1.r*wc.r;
+    float chop=0.26*(0.35+0.65*smoothstep(0.0,0.12,nr.b))*gust;
     vec3 Nw=normalize(vec3((wa.g+wb.g-1.0)*chop+(wc.g-0.5)*0.10,1.0,(wa.b+wb.b-1.0)*chop+(wc.b-0.5)*0.10));
     float fres=0.02+0.98*pow(1.0-max(dot(V,Nw),0.0),5.0);
     vec3 R=reflect(-V,Nw);

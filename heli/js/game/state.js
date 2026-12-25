@@ -10,6 +10,7 @@ export const game = {
   missionId: null,
   settings: null,           // model/career.js: DEFAULT_SETTINGS
   career: null,             // model/career.js: newCareer()
+  fast: false,              // time runs four times as fast (a long quiet leg)
   view: 'chase',            // chase | cockpit
   nav: null,                // { x, z, name }: where the HUD's steering arrow points (a base or a contact picked on the map), or null
   // the controls as the simulation reads them every step (model/sim.js: stepSim)
@@ -22,6 +23,6 @@ export const game = {
     stick: false,           // a thumb or the mouse is on the stick (the HUD draws it)
     keys: {},
   },
-  replay: { t: 0, from: 0, to: 0, playing: false },   // replay: sim time shown now, and the stretch that can be shown
+  replay: { t: 0, from: 0, to: 0, playing: false, pose: null },   // replay: sim time shown now, and the stretch that can be shown
 };
 export const flying = () => game.mode === 'flight' && !game.paused;
