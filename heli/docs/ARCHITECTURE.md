@@ -28,6 +28,7 @@ heli/
     sim.js                 createSim, stepSim: one step of everything
     flight.js              the helicopter: stick to motion, landing, fuel, crash
     weapons.js             target choice, the gun, missiles, rockets, flares, damage
+    weapon-facts.js        what the rules come to for a player: how long the gun needs, where rockets are led (the help's figures)
     air-ai.js              drones, cruise missiles, enemy helicopters
     ground-ai.js           air defence, vehicles, boats
     radar.js               what friendly radar sees, ground control's calls
@@ -66,6 +67,10 @@ heli/
     hud.js                 the flight HUD, painted on a canvas
     input.js               keyboard, mouse, touch: fills game.input
     menu-ui.js             title, mission list, briefing, pause, settings, debrief
+    help-ui.js             how to fly: four pages of pictures and words, in the title's and the pause menu's sheet
+    help-pages.js          what the help says: its sentences, its figures (from config.js), what each callout points at
+    help-scenes.js         the staged moments its pictures show, as data, and the made-up `game` each becomes
+    help-picture.js        paints one picture with the HUD's own painter and puts the callouts on what it drew
     map-ui.js              the tactical map and the HUD's radar scope
   tools/bake-map.py        bakes data/ from open geodata (development)
   tools/gen-precache.mjs   regenerates the offline file lists
@@ -368,6 +373,42 @@ bigger: a hard turn dragged up to 20 degrees off sideways changes no speed, and 
 not turn. The first 6 px do nothing and small pushes are gentle: half the travel is a third of the
 turn. Lift (▲ ▼) is a pair of buttons under one thumb, the weapons a cluster under the
 other. A mouse drag on the view is the same stick; keys do everything too.
+
+**How to fly** (`ui/help-ui.js`, opened from the title and from the pause menu; a paused flight
+stays paused under it) teaches by picture: the flight screen with every part numbered, the marks in
+the view by colour, each weapon at the moment to fire, the stick. **Its pictures are painted by the
+flight screen's own painter**, so they change when the HUD does and never need redrawing by hand:
+
+- A picture is a *scene* (`ui/help-scenes.js: SCENES`), data that says where things are on the
+  picture (pixels from straight ahead on the horizon) and how far away, with the distances taken
+  from the rules (the middle of the rockets' window, inside the gun's reach but too near for a
+  missile). `stage(scene, layout)` makes the plain state a flight has (`newState`, entities, shots,
+  bases) and the chase camera at rest as `game/camera.js` aims it (`model/framing.js`), or the front
+  seat. A thing marked `clear` is moved to the nearest place where it stands on no instrument.
+- `ui/help-picture.js: paintHelpPicture` calls `hud.js: paintHud` with that state, the layout from
+  `flightLayout` and the scene's `project`. Round it, it paints what the HUD does not: a plain sky
+  and fields, a silhouette in `layout.heli`, stand-ins for the DOM buttons in the states
+  `ui/input.js: showThumbs` gives them, and a stand-in for the inside of the radar scope (the
+  flight's own keeps tracks of the live flight as it paints, so `main.js` hands the HUD a scope
+  painter and a message probe that ask `paintingHelp()`).
+- **No callout is placed in pixels.** The HUD is painted twice, first through a context that
+  notes every stroke, fill and word it draws (`recorder`). A callout names its thing
+  (`ui/help-pages.js`: a box of the layout, the mark on a thing of the scene, the nose mark, words
+  the HUD wrote, an arrow, the button to press) and its number goes on what the first pass found
+  there; a close-up is cropped round what its picture names (`focus`), sliding off instruments that
+  are not its subject. A callout whose thing was not drawn is left out and listed in the figure's
+  `data-missing`, which is how a check sees that a mark went away.
+- The picture of the whole screen is painted at the HUD's real size for a window of the player's
+  own shape (`helpScreen`); close-ups magnify the player's real window. Touch and keyboard get
+  their own sentences and their own picture (thumb buttons, or the key to press).
+- **No figure is typed into a sentence**: each is `{named}` and filled by `helpFacts()` from
+  `config.js` and `model/weapon-facts.js`, which works out what the rules come to (seconds of gun
+  fire for a kill at a distance, the distances at which a rocket salvo is led). `help.test.js`
+  fails on a typed digit, on a callout that names a box a shape of the layout does not have, and on
+  a scene the rules do not allow (it steps `stepWeapons` through each: the lock must close where
+  the picture shows it closing).
+- Pictures are painted when their page is shown and again on a resize or a turn of the phone;
+  closed, the help listens to nothing and paints nothing.
 
 ## 9. Tests and pictures
 

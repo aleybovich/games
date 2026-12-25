@@ -26,6 +26,7 @@ import { initHud, drawHud, setScopePainter, setMessageProbe, hudLayout } from '.
 import { initMap, paintScope, scopeRangeLabel, mapView } from './ui/map-ui.js';
 import { initInput, updateContext } from './ui/input.js';
 import { initMenu, setLoading, hideLoading, showFatal, showInstall } from './ui/menu-ui.js';
+import { paintingHelp, paintStagedScope } from './ui/help-picture.js';
 import { initPwa } from './pwa.js';
 
 const PICTURES = ['height', 'cover1', 'cover2', 'aux'];
@@ -112,8 +113,10 @@ async function boot() {
   audio.setSound(game.settings.sound);
   initMessages();
   initHud();
-  setScopePainter(paintScope, scopeRangeLabel);
-  setMessageProbe(messageShowing);
+  // the help paints pictures of made-up moments with the same HUD: those get a scope that keeps no tracks of the
+  // flight, and the objective's line whatever is being said in the flight behind them
+  setScopePainter((ctx, box, host, time, bare) => (paintingHelp() ? paintStagedScope : paintScope)(ctx, box, host, time, bare), scopeRangeLabel);
+  setMessageProbe(() => !paintingHelp() && messageShowing());
   initFlow();
   initMenu();
   initInput($('#gl'));

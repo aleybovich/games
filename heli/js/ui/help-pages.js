@@ -1,0 +1,400 @@
+// What the help says: its pages, the pictures on them (each a scene of ui/help-scenes.js with numbered callouts) and
+// every sentence. Pure data and words, no DOM.
+//
+// NO NUMBER IS TYPED INTO A SENTENCE. A figure is written as {name} and filled from `helpFacts()`, which works every
+// one out from the game's constants and rules (model/config.js, model/weapon-facts.js), so the help stays true when
+// a constant changes; tests/unit/help.test.js fails on a digit in the words. A word between square brackets is
+// drawn as a key or a button.
+//
+// Where a callout points is said by what the thing is, never in pixels:
+//   { box: [names] }            boxes of the flight layout (model/hud-layout.js), together
+//   { thing: id, pick, colour } the mark the HUD drew on a thing of the scene; pick 'inner' | 'outer' and colour choose
+//                               among marks drawn round the same point (the bracket inside the lock's diamond)
+//   { mark: name }              'nose' 'path' 'lead' (the gun's circle) 'ring' (the rockets') 'threat' (the ring of bearings)
+//   { rung: degrees }           a line of the pitch ladder
+//   { words: text, near: id }   words the HUD wrote, by how they start
+//   { arrow: id }               the arrow to a thing that is out of view
+//   { press: true }             the button (or key) the picture says to press
+//   { stick: true }             the stick under the thumb
+// A callout with `only: 'touch'` or `only: 'keys'` is for those players alone.
+import {
+  GUN, AAM, ATGM, ROCKET, FLARE, FLARES, SAM, AIR, HELI, LOAD, MISSILE, AUTOLAND, BASE, REWIND,
+} from '../model/config.js';
+import { gunKillSeconds, gunBurstSeconds, gunCoolSeconds, gunRangeForKill, rocketSpan, blastReachM, radarDuckM } from '../model/weapon-facts.js';
+
+const DEG = Math.PI / 180;
+const DRONE = 'geran2', JET = 'geran3', CRUISE = 'kh101';
+const QUICK_KILL_S = 2;              // "worth holding the button": the gun brings a drone down within this
+const GUN_TABLE_SHARES = [0.25, 0.5, 0.75, 1];      // of the gun's reach: the distances its table shows
+
+/* ---------- figures, as words ---------- */
+const trim = text => text.replace(/\.0$/, '');
+const metres = m => (m >= 1000 ? trim((m / 1000).toFixed(1)) + ' km' : Math.round(m) + ' m');
+const degrees = rad => Math.round(rad / DEG) + '°';
+const seconds = s => (s < 10 ? trim(s.toFixed(1)) : String(Math.round(s))) + ' s';
+const downTo = (value, step) => Math.floor(value / step) * step;
+const upTo = (value, step) => Math.ceil(value / step) * step;
+const nearest = (value, step) => Math.round(value / step) * step;
+const WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+const count = n => WORDS[n] || String(n);
+
+/** Every figure the help prints, by name, as the words to print. */
+export function helpFacts() {
+  const window = rocketSpan(DRONE), jet = rocketSpan(JET);
+  const facts = {
+    drone: AIR[DRONE].name, jet: AIR[JET].name, cruise: AIR[CRUISE].name,
+    gunReach: metres(GUN.RANGE_M),
+    gunSide: degrees(GUN.TRAVERSE_RAD), gunUp: degrees(GUN.ELEV_UP_RAD), gunDown: degrees(GUN.ELEV_DOWN_RAD),
+    gunBurst: seconds(gunBurstSeconds()), gunCool: seconds(Math.round(gunCoolSeconds())),
+    gunQuick: metres(downTo(gunRangeForKill(DRONE, QUICK_KILL_S), 50)), gunQuickTime: count(QUICK_KILL_S) + ' seconds',
+    gunOneBurst: metres(downTo(gunRangeForKill(DRONE, gunBurstSeconds()), 50)),
+    blast: metres(upTo(blastReachM(DRONE), 10)),
+    r60Min: metres(AAM.MIN_RANGE_M), r60Far: metres(AAM.LOCK_RANGE_M[AIR[DRONE].heat]), r60Jet: metres(AAM.LOCK_RANGE_M[AIR[JET].heat]),
+    r60Cone: degrees(AAM.LOCK_CONE_RAD), r60Count: count(LOAD.AAM),
+    shturmMin: metres(ATGM.MIN_RANGE_M), shturmMax: metres(ATGM.MAX_RANGE_M), shturmCone: degrees(ATGM.TRACK_CONE_RAD), shturmCount: count(LOAD.ATGM),
+    rocketSalvo: count(ROCKET.SALVO), rocketLoad: String(LOAD.ROCKETS),
+    rocketCone: degrees(MISSILE.ROCKET_ASSIST_CONE_RAD), rocketLevel: degrees(MISSILE.ROCKET_AIR_ELEV_RAD),
+    rocketGroundMin: metres(MISSILE.ROCKET_ASSIST_MIN_M), rocketGroundMax: metres(MISSILE.ROCKET_ASSIST_MAX_M),
+    rocketNear: window ? metres(nearest(window.minM, 50)) : '', rocketFar: window ? metres(downTo(window.maxM, 100)) : '',
+    rocketJet: jet ? metres(downTo(jet.maxM, 100)) : '',
+    flareSalvo: count(FLARE.SALVO), flareOdds: count(Math.round(SAM.ir.FLARE_DECOY * 10)) + ' times in ten', flareReach: metres(FLARES.DECOY_RANGE_M),
+    radarDuck: metres(downTo(radarDuckM(), 5)),
+    lowFuel: Math.round(HELI.LOW_FUEL_L) + ' L',
+    floor: metres(HELI.SAFE_FLOOR_M),
+    landReach: metres(AUTOLAND.RANGE_M), rearm: nearest(BASE.REARM_S, 5) + ' seconds',
+    rewind: REWIND.SECONDS + ' seconds', rewindS: REWIND.SECONDS + ' s',
+  };
+  GUN_TABLE_SHARES.forEach((share, i) => {
+    facts['gunAt' + i] = metres(GUN.RANGE_M * share);
+    facts['gunTime' + i] = seconds(gunKillSeconds(DRONE, GUN.RANGE_M * share));
+  });
+  return facts;
+}
+
+/** Puts the figures into a sentence. A name that is not a fact is a mistake in the words: it throws. */
+export function withFacts(text, facts) {
+  return text.replace(/\{(\w+)\}/g, (whole, name) => {
+    if (facts[name] === undefined) throw new Error('The help names a figure nobody worked out: ' + name);
+    return facts[name];
+  });
+}
+
+/* ---------- the pages ---------- */
+const onDrone = (extra = {}) => ({ thing: 'drone', colour: 'red', pick: 'inner', ...extra });
+const lockOn = { thing: 'drone', colour: ['amber', 'red'], pick: 'outer' };
+
+function screenPage(touch) {
+  return {
+    id: 'screen', tab: 'Screen', title: 'The flight screen',
+    blocks: [
+      { lead: 'The view is the main thing. What you must read stands round the edges, and nothing ever covers the helicopter.' },
+      {
+        picture: {
+          scene: 'screen', frame: 'screen', label: 'The flight screen with every part numbered',
+          callouts: [
+            { at: { box: ['status'] }, name: 'Fuel and hull', text: 'Fuel, with the minutes it will last, and how much more damage the helicopter can take. A bar turns amber, then red, as it runs down. Under them: the clock and your score.' },
+            { at: { box: ['heading'] }, name: 'Heading', text: 'The compass, with the way you face in the window. A red mark on the strip is where your target is, a blue one the nav point: turn until the mark is in the middle.' },
+            { at: { box: ['bView', 'bMenu'] }, name: 'View and menu', text: touch ? '[View] changes between the outside view and the front seat. The three bars pause the game and open the menu.' : '[View] or [V] changes between the outside view and the front seat. [Menu] or [Esc] pauses.' },
+            { at: { box: ['log'] }, name: 'The line of words', text: 'What you are here to do. A radio call or a hint takes its place for a few seconds when there is something to say.' },
+            { at: { box: ['scope'] }, name: 'Radar scope', text: (touch ? 'You are in the middle, nose up. Red is the enemy, a blue H is a base. Tap it to open the map.' : 'You are in the middle, nose up. Red is the enemy, a blue H is a base. Click it to open the map.') },
+            { at: { box: ['range', 'mapTag'] }, name: 'Range and map', text: touch ? 'The left button changes how far the scope sees. [Map] opens the map: tap a base or a contact there to steer to it.' : 'The left button, or [Z], changes how far the scope sees. [Map], or [N], opens the map: click a base or a contact there to steer to it.' },
+            { at: { box: ['warn'] }, name: 'Warnings', text: 'Empty when all is well. Amber: take care. Red and blinking: act now. Each one is explained under Weapons.' },
+            { at: { box: ['speed'] }, name: 'Speed', text: 'Kilometres an hour. It holds this speed when you let go of the stick.' },
+            { at: { box: ['alt'] }, name: 'Height', text: 'Metres above the ground under you. It turns amber when you are very low; a small arrow beside it shows that you are climbing or sinking.' },
+            { at: { thing: 'drone', pick: 'outer' }, name: 'Marks in the view', text: 'Brackets, circles and arrows are drawn on the things themselves. The next two pages explain them.' },
+            { at: { box: ['ctx'] }, name: 'What you can do now', text: 'This button comes and goes: [Land] near a base, [Time ×4] on a long quiet leg, [Rewind {rewindS}] when you have been shot down.' },
+            { at: { box: ['liftUp', 'liftDown'] }, only: 'touch', name: 'Climb and descend', text: 'Hold [▲] or [▼]. Let go and it holds the height.' },
+            { at: { stick: true }, only: 'touch', name: 'The stick', text: 'It appears under your thumb wherever you put it down on the view.' },
+            { at: { box: ['gun', 'msl', 'rkt', 'flr', 'tgt'] }, only: 'touch', name: 'Weapons', text: '[Gun], [Msl] missile, [Rkt] rockets and [Flr] flares, each with what is left of it. [Tgt] marks the next target. A button lights up when its moment has come.' },
+            { at: { box: ['ammo'] }, only: 'keys', name: 'Weapons', text: 'What is left: gun rounds, R-60 missiles, Shturm missiles, rockets, flares. The gun is [Space], a missile [M], rockets [G], flares [X], the next target [T].' },
+          ],
+        },
+      },
+      { head: 'Bars that empty and bars that fill' },
+      { text: 'They do not all run the same way.' },
+      {
+        gauges: [
+          { look: 'bars', name: 'Fuel and hull run down', text: 'They start full. Green is plenty, amber is low, red is nearly gone.' },
+          touch
+            ? { look: 'heat', name: 'The gun button fills up', text: 'It fills from the bottom as the gun heats. Full means overheated: the gun stops until it has cooled. This one is best empty.' }
+            : { look: 'line', name: 'The line under the gun’s count grows', text: 'It grows as the gun heats and turns amber when it is close. Red and blinking means overheated: the gun stops until it has cooled.' },
+          { look: 'lock', name: 'LOCKING counts up', text: 'From nothing to a hundred, then it becomes a red LOCK: the missile is ready.' },
+          { look: 'busy', name: 'Rearming counts up', text: 'On the pad of a base the button shows how far rearming, refuelling and repair have come.' },
+        ],
+      },
+    ],
+  };
+}
+
+function marksPage(touch) {
+  return {
+    id: 'marks', tab: 'Marks', title: 'Marks in the view',
+    blocks: [
+      { lead: 'A mark is drawn on the thing it belongs to. Its colour says whose it is.' },
+      {
+        colours: [
+          { colour: 'green', name: 'Green is yours', text: 'Where your nose points, where your gun aims, your speed and height. Bright green: ready.' },
+          { colour: 'red', name: 'Red is the enemy, and danger', text: 'Enemy aircraft and vehicles, a missile coming at you, a warning that cannot wait. One red is good news: LOCK on your target means your missile is ready.' },
+          { colour: 'amber', name: 'Amber is “not yet” or “take care”', text: 'A lock that is still closing, a warning that can wait a moment. The rockets’ ring is amber too.' },
+          { colour: 'blue', name: 'Blue is friendly', text: 'Bases, and the point you are steering to.' },
+        ],
+      },
+      { head: 'Your own marks' },
+      {
+        picture: {
+          scene: 'own', zoom: 1.7, tall: 0.72, label: 'The nose mark, the path marker, the rocket ring and the pitch lines, seen from the front seat',
+          focus: [{ mark: 'nose' }, { mark: 'path' }, { mark: 'ring' }, { rung: 0 }, { rung: 5 }, { rung: -5 }],
+          callouts: [
+            { at: { mark: 'nose' }, name: 'Nose mark', text: 'Where the nose points. Missiles and rockets leave along it, so point it at what you mean to hit.' },
+            { at: { mark: 'path' }, name: 'Path marker', text: 'Where the helicopter is really going. Above the horizon you are climbing, below it you are sinking: never let it rest on the ground ahead.' },
+            { at: { mark: 'ring' }, name: 'Rocket ring', text: 'Amber: where rockets fired now would come down. The Weapons page shows how to use it.' },
+            { at: { rung: 0 }, name: 'Horizon and pitch lines', text: 'Only in the front seat (' + (touch ? '[View]' : '[V]') + '). The long line is the horizon; the numbers are degrees above it, and dashed lines are below. From outside you see the helicopter itself lean instead.' },
+          ],
+        },
+      },
+      { head: 'Places' },
+      {
+        picture: {
+          scene: 'places', zoom: 1.8, tall: 0.6, label: 'A nav point and a base',
+          focus: [{ thing: 'pad', words: true }, { thing: 'field', words: true }],
+          callouts: [
+            { at: { thing: 'pad' }, name: 'Nav point', text: 'A blue triangle with its name and distance, and under it the time to get there: where you are steering to. ' + (touch ? 'Tap' : 'Click') + ' a base or a contact on the map to set it.' },
+            { at: { thing: 'field' }, name: 'Base', text: 'A blue house with its name and distance. Land there to rearm, refuel and repair. Amber and CLOSED: it has been hit, go to another.' },
+          ],
+        },
+      },
+      { head: 'Enemies you have not marked' },
+      {
+        picture: {
+          scene: 'contacts', zoom: 2.4, tall: 0.5, label: 'An enemy aircraft and an enemy vehicle, not marked',
+          focus: [{ thing: 'flyer' }, { thing: 'truck' }],
+          callouts: [
+            { at: { thing: 'flyer' }, name: 'Aircraft', text: 'A small red roof: an enemy aircraft that has been seen but is not your target. ' + (touch ? '[Tgt]' : '[T]') + ' moves the bracket to the next one.' },
+            { at: { thing: 'truck' }, name: 'On the ground or the water', text: 'A small red square: a vehicle, a boat or air defence.' },
+          ],
+        },
+      },
+      { head: 'Out of view' },
+      {
+        picture: {
+          scene: 'arrows', zoom: 1.6, tall: 0.78, label: 'Arrows round the helicopter pointing at a target and a nav point that are out of view',
+          focus: [{ box: ['heli'] }, { arrow: 'drone', words: true }, { arrow: 'base', words: true }],
+          callouts: [
+            { at: { arrow: 'drone' }, name: 'Your target', text: 'A red arrow with its name and distance: your target is that way. Turn toward the arrow until the bracket comes into view.' },
+            { at: { arrow: 'base' }, name: 'Nav point', text: 'A blue arrow with the distance: the point you are steering to is that way.' },
+          ],
+        },
+      },
+      { text: 'A small red arrow with no words, blinking, is a missile coming from that side.' },
+      { text: 'The marks on your target itself (bracket, diamond, circle, ring) say which weapon is ready: the next page.' },
+    ],
+  };
+}
+
+function weaponsPage(touch, facts) {
+  const fire = { gun: touch ? '[Gun]' : '[Space]', msl: touch ? '[Msl]' : '[M]', rkt: touch ? '[Rkt]' : '[G]', flr: touch ? '[Flr]' : '[X]', tgt: touch ? '[Tgt]' : '[T]' };
+  const tap = touch ? 'Tap' : 'Press';
+  const blocks = [
+    { lead: 'The red bracket is your target. What else is drawn on it tells you which weapon is ready.' },
+    { head: 'Which weapon when' },
+    {
+      ranges: {
+        caption: 'Against a {drone}, by how far away it is',
+        upTo: AAM.LOCK_RANGE_M[AIR[DRONE].heat],
+        rows: [
+          { look: 'msl', name: 'Missile', from: AAM.MIN_RANGE_M, to: AAM.LOCK_RANGE_M[AIR[DRONE].heat], note: '{r60Min} to {r60Far}: wait for LOCK' },
+          { look: 'rkt', name: 'Rockets', window: DRONE, note: '{rocketNear} to {rocketFar}, from behind or head-on: when the ring is on it' },
+          { look: 'gun', name: 'Gun', from: 0, to: GUN.RANGE_M, strong: gunRangeForKill(DRONE, QUICK_KILL_S), note: 'reaches {gunReach}, quick inside {gunQuick}' },
+        ],
+        danger: { to: blastReachM(DRONE), note: 'Nearer than {blast} its warhead hurts you when it goes off.' },
+      },
+    },
+    { text: 'Far: the missile. In between, from behind or head-on: rockets. Close: the gun. Get behind a drone to shoot: from there it is easiest to hit.' },
+
+    { head: 'The missile' },
+    { text: 'Point the nose near your target, wait for LOCK, then fire.' },
+    {
+      picture: {
+        scene: 'locking', zoom: 2.3, tall: 0.62, label: 'A marked drone with the missile lock closing on it',
+        focus: [lockOn, { words: 'LOCKING' }, { words: facts.drone.toUpperCase(), near: 'drone', lines: 4 }],
+        callouts: [
+          { at: onDrone(), name: 'Bracket', text: 'Red corners: this is your target, the one all your weapons look at. The nearest threat is picked for you; ' + fire.tgt + ' takes the next.' },
+          { at: { words: facts.drone.toUpperCase(), near: 'drone', lines: 4 }, name: 'Name and distance', text: 'What it is and how far away. A wide screen adds how fast you are closing on it, and its height.' },
+          { at: lockOn, name: 'Lock closing', text: 'Amber corners closing in, and LOCKING with a percentage: the missile is finding it. Keep your nose near it and wait.' },
+          { at: { mark: 'lead' }, name: 'Gun circle', text: 'The small green circle is where your gun is aiming. Straight behind a drone it sits on the drone. Dim: too far for the gun.' },
+        ],
+      },
+    },
+    {
+      picture: {
+        scene: 'locked', zoom: 2.3, tall: 0.62, press: 'msl', label: 'The same drone with the lock closed: a red diamond and the word LOCK',
+        focus: [lockOn, { words: 'LOCK' }, { words: facts.drone.toUpperCase(), near: 'drone', lines: 4 }],
+        callouts: [
+          { at: lockOn, name: 'LOCK', text: 'A red diamond and LOCK: the missile will follow it now.' },
+          { at: { press: true }, name: 'Fire', text: tap + ' ' + fire.msl + '.' + (touch ? ' It has a red ring while the lock holds.' : '') },
+        ],
+      },
+    },
+    { text: 'The right missile is chosen by what you have marked. You carry {r60Count} R-60 and {shturmCount} Shturm.' },
+    {
+      sections: [
+        ['R-60: anything that flies', 'It locks a {drone} from {r60Min} out to {r60Far}, and a jet like the {jet}, which is hotter, out to {r60Jet}. The target has to be within {r60Cone} of your nose while it locks. Once fired it finds its own way.'],
+        ['Shturm: the ground and the water', 'From {shturmMin} to {shturmMax}. It goes where you look: keep the target within {shturmCone} of your nose until it hits, or the missile loses its way.'],
+      ],
+    },
+
+    { head: 'The gun' },
+    {
+      picture: {
+        scene: 'gun', zoom: 2.4, tall: 0.62, press: 'gun', label: 'A drone crossing close in front: its bracket, and ahead of it the gun’s circle',
+        focus: [onDrone(), { mark: 'lead' }, { words: 'IN RANGE' }, { words: facts.drone.toUpperCase(), near: 'drone', lines: 4 }],
+        callouts: [
+          { at: onDrone(), name: 'The drone', text: 'The red bracket is the drone itself.' },
+          { at: { mark: 'lead' }, name: 'Where the gun points', text: 'The green circle is ahead of the drone, where it will be when the rounds arrive. The gun aims there by itself. You do not steer to the circle.' },
+          { at: { words: 'IN RANGE' }, name: 'IN RANGE', text: 'The gun reaches it (inside {gunReach}), and the circle is bright.' },
+          { at: { press: true }, name: 'Fire', text: 'Hold ' + fire.gun + '.' + (touch ? ' The button fills from the bottom as the gun heats.' : '') },
+        ],
+      },
+    },
+    { text: 'So of the two marks on a red enemy you aim at neither. Keep the drone somewhere in front of you and hold the button: the turret swings {gunSide} to each side, {gunUp} up and {gunDown} down. With nothing marked the gun fires straight along the nose.' },
+    {
+      table: {
+        caption: 'How long the gun needs for a {drone}',
+        rows: GUN_TABLE_SHARES.map((share, i) => ['at {gunAt' + i + '}', '{gunTime' + i + '}', gunKillSeconds(DRONE, GUN.RANGE_M * share) > gunBurstSeconds() ? 'more than one burst' : '']),
+      },
+    },
+    { text: 'The rounds spread, so twice as far takes four times as long. The gun overheats after {gunBurst} of fire and then stays silent for about {gunCool}. Worth holding the button: inside {gunQuick}, where a drone is down in {gunQuickTime}. Beyond {gunOneBurst} one burst is not enough. Stay more than {blast} away.' },
+
+    { head: 'Rockets' },
+    { text: fire.rkt + ' fires {rocketSalvo} rockets. Nothing guides them. They have two uses, and the amber ring shows which one is on.' },
+    {
+      picture: {
+        scene: 'rocketsGround', zoom: 2.2, tall: 0.6, press: 'rkt', label: 'The amber ring on the ground ahead, below the nose mark',
+        focus: [{ mark: 'ring' }, { mark: 'nose' }, { words: 'RKT' }],
+        callouts: [
+          { at: { mark: 'ring' }, name: 'The ring on the ground', text: 'Rockets fired now fall here. Fly the ring onto a truck, a boat or a launcher.' },
+          { at: { press: true }, name: 'Fire', text: tap + ' ' + fire.rkt + '.' },
+        ],
+      },
+    },
+    { text: 'With a target on the ground marked and nearly ahead (within {rocketCone} of the nose, {rocketGroundMin} to {rocketGroundMax} away) the rockets are thrown to drop on it, and the ring moves onto it.' },
+    {
+      picture: {
+        scene: 'rocketsDrone', zoom: 2.6, tall: 0.66, press: 'rkt', label: 'A drone dead ahead with every mark on it: bracket, diamond, the gun’s circle and the amber rocket ring',
+        focus: [lockOn, { mark: 'ring' }, { words: 'RKT' }, { words: 'LOCK' }, { words: 'IN RANGE' }, { words: facts.drone.toUpperCase(), near: 'drone', lines: 4 }],
+        callouts: [
+          { at: { mark: 'ring' }, name: 'The ring on a drone', text: 'The amber ring, with RKT beside it, has come up on the drone: a pair fired now is led onto it and will probably bring it down.' },
+          { at: { press: true }, name: 'Fire', text: tap + ' ' + fire.rkt + '.' + (touch ? ' It is lit amber while the ring is on.' : '') },
+          { at: lockOn, name: 'Missile', text: 'The red diamond: the missile is locked too.' },
+          { at: { mark: 'lead' }, name: 'Gun', text: 'The green circle: so is the gun. Here any of the three will do.' },
+        ],
+      },
+    },
+  ];
+  const rules = ['The ring comes up on a marked drone only when you are behind it or meet it head-on (not when it flies across you), about level with it, your nose on it, from about {rocketNear} to {rocketFar} away. No ring on the drone: the rockets fly along the nose and meet nothing.'];
+  if (facts.rocketJet) rules.push('A jet drone ({jet}) must be inside about {rocketJet}.');
+  if (!rocketSpan(CRUISE)) rules.push('A cruise missile ({cruise}) never gets the ring: use an R-60.');
+  rules.push('With Light aim help (Settings) no ring comes up on a drone at all.');
+  blocks.push({ text: rules.join(' ') });
+
+  blocks.push(
+    { head: 'Flares and warnings' },
+    {
+      picture: {
+        scene: 'missile', zoom: 1.7, tall: 0.72, press: 'flr', label: 'A missile coming in: the MISSILE warning, the red diamond on the missile and the ring that shows where it comes from',
+        focus: [{ words: 'MISSILE' }, { thing: 'missile', words: true }, { mark: 'threat' }],
+        callouts: [
+          { at: { words: 'MISSILE' }, name: 'MISSILE', text: 'Red and blinking: a missile is in the air and coming at you.' },
+          { at: { thing: 'missile' }, name: 'The missile', text: 'A red diamond with its distance.' },
+          { at: { mark: 'threat' }, name: 'Where from', text: 'The dotted ring round your nose mark: the red piece shows the side it comes from. The top of the ring is straight ahead.' },
+          { at: { press: true }, name: 'Flares', text: tap + ' ' + fire.flr + ' and turn away. ' + (touch ? 'The button has a red ring while a missile is coming.' : '') },
+        ],
+      },
+    },
+    { text: 'Each press throws {flareSalvo} flares. They fool a heat seeker within {flareReach} about {flareOdds}: press again if it keeps coming. Flares do nothing against a missile guided by radar.' },
+    {
+      warnings: [
+        { look: 'amber', word: 'RADAR', text: 'A radar is looking at you. Nothing is coming yet: get low, or go round.' },
+        { look: 'red', word: 'RADAR LOCK', text: 'It is tracking you and will fire in a few seconds. Get down below {radarDuck}, or put a hill between you: its missile loses you there too.' },
+        { look: 'red', word: 'MISSILE', text: 'One is coming. Flares and a turn for a heat seeker; down low for a radar missile.' },
+        { look: 'red', word: 'PULL UP', text: 'The ground is seconds away. Climb.' },
+        { look: 'amber', word: 'FUEL', text: 'Less than {lowFuel} left: go and land at a base. It turns red when the tank is nearly dry.' },
+        { look: 'amber', word: 'GUN HOT', text: 'The gun is close to overheating; red, it has. Let go for a few seconds.' },
+      ],
+    },
+  );
+  return { id: 'weapons', tab: 'Weapons', title: 'Target and weapons', blocks };
+}
+
+const KEYS = [
+  ['[W] [A] [S] [D] or arrows', 'the stick'], ['[R] / [F]', 'climb / descend'], ['[Space]', 'gun (hold)'], ['[M] or [Enter]', 'missile'],
+  ['[G]', 'rockets'], ['[X]', 'flares'], ['[T] or [Tab]', 'next target'], ['[L]', 'land, or cancel landing'], ['[N]', 'map'],
+  ['[Z]', 'range of the radar scope'], ['[V]', 'view'], ['[C]', 'time ×4'], ['[Backspace]', 'rewind'], ['[Esc] or [P]', 'pause'],
+];
+
+function flyingPage(touch) {
+  const stickText = touch
+    ? 'Put a thumb down anywhere on the view and drag: the stick appears under it. Up speeds up, down slows down, left and right turn. The knob stops on the square: that is full push.'
+    : 'Arrow keys or [W] [A] [S] [D]: up speeds up, down slows down, left and right turn. Or press the mouse on the view and drag: the stick appears under it.';
+  const blocks = [
+    { lead: 'It flies itself as far as it can: let go of everything and it keeps its speed and its height.' },
+    {
+      picture: {
+        scene: 'stick', zoom: 1.5, tall: touch ? 0.74 : 0.6, label: touch ? 'The stick under a thumb, the two lift buttons and the Land button' : 'The stick under the mouse',
+        focus: touch ? [{ stick: true }, { box: ['liftUp', 'liftDown', 'ctx'] }] : [{ stick: true }],
+        callouts: [
+          { at: { stick: true }, name: 'The stick', text: stickText },
+          { at: { box: ['liftUp', 'liftDown'] }, only: 'touch', name: 'Climb and descend', text: 'Hold [▲] or [▼]. Let go and it holds the height.' },
+          { at: { box: ['ctx'] }, only: 'touch', name: 'Land', text: 'Within {landReach} of a base this button appears: tap it and the helicopter lands itself. Tap again, or move the stick, to take it back.' },
+        ],
+      },
+    },
+    {
+      sections: [
+        ['Speed and turning', 'Let go of the stick and it holds the speed you had. It turns tighter the slower it flies: slow down to come round fast.'],
+        ['Climb and descend', touch ? 'Hold [▲] or [▼]. It will not sink below {floor} unless it is slow enough to land.' : '[R] or [PgUp] climbs, [F] or [PgDn] descends. Let go and it holds the height. It will not sink below {floor} unless it is slow enough to land.'],
+        ['Taking off', touch ? 'Wait for the rotor to come up to speed (the words under the helicopter say READY), then hold [▲].' : 'Wait for the rotor to come up to speed (the words under the helicopter say READY), then hold [R].'],
+        ['Landing and rearming', touch ? 'Tap [Land] within {landReach} of a base and the helicopter lands itself. About {rearm} on the pad puts back weapons, fuel and hull.' : 'Press [L] within {landReach} of a base and the helicopter lands itself. About {rearm} on the pad puts back weapons, fuel and hull.'],
+        ['The map', touch ? 'Tap the radar scope, or [Map] under it: contacts, bases and air defence. Tap one to steer to it. The game waits while the map is open.' : '[N], or a click on the radar scope: contacts, bases and air defence. Click one to steer to it. The game waits while the map is open.'],
+        ['Long legs', touch ? 'With no enemy near, [Time ×4] runs the clock four times as fast. It stops by itself when something comes up.' : 'With no enemy near, [C] runs the clock four times as fast. It stops by itself when something comes up.'],
+        ['Hit or crashed?', touch ? 'Tap [Rewind {rewindS}] to watch the last {rewind}, then take over at any moment and fly on from there.' : '[Backspace] shows the last {rewind}. Take over at any moment and fly on from there.'],
+      ],
+    },
+  ];
+  if (!touch) blocks.push({ head: 'Every key' }, { keys: KEYS });
+  return { id: 'flying', tab: 'Flying', title: 'Flying and landing', blocks };
+}
+
+/** The help, for thumbs or for keys: [{ id, tab, title, blocks }]. Sentences still carry their {figures}: `withFacts` fills them. */
+export function helpPages(touch) {
+  const facts = helpFacts();
+  return [screenPage(touch), marksPage(touch), weaponsPage(touch, facts), flyingPage(touch)];
+}
+
+/** The callouts of a picture that are for this player (thumbs or keys), in the order they are numbered. */
+export function shownCallouts(picture, touch) {
+  return picture.callouts.filter(callout => !callout.only || callout.only === (touch ? 'touch' : 'keys'));
+}
+
+/** Every sentence of a page list, as written (figures not yet filled in): for the test that reads them. */
+export function helpWords(pages) {
+  const words = [];
+  const take = text => { if (typeof text === 'string' && text) words.push(text); };
+  for (const page of pages) {
+    take(page.title);
+    for (const block of page.blocks) {
+      take(block.lead);
+      take(block.head);
+      take(block.text);
+      for (const item of block.colours || []) { take(item.name); take(item.text); }
+      for (const item of block.warnings || []) take(item.text);
+      for (const item of block.gauges || []) { take(item.name); take(item.text); }
+      for (const item of block.sections || []) item.forEach(take);
+      for (const item of block.keys || []) item.forEach(take);
+      if (block.table) { take(block.table.caption); block.table.rows.forEach(row => row.forEach(take)); }
+      if (block.ranges) { take(block.ranges.caption); take(block.ranges.danger.note); block.ranges.rows.forEach(row => { take(row.name); take(row.note); }); }
+      if (block.picture) { take(block.picture.label); block.picture.callouts.forEach(item => { take(item.name); take(item.text); }); }
+    }
+  }
+  return words;
+}

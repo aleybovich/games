@@ -527,7 +527,7 @@ function relativeVelocity(heli, e) {
   return rel;
 }
 /** Where to shoot so that a round fired now meets the target: its position moved on by the flight time, twice refined. */
-function leadPoint(heli, e) {
+export function leadPoint(heli, e) {
   const v = relativeVelocity(heli, e);
   const rvx = v.x, rvy = v.y, rvz = v.z;
   let t = Math.hypot(e.x - heli.x, e.y - heli.y, e.z - heli.z) / GUN.MUZZLE_MS;
