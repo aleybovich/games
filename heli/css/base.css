@@ -1,0 +1,72 @@
+/* Layout: one full-bleed 3D viewport; the HUD is painted on a canvas above it; the menus and the map are glass
+   panels over the live scene. The look is a night cockpit: near-black green, HUD green for flight symbology,
+   amber for cautions, red for warnings, pale blue for what is friendly. */
+:root{
+  --void:#060a08;
+  --glass:rgba(7,13,10,.88);
+  --glass-hi:rgba(16,28,20,.94);
+  --line:rgba(141,255,154,.18);
+  --line-hi:rgba(141,255,154,.5);
+  --hud:#8dff9a;
+  --amber:#ffc04d;
+  --red:#ff5a4d;
+  --blue:#9cd2ff;
+  --green:#8dff9a;
+  --ink:#e9f7ea;
+  --muted:#8fa594;
+  --f-display:'Chakra Petch','Segoe UI',system-ui,sans-serif;
+  --f-mono:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace;
+  color-scheme:dark;
+}
+*,*::before,*::after{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--void);color:var(--ink);font-family:var(--f-display);font-size:14px;overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:none;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none}
+#gl,#hud{position:fixed;left:0;top:0;width:100%;height:100%;display:block}
+#gl{touch-action:none}
+#hud{pointer-events:none;z-index:2}
+#safeM{position:fixed;left:0;top:0;width:0;height:0;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);visibility:hidden;pointer-events:none}
+button{font-family:inherit;color:inherit;cursor:pointer}
+button:focus-visible,a:focus-visible{outline:2px solid var(--hud);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+.overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:calc(env(safe-area-inset-top,0px) + 12px) max(12px,env(safe-area-inset-right,0px)) calc(env(safe-area-inset-bottom,0px) + 12px) max(12px,env(safe-area-inset-left,0px));z-index:30}
+.panel{background:var(--glass);border:1px solid var(--line);backdrop-filter:blur(14px) saturate(1.2);-webkit-backdrop-filter:blur(14px) saturate(1.2);border-radius:6px;box-shadow:0 24px 80px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.04)}
+.eyebrow{font-family:var(--f-mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--hud)}
+.btn{background:rgba(4,10,7,.5);border:1px solid var(--line-hi);color:var(--ink);padding:11px 18px;font-size:14px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;border-radius:4px;transition:background .15s,border-color .15s}
+.btn:hover{background:rgba(141,255,154,.12);border-color:var(--hud)}
+.btn.primary{background:var(--hud);color:#04200b;border-color:var(--hud)}
+.btn.primary:hover{background:#b9ffc2}
+.btn.ghost{border-color:transparent;background:rgba(4,10,7,.35);color:#b9ccbc}
+.btn.ghost:hover{color:var(--ink)}
+.btn.danger{border-color:rgba(255,90,77,.6);color:#ffc9c3}
+.btn.danger:hover{background:rgba(255,90,77,.14);border-color:var(--red)}
+.btn:disabled{opacity:.35;cursor:not-allowed}
+.btn.sm{padding:7px 10px;font-size:12px}
+.note{color:var(--muted);font-size:13px;line-height:1.5;max-width:66ch}
+.sect{font-family:var(--f-mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--hud);margin:18px 0 2px}
+.tag{display:inline-block;font-family:var(--f-mono);font-size:10px;letter-spacing:.1em;text-transform:uppercase;padding:1px 6px;border-radius:2px;border:1px solid var(--line-hi);color:var(--hud);white-space:nowrap}
+.tag.bad{border-color:var(--red);color:#ffb9b1}
+.tag.amb{border-color:var(--amber);color:var(--amber)}
+.tag.blue{border-color:var(--blue);color:var(--blue)}
+
+/* Title: the words on the left over the live scene, which shows through on the right */
+#title{justify-content:flex-start;background:linear-gradient(90deg,rgba(6,10,8,.82) 0%,rgba(6,10,8,.34) 52%,rgba(6,10,8,0) 82%)}
+.title-card{display:flex;flex-direction:column;align-items:flex-start;gap:18px;max-width:600px;width:100%;max-height:100%;padding-left:clamp(0px,5vw,72px)}
+.title-card h1{font-size:clamp(46px,12.5vw,118px);line-height:.86;margin:0;font-weight:700;letter-spacing:.05em;background:linear-gradient(180deg,#f6fff7 25%,#8dff9a 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 28px rgba(141,255,154,.22))}
+.title-card .lede{font-size:clamp(14px,2.2vw,17px);color:#c8dacb;max-width:40ch;margin:0;line-height:1.5;text-shadow:0 1px 12px rgba(0,0,0,.8)}
+.title-actions{display:flex;flex-wrap:wrap;gap:10px}
+.title-card .fine{font-family:var(--f-mono);font-size:11px;color:var(--muted);letter-spacing:.06em;margin:0}
+.title-card .back{text-decoration:none;margin-top:-6px;padding:4px 0}
+.title-card .back:hover{color:var(--hud)}
+/* a phone on its side: little height */
+@media (max-height:440px){.title-card{gap:9px}.title-card h1{font-size:clamp(34px,16vh,60px)}.title-card .lede{font-size:13px;line-height:1.4;max-width:52ch}.title-card .btn{padding:9px 16px}}
+/* a phone upright: the words are over the whole scene, so darken all of it a little */
+@media (max-width:520px){#title{background:linear-gradient(180deg,rgba(6,10,8,.8) 0%,rgba(6,10,8,.5) 60%,rgba(6,10,8,.25) 100%)}}
+
+#loading{background:var(--void);z-index:60}
+.loading-card{display:flex;flex-direction:column;align-items:center;gap:12px;width:min(320px,100%);text-align:center}
+.loading-card p{margin:0;font-family:var(--f-mono);font-size:12px;color:var(--muted);letter-spacing:.06em}
+.ld-bar{width:100%;height:3px;background:rgba(141,255,154,.14);border-radius:2px;overflow:hidden}
+.ld-bar i{display:block;height:100%;width:0;background:var(--hud);transition:width .2s}
+#fatal{color:var(--ink);font-family:var(--f-mono);text-align:center;line-height:1.6;background:var(--void);z-index:70}

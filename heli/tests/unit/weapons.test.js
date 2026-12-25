@@ -1,0 +1,198 @@
+// The helicopter's weapons: when a lock is given, what a hit does, that counts go down, and that flares fool
+// heat seekers and nothing else.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { LOAD, AAM, ATGM, GUN, FLARE, ROCKET, AIR, HELI } from '../../js/model/config.js';
+import { rocketImpactPoint, entityById } from '../../js/model/sim.js';
+import { launchAtHeli, warheadReachM } from '../../js/model/weapons.js';
+import { fakeMap, emptySim, airborne, addEnemy, run, ofType } from './sim-helpers.mjs';
+
+const flat = fakeMap();
+const press = command => (input, state, i) => { if (i === 0) input.cmd.push(command); };
+/** A sortie with the helicopter at 300 m heading north and one enemy `ahead` metres in front. */
+function facing(kind, ahead, options = {}) {
+  const state = emptySim(flat);
+  airborne(state, flat, { agl: options.agl || 300, speed: options.heliSpeed || 0 });
+  const ent = addEnemy(state, flat, kind, options.x || 0, -ahead, { up: 300, ...options });
+  return { state, ent, heli: state.heli };
+}
+
+test('an R-60 locks inside its cone and range, needs the full lock, and kills a Geran', () => {
+  const { state, ent, heli } = facing('geran2', 1800);
+  const early = run(state, flat, 0.3, press('missile'));
+  assert.equal(ofType(early, 'launch').length, 0);
+  assert.equal(ofType(early, 'warn')[0].kind, 'range');
+  run(state, flat, AAM.LOCK_TIME_S);
+  assert.equal(heli.lock, 1);
+  assert.equal(heli.lockKind, 'aam');
+  const events = run(state, flat, 8, press('missile'));
+  assert.equal(heli.aam, LOAD.AAM - 1);
+  assert.equal(ofType(events, 'launch')[0].kind, 'r60');
+  assert.deepEqual(ofType(events, 'kill').map(e => [e.id, e.kind, e.by, e.score]), [[ent.id, 'geran2', 'aam', AIR.geran2.score]]);
+  assert.equal(state.score, AIR.geran2.score);
+  assert.equal(state.kills.geran2, 1);
+});
+
+test('no lock too far, too near, off the nose or through a hill; a jet is seen from much further than a piston drone', () => {
+  const lockOf = (kind, ahead, options) => {
+    const { state, heli } = facing(kind, ahead, { speed: 0, ...options });
+    run(state, flat, 0.5 + AAM.LOCK_TIME_S);
+    return heli.lock;
+  };
+  assert.equal(lockOf('orlan', 3200), 0);
+  assert.equal(lockOf('orlan', 200), 0);
+  assert.equal(lockOf('orlan', 1500), 1);
+  assert.equal(lockOf('orlan', 1500, { x: 900 }), 0);
+  assert.equal(lockOf('geran3', 5500), 1);
+  const ridge = fakeMap({ height: (x, z) => (z < -800 && z > -1200 ? 900 : 40) });
+  const state = emptySim(ridge);
+  airborne(state, ridge, { agl: 300 });
+  addEnemy(state, ridge, 'orlan', 0, -2000, { up: 300 });
+  run(state, ridge, 2);
+  assert.equal(state.heli.lock, 0);
+});
+
+test('a Shturm hits a vehicle while the nose stays on it, and misses when the pilot turns away', () => {
+  const { state, ent, heli } = facing('truck', 3500, { up: 0, agl: 120 });
+  run(state, flat, 1.5);
+  assert.equal(heli.lockKind, 'atgm');
+  assert.equal(heli.lock, 1);
+  const events = run(state, flat, 16, press('missile'));
+  assert.equal(heli.atgm, LOAD.ATGM - 1);
+  assert.equal(ofType(events, 'kill')[0].by, 'atgm');
+  assert.equal(ent.alive, false);
+  const other = facing('truck', 4500, { up: 0, agl: 120 });
+  run(other.state, flat, 1.5);
+  run(other.state, flat, 16, (input, s, i) => {
+    if (i === 0) input.cmd.push('missile');
+    input.sx = i > 60 && i < 180 ? 1 : 0;
+  });
+  assert.equal(other.ent.alive, true, 'it went ballistic');
+  assert.ok(ATGM.MAX_RANGE_M >= 4500);
+});
+
+test('the gun follows the target and brings a drone down inside its range, not outside it', () => {
+  const { state, ent, heli } = facing('geran2', 500, { x: 150, heliSpeed: 50 });
+  const events = run(state, flat, 5, input => { input.fireGun = true; });
+  assert.equal(ent.alive, false);
+  assert.equal(ofType(events, 'kill')[0].by, 'gun');
+  assert.ok(heli.gun < LOAD.GUN_ROUNDS);
+  const far = facing('geran2', GUN.RANGE_M + 1200, { heliSpeed: 50 });
+  run(far.state, flat, 4, input => { input.fireGun = true; });
+  assert.equal(far.ent.hp, AIR.geran2.hp);
+});
+
+test('the gun overheats, stops, and comes back when it has cooled; it says so once when empty', () => {
+  const state = emptySim(flat);
+  const heli = airborne(state, flat, { agl: 300 });
+  const hot = run(state, flat, 6, input => { input.fireGun = true; });
+  assert.equal(heli.gunJam, true);
+  assert.equal(ofType(hot, 'warn').filter(e => e.kind === 'gunhot').length, 1);
+  const left = heli.gun;
+  run(state, flat, 1, input => { input.fireGun = true; });
+  assert.equal(heli.gun, left);
+  run(state, flat, 5);
+  assert.equal(heli.gunJam, false);
+  heli.gun = 7;
+  const empty = run(state, flat, 2, input => { input.fireGun = true; });
+  assert.equal(heli.gun, 0);
+  assert.equal(ofType(empty, 'warn').filter(e => e.kind === 'noammo').length, 1);
+});
+
+test('rockets fall where the sight says and destroy a truck there', () => {
+  const state = emptySim(flat);
+  const heli = airborne(state, flat, { agl: 120, speed: 40 });
+  heli.pitch = -0.1;
+  const mark = { ...rocketImpactPoint(state, flat) };
+  assert.equal(mark.ok, true);
+  const truck = addEnemy(state, flat, 'truck', mark.x, mark.z);
+  const events = run(state, flat, 6, (input, s, i) => {
+    heli.pitch = -0.1;
+    if (i < 90) input.cmd.push('rockets');
+    if (i === 0) heli.speed = 0;
+  });
+  const fired = LOAD.ROCKETS - heli.rockets;
+  assert.ok(fired >= 8 && fired % ROCKET.SALVO === 0);
+  assert.equal(truck.alive, false);
+  assert.equal(ofType(events, 'kill')[0].by, 'rocket');
+});
+
+test('the target is the one near the nose; cycling picks another and holds it a while', () => {
+  const { state, ent, heli } = facing('geran2', 1500, { speed: 0 });
+  const side = addEnemy(state, flat, 'geran2', 1500, 0, { up: 300, speed: 0 });
+  run(state, flat, 0.5);
+  assert.equal(heli.targetId, ent.id);
+  run(state, flat, 0.1, press('target'));
+  assert.equal(heli.targetId, side.id);
+  assert.equal(heli.autoTarget, false);
+  run(state, flat, 5);
+  assert.equal(heli.targetId, side.id);
+  run(state, flat, 9);
+  assert.equal(heli.autoTarget, true);
+  assert.equal(heli.targetId, ent.id);
+});
+
+test('with light aim help nothing is picked for the pilot', () => {
+  const state = emptySim(flat, { aim: 'light' });
+  airborne(state, flat, { agl: 300 });
+  addEnemy(state, flat, 'orlan', 0, -1500, { up: 300 });
+  run(state, flat, 1);
+  assert.equal(state.heli.targetId, 0);
+  run(state, flat, 0.1, press('target'));
+  assert.notEqual(state.heli.targetId, 0);
+});
+
+/** How many of `count` missiles of a kind hit when flares are thrown as they come (or not). */
+function hitsOf(kind, count, flares) {
+  let hits = 0;
+  for (let n = 0; n < count; n++) {
+    const state = emptySim(flat, { seed: 100 + n });
+    const heli = airborne(state, flat, { agl: 400, speed: 60 });
+    const unit = addEnemy(state, flat, kind === 'samRadar' ? 'tor' : 'strela', 0, -3500);
+    unit.missiles = 0;
+    launchAtHeli(state, kind, unit, 2);
+    const events = run(state, flat, 12, (input, s, i) => { if (flares && i % 60 === 30) input.cmd.push('flare'); });
+    if (ofType(events, 'hit').some(e => e.by === kind)) hits += 1;
+    assert.ok(heli.flares <= LOAD.FLARES);
+  }
+  return hits;
+}
+test('flares fool heat seekers, and radar missiles not at all', () => {
+  assert.equal(hitsOf('samIr', 12, false), 12);
+  assert.ok(hitsOf('samIr', 30, true) <= 6);
+  assert.equal(hitsOf('samRadar', 12, true), 12);
+});
+test('a flare salvo takes four flares and covers for a while', () => {
+  const state = emptySim(flat);
+  const heli = airborne(state, flat, { agl: 300 });
+  const events = run(state, flat, 0.05, press('flare'));
+  assert.equal(heli.flares, LOAD.FLARES - FLARE.SALVO);
+  assert.equal(ofType(events, 'flare').length, FLARE.SALVO);
+  assert.ok(heli.flareCover > 2);
+  run(state, flat, FLARE.BURN_S + 0.5);
+  assert.equal(state.flares.length, 0);
+});
+
+test('shooting a warhead from too close hurts, a decoy or a proper distance does not', () => {
+  const damageAt = (kind, metres) => {
+    const { state, ent, heli } = facing(kind, metres, { heliSpeed: 50 });
+    ent.hp = 0.1;
+    run(state, flat, 2, input => { input.fireGun = true; });
+    assert.equal(ent.alive, false);
+    return HELI.HP - heli.hp;
+  };
+  assert.ok(damageAt('geran2', 40) > 5);
+  assert.equal(damageAt('gerbera', 40), 0);
+  assert.equal(damageAt('geran2', 300), 0);
+  assert.ok(warheadReachM('geran2') > 100 && warheadReachM('geran2') < 150);
+});
+
+test('a shot-down drone falls burning, explodes at the ground and is cleared away', () => {
+  const { state, ent } = facing('geran2', 400, { heliSpeed: 50 });
+  ent.hp = 0.1;
+  const events = run(state, flat, 25, (input, s, i) => { input.fireGun = i < 60; });
+  const bangs = ofType(events, 'explode');
+  assert.equal(bangs[0].kind, 'air');
+  assert.equal(bangs[1].kind, 'ground');
+  assert.equal(entityById(state, ent.id), null);
+});

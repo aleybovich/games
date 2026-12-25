@@ -1,0 +1,381 @@
+// Keyboard, mouse and touch. Fills game.input, which the simulation reads every step, and asks for everything else
+// on the bus. Nothing else in the game looks at raw input.
+//
+// Easy control is the point of this file: THE STICK IS THE WHOLE VIEW. A thumb (or the mouse, with its button down)
+// gets the stick under it wherever it lands; let go and it is centred. The arrow keys are the same stick.
+import { IS_TOUCH } from '../engine/gfx.js';
+import { AUTOLAND } from '../model/config.js';
+import { nearestBase } from '../model/flight.js';
+import { approach } from '../model/rng.js';
+import { game, flying } from '../game/state.js';
+import { on, emit } from '../game/bus.js';
+import { audio } from '../game/audio.js';
+import { $ } from './dom.js';
+import { hudLayout } from './hud.js';
+import { isMapOpen, cycleScopeRange } from './map-ui.js';
+import { menuBack, syncMenu, rewindOnOffer, toggleReplay, seekReplay } from './menu-ui.js';
+
+const STICK_REACH_PX = 60;           // from the middle of the stick to full deflection
+const STICK_DEADZONE = 0.1;
+const STICK_GENTLE = 0.35;           // how much of the curve is cubed: small pushes make small corrections
+const KEY_RAMP_S = 0.15;             // a key reaches full stick in this long, so a tap is a small push
+const TAP_MS = 260, TAP_PX = 10;     // a touch shorter and stiller than this is a tap, not a pull on the stick
+const SAME_TAP_MS = 700;
+const MAX_QUEUED_COMMANDS = 8;
+const REPLAY_KEY_STEP_S = 1;
+
+const held = { gun: false, up: false, down: false };        // the hold buttons on the screen
+const keys = game.input.keys;
+const stick = { pointer: null, type: '', x: 0, y: 0, startX: 0, startY: 0, startedAt: 0, moved: false };
+const ramp = { x: 0, y: 0 };
+
+function command(name) {
+  if (flying() && game.input.cmd.length < MAX_QUEUED_COMMANDS) game.input.cmd.push(name);
+}
+
+/* ---------- the stick ---------- */
+/** Dead in the middle, gentle near it, full at the rim. */
+function shape(v) {
+  const size = Math.abs(v);
+  if (size < STICK_DEADZONE) return 0;
+  const a = (size - STICK_DEADZONE) / (1 - STICK_DEADZONE);
+  return Math.sign(v) * (a * a * a * STICK_GENTLE + a * (1 - STICK_GENTLE));
+}
+function releaseStick() {
+  stick.pointer = null;
+  stick.x = 0;
+  stick.y = 0;
+  game.input.stick = false;
+}
+function inScope(x, y) {
+  const b = hudLayout().scope;
+  return !!b && Math.hypot(x - b.x - b.w / 2, y - b.y - b.h / 2) < b.w / 2;
+}
+/** Makes `zone` a place where the stick can be taken hold of. */
+function stickOn(zone) {
+  const input = game.input;
+  zone.addEventListener('pointerdown', e => {
+    audio.init();
+    if (!flying() || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    // a finger already on the stick keeps it. But a first finger means that no other is on the glass: then the
+    // one we thought was there has gone without the browser saying so
+    if (stick.pointer !== null && !(e.pointerType === 'touch' && e.isPrimary)) return;
+    if (e.cancelable) e.preventDefault();
+    stick.pointer = e.pointerId;
+    stick.type = e.pointerType;
+    stick.startX = input.stickX = input.knobX = e.clientX;
+    stick.startY = input.stickY = input.knobY = e.clientY;
+    stick.startedAt = performance.now();
+    stick.moved = false;
+    stick.x = 0;
+    stick.y = 0;
+    input.stick = true;
+    try { zone.setPointerCapture(e.pointerId); } catch (error) { /* the finger is already gone */ }
+  });
+  zone.addEventListener('pointermove', e => {
+    if (e.pointerId !== stick.pointer) return;
+    let dx = e.clientX - stick.startX, dy = e.clientY - stick.startY;
+    const length = Math.hypot(dx, dy);
+    if (length > TAP_PX) stick.moved = true;
+    if (length > STICK_REACH_PX) {
+      dx *= STICK_REACH_PX / length;
+      dy *= STICK_REACH_PX / length;
+    }
+    input.knobX = stick.startX + dx;
+    input.knobY = stick.startY + dy;
+    stick.x = shape(dx / STICK_REACH_PX);
+    stick.y = shape(-dy / STICK_REACH_PX);           // up the screen is forward
+  });
+  zone.addEventListener('pointerup', e => {
+    if (e.pointerId !== stick.pointer) return;
+    const tapped = !stick.moved && performance.now() - stick.startedAt < TAP_MS;
+    releaseStick();
+    if (tapped && inScope(e.clientX, e.clientY)) cycleScopeRange();     // a tap on the radar scope changes its range
+  });
+  const lost = e => { if (e.pointerId === stick.pointer) releaseStick(); };
+  zone.addEventListener('pointercancel', lost);
+  zone.addEventListener('lostpointercapture', lost);
+}
+
+/* ---------- buttons ---------- */
+/** A button that works while it is held: calls set(true) and set(false). */
+function hold(button, set) {
+  let pointer = null;
+  const release = e => {
+    if (pointer === null || (e && e.pointerId !== pointer)) return;
+    pointer = null;
+    set(false);
+    button.classList.remove('on');
+  };
+  button.addEventListener('pointerdown', e => {
+    audio.init();
+    if (!flying()) return;
+    if (e.cancelable) e.preventDefault();
+    pointer = e.pointerId;
+    set(true);
+    button.classList.add('on');
+    try { button.setPointerCapture(e.pointerId); } catch (error) { /* already gone */ }
+  });
+  button.addEventListener('pointerup', release);
+  button.addEventListener('pointercancel', release);
+  button.addEventListener('lostpointercapture', release);
+  releases.push(() => release(null));
+}
+const releases = [];
+/** A button that acts the moment a finger lands on it: weapons cannot wait for the finger to lift. */
+function strike(button, name) {
+  button.addEventListener('pointerdown', e => {
+    audio.init();
+    if (e.cancelable) e.preventDefault();
+    command(name);
+    button.classList.add('on');
+  });
+  const end = () => button.classList.remove('on');
+  button.addEventListener('pointerup', end);
+  button.addEventListener('pointercancel', end);
+  button.addEventListener('pointerleave', end);
+  releases.push(end);
+}
+/**
+ * A flight button that opens or changes something. A finger acts as it lifts off the button, not on the click that
+ * follows: a browser can swallow the click of a tap made just after a flick of the stick. A mouse still clicks.
+ */
+function press(button, action) {
+  let touchedAt = -1e9;
+  const act = () => {
+    button.blur();                   // or the next press of the space bar would press it again instead of firing
+    action();
+  };
+  button.addEventListener('pointerup', e => {
+    if (e.pointerType !== 'touch' || button.disabled) return;
+    const box = button.getBoundingClientRect();
+    if (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom) return;   // slid off: changed their mind
+    touchedAt = performance.now();
+    act();
+  });
+  button.addEventListener('click', () => {
+    if (performance.now() - touchedAt > SAME_TAP_MS) act();
+  });
+  // that click must not happen at all: it would land on whatever the action just opened under the finger
+  button.addEventListener('touchend', e => { if (e.cancelable) e.preventDefault(); });
+  button.addEventListener('pointerdown', () => audio.init());
+}
+
+function releaseAll() {
+  for (const code of Object.keys(keys)) keys[code] = false;
+  releaseStick();
+  for (const release of releases) release();
+  held.gun = held.up = held.down = false;
+  ramp.x = ramp.y = 0;
+  const input = game.input;
+  input.sx = input.sy = input.lift = 0;
+  input.fireGun = false;
+  input.cmd.length = 0;
+}
+
+/* ---------- keys ---------- */
+const COMMAND_KEYS = { KeyM: 'missile', Enter: 'missile', NumpadEnter: 'missile', KeyG: 'rockets', KeyX: 'flare', KeyT: 'target', Tab: 'target', KeyL: 'land' };
+const HELD_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyF', 'PageUp', 'PageDown', 'Space'];
+
+/** Everything a key can do in flight. Returns true when the key is one of ours. */
+function flightKey(code, repeat) {
+  if (HELD_KEYS.includes(code)) {
+    keys[code] = true;
+    return true;
+  }
+  const name = COMMAND_KEYS[code];
+  if (name) {
+    if (!repeat) command(name);
+    return true;
+  }
+  if (repeat) return false;
+  if (code === 'KeyV') emit('cmd:view');
+  else if (code === 'KeyN') emit('cmd:map');
+  else if (code === 'KeyZ') cycleScopeRange();
+  else return false;
+  return true;
+}
+function replayKey(code) {
+  if (code === 'Space') toggleReplay();
+  else if (code === 'ArrowLeft') seekReplay(game.replay.t - REPLAY_KEY_STEP_S);
+  else if (code === 'ArrowRight') seekReplay(game.replay.t + REPLAY_KEY_STEP_S);
+  else if (code === 'Enter') emit('cmd:takeover');
+  else return false;
+  return true;
+}
+function onKeyDown(e) {
+  audio.init();
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const code = e.code;
+  const wantsOut = code === 'Escape' || code === 'KeyP';
+  let ours = false;
+  if (isMapOpen()) {
+    ours = wantsOut || code === 'KeyN';
+    if (ours && !e.repeat) emit('cmd:map');
+  } else if (wantsOut) {
+    ours = true;
+    // Esc steps back out of whatever screen is up; in the open it pauses
+    if (!e.repeat && !menuBack() && flying()) emit('cmd:pause');
+  } else if (code === 'Backspace') {
+    ours = true;
+    if (!e.repeat && rewindOnOffer()) emit('cmd:rewind');
+  } else if (game.mode === 'replay') {
+    ours = replayKey(code);
+  } else if (flying()) {
+    ours = flightKey(code, e.repeat);
+  }
+  if (ours) e.preventDefault();
+}
+const pressed = (a, b) => !!(keys[a] || keys[b]);
+/** The arrow keys as a stick: runs up to full over KEY_RAMP_S and back, and starts from the middle when reversed. */
+function rampAxis(value, want, dt) {
+  const from = value * want < 0 ? 0 : value;
+  return approach(from, want, dt / KEY_RAMP_S);
+}
+
+/* ---------- every frame ---------- */
+let lastFrameAt = 0;
+function readControls() {
+  const now = performance.now();
+  const dt = Math.min(0.1, (now - lastFrameAt) / 1000);
+  lastFrameAt = now;
+  const input = game.input;
+  ramp.x = rampAxis(ramp.x, (pressed('ArrowRight', 'KeyD') ? 1 : 0) - (pressed('ArrowLeft', 'KeyA') ? 1 : 0), dt);
+  ramp.y = rampAxis(ramp.y, (pressed('ArrowUp', 'KeyW') ? 1 : 0) - (pressed('ArrowDown', 'KeyS') ? 1 : 0), dt);
+  if (input.stick) {
+    input.sx = stick.x;
+    input.sy = game.settings && game.settings.invert ? -stick.y : stick.y;
+  } else {
+    input.sx = ramp.x;
+    input.sy = ramp.y;                 // "up" on the keyboard is always faster: only the stick can be inverted
+  }
+  const up = held.up || pressed('KeyR', 'PageUp'), down = held.down || pressed('KeyF', 'PageDown');
+  input.lift = (up ? 1 : 0) - (down ? 1 : 0);
+  input.fireGun = held.gun || !!keys.Space;
+}
+
+// what the page shows now, so that the DOM is touched only when something changes
+const shown = { ui: null, ctx: null, done: -1, aam: -1, rkt: -1, flr: -1, locked: null, alarm: null, hot: null };
+let contextAction = '';
+let missileKind = 'aam';
+
+/** What the context button offers now: 'rewind' (the helicopter is lost), 'busy', 'cancel', 'land' or nothing. */
+function contextState(sim) {
+  const heli = sim.heli;
+  if (!heli.alive) return rewindOnOffer() ? 'rewind' : '';
+  if (heli.landed) return heli.serviceOn ? 'busy' : '';
+  if (heli.landing) return 'cancel';
+  const base = nearestBase(sim, heli.x, heli.z, true);
+  return base && Math.hypot(base.x - heli.x, base.z - heli.z) <= AUTOLAND.RANGE_M ? 'land' : '';
+}
+const CONTEXT = {
+  land: { text: 'Land', key: 'L', look: '' },
+  cancel: { text: 'Cancel landing', key: 'L', look: 'warn' },
+  busy: { text: 'Rearming', key: '', look: 'busy' },
+  rewind: { text: 'Rewind 30 s', key: 'Bksp', look: 'on' },
+};
+function showContext(sim) {
+  const state = contextState(sim);
+  const button = $('#bCtx');
+  if (state !== shown.ctx) {
+    shown.ctx = state;
+    shown.done = -1;
+    contextAction = state;
+    button.hidden = !state;
+    if (state) {
+      const look = CONTEXT[state];
+      button.className = 'hbtn ctx ' + look.look;
+      button.disabled = false;
+      $('#bCtxText').textContent = look.text;
+      button.querySelector('kbd').textContent = look.key;
+    }
+  }
+  if (state !== 'busy') return;
+  const done = Math.round(Math.min(1, Math.max(0, sim.heli.service)) * 100);
+  if (done === shown.done) return;
+  shown.done = done;
+  $('#bCtxText').textContent = 'Rearming ' + done + '%';
+  button.style.setProperty('--done', done + '%');
+}
+function toggleOnce(key, value, selector, name) {
+  if (shown[key] === value) return;
+  shown[key] = value;
+  $(selector).classList.toggle(name, value);
+}
+function showCount(key, value, count, button) {
+  if (shown[key] === value) return;
+  shown[key] = value;
+  $(count).textContent = value;
+  $(button).classList.toggle('empty', value <= 0);
+}
+function showThumbs(heli) {
+  if (heli.lockKind) missileKind = heli.lockKind;      // the button counts the kind of missile it would fire
+  showCount('aam', missileKind === 'atgm' ? heli.atgm : heli.aam, '#mslCount', '#btnMsl');
+  showCount('rkt', heli.rockets, '#rktCount', '#btnRkt');
+  showCount('flr', heli.flares, '#flrCount', '#btnFlr');
+  toggleOnce('locked', heli.lock >= 1, '#btnMsl', 'locked');
+  toggleOnce('alarm', heli.warn.missiles > 0, '#btnFlr', 'alarm');
+  toggleOnce('hot', !!heli.gunJam, '#btnGun', 'hot');
+}
+/** Every frame: turns what is held into game.input, and keeps the buttons and the menus in step with the game. */
+export function updateContext() {
+  syncMenu();
+  const inFlight = game.mode === 'flight' && !!game.sim;
+  if (shown.ui !== inFlight) {
+    shown.ui = inFlight;
+    $('#flightui').hidden = !inFlight;
+    $('#touch').hidden = !(inFlight && IS_TOUCH);
+  }
+  if (!inFlight) return;
+  if (game.paused) lastFrameAt = performance.now();
+  else readControls();
+  showContext(game.sim);
+  if (IS_TOUCH) showThumbs(game.sim.heli);
+}
+
+export function initInput(canvas) {
+  const input = game.input;
+  input.stickX = input.stickY = input.knobX = input.knobY = 0;
+  document.body.classList.toggle('touch', IS_TOUCH);
+
+  stickOn(canvas);
+  stickOn($('#stickZone'));
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+  $('#touch').addEventListener('contextmenu', e => e.preventDefault());       // a long press is a hold, not a menu
+  hold($('#liftUp'), value => { held.up = value; });
+  hold($('#liftDown'), value => { held.down = value; });
+  hold($('#btnGun'), value => { held.gun = value; });
+  strike($('#btnMsl'), 'missile');
+  strike($('#btnRkt'), 'rockets');
+  strike($('#btnFlr'), 'flare');
+  strike($('#btnTgt'), 'target');
+  press($('#bMap'), () => emit('cmd:map'));
+  press($('#bView'), () => emit('cmd:view'));
+  press($('#bMenu'), () => emit('cmd:pause'));
+  press($('#bCtx'), () => {
+    if (contextAction === 'rewind') emit('cmd:rewind');
+    else if (contextAction === 'land' || contextAction === 'cancel') command('land');
+  });
+
+  // every finger is off the glass: nothing is held any more, even if the phone never said a finger was lifted
+  const allLifted = e => {
+    if (e.touches.length > 0) return;
+    if (stick.type === 'touch') releaseStick();
+    for (const release of releases) release();
+  };
+  addEventListener('touchend', allLifted);
+  addEventListener('touchcancel', allLifted);
+
+  addEventListener('keydown', onKeyDown);
+  addEventListener('keyup', e => { keys[e.code] = false; });
+  addEventListener('pointerdown', () => audio.init());
+  addEventListener('blur', releaseAll);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) return;
+    releaseAll();
+    if (flying()) emit('cmd:pause');
+  });
+  // no push survives a change of screen
+  on('mode', releaseAll);
+  on('paused', releaseAll);
+}

@@ -1,0 +1,458 @@
+// The helicopter: how the stick becomes motion, the ground assist, landing and taking off, service on a pad,
+// fuel, running dry, and the last seconds of a helicopter that has been shot down. Pure.
+//
+// Easy control is a rule of this model. The stick asks for rates and the helicopter holds what it has: left and
+// right turn (the bank is worked out for the turn), forward and back change the speed along the nose, `lift`
+// changes the height; let go, and speed and height stay. The assist keeps the wheels above HELI.SAFE_FLOOR_M
+// unless the pilot is slow over land and asking to go down, which is how a landing is flown.
+import { HELI, LOAD, BASE, FLIGHT, AUTOLAND } from './config.js';
+import { HALF_W_M, HALF_H_M } from './geo.js';
+import { clamp, lerp, angleDelta } from './rng.js';
+import { hurtHeli, headingOf } from './weapons.js';
+
+const G_MS2 = 9.81;
+const TWO_PI = Math.PI * 2;
+const DEG = Math.PI / 180;
+const FUEL_SCALE = { off: 0, game: HELI.FUEL_TIME_SCALE, real: 1 };
+
+const stick = { sx: 0, sy: 0, lift: 0 };     // the controls for this step: the pilot's, or the auto-land's
+
+const unit = v => clamp(Number(v) || 0, -1, 1);
+const follow = (value, goal, perS, dt) => value + (goal - value) * Math.min(1, perS * dt);
+
+// ---- bases ------------------------------------------------------------------------------------------------------
+
+export function baseById(state, id) {
+  const bases = state.bases;
+  for (let i = 0; i < bases.length; i++) if (bases[i].id === id) return bases[i];
+  return null;
+}
+export const baseIsOpen = (state, base) => base.closedUntil <= state.t;
+
+/** The nearest base to a point (only open ones when `openOnly`), or null. */
+export function nearestBase(state, x, z, openOnly = false) {
+  const bases = state.bases;
+  let best = null, bestRange = Infinity;
+  for (let i = 0; i < bases.length; i++) {
+    const base = bases[i];
+    if (openOnly && !baseIsOpen(state, base)) continue;
+    const range = Math.hypot(base.x - x, base.z - z);
+    if (range < bestRange) {
+      bestRange = range;
+      best = base;
+    }
+  }
+  return best;
+}
+function padUnder(state, heli) {
+  const base = nearestBase(state, heli.x, heli.z, false);
+  return base && Math.hypot(base.x - heli.x, base.z - heli.z) <= BASE.PAD_RADIUS_M ? base : null;
+}
+
+// ---- the end ----------------------------------------------------------------------------------------------------
+
+function crash(state, map, cause, inAir) {
+  const heli = state.heli;
+  heli.alive = false;
+  heli.landed = false;
+  heli.landing = false;
+  heli.firing = false;
+  heli.speed = 0;
+  heli.vs = 0;
+  heli.yawRate = 0;
+  heli.cause = cause;
+  heli.rotor = 0;
+  const kind = inAir ? 'air' : map.isWater(heli.x, heli.z) ? 'water' : 'ground';
+  state.events.push({ type: 'crash', cause });
+  state.events.push({ type: 'explode', x: heli.x, y: heli.y, z: heli.z, size: 22, kind });
+}
+/** Shot down: the helicopter spins and falls for a few seconds. The path stays finite and ends at the ground. */
+function stepFalling(state, map, dt) {
+  const heli = state.heli;
+  heli.crashT += dt;
+  heli.landing = false;
+  if (heli.landed) {
+    crash(state, map, heli.cause || 'shot down', false);
+    return;
+  }
+  heli.yawRate = Math.min(FLIGHT.FALL_SPIN_RAD_S, Math.abs(heli.yawRate) + 1.6 * dt) * (heli.yawRate < 0 ? -1 : 1);
+  heli.yaw = (heli.yaw + heli.yawRate * dt + TWO_PI) % TWO_PI;
+  heli.vs = Math.max(-FLIGHT.FALL_SINK_MS, heli.vs - FLIGHT.FALL_ACCEL_MS2 * dt);
+  heli.speed *= Math.max(0, 1 - 0.5 * dt);
+  heli.x = clamp(heli.x + Math.sin(heli.yaw) * heli.speed * dt, -HALF_W_M, HALF_W_M);
+  heli.z = clamp(heli.z - Math.cos(heli.yaw) * heli.speed * dt, -HALF_H_M, HALF_H_M);
+  heli.y += heli.vs * dt;
+  heli.pitch = follow(heli.pitch, -0.35, 1.5, dt);
+  heli.roll = follow(heli.roll, 0.5, 1.5, dt);
+  heli.rotor = Math.max(0.3, heli.rotor - 0.1 * dt);
+  const ground = map.heightAt(heli.x, heli.z) + HELI.GEAR_HEIGHT_M;
+  heli.agl = Math.max(0, heli.y - ground);
+  if (heli.y <= ground) {
+    heli.y = ground;
+    crash(state, map, heli.cause || 'shot down', false);
+    return;
+  }
+  if (heli.crashT > FLIGHT.FALL_MAX_S) crash(state, map, heli.cause || 'shot down', true);
+}
+
+// ---- standing on the ground -------------------------------------------------------------------------------------
+
+function loadIsFull(heli) {
+  return heli.gun >= LOAD.GUN_ROUNDS && heli.aam >= LOAD.AAM && heli.atgm >= LOAD.ATGM
+    && heli.rockets >= LOAD.ROCKETS && heli.flares >= LOAD.FLARES;
+}
+function rearm(heli) {
+  heli.gun = LOAD.GUN_ROUNDS;
+  heli.aam = LOAD.AAM;
+  heli.atgm = LOAD.ATGM;
+  heli.rockets = LOAD.ROCKETS;
+  heli.flares = LOAD.FLARES;
+  heli.ammoWarned = false;
+  heli.gunHeat = 0;
+  heli.gunJam = false;
+}
+function stopService(heli) {
+  heli.serviceOn = false;
+  heli.rearmT = 0;
+  heli.service = 0;
+}
+/** A base puts the standing helicopter back in order: fuel and repairs as they go, the weapons when the crew is done. */
+function stepService(state, dt) {
+  const heli = state.heli;
+  const base = heli.baseId ? baseById(state, heli.baseId) : null;
+  if (!base || !baseIsOpen(state, base)) {
+    if (heli.serviceOn) stopService(heli);
+    return;
+  }
+  heli.stillT += dt;
+  if (heli.stillT < FLIGHT.STILL_BEFORE_SERVICE_S) return;
+  const fuelFull = heli.fuelL >= HELI.FUEL_L, whole = heli.hp >= HELI.HP, armed = loadIsFull(heli);
+  if (!heli.serviceOn) {
+    if (fuelFull && whole && armed) return;
+    heli.serviceOn = true;
+    heli.rearmT = 0;
+    state.events.push({ type: 'service', base: base.id, done: false });
+  }
+  heli.fuelL = Math.min(HELI.FUEL_L, heli.fuelL + BASE.FUEL_L_PER_S * dt);
+  heli.hp = Math.min(HELI.HP, heli.hp + BASE.REPAIR_HP_PER_S * dt);
+  heli.engineOut = false;
+  heli.fuelWarned = false;
+  if (!armed) {
+    heli.rearmT += dt;
+    if (heli.rearmT >= BASE.REARM_S) rearm(heli);
+  }
+  const rearmShare = loadIsFull(heli) ? 1 : heli.rearmT / BASE.REARM_S;
+  heli.service = Math.min(rearmShare, heli.fuelL / HELI.FUEL_L, heli.hp / HELI.HP);
+  if (heli.service < 1) return;
+  heli.serviceOn = false;
+  heli.rearmT = 0;
+  state.events.push({ type: 'service', base: base.id, done: true });
+}
+function takeOff(state) {
+  const heli = state.heli;
+  state.events.push({ type: 'takeoff', base: heli.baseId });
+  heli.landed = false;
+  heli.baseId = null;
+  heli.stillT = 0;
+  heli.dryT = 0;
+  heli.vs = 1.5;
+  stopService(heli);
+}
+function stepLanded(state, map, input, dt) {
+  const heli = state.heli;
+  const hasFuel = heli.fuelL > 0 || state.options.fuel === 'off';
+  heli.rotor = clamp(heli.rotor + (hasFuel ? dt : -dt) / HELI.ROTOR_SPOOL_S, 0, 1);
+  heli.speed = 0;
+  heli.vs = 0;
+  heli.yawRate = 0;
+  heli.pitch = follow(heli.pitch, 0, FLIGHT.PITCH_RESPONSE_PER_S, dt);
+  heli.roll = follow(heli.roll, 0, FLIGHT.ROLL_RESPONSE_PER_S, dt);
+  heli.y = map.heightAt(heli.x, heli.z) + HELI.GEAR_HEIGHT_M;
+  heli.agl = 0;
+  heli.landing = false;
+  heli.pullUp = false;
+  stepService(state, dt);
+  heli.dryT = hasFuel ? 0 : heli.dryT + dt;
+  if (unit(input.lift) > FLIGHT.TAKEOFF_LIFT && heli.rotor >= FLIGHT.TAKEOFF_ROTOR && hasFuel) takeOff(state);
+}
+
+// ---- auto-land --------------------------------------------------------------------------------------------------
+
+function toggleAutoLand(state) {
+  const heli = state.heli;
+  if (heli.landed) return;
+  if (heli.landing) {
+    heli.landing = false;
+    return;
+  }
+  const base = nearestBase(state, heli.x, heli.z, true);
+  if (!base || Math.hypot(base.x - heli.x, base.z - heli.z) > AUTOLAND.RANGE_M) {
+    state.events.push({ type: 'radio', from: 'tower', text: 'No open pad within 2.5 km.' });
+    return;
+  }
+  heli.landing = true;
+  heli.landBaseId = base.id;
+  state.events.push({ type: 'radio', from: 'tower', text: base.name + ': cleared to land.' });
+}
+/** Fills `stick` with what the auto-land wants: fly to the pad slowing down, stop over it, turn to its heading, set down. */
+function autoLandStick(state, dt) {
+  const heli = state.heli;
+  const base = baseById(state, heli.landBaseId);
+  if (!base || !baseIsOpen(state, base)) {
+    heli.landing = false;
+    return;
+  }
+  const dx = base.x - heli.x, dz = base.z - heli.z;
+  const range = Math.hypot(dx, dz);
+  if (range > AUTOLAND.NEAR_M) {
+    const off = angleDelta(heli.yaw, headingOf(dx, dz));
+    const turning = Math.abs(off) > 0.6 ? 0.35 : 1;
+    const wantSpeed = clamp(Math.sqrt(2 * AUTOLAND.SLOW_MS2 * (range - AUTOLAND.NEAR_M)), AUTOLAND.MIN_SPEED_MS, AUTOLAND.SPEED_MS) * turning;
+    const wantAgl = Math.min(clamp(range * AUTOLAND.GLIDE, AUTOLAND.HOVER_AGL_M, AUTOLAND.MAX_AGL_M), Math.max(heli.agl, 30));
+    stick.sx = clamp(off * 2.5, -1, 1);
+    stick.sy = clamp((wantSpeed - heli.speed) / 4, -1, 1);
+    stick.lift = clamp((wantAgl - heli.agl) / 8, -1, 1);
+    return;
+  }
+  // over the pad: stop, creep onto its centre, face the way a parked helicopter faces, settle
+  const creep = Math.min(range, AUTOLAND.SLIDE_MS * dt);
+  if (range > 0.01) {
+    heli.x += dx / range * creep;
+    heli.z += dz / range * creep;
+  }
+  const off = angleDelta(heli.yaw, base.headingDeg * DEG);
+  const steady = Math.abs(heli.speed) < 2 && Math.abs(off) < 0.2 && range < AUTOLAND.CENTRED_M;
+  stick.sx = clamp(off * 2, -1, 1);
+  stick.sy = clamp(-heli.speed / 2, -1, 1);
+  stick.lift = steady ? AUTOLAND.SINK_LIFT : clamp((AUTOLAND.HOVER_AGL_M - heli.agl) / 8, -1, 1);
+}
+function readControls(state, input, dt) {
+  const heli = state.heli;
+  stick.sx = unit(input.sx);
+  stick.sy = unit(input.sy);
+  stick.lift = unit(input.lift);
+  if (!heli.landing) return;
+  const limit = AUTOLAND.CANCEL_STICK;
+  if (Math.abs(stick.sx) > limit || Math.abs(stick.sy) > limit || Math.abs(stick.lift) > limit) {
+    heli.landing = false;
+    return;
+  }
+  autoLandStick(state, dt);
+}
+
+// ---- flying -----------------------------------------------------------------------------------------------------
+
+/** The share of power a damaged helicopter still has. */
+function powerShare(heli) {
+  if (heli.hp >= FLIGHT.DAMAGED_HP) return 1;
+  return lerp(FLIGHT.DAMAGED_SHARE, 1, Math.max(0, heli.hp) / FLIGHT.DAMAGED_HP);
+}
+/** Speed along the nose. Returns the acceleration it used (for the nose attitude the eye sees). */
+function stepSpeed(heli, power, dt) {
+  const top = HELI.MAX_SPEED_MS * power;
+  const before = heli.speed;
+  if (heli.engineOut) {
+    const brake = stick.sy < 0 ? -stick.sy * HELI.BRAKE_MS2 : 0;
+    const slow = heli.agl < FLIGHT.AUTOROT_FLARE_AGL_M ? FLIGHT.AUTOROT_FLARE_SLOW_MS2 : FLIGHT.AUTOROT_SLOW_MS2;
+    const floor = heli.agl < FLIGHT.AUTOROT_FLARE_AGL_M ? 0 : Math.min(heli.speed, FLIGHT.AUTOROT_GLIDE_MS);
+    heli.speed = Math.max(Math.min(floor, heli.speed), heli.speed - (slow + brake) * dt);
+    if (heli.speed < 0) heli.speed = Math.min(0, heli.speed + HELI.BRAKE_MS2 * dt);
+  } else if (stick.sy > 0) {
+    const room = clamp((top - heli.speed) / FLIGHT.SPEED_TAPER_MS, 0, 1);
+    heli.speed += stick.sy * HELI.ACCEL_MS2 * Math.max(room, heli.speed < 0 ? 1 : 0) * dt;
+  } else if (stick.sy < 0) {
+    if (heli.speed > 0) heli.speed = Math.max(0, heli.speed + stick.sy * HELI.BRAKE_MS2 * dt);
+    else heli.speed = Math.max(-HELI.BACK_SPEED_MS, heli.speed + stick.sy * FLIGHT.BACK_ACCEL_MS2 * dt);
+  }
+  if (heli.speed > top) heli.speed = Math.max(top, heli.speed - HELI.BRAKE_MS2 * 0.5 * dt);
+  return (heli.speed - before) / dt;
+}
+/** How near the edge of the map the helicopter is, metres (negative: outside). */
+function edgeRoom(heli) {
+  return Math.min(HALF_W_M - Math.abs(heli.x), HALF_H_M - Math.abs(heli.z));
+}
+function stepTurn(state, dt) {
+  const heli = state.heli;
+  let ask = stick.sx;
+  const room = edgeRoom(heli);
+  if (room < FLIGHT.EDGE_WARN_M && !heli.edgeWarned) {
+    heli.edgeWarned = true;
+    state.events.push({ type: 'radio', from: 'control', text: 'Control: you are leaving the operating area. Turn back.' });
+  }
+  if (room > FLIGHT.EDGE_WARN_M * 1.3) heli.edgeWarned = false;
+  if (room < FLIGHT.EDGE_TURN_M) {
+    // at the edge the helicopter is turned for home rather than stopped by a wall
+    const home = angleDelta(heli.yaw, headingOf(-heli.x, -heli.z));
+    if (Math.abs(home) > 0.35) ask = home > 0 ? 1 : -1;
+  }
+  const speed = Math.max(Math.abs(heli.speed), 1);
+  const maxRate = Math.min(HELI.MAX_YAW_RATE_HOVER_RAD, HELI.TURN_G_MS2 * Math.tan(HELI.MAX_BANK_RAD) / speed);
+  heli.yawRate = follow(heli.yawRate, ask * maxRate, HELI.YAW_RESPONSE_PER_S, dt);
+  heli.yaw = (heli.yaw + heli.yawRate * dt + TWO_PI) % TWO_PI;
+}
+/** The height the wheels' owner must keep: the ground under it and the ground it is about to fly over. */
+function floorHeight(heli, map, ground) {
+  let floor = ground;
+  const dirX = Math.sin(heli.yaw), dirZ = -Math.cos(heli.yaw);
+  const give = FLIGHT.ASSIST_CLIMB_MS * FLIGHT.ASSIST_ANTICIPATE;
+  for (let i = 0; i < FLIGHT.LOOK_AHEAD_S.length; i++) {
+    const time = FLIGHT.LOOK_AHEAD_S[i];
+    const ahead = map.heightAt(heli.x + dirX * heli.speed * time, heli.z + dirZ * heli.speed * time) - give * time;
+    if (ahead > floor) floor = ahead;
+  }
+  return floor + HELI.GEAR_HEIGHT_M + HELI.SAFE_FLOOR_M;
+}
+/** The climb or sink asked for, after the engine's limits. */
+function wantedClimb(heli, power) {
+  if (heli.engineOut) {
+    // close to the ground the windmilling rotor has enough left for one soft touch: it is speed that kills
+    return heli.agl < FLIGHT.AUTOROT_FLARE_AGL_M ? -FLIGHT.AUTOROT_FLARE_SINK_MS : -FLIGHT.AUTOROT_SINK_MS;
+  }
+  if (stick.lift <= 0) return stick.lift * HELI.MAX_SINK_MS;
+  const fade = clamp((HELI.CEILING_M - heli.y) / FLIGHT.CEILING_FADE_M, 0, 1);
+  return stick.lift * HELI.MAX_CLIMB_MS * power * fade;
+}
+function stepHeight(state, map, power, dt) {
+  const heli = state.heli;
+  const ground = map.heightAt(heli.x, heli.z);
+  const agl = heli.y - HELI.GEAR_HEIGHT_M - ground;
+  const overWater = map.isWater(heli.x, heli.z);
+  const mayLand = !overWater && Math.abs(heli.speed) < HELI.LAND_MAX_SPEED_MS && stick.lift < 0;
+  let want = wantedClimb(heli, power);
+  let response = HELI.CLIMB_RESPONSE_PER_S;
+  let pulling = false;
+  if (heli.engineOut) {
+    response = HELI.CLIMB_RESPONSE_PER_S;
+  } else if (mayLand) {
+    // settling: the nearer the ground, the gentler, so that holding "down" is a landing and never a crash
+    const cap = lerp(FLIGHT.TOUCH_SINK_MS, HELI.MAX_SINK_MS, clamp((agl - 1.5) / FLIGHT.SETTLE_AGL_M, 0, 1));
+    if (want < -cap) want = -cap;
+    response *= 2;
+  } else {
+    const room = heli.y - floorHeight(heli, map, ground);
+    const cap = Math.max(0, room) * FLIGHT.FLOOR_STIFF_PER_S;
+    if (want < -cap) want = -cap;
+    if (room < 0) {
+      want = Math.max(want, Math.min(FLIGHT.ASSIST_CLIMB_MS, 1 - room * 2.5));
+      response *= 2.5;
+      pulling = room < -FLIGHT.PULLUP_ROOM_M && heli.speed > FLIGHT.PULLUP_SPEED_MS;
+    }
+  }
+  if (pulling && !heli.pullUp) state.events.push({ type: 'warn', kind: 'pullup' });
+  heli.pullUp = pulling;
+  heli.vs = follow(heli.vs, want, response, dt);
+  heli.y += heli.vs * dt;
+  if (heli.y > HELI.CEILING_M) {
+    heli.y = HELI.CEILING_M;
+    heli.vs = Math.min(heli.vs, 0);
+  }
+  return mayLand;
+}
+/** Wheels on the surface: a landing, a hard landing, or the end. */
+function touchDown(state, map) {
+  const heli = state.heli;
+  heli.y = map.heightAt(heli.x, heli.z) + HELI.GEAR_HEIGHT_M;
+  if (map.isWater(heli.x, heli.z)) {
+    crash(state, map, 'ditched', false);
+    return;
+  }
+  const sink = Math.max(0, -heli.vs), fast = Math.abs(heli.speed);
+  if (sink > HELI.CRASH_SINK_MS || fast > HELI.LAND_MAX_SPEED_MS * FLIGHT.CRASH_SPEED_FACTOR) {
+    crash(state, map, 'crashed', false);
+    return;
+  }
+  if (sink > HELI.LAND_MAX_SINK_MS || fast > HELI.LAND_MAX_SPEED_MS) {
+    const dmg = FLIGHT.HARD_LANDING_DAMAGE + Math.max(0, sink - HELI.LAND_MAX_SINK_MS) * FLIGHT.HARD_SINK_DAMAGE_PER_MS
+      + Math.max(0, fast - HELI.LAND_MAX_SPEED_MS) * FLIGHT.HARD_SPEED_DAMAGE_PER_MS;
+    hurtHeli(state, dmg, 'ground');
+    if (heli.hp <= 0) {
+      crash(state, map, 'crashed', false);
+      return;
+    }
+  }
+  const base = padUnder(state, heli);
+  heli.landed = true;
+  heli.landing = false;
+  heli.baseId = base ? base.id : null;
+  heli.speed = 0;
+  heli.vs = 0;
+  heli.yawRate = 0;
+  heli.agl = 0;
+  heli.stillT = 0;
+  heli.dryT = 0;
+  state.events.push({ type: 'landed', base: heli.baseId });
+}
+/**
+ * The last line of the ground assist, for ground that rises faster than the helicopter can climb: it is lifted
+ * (quickly, not in one jump) to the least height it may have, and is never inside the ground.
+ */
+function holdAboveGround(heli, surface, dt) {
+  const least = surface + HELI.SAFE_FLOOR_M * FLIGHT.FLOOR_HARD_SHARE;
+  if (heli.y >= least) return;
+  heli.y = Math.max(surface + FLIGHT.FLOOR_LAST_M, Math.min(least, heli.y + FLIGHT.FLOOR_LIFT_MS * dt));
+  heli.vs = Math.max(heli.vs, 0);
+}
+function burnFuel(state, dt) {
+  const heli = state.heli;
+  const scale = FUEL_SCALE[state.options.fuel];
+  if (!scale || heli.engineOut) return;
+  const speed = Math.abs(heli.speed);
+  let burn = lerp(HELI.BURN_L_PER_S_HOVER, HELI.BURN_L_PER_S_CRUISE, clamp(speed / HELI.CRUISE_SPEED_MS, 0, 1));
+  if (speed > HELI.CRUISE_SPEED_MS) {
+    burn *= 1 + FLIGHT.FAST_BURN_SHARE * (speed - HELI.CRUISE_SPEED_MS) / (HELI.MAX_SPEED_MS - HELI.CRUISE_SPEED_MS);
+  }
+  heli.fuelL = Math.max(0, heli.fuelL - burn * scale * dt);
+  if (heli.fuelL < HELI.LOW_FUEL_L && !heli.fuelWarned) {
+    heli.fuelWarned = true;
+    state.events.push({ type: 'warn', kind: 'fuel' });
+  }
+  if (heli.fuelL > 0) return;
+  heli.engineOut = true;
+  heli.landing = false;
+  state.events.push({ type: 'radio', from: 'wing', text: 'Engines out! Autorotate: find flat ground.' });
+}
+function keepInBox(heli) {
+  const limitX = HALF_W_M - FLIGHT.EDGE_STOP_M, limitZ = HALF_H_M - FLIGHT.EDGE_STOP_M;
+  heli.x = clamp(heli.x, -limitX, limitX);
+  heli.z = clamp(heli.z, -limitZ, limitZ);
+}
+function stepFlying(state, map, input, dt) {
+  const heli = state.heli;
+  readControls(state, input, dt);
+  const power = powerShare(heli);
+  const accel = stepSpeed(heli, power, dt);
+  stepTurn(state, dt);
+  heli.x += Math.sin(heli.yaw) * heli.speed * dt;
+  heli.z -= Math.cos(heli.yaw) * heli.speed * dt;
+  keepInBox(heli);
+  const mayLand = stepHeight(state, map, power, dt);
+  const surface = map.heightAt(heli.x, heli.z) + HELI.GEAR_HEIGHT_M;
+  if (!mayLand && !heli.engineOut) holdAboveGround(heli, surface, dt);
+  heli.agl = heli.y - surface;
+  heli.rotor = follow(heli.rotor, heli.engineOut ? 0.8 : 1, 0.5, dt);
+  const bank = clamp(Math.atan(heli.speed * heli.yawRate / G_MS2), -HELI.MAX_BANK_RAD, HELI.MAX_BANK_RAD);
+  const nose = -(accel * HELI.PITCH_PER_ACCEL_RAD + heli.speed * HELI.PITCH_PER_SPEED_RAD) + heli.vs * FLIGHT.PITCH_PER_CLIMB_RAD;
+  heli.roll = follow(heli.roll, bank, FLIGHT.ROLL_RESPONSE_PER_S, dt);
+  heli.pitch = follow(heli.pitch, clamp(nose, -0.45, 0.45), FLIGHT.PITCH_RESPONSE_PER_S, dt);
+  burnFuel(state, dt);
+  if (heli.y <= surface) touchDown(state, map);
+}
+
+/** One step of the helicopter. Reads the stick and the 'land' command (the simulation empties the commands). */
+export function stepFlight(state, map, input, dt) {
+  const heli = state.heli;
+  heli.hitT += dt;
+  if (!heli.alive) return;
+  const commands = input.cmd;
+  for (let i = 0; i < commands.length; i++) if (commands[i] === 'land') toggleAutoLand(state);
+  if (heli.crashT > 0) stepFalling(state, map, dt);
+  else if (heli.landed) stepLanded(state, map, input, dt);
+  else stepFlying(state, map, input, dt);
+}
+
+/** How far the fuel on board reaches at the cruise speed, metres. Infinity when fuel is switched off. */
+export function rangeLeftM(state) {
+  const scale = FUEL_SCALE[state.options.fuel];
+  if (!scale) return Infinity;
+  return state.heli.fuelL / (HELI.BURN_L_PER_S_CRUISE * scale) * HELI.CRUISE_SPEED_MS;
+}

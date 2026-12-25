@@ -1,0 +1,362 @@
+// Everything that stands on the ground near the camera: trees, town buildings, the bases and the landmarks.
+// The terrain shader paints where they are (terrain.js); this file stands the third dimension on that paint.
+// The land is cut into square tiles; each layer (trees close up, trees near, trees far, town buildings) keeps the
+// tiles within its own range filled, a few a frame, nearest first. A filled tile is one InstancedMesh per kind of
+// thing, taken from a pool and handed back when the tile falls behind, so flying on never builds anything new.
+// Things do not pop in or out: the shader shrinks each one into the ground toward the end of its layer's range.
+import { THREE } from './three.js';
+import { gfx } from './gfx.js';
+import { textures } from './textures.js';
+import { FIELD_M } from '../model/pattern.js';
+import { makeSceneryMaterial } from './scenery-shader.js';
+import { treeGeometry, farTreeGeometry, buildingGeometries, TREE_FAR_COLOR, TREE_HALF_WIDTH } from './scenery-geo.js';
+import { createPlanter, makeBatch } from './scenery-plant.js';
+import { buildBase, buildAsset, buildRuins } from './scenery-sites.js';
+
+// ranges in metres from the eye; wood steps are how far apart trees stand inside a wood, near and far form
+const QUALITY = {
+  high: { closeM: 190, nearM: 900, farM: 3000, townM: 1200, woodStepM: 14, farWoodStepM: 28 },
+  low: { closeM: 0, nearM: 500, farM: 1600, townM: 700, woodStepM: 19, farWoodStepM: 38 },
+};
+const FADE_FROM = 0.85;               // a layer's things shrink away over the last 15% of its range
+const HANDOVER_FROM = 0.80, HANDOVER_TO = 0.93;   // the coarser form grows in over this stretch of the finer one's range
+const LOAD_AHEAD_M = 140;             // a tile is filled this far before any of it could show
+const KEEP_BEYOND_M = 260;            // and kept this much farther, so wobbling on a border does nothing
+const RESCAN_M = 30;                  // the eye must move this far before the tiles are looked over again
+const FRAME_BUDGET_MS = 2;            // filling stops for this frame once it has taken this long
+const FAR_BLOCKS = 2;                 // a far tile is this many field blocks a side
+const TREE_KINDS = 4, BUILDING_KINDS = 6;
+const SMALLEST_POOL_BITS = 5;         // pooled meshes hold 32, 64, 128... instances
+const BATCH_CAPACITY = 12000;
+const SITE_RANGE_M = 22000;           // bases and landmarks are not drawn beyond this (their lamps: scenery-shader.js)
+const LAMP_RANGE_M = 27000;
+const FORM = { tree: 0, farTree: 1, building: 2 };
+
+let map = null, planter = null, spec = null, batch = null;
+const layers = [];
+const queue = [];                     // tiles waiting to be filled
+const spareTiles = [];
+const sites = [];                     // { x, z, solid: [meshes], lamps: mesh }
+const stats = { trees: 0, buildings: 0, drawCalls: 0, triangles: 0, siteTriangles: 0, tiles: 0, queued: 0, pooledMeshes: 0 };
+const counts = new Int32Array(8), cursors = new Int32Array(8);
+const current = new Array(8).fill(null);
+let lastX = Infinity, lastZ = Infinity;
+let baseSites = [], assetSites = [], ruinSites = null;
+const now = () => performance.now();
+
+// ---- pools: InstancedMeshes of a few sizes, reused for ever
+
+function makePool(geometry, material, tileM) {
+  // every tile of a layer is the same size, so one sphere round the tile's middle serves all its meshes for culling
+  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 12, 0), tileM * 0.7072 + 70);
+  return { geometry, material, spare: [], triangles: geometry.userData.triangles };
+}
+
+function acquire(pool, count) {
+  let bits = SMALLEST_POOL_BITS;
+  while ((1 << bits) < count) bits++;
+  const spare = pool.spare[bits] || (pool.spare[bits] = []);
+  let mesh = spare.pop();
+  if (!mesh) {
+    mesh = new THREE.InstancedMesh(pool.geometry, pool.material, 1 << bits);
+    mesh.instanceColor = new THREE.BufferAttribute(new Float32Array((1 << bits) * 3), 3);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    mesh.matrixAutoUpdate = false;
+    mesh.frustumCulled = true;         // three.js switches culling off for instanced meshes; a tile has a known size
+    mesh.userData.pool = pool;
+    mesh.userData.bits = bits;
+    gfx.scene.add(mesh);
+    stats.pooledMeshes++;
+  }
+  mesh.count = count;
+  mesh.visible = true;
+  return mesh;
+}
+
+function release(mesh) {
+  mesh.visible = false;
+  mesh.userData.pool.spare[mesh.userData.bits].push(mesh);
+}
+
+// ---- filling one tile
+
+/** Turns the batch into instances: one pooled mesh per kind present, placed about the tile's middle. */
+function fillFromBatch(tile, pools, form) {
+  const n = batch.n;
+  if (n === 0) return;
+  const single = pools.length === 1;
+  counts.fill(0);
+  for (let i = 0; i < n; i++) counts[single ? 0 : batch.kind[i]]++;
+  const size = tile.layer.tileM;
+  const mx = (tile.cx + 0.5) * size, mz = (tile.cz + 0.5) * size, my = map.heightAt(mx, mz);
+  for (let k = 0; k < pools.length; k++) {
+    current[k] = null;
+    cursors[k] = 0;
+    if (counts[k] === 0) continue;
+    const mesh = acquire(pools[k], counts[k]);
+    mesh.position.set(mx, my, mz);
+    mesh.updateMatrix();
+    tile.meshes.push(mesh);
+    current[k] = mesh;
+  }
+  for (let i = 0; i < n; i++) {
+    const kind = batch.kind[i];
+    const k = single ? 0 : kind;
+    const mesh = current[k];
+    const at = cursors[k]++;
+    const m = mesh.instanceMatrix.array, c = mesh.instanceColor.array;
+    let sx = batch.wide[i], sy = batch.h[i];
+    let r = batch.r[i], g = batch.g[i], b = batch.b[i];
+    if (form === FORM.tree) {
+      sx *= sy;
+    } else if (form === FORM.farTree) {
+      sx *= sy * TREE_HALF_WIDTH[kind];
+      const mean = TREE_FAR_COLOR[kind];
+      r *= mean[0]; g *= mean[1]; b *= mean[2];
+    }
+    const cos = Math.cos(batch.turn[i]), sin = Math.sin(batch.turn[i]);
+    const o = at * 16;
+    m[o] = cos * sx; m[o + 1] = 0; m[o + 2] = -sin * sx; m[o + 3] = 0;
+    m[o + 4] = 0; m[o + 5] = sy; m[o + 6] = 0; m[o + 7] = 0;
+    m[o + 8] = sin * sx; m[o + 9] = 0; m[o + 10] = cos * sx; m[o + 11] = 0;
+    m[o + 12] = batch.x[i] - mx; m[o + 13] = batch.y[i] - my; m[o + 14] = batch.z[i] - mz; m[o + 15] = 1;
+    c[at * 3] = r; c[at * 3 + 1] = g; c[at * 3 + 2] = b;
+  }
+  for (let k = 0; k < pools.length; k++) {
+    const mesh = current[k];
+    if (!mesh) continue;
+    mesh.instanceMatrix.updateRange.count = counts[k] * 16;
+    mesh.instanceColor.updateRange.count = counts[k] * 3;
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.instanceColor.needsUpdate = true;
+    tile.instances += counts[k];
+    tile.triangles += counts[k] * pools[k].triangles;
+  }
+}
+
+function fillNearTrees(tile) {
+  planter.nearTrees(tile.cx, tile.cz, spec.woodStepM, batch);
+  fillFromBatch(tile, tile.layer.pools, FORM.tree);
+}
+function fillFarTrees(tile) {
+  planter.farTrees(tile.cx * FAR_BLOCKS, tile.cz * FAR_BLOCKS, FAR_BLOCKS, spec.farWoodStepM, batch);
+  fillFromBatch(tile, tile.layer.pools, FORM.farTree);
+}
+function fillTown(tile) {
+  const x0 = tile.cx * FIELD_M, z0 = tile.cz * FIELD_M;
+  planter.buildings(x0, z0, x0 + FIELD_M, z0 + FIELD_M, batch);
+  fillFromBatch(tile, tile.layer.pools, FORM.building);
+}
+
+// ---- layers and their tiles
+
+function makeLayer(name, tileM, rangeM, pools, fill, isTrees) {
+  return { name, tileM, rangeM, pools, fill, isTrees, tiles: new Map() };
+}
+
+function buildLayers() {
+  const { closeM, nearM, farM, townM } = spec;
+  const leaves = { wrap: 0.35, swayM: 0.010 };
+  if (closeM > 0) {
+    const material = makeSceneryMaterial({ ...leaves, fade: [-2, -1, closeM * FADE_FROM, closeM] });
+    const pools = [];
+    for (let k = 0; k < TREE_KINDS; k++) pools.push(makePool(treeGeometry(k, true), material, FIELD_M));
+    layers.push(makeLayer('close', FIELD_M, closeM, pools, fillNearTrees, true));
+  }
+  const nearIn = closeM > 0 ? [closeM * HANDOVER_FROM, closeM * HANDOVER_TO] : [-2, -1];
+  const near = makeSceneryMaterial({ ...leaves, fade: [nearIn[0], nearIn[1], nearM * FADE_FROM, nearM] });
+  const nearPools = [];
+  for (let k = 0; k < TREE_KINDS; k++) nearPools.push(makePool(treeGeometry(k, false), near, FIELD_M));
+  layers.push(makeLayer('near', FIELD_M, nearM, nearPools, fillNearTrees, true));
+  const far = makeSceneryMaterial({ wrap: 0.35, fade: [nearM * HANDOVER_FROM, nearM * HANDOVER_TO, farM * FADE_FROM, farM] });
+  layers.push(makeLayer('far', FIELD_M * FAR_BLOCKS, farM, [makePool(farTreeGeometry(), far, FIELD_M * FAR_BLOCKS)], fillFarTrees, true));
+  const walls = makeSceneryMaterial({ facade: true, sinkOnly: true, litShare: 0.07, litPower: 0.5, fade: [-2, -1, townM * FADE_FROM, townM] });
+  const townPools = buildingGeometries().map(geometry => makePool(geometry, walls, FIELD_M));
+  layers.push(makeLayer('town', FIELD_M, townM, townPools, fillTown, false));
+}
+
+const tileKey = (cx, cz) => (cx + 32768) * 65536 + (cz + 32768);
+
+/** How far a point is from a tile's square (0 inside it). */
+function tileDistance(layer, cx, cz, x, z) {
+  const size = layer.tileM;
+  const dx = Math.max(cx * size - x, 0, x - (cx + 1) * size);
+  const dz = Math.max(cz * size - z, 0, z - (cz + 1) * size);
+  return Math.hypot(dx, dz);
+}
+
+function emptyTile(tile) {
+  for (let i = 0; i < tile.meshes.length; i++) release(tile.meshes[i]);
+  tile.meshes.length = 0;
+  if (tile.filled) {
+    if (tile.layer.isTrees) stats.trees -= tile.instances; else stats.buildings -= tile.instances;
+    stats.triangles -= tile.triangles;
+  }
+  tile.instances = 0;
+  tile.triangles = 0;
+  tile.filled = false;
+}
+
+function dropTile(tile) {
+  emptyTile(tile);
+  tile.layer.tiles.delete(tile.key);
+  if (tile.queued) {
+    const at = queue.indexOf(tile);
+    queue[at] = queue[queue.length - 1];
+    queue.pop();
+    tile.queued = false;
+  }
+  spareTiles.push(tile);
+}
+
+/** Queues the tiles of a layer that have come within reach and drops the ones left behind. */
+function scanLayer(layer, x, z) {
+  const reach = layer.rangeM + LOAD_AHEAD_M;
+  const size = layer.tileM;
+  const cx1 = Math.floor((x + reach) / size), cz1 = Math.floor((z + reach) / size);
+  for (let cz = Math.floor((z - reach) / size); cz <= cz1; cz++) {
+    for (let cx = Math.floor((x - reach) / size); cx <= cx1; cx++) {
+      const key = tileKey(cx, cz);
+      if (layer.tiles.has(key) || tileDistance(layer, cx, cz, x, z) > reach) continue;
+      const tile = spareTiles.pop() || { meshes: [] };
+      tile.layer = layer; tile.key = key; tile.cx = cx; tile.cz = cz;
+      tile.filled = false; tile.queued = true; tile.instances = 0; tile.triangles = 0;
+      layer.tiles.set(key, tile);
+      queue.push(tile);
+    }
+  }
+  for (const tile of layer.tiles.values()) {
+    if (tileDistance(layer, tile.cx, tile.cz, x, z) > reach + KEEP_BEYOND_M) dropTile(tile);
+  }
+}
+
+/** Takes the nearest waiting tile out of the queue (or null). The queue is short: a plain search is enough. */
+function nextTile(x, z) {
+  let best = -1, bestD = Infinity;
+  for (let i = 0; i < queue.length; i++) {
+    const tile = queue[i];
+    // a layer with a short range goes first at the same distance: it is what the eye is closest to
+    const d = tileDistance(tile.layer, tile.cx, tile.cz, x, z) + tile.layer.rangeM * 0.1;
+    if (d < bestD) { bestD = d; best = i; }
+  }
+  if (best < 0) return null;
+  const tile = queue[best];
+  queue[best] = queue[queue.length - 1];
+  queue.pop();
+  tile.queued = false;
+  return tile;
+}
+
+function fillTile(tile) {
+  tile.layer.fill(tile);
+  tile.filled = true;
+  if (tile.layer.isTrees) stats.trees += tile.instances; else stats.buildings += tile.instances;
+  stats.triangles += tile.triangles;
+}
+
+/** Empties every tile so the land is planted again (the keep-clear circles round bases and landmarks changed). */
+function replant() {
+  for (const layer of layers) {
+    for (const tile of layer.tiles.values()) dropTile(tile);
+  }
+  lastX = Infinity;
+}
+
+// ---- bases and landmarks
+
+function showSites(x, z) {
+  for (let i = 0; i < sites.length; i++) {
+    const site = sites[i];
+    const d = Math.hypot(site.x - x, site.z - z);
+    for (let k = 0; k < site.solid.length; k++) site.solid[k].visible = d < SITE_RANGE_M;
+    if (site.lamps) site.lamps.visible = d < LAMP_RANGE_M;
+  }
+}
+
+function clearSites(list) {
+  for (const site of list) {
+    for (const mesh of site.solid) { gfx.scene.remove(mesh); mesh.geometry.dispose(); }
+    if (site.lamps) { gfx.scene.remove(site.lamps); site.lamps.geometry.dispose(); }
+    sites.splice(sites.indexOf(site), 1);
+  }
+}
+
+function addSites(list) {
+  for (const site of list) {
+    for (const mesh of site.solid) gfx.scene.add(mesh);
+    if (site.lamps) gfx.scene.add(site.lamps);
+    sites.push(site);
+  }
+  const circles = [];
+  for (const site of sites) circles.push(...site.keepOut);
+  planter.setKeepOut(circles);
+  replant();
+}
+
+// ---- the contract
+
+/** Builds the pools and materials. quality: 'high' | 'low'. Nothing stands anywhere until updateScenery runs. */
+export function initScenery(mapData, quality) {
+  map = mapData;
+  spec = QUALITY[quality] || QUALITY.high;
+  batch = makeBatch(BATCH_CAPACITY);
+  planter = createPlanter(map, textures.noise.image.data);
+  buildLayers();
+  ruinSites = buildRuins(map);
+  addSites(ruinSites);
+}
+
+/**
+ * Every frame, with the eye's place. Fills the tiles that have come into range, nearest first, for at most about
+ * two milliseconds; returns how many tiles still wait (0: everything in range stands).
+ */
+export function updateScenery(eyeX, eyeY, eyeZ) {
+  if (Math.abs(eyeX - lastX) > RESCAN_M || Math.abs(eyeZ - lastZ) > RESCAN_M) {
+    lastX = eyeX; lastZ = eyeZ;
+    for (let i = 0; i < layers.length; i++) scanLayer(layers[i], eyeX, eyeZ);
+    showSites(eyeX, eyeZ);
+  }
+  if (queue.length === 0) return 0;
+  const start = now();
+  do {
+    const tile = nextTile(eyeX, eyeZ);
+    if (!tile) break;
+    fillTile(tile);
+  } while (now() - start < FRAME_BUDGET_MS);
+  return queue.length;
+}
+
+/** bases: [{ id, name, kind: 'airbase' | 'farp', x, y, z, headingDeg }]. Builds each once; calling again replaces them. */
+export function setBases(bases) {
+  clearSites(baseSites);
+  baseSites = bases.map(base => buildBase(map, base));
+  addSites(baseSites);
+}
+
+/** assets: [{ id, kind: 'port' | 'bridge' | 'power', x, z }]. A landmark at each; calling again replaces them. */
+export function setAssets(assets) {
+  clearSites(assetSites);
+  assetSites = assets.map(asset => buildAsset(map, asset)).filter(Boolean);
+  addSites(assetSites);
+}
+
+/** Counts for the report: what stands now. drawCalls counts meshes switched on, before the camera culls any. */
+export function sceneryStats() {
+  let calls = 0, tiles = 0;
+  for (const layer of layers) {
+    tiles += layer.tiles.size;
+    for (const tile of layer.tiles.values()) calls += tile.meshes.length;
+  }
+  let siteTriangles = 0;
+  for (const site of sites) {
+    for (const mesh of site.solid) calls += mesh.visible ? 1 : 0;
+    calls += site.lamps && site.lamps.visible ? 1 : 0;
+    if (site.solid.length && site.solid[0].visible) siteTriangles += site.triangles;
+  }
+  stats.drawCalls = calls;
+  stats.siteTriangles = siteTriangles;
+  stats.tiles = tiles;
+  stats.queued = queue.length;
+  return stats;
+}
