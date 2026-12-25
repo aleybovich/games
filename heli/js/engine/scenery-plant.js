@@ -3,7 +3,7 @@
 // each function fills a batch of plain numbers that scenery.js turns into instances. The same tile always gives
 // the same batch.
 import { COVER } from '../model/mapdata.js';
-import { FIELD_M, BELT_WEST_MIN, BELT_NORTH_MIN, PLOT_M, hashAt } from '../model/pattern.js';
+import { TILE_M, PLOT_M, SEAM_HALF_M, hashAt, districtAt, districtOf, toU, toV, toX, toZ, beltOnLowU, beltOnLowV } from '../model/pattern.js';
 import { nextRandom, smoothstep, clamp } from '../model/rng.js';
 import { lonToX, latToZ } from '../model/geo.js';
 import { TREE, TREE_HALF_WIDTH, BUILDING, STOREY_M, SLAB_STOREYS, TOWER_STOREYS, TOWNHOUSE_STOREYS, SLAB_LENGTH_M, roofColor } from './scenery-geo.js';
@@ -17,6 +17,8 @@ const HOUSE_MIN_HASH = 0.35;          // the shader paints a roof on plots whose
 const HOUSE_SHIFT = 0.25;             // and shifts it by up to this share of a plot (terrain.js)
 const CORE_REACH_M = 170;             // "city core" is the built-up share averaged over about this far around
 const MARSH_STEP_M = 58;              // lone willows in the reed beds stand about this far apart
+const DISTRICT_PROBE_M = 220;         // a tile is asked this often which districts reach into it
+const BELT_REACH_M = 7;               // a belt's trees stand up to this far from its line
 // the Dnipro and its estuary as a line (lon, lat): south of it are the left-bank sands with their pine plantations
 const RIVER_LINE = [[31.40, 46.59], [32.30, 46.56], [32.62, 46.60], [33.37, 46.75], [33.60, 46.80]].map(p => [lonToX(p[0]), latToZ(p[1])]);
 
@@ -55,6 +57,7 @@ export function createPlanter(map, noise) {
   const seed = { seed: 1 };
   const plan = { kind: -1, x: 0, z: 0, sink: 0, turn: 0, wide: 1 };
   const roof = [0, 0, 0];
+  const district = {}, here = {}, districts = [];
   let keepOut = [];
 
   function noiseAt(x, z, periodM, c) {
@@ -112,13 +115,16 @@ export function createPlanter(map, noise) {
   }
 
   // ---- shelterbelts: a ragged double row along the block edges the shader paints dark
-  function belt(batch, cx, cz, alongZ, every, widen) {
-    seed.seed = (Math.imul(cx, 73856093) ^ Math.imul(cz, 19349663) ^ (alongZ ? 0x5bd1e995 : 0x2545f491)) | 0;
+  /** One belt: the low-u edge of block (cu, cv) of a district when `alongV`, else its low-v edge. Only the trees inside the box are kept. */
+  function belt(batch, d, cu, cv, alongV, every, widen, x0, z0, x1, z1) {
+    seed.seed = (Math.imul(cu, 73856093) ^ Math.imul(cv, 19349663) ^ Math.imul(d.id, 83492791) ^ (alongV ? 0x5bd1e995 : 0x2545f491)) | 0;
     const style = nextRandom(seed);
     const main = style < 0.42 ? TREE.acacia : style < 0.74 ? TREE.poplar : TREE.oak;
+    const length = alongV ? d.blockV : d.blockU;
     let t = nextRandom(seed) * 5, side = nextRandom(seed) < 0.5 ? 1 : -1, gap = 0, count = 0;
-    while (t < FIELD_M) {
-      // every number is drawn whether or not the tree is planted, so the far form's trees are the near form's
+    while (t < length) {
+      // every number is drawn whether or not the tree is planted, so the far form's trees are the near form's,
+      // and a belt cut by a tile's edge is the same belt on both sides of it
       const step = 7 + 3 * nextRandom(seed);
       const off = side * (1.6 + 4.2 * nextRandom(seed));
       const pick = nextRandom(seed), tall = nextRandom(seed), a = nextRandom(seed), b = nextRandom(seed);
@@ -129,17 +135,42 @@ export function createPlanter(map, noise) {
       if (gap > 0) { gap--; continue; }
       if (hole < 0.03) { gap = 1 + Math.floor(hole / 0.03 * 5); continue; }
       if (count++ % every !== 0) continue;
-      const x = alongZ ? cx * FIELD_M + off : cx * FIELD_M + along;
-      const z = alongZ ? cz * FIELD_M + along : cz * FIELD_M + off;
+      const u = alongV ? cu * d.blockU + off : cu * d.blockU + along;
+      const v = alongV ? cv * d.blockV + along : cv * d.blockV + off;
+      const x = toX(d, u, v), z = toZ(d, u, v);
+      if (x < x0 || x >= x1 || z < z0 || z >= z1) continue;
+      // the block ends where the next district begins
+      if (districtAt(x, z, here).id !== d.id || here.seamM < SEAM_HALF_M + 5) continue;
       if (map.coverAt(COVER.crop, x, z) < BELT_MIN_CROP || wetAt(x, z) > SHORE || builtAt(x, z) > TOWN_MIN_PAINT || keptOut(x, z, 6)) continue;
       const kind = pick < 0.80 ? main : pick < 0.90 ? TREE.oak : TREE.acacia;
       const h = kind === TREE.poplar ? 12 + 5 * tall : 9 + 5 * tall;
       tree(batch, kind, x, z, h, (0.85 + 0.35 * a) * widen, turn, a, b, 0);
     }
   }
-  function belts(batch, cx, cz, every, widen) {
-    if (hashAt(cx, cz, 2) >= BELT_WEST_MIN) belt(batch, cx, cz, true, every, widen);
-    if (hashAt(cx, cz, 3) >= BELT_NORTH_MIN - 1e-6) belt(batch, cx, cz, false, every, widen);
+  /** Every belt tree that stands in the box: for each district that reaches into it, the belts of its blocks there. */
+  function belts(batch, x0, z0, x1, z1, every, widen) {
+    const n = Math.ceil((x1 - x0) / DISTRICT_PROBE_M);
+    districts.length = 0;
+    for (let j = 0; j <= n; j++) {
+      for (let i = 0; i <= n; i++) {
+        const id = districtAt(x0 + (x1 - x0) * i / n, z0 + (z1 - z0) * j / n, here).id;
+        if (!districts.includes(id)) districts.push(id);
+      }
+    }
+    for (let k = 0; k < districts.length; k++) {
+      const d = districtOf(districts[k], district);
+      if (d.pivots) continue;
+      // the box's four corners in the district's own axes
+      const ua = toU(d, x0, z0), ub = toU(d, x1, z0), uc = toU(d, x0, z1), ud = toU(d, x1, z1);
+      const va = toV(d, x0, z0), vb = toV(d, x1, z0), vc = toV(d, x0, z1), vd = toV(d, x1, z1);
+      const cu1 = Math.floor((Math.max(ua, ub, uc, ud) + BELT_REACH_M) / d.blockU), cv1 = Math.floor((Math.max(va, vb, vc, vd) + BELT_REACH_M) / d.blockV);
+      for (let cv = Math.floor((Math.min(va, vb, vc, vd) - BELT_REACH_M) / d.blockV); cv <= cv1; cv++) {
+        for (let cu = Math.floor((Math.min(ua, ub, uc, ud) - BELT_REACH_M) / d.blockU); cu <= cu1; cu++) {
+          if (beltOnLowU(d, cu, cv)) belt(batch, d, cu, cv, true, every, widen, x0, z0, x1, z1);
+          if (beltOnLowV(d, cu, cv)) belt(batch, d, cu, cv, false, every, widen, x0, z0, x1, z1);
+        }
+      }
+    }
   }
 
   /** True when a point lies on the house the plot under it carries (with a little air round it). */
@@ -282,23 +313,21 @@ export function createPlanter(map, noise) {
     }
   }
 
-  /** The trees of field block (cx, cz) as they stand: belts, woods, yards, marsh. */
+  /** The trees of tile (cx, cz) as they stand: belts, woods, yards, marsh. */
   function nearTrees(cx, cz, woodStepM, batch) {
     batch.n = 0;
-    const x0 = cx * FIELD_M, z0 = cz * FIELD_M;
-    belts(batch, cx, cz, 1, 1);
-    woods(batch, x0, z0, x0 + FIELD_M, z0 + FIELD_M, woodStepM, 0);
-    yards(batch, x0, z0, x0 + FIELD_M, z0 + FIELD_M, 1, 1);
-    marshTrees(batch, x0, z0, x0 + FIELD_M, z0 + FIELD_M, 1);
+    const x0 = cx * TILE_M, z0 = cz * TILE_M;
+    belts(batch, x0, z0, x0 + TILE_M, z0 + TILE_M, 1, 1);
+    woods(batch, x0, z0, x0 + TILE_M, z0 + TILE_M, woodStepM, 0);
+    yards(batch, x0, z0, x0 + TILE_M, z0 + TILE_M, 1, 1);
+    marshTrees(batch, x0, z0, x0 + TILE_M, z0 + TILE_M, 1);
     return batch;
   }
-  /** The same land from far away over `blocks` x `blocks` field blocks: every other belt tree, a wood as clumps. */
+  /** The same land from far away over `blocks` x `blocks` tiles: every other belt tree, a wood as clumps. */
   function farTrees(cx, cz, blocks, woodStepM, batch) {
     batch.n = 0;
-    for (let j = 0; j < blocks; j++) {
-      for (let i = 0; i < blocks; i++) belts(batch, cx + i, cz + j, 2, 1.5);
-    }
-    const x0 = cx * FIELD_M, z0 = cz * FIELD_M, size = blocks * FIELD_M;
+    const x0 = cx * TILE_M, z0 = cz * TILE_M, size = blocks * TILE_M;
+    belts(batch, x0, z0, x0 + size, z0 + size, 2, 1.5);
     woods(batch, x0, z0, x0 + size, z0 + size, woodStepM, 0.40);
     yards(batch, x0, z0, x0 + size, z0 + size, 2, 1.4);
     marshTrees(batch, x0, z0, x0 + size, z0 + size, 1.3);

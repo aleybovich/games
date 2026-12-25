@@ -7,7 +7,7 @@
 import { THREE } from './three.js';
 import { gfx } from './gfx.js';
 import { textures } from './textures.js';
-import { FIELD_M } from '../model/pattern.js';
+import { TILE_M } from '../model/pattern.js';
 import { makeSceneryMaterial } from './scenery-shader.js';
 import { treeGeometry, farTreeGeometry, buildingGeometries, TREE_FAR_COLOR, TREE_HALF_WIDTH } from './scenery-geo.js';
 import { createPlanter, makeBatch } from './scenery-plant.js';
@@ -27,7 +27,7 @@ const RESCAN_M = 30;                  // the eye must move this far before the t
 const RECAST_M = 25;                  // and the circle of shadows this far before its casters are picked again
 const TREE_SHADE_M = 18, TOWN_SHADE_M = 45, SITE_SHADE_M = 60;     // the tallest of each: how long a shadow it can throw
 const FRAME_BUDGET_MS = 2;            // filling stops for this frame once it has taken this long
-const FAR_BLOCKS = 2;                 // a far tile is this many field blocks a side
+const FAR_BLOCKS = 2;                 // a far tile is this many near tiles a side
 const TREE_KINDS = 4, BUILDING_KINDS = 6;
 const SMALLEST_POOL_BITS = 5;         // pooled meshes hold 32, 64, 128... instances
 const BATCH_CAPACITY = 12000;
@@ -158,8 +158,8 @@ function fillFarTrees(tile) {
   fillFromBatch(tile, tile.layer.pools, FORM.farTree);
 }
 function fillTown(tile) {
-  const x0 = tile.cx * FIELD_M, z0 = tile.cz * FIELD_M;
-  planter.buildings(x0, z0, x0 + FIELD_M, z0 + FIELD_M, batch);
+  const x0 = tile.cx * TILE_M, z0 = tile.cz * TILE_M;
+  planter.buildings(x0, z0, x0 + TILE_M, z0 + TILE_M, batch);
   fillFromBatch(tile, tile.layer.pools, FORM.building);
 }
 
@@ -176,19 +176,19 @@ function buildLayers() {
   if (closeM > 0) {
     const material = makeSceneryMaterial({ ...leaves, fade: [-2, -1, closeM * FADE_FROM, closeM] });
     const pools = [];
-    for (let k = 0; k < TREE_KINDS; k++) pools.push(makePool(treeGeometry(k, true), material, FIELD_M));
-    layers.push(makeLayer('close', FIELD_M, closeM, pools, fillNearTrees, true, false));
+    for (let k = 0; k < TREE_KINDS; k++) pools.push(makePool(treeGeometry(k, true), material, TILE_M));
+    layers.push(makeLayer('close', TILE_M, closeM, pools, fillNearTrees, true, false));
   }
   const nearIn = closeM > 0 ? [closeM * HANDOVER_FROM, closeM * HANDOVER_TO] : [-2, -1];
   const near = makeSceneryMaterial({ ...leaves, fade: [nearIn[0], nearIn[1], nearM * FADE_FROM, nearM] });
   const nearPools = [];
-  for (let k = 0; k < TREE_KINDS; k++) nearPools.push(makePool(treeGeometry(k, false), near, FIELD_M));
-  layers.push(makeLayer('near', FIELD_M, nearM, nearPools, fillNearTrees, true, true));
+  for (let k = 0; k < TREE_KINDS; k++) nearPools.push(makePool(treeGeometry(k, false), near, TILE_M));
+  layers.push(makeLayer('near', TILE_M, nearM, nearPools, fillNearTrees, true, true));
   const far = makeSceneryMaterial({ wrap: 0.35, fade: [nearM * HANDOVER_FROM, nearM * HANDOVER_TO, farM * FADE_FROM, farM] });
-  layers.push(makeLayer('far', FIELD_M * FAR_BLOCKS, farM, [makePool(farTreeGeometry(), far, FIELD_M * FAR_BLOCKS)], fillFarTrees, true, false));
+  layers.push(makeLayer('far', TILE_M * FAR_BLOCKS, farM, [makePool(farTreeGeometry(), far, TILE_M * FAR_BLOCKS)], fillFarTrees, true, false));
   const walls = makeSceneryMaterial({ facade: true, sinkOnly: true, litShare: 0.07, litPower: 0.5, fade: [-2, -1, townM * FADE_FROM, townM] });
-  const townPools = buildingGeometries().map(geometry => makePool(geometry, walls, FIELD_M));
-  layers.push(makeLayer('town', FIELD_M, townM, townPools, fillTown, false, true));
+  const townPools = buildingGeometries().map(geometry => makePool(geometry, walls, TILE_M));
+  layers.push(makeLayer('town', TILE_M, townM, townPools, fillTown, false, true));
 }
 
 const tileKey = (cx, cz) => (cx + 32768) * 65536 + (cz + 32768);

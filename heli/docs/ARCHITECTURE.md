@@ -20,7 +20,7 @@ heli/
   js/model/                pure rules: no DOM, no three.js. Unit-tested in Node
     geo.js                 the map box, the grid, latitude/longitude to world metres
     mapdata.js             the map as numbers: heightAt, coverAt, isWater, isOccupied, lineOfSight
-    pattern.js             the ground pattern (fields, shelterbelts, plots) shared by shader and scenery
+    pattern.js             the ground pattern (districts, their fields, shelterbelts, plots) shared by shader and scenery
     places.js              real towns, things to defend, bases, enemy sites, where waves come in
     config.js              every number of the simulation, with units
     state.js               the shape of the simulation state (plain data)
@@ -43,7 +43,7 @@ heli/
     three.js               the one import of the library and its add-ons: `export const THREE`
     gfx.js                 renderer, HDR chain (bloom, grade, FXAA), quality, resize, lights
     env.js                 the sky's state and the shared uniform block; haze for every material
-    textures.js            generated noise and hash textures, map layers as textures
+    textures.js            generated noise, hash and ground-detail textures, map layers as textures
     shadow.js              the sun's shadows: three.js's shadow pass, and SHADOW_GLSL for the game's own shaders
     terrain.js             the ground and the water (nested grids, one fragment shader)
     sky.js                 dome, sun, moon, stars, cloud deck
@@ -275,6 +275,27 @@ shadows switched off the pass is not run at all and every shader skips its looks
 The ground is `terrain.js`: nested grids round the camera, each twice as coarse, heights read from
 the height picture in the vertex shader. A ring's odd vertices slide onto the even ones near its
 edge, where it meets the next ring, so there are no cracks. The fragment shader is the landscape.
+
+**The pattern of the country** is `model/pattern.js`, and the shader and the planter both follow it. The land is
+cut into districts about 3.6 km across (the cells round scattered points: `districtAt`). Each district has its
+own direction, its own size of field block (380 to 620 m, up to twice as long as wide) and its own numbering of
+blocks, so fields lie at every angle and no stretch is ruled like the next; about one district in nine is
+irrigated: square blocks with a circle in each. A block is cut into one to three strips, each a crop of its own
+(the hash table, read as a texture by the shader and by `hashAt` in the planter). A belt of trees stands on some
+block edges (`beltOnLowU`, `beltOnLowV`), a track runs along every edge, and a strip of grass with a track
+divides two districts. The shader does the district's sums per pixel in whole-number GLSL (`PATTERN_GLSL`:
+`ihash` is `pattern.js: ihash` bit for bit), which is why a tree stands on its painted belt. Whether a field is
+cropland at all is asked of the land cover at the field's middle, so a field ends at its own edge.
+
+What the shader paints on that, nearest first: rows and furrows along each strip (and round a circle), whose
+sides catch a low sun; the swaths of the last machine; thin stands with soil showing; the small things of the
+ground from one generated detail picture laid twice (along the rows, and across the country at another size);
+tracks with two ruts. Everything thin is drawn by how much of the pixel it covers (`cover1`), measured along the
+district's own axes, so a belt or a track that runs away from the eye stays a line to the horizon and one that
+lies across the view melts into its field without flickering. A belt beyond the reach of the real shadows gets
+its long shadow painted across the field from the sun's direction. Texture looks per ground pixel: 23 for land
+(4 map layers, the field's middle, 7 noise, 5 hash, 2 detail, 3 cloud, 1 shadow or 4 on the soft setting), 5
+more on water.
 
 Models (`models.js`) are built in code from a small toolkit, nose along −z. `makeModel(kind)`
 returns a `THREE.Group` whose `userData.parts` names what moves (`rotor`, `tailRotor`, `turret`,
