@@ -15,7 +15,7 @@ const REACH_M = { high: 34000, low: 24000 };      // clouds are drawn out to her
 const FADE_FROM = 0.7;                // of the reach: from there on they thin away
 const REFILL_M = 2500;                // the field is read again when the eye has moved this far over it
 const SORT_M = 150;                   // and the puffs are put in order again, far to near, when it has moved this far
-const MAX_PUFFS = 2560;
+const MAX_PUFFS = 4096;
 const THIN_BELOW = 0.14;              // where the field is thinner than this there is no cloud at all
 const PUFF_M = [620, 1080];           // a puff's radius, for a cloud of middling size
 const TILE = 128, TILES = 2;          // the puffs' pictures: four of them, in one square texture
