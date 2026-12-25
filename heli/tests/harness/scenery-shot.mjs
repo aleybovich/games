@@ -4,6 +4,7 @@
 //   --no-sites       leave out the bases and landmarks
 //   --stats          print what stands and what the frame drew
 //   xvfb-run -a node tests/harness/scenery-shot.mjs out.png --lat 46.80 --lon 31.60 --alt 40 --heading 300 --pitch -4 --hour 19.4
+import fs from 'node:fs';
 import { createOffscreen, loadPictures } from './offscreen.mjs';
 
 const args = process.argv.slice(2);
@@ -28,7 +29,7 @@ applyQuality(args.includes('--low') ? 'low' : 'high');
 initTextures();
 initTerrain(map, gfx.quality);
 initSky();
-initScenery(map, gfx.quality);
+initScenery(map, gfx.quality, JSON.parse(fs.readFileSync(new URL('../../data/lines.json', import.meta.url), 'utf8')));
 if (!args.includes('--no-sites')) {
   setBases(BASES.map(base => ({ ...base, y: map.heightAt(base.x, base.z) })));
   setAssets(ASSETS);

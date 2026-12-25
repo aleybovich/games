@@ -64,6 +64,13 @@ async function loadMap() {
   }));
   return createMapData(pictures);
 }
+/** The main roads and railways (the towns' streets follow them); without them the towns still stand. */
+async function loadLines() {
+  try {
+    const reply = await fetch('data/lines.json');
+    return reply.ok ? await reply.json() : null;
+  } catch (error) { return null; }
+}
 
 /** Lets the page paint the progress line between two pieces of building. */
 const breathe = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -97,11 +104,13 @@ async function boot() {
   game.career = loadCareer(storage);
   try { initGfx($('#gl')); applyQuality(game.settings.quality); } catch (error) { console.error(error); showFatal(); return; }
   setLoading(0.02, 'Unfolding the map');
+  const lines = loadLines();
   try { game.map = await loadMap(); } catch (error) { console.error(error); showFatal('The map could not be loaded. Check the connection and reload the page.'); return; }
+  const roads = await lines;
   await build([
     ['Growing the fields', () => { initTextures(); initTerrain(game.map, gfx.quality); initSky(); }],
     ['Building the towns', () => {
-      initScenery(game.map, gfx.quality);
+      initScenery(game.map, gfx.quality, roads);
       setBases(BASES.map(base => ({ ...base, y: game.map.heightAt(base.x, base.z) })));
       setAssets(ASSETS);
     }],

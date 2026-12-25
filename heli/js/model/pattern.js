@@ -25,6 +25,12 @@ export function hashAt(cx, cz, c) {
   return makeHashBytes()[(wrap(cz) * HASH_SIZE + wrap(cx)) * 4 + c] / 255;
 }
 export const fieldCell = v => Math.floor(v / FIELD_M);
+/** A number 0..1 from two whole numbers and a salt: the same on every call and every device, with no table behind it. */
+export function cellHash(i, j, salt) {
+  let h = Math.imul(i, 374761393) ^ Math.imul(j, 668265263) ^ Math.imul(salt, 1274126177);
+  h = Math.imul(h ^ (h >>> 13), 1103515245);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
 /** True when the block whose west edge is the line x = cx * FIELD_M carries a shelterbelt along that edge. */
 export function beltOnWestEdge(cx, cz) {
   return hashAt(cx, cz, 2) > BELT_WEST_MIN;

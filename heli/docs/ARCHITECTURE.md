@@ -21,6 +21,8 @@ heli/
     geo.js                 the map box, the grid, latitude/longitude to world metres
     mapdata.js             the map as numbers: heightAt, coverAt, isWater, isOccupied, lineOfSight
     pattern.js             the ground pattern (fields, shelterbelts, plots) shared by shader and scenery
+    streets.js             the street grid of every town: one direction per quarter, taken from the main roads
+    town.js                what stands in each block of that grid: the kinds of building, zones, far boxes
     places.js              real towns, things to defend, bases, enemy sites, where waves come in
     config.js              every number of the simulation, with units
     state.js               the shape of the simulation state (plain data)
@@ -47,7 +49,10 @@ heli/
     terrain.js             the ground and the water (nested grids, one fragment shader)
     sky.js                 dome, sun, moon, stars, cloud deck
     scenery.js             trees, buildings, bases, landmarks near the camera: tiles, pools, the frame budget
-    scenery-geo.js         their shapes; -plant where they stand; -shader their material; -sites bases and landmarks
+    scenery-geo.js         the shape kit and the trees; -plant where things stand; -shader their material
+    scenery-town.js        the twenty kinds of building as shapes, and their colours
+    scenery-facade.js      what the wall shader draws on them: windows, balconies, doors, lit rooms (GLSL)
+    scenery-sites.js       bases and landmarks
     models.js              every aircraft, vehicle and missile, built in code: the entry (makeModel, animateModel)
     models-kit.js          the shape toolkit; models-paint.js the painted skins; -mi24 -air -ground -shots the shapes
     particles.js           pooled point sprites: fire, smoke, sparks, spray
@@ -143,7 +148,8 @@ Water is not a separate surface: a water cell's height is its water level (0 for
 everything joined to it, its own level for a pond), and the terrain shader paints water where the
 water share passes one half. So one mesh draws land, sea and every river, and
 `mapdata.heightAt(x, z)` is the surface a wheel or a hull meets. `lines.json` holds the main
-roads and railways as longitude/latitude polylines for the tactical map.
+roads and railways as longitude/latitude polylines, for the tactical map and for the towns
+(`main.js` loads it once more for them: their streets follow the roads, industry the railway).
 
 Sources and credits: Mapzen/Tilezen terrain tiles (SRTM, GMTED2010, ETOPO1); ESA WorldCover 2021
 (CC BY 4.0); DeepStateMap; Natural Earth.
@@ -283,6 +289,42 @@ is brighter than white there. A change of quality builds the chain again and fre
 The ground is `terrain.js`: nested grids round the camera, each twice as coarse, heights read from
 the height picture in the vertex shader. A ring's odd vertices slide onto the even ones near its
 edge, where it meets the next ring, so there are no cracks. The fragment shader is the landscape.
+
+### Towns
+
+A town is a rule, not data, in two pure files that the scenery asks and the ground may ask too.
+
+`model/streets.js` cuts the land into quarters of 880 m. Each has one direction of streets, a
+whole number of 15° steps (`turnAt`): a named village or town takes it from its main road, other
+quarters share one in squares of three by three, from the nearest main road or else by chance.
+Inside a quarter the streets are a square grid of 104 m blocks, measured from the map's origin
+(`gridU`, `gridV`), so neighbours with the same direction share one unbroken grid.
+`turnBytes()` gives every quarter's direction as one byte, for a shader that wants to draw the
+same streets.
+
+`model/town.js` says what stands in a block. `zoneAt` picks the block's kind from the built-up
+share round it, the named town it belongs to and how far from its middle, the railway, a port or
+power plant, and a slow noise that gives a city districts: village, suburb, old town, centre,
+five-storey flats, nine-storey flats, industry. Each zone has its layouts (lots with a house
+behind a fence along the two streets; old houses wall to wall round a courtyard; slabs round a
+yard with garages; sheds and silos). A church, school, shop, market, house of culture, water
+tower or boiler house takes one block per square of its own size, and a named town has its own
+at set places. `put` refuses anything that overlaps, is not on painted town, stands in water, on
+a main road or railway, on a base or landmark, or on ground too steep. `SPEC` holds each kind's
+footprint, storeys and far boxes. Blocks are worked out when asked for and kept in a small table
+of records (typed arrays made once), so filling a tile allocates nothing.
+
+`scenery-plant.js` asks `buildingsIn` for a tile and `skylineIn` for a far tile;
+`scenery-town.js` holds the shapes, in `KIND` order, each on y = 0 with its front toward −z. A
+shape models only what changes a silhouette. Every face carries a style number (`aStyle`,
+`STYLE` in `scenery-facade.js`) and window coordinates (bays across, storeys up); the wall shader
+draws windows, balconies, doors, shop fronts, garage doors, workshop glazing and tall church
+windows from them, melts them into an average tone where they would be smaller than a pixel, and
+lights some rooms at night. A building with fewer storeys is the same shape stood lower: the
+count of sunk storeys rides in the instance colour's red (`SINK_STEP` per storey) so the shader
+still counts window rows from the ground. Beyond the buildings' range the `skyline` layer draws
+the tall ones (and each street side of an old block) as plain boxes with the same wall pattern,
+one instanced box kind in tiles of 880 m.
 
 Models (`models.js`) are built in code from a small toolkit, nose along −z. `makeModel(kind)`
 returns a `THREE.Group` whose `userData.parts` names what moves (`rotor`, `tailRotor`, `turret`,
