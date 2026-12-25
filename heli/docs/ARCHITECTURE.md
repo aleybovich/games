@@ -31,7 +31,7 @@ heli/
     air-ai.js              drones, cruise missiles, enemy helicopters
     ground-ai.js           air defence, vehicles, boats
     radar.js               what friendly radar sees, ground control's calls
-    missions.js            the missions: who comes from where, objectives, win and loss
+    missions.js            the missions: who comes from where, objectives, win and loss, the hour and the weather
     rewind.js              the last 30 seconds: snapshots, replay poses, going back
     career.js              the save and the settings
     install.js             an iPhone's steps for adding the game to the Home Screen
@@ -41,10 +41,12 @@ heli/
   js/engine/               drawing: three.js only, no rules
     three.js               the one import of the library and its add-ons: `export const THREE`
     gfx.js                 renderer, HDR chain (bloom, grade, FXAA), quality, resize, lights
-    env.js                 the sky's state and the shared uniform block; haze for every material
+    env.js                 the sky's state and the shared uniform block; haze and mist for every material
+    moods.js               the weathers: one row of numbers each for the sky, the haze, the light and the grade
     textures.js            generated noise and hash textures, map layers as textures
     terrain.js             the ground and the water (nested grids, one fragment shader)
-    sky.js                 dome, sun, moon, stars, cloud deck
+    sky.js                 the dome: gradient, sun and glare, moon, stars, towns' glow, high cloud, a closed deck
+    clouds.js              the heaped clouds: puffs that face the eye, standing where the cloud field is thick
     scenery.js             trees, buildings, bases, landmarks near the camera: tiles, pools, the frame budget
     scenery-geo.js         their shapes; -plant where they stand; -shader their material; -sites bases and landmarks
     models.js              every aircraft, vehicle and missile, built in code: the entry (makeModel, animateModel)
@@ -191,6 +193,11 @@ screens, then empties the list. Every event is `{ type, ... }`:
 | `objective` | `index`, `done`, `failed` | an objective changed |
 | `end` | `result` ('won' 'lost'), `reason` | the mission is over |
 
+A mission's row in `missions.js: MISSIONS` is data for the screens and the engine: `hour` (the time
+of day the sortie starts at; the clock runs on from there) and `sky`, the name of its weather in
+`engine/moods.js`. The simulation knows nothing of the weather: it changes what is seen, not what
+happens.
+
 **Rewind** (`model/rewind.js`): `createHistory()`, `record(history, state)` every step (it keeps a
 JSON snapshot every `REWIND.SNAPSHOT_EVERY_S` for `REWIND.SECONDS`), `span(history)` →
 `{ from, to }` in sim seconds, `poseAt(history, t)` → an interpolated light copy
@@ -224,13 +231,50 @@ the booked sortie out of the career again and forgets what came after.
 ## 7. The engine
 
 `gfx.js` owns the renderer and the chain: scene → bloom (high only) → grade (exposure, filmic
-tone map, vignette, grain) → FXAA (high only). `env.js` holds the sky's state for a time of day
-and writes it into `envBlock`, one array every shader reads as `uniform vec4 uEnv[12]`
-(`ENV_GLSL` names the slots and gives `skyBase`, `applyHaze`). `installHaze()` swaps three.js's
+tone map, the weather's cast, vignette, grain) → FXAA (high only). `env.js` holds the sky's state
+for a time of day and a weather, and writes it into `envBlock`, one array every shader reads as
+`uniform vec4 uEnv[12]` (`ENV_GLSL` names the slots and gives `skyBase`, `applyHaze`; slot 11
+holds the mist, its other two numbers are free). `installHaze()` swaps three.js's
 fog chunks for the same haze and hands every built-in material the block, so a
 `MeshStandardMaterial` fades into the distance exactly like the ground. Any custom
 `ShaderMaterial` includes `ENV_GLSL`, takes `uEnv: envUniform()` and ends with
 `col = applyHaze(col, worldPosition)`.
+
+**The sky.** A mission names its weather (`missions.js: sky`) and `moods.js` has the row for it:
+how much heaped cloud and at what height, high cloud, a closed deck, haze, mist, how much sun
+gets through, the cast and colourfulness of the finished picture. `loop.js` hands the name to
+`env.js: setMood` (the title flies in `golden`); `setHour` then works out everything from the hour
+and the row, so the sky, the haze, the lights and the grade cannot disagree: the sky's two colours
+(greys under a closed deck), the key light for the ground, the light the clouds still have when
+the ground has lost the sun (`lightAloft`), the exposure. A new weather is a new row; a new
+number in the rows is read in `setHour`, and a unit test keeps the rows whole and every mission's
+name in the table.
+
+- The haze is two layers of the same law (`hazeAmount`): the haze of distance, thinning over
+  1,500 m, and mist thinning over 32 m, which therefore lies on the water and the low ground and
+  leaves the steppe standing out of it. Both take the sky's colour toward the horizon.
+- `sky.js` draws the dome in one pass: the gradient, the sun's disc (bright enough to bloom) with
+  a glare that does not need the bloom, the moon, stars, the towns' glow by night
+  (`model/places.js`: the four strongest from where the eye is), thin high cloud at 9 km and, in
+  an overcast, a closed deck. The last two are flat patterns on planes over the eye: right for
+  cloud that is flat and out of reach, and two reads of the noise texture each. Everything on the
+  dome sinks into the same haze toward the horizon that the ground fades into, so the two meet
+  without a seam. A star is drawn round and a pixel and a half wide whatever the screen: one
+  smaller than a pixel flickers as the view turns.
+- `clouds.js` draws the heaped clouds one can fly among: each a handful of puffs, octagons that
+  turn to face the eye, drawn far to near with one texture read each (a generated picture of a
+  lumpy ball: which way its surface faces, how thick it is, how much is there). A puff is shaded
+  mostly as part of its whole cloud (lit on the sun's side and on top, grey underneath, dark
+  against the light) and a little as itself, and is cut flat at its cloud's base. Clouds stand
+  where the cloud field is thick: `env.js: cloudField` in GLSL, which the ground and the scenery
+  read for cloud shadows, and the same numbers on the CPU (`CLOUD_FIELD_M`, `cloudThickness`),
+  so a shadow lies under a cloud and both drift together. The field's three patterns repeat at
+  41, 9.7 and 2.3 km: no common multiple, no tiling. The puffs are sorted again when the eye has
+  moved 150 m and the field is read again when it has moved 2.5 km. On low quality they are drawn
+  out to 24 km instead of 34.
+- What a pixel of sky costs in texture reads: two for the high cloud (none in a weather without
+  it), two more under a closed deck, two more by night for the stars, and one for each puff over
+  it (two to six inside a cloud, none in clear air). There is no marching through the cloud.
 
 The picture was tuned on three.js r128. Where r188 would draw it differently, `gfx.js` keeps it as
 tuned, each in a small named function that says why:

@@ -45,7 +45,8 @@ vec3 stars(vec3 d){
   float det=gx.x*gy.y-gy.x*gx.y;
   vec2 px=vec2(gy.y*off.x-gy.x*off.y,gx.x*off.y-gx.y*off.x)/(abs(det)<1e-9?1e-9:det);
   // most cells are empty: a few bright stars, a scatter of middling ones, faint dust between
-  float bright=pow(h.z,60.0)*3.2+pow(h.z,14.0)*0.09+step(0.85,h.w)*0.006;
+  // (none so bright that it would shine through the thin edge of a cloud drawn over it)
+  float bright=pow(h.z,60.0)*0.9+pow(h.z,14.0)*0.07+step(0.85,h.w)*0.006;
   float star=exp(-dot(px,px)*(2.2-1.0*min(bright,1.0)));
   vec3 col=mix(vec3(0.75,0.85,1.0),vec3(1.0,0.86,0.70),h.x)*star*bright*0.60;
   // the Milky Way: a pale band of noise across the south
@@ -92,10 +93,10 @@ void main(){
     vec2 hp=EYE.xz+d.xz*((${HIGH_CLOUD_M.toFixed(1)}-EYE.y)/(up+0.05))+TIME*vec2(16.0,-7.0);
     hp=vec2(hp.x*0.83+hp.y*0.56,hp.y*0.83-hp.x*0.56);
     float broad=texture2D(tNoise,hp*vec2(1.0/67000.0,1.0/31000.0)).r;
-    float fibre=texture2D(tNoise,hp*vec2(1.0/23000.0,1.0/6500.0)+broad*0.4).b;
+    float fibre=texture2D(tNoise,hp*vec2(1.0/52000.0,1.0/21000.0)+broad*0.18).a;
     // soft patches of it, combed into fibres inside them
     float lo=0.86-uSky.x*0.62;
-    float dens=smoothstep(lo,lo+0.50,broad)*(0.30+0.70*smoothstep(0.22,0.80,fibre));
+    float dens=smoothstep(lo,lo+0.50,broad)*(0.22+0.78*smoothstep(0.12,0.88,fibre));
     vec3 streak=uHighLight*(0.34+0.30*fibre+0.9*mu8)+AMB_SKY*0.9;
     col=mix(col,streak,dens*0.62*smoothstep(0.0,0.10,d.y));
   }
@@ -103,8 +104,8 @@ void main(){
   // a closed deck: its underside, lighter where it is thin and darker where it is heavy, a pale patch for the sun
   if(uSky.y>0.003){
     vec2 op=EYE.xz+CLOUD_SHIFT*1.6+d.xz*(uSky.w/(up+0.07));
-    float body=texture2D(tNoise,op/26000.0).r*0.62+texture2D(tNoise,op/6100.0+0.21).g*0.38;
-    vec3 deck=skyBase(d)*(0.66+0.74*smoothstep(0.18,0.84,body))+uDeckLight*(mu8*0.5+pow(mu64,2.0)*1.4);
+    float body=texture2D(tNoise,op/26000.0).r*0.60+texture2D(tNoise,op/6100.0+0.21).g*0.40;
+    vec3 deck=skyBase(d)*(0.52+1.02*smoothstep(0.24,0.80,body))+uDeckLight*(mu8*0.5+pow(mu64,2.0)*1.4);
     col=mix(col,deck,uSky.y*smoothstep(-0.01,0.03,d.y));
   }
 
