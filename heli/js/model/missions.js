@@ -69,7 +69,7 @@ export const MISSIONS = [
     summary: 'Destroy the drone launchers, the radar and the depot on the spit, under a Tor.',
     briefing: [
       'The drones that hit Ochakiv are launched from Kinburn Spit, just across the water from the town. Destroy the three launchers, the surveillance radar and the ammunition dump.',
-      'A Tor-M2 guards them. Its radar cannot see you below about 28 metres: cross the estuary on the deck, and if the warning receiver goes to TRACK, get lower or turn away. A Shturm reaches 5 km; the target must stay in front of you until it hits.',
+      'A Tor-M2 guards them. Its radar cannot see you below about 28 metres: cross the estuary on the deck, and if the warning receiver says RADAR LOCK, get lower or turn away. A Shturm reaches 5 km; the target must stay in front of you until it hits.',
       'Expect a pair of Ka-52s from the east about four minutes after your first shot. Be done by then, or meet them with R-60s.',
     ],
   },

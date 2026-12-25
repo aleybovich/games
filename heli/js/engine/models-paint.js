@@ -320,6 +320,7 @@ export function initPaint() {
   mats.glass = withBounce(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.1, metalness: 0.0 }));
   // lamps and hot nozzles: plain light, brighter than white so the bloom picks them up
   mats.lamp = new THREE.MeshBasicMaterial({ vertexColors: true });
+  mats.lamp.name = 'lamp';
   mats.disc5 = blur(5);
   mats.disc3 = blur(3);
   // stood on edge it takes a low sun full in the face, so it is painted much darker
@@ -360,4 +361,10 @@ export function propeller(name, at, radius, blades, radS, material, colour = PRO
   prop.add(blurDisc(radius, 16, 'z', blades === 2 ? mats.disc2 : mats.disc3));
   prop.userData.spin = { axis: 'z', radS, drive: 'prop' };
   return prop;
+}
+
+const LAMP_AT_NIGHT = 0.22;           // the night exposure is seven times the day's: lamps come down so they keep their colour
+/** Every frame, with how much night it is (0..1). */
+export function dimLamps(night) {
+  if (mats.lamp) mats.lamp.color.setScalar(1 + (LAMP_AT_NIGHT - 1) * night);
 }

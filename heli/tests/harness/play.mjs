@@ -24,7 +24,7 @@ const drawFrames = count => { for (let i = 0; i < count; i++) frameOnce(FRAME); 
 const LEAD_S = 0.4;
 page.settle();
 drawFrames(3);
-await save(`${dir}/title.png`);
+await save(`${dir}/title-${mission}.png`);
 say('title drawn');
 emit('cmd:start', mission);
 const pilot = createPilot({ lowM: Number(option('low', 0)) });

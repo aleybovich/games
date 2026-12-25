@@ -1114,6 +1114,42 @@ function paintReplay(L, game) {
   g.fill();
   text(memo(19, tenths, asReplay), cx + 6, b.y + 19, C.ink, F.replay, 'center');
 }
+const HUNTING_SHOTS = { samRadar: 'RADAR MISSILE', samIr: 'HEAT SEEKER', r60ru: 'R-60' };
+const REPLAY_MARK_RANGE_M = 9000;
+const farFrom = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+/** What was after the helicopter, named: a red diamond on every missile, a bracket on whoever stood near enough to matter. */
+function paintHunters(L, pose, project) {
+  const heli = pose.heli;
+  nextSlot = FIXED_SLOTS;
+  for (const ent of pose.ents) {
+    if (!ent.alive || ent.side !== 'ru') continue;
+    const distance = farFrom(ent, heli);
+    if (distance > REPLAY_MARK_RANGE_M) continue;
+    project(ent.x, ent.y, ent.z, P);
+    if (!onScreen(P, L, 20)) continue;
+    g.strokeStyle = C.amber;
+    g.lineWidth = 1.2;
+    g.strokeRect(P.x - 8, P.y - 8, 16, 16);
+    label((AIR[ent.kind] || GROUND[ent.kind]).name + '  ' + asDistance(distanceKey(distance)), P.x, P.y - 13, C.amber, F.mono, 'center');
+  }
+  let nearest = null, nearestM = Infinity;
+  for (const shot of pose.shots) {
+    const distance = farFrom(shot, heli);
+    if (HUNTING_SHOTS[shot.kind] && distance < nearestM) {
+      nearest = shot;
+      nearestM = distance;
+    }
+  }
+  for (const shot of pose.shots) {
+    const name = HUNTING_SHOTS[shot.kind];
+    if (!name) continue;
+    project(shot.x, shot.y, shot.z, P);
+    if (!onScreen(P, L, 10)) continue;
+    diamondPath(P.x, P.y, 10);
+    stroke(C.red, 2);
+    if (shot === nearest) label(name + '  ' + asDistance(distanceKey(nearestM)), P.x, P.y + 25, C.red, F.mono, 'center');
+  }
+}
 
 /**
  * Paints the whole HUD.
@@ -1128,6 +1164,8 @@ export function paintHud(context, layout, game, project, time) {
   g = context;
   const L = layout, sim = game.sim;
   if (game.mode === 'replay') {
+    labelZoom = L.zoom || 1;
+    if (game.replay.pose) paintHunters(L, game.replay.pose, project);
     paintReplay(L, game);
     return;
   }

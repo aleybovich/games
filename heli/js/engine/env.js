@@ -13,6 +13,7 @@ const MOON_DIR = new THREE.Vector3(-0.45, 0.62, 0.64).normalize();
 const CLOUD_ALT_M = 2300;
 const SUN_POWER = 3.0;
 const MOON_POWER = 0.16;
+const DUSK_LIFT = 0.7;
 const DAY_EXPOSURE = 0.62, NIGHT_EXPOSURE = 4.2;
 
 // sky colours (linear) at four sun heights; between them they blend
@@ -81,7 +82,9 @@ export function setHour(hour) {
   const low = 1 - smoothstep(0.02, 0.30, Math.abs(s));
   env.glow.setRGB(1.0, 0.50, 0.20).multiplyScalar(1.6 * low * (1 - env.night));
   env.fogDensity = lerp(0.000042, 0.000070, low) * env.haze;
-  env.exposure = lerp(DAY_EXPOSURE, NIGHT_EXPOSURE, env.night);
+  // the eye opens up as the sun goes, before night has quite come
+  const dusk = smoothstep(-0.16, -0.04, s) * (1 - smoothstep(-0.04, 0.10, s));
+  env.exposure = lerp(DAY_EXPOSURE, NIGHT_EXPOSURE, env.night) * (1 + DUSK_LIFT * dusk);
 }
 
 /** Copies the state into the block the shaders read. Call once a frame, after the camera has moved. */

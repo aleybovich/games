@@ -198,7 +198,10 @@ void main(){
     // gusts: patches of rougher and smoother water, kilometres across
     float gust=0.55+0.9*n1.r*wc.r;
     float chop=0.26*(0.35+0.65*smoothstep(0.0,0.12,nr.b))*gust;
-    vec3 Nw=normalize(vec3((wa.g+wb.g-1.0)*chop+(wc.g-0.5)*0.10,1.0,(wa.b+wb.b-1.0)*chop+(wc.b-0.5)*0.10));
+    // each size of wave fades out before its repeats could draw a grid on the far water
+    float fineK=1.0-smoothstep(120.0,700.0,dist),midK=1.0-smoothstep(500.0,3200.0,dist);
+    vec2 ripple=(wa.gb-0.5)*midK+(wb.gb-0.5)*fineK;
+    vec3 Nw=normalize(vec3(ripple.x*chop+(wc.g-0.5)*0.13,1.0,ripple.y*chop+(wc.b-0.5)*0.13));
     float fres=0.02+0.98*pow(1.0-max(dot(V,Nw),0.0),5.0);
     vec3 R=reflect(-V,Nw);
     R.y=abs(R.y);
@@ -207,7 +210,8 @@ void main(){
     vec3 shallow=mix(lin(vec3(0.28,0.42,0.34)),lin(vec3(0.20,0.47,0.50)),smoothstep(0.02,0.3,nr.b));
     vec3 body=mix(shallow,lin(vec3(0.05,0.17,0.27)),depth)*(AMB_SKY*1.4+SUN_COL*0.16*sunlit);
     vec3 Hh=normalize(V+SUN_DIR);
-    float glint=pow(max(dot(Nw,Hh),0.0),260.0)*9.0+pow(max(dot(Nw,Hh),0.0),40.0)*0.25;
+    // the glitter path; the moon's is fainter than its light would make it, or the night exposure burns it white
+    float glint=(pow(max(dot(Nw,Hh),0.0),260.0)*9.0+pow(max(dot(Nw,Hh),0.0),40.0)*0.25)*mix(1.0,0.22,NIGHT);
     vec3 sea=mix(body,refl,fres)+SUN_COL*glint*sunlit;
     // a line of foam where waves meet the shore
     float lap=(1.0-smoothstep(0.5,0.5+wEdge*2.0+0.035,w))*smoothstep(0.35,0.75,wa.r+0.25*sin(TIME*0.7+wc.r*20.0));

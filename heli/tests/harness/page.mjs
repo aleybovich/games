@@ -129,7 +129,7 @@ export async function openGame({ width = 1280, height = 720, touch = false, sett
   doc.body = doc.querySelector('body');
   doc.documentElement = doc.querySelector('html');
   doc.querySelector('#gl').getContext = () => screen.gl;
-  screen.gl.canvas = doc.querySelector('#gl');
+  Object.defineProperty(screen.gl, 'canvas', { configurable: true, writable: true, value: doc.querySelector('#gl') });
   const kept = new Map([['shahedhunter.settings.v1', JSON.stringify({ quality: 'high', sound: false, ...settings })]]);
   Object.assign(globalThis, {
     document: doc, innerWidth: width, innerHeight: height, devicePixelRatio: 1,

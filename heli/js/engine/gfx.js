@@ -10,7 +10,7 @@ const MIN_SIDEWAYS_FOV = 50;   // degrees: on an upright phone the view is widen
 const MAX_FOV = 92;
 const NEAR_M = 1;
 const FAR_M = 240000;
-const BLOOM_STRENGTH = 0.55, BLOOM_RADIUS = 0.6, BLOOM_THRESHOLD = 2.4;
+const BLOOM_STRENGTH = 0.4, BLOOM_RADIUS = 0.6, BLOOM_THRESHOLD = 2.4;
 
 /** The resting field of view (vertical, degrees) for the window as it is. */
 export function baseFov() {

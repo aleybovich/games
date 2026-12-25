@@ -147,6 +147,7 @@ const HOW_TOUCH = [
   ['Radar', 'RADAR means you are being looked at, RADAR LOCK that a missile is coming. Get down below about 25 metres, or put a hill or a bank between you.'],
   ['Landing and rearming', 'Within 2.5 km of a base a [Land] button appears: tap it and the helicopter lands itself. Half a minute on the pad puts back weapons, fuel and hull.'],
   ['The map', '[Map] shows contacts, bases and air defence. Tap one to steer to it. Tap the round radar scope to change its range.'],
+  ['Long legs', 'With no enemy near, [Time ×4] runs the clock four times as fast. It stops by itself when something comes up.'],
   ['Hit or crashed?', 'Tap [Rewind 30 s] to watch what happened, then take over at any moment and fly on from there.'],
 ];
 const HOW_KEYS = [
@@ -160,14 +161,20 @@ const HOW_KEYS = [
   ['Radar', 'RADAR means you are being looked at, RADAR LOCK that a missile is coming. Get down below about 25 metres, or put a hill or a bank between you.'],
   ['Landing and rearming', 'Within 2.5 km of a base press [L] and the helicopter lands itself. Half a minute on the pad puts back weapons, fuel and hull.'],
   ['The map', '[N] shows contacts, bases and air defence. Click one to steer to it. [Z] changes the range of the radar scope, [V] the view.'],
+  ['Long legs', 'With no enemy near, [C] runs the clock four times as fast. It stops by itself when something comes up.'],
   ['Hit or crashed?', '[Backspace] shows the last 30 seconds. Take over at any moment and fly on from there.'],
   ['Pause', '[Esc] or [P].'],
 ];
+// the licences of the map data ask for these words
+const CREDITS = 'Real map: elevation from Mapzen / Tilezen terrain tiles (SRTM, GMTED2010, ETOPO1). Land cover © ESA WorldCover project 2021, '
+  + 'contains modified Copernicus Sentinel data (2021) processed by the ESA WorldCover consortium, CC BY 4.0. Front line of 24 December 2026 '
+  + 'from DeepStateMap. Roads and railways from Natural Earth. Where air defence stands is invented for the game.';
 function howToBody() {
   const blocks = (IS_TOUCH ? HOW_TOUCH : HOW_KEYS).map(([title, text]) => el('section', '', [el('h3', '', title), el('p', '', withKeys(text))]));
   return [
     el('p', 'lead', 'Get behind a drone, fire from 300 to 800 metres, and stay more than 150 metres off: its warhead goes off when it dies.'),
     el('div', 'howto', blocks),
+    el('p', 'note', CREDITS),
   ];
 }
 

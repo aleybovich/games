@@ -155,3 +155,4 @@ export function wreckOf(group) {
 }
 
 export { KILL_MARKS };
+export { dimLamps } from './models-paint.js';

@@ -9,7 +9,7 @@ const DECK_RADIUS_M = 90000;
 let dome = null, deck = null;
 
 const DOME_FRAGMENT = /* glsl */`
-uniform sampler2D tNoise;
+uniform sampler2D tNoise,tHash;
 ${ENV_GLSL}
 varying vec3 vDir;
 void main(){
@@ -23,10 +23,17 @@ void main(){
   float mm=dot(d,SUN_DIR);
   col+=vec3(0.80,0.86,1.0)*2.2*smoothstep(0.99990,0.99996,mm)*NIGHT;
   col+=vec3(0.25,0.32,0.50)*0.02*pow(max(mm,0.0),300.0)*NIGHT;
-  // stars: the sharpest peaks of fine noise laid on the dome
   vec2 sp=d.xz/(abs(d.y)+0.35);
-  float s=texture2D(tNoise,sp*5.1).a*texture2D(tNoise,sp*13.7+0.4).a;
-  col+=vec3(0.9,0.95,1.0)*smoothstep(0.50,0.62,s)*0.9*NIGHT*smoothstep(0.02,0.25,d.y);
+  // one star at most in each cell of a grid on the sky, at a place and a brightness of its own
+  vec2 cell=floor(sp*95.0);
+  vec4 h=texture2D(tHash,(cell+0.5)/256.0);
+  vec2 off=fract(sp*95.0)-0.2-0.6*h.xy;
+  float bright=pow(h.z,14.0)*2.2+step(0.55,h.w)*0.10;
+  float star=exp(-dot(off,off)*170.0);
+  col+=mix(vec3(0.75,0.85,1.0),vec3(1.0,0.86,0.70),h.x)*star*bright*0.55*NIGHT*smoothstep(0.02,0.30,d.y);
+  // the Milky Way: a pale band of noise across the south
+  float band=exp(-pow(dot(d,normalize(vec3(0.62,0.28,-0.73)))*4.2,2.0));
+  col+=vec3(0.55,0.62,0.85)*band*texture2D(tNoise,sp*0.9).r*0.012*NIGHT*smoothstep(0.05,0.4,d.y);
   gl_FragColor=vec4(col,1.0);
 }`;
 
@@ -55,7 +62,7 @@ void main(){
 }`;
 
 export function initSky() {
-  const uniforms = { uEnv: envUniform(), tNoise: { value: textures.noise } };
+  const uniforms = { uEnv: envUniform(), tNoise: { value: textures.noise }, tHash: { value: textures.hash } };
   dome = new THREE.Mesh(
     new THREE.SphereGeometry(DOME_RADIUS_M, 32, 20),
     new THREE.ShaderMaterial({

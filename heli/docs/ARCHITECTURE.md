@@ -34,6 +34,7 @@ heli/
     missions.js            the missions: who comes from where, objectives, win and loss
     rewind.js              the last 30 seconds: snapshots, replay poses, going back
     career.js              the save and the settings
+    install.js             an iPhone's steps for adding the game to the Home Screen
     hud-layout.js          where everything on the flight screen goes, desktop and phone
     map-model.js           the tactical map's projection, zoom, what is drawn and tapped
   js/engine/               drawing: three.js only, no rules
@@ -43,15 +44,18 @@ heli/
     textures.js            generated noise and hash textures, map layers as textures
     terrain.js             the ground and the water (nested grids, one fragment shader)
     sky.js                 dome, sun, moon, stars, cloud deck
-    scenery.js             trees, buildings, bases, landmarks near the camera
-    models.js              every aircraft, vehicle, missile and building, built in code
+    scenery.js             trees, buildings, bases, landmarks near the camera: tiles, pools, the frame budget
+    scenery-geo.js         their shapes; -plant where they stand; -shader their material; -sites bases and landmarks
+    models.js              every aircraft, vehicle and missile, built in code: the entry (makeModel, animateModel)
+    models-kit.js          the shape toolkit; models-paint.js the painted skins; -mi24 -air -ground -shots the shapes
     particles.js           pooled point sprites: fire, smoke, sparks, spray
     fx.js                  tracers, missile trails, explosions, flares, wrecks burning
   js/game/                 the running game: owns `game`, calls models and engine
     bus.js state.js storage.js
     loop.js                fixed-rate simulation steps and the frame
     views.js               keeps a 3D object in step with every entity of the simulation
-    camera.js              chase and cockpit cameras, the replay camera
+    camera.js              chase and front-seat cameras, the replay and title cameras, shake
+    title.js               what flies behind the title
     flow.js                title, briefing, flight, replay, debrief: what each command does
     audio.js               generated sound (Web Audio, no files)
   js/ui/                   DOM and 2D canvas only
@@ -63,7 +67,7 @@ heli/
   tools/bake-map.py        bakes data/ from open geodata (development)
   tools/gen-precache.mjs   regenerates the offline file lists
   tests/unit/              Node tests of the models
-  tests/harness/           offscreen drawing: real frames and HUD pictures without a browser
+  tests/harness/           offscreen drawing and play: the whole game without a browser (section 9)
   docs/                    this file and PLAN.md
 ```
 
@@ -185,7 +189,15 @@ Commands (a screen asks, `game/flow.js` does):
 `cmd:pause` · `cmd:resume` · `cmd:restart` · `cmd:title` · `cmd:map` (open or close the map) ·
 `cmd:view` (next camera) · `cmd:rewind` (start the replay of the last 30 s) ·
 `cmd:replay-seek(t)` · `cmd:takeover` (fly on from the replay's moment) · `cmd:nav(point or null)` ·
-`cmd:setting(key, value)`.
+`cmd:setting(key, value)` · `cmd:fast` (time x4 on a quiet leg, and back) · `cmd:replay-back` (leave the
+replay for the screen it was opened from).
+
+How the pieces meet: `loop.js: frameOnce(dt)` steps the simulation (or moves the replay), hands each
+event to the effects, the sound and the bus, then draws from a *pose*: the live state, a moment of the
+replay (`poseAt`) or the title's. It also keeps a tape of the last events, so a replay flashes and
+bangs as it did. `flow.js` is the only place that changes `game.mode`, `game.paused` or `game.sim`.
+The map pauses the game while it is open. Taking over from a replay runs slow for two seconds, takes
+the booked sortie out of the career again and forgets what came after.
 
 ## 7. The engine
 
@@ -220,16 +232,24 @@ other. A mouse drag on the view is the same stick; keys do everything too.
 ## 9. Tests and pictures
 
 ```
-npm run test:unit                      models, Node only
-HELI_SHOT_MODULES=<dir> xvfb-run -a node tests/harness/shot.mjs out.png --lat .. --lon .. --alt .. --heading .. --pitch .. --hour ..
+npm run test:unit                                    models and the offline lists, Node only
+D=<dir with node_modules>; export HELI_SHOT_MODULES=$D HELI_WEBGL2=1
+xvfb-run -a node tests/harness/play.mjs out/ first-watch --shots 2,45,150 [--phone] [--low 25]
+xvfb-run -a node tests/harness/replay.mjs out/       shot down, debrief, replay, take over: checks each step
+xvfb-run -a node tests/harness/shot.mjs out.png --lat 46.6 --lon 31.6 --alt 200 --heading 90 --pitch -8 --hour 19.4
+node tests/harness/sim-run.mjs [mission] [--threats off|easy|real]    a scripted pilot flies the missions
 ```
 
-`tests/harness/offscreen.mjs` stands in for the browser: headless WebGL 1 (`gl`), `pngjs` and
-`three@0.128.0` from the folder named by `HELI_SHOT_MODULES` (they are not dependencies of the
-game). It draws real frames with the game's own engine code, so shaders are compiled and looked
-at even where there is no browser. WebGL 1 is stricter than what browsers run (WebGL 2), so a
-shader that draws here draws there; write GLSL ES 1.00 (`texture2D`, `varying`, `gl_FragColor`),
-which three.js converts for WebGL 2.
+There may be no browser where this is worked on, so the harness stands in for one. `offscreen.mjs`
+gives the engine a headless WebGL context (`gl` 10 for the WebGL 2 that browsers run, with
+`HELI_WEBGL2=1`; `gl` 8 for WebGL 1), `pngjs`, `canvas` and `three@0.128.0` from the folder named by
+`HELI_SHOT_MODULES`; none of them is a dependency of the game. `page.mjs` adds enough of a DOM to run
+`index.html` and `js/main.js` whole. `play.mjs` lets the scripted pilot (`pilot.mjs`) fly a mission
+through the real loop and saves pictures with the HUD on. The other scripts draw one part each
+(`models-shot`, `scenery-shot`, `fx-shot`, `hud-shot`, `map-shot`, `cover`). What this cannot show:
+CSS layout, real frame rates, sound, and how a thumb feels.
+
+A rule change comes with a unit test. Look at a picture after any change to a shader or a model.
 
 ## 10. Offline
 

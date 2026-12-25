@@ -19,11 +19,14 @@ const PASSES = ['shaders/CopyShader.js', 'shaders/LuminosityHighPassShader.js', 
 
 /** Sets up the globals the engine expects and returns { gl, canvas, THREE, save(file) }. */
 export function createOffscreen(width, height) {
-  const gl = createGl(width, height, { preserveDrawingBuffer: true, stencil: true, antialias: false });
+  // `gl` 10 can also be the WebGL 2 that browsers run: HELI_WEBGL2=1 asks for it
+  const wantsTwo = process.env.HELI_WEBGL2 === '1';
+  const gl = createGl(width, height, { preserveDrawingBuffer: true, stencil: true, antialias: false }, { contextType: wantsTwo ? 'webgl2' : 'webgl' });
+  if (wantsTwo) globalThis.WebGL2RenderingContext = createGl.WebGL2RenderingContext;
   if (!gl) throw new Error('No WebGL context: is a display available? Try xvfb-run -a');
   const listeners = () => {};
   const canvas = { width, height, style: {}, addEventListener: listeners, removeEventListener: listeners, getContext: () => gl, clientWidth: width, clientHeight: height };
-  gl.canvas = canvas;
+  try { gl.canvas = canvas; } catch (error) { Object.defineProperty(gl, 'canvas', { configurable: true, writable: true, value: canvas }); }
   const THREE = require('three');
   Object.assign(globalThis, {
     THREE, window: globalThis, self: globalThis, innerWidth: width, innerHeight: height, devicePixelRatio: 1,

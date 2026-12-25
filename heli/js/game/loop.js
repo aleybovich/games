@@ -1,11 +1,11 @@
 // The frame: run the simulation (or move the replay), place the camera, bring every 3D object into step, draw.
-import { THREE } from '../engine/three.js';
 import { gfx, syncLights, renderFrame } from '../engine/gfx.js';
 import { env, setHour, stepEnv, writeEnv } from '../engine/env.js';
 import { updateTerrain } from '../engine/terrain.js';
 import { updateSky } from '../engine/sky.js';
 import { updateScenery } from '../engine/scenery.js';
 import { simEvent, updateFx } from '../engine/fx.js';
+import { dimLamps } from '../engine/models.js';
 import { stepSim, quiet } from '../model/sim.js';
 import { record, poseAt } from '../model/rewind.js';
 import { game, flying } from './state.js';
@@ -124,6 +124,7 @@ function draw(pose, moved, dt) {
   updateFx(moved, game.time);
   env.heliPos.set(pose.heli.x, pose.heli.y, pose.heli.z);
   updateScenery(eye.x, eye.y, eye.z);
+  dimLamps(env.night);
   updateTerrain();
   updateSky();
   syncLights();
@@ -147,4 +148,3 @@ export function startLoop() {
   requestAnimationFrame(now => { last = now; frame(now); });
 }
 export function stopLoop() { running = false; }
-export { THREE };
