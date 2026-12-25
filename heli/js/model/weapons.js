@@ -329,18 +329,20 @@ const aim = { yaw: 0, pitch: 0 };
 const meet = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, ok: false };
 /**
  * A salvo at an aircraft: where rockets leaving now would meet it if it flies on as it does (its velocity, their
- * flight time and their drop), and the heading and elevation they must leave along. ok only while the shot is on:
- * the meeting point in range, near the nose and near level, and the target not crossing too fast to be led.
+ * flight time and their drop), and the heading and elevation they must leave along. ok only while the shot is on,
+ * which means a pair will probably do its work: the meeting point in range, near the nose, near level and in plain
+ * sight, the target not crossing too fast to be led nor able to swerve clear before they arrive, and the burst
+ * outside the reach of its warhead (config: MISSILE.ROCKET_AIR_*).
  */
-function airShot(heli, ent, out) {
+function airShot(heli, ent, map, out) {
   out.ok = false;
-  const speed = ROCKET.SPEED_MS + Math.max(heli.speed, 0);
+  const own = Math.max(heli.speed, 0), speed = ROCKET.SPEED_MS + own;
   const fromY = heli.y - MISSILE.LAUNCH_DROP_M;
   const dx = ent.x - heli.x, dy = ent.y - fromY, dz = ent.z - heli.z;
   const range = Math.hypot(dx, dy, dz) || 1;
+  const fast = Math.hypot(ent.vx, ent.vy, ent.vz);
   const closing = (ent.vx * dx + ent.vy * dy + ent.vz * dz) / range;
-  const crossSq = ent.vx * ent.vx + ent.vy * ent.vy + ent.vz * ent.vz - closing * closing;
-  if (crossSq > MISSILE.ROCKET_AIR_CROSS_MS * MISSILE.ROCKET_AIR_CROSS_MS) return;
+  if (fast * fast - closing * closing > MISSILE.ROCKET_AIR_CROSS_MS * MISSILE.ROCKET_AIR_CROSS_MS) return;
   let time = range / speed, x = dx, y = dy, z = dz, drop = 0;
   for (let i = 0; i < 3; i++) {
     x = dx + ent.vx * time;
@@ -350,7 +352,12 @@ function airShot(heli, ent, out) {
     time = Math.hypot(x, y + drop, z) / speed;
   }
   const reach = Math.hypot(x, y, z), flat = Math.hypot(x, z);
-  if (reach < MISSILE.ROCKET_AIR_MIN_M || reach > MISSILE.ROCKET_AIR_MAX_M) return;
+  if (reach > MISSILE.ROCKET_AIR_MAX_M) return;
+  // the helicopter flies on while the rockets do: how far it will be from the burst
+  const clear = Math.max(MISSILE.ROCKET_AIR_MIN_M, warheadReachM(ent.kind) + MISSILE.ROCKET_AIR_BLAST_MARGIN_M);
+  if (reach - own * time < clear) return;
+  const swerve = 0.5 * fast * MISSILE.ROCKET_AIR_SWERVE_RAD_S * time * time;
+  if (swerve > (ent.hp > MISSILE.ROCKET_AIR_DAMAGE ? MISSILE.ROCKET_AIR_SWERVE_BOTH_M : MISSILE.ROCKET_AIR_SWERVE_M)) return;
   out.yaw = headingOf(x, z);
   out.pitch = Math.atan2(y + drop, flat);
   if (Math.abs(angleDelta(heli.yaw, out.yaw)) > MISSILE.ROCKET_ASSIST_CONE_RAD) return;
@@ -358,14 +365,14 @@ function airShot(heli, ent, out) {
   out.x = heli.x + x;
   out.y = fromY + y;
   out.z = heli.z + z;
-  out.ok = true;
+  out.ok = map.lineOfSight(heli.x, fromY, heli.z, out.x, out.y, out.z);     // or the salvo would meet the ridge between
 }
 /**
  * Where a rocket salvo leaves along: the nose, and with full aim help the pilot who has pointed the nose nearly at
  * the marked target is helped the rest of the way. On a ground or sea target: the elevation that drops the rockets
  * on it. On an aircraft: the lead, while the shot is on (airShot).
  */
-function rocketAim(state, out) {
+function rocketAim(state, map, out) {
   const heli = state.heli;
   out.yaw = heli.yaw;
   out.pitch = heli.pitch;
@@ -373,7 +380,7 @@ function rocketAim(state, out) {
   const ent = entityById(state, heli.targetId);
   if (!ent) return;
   if (ent.cls === 'air') {
-    if (ent.alive) airShot(heli, ent, meet);
+    if (ent.alive) airShot(heli, ent, map, meet);
     if (!ent.alive || !meet.ok) return;
     out.yaw = meet.yaw;
     out.pitch = meet.pitch;
@@ -391,25 +398,26 @@ function rocketAim(state, out) {
 }
 /**
  * The rocket shot at the marked aircraft, for the HUD: { x, y, z, ok }. ok while a salvo fired now would be led
- * onto it (full aim help, an aircraft marked, the shot on); x y z is then where they would meet. The same object
+ * onto it (full aim help, the helicopter flying, an aircraft marked, the shot on); x y z is then where they would meet. The same object
  * is returned on every call.
  */
-export function rocketAirShot(state) {
+export function rocketAirShot(state, map) {
   const heli = state.heli;
   meet.ok = false;
-  if (state.options.aim !== 'full' || !heli.targetId || heli.landed) return meet;
+  if (state.options.aim !== 'full' || !heli.targetId) return meet;
+  if (heli.landed || !heli.alive || heli.crashT > 0) return meet;      // RKT does nothing on the ground or shot down
   const ent = entityById(state, heli.targetId);
-  if (ent && ent.alive && ent.cls === 'air') airShot(heli, ent, meet);
+  if (ent && ent.alive && ent.cls === 'air') airShot(heli, ent, map, meet);
   return meet;
 }
-function fireRockets(state) {
+function fireRockets(state, map) {
   const heli = state.heli;
   if (heli.rocketCd > 0) return;
   if (heli.rockets <= 0) {
     warn(state, 'noammo');
     return;
   }
-  rocketAim(state, aim);
+  rocketAim(state, map, aim);
   const count = Math.min(ROCKET.SALVO, heli.rockets);
   const speed = ROCKET.SPEED_MS + Math.max(heli.speed, 0);
   const rightX = Math.cos(heli.yaw), rightZ = Math.sin(heli.yaw);
@@ -433,7 +441,7 @@ const pipper = { x: 0, y: 0, z: 0, ok: false };
  */
 export function rocketImpactPoint(state, map) {
   const heli = state.heli;
-  rocketAim(state, aim);
+  rocketAim(state, map, aim);
   const speed = ROCKET.SPEED_MS + Math.max(heli.speed, 0);
   const flat = Math.cos(aim.pitch);
   const vx = Math.sin(aim.yaw) * flat * speed, vz = -Math.cos(aim.yaw) * flat * speed;
@@ -658,7 +666,7 @@ export function stepWeapons(state, map, input, dt) {
   for (let i = 0; i < commands.length; i++) {
     const command = commands[i];
     if (command === 'missile') fireMissile(state, map);
-    else if (command === 'rockets') fireRockets(state);
+    else if (command === 'rockets') fireRockets(state, map);
     else if (command === 'flare') fireFlares(state);
   }
 }

@@ -10,6 +10,7 @@ import { gfx, IS_TOUCH } from '../engine/gfx.js';
 import { HELI, GUN, FLARE, FLIGHT, AIR, GROUND } from '../model/config.js';
 import { flightLayout } from '../model/hud-layout.js';
 import { rocketImpactPoint, rocketAirShot } from '../model/weapons.js';
+import { STICK } from '../model/stick.js';
 import { game } from '../game/state.js';
 import { on } from '../game/bus.js';
 import { $ } from './dom.js';
@@ -39,7 +40,6 @@ const AMMO_CELLS = 5.4, AMMO_GUN_CELLS = 1.4;      // the line of weapon counts:
 const VS_FULL_MS = 12;              // the climb arrow is at its longest at this
 const VS_SHOWN_MS = 0.7;            // and is not shown under this
 const PULL_UP_S = 3;                // warn when the ground ahead is this many seconds away
-const STICK_RING_PX = 60;
 const TIGHT_CTX_PX = 140;           // a context button narrower than this gets smaller letters (css: body.tightctx)
 const SOLID_LINE = [], LADDER_DASH = [5, 4], RING_DASH = [2, 6], THREAD_DASH = [2, 3];
 const CARDINALS = ['N', '03', '06', 'E', '12', '15', 'S', '21', '24', 'W', '30', '33'];
@@ -740,7 +740,7 @@ function paintPipper(L, sim, map, project) {
   if (heli.rockets <= 0 || heli.landed) return;
   const target = targetInfo.entity;
   const air = !!target && target.cls === 'air';
-  const at = air ? rocketAirShot(sim) : rocketImpact(sim, map);
+  const at = air ? rocketAirShot(sim, map) : rocketImpact(sim, map);
   if (!at || at.ok === false) return;
   project(at.x, at.y, at.z, P);
   if (!onScreen(P, L, 10)) return;
@@ -1229,17 +1229,21 @@ function paintObjective(L, sim) {
   }
 }
 
-/** The stick, drawn where the thumb (or the mouse) took hold of it. */
+const STICK_KNOB_PX = 21, STICK_RIM_CORNER_PX = 16;
+/**
+ * The stick, drawn where the thumb (or the mouse) took hold of it. Its rim is the square the push is measured to
+ * (model/stick.js), as far as the knob's middle goes: where the knob stops, the push has stopped growing.
+ */
 function paintStick(input) {
-  g.beginPath();
-  g.arc(input.stickX, input.stickY, STICK_RING_PX, 0, TAU);
+  const rim = STICK.REACH_PX;
+  roundRect(input.stickX - rim, input.stickY - rim, rim * 2, rim * 2, STICK_RIM_CORNER_PX);
   g.fillStyle = 'rgba(141,255,154,.05)';
   g.fill();
   g.lineWidth = 1;
   g.strokeStyle = C.faint;
   g.stroke();
   g.beginPath();
-  g.arc(input.knobX, input.knobY, 21, 0, TAU);
+  g.arc(input.knobX, input.knobY, STICK_KNOB_PX, 0, TAU);
   g.fillStyle = 'rgba(141,255,154,.22)';
   g.fill();
   g.strokeStyle = C.dim;

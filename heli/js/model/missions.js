@@ -24,7 +24,7 @@ export const MISSIONS = [
     summary: 'A small evening wave comes up the estuary for Mykolaiv. Stop it.',
     briefing: [
       'Evening over Mykolaiv. Radar has six slow contacts coming up the Southern Buh from the sea, in two groups: Geran-2 strike drones with Gerbera decoys among them. They are going for the port and the Varvarivskyi bridge.',
-      'Take off from Kulbakino and follow Control\'s bearings. Get behind a drone, let the gun turret track it and fire from 300 to 800 metres. Rockets work from behind too: when the amber ring comes up on the drone, a pair will fly to meet it. Do not shoot from closer than 150 metres: its 50 kg warhead goes off when it dies.',
+      'Take off from Kulbakino and follow Control\'s bearings. Get behind a drone, let the gun turret track it and fire from 300 to 800 metres. Rockets work from behind too, from 200 metres to 1.2 km: with full aim help an amber ring comes up on the drone when a pair would fly to meet it. Do not shoot from closer than 150 metres: its 50 kg warhead goes off when it dies.',
       'When the sky is clear, land at any base to end the sortie. A base also rearms, refuels and repairs you in half a minute.',
     ],
   },
