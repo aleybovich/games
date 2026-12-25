@@ -17,10 +17,13 @@ const DEG = Math.PI / 180;
 const at = (lat, lon) => place(lat, lon);
 const headingTo = (fromX, fromZ, toX, toZ) => Math.atan2(toX - fromX, -(toZ - fromZ));
 
-/** What the mission list and the briefing show. hour: the time of day the sortie starts at. */
+/**
+ * What the mission list and the briefing show. hour: the time of day the sortie starts at. sky: the weather it is
+ * flown in, a name from the engine's table (engine/moods.js); the hour still moves the sun.
+ */
 export const MISSIONS = [
   {
-    id: 'first-watch', title: 'First watch', hour: 19.2, baseId: 'kulbakino', threatsNeeded: false,
+    id: 'first-watch', title: 'First watch', hour: 19.2, sky: 'golden', baseId: 'kulbakino', threatsNeeded: false,
     summary: 'A small evening wave comes up the estuary for Mykolaiv. Stop it.',
     briefing: [
       'Evening over Mykolaiv. Radar has six slow contacts coming up the Southern Buh from the sea, in two groups: Geran-2 strike drones with Gerbera decoys among them. They are going for the port and the Varvarivskyi bridge.',
@@ -29,7 +32,7 @@ export const MISSIONS = [
     ],
   },
   {
-    id: 'spotter', title: 'The spotter', hour: 15.5, baseId: 'kulbakino', threatsNeeded: false,
+    id: 'spotter', title: 'The spotter', hour: 15.5, sky: 'fair', baseId: 'kulbakino', threatsNeeded: false,
     summary: 'An Orlan-10 is circling the base at 1,800 m. Kill it before it calls a missile strike.',
     briefing: [
       'An Orlan-10 reconnaissance drone has found Kulbakino and is circling it at 1,800 metres. Once it has watched us for four minutes it will bring an Iskander down on the pad.',
@@ -38,7 +41,7 @@ export const MISSIONS = [
     ],
   },
   {
-    id: 'odesa-night', title: 'Odesa night', hour: 23.0, baseId: 'shkilnyi', threatsNeeded: false,
+    id: 'odesa-night', title: 'Odesa night', hour: 23.0, sky: 'moonlit', baseId: 'shkilnyi', threatsNeeded: false,
     summary: 'Three waves come in low over the sea for Odesa, Chornomorsk and Pivdennyi.',
     briefing: [
       'Night. Nineteen drones are coming across the sea from Crimea in three waves, a few metres above the water, for Odesa port, Chornomorsk and Pivdennyi. The last wave will split.',
@@ -47,7 +50,7 @@ export const MISSIONS = [
     ],
   },
   {
-    id: 'jets', title: 'Jets at dawn', hour: 5.3, baseId: 'mykolaiv-airport', threatsNeeded: false,
+    id: 'jets', title: 'Jets at dawn', hour: 5.9, sky: 'mist', baseId: 'mykolaiv-airport', threatsNeeded: false,
     summary: 'Jet-powered Geran-3s at 3,000 m, faster than you. Get in front of them.',
     briefing: [
       'Dawn. Four Geran-3 jet drones are inbound in two pairs at 2,500 to 3,500 metres for the Varvarivskyi bridge and the heat and power plant, with three ordinary Gerans coming up the river underneath them.',
@@ -56,7 +59,7 @@ export const MISSIONS = [
     ],
   },
   {
-    id: 'delta-boats', title: 'Boats in the delta', hour: 17.0, baseId: 'farp-stanislav', threatsNeeded: true,
+    id: 'delta-boats', title: 'Boats in the delta', hour: 17.0, sky: 'overcast', baseId: 'farp-stanislav', threatsNeeded: true,
     summary: 'Six assault boats are crossing the Dnipro delta toward Kherson. Sink them.',
     briefing: [
       'Six assault boats have left Hola Prystan in two groups and are threading the channels of the Dnipro delta toward the islands below Kherson. If three of them land their troops on our bank, the islands are lost.',
@@ -65,7 +68,7 @@ export const MISSIONS = [
     ],
   },
   {
-    id: 'kinburn', title: 'Kinburn Spit', hour: 20.3, baseId: 'farp-ochakiv', threatsNeeded: true,
+    id: 'kinburn', title: 'Kinburn Spit', hour: 20.3, sky: 'afterglow', baseId: 'farp-ochakiv', threatsNeeded: true,
     summary: 'Destroy the drone launchers, the radar and the depot on the spit, under a Tor.',
     briefing: [
       'The drones that hit Ochakiv are launched from Kinburn Spit, just across the water from the town. Destroy the three launchers, the surveillance radar and the ammunition dump.',
@@ -74,7 +77,7 @@ export const MISSIONS = [
     ],
   },
   {
-    id: 'convoy', title: 'The convoy', hour: 12.5, baseId: 'farp-snihurivka', threatsNeeded: true,
+    id: 'convoy', title: 'The convoy', hour: 12.5, sky: 'cold', baseId: 'farp-snihurivka', threatsNeeded: true,
     summary: 'A supply convoy is driving from Nova Kakhovka to Oleshky. Destroy five of its six trucks.',
     briefing: [
       'A supply convoy is on the river road from Nova Kakhovka to Oleshky: six trucks, two BTR-82s and a Pantsir-S1, about forty minutes from its destination. Destroy at least five of the trucks.',
@@ -83,7 +86,7 @@ export const MISSIONS = [
     ],
   },
   {
-    id: 'long-night', title: 'The long night', hour: 22.0, baseId: 'kulbakino', threatsNeeded: false,
+    id: 'long-night', title: 'The long night', hour: 22.0, sky: 'broken', baseId: 'kulbakino', threatsNeeded: false,
     summary: 'Wave after wave from every direction, each bigger than the last. How long can you hold?',
     briefing: [
       'Everything they have is coming, from the sea and from the east, at every town on the coast, and it will not stop.',
