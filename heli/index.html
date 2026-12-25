@@ -139,7 +139,18 @@
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"
 } }
 </script>
-<!-- if a module cannot be fetched (three.js with no connection and no saved copy), nothing of the game runs: say so -->
-<script type="module" src="js/main.js" onerror="document.getElementById('loading').hidden=true;document.getElementById('fatal').hidden=false"></script>
+<!-- If the game cannot start, nothing of it runs to say so. A module that cannot be fetched (three.js with no
+     connection and no saved copy) fails on the script tag; a browser too old for the import map above, or an error
+     while the game is still loading, arrives at the window. Once the game is up (data-ready) its errors are its own. -->
+<script>
+function cannotRun() {
+  if (document.documentElement.dataset.ready) return;
+  document.getElementById('loading').hidden = true;
+  document.getElementById('fatal').hidden = false;
+}
+addEventListener('error', cannotRun);
+addEventListener('unhandledrejection', cannotRun);
+</script>
+<script type="module" src="js/main.js" onerror="cannotRun()"></script>
 </body>
 </html>

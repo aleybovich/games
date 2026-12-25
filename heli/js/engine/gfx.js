@@ -118,10 +118,24 @@ function opaqueContext(canvas) {
   return canvas.getContext('webgl2', { alpha: false, antialias: false, depth: true, stencil: false, powerPreference: 'high-performance' });
 }
 
+let lookKept = false;
+/**
+ * Makes every swap of three.js's shader text that keeps the game's look, once: the lighting ones for good, and the
+ * bloom's and the anti-aliasing's on a throw-away pass, so that a version of the library without one of those
+ * texts stops the game at start-up on any quality, and not when a player first picks High.
+ */
+export function keepLook() {
+  if (lookKept) return;
+  keepTunedLights();
+  makeBloom().dispose();
+  makeFxaa().dispose();
+  lookKept = true;
+}
+
 /** `options.context` hands in a ready WebGL 2 context (a test renderer may). */
 export function initGfx(canvas, options = {}) {
   installHaze();
-  keepTunedLights();
+  keepLook();
   const context = options.context || opaqueContext(canvas) || undefined;
   const renderer = new THREE.WebGLRenderer({ canvas, context, antialias: false, powerPreference: 'high-performance' });
   renderer.autoClear = true;

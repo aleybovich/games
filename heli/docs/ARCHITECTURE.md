@@ -78,14 +78,19 @@ says where `three` and `three/addons/` come from (jsDelivr, that version), then 
 as a module. `js/engine/three.js` is the only file that imports the library: it gathers the core
 and the post-processing add-ons the game uses into one `THREE` object, and every other module
 imports that. There is no build step and no package to install: what is in the folder, plus those
-library files, is what ships. If a module cannot be fetched (no connection and no saved copy)
-nothing of the game runs, so the `<script>` tag's own `onerror` shows the "cannot run here" panel.
+library files, is what ships. If the game cannot start, nothing of it runs to say so, so a few
+lines of plain script in `index.html` show the "cannot run here" panel: on the `<script>` tag's
+own `onerror` (a module could not be fetched: no connection and no saved copy), and on a window
+error or unhandled rejection before the game is up (a browser too old for import maps, or a
+failure while loading).
 
 To change the version: the import map in `index.html`, `LIBS` in `sw.js` and in the hub's
 `../sw.js`, `THREE_VERSION` in `tests/harness/three-cache.mjs`. A unit test holds the four
 together and checks that `LIBS` lists every file the library's modules import. Then read section
-7's "kept as tuned" list: each of those throws at start-up if the library's shader text it swaps
-is no longer there, so a new version cannot quietly change the picture.
+7's "kept as tuned" list: `keepLook()` in `gfx.js` makes each swap of the library's shader text
+once at start-up, on any quality, and throws if the text is no longer there, so a new version
+cannot quietly change the picture (a unit test does the same against the local copy). The bloom's
+blur is checked by its uniforms, not its text, and the opaque drawing context has no check.
 
 Dependencies point one way: `model` imports only other models; `engine` imports three.js and
 models; `game` imports all three; `ui` imports `game/bus.js`, `game/state.js` and models;

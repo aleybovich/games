@@ -90,8 +90,7 @@ const FIRST_FLIGHT = IS_TOUCH
 async function boot() {
   game.settings = loadSettings(storage, IS_TOUCH);
   game.career = loadCareer(storage);
-  try { initGfx($('#gl')); } catch (error) { console.error(error); showFatal(); return; }
-  applyQuality(game.settings.quality);
+  try { initGfx($('#gl')); applyQuality(game.settings.quality); } catch (error) { console.error(error); showFatal(); return; }
   setLoading(0.02, 'Unfolding the map');
   try { game.map = await loadMap(); } catch (error) { console.error(error); showFatal('The map could not be loaded. Check the connection and reload the page.'); return; }
   await build([

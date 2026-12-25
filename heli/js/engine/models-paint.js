@@ -306,6 +306,7 @@ function blur(blades, brightness = 0.65) {
   const material = new THREE.MeshStandardMaterial({
     map: makeDiscTexture(blades), color: new THREE.Color(brightness, brightness, brightness), roughness: 1, metalness: 0,
     transparent: true, depthWrite: false, side: THREE.DoubleSide, opacity: 0,
+    forceSinglePass: true,   // a flat disc shows one side at a time: three.js need not draw the back, then the front
   });
   material.userData.blur = true;
   return material;
