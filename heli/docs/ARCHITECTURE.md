@@ -170,6 +170,14 @@ helicopter will not sink below `HELI.SAFE_FLOOR_M` unless it is slow enough to l
 was asked. Missiles choose themselves; the gun's turret follows the target and fires with lead;
 the target is picked for the player (nearest threat near the nose) unless they cycle it.
 
+**The turn is a game's, not a Mi-24's.** At full stick the helicopter turns as tight as 3 g across
+allows (`HELI.TURN_G_MS2` × the tangent of `MAX_BANK_RAD`, over the speed), and no faster than the
+hover's yaw rate, which is the limit below about 125 km/h. A half-turn takes 4 s when slow, 5 s at
+160 km/h, 7.5 s at 250 and 9.5 s at top speed (the real machine: 10 s at 160, 20 s flat out), so
+slowing down is how to come round fast. The turn follows the stick in a fifth of a second, and the
+bank the eye sees is worked out with the same figure: full stick at speed is the full 55 degrees,
+half the turn looks like half the turn.
+
 **Rockets have two uses, and the amber ring says which is on.** They are unguided; with full aim help
 a salvo is helped the last of the way, the pilot having pointed the nose (`weapons.js: rocketAim`).
 On the ground and the water they fall where the ring is, and on a marked ground or sea target nearly
@@ -345,7 +353,11 @@ weapons; beside a notch on a small phone on its side the context button is narro
 letters (`body.tightctx`), and the helicopter's note is as wide as the thumbs leave it.
 
 Touch: **the stick is the whole view.** A thumb put down anywhere that is not a button gets the
-stick under it. Lift (▲ ▼) is a pair of buttons under one thumb, the weapons a cluster under the
+stick under it. Full push is 60 px from where it landed, measured to a square rim: the bigger of
+sideways and up-and-down reaches full there and the thumb's direction is kept, so a drag that is not
+dead sideways still gives the whole turn, and up-and-sideways is full speed and full turn (the knob
+the HUD draws stays in its circle). The first 6 px do nothing and small pushes are gentle: half the
+travel is a third of the turn (`ui/input.js: shape`). Lift (▲ ▼) is a pair of buttons under one thumb, the weapons a cluster under the
 other. A mouse drag on the view is the same stick; keys do everything too.
 
 ## 9. Tests and pictures

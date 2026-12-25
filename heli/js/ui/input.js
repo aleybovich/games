@@ -68,16 +68,17 @@ function stickOn(zone) {
   });
   zone.addEventListener('pointermove', e => {
     if (e.pointerId !== stick.pointer) return;
-    let dx = e.clientX - stick.startX, dy = e.clientY - stick.startY;
-    const length = Math.hypot(dx, dy);
-    if (length > STICK_REACH_PX) {
-      dx *= STICK_REACH_PX / length;
-      dy *= STICK_REACH_PX / length;
-    }
-    input.knobX = stick.startX + dx;
-    input.knobY = stick.startY + dy;
-    stick.x = shape(dx / STICK_REACH_PX);
-    stick.y = shape(-dy / STICK_REACH_PX);           // up the screen is forward
+    const dx = e.clientX - stick.startX, dy = e.clientY - stick.startY;
+    // the knob the HUD draws stays inside a circle
+    const round = Math.max(1, Math.hypot(dx, dy) / STICK_REACH_PX);
+    input.knobX = stick.startX + dx / round;
+    input.knobY = stick.startY + dy / round;
+    // but the push is measured to a square rim: the bigger of the two reaches full, the thumb's direction is kept.
+    // So a thumb that is not dragged dead sideways still gets the whole turn (a round rim gave 77% of it 30 degrees
+    // off, 55% at 45), and up-and-sideways is full speed and full turn
+    const square = Math.max(1, Math.abs(dx) / STICK_REACH_PX, Math.abs(dy) / STICK_REACH_PX);
+    stick.x = shape(dx / square / STICK_REACH_PX);
+    stick.y = shape(-dy / square / STICK_REACH_PX);  // up the screen is forward
   });
   zone.addEventListener('pointerup', e => {
     if (e.pointerId !== stick.pointer) return;

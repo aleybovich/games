@@ -10,9 +10,13 @@ export const HELI = {
   BRAKE_MS2: 6.5,                // full stick back
   DRAG_HOLD: true,               // stick let go: the speed is held (the helicopter trims itself)
   MAX_YAW_RATE_HOVER_RAD: 0.85,  // 49 deg/s in the hover
-  MAX_BANK_RAD: 0.96,            // 55 deg: what limits the turn at speed
-  TURN_G_MS2: 9.81,
-  YAW_RESPONSE_PER_S: 3.2,       // how fast the turn follows the stick
+  MAX_BANK_RAD: 0.96,            // 55 deg: what limits the turn at speed, and the most the eye sees
+  // Game: the turn at full bank is as tight as if gravity were 2.1 times what it is (3 g across, not 1.4). A real
+  // Mi-24 takes 10 s for a half-turn at 160 km/h and 20 s at top speed, too long when drones pass behind a phone's
+  // thumb; this is 5 s and 10 s, and slowing down still tightens it. The bank shown is worked out with the same
+  // figure (model/flight.js), so full stick is full bank and half the turn looks like half the turn.
+  TURN_G_MS2: 21,
+  YAW_RESPONSE_PER_S: 5,         // how fast the turn follows the stick: two thirds of it in 0.2 s
   MAX_CLIMB_MS: 12.5,
   MAX_SINK_MS: 14,
   CLIMB_RESPONSE_PER_S: 1.8,
@@ -150,7 +154,7 @@ export const STEP_S = 1 / 60;
 export const FLIGHT = {
   SPEED_TAPER_MS: 14,            // the push fades over the last this-much speed below the top speed
   BACK_ACCEL_MS2: 3,             // backing up is gentle
-  ROLL_RESPONSE_PER_S: 4,        // how fast the bank the eye sees follows the turn
+  ROLL_RESPONSE_PER_S: 6,        // how fast the bank the eye sees follows the turn
   PITCH_RESPONSE_PER_S: 2.5,
   PITCH_PER_CLIMB_RAD: 0.006,    // nose up per m/s of climb
   CEILING_FADE_M: 600,           // the climb rate falls to nothing over the last this-much below the ceiling

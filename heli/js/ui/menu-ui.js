@@ -137,7 +137,7 @@ function withKeys(text) {
   return text.split(/\[([^\]]+)\]/).map((part, i) => (i % 2 ? el('kbd', '', part) : part));
 }
 const HOW_TOUCH = [
-  ['The stick', 'Put a thumb down anywhere on the view and drag: the stick appears under it. Left and right turn, up speeds up, down slows down. Let go and it holds the speed you had.'],
+  ['The stick', 'Put a thumb down anywhere on the view and drag: the stick appears under it. Left and right turn, up speeds up, down slows down. Let go and it holds the speed you had. It turns tighter the slower it flies: slow down to come round fast.'],
   ['Climb and descend', 'Hold [▲] or [▼]. Let go and it holds the height. To take off, hold [▲] once the rotor is up to speed.'],
   ['The gun', 'Hold [Gun]. The turret follows your target and aims ahead of it. Good inside 1.6 km; it overheats after about four seconds, so fire in bursts.'],
   ['Missiles', 'Point the nose near the target, wait for LOCK, tap [Msl]. The right one is chosen for you: an R-60 for anything that flies, a Shturm for ground and sea targets. Keep a Shturm\'s target in front of you until it hits.'],
@@ -151,7 +151,7 @@ const HOW_TOUCH = [
   ['Hit or crashed?', 'Tap [Rewind 30 s] to watch what happened, then take over at any moment and fly on from there.'],
 ];
 const HOW_KEYS = [
-  ['The stick', 'Arrow keys or [W] [A] [S] [D]: left and right turn, up speeds up, down slows down. Or press the mouse on the view and drag. Let go and it holds the speed you had.'],
+  ['The stick', 'Arrow keys or [W] [A] [S] [D]: left and right turn, up speeds up, down slows down. Or press the mouse on the view and drag. Let go and it holds the speed you had. It turns tighter the slower it flies: slow down to come round fast.'],
   ['Climb and descend', '[R] or [PgUp] climbs, [F] or [PgDn] descends. Let go and it holds the height. To take off, hold [R] once the rotor is up to speed.'],
   ['The gun', 'Hold [Space]. The turret follows your target and aims ahead of it. Good inside 1.6 km; it overheats after about four seconds, so fire in bursts.'],
   ['Missiles', 'Point the nose near the target, wait for LOCK, press [M] or [Enter]. The right one is chosen for you: an R-60 for anything that flies, a Shturm for ground and sea targets. Keep a Shturm\'s target in front of you until it hits.'],
