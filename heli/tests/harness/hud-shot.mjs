@@ -80,7 +80,7 @@ function makeGame(variant, layout) {
   sim.t = 252;
   sim.score = 1240;
   const game = {
-    mode: 'flight', paused: false, time: 10.1, sim, map: { heightAt: () => GROUND_M }, settings: { fuel: 'game', leftHand: false },
+    mode: 'flight', paused: false, time: 10.1, sim, map: { heightAt: () => GROUND_M, lineOfSight: () => true }, settings: { fuel: 'game', leftHand: false },
     nav: { x: base.x, z: base.z, name: base.name },
     input: { stick: false, stickX: 0, stickY: 0, knobX: 0, knobY: 0 },
     replay: { t: 239.6, from: 222, to: 252, playing: true },

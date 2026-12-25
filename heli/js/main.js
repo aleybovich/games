@@ -83,11 +83,14 @@ function fillScenery(x, y, z) {
 
 const FIRST_FLIGHT = IS_TOUCH
   ? ['Hold ▲ to lift off. Then put a thumb anywhere on the view: push up to go faster, sideways to turn.',
-    'The gun aims itself at the marked target: close in and hold Gun.',
-    'Rockets: get behind the marked drone. When the amber ring comes up on it, tap Rkt.']
+    'The gun aims itself at the marked target: close in and hold Gun.']
   : ['Hold R to lift off. W speeds up, S slows down, A and D turn. Or drag anywhere on the view with the mouse.',
-    'The gun aims itself at the marked target: close in and hold Space.',
-    'Rockets: get behind the marked drone. When the amber ring comes up on it, press G.'];
+    'The gun aims itself at the marked target: close in and hold Space.'];
+/** The hint about rockets says what the aim help in use makes true: the ring on a drone is part of the full help. */
+function rocketHint() {
+  if (game.settings.aim !== 'full') return 'Rockets fly straight along the nose with Light aim help: keep them for ground targets.';
+  return 'Rockets: get behind the marked drone, 200 m to 1.2 km. When the amber ring comes up on it, ' + (IS_TOUCH ? 'tap Rkt.' : 'press G.');
+}
 
 async function boot() {
   game.settings = loadSettings(storage, IS_TOUCH);
@@ -116,7 +119,7 @@ async function boot() {
   initInput($('#gl'));
   initPwa(showInstall);
   paintKillMarks();
-  on('firstflight', () => FIRST_FLIGHT.forEach(text => msg(text)));
+  on('firstflight', () => [...FIRST_FLIGHT, rocketHint()].forEach(text => msg(text)));
   // embedded somewhere (a preview frame, an app shell): there is no games page above this one to go back to
   let framed = true;
   try { framed = window.top !== window.self; } catch (error) { framed = true; }

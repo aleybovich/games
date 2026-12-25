@@ -122,7 +122,7 @@ test('on a marked ground target the sight still drops the salvo on it, and the a
   const { state, ent, heli } = facing('truck', 1500, { up: 0, agl: 120, heliSpeed: 40 });
   run(state, flat, 0.1);
   assert.equal(heli.targetId, ent.id);
-  assert.equal(rocketAirShot(state).ok, false);
+  assert.equal(rocketAirShot(state, flat).ok, false);
   const mark = rocketImpactPoint(state, flat);
   assert.equal(mark.ok, true);
   assert.ok(Math.hypot(mark.x - ent.x, mark.z - ent.z) < 12, 'the ring is on the truck');
@@ -137,7 +137,7 @@ function salvoAt(kind, ahead, options = {}) {
   if (options.aim) state.options.aim = options.aim;
   run(state, flat, 0.1, press('target'));
   assert.equal(heli.targetId, ent.id);
-  const shot = { ...rocketAirShot(state) };
+  const shot = { ...rocketAirShot(state, flat) };
   const at = { x: ent.x, y: ent.y, z: ent.z, vx: ent.vx, vz: ent.vz, range: Math.hypot(shot.x - heli.x, shot.z - heli.z) };
   const events = run(state, flat, 5, press('rockets'));
   return { state, ent, heli, shot, at, events, launches: ofType(events, 'launch') };
@@ -172,12 +172,82 @@ test('no lead and no hit on a drone crossing fast, off the nose, too far, too ne
   missed('crossing', 600, { yaw: Math.PI / 2 });
   missed('45 degrees across', 600, { yaw: Math.PI / 4 });
   missed('12 degrees off the nose', 600, { x: 128 });
-  missed('2 km away', 2000);
+  missed('1.5 km away', 1500);
   missed('150 m away', 150, { x: 15 });
   missed('200 m above at 500 m', 500, { up: 502.1 });
   missed('light aim help', 600, { aim: 'light' });
   // and the same drone, the same seed, is hit once the help is back
   assert.equal(salvoAt('geran2', 600, { aim: 'full' }).ent.alive, false);
+});
+
+test('no ring and no led salvo through a ridge, on the ground, or shot down', () => {
+  const ridge = fakeMap({ height: (x, z) => (z < -300 && z > -500 ? 900 : 40) });
+  const behind = emptySim(ridge);
+  airborne(behind, ridge, { agl: 300, speed: 60 });
+  const hidden = addEnemy(behind, ridge, 'geran2', 0, -800, { up: 302.1 });
+  run(behind, ridge, 0.1, press('target'));
+  assert.equal(behind.heli.targetId, hidden.id);
+  assert.equal(rocketAirShot(behind, ridge).ok, false, 'the ridge is in the way');
+  const events = run(behind, ridge, 3, press('rockets'));
+  assert.equal(ofType(events, 'launch').length, ROCKET.SALVO);
+  assert.equal(hidden.hp, AIR.geran2.hp);
+  // the same shot over flat ground is on
+  const open = facing('geran2', 800, { heliSpeed: 60, up: 302.1 });
+  run(open.state, flat, 0.1, press('target'));
+  assert.equal(rocketAirShot(open.state, flat).ok, true);
+  open.heli.crashT = 0.5;
+  assert.equal(rocketAirShot(open.state, flat).ok, false, 'shot down: RKT does nothing');
+  open.heli.crashT = 0;
+  open.heli.landed = true;
+  assert.equal(rocketAirShot(open.state, flat).ok, false, 'on the ground');
+});
+
+test('the ring is on only where a pair will probably do its work: a jet drone must be much closer than a Geran-2', () => {
+  // head-on: how far away the rockets would meet it when the shot is on, or 0
+  const meetAt = (kind, ahead, hp) => {
+    const { state, ent, heli } = facing(kind, ahead, { heliSpeed: 60, up: 302.1, yaw: Math.PI });
+    if (hp) ent.hp = hp;
+    run(state, flat, 0.1, press('target'));
+    const shot = rocketAirShot(state, flat);
+    return shot.ok ? Math.hypot(shot.x - heli.x, shot.z - heli.z) : 0;
+  };
+  assert.ok(meetAt('geran2', 1300) > 1000, 'a Geran-2 that one rocket ends: out to ' + MISSILE.ROCKET_AIR_MAX_M + ' m');
+  assert.equal(meetAt('geran2', 1700), 0);
+  assert.equal(meetAt('geran3', 1300), 0, 'a Geran-3 takes both rockets and swerves three times as far');
+  assert.equal(meetAt('geran3', 800), 0);
+  const near = meetAt('geran3', 550);
+  assert.ok(near > 350 && near < 520, 'it is on from about 500 m: ' + near);
+  assert.ok(meetAt('geran3', 800, 20) > 500, 'one already damaged is one rocket\'s work, and on from further');
+  // and inside that limit the pair kills it
+  const { ent, events } = salvoAt('geran3', 480, { yaw: Math.PI });
+  assert.equal(ent.alive, false);
+  assert.equal(ofType(events, 'kill')[0].by, 'rocket');
+});
+
+test('the ring never asks for a shot inside the target\'s own warhead: a Kh-101 only once damaged, and from 380 m', () => {
+  const on = (ahead, hp) => {
+    const { state, ent, heli } = facing('kh101', ahead, { heliSpeed: 60, up: 302.1, yaw: Math.PI });
+    if (hp) ent.hp = hp;
+    run(state, flat, 0.1, press('target'));
+    const shot = rocketAirShot(state, flat);
+    if (!shot.ok) return 0;
+    const time = Math.hypot(shot.x - heli.x, shot.z - heli.z) / (ROCKET.SPEED_MS + 60);
+    return Math.hypot(shot.x - heli.x, shot.z - heli.z) - 60 * time;       // how far from the burst the helicopter will be
+  };
+  const reach = warheadReachM('kh101');
+  assert.equal(reach, 360);
+  for (let ahead = 150; ahead <= 1600; ahead += 50) assert.equal(on(ahead), 0, 'whole, it takes both rockets from nearer than its warhead reaches: ' + ahead);
+  let nearest = Infinity, furthest = 0;
+  for (let ahead = 150; ahead <= 1600; ahead += 25) {
+    const clear = on(ahead, 20);
+    if (!clear) continue;
+    nearest = Math.min(nearest, clear);
+    furthest = Math.max(furthest, clear);
+  }
+  assert.ok(nearest >= reach + MISSILE.ROCKET_AIR_BLAST_MARGIN_M && nearest < reach + 60, 'damaged: on from ' + nearest);
+  assert.ok(furthest > 500 && furthest < 700, 'to ' + furthest);
+  // a Geran-2's warhead reaches 127 m: the plain minimum rules
+  assert.ok(warheadReachM('geran2') + MISSILE.ROCKET_AIR_BLAST_MARGIN_M < MISSILE.ROCKET_AIR_MIN_M);
 });
 
 test('a rocket goes off beside an aircraft it passes within its fuze of, and not beside one further off', () => {

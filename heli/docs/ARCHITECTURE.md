@@ -35,6 +35,7 @@ heli/
     rewind.js              the last 30 seconds: snapshots, replay poses, going back
     career.js              the save and the settings
     install.js             an iPhone's steps for adding the game to the Home Screen
+    stick.js               the stick under the thumb: a drag becomes the push the simulation reads
     framing.js             the field of view for a window, and where the chase camera puts the helicopter on the screen
     hud-layout.js          where everything on the flight screen goes, desktop and phone: round the helicopter, never on it
     map-model.js           the tactical map's projection, zoom, what is drawn and tapped
@@ -182,12 +183,17 @@ half the turn looks like half the turn.
 a salvo is helped the last of the way, the pilot having pointed the nose (`weapons.js: rocketAim`).
 On the ground and the water they fall where the ring is, and on a marked ground or sea target nearly
 ahead they are given the elevation that drops them on it. On a marked aircraft the salvo is led (its
-velocity, the rockets' flight time and drop) while the shot is on (`airShot`): the meeting point 200
-to 1,500 m away, within 8 degrees of the nose and 15 of level, the target crossing the line of sight
-at no more than 25 m/s, which is a Geran within 30 degrees of dead astern or head-on. A rocket that
-passes within `MISSILE.ROCKET_AIR_FUZE_M` of an aircraft's wingtip goes off beside it. Otherwise the
-rockets leave along the nose and meet nothing. `rocketImpactPoint` and `rocketAirShot` tell the HUD
-where the ring goes; with light aim help there is neither help.
+velocity, the rockets' flight time and drop) while the shot is on (`airShot`), and the shot is on only
+where a pair will probably do its work (6 times in 10 or better, measured): the meeting point within
+8 degrees of the nose and 15 of level, in plain sight, and no more than 1,250 m away; the target
+crossing the line of sight at no more than 25 m/s, which is a Geran within 30 degrees of dead astern
+or head-on; the target not able to weave clear in the rockets' flight time, which holds a Geran-3
+(fast, and it takes both rockets) to about 500 m and a Ka-52 to 700; and the helicopter at least
+200 m from the burst and outside the target's warhead, so an undamaged Kh-101 is never on. A rocket
+that passes within `MISSILE.ROCKET_AIR_FUZE_M` of an aircraft's wingtip goes off beside it.
+Otherwise the rockets leave along the nose and meet nothing. `rocketImpactPoint(state, map)` and
+`rocketAirShot(state, map)` tell the HUD where the ring goes; with light aim help, on the ground or
+shot down there is no air shot.
 
 **Events.** Each step appends to `state.events`; the loop hands them to sound, effects and the
 screens, then empties the list. Every event is `{ type, ... }`:
@@ -353,11 +359,14 @@ weapons; beside a notch on a small phone on its side the context button is narro
 letters (`body.tightctx`), and the helicopter's note is as wide as the thumbs leave it.
 
 Touch: **the stick is the whole view.** A thumb put down anywhere that is not a button gets the
-stick under it. Full push is 60 px from where it landed, measured to a square rim: the bigger of
-sideways and up-and-down reaches full there and the thumb's direction is kept, so a drag that is not
-dead sideways still gives the whole turn, and up-and-sideways is full speed and full turn (the knob
-the HUD draws stays in its circle). The first 6 px do nothing and small pushes are gentle: half the
-travel is a third of the turn (`ui/input.js: shape`). Lift (▲ ▼) is a pair of buttons under one thumb, the weapons a cluster under the
+stick under it. `model/stick.js: stickPush` turns the drag into the push: full is 60 px from where
+the thumb landed, measured to a square rim (the bigger of sideways and up-and-down reaches full
+there and the thumb's direction is kept), so a drag that is not dead sideways is still the whole
+turn and up-and-sideways is full speed and full turn. The HUD draws that square and the knob stops
+on it, where the push stops growing. The smaller push counts only for what is over 0.3 of the
+bigger: a hard turn dragged up to 20 degrees off sideways changes no speed, and a push forward does
+not turn. The first 6 px do nothing and small pushes are gentle: half the travel is a third of the
+turn. Lift (▲ ▼) is a pair of buttons under one thumb, the weapons a cluster under the
 other. A mouse drag on the view is the same stick; keys do everything too.
 
 ## 9. Tests and pictures

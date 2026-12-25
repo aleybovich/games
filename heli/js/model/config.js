@@ -239,10 +239,21 @@ export const MISSILE = {
   // rockets of a pair, a Ka-52 five.
   ROCKET_AIR_FUZE_M: 6, ROCKET_AIR_DAMAGE: 25,
   // Game: the pods do not swing either, and without it no salvo ever met a drone. With full aim help a salvo is
-  // led onto the marked aircraft while the meeting point is this far away, inside ROCKET_ASSIST_CONE_RAD of the
-  // nose and this far above or below level, and the target crosses the line of sight no faster than
-  // ROCKET_AIR_CROSS_MS: a Geran within 30 degrees of dead astern or head-on, not one flying past.
-  ROCKET_AIR_MIN_M: 200, ROCKET_AIR_MAX_M: 1500, ROCKET_AIR_ELEV_RAD: 0.26, ROCKET_AIR_CROSS_MS: 25,
+  // led onto the marked aircraft while the shot is on (model/weapons.js: airShot), which is made to mean that a
+  // pair will probably do its work (6 times in 10 or better, measured):
+  //  - the meeting point inside ROCKET_ASSIST_CONE_RAD of the nose, within ROCKET_AIR_ELEV_RAD of level, in plain
+  //    sight, and no further than ROCKET_AIR_MAX_M: beyond that the rockets' scatter is wider than the fuze;
+  //  - the target crossing the line of sight no faster than ROCKET_AIR_CROSS_MS: a Geran within 30 degrees of dead
+  //    astern or head-on, not one flying past;
+  //  - the target cannot have swerved far by the time they arrive. A drone weaves at about ROCKET_AIR_SWERVE_RAD_S
+  //    (DRONE_FLIGHT.WEAVE_RAD x 2 pi x WEAVE_PER_S), so in t seconds it may be speed x that x t^2 / 2 off the
+  //    lead: no more than ROCKET_AIR_SWERVE_M, or ROCKET_AIR_SWERVE_BOTH_M for a target that takes both rockets
+  //    of the pair. That is about 500 m for a Geran-3 and 700 m for a Ka-52; a Geran-2 is held by the scatter;
+  //  - the helicopter will be further from the burst than ROCKET_AIR_MIN_M and than the target's warhead reaches
+  //    plus ROCKET_AIR_BLAST_MARGIN_M. An undamaged Kh-101 (two rockets, 360 m of warhead) is never on.
+  ROCKET_AIR_MIN_M: 200, ROCKET_AIR_BLAST_MARGIN_M: 20, ROCKET_AIR_MAX_M: 1250,
+  ROCKET_AIR_ELEV_RAD: 0.26, ROCKET_AIR_CROSS_MS: 25,
+  ROCKET_AIR_SWERVE_RAD_S: 0.1, ROCKET_AIR_SWERVE_M: 13, ROCKET_AIR_SWERVE_BOTH_M: 5,
   PIPPER_STEP_S: 0.1,
 };
 export const FLARES = {

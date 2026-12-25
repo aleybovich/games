@@ -8,6 +8,7 @@ import { AUTOLAND } from '../model/config.js';
 import { nearestBase } from '../model/flight.js';
 import { quiet } from '../model/sim.js';
 import { rocketAirShot } from '../model/weapons.js';
+import { stickPush } from '../model/stick.js';
 import { approach } from '../model/rng.js';
 import { game, flying } from '../game/state.js';
 import { on, emit } from '../game/bus.js';
@@ -16,9 +17,6 @@ import { $ } from './dom.js';
 import { isMapOpen, cycleScopeRange } from './map-ui.js';
 import { menuBack, syncMenu, rewindOnOffer, toggleReplay, seekReplay } from './menu-ui.js';
 
-const STICK_REACH_PX = 60;           // from the middle of the stick to full deflection
-const STICK_DEADZONE = 0.1;
-const STICK_GENTLE = 0.35;           // how much of the curve is cubed: small pushes make small corrections
 const KEY_RAMP_S = 0.15;             // a key reaches full stick in this long, so a tap is a small push
 const SAME_TAP_MS = 700;
 const MAX_QUEUED_COMMANDS = 8;
@@ -34,13 +32,6 @@ function command(name) {
 }
 
 /* ---------- the stick ---------- */
-/** Dead in the middle, gentle near it, full at the rim. */
-function shape(v) {
-  const size = Math.abs(v);
-  if (size < STICK_DEADZONE) return 0;
-  const a = (size - STICK_DEADZONE) / (1 - STICK_DEADZONE);
-  return Math.sign(v) * (a * a * a * STICK_GENTLE + a * (1 - STICK_GENTLE));
-}
 function releaseStick() {
   stick.pointer = null;
   stick.x = 0;
@@ -68,17 +59,12 @@ function stickOn(zone) {
   });
   zone.addEventListener('pointermove', e => {
     if (e.pointerId !== stick.pointer) return;
-    const dx = e.clientX - stick.startX, dy = e.clientY - stick.startY;
-    // the knob the HUD draws stays inside a circle
-    const round = Math.max(1, Math.hypot(dx, dy) / STICK_REACH_PX);
-    input.knobX = stick.startX + dx / round;
-    input.knobY = stick.startY + dy / round;
-    // but the push is measured to a square rim: the bigger of the two reaches full, the thumb's direction is kept.
-    // So a thumb that is not dragged dead sideways still gets the whole turn (a round rim gave 77% of it 30 degrees
-    // off, 55% at 45), and up-and-sideways is full speed and full turn
-    const square = Math.max(1, Math.abs(dx) / STICK_REACH_PX, Math.abs(dy) / STICK_REACH_PX);
-    stick.x = shape(dx / square / STICK_REACH_PX);
-    stick.y = shape(-dy / square / STICK_REACH_PX);  // up the screen is forward
+    // model/stick.js: a square rim, small pushes gentle, and a turn that is not dragged dead sideways changes no speed
+    const push = stickPush(e.clientX - stick.startX, e.clientY - stick.startY);
+    input.knobX = stick.startX + push.knobX;
+    input.knobY = stick.startY + push.knobY;
+    stick.x = push.sx;
+    stick.y = push.sy;                               // up the screen is forward
   });
   zone.addEventListener('pointerup', e => {
     if (e.pointerId !== stick.pointer) return;
@@ -321,7 +307,7 @@ function showThumbs(sim) {
   showCount('rkt', heli.rockets, '#rktCount', '#btnRkt');
   showCount('flr', heli.flares, '#flrCount', '#btnFlr');
   toggleOnce('locked', heli.lock >= 1, '#btnMsl', 'locked');
-  toggleOnce('led', heli.rockets > 0 && rocketAirShot(sim).ok, '#btnRkt', 'led');       // a salvo now would be led onto the marked aircraft
+  toggleOnce('led', heli.rockets > 0 && rocketAirShot(sim, game.map).ok, '#btnRkt', 'led');       // a salvo now would be led onto the marked aircraft
   toggleOnce('alarm', heli.warn.missiles > 0, '#btnFlr', 'alarm');
   toggleOnce('hot', !!heli.gunJam, '#btnGun', 'hot');
   toggleOnce('cover', heli.flareCover > 0, '#btnFlr', 'cover');
