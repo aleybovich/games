@@ -16,7 +16,7 @@ const ROUNDS_PER_BURST = Math.round(GUN.ROUNDS_PER_S / GUNNERY.BURSTS_PER_S);
 const SHOT = {
   r60: { top: AAM.SPEED_MS, accel: AAM.ACCEL_MS2, life: AAM.LIFE_S, turnG: AAM.TURN_G, fuze: AAM.PROX_FUZE_M, damage: AAM.DAMAGE },
   shturm: { top: ATGM.SPEED_MS, accel: MISSILE.ATGM_ACCEL_MS2, life: ATGM.LIFE_S, turnG: MISSILE.ATGM_TURN_G, fuze: MISSILE.ATGM_HIT_M, damage: ATGM.DAMAGE },
-  s8: { top: ROCKET.SPEED_MS, accel: 0, life: ROCKET.LIFE_S, turnG: 0, fuze: MISSILE.ROCKET_AIR_HIT_M, damage: ROCKET.DAMAGE },
+  s8: { top: ROCKET.SPEED_MS, accel: 0, life: ROCKET.LIFE_S, turnG: 0, fuze: MISSILE.ROCKET_AIR_FUZE_M, damage: ROCKET.DAMAGE },
   samRadar: { top: SAM.radar.SPEED_MS, accel: MISSILE.SAM_ACCEL_MS2, life: SAM.radar.LIFE_S, turnG: SAM.radar.TURN_G, fuze: SAM.radar.PROX_FUZE_M, damage: SAM.radar.DAMAGE, decoy: 0 },
   samIr: { top: SAM.ir.SPEED_MS, accel: MISSILE.SAM_ACCEL_MS2, life: SAM.ir.LIFE_S, turnG: SAM.ir.TURN_G, fuze: SAM.ir.PROX_FUZE_M, damage: SAM.ir.DAMAGE, decoy: SAM.ir.FLARE_DECOY },
   r60ru: { top: SAM.r60.SPEED_MS, accel: MISSILE.SAM_ACCEL_MS2, life: SAM.r60.LIFE_S, turnG: SAM.r60.TURN_G, fuze: SAM.r60.PROX_FUZE_M, damage: SAM.r60.DAMAGE, decoy: SAM.r60.FLARE_DECOY },
@@ -326,9 +326,44 @@ function fireMissile(state, map) {
 }
 
 const aim = { yaw: 0, pitch: 0 };
+const meet = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, ok: false };
 /**
- * Where a rocket salvo leaves along: the nose, and with full aim help the elevation that drops the rockets on a
- * ground or sea target that is nearly ahead (the pilot still has to point the nose at it).
+ * A salvo at an aircraft: where rockets leaving now would meet it if it flies on as it does (its velocity, their
+ * flight time and their drop), and the heading and elevation they must leave along. ok only while the shot is on:
+ * the meeting point in range, near the nose and near level, and the target not crossing too fast to be led.
+ */
+function airShot(heli, ent, out) {
+  out.ok = false;
+  const speed = ROCKET.SPEED_MS + Math.max(heli.speed, 0);
+  const fromY = heli.y - MISSILE.LAUNCH_DROP_M;
+  const dx = ent.x - heli.x, dy = ent.y - fromY, dz = ent.z - heli.z;
+  const range = Math.hypot(dx, dy, dz) || 1;
+  const closing = (ent.vx * dx + ent.vy * dy + ent.vz * dz) / range;
+  const crossSq = ent.vx * ent.vx + ent.vy * ent.vy + ent.vz * ent.vz - closing * closing;
+  if (crossSq > MISSILE.ROCKET_AIR_CROSS_MS * MISSILE.ROCKET_AIR_CROSS_MS) return;
+  let time = range / speed, x = dx, y = dy, z = dz, drop = 0;
+  for (let i = 0; i < 3; i++) {
+    x = dx + ent.vx * time;
+    y = dy + ent.vy * time;
+    z = dz + ent.vz * time;
+    drop = 0.5 * ROCKET.GRAVITY_MS2 * time * time;      // the rockets are thrown this much over the meeting point
+    time = Math.hypot(x, y + drop, z) / speed;
+  }
+  const reach = Math.hypot(x, y, z), flat = Math.hypot(x, z);
+  if (reach < MISSILE.ROCKET_AIR_MIN_M || reach > MISSILE.ROCKET_AIR_MAX_M) return;
+  out.yaw = headingOf(x, z);
+  out.pitch = Math.atan2(y + drop, flat);
+  if (Math.abs(angleDelta(heli.yaw, out.yaw)) > MISSILE.ROCKET_ASSIST_CONE_RAD) return;
+  if (Math.abs(out.pitch) > MISSILE.ROCKET_AIR_ELEV_RAD) return;
+  out.x = heli.x + x;
+  out.y = fromY + y;
+  out.z = heli.z + z;
+  out.ok = true;
+}
+/**
+ * Where a rocket salvo leaves along: the nose, and with full aim help the pilot who has pointed the nose nearly at
+ * the marked target is helped the rest of the way. On a ground or sea target: the elevation that drops the rockets
+ * on it. On an aircraft: the lead, while the shot is on (airShot).
  */
 function rocketAim(state, out) {
   const heli = state.heli;
@@ -336,7 +371,14 @@ function rocketAim(state, out) {
   out.pitch = heli.pitch;
   if (state.options.aim !== 'full' || !heli.targetId) return;
   const ent = entityById(state, heli.targetId);
-  if (!ent || ent.cls === 'air') return;
+  if (!ent) return;
+  if (ent.cls === 'air') {
+    if (ent.alive) airShot(heli, ent, meet);
+    if (!ent.alive || !meet.ok) return;
+    out.yaw = meet.yaw;
+    out.pitch = meet.pitch;
+    return;
+  }
   const speed = ROCKET.SPEED_MS + Math.max(heli.speed, 0);
   const time = Math.hypot(ent.x - heli.x, ent.z - heli.z) / speed;
   const dx = ent.x + ent.vx * time - heli.x, dz = ent.z + ent.vz * time - heli.z;
@@ -346,6 +388,19 @@ function rocketAim(state, out) {
   const drop = 0.5 * ROCKET.GRAVITY_MS2 * time * time;
   const pitch = Math.atan2(ent.y - (heli.y - MISSILE.LAUNCH_DROP_M) + drop, flat);
   out.pitch = clamp(pitch, heli.pitch - MISSILE.ROCKET_ASSIST_ELEV_RAD, heli.pitch + MISSILE.ROCKET_ASSIST_ELEV_RAD);
+}
+/**
+ * The rocket shot at the marked aircraft, for the HUD: { x, y, z, ok }. ok while a salvo fired now would be led
+ * onto it (full aim help, an aircraft marked, the shot on); x y z is then where they would meet. The same object
+ * is returned on every call.
+ */
+export function rocketAirShot(state) {
+  const heli = state.heli;
+  meet.ok = false;
+  if (state.options.aim !== 'full' || !heli.targetId || heli.landed) return meet;
+  const ent = entityById(state, heli.targetId);
+  if (ent && ent.alive && ent.cls === 'air') airShot(heli, ent, meet);
+  return meet;
 }
 function fireRockets(state) {
   const heli = state.heli;
@@ -741,16 +796,17 @@ function stepAtgm(state, map, shot, dt) {
   }
   if (shot.t > spec.life) endShot(state, shot, MISSILE.MISS_POP_M, 'air');
 }
+/** The rockets' fuze: one that passes close enough to an enemy aircraft goes off beside it. True when it did. */
 function rocketMeetsAircraft(state, shot) {
   const ents = state.ents;
   for (let i = 0; i < ents.length; i++) {
     const ent = ents[i];
     if (!ent.alive || ent.cls !== 'air' || ent.side !== 'ru') continue;
     if (Math.abs(ent.x - shot.x) > 60 || Math.abs(ent.z - shot.z) > 60) continue;
-    const reach = SHOT.s8.fuze + AIR[ent.kind].spanM / 2;
+    const reach = MISSILE.ROCKET_AIR_FUZE_M + AIR[ent.kind].spanM / 2;
     if (segmentDistance(was.x, was.y, was.z, shot.x, shot.y, shot.z, ent.x, ent.y, ent.z) > reach) continue;
     endShot(state, shot, MISSILE.MISS_POP_M, 'air');
-    damageEntity(state, ent, ROCKET.DAMAGE, 'rocket');
+    damageEntity(state, ent, MISSILE.ROCKET_AIR_DAMAGE, 'rocket');
     return true;
   }
   return false;

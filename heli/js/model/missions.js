@@ -24,7 +24,7 @@ export const MISSIONS = [
     summary: 'A small evening wave comes up the estuary for Mykolaiv. Stop it.',
     briefing: [
       'Evening over Mykolaiv. Radar has six slow contacts coming up the Southern Buh from the sea, in two groups: Geran-2 strike drones with Gerbera decoys among them. They are going for the port and the Varvarivskyi bridge.',
-      'Take off from Kulbakino and follow Control\'s bearings. Get behind a drone, let the gun turret track it and fire from 300 to 800 metres. Do not shoot from closer than 150 metres: its 50 kg warhead goes off when it dies.',
+      'Take off from Kulbakino and follow Control\'s bearings. Get behind a drone, let the gun turret track it and fire from 300 to 800 metres. Rockets work from behind too: when the amber ring comes up on the drone, a pair will fly to meet it. Do not shoot from closer than 150 metres: its 50 kg warhead goes off when it dies.',
       'When the sky is clear, land at any base to end the sortie. A base also rearms, refuels and repairs you in half a minute.',
     ],
   },
@@ -60,7 +60,7 @@ export const MISSIONS = [
     summary: 'Six assault boats are crossing the Dnipro delta toward Kherson. Sink them.',
     briefing: [
       'Six assault boats have left Hola Prystan in two groups and are threading the channels of the Dnipro delta toward the islands below Kherson. If three of them land their troops on our bank, the islands are lost.',
-      'Boats are gun and rocket targets: point the nose at one and the rocket sight shows where a salvo will fall. A Shturm works too.',
+      'Boats are gun and rocket targets: point the nose at one and the amber ring shows where a salvo will fall. A Shturm works too.',
       'The left bank is defended: a Strela-10, Igla teams and a ZU-23 near Hola Prystan. Heat seekers need to see you for two or three seconds: stay low, keep moving, and throw flares the moment the launch warning sounds.',
     ],
   },

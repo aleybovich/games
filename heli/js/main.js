@@ -83,9 +83,11 @@ function fillScenery(x, y, z) {
 
 const FIRST_FLIGHT = IS_TOUCH
   ? ['Hold ▲ to lift off. Then put a thumb anywhere on the view: push up to go faster, sideways to turn.',
-    'The gun aims itself at the marked target: close in and hold Gun.']
+    'The gun aims itself at the marked target: close in and hold Gun.',
+    'Rockets: get behind the marked drone. When the amber ring comes up on it, tap Rkt.']
   : ['Hold R to lift off. W speeds up, S slows down, A and D turn. Or drag anywhere on the view with the mouse.',
-    'The gun aims itself at the marked target: close in and hold Space.'];
+    'The gun aims itself at the marked target: close in and hold Space.',
+    'Rockets: get behind the marked drone. When the amber ring comes up on it, press G.'];
 
 async function boot() {
   game.settings = loadSettings(storage, IS_TOUCH);

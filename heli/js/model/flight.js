@@ -10,7 +10,6 @@ import { HALF_W_M, HALF_H_M } from './geo.js';
 import { clamp, lerp, angleDelta } from './rng.js';
 import { hurtHeli, headingOf } from './weapons.js';
 
-const G_MS2 = 9.81;
 const TWO_PI = Math.PI * 2;
 const DEG = Math.PI / 180;
 const FUEL_SCALE = { off: 0, game: HELI.FUEL_TIME_SCALE, real: 1 };
@@ -430,7 +429,8 @@ function stepFlying(state, map, input, dt) {
   if (!mayLand && !heli.engineOut) holdAboveGround(heli, surface, dt);
   heli.agl = heli.y - surface;
   heli.rotor = follow(heli.rotor, heli.engineOut ? 0.8 : 1, 0.5, dt);
-  const bank = clamp(Math.atan(heli.speed * heli.yawRate / G_MS2), -HELI.MAX_BANK_RAD, HELI.MAX_BANK_RAD);
+  // the bank the eye sees, by the same rule that limits the turn: the full turn at speed is the full bank
+  const bank = clamp(Math.atan(heli.speed * heli.yawRate / HELI.TURN_G_MS2), -HELI.MAX_BANK_RAD, HELI.MAX_BANK_RAD);
   const nose = -(accel * HELI.PITCH_PER_ACCEL_RAD + heli.speed * HELI.PITCH_PER_SPEED_RAD) + heli.vs * FLIGHT.PITCH_PER_CLIMB_RAD;
   heli.roll = follow(heli.roll, bank, FLIGHT.ROLL_RESPONSE_PER_S, dt);
   heli.pitch = follow(heli.pitch, clamp(nose, -0.45, 0.45), FLIGHT.PITCH_RESPONSE_PER_S, dt);

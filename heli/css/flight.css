@@ -59,6 +59,7 @@ body.touch .hbtn .bars{display:block}
 #btnMsl,#btnRkt{border-color:rgba(255,192,77,.72);background:rgba(255,192,77,.07);color:var(--amber)}
 #btnMsl.on,#btnRkt.on{background:rgba(255,192,77,.42);border-color:var(--amber)}
 #btnMsl.locked{border-color:var(--red);color:#ffd9d4;box-shadow:0 0 0 2px rgba(255,90,77,.55) inset}
+#btnRkt.led{border-color:var(--amber);background:rgba(255,192,77,.24);box-shadow:0 0 0 2px rgba(255,192,77,.6) inset}
 #btnFlr{border-color:rgba(156,210,255,.72);background:rgba(156,210,255,.06);color:var(--blue)}
 #btnFlr.cover{background:rgba(156,210,255,.22)}
 #btnFlr.on{background:rgba(156,210,255,.4);border-color:var(--blue)}

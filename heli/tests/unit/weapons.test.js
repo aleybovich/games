@@ -2,9 +2,10 @@
 // heat seekers and nothing else.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LOAD, AAM, ATGM, GUN, FLARE, ROCKET, AIR, HELI } from '../../js/model/config.js';
+import { LOAD, AAM, ATGM, GUN, FLARE, ROCKET, MISSILE, AIR, HELI } from '../../js/model/config.js';
 import { rocketImpactPoint, entityById } from '../../js/model/sim.js';
-import { launchAtHeli, warheadReachM } from '../../js/model/weapons.js';
+import { launchAtHeli, warheadReachM, rocketAirShot } from '../../js/model/weapons.js';
+import { newShot } from '../../js/model/state.js';
 import { fakeMap, emptySim, airborne, addEnemy, run, ofType } from './sim-helpers.mjs';
 
 const flat = fakeMap();
@@ -115,6 +116,88 @@ test('rockets fall where the sight says and destroy a truck there', () => {
   assert.ok(fired >= 8 && fired % ROCKET.SALVO === 0);
   assert.equal(truck.alive, false);
   assert.equal(ofType(events, 'kill')[0].by, 'rocket');
+});
+
+test('on a marked ground target the sight still drops the salvo on it, and the air shot is off', () => {
+  const { state, ent, heli } = facing('truck', 1500, { up: 0, agl: 120, heliSpeed: 40 });
+  run(state, flat, 0.1);
+  assert.equal(heli.targetId, ent.id);
+  assert.equal(rocketAirShot(state).ok, false);
+  const mark = rocketImpactPoint(state, flat);
+  assert.equal(mark.ok, true);
+  assert.ok(Math.hypot(mark.x - ent.x, mark.z - ent.z) < 12, 'the ring is on the truck');
+  const events = run(state, flat, 5, (input, s, i) => { if (i < 60) input.cmd.push('rockets'); });
+  assert.equal(ent.alive, false);
+  assert.equal(ofType(events, 'kill')[0].by, 'rocket');
+});
+
+/** A drone `ahead` of a helicopter flying north at 60 m/s and level with it, marked, on course `yaw`; then what one salvo did. */
+function salvoAt(kind, ahead, options = {}) {
+  const { state, ent, heli } = facing(kind, ahead, { heliSpeed: 60, up: 302.1, ...options });
+  if (options.aim) state.options.aim = options.aim;
+  run(state, flat, 0.1, press('target'));
+  assert.equal(heli.targetId, ent.id);
+  const shot = { ...rocketAirShot(state) };
+  const at = { x: ent.x, y: ent.y, z: ent.z, vx: ent.vx, vz: ent.vz, range: Math.hypot(shot.x - heli.x, shot.z - heli.z) };
+  const events = run(state, flat, 5, press('rockets'));
+  return { state, ent, heli, shot, at, events, launches: ofType(events, 'launch') };
+}
+
+test('a salvo from behind a marked drone is led onto it: the shot is on, the rockets meet it, the drone dies', () => {
+  const { ent, heli, shot, at, events } = salvoAt('geran2', 600);
+  assert.equal(shot.ok, true);
+  assert.ok(shot.z < at.z - 40 && shot.z > at.z - 80, 'they meet it where it will be: a second of its flight further on');
+  assert.ok(Math.abs(shot.x - at.x) < 6 && Math.abs(shot.y - at.y) < 6);
+  assert.equal(heli.rockets, LOAD.ROCKETS - ROCKET.SALVO);
+  assert.equal(ent.alive, false);
+  assert.deepEqual(ofType(events, 'kill').map(e => [e.id, e.by]), [[ent.id, 'rocket']]);
+  // a drone flying 25 degrees across the nose is led by its own velocity, to the side it is flying to
+  const across = salvoAt('geran2', 600, { yaw: 0.44 });
+  assert.equal(across.shot.ok, true);
+  const time = across.at.range / (ROCKET.SPEED_MS + 60);
+  assert.ok(Math.abs(across.shot.x - (across.at.x + across.at.vx * time)) < 4, 'its speed times the flight time');
+  assert.ok(across.shot.x > across.at.x + 15);
+  assert.equal(across.ent.alive, false);
+  // head-on is as good as from behind
+  assert.equal(salvoAt('geran2', 700, { yaw: Math.PI }).ent.alive, false);
+});
+
+test('no lead and no hit on a drone crossing fast, off the nose, too far, too near, far above, or with light aim help', () => {
+  const missed = (name, ahead, options) => {
+    const { ent, shot, launches } = salvoAt('geran2', ahead, options);
+    assert.equal(shot.ok, false, name + ': the shot is not on');
+    assert.equal(launches.length, ROCKET.SALVO, name + ': the rockets still leave, along the nose');
+    assert.equal(ent.hp, AIR.geran2.hp, name + ': and miss');
+  };
+  missed('crossing', 600, { yaw: Math.PI / 2 });
+  missed('45 degrees across', 600, { yaw: Math.PI / 4 });
+  missed('12 degrees off the nose', 600, { x: 128 });
+  missed('2 km away', 2000);
+  missed('150 m away', 150, { x: 15 });
+  missed('200 m above at 500 m', 500, { up: 502.1 });
+  missed('light aim help', 600, { aim: 'light' });
+  // and the same drone, the same seed, is hit once the help is back
+  assert.equal(salvoAt('geran2', 600, { aim: 'full' }).ent.alive, false);
+});
+
+test('a rocket goes off beside an aircraft it passes within its fuze of, and not beside one further off', () => {
+  const pass = besideM => {
+    const { state, ent } = facing('geran3', 300, { speed: 0 });
+    const shot = newShot(state.nextId++, 's8', -1);
+    Object.assign(shot, { x: besideM, y: ent.y, z: -200, vz: -ROCKET.SPEED_MS, speed: ROCKET.SPEED_MS });
+    state.shots.push(shot);
+    const events = run(state, flat, 0.5);
+    return { ent, bursts: ofType(events, 'explode').length };
+  };
+  const reach = MISSILE.ROCKET_AIR_FUZE_M + AIR.geran3.spanM / 2;
+  const near = pass(reach - 1);
+  assert.equal(near.ent.hp, AIR.geran3.hp - MISSILE.ROCKET_AIR_DAMAGE, 'fragments, not the whole warhead: a jet drone takes two');
+  assert.equal(near.bursts, 1);
+  const wide = pass(reach + 1.5);
+  assert.equal(wide.ent.hp, AIR.geran3.hp);
+  assert.equal(wide.bursts, 0);
+  assert.ok(MISSILE.ROCKET_AIR_DAMAGE >= AIR.geran2.hp, 'one is the end of a Geran-2');
+  assert.ok(MISSILE.ROCKET_AIR_FUZE_M < AAM.PROX_FUZE_M && MISSILE.ROCKET_AIR_MAX_M < GUN.RANGE_M, 'less than the missile and the gun at their jobs');
 });
 
 test('the target is the one near the nose; cycling picks another and holds it a while', () => {

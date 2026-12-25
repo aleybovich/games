@@ -170,6 +170,25 @@ helicopter will not sink below `HELI.SAFE_FLOOR_M` unless it is slow enough to l
 was asked. Missiles choose themselves; the gun's turret follows the target and fires with lead;
 the target is picked for the player (nearest threat near the nose) unless they cycle it.
 
+**The turn is a game's, not a Mi-24's.** At full stick the helicopter turns as tight as 3 g across
+allows (`HELI.TURN_G_MS2` × the tangent of `MAX_BANK_RAD`, over the speed), and no faster than the
+hover's yaw rate, which is the limit below about 125 km/h. A half-turn takes 4 s when slow, 5 s at
+160 km/h, 7.5 s at 250 and 9.5 s at top speed (the real machine: 10 s at 160, 20 s flat out), so
+slowing down is how to come round fast. The turn follows the stick in a fifth of a second, and the
+bank the eye sees is worked out with the same figure: full stick at speed is the full 55 degrees,
+half the turn looks like half the turn.
+
+**Rockets have two uses, and the amber ring says which is on.** They are unguided; with full aim help
+a salvo is helped the last of the way, the pilot having pointed the nose (`weapons.js: rocketAim`).
+On the ground and the water they fall where the ring is, and on a marked ground or sea target nearly
+ahead they are given the elevation that drops them on it. On a marked aircraft the salvo is led (its
+velocity, the rockets' flight time and drop) while the shot is on (`airShot`): the meeting point 200
+to 1,500 m away, within 8 degrees of the nose and 15 of level, the target crossing the line of sight
+at no more than 25 m/s, which is a Geran within 30 degrees of dead astern or head-on. A rocket that
+passes within `MISSILE.ROCKET_AIR_FUZE_M` of an aircraft's wingtip goes off beside it. Otherwise the
+rockets leave along the nose and meet nothing. `rocketImpactPoint` and `rocketAirShot` tell the HUD
+where the ring goes; with light aim help there is neither help.
+
 **Events.** Each step appends to `state.events`; the loop hands them to sound, effects and the
 screens, then empties the list. Every event is `{ type, ... }`:
 
@@ -296,7 +315,8 @@ dozen screen sizes for overlaps. Menus and the map are DOM panels and a 2D canva
   (`ROTOR STARTING`, `READY`, `LANDING`) is written under it (`layout.note`).
 - **The weapon buttons are the weapons display.** MSL, RKT and FLR carry their counts, GUN its
   rounds and (filling it from the bottom) its heat; FLR is lit while flares cover; MSL is ringed
-  red on a lock (`ui/input.js: showThumbs`). MSL counts the kind of missile the target calls for,
+  red on a lock, and RKT is lit amber while a salvo would be led onto the marked aircraft
+  (`ui/input.js: showThumbs`). MSL counts the kind of missile the target calls for,
   and with no target the kind it counted last or, once that is spent, the other. A keyboard has no
   such buttons, so there the same counts are one bare line in the corner (`layout.ammo`, null
   under a thumb).
@@ -317,7 +337,9 @@ dozen screen sizes for overlaps. Menus and the map are DOM panels and a 2D canva
   thumb that aims for the range and lands high does not open the map and pause the fight. The keys
   (N, Z) and the pause menu's Map button do the same.
 - **The pitch ladder is for the front seat.** In the chase view the helicopter itself shows how it
-  leans; the nose mark, the flight-path marker and the rockets' pipper stay in both views.
+  leans; the nose mark, the flight-path marker and the rockets' pipper stay in both views. The
+  pipper (an amber ring, `RKT`) is on the ground where a salvo would fall; with an aircraft marked it
+  is on the aircraft instead, and only while a salvo would be led onto it.
 
 The three shapes: **upright** (a phone held upright) has one slim band along the top (status, tape,
 View and Menu), the scope under the buttons up in the sky with the line of words beside it and the
@@ -331,7 +353,11 @@ weapons; beside a notch on a small phone on its side the context button is narro
 letters (`body.tightctx`), and the helicopter's note is as wide as the thumbs leave it.
 
 Touch: **the stick is the whole view.** A thumb put down anywhere that is not a button gets the
-stick under it. Lift (▲ ▼) is a pair of buttons under one thumb, the weapons a cluster under the
+stick under it. Full push is 60 px from where it landed, measured to a square rim: the bigger of
+sideways and up-and-down reaches full there and the thumb's direction is kept, so a drag that is not
+dead sideways still gives the whole turn, and up-and-sideways is full speed and full turn (the knob
+the HUD draws stays in its circle). The first 6 px do nothing and small pushes are gentle: half the
+travel is a third of the turn (`ui/input.js: shape`). Lift (▲ ▼) is a pair of buttons under one thumb, the weapons a cluster under the
 other. A mouse drag on the view is the same stick; keys do everything too.
 
 ## 9. Tests and pictures

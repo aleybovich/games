@@ -7,6 +7,7 @@ import { IS_TOUCH } from '../engine/gfx.js';
 import { AUTOLAND } from '../model/config.js';
 import { nearestBase } from '../model/flight.js';
 import { quiet } from '../model/sim.js';
+import { rocketAirShot } from '../model/weapons.js';
 import { approach } from '../model/rng.js';
 import { game, flying } from '../game/state.js';
 import { on, emit } from '../game/bus.js';
@@ -67,16 +68,17 @@ function stickOn(zone) {
   });
   zone.addEventListener('pointermove', e => {
     if (e.pointerId !== stick.pointer) return;
-    let dx = e.clientX - stick.startX, dy = e.clientY - stick.startY;
-    const length = Math.hypot(dx, dy);
-    if (length > STICK_REACH_PX) {
-      dx *= STICK_REACH_PX / length;
-      dy *= STICK_REACH_PX / length;
-    }
-    input.knobX = stick.startX + dx;
-    input.knobY = stick.startY + dy;
-    stick.x = shape(dx / STICK_REACH_PX);
-    stick.y = shape(-dy / STICK_REACH_PX);           // up the screen is forward
+    const dx = e.clientX - stick.startX, dy = e.clientY - stick.startY;
+    // the knob the HUD draws stays inside a circle
+    const round = Math.max(1, Math.hypot(dx, dy) / STICK_REACH_PX);
+    input.knobX = stick.startX + dx / round;
+    input.knobY = stick.startY + dy / round;
+    // but the push is measured to a square rim: the bigger of the two reaches full, the thumb's direction is kept.
+    // So a thumb that is not dragged dead sideways still gets the whole turn (a round rim gave 77% of it 30 degrees
+    // off, 55% at 45), and up-and-sideways is full speed and full turn
+    const square = Math.max(1, Math.abs(dx) / STICK_REACH_PX, Math.abs(dy) / STICK_REACH_PX);
+    stick.x = shape(dx / square / STICK_REACH_PX);
+    stick.y = shape(-dy / square / STICK_REACH_PX);  // up the screen is forward
   });
   zone.addEventListener('pointerup', e => {
     if (e.pointerId !== stick.pointer) return;
@@ -246,7 +248,7 @@ function readControls() {
 }
 
 // what the page shows now, so that the DOM is touched only when something changes
-const shown = { ui: null, ctx: null, done: -1, gun: -1, aam: -1, rkt: -1, flr: -1, heat: -1, locked: null, alarm: null, hot: null, cover: null };
+const shown = { ui: null, ctx: null, done: -1, gun: -1, aam: -1, rkt: -1, flr: -1, heat: -1, locked: null, led: null, alarm: null, hot: null, cover: null };
 const HEAT_STEPS = 20;               // the gun button's heat is redrawn in steps of a twentieth
 let contextAction = '';
 let missileKind = 'aam';
@@ -308,7 +310,8 @@ function showCount(key, value, count, button) {
   $(button).classList.toggle('empty', value <= 0);
 }
 /** The weapon buttons carry everything there is to know about the weapons: there is no other weapons display under a thumb. */
-function showThumbs(heli) {
+function showThumbs(sim) {
+  const heli = sim.heli;
   // the button counts the kind of missile it would fire: the one the target calls for, and with no target the kind
   // it counted last, or the other kind once that is spent (never a 0 while missiles remain)
   if (heli.lockKind) missileKind = heli.lockKind;
@@ -318,6 +321,7 @@ function showThumbs(heli) {
   showCount('rkt', heli.rockets, '#rktCount', '#btnRkt');
   showCount('flr', heli.flares, '#flrCount', '#btnFlr');
   toggleOnce('locked', heli.lock >= 1, '#btnMsl', 'locked');
+  toggleOnce('led', heli.rockets > 0 && rocketAirShot(sim).ok, '#btnRkt', 'led');       // a salvo now would be led onto the marked aircraft
   toggleOnce('alarm', heli.warn.missiles > 0, '#btnFlr', 'alarm');
   toggleOnce('hot', !!heli.gunJam, '#btnGun', 'hot');
   toggleOnce('cover', heli.flareCover > 0, '#btnFlr', 'cover');
@@ -340,7 +344,7 @@ export function updateContext() {
   if (game.paused) lastFrameAt = performance.now();
   else readControls();
   showContext(game.sim);
-  if (IS_TOUCH) showThumbs(game.sim.heli);
+  if (IS_TOUCH) showThumbs(game.sim);
 }
 
 export function initInput(canvas) {

@@ -35,8 +35,50 @@ test('the turn is quick in the hover and limited by the bank at speed', () => {
   airborne(state, flat, { agl: 300, speed: 80 });
   run(state, flat, 5, input => { input.sx = 1; });
   const limit = HELI.TURN_G_MS2 * Math.tan(HELI.MAX_BANK_RAD) / 80;
-  assert.ok(heli.yawRate <= limit + 1e-6 && heli.yawRate > limit * 0.95, 'rate ' + heli.yawRate);
-  assert.ok(heli.roll > 0.8 && heli.roll <= HELI.MAX_BANK_RAD + 1e-6, 'right turn, right wing down: ' + heli.roll);
+  assert.ok(heli.yawRate <= limit + 1e-6 && heli.yawRate > limit * 0.99, 'rate ' + heli.yawRate);
+  assert.ok(heli.roll > HELI.MAX_BANK_RAD - 0.01 && heli.roll <= HELI.MAX_BANK_RAD + 1e-6, 'right turn, right wing down, the full bank: ' + heli.roll);
+});
+
+/** Full stick (or `sx`) from straight flight at `kmh`: seconds to have turned `deg`, and the radius and bank it settles at. */
+function turnAt(kmh, deg, sx = 1) {
+  const state = emptySim(flat);
+  const heli = airborne(state, flat, { agl: 300, speed: kmh / 3.6 });
+  let turned = 0, seconds = 0;
+  while (turned < deg * Math.PI / 180 && seconds < 60) {
+    run(state, flat, STEP_S, input => { input.sx = sx; });
+    turned += heli.yawRate * STEP_S;
+    seconds += STEP_S;
+  }
+  return { seconds, radius: Math.abs(heli.speed) / heli.yawRate, roll: heli.roll, heli, state };
+}
+
+test('a half-turn takes five seconds at 160 km/h and under ten at top speed, and slowing down tightens it', () => {
+  const slow = turnAt(80, 180), cruise = turnAt(160, 180), fast = turnAt(250, 180), top = turnAt(HELI.MAX_SPEED_MS * 3.6, 180);
+  assert.ok(cruise.seconds > 4.5 && cruise.seconds < 5.5, '160 km/h: ' + cruise.seconds);
+  assert.ok(fast.seconds > 7 && fast.seconds < 8, '250 km/h: ' + fast.seconds);
+  assert.ok(top.seconds > 9 && top.seconds < 10, 'top speed: ' + top.seconds);
+  assert.ok(slow.seconds < cruise.seconds - 0.5, 'slower is quicker round: ' + slow.seconds);
+  assert.ok(slow.radius < 30 && cruise.radius < 70 && fast.radius < 165 && top.radius < 270, 'and tighter');
+  assert.ok(slow.radius < cruise.radius && cruise.radius < fast.radius && fast.radius < top.radius);
+  // the quarter-turn a drone passing abeam asks for
+  assert.ok(turnAt(160, 90).seconds < 2.7);
+});
+
+test('the turn comes on at once, and the bank the eye sees fits the turn being made', () => {
+  const state = emptySim(flat);
+  const heli = airborne(state, flat, { agl: 300, speed: 60 });
+  const limit = HELI.TURN_G_MS2 * Math.tan(HELI.MAX_BANK_RAD) / 60;
+  run(state, flat, 0.2, input => { input.sx = 1; });
+  assert.ok(heli.yawRate > limit * 0.6, 'most of the turn in a fifth of a second: ' + heli.yawRate / limit);
+  run(state, flat, 0.5, input => { input.sx = 1; });
+  assert.ok(heli.roll > HELI.MAX_BANK_RAD * 0.85, 'and the bank with it: ' + heli.roll);
+  run(state, flat, 0.4);
+  assert.ok(Math.abs(heli.yawRate) < limit * 0.15, 'let go, and the nose stops: ' + heli.yawRate / limit);
+  // half the turn is banked as half the turn, not as all of it
+  const half = turnAt(216, 90, 0.5);
+  assert.ok(Math.abs(Math.tan(half.roll) - 0.5 * Math.tan(HELI.MAX_BANK_RAD)) < 0.02, 'bank ' + half.roll);
+  const left = turnAt(216, 90, -1);
+  assert.ok(left.roll < -HELI.MAX_BANK_RAD + 0.01, 'left turn, left wing down');
 });
 
 test('it never sinks through the floor, over flat ground or hills, however hard the pilot pushes down', () => {
