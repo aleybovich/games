@@ -148,7 +148,8 @@ void main(){
   vec2 fromMid=(f-0.5)*block;
   float ring=length(fromMid);
   float inCircle=pivots*(1.0-smoothstep(-1.5,1.5,ring-block.x*${float(PIVOT_RADIUS)}));
-  float kind=mix(hs.r,0.44+hs.r*0.40,pivots);
+  // (under a sprinkler it is green crops: maize or soya, and now and then a circle just ploughed)
+  float kind=mix(hs.r,mix(mix(0.44+0.12*hs.r,0.74+0.08*hs.r,step(0.5,hs.r)),0.62,step(0.86,hs.r)),pivots);
   // rows run the length of a strip, or round a circle
   float across=mix(mix(q.y,q.x,stackU),ring,pivots);
   float along=mix(mix(q.x,q.y,stackU),atan(fromMid.y,fromMid.x)*block.x*0.3,pivots);
