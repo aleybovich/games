@@ -11,6 +11,7 @@ import {
   formatList, hashFiles, hasConflictMarkers, listGameFiles, listHubFilesOfGame, localFilesNamedIn, replaceRegion,
   replaceVersion, resolveVersionConflicts, toUrls,
 } from '../../tools/gen-precache.mjs';
+import { ensureThree, THREE_VERSION } from '../harness/three-cache.mjs';
 
 const GAME_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const TOOL = path.join(GAME_DIR, 'tools', 'gen-precache.mjs');
@@ -50,6 +51,53 @@ test('every local file index.html loads is in the game service worker list', () 
   assert.ok(local.length > 6, 'found the script and style tags');
   for (const url of local) assert.ok(core.has('./' + url), `${url} is precached`);
   assert.ok(core.has('./') && core.has('./index.html'));
+});
+
+/** What a module imports: the specifiers of its import and export statements. */
+function importsOf(source) {
+  return [...source.matchAll(/(?:import|export)\s[^'"]*?from\s*['"]([^'"]+)['"]|import\s*['"]([^'"]+)['"]/g)].map(match => match[1] || match[2]);
+}
+
+/** The quoted URLs of a service worker's LIBS list. */
+function libsIn(source) {
+  const body = source.match(/const LIBS = \[([\s\S]*?)\];/)[1];
+  return [...body.matchAll(/"([^"]+)"/g)].map(match => match[1]);
+}
+
+test('three.js: one version everywhere, and both service workers save every file of it the game loads', () => {
+  // the import map of index.html says where 'three' and its add-ons come from
+  const map = JSON.parse(read('index.html').match(/<script type="importmap">([\s\S]*?)<\/script>/)[1]).imports;
+  const base = `https://cdn.jsdelivr.net/npm/three@${THREE_VERSION}/`;
+  assert.deepEqual(map, { three: base + 'build/three.module.js', 'three/addons/': base + 'examples/jsm/' });
+  // every file js/engine/three.js imports, and the files those import, as the browser resolves them
+  const packageDir = ensureThree(), urls = new Set();
+  const resolve = (specifier, from) => {
+    if (specifier === 'three') return map.three;
+    if (specifier.startsWith('three/addons/')) return map['three/addons/'] + specifier.slice('three/addons/'.length);
+    assert.match(specifier, /^\.\.?\//, `${specifier} in ${from}`);
+    return new URL(specifier, from).href;
+  };
+  const walk = url => {
+    if (urls.has(url)) return;
+    urls.add(url);
+    assert.ok(url.startsWith(base), url);
+    for (const specifier of importsOf(fs.readFileSync(path.join(packageDir, url.slice(base.length)), 'utf8'))) walk(resolve(specifier, url));
+  };
+  for (const specifier of importsOf(read('js/engine/three.js'))) walk(resolve(specifier, 'js/engine/three.js'));
+  assert.ok(urls.size >= 8 && urls.has(base + 'build/three.core.js'), [...urls].join(' '));
+  // the game's own worker saves exactly these and no other three.js
+  const own = libsIn(read('sw.js'));
+  assert.deepEqual(own.filter(url => url.startsWith(base)).sort(), [...urls].sort(), 'sw.js: LIBS holds three.js\'s files, no more and no less');
+  assert.doesNotMatch(own.join(' ').replaceAll('/three@' + THREE_VERSION + '/', ''), /three@|three\.js\//);
+  // the hub saves them too, among the files of the other games
+  const hub = new Set(libsIn(read(path.join('..', 'sw.js'))));
+  for (const url of urls) assert.ok(hub.has(url), `the hub saves ${url}`);
+});
+
+test('no module but js/engine/three.js imports three.js itself', () => {
+  for (const file of listGameFiles().filter(name => name.endsWith('.js') && name !== 'js/engine/three.js')) {
+    for (const specifier of importsOf(read(file))) assert.doesNotMatch(specifier, /^three(\/|$)|^https?:/, `${file} imports ${specifier}`);
+  }
 });
 
 test('the hub saves every game file plus the cover pictures', () => {

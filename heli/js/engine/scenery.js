@@ -48,8 +48,8 @@ const now = () => performance.now();
 
 function makePool(geometry, material, tileM) {
   // every tile of a layer is the same size, so one sphere round the tile's middle serves all its meshes for culling
-  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 12, 0), tileM * 0.7072 + 70);
-  return { geometry, material, spare: [], triangles: geometry.userData.triangles };
+  const sphere = new THREE.Sphere(new THREE.Vector3(0, 12, 0), tileM * 0.7072 + 70);
+  return { geometry, material, sphere, spare: [], triangles: geometry.userData.triangles };
 }
 
 function acquire(pool, count) {
@@ -59,11 +59,14 @@ function acquire(pool, count) {
   let mesh = spare.pop();
   if (!mesh) {
     mesh = new THREE.InstancedMesh(pool.geometry, pool.material, 1 << bits);
-    mesh.instanceColor = new THREE.BufferAttribute(new Float32Array((1 << bits) * 3), 3);
+    mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array((1 << bits) * 3), 3);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
     mesh.matrixAutoUpdate = false;
-    mesh.frustumCulled = true;         // three.js switches culling off for instanced meshes; a tile has a known size
+    // three.js would measure a sphere round the instances once and keep it; a tile has a known size, and a mesh
+    // of the pool is filled again and again
+    mesh.boundingSphere = pool.sphere;
+    mesh.frustumCulled = true;
     mesh.userData.pool = pool;
     mesh.userData.bits = bits;
     gfx.scene.add(mesh);
@@ -80,6 +83,13 @@ function release(mesh) {
 }
 
 // ---- filling one tile
+
+/** Has the first `count` numbers of an instance attribute sent to the GPU: the rest of a pooled mesh is not drawn. */
+function sendFilled(attribute, count) {
+  attribute.clearUpdateRanges();
+  attribute.addUpdateRange(0, count);
+  attribute.needsUpdate = true;
+}
 
 /** Turns the batch into instances: one pooled mesh per kind present, placed about the tile's middle. */
 function fillFromBatch(tile, pools, form) {
@@ -126,10 +136,8 @@ function fillFromBatch(tile, pools, form) {
   for (let k = 0; k < pools.length; k++) {
     const mesh = current[k];
     if (!mesh) continue;
-    mesh.instanceMatrix.updateRange.count = counts[k] * 16;
-    mesh.instanceColor.updateRange.count = counts[k] * 3;
-    mesh.instanceMatrix.needsUpdate = true;
-    mesh.instanceColor.needsUpdate = true;
+    sendFilled(mesh.instanceMatrix, counts[k] * 16);
+    sendFilled(mesh.instanceColor, counts[k] * 3);
     tile.instances += counts[k];
     tile.triangles += counts[k] * pools[k].triangles;
   }

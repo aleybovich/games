@@ -187,7 +187,6 @@ export function makeSceneryMaterial(options = {}) {
   if (options.apron) uniforms.uApron = { value: new THREE.Vector4(...options.apronBox) };
   const material = new THREE.ShaderMaterial({
     defines, uniforms, vertexShader: VERTEX, fragmentShader: FRAGMENT,
-    extensions: { derivatives: !!(options.facade || options.apron) },
     side: options.doubleSided ? THREE.DoubleSide : THREE.FrontSide,
   });
   if (options.polygonOffset) {

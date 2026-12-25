@@ -276,7 +276,7 @@ export function initTerrain(map, quality) {
   for (let level = 0; level < levelSpec.count; level++) {
     const material = new THREE.ShaderMaterial({
       uniforms: { ...shared, uGrid: { value: new THREE.Vector4() }, uInner: { value: new THREE.Vector4(0, 0, -1, 0) }, uOuter: { value: new THREE.Vector4() } },
-      vertexShader: VERTEX, fragmentShader: FRAGMENT, extensions: { derivatives: true },
+      vertexShader: VERTEX, fragmentShader: FRAGMENT,
     });
     const mesh = new THREE.Mesh(geometry, material);
     mesh.frustumCulled = false;

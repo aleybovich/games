@@ -131,14 +131,15 @@
 
 <div id="fatal" class="overlay" hidden><div id="fatalText">Shahed Hunter needs WebGL and could not load its 3D engine.<br>Try a current desktop or mobile browser.</div></div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/FXAAShader.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
-<script type="module" src="js/main.js"></script>
+<!-- three.js: this map says where the modules' "three" and "three/addons/" come from, and which version
+     (js/engine/three.js imports them; both service workers list the same files) -->
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"
+} }
+</script>
+<!-- if a module cannot be fetched (three.js with no connection and no saved copy), nothing of the game runs: say so -->
+<script type="module" src="js/main.js" onerror="document.getElementById('loading').hidden=true;document.getElementById('fatal').hidden=false"></script>
 </body>
 </html>

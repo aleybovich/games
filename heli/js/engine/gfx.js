@@ -10,7 +10,20 @@ const MIN_SIDEWAYS_FOV = 50;   // degrees: on an upright phone the view is widen
 const MAX_FOV = 92;
 const NEAR_M = 1;
 const FAR_M = 240000;
-const BLOOM_STRENGTH = 0.4, BLOOM_RADIUS = 0.6, BLOOM_THRESHOLD = 2.4;
+// The bloom was tuned at a strength of 0.4 on three.js r128, whose pass counted its strength twice: once in the
+// colour, and once in the alpha (3 x strength) that colour was then blended with. The pass now adds
+// 3 x strength x colour, so the same glow is 0.4 x 0.4.
+const BLOOM_STRENGTH = 0.16, BLOOM_RADIUS = 0.6, BLOOM_THRESHOLD = 2.4;
+const BLOOM_BLUR_RADII = [3, 5, 7, 9, 11];      // texels, one for each of the pass's five levels (each half the size of the last)
+// FXAA: an edge is smoothed where the contrast across it is over the first and over the second times the brightest
+// pixel there; the third is how much a lone pixel is blended into its neighbours
+const FXAA_MIN_CONTRAST = '0.0833', FXAA_RELATIVE_CONTRAST = '0.166', FXAA_SUBPIXEL = '0.75';
+/**
+ * The game's light strengths are as it was tuned: a surface facing a light of strength 1 comes out as bright as
+ * the light's colour. three.js's lights are physical (the same surface comes out at 1/pi of that), so every
+ * strength handed to a three.js light is multiplied by this.
+ */
+export const LIGHT_UNITS = Math.PI;
 
 /** The resting field of view (vertical, degrees) for the window as it is. */
 export function baseFov() {
@@ -24,7 +37,7 @@ export const gfx = {
   renderer: null, scene: null, camera: null,
   composer: null, bloom: null, grade: null, fxaa: null,
   sunLight: null, hemi: null,
-  dpr: 1, quality: 'high', hdr: false, webgl2: false,
+  dpr: 1, quality: 'high', hdr: false,
   onResize: [],
 };
 
@@ -50,54 +63,166 @@ void main(){
   c+=uTint*r2*2.4;
   c=toSRGB(clamp(c,0.0,1.0));
   c+=(rnd(vUv*vec2(1920.0,1080.0)+fract(uTime)*91.7)-0.5)*uGrain;
-  gl_FragColor=vec4(c,dot(c,vec3(0.299,0.587,0.114)));
+  gl_FragColor=vec4(c,1.0);
 }`,
 };
 
-/** `options.context` hands in a ready WebGL context (the offscreen test renderer does). */
+/** Replaces one piece of a three.js shader chunk, and says so loudly if a new version of the library no longer has it. */
+function swapInChunk(name, from, to) {
+  const source = THREE.ShaderChunk[name];
+  if (!source.includes(from)) throw new Error(`gfx: three.js's ${name} has changed; the game's lighting needs a new look`);
+  THREE.ShaderChunk[name] = source.replace(from, to);
+}
+
+/**
+ * The places where three.js's own lighting of the models (the helicopter, drones, vehicles) is kept as the game
+ * was tuned. Call once, before any material is made.
+ */
+function keepTunedLights() {
+  keepPaintBrightness();
+  // The hemisphere light is the fill light of the matt paint only. three.js would also mirror it in every surface
+  // as a sky of its own: on dark paint and on the glass that shine is brighter than the paint itself.
+  swapInChunk('lights_fragment_begin',
+    'vec3 radiance = getIndirectLightRadiance( reflect( - geometryViewDir, radianceNormal ), radianceNormal, material.roughness );',
+    'vec3 radiance = vec3( 0.0 );');
+  // A blast's light fades evenly to nothing at its range. three.js's physical falloff (one over the distance to a
+  // power) would leave it dark a few metres from the blast, on a light whose strength was set for the other rule.
+  const head = 'float getDistanceAttenuation( const in float lightDistance, const in float cutoffDistance, const in float decayExponent ) {';
+  swapInChunk('lights_pars_begin', head, /* glsl */`${head}
+	if ( cutoffDistance > 0.0 && decayExponent > 0.0 ) return pow( saturate( 1.0 - lightDistance / cutoffDistance ), decayExponent );
+	return 1.0;
+}
+float physicalDistanceAttenuation( const in float lightDistance, const in float cutoffDistance, const in float decayExponent ) {`);
+}
+
+/**
+ * The paint scatters all the light that falls on it, and its shine comes on top. three.js would first take away
+ * the share the surface mirrors (and give some back as a brighter shine): a few percent darker paint, most at noon.
+ */
+function keepPaintBrightness() {
+  const chunk = 'lights_physical_pars_fragment';
+  swapInChunk(chunk, 'reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F );', 'reflectedLight.directDiffuse += irradiance * diffuseBRDF;');
+  swapInChunk(chunk, 'vec3 diffuse = irradiance * BRDF_Lambert( material.diffuseContribution ) * ( 1.0 - singleScattering - multiScattering );',
+    'vec3 diffuse = irradiance * BRDF_Lambert( material.diffuseContribution );');
+  swapInChunk(chunk, 'reflectedLight.directSpecular += irradiance * specularBRDF * material.multiScatteringCompensation;',
+    'reflectedLight.directSpecular += irradiance * specularBRDF;');
+}
+
+/**
+ * The canvas's WebGL 2 context, without an alpha channel. three.js would ask for one with alpha whatever it is told,
+ * and the browser then has to blend the canvas with the page behind it; the game's picture is opaque. Null where
+ * there is no WebGL 2: three.js then tries itself and reports the failure.
+ */
+function opaqueContext(canvas) {
+  if (typeof canvas.getContext !== 'function') return null;
+  return canvas.getContext('webgl2', { alpha: false, antialias: false, depth: true, stencil: false, powerPreference: 'high-performance' });
+}
+
+/** `options.context` hands in a ready WebGL 2 context (a test renderer may). */
 export function initGfx(canvas, options = {}) {
   installHaze();
-  const renderer = new THREE.WebGLRenderer({ canvas, context: options.context, antialias: false, powerPreference: 'high-performance', stencil: true });
+  keepTunedLights();
+  const context = options.context || opaqueContext(canvas) || undefined;
+  const renderer = new THREE.WebGLRenderer({ canvas, context, antialias: false, powerPreference: 'high-performance' });
   renderer.autoClear = true;
+  // the grade pass makes sRGB for the screen; three.js must not do it a second time
+  renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
   gfx.renderer = renderer;
-  gfx.webgl2 = renderer.capabilities.isWebGL2;
-  gfx.hdr = gfx.webgl2 ? !!renderer.extensions.get('EXT_color_buffer_float') : !!renderer.extensions.get('OES_texture_float');
+  // the scene is drawn into a half-float picture, which a browser allows with either of these extensions
+  gfx.hdr = renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float');
   gfx.scene = new THREE.Scene();
   gfx.scene.fog = new THREE.FogExp2(0x000000, 0.00001);   // only switches the haze chunks on (env.js: installHaze)
   gfx.camera = new THREE.PerspectiveCamera(BASE_FOV, 1, NEAR_M, FAR_M);
   gfx.scene.add(gfx.camera);
-  gfx.sunLight = new THREE.DirectionalLight(0xffffff, 1);
+  gfx.sunLight = new THREE.DirectionalLight(0xffffff, LIGHT_UNITS);
   gfx.scene.add(gfx.sunLight, gfx.sunLight.target);
-  gfx.hemi = new THREE.HemisphereLight(0xffffff, 0x000000, 1);
+  gfx.hemi = new THREE.HemisphereLight(0xffffff, 0x000000, LIGHT_UNITS);
   gfx.scene.add(gfx.hemi);
   if (typeof addEventListener === 'function') addEventListener('resize', resize);
   return gfx;
 }
 
-/** r128's bloom works in 8-bit targets, whose steps show as blocky halos once the night exposure lifts them. */
-function useFloatTargets(bloom, type) {
-  const targets = [bloom.renderTargetBright, ...bloom.renderTargetsHorizontal, ...bloom.renderTargetsVertical];
-  for (const target of targets) target.texture.type = type;
+/** One piece of an add-on's shader text swapped for another; loud if a new version of the library no longer has it. */
+function swapInShader(source, from, to, what) {
+  if (!source.includes(from)) throw new Error(`gfx: three.js's ${what} has changed; the game's picture needs a new look`);
+  return source.replace(from, to);
+}
+
+/**
+ * The blur of one level of the bloom, as the game was tuned (three.js r128's): taps one texel apart out to
+ * `radius` - 1, weighted by a bell as wide as the radius, the weights summing to one. The pass's own blur is a
+ * wider and softer bell, which turns the tight glow round a lamp into a broad haze.
+ */
+function tuneBlur(material, radius) {
+  const uniforms = material.uniforms;
+  if (!uniforms.gaussianOffsets || !uniforms.gaussianWeights || !uniforms.centerWeight || !material.defines.KERNEL_PAIRS) {
+    throw new Error("gfx: three.js's bloom blur has changed; the game's picture needs a new look");
+  }
+  const bell = x => Math.exp(-0.5 * x * x / (radius * radius));
+  const offsets = [], weights = [];
+  let sum = bell(0);
+  for (let x = 1; x < radius; x++) {
+    offsets.push(x);
+    weights.push(bell(x));
+    sum += 2 * bell(x);
+  }
+  material.defines.KERNEL_PAIRS = offsets.length;
+  uniforms.centerWeight.value = bell(0) / sum;
+  uniforms.gaussianOffsets.value = offsets;
+  uniforms.gaussianWeights.value = weights.map(weight => weight / sum);
+  material.needsUpdate = true;
+}
+
+function makeBloom() {
+  const bloom = new THREE.UnrealBloomPass(new THREE.Vector2(256, 256), BLOOM_STRENGTH, BLOOM_RADIUS, BLOOM_THRESHOLD);
+  // nothing is swapped here: BLOOM_STRENGTH was worked out for this line of the pass, so check it is still there
+  swapInShader(bloom.compositeMaterial.fragmentShader, 'vec3 bloom = 3.0 * bloomStrength * (', '', 'bloom composite');
+  bloom.separableBlurMaterials.forEach((material, level) => tuneBlur(material, BLOOM_BLUR_RADII[level]));
+  // what is bright enough to bloom is judged with the weights the threshold was tuned with; the pass's own count
+  // red for less, and a warm lamp just over the threshold would lose its glow
+  const bright = bloom.materialHighPassFilter;
+  bright.fragmentShader = swapInShader(bright.fragmentShader, 'float v = luminance( texel.xyz );',
+    'float v = dot( texel.xyz, vec3( 0.299, 0.587, 0.114 ) );', 'bloom high-pass shader');
+  return bloom;
+}
+
+/** The anti-aliasing pass with the thresholds the game was tuned with: it smooths edges and leaves the film grain,
+ * the stars and the fine ground alone. The shader's own are lower and soften the whole picture. */
+function makeFxaa() {
+  let fragment = THREE.FXAAShader.fragmentShader;
+  fragment = swapInShader(fragment, 'float _ContrastThreshold = 0.0312;', `float _ContrastThreshold = ${FXAA_MIN_CONTRAST};`, 'FXAA shader');
+  fragment = swapInShader(fragment, 'float _RelativeThreshold = 0.063;', `float _RelativeThreshold = ${FXAA_RELATIVE_CONTRAST};`, 'FXAA shader');
+  fragment = swapInShader(fragment, 'float _SubpixelBlending = 1.0;', `float _SubpixelBlending = ${FXAA_SUBPIXEL};`, 'FXAA shader');
+  return new THREE.ShaderPass({ ...THREE.FXAAShader, fragmentShader: fragment });
+}
+
+/** Frees the pictures and shaders of the chain that is being replaced (a change of quality builds a new one). */
+function dropComposer() {
+  if (!gfx.composer) return;
+  for (const pass of gfx.composer.passes) pass.dispose();
+  gfx.composer.dispose();
+  gfx.composer = null;
 }
 
 function buildComposer() {
   const { renderer, scene, camera } = gfx;
-  const type = !gfx.hdr ? THREE.UnsignedByteType : gfx.webgl2 ? THREE.HalfFloatType : THREE.FloatType;
-  // the stencil buffer is asked for only because it makes three.js r128 give the target a 24-bit depth buffer
-  const target = new THREE.WebGLRenderTarget(4, 4, { type, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, stencilBuffer: true });
+  dropComposer();
+  // three.js gives a render target a 24-bit depth buffer, which a view that reaches 240 km needs
+  const type = gfx.hdr ? THREE.HalfFloatType : THREE.UnsignedByteType;
+  const target = new THREE.WebGLRenderTarget(4, 4, { type, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
   const composer = new THREE.EffectComposer(renderer, target);
   composer.setPixelRatio(1); // resize() hands it the buffer size in device pixels
   composer.addPass(new THREE.RenderPass(scene, camera));
   gfx.bloom = null; gfx.fxaa = null;
-  if (gfx.quality === 'high') {
-    gfx.bloom = new THREE.UnrealBloomPass(new THREE.Vector2(256, 256), BLOOM_STRENGTH, BLOOM_RADIUS, BLOOM_THRESHOLD);
-    if (gfx.hdr) useFloatTargets(gfx.bloom, type);
+  // only light brighter than white blooms, and an 8-bit picture holds none: without HDR there is nothing to do
+  if (gfx.quality === 'high' && gfx.hdr) {
+    gfx.bloom = makeBloom();
     composer.addPass(gfx.bloom);
   }
   gfx.grade = new THREE.ShaderPass(GRADE_SHADER);
   composer.addPass(gfx.grade);
-  if (gfx.quality === 'high' && THREE.FXAAShader) {
-    gfx.fxaa = new THREE.ShaderPass(THREE.FXAAShader);
+  if (gfx.quality === 'high') {
+    gfx.fxaa = makeFxaa();
     composer.addPass(gfx.fxaa);
   }
   gfx.composer = composer;

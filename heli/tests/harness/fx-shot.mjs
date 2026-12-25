@@ -34,11 +34,6 @@ const { place } = await import('../../js/model/geo.js');
 const map = createMapData(loadPictures());
 initGfx(screen.canvas, { context: screen.gl });
 applyQuality(args.includes('--low') ? 'low' : 'high');
-if (args.includes('--bloomfloat') && gfx.bloom) {
-  // an experiment for gfx.js: the bloom pass's own targets are 8-bit in r128, which bands under the night exposure
-  const type = gfx.webgl2 ? screen.THREE.HalfFloatType : screen.THREE.FloatType;
-  for (const target of [gfx.bloom.renderTargetBright, ...gfx.bloom.renderTargetsHorizontal, ...gfx.bloom.renderTargetsVertical]) target.texture.type = type;
-}
 initTextures();
 initTerrain(map, gfx.quality);
 initSky();

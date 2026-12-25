@@ -12,7 +12,7 @@ frame, 12 gotchas.
 
 ```
 heli/
-  index.html               markup only: canvases, touch controls, screens, the <script> tags
+  index.html               markup only: canvases, touch controls, screens, the import map, one <script>
   css/                     base.css (tokens, buttons, panels) flight.css (touch controls) menu.css map.css
   data/                    the baked map: height.png cover1.png cover2.png aux.png lines.json
   js/main.js               entry module: loads the map, builds everything, wires the screens, starts the loop
@@ -38,7 +38,7 @@ heli/
     hud-layout.js          where everything on the flight screen goes, desktop and phone
     map-model.js           the tactical map's projection, zoom, what is drawn and tapped
   js/engine/               drawing: three.js only, no rules
-    three.js               `export const THREE = globalThis.THREE`
+    three.js               the one import of the library and its add-ons: `export const THREE`
     gfx.js                 renderer, HDR chain (bloom, grade, FXAA), quality, resize, lights
     env.js                 the sky's state and the shared uniform block; haze for every material
     textures.js            generated noise and hash textures, map layers as textures
@@ -67,16 +67,25 @@ heli/
   tools/bake-map.py        bakes data/ from open geodata (development)
   tools/gen-precache.mjs   regenerates the offline file lists
   tests/unit/              Node tests of the models
-  tests/harness/           offscreen drawing and play: the whole game without a browser (section 9)
+  tests/harness/           pictures and play: in a real browser, and the whole game without one (section 9)
   docs/                    this file and PLAN.md
 ```
 
 ## 2. How it loads
 
-`index.html` loads three.js r128 and its post-processing passes as classic scripts from the two
-CDNs the games hub already caches, then `js/main.js` as a module. Modules reach three.js through
-`js/engine/three.js`. There is no build step and no package to install: what is in the folder is
-what ships.
+three.js is r188 (0.188.0): ES modules only, WebGL 2 only. `index.html` holds an import map that
+says where `three` and `three/addons/` come from (jsDelivr, that version), then loads `js/main.js`
+as a module. `js/engine/three.js` is the only file that imports the library: it gathers the core
+and the post-processing add-ons the game uses into one `THREE` object, and every other module
+imports that. There is no build step and no package to install: what is in the folder, plus those
+library files, is what ships. If a module cannot be fetched (no connection and no saved copy)
+nothing of the game runs, so the `<script>` tag's own `onerror` shows the "cannot run here" panel.
+
+To change the version: the import map in `index.html`, `LIBS` in `sw.js` and in the hub's
+`../sw.js`, `THREE_VERSION` in `tests/harness/three-cache.mjs`. A unit test holds the four
+together and checks that `LIBS` lists every file the library's modules import. Then read section
+7's "kept as tuned" list: each of those throws at start-up if the library's shader text it swaps
+is no longer there, so a new version cannot quietly change the picture.
 
 Dependencies point one way: `model` imports only other models; `engine` imports three.js and
 models; `game` imports all three; `ui` imports `game/bus.js`, `game/state.js` and models;
@@ -92,9 +101,14 @@ rule, is in the wrong folder.
   of a heading is `(sin yaw, 0, −cos yaw)`. A three.js object faces its own −z, so
   `object.rotation.set(pitch, −yaw, −roll, 'YXZ')` (pitch > 0: nose up; roll > 0: right wing down).
 - Every model is built nose along −z, up +y, in metres.
-- Colours handed to three.js are linear; the grade pass does the tone map. Light is HDR: the sun
-  is about 3, the bloom threshold is 2.4, so anything that should glow (tracers, exhaust, flares,
-  lamps) is given colour values of 4 to 30.
+- Colours handed to three.js are linear; the grade pass does the tone map and the sRGB. three.js's
+  own colour management is off (`engine/three.js`) and the renderer's output is linear, so
+  `new THREE.Color(r, g, b)` and `setRGB` keep the numbers they are given. Only the painted model
+  textures are marked sRGB. Light is HDR: the sun is about 3, the bloom threshold is 2.4, so
+  anything that should glow (tracers, exhaust, flares, lamps) is given colour values of 4 to 30.
+- A light strength is in the game's units: a surface facing a light of strength 1 comes out as
+  bright as the light's colour. three.js's lights are physical, so every strength handed to one is
+  multiplied by `gfx.js: LIGHT_UNITS` (π).
 - Everything random that a rewind must reproduce draws from the state's own seed
   (`rng.js: nextRandom(state)`). `Math.random()` is only for sparks and other things nobody can
   come back to.
@@ -210,6 +224,28 @@ fog chunks for the same haze and hands every built-in material the block, so a
 `ShaderMaterial` includes `ENV_GLSL`, takes `uEnv: envUniform()` and ends with
 `col = applyHaze(col, worldPosition)`.
 
+The picture was tuned on three.js r128. Where r188 would draw it differently, `gfx.js` keeps it as
+tuned, each in a small named function that says why:
+
+- `opaqueContext`: the game makes its own WebGL 2 context without alpha and hands it to the
+  renderer (three.js always asks for alpha, and the browser then blends the canvas with the page).
+- `keepTunedLights`: the hemisphere light is not also mirrored in the models as a shiny sky, and a
+  point light (a blast) fades evenly to nothing at its range instead of by the physical rule.
+  `keepPaintBrightness`: the paint scatters all the light it gets; three.js would first take off
+  the share the surface mirrors, which made the models a few percent darker.
+- `BLOOM_STRENGTH` is 0.4 × 0.4 (r128's pass counted the strength twice); `tuneBlur` gives the
+  bloom's five blurs r128's narrower bell; the bright-pass judges brightness with the weights the
+  threshold was tuned with.
+- `makeFxaa`: the anti-aliasing shader's thresholds are r128's, so it smooths edges and leaves
+  grain, stars and fine ground alone. It is another implementation all the same: single pixels on
+  edges differ from r128's.
+
+What is left after these, measured against r128 on the same frames: the painted models within one
+step in 255, single edge pixels from the anti-aliasing, nothing in the ground, water, sky or haze.
+
+Without a float render target (`gfx.hdr` false) the chain is 8-bit and there is no bloom: nothing
+is brighter than white there. A change of quality builds the chain again and frees the old one.
+
 The ground is `terrain.js`: nested grids round the camera, each twice as coarse, heights read from
 the height picture in the vertex shader. A ring's odd vertices slide onto the even ones near its
 edge, where it meets the next ring, so there are no cracks. The fragment shader is the landscape.
@@ -233,21 +269,45 @@ other. A mouse drag on the view is the same stick; keys do everything too.
 
 ```
 npm run test:unit                                    models and the offline lists, Node only
-D=<dir with node_modules>; export HELI_SHOT_MODULES=$D HELI_WEBGL2=1
+node tests/harness/sim-run.mjs [mission] [--threats off|easy|real]    a scripted pilot flies the missions
+
+in a real browser (needs the npm package `playwright` and its Chromium):
+node tests/harness/browser-walk.mjs out/ [--desktop] [--quality high|low]     every screen, pressed as a player would
+node tests/harness/browser-shot.mjs out/ tests/harness/places.steps.json [--desktop] [--quality high|low] [--game <other checkout>]
+
+without a browser:
+D=<dir with node_modules>; export HELI_SHOT_MODULES=$D
 xvfb-run -a node tests/harness/play.mjs out/ first-watch --shots 2,45,150 [--phone] [--low 25]
 xvfb-run -a node tests/harness/replay.mjs out/       shot down, debrief, replay, take over: checks each step
 xvfb-run -a node tests/harness/shot.mjs out.png --lat 46.6 --lon 31.6 --alt 200 --heading 90 --pitch -8 --hour 19.4
-node tests/harness/sim-run.mjs [mission] [--threats off|easy|real]    a scripted pilot flies the missions
 ```
 
-There may be no browser where this is worked on, so the harness stands in for one. `offscreen.mjs`
-gives the engine a headless WebGL context (`gl` 10 for the WebGL 2 that browsers run, with
-`HELI_WEBGL2=1`; `gl` 8 for WebGL 1), `pngjs`, `canvas` and `three@0.128.0` from the folder named by
-`HELI_SHOT_MODULES`; none of them is a dependency of the game. `page.mjs` adds enough of a DOM to run
-`index.html` and `js/main.js` whole. `play.mjs` lets the scripted pilot (`pilot.mjs`) fly a mission
+None of the packages named here is a dependency of the game. All of these take three.js from one
+local copy of the package (`three-cache.mjs` fetches it once with `npm pack` into `tests/.cache/`),
+so they need no CDN and cannot run another version than `THREE_VERSION`.
+
+**In a real browser** (`browser.mjs`): headless Chromium drawing with software WebGL 2, the page
+served from the checkout, a phone (402 × 750, touch) unless `--desktop` (1280 × 720, mouse).
+`browser-walk.mjs` presses its way through title, how to fly, settings, missions, briefing,
+flight, cameras, pause, a change of quality, the map, rewind, replay, take-over and back; it checks
+each screen came up, saves a picture of each and fails on any console error or warning (a shader
+that does not compile is one). `browser-shot.mjs` draws the frames a list of steps asks for and
+saves pictures: the loop is stopped before its first frame, the clocks start at zero at a mission's
+start and `Math.random` is seeded, so two runs of the same steps give the same pictures and two
+versions of the game can be compared pixel by pixel (`--game` draws another checkout).
+`places.steps.json` is the standing list: the title, sixteen places by day with and without the
+HUD, the same country at night, dusk, noon and dawn, and blasts, tracers and flares. This shows
+CSS layout as it is. Software WebGL takes up to a second a frame at high quality.
+
+**Without a browser**: `offscreen.mjs` gives the engine a headless WebGL 2 context (`gl` 10 or
+later; `gl` 8 has only WebGL 1, which three.js no longer runs on) and `pngjs`, `page.mjs` adds
+`canvas` and enough of a DOM to run `index.html` and `js/main.js` whole; all three come from the
+folder named by `HELI_SHOT_MODULES`. `play.mjs` lets the scripted pilot (`pilot.mjs`) fly a mission
 through the real loop and saves pictures with the HUD on. The other scripts draw one part each
-(`models-shot`, `scenery-shot`, `fx-shot`, `hud-shot`, `map-shot`, `cover`). What this cannot show:
-CSS layout, real frame rates, sound, and how a thumb feels.
+(`models-shot`, `scenery-shot`, `fx-shot`, `hud-shot`, `map-shot`, `cover`). This is fast (many
+frames a second) but lays nothing out: CSS is not checked.
+
+What none of this can show: real frame rates, sound, and how a thumb feels.
 
 A rule change comes with a unit test. Look at a picture after any change to a shader or a model.
 
@@ -257,6 +317,11 @@ A rule change comes with a unit test. Look at a picture after any change to a sh
 holds the same list in a marked region. After adding, removing or changing any file the game
 loads: `node tools/gen-precache.mjs` (and `--check`).
 
+The library's files are in `LIBS`, written by hand in both workers: every module `engine/three.js`
+imports and the modules those import (a unit test walks the imports and compares). The hub's list
+shares these files with Fjord Floatplane, which loads the same version, and also keeps r128 for
+Starward.
+
 ## 11. Running inside a frame
 
 Storage can throw, service workers are refused and dialogs do nothing inside a sandboxed frame.
@@ -264,12 +329,20 @@ All storage goes through `game/storage.js`; `pwa.js` does nothing when `window.t
 
 ## 12. Gotchas
 
-- three.js r128: `onBeforeCompile` chunk names are r128's; do not upgrade.
+- three.js is a moving target: the haze (`env.js: installHaze`), the model paint
+  (`models-paint.js`, `onBeforeCompile`) and `gfx.js` swap pieces of its shader text by name.
+  `gfx.js` throws when a piece is gone; the other two would silently do nothing, so after a
+  version change look at pictures (section 9: compare two checkouts with `browser-shot.mjs`).
+- An instanced mesh that is filled again and again (`scenery.js`, the pools) needs its
+  `boundingSphere` set by hand: three.js works one out from the instances once and keeps it, and
+  culls by it. Its colours must be an `InstancedBufferAttribute`.
+- Part of a buffer is sent with `clearUpdateRanges()` and `addUpdateRange(start, count)`; ranges
+  add up until the next draw.
+- A module that keeps `const random = Math.random` (`fx.js` does) keeps that function: a test
+  that wants the same numbers twice must seed before the modules load (`browser.mjs` does).
 - GLSL: `smoothstep(a, b, x)` with a > b is undefined (it works on some GPUs and not others):
   write `1.0 - smoothstep(b, a, x)`. `exp()` of a large number times zero is NaN: clamp first.
   A NaN pixel blooms into a black or white blot over the whole screen.
-- A render target gets a 16-bit depth buffer in r128 unless it also has a stencil buffer; the
-  composer's target asks for one for that reason (the view reaches 240 km).
-- Textures that repeat or have mipmaps must be powers of two (WebGL 1 phones and the test
-  renderer); the map grid is 2048 × 1024 for that reason.
+- The view reaches 240 km and needs a 24-bit depth buffer: the game's own context asks for
+  depth, and three.js gives a render target 24 bits.
 - `THREE.Sprite` does not compile with the haze chunks: use the particle pool or a quad.

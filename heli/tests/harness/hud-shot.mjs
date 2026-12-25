@@ -3,7 +3,7 @@
 // plausible moment: 220 km/h at 180 m, a Geran-2 ahead with the missile lock closing, two more contacts, a missile
 // coming in, a base six kilometres off, the tank low. The DOM buttons are drawn as outlines from the same layout.
 //
-//   HELI_SHOT_MODULES=<dir with node_modules/canvas and three> node tests/harness/hud-shot.mjs [outDir] [--boxes] [--day]
+//   HELI_SHOT_MODULES=<dir with node_modules/canvas> node tests/harness/hud-shot.mjs [outDir] [--boxes] [--day]
 //     outDir   where the PNGs go (default /tmp/hud-shots)
 //     --boxes  also outline every box of the layout, with its name
 //     --day    a bright sky behind, to check the HUD reads against it
@@ -12,12 +12,13 @@
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { useThreeInNode } from './three-cache.mjs';
 
 const modules = process.env.HELI_SHOT_MODULES;
-if (!modules) throw new Error('Set HELI_SHOT_MODULES to a folder with node_modules/canvas and three@0.128.0');
+if (!modules) throw new Error('Set HELI_SHOT_MODULES to a folder with node_modules/canvas');
 const require = createRequire(path.join(modules, 'noop.js'));
 const { createCanvas, registerFont } = require('canvas');
-globalThis.THREE = require('three');       // js/engine/* expects the global the page's <script> tags make
+useThreeInNode();                          // js/ui/hud.js imports the engine's three.js for its vector maths
 
 const args = process.argv.slice(2);
 const outDir = args.find(arg => !arg.startsWith('--')) || '/tmp/hud-shots';

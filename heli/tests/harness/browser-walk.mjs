@@ -1,0 +1,123 @@
+// A walk through every screen in a real browser (browser.mjs says how and what it needs), pressing the buttons a
+// player presses: title, how to fly, settings, the mission list, a briefing, take-off and a few seconds of flight,
+// the other cameras, the pause menu, a change of graphics quality in flight, the map, the rewind, a seek in the
+// replay, taking over, and back to the title. It checks that each screen came up, saves a picture of each, and
+// fails when the page logged an error or a warning.
+//   node tests/harness/browser-walk.mjs <out folder> [--desktop] [--w 402] [--h 750] [--dpr 2] [--quality high|low]
+// The real-time loop is stopped: the walk asks for every frame, so it takes the same course on a slow machine.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { openGame, parseOptions, SHOT_TIMEOUT_MS } from './browser.mjs';
+
+const FRAME_S = 1 / 20;
+const FLIGHT_S = 4;                 // long enough for the rewind to be on offer
+
+const [outDir, ...rest] = process.argv.slice(2);
+if (!outDir) throw new Error('usage: browser-walk.mjs <out folder> [options]');
+fs.mkdirSync(outDir, { recursive: true });
+const options = parseOptions(rest);
+const game = await openGame({ ...options, frozen: true });
+const { page } = game;
+let shots = 0;
+
+const frames = count => page.evaluate(([n, dt]) => { for (let i = 0; i < n; i++) globalThis.ShahedHunter.frameOnce(dt); }, [count, FRAME_S]);
+const mode = () => page.evaluate(() => globalThis.ShahedHunter.game.mode);
+const paused = () => page.evaluate(() => globalThis.ShahedHunter.game.paused);
+const quality = () => page.evaluate(() => globalThis.ShahedHunter.gfx.quality);
+const shown = selector => page.evaluate(sel => !document.querySelector(sel).hidden, selector);
+/** Presses a button the way the device does: a finger on the phone, the mouse on the desktop. */
+const press = target => {
+  const button = typeof target === 'string' ? page.locator(target) : target;
+  return options.desktop ? button.click() : button.tap();
+};
+const named = (within, text) => page.locator(within).getByRole('button', { name: text, exact: true });
+async function shot(name) {
+  await frames(2);
+  shots++;
+  await page.screenshot({ path: path.join(outDir, `${String(shots).padStart(2, '0')}-${name}.png`), timeout: SHOT_TIMEOUT_MS });
+  console.log('shot', name);
+}
+
+try {
+  // the title and its two sheets
+  assert.equal(await mode(), 'title');
+  assert.ok(await shown('#title'));
+  await frames(6);
+  await shot('title');
+  await press('#tHow');
+  assert.ok(await shown('#menu'), 'how to fly');
+  await shot('how-to-fly');
+  await press(named('#mnFoot', 'Got it'));
+  await press('#tSettings');
+  assert.ok(await shown('#menu'), 'settings');
+  await shot('settings');
+  await press(named('#mnFoot', 'Done'));
+  assert.ok(await shown('#title'));
+
+  // missions, briefing, take-off
+  await press('#tFly');
+  assert.ok(await shown('#missions'));
+  await shot('missions');
+  await press(page.locator('#msList > *').first());
+  assert.ok(await shown('#briefing'));
+  await shot('briefing');
+  await press('#brGo');
+  assert.equal(await mode(), 'flight');
+  await page.keyboard.down('KeyR');
+  await frames(Math.round(FLIGHT_S / FRAME_S));
+  await page.keyboard.up('KeyR');
+  await shot('flight');
+  await press('#bView');
+  await shot('flight-next-camera');
+  await press('#bView');
+
+  // pause, a change of quality in flight (the post-processing chain is built again), the map
+  await press('#bMenu');
+  assert.ok(await shown('#menu') && await paused(), 'paused');
+  await shot('pause');
+  await press(named('#mnFoot', 'Settings'));
+  const before = await quality();
+  const other = before === 'high' ? 'Low' : 'High';
+  await press(named('#menu', other));
+  assert.equal(await quality(), other.toLowerCase());
+  await shot('settings-quality-' + other.toLowerCase());
+  await press(named('#menu', before === 'high' ? 'High' : 'Low'));
+  assert.equal(await quality(), before);
+  await press(named('#mnFoot', 'Done'));
+  await press(named('#menu', 'Map'));
+  assert.ok(await shown('#mapov'), 'the map');
+  await shot('map');
+  await press('#mIn');
+  await shot('map-zoomed');
+  await press('#mClose');
+  assert.ok(!(await shown('#mapov')));
+
+  // rewind, seek, take over
+  if (!(await shown('#menu'))) await press('#bMenu');
+  await press(named('#menu', 'Rewind 30 s'));
+  assert.equal(await mode(), 'replay');
+  assert.ok(await shown('#replaybar'));
+  await frames(6);
+  await shot('replay');
+  const track = await page.locator('#rpTrack').boundingBox();
+  await page.mouse.click(track.x + track.width * 0.3, track.y + track.height / 2);
+  await frames(4);
+  await shot('replay-seek');
+  await press('#rpTake');
+  assert.equal(await mode(), 'flight');
+  await frames(10);
+  await shot('took-over');
+
+  // and out
+  await press('#bMenu');
+  const quit = named('#mnFoot', 'Quit to title');
+  await press(quit);
+  await press(named('#mnFoot', 'Press again to quit'));
+  assert.equal(await mode(), 'title');
+  await shot('title-again');
+} finally {
+  await game.close();
+}
+assert.deepEqual(game.problems, [], 'the page logged no error and no warning');
+console.log(`walked every screen: ${shots} pictures, no error`);

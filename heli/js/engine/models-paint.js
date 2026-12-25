@@ -225,7 +225,7 @@ function makeAtlas(scheme, paint, pictures) {
     }
   });
   const texture = new THREE.DataTexture(bytes, width, height, THREE.RGBAFormat);
-  texture.encoding = THREE.sRGBEncoding;       // the bytes are stored the way the eye sees them: dark greens keep their steps
+  texture.colorSpace = THREE.SRGBColorSpace;   // the bytes are stored the way the eye sees them: dark greens keep their steps
   texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
   texture.magFilter = THREE.LinearFilter;

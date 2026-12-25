@@ -4,7 +4,7 @@
 // (lamps that are placed again every frame: flare cores, motors, flashes) and, through particles.js, fire and smoke.
 // Everything is pooled with a hard cap and the oldest is reused; nothing is allocated while the game runs.
 import { THREE } from './three.js';
-import { gfx } from './gfx.js';
+import { gfx, LIGHT_UNITS } from './gfx.js';
 import { env, ENV_GLSL, envUniform } from './env.js';
 import { FLARE } from '../model/config.js';
 import {
@@ -810,7 +810,7 @@ function updateLight(dt, flare) {
   }
   if (lightLevel < 0.02) lightLevel = 0;
   // the night exposure is seven times up: the light on the models comes down with the lamps, or they burn out white
-  light.intensity = lightLevel * (1 + (NIGHT_GLOW - 1) * env.night);
+  light.intensity = LIGHT_UNITS * lightLevel * (1 + (NIGHT_GLOW - 1) * env.night);
   setSmokeLight(light.position.x, light.position.y, light.position.z, lightLevel * 0.5, light.color.r, light.color.g, light.color.b);
 }
 
@@ -822,8 +822,8 @@ function uploadQuads() {
   glows.mesh.visible = glows.count > 0;
   glows.mesh.geometry.instanceCount = glows.count;
   if (glows.count > 0) {
-    glows.buffer.updateRange.offset = 0;
-    glows.buffer.updateRange.count = glows.count * 8;
+    glows.buffer.clearUpdateRanges();
+    glows.buffer.addUpdateRange(0, glows.count * 8);
     glows.buffer.needsUpdate = true;
   }
 }

@@ -185,17 +185,18 @@ function claim(pool) {
 /** Sends the slots written since the last frame to the GPU, and nothing else. */
 function upload(pool) {
   if (pool.high < pool.low) return;
-  const range = pool.buffer.updateRange;
+  const buffer = pool.buffer;
   let low = pool.low, high = pool.high;
-  // three.js sets count back to -1 when it has sent a range. If the last one is still waiting (no frame was drawn
-  // since: a hidden tab, a test that steps without drawing), send both stretches together.
-  if (range.count > 0) {
-    low = Math.min(low, range.offset / STRIDE);
-    high = Math.max(high, (range.offset + range.count) / STRIDE - 1);
+  // three.js forgets a stretch when it has sent it. If the last one is still waiting (no frame was drawn since: a
+  // hidden tab, a test that steps without drawing), send both together as one, so the list never grows.
+  const waiting = buffer.updateRanges[0];
+  if (waiting) {
+    low = Math.min(low, waiting.start / STRIDE);
+    high = Math.max(high, (waiting.start + waiting.count) / STRIDE - 1);
+    buffer.clearUpdateRanges();
   }
-  range.offset = low * STRIDE;
-  range.count = (high - low + 1) * STRIDE;
-  pool.buffer.needsUpdate = true;
+  buffer.addUpdateRange(low * STRIDE, (high - low + 1) * STRIDE);
+  buffer.needsUpdate = true;
   pool.low = pool.count;
   pool.high = -1;
 }

@@ -1,6 +1,5 @@
 // Shahed Hunter: boot. Loads the map, builds the engine and the models behind a progress line, wires the screens
 // to the game, starts the loop.
-import { THREE } from './engine/three.js';
 import { gfx, initGfx, applyQuality, IS_TOUCH } from './engine/gfx.js';
 import { initTextures } from './engine/textures.js';
 import { initTerrain } from './engine/terrain.js';
@@ -89,7 +88,6 @@ const FIRST_FLIGHT = IS_TOUCH
     'The gun aims itself at the marked target: close in and hold Space.'];
 
 async function boot() {
-  if (!globalThis.THREE || !THREE.EffectComposer) { showFatal(); return; }
   game.settings = loadSettings(storage, IS_TOUCH);
   game.career = loadCareer(storage);
   try { initGfx($('#gl')); } catch (error) { console.error(error); showFatal(); return; }
