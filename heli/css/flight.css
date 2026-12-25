@@ -2,52 +2,69 @@
    WHERE each of them sits is worked out for the window in js/model/hud-layout.js and applied by js/ui/hud.js
    (refreshLayout): left, top, width and height are set there. Only their looks are here. To move anything on the
    flight screen, change the model and its test, never a position in this file. */
-#log{position:fixed;top:70px;left:20%;width:60%;display:flex;flex-direction:column;align-items:center;gap:5px;z-index:16;pointer-events:none;overflow:hidden}
-#log .m{flex:0 0 auto;font-family:var(--f-mono);font-size:12px;line-height:1.35;padding:5px 11px;background:rgba(4,10,7,.76);border-left:2px solid var(--hud);color:var(--ink);transition:opacity .5s,transform .5s;max-width:100%;text-align:left}
+/* the one line of words: a message at a time (js/ui/messages.js), bare over the view with a dark edge to its letters.
+   The HUD paints the objective in the same place while no message is up */
+#log{position:fixed;top:70px;left:20%;width:60%;display:flex;flex-direction:column;align-items:center;z-index:16;pointer-events:none}
+body.upright #log{align-items:flex-start}
+#log .m{flex:0 0 auto;max-width:100%;font-size:12px;font-weight:600;line-height:16px;letter-spacing:.01em;padding:0 0 0 11px;border-left:2px solid var(--hud);color:var(--ink);text-align:left;text-shadow:0 0 2px #000,0 0 2px #000,0 0 3px #000,0 1px 4px rgba(0,0,0,.9);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden;animation:msgIn .22s ease-out}
 #log .m.bad{border-color:var(--red)}
 #log .m.good{border-color:var(--green)}
 #log .m.warn{border-color:var(--amber)}
 #log .m.radio{border-color:var(--blue);color:#dcefff}
-#log .m.out{opacity:0;transform:translateY(-6px)}
+@keyframes msgIn{from{transform:translateY(-4px)}}
 #banner{position:fixed;left:0;right:0;top:24%;padding:0 12px;text-align:center;z-index:12;pointer-events:none;opacity:0;transition:opacity .8s}
 #banner.show{opacity:1}
 #banner h2{margin:0;font-size:clamp(24px,6.5vw,58px);letter-spacing:.14em;text-transform:uppercase;font-weight:700;color:#f4fff5;text-shadow:0 0 24px rgba(141,255,154,.4),0 2px 10px rgba(0,0,0,.7)}
 #banner p{margin:6px 0 0;font-family:var(--f-mono);font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:var(--hud);text-shadow:0 1px 8px #000}
 #flash{position:fixed;inset:0;pointer-events:none;z-index:11;opacity:0;transition:opacity .35s}
 
-/* the three buttons top right and the context button: each placed on its own box from the layout */
+/* the two buttons top right and the context button: each placed on its own box from the layout. Like the thumb
+   buttons they are nearly clear until pressed: the view shows through them */
 #flightui{position:fixed;inset:0;pointer-events:none;z-index:14}
-.hbtn{position:absolute;pointer-events:auto;display:flex;align-items:center;justify-content:center;gap:6px;background:rgba(5,12,8,.72);border:1px solid var(--line-hi);color:var(--hud);font-size:12px;font-weight:600;letter-spacing:.1em;padding:0 4px;border-radius:4px;text-transform:uppercase;white-space:nowrap;overflow:hidden;touch-action:none}
+.hbtn{position:absolute;pointer-events:auto;display:flex;align-items:center;justify-content:center;gap:6px;background:rgba(5,12,8,.3);border:1px solid rgba(141,255,154,.4);color:var(--hud);font-size:12px;font-weight:600;letter-spacing:.1em;padding:0 4px;border-radius:4px;text-transform:uppercase;white-space:nowrap;overflow:hidden;touch-action:none;text-shadow:0 0 3px #000,0 1px 2px rgba(0,0,0,.8)}
+.hbtn:active{background:rgba(141,255,154,.3);border-color:var(--hud)}
 .hbtn kbd{font-family:var(--f-mono);font-size:10px;color:var(--muted);letter-spacing:0}
 @media (hover:hover){.hbtn:not(.busy):hover{background:rgba(141,255,154,.14)}}
-.hbtn.on{background:rgba(141,255,154,.2);border-color:var(--hud)}
-.hbtn.busy{border-color:var(--blue);color:var(--blue);background:linear-gradient(90deg,rgba(156,210,255,.26) var(--done,0%),rgba(5,12,8,.72) var(--done,0%))}
+.hbtn.on{background:rgba(141,255,154,.22);border-color:var(--hud)}
+.hbtn.busy{border-color:var(--blue);color:var(--blue);background:linear-gradient(90deg,rgba(156,210,255,.3) var(--done,0%),rgba(5,12,8,.3) var(--done,0%))}
 .hbtn.warn{border-color:var(--amber);color:var(--amber)}
 .hbtn:disabled{opacity:.4}
+/* the radar scope and the two small buttons under it are painted by the HUD; these lie over them, clear, to be pressed */
+.hbtn.clear{background:none;border-color:transparent}
+.hbtn.clear:active{background:rgba(141,255,154,.24)}
+#bScope{border-radius:50%}
 body.touch .hbtn kbd,body.narrow .hbtn kbd{display:none}
 body.touch .hbtn{font-size:12.5px}
+/* under a thumb the menu is three bars */
+.hbtn .bars{display:none;position:relative;width:18px;height:14px;border-top:2px solid;border-bottom:2px solid;filter:drop-shadow(0 0 2px #000)}
+.hbtn .bars::after{content:"";position:absolute;left:0;right:0;top:4px;border-top:2px solid}
+body.touch .hbtn .word{display:none}
+body.touch .hbtn .bars{display:block}
 
-/* thumbs */
+/* thumbs: an outline and a word over the view, filled only while pressed (or when they have something to say) */
 #touch{position:fixed;inset:0;pointer-events:none;z-index:13}
 /* the stick: a thumb anywhere on the view that is not a button (the HUD canvas draws the stick itself) */
 #stickZone{position:absolute;inset:0;pointer-events:auto;touch-action:none}
-.tbtn{position:absolute;pointer-events:auto;border-radius:50%;font-weight:700;letter-spacing:.08em;font-size:11px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;line-height:1;text-transform:uppercase;padding:0;touch-action:none;overflow:hidden;background:rgba(5,12,8,.62);border:1px solid var(--line-hi);color:var(--hud)}
+.tbtn{position:absolute;pointer-events:auto;border-radius:50%;font-weight:700;letter-spacing:.08em;font-size:11px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;line-height:1;text-transform:uppercase;padding:0;touch-action:none;overflow:hidden;background:rgba(5,12,8,.2);border:1px solid rgba(141,255,154,.46);color:var(--hud);text-shadow:0 0 3px #000,0 1px 2px rgba(0,0,0,.8)}
 .tbtn b{font-family:var(--f-mono);font-size:12.5px;font-weight:600;letter-spacing:0}
-.tbtn.on{background:rgba(141,255,154,.28)}
+.tbtn.on{background:rgba(141,255,154,.34);border-color:var(--hud)}
 .tbtn.empty{opacity:.4}
-#btnGun{border:2px solid var(--red);background:rgba(255,90,77,.18);color:#ffd9d4;font-size:15px}
-#btnGun.on{background:rgba(255,90,77,.5)}
-#btnGun.hot{border-color:var(--amber);color:var(--amber);background:rgba(255,192,77,.16)}
-#btnMsl,#btnRkt{border-color:var(--amber);background:rgba(255,192,77,.12);color:var(--amber)}
-#btnMsl.on,#btnRkt.on{background:rgba(255,192,77,.4)}
+/* the gun's heat (--heat, set by js/ui/input.js) fills its button from the bottom */
+#btnGun{border:2px solid rgba(255,90,77,.85);background:linear-gradient(to top,rgba(255,170,60,.45) var(--heat,0%),transparent var(--heat,0%)),rgba(255,90,77,.1);color:#ffd9d4;font-size:15px;gap:3px}
+#btnGun b{font-size:11.5px;font-weight:500;opacity:.92}
+#btnGun.on{background-color:rgba(255,90,77,.5);border-color:var(--red)}
+#btnGun.hot{border-color:var(--amber);color:var(--amber);background-color:rgba(255,192,77,.2)}
+#btnMsl,#btnRkt{border-color:rgba(255,192,77,.72);background:rgba(255,192,77,.07);color:var(--amber)}
+#btnMsl.on,#btnRkt.on{background:rgba(255,192,77,.42);border-color:var(--amber)}
 #btnMsl.locked{border-color:var(--red);color:#ffd9d4;box-shadow:0 0 0 2px rgba(255,90,77,.55) inset}
-#btnFlr{border-color:var(--blue);background:rgba(156,210,255,.1);color:var(--blue)}
-#btnFlr.on{background:rgba(156,210,255,.36)}
+#btnFlr{border-color:rgba(156,210,255,.72);background:rgba(156,210,255,.06);color:var(--blue)}
+#btnFlr.cover{background:rgba(156,210,255,.22)}
+#btnFlr.on{background:rgba(156,210,255,.4);border-color:var(--blue)}
 #btnFlr.alarm{border-color:var(--red);box-shadow:0 0 0 2px rgba(255,90,77,.6) inset}
 /* lift: two tall keys, easy to find and to hold without looking */
-.tbtn.lift{border-radius:14px;background:rgba(5,12,8,.66)}
-.tbtn.lift.on{background:rgba(141,255,154,.3);border-color:var(--hud)}
-.tri{display:block;width:0;height:0;border-left:11px solid transparent;border-right:11px solid transparent}
+.tbtn.lift{border-radius:14px;background:rgba(5,12,8,.22)}
+.tbtn.lift.on{background:rgba(141,255,154,.34);border-color:var(--hud)}
+.tri{display:block;width:0;height:0;border-left:11px solid transparent;border-right:11px solid transparent;filter:drop-shadow(0 0 2px rgba(0,0,0,.8))}
 .tri.up{border-bottom:16px solid var(--hud)}
 .tri.down{border-top:16px solid var(--hud)}
 

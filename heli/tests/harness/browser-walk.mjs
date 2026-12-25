@@ -1,8 +1,9 @@
 // A walk through every screen in a real browser (browser.mjs says how and what it needs), pressing the buttons a
 // player presses: title, how to fly, settings, the mission list, a briefing, take-off and a few seconds of flight,
-// the other cameras, the pause menu, a change of graphics quality in flight, the map, the rewind, a seek in the
-// replay, taking over, and back to the title. It checks that each screen came up, saves a picture of each, and
-// fails when the page logged an error or a warning.
+// the other cameras, the radar scope and the two small buttons under it (the map, the scope's range), every thumb
+// button on a phone, the pause menu, a change of graphics quality in flight, the map, the rewind, a seek in the
+// replay, taking over, and back to the title. It checks that each screen came up and each control did its work,
+// saves a picture of each screen, and fails when the page logged an error or a warning.
 //   node tests/harness/browser-walk.mjs <out folder> [--desktop] [--w 402] [--h 750] [--dpr 2] [--quality high|low]
 // The real-time loop is stopped: the walk asks for every frame, so it takes the same course on a slow machine.
 import assert from 'node:assert/strict';
@@ -31,6 +32,13 @@ const press = target => {
   const button = typeof target === 'string' ? page.locator(target) : target;
   return options.desktop ? button.click() : button.tap();
 };
+const heli = () => page.evaluate(() => {
+  const h = globalThis.ShahedHunter.game.sim.heli;
+  return { gun: h.gun, rockets: h.rockets, flares: h.flares };
+});
+const input = () => page.evaluate(() => ({ lift: globalThis.ShahedHunter.game.input.lift, fireGun: globalThis.ShahedHunter.game.input.fireGun }));
+const scopeRange = () => page.evaluate(async () => (await import('./js/ui/map-ui.js')).scopeRangeM());
+const finger = { pointerId: 7, pointerType: 'touch', isPrimary: true, bubbles: true, cancelable: true };
 const named = (within, text) => page.locator(within).getByRole('button', { name: text, exact: true });
 async function shot(name) {
   await frames(2);
@@ -71,6 +79,58 @@ try {
   await press('#bView');
   await shot('flight-next-camera');
   await press('#bView');
+
+  // the radar scope: a tap on it opens the map, and so does MAP under it; the other small button steps its range
+  for (const id of ['#bScope', '#bMapTag']) {
+    await press(id);
+    assert.ok(await shown('#mapov') && await paused(), `${id} opens the map`);
+    await press('#mClose');
+    assert.ok(!(await shown('#mapov')) && !(await paused()), 'and Close flies on');
+  }
+  const rangeBefore = await scopeRange();
+  await press('#bRange');
+  assert.notEqual(await scopeRange(), rangeBefore, 'the range button steps the range of the scope');
+  // each lies exactly over what the HUD paints for it
+  const over = await page.evaluate(() => {
+    const layout = globalThis.ShahedHunter.hudLayout();
+    return [['#bScope', 'scope'], ['#bRange', 'range'], ['#bMapTag', 'mapTag']].every(([id, name]) => {
+      const at = document.querySelector(id).getBoundingClientRect(), box = layout[name];
+      return Math.abs(at.left - box.x) < 1 && Math.abs(at.top - box.y) < 1 && Math.abs(at.width - box.w) < 1.5 && Math.abs(at.height - box.h) < 1.5;
+    });
+  });
+  assert.ok(over, 'the clear buttons lie over the scope and its two tags');
+  if (options.desktop) {
+    await page.keyboard.press('KeyN');
+    assert.ok(await shown('#mapov'), 'N opens the map');
+    await page.keyboard.press('KeyN');
+    assert.ok(!(await shown('#mapov')), 'and closes it');
+  } else {
+    // the thumbs: flares and rockets go, the gun fires while held and counts down on its own button, lift lifts
+    const before = await heli();
+    await press('#btnFlr');
+    await press('#btnRkt');
+    await press('#btnTgt');
+    await press('#btnMsl');             // nothing is locked: it must only do no harm
+    await page.locator('#btnGun').dispatchEvent('pointerdown', finger);
+    await page.locator('#liftUp').dispatchEvent('pointerdown', { ...finger, pointerId: 8, isPrimary: false });
+    await frames(8);
+    assert.deepEqual(await input(), { lift: 1, fireGun: true }, 'GUN and the climb button are held');
+    await page.locator('#btnGun').dispatchEvent('pointerup', finger);
+    await page.locator('#liftUp').dispatchEvent('pointerup', { ...finger, pointerId: 8, isPrimary: false });
+    await page.locator('#liftDown').dispatchEvent('pointerdown', finger);
+    await frames(2);
+    assert.deepEqual(await input(), { lift: -1, fireGun: false }, 'and let go; the descend button is held');
+    await page.locator('#liftDown').dispatchEvent('pointerup', finger);
+    await frames(2);
+    const after = await heli();
+    assert.ok(after.flares < before.flares, 'FLR threw flares');
+    assert.ok(after.rockets < before.rockets, 'RKT fired rockets');
+    assert.ok(after.gun < before.gun, 'GUN fired');
+    const counts = await page.evaluate(() => ['#gunCount', '#rktCount', '#flrCount', '#mslCount'].map(id => document.querySelector(id).textContent));
+    assert.deepEqual(counts.slice(0, 3), [String(after.gun), String(after.rockets), String(after.flares)], 'the buttons carry the counts');
+    assert.match(counts[3], /^\d+$/, 'MSL too');
+    await shot('flight-after-firing');
+  }
 
   // pause, a change of quality in flight (the post-processing chain is built again), the map
   await press('#bMenu');

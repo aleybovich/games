@@ -21,9 +21,9 @@ import { setFrameHooks, startLoop, stopLoop, stepGame, frameOnce } from './game/
 import { titlePose } from './game/title.js';
 import { resetCamera } from './game/camera.js';
 import { $ } from './ui/dom.js';
-import { initMessages } from './ui/messages.js';
-import { initHud, drawHud, setScopePainter, hudLayout } from './ui/hud.js';
-import { initMap, paintScope, mapView } from './ui/map-ui.js';
+import { initMessages, messageShowing } from './ui/messages.js';
+import { initHud, drawHud, setScopePainter, setMessageProbe, hudLayout } from './ui/hud.js';
+import { initMap, paintScope, scopeRangeLabel, mapView } from './ui/map-ui.js';
 import { initInput, updateContext } from './ui/input.js';
 import { initMenu, setLoading, hideLoading, showFatal, showInstall } from './ui/menu-ui.js';
 import { initPwa } from './pwa.js';
@@ -107,7 +107,8 @@ async function boot() {
   audio.setSound(game.settings.sound);
   initMessages();
   initHud();
-  setScopePainter(paintScope);
+  setScopePainter(paintScope, scopeRangeLabel);
+  setMessageProbe(messageShowing);
   initFlow();
   initMenu();
   initInput($('#gl'));

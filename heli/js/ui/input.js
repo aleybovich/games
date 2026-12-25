@@ -12,7 +12,6 @@ import { game, flying } from '../game/state.js';
 import { on, emit } from '../game/bus.js';
 import { audio } from '../game/audio.js';
 import { $ } from './dom.js';
-import { hudLayout } from './hud.js';
 import { isMapOpen, cycleScopeRange } from './map-ui.js';
 import { menuBack, syncMenu, rewindOnOffer, toggleReplay, seekReplay } from './menu-ui.js';
 
@@ -20,14 +19,13 @@ const STICK_REACH_PX = 60;           // from the middle of the stick to full def
 const STICK_DEADZONE = 0.1;
 const STICK_GENTLE = 0.35;           // how much of the curve is cubed: small pushes make small corrections
 const KEY_RAMP_S = 0.15;             // a key reaches full stick in this long, so a tap is a small push
-const TAP_MS = 260, TAP_PX = 10;     // a touch shorter and stiller than this is a tap, not a pull on the stick
 const SAME_TAP_MS = 700;
 const MAX_QUEUED_COMMANDS = 8;
 const REPLAY_KEY_STEP_S = 1;
 
 const held = { gun: false, up: false, down: false };        // the hold buttons on the screen
 const keys = game.input.keys;
-const stick = { pointer: null, type: '', x: 0, y: 0, startX: 0, startY: 0, startedAt: 0, moved: false };
+const stick = { pointer: null, type: '', x: 0, y: 0, startX: 0, startY: 0 };
 const ramp = { x: 0, y: 0 };
 
 function command(name) {
@@ -48,10 +46,6 @@ function releaseStick() {
   stick.y = 0;
   game.input.stick = false;
 }
-function inScope(x, y) {
-  const b = hudLayout().scope;
-  return !!b && Math.hypot(x - b.x - b.w / 2, y - b.y - b.h / 2) < b.w / 2;
-}
 /** Makes `zone` a place where the stick can be taken hold of. */
 function stickOn(zone) {
   const input = game.input;
@@ -66,8 +60,6 @@ function stickOn(zone) {
     stick.type = e.pointerType;
     stick.startX = input.stickX = input.knobX = e.clientX;
     stick.startY = input.stickY = input.knobY = e.clientY;
-    stick.startedAt = performance.now();
-    stick.moved = false;
     stick.x = 0;
     stick.y = 0;
     input.stick = true;
@@ -77,7 +69,6 @@ function stickOn(zone) {
     if (e.pointerId !== stick.pointer) return;
     let dx = e.clientX - stick.startX, dy = e.clientY - stick.startY;
     const length = Math.hypot(dx, dy);
-    if (length > TAP_PX) stick.moved = true;
     if (length > STICK_REACH_PX) {
       dx *= STICK_REACH_PX / length;
       dy *= STICK_REACH_PX / length;
@@ -89,9 +80,7 @@ function stickOn(zone) {
   });
   zone.addEventListener('pointerup', e => {
     if (e.pointerId !== stick.pointer) return;
-    const tapped = !stick.moved && performance.now() - stick.startedAt < TAP_MS;
     releaseStick();
-    if (tapped && inScope(e.clientX, e.clientY)) cycleScopeRange();     // a tap on the radar scope changes its range
   });
   const lost = e => { if (e.pointerId === stick.pointer) releaseStick(); };
   zone.addEventListener('pointercancel', lost);
@@ -257,7 +246,8 @@ function readControls() {
 }
 
 // what the page shows now, so that the DOM is touched only when something changes
-const shown = { ui: null, ctx: null, done: -1, aam: -1, rkt: -1, flr: -1, locked: null, alarm: null, hot: null };
+const shown = { ui: null, ctx: null, done: -1, gun: -1, aam: -1, rkt: -1, flr: -1, heat: -1, locked: null, alarm: null, hot: null, cover: null };
+const HEAT_STEPS = 20;               // the gun button's heat is redrawn in steps of a twentieth
 let contextAction = '';
 let missileKind = 'aam';
 
@@ -317,14 +307,22 @@ function showCount(key, value, count, button) {
   $(count).textContent = value;
   $(button).classList.toggle('empty', value <= 0);
 }
+/** The weapon buttons carry everything there is to know about the weapons: there is no other weapons display under a thumb. */
 function showThumbs(heli) {
   if (heli.lockKind) missileKind = heli.lockKind;      // the button counts the kind of missile it would fire
+  showCount('gun', heli.gun, '#gunCount', '#btnGun');
   showCount('aam', missileKind === 'atgm' ? heli.atgm : heli.aam, '#mslCount', '#btnMsl');
   showCount('rkt', heli.rockets, '#rktCount', '#btnRkt');
   showCount('flr', heli.flares, '#flrCount', '#btnFlr');
   toggleOnce('locked', heli.lock >= 1, '#btnMsl', 'locked');
   toggleOnce('alarm', heli.warn.missiles > 0, '#btnFlr', 'alarm');
   toggleOnce('hot', !!heli.gunJam, '#btnGun', 'hot');
+  toggleOnce('cover', heli.flareCover > 0, '#btnFlr', 'cover');
+  // the gun's heat fills its button from the bottom
+  const heat = Math.round(Math.min(1, Math.max(0, heli.gunHeat)) * HEAT_STEPS);
+  if (heat === shown.heat) return;
+  shown.heat = heat;
+  $('#btnGun').style.setProperty('--heat', heat * 100 / HEAT_STEPS + '%');
 }
 /** Every frame: turns what is held into game.input, and keeps the buttons and the menus in step with the game. */
 export function updateContext() {
@@ -358,7 +356,11 @@ export function initInput(canvas) {
   strike($('#btnRkt'), 'rockets');
   strike($('#btnFlr'), 'flare');
   strike($('#btnTgt'), 'target');
-  press($('#bMap'), () => emit('cmd:map'));
+  // the radar scope is the way to the map: the scope itself and MAP under it open it, the other small button steps
+  // the scope's range. The HUD paints all three; these are clear buttons laid over them (ui/hud.js: refreshLayout)
+  press($('#bScope'), () => emit('cmd:map'));
+  press($('#bMapTag'), () => emit('cmd:map'));
+  press($('#bRange'), cycleScopeRange);
   press($('#bView'), () => emit('cmd:view'));
   press($('#bMenu'), () => emit('cmd:pause'));
   press($('#bCtx'), () => {

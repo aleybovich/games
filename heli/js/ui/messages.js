@@ -1,34 +1,59 @@
-// The message log, the big banner, and the full-screen flash. All driven by bus news (`msg`, `banner`, `flash`).
-// Where the log sits and how tall it may grow comes from the flight layout (ui/hud.js: refreshLayout sets its
-// left, top, width and max-height), so messages never run down into the middle of the view.
+// The line of messages, the big banner, and the full-screen flash. All driven by bus news (`msg`, `banner`, `flash`).
+// The flight screen has one line for words (the layout's `log`: ui/hud.js: refreshLayout puts #log there) and it
+// shows one message at a time: a new one waits its turn, and a waiting one hurries the one that is up. While no
+// message is up the HUD paints the objective in the same place (`messageShowing` tells it), so words never stack
+// up over the view.
 import { $ } from './dom.js';
 import { on } from '../game/bus.js';
 
-const MAX_LINES = 4;
 const LINE_SECONDS = 4.5;
 const RADIO_SECONDS = 7;            // someone speaking takes longer to read
-const FADE_MS = 600;
+const HURRY_SECONDS = 1.6;          // with another message waiting, a line stays this long at least
+const RADIO_HURRY_SECONDS = 3.2;
+const MAX_WAITING = 5;              // more than this waiting: the oldest are dropped unread
 const BANNER_MS = 3200;
 let bannerTimer = 0;
 
-/** Drops the oldest lines until the log fits its box (a long radio call wraps onto several rows). */
-function trim(log) {
-  while (log.children.length > MAX_LINES) log.removeChild(log.firstChild);
-  const room = parseFloat(log.style.maxHeight) || 0;
-  while (room > 0 && log.children.length > 1 && log.scrollHeight > room + 1) log.removeChild(log.firstChild);
+const waiting = [];                 // { text, kind }, the oldest first
+const up = { line: null, since: 0, radio: false, timer: 0 };
+
+/** True while a message is on the line. */
+export const messageShowing = () => up.line !== null;
+
+/** Sets the clock for the line that is up: its full time, or less when others are waiting. */
+function schedule() {
+  const hurried = waiting.length > 0;
+  const seconds = up.radio ? (hurried ? RADIO_HURRY_SECONDS : RADIO_SECONDS) : (hurried ? HURRY_SECONDS : LINE_SECONDS);
+  clearTimeout(up.timer);
+  up.timer = setTimeout(next, Math.max(0, up.since + seconds * 1000 - performance.now()));
+}
+/** Takes the line that is up away and puts up the one that has waited longest, if any. */
+function next() {
+  clearTimeout(up.timer);
+  if (up.line) up.line.remove();
+  up.line = null;
+  const message = waiting.shift();
+  if (!message) return;
+  const line = document.createElement('div');
+  line.className = 'm ' + message.kind;
+  line.textContent = message.text;
+  $('#log').appendChild(line);
+  up.line = line;
+  up.since = performance.now();
+  up.radio = message.kind === 'radio';
+  schedule();
+}
+function forget() {
+  waiting.length = 0;
+  next();
 }
 
 export function initMessages() {
-  const log = $('#log');
   on('msg', (text, kind) => {
-    const line = document.createElement('div');
-    line.className = 'm ' + (kind || '');
-    line.textContent = text;
-    log.appendChild(line);
-    trim(log);
-    const stay = (kind === 'radio' ? RADIO_SECONDS : LINE_SECONDS) * 1000;
-    setTimeout(() => line.classList.add('out'), stay);
-    setTimeout(() => line.remove(), stay + FADE_MS);
+    if (waiting.length >= MAX_WAITING) waiting.shift();
+    waiting.push({ text, kind: kind || '' });
+    if (up.line) schedule();
+    else next();
   });
   on('banner', (title, sub) => {
     $('#bnT').textContent = title;
@@ -51,7 +76,7 @@ export function initMessages() {
   // leaving the flight screen clears what was said there
   on('mode', mode => {
     if (mode === 'flight' || mode === 'replay') return;
-    while (log.firstChild) log.removeChild(log.firstChild);
+    forget();
     $('#banner').classList.remove('show');
   });
 }

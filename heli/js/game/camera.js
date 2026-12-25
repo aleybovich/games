@@ -3,10 +3,11 @@
 import { THREE } from '../engine/three.js';
 import { gfx, baseFov } from '../engine/gfx.js';
 import { clamp, lerp, angleDelta } from '../model/rng.js';
+import { CHASE, chaseHeliShare, chaseLookDown } from '../model/framing.js';
 import { game } from './state.js';
 
-const CHASE_BACK_M = 24, CHASE_UP_M = 6.2;
-const CHASE_LOOK_AHEAD_M = 60, CHASE_LOOK_UP_M = 3;
+const CHASE_BACK_M = CHASE.BACK_M, CHASE_UP_M = CHASE.UP_M;       // model/framing.js: the flight screen is laid out round them
+const CHASE_LOOK_AHEAD_M = 60;
 const CHASE_TURN_PER_S = 3.4;         // how fast the camera swings round behind a turning helicopter
 const CHASE_PITCH_SHARE = 0.35;       // how much of the helicopter's own pitch the view takes on
 const SPEED_PULLBACK_M = 7;           // further back at full speed
@@ -53,7 +54,8 @@ function applyShake(dt, time) {
 }
 
 function chase(heli, dt) {
-  if (!view.ready) {
+  const fresh = !view.ready;           // no easing in from wherever another camera left off: the helicopter fills its place at once
+  if (fresh) {
     view.yaw = heli.yaw;
     view.pitch = 0;
     view.back = CHASE_BACK_M;
@@ -67,12 +69,17 @@ function chase(heli, dt) {
   const fx = Math.sin(view.yaw), fz = -Math.cos(view.yaw);
   eye.set(heli.x - fx * view.back, heli.y + CHASE_UP_M - view.pitch * view.back, heli.z - fz * view.back);
   keepOffGround(eye);
-  look.set(heli.x + fx * CHASE_LOOK_AHEAD_M, heli.y + CHASE_LOOK_UP_M + view.pitch * CHASE_LOOK_AHEAD_M, heli.z + fz * CHASE_LOOK_AHEAD_M);
+  setFov(baseFov() + SPEED_FOV_DEG * speedShare, fresh ? 0 : dt);
+  // the view is aimed so that the helicopter stands where the flight screen keeps a place clear for it, whatever
+  // the field of view and however far back the camera is: the horizon moves, the helicopter does not
+  const drop = Math.atan2(eye.y - heli.y, view.back);
+  const down = chaseLookDown(drop, gfx.camera.fov, chaseHeliShare(innerWidth, innerHeight));
+  const flat = Math.cos(down) * CHASE_LOOK_AHEAD_M;
+  look.set(eye.x + fx * flat, eye.y - Math.sin(down) * CHASE_LOOK_AHEAD_M, eye.z + fz * flat);
   gfx.camera.position.copy(eye);
   gfx.camera.up.set(0, 1, 0);
   gfx.camera.lookAt(look);
   gfx.camera.rotateZ(-heli.roll * 0.12);        // the horizon leans a little with the turn
-  setFov(baseFov() + SPEED_FOV_DEG * speedShare, dt);
 }
 
 function seat(heli, dt) {

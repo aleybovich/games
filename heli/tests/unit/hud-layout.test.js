@@ -1,8 +1,10 @@
 // The flight screen's layout: on every screen we care about, nothing sits on top of anything else, everything is
-// inside the safe area, and the middle of the view stays empty.
+// inside the safe area, and the helicopter's own place in the view (where the chase camera puts it) and the middle
+// of the view stay empty.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { flightLayout, layoutBoxes, boxesOverlap } from '../../js/model/hud-layout.js';
+import { chaseHeliShare, chaseLookDown, restFovDeg, CHASE } from '../../js/model/framing.js';
 
 const SCREENS = [
   { name: 'phone on its side (844x390)', W: 844, H: 390, touch: true },
@@ -24,6 +26,13 @@ const SCREENS = [
   { name: 'tall window (600x900)', W: 600, H: 900 },
 ];
 const CENTRE_CLEAR = 40;
+const SCOPE_SIZES = { desktop: [150, 220], side: [104, 150], upright: [96, 130] };
+/** Where the chase camera's horizon is on a level flight, as a share of the screen's height from the top. */
+function horizonShare(W, H) {
+  const fov = restFovDeg(W, H);
+  const down = chaseLookDown(Math.atan2(CHASE.UP_M, CHASE.BACK_M), fov, chaseHeliShare(W, H));
+  return 0.5 - Math.tan(down) / (2 * Math.tan(fov * Math.PI / 360));
+}
 const THUMBS = ['liftUp', 'liftDown', 'gun', 'msl', 'rkt', 'flr', 'tgt'];
 const describe = box => `${box.name} [${Math.round(box.x)},${Math.round(box.y)} ${Math.round(box.w)}x${Math.round(box.h)}]`;
 const named = (boxes, name) => boxes.find(box => box.name === name);
@@ -45,9 +54,18 @@ for (const screen of SCREENS) {
           assert.ok(!boxesOverlap(boxes[i], boxes[j]), `${describe(boxes[i])} overlaps ${describe(boxes[j])}`);
         }
       }
-      // the middle of the view, where the helicopter and its target are, is clear of all of it
+      // the helicopter's place in the view is clear of every instrument and every button, and is on the screen
+      const heli = layout.heli;
+      for (const box of boxes) assert.ok(!boxesOverlap({ name: 'heli', ...heli }, box), `${describe(box)} is on the helicopter`);
+      assert.ok(heli.x >= 0 && heli.x + heli.w <= screen.W && heli.y >= safe.top && heli.y + heli.h <= screen.H - safe.bottom, 'the helicopter is on the screen');
+      const originY = screen.H * chaseHeliShare(screen.W, screen.H);
+      assert.ok(heli.y < originY && heli.y + heli.h > originY && Math.abs(heli.x + heli.w / 2 - screen.W / 2) < 1, 'its place is round the point the camera holds it at');
+      assert.ok(heli.w >= 60 && heli.h >= 40, `its place is ${Math.round(heli.w)}x${Math.round(heli.h)}`);
+      if (layout.shape === 'upright') assert.ok(Math.abs(originY / screen.H - 0.45) < 0.011, 'upright, it flies at 45% of the height: above the thumbs');
+      // the middle of the view, where the nose points, is clear of all of it too (but for the helicopter's own note)
       const cx = screen.W / 2, cy = screen.H / 2;
       for (const box of boxes) {
+        if (box.name === 'note') continue;
         if (box.round) {
           const gap = Math.hypot(box.x + box.w / 2 - cx, box.y + box.h / 2 - cy) - box.w / 2;
           assert.ok(gap >= CENTRE_CLEAR, `${describe(box)} is ${Math.round(gap)} px from the middle`);
@@ -57,18 +75,40 @@ for (const screen of SCREENS) {
         }
       }
       // every instrument is there, and big enough to read
-      for (const name of ['heading', 'warn', 'objective', 'log', 'status', 'bMap', 'bView', 'bMenu', 'speed', 'alt', 'target', 'weapons', 'scope', 'ctx']) {
+      for (const name of ['heading', 'warn', 'log', 'status', 'bView', 'bMenu', 'speed', 'alt', 'note', 'scope', 'range', 'mapTag', 'ctx']) {
         assert.ok(named(boxes, name), `${name} has a place`);
       }
-      assert.ok(layout.scope.w >= 150 && layout.scope.w <= 220 && layout.scope.w === layout.scope.h, `the scope is ${layout.scope.w} px`);
-      assert.ok(layout.heading.w >= 180, `the heading tape is ${layout.heading.w} px wide`);
+      for (const gone of ['bMap', 'weapons', 'target', 'objective']) assert.equal(layout[gone], undefined, `there is no ${gone} any more`);
+      const upright = layout.shape === 'upright';
+      const [scopeMin, scopeMax] = SCOPE_SIZES[layout.shape];
+      assert.ok(layout.scope.w >= scopeMin && layout.scope.w <= scopeMax && layout.scope.w === layout.scope.h, `the scope is ${layout.scope.w} px`);
+      // the two small buttons under the scope: its range, and the map
+      for (const name of ['range', 'mapTag']) {
+        assert.ok(layout[name].w >= 44 && layout[name].h >= 22 && layout[name].y >= layout.scope.y + layout.scope.h, `${name} is under the scope and big enough to tap`);
+      }
+      assert.ok(layout.heading.w >= (upright ? 110 : 180), `the heading tape is ${layout.heading.w} px wide`);
       assert.ok(Math.abs(layout.heading.x + layout.heading.w / 2 - cx) < 1, 'and centred');
-      assert.ok(Math.abs(layout.warn.x + layout.warn.w / 2 - cx) < 1 && layout.warn.y >= layout.heading.y + layout.heading.h, 'the warnings are under it');
-      assert.ok(layout.log.w >= 230 && layout.log.h >= 56, `messages get ${Math.round(layout.log.w)}x${Math.round(layout.log.h)}`);
-      assert.ok(layout.weapons.w >= 170 && layout.target.w >= 170, `weapons ${Math.round(layout.weapons.w)}, target ${Math.round(layout.target.w)} px wide`);
-      assert.ok(layout.status.w >= 140, `status is ${Math.round(layout.status.w)} px wide`);
+      if (upright) {
+        // one slim band along the top; the scope under the buttons, up in the sky; the words beside it
+        const horizon = screen.H * horizonShare(screen.W, screen.H);
+        assert.ok(layout.status.h <= 50 && layout.heading.h <= 34 && layout.heading.y === layout.status.y, 'status, tape and buttons share one slim band');
+        assert.ok(layout.scope.x > cx && layout.scope.y >= layout.bMenu.y + layout.bMenu.h, 'the scope is top right, under the buttons');
+        assert.ok(layout.mapTag.y + layout.mapTag.h < horizon, `the scope and its buttons end at ${Math.round(layout.mapTag.y + layout.mapTag.h)}, above the horizon at ${Math.round(horizon)}`);
+        assert.ok(layout.log.x + layout.log.w <= layout.scope.x && layout.warn.y >= layout.log.y + layout.log.h, 'the line of words is beside the scope, the warnings under it');
+        assert.ok(layout.warn.y + layout.warn.h < horizon, 'and all of it is in the sky');
+      } else {
+        assert.ok(Math.abs(layout.warn.x + layout.warn.w / 2 - cx) < 1 && layout.warn.y >= layout.heading.y + layout.heading.h, 'the warnings are under the tape');
+        assert.ok(layout.log.y >= layout.warn.y + layout.warn.h, 'and the line of words under them');
+      }
+      assert.ok(layout.log.w >= 230 && layout.log.h >= 50 && layout.log.h <= 70, `the line of words gets ${Math.round(layout.log.w)}x${Math.round(layout.log.h)}`);
+      assert.ok(layout.bannerTop >= layout.log.y + layout.log.h, 'the banner comes under it');
+      assert.ok(layout.status.w >= 96, `status is ${Math.round(layout.status.w)} px wide`);
       assert.ok(layout.speed.x + layout.speed.w <= cx - 60 && layout.alt.x >= cx + 60, 'speed left and height right of the middle');
-      assert.ok(layout.ringR >= 50, 'the arrows to things out of view have a circle to run on');
+      assert.ok(layout.speed.x + layout.speed.w <= heli.x && layout.alt.x >= heli.x + heli.w, 'and of the helicopter');
+      assert.ok(layout.ringR >= 50 && layout.ringR >= Math.hypot(heli.w, heli.h) / 2, 'the arrows to things out of view have a circle to run on, round the helicopter');
+      // the weapon counts: on the buttons under a thumb, else one bare line
+      if (screen.touch) assert.equal(layout.ammo, null, 'the weapon buttons carry the counts');
+      else assert.ok(layout.ammo.w >= 200, 'a keyboard has a line of weapon counts');
       assert.ok(layout.ctx.w >= 140 && layout.ctx.h >= 36, 'the context button is big enough to press');
       // thumbs
       if (!screen.touch) {
@@ -105,7 +145,11 @@ test('left-handed is the mirror image of right-handed for everything a thumb pre
     assert.ok(Math.abs(left[name].x - (844 - right[name].x - right[name].w)) < 1e-9, `${name} is mirrored`);
     assert.equal(left[name].y, right[name].y);
   }
-  for (const name of ['bMap', 'bView', 'bMenu', 'heading', 'status']) assert.deepEqual(left[name], right[name], `${name} stays put`);
+  for (const name of ['bView', 'bMenu', 'heading', 'status', 'scope', 'range', 'mapTag', 'log', 'speed', 'alt', 'heli']) assert.deepEqual(left[name], right[name], `${name} stays put`);
+  // upright too: the thumbs change sides, the top of the screen does not
+  const up = flightLayout({ W: 390, H: 844, touch: true }), upLeft = flightLayout({ W: 390, H: 844, touch: true, leftHand: true });
+  assert.ok(upLeft.gun.x < 195 && upLeft.liftUp.x > 195 && upLeft.ctx.x > 195, 'upright, weapons left and lift right');
+  for (const name of ['bView', 'bMenu', 'heading', 'status', 'scope', 'range', 'mapTag', 'log', 'warn']) assert.deepEqual(upLeft[name], up[name], `${name} stays put`);
   assert.equal(flightLayout({ W: 1366, H: 768, leftHand: true }).leftHand, false, 'a desktop has no hands to swap');
 });
 
@@ -113,14 +157,31 @@ test('the three shapes', () => {
   assert.equal(flightLayout({ W: 1366, H: 768 }).shape, 'desktop');
   assert.equal(flightLayout({ W: 844, H: 390, touch: true }).shape, 'side');
   assert.equal(flightLayout({ W: 390, H: 844, touch: true }).shape, 'upright');
-  // on its side the scope is top-left with the lift pair under it; upright it sits above the weapon buttons
+  // on its side the scope is top-left with the lift pair under it; upright it is top-right, far above the thumbs
   const side = flightLayout({ W: 844, H: 390, touch: true });
   assert.ok(side.scope.y < 20 && side.scope.x < 30 && side.liftUp.y > side.scope.y + side.scope.h);
   const upright = flightLayout({ W: 390, H: 844, touch: true });
-  assert.ok(upright.scope.y + upright.scope.h <= upright.flr.y && upright.scope.x > 195);
-  // a desktop keeps the scope bottom-left and the weapons panel bottom-right
+  assert.ok(upright.scope.y < 100 && upright.scope.x > 195 && upright.scope.y + upright.scope.h < upright.heli.y);
+  // a desktop keeps the scope bottom-left and has the weapon counts bottom-right
   const desk = flightLayout({ W: 1366, H: 768 });
-  assert.ok(desk.scope.x < 30 && desk.scope.y + desk.scope.h > 740 && desk.weapons.x > 1000);
+  assert.ok(desk.scope.x < 30 && desk.scope.y + desk.scope.h > 700 && desk.ammo.x > 1000);
+});
+
+test('the chase camera is aimed so that the helicopter stands where the layout keeps its place', () => {
+  // upright it is higher on the screen than on a wide one, with the horizon above it and ground below
+  assert.equal(chaseHeliShare(402, 750), 0.45);
+  assert.ok(chaseHeliShare(750, 402) > 0.5 && chaseHeliShare(1280, 720) > 0.5);
+  for (const [W, H] of [[402, 750], [360, 640], [750, 402], [1280, 720]]) {
+    const share = chaseHeliShare(W, H), horizon = horizonShare(W, H);
+    assert.ok(horizon > 0.2 && horizon < share - 0.1, `${W}x${H}: the horizon is at ${horizon.toFixed(2)}, the helicopter at ${share}`);
+    // the aim puts a point at the helicopter's angle back at that share of the height
+    const fov = restFovDeg(W, H), drop = Math.atan2(CHASE.UP_M, CHASE.BACK_M);
+    const down = chaseLookDown(drop, fov, share);
+    const seenAt = 0.5 - Math.tan(down - drop) / (2 * Math.tan(fov * Math.PI / 360));
+    assert.ok(Math.abs(seenAt - share) < 1e-9);
+  }
+  assert.equal(restFovDeg(1280, 720), 62);
+  assert.ok(restFovDeg(402, 750) > 80 && restFovDeg(402, 750) <= 92, 'an upright phone sees wider');
 });
 
 test('boxesOverlap knows a circle from its box', () => {

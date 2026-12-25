@@ -1169,6 +1169,8 @@ export function cycleScopeRange() {
   return SCOPE_RANGES_M[scopeIndex];
 }
 export const scopeRangeM = () => SCOPE_RANGES_M[scopeIndex];
+/** The scope's range as words ('20 km'), for whoever writes it beside the scope. */
+export const scopeRangeLabel = () => SCOPE_LABELS[scopeIndex];
 /**
  * The chart the scope shows faintly under its rings (the canvas renderChart returned) and, optionally, the vector
  * layers (prepareLines) whose front line it draws sharp. initMap sets both.
@@ -1181,9 +1183,10 @@ export function setScopeChart(chartCanvas, vectors) {
 /**
  * The HUD's radar scope: a round heading-up picture inside box { x, y, w, h } (CSS pixels of ctx) from `host`,
  * the `game` object. The nose is up; the chart turns under it. `time` (seconds, for blinking) may be left out:
- * then it is the game's own clock. Painted every frame: nothing here allocates.
+ * then it is the game's own clock. `bare` leaves the range out of the corner (the flight HUD writes it on a button
+ * under the scope). Painted every frame: nothing here allocates.
  */
-export function paintScope(ctx, box, host, time) {
+export function paintScope(ctx, box, host, time, bare) {
   const world = host ? host.sim : null;
   if (!world) return;
   trackContacts(world);
@@ -1396,8 +1399,9 @@ export function paintScope(ctx, box, host, time) {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText('N', nx, ny + 0.5);
-  ctx.textAlign = 'right';
   ctx.textBaseline = 'alphabetic';
+  if (bare) return;
+  ctx.textAlign = 'right';
   ctx.font = fontOf(600, 9, true);
   ctx.fillText(SCOPE_LABELS[scopeIndex], box.x + box.w - 1, box.y + box.h - 2);
 }

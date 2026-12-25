@@ -31,9 +31,11 @@
 <div id="banner"><h2 id="bnT"></h2><p id="bnS"></p></div>
 
 <div id="flightui" hidden>
-  <button class="hbtn" id="bMap">Map<kbd>N</kbd></button>
+  <button class="hbtn clear" id="bScope" aria-label="Map"></button>
+  <button class="hbtn clear" id="bRange" aria-label="Range of the radar scope"></button>
+  <button class="hbtn clear" id="bMapTag" aria-label="Map"></button>
   <button class="hbtn" id="bView">View<kbd>V</kbd></button>
-  <button class="hbtn" id="bMenu">Menu<kbd>Esc</kbd></button>
+  <button class="hbtn" id="bMenu" aria-label="Menu"><span class="word">Menu</span><i class="bars"></i><kbd>Esc</kbd></button>
   <button class="hbtn ctx" id="bCtx"><span id="bCtxText">Land</span><kbd>L</kbd></button>
 </div>
 
@@ -45,7 +47,7 @@
   <button class="tbtn" id="btnFlr" aria-label="Flares">Flr<b id="flrCount"></b></button>
   <button class="tbtn" id="btnRkt" aria-label="Rockets">Rkt<b id="rktCount"></b></button>
   <button class="tbtn" id="btnMsl" aria-label="Missile">Msl<b id="mslCount"></b></button>
-  <button class="tbtn" id="btnGun" aria-label="Gun, hold to fire">Gun</button>
+  <button class="tbtn" id="btnGun" aria-label="Gun, hold to fire">Gun<b id="gunCount"></b></button>
 </div>
 
 <div id="title" class="overlay">

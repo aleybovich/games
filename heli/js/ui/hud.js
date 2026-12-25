@@ -1,5 +1,7 @@
 // The flight HUD, painted on a canvas above the 3D view in the manner of a helmet display: heading tape, speed and
-// height, the target and its lock, incoming missiles, weapons, fuel and damage. Where each thing goes comes from
+// height, the target and its lock, incoming missiles, fuel and damage. The view of the world is the point, so what
+// can be is bare (an outlined number, not a box), what belongs to a thing in the view is written beside it (the
+// target's name, range and lock on its bracket), and nothing is painted over the helicopter. Where each thing goes comes from
 // model/hud-layout.js, which this file also applies to the DOM parts of the flight screen (buttons, messages),
 // so the two cannot drift apart. `paintHud` is the painter itself: it needs only a 2D context, a layout, the
 // game and a way to turn a world point into a screen point, so tests/harness/hud-shot.mjs can run it in Node.
@@ -14,12 +16,12 @@ import { $ } from './dom.js';
 
 const C = {
   hud: '#8dff9a', dim: 'rgba(141,255,154,.62)', faint: 'rgba(141,255,154,.3)', rung: 'rgba(141,255,154,.45)', ghost: 'rgba(141,255,154,.14)',
-  amber: '#ffc04d', red: '#ff5a4d', blue: '#9cd2ff', blueDim: 'rgba(156,210,255,.6)', ink: '#e9f7ea',
-  back: 'rgba(4,10,7,.56)', solid: 'rgba(4,10,7,.92)', halo: 'rgba(0,0,0,.5)', outline: 'rgba(0,0,0,.72)', shade: 'rgba(0,0,0,.26)',
+  amber: '#ffc04d', red: '#ff5a4d', hot: '#ffd9d4', blue: '#9cd2ff', blueDim: 'rgba(156,210,255,.6)', ink: '#e9f7ea',
+  back: 'rgba(4,10,7,.56)', glass: 'rgba(4,10,7,.4)', solid: 'rgba(4,10,7,.92)', halo: 'rgba(0,0,0,.5)', outline: 'rgba(0,0,0,.72)', shade: 'rgba(0,0,0,.26)',
 };
 const DISPLAY = '"Chakra Petch","Segoe UI",system-ui,sans-serif', MONO = '"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace';
 const F = {
-  big: '600 25px ' + DISPLAY, mid: '600 13px ' + DISPLAY, label: '600 11px ' + DISPLAY, small: '600 10px ' + DISPLAY,
+  huge: '600 30px ' + DISPLAY, line: '600 12px ' + DISPLAY, mid: '600 13px ' + DISPLAY, label: '600 11px ' + DISPLAY, small: '600 10px ' + DISPLAY,
   warn: '700 11px ' + DISPLAY, mono: '500 11px ' + MONO, monoBold: '600 13px ' + MONO, tiny: '500 9px ' + MONO,
   readout: '600 13px ' + MONO, replay: '600 15px ' + MONO, note: '500 10px ' + MONO,
 };
@@ -32,13 +34,15 @@ const BASE_MARK_RANGE_M = 12000;
 const CONTACT_LABEL_RANGE_M = 20000;
 const LADDER_STEP_DEG = 5, LADDER_MAX_DEG = 20;
 const TAPE_SPAN_DEG = 100;          // the heading tape shows this much of the compass
-const VS_FULL_MS = 12;              // the vertical speed pointer is at its stop at this
+const TAPE_MIN_PX_PER_DEG = 2;      // a short tape shows less of the compass rather than crowding it
+const AMMO_CELLS = 5.4, AMMO_GUN_CELLS = 1.4;      // the line of weapon counts: the gun's four figures take a wider cell
+const VS_FULL_MS = 12;              // the climb arrow is at its longest at this
+const VS_SHOWN_MS = 0.7;            // and is not shown under this
 const PULL_UP_S = 3;                // warn when the ground ahead is this many seconds away
 const STICK_RING_PX = 60;
 const SOLID_LINE = [], LADDER_DASH = [5, 4], RING_DASH = [2, 6], THREAD_DASH = [2, 3];
 const CARDINALS = ['N', '03', '06', 'E', '12', '15', 'S', '21', '24', 'W', '30', '33'];
 const WARNINGS = { pullup: 'PULL UP', missile: 'MISSILE', lock: 'RADAR LOCK', radar: 'RADAR', fuel: 'FUEL', gunhot: 'GUN HOT' };
-const WEAPON_LABELS = ['GUN', 'R-60', 'ATGM', 'RKT', 'FLR'];
 
 /* ---------- small caches, so that a frame makes no strings it made the frame before ---------- */
 const SLOTS = 128, FIXED_SLOTS = 40, LADDER_SLOT = 28;   // fixed slots 0..19 are named where used; the ladder has 24..32
@@ -62,7 +66,6 @@ const asMetres = v => v + ' m';
 const asDistance = m => (m >= 1000 ? (m / 1000).toFixed(m >= 20000 ? 0 : 1) + ' km' : m + ' m');
 const asPercent = v => v + '%';
 const asLocking = v => 'LOCKING ' + v + '%';
-const asRearming = v => 'REARMING ' + v + '%';
 const asClosing = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v) + ' km/h';
 const asHeading = v => (v < 10 ? '00' : v < 100 ? '0' : '') + v;
 const asLitres = v => v + ' L';
@@ -184,6 +187,8 @@ function claim(x, y, w, h) {
 function claimBox(b) { claim(b.x, b.y, b.w, b.h); }
 const wordsWidth = letters => letters * LETTER_W * labelZoom;
 function bar(x, y, w, share, color) {
+  g.fillStyle = C.halo;               // out in the view: a dark bed, so the bar reads over a bright sky
+  g.fillRect(x - 1, y - 1, w + 2, 5);
   g.fillStyle = C.ghost;
   g.fillRect(x, y, w, 3);
   g.fillStyle = color;
@@ -198,7 +203,6 @@ function diamondPath(x, y, r) {
   g.closePath();
 }
 const onScreen = (p, L, margin) => !p.behind && p.x > margin && p.x < L.W - margin && p.y > margin && p.y < L.H - margin;
-const inBox = (p, b) => p.x > b.x - 12 && p.x < b.x + b.w + 12 && p.y > b.y - 28 && p.y < b.y + b.h + 12;
 const blink = (time, perSecond) => Math.floor(time * perSecond * 2) % 2 === 0;
 const wrapPi = a => {
   let d = a % TAU;
@@ -208,9 +212,20 @@ const wrapPi = a => {
 };
 
 /* ---------- what another module may plug in ---------- */
-let scopePainter = null;
-/** The radar scope's painter: fn(g, box, game, time), box = layout.scope { x, y, w, h } (a circle inscribed in it). ui/map-ui.js: paintScope is one. */
-export function setScopePainter(fn) { scopePainter = fn; }
+let scopePainter = null, scopeRange = null;
+/**
+ * The radar scope's painter: fn(g, box, game, time, bare), box = layout.scope { x, y, w, h } (a circle inscribed in
+ * it); `bare` is true: the HUD writes the range itself, on the small button under the scope, from `rangeLabel()`.
+ * ui/map-ui.js: paintScope and scopeRangeLabel are the pair.
+ */
+export function setScopePainter(fn, rangeLabel) {
+  scopePainter = fn;
+  scopeRange = rangeLabel || null;
+}
+
+let messageUp = () => false;
+/** Tells the HUD whether a message is being shown (ui/messages.js: messageShowing): it has the objective's line while it is. */
+export function setMessageProbe(fn) { messageUp = fn || (() => false); }
 
 let rocketSight = rocketImpactPoint;
 /** Swaps the rockets' sight (the test pictures do): fn(sim, map) -> { x, y, z, ok }; no pipper while `ok` is false. */
@@ -223,12 +238,11 @@ function rocketImpact(sim, map) {
 
 /* ---------- the world, as the pilot's eye sees it through the display ---------- */
 
-/** The horizon and a light pitch ladder, drawn about the helicopter's own heading so they sit in front of its nose. */
+/** The horizon and a light pitch ladder, drawn about the helicopter's own heading so they sit in front of its nose. Front seat only. */
 function paintLadder(L, heli, project) {
-  // only in the open middle of the view: under the warnings, above whatever sits at the bottom centre
-  const top = L.warn.y + L.warn.h + 8;
-  const low = L.target.x < L.centre.x && L.target.x + L.target.w > L.centre.x ? L.target.y : L.H;
-  const bottom = Math.min(low - 8, L.centre.y + (L.centre.y - top));
+  // only in the open middle of the view: under the heading tape and what hangs from it, and as far below the middle
+  const top = Math.max(L.heading.y + L.heading.h, L.shape === 'upright' ? 0 : L.log.y + L.log.h) + 8;
+  const bottom = L.centre.y + (L.centre.y - top);
   g.lineCap = 'butt';
   for (let deg = -LADDER_MAX_DEG; deg <= LADDER_MAX_DEG; deg += LADDER_STEP_DEG) {
     const wide = deg === 0 ? 11 : 3.2, gap = deg === 0 ? 4.2 : 1.2;
@@ -327,9 +341,13 @@ function paintNose(L, heli, project, time) {
   }
 }
 
-/** An arrow on the circle round the middle of the view, pointing at something that is out of it. */
-function edgeArrow(L, p, color, size, note, noteFont) {
-  let dx = p.x - L.centre.x, dy = p.y - L.centre.y;
+/**
+ * An arrow on the circle round the helicopter, pointing at something that is out of view. Its words (a note, and a
+ * title over it) stand outside the circle, so they never come onto the helicopter.
+ */
+function edgeArrow(L, p, color, size, note, noteFont, title) {
+  const cx = L.heli.x + L.heli.w / 2, cy = L.heli.y + L.heli.h / 2;      // the middle of the helicopter's place
+  let dx = p.x - cx, dy = p.y - cy;
   if (p.behind) {
     dx = -dx;
     dy = -dy;
@@ -342,7 +360,7 @@ function edgeArrow(L, p, color, size, note, noteFont) {
   }
   dx /= length;
   dy /= length;
-  const x = L.centre.x + dx * L.ringR, y = L.centre.y + dy * L.ringR;
+  const x = cx + dx * L.ringR, y = cy + dy * L.ringR;
   const nx = -dy, ny = dx;
   g.beginPath();
   g.moveTo(x + dx * size, y + dy * size);
@@ -355,7 +373,12 @@ function edgeArrow(L, p, color, size, note, noteFont) {
   g.lineWidth = 1;
   g.strokeStyle = C.halo;
   g.stroke();
-  if (note) label(note, x - dx * (size + 14), y - dy * (size + 14) + 3, color, noteFont || F.note, 'center');
+  if (!note) return;
+  const row = 11 * labelZoom, out = size + 13 * labelZoom + (title ? row / 2 : 0);
+  const half = wordsWidth(title ? title.length : note.length) / 2 + 6;
+  const tx = Math.min(L.W - half, Math.max(half, x + dx * out)), ty = y + dy * out + 3;
+  if (title) label(title, tx, ty - row / 2, color, F.small, 'center');
+  label(note, tx, ty + (title ? row / 2 : 0), title ? C.ink : color, noteFont || F.note, 'center');
 }
 
 function paintBases(L, sim, nav, project) {
@@ -463,7 +486,11 @@ function leadPoint(heli, e) {
 }
 
 const targetInfo = { entity: null, distance: 0, closing: 0, onView: false };
-/** The selected target: its box, name and numbers, the gun's lead circle, the missile lock closing on it. */
+/**
+ * The selected target, and everything there is to say about it, on the target itself: its bracket, name, range and
+ * (where there is room) closing speed and height beside it, the missile lock closing on it and LOCK under it, the
+ * gun's lead circle. Out of view it is an arrow with its name and range. With no target nothing is drawn.
+ */
 function paintTarget(L, sim, project, time) {
   const heli = sim.heli, ents = sim.ents;
   targetInfo.entity = null;
@@ -488,7 +515,7 @@ function paintTarget(L, sim, project, time) {
   project(e.x, e.y, e.z, P);
   targetInfo.onView = onScreen(P, L, 4);
   if (!targetInfo.onView) {
-    edgeArrow(L, P, color, 13, '', null);
+    edgeArrow(L, P, color, 13, memo(0, distanceKey(distance), asDistance), F.mono, entityName(e.kind));
     return;
   }
   const x = P.x, y = P.y;
@@ -540,8 +567,22 @@ function paintTarget(L, sim, project, time) {
     }
   }
 
-  // name and numbers beside the box, on the side with more room (a small screen has them in the target line instead)
-  const rightSide = x >= L.centre.x ? x < L.W - 150 : x < 150;      // away from the middle, where the nose mark is
+  // the gun's lead: where the rounds must go to meet it (worked out first: the words keep clear of its circle)
+  let inRange = false, leadOn = false;
+  if (heli.gun > 0 && enemy && distance < GUN.RANGE_M * 1.8) {
+    const at = leadPoint(heli, e);
+    project(at.x, at.y, at.z, Q);
+    leadOn = onScreen(Q, L, 4);
+    inRange = leadOn && distance <= GUN.RANGE_M;
+  }
+  const leadX = Q.x, leadY = Q.y;
+
+  // name and numbers beside the box, on the side with more room (a small screen has the name and the range only)
+  let rightSide = x >= L.centre.x ? x < L.W - 150 : x < 150;        // away from the middle, where the nose mark is
+  if (leadOn && Math.abs(leadY - y) < reach + 20 && Math.abs(leadX - x) < reach + 60) {
+    const other = leadX < x;                                         // the circle is on one side: the words take the other, if they fit
+    if (other ? x < L.W - 150 : x > 150) rightSide = other;
+  }
   const tx = rightSide ? x + reach + 8 : x - reach - 8, align = rightSide ? 'left' : 'right';
   const row = 12 * labelZoom, wide = wordsWidth(L.compact ? 9 : 11);
   const above = L.compact && x < 150;                      // a narrow screen's edge: no room outside, so over the box
@@ -556,38 +597,34 @@ function paintTarget(L, sim, project, time) {
     label(memo(2, Math.round(Math.max(0, e.y) / 10) * 10, asAlt), tx, y - 4 + row * 3, C.ink, F.note, align);
   }
 
-  // the gun's lead: where the rounds must go to meet it
-  let inRange = false;
-  if (heli.gun > 0 && enemy && distance < GUN.RANGE_M * 1.8) {
-    const at = leadPoint(heli, e);
-    project(at.x, at.y, at.z, Q);
-    if (onScreen(Q, L, 4)) {
-      inRange = distance <= GUN.RANGE_M;
-      const leadColor = inRange ? C.hud : C.dim;
+  if (leadOn) {
+    const leadColor = inRange ? C.hud : C.dim;
+    g.beginPath();
+    g.arc(leadX, leadY, 8, 0, TAU);
+    g.moveTo(leadX + 1.5, leadY);
+    g.arc(leadX, leadY, 1.5, 0, TAU);
+    stroke(leadColor, 1.4);
+    const away = Math.hypot(leadX - x, leadY - y);
+    if (away > 16) {
+      // a short thread from the target toward the circle, so the eye pairs them
       g.beginPath();
-      g.arc(Q.x, Q.y, 8, 0, TAU);
-      g.moveTo(Q.x + 1.5, Q.y);
-      g.arc(Q.x, Q.y, 1.5, 0, TAU);
-      stroke(leadColor, 1.4);
-      const away = Math.hypot(Q.x - x, Q.y - y);
-      if (away > 16) {
-        // a short thread from the target toward the circle, so the eye pairs them
-        g.beginPath();
-        g.moveTo(x + (Q.x - x) * 6 / away, y + (Q.y - y) * 6 / away);
-        g.lineTo(Q.x - (Q.x - x) * 8 / away, Q.y - (Q.y - y) * 8 / away);
-        g.setLineDash(THREAD_DASH);
-        g.lineWidth = 1;
-        g.strokeStyle = leadColor;
-        g.stroke();
-        g.setLineDash(SOLID_LINE);
-      }
+      g.moveTo(x + (leadX - x) * 6 / away, y + (leadY - y) * 6 / away);
+      g.lineTo(leadX - (leadX - x) * 8 / away, leadY - (leadY - y) * 8 / away);
+      g.setLineDash(THREAD_DASH);
+      g.lineWidth = 1;
+      g.strokeStyle = leadColor;
+      g.stroke();
+      g.setLineDash(SOLID_LINE);
     }
   }
-  // under the box: what can be fired now
+  // under the box: the missile's lock as it closes, and what can be fired now
   let below = y + reach + 4 + 10 * labelZoom;
   if (locked) {
-    if (blink(time, 2.5)) label('LOCK', x, below, C.red, F.mid, 'center');
+    label('LOCK', x, below, blink(time, 2.5) ? C.red : C.hot, F.mid, 'center');      // always there, and it pulses
     below += 14 * labelZoom;
+  } else if (heli.lockKind && heli.lock > 0.005) {
+    label(memo(17, Math.round(heli.lock * 100), asLocking), x, below, C.amber, F.small, 'center');
+    below += 12 * labelZoom;
   }
   if (inRange) label('IN RANGE', x, below, C.hud, F.small, 'center');
   claim(x - wordsWidth(5), y + reach, wordsWidth(10), below - y - reach + 4);
@@ -602,8 +639,8 @@ function paintIncoming(L, sim, project, time) {
     if (!shot.alive || shot.target !== -1) continue;
     const distance = Math.hypot(shot.x - heli.x, shot.y - heli.y, shot.z - heli.z);
     project(shot.x, shot.y, shot.z, P);
-    if (!onScreen(P, L, 6) || inBox(P, L.speed) || inBox(P, L.alt)) {
-      if (lit) edgeArrow(L, P, C.red, 9, '', null);       // out of view, or behind an instrument: an arrow says where
+    if (!onScreen(P, L, 6)) {
+      if (lit) edgeArrow(L, P, C.red, 9, '', null);       // out of view: an arrow says where
       continue;
     }
     diamondPath(P.x, P.y, 9);
@@ -642,9 +679,9 @@ function paintPipper(L, sim, map, project) {
 
 /* ---------- the instruments, each in its box from the layout ---------- */
 
-function tapeMark(b, offsetDeg, color, filled) {
-  const half = TAPE_SPAN_DEG / 2, y = b.y + b.h;
-  const cx = b.x + b.w / 2, perDeg = b.w / TAPE_SPAN_DEG;
+function tapeMark(b, span, offsetDeg, color, filled) {
+  const half = span / 2, y = b.h;
+  const cx = b.w / 2, perDeg = b.w / span;
   g.fillStyle = color;
   g.strokeStyle = color;
   g.lineWidth = 1.4;
@@ -671,15 +708,19 @@ function tapeMark(b, offsetDeg, color, filled) {
   }
 }
 
+/** The heading tape: a slim strip of the compass with the heading in a window at its middle. No box: a soft shade under it. */
 function paintHeading(L, game, sim) {
   const b = enter(L.heading, L.zoom), heli = sim.heli;
   let deg = heli.yaw / DEG % 360;
   if (deg < 0) deg += 360;
-  const cx = b.x + b.w / 2, perDeg = b.w / TAPE_SPAN_DEG, half = TAPE_SPAN_DEG / 2;
-  panel(b);
+  const span = Math.min(TAPE_SPAN_DEG, b.w / TAPE_MIN_PX_PER_DEG);
+  const cx = b.w / 2, perDeg = b.w / span, half = span / 2;
+  roundRect(0, 0, b.w, b.h, 4);
+  g.fillStyle = C.shade;
+  g.fill();
   g.save();
   g.beginPath();
-  g.rect(b.x + 2, b.y, b.w - 4, b.h);
+  g.rect(2, 0, b.w - 4, b.h);
   g.clip();
   g.strokeStyle = C.dim;
   g.lineWidth = 1;
@@ -688,104 +729,86 @@ function paintHeading(L, game, sim) {
   for (let d = first; d <= deg + half; d += 5) {
     const x = Math.round(cx + (d - deg) * perDeg) + 0.5;
     const major = d % 10 === 0;
-    g.moveTo(x, b.y + b.h - 1);
-    g.lineTo(x, b.y + b.h - (major ? 8 : 4));
+    g.moveTo(x, b.h - 1);
+    g.lineTo(x, b.h - (major ? 7 : 4));
   }
   g.stroke();
   for (let d = Math.ceil((deg - half) / 30) * 30; d <= deg + half; d += 30) {
     const index = ((d % 360) + 360) % 360 / 30;
     const cardinal = index % 3 === 0;
-    text(CARDINALS[index], cx + (d - deg) * perDeg, b.y + b.h - 12, cardinal ? C.hud : C.dim, cardinal ? F.label : F.tiny, 'center');
+    const off = Math.abs(d - deg) * perDeg;
+    if (off > b.w / 2 - 9 || off < 28) continue;                    // no room for a whole label at the tape's end, or beside the window
+    outlined(CARDINALS[index], cx + (d - deg) * perDeg, b.h - 10, cardinal ? C.hud : C.dim, cardinal ? F.label : F.tiny, 'center');
   }
   g.restore();
   // bearings worth turning to: the nav point (blue), the target (red)
   if (game.nav) {
     const bearing = Math.atan2(game.nav.x - heli.x, -(game.nav.z - heli.z));
-    tapeMark(b, wrapPi(bearing - heli.yaw) / DEG, C.blue, true);
+    tapeMark(b, span, wrapPi(bearing - heli.yaw) / DEG, C.blue, true);
   }
   if (targetInfo.entity) {
     const e = targetInfo.entity;
     const bearing = Math.atan2(e.x - heli.x, -(e.z - heli.z));
-    tapeMark(b, wrapPi(bearing - heli.yaw) / DEG, e.side !== 'ua' ? C.red : C.blue, false);
+    tapeMark(b, span, wrapPi(bearing - heli.yaw) / DEG, e.side !== 'ua' ? C.red : C.blue, false);
   }
   // the heading itself, in a window at the middle of the tape
-  roundRect(cx - 21, b.y - 1, 42, 17, 3);
+  roundRect(cx - 20, -1, 40, 16, 3);
   g.fillStyle = C.solid;
   g.fill();
   g.lineWidth = 1;
   g.strokeStyle = C.dim;
   g.stroke();
-  text(memo(3, Math.round(deg) % 360, asHeading), cx, b.y + 12, C.hud, F.readout, 'center');
+  text(memo(3, Math.round(deg) % 360, asHeading), cx, 11.5, C.hud, F.readout, 'center');
   g.restore();
 }
 
+/** A bare number over its unit, out in the view: outlined, so that it reads over sky, fields and water alike. */
+function readout(value, unit, x, color, align) {
+  g.font = F.huge;
+  g.textAlign = align;
+  g.lineJoin = 'round';
+  g.lineWidth = 4;
+  g.strokeStyle = C.outline;
+  g.strokeText(value, x, 27);
+  g.fillStyle = color;
+  g.fillText(value, x, 27);
+  outlined(unit, x, 40, C.dim, F.tiny, align);
+}
+/** At the edge of an upright screen the two readouts are flush with it; on a wide one they turn toward the helicopter. */
+const atEdge = L => L.shape === 'upright';
+
 function paintSpeed(L, sim) {
-  const b = enter(L.speed, L.zoom);
-  const kmh = sim.heli.speed * KMH;
-  panel(b);
-  // a short strip of the scale along the outer edge, moving against a fixed pointer
-  const midY = b.y + b.h / 2, pxPerKmh = 0.7, x = b.x + 7.5;
-  g.save();
-  g.beginPath();
-  g.rect(b.x, b.y + 4, 16, b.h - 8);
-  g.clip();
-  g.beginPath();
-  const span = b.h / 2 / pxPerKmh;
-  for (let v = Math.ceil((kmh - span) / 10) * 10; v <= kmh + span; v += 10) {
-    const y = Math.round(midY - (v - kmh) * pxPerKmh) + 0.5;
-    g.moveTo(x, y);
-    g.lineTo(x + (v % 50 === 0 ? 7 : 4), y);
-  }
-  g.moveTo(x, b.y);
-  g.lineTo(x, b.y + b.h);
-  g.lineWidth = 1;
-  g.strokeStyle = C.dim;
-  g.stroke();
-  g.restore();
-  g.beginPath();
-  g.moveTo(b.x + 16, midY);
-  g.lineTo(b.x + 21, midY - 4);
-  g.lineTo(b.x + 21, midY + 4);
-  g.closePath();
-  g.fillStyle = C.hud;
-  g.fill();
-  text(memo(4, Math.round(kmh), asText), b.x + b.w - 8, b.y + 35, C.hud, F.big, 'right');
-  text('KM/H', b.x + b.w - 8, b.y + 49, C.dim, F.tiny, 'right');
+  const b = enter(L.speed, L.zoom), edge = atEdge(L);
+  readout(memo(4, Math.round(sim.heli.speed * KMH), asText), 'KM/H', edge ? 0 : b.w, C.hud, edge ? 'left' : 'right');
   g.restore();
 }
 
 function paintHeight(L, sim) {
-  const b = enter(L.alt, L.zoom), heli = sim.heli;
-  panel(b);
+  const b = enter(L.alt, L.zoom), heli = sim.heli, edge = atEdge(L);
+  const x = edge ? b.w : 0, align = edge ? 'right' : 'left';
   const low = !heli.landed && !heli.landing && heli.agl < HELI.SAFE_FLOOR_M + 4;
-  text(memo(5, Math.round(heli.agl), asText), b.x + 8, b.y + 31, low ? C.amber : C.hud, F.big, 'left');
-  text('M RADAR', b.x + 8, b.y + 43, C.dim, F.tiny, 'left');
-  text(memo(6, Math.round(heli.y), asAsl), b.x + 8, b.y + 54, C.dim, F.tiny, 'left');
-  // vertical speed: a pointer on a short scale along the outer edge
-  const x = b.x + b.w - 8.5, midY = b.y + b.h / 2, reach = b.h / 2 - 7;
-  const share = heli.vs / VS_FULL_MS;
-  const y = midY - (share < -1 ? -1 : share > 1 ? 1 : share) * reach;
+  const value = memo(5, Math.round(heli.agl), asText);
+  readout(value, 'M ABOVE GROUND', x, low ? C.amber : C.hud, align);
+  if (!L.compact) outlined(memo(6, Math.round(heli.y), asAsl), x, 52, C.dim, F.tiny, align);
+  // climbing or sinking: a small arrow beside the number, longer the faster
+  if (Math.abs(heli.vs) < VS_SHOWN_MS) {
+    g.restore();
+    return;
+  }
+  g.font = F.huge;
+  const wide = g.measureText(value).width + 11;
+  const ax = edge ? x - wide : x + wide, up = heli.vs > 0 ? 1 : -1, midY = 17;
+  const tall = 5 + 7 * Math.min(1, Math.abs(heli.vs) / VS_FULL_MS);
   g.beginPath();
-  g.moveTo(x, midY - reach);
-  g.lineTo(x, midY + reach);
-  g.moveTo(x - 4, midY + 0.5);
-  g.lineTo(x + 4, midY + 0.5);
-  g.moveTo(x, midY - reach + 0.5);
-  g.lineTo(x + 3, midY - reach + 0.5);
-  g.moveTo(x, midY + reach - 0.5);
-  g.lineTo(x + 3, midY + reach - 0.5);
-  g.lineWidth = 1;
-  g.strokeStyle = C.dim;
-  g.stroke();
-  const color = heli.vs < -HELI.CRASH_SINK_MS ? C.amber : C.hud;
-  g.fillStyle = color;
-  g.fillRect(x - 1.5, Math.min(y, midY), 3, Math.abs(y - midY));
-  g.beginPath();
-  g.moveTo(x - 2, y);
-  g.lineTo(x - 9, y - 4.5);
-  g.lineTo(x - 9, y + 4.5);
+  g.moveTo(ax, midY - up * tall);
+  g.lineTo(ax - 5.5, midY + up * 4);
+  g.lineTo(ax + 5.5, midY + up * 4);
   g.closePath();
+  g.fillStyle = heli.vs < -HELI.CRASH_SINK_MS ? C.amber : C.hud;
   g.fill();
+  g.lineWidth = 1.5;
+  g.strokeStyle = C.outline;
+  g.stroke();
   g.restore();
 }
 
@@ -810,34 +833,34 @@ function burnRate(sim, fuel) {
   return (Math.abs(heli.speed) < 15 ? HELI.BURN_L_PER_S_HOVER : HELI.BURN_L_PER_S_CRUISE) * scale;
 }
 
+/** Fuel and hull as two thin bars with their numbers, the clock and the score under them. No box. */
 function paintStatus(L, game, sim) {
   const b = enter(L.status, L.zoom), heli = sim.heli;
-  panel(b);
-  const x = b.x + 7, w = b.w - 14;
+  const w = b.w;
   const endless = fuelSetting(game, sim) === 'off';
   const fuelShare = heli.fuelL / HELI.FUEL_L;
   const fuelColor = endless ? C.hud : heli.fuelL < HELI.LOW_FUEL_L / 3 ? C.red : heli.fuelL < HELI.LOW_FUEL_L ? C.amber : C.hud;
-  text('FUEL', x, b.y + 12, C.dim, F.small, 'left');
+  outlined('FUEL', 0, 10, C.dim, F.small, 'left');
   if (endless) {
-    text('NO LIMIT', x + w, b.y + 12, C.dim, F.tiny, 'right');
+    outlined('NO LIMIT', w, 10, C.dim, F.tiny, 'right');
   } else {
     const perS = burnRate(sim, fuelSetting(game, sim));
     const minutes = heli.landed || perS <= 0 ? -1 : Math.floor(heli.fuelL / perS / 60);
     g.font = F.mono;
     const minutesText = minutes >= 0 ? memo(8, minutes, asMinutes) : '';
-    text(minutesText, x + w, b.y + 12, fuelColor, F.mono, 'right');
     const taken = minutesText ? g.measureText(minutesText).width + 8 : 0;
-    if (w - taken > 84) text(memo(7, Math.round(heli.fuelL / 10) * 10, asLitres), x + w - taken, b.y + 12, C.dim, F.mono, 'right');
+    if (minutesText) outlined(minutesText, w, 10, fuelColor, F.mono, 'right');
+    if (w - taken > 84 || !minutesText) outlined(memo(7, Math.round(heli.fuelL / 10) * 10, asLitres), w - taken, 10, C.dim, F.mono, 'right');
   }
-  bar(x, b.y + 15, w, endless ? 1 : fuelShare, fuelColor);
+  bar(0, 13, w, endless ? 1 : fuelShare, fuelColor);
   const hull = heli.hp / HELI.HP;
   const hullColor = hull < 0.3 ? C.red : hull < 0.6 ? C.amber : C.hud;
-  text('HULL', x, b.y + 30, C.dim, F.small, 'left');
-  text(memo(9, Math.round(hull * 100), asPercent), x + w, b.y + 30, hullColor, F.mono, 'right');
-  bar(x, b.y + 33, w, hull, hullColor);
+  outlined('HULL', 0, 27, C.dim, F.small, 'left');
+  outlined(memo(9, Math.round(hull * 100), asPercent), w, 27, hullColor, F.mono, 'right');
+  bar(0, 30, w, hull, hullColor);
   const seconds = Math.floor(sim.mission && sim.mission.t != null ? sim.mission.t : sim.t);
-  text(memo(10, seconds, asClock), x, b.y + 46, C.dim, F.tiny, 'left');
-  text(memo(11, Math.round(sim.score), asScore), x + w, b.y + 46, C.ink, F.tiny, 'right');
+  outlined(memo(10, seconds, asClock), 0, 43, C.dim, F.tiny, 'left');
+  outlined(memo(11, Math.round(sim.score), asScore), w, 43, C.ink, F.tiny, 'right');
   g.restore();
 }
 
@@ -886,89 +909,95 @@ function weaponIcon(index, x, y, color) {
       g.lineTo(x + 6 + Math.cos(a) * 5.5, y + 6 + Math.sin(a) * 5.5);
     }
   }
+  const width = g.lineWidth;          // out in the view: a dark edge first
+  g.lineWidth = width + 2;
+  g.strokeStyle = C.halo;
+  g.stroke();
+  g.lineWidth = width;
+  g.strokeStyle = color;
   g.stroke();
   g.lineCap = 'butt';
 }
 
-function paintWeapons(L, sim, time) {
-  const b = enter(L.weapons, L.zoom), heli = sim.heli;
-  panel(b);
-  const cell = b.w / 5, labelled = cell >= 44;
+/**
+ * The weapon counts as one bare line: gun, R-60, anti-tank missile, rockets, flares. Only where there are no weapon
+ * buttons to carry the counts (a keyboard); under a thumb the buttons say it all (ui/input.js: showThumbs).
+ */
+function paintAmmo(L, sim, time) {
+  if (!L.ammo) return;
+  const b = enter(L.ammo, L.zoom), heli = sim.heli;
+  const cell = b.w / AMMO_CELLS, gunCell = cell * AMMO_GUN_CELLS, base = b.h - 3;
+  roundRect(0, 0, b.w, b.h, 4);
+  g.fillStyle = C.shade;
+  g.fill();
   for (let i = 0; i < 5; i++) {
-    const x = b.x + cell * i;
+    const x = i === 0 ? 0 : gunCell + cell * (i - 1);
     const count = i === 0 ? heli.gun : i === 1 ? heli.aam : i === 2 ? heli.atgm : i === 3 ? heli.rockets : heli.flares;
     const chosen = (i === 1 && heli.lockKind === 'aam') || (i === 2 && heli.lockKind === 'atgm');
-    const color = count <= 0 ? C.red : chosen ? C.ink : C.hud;
-    if (i > 0) {
-      g.fillStyle = C.ghost;
-      g.fillRect(Math.round(x), b.y + 6, 1, b.h - 12);
-    }
     const covered = i === 4 && heli.flareCover > 0;
-    const iconColor = count <= 0 ? C.red : covered ? C.blue : C.dim;
-    if (labelled) {
-      weaponIcon(i, x + 6, b.y + 4, iconColor);
-      text(covered ? 'COVER' : WEAPON_LABELS[i], x + 21, b.y + 14, iconColor, F.tiny, 'left');
-    } else {
-      weaponIcon(i, x + cell / 2 - 6, b.y + 4, iconColor);
-    }
-    text(memo(12 + i, count, asText), x + cell / 2, b.y + 31, color, F.monoBold, 'center');
+    weaponIcon(i, x + 6, 8, count <= 0 ? C.red : covered ? C.blue : C.dim);
+    outlined(memo(12 + i, count, asText), x + 23, 19, count <= 0 ? C.red : chosen ? C.ink : C.hud, F.monoBold, 'left');
     if (chosen) {
       g.fillStyle = heli.lock >= 1 ? C.red : C.amber;
-      g.fillRect(x + 5, b.y + b.h - 3, cell - 10, 2);
+      g.fillRect(x + 5, base, cell - 10, 2);
     }
   }
   // the gun's heat along the bottom of its cell; the flares' cover along the bottom of theirs
   if (heli.gunHeat > 0.02) {
     const hot = heli.gunJam || heli.gunHeat >= 1;
     g.fillStyle = hot ? (blink(time, 3) ? C.red : 'rgba(255,90,77,.4)') : heli.gunHeat > 0.75 ? C.amber : C.dim;
-    g.fillRect(b.x + 5, b.y + b.h - 3, (cell - 10) * Math.min(1, heli.gunHeat), 2);
+    g.fillRect(5, base, (gunCell - 10) * Math.min(1, heli.gunHeat), 2);
   }
   if (heli.flareCover > 0) {
     g.fillStyle = C.blue;
-    g.fillRect(b.x + cell * 4 + 5, b.y + b.h - 3, (cell - 10) * Math.min(1, heli.flareCover / FLARE.COVER_S), 2);
+    g.fillRect(b.w - cell + 5, base, (cell - 10) * Math.min(1, heli.flareCover / FLARE.COVER_S), 2);
   }
   g.restore();
 }
 
-function paintTargetBox(L, sim) {
-  const b = enter(L.target, L.zoom), heli = sim.heli, e = targetInfo.entity;
-  panel(b);
-  if (heli.landed || !e) {
-    // nothing to shoot at, or standing on the ground: the line says what the helicopter is doing instead
-    const cx = b.x + b.w / 2;
-    if (heli.landed && heli.baseId && heli.serviceOn) {
-      text(memo(18, Math.round(Math.min(1, heli.service) * 100), asRearming), cx, b.y + 17, C.blue, F.label, 'center');
-      bar(b.x + 12, b.y + 26, b.w - 24, heli.service, C.blue);
-    } else if (heli.landed) {
-      const turning = heli.rotor >= FLIGHT.TAKEOFF_ROTOR;
-      text(!turning ? 'ROTOR STARTING' : heli.baseId ? 'READY' : 'ON THE GROUND', cx, b.y + 16, turning ? C.hud : C.blue, F.label, 'center');
-      if (turning) text(L.touch ? 'HOLD ▲ TO TAKE OFF' : 'HOLD R TO TAKE OFF', cx, b.y + 31, C.dim, F.small, 'center');
-      else bar(b.x + 12, b.y + 26, b.w - 24, heli.rotor, C.blue);
-    } else {
-      text(heli.landing ? 'LANDING' : 'NO TARGET', cx, b.y + b.h / 2 + 4, heli.landing ? C.hud : C.faint, F.label, 'center');
-    }
-    g.restore();
+/** Under the helicopter, while it stands on the ground or lets itself down: what it is doing, and what to press. */
+function paintNote(L, sim) {
+  const heli = sim.heli, b = L.note;
+  if (!heli.alive || (!heli.landed && !heli.landing)) return;
+  if (heli.landed && heli.baseId && heli.serviceOn) return;       // the context button counts the rearming
+  const cx = b.x + b.w / 2, row = 13 * labelZoom;
+  if (!heli.landed) {
+    label('LANDING', cx, b.y + row, C.hud, F.label, 'center');
+  } else if (heli.rotor < FLIGHT.TAKEOFF_ROTOR) {
+    label('ROTOR STARTING', cx, b.y + row, C.blue, F.label, 'center');
+    bar(cx - 60, b.y + row + 7, 120, heli.rotor / FLIGHT.TAKEOFF_ROTOR, C.blue);
+  } else {
+    label(heli.baseId ? 'READY' : 'ON THE GROUND', cx, b.y + row, C.hud, F.label, 'center');
+    label(L.touch ? 'HOLD ▲ TO TAKE OFF' : 'HOLD R TO TAKE OFF', cx, b.y + row * 2 + 2, C.ink, F.small, 'center');
+  }
+}
+
+/** One of the two small buttons under the scope: a word, and on a keyboard the key that does the same. */
+function tag(b, word, key) {
+  roundRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1, 4);
+  g.fillStyle = C.glass;
+  g.fill();
+  g.lineWidth = 1;
+  g.strokeStyle = C.faint;
+  g.stroke();
+  const cy = b.y + b.h / 2 + 3.5;
+  if (!key) {
+    text(word, b.x + b.w / 2, cy, C.hud, F.note, 'center');
     return;
   }
-  const enemy = e.side !== 'ua';
-  text(entityName(e.kind), b.x + 8, b.y + 15, enemy ? C.red : C.blue, F.label, 'left');
-  const percent = Math.round(heli.lock * 100);
-  const locked = heli.lock >= 1;
-  const state = !heli.lockKind ? (targetInfo.distance <= GUN.RANGE_M ? 'GUN RANGE' : 'NO LOCK')
-    : locked ? (heli.lockKind === 'aam' ? 'R-60 LOCK' : 'ATGM LOCK') : percent > 0 ? memo(17, percent, asLocking) : 'NO LOCK';
-  text(state, b.x + b.w - 8, b.y + 15, locked ? C.red : heli.lockKind && percent > 0 ? C.amber : C.dim, F.small, 'right');
-  const rest = b.w < 230 ? F.tiny : F.mono;
-  text(memo(0, distanceKey(targetInfo.distance), asDistance), b.x + 8, b.y + 31, C.ink, F.mono, 'left');
-  text(memo(1, Math.round(targetInfo.closing * KMH / 5) * 5, asClosing), b.x + b.w * 0.52, b.y + 31, C.dim, rest, 'center');
-  text(memo(2, Math.round(Math.max(0, e.y) / 10) * 10, asAlt), b.x + b.w - 8, b.y + 31, C.dim, rest, 'right');
-  g.restore();
+  text(word, b.x + 8, cy, C.hud, F.note, 'left');
+  text(key, b.x + b.w - 8, cy, C.dim, F.note, 'right');
 }
 
 function paintScope(L, game, time) {
   const b = L.scope;
+  // the scope, and MAP under it, open the map; the other button steps the scope's range. Clear DOM buttons lie over
+  // all three (refreshLayout places them, ui/input.js gives them their work)
+  tag(L.range, scopeRange ? upperOf(scopeRange()) : 'RANGE', L.touch ? '' : 'Z');
+  tag(L.mapTag, 'MAP', L.touch ? '' : 'N');
   if (scopePainter) {
     g.save();                       // whatever it sets, the rest of the HUD is painted with our own
-    scopePainter(g, b, game, time);
+    scopePainter(g, b, game, time, true);
     g.restore();
     return;
   }
@@ -993,7 +1022,7 @@ function paintScope(L, game, time) {
 const active = [];
 const NO_WARN = { radar: 0, missiles: 0, bearing: 0 };
 const pillWidth = {};
-/** PULL UP, MISSILE, RADAR, FUEL, GUN HOT: lit pills in a row under the heading tape, the most urgent first. */
+/** PULL UP, MISSILE, RADAR, FUEL, GUN HOT: lit pills in a row at the top of the view, the most urgent first. */
 function paintWarnings(L, game, sim, time) {
   const heli = sim.heli, warn = heli.warn || NO_WARN;
   active.length = 0;
@@ -1044,21 +1073,42 @@ function sinkingIntoGround(heli, map) {
   return heli.y + heli.vs * PULL_UP_S - HELI.GEAR_HEIGHT_M < ground + 2;
 }
 
-const fitted = { source: '', width: 0, text: '' };
-/** The objective cut to fit its line, worked out once per objective and width. */
-function fitText(source, width, font) {
-  if (fitted.source === source && fitted.width === width) return fitted.text;
+const fitted = { source: '', width: 0, lines: [] };
+const OBJECTIVE_ROWS = 2;
+/** The objective broken into rows that fit its line (the last cut short if it must be), worked out once per objective and width. */
+function fitLines(source, width, font) {
+  if (fitted.source === source && fitted.width === width) return fitted.lines;
   g.font = font;
-  let out = source;
-  while (out.length > 4 && g.measureText(out + '…').width > width) out = out.slice(0, -1).trimEnd();
+  const lines = [];
+  let line = '';
+  for (const word of source.split(' ')) {
+    const longer = line ? line + ' ' + word : word;
+    if (line && g.measureText(longer).width > width) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = longer;
+    }
+  }
+  lines.push(line);
+  if (lines.length > OBJECTIVE_ROWS) {
+    let last = lines[OBJECTIVE_ROWS - 1];
+    while (last.length > 4 && g.measureText(last + '…').width > width) last = last.slice(0, -1).trimEnd();
+    lines.length = OBJECTIVE_ROWS;
+    lines[OBJECTIVE_ROWS - 1] = last + '…';
+  }
   fitted.source = source;
   fitted.width = width;
-  fitted.text = out === source ? source : out + '…';
-  return fitted.text;
+  fitted.lines = lines;
+  return lines;
 }
+/**
+ * The objective, on the one line of words the screen has (layout.log). A message has the line while it is shown
+ * (ui/messages.js puts it in the same place), so there is only ever one thing to read there.
+ */
 function paintObjective(L, sim) {
   const mission = sim.mission;
-  if (!L.objective || !mission || !mission.objectives) return;
+  if (!mission || !mission.objectives || messageUp()) return;
   let line = null;
   for (let i = 0; i < mission.objectives.length; i++) {
     const objective = mission.objectives[i];
@@ -1068,20 +1118,23 @@ function paintObjective(L, sim) {
     }
   }
   if (!line) return;
-  const b = enter(L.objective, L.zoom);
-  const shown = fitText(line, b.w - 18, F.label);
-  g.font = F.label;
-  const width = g.measureText(shown).width;
-  const x = b.x + b.w / 2 - width / 2;
+  const b = L.log, left = L.shape === 'upright';
+  const lines = fitLines(line, b.w - 16, F.line);
+  g.font = F.line;
+  const x = left ? b.x + 13 : b.x + b.w / 2 - g.measureText(lines[0]).width / 2;
   g.beginPath();
-  g.moveTo(x - 11, b.y + 5);
-  g.lineTo(x - 5, b.y + 9);
-  g.lineTo(x - 11, b.y + 13);
+  g.moveTo(x - 12, b.y + 4);
+  g.lineTo(x - 5, b.y + 8.5);
+  g.lineTo(x - 12, b.y + 13);
   g.closePath();
   g.fillStyle = C.blue;
   g.fill();
-  outlined(shown, x, b.y + 13, C.ink, F.label, 'left');
-  g.restore();
+  g.lineWidth = 1;
+  g.strokeStyle = C.outline;
+  g.stroke();
+  for (let i = 0; i < lines.length; i++) {
+    outlined(lines[i], left ? x : b.x + b.w / 2, b.y + 13 + i * 16, C.ink, F.line, left ? 'left' : 'center');
+  }
 }
 
 /** The stick, drawn where the thumb (or the mouse) took hold of it. */
@@ -1177,12 +1230,17 @@ export function paintHud(context, layout, game, project, time) {
   g.lineJoin = 'miter';
   g.setLineDash(SOLID_LINE);
 
+  paintScope(L, game, time);          // under the marks: a target that flies behind the scope keeps its bracket
   if (heli.alive) {
-    paintLadder(L, heli, project);
-    // the instruments' own places first, then the marks in order of what matters most
+    const outside = game.view !== 'cockpit';
+    if (!outside) paintLadder(L, heli, project);         // seen from outside, the helicopter itself shows how it leans
+    // the instruments' own places first (and the helicopter's), then the marks in order of what matters most
     patchCount = 0;
     claimBox(L.speed);
     claimBox(L.alt);
+    claimBox(L.scope);
+    claimBox(L.log);
+    if (outside) claimBox(L.heli);
     paintTarget(L, sim, project, time);
     if (game.nav) paintNav(L, sim, game.nav, game.map, project);
     paintContacts(L, sim, project);
@@ -1198,9 +1256,8 @@ export function paintHud(context, layout, game, project, time) {
   paintSpeed(L, sim);
   paintHeight(L, sim);
   paintStatus(L, game, sim);
-  paintWeapons(L, sim, time);
-  paintTargetBox(L, sim);
-  paintScope(L, game, time);
+  paintAmmo(L, sim, time);
+  paintNote(L, sim);
   paintObjective(L, sim);
   if (heli.alive) paintIncoming(L, sim, project, time);     // last, over everything: nothing may hide a missile
   if (game.input && game.input.stick && !game.paused) paintStick(game.input);
@@ -1257,8 +1314,8 @@ function readSafeArea() {
 
 /**
  * Works out where everything goes for the window as it is now, sizes the canvas for the screen's pixel ratio and
- * moves the DOM parts of the flight screen (the three top buttons, the context button, the thumb buttons, the
- * messages) to the same boxes the painter uses. Run on every resize and when the player swaps hands.
+ * moves the DOM parts of the flight screen (the two top buttons, the clear buttons over the scope and its two tags,
+ * the context button, the thumb buttons, the line of messages) to the same boxes the painter uses. Run on every resize and when the player swaps hands.
  */
 export function refreshLayout() {
   if (!canvas) return;
@@ -1275,7 +1332,9 @@ export function refreshLayout() {
   const body = document.body.classList;
   body.toggle('narrow', W < 900);
   body.toggle('upright', layout.shape === 'upright');
-  place($('#bMap'), layout.bMap);
+  place($('#bScope'), layout.scope);
+  place($('#bRange'), layout.range);
+  place($('#bMapTag'), layout.mapTag);
   place($('#bView'), layout.bView);
   place($('#bMenu'), layout.bMenu);
   place($('#bCtx'), layout.ctx);
@@ -1286,11 +1345,7 @@ export function refreshLayout() {
   place($('#btnRkt'), layout.rkt);
   place($('#btnFlr'), layout.flr);
   place($('#btnTgt'), layout.tgt);
-  const log = $('#log').style;
-  log.left = px(layout.log.x);
-  log.top = px(layout.log.y);
-  log.width = px(layout.log.w);
-  log.maxHeight = px(layout.log.h);
+  place($('#log'), layout.log);
   $('#banner').style.top = px(layout.bannerTop);
 }
 

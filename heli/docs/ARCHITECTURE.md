@@ -35,7 +35,8 @@ heli/
     rewind.js              the last 30 seconds: snapshots, replay poses, going back
     career.js              the save and the settings
     install.js             an iPhone's steps for adding the game to the Home Screen
-    hud-layout.js          where everything on the flight screen goes, desktop and phone
+    framing.js             the field of view for a window, and where the chase camera puts the helicopter on the screen
+    hud-layout.js          where everything on the flight screen goes, desktop and phone: round the helicopter, never on it
     map-model.js           the tactical map's projection, zoom, what is drawn and tapped
   js/engine/               drawing: three.js only, no rules
     three.js               the one import of the library and its add-ons: `export const THREE`
@@ -59,7 +60,8 @@ heli/
     flow.js                title, briefing, flight, replay, debrief: what each command does
     audio.js               generated sound (Web Audio, no files)
   js/ui/                   DOM and 2D canvas only
-    dom.js messages.js
+    dom.js
+    messages.js            the flight screen's one line of words (a message at a time), the banner, the flash
     hud.js                 the flight HUD, painted on a canvas
     input.js               keyboard, mouse, touch: fills game.input
     menu-ui.js             title, mission list, briefing, pause, settings, debrief
@@ -198,7 +200,7 @@ on from (and the history forgets what came after).
 ## 6. The bus
 
 News (`emit(name, ...)`, anyone may listen):
-`msg(text, kind)` a line in the message log (kind '' 'good' 'warn' 'bad' 'radio');
+`msg(text, kind)` a message on the flight screen's line of words (kind '' 'good' 'warn' 'bad' 'radio');
 `banner(title, sub)`; `flash(css, opacity)`; `mode(mode)` the screen changed
 (`title briefing flight replay debrief`); `paused(bool)`; `sim(event)` every simulation event;
 `settings()` a setting changed; `resize()`.
@@ -266,6 +268,45 @@ things go comes from `model/hud-layout.js: flightLayout({ W, H, safe, touch, lef
 also places the DOM touch buttons, so the two cannot drift apart and a unit test can check a
 dozen screen sizes for overlaps. Menus and the map are DOM panels and a 2D canvas.
 
+**The view of the world is the point of the flight screen.** The rules that keep it so:
+
+- **The helicopter has a place of its own.** `model/framing.js` says where the chase camera puts it:
+  its origin at 45% of the height from the top on an upright screen (above the thumbs, the horizon
+  at about 30%, ground below and ahead of it), at 60% on a wide one. `game/camera.js` aims by that
+  (`chaseLookDown`) whatever the field of view and the pull-back at speed, so the helicopter stays
+  put and the horizon moves. The layout carries the same place as `layout.heli` (the box its body,
+  wings and tail fill) and puts nothing on it; the unit test checks every screen, and the painter
+  claims the box so that no label in the view is written over it. The arrows to things out of view
+  run on a circle round it (`ringR`), their words outside the circle.
+- **Bare where it can be.** Speed and height are outlined numbers over a small unit, left and right
+  of the helicopter; fuel and hull are two thin bars; the heading tape is a slim strip. Only what is
+  pressed has a frame, and the buttons are nearly clear until pressed (`css/flight.css`).
+- **What belongs to a thing in the view is written on it.** The target's name, range and lock
+  (`LOCKING 70%`, `LOCK`, `IN RANGE`) are on its bracket; out of view it is an arrow with its name
+  and range; with no target nothing is drawn. What the helicopter is doing on the ground
+  (`ROTOR STARTING`, `READY`, `LANDING`) is written under it (`layout.note`).
+- **The weapon buttons are the weapons display.** MSL, RKT and FLR carry their counts, GUN its
+  rounds and (filling it from the bottom) its heat; FLR is lit while flares cover; MSL is ringed
+  red on a lock (`ui/input.js: showThumbs`). A keyboard has no such buttons, so there the same
+  counts are one bare line in the corner (`layout.ammo`, null under a thumb).
+- **One line of words.** `layout.log` is the only place for sentences: `ui/messages.js` shows one
+  message there at a time (a waiting one hurries the one that is up), and while none is up the HUD
+  paints the objective in the same place.
+- **The radar scope is the way to the map.** A tap or click on the scope, or on the small MAP button
+  under it (`layout.mapTag`), opens the map; the other small button (`layout.range`) steps the
+  scope's range. The HUD paints all three and clear DOM buttons (`#bScope`, `#bMapTag`, `#bRange`)
+  lie over them, so they work under a second finger while the first holds the stick. The keys (N, Z)
+  and the pause menu's Map button do the same.
+- **The pitch ladder is for the front seat.** In the chase view the helicopter itself shows how it
+  leans; the nose mark, the flight-path marker and the rockets' pipper stay in both views.
+
+The three shapes: **upright** (a phone held upright) has one slim band along the top (status, tape,
+View and Menu), the scope under the buttons up in the sky with the line of words beside it and the
+warnings under that, and everything the thumbs press along the bottom; **side** (a phone or tablet
+on its side) has the scope top-left over the lift pair and the status under the buttons top-right;
+**desktop** has the status top-left, the scope bottom-left and the weapon counts bottom-right.
+Left-handed swaps what the thumbs press and leaves the top of the screen alone.
+
 Touch: **the stick is the whole view.** A thumb put down anywhere that is not a button gets the
 stick under it. Lift (▲ ▼) is a pair of buttons under one thumb, the weapons a cluster under the
 other. A mouse drag on the view is the same stick; keys do everything too.
@@ -294,9 +335,10 @@ so they need no CDN and cannot run another version than `THREE_VERSION`.
 **In a real browser** (`browser.mjs`): headless Chromium drawing with software WebGL 2, the page
 served from the checkout, a phone (402 × 750, touch) unless `--desktop` (1280 × 720, mouse).
 `browser-walk.mjs` presses its way through title, how to fly, settings, missions, briefing,
-flight, cameras, pause, a change of quality, the map, rewind, replay, take-over and back; it checks
-each screen came up, saves a picture of each and fails on any console error or warning (a shader
-that does not compile is one). `browser-shot.mjs` draws the frames a list of steps asks for and
+flight, cameras, the radar scope and its two buttons, every thumb button (on a phone), pause, a
+change of quality, the map, rewind, replay, take-over and back; it checks each screen came up and
+each control did its work, saves a picture of each and fails on any console error or warning (a
+shader that does not compile is one). `browser-shot.mjs` draws the frames a list of steps asks for and
 saves pictures: the loop is stopped before its first frame, the clocks start at zero at a mission's
 start and `Math.random` is seeded, so two runs of the same steps give the same pictures and two
 versions of the game can be compared pixel by pixel (`--game` draws another checkout).
@@ -309,7 +351,8 @@ later; `gl` 8 has only WebGL 1, which three.js no longer runs on) and `pngjs`, `
 `canvas` and enough of a DOM to run `index.html` and `js/main.js` whole; all three come from the
 folder named by `HELI_SHOT_MODULES`. `play.mjs` lets the scripted pilot (`pilot.mjs`) fly a mission
 through the real loop and saves pictures with the HUD on. The other scripts draw one part each
-(`models-shot`, `scenery-shot`, `fx-shot`, `hud-shot`, `map-shot`, `cover`). This is fast (many
+(`models-shot`, `scenery-shot`, `fx-shot`, `hud-shot`, `map-shot`, `cover`); `hud-shot --boxes` outlines
+every box of the flight layout and the helicopter's place. This is fast (many
 frames a second) but lays nothing out: CSS is not checked.
 
 What none of this can show: real frame rates, sound, and how a thumb feels.

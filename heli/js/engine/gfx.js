@@ -2,12 +2,11 @@
 // (HDR scene -> bloom -> filmic grade with vignette and grain -> FXAA).
 import { THREE } from './three.js';
 import { env, installHaze } from './env.js';
+import { BASE_FOV_DEG, restFovDeg } from '../model/framing.js';
 
 export const IS_TOUCH = typeof window !== 'undefined' && typeof document !== 'undefined'
   && ((window.matchMedia && matchMedia('(pointer: coarse)').matches) || 'ontouchstart' in window);
-const BASE_FOV = 62;
-const MIN_SIDEWAYS_FOV = 50;   // degrees: on an upright phone the view is widened to keep at least this much left to right
-const MAX_FOV = 92;
+const BASE_FOV = BASE_FOV_DEG;
 const NEAR_M = 1;
 const FAR_M = 240000;
 // The bloom was tuned at a strength of 0.4 on three.js r128, whose pass counted its strength twice: once in the
@@ -25,12 +24,9 @@ const FXAA_MIN_CONTRAST = '0.0833', FXAA_RELATIVE_CONTRAST = '0.166', FXAA_SUBPI
  */
 export const LIGHT_UNITS = Math.PI;
 
-/** The resting field of view (vertical, degrees) for the window as it is. */
+/** The resting field of view (vertical, degrees) for the window as it is: model/framing.js has the rule. */
 export function baseFov() {
-  const aspect = innerWidth / Math.max(1, innerHeight);
-  if (aspect >= 1) return BASE_FOV;
-  const needed = 2 * Math.atan(Math.tan(MIN_SIDEWAYS_FOV * Math.PI / 360) / aspect) * 180 / Math.PI;
-  return Math.min(MAX_FOV, Math.max(BASE_FOV, needed));
+  return restFovDeg(innerWidth, innerHeight);
 }
 
 export const gfx = {

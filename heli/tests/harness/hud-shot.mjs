@@ -1,7 +1,8 @@
 // Paints the flight HUD without a browser and saves pictures of it, so its look can be judged and nothing collides.
 // The real painter (js/ui/hud.js: paintHud) and the real layout (js/model/hud-layout.js) run against a made-up but
 // plausible moment: 220 km/h at 180 m, a Geran-2 ahead with the missile lock closing, two more contacts, a missile
-// coming in, a base six kilometres off, the tank low. The DOM buttons are drawn as outlines from the same layout.
+// coming in, a base six kilometres off, the tank low. The DOM buttons are drawn as outlines from the same layout,
+// and --boxes also outlines the helicopter's own place (layout.heli), which nothing may cover.
 //
 //   HELI_SHOT_MODULES=<dir with node_modules/canvas> node tests/harness/hud-shot.mjs [outDir] [--boxes] [--day]
 //     outDir   where the PNGs go (default /tmp/hud-shots)
@@ -36,6 +37,7 @@ if (fontDir && existsSync(fontDir)) {
 
 const { paintHud, setRocketSight, setScopePainter } = await import('../../js/ui/hud.js');
 const { flightLayout, layoutBoxes, boxesOverlap } = await import('../../js/model/hud-layout.js');
+const { CHASE, restFovDeg, chaseHeliShare, chaseLookDown } = await import('../../js/model/framing.js');
 const { newState, newEntity, newShot } = await import('../../js/model/state.js');
 
 const DEG = Math.PI / 180;
@@ -109,17 +111,16 @@ function makeGame(variant, layout) {
   return game;
 }
 
-/** A simple chase camera: behind and above the helicopter, looking along its heading and a little down. */
+/** The chase camera as the game aims it (game/camera.js): behind and above, the helicopter at its place on the screen. */
 function makeCamera(game, W, H) {
   const heli = game.sim.heli;
-  const yaw = heli.yaw, pitch = -7 * DEG;
-  const eye = { x: heli.x - Math.sin(yaw) * 24, y: heli.y + 7, z: heli.z + Math.cos(yaw) * 24 };
+  const fov = restFovDeg(W, H);
+  const yaw = heli.yaw, pitch = -chaseLookDown(Math.atan2(CHASE.UP_M, CHASE.BACK_M), fov, chaseHeliShare(W, H));
+  const eye = { x: heli.x - Math.sin(yaw) * CHASE.BACK_M, y: heli.y + CHASE.UP_M, z: heli.z + Math.cos(yaw) * CHASE.BACK_M };
   const f = { x: Math.sin(yaw) * Math.cos(pitch), y: Math.sin(pitch), z: -Math.cos(yaw) * Math.cos(pitch) };
   const r = { x: Math.cos(yaw), y: 0, z: Math.sin(yaw) };
   const u = { x: r.y * f.z - r.z * f.y, y: r.z * f.x - r.x * f.z, z: r.x * f.y - r.y * f.x };
   const aspect = W / H;
-  // the same widening the game gives an upright phone (engine/gfx.js: baseFov)
-  const fov = aspect >= 1 ? 62 : Math.min(92, Math.max(62, 2 * Math.atan(Math.tan(50 * DEG / 2) / aspect) / DEG));
   const tan = Math.tan(fov * DEG / 2);
   return function project(x, y, z, out) {
     const dx = x - eye.x, dy = y - eye.y, dz = z - eye.z;
@@ -170,7 +171,7 @@ function paintWorld(g, W, H, game, project) {
 }
 
 const BUTTONS = {
-  bMap: ['MAP', 'top'], bView: ['VIEW', 'top'], bMenu: ['MENU', 'top'], ctx: ['LAND', 'ctx'],
+  bView: ['VIEW', 'top'], bMenu: ['MENU', 'top'], ctx: ['LAND', 'ctx'],
   liftUp: ['▲', 'lift'], liftDown: ['▼', 'lift'], gun: ['GUN', 'gun'], msl: ['MSL', 'amber'], rkt: ['RKT', 'amber'], flr: ['FLR', 'blue'], tgt: ['TGT', 'plain'],
 };
 /** The DOM buttons as the page's CSS draws them, near enough to judge the whole screen. */
@@ -185,7 +186,7 @@ function paintButtons(g, layout, game) {
     else if (g.roundRect) g.roundRect(b.x, b.y, b.w, b.h, look === 'lift' ? 14 : 4);
     else g.rect(b.x, b.y, b.w, b.h);
     const stroke = look === 'gun' ? '#ff5a4d' : look === 'amber' ? '#ffc04d' : look === 'blue' ? '#9cd2ff' : 'rgba(141,255,154,.5)';
-    g.fillStyle = look === 'gun' ? 'rgba(255,90,77,.18)' : look === 'amber' ? 'rgba(255,192,77,.12)' : 'rgba(5,12,8,.62)';
+    g.fillStyle = look === 'gun' ? 'rgba(255,90,77,.1)' : look === 'amber' ? 'rgba(255,192,77,.07)' : 'rgba(5,12,8,.22)';
     g.fill();
     g.lineWidth = look === 'gun' ? 2 : 1;
     g.strokeStyle = stroke;
@@ -193,7 +194,7 @@ function paintButtons(g, layout, game) {
     g.fillStyle = look === 'gun' ? '#ffd9d4' : look === 'amber' ? '#ffc04d' : look === 'blue' ? '#9cd2ff' : '#8dff9a';
     g.textAlign = 'center';
     g.font = `600 ${look === 'gun' ? 15 : look === 'lift' ? 22 : 11}px "Chakra Petch",sans-serif`;
-    const counted = name === 'msl' ? game.sim.heli.aam : name === 'rkt' ? game.sim.heli.rockets : name === 'flr' ? game.sim.heli.flares : null;
+    const counted = name === 'gun' ? game.sim.heli.gun : name === 'msl' ? game.sim.heli.aam : name === 'rkt' ? game.sim.heli.rockets : name === 'flr' ? game.sim.heli.flares : null;
     g.fillText(name === 'ctx' && game.sim.heli.landed ? 'REARMING 40%' : word, b.x + b.w / 2, b.y + b.h / 2 + (look === 'lift' ? 8 : counted != null ? -1 : 4));
     if (counted != null) {
       g.font = '600 12px "IBM Plex Mono",monospace';
@@ -216,6 +217,9 @@ function paintBoxes(g, layout) {
     g.fillStyle = 'rgba(255,120,255,.95)';
     g.fillText(b.name, b.x + 3, b.y + b.h - 3);
   }
+  const heli = layout.heli;
+  g.strokeStyle = 'rgba(255,255,0,.8)';
+  g.strokeRect(heli.x + 0.5, heli.y + 0.5, heli.w - 1, heli.h - 1);
 }
 
 /** A stand-in for the radar scope another module paints: range rings and a few blips, to see the box filled. */

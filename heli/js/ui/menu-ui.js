@@ -146,7 +146,7 @@ const HOW_TOUCH = [
   ['Flares', 'A red MISSILE warning: tap [Flr] and turn. Flares fool heat seekers, not radar missiles.'],
   ['Radar', 'RADAR means you are being looked at, RADAR LOCK that a missile is coming. Get down below about 25 metres, or put a hill or a bank between you.'],
   ['Landing and rearming', 'Within 2.5 km of a base a [Land] button appears: tap it and the helicopter lands itself. Half a minute on the pad puts back weapons, fuel and hull.'],
-  ['The map', '[Map] shows contacts, bases and air defence. Tap one to steer to it. Tap the round radar scope to change its range.'],
+  ['The map', 'Tap the round radar scope, or [Map] under it, for the map: contacts, bases and air defence. Tap one to steer to it. The small button beside [Map] changes the scope\'s range.'],
   ['Long legs', 'With no enemy near, [Time ×4] runs the clock four times as fast. It stops by itself when something comes up.'],
   ['Hit or crashed?', 'Tap [Rewind 30 s] to watch what happened, then take over at any moment and fly on from there.'],
 ];
@@ -160,7 +160,7 @@ const HOW_KEYS = [
   ['Flares', 'A red MISSILE warning: press [X] and turn. Flares fool heat seekers, not radar missiles.'],
   ['Radar', 'RADAR means you are being looked at, RADAR LOCK that a missile is coming. Get down below about 25 metres, or put a hill or a bank between you.'],
   ['Landing and rearming', 'Within 2.5 km of a base press [L] and the helicopter lands itself. Half a minute on the pad puts back weapons, fuel and hull.'],
-  ['The map', '[N] shows contacts, bases and air defence. Click one to steer to it. [Z] changes the range of the radar scope, [V] the view.'],
+  ['The map', '[N], or a click on the radar scope, shows contacts, bases and air defence. Click one to steer to it. [Z] changes the range of the radar scope, [V] the view.'],
   ['Long legs', 'With no enemy near, [C] runs the clock four times as fast. It stops by itself when something comes up.'],
   ['Hit or crashed?', '[Backspace] shows the last 30 seconds. Take over at any moment and fly on from there.'],
   ['Pause', '[Esc] or [P].'],
