@@ -11,7 +11,7 @@ import { TILE_M } from '../model/pattern.js';
 import { makeSceneryMaterial } from './scenery-shader.js';
 import { treeGeometry, farTreeGeometry, buildingGeometries, TREE_FAR_COLOR, TREE_HALF_WIDTH } from './scenery-geo.js';
 import { createPlanter, makeBatch } from './scenery-plant.js';
-import { buildBase, buildAsset, buildRuins } from './scenery-sites.js';
+import { buildBase, buildAsset, buildRuins, buildCrossings } from './scenery-sites.js';
 import { shadowArea, shadesArea } from './shadow.js';
 
 // ranges in metres from the eye; wood steps are how far apart trees stand inside a wood, near and far form
@@ -304,7 +304,7 @@ function showSites(x, z) {
   for (let i = 0; i < sites.length; i++) {
     const site = sites[i];
     const d = Math.hypot(site.x - x, site.z - z);
-    for (let k = 0; k < site.solid.length; k++) site.solid[k].visible = d < SITE_RANGE_M;
+    for (let k = 0; k < site.solid.length; k++) site.solid[k].visible = d < (site.rangeM || SITE_RANGE_M);
     if (site.lamps) site.lamps.visible = d < LAMP_RANGE_M;
   }
 }
@@ -340,6 +340,7 @@ export function initScenery(mapData, quality) {
   buildLayers();
   ruinSites = buildRuins(map);
   addSites(ruinSites);
+  addSites(buildCrossings(map));
 }
 
 /**

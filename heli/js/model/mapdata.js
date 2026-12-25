@@ -1,6 +1,7 @@
 // The baked map as numbers: ground height, water, land cover and who holds the ground, sampled at any point. Pure.
 // The four pictures in data/ are handed in as RGBA byte arrays (GRID_W x GRID_H), row 0 at the north edge.
 import { GRID_W, GRID_H, WORLD_W_M, WORLD_H_M } from './geo.js';
+import { createRoads } from './roads.js';
 
 export const HEIGHT_OFFSET_M = 32;
 export const HEIGHT_STEPS_PER_M = 256;
@@ -14,8 +15,11 @@ function channel(pixels, offset) {
   return out;
 }
 
-/** createMapData({ height, cover1, cover2, aux }) -> the map. Each argument is an RGBA Uint8 array of the grid. */
-export function createMapData(pictures) {
+/**
+ * createMapData({ height, cover1, cover2, aux }, lines) -> the map. Each picture is an RGBA Uint8 array of the grid;
+ * lines is data/lines.json as loaded (left out: a map without roads). map.roads is model/roads.js: createRoads.
+ */
+export function createMapData(pictures, lines = null) {
   const { height, cover1, cover2, aux } = pictures;
   const h = new Float32Array(GRID_W * GRID_H);
   for (let i = 0, j = 0; i < h.length; i++, j += 4) {
@@ -70,5 +74,5 @@ export function createMapData(pictures) {
     return true;
   }
 
-  return { h, layers, shoreDepth, pictures, heightAt, coverAt, isWater, isOccupied, lineOfSight };
+  return { h, layers, shoreDepth, pictures, roads: createRoads(lines), heightAt, coverAt, isWater, isOccupied, lineOfSight };
 }

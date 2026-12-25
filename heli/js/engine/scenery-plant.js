@@ -3,7 +3,8 @@
 // each function fills a batch of plain numbers that scenery.js turns into instances. The same tile always gives
 // the same batch.
 import { COVER } from '../model/mapdata.js';
-import { TILE_M, PLOT_M, SEAM_HALF_M, hashAt, districtAt, districtOf, toU, toV, toX, toZ, beltOnLowU, beltOnLowV } from '../model/pattern.js';
+import { TILE_M, PLOT_M, SEAM_HALF_M, hashAt, ihash, districtAt, districtOf, toU, toV, toX, toZ, beltOnLowU, beltOnLowV } from '../model/pattern.js';
+import { ROAD_HALF_M, RAIL_BED_HALF_M, ROADSIDE_M, roadsideStands } from '../model/roads.js';
 import { nextRandom, smoothstep, clamp } from '../model/rng.js';
 import { lonToX, latToZ } from '../model/geo.js';
 import { TREE, TREE_HALF_WIDTH, BUILDING, STOREY_M, SLAB_STOREYS, TOWER_STOREYS, TOWNHOUSE_STOREYS, SLAB_LENGTH_M, roofColor } from './scenery-geo.js';
@@ -19,6 +20,9 @@ const CORE_REACH_M = 170;             // "city core" is the built-up share avera
 const MARSH_STEP_M = 58;              // lone willows in the reed beds stand about this far apart
 const DISTRICT_PROBE_M = 220;         // a tile is asked this often which districts reach into it
 const BELT_REACH_M = 7;               // a belt's trees stand up to this far from its line
+const ROADSIDE_STEP_M = 7;            // roadside trees stand about this far apart
+const ROADSIDE_SPREAD_M = 2.5;        // and up to this far either side of their line
+const ROAD_AIR = 1.6;                 // a thing that needs `margin` metres of air keeps this many times that from a carriageway
 // the Dnipro and its estuary as a line (lon, lat): south of it are the left-bank sands with their pine plantations
 const RIVER_LINE = [[31.40, 46.59], [32.30, 46.56], [32.62, 46.60], [33.37, 46.75], [33.60, 46.80]].map(p => [lonToX(p[0]), latToZ(p[1])]);
 
@@ -57,7 +61,8 @@ export function createPlanter(map, noise) {
   const seed = { seed: 1 };
   const plan = { kind: -1, x: 0, z: 0, sink: 0, turn: 0, wide: 1 };
   const roof = [0, 0, 0];
-  const district = {}, here = {}, districts = [];
+  const district = {}, here = {}, districts = [], pieces = [];
+  const roads = map.roads;
   let keepOut = [];
 
   function noiseAt(x, z, periodM, c) {
@@ -83,6 +88,12 @@ export function createPlanter(map, noise) {
     return share + (noiseAt(x, z, 260, 0) - 0.5) * 0.26 * doubt + (noiseAt(x, z, 31, 3) - 0.5) * 0.07 * doubt;
   }
   function keptOut(x, z, marginM) {
+    // nothing stands on a road or a railway, or hard against one
+    if (!roads.clear(x, z, ROAD_HALF_M + marginM * ROAD_AIR, RAIL_BED_HALF_M + marginM * ROAD_AIR)) return true;
+    return onSite(x, z, marginM);
+  }
+  /** True inside the circles the bases and landmarks keep clear. */
+  function onSite(x, z, marginM) {
     for (let i = 0; i < keepOut.length; i++) {
       const k = keepOut[i];
       const dx = x - k.x, dz = z - k.z, r = k.r + marginM;
@@ -168,6 +179,43 @@ export function createPlanter(map, noise) {
         for (let cu = Math.floor((Math.min(ua, ub, uc, ud) - BELT_REACH_M) / d.blockU); cu <= cu1; cu++) {
           if (beltOnLowU(d, cu, cv)) belt(batch, d, cu, cv, true, every, widen, x0, z0, x1, z1);
           if (beltOnLowV(d, cu, cv)) belt(batch, d, cu, cv, false, every, widen, x0, z0, x1, z1);
+        }
+      }
+    }
+  }
+
+  // ---- the trees along roads and railways: a line either side on most stretches, each stretch of one kind
+  function roadsides(batch, x0, z0, x1, z1, every, widen) {
+    roads.piecesIn(x0 - ROADSIDE_M - ROADSIDE_SPREAD_M, z0 - ROADSIDE_M - ROADSIDE_SPREAD_M, x1 + ROADSIDE_M + ROADSIDE_SPREAD_M, z1 + ROADSIDE_M + ROADSIDE_SPREAD_M, pieces);
+    for (let n = 0; n < pieces.length; n++) {
+      const p = pieces[n];
+      const dx = roads.x1[p] - roads.x0[p], dz = roads.z1[p] - roads.z0[p], length = Math.hypot(dx, dz);
+      const ux = dx / length, uz = dz / length, line = roads.line[p], from = roads.along[p];
+      // trees are numbered along the whole line, so a line cut into pieces, or by a tile's edge, keeps its trees
+      const last = Math.ceil((from + length) / ROADSIDE_STEP_M);
+      for (let k = Math.ceil(from / ROADSIDE_STEP_M); k < last; k++) {
+        if (k % every !== 0) continue;
+        for (let side = 0; side < 2; side++) {
+          const along = k * ROADSIDE_STEP_M;
+          if (!roadsideStands(line, side, along)) continue;
+          const h1 = ihash(line * 2 + side + 4001, k), h2 = ihash(line * 2 + side + 9001, k);
+          const a = (h1 & 255) / 255, b = ((h1 >>> 8) & 255) / 255, tall = ((h1 >>> 16) & 255) / 255, pick = (h1 >>> 24) / 255;
+          if ((h2 & 255) < 20) continue;                      // a tree that died
+          const s = along - from + (((h2 >>> 8) & 255) / 255 - 0.5) * 5;
+          const off = (side ? 1 : -1) * (ROADSIDE_M + (((h2 >>> 16) & 255) / 255 - 0.5) * 2 * ROADSIDE_SPREAD_M);
+          // (left of the line's direction is the side the shader calls 1)
+          const x = roads.x0[p] + ux * s - uz * off, z = roads.z0[p] + uz * s + ux * off;
+          if (x < x0 || x >= x1 || z < z0 || z >= z1) continue;
+          if (wetAt(x, z) > SHORE || builtAt(x, z) > TOWN_MIN_PAINT) continue;
+          // where two lines meet, or a bridge begins, the trees give way
+          if (!roads.clear(x, z, ROADSIDE_M - ROADSIDE_SPREAD_M - 1.5, RAIL_BED_HALF_M + 6)) continue;
+          if (onSite(x, z, 6)) continue;
+          // the stretch's own kind of tree: poplars in a row, acacias, or walnuts and oaks
+          const style = (ihash(line * 2 + side + 2001, Math.floor(along / 260)) & 255) / 255;
+          const main = style < 0.36 ? TREE.poplar : style < 0.72 ? TREE.acacia : TREE.oak;
+          const kind = pick < 0.85 ? main : pick < 0.93 ? TREE.oak : TREE.acacia;
+          const h = kind === TREE.poplar ? 13 + 6 * tall : 8 + 5 * tall;
+          tree(batch, kind, x, z, h, (0.85 + 0.35 * a) * widen, b * Math.PI * 2, a, b * 0.9, 0);
         }
       }
     }
@@ -318,6 +366,7 @@ export function createPlanter(map, noise) {
     batch.n = 0;
     const x0 = cx * TILE_M, z0 = cz * TILE_M;
     belts(batch, x0, z0, x0 + TILE_M, z0 + TILE_M, 1, 1);
+    roadsides(batch, x0, z0, x0 + TILE_M, z0 + TILE_M, 1, 1);
     woods(batch, x0, z0, x0 + TILE_M, z0 + TILE_M, woodStepM, 0);
     yards(batch, x0, z0, x0 + TILE_M, z0 + TILE_M, 1, 1);
     marshTrees(batch, x0, z0, x0 + TILE_M, z0 + TILE_M, 1);
@@ -328,6 +377,7 @@ export function createPlanter(map, noise) {
     batch.n = 0;
     const x0 = cx * TILE_M, z0 = cz * TILE_M, size = blocks * TILE_M;
     belts(batch, x0, z0, x0 + size, z0 + size, 2, 1.5);
+    roadsides(batch, x0, z0, x0 + size, z0 + size, 2, 1.5);
     woods(batch, x0, z0, x0 + size, z0 + size, woodStepM, 0.40);
     yards(batch, x0, z0, x0 + size, z0 + size, 2, 1.4);
     marshTrees(batch, x0, z0, x0 + size, z0 + size, 1.3);

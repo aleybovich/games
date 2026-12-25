@@ -22,6 +22,7 @@ heli/
     mapdata.js             the map as numbers: heightAt, coverAt, isWater, isOccupied, lineOfSight
     pattern.js             the ground pattern (districts, their fields, shelterbelts, plots) shared by shader and scenery
     places.js              real towns, things to defend, bases, enemy sites, where waves come in
+    roads.js               roads and railways on the ground: the table of which pass near a point, water crossings
     config.js              every number of the simulation, with units
     state.js               the shape of the simulation state (plain data)
     rng.js                 seeded random numbers, clamp, lerp, angles
@@ -144,7 +145,9 @@ Water is not a separate surface: a water cell's height is its water level (0 for
 everything joined to it, its own level for a pond), and the terrain shader paints water where the
 water share passes one half. So one mesh draws land, sea and every river, and
 `mapdata.heightAt(x, z)` is the surface a wheel or a hull meets. `lines.json` holds the main
-roads and railways as longitude/latitude polylines for the tactical map.
+roads and railways as longitude/latitude polylines: the tactical map strokes them, and the world
+is built along them (`map.roads`, section 7). `main.js` loads it with the pictures; a map made
+without it (the offscreen harness) simply has no roads.
 
 Sources and credits: Mapzen/Tilezen terrain tiles (SRTM, GMTED2010, ETOPO1); ESA WorldCover 2021
 (CC BY 4.0); DeepStateMap; Natural Earth.
@@ -295,7 +298,25 @@ district's own axes, so a belt or a track that runs away from the eye stays a li
 lies across the view melts into its field without flickering. A belt beyond the reach of the real shadows gets
 its long shadow painted across the field from the sun's direction. Texture looks per ground pixel: 23 for land
 (4 map layers, the field's middle, 7 noise, 5 hash, 2 detail, 3 cloud, 1 shadow or 4 on the soft setting), 5
-more on water.
+more on water, and one whole-number look at the roads' table (more only beside a road).
+
+**Roads and railways** (`model/roads.js`, `map.roads`). The lines of `lines.json` are laid on the ground with
+their corners rounded into short pieces (about 3,700 of them), and a table of cells some 250 m a side lists the
+pieces that pass within 36 m of each cell. `roads.near(x, z)` reads it in a few steps; the terrain shader reads
+the same table from two pictures with whole-number addresses (`ROADS_GLSL`: `tRoadCells`, an integer picture,
+and `tRoadList`, floats; the busiest cell holds 21 pieces) and gets, for the nearest road and the nearest
+railway, how far the pixel is from the middle line, how far along the line, and which line. From that it paints
+a road (asphalt with two polished wheel paths a lane, edge lines and worn dashes, gravel shoulders, a verge; in
+a town the verge is pavement out to where houses may stand) and a railway (bank, ballast, sleepers, two rails
+that also lie across a road at a level crossing), each by how much of the pixel it covers across its own
+direction, so both stay thin clean lines to the horizon. Nothing is drawn as geometry and nothing can fight the
+ground for depth. A road ends where the water begins; `findCrossings` walks every line for its water
+crossings, and `scenery-sites.js: buildCrossings` stands a plain low bridge on each (a girder bridge with track
+for a railway), so no line ends at a bank. The two named bridges stand on the road's own crossing: the
+Varvarivskyi bridge (its place in `places.js` is that crossing) and the ruin at Antonivka. The planter keeps
+every tree and house off the lines (`keptOut` asks `roads.clear`), and stands a line of trees beside most
+stretches of road and railway (`roadsideStands`: stretches of 260 m, each side its own, each stretch one kind of
+tree); the shader paints the same stretches' undergrowth and, far off, their shadow.
 
 Models (`models.js`) are built in code from a small toolkit, nose along −z. `makeModel(kind)`
 returns a `THREE.Group` whose `userData.parts` names what moves (`rotor`, `tailRotor`, `turret`,
@@ -438,6 +459,11 @@ Storage can throw, service workers are refused and dialogs do nothing inside a s
 All storage goes through `game/storage.js`; `pwa.js` does nothing when `window.top !== window.self`.
 
 ## 12. Gotchas
+
+- Inside the terrain shader's `if` blocks for roads there is no `texture2D`: a picture looked at with automatic
+  mip levels inside a branch that only some pixels take has no defined derivatives. The road's one look at the
+  detail picture is `textureGrad` with the footprint worked out by hand, which also keeps the seam between two
+  pieces of a line from showing (the distance along jumps there).
 
 - three.js is a moving target: the haze (`env.js: installHaze`), the model paint
   (`models-paint.js`, `onBeforeCompile`) and `gfx.js` swap pieces of its shader text by name.

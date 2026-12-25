@@ -5,9 +5,12 @@ import { THREE } from './three.js';
 import { makeShape, lin, PLAIN } from './scenery-geo.js';
 import { makeSceneryMaterial, makeLampMaterial, lampGeometry } from './scenery-shader.js';
 import { place } from '../model/geo.js';
+import { findCrossings, RAIL_GAUGE_HALF_M } from '../model/roads.js';
+import { ASSETS } from '../model/places.js';
 
 const OLIVE = lin(0.36, 0.39, 0.26), OLIVE_DARK = lin(0.27, 0.30, 0.21), CANVAS = lin(0.47, 0.46, 0.33);
 const CONCRETE = lin(0.66, 0.65, 0.61), CONCRETE_DARK = lin(0.50, 0.49, 0.47), ASPHALT = lin(0.27, 0.27, 0.28);
+const BALLAST = lin(0.43, 0.40, 0.37);
 const EARTH = lin(0.47, 0.40, 0.29), TURF = lin(0.42, 0.46, 0.25);
 const STEEL = lin(0.58, 0.60, 0.61), SHEET = lin(0.52, 0.56, 0.55), RUST = lin(0.46, 0.30, 0.21);
 const TYRE = lin(0.12, 0.12, 0.12), DARK = lin(0.07, 0.07, 0.08), GLASS = lin(0.16, 0.22, 0.27);
@@ -538,9 +541,15 @@ function findCrossing(map, x, z, maxM) {
   return best;
 }
 
-/** A road bridge on piers from bank to bank, with ramps down to the ground at both ends. broken: spans down mid-river. */
-function bridge(map, crossing, deckM, broken) {
-  const RAMP_M = 120;
+/**
+ * A bridge on piers from bank to bank, with ramps down to the ground at both ends. look: { deckM: how high it
+ * stands over the water, rampM: how long each ramp is, widthM, broken: spans down mid-river, rail: a railway's,
+ * plate girders and track instead of a roadway, open: no ground is kept clear round it (the road's own keep-out
+ * does that) }.
+ */
+function bridge(map, crossing, look) {
+  const deckM = look.deckM, broken = !!look.broken, rail = !!look.rail;
+  const RAMP_M = look.rampM || 120;
   const dx = crossing.bx - crossing.ax, dz = crossing.bz - crossing.az;
   const span = Math.hypot(dx, dz);
   const ux = dx / span, uz = dz / span;
@@ -551,7 +560,7 @@ function bridge(map, crossing, deckM, broken) {
   const shape = makeShape();
   const lamps = [];
   shape.at(new THREE.Matrix4().makeRotationY(Math.atan2(-uz, ux)));
-  const hw = DECK_WIDTH_M / 2;
+  const hw = (look.widthM || DECK_WIDTH_M) / 2;
   const stations = [];
   for (let i = 0; i <= count; i++) {
     const s = -half + i * half * 2 / count;
@@ -571,11 +580,19 @@ function bridge(map, crossing, deckM, broken) {
       if (i !== gapFrom) continue;
       by = -3;                                   // one span hangs from its pier into the river
     }
-    const T = 1.5;
-    shape.face([[a.s, ay, hw], [b.s, by, hw], [b.s, by, -hw], [a.s, ay, -hw]], ASPHALT);
+    const T = rail ? 2.4 : 1.5;
+    shape.face([[a.s, ay, hw], [b.s, by, hw], [b.s, by, -hw], [a.s, ay, -hw]], rail ? BALLAST : ASPHALT);
     shape.face([[a.s, ay - T, hw], [b.s, by - T, hw], [b.s, by, hw], [a.s, ay, hw]], CONCRETE);
     shape.face([[b.s, by - T, -hw], [a.s, ay - T, -hw], [a.s, ay, -hw], [b.s, by, -hw]], CONCRETE);
     shape.face([[a.s, ay - T, -hw], [b.s, by - T, -hw], [b.s, by - T, hw], [a.s, ay - T, hw]], CONCRETE_DARK);
+    if (rail) {
+      // the track: two rails proud of the ballast
+      for (const side of [-1, 1]) {
+        const z0 = side * RAIL_GAUGE_HALF_M - 0.08, z1 = side * RAIL_GAUGE_HALF_M + 0.08;
+        shape.face([[a.s, ay + 0.15, z1], [b.s, by + 0.15, z1], [b.s, by + 0.15, z0], [a.s, ay + 0.15, z0]], scale(STEEL, 0.7));
+      }
+      continue;
+    }
     // kerbs and a rail either side
     for (const side of [-1, 1]) {
       const z0 = side * (hw - 0.5), z1 = side * hw;
@@ -593,8 +610,45 @@ function bridge(map, crossing, deckM, broken) {
   shape.at(null);
   const frame = { x: mx, y: water, z: mz };
   const keepOut = [];
-  for (let s = -half; s <= half; s += 30) keepOut.push({ x: mx + ux * s, z: mz + uz * s, r: 26 });
-  return finishSite(frame, shape, lamps, [], keepOut);
+  if (!look.open) for (let s = -half; s <= half; s += 30) keepOut.push({ x: mx + ux * s, z: mz + uz * s, r: 26 });
+  const site = finishSite(frame, shape, lamps, [], keepOut);
+  // a small bridge is not drawn from as far off as a great one
+  site.rangeM = Math.min(22000, Math.max(5000, span * 25));
+  return site;
+}
+
+// where the roads and railways cross water (model/roads.js), worked out once for a map
+const crossingsOf = new WeakMap();
+function crossings(map) {
+  if (!crossingsOf.has(map)) crossingsOf.set(map, findCrossings(map.roads, map.isWater, 8));
+  return crossingsOf.get(map);
+}
+/** The road crossing whose middle is nearest a point, or null when none lies within reachM. */
+function roadCrossingNear(map, x, z, reachM) {
+  let best = null, bestD = reachM;
+  for (const c of crossings(map)) {
+    const d = Math.hypot((c.ax + c.bx) / 2 - x, (c.az + c.bz) / 2 - z);
+    if (!c.rail && d < bestD) { best = c; bestD = d; }
+  }
+  return best;
+}
+const RUIN_AT = place(46.672, 32.720);          // the Antonivka bridge
+const RUIN_REACH_M = 6000, ASSET_REACH_M = 2500;
+
+/**
+ * A plain low bridge wherever a road or a railway crosses water, so that none ends at a bank. The crossings the
+ * named bridges stand on are left to them.
+ */
+export function buildCrossings(map) {
+  const named = new Set([roadCrossingNear(map, RUIN_AT.x, RUIN_AT.z, RUIN_REACH_M)]);
+  for (const asset of ASSETS) if (asset.kind === 'bridge') named.add(roadCrossingNear(map, asset.x, asset.z, ASSET_REACH_M));
+  const out = [];
+  for (const c of crossings(map)) {
+    if (named.has(c)) continue;
+    const deckM = Math.min(9, 2.5 + c.lengthM / 130);
+    out.push(bridge(map, c, { deckM, rampM: Math.max(30, deckM * 10), widthM: c.rail ? 6.4 : 11, rail: c.rail, open: true }));
+  }
+  return out;
 }
 
 /** One landmark: { id, kind: 'port' | 'bridge' | 'power', x, z }. Returns null when there is nothing to build. */
@@ -602,17 +656,17 @@ export function buildAsset(map, asset) {
   if (asset.kind === 'port') return port(map, asset);
   if (asset.kind === 'power') return /substation/.test(asset.id) ? substation(map, asset) : powerPlant(map, asset);
   if (asset.kind === 'bridge') {
-    const crossing = findCrossing(map, asset.x, asset.z, 1600);
-    return crossing ? bridge(map, crossing, DECK_ABOVE_WATER_M, false) : null;
+    // on the road, where a road crosses near by; else the narrowest way over the water there
+    const crossing = roadCrossingNear(map, asset.x, asset.z, ASSET_REACH_M) || findCrossing(map, asset.x, asset.z, 1600);
+    return crossing ? bridge(map, crossing, { deckM: DECK_ABOVE_WATER_M }) : null;
   }
   return null;
 }
 
 /** What the war has left standing: the Antonivka road bridge at Kherson, its middle spans in the river. */
 export function buildRuins(map) {
-  const at = place(46.672, 32.720);
-  const crossing = findCrossing(map, at.x, at.z, 2200);
-  return crossing ? [bridge(map, crossing, 24, true)] : [];
+  const crossing = roadCrossingNear(map, RUIN_AT.x, RUIN_AT.z, RUIN_REACH_M) || findCrossing(map, RUIN_AT.x, RUIN_AT.z, 2200);
+  return crossing ? [bridge(map, crossing, { deckM: 24, broken: true })] : [];
 }
 
 export { PAD_CLEAR_M };

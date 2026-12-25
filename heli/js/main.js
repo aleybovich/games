@@ -63,7 +63,10 @@ async function loadMap() {
     done++;
     setLoading(PICTURES_SHARE * done / PICTURES.length, 'Unfolding the map');
   }));
-  return createMapData(pictures);
+  // the roads and railways; a map without them still flies
+  let lines = null;
+  try { lines = await (await fetch('data/lines.json')).json(); } catch (error) { console.warn('No roads: data/lines.json could not be loaded.'); }
+  return createMapData(pictures, lines);
 }
 
 /** Lets the page paint the progress line between two pieces of building. */
