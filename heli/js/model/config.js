@@ -229,8 +229,16 @@ export const MISSILE = {
   LOST_LIFE_S: 2.5,              // a missile that lost its guidance flies on this long, then destroys itself
   SAM_ACCEL_MS2: 380, SAM_LAUNCH_SPEED_MS: 120,
   DECOY_LIFE_S: 1.6,
-  ROCKET_AIR_HIT_M: 5,
   ROCKET_ASSIST_CONE_RAD: 0.14, ROCKET_ASSIST_MIN_M: 300, ROCKET_ASSIST_MAX_M: 2600, ROCKET_ASSIST_ELEV_RAD: 0.22,
+  // Rockets at an aircraft. Game: the S-8 has no such fuze. A rocket passing this close to an aircraft's wingtip
+  // goes off, and its fragments do this much: the end of a Geran-2; a jet drone or a cruise missile takes both
+  // rockets of a pair, a Ka-52 five.
+  ROCKET_AIR_FUZE_M: 6, ROCKET_AIR_DAMAGE: 25,
+  // Game: the pods do not swing either, and without it no salvo ever met a drone. With full aim help a salvo is
+  // led onto the marked aircraft while the meeting point is this far away, inside ROCKET_ASSIST_CONE_RAD of the
+  // nose and this far above or below level, and the target crosses the line of sight no faster than
+  // ROCKET_AIR_CROSS_MS: a Geran within 30 degrees of dead astern or head-on, not one flying past.
+  ROCKET_AIR_MIN_M: 200, ROCKET_AIR_MAX_M: 1500, ROCKET_AIR_ELEV_RAD: 0.26, ROCKET_AIR_CROSS_MS: 25,
   PIPPER_STEP_S: 0.1,
 };
 export const FLARES = {

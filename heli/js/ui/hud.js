@@ -9,7 +9,7 @@ import { THREE } from '../engine/three.js';
 import { gfx, IS_TOUCH } from '../engine/gfx.js';
 import { HELI, GUN, FLARE, FLIGHT, AIR, GROUND } from '../model/config.js';
 import { flightLayout } from '../model/hud-layout.js';
-import { rocketImpactPoint } from '../model/weapons.js';
+import { rocketImpactPoint, rocketAirShot } from '../model/weapons.js';
 import { game } from '../game/state.js';
 import { on } from '../game/bus.js';
 import { $ } from './dom.js';
@@ -729,14 +729,19 @@ function paintIncoming(L, sim, project, time) {
   }
 }
 
-/** The rockets' pipper: where a salvo fired now would land. Only when rockets remain and no aircraft is selected. */
+const PIPPER_WORD_AWAY = [20, 34, 50, 68];      // px from the ring's middle: just clear of the ring, then of a bracket of each size
+/**
+ * The rockets' pipper, only while rockets remain: where a salvo fired now would land. With an aircraft marked it is
+ * not on the ground at all: it comes up on the aircraft (where the rockets would meet it) while a salvo would be
+ * led onto it, and is gone while one would only fly along the nose.
+ */
 function paintPipper(L, sim, map, project) {
   const heli = sim.heli;
   if (heli.rockets <= 0 || heli.landed) return;
   const target = targetInfo.entity;
-  if (target && target.cls === 'air') return;
-  const at = rocketImpact(sim, map);
-  if (!at) return;
+  const air = !!target && target.cls === 'air';
+  const at = air ? rocketAirShot(sim) : rocketImpact(sim, map);
+  if (!at || at.ok === false) return;
   project(at.x, at.y, at.z, P);
   if (!onScreen(P, L, 10)) return;
   g.beginPath();
@@ -750,7 +755,18 @@ function paintPipper(L, sim, map, project) {
   g.moveTo(P.x + 1.2, P.y);
   g.arc(P.x, P.y, 1.2, 0, TAU);
   stroke(C.amber, 1.3);
-  label('RKT', P.x + 15, P.y - 9, C.amber, F.note, 'left');
+  if (!air) {
+    label('RKT', P.x + 15, P.y - 9, C.amber, F.note, 'left');
+    return;
+  }
+  // on an aircraft its bracket and its words stand all round the ring: RKT takes the first free place over or under them
+  const wide = wordsWidth(4), tall = 12 * labelZoom, left = clamp(P.x - wide / 2, 4, L.W - 4 - wide);
+  for (let i = 0; i < PIPPER_WORD_AWAY.length * 2; i++) {
+    const away = PIPPER_WORD_AWAY[i >> 1];
+    if (!trySpot(L, left, i % 2 ? P.y + away : P.y - away - tall, wide, tall)) continue;
+    label('RKT', spot.x + wide / 2, spot.y + 9 * labelZoom, C.amber, F.note, 'center');
+    return;
+  }
 }
 
 /* ---------- the instruments, each in its box from the layout ---------- */
