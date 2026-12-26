@@ -4,7 +4,6 @@
 // the pictures of the page that is up: when the page is shown, and again when the window changes. Nothing here
 // runs while the help is closed, so a flight pays nothing for it.
 import { IS_TOUCH } from '../engine/gfx.js';
-import { rocketSpan } from '../model/weapon-facts.js';
 import { game } from '../game/state.js';
 import { $, el, fill } from './dom.js';
 import { helpPages, helpFacts, withFacts, shownCallouts } from './help-pages.js';
@@ -53,8 +52,7 @@ const share = (m, whole) => Math.round(Math.min(1, Math.max(0, m / whole)) * 100
 function rangesBlock(ranges) {
   const whole = ranges.upTo * 1.06;
   const rows = ranges.rows.map(row => {
-    const window = row.window ? rocketSpan(row.window) : null;
-    const from = window ? window.minM : row.from, to = window ? window.maxM : row.to;
+    const { from, to } = row;
     const track = [el('i', 'range-bar ' + row.look, null, { style: `left:${share(from, whole)};width:${share(to - from, whole)}` })];
     if (row.strong) track.push(el('i', 'range-bar strong ' + row.look, null, { style: `left:${share(from, whole)};width:${share(row.strong - from, whole)}` }));
     track.push(el('i', 'range-danger', null, { style: `width:${share(ranges.danger.to, whole)}` }));

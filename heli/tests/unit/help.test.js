@@ -3,11 +3,12 @@
 // allow (the lock really closes there, the rockets' ring really comes up there).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AAM, AIR, GROUND, GUN, AUTOLAND, MISSILE, DEFENCE } from '../../js/model/config.js';
+import { AAM, AIR, GROUND, GUN, GUNNERY, AUTOLAND, MISSILE, DEFENCE, DRONE } from '../../js/model/config.js';
 import { flightLayout } from '../../js/model/hud-layout.js';
 import { isUpright } from '../../js/model/framing.js';
 import { stepWeapons, rocketAirShot, rocketImpactPoint, entityById } from '../../js/model/weapons.js';
-import { gunKillSeconds, gunBurstSeconds, gunRangeForKill, rocketWindow, rocketSpan, blastReachM, radarDuckM } from '../../js/model/weapon-facts.js';
+import { gunKillSeconds, gunBurstSeconds, gunRangeForKill, weaveRangeM, rocketWindow, rocketSpan, blastReachM, radarDuckM } from '../../js/model/weapon-facts.js';
+import { missionById } from '../../js/model/missions.js';
 import { helpPages, helpFacts, helpWords, withFacts, shownCallouts } from '../../js/ui/help-pages.js';
 import { SCENES, STAGE_MAP, stage, helpScreen } from '../../js/ui/help-scenes.js';
 import { idle } from './sim-helpers.mjs';
@@ -58,6 +59,19 @@ test('the figures follow the constants', () => {
   const astern = rocketWindow('geran2'), headOn = rocketWindow('geran2', true), span = rocketSpan('geran2');
   assert.ok(span.maxM >= astern.maxM && span.maxM <= headOn.maxM && span.minM <= astern.minM);
   assert.equal(rocketSpan('kh101'), null);
+  // a drone with a camera in its tail weaves when the hunter is close behind: the gun needs longer by the rule's share,
+  // and what the help calls quick is still quick there; from behind the rockets' ring is called steady only beyond that
+  assert.equal(weaveRangeM('geran2'), DRONE.EVADE_RANGE_M);
+  assert.equal(weaveRangeM('geran3'), 0);
+  const weaveM = weaveRangeM('geran2');
+  assert.ok(Math.abs(gunKillSeconds('geran2', weaveM, true) * GUNNERY.EVADE_HIT_SHARE - gunKillSeconds('geran2', weaveM)) < 1e-9);
+  assert.ok(gunKillSeconds('geran2', weaveM, true) <= 2.05, 'weaving at the edge of where it weaves, a drone is still down in two seconds');
+  assert.ok(weaveM > astern.minM && weaveM < astern.maxM, 'the steady part of the window is a part of it');
+  // the drone that shoots back: its reach and patience are the rule's, and the missions named are missions
+  assert.ok(facts.tailReach.startsWith(String(DRONE.REAR_MISSILE_RANGE_M / 1000)));
+  assert.ok(facts.tailAim.startsWith(String(DRONE.REAR_MISSILE_AIM_S)));
+  assert.ok(AIR.geran2armed.rearMissile && facts.armed === AIR.geran2armed.name);
+  for (const id of ['odesa-night', 'long-night']) assert.ok(facts.armedMissions.includes(missionById(id).title));
   assert.ok(blastReachM('geran2') < AAM.MIN_RANGE_M, 'the gun can be used outside the warhead\'s reach');
   // below the height the help gives, no radar missile keeps its lock
   for (const kind of Object.keys(GROUND)) {
@@ -112,6 +126,7 @@ test('the staged moments are ones the rules allow', () => {
   const drone = stage(SCENES.rocketsDrone, PHONE).game;
   assert.ok(rocketAirShot(drone.sim, STAGE_MAP).ok);
   assert.ok(distanceTo(drone.sim.heli, targetOf(drone.sim)) < GUN.RANGE_M, 'the gun is in range there too, as the picture says');
+  assert.ok(distanceTo(drone.sim.heli, targetOf(drone.sim)) > weaveRangeM('geran2'), 'and the drone is not yet weaving: the ring is steady');
   // where the Land button is shown, a base is near enough to land at
   for (const name of Object.keys(SCENES)) {
     if (SCENES[name].context !== 'land') continue;

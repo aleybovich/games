@@ -1,21 +1,32 @@
 // What the weapons can do, worked out from their own rules (model/weapons.js) and numbers (model/config.js), for
 // whoever has to say it in words: the help. Nothing here is a rule of its own. Pure.
-import { GUN, GUNNERY, AIR, GROUND, HELI, DEFENCE } from './config.js';
+import { GUN, GUNNERY, AIR, GROUND, HELI, DEFENCE, DRONE } from './config.js';
 import { hitChance, rocketAirShot, warheadReachM } from './weapons.js';
 import { newState, newEntity } from './state.js';
+import { hasRearCamera } from './air-ai.js';
 
 const SCAN_STEP_M = 10;
 const SCAN_FROM_M = 50, SCAN_TO_M = 3000;
 const OPEN_COUNTRY = { heightAt: () => 0, lineOfSight: () => true, isWater: () => false };
 const FACTS_ALT_M = 800;             // where the made-up shots are flown: high enough that nothing is near the ground
 
-/** Seconds of steady fire the gun needs to bring down an undamaged aircraft of this kind at this range, the turret on it. */
-export function gunKillSeconds(kind, rangeM) {
+/**
+ * Seconds of steady fire the gun needs to bring down an undamaged aircraft of this kind at this range, the turret on
+ * it. `weaving`: the aircraft has seen the hunter close behind it and weaves (weaveRangeM), which makes it harder to hit.
+ */
+export function gunKillSeconds(kind, rangeM, weaving = false) {
   const spec = AIR[kind];
   const armour = GUNNERY.ARMOUR[kind];
-  const damagePerS = GUN.ROUNDS_PER_S * hitChance(spec.spanM, rangeM, 0) * GUN.DAMAGE * (armour === undefined ? 1 : armour);
+  const chance = hitChance(spec.spanM, rangeM, 0) * (weaving ? GUNNERY.EVADE_HIT_SHARE : 1);
+  const damagePerS = GUN.ROUNDS_PER_S * chance * GUN.DAMAGE * (armour === undefined ? 1 : armour);
   return spec.hp / damagePerS;
 }
+
+/**
+ * How close behind an aircraft of this kind a hunter may come before it weaves (model/air-ai.js: a drone with a
+ * camera in its tail does), metres; 0 for a kind that never does.
+ */
+export const weaveRangeM = kind => (hasRearCamera({ kind }) ? DRONE.EVADE_RANGE_M : 0);
 
 /** The longest burst the gun fires before it overheats, seconds. */
 export const gunBurstSeconds = () => 1 / GUN.BURST_HEAT_PER_S;

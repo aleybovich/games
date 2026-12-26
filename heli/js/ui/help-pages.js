@@ -18,12 +18,16 @@
 //   { stick: true }             the stick under the thumb
 // A callout with `only: 'touch'` or `only: 'keys'` is for those players alone.
 import {
-  GUN, AAM, ATGM, ROCKET, FLARE, FLARES, SAM, AIR, HELI, LOAD, MISSILE, AUTOLAND, BASE, REWIND,
+  GUN, AAM, ATGM, ROCKET, FLARE, FLARES, SAM, AIR, HELI, LOAD, MISSILE, AUTOLAND, BASE, REWIND, DRONE as DRONES,
 } from '../model/config.js';
-import { gunKillSeconds, gunBurstSeconds, gunCoolSeconds, gunRangeForKill, rocketSpan, blastReachM, radarDuckM } from '../model/weapon-facts.js';
+import {
+  gunKillSeconds, gunBurstSeconds, gunCoolSeconds, gunRangeForKill, weaveRangeM, rocketWindow, rocketSpan, blastReachM, radarDuckM,
+} from '../model/weapon-facts.js';
+import { missionById } from '../model/missions.js';
 
 const DEG = Math.PI / 180;
-const DRONE = 'geran2', JET = 'geran3', CRUISE = 'kh101';
+const DRONE = 'geran2', ARMED = 'geran2armed', JET = 'geran3', CRUISE = 'kh101';
+const ARMED_MISSIONS = ['odesa-night', 'long-night'];       // where the armed drone flies (model/missions.js)
 const QUICK_KILL_S = 2;              // "worth holding the button": the gun brings a drone down within this
 const GUN_TABLE_SHARES = [0.25, 0.5, 0.75, 1];      // of the gun's reach: the distances its table shows
 
@@ -40,9 +44,13 @@ const count = n => WORDS[n] || String(n);
 
 /** Every figure the help prints, by name, as the words to print. */
 export function helpFacts() {
-  const window = rocketSpan(DRONE), jet = rocketSpan(JET);
+  const astern = rocketWindow(DRONE), headOn = rocketWindow(DRONE, true), jet = rocketSpan(JET);
+  const weaveM = weaveRangeM(DRONE);
   const facts = {
-    drone: AIR[DRONE].name, jet: AIR[JET].name, cruise: AIR[CRUISE].name,
+    drone: AIR[DRONE].name, armed: AIR[ARMED].name, jet: AIR[JET].name, cruise: AIR[CRUISE].name,
+    armedMissions: ARMED_MISSIONS.map(id => '“' + missionById(id).title + '”').join(' and '),
+    tailReach: metres(DRONES.REAR_MISSILE_RANGE_M), tailCone: degrees(DRONES.REAR_MISSILE_CONE_RAD), tailAim: seconds(DRONES.REAR_MISSILE_AIM_S),
+    weaveReach: metres(weaveM),
     gunReach: metres(GUN.RANGE_M),
     gunSide: degrees(GUN.TRAVERSE_RAD), gunUp: degrees(GUN.ELEV_UP_RAD), gunDown: degrees(GUN.ELEV_DOWN_RAD),
     gunBurst: seconds(gunBurstSeconds()), gunCool: seconds(Math.round(gunCoolSeconds())),
@@ -55,7 +63,9 @@ export function helpFacts() {
     rocketSalvo: count(ROCKET.SALVO), rocketLoad: String(LOAD.ROCKETS),
     rocketCone: degrees(MISSILE.ROCKET_ASSIST_CONE_RAD), rocketLevel: degrees(MISSILE.ROCKET_AIR_ELEV_RAD),
     rocketGroundMin: metres(MISSILE.ROCKET_ASSIST_MIN_M), rocketGroundMax: metres(MISSILE.ROCKET_ASSIST_MAX_M),
-    rocketNear: window ? metres(nearest(window.minM, 50)) : '', rocketFar: window ? metres(downTo(window.maxM, 100)) : '',
+    // from behind the ring is steady only outside the distance at which the drone starts to weave
+    rocketSteady: astern ? metres(Math.max(weaveM, nearest(astern.minM, 50))) : '', rocketAsternFar: astern ? metres(downTo(astern.maxM, 100)) : '',
+    rocketHeadOnNear: headOn ? metres(nearest(headOn.minM, 50)) : '', rocketHeadOnFar: headOn ? metres(downTo(headOn.maxM, 100)) : '',
     rocketJet: jet ? metres(downTo(jet.maxM, 100)) : '',
     flareSalvo: count(FLARE.SALVO), flareOdds: count(Math.round(SAM.ir.FLARE_DECOY * 10)) + ' times in ten', flareReach: metres(FLARES.DECOY_RANGE_M),
     radarDuck: metres(downTo(radarDuckM(), 5)),
@@ -67,6 +77,7 @@ export function helpFacts() {
   GUN_TABLE_SHARES.forEach((share, i) => {
     facts['gunAt' + i] = metres(GUN.RANGE_M * share);
     facts['gunTime' + i] = seconds(gunKillSeconds(DRONE, GUN.RANGE_M * share));
+    facts['gunWeaveTime' + i] = seconds(gunKillSeconds(DRONE, GUN.RANGE_M * share, true));
   });
   return facts;
 }
@@ -139,6 +150,7 @@ function marksPage(touch) {
           { colour: 'blue', name: 'Blue is friendly', text: 'Bases, and the point you are steering to.' },
         ],
       },
+      ...(touch ? [{ text: 'The weapon buttons are the exception: each keeps a colour of its own so that your thumb finds it. [Gun] is ringed red, [Msl] and [Rkt] amber, [Flr] blue, and that says which button it is, not that something is wrong. What changes on a button is the signal: [Msl] gets a red ring when the lock has closed, [Rkt] lights up when a pair would be led onto your drone, [Flr] gets a red ring while a missile is coming, and [Gun] fills up as it heats and turns amber when it has overheated.' }] : []),
       { head: 'Your own marks' },
       { text: 'Seen from outside, one mark is yours: the nose mark, a small green circle with wings, just over the helicopter. The front seat (' + (touch ? '[View]' : '[V]') + ') adds two more.' },
       {
@@ -192,6 +204,12 @@ function marksPage(touch) {
   };
 }
 
+/** What the gun's table says beside a distance: that a drone weaves there, or that one burst is not enough. */
+function gunTableNote(rangeM, row) {
+  if (rangeM < weaveRangeM(DRONE)) return 'from behind it weaves here: {gunWeaveTime' + row + '}';
+  return gunKillSeconds(DRONE, rangeM) > gunBurstSeconds() ? 'more than one burst' : '';
+}
+
 function weaponsPage(touch, facts) {
   const fire = { gun: touch ? '[Gun]' : '[Space]', msl: touch ? '[Msl]' : '[M]', rkt: touch ? '[Rkt]' : '[G]', flr: touch ? '[Flr]' : '[X]', tgt: touch ? '[Tgt]' : '[T]' };
   const tap = touch ? 'Tap' : 'Press';
@@ -204,13 +222,14 @@ function weaponsPage(touch, facts) {
         upTo: AAM.LOCK_RANGE_M[AIR[DRONE].heat],
         rows: [
           { look: 'msl', name: 'Missile', from: AAM.MIN_RANGE_M, to: AAM.LOCK_RANGE_M[AIR[DRONE].heat], note: '{r60Min} to {r60Far}: wait for LOCK' },
-          { look: 'rkt', name: 'Rockets', window: DRONE, note: '{rocketNear} to {rocketFar}, from behind or head-on: when the ring is on it' },
+          { look: 'rkt', name: 'Rockets', from: Math.max(weaveRangeM(DRONE), rocketWindow(DRONE).minM), to: rocketWindow(DRONE).maxM, note: '{rocketSteady} to {rocketAsternFar} from behind, a little further head-on: when the ring is on it' },
           { look: 'gun', name: 'Gun', from: 0, to: GUN.RANGE_M, strong: gunRangeForKill(DRONE, QUICK_KILL_S), note: 'reaches {gunReach}, quick inside {gunQuick}' },
         ],
         danger: { to: blastReachM(DRONE), note: 'Nearer than {blast} its warhead hurts you when it goes off.' },
       },
     },
     { text: 'Far: the missile. In between, from behind or head-on: rockets. Close: the gun. Get behind a drone to shoot: from there it is easiest to hit.' },
+    { text: 'One drone shoots back: the {armed}, which flies in {armedMissions}, fires a missile of its own at a helicopter that stays within {tailReach} and {tailCone} of its tail for {tailAim}. Behind that one, shoot and break away, with flares ready.' },
 
     { head: 'The missile' },
     { text: 'Point the nose near your target, wait for LOCK, then fire.' },
@@ -219,7 +238,7 @@ function weaponsPage(touch, facts) {
         scene: 'locking', zoom: 2.3, tall: 0.62, label: 'A marked drone with the missile lock closing on it',
         focus: [lockOn, { words: 'LOCKING' }, { words: facts.drone.toUpperCase(), near: 'drone', lines: 4 }],
         callouts: [
-          { at: onDrone(), name: 'Bracket', text: 'Red corners: this is your target, the one all your weapons look at. The nearest threat is picked for you; ' + fire.tgt + ' takes the next.' },
+          { at: onDrone(), name: 'Bracket', text: 'Red corners: this is your target, the one all your weapons look at. With Full aim help (Settings) the nearest threat is picked for you and ' + fire.tgt + ' takes the next; with Light nothing is marked until you press ' + fire.tgt + '.' },
           { at: { words: facts.drone.toUpperCase(), near: 'drone', lines: 4 }, name: 'Name and distance', text: 'What it is and how far away. A wide screen adds how fast you are closing on it, and its height.' },
           { at: lockOn, name: 'Lock closing', text: 'Amber corners closing in, and LOCKING with a percentage: the missile is finding it. Keep your nose near it and wait.' },
           { at: { mark: 'lead' }, name: 'Gun circle', text: 'The small green circle is where your gun is aiming. Straight behind a drone it sits on the drone. Dim: too far for the gun.' },
@@ -260,11 +279,11 @@ function weaponsPage(touch, facts) {
     { text: 'So of the two marks on a red enemy you aim at neither. Keep the drone somewhere in front of you and hold the button: the turret swings {gunSide} to each side, {gunUp} up and {gunDown} down. With nothing marked the gun fires straight along the nose.' },
     {
       table: {
-        caption: 'How long the gun needs for a {drone}',
-        rows: GUN_TABLE_SHARES.map((share, i) => ['at {gunAt' + i + '}', '{gunTime' + i + '}', gunKillSeconds(DRONE, GUN.RANGE_M * share) > gunBurstSeconds() ? 'more than one burst' : '']),
+        caption: 'How long the gun needs for a {drone} flying straight',
+        rows: GUN_TABLE_SHARES.map((share, i) => ['at {gunAt' + i + '}', '{gunTime' + i + '}', gunTableNote(GUN.RANGE_M * share, i)]),
       },
     },
-    { text: 'The rounds spread, so twice as far takes four times as long. The gun overheats after {gunBurst} of fire and then stays silent for about {gunCool}. Worth holding the button: inside {gunQuick}, where a drone is down in {gunQuickTime}. Beyond {gunOneBurst} one burst is not enough. Stay more than {blast} away.' },
+    { text: 'A {drone} that sees you closer than {weaveReach} behind it starts to weave, and the gun then needs longer, as the table says. The rounds spread, so twice as far takes four times as long. The gun overheats after {gunBurst} of fire and then stays silent for about {gunCool}. Worth holding the button: inside {gunQuick}, where a drone is down in {gunQuickTime}. Beyond {gunOneBurst} one burst is not enough. Stay more than {blast} away.' },
 
     { head: 'Rockets' },
     { text: fire.rkt + ' fires {rocketSalvo} rockets. Nothing guides them. They have two uses, and the amber ring shows which one is on. The ring is there only when it has something to say: an enemy on the ground or the water is marked or within {rocketGroundMax} ahead, a pair would be led onto your marked drone, or you have just fired.' },
@@ -279,7 +298,7 @@ function weaponsPage(touch, facts) {
         ],
       },
     },
-    { text: 'With a target on the ground marked and nearly ahead (within {rocketCone} of the nose, {rocketGroundMin} to {rocketGroundMax} away) the rockets are thrown to drop on it, and the ring moves onto it.' },
+    { text: 'With Full aim help (Settings), a marked target on the ground that is nearly ahead (within {rocketCone} of the nose, {rocketGroundMin} to {rocketGroundMax} away) gets help: the rockets are thrown as far as it is, and the ring jumps out to that distance. Turning the nose onto it is still yours to do. With Light aim help the ring stays where the nose throws them.' },
     {
       picture: {
         scene: 'rocketsDrone', zoom: 2.6, tall: 0.66, press: 'rkt', label: 'A drone dead ahead with every mark on it: bracket, diamond, the gun’s circle and the amber rocket ring',
@@ -293,7 +312,7 @@ function weaponsPage(touch, facts) {
       },
     },
   ];
-  const rules = ['The ring comes up on a marked drone only when you are behind it or meet it head-on (not when it flies across you), about level with it, your nose on it, from about {rocketNear} to {rocketFar} away. No ring on the drone: the rockets fly along the nose and meet nothing.'];
+  const rules = ['The ring comes up on a marked drone only when you are behind it or meet it head-on (not when it flies across you), about level with it, your nose on it. From behind it is steady between about {rocketSteady} and {rocketAsternFar}; closer than that the drone weaves and the ring comes and goes, so fire the moment it shows. Head-on it is there from about {rocketHeadOnNear} to {rocketHeadOnFar}. No ring on the drone: the rockets fly along the nose and meet nothing.'];
   if (facts.rocketJet) rules.push('A jet drone ({jet}) must be inside about {rocketJet}.');
   if (!rocketSpan(CRUISE)) rules.push('A cruise missile ({cruise}) never gets the ring: use an R-60.');
   rules.push('With Light aim help (Settings) no ring comes up on a drone at all.');
@@ -355,7 +374,7 @@ function flyingPage(touch) {
       sections: [
         ['Speed and turning', 'Let go of the stick and it holds the speed you had. It turns tighter the slower it flies: slow down to come round fast.'],
         ['Climb and descend', touch ? 'Hold [▲] or [▼]. It will not sink below {floor} unless it is slow enough to land.' : '[R] or [PgUp] climbs, [F] or [PgDn] descends. Let go and it holds the height. It will not sink below {floor} unless it is slow enough to land.'],
-        ['Taking off', touch ? 'Wait for the rotor to come up to speed (the words under the helicopter say READY), then hold [▲].' : 'Wait for the rotor to come up to speed (the words under the helicopter say READY), then hold [R].'],
+        ['Taking off', 'Wait for the rotor to come up to speed: the words by the helicopter change from ROTOR STARTING to READY. Then hold ' + (touch ? '[▲].' : '[R].')],
         ['Landing and rearming', touch ? 'Tap [Land] within {landReach} of a base and the helicopter lands itself. About {rearm} on the pad puts back weapons, fuel and hull.' : 'Press [L] within {landReach} of a base and the helicopter lands itself. About {rearm} on the pad puts back weapons, fuel and hull.'],
         ['The map', touch ? 'Tap the radar scope, or [Map] under it: contacts, bases and air defence. Tap one to steer to it. The game waits while the map is open.' : '[N], or a click on the radar scope: contacts, bases and air defence. Click one to steer to it. The game waits while the map is open.'],
         ['Long legs', touch ? 'With no enemy near, [Time ×4] runs the clock four times as fast. It stops by itself when something comes up.' : 'With no enemy near, [C] runs the clock four times as fast. It stops by itself when something comes up.'],
