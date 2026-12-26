@@ -312,6 +312,36 @@ test('coming back to the page with a capped screen, the cap is looked at again',
   assert.equal(log.blanks, GOVERNOR.PROBE_BLANKS);
 });
 
+test('a cap that comes on in flight (heat, power saving) takes two levels off once, and gives them back when it goes', () => {
+  // a minute at 60: from level 8 it climbs to the top. Then the screen gives 30, whatever is drawn
+  const g = createGovernor({ levels: LEVELS, level: 7 });
+  let log = feed(g, () => 17, 60);
+  assert.equal(g.level, 9);
+  log = feed(g, () => 33, 600);
+  assert.deepEqual(log.changes.map(change => change.to), [7], 'two levels down, once');
+  assert.ok(log.changes[0].t < 5000, `within five seconds (${Math.round(log.changes[0].t)} ms)`);
+  assert.ok(capped(g));
+  assert.equal(g.settled, 9, 'the level it had proven is still what is remembered');
+  assert.equal(g.fails[9] + g.fails[8], 0, 'and no level is marked as failed');
+  assert.equal(g.verdict, VERDICT.HOLD);
+  // the cap goes: the two levels come back
+  log = feed(g, () => 17, 60);
+  assert.equal(g.level, 9);
+  assert.ok(!capped(g));
+  // a second cap is a second relief
+  log = feed(g, () => 33, 60);
+  assert.deepEqual(log.changes.map(change => change.to), [7]);
+  // a screen that was capped from the start gave no reason to think the picture was held at 60: nothing moves
+  const fromStart = createGovernor({ levels: LEVELS, level: 7 });
+  log = feed(fromStart, () => 33, 120);
+  assert.equal(log.changes.length, 0);
+  // and near the bottom of the range it goes no lower than the range
+  const high = createGovernor({ levels: LEVELS, level: 8, min: 7 });
+  feed(high, () => 17, 30);
+  feed(high, () => 33, 60);
+  assert.equal(high.level, 7);
+});
+
 test('120 Hz: 60 is plenty', () => {
   // frames every other refresh: 60 a second on a screen that could show 120. That holds, and is not chased
   const steady = createGovernor({ levels: LEVELS, level: 9 });

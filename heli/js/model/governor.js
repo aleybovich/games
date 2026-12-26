@@ -21,7 +21,9 @@
 //     picture that is too heavy, and no lighter level would help. So before the first step down, when nearly every
 //     frame is late, the governor asks for five frames with nothing drawn and times them: if they come no faster,
 //     the limit is not the picture, that frame time becomes the budget and the level stays; while it is so, the
-//     level does not go up either, because a capped screen says nothing about room to spare.
+//     level does not go up either, because a capped screen says nothing about room to spare. A cap that comes on
+//     a screen that had been holding 60 (a phone gone hot, power saving switched on) takes the level down two at
+//     once, to lighten the load, and there it stays until the cap has gone.
 
 export const GOVERNOR = {
   TARGET_MS: 1000 / 60,
@@ -54,6 +56,7 @@ export const GOVERNOR = {
   PROBE_SETTLE_MS: 500,
   CAPPED: 1.2,                    // the screen is "capped" when its frame time is over this many 1/60 s
   CAP_RECHECK_MS: 180000,         // a capped screen is timed again this often, in case the cap has gone
+  CAP_RELIEF: 2,                  // levels given up at once when a cap comes on a screen that had held 60
   QUICK: 0.8,                     // frames under this share of the screen's believed frame time show a faster screen
   QUICK_SHARE: 0.4, QUICK_WINDOWS: 2,
   STATS_WINDOWS: 5,               // the read-out's percentiles are over this many seconds
@@ -86,6 +89,7 @@ export function createGovernor({ levels, level = 0, min = 0, max = levels - 1 })
     trialLeft: 0,
     // the frames with nothing drawn
     probeStep: 0, probeAtMs: 0, sure: false, verify: false, capCheckAtMs: 0,
+    heldFast: false,              // a second has held at 60 since the screen was last found capped
     probe: new Float64Array(GOVERNOR.PROBE_BLANKS - 1),
     // which levels failed, and until when each is barred
     fails: new Uint8Array(levels), barredUntilMs: new Float64Array(levels),
@@ -234,19 +238,33 @@ function probeResult(g) {
   }
   return p[1];
 }
-/** One frame of the probe: the first interval still carries the last drawn frame; the next four are timed. */
+/**
+ * One frame of the probe: the first interval still carries the last drawn frame; the next four are timed.
+ * Returns the change of level (only when a cap has just come on: see below).
+ */
 function probeFrame(g, dtMs) {
   const step = g.probeStep++;
   if (step >= 2) g.probe[step - 2] = dtMs;
-  if (step < GOVERNOR.PROBE_BLANKS) return;
+  if (step < GOVERNOR.PROBE_BLANKS) return 0;
   // faster with nothing drawn: the picture is the limit, and this is what the screen can do. No faster: this is all
   // the screen gives (or the game's own sums take), and budgetMs makes it the budget
+  const wasCapped = capped(g);
   g.capMs = probeResult(g);
   g.sure = true;
   g.capCheckAtMs = g.clockMs + GOVERNOR.CAP_RECHECK_MS;
   dropProbe(g);
   forgetRuns(g);
   idle(g, GOVERNOR.PROBE_SETTLE_MS);
+  if (!capped(g)) return 0;
+  // a cap on a screen that had been holding 60: the device is hot or saving power. A lighter picture is what helps
+  // it; the levels given up are not marked as failed, and are climbed again once the cap has gone
+  const relieve = !wasCapped && g.heldFast && !g.frozen && g.level > g.min;
+  g.heldFast = false;
+  if (!relieve) return 0;
+  const before = g.level;
+  g.level = Math.max(g.min, before - GOVERNOR.CAP_RELIEF);
+  changed(g);
+  return g.level - before;
 }
 
 // ---- judging a second
@@ -318,6 +336,7 @@ function closeWindow(g, busy) {
     g.failRun = 0;
     g.downWaitMs = 0;
     g.sure = false;
+    if (!capped(g)) g.heldFast = true;
   } else {
     g.holdRun = 0;
     g.roomyRun = 0;
@@ -360,7 +379,7 @@ function closeWindow(g, busy) {
 /**
  * One frame while flying: `dtMs` since the frame before it (as the browser gives it, not clamped), `busy` while a
  * change of picture would be felt (the pilot is shooting, locking on, landing). Returns the change of level it
- * decided, -1, 0 or +1; `g.level` has it already. After the call `g.blank` says whether the frame about to be drawn
+ * decided (-1, 0 or +1; -2 once when a cap comes on); `g.level` has it already. After the call `g.blank` says whether the frame about to be drawn
  * should be left out.
  */
 export function governorFrame(g, dtMs, busy) {
@@ -372,7 +391,7 @@ export function governorFrame(g, dtMs, busy) {
   } else {
     g.gapRun = 0;
   }
-  if (g.probeStep > 0) { probeFrame(g, dtMs); return 0; }
+  if (g.probeStep > 0) return probeFrame(g, dtMs);
   if (g.idleMs > 0) { g.idleMs -= dtMs; return 0; }
   const budget = budgetMs(g), onTime = onTimeMs(g);
   // the read-out counts every frame
