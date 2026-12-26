@@ -55,6 +55,7 @@ export const env = {
   mood: moodOf(DEFAULT_MOOD),
   cloudBaseM: CLOUD_ALT_M, highCloud: 0, overcast: 0, starlight: 1,
   mistDensity: 0, mistFalloff: MIST_FALLOFF,
+  pixelRad: 0.0015,                         // the angle one pixel of the picture covers (game/loop.js sets it)
   cloudFog: 0,                              // per metre: the cloud the eye itself is in (engine/clouds.js sets it)
   moonDir: MOON_DIR, moonShow: 0,
   sunDisc: new THREE.Color(),               // the sun's own disc, as bright as it is seen
@@ -175,7 +176,7 @@ export function writeEnv(eye) {
   b[16] = env.ambientSky.r; b[17] = env.ambientSky.g; b[18] = env.ambientSky.b; b[19] = env.fogFalloff;
   b[20] = env.ambientGround.r; b[21] = env.ambientGround.g; b[22] = env.ambientGround.b; b[23] = env.cloudCover;
   b[24] = env.heliPos.x; b[25] = env.heliPos.y; b[26] = env.heliPos.z; b[27] = env.heliRadius;
-  b[28] = eye.x; b[29] = eye.y; b[30] = eye.z; b[31] = 0;
+  b[28] = eye.x; b[29] = eye.y; b[30] = eye.z; b[31] = env.pixelRad;
   b[32] = env.cloudShift.x; b[33] = env.cloudShift.y; b[34] = env.cloudBaseM + CLOUD_DEPTH_M; b[35] = 0;
   b[36] = env.glow.r; b[37] = env.glow.g; b[38] = env.glow.b; b[39] = 0;
   b[40] = env.realSunDir.x; b[41] = env.realSunDir.y; b[42] = env.realSunDir.z; b[43] = 0;
@@ -205,6 +206,7 @@ uniform vec4 uEnv[${ENV_SLOTS}];
 #define HELI_POS uEnv[6].xyz
 #define HELI_R uEnv[6].w
 #define EYE uEnv[7].xyz
+#define PIXEL_RAD uEnv[7].w
 #define CLOUD_SHIFT uEnv[8].xy
 #define CLOUD_ALT uEnv[8].z
 #define GLOW_COL uEnv[9].xyz

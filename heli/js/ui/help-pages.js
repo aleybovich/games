@@ -242,7 +242,7 @@ function weaponsPage(touch, facts) {
         focus: [lockOn, { words: 'LOCKING' }, { words: 'GUN', near: 'drone' }, { words: facts.drone.toUpperCase(), near: 'drone', lines: 4 }],
         callouts: [
           { at: onDrone(), name: 'Bracket', text: 'Red corners: this is your target, the one all your weapons look at. With Full aim help (Settings) the nearest threat is picked for you and ' + fire.tgt + ' takes the next; with Light nothing is marked until you press ' + fire.tgt + '.' },
-          { at: { words: facts.drone.toUpperCase(), near: 'drone', lines: 4 }, name: 'Name and distance', text: 'What it is and how far away. A wide screen adds how fast you are closing on it, and its height.' },
+          { at: { words: facts.drone.toUpperCase(), near: 'drone', lines: 4 }, name: 'Name, distance, height', text: 'What it is, how far away, and how high it flies above the ground (up). A wide screen adds how fast you are closing on it.' },
           { at: lockOn, name: 'Lock closing', text: 'Amber corners closing in, and LOCKING with a percentage: the missile is finding it. Keep your nose near it and wait.' },
           { at: { mark: 'lead' }, name: 'Gun circle', text: 'The small green circle, named GUN where there is room for the word, is where your gun is aiming. Straight behind a drone it sits on the drone. Dim: too far for the gun.' },
         ],

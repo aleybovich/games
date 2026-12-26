@@ -17,6 +17,7 @@ import {
 import { BELT_HALF_M, BELT_WEST_MIN, BELT_NORTH_MIN, BELT_TREE_M, HASH_SIZE, SEAM_HALF_M, PIVOT_RADIUS, PATTERN_GLSL } from '../model/pattern.js';
 import { streetsGlsl, LAMP_ROUND_M, STREET_HALF_M, STREET_PAVEMENT_M } from '../model/osm-streets.js';
 import { STREET_MAP, initStreetMap, updateStreetMap } from './street-map.js';
+import { CROPS_GLSL } from '../model/crops.js';
 
 const LEVELS = { high: { cells: 128, finestM: 5, count: 10 }, low: { cells: 64, finestM: 10, count: 9 } };
 const MORPH_START_CELLS = 10;     // from this many cells inside a ring's edge its odd vertices slide onto the even ones
@@ -32,7 +33,7 @@ const LAMP_KERB_M = 0.9;               // a street lamp stands this far outside 
 const LAMP_GLOW_M2 = 8.1, LAMP_LIGHT_M2 = 6.5;    // a lamp's pool of light: its size, and how much light is in it
 const LAMPS_LIT = 180;                 // of 256 lamps of a main road, this many burn
 const STREETS_TO_M = 3400;             // beyond this a town is a wash without streets (inside engine/street-map.js's square)
-const groundPlants = { value: new THREE.Vector2(1, 1600) };    // the shader's uPlants
+const groundPlants = { value: new THREE.Vector3(1, 1600, 0) };    // the shader's uPlants
 const groundDetail = { value: 1 };     // the shader's uDetail, shared by every ring
 let levelSpec = null;
 const float = v => (Number.isInteger(v) ? v.toFixed(1) : String(v));
@@ -74,7 +75,7 @@ uniform highp usampler2D tStreetCells,tStreetList;   // the streets round the ey
 uniform ivec2 uStreetTile;
 uniform highp usampler2D tRoadCells;
 uniform highp sampler2D tRoadList;
-uniform vec2 uPlants;    // the Plants setting (setGroundPlants): x: 1 with the designer's plants, 0 plain; y: how far off the last trees are drawn, metres
+uniform vec3 uPlants;    // the Plants setting (setGroundPlants): x: 1 with the designer's plants, 0 plain; y: how far off the last trees are drawn, metres; z: and the last of a field's plants
 uniform float uDetail;   // 1: everything; 0: the lite ground (setGroundDetail)
 uniform vec4 uInner;     // the finer ring's kept square: centre x, z, half size (negative: none)
 uniform vec4 uOuter;     // this ring's kept square
@@ -110,6 +111,8 @@ vec4 twiceIn(vec2 p,float a,float b,vec2 gx,vec2 gy){
   return clamp((lookIn(tNoise,p/a,gx/a,gy/a,256.0,1.0)+lookIn(tNoise,TURN*p/b+0.37,gx/b,gy/b,256.0,1.0)-1.0)*0.72+0.5,0.0,1.0);
 }
 ${WATER_GLSL}
+${CROPS_GLSL}
+// the fields as they are painted with the Plants setting on Plain
 vec3 cropColor(float h){
   vec3 c=lin(vec3(0.79,0.71,0.47));                         // wheat stubble
   c=mix(c,lin(vec3(0.56,0.51,0.28)),step(0.24,h));           // ripe sunflower
@@ -242,8 +245,20 @@ void main(){
   // steppe close up: clumps, dry patches where the soil shows
   grass*=1.0+(d1.r-0.5)*0.55+(d2.b-0.5)*0.45;
   grass=mix(grass,dust*(0.8+0.4*d1.a),smoothstep(0.60,0.80,d2.b+(d1.r-0.5)*0.35)*0.55);
-  vec4 rowsOf=cropRows(kind);
-  vec3 crop=cropColor(kind)*(0.86+0.28*hs.g)*mix(vec3(1.05,1.0,0.90),vec3(0.96,1.0,1.08),hs.a);
+  vec4 rowsOf;
+  vec3 crop;
+  float underPlants=0.0;
+  if(uPlants.x>0.5){
+    float grown=cropAt(hs.r,pivots);
+    rowsOf=fieldRows(grown);
+    crop=fieldColor(grown);
+    // where the plants themselves stand the paint between them is the shade they throw
+    underPlants=fieldShade(grown)*(1.0-smoothstep(0.35*uPlants.z,uPlants.z+0.01,dist));
+  }else{
+    rowsOf=cropRows(kind);
+    crop=cropColor(kind);
+  }
+  crop*=(1.0-underPlants)*(0.86+0.28*hs.g)*mix(vec3(1.05,1.0,0.90),vec3(0.96,1.0,1.08),hs.a);
   // a whole field is cropland or it is not: the land cover is asked at the field's middle, so a field ends at its
   // own edge and not in a smudge (where there is no cropland at all under the pixel, a town or a wood, it still gives way)
   vec2 midQ=mix((floor(fp)+mix(vec2(0.5,(strip+0.5)/strips),vec2((strip+0.5)/strips,0.5),stackU))*block,(floor(fp)+0.5)*block,pivots);
@@ -269,7 +284,7 @@ void main(){
   crop=mix(crop,grass*0.9,margin*0.8);
   // far away a field is smaller than a pixel: settle on the average
   float fieldPx=max(px.x/block.x,px.y/block.y);
-  crop=mix(crop,lin(vec3(0.61,0.58,0.34))*(0.9+0.2*n1.r),smoothstep(0.35,1.1,fieldPx));
+  crop=mix(crop,mix(lin(vec3(0.61,0.58,0.34)),FIELD_MEAN,uPlants.x)*(0.9+0.2*n1.r),smoothstep(0.35,1.1,fieldPx));
 
   // shelterbelts stand on some edges of a block (the scenery plants the trees); a track runs along every edge,
   // beside the belt where there is one; between two districts lies a strip of grass with a track down it
@@ -583,7 +598,12 @@ export function setGroundDetail(level) {
 
 /** What the ground is painted for: the designer's plants (true: shade under the woods, fields in their crops' colours) out to farM, or the plain ones. */
 export function setGroundPlants(detailed, farM) {
-  groundPlants.value.set(detailed ? 1 : 0, farM);
+  groundPlants.value.x = detailed ? 1 : 0;
+  groundPlants.value.y = farM;
+}
+/** Every frame: how far from the eye the plants of the fields are drawn now, metres (0: none are). */
+export function setGroundCropRange(m) {
+  groundPlants.value.z = m;
 }
 
 /** Centres every ring on the camera, each snapped to its own grid so the ground never swims. */

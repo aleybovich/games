@@ -7,10 +7,14 @@ import { makeAdd, meshOf, partsOf } from '../../js/model/parts.js';
 import { hullOfParts, farBoxesOfParts, skirtsOf, HULL_TOLERANCE_M, NOT_SOLID_BELOW_M, FOOT_M } from '../../js/model/parts-hull.js';
 import {
   SHAPES, KITS, WASHES, ownNumber, shapeOf, standOf, mirrored, washOf, partsOfShape, ruleOfShape, hullOfShape, boundsOfShape, farOf,
-  farColourOf, wallsOf, roomsOf, groundOf,
+  farColourOf, wallsOf, roomsOf, groundOf, usualShapes,
 } from '../../js/model/buildings.js';
 import { KIND, KIND_COUNT, SPEC } from '../../js/model/town.js';
 import { boxSolid, roundSolid } from '../../js/model/solids.js';
+import { standOfBuilding } from '../../js/model/town-hull.js';
+import { createWorld } from '../../js/model/world.js';
+import { HALF_W_M, HALF_H_M } from '../../js/model/geo.js';
+import { realMap } from './real-map.mjs';
 import { cornersOutside, topsInAir, brief } from './solid-check.mjs';
 
 const solidsOf = hull => hull.map(p => (p[0] === 1
@@ -263,4 +267,25 @@ test('far boxes from parts: the main mass and what stands clear above it, from t
   assert.deepEqual(far[0].map(v => Math.round(v)), [0, 0, 15, 7, 10]);
   assert.deepEqual(far[1].map(v => Math.round(v)), [-10, 3, 2, 2, 40]);
   assert.deepEqual(farBoxesOfParts(partsOf(a => a.box(0, 2, 0, 8, 4, 6, 0xffffff, 'body'))), [], 'a low thing is not on the skyline');
+});
+
+test('the towns of the real map are built of the shapes that are made ready before the first flight', async () => {
+  const usual = new Set(usualShapes());
+  const { town } = createWorld(await realMap());
+  const seen = new Set();
+  let n = 0;
+  // (one tile in nine, all over the map: some forty thousand buildings)
+  for (let x = -HALF_W_M; x < HALF_W_M; x += 3 * 440) {
+    for (let z = -HALF_H_M; z < HALF_H_M; z += 3 * 440) {
+      town.buildingsIn(x, z, x + 440, z + 440, (rec, i) => {
+        n++;
+        const stand = standOfBuilding(rec, i);
+        for (let k = 0; k < stand.n; k++) {
+          seen.add(stand.shape[k]);
+          assert.ok(usual.has(stand.shape[k]), `${SHAPES[stand.shape[k]].name} would be made in flight`);
+        }
+      });
+    }
+  }
+  assert.ok(n > 20000 && seen.size > 40, `${n} buildings of ${seen.size} shapes`);
 });

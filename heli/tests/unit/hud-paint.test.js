@@ -352,3 +352,24 @@ test('the gun\'s circle is named GUN on a marked target, and without a target no
     assert.ok(!gunCircle(noted) && !gunWord(noted) && !noted.words.some(other => other.str === 'IN RANGE'), 'with nothing marked nothing of the gun is in the view');
   }
 });
+
+test('a marked aircraft says how high it flies over the ground, on every screen; a marked truck does not', () => {
+  for (const screen of [{ W: 402, H: 750, touch: true }, { W: 320, H: 568, touch: true }, { W: 1280, H: 720 }]) {
+    const scene = flight(screen);
+    const heightWords = () => paint(scene).words.filter(word => / m up$/.test(word.str)).map(word => word.str);
+    const at = around(scene.heli, 1500, -4, 0);
+    const target = drone(scene.sim, 'geran2', { ...at, y: GROUND_M + 84 });
+    scene.heli.targetId = target.id;
+    assert.deepEqual(heightWords(), ['85 m up'], `${screen.W}x${screen.H}: over the ground, not over the sea`);
+    target.y = GROUND_M + 1234;
+    Object.assign(scene.heli, { y: GROUND_M + 1200, agl: 1198 });
+    scene.cam = camera(scene.heli, scene.layout);
+    assert.deepEqual(heightWords(), ['1230 m up']);
+    scene.game.map = { heightAt: () => -20, isWater: () => true };          // the sea's bed: its surface is what counts
+    target.y = 1210;
+    assert.deepEqual(heightWords(), ['1210 m up']);
+    scene.sim.ents.length = 0;
+    scene.heli.targetId = truck(scene.sim, around(scene.heli, 1500, -4, -300)).id;
+    assert.deepEqual(heightWords(), []);
+  }
+});

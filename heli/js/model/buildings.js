@@ -87,7 +87,8 @@ for (const kind of Object.keys(HOUSES)) {
 // model is cut into and how wide (high) one is; strips: the ones that are used, by name, each the number of its
 // strip in the model (counted from -x, or from the ground); plan(n): the names of the strips of a building n
 // strips long, in order; storeys, bays: what it is made with; least, most: the fewest and the most storeys and
-// bays it is built with; rooms: where its windows are; endBays, blankEnds, tarRoof: what its far box is told
+// bays it is built with; usual: the storeys the towns
+// build it with (its strips are made ready for those: usualShapes); rooms: where its windows are; endBays, blankEnds, tarRoof: what its far box is told
 // (engine/scenery-facade.js farGrid); and what may differ from one building to the next, as for a shape.
 const KHRUSH_WASH = [[0xd6ccba, 0xd9d2c6, 0xddc9a8, 0xcfd3c4], [], []];
 const SLAB_WASH = [[0xd2cbb7, 0xd9d4cc, 0xdccfb4, 0xc9cfc9], [], [0x457983, 0x8a5a44, 0x5f7f59, 0x4a5f8a]];
@@ -119,7 +120,7 @@ export const KITS = {
     across: 0, build: panelBlock.build, options: floors => ({ sections: 3, floors }), cuts: 15, stripM: panelBlock.BAY_M,
     strips: { left: 0, right: 14, flat: 5, flat2: 9, balcony: 6, balcony2: 8, stairs: 7 },
     plan: n => sections(n, ['flat', 'balcony', 'stairs', 'balcony2', 'flat2'], ['left', 'right'], 'flat', ['flat2', 'flat', 'balcony2', 'balcony']),
-    storeys: panelBlock.STOREYS, bays: 18, least: [2, 3], most: [9, 48],
+    storeys: panelBlock.STOREYS, bays: 18, usual: [4, 5], least: [2, 3], most: [9, 48],
     rooms: { halfZ: panelBlock.HALF_Z, bayM: panelBlock.BAY_M, storeyM: panelBlock.STOREY_M, plinthM: panelBlock.PLINTH_M }, endBays: 3, blankEnds: true, tarRoof: false,
     washes: panelBlock.WASHES, washTo: KHRUSH_WASH, paints: panelBlock.BALCONY_PAINTS, paintTo: panelBlock.BALCONY_PAINTS, lights: FLATS_LIGHTS,
   },
@@ -128,7 +129,7 @@ export const KITS = {
     across: 0, build: townHomes.build, options: floors => ({ type: 'panel', sections: 2, floors }), cuts: 2 * PANEL_SECTION, stripM: PANEL.bayM,
     strips: { left: 0, right: 17, window: 2, window2: 6, vent: 1, balcony: 3, balcony2: 5, door: 4 },
     plan: n => sections(n, ['window', 'vent', 'window2', 'balcony', 'door', 'balcony2', 'window', 'vent', 'window2'], ['left', 'right'], 'window', ['window', 'window2', 'vent', 'balcony2', 'balcony']),
-    storeys: 9, bays: 21, least: [3, 5], most: [16, 54],
+    storeys: 9, bays: 21, usual: [9], least: [3, 5], most: [16, 54],
     rooms: { ...PANEL, endBayM: 2 * PANEL.halfZ }, endBays: 1, blankEnds: false, tarRoof: true,
     washes: townHomes.washesOf('panel'), washTo: SLAB_WASH, paints: townHomes.BALCONY_PAINTS, paintTo: [...townHomes.BALCONY_PAINTS, 0xb9b3a3], lights: FLATS_LIGHTS,
   },
@@ -137,7 +138,7 @@ export const KITS = {
     across: 1, build: pointTower, options: (floors, bays) => ({ floors: 6, bays }), cuts: 6, stripM: TOWER_STOREY_M, cutFrom: 0.66,
     strips: { ground: 0, storey: 1, storey2: 2, storey3: 3, storey4: 4, top: 5 },
     plan: n => Array.from({ length: n }, (unused, k) => (k === 0 ? 'ground' : k === n - 1 ? 'top' : ['storey', 'storey2', 'storey3', 'storey4'][(k - 1) % 4])),
-    storeys: TOWER_STOREYS, bays: TOWER_BAYS, least: [3, 3], most: [30, 8],
+    storeys: TOWER_STOREYS, bays: TOWER_BAYS, usual: [TOWER_STOREYS], least: [3, 3], most: [30, 8],
     rooms: { bayM: TOWER_BAY_M, storeyM: TOWER_STOREY_M, plinthM: 0 }, endBays: TOWER_BAYS, blankEnds: false, tarRoof: true,
     washes: [], washTo: [], paints: [], paintTo: [], lights: FLATS_LIGHTS,
   },
@@ -146,7 +147,7 @@ export const KITS = {
     across: 0, build: townHomes.build, options: floors => ({ type: 'townhouse', floors, halfX: OLD_BAYS * OLD.bayM / 2, bays: OLD_BAYS, blankLeft: true, blankRight: true }), cuts: OLD_BAYS, stripM: OLD.bayM,
     strips: { left: 0, right: 6, balcony: 1, window: 2, door: 3 },
     plan: n => Array.from({ length: n }, (unused, k) => (k === 0 ? 'left' : k === n - 1 ? 'right' : k === n >> 1 ? 'door' : ((n >> 1) - k) % 2 ? 'window' : 'balcony')),
-    storeys: OLD_STOREYS, bays: OLD_BAYS, least: [1, 3], most: [6, 24],
+    storeys: OLD_STOREYS, bays: OLD_BAYS, usual: [1, 2, 3, 4], least: [1, 3], most: [6, 24],
     rooms: OLD, endBays: 3, blankEnds: true, tarRoof: false,
     washes: townHomes.washesOf('townhouse'), washTo: OLD_WASH, paints: [], paintTo: [], lights: FLATS_LIGHTS,
   },
@@ -319,6 +320,16 @@ function stripsOf(kind, floors, bays) {
   }
   kitStrips.set(key, known);
   return known;
+}
+
+/**
+ * The shapes the towns are built of, as their places in SHAPES, so that the picture can make them ready before the
+ * first flight (engine/scenery.js readyTowns). A building with other storeys or bays than its kind's usual ones
+ * has its strips made when it first comes near.
+ */
+export function usualShapes() {
+  for (const kind of Object.keys(KITS)) for (const floors of KITS[kind].usual) stripsOf(kind, floors, KITS[kind].bays);
+  return SHAPES.map((entry, at) => at);
 }
 
 const assembled = new Map();

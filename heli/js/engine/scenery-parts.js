@@ -33,6 +33,8 @@ export function shapeGeometry(at) {
   geometry.setAttribute('position', new THREE.BufferAttribute(mesh.position, 3));
   geometry.setAttribute('normal', new THREE.BufferAttribute(mesh.normal, 4, true));
   geometry.setAttribute('aColor', new THREE.BufferAttribute(mesh.colour, 4, true));
+  geometry.setAttribute('aBack', new THREE.BufferAttribute(mesh.back, 4, true));
+  geometry.setAttribute('aBackColor', new THREE.BufferAttribute(mesh.backColour, 4, true));
   geometry.setAttribute('aRoom', new THREE.BufferAttribute(mesh.room, 2));
   geometry.setIndex(new THREE.BufferAttribute(mesh.vertices <= SHORT_MOST ? new Uint16Array(mesh.index) : mesh.index, 1));
   const b = boundsOfShape(at);
@@ -64,6 +66,8 @@ export function shapeLook(at) {
   return { wash, paint, lights: entry.lights };
 }
 
+/** How many geometries have been made by now: in flight, none is as a rule (scenery.js readyTowns). */
+export const geometriesMade = () => made.size;
 /** How many shapes there are by now (more are made as buildings need them). */
 export const shapeCount = () => SHAPES.length;
 /** Which look a shape has: the shapes with one look share one material. */

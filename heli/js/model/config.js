@@ -319,6 +319,13 @@ export const CONTROL = {
   LOW_M: 500, VERY_LOW_M: 100, MEDIUM_M: 2000,
 };
 /** Placing units: how far from the asked point a spawn may be moved to stand on the right kind of ground. */
+/** How far a wave may stray from its script (model/missions.js): a wave never starts nearer than the script says. */
+export const VARY = {
+  SIDE_M: 3500, FARTHER: 1.2,          // to either side at the start, and this many times as far out at most
+  LOWER: 0.75, HIGHER: 1.5,            // its height, times this
+  LOOSE: 0.3,                          // how loosely a drone keeps its place, in spacings
+  SOONER: 0.85, LATER: 1.2,            // the gaps between waves, times this (one draw for a sortie)
+};
 export const SPAWN = { SETTLE_STEP_M: 125, SETTLE_MAX_M: 2500, FORMATION_M: 260, COLUMN_M: 70 };
 
 export const QUIET_RANGE_M = 10000;    // "time x4" is offered only while no known enemy is nearer than this
