@@ -12,7 +12,7 @@ import { KIND_COUNT } from '../model/town.js';
 import { RUIN_SHARE, standOfBuilding } from '../model/town-hull.js';
 import { ownNumber, washOf, farColourOf, WASHES, KITS } from '../model/buildings.js';
 import { makeBatch as makePlantBatch, TREE, TREE_REACH, TREE_TOP, TREE_HALF_WIDTH, CLUMP_APART, CLUMP_CLOSED } from '../model/plants.js';
-import { BODY } from '../model/osm-town.js';
+import { BODY, LOOK } from '../model/osm-town.js';
 import { bodyColour, bodyCode } from './scenery-bodies.js';
 import { createWorld, lotKey } from '../model/world.js';
 import { buildingColor, farPartColor, farGridOf, PLAIN_SIZE, PLAIN_STOREY_M } from './scenery-town.js';
@@ -37,6 +37,8 @@ export function makeBatch(capacity) {
 }
 const FAR_INSET_M = 0.3;              // a far box is this much smaller all round than the building: no wall of one lies in a wall of the other
 const FAR_INSET_MOST = 0.2;           // but a slender one gives up no more than this share of its width
+const FENCE_M = 1.35, FENCE_OFF_LANE_M = 1.1;
+const FENCE = [[0.22, 0.44, 0.28], [0.20, 0.38, 0.56], [0.55, 0.45, 0.31], [0.62, 0.60, 0.55], [0.38, 0.29, 0.20], [0.52, 0.24, 0.16]];      // linear: green, blue, bare boards, grey, dark boards, brick
 const SOOT = 0.16;                    // a burnt-out building's walls keep this share of their colour
 // the plain shape that stands in for each kind of tree when Plants is set to Plain (model/trees.js: TREE's order)
 const PLAIN_OF = [];
@@ -152,9 +154,33 @@ export function createPlanter(map) {
     put(filling, 0, rec.bx[i], rec.y[i] - FAR_FOOT_M, rec.bz[i], (rec.eave[i] - insetM) * share + FAR_FOOT_M, slim(halfX), rec.byaw[i] + (deeper ? Math.PI / 2 : 0),
       colour[0] * tone, colour[1] * tone + SEED_STEP * own, colour[2] * tone + GRID_STEP * bodyCode(rec.look[i], rec.rise[i] * share, roof, waits), slim(halfZ));
   }
+  const lane = {};
+  /** The fence of a house along its lane, where a lane passes its front: a plain board wall as low as a fence, with nothing solid about it. */
+  function putFence(rec, i) {
+    const own = seedAt(rec.x_[i], rec.z_[i]), pick = cellHash(own, 3, 95);
+    if (!world.streets || pick > 0.78) return;
+    const fx = -Math.sin(rec.byaw[i]), fz = -Math.cos(rec.byaw[i]);
+    for (let ahead = 4; ahead < 26; ahead += 8) {
+      const px = rec.bx[i] + fx * (rec.d[i] / 2 + ahead), pz = rec.bz[i] + fz * (rec.d[i] / 2 + ahead);
+      world.streets.near(px, pz, lane);
+      if (!(lane.cover > -10)) continue;
+      // from the point back toward the house, to a little outside the lane
+      const back = lane.cover + FENCE_OFF_LANE_M, nx = -lane.dz, nz = lane.dx, side = (rec.bx[i] - px) * nx + (rec.bz[i] - pz) * nz < 0 ? -1 : 1;
+      const x = px + nx * side * back, z = pz + nz * side * back, half = Math.min(11, rec.w[i] / 2 + 2 + 4 * pick);
+      if ((x - rec.bx[i]) * fx + (z - rec.bz[i]) * fz < rec.d[i] / 2 + 1) return;
+      const ux = lane.dx * half, uz = lane.dz * half;
+      if (!world.streets.clear(x + ux, z + uz, 0.4) || !world.streets.clear(x - ux, z - uz, 0.4) || !world.streets.clear(x, z, 0.4)) return;
+      const c = FENCE[own % FENCE.length], y = Math.min(map.heightAt(x + ux, z + uz), map.heightAt(x - ux, z - uz));
+      put(filling, 0, x, y - FAR_FOOT_M, z, FENCE_M + FAR_FOOT_M, half, Math.atan2(-lane.dz, lane.dx), c[0], c[1] + SEED_STEP * own, c[2] + GRID_STEP * bodyCode(LOOK.shed, 0, 0, false), 0.06);
+      return;
+    }
+  }
   function addBody(rec, i) {
     const kind = rec.kind[i];
-    if (kind === BODY) { if (group === NEAR.homes) putBody(rec, i, false, false, 0); } else if (nearGroup(kind) === group) putBody(rec, i, models, models, models ? FAR_INSET_M : 0);
+    if (kind === BODY) { if (group === NEAR.homes) putBody(rec, i, false, false, 0); } else if (nearGroup(kind) === group) {
+      putBody(rec, i, models, models, models ? FAR_INSET_M : 0);
+      if (group === NEAR.homes) putFence(rec, i);
+    }
   }
   /** The plain bodies of one NEAR group in the box: its buildings as what stands for them beyond their models' range, and with the homes the buildings no model fits. */
   function bodies(x0, z0, x1, z1, batch, detailed = true, of = NEAR.homes) {

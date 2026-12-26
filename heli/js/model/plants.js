@@ -23,6 +23,7 @@ import { ROAD_HALF_M, RAIL_BED_HALF_M, ROADSIDE_M, roadsideStands } from './road
 import { nextRandom, smoothstep, clamp } from './rng.js';
 import { lonToX, latToZ } from './geo.js';
 import { STREET } from './osm-data.js';
+import { SPEC } from './town.js';
 import { STREET_HALF_M } from './osm-streets.js';
 import { SHORE, noiseAt } from './ground.js';
 import { TREE, TREE_HALF_WIDTH, TREE_REACH, TREE_TOP, TREE_MOST_H, TREE_CROWN_FOOT, TREE_STEM, treeHeight } from './trees.js';
@@ -43,6 +44,7 @@ const YARD_M = 26;                    // the towns' yards are looked over in squ
 const STREET_TREE_M = 1.6;            // a street's trees stand this far outside its roadway: on the pavement
 const STREET_TREE_STEP_M = 13;        // and this far apart, where there is one
 const VILLAGE_STREET_TREES = 0.10;
+const GARDEN_M = 34;                  // a house's garden trees stand no farther than this from its middle
 const STREET_TREE_OFF_WALL_M = 0.8;   // and may stand this close to a house front
 const STREET_TREES = 0.30;            // the share of the pavement's places that have a tree
 const MARSH_STEP_M = 58;              // lone willows in the reed beds stand about this far apart
@@ -418,8 +420,30 @@ export function createPlants({ map, ground, town, onSite, gone = null }) {
       ax = corner.x; az = corner.z;
     }
   }
+  const gardens = [];
+  function noteGarden(rec, i) {
+    if (SPEC[rec.kind[i]] && SPEC[rec.kind[i]].lot) gardens.push(rec.bx[i], rec.bz[i], rec.byaw[i], rec.w[i] / 2, rec.d[i] / 2);
+  }
+  /** The gardens: behind each house of its own two or three fruit trees (in a town one), and at some a tree by the lane. */
+  function gardenTrees(batch, x0, z0, x1, z1, every, widen) {
+    gardens.length = 0;
+    town.buildingsIn(x0 - GARDEN_M, z0 - GARDEN_M, x1 + GARDEN_M, z1 + GARDEN_M, noteGarden);
+    const most = inTown((x0 + x1) / 2, (z0 + z1) / 2) ? 1 : 3;
+    for (let g = 0; g < gardens.length; g += 5) {
+      const hx = gardens[g], hz = gardens[g + 1], yaw = gardens[g + 2], halfW = gardens[g + 3], halfD = gardens[g + 4];
+      const cos = Math.cos(yaw), sin = Math.sin(yaw), at = Math.round(hx * 2), own = Math.round(hz * 2);
+      for (let k = 0; k <= most; k++) {
+        const a = cellHash(at, own, 700 + k), b = cellHash(at, own, 710 + k), front = k === most;
+        if (((at + own + k) % every + every) % every !== 0 || a > (front ? 0.30 : 0.80)) continue;
+        const lx = front ? (b < 0.5 ? -1 : 1) * (halfW + 1 + 3 * b) : (b - 0.5) * 2 * (halfW + 4), lz = front ? -halfD - 4.5 : halfD + 5 + 5 * k + 3 * a;
+        const kind = front || b > 0.12 ? (front && a < 0.12 ? TREE.birch : TREE.apple) : TREE.oak;
+        townTree(batch, hx + lx * cos + lz * sin, hz - lx * sin + lz * cos, TREE_OFF_WALL_M, kind, (0.85 + 0.25 * b) * widen, a, b, x0, z0, x1, z1, widen);
+      }
+    }
+  }
   function yards(batch, x0, z0, x1, z1, every, widen) {
     if (!town) return;
+    gardenTrees(batch, x0, z0, x1, z1, every, widen);
     for (let cv = Math.floor(z0 / YARD_M); cv * YARD_M < z1; cv++) {
       for (let cu = Math.floor(x0 / YARD_M); cu * YARD_M < x1; cu++) {
         if ((((cu + cv) % every) + every) % every !== 0) continue;
