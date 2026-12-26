@@ -98,26 +98,59 @@ export function createStreets(lines, towns = []) {
     const a = ((Math.atan2(hit.dz, hit.dx) % quarterTurn) + quarterTurn) % quarterTurn;
     return Math.round(a / TURN_RAD) % TURN_STEPS;
   }
-  function workOutTurn(qx, qz) {
-    const cx = (qx + 0.5) * QUARTER_M, cz = (qz + 0.5) * QUARTER_M;
-    let town = null, townD = Infinity;
-    for (const t of towns) {
-      const d = Math.hypot(t.x - cx, t.z - cz);
-      if (d < TOWN_REACH_M[t.size] && d < townD) { town = t; townD = d; }
+  // Which named place each quarter belongs to (the nearest whose reach it lies in), marked once: a place reaches
+  // a few quarters, so this is far less work than asking every quarter about every place.
+  const placeOf = new Int16Array(QUARTERS_X * QUARTERS_Z).fill(-1);
+  {
+    const placeD = new Float32Array(QUARTERS_X * QUARTERS_Z).fill(Infinity);
+    for (let k = 0; k < towns.length; k++) {
+      const t = towns[k], reach = TOWN_REACH_M[t.size];
+      if (!(reach > 0)) continue;
+      const i0 = Math.max(0, Math.floor((t.x - reach) / QUARTER_M) + QUARTERS_X / 2), i1 = Math.min(QUARTERS_X - 1, Math.floor((t.x + reach) / QUARTER_M) + QUARTERS_X / 2);
+      const j0 = Math.max(0, Math.floor((t.z - reach) / QUARTER_M) + QUARTERS_Z / 2), j1 = Math.min(QUARTERS_Z - 1, Math.floor((t.z + reach) / QUARTER_M) + QUARTERS_Z / 2);
+      for (let j = j0; j <= j1; j++) {
+        for (let i = i0; i <= i1; i++) {
+          const d = Math.hypot(t.x - (i - QUARTERS_X / 2 + 0.5) * QUARTER_M, t.z - (j - QUARTERS_Z / 2 + 0.5) * QUARTER_M);
+          const at = j * QUARTERS_X + i;
+          if (d < reach && d < placeD[at]) { placeD[at] = d; placeOf[at] = k; }
+        }
+      }
     }
-    const rx = Math.floor(qx / REGION_QUARTERS), rz = Math.floor(qz / REGION_QUARTERS);
-    const half = REGION_QUARTERS * QUARTER_M / 2;
-    const turn = town ? turnFromRoad(town.x, town.z) : turnFromRoad(rx * half * 2 + half, rz * half * 2 + half);
-    if (turn >= 0) return turn;
-    return Math.floor((town ? cellHash(Math.round(town.x), Math.round(town.z), SALT_TURN) : cellHash(rx, rz, SALT_TURN)) * TURN_STEPS);
+  }
+  // A place's direction and a region's are worked out once each, when first asked for: the search for the nearest
+  // main road is the dear part, and nine quarters of a region (or all of a place's) share its answer.
+  const placeTurns = new Int8Array(towns.length).fill(-1);
+  function placeTurn(k) {
+    if (placeTurns[k] < 0) {
+      const t = towns[k], turn = turnFromRoad(t.x, t.z);
+      placeTurns[k] = turn >= 0 ? turn : Math.floor(cellHash(Math.round(t.x), Math.round(t.z), SALT_TURN) * TURN_STEPS);
+    }
+    return placeTurns[k];
+  }
+  const regionTurns = new Map();
+  function regionTurn(rx, rz) {
+    const key = (rx + 32768) * 65536 + (rz + 32768);
+    let turn = regionTurns.get(key);
+    if (turn === undefined) {
+      const half = REGION_QUARTERS * QUARTER_M / 2;
+      turn = turnFromRoad(rx * half * 2 + half, rz * half * 2 + half);
+      if (turn < 0) turn = Math.floor(cellHash(rx, rz, SALT_TURN) * TURN_STEPS);
+      regionTurns.set(key, turn);
+    }
+    return turn;
+  }
+  /** The direction of quarter (qx, qz); `at` is its place in the table, or -1 for one off the map. */
+  function workOutTurn(qx, qz, at) {
+    if (at >= 0 && placeOf[at] >= 0) return placeTurn(placeOf[at]);
+    return regionTurn(Math.floor(qx / REGION_QUARTERS), Math.floor(qz / REGION_QUARTERS));
   }
   /** The direction of the streets at a point: a whole number of TURN_RAD steps, 0 to TURN_STEPS - 1. */
   function turnAt(x, z) {
     const qx = Math.floor(x / QUARTER_M), qz = Math.floor(z / QUARTER_M);
     const i = qx + QUARTERS_X / 2, j = qz + QUARTERS_Z / 2;
-    if (i < 0 || j < 0 || i >= QUARTERS_X || j >= QUARTERS_Z) return workOutTurn(qx, qz);
+    if (i < 0 || j < 0 || i >= QUARTERS_X || j >= QUARTERS_Z) return workOutTurn(qx, qz, -1);
     const at = j * QUARTERS_X + i;
-    if (turns[at] < 0) turns[at] = workOutTurn(qx, qz);
+    if (turns[at] < 0) turns[at] = workOutTurn(qx, qz, at);
     return turns[at];
   }
   /**
