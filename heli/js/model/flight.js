@@ -10,7 +10,7 @@ import { HALF_W_M, HALF_H_M } from './geo.js';
 import { clamp, lerp, angleDelta } from './rng.js';
 import { hurtHeli, headingOf } from './weapons.js';
 import { worldOf } from './world.js';
-import { heliContact, heliInto, lookAhead, clearAgl, CRASH, STRIKE, BUMP } from './obstacles.js';
+import { heliContact, heliInto, lookAhead, clearAgl, roofBelow, CRASH, STRIKE, BUMP } from './obstacles.js';
 
 const TWO_PI = Math.PI * 2;
 const DEG = Math.PI / 180;
@@ -94,6 +94,7 @@ function meetSolids(state, map, lift, dt) {
     // no landing on a roof: a rough touch, and up again
     heli.y = met.top + HELI.GEAR_HEIGHT_M + 0.05;
     heli.vs = SOLID.ROOF_BOUNCE_MS;
+    heli.roofHold = true;
     heli.speed *= 0.5;
     if (heli.bumpT > 1) {
       heli.bumpT = 0;
@@ -424,11 +425,15 @@ function stepHeight(state, map, power, dt) {
   let want = wantedClimb(heli, power);
   let response = HELI.CLIMB_RESPONSE_PER_S;
   let pulling = false;
+  // a flat roof under the wheels: settling onto it is as gentle as onto the ground (it will not hold the
+  // helicopter, but meeting it is then a bump and not the end)
+  const roof = (mayLand || heli.roofHold) && !heli.engineOut ? roofBelow(state, map) : -Infinity;
   if (heli.engineOut) {
     response = HELI.CLIMB_RESPONSE_PER_S;
   } else if (mayLand) {
     // settling: the nearer the ground, the gentler, so that holding "down" is a landing and never a crash
-    const cap = lerp(FLIGHT.TOUCH_SINK_MS, HELI.MAX_SINK_MS, clamp((agl - 1.5) / FLIGHT.SETTLE_AGL_M, 0, 1));
+    const over = roof > ground ? heli.y - HELI.GEAR_HEIGHT_M - roof : agl;
+    const cap = lerp(FLIGHT.TOUCH_SINK_MS, HELI.MAX_SINK_MS, clamp((over - 1.5) / FLIGHT.SETTLE_AGL_M, 0, 1));
     if (want < -cap) want = -cap;
     response *= 2;
   } else {
@@ -439,6 +444,17 @@ function stepHeight(state, map, power, dt) {
       want = Math.max(want, Math.min(FLIGHT.ASSIST_CLIMB_MS, 1 - room * 2.5));
       response *= 2.5;
       pulling = room < -FLIGHT.PULLUP_ROOM_M && heli.speed > FLIGHT.PULLUP_SPEED_MS;
+    }
+  }
+  if (heli.roofHold) {
+    // after a bump the helicopter is held a metre over that roof for as long as it stays over it: one bump says
+    // what a roof is, and "down" held on does not say it again and again until the hull is gone
+    const room = heli.y - HELI.GEAR_HEIGHT_M - roof - SOLID.ROOF_HOVER_M;
+    if (roof === -Infinity || room > SOLID.ROOF_CLEAR_M) heli.roofHold = false;
+    else {
+      const cap = Math.max(0, room) * FLIGHT.FLOOR_STIFF_PER_S;
+      if (want < -cap) want = -cap;
+      if (room < 0) want = Math.max(want, Math.min(SOLID.ROOF_BOUNCE_MS, -room * 2.5));
     }
   }
   if (pulling && !heli.pullUp) state.events.push({ type: 'warn', kind: 'pullup' });

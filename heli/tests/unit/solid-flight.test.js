@@ -324,27 +324,53 @@ test('a wood is its trees: slow into the leaves is a strike that says so, going 
   assert.equal(heli.hp, HELI.HP, 'a pass two and a half metres over the tallest crown costs nothing');
 });
 
-test('a flat roof: settling gently is a rough bump and up again, coming down hard or flying in at roof height is a crash', () => {
+test('a flat roof: "down" held all the way is one rough bump and then a hover a metre over it; coming down on it at speed is a crash', () => {
   const block = findBuilding(odesa, [KIND.khrush]);
   assert.ok(block, 'found a five-storey block');
   const roof = block.solids.filter(s => Math.min(s.hx, s.hz) >= SOLID.ROOF_LEAST_M).reduce((a, b) => (a.y1 > b.y1 ? a : b));
-  const over = (lift, seconds) => {
+  const over = (lift, seconds, up = 6, speed = 0) => {
     const state = quietSim();
     const heli = airborne(state, map, { x: roof.x, z: roof.z, agl: 0, speed: 0 });
-    heli.y = roof.y1 + HELI.GEAR_HEIGHT_M + 6;
+    heli.y = roof.y1 + HELI.GEAR_HEIGHT_M + up;
     const events = run(state, map, seconds, input => { input.lift = lift; });
     return { state, heli, events };
   };
-  const gentle = over(-0.12, 12);
-  assert.equal(gentle.heli.alive, true);
-  assert.ok(ofType(gentle.events, 'bump').length >= 1, 'the roof was met');
-  assert.ok(gentle.events.some(e => e.type === 'hit' && e.by === 'roof'), 'and it cost hull');
-  assert.ok(gentle.heli.y - HELI.GEAR_HEIGHT_M >= roof.y1 - 0.01, 'the helicopter is not inside the building');
-  assert.equal(gentle.heli.landed, false, 'and has not landed on it');
-  const hard = over(-1, 6);
-  assert.equal(hard.heli.alive, false, 'a hard arrival is a crash');
-  assert.match(solidLine(hard.heli), /five-storey block/);
+  // the touch screen's "down" is all or nothing: held from 6 m and from 40 m over the roof, and a gentle lever too
+  for (const [lift, up] of [[-1, 6], [-1, 40], [-0.12, 6]]) {
+    const held = over(lift, 30, up);
+    const says = `lift ${lift} from ${up} m`;
+    assert.equal(held.heli.alive, true, says);
+    assert.equal(ofType(held.events, 'bump').length, 1, `${says}: the roof was met once`);
+    assert.deepEqual(held.events.filter(e => e.type === 'hit').map(e => [e.by, e.dmg]), [['roof', SOLID.ROOF_DAMAGE]], `${says}: and cost hull once`);
+    assert.ok(held.events.some(e => e.type === 'radio' && /That was a roof/.test(e.text)));
+    const wheels = held.heli.y - HELI.GEAR_HEIGHT_M - roof.y1;
+    assert.ok(Math.abs(wheels - SOLID.ROOF_HOVER_M) < 0.3 && Math.abs(held.heli.vs) < 0.2, `${says}: it hovers ${wheels.toFixed(2)} m over the roof`);
+    assert.equal(held.heli.landed, false, 'and has not landed on it');
+    // flown off the roof, "down" is a landing again
+    held.heli.roofHold = true;
+    const free = findFree(held.heli.x, held.heli.z);
+    held.heli.x = free.x; held.heli.z = free.z;
+    run(held.state, map, 30, input => { input.lift = -1; });
+    assert.equal(held.heli.landed, true, `${says}: off the roof it lands`);
+    assert.equal(held.heli.roofHold, false);
+  }
+  // across the roof at speed and sinking: no bump saves that
+  const state = quietSim();
+  const heli = airborne(state, map, { x: roof.x, z: roof.z + 60, agl: 0, speed: 15, yaw: 0 });
+  heli.y = roof.y1 + HELI.GEAR_HEIGHT_M + 12;
+  run(state, map, 8, input => { input.lift = -1; });
+  assert.equal(heli.alive, false, 'coming down onto it at speed is a crash');
+  assert.match(solidLine(heli), /You flew into /);
 });
+/** Open ground near (x, z): nothing solid within 40 m, and dry. */
+function findFree(x, z) {
+  for (let r = 60; r < 3000; r += 40) for (let k = 0; k < 12; k++) {
+    const px = x + Math.sin(k * Math.PI / 6) * r, pz = z - Math.cos(k * Math.PI / 6) * r;
+    world.near(null, px, pz, 40, found, true);
+    if (!found.length && !map.isWater(px, pz)) return { x: px, z: pz };
+  }
+  return null;
+}
 
 test('the auto-land comes down on every pad from every side without touching a hangar, a mast or a tree', () => {
   for (const base of BASES) {

@@ -79,6 +79,23 @@ export function heliContact(state, map) {
 /** True when the fuselage has sunk SOLID.WOOD_DEEP_M into a crown: more leaves over it than a rotor cuts through. */
 const deepIn = (s, x, y, z) => y - BELLY_M < s.y1 - SOLID.WOOD_DEEP_M && Math.hypot(s.x - x, s.z - z) < s.r;
 
+/**
+ * The top (world metres) of the flat roof the helicopter's wheels are over and not below, or -Infinity when
+ * there is none: settling is made as gentle over a roof as over the ground, and after a bump the helicopter is
+ * held a metre over it (flight.js).
+ */
+export function roofBelow(state, map) {
+  const heli = state.heli, wheels = heli.y - HELI.GEAR_HEIGHT_M;
+  if (wheels - map.heightAt(heli.x, heli.z) > TALLEST_M + 10) return -Infinity;
+  worldOf(map).near(state, heli.x, heli.z, 1, found, false);
+  let top = -Infinity;
+  for (let i = 0; i < found.length; i++) {
+    const s = found[i];
+    if (s.soft !== HARD || s.open || Math.min(s.hx, s.hz) < SOLID.ROOF_LEAST_M || s.y1 > wheels + SOLID.ROOF_BAND_M) continue;
+    if (s.y1 > top && planDistance(s, heli.x, heli.z) < 0.5) top = s.y1;
+  }
+  return top;
+}
 /** True when the helicopter's wheels are coming down onto the flat top of a solid, not flying into its side. */
 function roofUnder(s, heli) {
   if (s.open || Math.min(s.hx, s.hz) < SOLID.ROOF_LEAST_M) return false;

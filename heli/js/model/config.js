@@ -340,7 +340,9 @@ export const SOLID = {
   ROOF_SINK_MS: 2.5,             // settling onto a flat roof no faster than this, and no faster over it than
   ROOF_SPEED_MS: 6,              // this, is a rough bump; anything more is a crash
   ROOF_DAMAGE: 12,               // what the bump costs
-  ROOF_BOUNCE_MS: 3,             // and how fast the helicopter is thrown back up
+  ROOF_BOUNCE_MS: 3,             // and how fast the helicopter is thrown back up;
+  ROOF_HOVER_M: 1,               // after it the helicopter is held this far over that roof
+  ROOF_CLEAR_M: 8,               // until it has flown off it or climbed this much higher
   ROOF_LEAST_M: 3,               // a top narrower than twice this is not a roof (a chimney, an aerial)
   ROOF_BAND_M: 1.0,              // the wheels are "on" a roof within this of its top
   WARN_S: 3,                     // an obstacle on the way is called no later than this long before it is met,

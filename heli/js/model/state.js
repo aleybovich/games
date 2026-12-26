@@ -42,10 +42,10 @@ export function newHeli() {
     //                  floorHeight), from the last look ahead; far below the ground when there are none.
     //   strikeT        seconds since the blades were last in leaves. strikeDmg: the hull that strike has yet to cost.
     //   strikeFor      seconds the blades have been in the leaves since that strike was last charged and called.
-    //   bumpT          seconds since the wheels last met a roof.
+    //   bumpT          seconds since the wheels last met a roof. roofHold: it is being held a metre over that roof.
     //   obstacle       what the flight path meets within three seconds, or ''. lookT, calledT: the clocks of that look and its call.
     //   said, saidT    what the crew last called in words, and when (the tone sounds every time).
-    causeWhat: '', causeAsset: '', strikeT: 99, strikeDmg: 0, strikeFor: 0, bumpT: 99, obstacle: '', lookT: 0, calledT: 99, said: '', saidT: -99, treeFloor: -1e6,
+    causeWhat: '', causeAsset: '', strikeT: 99, strikeDmg: 0, strikeFor: 0, bumpT: 99, roofHold: false, obstacle: '', lookT: 0, calledT: 99, said: '', saidT: -99, treeFloor: -1e6,
   };
 }
 
