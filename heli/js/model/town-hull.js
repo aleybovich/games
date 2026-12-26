@@ -44,7 +44,7 @@ function bodySolids(rec, i, out, tall, own) {
 
 const STAND = {};
 /**
- * How building `i` of a block record stands as its model (model/buildings.js standOf): its shapes and where each
+ * How building `i` of a tile's record stands as its model (model/buildings.js standOf): its shapes and where each
  * stands, how it is stretched, its solids. The same object every time unless `out` is given.
  */
 export function standOfBuilding(rec, i, out = STAND) {
@@ -60,7 +60,7 @@ function nameOf(kind, floors) {
 }
 
 /**
- * The solids of building `i` of a block record (model/town.js: blockAt), added to `out`: its model's (standOf)
+ * The solids of building `i` of a tile's record (model/osm-town.js), added to `out`: its model's (standOf)
  * stood where the building stands, turned as it is turned, stretched and mirrored as it is built.
  * `ruined`: it has burnt out and stands to RUIN_SHARE of its height (the picture squashes it the same way).
  */

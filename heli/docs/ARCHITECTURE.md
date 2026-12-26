@@ -21,9 +21,12 @@ heli/
     geo.js                 the map box, the grid, latitude/longitude to world metres
     mapdata.js             the map as numbers: heightAt, coverAt, isWater, isOccupied, lineOfSight
     pattern.js             the ground pattern (districts, their fields, shelterbelts) shared by shader and scenery
-    streets.js             the street grid of every town: one direction per quarter, taken from the main roads
-    town.js                what stands in each block of that grid: the kinds of building, zones, far boxes
-    town-hull.js           how a building of a block stands as its model, and its solids; what the debrief calls it
+    osm-data.js            the real towns' file, data/towns.bin, read in place, tile by tile
+    osm-streets.js         the real streets: the nearest lane to a point, whether ground is clear of them, how urban it is
+    osm-lots.js            houses along village streets where nobody has drawn any
+    osm-town.js            what stands on each real outline: which model, how long, how many storeys, or a plain body
+    town.js                the kinds of building: the ground each takes, its storeys, its boxes on the skyline
+    town-hull.js           the solid hull of every kind of building: the boxes the simulation flies against
     buildings.js           which model each kind of building is, its strips, washes and rooms; its solids and far boxes
     buildings/             the building models themselves, one parts list a file (section 7, "Parts lists")
     parts.js               the parts-list format: the recorder, cutting into strips, parts to corners and faces
@@ -79,6 +82,9 @@ heli/
     scenery-town.js        the plain buildings (Settings > Buildings: Plain), and their colours
     scenery-flora.js       the designer's plants as geometry, their material, the rings that follow the eye
     scenery-crops.js       the plants of the fields and the wild flowers, close to the eye
+    scenery-near.js        the owner's building models: a ring round the eye, one draw call a shape, and their shadows
+    scenery-bodies.js      the plain body a building is beyond that ring, and one that no model fits
+    street-map.js          the streets near the eye as small pictures the ground's shader reads
     scenery-facade.js      what the wall shader draws on them: windows, balconies, doors, lit rooms (GLSL)
     scenery-sites.js       bases and landmarks
     models.js              every aircraft, vehicle and missile, built in code: the entry (makeModel, animateModel)
@@ -187,7 +193,7 @@ everything joined to it, its own level for a pond), and the terrain shader paint
 water share passes one half. So one mesh draws land, sea and every river, and
 `mapdata.heightAt(x, z)` is the surface a wheel or a hull meets. `lines.json` holds the main
 roads and railways as longitude/latitude polylines: the tactical map strokes them, and the world
-is built along them (`map.roads`, section 7; the towns' streets, `model/streets.js`). `main.js`
+is built along them (`map.roads`, section 7; the towns' streets, `model/osm-streets.js`). `main.js`
 loads it with the pictures; a map made without it (the offscreen harness) simply has no roads.
 
 `tools/bake-towns.py` writes `towns.bin`: the real towns, from OpenStreetMap regional extracts (Odesa,
@@ -891,55 +897,35 @@ tree); the shader paints the same stretches' undergrowth and, far off, their sha
 
 ### Towns
 
-A town is a rule, not data, in two pure files. `main.js` makes the street grid once
-(`createStreets(lines, TOWNS)`) and hands it to the ground, which paints the streets, and to the
-scenery, which stands the buildings and the trees along them.
+The towns are real: every building stands on an outline of `data/towns.bin` and every lane is one of its
+streets (section 4). `createMapData` opens the file (`map.towns`, `map.streets`); nothing of a town is worked out
+until something asks for the ground it is on, and a tile once worked out is kept in typed arrays.
 
-`model/streets.js` cuts the land into quarters of 880 m. Each has one direction of streets, a
-whole number of 15° steps (`turnAt`): a named place takes it from its main road and keeps it round
-its middle (a village 1.7 km, a town 2.7 km, a city 5.2 km; the bigger place wins), other
-quarters share one in squares of three by three, from the nearest main road or else by chance.
-Each place's and each square's direction is worked out once, when first asked for.
-Inside a quarter the streets are a square grid of 104 m blocks, measured from the map's origin
-(`gridU`, `gridV`), so neighbours with the same direction share one unbroken grid.
-`turnBytes()` gives every quarter's direction as one byte; `terrain.js` holds them as a small
-picture read by whole-number address (`tTurns`) and, where there is a town (`if(built>0.0)`),
-paints the same grid: a roadway of asphalt (`ROADWAY_HALF_M` either side of the line), pavement out
-to the house line (`STREET_M`), yards inside the blocks, each by how much of the pixel it covers
-along the grid's own two axes, and from far away a grey-brown wash. The six directions are written
-into the shader as (cosine, sine) constants: the grid is measured from the map's origin, where a
-chip's own cosine would be metres off. By night a lamp stands every 26 m on the kerb of every
-street, the sides in turn, a street's lamps all sodium or all white; the ground's detail setting
-changes none of this (the streets are what makes a town read).
+`model/osm-town.js` decides what stands on an outline (its columns are listed over `createOsmTown`). The map's
+class, the levels where it gives them, the size and how urban the ground is (`urbanAt`) pick a kind; the kind's
+model is stretched a little to the outline, a long one is built of as many bays and storeys as it needs
+(`model/buildings.js` KITS), rows of old houses are split and joined, and an outline that would stretch a model out
+of shape is a plain body (`BODY`) with walls and a roof of its own size. Villages the map leaves bare get houses along
+their lanes (`osm-lots.js`). Whatever would stand in water, on a slope, on a base or on a main road is left out, and a
+landmark (`places.js` LANDMARKS) takes its ground from the outlines under it. The simulation flies against the same
+records (`town-hull.js`).
 
-`model/town.js` says what stands in a block. `zoneAt` picks the block's kind from the built-up
-share round it, the named town it belongs to and how far from its middle, the railway, a port or
-power plant, and a slow noise that gives a city districts: village, suburb, old town, centre,
-five-storey flats, nine-storey flats, industry. Each zone has its layouts (lots with a house
-behind a fence along the two streets; old houses wall to wall round a courtyard; slabs round a
-yard with garages; sheds and silos). A church, school, shop, market, house of culture, water
-tower or boiler house takes one block per square of its own size, and a named town has its own
-at set places. `places.js` `LANDMARKS` puts a cathedral, a theatre, a main station and a television
-tower in each city: a landmark has the block it falls in to itself, and old streets round a
-cathedral or theatre. A building stands wholly on ground of its own grid, so where two grids
-meet whatever would reach over the edge is left out; a block on such an edge (`onGridEdge`) is
-laid out six ways (`EDGE_DRAWS`) and the one that leaves most standing is kept, and an estate's
-edge block also gets what does fit there (`edgeFill`: point towers, short five-storey rows).
-`put` refuses anything that overlaps, is not on painted town, stands in water, on
-a base or landmark, on ground too steep, or within the verge of a road or a railway anywhere along
-its length (`ground.roadClear`: the roads' own table, `map.roads.clear`, so it is the road as painted,
-corners rounded, that a wall keeps off; the streets' own copy of the lines only gives the grid its
-direction and says where the railway's industry is). `SPEC` holds each kind's
-footprint, storeys and far boxes. Blocks are worked out when asked for and kept in a small table
-of records (typed arrays made once), so filling a tile allocates nothing.
+The ground paints the lanes from `engine/street-map.js`: the segments near the eye in a small texture,
+updated a row at a time as the eye moves. Lamps stand along the same segments.
 
-`scenery-plant.js` asks `buildingsIn` for a tile and `skylineIn` for a far tile, and lays the
-town's trees on the same grid (`yards`: a tree or two in each 26 m yard of a block, a row of one
-kind along most pavements, none on a wall or in a roadway);
-a building is drawn as its model ("Parts lists", below).
+**What is drawn.** `scenery-near.js` draws the owner's models as far as `QUALITY.modelsM` (700 m with the light scenery,
+1,200 m with the full), or 250 m with Settings > Detail distance: Near. The ground is cut into cells of
+110 m whose instances are worked out once; when the eye has moved 24 m or the view has turned, the cells the view shows
+are copied into one InstancedMesh a shape. A second set, for the shadow picture alone, holds the cells that can
+shade the circle of shadows, with each model less the fine parts too small to change a texel
+(`scenery-parts.js: shadeGeometry`). All shapes the real towns need are made while loading (`usualShapes`; a test
+walks the map for it). From `modelsM` to `bodiesM` every building is its plain body (`scenery-bodies.js`): fourteen
+triangles, in its model's own wash and roof colour; a tall kind is its far boxes. Beyond, `skyline` has the tall and the big
+ones. To measure a frame's triangles, step it by 1/60 s: a frame of no length has no camera, and culls nothing.
 
-With Settings > Buildings on Plain, `scenery-town.js` holds the shapes instead, in `KIND` order,
-each on y = 0 with its front toward −z. A plain shape models only what changes a silhouette. Every face carries a style number (`aStyle`,
+`plants.js` puts trees in the yards and along the pavements, none on a wall or in a roadway.
+With Settings > Buildings on Plain, `scenery-town.js` holds the shapes instead, in `KIND` order, each on y = 0 with its front toward −z. A
+shape models only what changes a silhouette. Every face carries a style number (`aStyle`,
 `STYLE` in `scenery-facade.js`) and window coordinates (bays across, storeys up); the wall shader
 draws windows, balconies, doors, shop fronts, garage doors, workshop glazing and tall church
 windows from them, melts them into an average tone where they would be smaller than a pixel, and
@@ -948,8 +934,8 @@ paint) is `cellRand` of whole numbers only: the window's bay and storey, the bui
 (`vSeed`, a `flat` varying snapped to one of `SEEDS` steps) and a salt. No sine hashes and nothing
 blended goes into it, so every pixel of a window, on every chip, gets the same number. A building with fewer storeys is the same shape stood lower: the
 count of sunk storeys rides in the instance colour's red (`SINK_STEP` per storey) so the shader
-still counts window rows from the ground. Beyond the buildings' range the `skyline` layer draws
-the tall ones (and each street side of an old block) as plain boxes with the same wall pattern,
+still counts window rows from the ground. Beyond the buildings' range the far boxes stand
+for the tall ones as plain boxes with the same wall pattern,
 one instanced box kind in tiles of 880 m. The hand-over is made so that nothing changes in it.
 A far box is 0.3 m smaller all round than its building and is full height (inside the building,
 out of sight) before the building starts to go down (`SKYLINE_FROM`/`SKYLINE_TO`, then
@@ -961,8 +947,8 @@ of a block of flats carries the block's window grid in its blue (`farGrid`: bays
 bays on an end, blank ends, tarred roof), so a block's box shows the block's own windows, bay
 for bay, and the same rooms are lit. The flats' shapes are built from the sizes of their far
 boxes (`SPEC.far`) and from the bay widths `farGridOf` reads, so the two cannot drift apart.
-The other kinds' boxes share only the number: their windows are laid on by size. The buildings throw and take the sun's shadows; the
-skyline's boxes are too far to throw any.
+The other kinds' boxes share only the number: their windows are laid on by size. The buildings throw and take the sun's shadows; what stands
+beyond the circle of shadows throws none.
 
 ### Parts lists
 

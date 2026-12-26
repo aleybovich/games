@@ -1,5 +1,5 @@
 // Where every tree and town building stands, as instances to draw. The rules are the model's: the painted ground
-// (model/ground.js), the towns (model/town.js, model/streets.js), the trees (model/plants.js) and the ground the
+// (model/ground.js), the towns (model/osm-town.js), the trees (model/plants.js) and the ground the
 // bases and landmarks keep clear (model/sites.js), all held by one world (model/world.js) that is the picture's own:
 // the simulation flies in another made by the same rules, so what is drawn here is what can be hit there. Here each
 // building gets its colour and its place in a batch of plain numbers that scenery.js turns into instances. The
