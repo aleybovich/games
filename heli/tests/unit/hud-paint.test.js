@@ -34,7 +34,7 @@ function notingPen() {
       const px = Number((/(\d+(?:\.\d+)?)px/.exec(state.font) || [0, 11])[1]);
       const wide = String(str).length * px * 0.5;       // on the narrow side: the test is of where words go, not of the font
       const left = state.textAlign === 'center' ? x - wide / 2 : state.textAlign === 'right' ? x - wide : x;
-      words.push({ str: String(str), x: left, y: y - px * 0.7, w: wide, h: px * 0.7 });
+      words.push({ str: String(str), x: left, y: y - px * 0.7, w: wide, h: px * 0.7, color: state.fillStyle });
     },
     createLinearGradient: () => ({ addColorStop() {} }),
     createRadialGradient: () => ({ addColorStop() {} }),
@@ -213,6 +213,7 @@ const NOSE_R = 4, PATH_R = 5, PIPPER_R = 11;             // the circle in the no
 function cruise(screen) {
   const scene = flight(screen);
   Object.assign(scene.heli, { pitch: -4 * DEG, vs: 5 });
+  scene.game.map.lineOfSight = () => true;              // open country: the rockets' rule asks whether a shot would clear the ground
   scene.game.nav = null;
   return scene;
 }
@@ -287,4 +288,60 @@ test('the rockets\' ring comes up when there is something for it', () => {
   truck(scene.sim, around(scene.heli, 1500, 12, 0));
   scene.heli.rockets = 0;
   assert.ok(!hasRocketRing(paint(scene)));
+});
+
+/* ---------- the gun's circle ---------- */
+const DIM_GREEN = 'rgba(141,255,154,.62)';
+const LEAD_R = 8;                                        // the circle where the gun aims
+const gunCircle = noted => noted.rings.find(ring => ring.r === LEAD_R && !/^rgba\(0,0,0/.test(ring.color));
+const gunWord = noted => noted.words.find(word => word.str === 'GUN');
+
+test('the gun\'s circle is named GUN on a marked target, and without a target nothing of the gun is drawn', () => {
+  for (const screen of [{ W: 402, H: 750, touch: true }, { W: 320, H: 568, touch: true }, { W: 750, H: 402, touch: true }, { W: 1280, H: 720 }]) {
+    // a marked drone crossing in reach: the circle ahead of it, bright, with its name beside it
+    let scene = cruise(screen);
+    let target = drone(scene.sim, 'geran2', around(scene.heli, 900, -4, 60));
+    Object.assign(target, { vx: 50 * Math.cos(scene.heli.yaw), vz: 50 * Math.sin(scene.heli.yaw) });
+    scene.heli.targetId = target.id;
+    let noted = paint(scene);
+    let circle = gunCircle(noted), word = gunWord(noted);
+    assert.ok(circle && circle.color === GREEN, `${screen.W}x${screen.H}: the gun's circle is drawn bright in reach`);
+    assert.ok(word && word.color === GREEN, 'and named GUN, as bright');
+    assert.ok(Math.hypot(word.x + word.w / 2 - circle.x, word.y + word.h / 2 - circle.y) < 90, 'the name stands by its circle');
+    assert.ok(noted.words.some(other => other.str === 'IN RANGE'));
+    // while the lock closes, GUN does not stand on the side where LOCKING is written: it would read as one sentence
+    Object.assign(scene.heli, { lock: 0.6, lockKind: 'aam' });
+    noted = paint(scene);
+    const locking = noted.words.find(other => other.str.startsWith('LOCKING'));
+    circle = gunCircle(noted);
+    word = gunWord(noted);
+    const gunOff = word ? word.y + word.h / 2 - circle.y : 0;       // (beside the circle is on neither side)
+    if (locking && Math.abs(gunOff) > 10) assert.ok(Math.sign(gunOff) !== Math.sign(locking.y - circle.y), `${screen.W}x${screen.H}: GUN and LOCKING stand on one side of the target`);
+    // the same from dead astern of a drone that keeps its course: the circle is on the drone, inside its bracket
+    scene = cruise(screen);
+    target = drone(scene.sim, 'geran2', around(scene.heli, 900, 0, 70));
+    Object.assign(target, { vx: 50 * Math.sin(scene.heli.yaw), vz: -50 * Math.cos(scene.heli.yaw) });
+    Object.assign(scene.heli, { targetId: target.id, lock: 0.6, lockKind: 'aam' });
+    noted = paint(scene);
+    const lockWords = noted.words.find(other => other.str.startsWith('LOCKING'));
+    circle = gunCircle(noted);
+    word = gunWord(noted);
+    assert.ok(circle && lockWords, 'the circle and the lock\'s words are there');
+    const lockOff = lockWords.y + lockWords.h / 2 - circle.y;        // (beside the bracket is neither over it nor under it)
+    const asternOff = word ? word.y + word.h / 2 - circle.y : 0;
+    if (Math.abs(asternOff) > 10 && Math.abs(lockOff) > 20) assert.ok(Math.sign(asternOff) !== Math.sign(lockOff), `${screen.W}x${screen.H}: astern, GUN stands right by LOCKING`);
+    // beyond the gun's reach both are dim
+    scene = cruise(screen);
+    target = drone(scene.sim, 'geran2', around(scene.heli, 2200, -4, 60));
+    scene.heli.targetId = target.id;
+    noted = paint(scene);
+    circle = gunCircle(noted);
+    word = gunWord(noted);
+    assert.ok(circle && circle.color === DIM_GREEN && word && word.color === DIM_GREEN, 'out of reach the circle and its name are dim');
+    // the same drone not marked: no circle, no GUN, no IN RANGE
+    scene = cruise(screen);
+    drone(scene.sim, 'geran2', around(scene.heli, 900, -4, 60));
+    noted = paint(scene);
+    assert.ok(!gunCircle(noted) && !gunWord(noted) && !noted.words.some(other => other.str === 'IN RANGE'), 'with nothing marked nothing of the gun is in the view');
+  }
 });

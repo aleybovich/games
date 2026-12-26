@@ -684,23 +684,46 @@ function paintTarget(L, sim, project, time) {
   // is taken: over the box, beside it, or under the name wherever that went
   const locking = !locked && !!heli.lockKind && heli.lock > 0.005;
   const stateTall = ((locked ? 14 : locking ? 12 : 0) + (inRange ? 12 : 0)) * labelZoom;
-  if (stateTall === 0) return;
   const stateWide = wordsWidth(12), under = clamp(x - stateWide / 2, 4, L.W - 4 - stateWide);
-  const stated = trySpot(L, under, y + reach + 4, stateWide, stateTall + 2) || trySpot(L, under, y - reach - 6 - stateTall, stateWide, stateTall + 2)
+  const stated = stateTall > 0 && (trySpot(L, under, y + reach + 4, stateWide, stateTall + 2) || trySpot(L, under, y - reach - 6 - stateTall, stateWide, stateTall + 2)
     || trySpot(L, x + reach + 8, y - stateTall / 2, stateWide, stateTall + 2) || trySpot(L, x - reach - 8 - stateWide, y - stateTall / 2, stateWide, stateTall + 2)
     || (named && trySpot(L, clamp(align === 'left' ? nameLeft : align === 'right' ? nameLeft + wide - stateWide : nameLeft + wide / 2 - stateWide / 2, 4, L.W - 4 - stateWide),
-      nameTop + tall + 2, stateWide, stateTall + 2));
-  if (!stated) return;                 // nowhere free: the bracket and the diamond say it without words
-  const sx = spot.x + stateWide / 2;
-  let sy = spot.y + 10 * labelZoom;
-  if (locked) {
-    label('LOCK', sx, sy, blink(time, 2.5) ? C.red : C.hot, F.mid, 'center');      // always there, and it pulses
-    sy += 14 * labelZoom;
-  } else if (locking) {
-    label(memo(17, Math.round(heli.lock * 100), asLocking), sx, sy, C.amber, F.small, 'center');
-    sy += 12 * labelZoom;
+      nameTop + tall + 2, stateWide, stateTall + 2)));
+  let lockSide = 0;                    // where the lock's words went: -1 over the box, 1 under it
+  if (stated) {                        // (nowhere free: the bracket and the diamond say it without words)
+    const off = spot.y + stateTall / 2 - y;
+    if ((locked || locking) && Math.abs(off) >= reach) lockSide = Math.sign(off);
+    const sx = spot.x + stateWide / 2;
+    let sy = spot.y + 10 * labelZoom;
+    if (locked) {
+      label('LOCK', sx, sy, blink(time, 2.5) ? C.red : C.hot, F.mid, 'center');      // always there, and it pulses
+      sy += 14 * labelZoom;
+    } else if (locking) {
+      label(memo(17, Math.round(heli.lock * 100), asLocking), sx, sy, C.amber, F.small, 'center');
+      sy += 12 * labelZoom;
+    }
+    if (inRange) label('IN RANGE', sx, sy, C.hud, F.small, 'center');
   }
-  if (inRange) label('IN RANGE', sx, sy, C.hud, F.small, 'center');
+  if (leadOn) nameLead(L, leadX, leadY, inRange ? C.hud : C.dim, lockSide);
+}
+const LEAD_BESIDE_PX = 12;           // px from the circle's middle to words beside it
+const LEAD_WORD_AWAY = [12, 22, 36, 52, 70];     // and to words over or under it: just clear of it, then of a bracket and a diamond of each size
+/**
+ * Says whose the small circle by the target is: GUN, in small letters, as bright or as dim as the circle. The last of
+ * the target's words to be placed: beside the circle, or over or under it clear of the bracket it may stand in;
+ * where all of that is taken the circle stands unnamed. `keepOff` is the side (-1 over, 1 under) on which the lock's
+ * words stand: GUN right over LOCKING would read as one sentence, so it takes the other side (over IN RANGE alone
+ * it reads as what is true).
+ */
+function nameLead(L, x, y, color, keepOff) {
+  const wide = wordsWidth(3.6), tall = 11 * labelZoom, mid = clamp(x - wide / 2, 4, L.W - 4 - wide);
+  let placed = trySpot(L, x + LEAD_BESIDE_PX, y - tall / 2, wide, tall) || trySpot(L, x - LEAD_BESIDE_PX - wide, y - tall / 2, wide, tall);
+  for (let i = 0; !placed && i < LEAD_WORD_AWAY.length * 2; i++) {
+    const away = LEAD_WORD_AWAY[i >> 1], side = i % 2 ? 1 : -1;
+    if (side === keepOff) continue;
+    placed = trySpot(L, mid, side > 0 ? y + away : y - away - tall, wide, tall);
+  }
+  if (placed) label('GUN', spot.x + wide / 2, spot.y + 8.5 * labelZoom, color, F.note, 'center');
 }
 
 /** Every missile in the air at us: a blinking red diamond with its distance, or an arrow when it is out of view. */

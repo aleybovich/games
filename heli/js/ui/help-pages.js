@@ -241,7 +241,7 @@ function weaponsPage(touch, facts) {
           { at: onDrone(), name: 'Bracket', text: 'Red corners: this is your target, the one all your weapons look at. With Full aim help (Settings) the nearest threat is picked for you and ' + fire.tgt + ' takes the next; with Light nothing is marked until you press ' + fire.tgt + '.' },
           { at: { words: facts.drone.toUpperCase(), near: 'drone', lines: 4 }, name: 'Name and distance', text: 'What it is and how far away. A wide screen adds how fast you are closing on it, and its height.' },
           { at: lockOn, name: 'Lock closing', text: 'Amber corners closing in, and LOCKING with a percentage: the missile is finding it. Keep your nose near it and wait.' },
-          { at: { mark: 'lead' }, name: 'Gun circle', text: 'The small green circle is where your gun is aiming. Straight behind a drone it sits on the drone. Dim: too far for the gun.' },
+          { at: { mark: 'lead' }, name: 'Gun circle', text: 'The small green circle named GUN is where your gun is aiming. Straight behind a drone it sits on the drone. Dim: too far for the gun.' },
         ],
       },
     },
@@ -264,19 +264,20 @@ function weaponsPage(touch, facts) {
     },
 
     { head: 'The gun' },
+    { text: 'You do not aim the gun. Mark a target (' + fire.tgt + '), get it in front of you and inside {gunReach}, and hold ' + fire.gun + ': the gun aims itself.' },
     {
       picture: {
         scene: 'gun', zoom: 2.4, tall: 0.62, press: 'gun', label: 'A drone crossing close in front: its bracket, and ahead of it the gun’s circle',
         focus: [onDrone(), { mark: 'lead' }, { words: 'IN RANGE' }, { words: facts.drone.toUpperCase(), near: 'drone', lines: 4 }],
         callouts: [
           { at: onDrone(), name: 'The drone', text: 'The red bracket is the drone itself.' },
-          { at: { mark: 'lead' }, name: 'Where the gun points', text: 'The green circle is ahead of the drone, where it will be when the rounds arrive. The gun aims there by itself. You do not steer to the circle.' },
+          { at: { mark: 'lead' }, name: 'Where the gun points', text: 'The green circle named GUN is ahead of the drone, where it will be when the rounds arrive. The gun aims there by itself. You do not steer to the circle.' },
           { at: { words: 'IN RANGE' }, name: 'IN RANGE', text: 'The gun reaches it (inside {gunReach}), and the circle is bright.' },
           { at: { press: true }, name: 'Fire', text: 'Hold ' + fire.gun + '.' + (touch ? ' The button fills from the bottom as the gun heats.' : '') },
         ],
       },
     },
-    { text: 'So of the two marks on a red enemy you aim at neither. Keep the drone somewhere in front of you and hold the button: the turret swings {gunSide} to each side, {gunUp} up and {gunDown} down. With nothing marked the gun fires straight along the nose.' },
+    { text: 'So of the two marks on a red enemy you aim at neither. Keep the drone somewhere in front of you and hold the button: the turret swings {gunSide} to each side, {gunUp} up and {gunDown} down. With nothing marked there is no circle and nothing for the gun to aim at: it fires straight ahead, just under the nose, and hits only what happens to be on that line. So mark a target first.' },
     {
       table: {
         caption: 'How long the gun needs for a {drone} flying straight',
