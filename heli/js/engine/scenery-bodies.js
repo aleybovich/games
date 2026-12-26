@@ -7,9 +7,9 @@
 // scenery-shader.js's town material when it is made with `bodies`; the walls themselves are scenery-facade.js's.
 import { THREE } from './three.js';
 import { STYLE, FAR_FOOT_M, GRID_STEP } from './scenery-facade.js';
-import { KIND } from '../model/town.js';
-import { LOOK, LOOK_STOREY_M, LOOK_BAY_M } from '../model/osm-town.js';
-import { SHAPES, washOf } from '../model/buildings.js';
+import { KIND, SPEC } from '../model/town.js';
+import { BODY, LOOK, LOOK_STOREY_M, LOOK_BAY_M } from '../model/osm-town.js';
+import { SHAPES, KITS, washOf, farColourOf } from '../model/buildings.js';
 import { standOfBuilding } from '../model/town-hull.js';
 import { buildingColor } from './scenery-town.js';
 import { cellHash } from '../model/pattern.js';
@@ -27,7 +27,11 @@ const hex = c => [((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 2
 const ROOF = [0x8f928f, 0x9a9c98, 0x7f8383, 0x8b4a38, 0xa0573d, 0x74382f, 0x5d4a40, 0x4c5a55, 0x3f6b57, 0x44617f, 0x6b6f76, 0xb0552f, 0x8d6a4a, 0x55585c, 0xa7a299, 0x6f3b34,
   0x9aa0a2, 0x7c8a92, 0x8a7a6a, 0x6f7c72, 0x47484b, 0x3c3d40, 0x55534f, 0x66635d].map(hex);
 const HOUSE_ROOFS = 16, HALL_ROOFS_AT = 16, HALL_ROOFS = 4, FLAT_AT = 20, FLATS = 4;
-while (ROOF.length < ROOFS) ROOF.push(ROOF[ROOF.length - ROOFS + 16] || ROOF[0]);
+// and after them the ones the models' roofs are washed in
+for (const entry of [...SHAPES, ...Object.values(KITS)]) for (const c of (entry.washTo && entry.washTo[1]) || []) {
+  const one = hex(c);
+  if (ROOF.length < ROOFS && !ROOF.some(had => had.every((v, k) => Math.abs(v - one[k]) < 0.02))) ROOF.push(one);
+}
 const WALLS = [0xf1ead8, 0xe9dfc4, 0xf4f1e8, 0xd9c49a, 0xc98f66, 0xb5714f, 0xd8d6cf, 0xbfd0d8, 0xe3c9a4, 0xa8a49a, 0xecd9b0, 0xc9b79a].map(hex);
 const SHED_WALLS = [0xb9b2a4, 0xa98465, 0x8f8a82, 0xc9c2b2, 0x9c6a4c, 0x7f8c86].map(hex);
 const pick = (list, h, out) => {
@@ -40,7 +44,7 @@ function roofLike(colour) {
   if (!nearest.has(colour)) {
     const c = hex(colour);
     let best = 0, least = Infinity;
-    for (let k = 0; k < HOUSE_ROOFS; k++) {
+    for (let k = 0; k < ROOF.length; k++) {
       const d = (Math.sqrt(ROOF[k][0]) - Math.sqrt(c[0])) ** 2 + (Math.sqrt(ROOF[k][1]) - Math.sqrt(c[1])) ** 2 + (Math.sqrt(ROOF[k][2]) - Math.sqrt(c[2])) ** 2;
       if (d < least) { least = d; best = k; }
     }
@@ -51,22 +55,43 @@ function roofLike(colour) {
 /** The colour of a body's walls into `out`, and its roof (a place in ROOF). asModel: a house whose model is drawn near by, in that model's colours. */
 export function bodyColour(rec, i, own, asModel, out) {
   const h = rec.roll[i], look = rec.look[i], h2 = cellHash(own, look, 91);
-  if (look === LOOK.house) {
-    if (asModel) {
-      const entry = SHAPES[standOfBuilding(rec, i).shape[0]], wall = entry.washTo[0], roof = entry.washTo[1];
-      if (wall && wall.length && roof && roof.length) {
-        const c = hex(wall[washOf(own, 0) % wall.length]);
-        out[0] = c[0]; out[1] = c[1]; out[2] = c[2];
-        return roofLike(roof[washOf(own, 1) % roof.length]);
-      }
+  if (asModel && rec.kind[i] !== BODY) {
+    const entry = SHAPES[standOfBuilding(rec, i).shape[0]], wall = entry.washTo[0], roof = entry.washTo[1];
+    if (wall && wall.length) {
+      const c = hex(wall[washOf(own, 0) % wall.length]);
+      out[0] = c[0]; out[1] = c[1]; out[2] = c[2];
+    } else {
+      farColourOf(SPEC[rec.kind[i]].name, 0, own, eye);
+      for (let k = 0; k < 3; k++) out[k] = eye[k] * eye[k] / 65025;
     }
+    if (roof && roof.length) return roofLike(roof[washOf(own, 1) % roof.length]);
+    if (look === LOOK.house) return Math.floor(h2 * HOUSE_ROOFS);
+  } else if (look === LOOK.house) {
     pick(WALLS, h, out);
     return Math.floor(h2 * HOUSE_ROOFS);
   }
-  if (look === LOOK.shed) pick(SHED_WALLS, h, out);
+  if (asModel && rec.kind[i] !== BODY) ;       // (its walls are its model's: above)
+  else if (look === LOOK.shed) pick(SHED_WALLS, h, out);
   else buildingColor(look === LOOK.flats ? (rec.floors[i] > 5 ? KIND.slab : KIND.khrush) : look === LOOK.old ? KIND.oldRow : look === LOOK.works ? (rec.w[i] * rec.d[i] > 900 ? KIND.works : KIND.warehouse) : look === LOOK.garage ? KIND.garages : KIND.school, h, out);
   if (rec.rise[i] < RISE_STEP_M / 2) return FLAT_AT + Math.floor(h2 * FLATS);
   return look === LOOK.works || look === LOOK.hall ? HALL_ROOFS_AT + Math.floor(h2 * HALL_ROOFS) : Math.floor(h2 * HOUSE_ROOFS);
+}
+const eye = [0, 0, 0];
+/** How high the walls of building i stand and its ridge over them, as its model (out: { eave, rise }): the tallest of its solids that is most of its ground, and what is over that and wider than a chimney. */
+export function profileOf(rec, i, out) {
+  const hull = standOfBuilding(rec, i).hull;
+  let most = 0;
+  for (const p of hull) if (p[0] === 0 && p[2] < 1) most = Math.max(most, (p[4] - p[1]) * (p[6] - p[3]));
+  let eave = 0, top = 0;
+  for (const p of hull) {
+    if (p[0] !== 0) continue;
+    const area = (p[4] - p[1]) * (p[6] - p[3]);
+    if (p[2] < 1 && area > most * 0.5) eave = Math.max(eave, p[5]);
+    if (area > most * 0.12) top = Math.max(top, p[5]);
+  }
+  out.eave = eave || rec.eave[i];
+  out.rise = Math.max(0, Math.min((RISES - 1) * RISE_STEP_M, (top - out.eave) * (top > out.eave ? 1.15 : 0)));
+  return out;
 }
 /** The code an instance carries in its blue (blue + GRID_STEP times this). waits: it grows in where its layer does; else it stands from the eye out. */
 export function bodyCode(look, riseM, roof, waits) {
@@ -137,7 +162,8 @@ export const BODY_VERTEX = /* glsl */`
     float bays=max(1.0,floor(2.0*mix(wide.z,wide.x,lengthways)/ROOM[look].x+0.5));
     vUv=vec2((mix(-position.z*normal.x,position.x*normal.z,lengthways)*0.5+0.5)*bays,((position.y>1.5?1.0+ridge:position.y)*k*wide.y-${f(FAR_FOOT_M)})/ROOM[look].y);
     vStyle=STYLES[look];
-    if(normal.y>0.5||look==${LOOK.shed})vUv=vec2(-1.0);
+    // (an old house's ends are blank party walls)
+    if(normal.y>0.5||look==${LOOK.shed}||(look==${LOOK.old}&&code>${f(WAITS - 0.5)}&&lengthways<0.5))vUv=vec2(-1.0);
     if(normal.y>0.5)c=ROOFS[int(mod(floor(code/${f(LOOKS * RISES)}),${f(ROOFS)})+0.5)]*(0.88+0.24*s2);
   }
 `;

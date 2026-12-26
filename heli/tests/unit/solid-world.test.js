@@ -33,7 +33,7 @@ import { TOWNS, BASES, ASSETS } from '../../js/model/places.js';
 useThreeInNode();
 const { bodyOf } = await import('../../js/engine/scenery-bodies.js');
 const { FAR_FOOT_M } = await import('../../js/engine/scenery-facade.js');
-const { createPlanter, makeBatch, MODEL_FROM, NEAR } = await import('../../js/engine/scenery-plant.js');
+const { createPlanter, makeBatch, MODEL_FROM } = await import('../../js/engine/scenery-plant.js');
 const { shapeGeometry } = await import('../../js/engine/scenery-parts.js');
 const { buildingGeometries } = await import('../../js/engine/scenery-town.js');
 const plainShapes = buildingGeometries();
@@ -71,9 +71,8 @@ function townsAgree(name, x0, z0, x1, z1) {
       lots.clear();
       tops.clear();
       sim.town.buildingsIn(ax, az, ax + TILE_M, az + TILE_M, (rec, i) => lots.add(lotKey(rec.x_[i], rec.z_[i])));
-      // (the scenery draws them as three lots of models and, below, the plain bodies)
-      for (const fill of [() => planter.buildings(ax, az, ax + TILE_M, az + TILE_M, batch), ...Object.values(NEAR).map(group => () => planter.homes(ax, az, ax + TILE_M, az + TILE_M, batch, group))]) {
-      fill();
+      // (the scenery draws them as their models and, below, the plain bodies)
+      planter.models(ax, az, ax + TILE_M, az + TILE_M, batch);
       assert.ok(batch.n < batch.capacity, 'the batch holds a tile');
       // (a building put together bay by bay is an entry for each of its strips, all at its own place)
       for (let i = 0; i < batch.n; i++) {
@@ -99,13 +98,13 @@ function townsAgree(name, x0, z0, x1, z1) {
           seen.top = Math.max(seen.top, wy);
         }
       }
-      }
       // a plain body: a box to its eaves and a ridge along its length (scenery-bodies.js); not the ones that only
       // stand for a model farther off, nor a fence, which is no solid
       planter.bodies(ax, az, ax + TILE_M, az + TILE_M, batch);
+      assert.ok(batch.n < batch.capacity, 'the batch holds a tile of bodies');
       for (let i = 0; i < batch.n; i++) {
         const body = bodyOf(batch.b[i]), x = batch.x[i], z = batch.z[i], eave = batch.y[i] + batch.h[i];
-        if (body.waits || batch.h[i] - FAR_FOOT_M <= NOT_SOLID_BELOW_M) continue;
+        if (!body || body.waits || batch.h[i] - FAR_FOOT_M <= NOT_SOLID_BELOW_M) continue;
         drawn++;
         const lot = lotKey(x, z);
         if (!lots.delete(lot)) { notSolid++; continue; }

@@ -18,8 +18,8 @@ import { ownNumber } from './buildings.js';
 export const BODY = 255;
 /** What the walls of a body show (engine/scenery-facade.js STYLE says how each is drawn), its storey and its bays. */
 export const LOOK = { shed: 0, house: 1, flats: 2, old: 3, hall: 4, works: 5, garage: 6, shop: 7 };
-export const LOOK_STOREY_M = [2.4, 2.9, 2.9, 3.7, 3.5, 6, 2.6, 4.2];
-export const LOOK_BAY_M = [3, 3.1, 3.1, 3.3, 3.2, 6.2, 3.3, 3.6];
+export const LOOK_STOREY_M = [2.4, 2.9, 2.9, 3.65, 3.5, 6, 2.6, 4.2];
+export const LOOK_BAY_M = [3, 3.1, 3.1, 3.2, 3.2, 6.2, 3.3, 3.6];
 
 const KEPT = 14;                      // tiles kept worked out
 const FIT_LEAST = 0.65, FIT_MOST = 1.35;      // a model of set sizes is stretched no further than this
@@ -69,7 +69,7 @@ const COLUMNS = ['kind', 'sink', 'look', 'floors', 'bays', 'ruled', 'x_', 'z_', 
  *     as deep), sink (storeys fewer than the kind's own; negative: more), roll (0..1), and of the walls themselves
  *     bx, bz, byaw, w, d, eave, rise, look (LOOK), floors, bays. ruled: 1 for one that osm-lots.js put there.
  *   buildingsIn(x0, z0, x1, z1, visit): visit(rec, i) for every building whose x_, z_ lies in the box.
- *   skylineIn(...): visit(rec, i, x, z, yaw, halfX, halfZ, top, part) for every box of the far view.
+ *   skylineIn(..., all): visit(rec, i, x, z, yaw, halfX, halfZ, top, part) for every box of the far view.
  *   occupied(x, z, marginM, roadwayM): true on a building or within marginM of it (up to NEXT_TILE_M), and with
  *     roadwayM > 0 on a street's roadway.
  */
@@ -464,16 +464,16 @@ export function createOsmTown({ map, data, streets, land, landmarks = [] }) {
       }
     });
   }
-  /** (a box may be no smaller than a tile's quarter here: only whole tiles' own records are read) */
-  function skylineIn(x0, z0, x1, z1, visit) {
+  /** all: every building, not only what is high or big enough to be seen from far (a box may be no smaller than a tile's quarter here: only whole tiles' own records are read) */
+  function skylineIn(x0, z0, x1, z1, visit, all = false) {
     for (let row = Math.floor(z0 / tileM); row <= Math.floor((z1 - 1e-6) / tileM); row++) {
       for (let col = Math.floor(x0 / tileM); col <= Math.floor((x1 - 1e-6) / tileM); col++) {
         const r = tileAt(col, row);
         for (let i = 0; i < r.n; i++) {
           const kind = r.kind[i], spec = kind === BODY ? null : SPEC[kind];
           const tall = r.eave[i] >= TALL_M || r.w[i] * r.d[i] >= WIDE_M2 || (spec && spec.far && !spec.lot);
-          if (!tall) continue;
-          if (r.bx[i] < x0 || r.bx[i] >= x1 || r.bz[i] < z0 || r.bz[i] >= z1) continue;
+          if (!tall && !all) continue;
+          if (r.x_[i] < x0 || r.x_[i] >= x1 || r.z_[i] < z0 || r.z_[i] >= z1) continue;
           if (!spec || !spec.far) { visit(r, i, r.bx[i], r.bz[i], r.byaw[i], r.w[i] / 2, r.d[i] / 2, r.eave[i], 0); continue; }
           const yaw = r.yaw[i], cos = Math.cos(yaw), sin = Math.sin(yaw);
           for (let b = 0; b < spec.far.length; b++) {
