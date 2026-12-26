@@ -384,29 +384,30 @@ share of level 10, over a town and over fields: real chips differ, the order of 
 | level | pixels a CSS pixel | ground | clouds | shadows (texels, reach, edge) | glow | edges | cost | Graphics |
 |---|---|---|---|---|---|---|---|---|
 | 10 | 2.0 | full | all | 2048, 450 m, soft | yes | FXAA | 100% | High |
-| 9 | 1.75 | full | all | 2048, 450 m, soft | yes | FXAA | 77%, 77% | High |
-| 8 | 1.5 | full | all | 2048, 450 m, soft | yes | FXAA | 60%, 64% | High (a phone starts High here) |
-| 7 | 1.5 | full | all | 1024, 310 m, soft | yes | FXAA | 60%, 63% | |
-| 6 | 1.5 | full | all | 1024, 310 m, hard | no | FXAA | 57%, 57% | |
-| 5 | 1.3 | full | all | 1024, 310 m, hard | no | FXAA | 43%, 46% | |
-| 4 | 1.1 | full | all | 1024, 310 m, hard | no | FXAA | 33%, 34% | Low; where a touch device starts Auto |
-| 3 | 1.1 | lite | half | 1024, 310 m, hard | no | FXAA | 26%, 27% | |
-| 2 | 1.0 | lite | half | 512, 180 m, hard | no | FXAA | 21%, 22% | |
+| 9 | 1.75 | full | all | 2048, 450 m, soft | yes | FXAA | 77%, 79% | High |
+| 8 | 1.5 | full | all | 2048, 450 m, soft | yes | FXAA | 60%, 63% | High (a phone starts High here) |
+| 7 | 1.5 | full | all | 1024, 310 m, soft | yes | FXAA | 56%, 64% | |
+| 6 | 1.5 | full | all | 1024, 310 m, hard | no | FXAA | 55%, 56% | |
+| 5 | 1.3 | full | all | 1024, 310 m, hard | no | FXAA | 44%, 46% | |
+| 4 | 1.1 | full | all | 1024, 310 m, hard | no | none | 31%, 33% | Low; where a touch device starts Auto |
+| 3 | 1.1 | lite | half | 1024, 310 m, hard | no | none | 26%, 23% | |
+| 2 | 1.0 | lite | half | 512, 180 m, hard | no | none | 20%, 20% | |
 | 1 | 1.0 | lite | half | none | no | none | 20%, 20% | |
 
-Level 4 (`BASE_ID`) is the picture the game had on every phone before there were levels, with smoothed edges
-added: phones are known to run it, so nothing of it is given up before the picture is down to it, and the
-ground's detail and the far clouds go only under it. One lever at a time, from level 8: a pixel ratio of 2.0
-costs 55% more and 1.0 saves 45% (the frame's cost goes with the number of pixels, which is why the ratio has
-six steps and comes first); the lite ground (`terrain.js: setGroundDetail`) saves 17 to 21%; no shadows 12%
-(soft to hard 1 to 2%, the smaller and nearer picture 5%); no glow 4%; no FXAA 2.5%, which is why the smoothed
-edges stay until the last level. What the clouds' lever (`clouds.js: setCloudDetail`) saves goes with how much
-cloud is in view.
+Level 4 (`BASE_ID`) is exactly the picture the game had on every phone before there were levels (raw edges
+too): phones are known to run it, so a phone starts on nothing heavier, nothing of it is given up before the
+picture is down to it, and the ground's detail and the far clouds go only under it. The smoothed edges come
+with the next pixels, at level 5. One lever at a time, from level 8: a pixel ratio of 2.0 costs 55% more and
+1.0 saves 45% (the frame's cost goes with the number of pixels, which is why the ratio has six steps and comes
+first); the lite ground (`terrain.js: setGroundDetail`) saves 17 to 21%; no shadows 12% (soft to hard 1 to 2%,
+the smaller and nearer picture 5%); no glow 4%; no FXAA 2.5%. Levels 6 to 8 are within a few per cent of each
+other (the measure itself is good to about three), which the governor's rule about steps that bring nothing
+allows for. What the clouds' lever (`clouds.js: setCloudDetail`) saves goes with how much cloud is in view.
 
 A device gets the levels as it can show them (`buildLadder`): the ratio is never over the screen's own or over
 2, there is no glow without a float picture, a lever its module does not have (`OPTIONAL_LEVERS`) is at its top
 setting everywhere, and a level that comes out the same as the one under it is left out (a desktop screen with
-one device pixel a pixel has six). So "level 6 of 10" on one device is not level 6 on another unless both have
+one device pixel a pixel has seven). So "level 6 of 10" on one device is not level 6 on another unless both have
 all ten; the read-out names every lever.
 
 *The start* (`planStart`; `game/quality.js: initQuality` runs it before anything is built).
@@ -433,12 +434,25 @@ all ten; the read-out names every lever.
 second of flying at a time against a budget of 1/60 s, by how many came in the time that passed: their average
 length, which no unevenness in the clock can change (a frame stamped 3 ms late makes the next one 3 ms short).
 A second **holds** when the average is within 5% of the budget (three frames dropped of sixty); it **fails**
-when it is 15% over; between the two nothing changes. Because an average can hide stutter on a screen faster
+when it is 15% over; between the two it is neither. Because an average can hide stutter on a screen faster
 than 60 Hz, the frames of 1.9 budgets or more are counted too: over 5% of them and the second does not hold,
 over 15% and it fails.
 - Down: two failing seconds running (one, when the average is 60% over), one level. The level left is barred
   for 30 s, then 60, 120... up to 10 minutes each time it fails again, and after two failures in a flight it is
   left alone for the rest of that flight.
+- Never quite smooth: ten seconds running that do not fail and still average over 1.05 budgets (under 57
+  frames a second) take the level down one as well, barred the same way. Not under level 4, which only failing
+  frames go below, and not on a capped screen. It is judged by the average alone: a share of long frames can be
+  an uneven clock's doing.
+- Steps for nothing: stutter the picture does not cause (the game's own sums, another program) is not cured by
+  a lighter picture. When two steps down running have brought under 3% more frames a second, and the frames are
+  not simply all late (30 a second on a 60 Hz screen is what a picture a little too heavy looks like, and one
+  far too heavy: nothing can be told there, and the governor keeps going down), the two levels are given back
+  unmarked and the level is held for the rest of the flight, unless the frames then get 15% worse than they
+  were two levels down, which shows the picture mattered after all.
+- Remembered (`governor.settled`) is a level proven by a trial, or one stepped down to that has shown itself
+  the better for it: a second there that did not fail, or a further step that was not for nothing. So the two
+  steps given back never reach storage, and do not count against the full scenery.
 - Up: eight holding seconds running (four on a screen faster than 60 Hz whose frames show room to spare), if
   the next level is not barred. Its first three seconds are a trial: one of them not holding and it is back
   down, barred. A level on trial is never what is remembered.
@@ -448,22 +462,28 @@ over 15% and it fails.
   tile, the garbage collector). Every further one counts in full, so 17 and 51 ms in turn is 29 frames a second
   and comes down. Slowness that stays is counted, however slow.
 - 60 is plenty: on a 120 Hz screen a frame every other refresh holds. The governor learns a faster screen
-  from its short frames; on a 90 Hz one, whose frames are 11 or 22 ms, 45 a second neither holds nor fails.
+  from two seconds of short frames (their average too); on a 90 Hz one, whose frames are 11 or 22 ms, 45 a
+  second does not fail (22 ms is the first refresh after 16.7) and comes down by the ten-second rule. A reading
+  of the screen is a few per cent out (a clock in whole milliseconds reads 60 Hz as 16 ms), so a refresh counts
+  as reaching the budget from a fifth of itself short of it: 16 ms is one refresh, never half of two.
 - A screen that gives only 30 frames a second (an iPhone saving power, a throttled frame) looks exactly like
   too heavy a picture, and no lighter level would help. So when nearly every frame is slow, before the first
   step down, the governor has five frames left undrawn (`governor.blank`, `loop.js` skips `renderFrame`; the
   game moves on) and times them. If they come no faster, that frame time is the budget, the level stays, and
-  it does not go up either: a capped screen says nothing about room to spare. The cap is timed again every
-  three minutes and after the page was away, and two seconds of frames shorter than it end it. A cap that comes
-  on a screen that had been holding 60 (a phone gone hot) takes two levels off at once, marks nothing as
-  failed, and they are climbed again when the cap has gone. At the bottom of its range (and where Low holds one
+  it does not go up either: a capped screen says nothing about room to spare. The reading is the middle of the
+  four timed frames, and 60 Hz when within an eighth of it. The cap is timed again every three minutes, after
+  the page was away and in the first second of every flight (any other reading of the screen is dropped at the
+  start of a flight and learnt again), and two seconds of frames shorter than it end it. A cap that comes on a
+  screen that had been holding 60 (a phone gone hot) takes two levels off at once, but never goes under level
+  4, marks nothing as failed, and they are climbed again when the cap has gone. At the bottom of its range (and where Low holds one
   level) the screen is never stopped to be timed: there is nothing lighter to go to.
 - A change waits while the pilot is shooting, locking on, being shot at or landing (`quality.js: busy`): a
   step up for as long as that lasts, a step down three seconds at most, served once for a run of steps.
 The governor hears only the real-time loop (`loop.js: frame`), and only while flying: `frameOnce`, which the
 tests call, never moves the level. It makes nothing per frame: counters, and a few small arrays made at the start.
-What the band between holding and failing means: a level reached by stepping down may go on dropping up to
-nine frames a second for as long as two seconds running never fail; that is the price of not flapping.
+What is left of the band between holding and failing: at level 4 and under, a picture may go on dropping up
+to nine frames a second for as long as two seconds running never fail (the ground and the clouds are not
+given up for that); over level 4 it lasts ten seconds.
 
 *The Graphics setting* is the range the governor keeps to, and the scenery: Auto, the whole ladder; Low, level 4
 held; High, levels 8 to 10. Saves from before Auto held `'low'` on a touch screen and `'high'` elsewhere whether
