@@ -74,13 +74,14 @@ export const SCENES = {
     nav: 'base',
   },
   // dead astern of a drone, inside the missile's reach and beyond the gun's: the lock closes, and has closed
+  // (high enough over the nose mark that the gun's circle has room for its name under the closing lock)
   locking: {
     heli: { kmh: droneKmh, aglM: 220, lock: 0.6 },
-    things: [{ id: 'drone', kind: DRONE, rangeM: lockReachM * 0.85, across: -8, above: 34, marked: true }],
+    things: [{ id: 'drone', kind: DRONE, rangeM: lockReachM * 0.85, across: -8, above: 70, marked: true }],
   },
   locked: {
     heli: { kmh: droneKmh, aglM: 220, lock: 1 },
-    things: [{ id: 'drone', kind: DRONE, rangeM: (GUN.RANGE_M + lockReachM) / 2, across: -8, above: 34, marked: true }],
+    things: [{ id: 'drone', kind: DRONE, rangeM: (GUN.RANGE_M + lockReachM) / 2, across: -8, above: 70, marked: true }],
   },
   // a drone crossing close in front, nearer than the missile can lock: the bracket and the gun's circle stand apart
   gun: {
@@ -90,7 +91,7 @@ export const SCENES = {
   // a truck ahead, not marked: that brings the ring up, on the ground where a salvo would fall, short of the truck
   rocketsGround: {
     heli: { kmh: 170, aglM: 60, pitchDeg: -3.5 },
-    things: [{ id: 'truck', kind: 'truck', rangeM: 1250, across: 40 }],
+    things: [{ id: 'truck', kind: 'truck', rangeM: 1500, across: -58 }],
   },
   // dead astern of a drone and keeping pace, in the middle of the rockets' window: everything is on at once
   rocketsDrone: {
@@ -123,6 +124,16 @@ export function helpScreen(figW, viewH, realW, realH) {
   const W = Math.round(figW), full = W * realH / Math.max(1, realW);
   if (!isUpright(realW, realH)) return { W, H: Math.round(full) };
   return { W, H: Math.round(Math.min(full, Math.max(W * UPRIGHT_MIN_ASPECT, viewH))) };
+}
+/**
+ * How much smaller than life that picture is shown: on an upright phone it is made a little smaller rather than
+ * taller than the help shows at once, so the whole screen is seen whole (never so small that its words are hard to
+ * read); 1 on a wide screen. screen: from helpScreen; viewH: the height the help can show.
+ */
+const WHOLE_MIN_SCALE = 0.85;
+export function wholeScale(screen, viewH) {
+  if (!isUpright(screen.W, screen.H)) return 1;
+  return Math.min(1, Math.max(WHOLE_MIN_SCALE, viewH / screen.H));
 }
 
 /* ---------- the camera ---------- */

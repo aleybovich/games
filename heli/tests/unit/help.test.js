@@ -10,7 +10,7 @@ import { stepWeapons, rocketAirShot, rocketImpactPoint, entityById } from '../..
 import { gunKillSeconds, gunBurstSeconds, gunRangeForKill, weaveRangeM, rocketWindow, rocketSpan, blastReachM, radarDuckM } from '../../js/model/weapon-facts.js';
 import { missionById } from '../../js/model/missions.js';
 import { helpPages, helpFacts, helpWords, withFacts, shownCallouts } from '../../js/ui/help-pages.js';
-import { SCENES, STAGE_MAP, stage, helpScreen } from '../../js/ui/help-scenes.js';
+import { SCENES, STAGE_MAP, stage, helpScreen, wholeScale } from '../../js/ui/help-scenes.js';
 import { idle } from './sim-helpers.mjs';
 
 // the shapes the flight screen is laid out for: a phone upright (and a small one), a phone on its side, a desktop
@@ -146,6 +146,11 @@ test('the picture of the whole screen has the shape of the player\'s screen and 
       assert.ok(screen.H / screen.W <= shape.H / shape.W + 0.01, `${shape.name}: never taller than the real screen`);
       const layout = flightLayout({ W: screen.W, H: screen.H, touch: shape.touch, leftHand: false });
       assert.ok(layout.heli && layout.scope && layout.status);
+      // shown a little smaller on an upright phone so that all of it is seen at once, and never much smaller
+      const scale = wholeScale(screen, shape.H - 120);
+      assert.ok(scale <= 1 && scale >= 0.85, `${shape.name}: shown at ${scale.toFixed(2)} of life size`);
+      if (!isUpright(shape.W, shape.H)) assert.equal(scale, 1);
+      else if (scale > 0.85) assert.ok(screen.H * scale <= shape.H - 120 + 1, `${shape.name}: the whole picture fits what the help shows`);
     }
   }
 });

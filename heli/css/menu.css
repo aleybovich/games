@@ -51,7 +51,7 @@
 .help-text{margin:10px 0;font-size:15px;line-height:1.55;color:#c8dacb;max-width:72ch}
 .help-page kbd{font-family:var(--f-mono);font-size:12.5px;color:var(--hud);border:1px solid var(--line-hi);border-radius:3px;padding:1px 5px;white-space:nowrap}
 .help-fig{margin:12px 0 16px}
-.help-fig canvas{display:block;width:100%;border-radius:4px;background:#263a52}
+.help-fig canvas{display:block;width:100%;margin:0 auto;border-radius:4px;background:#263a52}
 .help-notes{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-direction:column;gap:9px}
 .help-notes li{display:flex;gap:10px;font-size:15px;line-height:1.5;color:#c8dacb}
 .help-notes b{color:var(--ink);font-weight:600}

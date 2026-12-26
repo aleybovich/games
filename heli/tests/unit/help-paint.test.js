@@ -19,7 +19,7 @@ globalThis.window = { devicePixelRatio: 2 };
 const { paintHelpPicture, paintStagedScope } = await import('../../js/ui/help-picture.js');
 const { setScopePainter } = await import('../../js/ui/hud.js');
 const { helpPages, shownCallouts } = await import('../../js/ui/help-pages.js');
-const { helpScreen } = await import('../../js/ui/help-scenes.js');
+const { helpScreen, wholeScale } = await import('../../js/ui/help-scenes.js');
 
 const LETTER_SHARE = 0.56;                 // a letter's width as a share of the font's size: near enough for both faces
 
@@ -67,14 +67,18 @@ const WINDOWS = [
   { name: 'smallest phone upright', W: 320, H: 568, touch: true, whole: 320, close: 320, viewH: 420 },
   { name: 'phone on its side', W: 750, H: 402, touch: true, whole: 714, close: 328, viewH: 300 },
   { name: 'desktop', W: 1280, H: 720, touch: false, whole: 1036, close: 476, viewH: 520 },
+  // phones with a notch and a home bar: the layout keeps its instruments off them, and the pictures follow
+  { name: 'notched phone upright', W: 402, H: 874, touch: true, whole: 402, close: 402, viewH: 640, safe: { top: 59, bottom: 34 } },
+  { name: 'notched phone on its side', W: 874, H: 402, touch: true, whole: 760, close: 350, viewH: 290, safe: { left: 59, right: 59, bottom: 21 } },
 ];
 const MIN_CLOSE_UP_PX = 180;               // as ui/help-ui.js
 
 function paintOne(picture, win, leftHand) {
   const whole = picture.frame === 'screen';
-  const wide = whole ? win.whole : win.close;
-  const screen = whole ? helpScreen(wide, win.viewH, win.W, win.H) : { W: win.W, H: win.H };
-  return paintHelpPicture(countingCanvas(), picture, { wide, screen, touch: win.touch, leftHand, most: Math.max(MIN_CLOSE_UP_PX, win.viewH) });
+  const room = whole ? win.whole : win.close;
+  const screen = whole ? helpScreen(room, win.viewH, win.W, win.H) : { W: win.W, H: win.H };
+  const wide = whole ? Math.round(room * wholeScale(screen, win.viewH)) : room;
+  return paintHelpPicture(countingCanvas(), picture, { wide, screen, touch: win.touch, leftHand, safe: win.safe, most: Math.max(MIN_CLOSE_UP_PX, win.viewH) });
 }
 
 test('every callout of every picture is on its picture, whatever the screen', () => {
@@ -93,6 +97,6 @@ test('every callout of every picture is on its picture, whatever the screen', ()
       }
     }
   }
-  assert.ok(painted > 80, 'the pictures were painted at all');
+  assert.ok(painted > 120, 'the pictures were painted at all');
   setScopePainter(null);
 });

@@ -828,17 +828,18 @@ export function pictureHeight(picture, wide, screen, most) {
  *   picture  from ui/help-pages.js: { scene, frame 'screen' or a close-up's zoom, tall and focus, press, callouts }
  *   screen   { W, H }: the window the HUD is painted for (helpScreen)
  *   touch, leftHand   whose flight screen it is
+ *   safe     the screen's own insets (a notch, the home bar), as the flight's layout has them: { top, right, bottom, left }
  *   most     the tallest a close-up may be: what the help can show at once
  * Returns { missing }: the numbers of the callouts whose thing the HUD did not draw (none, when all is well).
  */
-export function paintHelpPicture(canvas, picture, { wide, screen, touch, leftHand, most }) {
+export function paintHelpPicture(canvas, picture, { wide, screen, touch, leftHand, safe, most }) {
   const tall = pictureHeight(picture, wide, screen, most);
   const ratio = Math.min(window.devicePixelRatio || 1, MAX_RATIO);
   canvas.width = Math.round(wide * ratio);
   canvas.height = Math.round(tall * ratio);
   canvas.style.height = tall + 'px';
   const g = canvas.getContext('2d');
-  const layout = flightLayout({ W: screen.W, H: screen.H, touch, leftHand });
+  const layout = flightLayout({ W: screen.W, H: screen.H, safe, touch, leftHand });
   const view = { layout, ...stage(SCENES[picture.scene], layout), marks: [] };
 
   // first the HUD alone, noting what it draws where
