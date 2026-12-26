@@ -18,6 +18,7 @@ const MOON_LIGHT = [0.15, 0.165, 0.19];   // under the night's wide-open eye thi
 const GLOWS = 4;                      // the towns whose glow shows at once
 const GLOW_REACH_M = 110000;          // a city's glow is gone at this distance; a town's sooner
 const GLOW_BY_SIZE = [0, 0, 0.4, 1];  // by a town's size on the map: villages are dark
+const DOME_ORDER = 100;               // among the solid things, which three.js draws in this order: last
 let dome = null;
 const glows = [];
 
@@ -39,18 +40,19 @@ vec3 stars(vec3 d){
   vec2 sp=d.xz/(abs(d.y)+0.35);
   vec2 g=sp*62.0;
   vec4 h=texture2D(tHash,(floor(g)+0.5)/256.0);
-  vec2 off=fract(g)-0.2-0.6*h.xy;
+  vec2 from=fract(g)-0.2-0.6*h.xy;
   vec2 gx=dFdx(g);
   vec2 gy=dFdy(g);
   float det=gx.x*gy.y-gy.x*gx.y;
-  vec2 px=vec2(gy.y*off.x-gy.x*off.y,gx.x*off.y-gx.y*off.x)/(abs(det)<1e-9?1e-9:det);
+  vec2 px=vec2(gy.y*from.x-gy.x*from.y,gx.x*from.y-gx.y*from.x)/(abs(det)<1e-9?1e-9:det);
   // most cells are empty: a few bright stars, a scatter of middling ones, faint dust between
   // (none so bright that it would shine through the thin edge of a cloud drawn over it)
   float bright=pow(h.z,60.0)*0.9+pow(h.z,14.0)*0.07+step(0.85,h.w)*0.006;
   float star=exp(-dot(px,px)*(2.2-1.0*min(bright,1.0)));
   vec3 col=mix(vec3(0.75,0.85,1.0),vec3(1.0,0.86,0.70),h.x)*star*bright*0.60;
-  // the Milky Way: a pale band of noise across the south
-  float band=exp(-pow(dot(d,normalize(vec3(0.62,0.28,-0.73)))*4.2,2.0));
+  // the Milky Way: a pale band of noise across the south (squared by hand: pow() of a negative number is anything)
+  float off=dot(d,normalize(vec3(0.62,0.28,-0.73)))*4.2;
+  float band=exp(-off*off);
   col+=vec3(0.55,0.62,0.85)*band*texture2D(tNoise,sp*0.9).r*0.014;
   return col*smoothstep(0.02,0.30,d.y);
 }
@@ -109,11 +111,11 @@ void main(){
     col=mix(col,deck,uSky.y*smoothstep(-0.01,0.03,d.y));
   }
 
-  // toward the horizon the eye looks through more and more of the haze and of any mist it stands in, and under
-  // the horizon there is nothing else: the same haze the ground fades into, so the two meet without a seam
+  // toward the horizon the eye looks through more and more of the haze and of any mist it stands in (and through
+  // the cloud it is in, if it is in one), and under the horizon there is nothing else: the same haze the ground fades into, so the two meet without a seam
   float eyeY=max(EYE.y,0.0);
   float thick=FOG_DENSITY*exp(-FOG_FALLOFF*eyeY)/FOG_FALLOFF+MIST_DENSITY*exp(-MIST_FALLOFF*eyeY)/MIST_FALLOFF;
-  float depth=thick/max(d.y,0.004);
+  float depth=thick/max(d.y,0.004)+CLOUD_FOG*CLOUD_FOG_REACH;
   col=mix(col,hazeColor(d),max(1.0-exp(-depth),1.0-smoothstep(-0.06,0.0,d.y)));
   // the sun's disc: too bright to hold when it is high; low, the haze takes its blue first and its green next,
   // and leaves a red ball one can look at. A closed deck hides it (uSunDisc is black then).
@@ -124,7 +126,7 @@ void main(){
     vec2 az=normalize(d.xz+vec2(1e-5,0.0));
     float towns=0.0;
     for(int i=0;i<${GLOWS};i++)towns+=uGlow[i].z*pow(max(dot(az,uGlow[i].xy),0.0),uGlow[i].w);
-    col+=vec3(1.0,0.60,0.20)*towns*exp(-up*9.0)*0.040*NIGHT;
+    col+=vec3(1.0,0.60,0.20)*towns*exp(-up*9.0-CLOUD_FOG*CLOUD_FOG_REACH)*0.040*NIGHT;
   }
   gl_FragColor=vec4(col,1.0);
 }`;
@@ -141,11 +143,14 @@ export function initSky() {
     new THREE.SphereGeometry(DOME_RADIUS_M, 32, 20),
     new THREE.ShaderMaterial({
       uniforms,
-      vertexShader: 'varying vec3 vDir;void main(){vDir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);gl_Position.z=gl_Position.w*0.99999;}',
+      // at the very back of the view, whatever the dome's own size
+      vertexShader: 'varying vec3 vDir;void main(){vDir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);gl_Position.z=gl_Position.w;}',
       fragmentShader: DOME_FRAGMENT, side: THREE.BackSide, depthWrite: false, depthTest: true,
     }));
   dome.frustumCulled = false;
-  dome.renderOrder = -10;
+  // after everything solid (the ground's rings are 0 and up, the lamps 5) and before the clouds and whatever else
+  // is seen through: the sky is worked out only where it shows, which on a phone held upright is half the picture
+  dome.renderOrder = DOME_ORDER;
   gfx.scene.add(dome);
   initClouds();
 }
