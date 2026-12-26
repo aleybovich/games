@@ -8,6 +8,7 @@ import { totalKills, DEFAULT_SETTINGS } from '../model/career.js';
 import { MISSIONS, missionById } from '../model/missions.js';
 import { BASES } from '../model/places.js';
 import { span } from '../model/rewind.js';
+import { levelWords } from '../model/quality-levels.js';
 import { game } from '../game/state.js';
 import { on, emit } from '../game/bus.js';
 import { $, el, fill, fmt, fmtClock } from './dom.js';
@@ -105,14 +106,24 @@ function renderBriefing(id) {
 
 /* ---------- settings ---------- */
 const SETTINGS = [
-  { key: 'quality', name: 'Graphics', note: 'Low is for older phones and tablets, or if the picture stutters.', choices: [['high', 'High'], ['low', 'Low']] },
+  { key: 'quality', name: 'Graphics', note: graphicsNote, choices: [['auto', 'Auto'], ['high', 'High'], ['low', 'Low']] },
   { key: 'sound', name: 'Sound', choices: [[true, 'On'], [false, 'Off']] },
   { key: 'threats', name: 'Air defence and armed drones', note: 'Off: nothing shoots back. Easy: shorter reach and more time to react. Real: full ranges.', choices: [['off', 'Off'], ['easy', 'Easy'], ['real', 'Real']] },
   { key: 'fuel', name: 'Fuel', note: 'Off: the tank stays full. Game: burns three times as fast as in life. Real: as in life.', choices: [['off', 'Off'], ['game', 'Game'], ['real', 'Real']] },
   { key: 'aim', name: 'Aim help', note: 'Full: the nearest threat is picked for you and rockets are led onto it. Light: you pick targets yourself and rockets fly straight along the nose.', choices: [['full', 'Full'], ['light', 'Light']] },
   { key: 'invert', name: 'Stick', note: 'Normal: push up to speed up. Inverted: pull down to speed up.', choices: [[false, 'Normal'], [true, 'Inverted']] },
   { key: 'leftHand', name: 'Buttons', note: 'Which thumb has the weapons. The other one climbs and descends.', touchOnly: true, choices: [[false, 'Right-handed'], [true, 'Left-handed']] },
+  { key: 'perf', name: 'Frame rate read-out', note: 'Shows frames a second and what the picture is set to, small, on the flight screen. For telling us how the game runs on your device.', choices: [[false, 'Off'], [true, 'On']] },
 ];
+/** What the Graphics setting does, and the level of the picture in use right now (game/quality.js). */
+function graphicsNote() {
+  const words = 'Auto finds the sharpest picture this device draws smoothly, and keeps checking as you fly. High and Low hold it to the top or the bottom of the range.';
+  const picture = game.picture;
+  if (!picture) return words;
+  const step = picture.governor.level;
+  return `${words} Now: level ${step + 1} of ${picture.ladder.length} (${levelWords(picture.ladder[step])}).`;
+}
+const noteOf = setting => (typeof setting.note === 'function' ? setting.note() : setting.note);
 function settingRow(setting) {
   const current = settingsNow()[setting.key];
   const segs = setting.choices.map(([value, text]) => {
@@ -123,11 +134,13 @@ function settingRow(setting) {
         other.setAttribute('aria-pressed', String(other === seg));
       }
       emit('cmd:setting', setting.key, value);
+      if (note) note.textContent = noteOf(setting);       // a note may say what the setting has just done
     });
     return seg;
   });
   const words = [setting.name];
-  if (setting.note) words.push(el('small', '', setting.note));
+  const note = setting.note ? el('small', '', noteOf(setting)) : null;
+  if (note) words.push(note);
   return el('div', 'tog', [el('span', '', words), el('div', 'segs', segs, { role: 'group', 'aria-label': setting.name })]);
 }
 
