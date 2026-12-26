@@ -70,9 +70,10 @@ function crash(state, map, cause, inAir) {
 /**
  * The helicopter against what stands on the ground (model/obstacles.js): a wall, a mast, a span or a tree's stem
  * ends the flight there, and what was hit burns, falls or takes the hit; leaves brushed slowly are a rotor strike;
- * wheels set gently on a flat roof are thrown back up. Returns true when the flight has ended.
+ * wheels set gently on a flat roof are thrown back up. lift: the pilot's lift lever. Returns true when the flight
+ * has ended.
  */
-function meetSolids(state, map, dt) {
+function meetSolids(state, map, lift, dt) {
   const heli = state.heli;
   heli.strikeT += dt;
   heli.bumpT += dt;
@@ -103,13 +104,19 @@ function meetSolids(state, map, dt) {
     return false;
   }
   if (met.what === STRIKE) {
-    // blades in the leaves: hull at the first touch, and for as long as they stay there
-    if (heli.strikeT > SOLID.STRIKE_AGAIN_S) {
-      heli.strikeDmg = SOLID.STRIKE_DAMAGE;
+    // blades in the leaves: hull at the first touch and again for every STRIKE_REPEAT_S they stay there, said each
+    // time; more for sitting in them than for brushing through; and the leaves throw the helicopter up a little,
+    // so that letting go of the lift is the way out
+    const fresh = heli.strikeT > SOLID.STRIKE_AGAIN_S;
+    heli.strikeFor = fresh ? 0 : heli.strikeFor + dt;
+    if (fresh || heli.strikeFor >= SOLID.STRIKE_REPEAT_S) {
+      heli.strikeFor = 0;
+      heli.strikeDmg = (fresh ? 0 : heli.strikeDmg) + SOLID.STRIKE_DAMAGE;
       state.events.push({ type: 'radio', from: 'crew', urgent: true, text: 'Rotor strike! We are in ' + met.cause + ': climb out.' });
     }
     heli.strikeT = 0;
-    heli.strikeDmg += SOLID.STRIKE_DAMAGE_PER_S * dt;
+    if (Math.abs(heli.speed) < SOLID.STRIKE_SIT_MS) heli.strikeDmg += SOLID.STRIKE_DAMAGE_PER_S * dt;
+    if (lift > -0.5) heli.vs = Math.max(heli.vs, SOLID.STRIKE_PUSH_MS);
     heli.speed *= Math.max(0, 1 - SOLID.STRIKE_DRAG_PER_S * dt);
     if (heli.strikeDmg >= STRIKE_LUMP) {
       state.events.push({ type: 'rotorstrike', x: heli.x, y: heli.y + 1.8, z: heli.z });
@@ -532,7 +539,7 @@ function stepFlying(state, map, input, dt) {
   heli.roll = follow(heli.roll, bank, FLIGHT.ROLL_RESPONSE_PER_S, dt);
   heli.pitch = follow(heli.pitch, clamp(nose, -0.45, 0.45), FLIGHT.PITCH_RESPONSE_PER_S, dt);
   burnFuel(state, dt);
-  if (meetSolids(state, map, dt)) return;
+  if (meetSolids(state, map, input.lift || 0, dt)) return;
   watchAhead(state, map, dt);
   if (heli.y <= surface) touchDown(state, map);
 }

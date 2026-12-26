@@ -329,8 +329,11 @@ export const QUIET_RANGE_M = 10000;    // "time x4" is offered only while no kno
  */
 export const SOLID = {
   CROWN_CRASH_MS: 18,            // into a tree's crown faster than this (65 km/h) is a crash; slower is a rotor strike
-  STRIKE_DAMAGE: 6,              // a rotor strike costs this much hull at the first touch
-  STRIKE_DAMAGE_PER_S: 9,        // and this much for every second the blades stay in the leaves
+  STRIKE_DAMAGE: 5,              // a rotor strike costs this much hull at the first touch,
+  STRIKE_REPEAT_S: 3,            // and again (and is called again) for every so long the blades stay in the leaves;
+  STRIKE_DAMAGE_PER_S: 10,       // sitting in them costs this much a second more,
+  STRIKE_SIT_MS: 4,              // which is: slower than this
+  STRIKE_PUSH_MS: 2.5,           // the leaves throw the helicopter up at this rate unless the lift is held down
   STRIKE_DRAG_PER_S: 0.5,        // the leaves take this share of the speed a second
   STRIKE_AGAIN_S: 1.5,           // a strike is a new one (the first-touch cost, the call) after this long clear of leaves
   WOOD_DEEP_M: 5,                // the fuselage this far down inside a crown has more leaves over it than a rotor cuts: a crash

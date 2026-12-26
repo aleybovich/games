@@ -241,6 +241,30 @@ test('a tree: brushing its crown slowly is a rotor strike that costs hull; at sp
   assert.ok(slow.events.some(e => e.type === 'radio' && /Rotor strike/.test(e.text) && e.urgent));
   assert.ok(slow.events.filter(e => e.type === 'hit').every(e => e.by === 'tree'));
   assert.equal(slow.state.felled.list.length, 0);
+  // a brush is one blow, however slow the pass: no more than the first touch and one more for a long one
+  for (const speed of [6, 12, 17]) for (const depth of [2, 5]) {
+    const pass = fly(speed, crown.y1 - 3, crown.r + HELI.ROTOR_RADIUS_M - depth);
+    assert.equal(pass.heli.alive, true);
+    assert.ok(pass.heli.hp >= HELI.HP - SOLID.STRIKE_DAMAGE * 2 - 3, `a pass at ${speed} m/s, the blades ${depth} m in, cost ${(HELI.HP - pass.heli.hp).toFixed(0)}`);
+  }
+  // sitting in it with the hands off: the leaves throw the helicopter up and out, at the cost of about a second in them
+  const sit = quietSim();
+  const sitter = airborne(sit, map, { x: crown.x + crown.r + HELI.ROTOR_RADIUS_M - 3, z: crown.z, agl: 0, yaw: 0, speed: 0 });
+  sitter.y = crown.y1 - 3;
+  const sat = run(sit, map, 6);
+  assert.equal(heliContact(sit, map).what, 0, 'hands off, it is clear of the leaves again');
+  assert.ok(sitter.y > crown.y1 - 3 + 1.5, `it was thrown up (${(sitter.y - crown.y1 + 3).toFixed(1)} m)`);
+  assert.ok(sitter.hp >= HELI.HP - SOLID.STRIKE_DAMAGE - SOLID.STRIKE_DAMAGE_PER_S * 1.5 && sitter.hp < HELI.HP, `at the cost of ${(HELI.HP - sitter.hp).toFixed(0)}`);
+  assert.equal(sat.filter(e => e.type === 'radio' && /Rotor strike/.test(e.text)).length, 1);
+  // held in the leaves: it costs by the second, and the call comes again every few seconds for as long as it lasts
+  const held = quietSim();
+  const holder = airborne(held, map, { x: crown.x + crown.r + HELI.ROTOR_RADIUS_M - 3, z: crown.z, agl: 0, yaw: 0, speed: 0 });
+  holder.y = crown.y1 - 3;
+  const y0 = holder.y;
+  const heldFor = SOLID.STRIKE_REPEAT_S * 2 + 0.5;
+  const kept = run(held, map, heldFor, input => { input.lift = holder.y > y0 ? -0.6 : 0.3; });
+  assert.equal(kept.filter(e => e.type === 'radio' && /Rotor strike/.test(e.text)).length, 3, 'the call came at once and twice more');
+  assert.ok(holder.hp < HELI.HP - SOLID.STRIKE_DAMAGE_PER_S * heldFor * 0.7, `staying there cost ${(HELI.HP - holder.hp).toFixed(0)}`);
   // fast: a crash, and the tree is felled (put there: flown at it, the ground assist would have it over the top)
   const fast = { state: quietSim() };
   fast.heli = airborne(fast.state, map, { x: crown.x, z: crown.z + crown.r + 6, agl: 0, yaw: 0, speed: 40 });
