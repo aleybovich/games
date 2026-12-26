@@ -7,7 +7,7 @@
 // drawn as far as that kind of plant is drawn at all. What detail adds, the "fine" parts, is a second mesh of the
 // same plants near the eye only; every fine part shrinks into its own middle as its plant nears the end of that
 // range, so the two forms are the same silhouette throughout and nothing pops. A ring's plants thin out toward its
-// edge the same way: each has a number, and stands only where the ring is still denser than that.
+// edge the same way: each has a number, and stands only where the ring is still denser than that (scenery-crops.js).
 import { THREE } from './three.js';
 import { ENV_GLSL, CLOUD_GLSL, envUniform } from './env.js';
 import { SHADOW_CASTER_M } from '../model/shadow-fit.js';
@@ -27,9 +27,9 @@ attribute vec3 aCentre;    // the middle of the part this corner belongs to
 uniform vec4 uFade;        // the whole plant grows in between x and y metres from the eye, shrinks away between z and w
 uniform vec4 uFine;        // x, y: its fine parts shrink into their middles between these; z: a tree's sway; w: brightness
 #ifdef RING
-attribute float aSeed;     // this plant's own number: it stands where the ring's density is over it
+// (a plant's own number, 0..1, rides in the fourth place of its matrix's first column: it stands where the ring's density is over it)
 uniform vec4 uThin;        // the ring's middle x, z; every plant stands within z metres of it, none beyond w
-uniform vec4 uWind;        // the way the wind blows (x, z), where its wave is at the ring's mesh, how far a metre-high stalk bends
+uniform vec4 uWind;        // the way the wind blows (x, z), how far its wave has run (radians), how far a metre-high stalk bends
 #endif
 varying vec3 vWorld;
 varying vec3 vNormal;
@@ -43,7 +43,7 @@ void main(){
   float k=clamp((d-uFade.x)/(uFade.y-uFade.x),0.0,1.0)*(1.0-clamp((d-uFade.z)/(uFade.w-uFade.z),0.0,1.0));
 #ifdef RING
   float dense=1.0-clamp((distance(origin.xz,uThin.xy)-uThin.z)/(uThin.w-uThin.z),0.0,1.0);
-  k*=clamp((dense*dense-aSeed)/${THIN_EDGE.toFixed(2)},0.0,1.0);
+  k*=clamp((dense*dense-instanceMatrix[0].w)/${THIN_EDGE.toFixed(2)},0.0,1.0);
 #endif
   k=k*k*(3.0-2.0*k);
   float fine=1.0-clamp((d-uFine.x)/(uFine.y-uFine.x),0.0,1.0);
@@ -62,7 +62,7 @@ void main(){
 #ifdef RING
   // a stalk bends downwind, more the higher up: a steady lean, a wave that runs with the wind, a flutter of its own
   float high=local.y-at.y;
-  float wave=sin(uWind.z+dot(at.xz,uWind.xy)*0.45)+0.4*sin(TIME*2.9+at.x*1.7+at.z*2.3);
+  float wave=sin(uWind.z-dot(origin.xz,uWind.xy)*0.45)+0.4*sin(TIME*2.9+instanceMatrix[0].w*6.3);
   local.xz+=uWind.xy*(uWind.w*high*high*(0.5+0.5*wave));
 #endif
   vec3 c=aColor.rgb*aColor.rgb*uFine.w;
@@ -159,13 +159,14 @@ export function makeFloraMaterial(options = {}) {
 
 /** The emitter's arrays as a geometry: colours and normals as bytes, the fine mark in the colour's fourth. */
 export function floraGeometry(build, options) {
-  return geometryOf(floraMesh(build, options));
+  return meshGeometry(floraMesh(build, options));
 }
 /** A plant's hull (flora-kit.js: floraHull) as a geometry: the same lists, so the same material draws it. */
 export function hullGeometry(build, options) {
-  return geometryOf(floraHull(build, options));
+  return meshGeometry(floraHull(build, options));
 }
-function geometryOf(mesh) {
+/** Any lists of that kind as a geometry. */
+export function meshGeometry(mesh) {
   const n = mesh.vertices;
   const colour = new Uint8Array(n * 4), normal = new Int8Array(n * 4);
   for (let i = 0; i < n; i++) {
@@ -216,7 +217,7 @@ export function crownLump() {
     corner(2 + s, x * 1.12, 0.56, z * 1.12, x * 0.85, 0.5, z * 0.85, 0.66);
     mesh.index.set([0, next, 2 + s, 1, 2 + s, next], s * 6);
   }
-  return geometryOf(mesh);
+  return meshGeometry(mesh);
 }
 
 /** Every kind of tree in every variant, one unit tall: `which` 'body' (the distant form) or 'fine' (what detail adds). */
@@ -233,23 +234,15 @@ export function treeGeometries(which) {
 /**
  * A ring: up to `capacity` instances of each of `geometries`, drawn with one material round a middle that follows
  * the eye. fill(ring, x, z) is asked for everything within ring.reachM of a new middle whenever the middle has
- * moved stepM, and answers by calling ring.put for each; it returns false, having put nothing, when it could not
- * say yet (the ring is then asked again next frame). seeded: each plant carries a number of its own (aSeed);
- * casts: the plants throw shadows.
+ * moved stepM, and answers by calling ring.put (or ring.copy) for each; it returns false, having put nothing, when it could not
+ * say yet (the ring is then asked again next frame). casts: the plants throw shadows.
  */
-export function makeRing(scene, { geometries, material, capacity, reachM, stepM, fill, seeded = false, casts = false }) {
-  const meshes = geometries.map(shared => {
-    // (a ring's mesh has its own copy of the geometry's lists: each carries its own plants' numbers)
-    const geometry = seeded ? shared.clone() : shared;
+export function makeRing(scene, { geometries, material, capacity, reachM, stepM, fill, casts = false }) {
+  const meshes = geometries.map(geometry => {
     const mesh = new THREE.InstancedMesh(geometry, material, capacity);
     mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
-    if (seeded) {
-      geometry.setAttribute('aSeed', new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1));
-      geometry.getAttribute('aSeed').setUsage(THREE.DynamicDrawUsage);
-      geometry.userData.triangles = shared.userData.triangles;
-    }
     mesh.matrixAutoUpdate = false;
     mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), reachM + RING_SPHERE_M);
     mesh.count = 0;
@@ -260,19 +253,28 @@ export function makeRing(scene, { geometries, material, capacity, reachM, stepM,
     scene.add(mesh);
     return mesh;
   });
-  const ring = { meshes, material, capacity, reachM, stepM, fill, seeded, x: Infinity, z: Infinity, y: 0, stale: true, warm: true, on: true, counts: new Int32Array(geometries.length), instances: 0, triangles: 0, put: null };
+  const ring = { meshes, material, capacity, reachM, stepM, fill, x: Infinity, z: Infinity, y: 0, stale: true, warm: true, on: true, counts: new Int32Array(geometries.length), instances: 0, triangles: 0, put: null, copy: null };
   /** One plant into mesh `slot`: where, its three stretches, its turn, its tint, its number. */
-  ring.put = (slot, x, y, z, sx, sy, sz, turn, r, g, b, seed) => {
+  ring.put = (slot, x, y, z, sx, sy, sz, turn, r, g, b, seed = 0) => {
     const at = ring.counts[slot];
     if (at >= capacity) return;
     const mesh = meshes[slot], m = mesh.instanceMatrix.array, c = mesh.instanceColor.array;
     const cos = Math.cos(turn), sin = Math.sin(turn), o = at * 16;
-    m[o] = cos * sx; m[o + 1] = 0; m[o + 2] = -sin * sx; m[o + 3] = 0;
+    m[o] = cos * sx; m[o + 1] = 0; m[o + 2] = -sin * sx; m[o + 3] = seed;
     m[o + 4] = 0; m[o + 5] = sy; m[o + 6] = 0; m[o + 7] = 0;
     m[o + 8] = sin * sz; m[o + 9] = 0; m[o + 10] = cos * sz; m[o + 11] = 0;
     m[o + 12] = x - ring.x; m[o + 13] = y - ring.y; m[o + 14] = z - ring.z; m[o + 15] = 1;
     c[at * 3] = r; c[at * 3 + 1] = g; c[at * 3 + 2] = b;
-    if (seeded) mesh.geometry.getAttribute('aSeed').array[at] = seed;
+    ring.counts[slot] = at + 1;
+  };
+  /** One plant as another mesh has it: its matrix (from `o` of the list `from`) and colour, its foot (ex, ez) from the ring's middle and y high. */
+  ring.copy = (slot, from, o, colours, co, ex, y, ez) => {
+    const at = ring.counts[slot];
+    if (at >= capacity) return;
+    const m = meshes[slot].instanceMatrix.array, c = meshes[slot].instanceColor.array, q = at * 16;
+    for (let i = 0; i < 12; i++) m[q + i] = from[o + i];
+    m[q + 12] = ex; m[q + 13] = y - ring.y; m[q + 14] = ez; m[q + 15] = 1;
+    c[at * 3] = colours[co]; c[at * 3 + 1] = colours[co + 1]; c[at * 3 + 2] = colours[co + 2];
     ring.counts[slot] = at + 1;
   };
   return ring;
@@ -330,7 +332,6 @@ export function updateRing(ring, x, y, z) {
     mesh.updateMatrixWorld(true);
     send(mesh.instanceMatrix, count * 16);
     send(mesh.instanceColor, count * 3);
-    if (ring.seeded) send(mesh.geometry.getAttribute('aSeed'), count);
     ring.instances += count;
     ring.triangles += count * mesh.geometry.userData.triangles;
   }
