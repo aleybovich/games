@@ -33,6 +33,8 @@ export function shapeGeometry(at) {
   geometry.setAttribute('position', new THREE.BufferAttribute(mesh.position, 3));
   geometry.setAttribute('normal', new THREE.BufferAttribute(mesh.normal, 4, true));
   geometry.setAttribute('aColor', new THREE.BufferAttribute(mesh.colour, 4, true));
+  geometry.setAttribute('aBack', new THREE.BufferAttribute(mesh.back, 4, true));
+  geometry.setAttribute('aBackColor', new THREE.BufferAttribute(mesh.backColour, 4, true));
   geometry.setAttribute('aRoom', new THREE.BufferAttribute(mesh.room, 2));
   geometry.setIndex(new THREE.BufferAttribute(mesh.vertices <= SHORT_MOST ? new Uint16Array(mesh.index) : mesh.index, 1));
   const b = boundsOfShape(at);

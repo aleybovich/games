@@ -15,6 +15,8 @@
 // of our own (a square bar, a lump of leaves), and the one function that turns a list into corners and faces for
 // the picture (engine/scenery-parts.js) and for the tests that hold the picture to the solids. Pure.
 
+/** How narrow a face is, as the fourth number of what lies behind it says it (meshOf's back): metres for each step. */
+export const NARROW_METRES = 0.005;
 export const TAGS = ['body', 'open', 'glass', 'fine'];
 /** What a corner of the picture is, for the shader: 0 nothing special, 1..3 one of a shape's washes, 4 painted by its room, 5 glass. */
 export const GROUP = { wash: 1, paint: 4, glass: 5 };
@@ -214,6 +216,102 @@ export function cutParts(list, axis, cuts, origins) {
   return strips;
 }
 
+// ---- what lies behind a thin part
+
+// A glazing bar, a roof's rib, a moulding: from far enough off it is narrower than a pixel, and a pixel that
+// happens to fall on it is a dot. So every face knows how narrow it is, and what it lies on: the picture lets it
+// take that surface's colour and light as it comes near a pixel's width (engine/scenery-shader.js), and only then.
+const NARROW_MOST_M = 0.6;            // a face at least this wide never fades
+const SLAB = 2.5;                     // the edge of a slab (a part this many times wider than the edge) is seen as the slab is
+const BACK_REACH_M = 0.3;             // a part lies on a surface that is no further behind it than this
+const BACK_MIN_M = 0.45;              // and that is at least this wide, or four times as wide as the face itself
+const BACK_LEAST_M = 0.2;             // a surface narrower than this has nothing lying on it
+const SAME_COLOUR = 0.6;              // a part of its surface's own colour is told from it by the light alone: it counts as this much of its width
+const RING_MOST_M = 0.2;              // a ring wider than this is a wall with a window in it
+const RING_COVER = 0.45;              // a board with this much of its front covered by a smaller one (a pane in its frame) shows as a ring
+
+/** The two sides of a flat piece (its longest edge, and its area over that): [narrow, long]. */
+function sidesOf(points) {
+  let long = 0, nx = 0, ny = 0, nz = 0;
+  const p = points[0];
+  for (let k = 0; k < points.length; k++) {
+    const a = points[k], b = points[(k + 1) % points.length];
+    long = Math.max(long, Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]));
+    if (k < 1 || k + 1 >= points.length) continue;
+    const ux = a[0] - p[0], uy = a[1] - p[1], uz = a[2] - p[2], wx = b[0] - p[0], wy = b[1] - p[1], wz = b[2] - p[2];
+    nx += uy * wz - uz * wy; ny += uz * wx - ux * wz; nz += ux * wy - uy * wx;
+  }
+  const narrow = Math.hypot(nx, ny, nz) / 2 / (long || 1);
+  return narrow < long ? [narrow, long] : [long, narrow];
+}
+const cellOf = (x, y) => Math.floor(x / BUCKET_M) * 4096 + Math.floor(y / BUCKET_M);
+/** The surfaces of a list a thin part may lie on: every flat face that is not narrow, filed in squares of x and y. */
+function fileSurfaces(list) {
+  const cells = new Map();
+  function file(points, n, part, sheet) {
+    const narrow = sidesOf(points)[0];
+    if (narrow < BACK_LEAST_M) return;
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const p of points) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
+    const surface = { points, n, part, sheet, narrow, d: n[0] * points[0][0] + n[1] * points[0][1] + n[2] * points[0][2] };
+    for (let s = Math.floor((x0 - BACK_REACH_M) / BUCKET_M); s <= Math.floor((x1 + BACK_REACH_M) / BUCKET_M); s++) {
+      for (let t = Math.floor((y0 - BACK_REACH_M) / BUCKET_M); t <= Math.floor((y1 + BACK_REACH_M) / BUCKET_M); t++) {
+        const key = s * 4096 + t, cell = cells.get(key);
+        if (cell) cell.push(surface); else cells.set(key, [surface]);
+      }
+    }
+  }
+  for (const part of list) {
+    if (part.shape === 'box' && !part.yaw) {
+      const b = part.filed, size = part.size;
+      for (let axis = 0; axis < 3; axis++) {
+        const i = (axis + 1) % 3, j = (axis + 2) % 3;
+        if (Math.min(size[i], size[j]) < BACK_LEAST_M) continue;
+        for (const dir of [-1, 1]) {
+          const n = [0, 0, 0], at = b[dir > 0 ? axis + 3 : axis];
+          n[axis] = dir;
+          file([[b[i], b[j]], [b[i + 3], b[j]], [b[i + 3], b[j + 3]], [b[i], b[j + 3]]].map(([u, v]) => { const p = [0, 0, 0]; p[axis] = at; p[i] = u; p[j] = v; return p; }), n, part, false);
+        }
+      }
+    } else if (part.shape === 'face') {
+      const [a, c, e] = part.points;
+      const ux = c[0] - a[0], uy = c[1] - a[1], uz = c[2] - a[2], wx = e[0] - a[0], wy = e[1] - a[1], wz = e[2] - a[2];
+      const n = [uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx], l = Math.hypot(n[0], n[1], n[2]);
+      if (l > 1e-9) file(part.points, [n[0] / l, n[1] / l, n[2] / l], part, true);
+    }
+  }
+  return cells;
+}
+/** True when a point of a flat piece's plane lies in it, or no further than `margin` outside. */
+function overPiece(points, n, x, y, z, margin) {
+  let sign = 0;
+  for (let k = 0; k < points.length; k++) {
+    const a = points[k], b = points[(k + 1) % points.length];
+    const ex = b[0] - a[0], ey = b[1] - a[1], ez = b[2] - a[2], l = Math.hypot(ex, ey, ez);
+    if (l < 1e-9) continue;
+    const px = x - a[0], py = y - a[1], pz = z - a[2];
+    const side = (n[0] * (ey * pz - ez * py) + n[1] * (ez * px - ex * pz) + n[2] * (ex * py - ey * px)) / l;
+    if (Math.abs(side) <= margin) continue;
+    if (sign && Math.sign(side) !== sign) return false;
+    sign = Math.sign(side);
+  }
+  return true;
+}
+/** The nearest surface behind a point (of a narrow face `narrow` wide, of the part `self`), or null. */
+function surfaceBehind(surfaces, self, x, y, z, narrow) {
+  const least = Math.min(BACK_MIN_M, narrow * 4);
+  let best = null, near = BACK_REACH_M;
+  for (const s of surfaces.get(cellOf(x, y)) || []) {
+    if (s.part === self || s.narrow < least) continue;
+    let away = s.n[0] * x + s.n[1] * y + s.n[2] * z - s.d;
+    if (s.sheet) away = Math.abs(away); else if (away < -0.02) continue;
+    if (away >= near || !overPiece(s.points, s.n, x, y, z, narrow + 0.05)) continue;
+    near = away;
+    best = s;
+  }
+  return best;
+}
+
 // ---- from parts to corners and faces
 
 const squareBox = part => {
@@ -312,25 +410,78 @@ export function roomOf(x, y, z, rooms) {
  * face; at: [x, z] moves it there afterwards; only: [tag, ...] the tags taken (left out: all); strip: the list is
  * one bay of a building put together from strips (cutParts): see below }.
  * Returns { position: Float32Array (x, y, z), normal: Int8Array (x, y, z, 0: each -127..127), colour: Uint8Array
- * (r, g, b, group), room: Int16Array (bay, storey), index: Uint32Array, vertices, triangles }.
+ * (r, g, b, group), room: Int16Array (bay, storey), back: Int8Array (the normal of what a narrow face lies on, then
+ * how narrow the face is, in steps of NARROW_METRES: 0 for one that never fades), backColour: that surface's
+ * colour, as colour, index: Uint32Array, vertices, triangles }.
  */
 export function meshOf(list, rule = {}) {
-  const position = [], normal = [], colour = [], room = [], index = [];
-  const strips = fileBoxes(list);
+  const position = [], normal = [], colour = [], room = [], back = [], backColour = [], index = [];
+  const strips = fileBoxes(list), surfaces = fileSurfaces(list);
   const groupOf = new Map();
   (rule.washes || []).forEach((colours, k) => { for (const c of colours) groupOf.set(c, GROUP.wash + k); });
   for (const c of rule.paints || []) groupOf.set(c, GROUP.paint);
   const flip = rule.turned ? -1 : 1, dx = rule.at ? rule.at[0] : 0, dz = rule.at ? rule.at[1] : 0;
   let r = 0, g = 0, b = 0, group = 0, bay = 0, storey = 0;
+  const groupOfPart = part => (part.tag === 'glass' ? GROUP.glass : groupOf.get(part.colour) || 0);
+  let self = null, steps = 0, behind = null, behindPart = null;      // the part being written, how narrow its face is, the normal and the part it fades to
+  /** Says what the face about to be written fades to: `points` its corners, n its normal. */
+  function fades(points, n) {
+    steps = 0; behind = n; behindPart = self;
+    if (group === GROUP.glass) return;
+    let [narrow] = sidesOf(points);
+    let x = 0, y = 0, z = 0;
+    for (const p of points) { x += p[0] / points.length; y += p[1] / points.length; z += p[2] / points.length; }
+    if (self.shape === 'box' && !self.yaw) {
+      const size = self.size, order = [0, 1, 2].sort((i, j) => size[i] - size[j]), axis = [0, 1, 2].find(k => Math.abs(n[k]) > 0.5);
+      if (narrow >= NARROW_MOST_M || axis === order[0]) {
+        // the broad side of a board: narrow only as a ring round what covers most of it
+        const ring = ringOf(axis, n[axis]);
+        if (ring) { narrow = ring; x -= n[0] * size[0]; y -= n[1] * size[1]; z -= n[2] * size[2]; }
+      } else if (size[order[1]] >= SLAB * size[order[0]] && size[order[1]] >= BACK_MIN_M) {
+        // the edge of a slab
+        behind = [0, 0, 0];
+        behind[order[0]] = 1;
+        steps = Math.max(1, Math.round(narrow / NARROW_METRES));
+        if (steps > 127) steps = 0;
+        return;
+      }
+    }
+    if (narrow >= NARROW_MOST_M) return;
+    const found = surfaceBehind(surfaces, self, x, y, z, narrow);
+    if (!found) return;
+    behind = found.n; behindPart = found.part;
+    if (found.part.colour === self.colour) narrow *= SAME_COLOUR;
+    steps = Math.min(127, Math.max(1, Math.round(narrow / NARROW_METRES)));
+  }
+  /** How wide the ring is that shows of a square-on box's side round the boxes that cover most of it; 0 if none do. */
+  function ringOf(axis, dir) {
+    const b0 = self.filed, i = axis === 0 ? 1 : 0, j = axis === 2 ? 1 : 2, probe = b0[dir > 0 ? axis + 3 : axis] + dir * PROBE_M;
+    const w = b0[i + 3] - b0[i], h = b0[j + 3] - b0[j];
+    if (Math.min(w, h) > 4) return 0;
+    let covered = 0;
+    for (let s = Math.floor(b0[0] / BUCKET_M); s <= Math.floor(b0[3] / BUCKET_M); s++) {
+      for (const o of strips.get(s) || []) {
+        if (o === b0 || !(o[axis] < probe && probe < o[axis + 3])) continue;
+        const u = Math.min(o[i + 3], b0[i + 3]) - Math.max(o[i], b0[i]), v = Math.min(o[j + 3], b0[j + 3]) - Math.max(o[j], b0[j]);
+        if (u > 0 && v > 0) covered = Math.max(covered, u * v);
+      }
+    }
+    const wide = (w * h - covered) / (2 * (w + h));
+    return covered > RING_COVER * w * h && wide < RING_MOST_M ? wide : 0;
+  }
   function corner(p, n) {
     position.push(p[0] * flip + dx, p[1], p[2] * flip + dz);
     normal.push(Math.round(n[0] * flip * 127), Math.round(n[1] * 127), Math.round(n[2] * flip * 127), 0);
+    back.push(Math.round(behind[0] * flip * 127), Math.round(behind[1] * 127), Math.round(behind[2] * flip * 127), steps);
+    const c = behindPart.colour;
+    backColour.push((c >> 16) & 255, (c >> 8) & 255, c & 255, groupOfPart(behindPart));
     colour.push(r, g, b, group);
     room.push(bay, storey);
     return position.length / 3 - 1;
   }
   /** A flat face of three or more corners, counter-clockwise seen from where n points. */
   function flat(points, n) {
+    fades(points, n);
     const first = corner(points[0], n);
     for (let k = 1; k < points.length; k++) corner(points[k], n);
     for (let k = 2; k < points.length; k++) index.push(first, first + k - 1, first + k);
@@ -357,6 +508,10 @@ export function meshOf(list, rule = {}) {
   }
   function cyl(part) {
     const a = part.from, e = part.to, f = across(a, e), rad = part.radius, first = position.length / 3;
+    // (a bar's sides are as narrow as the bar, and one piece: the line down its middle says what it lies on)
+    const found = 2 * rad < NARROW_MOST_M && group !== GROUP.glass ? surfaceBehind(surfaces, part, (a[0] + e[0]) / 2, (a[1] + e[1]) / 2, (a[2] + e[2]) / 2, 2 * rad) : null;
+    steps = found ? Math.min(127, Math.max(1, Math.round(2 * rad / NARROW_METRES))) : 0;
+    behind = found ? found.n : f.d; behindPart = found ? found.part : part;
     const ends = [[], []];
     for (let k = 0; k <= SIDES; k++) {
       const t = k / SIDES * Math.PI * 2, cu = Math.cos(t), cw = Math.sin(t);
@@ -386,9 +541,11 @@ export function meshOf(list, rule = {}) {
   for (const part of list) {
     if (rule.only && !rule.only.includes(part.tag)) continue;
     r = (part.colour >> 16) & 255; g = (part.colour >> 8) & 255; b = part.colour & 255;
-    group = part.tag === 'glass' ? GROUP.glass : groupOf.get(part.colour) || 0;
+    group = groupOfPart(part);
+    self = part;
     bay = 0; storey = 0;
-    if (rule.rooms && group >= GROUP.paint) {
+    // (a narrow part may take the look of a pane or a painted front it lies on: it is given the room by its own place)
+    if (rule.rooms) {
       const corners = cornersOfPart(part);
       let x = 0, y = 0, z = 0;
       for (const p of corners) { x += p[0] / corners.length; y += p[1] / corners.length; z += p[2] / corners.length; }
@@ -404,6 +561,7 @@ export function meshOf(list, rule = {}) {
   }
   return {
     position: new Float32Array(position), normal: new Int8Array(normal), colour: new Uint8Array(colour), room: new Int16Array(room),
+    back: new Int8Array(back), backColour: new Uint8Array(backColour),
     index: new Uint32Array(index), vertices: position.length / 3, triangles: index.length / 3,
   };
 }

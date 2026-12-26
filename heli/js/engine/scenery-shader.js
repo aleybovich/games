@@ -8,7 +8,7 @@ import { SHADOW_CASTER_M } from '../model/shadow-fit.js';
 import { textures } from './textures.js';
 import { SHADOW_GLSL, shadowUniforms } from './shadow.js';
 import { CELL_RAND_GLSL, SEEDS, SEED_STEP, STOREY_STEP, BAY_STEP, BAYS_STEP, NEAR_DRAWN_IN_M, TOWN_VERTEX_HEAD, TOWN_VERTEX_TINT, TOWN_VERTEX_BODY, TOWN_FRAGMENT_HEAD, TOWN_FRAGMENT_BODY, TOWN_FRAGMENT_GILT } from './scenery-facade.js';
-import { GROUP } from '../model/parts.js';
+import { GROUP, NARROW_METRES } from '../model/parts.js';
 import { WASHES, PAINTS } from '../model/buildings.js';
 
 const LAMP_MIN_ANGLE = 0.0042;      // a lamp never looks smaller than this (radians, half its glow): about 2.5 pixels at 720p
@@ -76,6 +76,10 @@ ${TOWN_VERTEX_BODY}
   gl_Position=projectionMatrix*viewMatrix*world;
 }`;
 
+// A narrow face of a building model (a glazing bar, a roof's rib, a moulding) takes the colour and the light of what
+// it lies on as it gets smaller than a pixel or two: whole while it is this many pixels wide, gone at this few. Any
+// other way it is a row of dots that come and go as the eye moves.
+const NARROW_WHOLE_PX = 1.1, NARROW_GONE_PX = 0.4;
 const WASH_SLOTS = (GROUP.paint - GROUP.wash) * WASHES;
 // Salts of the numbers a building model draws from its own number: one for a balcony's paint (the windows' are
 // scenery-facade.js's, so a model and its far box light the same rooms).
@@ -103,6 +107,8 @@ const PARTS_PLACE = /* glsl */`
 `;
 const PARTS_VERTEX = /* glsl */`
 attribute vec4 aColor;     // rgb: the colour the part was made in, as the eye sees it; alpha: what it is (model/parts.js GROUP) / 255
+attribute vec4 aBack;      // a narrow face (w: how narrow, 0: not): which way the surface it lies on looks
+attribute vec4 aBackColor; // and that surface's colour, as aColor
 attribute vec2 aRoom;      // glass and painted fronts: the bay and the storey of the room behind (a strip's bay: 0, or -1 on the back wall)
 uniform vec4 uFade;
 uniform vec3 uShape;
@@ -111,11 +117,31 @@ uniform vec3 uPaint[${PAINTS}];
 varying vec3 vWorld;
 varying vec3 vNormal;
 varying vec3 vColor;
-varying vec2 vExtra;       // x: 1 unless burnt out, y: unused
+varying vec2 vExtra;       // x: 1 unless burnt out, y: how much of it is glass (a bar that fades into its pane becomes glass)
 flat varying vec3 vRoom;   // bay, storey, 1 on glass
 flat varying float vSeed;  // the building's own number: a whole number and a half
 ${ENV_GLSL}
 ${CELL_RAND_GLSL}
+/** Which way a face of a stretched, turned, mirrored building looks in the world. */
+vec3 turned(mat4 im,vec3 n){
+  vec3 m0=im[0].xyz;
+  vec3 m1=im[1].xyz;
+  vec3 m2=im[2].xyz;
+  return normalize((modelMatrix*vec4(m0*(n.x/max(dot(m0,m0),1e-6))+m1*(n.y/max(dot(m1,m1),1e-6))+m2*(n.z/max(dot(m2,m2),1e-6)),0.0)).xyz);
+}
+/** A part's colour in this building: its own, washed, or a balcony front's paint. */
+vec3 paintOf(vec4 made,vec2 room,float washes,float own){
+  float group=floor(made.a*255.0+0.5);
+  vec3 c=made.rgb*made.rgb;
+  if(group>${(GROUP.wash - 0.5).toFixed(1)}&&group<${(GROUP.paint - 0.5).toFixed(1)}){
+    float turn=group<${(GROUP.wash + 0.5).toFixed(1)}?1.0:group<${(GROUP.wash + 1.5).toFixed(1)}?${WASHES.toFixed(1)}:${(WASHES * WASHES).toFixed(1)};
+    float pick=mod(floor(washes/turn+0.01),${WASHES.toFixed(1)});
+    c*=uWash[int(group-${GROUP.wash.toFixed(1)})*${WASHES}+int(pick)];
+  }else if(group>${(GROUP.paint - 0.5).toFixed(1)}&&group<${(GROUP.paint + 0.5).toFixed(1)}){
+    c=uPaint[int(cellRand(room,own+${PAINT_SALT.toFixed(1)})*${(PAINTS - 0.001).toFixed(3)})];
+  }
+  return c;
+}
 void main(){
 ${PARTS_PLACE}
   float own=floor(instanceColor.g/${SEED_STEP.toFixed(1)});
@@ -127,24 +153,26 @@ ${PARTS_PLACE}
   // the room behind: a strip's own bay and storey, and where the strip stands (on the back wall the bays are
   // counted from the other end, as the far box counts them)
   vec2 room=vec2(aRoom.x<-0.5?bays+aRoom.x-bay:aRoom.x+bay,aRoom.y+storey);
-  float group=floor(aColor.a*255.0+0.5);
-  vec3 c=aColor.rgb*aColor.rgb;
-  if(group>${(GROUP.wash - 0.5).toFixed(1)}&&group<${(GROUP.paint - 0.5).toFixed(1)}){
-    float turn=group<${(GROUP.wash + 0.5).toFixed(1)}?1.0:group<${(GROUP.wash + 1.5).toFixed(1)}?${WASHES.toFixed(1)}:${(WASHES * WASHES).toFixed(1)};
-    float pick=mod(floor(washes/turn+0.01),${WASHES.toFixed(1)});
-    c*=uWash[int(group-${GROUP.wash.toFixed(1)})*${WASHES}+int(pick)];
-  }else if(group>${(GROUP.paint - 0.5).toFixed(1)}&&group<${(GROUP.paint + 0.5).toFixed(1)}){
-    c=uPaint[int(cellRand(room,own+${PAINT_SALT.toFixed(1)})*${(PAINTS - 0.001).toFixed(3)})];
+  vec3 c=paintOf(aColor,room,washes,own);
+  float glass=step(${(GROUP.glass - 0.5).toFixed(1)}/255.0,aColor.a),pane=glass;
+  vec3 facing=turned(im,normal);
+  if(aBack.w>0.0){
+    float wide=aBack.w*${(127 * NARROW_METRES).toFixed(4)};
+    float fade=1.0-smoothstep(${NARROW_GONE_PX.toFixed(2)},${NARROW_WHOLE_PX.toFixed(2)},wide/max(distance(world.xyz,EYE)*PIXEL_RAD,1e-5));
+    // (single sheets are written either way round: of both faces, the side the eye sees)
+    vec3 b=turned(im,aBack.xyz),toEye=EYE-world.xyz;
+    if(dot(b,toEye)<0.0)b=-b;
+    if(dot(facing,toEye)<0.0)facing=-facing;
+    pane=step(${(GROUP.glass - 0.5).toFixed(1)}/255.0,aBackColor.a);
+    glass=pane*fade;
+    c=mix(c,paintOf(aBackColor,room,washes,own),fade);
+    facing=mix(facing,b,fade);
   }
-  vec3 m0=im[0].xyz;
-  vec3 m1=im[1].xyz;
-  vec3 m2=im[2].xyz;
-  vec3 n=m0*(normal.x/max(dot(m0,m0),1e-6))+m1*(normal.y/max(dot(m1,m1),1e-6))+m2*(normal.z/max(dot(m2,m2),1e-6));
-  vNormal=normalize((modelMatrix*vec4(n,0.0)).xyz);
+  vNormal=normalize(facing);
   vWorld=world.xyz;
   vColor=c*kept;
-  vExtra=vec2(step(0.5,kept),0.0);
-  vRoom=vec3(room,step(${(GROUP.glass - 0.5).toFixed(1)},group));
+  vExtra=vec2(step(0.5,kept),glass);
+  vRoom=vec3(room,pane);
   vSeed=own+0.5;
   gl_Position=projectionMatrix*viewMatrix*world;
 }`;
@@ -229,10 +257,10 @@ void main(){
     float h=cellRand(vRoom.xy,seed);
     float h2=cellRand(vRoom.xy,seed+${SEEDS.toFixed(1)});
     float own=cellRand(vec2(0.0),seed+${(3 * SEEDS).toFixed(1)});
-    base=mix(base,vec3(0.17,0.16,0.13)*vExtra.x+base*(1.0-vExtra.x),step(0.74,h2)*0.55);
-    shine=vExtra.x;
+    base=mix(base,vec3(0.17,0.16,0.13)*vExtra.x+base*(1.0-vExtra.x),step(0.74,h2)*0.55*vExtra.y);
+    shine=vExtra.x*vExtra.y;
     float litShare=clamp(uLook.y*uParts.x*(0.5+1.2*own),0.0,0.95);
-    float lit=step(1.0-litShare,h)*NIGHT*vExtra.x;
+    float lit=step(1.0-litShare,h)*NIGHT*vExtra.x*vExtra.y;
     vec3 lamp=mix(vec3(1.0,0.58,0.26),vec3(1.0,0.80,0.52),h2);
     lamp=mix(lamp,vec3(0.66,0.80,1.0),step(0.90,h2));
     glow=lamp*lit*uLook.z*(0.45+0.55*cellRand(vRoom.xy,seed+${(4 * SEEDS).toFixed(1)}));

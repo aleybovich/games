@@ -2,7 +2,7 @@
 // lost but what can never be seen.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { makeAdd, partsOf, meshOf, trianglesAsMade, boundsOf, bar, ball, roomOf, cutParts, OPEN, GROUP } from '../../js/model/parts.js';
+import { makeAdd, partsOf, meshOf, trianglesAsMade, boundsOf, bar, ball, roomOf, cutParts, OPEN, GROUP, NARROW_METRES } from '../../js/model/parts.js';
 
 test('a box, a sheet and a bar become the triangles their maker counts', () => {
   const list = partsOf(add => {
@@ -115,4 +115,48 @@ test('a strip\'s windows on a long wall are told front from back, whichever bay 
   }), { rooms, strip: true });
   assert.deepEqual([...mesh.room.slice(0, 2)], [0, 1]);
   assert.deepEqual([...mesh.room.slice(-2)], [-1, 1]);
+});
+
+test('a narrow face knows how narrow it is and what it lies on; a broad one, a pane and one in the air never fade', () => {
+  const back = list => {
+    const mesh = meshOf(list);
+    const faces = [];
+    for (let v = 0; v < mesh.vertices; v += 4) faces.push({ n: [...mesh.normal.slice(v * 4, v * 4 + 3)].map(k => Math.round(k / 127) + 0), narrow: mesh.back[v * 4 + 3] * NARROW_METRES, to: [...mesh.back.slice(v * 4, v * 4 + 3)].map(k => Math.round(k / 127) + 0), c: mesh.colour[v * 4], bc: mesh.backColour[v * 4], group: mesh.backColour[v * 4 + 3] });
+    return faces;
+  };
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 0.006, `${a} is not ${b}`);
+  const wall = add => add.box(0, 3, 0, 8, 6, 4, 0x100000, 'body');
+  // a moulding on a wall: its front and its edges fade to the wall and are lit as the wall is
+  const moulding = back(partsOf(add => { wall(add); add.box(0, 3, 2.05, 3, 0.12, 0.1, 0x900000, 'fine'); }));
+  const front = moulding.find(f => f.c === 0x90 && f.n[2] === 1), top = moulding.find(f => f.c === 0x90 && f.n[1] === 1);
+  near(front.narrow, 0.12); near(top.narrow, 0.1);
+  for (const f of [front, top]) assert.deepEqual([f.bc, f.to], [0x10, [0, 0, 1]]);
+  assert.ok(moulding.filter(f => f.c === 0x10).every(f => f.narrow === 0), 'the wall never fades');
+  // a glazing bar on a pane in a frame: the bar fades to the pane, the ring of frame that shows to the wall
+  const window = back(partsOf(add => {
+    wall(add);
+    add.box(0, 3, 2.05, 1.4, 1.6, 0.1, 0x900000, 'open');
+    add.box(0, 3, 2.11, 1.2, 1.4, 0.04, 0x500000, 'glass');
+    add.box(0, 3, 2.14, 0.06, 1.4, 0.04, 0x900000, 'fine');
+  }));
+  const [ring, stick] = window.filter(f => f.c === 0x90 && f.n[2] === 1);
+  assert.ok(ring.narrow > 0.07 && ring.narrow < 0.11, `a ring ${ring.narrow} m wide`);
+  assert.equal(ring.bc, 0x10);
+  near(stick.narrow, 0.06);
+  assert.deepEqual([stick.bc, stick.group], [0x50, GROUP.glass]);
+  assert.ok(window.filter(f => f.c === 0x50).every(f => f.narrow === 0), 'a pane never fades');
+  // a rail in the air, and a slab: the rail stays, the slab's edge is seen as the slab
+  const loose = back(partsOf(add => { wall(add); add.box(0, 3, 4, 3, 0.1, 0.1, 0x900000, 'fine'); add.box(0, 9, 0, 3, 0.1, 3, 0x700000, 'fine'); }));
+  assert.ok(loose.filter(f => f.c === 0x90).every(f => f.narrow === 0));
+  const edge = loose.find(f => f.c === 0x70 && f.n[0] === 1);
+  assert.deepEqual([edge.bc, edge.to], [0x70, [0, 1, 0]]);
+  near(edge.narrow, 0.1);
+  // a rib of a pitched roof's own colour lies on the roof, and fades sooner: only the light tells it from the roof
+  const roof = back(partsOf(add => {
+    add.face(0x300000, 'body', [-4, 4, 3], [4, 4, 3], [4, 7, 0], [-4, 7, 0]);
+    bar(add, [0, 4, 3], [0, 7, 0], 0.1, 0x300000);
+  }));
+  const ribs = roof.filter(f => f.narrow > 0 && Math.abs(f.n[0]) === 1);
+  assert.equal(ribs.length, 2);
+  for (const f of ribs) { assert.deepEqual(f.to, [0, 1, 1]); near(f.narrow, 0.06); }
 });
