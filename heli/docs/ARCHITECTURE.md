@@ -342,13 +342,22 @@ picture each frame, and three.js's own materials read it the library's way (a mo
 the same picture (a `sampler2DShadow`: one look is four compared texels, the soft setting takes four looks) and
 the same matrix. The ground takes shadows and throws none. The picture covers a circle of ground whose middle
 lies ahead of the camera; `model/shadow-fit.js` fits the box from the sun round it (flat when the sun is low, so
-the long evening shadows keep their sharpness) and moves it only in whole texels, so edges stand still in
-flight. Shadows fade out over the circle's last fifth; beyond it the helicopter's old soft disc is still
-painted (`cover` says where). A thing with a vertex shader of its own needs `customDepthMaterial`: a scenery
+the long evening shadows keep their sharpness) and moves it only in whole texels, so a shadow's edge does not
+crawl as the helicopter flies. The texels are counted from an anchor near the circle (a point of a 512 m grid,
+kept until the circle is 384 m from it), not from the world's origin: the texel grid turns with the sun, and
+turned about a point 100 km away it would swing by metres each time `loop.js` moves the sun on (once a second);
+about the anchor the same step shifts it by a small fraction of a texel. Two things still move an edge by up to
+a texel, at once and all together: a new anchor (about every half kilometre flown) and, over minutes, the sun
+itself. Shadows fade out over the circle's last fifth; beyond it, and for a helicopter flying above the box's
+top (`SHADOW_CASTER_M`, 400 m over the ground), the helicopter's old soft disc is painted instead (`cover` says
+where the real shadows are). A thing with a vertex shader of its own needs `customDepthMaterial`: a scenery
 material carries one in `userData.depth` (the same shrinking and swaying, nothing else). What is drawn into the
 picture is picked by `scenery.js: flagCasters` (tiles and sites that can shade the circle, given how long
-shadows are now), again whenever the circle has moved 25 m. With no sun (night, deep dusk: `env.sunUp`) or with
-shadows switched off the pass is not run at all and every shader skips its looks (`uShadowAt.w` is 0).
+shadows are now), again whenever the circle has moved 25 m. With no sun (night, deep dusk, a sky too overcast
+for the sun to throw a shadow: `env.sunUp`) or with shadows switched off the pass is not run at all and the
+game's own shaders skip their looks (`uShadowAt.w` is 0). three.js's own materials (the models) still take
+theirs, of a picture that is no longer drawn, at a strength of nothing (`light.shadow.intensity` 0): a few
+looks on the few pixels a model covers, left so that no material is compiled again at dusk.
 
 The ground is `terrain.js`: nested grids round the camera, each twice as coarse, heights read from
 the height picture in the vertex shader. A ring's odd vertices slide onto the even ones near its
@@ -357,7 +366,12 @@ edge, where it meets the next ring, so there are no cracks. The fragment shader 
 **The pattern of the country** is `model/pattern.js`, and the shader and the planter both follow it. The land is
 cut into districts about 3.6 km across (the cells round scattered points: `districtAt`). Each district has its
 own direction, its own size of field block (380 to 620 m, up to twice as long as wide) and its own numbering of
-blocks, so fields lie at every angle and no stretch is ruled like the next; about one district in nine is
+blocks, so fields lie at every angle and no stretch is ruled like the next. A district's axes turn about its
+own middle (`midX`, `midZ`), and its direction is made without a cosine or a sine (one hashed number `a` gives
+the direction `(1 − a, a)`, made one long): what the planter works out in JavaScript and what a phone's
+graphics chip works out per pixel must agree to well under a metre for a tree to stand on its painted belt, and
+a chip's cosine may be a little off, which about the world's origin, 100 km away, would be tens of metres;
+about the middle, never more than 3.6 km away, it is nothing. About one district in nine is
 irrigated: square blocks with a circle in each. A block is cut into one to three strips, each a crop of its own
 (the hash table, read as a texture by the shader and by `hashAt` in the planter). A belt of trees stands on some
 block edges (`beltOnLowU`, `beltOnLowV`), a track runs along every edge, and a strip of grass with a track
@@ -371,9 +385,23 @@ ground from one generated detail picture laid twice (along the rows, and across 
 tracks with two ruts. Everything thin is drawn by how much of the pixel it covers (`cover1`), measured along the
 district's own axes, so a belt or a track that runs away from the eye stays a line to the horizon and one that
 lies across the view melts into its field without flickering. A belt beyond the reach of the real shadows gets
-its long shadow painted across the field from the sun's direction. Texture looks per ground pixel: 23 for land
-(4 map layers, the field's middle, 7 noise, 5 hash, 2 detail, 3 cloud, 1 shadow or 4 on the soft setting), 5
-more on water, and one whole-number look at the roads' table (more only beside a road).
+its long shadow painted across the field from the sun's direction.
+
+What the ground costs is held down three ways, all by real branches on values that change slowly across the
+screen. Under solid water none of the land is worked out (`if(water<0.999)` round everything from `districtAt`
+to the road paint). Beyond 2.5 km the fine looks (the 5 to 9 m noise, both detail looks) are replaced by their
+means, fading over the 700 m before. And `terrain.js: setGroundDetail(level)` sets a uniform, with no
+recompiling: 1 is everything, 0 is the lite ground, without the finest noise, the second detail look, the
+combine's bands, the clouds' finest pattern (`cloudFieldCoarse`) and the furrows' own shading. The town plots
+and lamps are worked out only where there is a town (`if(built>0.0)`). A look taken inside such a branch cannot
+leave the choice of the picture's copy to the chip (it chooses by comparing with the next pixel, which may not
+have come the same way), so the footprint is measured before the branch and handed to `lookIn`, which reads one
+named copy (`textureLod`); for the detail picture it reads up to 1.5 times sharper along a long thin footprint,
+which stands in for anisotropic filtering (no texture of the ground asks for that). Texture looks per pixel of
+near land with everything on: 23 (4 map layers, the field's middle, 8 noise, 4 hash, 2 detail, 3 cloud, 1 shadow
+or 4 on the soft setting), one more in a town and one beside a road; 19 beyond 2.5 km; 18 on the lite ground;
+18 on open water (the map, 5 noise, cloud and shadow, 5 of the water's own); and one whole-number look at the
+roads' table on land (more only beside a road).
 
 **Roads and railways** (`model/roads.js`, `map.roads`). The lines of `lines.json` are laid on the ground with
 their corners rounded into short pieces (about 3,700 of them), and a table of cells some 250 m a side lists the
@@ -386,8 +414,11 @@ a town the verge is pavement out to where houses may stand) and a railway (bank,
 that also lie across a road at a level crossing), each by how much of the pixel it covers across its own
 direction, so both stay thin clean lines to the horizon. Nothing is drawn as geometry and nothing can fight the
 ground for depth. A road ends where the water begins; `findCrossings` walks every line for its water
-crossings, and `scenery-sites.js: buildCrossings` stands a plain low bridge on each (a girder bridge with track
-for a railway), so no line ends at a bank. The two named bridges stand on the road's own crossing: the
+crossings, and `scenery-sites.js: planCrossings` plans a plain low bridge on each of up to 3 km (a girder bridge
+with track for a railway); `scenery.js` builds one, a frame, when the eye first comes within sight of it, so the
+eighty-odd of them cost nothing at the start. Two lines do end at a bank, because the baked map has water where
+the real line has land: the road along the spit at Zatoka (9 km) and the railway across the bay beside Odesa
+port (7 km). The two named bridges stand on the road's own crossing: the
 Varvarivskyi bridge (its place in `places.js` is that crossing) and the ruin at Antonivka. The planter keeps
 every tree and house off the lines (`keptOut` asks `roads.clear`), and stands a line of trees beside most
 stretches of road and railway (`roadsideStands`: stretches of 260 m, each side its own, each stretch one kind of
