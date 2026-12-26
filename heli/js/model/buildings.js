@@ -322,13 +322,18 @@ function stripsOf(kind, floors, bays) {
   return known;
 }
 
+/** The storeys (for a point tower: the bays) the real towns' buildings have, by kit (data/towns.bin). */
+const STANDING = { khrush: [2, 3, 4, 5], slab: [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], tower: [3, 4, 5, 6, 7, 8], oldRow: [1, 2, 3, 4, 5, 6] };
 /**
  * The shapes the towns are built of, as their places in SHAPES, so that the picture can make them ready before the
- * first flight (engine/scenery.js readyTowns). A building with other storeys or bays than its kind's usual ones
- * has its strips made when it first comes near.
+ * first flight (engine/scenery.js readyTowns). A building with other storeys or bays than any of these has its
+ * strips made when it first comes near.
  */
 export function usualShapes() {
-  for (const kind of Object.keys(KITS)) for (const floors of KITS[kind].usual) stripsOf(kind, floors, KITS[kind].bays);
+  for (const kind of Object.keys(KITS)) {
+    for (const floors of KITS[kind].usual) stripsOf(kind, floors, KITS[kind].bays);
+    for (const count of STANDING[kind] || []) { if (KITS[kind].across) stripsOf(kind, KITS[kind].storeys, count); else stripsOf(kind, count, KITS[kind].bays); }
+  }
   return SHAPES.map((entry, at) => at);
 }
 
