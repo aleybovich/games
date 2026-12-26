@@ -52,8 +52,8 @@ test('a district is the same seen from any point in it, and districtOf gives it 
     const step = Math.min(a.seamM * 0.9, 300), angle = k * 0.7;
     districtAt(x + Math.cos(angle) * step, z + Math.sin(angle) * step, b);
     assert.equal(b.id, a.id);
-    districtOf(a.id, c);
-    for (const key of ['cos', 'sin', 'blockU', 'blockV', 'saltU', 'saltV', 'pivots']) assert.equal(c[key], a[key], key);
+    districtOf(a.ci, a.cj, c);
+    for (const key of ['id', 'midX', 'midZ', 'cos', 'sin', 'blockU', 'blockV', 'saltU', 'saltV', 'pivots']) assert.equal(c[key], a[key], key);
   }
 });
 
@@ -80,6 +80,28 @@ test("a district's axes turn a point there and back", () => {
   const d = districtAt(51234.5, -20987.25, {});
   const u = toU(d, 51234.5, -20987.25), v = toV(d, 51234.5, -20987.25);
   assert.ok(Math.abs(toX(d, u, v) - 51234.5) < 1e-6 && Math.abs(toZ(d, u, v) + 20987.25) < 1e-6);
+});
+
+test('a graphics chip that gets the direction a little wrong still paints a belt within a metre of its trees', () => {
+  // the shader works the direction out by a division and a square root (a few parts in ten million off at
+  // worst); even the error a chip is allowed in sine and cosine, some 2e-4 of a turn's radian, must stay small
+  const d = {}, bent = {};
+  let farthest = 0, worst = 0;
+  for (let k = 0; k < 4000; k++) {
+    const x = (ihash(k, 31) / 2 ** 32 - 0.5) * 250000, z = (ihash(k, 32) / 2 ** 32 - 0.5) * 137000;
+    districtAt(x, z, d);
+    farthest = Math.max(farthest, Math.hypot(x - d.midX, z - d.midZ));
+    const angle = Math.atan2(d.sin, d.cos) + 2e-4;
+    Object.assign(bent, d, { cos: Math.cos(angle), sin: Math.sin(angle) });
+    // where the chip would paint this point's block edge, against where the planter stands the tree
+    worst = Math.max(worst, Math.abs(toU(bent, x, z) - toU(d, x, z)), Math.abs(toV(bent, x, z) - toV(d, x, z)));
+  }
+  assert.ok(farthest < 3600, `no point is farther than a district's width from its middle (${farthest.toFixed(0)} m)`);
+  assert.ok(worst < 1, `the belt moves ${worst.toFixed(2)} m`);
+  // and far from the origin a district's own axes still turn a point there and back to the millimetre
+  const far = districtAt(-120000.25, 64000.5, {});
+  assert.ok(Math.abs(toX(far, toU(far, -120000.25, 64000.5), toV(far, -120000.25, 64000.5)) + 120000.25) < 1e-6);
+  assert.ok(Math.abs(toU(far, far.midX, far.midZ)) < 1e-9 && Math.abs(toV(far, far.midX, far.midZ)) < 1e-9);
 });
 
 test('belts stand on some edges, never in an irrigated district, and the table says the same on every call', () => {

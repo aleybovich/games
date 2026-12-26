@@ -249,6 +249,13 @@ float cloudField(vec2 xz){
   float n=texture2D(tNoise,p/${CLOUD_FIELD_M[0].toFixed(1)}).r*${CLOUD_FIELD_WEIGHTS[0]}+texture2D(tNoise,p/${CLOUD_FIELD_M[1].toFixed(1)}+${CLOUD_FIELD_SHIFT}).g*${CLOUD_FIELD_WEIGHTS[1]}+texture2D(tNoise,p/${CLOUD_FIELD_M[2].toFixed(1)}).a*${CLOUD_FIELD_WEIGHTS[2]};
   return smoothstep(0.80-CLOUD_COVER*0.62,1.05-CLOUD_COVER*0.62,n);
 }
+// the same field without its finest pattern (the pattern's middle value instead): one look fewer, for a ground
+// shader told to go easy (terrain.js: setGroundDetail)
+float cloudFieldCoarse(vec2 xz){
+  vec2 p=xz+CLOUD_SHIFT;
+  float n=texture2D(tNoise,p/${CLOUD_FIELD_M[0].toFixed(1)}).r*${CLOUD_FIELD_WEIGHTS[0]}+texture2D(tNoise,p/${CLOUD_FIELD_M[1].toFixed(1)}+${CLOUD_FIELD_SHIFT}).g*${CLOUD_FIELD_WEIGHTS[1]}+${(0.5 * CLOUD_FIELD_WEIGHTS[2]).toFixed(3)};
+  return smoothstep(0.80-CLOUD_COVER*0.62,1.05-CLOUD_COVER*0.62,n);
+}
 `;
 
 /**

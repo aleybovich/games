@@ -47,16 +47,24 @@ const again = h => { const k = Math.imul(h, 0x9e3779b1); return (k ^ (k >>> 15))
 const SEED_X = new Float64Array(4), SEED_Z = new Float64Array(4), SEED_D = new Float64Array(4);
 
 /**
- * The district a point lies in. Fills and returns `out`: id (a number of its own), cos and sin of the direction
- * its blocks run in, blockU and blockV (a block's size along its two axes, metres), saltU and saltV (what its
- * block numbers are shifted by before they are hashed), pivots (true: irrigated, a circle in every block), seamM
- * (how far the point is from the nearest other district).
+ * The district a point lies in. Fills and returns `out`: ci and cj (which district: the cell its middle was
+ * thrown into), id (a number of its own, for seeding), midX and midZ (its middle: its blocks are counted from
+ * there, and its axes turn about there), cos and sin of the direction its blocks run in, blockU and blockV (a
+ * block's size along its two axes, metres), saltU and saltV (what its block numbers are shifted by before they
+ * are hashed), pivots (true: irrigated, a circle in every block), seamM (how far the point is from the nearest
+ * other district).
+ *
+ * Why the axes turn about the district's own middle and the direction is worked out without sine or cosine: the
+ * shader repeats this sum on the graphics chip, where those two functions may be wrong in the fourth decimal.
+ * About the world's origin, up to 130 km away, that would move a painted belt tens of metres off its trees;
+ * about a middle at most a few kilometres away, with a direction made by dividing two numbers by their length,
+ * it moves it less than a hand's breadth.
  */
 export function districtAt(x, z, out) {
   const gx = x / DISTRICT_M, gz = z / DISTRICT_M;
   const bi = Math.floor(gx - 0.5), bj = Math.floor(gz - 0.5);
   // the four middles round the point; the nearest is the point's district (with this little jitter no other can be)
-  let near = 0, id = 0;
+  let near = 0, ci = 0, cj = 0;
   for (let k = 0; k < 4; k++) {
     const i = bi + (k & 1), j = bj + (k >> 1);
     const h = ihash(i, j);
@@ -64,7 +72,7 @@ export function districtAt(x, z, out) {
     SEED_Z[k] = (j + 0.5 + (((h >>> 8) & 255) / 255 - 0.5) * DISTRICT_JITTER) * DISTRICT_M;
     SEED_D[k] = (x - SEED_X[k]) * (x - SEED_X[k]) + (z - SEED_Z[k]) * (z - SEED_Z[k]);
     if (SEED_D[k] < SEED_D[near]) near = k;
-    if (k === near) id = h;
+    if (k === near) { ci = i; cj = j; }
   }
   // the seam with each of the others is the line halfway between the two middles
   let seamM = Infinity;
@@ -73,16 +81,22 @@ export function districtAt(x, z, out) {
     seamM = Math.min(seamM, (SEED_D[k] - SEED_D[near]) / (2 * Math.hypot(SEED_X[k] - SEED_X[near], SEED_Z[k] - SEED_Z[near])));
   }
   out.seamM = seamM;
-  return districtOf(id, out);
+  return districtOf(ci, cj, out);
 }
 
-/** The same from a district's number alone (everything but seamM). */
-export function districtOf(id, out) {
+/** The same for the district whose middle was thrown into cell (ci, cj): everything but seamM. */
+export function districtOf(ci, cj, out) {
+  const id = ihash(ci, cj);
   const h2 = again(id);
-  const angle = ((id >>> 16) & 255) / 256 * Math.PI / 2;
+  out.ci = ci;
+  out.cj = cj;
   out.id = id;
-  out.cos = Math.cos(angle);
-  out.sin = Math.sin(angle);
+  out.midX = (ci + 0.5 + ((id & 255) / 255 - 0.5) * DISTRICT_JITTER) * DISTRICT_M;
+  out.midZ = (cj + 0.5 + (((id >>> 8) & 255) / 255 - 0.5) * DISTRICT_JITTER) * DISTRICT_M;
+  // somewhere in a quarter turn: the point `across` of the way from (1, 0) to (0, 1), pushed out to the unit circle
+  const across = ((id >>> 16) & 255) / 256, length = Math.hypot(1 - across, across);
+  out.cos = (1 - across) / length;
+  out.sin = across / length;
   out.pivots = ((h2 >>> 8) & 255) < PIVOT_SHARE;
   if (out.pivots) {
     out.blockU = PIVOT_MIN_M + PIVOT_STEP_M * ((((id >>> 24) & 255) * PIVOT_STEPS) >> 8);
@@ -97,10 +111,10 @@ export function districtOf(id, out) {
 }
 
 /** A world point in a district's own axes (u along its blocks' first side, v along the second), and back. */
-export const toU = (d, x, z) => d.cos * x + d.sin * z;
-export const toV = (d, x, z) => -d.sin * x + d.cos * z;
-export const toX = (d, u, v) => d.cos * u - d.sin * v;
-export const toZ = (d, u, v) => d.sin * u + d.cos * v;
+export const toU = (d, x, z) => d.cos * (x - d.midX) + d.sin * (z - d.midZ);
+export const toV = (d, x, z) => -d.sin * (x - d.midX) + d.cos * (z - d.midZ);
+export const toX = (d, u, v) => d.midX + d.cos * u - d.sin * v;
+export const toZ = (d, u, v) => d.midZ + d.sin * u + d.cos * v;
 
 /** True when block (cu, cv) of a district carries a shelterbelt along its low-u edge (the line u = cu * blockU). */
 export function beltOnLowU(d, cu, cv) {
@@ -113,7 +127,9 @@ export function beltOnLowV(d, cu, cv) {
 const glsl = v => (Number.isInteger(v) ? v.toFixed(1) : String(v));
 /**
  * GLSL (ES 3.0: whole-number arithmetic) for a fragment shader: districtAt() as above. Needs nothing else.
- * `turn` comes back as (cos, sin), `block` as (blockU, blockV), `salt` as (saltU, saltV), `pivots` as 0 or 1.
+ * `mid` comes back as the district's middle, `turn` as (cos, sin), `block` as (blockU, blockV), `salt` as
+ * (saltU, saltV), `pivots` as 0 or 1. A point in the district's axes is `turn` applied to (p - mid). No sine or
+ * cosine in here: see districtAt above.
  */
 export const PATTERN_GLSL = /* glsl */`
 uint ihash(ivec2 c){
@@ -121,7 +137,7 @@ uint ihash(ivec2 c){
   h=(h^(h>>13u))*1274126177u;
   return h^(h>>16u);
 }
-void districtAt(vec2 p,out vec2 turn,out vec2 block,out vec2 salt,out float pivots,out float seamM){
+void districtAt(vec2 p,out vec2 mid,out vec2 turn,out vec2 block,out vec2 salt,out float pivots,out float seamM){
   vec2 g=p/${glsl(DISTRICT_M)};
   ivec2 b=ivec2(floor(g-0.5));
   vec2 s[4];
@@ -145,8 +161,9 @@ void districtAt(vec2 p,out vec2 turn,out vec2 block,out vec2 salt,out float pivo
   }
   uint h2=id*0x9e3779b1u;
   h2=h2^(h2>>15u);
-  float angle=float((id>>16u)&255u)/256.0*1.5707963;
-  turn=vec2(cos(angle),sin(angle));
+  float across=float((id>>16u)&255u)/256.0;
+  turn=normalize(vec2(1.0-across,across));
+  mid=s1;
   pivots=((h2>>8u)&255u)<${PIVOT_SHARE}u?1.0:0.0;
   uint size=(id>>24u)&255u;
   if(pivots>0.5){

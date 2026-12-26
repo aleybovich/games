@@ -2,6 +2,7 @@
 // sun, sky light, cloud shadows and haze), with windows drawn on walls, and a second one for lamps seen from afar.
 import { THREE } from './three.js';
 import { ENV_GLSL, CLOUD_GLSL, envUniform } from './env.js';
+import { SHADOW_CASTER_M } from '../model/shadow-fit.js';
 import { textures } from './textures.js';
 import { SHADOW_GLSL, shadowUniforms } from './shadow.js';
 
@@ -183,7 +184,9 @@ void main(){
   float soft=HELI_R+up*0.035;
   float cover;
   sunlit*=sunShadow(vWorld,N,uLook.w,0.12,cover);
-  sunlit*=1.0-0.72*(1.0-cover)*step(0.0,up)*(1.0-smoothstep(soft*0.45,soft*1.15,off))*exp(-max(up,0.0)/900.0);
+  // (the real shadows reach up only so far: above that height the helicopter's is the disc again)
+  float realHeli=cover*(1.0-smoothstep(${(SHADOW_CASTER_M * 0.8).toFixed(1)},${(SHADOW_CASTER_M * 0.97).toFixed(1)},toHeli.y));
+  sunlit*=1.0-0.72*(1.0-realHeli)*step(0.0,up)*(1.0-smoothstep(soft*0.45,soft*1.15,off))*exp(-max(up,0.0)/900.0);
   float nl=max((dot(N,SUN_DIR)+uLook.x)/(1.0+uLook.x),0.0);
   vec3 light=SUN_COL*nl*sunlit+AMB_SKY*(0.55+0.45*N.y)+AMB_GROUND;
   vec3 col=base*light+glow;
