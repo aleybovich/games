@@ -1,5 +1,5 @@
 // Every screen that is not the flight view or the map: title, mission list, briefing, pause, settings, how to fly,
-// debrief, the replay bar, loading and "cannot run here". A screen never changes the game: it emits a `cmd:...` on
+// debrief, the replay bar, loading and "cannot run here" (the pages of "how to fly" are ui/help-ui.js). A screen never changes the game: it emits a `cmd:...` on
 // the bus and game/flow.js does it. Which screen is up is worked out from the game's own state (`game.mode`,
 // `game.paused`, whether the map is open), so no order of events can leave two of them up, or none.
 import { IS_TOUCH } from '../engine/gfx.js';
@@ -13,6 +13,7 @@ import { game } from '../game/state.js';
 import { on, emit } from '../game/bus.js';
 import { $, el, fill, fmt, fmtClock } from './dom.js';
 import { isMapOpen } from './map-ui.js';
+import { helpBody, helpShown, helpHidden } from './help-ui.js';
 
 const CONFIRM_MS = 3500;             // how long "press again" waits
 const MIN_REWIND_S = 1;              // less history than this is not worth a replay
@@ -144,56 +145,16 @@ function settingRow(setting) {
   return el('div', 'tog', [el('span', '', words), el('div', 'segs', segs, { role: 'group', 'aria-label': setting.name })]);
 }
 
-/* ---------- how to fly ---------- */
-// a word between square brackets is drawn as a key or a button
-function withKeys(text) {
-  return text.split(/\[([^\]]+)\]/).map((part, i) => (i % 2 ? el('kbd', '', part) : part));
-}
-const HOW_TOUCH = [
-  ['The stick', 'Put a thumb down anywhere on the view and drag: the stick appears under it. Left and right turn, up speeds up, down slows down. Let go and it holds the speed you had. It turns tighter the slower it flies: slow down to come round fast.'],
-  ['Climb and descend', 'Hold [▲] or [▼]. Let go and it holds the height. To take off, hold [▲] once the rotor is up to speed.'],
-  ['The gun', 'Hold [Gun]. The turret follows your target and aims ahead of it. Good inside 1.6 km; it overheats after about four seconds, so fire in bursts.'],
-  ['Missiles', 'Point the nose near the target, wait for LOCK, tap [Msl]. The right one is chosen for you: an R-60 for anything that flies, a Shturm for ground and sea targets. Keep a Shturm\'s target in front of you until it hits.'],
-  ['Rockets', '[Rkt] fires a pair, unguided. They have two uses. On the ground and the water they fall where the amber ring is: boats, trucks, launchers. Against a drone, mark it, get behind it (or meet it head-on), about level with it, 200 m to 1.2 km away, nose on it: the amber ring comes up on the drone and [Rkt] lights, and a pair fired then will probably bring it down. No ring on the drone, no hit. A jet drone has to be inside about 500 m and can take several pairs; leave a cruise missile to the R-60. With Light aim help no ring comes up on a drone and rockets fly straight along the nose.'],
-  ['Targets', 'The nearest threat is picked for you. [Tgt] takes the next one.'],
-  ['Flares', 'A red MISSILE warning: tap [Flr] and turn. Flares fool heat seekers, not radar missiles.'],
-  ['Radar', 'RADAR means you are being looked at, RADAR LOCK that a missile is coming. Get down below about 25 metres, or put a hill or a bank between you.'],
-  ['Landing and rearming', 'Within 2.5 km of a base a [Land] button appears: tap it and the helicopter lands itself. Half a minute on the pad puts back weapons, fuel and hull.'],
-  ['The map', 'Tap the round radar scope, or [Map] under it, for the map: contacts, bases and air defence. Tap one to steer to it. The small button beside [Map] changes the scope\'s range.'],
-  ['Long legs', 'With no enemy near, [Time ×4] runs the clock four times as fast. It stops by itself when something comes up.'],
-  ['Hit or crashed?', 'Tap [Rewind 30 s] to watch what happened, then take over at any moment and fly on from there.'],
-];
-const HOW_KEYS = [
-  ['The stick', 'Arrow keys or [W] [A] [S] [D]: left and right turn, up speeds up, down slows down. Or press the mouse on the view and drag. Let go and it holds the speed you had. It turns tighter the slower it flies: slow down to come round fast.'],
-  ['Climb and descend', '[R] or [PgUp] climbs, [F] or [PgDn] descends. Let go and it holds the height. To take off, hold [R] once the rotor is up to speed.'],
-  ['The gun', 'Hold [Space]. The turret follows your target and aims ahead of it. Good inside 1.6 km; it overheats after about four seconds, so fire in bursts.'],
-  ['Missiles', 'Point the nose near the target, wait for LOCK, press [M] or [Enter]. The right one is chosen for you: an R-60 for anything that flies, a Shturm for ground and sea targets. Keep a Shturm\'s target in front of you until it hits.'],
-  ['Rockets', '[G] fires a pair, unguided. They have two uses. On the ground and the water they fall where the amber ring is: boats, trucks, launchers. Against a drone, mark it, get behind it (or meet it head-on), about level with it, 200 m to 1.2 km away, nose on it: the amber ring comes up on the drone, and a pair fired then will probably bring it down. No ring on the drone, no hit. A jet drone has to be inside about 500 m and can take several pairs; leave a cruise missile to the R-60. With Light aim help no ring comes up on a drone and rockets fly straight along the nose.'],
-  ['Targets', 'The nearest threat is picked for you. [T] or [Tab] takes the next one.'],
-  ['Flares', 'A red MISSILE warning: press [X] and turn. Flares fool heat seekers, not radar missiles.'],
-  ['Radar', 'RADAR means you are being looked at, RADAR LOCK that a missile is coming. Get down below about 25 metres, or put a hill or a bank between you.'],
-  ['Landing and rearming', 'Within 2.5 km of a base press [L] and the helicopter lands itself. Half a minute on the pad puts back weapons, fuel and hull.'],
-  ['The map', '[N], or a click on the radar scope, shows contacts, bases and air defence. Click one to steer to it. [Z] changes the range of the radar scope, [V] the view.'],
-  ['Long legs', 'With no enemy near, [C] runs the clock four times as fast. It stops by itself when something comes up.'],
-  ['Hit or crashed?', '[Backspace] shows the last 30 seconds. Take over at any moment and fly on from there.'],
-  ['Pause', '[Esc] or [P].'],
-];
+/* ---------- how to fly: ui/help-ui.js builds it ---------- */
 // the licences of the map data ask for these words
 const CREDITS = 'Real map: elevation from Mapzen / Tilezen terrain tiles (SRTM, GMTED2010, ETOPO1). Land cover © ESA WorldCover project 2021, '
   + 'contains modified Copernicus Sentinel data (2021) processed by the ESA WorldCover consortium, CC BY 4.0. Front line of 24 December 2026 '
   + 'from DeepStateMap. Roads and railways from Natural Earth. Where air defence stands is invented for the game.';
-function howToBody() {
-  const blocks = (IS_TOUCH ? HOW_TOUCH : HOW_KEYS).map(([title, text]) => el('section', '', [el('h3', '', title), el('p', '', withKeys(text))]));
-  return [
-    el('p', 'lead', 'Get behind a drone, fire from 300 to 800 metres, and stay more than 150 metres off: its warhead goes off when it dies.'),
-    el('div', 'howto', blocks),
-    el('p', 'note', CREDITS),
-  ];
-}
 
 /* ---------- the #menu panel: pause, and the sheets over it ---------- */
-function setMenu(eyebrow, title, body, foot, wide) {
+function setMenu(eyebrow, title, body, foot, wide, help) {
   $('#menuPanel').classList.toggle('wide', !!wide);
+  $('#menu').classList.toggle('helping', !!help);           // the help has the whole of a phone's screen for its pictures
   $('#mnEyebrow').textContent = eyebrow;
   $('#mnTitle').textContent = title;
   fill($('#mnBody'), body);
@@ -262,7 +223,7 @@ function installBody(help) {
 function renderPage(page) {
   if (page === 'pause') renderPause();
   else if (page === 'settings') setMenu('Shahed Hunter', 'Settings', SETTINGS.filter(item => IS_TOUCH || !item.touchOnly).map(settingRow), back('Done'));
-  else if (page === 'howto') setMenu('Flight school', 'How to fly', howToBody(), back('Got it'), true);
+  else if (page === 'howto') setMenu('How to fly', '', helpBody(closeSheet, CREDITS), [], true, true);
   else if (page === 'install' && installHelp) setMenu('Full screen, and with no internet', 'Add to Home Screen', installBody(installHelp), back('Got it'));
 }
 /** The page #menu should show now: a sheet, or the pause menu while the flight stands still and the map is not up. */
@@ -431,9 +392,11 @@ function refreshScreens() {
 export function syncMenu() {
   const page = pageWanted();
   if (page !== shownPage) {
+    if (shownPage === 'howto') helpHidden();
     shownPage = page;
     if (page) renderPage(page);
     $('#menu').hidden = !page;
+    if (page === 'howto') helpShown();                      // its pictures can be painted only once the sheet is on the page
     if (page) focusFirst($('#menu'));
   }
   if (game.mode === 'replay') syncReplayBar();

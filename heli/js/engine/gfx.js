@@ -43,10 +43,10 @@ export const gfx = {
 };
 
 const GRADE_SHADER = {
-  uniforms: { tDiffuse: { value: null }, uExposure: { value: 1 }, uTime: { value: 0 }, uGrain: { value: 0.025 }, uVignette: { value: 0.36 }, uTint: { value: new THREE.Vector3(0, 0, 0) }, uNight: { value: 0 } },
+  uniforms: { tDiffuse: { value: null }, uExposure: { value: 1 }, uTime: { value: 0 }, uGrain: { value: 0.025 }, uVignette: { value: 0.36 }, uTint: { value: new THREE.Vector3(0, 0, 0) }, uNight: { value: 0 }, uBalance: { value: new THREE.Vector4(1, 1, 1, 1) } },
   vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
   fragmentShader: /* glsl */`
-uniform sampler2D tDiffuse;uniform float uExposure;uniform float uTime;uniform float uGrain;uniform float uVignette;uniform vec3 uTint;uniform float uNight;varying vec2 vUv;
+uniform sampler2D tDiffuse;uniform float uExposure;uniform float uTime;uniform float uGrain;uniform float uVignette;uniform vec3 uTint;uniform float uNight;uniform vec4 uBalance;varying vec2 vUv;
 vec3 RRTAndODTFit(vec3 v){vec3 a=v*(v+0.0245786)-0.000090537;vec3 b=v*(0.983729*v+0.4329510)+0.238081;return a/b;}
 vec3 aces(vec3 c){const mat3 I=mat3(0.59719,0.07600,0.02840,0.35458,0.90834,0.13383,0.04823,0.01566,0.83777);const mat3 O=mat3(1.60475,-0.10208,-0.00327,-0.53108,1.10813,-0.07276,-0.07367,-0.00605,1.07602);return clamp(O*RRTAndODTFit(I*c),0.0,1.0);}
 vec3 toSRGB(vec3 c){return mix(c*12.92,1.055*pow(c,vec3(1.0/2.4))-0.055,step(0.0031308,c));}
@@ -56,7 +56,8 @@ void main(){
   vec3 c=max(texture2D(tDiffuse,vUv).rgb,0.0);
   c=aces(c*uExposure/0.6);
   float l=dot(c,vec3(0.2126,0.7152,0.0722));
-  c=mix(vec3(l),c,1.10-0.18*uNight);
+  // the weather's own cast and colourfulness (env.js: the mood)
+  c=mix(vec3(l),c,(1.10-0.18*uNight)*uBalance.a)*uBalance.rgb;
   // warm highlights, cool shadows; by night the shadows lean blue as the eye sees them
   c=mix(c,c*vec3(1.03,1.0,0.96),smoothstep(0.45,1.0,l));
   c=mix(c,c*vec3(0.92,0.98,1.08+0.10*uNight),1.0-smoothstep(0.0,0.3,l));
@@ -323,6 +324,7 @@ export function renderFrame(timeSeconds) {
   gfx.grade.uniforms.uTime.value = timeSeconds;
   gfx.grade.uniforms.uExposure.value = env.exposure;
   gfx.grade.uniforms.uNight.value = env.night;
+  gfx.grade.uniforms.uBalance.value.set(env.balance.r, env.balance.g, env.balance.b, env.saturation);
   gfx.composer.render();
 }
 
