@@ -1,7 +1,7 @@
 // Everything that stands on the ground near the camera: trees, town buildings, the bases and the landmarks.
 // The terrain shader paints where they are (terrain.js); this file stands the third dimension on that paint.
-// The land is cut into square tiles; each layer (trees close up, trees near, trees far, town buildings) keeps the
-// tiles within its own range filled, a few a frame, nearest first. A filled tile is one InstancedMesh per kind of
+// The land is cut into square tiles; each layer (trees close up, trees near, trees far, town buildings, the towns'
+// skyline) keeps the tiles within its own range filled, a few a frame, nearest first. A filled tile is one InstancedMesh per kind of
 // thing, taken from a pool and handed back when the tile falls behind, so flying on never builds anything new.
 // Things do not pop in or out: the shader shrinks each one into the ground toward the end of its layer's range.
 import { THREE } from './three.js';
@@ -9,15 +9,16 @@ import { gfx } from './gfx.js';
 import { textures } from './textures.js';
 import { TILE_M } from '../model/pattern.js';
 import { makeSceneryMaterial } from './scenery-shader.js';
-import { treeGeometry, farTreeGeometry, buildingGeometries, TREE_FAR_COLOR, TREE_HALF_WIDTH } from './scenery-geo.js';
+import { treeGeometry, farTreeGeometry, TREE_FAR_COLOR, TREE_HALF_WIDTH } from './scenery-geo.js';
+import { buildingGeometries, farBoxGeometry } from './scenery-town.js';
 import { createPlanter, makeBatch } from './scenery-plant.js';
 import { buildBase, buildAsset, buildRuins, planCrossings } from './scenery-sites.js';
 import { shadowArea, shadesArea } from './shadow.js';
 
 // ranges in metres from the eye; wood steps are how far apart trees stand inside a wood, near and far form
 const QUALITY = {
-  high: { closeM: 190, nearM: 900, farM: 3000, townM: 1200, woodStepM: 14, farWoodStepM: 28 },
-  low: { closeM: 0, nearM: 500, farM: 1600, townM: 700, woodStepM: 19, farWoodStepM: 38 },
+  high: { closeM: 190, nearM: 900, farM: 3000, townM: 1200, skylineM: 5200, woodStepM: 14, farWoodStepM: 28 },
+  low: { closeM: 0, nearM: 500, farM: 1600, townM: 700, skylineM: 2600, woodStepM: 19, farWoodStepM: 38 },
 };
 const FADE_FROM = 0.85;               // a layer's things shrink away over the last 15% of its range
 const HANDOVER_FROM = 0.80, HANDOVER_TO = 0.93;   // the coarser form grows in over this stretch of the finer one's range
@@ -25,15 +26,18 @@ const LOAD_AHEAD_M = 140;             // a tile is filled this far before any of
 const KEEP_BEYOND_M = 260;            // and kept this much farther, so wobbling on a border does nothing
 const RESCAN_M = 30;                  // the eye must move this far before the tiles are looked over again
 const RECAST_M = 25;                  // and the circle of shadows this far before its casters are picked again
-const TREE_SHADE_M = 18, TOWN_SHADE_M = 45, SITE_SHADE_M = 60;     // the tallest of each: how long a shadow it can throw
+const TREE_SHADE_M = 18, TOWN_SHADE_M = 64, SITE_SHADE_M = 60;     // the tallest of each: how long a shadow it can throw
 const FRAME_BUDGET_MS = 2;            // filling stops for this frame once it has taken this long
 const FAR_BLOCKS = 2;                 // a far tile is this many near tiles a side
-const TREE_KINDS = 4, BUILDING_KINDS = 6;
+const TREE_KINDS = 4;
+const MOST_KINDS = 32;                // no layer has more kinds of thing than this
+const WINDOWS_LIT = 0.20, WINDOW_LIGHT = 0.55;    // by night: the share of a town's windows with a light on, and how bright
 const SMALLEST_POOL_BITS = 5;         // pooled meshes hold 32, 64, 128... instances
 const BATCH_CAPACITY = 12000;
 const SITE_RANGE_M = 22000;           // bases and landmarks are not drawn beyond this (their lamps: scenery-shader.js)
 const LAMP_RANGE_M = 27000;
 const FORM = { tree: 0, farTree: 1, building: 2 };
+const SKYLINE_BLOCKS = 2;             // a skyline tile is this many field blocks a side: one quarter of streets
 
 let map = null, planter = null, spec = null, batch = null;
 const layers = [];
@@ -41,8 +45,8 @@ const queue = [];                     // tiles waiting to be filled
 const spareTiles = [];
 const sites = [];                     // { x, z, solid: [meshes], lamps: mesh }
 const stats = { trees: 0, buildings: 0, drawCalls: 0, triangles: 0, siteTriangles: 0, tiles: 0, queued: 0, pooledMeshes: 0 };
-const counts = new Int32Array(8), cursors = new Int32Array(8);
-const current = new Array(8).fill(null);
+const counts = new Int32Array(MOST_KINDS), cursors = new Int32Array(MOST_KINDS);
+const current = new Array(MOST_KINDS).fill(null);
 let lastX = Infinity, lastZ = Infinity;
 let bridgesToBuild = [];              // scenery-sites.js: planCrossings, less the ones already built
 const castAt = { live: false, x: 0, z: 0 };     // where the circle of ground with shadows was when the casters were last picked
@@ -123,12 +127,14 @@ function fillFromBatch(tile, pools, form) {
     const mesh = current[k];
     const at = cursors[k]++;
     const m = mesh.instanceMatrix.array, c = mesh.instanceColor.array;
-    let sx = batch.wide[i], sy = batch.h[i];
+    let sx = batch.wide[i], sy = batch.h[i], sz = batch.deep[i];
     let r = batch.r[i], g = batch.g[i], b = batch.b[i];
     if (form === FORM.tree) {
       sx *= sy;
+      sz = sx;
     } else if (form === FORM.farTree) {
       sx *= sy * TREE_HALF_WIDTH[kind];
+      sz = sx;
       const mean = TREE_FAR_COLOR[kind];
       r *= mean[0]; g *= mean[1]; b *= mean[2];
     }
@@ -136,7 +142,7 @@ function fillFromBatch(tile, pools, form) {
     const o = at * 16;
     m[o] = cos * sx; m[o + 1] = 0; m[o + 2] = -sin * sx; m[o + 3] = 0;
     m[o + 4] = 0; m[o + 5] = sy; m[o + 6] = 0; m[o + 7] = 0;
-    m[o + 8] = sin * sx; m[o + 9] = 0; m[o + 10] = cos * sx; m[o + 11] = 0;
+    m[o + 8] = sin * sz; m[o + 9] = 0; m[o + 10] = cos * sz; m[o + 11] = 0;
     m[o + 12] = batch.x[i] - mx; m[o + 13] = batch.y[i] - my; m[o + 14] = batch.z[i] - mz; m[o + 15] = 1;
     c[at * 3] = r; c[at * 3 + 1] = g; c[at * 3 + 2] = b;
   }
@@ -163,6 +169,11 @@ function fillTown(tile) {
   planter.buildings(x0, z0, x0 + TILE_M, z0 + TILE_M, batch);
   fillFromBatch(tile, tile.layer.pools, FORM.building);
 }
+function fillSkyline(tile) {
+  const size = tile.layer.tileM;
+  planter.skyline(tile.cx * size, tile.cz * size, (tile.cx + 1) * size, (tile.cz + 1) * size, batch);
+  fillFromBatch(tile, tile.layer.pools, FORM.building);
+}
 
 // ---- layers and their tiles
 
@@ -172,7 +183,7 @@ function makeLayer(name, tileM, rangeM, pools, fill, isTrees, casts) {
 }
 
 function buildLayers() {
-  const { closeM, nearM, farM, townM } = spec;
+  const { closeM, nearM, farM, townM, skylineM } = spec;
   const leaves = { wrap: 0.35, swayM: 0.010 };
   if (closeM > 0) {
     const material = makeSceneryMaterial({ ...leaves, fade: [-2, -1, closeM * FADE_FROM, closeM] });
@@ -187,9 +198,15 @@ function buildLayers() {
   layers.push(makeLayer('near', TILE_M, nearM, nearPools, fillNearTrees, true, true));
   const far = makeSceneryMaterial({ wrap: 0.35, fade: [nearM * HANDOVER_FROM, nearM * HANDOVER_TO, farM * FADE_FROM, farM] });
   layers.push(makeLayer('far', TILE_M * FAR_BLOCKS, farM, [makePool(farTreeGeometry(), far, TILE_M * FAR_BLOCKS)], fillFarTrees, true, false));
-  const walls = makeSceneryMaterial({ facade: true, sinkOnly: true, litShare: 0.07, litPower: 0.5, fade: [-2, -1, townM * FADE_FROM, townM] });
+  const lit = { litShare: WINDOWS_LIT, litPower: WINDOW_LIGHT };
+  const walls = makeSceneryMaterial({ facade: true, town: true, sinkOnly: true, ...lit, fade: [-2, -1, townM * FADE_FROM, townM] });
   const townPools = buildingGeometries().map(geometry => makePool(geometry, walls, TILE_M));
   layers.push(makeLayer('town', TILE_M, townM, townPools, fillTown, false, true));
+  // the skyline: tall buildings as plain boxes from where the town's own shapes sink away, out to several kilometres
+  // (too far to throw a shadow anyone could see)
+  const boxes = makeSceneryMaterial({ facade: true, skyline: true, sinkOnly: true, ...lit, fade: [townM * HANDOVER_FROM, townM * HANDOVER_TO, skylineM * FADE_FROM, skylineM] });
+  const skylineTileM = TILE_M * SKYLINE_BLOCKS;
+  layers.push(makeLayer('skyline', skylineTileM, skylineM, [makePool(farBoxGeometry(), boxes, skylineTileM)], fillSkyline, false, false));
 }
 
 const tileKey = (cx, cz) => (cx + 32768) * 65536 + (cz + 32768);
@@ -346,12 +363,15 @@ function addSites(list) {
 
 // ---- the contract
 
-/** Builds the pools and materials. quality: 'high' | 'low'. Nothing stands anywhere until updateScenery runs. */
-export function initScenery(mapData, quality) {
+/**
+ * Builds the pools and materials. quality: 'high' | 'low'; streets: the towns' street grid (model/streets.js: the
+ * one the ground paints from). Nothing stands anywhere until updateScenery runs.
+ */
+export function initScenery(mapData, quality, streets) {
   map = mapData;
   spec = QUALITY[quality] || QUALITY.high;
   batch = makeBatch(BATCH_CAPACITY);
-  planter = createPlanter(map, textures.noise.image.data);
+  planter = createPlanter(map, textures.noise.image.data, streets);
   buildLayers();
   ruinSites = buildRuins(map);
   addSites(ruinSites);

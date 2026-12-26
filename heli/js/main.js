@@ -9,8 +9,9 @@ import { initScenery, setBases, setAssets, updateScenery } from './engine/scener
 import { buildModels, MODEL_KINDS } from './engine/models.js';
 import { initFx } from './engine/fx.js';
 import { createMapData } from './model/mapdata.js';
+import { createStreets } from './model/streets.js';
 import { GRID_W, GRID_H } from './model/geo.js';
-import { BASES, ASSETS } from './model/places.js';
+import { BASES, ASSETS, TOWNS } from './model/places.js';
 import { loadCareer, loadSettings } from './model/career.js';
 import { game } from './game/state.js';
 import { on, msg } from './game/bus.js';
@@ -69,7 +70,9 @@ async function loadMap() {
     done++;
     setLoading(PICTURES_SHARE * done / PICTURES.length, 'Unfolding the map');
   }));
-  return createMapData(pictures, await linesComing);
+  // the towns' streets follow the same roads: one grid, which the ground paints and the buildings stand in
+  const lines = await linesComing;
+  return { map: createMapData(pictures, lines), streets: createStreets(lines, TOWNS) };
 }
 
 /** Lets the page paint the progress line between two pieces of building. */
@@ -104,15 +107,16 @@ async function boot() {
   game.career = loadCareer(storage);
   try { initGfx($('#gl')); applyQuality(game.settings.quality); } catch (error) { console.error(error); showFatal(); return; }
   setLoading(0.02, 'Unfolding the map');
-  try { game.map = await loadMap(); } catch (error) { console.error(error); showFatal('The map could not be loaded. Check the connection and reload the page.'); return; }
+  let streets = null;
+  try { ({ map: game.map, streets } = await loadMap()); } catch (error) { console.error(error); showFatal('The map could not be loaded. Check the connection and reload the page.'); return; }
   await build([
     ['Growing the fields', () => {
       initShadows(game.map);
       setShadows(gfx.quality === 'high' ? { mapSize: 2048, rangeM: 900, soft: true } : { mapSize: 1024, rangeM: 620, soft: false });
-      initTextures(); initTerrain(game.map, gfx.quality); initSky();
+      initTextures(); initTerrain(game.map, gfx.quality, streets); initSky();
     }],
     ['Building the towns', () => {
-      initScenery(game.map, gfx.quality);
+      initScenery(game.map, gfx.quality, streets);
       setBases(BASES.map(base => ({ ...base, y: game.map.heightAt(base.x, base.z) })));
       setAssets(ASSETS);
     }],

@@ -1,22 +1,33 @@
 // Where every tree and town building stands: worked out from the map and the same hash table and noise the terrain
-// shader paints with, so a tree stands on its painted shelterbelt and a house on its painted roof. No drawing here:
-// each function fills a batch of plain numbers that scenery.js turns into instances. The same tile always gives
-// the same batch.
+// shader paints with, so a tree stands on its painted shelterbelt and a town on its painted ground. Which building
+// stands on which spot of which street is the town model's rule (model/town.js, model/streets.js); here it is given
+// the ground as the shader paints it, and its answer becomes instances. No drawing here: each function fills a
+// batch of plain numbers that scenery.js turns into instances. The same tile always gives the same batch.
 import { COVER } from '../model/mapdata.js';
-import { TILE_M, PLOT_M, SEAM_HALF_M, hashAt, ihash, districtAt, districtOf, toU, toV, toX, toZ, beltOnLowU, beltOnLowV } from '../model/pattern.js';
+import { TILE_M, SEAM_HALF_M, hashAt, ihash, cellHash, districtAt, districtOf, toU, toV, toX, toZ, beltOnLowU, beltOnLowV } from '../model/pattern.js';
 import { ROAD_HALF_M, RAIL_BED_HALF_M, ROADSIDE_M, roadsideStands } from '../model/roads.js';
 import { nextRandom, smoothstep, clamp } from '../model/rng.js';
 import { lonToX, latToZ } from '../model/geo.js';
-import { TREE, TREE_HALF_WIDTH, BUILDING, STOREY_M, SLAB_STOREYS, TOWER_STOREYS, TOWNHOUSE_STOREYS, SLAB_LENGTH_M, roofColor } from './scenery-geo.js';
+import { BLOCK_M, ROADWAY_HALF_M, gridU, gridV, worldX, worldZ } from '../model/streets.js';
+import { createTown, KIND, SPEC } from '../model/town.js';
+import { TOWNS, ASSETS, LANDMARKS } from '../model/places.js';
+import { TREE, TREE_HALF_WIDTH } from './scenery-geo.js';
+import { buildingColor, farPartColor } from './scenery-town.js';
+import { SINK_STEP } from './scenery-facade.js';
 
 const NOISE_SIZE = 256;               // textures.js: the noise picture's side
 const SHORE = 0.40;                   // the shader's water value above which nothing is planted (water starts at 0.5)
 const BELT_MIN_CROP = 0.40;           // the shader fades belts out between 0.3 and 0.5 of cropland
 const WOOD_MIN_PAINT = 0.60;          // a wood tree needs this much painted canopy under it
-const TOWN_MIN_PAINT = 0.50;          // and a house this much painted town
-const HOUSE_MIN_HASH = 0.35;          // the shader paints a roof on plots whose first hash byte reaches this
-const HOUSE_SHIFT = 0.25;             // and shifts it by up to this share of a plot (terrain.js)
-const CORE_REACH_M = 170;             // "city core" is the built-up share averaged over about this far around
+const TOWN_MIN_PAINT = 0.50;          // and a yard tree this much painted town
+const TREE_OFF_WALL_M = 2.5;          // a yard tree stands this far from any wall
+const YARDS_A_BLOCK = 4;              // a block of streets is this many yards a side: a tree or two in each
+const YARD_M = BLOCK_M / YARDS_A_BLOCK;
+const STREET_TREE_M = 4.8;            // a street's trees stand this far from its middle line: on the pavement
+const STREET_TREE_OFF_WALL_M = 0.8;   // and may stand this close to a house front
+const STREET_TREES = 0.30;            // the share of the pavement's places that have a tree
+const FAR_FOOT_M = 1;                 // a far box starts this far under the ground
+const SALT_ROW = 77;
 const MARSH_STEP_M = 58;              // lone willows in the reed beds stand about this far apart
 const DISTRICT_PROBE_M = 220;         // a tile is asked this often which districts reach into it
 const BELT_REACH_M = 7;               // a belt's trees stand up to this far from its line
@@ -31,17 +42,12 @@ export function makeBatch(capacity) {
   return {
     n: 0, capacity, kind: new Uint8Array(capacity),
     x: new Float64Array(capacity), y: new Float32Array(capacity), z: new Float64Array(capacity),
-    h: new Float32Array(capacity), wide: new Float32Array(capacity), turn: new Float32Array(capacity),
+    h: new Float32Array(capacity), wide: new Float32Array(capacity), deep: new Float32Array(capacity), turn: new Float32Array(capacity),
     r: new Float32Array(capacity), g: new Float32Array(capacity), b: new Float32Array(capacity),
   };
 }
 
-/** A number 0..1 from two whole numbers and a salt: the same on every call, with no table behind it. */
-export function cellHash(i, j, salt) {
-  let h = Math.imul(i, 374761393) ^ Math.imul(j, 668265263) ^ Math.imul(salt, 1274126177);
-  h = Math.imul(h ^ (h >>> 13), 1103515245);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
+export { cellHash };
 
 function onLeftBank(x, z) {
   if (x < RIVER_LINE[0][0]) return false;
@@ -53,14 +59,14 @@ function onLeftBank(x, z) {
 }
 
 /**
- * createPlanter(map, noiseBytes) -> { nearTrees, farTrees, buildings, setKeepOut }.
+ * createPlanter(map, noiseBytes, streets) -> { nearTrees, farTrees, buildings, skyline, setKeepOut }.
  * noiseBytes is the terrain's tiling noise (RGBA, 256 a side): with it the ragged edges of woods, towns and water
- * come out here as the shader paints them.
+ * come out here as the shader paints them. streets is the towns' street grid (model/streets.js), the one the
+ * ground paints from.
  */
-export function createPlanter(map, noise) {
+export function createPlanter(map, noise, streets) {
   const seed = { seed: 1 };
-  const plan = { kind: -1, x: 0, z: 0, sink: 0, turn: 0, wide: 1 };
-  const roof = [0, 0, 0];
+  const colour = [0, 0, 0];
   const district = {}, here = {}, districts = [], pieces = [];
   const roads = map.roads;
   let keepOut = [];
@@ -101,17 +107,19 @@ export function createPlanter(map, noise) {
     }
     return false;
   }
-  function coreAt(x, z) {
-    const R = CORE_REACH_M;
-    return (map.coverAt(COVER.built, x, z) + map.coverAt(COVER.built, x - R, z) + map.coverAt(COVER.built, x + R, z)
-      + map.coverAt(COVER.built, x, z - R) + map.coverAt(COVER.built, x, z + R)) / 5;
-  }
+  // the town model is given the ground as it is painted: a building keeps off the sites as a whole, and off the
+  // roads and railways along its length (the model asks that itself, with the width it needs)
+  const town = createTown({
+    map, streets, towns: TOWNS, assets: ASSETS, landmarks: LANDMARKS,
+    ground: { built: builtAt, wet: wetAt, forest: forestAt, keptOut: onSite, roadClear: (x, z, roadM, railM) => roads.clear(x, z, roadM, railM) },
+  });
 
-  function put(batch, kind, x, y, z, h, wide, turn, r, g, b) {
+  /** One thing into the batch. wide scales it along its own x and, unless `deep` is given, along its z too. */
+  function put(batch, kind, x, y, z, h, wide, turn, r, g, b, deep = wide) {
     const i = batch.n;
     if (i >= batch.capacity) return;
     batch.kind[i] = kind; batch.x[i] = x; batch.y[i] = y; batch.z[i] = z;
-    batch.h[i] = h; batch.wide[i] = wide; batch.turn[i] = turn;
+    batch.h[i] = h; batch.wide[i] = wide; batch.deep[i] = deep; batch.turn[i] = turn;
     batch.r[i] = r; batch.g[i] = g; batch.b[i] = b;
     batch.n = i + 1;
   }
@@ -224,13 +232,6 @@ export function createPlanter(map, noise) {
     }
   }
 
-  /** True when a point lies on the house the plot under it carries (with a little air round it). */
-  function onHouse(x, z) {
-    const px = Math.floor(x / PLOT_M), pz = Math.floor(z / PLOT_M);
-    if (planPlot(px, pz) < 0) return false;
-    return Math.abs(x - plan.x) < 8.5 && Math.abs(z - plan.z) < 6.5;
-  }
-
   // ---- woods: a jittered grid, kept where the shader paints canopy; thicker where the map says more trees
   function woods(batch, x0, z0, x1, z1, stepM, clump) {
     const i1 = Math.ceil(x1 / stepM), j1 = Math.ceil(z1 / stepM);
@@ -243,7 +244,7 @@ export function createPlanter(map, noise) {
         if (forestAt(x, z) < WOOD_MIN_PAINT) continue;
         if (cellHash(i, j, 3) > 0.45 + 0.55 * smoothstep(0.38, 0.72, share)) continue;
         if (wetAt(x, z) > SHORE || keptOut(x, z, 6)) continue;
-        if (map.coverAt(COVER.built, x, z) > 0.12 && onHouse(x, z)) continue;
+        if (map.coverAt(COVER.built, x, z) > 0.12 && town.occupied(x, z, 1.5)) continue;
         const pick = cellHash(i, j, 4), tall = cellHash(i, j, 5), a = cellHash(i, j, 6), b = cellHash(i, j, 7);
         const marsh = map.coverAt(COVER.wetland, x, z);
         let kind = pick < 0.62 ? TREE.oak : pick < 0.92 ? TREE.acacia : TREE.poplar;
@@ -274,91 +275,81 @@ export function createPlanter(map, noise) {
     }
   }
 
-  // ---- towns
-  /**
-   * What stands on plot (px, pz): returns its BUILDING kind or -1, and fills `plan` (x, z of its middle, how far it
-   * is sunk for fewer storeys, which way it faces). City cores get slabs of flats over two plots, point blocks and
-   * old town houses; everywhere else a plot the shader gives a roof gets a village house under that roof.
-   */
-  function planPlot(px, pz) {
-    plan.kind = -1;
-    const mx = (px + 0.5) * PLOT_M, mz = (pz + 0.5) * PLOT_M;
-    if (map.coverAt(COVER.built, mx, mz) < 0.12 || builtAt(mx, mz) < TOWN_MIN_PAINT) return -1;
-    const core = coreAt(mx, mz);
-    if (core > 0.70) {
-      const even = px - (px & 1);
-      const share = clamp((core - 0.70) * 2.4, 0, 0.6);
-      if (((pz + (even >> 1)) & 1) === 0 && cellHash(even, pz, 5) < share) {
-        const sx = (even + 1) * PLOT_M, half = SLAB_LENGTH_M / 2;
-        if (builtAt(sx - half, mz) >= TOWN_MIN_PAINT && builtAt(sx + half, mz) >= TOWN_MIN_PAINT
-          && wetAt(sx - half, mz) < SHORE && wetAt(sx + half, mz) < SHORE && !keptOut(sx, mz, half)) {
-          if (px !== even) return -1;          // the slab's other half: its plot is taken
-          const roll = cellHash(even, pz, 6);
-          const storeys = roll < 0.50 ? 5 : roll < 0.88 ? 9 : 4;
-          plan.kind = BUILDING.slab; plan.x = sx; plan.z = mz; plan.wide = 1;
-          plan.sink = (SLAB_STOREYS - storeys) * STOREY_M; plan.turn = roll < 0.5 ? 0 : Math.PI;
-          return plan.kind;
-        }
-      }
-    }
-    if (hashAt(px, pz, 0) < HOUSE_MIN_HASH) return -1;
-    const x = (px + 0.5 + (hashAt(px, pz, 2) - 0.5) * HOUSE_SHIFT) * PLOT_M;
-    const z = (pz + 0.5 + (hashAt(px, pz, 3) - 0.5) * HOUSE_SHIFT) * PLOT_M;
-    if (wetAt(x, z) > SHORE || forestAt(x, z) > 0.5 || keptOut(x, z, 9)) return -1;
-    const roll = cellHash(px, pz, 7), shape = cellHash(px, pz, 8);
-    plan.x = x; plan.z = z; plan.sink = 0; plan.wide = 1;
-    plan.turn = cellHash(px, pz, 9) < 0.5 ? 0 : Math.PI;
-    if (core > 0.82 && roll < 0.05) {
-      plan.kind = BUILDING.tower;
-      plan.sink = Math.floor(shape * 6) * STOREY_M;
-    } else if (core > 0.60 && roll < clamp((core - 0.60) * 2.2, 0, 0.7)) {
-      plan.kind = BUILDING.townhouse;
-      plan.sink = Math.floor(shape * 2.6) * STOREY_M;
-    } else {
-      plan.kind = shape < 0.45 ? BUILDING.gable : shape < 0.75 ? BUILDING.wing : BUILDING.hip;
-      plan.wide = 0.92 + 0.14 * roll;
-    }
-    return plan.kind;
+  // ---- towns: the model says what stands where; here each building gets its colour and its place in the batch
+  let filling = null;
+  function addBuilding(rec, i) {
+    const kind = rec.kind[i], sunk = rec.sink[i];
+    buildingColor(kind, rec.roll[i], colour);
+    // fewer storeys: the same shape stood lower, and the shader told by how many (scenery-facade.js)
+    put(filling, kind, rec.x_[i], rec.y[i] - sunk * SPEC[kind].storeyM, rec.z_[i], 1, rec.long[i], rec.yaw[i], colour[0] + SINK_STEP * sunk, colour[1], colour[2], 1);
   }
-
-  /** Every building whose plot's middle lies in the box. In the batch: h is the height scale, wide the footprint's. */
+  /** Every building whose middle lies in the box (one tile). In the batch: wide stretches its length. */
   function buildings(x0, z0, x1, z1, batch) {
     batch.n = 0;
-    const px1 = Math.ceil(x1 / PLOT_M - 0.5), pz1 = Math.ceil(z1 / PLOT_M - 0.5);
-    for (let pz = Math.ceil(z0 / PLOT_M - 0.5); pz < pz1; pz++) {
-      for (let px = Math.ceil(x0 / PLOT_M - 0.5); px < px1; px++) {
-        const kind = planPlot(px, pz);
-        if (kind < 0) continue;
-        let y = map.heightAt(plan.x, plan.z);
-        if (kind === BUILDING.slab) y = Math.min(map.heightAt(plan.x - SLAB_LENGTH_M / 2, plan.z), map.heightAt(plan.x + SLAB_LENGTH_M / 2, plan.z));
-        roofColor(hashAt(px, pz, 1), roof);
-        put(batch, kind, plan.x, y - plan.sink, plan.z, 1, plan.wide, plan.turn, roof[0], roof[1], roof[2]);
-      }
+    filling = batch;
+    town.buildingsIn(x0, z0, x1, z1, addBuilding);
+    return batch;
+  }
+  function addFarBox(rec, i, x, z, yaw, halfX, halfZ, top, part) {
+    let y = 0;
+    if (i < 0) {
+      // a street's row of old houses as one box, in a colour of its own
+      buildingColor(KIND.oldRow, cellHash(rec.bu * 4 + part, rec.bv, SALT_ROW), colour);
+      y = map.heightAt(x, z);
+    } else {
+      if (part === 0 || rec.kind[i] === KIND.elevator || rec.kind[i] === KIND.tower || rec.kind[i] === KIND.mast) buildingColor(rec.kind[i], rec.roll[i], colour);
+      else farPartColor(rec.kind[i], colour);
+      y = rec.y[i];
     }
+    put(filling, 0, x, y - FAR_FOOT_M, z, top + FAR_FOOT_M, halfX, yaw, colour[0], colour[1], colour[2], halfZ);
+  }
+  /** The far view of the same towns: a box for each tall building in the box of ground (one quarter of streets). */
+  function skyline(x0, z0, x1, z1, batch) {
+    batch.n = 0;
+    filling = batch;
+    town.skylineIn(x0, z0, x1, z1, addFarBox);
     return batch;
   }
 
-  // ---- the trees of the yards: fruit trees and walnuts behind every house, a poplar here and there
+  // ---- the trees of the towns, laid out on the street grid as the buildings are: fruit trees and walnuts in the
+  // yards and gardens of every block, a row along most pavements
+  function townTree(batch, turn, u, v, wallM, kind, h, wide, a, b, x0, z0, x1, z1) {
+    const x = worldX(turn, u, v), z = worldZ(turn, u, v);
+    if (x < x0 || x >= x1 || z < z0 || z >= z1) return;
+    if (map.coverAt(COVER.built, x, z) < 0.12 || builtAt(x, z) < TOWN_MIN_PAINT) return;
+    if (wetAt(x, z) > SHORE || keptOut(x, z, 6) || town.occupied(x, z, wallM, ROADWAY_HALF_M)) return;
+    tree(batch, kind, x, z, h, wide, a * 6.28, a, b * 0.8, 0);
+  }
   function yards(batch, x0, z0, x1, z1, every, widen) {
-    const px1 = Math.ceil(x1 / PLOT_M - 0.5), pz1 = Math.ceil(z1 / PLOT_M - 0.5);
-    for (let pz = Math.ceil(z0 / PLOT_M - 0.5); pz < pz1; pz++) {
-      for (let px = Math.ceil(x0 / PLOT_M - 0.5); px < px1; px++) {
-        const mx = (px + 0.5) * PLOT_M, mz = (pz + 0.5) * PLOT_M;
-        if (map.coverAt(COVER.built, mx, mz) < 0.12 || builtAt(mx, mz) < TOWN_MIN_PAINT) continue;
-        const roll = cellHash(px, pz, 11);
-        const count = roll < 0.30 ? 0 : roll < 0.78 ? 1 : 2;
+    // (a tile lies inside one quarter of streets: one grid for all of it)
+    const turn = streets.turnAt((x0 + x1) / 2, (z0 + z1) / 2);
+    const ua = gridU(turn, x0, z0), ub = gridU(turn, x1, z0), uc = gridU(turn, x0, z1), ud = gridU(turn, x1, z1);
+    const va = gridV(turn, x0, z0), vb = gridV(turn, x1, z0), vc = gridV(turn, x0, z1), vd = gridV(turn, x1, z1);
+    const cu1 = Math.floor(Math.max(ua, ub, uc, ud) / YARD_M), cv1 = Math.floor(Math.max(va, vb, vc, vd) / YARD_M);
+    const salt = turn * 100;
+    for (let cv = Math.floor(Math.min(va, vb, vc, vd) / YARD_M); cv <= cv1; cv++) {
+      for (let cu = Math.floor(Math.min(ua, ub, uc, ud) / YARD_M); cu <= cu1; cu++) {
+        if ((((cu + cv) % every) + every) % every !== 0) continue;
+        const roll = cellHash(cu, cv, salt + 11);
+        const count = roll < 0.68 ? 0 : roll < 0.94 ? 1 : 2;
         for (let k = 0; k < count; k++) {
-          if ((px + pz + k) % every !== 0) continue;
-          const u = cellHash(px, pz, 20 + k), v = cellHash(px, pz, 30 + k);
-          const x = (px + 0.14 + 0.72 * u) * PLOT_M;
-          const z = (pz + (k === 0 ? 0.09 + 0.08 * v : 0.83 + 0.08 * v)) * PLOT_M;
-          if (wetAt(x, z) > SHORE || keptOut(x, z, 6)) continue;
-          const kindOfPlot = planPlot(px, pz);
-          if (kindOfPlot === BUILDING.tower || (kindOfPlot >= 0 && Math.abs(x - plan.x) < 8 && Math.abs(z - plan.z) < 7)) continue;
-          const pick = cellHash(px, pz, 40 + k), a = cellHash(px, pz, 50 + k);
+          const pick = cellHash(cu, cv, salt + 40 + k), a = cellHash(cu, cv, salt + 50 + k), b = cellHash(cu, cv, salt + 30 + k);
           const kind = pick < 0.10 ? TREE.poplar : pick < 0.42 ? TREE.acacia : TREE.oak;
           const h = kind === TREE.poplar ? 11 + 5 * a : kind === TREE.acacia ? 6 + 4 * a : 4 + 3.5 * a;
-          tree(batch, kind, x, z, h, (0.95 + 0.3 * v) * widen, u * 6.28, a, v * 0.8, 0);
+          townTree(batch, turn, (cu + 0.1 + 0.8 * cellHash(cu, cv, salt + 20 + k)) * YARD_M, (cv + 0.1 + 0.8 * b) * YARD_M, TREE_OFF_WALL_M, kind, h, (0.95 + 0.3 * b) * widen, a, b, x0, z0, x1, z1);
+        }
+        // the cells along a block's edge have the pavement: a street's trees are all of one kind, about one a cell
+        const inU = ((cu % YARDS_A_BLOCK) + YARDS_A_BLOCK) % YARDS_A_BLOCK, inV = ((cv % YARDS_A_BLOCK) + YARDS_A_BLOCK) % YARDS_A_BLOCK;
+        for (let side = 0; side < 4; side++) {
+          const alongU = side < 2;                              // sides 0 and 1: the streets that run along u
+          if ((alongU ? inV : inU) !== (side & 1 ? YARDS_A_BLOCK - 1 : 0)) continue;
+          if (cellHash(cu, cv, salt + 60 + side) > STREET_TREES) continue;
+          const edge = ((alongU ? cv : cu) + (side & 1)) * YARD_M + (side & 1 ? -STREET_TREE_M : STREET_TREE_M);
+          const spot = ((alongU ? cu : cv) + 0.5 + (cellHash(cu, cv, salt + 64 + side) - 0.5) * 0.4) * YARD_M;
+          const street = cellHash(Math.round(edge / BLOCK_M), alongU ? 1 : 2, salt + 70), a = cellHash(cu, cv, salt + 68 + side);
+          const kind = street < 0.25 ? TREE.poplar : street < 0.65 ? TREE.acacia : TREE.oak;
+          const h = kind === TREE.poplar ? 12 + 4 * a : 7 + 3.5 * a;
+          townTree(batch, turn, alongU ? spot : edge, alongU ? edge : spot, STREET_TREE_OFF_WALL_M, kind, h, (0.9 + 0.25 * a) * widen, a, a, x0, z0, x1, z1);
         }
       }
     }
@@ -388,6 +379,7 @@ export function createPlanter(map, noise) {
   }
   function setKeepOut(circles) {
     keepOut = circles;
+    town.reset();
   }
-  return { nearTrees, farTrees, buildings, setKeepOut, forestAt, builtAt, wetAt, planPlot, plan };
+  return { nearTrees, farTrees, buildings, skyline, setKeepOut, forestAt, builtAt, wetAt, town, streets };
 }

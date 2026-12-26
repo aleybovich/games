@@ -1,0 +1,114 @@
+// Tests of the street grid: its two frames, the direction a quarter takes from roads and towns, and distances.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { xToLon, zToLat } from '../../js/model/geo.js';
+import {
+  QUARTER_M, BLOCK_M, STREET_M, ROADWAY_HALF_M, TURN_STEPS, TURN_RAD, gridU, gridV, worldX, worldZ, blockOf, streetDistance, createStreets,
+} from '../../js/model/streets.js';
+
+const near = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) <= eps, `${a} is not within ${eps} of ${b}`);
+/** A straight line through (x, z) at `degrees` from east, as a lines.json polyline. */
+function lineThrough(x, z, degrees, halfM = 6000) {
+  const dx = Math.cos(degrees * Math.PI / 180) * halfM, dz = Math.sin(degrees * Math.PI / 180) * halfM;
+  return [[xToLon(x - dx), zToLat(z - dz)], [xToLon(x + dx), zToLat(z + dz)]];
+}
+
+test('a point goes into a grid and back out unchanged, whichever way the grid is turned', () => {
+  for (let turn = 0; turn < TURN_STEPS; turn++) {
+    for (const [x, z] of [[0, 0], [1234.5, -987.6], [-50321, 40111], [88000.25, -3.5]]) {
+      const u = gridU(turn, x, z), v = gridV(turn, x, z);
+      near(worldX(turn, u, v), x, 1e-6);
+      near(worldZ(turn, u, v), z, 1e-6);
+    }
+  }
+});
+
+test('a grid that is not turned runs east and south', () => {
+  assert.equal(gridU(0, 7, 9), 7);
+  assert.equal(gridV(0, 7, 9), 9);
+});
+
+test('blocks are counted from the origin and streets run along their edges', () => {
+  assert.equal(blockOf(0), 0);
+  assert.equal(blockOf(BLOCK_M - 0.01), 0);
+  assert.equal(blockOf(BLOCK_M), 1);
+  assert.equal(blockOf(-0.01), -1);
+  assert.equal(streetDistance(0), 0);
+  near(streetDistance(BLOCK_M / 2), BLOCK_M / 2);
+  near(streetDistance(BLOCK_M * 3 + 5), 5);
+  near(streetDistance(-5), 5);
+});
+
+test('a street has a roadway narrower than the gap between its house lines, and a block is wider than both', () => {
+  assert.ok(ROADWAY_HALF_M * 2 < STREET_M && STREET_M < BLOCK_M / 4);
+});
+
+test('every point of a quarter has the same direction, and it is a whole step', () => {
+  const streets = createStreets(null, []);
+  for (const [qx, qz] of [[0, 0], [-7, 3], [40, -22], [-100, 60]]) {
+    const first = streets.turnAt((qx + 0.5) * QUARTER_M, (qz + 0.5) * QUARTER_M);
+    assert.ok(Number.isInteger(first) && first >= 0 && first < TURN_STEPS, `turn ${first}`);
+    for (const [fx, fz] of [[0.01, 0.01], [0.99, 0.01], [0.5, 0.99], [0.99, 0.99]]) {
+      assert.equal(streets.turnAt((qx + fx) * QUARTER_M, (qz + fz) * QUARTER_M), first);
+    }
+  }
+});
+
+test('the streets by a main road run along it', () => {
+  for (const [degrees, turn] of [[0, 0], [30, 2], [90, 0], [-45, 3], [105, 1], [180, 0]]) {
+    const streets = createStreets({ roads: [lineThrough(20000, -9000, degrees)], rails: [] }, []);
+    assert.equal(streets.turnAt(20000, -9000), turn, `a road at ${degrees} degrees`);
+    near(turn * TURN_RAD, ((degrees % 90) + 90) % 90 * Math.PI / 180, 1e-9);
+  }
+});
+
+test('a village keeps one direction across all its quarters, the one of its road', () => {
+  const village = { x: 30100, z: 14900, size: 1 };
+  const streets = createStreets({ roads: [lineThrough(village.x + 300, village.z, 60)], rails: [] }, [village]);
+  for (let dz = -800; dz <= 800; dz += 400) {
+    for (let dx = -800; dx <= 800; dx += 400) assert.equal(streets.turnAt(village.x + dx, village.z + dz), 4);
+  }
+});
+
+test('with no road near, a place still gets a direction, the same each time', () => {
+  const a = createStreets(null, []), b = createStreets({ roads: [], rails: [] }, []);
+  const seen = new Set();
+  for (let q = -60; q <= 60; q += 3) {
+    const turn = a.turnAt(q * QUARTER_M + 10, q * 300 + 10);
+    assert.equal(b.turnAt(q * QUARTER_M + 10, q * 300 + 10), turn);
+    seen.add(turn);
+  }
+  assert.ok(seen.size >= 4, `the directions vary over the land (${seen.size} kinds)`);
+});
+
+test('distance to a road and a railway is measured to the line, and only within reach', () => {
+  const streets = createStreets({ roads: [lineThrough(0, 1000, 0)], rails: [lineThrough(5000, 0, 90)] }, []);
+  near(streets.roadDistance(200, 1040, 100), 40, 0.5);
+  near(streets.roadDistance(-3000, 930, 100), 70, 0.5);
+  assert.equal(streets.roadDistance(200, 1200, 100), Infinity);
+  near(streets.railDistance(5025, -400, 60), 25, 0.5);
+  assert.equal(streets.railDistance(200, 1040, 100), Infinity);
+  // past the end of the line the distance is to its end
+  near(streets.roadDistance(6100, 1000, 300), 100, 1);
+});
+
+test('toStreet is zero on a street line and half a block in the middle of a block', () => {
+  const streets = createStreets(null, []);
+  // from the middle of a quarter, the nearest street line and the middle of the block are both in that quarter
+  const x = QUARTER_M * 4.5, z = QUARTER_M * -2.5;
+  const turn = streets.turnAt(x, z);
+  const u = Math.round(gridU(turn, x, z) / BLOCK_M) * BLOCK_M, v = (blockOf(gridV(turn, x, z)) + 0.5) * BLOCK_M;
+  near(streets.toStreet(worldX(turn, u, v), worldZ(turn, u, v)), 0, 1e-6);
+  near(streets.toStreet(worldX(turn, u + BLOCK_M / 2, v), worldZ(turn, u + BLOCK_M / 2, v)), BLOCK_M / 2, 1e-6);
+});
+
+test('the bytes for the ground hold the same directions as turnAt, row by row from the north-west', () => {
+  const streets = createStreets({ roads: [lineThrough(-40000, 20000, 15, 30000)], rails: [] }, [{ x: 500, z: 500, size: 2 }]);
+  const bytes = streets.turnBytes();
+  assert.equal(bytes.quarterM, QUARTER_M);
+  assert.equal(bytes.data.length, bytes.width * bytes.height);
+  for (const [i, j] of [[0, 0], [bytes.width - 1, bytes.height - 1], [bytes.width / 2, bytes.height / 2], [97, 102], [143, 80]]) {
+    const x = (i - bytes.width / 2 + 0.5) * QUARTER_M, z = (j - bytes.height / 2 + 0.5) * QUARTER_M;
+    assert.equal(bytes.data[j * bytes.width + i], streets.turnAt(x, z), `quarter ${i}, ${j}`);
+  }
+});

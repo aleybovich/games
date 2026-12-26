@@ -13,7 +13,8 @@ import {
   ROAD_GRID_W, ROAD_GRID_H, ROAD_LIST_W, ROAD_REACH_M, ROAD_HALF_M, ROAD_SHOULDER_M, ROAD_VERGE_M, RAIL_BED_HALF_M, RAIL_VERGE_M,
   RAIL_GAUGE_HALF_M, ROADSIDE_M, ROADSIDE_HALF_M, ROADSIDE_CHUNK_M, ROADSIDE_SHARE, ROADS_GLSL,
 } from '../model/roads.js';
-import { BELT_HALF_M, BELT_WEST_MIN, BELT_NORTH_MIN, BELT_TREE_M, PLOT_M, HASH_SIZE, SEAM_HALF_M, PIVOT_RADIUS, PATTERN_GLSL } from '../model/pattern.js';
+import { BELT_HALF_M, BELT_WEST_MIN, BELT_NORTH_MIN, BELT_TREE_M, HASH_SIZE, SEAM_HALF_M, PIVOT_RADIUS, PATTERN_GLSL } from '../model/pattern.js';
+import { QUARTER_M, BLOCK_M, STREET_M, ROADWAY_HALF_M, TURN_STEPS, TURN_RAD } from '../model/streets.js';
 
 const LEVELS = { high: { cells: 128, finestM: 5, count: 10 }, low: { cells: 64, finestM: 10, count: 9 } };
 const MORPH_START_CELLS = 10;     // from this many cells inside a ring's edge its odd vertices slide onto the even ones
@@ -23,6 +24,11 @@ const SLOPE_RANGE = 0.6;          // the normal picture holds slopes up to this 
 const DETAIL_ROWS_M = 24, DETAIL_WIDE_M = 71;     // the detail picture's size on the ground, laid along the rows and across the country
 
 const meshes = [];
+const LAMP_STEP_M = 26;                // a street lamp this often along each street
+const LAMP_KERB_M = 4.2;               // and this far from the street's middle line
+const LAMP_GLOW_M2 = 8.1, LAMP_LIGHT_M2 = 6.5;    // a lamp's pool of light: its size, and how much light is in it
+const LAMPS_LIT = 180;                 // of 256 lamps, this many burn
+const STREET_TURNS = Array.from({ length: TURN_STEPS }, (unused, t) => `vec2(${Math.cos(t * TURN_RAD).toFixed(9)},${Math.sin(t * TURN_RAD).toFixed(9)})`).join(',');
 const groundDetail = { value: 1 };     // the shader's uDetail, shared by every ring
 let levelSpec = null;
 const float = v => (Number.isInteger(v) ? v.toFixed(1) : String(v));
@@ -54,6 +60,7 @@ void main(){
 
 const FRAGMENT = /* glsl */`
 uniform sampler2D tCover1,tCover2,tAux,tNormal,tNoise,tHash,tDetail;
+uniform sampler2D tTurns;   // which way each quarter's streets run: model/streets.js turnBytes, read by whole-number address
 uniform highp usampler2D tRoadCells;
 uniform highp sampler2D tRoadList;
 uniform float uDetail;   // 1: everything; 0: the lite ground (setGroundDetail)
@@ -74,6 +81,9 @@ ${ROADS_GLSL}
 vec4 H(vec2 cell){return textureLod(tHash,(cell+0.5)/${float(HASH_SIZE)},0.0);}
 // one noise picture laid down twice, the second time turned and at another size: neither grid of repeats survives
 const mat2 TURN=mat2(0.788,0.616,-0.616,0.788);
+// the directions a town's streets can run in, as (cosine, sine), written out: the grid is measured from the map's
+// origin, up to 130 km away, where a chip's own cosine, a little off, would move a street by metres
+const vec2 STREET_TURN[${TURN_STEPS}]=vec2[${TURN_STEPS}](${STREET_TURNS});
 vec4 twice(vec2 p,float a,float b){
   return clamp((texture2D(tNoise,p/a)+texture2D(tNoise,TURN*p/b+0.37)-1.0)*0.72+0.5,0.0,1.0);
 }
@@ -294,32 +304,46 @@ void main(){
   float shore=smoothstep(0.30,0.47,w)*(1.0-water);
   land=mix(land,mix(sand*0.9,reed*0.8,smoothstep(0.1,0.4,c2.g+c1.g)),shore*0.85);
 
-  // towns: plots of roofs and yards between streets; from far away, a grey-brown wash
-  // (and the town's lights by night: one lamp on some plots, a faint glow where plots are smaller than a pixel)
+  // towns: the streets the buildings stand along (model/streets.js: a square grid, turned one way in each quarter
+  // of the land), pavement beside them, yards inside the blocks; from far away, a grey-brown wash
+  // (and the town's lights by night: lamps along the streets, a faint glow where they are smaller than a pixel)
   float built=smoothstep(0.22,0.50,c1.b+(n2.b-0.5)*0.2);
   vec3 lamps=vec3(0.0);
   if(built>0.0){
-    vec2 pp=vWorld.xz/${float(PLOT_M)};
-    vec2 pcell=floor(pp);vec2 pf=fract(pp);
-    vec4 hp=H(pcell);
-    vec2 plotW=(abs(wx)+abs(wy))/${float(PLOT_M)};
-    float plotPx=max(plotW.x,plotW.y);
-    vec3 roof=mix(lin(vec3(0.62,0.34,0.26)),lin(vec3(0.70,0.69,0.66)),step(0.45,hp.g));
-    roof=mix(roof,lin(vec3(0.33,0.34,0.37)),step(0.8,hp.g));
-    vec2 pd=abs(pf-0.5-(hp.ba-0.5)*0.25);
-    float house=(1.0-smoothstep(0.20,0.26,max(pd.x,pd.y*1.5)))*step(0.35,hp.r);
-    float street=1.0-smoothstep(0.03,0.09,min(min(pf.x,1.0-pf.x)+step(0.5,fract(pcell.y*0.25))*9.0,min(pf.y,1.0-pf.y)+step(0.34,fract(pcell.x/3.0))*9.0));
-    vec3 yard=mix(lin(vec3(0.42,0.48,0.25)),lin(vec3(0.58,0.55,0.46)),n3.b);
-    vec3 townNear=mix(mix(yard,roof,house),lin(vec3(0.34,0.34,0.36)),street);
+    ivec2 quarters=textureSize(tTurns,0);
+    ivec2 quarter=clamp(ivec2(floor(vWorld.xz/${float(QUARTER_M)}))+quarters/2,ivec2(0),quarters-1);
+    vec2 along=STREET_TURN[min(int(texelFetch(tTurns,quarter,0).r*255.0+0.5),${TURN_STEPS - 1})];
+    vec2 across=vec2(-along.y,along.x);
+    // the point in the grid's own axes, and how many metres of each a pixel covers
+    vec2 gp=vec2(dot(vWorld.xz,along),dot(vWorld.xz,across));
+    vec2 gpx=max(vec2(abs(dot(wx,along))+abs(dot(wy,along)),abs(dot(wx,across))+abs(dot(wy,across))),0.02);
+    float px=max(gpx.x,gpx.y);
+    vec2 nearest=floor(gp/${float(BLOCK_M)}+0.5);       // the nearest street of each direction, by number
+    vec2 off=gp-nearest*${float(BLOCK_M)};              // and how far to its middle line, with a sign
+    float roadway=max(cover1(abs(off.x),${float(ROADWAY_HALF_M)},gpx.x),cover1(abs(off.y),${float(ROADWAY_HALF_M)},gpx.y));
+    float pavement=max(cover1(abs(off.x),${float(STREET_M / 2)},gpx.x),cover1(abs(off.y),${float(STREET_M / 2)},gpx.y));
+    vec3 yard=mix(lin(vec3(0.36,0.43,0.23)),lin(vec3(0.53,0.50,0.42)),n3.b);
+    vec3 paving=lin(vec3(0.60,0.59,0.55))*(0.88+0.24*n2.r);
+    vec3 tarmac=lin(vec3(0.30,0.30,0.32))*(0.85+0.3*n3.b);
+    vec3 townNear=mix(mix(yard,paving,pavement),tarmac,roadway);
     vec3 townFar=lin(vec3(0.56,0.53,0.50))*(0.85+0.3*n2.r);
-    vec3 town=mix(townNear,townFar,smoothstep(0.3,1.0,plotPx));
+    vec3 town=mix(townNear,townFar,smoothstep(8.0,40.0,px));
     land=mix(land,town,built*(1.0-wood*0.6));
-    float lamp=step(0.72,hp.a)*built;
-    vec2 lo=pf-0.5-(hp.rg-0.5)*0.6;
-    float lampSize=0.012+plotPx*plotPx*0.6;
-    vec3 lampCol=mix(vec3(1.0,0.62,0.28),vec3(0.85,0.92,1.0),step(0.6,hp.b));
-    float glowDot=exp(-dot(lo,lo)/lampSize)*0.012/lampSize;
-    lamps=lampCol*lamp*min(glowDot,4.0)*NIGHT*5.0*(1.0-0.55*ax.b);
+    if(NIGHT>0.01){
+      // a lamp every ${float(LAMP_STEP_M)} m on the kerb of each street, the sides in turn; here the nearest on each of the two streets
+      vec2 cell=floor(gp.yx/${float(LAMP_STEP_M)});
+      vec2 d1=off-${float(LAMP_KERB_M)}*(mod(cell+nearest,2.0)*2.0-1.0);
+      vec2 d2=gp.yx-(cell+0.5)*${float(LAMP_STEP_M)};
+      uint ha=ihash(ivec2(int(nearest.x)*2+1,int(cell.x))),hb=ihash(ivec2(int(cell.y),int(nearest.y)*2));
+      float lampSize=${float(LAMP_GLOW_M2)}+px*px*0.6;
+      vec2 lit=step(vec2(${float(256 - LAMPS_LIT)}),vec2(float(ha&255u),float(hb&255u)));
+      vec2 glowDot=min(exp(-(d1*d1+d2*d2)/lampSize)*${float(LAMP_LIGHT_M2)}/lampSize,vec2(4.0))*lit;
+      // a street's lamps are all of one kind: the old sodium ones, or here and there the new white
+      vec3 warm=vec3(1.0,0.62,0.28),white=vec3(0.85,0.92,1.0);
+      vec3 colA=mix(warm,white,step(200.0,float(ihash(ivec2(int(nearest.x),7001))&255u)));
+      vec3 colB=mix(warm,white,step(200.0,float(ihash(ivec2(7002,int(nearest.y)))&255u)));
+      lamps=(colA*glowDot.x+colB*glowDot.y)*built*NIGHT*5.0*(1.0-0.55*ax.b);
+    }
   }
 
   // ---- roads and railways (model/roads.js): painted over whatever they cross, and they end at the water
@@ -496,12 +520,23 @@ function roadTextures(roads) {
   return { cells, list };
 }
 
-export function initTerrain(map, quality) {
+/** The directions of every quarter's streets as a small picture, one byte each (no streets: one quarter, not turned). */
+function turnTexture(streets) {
+  const turns = streets ? streets.turnBytes() : { width: 1, height: 1, data: new Uint8Array(1) };
+  const texture = new THREE.DataTexture(turns.data, turns.width, turns.height, THREE.RedFormat, THREE.UnsignedByteType);
+  texture.minFilter = texture.magFilter = THREE.NearestFilter;
+  texture.generateMipmaps = false;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+/** streets: the towns' street grid (model/streets.js), the one the buildings stand in; left out, a grid not turned. */
+export function initTerrain(map, quality, streets = null) {
   levelSpec = LEVELS[quality] || LEVELS.high;
   const pictures = map.pictures;
   const roads = roadTextures(map.roads);
   const shared = {
-    tRoadCells: { value: roads.cells }, tRoadList: { value: roads.list }, uDetail: groundDetail,
+    tRoadCells: { value: roads.cells }, tRoadList: { value: roads.list }, uDetail: groundDetail, tTurns: { value: turnTexture(streets) },
     tHeight: { value: mapTexture(pictures.height, GRID_W, GRID_H, false) },
     tCover1: { value: mapTexture(pictures.cover1, GRID_W, GRID_H, true) },
     tCover2: { value: mapTexture(pictures.cover2, GRID_W, GRID_H, true) },

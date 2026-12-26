@@ -4,6 +4,7 @@
 //   --no-sites       leave out the bases and landmarks
 //   --stats          print what stands and what the frame drew
 //   xvfb-run -a node tests/harness/scenery-shot.mjs out.png --lat 46.80 --lon 31.60 --alt 40 --heading 300 --pitch -4 --hour 19.4
+import fs from 'node:fs';
 import { createOffscreen, loadPictures } from './offscreen.mjs';
 
 const args = process.argv.slice(2);
@@ -19,16 +20,19 @@ const { initTerrain, updateTerrain } = await import('../../js/engine/terrain.js'
 const { initSky, updateSky } = await import('../../js/engine/sky.js');
 const { createMapData } = await import('../../js/model/mapdata.js');
 const { place } = await import('../../js/model/geo.js');
-const { BASES, ASSETS } = await import('../../js/model/places.js');
+const { BASES, ASSETS, TOWNS } = await import('../../js/model/places.js');
+const { createStreets } = await import('../../js/model/streets.js');
 const { initScenery, updateScenery, setBases, setAssets, sceneryStats } = await import('../../js/engine/scenery.js');
 
-const map = createMapData(loadPictures());
+const lines = JSON.parse(fs.readFileSync(new URL('../../data/lines.json', import.meta.url), 'utf8'));
+const map = createMapData(loadPictures(), lines);
+const streets = createStreets(lines, TOWNS);
 initGfx(screen.canvas, { context: screen.gl });
 applyQuality(args.includes('--low') ? 'low' : 'high');
 initTextures();
-initTerrain(map, gfx.quality);
+initTerrain(map, gfx.quality, streets);
 initSky();
-initScenery(map, gfx.quality);
+initScenery(map, gfx.quality, streets);
 if (!args.includes('--no-sites')) {
   setBases(BASES.map(base => ({ ...base, y: map.heightAt(base.x, base.z) })));
   setAssets(ASSETS);

@@ -5,6 +5,7 @@ import { ENV_GLSL, CLOUD_GLSL, envUniform } from './env.js';
 import { SHADOW_CASTER_M } from '../model/shadow-fit.js';
 import { textures } from './textures.js';
 import { SHADOW_GLSL, shadowUniforms } from './shadow.js';
+import { TOWN_VERTEX_HEAD, TOWN_VERTEX_TINT, TOWN_VERTEX_BODY, TOWN_FRAGMENT_HEAD, TOWN_FRAGMENT_BODY, TOWN_FRAGMENT_GILT } from './scenery-facade.js';
 
 const LAMP_MIN_ANGLE = 0.0042;      // a lamp never looks smaller than this (radians, half its glow): about 2.5 pixels at 720p
 const LAMP_FAR_FADE_M = 26000;      // lamps are gone by here
@@ -16,6 +17,7 @@ attribute vec3 aInfo;      // x: how much of the instance's colour it takes, y: 
 #ifdef HAS_UV
 attribute vec2 aUv;
 varying vec2 vUv;
+${TOWN_VERTEX_HEAD}
 #endif
 uniform vec4 uFade;        // grows in between x and y metres from the eye, shrinks away between z and w
 uniform vec3 uShape;       // x: 1 shrinks only the height (a house sinks into its painted roof), y: sway in the wind
@@ -29,6 +31,7 @@ void main(){
   vec3 n=normal;
   vec3 c=aColor;
   float seed=0.0;
+  float sunk=0.0;
 #ifdef USE_INSTANCING
   vec3 origin=(modelMatrix*vec4(instanceMatrix[3].xyz,1.0)).xyz;
   float d=distance(origin.xz,EYE.xz);
@@ -45,7 +48,8 @@ void main(){
   wall=mix(wall,vec3(0.38,0.55,0.68),step(0.84,s2));                    // some are the pale blue of the south
   wall=mix(wall,vec3(0.62,0.47,0.30),step(0.92,s1));                    // some ochre
 #ifdef USE_INSTANCING_COLOR
-  c*=mix(vec3(1.0),instanceColor,aInfo.x);
+${TOWN_VERTEX_TINT}
+  c*=mix(vec3(1.0),tint,aInfo.x);
 #endif
   c*=mix(vec3(1.0),wall,aInfo.y);
   vec3 m0=instanceMatrix[0].xyz;
@@ -57,13 +61,13 @@ void main(){
 #else
   vec4 world=modelMatrix*vec4(p,1.0);
 #endif
+#ifdef HAS_UV
+${TOWN_VERTEX_BODY}
+#endif
   vNormal=normalize((modelMatrix*vec4(n,0.0)).xyz);
   vWorld=world.xyz;
   vColor=c;
   vExtra=vec2(aInfo.z,seed);
-#ifdef HAS_UV
-  vUv=aUv;
-#endif
   gl_Position=projectionMatrix*viewMatrix*world;
 }`;
 
@@ -111,6 +115,9 @@ ${CLOUD_GLSL}
 ${SHADOW_GLSL}
 float hash2(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
 float line(float d,float halfWidth,float px){return 1.0-smoothstep(halfWidth-px,halfWidth+px,abs(d));}
+#ifdef FACADE
+${TOWN_FRAGMENT_HEAD}
+#endif
 void main(){
   vec3 N=normalize(vNormal);
 #ifdef DOUBLE_SIDED
@@ -121,21 +128,7 @@ void main(){
   vec3 V=normalize(EYE-vWorld);
   float shine=0.0;
 #ifdef FACADE
-  if(vUv.x>-0.5){
-    // windows: a grid in window widths and storeys; they melt into the wall's average when smaller than a pixel
-    vec2 fw=max(fwidth(vUv),vec2(0.0005));
-    vec2 w=fract(vUv);
-    vec2 id=floor(vUv);
-    float wx=smoothstep(0.24-fw.x,0.24+fw.x,w.x)*(1.0-smoothstep(0.76-fw.x,0.76+fw.x,w.x));
-    float wy=smoothstep(0.30-fw.y,0.30+fw.y,w.y)*(1.0-smoothstep(0.78-fw.y,0.78+fw.y,w.y));
-    float win=mix(wx*wy,0.25,smoothstep(0.35,1.0,max(fw.x,fw.y)));
-    float h=hash2(id+vExtra.y*91.0);
-    base=mix(base,vec3(0.030,0.040,0.055),win);
-    shine=win;
-    // blackout: only a few windows show a light, and dimly
-    float lit=step(1.0-uLook.y,h)*NIGHT;
-    glow+=vec3(1.0,0.62,0.30)*lit*win*uLook.z*(0.4+0.6*hash2(id.yx+3.7));
-  }
+${TOWN_FRAGMENT_BODY}
 #endif
 #ifdef APRON
   {
@@ -195,6 +188,7 @@ void main(){
   vec3 R=reflect(-V,N);
   R.y=abs(R.y);
   col+=shine*(skyBase(R)*0.10+SUN_COL*sunlit*pow(max(dot(R,SUN_DIR),0.0),60.0)*0.8);
+${TOWN_FRAGMENT_GILT}
 #endif
   col=applyHaze(col,vWorld);
   gl_FragColor=vec4(col,1.0);
@@ -202,7 +196,8 @@ void main(){
 
 /**
  * A scenery material. options: { facade, apron, doubleSided, fade: [in0, in1, out0, out1] metres, sinkOnly,
- * swayM, wrap, litShare, litPower, polygonOffset, apronBox: [halfW, halfL, steel, ring] }.
+ * swayM, wrap, litShare, litPower, polygonOffset, apronBox: [halfW, halfL, steel, ring], town (the instances are
+ * town buildings: scenery-facade.js), skyline (they are the far view's plain boxes) }.
  * Its `userData.depth` is the material the same shapes are drawn with into the shadow picture.
  */
 export function makeSceneryMaterial(options = {}) {
@@ -211,6 +206,8 @@ export function makeSceneryMaterial(options = {}) {
   if (options.apron) defines.APRON = 1;
   if (options.facade || options.apron) defines.HAS_UV = 1;
   if (options.doubleSided) defines.DOUBLE_SIDED = 1;
+  if (options.town) defines.TOWN = 1;
+  if (options.skyline) defines.SKYLINE = 1;
   const fade = options.fade || [-2, -1, 1e8, 2e8];
   const uniforms = {
     uEnv: envUniform(),
