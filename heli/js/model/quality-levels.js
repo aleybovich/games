@@ -11,8 +11,9 @@
 // Each level up adds what gives the most to the eye for the frame time it costs. Read from the top down it is the
 // order things are given up in: pixels first (the strongest lever by far: the cost of the whole frame goes with
 // their number, and on a phone's fine screen the eye misses them least), then the far and soft shadows and the
-// glow, then more pixels, down to the picture the game always had on a phone (BASE_ID). Only under that go the
-// ground's fine detail and the far clouds, the last pixels, and last of all the shadows and the smoothed edges.
+// glow, then more pixels and with the last of them the smoothed edges, down to the picture the game always had on
+// a phone (BASE_ID), exactly. Only under that go the ground's fine detail and the far clouds, the last pixels, and
+// last of all the shadows.
 
 /** The picture is never drawn with more pixels than this for each CSS pixel, however fine the screen. */
 export const MAX_RATIO = 2;
@@ -36,9 +37,9 @@ const FAR_SHADOWS = { mapSize: 2048, rangeM: 900, soft: true };
  */
 export const LEVELS = [
   { ratio: 1.0, ground: 0, clouds: 0, shadows: NO_SHADOWS, bloom: false, fxaa: false },
-  { ratio: 1.0, ground: 0, clouds: 0, shadows: NEAR_SHADOWS, bloom: false, fxaa: true },
-  { ratio: 1.1, ground: 0, clouds: 0, shadows: HARD_SHADOWS, bloom: false, fxaa: true },
-  { ratio: 1.1, ground: 1, clouds: 1, shadows: HARD_SHADOWS, bloom: false, fxaa: true },
+  { ratio: 1.0, ground: 0, clouds: 0, shadows: NEAR_SHADOWS, bloom: false, fxaa: false },
+  { ratio: 1.1, ground: 0, clouds: 0, shadows: HARD_SHADOWS, bloom: false, fxaa: false },
+  { ratio: 1.1, ground: 1, clouds: 1, shadows: HARD_SHADOWS, bloom: false, fxaa: false },
   { ratio: 1.3, ground: 1, clouds: 1, shadows: HARD_SHADOWS, bloom: false, fxaa: true },
   { ratio: 1.5, ground: 1, clouds: 1, shadows: HARD_SHADOWS, bloom: false, fxaa: true },
   { ratio: 1.5, ground: 1, clouds: 1, shadows: SOFT_SHADOWS, bloom: true, fxaa: true },
@@ -54,9 +55,10 @@ export const LEVERS = ['ratio', 'ground', 'clouds', 'shadows', 'bloom', 'fxaa'];
  */
 export const OPTIONAL_LEVERS = ['ground', 'clouds'];
 /**
- * The picture the game had on every phone before there were levels (the old 'low': 1.1 pixels, the whole ground,
- * hard shadows to 310 m), with smoothed edges added. It is what Low holds, and nothing a phone ran smoothly then is
- * given up before the picture is down to it.
+ * The picture the game had on every phone before there were levels, exactly (the old 'low': 1.1 pixels, the whole
+ * ground, hard shadows to 310 m, edges not smoothed). It is where a phone starts and what Low holds: nothing is
+ * added to what a phone ran smoothly then, and nothing of it is given up before the picture is down to it. The
+ * smoothed edges come with the next step of pixels.
  */
 export const BASE_ID = 3;
 /** High keeps to the levels from here up: everything on, and only pixels to give. */

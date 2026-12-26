@@ -45,7 +45,7 @@ test('a device gets no step that changes nothing for it', () => {
   // a desktop screen with one device pixel a pixel: every ratio is 1
   const flat = buildLadder({ ratio: 1, hdr: true, levers: OPTIONAL_LEVERS });
   assert.ok(flat.every(level => level.ratio === 1));
-  assert.deepEqual(flat.map(level => level.id), [0, 1, 2, 3, 6, 7]);
+  assert.deepEqual(flat.map(level => level.id), [0, 1, 2, 3, 4, 6, 7]);
   // no float picture: no glow anywhere, and still every step differs from the one under it
   const plain = buildLadder({ ratio: 3, hdr: false, levers: OPTIONAL_LEVERS });
   assert.ok(plain.every(level => !level.bloom));
@@ -72,10 +72,13 @@ test('Low is the picture a phone always had, held; High is the levels with every
   assert.deepEqual(boundsFor(ladder, 'auto'), { min: 0, max: 9 });
   assert.deepEqual(boundsFor(ladder, 'low'), { min: BASE_ID, max: BASE_ID });
   assert.deepEqual(boundsFor(ladder, 'high'), { min: HIGH_FROM_ID, max: 9 });
-  // the old 'low' was 1.1 pixels, the whole ground, hard shadows of 1024 texels over 620 m, no glow: Low is no less
+  // the old 'low' was 1.1 pixels, the whole ground and all the clouds, hard shadows of 1024 texels over 620 m, no
+  // glow and no smoothed edges: Low is that exactly, so a phone that ran it starts on nothing heavier
   const low = ladder[BASE_ID];
-  assert.ok(low.ratio >= 1.1 && low.ratio <= 1.15 && low.ground === 1 && low.fxaa && !low.bloom);
-  assert.deepEqual(low.shadows, { mapSize: 1024, rangeM: 620, soft: false });
+  assert.deepEqual({ ...low, id: 0 }, { id: 0, ratio: 1.1, ground: 1, clouds: 1, shadows: { mapSize: 1024, rangeM: 620, soft: false }, bloom: false, fxaa: false });
+  // the smoothed edges come with the next pixels, and are not what is given up last
+  assert.ok(ladder[BASE_ID + 1].fxaa && ladder[BASE_ID + 1].ratio > low.ratio);
+  for (let i = 0; i < BASE_ID; i++) assert.ok(!ladder[i].fxaa);
   // and coming down from the top, the ground's detail is not given up before the pixels are down to that
   for (const level of ladder) if (level.ratio > low.ratio) assert.equal(level.ground, 1);
   // High never gives up the shadows, the glow, the smooth edges or the ground's detail: only pixels, and on a
@@ -84,7 +87,7 @@ test('Low is the picture a phone always had, held; High is the levels with every
   assert.equal(ladder[planStart(ladder, 'high', IPHONE, {}).step].ratio, 1.5);
   assert.equal(ladder[planStart(ladder, 'high', LAPTOP, {}).step].ratio, 2);
   const flat = buildLadder({ ratio: 1, hdr: true, levers: OPTIONAL_LEVERS });
-  assert.deepEqual(boundsFor(flat, 'high'), { min: 5, max: 5 });
+  assert.deepEqual(boundsFor(flat, 'high'), { min: 6, max: 6 });
   assert.deepEqual(boundsFor(flat, 'low'), { min: 3, max: 3 });
   // without the ground's lever the level under Low's is the same picture: Low is that one
   const noGround = buildLadder({ ratio: 3, hdr: true, levers: [] });
@@ -197,8 +200,9 @@ test('a level says what it is in plain words', () => {
   const ladder = buildLadder(PHONE);
   assert.equal(levelWords(ladder[9]), '2× pixels, fine ground, soft shadows to 450 m, glow, smooth edges');
   assert.equal(levelWords(ladder[0]), '1× pixels, plain ground, fewer clouds, no shadows, raw edges');
-  assert.equal(levelWords(ladder[2]), '1.1× pixels, plain ground, fewer clouds, hard shadows to 310 m, smooth edges');
-  assert.equal(levelWords(ladder[BASE_ID]), '1.1× pixels, fine ground, hard shadows to 310 m, smooth edges');
+  assert.equal(levelWords(ladder[2]), '1.1× pixels, plain ground, fewer clouds, hard shadows to 310 m, raw edges');
+  assert.equal(levelWords(ladder[BASE_ID]), '1.1× pixels, fine ground, hard shadows to 310 m, raw edges');
+  assert.equal(levelWords(ladder[BASE_ID + 1]), '1.3× pixels, fine ground, hard shadows to 310 m, smooth edges');
 });
 
 test('Graphics is Auto for everyone who never chose, and old saves load', () => {

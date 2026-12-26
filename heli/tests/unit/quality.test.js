@@ -31,7 +31,7 @@ const pilot = () => ({ heli: { firing: false, lock: 0, warn: { missiles: 0 }, la
 
 /**
  * Starts the game on `hints` with what `storage` holds and, for `seconds`, flies a device that takes
- * { cpu, heavy, light, picture } ms (its sums, the full or the light scenery, the full picture). Returns how it
+ * { cpu, heavy, light, picture, stutter } ms (its sums, the full or the light scenery, the full picture). Returns how it
  * started and ended. `setting` presses a Graphics setting on the title first, as the player would.
  */
 function session(storage, hints, device, { seconds = 300, setting = null, lasting = true } = {}) {
@@ -51,10 +51,11 @@ function session(storage, hints, device, { seconds = 300, setting = null, lastin
   if (seconds > 0) {
     game.mode = 'flight'; game.sim = pilot();
     const scenery = picture.build === 'high' ? device.heavy : device.light;
-    let blank = false;
+    let blank = false, frames = 0;
     for (let t = 0; t < seconds * 1000;) {
       const work = blank ? 3 : device.cpu + scenery + device.picture * share(picture.ladder[governor.level]) * (1 + 0.1 * (random() - 0.5));
-      const dt = Math.ceil(work / HZ60 - 1e-9) * HZ60;
+      // (device.stutter(i): frames as long as that whatever is drawn, where they are longer than the picture's)
+      const dt = Math.max(Math.ceil(work / HZ60 - 1e-9) * HZ60, device.stutter && !blank ? device.stutter(frames++) : 0);
       t += dt;
       if (dt > 20 && !blank) out.slowSeconds += dt / 1000;
       const before = governor.level;
@@ -97,6 +98,27 @@ test('a phone under Auto always has the light scenery, starts at the picture pho
   const weak = [session(weakStore, IPHONE, weakPhone, { seconds: 120 }), session(weakStore, IPHONE, weakPhone, { seconds: 120 })];
   assert.ok(weak[0].settled < BASE_ID);
   assert.equal(weak[1].start, weak[0].settled, 'its own light sessions are what it goes by');
+});
+
+test('stutter that no level cures is not what a device is remembered by', () => {
+  // a phone that holds level 6 and whose every other frame takes three refreshes whatever is drawn
+  const phone = { cpu: 1, heavy: 16, light: 4, picture: 14, stutter: i => (i % 2 ? 51 : 17) };
+  const storage = memory();
+  const first = session(storage, IPHONE, phone, { seconds: 300 });
+  assert.equal(first.startId, BASE_ID);
+  assert.equal(first.end, first.start, 'back where it started');
+  assert.equal(first.changes, 3, 'two steps down, given back at once');
+  assert.equal(first.settled, first.start);
+  assert.equal(session(storage, IPHONE, phone, { seconds: 0 }).startId, BASE_ID, 'and the next session starts there too');
+  // a desktop with the full scenery on trial: the two steps for nothing do not count against the scenery
+  const desktop = { cpu: 1, heavy: 3, light: 2, picture: 9, stutter: i => (i % 2 ? 51 : 17) };
+  const store = memory();
+  const tried = session(store, LAPTOP, desktop, { seconds: 120 });
+  assert.equal(tried.build, 'high');
+  assert.equal(tried.end, tried.start);
+  assert.notEqual(tried.heavy, 'failed');
+  pageHidden();                  // the page is closed in good order
+  assert.equal(session(store, LAPTOP, desktop, { seconds: 0 }).build, 'high');
 });
 
 test('a desktop whose full scenery fits nowhere: tried once, never again, and no two sessions alike in turn', () => {
