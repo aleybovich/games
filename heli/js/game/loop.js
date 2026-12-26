@@ -51,6 +51,7 @@ function timeScale(dt) {
 
 function hearEvents(sim) {
   for (const event of sim.events) {
+    if (event.small && game.fast) continue;
     simEvent(event);
     audio.event(event);
     tape.push({ t: sim.t, event });

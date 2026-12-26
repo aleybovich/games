@@ -110,3 +110,26 @@ test('the replay shows it where it was', () => {
   const pose = poseAt(history, 2);
   assert.ok(Number.isFinite(pose.wing.x + pose.wing.yaw) && Math.hypot(pose.wing.x - state.wing.x, pose.wing.z - state.wing.z) > 10);
 });
+
+test('nobody wins without the player: a hop and a wait on the pad, or a hover with no shot fired', () => {
+  for (const [name, stick] of [['hop', (input, s) => { input.lift = s.t < 6 ? 1 : s.heli.landed ? 0 : -1; }], ['hover', (input, s) => { input.lift = s.heli.agl < 60 ? 1 : 0; }]]) {
+    for (const seed of [1, 2]) {
+      const state = createSim(flat, 'first-watch', { seed });
+      run(state, flat, 900, stick);
+      assert.ok(!state.mission.objectives[0].done, `${name}, seed ${seed}`);
+      assert.ok(state.wing.kills <= WING.LEAD, `${name}, seed ${seed}: ${state.wing.kills}`);
+    }
+  }
+});
+
+test('the last drone is the player\'s when the player is on it, and in the air it starts beside the player', () => {
+  const state = pair(), ent = addEnemy(state, flat, 'geran2', 0, -1500, { up: 200, speed: 0 });
+  state.wing.mode = 'hunt';
+  state.wing.targetId = ent.id;
+  state.heli.targetId = ent.id;
+  run(state, flat, 4, (input, s) => { s.heli.targetId = ent.id; });
+  assert.equal(state.wing.targetId, 0);
+  assert.equal(ent.alive, true);
+  const jets = createSim(flat, 'jets', { seed: 1 });
+  assert.ok(Math.hypot(jets.wing.x - jets.heli.x, jets.wing.y - jets.heli.y, jets.wing.z - jets.heli.z) < 200);
+});

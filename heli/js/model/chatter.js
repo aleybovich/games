@@ -8,7 +8,10 @@ import { nextRandom } from './rng.js';
 
 const LINES = {
   hello: ['Two: holding over the base. Lift when you are ready, I will follow you.', 'Two: airborne and waiting. On your lead.', 'Two: I have you in sight on the pad. Ready when you are.'],
-  joining: ['Two: on your right shoulder.', 'Two: coming back to you.', 'Two: nothing left for me here. Forming up on you.', 'Two: with you.'],
+  joining: ['Two: beside you.', 'Two: with you.', 'Two: I am on your wing.'],
+  returning: ['Two: coming back to you.', 'Two: turning back. I will form up on you.'],
+  share: ['Two: the next ones are yours. I will cover you.', 'Two: I have had my share. Your turn, I am coming back to you.'],
+  allyours: ['Two: that one is yours.', 'Two: all yours. Breaking away.', 'Two: you are on it. I will stay clear.'],
   taking: ['Two: I will take the {kind} at {km} km. You take the others.', 'Two: going for a {kind}, {km} km out.', 'Two: I have a {kind}. Leave that one to me.', 'Two: breaking off for a {kind}.'],
   yours: ['Two: that {kind} is yours. Taking another.', 'Two: you are on it. I will find my own.', 'Two: all yours. Breaking away.'],
   winkill: ['Two: got it. {kind} going down.', 'Two: that is a kill. Burning nicely.', 'Two: {kind} is finished. Number {n} for me.', 'Two: hit, it is falling. Next.'],
@@ -21,11 +24,11 @@ const LINES = {
   streak: ['Gunner: {n} now. The ground crew will need more paint.', 'Gunner: that makes {n}. Not a bad night.', 'Gunner: number {n}. Keep going.'],
   decoy: ['Gunner: only a decoy, that one.', 'Gunner: a Gerbera. Foam and tape, no warhead.'],
   jet: ['Gunner: we got a jet! Did not think we would.', 'Gunner: a jet down. That was some shot.'],
-  leak: ['Two: one got past us.', 'Gunner: that one got through. Shake it off, next one.', 'Gunner: we missed one. There are more coming.'],
+  leak: ['Two: one got past us.', 'Gunner: that one got through. Shake it off, next one.', 'Gunner: we missed one.'],
   hurt: ['Gunner: we are hit! Still flying.', 'Gunner: that hurt. Watch the hull.', 'Two: you are trailing smoke. Careful.'],
   clear: ['Control: sky is clear for now. More are expected, so stay up if you can.', 'Control: nothing on the screen. Rearm if you need to, the next ones will not be long.', 'Two: quiet. I never like it quiet.'],
-  idle: ['Gunner: gun is ready, belts are full.', 'Two: visibility is good from here.', 'Gunner: my mother thinks I work in an office.', 'Two: when this is over I am sleeping for a week.', 'Gunner: listen for it. They sound like a moped.', 'Control: people down there are in the shelters. Keep it off their roofs.', 'Two: tea when we land. You are buying.', 'Gunner: eyes open. They like to come in low.', 'Control: we are listening to all of the coast tonight.', 'Two: somebody down there just switched off the last light.'],
-  idleday: ['Gunner: gun is ready, belts are full.', 'Two: visibility is good from here.', 'Gunner: my mother thinks I work in an office.', 'Gunner: eyes open. They like to come in low.', 'Two: tea when we land. You are buying.', 'Control: we are listening to all of the coast today.'],
+  idle: ['Gunner: waiting is the worst part.', 'Two: engines steady, all good here.', 'Gunner: my mother thinks I work in an office.', 'Two: when this is over I am sleeping for a week.', 'Gunner: listen for it. They sound like a moped.', 'Control: people down there are in the shelters. Keep it off their roofs.', 'Two: tea when we land. You are buying.', 'Gunner: eyes open. They like to come in low.', 'Control: we are listening to all of the coast tonight.', 'Two: somebody down there just switched off the last light.'],
+  idleday: ['Gunner: waiting is the worst part.', 'Two: engines steady, all good here.', 'Gunner: my mother thinks I work in an office.', 'Gunner: eyes open. They like to come in low.', 'Two: tea when we land. You are buying.', 'Control: we are listening to all of the coast today.'],
 };
 export function newTalk(seed) {
   return { seed: (seed * 17 + 5) | 0, quietT: 0, idleT: 0, waiting: null, last: { idleWait: 0 }, told: [], sight: [], hp: 100, leaks: 0, clear: true, hello: false };
@@ -73,7 +76,9 @@ function wingNews(state) {
   if (news.what === 'kill') want(state, news.kind === 'gerbera' ? 'windecoy' : 'winkill', 5, { kind: short(news.kind), n: wing.kills });
   else if (news.what === 'taking') want(state, 'taking', 4, { kind: short(news.kind), km: ent ? kmTo(wing, ent) : 1 });
   else if (news.what === 'yours') want(state, 'yours', 4, { kind: short(news.kind) });
-  else want(state, news.what, news.what === 'joining' ? 2 : 6);
+  else if (news.what === 'joining') {
+    want(state, Math.hypot(wing.x - state.heli.x, wing.y - state.heli.y, wing.z - state.heli.z) < TALK.BESIDE_M ? 'joining' : 'returning', 2);
+  } else want(state, news.what, news.what === 'back' || news.what === 'pad' || news.what === 'empty' ? 6 : 4);
 }
 function ownNews(state, from) {
   const talk = state.talk, heli = state.heli;
@@ -108,7 +113,7 @@ function lookRound(state) {
     want(state, 'sight', 5, { kind: short(ent.kind), side: clockSide(state, ent) });
   }
   if (raiders) talk.clear = false;
-  else if (!talk.clear && state.mission.phase === 'fly') { talk.clear = true; want(state, 'clear', 4); }
+  else if (!talk.clear) { talk.clear = true; if (state.wing && state.mission.phase === 'fly') want(state, 'clear', 4); }
   return near;
 }
 /** Runs last in a step; `from`: where this step's events begin in state.events. */
@@ -136,7 +141,8 @@ export function stepChatter(state, from, dt) {
   if (!next) return;
   next.t += dt;
   if (talk.quietT >= TALK.GAP_S) {
-    state.events.push({ type: 'radio', from: 'chatter', text: next.text });
+    // (small: nothing is lost when it is not heard; the game leaves those out while time runs fast)
+    state.events.push({ type: 'radio', from: 'chatter', small: next.press <= 2, text: next.text });
     talk.waiting = null;
     talk.quietT = 0;
     talk.idleT = 0;

@@ -317,12 +317,13 @@ export const WING = {
   FIRE_M: 900, TRAIL_M: 480, CLOSE_IN_M: 1500, REACH_M: 45000,
   FASTEST_PREY_MS: 60, HIGHEST_PREY_M: 2500,      // the jets, and what flies very high, it leaves to the player's missiles
   PLAYERS_M: 6000, PLAYERS_COST_M: 15000, SAME_GROUP_COST_M: 6000, YIELD_M: 2500,
+  LEAD: 2,                       // it stops hunting this many kills ahead of the player
   LOOK_S: 1.5, FLOOR_EVERY_S: 0.5, FLOOR_M: 95, CLEAR_M: 40, OVER_M: 25,
   TURN_RAD_S: 0.42, SLOWEST_MS: 12, HOLD_M: 420, HOLD_MS: 32, ASIDE_M: 130, BEHIND_M: 40, PLAYER_UP_M: 15,
   PAD_M: 14, PAD_CLEAR_M: 900,
 };
 /** Who may talk when (model/chatter.js): the quiet a line needs before it, and how long it waits for that. */
-export const TALK = { HELLO_S: 9, GAP_S: 5, STALE_S: 9, IDLE_S: 32, SIGHT_SHARE: 0.9 };
+export const TALK = { HELLO_S: 9, GAP_S: 5, STALE_S: 9, IDLE_S: 32, SIGHT_SHARE: 0.9, BESIDE_M: 600 };
 /** With the sky empty and the player up, the next wave is this near (model/missions.js). */
 export const HURRY = { NEXT_S: 18 };
 export const CONTROL = {
