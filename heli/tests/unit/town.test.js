@@ -193,6 +193,46 @@ test('with the roads as the ground paints them, no wall or fence reaches a road\
   }
 });
 
+test('where two grids meet, every building stands wholly on its own grid, and the edge is nearly as built up as elsewhere', () => {
+  // a city built solid far beyond the part that keeps one direction: out there the grids change every few quarters
+  const map = fakeMap(within(CITY.x, CITY.z, 9000));
+  const streets = createStreets(null, [CITY]);
+  const town = createTown({ map, streets, towns: [CITY] });
+  // the buildings within a block's width of the edge between two quarters (the edge runs south from (x, z0))
+  const strip = (x, z0) => {
+    const list = [];
+    for (const side of [-1, 0]) {
+      for (const half of [0, 1]) {
+        town.buildingsIn(x + side * QUARTER_M / 2, z0 + half * QUARTER_M / 2, x + (side + 1) * QUARTER_M / 2, z0 + (half + 1) * QUARTER_M / 2, (rec, k) => {
+          if (Math.abs(rec.x_[k] - x) < BLOCK_M) list.push({ x: rec.x_[k], z: rec.z_[k], yaw: rec.yaw[k], hx: SPEC[rec.kind[k]].halfX * rec.long[k], hz: SPEC[rec.kind[k]].halfZ, turn: rec.turn });
+        });
+      }
+    }
+    return list;
+  };
+  let edges = 0, plain = 0, onEdges = 0, onPlain = 0;
+  for (let qz = -10; qz <= 10; qz++) {
+    for (let qx = -10; qx <= 10; qx++) {
+      const x = (Math.floor(CITY.x / QUARTER_M) + qx) * QUARTER_M, z0 = (Math.floor(CITY.z / QUARTER_M) + qz) * QUARTER_M;
+      const d = Math.hypot(x - CITY.x, z0 + QUARTER_M / 2 - CITY.z);
+      if (d < 5600 || d > 8000) continue;
+      const list = strip(x, z0);
+      if (streets.turnAt(x - 10, z0 + 10) === streets.turnAt(x + 10, z0 + 10)) { plain++; onPlain += list.length; continue; }
+      edges++;
+      onEdges += list.length;
+      for (const b of list) {
+        const cos = Math.cos(b.yaw), sin = Math.sin(b.yaw);
+        for (let c = 0; c < 4; c++) {
+          const lx = c & 1 ? b.hx : -b.hx, lz = c & 2 ? b.hz : -b.hz;
+          assert.equal(streets.turnAt(b.x + lx * cos + lz * sin, b.z - lx * sin + lz * cos), b.turn, 'a corner on the other grid');
+        }
+      }
+    }
+  }
+  assert.ok(edges > 10 && plain > 10, `${edges} edges where the grid turns, ${plain} where it does not`);
+  assert.ok(onEdges / edges > 0.8 * onPlain / plain, `${(onEdges / edges).toFixed(1)} buildings by an edge, ${(onPlain / plain).toFixed(1)} elsewhere`);
+});
+
 test('a port draws industry round it in a city', () => {
   const port = { kind: 'port', x: CITY.x + 600, z: CITY.z + 1700 };
   const { town } = city({ assets: [port] });

@@ -1,5 +1,6 @@
 // The streets of every town, as a rule and not as data: the land is cut into quarters, each quarter has one
-// direction (taken from the main road that runs through it, so a village lines up along its road), and inside a
+// direction (taken from the main road that runs through it, so a village lines up along its road; a named place
+// keeps one direction round its middle), and inside a
 // quarter the streets are a square grid turned that way. The grid is laid out from the map's origin, so two
 // quarters with the same direction share one unbroken grid. Buildings stand in the blocks between the streets
 // (town.js); the ground can paint the same streets under them from turnBytes(). Pure.
@@ -13,8 +14,9 @@ export const ROADWAY_HALF_M = 3.5;    // half the asphalt between its two paveme
 export const TURN_STEPS = 6;          // a grid is turned by a whole number of these steps: 0, 15 ... 75 degrees
 export const TURN_RAD = Math.PI / 2 / TURN_STEPS;
 const REGION_QUARTERS = 3;            // quarters share a direction in squares of this many (a named town: all of it)
+const CITY_M = 5200;                  // a city's inner part is one grid: where two grids meet, a strip stays unbuilt
 const ROAD_REACH_M = 2600;            // a region takes its direction from a main road this near its middle
-const TOWN_REACH_M = [0, 1700, 2700, 0];   // by size: a village or a town keeps one direction this far from its middle
+const TOWN_REACH_M = [0, 1700, 2700, CITY_M];   // by size: a village, a town, a city keeps one direction this far from its middle
 const BUCKET_M = 1000;
 const SALT_TURN = 71;
 
@@ -98,8 +100,8 @@ export function createStreets(lines, towns = []) {
     const a = ((Math.atan2(hit.dz, hit.dx) % quarterTurn) + quarterTurn) % quarterTurn;
     return Math.round(a / TURN_RAD) % TURN_STEPS;
   }
-  // Which named place each quarter belongs to (the nearest whose reach it lies in), marked once: a place reaches
-  // a few quarters, so this is far less work than asking every quarter about every place.
+  // Which named place each quarter belongs to (the biggest whose reach it lies in, of two as big the nearer),
+  // marked once: a place reaches a few quarters, so this is far less work than asking every quarter about every place.
   const placeOf = new Int16Array(QUARTERS_X * QUARTERS_Z).fill(-1);
   {
     const placeD = new Float32Array(QUARTERS_X * QUARTERS_Z).fill(Infinity);
@@ -112,7 +114,8 @@ export function createStreets(lines, towns = []) {
         for (let i = i0; i <= i1; i++) {
           const d = Math.hypot(t.x - (i - QUARTERS_X / 2 + 0.5) * QUARTER_M, t.z - (j - QUARTERS_Z / 2 + 0.5) * QUARTER_M);
           const at = j * QUARTERS_X + i;
-          if (d < reach && d < placeD[at]) { placeD[at] = d; placeOf[at] = k; }
+          const was = placeOf[at] < 0 ? 0 : towns[placeOf[at]].size;
+          if (d < reach && (t.size > was || (t.size === was && d < placeD[at]))) { placeD[at] = d; placeOf[at] = k; }
         }
       }
     }

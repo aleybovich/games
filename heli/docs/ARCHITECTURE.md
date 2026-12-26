@@ -454,8 +454,10 @@ A town is a rule, not data, in two pure files. `main.js` makes the street grid o
 scenery, which stands the buildings and the trees along them.
 
 `model/streets.js` cuts the land into quarters of 880 m. Each has one direction of streets, a
-whole number of 15° steps (`turnAt`): a named village or town takes it from its main road, other
+whole number of 15° steps (`turnAt`): a named place takes it from its main road and keeps it round
+its middle (a village 1.7 km, a town 2.7 km, a city 5.2 km; the bigger place wins), other
 quarters share one in squares of three by three, from the nearest main road or else by chance.
+Each place's and each square's direction is worked out once, when first asked for.
 Inside a quarter the streets are a square grid of 104 m blocks, measured from the map's origin
 (`gridU`, `gridV`), so neighbours with the same direction share one unbroken grid.
 `turnBytes()` gives every quarter's direction as one byte; `terrain.js` holds them as a small
@@ -477,7 +479,11 @@ yard with garages; sheds and silos). A church, school, shop, market, house of cu
 tower or boiler house takes one block per square of its own size, and a named town has its own
 at set places. `places.js` `LANDMARKS` puts a cathedral, a theatre, a main station and a television
 tower in each city: a landmark has the block it falls in to itself, and old streets round a
-cathedral or theatre. `put` refuses anything that overlaps, is not on painted town, stands in water, on
+cathedral or theatre. A building stands wholly on ground of its own grid, so where two grids
+meet whatever would reach over the edge is left out; a block on such an edge (`onGridEdge`) is
+laid out six ways (`EDGE_DRAWS`) and the one that leaves most standing is kept, and an estate's
+edge block also gets what does fit there (`edgeFill`: point towers, short five-storey rows).
+`put` refuses anything that overlaps, is not on painted town, stands in water, on
 a base or landmark, on ground too steep, or within the verge of a road or a railway anywhere along
 its length (`ground.roadClear`: the roads' own table, `map.roads.clear`, so it is the road as painted,
 corners rounded, that a wall keeps off; the streets' own copy of the lines only gives the grid its

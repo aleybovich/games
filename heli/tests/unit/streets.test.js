@@ -70,6 +70,23 @@ test('a village keeps one direction across all its quarters, the one of its road
   }
 });
 
+test('a city keeps one direction for kilometres round its middle, whatever villages and roads lie inside', () => {
+  const city = { x: 30100, z: -20300, size: 3 }, village = { x: 32300, z: -21900, size: 1 };
+  // a road through the village at 30 degrees, another by the city's middle at 45
+  const lines = { roads: [lineThrough(village.x, village.z, 30), lineThrough(city.x, city.z, 45)], rails: [] };
+  const streets = createStreets(lines, [village, city]);
+  const turn = streets.turnAt(city.x, city.z);
+  assert.equal(turn, 3);
+  for (let z = city.z - 5000; z <= city.z + 5000; z += QUARTER_M / 2) {
+    for (let x = city.x - 5000; x <= city.x + 5000; x += QUARTER_M / 2) {
+      const qx = (Math.floor(x / QUARTER_M) + 0.5) * QUARTER_M, qz = (Math.floor(z / QUARTER_M) + 0.5) * QUARTER_M;
+      if (Math.hypot(qx - city.x, qz - city.z) < 5000) assert.equal(streets.turnAt(x, z), turn);
+    }
+  }
+  // the village alone lines up along its own road
+  assert.equal(createStreets(lines, [village]).turnAt(village.x, village.z), 2);
+});
+
 test('with no road near, a place still gets a direction, the same each time', () => {
   const a = createStreets(null, []), b = createStreets({ roads: [], rails: [] }, []);
   const seen = new Set();
