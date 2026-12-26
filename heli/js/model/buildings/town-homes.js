@@ -62,7 +62,7 @@ export function build(add, options = {}) {
   const line = (a, b, r, c, round = false) => (round ? add.cyl(a[0], a[1], a[2], b[0], b[1], b[2], r, c, 'fine') : bar(add, a, b, r, c, 'fine'));
   /** A box along the whole house that reaches `past` beyond its walls at either end; at a party wall it ends just inside it. */
   function along(past, y, z, h, d, c, tag) {
-    const a = -X - (options.blankLeft ? -0.01 : past), b = X + (options.blankRight ? -0.01 : past);
+    const a = -X - (options.blankLeft ? -0.05 : past), b = X + (options.blankRight ? -0.05 : past);
     B((a + b) / 2, y, z, b - a, h, d, c, tag);
   }
   along(0.08, -FOOT_M / 2, 0, FOOT_M, 2 * Z + 0.16, STONE, 'body');

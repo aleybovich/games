@@ -1,5 +1,5 @@
 // The frame: run the simulation (or move the replay), place the camera, bring every 3D object into step, draw.
-import { gfx, syncLights, renderFrame } from '../engine/gfx.js';
+import { gfx, syncLights, renderFrame, pixelScale } from '../engine/gfx.js';
 import { env, setHour, setMood, stepEnv, writeEnv } from '../engine/env.js';
 import { updateShadows } from '../engine/shadow.js';
 import { updateTerrain } from '../engine/terrain.js';
@@ -145,6 +145,7 @@ function draw(pose, moved, dt, blank) {
   dimLamps(env.night);
   updateTerrain();
   updateSky();
+  env.pixelRad = 1 / pixelScale();
   writeEnv(eye);
   audio.frame(game, dt);
   if (!blank) renderFrame(game.time);
