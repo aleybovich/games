@@ -61,6 +61,9 @@ function runAt(block, far, up) {
       const hit = world.firstHit(null, x + ox, y + dy, z + oz, block.x + ox, y + dy, block.z + oz);
       clear = clear && (side === 0 ? mine(hit) : !hit || mine(hit));
     }
+    // and nothing may stand where the run starts
+    world.near(null, x, z, 16, found, true);
+    clear = clear && !found.some(s => s.y1 > y - 6);
     world.near(null, (x + block.x) / 2, (z + block.z) / 2, far / 2 + 12, found, true);
     const off = s => Math.abs((s.x - x) * Math.cos(a) - (s.z - z) * Math.sin(a));
     const trees = found.some(s => s.soft !== HARD && s.y1 > y - 3 && off(s) < 12 + s.r) || [0.25, 0.5, 0.75].some(t => world.woodTopAt(x + (block.x - x) * t, z + (block.z - z) * t) > 0);
@@ -154,11 +157,15 @@ test('the obstacle call comes about three seconds out, names the thing, and is q
   heli.y = from.y;
   let calledAt = -1;
   for (let i = 0; i < 600 && heli.alive && calledAt < 0; i++) {
-    stepSim(state, map, idle(), STEP_S);
+    // (held level and at speed, whatever the ground does under it)
+    const input = idle();
+    input.sy = heli.speed < 40 ? 0.4 : 0.15;
+    input.lift = Math.max(-1, Math.min(1, (from.y - heli.y) / 4));
+    stepSim(state, map, input, STEP_S);
     if (state.events.some(e => e.type === 'radio' && /Obstacle ahead/.test(e.text))) calledAt = world.firstHit(state, heli.x, heli.y, heli.z, block.x, heli.y, block.z).t * Math.hypot(heli.x - block.x, heli.z - block.z);
     state.events.length = 0;
   }
-  assert.ok(calledAt > 40 * 2.5 && calledAt <= 40 * SOLID.WARN_S + 1, `called ${Math.round(calledAt)} m from the wall at 40 m/s`);
+  assert.ok(calledAt > heli.speed * (SOLID.WARN_S - 0.5) && calledAt <= heli.speed * SOLID.WARN_S + 2, `called ${Math.round(calledAt)} m from the wall at ${heli.speed.toFixed(1)} m/s`);
   assert.equal(heli.obstacle, 'a nine-storey block');
   // high over the same block: nothing to call
   heli.y = block.top + 30;

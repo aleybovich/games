@@ -21,6 +21,10 @@ const QUALITY = {
 };
 const FADE_FROM = 0.85;               // a layer's things shrink away over the last 15% of its range
 const HANDOVER_FROM = 0.80, HANDOVER_TO = 0.93;   // the coarser form grows in over this stretch of the finer one's range
+// A building and its far box are the same walls: the box is full height (inside the building, out of sight) before
+// the building starts to go down, so nothing gets lower on the way, and both are never part-grown together.
+const SKYLINE_FROM = 0.76, SKYLINE_TO = 0.87;     // the far boxes grow in over this stretch of the buildings' range
+const TOWN_FADE_FROM = 0.88;                      // and the buildings go down over the rest of it
 const LOAD_AHEAD_M = 140;             // a tile is filled this far before any of it could show
 const KEEP_BEYOND_M = 260;            // and kept this much farther, so wobbling on a border does nothing
 const RESCAN_M = 30;                  // the eye must move this far before the tiles are looked over again
@@ -198,12 +202,12 @@ function buildLayers() {
   const far = makeSceneryMaterial({ wrap: 0.35, fade: [nearM * HANDOVER_FROM, nearM * HANDOVER_TO, farM * FADE_FROM, farM] });
   layers.push(makeLayer('far', TILE_M * FAR_BLOCKS, farM, [makePool(farTreeGeometry(), far, TILE_M * FAR_BLOCKS)], fillFarTrees, true, false));
   const lit = { litShare: WINDOWS_LIT, litPower: WINDOW_LIGHT };
-  const walls = makeSceneryMaterial({ facade: true, town: true, sinkOnly: true, ...lit, fade: [-2, -1, townM * FADE_FROM, townM] });
+  const walls = makeSceneryMaterial({ facade: true, town: true, sinkOnly: true, ...lit, fade: [-2, -1, townM * TOWN_FADE_FROM, townM] });
   const townPools = buildingGeometries().map(geometry => makePool(geometry, walls, TILE_M));
   layers.push(makeLayer('town', TILE_M, townM, townPools, fillTown, false, true));
   // the skyline: tall buildings as plain boxes from where the town's own shapes sink away, out to several kilometres
   // (too far to throw a shadow anyone could see)
-  const boxes = makeSceneryMaterial({ facade: true, skyline: true, sinkOnly: true, ...lit, fade: [townM * HANDOVER_FROM, townM * HANDOVER_TO, skylineM * FADE_FROM, skylineM] });
+  const boxes = makeSceneryMaterial({ facade: true, skyline: true, sinkOnly: true, ...lit, fade: [townM * SKYLINE_FROM, townM * SKYLINE_TO, skylineM * FADE_FROM, skylineM] });
   const skylineTileM = TILE_M * SKYLINE_BLOCKS;
   layers.push(makeLayer('skyline', skylineTileM, skylineM, [makePool(farBoxGeometry(), boxes, skylineTileM)], fillSkyline, false, false));
 }

@@ -89,7 +89,7 @@ export function makeShape() {
     if (bothSides) face(points.slice().reverse(), Array.isArray(c[0]) ? c.slice().reverse() : c, i, uvs ? uvs.slice().reverse() : null, false, skyward);
   }
   /**
-   * A box. options: { top: colour of the lid, noTop, noBottom (default true), info, windows: [moduleM, storeyM]
+   * A box. options: { top: colour of the lid, noTop, noBottom (default true), info, windows: [moduleM, storeyM, first]
    * puts window coordinates on the four walls, blankEnds: no windows on the two x ends, blank: the same wall by
    * wall ({ xp, xn, zp, zn }), endStyle: the two x ends are of this style (and keep their coordinates),
    * endColor: and of this colour }.
@@ -103,7 +103,8 @@ export function makeShape() {
       let uvs = null;
       if (win && (!bare || (end && ends))) {
         const columns = Math.max(1, Math.round(length / win[0]));
-        uvs = [[0, y0 / win[1]], [columns, y0 / win[1]], [columns, y1 / win[1]], [0, y1 / win[1]]];
+        const first = win[2] || 0;
+        uvs = [[first, y0 / win[1]], [first + columns, y0 / win[1]], [first + columns, y1 / win[1]], [first, y1 / win[1]]];
       } else if (win) {
         uvs = [NO_UV, NO_UV, NO_UV, NO_UV];
       }

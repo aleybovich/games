@@ -15,6 +15,8 @@ const OLD = SPEC[KIND.oldRow].storeys * SPEC[KIND.oldRow].storeyM;
 const FIVE = SPEC[KIND.khrush].storeys * SPEC[KIND.khrush].storeyM, NINE = SPEC[KIND.slab].storeys * SPEC[KIND.slab].storeyM + 0.8;
 const POINT = SPEC[KIND.tower].storeys * SPEC[KIND.tower].storeyM;
 const SCHOOL = 3 * SPEC[KIND.school].storeyM + 0.4;
+// the point block as scenery-town.js builds it: its far box, and the middle four of a wall's six bays brought forward
+const TOWER_HALF = SPEC[KIND.tower].far[0][2], TOWER_BAY = TOWER_HALF * 2 / 3, TOWER_OUT = SPEC[KIND.tower].halfZ;
 
 const B = (x0, y0, z0, x1, y1, z1, what = '') => [0, x0, y0, z0, x1, y1, z1, what];
 const R = (x, z, r, y0, y1, what = '') => [1, x, z, r, y0, y1, 0, what];
@@ -85,7 +87,7 @@ set(KIND.slab, 'a nine-storey block', [
   R(-11, -1, 0.4, NINE, NINE + 6.5), R(14, -1, 0.4, NINE, NINE + 6.5),
 ]);
 set(KIND.tower, 'a tower block', [
-  B(-9.5, FOOT, -9.5, 9.5, POINT + 0.8, 9.5), B(-4.75, FOOT, -11, 4.75, POINT, 11), B(-3, POINT + 0.8, -3, 3, POINT + 4, 3),
+  B(-TOWER_HALF, FOOT, -TOWER_HALF, TOWER_HALF, POINT + 0.8, TOWER_HALF), B(-TOWER_BAY, FOOT, -TOWER_OUT, TOWER_BAY, POINT, TOWER_OUT), B(-3, POINT + 0.8, -3, 3, POINT + 4, 3),
   R(0, 0, 1.3, POINT + 4, POINT + 5.2), R(0, 0, 0.4, POINT + 5.2, POINT + 11.8),
 ]);
 set(KIND.school, 'a school', [
