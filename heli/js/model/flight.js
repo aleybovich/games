@@ -151,7 +151,7 @@ function watchAhead(state, map, dt) {
     state.events.push({ type: 'warn', kind: 'pullup' });
     if (what !== heli.said || state.t - heli.saidT > SOLID.WARN_WORDS_S) {
       heli.saidT = state.t;
-      const words = seen.below ? 'No room to go down here: ' + what + ' is under the blades.' : 'Obstacle ahead: ' + what + '. Pull up!';
+      const words = !seen.below ? 'Obstacle ahead: ' + what + '. Pull up!' : 'No room to go down here: ' + what + (seen.beside ? ' beside the blades.' : ' under the blades.');
       state.events.push({ type: 'radio', from: 'crew', urgent: true, text: words });
     }
     heli.said = what;

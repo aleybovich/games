@@ -319,8 +319,9 @@ ground only a mast or a chimney is looked for. All numbers are `config.js: SOLID
   call and climb over it (`WARN_S` at the least, `WARN_MOST_S` at the most): `heli.obstacle` (the
   HUD's PULL UP), the `pullup` warning, and the crew names the thing. Below `WARN_SLOW_MS` the
   look is short and has nothing to spare, so a pass that touches nothing is quiet; slow and
-  sinking, the crew says when there is no room under the blades (`lookBelow`: a street is narrower
-  than the rotor).
+  sinking, the crew says when there is no room to go down (`lookBelow`: a wall, a mast or a
+  tree's crown under the blades or beside them on the way it is drifting; a street is narrower
+  than the rotor, and below landing speed with 'down' held the assist no longer lifts over trees).
 - **Trees are the ground assist's business.** The same look hands the tops of the trees ahead to
   the height hold as `heli.treeFloor`; `flight.js: floorHeight` takes them for ground, so a
   helicopter left alone low over the fields climbs over belts and woods and comes back down. A
