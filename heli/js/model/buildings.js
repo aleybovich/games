@@ -88,7 +88,8 @@ for (const kind of Object.keys(HOUSES)) {
 // strip in the model (counted from -x, or from the ground); plan(n): the names of the strips of a building n
 // strips long, in order; storeys, bays: what it is made with; least, most: the fewest and the most storeys and
 // bays it is built with; usual: the storeys the towns
-// build it with (its strips are made ready for those: usualShapes); rooms: where its windows are; endBays, blankEnds, tarRoof: what its far box is told
+// build it with (its strips are made ready for those: usualShapes); rooms: where its windows are; endBays,
+// blankEnds, tarRoof: what its far box is told
 // (engine/scenery-facade.js farGrid); and what may differ from one building to the next, as for a shape.
 const KHRUSH_WASH = [[0xd6ccba, 0xd9d2c6, 0xddc9a8, 0xcfd3c4], [], []];
 const SLAB_WASH = [[0xd2cbb7, 0xd9d4cc, 0xdccfb4, 0xc9cfc9], [], [0x457983, 0x8a5a44, 0x5f7f59, 0x4a5f8a]];

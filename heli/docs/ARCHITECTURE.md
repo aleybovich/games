@@ -23,7 +23,11 @@ heli/
     pattern.js             the ground pattern (districts, their fields, shelterbelts) shared by shader and scenery
     streets.js             the street grid of every town: one direction per quarter, taken from the main roads
     town.js                what stands in each block of that grid: the kinds of building, zones, far boxes
-    town-hull.js           the solid hull of every kind of building: the boxes the simulation flies against
+    town-hull.js           how a building of a block stands as its model, and its solids; what the debrief calls it
+    buildings.js           which model each kind of building is, its strips, washes and rooms; its solids and far boxes
+    buildings/             the building models themselves, one parts list a file (section 7, "Parts lists")
+    parts.js               the parts-list format: the recorder, cutting into strips, parts to corners and faces
+    parts-hull.js          a parts list's solids and far boxes, worked out from its parts
     ground.js              the painted ground as numbers (districts, wood, belts): what the shader paints, for the planter
     plants.js              where every tree stands and how big it is, a wood's trees too; roads and railways as lanes
     sites.js               bases, landmarks, wrecks and bridges laid out as parts: each part a shape to draw and a solid
@@ -67,7 +71,8 @@ heli/
     clouds.js              the heaped clouds: puffs that face the eye, standing where the cloud field is thick
     scenery.js             trees, buildings, bases, landmarks near the camera: tiles, pools, the frame budget
     scenery-geo.js         the shape kit and the trees; -plant where things stand; -shader their material
-    scenery-town.js        every kind of building as a shape, landmarks too, and their colours
+    scenery-parts.js       a building model as a geometry, made once a shape; its washes and paints
+    scenery-town.js        the plain buildings (Settings > Buildings: Plain), and their colours
     scenery-facade.js      what the wall shader draws on them: windows, balconies, doors, lit rooms (GLSL)
     scenery-sites.js       bases and landmarks
     models.js              every aircraft, vehicle and missile, built in code: the entry (makeModel, animateModel)
@@ -280,9 +285,11 @@ line, `topIn(state, x, z, r, agl)` the tallest thing in a circle. `state` brings
 A solid (`solids.js`) is a box or a round from one height to another, with a name for the debrief
 (`what`: "a nine-storey block") and, for a tree, which part it is. What is solid:
 
-- every town building, as the hull of its kind (one to five boxes; a tower's, a church's and a
-  chimney's parts each their own). The drawn shape lies within `HULL_TOLERANCE_M` (1.5 m) of the
-  hull and the hull's top within that of the drawn roof; what stands lower than 1.5 m is not solid;
+- every town building, as solids worked out from the parts of its own model (`parts-hull.js`), so
+  model and solids cannot drift apart. The model as made lies within `HULL_TOLERANCE_M` (1.5 m) of
+  them and their tops within that of the drawn roof; a building stretched to its ground stretches
+  its solids with it, and so that margin too. What stands lower than 1.5 m is not solid. With
+  Buildings on Plain the simulation still flies against the detailed models' solids;
 - hangars, masts, fuel tanks, cranes, silos, cooling towers, pylons (no wires), bridges (deck and
   piers; under a span is open), television towers, and the wreck of a landmark that has been lost;
 - every tree, a wood's as much as a belt's: a stem and a crown, the drawn tree to half a metre.
@@ -861,8 +868,10 @@ of records (typed arrays made once), so filling a tile allocates nothing.
 `scenery-plant.js` asks `buildingsIn` for a tile and `skylineIn` for a far tile, and lays the
 town's trees on the same grid (`yards`: a tree or two in each 26 m yard of a block, a row of one
 kind along most pavements, none on a wall or in a roadway);
-`scenery-town.js` holds the shapes, in `KIND` order, each on y = 0 with its front toward −z. A
-shape models only what changes a silhouette. Every face carries a style number (`aStyle`,
+a building is drawn as its model ("Parts lists", below).
+
+With Settings > Buildings on Plain, `scenery-town.js` holds the shapes instead, in `KIND` order,
+each on y = 0 with its front toward −z. A plain shape models only what changes a silhouette. Every face carries a style number (`aStyle`,
 `STYLE` in `scenery-facade.js`) and window coordinates (bays across, storeys up); the wall shader
 draws windows, balconies, doors, shop fronts, garage doors, workshop glazing and tall church
 windows from them, melts them into an average tone where they would be smaller than a pixel, and
@@ -886,6 +895,76 @@ for bay, and the same rooms are lit. The flats' shapes are built from the sizes 
 boxes (`SPEC.far`) and from the bay widths `farGridOf` reads, so the two cannot drift apart.
 The other kinds' boxes share only the number: their windows are laid on by size. The buildings throw and take the sun's shadows; the
 skyline's boxes are too far to throw any.
+
+### Parts lists
+
+A building model is a module in `js/model/buildings/` with one function, and this is all a model
+builder needs to know:
+
+```js
+export function build(add, { floors, bays } = {}) {
+  add.box(cx, cy, cz, w, h, d, colour, tag, yaw);      // middle, then full sizes along x, y, z
+  add.face(colour, tag, [x, y, z], [x, y, z], ...);    // a flat sheet, three or more corners
+  add.cyl(ax, ay, az, bx, by, bz, radius, colour, tag); // an eight-sided bar between two points
+}
+```
+
+- Metres, y up, standing on y = 0, the middle of its ground at the origin, the entrance toward +z.
+  (The game's buildings face −z; `meshOf` turns the model.) Do not model the ground, and do not go
+  below y = 0: walls are carried 3 m down by the game, for slopes.
+- `colour` is `0xrrggbb` as it should look on a screen in daylight. No textures, no materials.
+- `tag`: `'body'` the big masses (walls, roofs, towers), `'open'` doors, window surrounds and bays,
+  `'glass'` panes, which mirror the sky and may be lit at night, `'fine'` everything small. Tag with
+  care: far boxes are made from `body` alone. Left out, it is `'body'` for a box or a bar.
+- `yaw` turns a box about its upright axis, radians, 0 if left out. Prefer square-on boxes: only
+  they lose the faces that are hidden inside others.
+- A sheet's corners go round its edge, all in one plane, with no corner turned inward (the sheet is
+  convex). It is drawn from both sides, so the order may run either way.
+- `floors`, `bays`: only for a model that can be built in other sizes; without them it is built in
+  its usual size. The same options must always give the same parts: no `Math.random`, no clock.
+- Lay one surface at least 0.012 m before another. Where a box's side lies in the very plane of a
+  bigger one of another colour, the game draws it 12 mm out (`liftOf`); it does so for nothing else.
+- Repeat colours exactly. A wash (below) finds the parts it repaints by their colour.
+
+*Taking a model in.* Import it in `buildings.js`, name it for its kind (`ONE_OF_EACH`, or `shape()`
+with its washes and rooms), and give the kind its ground in `town.js` `SPEC`.
+`tests/unit/buildings.test.js` then holds it to its solids and to its ground.
+
+*Kits.* A block of flats and an old street's house have any number of bays (`KITS`). The model is
+built once and cut into strips one bay wide (`cutParts`), and `standOf` lays as many as come nearest
+the length asked for, then stretches them the little that is left. The point tower is cut by storeys
+instead. The picture costs a draw call a strip, not a building. Other kinds are
+one shape each; houses pick one of several by the building's own number.
+
+*Washes and paints.* `washes` lists the model's colours that are its wall, roof and trim, `washTo`
+what the game may turn each into; `paints` and `paintTo` do the same room by room for balcony
+fronts. `rooms` says where the windows are, so that a pane and the far box light the same room.
+
+*Narrow parts.* A glazing bar thinner than a pixel flickers. `meshOf` finds, for each face narrower
+than 0.6 m, the surface it lies on, and gives its corners that surface's normal, colour and the
+face's width (`aBack`, `aBackColor`). The shader blends the face into that surface as it narrows
+from 1.1 to 0.4 pixels. No part is dropped, and a part with nothing behind it does not fade.
+
+*Made ahead.* The loading screen makes the geometry of every shape the towns use (`usualShapes`,
+75 of them), one a breath: `readyTowns`. A shape outside a kit's `usual` storeys, or any shape after
+a switch from Plain, is made when first needed. three.js sends a geometry to the graphics chip when
+it is first drawn, so that part still happens in flight.
+
+*Places on the screen.* The near scenery's vertex shaders multiply by `modelViewMatrix`, never
+by the view matrix after a world position: 90 km out a world coordinate is about a centimetre coarse in
+32 bits, and panes a centimetre before a wall were cut to pieces.
+
+*What it costs.* Triangles and draw calls of one whole frame, shadows and all passes included, from
+`renderer.info` in the test rig at the picture a phone starts with (402 x 750, `low`):
+
+| Place | Detailed | Plain |
+|---|---|---|
+| a village | 12.1 M, 224 calls | 0.29 M, 179 calls |
+| a five-storey estate | 17.5 M, 492 calls | 0.31 M, 244 calls |
+| an old-town street | 16.2 M, 560 calls | 0.29 M, 236 calls |
+| Odesa, over the roofs | 18.7 M, 653 calls | 0.33 M, 261 calls |
+
+There are no simpler models for the distance yet: every building in range is drawn whole.
 
 Models (`models.js`) are built in code from a small toolkit, nose along −z. `makeModel(kind)`
 returns a `THREE.Group` whose `userData.parts` names what moves (`rotor`, `tailRotor`, `turret`,
