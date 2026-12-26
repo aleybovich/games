@@ -50,14 +50,15 @@ test('a device gets no step that changes nothing for it', () => {
   const plain = buildLadder({ ratio: 3, hdr: false, levers: OPTIONAL_LEVERS });
   assert.ok(plain.every(level => !level.bloom));
   assert.equal(plain.length, LEVELS.length);
-  // a build whose ground has no lever for its detail: every level has all of it, and the two that differ only in
-  // it are one
+  // a build whose ground has no lever for its detail: every level has all of it
   const noGround = buildLadder({ ratio: 3, hdr: true, levers: OPTIONAL_LEVERS.filter(name => name !== 'ground') });
   assert.ok(noGround.every(level => level.ground === 1));
-  assert.equal(noGround.length, LEVELS.length - 1);
-  // and with no optional lever at all, each has its top setting everywhere
+  assert.ok(noGround.some(level => level.clouds === 0), 'and the other levers are still there');
+  // and with no optional lever at all, each has its top setting everywhere, and the two levels that differ only
+  // in those are one
   const bare = buildLadder({ ratio: 3, hdr: true });
   for (const name of OPTIONAL_LEVERS) assert.ok(bare.every(level => level[name] === LEVELS[LEVELS.length - 1][name]), name);
+  assert.equal(bare.length, LEVELS.length - 1);
   // a screen finer than 1 but not 2
   const mid = buildLadder({ ratio: 1.5, hdr: true, levers: OPTIONAL_LEVERS });
   assert.equal(Math.max(...mid.map(level => level.ratio)), 1.5);
@@ -185,11 +186,18 @@ test('the full scenery is marked before it is built, and a page that was killed 
   assert.deepEqual([plan.preference, plan.build, plan.heavy, plan.died], ['high', 'high', 'trying', false]);
 });
 
+test('the far clouds and the ground\'s detail are given up together, under the picture phones always had', () => {
+  const ladder = buildLadder(PHONE);
+  assert.deepEqual(ladder.map(level => level.clouds), [0, 0, 0, 1, 1, 1, 1, 1, 1, 1]);
+  assert.deepEqual(ladder.map(level => level.ground), [0, 0, 0, 1, 1, 1, 1, 1, 1, 1]);
+  assert.ok(ladder[BASE_ID].clouds === 1 && ladder[BASE_ID].ground === 1);
+});
+
 test('a level says what it is in plain words', () => {
   const ladder = buildLadder(PHONE);
   assert.equal(levelWords(ladder[9]), '2× pixels, fine ground, soft shadows to 450 m, glow, smooth edges');
-  assert.equal(levelWords(ladder[0]), '1× pixels, plain ground, no shadows, raw edges');
-  assert.equal(levelWords(ladder[2]), '1.1× pixels, plain ground, hard shadows to 310 m, smooth edges');
+  assert.equal(levelWords(ladder[0]), '1× pixels, plain ground, fewer clouds, no shadows, raw edges');
+  assert.equal(levelWords(ladder[2]), '1.1× pixels, plain ground, fewer clouds, hard shadows to 310 m, smooth edges');
   assert.equal(levelWords(ladder[BASE_ID]), '1.1× pixels, fine ground, hard shadows to 310 m, smooth edges');
 });
 

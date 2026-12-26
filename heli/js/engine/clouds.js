@@ -59,6 +59,8 @@ const WIDE = [1, 0.4];                // a puff is drawn this much wider than ta
 const DETAIL_REACH = 0.5;             // setCloudDetail(0): of the reach,
 const DETAIL_SPARSE = 0.5;            // the share of all puffs left out,
 const DETAIL_BUDGET = 0.5;            // and of the budget
+const DETAIL_EASE_S = 1;              // a change of it is made over this long: far clouds sink into the haze, none pops
+const DETAIL_MOST = 0.1;              // and never more than this much of it in one frame, however long the frame took
 
 const VERTEX = /* glsl */`
 attribute vec4 aPuff;                 // its middle: x and z on the cloud field (which drifts over the ground), y, its radius
@@ -162,7 +164,9 @@ const puffs = new Float32Array(MAX_PUFFS * FLOATS);
 const order = new Uint16Array(MAX_PUFFS);
 const farness = new Float32Array(MAX_PUFFS);
 let count = 0;
-let detail = 1;                       // setCloudDetail
+let detail = 1;                       // how much cloud is drawn now (setCloudDetail says how much is wanted)
+let detailWanted = 1, detailAtMs = 0;
+let drawn = false;                    // a frame with clouds has been worked out: from then on a change is eased
 let shapeArea = 3;                    // of the shape a picture is drawn on, the picture's square being 2 by 2 (shapeRound)
 const loads = new Float32Array(SECTORS);
 const leaveOut = new Float32Array(SECTORS);         // what uFewer is on its way to
@@ -428,10 +432,22 @@ function sort(x, y, z) {
 
 /**
  * How much cloud is drawn, 0..1: 1 is all of it, 0 is half the reach and half the puffs. For whoever watches the
- * frame rate (the game's governor); it takes effect in the next frame and compiles nothing.
+ * frame rate (the game's governor, as a lever of the picture's level). It compiles nothing, and what it changes
+ * comes or goes over a second: the far clouds out of or into the haze, the others one after another.
  */
 export function setCloudDetail(level) {
-  detail = clamp(level, 0, 1);
+  detailWanted = clamp(level, 0, 1);
+  detailAtMs = performance.now();
+  if (!drawn) detail = detailWanted;
+}
+/** Moves what is drawn toward what is wanted. True while it is on its way. */
+function easeDetail() {
+  if (detail === detailWanted) return false;
+  const now = performance.now();
+  const step = Math.min(DETAIL_MOST, Math.max(0, now - detailAtMs) / (DETAIL_EASE_S * 1000));
+  detailAtMs = now;
+  detail = detail < detailWanted ? Math.min(detailWanted, detail + step) : Math.max(detailWanted, detail - step);
+  return true;
 }
 
 /** How deep in cloud the eye is, 0..1: by the nearest puff it is in or beside. Makes no rubbish: it runs every frame. */
@@ -551,6 +567,9 @@ export function updateClouds(eye) {
   } else if (!(Math.hypot(x - sorted.x, eye.y - sorted.y, z - sorted.z) < SORT_M)) {
     sort(x, eye.y, z);
   }
+  drawn = true;
+  // when a change of detail has arrived, the directions are weighed again for the budget that goes with it
+  if (easeDetail() && detail === detailWanted && count > 0) { boundCost(eye.y); weighDirections(sorted.x, sorted.y, sorted.z); }
   boundCost(eye.y);
   env.cloudFog = FOG_PER_M * depthInCloud(x, eye.y, z);
 }

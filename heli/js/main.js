@@ -3,6 +3,7 @@
 import { gfx, initGfx, setPicture, withEveryPass, IS_TOUCH } from './engine/gfx.js';
 import { initTextures } from './engine/textures.js';
 import { initShadows, setShadows } from './engine/shadow.js';
+import { setCloudDetail } from './engine/clouds.js';
 import * as terrain from './engine/terrain.js';
 import { initSky } from './engine/sky.js';
 import { initScenery, setBases, setAssets, updateScenery } from './engine/scenery.js';
@@ -109,8 +110,8 @@ async function boot() {
     // how the picture starts, and with which scenery: decided (and written down) before anything is built
     initQuality({
       device: { ratio: gfx.deviceRatio, hdr: gfx.hdr, software: gfx.software, touch: IS_TOUCH, cores: navigator.hardwareConcurrency || 0, width: innerWidth, height: innerHeight },
-      // the levers of the picture; the ground's detail is one where terrain.js has it
-      levers: { picture: setPicture, shadows: setShadows, ground: terrain.setGroundDetail },
+      // the levers of the picture, each by its name in model/quality-levels.js: LEVELS
+      levers: { picture: setPicture, shadows: setShadows, ground: terrain.setGroundDetail, clouds: setCloudDetail },
       everyPass: withEveryPass,
     });
     gfx.quality = game.picture.build;

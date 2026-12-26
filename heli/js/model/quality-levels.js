@@ -12,7 +12,7 @@
 // order things are given up in: pixels first (the strongest lever by far: the cost of the whole frame goes with
 // their number, and on a phone's fine screen the eye misses them least), then the far and soft shadows and the
 // glow, then more pixels, down to the picture the game always had on a phone (BASE_ID). Only under that go the
-// ground's fine detail, the last pixels, and last of all the shadows and the smoothed edges.
+// ground's fine detail and the far clouds, the last pixels, and last of all the shadows and the smoothed edges.
 
 /** The picture is never drawn with more pixels than this for each CSS pixel, however fine the screen. */
 export const MAX_RATIO = 2;
@@ -29,29 +29,30 @@ const FAR_SHADOWS = { mapSize: 2048, rangeM: 900, soft: true };
  * The levels, lightest first. A level is its levers:
  *   ratio      pixels drawn for each CSS pixel, along one side (never more than the screen has)
  *   ground     the ground shader's detail: 0 lite, 1 full (engine/terrain.js: setGroundDetail, where it exists)
+ *   clouds     how much cloud is drawn: 0 half the reach and half the puffs, 1 all (engine/clouds.js: setCloudDetail)
  *   shadows    for engine/shadow.js: setShadows
  *   bloom      the glow round what is brighter than white (needs a float picture: gfx.hdr)
  *   fxaa       smoothed edges
  */
 export const LEVELS = [
-  { ratio: 1.0, ground: 0, shadows: NO_SHADOWS, bloom: false, fxaa: false },
-  { ratio: 1.0, ground: 0, shadows: NEAR_SHADOWS, bloom: false, fxaa: true },
-  { ratio: 1.1, ground: 0, shadows: HARD_SHADOWS, bloom: false, fxaa: true },
-  { ratio: 1.1, ground: 1, shadows: HARD_SHADOWS, bloom: false, fxaa: true },
-  { ratio: 1.3, ground: 1, shadows: HARD_SHADOWS, bloom: false, fxaa: true },
-  { ratio: 1.5, ground: 1, shadows: HARD_SHADOWS, bloom: false, fxaa: true },
-  { ratio: 1.5, ground: 1, shadows: SOFT_SHADOWS, bloom: true, fxaa: true },
-  { ratio: 1.5, ground: 1, shadows: FAR_SHADOWS, bloom: true, fxaa: true },
-  { ratio: 1.75, ground: 1, shadows: FAR_SHADOWS, bloom: true, fxaa: true },
-  { ratio: 2.0, ground: 1, shadows: FAR_SHADOWS, bloom: true, fxaa: true },
+  { ratio: 1.0, ground: 0, clouds: 0, shadows: NO_SHADOWS, bloom: false, fxaa: false },
+  { ratio: 1.0, ground: 0, clouds: 0, shadows: NEAR_SHADOWS, bloom: false, fxaa: true },
+  { ratio: 1.1, ground: 0, clouds: 0, shadows: HARD_SHADOWS, bloom: false, fxaa: true },
+  { ratio: 1.1, ground: 1, clouds: 1, shadows: HARD_SHADOWS, bloom: false, fxaa: true },
+  { ratio: 1.3, ground: 1, clouds: 1, shadows: HARD_SHADOWS, bloom: false, fxaa: true },
+  { ratio: 1.5, ground: 1, clouds: 1, shadows: HARD_SHADOWS, bloom: false, fxaa: true },
+  { ratio: 1.5, ground: 1, clouds: 1, shadows: SOFT_SHADOWS, bloom: true, fxaa: true },
+  { ratio: 1.5, ground: 1, clouds: 1, shadows: FAR_SHADOWS, bloom: true, fxaa: true },
+  { ratio: 1.75, ground: 1, clouds: 1, shadows: FAR_SHADOWS, bloom: true, fxaa: true },
+  { ratio: 2.0, ground: 1, clouds: 1, shadows: FAR_SHADOWS, bloom: true, fxaa: true },
 ];
 /** Every lever of a level, by its name in LEVELS. */
-export const LEVERS = ['ratio', 'ground', 'shadows', 'bloom', 'fxaa'];
+export const LEVERS = ['ratio', 'ground', 'clouds', 'shadows', 'bloom', 'fxaa'];
 /**
  * The levers that belong to a module which may not have them: game/quality.js is handed each as a function of the
  * same name, and on a device (or in a build) without one every level has the lever's top setting.
  */
-export const OPTIONAL_LEVERS = ['ground'];
+export const OPTIONAL_LEVERS = ['ground', 'clouds'];
 /**
  * The picture the game had on every phone before there were levels (the old 'low': 1.1 pixels, the whole ground,
  * hard shadows to 310 m), with smoothed edges added. It is what Low holds, and nothing a phone ran smoothly then is
@@ -218,6 +219,7 @@ export function levelWords(level) {
   const shadows = level.shadows;
   const words = [`${Math.round(level.ratio * 100) / 100}× pixels`];
   words.push(level.ground ? 'fine ground' : 'plain ground');
+  if (!level.clouds) words.push('fewer clouds');
   words.push(shadows.mapSize === 0 ? 'no shadows' : `${shadows.soft ? 'soft' : 'hard'} shadows to ${shadows.rangeM / 2} m`);
   if (level.bloom) words.push('glow');
   words.push(level.fxaa ? 'smooth edges' : 'raw edges');
