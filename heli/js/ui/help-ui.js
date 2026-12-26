@@ -4,11 +4,11 @@
 // the pictures of the page that is up: when the page is shown, and again when the window changes. Nothing here
 // runs while the help is closed, so a flight pays nothing for it.
 import { IS_TOUCH } from '../engine/gfx.js';
-import { rocketSpan } from '../model/weapon-facts.js';
 import { game } from '../game/state.js';
 import { $, el, fill } from './dom.js';
 import { helpPages, helpFacts, withFacts, shownCallouts } from './help-pages.js';
-import { helpScreen } from './help-scenes.js';
+import { helpScreen, wholeScale } from './help-scenes.js';
+import { hudLayout } from './hud.js';
 import { paintHelpPicture } from './help-picture.js';
 
 const FONTS = ['600 12px "Chakra Petch"', '700 12px "Chakra Petch"', '500 11px "IBM Plex Mono"', '600 13px "IBM Plex Mono"'];
@@ -53,8 +53,7 @@ const share = (m, whole) => Math.round(Math.min(1, Math.max(0, m / whole)) * 100
 function rangesBlock(ranges) {
   const whole = ranges.upTo * 1.06;
   const rows = ranges.rows.map(row => {
-    const window = row.window ? rocketSpan(row.window) : null;
-    const from = window ? window.minM : row.from, to = window ? window.maxM : row.to;
+    const { from, to } = row;
     const track = [el('i', 'range-bar ' + row.look, null, { style: `left:${share(from, whole)};width:${share(to - from, whole)}` })];
     if (row.strong) track.push(el('i', 'range-bar strong ' + row.look, null, { style: `left:${share(from, whole)};width:${share(row.strong - from, whole)}` }));
     track.push(el('i', 'range-danger', null, { style: `width:${share(ranges.danger.to, whole)}` }));
@@ -107,13 +106,25 @@ function paintPictures() {
   if (!open || !fontsIn) return;
   const viewH = $('#mnBody').clientHeight - VIEW_MARGIN_PX;
   const leftHand = !!(game.settings && game.settings.leftHand);
+  const safe = hudLayout().safe;                           // the insets the flight screen is laid out with: a notch, the home bar
   for (const figure of figures) {
-    const wide = figure.canvas.clientWidth;
-    if (!wide) continue;
-    const screen = figure.picture.frame === 'screen' ? helpScreen(wide, viewH, innerWidth, innerHeight) : { W: innerWidth, H: innerHeight };
-    const result = paintHelpPicture(figure.canvas, figure.picture, { wide, screen, touch: IS_TOUCH, leftHand, most: Math.max(MIN_CLOSE_UP_PX, viewH) });
+    const whole = figure.picture.frame === 'screen';
+    const room = whole ? figure.node.clientWidth : figure.canvas.clientWidth;
+    if (!room) continue;
+    const screen = whole ? helpScreen(room, viewH, innerWidth, innerHeight) : { W: innerWidth, H: innerHeight };
+    const wide = whole ? Math.round(room * wholeScale(screen, viewH)) : room;
+    figure.canvas.style.width = wide === room ? '' : wide + 'px';
+    const result = paintHelpPicture(figure.canvas, figure.picture, { wide, screen, touch: IS_TOUCH, leftHand, safe, most: Math.max(MIN_CLOSE_UP_PX, viewH) });
     figure.node.dataset.missing = result.missing.join(' ');
   }
+}
+/** Gives back the memory of the pictures that are up: a canvas keeps its pixels (megabytes each) for as long as it has a size. */
+function dropPictures() {
+  for (const figure of figures) {
+    figure.canvas.width = 0;
+    figure.canvas.height = 0;
+  }
+  figures = [];
 }
 function paintSoon() {
   if (open && !frame) frame = requestAnimationFrame(paintPictures);
@@ -123,7 +134,7 @@ function paintSoon() {
 function showPage(index) {
   pageIndex = Math.min(pages.length - 1, Math.max(0, index));
   const page = pages[pageIndex];
-  figures = [];
+  dropPictures();
   $('#mnTitle').textContent = page.title;
   const last = pageIndex === pages.length - 1 && smallPrint;
   fill($('#helpPage'), [...page.blocks.map(blockNode), last ? el('p', 'note', smallPrint) : null]);
@@ -180,10 +191,12 @@ export function helpShown() {
   if (document.fonts && document.fonts.load) Promise.all(FONTS.map(font => document.fonts.load(font))).then(ready, ready);
   else ready();
 }
-/** The sheet has gone: nothing is painted or listened for any more. */
+/** The sheet has gone: nothing is painted or listened for any more, and no picture is kept through the flight. */
 export function helpHidden() {
   open = false;
-  figures = [];
+  dropPictures();
+  const page = $('#helpPage');
+  if (page) fill(page, []);
   if (frame) cancelAnimationFrame(frame);
   frame = 0;
   removeEventListener('resize', paintSoon);

@@ -57,6 +57,42 @@ test('the box moves in whole texels, and by less than a texel from where it was 
   }
 });
 
+test('as the sun moves on, second by second, the texel grid under a fixed point barely shifts, far from the origin too', () => {
+  // a hover by Odesa, 100 km from the world's origin; the sun turns 15 degrees an hour and sinks
+  const fx = -98000, fz = 21000, px = fx + 120, pz = fz - 80;
+  const box = {};
+  let before = null, worst = 0, anchors = 0, anchorX = NaN;
+  for (let second = 0; second <= 600; second++) {
+    const turn = 0.9 + second * 7.3e-5, height = 0.30 - second * 5e-5;
+    const sun = unit(Math.cos(turn) * Math.cos(height), Math.sin(height), Math.sin(turn) * Math.cos(height));
+    fitShadowBox(box, sun, fx, 31, fz, 620, 1024);
+    if (box.anchorX !== anchorX) { anchors++; anchorX = box.anchorX; }
+    const p = inLight(sun, box, px, 31, pz);
+    const phase = { right: p.right / box.texelW, up: p.up / box.texelH };
+    if (before) {
+      for (const axis of ['right', 'up']) {
+        const shift = phase[axis] - before[axis];
+        worst = Math.max(worst, Math.abs(shift - Math.round(shift)));
+      }
+    }
+    before = phase;
+  }
+  assert.equal(anchors, 1, 'a hover keeps its anchor');
+  assert.ok(worst < 0.2, `the grid shifts ${worst.toFixed(3)} of a texel in a second at worst`);
+  assert.ok(Math.hypot(box.anchorX - fx, box.anchorZ - fz) < 600, 'the anchor is near the circle');
+});
+
+test('in flight the anchor is changed now and then, not at every step', () => {
+  const sun = SUNS[1], box = {};
+  let anchors = 0, last = NaN;
+  for (let step = 0; step <= 5000; step++) {
+    // 5 km along a line that runs right down an edge of the anchor grid, weaving a metre either side of it
+    fitShadowBox(box, sun, 256 + Math.sin(step) * 1.0, 20, step, RANGE_M, MAP);
+    if (box.anchorZ * 4096 + box.anchorX !== last) { anchors++; last = box.anchorZ * 4096 + box.anchorX; }
+  }
+  assert.ok(anchors >= 5 && anchors <= 14, `${anchors} anchors in 5 km`);
+});
+
 test('a low sun makes long shadows, up to a limit', () => {
   const noon = shadowLengthM(0.85, 45, 320), evening = shadowLengthM(0.15, 45, 320), last = shadowLengthM(0.02, 45, 320);
   assert.ok(noon > 20 && noon < 40);

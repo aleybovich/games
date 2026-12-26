@@ -16,7 +16,9 @@ const CLOUD_DEPTH_M = 700;                  // from the heaped clouds' bases to 
 const SUN_POWER = 3.0;
 const MOON_POWER = 0.16;
 const DUSK_LIFT = 0.7;
-const SHADOWS_ABOVE = 0.04;           // of the sun's full power: below this its shadows cannot be told from the dusk
+// of the sun's full power: below this its shadows cannot be told from the dusk, nor through a sky that is all
+// cloud (the overcast weather lets a twentieth through), and the shadow picture is not drawn
+const SHADOWS_ABOVE = 0.08;
 const DAY_EXPOSURE = 0.62, NIGHT_EXPOSURE = 4.2;
 const MIST_DENSITY = 0.0011;                // mist at sea level, per metre: a few kilometres of view inside it
 const MIST_FALLOFF = 1 / 32;                // and how fast it thins with height: the steppe stands out of it
@@ -247,6 +249,13 @@ export const CLOUD_GLSL = /* glsl */`
 float cloudField(vec2 xz){
   vec2 p=xz+CLOUD_SHIFT;
   float n=texture2D(tNoise,p/${CLOUD_FIELD_M[0].toFixed(1)}).r*${CLOUD_FIELD_WEIGHTS[0]}+texture2D(tNoise,p/${CLOUD_FIELD_M[1].toFixed(1)}+${CLOUD_FIELD_SHIFT}).g*${CLOUD_FIELD_WEIGHTS[1]}+texture2D(tNoise,p/${CLOUD_FIELD_M[2].toFixed(1)}).a*${CLOUD_FIELD_WEIGHTS[2]};
+  return smoothstep(0.80-CLOUD_COVER*0.62,1.05-CLOUD_COVER*0.62,n);
+}
+// the same field without its finest pattern (the pattern's middle value instead): one look fewer, for a ground
+// shader told to go easy (terrain.js: setGroundDetail)
+float cloudFieldCoarse(vec2 xz){
+  vec2 p=xz+CLOUD_SHIFT;
+  float n=texture2D(tNoise,p/${CLOUD_FIELD_M[0].toFixed(1)}).r*${CLOUD_FIELD_WEIGHTS[0]}+texture2D(tNoise,p/${CLOUD_FIELD_M[1].toFixed(1)}+${CLOUD_FIELD_SHIFT}).g*${CLOUD_FIELD_WEIGHTS[1]}+${(0.5 * CLOUD_FIELD_WEIGHTS[2]).toFixed(3)};
   return smoothstep(0.80-CLOUD_COVER*0.62,1.05-CLOUD_COVER*0.62,n);
 }
 `;

@@ -11,7 +11,7 @@ import { TILE_M } from '../model/pattern.js';
 import { makeSceneryMaterial } from './scenery-shader.js';
 import { treeGeometry, farTreeGeometry, buildingGeometries, TREE_FAR_COLOR, TREE_HALF_WIDTH } from './scenery-geo.js';
 import { createPlanter, makeBatch } from './scenery-plant.js';
-import { buildBase, buildAsset, buildRuins, buildCrossings } from './scenery-sites.js';
+import { buildBase, buildAsset, buildRuins, planCrossings } from './scenery-sites.js';
 import { shadowArea, shadesArea } from './shadow.js';
 
 // ranges in metres from the eye; wood steps are how far apart trees stand inside a wood, near and far form
@@ -44,6 +44,7 @@ const stats = { trees: 0, buildings: 0, drawCalls: 0, triangles: 0, siteTriangle
 const counts = new Int32Array(8), cursors = new Int32Array(8);
 const current = new Array(8).fill(null);
 let lastX = Infinity, lastZ = Infinity;
+let bridgesToBuild = [];              // scenery-sites.js: planCrossings, less the ones already built
 const castAt = { live: false, x: 0, z: 0 };     // where the circle of ground with shadows was when the casters were last picked
 let baseSites = [], assetSites = [], ruinSites = null;
 const now = () => performance.now();
@@ -300,6 +301,20 @@ function replant() {
 
 // ---- bases and landmarks
 
+/** Builds one of the plain bridges that have come into range, if there is one: one a call, so no frame waits for several. Returns how many it built. */
+function buildBridge(x, z) {
+  for (let i = 0; i < bridgesToBuild.length; i++) {
+    const plan = bridgesToBuild[i];
+    if (Math.hypot(plan.x - x, plan.z - z) > plan.rangeM) continue;
+    const site = plan.build();
+    for (const mesh of site.solid) gfx.scene.add(mesh);
+    sites.push(site);
+    bridgesToBuild.splice(i, 1);
+    return 1;
+  }
+  return 0;
+}
+
 function showSites(x, z) {
   for (let i = 0; i < sites.length; i++) {
     const site = sites[i];
@@ -340,12 +355,13 @@ export function initScenery(mapData, quality) {
   buildLayers();
   ruinSites = buildRuins(map);
   addSites(ruinSites);
-  addSites(buildCrossings(map));
+  bridgesToBuild = planCrossings(map);
 }
 
 /**
  * Every frame, with the eye's place. Fills the tiles that have come into range, nearest first, for at most about
- * two milliseconds; returns how many tiles still wait (0: everything in range stands).
+ * two milliseconds, and builds one bridge that has come into range; returns how many things still wait or were
+ * just made (0: everything in range stands).
  */
 export function updateScenery(eyeX, eyeY, eyeZ) {
   const rescan = Math.abs(eyeX - lastX) > RESCAN_M || Math.abs(eyeZ - lastZ) > RESCAN_M;
@@ -355,15 +371,17 @@ export function updateScenery(eyeX, eyeY, eyeZ) {
     showSites(eyeX, eyeZ);
   }
   // the circle of shadows swings with the view as well as moving with the eye
-  if (rescan || castAt.live !== shadowArea.live || Math.abs(shadowArea.x - castAt.x) > RECAST_M || Math.abs(shadowArea.z - castAt.z) > RECAST_M) flagCasters();
-  if (queue.length === 0) return 0;
+  // (written as "not still close", so a place that is not a number, once, cannot stop the picking for good)
+  if (rescan || castAt.live !== shadowArea.live || !(Math.abs(shadowArea.x - castAt.x) <= RECAST_M && Math.abs(shadowArea.z - castAt.z) <= RECAST_M)) flagCasters();
+  const built = buildBridge(eyeX, eyeZ);
+  if (queue.length === 0) return built;
   const start = now();
   do {
     const tile = nextTile(eyeX, eyeZ);
     if (!tile) break;
     fillTile(tile);
   } while (now() - start < FRAME_BUDGET_MS);
-  return queue.length;
+  return queue.length + built;
 }
 
 /** bases: [{ id, name, kind: 'airbase' | 'farp', x, y, z, headingDeg }]. Builds each once; calling again replaces them. */

@@ -201,9 +201,11 @@ export function createRoads(lines) {
 /**
  * Where the lines cross water: [{ ax, az, bx, bz, lengthM, rail }], bank to bank along the line. isWater(x, z)
  * is the map's. Two stretches of water with less than `joinM` of land between them are one crossing; crossings
- * shorter than minM or longer than maxM are left out (a culvert needs no bridge, and no bridge is that long).
+ * shorter than minM or longer than maxM are left out (a culvert needs no bridge, and no bridge is that long:
+ * on this map that leaves two lines ending at the shore, the road along the spit at Zatoka, which the map's
+ * water swallows for 9 km, and the railway that the coarse line carries 7 km across the bay by Odesa port).
  */
-export function findCrossings(roads, isWater, minM = 30, maxM = 2600, joinM = 150) {
+export function findCrossings(roads, isWater, minM = 30, maxM = 3000, joinM = 150) {
   const STEP_M = 10;
   const out = [];
   let open = null, lastLine = -1, dryM = 0;

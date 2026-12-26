@@ -5,6 +5,8 @@ export const SHADOW_RELIEF_M = 60;        // ground and roofs inside the circle 
 export const SHADOW_CASTER_M = 400;       // nothing higher than this above the ground throws a shadow into the circle
 const MAX_TOWARD_SUN_M = 9000;            // with the sun on the horizon a high caster is very far off: no farther than this
 const AWAY_SPARE_M = 20;
+const ANCHOR_GRID_M = 512;                // the texel grid is counted from a point on this grid near the circle
+const ANCHOR_KEEP_M = 384;                // and from the same point until the circle's middle is this far from it
 
 /**
  * Fits the box. sun: { x, y, z }, the unit vector toward the sun (y > 0). (fx, fy, fz): the middle of the circle,
@@ -13,6 +15,12 @@ const AWAY_SPARE_M = 20;
  * far it reaches from its middle toward the sun and away from it; texelW, texelH one texel in metres across the
  * light. The box's axes: z toward the sun, x level and square to it, y square to both (what a camera looking
  * down the light with "up" as world up has).
+ *
+ * The texels are counted from an anchor near the circle (anchorX, anchorZ, kept in `out` from call to call), not
+ * from the world's origin: the sun turns a little every second, the grid turns with it about the point it is
+ * counted from, and 100 km from the origin that swung every shadow edge by metres each time. About an anchor
+ * within half a kilometre it is centimetres. When the circle has moved on and a new anchor is taken, the grid hops
+ * once, by less than a texel.
  */
 export function fitShadowBox(out, sun, fx, fy, fz, rangeM, mapSize) {
   const level = Math.hypot(sun.x, sun.z);
@@ -25,12 +33,17 @@ export function fitShadowBox(out, sun, fx, fy, fz, rangeM, mapSize) {
   // the circle lies nearly edge-on to a low sun: the box is as flat as the circle looks from there, plus the relief
   const halfH = half * sun.y + SHADOW_RELIEF_M * level;
   const texelW = 2 * halfW / mapSize, texelH = 2 * halfH / mapSize;
-  const alongRight = Math.round((fx * rx + fz * rz) / texelW) * texelW;
-  const alongUp = Math.round((fx * ux + fy * uy + fz * uz) / texelH) * texelH;
-  const alongSun = fx * sun.x + fy * sun.y + fz * sun.z;
-  out.x = rx * alongRight + ux * alongUp + sun.x * alongSun;
+  if (!(Math.abs(fx - out.anchorX) <= ANCHOR_KEEP_M && Math.abs(fz - out.anchorZ) <= ANCHOR_KEEP_M)) {
+    out.anchorX = Math.round(fx / ANCHOR_GRID_M) * ANCHOR_GRID_M;
+    out.anchorZ = Math.round(fz / ANCHOR_GRID_M) * ANCHOR_GRID_M;
+  }
+  const ax = fx - out.anchorX, az = fz - out.anchorZ;
+  const alongRight = Math.round((ax * rx + az * rz) / texelW) * texelW;
+  const alongUp = Math.round((ax * ux + fy * uy + az * uz) / texelH) * texelH;
+  const alongSun = ax * sun.x + fy * sun.y + az * sun.z;
+  out.x = out.anchorX + rx * alongRight + ux * alongUp + sun.x * alongSun;
   out.y = uy * alongUp + sun.y * alongSun;
-  out.z = rz * alongRight + uz * alongUp + sun.z * alongSun;
+  out.z = out.anchorZ + rz * alongRight + uz * alongUp + sun.z * alongSun;
   out.halfW = halfW;
   out.halfH = halfH;
   out.texelW = texelW;

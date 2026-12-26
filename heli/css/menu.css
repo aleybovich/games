@@ -51,7 +51,7 @@
 .help-text{margin:10px 0;font-size:15px;line-height:1.55;color:#c8dacb;max-width:72ch}
 .help-page kbd{font-family:var(--f-mono);font-size:12.5px;color:var(--hud);border:1px solid var(--line-hi);border-radius:3px;padding:1px 5px;white-space:nowrap}
 .help-fig{margin:12px 0 16px}
-.help-fig canvas{display:block;width:100%;border-radius:4px;background:#263a52}
+.help-fig canvas{display:block;width:100%;margin:0 auto;border-radius:4px;background:#263a52}
 .help-notes{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-direction:column;gap:9px}
 .help-notes li{display:flex;gap:10px;font-size:15px;line-height:1.5;color:#c8dacb}
 .help-notes b{color:var(--ink);font-weight:600}
@@ -88,10 +88,12 @@
 .range-axis{position:relative;height:18px;margin:2px 0 0 82px;border-top:1px solid var(--line)}
 .range-axis span{position:absolute;top:3px;transform:translateX(-50%);font-family:var(--f-mono);font-size:10.5px;color:var(--muted);white-space:nowrap}
 .range-axis span:first-child{transform:none}
+@media (max-width:380px){.range-axis span:nth-child(even){display:none}}   /* a narrow phone has room for every other distance */
 .range-warn{margin:8px 0 0;font-size:13.5px;line-height:1.45;color:#ffc9c3}
 /* how long the gun needs, by distance */
 .help-table{margin:12px 0;border-collapse:collapse;font-size:15px;color:#c8dacb}
 .help-table td{padding:5px 18px 5px 0;border-bottom:1px solid rgba(141,255,154,.08)}
+.help-table td:nth-child(-n+2){white-space:nowrap}
 .help-table td:nth-child(2){font-family:var(--f-mono);color:var(--ink);text-align:right}
 .help-table tr.slow td{color:var(--amber)}
 .help-table td:nth-child(3){font-size:13px}

@@ -61,15 +61,17 @@ async function loadPixels(url) {
 async function loadMap() {
   const pictures = {};
   let done = 0;
+  // the roads and railways come down beside the pictures, not after them; a map without them still flies
+  const linesComing = fetch('data/lines.json').then(reply => reply.json()).catch(() => {
+    console.warn('No roads: data/lines.json could not be loaded.');
+    return null;
+  });
   await Promise.all(PICTURES.map(async name => {
     pictures[name] = await loadPixels('data/' + name + '.png');
     done++;
     setLoading(PICTURES_SHARE * done / PICTURES.length, 'Unfolding the map');
   }));
-  // the roads and railways; a map without them still flies
-  let lines = null;
-  try { lines = await (await fetch('data/lines.json')).json(); } catch (error) { console.warn('No roads: data/lines.json could not be loaded.'); }
-  return createMapData(pictures, lines);
+  return createMapData(pictures, await linesComing);
 }
 
 /** Lets the page paint the progress line between two pieces of building. */
@@ -90,13 +92,13 @@ function fillScenery(x, y, z) {
 
 const FIRST_FLIGHT = IS_TOUCH
   ? ['Hold ▲ to lift off. Then put a thumb anywhere on the view: push up to go faster, sideways to turn.',
-    'The gun aims itself at the marked target: close in and hold Gun.']
+    'The gun aims itself at the marked target. No red bracket? Tap Tgt first. Then close in and hold Gun.']
   : ['Hold R to lift off. W speeds up, S slows down, A and D turn. Or drag anywhere on the view with the mouse.',
-    'The gun aims itself at the marked target: close in and hold Space.'];
+    'The gun aims itself at the marked target. No red bracket? Press T first. Then close in and hold Space.'];
 /** The hint about rockets says what the aim help in use makes true: the ring on a drone is part of the full help. */
 function rocketHint() {
   if (game.settings.aim !== 'full') return 'Rockets fly straight along the nose with Light aim help: keep them for ground targets.';
-  return 'Rockets: get behind the marked drone, 200 m to 1.2 km. When the amber ring comes up on it, ' + (IS_TOUCH ? 'tap Rkt.' : 'press G.');
+  return 'Rockets: get behind the marked drone, about 500 m to 1.1 km back. When the amber ring holds steady on it, ' + (IS_TOUCH ? 'tap Rkt.' : 'press G.');
 }
 
 async function boot() {

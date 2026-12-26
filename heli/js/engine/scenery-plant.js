@@ -151,7 +151,7 @@ export function createPlanter(map, noise) {
       const x = toX(d, u, v), z = toZ(d, u, v);
       if (x < x0 || x >= x1 || z < z0 || z >= z1) continue;
       // the block ends where the next district begins
-      if (districtAt(x, z, here).id !== d.id || here.seamM < SEAM_HALF_M + 5) continue;
+      if (districtAt(x, z, here).ci !== d.ci || here.cj !== d.cj || here.seamM < SEAM_HALF_M + 5) continue;
       if (map.coverAt(COVER.crop, x, z) < BELT_MIN_CROP || wetAt(x, z) > SHORE || builtAt(x, z) > TOWN_MIN_PAINT || keptOut(x, z, 6)) continue;
       const kind = pick < 0.80 ? main : pick < 0.90 ? TREE.oak : TREE.acacia;
       const h = kind === TREE.poplar ? 12 + 5 * tall : 9 + 5 * tall;
@@ -161,15 +161,18 @@ export function createPlanter(map, noise) {
   /** Every belt tree that stands in the box: for each district that reaches into it, the belts of its blocks there. */
   function belts(batch, x0, z0, x1, z1, every, widen) {
     const n = Math.ceil((x1 - x0) / DISTRICT_PROBE_M);
+    // (each district found is kept as two numbers, its cell)
     districts.length = 0;
     for (let j = 0; j <= n; j++) {
       for (let i = 0; i <= n; i++) {
-        const id = districtAt(x0 + (x1 - x0) * i / n, z0 + (z1 - z0) * j / n, here).id;
-        if (!districts.includes(id)) districts.push(id);
+        districtAt(x0 + (x1 - x0) * i / n, z0 + (z1 - z0) * j / n, here);
+        let known = false;
+        for (let k = 0; k < districts.length; k += 2) known = known || (districts[k] === here.ci && districts[k + 1] === here.cj);
+        if (!known) districts.push(here.ci, here.cj);
       }
     }
-    for (let k = 0; k < districts.length; k++) {
-      const d = districtOf(districts[k], district);
+    for (let k = 0; k < districts.length; k += 2) {
+      const d = districtOf(districts[k], districts[k + 1], district);
       if (d.pivots) continue;
       // the box's four corners in the district's own axes
       const ua = toU(d, x0, z0), ub = toU(d, x1, z0), uc = toU(d, x0, z1), ud = toU(d, x1, z1);
