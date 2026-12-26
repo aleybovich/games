@@ -212,6 +212,31 @@ test('every lever follows the level, whoever moved it: the governor, the setting
   assert.equal(setPreference('auto', true), 'now');
 });
 
+test('where nothing outlives the page, a setting pressed on the title is not lost to a new start', () => {
+  // a frame that is refused storage: every start finds nothing
+  const hints = IPHONE, phone = { cpu: 1, heavy: 5, light: 2, picture: 8 };
+  let run = session(memory(), hints, phone, { seconds: 0, lasting: false });
+  assert.deepEqual([run.preference, run.build, run.startId], ['auto', 'low', BASE_ID], 'the start that needs no memory is the safe one');
+  assert.equal(game.picture.lasting, false);
+  // Low on the title: held from this frame on, with no new start to forget it in
+  assert.equal(setPreference('low', true), 'now');
+  const governor = game.picture.governor;
+  assert.equal(game.picture.ladder[governor.level].id, BASE_ID);
+  assert.deepEqual([governor.min, governor.max], [governor.level, governor.level]);
+  // High on the title: its levels at once, on the scenery that is there
+  assert.equal(setPreference('high', true), 'now');
+  assert.equal(game.picture.ladder[governor.level].id, HIGH_FROM_ID);
+  assert.deepEqual([game.picture.build, game.picture.next], ['low', 'high']);
+  // with storage that lasts the same press asks for the new start
+  run = session(memory(), hints, phone, { seconds: 0 });
+  assert.equal(game.picture.lasting, true);
+  assert.equal(setPreference('high', true), 'restart');
+  // and a desktop without storage tries the full scenery each time, with no mark to find: nothing was kept
+  const store = memory();
+  run = session(store, LAPTOP, phone, { seconds: 0, lasting: false });
+  assert.equal(run.build, 'high');
+});
+
 test('what is remembered is what the governor found with the scenery the setting means', () => {
   const storage = memory();
   const phone = { cpu: 1, heavy: 5, light: 2, picture: 13 };

@@ -8,7 +8,7 @@ import {
 import { GOVERNOR, VERDICT, createGovernor, governorFrame, startFlight, resumeFlight, setBounds, forceLevel, barLevel, capped } from '../model/governor.js';
 import { saveSettings } from '../model/career.js';
 import { game, flying } from './state.js';
-import { storage as gameStorage } from './storage.js';
+import { storage as gameStorage, lasting as gameStorageLasts } from './storage.js';
 
 const WARM_SHADOWS = { mapSize: 512, rangeM: 360, soft: false };    // for the one frame that compiles the shadow pass
 const WORK_SMOOTH = 0.1;              // the read-out's "work" is an average over about ten frames
@@ -18,6 +18,7 @@ let device = null;                    // what the device says about itself (mode
 let levers = null;                    // the engine's: { picture, shadows, and each of OPTIONAL_LEVERS there is }
 let everyPass = null;                 // gfx.js: withEveryPass
 let storage = gameStorage;
+let lasting = gameStorageLasts;        // false: what is written is gone when the page starts again
 let ladder = null, governor = null;
 let record = null;                    // what is kept between sessions (model/quality-levels.js: loadPicture)
 let engineBuilt = false;              // the ground and the shadows exist: their levers may be moved
@@ -101,7 +102,8 @@ export function pageShown() {
  *   found.levers     { picture: gfx.js's setPicture, shadows: shadow.js's setShadows, and the optional ones by name
  *                    where their module has them (ground: terrain.js's setGroundDetail) }
  *   found.everyPass  gfx.js's withEveryPass
- *   found.storage    where to remember (the game's own unless a test says otherwise)
+ *   found.storage    where to remember, and found.lasting, whether that outlives the page (the game's own unless a
+ *                    test says otherwise)
  * Afterwards game.picture says what was decided; game.picture.build is the scenery to build.
  */
 export function initQuality(found) {
@@ -109,6 +111,7 @@ export function initQuality(found) {
   levers = found.levers;
   everyPass = found.everyPass;
   storage = found.storage || gameStorage;
+  lasting = found.storage ? found.lasting !== false : gameStorageLasts;
   engineBuilt = false; flownSim = null; wasFlying = false; away = false;
   ladder = buildLadder({ ratio: device.ratio, hdr: device.hdr, levers: OPTIONAL_LEVERS.filter(name => typeof levers[name] === 'function') });
   record = loadPicture(storage);
@@ -132,6 +135,7 @@ export function initQuality(found) {
     next: plan.build,                 // the scenery the setting means: what the next start builds
     heavy: plan.heavy,                // what is known of the full scenery here: '', 'trying', 'held', 'failed'
     died: plan.died,                  // the last page was killed with the full scenery
+    lasting,                          // false: settings are forgotten when the page starts again
   };
   applyLevel();
 }
@@ -153,12 +157,14 @@ export function warmLevels(draw) {
  * The player's Graphics setting changed. Returns 'restart' when the page should start again to build the scenery
  * the setting means (only where `canRestart`: on the title, with a page that can), else 'now': the governor keeps
  * to the new range from this frame on, and the scenery, where it differs, changes at the next start.
+ * Where nothing outlives the page (a private window, a frame that is refused storage) it never asks for a new
+ * start: the page would come back having forgotten the setting. The levels change at once, and the scenery stays.
  */
 export function setPreference(preference, canRestart = false) {
   const picture = game.picture;
   picture.preference = preference;
   picture.next = buildFor(preference, device, record.heavy);
-  if (canRestart && picture.next !== picture.build) return 'restart';
+  if (canRestart && lasting && picture.next !== picture.build) return 'restart';
   const { min, max } = boundsFor(ladder, preference);
   setBounds(governor, min, max);
   applyLevel();
