@@ -463,15 +463,12 @@ function joinAlong(solids, axis) {
   return out.concat(open);
 }
 
-const STACK_SHARE = 0.6;              // what hangs on a wall and reaches this share of its height is a stack (of balconies); lower, a thing by itself (a porch)
-
 /**
  * The solids of a building put together from strips, from its strips' own solids stood where the strips stand
  * (the list's frame). across: the axis the strips follow one another along (0: bays side by side, 1: storeys one
  * on another). Side by side: the walls are one box from under the ground to flatTop (how high the building's flat
- * roof or cornice lies); the stacks of balconies of a side that are as high as each other are one box from the
- * first to the last of them, since nothing flies between two stacks; a porch is a box of its own; what stands on the roof is joined where it was
- * cut. What the walls' box holds anyway is left out.
+ * roof or cornice lies); a stack of balconies, a porch and what stands on the roof stay boxes of their own,
+ * joined where a cut went through them. What the walls' box holds anyway is left out.
  */
 export function fuseSolids(solids, across, flatTop = -Infinity) {
   let list = solids.map(s => s.slice());
@@ -483,24 +480,16 @@ export function fuseSolids(solids, across, flatTop = -Infinity) {
       const size = s[0] === 0 ? (s[4] - s[1]) * (s[5] - s[2]) * (s[6] - s[3]) : 0;
       if (size > most) { most = size; wallTop = s[5]; }
     }
-    const rest = [], stacks = [];
+    const rest = [];
     for (const s of list) {
-      if (s[0] !== 0 || s[2] >= wallTop - 1) { rest.push(s); continue; }
-      let into = null;
-      if (s[3] < 0 && s[6] > 0) into = main || (main = B(Infinity, FOOT_M, Infinity, -Infinity, wallTop, -Infinity));
-      else if (s[5] >= wallTop * STACK_SHARE) {
-        // (the stacks of one side that are as high as each other)
-        into = stacks.find(m => (m[3] >= 0) === (s[3] >= 0) && Math.abs(m[5] - s[5]) < SAME_M && Math.abs(m[2] - s[2]) < 4 * SAME_M);
-        if (!into) stacks.push(into = B(Infinity, s[2], Infinity, -Infinity, s[5], -Infinity));
-        into[2] = Math.min(into[2], s[2]);
-      } else { rest.push(s); continue; }
-      into[1] = Math.min(into[1], s[1]); into[4] = Math.max(into[4], s[4]);
-      into[3] = Math.min(into[3], s[3]); into[6] = Math.max(into[6], s[6]);
-      into[5] = Math.max(into[5], s[5]);
+      if (s[0] !== 0 || s[2] >= wallTop - 1 || s[3] >= 0 || s[6] <= 0) { rest.push(s); continue; }
+      if (!main) main = B(Infinity, FOOT_M, Infinity, -Infinity, wallTop, -Infinity);
+      main[1] = Math.min(main[1], s[1]); main[4] = Math.max(main[4], s[4]);
+      main[3] = Math.min(main[3], s[3]); main[6] = Math.max(main[6], s[6]);
+      main[5] = Math.max(main[5], s[5]);
     }
     if (main && flatTop > main[5] && flatTop - main[5] < HULL_TOLERANCE_M) main[5] = flatTop;
     list = joinAlong(rest, 0);
-    list.unshift(...stacks);
   } else {
     list = joinAlong(list, 1);
     for (const s of list) if (s[0] === 0 && (!main || (s[4] - s[1]) * (s[5] - s[2]) * (s[6] - s[3]) > (main[4] - main[1]) * (main[5] - main[2]) * (main[6] - main[3]))) main = s;
