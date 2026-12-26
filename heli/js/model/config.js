@@ -351,7 +351,9 @@ export const SOLID = {
   WARN_SPARE_M: 1.5,             // with this much to spare round the helicopter
   WARN_SLOW_MS: 20,              // below this speed the pilot is among things on purpose: nothing to spare, and the
   WARN_SLOW_S: 2,                // look is this long
-  WARN_MIN_MS: 10,               // (no call below this speed: hovering among things is the pilot's business)
+  WARN_MIN_MS: 10,               // (no call below this speed: hovering among things is the pilot's business,
+  WARN_SINK_MS: 0.3,             // but sinking faster than this it is told when there is no room under the blades:
+  WARN_SINK_M: 3,                // a thing inside the rotor's reach whose top they would be beside this much further down)
   WARN_CHORD_RAD: 0.3,           // in a turn the way is looked along as chords of the arc, each no more of a turn than this
   FLOOR_LOOK_S: 3.6,             // the ground assist takes the tops of the trees this far ahead for ground,
   OVER_TREES_M: 3,               // and keeps the wheels this far over them,

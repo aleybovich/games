@@ -201,6 +201,52 @@ test('along a street the call is honest: on wherever the next two seconds touch 
   }
 });
 
+test('coming down into a street: the crew says there is no room before the blades are among the roofs; coming down onto a pad it says nothing', () => {
+  // over the middle lines of Odesa's streets, hovering well over the roofs, then down at a walk
+  const turn = world.streets.turnAt(odesa.x, odesa.z);
+  const u0 = Math.round(gridU(turn, odesa.x, odesa.z) / BLOCK_M), v0 = gridV(turn, odesa.x, odesa.z);
+  let streets = 0, warned = 0, late = 0, crashed = 0;
+  for (let line = -3; line <= 3; line++) for (let d = -900; d <= 900; d += 180) {
+    const x = worldX(turn, (u0 + line) * BLOCK_M, v0 + d + 37), z = worldZ(turn, (u0 + line) * BLOCK_M, v0 + d + 37);
+    if (world.streets.turnAt(x, z) !== turn || map.isWater(x, z)) continue;
+    // (a street with houses inside the rotor's reach: that is, most of them)
+    world.near(null, x, z, HELI.ROTOR_RADIUS_M, found, false);
+    const roofs = found.filter(one => one.soft === HARD && one.y1 - map.heightAt(x, z) > 6);
+    if (!roofs.length) continue;
+    streets++;
+    const top = Math.max(...roofs.map(one => one.y1));
+    const state = quietSim();
+    const heli = airborne(state, map, { x, z, agl: 0, speed: 0 });
+    heli.y = top + 14;
+    let calledAt = -1;
+    for (let i = 0; i < 60 * 40 && heli.alive && !heli.landed; i++) {
+      const input = idle();
+      input.lift = -0.25;
+      stepSim(state, map, input, STEP_S);
+      if (calledAt < 0 && state.events.some(e => e.type === 'radio' && /^No room to go down here: .* is under the blades\.$/.test(e.text))) calledAt = heli.y;
+      state.events.length = 0;
+    }
+    if (calledAt >= 0) warned++;
+    if (!heli.alive) {
+      crashed++;
+      // the call came while the blades were still over the top of what they then met
+      if (calledAt < 0 || calledAt + 1.2 < Math.min(...roofs.map(one => one.y1))) late++;
+    }
+  }
+  assert.ok(streets >= 20, `there are streets to come down into (${streets})`);
+  assert.ok(crashed > streets * 0.5, `a street is narrower than the rotor: ${crashed} of ${streets} descents ended on a house`);
+  assert.equal(late, 0, 'and none of them without the call first');
+  assert.ok(warned >= crashed);
+  // down onto every base's pad by hand: room enough, and not a word
+  for (const base of BASES) {
+    const state = quietSim();
+    const heli = airborne(state, map, { x: base.x, z: base.z, agl: 30, yaw: base.headingDeg * Math.PI / 180, speed: 0 });
+    const events = run(state, map, 40, input => { input.lift = -1; });
+    assert.equal(heli.landed, true, `${base.name}: landed`);
+    assert.deepEqual(events.filter(e => e.type === 'radio' && /No room|Obstacle/.test(e.text)).map(e => e.text), [], base.name);
+  }
+});
+
 test('low over the fields the ground assist takes the trees for ground: hands off at the safe floor, a belt is hopped and nothing is called', () => {
   const tree = findTree(mykolaiv.x, mykolaiv.z - 12000);
   const { crown } = tree;

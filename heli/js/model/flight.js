@@ -130,7 +130,10 @@ function meetSolids(state, map, lift, dt) {
 const WARM_BELOW_AGL_M = 160, WARM_AHEAD_S = 7;   // see meetSolids (a second further than the look ahead reaches)
 const STRIKE_LUMP = 3.5;              // a strike's damage is dealt in lumps of this, so each is one blow and one burst of leaves
 
-/** The obstacle call: the path as flown meets something within SOLID.WARN_S. heli.obstacle names it while it does. */
+/**
+ * The obstacle call: the path as flown meets something in the time it takes to get over it, or (slow, and going
+ * down) there is no room under the blades. heli.obstacle names the thing while it does.
+ */
 function watchAhead(state, map, dt) {
   const heli = state.heli;
   heli.lookT += dt;
@@ -148,7 +151,8 @@ function watchAhead(state, map, dt) {
     state.events.push({ type: 'warn', kind: 'pullup' });
     if (what !== heli.said || state.t - heli.saidT > SOLID.WARN_WORDS_S) {
       heli.saidT = state.t;
-      state.events.push({ type: 'radio', from: 'crew', urgent: true, text: 'Obstacle ahead: ' + what + '. Pull up!' });
+      const words = seen.below ? 'No room to go down here: ' + what + ' is under the blades.' : 'Obstacle ahead: ' + what + '. Pull up!';
+      state.events.push({ type: 'radio', from: 'crew', urgent: true, text: words });
     }
     heli.said = what;
   }

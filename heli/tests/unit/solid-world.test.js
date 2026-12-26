@@ -28,7 +28,7 @@ import { HULL_TOLERANCE_M, NOT_SOLID_BELOW_M } from '../../js/model/town-hull.js
 import { holds, CROWN } from '../../js/model/solids.js';
 import { createStreets } from '../../js/model/streets.js';
 import { worldOf, lotKey } from '../../js/model/world.js';
-import { TREE_REACH, TREE_TOP, TREE_SUNK_M, LANE_HALF_M } from '../../js/model/plants.js';
+import { TREE_REACH, TREE_TOP, TREE_SUNK_M, LANE_HALF_M, TREE_MOST_H } from '../../js/model/plants.js';
 import { TOWNS, BASES, ASSETS } from '../../js/model/places.js';
 
 useThreeInNode();
@@ -125,6 +125,8 @@ function drawnTrees(tx, tz) {
     const list = [];
     // scenery.js: a tree's shape is one unit tall, scaled (wide * h, h, wide * h), its foot TREE_SUNK_M under the ground
     for (let i = 0; i < batch.n; i++) list.push([batch.x[i], batch.z[i], TREE_REACH[batch.kind[i]] * batch.wide[i] * batch.h[i], batch.y[i] + TREE_SUNK_M + TREE_TOP * batch.h[i]]);
+    // (the help tells the pilot how high the trees stand: none is taller than the planter says the tallest is)
+    for (let i = 0; i < batch.n; i++) assert.ok(batch.h[i] <= TREE_MOST_H, `a tree ${batch.h[i].toFixed(1)} m tall`);
     drawnOn.set(key, list);
   }
   return drawnOn.get(key);

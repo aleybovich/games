@@ -443,7 +443,7 @@ const NO_FLOOR = -1e6;
  * What lookAhead found: `what` is the thing to call ('a nine-storey block', '' when the way is clear), `floor` the
  * height (world metres) the tops of the trees ahead ask of the ground assist now, NO_FLOOR when there are none.
  */
-export const ahead = { what: '', floor: NO_FLOOR };
+export const ahead = { what: '', floor: NO_FLOOR, below: false };
 const CLIMB_LAG_S = 1 / HELI.CLIMB_RESPONSE_PER_S;
 const way = { x: new Float64Array(8), z: new Float64Array(8) };
 
@@ -464,8 +464,9 @@ const way = { x: new Float64Array(8), z: new Float64Array(8) };
  */
 export function lookAhead(state, map) {
   const heli = state.heli;
-  ahead.what = ''; ahead.floor = NO_FLOOR;
+  ahead.what = ''; ahead.floor = NO_FLOOR; ahead.below = false;
   const speed = heli.speed;
+  if (speed < SOLID.WARN_MIN_MS && heli.vs < -SOLID.WARN_SINK_MS) lookBelow(state, map);
   if (speed < 1) return ahead;
   const ground = map.heightAt(heli.x, heli.z);
   const calls = speed >= SOLID.WARN_MIN_MS, slow = speed < SOLID.WARN_SLOW_MS;
@@ -542,6 +543,38 @@ export function lookAhead(state, map) {
     }
   }
   return ahead;
+}
+/**
+ * Coming down slowly among things (below the speed at which the way ahead is called): the rotor is 17 m across,
+ * and a street is not. When the blades are over something that stands inside their reach and would be beside it
+ * within SOLID.WARN_SLOW_S of this sink (or the wheels over something they would be on), ahead.what names it and
+ * ahead.below says that it is under, not ahead: the crew says there is no room to go down, before the pilot has.
+ */
+function lookBelow(state, map) {
+  const heli = state.heli;
+  const ground = map.heightAt(heli.x, heli.z);
+  if (heli.y - ground > TALLEST_M + 10) return;
+  const drift = heli.speed * SOLID.WARN_SLOW_S;
+  const bx = heli.x + Math.sin(heli.yaw) * drift, bz = heli.z - Math.cos(heli.yaw) * drift;
+  const lean = HELI.ROTOR_RADIUS_M * Math.max(Math.abs(Math.sin(heli.pitch)), Math.abs(Math.sin(heli.roll)));
+  const blades = heli.y + ROTOR_UP_M - ROTOR_HALF_THICK_M - lean, wheels = heli.y - HELI.GEAR_HEIGHT_M;
+  const depth = Math.max(SOLID.WARN_SINK_M, -heli.vs * SOLID.WARN_SLOW_S);
+  // (what the blades stand over when the wheels are on the ground here is no matter: a fence, a parked lorry)
+  const least = ground + HELI.GEAR_HEIGHT_M + ROTOR_UP_M;
+  worldOf(map).near(state, (heli.x + bx) / 2, (heli.z + bz) / 2, Math.abs(drift) / 2 + HELI.ROTOR_RADIUS_M, found, false);
+  let named = null;
+  for (let i = 0; i < found.length; i++) {
+    const s = found[i];
+    if (s.soft !== HARD) continue;
+    const underBlades = s.y1 <= blades && s.y1 > blades - depth && s.y1 > least;
+    const underWheels = s.y1 <= wheels + 0.5 && s.y1 > wheels - depth && s.y1 > ground + 1;
+    if (!underBlades && !underWheels) continue;
+    if (!sweeps(s, heli.x, heli.z, bx, bz, underBlades ? HELI.ROTOR_RADIUS_M : BODY_HALF_M) || sweep.in > 1 || sweep.out < 0) continue;
+    if (!named || before(s, named)) named = s;
+  }
+  if (!named) return;
+  ahead.what = named.what;
+  ahead.below = true;
 }
 /** What the helicopter is about to meet, as lookAhead finds it: the name of the thing, or ''. */
 export const obstacleAhead = (state, map) => lookAhead(state, map).what;

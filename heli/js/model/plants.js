@@ -20,6 +20,7 @@ export const TREE_HALF_WIDTH = [0.13, 0.33, 0.37, 0.25];
 /** How far the crown's furthest leaf is from the stem, as a share of the height: the crown the simulation hits. */
 export const TREE_REACH = [0.14, 0.44, 0.46, 0.33];
 export const TREE_TOP = 1.03;         // and how far over its nominal height its top leaf stands
+export const TREE_MOST_H = 20;        // no tree's nominal height is more than this (the tallest pine of a wood)
 /** Where each kind's crown begins, and how thick its stem is at the foot, as shares of the height. */
 export const TREE_CROWN_FOOT = [0.14, 0.47, 0.33, 0.61];
 export const TREE_STEM = [0.020, 0.024, 0.032, 0.024];
