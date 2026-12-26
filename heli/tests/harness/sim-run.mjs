@@ -16,13 +16,13 @@ if (!modules) throw new Error('Set HELI_SHOT_MODULES to a folder with node_modul
 const { PNG } = createRequire(path.join(modules, 'noop.js'))('pngjs');
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-/** The four map pictures as RGBA byte arrays (the same as offscreen.mjs loadPictures, without needing a display). */
+/** The map as the game loads it: the four pictures as RGBA byte arrays, and the roads and railways (bridges are solid). */
 export function loadMap() {
   const pictures = {};
   for (const name of ['height', 'cover1', 'cover2', 'aux']) {
     pictures[name] = new Uint8Array(PNG.sync.read(readFileSync(path.join(root, 'data', name + '.png'))).data);
   }
-  return createMapData(pictures);
+  return createMapData(pictures, JSON.parse(readFileSync(path.join(root, 'data', 'lines.json'), 'utf8')));
 }
 
 const args = process.argv.slice(2);

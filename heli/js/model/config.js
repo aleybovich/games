@@ -203,6 +203,10 @@ export const TARGET = {
   THREAT_BONUS_M: 1500,          // something that can shoot at us counts this much nearer
   STRIKE_BONUS_M: 600,           // so does something carrying a warhead
   STICKY_M: 900,                 // the present target is kept unless another beats it by this much
+  HIDDEN_M: 30000,               // one behind the ground or a wall counts this much further away (more than range and angle together
+                                 // can come to: it cannot be locked or shot, so whatever can be seen goes before it)
+  HIDDEN_KEEP_S: 3,              // (the present target, once it has been out of sight this long: a house passing between is not a reason to let go)
+  SIGHT_EVERY_S: 0.1,            // how often the marked target is looked for
   RETHINK_S: 0.25,
   MANUAL_S: 12,                  // after the player picks a target the automatic choice keeps out this long
 };
@@ -318,3 +322,78 @@ export const CONTROL = {
 export const SPAWN = { SETTLE_STEP_M: 125, SETTLE_MAX_M: 2500, FORMATION_M: 260, COLUMN_M: 70 };
 
 export const QUIET_RANGE_M = 10000;    // "time x4" is offered only while no known enemy is nearer than this
+
+/**
+ * Solid things (model/world.js says what stands where; model/obstacles.js what touching it does). A wall, a mast, a
+ * span or a tree's stem ends the flight; leaves are forgiving when brushed slowly.
+ */
+export const SOLID = {
+  CROWN_CRASH_MS: 18,            // into a tree's crown faster than this (65 km/h) is a crash; slower is a rotor strike
+  STRIKE_DAMAGE: 5,              // a rotor strike costs this much hull at the first touch,
+  STRIKE_REPEAT_S: 3,            // and again (and is called again) for every so long the blades stay in the leaves;
+  STRIKE_DAMAGE_PER_S: 10,       // sitting in them costs this much a second more,
+  STRIKE_SIT_MS: 4,              // which is: slower than this
+  STRIKE_PUSH_MS: 2.5,           // the leaves throw the helicopter up at this rate unless the lift is held down
+  STRIKE_DRAG_PER_S: 0.5,        // the leaves take this share of the speed a second
+  STRIKE_AGAIN_S: 1.5,           // a strike is a new one (the first-touch cost, the call) after this long clear of leaves
+  WOOD_DEEP_M: 5,                // the fuselage this far down inside a crown has more leaves over it than a rotor cuts: a crash
+  ROOF_SINK_MS: 2.5,             // settling onto a flat roof no faster than this, and no faster over it than
+  ROOF_SPEED_MS: 6,              // this, is a rough bump; anything more is a crash
+  ROOF_DAMAGE: 12,               // what the bump costs
+  ROOF_BOUNCE_MS: 3,             // and how fast the helicopter is thrown back up;
+  ROOF_HOVER_M: 1,               // after it the helicopter is held this far over that roof
+  ROOF_CLEAR_M: 8,               // until it has flown off it or climbed this much higher
+  ROOF_LEAST_M: 3,               // a top narrower than twice this is not a roof (a chimney, an aerial)
+  ROOF_BAND_M: 1.0,              // the wheels are "on" a roof within this of its top
+  WARN_S: 3,                     // an obstacle on the way is called no later than this long before it is met,
+  WARN_MOST_S: 6,                // and as much earlier, up to this, as the pilot needs to get over it:
+  WARN_REACT_S: 1.3,             // this long to hear the call and pull, then the climb to its top
+  WARN_SPARE_M: 1.5,             // with this much to spare round the helicopter
+  WARN_SLOW_MS: 20,              // below this speed the pilot is among things on purpose: nothing to spare, and the
+  WARN_SLOW_S: 2,                // look is this long
+  WARN_MIN_MS: 10,               // (no call below this speed: hovering among things is the pilot's business,
+  WARN_SINK_MS: 0.3,             // but sinking faster than this it is told when there is no room under the blades:
+  WARN_SINK_M: 3,                // a thing inside the rotor's reach whose top they would be beside this much further down)
+  WARN_CHORD_RAD: 0.3,           // in a turn the way is looked along as chords of the arc, each no more of a turn than this
+  FLOOR_LOOK_S: 3.6,             // the ground assist takes the tops of the trees this far ahead for ground,
+  OVER_TREES_M: 3,               // and keeps the wheels this far over them,
+  TREE_CLIMB_MS: 6,              // counting on no more climb than this to get there (it has far more: a tree is a cliff)
+  TREE_BEHIND_M: 3,              // a tree is called when the assist is this far short of the climb it takes
+  WARN_EVERY_S: 0.1,             // how often the path is looked along
+  WARN_AGAIN_S: 5,               // the call for a thing that stays ahead is not repeated sooner than this
+  WARN_NEW_S: 1,                 // and a new thing is not called sooner than this after the last call
+  WARN_WORDS_S: 20,              // nor the same thing named in words sooner than this (the tone sounds each time)
+  TREE_SCREEN_M: 300,            // trees that stand between a radar and the helicopter, within this of the helicopter, are
+                                 // clutter to the radar: its floor is counted from their tops (obstacles.js: treeScreen)
+  HEAVY_HIT_HP: 1,               // what a drone on its mark costs a landmark: one heavy hit
+  HEAVY_HIT_KG: 50,              // and the warhead that is: the helicopter's own fire on a landmark counts by weight,
+  OWN_KG: { s8: 3.6, shturm: 5.3, r60: 3, round: 0.05 },   // a rocket's, a missile's, one 12.7 mm round's
+  OWN_FIRE_M: { s8: 6, shturm: 7, r60: 5, round: 3 },      // and lights a fire this wide where it lands
+  CHECK_FIRE_AGAIN_S: 20,        // "Check fire!" is said again after this long without a hit on it
+  CRASH_HP_SHARE: 0.5,           // a helicopter flying into a landmark costs it this share of all it can take (rounded up),
+  CRASH_BLAST_M: 42,             // in an explosion this large,
+  CRASH_FIRE_M: 16,              // and leaves a fire this wide where it went in
+  HIT_FIRE_M: 12,                // a drone on its mark leaves one this wide
+  FIRE_JOIN_M: 20,               // a hit this close to a fire that still burns feeds it,
+  FIRE_MOST_M: 18,               // up to this width
+  FIRES_KEPT: 16,                // fires remembered (the oldest goes out when there are more)
+  RUINS_KEPT: 120,               // burnt-out lots remembered (with more, the one farthest from the helicopter stands again)
+  FELLED_KEPT: 240,              // and felled trees
+  SIGHT_M: 3000,                 // a wall hides what is behind it within this of the helicopter (see obstacles.js)
+  GROUND_SWELL_M: 60,            // (how much the ground may rise along such a line: above that and the tallest mast, nothing is asked)
+  AGAINST_M: 4,                  // a unit this close to a wall is not hidden by that wall
+  RUIN_LEAST_M: 4,               // a warhead burns out the buildings within this of it, and a metre more for the
+  RUIN_MOST_M: 15,               // square root of each kilogram it carries, up to this
+  SHOT_RUIN_M: 5,                // (a rocket or a missile: what it burns out round where it lands)
+  WRECK_RUIN_M: 6,               // (an aircraft shot down)
+  SPAWN_CLEAR_M: 10,             // a unit is not stood nearer a wall than this
+  DRONE_LOOK_S: 6,               // an enemy aircraft keeps above the roofs on its way this far ahead,
+  DRONE_FAR_S: 30,               // and above what stands taller than roofs (a mast, a tall chimney) this far ahead,
+  DRONE_OVER_M: 15,              // by this much,
+  DRONE_LOOK_M: 45,              // looking this far to either side of its way
+  DRONE_SWING: 0.2,              // (and for the tall things this much further for each metre ahead: it weaves),
+  DRONE_LOOK_EVERY_S: 0.25,      // this often
+  DIVE_ANYWAY_M: 150,            // a strike drone whose line to its mark is not clear of walls dives all the same this close
+  AUTOLAND_OVER_M: 12,           // the auto-land keeps this far over whatever stands under its approach
+  AUTOLAND_LOOK_M: 60,           // looking this far round and ahead
+};

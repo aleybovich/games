@@ -4,6 +4,7 @@
 import { HELI, LOAD, GUN, AIR } from '../../js/model/config.js';
 import { angleDelta, clamp } from '../../js/model/rng.js';
 import { interceptPoint, nearestBase, entityById, rocketImpactPoint } from '../../js/model/sim.js';
+import { worldOf } from '../../js/model/world.js';
 
 const heading = (dx, dz) => Math.atan2(dx, -dz);
 
@@ -63,6 +64,19 @@ function holdSpeed(input, heli, want) {
 function holdHeight(input, heli, wantY) {
   input.lift = clamp((wantY - heli.y) / 25, -1, 1);
 }
+/** What a pilot flying low flies over: the ground, or the top of a wood, here and for the next few seconds. */
+const seen = [];
+function lowOver(state, map, heli) {
+  const world = worldOf(map);
+  let over = -Infinity;
+  for (let k = 0; k <= 4; k++) {
+    const far = Math.max(heli.speed, 0) * k, x = heli.x + Math.sin(heli.yaw) * far, z = heli.z - Math.cos(heli.yaw) * far;
+    over = Math.max(over, map.heightAt(x, z));
+    world.near(state, x, z, 14, seen, true);
+    for (let i = 0; i < seen.length; i++) if (seen[i].soft === 1 && seen[i].y1 > over) over = seen[i].y1;
+  }
+  return over;
+}
 function flyHome(pilot, state, map, input) {
   const heli = state.heli;
   const base = nearestBase(state, heli.x, heli.z, true);
@@ -77,7 +91,7 @@ function flyHome(pilot, state, map, input) {
   }
   steer(input, heli, heading(base.x - heli.x, base.z - heli.z));
   holdSpeed(input, heli, range < 4000 ? 45 : HELI.MAX_SPEED_MS);
-  if (pilot.lowM) holdHeight(input, heli, groundY + HELI.GEAR_HEIGHT_M + pilot.lowM);
+  if (pilot.lowM) holdHeight(input, heli, lowOver(state, map, heli) + HELI.GEAR_HEIGHT_M + pilot.lowM);
   else holdHeight(input, heli, base.y + 120);
 }
 function attack(pilot, state, map, input, quarry) {
@@ -89,7 +103,7 @@ function attack(pilot, state, map, input, quarry) {
   const ground = map.heightAt(heli.x, heli.z);
   // the pop-up: just high enough for a clear sight of a ground target, still under a radar's floor
   const popM = !air && range < 4800 ? 10 : 0;
-  if (pilot.lowM) holdHeight(input, heli, ground + HELI.GEAR_HEIGHT_M + pilot.lowM + popM);
+  if (pilot.lowM) holdHeight(input, heli, lowOver(state, map, heli) + HELI.GEAR_HEIGHT_M + pilot.lowM + popM);
   else holdHeight(input, heli, air ? Math.max(quarry.y - 25, ground + 40) : ground + 60);
   // close fast, then sit behind a drone at a safe distance; stand off from things on the ground
   const hard = ARMOUR.includes(quarry.kind);
@@ -117,6 +131,12 @@ function wantsMissile(state, quarry, range) {
   if (ARMOUR.includes(quarry.kind)) return true;
   return !state.ents.some(ent => ent.alive && ARMOUR.includes(ent.kind)) && range > 1500;
 }
+/** What a pilot does when the crew calls an obstacle (heli.obstacle): up, and no faster. The auto-land looks after itself. */
+function heedObstacle(heli, input) {
+  if (!heli.obstacle || heli.landing) return;
+  input.lift = 1;
+  if (input.sy > 0) input.sy = 0;
+}
 /** Fills `input` for this step. */
 export function pilotStep(pilot, state, map, input) {
   const heli = state.heli, mission = state.mission;
@@ -140,16 +160,19 @@ export function pilotStep(pilot, state, map, input) {
   const quarry = done || pilot.goingHome ? null : pickQuarry(state);
   if (quarry) {
     attack(pilot, state, map, input, quarry);
+    heedObstacle(heli, input);
     return;
   }
   if (done || pilot.goingHome) {
     flyHome(pilot, state, map, input);
+    heedObstacle(heli, input);
     return;
   }
   // nothing to chase yet: wait over the field
   holdSpeed(input, heli, 30);
-  holdHeight(input, heli, map.heightAt(heli.x, heli.z) + (pilot.lowM || 200));
+  holdHeight(input, heli, (pilot.lowM ? lowOver(state, map, heli) : map.heightAt(heli.x, heli.z)) + (pilot.lowM || 200));
   input.sx = 0.3;
+  heedObstacle(heli, input);
 }
 /** True when the auto-land is flying and the pilot must keep hands off. */
 export const pilotHandsOff = state => state.heli.landing;

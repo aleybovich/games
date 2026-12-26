@@ -6,6 +6,7 @@
 // only by the crew, unless a mission has marked them `known`; a unit that never moves stays plotted once seen.
 import { RADAR, CONTROL, GROUND, DEFENCE } from './config.js';
 import { headingDeg } from './geo.js';
+import { clearSight } from './obstacles.js';
 
 const NUMBER_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
 
@@ -45,7 +46,7 @@ function controlSees(state, map, ent) {
 function crewSees(state, map, ent, rangeM) {
   const heli = state.heli;
   if (Math.hypot(heli.x - ent.x, heli.y - ent.y, heli.z - ent.z) > rangeM) return false;
-  return map.lineOfSight(heli.x, heli.y, heli.z, ent.x, ent.y + DEFENCE.UNIT_TOP_M, ent.z);
+  return clearSight(state, map, heli.x, heli.y, heli.z, ent.x, ent.y + DEFENCE.UNIT_TOP_M, ent.z);
 }
 function lookAt(state, map, ent) {
   if (!ent.alive) return;

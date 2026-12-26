@@ -3,10 +3,11 @@
 // Everything here works on the plain state (model/state.js); numbers come from model/config.js.
 import {
   GUN, AAM, ATGM, ROCKET, FLARE, AIR, GROUND, SAM, DRONE, TARGET, GUNNERY, MISSILE, FLARES, WRECK,
-  DRONE_FLIGHT, KA52, DEFENCE,
+  DRONE_FLIGHT, KA52, DEFENCE, SOLID,
 } from './config.js';
 import { newShot } from './state.js';
 import { nextRandom, clamp, angleDelta, approach } from './rng.js';
+import { clearSight, wallOnWay, wreck, blastSolids, ownFireOn, treeScreen } from './obstacles.js';
 
 const G_MS2 = 9.81;
 const BURST_S = 1 / GUNNERY.BURSTS_PER_S;
@@ -113,9 +114,13 @@ export function killEntity(state, ent, by) {
   ent.burning = true;
   ent.deadT = 0;
   ent.ai.mode = 'wreck';
-  state.kills[ent.kind] = (state.kills[ent.kind] || 0) + 1;
-  state.score += spec.score;
-  state.events.push({ type: 'kill', id: ent.id, kind: ent.kind, by, score: spec.score });
+  // (one that flew into a wall by itself is nobody's kill: no mark, no score, no word of one. air-ai.js says
+  // what it flew into with its own event)
+  if (by !== 'wall') {
+    state.kills[ent.kind] = (state.kills[ent.kind] || 0) + 1;
+    state.score += spec.score;
+    state.events.push({ type: 'kill', id: ent.id, kind: ent.kind, by, score: spec.score });
+  }
   if (ent.cls === 'air') {
     const reach = warheadReachM(ent.kind);
     explode(state, ent.x, ent.y, ent.z, reach > 0 ? reach * 0.25 : Math.max(4, spec.spanM * 1.5), 'air');
@@ -168,21 +173,41 @@ function targetScore(state, heli, ent) {
   else if (ent.cls === 'air' && AIR[ent.kind].warheadKg > 0) score -= TARGET.STRIKE_BONUS_M;
   return score;
 }
-function bestTarget(state) {
-  const heli = state.heli, ents = state.ents;
-  let best = 0, bestScore = Infinity;
-  for (let i = 0; i < ents.length; i++) {
-    const ent = ents[i];
-    if (!isCandidate(heli, ent)) continue;
-    let score = targetScore(state, heli, ent);
-    if (ent.id === heli.targetId) score -= TARGET.STICKY_M;
-    if (score < bestScore) {
-      bestScore = score;
-      best = ent.id;
-    }
-  }
-  return best;
+/** True when the ground or a wall stands between the helicopter and this target. */
+function hiddenFrom(state, map, ent) {
+  const heli = state.heli;
+  return !clearSight(state, map, heli.x, heli.y, heli.z, ent.x, ent.y + DEFENCE.UNIT_TOP_M, ent.z);
 }
+/**
+ * The automatic choice. A target that cannot be seen from here counts TARGET.HIDDEN_M further away: what is behind
+ * a wall cannot be locked or shot, however dangerous it is. (Sight is asked only of whoever would win: the best
+ * is found, and if it is hidden it takes the penalty and the best is found again.) The present target keeps its
+ * place through a few seconds out of sight: see stepLock.
+ */
+function bestTarget(state, map) {
+  const heli = state.heli, ents = state.ents;
+  hiddenIds.length = 0;
+  for (;;) {
+    let best = null, bestScore = Infinity;
+    for (let i = 0; i < ents.length; i++) {
+      const ent = ents[i];
+      if (!isCandidate(heli, ent)) continue;
+      let score = targetScore(state, heli, ent);
+      if (ent.id === heli.targetId) score -= TARGET.STICKY_M;
+      if (hiddenIds.includes(ent.id)) score += TARGET.HIDDEN_M;
+      if (score < bestScore) {
+        bestScore = score;
+        best = ent;
+      }
+    }
+    if (!best) return 0;
+    if (hiddenIds.includes(best.id)) return best.id;         // hidden, and still the best there is
+    const hidden = best.id === heli.targetId ? heli.hiddenT > TARGET.HIDDEN_KEEP_S : hiddenFrom(state, map, best);
+    if (!hidden) return best.id;
+    hiddenIds.push(best.id);
+  }
+}
+const hiddenIds = [];
 /** The next target after the present one, in order of score; round to the best after the worst. */
 function nextTarget(state) {
   const heli = state.heli, ents = state.ents;
@@ -209,6 +234,9 @@ function setTarget(heli, id) {
   heli.targetId = id;
   heli.lock = 0;
   heli.lockKind = '';
+  heli.targetHidden = false;
+  heli.hiddenT = 0;
+  heli.sightT = 0;
 }
 function cycleTarget(state) {
   const heli = state.heli;
@@ -216,7 +244,7 @@ function cycleTarget(state) {
   heli.autoTarget = false;
   heli.autoTargetT = TARGET.MANUAL_S;
 }
-function keepTarget(state, dt) {
+function keepTarget(state, map, dt) {
   const heli = state.heli;
   if (heli.autoTargetT > 0) {
     heli.autoTargetT -= dt;
@@ -230,7 +258,7 @@ function keepTarget(state, dt) {
   heli.targetT -= dt;
   if (heli.targetT > 0 && heli.targetId) return;
   heli.targetT = TARGET.RETHINK_S;
-  setTarget(heli, bestTarget(state));
+  setTarget(heli, bestTarget(state, map));
 }
 
 // ---- the missile lock -------------------------------------------------------------------------------------------
@@ -242,7 +270,8 @@ export function missileFor(ent, map) {
   const low = ent.y - map.heightAt(ent.x, ent.z) < MISSILE.ATGM_LOW_HELI_AGL_M;
   return low && Math.abs(ent.speed) < MISSILE.ATGM_LOW_HELI_SPEED_MS ? 'atgm' : 'aam';
 }
-function lockHolds(heli, ent, map, kind) {
+function lockHolds(state, ent, map, kind) {
+  const heli = state.heli;
   const dx = ent.x - heli.x, dy = ent.y - heli.y, dz = ent.z - heli.z;
   const flat = Math.hypot(dx, dz), range = Math.hypot(flat, dy);
   const off = Math.abs(angleDelta(heli.yaw, headingOf(dx, dz)));
@@ -254,22 +283,35 @@ function lockHolds(heli, ent, map, kind) {
     if (heli.atgm <= 0 || off > ATGM.TRACK_CONE_RAD) return false;
     if (range < ATGM.MIN_RANGE_M || range > ATGM.MAX_RANGE_M) return false;
   }
-  return map.lineOfSight(heli.x, heli.y, heli.z, ent.x, ent.y + DEFENCE.UNIT_TOP_M, ent.z);
+  return !heli.targetHidden;
 }
+/**
+ * The lock on the marked target, and whether it can be seen at all (heli.targetHidden, looked at every
+ * TARGET.SIGHT_EVERY_S; hiddenT: for how long it has not been): the bracket says so, and the automatic choice
+ * lets go of a target that stays out of sight.
+ */
 function stepLock(state, map, dt) {
   const heli = state.heli;
   const ent = heli.targetId ? entityById(state, heli.targetId) : null;
   if (!ent || heli.landed) {
     heli.lock = 0;
     heli.lockKind = '';
+    heli.targetHidden = false;
+    heli.hiddenT = 0;
     return;
   }
+  heli.sightT -= dt;
+  if (heli.sightT <= 0) {
+    heli.sightT = TARGET.SIGHT_EVERY_S;
+    heli.targetHidden = hiddenFrom(state, map, ent);
+  }
+  heli.hiddenT = heli.targetHidden ? heli.hiddenT + dt : 0;
   const kind = missileFor(ent, map);
   if (kind !== heli.lockKind) {
     heli.lockKind = kind;
     heli.lock = 0;
   }
-  const holds = lockHolds(heli, ent, map, kind);
+  const holds = lockHolds(state, ent, map, kind);
   const time = kind === 'aam' ? AAM.LOCK_TIME_S : ATGM.LOCK_TIME_S;
   heli.lock = clamp(heli.lock + (holds ? dt / time : -dt / MISSILE.LOCK_FALL_S), 0, 1);
 }
@@ -334,7 +376,8 @@ const meet = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, ok: false };
  * sight, the target not crossing too fast to be led nor able to swerve clear before they arrive, and the burst
  * outside the reach of its warhead (config: MISSILE.ROCKET_AIR_*).
  */
-function airShot(heli, ent, map, out) {
+function airShot(state, ent, map, out) {
+  const heli = state.heli;
   out.ok = false;
   const own = Math.max(heli.speed, 0), speed = ROCKET.SPEED_MS + own;
   const fromY = heli.y - MISSILE.LAUNCH_DROP_M;
@@ -365,7 +408,7 @@ function airShot(heli, ent, map, out) {
   out.x = heli.x + x;
   out.y = fromY + y;
   out.z = heli.z + z;
-  out.ok = map.lineOfSight(heli.x, fromY, heli.z, out.x, out.y, out.z);     // or the salvo would meet the ridge between
+  out.ok = clearSight(state, map, heli.x, fromY, heli.z, out.x, out.y, out.z);     // or the salvo would meet the ridge, or the wall, between
 }
 /**
  * Where a rocket salvo leaves along: the nose, and with full aim help the pilot who has pointed the nose nearly at
@@ -380,7 +423,7 @@ function rocketAim(state, map, out) {
   const ent = entityById(state, heli.targetId);
   if (!ent) return;
   if (ent.cls === 'air') {
-    if (ent.alive) airShot(heli, ent, map, meet);
+    if (ent.alive) airShot(state, ent, map, meet);
     if (!ent.alive || !meet.ok) return;
     out.yaw = meet.yaw;
     out.pitch = meet.pitch;
@@ -407,7 +450,7 @@ export function rocketAirShot(state, map) {
   if (state.options.aim !== 'full' || !heli.targetId) return meet;
   if (heli.landed || !heli.alive || heli.crashT > 0) return meet;      // RKT does nothing on the ground or shot down
   const ent = entityById(state, heli.targetId);
-  if (ent && ent.alive && ent.cls === 'air') airShot(heli, ent, map, meet);
+  if (ent && ent.alive && ent.cls === 'air') airShot(state, ent, map, meet);
   return meet;
 }
 function fireRockets(state, map) {
@@ -453,6 +496,15 @@ export function rocketImpactPoint(state, map) {
     const nextX = x + vx * step, nextZ = z + vz * step;
     const nextY = y + vy * step - 0.5 * ROCKET.GRAVITY_MS2 * step * step;
     const ground = map.heightAt(nextX, nextZ);
+    // a wall on the way: the rockets would end there
+    const wall = wallOnWay(state, map, x, y, z, nextX, nextY, nextZ);
+    if (wall) {
+      x += (nextX - x) * wall.t;
+      y += (nextY - y) * wall.t;
+      z += (nextZ - z) * wall.t;
+      pipper.ok = true;
+      break;
+    }
     if (nextY <= ground) {
       const before = y - map.heightAt(x, z), after = ground - nextY;
       const share = before / Math.max(1e-6, before + after);
@@ -554,9 +606,21 @@ function gunEvent(state, tx, ty, tz, hit) {
   const z = heli.z - Math.cos(heli.yaw) * GUNNERY.MUZZLE_FORWARD_M;
   state.events.push({ type: 'gun', from: -1, x, y: heli.y - GUNNERY.MUZZLE_DOWN_M, z, tx, ty, tz, hit });
 }
+/** A burst that ended in a wall: seen there, and a landmark's wall is the worse for it. */
+function roundsInto(state, wall, rounds, x, y, z) {
+  const own = wall.solid && wall.solid.own;
+  gunEvent(state, x, y, z, Boolean(own && own.asset));
+  ownFireOn(state, wall.solid, rounds * SOLID.OWN_KG.round, x, y, z, SOLID.OWN_FIRE_M.round);
+}
 /** A burst at the tracked target: the turret's error and the spread decide how many rounds strike. */
-function aimedBurst(state, ent, rounds) {
+function aimedBurst(state, map, ent, rounds) {
   const heli = state.heli;
+  // a wall between: the rounds go into it
+  const wall = wallOnWay(state, map, heli.x, heli.y, heli.z, ent.x, ent.y, ent.z);
+  if (wall) {
+    roundsInto(state, wall, rounds, heli.x + (ent.x - heli.x) * wall.t, heli.y + (ent.y - heli.y) * wall.t, heli.z + (ent.z - heli.z) * wall.t);
+    return;
+  }
   const miss = Math.hypot(angleDelta(heli.turretYaw, lead.yaw), heli.turretPitch - lead.pitch);
   let chance = hitChance(sizeOf(ent), lead.range, miss);
   if (ent.ai.evade) chance *= GUNNERY.EVADE_HIT_SHARE;
@@ -578,7 +642,10 @@ function freeBurst(state, map, rounds) {
   const heli = state.heli, ents = state.ents;
   const pitch = heli.turretPitch, flat = Math.cos(pitch);
   const dirX = Math.sin(heli.yaw + heli.turretYaw) * flat, dirY = Math.sin(pitch), dirZ = -Math.cos(heli.yaw + heli.turretYaw) * flat;
-  let struck = null, struckAlong = GUN.RANGE_M;
+  // the rounds go no further than the first wall on their way
+  const wall = wallOnWay(state, map, heli.x, heli.y, heli.z, heli.x + dirX * GUN.RANGE_M, heli.y + dirY * GUN.RANGE_M, heli.z + dirZ * GUN.RANGE_M);
+  const wallAlong = wall ? wall.t * GUN.RANGE_M : GUN.RANGE_M;
+  let struck = null, struckAlong = wallAlong;
   for (let i = 0; i < ents.length; i++) {
     const ent = ents[i];
     if (!ent.alive || ent.side !== 'ru') continue;
@@ -598,10 +665,10 @@ function freeBurst(state, map, rounds) {
     gunEvent(state, struck.x, struck.y, struck.z, true);
     return;
   }
-  // march along the line to find where the rounds meet the ground
-  let reach = GUN.RANGE_M;
+  // march along the line to find where the rounds meet the ground, if they do before the wall
+  let reach = wallAlong;
   const stride = GUN.RANGE_M / 8;
-  for (let along = stride; along <= GUN.RANGE_M; along += stride) {
+  for (let along = stride; along <= wallAlong; along += stride) {
     const y = heli.y + dirY * along;
     const ground = map.heightAt(heli.x + dirX * along, heli.z + dirZ * along);
     if (y > ground) continue;
@@ -609,7 +676,8 @@ function freeBurst(state, map, rounds) {
     reach = along - stride + stride * before / Math.max(1e-6, before + ground - y);
     break;
   }
-  gunEvent(state, heli.x + dirX * reach, heli.y + dirY * reach, heli.z + dirZ * reach, false);
+  if (wall && reach === wallAlong) roundsInto(state, wall, rounds, heli.x + dirX * reach, heli.y + dirY * reach, heli.z + dirZ * reach);
+  else gunEvent(state, heli.x + dirX * reach, heli.y + dirY * reach, heli.z + dirZ * reach, false);
 }
 function stepGun(state, map, input, dt) {
   const heli = state.heli;
@@ -635,7 +703,7 @@ function stepGun(state, map, input, dt) {
   const rounds = Math.min(ROUNDS_PER_BURST, heli.gun);
   heli.gun -= rounds;
   noteShot(state, rounds);
-  if (tracked) aimedBurst(state, tracked, rounds);
+  if (tracked) aimedBurst(state, map, tracked, rounds);
   else freeBurst(state, map, rounds);
 }
 
@@ -659,7 +727,7 @@ export function stepWeapons(state, map, input, dt) {
   }
   const commands = input.cmd;
   for (let i = 0; i < commands.length; i++) if (commands[i] === 'target') cycleTarget(state);
-  keepTarget(state, dt);
+  keepTarget(state, map, dt);
   stepLock(state, map, dt);
   stepGun(state, map, input, dt);
   if (heli.landed) return;
@@ -780,7 +848,7 @@ function atgmGuided(state, map, shot, ent) {
   shot.tz = ent.z;
   const off = Math.abs(angleDelta(heli.yaw, headingOf(ent.x - heli.x, ent.z - heli.z)));
   if (off > ATGM.TRACK_CONE_RAD) return false;
-  return map.lineOfSight(heli.x, heli.y, heli.z, ent.x, ent.y + DEFENCE.UNIT_TOP_M, ent.z);
+  return clearSight(state, map, heli.x, heli.y, heli.z, ent.x, ent.y + DEFENCE.UNIT_TOP_M, ent.z);
 }
 function stepAtgm(state, map, shot, dt) {
   const spec = SHOT.shturm;
@@ -800,6 +868,7 @@ function stepAtgm(state, map, shot, dt) {
   if (shot.y <= map.heightAt(shot.x, shot.z)) {
     endShot(state, shot, ATGM.BLAST_M, surfaceKind(map, shot.x, shot.z));
     blast(state, shot.x, shot.y, shot.z, ATGM.BLAST_M, spec.damage, 'atgm', null);
+    blastSolids(state, map, shot.x, shot.y, shot.z, SOLID.SHOT_RUIN_M, SOLID.OWN_KG.shturm, SOLID.OWN_FIRE_M.shturm);
     return;
   }
   if (shot.t > spec.life) endShot(state, shot, MISSILE.MISS_POP_M, 'air');
@@ -833,6 +902,7 @@ function stepRocket(state, map, shot, dt) {
     shot.y = ground;
     endShot(state, shot, ROCKET.BLAST_M * 0.6, surfaceKind(map, shot.x, shot.z));
     blast(state, shot.x, shot.y, shot.z, ROCKET.BLAST_M, ROCKET.DAMAGE, 'rocket', null);
+    blastSolids(state, map, shot.x, shot.y, shot.z, SOLID.SHOT_RUIN_M, SOLID.OWN_KG.s8, SOLID.OWN_FIRE_M.s8);
     return;
   }
   if (shot.t > ROCKET.LIFE_S) endShot(state, shot, 0, 'air');
@@ -843,8 +913,10 @@ function radarStillGuides(state, map, shot) {
   const owner = entityById(state, shot.owner);
   if (!owner || !owner.alive) return false;
   const heli = state.heli;
-  if (heli.agl < GROUND[owner.kind].minAglM * DEFENCE.RADAR_LOW_SHARE) return false;
-  return map.lineOfSight(owner.x, owner.y + SAM.RADAR_MAST_M, owner.z, heli.x, heli.y, heli.z);
+  const floor = GROUND[owner.kind].minAglM * DEFENCE.RADAR_LOW_SHARE;
+  if (heli.agl < floor) return false;
+  return clearSight(state, map, owner.x, owner.y + SAM.RADAR_MAST_M, owner.z, heli.x, heli.y, heli.z)
+    && !treeScreen(state, map, owner.x, owner.y + SAM.RADAR_MAST_M, owner.z, floor);
 }
 /** A heat seeker near the helicopter rolls once against each flare salvo. */
 function flaresFool(state, shot, spec, range) {
@@ -925,6 +997,32 @@ function stepFlares(state, dt) {
   flares.length = kept;
 }
 /** Everything in flight moves one step: our missiles and rockets, theirs, and the flares. */
+/**
+ * A rocket or a missile that has flown into a wall this step ends there: it goes off against the wall, the
+ * building burns out, and (the helicopter's own rockets and Shturm) what stands near takes the blast. A landmark
+ * hit by the helicopter's own burns there and is worn down (model/obstacles.js: ownFireOn).
+ */
+function meetWall(state, map, shot, fromX, fromY, fromZ) {
+  const hit = wallOnWay(state, map, fromX, fromY, fromZ, shot.x, shot.y, shot.z);
+  if (!hit) return;
+  const solid = hit.solid;
+  shot.x = fromX + (shot.x - fromX) * hit.t;
+  shot.y = fromY + (shot.y - fromY) * hit.t;
+  shot.z = fromZ + (shot.z - fromZ) * hit.t;
+  if (shot.kind === 's8') {
+    endShot(state, shot, ROCKET.BLAST_M * 0.6, 'ground');
+    blast(state, shot.x, shot.y, shot.z, ROCKET.BLAST_M, ROCKET.DAMAGE, 'rocket', null);
+  } else if (shot.kind === 'shturm') {
+    endShot(state, shot, ATGM.BLAST_M, 'ground');
+    blast(state, shot.x, shot.y, shot.z, ATGM.BLAST_M, SHOT.shturm.damage, 'atgm', null);
+  } else {
+    endShot(state, shot, MISSILE.MISS_POP_M, 'ground');
+  }
+  wreck(state, solid);
+  // the helicopter's own, on a landmark: it burns there and the kilograms count
+  const kg = SOLID.OWN_KG[shot.kind];
+  if (kg) ownFireOn(state, solid, kg, shot.x, shot.y, shot.z, SOLID.OWN_FIRE_M[shot.kind]);
+}
 export function stepShots(state, map, dt) {
   const shots = state.shots, heli = state.heli;
   heli.warn.missiles = 0;
@@ -933,10 +1031,12 @@ export function stepShots(state, map, dt) {
     const shot = shots[i];
     if (!shot.alive) continue;
     shot.t += dt;
+    const fromX = shot.x, fromY = shot.y, fromZ = shot.z;
     if (shot.kind === 's8') stepRocket(state, map, shot, dt);
     else if (shot.kind === 'r60') stepAam(state, map, shot, dt);
     else if (shot.kind === 'shturm') stepAtgm(state, map, shot, dt);
     else stepEnemyMissile(state, map, shot, dt);
+    if (shot.alive) meetWall(state, map, shot, fromX, fromY, fromZ);
   }
   let kept = 0;
   for (let i = 0; i < shots.length; i++) if (shots[i].alive) shots[kept++] = shots[i];
@@ -992,9 +1092,26 @@ function stepFallingWreck(state, map, ent, dt) {
   ent.vx *= drag;
   ent.vz *= drag;
   ent.vy = Math.max(-WRECK.MAX_FALL_MS, ent.vy - WRECK.GRAVITY_MS2 * dt);
+  const fromX = ent.x, fromY = ent.y, fromZ = ent.z;
   ent.x += ent.vx * dt;
   ent.y += ent.vy * dt;
   ent.z += ent.vz * dt;
+  // a wall or a roof in the way: it comes down there, and what it came down on burns
+  const wall = wallOnWay(state, map, fromX, fromY, fromZ, ent.x, ent.y, ent.z);
+  if (wall) {
+    const solid = wall.solid;
+    ent.x = fromX + (ent.x - fromX) * wall.t;
+    ent.y = fromY + (ent.y - fromY) * wall.t;
+    ent.z = fromZ + (ent.z - fromZ) * wall.t;
+    explode(state, ent.x, ent.y, ent.z, WRECK.CRASH_BLAST_M, 'ground');
+    wreck(state, solid);
+    ent.y = map.heightAt(ent.x, ent.z);
+    ent.vx = 0; ent.vy = 0; ent.vz = 0;
+    ent.speed = 0;
+    ent.deadT = 0;
+    ent.ai.mode = 'down';
+    return;
+  }
   ent.speed = Math.hypot(ent.vx, ent.vz);
   ent.pitch = approach(ent.pitch, -1.2, 0.8 * dt);
   ent.roll += WRECK.TUMBLE_RAD_S * dt;
@@ -1008,6 +1125,7 @@ function stepFallingWreck(state, map, ent, dt) {
   ent.deadT = 0;
   ent.ai.mode = 'down';
   explode(state, ent.x, ent.y, ent.z, WRECK.CRASH_BLAST_M, surfaceKind(map, ent.x, ent.z));
+  blastSolids(state, map, ent.x, ent.y, ent.z, SOLID.WRECK_RUIN_M);
 }
 /** True when a dead entity has lain long enough and is taken out of the state. */
 function wreckIsGone(state, map, ent, dt) {

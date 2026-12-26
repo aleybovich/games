@@ -8,6 +8,7 @@ import { HELI, LOAD } from './config.js';
  *   speed        along the nose, m/s (negative: backing). vs: vertical speed, m/s. pitch, roll: what the eye sees, rad.
  *   agl          height of the wheels over the ground or water, m.
  *   rotor        0 (stopped) .. 1 (flight speed). landed: standing on the ground. baseId: the base it stands on, or null.
+ *   targetHidden the ground or a wall stands between the helicopter and its target; hiddenT: for how many seconds; sightT: the clock of that look.
  *   targetId     the entity the weapons look at, or 0. lock: 0..1 how far the missile lock has got; lockKind 'aam' | 'atgm' | ''.
  *   gunHeat      0..1; the gun stops at 1 until it cools below 0.6.
  *   flareCover   seconds of flare protection left.
@@ -21,7 +22,7 @@ export function newHeli() {
     gun: LOAD.GUN_ROUNDS, aam: LOAD.AAM, atgm: LOAD.ATGM, rockets: LOAD.ROCKETS, flares: LOAD.FLARES,
     gunHeat: 0, gunJam: false, firing: false,
     gunCd: 0, missileCd: 0, rocketCd: 0, flareCd: 0, flareCover: 0,
-    targetId: 0, lock: 0, lockKind: '', autoTarget: true,
+    targetId: 0, lock: 0, lockKind: '', autoTarget: true, targetHidden: false, hiddenT: 0, sightT: 0,
     turretYaw: 0, turretPitch: 0,
     warn: { radar: 0, missiles: 0, bearing: 0 },
     service: 0,
@@ -34,6 +35,17 @@ export function newHeli() {
     engineOut: false, landBaseId: '', stillT: 0, serviceOn: false, rearmT: 0, dryT: 0,
     autoTargetT: 0, targetT: 0, flareSalvo: 0, pullUp: false,
     fuelWarned: false, ammoWarned: false, edgeWarned: false, blastWarned: false,
+    // solid things (model/obstacles.js):
+    //   causeWhat      what the helicopter flew into, when cause is 'solid' ('a nine-storey block').
+    //   causeAsset     the landmark that was, by its id, or ''.
+    //   treeFloor      the height the ground assist holds the helicopter above for the trees on its way (flight.js
+    //                  floorHeight), from the last look ahead; far below the ground when there are none.
+    //   strikeT        seconds since the blades were last in leaves. strikeDmg: the hull that strike has yet to cost.
+    //   strikeFor      seconds the blades have been in the leaves since that strike was last charged and called.
+    //   bumpT          seconds since the wheels last met a roof. roofHold: it is being held a metre over that roof.
+    //   obstacle       what the flight path meets within three seconds, or ''. lookT, calledT: the clocks of that look and its call.
+    //   said, saidT    what the crew last called in words, and when (the tone sounds every time).
+    causeWhat: '', causeAsset: '', strikeT: 99, strikeDmg: 0, strikeFor: 0, bumpT: 99, roofHold: false, obstacle: '', lookT: 0, calledT: 99, said: '', saidT: -99, treeFloor: -1e6,
   };
 }
 
@@ -76,7 +88,7 @@ export function newState(seed = 1) {
     heli: newHeli(),
     ents: [], shots: [], flares: [],
     bases: [],          // { id, name, kind, x, y, z, headingDeg, closedUntil }
-    assets: [],         // { id, name, kind, x, z, hp, maxHp }
+    assets: [],         // { id, name, kind, x, z, hp, maxHp, by: what last cost it ('enemy' | 'crash' | 'own'), wear and ownT: see obstacles.js ownFireOn }
     mission: null,      // model/missions.js fills it: { id, phase, t, objectives: [{ text, done, failed }], result: '' | 'won' | 'lost', spawnIndex }
     score: 0, kills: {}, shotsFired: 0, hits: 0,
     radar: { sweepT: 0, cursor: 0, vectorT: 0 },   // cursor: which contact is looked at next; vectorT: seconds since control last spoke
@@ -86,5 +98,10 @@ export function newState(seed = 1) {
     groups: [],         // waves, for ground control: { id, goal (a name), size, alive, leaked, called, cleared, quiet }
     firstShotT: -1,     // when the player first fired anything, or -1
     leaks: 0,           // drones that reached what they came for
+    // what the fighting has changed on the ground (model/obstacles.js: wreck). Each is { mark, list }: the mark
+    // changes whenever the list does, so the world's solids and the scenery's tiles know when they are stale.
+    ruins: { mark: 0, list: [] },     // lots burnt out: { lot (world.js: lotKey), x, y, z, h: what is left stands this high, t: when }
+    felled: { mark: 0, list: [] },    // trees brought down: { tree, x, y, z }
+    fires: [],          // where a landmark was hit and burns (model/obstacles.js: lightFire): { x, y, z, size (m wide), t: when }
   };
 }

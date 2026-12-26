@@ -4,7 +4,7 @@ import { env, setHour, setMood, stepEnv, writeEnv } from '../engine/env.js';
 import { updateShadows } from '../engine/shadow.js';
 import { updateTerrain } from '../engine/terrain.js';
 import { updateSky } from '../engine/sky.js';
-import { updateScenery } from '../engine/scenery.js';
+import { updateScenery, sceneryFollows } from '../engine/scenery.js';
 import { simEvent, updateFx } from '../engine/fx.js';
 import { dimLamps } from '../engine/models.js';
 import { stepSim, quiet } from '../model/sim.js';
@@ -140,6 +140,7 @@ function draw(pose, moved, dt, blank) {
   env.heliPos.set(pose.heli.x, pose.heli.y, pose.heli.z);
   syncLights();
   updateShadows();
+  sceneryFollows(pose);
   updateScenery(eye.x, eye.y, eye.z);
   dimLamps(env.night);
   updateTerrain();

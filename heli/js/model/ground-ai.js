@@ -2,13 +2,15 @@
 // heat seekers, guns) that reacts only inside its own envelope. Pure.
 //
 // What beats what is the heart of this file. A radar unit (Tor, Pantsir) sees the helicopter only above the
-// unit's floor (minAglM over the ground under the helicopter) and with a clear line from its mast; it needs
+// unit's floor (minAglM over the ground under the helicopter, or over the tops of the trees that stand between
+// the two) and with a clear line from its mast; it needs
 // SAM.radar.TRACK_S of that before it fires, and its missile needs it all the way. So: stay low, put ground in
 // between, or stay out of range. A heat seeker (Strela-10, Igla) needs a clear line and its own track time, and
 // flares fool it. Guns hurt most head-on and close.
 import { GROUND, SAM, DEFENCE } from './config.js';
 import { clamp, angleDelta } from './rng.js';
 import { launchAtHeli, enemyGun, headingOf } from './weapons.js';
+import { clearSight, treeScreen } from './obstacles.js';
 
 const TWO_PI = Math.PI * 2;
 const TURN_RAD_S = 0.9;
@@ -55,12 +57,15 @@ function missilesInFlight(state, ent) {
   return count;
 }
 /** The missile part of a unit: search, track, launch, reload. `sees` is its clear line to the helicopter. */
-function stepSam(state, ent, spec, range, sees, easy, dt) {
+function stepSam(state, map, ent, spec, range, sees, easy, dt) {
   const heli = state.heli;
   const radar = spec.sam === 'radar';
   const kind = radar ? SAM.radar : SAM.ir;
   const reach = spec.rangeM * (easy ? DEFENCE.EASY_RANGE_FACTOR : 1);
-  const above = heli.agl >= spec.minAglM;
+  // (a radar's floor is counted from the tops of the trees that stand between: leaves are clutter as the ground
+  // is. A heat seeker's is not)
+  const above = heli.agl >= spec.minAglM
+    && !(radar && sees && range <= Math.max(spec.radarM, reach) && treeScreen(state, map, ent.x, ent.y + SAM.RADAR_MAST_M, ent.z, spec.minAglM));
   ent.reload = Math.max(0, ent.reload - dt);
   if (radar && sees && above && range <= spec.radarM && heli.warn.radar < 1) heli.warn.radar = 1;
   const holds = sees && above && range <= reach && ent.missiles > 0;
@@ -88,8 +93,8 @@ function stepDefence(state, map, ent, spec, easy, dt) {
     return;
   }
   const eyeM = spec.sam === 'radar' ? SAM.RADAR_MAST_M : DEFENCE.IR_SEEKER_UP_M;
-  const sees = map.lineOfSight(ent.x, ent.y + eyeM, ent.z, heli.x, heli.y, heli.z);
-  if (spec.sam) stepSam(state, ent, spec, range, sees, easy, dt);
+  const sees = clearSight(state, map, ent.x, ent.y + eyeM, ent.z, heli.x, heli.y, heli.z);
+  if (spec.sam) stepSam(state, map, ent, spec, range, sees, easy, dt);
   if (spec.gunRangeM && sees && range <= spec.gunRangeM && !heli.landed) {
     enemyGun(state, ent, spec.gunRangeM, easy ? DEFENCE.EASY_GUN_FACTOR : 1, dt);
   }

@@ -213,7 +213,8 @@ const NOSE_R = 4, PATH_R = 5, PIPPER_R = 11;             // the circle in the no
 function cruise(screen) {
   const scene = flight(screen);
   Object.assign(scene.heli, { pitch: -4 * DEG, vs: 5 });
-  scene.game.map.lineOfSight = () => true;              // open country: the rockets' rule asks whether a shot would clear the ground
+  // open country: the rockets' rule asks whether a shot would clear the ground, and whatever stands on it
+  Object.assign(scene.game.map, { lineOfSight: () => true, isWater: () => false, isOccupied: () => false, coverAt: () => 0 });
   scene.game.nav = null;
   return scene;
 }
@@ -317,6 +318,12 @@ test('the gun\'s circle is named GUN on a marked target, and without a target no
     word = gunWord(noted);
     const gunOff = word ? word.y + word.h / 2 - circle.y : 0;       // (beside the circle is on neither side)
     if (locking && Math.abs(gunOff) > 10) assert.ok(Math.sign(gunOff) !== Math.sign(locking.y - circle.y), `${screen.W}x${screen.H}: GUN and LOCKING stand on one side of the target`);
+    // the marked target behind a wall: NO LINE OF SIGHT stands where LOCKING did, and nothing says the gun reaches
+    Object.assign(scene.heli, { lock: 0, lockKind: 'aam', targetHidden: true });
+    noted = paint(scene);
+    const blind = noted.words.find(other => other.str === 'NO LINE OF SIGHT');
+    assert.ok(blind, `${screen.W}x${screen.H}: the bracket says the target is hidden`);
+    assert.ok(!noted.words.some(other => other.str === 'IN RANGE' || other.str.startsWith('LOCKING')), 'and neither LOCKING nor IN RANGE with it');
     // the same from dead astern of a drone that keeps its course: the circle is on the drone, inside its bracket
     scene = cruise(screen);
     target = drone(scene.sim, 'geran2', around(scene.heli, 900, 0, 70));

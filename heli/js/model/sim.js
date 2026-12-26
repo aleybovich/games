@@ -4,6 +4,7 @@
 //
 // Also here: the small read-only helpers the screens need (the map, the HUD), so that they never reach into
 // the rules themselves.
+import { worldOf } from './world.js';
 import { HELI, QUIET_RANGE_M } from './config.js';
 import { newState } from './state.js';
 import { BASES, ASSETS } from './places.js';
@@ -20,6 +21,18 @@ const FUEL = ['off', 'game', 'real'];
 const AIM = ['full', 'light'];
 const oneOf = (list, value, fallback) => (list.includes(value) ? value : fallback);
 
+/** Where a sortie first leads: the nearest enemy Control already knows of, else the nearest place it defends, else nowhere. */
+function firstLeg(state) {
+  const heli = state.heli, defended = state.mission.defended;
+  let best = heli, least = Infinity;
+  const take = (point, bias) => {
+    const away = Math.hypot(point.x - heli.x, point.z - heli.z) + bias;
+    if (away < least) { least = away; best = point; }
+  };
+  for (const ent of state.ents) if (ent.alive && ent.side === 'ru' && ent.known) take(ent, 0);
+  for (const asset of state.assets) if (defended.includes(asset.id)) take(asset, 1e7);
+  return best;
+}
 /**
  * A new sortie. options: { seed, threats 'off' | 'easy' | 'real', fuel 'off' | 'game' | 'real', aim 'full' | 'light' }
  * (the settings). The helicopter stands on the mission's base, rotor turning, ready to lift.
@@ -38,7 +51,7 @@ export function createSim(map, missionId, options = {}) {
     state.bases.push({ id: base.id, name: base.name, kind: base.kind, x: base.x, y: map.heightAt(base.x, base.z), z: base.z, headingDeg: base.headingDeg, closedUntil: 0 });
   }
   for (const asset of ASSETS) {
-    state.assets.push({ id: asset.id, name: asset.name, kind: asset.kind, x: asset.x, y: map.heightAt(asset.x, asset.z), z: asset.z, hp: asset.hp, maxHp: asset.hp });
+    state.assets.push({ id: asset.id, name: asset.name, kind: asset.kind, x: asset.x, y: map.heightAt(asset.x, asset.z), z: asset.z, hp: asset.hp, maxHp: asset.hp, by: '', wear: 0, ownT: -1e9 });
   }
   const heli = state.heli;
   const home = baseById(state, mission.baseId);
@@ -52,6 +65,13 @@ export function createSim(map, missionId, options = {}) {
   heli.autoTarget = state.options.aim === 'full';
   setupMission(state, map, missionId);
   sweepAll(state, map);
+  // the world of solid things is made, and the ground round the pad and along the first of the way out, and the
+  // list of what stands taller than roofs, worked out before the first step is flown (this is the loading screen's
+  // time, not the flight's)
+  const world = worldOf(map), lead = firstLeg(state);
+  world.prepare(heli.x, heli.z, lead.x, lead.z);
+  world.near(state, heli.x, heli.z, 100, [], true);
+  world.tall();
   return state;
 }
 

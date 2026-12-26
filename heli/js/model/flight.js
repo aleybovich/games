@@ -5,10 +5,12 @@
 // right turn (the bank is worked out for the turn), forward and back change the speed along the nose, `lift`
 // changes the height; let go, and speed and height stay. The assist keeps the wheels above HELI.SAFE_FLOOR_M
 // unless the pilot is slow over land and asking to go down, which is how a landing is flown.
-import { HELI, LOAD, BASE, FLIGHT, AUTOLAND } from './config.js';
+import { HELI, LOAD, BASE, FLIGHT, AUTOLAND, SOLID } from './config.js';
 import { HALF_W_M, HALF_H_M } from './geo.js';
 import { clamp, lerp, angleDelta } from './rng.js';
 import { hurtHeli, headingOf } from './weapons.js';
+import { worldOf } from './world.js';
+import { heliContact, heliInto, lookAhead, clearAgl, roofBelow, CRASH, STRIKE, BUMP } from './obstacles.js';
 
 const TWO_PI = Math.PI * 2;
 const DEG = Math.PI / 180;
@@ -65,6 +67,98 @@ function crash(state, map, cause, inAir) {
   state.events.push({ type: 'crash', cause });
   state.events.push({ type: 'explode', x: heli.x, y: heli.y, z: heli.z, size: 22, kind });
 }
+/**
+ * The helicopter against what stands on the ground (model/obstacles.js): a wall, a mast, a span or a tree's stem
+ * ends the flight there, and what was hit burns, falls or takes the hit; leaves brushed slowly are a rotor strike;
+ * wheels set gently on a flat roof are thrown back up. lift: the pilot's lift lever. Returns true when the flight
+ * has ended.
+ */
+function meetSolids(state, map, lift, dt) {
+  const heli = state.heli;
+  heli.strikeT += dt;
+  heli.bumpT += dt;
+  // (the ground ahead is got ready a piece a step, so that crossing into new ground costs no single step much)
+  if (heli.agl < WARM_BELOW_AGL_M) {
+    const fx = Math.sin(heli.yaw) * heli.speed * WARM_AHEAD_S, fz = -Math.cos(heli.yaw) * heli.speed * WARM_AHEAD_S;
+    worldOf(map).warm(heli.x, heli.z, heli.x + fx, heli.z + fz, true);
+  }
+  const met = heliContact(state, map);
+  if (met.what === CRASH) {
+    heli.causeWhat = met.cause;
+    const solid = met.solid;
+    crash(state, map, 'solid', true);
+    heliInto(state, solid);
+    return true;
+  }
+  if (met.what === BUMP) {
+    // no landing on a roof: a rough touch, and up again
+    heli.y = met.top + HELI.GEAR_HEIGHT_M + 0.05;
+    heli.vs = SOLID.ROOF_BOUNCE_MS;
+    heli.roofHold = true;
+    heli.speed *= 0.5;
+    if (heli.bumpT > 1) {
+      heli.bumpT = 0;
+      state.events.push({ type: 'bump', x: heli.x, y: heli.y - HELI.GEAR_HEIGHT_M, z: heli.z });
+      state.events.push({ type: 'radio', from: 'crew', urgent: true, text: 'That was a roof! It will not hold us: climb away.' });
+      hurtHeli(state, SOLID.ROOF_DAMAGE, 'roof');
+    }
+    return false;
+  }
+  if (met.what === STRIKE) {
+    // blades in the leaves: hull at the first touch and again for every STRIKE_REPEAT_S they stay there, said each
+    // time; more for sitting in them than for brushing through; and the leaves throw the helicopter up a little,
+    // so that letting go of the lift is the way out
+    const fresh = heli.strikeT > SOLID.STRIKE_AGAIN_S;
+    heli.strikeFor = fresh ? 0 : heli.strikeFor + dt;
+    if (fresh || heli.strikeFor >= SOLID.STRIKE_REPEAT_S) {
+      heli.strikeFor = 0;
+      heli.strikeDmg = (fresh ? 0 : heli.strikeDmg) + SOLID.STRIKE_DAMAGE;
+      state.events.push({ type: 'radio', from: 'crew', urgent: true, text: 'Rotor strike! We are in ' + met.cause + ': climb out.' });
+    }
+    heli.strikeT = 0;
+    if (Math.abs(heli.speed) < SOLID.STRIKE_SIT_MS) heli.strikeDmg += SOLID.STRIKE_DAMAGE_PER_S * dt;
+    if (lift > -0.5) heli.vs = Math.max(heli.vs, SOLID.STRIKE_PUSH_MS);
+    heli.speed *= Math.max(0, 1 - SOLID.STRIKE_DRAG_PER_S * dt);
+    if (heli.strikeDmg >= STRIKE_LUMP) {
+      state.events.push({ type: 'rotorstrike', x: heli.x, y: heli.y + 1.8, z: heli.z });
+      hurtHeli(state, heli.strikeDmg, 'tree');
+      heli.strikeDmg = 0;
+    }
+  }
+  return false;
+}
+const WARM_BELOW_AGL_M = 160, WARM_AHEAD_S = 7;   // see meetSolids (a second further than the look ahead reaches)
+const STRIKE_LUMP = 3.5;              // a strike's damage is dealt in lumps of this, so each is one blow and one burst of leaves
+
+/**
+ * The obstacle call: the path as flown meets something in the time it takes to get over it, or (slow, and going
+ * down) there is no room under the blades. heli.obstacle names the thing while it does.
+ */
+function watchAhead(state, map, dt) {
+  const heli = state.heli;
+  heli.lookT += dt;
+  heli.calledT += dt;
+  if (heli.lookT < SOLID.WARN_EVERY_S) return;
+  heli.lookT = 0;
+  const seen = lookAhead(state, map);
+  heli.treeFloor = seen.floor;
+  const what = heli.landing ? '' : seen.what;
+  // called when something new comes up, and again while it stays ahead; the tone every time, the words when they
+  // have not just been said (low over the fields there is a belt of trees every few hundred metres)
+  const fresh = what !== heli.said || !heli.obstacle;
+  if (what && (heli.calledT > SOLID.WARN_AGAIN_S || (fresh && heli.calledT > SOLID.WARN_NEW_S))) {
+    heli.calledT = 0;
+    state.events.push({ type: 'warn', kind: 'pullup' });
+    if (what !== heli.said || state.t - heli.saidT > SOLID.WARN_WORDS_S) {
+      heli.saidT = state.t;
+      const words = seen.below ? 'No room to go down here: ' + what + ' is under the blades.' : 'Obstacle ahead: ' + what + '. Pull up!';
+      state.events.push({ type: 'radio', from: 'crew', urgent: true, text: words });
+    }
+    heli.said = what;
+  }
+  heli.obstacle = what;
+}
+
 /** Shot down: the helicopter spins and falls for a few seconds. The path stays finite and ends at the ground. */
 function stepFalling(state, map, dt) {
   const heli = state.heli;
@@ -89,6 +183,14 @@ function stepFalling(state, map, dt) {
   if (heli.y <= ground) {
     heli.y = ground;
     crash(state, map, heli.cause || 'shot down', false);
+    return;
+  }
+  // what it falls onto burns with it
+  const met = heliContact(state, map);
+  if (met.what === CRASH || met.what === BUMP) {
+    const solid = met.solid;
+    crash(state, map, heli.cause || 'shot down', true);
+    heliInto(state, solid);
     return;
   }
   if (heli.crashT > FLIGHT.FALL_MAX_S) crash(state, map, heli.cause || 'shot down', true);
@@ -194,7 +296,7 @@ function toggleAutoLand(state) {
   state.events.push({ type: 'radio', from: 'tower', text: base.name + ': cleared to land.' });
 }
 /** Fills `stick` with what the auto-land wants: fly to the pad slowing down, stop over it, turn to its heading, set down. */
-function autoLandStick(state, dt) {
+function autoLandStick(state, map, dt) {
   const heli = state.heli;
   const base = baseById(state, heli.landBaseId);
   if (!base || !baseIsOpen(state, base)) {
@@ -206,8 +308,12 @@ function autoLandStick(state, dt) {
   if (range > AUTOLAND.NEAR_M) {
     const off = angleDelta(heli.yaw, headingOf(dx, dz));
     const turning = Math.abs(off) > 0.6 ? 0.35 : 1;
-    const wantSpeed = clamp(Math.sqrt(2 * AUTOLAND.SLOW_MS2 * (range - AUTOLAND.NEAR_M)), AUTOLAND.MIN_SPEED_MS, AUTOLAND.SPEED_MS) * turning;
-    const wantAgl = Math.min(clamp(range * AUTOLAND.GLIDE, AUTOLAND.HOVER_AGL_M, AUTOLAND.MAX_AGL_M), Math.max(heli.agl, 30));
+    let wantSpeed = clamp(Math.sqrt(2 * AUTOLAND.SLOW_MS2 * (range - AUTOLAND.NEAR_M)), AUTOLAND.MIN_SPEED_MS, AUTOLAND.SPEED_MS) * turning;
+    // down the glide, but never lower than clears what stands under the approach (a hangar, a mast, the trees)
+    const glide = Math.min(clamp(range * AUTOLAND.GLIDE, AUTOLAND.HOVER_AGL_M, AUTOLAND.MAX_AGL_M), Math.max(heli.agl, 30));
+    const wantAgl = Math.max(glide, clearAgl(state, map, base.x, base.z));
+    // (it climbs before it goes on, when it is well under that height)
+    if (wantAgl - heli.agl > 6) wantSpeed = Math.min(wantSpeed, AUTOLAND.MIN_SPEED_MS);
     stick.sx = clamp(off * 2.5, -1, 1);
     stick.sy = clamp((wantSpeed - heli.speed) / 4, -1, 1);
     stick.lift = clamp((wantAgl - heli.agl) / 8, -1, 1);
@@ -225,7 +331,7 @@ function autoLandStick(state, dt) {
   stick.sy = clamp(-heli.speed / 2, -1, 1);
   stick.lift = steady ? AUTOLAND.SINK_LIFT : clamp((AUTOLAND.HOVER_AGL_M - heli.agl) / 8, -1, 1);
 }
-function readControls(state, input, dt) {
+function readControls(state, map, input, dt) {
   const heli = state.heli;
   stick.sx = unit(input.sx);
   stick.sy = unit(input.sy);
@@ -236,7 +342,7 @@ function readControls(state, input, dt) {
     heli.landing = false;
     return;
   }
-  autoLandStick(state, dt);
+  autoLandStick(state, map, dt);
 }
 
 // ---- flying -----------------------------------------------------------------------------------------------------
@@ -289,7 +395,10 @@ function stepTurn(state, dt) {
   heli.yawRate = follow(heli.yawRate, ask * maxRate, HELI.YAW_RESPONSE_PER_S, dt);
   heli.yaw = (heli.yaw + heli.yawRate * dt + TWO_PI) % TWO_PI;
 }
-/** The height the wheels' owner must keep: the ground under it and the ground it is about to fly over. */
+/**
+ * The height the wheels' owner must keep: the ground under it and the ground it is about to fly over, and the
+ * tops of the trees on its way (heli.treeFloor, from the look ahead), which are ground to it.
+ */
 function floorHeight(heli, map, ground) {
   let floor = ground;
   const dirX = Math.sin(heli.yaw), dirZ = -Math.cos(heli.yaw);
@@ -299,7 +408,7 @@ function floorHeight(heli, map, ground) {
     const ahead = map.heightAt(heli.x + dirX * heli.speed * time, heli.z + dirZ * heli.speed * time) - give * time;
     if (ahead > floor) floor = ahead;
   }
-  return floor + HELI.GEAR_HEIGHT_M + HELI.SAFE_FLOOR_M;
+  return Math.max(floor + HELI.GEAR_HEIGHT_M + HELI.SAFE_FLOOR_M, heli.treeFloor);
 }
 /** The climb or sink asked for, after the engine's limits. */
 function wantedClimb(heli, power) {
@@ -320,11 +429,15 @@ function stepHeight(state, map, power, dt) {
   let want = wantedClimb(heli, power);
   let response = HELI.CLIMB_RESPONSE_PER_S;
   let pulling = false;
+  // a flat roof under the wheels: settling onto it is as gentle as onto the ground (it will not hold the
+  // helicopter, but meeting it is then a bump and not the end)
+  const roof = (mayLand || heli.roofHold) && !heli.engineOut ? roofBelow(state, map) : -Infinity;
   if (heli.engineOut) {
     response = HELI.CLIMB_RESPONSE_PER_S;
   } else if (mayLand) {
     // settling: the nearer the ground, the gentler, so that holding "down" is a landing and never a crash
-    const cap = lerp(FLIGHT.TOUCH_SINK_MS, HELI.MAX_SINK_MS, clamp((agl - 1.5) / FLIGHT.SETTLE_AGL_M, 0, 1));
+    const over = roof > ground ? heli.y - HELI.GEAR_HEIGHT_M - roof : agl;
+    const cap = lerp(FLIGHT.TOUCH_SINK_MS, HELI.MAX_SINK_MS, clamp((over - 1.5) / FLIGHT.SETTLE_AGL_M, 0, 1));
     if (want < -cap) want = -cap;
     response *= 2;
   } else {
@@ -335,6 +448,17 @@ function stepHeight(state, map, power, dt) {
       want = Math.max(want, Math.min(FLIGHT.ASSIST_CLIMB_MS, 1 - room * 2.5));
       response *= 2.5;
       pulling = room < -FLIGHT.PULLUP_ROOM_M && heli.speed > FLIGHT.PULLUP_SPEED_MS;
+    }
+  }
+  if (heli.roofHold) {
+    // after a bump the helicopter is held a metre over that roof for as long as it stays over it: one bump says
+    // what a roof is, and "down" held on does not say it again and again until the hull is gone
+    const room = heli.y - HELI.GEAR_HEIGHT_M - roof - SOLID.ROOF_HOVER_M;
+    if (roof === -Infinity || room > SOLID.ROOF_CLEAR_M) heli.roofHold = false;
+    else {
+      const cap = Math.max(0, room) * FLIGHT.FLOOR_STIFF_PER_S;
+      if (want < -cap) want = -cap;
+      if (room < 0) want = Math.max(want, Math.min(SOLID.ROOF_BOUNCE_MS, -room * 2.5));
     }
   }
   if (pulling && !heli.pullUp) state.events.push({ type: 'warn', kind: 'pullup' });
@@ -417,7 +541,7 @@ function keepInBox(heli) {
 }
 function stepFlying(state, map, input, dt) {
   const heli = state.heli;
-  readControls(state, input, dt);
+  readControls(state, map, input, dt);
   const power = powerShare(heli);
   const accel = stepSpeed(heli, power, dt);
   stepTurn(state, dt);
@@ -435,6 +559,8 @@ function stepFlying(state, map, input, dt) {
   heli.roll = follow(heli.roll, bank, FLIGHT.ROLL_RESPONSE_PER_S, dt);
   heli.pitch = follow(heli.pitch, clamp(nose, -0.45, 0.45), FLIGHT.PITCH_RESPONSE_PER_S, dt);
   burnFuel(state, dt);
+  if (meetSolids(state, map, input.lift || 0, dt)) return;
+  watchAhead(state, map, dt);
   if (heli.y <= surface) touchDown(state, map);
 }
 
