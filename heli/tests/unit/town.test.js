@@ -2,7 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { xToLon, zToLat } from '../../js/model/geo.js';
-import { COVER } from '../../js/model/mapdata.js';
+import { readFileSync } from 'node:fs';
+import { COVER, createMapData } from '../../js/model/mapdata.js';
+import { loadPictures } from './map-pictures.mjs';
 import {
   QUARTER_M, BLOCK_M, STREET_M, gridU, gridV, worldX, worldZ, blockOf, createStreets,
 } from '../../js/model/streets.js';
@@ -193,6 +195,46 @@ test('with the roads as the ground paints them, no wall or fence reaches a road\
   }
 });
 
+test('where two grids meet, every building stands wholly on its own grid, and the edge is nearly as built up as elsewhere', () => {
+  // a city built solid far beyond the part that keeps one direction: out there the grids change every few quarters
+  const map = fakeMap(within(CITY.x, CITY.z, 9000));
+  const streets = createStreets(null, [CITY]);
+  const town = createTown({ map, streets, towns: [CITY] });
+  // the buildings within a block's width of the edge between two quarters (the edge runs south from (x, z0))
+  const strip = (x, z0) => {
+    const list = [];
+    for (const side of [-1, 0]) {
+      for (const half of [0, 1]) {
+        town.buildingsIn(x + side * QUARTER_M / 2, z0 + half * QUARTER_M / 2, x + (side + 1) * QUARTER_M / 2, z0 + (half + 1) * QUARTER_M / 2, (rec, k) => {
+          if (Math.abs(rec.x_[k] - x) < BLOCK_M) list.push({ x: rec.x_[k], z: rec.z_[k], yaw: rec.yaw[k], hx: SPEC[rec.kind[k]].halfX * rec.long[k], hz: SPEC[rec.kind[k]].halfZ, turn: rec.turn });
+        });
+      }
+    }
+    return list;
+  };
+  let edges = 0, plain = 0, onEdges = 0, onPlain = 0;
+  for (let qz = -10; qz <= 10; qz++) {
+    for (let qx = -10; qx <= 10; qx++) {
+      const x = (Math.floor(CITY.x / QUARTER_M) + qx) * QUARTER_M, z0 = (Math.floor(CITY.z / QUARTER_M) + qz) * QUARTER_M;
+      const d = Math.hypot(x - CITY.x, z0 + QUARTER_M / 2 - CITY.z);
+      if (d < 5600 || d > 8000) continue;
+      const list = strip(x, z0);
+      if (streets.turnAt(x - 10, z0 + 10) === streets.turnAt(x + 10, z0 + 10)) { plain++; onPlain += list.length; continue; }
+      edges++;
+      onEdges += list.length;
+      for (const b of list) {
+        const cos = Math.cos(b.yaw), sin = Math.sin(b.yaw);
+        for (let c = 0; c < 4; c++) {
+          const lx = c & 1 ? b.hx : -b.hx, lz = c & 2 ? b.hz : -b.hz;
+          assert.equal(streets.turnAt(b.x + lx * cos + lz * sin, b.z - lx * sin + lz * cos), b.turn, 'a corner on the other grid');
+        }
+      }
+    }
+  }
+  assert.ok(edges > 10 && plain > 10, `${edges} edges where the grid turns, ${plain} where it does not`);
+  assert.ok(onEdges / edges > 0.8 * onPlain / plain, `${(onEdges / edges).toFixed(1)} buildings by an edge, ${(onPlain / plain).toFixed(1)} elsewhere`);
+});
+
 test('a port draws industry round it in a city', () => {
   const port = { kind: 'port', x: CITY.x + 600, z: CITY.z + 1700 };
   const { town } = city({ assets: [port] });
@@ -242,6 +284,23 @@ test('every landmark of the real map names a kind of building', async () => {
   const { LANDMARKS } = await import('../../js/model/places.js');
   assert.ok(LANDMARKS.length >= 6);
   for (const mark of LANDMARKS) assert.ok(KIND[mark.kind] >= 0 && SPEC[KIND[mark.kind]].far, `${mark.name}: ${mark.kind}`);
+});
+
+test('on the real map, with its real roads, every landmark stands, alone in its block', async () => {
+  const { LANDMARKS, TOWNS, ASSETS } = await import('../../js/model/places.js');
+  const lines = JSON.parse(readFileSync(new URL('../../data/lines.json', import.meta.url), 'utf8'));
+  const map = createMapData(loadPictures(), lines);
+  const streets = createStreets(lines, TOWNS);
+  const town = createTown({ map, streets, towns: TOWNS, assets: ASSETS, landmarks: LANDMARKS });
+  assert.equal(LANDMARKS.length, 10);
+  for (const mark of LANDMARKS) {
+    const turn = streets.turnAt(mark.x, mark.z);
+    const rec = town.blockAt(turn, blockOf(gridU(turn, mark.x, mark.z)), blockOf(gridV(turn, mark.x, mark.z)));
+    assert.equal(rec.n, 1, `${mark.name}: ${rec.n} buildings in its block`);
+    assert.equal(rec.kind[0], KIND[mark.kind], `${mark.name} is a ${SPEC[rec.kind[0]].name}`);
+    assert.ok(Math.hypot(rec.x_[0] - mark.x, rec.z_[0] - mark.z) < BLOCK_M, `${mark.name} stands where the map says`);
+    assert.ok(!map.isWater(rec.x_[0], rec.z_[0]), `${mark.name} stands in water`);
+  }
 });
 
 test('occupied knows the walls and the roadway, and leaves yards free', () => {

@@ -5,7 +5,7 @@ import { ENV_GLSL, CLOUD_GLSL, envUniform } from './env.js';
 import { SHADOW_CASTER_M } from '../model/shadow-fit.js';
 import { textures } from './textures.js';
 import { SHADOW_GLSL, shadowUniforms } from './shadow.js';
-import { TOWN_VERTEX_HEAD, TOWN_VERTEX_TINT, TOWN_VERTEX_BODY, TOWN_FRAGMENT_HEAD, TOWN_FRAGMENT_BODY, TOWN_FRAGMENT_GILT } from './scenery-facade.js';
+import { CELL_RAND_GLSL, TOWN_VERTEX_HEAD, TOWN_VERTEX_TINT, TOWN_VERTEX_BODY, TOWN_FRAGMENT_HEAD, TOWN_FRAGMENT_BODY, TOWN_FRAGMENT_GILT } from './scenery-facade.js';
 
 const LAMP_MIN_ANGLE = 0.0042;      // a lamp never looks smaller than this (radians, half its glow): about 2.5 pixels at 720p
 const LAMP_FAR_FADE_M = 26000;      // lamps are gone by here
@@ -32,6 +32,7 @@ void main(){
   vec3 c=aColor;
   float seed=0.0;
   float sunk=0.0;
+  float grid=0.0;
 #ifdef USE_INSTANCING
   vec3 origin=(modelMatrix*vec4(instanceMatrix[3].xyz,1.0)).xyz;
   float d=distance(origin.xz,EYE.xz);
@@ -113,8 +114,7 @@ varying vec2 vExtra;
 ${ENV_GLSL}
 ${CLOUD_GLSL}
 ${SHADOW_GLSL}
-float hash2(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
-float line(float d,float halfWidth,float px){return 1.0-smoothstep(halfWidth-px,halfWidth+px,abs(d));}
+${CELL_RAND_GLSL}float line(float d,float halfWidth,float px){return 1.0-smoothstep(halfWidth-px,halfWidth+px,abs(d));}
 #ifdef FACADE
 ${TOWN_FRAGMENT_HEAD}
 #endif
@@ -140,7 +140,7 @@ ${TOWN_FRAGMENT_BODY}
       vec2 slab=floor(q/6.0);
       vec2 js=abs(fract(q/6.0)-0.5)*6.0;
       float joint=line(3.0-max(js.x,js.y),0.07,px)*(1.0-far);
-      base*=0.86+0.22*hash2(slab);
+      base*=0.86+0.22*cellRand(slab,0.0);
       base*=0.80+0.40*texture2D(tNoise,q/37.0).r;
       base=mix(base,vec3(0.025),joint*0.8);
       // the helipad: a ring and an H, and a white line round the apron
@@ -158,7 +158,7 @@ ${TOWN_FRAGMENT_BODY}
     }else{
       // steel planking: long plates laid in courses, each a little different, rust at the laps
       vec2 plank=vec2(floor(q.x/3.0+0.5*mod(floor(q.y/0.45),2.0)),floor(q.y/0.45));
-      base*=0.80+0.30*hash2(plank);
+      base*=0.80+0.30*cellRand(plank,0.0);
       float lap=line(fract(q.y/0.45)-0.5,0.42,px/0.45);
       base=mix(base*vec3(0.55,0.42,0.34),base,mix(lap,0.9,far));
       float r=length(q);

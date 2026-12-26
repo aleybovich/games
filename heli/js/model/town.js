@@ -92,6 +92,10 @@ const TOWN_FEATURES = [
 /** True when towns of this size have their own `feature` at a set spot, so chance adds no second one. */
 const hasOwn = (size, feature) => TOWN_FEATURES[size].some(entry => entry[0] === feature);
 const SALT_BLOCK = 300;
+const SALT_DRAW = 7000;               // (more than any block's other salts together)
+const EDGE_TOWERS = 0.7, EDGE_TOWER_AT = 26;      // on such an edge: the share of an estate block's four corners that get a point tower, and where
+const EDGE_ROWS = 0.8, EDGE_ROW_LONG = 0.72;      // and of a five-storey block's six places that get a short row, and how short
+const EDGE_DRAWS = 6;                 // a block on the edge of its grid is laid out this many ways and the fullest kept
 
 function makeRecord() {
   const f32 = () => new Float32Array(MAX_PER_BLOCK);
@@ -197,7 +201,8 @@ export function createTown({ map, streets, towns = [], assets = [], landmarks = 
 
   // ---- one block
 
-  const H = (rec, salt) => cellHash(rec.bu, rec.bv, SALT_BLOCK + salt + rec.turn * 1000);
+  let draw = 0;       // which of a block's possible layouts is being laid out (fillBlock): 0 but on the edge of a grid
+  const H = (rec, salt) => cellHash(rec.bu, rec.bv, SALT_BLOCK + salt + rec.turn * 1000 + draw * SALT_DRAW);
 
   /** True when a spot of the block can carry this: on painted town, dry, level enough, clear of roads and sites. */
   function standable(rec, x, z, yawCos, yawSin, hx, hz, bodyX, bodyZ, bodyAt) {
@@ -418,7 +423,56 @@ export function createTown({ map, streets, towns = [], assets = [], landmarks = 
     }
   }
 
+  /** True when the next quarter's streets run another way across some part of the block: it lies on its grid's edge. */
+  function onGridEdge(turn, bu, bv) {
+    for (let c = 0; c < 4; c++) {
+      const u = (bu + (c & 1)) * BLOCK_M, v = (bv + (c >> 1)) * BLOCK_M;
+      if (streets.turnAt(worldX(turn, u, v), worldZ(turn, u, v)) !== turn) return true;
+    }
+    return false;
+  }
+  function solidArea(rec) {
+    let area = 0;
+    for (let i = 0; i < rec.n; i++) area += rec.shu[i] * rec.shv[i];
+    return area;
+  }
+  /**
+   * What stands in block (bu, bv) of the grid turned `turn`. A block on the edge of its grid loses every building
+   * that would reach over the edge, and with one layout that leaves a bare strip along it: such a block is laid
+   * out several ways (other rows, turned another way) and the one that leaves most standing is kept.
+   */
   function fillBlock(rec, turn, bu, bv, tallOnly) {
+    draw = 0;
+    if (!onGridEdge(turn, bu, bv)) return layOut(rec, turn, bu, bv, tallOnly);
+    let best = 0, most = -1;
+    for (let k = 0; k < EDGE_DRAWS; k++) {
+      draw = k;
+      const area = solidArea(edgeFill(layOut(rec, turn, bu, bv, false)));
+      if (area > most) { most = area; best = k; }
+    }
+    draw = best;
+    edgeFill(layOut(rec, turn, bu, bv, false));
+    draw = 0;
+    return rec;
+  }
+  /**
+   * The long rows of an estate rarely fit against the edge of their grid. What does fit there is put where they
+   * left room: point towers among the nine-storey slabs, short rows among the five-storey ones.
+   */
+  function edgeFill(rec) {
+    if (rec.zone === ZONE.flats9) {
+      for (let c = 0; c < 4; c++) {
+        if (H(rec, 150 + c) < EDGE_TOWERS) put(rec, KIND.tower, c & 1 ? EDGE_TOWER_AT : -EDGE_TOWER_AT, c & 2 ? EDGE_TOWER_AT : -EDGE_TOWER_AT, c, Math.floor(H(rec, 154 + c) * 5), 1, H(rec, 158 + c));
+      }
+    } else if (rec.zone === ZONE.flats5) {
+      const r = Math.floor(H(rec, 160) * 4), less = H(rec, 161) < 0.3 ? 1 : 0, half = SPEC[KIND.khrush].halfX * EDGE_ROW_LONG + 1;
+      for (let k = 0; k < 6; k++) {
+        if (H(rec, 162 + k) < EDGE_ROWS) putTurned(rec, r, KIND.khrush, k & 1 ? half : -half, (k >> 1) * 32 - 32, k < 4 ? 0 : 2, less, EDGE_ROW_LONG, H(rec, 168 + k));
+      }
+    }
+    return rec;
+  }
+  function layOut(rec, turn, bu, bv, tallOnly) {
     rec.turn = turn; rec.bu = bu; rec.bv = bv; rec.n = 0; rec.tallOnly = false;
     const u = (bu + 0.5) * BLOCK_M, v = (bv + 0.5) * BLOCK_M;
     rec.x = worldX(turn, u, v);

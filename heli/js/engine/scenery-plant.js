@@ -12,8 +12,8 @@ import { BLOCK_M, ROADWAY_HALF_M, gridU, gridV, worldX, worldZ } from '../model/
 import { createTown, KIND, SPEC } from '../model/town.js';
 import { TOWNS, ASSETS, LANDMARKS } from '../model/places.js';
 import { TREE, TREE_HALF_WIDTH } from './scenery-geo.js';
-import { buildingColor, farPartColor } from './scenery-town.js';
-import { SINK_STEP } from './scenery-facade.js';
+import { buildingColor, farPartColor, farGridOf } from './scenery-town.js';
+import { SINK_STEP, SEED_STEP, SEEDS, GRID_STEP, FAR_FOOT_M } from './scenery-facade.js';
 
 const NOISE_SIZE = 256;               // textures.js: the noise picture's side
 const SHORE = 0.40;                   // the shader's water value above which nothing is planted (water starts at 0.5)
@@ -26,7 +26,8 @@ const YARD_M = BLOCK_M / YARDS_A_BLOCK;
 const STREET_TREE_M = 4.8;            // a street's trees stand this far from its middle line: on the pavement
 const STREET_TREE_OFF_WALL_M = 0.8;   // and may stand this close to a house front
 const STREET_TREES = 0.30;            // the share of the pavement's places that have a tree
-const FAR_FOOT_M = 1;                 // a far box starts this far under the ground
+const FAR_INSET_M = 0.3;              // a far box is this much smaller all round than the building: no wall of one lies in a wall of the other
+const FAR_INSET_MOST = 0.2;           // but a slender one gives up no more than this share of its width
 const SALT_ROW = 77;
 const MARSH_STEP_M = 58;              // lone willows in the reed beds stand about this far apart
 const DISTRICT_PROBE_M = 220;         // a tile is asked this often which districts reach into it
@@ -277,11 +278,19 @@ export function createPlanter(map, noise, streets) {
 
   // ---- towns: the model says what stands where; here each building gets its colour and its place in the batch
   let filling = null;
+  /** A building's own number, 0..SEEDS-1, from where it stands: its near shape and its far box get the same one. */
+  function seedAt(x, z) {
+    const s = x * 0.0731 + z * 0.1173;
+    return Math.floor((s - Math.floor(s)) * SEEDS);
+  }
+  const inset = half => Math.max(half - FAR_INSET_M, half * (1 - FAR_INSET_MOST));
   function addBuilding(rec, i) {
     const kind = rec.kind[i], sunk = rec.sink[i];
     buildingColor(kind, rec.roll[i], colour);
-    // fewer storeys: the same shape stood lower, and the shader told by how many (scenery-facade.js)
-    put(filling, kind, rec.x_[i], rec.y[i] - sunk * SPEC[kind].storeyM, rec.z_[i], 1, rec.long[i], rec.yaw[i], colour[0] + SINK_STEP * sunk, colour[1], colour[2], 1);
+    // fewer storeys: the same shape stood lower, and the shader told by how many (scenery-facade.js); the
+    // building's number rides in the green
+    put(filling, kind, rec.x_[i], rec.y[i] - sunk * SPEC[kind].storeyM, rec.z_[i], 1, rec.long[i], rec.yaw[i],
+      colour[0] + SINK_STEP * sunk, colour[1] + SEED_STEP * seedAt(rec.x_[i], rec.z_[i]), colour[2], 1);
   }
   /** Every building whose middle lies in the box (one tile). In the batch: wide stretches its length. */
   function buildings(x0, z0, x1, z1, batch) {
@@ -291,17 +300,22 @@ export function createPlanter(map, noise, streets) {
     return batch;
   }
   function addFarBox(rec, i, x, z, yaw, halfX, halfZ, top, part) {
-    let y = 0;
+    let y = 0, seed = 0, grid = 0;
     if (i < 0) {
       // a street's row of old houses as one box, in a colour of its own
       buildingColor(KIND.oldRow, cellHash(rec.bu * 4 + part, rec.bv, SALT_ROW), colour);
       y = map.heightAt(x, z);
+      seed = seedAt(x, z);
     } else {
       if (part === 0 || rec.kind[i] === KIND.elevator || rec.kind[i] === KIND.tower || rec.kind[i] === KIND.mast) buildingColor(rec.kind[i], rec.roll[i], colour);
       else farPartColor(rec.kind[i], colour);
       y = rec.y[i];
+      // the building's own number, and for a block of flats its own windows: the box shows what the building shows
+      seed = seedAt(rec.x_[i], rec.z_[i]);
+      if (part === 0) grid = farGridOf(rec.kind[i]);
     }
-    put(filling, 0, x, y - FAR_FOOT_M, z, top + FAR_FOOT_M, halfX, yaw, colour[0], colour[1], colour[2], halfZ);
+    put(filling, 0, x, y - FAR_FOOT_M, z, top - FAR_INSET_M + FAR_FOOT_M, inset(halfX), yaw,
+      colour[0], colour[1] + SEED_STEP * seed, colour[2] + GRID_STEP * grid, inset(halfZ));
   }
   /** The far view of the same towns: a box for each tall building in the box of ground (one quarter of streets). */
   function skyline(x0, z0, x1, z1, batch) {

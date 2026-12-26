@@ -1,5 +1,6 @@
 // The streets of every town, as a rule and not as data: the land is cut into quarters, each quarter has one
-// direction (taken from the main road that runs through it, so a village lines up along its road), and inside a
+// direction (taken from the main road that runs through it, so a village lines up along its road; a named place
+// keeps one direction round its middle), and inside a
 // quarter the streets are a square grid turned that way. The grid is laid out from the map's origin, so two
 // quarters with the same direction share one unbroken grid. Buildings stand in the blocks between the streets
 // (town.js); the ground can paint the same streets under them from turnBytes(). Pure.
@@ -13,14 +14,23 @@ export const ROADWAY_HALF_M = 3.5;    // half the asphalt between its two paveme
 export const TURN_STEPS = 6;          // a grid is turned by a whole number of these steps: 0, 15 ... 75 degrees
 export const TURN_RAD = Math.PI / 2 / TURN_STEPS;
 const REGION_QUARTERS = 3;            // quarters share a direction in squares of this many (a named town: all of it)
+const CITY_M = 5200;                  // a city's inner part is one grid: where two grids meet, a strip stays unbuilt
 const ROAD_REACH_M = 2600;            // a region takes its direction from a main road this near its middle
-const TOWN_REACH_M = [0, 1700, 2700, 0];   // by size: a village or a town keeps one direction this far from its middle
+const TOWN_REACH_M = [0, 1700, 2700, CITY_M];   // by size: a village, a town, a city keeps one direction this far from its middle
 const BUCKET_M = 1000;
 const SALT_TURN = 71;
 
 const QUARTERS_X = Math.ceil(HALF_W_M / QUARTER_M) * 2, QUARTERS_Z = Math.ceil(HALF_H_M / QUARTER_M) * 2;
 const COS = [], SIN = [];
 for (let t = 0; t < TURN_STEPS; t++) { COS.push(Math.cos(t * TURN_RAD)); SIN.push(Math.sin(t * TURN_RAD)); }
+
+/**
+ * Each direction's cosine and sine written out to nine places: the numbers the ground's shader is given
+ * (terrain.js), which does these sums in 32 bits. They are written, not worked out on the graphics chip, because
+ * the grid is measured from the map's origin, up to 130 km away, where a chip's own cosine, a little off, would
+ * move a street by metres.
+ */
+export const TURN_COS_SIN = COS.map((cos, turn) => [cos.toFixed(9), SIN[turn].toFixed(9)]);
 
 /** Along the streets of a grid turned `turn` steps: u runs along one set of streets, v along the other. */
 export const gridU = (turn, x, z) => x * COS[turn] + z * SIN[turn];
@@ -98,26 +108,60 @@ export function createStreets(lines, towns = []) {
     const a = ((Math.atan2(hit.dz, hit.dx) % quarterTurn) + quarterTurn) % quarterTurn;
     return Math.round(a / TURN_RAD) % TURN_STEPS;
   }
-  function workOutTurn(qx, qz) {
-    const cx = (qx + 0.5) * QUARTER_M, cz = (qz + 0.5) * QUARTER_M;
-    let town = null, townD = Infinity;
-    for (const t of towns) {
-      const d = Math.hypot(t.x - cx, t.z - cz);
-      if (d < TOWN_REACH_M[t.size] && d < townD) { town = t; townD = d; }
+  // Which named place each quarter belongs to (the biggest whose reach it lies in, of two as big the nearer),
+  // marked once: a place reaches a few quarters, so this is far less work than asking every quarter about every place.
+  const placeOf = new Int16Array(QUARTERS_X * QUARTERS_Z).fill(-1);
+  {
+    const placeD = new Float32Array(QUARTERS_X * QUARTERS_Z).fill(Infinity);
+    for (let k = 0; k < towns.length; k++) {
+      const t = towns[k], reach = TOWN_REACH_M[t.size];
+      if (!(reach > 0)) continue;
+      const i0 = Math.max(0, Math.floor((t.x - reach) / QUARTER_M) + QUARTERS_X / 2), i1 = Math.min(QUARTERS_X - 1, Math.floor((t.x + reach) / QUARTER_M) + QUARTERS_X / 2);
+      const j0 = Math.max(0, Math.floor((t.z - reach) / QUARTER_M) + QUARTERS_Z / 2), j1 = Math.min(QUARTERS_Z - 1, Math.floor((t.z + reach) / QUARTER_M) + QUARTERS_Z / 2);
+      for (let j = j0; j <= j1; j++) {
+        for (let i = i0; i <= i1; i++) {
+          const d = Math.hypot(t.x - (i - QUARTERS_X / 2 + 0.5) * QUARTER_M, t.z - (j - QUARTERS_Z / 2 + 0.5) * QUARTER_M);
+          const at = j * QUARTERS_X + i;
+          const was = placeOf[at] < 0 ? 0 : towns[placeOf[at]].size;
+          if (d < reach && (t.size > was || (t.size === was && d < placeD[at]))) { placeD[at] = d; placeOf[at] = k; }
+        }
+      }
     }
-    const rx = Math.floor(qx / REGION_QUARTERS), rz = Math.floor(qz / REGION_QUARTERS);
-    const half = REGION_QUARTERS * QUARTER_M / 2;
-    const turn = town ? turnFromRoad(town.x, town.z) : turnFromRoad(rx * half * 2 + half, rz * half * 2 + half);
-    if (turn >= 0) return turn;
-    return Math.floor((town ? cellHash(Math.round(town.x), Math.round(town.z), SALT_TURN) : cellHash(rx, rz, SALT_TURN)) * TURN_STEPS);
+  }
+  // A place's direction and a region's are worked out once each, when first asked for: the search for the nearest
+  // main road is the dear part, and nine quarters of a region (or all of a place's) share its answer.
+  const placeTurns = new Int8Array(towns.length).fill(-1);
+  function placeTurn(k) {
+    if (placeTurns[k] < 0) {
+      const t = towns[k], turn = turnFromRoad(t.x, t.z);
+      placeTurns[k] = turn >= 0 ? turn : Math.floor(cellHash(Math.round(t.x), Math.round(t.z), SALT_TURN) * TURN_STEPS);
+    }
+    return placeTurns[k];
+  }
+  const regionTurns = new Map();
+  function regionTurn(rx, rz) {
+    const key = (rx + 32768) * 65536 + (rz + 32768);
+    let turn = regionTurns.get(key);
+    if (turn === undefined) {
+      const half = REGION_QUARTERS * QUARTER_M / 2;
+      turn = turnFromRoad(rx * half * 2 + half, rz * half * 2 + half);
+      if (turn < 0) turn = Math.floor(cellHash(rx, rz, SALT_TURN) * TURN_STEPS);
+      regionTurns.set(key, turn);
+    }
+    return turn;
+  }
+  /** The direction of quarter (qx, qz); `at` is its place in the table, or -1 for one off the map. */
+  function workOutTurn(qx, qz, at) {
+    if (at >= 0 && placeOf[at] >= 0) return placeTurn(placeOf[at]);
+    return regionTurn(Math.floor(qx / REGION_QUARTERS), Math.floor(qz / REGION_QUARTERS));
   }
   /** The direction of the streets at a point: a whole number of TURN_RAD steps, 0 to TURN_STEPS - 1. */
   function turnAt(x, z) {
     const qx = Math.floor(x / QUARTER_M), qz = Math.floor(z / QUARTER_M);
     const i = qx + QUARTERS_X / 2, j = qz + QUARTERS_Z / 2;
-    if (i < 0 || j < 0 || i >= QUARTERS_X || j >= QUARTERS_Z) return workOutTurn(qx, qz);
+    if (i < 0 || j < 0 || i >= QUARTERS_X || j >= QUARTERS_Z) return workOutTurn(qx, qz, -1);
     const at = j * QUARTERS_X + i;
-    if (turns[at] < 0) turns[at] = workOutTurn(qx, qz);
+    if (turns[at] < 0) turns[at] = workOutTurn(qx, qz, at);
     return turns[at];
   }
   /**
