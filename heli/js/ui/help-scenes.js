@@ -7,7 +7,7 @@
 // constant no longer allows (tests/unit/help.test.js steps the weapons through every scene). Pure: no DOM.
 import { AAM, AIR, GROUND, GUN, HELI, LOAD, AUTOLAND } from '../model/config.js';
 import { newState, newEntity, newShot } from '../model/state.js';
-import { CHASE, restFovDeg, chaseHeliShare, chaseLookDown, isUpright } from '../model/framing.js';
+import { CHASE, restFovDeg, chaseLookDown, isUpright } from '../model/framing.js';
 import { STICK } from '../model/stick.js';
 import { rocketWindow } from '../model/weapon-facts.js';
 
@@ -125,15 +125,17 @@ export function helpScreen(figW, viewH, realW, realH) {
 /* ---------- the camera ---------- */
 
 /**
- * The view a scene is seen through: the chase camera at rest as game/camera.js aims it (model/framing.js), or the
- * front seat. Returns { project(x, y, z, out), horizonY, focal, eye, spot(across, above) -> unit direction }.
+ * The view a scene is seen through: the chase camera at rest as game/camera.js aims it (model/framing.js), holding
+ * the helicopter where the layout puts it (`layout.heliShare`, as the flight's camera does), or the front seat.
+ * Returns { project(x, y, z, out), horizonY, focal, eye, spot(across, above) -> unit direction }.
  */
-function sceneCamera(heli, view, W, H) {
+function sceneCamera(heli, view, layout) {
+  const { W, H } = layout;
   const fov = restFovDeg(W, H);
   const focal = H / 2 / Math.tan(fov * DEG / 2);
   const seat = view === 'cockpit';
   const yaw = heli.yaw;
-  const pitch = seat ? heli.pitch : -chaseLookDown(Math.atan2(CHASE.UP_M, CHASE.BACK_M), fov, chaseHeliShare(W, H));
+  const pitch = seat ? heli.pitch : -chaseLookDown(Math.atan2(CHASE.UP_M, CHASE.BACK_M), fov, layout.heliShare);
   const back = seat ? 0 : CHASE.BACK_M, up = seat ? 0 : CHASE.UP_M;
   const eye = { x: heli.x - Math.sin(yaw) * back, y: heli.y + up, z: heli.z + Math.cos(yaw) * back };
   const f = { x: Math.sin(yaw) * Math.cos(pitch), y: Math.sin(pitch), z: -Math.cos(yaw) * Math.cos(pitch) };
@@ -266,7 +268,7 @@ export function stage(scene, layout) {
   const sim = newState(7);
   const heli = stageHeli(sim, scene.heli || {});
   const view = scene.view || 'chase';
-  const camera = sceneCamera(heli, view, layout.W, layout.H);
+  const camera = sceneCamera(heli, view, layout);
   const points = {};
   for (const item of scene.things || []) points[item.id] = stageThing(sim, item.clear ? clearPlace(item, layout, camera) : item, camera);
   for (const item of scene.shots || []) points[item.id] = stageShot(sim, item, camera);
