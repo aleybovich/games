@@ -160,3 +160,18 @@ test('a narrow face knows how narrow it is and what it lies on; a broad one, a p
   assert.equal(ribs.length, 2);
   for (const f of ribs) { assert.deepEqual(f.to, [0, 1, 1]); near(f.narrow, 0.06); }
 });
+
+test('a face in the very plane of a bigger one of another colour is drawn a little before it', () => {
+  const mesh = meshOf(partsOf(add => {
+    add.box(0, 3, 0, 8, 6, 4, 0x100000, 'body');
+    add.box(1, 3, 1.5, 2, 1, 1, 0x900000, 'open');
+    add.box(-2, 3, 1.5, 2, 1, 1, 0x100000, 'open');
+  }));
+  const front = red => {
+    let z = 0;
+    for (let v = 0; v < mesh.vertices; v++) if (mesh.normal[v * 4 + 2] > 100 && mesh.colour[v * 4] === red) z = Math.max(z, mesh.position[v * 3 + 2]);
+    return z;
+  };
+  assert.ok(front(0x90) > 2.01 && front(0x90) < 2.02, `${front(0x90)}`);
+  assert.equal(front(0x10), 2, 'the wall, and a patch of its own colour, stay where they are');
+});
