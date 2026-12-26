@@ -72,7 +72,7 @@ export function addBar(kit, color, a, b, thickness) {
   const dz = b[2] - a[2];
   const length = Math.hypot(dx, dy, dz);
   const geometry = new THREE.BoxGeometry(thickness, length, thickness).toNonIndexed();
-  const turn = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(dx, dy, dz).normalize());
+  const turn = new Quat().setFromUnitVectors(new Vec3(0, 1, 0), new Vec3(dx, dy, dz).normalize());
   geometry.applyMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(turn));
   geometry.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
   const position = geometry.attributes.position;

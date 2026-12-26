@@ -115,9 +115,9 @@ const scratch = { a: null, b: null, n: null };
 
 function scratchVectors() {
   if (!scratch.a) {
-    scratch.a = new THREE.Vector3();
-    scratch.b = new THREE.Vector3();
-    scratch.n = new THREE.Vector3();
+    scratch.a = new Vec3();
+    scratch.b = new Vec3();
+    scratch.n = new Vec3();
   }
   return scratch;
 }

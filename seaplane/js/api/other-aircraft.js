@@ -93,7 +93,7 @@
       controls: B.ctrl,
       /** In the air at pos { x, y, z }, level along headingDeg at airspeedMs; timeS: the world clock. */
       placeAirborne(pos, headingDeg, airspeedMs, timeS) {
-        placeBodyAirborne(B, new THREE.Vector3(pos.x, pos.y, pos.z), headingDeg * D2R, airspeedMs, timeS);
+        placeBodyAirborne(B, new Vec3(pos.x, pos.y, pos.z), headingDeg * D2R, airspeedMs, timeS);
       },
       /** At rest on the water at { x, z }, its nose along headingDeg, engine idling. */
       placeOnWater(pos, headingDeg, timeS) {
@@ -158,7 +158,7 @@
   }
 
   /**
-   * A copy of the aircraft model (js/core/aircraft-copies.js), not yet in the scene:
+   * A copy of the aircraft model (js/core/aircraft-copies.js), its root a node to place:
    * { root, setLook, setRegistration, registration, animate, dispose }. registration: { text, ink } (ink 0xRRGGBB),
    * the letters it wears where the player's aircraft wears its own; none: no letters.
    */

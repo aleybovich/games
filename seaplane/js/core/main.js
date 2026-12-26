@@ -4,9 +4,8 @@
 /* The canvas covers the visible viewport. Its size is set here, in CSS pixels, from what the browser says is
    visible (innerWidth/innerHeight, or the visual viewport when it is larger), not left to CSS: on iPhones
    `height:100%` of a fixed element is the height with the browser's bars shown, so with the bars hidden the
-   canvas stopped short and left a dark band at the bottom. The drawing buffer, the post-processing targets,
-   FXAA's texel size and the reflection are all derived from the canvas's actual (whole-pixel) buffer size, so they
-   always match, whatever the pixel ratio. Orientation changes and the bars showing or hiding do not always send
+   canvas stopped short and left a dark band at the bottom. The picture and the reflection take their size from the
+   canvas's whole-pixel buffer, so they always match, whatever the pixel ratio. Orientation changes and the bars showing or hiding do not always send
    a resize event at the right moment, so the frame loop also checks the size every VIEW.checkEveryFrames. */
 const VIEW={w:0,h:0,innerW:0,innerH:0,checkEveryFrames:30,frames:0};
 function measureViewport(){
@@ -18,15 +17,11 @@ function measureViewport(){
 }
 function resize(){
   measureViewport();
-  const w=VIEW.w,h=VIEW.h,pr=renderPixelRatio;
-  renderer.setPixelRatio(pr);renderer.setSize(w,h,true);
-  const bw=renderer.domElement.width,bh=renderer.domElement.height; // whole device pixels
-  camera.aspect=w/h;camera.fov=w<h?72:60;camera.updateProjectionMatrix();
-  if(csm)csm.updateFrustums();
-  if(composer){composer.setSize(bw,bh);fxaa.material.uniforms.resolution.value.set(1/bw,1/bh);} // composer's own ratio is 1
-  if(reflRT)reflRT.setSize(Math.round(bw*0.5),Math.round(bh*0.5));
-  resizeAircraftReflection(bw,bh);
-  const sc=bh/(2*Math.tan(camera.fov*D2R/2));[spray,foam,smoke,embers].forEach(p=>p.mat.uniforms.uScale.value=sc);}
+  const w=VIEW.w,h=VIEW.h;
+  canvas.style.width=w+'px';canvas.style.height=h+'px';
+  engine.setSize(Math.max(1,Math.floor(w*renderPixelRatio)),Math.max(1,Math.floor(h*renderPixelRatio)));
+  camera.fov=(w<h?72:60)*D2R;
+}
 function onViewportChange(){resize();placeNav();}
 // Called every frame: a cheap look at the window size now and then, for the changes no event reported.
 function checkViewport(){
@@ -152,7 +147,7 @@ function simFrame(dt){
 function stepWorldMotion(dt){
   updateRenderPose();
   for(let i=0;i<plane.props.length;i++)plane.props[i].rotation.z+=(st.crashed?0:st.rpm*95)*dt;
-  U.uTime.value+=dt;driftClouds(dt);driftSeaRipples(SIM.env.sea,dt);
+  SHADER_CLOCK.timeS+=dt;driftClouds(dt);driftSeaRipples(SIM.env.sea,dt);
   driftSmokeWithWind();
   emitFireParticles();
   spray.update(dt);foam.update(dt);smoke.update(dt);embers.update(dt);
@@ -169,7 +164,7 @@ function frame(now){
   if(loopControl.rendering)renderFrame(dt);
 }
 
-// Copies sim.env into the renderer, once per frame and without allocating: the uniform block every material
+// Copies sim.env into the renderer, once per frame and without allocating: the block of values every material
 // reads, the lights, the sea surface and (rarely, when the sky has changed enough) the environment map.
 function applyEnv(dt){
   applyEnvUniforms(SIM.env);
@@ -216,22 +211,27 @@ function emitFireParticles(){
 // The aircraft and the camera as this drawn frame shows them (RENDER_POSE and the chase camera's eased place).
 function placeViewForFrame(dt){
   updateRenderPose();
-  plane.root.position.copy(RENDER_POSE.pos);plane.root.quaternion.copy(RENDER_POSE.q);
+  turnNode(placeNode(plane.root,RENDER_POSE.pos),RENDER_POSE.q);
   updateCamera(dt);
-  sky.position.copy(camera.position);
-  camera.updateMatrixWorld();
+}
+
+// The scene as it stands, on the canvas: what casts a shadow, what the water mirrors, then the picture (postfx.js).
+function drawWorld(){
+  gatherShadowCasters();
+  WATER.mirror.z=waterShadeDepth(ENV_STATE.directShare);
+  prepareWaterMirror();
+  drawPicture();
 }
 
 // Moves the visuals to the simulation state (as interpolated for this frame: RENDER_POSE) and draws the scene. dt is
 // real time: here it only paces work (terrain uploads, the HUD, the frame budget, the menu orbit); what moves with
 // the world was stepped by simulation frames (stepWorldMotion).
 function renderFrame(dt){
-  if(warmUpPending())runWarmUp(); // models registered since the last frame (sim.world.warmUp)
+  if(warmUpPending())runWarmUp(); // programs of models registered since the last frame (sim.world.warmUp)
   updateRenderPose();
   const pose=RENDER_POSE;
   // aircraft visuals
-  plane.root.position.copy(pose.pos);plane.root.quaternion.copy(pose.q);
-  const blur=clamp((st.rpm-0.3)/0.4,0,1);plane.discs.forEach(d=>d.material.opacity=blur*0.9);plane.blades.forEach(b=>b.visible=blur<0.85);
+  const blur=clamp((st.rpm-0.3)/0.4,0,1);plane.discs.forEach(d=>setOpacity(d.material,blur*0.9));plane.blades.forEach(b=>b.setEnabled(blur<0.85));
   const fd=st.flapPos/2*32*D2R;plane.sFL.rotation.x=fd+ctrl.roll*12*D2R*0;plane.sFR.rotation.x=fd;
   plane.sAL.rotation.x=ctrl.roll*14*D2R;plane.sAR.rotation.x=-ctrl.roll*14*D2R;
   plane.elevP.rotation.x=-ctrl.pitch*20*D2R;plane.rudP.rotation.y=clamp(ctrl.yaw+(st.onWater?ctrl.roll*0.9:ctrl.roll*0.22),-1,1)*22*D2R;
@@ -241,32 +241,35 @@ function renderFrame(dt){
   syncHeightMap(dt);
   followWithWater(pose.pos);
   applyEnv(dt);
-  for(const b of bobbers){const h=waveHeight(b.position.x,b.position.z,pose.time);b.position.y=h-0.1;b.rotation.x=Math.sin(pose.time*1.3+b.position.x)*0.08;b.rotation.z=Math.cos(pose.time*1.1+b.position.z)*0.08;}
-  for(const f of fires)f.glow.material.opacity=(f.shown!=null?f.shown:f.strength)*(0.75+Math.random()*0.25); // shown: a replay's own (drop-replay-view.js)
+  for(const b of bobbers){const h=waveHeight(b.position.x,b.position.z,pose.time);b.position.y=h-0.1;turnNodeXYZ(b,Math.sin(pose.time*1.3+b.position.x)*0.08,0,Math.cos(pose.time*1.1+b.position.z)*0.08);}
+  for(const f of fires)setOpacity(f.glow.material,(f.shown!=null?f.shown:f.strength)*(0.75+Math.random()*0.25)); // shown: a replay's own (drop-replay-view.js)
   // strobes and beacon
-  {const tt=U.uTime.value;const fl=(tt%1.3)<0.06||((tt%1.3)>0.16&&(tt%1.3)<0.2);plane.strobes.forEach(s=>{s.m.visible=fl;s.sp.scale.setScalar(fl?1.0:0.01);});
-   const bc=Math.max(0,Math.sin(tt*5.5))**8;plane.beacon.sp.scale.setScalar(0.12+bc*0.6);plane.beacon.m.material.color.copy(plane.beacon.base).multiplyScalar(0.15+bc);}
+  {const tt=SHADER_CLOCK.timeS;const fl=(tt%1.3)<0.06||((tt%1.3)>0.16&&(tt%1.3)<0.2);plane.strobes.forEach(s=>{s.m.setEnabled(fl);scaleNode(s.sp,fl?1.0:0.01);});
+   const bc=Math.max(0,Math.sin(tt*5.5))**8;scaleNode(plane.beacon.sp,0.12+bc*0.6);plane.beacon.base.scaleToRef(0.15+bc,plane.beacon.m.material.albedoColor);}
   placeViewForFrame(dt);
-  placeSunLight(pose.pos);
   if(mode==='fly')updateHUD(dt);
   sfx.update();
   applyFrameBudget(dt);
-  if(POST&&reflectionShown())renderReflection();
-  renderAircraftOnWater(); // its shadow and, where the mirrored scene is not drawn, its own mirror image
-  renderer.shadowMap.needsUpdate=true;
-  if(composer)composer.render(dt);else renderer.render(scene,camera);
+  drawWorld();
   SIM.emit('render',dt);
 }
 
 /* ------------------------------- boot --------------------------------- */
+const BOOT_PICTURE_MAX_MS=30000; // the game starts by then whatever is still missing (it is drawn when it is ready)
+// Behind the loading screen: draws until every shader program is there, of what shows now and of what may turn up.
+function bootPicture(t0,done){
+  applyEnv(0);followWithWater(RENDER_POSE.pos);placeViewForFrame(0);
+  const waiting=runWarmUp();
+  drawWorld();
+  if((waiting>0||!scene.isReady(true))&&performance.now()-t0<BOOT_PICTURE_MAX_MS){setTimeout(bootPicture,30,t0,done);return;}
+  done();
+}
 resize();resetPlane(START.x,START.z,START.heading);updateFlapsUI();
 (function boot(){
   const t0=performance.now();
   const stepB=()=>{integrateArrivedChunks(CHUNK_ARRIVALS.bootBudgetMs);const r=updateChunks(st.pos);const done=r.total-r.missing;$('loadbar').style.width=(done/r.total*100)+'%';
     if((r.missing>0||chunkArrivalsWaiting()>0)&&performance.now()-t0<60000){setTimeout(stepB,120);return;}
     sendHeightMap();
-    try{renderer.compile(scene,camera);}catch(e){}
-    runWarmUp();
-    $('loading').hidden=true;openMenu(false);requestAnimationFrame(t=>{last=t;frame(t);});};
+    bootPicture(performance.now(),()=>{$('loading').hidden=true;openMenu(false);requestAnimationFrame(t=>{last=t;frame(t);});});};
   stepB();
 })();

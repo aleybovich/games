@@ -49,8 +49,7 @@ const cabinColors={
   post:lin(0x5c4330),
 };
 function cabinHaloTexture(){
-  const SIZE=64,c=document.createElement('canvas');
-  c.width=c.height=SIZE;
+  const SIZE=64,c=makeCanvas(SIZE);
   const g=c.getContext('2d');
   const fade=g.createRadialGradient(SIZE/2,SIZE/2,1,SIZE/2,SIZE/2,SIZE/2);
   fade.addColorStop(0,'rgba(255,214,150,1)');
@@ -58,16 +57,16 @@ function cabinHaloTexture(){
   fade.addColorStop(1,'rgba(255,140,60,0)');
   g.fillStyle=fade;
   g.fillRect(0,0,SIZE,SIZE);
-  return new THREE.CanvasTexture(c);
+  return canvasTexture(c,{linear:true,name:'halo'});
 }
 const cabinMats={
-  timber:new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.86}),
-  roof:new THREE.MeshStandardMaterial({color:lin(0x3b4146),roughness:0.55,metalness:0.4}),
-  // window panes and the lantern: dark glass by day, warm light at dusk (emissiveIntensity follows the daylight)
-  glass:new THREE.MeshStandardMaterial({color:lin(0x20282c),roughness:0.1,metalness:0.6,emissive:lin(0xff9a48),emissiveIntensity:0}),
-  halo:new THREE.SpriteMaterial({map:cabinHaloTexture(),blending:THREE.AdditiveBlending,depthWrite:false,transparent:true,fog:true,opacity:0,visible:false}),
+  timber:surface({name:'timber',roughness:0.86}),
+  roof:surface({name:'roof',color:lin(0x3b4146),roughness:0.55,metalness:0.4}),
+  // window panes and the lantern: dark glass by day, warm light at dusk (updateCabinGlow)
+  glass:surface({name:'panes',color:lin(0x20282c),roughness:0.1,metalness:0.6}),
+  halo:glow({name:'halo',map:cabinHaloTexture(),opacity:0}),
 };
-[cabinMats.timber,cabinMats.roof,cabinMats.glass].forEach(prepMat);
+const CABIN_GLASS_LIGHT=lin(0xff9a48);
 
 // 0 in daylight, 1 when it is dark enough for every window to be lit.
 function cabinGlowLevel(daylight){
@@ -79,26 +78,21 @@ function updateCabinGlow(){
   const level=cabinGlowLevel(SIM.env.sky.daylight);
   if(level===cabinGlowShown)return;
   cabinGlowShown=level;
-  cabinMats.glass.emissiveIntensity=level*CABIN_GLOW.emissiveIntensity;
-  cabinMats.halo.opacity=level*CABIN_GLOW.haloOpacity;
-  cabinMats.halo.visible=level>0;
+  CABIN_GLASS_LIGHT.scaleToRef(level*CABIN_GLOW.emissiveIntensity,cabinMats.glass.emissiveColor);
+  setOpacity(cabinMats.halo,level*CABIN_GLOW.haloOpacity); // nothing is drawn at 0
 }
 SIM.on('render',updateCabinGlow);
 
-/* ---- building blocks: every part is a box added to a list of [geometry, colour] ---- */
+/* ---- building blocks: every part is a box added to a list of [shape, colour] ---- */
 function cabinBox(parts,color,x0,x1,y0,y1,z0,z1){
-  const g=new THREE.BoxGeometry(x1-x0,y1-y0,z1-z0);
-  g.translate((x0+x1)/2,(y0+y1)/2,(z0+z1)/2);
-  parts.push([g,color]);
+  parts.push([Shape.box(x1-x0,y1-y0,z1-z0).translate((x0+x1)/2,(y0+y1)/2,(z0+z1)/2),color]);
 }
 // A square beam from one point to another (a diagonal brace).
-const _beamAxis=new THREE.Vector3(1,0,0),_beamDir=new THREE.Vector3(),_beamTurn=new THREE.Quaternion(),_beamMatrix=new THREE.Matrix4();
+const _beamAxis=new Vec3(1,0,0),_beamDir=new Vec3(),_beamTurn=new Quat();
 function cabinBeam(parts,color,ax,ay,az,bx,by,bz,thickness){
   _beamDir.set(bx-ax,by-ay,bz-az);
-  const g=new THREE.BoxGeometry(_beamDir.length(),thickness,thickness);
-  _beamTurn.setFromUnitVectors(_beamAxis,_beamDir.normalize());
-  g.applyMatrix4(_beamMatrix.makeRotationFromQuaternion(_beamTurn));
-  g.translate((ax+bx)/2,(ay+by)/2,(az+bz)/2);
+  const g=Shape.box(_beamDir.length(),thickness,thickness);
+  g.turn(_beamTurn.setFromUnitVectors(_beamAxis,_beamDir.normalize())).translate((ax+bx)/2,(ay+by)/2,(az+bz)/2);
   parts.push([g,color]);
 }
 // A post from the ground (or the sea bed, as deep as it is worth drawing) up to `top`.
@@ -275,21 +269,14 @@ function cabinDockPlan(site,frame){
 }
 
 /* ---- putting it together ---- */
-const CABIN_NO_COLOR=new THREE.Color(1,1,1);
-// One geometry from a list of [geometry, colour] parts and, optionally, the parts of a dock layout list.
-function cabinGeometry(parts,dockParts){
-  const hasDock=dockParts&&dockParts.length;
-  if(!parts.length)return dockGeometry(hasDock?dockParts:[]);
-  const merged=mergeGeos(parts.map(([g,color])=>[g,color||CABIN_NO_COLOR]));
-  parts.forEach(([g])=>g.dispose());
-  return hasDock?concatDockGeometries([merged,dockGeometry(dockParts)]):merged;
+// One shape from a list of [shape, colour] parts and, optionally, the parts of a dock layout list.
+function cabinShape(parts,dockParts){
+  const list=parts.map(([shape,color])=>shape.paint(color||0xffffff));
+  if(dockParts&&dockParts.length||!list.length)list.push(dockShape(dockParts||[]));
+  return Shape.merge(list);
 }
-function addCabinMesh(group,geometry,material,castShadow){
-  const mesh=new THREE.Mesh(geometry,material);
-  mesh.castShadow=castShadow!==false;
-  mesh.receiveShadow=true;
-  group.add(mesh);
-  return geometry;
+function addCabinMesh(parent,shape,material,castShadow){
+  return addMesh(shape,material,parent,{name:'cabin',cast:castShadow!==false,receive:true});
 }
 // The seed of a site's plank tones and its look: the same cabin always looks the same.
 function cabinSeed(site){
@@ -333,18 +320,23 @@ function finishSettlement(group,settlement,site){
   for(const solid of settlement.solids)registerDockSolids(group,{timber:[solid]},SETTLEMENT_STRUCK[site.kind]||'a building');
   for(const beacon of settlement.beacons)addBeaconLight(group,beacon);
 }
+// The node a site's model hangs under, turned to face the water. metadata.far: the far level of detail.
+function siteNode(site,far){
+  const node=group(null,'site');
+  node.rotation.y=Math.PI/2-site.waterAngle;
+  node.metadata={far};
+  return node;
+}
 // A site of kind 'boat': no cabin and no dock, the trawler at anchor (its middle at the record's x, z). The same
 // model near and far, with less detail far away.
 function buildAnchoredBoat(site,groundAt,detail){
   const frame=cabinFrame(site,groundAt);
   const settlement=siteSettlement(site,frame,detail);
-  const group=new THREE.Group();
-  group.rotation.y=Math.PI/2-site.waterAngle;
-  group.userData.far=!detail;
-  const geometries=[addCabinMesh(group,dockGeometry(settlement.shell),cabinMats.timber,detail)];
-  if(settlement.glass.length)geometries.push(addCabinMesh(group,dockGeometry(settlement.glass),cabinMats.glass,detail));
-  if(detail)finishSettlement(group,settlement,site);
-  return {group,geometries};
+  const node=siteNode(site,!detail);
+  addCabinMesh(node,dockShape(settlement.shell),cabinMats.timber,detail);
+  if(settlement.glass.length)addCabinMesh(node,dockShape(settlement.glass),cabinMats.glass,detail);
+  if(detail)finishSettlement(node,settlement,site);
+  return node;
 }
 
 /* ---- the floating head ---- */
@@ -359,10 +351,9 @@ function updateCabinFloats(){
   for(let i=CABIN_FLOATS.length-1;i>=0;i--){
     const f=CABIN_FLOATS[i];
     if(!dockPlacement(f.float,_cabinFloatPlace)){
-      if(f.attached)CABIN_FLOATS.splice(i,1); // its chunk went
+      if(f.float.isDisposed())CABIN_FLOATS.splice(i,1); // its chunk went
       continue;
     }
-    f.attached=true;
     const bob=cabinFloatHeave(f.x,f.z);
     f.float.position.y=bob;
     f.ramp.rotation.x=Math.atan2(f.pierY-(f.deckY+bob),f.reach);
@@ -370,20 +361,18 @@ function updateCabinFloats(){
 }
 const _cabinFloatPlace={x:0,y:0,z:0,yaw:0};
 SIM.on('render',updateCabinFloats);
-// The pontoon head and its ramp, added to the cabin's group: two groups of their own (one mesh each: the lamp stands
-// on the pier), the head solid where it is. Returns their geometries.
+// The pontoon head and its ramp, added to the cabin's group: two nodes of their own (one mesh each: the lamp stands
+// on the pier), the head solid where it is.
 function addCabinFloat(group,site,dock,plan,pierY){
-  const float=dockGroup(dock.float),ramp=dockGroup(dock.ramp);
-  ramp.group.position.set(0,pierY,plan.rampTopZ);
-  group.add(float.group,ramp.group);
+  const float=dockGroup(dock.float,group),ramp=dockGroup(dock.ramp,group);
+  ramp.position.set(0,pierY,plan.rampTopZ);
   const reach=plan.headZ0-plan.rampTopZ+DOCK_LOOKS.ramp.landingM/2;
-  CABIN_FLOATS.push({float:float.group,ramp:ramp.group,x:site.dockX,z:site.dockZ,deckY:site.deckY,pierY,reach,attached:false});
-  ramp.group.rotation.x=Math.atan2(pierY-site.deckY,reach);
-  return float.geometries.concat(ramp.geometries);
+  CABIN_FLOATS.push({float,ramp,x:site.dockX,z:site.dockZ,deckY:site.deckY,pierY,reach});
+  ramp.rotation.x=Math.atan2(pierY-site.deckY,reach);
 }
 
 // The model of one cabin. `site` is its cabin record, `groundAt(x, z)` the height of the ground as drawn at a
-// world position. Returns { group, geometries }: place the group at the cabin's x,z (y = 0) in the chunk.
+// world position. Returns a node: place it at the cabin's x,z (y = 0) in the chunk.
 function buildCabin(site,groundAt){
   if(site.kind==='boat')return buildAnchoredBoat(site,groundAt,true);
   const look=cabinHouseLook(site),frame=cabinFrame(site,groundAt,look),plan=cabinDockPlan(site,frame);
@@ -404,25 +393,23 @@ function buildCabin(site,groundAt){
   addWalkPosts(timber,frame,levels,Math.min(pierZ0,plan.walkEndZ));
 
   const settlement=siteSettlement(site,frame,true);
-  const group=new THREE.Group();
-  group.rotation.y=Math.PI/2-site.waterAngle;
+  const node=siteNode(site,false);
   const shells=dock.timber.concat(dock.shell,house.layout.shell,settlement.shell);
-  const geometries=[addCabinMesh(group,cabinGeometry(timber,shells),cabinMats.timber)];
-  for(const [parts,material] of [[dock.roof.concat(house.layout.roof,settlement.roof),cabinMats.roof],[dock.glass.concat(house.layout.glass,settlement.glass),cabinMats.glass]]){
-    if(parts.length)geometries.push(addCabinMesh(group,dockGeometry(parts),material));
-  }
-  if(dock.lamp)dockHalo(group,dock.lamp);
-  registerDockSolids(group,dock); // the dock is solid (js/core/dock-collision.js); the cabin's group is the dock's space
-  if(dock.float)geometries.push(...addCabinFloat(group,site,dock,plan,pierY));
-  registerDockSolids(group,{timber:house.layout.solids},site.kind==='lighthouse'?'the lighthouse':'a building');
-  for(const beacon of house.layout.beacons)addBeaconLight(group,beacon);
-  finishSettlement(group,settlement,site);
-  return {group,geometries};
+  addCabinMesh(node,cabinShape(timber,shells),cabinMats.timber);
+  for(const [parts,material] of [[dock.roof.concat(house.layout.roof,settlement.roof),cabinMats.roof],[dock.glass.concat(house.layout.glass,settlement.glass),cabinMats.glass]])
+    if(parts.length)addCabinMesh(node,dockShape(parts),material);
+  if(dock.lamp)dockHalo(node,dock.lamp);
+  registerDockSolids(node,dock); // the dock is solid (js/core/dock-collision.js); the cabin's node is the dock's space
+  if(dock.float)addCabinFloat(node,site,dock,plan,pierY);
+  registerDockSolids(node,{timber:house.layout.solids},site.kind==='lighthouse'?'the lighthouse':'a building');
+  for(const beacon of house.layout.beacons)addBeaconLight(node,beacon);
+  finishSettlement(node,settlement,site);
+  return node;
 }
 
 // The far level of detail, for chunks too coarse to fit the full model to (their ground is rough): the main building
 // with little detail on a block from below the drawn ground, and the dock as slabs along its walk. Three draw calls
-// (and its settlement's glass), no shadow of its own. Returns { group, geometries } like buildCabin.
+// (and its settlement's glass), no shadow of its own. Returns a node like buildCabin.
 function buildFarCabin(site,groundAt){
   if(site.kind==='boat')return buildAnchoredBoat(site,groundAt,false);
   const look=cabinHouseLook(site),frame=cabinFrame(site,groundAt,look),plan=cabinDockPlan(site,frame),FAR_FOOTING_M=1;
@@ -434,13 +421,10 @@ function buildFarCabin(site,groundAt){
   // the plinth: from below the ground to the floor, under the building and its porch
   dockBox(dock.timber,DOCK_CFG.far.wallTone,-frame.halfWidth,frame.halfWidth,lowestGroundUnderBody(frame)-FAR_FOOTING_M,frame.floorY,frame.backZ,frame.porchFrontZ);
   const settlement=siteSettlement(site,frame,false);
-  const group=new THREE.Group();
-  group.rotation.y=Math.PI/2-site.waterAngle;
-  group.userData.far=true;
-  const geometries=[addCabinMesh(group,dockGeometry(dock.timber.concat(house.layout.shell,settlement.shell)),cabinMats.timber,false)];
-  for(const [parts,material] of [[house.layout.roof.concat(settlement.roof),cabinMats.roof],[house.layout.glass.concat(settlement.glass),cabinMats.glass]]){
-    if(parts.length)geometries.push(addCabinMesh(group,dockGeometry(parts),material,false));
-  }
-  for(const beacon of house.layout.beacons.concat(settlement.beacons))addBeaconLight(group,beacon);
-  return {group,geometries};
+  const node=siteNode(site,true);
+  addCabinMesh(node,dockShape(dock.timber.concat(house.layout.shell,settlement.shell)),cabinMats.timber,false);
+  for(const [parts,material] of [[house.layout.roof.concat(settlement.roof),cabinMats.roof],[house.layout.glass.concat(settlement.glass),cabinMats.glass]])
+    if(parts.length)addCabinMesh(node,dockShape(parts),material,false);
+  for(const beacon of house.layout.beacons.concat(settlement.beacons))addBeaconLight(node,beacon);
+  return node;
 }

@@ -31,7 +31,7 @@ SIM.ui.addSetting({id:'textSize',label:'Text size',storeKey:SIM.ui.textSizeStore
 // choice shows at once.
 SIM.ui.addSetting({id:'tone',label:'Colour',default:'filmic',
   options:[{value:'filmic',label:'Filmic (ACES)'},{value:'neutral',label:'Neutral'}],
-  onChange:v=>{TONE.mode=v;applyTone();}});
+  onChange:v=>{TONE.mode=v;}});
 
 function openMenu(paused){mode='menu';$('menu').hidden=false;$('hud').hidden=true;$('b-resume').hidden=!running;updateStartButton();renderMissions();renderHelp();
   SIM.emit('menu:open',{paused:running});}

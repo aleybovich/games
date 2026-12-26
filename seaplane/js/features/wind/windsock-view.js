@@ -51,7 +51,7 @@ function buildCloth() {
   geometry.setAttribute('color', new THREE.BufferAttribute(bandColours(perBand * sides), 3));
   geometry.setIndex(clothIndex(perBand, sides));
   // the cloth moves every frame: one sphere round everything it can reach, so it is never culled by mistake
-  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), WINDSOCK.lengthM + WINDSOCK.mouthRadiusM + 1);
+  geometry.boundingSphere = new THREE.Sphere(new Vec3(), WINDSOCK.lengthM + WINDSOCK.mouthRadiusM + 1);
   const material = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, side: THREE.DoubleSide, roughness: 0.9 });
   const rings = createClothRings();
   return {

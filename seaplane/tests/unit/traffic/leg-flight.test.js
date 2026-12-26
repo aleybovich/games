@@ -4,22 +4,17 @@
 // that does it all (ferry-jobs-model.js), and the page's side with a worker and with none (ferry-client.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import crypto from 'node:crypto';
 import * as CFG from '../../../js/features/traffic/config.js';
 import { createFerryPlanner } from '../../../js/features/traffic/ferry-model.js';
 import { createFerryClient } from '../../../js/features/traffic/ferry-client.js';
 import { JOB_ORDER, addJob, createJobQueue, runFlightJob, startFlightJob, takeJob } from '../../../js/features/traffic/ferry-jobs-model.js';
-import { Quaternion, Vector3 } from '../../../js/features/traffic/flight-math.js';
-import { createFlightCore } from '../../../js/features/traffic/flight-core.js';
 import { LEG_FLIGHT, TRACK_CODE, TRACK_STRIDE } from '../../../js/features/traffic/leg-flight-config.js';
 import { createLegFlight, flightLimitS, flyLeg } from '../../../js/features/traffic/leg-flight-model.js';
 import { flightFrom, trackAt, trackEndS, trackPath } from '../../../js/features/traffic/leg-track-model.js';
 import { routeKm } from '../../../js/features/traffic/ferry-routes-model.js';
 import { tableDocks } from '../../../tools/gen-ferry-routes.mjs';
-import { flightCoreSources, loadFlightCore, terrainSource } from '../helpers/flight-core.js';
-import { THREE_VERSION } from '../../harness/three-cache.mjs';
+import { loadFlightCore } from '../helpers/flight-core.js';
 
 const core = loadFlightCore();
 const planner = createFerryPlanner(core.heightAt, CFG);
@@ -31,8 +26,6 @@ const ARGS = { from: HOME, to: CROWBERRY, type: 'beaver' };
 /** The flight every test here looks at: home to Crowberry Narrows, flown once. */
 const whole = runFlightJob(planner, core, ARGS, CFG);
 const C = TRACK_CODE;
-/** three.js as the e2e tests keep it (tests/harness/three-cache.mjs); not fetched for a unit test. */
-const THREE_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '.cache', `three-${THREE_VERSION}`, 'package', 'build', 'three.core.js');
 
 function codesOf(track) {
   const codes = [];
@@ -40,30 +33,15 @@ function codesOf(track) {
   return codes;
 }
 
-test('the flight model outside the page is the game\'s own: the same files, the same numbers as with three.js', async t => {
-  if (!fs.existsSync(THREE_FILE)) {
-    t.skip('three.js is not at hand (the e2e tests fetch it)');
-    return;
-  }
-  const three = await import(pathToFileURL(THREE_FILE).href);
-  assert.equal('0.' + three.REVISION + '.0', THREE_VERSION);
-  // the arithmetic the flight model uses, op by op
-  const pairs = [[0.3, -1.2, 2.5, 0.7, 0.1, -0.4], [-7, 3, 0.02, 1e-3, 50, -9]];
-  for (const [x, y, z, a, b, c] of pairs) {
-    const mine = new Vector3(x, y, z).crossVectors(new Vector3(x, y, z), new Vector3(a, b, c)).addScaledVector(new Vector3(a, b, c), 0.37).normalize();
-    const theirs = new three.Vector3(x, y, z).crossVectors(new three.Vector3(x, y, z), new three.Vector3(a, b, c)).addScaledVector(new three.Vector3(a, b, c), 0.37).normalize();
-    assert.deepEqual([mine.x, mine.y, mine.z], [theirs.x, theirs.y, theirs.z]);
-    const q = new Quaternion().setFromAxisAngle(new Vector3(a, b, c).normalize(), 0.83).multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -2.1)).normalize();
-    const tq = new three.Quaternion().setFromAxisAngle(new three.Vector3(a, b, c).normalize(), 0.83).multiply(new three.Quaternion().setFromAxisAngle(new three.Vector3(0, 1, 0), -2.1)).normalize();
-    assert.deepEqual([q.x, q.y, q.z, q.w], [tq.x, tq.y, tq.z, tq.w]);
-    const turned = new Vector3(x, y, z).applyQuaternion(q.invert());
-    const theirTurned = new three.Vector3(x, y, z).applyQuaternion(tq.invert());
-    assert.deepEqual([turned.x, turned.y, turned.z], [theirTurned.x, theirTurned.y, theirTurned.z]);
-  }
-  // and a whole flight on the model built with three.js itself: the same answer to the last digit
-  const withThree = createFlightCore(terrainSource(), flightCoreSources(), three);
-  const flown = runFlightJob(createFerryPlanner(withThree.heightAt, CFG), withThree, ARGS, CFG);
-  assert.deepEqual(flown, whole);
+/**
+ * The track of this flight, to the last digit, as the game flew it when its vectors were three.js's own: the flights in
+ * tests/fixtures and every logbook rest on the same arithmetic (js/core/vec.js), so it may not drift by a bit.
+ */
+const RECORDED_TRACK = 'fb0db561171c2dea';
+
+test('the flight model outside the page is the game\'s own: the same files, the same numbers as ever', () => {
+  const digest = crypto.createHash('sha256').update(JSON.stringify(Array.from(whole.track)) + whole.s).digest('hex').slice(0, 16);
+  assert.equal(digest, RECORDED_TRACK);
 });
 
 test('a leg flown whole: from the mooring to moored at the far dock, its marks in order, the same every time', () => {

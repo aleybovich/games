@@ -4,7 +4,7 @@
    Slow frames are the only sign of a throttling GPU a browser gives, so the time between drawn frames
    (requestAnimationFrame) is measured, smoothed, and while it stays long the game climbs down the ladder: first it
    fades out details that cost a lot and are missed little (the order is in the model's config), then, on Adaptive
-   only, it lowers the pixel ratio (the scene, the post-processing chain and the reflection all follow), never below
+   only, it lowers the pixel ratio (the picture and the reflection follow), never below
    a floor that still looks crisp on a phone. On a 3x screen a ratio of 0.75 (as this once allowed) is a quarter of
    the screen's pixels in each direction and looks blurred. When frames are quick again it climbs back up in the
    reverse order. At full speed nothing changes: level 0 is exactly the picture of the graphics setting.
@@ -18,18 +18,16 @@ const FRAME_BUDGET=defaultFrameBudgetConfig();
 const FRAME_BUDGET_STORE_KEY='ff.res';
 const FRAME_BUDGET_DEFAULT_MODE=HQ?'sharp':'adaptive';
 const ENV_MAP_SHED_INTERVAL_SCALE=4; // the envMapRate rung: bakes at most a quarter as often
-const FAR_SHADOWS_SHED_EVERY=3;      // the farShadows rung: far cascades redrawn every third frame
-const BLOOM_STRENGTH=bloom?bloom.strength:0;
 
 const frameBudget={
   mode:lsGet(FRAME_BUDGET_STORE_KEY,FRAME_BUDGET_DEFAULT_MODE)==='adaptive'?'adaptive':'sharp',
   state:createFrameBudgetState(FRAME_BUDGET),
-  details:availableDetails(FRAME_BUDGET,{post:POST,cascades:!!csm}).map(d=>({id:d.id,label:d.label,amount:1,target:1})),
+  details:availableDetails(FRAME_BUDGET,{post:HQ,cascades:HQ}).map(d=>({id:d.id,label:d.label,amount:1,target:1})),
   ladder:null,
   settled:true, // every detail is at its target and applied
 };
 const DETAIL=Object.fromEntries(frameBudget.details.map(d=>[d.id,d]));
-const FRAME_BUDGET_SHAPE={mode:frameBudget.mode,quality:HQ?'high':'low',pixelRatio:PIXEL_RATIO,has:{post:POST,cascades:!!csm}};
+const FRAME_BUDGET_SHAPE={mode:frameBudget.mode,quality:HQ?'high':'low',pixelRatio:PIXEL_RATIO,has:{post:HQ,cascades:HQ}};
 frameBudget.ladder=frameBudgetLadder(FRAME_BUDGET,FRAME_BUDGET_SHAPE);
 
 // Kept for the read-outs and tests: the lowest ratio Adaptive may draw at, and the ratio of a level.
@@ -86,19 +84,13 @@ function applyFrameBudget(dt){
   }
   frameBudget.settled=settled;
   const far=DETAIL.farShadows;
-  if(far)CSM_LAZY.farEvery=far.target===0?FAR_SHADOWS_SHED_EVERY:1; // no fade: nothing to see
-  const refl=DETAIL.reflection;
-  if(refl)waterUniforms.uReflOn.value=refl.amount;
+  if(far)setFarShadows(far.target!==0); // no fade: the shadows' far end is faint anyway
+  // the reflection's amount is read where the mirror is drawn (postfx.js prepareWaterMirror)
   const foamD=DETAIL.wakeFoam;
-  if(foamD){foam.mat.uniforms.uFade.value=foamD.amount;foam.points.visible=foamD.amount>0;}
+  if(foamD)foam.fade=foamD.amount;
   const bl=DETAIL.bloom;
-  if(bl&&bloom){bloom.strength=BLOOM_STRENGTH*bl.amount;bloom.enabled=bl.amount>0;}
+  if(bl&&BLOOM)BLOOM.shown=BLOOM.strength*bl.amount;
 }
-// Whether the reflection pass is worth drawing (it is not once the water no longer shows it).
-function reflectionShown(){
-  return !DETAIL.reflection||DETAIL.reflection.amount>0;
-}
-
 // For the ?perf overlay: "rung 2/7 · -sky map rate -reflection".
 function frameBudgetText(){
   const ladder=frameBudget.ladder,shed=detailsShedAt(ladder,frameBudget.state.level);

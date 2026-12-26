@@ -10,14 +10,14 @@ const PHY={
   CD0:0.055,         // parasite drag coefficient: airframe with floats, struts and a radial engine
   K:0.048,           // induced drag factor: CD = CD0 + K * CL^2
   Tmax:8400,         // static thrust at full power, N
-  I:new THREE.Vector3(6800,10500,7600), // moments of inertia (pitch, yaw, roll), kg m^2
+  I:new Vec3(6800,10500,7600), // moments of inertia (pitch, yaw, roll), kg m^2
   rho:1.225,         // air density, kg/m^3
   idleThrustShare:0.025,  // share of Tmax the idling propeller still pushes at taxi speeds
   idleThrustFullMs:10,    // airspeed up to which that idle push is whole, m/s (above any taxi speed)
   idleThrustGoneMs:25,    // airspeed from which the idling propeller no longer pushes at all, m/s
   propDragAreaM2:0.32,    // drag area of a windmilling propeller (idle or engine dead), m^2; fades out with power
 };
-const toBody=(x,y,z)=>new THREE.Vector3(x,y,z).add(MO);
+const toBody=(x,y,z)=>new Vec3(x,y,z).add(MO);
 /* What an airframe touches the world with, in body axes (js/api/airframes.js has the numbers by type, in model axes):
    floatPts (three a float: the water and the ground act on them), floatTipPts (the float tips touch only the ground:
    with them a float rides up a beach on its bow instead of pivoting about its first float point and digging the bow
@@ -46,19 +46,19 @@ function airframeShape(id){return AIRFRAME_SHAPES[id]||DEFAULT_SHAPE;}
 function playerShape(){return airframeShape(SIM.aircraft.airframe);}
 // The flight state of one aircraft: the player's (st) or another one's (createAircraftBody, air traffic).
 function newFlightState(){
-  return {pos:new THREE.Vector3(),vel:new THREE.Vector3(),q:new THREE.Quaternion(),w:new THREE.Vector3(),
+  return {pos:new Vec3(),vel:new Vec3(),q:new Quat(),w:new Vec3(),
   throttle:0,rpm:0.12,flaps:0,flapPos:0,crashed:false,onWater:true,wet:0,airT:0,waterT:0,stall:false,alpha:0,beta:0,
   lastTouch:null,touchVS:0,airTLast:0,ay:0,time:0,ias:0,vs:0,agl:0,bank:0,pitch:0,heading:0,crashReason:'',maxG:1,g:1,
   // ias: speed through the air (m/s). gs: horizontal speed over the ground (m/s). wind: air velocity at the aircraft (m/s).
-  gs:0,wind:new THREE.Vector3(),mass:1900,
+  gs:0,wind:new Vec3(),mass:1900,
   // flying: a take-off has been announced and no touchdown has followed yet. liftoff: where the floats last left the water.
   flying:false,liftoff:null};
 }
 const st=newFlightState();
 const input={pitch:0,roll:0,yaw:0};
 const ctrl={pitch:0,roll:0,yaw:0}; // smoothed
-const _v=new THREE.Vector3(),_f=new THREE.Vector3(),_u=new THREE.Vector3(),_r=new THREE.Vector3(),_vb=new THREE.Vector3(),_qi=new THREE.Quaternion(),
-  F=new THREE.Vector3(),T=new THREE.Vector3(),_va=new THREE.Vector3(),_pw=new THREE.Vector3(),_rw=new THREE.Vector3(),_ww=new THREE.Vector3(),_vp=new THREE.Vector3(),_tmp=new THREE.Vector3(),_dq=new THREE.Quaternion(),_ax=new THREE.Vector3();
+const _v=new Vec3(),_f=new Vec3(),_u=new Vec3(),_r=new Vec3(),_vb=new Vec3(),_qi=new Quat(),
+  F=new Vec3(),T=new Vec3(),_va=new Vec3(),_pw=new Vec3(),_rw=new Vec3(),_ww=new Vec3(),_vp=new Vec3(),_tmp=new Vec3(),_dq=new Quat(),_ax=new Vec3();
 let events=[];
 // set when the aircraft crashes: {reason,kt,t}; the flight loop shows the result once t seconds of flying have passed
 let pendingCrash=null;
@@ -68,7 +68,7 @@ const TAKEOFF_CONFIRM_S=1.5;
 
 // Puts the aircraft at rest on the water. heading in radians, clockwise from north.
 function resetPlane(x,z,heading){
-  st.pos.set(x,2.3,z);st.vel.set(0,0,0);st.w.set(0,0,0);st.q.setFromAxisAngle(new THREE.Vector3(0,1,0),-heading);
+  st.pos.set(x,2.3,z);st.vel.set(0,0,0);st.w.set(0,0,0);st.q.setFromAxisAngle(new Vec3(0,1,0),-heading);
   st.throttle=0;st.rpm=0.12;st.flaps=0;st.flapPos=0;st.crashed=false;st.onWater=true;st.airT=0;st.waterT=5;st.airTLast=0;st.lastTouch=null;st.crashReason='';st.maxG=1;
   st.flying=false;st.liftoff=null;pendingCrash=null;events=[];releaseFloatsFromGround();
   refreshDerivedState();
@@ -80,7 +80,7 @@ function resetPlane(x,z,heading){
 // An aircraft in the air moves with the air around it. When the wind is chosen after the aircraft was put in the
 // air (a task places it, then the wind feature picks this flight's wind on task:start), carry it along with the new
 // air so it keeps its airspeed and heading instead of meeting a sudden crosswind. Nothing changes on the water.
-const _windBefore=new THREE.Vector3();
+const _windBefore=new Vec3();
 function carryWithAirMass(){
   if(st.onWater||st.crashed)return;
   _windBefore.copy(st.wind);
@@ -91,7 +91,7 @@ function carryWithAirMass(){
 // Puts the aircraft in the air at pos, flying level along hdg (radians) at airspeed `speed` (m/s):
 // its ground velocity is that airspeed plus the wind at pos.
 function placeAirborne(pos,hdg,speed){
-  st.pos.copy(pos);st.q.setFromAxisAngle(new THREE.Vector3(0,1,0),-hdg);
+  st.pos.copy(pos);st.q.setFromAxisAngle(new Vec3(0,1,0),-hdg);
   st.vel.set(Math.sin(hdg),0,-Math.cos(hdg)).multiplyScalar(speed).add(sampleWind(st.wind));
   st.w.set(0,0,0);st.onWater=false;st.airT=10;st.airTLast=10;st.waterT=0;st.crashed=false;st.lastTouch=null;st.rpm=0.35;st.flaps=0;st.flapPos=0;updateFlapsUI();
   st.flying=true;st.liftoff=null;pendingCrash=null;releaseFloatsFromGround();
@@ -262,7 +262,7 @@ const TREE_PROBE={
   maxTrees:64,  // trees looked at per step, at most
 };
 const TREE_NEAR=new Float64Array(TREE_PROBE.maxTrees*5);
-const _ta=new THREE.Vector3(),_tb=new THREE.Vector3();
+const _ta=new Vec3(),_tb=new Vec3();
 // The crash reason when a part of the aircraft is inside a tree, else null. Only trees near the aircraft and with
 // their top above its lowest possible part are looked at, so in the air or over the water this is a map lookup.
 function treeStrikeReason(S,pos,q){

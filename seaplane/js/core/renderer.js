@@ -1,23 +1,80 @@
 'use strict';
-/* js/core/renderer.js: WebGL renderer, scene, camera and quality switches. */
+/* js/core/renderer.js: the Babylon.js engine, the scene, the camera and the quality switches (ARCHITECTURE 4.4.1). */
 /* =============================== ENGINE =============================== */
-/* Colours: the game does its own conversions. A colour written as a hex number or as r, g, b is taken as it stands,
-   as linear light; lin(hex) is for a colour picked as it looks on screen (sRGB). three.js would otherwise convert
-   every hex colour by itself (its colour management), so that is off: before any colour is made. */
-THREE.ColorManagement.enabled=false;
 const HQ=settings.quality==='high';
 const canvas=document.getElementById('gl');
-const renderer=new THREE.WebGLRenderer({canvas,antialias:!HQ,logarithmicDepthBuffer:true,powerPreference:'high-performance'});
-const POST=HQ&&renderer.extensions.has('EXT_color_buffer_float')&&!!THREE.EffectComposer&&!!THREE.UnrealBloomPass&&!!THREE.FXAAShader;
-// the screen gets sRGB: from the grade pass where the post-processing is on (postfx.js), else from the renderer
-renderer.outputColorSpace=POST?THREE.LinearSRGBColorSpace:THREE.SRGBColorSpace;
-// tone mapping (renderer.toneMapping, the Colour setting): js/core/tone.js
-renderer.toneMappingExposure=1.0;
-renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;renderer.shadowMap.autoUpdate=false;
+/* The scene is drawn into a texture (js/core/postfx.js), never straight to the canvas, so the canvas itself needs no
+   depth and no smoothing. Three of the engine's options carry the endless world:
+   - large world rendering: everything is drawn relative to the camera, with the sums done in double precision, so the
+     aircraft is as steady a hundred kilometres from home as it is at the dock;
+   - the depth of near and far turned round (1 near, 0 far) in a float depth buffer: millimetres at the wingtip and no
+     flicker on a shore ten kilometres away, without the per-pixel cost of a logarithmic depth buffer, which stops a
+     phone's GPU from skipping what is hidden. It needs EXT_clip_control; without it the depth runs the usual way, with
+     the nearest visible distance farther out (camera.minZ below) to keep far shores steady. */
+const engine=new BABYLON.Engine(canvas,false,{antialias:false,alpha:false,depth:false,stencil:false,powerPreference:'high-performance',
+  useNDCHalfZRange:true,useLargeWorldRendering:true,useExactSrgbConversions:true,audioEngine:false,doNotHandleTouchAction:true},false);
+const DEPTH={reversed:engine.isNDCHalfZRange};
+engine.useReverseDepthBuffer=DEPTH.reversed;
+const CAPS=engine.getCaps();
 const PIXEL_RATIO=Math.min(window.devicePixelRatio||1,HQ?1.5:1.3);
-renderer.setPixelRatio(PIXEL_RATIO);
 let renderPixelRatio=PIXEL_RATIO; // what is drawn now: PIXEL_RATIO, or less while frames run long (adaptive-resolution.js)
-const scene=new THREE.Scene();
-const camera=new THREE.PerspectiveCamera(60,1,0.2,40000);camera.layers.enable(1);
-function lin(hex){return new THREE.Color(hex).convertSRGBToLinear();}
-const U={uTime:{value:0},tNoise:{value:null},uCloudShift:{value:new THREE.Vector2()}}; // uCloudShift: how far the clouds have drifted (m), sky.js
+
+const scene=new BABYLON.Scene(engine);
+scene.useRightHandedSystem=true;
+scene.clearColor=new BABYLON.Color4(0,0,0,0);
+scene.skipPointerMovePicking=scene.skipPointerDownPicking=scene.skipPointerUpPicking=true;
+scene.fogEnabled=false; // the haze is the game's own (js/core/world-effects.js)
+scene.imageProcessingConfiguration.applyByPostProcess=true; // materials hand on scene light; js/core/postfx.js makes the picture
+
+const _camF=new Vec3(),_camR=new Vec3(),_camU=new Vec3();
+/* The camera: a place, a point it looks at and which way is up. */
+class ViewCamera extends BABYLON.Camera{
+  constructor(name,sceneOfIt){
+    super(name,new BABYLON.Vector3(0,3,10),sceneOfIt);
+    this.aim=new BABYLON.Vector3(0,0,0);this.lookMatrix=new BABYLON.Matrix();
+  }
+  lookAt(x,y,z){if(typeof x==='object')this.aim.set(x.x,x.y,x.z);else this.aim.set(x,y,z);return this;}
+  setUp(x,y,z){if(typeof x==='object')this.upVector.set(x.x,x.y,x.z);else this.upVector.set(x,y,z);return this;}
+  // Unit vector the camera looks along, into out (a Vec3).
+  forward(out){return out.set(this.aim.x-this.position.x,this.aim.y-this.position.y,this.aim.z-this.position.z).normalize();}
+  // The camera's axes in the world: { right, up, back } (Vec3), as it stands now.
+  axes(out){
+    const m=this.getViewMatrix(true).m;
+    out.right.set(m[0],m[4],m[8]);out.up.set(m[1],m[5],m[9]);out.back.set(m[2],m[6],m[10]);
+    return out;
+  }
+  // A world point as the camera sees it: x right, y up, -z ahead (m), into out (a Vec3).
+  toEye(p,out){
+    const m=this.getViewMatrix().m,x=p.x-this.position.x,y=p.y-this.position.y,z=p.z-this.position.z;
+    return out.set(x*m[0]+y*m[4]+z*m[8],x*m[1]+y*m[5]+z*m[9],x*m[2]+y*m[6]+z*m[10]);
+  }
+  // Where a world point is on the screen: x and y -1..1, z 1 when it is behind the camera (a Vec3), else 0.
+  project(p,out){
+    const m=this.getTransformationMatrix().m,w=p.x*m[3]+p.y*m[7]+p.z*m[11]+m[15];
+    return out.set((p.x*m[0]+p.y*m[4]+p.z*m[8]+m[12])/w,(p.x*m[1]+p.y*m[5]+p.z*m[9]+m[13])/w,w>0?0:1);
+  }
+  // Turns the view a little where it stands: roll counter-clockwise, then pitch upward (radians).
+  nudge(roll,pitch){
+    const f=this.forward(_camF),r=_camR.crossVectors(f,_camU.set(this.upVector.x,this.upVector.y,this.upVector.z)).normalize(),u=_camU.crossVectors(r,f);
+    const far=BABYLON.Vector3.Distance(this.aim,this.position)*Math.tan(pitch);
+    this.aim.addInPlaceFromFloats(u.x*far,u.y*far,u.z*far);
+    const c=Math.cos(roll),s=Math.sin(roll);
+    this.upVector.set(u.x*c-r.x*s,u.y*c-r.y*s,u.z*c-r.z*s);
+  }
+  _isSynchronizedViewMatrix(){return false;}
+  _getViewMatrix(){
+    BABYLON.Matrix.LookAtRHToRef(this.position,this.aim,this.upVector,this.lookMatrix);
+    return this.lookMatrix;
+  }
+}
+const camera=new ViewCamera('view',scene);
+camera.fov=60*D2R;camera.minZ=DEPTH.reversed?0.2:1;camera.maxZ=40000;
+scene.activeCamera=camera;
+// Puts the camera somewhere, upright (tests and tools).
+function placeCamera(x,y,z,atX,atY,atZ){camera.position.set(x,y,z);camera.setUp(0,1,0);camera.lookAt(atX,atY,atZ);}
+
+/* What a mesh is drawn in (a mesh's layerMask against the camera's): everything by default. */
+const LAYER={world:0x0FFFFFFF,hidden:0};
+
+// What moves with simulation time in the shaders: their clock (s), and how far the clouds have drifted (m), sky.js.
+const SHADER_CLOCK={timeS:0,cloudX:0,cloudZ:0};

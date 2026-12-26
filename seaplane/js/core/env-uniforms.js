@@ -1,13 +1,10 @@
 'use strict';
-/* js/core/env-uniforms.js: The environment block. sim.env (sky, fog) is copied once per frame into one
-   uniform array, `uEnv`, that every material reads, so features only have to change values in sim.env.
+/* js/core/env-uniforms.js: The environment block. sim.env (sky, fog, light) is copied once per frame into one uniform
+   block, `EnvBlock`, that every shader of the game reads, so features only have to change values in sim.env.
 
-   How every material gets it: the block is a single Float32Array. It is entered as the uniform `uEnv`
-   in THREE.UniformsLib.fog and in every THREE.ShaderLib entry, and three.js hands typed arrays on by
-   reference when it copies those uniform lists for a new material. So every built-in material, whoever
-   creates it and whatever its onBeforeCompile does, reads this same array; custom ShaderMaterials put
-   ENV_UNIFORM into their uniforms (or merge THREE.UniformsLib.fog, as a material with fog normally does).
-   The GLSL side (ENV_GLSL) declares the array and gives every value a name. */
+   How every material gets it: the block is one uniform buffer on the GPU. Babylon.js's own materials read it through
+   the plugin of js/core/world-effects.js, which every material is born with; the game's own shaders are made by
+   envShader (there too). The GLSL side (ENV_GLSL) declares the block and gives every value a name. */
 
 /* Layout of the block: name -> [slot, components]. A slot is one vec4. */
 const ENV_FIELDS = {
@@ -30,10 +27,17 @@ const ENV_FIELDS = {
   CLOUD_SHADE: [8, 'xyz'],
   LIGHT: [9, 'xyz'], // light on unlit surfaces (water body, foam, spray) relative to the default day
   CLOUD_SLANT: [10, 'xy'], // metres a cloud shadow shifts per metre of height below the cloud
+  // the fill light of sky and ground on matt surfaces facing up and down, strength included
+  AMBIENT_SKY: [11, 'xyz'],
+  AMBIENT_GROUND: [12, 'xyz'],
+  CLOUD_SHIFT: [13, 'xy'], // how far the clouds have drifted (m)
+  /* What a shader calls a world position is relative to the eye (renderer.js: large world rendering); the eye's own
+     place is added where the true place matters (noise, waves, height). It differs from pass to pass: envBufferFor. */
+  EYE: [14, 'xyz'],
+  TIME: [14, 'w'], // the shaders' clock (s)
 };
-const ENV_SLOT_COUNT = 11;
+const ENV_SLOT_COUNT = 15;
 const ENV_BLOCK = new Float32Array(ENV_SLOT_COUNT * 4);
-const ENV_UNIFORM = { value: ENV_BLOCK };
 
 /* Index of the first component of every field in ENV_BLOCK, e.g. ENV_AT.SUN_DIR. */
 const ENV_AT = {};
@@ -42,22 +46,15 @@ for (const name in ENV_FIELDS) {
   ENV_AT[name] = slot * 4 + 'xyzw'.indexOf(components[0]);
 }
 
-/* GLSL: the uniform array and a readable name for every value, e.g. ENV_SUN_DIR. */
+/* GLSL: the uniform block and a readable name for every value, e.g. ENV_SUN_DIR. */
 const ENV_GLSL = [
   '#ifndef ENV_DEFINED',
   '#define ENV_DEFINED',
-  `uniform vec4 uEnv[${ENV_SLOT_COUNT}];`,
+  `layout(std140,column_major) uniform EnvBlock{vec4 uEnv[${ENV_SLOT_COUNT}];};`,
   ...Object.keys(ENV_FIELDS).map(name => `#define ENV_${name} uEnv[${ENV_FIELDS[name][0]}].${ENV_FIELDS[name][1]}`),
   '#endif',
   '',
 ].join('\n');
-
-/* Makes `uEnv` part of every built-in material (see the note at the top of the file). */
-function shareEnvUniformWithBuiltInMaterials() {
-  THREE.UniformsLib.fog.uEnv = ENV_UNIFORM;
-  for (const id in THREE.ShaderLib) THREE.ShaderLib[id].uniforms.uEnv = ENV_UNIFORM;
-}
-shareEnvUniformWithBuiltInMaterials();
 
 /* ---- values worked out from sim.env once per frame, for the block and for the lights ---- */
 const SUN_HORIZON_FADE = { below: -0.05, above: 0.02 }; // sun height (sine) over which its direct light fades in
@@ -72,8 +69,8 @@ const UNLIT_SUN_SHARE = 0.35; // weight of the direct sun against the sky light 
 const FOG_FALLOFF_MIN = 1e-5; // 1/m; keeps the height integral of the fog well defined
 
 const ENV_STATE = {
-  sunDir: new THREE.Vector3(0, 1, 0), // unit vector toward the sun
-  lightDir: new THREE.Vector3(0, 1, 0), // where the direct light comes from: the sun, kept a little above the horizon
+  sunDir: new Vec3(0, 1, 0), // unit vector toward the sun
+  lightDir: new Vec3(0, 1, 0), // where the direct light comes from: the sun, kept a little above the horizon
   sunAbove: 1, // 1 by day .. 0 sun below the horizon
   directShare: 1, // direct light relative to the default day, 0..1: how dark a cast shadow is
   light: { r: 1, g: 1, b: 1 }, // light on unlit surfaces relative to the default day
@@ -162,11 +159,50 @@ function writeFogToBlock(fog) {
   ENV_BLOCK[ENV_AT.SKY_FOG] = Math.max(density - SKY_CLEAR_FOG_DENSITY, 0);
 }
 
+function writeAmbientToBlock(sky) {
+  const strength = Math.max(finiteOr(sky.ambient, 0), 0);
+  const above = sky.ambientSkyColor;
+  const below = sky.ambientGroundColor;
+  setEnv3(ENV_AT.AMBIENT_SKY, above.r * strength, above.g * strength, above.b * strength);
+  setEnv3(ENV_AT.AMBIENT_GROUND, below.r * strength, below.g * strength, below.b * strength);
+}
+
 /* Copies sim.env.sky and sim.env.fog into ENV_STATE and the uniform block. Allocates nothing. */
 function applyEnvUniforms(env) {
   updateSunState(env.sky);
   updateLightState(env.sky);
   writeSkyToBlock(env.sky);
   writeCloudsToBlock(env.sky);
+  writeAmbientToBlock(env.sky);
   writeFogToBlock(env.fog);
+  ENV_BLOCK[ENV_AT.CLOUD_SHIFT] = SHADER_CLOCK.cloudX;
+  ENV_BLOCK[ENV_AT.CLOUD_SHIFT + 1] = SHADER_CLOCK.cloudZ;
+  ENV_BLOCK[ENV_AT.TIME] = SHADER_CLOCK.timeS;
+}
+
+/* ---- the block on the GPU: one buffer for the view as seen and one for the view mirrored in the water, whose eye is
+   the mirrored one ---- */
+const ENV_BUFFERS = ['view', 'mirror'].map(name => {
+  const buffer = new BABYLON.UniformBuffer(engine, undefined, true, 'EnvBlock ' + name);
+  buffer.addUniform('uEnv', 4, ENV_SLOT_COUNT);
+  buffer.create();
+  return buffer;
+});
+const ENV_PASS = { mirrored: false }; // which view is being drawn now (postfx.js)
+const _envCopy = new Float32Array(ENV_BLOCK.length);
+
+/* Sends the block to the GPU for a view from (x, y, z). Before each pass that draws the world. */
+function sendEnvBlock(mirrored, x, y, z) {
+  _envCopy.set(ENV_BLOCK);
+  _envCopy[ENV_AT.EYE] = x;
+  _envCopy[ENV_AT.EYE + 1] = y;
+  _envCopy[ENV_AT.EYE + 2] = z;
+  const buffer = ENV_BUFFERS[mirrored ? 1 : 0];
+  buffer.updateArray('uEnv', _envCopy);
+  buffer.update();
+}
+
+/* Gives a shader program the block of the pass being drawn. */
+function bindEnvBlock(effect) {
+  effect.bindUniformBuffer(ENV_BUFFERS[ENV_PASS.mirrored ? 1 : 0].getBuffer(), 'EnvBlock');
 }

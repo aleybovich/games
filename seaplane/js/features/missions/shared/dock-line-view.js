@@ -18,11 +18,11 @@ const DOCK_LINE_COLOR = 0xe2701e;
 
 /** The hand at the end of a forearm (crowd-view.js hand / leftHand: its wrist this far down the forearm's own y, m). */
 const HAND_M = -0.36;
-let wrist = null; // a THREE.Vector3, made on first use
+let wrist = null; // a Vec3, made on first use
 
 /** Where the hand of a figure's forearm (crowd-view.js leftHand(i)) is in the world: writes out { x, y, z }, returns it. */
 export function handPoint(forearm, out) {
-  if (!wrist) wrist = new THREE.Vector3();
+  if (!wrist) wrist = new Vec3();
   forearm.updateWorldMatrix(true, false);
   forearm.localToWorld(wrist.set(0, HAND_M, 0));
   out.x = wrist.x;

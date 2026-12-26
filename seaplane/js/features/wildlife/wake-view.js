@@ -46,7 +46,7 @@ function createRibbon(rows, material, foam) {
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, FLOATS_PER_POSITION).setUsage(THREE.DynamicDrawUsage));
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, FLOATS_PER_COLOR).setUsage(THREE.DynamicDrawUsage));
   geometry.setIndex(buildIndex(rows));
-  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1);
+  geometry.boundingSphere = new THREE.Sphere(new Vec3(), 1);
   const mesh = new THREE.Mesh(geometry, material);
   mesh.frustumCulled = false;
   mesh.renderOrder = RENDER_ORDER.wake;

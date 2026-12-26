@@ -26,7 +26,7 @@ function defaultFrameBudgetConfig(){
     // ('cascades', High).
     details:[
       {id:'envMapRate',label:'sky map rate',needs:null},       // environment map baked a quarter as often
-      {id:'farShadows',label:'far shadows',needs:'cascades'},  // far shadow cascades redrawn every third frame
+      {id:'farShadows',label:'far shadows',needs:'cascades'},  // shadows end closer to the camera
       {id:'wakeFoam',label:'wake foam',needs:null},            // the foam sprites of the wake fade out
       {id:'bloom',label:'bloom',needs:'post'},                 // the glow around bright light fades out
       {id:'reflection',label:'reflection',needs:'post'},       // the water mirrors the sky only (no second scene pass)

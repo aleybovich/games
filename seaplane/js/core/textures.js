@@ -1,7 +1,8 @@
 'use strict';
 /* js/core/textures.js: Procedural tileable textures generated on the GPU. */
 /* ---- procedural textures on the GPU (tileable) ---- */
-const GEN_LIB=`precision highp float; varying vec2 vUv;
+const GEN_LIB=`precision highp float; varying vec2 vUV;
+#define vUv vUV
 float h12(vec2 p){vec3 p3=fract(vec3(p.xyx)*.1031);p3+=dot(p3,p3.yzx+33.33);return fract((p3.x+p3.y)*p3.z);}
 vec2 h22(vec2 p){vec3 p3=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));p3+=dot(p3,p3.yzx+33.33);return fract((p3.xx+p3.yz)*p3.zy);}
 float vn(vec2 p,float per){vec2 i=floor(p),f=fract(p);vec2 u=f*f*(3.0-2.0*f);
@@ -12,25 +13,16 @@ vec3 voro(vec2 uv,float per){vec2 p=uv*per;vec2 i=floor(p),f=fract(p);float d1=8
     if(d<d1){d2=d1;d1=d;id=c;}else if(d<d2)d2=d;}
   return vec3(sqrt(d1),sqrt(d2),h12(id+3.7));}
 `;
-const genScene=new THREE.Scene(),genCam=new THREE.OrthographicCamera(-1,1,1,-1,0,1);
-const genQuad=new THREE.Mesh(new THREE.PlaneGeometry(2,2));genQuad.frustumCulled=false;genScene.add(genQuad);
-// Every generated texture with its shader. They exist on the GPU only, so a lost WebGL context takes them; they are
-// then drawn again into the same textures (redrawGeneratedTextures, js/core/context-restore.js).
-const GEN_TEXTURES=[];
-function drawGenTex(rt,body){
-  genQuad.material=new THREE.ShaderMaterial({vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.0,1.0);}',fragmentShader:GEN_LIB+body,depthTest:false,depthWrite:false});
-  renderer.setRenderTarget(rt);renderer.render(genScene,genCam);renderer.setRenderTarget(null);
-  genQuad.material.dispose();
-}
+/* Every generated texture is one of Babylon.js's procedural textures: a shader drawn once into a texture, and again by
+   itself should the browser take the graphics context away and give it back. */
 function genTex(size,body){
-  const rt=new THREE.WebGLRenderTarget(size,size,{minFilter:THREE.LinearMipmapLinearFilter,magFilter:THREE.LinearFilter,wrapS:THREE.RepeatWrapping,wrapT:THREE.RepeatWrapping,generateMipmaps:true,depthBuffer:false,stencilBuffer:false});
-  rt.texture.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
-  GEN_TEXTURES.push({rt,body});
-  drawGenTex(rt,body);
-  return rt.texture;
-}
-function redrawGeneratedTextures(){
-  for(const g of GEN_TEXTURES)drawGenTex(g.rt,g.body);
+  const name='gen'+(++nodeCount);
+  BABYLON.ShaderStore.ShadersStore[name+'FragmentShader']=GEN_LIB+body;
+  const t=new BABYLON.ProceduralTexture(name,size,name,scene,null,true,false);
+  t.refreshRate=BABYLON.RenderTargetTexture.REFRESHRATE_RENDER_ONCE;
+  t.wrapU=t.wrapV=BABYLON.Texture.WRAP_ADDRESSMODE;
+  t.anisotropicFilteringLevel=Math.min(8,CAPS.maxAnisotropy||1);
+  return t;
 }
 const TS=HQ?512:256;
 const TT={
@@ -67,4 +59,3 @@ const TT={
     void main(){float e=1.0/256.0;float hl=hg(vUv-vec2(e,0.0)),hr=hg(vUv+vec2(e,0.0)),hd=hg(vUv-vec2(0.0,e)),hu=hg(vUv+vec2(0.0,e));
     vec3 n=normalize(vec3((hl-hr)*16.0,1.0,(hd-hu)*16.0));gl_FragColor=vec4(n.x*0.5+0.5,n.z*0.5+0.5,n.y,1.0);}`)
 };
-U.tNoise.value=TT.noise;
