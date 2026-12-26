@@ -10,7 +10,7 @@ import { HALF_W_M, HALF_H_M } from './geo.js';
 import { clamp, lerp, angleDelta } from './rng.js';
 import { hurtHeli, headingOf } from './weapons.js';
 import { worldOf } from './world.js';
-import { heliContact, heliInto, lookAhead, clearAgl, treetops, CRASH, STRIKE, BUMP } from './obstacles.js';
+import { heliContact, heliInto, lookAhead, clearAgl, CRASH, STRIKE, BUMP } from './obstacles.js';
 
 const TWO_PI = Math.PI * 2;
 const DEG = Math.PI / 180;
@@ -129,7 +129,6 @@ function watchAhead(state, map, dt) {
   heli.calledT += dt;
   if (heli.lookT < SOLID.WARN_EVERY_S) return;
   heli.lookT = 0;
-  heli.canopy = treetops(state, map);
   const seen = lookAhead(state, map);
   heli.treeFloor = seen.floor;
   const what = heli.landing ? '' : seen.what;

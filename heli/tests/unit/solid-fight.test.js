@@ -3,13 +3,13 @@
 // flown into takes a heavy hit, and all of it is in the state: it rewinds, and the same flight gives it twice.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { map, world, quietSim, findBuilding, runAt, odesa, mykolaiv } from './solid-find.mjs';
+import { map, world, quietSim, findBuilding, findTree, runAt, odesa, mykolaiv } from './solid-find.mjs';
 import { airborne, addEnemy, run, ofType, idle } from './sim-helpers.mjs';
 import { stepSim, createSim, MISSIONS } from '../../js/model/sim.js';
 import { killEntity } from '../../js/model/weapons.js';
 import { GROUND, HELI, SOLID, STEP_S, ROCKET, LOAD, SAM, TARGET } from '../../js/model/config.js';
 import { clamp } from '../../js/model/rng.js';
-import { clearSight, blastSolids, ruinReachM, hitAsset, solidLine } from '../../js/model/obstacles.js';
+import { clearSight, blastSolids, ruinReachM, hitAsset, solidLine, treeScreen } from '../../js/model/obstacles.js';
 import { createHistory, record, restore, poseAt } from '../../js/model/rewind.js';
 import { lotKey } from '../../js/model/world.js';
 import { KIND } from '../../js/model/town.js';
@@ -181,6 +181,66 @@ test('no mission stands its air defence among houses: walls hide each unit from 
     }
   }
   assert.ok(units >= 8, `there are units to look at (${units})`);
+});
+
+test('a radar counts its floor from the trees that stand between, not from a tree beside or behind; a heat seeker does not count trees at all', () => {
+  const { crown } = findTree(mykolaiv.x, mykolaiv.z - 12000);
+  const top = crown.y1 - map.heightAt(crown.x, crown.z);
+  // a Tor 3 km off in a direction the ground lets it look along, the helicopter 25 m from the tree's middle
+  const tor = GROUND.tor, strela = GROUND.strela;
+  const agl = Math.max(tor.minAglM + 1, top + 2);
+  assert.ok(agl < top + tor.minAglM, '(the tree is tall enough to matter)');
+  const place = (heli, turn, side) => {
+    heli.x = crown.x - Math.sin(turn) * 25 * side; heli.z = crown.z + Math.cos(turn) * 25 * side;
+    heli.agl = agl; heli.y = map.heightAt(heli.x, heli.z) + HELI.GEAR_HEIGHT_M + agl;
+  };
+  let turn = -1, state = null, unit = null;
+  for (let k = 0; k < 16 && turn < 0; k++) {
+    const a = k * Math.PI / 8, ex = crown.x + Math.sin(a) * 3000, ez = crown.z - Math.cos(a) * 3000;
+    state = createSim(map, 'long-night', { seed: 3, threats: 'real', fuel: 'off' });
+    state.mission.flags.nextT = 1e9;
+    airborne(state, map, { x: crown.x, z: crown.z, agl });
+    unit = addEnemy(state, map, 'tor', ex, ez);
+    let open = true;
+    for (const side of [1, -1]) {
+      place(state.heli, a, side);
+      open = open && clearSight(state, map, unit.x, unit.y + SAM.RADAR_MAST_M, unit.z, state.heli.x, state.heli.y, state.heli.z);
+      // (and no other tree stands on that line)
+      open = open && treeScreen(state, map, unit.x, unit.y + SAM.RADAR_MAST_M, unit.z, tor.minAglM) === (side === 1);
+    }
+    if (open) turn = a;
+  }
+  assert.ok(turn >= 0, 'found a side to put the radar on');
+  const hover = (sim, side, seconds) => {
+    const heli = sim.heli;
+    place(heli, turn, side);
+    heli.speed = 0; heli.vs = 0;
+    const y = heli.y, x = heli.x, z = heli.z;
+    return run(sim, map, seconds, input => { heli.x = x; heli.z = z; heli.y = y; heli.vs = 0; heli.speed = 0; input.lift = 0; });
+  };
+  // behind the tree, as the radar looks: over its floor above the ground, under it above the leaves. Not seen
+  hover(state, 1, 3);
+  assert.equal(unit.track, 0, 'the radar does not track through the treetops');
+  assert.ok(state.heli.warn.radar < 2);
+  assert.equal(state.shots.length, 0);
+  // in front of the same tree, at the same height: it is behind the helicopter and hides nothing
+  hover(state, -1, 1.5);
+  assert.ok(unit.track > 1, 'in front of the tree the radar tracks');
+  assert.equal(state.heli.warn.radar, 2);
+  // the tree between again, but high over it: seen
+  unit.track = 0;
+  place(state.heli, turn, 1);
+  assert.equal(treeScreen(state, map, unit.x, unit.y + SAM.RADAR_MAST_M, unit.z, tor.minAglM), true);
+  state.heli.y += tor.minAglM; state.heli.agl += tor.minAglM;
+  assert.equal(treeScreen(state, map, unit.x, unit.y + SAM.RADAR_MAST_M, unit.z, tor.minAglM), false, 'a floor over the leaves, the trees screen nothing');
+  // a heat seeker in the radar's place: over its own floor, the tree between does not save the helicopter
+  const other = createSim(map, 'long-night', { seed: 3, threats: 'real', fuel: 'off' });
+  other.mission.flags.nextT = 1e9;
+  airborne(other, map, { x: crown.x, z: crown.z, agl });
+  const seeker = addEnemy(other, map, 'strela', unit.x, unit.z);
+  assert.ok(agl >= strela.minAglM);
+  hover(other, 1, 1.5);
+  assert.ok(seeker.track > 1, 'the heat seeker tracks over the tree');
 });
 
 test('an aircraft shot down over a block burns the block it falls on', () => {

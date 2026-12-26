@@ -356,8 +356,8 @@ export const SOLID = {
   WARN_AGAIN_S: 5,               // the call for a thing that stays ahead is not repeated sooner than this
   WARN_NEW_S: 1,                 // and a new thing is not called sooner than this after the last call
   WARN_WORDS_S: 20,              // nor the same thing named in words sooner than this (the tone sounds each time)
-  TREETOPS_M: 35,                // trees within this are clutter to a radar: its floor is counted from their tops
-  TREETOPS_BELOW_AGL_M: 80,      // (asked only this low)
+  TREE_SCREEN_M: 300,            // trees that stand between a radar and the helicopter, within this of the helicopter, are
+                                 // clutter to the radar: its floor is counted from their tops (obstacles.js: treeScreen)
   HEAVY_HIT_HP: 1,               // what a drone on its mark costs a landmark: one heavy hit
   HEAVY_HIT_KG: 50,              // and the warhead that is: the helicopter's own fire on a landmark counts by weight,
   OWN_KG: { s8: 3.6, shturm: 5.3, r60: 3, round: 0.05 },   // a rocket's, a missile's, one 12.7 mm round's

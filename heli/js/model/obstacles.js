@@ -293,19 +293,37 @@ function wallBetween(state, map, x0, y0, z0, x1, y1, z1, from, to) {
 }
 
 /**
- * How high the treetops stand over the ground under the helicopter: the tallest tree within SOLID.TREETOPS_M of
- * it; 0 in the open. Leaves are clutter as the ground is, so air defence
- * counts its floor from there (a helicopter made to climb over a belt of trees is not thereby in plain sight).
+ * True when trees screen the helicopter from a radar at (ex, ey, ez) whose floor is `floorM`: leaves are clutter
+ * as the ground is, so a tree that stands between the two, within SOLID.TREE_SCREEN_M of the helicopter, with its
+ * top less than the floor under the line from the radar hides it, as ground that close under it would. A tree
+ * beside the helicopter or behind it, as the radar looks, hides nothing. (Heat seekers are not asked: they see
+ * the engines over the leaves.)
  */
-export function treetops(state, map) {
+export function treeScreen(state, map, ex, ey, ez, floorM) {
   const heli = state.heli;
-  if (heli.agl > SOLID.TREETOPS_BELOW_AGL_M) return 0;
-  const world = worldOf(map), ground = map.heightAt(heli.x, heli.z);
-  let top = 0;
-  world.near(state, heli.x, heli.z, SOLID.TREETOPS_M, found, true);
-  for (let i = 0; i < found.length; i++) if (found[i].soft === CROWN && found[i].y1 - ground > top) top = found[i].y1 - ground;
-  return top;
+  if (heli.agl > floorM + TALLEST_TREE_M) return false;
+  const dx = ex - heli.x, dz = ez - heli.z, range = Math.hypot(dx, dz);
+  if (range < 1) return false;
+  const ux = dx / range, uz = dz / range, slope = (ey - heli.y) / range;
+  const world = worldOf(map), reach = Math.min(range, SOLID.TREE_SCREEN_M);
+  for (let along = 0; along < reach; along += SCREEN_STEP_M) {
+    const mid = Math.min(reach, along + SCREEN_STEP_M * 0.5);
+    world.near(state, heli.x + ux * mid, heli.z + uz * mid, SCREEN_STEP_M * 0.5 + WIDEST_CROWN_M, found, true);
+    for (let i = 0; i < found.length; i++) {
+      const s = found[i];
+      if (s.soft !== CROWN) continue;
+      // where along the line it stands, and how far off it
+      const px = s.x - heli.x, pz = s.z - heli.z;
+      const on = px * ux + pz * uz;
+      if (on < -s.r || on > reach || Math.abs(px * uz - pz * ux) > s.r) continue;
+      if (s.y1 >= heli.y + slope * Math.max(0, on) - floorM) return true;
+    }
+  }
+  return false;
 }
+const TALLEST_TREE_M = 26;            // no tree's top stands higher over the ground than this
+const WIDEST_CROWN_M = 12;            // nor is a crown wider across than twice this
+const SCREEN_STEP_M = 50;             // the line is looked along in pieces of this
 
 /**
  * The top (world metres) of the tallest thing an aircraft at (x, y, z) flying along `yaw` would pass within

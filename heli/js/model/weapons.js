@@ -7,7 +7,7 @@ import {
 } from './config.js';
 import { newShot } from './state.js';
 import { nextRandom, clamp, angleDelta, approach } from './rng.js';
-import { clearSight, wallOnWay, wreck, blastSolids, ownFireOn } from './obstacles.js';
+import { clearSight, wallOnWay, wreck, blastSolids, ownFireOn, treeScreen } from './obstacles.js';
 
 const G_MS2 = 9.81;
 const BURST_S = 1 / GUNNERY.BURSTS_PER_S;
@@ -909,8 +909,10 @@ function radarStillGuides(state, map, shot) {
   const owner = entityById(state, shot.owner);
   if (!owner || !owner.alive) return false;
   const heli = state.heli;
-  if (heli.agl - heli.canopy < GROUND[owner.kind].minAglM * DEFENCE.RADAR_LOW_SHARE) return false;
-  return clearSight(state, map, owner.x, owner.y + SAM.RADAR_MAST_M, owner.z, heli.x, heli.y, heli.z);
+  const floor = GROUND[owner.kind].minAglM * DEFENCE.RADAR_LOW_SHARE;
+  if (heli.agl < floor) return false;
+  return clearSight(state, map, owner.x, owner.y + SAM.RADAR_MAST_M, owner.z, heli.x, heli.y, heli.z)
+    && !treeScreen(state, map, owner.x, owner.y + SAM.RADAR_MAST_M, owner.z, floor);
 }
 /** A heat seeker near the helicopter rolls once against each flare salvo. */
 function flaresFool(state, shot, spec, range) {
