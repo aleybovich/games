@@ -3,11 +3,10 @@
 // funnel and orange lifeboats, and navigation lights. The model is symmetric fore and aft
 // (it never turns round); the side lights swap red and green with the direction of travel.
 import { BOB_RADIUS_M, FERRY } from './config.js';
-import { addBlock, addBox, addHull, addPrism, buildGeometry, createKit, createPaintMaterial, linearColor } from './geometry-kit.js';
+import { addBlock, addBox, addHull, addPrism, buildShape, createKit, createPaintMaterial } from './geometry-kit.js';
 import { addNavLight } from './lights-view.js';
 import { createRider, rideSwell } from './ride-view.js';
 
-const THREE = globalThis.THREE;
 
 const PAINT = {
   band: 0xe9e6dc,
@@ -79,7 +78,7 @@ function hullStations() {
 
 function colors() {
   const c = {};
-  for (const name of Object.keys(PAINT)) c[name] = linearColor(PAINT[name]);
+  for (const name of Object.keys(PAINT)) c[name] = lin(PAINT[name]);
   return c;
 }
 
@@ -146,7 +145,7 @@ function addRamps(kit, c) {
   }
 }
 
-function buildFerryGeometry(detailed) {
+function buildFerryShape(detailed) {
   const c = colors();
   const kit = createKit();
   addHull(kit, hullStations(), [c.band, c.hull, c.antifouling], c.carDeck);
@@ -158,17 +157,17 @@ function buildFerryGeometry(detailed) {
     addLifeboats(kit, c);
     addRamps(kit, c);
   }
-  return buildGeometry(kit);
+  return buildShape(kit);
 }
 
-function addLights(group, lights) {
+function addLights(hull, lights) {
   const sideX = LOOK.bridgeHalfWidthM + 0.3;
   return {
-    port: addNavLight(group, lights.red, -sideX, LOOK.sideLightY, 0),
-    starboard: addNavLight(group, lights.green, sideX, LOOK.sideLightY, 0),
-    mast: addNavLight(group, lights.white, 0, LOOK.mastTopY, 0),
-    endA: addNavLight(group, lights.white, 0, LOOK.endLightY, -FERRY.halfLengthM),
-    endB: addNavLight(group, lights.white, 0, LOOK.endLightY, FERRY.halfLengthM),
+    port: addNavLight(hull, lights.red, -sideX, LOOK.sideLightY, 0),
+    starboard: addNavLight(hull, lights.green, sideX, LOOK.sideLightY, 0),
+    mast: addNavLight(hull, lights.white, 0, LOOK.mastTopY, 0),
+    endA: addNavLight(hull, lights.white, 0, LOOK.endLightY, -FERRY.halfLengthM),
+    endB: addNavLight(hull, lights.white, 0, LOOK.endLightY, FERRY.halfLengthM),
   };
 }
 
@@ -181,26 +180,22 @@ export function createFerryViews(options) {
   const lights = options.lights;
   const detailed = options.quality !== 'fast';
   const material = createPaintMaterial();
-  const geometry = buildFerryGeometry(detailed);
+  const pattern = patternMesh(buildFerryShape(detailed), material);
   const shown = new Map();
 
+  /** ferry: null for the stand-in of warmUpObjects. */
   function add(ferry) {
-    const group = new THREE.Group();
-    group.name = 'wildlife:ferry';
-    group.userData.entityId = ferry.id;
-    group.rotation.order = 'YXZ';
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.castShadow = detailed;
-    mesh.receiveShadow = true;
-    group.add(mesh);
-    world.add(group);
-    shown.set(ferry, { group, lights: addLights(group, lights), rider: createRider(), dir: 0 });
+    const hull = sameGeometry(pattern, material, null, { name: 'wildlife:ferry', cast: detailed, receive: true });
+    hull.metadata = ferry && { entityId: ferry.id };
+    const view = { hull, lights: addLights(hull, lights), rider: createRider(), dir: 0 };
+    if (ferry) shown.set(ferry, view);
+    return view;
   }
 
   function remove(ferry) {
     const view = shown.get(ferry);
     if (!view) return;
-    world.scene.remove(view.group);
+    removeNode(view.hull);
     shown.delete(ferry);
   }
 
@@ -215,8 +210,8 @@ export function createFerryViews(options) {
   function place(view, ferry) {
     const nearby = ferry.distanceM < BOB_RADIUS_M;
     rideSwell(view.rider, world, ferry.x, ferry.z, ferry.heading, FERRY.halfLengthM, FERRY.halfBeamM, nearby);
-    view.group.position.set(ferry.x, view.rider.y, ferry.z);
-    view.group.rotation.set(view.rider.pitch, -ferry.heading, view.rider.roll);
+    view.hull.position.set(ferry.x, view.rider.y, ferry.z);
+    view.hull.rotation.set(view.rider.pitch, -ferry.heading, view.rider.roll);
     showSideLights(view, ferry.dir);
   }
 
@@ -226,13 +221,7 @@ export function createFerryViews(options) {
 
   /** A ferry with its lights that is never shown, for sim.world.warmUp. */
   function warmUpObjects() {
-    const group = new THREE.Group();
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.castShadow = detailed;
-    mesh.receiveShadow = true;
-    group.add(mesh);
-    addLights(group, lights);
-    return [group];
+    return [add(null).hull];
   }
 
   return { add, remove, update, warmUpObjects };

@@ -4,8 +4,6 @@
 
 import { MODEL } from './config.js';
 
-const THREE = globalThis.THREE;
-
 const FLOAT_GREY = 0xd3d8dc;
 const STRUT_GREY = 0x8a9096;
 const GLASS = 0x2a3a40;
@@ -64,67 +62,29 @@ const SEA_EAGLE_BOXES = [
 
 const BOXES = { beaver: BEAVER_BOXES, seaeagle: SEA_EAGLE_BOXES };
 
-/** The six faces of a box: the corner indices (x, y, z bits) of each and its normal. */
-const FACES = [
-  [[1, 3, 7, 5], [1, 0, 0]], [[0, 4, 6, 2], [-1, 0, 0]],
-  [[2, 6, 7, 3], [0, 1, 0]], [[0, 1, 5, 4], [0, -1, 0]],
-  [[4, 5, 7, 6], [0, 0, 1]], [[0, 2, 3, 1], [0, 0, -1]],
-];
-
-function linear(hex) {
-  return new THREE.Color(hex).convertSRGBToLinear();
-}
-
-function colourOf(part, paint) {
-  if (typeof part === 'number') return linear(part);
-  return linear(paint[part]);
-}
-
-function addBox(box, colour, span, length, arrays) {
-  const [x0, x1, y0, y1, z0, z1] = box;
-  const corner = i => [(i & 1 ? x1 : x0) * span, (i & 2 ? y1 : y0) * span, (i & 4 ? z1 : z0) * length];
-  for (const [corners, n] of FACES) {
-    const base = arrays.position.length / 3;
-    for (const c of corners) {
-      arrays.position.push(...corner(c));
-      arrays.normal.push(...n);
-      arrays.color.push(colour.r, colour.g, colour.b);
-    }
-    arrays.index.push(base, base + 1, base + 2, base, base + 2, base + 3);
-  }
-}
-
-/** The light model's geometry for a look { model, span, length, paint }. */
-export function buildFarGeometry(look) {
-  const arrays = { position: [], normal: [], color: [], index: [] };
-  for (const box of BOXES[look.model] || BEAVER_BOXES) addBox(box, colourOf(box[6], look.paint), look.span, look.length, arrays);
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(arrays.position, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(arrays.normal, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(arrays.color, 3));
-  g.setIndex(arrays.index);
-  g.computeBoundingSphere();
-  return g;
+/** The light model's shape for a look { model, span, length, paint }. */
+export function buildFarShape(look) {
+  const boxes = BOXES[look.model] || BEAVER_BOXES;
+  return Shape.merge(boxes.map(([x0, x1, y0, y1, z0, z1, part]) => Shape.box(x1 - x0, y1 - y0, z1 - z0)
+    .translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)
+    .paint(lin(typeof part === 'number' ? part : look.paint[part])))).scale(look.span, look.span, look.length);
 }
 
 /** Light models: one material, geometries made once per look and kept. */
 export function createFarModels() {
-  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.05 });
-  const geometries = new Map();
+  const material = surface({ name: 'trafficFar', roughness: 0.55, metalness: 0.05 });
+  const patterns = new Map();
 
-  function geometryFor(look) {
+  function patternFor(look) {
     const key = JSON.stringify(look);
-    if (!geometries.has(key)) geometries.set(key, buildFarGeometry(look));
-    return geometries.get(key);
+    if (!patterns.has(key)) patterns.set(key, patternMesh(buildFarShape(look), material));
+    return patterns.get(key);
   }
 
-  /** A new light model for a look: a mesh placed as the full model's (its offset and keel). */
-  function make(look) {
-    const mesh = new THREE.Mesh(geometryFor(look), material);
+  /** A new light model for a look on `parent`: a mesh placed as the full model's (its offset and keel). */
+  function make(look, parent = null) {
+    const mesh = sameGeometry(patternFor(look), material, parent, { name: 'traffic:far' });
     mesh.position.set(MODEL.OFFSET[0], MODEL.OFFSET[1] + MODEL.KEEL_Y * (1 - look.span), MODEL.OFFSET[2]);
-    mesh.castShadow = false;
-    mesh.receiveShadow = false;
-    mesh.name = 'traffic:far';
     return mesh;
   }
 

@@ -1,7 +1,7 @@
 // A special job in the world and on the nav map (PLAN 1.2): the outpost pier of a supply run, the fire of a water
 // bomber job with its tank (the core's fire and drop: sim.world.addFireDrop), and on the map a ring at every stop
 // still to come (the sights numbered). The next stop is the task's navigation target (work-task.js). The survivors
-// of a rescue are survivors-wiring.js. THREE objects through sim.world (tracked: they go with the task).
+// of a rescue are survivors-wiring.js. Models through sim.world (tracked: they go with the task).
 import { RESCUE_LEAVE_M } from './config.js';
 
 const MAP = {
@@ -56,10 +56,6 @@ export function drawStops(stops, color) {
   };
 }
 
-function removeFromScene(object) {
-  if (object && object.parent) object.parent.remove(object);
-}
-
 /**
  * onDrop({ verdict, drops, out }): a load of water landed. -> { show(job), update(dt), fire(), hide() }. show()
  * puts up what the job needs at its stage (skill-model.js stageOf); show(null) takes it away, but a pier the
@@ -78,7 +74,7 @@ export function createSkillView(sim, onDrop) {
   let removeLayer = null;
 
   function dropOldPier() {
-    removeFromScene(oldPier);
+    if (oldPier) removeNode(oldPier);
     oldPier = null;
   }
 

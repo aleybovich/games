@@ -20,7 +20,7 @@ function resize(){
   const w=VIEW.w,h=VIEW.h;
   canvas.style.width=w+'px';canvas.style.height=h+'px';
   engine.setSize(Math.max(1,Math.floor(w*renderPixelRatio)),Math.max(1,Math.floor(h*renderPixelRatio)));
-  camera.fov=(w<h?72:60)*D2R;
+  camera.setLens((w<h?72:60)*D2R,canvas.width/canvas.height);
 }
 function onViewportChange(){resize();placeNav();}
 // Called every frame: a cheap look at the window size now and then, for the changes no event reported.

@@ -238,6 +238,8 @@ function hoseFrames(pts){
 }
 
 /* ---- nodes and meshes ---- */
+// A sprite keeps to its place on the node that carries it, whichever way that node is turned.
+BABYLON.TransformNode.BillboardUseParentOrientation=true;
 let nodeCount=0;
 // An empty node: a group its children move with. parent: another node, or none (the world).
 function group(parent=null,name='group'){
@@ -269,6 +271,12 @@ function sameGeometry(from,material=from.material,parent=null,options={}){
   if(options.order!=null)m.alphaIndex=options.order;
   return m;
 }
+// A mesh kept out of sight, for others to share its geometry (sameGeometry): models that come and go.
+function patternMesh(shape,material){
+  const m=addMesh(shape,material,null,{name:'pattern'});
+  m.setEnabled(false);
+  return m;
+}
 /* What casts a shadow: the sun's shadow maps draw exactly these (js/core/lights.js). A mesh that is disposed of leaves
    the set by itself. */
 const SHADOW_CASTERS=new Set();
@@ -291,6 +299,11 @@ function turnNode(node,q){
    `rotation` is for one axis at a time: with several, Babylon turns them in another order (y, x, z). */
 const _turnQ=new Quat();
 function turnNodeXYZ(node,x,y,z){return turnNode(node,_turnQ.setFromEulerXYZ(x,y,z));}
+// How far a node is turned about the y axis on its parent, whichever way its attitude was given.
+function yawOf(node){
+  const q=node.rotationQuaternion;
+  return q?Math.atan2(2*(q.x*q.z+q.w*q.y),1-2*(q.x*q.x+q.y*q.y)):node.rotation.y;
+}
 function scaleNode(node,s){node.scaling.set(s,s,s);return node;}
 // Every mesh of a node and of the nodes under it.
 function meshesUnder(node){
@@ -302,7 +315,8 @@ function meshesUnder(node){
 const _worldP=new BABYLON.Vector3();
 function worldPointOf(node,x,y,z,out=new Vec3()){
   BABYLON.Vector3.TransformCoordinatesFromFloatsToRef(x,y,z,node.computeWorldMatrix(true),_worldP);
-  return out.set(_worldP.x,_worldP.y,_worldP.z);
+  out.x=_worldP.x;out.y=_worldP.y;out.z=_worldP.z;
+  return out;
 }
 /* A twin of a node and everything under it, on the same geometry and materials. twins: a Map the pairs are put in
    (original to twin), so that a part of the twin is found by the part it stands for. */
@@ -404,6 +418,19 @@ void main(){
   t.setTexture('heights',heights);t.anisotropicFilteringLevel=anisotropy;
   t.wrapU=t.wrapV=BABYLON.Texture.CLAMP_ADDRESSMODE;
   return t;
+}
+/* A soft round dot, for glows and puffs: from its middle outward the colours of stops, [[share of the way out, css
+   colour], ...]. px: the canvas; up: how far down the middle lies (0.5 the middle). One texture for each kind. */
+const SOFT_DOTS=new Map();
+function softDot(stops,{px=64,up=0.5}={}){
+  const key=JSON.stringify([stops,px,up]);
+  if(!SOFT_DOTS.has(key)){
+    const c=makeCanvas(px),g=c.getContext('2d'),fade=g.createRadialGradient(px/2,px*up,0,px/2,px*up,px/2);
+    for(const [share,colour] of stops)fade.addColorStop(share,colour);
+    g.fillStyle=fade;g.fillRect(0,0,px,px);
+    SOFT_DOTS.set(key,canvasTexture(c,{linear:true,name:'softDot'}));
+  }
+  return SOFT_DOTS.get(key);
 }
 function makeCanvas(w,h=w){const c=document.createElement('canvas');c.width=w;c.height=h;return c;}
 

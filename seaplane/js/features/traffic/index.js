@@ -32,7 +32,6 @@ const D2R = Math.PI / 180;
 
 /** Called once by js/features/index.js with the public API (docs/ARCHITECTURE.md). */
 export function install(sim) {
-  const THREE = globalThis.THREE;
   const views = createAircraftViews({ world: sim.world });
   for (const object of views.warmUpObjects()) sim.world.warmUp(object);
   const sound = createEngineSound({
@@ -89,9 +88,7 @@ export function install(sim) {
   /* ---- the aircraft ---- */
 
   function addSolid(a) {
-    const object = new THREE.Group();
-    object.name = 'traffic:solid';
-    sim.world.add(object);
+    const object = group(null, 'traffic:solid');
     a.solidObject = object;
     a.solid = sim.world.addSolid(object, a.shape.WATER_BOXES, { what: SHAPE.WATER_WHAT });
     a.solid.enable(false);

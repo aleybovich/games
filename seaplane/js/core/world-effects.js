@@ -37,9 +37,11 @@ float hazeOpticalDepth(float fromY,vec3 rd,float density){
   float mean=abs(rise)<0.02?atEye*(1.0-0.5*rise+rise*rise/6.0):(atEye-atPoint)/rise;
   return max(density*length(rd)*mean,0.0);
 }
-// rel: the point, relative to the eye
+// rel: the point, relative to the eye. On Fast the air is clearer by day, so that land far off keeps its shape without
+// the fine detail of High, while thick fog is as thick
 float hazeAmount(vec3 rel){
-  return 1.0-exp(-hazeOpticalDepth(ENV_EYE.y,rel,ENV_FOG_DENSITY));
+  float amount=1.0-exp(-hazeOpticalDepth(ENV_EYE.y,rel,ENV_FOG_DENSITY));
+${HQ?'return amount;':'return pow(amount,1.8);'}
 }
 vec3 applyHaze(vec3 col,vec3 rel){
   return mix(col,hazeColor(normalize(rel)),hazeAmount(rel));

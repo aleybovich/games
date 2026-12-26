@@ -47,6 +47,8 @@ export { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData.js';
 export { VertexBuffer, Buffer } from '@babylonjs/core/Buffers/buffer.js';
 export { BoundingInfo } from '@babylonjs/core/Culling/boundingInfo.js';
 export { CreateBoxVertexData } from '@babylonjs/core/Meshes/Builders/boxBuilder.js';
+export { CreateRibbon } from '@babylonjs/core/Meshes/Builders/ribbonBuilder.js';
+export { CreateTube } from '@babylonjs/core/Meshes/Builders/tubeBuilder.js';
 export { CreateIcoSphereVertexData } from '@babylonjs/core/Meshes/Builders/icoSphereBuilder.js';
 
 export { Material } from '@babylonjs/core/Materials/material.js';

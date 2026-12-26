@@ -29,7 +29,7 @@ function dockPlacement(object,out){
   if(!inWorld(object))return false;
   let x=0,y=0,z=0,yaw=0;
   for(let o=object;o;o=o.parent){
-    const a=o.rotation.y,c=Math.cos(a),s=Math.sin(a);
+    const a=yawOf(o),c=Math.cos(a),s=Math.sin(a);
     const nx=x*c+z*s+o.position.x,nz=-x*s+z*c+o.position.z;
     x=nx;z=nz;y+=o.position.y;yaw+=a;
   }

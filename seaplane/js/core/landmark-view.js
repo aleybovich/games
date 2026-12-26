@@ -111,11 +111,11 @@ const BEAM_SHAPE=(()=>{
   one.rotateZ(Math.PI/2).translate(-F.beamLengthM/2,0,0); // along x, the lamp end at the lamp
   return Shape.merge([one,one.copy().rotateY(Math.PI)]);
 })();
-let BEAM_MESH=null; // the first beam made: the others show its points
+let BEAM_MESH=null; // the beams share its geometry
 // Puts a lighthouse's light on the beacon of a structure layout (js/core/structure-model.js): two beams that turn
 // and a glow that flashes as a beam sweeps past the eye. Dark by day; it comes on with the cabin windows.
 function addBeaconLight(group,beacon){
-  if(!BEAM_MESH){BEAM_MESH=addMesh(BEAM_SHAPE,landmarkMats.beam,null,{name:'beam'});BEAM_MESH.setEnabled(false);}
+  if(!BEAM_MESH)BEAM_MESH=patternMesh(BEAM_SHAPE,landmarkMats.beam);
   const turn=placeNode(sameGeometry(BEAM_MESH,landmarkMats.beam,group,{name:'beam',order:4}),beacon);
   const flash=placeNode(sprite(flashMaterial(),group,{name:'flash',order:4}),beacon);
   BEACONS.push({group,turn,flash,phase:(beacon.x*0.37+beacon.z*0.11)%6.28});

@@ -1,18 +1,11 @@
-// Low-poly, vertex-coloured geometry for the living world's models: boxes, tapered hulls and
-// prisms are appended to a kit, which becomes one flat-shaded BufferGeometry (one draw call per
-// model). View helper: uses THREE (the global three.js), nothing else.
+// Low-poly, vertex-coloured shapes for the living world's models: boxes, tapered hulls and
+// prisms are appended to a kit, which becomes one flat-shaded Shape (js/core/scene-kit.js; one
+// draw call per model).
 // Model space: metres, +y up, the bow toward -z, starboard toward +x.
 
-const THREE = globalThis.THREE;
-
-/** An empty kit: triangles collect in plain arrays until build(). */
+/** An empty kit: triangles collect in plain arrays until buildShape(). */
 export function createKit() {
   return { positions: [], colors: [] };
-}
-
-/** An sRGB hex colour as the linear THREE.Color the renderer expects. */
-export function linearColor(hex) {
-  return new THREE.Color(hex).convertSRGBToLinear();
 }
 
 function pushVertex(kit, p, color) {
@@ -33,19 +26,17 @@ export function addQuad(kit, color, a, b, c, d) {
   addTriangle(kit, color, a, c, d);
 }
 
+/** The triangles of a Shape (it winds them the other way round). */
+function addShape(kit, color, shape) {
+  const at = i => shape.positions.subarray(i * 3, i * 3 + 3);
+  for (let t = 0; t < shape.indices.length; t += 3) {
+    addTriangle(kit, color, at(shape.indices[t]), at(shape.indices[t + 2]), at(shape.indices[t + 1]));
+  }
+}
+
 /** An axis-aligned box between the given bounds. */
 export function addBox(kit, color, x0, x1, y0, y1, z0, z1) {
-  const corners = [
-    [x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0],
-    [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1],
-  ];
-  const c = corners;
-  addQuad(kit, color, c[1], c[0], c[3], c[2]); // -z face
-  addQuad(kit, color, c[4], c[5], c[6], c[7]); // +z face
-  addQuad(kit, color, c[0], c[4], c[7], c[3]); // -x face
-  addQuad(kit, color, c[5], c[1], c[2], c[6]); // +x face
-  addQuad(kit, color, c[3], c[7], c[6], c[2]); // top
-  addQuad(kit, color, c[0], c[1], c[5], c[4]); // bottom
+  addShape(kit, color, Shape.box(x1 - x0, y1 - y0, z1 - z0).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2));
 }
 
 /** A box centred on (x, z) at the given size, from y0 to y1. */
@@ -55,29 +46,15 @@ export function addBlock(kit, color, x, z, sizeX, sizeZ, y0, y1) {
 
 /** An upright prism with `sides` faces (a post, a drum, a funnel), centred on (x, z). */
 export function addPrism(kit, color, x, z, radius, y0, y1, sides) {
-  for (let i = 0; i < sides; i++) {
-    const a0 = (i / sides) * Math.PI * 2;
-    const a1 = ((i + 1) / sides) * Math.PI * 2;
-    const p0 = [x + Math.cos(a0) * radius, z + Math.sin(a0) * radius];
-    const p1 = [x + Math.cos(a1) * radius, z + Math.sin(a1) * radius];
-    addQuad(kit, color, [p0[0], y0, p0[1]], [p0[0], y1, p0[1]], [p1[0], y1, p1[1]], [p1[0], y0, p1[1]]);
-    addTriangle(kit, color, [x, y1, z], [p1[0], y1, p1[1]], [p0[0], y1, p0[1]]);
-  }
+  addShape(kit, color, Shape.tube(radius, radius, y1 - y0, sides).translate(x, (y0 + y1) / 2, z));
 }
 
 /** A thin bar from point a to point b with a square section (a mast stay, a boom). */
 export function addBar(kit, color, a, b, thickness) {
-  const dx = b[0] - a[0];
-  const dy = b[1] - a[1];
-  const dz = b[2] - a[2];
-  const length = Math.hypot(dx, dy, dz);
-  const geometry = new THREE.BoxGeometry(thickness, length, thickness).toNonIndexed();
-  const turn = new Quat().setFromUnitVectors(new Vec3(0, 1, 0), new Vec3(dx, dy, dz).normalize());
-  geometry.applyMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(turn));
-  geometry.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
-  const position = geometry.attributes.position;
-  for (let i = 0; i < position.count; i++) pushVertex(kit, [position.getX(i), position.getY(i), position.getZ(i)], color);
-  geometry.dispose();
+  const along = new Vec3(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+  const bar = Shape.box(thickness, along.length(), thickness);
+  bar.turn(new Quat().setFromUnitVectors(new Vec3(0, 1, 0), along.normalize()));
+  addShape(kit, color, bar.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2));
 }
 
 function stationPoint(station, side, level) {
@@ -168,17 +145,12 @@ export function addFin(kit, color, a, b, c, halfThickness) {
   addQuad(kit, color, offset(c, -1), offset(a, -1), offset(a, 1), offset(c, 1));
 }
 
-/** The kit as one flat-shaded geometry with a colour per vertex. */
-export function buildGeometry(kit) {
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(kit.positions, 3));
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(kit.colors, 3));
-  geometry.computeVertexNormals();
-  geometry.computeBoundingSphere();
-  return geometry;
+/** The kit as one flat-shaded shape with a colour per vertex. */
+export function buildShape(kit) {
+  return Shape.of(kit.positions, null, { colors: kit.colors });
 }
 
-/** The material every vertex-coloured model shares: lit, shadowed and fogged like other props. */
+/** The material every vertex-coloured model shares: lit, shadowed and hazed like other props. */
 export function createPaintMaterial() {
-  return new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.05, flatShading: true });
+  return surface({ name: 'wildlife', roughness: 0.78, metalness: 0.05 });
 }

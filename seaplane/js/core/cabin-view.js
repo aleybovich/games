@@ -48,23 +48,12 @@ const cabinColors={
   tread:lin(0x947658),     // weathered, as the dock's planks
   post:lin(0x5c4330),
 };
-function cabinHaloTexture(){
-  const SIZE=64,c=makeCanvas(SIZE);
-  const g=c.getContext('2d');
-  const fade=g.createRadialGradient(SIZE/2,SIZE/2,1,SIZE/2,SIZE/2,SIZE/2);
-  fade.addColorStop(0,'rgba(255,214,150,1)');
-  fade.addColorStop(0.25,'rgba(255,170,90,0.55)');
-  fade.addColorStop(1,'rgba(255,140,60,0)');
-  g.fillStyle=fade;
-  g.fillRect(0,0,SIZE,SIZE);
-  return canvasTexture(c,{linear:true,name:'halo'});
-}
 const cabinMats={
   timber:surface({name:'timber',roughness:0.86}),
   roof:surface({name:'roof',color:lin(0x3b4146),roughness:0.55,metalness:0.4}),
   // window panes and the lantern: dark glass by day, warm light at dusk (updateCabinGlow)
   glass:surface({name:'panes',color:lin(0x20282c),roughness:0.1,metalness:0.6}),
-  halo:glow({name:'halo',map:cabinHaloTexture(),opacity:0}),
+  halo:glow({name:'halo',map:softDot([[0,'rgba(255,214,150,1)'],[0.25,'rgba(255,170,90,0.55)'],[1,'rgba(255,140,60,0)']]),opacity:0}),
 };
 const CABIN_GLASS_LIGHT=lin(0xff9a48);
 

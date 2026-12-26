@@ -35,15 +35,9 @@ function addGate(pos,dir,w,h){const g=group(null,'gate'),e=lin(0x2fb8e0);
   if(!GATE_MAT)GATE_MAT=surface({name:'gate',color:lin(0x6fe0ff),emissive:{r:e.r*0.9,g:e.g*0.9,b:e.b*0.9},opacity:0.75,roughness:0.4});
   const t=0.7;addMesh(Shape.merge([[0,h/2,w,t],[0,-h/2,w,t],[w/2,0,t,h],[-w/2,0,t,h]].map(([x,y,ww,hh])=>Shape.box(ww,hh,t).translate(x,y,0))),GATE_MAT,g,{name:'gate'});
   aimNode(placeNode(g,pos),dir);MAP.marks.push({k:'gate',x:pos.x,z:pos.z,o:g});return track(g);}
-let FIRE_GLOW=null;
-function fireGlowTexture(){
-  if(FIRE_GLOW)return FIRE_GLOW;
-  const c=makeCanvas(64),k=c.getContext('2d'),gr=k.createRadialGradient(32,32,2,32,32,32);
-  gr.addColorStop(0,'rgba(255,220,150,1)');gr.addColorStop(0.3,'rgba(255,120,30,0.8)');gr.addColorStop(1,'rgba(255,60,0,0)');k.fillStyle=gr;k.fillRect(0,0,64,64);
-  return FIRE_GLOW=canvasTexture(c,{linear:true,name:'fireGlow'});
-}
+const FIRE_GLOW=[[0,'rgba(255,220,150,1)'],[0.3,'rgba(255,120,30,0.8)'],[1,'rgba(255,60,0,0)']];
 function addFire(x,z){const h=terrainHeight(x,z);const g=group(null,'fire');g.position.set(x,h,z);
-  const m=glow({name:'fireGlow',map:fireGlowTexture()});
+  const m=glow({name:'fireGlow',map:softDot(FIRE_GLOW)});
   const lit=sprite(m,g,{w:60,h:40,name:'fireGlow'});lit.position.y=10;lit.onDisposeObservable.addOnce(()=>m.dispose());
   const f={x,z,y:h,group:g,glow:lit,strength:1};fires.push(f);MAP.marks.push({k:'fire',x,z,o:g,f});track(g);return f;}
 function findWater(cx,cz,minR,maxR,clear,rnd){

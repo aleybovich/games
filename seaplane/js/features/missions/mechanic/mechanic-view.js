@@ -1,7 +1,7 @@
 // The mechanic in the world: the man (crowd-view.js), his fuel can and spanner, the cowling panel he opens
 // (kit-view.js) and, on open water, the motor launch he comes in with its line to the float (launch-view.js,
 // line-view.js). What he does is mechanic-model.js; this file gives that model the world it needs (the waves, the
-// aircraft, the deck) and draws what it says. THREE only (global THREE).
+// aircraft, the deck) and draws what it says.
 import { RESCUE } from '../config.js';
 import { craftConfigOf } from '../shared/craft-config.js';
 import { createCrowdView } from '../rescue/crowd-view.js';
@@ -68,20 +68,19 @@ function createLaunchScene(sim, mech, shadows) {
     const launch = mech.launch;
     const skiff = launch.skiff;
     const lift = planing(launch);
-    view.object.visible = launch.state !== LAUNCH_STATE.GONE;
+    const there = launch.state !== LAUNCH_STATE.GONE;
+    view.object.setEnabled(there);
     view.set(skiff, sim.world.waveAt(skiff.x, skiff.z), lift, skiff.speed, timeS);
     line.follow(mech.party);
-    solid.enable(!skiff.line && view.object.visible);
+    solid.enable(!skiff.line && there);
     solid.setVelocity(launch.vx, launch.vz);
-    sim.ui.motorSound(view.object.visible ? Math.max(0, 1 - launch.awayM / LAUNCH.START_M) * (0.25 + 0.75 * lift) : 0, 0.6 + 0.4 * lift);
+    sim.ui.motorSound(there ? Math.max(0, 1 - launch.awayM / LAUNCH.START_M) * (0.25 + 0.75 * lift) : 0, 0.6 + 0.4 * lift);
   }
 
   function dispose() {
     sim.ui.motorSound(0, 0);
     solid.remove();
     line.dispose();
-    if (line.object.parent) line.object.parent.remove(line.object);
-    if (view.object.parent) view.object.parent.remove(view.object);
     view.dispose();
   }
 
@@ -111,7 +110,7 @@ export function createMechanicView(sim, spec, rand) {
   const can = createCan(shadows);
   const spanner = createSpanner();
   const cowl = createCowlPanel(sim.aircraft.look());
-  const loose = new THREE.Group(); // the can while it stands on the float
+  const loose = group(null, 'can-on-float'); // the can while it stands on the float
   const craft = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, speed: 0, onWater: false };
   const air = { x: 0, z: 0 };
   const env = { waveAt: (x, z) => world.waveAt(x, z), timeS: 0, plane: craft, wind: air };
@@ -121,7 +120,8 @@ export function createMechanicView(sim, spec, rand) {
   let cameFrom = null;
   let lastTimeS = null;
   let cowlOpen = 0;
-  spanner.object.position.y = HAND_M;
+  spanner.parent = crowd.hand(0);
+  spanner.position.y = HAND_M;
   world.track(crowd.object);
   world.track(cowl.object);
   world.track(loose);
@@ -159,27 +159,25 @@ export function createMechanicView(sim, spec, rand) {
     const hand = crowd.hand(0);
     if (mech.can === CAN.FLOAT) {
       toWorld(party.craft, party.side * (party.cfg.FLOAT_X_M + 0.12), mech.canZ, spot);
-      loose.add(can.object);
-      can.object.position.set(0, 0.42, 0);
-      can.object.rotation.set(0, 0, 0);
+      can.parent = loose;
+      can.position.set(0, 0.42, 0);
+      can.rotation.x = 0;
       loose.position.set(spot.x, party.craft.y + party.craft.slope * mech.canZ, spot.z);
       loose.rotation.y = party.craft.yaw;
       return;
     }
-    hand.add(can.object);
+    can.parent = hand;
     const pouring = mech.can === CAN.POURING;
-    can.object.position.set(0, pouring ? HAND_M + 0.12 : HAND_M, pouring ? 0.1 : 0);
-    can.object.rotation.set(pouring ? POUR_TIP_RAD : 0, 0, 0);
+    can.position.set(0, pouring ? HAND_M + 0.12 : HAND_M, pouring ? 0.1 : 0);
+    can.rotation.x = pouring ? POUR_TIP_RAD : 0;
   }
 
   function showKit(dt) {
     showCan();
-    const hand = crowd.hand(0);
-    if (mech.tool && spanner.object.parent !== hand) hand.add(spanner.object);
-    if (!mech.tool && spanner.object.parent) spanner.object.parent.remove(spanner.object);
+    spanner.setEnabled(Boolean(mech.tool));
     cowlOpen += Math.max(-dt / MECHANIC.CLOSE_S, Math.min(dt / MECHANIC.OPEN_S, mech.cowl - cowlOpen));
     cowl.object.position.set(craft.x, craft.y, craft.z);
-    cowl.object.rotation.set(craft.pitch, craft.yaw, 0, 'YXZ');
+    cowl.object.rotation.set(craft.pitch, craft.yaw, 0);
     cowl.set(party.side, cowlOpen);
   }
 
@@ -225,11 +223,7 @@ export function createMechanicView(sim, spec, rand) {
 
   function dispose() {
     if (launchScene) launchScene.dispose();
-    for (const object of [crowd.object, cowl.object, loose]) if (object.parent) object.parent.remove(object);
-    crowd.dispose();
-    can.dispose();
-    spanner.dispose();
-    cowl.dispose();
+    for (const object of [crowd.object, cowl.object, loose]) removeNode(object);
   }
 
   start();

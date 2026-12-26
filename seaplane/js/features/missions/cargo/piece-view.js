@@ -1,6 +1,6 @@
 // What freight looks like: a few cheap painted shapes for each kind of piece (stack-model.js PIECES), a wooden
 // pallet, all in the one vertex-coloured material of the people (paint-view.js), so they add no shader. Each
-// geometry has its origin in the piece's middle, its depth along +z (the way it is carried). THREE only.
+// shape has its origin in the piece's middle, its depth along +z (the way it is carried).
 import { block, createPaint, tube } from '../rescue/paint-view.js';
 import { PIECES } from './stack-model.js';
 
@@ -26,7 +26,7 @@ function carton(paint, s) {
 }
 
 function sack(paint, s) {
-  const lying = new THREE.Matrix4().makeRotationX(Math.PI / 2);
+  const lying = BABYLON.Matrix.RotationX(Math.PI / 2);
   const w = s.widthM / 2;
   const h = s.heightM / 2;
   const d = s.depthM / 2;
@@ -73,15 +73,15 @@ function bundle(paint, s) {
 
 const BUILDERS = Object.freeze({ crate, carton, sack, keg, bottle, case: hardCase, cooler, bundle });
 
-/** The geometry of a kind of piece (stack-model.js PIECES), its middle at the origin. */
-export function pieceGeometry(kind) {
+/** The shape of a kind of piece (stack-model.js PIECES), its middle at the origin. */
+export function pieceShape(kind) {
   const paint = createPaint();
   BUILDERS[kind](paint, PIECES[kind]);
   return paint.build();
 }
 
 /** A pallet `size` ({ widthM, depthM, heightM }), its origin in the middle of its underside (it stands on the deck there). */
-export function palletGeometry(size) {
+export function palletShape(size) {
   const paint = createPaint();
   const top = 0.022;
   const boards = Math.max(3, Math.round(size.widthM / 0.16));

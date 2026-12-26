@@ -4,12 +4,10 @@
 // it. At the end of a fluke-up dive the tail rises clear and the flukes lift. Each roll starts
 // with a blow: a soft plume of spray that rises and drifts away.
 import { BLOW_S, HUMPBACK, ORCA, RENDER_ORDER } from './config.js';
-import { addBox, addFin, addLoft, addQuad, addTriangle, buildGeometry, createKit, createPaintMaterial, linearColor } from './geometry-kit.js';
+import { addBox, addFin, addLoft, addQuad, addTriangle, buildShape, createKit, createPaintMaterial } from './geometry-kit.js';
 import { blowholePosition } from './whale-model.js';
 
-const THREE = globalThis.THREE;
 const BODY_SIDES = 8;
-const BLOW_TEXTURE_PX = 64;
 
 /** Body rings as shares: z of the length (snout at -0.5), half width and half height of the body radius. */
 const BODY_RINGS = [
@@ -45,6 +43,7 @@ const LOOK = {
   /** Otherwise the flukes bend down by this multiple of the body's nose-down pitch. */
   flukeDroopShare: 2.5,
   blow: { color: 0xf2f4f3, opacity: 0.8, widthShare: 0.42, riseS: 0.7, driftMps: 1.2 },
+  plume: [[0, 'rgba(255,255,255,1)'], [0.45, 'rgba(255,255,255,0.55)'], [1, 'rgba(255,255,255,0)']],
 };
 
 function speciesConfig(species) {
@@ -87,21 +86,21 @@ function addEyePatches(kit, color, config, patch) {
 function buildBody(species) {
   const config = speciesConfig(species);
   const look = LOOK[species];
-  const back = linearColor(look.back);
-  const belly = linearColor(look.belly);
+  const back = lin(look.back);
+  const belly = lin(look.belly);
   const kit = createKit();
   addLoft(kit, bodyStations(config), BODY_SIDES, angle => (angle < LOOK.bellyBelowRad ? belly : back));
   addDorsal(kit, back, config, look.dorsal);
   if (look.eyePatch) addEyePatches(kit, belly, config, look.eyePatch);
-  return buildGeometry(kit);
+  return buildShape(kit);
 }
 
 /** Flukes in their own space: the root at the origin, spreading behind (+z), flat in x-z. */
 function buildFlukes(species) {
   const config = speciesConfig(species);
   const look = LOOK[species];
-  const top = linearColor(look.back);
-  const under = linearColor(look.flukeUnder);
+  const top = lin(look.back);
+  const under = lin(look.flukeUnder);
   const halfSpan = (look.flukeSpanShare * config.lengthM) / 2;
   const chord = look.flukeChordShare * config.lengthM;
   const kit = createKit();
@@ -119,22 +118,7 @@ function buildFlukes(species) {
     }
   }
   addTriangle(kit, top, [0, 0.05, -0.3], [0.1, 0, 0.2], [-0.1, 0, 0.2]);
-  return buildGeometry(kit);
-}
-
-function blowTexture() {
-  const canvas = document.createElement('canvas');
-  canvas.width = BLOW_TEXTURE_PX;
-  canvas.height = BLOW_TEXTURE_PX;
-  const g = canvas.getContext('2d');
-  const middle = BLOW_TEXTURE_PX / 2;
-  const plume = g.createRadialGradient(middle, middle * 0.8, 0, middle, middle * 0.8, middle);
-  plume.addColorStop(0, 'rgba(255,255,255,1)');
-  plume.addColorStop(0.45, 'rgba(255,255,255,0.55)');
-  plume.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = plume;
-  g.fillRect(0, 0, BLOW_TEXTURE_PX, BLOW_TEXTURE_PX);
-  return new THREE.CanvasTexture(canvas);
+  return buildShape(kit);
 }
 
 /**
@@ -142,48 +126,33 @@ function blowTexture() {
  * model; update() draws every whale of every pod near enough to be stepped.
  */
 export function createWhaleViews(options) {
-  const world = options.world;
   const detailed = options.quality !== 'fast';
   const material = createPaintMaterial();
-  const blowMap = blowTexture();
-  const geometries = {
-    humpback: { body: buildBody('humpback'), flukes: buildFlukes('humpback') },
-    orca: { body: buildBody('orca'), flukes: buildFlukes('orca') },
+  const kindOfWhale = species => ({ body: patternMesh(buildBody(species), material), flukes: patternMesh(buildFlukes(species), material) });
+  const patterns = {
+    humpback: kindOfWhale('humpback'),
+    orca: kindOfWhale('orca'),
   };
   const shown = new Map();
   const blowhole = { x: 0, z: 0 };
 
   function createWhaleView(species, parts) {
-    const config = speciesConfig(species);
-    const group = new THREE.Group();
-    group.rotation.order = 'YXZ';
-    group.name = 'wildlife:whale';
-    const body = new THREE.Mesh(parts.body, material);
-    body.castShadow = detailed;
-    body.receiveShadow = true;
-    group.add(body);
-    const flukePivot = new THREE.Group();
-    flukePivot.position.z = config.lengthM / 2;
-    flukePivot.add(new THREE.Mesh(parts.flukes, material));
-    group.add(flukePivot);
-    const blowMaterial = new THREE.SpriteMaterial({
-      map: blowMap, color: linearColor(LOOK.blow.color), transparent: true, depthWrite: false, fog: true,
-    });
-    const blow = new THREE.Sprite(blowMaterial);
-    blow.name = 'wildlife:blow';
-    blow.renderOrder = RENDER_ORDER.glow;
-    blow.visible = false;
-    return { group, flukePivot, blow };
+    const body = sameGeometry(parts.body, material, null, { name: 'wildlife:whale', cast: detailed, receive: true });
+    const flukes = sameGeometry(parts.flukes, material, body, { name: 'wildlife:flukes' });
+    flukes.position.z = speciesConfig(species).lengthM / 2; // they hinge where the body ends
+    const mist = unlit({ name: 'blow', map: softDot(LOOK.plume, { up: 0.4 }), color: lin(LOOK.blow.color), seeThrough: true, twoSided: true, depthWrite: false });
+    const blow = sprite(mist, null, { name: 'wildlife:blow', order: RENDER_ORDER.glow });
+    blow.onDisposeObservable.addOnce(() => mist.dispose());
+    blow.setEnabled(false);
+    return { body, flukes, blow };
   }
 
   function add(pod) {
-    const parts = geometries[pod.species] || geometries.humpback;
+    const parts = patterns[pod.species] || patterns.humpback;
     const whales = pod.whales.map(() => createWhaleView(pod.species, parts));
     for (const view of whales) {
-      view.group.userData.entityId = pod.id;
-      view.blow.userData.entityId = pod.id;
-      world.add(view.group);
-      world.scene.add(view.blow);
+      view.body.metadata = { entityId: pod.id };
+      view.blow.metadata = { entityId: pod.id };
     }
     shown.set(pod, whales);
   }
@@ -192,9 +161,8 @@ export function createWhaleViews(options) {
     const whales = shown.get(pod);
     if (!whales) return;
     for (const view of whales) {
-      world.scene.remove(view.group);
-      world.scene.remove(view.blow);
-      view.blow.material.dispose();
+      removeNode(view.body);
+      removeNode(view.blow);
     }
     shown.delete(pod);
   }
@@ -203,7 +171,7 @@ export function createWhaleViews(options) {
     const pose = whale.pose;
     const config = pod.config;
     const visible = pod.near && pose.blowAgeS < BLOW_S;
-    view.blow.visible = visible;
+    view.blow.setEnabled(visible);
     if (!visible) return;
     const age = pose.blowAgeS;
     const rise = Math.min(1, age / LOOK.blow.riseS);
@@ -211,8 +179,8 @@ export function createWhaleViews(options) {
     blowholePosition(pod, whale, blowhole);
     const drift = age * LOOK.blow.driftMps;
     view.blow.position.set(blowhole.x - Math.sin(pose.heading) * drift, height / 2, blowhole.z + Math.cos(pose.heading) * drift);
-    view.blow.scale.set(height * LOOK.blow.widthShare * (1 + age / BLOW_S), height, 1);
-    view.blow.material.opacity = LOOK.blow.opacity * (1 - age / BLOW_S);
+    view.blow.scaling.set(height * LOOK.blow.widthShare * (1 + age / BLOW_S), height, 1);
+    setOpacity(view.blow.material, LOOK.blow.opacity * (1 - age / BLOW_S));
   }
 
   // the flukes bend down to follow the arc as the whale goes under, unless it lifts them
@@ -224,12 +192,12 @@ export function createWhaleViews(options) {
   function placeWhale(view, pod, whale) {
     const pose = whale.pose;
     const visible = pod.near && pose.roll >= 0;
-    view.group.visible = visible;
+    view.body.setEnabled(visible);
     placeBlow(view, pod, whale);
     if (!visible) return;
-    view.group.position.set(pose.bodyX, pose.bodyY + pose.fluke * LOOK.flukeRaiseM, pose.bodyZ);
-    view.group.rotation.set(pose.pitch, -pose.heading, 0);
-    view.flukePivot.rotation.x = flukeAngle(pose);
+    view.body.position.set(pose.bodyX, pose.bodyY + pose.fluke * LOOK.flukeRaiseM, pose.bodyZ);
+    view.body.rotation.set(pose.pitch, -pose.heading, 0);
+    view.flukes.rotation.x = flukeAngle(pose);
   }
 
   function placePod(whales, pod) {
@@ -242,9 +210,8 @@ export function createWhaleViews(options) {
 
   /** A whale and its blow that are never shown, for sim.world.warmUp. */
   function warmUpObjects() {
-    const view = createWhaleView('humpback', geometries.humpback);
-    view.blow.visible = true;
-    return [view.group, view.blow];
+    const view = createWhaleView('humpback', patterns.humpback);
+    return [view.body, view.blow];
   }
 
   return { add, remove, update, warmUpObjects };

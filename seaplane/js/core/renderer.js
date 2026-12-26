@@ -35,6 +35,14 @@ class ViewCamera extends BABYLON.Camera{
   }
   lookAt(x,y,z){if(typeof x==='object')this.aim.set(x.x,x.y,x.z);else this.aim.set(x,y,z);return this;}
   setUp(x,y,z){if(typeof x==='object')this.upVector.set(x.x,x.y,x.z);else this.upVector.set(x,y,z);return this;}
+  /* The view's height (radians) and its width as a share of it. (Babylon.js would take the shape of whatever is being
+     drawn into at the time of asking: a shadow map is square.) */
+  setLens(fov,aspect){
+    const near=this.minZ,far=this.maxZ,r=DEPTH.reversed,m=new BABYLON.Matrix();
+    this.fov=fov;this.aspect=aspect;
+    BABYLON.Matrix.PerspectiveFovRHToRef(fov,aspect,r?far:near,r?near:far,m,true,engine.isNDCHalfZRange,0,r);
+    this.freezeProjectionMatrix(m);this._refreshFrustumPlanes=true;
+  }
   // Unit vector the camera looks along, into out (a Vec3).
   forward(out){return out.set(this.aim.x-this.position.x,this.aim.y-this.position.y,this.aim.z-this.position.z).normalize();}
   // The camera's axes in the world: { right, up, back } (Vec3), as it stands now.
@@ -68,7 +76,7 @@ class ViewCamera extends BABYLON.Camera{
   }
 }
 const camera=new ViewCamera('view',scene);
-camera.fov=60*D2R;camera.minZ=DEPTH.reversed?0.2:1;camera.maxZ=40000;
+camera.minZ=DEPTH.reversed?0.2:1;camera.maxZ=40000;camera.setLens(60*D2R,1);
 scene.activeCamera=camera;
 // Puts the camera somewhere, upright (tests and tools).
 function placeCamera(x,y,z,atX,atY,atZ){camera.position.set(x,y,z);camera.setUp(0,1,0);camera.lookAt(atX,atY,atZ);}

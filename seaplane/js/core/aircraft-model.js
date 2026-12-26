@@ -75,6 +75,8 @@ function wearRegistration(registration,scale){
   return lettering;
 }
 
+// The glow round a lamp far brighter than white: it must fall off fast to stay soft.
+const LAMP_GLOW=[[0,'rgba(255,255,255,1)'],[0.2,'rgba(255,255,255,0.45)'],[0.45,'rgba(255,255,255,0.06)'],[1,'rgba(255,255,255,0)']];
 function buildPlane(){
   const root=group(null,'aircraft'),model=placeNode(group(root,'beaver'),MO);
   const C={white:lin(0xdcdeda),red:lin(0x9e1b1d),gold:lin(0xd29a32),navy:lin(0x1a283a),belly:lin(0xb2b6b8)};
@@ -323,12 +325,10 @@ function buildPlane(){
   // ---------- antennas, lights ----------
   rod(model,new Vec3(0,1.07,0.1),new Vec3(0,1.42,0.35),0.008,dark);
   rod(model,new Vec3(0,1.08,0.9),new Vec3(0,2.12,5.30),0.004,dark); // the aerial wire to the fin
-  const glowTex=(()=>{const c=makeCanvas(64),x=c.getContext('2d');const g=x.createRadialGradient(32,32,0,32,32,32);
-    g.addColorStop(0,'rgba(255,255,255,1)');g.addColorStop(0.2,'rgba(255,255,255,0.55)');g.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=g;x.fillRect(0,0,64,64);return canvasTexture(c,{linear:true,name:'glow'});})();
   // a lamp: a small ball far brighter than white and the glow round it. base: the lamp's own colour
   const mkLightOn=(parent,p,c,size,wide)=>{const base=new BABYLON.Color3(...c);
     const m=placeNode(addMesh(Shape.ball(size,10,8),unlit({name:'lamp',color:base}),parent,{name:'lamp'}),p);
-    const sp=scaleNode(placeNode(sprite(glow({name:'glow',map:glowTex,color:base}),parent,{name:'glow'}),p),wide);return {m,sp,base};};
+    const sp=scaleNode(placeNode(sprite(glow({name:'glow',map:softDot(LAMP_GLOW),color:base}),parent,{name:'glow'}),p),wide);return {m,sp,base};};
   const mkLight=(p,c,size,glow)=>mkLightOn(model,p,c,size,glow);
   const navL=mkLight(new Vec3(-7.33,WY+7.3*dih,-0.75),[6,0.25,0.2],0.035,0.38);
   const navR=mkLight(new Vec3(7.33,WY+7.3*dih,-0.75),[0.2,5,0.7],0.035,0.38);
