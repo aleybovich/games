@@ -502,6 +502,10 @@ export function lookAhead(state, map) {
   for (let i = 0; i < BODY.length; i++) under = Math.max(under, BODY[i][2] - BODY[i][1] - BODY[i][0] * tilt);
   under += spare;
   const over = ROTOR_UP_M + lean + spare;
+  // (over trees the assist leaves room for the hardest bank: the low blade tip hangs under the wheels then, and a
+  // turn can be thrown in faster than a climb)
+  const hardest = Math.min(HELI.MAX_BANK_RAD, Math.atan(speed * HELI.MAX_YAW_RATE_HOVER_RAD / HELI.TURN_G_MS2));
+  const dip = HELI.ROTOR_RADIUS_M * Math.sin(hardest) - ROTOR_UP_M + ROTOR_HALF_THICK_M;
   // (the blades are wide and high, the fuselage narrow and low: a roof beside the way that the blades pass over is
   // in the way only of a fuselage that is over it)
   const bladesLow = ROTOR_UP_M - ROTOR_HALF_THICK_M - lean - spare, narrow = BODY_HALF_M + spare;
@@ -523,7 +527,7 @@ export function lookAhead(state, map) {
         // (a stem stands under its crown: the crown speaks for the tree)
         if (s.soft !== CROWN) continue;
         // a tree's top is ground to the assist, unless the helicopter is already beside it and under its top
-        const wheels = s.y1 + SOLID.OVER_TREES_M + HELI.GEAR_HEIGHT_M;
+        const wheels = s.y1 + SOLID.OVER_TREES_M + Math.max(HELI.GEAR_HEIGHT_M, dip);
         if (tIn <= floorS && !(abreast && heli.y - BELLY_M < s.y1 - 1)) {
           const asks = wheels - give * Math.max(0, tIn - SOLID.WARN_EVERY_S);
           if (asks > ahead.floor) ahead.floor = asks;

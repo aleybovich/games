@@ -262,8 +262,29 @@ test('low over the fields the ground assist takes the trees for ground: hands of
     calls = events.filter(e => e.type === 'radio' && /Obstacle/.test(e.text)).length;
     assert.equal(heli.alive, true, `${speed} m/s: it is over the trees (${heli.causeWhat})`);
     assert.equal(heli.hp, HELI.HP, `${speed} m/s: and untouched`);
-    assert.ok(least > 1 && least < 12, `${speed} m/s: its wheels passed ${least.toFixed(1)} m over the tree`);
+    assert.ok(least > 1 && least < 16, `${speed} m/s: its wheels passed ${least.toFixed(1)} m over the tree`);
     assert.equal(calls, 0, `${speed} m/s: nothing was called`);
+  }
+});
+
+test('weaving low over the fields: banked hard, the low blade tip clears the tree as the wheels do', () => {
+  const tree = findTree(mykolaiv.x, mykolaiv.z - 12000);
+  const { crown } = tree;
+  // a hard weave, started at different distances so the tree is met at every part of it
+  for (const speed of [45, 70]) for (let from = 300; from < 420; from += 15) {
+    const state = quietSim();
+    const heli = airborne(state, map, { x: crown.x, z: crown.z + from, agl: 12, yaw: 0, speed });
+    let most = 0;
+    run(state, map, (from + 150) / speed, (input, _state, i) => {
+      const t = i * STEP_S;
+      input.sx = Math.floor((t + 0.6) / 1.2) % 2 ? -0.9 : 0.9;
+      input.sy = heli.speed < speed ? 0.5 : 0.1;
+      input.lift = clamp((12 - heli.agl) / 6, -1, 1);
+      most = Math.max(most, Math.abs(heli.roll));
+    });
+    assert.ok(most > 0.6, `${speed} m/s from ${from} m: it was banked hard (${most.toFixed(2)} rad)`);
+    assert.equal(heli.alive, true, `${speed} m/s from ${from} m: no blade in the tree (${heli.causeWhat})`);
+    assert.equal(heli.hp, HELI.HP, `${speed} m/s from ${from} m: and untouched`);
   }
 });
 
