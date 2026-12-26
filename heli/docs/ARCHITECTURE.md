@@ -60,7 +60,9 @@ heli/
     moods.js               the weathers: one row of numbers each for the sky, the haze, the light and the grade
     textures.js            generated noise, hash and ground-detail textures, map layers as textures
     shadow.js              the sun's shadows: three.js's shadow pass, and SHADOW_GLSL for the game's own shaders
-    terrain.js             the ground and the water (nested grids, one fragment shader)
+    terrain.js             the ground, and where the water is (nested grids, one fragment shader)
+    water.js               what water looks like: waves, mirror, depth, foam, the rotor's wash (a piece of that shader)
+    wake.js                what is left on the water: a splash's rings, foam, the wakes of boats
     sky.js                 the dome: gradient, sun and glare, moon, stars, towns' glow, high cloud, a closed deck
     clouds.js              the heaped clouds: puffs that face the eye, standing where the cloud field is thick
     scenery.js             trees, buildings, bases, landmarks near the camera: tiles, pools, the frame budget
@@ -439,7 +441,8 @@ name in the table, and that what `setHour` makes of every weather through a day 
 
 - The haze is two layers of the same law (`hazeAmount`): the haze of distance, thinning over
   1,500 m, and mist thinning over 32 m, which therefore lies on the water and the low ground and
-  leaves the steppe standing out of it. Both take the sky's colour toward the horizon. A third
+  leaves the steppe standing out of it (over water it gathers into banks besides: `terrain.js`, from the
+  water's own patches). Both take the sky's colour toward the horizon. A third
   term is the cloud the eye is in (`env.cloudFog`, set by `clouds.js`): it greys out everything
   more than a few hundred metres off, at no cost.
 - `sky.js` draws the dome in one pass: the gradient, the sun's disc (bright enough to bloom) with
@@ -519,7 +522,7 @@ Level 10 is the full picture; read downward, the table is the order things are g
 least loss first. "Cost" is the frame time in a software rasteriser on a 402 × 750 phone, light scenery, as a
 share of level 10, over a town and over fields: real chips differ, the order of size does not.
 
-| level | pixels a CSS pixel | ground | clouds | shadows (texels, reach, edge) | glow | edges | cost | Graphics |
+| level | pixels a CSS pixel | ground, water | clouds | shadows (texels, reach, edge) | glow | edges | cost | Graphics |
 |---|---|---|---|---|---|---|---|---|
 | 10 | 2.0 | full | all | 2048, 450 m, soft | yes | FXAA | 100% | High |
 | 9 | 1.75 | full | all | 2048, 450 m, soft | yes | FXAA | 77%, 79% | High |
@@ -534,13 +537,16 @@ share of level 10, over a town and over fields: real chips differ, the order of 
 
 Level 4 (`BASE_ID`) is exactly the picture the game had on every phone before there were levels (raw edges
 too): phones are known to run it, so a phone starts on nothing heavier, nothing of it is given up before the
-picture is down to it, and the ground's detail and the far clouds go only under it. The smoothed edges come
+picture is down to it, and the detail of the ground and of the water and the far clouds go only under it. The smoothed edges come
 with the next pixels, at level 5. One lever at a time, from level 8: a pixel ratio of 2.0 costs 55% more and
 1.0 saves 45% (the frame's cost goes with the number of pixels, which is why the ratio has six steps and comes
 first); the lite ground (`terrain.js: setGroundDetail`) saves 17 to 21%; no shadows 12% (soft to hard 1 to 2%,
 the smaller and nearer picture 5%); no glow 4%; no FXAA 2.5%. Levels 6 to 8 are within a few per cent of each
 other (the measure itself is good to about three), which the governor's rule about steps that bring nothing
-allows for. What the clouds' lever (`clouds.js: setCloudDetail`) saves goes with how much cloud is in view.
+allows for. What the clouds' lever (`clouds.js: setCloudDetail`) saves goes with how much cloud is in view, and
+what the water's (`water.js: setWaterDetail`, in the ground's column: the two go together) with how much water:
+about a fifth of the frame over open sea or along a wide river. A full screen of open sea with everything on
+costs about nine tenths of a full screen of fields, and is held under it: the land is the dearer of the two.
 
 A device gets the levels as it can show them (`buildLadder`): the ratio is never over the screen's own or over
 2, there is no glow without a float picture, a lever its module does not have (`OPTIONAL_LEVERS`) is at its top
@@ -725,8 +731,67 @@ named copy (`textureLod`); for the detail picture it reads up to 1.5 times sharp
 which stands in for anisotropic filtering (no texture of the ground asks for that). Texture looks per pixel of
 near land with everything on: 23 (4 map layers, the field's middle, 8 noise, 4 hash, 2 detail, 3 cloud, 1 shadow
 or 4 on the soft setting), one more in a town and one beside a road; 19 beyond 2.5 km; 18 on the lite ground;
-18 on open water (the map, 5 noise, cloud and shadow, 5 of the water's own); and one whole-number look at the
-roads' table on land (more only beside a road).
+on open water the map's 4, 5 noise, cloud and shadow and up to 7 of the water's own (below); and one
+whole-number look at the roads' table on land (more only beside a road).
+
+**Water** is `water.js`: `WATER_GLSL` is a piece of the ground's fragment shader (`waterAt`, called where the
+water share says water), with its own uniforms (`waterUniforms`, written once a frame by `updateWater`). The
+surface stays the flat one the simulation has; the waves are only the way it faces, so nothing in `js/model/`
+knows of them.
+
+- *Waves.* `waveBytes()` makes one repeating picture of a wind-blown surface at the start (64 plain waves of
+  every length, most running with the wind): its height, the two slopes of that height, and where a crest is
+  high and steep enough to break. The shader lays it three times (53 m, 89 m at another angle, 6.7 m for the
+  ripples near the eye), each running downwind at its own speed, and adds three long sines of swell on the open
+  sea. What a pixel is too big to show of all this is kept as a number (the hidden roughness), and the light
+  uses both. The weather sets the wind (`moods.js`: `wind` in m/s, `windFrom`), and `seaState(wind)` makes of
+  it the waves' steepness, the swell, how much of the water lies glassy between gusts, how dull the mirror is
+  and from what height crests break: a still misty morning is glass with a low swell, 9 m/s under the overcast
+  is steep and white-capped. Water in the lee of a shore and up a river lies quieter.
+- *No large numbers.* The patterns are not looked up at world metres times seconds. The vertex shader hands on
+  the point counted from an anchor (`uWaveFrom`: the eye, snapped to 1,024 m, so the difference is exact), and
+  `updateWater` works out in full precision where the anchor lies in each pattern, less how far the pattern has
+  run, and sends only the fraction. The swell's phases come wrapped to one turn the same way.
+- *Light.* The sky's own colour is mirrored along the reflected ray (`waterSky`: `skyBase` with its powers
+  written out), by Fresnel, rougher water mirroring a higher and so bluer sky; the heaped clouds are mirrored
+  from the cloud field where the flat water's mirror line meets their layer, as soft as the frame's waves make
+  them (one level for the whole frame, from `updateWater`: a level that jumped from pixel to pixel was a third
+  of the water's cost in the software rasteriser). The sun's path, and the moon's, is the share of the hidden
+  slopes that face just right (a bell over them, centred on the slope the pixel shows), so it glitters near the
+  eye and shines far off, widens with the wind, and is nothing under a closed sky (`SUN_SHOWS`). Far out the
+  water goes back to a plain mirror, so the sea meets the sky's horizon colour without a line. Nothing
+  that stands by the water is mirrored in it; where a bridge, a quay, a wood or a hull casts its shadow the
+  mirror is darkened instead, the shadow standing in for the image.
+- *Depth and silt.* There is no sea bed in the map. Depth is taken from the distance to the shore that the
+  height picture already carries for water cells (40 m steps, in the normal picture's blue), with the water
+  share's own ragged edge for the last sixty metres and the 260 to 410 m ground noise breaking it into bars and
+  shoals; sand or reed on the land beside it (a coarse copy of `cover2`) tints the shallows. How far a cell
+  lies from the open sea *by water* is worked out once at the start (`inlandBytes`, a flood from the deep sea
+  through the water cells; the normal picture's alpha): 0 is the sea, blue-green; the limans are greener; the
+  Dnipro, the Bug and every closed water are olive-brown with silt. At the very edge the bottom shows, and the
+  land's last metres are painted wet.
+- *Foam.* A lapping line at every bank; lines of surf running in on an open beach; whitecaps where the wave
+  picture says a crest breaks, from about 4 m/s of wind; all broken into lace by a grain. From far off, where
+  a whitecap or a surf line is smaller than a pixel, their mean.
+- *The helicopter.* Under a low hover the water is pressed flat in a disc, with a white ring where the wash
+  turns outward, ripples running out and streaks blown from it, weaker with height and gone at 30 m
+  (`setWaterWash`, from `views.js`: the rotor's speed, and nothing at flying speed). The spray is `fx.js`'s.
+- *Night.* A town's lights lie on the water as streaks drawn out toward the eye: the built-up share of the map a
+  little way beyond the pixel (nearer the lamps the higher the eye), broken by the waves, fading away from the
+  shore.
+- *The lever.* `setWaterDetail(0)` is the plain water of the picture's lowest levels: one lay of the wave
+  picture, no swell, no gusts, the sky mirrored without its clouds, the foam's grain from the ground's noise,
+  only a lighter band for the shallows, no town lights. A uniform with real branches, like the ground's.
+- *Looks.* With everything on: 3 of the wave picture (the ripples only near), 2 of the cloud field, the foam's
+  grain where there is foam, the cover beside a shoal; 3 more by night near a town. Plain: 1. Every one names
+  its copy (`textureLod`), since all of it runs inside the ground's branch for water.
+
+`wake.js` lays what things leave on the water over it: a pool of flat patches, each written once and grown and
+faded in the vertex shader. `splashMark` (from `fx.js`: a burst of gunfire that ends in the water, anything that
+blows up in it) leaves rings running out, and for a blast a second set and a patch of foam that outlasts them;
+`boatWake` (from `views.js`, every frame for a boat under way) draws a wake as long as the boat is fast: two
+feathered arms at the angle every wake has, churned water between. They lie a hand above the water and are
+drawn a little nearer (polygon offset), so the two never fight for a pixel.
 
 **Roads and railways** (`model/roads.js`, `map.roads`). The lines of `lines.json` are laid on the ground with
 their corners rounded into short pieces (about 3,700 of them), and a table of cells some 250 m a side lists the

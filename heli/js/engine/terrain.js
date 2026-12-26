@@ -6,9 +6,10 @@ import { gfx } from './gfx.js';
 import { ENV_GLSL, CLOUD_GLSL, envUniform } from './env.js';
 import { textures, mapTexture } from './textures.js';
 import { SHADOW_GLSL, shadowUniforms } from './shadow.js';
+import { WATER_GLSL, waterUniforms, initWater, updateWater, inlandBytes } from './water.js';
 import { SHADOW_CASTER_M } from '../model/shadow-fit.js';
 import { GRID_W, GRID_H, WORLD_W_M, WORLD_H_M, CELL_X_M, CELL_Z_M } from '../model/geo.js';
-import { HEIGHT_OFFSET_M, HEIGHT_STEPS_PER_M } from '../model/mapdata.js';
+import { HEIGHT_OFFSET_M, HEIGHT_STEPS_PER_M, COVER } from '../model/mapdata.js';
 import {
   ROAD_GRID_W, ROAD_GRID_H, ROAD_LIST_W, ROAD_REACH_M, ROAD_HALF_M, ROAD_SHOULDER_M, ROAD_VERGE_M, RAIL_BED_HALF_M, RAIL_VERGE_M,
   RAIL_GAUGE_HALF_M, ROADSIDE_M, ROADSIDE_HALF_M, ROADSIDE_CHUNK_M, ROADSIDE_SHARE, ROADS_GLSL,
@@ -36,7 +37,9 @@ const float = v => (Number.isInteger(v) ? v.toFixed(1) : String(v));
 const VERTEX = /* glsl */`
 uniform sampler2D tHeight;
 uniform vec4 uGrid;      // cell size, origin x, origin z, half the cell count
+uniform vec2 uWaveFrom;  // the point near the eye that the water's waves are counted from (water.js)
 varying vec3 vWorld;
+varying vec2 vWave;
 const vec2 GRID=vec2(${float(GRID_W)},${float(GRID_H)});
 const vec2 WORLD=vec2(${float(WORLD_W_M)},${float(WORLD_H_M)});
 float texel(vec2 ij){
@@ -55,6 +58,10 @@ void main(){
   g-=fract(g*0.5)*2.0*k;
   vec2 xz=uGrid.yz+g*uGrid.x;
   vWorld=vec3(xz.x,heightAt(xz),xz.y);
+  // the same point counted from near the eye. Both origins are whole numbers of metres, so their difference is
+  // exact, and what is left is small: 100 km from the map's middle a world coordinate is good to a centimetre,
+  // which is a whole texel of the finest ripples
+  vWave=(uGrid.yz-uWaveFrom)+g*uGrid.x;
   gl_Position=projectionMatrix*viewMatrix*vec4(vWorld,1.0);
 }`;
 
@@ -67,6 +74,7 @@ uniform float uDetail;   // 1: everything; 0: the lite ground (setGroundDetail)
 uniform vec4 uInner;     // the finer ring's kept square: centre x, z, half size (negative: none)
 uniform vec4 uOuter;     // this ring's kept square
 varying vec3 vWorld;
+varying vec2 vWave;
 ${ENV_GLSL}
 ${CLOUD_GLSL}
 ${SHADOW_GLSL}
@@ -99,6 +107,7 @@ vec4 lookIn(sampler2D picture,vec2 uv,vec2 gx,vec2 gy,float size,float sharp){
 vec4 twiceIn(vec2 p,float a,float b,vec2 gx,vec2 gy){
   return clamp((lookIn(tNoise,p/a,gx/a,gy/a,256.0,1.0)+lookIn(tNoise,TURN*p/b+0.37,gx/b,gy/b,256.0,1.0)-1.0)*0.72+0.5,0.0,1.0);
 }
+${WATER_GLSL}
 vec3 cropColor(float h){
   vec3 c=lin(vec3(0.79,0.71,0.47));                         // wheat stubble
   c=mix(c,lin(vec3(0.56,0.51,0.28)),step(0.24,h));           // ripe sunflower
@@ -156,7 +165,7 @@ void main(){
 
   // ---- what land and water both need. Everything the chip must compare with the next pixel (how much ground a
   // pixel covers, the looks at pictures with automatic sharpness) is done here, before the branches.
-  vec2 wx=dFdx(vWorld.xz),wy=dFdy(vWorld.xz);
+  vec2 wx=dFdx(vWave),wy=dFdy(vWave);
   float nearK=1.0-smoothstep(300.0,2500.0,dist);
   vec2 underCloud=vWorld.xz+SUN_DIR.xz/SUN_DIR.y*(CLOUD_ALT-vWorld.y);
   float cloud;
@@ -164,7 +173,8 @@ void main(){
   float sunlit=1.0-0.78*cloud;
   // real shadows near the camera (shadow.js)
   float cover;
-  sunlit*=sunShadow(vWorld,vec3(0.0,1.0,0.0),0.0,0.03,cover);
+  float unshaded=sunShadow(vWorld,vec3(0.0,1.0,0.0),0.0,0.03,cover);
+  sunlit*=unshaded;
   // beyond them the helicopter still has a shadow: a soft disc under the rotor, sharper the lower it flies. So it
   // has above the height the shadow picture reaches up to, where the real one stops.
   vec3 toHeli=HELI_POS-vWorld;
@@ -420,6 +430,9 @@ void main(){
     land=mix(land,mix(lin(vec3(0.33,0.22,0.17)),lin(vec3(0.62,0.62,0.64)),0.55),steel);
   }
 
+  // the last metres before the water are wet: sand and mud are darker where the waves reach
+  land*=1.0-0.42*smoothstep(0.41,0.5,w);
+
   // light on the land
   vec2 slope=(nr.rg-0.5)*${float(SLOPE_RANGE * 2)};
   // furrows turn their sides to a low sun
@@ -435,36 +448,15 @@ void main(){
   col=land*light+lamps;
   }
 
-  // ---- water
-  if(water>0.001){
-    vec2 flow=vec2(TIME*1.3,TIME*0.9);
-    vec4 wa=texture2D(tNoise,(vWorld.xz+flow*3.0)/47.0)*0.5+texture2D(tNoise,TURN*(vWorld.xz-flow*2.0)/83.0)*0.5;
-    vec4 wb=texture2D(tNoise,TURN*(vWorld.xz-flow*2.0)/13.0+0.31);
-    vec4 wc=twice(vWorld.xz+flow.yx*9.0,370.0,1130.0);
-    // gusts: patches of rougher and smoother water, kilometres across
-    float gust=0.55+0.9*n1.r*wc.r;
-    float chop=0.26*(0.35+0.65*smoothstep(0.0,0.12,nr.b))*gust;
-    // each size of wave fades out before its repeats could draw a grid on the far water
-    float fineK=1.0-smoothstep(120.0,700.0,dist),midK=1.0-smoothstep(500.0,3200.0,dist);
-    vec2 ripple=(wa.gb-0.5)*midK+(wb.gb-0.5)*fineK;
-    vec3 Nw=normalize(vec3(ripple.x*chop+(wc.g-0.5)*0.13,1.0,ripple.y*chop+(wc.b-0.5)*0.13));
-    float fres=0.02+0.98*pow(1.0-max(dot(V,Nw),0.0),5.0);
-    vec3 R=reflect(-V,Nw);
-    R.y=abs(R.y);
-    vec3 refl=skyBase(R)*(1.0-0.35*cloud);
-    float depth=smoothstep(0.0,0.05,nr.b);
-    vec3 shallow=mix(lin(vec3(0.28,0.42,0.34)),lin(vec3(0.20,0.47,0.50)),smoothstep(0.02,0.3,nr.b));
-    vec3 body=mix(shallow,lin(vec3(0.05,0.17,0.27)),depth)*(AMB_SKY*1.4+SUN_COL*0.16*sunlit);
-    vec3 Hh=normalize(V+SUN_DIR);
-    // the glitter path; the moon's is fainter than its light would make it, or the night exposure burns it white
-    float glint=(pow(max(dot(Nw,Hh),0.0),260.0)*9.0+pow(max(dot(Nw,Hh),0.0),40.0)*0.25)*mix(1.0,0.22,NIGHT);
-    vec3 sea=mix(body,refl,fres)+SUN_COL*glint*sunlit*SUN_SHOWS;
-    // a line of foam where waves meet the shore
-    float lap=(1.0-smoothstep(0.5,0.5+wEdge*2.0+0.035,w))*smoothstep(0.35,0.75,wa.r+0.25*sin(TIME*0.7+wc.r*20.0));
-    sea=mix(sea,vec3(0.85)*(AMB_SKY*1.6+SUN_COL*0.6*sunlit),lap*0.55*nearK);
-    col=mix(col,sea,water);
-  }
+  // ---- water (water.js)
+  float mist=0.5;
+  if(water>0.001)col=mix(col,waterAt(vWorld,vWave,V,dist,wx,wy,uv,w,nr,n1,n2,n3,sunlit,unshaded,cloud,mist),water);
   col=applyHaze(col,vWorld);
+  // on a misty morning the mist lies on the water in banks, thicker than over the land
+  if(MIST_DENSITY>0.0&&water>0.001){
+    float bank=smoothstep(0.40,0.68,mist)*water*min(MIST_DENSITY*${float(900)},1.0)*(1.0-exp(-dist*0.0011));
+    col=mix(col,hazeColor(-V),bank*0.6);
+  }
   gl_FragColor=vec4(col,1.0);
 }`;
 
@@ -487,10 +479,14 @@ function ringGeometry(cells) {
   return geometry;
 }
 
-/** Slopes of the ground (and how far each water cell is from the shore) as a smooth picture for the lighting. */
+/**
+ * Slopes of the ground as a smooth picture for the lighting, and for the water how far each cell is from the shore
+ * (blue) and how far from the open sea by water (alpha: water.js).
+ */
 function normalBytes(map) {
   const bytes = new Uint8Array(GRID_W * GRID_H * 4);
   const h = map.h;
+  const inland = inlandBytes(map.layers[COVER.water], map.shoreDepth);
   for (let z = 0; z < GRID_H; z++) {
     const zn = z > 0 ? z - 1 : z, zs = z < GRID_H - 1 ? z + 1 : z;
     for (let x = 0; x < GRID_W; x++) {
@@ -501,7 +497,7 @@ function normalBytes(map) {
       bytes[i] = Math.max(0, Math.min(255, Math.round((sx / (SLOPE_RANGE * 2) + 0.5) * 255)));
       bytes[i + 1] = Math.max(0, Math.min(255, Math.round((sz / (SLOPE_RANGE * 2) + 0.5) * 255)));
       bytes[i + 2] = map.shoreDepth[z * GRID_W + x];
-      bytes[i + 3] = 255;
+      bytes[i + 3] = inland[z * GRID_W + x];
     }
   }
   return bytes;
@@ -535,6 +531,7 @@ export function initTerrain(map, quality, streets = null) {
   levelSpec = LEVELS[quality] || LEVELS.high;
   const pictures = map.pictures;
   const roads = roadTextures(map.roads);
+  initWater();
   const shared = {
     tRoadCells: { value: roads.cells }, tRoadList: { value: roads.list }, uDetail: groundDetail, tTurns: { value: turnTexture(streets) },
     tHeight: { value: mapTexture(pictures.height, GRID_W, GRID_H, false) },
@@ -542,7 +539,7 @@ export function initTerrain(map, quality, streets = null) {
     tCover2: { value: mapTexture(pictures.cover2, GRID_W, GRID_H, true) },
     tAux: { value: mapTexture(pictures.aux, GRID_W, GRID_H, true) },
     tNormal: { value: mapTexture(normalBytes(map), GRID_W, GRID_H, true) },
-    tNoise: { value: textures.noise }, tHash: { value: textures.hash }, tDetail: { value: textures.detail }, uEnv: envUniform(), ...shadowUniforms,
+    tNoise: { value: textures.noise }, tHash: { value: textures.hash }, tDetail: { value: textures.detail }, uEnv: envUniform(), ...shadowUniforms, ...waterUniforms,
   };
   const geometry = ringGeometry(levelSpec.cells);
   for (let level = 0; level < levelSpec.count; level++) {
@@ -570,6 +567,7 @@ export function setGroundDetail(level) {
 /** Centres every ring on the camera, each snapped to its own grid so the ground never swims. */
 export function updateTerrain() {
   const eye = gfx.camera.position;
+  updateWater(eye);
   const { cells, finestM, count } = levelSpec;
   const half = cells / 2;
   let innerX = 0, innerZ = 0, innerHalf = -1;

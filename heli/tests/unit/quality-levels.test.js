@@ -72,10 +72,10 @@ test('Low is the picture a phone always had, held; High is the levels with every
   assert.deepEqual(boundsFor(ladder, 'auto'), { min: 0, max: 9 });
   assert.deepEqual(boundsFor(ladder, 'low'), { min: BASE_ID, max: BASE_ID });
   assert.deepEqual(boundsFor(ladder, 'high'), { min: HIGH_FROM_ID, max: 9 });
-  // the old 'low' was 1.1 pixels, the whole ground and all the clouds, hard shadows of 1024 texels over 620 m, no
+  // the old 'low' was 1.1 pixels, the whole ground (the water with it) and all the clouds, hard shadows of 1024 texels over 620 m, no
   // glow and no smoothed edges: Low is that exactly, so a phone that ran it starts on nothing heavier
   const low = ladder[BASE_ID];
-  assert.deepEqual({ ...low, id: 0 }, { id: 0, ratio: 1.1, ground: 1, clouds: 1, shadows: { mapSize: 1024, rangeM: 620, soft: false }, bloom: false, fxaa: false });
+  assert.deepEqual({ ...low, id: 0 }, { id: 0, ratio: 1.1, ground: 1, water: 1, clouds: 1, shadows: { mapSize: 1024, rangeM: 620, soft: false }, bloom: false, fxaa: false });
   // the smoothed edges come with the next pixels, and are not what is given up last
   assert.ok(ladder[BASE_ID + 1].fxaa && ladder[BASE_ID + 1].ratio > low.ratio);
   for (let i = 0; i < BASE_ID; i++) assert.ok(!ladder[i].fxaa);
@@ -189,18 +189,22 @@ test('the full scenery is marked before it is built, and a page that was killed 
   assert.deepEqual([plan.preference, plan.build, plan.heavy, plan.died], ['high', 'high', 'trying', false]);
 });
 
-test('the far clouds and the ground\'s detail are given up together, under the picture phones always had', () => {
+test('the far clouds and the detail of the ground and of the water are given up together, under the picture phones always had', () => {
   const ladder = buildLadder(PHONE);
   assert.deepEqual(ladder.map(level => level.clouds), [0, 0, 0, 1, 1, 1, 1, 1, 1, 1]);
   assert.deepEqual(ladder.map(level => level.ground), [0, 0, 0, 1, 1, 1, 1, 1, 1, 1]);
-  assert.ok(ladder[BASE_ID].clouds === 1 && ladder[BASE_ID].ground === 1);
+  assert.deepEqual(ladder.map(level => level.water), [0, 0, 0, 1, 1, 1, 1, 1, 1, 1]);
+  assert.ok(ladder[BASE_ID].clouds === 1 && ladder[BASE_ID].ground === 1 && ladder[BASE_ID].water === 1);
+  // a build whose water has no lever has the full water at every level, and still the ground's lever
+  const noWater = buildLadder({ ...PHONE, levers: OPTIONAL_LEVERS.filter(name => name !== 'water') });
+  assert.ok(noWater.every(level => level.water === 1) && noWater.some(level => level.ground === 0));
 });
 
 test('a level says what it is in plain words', () => {
   const ladder = buildLadder(PHONE);
   assert.equal(levelWords(ladder[9]), '2× pixels, fine ground, soft shadows to 450 m, glow, smooth edges');
-  assert.equal(levelWords(ladder[0]), '1× pixels, plain ground, fewer clouds, no shadows, raw edges');
-  assert.equal(levelWords(ladder[2]), '1.1× pixels, plain ground, fewer clouds, hard shadows to 310 m, raw edges');
+  assert.equal(levelWords(ladder[0]), '1× pixels, plain ground, plain water, fewer clouds, no shadows, raw edges');
+  assert.equal(levelWords(ladder[2]), '1.1× pixels, plain ground, plain water, fewer clouds, hard shadows to 310 m, raw edges');
   assert.equal(levelWords(ladder[BASE_ID]), '1.1× pixels, fine ground, hard shadows to 310 m, raw edges');
   assert.equal(levelWords(ladder[BASE_ID + 1]), '1.3× pixels, fine ground, hard shadows to 310 m, smooth edges');
 });

@@ -32,6 +32,9 @@ test('every weather is a whole row: shares from 0 to 1, factors and colours that
     // the helicopter climbs to 4,500 m: the bases are where it can fly under them, and over them
     assert.ok(mood.baseM >= 800 && mood.baseM <= 3500, `${name}.baseM`);
     assert.ok(mood.exposure >= 0.7 && mood.saturation >= 0.6, name);
+    // the wind over the water: from a still morning to a stiff breeze, never a gale (the helicopter feels none of it)
+    assert.ok(mood.wind >= 0 && mood.wind <= 12, `${name}.wind`);
+    assert.ok(mood.windFrom >= 0 && mood.windFrom < 360, `${name}.windFrom`);
   }
 });
 
