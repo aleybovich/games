@@ -308,3 +308,40 @@ test('before the first step of a sortie the ground round the start and along the
   }
 });
 
+test('a burnt-out block is burnt out on the far skyline too: as low as the simulation has left it, and dark', () => {
+  const town = TOWNS.find(t => t.name === 'Odesa');
+  const size = TILE_M * 2, x0 = Math.floor(town.x / size) * size, z0 = Math.floor(town.z / size) * size;
+  const boxes = () => {
+    planter.skyline(x0, z0, x0 + size, z0 + size, batch);
+    const list = [];
+    for (let i = 0; i < batch.n; i++) list.push({ x: batch.x[i], z: batch.z[i], h: batch.h[i], r: batch.r[i] });
+    return list;
+  };
+  const whole = boxes();
+  assert.ok(whole.length > 5, 'the quarter has a skyline');
+  // the tallest box that stands on a lot of the simulation's
+  const out = [];
+  const tall = whole.slice().sort((a, b) => b.h - a.h).find(box => sim.near(null, box.x, box.z, 2, out).some(s => s.own && s.own.lot));
+  assert.ok(tall, 'found a tall building on the skyline');
+  const lot = out.find(s => s.own && s.own.lot).own;
+  const standing = Math.max(...sim.lotSolids(null, lot.x, lot.z, []).map(s => s.y1));
+  planter.setRuins([lot.lot]);
+  const after = boxes();
+  planter.setRuins([]);
+  assert.equal(after.length, whole.length);
+  let changed = 0;
+  for (let i = 0; i < whole.length; i++) {
+    if (after[i].h === whole[i].h && after[i].r === whole[i].r) continue;
+    changed++;
+    assert.ok(Math.hypot(after[i].x - lot.x, after[i].z - lot.z) < 100, 'only the burnt lot changed');
+    assert.ok(after[i].h < whole[i].h * 0.7 && after[i].r < whole[i].r * 0.5, 'its box is lower and darker');
+  }
+  assert.ok(changed >= 1, 'the burnt block changed on the skyline');
+  // and it is about as high as what the simulation has left standing there
+  const state = { ruins: { mark: 1, list: [{ lot: lot.lot, x: lot.x, y: lot.y, z: lot.z, h: 5, t: 0 }] }, felled: { mark: 0, list: [] }, assets: [] };
+  const left = Math.max(...sim.lotSolids(state, lot.x, lot.z, []).map(s => s.y1));
+  assert.ok(left < standing, 'the simulation has it lower too');
+  const box = after.find((one, i) => one.h !== whole[i].h && Math.hypot(one.x - tall.x, one.z - tall.z) < 1);
+  assert.ok(box && Math.abs(lot.y + box.h - left) < 8, `the box stands ${(lot.y + (box ? box.h : 0) - left).toFixed(1)} m off what is left`);
+});
+

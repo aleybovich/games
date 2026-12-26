@@ -67,7 +67,7 @@ export function createPlanter(map, streets) {
     return batch;
   }
   function addFarBox(rec, i, x, z, yaw, halfX, halfZ, top, part) {
-    let y = 0, seed = 0, grid = 0;
+    let y = 0, seed = 0, grid = 0, tone = 1, share = 1;
     if (i < 0) {
       // a street's row of old houses as one box, in a colour of its own
       buildingColor(KIND.oldRow, cellHash(rec.bu * 4 + part, rec.bv, SALT_ROW), colour);
@@ -79,10 +79,13 @@ export function createPlanter(map, streets) {
       y = rec.y[i];
       // the building's own number, and for a block of flats its own windows: the box shows what the building shows
       seed = seedAt(rec.x_[i], rec.z_[i]);
-      if (part === 0) grid = farGridOf(rec.kind[i]);
+      // a burnt-out building is on the skyline what it is close by: as low as the simulation has left it, black,
+      // and no window lit (a row of old houses is one box for many lots, and stays)
+      if (ruined.size > 0 && ruined.has(lotKey(rec.x_[i], rec.z_[i]))) { tone = SOOT; share = RUIN_SHARE; }
+      else if (part === 0) grid = farGridOf(rec.kind[i]);
     }
-    put(filling, 0, x, y - FAR_FOOT_M, z, top - FAR_INSET_M + FAR_FOOT_M, inset(halfX), yaw,
-      colour[0], colour[1] + SEED_STEP * seed, colour[2] + GRID_STEP * grid, inset(halfZ));
+    put(filling, 0, x, y - FAR_FOOT_M, z, (top - FAR_INSET_M) * share + FAR_FOOT_M, inset(halfX), yaw,
+      colour[0] * tone, colour[1] * tone + SEED_STEP * seed, colour[2] * tone + GRID_STEP * grid, inset(halfZ));
   }
   /** The far view of the same towns: a box for each tall building in the box of ground (one quarter of streets). */
   function skyline(x0, z0, x1, z1, batch) {
