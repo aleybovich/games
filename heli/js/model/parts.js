@@ -136,6 +136,84 @@ export function boundsOf(list) {
   return bounds;
 }
 
+// ---- a list cut into strips (a building put together bay by bay: model/buildings.js)
+
+const CUT_MIN_M = 0.75;               // a part that reaches less than this past a cut is not cut there: it stays whole
+export const OPEN = { low: [1, 4], high: [2, 8], from: 16, to: 32 };   // a part's `open`: the sides lost to a cut, by axis (x, y)
+
+/** A flat sheet's corners with what lies beyond `at` along `axis` cut away (keep: +1 what is higher, -1 what is lower). */
+function clipSheet(points, axis, at, keep) {
+  const out = [];
+  for (let k = 0; k < points.length; k++) {
+    const a = points[k], b = points[(k + 1) % points.length];
+    const da = (a[axis] - at) * keep, db = (b[axis] - at) * keep;
+    if (da >= 0) out.push(a);
+    if ((da > 0 && db < 0) || (da < 0 && db > 0)) {
+      const t = da / (da - db);
+      out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]);
+    }
+  }
+  return out;
+}
+
+/**
+ * Cuts a list across one axis (0: x, 1: y) at the heights or places `cuts` (rising) into cuts.length + 1 lists: what
+ * lies before the first cut, between each two, and beyond the last. A square-on box, a flat sheet and a bar that
+ * runs along the axis are cut in two where a cut goes through them, and the two new sides are marked open (they
+ * are never drawn: the next strip's piece stands against them); anything else, and anything that reaches less
+ * than CUT_MIN_M past a cut, stays whole in the strip its middle is in. origins: for each strip, where its own
+ * zero is along the axis (every part of the strip is moved back by that much).
+ */
+export function cutParts(list, axis, cuts, origins) {
+  const strips = origins.map(() => []);
+  const stripAt = v => {
+    let k = 0;
+    while (k < cuts.length && cuts[k] <= v) k++;
+    return k;
+  };
+  const moved = (p, by) => { const q = [p[0], p[1], p[2]]; q[axis] -= by; return q; };
+  for (const part of list) {
+    let a = Infinity, b = -Infinity;
+    for (const p of cornersOfPart(part)) { a = Math.min(a, p[axis]); b = Math.max(b, p[axis]); }
+    const along = part.shape === 'cyl' && [0, 1, 2].every(k => k === axis || Math.abs(part.from[k] - part.to[k]) < 1e-9);
+    const whole = (part.shape === 'box' && part.yaw) || (part.shape === 'cyl' && !along);
+    const inner = whole ? [] : cuts.filter(v => v > a + CUT_MIN_M && v < b - CUT_MIN_M);
+    const edges = [a, ...inner, b];
+    for (let k = 0; k + 1 < edges.length; k++) {
+      const lo = edges[k], hi = edges[k + 1], at = stripAt((lo + hi) / 2), by = origins[at];
+      const lowCut = k > 0, highCut = k + 2 < edges.length;
+      let piece = null;
+      if (part.shape === 'box') {
+        piece = { ...part, at: moved(part.at, by), size: part.size.slice() };
+        if (lowCut || highCut) {
+          piece.at[axis] = (lo + hi) / 2 - by;
+          piece.size[axis] = hi - lo;
+          piece.open = (part.open || 0) | (lowCut ? OPEN.low[axis] : 0) | (highCut ? OPEN.high[axis] : 0);
+        }
+      } else if (part.shape === 'face') {
+        let points = part.points;
+        if (lowCut) points = clipSheet(points, axis, lo, 1);
+        if (highCut) points = clipSheet(points, axis, hi, -1);
+        if (points.length < 3) continue;
+        piece = { ...part, points: points.map(p => moved(p, by)) };
+      } else {
+        const from = part.from.slice(), to = part.to.slice();
+        let open = part.open || 0;
+        if (lowCut || highCut) {
+          const up = to[axis] > from[axis];
+          const low = up ? from : to, high = up ? to : from;
+          if (lowCut) { low[axis] = lo; open |= up ? OPEN.from : OPEN.to; }
+          if (highCut) { high[axis] = hi; open |= up ? OPEN.to : OPEN.from; }
+        }
+        piece = { ...part, from: moved(from, by), to: moved(to, by), open };
+      }
+      delete piece.filed;
+      strips[at].push(piece);
+    }
+  }
+  return strips;
+}
+
 // ---- from parts to corners and faces
 
 const squareBox = part => {
@@ -205,6 +283,9 @@ function buried(strips, self, axis, at, dir, a0, a1, b0, b1) {
   return true;
 }
 
+/** True when a point by a building's walls is on one of the two long ones (front or back), not on an end. */
+const onLongWall = (x, z, rooms) => Math.abs(z) - rooms.halfZ >= Math.abs(x) - rooms.halfX;
+
 /**
  * Which room a pane (or a painted balcony) belongs to, as two whole numbers: the bay along its wall, counted from
  * the wall's left end seen from outside, and the storey. rooms: { halfX, halfZ, bayM, storeyM, plinthM }: the walls
@@ -213,7 +294,7 @@ function buried(strips, self, axis, at, dir, a0, a1, b0, b1) {
  */
 export function roomOf(x, y, z, rooms) {
   const storey = Math.max(0, Math.floor((y - rooms.plinthM) / rooms.storeyM));
-  const onLong = Math.abs(z) - rooms.halfZ >= Math.abs(x) - rooms.halfX;
+  const onLong = onLongWall(x, z, rooms);
   let from = 0;
   if (onLong) from = z > 0 ? x + rooms.halfX : rooms.halfX - x;
   else from = x > 0 ? rooms.halfZ - z : z + rooms.halfZ;
@@ -228,7 +309,8 @@ export function roomOf(x, y, z, rooms) {
  * rule (all optional): { rooms: see roomOf; washes: [[colour, ...], ...] up to three lists of colours, the parts
  * of each list one wash (the shape's wall, roof, trim: engine/scenery-parts.js tints them per building); paints:
  * [colour, ...] the parts painted by their room; turned: true stands the entrance to -z, as the game's buildings
- * face; at: [x, z] moves it there afterwards; only: [tag, ...] the tags taken (left out: all) }.
+ * face; at: [x, z] moves it there afterwards; only: [tag, ...] the tags taken (left out: all); strip: the list is
+ * one bay of a building put together from strips (cutParts): see below }.
  * Returns { position: Float32Array (x, y, z), normal: Int8Array (x, y, z, 0: each -127..127), colour: Uint8Array
  * (r, g, b, group), room: Int16Array (bay, storey), index: Uint32Array, vertices, triangles }.
  */
@@ -265,13 +347,13 @@ export function meshOf(list, rule = {}) {
       if (c[0][1] > GROUND_M) flat([c[0], c[4], c[5], c[1]], [0, -1, 0]);
       return;
     }
-    const self = part.filed, [x0, y0, z0, x1, y1, z1] = self;
-    if (!buried(strips, self, 0, x1, 1, y0, y1, z0, z1)) flat([[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]], [1, 0, 0]);
-    if (!buried(strips, self, 0, x0, -1, y0, y1, z0, z1)) flat([[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]], [-1, 0, 0]);
+    const self = part.filed, [x0, y0, z0, x1, y1, z1] = self, open = part.open || 0;
+    if (!(open & OPEN.high[0]) && !buried(strips, self, 0, x1, 1, y0, y1, z0, z1)) flat([[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]], [1, 0, 0]);
+    if (!(open & OPEN.low[0]) && !buried(strips, self, 0, x0, -1, y0, y1, z0, z1)) flat([[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]], [-1, 0, 0]);
     if (!buried(strips, self, 2, z1, 1, x0, x1, y0, y1)) flat([[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], [0, 0, 1]);
     if (!buried(strips, self, 2, z0, -1, x0, x1, y0, y1)) flat([[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]], [0, 0, -1]);
-    if (!buried(strips, self, 1, y1, 1, x0, x1, z0, z1)) flat([[x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]], [0, 1, 0]);
-    if (y0 > GROUND_M && !buried(strips, self, 1, y0, -1, x0, x1, z0, z1)) flat([[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]], [0, -1, 0]);
+    if (!(open & OPEN.high[1]) && !buried(strips, self, 1, y1, 1, x0, x1, z0, z1)) flat([[x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]], [0, 1, 0]);
+    if (y0 > GROUND_M && !(open & OPEN.low[1]) && !buried(strips, self, 1, y0, -1, x0, x1, z0, z1)) flat([[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]], [0, -1, 0]);
   }
   function cyl(part) {
     const a = part.from, e = part.to, f = across(a, e), rad = part.radius, first = position.length / 3;
@@ -288,8 +370,9 @@ export function meshOf(list, rule = {}) {
       index.push(i, i + 1, i + 2, i + 1, i + 3, i + 2);
     }
     // (the end a post stands on the ground with is never seen)
-    if (!(a[1] <= GROUND_M && f.d[1] > 0.9)) flat(ends[0], [-f.d[0], -f.d[1], -f.d[2]]);
-    if (!(e[1] <= GROUND_M && f.d[1] < -0.9)) flat(ends[1].reverse(), f.d);
+    const open = part.open || 0;
+    if (!(open & OPEN.from) && !(a[1] <= GROUND_M && f.d[1] > 0.9)) flat(ends[0], [-f.d[0], -f.d[1], -f.d[2]]);
+    if (!(open & OPEN.to) && !(e[1] <= GROUND_M && f.d[1] < -0.9)) flat(ends[1].reverse(), f.d);
   }
   function sheet(part) {
     const p = part.points, [a, c, e] = p;
@@ -310,6 +393,9 @@ export function meshOf(list, rule = {}) {
       let x = 0, y = 0, z = 0;
       for (const p of corners) { x += p[0] / corners.length; y += p[1] / corners.length; z += p[2] / corners.length; }
       [bay, storey] = roomOf(x, y, z, rule.rooms);
+      // a strip of a building put together bay by bay: its own bay is 0, and on the back wall the bays are counted
+      // from the other end, which the picture is told as -1 (engine/scenery-shader.js adds where the strip stands)
+      if (rule.strip) bay = onLongWall(x, z, rule.rooms) ? (z > 0 ? 0 : -1) : bay;
     }
     if (part.shape === 'box') box(part);
     else if (part.shape === 'cyl') cyl(part);

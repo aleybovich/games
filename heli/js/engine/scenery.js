@@ -21,8 +21,8 @@ import { WOOD_STEP_M } from '../model/plants.js';
 import { makeSceneryMaterial } from './scenery-shader.js';
 import { treeGeometry, farTreeGeometry, TREE_FAR_COLOR, TREE_HALF_WIDTH } from './scenery-geo.js';
 import { buildingGeometries, farBoxGeometry } from './scenery-town.js';
-import { shapeGeometry, shapeLook, SHAPE_COUNT } from './scenery-parts.js';
-import { createPlanter, makeBatch } from './scenery-plant.js';
+import { shapeGeometry, shapeLook, shapeCount, lookOf } from './scenery-parts.js';
+import { createPlanter, makeBatch, MODEL_FROM } from './scenery-plant.js';
 import { drawSite } from './scenery-sites.js';
 import { shadowArea, shadesArea } from './shadow.js';
 import { makeFloraMaterial, treeGeometries, treeHulls, crownLump, treeSlot, treeVariant, makeRing, updateRing, switchRing } from './scenery-flora.js';
@@ -57,7 +57,6 @@ const SPARE_TILES = 2;                // a near tile is this many tiles of spare
                                       // filled than is in range (smaller still, and each would be draw calls of its own for a few trees)
 const SPARE_AHEAD_M = 60, SPARE_KEEP_M = 60;       // which are quick to fill, so filled and dropped close to their range
 const TREE_KINDS = 4;
-const MOST_KINDS = 96;                // no layer has more kinds of thing than this (the town's: every shape of every model, and every plain shape)
 const WINDOWS_LIT = 0.20, WINDOW_LIGHT = 0.55;    // by night: the share of a town's windows with a light on, and how bright
 const SMALLEST_POOL_BITS = 5;         // pooled meshes hold 32, 64, 128... instances
 const BATCH_CAPACITY = 12000;
@@ -90,8 +89,8 @@ const queue = [];                     // tiles waiting to be filled
 const spareTiles = [];
 const sites = [];                     // { x, z, solid: [meshes], lamps: mesh }
 const stats = { trees: 0, buildings: 0, drawCalls: 0, triangles: 0, siteTriangles: 0, tiles: 0, queued: 0, pooledMeshes: 0 };
-const counts = new Int32Array(MOST_KINDS), cursors = new Int32Array(MOST_KINDS);
-const current = new Array(MOST_KINDS).fill(null);
+let counts = new Int32Array(64), cursors = new Int32Array(64);     // (as long as the layer with the most kinds of thing has kinds)
+const current = [];
 let lastX = Infinity, lastZ = Infinity;
 let bridgesToBuild = [];              // the layouts of the plain bridges (model/sites.js), less the ones already built
 const castAt = { live: false, x: 0, z: 0 };     // where the circle of ground with shadows was when the casters were last picked
@@ -164,6 +163,10 @@ function fillFromBatch(tile, pools, form) {
   const n = batch.n;
   if (n === 0) return;
   const single = pools.length === 1;
+  if (pools.length > counts.length) {
+    counts = new Int32Array(pools.length * 2);
+    cursors = new Int32Array(pools.length * 2);
+  }
   counts.fill(0);
   for (let i = 0; i < n; i++) counts[single ? 0 : batch.kind[i]]++;
   const size = tile.layer.tileM;
@@ -197,8 +200,10 @@ function fillFromBatch(tile, pools, form) {
     }
     const cos = Math.cos(batch.turn[i]), sin = Math.sin(batch.turn[i]);
     const o = at * 16;
-    m[o] = cos * sx; m[o + 1] = 0; m[o + 2] = -sin * sx; m[o + 3] = 0;
-    m[o + 4] = 0; m[o + 5] = sy; m[o + 6] = 0; m[o + 7] = 0;
+    // (a building model's strip says where it stands in its building in what is no matrix's business: scenery-shader.js PARTS_PLACE)
+    const model = form === FORM.building && kind >= MODEL_FROM && !single;
+    m[o] = cos * sx; m[o + 1] = 0; m[o + 2] = -sin * sx; m[o + 3] = model ? batch.ox[i] : 0;
+    m[o + 4] = 0; m[o + 5] = sy; m[o + 6] = 0; m[o + 7] = model ? batch.oy[i] : 0;
     m[o + 8] = sin * sz; m[o + 9] = 0; m[o + 10] = cos * sz; m[o + 11] = 0;
     m[o + 12] = batch.x[i] - mx; m[o + 13] = batch.y[i] - my; m[o + 14] = batch.z[i] - mz; m[o + 15] = 1;
     c[at * 3] = r; c[at * 3 + 1] = g; c[at * 3 + 2] = b;
@@ -374,6 +379,7 @@ function fillTreeRing(ring, x, z) {
 function fillTown(tile) {
   const x0 = tile.cx * TILE_M, z0 = tile.cz * TILE_M;
   planter.buildings(x0, z0, x0 + TILE_M, z0 + TILE_M, batch, detailed);
+  moreTownPools(tile.layer.pools);
   fillFromBatch(tile, tile.layer.pools, FORM.building);
 }
 function fillSkyline(tile) {
@@ -483,20 +489,32 @@ function buildLayers() {
 
 /**
  * The pools the town's buildings are drawn from, in the order the planter numbers them (scenery-plant.js
- * PLAIN_FROM): every shape of every model with a material of its own (they share one program and one shadow
- * material), then the plain shape of every kind with one material between them.
+ * MODEL_FROM): the plain shape of every kind with one material between them, then every shape of the models. Of
+ * those more are made as buildings need them (a block of flats is put together from strips cut for its number of
+ * storeys), so their pools are added as they come: moreTownPools. The models have a material for each look (a
+ * kind's washes and paints), all of one program, and one shadow material between them.
  */
+let townLook = null, townDepth = null;
+const townMaterials = new Map();
 function makeTownPools() {
-  const look = { sinkOnly: true, litShare: WINDOWS_LIT, litPower: WINDOW_LIGHT, fade: [-2, -1, spec.townM * TOWN_FADE_FROM, spec.townM] };
-  const pools = [];
-  let depth = null;
-  for (let at = 0; at < SHAPE_COUNT; at++) {
-    const material = makeSceneryMaterial({ parts: true, look: shapeLook(at), depth, ...look });
-    depth = material.userData.depth;
+  townLook = { sinkOnly: true, litShare: WINDOWS_LIT, litPower: WINDOW_LIGHT, fade: [-2, -1, spec.townM * TOWN_FADE_FROM, spec.townM] };
+  townMaterials.clear();
+  townDepth = null;
+  const walls = makeSceneryMaterial({ facade: true, town: true, ...townLook });
+  const pools = buildingGeometries().map(geometry => makePool(geometry, walls, TILE_M));
+  if (pools.length !== MODEL_FROM) throw new Error('the plain shapes are not one a kind');
+  return moreTownPools(pools);
+}
+function moreTownPools(pools) {
+  for (let at = pools.length - MODEL_FROM; at < shapeCount(); at++) {
+    let material = townMaterials.get(lookOf(at));
+    if (!material) {
+      material = makeSceneryMaterial({ parts: true, look: shapeLook(at), depth: townDepth, ...townLook });
+      townDepth = material.userData.depth;
+      townMaterials.set(lookOf(at), material);
+    }
     pools.push(makeLazyPool(() => shapeGeometry(at), material, TILE_M));
   }
-  const walls = makeSceneryMaterial({ facade: true, town: true, ...look });
-  for (const geometry of buildingGeometries()) pools.push(makePool(geometry, walls, TILE_M));
   return pools;
 }
 
