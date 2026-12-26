@@ -49,8 +49,9 @@ export const totalKills = career => Object.values(career.kills).reduce((sum, n) 
  *   v           the version these were saved by (missing: 1)
  */
 export const SETTINGS_VERSION = 2;
-export const DEFAULT_SETTINGS = { v: SETTINGS_VERSION, sound: true, quality: 'auto', perf: false, threats: 'easy', fuel: 'game', aim: 'full', invert: false, leftHand: false, hourOverride: -1 };
+export const DEFAULT_SETTINGS = { v: SETTINGS_VERSION, sound: true, quality: 'auto', buildings: 'detailed', perf: false, threats: 'easy', fuel: 'game', aim: 'full', invert: false, leftHand: false, hourOverride: -1 };
 const QUALITIES = ['auto', 'high', 'low'];
+const BUILDINGS = ['detailed', 'plain'];      // the town's buildings as the owner's models, or as the plain shapes
 /**
  * Version 1 had no Auto, and saved 'low' on a touch screen and 'high' elsewhere whether the player had chosen it or
  * not. The other one of the two can only have been chosen, and is kept; the device's own default becomes Auto.
@@ -66,6 +67,7 @@ export function loadSettings(storage, touch) {
   if (saved.v === undefined) fromVersion1(saved, touch);
   const settings = { ...DEFAULT_SETTINGS, ...saved, v: SETTINGS_VERSION };
   if (!QUALITIES.includes(settings.quality)) settings.quality = DEFAULT_SETTINGS.quality;
+  if (!BUILDINGS.includes(settings.buildings)) settings.buildings = DEFAULT_SETTINGS.buildings;
   return settings;
 }
 export function saveSettings(storage, settings) {

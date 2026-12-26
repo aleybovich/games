@@ -32,7 +32,7 @@ export function farGrid(baysLong, baysEnd, blankEnds, tarRoof) {
 }
 /** The far boxes start this far under the ground (scenery-plant.js puts them there; the shader counts storeys from the ground). */
 export const FAR_FOOT_M = 1;
-const NEAR_DRAWN_IN_M = 0.6;      // a building going down draws its walls in by this (more than a far box's inset, scenery-plant.js)
+export const NEAR_DRAWN_IN_M = 0.6;      // a building going down draws its walls in by this (more than a far box's inset, scenery-plant.js)
 const FAR_BAY_M = 3.1, FAR_STOREY_M = 2.9;     // the windows laid on a far box that has no grid of its own
 const FLATS_STOREY_M = 2.9;                    // and the storey of every kind of flats (model/town.js SPEC)
 

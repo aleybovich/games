@@ -1,0 +1,66 @@
+// The owner's building models as things to draw: each shape of model/buildings.js turned once into one geometry
+// (model/parts.js meshOf does the work: corners, faces, the colour each part was made in, which room a pane of
+// glass lights) and the few numbers its material needs: the washes its walls, roof and trim can take, the paints
+// of its balcony fronts, how many of its windows are lit by night. One geometry and one material a shape, so a
+// tile of town draws each shape that stands in it with one call. Everything a part looks like beyond its colour
+// is the game's: scenery-shader.js lights it like the ground it stands on.
+import { THREE } from './three.js';
+import { meshOf, GROUP } from '../model/parts.js';
+import { SHAPES, WASHES, PAINTS, partsOfShape, ruleOfShape, boundsOfShape } from '../model/buildings.js';
+
+export const WASH_GROUPS = GROUP.paint - GROUP.wash;      // walls, roof, trim
+const SHORT_MOST = 65535;             // a geometry with no more corners than this numbers them in two bytes
+
+const made = new Map();
+
+/** A colour of the models (0xrrggbb, as the eye sees it) as the light the shaders reckon in. */
+function light(colour, out, at) {
+  const r = ((colour >> 16) & 255) / 255, g = ((colour >> 8) & 255) / 255, b = (colour & 255) / 255;
+  out[at] = r * r; out[at + 1] = g * g; out[at + 2] = b * b;
+}
+
+/**
+ * The geometry of shape `at` (model/buildings.js SHAPES), in the building's frame: the front toward -z, standing
+ * on y = 0, its walls going on under the ground. Made the first time it is asked for, and kept.
+ * userData.triangles says how many triangles it is.
+ */
+export function shapeGeometry(at) {
+  let geometry = made.get(at);
+  if (geometry) return geometry;
+  const mesh = meshOf(partsOfShape(at), ruleOfShape(at));
+  geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(mesh.position, 3));
+  geometry.setAttribute('normal', new THREE.BufferAttribute(mesh.normal, 4, true));
+  geometry.setAttribute('aColor', new THREE.BufferAttribute(mesh.colour, 4, true));
+  geometry.setAttribute('aRoom', new THREE.BufferAttribute(mesh.room, 2));
+  geometry.setIndex(new THREE.BufferAttribute(mesh.vertices <= SHORT_MOST ? new Uint16Array(mesh.index) : mesh.index, 1));
+  const b = boundsOfShape(at);
+  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3((b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2), Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]) / 2);
+  geometry.userData.triangles = mesh.triangles;
+  made.set(at, geometry);
+  return geometry;
+}
+
+/**
+ * What the material of shape `at` is told: { wash: for each wash group and each of its WASHES picks what the
+ * part's colour is multiplied by (three numbers each; all ones where the shape has no such wash), paint: the
+ * PAINTS colours of a painted balcony front, lights: lit windows by night against the usual share }.
+ */
+export function shapeLook(at) {
+  const entry = SHAPES[at];
+  const wash = new Float32Array(WASH_GROUPS * WASHES * 3).fill(1), paint = new Float32Array(PAINTS * 3);
+  const own = [0, 0, 0], other = [0, 0, 0];
+  for (let group = 0; group < WASH_GROUPS; group++) {
+    const to = entry.washTo[group];
+    if (!to || !to.length) continue;
+    light(to[0], own, 0);
+    for (let pick = 0; pick < WASHES; pick++) {
+      light(to[pick % to.length], other, 0);
+      for (let k = 0; k < 3; k++) wash[(group * WASHES + pick) * 3 + k] = other[k] / Math.max(own[k], 1e-4);
+    }
+  }
+  for (let pick = 0; pick < PAINTS && entry.paintTo.length; pick++) light(entry.paintTo[pick % entry.paintTo.length], paint, pick * 3);
+  return { wash, paint, lights: entry.lights };
+}
+
+export const SHAPE_COUNT = SHAPES.length;

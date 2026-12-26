@@ -4,12 +4,17 @@
 // skyline) keeps the tiles within its own range filled, a few a frame, nearest first. A filled tile is one InstancedMesh per kind of
 // thing, taken from a pool and handed back when the tile falls behind, so flying on never builds anything new.
 // Things do not pop in or out: the shader shrinks each one into the ground toward the end of its layer's range.
+// Town buildings are drawn one of two ways (Settings > Buildings): Detailed, the owner's models, one geometry for
+// each shape a kind is built in (scenery-parts.js); Plain, the shapes made in code (scenery-town.js), one a kind,
+// which is also what a kind is drawn as until its model is. Both stand where the model says, and the solids the
+// simulation flies among are the same either way.
 import { THREE } from './three.js';
 import { gfx } from './gfx.js';
 import { TILE_M } from '../model/pattern.js';
 import { makeSceneryMaterial } from './scenery-shader.js';
 import { treeGeometry, farTreeGeometry, TREE_FAR_COLOR, TREE_HALF_WIDTH } from './scenery-geo.js';
 import { buildingGeometries, farBoxGeometry } from './scenery-town.js';
+import { shapeGeometry, shapeLook, SHAPE_COUNT } from './scenery-parts.js';
 import { createPlanter, makeBatch } from './scenery-plant.js';
 import { drawSite } from './scenery-sites.js';
 import { shadowArea, shadesArea } from './shadow.js';
@@ -39,7 +44,7 @@ const SPARE_TILES = 2;                // a near tile is this many tiles of spare
                                       // filled than is in range (smaller still, and each would be draw calls of its own for a few trees)
 const SPARE_AHEAD_M = 60, SPARE_KEEP_M = 60;       // which are quick to fill, so filled and dropped close to their range
 const TREE_KINDS = 4;
-const MOST_KINDS = 32;                // no layer has more kinds of thing than this
+const MOST_KINDS = 96;                // no layer has more kinds of thing than this (the town's: every shape of every model, and every plain shape)
 const WINDOWS_LIT = 0.20, WINDOW_LIGHT = 0.55;    // by night: the share of a town's windows with a light on, and how bright
 const SMALLEST_POOL_BITS = 5;         // pooled meshes hold 32, 64, 128... instances
 const BATCH_CAPACITY = 12000;
@@ -49,6 +54,7 @@ const FORM = { tree: 0, farTree: 1, building: 2 };
 const SKYLINE_BLOCKS = 2;             // a skyline tile is this many field blocks a side: one quarter of streets
 
 let map = null, planter = null, spec = null, batch = null;
+let detailed = true;                  // town buildings as the owner's models (false: as the plain shapes)
 const layers = [];
 const queue = [];                     // tiles waiting to be filled
 const spareTiles = [];
@@ -70,7 +76,19 @@ function makePool(geometry, material, tileM) {
   return { geometry, material, sphere, spare: [], triangles: geometry.userData.triangles };
 }
 
+/** A pool whose geometry is made the first time something is drawn from it: a model's shape that no town has stood yet costs nothing. */
+function makeLazyPool(make, material, tileM) {
+  const pool = makePool({ userData: { triangles: 0 } }, material, tileM);
+  pool.make = make;
+  return pool;
+}
+
 function acquire(pool, count) {
+  if (pool.make) {
+    pool.geometry = pool.make();
+    pool.triangles = pool.geometry.userData.triangles;
+    pool.make = null;
+  }
   let bits = SMALLEST_POOL_BITS;
   while ((1 << bits) < count) bits++;
   const spare = pool.spare[bits] || (pool.spare[bits] = []);
@@ -181,12 +199,12 @@ function fillFarTrees(tile) {
 }
 function fillTown(tile) {
   const x0 = tile.cx * TILE_M, z0 = tile.cz * TILE_M;
-  planter.buildings(x0, z0, x0 + TILE_M, z0 + TILE_M, batch);
+  planter.buildings(x0, z0, x0 + TILE_M, z0 + TILE_M, batch, detailed);
   fillFromBatch(tile, tile.layer.pools, FORM.building);
 }
 function fillSkyline(tile) {
   const size = tile.layer.tileM;
-  planter.skyline(tile.cx * size, tile.cz * size, (tile.cx + 1) * size, (tile.cz + 1) * size, batch);
+  planter.skyline(tile.cx * size, tile.cz * size, (tile.cx + 1) * size, (tile.cz + 1) * size, batch, detailed);
   fillFromBatch(tile, tile.layer.pools, FORM.building);
 }
 
@@ -225,14 +243,45 @@ function buildLayers() {
   const far = makeSceneryMaterial({ wrap: 0.35, fade: [nearM * HANDOVER_FROM, nearM * HANDOVER_TO, farM * FADE_FROM, farM] });
   layers.push(makeLayer('far', TILE_M * FAR_BLOCKS, farM, [makePool(farTreeGeometry(), far, TILE_M * FAR_BLOCKS)], fillFarTrees, true, false));
   const lit = { litShare: WINDOWS_LIT, litPower: WINDOW_LIGHT };
-  const walls = makeSceneryMaterial({ facade: true, town: true, sinkOnly: true, ...lit, fade: [-2, -1, townM * TOWN_FADE_FROM, townM] });
-  const townPools = buildingGeometries().map(geometry => makePool(geometry, walls, TILE_M));
-  layers.push(makeLayer('town', TILE_M, townM, townPools, fillTown, false, true));
+  layers.push(makeLayer('town', TILE_M, townM, makeTownPools(), fillTown, false, true));
   // the skyline: tall buildings as plain boxes from where the town's own shapes sink away, out to several kilometres
   // (too far to throw a shadow anyone could see)
   const boxes = makeSceneryMaterial({ facade: true, skyline: true, sinkOnly: true, ...lit, fade: [townM * SKYLINE_FROM, townM * SKYLINE_TO, skylineM * FADE_FROM, skylineM] });
   const skylineTileM = TILE_M * SKYLINE_BLOCKS;
   layers.push(makeLayer('skyline', skylineTileM, skylineM, [makePool(farBoxGeometry(), boxes, skylineTileM)], fillSkyline, false, false));
+}
+
+/**
+ * The pools the town's buildings are drawn from, in the order the planter numbers them (scenery-plant.js
+ * PLAIN_FROM): every shape of every model with a material of its own (they share one program and one shadow
+ * material), then the plain shape of every kind with one material between them.
+ */
+function makeTownPools() {
+  const look = { sinkOnly: true, litShare: WINDOWS_LIT, litPower: WINDOW_LIGHT, fade: [-2, -1, spec.townM * TOWN_FADE_FROM, spec.townM] };
+  const pools = [];
+  let depth = null;
+  for (let at = 0; at < SHAPE_COUNT; at++) {
+    const material = makeSceneryMaterial({ parts: true, look: shapeLook(at), depth, ...look });
+    depth = material.userData.depth;
+    pools.push(makeLazyPool(() => shapeGeometry(at), material, TILE_M));
+  }
+  const walls = makeSceneryMaterial({ facade: true, town: true, ...look });
+  for (const geometry of buildingGeometries()) pools.push(makePool(geometry, walls, TILE_M));
+  return pools;
+}
+
+/**
+ * Draws the town buildings as the owner's models (true) or as the plain shapes. A change takes the towns down and
+ * stands them again the other way over the next frames; the far boxes too, whose colours are the near shapes'.
+ */
+export function setBuildingDetail(on) {
+  if (on === detailed) return;
+  detailed = on;
+  for (const layer of layers) {
+    if (layer.isTrees) continue;
+    for (const tile of [...layer.tiles.values()]) dropTile(tile);
+  }
+  lastX = Infinity;
 }
 
 const tileKey = (cx, cz) => (cx + 32768) * 65536 + (cz + 32768);
@@ -388,10 +437,12 @@ function addSites(list) {
 
 /**
  * Builds the pools and materials. quality: 'high' | 'low'; streets: the towns' street grid (model/streets.js: the
- * one the ground paints from). Nothing stands anywhere until updateScenery runs.
+ * one the ground paints from); detailedBuildings: the town's buildings are the owner's models, not the plain
+ * shapes (setBuildingDetail changes it later). Nothing stands anywhere until updateScenery runs.
  */
-export function initScenery(mapData, quality, streets) {
+export function initScenery(mapData, quality, streets, detailedBuildings = true) {
   map = mapData;
+  detailed = detailedBuildings;
   spec = QUALITY[quality] || QUALITY.high;
   batch = makeBatch(BATCH_CAPACITY);
   planter = createPlanter(map, streets);
