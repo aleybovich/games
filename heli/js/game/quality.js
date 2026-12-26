@@ -100,7 +100,8 @@ export function pageShown() {
  * starts (model/quality-levels.js: planStart) and sets the picture's own levers.
  *   found.device     { ratio, hdr, software, touch, cores, width, height }
  *   found.levers     { picture: gfx.js's setPicture, shadows: shadow.js's setShadows, and the optional ones by name
- *                    where their module has them (ground: terrain.js's setGroundDetail) }
+ *                    where their module has them (ground: terrain.js's setGroundDetail, water: water.js's
+ *                    setWaterDetail, clouds: clouds.js's setCloudDetail) }
  *   found.everyPass  gfx.js's withEveryPass
  *   found.storage    where to remember, and found.lasting, whether that outlives the page (the game's own unless a
  *                    test says otherwise)
