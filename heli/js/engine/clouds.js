@@ -471,6 +471,7 @@ function boundCost(eyeY) {
  * sets how many puffs to leave out that way to keep within the budget. Makes no rubbish: it runs with every sort.
  */
 function weighDirections(x, y, z) {
+  if (!(gfx.camera.aspect > 0)) return;              // a window with no size yet: keep what was weighed before
   const uniforms = mesh.material.uniforms;
   const reach = uniforms.uReach.value, close = uniforms.uClose.value, sparse = uniforms.uSparse.value;
   const tanUp = Math.tan(gfx.camera.fov * Math.PI / 360), tanSide = tanUp * gfx.camera.aspect;
