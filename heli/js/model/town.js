@@ -39,8 +39,8 @@ export const SPEC = [
   { name: 'hip', halfX: LOT_HALF_W, halfZ: LOT_HALF_D, lot: true, storeys: 1, storeyM: 3.3 },
   { name: 'wing', halfX: LOT_HALF_W, halfZ: LOT_HALF_D, lot: true, storeys: 1, storeyM: 3.1 },
   { name: 'cottage', halfX: LOT_HALF_W, halfZ: LOT_HALF_D, lot: true, storeys: 2, storeyM: 2.88 },
-  { name: 'oldRow', halfX: 11.5, halfZ: 6, storeys: 4, storeyM: 3.7 },
-  { name: 'oldCorner', halfX: 11.5, halfZ: 11.5, storeys: 4, storeyM: 3.7 },
+  { name: 'oldRow', halfX: 11.5, halfZ: 7.05, storeys: 4, storeyM: 3.65, bays: true },
+  { name: 'oldCorner', halfX: 11.5, halfZ: 11.5, storeys: 4, storeyM: 3.65, bays: true },
   { name: 'khrush', halfX: 32, halfZ: 6.8, storeys: 5, storeyM: 2.8, bays: true },
   { name: 'slab', halfX: 33, halfZ: 7.5, storeys: 9, storeyM: 2.8, bays: true },
   { name: 'tower', halfX: 11, halfZ: 11, storeys: 16, storeyM: 2.875, bays: true },
@@ -582,9 +582,9 @@ export function createTown({ map, streets, towns = [], assets = [], landmarks = 
     for (let i = 0; i < rec.n; i++) {
       const kind = rec.kind[i], spec = SPEC[kind];
       if (kind === KIND.oldRow || kind === KIND.oldCorner) {
-        // a street's whole row of old houses is one long box as high as they are on average
+        // a street's whole row of old houses is one long box, as deep as their walls and as high as they are on average
         if (!old || Math.max(Math.abs(rec.lu[i]), Math.abs(rec.lv[i])) < USABLE_M - 13) continue;
-        const height = storeysOf(kind, rec.sink[i]) * spec.storeyM + 1.5;
+        const height = spec.far[0][4] - rec.sink[i] * spec.storeyM;
         for (let s = 0; s < 4; s++) {
           const out = s === 0 ? -rec.lv[i] : s === 1 ? rec.lu[i] : s === 2 ? rec.lv[i] : -rec.lu[i];
           if (out > USABLE_M - 13) { wall[s] += height; wallN[s]++; }
@@ -603,7 +603,7 @@ export function createTown({ map, streets, towns = [], assets = [], landmarks = 
       }
     }
     if (!old) return;
-    const along = USABLE_M - 6;
+    const along = USABLE_M - SPEC[KIND.oldRow].halfZ, deep = SPEC[KIND.oldRow].far[0][3];
     for (let s = 0; s < 4; s++) {
       if (wallN[s] < 2) continue;
       const lu = s === 1 ? along : s === 3 ? -along : 0, lv = s === 0 ? -along : s === 2 ? along : 0;
@@ -611,7 +611,7 @@ export function createTown({ map, streets, towns = [], assets = [], landmarks = 
       const x = worldX(rec.turn, u, v), z = worldZ(rec.turn, u, v);
       if (x < x0 || x >= x1 || z < z0 || z >= z1) continue;
       const yaw = -(rec.turn * TURN_RAD + s * Math.PI / 2);
-      sink(rec, -1, x, z, yaw, USABLE_M * wallN[s] / 4, 6, wall[s] / wallN[s], s);
+      sink(rec, -1, x, z, yaw, USABLE_M * wallN[s] / 4, deep, wall[s] / wallN[s], s);
     }
   }
   /**

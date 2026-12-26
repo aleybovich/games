@@ -447,17 +447,18 @@ export function farBoxesOfParts(list) {
 // ---- a building put together from strips (model/buildings.js): its strips' solids made one building's
 
 const SAME_M = 0.06;                  // two boxes whose sides differ by no more than this are one box cut in two
+const SAME_ROOF_M = 0.6;              // and on a pitched roof, whose columns are the bays' own, by no more than this
 
-/** Joins the boxes of a list that are one box cut across `axis` (0: x, 1: y): the same across it, touching along it. */
-function joinAlong(solids, axis) {
+/** Joins the boxes of a list that are one box cut across `axis` (0: x, 1: y): the same across it (to `same`), touching along it. */
+function joinAlong(solids, axis, same = SAME_M) {
   const lo = axis === 0 ? 1 : 2, hi = lo + 3;
   const others = [1, 2, 3].filter(k => k !== lo);
   const boxes = solids.filter(s => s[0] === 0).sort((a, b) => a[lo] - b[lo]);
   const out = solids.filter(s => s[0] !== 0);
   const open = [];
   for (const box of boxes) {
-    const mate = open.find(m => box[lo] <= m[hi] + SAME_M && others.every(k => Math.abs(m[k] - box[k]) < SAME_M && Math.abs(m[k + 3] - box[k + 3]) < SAME_M));
-    if (mate) mate[hi] = Math.max(mate[hi], box[hi]);
+    const mate = open.find(m => box[lo] <= m[hi] + SAME_M && others.every(k => Math.abs(m[k] - box[k]) < same && Math.abs(m[k + 3] - box[k + 3]) < same));
+    if (mate) { mate[hi] = Math.max(mate[hi], box[hi]); for (const k of others) { mate[k] = Math.min(mate[k], box[k]); mate[k + 3] = Math.max(mate[k + 3], box[k + 3]); } }
     else open.push(box.slice());
   }
   return out.concat(open);
@@ -489,7 +490,10 @@ export function fuseSolids(solids, across, flatTop = -Infinity) {
       main[5] = Math.max(main[5], s[5]);
     }
     if (main && flatTop > main[5] && flatTop - main[5] < HULL_TOLERANCE_M) main[5] = flatTop;
-    list = joinAlong(rest, 0);
+    // what stands on the walls: joined more freely, and not past their ends, where the next house may stand
+    const onWalls = s => s[0] === 0 && main && s[2] >= wallTop - 1;
+    list = joinAlong(rest.filter(s => !onWalls(s)), 0).concat(joinAlong(rest.filter(onWalls), 0, SAME_ROOF_M));
+    for (const s of list) if (onWalls(s)) { s[1] = Math.max(s[1], main[1]); s[4] = Math.min(s[4], main[4]); }
   } else {
     list = joinAlong(list, 1);
     for (const s of list) if (s[0] === 0 && (!main || (s[4] - s[1]) * (s[5] - s[2]) * (s[6] - s[3]) > (main[4] - main[1]) * (main[5] - main[2]) * (main[6] - main[3]))) main = s;

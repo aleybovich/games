@@ -3,8 +3,8 @@
 // few metres under the ground so a slope shows no daylight. Only what changes a silhouette is modelled: windows,
 // balconies and doors are drawn by the wall shader (scenery-facade.js) from each face's style. Also here: the
 // plain box that stands in for a tall building far away, and the colours an instance can have.
-// These are the plain shapes: what Settings > Buildings: Plain draws, and what a kind is drawn as until it is
-// drawn as its model (model/buildings.js modelled). The houses keep the place in their lot they were made for.
+// These are the plain shapes: what Settings > Buildings: Plain draws, the town as it was before it had models
+// (model/buildings.js). The houses keep the place in their lot they were made for.
 import { makeShape, lin, scaled, PLAIN, TINTED } from './scenery-geo.js';
 import { STYLE, farGrid } from './scenery-facade.js';
 import { KIND, KIND_COUNT, SPEC } from '../model/town.js';
@@ -167,7 +167,9 @@ function cottageLot() {
 
 // ---- the old town
 
-const OLD_STOREY = SPEC[KIND.oldRow].storeyM, OLD_TOP = SPEC[KIND.oldRow].storeys * OLD_STOREY;
+// (these shapes keep the storey they were made with, and a row's front the house line it was made to stand on: its
+// kind's ground now has room for the model's balconies and steps before the walls)
+const OLD_STOREY = 3.7, OLD_AT_Z = 6 - SPEC[KIND.oldRow].halfZ, OLD_TOP = SPEC[KIND.oldRow].storeys * OLD_STOREY;
 const OLD_WINDOWS = [2.3, OLD_STOREY];
 
 /** A house in a street's row: stucco front and back, blind party walls, a tiled roof with its chimneys. */
@@ -185,7 +187,7 @@ function oldRow() {
   shape.face([[-11.5, OLD_TOP, -6], [-11.5, OLD_TOP, 6], [-11.5, OLD_TOP + 3.3, 0]], end, TINTED, none);
   shape.box(-10.7, OLD_TOP + 1, -2.2, -9.5, OLD_TOP + 4.1, -0.9, scaled(WHITE, 0.7), { info: TINTED });
   shape.box(9.4, OLD_TOP + 1, 0.8, 10.6, OLD_TOP + 4.1, 2.1, scaled(WHITE, 0.7), { info: TINTED });
-  return shape.build();
+  return shape.build().translate(0, 0, OLD_AT_Z);
 }
 
 /** The house on a street corner: two wings, a little tower over the corner itself (at -x, -z). */
@@ -223,8 +225,8 @@ const STOREY_M = 2.9;
 const PLAIN_STOREYS = { [KIND.khrush]: 5, [KIND.slab]: 9, [KIND.tower]: 16 };
 const PLAIN_WALLS = { [KIND.khrush]: [32, 6], [KIND.slab]: [33, 6.2], [KIND.tower]: [9.5, 9.5] };
 const TOWER_OUT_M = 11;               // the point block's bays come out this far from its middle
-/** A storey of the plain shape of a kind of flats (what one built with fewer storeys is stood lower by). */
-export const PLAIN_STOREY_M = { [KIND.khrush]: STOREY_M, [KIND.slab]: STOREY_M, [KIND.tower]: STOREY_M };
+/** A storey of the plain shape of a kind with storeys (what one built with fewer storeys is stood lower by). */
+export const PLAIN_STOREY_M = { [KIND.oldRow]: OLD_STOREY, [KIND.oldCorner]: OLD_STOREY, [KIND.khrush]: STOREY_M, [KIND.slab]: STOREY_M, [KIND.tower]: STOREY_M };
 // The flats are their walls with detail added: the same bays of windows as the far box is told (farGridOf).
 const FLATS_BAY_M = { [KIND.khrush]: 3.2, [KIND.slab]: 3.1, [KIND.tower]: 19 / 6 };
 const FLATS_BLANK_ENDS = { [KIND.khrush]: true, [KIND.slab]: true, [KIND.tower]: false };

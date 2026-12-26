@@ -5,11 +5,11 @@
 // building gets its colour and its place in a batch of plain numbers that scenery.js turns into instances. The
 // same tile always gives the same batch. A building is put in the batch one of two ways: as the shape of its model
 // (model/buildings.js: which shape, mirrored or not, its washes), or as the plain shape of its kind
-// (scenery-town.js), which is what Settings > Buildings: Plain draws and what a kind without a drawn model is.
+// (scenery-town.js), which is what Settings > Buildings: Plain draws.
 import { cellHash } from '../model/pattern.js';
 import { KIND, SPEC } from '../model/town.js';
 import { KIND_COUNT } from '../model/town.js';
-import { RUIN_SHARE, standOfBuilding, isModel } from '../model/town-hull.js';
+import { RUIN_SHARE, standOfBuilding } from '../model/town-hull.js';
 import { ownNumber, washOf, farColourOf, WASHES, KITS } from '../model/buildings.js';
 import { makeBatch as makePlantBatch } from '../model/plants.js';
 import { createWorld, lotKey } from '../model/world.js';
@@ -89,7 +89,7 @@ export function createPlanter(map, streets) {
   function addBuilding(rec, i) {
     const kind = rec.kind[i];
     const burnt = ruined.size > 0 && ruined.has(lotKey(rec.x_[i], rec.z_[i]));
-    if (models && isModel(kind)) { addModel(rec, i, burnt); return; }
+    if (models) { addModel(rec, i, burnt); return; }
     // the plain shape of its kind: for fewer storeys the same shape stood lower, and the shader told by how many
     // (scenery-facade.js); the building's number rides in the green; a burnt-out one is the same shape squashed
     // to what the simulation has left standing, and blackened
@@ -104,7 +104,7 @@ export function createPlanter(map, streets) {
   /**
    * Every building whose middle lies in the box (one tile). In the batch `kind` says what to draw it with: under
    * MODEL_FROM the plain shape of that kind, wide stretching its length; from MODEL_FROM on a model's shape.
-   * detailed: the kinds that are drawn as models are; else every building is its plain shape.
+   * detailed: as its model; else every building is its plain shape.
    */
   function buildings(x0, z0, x1, z1, batch, detailed = true) {
     batch.n = 0;
@@ -124,21 +124,22 @@ export function createPlanter(map, streets) {
     let y = 0, seed = 0, grid = 0, tone = 1, share = 1;
     if (i < 0) {
       // a street's row of old houses as one box, in a colour of its own
-      buildingColor(KIND.oldRow, cellHash(rec.bu * 4 + part, rec.bv, SALT_ROW), colour);
       y = map.heightAt(x, z);
       seed = seedAt(x, z);
+      if (models) lightOf(farColourOf(SPEC[KIND.oldRow].name, 0, seed, shown));
+      else buildingColor(KIND.oldRow, cellHash(rec.bu * 4 + part, rec.bv, SALT_ROW), colour);
     } else {
       const kind = rec.kind[i];
       // the building's own number, and for a block of flats its own windows: the box shows what the building shows
       seed = seedAt(rec.x_[i], rec.z_[i]);
-      if (models && isModel(kind)) lightOf(farColourOf(SPEC[kind].name, part, seed, shown));
+      if (models) lightOf(farColourOf(SPEC[kind].name, part, seed, shown));
       else if (part === 0 || kind === KIND.elevator || kind === KIND.tower || kind === KIND.mast) buildingColor(kind, rec.roll[i], colour);
       else farPartColor(kind, colour);
       y = rec.y[i];
       // a burnt-out building is on the skyline what it is close by: as low as the simulation has left it, black,
       // and no window lit (a row of old houses is one box for many lots, and stays)
       if (ruined.size > 0 && ruined.has(lotKey(rec.x_[i], rec.z_[i]))) { tone = SOOT; share = RUIN_SHARE; }
-      else if (part === 0) grid = models && isModel(kind) ? modelGrid(rec, i) : farGridOf(kind);
+      else if (part === 0) grid = models ? modelGrid(rec, i) : farGridOf(kind);
     }
     put(filling, 0, x, y - FAR_FOOT_M, z, (top - FAR_INSET_M) * share + FAR_FOOT_M, inset(halfX), yaw,
       colour[0] * tone, colour[1] * tone + SEED_STEP * seed, colour[2] * tone + GRID_STEP * grid, inset(halfZ));

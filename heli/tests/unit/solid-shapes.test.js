@@ -1,5 +1,4 @@
-// Every shape the scenery draws against the solid the simulation has for it: each kind of town building (as its
-// model, or as its plain shape where that is what is drawn; every shape of every model is held to its hull in
+// Every shape the scenery draws against the solid the simulation has for it: each kind of town building (every shape of every model is held to its hull in
 // buildings.test.js), each kind of tree, and every base, landmark (whole and destroyed) and bridge of the real map. See solid-check.mjs for what
 // "agrees" means; the tolerance is HULL_TOLERANCE_M.
 import { test } from 'node:test';
@@ -8,7 +7,7 @@ import { useThreeInNode } from '../harness/three-cache.mjs';
 import { realMap } from './real-map.mjs';
 import { cornersOf, cornersOutside, topsInAir, brief, OPEN_TOLERANCE_M } from './solid-check.mjs';
 import { KIND, KIND_COUNT, SPEC } from '../../js/model/town.js';
-import { NAME, hullSolids, isModel, HULL_TOLERANCE_M, NOT_SOLID_BELOW_M, RUIN_SHARE } from '../../js/model/town-hull.js';
+import { NAME, hullSolids, HULL_TOLERANCE_M, NOT_SOLID_BELOW_M, RUIN_SHARE } from '../../js/model/town-hull.js';
 import { drawnModel } from './drawn-building.mjs';
 import { boxSolid, roundSolid } from '../../js/model/solids.js';
 import { TREE_REACH, TREE_TOP, TREE_CROWN_FOOT, TREE_STEM } from '../../js/model/plants.js';
@@ -17,12 +16,10 @@ import { layoutBase, layoutAsset, layoutRuins, layoutCrossings } from '../../js/
 
 useThreeInNode();
 const { shapeGeometry } = await import('../../js/engine/scenery-parts.js');
-const { buildingGeometries } = await import('../../js/engine/scenery-town.js');
 const { treeGeometry } = await import('../../js/engine/scenery-geo.js');
 const { siteShape } = await import('../../js/engine/scenery-sites.js');
 const TOL = HULL_TOLERANCE_M;
 const kindName = kind => Object.keys(KIND).find(name => KIND[name] === kind);
-const plainShapes = buildingGeometries();
 
 /** One building of a kind as a block record holds it. */
 function oneBuilding(kind, { sink = 0, long = 1, deep = 1, yaw = 0, x = 0, y = 0, z = 0 } = {}) {
@@ -31,24 +28,15 @@ function oneBuilding(kind, { sink = 0, long = 1, deep = 1, yaw = 0, x = 0, y = 0
 /**
  * A building as scenery.js draws it: { p, index } of its geometry and where a corner of that stands. A model: its
  * shapes (drawn-building.mjs), stretched, mirrored if it is built so, squashed if burnt out, turned and stood in
- * its place. A plain shape: scaled (long, tall, 1), turned and stood lower by the storeys it is built without.
+ * its place.
  */
-function drawn(rec, ruined) {
-  const kind = rec.kind[0], tall = ruined ? RUIN_SHARE : 1;
-  if (isModel(kind)) return drawnModel(rec, 0, shapeGeometry, tall);
-  const cos = Math.cos(rec.yaw[0]), sin = Math.sin(rec.yaw[0]);
-  const wide = rec.long[0], y0 = rec.y[0] - rec.sink[0] * SPEC[kind].storeyM * tall;
-  return { ...cornersOf(plainShapes[kind]), place: (x, y, z) => [rec.x_[0] + x * wide * cos + z * sin, y0 + y * tall, rec.z_[0] - x * wide * sin + z * cos] };
-}
+const drawn = (rec, ruined) => drawnModel(rec, 0, shapeGeometry, ruined ? RUIN_SHARE : 1);
 /** The tolerance a building's picture and its hull are held to: HULL_TOLERANCE_M, stretched as the building is. */
 const tolOf = rec => TOL * Math.max(1, rec.long[0], rec.deep[0]);
 
 test('every kind of town building has a hull, and its drawn shape and its hull agree', () => {
-  let models = 0;
   for (let kind = 0; kind < KIND_COUNT; kind++) {
-    // (a new block of flats stands nowhere yet where the plain shapes are drawn; as a model it is held like the rest)
     const rec = oneBuilding(kind);
-    if (isModel(kind)) models++;
     const solids = hullSolids(rec, 0, []);
     assert.ok(solids.length, `${kindName(kind)} has a hull`);
     const called = kind === KIND.tower ? 'a 16-storey tower block' : NAME[kind];
@@ -59,14 +47,13 @@ test('every kind of town building has a hull, and its drawn shape and its hull a
     const air = topsInAir(p, index, solids, TOL, () => NOT_SOLID_BELOW_M, place);
     assert.equal(air.length, 0, `${kindName(kind)}: hull tops in the air: ${brief(air)}`);
   }
-  assert.ok(models >= 20, `${models} kinds are drawn as their models`);
 });
 
 test('a building stood lower, built longer or deeper, turned, mirrored or burnt out is the same hull moved as the picture moves it', () => {
   // (houses at several places: a house kind is several models, and half of them are built as their mirror image)
   const cases = [
     [KIND.khrush, 1, 1.25, 0], [KIND.khrush, 0, 0.72, 0], [KIND.khrush, 0, 0.3, 0, 1.2], [KIND.tower, 4, 1, 0], [KIND.tower, 0, 1.3, 0, 1.2], [KIND.tower, 7, 0.75, 0, 0.8],
-    [KIND.slab, 0, 0.8, 0], [KIND.slab, 2, 1.36, 0, 0.9], [KIND.church, 0, 1, 0], [KIND.church, 0, 1.2, 0, 0.8], [KIND.works, 0, 1, 0], [KIND.works, 0, 0.75, 0, 1.25],
+    [KIND.slab, 0, 0.8, 0], [KIND.slab, 2, 1.36, 0, 0.9], [KIND.oldRow, 0, 1, 0], [KIND.oldRow, 2, 1.3, 0, 0.9], [KIND.oldRow, 1, 0.6, 0], [KIND.oldCorner, 0, 1, 0], [KIND.oldCorner, 1, 1.1, 0, 0.9], [KIND.church, 0, 1, 0], [KIND.church, 0, 1.2, 0, 0.8], [KIND.works, 0, 1, 0], [KIND.works, 0, 0.75, 0, 1.25],
   ];
   for (let k = 0; k < 12; k++) cases.push([[KIND.gable, KIND.hip, KIND.wing, KIND.cottage][k % 4], 0, 1, k * 37]);
   const seen = new Set();
@@ -76,10 +63,8 @@ test('a building stood lower, built longer or deeper, turned, mirrored or burnt 
       const rec = oneBuilding(kind, { sink, long, deep, yaw: 0.7, x: 500 + shift, y: 30, z: -200 });
       const solids = hullSolids(rec, 0, [], ruined);
       const { p, index, place, stand } = drawn(rec, ruined);
-      if (stand) {
-        for (let k = 0; k < stand.n; k++) seen.add(stand.shape[k]);
-        if (stand.sx < 0) mirrors++;
-      }
+      for (let k = 0; k < stand.n; k++) seen.add(stand.shape[k]);
+      if (stand.sx < 0) mirrors++;
       const floor = () => 30 + NOT_SOLID_BELOW_M;
       const said = `${kindName(kind)} sunk ${sink}, long ${long}, deep ${deep}, at ${shift}, ruined ${ruined}`;
       const out = cornersOutside(p, solids, tolOf(rec), floor, place);

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { makeAdd, meshOf, partsOf } from '../../js/model/parts.js';
 import { hullOfParts, farBoxesOfParts, skirtsOf, HULL_TOLERANCE_M, NOT_SOLID_BELOW_M, FOOT_M } from '../../js/model/parts-hull.js';
 import {
-  SHAPES, KITS, WASHES, ownNumber, shapeOf, standOf, mirrored, modelled, washOf, partsOfShape, ruleOfShape, hullOfShape, boundsOfShape, farOf,
+  SHAPES, KITS, WASHES, ownNumber, shapeOf, standOf, mirrored, washOf, partsOfShape, ruleOfShape, hullOfShape, boundsOfShape, farOf,
   farColourOf, wallsOf, roomsOf, groundOf,
 } from '../../js/model/buildings.js';
 import { KIND, KIND_COUNT, SPEC } from '../../js/model/town.js';
@@ -21,7 +21,7 @@ const MOST_SOLIDS = 110;              // the television tower's lattice; nothing
 test('every shape of every model: no drawn corner outside its solids, no solid standing in the air', () => {
   // (the shapes that are whole buildings: the strips of a kit are held together, as buildings, below)
   const whole = SHAPES.map((shape, at) => at).filter(at => !SHAPES[at].piece);
-  assert.ok(whole.length >= 30, `${whole.length} shapes`);
+  assert.ok(whole.length >= 27, `${whole.length} shapes`);
   for (const at of whole) {
     const name = SHAPES[at].name;
     const hull = hullOfShape(at);
@@ -47,9 +47,10 @@ function builtOf(stand) {
   return { position, index };
 }
 
-test('a block of flats of any number of bays and storeys: its strips stand in its solids, and no solid stands in the air', () => {
+test('a block of flats or a house of a street\'s row, of any number of bays and storeys: its strips stand in its solids, and no solid stands in the air', () => {
   const cases = [];
   for (let bays = 3; bays <= 40; bays += bays < 12 ? 1 : 7) cases.push(['khrush', bays, 5], ['slab', bays + 2, 9]);
+  for (let floors = 1; floors <= 5; floors++) for (const bays of [3, 4, 5, 7, 8, 13]) cases.push(['oldRow', bays, floors]);
   cases.push(['khrush', 18, 4], ['khrush', 18, 3], ['khrush', 10, 9], ['slab', 21, 5], ['slab', 21, 12], ['slab', 54, 16]);
   for (const bays of [3, 4, 5, 6, 8]) for (const floors of [3, 9, 12, 16, 25]) cases.push(['tower', bays, floors]);
   for (const [kind, bays, floors] of cases) {
@@ -62,8 +63,9 @@ test('a block of flats of any number of bays and storeys: its strips stand in it
     assert.equal(stand.floors, floors, said);
     assert.equal(stand.n, kit.across ? floors : bays, `${said}: a strip for each`);
     assert.ok(Math.abs(stand.sx - 1) < 0.02 && Math.abs(stand.sz - 1) < 0.02, `${said}: stretched ${stand.sx}, ${stand.sz}`);
-    // (the walls, and a box for each stack of balconies, porch and lift room: some two to a bay at the most)
-    assert.ok(stand.hull.length >= 1 && stand.hull.length <= 6 + 2 * bays, `${said}: ${stand.hull.length} solids`);
+    // (the walls, and a box for each stack of balconies, porch and lift room: some two to a bay at the most; a
+    // pitched roof is three steps on either side of its chimney, with dormers)
+    assert.ok(stand.hull.length >= 1 && stand.hull.length <= (kind === 'oldRow' ? 8 : 6) + 2 * bays, `${said}: ${stand.hull.length} solids`);
     assert.ok(stand.hull[0][2] <= FOOT_M + 0.01, `${said}: its walls go on under the ground`);
     const mesh = builtOf(stand), solids = solidsOf(stand.hull);
     const out = cornersOutside(mesh.position, solids, HULL_TOLERANCE_M, () => NOT_SOLID_BELOW_M);
@@ -103,7 +105,7 @@ test('a building is the same building every time, and its number of bays follows
   assert.equal(church.hull, hullOfShape(shapeOf('church', 5)));
 });
 
-test('every kind has a model, and each kind drawn as its model stands on the ground the town gives it', () => {
+test('every kind has a model, and it stands on the ground the town gives it', () => {
   const kinds = new Set([...SHAPES.map(shape => shape.kind), ...Object.keys(KITS)]);
   for (const name of Object.keys(KIND)) assert.ok(kinds.has(name), `${name} has a model`);
   assert.equal(kinds.size, KIND_COUNT);
@@ -113,7 +115,6 @@ test('every kind has a model, and each kind drawn as its model stands on the gro
     if (shape.piece) continue;
     const b = boundsOfShape(at);
     assert.ok(b[1] <= FOOT_M + 0.01, `${shape.name}: its walls go on under the ground`);
-    if (!modelled(shape.kind)) continue;
     held++;
     assert.ok(Math.max(-b[0], b[3]) <= spec.halfX + 0.01, `${shape.name}: ${b[0].toFixed(1)}..${b[3].toFixed(1)} along, its kind has ${spec.halfX}`);
     assert.ok(Math.max(-b[2], b[5]) <= spec.halfZ + 0.01, `${shape.name}: ${b[2].toFixed(1)}..${b[5].toFixed(1)} across, its kind has ${spec.halfZ}`);
@@ -182,7 +183,7 @@ test('the skyline: tall kinds have boxes that stand inside their walls, low ones
   assert.deepEqual([roomsOf('khrush').bayM, roomsOf('khrush').storeyM, roomsOf('khrush').plinthM], [3.6, 2.8, 0.6]);
   // a block of flats: one box as long as its walls and as high as its roof, which gets lower with fewer storeys;
   // a point tower: its walls, and the lift room if it stands high enough over them
-  for (const kind of ['khrush', 'slab', 'tower']) {
+  for (const kind of ['khrush', 'slab', 'tower', 'oldRow']) {
     const spec = SPEC[KIND[kind]], far = spec.far, stand = standOf(kind, 0, spec.halfX, 1, 1, spec.storeys, {});
     assert.ok(far.length >= 1 && far.length <= 2, `${kind}: ${far.length} far boxes`);
     assert.ok(far.every(box => box[5] === true), `${kind}: its far boxes get lower with fewer storeys`);

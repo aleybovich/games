@@ -93,6 +93,7 @@ const KHRUSH_WASH = [[0xd6ccba, 0xd9d2c6, 0xddc9a8, 0xcfd3c4], [], []];
 const SLAB_WASH = [[0xd2cbb7, 0xd9d4cc, 0xdccfb4, 0xc9cfc9], [], [0x457983, 0x8a5a44, 0x5f7f59, 0x4a5f8a]];
 const OLD_WASH = [[0xe4a469, 0xead7a8, 0xcdd6c4, 0xe6b9a6], [0x48736f, 0x6b4a3e, 0x4f565c, 0x7a3f33], []];
 const PANEL = townHomes.roomsOf('panel'), PANEL_SECTION = 9;
+const OLD = townHomes.roomsOf('townhouse'), OLD_BAYS = townHomes.TOWNHOUSE_BAYS;
 
 /** n bays as whole staircases of `pattern`, the first and last bays `ends`; too many or too few by a bay or two: `spare` bays more, or the ones named in `drop` fewer. */
 function sections(n, pattern, ends, spare, drop) {
@@ -140,15 +141,28 @@ export const KITS = {
     rooms: { bayM: TOWER_BAY_M, storeyM: TOWER_STOREY_M, plinthM: 0 }, endBays: TOWER_BAYS, blankEnds: false, tarRoof: true,
     washes: [], washTo: [], paints: [], paintTo: [], lights: FLATS_LIGHTS,
   },
+  // the old town's house in a street's row: windows and balconies in turn, the door in the middle, blank party walls at its ends
+  oldRow: {
+    across: 0, build: townHomes.build, options: floors => ({ type: 'townhouse', floors, halfX: OLD_BAYS * OLD.bayM / 2, bays: OLD_BAYS, blankLeft: true, blankRight: true }), cuts: OLD_BAYS, stripM: OLD.bayM,
+    strips: { left: 0, right: 6, balcony: 1, window: 2, door: 3 },
+    plan: n => Array.from({ length: n }, (unused, k) => (k === 0 ? 'left' : k === n - 1 ? 'right' : k === n >> 1 ? 'door' : ((n >> 1) - k) % 2 ? 'window' : 'balcony')),
+    storeys: OLD_STOREYS, bays: OLD_BAYS, least: [1, 3], most: [6, 24],
+    rooms: OLD, endBays: 3, blankEnds: true, tarRoof: false,
+    washes: townHomes.washesOf('townhouse'), washTo: OLD_WASH, paints: [], paintTo: [], lights: FLATS_LIGHTS,
+  },
 };
 /** True for a kind (by its name) that is built bay by bay. */
 export const isKit = kind => Boolean(KITS[kind]);
 
-// the old town's corner house: the same design turned through the corner, a shape for each number of storeys
+// the old town's corner house: the same design turned through the corner, a shape for each number of storeys. Its
+// walls stand back from the two streets as a row's do (its balconies, steps and canopies come out that far) and end
+// in party walls at the edge of its ground on the other two sides.
 for (let floors = OLD_STOREYS; floors >= 1; floors--) {
-  const rooms = { ...townHomes.roomsOf('townhouse'), halfX: townHomes.CORNER_HALF_M, halfZ: townHomes.CORNER_HALF_M, bayM: 2 * townHomes.CORNER_HALF_M / 7 };
-  shape(`oldCorner/${floors}`, { kind: 'oldCorner', build: townHomes.build, options: { corner: true, floors }, rooms, washes: townHomes.washesOf('townhouse'), washTo: OLD_WASH, lights: FLATS_LIGHTS });
-  shape(`oldRow/${floors}`, { kind: 'oldRow', build: townHomes.build, options: { type: 'townhouse', floors, halfX: 11.5, bays: 7, blankLeft: true, blankRight: true }, rooms: { ...rooms, halfZ: townHomes.roomsOf('townhouse').halfZ }, washes: townHomes.washesOf('townhouse'), washTo: OLD_WASH, lights: FLATS_LIGHTS });
+  const half = townHomes.CORNER_HALF_M;
+  shape(`oldCorner/${floors}`, {
+    kind: 'oldCorner', build: townHomes.build, options: { corner: true, floors }, at: [townHomes.TOWNHOUSE_OUT_M / 2, townHomes.TOWNHOUSE_OUT_M / 2],
+    rooms: { ...OLD, halfX: half, halfZ: half, bayM: 2 * half / 7 }, washes: townHomes.washesOf('townhouse'), washTo: OLD_WASH, lights: FLATS_LIGHTS,
+  });
 }
 shape('newbuild/0', {
   kind: 'newbuild', build: townHomes.build, options: { type: 'newbuild' }, lights: FLATS_LIGHTS, rooms: { ...townHomes.roomsOf('newbuild'), halfX: 10, endBayM: townHomes.roomsOf('newbuild').halfZ / 2 },
@@ -167,15 +181,9 @@ for (const kind of Object.keys(ONE_OF_EACH)) shape(`${kind}/0`, { kind, build: O
  */
 export function shapeOf(kind, own, floors = 0) {
   if (HOUSES[kind]) return index.get(`${kind}/${pickOf(own, HOUSES[kind].length, 1)}`);
-  if (kind === 'oldRow' || kind === 'oldCorner') return index.get(`${kind}/${Math.max(1, Math.min(OLD_STOREYS, floors || OLD_STOREYS))}`);
+  if (kind === 'oldCorner') return index.get(`${kind}/${Math.max(1, Math.min(OLD_STOREYS, floors || OLD_STOREYS))}`);
   return index.get(`${kind}/0`);
 }
-// The kinds that are not yet drawn as their models. Until then the game draws their plain shapes
-// (engine/scenery-town.js) and flies among those shapes' own solids (model/town-hull.js); their shapes above are
-// ready and held to their hulls by the tests.
-const NOT_YET = new Set(['oldRow', 'oldCorner']);
-/** True for a kind (by its name) that the game draws as its model. */
-export const modelled = kind => !NOT_YET.has(kind);
 /** True when the building is built as the mirror image of its shape (left and right changed over). */
 export const mirrored = (shapeAt, own) => SHAPES[shapeAt].mirrors && pickOf(own, 2, 2) === 1;
 /** Which of its shape's washes a building has, for the wall, the roof or the trim (group 0..2): 0..WASHES-1. */
