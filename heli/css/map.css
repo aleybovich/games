@@ -12,6 +12,8 @@
 .map-top h2{margin:2px 0 0;font-size:clamp(20px,3vw,26px);letter-spacing:.03em;color:var(--ink,#e8f1f0);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 10px rgba(0,0,0,.8)}
 .map-btns{display:flex;gap:6px;flex:0 0 auto}
 .map-btns .btn{min-width:38px;min-height:34px;background:rgba(4,10,16,.72)}
+.map-btns .btn.primary{background:var(--hud)}
+.map-btns .btn.primary:hover{background:#b9ffc2}
 
 /* the legend: a heading that opens and closes it, then a mark and a word per row */
 .map-legend{position:absolute;right:max(16px,env(safe-area-inset-right,0px));top:calc(env(safe-area-inset-top,0px) + 58px);font-family:var(--f-mono,ui-monospace,monospace);font-size:11px;color:var(--ink,#e8f1f0);background:rgba(4,9,14,.78);border:1px solid var(--line,rgba(160,204,214,.22));border-radius:4px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);max-height:calc(100% - 130px);overflow:auto;touch-action:pan-y}
