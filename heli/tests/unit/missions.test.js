@@ -117,7 +117,7 @@ test('the spotter mission is lost when the strike comes and won when the Orlan a
   Object.assign(lost.heli, { landed: false, baseId: null, y: 900, agl: 800, x: lost.heli.x - 20000 });
   assert.equal(ofType(run(lost, coast, 420), 'end')[0].reason, 'strike');
   const won = createSim(coast, 'spotter', {});
-  run(won, coast, 101);
+  run(won, coast, 125);              // (the Lancets come 85 to 120 seconds in)
   killAll(won, () => true);
   parkAtHome(won);
   assert.equal(ofType(run(won, coast, 5), 'end')[0].result, 'won');
@@ -135,7 +135,7 @@ test('boats that reach the bank count, and the third one loses the mission', () 
 test('the ground missions can be won with threats off, when nothing can shoot back', () => {
   for (const [id, wanted] of [['kinburn', ['launcher', 'radar', 'depot']], ['convoy', ['truck']], ['delta-boats', ['boat']]]) {
     const state = createSim(coast, id, { threats: 'off' });
-    run(state, coast, 125);
+    run(state, coast, 150);
     assert.ok(!state.ents.some(ent => ['tor', 'pantsir', 'strela', 'manpads', 'zu23', 'ka52'].includes(ent.kind)), id);
     killAll(state, ent => wanted.includes(ent.kind));
     parkAtHome(state);
@@ -181,4 +181,26 @@ test('a step with sixty enemies about costs well under a millisecond', () => {
   run(state, coast, 20);
   const perStep = (performance.now() - started) / (20 / STEP_S);
   assert.ok(perStep < 1, 'ms a step: ' + perStep);
+});
+
+test('no two flights are alike, the same seed is the same flight, and the script still holds', () => {
+  const MINUTES = 10;
+  const firstSeen = (id, seed) => {
+    const state = createSim(coast, id, { seed, threats: 'real', fuel: 'off' });
+    Object.assign(state.heli, { landed: false, baseId: null, y: 900, agl: 800, x: -60000, z: 60000 });
+    const seen = new Map();
+    for (let t = 0; t < MINUTES * 60 && !state.mission.result; t += 1) {
+      run(state, coast, 1);
+      for (const ent of state.ents) if (ent.cls === 'air' && !seen.has(ent.id)) seen.set(ent.id, { kind: ent.kind, x: Math.round(ent.x), z: Math.round(ent.z), goal: ent.goalAsset });
+    }
+    return [...seen.values()];
+  };
+  const kindsOf = list => list.map(ent => ent.kind).sort().join();
+  for (const id of ['first-watch', 'spotter', 'jets']) {
+    const one = firstSeen(id, 11), again = firstSeen(id, 11), other = firstSeen(id, 12);
+    assert.deepEqual(again, one, id + ': a seed is one flight');
+    const apart = Math.min(...other.map(ent => Math.hypot(ent.x - one[0].x, ent.z - one[0].z)));
+    assert.ok(apart > 200, `${id}: nothing starts where it did last time (${Math.round(apart)} m)`);
+    if (one.length === other.length) assert.equal(kindsOf(other), kindsOf(one), id + ': the same drones, as the briefing says');
+  }
 });

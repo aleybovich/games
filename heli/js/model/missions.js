@@ -4,9 +4,9 @@
 // `MISSIONS` is what the menus show. `setupMission` fills state.mission and places what is there at the start;
 // `stepMission` runs the script (waves by the clock or by what the player did) and keeps the objectives.
 //   state.mission = { id, t, phase 'fly' | 'home' | 'over', objectives: [{ text, done, failed }], result '' | 'won' | 'lost',
-//                     reason, spawnIndex, defended: [asset ids], flags: {} }
+//                     reason, spawnIndex, defended: [asset ids], flags: {}, pace (every wave's time is multiplied by it) }
 // A sortie is won when every objective is done, and the last of them is always "land at an open base".
-import { AIR, GROUND, SPAWN, FLIGHT, KA52, SOLID } from './config.js';
+import { AIR, GROUND, SPAWN, VARY, FLIGHT, KA52, SOLID } from './config.js';
 import { worldOf } from './world.js';
 import { newEntity } from './state.js';
 import { place } from './geo.js';
@@ -177,29 +177,62 @@ function pointBefore(line, distM) {
   }
   return { x: line[0].x, z: line[0].z, next: 1 };
 }
+// ---- no two flights alike ---------------------------------------------------------------------------------------
+// The script says what a mission is: how many come, for which places, from which side. The rest is drawn from the
+// sortie's own random numbers: the track, the shape of the group, who flies where in it, height, distance and gaps.
+
+const between = (state, low, high) => low + (high - low) * nextRandom(state);
+const oneOf = (state, list) => list[Math.floor(nextRandom(state) * list.length)];
+/** The same things in another order. */
+function shuffled(state, list) {
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i--) {
+    const k = Math.floor(nextRandom(state) * (i + 1));
+    [out[i], out[k]] = [out[k], out[i]];
+  }
+  return out;
+}
+/** Shapes of a group: the place of number i of n, as [to the right, back], in spacings of SPAWN.FORMATION_M. */
+const SHAPES = {
+  arrow: i => [(i % 2 ? 1 : -1) * Math.ceil(i / 2), Math.ceil(i / 2) * 0.7],
+  line: (i, n) => [i - (n - 1) / 2, 0],
+  trail: i => [(i % 2) * 0.4, i * 1.3],
+  slant: (i, n) => [i - (n - 1) / 2, i * 0.9],
+  halves: (i, n) => [(i < n / 2 ? -2 : 2) + (i % 2) * 0.8, (i % Math.ceil(n / 2)) * 0.9],
+};
+const SHAPE_NAMES = Object.keys(SHAPES);
+
 /**
  * A wave of drones: { kinds, from, via: [{x, z}], goal, alt, startKm, quiet }. They come from `from` (a point of
  * ENTRIES) by way of `via` to the goal; the wave is met `startKm` before the goal along that line, as if it had
- * flown the rest already. Each drone gets its own slot in a loose formation.
+ * flown the rest already. Each drone gets its own slot in a loose formation. The whole track is pushed to one side by
+ * up to VARY.SIDE_M where it starts, less and less toward the goal.
  */
 function spawnWave(state, map, wave) {
   const goal = goalPoint(state, wave.goal);
   const line = [wave.from, ...(wave.via || []), goal];
-  const start = pointBefore(line, wave.startKm * KM);
+  const start = pointBefore(line, wave.startKm * between(state, 1, VARY.FARTHER) * KM);
   const ahead = line[start.next];
   const yaw = headingTo(start.x, start.z, ahead.x, ahead.z);
   const rightX = Math.cos(yaw), rightZ = Math.sin(yaw);
   const group = addGroup(state, wave.goal.startsWith('base:') ? '' : goal.name, wave.kinds.length, wave.quiet);
-  for (let i = 0; i < wave.kinds.length; i++) {
-    const kind = wave.kinds[i] === 'geran2armed' && threatsOff(state) ? 'geran2' : wave.kinds[i];
-    const side = (i % 2 ? 1 : -1) * Math.ceil(i / 2) * SPAWN.FORMATION_M;
-    const back = Math.ceil(i / 2) * SPAWN.FORMATION_M * 0.7;
-    const alt = wave.alt + (i % 3) * 15;
-    const x = start.x + rightX * side - Math.sin(yaw) * back, z = start.z + rightZ * side + Math.cos(yaw) * back;
+  const kinds = shuffled(state, wave.kinds), shape = SHAPES[oneOf(state, SHAPE_NAMES)];
+  const height = wave.alt * between(state, VARY.LOWER, VARY.HIGHER), push = between(state, -VARY.SIDE_M, VARY.SIDE_M);
+  const whole = Math.hypot(goal.x - start.x, goal.z - start.z);
+  const pushAt = point => push * Math.min(1, Math.hypot(goal.x - point.x, goal.z - point.z) / whole);
+  for (let i = 0; i < kinds.length; i++) {
+    const kind = kinds[i] === 'geran2armed' && threatsOff(state) ? 'geran2' : kinds[i];
+    const [right, behind] = shape(i, kinds.length);
+    const side = (right + between(state, -VARY.LOOSE, VARY.LOOSE)) * SPAWN.FORMATION_M;
+    const back = (behind + between(state, 0, VARY.LOOSE)) * SPAWN.FORMATION_M;
+    const alt = height + (i % 3) * 15;
+    const off = side + pushAt(start);
+    const x = start.x + rightX * off - Math.sin(yaw) * back, z = start.z + rightZ * off + Math.cos(yaw) * back;
     const ent = spawnAir(state, map, kind, x, z, alt, yaw, wave.goal);
     ent.group = group.id;
     for (let k = start.next; k < line.length - 1; k++) {
-      ent.route.push({ x: line[k].x + rightX * side * 0.6, z: line[k].z + rightZ * side * 0.6, alt });
+      const aside = side * 0.6 + pushAt(line[k]);
+      ent.route.push({ x: line[k].x + rightX * aside, z: line[k].z + rightZ * aside, alt });
     }
   }
   return group;
@@ -282,25 +315,29 @@ const wavesSpent = (state, script) => state.mission.spawnIndex >= script.waves.l
 const ESTUARY = at(46.5800, 32.0677);
 const BUH = [at(46.6790, 31.9435), at(46.7599, 31.9173), at(46.8229, 31.9304), at(46.8544, 31.9565), at(46.8859, 31.9958), at(46.9129, 32.0049)];
 
+/** Which of the two places the first group goes for; the second group takes the other. */
+const firstGoal = state => firstWatch.defended[state.mission.pace < 1 ? 0 : 1];
 const firstWatch = {
   defended: ['mykolaiv-port', 'varvarivskyi-bridge'],
   objectives: ['Shoot down the drones before they reach Mykolaiv'],
   waves: [
     { at: 2, run: state => radio(state, 'Control: drones are over the estuary, coming north for Mykolaiv. Take off and steer south.') },
-    { at: 0, run: (state, map) => spawnWave(state, map, { kinds: ['geran2', 'gerbera', 'geran2'], from: ENTRIES.seaSouthEast, via: [ESTUARY, ...BUH], goal: 'mykolaiv-port', alt: 160, startKm: 26 }) },
-    { at: 150, run: (state, map) => spawnWave(state, map, { kinds: ['geran2', 'geran2', 'gerbera'], from: ENTRIES.seaSouthEast, via: [ESTUARY, ...BUH], goal: 'varvarivskyi-bridge', alt: 240, startKm: 30 }) },
+    { at: 0, run: (state, map) => spawnWave(state, map, { kinds: ['geran2', 'gerbera', 'geran2'], from: ENTRIES.seaSouthEast, via: [ESTUARY, ...BUH], goal: firstGoal(state), alt: 160, startKm: 26 }) },
+    { at: 150, run: (state, map) => spawnWave(state, map, { kinds: ['geran2', 'geran2', 'gerbera'], from: ENTRIES.seaSouthEast, via: [ESTUARY, ...BUH], goal: firstWatch.defended.find(id => id !== firstGoal(state)), alt: 240, startKm: 30 }) },
   ],
   step(state) {
     setObjective(state, 0, wavesSpent(state, firstWatch) && countAlive(state, isRaider) === 0, false);
   },
 };
 
+const ORLAN_OUT_M = 6500;              // from the base, on any side of it
 const spotter = {
   defended: [],
   objectives: ['Shoot down the Orlan before it calls a strike', 'Deal with the Lancets'],
   setup(state, map) {
     const base = goalPoint(state, 'base:kulbakino');
-    const x = base.x + 6000, z = base.z + 2500;
+    const bearing = between(state, 0, 2 * Math.PI);
+    const x = base.x + Math.sin(bearing) * ORLAN_OUT_M, z = base.z - Math.cos(bearing) * ORLAN_OUT_M;
     const orlan = spawnAir(state, map, 'orlan', x, z, 1800, headingTo(x, z, base.x, base.z), 'base:kulbakino');
     orlan.group = addGroup(state, '', 1, false).id;
   },
@@ -445,9 +482,10 @@ const convoy = {
   objectives: ['Destroy at least ' + TRUCKS_NEEDED + ' of the 6 supply trucks before they reach Oleshky'],
   setup(state, map) {
     const yaw = headingTo(ROAD[0].x, ROAD[0].z, ROAD[1].x, ROAD[1].z);
-    for (let i = 0; i < CONVOY.length; i++) {
+    const order = [CONVOY[0], ...shuffled(state, CONVOY.slice(1, -1)), CONVOY[CONVOY.length - 1]];     // a BTR at each end
+    for (let i = 0; i < order.length; i++) {
       const back = i * SPAWN.COLUMN_M;
-      spawnUnit(state, map, { kind: CONVOY[i], x: ROAD[0].x - Math.sin(yaw) * back, z: ROAD[0].z + Math.cos(yaw) * back, route: ROAD.slice(1), known: CONVOY[i] === 'truck' });
+      spawnUnit(state, map, { kind: order[i], x: ROAD[0].x - Math.sin(yaw) * back, z: ROAD[0].z + Math.cos(yaw) * back, route: ROAD.slice(1), known: order[i] === 'truck' });
     }
     spawnUnit(state, map, { kind: 'zu23', ...at(46.6565, 32.8983), headingDeg: 0 });
     spawnUnit(state, map, { kind: 'manpads', ...at(46.6835, 32.9572) });
@@ -548,13 +586,13 @@ export function setupMission(state, map, id) {
   state.mission = {
     id, t: 0, phase: 'fly', result: '', reason: '', spawnIndex: 0,
     objectives: texts.map(text => ({ text, done: false, failed: false })),
-    defended: [...script.defended], flags: {},
+    defended: [...script.defended], flags: {}, pace: between(state, VARY.SOONER, VARY.LATER),
   };
   if (script.setup) script.setup(state, map);
 }
 function runWaves(state, map, script) {
   const mission = state.mission;
-  while (mission.spawnIndex < script.waves.length && script.waves[mission.spawnIndex].at <= mission.t) {
+  while (mission.spawnIndex < script.waves.length && script.waves[mission.spawnIndex].at * mission.pace <= mission.t) {
     script.waves[mission.spawnIndex].run(state, map);
     mission.spawnIndex += 1;
   }
