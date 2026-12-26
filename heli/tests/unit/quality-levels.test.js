@@ -218,12 +218,16 @@ test('Graphics is Auto for everyone who never chose, and old saves load', () => 
   const old = { sound: false, quality: 'low', threats: 'real', fuel: 'off', aim: 'light', invert: true, leftHand: true, hourOverride: -1 };
   const phone = load(old, true);
   assert.equal(phone.quality, 'auto');
-  assert.deepEqual({ ...phone, quality: 'low', v: undefined, perf: undefined, buildings: undefined }, { ...old, v: undefined, perf: undefined, buildings: undefined }, 'everything else is as it was saved');
+  assert.deepEqual({ ...phone, quality: 'low', v: undefined, perf: undefined, buildings: undefined, plants: undefined }, { ...old, v: undefined, perf: undefined, buildings: undefined, plants: undefined }, 'everything else is as it was saved');
   assert.equal(phone.perf, false);
   // (a save from before the Buildings setting gets the models; a chosen Plain is kept; nonsense is the models)
   assert.equal(phone.buildings, 'detailed');
   assert.equal(load({ ...old, v: 2, buildings: 'plain' }, true).buildings, 'plain');
   assert.equal(load({ ...old, v: 2, buildings: 'huge' }, true).buildings, 'detailed');
+  // (and the same of Plants)
+  assert.equal(phone.plants, 'detailed');
+  assert.equal(load({ v: 2, plants: 'plain' }, true).plants, 'plain');
+  assert.equal(load({ v: 2, plants: 'lush' }, true).plants, 'detailed');
   assert.equal(phone.v, SETTINGS_VERSION);
   assert.equal(load({ ...old, quality: 'high' }, false).quality, 'auto');
   // the other one of the two could only be chosen: it is kept

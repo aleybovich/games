@@ -10,10 +10,11 @@ import { cellHash } from '../model/pattern.js';
 import { KIND, SPEC } from '../model/town.js';
 import { RUIN_SHARE, shapeOfBuilding, mirroredBuilding, isModel } from '../model/town-hull.js';
 import { ownNumber, washOf, farColourOf, WASHES, SHAPES } from '../model/buildings.js';
-import { makeBatch } from '../model/plants.js';
+import { makeBatch, TREE, TREE_REACH, TREE_TOP, TREE_HALF_WIDTH } from '../model/plants.js';
 import { createWorld, lotKey } from '../model/world.js';
 import { buildingColor, farPartColor, farGridOf, PLAIN_SIZE } from './scenery-town.js';
 import { SINK_STEP, SEED_STEP, GRID_STEP, FAR_FOOT_M } from './scenery-facade.js';
+import { PLAIN_TREE, PLAIN_TREE_REACH, PLAIN_TREE_TOP, TREE_HALF_WIDTH as PLAIN_HALF_WIDTH } from './scenery-geo.js';
 
 /** In a batch of buildings a `kind` under this is a model's shape; from this on, the plain shape of kind (kind - PLAIN_FROM). */
 export const PLAIN_FROM = SHAPES.length;
@@ -21,6 +22,10 @@ const FAR_INSET_M = 0.3;              // a far box is this much smaller all roun
 const FAR_INSET_MOST = 0.2;           // but a slender one gives up no more than this share of its width
 const SALT_ROW = 77;
 const SOOT = 0.16;                    // a burnt-out building's walls keep this share of their colour
+// the plain shape that stands in for each kind of tree when Plants is set to Plain (model/trees.js: TREE's order)
+const PLAIN_OF = [];
+PLAIN_OF[TREE.oak] = PLAIN_TREE.oak; PLAIN_OF[TREE.birch] = PLAIN_TREE.acacia; PLAIN_OF[TREE.spruce] = PLAIN_TREE.pine;
+PLAIN_OF[TREE.poplar] = PLAIN_TREE.poplar; PLAIN_OF[TREE.willow] = PLAIN_TREE.oak; PLAIN_OF[TREE.apple] = PLAIN_TREE.oak;
 
 export { makeBatch, cellHash };
 
@@ -130,21 +135,39 @@ export function createPlanter(map, streets) {
 
   /**
    * The trees of tile (cx, cz) as they stand (model/plants.js), less the felled. withoutSpare: less the spare
-   * trees of the woods as well, which spareTrees then draws near the eye.
+   * trees of the woods as well, which spareTrees then draws near the eye. plain: as the plain shapes (asPlain).
    */
-  function nearTrees(cx, cz, batch, withoutSpare = false) {
+  function nearTrees(cx, cz, batch, withoutSpare = false, plain = false) {
     plants.nearTrees(cx, cz, batch);
-    return felled.size || withoutSpare ? thin(batch, withoutSpare) : batch;
+    if (felled.size || withoutSpare) thin(batch, withoutSpare);
+    return plain ? asPlain(batch, false) : batch;
   }
   /** The spare trees of the woods in a box of ground, less the felled: with a tile's other trees, all of them. */
-  function spareTrees(x0, z0, x1, z1, batch) {
+  function spareTrees(x0, z0, x1, z1, batch, plain = false) {
     plants.spareTrees(x0, z0, x1, z1, batch);
-    return felled.size ? thin(batch, false) : batch;
+    if (felled.size) thin(batch, false);
+    return plain ? asPlain(batch, false) : batch;
   }
   /** The same land from far away over `blocks` x `blocks` tiles: every other belt tree, a wood as clumps. */
-  function farTrees(cx, cz, blocks, woodStepM, batch) {
+  function farTrees(cx, cz, blocks, woodStepM, batch, plain = false) {
     plants.farTrees(cx, cz, blocks, woodStepM, batch);
-    return felled.size ? thin(batch) : batch;
+    if (felled.size) thin(batch);
+    return plain ? asPlain(batch, true) : batch;
+  }
+  /**
+   * The same trees for the plain shapes (scenery-geo.js): each kind becomes the plain shape that stands in for it,
+   * as tall as the tree the simulation has and its crown as wide (from far away: its far form as wide), so the
+   * plain picture's tops and crowns are the solid ones too. Where the two shapes differ (a plain pine's crown
+   * begins higher than a spruce's, a plain oak's than a willow's) the simulation's tree is the designer's.
+   */
+  function asPlain(batch, far) {
+    for (let i = 0; i < batch.n; i++) {
+      const kind = batch.kind[i], plain = PLAIN_OF[kind];
+      const h = batch.h[i] * TREE_TOP[kind] / PLAIN_TREE_TOP[plain];
+      const wide = far ? batch.wide[i] * batch.h[i] * TREE_HALF_WIDTH[kind] / (h * PLAIN_HALF_WIDTH[plain]) : batch.wide[i] * batch.h[i] * TREE_REACH[kind] / (h * PLAIN_TREE_REACH[plain]);
+      batch.kind[i] = plain; batch.h[i] = h; batch.wide[i] = wide; batch.deep[i] = wide;
+    }
+    return batch;
   }
   /** Takes the felled trees out of a batch, and the spare ones when asked. */
   function thin(batch, withoutSpare) {

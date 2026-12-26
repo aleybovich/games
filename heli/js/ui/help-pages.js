@@ -75,7 +75,7 @@ export function helpFacts() {
     landReach: metres(AUTOLAND.RANGE_M), rearm: nearest(BASE.REARM_S, 5) + ' seconds',
     rewind: REWIND.SECONDS + ' seconds', rewindS: REWIND.SECONDS + ' s',
     crownCrash: nearest(SOLID.CROWN_CRASH_MS * 3.6, 5) + ' km/h',
-    treeTop: metres(Math.ceil(TREE_MOST_H * TREE_TOP)), rotorWide: metres(Math.round(HELI.ROTOR_RADIUS_M * 2)),
+    treeTop: metres(Math.ceil(TREE_MOST_H * Math.max(...TREE_TOP))), rotorWide: metres(Math.round(HELI.ROTOR_RADIUS_M * 2)),
   };
   GUN_TABLE_SHARES.forEach((share, i) => {
     facts['gunAt' + i] = metres(GUN.RANGE_M * share);

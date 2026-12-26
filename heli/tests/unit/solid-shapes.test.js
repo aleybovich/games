@@ -11,13 +11,16 @@ import { KIND, KIND_COUNT, SPEC } from '../../js/model/town.js';
 import { NAME, hullSolids, isModel, shapeOfBuilding, mirroredBuilding, HULL_TOLERANCE_M, NOT_SOLID_BELOW_M, RUIN_SHARE } from '../../js/model/town-hull.js';
 import { boxSolid, roundSolid } from '../../js/model/solids.js';
 import { TREE_REACH, TREE_TOP, TREE_CROWN_FOOT, TREE_STEM } from '../../js/model/plants.js';
+import { TREE_KINDS, TREE_NAMES, TREE_VARIANTS, TREE_BUILD, TREE_DESIGN_H, TREE_SIZE, TREE_MOST_H, TREE_HALF_WIDTH } from '../../js/model/trees.js';
+import { floraMesh } from '../../js/model/flora-kit.js';
 import { BASES, ASSETS } from '../../js/model/places.js';
 import { layoutBase, layoutAsset, layoutRuins, layoutCrossings } from '../../js/model/sites.js';
 
 useThreeInNode();
 const { shapeGeometry } = await import('../../js/engine/scenery-parts.js');
 const { buildingGeometries } = await import('../../js/engine/scenery-town.js');
-const { treeGeometry } = await import('../../js/engine/scenery-geo.js');
+const { treeGeometry, PLAIN_TREE_REACH, PLAIN_TREE_TOP, PLAIN_TREE_CROWN_FOOT } = await import('../../js/engine/scenery-geo.js');
+const { treeGeometries, treeSlot } = await import('../../js/engine/scenery-flora.js');
 const { siteShape } = await import('../../js/engine/scenery-sites.js');
 const TOL = HULL_TOLERANCE_M;
 const kindName = kind => Object.keys(KIND).find(name => KIND[name] === kind);
@@ -91,18 +94,66 @@ test('a building stood lower, built longer, turned, mirrored or burnt out is the
   assert.equal(hullSolids(oneBuilding(KIND.tower, { sink: 3 }), 0, [])[0].what, 'a 13-storey tower block');
 });
 
-test('a single tree is a stem and a crown that hold the drawn tree', () => {
-  for (let kind = 0; kind < 4; kind++) {
+const TREE_TOL = 0.5;                  // a drawn tree and its solid agree to half a metre
+/** The stem and the crown the simulation has for a tree of a kind, h tall and stretched `wide` (model/world.js). */
+const treeSolids = (kind, h, wide) => [
+  roundSolid(0, 0, Math.max(0.3, TREE_STEM[kind] * h), -1, TREE_CROWN_FOOT[kind] * h, 'a tree'),
+  roundSolid(0, 0, TREE_REACH[kind] * wide * h, TREE_CROWN_FOOT[kind] * h, TREE_TOP[kind] * h, 'a tree'),
+];
+
+test('a tree is a stem and a crown measured from its drawn shape: every kind, every variant, body and fine parts', () => {
+  const bodies = treeGeometries('body'), fines = treeGeometries('fine');
+  for (let kind = 0; kind < TREE_KINDS; kind++) {
+    assert.ok(TREE_SIZE[kind][1] <= TREE_MOST_H, `${TREE_NAMES[kind]} is no taller than the tallest tree`);
+    for (let variant = 0; variant < TREE_VARIANTS; variant++) {
+      for (const [h, wide] of [[TREE_SIZE[kind][0], 0.9], [TREE_SIZE[kind][1], 1.12]]) {
+        const solids = treeSolids(kind, h, wide);
+        // scenery.js: a tree's shape is one unit tall, scaled (wide * h, h, wide * h)
+        const place = (x, y, z) => [x * wide * h, y * h, z * wide * h];
+        for (const [form, shapes] of [['body', bodies], ['fine', fines]]) {
+          const { p } = cornersOf(shapes[treeSlot(kind, variant)]);
+          const out = cornersOutside(p, solids, TREE_TOL, () => NOT_SOLID_BELOW_M, place);
+          assert.equal(out.length, 0, `${TREE_NAMES[kind]} ${variant} ${form}, ${h} m: drawn corners outside its stem and crown: ${brief(out)}`);
+        }
+        // and the solid is no bigger than the tree: something is drawn at the crown's top and out at its rim
+        const { p } = cornersOf(fines[treeSlot(kind, 0)]), body = cornersOf(bodies[treeSlot(kind, 0)]).p;
+        let top = 0, reach = 0;
+        for (const list of [p, body]) for (let i = 0; i < list.length; i += 3) { top = Math.max(top, list[i + 1] * h); reach = Math.max(reach, Math.hypot(list[i], list[i + 2]) * wide * h); }
+        assert.ok(Math.abs(top - solids[1].y1) < TREE_TOL, `${TREE_NAMES[kind]}: the crown's top ${solids[1].y1.toFixed(1)} is the drawn top ${top.toFixed(1)}`);
+        assert.ok(solids[1].r - reach < TREE_TOL * 2, `${TREE_NAMES[kind]}: the crown's reach ${solids[1].r.toFixed(1)} is the drawn reach ${reach.toFixed(1)}`);
+      }
+    }
+  }
+});
+
+test('the emitter draws what the designer counted: a body is the full plant less its fine parts', () => {
+  for (let kind = 0; kind < TREE_KINDS; kind++) {
+    const body = floraMesh(TREE_BUILD[kind], { which: 'body' }), fine = floraMesh(TREE_BUILD[kind], { which: 'fine' }), all = floraMesh(TREE_BUILD[kind], { which: 'all' });
+    assert.equal(body.triangles + fine.triangles, all.triangles, `${TREE_NAMES[kind]}: body and fine make the whole`);
+    assert.ok(body.triangles >= 150 && body.triangles <= 300, `${TREE_NAMES[kind]}: a body of ${body.triangles} triangles`);
+    let top = 0;
+    for (let i = 1; i < all.position.length; i += 3) top = Math.max(top, all.position[i]);
+    assert.ok(Math.abs(top - TREE_DESIGN_H[kind]) < 1e-3, `${TREE_NAMES[kind]} is ${TREE_DESIGN_H[kind]} m tall as designed`);
+    assert.ok(TREE_HALF_WIDTH[kind] < TREE_REACH[kind], `${TREE_NAMES[kind]}: the far form is narrower than the crown's reach`);
+  }
+});
+
+test('Plants set to Plain: the plain shape stood in for a tree has the tree\'s top and its crown\'s reach', () => {
+  // scenery-plant.js: asPlain stands plain shape k for a tree of height h and reach r as (wide', h', wide') with
+  // h' = h / PLAIN_TREE_TOP[k] and wide' = r / (h' * PLAIN_TREE_REACH[k]); the plain shape is one unit tall
+  for (let plain = 0; plain < 4; plain++) {
     for (const fine of [false, true]) {
-      const h = 14, wide = 1.1;
-      const { p } = cornersOf(treeGeometry(kind, fine));
-      const solids = [
-        roundSolid(0, 0, Math.max(0.3, TREE_STEM[kind] * h), -1, TREE_CROWN_FOOT[kind] * h, 'a tree'),
-        roundSolid(0, 0, TREE_REACH[kind] * wide * h, TREE_CROWN_FOOT[kind] * h, TREE_TOP * h, 'a tree'),
-      ];
-      // scenery.js: a tree's shape is one unit tall, scaled (wide * h, h, wide * h)
-      const out = cornersOutside(p, solids, TOL, () => NOT_SOLID_BELOW_M, (x, y, z) => [x * wide * h, y * h, z * wide * h]);
-      assert.equal(out.length, 0, `tree ${kind}: drawn corners outside its stem and crown: ${brief(out)}`);
+      const h = 14, reachM = 5, tall = h / PLAIN_TREE_TOP[plain], wide = reachM / (tall * PLAIN_TREE_REACH[plain]);
+      const { p } = cornersOf(treeGeometry(plain, fine));
+      let top = 0, reach = 0, foot = Infinity;
+      for (let i = 0; i < p.length; i += 3) {
+        top = Math.max(top, p[i + 1] * tall);
+        reach = Math.max(reach, Math.hypot(p[i], p[i + 2]) * wide * tall);
+        if (Math.hypot(p[i], p[i + 2]) > 0.06) foot = Math.min(foot, p[i + 1]);
+      }
+      assert.ok(Math.abs(top - h) < 2 * TREE_TOL, `plain tree ${plain}: its top ${top.toFixed(2)} is the solid's ${h} to a metre`);
+      assert.ok(reach < reachM + TREE_TOL && reach > reachM - HULL_TOLERANCE_M, `plain tree ${plain}: its reach ${reach.toFixed(2)} is the solid's ${reachM} to ${HULL_TOLERANCE_M} m`);
+      assert.ok(Math.abs(foot - PLAIN_TREE_CROWN_FOOT[plain]) < 0.12, `plain tree ${plain}: its crown begins at ${foot.toFixed(2)} of its height`);
     }
   }
 });
