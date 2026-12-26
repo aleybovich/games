@@ -36,7 +36,7 @@ heli/
     missions.js            the missions: who comes from where, objectives, win and loss, the hour and the weather
     rewind.js              the last 30 seconds: snapshots, replay poses, going back
     career.js              the save and the settings
-    quality-levels.js      the ten levels of the picture, what each sets, and which a device starts at
+    quality-levels.js      the ten levels of the picture, what each sets, and how a device starts: which level, which scenery
     governor.js            when the picture gets lighter or heavier: frame times in, a level out
     install.js             an iPhone's steps for adding the game to the Home Screen
     stick.js               the stick under the thumb: a drag becomes the push the simulation reads
@@ -63,7 +63,7 @@ heli/
   js/game/                 the running game: owns `game`, calls models and engine
     bus.js state.js storage.js
     loop.js                fixed-rate simulation steps and the frame
-    quality.js             the level of the picture in use: the start, the governor at work, every lever set in one place
+    quality.js             the level of the picture and the scenery: the start, the governor at work, what is remembered, every lever set in one place
     views.js               keeps a 3D object in step with every entity of the simulation
     camera.js              chase and front-seat cameras, the replay and title cameras, shake
     title.js               what flies behind the title
@@ -137,8 +137,8 @@ rule, is in the wrong folder.
 - Small named functions, one statement per line, named constants in `config.js` (no magic numbers
   in rules), a header comment on every file saying what it is. Comments say why, in plain words.
 - No `alert`, `confirm` or `prompt`. No `setTimeout` for anything the simulation decides.
-- Saved under `shahedhunter.save.v1`, `shahedhunter.settings.v1` and `shahedhunter.picture.v1` (the level of
-  the picture the device settled on).
+- Saved under `shahedhunter.save.v1`, `shahedhunter.settings.v1` and `shahedhunter.picture.v2` (the level of
+  the picture the device settled on with each scenery, and what is known of the full scenery there).
 - **Difficulty is always an option** (the repo's rule): enemy air defence, fuel and aim help each
   have a setting, off is truly off, and the defaults are gentle.
 
@@ -330,8 +330,8 @@ name in the table, and that what `setHour` makes of every weather through a day 
   twelve directions of the compass, and where a level view would hold more than the budget, puffs
   are left out that way. A puff that does not show is not drawn (its corners collapse in the vertex
   shader). All of it is a few uniforms, eased, so nothing pops and nothing is compiled.
-  `setCloudDetail(0..1)` is the lever for whoever watches the frame rate: 0 halves the reach, the
-  puffs and the budget.
+  `setCloudDetail(0..1)` is a lever of the picture's level (below): 0 halves the reach, the puffs and
+  the budget, and a change is made over a second.
 - What a pixel of sky costs in texture reads: two for the high cloud (none in a weather without
   it), two more under a closed deck, two more by night for the stars, and one for each puff over
   it (two to six inside a cloud, none in clear air). There is no marching through the cloud.
@@ -359,95 +359,142 @@ Without a float render target (`gfx.hdr` false) the chain is 8-bit and there is 
 is brighter than white there. The chain is built once with every pass in it; a pass the level does not want is
 switched off (`setPicture`), and the bloom's pictures are freed while it is off.
 
-**The level of the picture.** Nobody can measure a player's phone from here, so the game does it. The picture
-has ten levels (`model/quality-levels.js: LEVELS`), a governor moves between them while the game is flying
-(`model/governor.js`), and `game/quality.js: applyLevel` is the one place that hands a level's levers to the
-engine, whoever asked: the governor, the Graphics setting, a test. Level 10 is the full picture; read downward,
-the table is the order things are given up in, most frame time for least loss first. "Cost" is the frame time
-in a software rasteriser on a 402 × 750 phone over a town, as a share of level 10: real chips differ, the order
-of size does not.
+**The level of the picture, and the scenery.** Nobody can measure a player's phone from here, so the game does
+it. Two things make a frame heavy, and they are kept apart:
 
-| level | pixels a CSS pixel | ground | shadows (texels, reach, edge) | glow | edges | cost | Graphics | built |
+- The **level** is everything that can change between two frames. There are ten
+  (`model/quality-levels.js: LEVELS`), a governor moves between them while the game is flying
+  (`model/governor.js`), and `game/quality.js: applyLevel` is the one place that hands a level's levers to the
+  engine, whoever asked: the governor, the Graphics setting, a test.
+- The **scenery** (`gfx.quality`: `'low'` the light one, `'high'` the full one) is built once at the start and
+  cannot be left in flight: the ground's grid (`terrain.js: LEVELS`), how thick the woods stand and how far trees
+  and houses are drawn (`scenery.js: QUALITY`; three times the trees and houses), how far the clouds reach. No
+  level makes up for a scenery that is too much, so it is never built on a guess where a wrong guess costs a
+  whole session (`planStart`, below).
+
+Level 10 is the full picture; read downward, the table is the order things are given up in, most frame time for
+least loss first. "Cost" is the frame time in a software rasteriser on a 402 × 750 phone, light scenery, as a
+share of level 10, over a town and over fields: real chips differ, the order of size does not.
+
+| level | pixels a CSS pixel | ground | clouds | shadows (texels, reach, edge) | glow | edges | cost | Graphics |
 |---|---|---|---|---|---|---|---|---|
-| 10 | 2.0 | full | 2048, 450 m, soft | yes | FXAA | 100% | High | high |
-| 9 | 1.75 | full | 2048, 450 m, soft | yes | FXAA | 79% | High | high |
-| 8 | 1.5 | full | 2048, 450 m, soft | yes | FXAA | 62% | High | high |
-| 7 | 1.5 | full | 1024, 310 m, soft | yes | FXAA | 59% | | high |
-| 6 | 1.5 | full | 1024, 310 m, hard | no | FXAA | 57% | | high |
-| 5 | 1.5 | lite | 1024, 310 m, hard | no | FXAA | 47% | | low |
-| 4 | 1.3 | lite | 1024, 310 m, hard | no | FXAA | 38% | | low |
-| 3 | 1.15 | lite | 1024, 310 m, hard | no | FXAA | 32% | Low | low |
-| 2 | 1.0 | lite | 512, 180 m, hard | no | FXAA | 25% | Low | low |
-| 1 | 1.0 | lite | none | no | none | 23% | Low | low |
+| 10 | 2.0 | full | all | 2048, 450 m, soft | yes | FXAA | 100% | High |
+| 9 | 1.75 | full | all | 2048, 450 m, soft | yes | FXAA | 77%, 77% | High |
+| 8 | 1.5 | full | all | 2048, 450 m, soft | yes | FXAA | 60%, 64% | High (a phone starts High here) |
+| 7 | 1.5 | full | all | 1024, 310 m, soft | yes | FXAA | 60%, 63% | |
+| 6 | 1.5 | full | all | 1024, 310 m, hard | no | FXAA | 57%, 57% | |
+| 5 | 1.3 | full | all | 1024, 310 m, hard | no | FXAA | 43%, 46% | |
+| 4 | 1.1 | full | all | 1024, 310 m, hard | no | FXAA | 33%, 34% | Low; where a touch device starts Auto |
+| 3 | 1.1 | lite | half | 1024, 310 m, hard | no | FXAA | 26%, 27% | |
+| 2 | 1.0 | lite | half | 512, 180 m, hard | no | FXAA | 21%, 22% | |
+| 1 | 1.0 | lite | half | none | no | none | 20%, 20% | |
 
-One lever at a time, from level 8: a pixel ratio of 2.0 costs 55% more and 1.0 saves 45% (the frame's cost
-goes with the number of pixels, which is why the ratio has six steps and comes first); no shadows saves 12%
+Level 4 (`BASE_ID`) is the picture the game had on every phone before there were levels, with smoothed edges
+added: phones are known to run it, so nothing of it is given up before the picture is down to it, and the
+ground's detail and the far clouds go only under it. One lever at a time, from level 8: a pixel ratio of 2.0
+costs 55% more and 1.0 saves 45% (the frame's cost goes with the number of pixels, which is why the ratio has
+six steps and comes first); the lite ground (`terrain.js: setGroundDetail`) saves 17 to 21%; no shadows 12%
 (soft to hard 1 to 2%, the smaller and nearer picture 5%); no glow 4%; no FXAA 2.5%, which is why the smoothed
-edges stay until the last level. The ground's detail (`terrain.js: setGroundDetail(0 | 1)`, a uniform; `main.js`
-hands it over, and a build without it has nine levels) is the strongest lever after the pixels: the lite ground
-saves 17% over a town and 21% over fields, at the price of the finest pattern underfoot.
+edges stay until the last level. What the clouds' lever (`clouds.js: setCloudDetail`) saves goes with how much
+cloud is in view.
 
 A device gets the levels as it can show them (`buildLadder`): the ratio is never over the screen's own or over
-2, there is no glow without a float picture, and a level that comes out the same as the one under it is left
-out (a desktop screen with one device pixel a pixel has six). So "level 6 of 10" on one device is not level 6 on
-another unless both have all ten; the read-out names every lever.
+2, there is no glow without a float picture, a lever its module does not have (`OPTIONAL_LEVERS`) is at its top
+setting everywhere, and a level that comes out the same as the one under it is left out (a desktop screen with
+one device pixel a pixel has six). So "level 6 of 10" on one device is not level 6 on another unless both have
+all ten; the read-out names every lever.
 
-*The start.* `firstGuess` picks a level from what the device says about itself, not the bottom: no graphics
-chip (`gfx.software`) or no float picture, level 3; a desktop, 10 (8 with fewer than eight cores); a phone
-that tells its memory (an Android), 8, 6 or 4 by memory and cores; one that does not (an iPhone), 8; and
-nobody starts with more than 2.5 million pixels to fill on a touch screen (6 million elsewhere). After the
-first flight the level settled on is what the game starts at (`shahedhunter.picture.v1`, for the same ladder
-and the same Graphics setting), and the level over it, if it failed, waits a minute before it is tried.
+*The start* (`planStart`; `game/quality.js: initQuality` runs it before anything is built).
+- A touch device under Auto always gets the light scenery and starts at level 4, whatever it says about itself:
+  that is known to run, a phone that can do more shows it within a minute (a level every nine seconds, five on a
+  fast screen with room to spare), and it can reach level 10 with the light scenery. The full scenery there
+  comes only from High. Anything without a graphics chip or a float picture starts the same way.
+- A desktop under Auto starts at level 10 (8 with fewer than eight cores, and never with more than 6 million
+  pixels to fill) with the full scenery, and that is a trial: `'trying'` is written down before the scenery is
+  built, and becomes `'held'` after half a minute of judged flying at level 6 (`HEAVY_FLOOR_ID`) or over. If the
+  picture cannot hold level 6 with it, or the page is never heard of again (it was killed building or drawing
+  it: the mark is still `'trying'` at the next start), it is `'failed'`, and Auto never builds it again there. A
+  page that is hidden or closed in good order takes its mark back first (`pageHidden`), so only a kill counts.
+- Low is the light scenery at level 4, held. High is the full scenery at levels 8 to 10: on a touch device from
+  level 8 (1.5 pixels, as High always was there), climbing if that holds; on a desktop from level 10. A High
+  that kills the page gives the setting itself back to Auto, or every start would end the same way.
+- The level settled on is kept for the scenery it was settled with (`shahedhunter.picture.v2`:
+  `{ heavy, key, low: { step, ceiling }, high: { step, ceiling } }`) and is where the next start with that
+  scenery begins, the level over it waiting a minute if it failed. What one scenery showed neither bars nor
+  lowers the start with the other. Nothing is kept while Low holds its one level, or while the scenery is not
+  the one the setting means.
 
-*The rule* (`governor.js`; `tests/unit/governor.test.js` flies made-up devices). Frames are judged a second of
-flying at a time against a budget of 1/60 s. A frame is late when it took a quarter over the budget (it
-missed a refresh). A second **holds** with at most 5% late frames and an average within 8% of the budget; it
-**fails** with over 15% late or an average 15% over; between the two nothing changes.
+*The rule* (`governor.js`; `tests/unit/governor.test.js` flies made-up devices and clocks). Frames are judged a
+second of flying at a time against a budget of 1/60 s, by how many came in the time that passed: their average
+length, which no unevenness in the clock can change (a frame stamped 3 ms late makes the next one 3 ms short).
+A second **holds** when the average is within 5% of the budget (three frames dropped of sixty); it **fails**
+when it is 15% over; between the two nothing changes. Because an average can hide stutter on a screen faster
+than 60 Hz, the frames of 1.9 budgets or more are counted too: over 5% of them and the second does not hold,
+over 15% and it fails.
 - Down: two failing seconds running (one, when the average is 60% over), one level. The level left is barred
-  for 30 s, then 60, 120... up to 10 minutes each time it fails again.
+  for 30 s, then 60, 120... up to 10 minutes each time it fails again, and after two failures in a flight it is
+  left alone for the rest of that flight.
 - Up: eight holding seconds running (four on a screen faster than 60 Hz whose frames show room to spare), if
   the next level is not barred. Its first three seconds are a trial: one of them not holding and it is back
   down, barred. A level on trial is never what is remembered.
-- Not counted: the second after any change, a single frame over three budgets (a tile, the garbage
-  collector), the first second and a half of a flight, half a second after a pause, a second after the page
-  was away (a frame of a quarter second or more). Slowness that stays is counted, however slow.
+- Not counted: the second after any change, the first second and a half of a flight, half a second after a
+  pause, a second after the page was away (a frame of half a second or more; two seconds or more, and what the
+  seconds before it showed is forgotten too), and ONE hitch in a second (the first frame over three budgets: a
+  tile, the garbage collector). Every further one counts in full, so 17 and 51 ms in turn is 29 frames a second
+  and comes down. Slowness that stays is counted, however slow.
 - 60 is plenty: on a 120 Hz screen a frame every other refresh holds. The governor learns a faster screen
-  from its short frames; on a 90 Hz one, whose frames are 11 or 22 ms, a frame is late over 28 ms.
+  from its short frames; on a 90 Hz one, whose frames are 11 or 22 ms, 45 a second neither holds nor fails.
 - A screen that gives only 30 frames a second (an iPhone saving power, a throttled frame) looks exactly like
-  too heavy a picture, and no lighter level would help. So when nearly every frame is late, before the first
+  too heavy a picture, and no lighter level would help. So when nearly every frame is slow, before the first
   step down, the governor has five frames left undrawn (`governor.blank`, `loop.js` skips `renderFrame`; the
   game moves on) and times them. If they come no faster, that frame time is the budget, the level stays, and
   it does not go up either: a capped screen says nothing about room to spare. The cap is timed again every
-  three minutes and after the page was away, and two seconds of frames shorter than it end it.
+  three minutes and after the page was away, and two seconds of frames shorter than it end it. A cap that comes
+  on a screen that had been holding 60 (a phone gone hot) takes two levels off at once, marks nothing as
+  failed, and they are climbed again when the cap has gone. At the bottom of its range (and where Low holds one
+  level) the screen is never stopped to be timed: there is nothing lighter to go to.
 - A change waits while the pilot is shooting, locking on, being shot at or landing (`quality.js: busy`): a
-  step up for as long as that lasts, a step down three seconds at most.
+  step up for as long as that lasts, a step down three seconds at most, served once for a run of steps.
 The governor hears only the real-time loop (`loop.js: frame`), and only while flying: `frameOnce`, which the
 tests call, never moves the level. It makes nothing per frame: counters, and a few small arrays made at the start.
+What the band between holding and failing means: a level reached by stepping down may go on dropping up to
+nine frames a second for as long as two seconds running never fail; that is the price of not flapping.
 
-*The Graphics setting* is the range the governor keeps to: Auto, all of it; High, levels 8 to 10 (pixels are
-all it gives up); Low, 1 to 3. Saves from before Auto held `'low'` on a touch screen and `'high'` elsewhere
-whether chosen or not: that default becomes Auto, the other of the two was a choice and is kept
-(`career.js: loadSettings`). Settings shows the level in use, and has a switch for the read-out
-(`ui/perf-ui.js`): frames a second, the game's own share of a frame, percentiles over five seconds, the share
-late, the verdict, the level and every lever, the budget and what the screen was timed at.
+*The Graphics setting* is the range the governor keeps to, and the scenery: Auto, the whole ladder; Low, level 4
+held; High, levels 8 to 10. Saves from before Auto held `'low'` on a touch screen and `'high'` elsewhere whether
+chosen or not: that default becomes Auto, the other of the two was a choice and is kept
+(`career.js: loadSettings`). A change in flight moves the level at once and the scenery at the next start
+(`game.picture.next` against `.build`; Settings says so); on the title the page starts again where the scenery
+differs, except where nothing outlives the page (`storage.js: lasting` false: a private window, a frame refused
+storage), where a new start would come back having forgotten the setting: there the level changes in place and
+the scenery stays. Settings shows the level and the scenery in use, and has a switch for the read-out
+(`ui/perf-ui.js`): frames a second of all the time that passed, the game's own share of a frame, percentiles
+over five seconds, the share of long frames, the verdict, the level and every lever, the budget and what the
+screen was timed at, the scenery and what is known of the full one.
 
-*What cannot move in flight* is built once for the level the game starts at (`gfx.quality`, `'high'` from
-level 6): the ground's grid (`terrain.js: LEVELS`), how thick the woods stand and how far trees and houses are
-drawn (`scenery.js: QUALITY`), how far the clouds reach. Changing any of them means building again, or things
-appearing in view. They follow the settled level at the next start (and Graphics changed on the title starts
-the page again).
+*Nothing compiles at a change of level, and nothing flashes.* The passes are switched, the ground's and the
+clouds' levers are uniforms (the clouds eased over a second), and `warmLevels` draws one frame behind the loading
+screen with every pass and the shadows on. A change of pixel ratio makes the chain's pictures again, between two
+frames. A change of the shadows' size has three.js make the new picture inside the next frame; the game's own
+shaders read the old one for that frame (`shadow.js: setShadows`, `state.old`). No change comes sooner than a
+second after the last.
 
-*Nothing compiles at a change of level.* The passes are switched, the shadows are a uniform and a picture of
-another size (`setShadows`), and `warmLevels` draws one frame behind the loading screen with every pass and
-the shadows on. A change of pixel ratio makes the chain's pictures again, between two frames, and never
-sooner than a second after the last change.
-
-*To add a lever*: it must be able to change between two frames without building anything and without things
-appearing or vanishing in view; prefer a uniform or a switch to anything that compiles. Give the engine
-module a setter; add a field to every row of `LEVELS`, placed so that each level up still has at least as
-much of everything (a unit test holds that) and where it buys the most for its loss; add it to `sameLevers`
-and `levelWords`; call the setter in `applyLevel`; if it could compile something the first time, switch it on
-in `warmLevels`; then measure it level by level as the table above was.
+*To add a lever.* It must be able to change between two frames without building anything and without things
+appearing or vanishing in view; prefer a uniform or a switch to anything that compiles, and ease it inside its
+own module if a sudden change would show.
+1. Give the engine module a setter that takes the lever's value.
+2. In `model/quality-levels.js`: a column in every row of `LEVELS`, placed so that each level up has at least as
+   much of everything and where it buys the most for its loss (not above `BASE_ID` unless phones can spare it);
+   its name in `LEVERS`, and in `OPTIONAL_LEVERS` if a build may be without the setter; its words in
+   `levelWords`.
+3. In `main.js`: the setter in the `levers` list handed to `initQuality`, under the same name. `applyLevel`
+   calls every optional lever by name; nothing in `game/quality.js` changes.
+4. If it could compile something the first time, switch it on in `warmLevels`.
+5. `tests/unit/quality-levels.test.js` then holds it to the order (every level up adds and gives nothing up) and
+   `tests/unit/quality.test.js` checks that it follows the level after every frame. Measure it level by level as
+   the table above was.
+`game/quality.js` imports nothing of the engine: `main.js` hands it the device's facts, the levers and
+`withEveryPass`, so the starts, the marks and the saves all run in Node.
 
 **Shadows** (`shadow.js`). The sun is one `DirectionalLight` that casts: three.js's shadow pass draws the
 helicopter and the other models, the near trees, the town buildings, the bases and the landmarks into one depth
@@ -745,8 +792,9 @@ every box of the flight layout and the helicopter's place. This is fast (many
 frames a second) but lays nothing out: CSS is not checked.
 
 What none of this can show: real frame rates, sound, and how a thumb feels. For frame rates a player can switch
-on the read-out in Settings and read it out; in the browser tests the picture starts at level 3 (there is no
-graphics chip) and stays there, because the governor only hears the real-time loop.
+on the read-out in Settings and read it out; in the browser tests the picture starts at level 4 with the light
+scenery (Auto without a graphics chip, and on any touch device) and stays there, because the governor only hears
+the real-time loop.
 
 A rule change comes with a unit test. Look at a picture after any change to a shader or a model.
 
