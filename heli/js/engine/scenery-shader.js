@@ -15,6 +15,9 @@ const LAMP_MIN_ANGLE = 0.0042;      // a lamp never looks smaller than this (rad
 const LAMP_FAR_FADE_M = 26000;      // lamps are gone by here
 const LEAF_LIFT_TEXELS = 2.5, WALL_LIFT_TEXELS = 1.2;    // a crown is lumpy: its faces look for their shadow from farther out
 
+// Where a corner lands on the screen is reckoned from the eye (modelViewMatrix), never from its place in the world: at
+// the ends of the map, 100 km from its middle, a chip's number for a place is a whole centimetre coarse, and a pane that
+// lies a centimetre before its wall would be cut to pieces by it.
 const VERTEX = /* glsl */`
 attribute vec3 aColor;
 attribute vec3 aInfo;      // x: how much of the instance's colour it takes, y: how much of the wall palette, z: own light
@@ -62,10 +65,11 @@ ${TOWN_VERTEX_TINT}
   vec3 m2=instanceMatrix[2].xyz;
   // the normal of a stretched shape: divide each axis by its stretch twice (once to undo it, once to turn it over)
   n=m0*(n.x/max(dot(m0,m0),1e-6))+m1*(n.y/max(dot(m1,m1),1e-6))+m2*(n.z/max(dot(m2,m2),1e-6));
-  vec4 world=modelMatrix*(instanceMatrix*vec4(p,1.0));
+  vec4 local=instanceMatrix*vec4(p,1.0);
 #else
-  vec4 world=modelMatrix*vec4(p,1.0);
+  vec4 local=vec4(p,1.0);
 #endif
+  vec4 world=modelMatrix*local;
 #ifdef HAS_UV
 ${TOWN_VERTEX_BODY}
 #endif
@@ -73,7 +77,7 @@ ${TOWN_VERTEX_BODY}
   vWorld=world.xyz;
   vColor=c;
   vExtra=vec2(aInfo.z,seed);
-  gl_Position=projectionMatrix*viewMatrix*world;
+  gl_Position=projectionMatrix*(modelViewMatrix*local);
 }`;
 
 // A narrow face of a building model (a glazing bar, a roof's rib, a moulding) takes the colour and the light of what
@@ -103,7 +107,8 @@ const PARTS_PLACE = /* glsl */`
   // going under the horizon it is pressed down and drawn in a little, to stay inside the far box that takes over
   p.y*=k;
   p.xz-=clamp(p.xz,-${NEAR_DRAWN_IN_M.toFixed(1)},${NEAR_DRAWN_IN_M.toFixed(1)})*(1.0-smoothstep(0.90,0.98,k));
-  vec4 world=modelMatrix*(im*vec4(p,1.0));
+  vec4 local=im*vec4(p,1.0);
+  vec4 world=modelMatrix*local;
 `;
 const PARTS_VERTEX = /* glsl */`
 attribute vec4 aColor;     // rgb: the colour the part was made in, as the eye sees it; alpha: what it is (model/parts.js GROUP) / 255
@@ -174,7 +179,7 @@ ${PARTS_PLACE}
   vExtra=vec2(step(0.5,kept),glass);
   vRoom=vec3(room,pane);
   vSeed=own+0.5;
-  gl_Position=projectionMatrix*viewMatrix*world;
+  gl_Position=projectionMatrix*(modelViewMatrix*local);
 }`;
 // The same for the shadow picture.
 const PARTS_DEPTH_VERTEX = /* glsl */`
