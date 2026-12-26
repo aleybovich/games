@@ -98,8 +98,8 @@ test('the water\'s shader keeps the rules of a phone\'s graphics chip', () => {
   assert.ok(!/fract\s*\(\s*sin/.test(glsl), 'no sine hash');
   // world metres never meet the clock in the shader: the patterns come from offsets worked out outside it
   assert.ok(!/\bTIME\b/.test(glsl), 'no raw time');
-  for (const word of ['half', 'input', 'output', 'sample', 'filter', 'active', 'common', 'fixed', 'packed', 'smooth', 'flat', 'patch']) {
-    assert.ok(!new RegExp(`(float|vec[234]|int|bool)\\s+${word}\\b`).test(glsl), word);
+  for (const word of ['half', 'input', 'output', 'sample', 'filter', 'active', 'common', 'fixed', 'packed', 'smooth', 'flat', 'patch', 'cast', 'inline', 'union', 'using', 'long', 'short', 'double', 'public', 'static', 'extern', 'external', 'interface', 'this', 'class', 'template', 'partition', 'resource', 'goto', 'enum', 'typedef', 'namespace', 'sizeof', 'superp', 'unsigned', 'volatile', 'asm', 'noinline']) {
+    assert.ok(!new RegExp(`(float|vec[234]|int|bool|,)\\s*${word}\\b`).test(glsl), word);
   }
   // the lever is a uniform with real branches
   assert.ok(/uWaterSet\.x>0\.5/.test(glsl) && (glsl.match(/if\(rich\)/g) || []).length >= 3);

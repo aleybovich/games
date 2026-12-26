@@ -303,9 +303,10 @@ vec3 waterSky(vec3 d){
  * wp: the point; p: the same point counted from the wave anchor; V: toward the eye; wx, wy: what one pixel right
  * and one down move the point by; uv: the map's address; w: the water share with its ragged edge; nr: the normal
  * picture (b: how far from the shore, a: how far from the open sea by water); n1, n2, n3: the ground's noise;
- * sunlit: the sun that gets here; cloud: the cloud overhead; mist (out): how much mist lies on the water here.
+ * sunlit: the sun that gets here; unshaded: what of it the things standing here let through (1 in the open);
+ * cloud: the cloud overhead; mist (out): how much mist lies on the water here.
  */
-vec3 waterAt(vec3 wp,vec2 p,vec3 V,float dist,vec2 wx,vec2 wy,vec2 uv,float w,vec4 nr,vec4 n1,vec4 n2,vec4 n3,float sunlit,float cloud,out float mist){
+vec3 waterAt(vec3 wp,vec2 p,vec3 V,float dist,vec2 wx,vec2 wy,vec2 uv,float w,vec4 nr,vec4 n1,vec4 n2,vec4 n3,float sunlit,float unshaded,float cloud,out float mist){
   bool rich=uWaterSet.x>0.5;
   // how many metres of water a pixel covers: its short side, or half its long one (water seen at a low angle
   // would blur away long before its waves are small)
@@ -416,6 +417,10 @@ vec3 waterAt(vec3 wp,vec2 p,vec3 V,float dist,vec2 wx,vec2 wy,vec2 uv,float w,ve
   }else{
     refl*=1.0-0.35*cloud;
   }
+
+  // under a bridge and along a quay, a wood or a hull the water mirrors those and not the sky: where their
+  // shadow falls stands in for where their image does
+  refl*=0.62+0.38*unshaded;
 
   // ---- the water's own colour: deep and dark far from a shore, light and green (or brown, up a river) over the
   // shallows, the bottom showing at the very edge

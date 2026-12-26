@@ -88,8 +88,8 @@ test('its shaders keep to what a phone\'s chip takes', () => {
   const glsl = source.slice(source.indexOf('const VERTEX'), source.indexOf('let pool')).replace(/\/\/[^\n]*/g, '');
   assert.ok(!/\bpow\s*\(/.test(glsl) && !/fract\s*\(\s*sin/.test(glsl));
   // words GLSL keeps for itself, which a desktop driver lets pass and a phone's does not
-  for (const word of ['half', 'input', 'output', 'sample', 'filter', 'active', 'common', 'fixed', 'packed', 'smooth', 'flat', 'patch']) {
-    assert.ok(!new RegExp(`(float|vec[234]|int|bool)\\s+${word}\\b`).test(glsl), word);
+  for (const word of ['half', 'input', 'output', 'sample', 'filter', 'active', 'common', 'fixed', 'packed', 'smooth', 'flat', 'patch', 'cast', 'inline', 'union', 'using', 'long', 'short', 'double', 'public', 'static', 'extern', 'external', 'interface', 'this', 'class', 'template', 'partition', 'resource', 'goto', 'enum', 'typedef', 'namespace', 'sizeof', 'superp', 'unsigned', 'volatile', 'asm', 'noinline']) {
+    assert.ok(!new RegExp(`(float|vec[234]|int|bool|,)\\s*${word}\\b`).test(glsl), word);
   }
   assert.ok(mesh.material.polygonOffset && !mesh.material.depthWrite && mesh.material.transparent);
 });

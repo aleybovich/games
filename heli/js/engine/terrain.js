@@ -173,7 +173,8 @@ void main(){
   float sunlit=1.0-0.78*cloud;
   // real shadows near the camera (shadow.js)
   float cover;
-  sunlit*=sunShadow(vWorld,vec3(0.0,1.0,0.0),0.0,0.03,cover);
+  float unshaded=sunShadow(vWorld,vec3(0.0,1.0,0.0),0.0,0.03,cover);
+  sunlit*=unshaded;
   // beyond them the helicopter still has a shadow: a soft disc under the rotor, sharper the lower it flies. So it
   // has above the height the shadow picture reaches up to, where the real one stops.
   vec3 toHeli=HELI_POS-vWorld;
@@ -449,7 +450,7 @@ void main(){
 
   // ---- water (water.js)
   float mist=0.5;
-  if(water>0.001)col=mix(col,waterAt(vWorld,vWave,V,dist,wx,wy,uv,w,nr,n1,n2,n3,sunlit,cloud,mist),water);
+  if(water>0.001)col=mix(col,waterAt(vWorld,vWave,V,dist,wx,wy,uv,w,nr,n1,n2,n3,sunlit,unshaded,cloud,mist),water);
   col=applyHaze(col,vWorld);
   // on a misty morning the mist lies on the water in banks, thicker than over the land
   if(MIST_DENSITY>0.0&&water>0.001){
