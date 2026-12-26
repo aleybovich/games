@@ -355,19 +355,19 @@ of size does not.
 | 9 | 1.75 | full | 2048, 450 m, soft | yes | FXAA | 79% | High | high |
 | 8 | 1.5 | full | 2048, 450 m, soft | yes | FXAA | 62% | High | high |
 | 7 | 1.5 | full | 1024, 310 m, soft | yes | FXAA | 59% | | high |
-| 6 | 1.5 | full | 1024, 310 m, hard | no | FXAA | 56% | | high |
-| 5 | 1.5 | lite | 1024, 310 m, hard | no | FXAA | (the ground's lever) | | low |
-| 4 | 1.3 | lite | 1024, 310 m, hard | no | FXAA | 46% | | low |
-| 3 | 1.15 | lite | 1024, 310 m, hard | no | FXAA | 38% | Low | low |
-| 2 | 1.0 | lite | 512, 180 m, hard | no | FXAA | 30% | Low | low |
-| 1 | 1.0 | lite | none | no | none | 28% | Low | low |
+| 6 | 1.5 | full | 1024, 310 m, hard | no | FXAA | 57% | | high |
+| 5 | 1.5 | lite | 1024, 310 m, hard | no | FXAA | 47% | | low |
+| 4 | 1.3 | lite | 1024, 310 m, hard | no | FXAA | 38% | | low |
+| 3 | 1.15 | lite | 1024, 310 m, hard | no | FXAA | 32% | Low | low |
+| 2 | 1.0 | lite | 512, 180 m, hard | no | FXAA | 25% | Low | low |
+| 1 | 1.0 | lite | none | no | none | 23% | Low | low |
 
 One lever at a time, from level 8: a pixel ratio of 2.0 costs 55% more and 1.0 saves 45% (the frame's cost
 goes with the number of pixels, which is why the ratio has six steps and comes first); no shadows saves 12%
 (soft to hard 1 to 2%, the smaller and nearer picture 5%); no glow 4%; no FXAA 2.5%, which is why the smoothed
-edges stay until the last level. The costs of levels 4 to 1 were measured with the full ground: the ground's
-detail (`terrain.js: setGroundDetail(0 | 1)`, where the module has it; `main.js` hands it over) is the second
-strongest lever after the pixels and sits at level 5 to 6.
+edges stay until the last level. The ground's detail (`terrain.js: setGroundDetail(0 | 1)`, a uniform; `main.js`
+hands it over, and a build without it has nine levels) is the strongest lever after the pixels: the lite ground
+saves 17% over a town and 21% over fields, at the price of the finest pattern underfoot.
 
 A device gets the levels as it can show them (`buildLadder`): the ratio is never over the screen's own or over
 2, there is no glow without a float picture, and a level that comes out the same as the one under it is left

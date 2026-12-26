@@ -14,7 +14,7 @@ let box = null, wait = 0, shown = false;
 const one = value => value.toFixed(1);
 const whole = value => String(Math.round(value));
 /** A percentile: frames are counted up to a length, and longer ones only as "longer". */
-const upTo = value => (value >= GOVERNOR.HIST_MS ? `${GOVERNOR.HIST_MS}+` : whole(value));
+const upTo = value => (value >= GOVERNOR.HIST_MS - 1 ? `${GOVERNOR.HIST_MS - 1}+` : whole(value));
 
 function lines() {
   const { ladder, governor, preference } = game.picture;
