@@ -534,8 +534,8 @@ flight screen's own painter**, so they change when the HUD does and never need r
   the HUD wrote, an arrow, the button to press) and its number goes on what the first pass found
   there (an arrow to something out of view is found by `hud-layout.js: arrowPlace`, the rule the
   HUD places it by); a close-up is cropped round what its picture names (`focus`), sliding off
-  instruments that are not its subject, and one that the edge still cuts through is painted over
-  (`hideCutOff`). A callout whose thing was not drawn is left out and returned in `missing`:
+  instruments that are not its subject, and one that the edge still cuts through is left out
+  (`cutOff`). A callout whose thing was not drawn is left out and returned in `missing`:
   `tests/unit/help-paint.test.js` paints every picture of every page in Node, against a canvas that
   only keeps its transform, for five windows, both hands and two notched phones, and fails on one.
 - The picture of the whole screen is painted for a window of the player's own shape with the

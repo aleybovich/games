@@ -510,18 +510,19 @@ function liftButton(g, b, up) {
   g.fillStyle = colours().green;
   g.fill();
 }
-/** Every button the page lays over the HUD, on its box from the layout. */
-function paintControls(g, layout, game) {
-  flatButton(g, layout, layout.bView, 'VIEW', 'V', false);
-  flatButton(g, layout, layout.bMenu, 'MENU', 'Esc', layout.touch);
+/** Every button the page lays over the HUD, on its box from the layout, but those named in `hidden`. */
+function paintControls(g, layout, game, hidden = []) {
+  const shown = name => layout[name] && !hidden.includes(name);
+  if (shown('bView')) flatButton(g, layout, layout.bView, 'VIEW', 'V', false);
+  if (shown('bMenu')) flatButton(g, layout, layout.bMenu, 'MENU', 'Esc', layout.touch);
   const context = CONTEXT[game.context];
-  if (context && layout.ctx) flatButton(g, layout, layout.ctx, context[0], context[1], false);
-  if (layout.liftUp) liftButton(g, layout.liftUp, true);
-  if (layout.liftDown) liftButton(g, layout.liftDown, false);
+  if (context && shown('ctx')) flatButton(g, layout, layout.ctx, context[0], context[1], false);
+  if (shown('liftUp')) liftButton(g, layout.liftUp, true);
+  if (shown('liftDown')) liftButton(g, layout.liftDown, false);
   const state = thumbState(game);
   for (const name of ['tgt', 'flr', 'rkt', 'msl', 'gun']) {
     const b = layout[name];
-    if (b) thumbButton(g, name, state[name], b.x + b.w / 2, b.y + b.h / 2, b.w / 2);
+    if (shown(name)) thumbButton(g, name, state[name], b.x + b.w / 2, b.y + b.h / 2, b.w / 2);
   }
 }
 
@@ -769,44 +770,49 @@ function paintHudNow(g, view) {
     painting = false;
   }
 }
-function paintScene(g, view) {
+/** The staged moment as the flight screen shows it. `hidden` names the instruments and buttons to leave out. */
+function paintScene(g, view, hidden) {
   g.save();
   paintWorld(g, view);
   if (view.game.view !== 'cockpit') paintHelicopter(g, view.layout);
   g.restore();
-  paintHudNow(g, view);
   g.save();
-  paintControls(g, view.layout, view.game);
+  for (const name of hidden) keepOut(g, view.layout[name]);
+  paintHudNow(g, view);
+  g.restore();
+  g.save();
+  paintControls(g, view.layout, view.game, hidden);
   g.restore();
 }
 const CUT_PAD_PX = 5;                // the outline of an instrument's figures reaches this far out of its box
+const FAR_PX = 1e5;                  // further than any picture reaches
 /** The names of the layout's boxes that a picture is about: what it is cropped round and what its callouts name. */
 function boxesNamed(picture) {
   const places = (picture.focus || []).concat(picture.callouts.map(callout => callout.at));
   return places.flatMap(at => at.box || []);
 }
 /**
- * A close-up shows an instrument whole or not at all: one that the picture's edge cuts through, and that the picture
- * is not about, is painted over with the country behind it (half a number in a corner only asks what it is).
- * `seen` is the part of the flight screen the close-up shows; `subject` what the picture is cropped round: an
- * instrument's place that a mark of the subject stands on (LOCK, on a small phone, in the empty row of warnings) is
- * left as it is.
+ * A close-up shows an instrument whole or not at all: the names of those that the picture's edge cuts through and
+ * that the picture is not about (half a number in a corner only asks what it is). `seen` is the part of the flight
+ * screen the close-up shows; `subject` what the picture is cropped round: an instrument's place that a mark of the
+ * subject stands on (LOCK, on a small phone, in the empty row of warnings) is not one of them.
  */
-function hideCutOff(g, view, picture, seen, subject) {
+function cutOff(view, picture, seen, subject) {
   const kept = boxesNamed(picture);
-  for (const name of INSTRUMENTS) {
+  return INSTRUMENTS.filter(name => {
     const box = view.layout[name];
-    if (!box || kept.includes(name)) continue;
+    if (!box || kept.includes(name)) return false;
     const inside = overlap(box, seen);
-    if (inside === 0 || inside > box.w * box.h - 1) continue;
-    if (subject.some(thing => overlap(box, thing) > 0)) continue;
-    g.save();
-    g.beginPath();
-    g.rect(box.x - CUT_PAD_PX, box.y - CUT_PAD_PX, box.w + CUT_PAD_PX * 2, box.h + CUT_PAD_PX * 2);
-    g.clip();
-    paintWorld(g, view);
-    g.restore();
-  }
+    if (inside === 0 || inside > box.w * box.h - 1) return false;
+    return !subject.some(thing => overlap(box, thing) > 0);
+  });
+}
+/** Keeps whatever is painted next out of a box (and the outline of its figures round it). */
+function keepOut(g, box) {
+  g.beginPath();
+  g.rect(-FAR_PX, -FAR_PX, FAR_PX * 2, FAR_PX * 2);
+  g.rect(box.x - CUT_PAD_PX, box.y - CUT_PAD_PX, box.w + CUT_PAD_PX * 2, box.h + CUT_PAD_PX * 2);
+  g.clip('evenodd');
 }
 const CROP_TRIES = 8;
 /**
@@ -885,9 +891,9 @@ export function paintHelpPicture(canvas, picture, { wide, screen, touch, leftHan
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.clearRect(0, 0, canvas.width, canvas.height);
   g.setTransform(ratio * crop.zoom, 0, 0, ratio * crop.zoom, -crop.x * crop.zoom * ratio, -crop.y * crop.zoom * ratio);
-  paintScene(g, view);
   const focus = (picture.focus || []).map(at => find(view, at)).filter(Boolean);
-  if (picture.frame !== 'screen') hideCutOff(g, view, picture, { x: crop.x, y: crop.y, w: wide / crop.zoom, h: tall / crop.zoom }, focus);
+  const hidden = picture.frame === 'screen' ? [] : cutOff(view, picture, { x: crop.x, y: crop.y, w: wide / crop.zoom, h: tall / crop.zoom }, focus);
+  paintScene(g, view, hidden);
 
   // and the callouts over it, in the canvas's own pixels
   g.setTransform(ratio, 0, 0, ratio, 0, 0);
