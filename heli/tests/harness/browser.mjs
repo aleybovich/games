@@ -81,7 +81,7 @@ function freezeLoop() {
 
 /**
  * Command-line options shared by the scripts: --desktop (a 1280 x 720 page with a mouse, one device pixel a pixel;
- * without it a 402 x 750 phone with touch, two device pixels a pixel), --w, --h, --dpr, --quality high|low,
+ * without it a 402 x 750 phone with touch, two device pixels a pixel), --w, --h, --dpr, --quality auto|high|low,
  * --game <folder> (another checkout of the game, to compare two versions).
  */
 export function parseOptions(args) {
@@ -96,8 +96,8 @@ export function parseOptions(args) {
 }
 
 /**
- * Opens the game and waits until the title is up. A phone is a touch device, a desktop is not; `quality` overrides
- * the setting the game would pick for the device ('low' on touch, 'high' otherwise); `frozen` stops the real-time
+ * Opens the game and waits until the title is up. A phone is a touch device, a desktop is not; `quality` is the
+ * Graphics setting ('high' or 'low' instead of 'auto', which here, with no graphics chip, starts at a light level); `frozen` stops the real-time
  * loop before its first frame (the caller then draws with ShahedHunter.frameOnce).
  * Returns { page, problems, close }: `problems` collects every console error or warning and every page error.
  */
@@ -113,7 +113,7 @@ export async function openGame(options = {}) {
   if (frozen) await context.addInitScript(freezeLoop);
   if (quality) {
     await context.addInitScript(([key, wanted]) => {
-      if (localStorage.getItem(key) === null) localStorage.setItem(key, JSON.stringify({ quality: wanted }));
+      if (localStorage.getItem(key) === null) localStorage.setItem(key, JSON.stringify({ v: 2, quality: wanted }));
     }, [SETTINGS_KEY, quality]);
   }
   const page = await context.newPage();

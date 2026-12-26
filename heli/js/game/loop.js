@@ -16,6 +16,7 @@ import { audio } from './audio.js';
 import { updateCamera } from './camera.js';
 import { updateViews } from './views.js';
 import { titlePose } from './title.js';
+import { paceFrame } from './quality.js';
 
 const MAX_FRAME_S = 0.1;              // after a hitch the game loses time rather than jumping
 const MAX_STEP_S = 1 / 50;            // a frame longer than this is simulated in several steps
@@ -103,8 +104,11 @@ function keepHour(sim, dt) {
   setHour(hour);
 }
 
-/** One whole frame: `dt` seconds since the last. */
-export function frameOnce(dt) {
+/**
+ * One whole frame: `dt` seconds since the last. `blank`: everything moves on but nothing is drawn (the governor of
+ * the picture is timing the screen: game/quality.js).
+ */
+export function frameOnce(dt, blank = false) {
   game.time += dt;
   let moved = 0, pose = null;
   if (game.mode === 'replay') {
@@ -123,10 +127,10 @@ export function frameOnce(dt) {
     }
     pose = game.sim;
   }
-  draw(pose, moved, dt);
+  draw(pose, moved, dt, blank);
 }
 
-function draw(pose, moved, dt) {
+function draw(pose, moved, dt, blank) {
   const eye = gfx.camera.position;
   stepEnv(dt);
   keepHour(pose, dt);
@@ -142,18 +146,25 @@ function draw(pose, moved, dt) {
   updateSky();
   writeEnv(eye);
   audio.frame(game, dt);
-  renderFrame(game.time);
+  if (!blank) renderFrame(game.time);
   hooks.hud();
   hooks.after(dt);
 }
 
 let last = 0, running = false;
+let workMs = 0;                       // how long the game itself worked on the last frame
 function frame(now) {
   if (!running) return;
   requestAnimationFrame(frame);
-  const dt = Math.min(MAX_FRAME_S, (now - last) / 1000);
+  const elapsedMs = now - last;
+  const dt = Math.min(MAX_FRAME_S, elapsedMs / 1000);
   last = now;
-  if (dt > 0) frameOnce(dt);
+  if (dt <= 0) return;
+  // the governor hears how long the last frame took, and may change the picture before this one is drawn
+  const blank = paceFrame(elapsedMs, workMs);
+  const began = performance.now();
+  frameOnce(dt, blank);
+  workMs = performance.now() - began;
 }
 export function startLoop() {
   running = true;

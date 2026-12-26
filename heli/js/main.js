@@ -1,9 +1,9 @@
 // Shahed Hunter: boot. Loads the map, builds the engine and the models behind a progress line, wires the screens
 // to the game, starts the loop.
-import { gfx, initGfx, applyQuality, IS_TOUCH } from './engine/gfx.js';
+import { gfx, initGfx, IS_TOUCH } from './engine/gfx.js';
 import { initTextures } from './engine/textures.js';
-import { initShadows, setShadows } from './engine/shadow.js';
-import { initTerrain } from './engine/terrain.js';
+import { initShadows } from './engine/shadow.js';
+import * as terrain from './engine/terrain.js';
 import { initSky } from './engine/sky.js';
 import { initScenery, setBases, setAssets, updateScenery } from './engine/scenery.js';
 import { buildModels, MODEL_KINDS } from './engine/models.js';
@@ -21,6 +21,7 @@ import { initFlow, updateFlow } from './game/flow.js';
 import { setFrameHooks, startLoop, stopLoop, stepGame, frameOnce } from './game/loop.js';
 import { titlePose } from './game/title.js';
 import { resetCamera } from './game/camera.js';
+import { initQuality, warmLevels, forceStep } from './game/quality.js';
 import { $ } from './ui/dom.js';
 import { initMessages, messageShowing } from './ui/messages.js';
 import { initHud, drawHud, setScopePainter, setMessageProbe, hudLayout } from './ui/hud.js';
@@ -28,6 +29,7 @@ import { initMap, paintScope, scopeRangeLabel, mapView } from './ui/map-ui.js';
 import { initInput, updateContext } from './ui/input.js';
 import { initMenu, setLoading, hideLoading, showFatal, showInstall } from './ui/menu-ui.js';
 import { paintingHelp, paintStagedScope } from './ui/help-picture.js';
+import { updatePerf } from './ui/perf-ui.js';
 import { initPwa } from './pwa.js';
 
 const PICTURES = ['height', 'cover1', 'cover2', 'aux'];
@@ -102,14 +104,14 @@ function rocketHint() {
 async function boot() {
   game.settings = loadSettings(storage, IS_TOUCH);
   game.career = loadCareer(storage);
-  try { initGfx($('#gl')); applyQuality(game.settings.quality); } catch (error) { console.error(error); showFatal(); return; }
+  // the ground's detail is a lever of the picture where terrain.js has it
+  try { initGfx($('#gl')); initQuality({ ground: terrain.setGroundDetail }); } catch (error) { console.error(error); showFatal(); return; }
   setLoading(0.02, 'Unfolding the map');
   try { game.map = await loadMap(); } catch (error) { console.error(error); showFatal('The map could not be loaded. Check the connection and reload the page.'); return; }
   await build([
     ['Growing the fields', () => {
       initShadows(game.map);
-      setShadows(gfx.quality === 'high' ? { mapSize: 2048, rangeM: 900, soft: true } : { mapSize: 1024, rangeM: 620, soft: false });
-      initTextures(); initTerrain(game.map, gfx.quality); initSky();
+      initTextures(); terrain.initTerrain(game.map, gfx.quality); initSky();
     }],
     ['Building the towns', () => {
       initScenery(game.map, gfx.quality);
@@ -138,9 +140,10 @@ async function boot() {
   try { framed = window.top !== window.self; } catch (error) { framed = true; }
   if (framed) for (const link of document.querySelectorAll('a.back')) link.hidden = true;
 
-  setFrameHooks(drawHud, dt => { updateFlow(dt); updateContext(); });
+  setFrameHooks(drawHud, dt => { updateFlow(dt); updateContext(); updatePerf(dt); });
   const over = titlePose(0).heli;
   fillScenery(over.x, over.y, over.z);
+  warmLevels(() => frameOnce(1 / 60));
   hideLoading();
   startLoop();
   const settle = () => {
@@ -149,7 +152,7 @@ async function boot() {
     fillScenery(heli.x, heli.y, heli.z);
   };
   // A handle for tests and for poking at the game from the console.
-  globalThis.ShahedHunter = { game, gfx, stepGame, frameOnce, startLoop, stopLoop, hudLayout, mapView, settle };
+  globalThis.ShahedHunter = { game, gfx, stepGame, frameOnce, startLoop, stopLoop, hudLayout, mapView, settle, forceStep };
   document.documentElement.dataset.ready = '1';
 }
 

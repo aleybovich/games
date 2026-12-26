@@ -1,5 +1,6 @@
 // The renderer, the one scene and camera, the lights for three.js's own materials, and the post-processing chain
-// (HDR scene -> bloom -> filmic grade with vignette and grain -> FXAA).
+// (HDR scene -> bloom -> filmic grade with vignette and grain -> FXAA). The pixel density, the bloom and the FXAA
+// are levers (setPicture): game/quality.js moves them with the level of the picture.
 import { THREE } from './three.js';
 import { env, installHaze } from './env.js';
 import { BASE_FOV_DEG, restFovDeg } from '../model/framing.js';
@@ -33,7 +34,11 @@ export const gfx = {
   renderer: null, scene: null, camera: null,
   composer: null, bloom: null, grade: null, fxaa: null,
   sunLight: null, hemi: null,
-  dpr: 1, quality: 'high', hdr: false,
+  dpr: 1,                // pixels drawn for each CSS pixel along a side, now
+  deviceRatio: 1,        // what the screen has
+  quality: 'high',       // what was built at the start and stays for the session: 'high' | 'low' (terrain.js, scenery.js)
+  hdr: false,            // the scene can be drawn into a half-float picture
+  software: false,       // there is no graphics chip behind the context: the processor draws
   onResize: [],
 };
 
@@ -115,6 +120,13 @@ function opaqueContext(canvas) {
   return canvas.getContext('webgl2', { alpha: false, antialias: false, depth: true, stencil: false, powerPreference: 'high-performance' });
 }
 
+/** True where the browser says its WebGL is a software one (SwiftShader, llvmpipe): no phone, and never fast. */
+function drawnByProcessor(gl) {
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  const name = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || '');
+  return /swiftshader|llvmpipe|software|softpipe/i.test(name);
+}
+
 let lookKept = false;
 /**
  * Makes every swap of three.js's shader text that keeps the game's look, once: the lighting ones for good, and the
@@ -141,6 +153,8 @@ export function initGfx(canvas, options = {}) {
   gfx.renderer = renderer;
   // the scene is drawn into a half-float picture, which a browser allows with either of these extensions
   gfx.hdr = renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float');
+  gfx.deviceRatio = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
+  gfx.software = drawnByProcessor(renderer.getContext());
   gfx.scene = new THREE.Scene();
   gfx.scene.fog = new THREE.FogExp2(0x000000, 0.00001);   // only switches the haze chunks on (env.js: installHaze)
   gfx.camera = new THREE.PerspectiveCamera(BASE_FOV, 1, NEAR_M, FAR_M);
@@ -207,46 +221,80 @@ function makeFxaa() {
   return new THREE.ShaderPass({ ...THREE.FXAAShader, fragmentShader: fragment });
 }
 
-/** Frees the pictures and shaders of the chain that is being replaced (a change of quality builds a new one). */
-function dropComposer() {
-  if (!gfx.composer) return;
-  for (const pass of gfx.composer.passes) pass.dispose();
-  gfx.composer.dispose();
-  gfx.composer = null;
-}
-
+/**
+ * The chain, built once with every pass in it. A pass that the level in use does not want is switched off, never
+ * taken out: nothing is compiled or built again in flight.
+ */
 function buildComposer() {
   const { renderer, scene, camera } = gfx;
-  dropComposer();
   // three.js gives a render target a 24-bit depth buffer, which a view that reaches 240 km needs
   const type = gfx.hdr ? THREE.HalfFloatType : THREE.UnsignedByteType;
   const target = new THREE.WebGLRenderTarget(4, 4, { type, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
   const composer = new THREE.EffectComposer(renderer, target);
   composer.setPixelRatio(1); // resize() hands it the buffer size in device pixels
   composer.addPass(new THREE.RenderPass(scene, camera));
-  gfx.bloom = null; gfx.fxaa = null;
   // only light brighter than white blooms, and an 8-bit picture holds none: without HDR there is nothing to do
-  if (gfx.quality === 'high' && gfx.hdr) {
-    gfx.bloom = makeBloom();
-    composer.addPass(gfx.bloom);
-  }
+  gfx.bloom = gfx.hdr ? makeBloom() : null;
+  if (gfx.bloom) composer.addPass(gfx.bloom);
   gfx.grade = new THREE.ShaderPass(GRADE_SHADER);
   composer.addPass(gfx.grade);
-  if (gfx.quality === 'high') {
-    gfx.fxaa = makeFxaa();
-    composer.addPass(gfx.fxaa);
-  }
+  gfx.fxaa = makeFxaa();
+  composer.addPass(gfx.fxaa);
   gfx.composer = composer;
 }
 
-/** 'high': bloom, FXAA, full pixel density. 'low': neither, and close to one device pixel per CSS pixel. */
+/** The bloom's eleven pictures are not kept while it is off. three.js makes them again when they are next drawn into. */
+function freeBloomPictures() {
+  const bloom = gfx.bloom;
+  bloom.renderTargetBright.dispose();
+  for (const target of bloom.renderTargetsHorizontal) target.dispose();
+  for (const target of bloom.renderTargetsVertical) target.dispose();
+}
+
+/**
+ * The levers of the picture that can move in flight: { ratio: pixels drawn for each CSS pixel along a side (never
+ * more than the screen has), bloom, fxaa }. Call between two frames. A change of ratio makes the chain's pictures
+ * again at the new size; the passes are only switched.
+ */
+export function setPicture(picture) {
+  const first = !gfx.composer;
+  if (first) buildComposer();
+  const ratio = Math.min(gfx.deviceRatio, picture.ratio);
+  const bloom = !!picture.bloom && !!gfx.bloom;
+  if (gfx.bloom && gfx.bloom.enabled && !bloom) freeBloomPictures();
+  if (gfx.bloom) gfx.bloom.enabled = bloom;
+  gfx.fxaa.enabled = !!picture.fxaa;
+  if (!first && ratio === gfx.dpr) return;
+  gfx.dpr = ratio;
+  gfx.renderer.setPixelRatio(ratio);
+  resize();
+}
+
+/**
+ * Runs `draw` (which draws a frame) with every pass switched on, whatever the level wants. Done once behind the
+ * loading screen, it gives each pass its shaders before the first frame anyone sees: a pass switched on later in
+ * flight then costs nothing but its own work.
+ */
+export function withEveryPass(draw) {
+  const bloomOn = gfx.bloom && gfx.bloom.enabled, fxaaOn = gfx.fxaa.enabled;
+  if (gfx.bloom) gfx.bloom.enabled = true;
+  gfx.fxaa.enabled = true;
+  draw();
+  gfx.fxaa.enabled = fxaaOn;
+  if (gfx.bloom && !bloomOn) {
+    gfx.bloom.enabled = false;
+    freeBloomPictures();
+  }
+}
+
+/**
+ * The picture as one of two fixed kinds, for the scripts that draw pictures (tests/harness): 'high' is bloom, FXAA
+ * and full pixel density, 'low' neither and close to one device pixel per CSS pixel. The game itself sets a level
+ * (game/quality.js), of which there are more.
+ */
 export function applyQuality(quality) {
   gfx.quality = quality;
-  const device = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
-  gfx.dpr = Math.min(device, quality === 'high' ? (IS_TOUCH ? 1.5 : 2) : 1.1);
-  gfx.renderer.setPixelRatio(gfx.dpr);
-  buildComposer();
-  resize();
+  setPicture(quality === 'high' ? { ratio: IS_TOUCH ? 1.5 : 2, bloom: true, fxaa: true } : { ratio: 1.1, bloom: false, fxaa: false });
 }
 
 export function resize() {

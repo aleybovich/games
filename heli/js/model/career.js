@@ -37,18 +37,34 @@ export const totalKills = career => Object.values(career.kills).reduce((sum, n) 
 
 /**
  * Settings. Nothing that makes flying harder is forced on: each danger has its own switch (the repo's rule).
- *   quality     'high' | 'low'
+ *   quality     'auto' | 'high' | 'low'   auto: the game finds the level of the picture the device holds (model/governor.js);
+ *                                         high and low keep it to the top or the bottom of the levels
+ *   perf        true: the frame rate read-out is shown
  *   threats     'off' | 'easy' | 'real'   enemy air defence and armed drones
  *   fuel        'off' | 'game' | 'real'   off: never runs out; game: three times life's burn; real: life's burn
  *   aim         'full' | 'light'          full: the gun and the lock pick the target for you
  *   invert      true: pulling the stick back speeds up (off by default)
  *   leftHand    true: fire buttons on the left, lift on the right
+ *   v           the version these were saved by (missing: 1)
  */
-export const DEFAULT_SETTINGS = { sound: true, quality: 'high', threats: 'easy', fuel: 'game', aim: 'full', invert: false, leftHand: false, hourOverride: -1 };
+export const SETTINGS_VERSION = 2;
+export const DEFAULT_SETTINGS = { v: SETTINGS_VERSION, sound: true, quality: 'auto', perf: false, threats: 'easy', fuel: 'game', aim: 'full', invert: false, leftHand: false, hourOverride: -1 };
+const QUALITIES = ['auto', 'high', 'low'];
+/**
+ * Version 1 had no Auto, and saved 'low' on a touch screen and 'high' elsewhere whether the player had chosen it or
+ * not. The other one of the two can only have been chosen, and is kept; the device's own default becomes Auto.
+ */
+function fromVersion1(saved, touch) {
+  const wasDefault = touch ? 'low' : 'high';
+  if (saved.quality === wasDefault) delete saved.quality;
+}
 export function loadSettings(storage, touch) {
   let saved = {};
   try { saved = JSON.parse(storage.getItem(SETTINGS_KEY)) || {}; } catch (error) { saved = {}; }
-  const settings = { ...DEFAULT_SETTINGS, quality: touch ? 'low' : 'high', ...saved };
+  if (typeof saved !== 'object') saved = {};
+  if (saved.v === undefined) fromVersion1(saved, touch);
+  const settings = { ...DEFAULT_SETTINGS, ...saved, v: SETTINGS_VERSION };
+  if (!QUALITIES.includes(settings.quality)) settings.quality = DEFAULT_SETTINGS.quality;
   return settings;
 }
 export function saveSettings(storage, settings) {

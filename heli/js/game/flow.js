@@ -1,10 +1,10 @@
 // From screen to screen: what each command does (title, briefing, flight, replay, debrief), and what the pilot is
 // told about what happens in the simulation.
-import { applyQuality } from '../engine/gfx.js';
 import { clearFx } from '../engine/fx.js';
 import { clearViews, paintKillMarks } from './views.js';
 import { resetCamera, shakeCamera } from './camera.js';
 import { clearTape, cutTape, easeIn } from './loop.js';
+import { setPreference } from './quality.js';
 import { createSim, quiet } from '../model/sim.js';
 import { createHistory, span, restore, poseAt } from '../model/rewind.js';
 import { recordSortie, saveCareer, saveSettings } from '../model/career.js';
@@ -158,9 +158,10 @@ function changeSetting(key, value) {
   saveSettings(storage, settings);
   if (key === 'sound') audio.setSound(value);
   if (key === 'quality') {
-    // the ground and the scenery are built for one quality: on the title the page simply starts again with the new one
+    // the ground's grid and the scenery are built once, for the level the game starts at: on the title the page
+    // simply starts again; in flight every lever that can move does (game/quality.js), and the rest follow next time
     if (game.mode === 'title' && typeof location !== 'undefined' && location.reload) location.reload();
-    else applyQuality(value);
+    else setPreference(value);
   }
   if (game.sim && key in game.sim.options) game.sim.options[key] = value;
   emit('settings');

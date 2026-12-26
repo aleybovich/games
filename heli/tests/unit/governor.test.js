@@ -1,0 +1,313 @@
+// The governor of the picture (model/governor.js) against made-up devices: each has a screen that shows a frame
+// on its own refreshes, and a picture that takes so many milliseconds at each level. The tests fly them for
+// minutes and look at where the level goes and how often it moves.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  GOVERNOR, VERDICT, createGovernor, governorFrame, startFlight, resumeFlight, setBounds, forceLevel, barLevel, budgetMs, capped,
+} from '../../js/model/governor.js';
+
+const HZ60 = 1000 / 60, HZ120 = 1000 / 120, HZ90 = 1000 / 90, HZ30 = 1000 / 30;
+const LEVELS = 10;
+
+function seeded(seed) {
+  let s = seed >>> 0;
+  return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+}
+
+/**
+ * Flies `g` on a device for `seconds`. device: { refreshMs, capMs (the screen gives a frame no more often than
+ * this), cost(level, t) ms to draw a frame, extra(t, i) ms added to a frame for a hitch, busy(t) }.
+ * A frame is shown on the first refresh after it is drawn; a frame the governor asked not to draw costs 1 ms.
+ * Returns the log: { changes: [{ t, from, to }], blanks, frames, late }.
+ */
+function fly(g, device, seconds, log = { changes: [], blanks: 0, frames: 0, t: 0, longestBlankRun: 0 }) {
+  const period = Math.max(device.refreshMs || HZ60, device.capMs || 0);
+  const end = log.t + seconds * 1000;
+  let blankRun = 0;
+  let work = device.cost(g.level, log.t);
+  while (log.t < end) {
+    let dt = Math.max(1, Math.ceil(work / period - 1e-9)) * period;
+    if (device.extra) dt += device.extra(log.t, log.frames);
+    log.t += dt;
+    log.frames++;
+    const before = g.level;
+    const change = governorFrame(g, dt, device.busy ? device.busy(log.t) : false);
+    assert.equal(g.level - before, change, 'the change returned is the change made');
+    assert.ok(g.frozen || (g.level >= g.min && g.level <= g.max), 'inside its bounds');
+    if (change !== 0) log.changes.push({ t: log.t, from: before, to: g.level });
+    blankRun = g.blank ? blankRun + 1 : 0;
+    if (g.blank) log.blanks++;
+    log.longestBlankRun = Math.max(log.longestBlankRun, blankRun);
+    work = g.blank ? 1 : device.cost(g.level, log.t);
+  }
+  return log;
+}
+const ups = log => log.changes.filter(change => change.to > change.from);
+const downs = log => log.changes.filter(change => change.to < change.from);
+/** A device whose picture takes `base` ms at level 0 and `step` ms more for every level. */
+const linear = (base, step) => level => base + step * level;
+
+test('a fast device climbs to the top one level at a time, slowly, and never comes down', () => {
+  const g = createGovernor({ levels: LEVELS, level: 3 });
+  const log = fly(g, { cost: () => 8 }, 120);
+  assert.equal(g.level, LEVELS - 1);
+  assert.equal(downs(log).length, 0);
+  assert.equal(ups(log).length, 6);
+  for (let i = 1; i < log.changes.length; i++) {
+    const apart = log.changes[i].t - log.changes[i - 1].t;
+    assert.ok(apart >= GOVERNOR.SETTLE_MS + GOVERNOR.UP_WINDOWS * GOVERNOR.WINDOW_MS - 50, `ups are ${Math.round(apart)} ms apart`);
+  }
+  assert.ok(log.changes[0].t >= GOVERNOR.START_GRACE_MS + GOVERNOR.UP_WINDOWS * GOVERNOR.WINDOW_MS - 50, 'not before it has held for eight seconds');
+  assert.equal(log.blanks, 0, 'no frame is left undrawn on a device that keeps up');
+  assert.equal(g.settled, LEVELS - 1);
+});
+
+test('a slow device comes down quickly to the level it holds, and tries the next one up rarely', () => {
+  // levels 0 to 3 take under 16.7 ms; 4 and over miss the refresh and come at 30 a second
+  const device = { cost: linear(6, 3) };
+  const g = createGovernor({ levels: LEVELS, level: 8 });
+  const log = fly(g, device, 20);
+  assert.equal(g.level, 3, 'down five levels in twenty seconds');
+  assert.equal(ups(log).length, 0);
+  assert.equal(log.blanks, GOVERNOR.PROBE_BLANKS, 'one look at the screen with nothing drawn before the first step down');
+  for (let i = 1; i < log.changes.length; i++) {
+    assert.ok(log.changes[i].t - log.changes[i - 1].t >= GOVERNOR.SETTLE_MS, 'never two changes within the settling time');
+  }
+  assert.equal(g.settled, 3);
+  // ten minutes more: level 4 is tried after 30 s, then 60, 120, 240... and fails each time
+  const later = fly(g, device, 600, { changes: [], blanks: 0, frames: 0, t: log.t, longestBlankRun: 0 });
+  assert.equal(g.level, 3);
+  const tries = ups(later);
+  assert.ok(tries.length >= 3 && tries.length <= 5, `${tries.length} tries in ten minutes`);
+  for (let i = 1; i < tries.length; i++) {
+    const gap = tries[i].t - tries[i - 1].t, gapBefore = i > 1 ? tries[i - 1].t - tries[i - 2].t : 0;
+    assert.ok(gap > gapBefore * 1.5, 'each try waits longer than the last');
+  }
+  // a failed try is over within the settling second and one judged second
+  const pairs = later.changes;
+  for (let i = 0; i + 1 < pairs.length; i += 2) {
+    assert.ok(pairs[i].to === 4 && pairs[i + 1].to === 3);
+    assert.ok(pairs[i + 1].t - pairs[i].t <= GOVERNOR.SETTLE_MS + 2 * GOVERNOR.WINDOW_MS, 'back down within two seconds');
+  }
+  assert.equal(later.blanks, 0, 'and the screen is not timed again');
+  assert.equal(g.settled, 3, 'a level on trial is never what is remembered');
+});
+
+test('a borderline device (one frame in twelve late) is left alone', () => {
+  const random = seeded(7);
+  const g = createGovernor({ levels: LEVELS, level: 5 });
+  const log = fly(g, { cost: () => (random() < 0.08 ? 20 : 10) }, 120);
+  assert.equal(log.changes.length, 0);
+  assert.equal(log.blanks, 0);
+});
+
+test('a device that drops one frame in four comes down, and does not flap', () => {
+  const random = seeded(11);
+  // at level 5 and over a quarter of the frames miss their refresh; under it none do
+  const g = createGovernor({ levels: LEVELS, level: 5 });
+  const log = fly(g, { cost: level => (level >= 5 && random() < 0.25 ? 20 : 10) }, 600);
+  assert.equal(log.changes[0].to, 4);
+  assert.ok(log.changes[0].t < 5000, 'down within five seconds');
+  assert.equal(g.level, 4);
+  assert.ok(log.changes.length <= 11, `${log.changes.length} changes in ten minutes`);
+  assert.equal(log.blanks, 0, 'frames that are only sometimes late need no look at the screen');
+});
+
+test('hitches do not count: a tile loading, the garbage collector, the page coming back', () => {
+  const g = createGovernor({ levels: LEVELS, level: 9 });
+  const device = {
+    cost: () => 10,
+    extra: (t, i) => (i % 120 === 60 ? 110 : 0) + (i % 600 === 300 || i % 600 === 301 ? 60 : 0) + (i === 2000 ? 2500 : 0),
+  };
+  const log = fly(g, device, 120);
+  assert.equal(log.changes.length, 0);
+  assert.equal(g.level, 9);
+  assert.equal(log.blanks, 0);
+});
+
+test('the first frames of a flight and the frames after a pause say nothing', () => {
+  const g = createGovernor({ levels: LEVELS, level: 9 });
+  let log = fly(g, { cost: (level, t) => (t < 1300 ? 90 : 10) }, 30);
+  assert.equal(log.changes.length, 0, 'shaders and tiles at the start');
+  resumeFlight(g);
+  log = fly(g, { cost: (level, t) => (t < log.t + 400 ? 45 : 10) }, 30, { ...log, changes: [] });
+  assert.equal(log.changes.length, 0, 'the menu closing');
+  startFlight(g);
+  log = fly(g, { cost: (level, t) => (t < log.t + 1300 ? 45 : 10) }, 30, { ...log, changes: [] });
+  assert.equal(log.changes.length, 0, 'a new flight');
+});
+
+test('but slowness that stays is slowness, however slow', () => {
+  // 12 frames a second: every frame is over the hitch length, and still it must count
+  const g = createGovernor({ levels: LEVELS, level: 6 });
+  const log = fly(g, { cost: level => (level > 2 ? 80 : 10) }, 30);
+  assert.equal(g.level, 2);
+  assert.ok(log.changes[0].t < 5000, `first step down at ${Math.round(log.changes[0].t)} ms`);
+  // three frames a second: every frame is as long as the page having been away, and that must count too
+  const crawl = createGovernor({ levels: LEVELS, level: 4 });
+  const crawled = fly(crawl, { cost: level => (level > 1 ? 330 : 10) }, 40);
+  assert.equal(crawl.level, 1);
+  assert.equal(crawled.blanks, GOVERNOR.PROBE_BLANKS);
+});
+
+test('a screen capped at 30 a second is not a heavy picture: one look, no change, no climbing', () => {
+  const g = createGovernor({ levels: LEVELS, level: 5 });
+  const cappedScreen = { capMs: HZ30, cost: () => 8 };
+  const log = fly(g, cappedScreen, 170);
+  assert.equal(log.changes.length, 0, 'the level stays');
+  assert.equal(log.blanks, GOVERNOR.PROBE_BLANKS, 'five frames not drawn, once');
+  assert.equal(log.longestBlankRun, GOVERNOR.PROBE_BLANKS);
+  assert.ok(capped(g));
+  assert.ok(Math.abs(budgetMs(g) - HZ30) < 0.5, 'the screen\'s own frame time is the budget');
+  assert.equal(g.verdict, VERDICT.HOLD);
+  // the cap goes (power saving off) and the picture is light enough: frames come faster, and that is seen at once
+  const freed = fly(g, { cost: () => 8 }, 60, { ...log, changes: [], blanks: 0 });
+  assert.ok(!capped(g));
+  assert.ok(Math.abs(budgetMs(g) - HZ60) < 0.5);
+  assert.ok(g.level > 5, 'and it climbs again');
+  assert.equal(downs(freed).length, 0);
+  assert.equal(freed.blanks, 0);
+});
+
+test('a capped screen that is also given too heavy a picture comes down under the cap', () => {
+  const g = createGovernor({ levels: LEVELS, level: 8 });
+  // 30 a second at best; levels over 5 take 40 ms and come at 15
+  const log = fly(g, { capMs: HZ30, cost: level => (level > 5 ? 40 : 8) }, 60);
+  assert.equal(g.level, 5);
+  assert.ok(capped(g));
+  assert.equal(ups(log).length, 0);
+});
+
+test('a cap that goes while the picture is too heavy for 60 is found at the next look at the screen', () => {
+  const g = createGovernor({ levels: LEVELS, level: 6 });
+  fly(g, { capMs: HZ30, cost: () => 8 }, 30);
+  assert.ok(capped(g) && g.level === 6);
+  // no cap now, but level 6 takes 25 ms: frames still come at 30, and nothing in them says the cap has gone
+  const device = { cost: level => (level > 3 ? 25 : 10) };
+  const log = fly(g, device, GOVERNOR.CAP_RECHECK_MS / 1000 + 30, { changes: [], blanks: 0, frames: 0, t: 30000, longestBlankRun: 0 });
+  assert.ok(!capped(g), 'the screen was timed again');
+  assert.equal(g.level, 3);
+  assert.ok(log.blanks <= 2 * GOVERNOR.PROBE_BLANKS);
+});
+
+test('coming back to the page with a capped screen, the cap is looked at again', () => {
+  const g = createGovernor({ levels: LEVELS, level: 6 });
+  fly(g, { capMs: HZ30, cost: () => 8 }, 20);
+  assert.ok(capped(g));
+  governorFrame(g, 5000, false);       // the page was away
+  const log = fly(g, { cost: level => (level > 3 ? 25 : 10) }, 20, { changes: [], blanks: 0, frames: 0, t: 30000, longestBlankRun: 0 });
+  assert.ok(!capped(g));
+  assert.equal(g.level, 3);
+  assert.equal(log.blanks, GOVERNOR.PROBE_BLANKS);
+});
+
+test('120 Hz: 60 is plenty', () => {
+  // frames every other refresh: 60 a second on a screen that could show 120. That holds, and is not chased
+  const steady = createGovernor({ levels: LEVELS, level: 9 });
+  let log = fly(steady, { refreshMs: HZ120, cost: () => 12 }, 60);
+  assert.equal(log.changes.length, 0);
+  assert.equal(steady.verdict, VERDICT.HOLD);
+  assert.ok(Math.abs(budgetMs(steady) - HZ60) < 0.01);
+  // a picture light enough for 120 shows there is room: it climbs sooner than a 60 Hz screen lets it
+  const roomy = createGovernor({ levels: LEVELS, level: 3 });
+  log = fly(roomy, { refreshMs: HZ120, cost: () => 5 }, 45);
+  assert.equal(roomy.level, 9);
+  assert.ok(Math.abs(roomy.capMs - HZ120) < 0.5, 'the screen was seen to be a fast one');
+  assert.ok(Math.abs(budgetMs(roomy) - HZ60) < 0.01, 'and the budget is still 1/60 s');
+  assert.equal(log.blanks, 0);
+  // three refreshes a frame is 40 a second: too slow
+  const slow = createGovernor({ levels: LEVELS, level: 6 });
+  log = fly(slow, { refreshMs: HZ120, cost: level => (level > 4 ? 18 : 12) }, 30);
+  assert.equal(slow.level, 4);
+});
+
+test('90 Hz: frames of 11 and 22 ms that average under 18 hold; 45 a second neither holds nor fails', () => {
+  const random = seeded(3);
+  const mixed = createGovernor({ levels: LEVELS, level: 5, max: 5 });
+  let log = fly(mixed, { refreshMs: HZ90, cost: () => (random() < 0.5 ? 13 : 9) }, 60);
+  assert.equal(log.changes.length, 0);
+  assert.equal(mixed.verdict, VERDICT.HOLD);
+  const locked = createGovernor({ levels: LEVELS, level: 5 });
+  // seen to be a 90 Hz screen first, then every frame takes two refreshes
+  fly(locked, { refreshMs: HZ90, cost: () => 9 }, 5);
+  log = fly(locked, { refreshMs: HZ90, cost: () => 14 }, 60, { changes: [], blanks: 0, frames: 0, t: 5000, longestBlankRun: 0 });
+  assert.equal(downs(log).length, 0);
+  assert.equal(ups(log).length, 0);
+  assert.equal(locked.verdict, VERDICT.GREY);
+});
+
+test('a change waits for the pilot\'s hands: up for as long as it takes, down for three seconds at most', () => {
+  const up = createGovernor({ levels: LEVELS, level: 3 });
+  let log = fly(up, { cost: () => 8, busy: t => t < 40000 }, 39);
+  assert.equal(log.changes.length, 0, 'no step up in a fight');
+  log = fly(up, { cost: () => 8, busy: () => false }, 3, log);
+  assert.equal(up.level, 4, 'and at once after it');
+  const down = createGovernor({ levels: LEVELS, level: 6 });
+  log = fly(down, { cost: random25(6), busy: () => true }, 20);
+  assert.equal(down.level, 5);
+  const first = log.changes[0].t;
+  assert.ok(first > 5000 && first < 9000, `down after ${Math.round(first)} ms`);
+});
+/** A quarter of the frames late at `from` and over: slow, but with fast frames among them (no look at the screen). */
+function random25(from) {
+  const random = seeded(5);
+  return level => (level >= from && random() < 0.25 ? 20 : 10);
+}
+
+test('the range the player allows is kept, and a level held by hand does not move', () => {
+  const low = createGovernor({ levels: LEVELS, level: 9, min: 0, max: 2 });
+  assert.equal(low.level, 2, 'starts inside it');
+  fly(low, { cost: () => 8 }, 60);
+  assert.equal(low.level, 2);
+  const high = createGovernor({ levels: LEVELS, level: 9, min: 7, max: 9 });
+  fly(high, { cost: linear(6, 3) }, 60);
+  assert.equal(high.level, 7, 'High gives up pixels and nothing else, however slow');
+  assert.equal(setBounds(high, 0, 9), 0);
+  fly(high, { cost: linear(6, 3) }, 20);
+  assert.equal(high.level, 3);
+  assert.equal(setBounds(high, 7, 9), 4);
+  assert.equal(high.level, 7);
+  assert.equal(forceLevel(high, 1), -6, 'by hand, the bounds do not count');
+  const log = fly(high, { cost: () => 8 }, 60);
+  assert.equal(log.changes.length, 0);
+  assert.equal(high.level, 1);
+  assert.ok(high.stats.fps > 55, 'it still measures');
+  assert.equal(forceLevel(high, -1), 6, 'let go, it is back in its range');
+  assert.equal(high.level, 7);
+});
+
+test('last time\'s ceiling is not tried in the first minute', () => {
+  const g = createGovernor({ levels: LEVELS, level: 4 });
+  barLevel(g, 5, 60000);
+  let log = fly(g, { cost: () => 8 }, 55);
+  assert.equal(log.changes.length, 0);
+  log = fly(g, { cost: () => 8 }, 10, log);
+  assert.equal(g.level, 5);
+});
+
+test('a device that wanders between two levels changes level a few times a minute at most', () => {
+  const random = seeded(21);
+  // the scene gets heavier and lighter every forty seconds (a town, then fields), with noise on every frame
+  const device = { cost: (level, t) => 5 + 1.7 * level + 3 * Math.sin(t / 6400) + 3 * random() };
+  const g = createGovernor({ levels: LEVELS, level: 9 });
+  fly(g, device, 30);
+  const log = fly(g, device, 900, { changes: [], blanks: 0, frames: 0, t: 30000, longestBlankRun: 0 });
+  assert.ok(log.changes.length <= 45, `${log.changes.length} changes in fifteen minutes`);
+  const levels = log.changes.map(change => change.to);
+  assert.ok(Math.max(...levels) - Math.min(...levels) <= 4, `between ${Math.min(...levels)} and ${Math.max(...levels)}`);
+  assert.ok(log.blanks <= GOVERNOR.PROBE_BLANKS * 2);
+});
+
+test('the read-out: frames a second, the share late, and percentiles over five seconds', () => {
+  const g = createGovernor({ levels: LEVELS, level: 9 });
+  const hist = g.hist, stats = g.stats, probe = g.probe;
+  fly(g, { cost: () => 8, extra: (t, i) => (i % 50 === 25 ? HZ60 : 0) }, 30);
+  assert.ok(Math.abs(stats.fps - 60) < 1.5, `${stats.fps} fps`);
+  assert.equal(stats.p50, 16.5);
+  assert.equal(stats.p99, 33.5);
+  assert.ok(stats.worstMs > 33 && stats.worstMs < 34);
+  assert.equal(stats.p95, 16.5);
+  assert.ok(stats.lateShare <= 0.04);
+  assert.ok(g.hist === hist && g.stats === stats && g.probe === probe, 'nothing is made anew while it runs');
+});

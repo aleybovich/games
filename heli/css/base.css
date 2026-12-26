@@ -25,6 +25,10 @@ body{margin:0;background:var(--void);color:var(--ink);font-family:var(--f-displa
 #gl,#hud{position:fixed;left:0;top:0;width:100%;height:100%;display:block}
 #gl{touch-action:none}
 #hud{pointer-events:none;z-index:2}
+/* the frame rate read-out (ui/perf-ui.js): small, in the sky under the top band and the line of words, never in the way of a thumb.
+   Upright it keeps to the left of the radar scope */
+#perf{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top,0px) + 86px);z-index:3;margin:0;padding:4px 6px;max-width:calc(100% - 12px);pointer-events:none;font:10px/1.35 var(--f-mono);color:#fff;background:rgba(0,0,0,.55);border-radius:3px;white-space:pre-wrap}
+@media (orientation:portrait){#perf{left:6px;transform:none;top:calc(env(safe-area-inset-top,0px) + 104px);max-width:62%}}
 #safeM{position:fixed;left:0;top:0;width:0;height:0;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);visibility:hidden;pointer-events:none}
 button{font-family:inherit;color:inherit;cursor:pointer}
 button:focus-visible,a:focus-visible{outline:2px solid var(--hud);outline-offset:2px}
