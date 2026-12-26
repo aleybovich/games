@@ -181,8 +181,8 @@ loads it with the pictures; a map made without it (the offscreen harness) simply
 
 `tools/bake-towns.py` writes `towns.bin`: the real towns, from OpenStreetMap regional extracts (Odesa,
 Mykolaiv and Kherson oblasts) and, where OpenStreetMap has no outline within 6 m, from Microsoft's
-GlobalMLBuildingFootprints (outlines a machine drew off aerial pictures; none of 30 m² or less is
-taken). The tool's header says where both come from and how to run it, and the layout of the file is
+GlobalMLBuildingFootprints (outlines a machine drew off aerial pictures; none under 45 m² is
+taken: sheds, and most of what is no building). The tool's header says where both come from and how to run it, and the layout of the file is
 written beside the code that makes it (`write_towns`); `js/model/osm-data.js` reads it in place.
 One binary file, little-endian, read once; everything in it lies in tiles of 880 m (two of the
 scenery's tiles a side), so whoever asks about a piece of ground reads only that tile's numbers.
@@ -199,8 +199,8 @@ scenery's tiles a side), so whoever asks about a piece of ground reads only that
 A footprint that fills its smallest enclosing rectangle is that rectangle; an L, a U or a block
 round a courtyard is cut into rectangles that each stand on one of its edges, so an old perimeter
 block is rows round its yard. Nothing under 12 m² is kept. The streets are thinned to 1.5 m with
-every junction kept where it is. The shipped file: 6.6 MB, 869,508 rectangles (673,134 of them
-small) of 256,938 mapped footprints and 548,537 from the pictures, in 13,342 tiles; 24,500 km of
+every junction kept where it is. The shipped file: 5.98 MB, 740,025 rectangles (543,651 of them
+small) of 256,938 mapped footprints and 419,054 from the pictures, in 13,236 tiles; 24,500 km of
 streets. OpenStreetMap alone leaves 45% of the land cover's built-up cells without a building;
 with the pictures 17% (the pictures have nothing between 32.3 and 33.05 E, Kherson among it).
 **Not finished:** nothing in the game reads the file yet (`osm-streets.js` is a draft), and
