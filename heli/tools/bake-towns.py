@@ -6,6 +6,11 @@ Inputs, downloaded by hand into a work folder (argument 1):
   *.osm.pbf   OpenStreetMap regional extracts that together cover the box: odessa_oblast, mykolaiv_oblast and
               kherson_oblast from https://download.openstreetmap.fr/extracts/europe/ukraine/<name>.osm.pbf
               (data (c) OpenStreetMap contributors, ODbL; the shipped files were made from the extracts of 25 Dec 2026)
+  ms/*.csv.gz Microsoft's GlobalMLBuildingFootprints (ODbL; outlines drawn from aerial pictures by a machine), the
+              Ukraine files whose quadkeys touch the box, as listed in
+              https://minedbuildings.z5.web.core.windows.net/global-buildings/dataset-links.csv (the release of
+              3 Feb 2026). Optional: without the folder only OpenStreetMap's outlines are baked. An outline of
+              theirs is used only where OpenStreetMap has none within IMAGERY_CLEAR_M of it.
   It also reads cover1.png (the land cover: bake-map.py) from the output folder, to know where a settlement is.
 Output (argument 2, heli/data):
   towns.bin    every mapped building as one or more oriented rectangles, the street network, and the things the
@@ -17,7 +22,7 @@ the same bytes. What it read is kept in <work>/cache, so a second run only does 
 read the extracts again).
 Run: python3 tools/bake-towns.py <work folder> data          Needs Python 3 with osmium, shapely, numpy, Pillow.
 """
-import sys, os, math, json, pickle, struct, collections, time
+import sys, os, math, json, pickle, struct, collections, time, gzip, glob, re
 from multiprocessing import Pool
 import numpy as np
 import shapely
@@ -45,6 +50,11 @@ MAIN_TOLERANCE_M = 3.0                    # the main roads and the railways of l
 SERVICE_MIN_M = 30.0                      # a service way shorter than this is a driveway
 SETTLED_MIN = 0.12                        # the built-up share of the land cover from which ground counts as a settlement
 FRONT_REACH_M = 70.0                      # a building faces the nearest street within this
+IMAGERY_CLEAR_M = 6.0                     # an outline from the aerial pictures is the same building as a mapped one this near
+IMAGERY_MIN_M2 = float(os.environ.get('IMAGERY_MIN_M2', 30.0))   # and smaller ones are left out: sheds, and most of what is no building
+SMALL_STEPS = 2048                        # a small building's middle is good to TILE_M / SMALL_STEPS (0.43 m)
+SMALL_YAW_STEPS = 256
+SMALL_LEAST_M, SMALL_MOST_M = 3.0, 34.0   # and its sides are whole metres between these
 
 CLASSES = ['other', 'house', 'apartments', 'industrial', 'garage', 'shed', 'school', 'church', 'retail', 'public',
            'hospital', 'station', 'ruins']
@@ -179,6 +189,40 @@ def read_all(work):
         print('read', name, {group: len(part[group]) for group in part}, flush=True)
     return merged
 
+def read_imagery(work):
+    """The outlines drawn from aerial pictures that lie in the box, as rings in the game's metres (kept in the cache)."""
+    files = sorted(glob.glob(os.path.join(work, 'ms', '*.csv.gz')))
+    if not files: return []
+    kept = os.path.join(work, 'cache', 'imagery.pickle')
+    if os.path.exists(kept) and os.path.getmtime(kept) > max(os.path.getmtime(f) for f in files): return pickle.load(open(kept, 'rb'))
+    first = re.compile(rb'\[\[\[([-\d.]+), ([-\d.]+)\]')
+    rings = []
+    for name in files:
+        for line in gzip.open(name):
+            m = first.search(line)
+            if not m or not (LON0 <= float(m.group(1)) <= LON1 and LAT0 <= float(m.group(2)) <= LAT1): continue
+            geometry = json.loads(line)['geometry']
+            if geometry['type'] != 'Polygon': continue
+            ring = np.array(geometry['coordinates'][0])
+            rings.append(np.column_stack([to_x(ring[:, 0]), to_z(ring[:, 1])]))
+        print('read', os.path.basename(name), len(rings), flush=True)
+    pickle.dump(rings, open(kept, 'wb'), protocol=4)
+    return rings
+
+def unmapped(rings, buildings):
+    """Of the outlines from the pictures, the ones OpenStreetMap has no building near: { key: (class, levels, [[ring]]) }."""
+    mapped = shapely.STRtree([Polygon(polygons[0][0]) for key in sorted(buildings) for polygons in [buildings[key][2]]])
+    out = {}
+    step = 100000
+    for start in range(0, len(rings), step):
+        part = rings[start:start + step]
+        shapes = shapely.polygons([shapely.linearrings(r) for r in part])
+        area = shapely.area(shapes)
+        near = np.zeros(len(part), bool)
+        near[mapped.query(shapes, predicate='dwithin', distance=IMAGERY_CLEAR_M)[0]] = True
+        for at in np.flatnonzero(~near & (area >= IMAGERY_MIN_M2)): out[('i', start + int(at))] = (0, 0, [[part[at]]])
+    return out
+
 # ---------------------------------------------------------------- footprints into rectangles
 
 def box_of(rectangle):
@@ -221,8 +265,11 @@ def best_piece(piece):
     k = int(np.argmax(np.where(good, inside, 0)))
     return float(inside[k]), candidates[k]
 
-def rectangles_of(rings):
-    """A footprint (outer ring, then holes) as rectangles: [(cx, cz, angle, length, width)], and flags (row, odd)."""
+def rectangles_of(rings, plain=False):
+    """
+    A footprint (outer ring, then holes) as rectangles: [(cx, cz, angle, length, width)], and flags (row, odd).
+    plain: a small one is its rectangle whatever its shape (the outlines from the pictures: a house is a house).
+    """
     try:
         polygon = Polygon(rings[0], rings[1:])
         if not polygon.is_valid: polygon = polygon.buffer(0)
@@ -235,7 +282,7 @@ def rectangles_of(rings):
     if polygon.geom_type != 'Polygon' or polygon.is_empty: return [], 0
     fill = area / max(1e-6, shapely.oriented_envelope(polygon).area)
     ring = len(polygon.interiors) > 0 and sum(Polygon(r).area for r in polygon.interiors) > 40
-    if fill >= WHOLE_FILL and not ring: return [whole(polygon, fill)], 0
+    if (fill >= WHOLE_FILL and not ring) or (plain and area < 160): return [whole(polygon, fill)], 0
     # cut along its edges: the largest rectangle that stands on an edge and stays inside, again and again
     rest, out, covered = polygon, [], 0.0
     for _ in range(MOST_PIECES):
@@ -270,7 +317,7 @@ def cut_long(box):
     return out
 
 def rectangles_of_many(job):
-    return [(key, cls, levels, *rectangles_of(rings)) for key, cls, levels, rings in job]
+    return [(key, cls, levels, *rectangles_of(rings, key[0] == 'i')) for key, cls, levels, rings in job]
 
 def all_rectangles(buildings):
     """Every building as rows (key, piece, class, levels, cx, cz, angle, length, width, flags), in the order of the keys."""
@@ -430,12 +477,12 @@ def fronts(rows, lines):
 
 def write_towns(path, rows, turns, tiles_of_streets, marks):
     """
-    towns.bin, little-endian, every part starting on a multiple of four bytes:
-      header, 40 bytes: 'SHT1'; u16 TILE_M, COLS, ROWS, POS_STEPS; u32 tiles, buildings, street corners, marks;
-        u16 most buildings in a tile, most street corners in a tile; u32 0, 0
-      one entry a tile that holds anything, 8 bytes, by tile number: u32 tile = (row + ROWS/2) * COLS + (col + COLS/2)
-        (col = floor(x / TILE_M)); u16 buildings; u16 street corners. A tile's buildings and corners follow the
-        tiles' before it in the two lists below.
+    towns.bin, little-endian, every part but the last starting on a multiple of four bytes:
+      header, 40 bytes: 'SHT2'; u16 TILE_M, COLS, ROWS, POS_STEPS; u32 tiles, buildings, small buildings, street
+        corners, marks; u16 the most of each (buildings, small buildings, corners) in one tile; u16 0
+      one entry a tile that holds anything, 12 bytes, by tile number: u32 tile = (row + ROWS/2) * COLS + (col + COLS/2)
+        (col = floor(x / TILE_M)); u16 buildings; u16 small buildings; u16 street corners; u16 0. A tile's
+        buildings and corners follow the tiles' before it in the lists below.
       buildings, two u32 each: a = x | z << 12 | (turn & 255) << 24, b = turn >> 8 | wide << 1 | deep << 10 |
         class << 19 | levels << 23 | joined << 28 | row << 29 | odd << 30.  x, z: the middle, steps of
         TILE_M / POS_STEPS from the tile's north-west corner; turn: steps of a full turn / 512 (the game's yaw: the
@@ -447,19 +494,25 @@ def write_towns(path, rows, turns, tiles_of_streets, marks):
         4 unclassified, 5 residential, 6 service and pedestrian), where bridge is 1 for a way the map calls a
         bridge. A line that leaves a tile ends on its border and starts again in the next.
       marks, 12 bytes each: f32 x, f32 z (metres), u8 kind (MARKS), u8 height (2 m steps, 0 unknown), u16 size (m)
+      small buildings, 5 bytes each (most of them: a whole footprint of one rectangle, no side over SMALL_MOST_M,
+        nothing known of it but its outline): 40 bits, low byte first: x (11 bits, steps of TILE_M / SMALL_STEPS),
+        z (11), turn (8, steps of a full turn / 256), wide - SMALL_LEAST_M (5, whole metres), deep - SMALL_LEAST_M (5)
     """
-    by_tile = collections.defaultdict(list)
+    pieces = collections.Counter(row[0] for row in rows)
+    by_tile = collections.defaultdict(lambda: ([], []))
     for at, row in enumerate(rows):
         tile = (math.floor(row[4] / TILE_M), math.floor(row[5] / TILE_M))
-        if -COLS // 2 <= tile[0] < COLS // 2 and -ROWS // 2 <= tile[1] < ROWS // 2: by_tile[tile].append(at)
+        if not (-COLS // 2 <= tile[0] < COLS // 2 and -ROWS // 2 <= tile[1] < ROWS // 2): continue
+        small = row[2] == 0 and row[3] == 0 and row[9] == 0 and pieces[row[0]] == 1 and max(row[7], row[8]) <= SMALL_MOST_M + 0.49
+        by_tile[tile][1 if small else 0].append(at)
     number_of = lambda tile: (tile[1] + ROWS // 2) * COLS + (tile[0] + COLS // 2)
     tiles = sorted(set(by_tile) | set(tiles_of_streets), key=number_of)
-    table, buildings, corners = bytearray(), bytearray(), bytearray()
-    most_b = most_c = count_b = count_c = 0
+    table, buildings, smalls, corners = bytearray(), bytearray(), bytearray(), bytearray()
+    most = [0, 0, 0]; count = [0, 0, 0]
     for tile in tiles:
-        ats = by_tile.get(tile, [])
+        big, small = by_tile[tile] if tile in by_tile else ([], [])
         last = None
-        for at in ats:
+        for at in big:
             key, piece, cls, levels, cx, cz = rows[at][:6]
             flags = rows[at][9]
             turn, along, deep = turns[at]
@@ -472,25 +525,33 @@ def write_towns(path, rows, turns, tiles_of_streets, marks):
             a = x | z << 12 | (t & 255) << 24
             b = t >> 8 | w << 1 | d << 10 | cls << 19 | levels << 23 | joined << 28 | (flags & 1) << 29 | (flags >> 1 & 1) << 30
             buildings += struct.pack('<II', a, b)
+        for at in small:
+            cx, cz = rows[at][4:6]
+            turn, along, deep = turns[at]
+            x = min(SMALL_STEPS - 1, max(0, int((cx / TILE_M - tile[0]) * SMALL_STEPS)))
+            z = min(SMALL_STEPS - 1, max(0, int((cz / TILE_M - tile[1]) * SMALL_STEPS)))
+            t = round(turn / (2 * math.pi) * SMALL_YAW_STEPS) % SMALL_YAW_STEPS
+            w = min(31, max(0, round(along - SMALL_LEAST_M))); d = min(31, max(0, round(deep - SMALL_LEAST_M)))
+            smalls += (x | z << 11 | t << 22 | w << 30 | d << 35).to_bytes(5, 'little')
         n_corners = 0
         for cls, run, bridge in tiles_of_streets.get(tile, []):
             for k, (qx, qz) in enumerate(run):
                 corners += struct.pack('<HH', qx | (cls << 13 if k == 0 else 0), qz | (bridge << 13 if k == 0 else 0))
             n_corners += len(run)
-        if len(ats) > 65535 or n_corners > 65535: raise SystemExit('a tile holds more than the file can say')
-        table += struct.pack('<IHH', number_of(tile), len(ats), n_corners)
-        most_b = max(most_b, len(ats)); most_c = max(most_c, n_corners)
-        count_b += len(ats); count_c += n_corners
+        ns = (len(big), len(small), n_corners)
+        if max(ns) > 65535: raise SystemExit('a tile holds more than the file can say')
+        table += struct.pack('<IHHHH', number_of(tile), *ns, 0)
+        for k in range(3): most[k] = max(most[k], ns[k]); count[k] += ns[k]
     packed = bytearray()
     for kind, height, size, x, z in marks:
         packed += struct.pack('<ffBBH', x, z, MARKS.index(kind), min(255, round(height / 2)), min(65535, round(size)))
-    header = struct.pack('<4sHHHHIIIIHHII', b'SHT1', TILE_M, COLS, ROWS, POS_STEPS, len(tiles), count_b, count_c, len(marks), most_b, most_c, 0, 0)
+    header = struct.pack('<4sHHHHIIIIIHHHH', b'SHT2', TILE_M, COLS, ROWS, POS_STEPS, len(tiles), count[0], count[1], count[2], len(marks), *most, 0)
     assert len(header) == 40
+    parts = (header, table, buildings, corners, packed, smalls)
     with open(path, 'wb') as f:
-        for part in (header, table, buildings, corners, packed): f.write(part)
-    return {'tiles': len(tiles), 'buildings': count_b, 'corners': count_c, 'marks': len(marks), 'most_buildings': most_b,
-            'most_corners': most_c, 'bytes': len(header) + len(table) + len(buildings) + len(corners) + len(packed),
-            'table_bytes': len(table), 'building_bytes': len(buildings), 'street_bytes': len(corners)}
+        for part in parts: f.write(part)
+    return {'tiles': len(tiles), 'buildings': count[0], 'small': count[1], 'corners': count[2], 'marks': len(marks), 'most': most,
+            'bytes': sum(map(len, parts)), 'table_bytes': len(table), 'building_bytes': len(buildings), 'small_bytes': len(smalls), 'street_bytes': len(corners)}
 
 def lon_lat(lines):
     out = []
@@ -521,13 +582,13 @@ def marks_of(marks):
 
 # ---------------------------------------------------------------- the report
 
-def report(rows, lines, places, built, marks, made):
-    print('towns.bin: %.2f MB (tile table %.0f kB, buildings %.2f MB at 8 bytes, streets %.2f MB at 4 bytes a corner)' % (
-        made['bytes'] / 1e6, made['table_bytes'] / 1e3, made['building_bytes'] / 1e6, made['street_bytes'] / 1e6))
-    print('  %d tiles hold something; %d rectangles of %d footprints; the busiest tile %d rectangles, %d street corners' % (
-        made['tiles'], made['buildings'], len({r[0] for r in rows}), made['most_buildings'], made['most_corners']))
-    by_class = collections.Counter(CLASSES[r[2]] for r in rows if r[1] == 0)
-    print('  footprints by class:', dict(by_class.most_common()))
+def report(rows, lines, places, built, marks, made, mapped, pictured):
+    print('towns.bin: %.2f MB (tile table %.0f kB, buildings %.2f MB at 8 bytes, small buildings %.2f MB at 5, streets %.2f MB at 4 bytes a corner)' % (
+        made['bytes'] / 1e6, made['table_bytes'] / 1e3, made['building_bytes'] / 1e6, made['small_bytes'] / 1e6, made['street_bytes'] / 1e6))
+    print('  %d tiles hold something; %d rectangles (%d of them small) of %d footprints: %d mapped, %d from the pictures; the busiest tile %d + %d rectangles, %d street corners' % (
+        made['tiles'], made['buildings'] + made['small'], made['small'], len({r[0] for r in rows}), mapped, pictured, *made['most']))
+    by_class = collections.Counter(CLASSES[r[2]] for r in rows if r[1] == 0 and r[0][0] != 'i')
+    print('  mapped footprints by class:', dict(by_class.most_common()))
     print('  with levels: %d; cut into more than one rectangle: %d; round a courtyard: %d; odd: %d' % (
         sum(1 for r in rows if r[1] == 0 and r[3] > 0), sum(1 for r in rows if r[1] == 1),
         len({r[0] for r in rows if r[9] & 1}), sum(1 for r in rows if r[9] & 2)))
@@ -535,17 +596,18 @@ def report(rows, lines, places, built, marks, made):
     for cls, points, bridge in lines: km[cls] += float(np.hypot(*np.diff(points, axis=0).T).sum()) / 1000
     print('  streets, km by class (1 main .. 6 service):', {k: round(v) for k, v in sorted(km.items())}, 'corners', sum(len(l[1]) for l in lines))
     print('  marks:', dict(collections.Counter(m[0] for m in marks)))
-    # the twenty biggest places: buildings within reach of each
-    xs = np.array([r[4] for r in rows if r[1] == 0]); zs = np.array([r[5] for r in rows if r[1] == 0])
+    first = [r for r in rows if r[1] == 0]
+    xs = np.array([r[4] for r in first]); zs = np.array([r[5] for r in first]); own = np.array([r[0][0] != 'i' for r in first])
     rank = sorted(places.values(), key=lambda p: (-p[2], p[0]))[:20]
-    print('  buildings within 2.5 km (a town) or 7 km (a city) of the twenty biggest places:')
+    print('  buildings within 2.5 km (a town) or 7 km (a city) of the twenty biggest places: mapped, from the pictures')
     for name, kind, population, x, z in rank:
         reach = 7000 if kind == 'city' else 2500
-        print('    %-24s %-5s pop %7d  %6d' % (name, kind, population, int(((xs - x) ** 2 + (zs - z) ** 2 < reach * reach).sum())))
-    # built-up cells of the land cover with no mapped building, and of those the ones a street runs through
-    has = np.zeros((GRID_H, GRID_W), bool)
+        near = (xs - x) ** 2 + (zs - z) ** 2 < reach * reach
+        print('    %-24s %-5s pop %7d  %6d %6d' % (name, kind, population, int((near & own).sum()), int((near & ~own).sum())))
+    # built-up cells of the land cover with no building, and of those the ones a street runs through
     col = np.clip(((xs / WORLD_W_M + 0.5) * GRID_W).astype(int), 0, GRID_W - 1); row = np.clip(((zs / WORLD_H_M + 0.5) * GRID_H).astype(int), 0, GRID_H - 1)
-    has[row, col] = True
+    has_mapped = np.zeros((GRID_H, GRID_W), bool); has_mapped[row[own], col[own]] = True
+    has = np.zeros((GRID_H, GRID_W), bool); has[row, col] = True
     street = np.zeros((GRID_H, GRID_W), bool)
     for cls, points, bridge in lines:
         for a, b in zip(points[:-1], points[1:]):
@@ -555,8 +617,9 @@ def report(rows, lines, places, built, marks, made):
                 c, r = int((x / WORLD_W_M + 0.5) * GRID_W), int((z / WORLD_H_M + 0.5) * GRID_H)
                 if 0 <= c < GRID_W and 0 <= r < GRID_H: street[r, c] = True
     town = built >= 0.5
-    print('  land-cover cells that are half built-up or more: %d; with no mapped building: %d (%.0f%%); of those with a street: %d' % (
-        town.sum(), (town & ~has).sum(), 100.0 * (town & ~has).sum() / max(1, town.sum()), (town & ~has & street).sum()))
+    print('  land-cover cells that are half built-up or more: %d; with no mapped building: %d (%.0f%%); with no building from either source: %d (%.0f%%); of those with a street: %d' % (
+        town.sum(), (town & ~has_mapped).sum(), 100.0 * (town & ~has_mapped).sum() / max(1, town.sum()),
+        (town & ~has).sum(), 100.0 * (town & ~has).sum() / max(1, town.sum()), (town & ~has & street).sum()))
 
 def main():
     work, out = sys.argv[1], sys.argv[2]
@@ -565,6 +628,10 @@ def main():
     built = np.asarray(Image.open(os.path.join(out, 'cover1.png')).convert('RGB'))[:, :, 2] / 255.0
     lines = street_lines(data['ways'], built)
     print('streets thinned', round(time.time() - start), 's', flush=True)
+    mapped = len(data['buildings'])
+    pictured = unmapped(read_imagery(work), data['buildings'])
+    print('outlines from the pictures with no mapped building near:', len(pictured), round(time.time() - start), 's', flush=True)
+    data['buildings'].update(pictured)
     rows = all_rectangles(data['buildings'])
     print('footprints cut', round(time.time() - start), 's', flush=True)
     turns = fronts(rows, lines)
@@ -576,7 +643,7 @@ def main():
     json.dump({'roads': roads_out, 'rails': rails_out}, open(os.path.join(out, 'lines.json'), 'w'), separators=(',', ':'))
     print('lines.json: %d roads with %d corners, %d railways with %d corners, %.0f kB' % (
         len(roads_out), sum(map(len, roads_out)), len(rails_out), sum(map(len, rails_out)), os.path.getsize(os.path.join(out, 'lines.json')) / 1e3))
-    report(rows, lines, data['places'], built, marks, made)
+    report(rows, lines, data['places'], built, marks, made, mapped, len(pictured))
     # for whoever wants to look at it (the plots, the landmark list): the marks with their names, beside the cache
     json.dump([{'kind': m[0], 'height': m[1], 'size': round(m[2]), 'lat': round(to_lat(m[4]), 5), 'lon': round(to_lon(m[3]), 5), 'name': m[5]} for m in marks],
               open(os.path.join(work, 'cache', 'marks.json'), 'w'), ensure_ascii=False, indent=0)
