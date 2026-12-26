@@ -500,6 +500,28 @@ test('an aircraft that does touch a wall is destroyed there, and a warhead burns
   assert.equal(Object.keys(state.kills).length, 0, 'nor is it a kill for the helicopter');
 });
 
+test('an enemy aircraft that flies into a wall by itself is nobody\'s kill: no mark on the nose, no score', () => {
+  const state = quietSim();
+  farAway(state);
+  const dx = Math.sin(from.yaw), dz = -Math.cos(from.yaw);
+  const ent = addEnemy(state, map, 'orlan', block.x - dx * 45, block.z - dz * 45, { up: 14, yaw: from.yaw, speed: 30 });
+  const { events } = flyEnemy(state, ent, 4, block.x, block.z, 100);
+  assert.equal(ent.alive, false, 'the spotter drone ended on the wall');
+  assert.equal(ofType(events, 'airdown')[0].what, 'a nine-storey block');
+  assert.deepEqual(state.kills, {}, 'no kill');
+  assert.equal(state.score, 0, 'no score');
+  assert.equal(ofType(events, 'kill').length, 0);
+  assert.ok(ofType(events, 'explode').length >= 1, 'it is seen to blow up all the same');
+  // (a gunship steers round a block; should one ever meet a wall, the same holds, and shot down it is a kill as ever)
+  const gunship = addEnemy(state, map, 'ka52', block.x + 2000, block.z, { up: 80 });
+  killEntity(state, gunship, 'wall');
+  assert.deepEqual(state.kills, {});
+  const other = addEnemy(state, map, 'ka52', block.x + 2500, block.z, { up: 80 });
+  killEntity(state, other, 'gun');
+  assert.deepEqual(state.kills, { ka52: 1 });
+  assert.ok(state.score > 0);
+});
+
 test('a drone that dives into the landmark it was sent for has got through, whichever of its walls it meets', () => {
   const state = quietSim();
   const index = state.assets.findIndex((one, i) => world.sites.assets[i] && world.sites.assets[i].solids.length > 3);

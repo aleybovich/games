@@ -114,9 +114,13 @@ export function killEntity(state, ent, by) {
   ent.burning = true;
   ent.deadT = 0;
   ent.ai.mode = 'wreck';
-  state.kills[ent.kind] = (state.kills[ent.kind] || 0) + 1;
-  state.score += spec.score;
-  state.events.push({ type: 'kill', id: ent.id, kind: ent.kind, by, score: spec.score });
+  // (one that flew into a wall by itself is nobody's kill: no mark, no score, no word of one. air-ai.js says
+  // what it flew into with its own event)
+  if (by !== 'wall') {
+    state.kills[ent.kind] = (state.kills[ent.kind] || 0) + 1;
+    state.score += spec.score;
+    state.events.push({ type: 'kill', id: ent.id, kind: ent.kind, by, score: spec.score });
+  }
   if (ent.cls === 'air') {
     const reach = warheadReachM(ent.kind);
     explode(state, ent.x, ent.y, ent.z, reach > 0 ? reach * 0.25 : Math.max(4, spec.spanM * 1.5), 'air');
