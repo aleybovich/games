@@ -352,6 +352,15 @@ test('a cap that comes on in flight (heat, power saving) takes two levels off on
   const fromStart = createGovernor({ levels: LEVELS, level: 7 });
   log = feed(fromStart, () => 33, 120);
   assert.equal(log.changes.length, 0);
+  // nor does it go under the base level, the picture every device is known to draw: from one over it, one down;
+  // at it or under it, nothing
+  for (const [level, to] of [[4, 3], [3, 3], [2, 2]]) {
+    const low = createGovernor({ levels: LEVELS, level, max: level, base: 3 });
+    feed(low, () => 17, 30);
+    feed(low, () => 33, 60);
+    assert.ok(capped(low));
+    assert.equal(low.level, to, `from ${level}`);
+  }
   // and near the bottom of the range it goes no lower than the range
   const high = createGovernor({ levels: LEVELS, level: 8, min: 7 });
   feed(high, () => 17, 30);

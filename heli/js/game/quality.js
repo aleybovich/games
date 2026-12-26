@@ -3,7 +3,7 @@
 // one place that hands a level's levers to the engine (applyLevel). It knows the engine only by the functions
 // main.js hands it, so all of it runs in a test without a renderer.
 import {
-  OPTIONAL_LEVERS, HEAVY_FLOOR_ID, buildLadder, boundsFor, stepFrom, buildFor, planStart, loadPicture, savePicture, keepLevel,
+  OPTIONAL_LEVERS, BASE_ID, HEAVY_FLOOR_ID, buildLadder, boundsFor, stepFor, stepFrom, buildFor, planStart, loadPicture, savePicture, keepLevel,
 } from '../model/quality-levels.js';
 import { GOVERNOR, VERDICT, createGovernor, governorFrame, startFlight, resumeFlight, setBounds, forceLevel, barLevel, capped } from '../model/governor.js';
 import { saveSettings } from '../model/career.js';
@@ -125,7 +125,7 @@ export function initQuality(found) {
   // start knows
   if (plan.heavy !== (record.heavy || '')) { record.heavy = plan.heavy; write(); }
   const { min, max } = boundsFor(ladder, plan.preference);
-  governor = createGovernor({ levels: ladder.length, level: plan.step, min, max });
+  governor = createGovernor({ levels: ladder.length, level: plan.step, min, max, base: stepFor(ladder, BASE_ID) });
   // the level over last time's was tried then and failed: it waits a while before it is tried again
   if (plan.bar) barLevel(governor, plan.step + 1, GOVERNOR.RETRY_MS * 2);
   kept = -1; keptCeiling = false;

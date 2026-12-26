@@ -24,7 +24,7 @@
 //     the limit is not the picture, that frame time becomes the budget and the level stays; while it is so, the
 //     level does not go up either, because a capped screen says nothing about room to spare. A cap that comes on
 //     a screen that had been holding 60 (a phone gone hot, power saving switched on) takes the level down two at
-//     once, to lighten the load, and there it stays until the cap has gone.
+//     once, to lighten the load (never under the base level), and there it stays until the cap has gone.
 
 export const GOVERNOR = {
   TARGET_MS: 1000 / 60,
@@ -71,12 +71,14 @@ export const GOVERNOR = {
 export const VERDICT = { NONE: 0, HOLD: 1, GREY: 2, FAIL: 3, BAD: 4 };
 
 /**
- * A governor at `level` (0 the lightest) of `levels`, free to move between `min` and `max`.
+ * A governor at `level` (0 the lightest) of `levels`, free to move between `min` and `max`; `base` is the level
+ * under which only failing frames take it.
  * Everything it will ever need is made here; governorFrame makes nothing.
  */
-export function createGovernor({ levels, level = 0, min = 0, max = levels - 1 }) {
+export function createGovernor({ levels, level = 0, min = 0, max = levels - 1, base = 0 }) {
   const g = {
     levels, level, min, max,
+    base,                         // the level every device is known to draw: what is given up for a cap stops here
     settled: level,               // the level to come back to next time: the last one stepped down to, or proven by a trial
     frozen: false,                // a level forced by hand: it still measures, it never moves
     blank: false,                 // true: the frame about to be drawn must not be (the frames with nothing drawn)
@@ -280,11 +282,13 @@ function probeFrame(g, dtMs) {
   if (!capped(g)) return 0;
   // a cap on a screen that had been holding 60: the device is hot or saving power. A lighter picture is what helps
   // it; the levels given up are not marked as failed, and are climbed again once the cap has gone
-  const relieve = !wasCapped && g.heldFast && !g.frozen && g.level > g.min;
+  // (never under the base level: that picture the device drew before the cap, and under it ground and clouds go)
+  const floor = Math.max(g.min, g.base);
+  const relieve = !wasCapped && g.heldFast && !g.frozen && g.level > floor;
   g.heldFast = false;
   if (!relieve) return 0;
   const before = g.level;
-  g.level = Math.max(g.min, before - GOVERNOR.CAP_RELIEF);
+  g.level = Math.max(floor, before - GOVERNOR.CAP_RELIEF);
   changed(g);
   return g.level - before;
 }
