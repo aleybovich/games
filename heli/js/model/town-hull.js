@@ -93,8 +93,9 @@ export function hullSolids(rec, i, out, ruined = false, own = null) {
     const p = parts[k];
     let solid = null;
     if (p[0] === 1) {
+      // (stretched more one way than the other the drawn round is an oval: the round half way between its two radii)
       const lx = p[1] * long, lz = p[2] * deep;
-      solid = roundSolid(x + lx * cos + lz * sin, z - lx * sin + lz * cos, p[3] * Math.max(wide, deep), y + p[4] * tall, y + p[5] * tall, p[7] || name);
+      solid = roundSolid(x + lx * cos + lz * sin, z - lx * sin + lz * cos, p[3] * (wide + deep) / 2, y + p[4] * tall, y + p[5] * tall, p[7] || name);
     } else {
       const lx = (p[1] + p[4]) / 2 * long, lz = (p[3] + p[6]) / 2 * deep;
       solid = boxSolid(x + lx * cos + lz * sin, z - lx * sin + lz * cos, yaw, (p[4] - p[1]) / 2 * wide, (p[6] - p[3]) / 2 * deep, y + p[2] * tall, y + p[5] * tall, p[7] || name);

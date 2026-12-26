@@ -2,7 +2,7 @@
 // lost but what can never be seen.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { makeAdd, partsOf, meshOf, trianglesAsMade, boundsOf, bar, ball, roomOf, GROUP } from '../../js/model/parts.js';
+import { makeAdd, partsOf, meshOf, trianglesAsMade, boundsOf, bar, ball, roomOf, cutParts, OPEN, GROUP } from '../../js/model/parts.js';
 
 test('a box, a sheet and a bar become the triangles their maker counts', () => {
   const list = partsOf(add => {
@@ -77,4 +77,42 @@ test('the helpers for our own modules write nothing but the format', () => {
   assert.ok(add.list.every(part => part.shape === 'face'));
   const b = boundsOf(add.list.slice(6));
   assert.ok(b[4] <= 6.001 && b[1] >= 3.999 && b[3] <= 1.001, 'the lump is no bigger than its radius');
+});
+
+test('a list cut into strips loses nothing, and the sides made by a cut are never drawn', () => {
+  const list = partsOf(add => {
+    add.box(0, 5, 0, 9, 4, 2, 1, 'body');
+    add.box(-3, 9, 0, 1, 1, 1, 2, 'fine');
+    add.face(3, 'body', [-4.5, 8, 0], [4.5, 8, 0], [4.5, 8, 3]);
+    add.cyl(-4.5, 12, 0, 4.5, 12, 0, 0.1, 4, 'fine');
+    add.cyl(0, 13, 0, 3, 16, 0, 0.1, 5, 'fine');
+  });
+  const strips = cutParts(list, 0, [-1.5, 1.5], [-3, 0, 3]);
+  assert.deepEqual(strips.map(s => s.length), [4, 3, 4], 'what runs along is in every strip; the small box, and the slanting bar, whole in one');
+  // each strip about its own zero, as wide as it was cut
+  assert.deepEqual(strips.map(s => s[0].at[0]), [0, 0, 0]);
+  assert.ok(strips.every(s => Math.abs(s[0].size[0] - 3) < 1e-9));
+  assert.deepEqual(strips.map(s => s[0].open), [OPEN.high[0], OPEN.low[0] | OPEN.high[0], OPEN.low[0]]);
+  const boxes = strips.map(s => meshOf([s[0]]).triangles);
+  assert.deepEqual(boxes, [10, 8, 10]);
+  // the sheet's area is the same in pieces
+  const area = f => f.points.slice(2).reduce((sum, c, k) => {
+    const a = f.points[0], b = f.points[k + 1];
+    return sum + Math.abs((b[0] - a[0]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[0] - a[0])) / 2;
+  }, 0);
+  const sheets = strips.flat().filter(q => q.shape === 'face');
+  assert.ok(Math.abs(sheets.reduce((sum, f) => sum + area(f), 0) - 13.5) < 1e-6);
+  // upward: storeys
+  const storeys = cutParts(list, 1, [5], [0, 5]);
+  assert.deepEqual([storeys[0][0].open, storeys[1][0].open], [OPEN.high[1], OPEN.low[1]]);
+});
+
+test('a strip\'s windows on a long wall are told front from back, whichever bay the strip is used for', () => {
+  const rooms = { halfX: 1.8, halfZ: 5, bayM: 3.6, storeyM: 2.8, plinthM: 0.6 };
+  const mesh = meshOf(partsOf(add => {
+    add.box(0, 5, 5.1, 1, 1, 0.1, 0, 'glass');
+    add.box(0, 5, -5.1, 1, 1, 0.1, 0, 'glass');
+  }), { rooms, strip: true });
+  assert.deepEqual([...mesh.room.slice(0, 2)], [0, 1]);
+  assert.deepEqual([...mesh.room.slice(-2)], [-1, 1]);
 });
