@@ -24,7 +24,7 @@ const BURN_SCAR_LOOK={
 // The burnt ground: charcoal black with dark brown and a few ash flecks, ragged at its edge, where a ring of scorched
 // brown grass fades into the green.
 function burntGroundTexture(){
-  const S=256,c=document.createElement('canvas');c.width=c.height=S;const k=c.getContext('2d'),r=mulberry32(23);
+  const S=256,c=makeCanvas(S),k=c.getContext('2d'),r=mulberry32(23);
   const blob=(x,y,rad,col)=>{k.fillStyle=col;k.beginPath();k.arc(x,y,rad,0,Math.PI*2);k.fill();};
   const ring=(n,d0,d1,r0,r1,rgb,a0,a1)=>{for(let i=0;i<n;i++){const a=r()*Math.PI*2,d=S*(d0+(d1-d0)*Math.sqrt(r()));
     blob(S/2+Math.cos(a)*d,S/2+Math.sin(a)*d,r0+r()*(r1-r0),'rgba('+rgb+','+(a0+r()*(a1-a0)).toFixed(2)+')');}};
@@ -32,54 +32,58 @@ function burntGroundTexture(){
   ring(420,0,0.36,8,18,'28,26,24',0.75,1);         // charcoal
   ring(160,0,0.38,2,8,'62,50,40',0.5,0.9);         // dark brown
   ring(70,0,0.34,1,3,'150,146,140',0.3,0.55);      // ash
-  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t;
+  return canvasTexture(c,{name:'burntGround'});
 }
-// dst * (colour * alpha + 1 - alpha): the ground darkened toward the colour by the mark's alpha. No haze of their own
-// (the generic haze, sky.js, whitened marks this dark into a white paste): the ground under them has its haze already.
-function stainMaterial(map,color){
-  return new THREE.MeshBasicMaterial({map,color,transparent:true,opacity:0,depthWrite:false,fog:false,premultipliedAlpha:true,
-    blending:THREE.CustomBlending,blendEquation:THREE.AddEquation,blendSrc:THREE.DstColorFactor,blendDst:THREE.OneMinusSrcAlphaFactor});
+/* The ground times a mix of white and the mark's colour, by the mark's alpha and its strength (material.stain, 0..1).
+   No haze of its own: the ground under it has its haze already. */
+function stainMaterial(name,map,color){
+  const m=envShader(name,{
+    blend:BABYLON.Constants.ALPHA_MULTIPLY,depthWrite:false,attributes:['position','uv'],uniforms:['uStain'],textures:{tMark:()=>map},
+    bind:effect=>effect.setFloat4('uStain',color.r,color.g,color.b,m.stain),
+    vertex:`precision highp float;attribute vec3 position;attribute vec2 uv;uniform mat4 world;uniform mat4 viewProjection;varying vec2 vAt;
+void main(){vAt=uv;gl_Position=viewProjection*(world*vec4(position,1.0));}`,
+    fragment:`precision highp float;uniform sampler2D tMark;uniform vec4 uStain;varying vec2 vAt;
+void main(){vec4 c=texture2D(tMark,vAt);c.rgb=pow(c.rgb,vec3(2.2));gl_FragColor=vec4(mix(vec3(1.0),c.rgb*uStain.rgb,c.a*uStain.a),1.0);}`,
+  });
+  m.stain=0;
+  return m;
 }
-const burntGroundMat=stainMaterial(burntGroundTexture(),0xffffff);
-burntGroundMat.opacity=BURN_SCAR_LOOK.groundOpacity;
+const burntGroundMat=stainMaterial('burntGround',burntGroundTexture(),{r:1,g:1,b:1});
+burntGroundMat.stain=BURN_SCAR_LOOK.groundOpacity;
 // A burnt tree: a charred trunk, its top broken off, with a few bare stubs of branches (1 m high: scaled by the tree's
 // height). Its colours vary between charcoal and dark brown.
-const snagGeo=(()=>{
-  const coal=new THREE.Color(0.045,0.04,0.036),brown=new THREE.Color(0.085,0.065,0.05),list=[];
-  const trunk=new THREE.CylinderGeometry(0.006,0.02,0.86,6,1,true);trunk.translate(0,0.43,0);list.push([trunk,coal]);
+const snagShape=(()=>{
+  const coal={r:0.045,g:0.04,b:0.036},brown={r:0.085,g:0.065,b:0.05};
+  const list=[Shape.tube(0.006,0.02,0.86,6,{open:true}).translate(0,0.43,0).flat().paint(coal)];
   const r=mulberry32(5);
   for(let i=0;i<7;i++){
-    const len=0.06+r()*0.1,b=new THREE.ConeGeometry(0.005,len,4,1,true);
-    b.translate(0,len/2,0);b.rotateZ(Math.PI/2+0.35+r()*0.4);b.rotateY(r()*Math.PI*2);b.translate(0,0.3+r()*0.5,0);
-    list.push([b,i%2?brown:coal]);
+    const len=0.06+r()*0.1,b=Shape.cone(0.005,len,4,{open:true});
+    b.translate(0,len/2,0).rotateZ(Math.PI/2+0.35+r()*0.4).rotateY(r()*Math.PI*2).translate(0,0.3+r()*0.5,0);
+    list.push(b.flat().paint(i%2?brown:coal));
   }
-  return mergeGeos(list);
+  return Shape.merge(list);
 })();
-const snagMat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.95,metalness:0,envMapIntensity:0.2});
-const snagMesh=new THREE.InstancedMesh(snagGeo,snagMat,BURN_SCAR_LOOK.snagMax);
-snagMesh.count=0;snagMesh.castShadow=true;snagMesh.receiveShadow=true;snagMesh.frustumCulled=false;snagMesh.visible=false;
-scene.add(snagMesh);
-addWarmUpMaterials([burntGroundMat]);
-(()=>{const m=new THREE.InstancedMesh(snagGeo,snagMat,1);m.castShadow=true;m.receiveShadow=true;addWarmUpObject(m);})();
+const snagMat=surface({name:'snag',roughness:0.95,env:0.2});
+const snagMesh=addMesh(snagShape,snagMat,null,{name:'snags',cast:true,receive:true});
+setInstances(snagMesh,new Float32Array(BURN_SCAR_LOOK.snagMax*16),null,{fixed:false});
+snagMesh.thinInstanceCount=0;snagMesh.setEnabled(false);
+{const m=addMesh(snagShape,snagMat,null,{name:'standIn',cast:true,receive:true});writeInstance(setInstances(m,new Float32Array(16),null).instances.matrices,0,0,0,0,0,0,0,1,1,1,1);addWarmUpObject(m);}
+{const m=addMesh(Shape.plane(1,1),burntGroundMat);addWarmUpObject(m);}
 
 /* ---- a mark on the ground ---- */
 
 // A mark over the ellipse at (cx, cz), radius ra along (ax, az) and rc across it, on the ground as drawn there
-// (ground-decal-model.js): a mesh added to the scene, or null (all of it on the lake).
+// (ground-decal-model.js): a mesh, or null (all of it on the lake).
 function addGroundMark(cx,cz,ax,az,ra,rc,mat,order){
   const step=drawnGroundStepAt(cx,cz);
   const d=step>0?planGroundDecal(terrainHeight,cx,cz,ax,az,ra,rc,step,BURN_SCAR_LOOK.decalLiftM,0.3)
     :planGroundDecal(terrainHeight,cx,cz,ax,az,ra,rc,2,1.0,0.3); // no chunk drawn there (cannot happen near the aircraft)
   if(!d)return null;
-  const g=new THREE.BufferGeometry();
-  g.setAttribute('position',new THREE.BufferAttribute(d.positions,3));g.setAttribute('uv',new THREE.BufferAttribute(d.uvs,2));
-  g.setIndex(new THREE.BufferAttribute(d.indices,1));
-  const m=new THREE.Mesh(g,mat);
-  m.renderOrder=order;m.frustumCulled=false;m.userData.step=step;
-  scene.add(m);
+  const m=addMesh(Shape.of(d.positions,d.indices,{uvs:d.uvs}),mat,null,{name:'groundMark',order});
+  m.metadata={step};
   return m;
 }
-function removeGroundMark(m){if(m){scene.remove(m);m.geometry.dispose();}}
+function removeGroundMark(m){if(m)removeNode(m);}
 
 /* ---- the scar ---- */
 
@@ -150,36 +154,38 @@ function applyBurnScarTrees(){
   const scar=shownBurnScar();
   if(burnScarEmpty(scar))return;
   const cfg=BURN_SCAR_CFG,L=BURN_SCAR_LOOK,changed={hidden:[],tinted:[],meshes:new Set()};
-  const m4=new THREE.Matrix4(),zero=new THREE.Matrix4().makeScale(0,0,0),col=new THREE.Color();
-  const q=new THREE.Quaternion(),sc=new THREE.Vector3(),ps=new THREE.Vector3(),up=new THREE.Vector3(0,1,0);
+  const q=new Quat(),up=new Vec3(0,1,0),snagAt=snagMesh.instances.matrices;
   let snags=0;
-  forEachTreeNear(scar.x,scar.z,cfg.scorchedRadiusM,(im,n,x,y,z,size,turn)=>{
-    const t=burnScarTree(scar,x,z,cfg,SCAR_TREE);
+  forEachTreeNear(scar.x,scar.z,cfg.scorchedRadiusM,(mesh,n,x,y,z,size,turn)=>{
+    const t=burnScarTree(scar,x,z,cfg,SCAR_TREE),{matrices,colors}=mesh.instances;
     if(t.burnt){
-      im.getMatrixAt(n,m4);changed.hidden.push([im,n,m4.clone()]);im.setMatrixAt(n,zero);
+      changed.hidden.push([mesh,n,matrices.slice(n*16,n*16+16)]);matrices.fill(0,n*16,n*16+15); // no size: not drawn
       if(snags<L.snagMax){
-        q.setFromAxisAngle(up,turn);sc.set(size*1.1,size*(0.8+0.2*((n*7)%5)/4),size*1.1);ps.set(x,y-0.3,z);
-        snagMesh.setMatrixAt(snags++,m4.compose(ps,q,sc));
+        q.setFromAxisAngle(up,turn);
+        writeInstance(snagAt,snags++,x,y-0.3,z,q.x,q.y,q.z,q.w,size*1.1,size*(0.8+0.2*((n*7)%5)/4),size*1.1);
       }
-    }else if(t.scorch>0&&im.instanceColor){
-      im.getColorAt(n,col);changed.tinted.push([im,n,col.clone()]);
-      const k=t.scorch; // the share of brown
-      im.setColorAt(n,col.setRGB(lerp(col.r,L.brown[0],k),lerp(col.g,L.brown[1],k),lerp(col.b,L.brown[2],k)));
+    }else if(t.scorch>0){
+      changed.tinted.push([mesh,n,colors.slice(n*4,n*4+4)]);
+      for(let k=0;k<3;k++)colors[n*4+k]=lerp(colors[n*4+k],L.brown[k],t.scorch); // scorch: the share of brown
     }else return;
-    changed.meshes.add(im);
+    changed.meshes.add(mesh);
   });
-  for(const im of changed.meshes){im.instanceMatrix.needsUpdate=true;if(im.instanceColor)im.instanceColor.needsUpdate=true;}
-  snagMesh.count=snags;snagMesh.instanceMatrix.needsUpdate=true;snagMesh.visible=snags>0;
+  sendScarTrees(changed);
+  snagMesh.thinInstanceCount=snags;snagMesh.setEnabled(snags>0);
+  if(snags){snagMesh.thinInstanceBufferUpdated('matrix');snagMesh.thinInstanceRefreshBoundingInfo(false);}
   burnScar.trees=changed;
 }
-function restoreScarTrees(changed){
-  snagMesh.visible=false;snagMesh.count=0;
-  if(!changed)return;
-  for(const [im,n,m] of changed.hidden)im.setMatrixAt(n,m);
-  for(const [im,n,c] of changed.tinted)im.setColorAt(n,c);
-  for(const im of changed.meshes){im.instanceMatrix.needsUpdate=true;if(im.instanceColor)im.instanceColor.needsUpdate=true;}
+function sendScarTrees(changed){
+  for(const mesh of changed.meshes){if(mesh.isDisposed())continue;mesh.thinInstanceBufferUpdated('matrix');mesh.thinInstanceBufferUpdated('color');}
 }
-// Every drawn tree within r of (x, z): fn(instanced mesh, its instance, world x, foot y, z, height, turn, distance).
+function restoreScarTrees(changed){
+  snagMesh.thinInstanceCount=0;snagMesh.setEnabled(false);
+  if(!changed)return;
+  for(const [mesh,n,m] of changed.hidden)mesh.instances.matrices.set(m,n*16);
+  for(const [mesh,n,c] of changed.tinted)mesh.instances.colors.set(c,n*4);
+  sendScarTrees(changed);
+}
+// Every drawn tree within r of (x, z): fn(the kind's mesh, its instance, world x, foot y, z, height, turn, distance).
 function forEachTreeNear(x,z,r,fn){
   const S=CH.size;
   for(let cz=Math.floor((z-r)/S);cz<=Math.floor((z+r)/S);cz++)for(let cx=Math.floor((x-r)/S);cx<=Math.floor((x+r)/S);cx++){

@@ -1,6 +1,6 @@
 'use strict';
 /* js/core/map-shortcut-model.js: the buttons in the nav map's title bar that centre the map on another aircraft of
-   the pilot's (a Coast Air captain's), pure logic (no DOM, no THREE, no sim; unit-tested in Node). Where the buttons
+   the pilot's (a Coast Air captain's), pure logic (no DOM, no BABYLON, no sim; unit-tested in Node). Where the buttons
    go (in the bar, or in a row of their own under it when the bar has no room) and how they are labelled, what a tap
    on one does, the icon's shape, and the words. Which aircraft have a button: js/api/map-aircraft.js (`shortcut`).
    Built and wired by js/core/map-shortcuts.js; the camera that follows the aircraft: js/core/map-view-model.js. */

@@ -1,6 +1,6 @@
 'use strict';
 /* js/core/sightline-model.js: can the pilot see the navigation target, or is there terrain in between? Pure logic
-   (no DOM, no THREE, no sim; unit-tested in Node with made-up height functions).
+   (no DOM, no BABYLON, no sim; unit-tested in Node with made-up height functions).
 
    A ray is marched from the pilot's eye to a point a little above the target, sampling the terrain height function
    at most maxSamples times (no allocation). The target is hidden when the terrain anywhere along the line stands

@@ -1,5 +1,5 @@
 // Follows a landing from the touchdown until it is over, so that bounces, a harder second
-// contact, a go-around or a crash become part of what is graded. Pure: no DOM, no THREE, no sim.
+// contact, a go-around or a crash become part of what is graded. Pure: no DOM, no BABYLON, no sim.
 import { BOUNCE_MIN_AIR_S, GO_AROUND_S, MS_TO_FPM, MS_TO_KT, RAD_TO_DEG, SETTLE_S } from './config.js';
 
 const DEG_TO_RAD = Math.PI / 180;

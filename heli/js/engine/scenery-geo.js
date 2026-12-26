@@ -1,12 +1,12 @@
 // Shapes for the scenery, built in code: a small kit (flat faces, boxes, tubes, leafy blobs) and with it the trees
-// and the town buildings that are drawn many times over. Every shape stands on y = 0 and is in metres, except the
-// trees, which are one unit tall so that an instance's scale is the tree's height.
+// that are drawn many times over. Every shape stands on y = 0 and is in metres, except the trees, which are one
+// unit tall so that an instance's scale is the tree's height. The town's buildings are in scenery-town.js.
 import { THREE } from './three.js';
 import { makeRandom } from '../model/rng.js';
 
 /** A colour as the terrain shader writes it: display values squared. */
 export const lin = (r, g, b) => [r * r, g * g, b * b];
-const scaled = (c, k) => [c[0] * k, c[1] * k, c[2] * k];
+export const scaled = (c, k) => [c[0] * k, c[1] * k, c[2] * k];
 const mixed = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
 export const PLAIN = [0, 0, 0];       // vertex info: takes no instance colour, no wall palette, gives no light
@@ -45,9 +45,10 @@ const BALLS = [ball(false), ball(true)];
 
 /** A shape being built: add faces to it, then build() gives the geometry. `at(matrix)` places what follows. */
 export function makeShape() {
-  const position = [], normal = [], color = [], info = [], uv = [], index = [];
+  const position = [], normal = [], color = [], info = [], uv = [], look = [], index = [];
   const v = new THREE.Vector3();
   let matrix = null;
+  let style = 0;                      // what the faces that follow are, for the wall shader (scenery-facade.js: STYLE)
 
   function vertex(x, y, z, nx, ny, nz, c, i = PLAIN, u = -1, w = -1) {
     if (matrix) {
@@ -62,58 +63,76 @@ export function makeShape() {
     color.push(c[0], c[1], c[2]);
     info.push(i[0], i[1], i[2]);
     uv.push(u, w);
+    look.push(style);
     return position.length / 3 - 1;
   }
-  /** A flat face of three or four corners, counter-clockwise seen from outside. uvs: one [u, v] per corner. */
-  function face(points, c, i = PLAIN, uvs = null, bothSides = false) {
+  /**
+   * A flat face of three or four corners, counter-clockwise seen from outside. uvs: one [u, v] per corner.
+   * `skyward`: lit as the ground is whichever way it faces (a fence, which would else be black from its shaded side).
+   */
+  function face(points, c, i = PLAIN, uvs = null, bothSides = false, skyward = false) {
     const [a, b, d] = points;
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
     const wx = d[0] - a[0], wy = d[1] - a[1], wz = d[2] - a[2];
     let nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
     const l = Math.hypot(nx, ny, nz) || 1;
     nx /= l; ny /= l; nz /= l;
+    if (skyward) { nx = 0; ny = 1; nz = 0; }
     const first = position.length / 3;
     points.forEach((p, k) => vertex(p[0], p[1], p[2], nx, ny, nz, Array.isArray(c[0]) ? c[k] : c, i, uvs ? uvs[k][0] : -1, uvs ? uvs[k][1] : -1));
     index.push(first, first + 1, first + 2);
     if (points.length === 4) index.push(first, first + 2, first + 3);
-    if (bothSides) face(points.slice().reverse(), Array.isArray(c[0]) ? c.slice().reverse() : c, i, uvs ? uvs.slice().reverse() : null);
+    if (bothSides) face(points.slice().reverse(), Array.isArray(c[0]) ? c.slice().reverse() : c, i, uvs ? uvs.slice().reverse() : null, false, skyward);
   }
   /**
-   * A box. options: { top: colour of the lid, noTop, noBottom (default true), info, windows: [moduleM, storeyM]
-   * puts window coordinates on the four walls, blankEnds: no windows on the two x ends }.
+   * A box. options: { top: colour of the lid, noTop, noBottom (default true), info, windows: [moduleM, storeyM, first]
+   * puts window coordinates on the four walls, blankEnds: no windows on the two x ends, blank: the same wall by
+   * wall ({ xp, xn, zp, zn }), endStyle: the two x ends are of this style (and keep their coordinates),
+   * endColor: and of this colour }.
    */
   function box(x0, y0, z0, x1, y1, z1, c, options = {}) {
     const i = options.info || PLAIN;
     const win = options.windows;
-    const wall = (a, b, length, blank) => {
+    const blank = options.blank || {};
+    const ends = options.endStyle !== undefined;
+    const wall = (a, b, length, bare, end) => {
       let uvs = null;
-      if (win && !blank) {
+      if (win && (!bare || (end && ends))) {
         const columns = Math.max(1, Math.round(length / win[0]));
-        uvs = [[0, y0 / win[1]], [columns, y0 / win[1]], [columns, y1 / win[1]], [0, y1 / win[1]]];
+        const first = win[2] || 0;
+        uvs = [[first, y0 / win[1]], [first + columns, y0 / win[1]], [first + columns, y1 / win[1]], [first, y1 / win[1]]];
       } else if (win) {
         uvs = [NO_UV, NO_UV, NO_UV, NO_UV];
       }
-      face([[a[0], y0, a[1]], [b[0], y0, b[1]], [b[0], y1, b[1]], [a[0], y1, a[1]]], c, i, uvs);
+      const was = style;
+      if (end && ends) style = options.endStyle;
+      face([[a[0], y0, a[1]], [b[0], y0, b[1]], [b[0], y1, b[1]], [a[0], y1, a[1]]], (end && options.endColor) || c, i, uvs);
+      style = was;
     };
-    wall([x1, z1], [x1, z0], z1 - z0, options.blankEnds);
-    wall([x0, z0], [x0, z1], z1 - z0, options.blankEnds);
-    wall([x0, z1], [x1, z1], x1 - x0, false);
-    wall([x1, z0], [x0, z0], x1 - x0, false);
+    wall([x1, z1], [x1, z0], z1 - z0, options.blankEnds || blank.xp, true);
+    wall([x0, z0], [x0, z1], z1 - z0, options.blankEnds || blank.xn, true);
+    wall([x0, z1], [x1, z1], x1 - x0, blank.zp, false);
+    wall([x1, z0], [x0, z0], x1 - x0, blank.zn, false);
     if (!options.noTop) face([[x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]], options.top || c, options.topInfo || i);
     if (options.noBottom === false) face([[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]], c, i);
   }
-  /** An upright tube from y0 to y1, radius r0 at the foot and r1 at the top. options: { cap, info, colorTop }. */
+  /**
+   * An upright tube from y0 to y1, radius r0 at the foot and r1 at the top. options: { cap, info, colorTop,
+   * windows: [moduleM, storeyM] puts window coordinates round it }.
+   */
   function tube(cx, cz, y0, y1, r0, r1, sides, c, options = {}) {
     const i = options.info || PLAIN;
     const top = options.colorTop || c;
+    const win = options.windows;
     const first = position.length / 3;
     const lean = (r0 - r1) / Math.max(y1 - y0, 0.001);
     for (let s = 0; s <= sides; s++) {
       const a = s / sides * Math.PI * 2;
       const nx = Math.cos(a), nz = Math.sin(a);
       const l = Math.hypot(1, lean);
-      vertex(cx + nx * r0, y0, cz + nz * r0, nx / l, lean / l, nz / l, c, i);
-      vertex(cx + nx * r1, y1, cz + nz * r1, nx / l, lean / l, nz / l, top, i);
+      const u = win ? Math.max(sides, Math.round(Math.PI * 2 * r0 / win[0])) * s / sides : -1;
+      vertex(cx + nx * r0, y0, cz + nz * r0, nx / l, lean / l, nz / l, c, i, u, win ? y0 / win[1] : -1);
+      vertex(cx + nx * r1, y1, cz + nz * r1, nx / l, lean / l, nz / l, top, i, u, win ? y1 / win[1] : -1);
     }
     for (let s = 0; s < sides; s++) {
       const a = first + s * 2;
@@ -205,12 +224,17 @@ export function makeShape() {
     geometry.setAttribute('aColor', new THREE.BufferAttribute(new Float32Array(color), 3));
     geometry.setAttribute('aInfo', new THREE.BufferAttribute(new Float32Array(info), 3));
     geometry.setAttribute('aUv', new THREE.BufferAttribute(new Float32Array(uv), 2));
+    geometry.setAttribute('aStyle', new THREE.BufferAttribute(new Float32Array(look), 1));
     geometry.setIndex(new THREE.BufferAttribute(position.length / 3 > 65535 ? new Uint32Array(index) : new Uint16Array(index), 1));
     geometry.computeBoundingSphere();
     geometry.userData.triangles = index.length / 3;
     return geometry;
   }
-  return { vertex, face, box, tube, drum, blob, tri, at, build, triangles: () => index.length / 3 };
+  /** The faces that follow are of this style (scenery-facade.js: STYLE). */
+  function paint(next) {
+    style = next;
+  }
+  return { vertex, face, box, tube, drum, blob, tri, at, paint, build, triangles: () => index.length / 3 };
 }
 
 // ---- trees -------------------------------------------------------------------------------------------------------
@@ -281,118 +305,3 @@ export function farTreeGeometry() {
   geometry.userData.triangles = 8;
   return geometry;
 }
-
-// ---- town buildings ----------------------------------------------------------------------------------------------
-
-export const BUILDING = { gable: 0, wing: 1, hip: 2, townhouse: 3, slab: 4, tower: 5 };
-export const STOREY_M = 2.9;
-export const SLAB_STOREYS = 9, TOWER_STOREYS = 14, TOWNHOUSE_STOREYS = 4;
-export const SLAB_LENGTH_M = 44;
-const FOOT_M = -3;                    // walls go this far under the floor so a slope never shows daylight under them
-const WALL = [1, 1, 1];
-const WALL_INFO = [0, 1, 0];          // walls take the palette: each house its own wash
-const ROOF = [1, 1, 1];
-const BRICK = lin(0.45, 0.27, 0.22);
-const HOUSE_WINDOWS = [2.4, STOREY_M];
-
-function gableRoof(shape, x0, x1, halfZ, eaveY, ridgeY, over) {
-  const e = halfZ + over;
-  const dropY = eaveY - (ridgeY - eaveY) * over / halfZ;
-  shape.face([[x0 - over, dropY, e], [x1 + over, dropY, e], [x1 + over, ridgeY, 0], [x0 - over, ridgeY, 0]], ROOF, TINTED);
-  shape.face([[x1 + over, dropY, -e], [x0 - over, dropY, -e], [x0 - over, ridgeY, 0], [x1 + over, ridgeY, 0]], ROOF, TINTED);
-  // the two end walls up to the ridge
-  shape.face([[x1, eaveY, halfZ], [x1, eaveY, -halfZ], [x1, ridgeY, 0]], WALL, WALL_INFO, [NO_UV, NO_UV, NO_UV]);
-  shape.face([[x0, eaveY, -halfZ], [x0, eaveY, halfZ], [x0, ridgeY, 0]], WALL, WALL_INFO, [NO_UV, NO_UV, NO_UV]);
-}
-
-function shed(shape, x, z) {
-  shape.box(x - 1.8, FOOT_M, z - 1.5, x + 1.8, 2.1, z + 1.5, scaled(WALL, 0.8), { info: WALL_INFO, noTop: true });
-  shape.face([[x - 2.1, 2.0, z + 1.8], [x + 2.1, 2.0, z + 1.8], [x + 2.1, 2.7, z - 1.8], [x - 2.1, 2.7, z - 1.8]], lin(0.42, 0.43, 0.45));
-  shape.face([[x + 1.8, 2.1, z - 1.5], [x - 1.8, 2.1, z - 1.5], [x - 1.8, 2.7, z - 1.5], [x + 1.8, 2.7, z - 1.5]], scaled(WALL, 0.8), WALL_INFO);
-}
-
-function gableHouse() {
-  const shape = makeShape();
-  shape.box(-5, FOOT_M, -3.5, 5, 2.9, 3.5, WALL, { info: WALL_INFO, noTop: true, windows: HOUSE_WINDOWS });
-  gableRoof(shape, -5, 5, 3.5, 2.9, 5.1, 0.5);
-  shape.box(1.6, 4.0, 0.5, 2.3, 5.9, 1.2, BRICK);
-  return shape.build();
-}
-
-function wingHouse() {
-  const shape = makeShape();
-  shape.box(-4.6, FOOT_M, -3.3, 4.6, 2.9, 3.3, WALL, { info: WALL_INFO, noTop: true, windows: HOUSE_WINDOWS });
-  gableRoof(shape, -4.6, 4.6, 3.3, 2.9, 5.0, 0.5);
-  // a wing toward the yard, its ridge running into the main roof
-  shape.box(-4.4, FOOT_M, 3.3, -0.4, 2.7, 6.6, WALL, { info: WALL_INFO, noTop: true, windows: HOUSE_WINDOWS });
-  shape.face([[-4.8, 2.4, 7.0], [-2.4, 4.3, 7.0], [-2.4, 4.3, 1.0], [-4.8, 2.4, 1.0]], ROOF, TINTED);
-  shape.face([[-2.4, 4.3, 7.0], [0.0, 2.4, 7.0], [0.0, 2.4, 1.0], [-2.4, 4.3, 1.0]], ROOF, TINTED);
-  shape.face([[-4.4, 2.7, 6.6], [-0.4, 2.7, 6.6], [-2.4, 4.3, 6.6]], WALL, WALL_INFO, [NO_UV, NO_UV, NO_UV]);
-  shape.box(-2.6, 4.0, -1.4, -1.9, 5.8, -0.7, BRICK);
-  shed(shape, 6.0, 6.0);
-  return shape.build();
-}
-
-function hipRoof(shape, halfX, halfZ, eaveY, ridgeY, ridgeHalf, over) {
-  const ex = halfX + over, ez = halfZ + over;
-  shape.face([[-ex, eaveY, ez], [ex, eaveY, ez], [ridgeHalf, ridgeY, 0], [-ridgeHalf, ridgeY, 0]], ROOF, TINTED);
-  shape.face([[ex, eaveY, -ez], [-ex, eaveY, -ez], [-ridgeHalf, ridgeY, 0], [ridgeHalf, ridgeY, 0]], ROOF, TINTED);
-  shape.face([[ex, eaveY, ez], [ex, eaveY, -ez], [ridgeHalf, ridgeY, 0]], ROOF, TINTED);
-  shape.face([[-ex, eaveY, -ez], [-ex, eaveY, ez], [-ridgeHalf, ridgeY, 0]], ROOF, TINTED);
-}
-
-function hipHouse() {
-  const shape = makeShape();
-  shape.box(-4.6, FOOT_M, -3.9, 4.6, 2.9, 3.9, WALL, { info: WALL_INFO, noTop: true, windows: HOUSE_WINDOWS });
-  hipRoof(shape, 4.6, 3.9, 2.8, 5.2, 1.4, 0.5);
-  shape.box(-0.4, 4.4, -1.6, 0.3, 5.9, -0.9, BRICK);
-  shed(shape, -6.2, -6.0);
-  return shape.build();
-}
-
-/** A two- to four-storey house of an old town centre: plastered walls, a low hipped roof in the plot's colour. */
-function townhouse() {
-  const shape = makeShape();
-  const top = TOWNHOUSE_STOREYS * STOREY_M;
-  shape.box(-6.4, FOOT_M, -4.6, 6.4, top, 4.6, scaled(WALL, 0.92), { info: [0, 0.8, 0], noTop: true, windows: [2.1, STOREY_M] });
-  shape.box(-6.7, top, -4.9, 6.7, top + 0.4, 4.9, scaled(WALL, 0.8), { info: [0, 0.8, 0] });
-  hipRoof(shape, 6.4, 4.6, top + 0.4, top + 2.4, 3.2, 0.2);
-  return shape.build();
-}
-
-const PANEL = lin(0.74, 0.72, 0.68);
-const TAR = lin(0.26, 0.26, 0.27);
-
-/** A nine-storey slab of flats: the long panel block of every Soviet housing estate. Sunk in the ground for fewer storeys. */
-function slab() {
-  const shape = makeShape();
-  const top = SLAB_STOREYS * STOREY_M;
-  const halfX = SLAB_LENGTH_M / 2;
-  shape.box(-halfX, FOOT_M, -5.8, halfX, top + 0.6, 5.8, PANEL, { info: [0, 0.3, 0], top: TAR, topInfo: PLAIN, windows: [3.1, STOREY_M], blankEnds: true });
-  // lift motor rooms on the roof
-  shape.box(-halfX + 8, top + 0.6, -2, -halfX + 12, top + 3.2, 2, scaled(PANEL, 0.8), { top: TAR });
-  shape.box(halfX - 12, top + 0.6, -2, halfX - 8, top + 3.2, 2, scaled(PANEL, 0.8), { top: TAR });
-  return shape.build();
-}
-
-/** A point block: fourteen storeys on a square plan. */
-function tower() {
-  const shape = makeShape();
-  const top = TOWER_STOREYS * STOREY_M;
-  shape.box(-8.5, FOOT_M, -8.5, 8.5, top + 0.6, 8.5, scaled(PANEL, 1.05), { info: [0, 0.25, 0], top: TAR, topInfo: PLAIN, windows: [2.8, STOREY_M] });
-  shape.box(-3, top + 0.6, -3, 3, top + 3.6, 3, scaled(PANEL, 0.8), { top: TAR });
-  return shape.build();
-}
-
-/** The town buildings in the order of BUILDING. */
-export function buildingGeometries() {
-  return [gableHouse(), wingHouse(), hipHouse(), townhouse(), slab(), tower()];
-}
-
-/** The roof colour the terrain shader paints on a plot whose second hash byte is `g`: terracotta, pale grey or dark. */
-export function roofColor(g, out) {
-  const c = g >= 0.8 ? ROOF_DARK : g >= 0.45 ? ROOF_GREY : ROOF_TERRACOTTA;
-  out[0] = c[0]; out[1] = c[1]; out[2] = c[2];
-  return out;
-}
-const ROOF_TERRACOTTA = lin(0.62, 0.34, 0.26), ROOF_GREY = lin(0.70, 0.69, 0.66), ROOF_DARK = lin(0.33, 0.34, 0.37);

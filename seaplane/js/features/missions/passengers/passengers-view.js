@@ -1,5 +1,5 @@
 // Passengers in the world: the people of passengers-model.js drawn as figures (rescue/crowd-view.js) in their own
-// clothes (looks-model.js), given the waves and the aircraft each step. THREE only (global THREE).
+// clothes (looks-model.js), given the waves and the aircraft each step.
 import { RESCUE } from '../config.js';
 import { craftConfigOf } from '../shared/craft-config.js';
 import { createCrowdView } from '../rescue/crowd-view.js';
@@ -73,10 +73,6 @@ export function createPassengersView(sim, deck, options) {
     return over;
   }
 
-  function dispose() {
-    crowd.dispose();
-  }
-
   return {
     update,
     board: () => askAboard(party),
@@ -96,6 +92,6 @@ export function createPassengersView(sim, deck, options) {
     waitsForFloat: () => waitsForFloat(party),
     lineReady: () => lineThrower(party) !== null,
     lineHand: out => throwerHand(crowd, lineThrower(party), out),
-    dispose,
+    dispose: crowd.dispose,
   };
 }

@@ -2,7 +2,7 @@
 // (sampled at 4 Hz): where the window starts, the biggest change, the flare or level-off, and the impact.
 //   a moment: { id, atS, when, text }   atS: seconds before the impact (0 for the impact itself)
 //   e.g. { id: 'change', atS: 6, when: '−6 s', text: 'dived: 105 kt, sink 1,800 ft/min, 300 ft up' }
-// Pure: no DOM, no THREE, no sim. Samples are those of record-model.js, oldest first, the impact last.
+// Pure: no DOM, no BABYLON, no sim. Samples are those of record-model.js, oldest first, the impact last.
 import {
   CHANGE_BANK_DEG,
   CHANGE_POWER_SHARE,

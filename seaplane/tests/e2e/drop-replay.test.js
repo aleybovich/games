@@ -96,7 +96,7 @@ for (const [name, kind, caption] of [
     assert.deepEqual(stateAfter, stateBefore, 'the flight, the task, the rewind history and the camera are bit-identical');
     // the burn scar stays after the replay: where the water put the fire out, nothing for a miss
     const scar = await game.evaluate(() => ({
-      entries: burnScar.entries.length, shown: burnScar.entries.every(e => e.shown), ground: !!burnScar.ground, snags: snagMesh.visible ? snagMesh.count : 0,
+      entries: burnScar.entries.length, shown: burnScar.entries.every(e => e.shown), ground: !!burnScar.ground, snags: snagMesh.isEnabled() ? snagMesh.thinInstanceCount : 0,
     }));
     if (name === 'miss') assert.deepEqual(scar, { entries: 0, shown: true, ground: false, snags: 0 }, 'a miss leaves no scar');
     else {
@@ -230,12 +230,12 @@ test('the replay compiles no shader: everything it draws was compiled while load
     const sim = window.SeaplaneSim;
     const landed = await (0, eval)(`(${window.__flyDrop})`)(take);
     await sim.debug.renderFrames(2);
-    const programs = renderer.info.programs.length;
+    const programs = window.sceneTools.programs();
     const counts = [];
     for (const seconds of [1.4, 1.2, 0.8, 1.2]) {
       for (let i = 0; i < seconds * 60 && sim.cinematic.active(); i++) sim.debug.frame(1 / 60);
       await sim.debug.renderFrames(1);
-      counts.push(renderer.info.programs.length);
+      counts.push(window.sceneTools.programs());
     }
     sim.cinematic.skip();
     return { replaying: landed.replaying, programs, counts };

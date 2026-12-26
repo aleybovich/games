@@ -123,7 +123,7 @@ export function liftReach(depth, scale) {
 
 /* ---------- where the hands are ---------- */
 
-/** A 3-vector turned by an XYZ Euler rotation (THREE's default order: Z first, then Y, then X), in place. */
+/** A 3-vector turned by an XYZ Euler rotation (Z first, then Y, then X), in place. */
 function rotateXYZ(v, rx, ry, rz) {
   let c = Math.cos(rz);
   let s = Math.sin(rz);

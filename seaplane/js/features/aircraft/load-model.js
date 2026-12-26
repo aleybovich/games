@@ -1,4 +1,4 @@
-// Cargo manifest and weight limits. Pure: no DOM, no THREE, no sim.
+// Cargo manifest and weight limits. Pure: no DOM, no BABYLON, no sim.
 // A manifest is { items: [{ label, kg, fixed }] } in loading order. "fixed" cargo (passengers,
 // a patient) can be unloaded through the service but is never offered to the pilot to leave behind.
 import { DEFAULT_CARGO_LABEL, MASS_EPSILON_KG, MAX_CARGO_KG, MAX_TAKEOFF_MASS_KG } from './config.js';

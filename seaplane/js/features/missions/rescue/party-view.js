@@ -1,7 +1,7 @@
 // Survivors in the world: a skiff adrift with the people standing in it, one holding a hand flare, or people
 // waiting on a dock; or people already in the cabin, to be put ashore. What they do is people-model.js (they wave,
 // come aboard, come ashore at a dock); this file gives that model the world it needs (the waves, the aircraft, the
-// deck), and puts the skiff, the smoke and the figures (crowd-view.js) where it says. THREE only (global THREE).
+// deck), and puts the skiff, the smoke and the figures (crowd-view.js) where it says.
 import { RESCUE } from '../config.js';
 import { craftConfigOf } from '../shared/craft-config.js';
 import { createCrowdView } from './crowd-view.js';
@@ -71,12 +71,10 @@ function createBoatLine(sim) {
 
 /** The skiff adrift: the people stand in it, the first holds the flare. */
 function createBoatParty(sim, target, party, root, crowd, yaw) {
-  const smoke = createSmokeColumn({ scale: FLARE_SCALE, glow: false });
-  const skiff = createSkiff(sim.ui.getSetting('graphics') === 'high');
-  const flare = createGlow(FLARE_GLOW_M);
+  const smoke = createSmokeColumn({ scale: FLARE_SCALE, glow: false, parent: root });
+  const skiff = createSkiff(sim.ui.getSetting('graphics') === 'high', root);
+  const flare = createGlow(FLARE_GLOW_M, crowd.hand(0));
   flare.position.y = FLARE_HAND_M;
-  crowd.hand(0).add(flare);
-  root.add(smoke.object, skiff.object);
   placeInSkiff(party, target.x, target.z, yaw);
   const line = createBoatLine(sim);
   sim.world.track(line.object);
@@ -89,7 +87,7 @@ function createBoatParty(sim, target, party, root, crowd, yaw) {
     driftSkiff(party, position.x, position.z);
     const at = party.skiff;
     root.position.set(at.x, sim.world.waveAt(at.x, at.z), at.z);
-    skiff.object.rotation.set(Math.sin(timeS * ROCK.pitchRate) * ROCK.pitch, at.yaw, Math.sin(timeS * ROCK.rollRate) * ROCK.roll + at.rock);
+    turnNodeXYZ(skiff.object, Math.sin(timeS * ROCK.pitchRate) * ROCK.pitch, at.yaw, Math.sin(timeS * ROCK.rollRate) * ROCK.roll + at.rock);
     const rowing = at.mode === SKIFF_MODE.ROWING;
     oarsOut = Math.max(0, Math.min(1, oarsOut + (rowing ? dt : -dt) / OARS_OUT_S));
     skiff.setOars(oarsOut, rowing && at.rowing ? rowCycle(timeS) : OARS_REST_CYCLE, ROW_DRIVE);
@@ -98,16 +96,14 @@ function createBoatParty(sim, target, party, root, crowd, yaw) {
     solid.enable(!at.line);
     solid.setVelocity(at.vx, at.vz);
     const burning = party.phase === PHASE.WAIT;
-    flare.visible = burning;
-    smoke.object.visible = burning;
-    if (burning) flare.material.opacity = flicker(timeS);
+    flare.setEnabled(burning);
+    smoke.object.setEnabled(burning);
+    if (burning) setOpacity(flare.material, flicker(timeS));
   }
 
   function dispose() {
     solid.remove();
     line.dispose();
-    if (line.object.parent) line.object.parent.remove(line.object);
-    skiff.dispose();
   }
 
   return { smoke, follow, dispose };
@@ -143,7 +139,7 @@ export function createPartyView(sim, target, options) {
   const world = sim.world;
   const party = createParty({ count: options.count, rand: options.rand, scale: RESCUE.PEOPLE_SCALE, cfg: craftConfigOf(sim) });
   const crowd = createCrowdView(sim, party, options.rand);
-  const root = new THREE.Group();
+  const root = group(null, 'party');
   const scene = createScene(sim, target, party, root, crowd, options.rand);
   const craft = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, speed: 0, onWater: false };
   const air = { x: 0, z: 0 };
@@ -175,8 +171,8 @@ export function createPartyView(sim, target, options) {
     stepParty(party, env, dt);
     scene.follow(timeS, dt, position);
     if (scene.smoke) scene.smoke.update(timeS, windX, windZ);
-    crowd.object.visible = party.planeAwayM < RESCUE.PEOPLE_VISIBLE_M || party.phase !== PHASE.WAIT;
-    if (crowd.object.visible) crowd.update();
+    crowd.object.setEnabled(party.planeAwayM < RESCUE.PEOPLE_VISIBLE_M || party.phase !== PHASE.WAIT);
+    if (crowd.object.isEnabled()) crowd.update();
   }
 
   /** Where the people still to be picked up are: the middle of them. */
@@ -212,15 +208,15 @@ export function createPartyView(sim, target, options) {
   function complete() {
     watchPlane();
     const over = finishTransfer(party, env);
-    if (crowd.object.visible) crowd.update();
+    if (crowd.object.isEnabled()) crowd.update();
     return over;
   }
 
   /** Takes the party out of the scene (the task's end would too: it is tracked). */
   function dispose() {
-    if (root.parent) root.parent.remove(root);
     scene.dispose();
     crowd.dispose();
+    removeNode(root);
   }
 
   return {

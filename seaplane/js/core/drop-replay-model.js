@@ -1,5 +1,5 @@
 'use strict';
-/* js/core/drop-replay-model.js: the water bomber's drop replay, pure logic (no DOM, no THREE, no sim; unit-tested in
+/* js/core/drop-replay-model.js: the water bomber's drop replay, pure logic (no DOM, no BABYLON, no sim; unit-tested in
    Node). When a drop lands the flight pauses and a short replay shows it (ARCHITECTURE 4.6, 4.23): the aircraft flying
    the pass and the water leaving its belly, falling and coming down, and what it did to the fire. Everything here is
    planned once, when the replay starts:

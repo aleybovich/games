@@ -180,11 +180,10 @@ export function applyPreset(preset) {
 
 /** Draws the final frames at a fixed cloud and tree-sway time, so that pictures can be compared. */
 export async function settleFrame(clock) {
-  /* global U */
+  /* global SHADER_CLOCK */
   const sim = window.SeaplaneSim;
   await sim.debug.renderFrames(3);
-  U.uTime.value = clock;
-  U.uCloudShift.value.set(-5 * clock, -1.8 * clock); // where the still-air drift has carried the clouds by then
+  Object.assign(SHADER_CLOCK, { timeS: clock, cloudX: -5 * clock, cloudZ: -1.8 * clock }); // where the still-air drift has carried the clouds by then
   await sim.debug.renderFrames(1);
 }
 
@@ -194,15 +193,14 @@ export async function settleFrame(clock) {
  * Returns { columns, rows, rgb: [r, g, b, r, g, b, ...] } with values 0..255.
  */
 export function samplePicture(clock) {
-  /* global renderer */
+  /* global engine, SHADER_CLOCK */
   const sim = window.SeaplaneSim;
   const grid = { columns: 22, rows: 12 };
-  U.uTime.value = clock;
-  U.uCloudShift.value.set(-5 * clock, -1.8 * clock);
+  Object.assign(SHADER_CLOCK, { timeS: clock, cloudX: -5 * clock, cloudZ: -1.8 * clock });
   return new Promise(resolve => {
     const stop = sim.on('render', () => {
       stop();
-      const gl = renderer.getContext();
+      const gl = engine._gl;
       const width = gl.drawingBufferWidth;
       const height = gl.drawingBufferHeight;
       const pixels = new Uint8Array(width * height * 4);

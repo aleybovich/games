@@ -1,7 +1,7 @@
 // The living world as a whole: which cells are planned, what exists right now, and one
 // update per frame that moves it. Things appear when the aircraft comes near their planned
 // place and go when it is far away, under hard caps.
-// Pure: no THREE, no DOM, no sim. The caller passes the terrain and the aircraft position
+// Pure: no BABYLON, no DOM, no sim. The caller passes the terrain and the aircraft position
 // and listens for spawn / despawn to keep its views in step.
 import {
   AIRCRAFT,

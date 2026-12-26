@@ -1,5 +1,5 @@
 'use strict';
-/* js/core/cinematic-model.js: the cinematic pause, pure logic (no DOM, no THREE, no sim; unit-tested in Node).
+/* js/core/cinematic-model.js: the cinematic pause, pure logic (no DOM, no BABYLON, no sim; unit-tested in Node).
    A cinematic is a short scene played over a paused flight: the flight does not run at all while it plays (no
    physics, no task update, no rewind recording, no wind or mission clock), and it has a clock of its own in real
    seconds. When it ends, or is skipped, the flight takes the next drawn frame as if no time had passed.

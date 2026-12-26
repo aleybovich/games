@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { launchGame } from '../harness/game.mjs';
 import { ORIGIN } from '../harness/routes.mjs';
+import { BABYLON_VERSION } from '../../tools/build-babylon.mjs';
 
 /** Page-side: waits until a service worker controls the page; returns its script URL. */
 async function waitForController() {
@@ -37,9 +38,7 @@ test('after one visit the game starts and flies with no network at all', async (
       'js/features/wind/index.js', 'manifest.webmanifest']) {
       assert.ok(saved.urls.includes(`${ORIGIN}/seaplane/${needed}`), `saved: ${needed || '(the page address)'}`);
     }
-    assert.ok(saved.urls.some(url => url.endsWith('/build/three.module.js')) && saved.urls.some(url => url.endsWith('/build/three.core.js')), 'the 3D library is saved');
-    assert.ok(saved.urls.some(url => url.endsWith('/csm/CSM.js')), 'the add-on libraries are saved');
-    assert.ok(saved.urls.some(url => url.endsWith('/utils/BufferGeometryUtils.js')), 'the geometry merge add-on is saved');
+    assert.ok(saved.urls.includes(`${ORIGIN}/seaplane/js/vendor/babylon-${BABYLON_VERSION}.js`), 'the 3D library is saved');
     assert.ok(saved.urls.some(url => url.endsWith('/qrcode.min.js')), 'the library that makes QR codes is saved (ARCHITECTURE 4.27)');
     assert.ok(saved.urls.some(url => url.endsWith('/jsQR.min.js')), 'the library that reads QR codes is saved');
 

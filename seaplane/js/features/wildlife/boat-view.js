@@ -4,12 +4,11 @@
 // near the aircraft and sits level farther out.
 import { BOAT, BOAT_SHAPE, BOB_RADIUS_M } from './config.js';
 import {
-  addBar, addBlock, addBox, addHull, addPrism, buildGeometry, createKit, createPaintMaterial, linearColor,
+  addBar, addBlock, addBox, addHull, addPrism, buildShape, createKit, createPaintMaterial,
 } from './geometry-kit.js';
 import { createRider, rideSwell } from './ride-view.js';
 import { boatLayout } from './vessel-model.js';
 
-const THREE = globalThis.THREE;
 
 /** Hull colours (sRGB) chosen from the same muted coast palette as the cabins. */
 const HULL_COLORS = [0x8c3a2e, 0x34503f, 0x2f4058, 0xd9d4c6, 0x3b3c3a, 0x5e7682];
@@ -66,17 +65,17 @@ const DECK_Y = 1.36;
 function colorsOf(hullHex) {
   const isLight = hullHex === HULL_COLORS[3];
   return {
-    hull: linearColor(hullHex),
-    stripe: linearColor(isLight ? PAINT.stripeOnLight : PAINT.stripe),
-    antifouling: linearColor(PAINT.antifouling),
-    deck: linearColor(PAINT.deck),
-    house: linearColor(PAINT.house),
-    roof: linearColor(PAINT.roof),
-    glass: linearColor(PAINT.glass),
-    mast: linearColor(PAINT.mast),
-    crateOrange: linearColor(PAINT.crateOrange),
-    crateBlue: linearColor(PAINT.crateBlue),
-    drum: linearColor(PAINT.drum),
+    hull: lin(hullHex),
+    stripe: lin(isLight ? PAINT.stripeOnLight : PAINT.stripe),
+    antifouling: lin(PAINT.antifouling),
+    deck: lin(PAINT.deck),
+    house: lin(PAINT.house),
+    roof: lin(PAINT.roof),
+    glass: lin(PAINT.glass),
+    mast: lin(PAINT.mast),
+    crateOrange: lin(PAINT.crateOrange),
+    crateBlue: lin(PAINT.crateBlue),
+    drum: lin(PAINT.drum),
   };
 }
 
@@ -114,8 +113,8 @@ function addDeckGear(kit, c, layout) {
   addPrism(kit, c.drum, 0.7, drumZ, LOOK.drumRadiusM, DECK_Y, DECK_Y + LOOK.drumRadiusM * 1.6, 8);
 }
 
-/** The geometry of variant n (0..BOAT.variants-1): hull colour and wheelhouse layout. */
-function buildBoatGeometry(variant, detailed) {
+/** The shape of variant n (0..BOAT.variants-1): hull colour and wheelhouse layout. */
+function buildBoatShape(variant, detailed) {
   const c = colorsOf(HULL_COLORS[variant % BOAT_SHAPE.hullColors]);
   const layoutIndex = boatLayout(variant);
   const layout = BOAT_SHAPE.layouts[layoutIndex];
@@ -124,7 +123,7 @@ function buildBoatGeometry(variant, detailed) {
   addWheelhouse(kit, c, layout.houseFrontZ, detailed);
   addRig(kit, c, layout.mastZ);
   if (detailed) addDeckGear(kit, c, layoutIndex);
-  return buildGeometry(kit);
+  return buildShape(kit);
 }
 
 /**
@@ -135,33 +134,25 @@ export function createBoatViews(options) {
   const world = options.world;
   const detailed = options.quality !== 'fast';
   const material = createPaintMaterial();
-  const geometries = new Map();
+  const patterns = new Map();
   const shown = new Map();
 
-  function geometryFor(variant) {
-    let geometry = geometries.get(variant);
-    if (!geometry) {
-      geometry = buildBoatGeometry(variant, detailed);
-      geometries.set(variant, geometry);
-    }
-    return geometry;
+  /** A mesh of a variant; the boats of a variant share its geometry. */
+  function makeBoat(variant) {
+    if (!patterns.has(variant)) patterns.set(variant, patternMesh(buildBoatShape(variant, detailed), material));
+    return sameGeometry(patterns.get(variant), material, null, { name: 'wildlife:boat', cast: detailed, receive: true });
   }
 
   function add(boat) {
-    const mesh = new THREE.Mesh(geometryFor(boat.variant % BOAT.variants), material);
-    mesh.castShadow = detailed;
-    mesh.receiveShadow = true;
-    mesh.rotation.order = 'YXZ';
-    mesh.name = 'wildlife:boat';
-    mesh.userData.entityId = boat.id;
-    world.add(mesh);
+    const mesh = makeBoat(boat.variant % BOAT.variants);
+    mesh.metadata = { entityId: boat.id };
     shown.set(boat, { mesh, rider: createRider() });
   }
 
   function remove(boat) {
     const view = shown.get(boat);
     if (!view) return;
-    world.scene.remove(view.mesh);
+    removeNode(view.mesh);
     shown.delete(boat);
   }
 
@@ -182,10 +173,7 @@ export function createBoatViews(options) {
 
   /** A boat that is never shown, for sim.world.warmUp: its shaders compile while the game loads. */
   function warmUpObjects() {
-    const mesh = new THREE.Mesh(geometryFor(0), material);
-    mesh.castShadow = detailed;
-    mesh.receiveShadow = true;
-    return [mesh];
+    return [makeBoat(0)];
   }
 
   return { add, remove, update, count, warmUpObjects };

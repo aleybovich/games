@@ -84,7 +84,7 @@ function writePerfText(o){
   o.joinedPerS=Math.round((joined-o.joinedBefore)/o.sinceTextS);o.joinedBefore=joined;
   o.sinceTextS=0;
   const text=frames+' fps · worst '+Math.round(worst)+' ms\n'
-    +'chunks '+o.joinedPerS+'/s, '+chunkArrivalsWaiting()+' waiting · prog '+renderer.info.programs.length+'\n'
+    +'chunks '+o.joinedPerS+'/s, '+chunkArrivalsWaiting()+' waiting · prog '+Object.keys(engine._compiledEffects).length+'\n'
     +'px '+renderPixelRatio.toFixed(2)+' / '+PIXEL_RATIO.toFixed(2)+' · '+frameBudgetText();
   if(o.text.textContent!==text)o.text.textContent=text;
 }

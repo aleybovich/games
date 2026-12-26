@@ -2,7 +2,7 @@
 // with this flight's numbers: the speeds for its mass and flaps (speeds-model.js), the wind, the trim setting.
 // The step that fixes the main cause is marked.
 //   { situation, title, intro, steps: [{ id, text, focus }] }
-// Pure: no DOM, no THREE, no sim.
+// Pure: no DOM, no BABYLON, no sim.
 import {
   APPROACH_FAST_MARGIN_KT,
   APPROACH_POWER_SHARE,

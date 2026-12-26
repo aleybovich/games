@@ -52,13 +52,14 @@ function startCinematicScene(){
 }
 
 // The camera as last drawn: where it is, a point it aims at (far enough for a blend to swing smoothly) and its up.
+const cineAxes={right:new Vec3(),up:new Vec3(),back:new Vec3()};
 function captureCinematicFrom(){
   const f=cine.from,p=camera.position;
-  const fwd=_tmp.set(0,0,-1).applyQuaternion(camera.quaternion);
+  const fwd=camera.forward(_tmp);
   const reach=120;
   f.pos[0]=p.x;f.pos[1]=p.y;f.pos[2]=p.z;
   f.look[0]=p.x+fwd.x*reach;f.look[1]=p.y+fwd.y*reach;f.look[2]=p.z+fwd.z*reach;
-  const up=_tmp.set(0,1,0).applyQuaternion(camera.quaternion);
+  const up=camera.axes(cineAxes).up;
   f.up[0]=up.x;f.up[1]=up.y;f.up[2]=up.z;
 }
 
@@ -68,11 +69,11 @@ function saveFlightParticles(){
   CINE_PARTICLES.forEach((p,i)=>p.saveTo(cineSaved[i]));
   spray.clear();            // the falling water and the splash are the scene's to draw again
   smoke.cullOlderThan(0.5); // the faded top of a smoke column makes room for the scene's own
-  smoke.mat.uniforms.uNear.value=CINE_SMOKE_NEAR_M;
+  smoke.nearM=CINE_SMOKE_NEAR_M;
 }
 function restoreFlightParticles(){
   CINE_PARTICLES.forEach((p,i)=>p.restoreFrom(cineSaved[i]));
-  smoke.mat.uniforms.uNear.value=0;
+  smoke.nearM=0;
 }
 
 /* ---- every frame (stepFlightOrCinematic in main.js) ---- */
@@ -107,7 +108,7 @@ function cinematicCamera(cam){
   const c=cine.cam;
   if(callCinematic('camera',CINE.clockS,c)===false)return false;
   cam.position.set(c.px,c.py,c.pz);
-  cam.up.set(c.ux,c.uy,c.uz);
+  cam.setUp(c.ux,c.uy,c.uz);
   cam.lookAt(c.lx,c.ly,c.lz);
   return true;
 }

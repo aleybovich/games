@@ -21,7 +21,7 @@ export function installDockSocks(sim) {
     const spot = sockSpot(cabin);
     const sock = wind.addWindsock(spot);
     // a dock wants a smaller sock than the one that marks the start from afar
-    sock.object.scale.setScalar(DOCK_SOCK.scale);
+    scaleNode(sock.object, DOCK_SOCK.scale);
     const entry = { sock, cabin, spot };
     socks.set(cabin.id, entry);
     if (cabin.deckFloats) {

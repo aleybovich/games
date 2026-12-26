@@ -1,7 +1,7 @@
 // The outboard motor on the transom of the mechanic's launch, as painted shapes (paint-view.js): the clamp bracket,
 // the powerhead under its cowl (a pan, a pale band, a top that tapers), the narrower leg down into the water, the
 // anti-cavitation plate over the propeller, the gearcase with its skeg, and a three-bladed propeller. About 400
-// triangles in the hull's one geometry. THREE only (global THREE).
+// triangles in the hull's one geometry.
 import { block, tube } from '../rescue/paint-view.js';
 
 const COLORS = Object.freeze({ cowl: 0x1c1f23, pan: 0x34393f, band: 0xd8dadb, leg: 0x24282d, bracket: 0x15171a, propeller: 0x9aa0a5 });

@@ -1,5 +1,5 @@
 'use strict';
-/* js/core/tree-collision-model.js: the trees as solid things, pure logic (no DOM, no THREE, no sim; unit-tested in
+/* js/core/tree-collision-model.js: the trees as solid things, pure logic (no DOM, no BABYLON, no sim; unit-tested in
    Node). The trees are the scenery's own (js/core/chunks.js places them per terrain chunk, js/core/scenery.js draws
    them): a flat list of TREE_STRIDE numbers per tree, chunk-local x, z and the world height of its foot, its height
    (the size it is drawn at), its turn, its shade and its kind (0 a conifer, 1 a broadleaf, 2 a broadleaf in autumn).

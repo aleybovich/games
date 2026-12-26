@@ -33,8 +33,9 @@ export function installWindsocks(sim, sampleWindAt) {
   function rideTheWaves(sock) {
     const timeS = sim.plane.time;
     sock.view.object.position.y = sim.world.waveAt(sock.position.x, sock.position.z);
-    sock.view.object.rotation.x = Math.sin(timeS * BOB_PITCH_PER_S + sock.position.x) * BOB_TILT_RAD;
-    sock.view.object.rotation.z = Math.cos(timeS * BOB_ROLL_PER_S + sock.position.z) * BOB_TILT_RAD;
+    const pitch = Math.sin(timeS * BOB_PITCH_PER_S + sock.position.x) * BOB_TILT_RAD;
+    const roll = Math.cos(timeS * BOB_ROLL_PER_S + sock.position.z) * BOB_TILT_RAD;
+    turnNodeXYZ(sock.view.object, pitch, 0, roll);
   }
 
   function updateSock(sock, dt) {
@@ -59,7 +60,7 @@ export function installWindsocks(sim, sampleWindAt) {
     const index = socks.indexOf(sock);
     if (index < 0) return;
     socks.splice(index, 1);
-    sim.world.scene.remove(sock.view.object);
+    removeNode(sock.view.object);
   }
 
   function add(spec) {
@@ -69,15 +70,14 @@ export function installWindsocks(sim, sampleWindAt) {
     const mouth = { x: position.x, y: position.y + view.mouthHeightM, z: position.z }; // where the wind is looked up
     const sock = { view, floating, position, mouth, yawRad: 0, targetYaw: 0, speedKt: 0, targetKt: 0, lookInS: 0 };
     view.object.position.set(position.x, position.y, position.z);
-    view.object.visible = shown;
-    sim.world.add(view.object);
+    view.object.setEnabled(shown);
     socks.push(sock);
     return { object: view.object, position, remove: () => remove(sock) };
   }
 
   function setShown(value) {
     shown = !!value;
-    for (const sock of socks) sock.view.object.visible = shown;
+    for (const sock of socks) sock.view.object.setEnabled(shown);
   }
 
   function describe(sock) {

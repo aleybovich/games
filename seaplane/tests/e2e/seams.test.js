@@ -200,14 +200,14 @@ test('engine: half power gives a longer take-off run than full power', async () 
 test('sea: swellScale scales the waves for physics and reaches the water shader', async () => {
   await startInBay();
   const waves = await game.evaluate(async () => {
-    /* global waterUniforms */
+    /* global WATER */
     const sim = window.SeaplaneSim;
     const at = () => [sim.world.waveAt(120, -340), sim.world.waveAt(-55, 78)];
     const original = at();
     sim.env.sea.swellScale = 2.5;
     const scaled = at();
     await sim.debug.renderFrames(1);
-    const uniform = waterUniforms.uSwellScale.value;
+    const uniform = WATER.swellScale;
     sim.env.sea.swellScale = 0;
     return { original, scaled, flat: at(), uniform };
   });

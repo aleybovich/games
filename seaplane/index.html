@@ -128,11 +128,9 @@
   </div>
 </div>
 
-<!-- three.js is ES modules only: the import map names the version (also in LIBS of both service workers and in
-     tests/harness/three-cache.mjs), js/core/three-global.js imports it with its add-ons and sets the global THREE.
-     Every script below is deferred, so they all run after it, in this order. -->
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"}}</script>
-<script type="module" src="js/core/three-global.js"></script>
+<!-- Babylon.js is one file of our own making: the parts the game uses, built by tools/build-babylon.mjs, which names the
+     version. It sets the global BABYLON. Every script below is deferred, so they run in this order. -->
+<script defer src="js/vendor/babylon-9.40.0.js"></script>
 <script defer src="js/api/events.js"></script>
 <script defer src="js/api/services.js"></script>
 <script defer src="js/api/store.js"></script>
@@ -151,11 +149,14 @@
 <script defer src="js/api/dialog.js"></script>
 <script defer src="js/api/ui.js"></script>
 <script defer src="js/core/util.js"></script>
+<script defer src="js/core/vec.js"></script>
 <script defer src="js/core/terrain.js"></script>
 <script defer src="js/core/waves.js"></script>
 <script defer src="js/core/renderer.js"></script>
+<script defer src="js/core/scene-kit.js"></script>
 <script defer src="js/core/tone.js"></script>
 <script defer src="js/core/env-uniforms.js"></script>
+<script defer src="js/core/world-effects.js"></script>
 <script defer src="js/core/sky.js"></script>
 <script defer src="js/core/textures.js"></script>
 <script defer src="js/core/env-map.js"></script>
@@ -163,7 +164,6 @@
 <script defer src="js/core/water.js"></script>
 <script defer src="js/core/terrain-material.js"></script>
 <script defer src="js/core/tree-collision-model.js"></script>
-<script defer src="js/core/alpha-hash.js"></script>
 <script defer src="js/core/scenery.js"></script>
 <script defer src="js/core/cabin-sites.js"></script>
 <script defer src="js/core/landmark-sites.js"></script>
@@ -245,8 +245,6 @@
 <script defer src="js/core/adaptive-resolution.js"></script>
 <script defer src="js/core/perf-overlay.js"></script>
 <script defer src="js/core/water-shadow-model.js"></script>
-<script defer src="js/core/water-shadow.js"></script>
-<script defer src="js/core/aircraft-reflection.js"></script>
 <script defer src="js/core/context-restore.js"></script>
 <script defer src="js/core/flash-probe-model.js"></script>
 <script defer src="js/core/flash-probe.js"></script>

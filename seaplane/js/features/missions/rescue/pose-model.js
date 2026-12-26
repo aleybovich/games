@@ -1,7 +1,7 @@
 // How a person holds themselves. A pose is a set of joint angles for the figure (figure-view.js): standing about,
 // waving, walking (the feet planted: the stride follows the way covered), sitting, rowing, working on an engine,
 // pouring fuel, and the moves that take a moment (up into a cabin door, a long step across a gap, sitting down). Every pose is a function of time or of the way covered, and
-// two poses blend into each other (mixPose). Pure: no THREE, nothing allocated once the module has loaded.
+// two poses blend into each other (mixPose). Pure: no BABYLON, nothing allocated once the module has loaded.
 import { BODY, HIP_HEIGHT_M, legToAnkle } from './body-model.js';
 
 const TWO_PI = Math.PI * 2;

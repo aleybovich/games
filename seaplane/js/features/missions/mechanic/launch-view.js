@@ -2,7 +2,7 @@
 // the water it throws about. The wake is a V of two foam lines that open behind it and fade with distance (two
 // ribbons with one small foam texture); the white water churned up by the propeller is left on the sea behind it
 // and fades there; the bow throws a wave to each side and spray off it (the core's foam and spray particles,
-// through sim.world). All of it grows with the speed. THREE only (global THREE).
+// through sim.world). All of it grows with the speed.
 import { LAUNCH_HULL, createLaunchHull } from './launch-hull-view.js';
 
 /** The bow lifts this far on the plane (radians); the hull rides this much higher then (m). */
@@ -53,23 +53,17 @@ function foamTexture() {
   const large = canvas.getContext('2d');
   large.imageSmoothingEnabled = true;
   large.drawImage(small, 0, 0, canvas.width, canvas.height);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.flipY = false;
+  const texture = canvasTexture(canvas, { name: 'foam' });
+  texture.update(false); // v = 0 at the canvas's top row
   return texture;
 }
 
 function foamMaterial(texture, opacity) {
-  return new THREE.MeshBasicMaterial({ color: FOAM, map: texture, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide, fog: true });
-}
-
-function foamMesh(geometry, material) {
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.renderOrder = FOAM_ORDER;
-  return mesh;
+  return unlit({ name: 'foam', color: lin(FOAM), map: texture, seeThrough: true, opacity, depthWrite: false, twoSided: true });
 }
 
 /** A ribbon through `rows` ([left, right] corners, [x, y, z] each) from the hull outward: v runs 0..1 along it. */
-function ribbon(rows) {
+function ribbon(rows, material, parent) {
   const positions = [];
   const uvs = [];
   const index = [];
@@ -78,15 +72,11 @@ function ribbon(rows) {
     uvs.push(0, row / (rows.length - 1), 1, row / (rows.length - 1));
     if (row > 0) index.push(row * 2 - 2, row * 2 - 1, row * 2, row * 2 - 1, row * 2 + 1, row * 2);
   });
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geometry.setIndex(index);
-  return geometry;
+  return addMesh(Shape.of(positions, index, { uvs }), material, parent, { name: 'foam', updatable: true, order: FOAM_ORDER });
 }
 
 /** One line of the wake on the water, from the quarter out and back. */
-function wakeLine(side) {
+function wakeLine(side, material, parent) {
   const rows = [];
   for (let step = 0; step <= WAKE.segments; step++) {
     const share = step / WAKE.segments;
@@ -96,11 +86,11 @@ function wakeLine(side) {
     const z = -Math.cos(WAKE.halfAngle) * alongM;
     rows.push([[x - side * half, 0, z], [x + side * half, 0, z]]);
   }
-  return ribbon(rows);
+  return ribbon(rows, material, parent);
 }
 
 /** One sheet of the bow wave: from the forefoot out, up and back, falling to the water again. */
-function bowSheet(side) {
+function bowSheet(side, material, parent) {
   const rows = [];
   for (let step = 0; step <= 4; step++) {
     const share = step / 4;
@@ -109,12 +99,12 @@ function bowSheet(side) {
     const crest = BOW.heightM * Math.sin(Math.PI * Math.min(1, share * 1.5)) * (1 - 0.5 * share);
     rows.push([[side * 0.2 + out * 0.35, 0, z], [out, crest, z]]);
   }
-  return ribbon(rows);
+  return ribbon(rows, material, parent);
 }
 
-function churnPatch() {
+function churnPatch(material, parent) {
   const half = CHURN.widthM / 2;
-  return ribbon([[[-half * 0.5, 0.1, 0], [half * 0.5, 0.1, 0]], [[-half, 0.16, -CHURN.lengthM * 0.3], [half, 0.16, -CHURN.lengthM * 0.3]], [[-half * 1.2, 0, -CHURN.lengthM], [half * 1.2, 0, -CHURN.lengthM]]]);
+  return ribbon([[[-half * 0.5, 0.1, 0], [half * 0.5, 0.1, 0]], [[-half, 0.16, -CHURN.lengthM * 0.3], [half, 0.16, -CHURN.lengthM * 0.3]], [[-half * 1.2, 0, -CHURN.lengthM], [half * 1.2, 0, -CHURN.lengthM]]], material, parent);
 }
 
 /**
@@ -124,13 +114,13 @@ function churnPatch() {
 function drape(line, groupZ, scaleX, scaleZ, skiff, waterY, height) {
   const sin = Math.sin(skiff.yaw);
   const cos = Math.cos(skiff.yaw);
-  const position = line.geometry.attributes.position;
-  for (let i = 0; i < position.count; i++) {
-    const x = position.getX(i) * scaleX;
-    const z = position.getZ(i) * scaleZ + groupZ;
-    position.setY(i, height(skiff.x + x * cos + z * sin, skiff.z - x * sin + z * cos) - waterY + WAKE.liftM);
+  const position = line.getVerticesData('position');
+  for (let i = 0; i < position.length; i += 3) {
+    const x = position[i] * scaleX;
+    const z = position[i + 2] * scaleZ + groupZ;
+    position[i + 1] = height(skiff.x + x * cos + z * sin, skiff.z - x * sin + z * cos) - waterY + WAKE.liftM;
   }
-  position.needsUpdate = true;
+  line.updateVerticesData('position', position);
 }
 
 /** How many of something made `perS` times a second are due in this step (a share of one becomes a chance). */
@@ -177,34 +167,23 @@ function createTrail(water) {
  * water: the sea's particles and its height (see createTrail).
  */
 export function createLaunchView(shadows, water) {
-  const hull = createLaunchHull(shadows);
-  const object = new THREE.Group();
-  object.name = 'mechanic-launch';
+  const object = group(null, 'mechanic-launch');
+  const hull = createLaunchHull(shadows, object);
   const texture = foamTexture();
   const wakeMaterial = foamMaterial(texture, WAKE.opacity);
   const bowMaterial = foamMaterial(texture, BOW.opacity);
   const churnMaterial = foamMaterial(texture, CHURN.opacity);
-  const geometries = [];
-  const lines = [];
-  const sea = new THREE.Group();
-  const stern = new THREE.Group();
-  stern.position.z = LAUNCH_HULL.sternZ + 0.5;
-  const bow = new THREE.Group();
-  for (const side of [1, -1]) {
-    const line = wakeLine(side);
-    const sheet = bowSheet(side);
-    geometries.push(line, sheet);
-    lines.push(foamMesh(line, wakeMaterial));
-    stern.add(lines[lines.length - 1]);
-    bow.add(foamMesh(sheet, bowMaterial));
-  }
-  const churn = churnPatch();
-  geometries.push(churn);
-  const churnMesh = foamMesh(churn, churnMaterial);
-  churnMesh.position.z = LAUNCH_HULL.sternZ - 0.4;
-  sea.add(stern, bow, churnMesh);
+  const sea = group(object, 'launch-sea');
   sea.position.y = WATER_SKIM_M;
-  object.add(hull.object, sea);
+  const stern = group(sea, 'launch-stern');
+  stern.position.z = LAUNCH_HULL.sternZ + 0.5;
+  const bow = group(sea, 'launch-bow');
+  const lines = [1, -1].map(side => {
+    bowSheet(side, bowMaterial, bow);
+    return wakeLine(side, wakeMaterial, stern);
+  });
+  const churnMesh = churnPatch(churnMaterial, sea);
+  churnMesh.position.z = LAUNCH_HULL.sternZ - 0.4;
   const trail = createTrail(water);
   let lastTimeS = null;
 
@@ -213,25 +192,24 @@ export function createLaunchView(shadows, water) {
     lastTimeS = timeS;
     object.position.set(skiff.x, waterY, skiff.z);
     object.rotation.y = skiff.yaw;
-    hull.object.rotation.set(-TRIM_RAD * planing, 0, skiff.rock + Math.sin(timeS * 1.3) * 0.03 * (1 - planing));
-    hull.object.position.y = LIFT_M * planing;
+    turnNodeXYZ(hull, -TRIM_RAD * planing, 0, skiff.rock + Math.sin(timeS * 1.3) * 0.03 * (1 - planing));
+    hull.position.y = LIFT_M * planing;
     const way = Math.min(1, speedMs / 3);
     const reach = WAKE.slowShare + (1 - WAKE.slowShare) * planing;
-    stern.scale.set(0.6 + 0.4 * planing, 1, reach);
-    for (const line of lines) drape(line, stern.position.z, stern.scale.x, reach, skiff, waterY, water.height);
-    bow.scale.setScalar(0.3 + 0.7 * planing);
+    stern.scaling.set(0.6 + 0.4 * planing, 1, reach);
+    for (const line of lines) drape(line, stern.position.z, stern.scaling.x, reach, skiff, waterY, water.height);
+    scaleNode(bow, 0.3 + 0.7 * planing);
     bow.position.z = BOW.atZ + (BOW.planingAtZ - BOW.atZ) * planing;
-    wakeMaterial.opacity = WAKE.opacity * way * (0.45 + 0.55 * planing);
-    bowMaterial.opacity = BOW.opacity * way;
-    churnMaterial.opacity = CHURN.opacity * way * (0.8 + 0.2 * Math.sin(timeS * CHURN.rate));
-    churnMesh.scale.set(0.7 + 0.3 * planing, 1 + planing, 0.4 + 0.6 * planing + 0.06 * Math.sin(timeS * CHURN.rate * 0.7));
-    sea.visible = way > 0.02;
+    setOpacity(wakeMaterial, WAKE.opacity * way * (0.45 + 0.55 * planing));
+    setOpacity(bowMaterial, BOW.opacity * way);
+    setOpacity(churnMaterial, CHURN.opacity * way * (0.8 + 0.2 * Math.sin(timeS * CHURN.rate)));
+    churnMesh.scaling.set(0.7 + 0.3 * planing, 1 + planing, 0.4 + 0.6 * planing + 0.06 * Math.sin(timeS * CHURN.rate * 0.7));
+    sea.setEnabled(way > 0.02);
     trail.leave(skiff, waterY, planing, speedMs, dt);
   }
 
   function dispose() {
-    hull.dispose();
-    for (const geometry of geometries) geometry.dispose();
+    removeNode(object);
     for (const material of [wakeMaterial, bowMaterial, churnMaterial]) material.dispose();
     texture.dispose();
   }

@@ -11,17 +11,17 @@ after(() => game && game.close());
 
 test('sim.world offers the task helpers plus scene access', async () => {
   const world = await game.evaluate(() => {
-    /* global THREE */
+    /* global BABYLON, group */
     const sim = window.SeaplaneSim;
     const w = sim.world;
-    const marker = w.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial()));
-    const inScene = marker.parent === w.scene;
-    w.scene.remove(marker);
+    const marker = group(null, 'marker');
+    const inScene = w.scene.transformNodes.includes(marker);
+    marker.dispose();
     return {
       functions: ['heightAt', 'waveAt', 'findWater', 'findShoreWater', 'findLand', 'addBuoy', 'addDock', 'addRing',
-        'addFire', 'addGate', 'track', 'add', 'prepObj', 'cabins', 'cabinInChunk', 'cabinsWithin', 'shelterAt', 'crash',
+        'addFire', 'addGate', 'track', 'warmUp', 'cabins', 'cabinInChunk', 'cabinsWithin', 'shelterAt', 'crash',
       ].filter(name => typeof w[name] !== 'function'),
-      isScene: w.scene instanceof THREE.Scene,
+      isScene: w.scene instanceof BABYLON.Scene,
       inScene,
       chunkSize: w.chunkSize,
       home: w.home,
@@ -38,17 +38,17 @@ test('sim.world offers the task helpers plus scene access', async () => {
   assert.equal(world.wave, 'number');
 });
 
-test('objects a task tracks are removed when the task ends; sim.world.add objects stay', async () => {
+test('objects a task tracks are removed when the task ends; the others stay', async () => {
   await game.startTask('free');
   const counts = await game.evaluate(async () => {
     const sim = window.SeaplaneSim;
-    const kept = sim.world.add(new THREE.Object3D());
-    const tracked = sim.world.track(new THREE.Object3D());
-    sim.world.scene.add(tracked);
-    const during = [kept.parent === sim.world.scene, tracked.parent === sim.world.scene];
+    const kept = group(null, 'kept');
+    const tracked = sim.world.track(group(null, 'tracked'));
+    const there = () => [!kept.isDisposed(), !tracked.isDisposed()];
+    const during = there();
     await sim.startTask('free');
-    const afterwards = [kept.parent === sim.world.scene, tracked.parent === sim.world.scene];
-    sim.world.scene.remove(kept);
+    const afterwards = there();
+    kept.dispose();
     return { during, afterwards };
   });
   assert.deepEqual(counts.during, [true, true]);
@@ -61,7 +61,7 @@ test('terrain streaming emits chunk:add and chunk:remove with the chunk record',
     const sim = window.SeaplaneSim;
     const added = [];
     const removed = [];
-    const describe = rec => ({ cx: rec.cx, cz: rec.cz, segs: rec.lod.segs, hasGroup: rec.group instanceof THREE.Group, cabin: rec.cabin || null });
+    const describe = rec => ({ cx: rec.cx, cz: rec.cz, segs: rec.lod.segs, hasGroup: rec.group instanceof BABYLON.TransformNode, cabin: rec.cabin || null });
     const offAdd = sim.on('chunk:add', rec => added.push(describe(rec)));
     const offRemove = sim.on('chunk:remove', rec => removed.push(describe(rec)));
     sim.debug.reset({ x: 40 * sim.world.chunkSize + 500, z: 500, headingDeg: 0 }); // far away: everything is rebuilt
@@ -188,7 +188,7 @@ test('cabinsWithin lists the cabins around a point, nearest first; three or more
 
 test('sim.env and sim.aircraft start with the values the core has always used', async () => {
   const values = await game.evaluate(() => {
-    /* global ENV_BLOCK, ENV_AT, hemi, sun, st, LIGHT_UNITS */
+    /* global ENV_BLOCK, ENV_AT, sun, st, LIGHT_UNITS */
     const sim = window.SeaplaneSim;
     const wind = sim.env.wind(100, 50, -200, 12, { x: 9, y: 9, z: 9 });
     const block = (name, size) => Array.from(ENV_BLOCK.slice(ENV_AT[name], ENV_AT[name] + size));
@@ -214,12 +214,12 @@ test('sim.env and sim.aircraft start with the values the core has always used', 
         fogFalloff: block('FOG_FALLOFF', 1)[0],
         cloudEdge: block('CLOUD_EDGE', 1)[0],
         light: block('LIGHT', 3),
-        sunLight: [sun.color.r, sun.color.g, sun.color.b],
-        // three.js's lights are physical: the core hands a strength over times LIGHT_UNITS (js/core/lights.js)
+        sunLight: [sun.diffuse.r, sun.diffuse.g, sun.diffuse.b],
+        // the materials are physical: the core hands a strength over times LIGHT_UNITS (js/core/lights.js)
         sunIntensity: sun.intensity / LIGHT_UNITS,
-        ambient: hemi.intensity / LIGHT_UNITS,
-        ambientSky: [hemi.color.r, hemi.color.g, hemi.color.b],
-        ambientGround: [hemi.groundColor.r, hemi.groundColor.g, hemi.groundColor.b],
+        // the fill light of sky and ground is in the block, times its strength
+        ambientSky: block('AMBIENT_SKY', 3),
+        ambientGround: block('AMBIENT_GROUND', 3),
       },
     };
   });
@@ -258,9 +258,9 @@ test('sim.env and sim.aircraft start with the values the core has always used', 
   close([values.core.cloudEdge], [0.53], 'cloud threshold of the original sky');
   assert.deepEqual(values.core.light, [1, 1, 1], 'the default day is the reference for unlit surfaces');
   close(values.core.sunLight, rgb(values.sky.sunLightColor), 'applied sunLightColor');
-  close([values.core.sunIntensity, values.core.ambient], [values.sky.sunLightIntensity, values.sky.ambient], 'applied light strengths');
-  close(values.core.ambientSky, rgb(values.sky.ambientSkyColor), 'applied ambientSkyColor');
-  close(values.core.ambientGround, rgb(values.sky.ambientGroundColor), 'applied ambientGroundColor');
+  close([values.core.sunIntensity], [values.sky.sunLightIntensity], 'applied light strength');
+  close(values.core.ambientSky, rgb(values.sky.ambientSkyColor).map(v => v * values.sky.ambient), 'applied ambientSkyColor');
+  close(values.core.ambientGround, rgb(values.sky.ambientGroundColor).map(v => v * values.sky.ambient), 'applied ambientGroundColor');
   assert.deepEqual(values.aircraft, {
     airframe: 'beaver', emptyMassKg: 1560, payloadKg: 160, fuelKg: 180, fuelCapacityKg: 260, engine: { running: true, powerScale: 1, idleHold: null, switchedOff: false, idleStart: false, roughness: 0 },
     moor: null, liftScale: 1, dragScale: 1,

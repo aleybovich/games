@@ -62,17 +62,17 @@ const settle = () => game.evaluate(() => new Promise(resolve => requestAnimation
 const view = async () => {
   await settle(); // Chrome hands pointer moves over with the next animation frame
   return game.evaluate(() => {
-    /* global updateCamera, camera, RENDER_POSE, ORBIT_CAM, ORBIT_GESTURE, stick, input, waveHeight */
+    /* global updateCamera, camera, RENDER_POSE, ORBIT_CAM, ORBIT_GESTURE, stick, input, waveHeight, Vec3 */
     updateCamera(0);
     const p = RENDER_POSE.pos, c = camera.position;
-    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(RENDER_POSE.q);
+    const fwd = new Vec3(0, 0, -1).applyQuaternion(RENDER_POSE.q);
     const ox = c.x - p.x, oz = c.z - p.z;
     return {
       yaw: ORBIT_CAM.yaw, pitch: ORBIT_CAM.pitch, held: ORBIT_CAM.held, gesture: ORBIT_GESTURE.mode,
       // where the camera is round the aircraft: 0 behind, ±180 in front (degrees, signed)
       aroundDeg: Math.atan2(-fwd.x * oz + fwd.z * ox, -fwd.x * ox - fwd.z * oz) * 180 / Math.PI,
       elevationDeg: Math.atan2(c.y - p.y, Math.hypot(ox, oz)) * 180 / Math.PI,
-      distM: c.distanceTo(p), aboveWaterM: c.y - waveHeight(c.x, c.z, RENDER_POSE.time),
+      distM: Math.hypot(ox, c.y - p.y, oz), aboveWaterM: c.y - waveHeight(c.x, c.z, RENDER_POSE.time),
       stickId: stick.id, stickX: stick.x, stickY: stick.y,
     };
   });

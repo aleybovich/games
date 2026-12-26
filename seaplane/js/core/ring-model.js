@@ -1,5 +1,5 @@
 'use strict';
-/* js/core/ring-model.js: passing a marker ring, pure logic (no DOM, no THREE, no sim; unit-tested in Node).
+/* js/core/ring-model.js: passing a marker ring, pure logic (no DOM, no BABYLON, no sim; unit-tested in Node).
    A ring is a circle in a plane: its centre c and the unit direction d it is flown through (its axis). The
    aircraft passes it when it crosses that plane, going the way d points, inside the circle; it misses it when
    it crosses the plane close by but outside. Crossing the plane far away (a wide turn behind the ring) is

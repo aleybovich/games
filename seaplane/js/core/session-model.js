@@ -1,6 +1,6 @@
 'use strict';
 /* js/core/session-model.js: what the game remembers of the screen between visits (the camera view and the map
-   panel's size), and what a reset clears. Pure logic (no DOM, no THREE, no sim; unit-tested in Node). Wired by
+   panel's size), and what a reset clears. Pure logic (no DOM, no BABYLON, no sim; unit-tested in Node). Wired by
    js/core/session.js (ARCHITECTURE 4.22). The flight itself is the work game's journey, saved by the career feature
    (ARCHITECTURE 4.18): the game goes on where the journey stands. A record of an older version may also hold a
    `task` and a free flight's `flight`; both are ignored, so such a visitor comes back into the work game. */

@@ -1,5 +1,5 @@
 'use strict';
-/* js/core/map-gesture-model.js: the nav map's gestures, pure logic (no DOM, no THREE, no sim; unit-tested in Node).
+/* js/core/map-gesture-model.js: the nav map's gestures, pure logic (no DOM, no BABYLON, no sim; unit-tested in Node).
    A state machine fed with the pointers that went down on the map panel. It decides what they do, by where the
    first one went down (area: 'map' the map itself, 'bar' the title bar and the panel's frame, 'grip' a resize grip):
    - one finger (or the left mouse button) on the map or the title bar moves the panel, on a grip it resizes the

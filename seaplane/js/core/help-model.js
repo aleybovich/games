@@ -1,5 +1,5 @@
 'use strict';
-/* js/core/help-model.js: what the menu's Help tab says, as data. Pure (no DOM, no THREE, no sim; unit-tested in Node).
+/* js/core/help-model.js: what the menu's Help tab says, as data. Pure (no DOM, no BABYLON, no sim; unit-tested in Node).
    helpSections(control) -> [{ id, title, open, items: [{ term, text }], keys? }] for the Controls setting
    ('keys' | 'tilt' | 'stick'). Every control gives the same sections in the same order; only the words change, and
    only the keyboard's 'controls' section has `keys`: [{ keys: ['↑', '↓'], text }] (a table of key caps).

@@ -1,5 +1,5 @@
 // The wind conditions of one flight: rolling them for a level, fixing them for a mission,
-// and the coarse forecast a pilot is told. Pure: no DOM, no THREE, no sim.
+// and the coarse forecast a pilot is told. Pure: no DOM, no BABYLON, no sim.
 //
 // Conditions: { band, speedKt, fromDeg, gustKt, shiftDeg, speedDriftFraction, seed }
 //   speedKt   mean speed            fromDeg  direction the wind comes from, 0..360

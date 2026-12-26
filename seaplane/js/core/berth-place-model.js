@@ -1,6 +1,6 @@
 'use strict';
 /* js/core/berth-place-model.js: where an aircraft is put at a dock, and how one that lies in a dock is got out of it.
-   Pure logic (no DOM, no THREE, no sim; unit-tested in Node). js/core/berth-place.js wires it to the game.
+   Pure logic (no DOM, no BABYLON, no sim; unit-tested in Node). js/core/berth-place.js wires it to the game.
 
    An aircraft that is "put" somewhere (a tow, a repair, a journey that goes on, a reset) is at rest and level, its
    centre restYM above the water (resetPlane in js/core/physics.js). What it meets a dock with is its footprint

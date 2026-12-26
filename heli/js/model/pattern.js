@@ -1,5 +1,5 @@
-// The ground pattern both the terrain shader and the scenery read: districts, their fields, shelterbelts, town
-// plots. Pure. The land is cut into districts a few kilometres across (the cells round scattered points); each has
+// The ground pattern both the terrain shader and the scenery read: districts, their fields, shelterbelts (a town's
+// streets are model/streets.js). Pure. The land is cut into districts a few kilometres across (the cells round scattered points); each has
 // its own direction and size of field block, so no two stretches of country are ruled the same way. The shader
 // works the same sums out per pixel (PATTERN_GLSL below is this file's arithmetic, written again) and looks the
 // same hash table up as a texture, so trees stand exactly on the belts it paints.
@@ -11,7 +11,6 @@ export const BELT_HALF_M = 9;         // half the width of a shelterbelt
 export const BELT_WEST_MIN = 0.52;    // a block has a belt on its low-u edge when its third hash byte is above this
 export const BELT_NORTH_MIN = 0.60;   // and on its low-v edge when its fourth is above this
 export const BELT_TREE_M = 12;        // a belt's trees, about: how long the shadow is that the shader paints far away
-export const PLOT_M = 26;             // one building plot in a town
 export const DISTRICT_M = 3600;       // the grid the districts' middles are scattered on
 export const DISTRICT_JITTER = 0.5;   // each middle lies within this share of a grid cell round the cell's middle
 export const SEAM_HALF_M = 7;         // along the seam between two districts runs a strip of grass this wide each side, with a track
@@ -41,6 +40,12 @@ export function ihash(i, j) {
   let h = Math.imul(i, 374761393) ^ Math.imul(j, 668265263);
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return (h ^ (h >>> 16)) >>> 0;
+}
+/** A number 0..1 from two whole numbers and a salt: the same on every call and every device, with no table behind it. */
+export function cellHash(i, j, salt) {
+  let h = Math.imul(i, 374761393) ^ Math.imul(j, 668265263) ^ Math.imul(salt, 1274126177);
+  h = Math.imul(h ^ (h >>> 13), 1103515245);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 const again = h => { const k = Math.imul(h, 0x9e3779b1); return (k ^ (k >>> 15)) >>> 0; };
 

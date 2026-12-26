@@ -1,5 +1,5 @@
 'use strict';
-/* js/core/burn-scar-model.js: what a fire put out by the water bomber leaves behind, pure logic (no DOM, no THREE;
+/* js/core/burn-scar-model.js: what a fire put out by the water bomber leaves behind, pure logic (no DOM, no BABYLON;
    unit-tested in Node). Drawn by js/core/burn-scar-view.js (ARCHITECTURE 4.23, "The burn scar").
    A scar is the fire's middle and the parts of it the water put out: all of it (the fire is out) or the points of it
    that were wetted (a partial hit; several drops add up). Under the parts put out the trees are burnt to bare

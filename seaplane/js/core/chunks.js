@@ -71,6 +71,23 @@ function instancesClearOfHome(list,stride,ox,oz,size,radiusPerSize){
 }
 
 /* ---- streamed terrain chunks (built in a worker) ---- */
+// The points along a chunk's four sides, where its skirts hang; n: cells a side.
+function chunkEdges(n){
+  const edges=[[],[],[],[]];
+  for(let i=0;i<=n;i++){edges[0].push(i);edges[1].push(n*(n+1)+i);edges[2].push(i*(n+1));edges[3].push(i*(n+1)+n);}
+  return edges;
+}
+// The triangles of a chunk of n cells a side: the same for every chunk of that detail, so they are on the GPU once.
+function chunkIndices(n){
+  const idx=[];
+  for(let j=0;j<n;j++)for(let i=0;i<n;i++){const a=j*(n+1)+i,b=a+1,c=a+n+1,d=c+1;idx.push(a,b,c,b,d,c);}
+  let base=(n+1)*(n+1);
+  for(const e of chunkEdges(n)){
+    for(let i=0;i<n;i++){const a=e[i],b=e[i+1],c=base+i,d=base+i+1;idx.push(a,b,c,b,d,c,a,c,b,b,c,d);}
+    base+=n+1;
+  }
+  return new Uint16Array(idx);
+}
 function buildChunkData(cx,cz,n,S,treeMode,rocks,dens){
   const step=S/n,ox=cx*S,oz=cz*S,W=n+3;const H=new Float32Array(W*W);let hmax=-1e9;
   for(let j=0;j<W;j++)for(let i=0;i<W;i++){const h=terrainHeight(ox+(i-1)*step,oz+(j-1)*step);H[j*W+i]=h;if(h>hmax)hmax=h;}
@@ -85,21 +102,19 @@ function buildChunkData(cx,cz,n,S,treeMode,rocks,dens){
   if(landmark)out.landmark=landmark;
   if(out.empty)return {out,transfer};
   const vc=(n+1)*(n+1),sk=4*(n+1),V=vc+sk;
-  const pos=new Float32Array(V*3),nor=new Float32Array(V*3),spl=new Uint8Array(V*3);
+  const pos=new Float32Array(V*3),nor=new Float32Array(V*3),spl=new Uint8Array(V*4);
   for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){const k=j*(n+1)+i,hi=(j+1)*W+(i+1),h=H[hi];
     pos[k*3]=i*step;pos[k*3+1]=h;pos[k*3+2]=j*step;
     let nx=H[hi-1]-H[hi+1],ny=2*step,nz=H[hi-W]-H[hi+W];const l=Math.hypot(nx,ny,nz);nor[k*3]=nx/l;nor[k*3+1]=ny/l;nor[k*3+2]=nz/l;
     const wx=ox+i*step,wz=oz+j*step;
-    spl[k*3]=Math.round(smooth(-0.15,0.35,N3(wx*0.0026+5,wz*0.0026-3))*255);spl[k*3+1]=Math.round(clamp(N4(wx*0.0021,wz*0.0021)*0.9+0.5,0,1)*255);spl[k*3+2]=0;}
-  // skirts hide cracks between levels of detail
-  const edges=[[],[],[],[]];for(let i=0;i<=n;i++){edges[0].push(i);edges[1].push(n*(n+1)+i);edges[2].push(i*(n+1));edges[3].push(i*(n+1)+n);}
-  let sv=vc;const skirtIdx=[];
-  edges.forEach(e=>{const base=sv;e.forEach(k=>{pos[sv*3]=pos[k*3];pos[sv*3+1]=pos[k*3+1]-30;pos[sv*3+2]=pos[k*3+2];nor[sv*3]=nor[k*3];nor[sv*3+1]=nor[k*3+1];nor[sv*3+2]=nor[k*3+2];spl[sv*3]=spl[k*3];spl[sv*3+1]=spl[k*3+1];sv++;});
-    for(let i=0;i<n;i++){const a=e[i],b=e[i+1],c=base+i,d=base+i+1;skirtIdx.push(a,b,c,b,d,c,a,c,b,b,c,d);}});
-  const idx=new Uint32Array(n*n*6+skirtIdx.length);let p=0;
-  for(let j=0;j<n;j++)for(let i=0;i<n;i++){const a=j*(n+1)+i,b=a+1,c=a+n+1,d=c+1;idx[p++]=a;idx[p++]=c;idx[p++]=b;idx[p++]=b;idx[p++]=c;idx[p++]=d;}
-  for(let i=0;i<skirtIdx.length;i++)idx[p++]=skirtIdx[i];
-  out.pos=pos;out.nor=nor;out.spl=spl;out.idx=idx;transfer.push(pos.buffer,nor.buffer,spl.buffer,idx.buffer);
+    spl[k*4]=Math.round(smooth(-0.15,0.35,N3(wx*0.0026+5,wz*0.0026-3))*255);spl[k*4+1]=Math.round(clamp(N4(wx*0.0021,wz*0.0021)*0.9+0.5,0,1)*255);}
+  // skirts hide cracks between levels of detail (their triangles: chunkIndices)
+  let sv=vc;
+  for(const edge of chunkEdges(n))for(const k of edge){
+    pos[sv*3]=pos[k*3];pos[sv*3+1]=pos[k*3+1]-30;pos[sv*3+2]=pos[k*3+2];
+    nor[sv*3]=nor[k*3];nor[sv*3+1]=nor[k*3+1];nor[sv*3+2]=nor[k*3+2];spl[sv*4]=spl[k*4];spl[sv*4+1]=spl[k*4+1];sv++;
+  }
+  out.pos=pos;out.nor=nor;out.spl=spl;transfer.push(pos.buffer,nor.buffer,spl.buffer);
   const hAt=(x,z)=>{const fx=x/step+1,fz=z/step+1;const i0=Math.floor(fx),j0=Math.floor(fz);const tx=fx-i0,tz=fz-j0;
     return lerp(lerp(H[j0*W+i0],H[j0*W+i0+1],tx),lerp(H[(j0+1)*W+i0],H[(j0+1)*W+i0+1],tx),tz);};
   const slopeAt=(x,z)=>{const e=Math.max(step,6);return (Math.abs(hAt(Math.min(S-0.1,x+e),z)-hAt(Math.max(0,x-e),z))+Math.abs(hAt(x,Math.min(S-0.1,z+e))-hAt(x,Math.max(0,z-e))))/(2*e);};
@@ -158,7 +173,7 @@ const WORKER_SRC=[TERRAIN_SRC,
   createLandmarkSearch.toString(),'const landmarkSites=createLandmarkSearch(terrainHeight,cabinSites.chunkMayHaveCabin,'+JSON.stringify(LANDMARK_KEEP_OUT)+');',
   findLandmark.toString(),instancesClearOfLandmark.toString(),
   findCabin.toString(),instancesClearOfCabin.toString(),'const HOME_CLEARING='+JSON.stringify(HOME_CLEARING)+';',instancesClearOfHome.toString(),treesClearOfCabin.toString(),rocksClearOfCabin.toString(),
-  buildChunkData.toString(),buildMapTile.toString(),
+  chunkEdges.toString(),buildChunkData.toString(),buildMapTile.toString(),
   'onmessage=e=>{const d=e.data;if(d.cabinQuery){postMessage({cabinQuery:1,cx:d.cx,cz:d.cz,cabin:findCabin(d.cx,d.cz,d.size)});return;}if(d.map){const px=buildMapTile(d.tx,d.tz,d.T,d.R);postMessage({map:1,tx:d.tx,tz:d.tz,T:d.T,px},[px.buffer]);return;}const r=buildChunkData(d.cx,d.cz,d.segs,d.size,d.trees,d.rocks,d.dens);r.out.id=d.id;postMessage(r.out,r.transfer);};'].join('\n');
 let worker=null;const syncQueue=[];
 try{worker=new Worker(URL.createObjectURL(new Blob([WORKER_SRC],{type:'text/javascript'})));worker.onmessage=e=>{if(e.data.cabinQuery)onCabinAnswer(e.data);else if(e.data.map)onMapTile(e.data);else queueArrivedChunk(e.data);};
@@ -178,45 +193,76 @@ function lodFor(ring){
 const lodKey=l=>l.segs+'/'+l.trees+'/'+l.rocks;
 function requestChunk(cx,cz,lod){const id=++reqId;const msg={id,cx,cz,segs:lod.segs,size:CH.size,trees:lod.trees,rocks:lod.rocks,dens:TREE_DENS};
   pending.set(chunkKey(cx,cz),{id,lod,msg});if(worker)worker.postMessage(msg);else syncQueue.push(msg);}
-function boundGeo(base,sphere){const g=new THREE.BufferGeometry();g.index=base.index;for(const k in base.attributes)g.setAttribute(k,base.attributes[k]);g.boundingSphere=sphere;return g;}
+// The ground of a chunk, from the worker's lists.
+const CHUNK_TRIANGLES=new Map(); // cells a side -> { indices, buffer }
+function terrainMesh(d,parent){
+  let t=CHUNK_TRIANGLES.get(d.n);
+  if(!t){const indices=chunkIndices(d.n);t={indices,buffer:engine.createIndexBuffer(indices)};CHUNK_TRIANGLES.set(d.n,t);} // kept for good
+  const V=BABYLON.VertexBuffer,count=d.pos.length/3;
+  const mesh=new BABYLON.Mesh('terrain',scene),g=new BABYLON.Geometry(BABYLON.Geometry.RandomId(),scene,null,false,null);
+  g.setVerticesBuffer(new V(engine,d.pos,'position',{stride:3}),count);
+  g.setVerticesBuffer(new V(engine,d.nor,'normal',{stride:3}),count);
+  g.setVerticesBuffer(new V(engine,d.spl,'splat',{stride:4,type:V.UNSIGNED_BYTE,normalized:true}),count);
+  shareIndices(g,t.buffer,t.indices,count);
+  g.applyToMesh(mesh);
+  mesh.material=terrainMat;mesh.parent=parent;mesh.isPickable=false;mesh.receiveShadows=true;
+  castShadow(mesh,HQ);
+  return mesh;
+}
+const _chunkQ=new Quat(),_chunkUp=new Vec3(0,1,0);
+/* The trees of one kind on a chunk (kind 0 conifer, 1 broadleaf), or null: one mesh, instance n the kind's n-th tree in
+   the chunk's list (the drop replay's burnt trees). cards: the near model; bounds: round them all. */
+function treeMesh(list,kind,cards,parent,bounds,options){
+  const at=[];for(let i=0;i<list.length;i+=7)if((list[i+6]===0?0:1)===kind)at.push(i);
+  if(!at.length)return null;
+  const matrices=new Float32Array(at.length*16),colors=new Float32Array(at.length*4).fill(1),q=_chunkQ;
+  at.forEach((i,n)=>{
+    const s=list[i+3],sh=list[i+5];
+    q.setFromAxisAngle(_chunkUp,list[i+4]);
+    writeInstance(matrices,n,list[i],list[i+1],list[i+2],q.x,q.y,q.z,q.w,s*(0.92+((n*7)%5)*0.04),s,s*(0.92+((n*3)%5)*0.04));
+    const c=list[i+6]===2?[1.0,0.72,0.32]:kind===1?[0.9,0.95,0.75]:[0.92,1,0.95];
+    for(let k=0;k<3;k++)colors[n*4+k]=c[k]*sh;
+  });
+  const from=cards?(kind===0?SCENERY.conifer:SCENERY.broadleaf):SCENERY.cone;
+  return setInstances(borrowPoints(from,cards?treeMat:coneMat,parent,options),matrices,colors,{bounds});
+}
+function rockMesh(list,parent,bounds){
+  const n=list.length/8,matrices=new Float32Array(n*16),colors=new Float32Array(n*4).fill(1),q=_chunkQ;
+  for(let k=0;k<n;k++){
+    const i=k*8,s=list[i+3];
+    q.setFromEulerXYZ(list[i+6],list[i+4],list[i+5]*0.3);
+    writeInstance(matrices,k,list[i],list[i+1],list[i+2],q.x,q.y,q.z,q.w,s*1.2,s,s);
+    colors.fill(list[i+7],k*4,k*4+3);
+  }
+  return setInstances(borrowPoints(SCENERY.rock,rockMat,parent,{name:'rocks',cast:true,receive:true}),matrices,colors,{bounds});
+}
 // Turns a chunk's data from the worker into meshes and puts them in the scene (js/core/chunk-arrivals.js decides
 // when). Returns the chunk record, or null when the data is no longer wanted.
 function onChunkData(d){
   const key=chunkKey(d.cx,d.cz);const p=pending.get(key);if(!p||p.id!==d.id)return null;pending.delete(key);
-  const S=CH.size,ox=d.cx*S,oz=d.cz*S;const group=new THREE.Group();group.position.set(ox,0,oz);
+  const S=CH.size,node=group(null,'chunk');node.position.set(d.cx*S,0,d.cz*S);
   // trees: the scenery's tree list (chunk-local, see buildChunkData), also what the aircraft can hit (treesNear)
-  const rec={cx:d.cx,cz:d.cz,lod:p.lod,group,hm:d.hm,dispose:[],trees:d.trees&&d.trees.length?d.trees:null};
+  const rec={cx:d.cx,cz:d.cz,lod:p.lod,group:node,hm:d.hm,trees:d.trees&&d.trees.length?d.trees:null};
   if(!d.empty){
-    const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(d.pos,3));geo.setAttribute('normal',new THREE.BufferAttribute(d.nor,3));
-    geo.setAttribute('splat',new THREE.BufferAttribute(d.spl,3,true));geo.setIndex(new THREE.BufferAttribute(d.idx,1));geo.computeBoundingSphere();
-    const mesh=new THREE.Mesh(geo,terrainMat);mesh.receiveShadow=true;mesh.castShadow=!!csm;group.add(mesh);rec.dispose.push(geo);
-    const sphere=new THREE.Sphere(new THREE.Vector3(S/2,Math.max(0,d.hmax/2),S/2),S*0.75+Math.max(0,d.hmax)*0.5);
-    if(d.trees&&d.trees.length){
-      const lists=[[],[],[]];for(let i=0;i<d.trees.length;i+=7)lists[d.trees[i+6]===0?0:1].push(i);
-      const m4=new THREE.Matrix4(),q=new THREE.Quaternion(),sc=new THREE.Vector3(),ps=new THREE.Vector3(),up=new THREE.Vector3(0,1,0),col=new THREE.Color();
-      const cards=p.lod.trees===2;
-      rec.treeMeshes=[null,null]; // by kind (conifer, broadleaf): instance n is the kind's n-th tree in rec.trees (the drop replay's burnt trees)
-      [0,1].forEach(type=>{const L=lists[type];if(!L.length)return;
-        const base=cards?(type===0?coniferCards:decidCards):coneGeo;
-        const im=new THREE.InstancedMesh(boundGeo(base,sphere),cards?treeMat:coneMat,L.length);
-        L.forEach((i,n)=>{const t=d.trees;const s=t[i+3];q.setFromAxisAngle(up,t[i+4]);sc.set(s*(0.92+((n*7)%5)*0.04),s,s*(0.92+((n*3)%5)*0.04));ps.set(t[i],t[i+1],t[i+2]);
-          m4.compose(ps,q,sc);im.setMatrixAt(n,m4);const sh=t[i+5];
-          if(t[i+6]===2)col.setRGB(1.0*sh,0.72*sh,0.32*sh);else if(type===1)col.setRGB(sh*0.9,sh*0.95,sh*0.75);else col.setRGB(sh*0.92,sh,sh*0.95);im.setColorAt(n,col);});
-        im.instanceMatrix.needsUpdate=true;if(im.instanceColor)im.instanceColor.needsUpdate=true;rec.treeMeshes[type]=im;
-        const farLod=HQ&&p.lod.segs<64;im.castShadow=(!!csm&&!farLod)||cards;if(farLod)im.layers.set(1);im.receiveShadow=true;if(cards)im.customDepthMaterial=treeDepth;group.add(im);rec.dispose.push(im);});
+    terrainMesh(d,node);
+    const bounds={min:{x:-6,y:-6,z:-6},max:{x:S+6,y:Math.max(0,d.hmax)+26,z:S+6}}; // the chunk's ground and a tall tree's reach over its edge
+    if(rec.trees){
+      const cards=p.lod.trees===2,far=HQ&&p.lod.segs<64;
+      const options={name:'trees',cast:cards||(HQ&&!far),receive:true};
+      rec.treeMeshes=[0,1].map(kind=>treeMesh(rec.trees,kind,cards,node,bounds,options)); // by kind
+      if(far)for(const m of rec.treeMeshes)if(m)m.inMirror=false;
     }
-    if(d.rocks&&d.rocks.length){const n=d.rocks.length/8;const im=new THREE.InstancedMesh(boundGeo(rockGeo,sphere),rockMat,n);const e=new THREE.Euler(),m4=new THREE.Matrix4(),q=new THREE.Quaternion(),sc=new THREE.Vector3(),ps=new THREE.Vector3(),col=new THREE.Color();
-      for(let k=0;k<n;k++){const r=d.rocks,i=k*8;e.set(r[i+6],r[i+4],r[i+5]*0.3);q.setFromEuler(e);sc.set(r[i+3]*1.2,r[i+3],r[i+3]);ps.set(r[i],r[i+1],r[i+2]);m4.compose(ps,q,sc);im.setMatrixAt(k,m4);col.setScalar(r[i+7]);im.setColorAt(k,col);}
-      im.instanceMatrix.needsUpdate=true;if(im.instanceColor)im.instanceColor.needsUpdate=true;im.castShadow=true;im.receiveShadow=true;group.add(im);rec.dispose.push(im);}
+    if(d.rocks&&d.rocks.length)rockMesh(d.rocks,node,bounds);
   }
+  freezeNode(node);
   if(d.cabin)addCabinToChunk(rec,d);
   if(d.landmark)addLandmarkToChunk(rec,d);
   const old=chunks.get(key);if(old)disposeChunk(old);
-  chunks.set(key,rec);scene.add(rec.group);hmBlit(rec);
+  chunks.set(key,rec);hmBlit(rec);
   SIM.emit('chunk:add',rec);
   return rec;
 }
-function disposeChunk(rec){scene.remove(rec.group);rec.dispose.forEach(d=>d.dispose());SIM.emit('chunk:remove',rec);}
+function disposeChunk(rec){removeNode(rec.group);SIM.emit('chunk:remove',rec);}
 
 /* ---- cabins on loaded chunks ---- */
 const CABIN_MODEL_MIN_SEGS=32; // coarser chunks (the far rings) get the far model (buildFarCabin): their ground is too rough to stand on
@@ -248,10 +294,8 @@ function buildCabinModel(rec,d){
   const meshGround=chunkMeshGround(d);
   const build=d.n<CABIN_MODEL_MIN_SEGS?buildFarCabin:buildCabin;
   const cabin=build(d.cabin,(x,z)=>meshGround(x-ox,z-oz));
-  cabin.group.position.set(d.cabin.x-ox,0,d.cabin.z-oz);
-  rec.group.add(cabin.group);
-  cabin.geometries.forEach(g=>rec.dispose.push(g));
-  return cabin.group;
+  cabin.position.set(d.cabin.x-ox,0,d.cabin.z-oz);cabin.parent=rec.group;
+  return cabin;
 }
 
 /* ---- landmarks on loaded chunks ---- */
@@ -268,8 +312,7 @@ function buildLandmarkModel(rec,d){
   const meshGround=chunkMeshGround(d);
   const built=buildLandmark(d.landmark,(x,z)=>meshGround(x-ox,z-oz),d.n>=CABIN_MODEL_MIN_SEGS,rec);
   built.group.position.set(built.origin.x-ox,0,built.origin.z-oz);
-  rec.group.add(built.group);
-  built.geometries.forEach(g=>rec.dispose.push(g));
+  built.group.parent=rec.group;
   return built.group;
 }
 /* ---- landmark lookups for the public API (sim.world.landmarks / landmarkInChunk / landmarksWithin) ---- */
@@ -336,7 +379,7 @@ function queryCabinsWithin(x,z,radiusM){
   return Promise.all(asked).then(found=>found.filter(cabin=>cabin&&distance(cabin)<=radiusM).sort((a,b)=>distance(a)-distance(b)));
 }
 /* The height map the water reads (js/core/water.js HM): its data in JavaScript, and what is on the GPU (the texture and
-   the uniform uHM that places it). The two go to the GPU together, when js/core/height-map-sync-model.js says so. */
+   WATER.heightMap, that places it). The two go to the GPU together, when js/core/height-map-sync-model.js says so. */
 const HM_SYNC=defaultHeightMapSync();
 HM.sync=createHeightMapSyncState();
 function hmRecenter(ccx,ccz){const R=CH.radius;HM.cx=ccx;HM.cz=ccz;HM.ox=(ccx-R)*CH.size;HM.oz=(ccz-R)*CH.size;HM.data.fill(0);for(const [,rec] of chunks)hmBlit(rec);
@@ -345,8 +388,8 @@ function hmBlit(rec){if(HM.cx==null||!rec.hm)return;const R=CH.radius;const ix=r
   const n=HM.n;for(let j=0;j<64;j++){HM.data.set(rec.hm.subarray(j*64,j*64+64),(iz*64+j)*n+ix*64);}heightMapJoined(HM.sync);}
 // Sends the height map as it is now: the texture and its origin, a pair.
 function sendHeightMap(){
-  waterUniforms.uHM.value.set(HM.ox,HM.oz,HM.n*CH.size/64,1/HM.n);
-  HM.tex.needsUpdate=true;
+  const at=WATER.heightMap;at.x=HM.ox;at.y=HM.oz;at.z=HM.n*CH.size/64;at.w=1/HM.n;
+  HM.tex.update(HM.data);
   heightMapSent(HM.sync);
 }
 // Once per drawn frame of dt seconds: sends the height map when it is due.

@@ -2,7 +2,6 @@
 // gunwale on each), painted white over a red bottom, with two thwarts and an outboard: one painted
 // geometry (paint-view.js), one draw call; and a pair of oars that are shipped or rowed (a small mesh each). Its
 // origin is on the waterline amidships, the bow toward +z.
-// THREE only (global THREE).
 import { block, createPaint, paintMesh, tube } from './paint-view.js';
 
 export const SKIFF = Object.freeze({
@@ -107,7 +106,7 @@ const OAR = Object.freeze({
   turnShare: 0.07,
 });
 
-function oarGeometry() {
+function oarShape() {
   const paint = createPaint();
   const length = OAR.inboardM + OAR.outboardM;
   paint.add(tube(0.022, 0.022, length, 6).rotateZ(Math.PI / 2).translate(length / 2 - OAR.inboardM, 0, 0), COLORS.wood);
@@ -140,42 +139,29 @@ function placeOar(oar, side, out, cycle, drive) {
     OAR.stowed.y + (OAR.lock.y - OAR.stowed.y) * out,
     OAR.stowed.z + (OAR.lock.z - OAR.stowed.z) * out,
   );
-  oar.rotation.y = side > 0 ? -sweep : Math.PI + sweep;
-  oar.rotation.z = -dipAt(cycle, drive) * out;
+  turnNodeXYZ(oar, 0, side > 0 ? -sweep : Math.PI + sweep, -dipAt(cycle, drive) * out);
 }
 
 /**
- * createSkiff(shadows) -> { object, setOars(out, cycle, drive), dispose() }. setOars: `out` 0 (shipped: lying on
+ * createSkiff(shadows, parent) -> { object, setOars(out, cycle, drive) }. setOars: `out` 0 (shipped: lying on
  * the thwarts) to 1 (in the oarlocks), at `cycle` 0..1 of the stroke, the blades in the water until `drive`.
  */
-export function createSkiff(shadows) {
+export function createSkiff(shadows, parent) {
   const paint = createPaint();
   hull(paint);
   thwart(paint, 0.3);
   thwart(paint, 0.62);
   outboard(paint);
-  const geometry = paint.build();
-  const oarShape = oarGeometry();
-  const hullGroup = new THREE.Group();
-  hullGroup.position.y = -SKIFF.draftM;
-  hullGroup.add(paintMesh(geometry, shadows));
-  const oars = [1, -1].map(side => {
-    const oar = paintMesh(oarShape, shadows);
-    hullGroup.add(oar);
-    return { oar, side };
-  });
-  const object = new THREE.Group();
-  object.add(hullGroup);
+  const object = group(parent, 'skiff');
+  const boat = paintMesh(paint.build(), shadows, object, 'skiff');
+  boat.position.y = -SKIFF.draftM;
+  const port = paintMesh(oarShape(), shadows, boat, 'oar');
+  const oars = [{ oar: port, side: 1 }, { oar: sameGeometry(port, port.material, boat, { cast: shadows, receive: true }), side: -1 }];
 
   function setOars(out, cycle, drive) {
     for (const { oar, side } of oars) placeOar(oar, side, out, cycle, drive);
   }
 
-  function dispose() {
-    geometry.dispose();
-    oarShape.dispose();
-  }
-
   setOars(0, 0, 0.5);
-  return { object, setOars, dispose };
+  return { object, setOars };
 }

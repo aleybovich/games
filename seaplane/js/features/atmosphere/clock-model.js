@@ -1,5 +1,5 @@
 // The game clock: hours 0..24 that go round, how fast they run, what part of the day it is.
-// Pure: no DOM, no THREE, no sim.
+// Pure: no DOM, no BABYLON, no sim.
 
 const HOURS_PER_DAY = 24;
 const S_PER_H = 3600;
