@@ -375,8 +375,8 @@ export const SOLID = {
   FIRE_JOIN_M: 20,               // a hit this close to a fire that still burns feeds it,
   FIRE_MOST_M: 18,               // up to this width
   FIRES_KEPT: 16,                // fires remembered (the oldest goes out when there are more)
-  RUINS_KEPT: 60,                // burnt-out lots remembered (the oldest is rebuilt when there are more)
-  FELLED_KEPT: 120,              // and felled trees
+  RUINS_KEPT: 120,               // burnt-out lots remembered (with more, the one farthest from the helicopter stands again)
+  FELLED_KEPT: 240,              // and felled trees
   SIGHT_M: 3000,                 // a wall hides what is behind it within this of the helicopter (see obstacles.js)
   GROUND_SWELL_M: 60,            // (how much the ground may rise along such a line: above that and the tallest mast, nothing is asked)
   AGAINST_M: 4,                  // a unit this close to a wall is not hidden by that wall

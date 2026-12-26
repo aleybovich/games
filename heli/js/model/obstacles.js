@@ -115,7 +115,17 @@ function addTo(state, name, entry, key, most) {
   const kept = listOf(state, name);
   for (let i = 0; i < kept.list.length; i++) if (kept.list[i][key] === entry[key]) return false;
   kept.list.push(entry);
-  if (kept.list.length > most) kept.list.shift();
+  if (kept.list.length > most) {
+    // more than are remembered: the one farthest from the helicopter is forgotten (it stands again, out of sight),
+    // never the one that has just burnt
+    const heli = state.heli, list = kept.list;
+    let far = 0, farthest = -1;
+    for (let i = 0; i < list.length - 1; i++) {
+      const away = Math.hypot(list[i].x - heli.x, list[i].z - heli.z);
+      if (away > farthest) { farthest = away; far = i; }
+    }
+    list.splice(far, 1);
+  }
   // (a mark that is never 0 and never the same for two different lists of one sortie)
   kept.mark = ((Math.imul(kept.mark, 31) + Math.round(entry.x * 7 + entry.z * 13) + kept.list.length) | 0) || 1;
   return true;

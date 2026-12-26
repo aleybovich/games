@@ -243,6 +243,31 @@ test('a radar counts its floor from the trees that stand between, not from a tre
   assert.ok(seeker.track > 1, 'the heat seeker tracks over the tree');
 });
 
+test('more ruins than are remembered: the one farthest from the helicopter is forgotten, never one near it or the newest', () => {
+  const state = quietSim();
+  const heli = airborne(state, map, { x: block.x, z: block.z + 300, agl: 200 });
+  // the block beside the helicopter burns first, then far more buildings than are remembered, further and further off
+  blastSolids(state, map, block.x, block.y + 5, block.z, 6);
+  assert.ok(state.ruins.list.some(ruin => ruin.lot === lot), 'the block beside the helicopter is burnt out');
+  let burnt = state.ruins.list.length, last = null;
+  for (let ring = 1; ring < 60 && burnt < SOLID.RUINS_KEPT + 40; ring++) {
+    for (let k = 0; k < 24 && burnt < SOLID.RUINS_KEPT + 40; k++) {
+      const x = block.x + Math.sin(k * Math.PI / 12) * ring * 120, z = block.z - Math.cos(k * Math.PI / 12) * ring * 120;
+      const was = state.ruins.mark;
+      blastSolids(state, map, x, map.heightAt(x, z) + 4, z, 8);
+      if (state.ruins.mark !== was) { burnt++; last = state.ruins.list[state.ruins.list.length - 1]; }
+    }
+  }
+  assert.ok(burnt > SOLID.RUINS_KEPT + 20, `burnt more than are remembered (${burnt})`);
+  assert.equal(state.ruins.list.length, SOLID.RUINS_KEPT);
+  assert.ok(state.ruins.list.some(ruin => ruin.lot === lot), 'the first one, beside the helicopter, is still a ruin');
+  assert.ok(state.ruins.list.includes(last), 'and so is the newest');
+  const kept = Math.max(...state.ruins.list.map(ruin => Math.hypot(ruin.x - heli.x, ruin.z - heli.z)));
+  assert.ok(Math.hypot(last.x - heli.x, last.z - heli.z) <= kept + 1e-6);
+  const ruined = world.lotSolids(state, block.x, block.z, []).map(s => s.y1);
+  assert.ok(Math.max(...ruined) < block.top - 8, 'the world still answers with its ruin');
+});
+
 test('an aircraft shot down over a block burns the block it falls on', () => {
   const state = quietSim();
   airborne(state, map, { x: block.x + 3000, z: block.z, agl: 300 });
