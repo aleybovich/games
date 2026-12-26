@@ -8,6 +8,7 @@ import { totalKills, DEFAULT_SETTINGS } from '../model/career.js';
 import { MISSIONS, missionById } from '../model/missions.js';
 import { BASES } from '../model/places.js';
 import { span } from '../model/rewind.js';
+import { solidLine } from '../model/obstacles.js';
 import { game } from '../game/state.js';
 import { on, emit } from '../game/bus.js';
 import { $, el, fill, fmt, fmtClock } from './dom.js';
@@ -230,11 +231,13 @@ const LOST_HELI = {
   samRadar: 'A radar-guided missile hit you. Flares do nothing against those: get low.',
   samIr: 'A heat-seeking missile hit you. Throw flares as soon as the warning sounds.',
   r60ru: 'An R-60 fired from a drone or a helicopter hit you. Flares work against those.',
+  tree: 'The rotor blades broke up in the trees.',
+  roof: 'You came down on a roof once too often.',
 };
 function endLine(result, reason) {
   const sim = game.sim;
   if (result === 'won') return ['Mission complete', 'Everything done, and home on the pad.'];
-  if (reason === 'heli') return ['Helicopter lost', (sim && LOST_HELI[sim.heli.cause]) || 'You were shot down.'];
+  if (reason === 'heli') return ['Helicopter lost', (sim && (solidLine(sim.heli) || LOST_HELI[sim.heli.cause])) || 'You were shot down.'];
   if (reason === 'fuel') return ['Out of fuel', 'The tanks ran dry away from a base.'];
   if (reason === 'asset') {
     const gone = sim && sim.assets.find(asset => asset.hp <= 0);

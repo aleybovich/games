@@ -18,7 +18,7 @@
 //   { stick: true }             the stick under the thumb
 // A callout with `only: 'touch'` or `only: 'keys'` is for those players alone.
 import {
-  GUN, AAM, ATGM, ROCKET, FLARE, FLARES, SAM, AIR, HELI, LOAD, MISSILE, AUTOLAND, BASE, REWIND, DRONE as DRONES,
+  GUN, AAM, ATGM, ROCKET, FLARE, FLARES, SAM, AIR, HELI, LOAD, MISSILE, AUTOLAND, BASE, REWIND, SOLID, DRONE as DRONES,
 } from '../model/config.js';
 import {
   gunKillSeconds, gunBurstSeconds, gunCoolSeconds, gunRangeForKill, weaveRangeM, rocketWindow, rocketSpan, blastReachM, radarDuckM,
@@ -73,6 +73,7 @@ export function helpFacts() {
     floor: metres(HELI.SAFE_FLOOR_M),
     landReach: metres(AUTOLAND.RANGE_M), rearm: nearest(BASE.REARM_S, 5) + ' seconds',
     rewind: REWIND.SECONDS + ' seconds', rewindS: REWIND.SECONDS + ' s',
+    crownCrash: nearest(SOLID.CROWN_CRASH_MS * 3.6, 5) + ' km/h',
   };
   GUN_TABLE_SHARES.forEach((share, i) => {
     facts['gunAt' + i] = metres(GUN.RANGE_M * share);
@@ -339,7 +340,7 @@ function weaponsPage(touch, facts) {
         { look: 'amber', word: 'RADAR', text: 'A radar is looking at you. Nothing is coming yet: get low, or go round.' },
         { look: 'red', word: 'RADAR LOCK', text: 'It is tracking you and will fire in a few seconds. Get down below {radarDuck}, or put a hill between you: its missile loses you there too.' },
         { look: 'red', word: 'MISSILE', text: 'One is coming. Flares and a turn for a heat seeker; down low for a radar missile.' },
-        { look: 'red', word: 'PULL UP', text: 'The ground is seconds away. Climb.' },
+        { look: 'red', word: 'PULL UP', text: 'The ground, or something that stands on it, is seconds away. Climb.' },
         { look: 'amber', word: 'FUEL', text: 'Less than {lowFuel} left: go and land at a base. It turns red when the tank is nearly dry.' },
         { look: 'amber', word: 'GUN HOT', text: 'The gun is close to overheating; red, it has. Let go for a few seconds.' },
       ],
@@ -375,6 +376,7 @@ function flyingPage(touch) {
       sections: [
         ['Speed and turning', 'Let go of the stick and it holds the speed you had. It turns tighter the slower it flies: slow down to come round fast.'],
         ['Climb and descend', touch ? 'Hold [▲] or [▼]. It will not sink below {floor} unless it is slow enough to land.' : '[R] or [PgUp] climbs, [F] or [PgDn] descends. Let go and it holds the height. It will not sink below {floor} unless it is slow enough to land.'],
+        ['What is solid', 'Buildings, chimneys, masts, bridges, trees and pylons (no wires hang between them) are solid: fly into one and the helicopter is lost, and a roof is no place to land. A tree brushed slower than {crownCrash} is a rotor strike, which costs hull and speed until you climb out of it; faster than that, or against the trunk, it is a crash.'],
         ['Taking off', 'Wait for the rotor to come up to speed: the words by the helicopter change from ROTOR STARTING to READY. Then hold ' + (touch ? '[▲].' : '[R].')],
         ['Landing and rearming', touch ? 'Tap [Land] within {landReach} of a base and the helicopter lands itself. About {rearm} on the pad puts back weapons, fuel and hull.' : 'Press [L] within {landReach} of a base and the helicopter lands itself. About {rearm} on the pad puts back weapons, fuel and hull.'],
         ['The map', touch ? 'Tap the radar scope, or [Map] under it: contacts, bases and air defence. Tap one to steer to it. The game waits while the map is open.' : '[N], or a click on the radar scope: contacts, bases and air defence. Click one to steer to it. The game waits while the map is open.'],

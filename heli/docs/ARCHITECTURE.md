@@ -23,6 +23,13 @@ heli/
     pattern.js             the ground pattern (districts, their fields, shelterbelts) shared by shader and scenery
     streets.js             the street grid of every town: one direction per quarter, taken from the main roads
     town.js                what stands in each block of that grid: the kinds of building, zones, far boxes
+    town-hull.js           the solid hull of every kind of building: the boxes the simulation flies against
+    ground.js              the painted ground as numbers (districts, wood, belts): what the shader paints, for the planter
+    plants.js              where every tree stands and how big it is; the canopy of a wood
+    sites.js               bases, landmarks, wrecks and bridges laid out as parts: each part a shape to draw and a solid
+    solids.js              a solid thing (a box or a round, from a height to a height) and the questions asked of one
+    world.js               what stands where: every solid near a point, on a line, the tallest in a circle (section 5)
+    obstacles.js           what the solids do to the game: contact, the call ahead, walls in the way, what burns
     places.js              real towns, things to defend, bases, enemy sites, where waves come in
     roads.js               roads and railways on the ground: the table of which pass near a point, water crossings
     config.js              every number of the simulation, with units
@@ -85,6 +92,8 @@ heli/
   tools/bake-map.py        bakes data/ from open geodata (development)
   tools/gen-precache.mjs   regenerates the offline file lists
   tests/unit/              Node tests of the models (and hud-paint: the real HUD painter against a pen that takes notes)
+                           solid-*.test.js hold the picture and the simulation to the same solids, on the real map
+                           (real-map.mjs reads it; solid-check.mjs compares shapes; solid-find.mjs finds a block to fly at)
   tests/harness/           pictures and play: in a real browser, and the whole game without one (section 9)
   docs/                    this file and PLAN.md
 ```
@@ -229,7 +238,12 @@ screens, then empties the list. Every event is `{ type, ... }`:
 | `strike` | `base` (id) | a missile strike closed a base |
 | `service` | `base`, `done` (bool) | rearming started / finished |
 | `landed` / `takeoff` | `base` (id or null) | wheels down / up |
-| `crash` | `cause` | the helicopter is lost |
+| `crash` | `cause` | the helicopter is lost (`'solid'`: `heli.causeWhat` names what it flew into) |
+| `rotorstrike` / `bump` | `x y z` | the blades are in a tree / the wheels came down on a roof |
+| `ruin` | `x y z`, `what` | a building burnt out |
+| `felled` | `x y z` | a tree went down |
+| `airdown` | `id`, `kind`, `what`, `x y z` | an enemy aircraft flew into a wall |
+| `assetLost` | `asset`, `x z` | a landmark took its last hit (its wreck stands from now on) |
 | `objective` | `index`, `done`, `failed` | an objective changed |
 | `end` | `result` ('won' 'lost'), `reason` | the mission is over |
 
@@ -241,8 +255,87 @@ happens.
 **Rewind** (`model/rewind.js`): `createHistory()`, `record(history, state)` every step (it keeps a
 JSON snapshot every `REWIND.SNAPSHOT_EVERY_S` for `REWIND.SECONDS`), `span(history)` →
 `{ from, to }` in sim seconds, `poseAt(history, t)` → an interpolated light copy
-`{ heli, ents, shots, flares }` for drawing a replay, `restore(history, t)` → a full state to fly
+`{ heli, ents, shots, flares, ruins, felled, assets }` for drawing a replay, `restore(history, t)` → a full state to fly
 on from (and the history forgets what came after).
+
+### Solid things
+
+**One rule says what stands where, and the picture and the simulation both ask it.** `model/world.js:
+createWorld(map)` is made of pure rules over the map: the towns (`town.js` places a building,
+`town-hull.js` gives its hull), the trees (`plants.js`), and the bases, landmarks and bridges
+(`sites.js`). The scenery builds one world and draws from it; the simulation has its own
+(`worldOf(map)`), so neither can disturb the other, and nothing a world answers depends on the
+quality setting or on what the renderer has loaded. A world is asked three things: `near(state, x, z,
+r, out, trees)` every solid that reaches into a circle, `firstHit(state, a, b)` the first wall on a
+line, `topIn(state, x, z, r, agl)` the tallest thing in a circle. `state` brings what has changed
+(below); `null` asks for the world as it was built.
+
+A solid (`solids.js`) is a box or a round from one height to another, with a name for the debrief
+(`what`: "a nine-storey block") and, for a tree, which part it is. What is solid:
+
+- every town building, as the hull of its kind (one to five boxes; a tower's, a church's and a
+  chimney's parts each their own). The drawn shape lies within `HULL_TOLERANCE_M` (1.5 m) of the
+  hull and the hull's top within that of the drawn roof; what stands lower than 1.5 m is not solid;
+- hangars, masts, fuel tanks, cranes, silos, cooling towers, pylons (no wires), bridges (deck and
+  piers; under a span is open), television towers, and the wreck of a landmark that has been lost;
+- a single tree: a stem and a crown, the drawn tree to half a metre;
+- a wood: a canopy, `plants.woodTopAt(x, z)`. The quality setting thins the trees drawn in a wood;
+  it draws none outside the canopy or above it.
+
+Far-off scenery is a simpler picture of the same things (towns as boxes, a wood as its painted
+ground); the solids are always the near, full-size ones. Nothing but the sea, the ground and these
+is solid: fences, parked cars, street lamps and crops are not.
+
+**The helicopter** (`obstacles.js: heliContact`, from `flight.js`) is a fuselage, a tail and the
+rotor disc (`HELI.ROTOR_M`), tested each step against the solids within reach; above 95 m over the
+ground only a mast or a chimney is looked for. All numbers are `config.js: SOLID`.
+
+- A wall, a mast, a bridge, a stem: a crash where it touches, `cause: 'solid'`, and the debrief
+  says what ("You flew into a nine-storey block.").
+- A crown, or a wood's canopy, slower than `CROWN_CRASH_MS`: a rotor strike. Hull is lost at once
+  and for as long as the blades are in the leaves, speed is dragged off, and the crew say so.
+  Faster, or `WOOD_DEEP_M` down into a wood, it is a crash and the tree is felled.
+- A flat roof is not a pad: settling on one gently (`ROOF_SINK_MS`, `ROOF_SPEED_MS`) is a bump that
+  costs hull and throws the helicopter up again; harder, a crash.
+- Bases and mission starts are clear: `solid-flight.test.js` holds every one to nothing solid in
+  the parked helicopter and a free climb. The auto-land comes in over what stands round a pad.
+- **The call ahead.** `obstacleAhead` sweeps the whole helicopter along its heading for `WARN_S`
+  seconds; meeting a solid sets `heli.obstacle` (the HUD's PULL UP), sounds the `pullup` warning and
+  has the crew name the thing. The height read-out stays height over the ground.
+
+**What is hit reacts, and that is state.** `state.ruins.list` (lots burnt out: `{ lot, x, y, z, h,
+t }`) and `state.felled.list` (trees down) are short lists, newest kept, with a `mark` that changes
+when the list does. A ruined lot's hull stands half as high, and the scenery draws it so, black,
+with fire and smoke for a while (`scenery.js: sceneryFollows`, `views.js: smokeRuins`); a felled
+tree is neither drawn nor solid. Because the lists are in the state a tile that is thrown away and
+built again shows them, and a rewind takes them back. A building is ruined by the helicopter
+crashing into it, by any rocket or missile that hits it, by a warhead going off within
+`ruinReachM(kg)` of it, and by a wreck falling on it. A landmark flown into takes the heavy hit a
+drone on its mark gives it (`hitAsset`).
+
+**Everyone else obeys them too.**
+
+- Shots: a rocket, a missile or a gun round ends at the first wall on its way (`wallOnWay`).
+  Leaves stop nothing.
+- Sight: `clearSight` is the ground's line of sight and no wall between. The crew's eyes, every
+  lock, the enemy's guns and seekers all ask it, so a block hides both ways. Walls are looked for
+  within `SIGHT_M` of the helicopter only (further off, a town is a few pixels and the walk through
+  it would cost a hitch); trees hide nothing.
+- Air defence counts its floor from the treetops where the helicopter is over or beside trees
+  (`heli.canopy`): being made to climb over a belt does not by itself show it to a radar.
+- Enemy aircraft (`air-ai.js: climbTo`) hold their height over the ground or `DRONE_OVER_M` over
+  the tallest wall on their way, whichever is higher: roofs `DRONE_LOOK_S` ahead, masts and tall
+  chimneys (`world.tall()`) `DRONE_FAR_S` ahead. A strike drone noses over only when its line down
+  to its mark is clear. One that touches a wall is destroyed there (`airdown`); it has got through
+  only if the wall is its own mark's.
+- Ground units are not stood within `SPAWN_CLEAR_M` of a wall.
+
+**Cost.** Solids are filed under 64 m squares, a town tile or a tile of trees worked out the first
+time something low comes near and kept (the oldest dropped). With the ground known, the
+helicopter's contact test takes about 3 µs a step low over a city and the look ahead about 15 µs,
+ten times a second (measured in Node; the test prints it). Working out a new tile is 2 to 4 ms, so
+`world.warm` does one piece a step ahead of a low helicopter instead of all of them on arrival, and
+`createSim` does the pad's before the first step.
 
 ## 6. The bus
 

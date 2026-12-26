@@ -11,7 +11,7 @@ import { initFx } from './engine/fx.js';
 import { createMapData } from './model/mapdata.js';
 import { createStreets } from './model/streets.js';
 import { GRID_W, GRID_H } from './model/geo.js';
-import { BASES, ASSETS, TOWNS } from './model/places.js';
+import { TOWNS } from './model/places.js';
 import { loadCareer, loadSettings } from './model/career.js';
 import { game } from './game/state.js';
 import { on, msg } from './game/bus.js';
@@ -117,8 +117,8 @@ async function boot() {
     }],
     ['Building the towns', () => {
       initScenery(game.map, gfx.quality, streets);
-      setBases(BASES.map(base => ({ ...base, y: game.map.heightAt(base.x, base.z) })));
-      setAssets(ASSETS);
+      setBases();
+      setAssets();
     }],
     ['Rolling out the helicopter', () => { buildModels(); initViews(); }],
     ['Loading the weapons', () => { initFx(game.map); warmViews(MODEL_KINDS.filter(kind => !WARM_KINDS_LATER.has(kind))); }],

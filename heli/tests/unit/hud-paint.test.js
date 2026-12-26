@@ -213,7 +213,8 @@ const NOSE_R = 4, PATH_R = 5, PIPPER_R = 11;             // the circle in the no
 function cruise(screen) {
   const scene = flight(screen);
   Object.assign(scene.heli, { pitch: -4 * DEG, vs: 5 });
-  scene.game.map.lineOfSight = () => true;              // open country: the rockets' rule asks whether a shot would clear the ground
+  // open country: the rockets' rule asks whether a shot would clear the ground, and whatever stands on it
+  Object.assign(scene.game.map, { lineOfSight: () => true, isWater: () => false, isOccupied: () => false, coverAt: () => 0 });
   scene.game.nav = null;
   return scene;
 }
