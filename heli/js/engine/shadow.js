@@ -16,7 +16,8 @@ const MODEL_NORMAL_BIAS_TEXELS = 1.4;
 
 const box = { x: 0, y: 0, z: 0, halfW: 1, halfH: 1, towardM: 1, awayM: 1, texelW: 1, texelH: 1 };
 const forward = new THREE.Vector3();
-const state = { mapSize: 0, rangeM: 0, soft: false, map: null, live: false };
+const state = { mapSize: 0, rangeM: 0, soft: false, map: null, live: false, old: null };
+const oldMatrix = new THREE.Matrix4();           // the matrix that goes with state.old
 
 /** The uniforms of SHADOW_GLSL, shared by reference: `{ ...shadowUniforms }` in a material's own. */
 export const shadowUniforms = {
@@ -70,6 +71,11 @@ export function initShadows(map) {
   light.shadow.bias = MODEL_BIAS;
 }
 
+function free(map) {
+  map.depthTexture.dispose();
+  map.dispose();
+}
+
 /**
  * How good the shadows are: { mapSize: texels a side (0: no shadows), rangeM: the circle's diameter, soft: four
  * looks at the picture for each pixel instead of one }. The governor (model/governor.js) steps through these.
@@ -78,11 +84,23 @@ export function setShadows(level) {
   const light = gfx.sunLight;
   const size = level.mapSize || 0;
   if (size !== state.mapSize && light.shadow.map) {
-    // three.js makes the picture again at the new size on the next frame that draws it
-    light.shadow.map.depthTexture.dispose();
-    light.shadow.map.dispose();
+    // three.js makes the picture again at the new size in the next frame that draws it, a moment before its own
+    // materials read it. The game's shaders are set before that frame is drawn: so that nothing is without
+    // shadows for that one frame, they read the old picture once more, with the matrix that goes with it
+    // (updateShadows lets go of it once the new one has been drawn)
+    if (size > 0 && state.live && !state.old) {
+      state.old = light.shadow.map;
+      shadowUniforms.uShadowMatrix.value = oldMatrix.copy(light.shadow.matrix);
+    } else {
+      // no shadows wanted, or none shown; or a second change in the very next frame (only a test does that):
+      // nothing is read until the new picture is there
+      if (state.old) free(state.old);
+      state.old = null;
+      free(light.shadow.map);
+      shadowUniforms.tShadow.value = null;
+      shadowUniforms.uShadowAt.value.w = 0;
+    }
     light.shadow.map = null;
-    shadowUniforms.tShadow.value = null;
   }
   state.mapSize = size;
   state.rangeM = size > 0 ? level.rangeM : 0;
@@ -115,7 +133,11 @@ export function updateShadows() {
   shadow.intensity = live ? 1 : 0;
   const at = shadowUniforms.uShadowAt.value;
   shadowArea.live = live;
-  if (!live) { at.w = 0; return; }
+  if (!live) {
+    at.w = 0;
+    if (state.old) { free(state.old); state.old = null; shadowUniforms.tShadow.value = null; }
+    return;
+  }
   const camera = gfx.camera, eye = camera.position;
   camera.getWorldDirection(forward);
   const ahead = state.rangeM * FOCUS_AHEAD;
@@ -135,6 +157,13 @@ export function updateShadows() {
   const level = Math.hypot(env.sunDir.x, env.sunDir.z) || 1;
   shadowArea.x = fx; shadowArea.z = fz; shadowArea.radiusM = state.rangeM / 2;
   shadowArea.sunX = env.sunDir.x / level; shadowArea.sunZ = env.sunDir.z / level;
+  if (state.old) {
+    // the picture of the new size is made and drawn in the frame about to be drawn: the game's shaders keep what
+    // they had (the old picture, its matrix, its circle) for this one frame
+    if (!shadow.map) return;
+    free(state.old);
+    state.old = null;
+  }
   // until three.js has made the picture (the first frame) there is nothing to read
   at.set(fx, fz, state.rangeM / 2, shadow.map ? 1 : 0);
   shadowUniforms.uShadowLook.value.set(1 / state.mapSize, state.soft ? 1 : 0, box.texelW, 1 / (box.towardM + box.awayM));
