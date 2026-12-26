@@ -12,11 +12,28 @@ export const STYLE = {
 };
 /** An instance's colour carries, in its red, how many storeys the building is sunk: red + SINK_STEP for each. */
 export const SINK_STEP = 4;
+/** A building's own number is one of this many whole numbers: every pixel of the building reads exactly the same one. */
+export const SEEDS = 1024;
+
+/**
+ * A number from 0 to 1 for a cell with whole-number coordinates and a whole-number salt, for any fragment shader
+ * here. Whole-number sums only, so it is the same in every pixel of the cell and on every chip: the usual sine of
+ * a big number is neither (chips disagree about it, and the last bit of what goes in changes all of what comes out).
+ */
+export const CELL_RAND_GLSL = /* glsl */`
+float cellRand(vec2 cell,float salt){
+  uvec3 q=uvec3(ivec3(int(cell.x),int(cell.y),int(salt)))*uvec3(0x9E3779B1u,0x85EBCA77u,0xC2B2AE3Du);
+  uint h=q.x^q.y^q.z;
+  h^=h>>15;h*=0x2C1B3C6Du;h^=h>>12;h*=0x297A2D39u;h^=h>>15;
+  return float(h>>8)/16777216.0;
+}
+`;
 
 /** Vertex shader, declarations. */
 export const TOWN_VERTEX_HEAD = /* glsl */`
 attribute float aStyle;
 varying float vStyle;
+flat varying float vSeed;   // the building's own number: a whole number and a half, not blended across a face
 `;
 
 /**
@@ -33,10 +50,14 @@ export const TOWN_VERTEX_TINT = /* glsl */`
 #endif
 `;
 
-/** Vertex shader, after the colour: the roofs of the old town (s2 is a number per instance), the window coordinates. */
+/**
+ * Vertex shader, after the colour: the roofs of the old town (s2 is a number per instance), the window
+ * coordinates, and the building's own number (`seed`, 0..1) as the middle of one of SEEDS steps.
+ */
 export const TOWN_VERTEX_BODY = /* glsl */`
   vStyle=aStyle;
   vUv=aUv;
+  vSeed=min(floor(seed*${SEEDS.toFixed(1)}),${(SEEDS - 1).toFixed(1)})+0.5;
 #ifdef USE_INSTANCING
 #ifdef TOWN
   if(aStyle>${(STYLE.roof - 0.5).toFixed(1)}&&aStyle<${(STYLE.roof + 0.5).toFixed(1)}){
@@ -61,6 +82,7 @@ export const TOWN_VERTEX_BODY = /* glsl */`
 /** Fragment shader, declarations. */
 export const TOWN_FRAGMENT_HEAD = /* glsl */`
 varying float vStyle;
+flat varying float vSeed;
 float inBox(vec2 w,vec4 b,vec2 fw){
   return smoothstep(b.x-fw.x,b.x+fw.x,w.x)*(1.0-smoothstep(b.y-fw.x,b.y+fw.x,w.x))*smoothstep(b.z-fw.y,b.z+fw.y,w.y)*(1.0-smoothstep(b.w-fw.y,b.w+fw.y,w.y));
 }
@@ -70,9 +92,11 @@ vec3 pickOf5(float h,vec3 a,vec3 b,vec3 c,vec3 d,vec3 e){
 `;
 
 /**
- * Fragment shader: the wall. Reads vUv, vStyle, vExtra.y (a number per building), uLook (y: the share of windows
+ * Fragment shader: the wall. Reads vUv, vStyle, vSeed (the building's number), uLook (y: the share of windows
  * lit by night, z: their light); writes base (the wall's colour), glow (light of its own), shine (glass, 0..1)
  * and gilt (gilding, 0..1). Everything melts into the wall's average where a window is smaller than a pixel.
+ * Every random number comes from cellRand of whole numbers: the window's bay and storey (id), the building's
+ * number (seed) and a salt, so all the pixels of one window get the same one.
  */
 export const TOWN_FRAGMENT_BODY = /* glsl */`
   float gilt=0.0;
@@ -84,11 +108,13 @@ export const TOWN_FRAGMENT_BODY = /* glsl */`
     float melt=smoothstep(0.35,1.0,max(fw.x,fw.y));
     vec2 w=fract(vUv);
     vec2 id=floor(vUv);
-    float seed=vExtra.y;
-    float h=hash2(id+seed*91.0);
-    float h2=hash2(id.yx+3.7+seed*17.0);
-    float bay=hash2(vec2(id.x,floor(seed*64.0)+1.5));       // a number per bay of this building
-    float shift=floor(seed*5.0);
+    float seed=floor(vSeed);                                 // a whole number, 0 to SEEDS-1
+    float h=cellRand(id,seed);                               // two numbers per window of this building
+    float h2=cellRand(id,seed+${SEEDS.toFixed(1)});
+    float bay=cellRand(vec2(id.x,0.0),seed+${(2 * SEEDS).toFixed(1)});       // a number per bay of this building
+    float own=cellRand(vec2(0.0),seed+${(3 * SEEDS).toFixed(1)});            // two per building
+    float own2=cellRand(vec2(1.0,0.0),seed+${(3 * SEEDS).toFixed(1)});
+    float shift=mod(seed,5.0);
     float above=step(-0.5,id.y);                             // walls go on under the ground: nothing is drawn there
     float ground=above*step(id.y,0.5);
     vec4 box=vec4(0.24,0.76,0.30,0.78);                      // the window in its bay: from x, to x, from y, to y
@@ -150,7 +176,7 @@ export const TOWN_FRAGMENT_BODY = /* glsl */`
       // a shop: glass from end to end under a coloured sign
       box=vec4(0.04,0.96,0.10,0.60);
       paint=step(0.68,w.y)*(1.0-step(0.93,w.y));
-      paintCol=pickOf5(fract(seed*13.7),vec3(0.035,0.11,0.36),vec3(0.42,0.040,0.030),vec3(0.040,0.24,0.085),vec3(0.55,0.33,0.020),vec3(0.50,0.50,0.47));
+      paintCol=pickOf5(own2,vec3(0.035,0.11,0.36),vec3(0.42,0.040,0.030),vec3(0.040,0.24,0.085),vec3(0.55,0.33,0.020),vec3(0.50,0.50,0.47));
       glow+=paintCol*0.35*NIGHT*paint*(1.0-melt);
       share=0.45;
       lights=3.2;
@@ -192,11 +218,11 @@ export const TOWN_FRAGMENT_BODY = /* glsl */`
     base=mix(base,glass,win);
     shine=win;
     // by night some windows have a light behind them: more in one building than in the next, warm, a few cold
-    float litShare=clamp(uLook.y*lights*(0.5+1.2*fract(seed*7.31+0.42)),0.0,0.95);
+    float litShare=clamp(uLook.y*lights*(0.5+1.2*own),0.0,0.95);
     float lit=mix(step(1.0-litShare,h),litShare,melt)*NIGHT;
     vec3 lamp=mix(vec3(1.0,0.58,0.26),vec3(1.0,0.80,0.52),h2);
     lamp=mix(lamp,vec3(0.66,0.80,1.0),step(0.90,h2));
-    glow+=lamp*lit*win*uLook.z*(0.45+0.55*hash2(id.yx+3.7));
+    glow+=lamp*lit*win*uLook.z*(0.45+0.55*cellRand(id,seed+${(4 * SEEDS).toFixed(1)}));
   }
 `;
 

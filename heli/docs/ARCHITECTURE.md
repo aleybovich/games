@@ -493,7 +493,10 @@ shape models only what changes a silhouette. Every face carries a style number (
 `STYLE` in `scenery-facade.js`) and window coordinates (bays across, storeys up); the wall shader
 draws windows, balconies, doors, shop fronts, garage doors, workshop glazing and tall church
 windows from them, melts them into an average tone where they would be smaller than a pixel, and
-lights some rooms at night. A building with fewer storeys is the same shape stood lower: the
+lights some rooms at night. What differs from window to window (a light, a curtain, a balcony's
+paint) is `cellRand` of whole numbers only: the window's bay and storey, the building's own number
+(`vSeed`, a `flat` varying snapped to one of `SEEDS` steps) and a salt. No sine hashes and nothing
+blended goes into it, so every pixel of a window, on every chip, gets the same number. A building with fewer storeys is the same shape stood lower: the
 count of sunk storeys rides in the instance colour's red (`SINK_STEP` per storey) so the shader
 still counts window rows from the ground. Beyond the buildings' range the `skyline` layer draws
 the tall ones (and each street side of an old block) as plain boxes with the same wall pattern,
