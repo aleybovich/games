@@ -18,10 +18,10 @@ function cloudTravel([seconds, wind]) {
   // the frame loop moves the clouds once per drawn frame (driftClouds, sky.js); drive it directly at 10 fps
   const FRAME_S = 0.1;
   for (let t = 0; t < 60; t += FRAME_S) driftClouds(FRAME_S); // let the clouds take up the new wind
-  const x0 = U.uCloudShift.value.x;
-  const z0 = U.uCloudShift.value.y;
+  const x0 = SHADER_CLOCK.cloudX;
+  const z0 = SHADER_CLOCK.cloudZ;
   for (let t = 0; t < seconds; t += FRAME_S) driftClouds(FRAME_S);
-  return { x: U.uCloudShift.value.x - x0, z: U.uCloudShift.value.y - z0 };
+  return { x: SHADER_CLOCK.cloudX - x0, z: SHADER_CLOCK.cloudZ - z0 };
 }
 
 /** Page-side: the aircraft out in the middle of the bay, where no shore shelters the air it reads (the clock runs on). */

@@ -1,8 +1,7 @@
 // The hull of the mechanic's motor launch: an open aluminium workboat with a raised bow and a foredeck, a V
 // bottom, a steering console with a windscreen amidships, a helm seat behind it and a big outboard on the transom (outboard-view.js).
-// One painted geometry (paint-view.js) and a pane of glass. Its origin is on the waterline amidships, the bow
+// One painted shape (paint-view.js) and a pane of glass. Its origin is on the waterline amidships, the bow
 // toward +z; its floor is where the rescue's skiff has it, so the man aboard stands and sits at the same heights.
-// THREE only (global THREE).
 import { block, createPaint, paintMesh, tube } from '../rescue/paint-view.js';
 import { addOutboard } from './outboard-view.js';
 
@@ -124,36 +123,25 @@ function foredeck(paint) {
   paint.add(block(0.06, 0.05, 0.2).translate(0, station(0.9).sheer + 0.06, station(0.9).z), COLORS.dark);
 }
 
-function windscreen() {
+function windscreen(parent) {
   const floor = LAUNCH_HULL.floorM;
   const z = LAUNCH_HULL.consoleZ;
-  const geometry = new THREE.BufferGeometry();
   const low = [floor + 0.87, z + 0.16];
   const high = [floor + 1.24, z + 0.04];
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute([
-    -0.3, low[0], low[1], 0.3, low[0], low[1], 0.3, high[0], high[1],
-    -0.3, low[0], low[1], 0.3, high[0], high[1], -0.3, high[0], high[1],
-  ], 3));
-  const material = new THREE.MeshBasicMaterial({ color: GLASS.color, transparent: true, opacity: GLASS.opacity, side: THREE.DoubleSide, depthWrite: false });
-  return { mesh: new THREE.Mesh(geometry, material), dispose: () => { geometry.dispose(); material.dispose(); } };
+  const pane = Shape.of([-0.3, ...low, 0.3, ...low, 0.3, ...high, -0.3, ...high], [0, 1, 2, 0, 2, 3]);
+  const material = unlit({ name: 'windscreen', color: GLASS.color, opacity: GLASS.opacity, twoSided: true, depthWrite: false });
+  const mesh = addMesh(pane, material, parent, { name: 'windscreen' });
+  mesh.onDisposeObservable.addOnce(() => material.dispose());
 }
 
-/** createLaunchHull(shadows) -> { object, dispose() } */
-export function createLaunchHull(shadows) {
+/** The hull's node on `parent`. */
+export function createLaunchHull(shadows, parent) {
   const paint = createPaint();
   hull(paint);
   helm(paint);
   addOutboard(paint, LAUNCH_HULL.sternZ);
   foredeck(paint);
-  const geometry = paint.build();
-  const glass = windscreen();
-  const object = new THREE.Group();
-  object.add(paintMesh(geometry, shadows), glass.mesh);
-
-  function dispose() {
-    geometry.dispose();
-    glass.dispose();
-  }
-
-  return { object, dispose };
+  const object = paintMesh(paint.build(), shadows, parent, 'launch-hull');
+  windscreen(object);
+  return object;
 }

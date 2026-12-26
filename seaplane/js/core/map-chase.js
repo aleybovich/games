@@ -13,7 +13,7 @@ const MAP_SPOT_MAX=64;
 const CHASE={
   ids:[],n:0,spots:new Float32Array(MAP_SPOT_STRIDE*MAP_SPOT_MAX),spot:[0,0,0,0],q:[0,0], // the marks of the last redraw
   row:$('nav-ch'),name:$('nav-ch-n'),where:$('nav-ch-w'),flight:$('nav-ch-f'),
-  el:$('mk3'),k:$('mk3-k'),v:new THREE.Vector3(),w:70,h:40,shown:false,
+  el:$('mk3'),k:$('mk3-k'),v:new Vec3(),w:70,h:40,shown:false,
   box:new Float32Array(MARKER_BOXES.box.length+8),nBox:0,off:{dx:0,dy:0,ahead:true},at:{x:0,y:0,edge:false,angleDeg:0,clear:true},
 };
 const CHASE_NOTE_S=3.2;

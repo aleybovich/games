@@ -16,7 +16,7 @@ test('speedKtOf turns an air velocity into knots', () => {
 });
 
 test('yawDownwind points the sock where the air goes', () => {
-  // THREE's rotation.y turns local +x to (cos, -sin) in (x, z)
+  // a node's rotation.y turns local +x to (cos, -sin) in (x, z)
   const cases = [[5, 0], [0, 5], [-5, 0], [0, -5], [3, -4]];
   for (const [x, z] of cases) {
     const yaw = yawDownwind(x, z);

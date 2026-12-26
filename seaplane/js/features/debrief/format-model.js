@@ -1,5 +1,5 @@
 // Numbers and angles as the debrief writes them, in the game's units (kt, ft, ft/min, degrees).
-// Pure: no DOM, no THREE, no sim.
+// Pure: no DOM, no BABYLON, no sim.
 
 /** 1150 -> "1,150" (rounded; the sign is kept). */
 export function groupThousands(value) {

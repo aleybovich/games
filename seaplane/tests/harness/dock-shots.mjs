@@ -24,7 +24,7 @@ function parseArgs(argv) {
 
 /** Page side: the aircraft at the cabin's berth, the camera on the water looking at the dock from (sideM, backM, upM). */
 async function cabinDockView([cx, cz, sideM, backM, upM]) {
-  /* global camera */
+  /* global placeCamera */
   const sim = window.SeaplaneSim;
   const r = await sim.world.cabinInChunk(cx, cz);
   sim.debug.reset({ x: r.berthX, z: r.berthZ, headingDeg: (r.approachHeadingDeg + 180) % 360 });
@@ -32,9 +32,7 @@ async function cabinDockView([cx, cz, sideM, backM, upM]) {
   const out = { x: Math.cos(r.waterAngle), z: Math.sin(r.waterAngle) }; // from the dock toward the water
   const across = { x: -out.z, z: out.x };
   window.__camHold = true;
-  camera.up.set(0, 1, 0);
-  camera.position.set(r.dockX + out.x * backM + across.x * sideM, r.deckY + upM, r.dockZ + out.z * backM + across.z * sideM);
-  camera.lookAt(r.dockX - out.x * 2, r.deckY, r.dockZ - out.z * 2);
+  placeCamera(r.dockX + out.x * backM + across.x * sideM, r.deckY + upM, r.dockZ + out.z * backM + across.z * sideM, r.dockX - out.x * 2, r.deckY, r.dockZ - out.z * 2);
 }
 
 /** Page side: back to the chase camera, the aircraft at (x, z) heading for the target at (tx, tz), at height y. */

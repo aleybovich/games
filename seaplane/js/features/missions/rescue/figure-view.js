@@ -2,8 +2,8 @@
 // fitted life jacket with straps, a buckle and reflective tape, hips, rounded arms with hands, legs, boots. No skin and
 // bones: thirteen small smooth meshes hang from groups whose origins are the joints (body-model.js), each limb a
 // rounded shape that ends in a ball at its joint, so a bend never opens a gap; a pose (pose-model.js) is written into
-// the groups' rotations. Each mesh is one painted geometry (paint-view.js) and they all share one material. The figure
-// faces +z and stands on y = 0; it is 1.76 m tall before its look's height. THREE only (global THREE).
+// the groups' rotations. Each mesh is one painted shape (paint-view.js) and they all share one material. The figure
+// faces +z and stands on y = 0; it is 1.76 m tall before its look's height.
 import { BODY } from './body-model.js';
 import { JACKET } from './look-model.js';
 import { ball, block, cap, createPaint, paintMesh, tube } from './paint-view.js';
@@ -42,7 +42,7 @@ function limbRings(rings) {
 /* ---------- the trunk ---------- */
 
 /** The hips and the seat of the trousers, with a belt. Origin: between the hip joints. */
-function pelvisGeometry(look) {
+function pelvisShape(look) {
   const paint = createPaint();
   paint.loft([
     ...roundEnd(-0.075, 0.118, 0.09, 0.06, -1, look.trousers, { shade: DARK }),
@@ -111,7 +111,7 @@ function lifeJacket(paint) {
 
 /** The collar: a padded roll behind and beside the neck, open at the throat. */
 function jacketCollar(paint) {
-  const collar = new THREE.TorusGeometry(0.085, 0.034, 6, 12, Math.PI * 1.35);
+  const collar = Shape.torus(0.085, 0.034, 6, 12, Math.PI * 1.35);
   collar.rotateX(Math.PI / 2).rotateY(-Math.PI * 0.825).scale(1, 1, 0.9).translate(0, 0.4, -0.012);
   paint.add(collar, JACKET.color);
 }
@@ -131,7 +131,7 @@ function backpack(paint, look) {
   }
 }
 
-function torsoGeometry(look) {
+function torsoShape(look) {
   const paint = createPaint();
   shirt(paint, look);
   // anybody out on the water wears a life jacket; a passenger walking a dock (look.jacket false) does not
@@ -222,7 +222,7 @@ const HAIR = Object.freeze({
   beanie(paint, look) {
     crown(paint, 0.012, 1.9, 0.8, look.hair);
     crown(paint, 0.024, 1.3, 0.2, look.hat);
-    paint.add(new THREE.TorusGeometry(0.098, 0.017, 6, 14).rotateX(Math.PI / 2 + 0.2).scale(1, 1, 1.18).translate(0, 0.17, -0.004), look.hat);
+    paint.add(Shape.torus(0.098, 0.017, 6, 14).rotateX(Math.PI / 2 + 0.2).scale(1, 1, 1.18).translate(0, 0.17, -0.004), look.hat);
     paint.add(ball(0.03, 8, 6).translate(0, 0.262, -0.026), JACKET.strip);
   },
   cap(paint, look) {
@@ -233,7 +233,7 @@ const HAIR = Object.freeze({
   },
 });
 
-function headGeometry(look) {
+function headShape(look) {
   const paint = createPaint();
   skull(paint, look);
   face(paint, look);
@@ -252,7 +252,7 @@ function armColor(look, fromShoulderM) {
   return fromShoulderM <= sleeveEnd(look) ? look.shirt : look.skin;
 }
 
-function upperArmGeometry(look) {
+function upperArmShape(look) {
   const paint = createPaint();
   const length = BODY.upperArmM;
   paint.loft(limbRings([
@@ -266,7 +266,7 @@ function upperArmGeometry(look) {
 }
 
 /** The forearm and the hand: a flat palm that faces the body, fingers together, a thumb in front. Origin: the elbow. */
-function forearmGeometry(look) {
+function forearmShape(look) {
   const paint = createPaint();
   const wrist = -BODY.forearmM;
   const sleeve = armColor(look, BODY.upperArmM + 0.1);
@@ -284,7 +284,7 @@ function forearmGeometry(look) {
     ring(wrist - 0.04, 0.019, 0.042, look.skin),
     ring(wrist + 0.005, 0.021, 0.03, look.skin),
   ], SIDES.limb);
-  const thumb = new THREE.Matrix4().makeRotationX(-0.5).setPosition(0, wrist - 0.035, 0.03);
+  const thumb = BABYLON.Matrix.RotationX(-0.5).setTranslationFromFloats(0, wrist - 0.035, 0.03);
   paint.loft([
     ring(-0.07, 0.007, 0.008, look.skin),
     ring(-0.04, 0.011, 0.012, look.skin),
@@ -299,7 +299,7 @@ function legColor(look, belowHipM) {
   return look.legs === 'shorts' && belowHipM > 0.3 ? look.skin : look.trousers;
 }
 
-function thighGeometry(look) {
+function thighShape(look) {
   const paint = createPaint();
   const length = BODY.thighM;
   const shortsHem = look.legs === 'shorts';
@@ -314,7 +314,7 @@ function thighGeometry(look) {
 }
 
 /** The shin with its calf, down into the boot's shaft. Origin: the knee. */
-function shinGeometry(look) {
+function shinShape(look) {
   const paint = createPaint();
   const leg = legColor(look, 1);
   const ankle = -BODY.shinM;
@@ -329,9 +329,9 @@ function shinGeometry(look) {
 }
 
 /** The boot: a rounded heel, the instep rising to the ankle, a toe cap, a dark sole. Origin: the ankle; the toes at +z. */
-function footGeometry(look) {
+function footShape(look) {
   const paint = createPaint();
-  const lying = new THREE.Matrix4().makeRotationX(Math.PI / 2);
+  const lying = BABYLON.Matrix.RotationX(Math.PI / 2);
   const sole = BODY.ankleM;
   // along the foot from the heel to the toes: half width, half height, and how far the middle is under the ankle
   const sections = [[-0.075, 0.028, 0.03, 0.05], [-0.04, 0.043, 0.048, 0.036], [0.03, 0.047, 0.045, 0.04], [0.1, 0.048, 0.03, 0.055], [0.155, 0.04, 0.022, 0.063], [0.178, 0.022, 0.014, 0.07]];
@@ -343,67 +343,65 @@ function footGeometry(look) {
 /* ---------- the figure ---------- */
 
 function joint(parent, x, y, z) {
-  const group = new THREE.Group();
-  group.position.set(x, y, z);
-  parent.add(group);
-  return group;
+  const node = group(parent, 'joint');
+  node.position.set(x, y, z);
+  return node;
 }
 
-function part(parent, geometry, shadows, mirrored) {
-  const mesh = paintMesh(geometry, shadows);
-  if (mirrored) mesh.scale.x = -1;
-  parent.add(mesh);
-  return mesh;
+/** The mesh of a part of the body; the right limb's is the left one's, mirrored. */
+function part(parent, shape, shadows, mirrored) {
+  if (!shape.mesh) shape.mesh = paintMesh(shape, shadows, parent, 'body');
+  else sameGeometry(shape.mesh, shape.mesh.material, parent, { name: 'body', cast: shadows, receive: true }).scaling.x = mirrored ? -1 : 1;
+  return shape.mesh;
 }
 
 /** An arm: -> { upper, lower } (the groups at the shoulder and the elbow). side: +1 left, -1 right. */
-function arm(parent, side, shoulderX, geometries, shadows) {
+function arm(parent, side, shoulderX, shapes, shadows) {
   const upper = joint(parent, side * shoulderX, BODY.shoulderUpM, 0);
-  part(upper, geometries.upperArm, shadows, side < 0);
+  part(upper, shapes.upperArm, shadows, side < 0);
   const lower = joint(upper, 0, -BODY.upperArmM, 0);
-  part(lower, geometries.forearm, shadows, side < 0);
+  part(lower, shapes.forearm, shadows, side < 0);
   return { upper, lower };
 }
 
 /** A leg: -> { upper, lower, foot } (the groups at the hip, the knee and the ankle). */
-function leg(parent, side, hipX, geometries, shadows) {
+function leg(parent, side, hipX, shapes, shadows) {
   const upper = joint(parent, side * hipX, 0, 0);
-  part(upper, geometries.thigh, shadows, side < 0);
+  part(upper, shapes.thigh, shadows, side < 0);
   const lower = joint(upper, 0, -BODY.thighM, 0);
-  part(lower, geometries.shin, shadows, side < 0);
+  part(lower, shapes.shin, shadows, side < 0);
   const foot = joint(lower, 0, -BODY.shinM, 0);
-  part(foot, geometries.foot, shadows, side < 0);
+  part(foot, shapes.foot, shadows, side < 0);
   return { upper, lower, foot };
 }
 
-function figureGeometries(look) {
+function figureShapes(look) {
   return {
-    pelvis: pelvisGeometry(look),
-    torso: torsoGeometry(look),
-    head: headGeometry(look),
-    upperArm: upperArmGeometry(look),
-    forearm: forearmGeometry(look),
-    thigh: thighGeometry(look),
-    shin: shinGeometry(look),
-    foot: footGeometry(look),
+    pelvis: pelvisShape(look),
+    torso: torsoShape(look),
+    head: headShape(look),
+    upperArm: upperArmShape(look),
+    forearm: forearmShape(look),
+    thigh: thighShape(look),
+    shin: shinShape(look),
+    foot: footShape(look),
   };
 }
 
 /**
- * createFigure(look, shadows) -> { object, height, pelvis, waist, head, armL, armR ({ upper, lower }), legL, legR
- * ({ upper, lower, foot }), geometries }
+ * createFigure(look, shadows, parent) -> { object, height, pelvis, waist, head, armL, armR ({ upper, lower }), legL,
+ * legR ({ upper, lower, foot }) }
  * look: one of crowdLooks(); shadows: the meshes cast them (High graphics).
  */
-export function createFigure(look, shadows) {
-  const object = new THREE.Group();
-  object.name = FIGURE_NAME;
-  const geometries = figureGeometries(look);
+export function createFigure(look, shadows, parent) {
+  const object = group(parent, FIGURE_NAME);
+  const shapes = figureShapes(look);
   const pelvis = joint(object, 0, 0, 0);
   const waist = joint(pelvis, 0, BODY.waistUpM, 0);
   const head = joint(waist, 0, BODY.neckUpM, 0);
-  part(pelvis, geometries.pelvis, shadows).scale.set(look.build, 1, look.build);
-  part(waist, geometries.torso, shadows).scale.set(look.build, 1, look.build);
-  part(head, geometries.head, shadows);
+  part(pelvis, shapes.pelvis, shadows).scaling.set(look.build, 1, look.build);
+  part(waist, shapes.torso, shadows).scaling.set(look.build, 1, look.build);
+  part(head, shapes.head, shadows);
   const shoulderX = BODY.shoulderHalfM * look.build;
   const hipX = BODY.hipHalfM * look.build;
   return {
@@ -412,21 +410,20 @@ export function createFigure(look, shadows) {
     pelvis,
     waist,
     head,
-    armL: arm(waist, 1, shoulderX, geometries, shadows),
-    armR: arm(waist, -1, shoulderX, geometries, shadows),
-    legL: leg(pelvis, 1, hipX, geometries, shadows),
-    legR: leg(pelvis, -1, hipX, geometries, shadows),
-    geometries: Object.values(geometries),
+    armL: arm(waist, 1, shoulderX, shapes, shadows),
+    armR: arm(waist, -1, shoulderX, shapes, shadows),
+    legL: leg(pelvis, 1, hipX, shapes, shadows),
+    legR: leg(pelvis, -1, hipX, shapes, shadows),
   };
 }
 
 function poseArm(limb, side, fwd, out, elbow, elbowIn) {
-  limb.upper.rotation.set(-fwd, 0, side * out);
-  limb.lower.rotation.set(-elbow, 0, side * elbowIn);
+  turnNodeXYZ(limb.upper, -fwd, 0, side * out);
+  turnNodeXYZ(limb.lower, -elbow, 0, side * elbowIn);
 }
 
 function poseLeg(limb, side, hip, hipOut, knee, ankle) {
-  limb.upper.rotation.set(-hip, 0, side * hipOut);
+  turnNodeXYZ(limb.upper, -hip, 0, side * hipOut);
   limb.lower.rotation.x = knee;
   limb.foot.rotation.x = -ankle;
 }
@@ -434,15 +431,11 @@ function poseLeg(limb, side, hip, hipOut, knee, ankle) {
 /** Writes a pose (pose-model.js) into the figure's joints. */
 export function applyPose(figure, pose) {
   figure.pelvis.position.y = pose.pelvisY;
-  figure.pelvis.rotation.set(pose.pitch, 0, pose.roll);
-  figure.waist.rotation.set(pose.spine, pose.spineTwist, pose.spineSide);
-  figure.head.rotation.set(-pose.neck, pose.headYaw, 0);
+  turnNodeXYZ(figure.pelvis, pose.pitch, 0, pose.roll);
+  turnNodeXYZ(figure.waist, pose.spine, pose.spineTwist, pose.spineSide);
+  turnNodeXYZ(figure.head, -pose.neck, pose.headYaw, 0);
   poseArm(figure.armL, 1, pose.fwdL, pose.outL, pose.elbowL, pose.elbowInL);
   poseArm(figure.armR, -1, pose.fwdR, pose.outR, pose.elbowR, pose.elbowInR);
   poseLeg(figure.legL, 1, pose.hipL, pose.hipOutL, pose.kneeL, pose.ankleL);
   poseLeg(figure.legR, -1, pose.hipR, pose.hipOutR, pose.kneeR, pose.ankleR);
-}
-
-export function disposeFigure(figure) {
-  for (const geometry of figure.geometries) geometry.dispose();
 }

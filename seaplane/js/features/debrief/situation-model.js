@@ -1,6 +1,6 @@
 // What the pilot was doing when it went wrong, for the targets and the advice: landing, a stall, a dive,
 // low over the ground, on the water, gliding with the engine out, or plain flying (the cause is not known).
-// Pure: no DOM, no THREE, no sim.
+// Pure: no DOM, no BABYLON, no sim.
 import { FLARE_HEIGHT_FT, LOW_TURN_BANK_DEG } from './config.js';
 
 export const SITUATIONS = ['landing', 'stall', 'dive', 'terrain', 'water', 'deadstick', 'flight'];

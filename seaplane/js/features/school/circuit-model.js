@@ -1,5 +1,5 @@
 // The circuit (traffic pattern) around a touchdown point: its legs, the frame they are measured in,
-// the track to fly to join a leg, and the height to be at anywhere on the way down. Pure: no DOM, no THREE.
+// the track to fly to join a leg, and the height to be at anywhere on the way down. Pure: no DOM, no BABYLON.
 //
 // World axes: +x east, -z north; headings in degrees clockwise from north (docs/ARCHITECTURE.md 3).
 // The circuit frame: `along` the landing direction from the touchdown point (negative before it), `cross`

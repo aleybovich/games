@@ -1,6 +1,6 @@
 'use strict';
 /* Event bus used by the core and by features (sim.on / sim.off / sim.emit).
-   Pure: no DOM, no THREE. Listener errors are reported and never reach the emitter,
+   Pure: no DOM, no BABYLON. Listener errors are reported and never reach the emitter,
    so one broken listener cannot stop the frame loop. */
 (function () {
   function logListenerError(name, err) {

@@ -32,12 +32,10 @@ function orbitTo(a) {
  * looking at another such point.
  */
 function holdCamera([x, y, z, lx, ly, lz]) {
-  /* global camera, START, homeToWorld */
+  /* global placeCamera, START, homeToWorld */
   const from = homeToWorld(START, x, z), to = homeToWorld(START, lx, lz);
   window.__camHold = true;
-  camera.up.set(0, 1, 0);
-  camera.position.set(from.x, y, from.z);
-  camera.lookAt(to.x, ly, to.z);
+  placeCamera(from.x, y, from.z, to.x, ly, to.z);
 }
 
 async function shoot(game, dir, quality, name) {

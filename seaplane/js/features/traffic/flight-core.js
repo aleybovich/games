@@ -5,18 +5,17 @@
 // flight never meets (docks and trees stand only where the player is). The flight model itself is the page's, file
 // for file: a change to js/core/physics.js changes these flights with it. The air is still and the sea is the default
 // one (swellScale 1), so a flight depends on nothing but its inputs.
-import { Quaternion, Vector3 } from './flight-math.js';
 
 /**
- * The files whose text makes the flight model, relative to the game's folder, in load order: the airframes as numbers,
- * the floats on the ground, the trim, the swell, the flight model, and sim.world.createAircraftBody.
+ * The files whose text makes the flight model, relative to the game's folder, in load order: the vectors it calculates
+ * with, the airframes as numbers, the floats on the ground, the trim, the swell, the flight model, and sim.world.createAircraftBody.
  */
 export const FLIGHT_CORE_FILES = Object.freeze([
-  'js/api/airframes.js', 'js/core/ground-contact-model.js', 'js/core/trim-model.js', 'js/core/waves.js',
+  'js/core/vec.js', 'js/api/airframes.js', 'js/core/ground-contact-model.js', 'js/core/trim-model.js', 'js/core/waves.js',
   'js/core/physics.js', 'js/api/other-aircraft.js',
 ]);
 const AFTER = Object.freeze({
-  'js/api/airframes.js': 'const SeaplaneApi=window.SeaplaneApi;const MO=new THREE.Vector3(...SeaplaneApi.AIRFRAME_MODEL_ORIGIN);',
+  'js/api/airframes.js': 'const SeaplaneApi=window.SeaplaneApi;const MO=new Vec3(...SeaplaneApi.AIRFRAME_MODEL_ORIGIN);',
   'js/core/trim-model.js': 'const TRIM_CFG=defaultTrimConfig();const trimState=createTrimState(TRIM_CFG);',
 });
 /** What the flight model names but a far aircraft never uses: no trees, no docks, no spray, no sound. */
@@ -47,16 +46,16 @@ function standInSim() {
 
 /**
  * The flight model built from source text. terrainSource: sim.world.terrainSource() (the terrain's own functions);
- * files: { path: text } for every path of FLIGHT_CORE_FILES; math: { Vector3, Quaternion } in place of flight-math.js's
- * (a test gives three.js's own). -> { createAircraftBody(spec) (as sim.world's, 4.26), heightAt(x, z) }.
+ * files: { path: text } for every path of FLIGHT_CORE_FILES. -> { createAircraftBody(spec) (as sim.world's, 4.26),
+ * heightAt(x, z) }.
  */
-export function createFlightCore(terrainSource, files, math) {
+export function createFlightCore(terrainSource, files) {
   const parts = ['\'use strict\';', terrainSource, STAND_INS];
   for (const file of FLIGHT_CORE_FILES) {
     if (typeof files[file] !== 'string') throw new Error('flight core: no source for ' + file);
     parts.push(files[file], AFTER[file] || '');
   }
   parts.push(RESULT);
-  const build = new Function('THREE', 'window', 'SIM', parts.join('\n'));
-  return build(math || { Vector3, Quaternion }, { SeaplaneApi: {} }, standInSim());
+  const build = new Function('window', 'SIM', parts.join('\n'));
+  return build({ SeaplaneApi: {} }, standInSim());
 }

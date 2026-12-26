@@ -7,48 +7,49 @@
 
 const AIRCRAFT_LOOK={
   // the paint the Beaver is built with (js/core/aircraft-model.js): what each part of a paint scheme replaces. A
-  // model built in other colours says which in model.userData.basePaint (the Sea Eagle: SEA_EAGLE.paint).
+  // model built in other colours says which in model.metadata.basePaint (the Sea Eagle: SEA_EAGLE.paint).
   basePaint:{body:0xdcdeda,accent:0x9e1b1d,trim:0xd29a32,nose:0x1a283a},
   colorMatch:1e-4,  // a vertex or material colour this close to a base colour is that part of the scheme
-  keelY:AIRFRAME_MODEL_KEEL_Y, // lowest point of the Beaver's floats in its model space (a model's own: model.userData.keelY)
+  keelY:AIRFRAME_MODEL_KEEL_Y, // lowest point of the Beaver's floats in its model space (a model's own: model.metadata.keelY)
 };
 
 // Everything on a model that wears one of the four colours it is built with (its own basePaint, else the Beaver's):
 // vertex colours (fuselage, wing, tail, propeller tips) and plain painted materials (control surfaces, tips, cowl
 // lip, rudder band). Found once per model: the player's here, a copy's in aircraft-copies.js.
 function findAircraftPaintwork(model){
-  const keys=Object.keys(AIRCRAFT_LOOK.basePaint),own=model.userData.basePaint||AIRCRAFT_LOOK.basePaint;
+  const keys=Object.keys(AIRCRAFT_LOOK.basePaint),own=model.metadata.basePaint||AIRCRAFT_LOOK.basePaint;
   const base=keys.map(key=>lin(own[key]));
   const near=(a,b)=>Math.abs(a-b)<AIRCRAFT_LOOK.colorMatch;
   // which part of the scheme the colour (r,g,b) is: an index into keys, or -1
   const partOf=(r,g,b)=>base.findIndex(c=>near(c.r,r)&&near(c.g,g)&&near(c.b,b));
   const geometries=[],materials=[];
   const seenGeometries=new Set(),seenMaterials=new Set();
-  const noteGeometry=geometry=>{
-    const attribute=geometry.attributes.color;
-    if(!attribute||seenGeometries.has(geometry))return;
+  const noteGeometry=mesh=>{
+    const geometry=mesh.geometry;
+    if(!geometry||seenGeometries.has(geometry))return;
     seenGeometries.add(geometry);
-    const parts=new Int8Array(attribute.count);let painted=0;
-    for(let i=0;i<attribute.count;i++){parts[i]=partOf(attribute.getX(i),attribute.getY(i),attribute.getZ(i));if(parts[i]>=0)painted++;}
-    if(painted)geometries.push({geometry,attribute,parts,original:attribute.array.slice()});
+    const colors=geometry.getVerticesData('color');
+    if(!colors)return;
+    const count=colors.length/4,parts=new Int8Array(count);let painted=0;
+    for(let i=0;i<count;i++){parts[i]=partOf(colors[i*4],colors[i*4+1],colors[i*4+2]);if(parts[i]>=0)painted++;}
+    if(painted)geometries.push({mesh,geometry,parts,original:new Float32Array(colors)});
   };
-  const noteMaterial=material=>{
-    if(seenMaterials.has(material)||material.vertexColors||!material.color)return;
+  const noteMaterial=(material,painted)=>{
+    if(!material||painted||seenMaterials.has(material)||!material.albedoColor)return; // vertex colours carry the paint there
     seenMaterials.add(material);
-    const part=partOf(material.color.r,material.color.g,material.color.b);
-    if(part>=0)materials.push({material,part,original:material.color.clone()});
+    const c=material.albedoColor,part=partOf(c.r,c.g,c.b);
+    if(part>=0)materials.push({material,part,original:c.clone()});
   };
-  model.traverse(object=>{
-    if(!object.isMesh)return;
-    noteGeometry(object.geometry);
-    noteMaterial(object.material);
-  });
+  for(const mesh of meshesUnder(model)){
+    noteGeometry(mesh);
+    noteMaterial(mesh.material,mesh.isVerticesDataPresent('color'));
+  }
   return {keys,geometries,materials};
 }
 
 /* ---- the models: one per airframe (js/api/airframes.js), the player's `plane` shows one of them ---- */
 // What `plane` holds of the model it shows: the model and the parts the game drives by name.
-const AIRCRAFT_VIEW_PARTS=['id','model','prop','props','blades','disc','discs','sFL','sFR','sAL','sAR','elevP','rudP','interior','strobes','beacon','registration'];
+const AIRCRAFT_VIEW_PARTS=['id','model','prop','props','blades','disc','discs','sFL','sFR','sAL','sAR','elevP','rudP','interior','strobes','beacon','registration','lettering'];
 function aircraftViewOf(source){
   const view={};
   for(const name of AIRCRAFT_VIEW_PARTS)view[name]=source[name];
@@ -56,24 +57,24 @@ function aircraftViewOf(source){
   return view;
 }
 const AIRCRAFT_MODELS={beaver:aircraftViewOf(plane)};
-const AIRCRAFT_MODEL_BUILDERS={seaeagle:()=>buildSeaEagle(plane.kit)};
+const AIRCRAFT_MODEL_BUILDERS={seaeagle:()=>buildSeaEagle(plane.kit,plane.root)};
 // The model of an airframe: built when first wanted (a model nobody flies costs nothing), then kept.
 function aircraftModel(id){
   const key=AIRCRAFT_MODEL_BUILDERS[id]?id:'beaver';
   if(!AIRCRAFT_MODELS[key]){
     const view=aircraftViewOf(AIRCRAFT_MODEL_BUILDERS[key]());
-    prepObj(view.model);
+    view.model.setEnabled(false);
     AIRCRAFT_MODELS[key]=view;
   }
   return AIRCRAFT_MODELS[key];
 }
-// Puts the model of an airframe under the player's aircraft in place of the one shown, in the paint and at the
+// Shows the model of an airframe as the player's aircraft in place of the one shown, in the paint and at the
 // size it was built with, and points `plane` at its parts.
 function showAircraftModel(id){
   const view=aircraftModel(id);
   if(view.model===plane.model)return;
   paintAircraftWork(aircraftPaintwork,null);scaleAircraftModel(plane.model,1,1);
-  plane.root.remove(plane.model);plane.root.add(view.model);
+  plane.model.setEnabled(false);view.model.setEnabled(true);
   for(const name of AIRCRAFT_VIEW_PARTS)plane[name]=view[name];
   aircraftPaintwork=view.paintwork;
 }
@@ -91,23 +92,22 @@ function paintAircraft(paint){paintAircraftWork(aircraftPaintwork,paint);}
 function paintAircraftWork(work,paint){
   const colors=aircraftPaintColors(paint);
   for(const entry of work.geometries){
-    const array=entry.attribute.array;
+    const list=new Float32Array(entry.original);
     for(let i=0;i<entry.parts.length;i++){
       const color=entry.parts[i]>=0?colors[entry.parts[i]]:null;
-      if(color){array[i*3]=color.r;array[i*3+1]=color.g;array[i*3+2]=color.b;}
-      else{array[i*3]=entry.original[i*3];array[i*3+1]=entry.original[i*3+1];array[i*3+2]=entry.original[i*3+2];}
+      if(color){list[i*4]=color.r;list[i*4+1]=color.g;list[i*4+2]=color.b;}
     }
-    entry.attribute.needsUpdate=true;
+    entry.geometry.setVerticesData('color',list);
   }
-  for(const entry of work.materials)entry.material.color.copy(colors[entry.part]||entry.original);
+  for(const entry of work.materials)entry.material.albedoColor=(colors[entry.part]||entry.original).clone();
 }
 
 // Sets the model's proportions: span scales it sideways and in height alike (so the propeller disc stays round),
 // length along the fuselage. The floats keep their keel where it was, so the aircraft still sits on the water.
 function scaleAircraft(span,length){scaleAircraftModel(plane.model,span,length);}
 function scaleAircraftModel(model,span,length){
-  model.scale.set(span,span,length);
-  model.position.y=model.userData.baseY+model.userData.keelY*(1-span);
+  model.scaling.set(span,span,length);
+  model.position.y=model.metadata.baseY+model.metadata.keelY*(1-span);
 }
 
 let aircraftLookNow=window.SeaplaneApi.aircraftLook(null);

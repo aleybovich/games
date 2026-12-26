@@ -1,16 +1,13 @@
-// The figure bench (figure-lab.html): rows of the work game's people (survivors, the mechanic), each in a pose of
-// js/features/missions/rescue/pose-model.js, lit like a clear
-// day. ?sheet=<name> picks the row; window.labReady is set once it is drawn.
-/* global THREE */
+// The figure bench (figure-lab.mjs): rows of the work game's people (survivors, the mechanic), each in a pose of
+// js/features/missions/rescue/pose-model.js, in the game's own light. A page module of the running game.
+/* global group, addMesh, Shape, surface, lin, placeCamera */
 import { applyPose, createFigure } from '../../../js/features/missions/rescue/figure-view.js';
 import { crowdLooks } from '../../../js/features/missions/rescue/look-model.js';
 import {
   MOVES, createPose, writeIdle, writeMove, writePour, writeRow, writeSit, writeWalk, writeWave, writeWork,
 } from '../../../js/features/missions/rescue/pose-model.js';
 
-const params = new URLSearchParams(location.search);
-const sheet = params.get('sheet') || 'looks';
-const seed = Number(params.get('seed') || 3);
+const seed = 3;
 
 function seededRand(start) {
   let a = start | 0;
@@ -22,36 +19,18 @@ function seededRand(start) {
   };
 }
 
-const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setSize(innerWidth, innerHeight);
-renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFShadowMap;
-document.body.appendChild(renderer.domElement);
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x9fb6c4).convertSRGBToLinear();
-// the lights' strengths times pi, as in the game (js/core/lights.js)
-scene.add(new THREE.HemisphereLight(0xcfe2f2, 0x6b6456, 0.75 * Math.PI));
-const sun = new THREE.DirectionalLight(0xfff2dc, 1.5 * Math.PI);
-sun.position.set(-6, 10, 7);
-sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
-Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 6, bottom: -6, near: 1, far: 40 });
-scene.add(sun);
-const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.1, 200);
+/** The bench stands in the game's own scene, high above the land, so the light and the materials are the game's. */
+const HIGH_M = 1500;
+const bench = group(null, 'figure-lab');
+bench.position.y = HIGH_M;
 
-function slab(width, height, depth, hex, opacity) {
-  const material = new THREE.MeshStandardMaterial({ color: new THREE.Color(hex).convertSRGBToLinear(), roughness: 0.9, transparent: opacity < 1, opacity });
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
-  mesh.receiveShadow = true;
+function slab(width, height, depth, hex) {
+  const mesh = addMesh(Shape.box(width, height, depth), surface({ color: lin(hex), roughness: 0.9 }), bench, { receive: true });
   return mesh;
 }
 
-function floor(y, hex, opacity = 1) {
-  const mesh = slab(40, 0.02, 12, hex, opacity);
-  mesh.position.y = y - 0.01;
-  scene.add(mesh);
+function floor(y, hex) {
+  slab(40, 0.02, 12, hex).position.y = y - 0.01;
 }
 
 const looks = crowdLooks(8, seededRand(seed));
@@ -61,18 +40,17 @@ const member = { offset: 0.4, tempo: 1 };
 
 /** A figure at (x, y, z) turned by yaw, in the pose `write` leaves in `pose`. */
 function place(lookIndex, x, y, z, yaw, write) {
-  const figure = createFigure(looks[lookIndex % looks.length], true);
+  const figure = createFigure(looks[lookIndex % looks.length], true, bench);
   write();
   applyPose(figure, pose);
   figure.object.position.set(x, y, z);
   figure.object.rotation.y = yaw;
-  scene.add(figure.object);
   return figure;
 }
 
 function look(x, y, z, distance, height, side = 0) {
-  camera.position.set(x + side, height, z + distance);
-  camera.lookAt(x, y, z);
+  // the distances are for a lens of 30 degrees; the game's is 60
+  placeCamera(x + side, HIGH_M + y + (height - y) * 0.46, z + distance * 0.46, x, HIGH_M + y, z);
 }
 
 const SIDE_ON = Math.PI / 2;
@@ -88,9 +66,8 @@ function moveSheet(moveOf, riseM, acrossM, backward) {
     const up = backward ? 1 - way.up : way.up;
     const across = backward ? 1 - way.across : way.across;
     if (riseM > 0) {
-      const step = slab(0.8, riseM + 0.4, 0.8, 0xd3d8dc, 1);
+      const step = slab(0.8, riseM + 0.4, 0.8, 0xd3d8dc);
       step.position.set(x + acrossM + 0.3, riseM / 2 - 0.2, 0);
-      scene.add(step);
     }
     const base = backward ? riseM * (1 - up) : riseM * up;
     const at = backward ? acrossM * (1 - across) : acrossM * across;
@@ -112,7 +89,7 @@ const SHEETS = {
   },
   faces() {
     floor(0, SAND);
-    const from = Number(params.get('from') || 0);
+    const from = 0;
     for (let i = 0; i < 4; i++) place(i + from, (i - 1.5) * 0.62, 0, 0, i % 2 ? 0.5 : -0.2, () => writeIdle(pose, i, member));
     look(0, 1.5, 0, 2.6, 1.6);
   },
@@ -144,9 +121,8 @@ const SHEETS = {
   },
   sit() {
     floor(0, SAND);
-    const bench = slab(9, 0.21, 0.3, 0x8c5c36, 1);
-    bench.position.set(0, 0.105, -0.05);
-    scene.add(bench);
+    const seat = slab(9, 0.21, 0.3, 0x8c5c36);
+    seat.position.set(0, 0.105, -0.05);
     for (let i = 0; i < 2; i++) place(i, -3.5 + i, 0, 0, 0.5, () => writeSit(pose, i, member));
     for (let i = 0; i < 6; i++) place(4, -1.2 + i * 0.95, 0, 0, SIDE_ON, () => writeRow(pose, i / 6 / 0.55));
     look(0, 0.5, 0, 8.5, 1.4);
@@ -157,6 +133,9 @@ const SHEETS = {
   sitdown: () => moveSheet(MOVES.sitDown, 0, 0, false),
 };
 
-(SHEETS[sheet] || SHEETS.looks)();
-renderer.render(scene, camera);
-window.labReady = true;
+/** Puts one row up in place of the last, with the camera on it (tests/harness/figure-lab.mjs calls it). */
+export function showSheet(name) {
+  bench.getChildren().forEach(child => child.dispose());
+  window.__camHold = true;
+  SHEETS[name]();
+}

@@ -64,7 +64,7 @@
     const z = o.z || 0;
     const heading = (o.headingDeg || 0) * D2R;
     resetPlane(x, z, heading);
-    if (o.y != null) placeAirborne(new THREE.Vector3(x, o.y, z), heading, o.speed || 0);
+    if (o.y != null) placeAirborne(new Vec3(x, o.y, z), heading, o.speed || 0);
     st.time = 0;
     st.ay = 0;
     acc = 0;

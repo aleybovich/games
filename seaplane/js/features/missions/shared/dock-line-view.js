@@ -1,7 +1,6 @@
 // The line from the dock drawn: thrown from the hand that holds it (or from where it is made fast on the deck) to the
 // float's nearer cleat (it flies across on an arc first), hanging a little while it draws the aircraft in and holds it
-// there. The rope of the skiff (rescue/line-view.js, rescue/line-model.js linePoints) in a dock line's orange. THREE
-// only (global THREE).
+// there. The rope of the skiff (rescue/line-view.js, rescue/line-model.js linePoints) in a dock line's orange.
 import { RESCUE } from '../config.js';
 import { toWorld } from '../rescue/journey-model.js';
 import { cleatPoint, linePoints } from '../rescue/line-model.js';
@@ -18,17 +17,10 @@ const DOCK_LINE_COLOR = 0xe2701e;
 
 /** The hand at the end of a forearm (crowd-view.js hand / leftHand: its wrist this far down the forearm's own y, m). */
 const HAND_M = -0.36;
-let wrist = null; // a THREE.Vector3, made on first use
 
 /** Where the hand of a figure's forearm (crowd-view.js leftHand(i)) is in the world: writes out { x, y, z }, returns it. */
 export function handPoint(forearm, out) {
-  if (!wrist) wrist = new THREE.Vector3();
-  forearm.updateWorldMatrix(true, false);
-  forearm.localToWorld(wrist.set(0, HAND_M, 0));
-  out.x = wrist.x;
-  out.y = wrist.y;
-  out.z = wrist.z;
-  return out;
+  return worldPointOf(forearm, 0, HAND_M, 0, out);
 }
 
 /**
@@ -88,10 +80,5 @@ export function createDockLineView(sim) {
     rope.set(linePoints(deck, nearer, lengthM * SAG_PER_M, reach, water, POINTS, points));
   }
 
-  function dispose() {
-    if (rope.object.parent) rope.object.parent.remove(rope.object);
-    rope.dispose();
-  }
-
-  return { follow, dispose };
+  return { follow, dispose: rope.dispose };
 }

@@ -454,7 +454,7 @@ function drawMapMark(g,m,q,u){
   else if(m.k==='dock'){g.fillStyle='#c9925a';g.beginPath();g.rect(q[0]-3.5*u,q[1]-3.5*u,7*u,7*u);g.fill();g.strokeStyle='#fff';g.stroke();}
   else if(m.k==='ring'){g.strokeStyle='#ff8a2a';g.lineWidth=1.6*u;g.beginPath();g.arc(q[0],q[1],3.4*u,0,6.2832);g.stroke();}
   else if(m.k==='gate'){g.fillStyle='#6fe0ff';g.beginPath();g.rect(q[0]-2.5*u,q[1]-2.5*u,5*u,5*u);g.fill();g.stroke();}
-  else if(m.k==='fire'){if(m.f&&m.f.strength<0.02)return;const s=(4.5+Math.sin(U.uTime.value*6)*0.8)*u;g.fillStyle='#ff6a1e';g.beginPath();g.moveTo(q[0],q[1]-s*1.2);g.lineTo(q[0]+s,q[1]+s*0.8);g.lineTo(q[0]-s,q[1]+s*0.8);g.closePath();g.fill();g.strokeStyle='#ffe08a';g.stroke();}
+  else if(m.k==='fire'){if(m.f&&m.f.strength<0.02)return;const s=(4.5+Math.sin(SHADER_CLOCK.timeS*6)*0.8)*u;g.fillStyle='#ff6a1e';g.beginPath();g.moveTo(q[0],q[1]-s*1.2);g.lineTo(q[0]+s,q[1]+s*0.8);g.lineTo(q[0]-s,q[1]+s*0.8);g.closePath();g.fill();g.strokeStyle='#ffe08a';g.stroke();}
 }
 function drawMapMarks(g,u){
   for(let i=0;i<MAP.marks.length;i++){const m=MAP.marks[i];if(!m.o.parent||!m.o.visible)continue;

@@ -63,8 +63,8 @@ test('the dock of a cabin near the aircraft carries a windsock, on the dock head
   // the dock itself must be drawn: a cabin that joined the scene with its chunk used to stay on the upload layer
   const dockDrawn = await game.evaluate(c => {
     /* global chunks, chunkKey */
-    const model = chunks.get(chunkKey(c.cx, c.cz)).group.children.find(child => child.isGroup);
-    return !!model && model.children.every(mesh => mesh.layers.mask === 1);
+    const model = window.sceneTools.modelOn(chunks.get(chunkKey(c.cx, c.cz)));
+    return !!model && model.getChildMeshes().every(mesh => mesh.layerMask === 0x0fffffff && mesh.isEnabled());
   }, cabin);
   assert.equal(dockDrawn, true, 'the cabin and its dock are on the drawn layer');
   game.assertNoErrors();
@@ -99,7 +99,7 @@ test('it turns with the wind where it stands', async () => {
 
 test('screenshots: the windsock on the dock, desktop and phone', async () => {
   await game.evaluate(c => {
-    /* global camera */
+    /* global placeCamera */
     const sim = window.SeaplaneSim;
     sim.service('wind').override({ speedKt: 12, fromDeg: (c.dockHeadingDeg + 90) % 360 });
     sim.debug.advance(4);
@@ -107,9 +107,7 @@ test('screenshots: the windsock on the dock, desktop and phone', async () => {
     const out = (c.dockHeadingDeg * Math.PI) / 180;
     const across = out + Math.PI / 2;
     window.__camHold = true;
-    camera.position.set(c.berthX + 8 * Math.sin(out) + 30 * Math.sin(across), 5, c.berthZ - 8 * Math.cos(out) - 30 * Math.cos(across));
-    camera.up.set(0, 1, 0);
-    camera.lookAt(c.dockX, 3, c.dockZ);
+    placeCamera(c.berthX + 8 * Math.sin(out) + 30 * Math.sin(across), 5, c.berthZ - 8 * Math.cos(out) - 30 * Math.cos(across), c.dockX, 3, c.dockZ);
   }, cabin);
   await game.screenshot(path.join(ARTIFACTS, 'career-dock-windsock-desktop.png'));
   await game.setSize('phone');
@@ -135,13 +133,8 @@ test('on a floating head (a pontoon) the windsock rides the head up and down', a
       await sim.debug.renderFrames(1);
       const cab = sim.world.cabins(64).find(c => c.id === record.id);
       const sock = sim.service('wind').windsocks().find(s => !s.floating && Math.hypot(s.x - record.dockX, s.z - record.dockZ) < 4);
-      let drawn = null;
-      sim.world.scene.traverse(o => {
-        if (o.name === 'windsock-sock' && drawn === null) {
-          const top = o.parent;
-          if (top && Math.hypot(top.position.x - sock.x, top.position.z - sock.z) < 1e-6) drawn = top.position.y;
-        }
-      });
+      const top = window.sceneTools.named('windsock-sock').map(o => o.parent).find(o => Math.hypot(o.position.x - sock.x, o.position.z - sock.z) < 1e-6);
+      const drawn = top ? top.position.y : null;
       samples.push({ heave: sim.world.dockHeave(cab), sockY: sock.y, deckY: cab.deckY, drawn });
     }
     return { samples, fixed: sim.world.dockHeave(Object.assign({}, record, { deckFloats: false })) };
@@ -164,10 +157,7 @@ test('the windsock goes when its terrain is unloaded', async () => {
     await sim.debug.renderFrames(2); // the terrain streams in first
     sim.debug.advance(1);
     const socks = sim.service('wind').windsocks().filter(sock => !sock.floating);
-    let inScene = 0;
-    sim.world.scene.traverse(object => {
-      if (object.name === 'windsock-sock') inScene++;
-    });
+    const inScene = window.sceneTools.named('windsock-sock').length;
     return { socks, inScene, near: sim.world.cabins(64).length, total: sim.service('wind').windsocks().length };
   }, [cabin, FAR_M]);
   assert.equal(seen.socks.some(sock => awayFrom(sock, cabin) < 4), false, 'taken down');
@@ -188,10 +178,7 @@ test('free flight has them too; with the wind off none is drawn', async () => {
     buttons.find(button => button.textContent === 'Off').click();
     sim.ui.closeMenu();
     sim.debug.advance(1);
-    let visible = 0;
-    sim.world.scene.traverseVisible(object => {
-      if (object.name === 'windsock-sock') visible++;
-    });
+    const visible = window.sceneTools.named('windsock-sock').filter(window.sceneTools.shown).length;
     return { visible, shown: sim.service('wind').windsocks().filter(sock => sock.shown).length };
   });
   assert.deepEqual(off, { visible: 0, shown: 0 });

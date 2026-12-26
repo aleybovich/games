@@ -47,10 +47,7 @@ function placePlayer([heightM, headingDeg]) {
     const fx = Math.sin(headingDeg * D2R);
     const fz = -Math.cos(headingDeg * D2R);
     window.__camHold = true;
-    camera.up.set(0, 1, 0);
-    camera.position.set(p.x - fx * 30, p.y + 8, p.z - fz * 30);
-    camera.lookAt(p.x + fx * 1000, p.y, p.z + fz * 1000);
-    camera.updateMatrixWorld(true);
+    placeCamera(p.x - fx * 30, p.y + 8, p.z - fz * 30, p.x + fx * 1000, p.y, p.z + fz * 1000);
   };
 }
 
@@ -100,7 +97,7 @@ function seen() {
   const where = id => {
     const a = sim.service('traffic').list().find(x => x.id === id);
     if (!a) return null;
-    const v = new window.THREE.Vector3(a.x, a.y, a.z).project(camera);
+    const v = window.sceneTools.project(a.x, a.y, a.z);
     return { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight, registration: a.registration, distanceM: a.distanceM };
   };
   const chased = sim.map.chasedId();
@@ -438,10 +435,7 @@ function circleSouthOfHome(south) {
   window.holdCamera = () => {
     const p = sim.plane.pos;
     window.__camHold = true;
-    camera.up.set(0, 1, 0);
-    camera.position.set(p.x, p.y + 10, p.z + 30);
-    camera.lookAt(home.x, 0, home.z);
-    camera.updateMatrixWorld(true);
+    placeCamera(p.x, p.y + 10, p.z + 30, home.x, 0, home.z);
   };
 }
 
@@ -510,7 +504,7 @@ test('a captain far away is picked by its tick; the chase goes on when its aircr
   assert.ok(s.mk3 && !s.mk3.edge);
   const moored = await game.evaluate(() => {
     const a = window.SeaplaneSim.service('traffic').list().find(x => x.keep);
-    const v = new window.THREE.Vector3(a.x, a.y, a.z).project(camera);
+    const v = window.sceneTools.project(a.x, a.y, a.z);
     const home = window.SeaplaneSim.world.home;
     return { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight, fromEntryM: 0, fromHomeM: Math.hypot(a.x - home.x, a.z - home.z), tag: a.tag };
   });

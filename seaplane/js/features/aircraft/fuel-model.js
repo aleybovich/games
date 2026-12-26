@@ -1,4 +1,4 @@
-// Fuel: flow against engine power, burning, endurance, refuelling. Pure: no DOM, no THREE, no sim.
+// Fuel: flow against engine power, burning, endurance, refuelling. Pure: no DOM, no BABYLON, no sim.
 import {
   CRITICAL_FUEL_KG,
   CRUISE_POWER,

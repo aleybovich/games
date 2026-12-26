@@ -53,10 +53,10 @@ test('a probe in a box: the depth and the level way out through the nearest side
   assert.ok(dockProbeDepth(box, 0.5, 1.1, 0, 0.3, 0.2, out) > 0, 'reaching down into it');
 });
 
-test('a dock turned and placed: the solid where THREE draws it', () => {
+test('a dock turned and placed: the solid where it is drawn', () => {
   const s = { kind: 'box', cx: 0, cy: 0.5, cz: 5, hx: 1, hy: 0.5, hz: 2, yaw: 0, roll: 0 };
   const w = dockSolidToWorld(s, 100, 2, 200, Math.PI / 2, {});
-  // THREE's rotation.y: local (x, z) goes to (x cos + z sin, -x sin + z cos)
+  // a node's rotation.y: local (x, z) goes to (x cos + z sin, -x sin + z cos)
   assert.ok(Math.abs(w.cx - 105) < 1e-9 && Math.abs(w.cz - 200) < 1e-9 && w.cy === 2.5);
   const out = way();
   // the box's long side (local z) now runs along world x: a probe 1.1 m beside it in z is 0.2 m in

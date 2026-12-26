@@ -6,9 +6,7 @@ import {
   RENDER_ORDER, SWELL_CREST_M, WAKE, WAKE_DRAW_RADIUS_M, WAKE_LIFT_M, WAKE_LOOK, WAKE_WAVE_RADIUS_M,
 } from './config.js';
 import { trailSlot } from './wake-model.js';
-import { linearColor } from './geometry-kit.js';
 
-const THREE = globalThis.THREE;
 /**
  * Columns across the ribbon, from port to starboard: the soft outer edge, the bright line of the
  * port arm, its soft inner edge, the edge of the propeller wash, the wash in the middle, and the
@@ -35,7 +33,6 @@ function buildIndex(rows) {
 }
 
 function createRibbon(rows, material, foam) {
-  const geometry = new THREE.BufferGeometry();
   const positions = new Float32Array(rows * ACROSS * FLOATS_PER_POSITION);
   const colors = new Float32Array(rows * ACROSS * FLOATS_PER_COLOR);
   for (let i = 0; i < rows * ACROSS; i++) {
@@ -43,14 +40,11 @@ function createRibbon(rows, material, foam) {
     colors[i * FLOATS_PER_COLOR + 1] = foam.g;
     colors[i * FLOATS_PER_COLOR + 2] = foam.b;
   }
-  geometry.setAttribute('position', new THREE.BufferAttribute(positions, FLOATS_PER_POSITION).setUsage(THREE.DynamicDrawUsage));
-  geometry.setAttribute('color', new THREE.BufferAttribute(colors, FLOATS_PER_COLOR).setUsage(THREE.DynamicDrawUsage));
-  geometry.setIndex(buildIndex(rows));
-  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1);
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.frustumCulled = false;
-  mesh.renderOrder = RENDER_ORDER.wake;
-  mesh.name = 'wildlife:wake';
+  const up = Float32Array.from(positions, (_, i) => (i % FLOATS_PER_POSITION === 1 ? 1 : 0));
+  const shape = Shape.of(positions, buildIndex(rows), { normals: up, colors });
+  const mesh = addMesh(shape, material, null, { name: 'wildlife:wake', updatable: true, order: RENDER_ORDER.wake });
+  mesh.hasVertexAlpha = true;
+  mesh.alwaysSelectAsActiveMesh = true; // its points are in the world's own space
   return { mesh, positions, colors, rows };
 }
 
@@ -62,29 +56,21 @@ export function createWakeViews(options) {
   const world = options.world;
   const env = options.env;
   const rows = options.capacity + 1;
-  const foam = linearColor(WAKE_LOOK.colorHex);
-  const material = new THREE.MeshBasicMaterial({
-    vertexColors: true,
-    transparent: true,
-    depthWrite: false,
-    toneMapped: false,
-    fog: true,
-  });
+  const foam = lin(WAKE_LOOK.colorHex);
+  const material = unlit({ name: 'wake', seeThrough: true, depthWrite: false, twoSided: true });
   const shown = new Map();
   const frame = { clockS: 0, farY: 0, crestM: 0, centerX: 0, centerZ: 0 };
 
   function add(vessel) {
     const ribbon = createRibbon(rows, material, foam);
-    ribbon.mesh.userData.entityId = vessel.id;
-    world.scene.add(ribbon.mesh);
+    ribbon.mesh.metadata = { entityId: vessel.id };
     shown.set(vessel, ribbon);
   }
 
   function remove(vessel) {
     const ribbon = shown.get(vessel);
     if (!ribbon) return;
-    world.scene.remove(ribbon.mesh);
-    ribbon.mesh.geometry.dispose();
+    removeNode(ribbon.mesh);
     shown.delete(vessel);
   }
 
@@ -180,16 +166,15 @@ export function createWakeViews(options) {
 
   function draw(ribbon, vessel) {
     const visible = vessel.wake.count > 0 && vessel.distanceM < WAKE_DRAW_RADIUS_M;
-    ribbon.mesh.visible = visible;
+    ribbon.mesh.setEnabled(visible);
     if (!visible) return;
     const settings = WAKE[vessel.kind];
     const followSwell = vessel.distanceM < WAKE_WAVE_RADIUS_M;
     writeSternRow(ribbon, vessel, settings, followSwell);
     writeTrailRows(ribbon, vessel, settings, followSwell);
-    const geometry = ribbon.mesh.geometry;
-    geometry.setDrawRange(0, vessel.wake.count * (ACROSS - 1) * INDICES_PER_QUAD);
-    geometry.attributes.position.needsUpdate = true;
-    geometry.attributes.color.needsUpdate = true;
+    ribbon.mesh.subMeshes[0].indexCount = vessel.wake.count * (ACROSS - 1) * INDICES_PER_QUAD;
+    ribbon.mesh.updateVerticesData('position', ribbon.positions);
+    ribbon.mesh.updateVerticesData('color', ribbon.colors);
   }
 
   /** Redraws every wake for the living world's clock (s); the aircraft is at (centerX, centerZ). */

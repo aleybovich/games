@@ -1,48 +1,11 @@
 'use strict';
-/* js/core/sky.js: Haze, cloud and sky GLSL shared by all materials, and the sky dome.
-   Every colour and direction comes from the environment block (js/core/env-uniforms.js), i.e. from sim.env. */
+/* js/core/sky.js: the drift of the clouds, the sky's GLSL shared with the water, and the sky itself.
+   Every colour and direction comes from the environment block (js/core/env-uniforms.js), i.e. from sim.env; the haze
+   and the cloud layer's GLSL are in js/core/world-effects.js. */
 SIM.env.fog.density=HQ?0.00017:0.00022; // the documented default follows the graphics quality
 applyEnvUniforms(SIM.env);
 
-/* ---- haze: height fog with sun in-scatter (aerial perspective) ---- */
-const FOG_GLSL=`
-#ifndef HAZE_DEFINED
-#define HAZE_DEFINED
-${ENV_GLSL}
-// 0..1, a wide lobe around the sun: 1 looking at it, 0 looking away
-float wideSunward(vec3 rd){
-  float toSun=0.5+0.5*dot(rd,ENV_SUN_DIR);
-  return toSun*toSun*toSun;
-}
-// colour the haze scatters toward the eye along a view direction
-vec3 hazeColor(vec3 rd){
-  float sunward=max(dot(rd,ENV_SUN_DIR),0.0);
-  float glow=pow(sunward,6.0)*0.5;
-  if(ENV_HORIZON_GLOW>0.0)glow=min(glow+ENV_HORIZON_GLOW*wideSunward(rd),1.0);
-  return mix(ENV_FOG_COLOR,ENV_SUN_HAZE,glow);
-}
-// optical depth of fog of the given sea-level density between the eye and a point;
-// the fog thins with height as exp(-y*ENV_FOG_FALLOFF)
-float hazeOpticalDepth(vec3 ro,vec3 wp,float density){
-  vec3 rd=wp-ro;
-  float eyeHeight=max(ro.y,0.0);
-  float rise=rd.y*ENV_FOG_FALLOFF; // height gained along the ray, in falloff lengths
-  float atEye=exp(-eyeHeight*ENV_FOG_FALLOFF);
-  float atPoint=exp(min(-eyeHeight*ENV_FOG_FALLOFF-rise,40.0));
-  // mean of exp(-y*falloff) along the ray; the series covers level rays, where the quotient is 0/0
-  float mean=abs(rise)<0.02?atEye*(1.0-0.5*rise+rise*rise/6.0):(atEye-atPoint)/rise;
-  return max(density*length(rd)*mean,0.0);
-}
-float hazeAmount(vec3 ro,vec3 wp){
-  return 1.0-exp(-hazeOpticalDepth(ro,wp,ENV_FOG_DENSITY));
-}
-vec3 applyHaze(vec3 col,vec3 ro,vec3 wp){
-  return mix(col,hazeColor(normalize(wp-ro)),hazeAmount(ro,wp));
-}
-#endif
-`;
-
-/* ---- clouds: one layer at 1700 m, drawn on the sky dome and casting shadows on the world ---- */
+/* ---- clouds ---- */
 // The cloud layer travels with the wind: the air at the aircraft (sim.env.wind, so gusts and the lee of
 // hills included) times a little more for the stronger wind aloft, smoothed so gusts do not show. In still
 // air (or with Wind Off) it keeps the slow drift it always had.
@@ -53,7 +16,7 @@ const CLOUD_DRIFT={
   smoothS:20,           // time constant of following a change in the wind, s
 };
 const cloudVelocity={x:CLOUD_DRIFT.stillAirMs[0],z:CLOUD_DRIFT.stillAirMs[1]};
-// Moves the clouds (U.uCloudShift) for dt seconds of frame time. Allocates nothing.
+// Moves the clouds (SHADER_CLOCK.cloudX, cloudZ) for dt seconds of frame time. Allocates nothing.
 function driftClouds(dt){
   const wind=st.wind,speed=Math.hypot(wind.x,wind.z);
   const share=clamp(speed/CLOUD_DRIFT.fullWindMs,0,1);
@@ -62,35 +25,9 @@ function driftClouds(dt){
   const follow=1-Math.exp(-dt/CLOUD_DRIFT.smoothS);
   cloudVelocity.x+=(targetX-cloudVelocity.x)*follow;
   cloudVelocity.z+=(targetZ-cloudVelocity.z)*follow;
-  U.uCloudShift.value.x+=cloudVelocity.x*dt;
-  U.uCloudShift.value.y+=cloudVelocity.z*dt;
+  SHADER_CLOCK.cloudX+=cloudVelocity.x*dt;
+  SHADER_CLOCK.cloudZ+=cloudVelocity.z*dt;
 }
-const CLOUD_GLSL=`
-#ifndef CLOUD_DEFINED
-#define CLOUD_DEFINED
-uniform sampler2D tNoise; uniform float uTime; uniform vec2 uCloudShift;
-float cloudDensity(vec2 p){
-  p-=uCloudShift;
-  return texture2D(tNoise,p*0.00011).r*0.55+texture2D(tNoise,p*0.00034+0.3).g*0.30+texture2D(tNoise,p*0.0011+0.7).b*0.15;
-}
-float cloudCover(float n){
-  return smoothstep(ENV_CLOUD_EDGE,ENV_CLOUD_EDGE+0.17,n);
-}
-// share of the direct sunlight that reaches a world position through the cloud layer
-float cloudShadow(vec3 wp){
-  vec2 p=wp.xz+ENV_CLOUD_SLANT*(1700.0-wp.y);
-  return 1.0-cloudCover(cloudDensity(p))*ENV_CLOUD_SHADOW;
-}
-#endif
-`;
-
-// all built-in materials get the haze through the fog chunks
-THREE.ShaderChunk.fog_pars_vertex='#ifdef USE_FOG\nvarying vec3 vFogWorld;\n#endif';
-THREE.ShaderChunk.fog_vertex='#ifdef USE_FOG\nvFogWorld=(vec4(mvPosition.xyz-viewMatrix[3].xyz,0.0)*viewMatrix).xyz;\n#endif';
-THREE.ShaderChunk.fog_pars_fragment='#ifdef USE_FOG\nvarying vec3 vFogWorld;\n'+FOG_GLSL+'\n#endif';
-THREE.ShaderChunk.fog_fragment='#ifdef USE_FOG\ngl_FragColor.rgb=applyHaze(gl_FragColor.rgb,cameraPosition,vFogWorld);\n#endif';
-// switches the fog chunks on; its own colour and density are not used
-scene.fog=new THREE.FogExp2(0xffffff,0.0003);
 
 /* ---- sky colours (needs FOG_GLSL and, for cloudLayer, CLOUD_GLSL) ---- */
 const SKY_RADIUS_M=30000;
@@ -134,9 +71,9 @@ vec3 skyUnderCloudDeck(vec3 c,vec3 d){
   return mix(c,deck,ENV_OVERCAST*smoothstep(0.0,0.2,d.y));
 }
 // fog denser than a clear day's haze veils the sky itself: low sky first, everything in thick fog
-vec3 skyThroughFog(vec3 c,vec3 ro,vec3 d){
+vec3 skyThroughFog(vec3 c,float fromY,vec3 d){
   if(ENV_SKY_FOG<=0.0)return c;
-  float veil=1.0-exp(-hazeOpticalDepth(ro,ro+d*${SKY_RADIUS_M.toFixed(1)},ENV_SKY_FOG));
+  float veil=1.0-exp(-hazeOpticalDepth(fromY,d*${SKY_RADIUS_M.toFixed(1)},ENV_SKY_FOG));
   return mix(c,hazeColor(d),veil);
 }
 `;
@@ -161,39 +98,37 @@ vec4 cloudLayer(vec3 ro,vec3 d){
 }
 // the sun's disc, bright enough to bloom
 vec3 sunDisc(vec3 d){
-  return ENV_SUN_COLOR*smoothstep(0.99950,0.99972,dot(d,ENV_SUN_DIR))*${POST?'60.0':'14.0'};
+  return ENV_SUN_COLOR*smoothstep(0.99950,0.99972,dot(d,ENV_SUN_DIR))*60.0;
 }
 `;
 
-/* The sky dome material. `withClouds`: the dome that is looked at; without: the plain sky that is baked
-   into the environment map, where a closed cloud deck stands in for the clouds. */
-function makeSkyMaterial(withClouds){
-  const paint=withClouds
-    ?'vec4 cl=cloudLayer(cameraPosition,d);\n  c+=sunDisc(d)*(1.0-cl.a);\n  c=mix(c,cl.rgb,cl.a);'
-    :'c=skyUnderCloudDeck(c,d);';
-  return new THREE.ShaderMaterial({
-    uniforms:{uEnv:ENV_UNIFORM,tNoise:U.tNoise,uTime:U.uTime,uCloudShift:U.uCloudShift},side:THREE.BackSide,depthWrite:false,fog:false,
-    vertexShader:`#include <common>
-#include <logdepthbuf_pars_vertex>
+/* The sky: a sheet over the whole view, at the far end of the depth range, drawn after everything solid so that only
+   the sky that shows is worked out (its clouds are the dearest pixels of the picture). The direction of each pixel
+   comes from the matrices of the pass, so it is right in the water's mirror too. */
+const skyMat=envShader('sky',{
+  blend:BABYLON.Constants.ALPHA_DISABLE,depthWrite:false, // ALPHA_DISABLE: solid, but in the queue after the solid things
+  vertex:`precision highp float;
+attribute vec3 position;
+uniform mat4 view; uniform mat4 projection;
 varying vec3 vDir;
 void main(){
-  vDir=normalize(position);
-  gl_Position=projectionMatrix*viewMatrix*(modelMatrix*vec4(position,1.0));
-#include <logdepthbuf_vertex>
+  vec3 dir=vec3(position.x/projection[0][0],position.y/projection[1][1],-1.0);
+  vDir=dir*mat3(view); // the view matrix only turns (and mirrors): its transpose turns back
+  gl_Position=vec4(position.xy,${DEPTH.reversed?'0.0':'1.0'},1.0);
 }`,
-    fragmentShader:`${FOG_GLSL}${CLOUD_GLSL}${SKY_GLSL}${SKY_CLOUDS_GLSL}
-#include <logdepthbuf_pars_fragment>
+  fragment:`precision highp float;
+${FOG_GLSL}${CLOUD_GLSL}${SKY_GLSL}${SKY_CLOUDS_GLSL}
 varying vec3 vDir;
 void main(){
-#include <logdepthbuf_fragment>
   vec3 d=normalize(vDir);
   vec3 c=skyWithSun(d);
-  ${paint}
-  c=skyThroughFog(c,cameraPosition,d);
+  vec4 cl=cloudLayer(ENV_EYE,d);
+  c+=sunDisc(d)*(1.0-cl.a);
+  c=mix(c,cl.rgb,cl.a);
+  c=skyThroughFog(c,ENV_EYE.y,d);
   gl_FragColor=vec4(c,1.0);
-#include <tonemapping_fragment>
-#include <colorspace_fragment>
-}`});
-}
-const sky=new THREE.Mesh(new THREE.SphereGeometry(SKY_RADIUS_M,48,24),makeSkyMaterial(true));
-sky.renderOrder=-1;sky.frustumCulled=false;scene.add(sky);
+}`,
+});
+const SKY_ORDER=-1000; // before every other see-through thing
+const sky=addMesh(Shape.plane(2,2),skyMat,null,{name:'sky',order:SKY_ORDER});
+sky.alwaysSelectAsActiveMesh=true;

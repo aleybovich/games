@@ -25,7 +25,7 @@ const ctx={
 };
 // The task's navigation target is the 'task' target of sim.map (js/api/map-target.js); targetPos follows whatever
 // target is shown (the task's or a feature's) for the HUD's bearing and 3D marker.
-const TASK_TARGET={x:0,y:0,z:0,label:''},SHOWN_TARGET=new THREE.Vector3();
+const TASK_TARGET={x:0,y:0,z:0,label:''},SHOWN_TARGET=new Vec3();
 function setTaskTarget(v,label){
   if(!v){SIM.map.clearTarget('task');return;}
   TASK_TARGET.x=v.x;TASK_TARGET.y=v.y||0;TASK_TARGET.z=v.z;TASK_TARGET.label=label||'';

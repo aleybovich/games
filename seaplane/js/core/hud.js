@@ -46,9 +46,9 @@ function keepBoxesRead(dt){
 }
 /* The world point p's offset from the screen's middle (markerScreenOffset), from the camera's own matrices, so that a
    point behind the camera is not mirrored. */
-const MARKER_EYE=new THREE.Vector3();
+const MARKER_EYE=new Vec3();
 function markerOffset(p,out){
-  const e=MARKER_EYE.copy(p).applyMatrix4(camera.matrixWorldInverse),m=camera.projectionMatrix.elements;
+  const e=camera.toEye(p,MARKER_EYE),m=camera.getProjectionMatrix().m;
   return markerScreenOffset(m[0]*e.x+m[8]*e.z,m[5]*e.y+m[9]*e.z,-e.z,innerWidth,innerHeight,out);
 }
 // Puts a marker element where placeMarker says (at.edge: an arrow, centred, turned toward the target; else a pin whose
@@ -62,7 +62,7 @@ const distanceText=d=>d>950?(d/1000).toFixed(1)+' km':Math.round(d)+' m';
 /* The second mark (sim.map.setMark): a pin in its own colour beside the target marker, or an arrow at the screen's
    edge. It is often the only sign of people who need help. It keeps clear of the target marker too. */
 const TARGET_MARK={off:{dx:0,dy:0,ahead:true},at:{x:0,y:0,edge:false,angleDeg:0,clear:true}};
-const MARK2={el:$('mk2'),k:$('mk2-k'),pos:null,v:new THREE.Vector3(),kind:'',w:120,h:40,
+const MARK2={el:$('mk2'),k:$('mk2-k'),pos:null,v:new Vec3(),kind:'',w:120,h:40,
   box:new Float32Array(MARKER_BOXES.box.length+4),n:0,off:{dx:0,dy:0,ahead:true},at:{x:0,y:0,edge:false,angleDeg:0,clear:true}};
 const TARGET_BOX={on:false,l:0,t:0,r:0,b:0}; // the target marker where it shows, for the second mark
 SIM.on('map:mark',m=>{MARK2.pos=m;});

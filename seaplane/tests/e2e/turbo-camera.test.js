@@ -42,13 +42,15 @@ function installTurboView() {
   // the aircraft's box in its own frame, measured once with the aircraft at the origin unrotated
   {
     const root = plane.root;
-    const p = root.position.clone(), q = root.quaternion.clone();
-    root.position.set(0, 0, 0); root.quaternion.identity(); root.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(plane.model);
-    root.position.copy(p); root.quaternion.copy(q); root.updateMatrixWorld(true);
-    for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) corners.push(new THREE.Vector3(x, y, z));
+    const p = root.position.clone(), q = root.rotationQuaternion.clone();
+    root.position.set(0, 0, 0);
+    root.rotationQuaternion.set(0, 0, 0, 1);
+    const { min, max } = window.sceneTools.box(plane.model);
+    root.position.copyFrom(p);
+    root.rotationQuaternion.copyFrom(q);
+    root.computeWorldMatrix(true);
+    for (const x of [min[0], max[0]]) for (const y of [min[1], max[1]]) for (const z of [min[2], max[2]]) corners.push([x, y, z]);
   }
-  const v = new THREE.Vector3();
   window.turboView = {
     /** Straight and level at about 91 kt, `y` m up: a minute flown first so the speed and climb have settled. */
     cruise(y, { x = 0, z = -2000, headingDeg = 0 } = {}) {
@@ -64,17 +66,17 @@ function installTurboView() {
     measure() {
       placeViewForFrame(FRAME_DT);
       const root = plane.root;
-      root.updateMatrixWorld(true);
       const W = innerWidth, H = innerHeight;
       let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
       for (const c of corners) {
-        v.copy(c).applyMatrix4(root.matrixWorld).project(camera);
+        const at = worldPointOf(root, ...c);
+        const v = window.sceneTools.project(at.x, at.y, at.z);
         const sx = (v.x * 0.5 + 0.5) * W, sy = (-v.y * 0.5 + 0.5) * H;
         minX = Math.min(minX, sx); maxX = Math.max(maxX, sx); minY = Math.min(minY, sy); maxY = Math.max(maxY, sy);
       }
-      const off = camera.position.clone().sub(root.position);
+      const off = camera.position.subtract(root.position);
       return {
-        dist: off.length(), off: off.toArray(),
+        dist: off.length(), off: off.asArray(),
         sizePx: Math.hypot(maxX - minX, maxY - minY), cx: (minX + maxX) / 2, cy: (minY + maxY) / 2,
       };
     },

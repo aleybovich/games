@@ -1,5 +1,5 @@
 // The clear sky of an hour: sun or moon direction, light and sky colours, blended between keys
-// by the sun's height. Pure: no DOM, no THREE, no sim. Nothing here allocates after set-up.
+// by the sun's height. Pure: no DOM, no BABYLON, no sim. Nothing here allocates after set-up.
 //
 // A "look" is everything the feature writes to sim.env.sky and sim.env.fog, as one flat object:
 // the fields of sim.env.sky, plus fogColor, fogDensity and fogHeightFalloff.

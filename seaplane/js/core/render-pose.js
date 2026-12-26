@@ -5,11 +5,11 @@
    aircraft, the camera that follows it and the waves (whose clock is the physics clock) move in uneven jumps.
    Instead every visual reads RENDER_POSE: the state blended between the step before and the step after the
    frame's moment. Only copies are made here: the physics state and its results are never touched. */
-const RENDER_POSE={pos:new THREE.Vector3(),q:new THREE.Quaternion(),time:0};
+const RENDER_POSE={pos:new Vec3(),q:new Quat(),time:0};
 // Farther than this between two consecutive steps is a jump (reset, rewind, a task moving the aircraft), not motion.
 const RENDER_POSE_MAX_STEP_M=5;
 
-const previousPose={pos:new THREE.Vector3(),q:new THREE.Quaternion(),time:0,valid:false};
+const previousPose={pos:new Vec3(),q:new Quat(),time:0,valid:false};
 let renderPoseAlpha=1; // where the frame lies between the previous step (0) and the latest one (1)
 
 // Called by the frame loop just before each fixed physics step.

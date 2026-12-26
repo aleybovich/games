@@ -42,9 +42,9 @@ export function install(sim) {
   const wakes = createWakeViews({ world: sim.world, env: sim.env, capacity: world.caps.wakeSamples });
   // probeSet: the points of the airframe flown that can touch things (probe-set-model.js), read every frame
   const aircraft = { x: 0, y: 0, z: 0, q: null, probeSet: probeSetFor(null) };
-  // one stand-in of every model drawn by itself (the birds' meshes are always in the scene): drawn once off
-  // screen while the game loads, so no shader is compiled when the first boat or whale comes into view
-  for (const view of [views.boat, views.ferry, views.pod, wakes]) {
+  // one stand-in of every model drawn by itself drawn while the
+  // game loads, so no shader is compiled when the first boat or whale comes into view
+  for (const view of [views.boat, views.ferry, views.pod, views.flock, wakes]) {
     for (const object of view.warmUpObjects()) sim.world.warmUp(object);
   }
   const sounds = createSounds({ soundOn: () => sim.ui.getSetting('sound') === SOUND_ON });

@@ -1,75 +1,84 @@
 'use strict';
 /* js/core/particles.js: Particle systems: spray, foam, smoke, embers. */
 /* ---- particles (spray, foam, smoke) ---- */
-/* Particles that lie on the water (the wake's foam) are large sprites drawn face-on, at one depth. The water
-   nearer the camera than a sprite's centre cut it off along a straight horizontal line (the depth of a flat sea
-   grows with the height on screen), and a wake of overlapping sprites became a stack of horizontal streaks.
-   With `onWater`, each fragment of the sprite that lies below the water as seen from the camera takes the depth
-   of the point where its view ray meets the sea, lifted ON_WATER_LIFT_M: so the water no longer cuts it, while
-   the floats and anything else in front of the sea still hide it. It writes the logarithmic depth buffer's
-   fragment depth, as three.js's own chunk does. */
+/* The game moves the particles itself (they drift with its wind, stop with its clock, are saved for a replay and put
+   back) and draws each system in one call: a square that faces the camera, drawn once per live particle.
+
+   Particles that lie on the water (`onWater`, the wake's foam) are large squares drawn face-on, at one depth. The water
+   nearer the camera than a square's middle would cut it off along a straight horizontal line, and a wake of overlapping
+   squares would become a stack of horizontal streaks. So the lower half of such a square takes the depth of the sea it
+   covers, lifted ON_WATER_LIFT_M: the water no longer cuts it, while the floats and anything else in front of the sea
+   still hide it. (Depth on screen runs straight along a flat sea, so the corners' depths are enough.) */
 const ON_WATER_LIFT_M=0.2;
+const PARTICLE_SHAPE=Shape.of([-0.5,-0.5,0, 0.5,-0.5,0, 0.5,0,0, -0.5,0,0, 0.5,0.5,0, -0.5,0.5,0],[0,1,2,0,2,3,3,2,4,3,4,5],{normals:new Float32Array(18)});
+const PARTICLE_ORDER=3;
+function particleMaterial(name,system,glows,onWater){
+  return envShader(name,{
+    blend:glows?BABYLON.Constants.ALPHA_ADD:BABYLON.Constants.ALPHA_COMBINE,depthWrite:false,
+    attributes:['position','aPos','aColor','aSize','aAlpha'],uniforms:['uLook'],
+    bind:effect=>effect.setFloat2('uLook',system.fade,system.nearM),
+    vertex:`precision highp float;
+${ENV_GLSL}
+attribute vec3 position; attribute vec3 aPos; attribute vec3 aColor; attribute float aSize; attribute float aAlpha;
+uniform mat4 view; uniform mat4 projection; uniform vec2 uLook;
+varying vec4 vColor; varying vec3 vRel; varying vec2 vAt; varying float vR;
+void main(){
+  vRel=aPos-ENV_EYE;
+  vec4 mv=view*vec4(vRel,1.0);
+  mv.xy+=position.xy*aSize;
+  vColor=vec4(aColor,aAlpha);
+  if(uLook.y>0.0)vColor.a*=smoothstep(uLook.y*0.3,uLook.y,-mv.z);
+  vAt=position.xy; vR=fract(aPos.x*0.37+aPos.z*0.73);
+  gl_Position=projection*mv;
+${onWater?`  if(position.y<=0.0){
+    vec3 up=vec3(view[0][1],view[1][1],view[2][1]);
+    float along=dot(up,mv.xyz),sea=vRel.y+${ON_WATER_LIFT_M.toFixed(2)};
+    float s=along<0.0?sea/along:2.0; // the view ray through this corner meets the lifted sea at s times its length
+    if(s>0.0&&s<1.0){vec4 at=projection*vec4(mv.xyz*s,1.0);gl_Position.z=at.z/at.w*gl_Position.w;}
+  }`:''}
+}`,
+    fragment:`precision highp float;
+${FOG_GLSL}
+uniform sampler2D tNoise; uniform vec2 uLook;
+varying vec4 vColor; varying vec3 vRel; varying vec2 vAt; varying float vR;
+void main(){
+  float n=texture2D(tNoise,vAt*0.5+0.25+vR).a;
+  float a=smoothstep(0.5,0.08,length(vAt)+(n-0.5)*0.35)*vColor.a*uLook.x;
+  if(a<0.004)discard;
+  vec3 c=vColor.rgb*(0.85+0.3*n)${glows?'':'*ENV_LIGHT'};
+  gl_FragColor=vec4(${glows?'c*(1.0-hazeAmount(vRel))':'applyHaze(c,vRel)'},a);
+}`,
+  });
+}
+// What the GPU reads of a particle: its name there, the list it is in, how many numbers.
+const PARTICLE_BUFFERS=[['aPos','pos',3],['aColor','col',3],['aSize','size',1],['aAlpha','alpha',1]];
 class Particles{
-  constructor(max,blending,{onWater=false}={}){
+  constructor(max,{glows=false,onWater=false,name='particles'}={}){
     this.max=max;this.n=0;
     // velocity of the air the particles drift in (m/s, horizontal): their drag pulls them toward it, not to a stop
     this.airX=0;this.airZ=0;
+    this.fade=1;  // the frame budget fades a system out (adaptive-resolution.js)
+    this.nearM=0; // particles closer than this to the camera fade out (m, 0: off; a cinematic's camera flying through smoke)
     this.pos=new Float32Array(max*3);this.col=new Float32Array(max*3);this.size=new Float32Array(max);this.alpha=new Float32Array(max);
     this.vel=new Float32Array(max*3);this.age=new Float32Array(max);this.life=new Float32Array(max);this.s0=new Float32Array(max);this.s1=new Float32Array(max);this.a0=new Float32Array(max);this.grav=new Float32Array(max);this.drag=new Float32Array(max);
-    const g=new THREE.BufferGeometry();
-    this.aPos=new THREE.BufferAttribute(this.pos,3).setUsage(THREE.DynamicDrawUsage);
-    this.aCol=new THREE.BufferAttribute(this.col,3).setUsage(THREE.DynamicDrawUsage);
-    this.aSize=new THREE.BufferAttribute(this.size,1).setUsage(THREE.DynamicDrawUsage);
-    this.aAlpha=new THREE.BufferAttribute(this.alpha,1).setUsage(THREE.DynamicDrawUsage);
-    g.setAttribute('position',this.aPos);g.setAttribute('aColor',this.aCol);g.setAttribute('aSize',this.aSize);g.setAttribute('aAlpha',this.aAlpha);
-    this.attributes=[this.aPos,this.aCol,this.aSize,this.aAlpha];
-    this.liveRanges=this.attributes.map(()=>({start:0,count:0})); // the part of each buffer that holds live particles
-    g.setDrawRange(0,0);this.geo=g;
-    // particles that glow (additive blending: embers) keep their colour; the others are lit by the day's light
-    const glows=blending===THREE.AdditiveBlending;
-    this.mat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending,
-      uniforms:{uScale:{value:500},uFade:{value:1},uNear:{value:0},tNoise:U.tNoise,uEnv:ENV_UNIFORM}, // uFade: the frame budget fades a system out (adaptive-resolution.js); uNear: particles closer than this to the camera fade out (m, 0: off; a cinematic's camera flying through smoke, cinematic.js)
-      vertexShader:`#include <common>
-#include <logdepthbuf_pars_vertex>
-attribute vec3 aColor; attribute float aSize; attribute float aAlpha;
-uniform float uScale; uniform float uNear;
-varying vec3 vC; varying float vA; varying vec3 vW; varying float vR;
-${onWater?'varying vec3 vMV; varying float vSize;':''}
-void main(){
-  vec4 mv=modelViewMatrix*vec4(position,1.0);
-  gl_PointSize=aSize*uScale/max(-mv.z,0.5);
-  vW=position; vC=aColor; vA=aAlpha;${onWater?' vMV=mv.xyz; vSize=aSize;':''}
-  if(uNear>0.0)vA*=smoothstep(uNear*0.3,uNear,-mv.z);
-  vR=fract(position.x*0.37+position.z*0.73);
-  gl_Position=projectionMatrix*mv;
-#include <logdepthbuf_vertex>
-}`,
-      fragmentShader:`${FOG_GLSL}
-#include <logdepthbuf_pars_fragment>
-uniform sampler2D tNoise; uniform float uFade;
-varying vec3 vC; varying float vA; varying vec3 vW; varying float vR;
-${onWater?'varying vec3 vMV; varying float vSize;':''}
-void main(){
-#include <logdepthbuf_fragment>
-${onWater?`#if defined(USE_LOGARITHMIC_DEPTH_BUFFER)
-  {
-    vec3 pb=vMV+vec3((gl_PointCoord.x-0.5)*vSize,(0.5-gl_PointCoord.y)*vSize,0.0); // this fragment on the sprite (view space)
-    vec3 up=(viewMatrix*vec4(0.0,1.0,0.0,0.0)).xyz;
-    float along=dot(up,pb),sea=dot(up,vMV)+${ON_WATER_LIFT_M.toFixed(2)};
-    float s=along<0.0?sea/along:2.0; // the view ray meets the lifted sea at s*pb
-    if(s>0.0&&s<1.0)gl_FragDepth=log2(1.0-pb.z*s)*logDepthBufFC*0.5;
+    // particles that glow (added to what is behind them: embers) keep their colour; the others are lit by the day's light
+    const mesh=this.mesh=addMesh(PARTICLE_SHAPE,particleMaterial(name,this,glows,onWater),null,{name,order:PARTICLE_ORDER});
+    mesh.alwaysSelectAsActiveMesh=true;mesh.inMirror=false;
+    this.buffers=PARTICLE_BUFFERS.map(([kind,field,stride])=>{
+      const list=this[field];
+      const buffer=new BABYLON.VertexBuffer(engine,list,kind,{updatable:true,stride,instanced:true,divisor:1});
+      mesh.setVerticesBuffer(buffer);return {buffer,list,stride};
+    });
+    this.showLive();
   }
-#endif`:''}
-  float d=length(gl_PointCoord-0.5);
-  float n=texture2D(tNoise,gl_PointCoord*0.5+vR).a;
-  float a=smoothstep(0.5,0.08,d+(n-0.5)*0.35)*vA*uFade;
-  if(a<0.004)discard;
-  vec3 c=vC*(0.85+0.3*n)${glows?'':'*ENV_LIGHT'};
-  gl_FragColor=vec4(applyHaze(c,cameraPosition,vW),a);
-#include <tonemapping_fragment>
-#include <colorspace_fragment>
-}`});
-    this.points=new THREE.Points(g,this.mat);this.points.frustumCulled=false;this.points.renderOrder=3;this.points.layers.set(1);scene.add(this.points);
+  // As many squares as there are live particles, none at all when there are none.
+  showLive(){this.mesh.forcedInstanceCount=this.n;this.mesh.isVisible=this.n>0&&this.fade>0;}
+  // One particle of no size, for sim.world.warmUp: it goes through this system's own program.
+  standIn(){
+    const mesh=addMesh(PARTICLE_SHAPE,this.mesh.material,null,{name:'standIn'});mesh.inMirror=false;
+    for(const [kind,,stride] of PARTICLE_BUFFERS)mesh.setVerticesBuffer(new BABYLON.VertexBuffer(engine,new Float32Array(stride),kind,{updatable:false,stride,instanced:true,divisor:1}));
+    mesh.forcedInstanceCount=1;
+    return mesh;
   }
   emit(x,y,z,vx,vy,vz,s0,s1,life,r,g,b,a,grav,drag){
     if(this.n>=this.max)return;const i=this.n++;
@@ -90,28 +99,19 @@ ${onWater?`#if defined(USE_LOGARITHMIC_DEPTH_BUFFER)
       this.size[i]=lerp(this.s0[i],this.s1[i],Math.sqrt(t));
       this.alpha[i]=this.a0[i]*(t<0.1?t/0.1:1)*(1-t)*(1-t*0.3);
     }
-    this.geo.setDrawRange(0,this.n);
     this.uploadLiveParticles();
   }
-  // Sends only the live particles to the GPU (nothing is drawn past them), and nothing at all when there are none:
-  // re-sending the whole buffers every frame moved about 190 KB per frame for nothing.
+  // Sends only the live particles to the GPU, and nothing at all when there are none.
   uploadLiveParticles(){
+    this.showLive();
     if(this.n===0)return;
-    const attributes=this.attributes;
-    for(let i=0;i<attributes.length;i++){
-      // one range per buffer, the same object every frame (three.js empties the list once it has sent it)
-      const a=attributes[i],range=this.liveRanges[i];
-      range.start=0;
-      range.count=this.n*a.itemSize;
-      if(a.updateRanges.length===0)a.updateRanges.push(range);
-      a.needsUpdate=true;
-    }
+    for(const {buffer,list,stride} of this.buffers)engine.updateDynamicVertexBuffer(buffer.getBuffer(),list.subarray(0,this.n*stride),0);
   }
-  clear(){this.n=0;this.geo.setDrawRange(0,0);}
+  clear(){this.n=0;this.showLive();}
   // Kills the particles past `share` of their life (the faded tops of a smoke column): room for new ones.
   cullOlderThan(share){
     for(let i=0;i<this.n;i++){if(this.age[i]>=share*this.life[i]){this.kill(i);i--;}}
-    this.geo.setDrawRange(0,this.n);
+    this.showLive();
   }
   // A copy of every live particle into `saved` (made by savedParticles()), to be put back by restoreFrom (a cinematic
   // pause, js/core/cinematic.js, plays its own particles and leaves the flight's as they were).
@@ -122,7 +122,7 @@ ${onWater?`#if defined(USE_LOGARITHMIC_DEPTH_BUFFER)
   restoreFrom(saved){
     const n=saved.n;this.n=n;this.airX=saved.airX;this.airZ=saved.airZ;
     for(const k of PARTICLE_FIELDS)this[k].set(saved[k].subarray(0,n*PARTICLE_FIELD_SIZE[k]));
-    this.geo.setDrawRange(0,n);this.uploadLiveParticles();
+    this.uploadLiveParticles();
   }
   savedParticles(){
     const saved={n:0,airX:0,airZ:0};
@@ -133,7 +133,7 @@ ${onWater?`#if defined(USE_LOGARITHMIC_DEPTH_BUFFER)
 // What a particle is made of, and how many numbers each field holds per particle.
 const PARTICLE_FIELD_SIZE={pos:3,vel:3,col:3,size:1,alpha:1,age:1,life:1,s0:1,s1:1,a0:1,grav:1,drag:1};
 const PARTICLE_FIELDS=Object.keys(PARTICLE_FIELD_SIZE);
-const spray=new Particles(2600,THREE.NormalBlending);
-const foam=new Particles(2000,THREE.NormalBlending,{onWater:true});
-const smoke=new Particles(900,THREE.NormalBlending);
-const embers=new Particles(500,THREE.AdditiveBlending); // the drop replay's flames share it with the fires' sparks
+const spray=new Particles(2600,{name:'spray'});
+const foam=new Particles(2000,{name:'foam',onWater:true});
+const smoke=new Particles(900,{name:'smoke'});
+const embers=new Particles(500,{name:'embers',glows:true}); // the drop replay's flames share it with the fires' sparks

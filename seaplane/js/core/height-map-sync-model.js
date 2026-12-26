@@ -1,5 +1,5 @@
 'use strict';
-/* js/core/height-map-sync-model.js: when the water's height map goes to the GPU, pure logic (no DOM, no THREE, no sim;
+/* js/core/height-map-sync-model.js: when the water's height map goes to the GPU, pure logic (no DOM, no BABYLON, no sim;
    unit-tested in Node). Wired in by js/core/chunks.js.
 
    The water shader reads terrain heights (the water's depth, the shore foam, the wind shelter) from one texture that

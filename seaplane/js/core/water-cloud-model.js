@@ -1,5 +1,5 @@
 'use strict';
-/* js/core/water-cloud-model.js: how the water bomber's load looks in the air, pure logic (no DOM, no THREE; unit-tested
+/* js/core/water-cloud-model.js: how the water bomber's load looks in the air, pure logic (no DOM, no BABYLON; unit-tested
    in Node). The drop model (water-drop-model.js) answers where the load as a whole is and where it lands; this answers
    where each part of it is, so that it can be drawn like the real thing (ARCHITECTURE 4.23, "The water"):
 

@@ -1,6 +1,6 @@
 // The speeds this aircraft should fly, for its flaps and mass: the stall, the slowest safe speed, the final
 // approach and the touchdown. All grow with the square root of the mass, like the stall (lift = weight).
-// Pure: no DOM, no THREE, no sim.
+// Pure: no DOM, no BABYLON, no sim.
 import {
   APPROACH_SPEED_KT,
   CLIMB_SPEED_KT,

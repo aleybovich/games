@@ -207,11 +207,7 @@ test('a fuel leak on open water: CALL MECHANIC brings his launch, he mends it an
   await game.evaluate(() => window.SeaplaneSim.ui.pressAction());
   await game.advance(0.5);
   const coming = await game.evaluate(() => {
-    let launch = null;
-    scene.traverse(object => { /* global scene */
-      if (object.name === 'mechanic-launch') launch = object;
-    });
-    return { launch: !!launch, mark: window.SeaplaneSim.map.mark() };
+    return { launch: window.sceneTools.named('mechanic-launch').length > 0, mark: window.SeaplaneSim.map.mark() };
   });
   assert.equal(coming.launch, true, 'his launch is on the water');
   assert.equal(coming.mark.kind, 'help', 'and on the map, in pale blue');
