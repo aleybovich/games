@@ -1,9 +1,11 @@
 // Tests of the street grid: its two frames, the direction a quarter takes from roads and towns, and distances.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { xToLon, zToLat } from '../../js/model/geo.js';
+import { readFileSync } from 'node:fs';
+import { xToLon, zToLat, HALF_W_M, HALF_H_M } from '../../js/model/geo.js';
+import { TOWNS } from '../../js/model/places.js';
 import {
-  QUARTER_M, BLOCK_M, STREET_M, ROADWAY_HALF_M, TURN_STEPS, TURN_RAD, gridU, gridV, worldX, worldZ, blockOf, streetDistance, createStreets,
+  QUARTER_M, BLOCK_M, STREET_M, ROADWAY_HALF_M, TURN_STEPS, TURN_RAD, TURN_COS_SIN, gridU, gridV, worldX, worldZ, blockOf, streetDistance, createStreets,
 } from '../../js/model/streets.js';
 
 const near = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) <= eps, `${a} is not within ${eps} of ${b}`);
@@ -128,4 +130,47 @@ test('the bytes for the ground hold the same directions as turnAt, row by row fr
     const x = (i - bytes.width / 2 + 0.5) * QUARTER_M, z = (j - bytes.height / 2 + 0.5) * QUARTER_M;
     assert.equal(bytes.data[j * bytes.width + i], streets.turnAt(x, z), `quarter ${i}, ${j}`);
   }
+});
+
+test('the ground\'s shader, doing its sums in 32 bits, finds the model\'s streets all over the real map', () => {
+  // terrain.js, where it paints a town: which quarter, that quarter's direction from the picture of bytes, the
+  // point in the grid's own axes, the distance to the nearest street's middle line. Every step rounded to 32 bits.
+  const lines = JSON.parse(readFileSync(new URL('../../data/lines.json', import.meta.url), 'utf8'));
+  const streets = createStreets(lines, TOWNS);
+  const bytes = streets.turnBytes();
+  const f = Math.fround;
+  const table = TURN_COS_SIN.map(([cos, sin]) => [f(Number(cos)), f(Number(sin))]);
+  const clampTo = (value, most) => Math.max(0, Math.min(most, value));
+  function shaderStreet(x, z) {
+    const X = f(x), Z = f(z);
+    const i = clampTo(Math.floor(f(X / QUARTER_M)) + bytes.width / 2, bytes.width - 1);
+    const j = clampTo(Math.floor(f(Z / QUARTER_M)) + bytes.height / 2, bytes.height - 1);
+    const turn = bytes.data[j * bytes.width + i];
+    const [cos, sin] = table[turn];
+    const u = f(f(X * cos) + f(Z * sin)), v = f(f(X * f(-sin)) + f(Z * cos));
+    const off = along => Math.abs(f(along - f(Math.floor(f(f(along / BLOCK_M) + 0.5)) * BLOCK_M)));
+    return { turn, distance: Math.min(off(u), off(v)) };
+  }
+  const points = [];
+  let seed = 1;
+  const random = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; };
+  // anywhere on the map, both sides of its origin
+  for (let k = 0; k < 4000; k++) points.push([(random() * 2 - 1) * (HALF_W_M - 2000), (random() * 2 - 1) * (HALF_H_M - 2000)]);
+  // and close to the lines where one quarter ends and the next begins, either side, far from the origin and near it
+  for (let k = 0; k < 2000; k++) {
+    const beside = [0.05, 0.5, 3, 40][k & 3] * (k & 4 ? 1 : -1);
+    const edgeIn = half => Math.round((random() * 2 - 1) * (half - 3000) / QUARTER_M) * QUARTER_M + beside;
+    const anywhereIn = half => (random() * 2 - 1) * (half - 3000);
+    points.push(k & 8 ? [edgeIn(HALF_W_M), anywhereIn(HALF_H_M)] : [anywhereIn(HALF_W_M), edgeIn(HALF_H_M)]);
+  }
+  let otherWay = 0, worst = 0, negative = 0;
+  for (const [x, z] of points) {
+    const shader = shaderStreet(x, z);
+    if (shader.turn !== streets.turnAt(x, z)) { otherWay++; continue; }
+    worst = Math.max(worst, Math.abs(shader.distance - streets.toStreet(x, z)));
+    if (x < 0 && z < 0) negative++;
+  }
+  assert.ok(negative > 1000);
+  assert.equal(otherWay, 0, 'points where the shader takes another quarter\'s direction');
+  assert.ok(worst < 0.03, `the shader's street is ${(worst * 100).toFixed(1)} cm from the model's at worst`);
 });

@@ -2,7 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { xToLon, zToLat } from '../../js/model/geo.js';
-import { COVER } from '../../js/model/mapdata.js';
+import { readFileSync } from 'node:fs';
+import { COVER, createMapData } from '../../js/model/mapdata.js';
+import { loadPictures } from './map-pictures.mjs';
 import {
   QUARTER_M, BLOCK_M, STREET_M, gridU, gridV, worldX, worldZ, blockOf, createStreets,
 } from '../../js/model/streets.js';
@@ -282,6 +284,23 @@ test('every landmark of the real map names a kind of building', async () => {
   const { LANDMARKS } = await import('../../js/model/places.js');
   assert.ok(LANDMARKS.length >= 6);
   for (const mark of LANDMARKS) assert.ok(KIND[mark.kind] >= 0 && SPEC[KIND[mark.kind]].far, `${mark.name}: ${mark.kind}`);
+});
+
+test('on the real map, with its real roads, every landmark stands, alone in its block', async () => {
+  const { LANDMARKS, TOWNS, ASSETS } = await import('../../js/model/places.js');
+  const lines = JSON.parse(readFileSync(new URL('../../data/lines.json', import.meta.url), 'utf8'));
+  const map = createMapData(loadPictures(), lines);
+  const streets = createStreets(lines, TOWNS);
+  const town = createTown({ map, streets, towns: TOWNS, assets: ASSETS, landmarks: LANDMARKS });
+  assert.equal(LANDMARKS.length, 10);
+  for (const mark of LANDMARKS) {
+    const turn = streets.turnAt(mark.x, mark.z);
+    const rec = town.blockAt(turn, blockOf(gridU(turn, mark.x, mark.z)), blockOf(gridV(turn, mark.x, mark.z)));
+    assert.equal(rec.n, 1, `${mark.name}: ${rec.n} buildings in its block`);
+    assert.equal(rec.kind[0], KIND[mark.kind], `${mark.name} is a ${SPEC[rec.kind[0]].name}`);
+    assert.ok(Math.hypot(rec.x_[0] - mark.x, rec.z_[0] - mark.z) < BLOCK_M, `${mark.name} stands where the map says`);
+    assert.ok(!map.isWater(rec.x_[0], rec.z_[0]), `${mark.name} stands in water`);
+  }
 });
 
 test('occupied knows the walls and the roadway, and leaves yards free', () => {

@@ -24,6 +24,14 @@ const QUARTERS_X = Math.ceil(HALF_W_M / QUARTER_M) * 2, QUARTERS_Z = Math.ceil(H
 const COS = [], SIN = [];
 for (let t = 0; t < TURN_STEPS; t++) { COS.push(Math.cos(t * TURN_RAD)); SIN.push(Math.sin(t * TURN_RAD)); }
 
+/**
+ * Each direction's cosine and sine written out to nine places: the numbers the ground's shader is given
+ * (terrain.js), which does these sums in 32 bits. They are written, not worked out on the graphics chip, because
+ * the grid is measured from the map's origin, up to 130 km away, where a chip's own cosine, a little off, would
+ * move a street by metres.
+ */
+export const TURN_COS_SIN = COS.map((cos, turn) => [cos.toFixed(9), SIN[turn].toFixed(9)]);
+
 /** Along the streets of a grid turned `turn` steps: u runs along one set of streets, v along the other. */
 export const gridU = (turn, x, z) => x * COS[turn] + z * SIN[turn];
 export const gridV = (turn, x, z) => -x * SIN[turn] + z * COS[turn];

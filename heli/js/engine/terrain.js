@@ -14,7 +14,7 @@ import {
   RAIL_GAUGE_HALF_M, ROADSIDE_M, ROADSIDE_HALF_M, ROADSIDE_CHUNK_M, ROADSIDE_SHARE, ROADS_GLSL,
 } from '../model/roads.js';
 import { BELT_HALF_M, BELT_WEST_MIN, BELT_NORTH_MIN, BELT_TREE_M, HASH_SIZE, SEAM_HALF_M, PIVOT_RADIUS, PATTERN_GLSL } from '../model/pattern.js';
-import { QUARTER_M, BLOCK_M, STREET_M, ROADWAY_HALF_M, TURN_STEPS, TURN_RAD } from '../model/streets.js';
+import { QUARTER_M, BLOCK_M, STREET_M, ROADWAY_HALF_M, TURN_STEPS, TURN_COS_SIN } from '../model/streets.js';
 
 const LEVELS = { high: { cells: 128, finestM: 5, count: 10 }, low: { cells: 64, finestM: 10, count: 9 } };
 const MORPH_START_CELLS = 10;     // from this many cells inside a ring's edge its odd vertices slide onto the even ones
@@ -28,7 +28,7 @@ const LAMP_STEP_M = 26;                // a street lamp this often along each st
 const LAMP_KERB_M = 4.2;               // and this far from the street's middle line
 const LAMP_GLOW_M2 = 8.1, LAMP_LIGHT_M2 = 6.5;    // a lamp's pool of light: its size, and how much light is in it
 const LAMPS_LIT = 180;                 // of 256 lamps, this many burn
-const STREET_TURNS = Array.from({ length: TURN_STEPS }, (unused, t) => `vec2(${Math.cos(t * TURN_RAD).toFixed(9)},${Math.sin(t * TURN_RAD).toFixed(9)})`).join(',');
+const STREET_TURNS = TURN_COS_SIN.map(([cos, sin]) => `vec2(${cos},${sin})`).join(',');
 const groundDetail = { value: 1 };     // the shader's uDetail, shared by every ring
 let levelSpec = null;
 const float = v => (Number.isInteger(v) ? v.toFixed(1) : String(v));
@@ -81,8 +81,8 @@ ${ROADS_GLSL}
 vec4 H(vec2 cell){return textureLod(tHash,(cell+0.5)/${float(HASH_SIZE)},0.0);}
 // one noise picture laid down twice, the second time turned and at another size: neither grid of repeats survives
 const mat2 TURN=mat2(0.788,0.616,-0.616,0.788);
-// the directions a town's streets can run in, as (cosine, sine), written out: the grid is measured from the map's
-// origin, up to 130 km away, where a chip's own cosine, a little off, would move a street by metres
+// the directions a town's streets can run in, as (cosine, sine), written out (model/streets.js TURN_COS_SIN; a
+// unit test does the sums below in 32 bits with these numbers and finds the model's streets)
 const vec2 STREET_TURN[${TURN_STEPS}]=vec2[${TURN_STEPS}](${STREET_TURNS});
 vec4 twice(vec2 p,float a,float b){
   return clamp((texture2D(tNoise,p/a)+texture2D(tNoise,TURN*p/b+0.37)-1.0)*0.72+0.5,0.0,1.0);
