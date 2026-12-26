@@ -369,10 +369,12 @@ const deltaBoats = {
   defended: [],
   objectives: ['Sink the assault boats (no more than ' + BOATS_MAY_LAND + ' may land)'],
   setup(state, map) {
-    spawnUnit(state, map, { kind: 'strela', ...at(46.5144, 32.5255), headingDeg: 330 });
+    // (both stand in the open beside Hola Prystan, with a view north over the channels: among its houses they
+    // could neither see nor be seen)
+    spawnUnit(state, map, { kind: 'strela', ...at(46.5098, 32.5317), headingDeg: 330 });
     spawnUnit(state, map, { kind: 'manpads', ...at(46.5314, 32.5713), headingDeg: 0 });
     spawnUnit(state, map, { kind: 'manpads', ...at(46.5332, 32.6276), headingDeg: 0 });
-    spawnUnit(state, map, { kind: 'zu23', ...at(46.5269, 32.5425), headingDeg: 340 });
+    spawnUnit(state, map, { kind: 'zu23', ...at(46.5327, 32.5557), headingDeg: 340 });
     spawnBoats(state, map, BOATS_WEST, 3);
   },
   waves: [

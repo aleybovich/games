@@ -5,9 +5,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { map, world, quietSim, findBuilding, runAt, odesa, mykolaiv } from './solid-find.mjs';
 import { airborne, addEnemy, run, ofType, idle } from './sim-helpers.mjs';
-import { stepSim, createSim } from '../../js/model/sim.js';
+import { stepSim, createSim, MISSIONS } from '../../js/model/sim.js';
 import { killEntity } from '../../js/model/weapons.js';
-import { GROUND, HELI, SOLID, STEP_S, ROCKET, LOAD, SAM } from '../../js/model/config.js';
+import { GROUND, HELI, SOLID, STEP_S, ROCKET, LOAD, SAM, TARGET } from '../../js/model/config.js';
 import { clamp } from '../../js/model/rng.js';
 import { clearSight, blastSolids, ruinReachM, hitAsset, solidLine } from '../../js/model/obstacles.js';
 import { createHistory, record, restore, poseAt } from '../../js/model/rewind.js';
@@ -128,6 +128,59 @@ test('a block hides whoever is close behind it from far away as well: 5 km and 1
     assert.equal(hiddenBack, cases, `${far} m, eye ${eye} m: and the same asked from the other end`);
     assert.equal(farHidden, farCases, `${far} m: what stands behind a block far from the helicopter is hidden too (${farHidden} of ${farCases})`);
   }
+});
+
+test('the automatic choice passes over what is behind a wall for what can be seen, and the state says when the marked target is hidden', () => {
+  const { state, heli, beyond } = hoverAtBlock();
+  state.options.threats = 'real';
+  const spot = beyond(30);
+  const hiddenGun = addEnemy(state, map, 'zu23', spot.x, spot.z);
+  hiddenGun.missiles = 0; hiddenGun.ammo = 0;
+  // alone, the hidden gun is marked all the same (an empty sight helps nobody), and it is known to be hidden
+  run(state, map, 1);
+  assert.equal(heli.targetId, hiddenGun.id);
+  assert.equal(heli.targetHidden, true, 'the state says the marked target is out of sight');
+  assert.equal(heli.lock, 0, 'and no lock grows on it');
+  // a harmless truck in plain sight, further off and off the nose: the choice goes to it, armed or not
+  const side = { x: heli.x + Math.cos(heli.yaw) * 60 + Math.sin(heli.yaw) * 20, z: heli.z + Math.sin(heli.yaw) * 60 - Math.cos(heli.yaw) * 20 };
+  const up = [0, 20, 40, 60, 90].find(more => clearSight(state, map, heli.x, heli.y + more, heli.z, side.x, map.heightAt(side.x, side.z) + 3, side.z)
+    && !clearSight(state, map, heli.x, heli.y + more, heli.z, hiddenGun.x, hiddenGun.y + 3, hiddenGun.z));
+  assert.ok(up !== undefined, 'found a height from which the truck is seen and the gun is not');
+  heli.y += up;
+  const truck = addEnemy(state, map, 'truck', side.x, side.z);
+  const hold = heli.y;
+  run(state, map, TARGET.HIDDEN_KEEP_S + 1.5, input => { input.lift = clamp((hold - heli.y) / 4, -1, 1); });
+  assert.equal(heli.targetId, truck.id, 'the truck in plain sight is chosen over the gun behind the block');
+  assert.equal(heli.targetHidden, false);
+  // from high over the roofs the gun is in sight too, and being armed it comes first again
+  heli.y = block.top + 400;
+  const high = heli.y;
+  run(state, map, 2, input => { input.lift = clamp((high - heli.y) / 4, -1, 1); });
+  assert.equal(heli.targetId, hiddenGun.id, 'seen, the armed one comes first');
+  assert.equal(heli.targetHidden, false);
+});
+
+test('no mission stands its air defence among houses: walls hide each unit from less than half of where the ground lets it be seen', () => {
+  let units = 0;
+  for (const mission of MISSIONS) {
+    const state = createSim(map, mission.id, { seed: 2, threats: 'real' });
+    const heli = state.heli;
+    for (const ent of state.ents) {
+      if (ent.cls === 'air' || !GROUND[ent.kind] || !(GROUND[ent.kind].sam || GROUND[ent.kind].gunRangeM)) continue;
+      units++;
+      let ground = 0, seen = 0;
+      for (let k = 0; k < 36; k++) for (const far of [2000, 3000, 4000]) {
+        const turn = k / 36 * Math.PI * 2;
+        heli.x = ent.x + Math.sin(turn) * far; heli.z = ent.z - Math.cos(turn) * far;
+        heli.y = map.heightAt(heli.x, heli.z) + 22;
+        if (!map.lineOfSight(heli.x, heli.y, heli.z, ent.x, ent.y + 5, ent.z)) continue;
+        ground++;
+        if (clearSight(state, map, heli.x, heli.y, heli.z, ent.x, ent.y + 5, ent.z)) seen++;
+      }
+      assert.ok(ground > 30 && seen > ground * 0.5, `${mission.id}: the ${ent.kind} at ${Math.round(ent.x)}, ${Math.round(ent.z)} is seen from ${seen} of ${ground} places round it`);
+    }
+  }
+  assert.ok(units >= 8, `there are units to look at (${units})`);
 });
 
 test('an aircraft shot down over a block burns the block it falls on', () => {

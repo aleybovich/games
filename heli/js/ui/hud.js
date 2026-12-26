@@ -683,9 +683,12 @@ function paintTarget(L, sim, project, time) {
   }
   // under the box: the missile's lock as it closes, and what can be fired now. These words move too when the place
   // is taken: over the box, beside it, or under the name wherever that went
-  const locking = !locked && !!heli.lockKind && heli.lock > 0.005;
-  const stateTall = ((locked ? 14 : locking ? 12 : 0) + (inRange ? 12 : 0)) * labelZoom;
-  const stateWide = wordsWidth(12), under = clamp(x - stateWide / 2, 4, L.W - 4 - stateWide);
+  // (a target behind the ground or a wall cannot be locked: the words say why nothing is happening)
+  const hidden = !locked && !!heli.targetHidden;
+  const locking = !locked && !hidden && !!heli.lockKind && heli.lock > 0.005;
+  const gunReach = inRange && !hidden;       // (nor does the gun reach through a wall)
+  const stateTall = ((locked ? 14 : locking || hidden ? 12 : 0) + (gunReach ? 12 : 0)) * labelZoom;
+  const stateWide = wordsWidth(hidden ? 17 : 12), under = clamp(x - stateWide / 2, 4, L.W - 4 - stateWide);
   const stated = stateTall > 0 && (trySpot(L, under, y + reach + 4, stateWide, stateTall + 2) || trySpot(L, under, y - reach - 6 - stateTall, stateWide, stateTall + 2)
     || trySpot(L, x + reach + 8, y - stateTall / 2, stateWide, stateTall + 2) || trySpot(L, x - reach - 8 - stateWide, y - stateTall / 2, stateWide, stateTall + 2)
     || (named && trySpot(L, clamp(align === 'left' ? nameLeft : align === 'right' ? nameLeft + wide - stateWide : nameLeft + wide / 2 - stateWide / 2, 4, L.W - 4 - stateWide),
@@ -693,7 +696,7 @@ function paintTarget(L, sim, project, time) {
   let lockSide = 0;                    // where the lock's words went: -1 over the box, 1 under it
   if (stated) {                        // (nowhere free: the bracket and the diamond say it without words)
     const off = spot.y + stateTall / 2 - y;
-    if ((locked || locking) && Math.abs(off) >= reach) lockSide = Math.sign(off);
+    if ((locked || locking || hidden) && Math.abs(off) >= reach) lockSide = Math.sign(off);
     const sx = spot.x + stateWide / 2;
     let sy = spot.y + 10 * labelZoom;
     if (locked) {
@@ -702,8 +705,11 @@ function paintTarget(L, sim, project, time) {
     } else if (locking) {
       label(memo(17, Math.round(heli.lock * 100), asLocking), sx, sy, C.amber, F.small, 'center');
       sy += 12 * labelZoom;
+    } else if (hidden) {
+      label('NO LINE OF SIGHT', sx, sy, C.amber, F.small, 'center');
+      sy += 12 * labelZoom;
     }
-    if (inRange) label('IN RANGE', sx, sy, C.hud, F.small, 'center');
+    if (gunReach) label('IN RANGE', sx, sy, C.hud, F.small, 'center');
   }
   if (leadOn) nameLead(L, leadX, leadY, inRange ? C.hud : C.dim, lockSide);
 }

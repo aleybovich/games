@@ -203,6 +203,10 @@ export const TARGET = {
   THREAT_BONUS_M: 1500,          // something that can shoot at us counts this much nearer
   STRIKE_BONUS_M: 600,           // so does something carrying a warhead
   STICKY_M: 900,                 // the present target is kept unless another beats it by this much
+  HIDDEN_M: 30000,               // one behind the ground or a wall counts this much further away (more than range and angle together
+                                 // can come to: it cannot be locked or shot, so whatever can be seen goes before it)
+  HIDDEN_KEEP_S: 3,              // (the present target, once it has been out of sight this long: a house passing between is not a reason to let go)
+  SIGHT_EVERY_S: 0.1,            // how often the marked target is looked for
   RETHINK_S: 0.25,
   MANUAL_S: 12,                  // after the player picks a target the automatic choice keeps out this long
 };

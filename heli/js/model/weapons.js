@@ -169,21 +169,41 @@ function targetScore(state, heli, ent) {
   else if (ent.cls === 'air' && AIR[ent.kind].warheadKg > 0) score -= TARGET.STRIKE_BONUS_M;
   return score;
 }
-function bestTarget(state) {
-  const heli = state.heli, ents = state.ents;
-  let best = 0, bestScore = Infinity;
-  for (let i = 0; i < ents.length; i++) {
-    const ent = ents[i];
-    if (!isCandidate(heli, ent)) continue;
-    let score = targetScore(state, heli, ent);
-    if (ent.id === heli.targetId) score -= TARGET.STICKY_M;
-    if (score < bestScore) {
-      bestScore = score;
-      best = ent.id;
-    }
-  }
-  return best;
+/** True when the ground or a wall stands between the helicopter and this target. */
+function hiddenFrom(state, map, ent) {
+  const heli = state.heli;
+  return !clearSight(state, map, heli.x, heli.y, heli.z, ent.x, ent.y + DEFENCE.UNIT_TOP_M, ent.z);
 }
+/**
+ * The automatic choice. A target that cannot be seen from here counts TARGET.HIDDEN_M further away: what is behind
+ * a wall cannot be locked or shot, however dangerous it is. (Sight is asked only of whoever would win: the best
+ * is found, and if it is hidden it takes the penalty and the best is found again.) The present target keeps its
+ * place through a few seconds out of sight: see stepLock.
+ */
+function bestTarget(state, map) {
+  const heli = state.heli, ents = state.ents;
+  hiddenIds.length = 0;
+  for (;;) {
+    let best = null, bestScore = Infinity;
+    for (let i = 0; i < ents.length; i++) {
+      const ent = ents[i];
+      if (!isCandidate(heli, ent)) continue;
+      let score = targetScore(state, heli, ent);
+      if (ent.id === heli.targetId) score -= TARGET.STICKY_M;
+      if (hiddenIds.includes(ent.id)) score += TARGET.HIDDEN_M;
+      if (score < bestScore) {
+        bestScore = score;
+        best = ent;
+      }
+    }
+    if (!best) return 0;
+    if (hiddenIds.includes(best.id)) return best.id;         // hidden, and still the best there is
+    const hidden = best.id === heli.targetId ? heli.hiddenT > TARGET.HIDDEN_KEEP_S : hiddenFrom(state, map, best);
+    if (!hidden) return best.id;
+    hiddenIds.push(best.id);
+  }
+}
+const hiddenIds = [];
 /** The next target after the present one, in order of score; round to the best after the worst. */
 function nextTarget(state) {
   const heli = state.heli, ents = state.ents;
@@ -210,6 +230,9 @@ function setTarget(heli, id) {
   heli.targetId = id;
   heli.lock = 0;
   heli.lockKind = '';
+  heli.targetHidden = false;
+  heli.hiddenT = 0;
+  heli.sightT = 0;
 }
 function cycleTarget(state) {
   const heli = state.heli;
@@ -217,7 +240,7 @@ function cycleTarget(state) {
   heli.autoTarget = false;
   heli.autoTargetT = TARGET.MANUAL_S;
 }
-function keepTarget(state, dt) {
+function keepTarget(state, map, dt) {
   const heli = state.heli;
   if (heli.autoTargetT > 0) {
     heli.autoTargetT -= dt;
@@ -231,7 +254,7 @@ function keepTarget(state, dt) {
   heli.targetT -= dt;
   if (heli.targetT > 0 && heli.targetId) return;
   heli.targetT = TARGET.RETHINK_S;
-  setTarget(heli, bestTarget(state));
+  setTarget(heli, bestTarget(state, map));
 }
 
 // ---- the missile lock -------------------------------------------------------------------------------------------
@@ -256,16 +279,29 @@ function lockHolds(state, ent, map, kind) {
     if (heli.atgm <= 0 || off > ATGM.TRACK_CONE_RAD) return false;
     if (range < ATGM.MIN_RANGE_M || range > ATGM.MAX_RANGE_M) return false;
   }
-  return clearSight(state, map, heli.x, heli.y, heli.z, ent.x, ent.y + DEFENCE.UNIT_TOP_M, ent.z);
+  return !heli.targetHidden;
 }
+/**
+ * The lock on the marked target, and whether it can be seen at all (heli.targetHidden, looked at every
+ * TARGET.SIGHT_EVERY_S; hiddenT: for how long it has not been): the bracket says so, and the automatic choice
+ * lets go of a target that stays out of sight.
+ */
 function stepLock(state, map, dt) {
   const heli = state.heli;
   const ent = heli.targetId ? entityById(state, heli.targetId) : null;
   if (!ent || heli.landed) {
     heli.lock = 0;
     heli.lockKind = '';
+    heli.targetHidden = false;
+    heli.hiddenT = 0;
     return;
   }
+  heli.sightT -= dt;
+  if (heli.sightT <= 0) {
+    heli.sightT = TARGET.SIGHT_EVERY_S;
+    heli.targetHidden = hiddenFrom(state, map, ent);
+  }
+  heli.hiddenT = heli.targetHidden ? heli.hiddenT + dt : 0;
   const kind = missileFor(ent, map);
   if (kind !== heli.lockKind) {
     heli.lockKind = kind;
@@ -687,7 +723,7 @@ export function stepWeapons(state, map, input, dt) {
   }
   const commands = input.cmd;
   for (let i = 0; i < commands.length; i++) if (commands[i] === 'target') cycleTarget(state);
-  keepTarget(state, dt);
+  keepTarget(state, map, dt);
   stepLock(state, map, dt);
   stepGun(state, map, input, dt);
   if (heli.landed) return;

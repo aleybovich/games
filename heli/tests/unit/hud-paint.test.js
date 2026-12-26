@@ -318,6 +318,12 @@ test('the gun\'s circle is named GUN on a marked target, and without a target no
     word = gunWord(noted);
     const gunOff = word ? word.y + word.h / 2 - circle.y : 0;       // (beside the circle is on neither side)
     if (locking && Math.abs(gunOff) > 10) assert.ok(Math.sign(gunOff) !== Math.sign(locking.y - circle.y), `${screen.W}x${screen.H}: GUN and LOCKING stand on one side of the target`);
+    // the marked target behind a wall: NO LINE OF SIGHT stands where LOCKING did, and nothing says the gun reaches
+    Object.assign(scene.heli, { lock: 0, lockKind: 'aam', targetHidden: true });
+    noted = paint(scene);
+    const blind = noted.words.find(other => other.str === 'NO LINE OF SIGHT');
+    assert.ok(blind, `${screen.W}x${screen.H}: the bracket says the target is hidden`);
+    assert.ok(!noted.words.some(other => other.str === 'IN RANGE' || other.str.startsWith('LOCKING')), 'and neither LOCKING nor IN RANGE with it');
     // the same from dead astern of a drone that keeps its course: the circle is on the drone, inside its bracket
     scene = cruise(screen);
     target = drone(scene.sim, 'geran2', around(scene.heli, 900, 0, 70));

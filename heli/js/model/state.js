@@ -8,6 +8,7 @@ import { HELI, LOAD } from './config.js';
  *   speed        along the nose, m/s (negative: backing). vs: vertical speed, m/s. pitch, roll: what the eye sees, rad.
  *   agl          height of the wheels over the ground or water, m.
  *   rotor        0 (stopped) .. 1 (flight speed). landed: standing on the ground. baseId: the base it stands on, or null.
+ *   targetHidden the ground or a wall stands between the helicopter and its target; hiddenT: for how many seconds; sightT: the clock of that look.
  *   targetId     the entity the weapons look at, or 0. lock: 0..1 how far the missile lock has got; lockKind 'aam' | 'atgm' | ''.
  *   gunHeat      0..1; the gun stops at 1 until it cools below 0.6.
  *   flareCover   seconds of flare protection left.
@@ -21,7 +22,7 @@ export function newHeli() {
     gun: LOAD.GUN_ROUNDS, aam: LOAD.AAM, atgm: LOAD.ATGM, rockets: LOAD.ROCKETS, flares: LOAD.FLARES,
     gunHeat: 0, gunJam: false, firing: false,
     gunCd: 0, missileCd: 0, rocketCd: 0, flareCd: 0, flareCover: 0,
-    targetId: 0, lock: 0, lockKind: '', autoTarget: true,
+    targetId: 0, lock: 0, lockKind: '', autoTarget: true, targetHidden: false, hiddenT: 0, sightT: 0,
     turretYaw: 0, turretPitch: 0,
     warn: { radar: 0, missiles: 0, bearing: 0 },
     service: 0,
