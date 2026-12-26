@@ -49,7 +49,7 @@ export const GOVERNOR = {
   AWAY_MS: 2000,                  // away this long, and what the seconds before it showed is forgotten
   HITCH: 3,                       // a frame over this many budgets is a hitch: the first in a second is set aside
   RETRY_MS: 30000, RETRY_MAX_MS: 600000,
-  BUSY_WAIT_MS: 3000,             // a step down waits this long at most for the pilot's hands to be free
+  BUSY_WAIT_MS: 3000,             // a step down waits this long at most for the pilot's hands to be free, once for a run of steps
   LOCKED: 0.9,                    // "nearly every frame slow": the share that calls for the frames with nothing drawn
   PROBE_BLANKS: 5,                // frames not drawn; the last four are timed
   PROBE_EVERY_MS: 20000,
@@ -368,7 +368,10 @@ function closeWindow(g, busy) {
       g.downWaitMs += GOVERNOR.WINDOW_MS;
       return 0;
     }
-    return stepDown(g);
+    const change = stepDown(g);
+    // in a fight that goes on the wait is served once, not again before every step (a holding second ends it)
+    if (busy) g.downWaitMs = GOVERNOR.BUSY_WAIT_MS;
+    return change;
   }
   const roomy = g.roomyRun >= GOVERNOR.UP_WINDOWS_ROOMY;
   const up = (g.holdRun >= GOVERNOR.UP_WINDOWS || roomy) && g.level < g.max && !capped(g) && g.clockMs >= g.barredUntilMs[g.level + 1];

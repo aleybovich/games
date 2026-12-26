@@ -389,6 +389,28 @@ test('a change waits for the pilot\'s hands: up for as long as it takes, down fo
   const first = log.changes[0].t;
   assert.ok(first > 5000 && first < 9000, `down after ${Math.round(first)} ms`);
 });
+test('in a fight that goes on, the wait is served once: five steps down take about fifteen seconds, not thirty', () => {
+  for (const ms of [33, 50]) {
+    const g = createGovernor({ levels: LEVELS, level: 7 });
+    const log = feed(g, (i, gov) => (gov.blank || gov.level < 3 ? 17 : ms), 60, true);
+    assert.equal(g.level, 2);
+    const times = log.changes.map(change => change.t / 1000);
+    assert.equal(times.length, 5);
+    assert.ok(times[0] > 5 && times[0] < 9, `the first after ${times[0].toFixed(1)} s`);
+    assert.ok(times[4] < 17, `the fifth after ${times[4].toFixed(1)} s`);
+    for (let i = 1; i < 5; i++) assert.ok(times[i] - times[i - 1] >= 1.9, 'and still a settled second and a judged one between steps');
+  }
+  // the fight over and the picture holding, the next slowness in a fight waits again
+  const g = createGovernor({ levels: LEVELS, level: 7 });
+  let heavy = 4;
+  feed(g, (i, gov) => (gov.blank || gov.level < heavy ? 17 : 33), 20, true);
+  assert.equal(g.level, 3);
+  feed(g, () => 17, 5, false);
+  heavy = 2;
+  const again = feed(g, (i, gov) => (gov.blank || gov.level < heavy ? 17 : 33), 20, true);
+  assert.ok(again.changes[0].t > 4000, `waited ${Math.round(again.changes[0].t)} ms`);
+});
+
 /** A quarter of the frames late at `from` and over: slow, but with fast frames among them (no look at the screen). */
 function random25(from) {
   const random = seeded(5);
