@@ -39,7 +39,110 @@
 .brief-meta{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 10px}
 .brief-load{margin:12px 0 2px;padding:10px 12px;border:1px solid var(--line);border-radius:4px;font-family:var(--f-mono);font-size:12px;line-height:1.5;color:#c8dacb}
 
-/* how to fly: blocks that sit two to a row on a wide panel and one to a row on a phone */
+/* How to fly (js/ui/help-ui.js): four pages of large pictures, each painted on a canvas by the flight screen's own
+   painter, with a numbered note for every number on the picture. On a phone the sheet has the whole screen and a
+   picture runs from edge to edge; on a wide window a close-up stands beside its notes. */
+.menu-panel.wide:has(.help-tabs){width:min(1080px,100%)}
+.help-bar{position:sticky;top:-5px;z-index:2;margin:-4px -22px 6px;padding:5px 22px 8px;background:#0a120d;box-shadow:0 8px 10px -8px rgba(0,0,0,.8)}
+.help-tabs{display:flex;margin:0}
+.help-tabs .seg{flex:1 1 0;min-height:42px;padding:9px 4px;font-size:12.5px}
+.help-lead{font-size:16px!important;color:var(--ink)!important}
+.help-head{margin:26px 0 6px;padding-left:10px;border-left:3px solid var(--hud);font-size:19px;font-weight:600;letter-spacing:.04em;line-height:1.2}
+.help-text{margin:10px 0;font-size:15px;line-height:1.55;color:#c8dacb;max-width:72ch}
+.help-page kbd{font-family:var(--f-mono);font-size:12.5px;color:var(--hud);border:1px solid var(--line-hi);border-radius:3px;padding:1px 5px;white-space:nowrap}
+.help-fig{margin:12px 0 16px}
+.help-fig canvas{display:block;width:100%;border-radius:4px;background:#263a52}
+.help-notes{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-direction:column;gap:9px}
+.help-notes li{display:flex;gap:10px;font-size:15px;line-height:1.5;color:#c8dacb}
+.help-notes b{color:var(--ink);font-weight:600}
+.help-notes b::after{content:"."}
+.help-n{flex:0 0 auto;width:23px;height:23px;margin-top:0;border-radius:50%;background:var(--ink);color:#06150a;font-weight:700;font-size:13.5px;line-height:23px;text-align:center}
+@media (min-width:600px){
+  .help-fig.close{display:grid;grid-template-columns:minmax(0,46%) minmax(0,1fr);gap:20px;align-items:center}
+  .help-fig.close .help-notes{margin:0}
+  .help-fig.whole .help-notes{display:block;columns:2;column-gap:28px}
+  .help-fig.whole .help-notes li{break-inside:avoid;margin-bottom:9px}
+}
+/* what the four colours mean */
+.help-colours{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:10px 22px;margin:10px 0 4px}
+.help-colour{display:flex;gap:10px;font-size:15px;line-height:1.5;color:#c8dacb}
+.help-colour b{font-weight:600}
+.help-colour b::after{content:"."}
+.help-colour i{flex:0 0 auto;width:16px;height:16px;margin-top:4px;border-radius:3px;border:2px solid currentColor}
+.help-colour.green i,.help-colour.green b{color:var(--hud)}
+.help-colour.red i,.help-colour.red b{color:var(--red)}
+.help-colour.amber i,.help-colour.amber b{color:var(--amber)}
+.help-colour.blue i,.help-colour.blue b{color:var(--blue)}
+/* which weapon reaches how far: bars on one scale of distance, in the colour of the weapon's mark on the target */
+.help-ranges{margin:12px 0;padding:12px 14px 10px;border:1px solid var(--line);border-radius:4px;background:rgba(4,10,7,.35)}
+.help-caption,.help-table caption{font-family:var(--f-mono);font-size:11.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--hud);text-align:left;margin-bottom:8px}
+.range-row{display:grid;grid-template-columns:72px minmax(0,1fr);gap:2px 10px;align-items:center;margin:9px 0}
+.range-row b{font-size:14px;font-weight:600;letter-spacing:.04em}
+.range-row b.msl{color:var(--red)}.range-row b.rkt{color:var(--amber)}.range-row b.gun{color:var(--hud)}
+.range-track{position:relative;height:20px;border-radius:3px;background:rgba(141,255,154,.07);overflow:hidden}
+.range-bar{position:absolute;top:3px;bottom:3px;border-radius:2px}
+.range-bar.gun:not(.strong){opacity:.4}
+.range-bar.msl{background:var(--red)}.range-bar.rkt{background:var(--amber)}.range-bar.gun{background:var(--hud)}
+.range-danger{position:absolute;left:0;top:0;bottom:0;background:repeating-linear-gradient(135deg,rgba(255,90,77,.85) 0 3px,rgba(20,6,5,.85) 3px 6px)}
+.range-note{grid-column:2;font-size:13.5px;line-height:1.4;color:#c8dacb}
+.range-axis{position:relative;height:18px;margin:2px 0 0 82px;border-top:1px solid var(--line)}
+.range-axis span{position:absolute;top:3px;transform:translateX(-50%);font-family:var(--f-mono);font-size:10.5px;color:var(--muted);white-space:nowrap}
+.range-axis span:first-child{transform:none}
+.range-warn{margin:8px 0 0;font-size:13.5px;line-height:1.45;color:#ffc9c3}
+/* how long the gun needs, by distance */
+.help-table{margin:12px 0;border-collapse:collapse;font-size:15px;color:#c8dacb}
+.help-table td{padding:5px 18px 5px 0;border-bottom:1px solid rgba(141,255,154,.08)}
+.help-table td:nth-child(2){font-family:var(--f-mono);color:var(--ink);text-align:right}
+.help-table tr.slow td{color:var(--amber)}
+.help-table td:nth-child(3){font-size:13px}
+/* the gauges, each drawn small beside what it means */
+.help-gauges{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:12px 26px;margin:10px 0}
+.help-gauge{display:flex;gap:12px;align-items:flex-start;font-size:15px;line-height:1.5;color:#c8dacb}
+.help-gauge>span>b{color:var(--ink);font-weight:600}
+.help-gauge>span>b::after{content:"."}
+.gauge{flex:0 0 76px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:40px;margin-top:3px;font-style:normal;font-family:var(--f-mono);font-size:9.5px;font-weight:600;letter-spacing:.02em;white-space:nowrap}
+.gauge.bars b{display:block;align-self:flex-start;height:5px;border-radius:1px;background:var(--hud);width:100%}
+.gauge.bars b:nth-child(2){width:50%;background:var(--amber)}
+.gauge.bars b:nth-child(3){width:22%;background:var(--red)}
+.gauge.heat{flex:0 0 40px;width:40px;height:40px;margin:3px 18px 0;border:2px solid rgba(255,90,77,.85);border-radius:50%;background:linear-gradient(to top,rgba(255,170,60,.7) 60%,rgba(255,90,77,.1) 60%)}
+.gauge.line{border-bottom:2px solid transparent;border-image:linear-gradient(to right,var(--amber) 70%,rgba(141,255,154,.15) 70%) 1;min-height:22px;justify-content:flex-end}
+.gauge.line::before{content:"GUN";color:var(--hud);font-size:11px}
+.gauge.lock{color:var(--amber)}
+.gauge.busy{min-height:26px;border:1px solid rgba(141,255,154,.45);border-radius:3px;color:var(--hud);background:linear-gradient(to right,rgba(141,255,154,.28) 40%,transparent 40%)}
+/* the warnings, each drawn as the flight screen lights it */
+.help-warns{display:flex;flex-direction:column;gap:10px;margin:12px 0}
+.help-warn{display:flex;gap:12px;align-items:flex-start;font-size:15px;line-height:1.5;color:#c8dacb}
+.help-pill{flex:0 0 96px;margin-top:2px;padding:3px 0;border:1.2px solid;border-radius:3px;background:rgba(4,10,7,.92);font-size:11px;font-weight:700;line-height:1.3;text-align:center;white-space:nowrap}
+.help-pill.amber{color:var(--amber)}
+.help-pill.red{color:#160403;background:var(--red);border-color:var(--red)}
+.help-page .howto h3{font-size:12px}
+.help-page .howto p{font-size:15px}
+.help-keys{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:6px 26px;margin:8px 0 12px;font-size:14.5px;color:#c8dacb}
+.help-keys div{display:flex;justify-content:space-between;gap:12px;padding:4px 0;border-bottom:1px solid rgba(141,255,154,.08)}
+/* a phone on its side has little height: the head is one line, and the row of pages scrolls away with the page */
+@media (max-height:440px){
+  #menu.helping{padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
+  #menu.helping .menu-panel{width:100%;height:100%;border:0;border-radius:0}
+  #menu.helping .menu-head{padding:6px 18px 2px}
+  #menu.helping .menu-head .eyebrow{display:none}
+  #menu.helping .menu-head h2{font-size:17px;margin:0}
+  #menu.helping .menu-foot{padding:6px 18px 8px}
+  #menu.helping .menu-foot .btn{padding:7px 14px}
+  .help-bar{position:static;margin:0 0 6px;padding:0;box-shadow:none}
+}
+/* a phone: the sheet is the whole screen, and a picture reaches both edges */
+@media (max-width:520px){
+  #menu.helping{padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
+  #menu.helping .menu-panel{width:100%;height:100%;border:0;border-radius:0}
+  #menu.helping .menu-head{padding:10px 16px 6px}
+  #menu.helping .menu-head h2{font-size:20px}
+  .help-bar{margin:-4px -16px 6px;padding:5px 16px 8px}
+  .help-fig{margin-left:-16px;margin-right:-16px}
+  .help-fig canvas{border-radius:0}
+  .help-notes{padding:0 16px}
+}
+
+/* blocks that sit two to a row on a wide panel and one to a row on a phone */
 .howto{display:flex;flex-wrap:wrap;gap:6px 26px}
 .howto section{flex:1 1 280px;min-width:0}
 .howto h3{margin:12px 0 4px;font-family:var(--f-mono);font-size:11px;font-weight:500;letter-spacing:.16em;text-transform:uppercase;color:var(--hud)}

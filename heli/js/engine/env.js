@@ -1,6 +1,7 @@
 // The sky's state for one moment (sun or moon, colours, haze) and the block of numbers every shader reads it from.
 import { THREE } from './three.js';
 import { clamp, lerp, smoothstep } from '../model/rng.js';
+import { DEFAULT_MOOD, moodOf } from './moods.js';
 
 export const ENV_SLOTS = 12;
 /** One Float32Array shared by reference with every material, built-in ones included: write it, all of them see it. */
@@ -9,12 +10,21 @@ export const envBlock = new Float32Array(ENV_SLOTS * 4);
 const LATITUDE = 46.6 * Math.PI / 180;
 const DECLINATION = 15 * Math.PI / 180;     // late summer
 const SOLAR_NOON_H = 13;
-const MOON_DIR = new THREE.Vector3(-0.45, 0.62, 0.64).normalize();
+const MOON_DIR = new THREE.Vector3(-0.52, 0.50, 0.69).normalize();     // 30 degrees up in the south-west: in the view, not over it
 const CLOUD_ALT_M = 2300;
+const CLOUD_DEPTH_M = 700;                  // from the heaped clouds' bases to where their shadows are cast from
 const SUN_POWER = 3.0;
 const MOON_POWER = 0.16;
 const DUSK_LIFT = 0.7;
+// of the sun's full power: below this its shadows cannot be told from the dusk, nor through a sky that is all
+// cloud (the overcast weather lets a twentieth through), and the shadow picture is not drawn
+const SHADOWS_ABOVE = 0.08;
 const DAY_EXPOSURE = 0.62, NIGHT_EXPOSURE = 4.2;
+const MIST_DENSITY = 0.0011;                // mist at sea level, per metre: a few kilometres of view inside it
+const MIST_FALLOFF = 1 / 32;                // and how fast it thins with height: the steppe stands out of it
+// a closed deck by day, as shares of the clear horizon's brightness: darker toward the horizon, as heavy cloud is
+const DECK_ZENITH = [0.33, 0.35, 0.39], DECK_HORIZON = [0.21, 0.235, 0.27];
+const LUMA = [0.2126, 0.7152, 0.0722];
 
 // sky colours (linear) at four sun heights; between them they blend
 const KEYS = [
@@ -33,12 +43,22 @@ export const env = {
   zenith: new THREE.Color(), horizon: new THREE.Color(),
   ambientSky: new THREE.Color(), ambientGround: new THREE.Color(), glow: new THREE.Color(),
   night: 0,
+  sunUp: true,                              // the key light is the sun (not the moon) and strong enough to throw shadows
   exposure: 1,
   fogDensity: 0.00005, fogFalloff: 1 / 1500,
   time: 0,
   cloudShift: new THREE.Vector2(),
   heliPos: new THREE.Vector3(0, -1e5, 0), heliRadius: 9,
   realSunDir: new THREE.Vector3(),
+  // the weather (moods.js) and what it makes of the sky; engine/sky.js and engine/clouds.js read these
+  mood: moodOf(DEFAULT_MOOD),
+  cloudBaseM: CLOUD_ALT_M, highCloud: 0, overcast: 0, starlight: 1,
+  mistDensity: 0, mistFalloff: MIST_FALLOFF,
+  moonDir: MOON_DIR, moonShow: 0,
+  sunDisc: new THREE.Color(),               // the sun's own disc, as bright as it is seen
+  cloudLightDir: new THREE.Vector3(0, 1, 0), cloudLight: new THREE.Color(),    // the key light two kilometres up
+  highLight: new THREE.Color(),             // and nine kilometres up, where the sun sets later still
+  balance: new THREE.Color(1, 1, 1), saturation: 1,
 };
 
 function sunDirection(hour, out) {
@@ -58,15 +78,69 @@ function skyAt(sunHeight, zenith, horizon) {
   horizon.setRGB(lerp(a.horizon[0], b.horizon[0], t), lerp(a.horizon[1], b.horizon[1], t), lerp(a.horizon[2], b.horizon[2], t));
 }
 
-/** Sets the whole sky for a time of day (hours, 0..24). */
+/** A closed deck takes the blue out of the sky: both colours go to greys that keep the hour's brightness. */
+function closeSky(amount) {
+  if (amount <= 0) return;
+  const h = env.horizon;
+  const light = h.r * LUMA[0] + h.g * LUMA[1] + h.b * LUMA[2];
+  env.zenith.lerp(new THREE.Color(DECK_ZENITH[0] * light, DECK_ZENITH[1] * light, DECK_ZENITH[2] * light), amount);
+  env.horizon.lerp(new THREE.Color(DECK_HORIZON[0] * light, DECK_HORIZON[1] * light, DECK_HORIZON[2] * light), amount);
+}
+
+/**
+ * The light on the clouds. They stand high enough to keep the sun after the ground has lost it (and to have it
+ * first at dawn), from below the horizon and so on their undersides; by night the moon has them.
+ */
+function lightAloft(s, moonPower, mood) {
+  const through = Math.min(1, mood.sun);     // a closed deck over them leaves them as little as it leaves the ground
+  const power = SUN_POWER * smoothstep(-0.10, 0.05, s) * through;
+  const warm = smoothstep(0.0, 0.42, s);
+  if (power >= moonPower) {
+    env.cloudLightDir.copy(env.realSunDir);
+    env.cloudLight.setRGB(1.0, lerp(0.36, 0.96, warm), lerp(0.17, 0.88, warm)).multiplyScalar(power);
+  } else {
+    env.cloudLightDir.copy(MOON_DIR);
+    env.cloudLight.setRGB(0.55, 0.68, 1.0).multiplyScalar(moonPower);
+  }
+  const higher = smoothstep(-0.10, 0.22, s);
+  env.highLight.setRGB(1.0, lerp(0.34, 0.95, higher), lerp(0.24, 0.90, higher))
+    .multiplyScalar(SUN_POWER * 0.5 * smoothstep(-0.17, -0.02, s));
+  // the disc itself: white and too bright to look at when high, a red ball in the haze when low
+  const low = smoothstep(0.0, 0.26, s);
+  env.sunDisc.setRGB(1.0, lerp(0.40, 0.90, low), lerp(0.14, 0.72, low)).multiplyScalar(lerp(9, 42, low) * (1 - env.overcast));
+}
+
+/** Sets the weather: a name from moods.js (a mission's `sky`). The hour stays as it is. */
+export function setMood(id) {
+  const mood = moodOf(id);
+  if (mood === env.mood) return;
+  env.mood = mood;
+  setHour(env.hour);
+}
+
+/** Sets the whole sky for a time of day (hours, 0..24), in the weather that was set. */
 export function setHour(hour) {
   env.hour = ((hour % 24) + 24) % 24;
+  const mood = env.mood;
   const sun = sunDirection(env.hour, env.realSunDir);
   const s = sun.y;
   env.night = smoothstep(-0.02, -0.16, s);
+  env.cloudCover = mood.cumulus;
+  env.cloudBaseM = mood.baseM;
+  env.highCloud = mood.high;
+  env.overcast = mood.overcast;
+  env.starlight = mood.stars * (1 - mood.overcast);
+  env.mistDensity = MIST_DENSITY * mood.mist;
+  env.balance.setRGB(mood.balance[0], mood.balance[1], mood.balance[2]);
+  env.saturation = mood.saturation;
   skyAt(s, env.zenith, env.horizon);
-  const sunPower = SUN_POWER * smoothstep(-0.05, 0.14, s);
-  const moonPower = MOON_POWER * smoothstep(-0.06, -0.16, s);
+  closeSky(mood.overcast);
+  env.zenith.setRGB(env.zenith.r * mood.zenith[0], env.zenith.g * mood.zenith[1], env.zenith.b * mood.zenith[2]);
+  env.horizon.setRGB(env.horizon.r * mood.horizon[0], env.horizon.g * mood.horizon[1], env.horizon.b * mood.horizon[2]);
+  const sunPower = SUN_POWER * smoothstep(-0.05, 0.14, s) * mood.sun;
+  const moonPower = MOON_POWER * smoothstep(-0.06, -0.16, s) * mood.sun;
+  env.moonShow = smoothstep(0.10, -0.08, s) * (1 - mood.overcast);
+  env.sunUp = sunPower >= moonPower && sunPower > SUN_POWER * SHADOWS_ABOVE;
   if (sunPower >= moonPower) {
     const warm = smoothstep(0.0, 0.34, s);
     env.sunDir.copy(sun);
@@ -77,14 +151,15 @@ export function setHour(hour) {
   }
   // keep the key light off the exact horizon: a grazing light makes every shader divide by nearly nothing
   if (env.sunDir.y < 0.05) { env.sunDir.y = 0.05; env.sunDir.normalize(); }
+  lightAloft(s, moonPower, mood);
   env.ambientSky.copy(env.zenith).multiplyScalar(0.55).add(env.horizon.clone().multiplyScalar(0.30));
   env.ambientGround.copy(env.horizon).multiplyScalar(0.10);
   const low = 1 - smoothstep(0.02, 0.30, Math.abs(s));
-  env.glow.setRGB(1.0, 0.50, 0.20).multiplyScalar(1.6 * low * (1 - env.night));
-  env.fogDensity = lerp(0.000042, 0.000070, low) * env.haze;
+  env.glow.setRGB(1.0, 0.50, 0.20).multiplyScalar(1.6 * low * (1 - env.night) * mood.glow);
+  env.fogDensity = lerp(0.000042, 0.000070, low) * env.haze * mood.haze;
   // the eye opens up as the sun goes, before night has quite come
   const dusk = smoothstep(-0.16, -0.04, s) * (1 - smoothstep(-0.04, 0.10, s));
-  env.exposure = lerp(DAY_EXPOSURE, NIGHT_EXPOSURE, env.night) * (1 + DUSK_LIFT * dusk);
+  env.exposure = lerp(DAY_EXPOSURE, NIGHT_EXPOSURE, env.night) * (1 + DUSK_LIFT * dusk) * mood.exposure;
 }
 
 /** Copies the state into the block the shaders read. Call once a frame, after the camera has moved. */
@@ -98,9 +173,10 @@ export function writeEnv(eye) {
   b[20] = env.ambientGround.r; b[21] = env.ambientGround.g; b[22] = env.ambientGround.b; b[23] = env.cloudCover;
   b[24] = env.heliPos.x; b[25] = env.heliPos.y; b[26] = env.heliPos.z; b[27] = env.heliRadius;
   b[28] = eye.x; b[29] = eye.y; b[30] = eye.z; b[31] = 0;
-  b[32] = env.cloudShift.x; b[33] = env.cloudShift.y; b[34] = CLOUD_ALT_M; b[35] = 0;
+  b[32] = env.cloudShift.x; b[33] = env.cloudShift.y; b[34] = env.cloudBaseM + CLOUD_DEPTH_M; b[35] = 0;
   b[36] = env.glow.r; b[37] = env.glow.g; b[38] = env.glow.b; b[39] = 0;
   b[40] = env.realSunDir.x; b[41] = env.realSunDir.y; b[42] = env.realSunDir.z; b[43] = 0;
+  b[44] = env.mistDensity; b[45] = env.mistFalloff; b[46] = 0; b[47] = 0;
 }
 
 export function stepEnv(dt) {
@@ -130,6 +206,8 @@ uniform vec4 uEnv[${ENV_SLOTS}];
 #define CLOUD_ALT uEnv[8].z
 #define GLOW_COL uEnv[9].xyz
 #define REAL_SUN uEnv[10].xyz
+#define MIST_DENSITY uEnv[11].x
+#define MIST_FALLOFF uEnv[11].y
 vec3 skyBase(vec3 d){
   float h=clamp(d.y,0.0,1.0);
   vec3 c=mix(SKY_HORIZON,SKY_ZENITH,1.0-exp(-h*3.4));
@@ -144,16 +222,40 @@ float hazeAmount(vec3 wp){
   vec3 v=wp-EYE;
   float fy=FOG_FALLOFF*v.y;
   float k=abs(fy)<0.001?1.0:(1.0-exp(-fy))/fy;
-  return 1.0-exp(-FOG_DENSITY*exp(-FOG_FALLOFF*max(EYE.y,0.0))*k*length(v));
+  float thick=FOG_DENSITY*exp(-FOG_FALLOFF*max(EYE.y,0.0))*k;
+  // mist lying low: the same law with a much lower ceiling, written so that no exp() is ever of a large number
+  float ya=max(EYE.y,0.0);
+  float yb=max(wp.y,0.0);
+  float dy=MIST_FALLOFF*(yb-ya);
+  float near=exp(-MIST_FALLOFF*ya);
+  thick+=MIST_DENSITY*(abs(dy)<0.001?near:(near-exp(-MIST_FALLOFF*yb))/dy);
+  return 1.0-exp(-thick*length(v));
 }
 vec3 applyHaze(vec3 col,vec3 wp){
   return mix(col,hazeColor(normalize(wp-EYE)),hazeAmount(wp));
 }
 `;
+/**
+ * How far each of the cloud field's three patterns reaches before it repeats, metres: weather, single clouds, their
+ * ragged edges. No two share a multiple, so the sky does not tile. engine/clouds.js stands its clouds by the same
+ * field (`cloudCoverAt`), so a cloud's shadow on the ground lies under a cloud.
+ */
+export const CLOUD_FIELD_M = [41000, 9700, 2300];
+export const CLOUD_FIELD_WEIGHTS = [0.50, 0.38, 0.12];
+export const CLOUD_FIELD_SHIFT = 0.37;      // the second pattern is read this far (in its own repeats) from the first
+/** The field's value (as in the shader, before its threshold) to how thick the cloud is there, 0..1. */
+export const cloudThickness = (value, cover) => smoothstep(0.80 - cover * 0.62, 1.05 - cover * 0.62, value);
 export const CLOUD_GLSL = /* glsl */`
 float cloudField(vec2 xz){
   vec2 p=xz+CLOUD_SHIFT;
-  float n=texture2D(tNoise,p/14000.0).r*0.62+texture2D(tNoise,p/3300.0+0.37).g*0.28+texture2D(tNoise,p/900.0).a*0.10;
+  float n=texture2D(tNoise,p/${CLOUD_FIELD_M[0].toFixed(1)}).r*${CLOUD_FIELD_WEIGHTS[0]}+texture2D(tNoise,p/${CLOUD_FIELD_M[1].toFixed(1)}+${CLOUD_FIELD_SHIFT}).g*${CLOUD_FIELD_WEIGHTS[1]}+texture2D(tNoise,p/${CLOUD_FIELD_M[2].toFixed(1)}).a*${CLOUD_FIELD_WEIGHTS[2]};
+  return smoothstep(0.80-CLOUD_COVER*0.62,1.05-CLOUD_COVER*0.62,n);
+}
+// the same field without its finest pattern (the pattern's middle value instead): one look fewer, for a ground
+// shader told to go easy (terrain.js: setGroundDetail)
+float cloudFieldCoarse(vec2 xz){
+  vec2 p=xz+CLOUD_SHIFT;
+  float n=texture2D(tNoise,p/${CLOUD_FIELD_M[0].toFixed(1)}).r*${CLOUD_FIELD_WEIGHTS[0]}+texture2D(tNoise,p/${CLOUD_FIELD_M[1].toFixed(1)}+${CLOUD_FIELD_SHIFT}).g*${CLOUD_FIELD_WEIGHTS[1]}+${(0.5 * CLOUD_FIELD_WEIGHTS[2]).toFixed(3)};
   return smoothstep(0.80-CLOUD_COVER*0.62,1.05-CLOUD_COVER*0.62,n);
 }
 `;

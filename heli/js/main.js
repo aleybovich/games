@@ -2,14 +2,16 @@
 // to the game, starts the loop.
 import { gfx, initGfx, applyQuality, IS_TOUCH } from './engine/gfx.js';
 import { initTextures } from './engine/textures.js';
+import { initShadows, setShadows } from './engine/shadow.js';
 import { initTerrain } from './engine/terrain.js';
 import { initSky } from './engine/sky.js';
 import { initScenery, setBases, setAssets, updateScenery } from './engine/scenery.js';
 import { buildModels, MODEL_KINDS } from './engine/models.js';
 import { initFx } from './engine/fx.js';
 import { createMapData } from './model/mapdata.js';
+import { createStreets } from './model/streets.js';
 import { GRID_W, GRID_H } from './model/geo.js';
-import { BASES, ASSETS } from './model/places.js';
+import { BASES, ASSETS, TOWNS } from './model/places.js';
 import { loadCareer, loadSettings } from './model/career.js';
 import { game } from './game/state.js';
 import { on, msg } from './game/bus.js';
@@ -26,6 +28,7 @@ import { initHud, drawHud, setScopePainter, setMessageProbe, hudLayout } from '.
 import { initMap, paintScope, scopeRangeLabel, mapView } from './ui/map-ui.js';
 import { initInput, updateContext } from './ui/input.js';
 import { initMenu, setLoading, hideLoading, showFatal, showInstall } from './ui/menu-ui.js';
+import { paintingHelp, paintStagedScope } from './ui/help-picture.js';
 import { initPwa } from './pwa.js';
 
 const PICTURES = ['height', 'cover1', 'cover2', 'aux'];
@@ -57,19 +60,19 @@ async function loadPixels(url) {
 async function loadMap() {
   const pictures = {};
   let done = 0;
+  // the roads and railways come down beside the pictures, not after them; a map without them still flies
+  const linesComing = fetch('data/lines.json').then(reply => reply.json()).catch(() => {
+    console.warn('No roads: data/lines.json could not be loaded.');
+    return null;
+  });
   await Promise.all(PICTURES.map(async name => {
     pictures[name] = await loadPixels('data/' + name + '.png');
     done++;
     setLoading(PICTURES_SHARE * done / PICTURES.length, 'Unfolding the map');
   }));
-  return createMapData(pictures);
-}
-/** The main roads and railways (the towns' streets follow them); without them the towns still stand. */
-async function loadLines() {
-  try {
-    const reply = await fetch('data/lines.json');
-    return reply.ok ? await reply.json() : null;
-  } catch (error) { return null; }
+  // the towns' streets follow the same roads: one grid, which the ground paints and the buildings stand in
+  const lines = await linesComing;
+  return { map: createMapData(pictures, lines), streets: createStreets(lines, TOWNS) };
 }
 
 /** Lets the page paint the progress line between two pieces of building. */
@@ -104,13 +107,16 @@ async function boot() {
   game.career = loadCareer(storage);
   try { initGfx($('#gl')); applyQuality(game.settings.quality); } catch (error) { console.error(error); showFatal(); return; }
   setLoading(0.02, 'Unfolding the map');
-  const lines = loadLines();
-  try { game.map = await loadMap(); } catch (error) { console.error(error); showFatal('The map could not be loaded. Check the connection and reload the page.'); return; }
-  const roads = await lines;
+  let streets = null;
+  try { ({ map: game.map, streets } = await loadMap()); } catch (error) { console.error(error); showFatal('The map could not be loaded. Check the connection and reload the page.'); return; }
   await build([
-    ['Growing the fields', () => { initTextures(); initTerrain(game.map, gfx.quality); initSky(); }],
+    ['Growing the fields', () => {
+      initShadows(game.map);
+      setShadows(gfx.quality === 'high' ? { mapSize: 2048, rangeM: 900, soft: true } : { mapSize: 1024, rangeM: 620, soft: false });
+      initTextures(); initTerrain(game.map, gfx.quality, streets); initSky();
+    }],
     ['Building the towns', () => {
-      initScenery(game.map, gfx.quality, roads);
+      initScenery(game.map, gfx.quality, streets);
       setBases(BASES.map(base => ({ ...base, y: game.map.heightAt(base.x, base.z) })));
       setAssets(ASSETS);
     }],
@@ -121,8 +127,10 @@ async function boot() {
   audio.setSound(game.settings.sound);
   initMessages();
   initHud();
-  setScopePainter(paintScope, scopeRangeLabel);
-  setMessageProbe(messageShowing);
+  // the help paints pictures of made-up moments with the same HUD: those get a scope that keeps no tracks of the
+  // flight, and the objective's line whatever is being said in the flight behind them
+  setScopePainter((ctx, box, host, time, bare) => (paintingHelp() ? paintStagedScope : paintScope)(ctx, box, host, time, bare), scopeRangeLabel);
+  setMessageProbe(() => !paintingHelp() && messageShowing());
   initFlow();
   initMenu();
   initInput($('#gl'));

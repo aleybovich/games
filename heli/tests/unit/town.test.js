@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';
 import { xToLon, zToLat } from '../../js/model/geo.js';
 import { COVER } from '../../js/model/mapdata.js';
 import {
-  QUARTER_M, BLOCK_M, STREET_M, MAIN_ROAD_HALF_M, RAIL_HALF_M, gridU, gridV, worldX, worldZ, blockOf, createStreets,
+  QUARTER_M, BLOCK_M, STREET_M, gridU, gridV, worldX, worldZ, blockOf, createStreets,
 } from '../../js/model/streets.js';
+import { ROAD_VERGE_M, RAIL_VERGE_M, createRoads } from '../../js/model/roads.js';
 import { KIND, KIND_COUNT, ZONE, SPEC, storeysOf, createTown } from '../../js/model/town.js';
 
 const USABLE_M = BLOCK_M / 2 - STREET_M / 2;
@@ -28,6 +29,7 @@ function build({ built, water, towns = [], lines = null, assets = [], landmarks 
   const streets = createStreets(lines, towns);
   const ground = keptOut && {
     built: (x, z) => map.coverAt(COVER.built, x, z), wet: (x, z) => map.coverAt(COVER.water, x, z), forest: () => 0, keptOut,
+    roadClear: () => true,
   };
   const town = createTown({ map, streets, towns, assets, landmarks, ground });
   return { map, streets, town, list: collect(town, cx, cz, halfM) };
@@ -163,8 +165,8 @@ test('industry stands along the railway, and nothing stands on the track or on a
   assert.equal(count(byRail, ...HOUSES, KIND.oldRow, KIND.slab, KIND.church, KIND.school), 0);
   for (const b of list) {
     const across = Math.min(b.hu, b.hv);
-    assert.ok(streets.roadDistance(b.x, b.z, 400) >= across + MAIN_ROAD_HALF_M - 0.5, `${SPEC[b.kind].name} on the road`);
-    assert.ok(streets.railDistance(b.x, b.z, 400) >= across + RAIL_HALF_M - 0.5, `${SPEC[b.kind].name} on the rails`);
+    assert.ok(streets.roadDistance(b.x, b.z, 400) >= across + ROAD_VERGE_M - 0.5, `${SPEC[b.kind].name} on the road`);
+    assert.ok(streets.railDistance(b.x, b.z, 400) >= across + RAIL_VERGE_M - 0.5, `${SPEC[b.kind].name} on the rails`);
   }
 });
 

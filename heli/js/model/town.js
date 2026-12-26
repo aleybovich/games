@@ -7,7 +7,8 @@
 import { COVER } from './mapdata.js';
 import { cellHash } from './pattern.js';
 import { clamp } from './rng.js';
-import { BLOCK_M, STREET_M, TURN_RAD, MAIN_ROAD_HALF_M, RAIL_HALF_M, gridU, gridV, worldX, worldZ, blockOf, streetDistance } from './streets.js';
+import { BLOCK_M, STREET_M, TURN_RAD, gridU, gridV, worldX, worldZ, blockOf, streetDistance } from './streets.js';
+import { ROAD_VERGE_M, RAIL_VERGE_M } from './roads.js';
 
 export const KIND = {
   gable: 0, hip: 1, wing: 2, cottage: 3, oldRow: 4, oldCorner: 5, khrush: 6, slab: 7, tower: 8, school: 9,
@@ -108,8 +109,10 @@ function makeRecord() {
  * createTown({ map, streets, towns, assets, landmarks, ground }) -> { blockAt, buildingsIn, skylineIn, occupied, zoneAt, reset }.
  * towns: places.js TOWNS; assets: places.js ASSETS (ports and power plants draw industry round them);
  * landmarks: places.js LANDMARKS ([{ kind, x, z }]: each takes the block it falls in);
- * ground: { built(x, z), wet(x, z), forest(x, z), keptOut(x, z, marginM) } says where the ground is painted as
- * town, where it is water or wood, and where something else already stands. Left out, the map's own shares serve.
+ * ground: { built(x, z), wet(x, z), forest(x, z), keptOut(x, z, marginM), roadClear(x, z, roadM, railM) } says
+ * where the ground is painted as town, where it is water or wood, where something else already stands, and
+ * whether a point is at least that far from every road's and railway's middle. Left out, the map's own shares
+ * and roads serve (map.roads: the lines as the ground paints them; without those, the street grid's own).
  */
 export function createTown({ map, streets, towns = [], assets = [], landmarks = [], ground = null }) {
   const land = ground || {
@@ -117,6 +120,8 @@ export function createTown({ map, streets, towns = [], assets = [], landmarks = 
     wet: (x, z) => map.coverAt(COVER.water, x, z),
     forest: (x, z) => map.coverAt(COVER.trees, x, z),
     keptOut: () => false,
+    roadClear: map.roads ? (x, z, roadM, railM) => map.roads.clear(x, z, roadM, railM)
+      : (x, z, roadM, railM) => streets.roadDistance(x, z, roadM) === Infinity && streets.railDistance(x, z, railM) === Infinity,
   };
   const cache = [];
   for (let i = 0; i < CACHE_SLOTS; i++) cache.push(makeRecord());
@@ -206,11 +211,11 @@ export function createTown({ map, streets, towns = [], assets = [], landmarks = 
       if (land.wet(cx, cz) > SHORE || streets.turnAt(cx, cz) !== turn) return NaN;
     }
     if (land.keptOut(x, z, Math.max(hx, hz))) return NaN;
-    // along its length: clear of the main road and the railway
+    // along its length: clear of the main road and the railway, out to where their verges end
     const steps = Math.max(1, Math.ceil(hx / 10));
     for (let s = -steps; s <= steps; s++) {
       const px = x + hx * s / steps * yawCos, pz = z - hx * s / steps * yawSin;
-      if (streets.roadDistance(px, pz, hz + MAIN_ROAD_HALF_M) < Infinity || streets.railDistance(px, pz, hz + RAIL_HALF_M) < Infinity) return NaN;
+      if (!land.roadClear(px, pz, hz + ROAD_VERGE_M, hz + RAIL_VERGE_M)) return NaN;
     }
     // the ground under its walls
     const mx = x + bodyAt * yawSin, mz = z + bodyAt * yawCos;
