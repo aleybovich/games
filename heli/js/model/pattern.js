@@ -1,5 +1,5 @@
 // The ground pattern both the terrain shader and the scenery read: districts, their fields, shelterbelts (a town's
-// streets are model/streets.js). Pure. The land is cut into districts a few kilometres across (the cells round scattered points); each has
+// streets are model/osm-streets.js). Pure. The land is cut into districts a few kilometres across (the cells round scattered points); each has
 // its own direction and size of field block, so no two stretches of country are ruled the same way. The shader
 // works the same sums out per pixel (PATTERN_GLSL below is this file's arithmetic, written again) and looks the
 // same hash table up as a texture, so trees stand exactly on the belts it paints.
