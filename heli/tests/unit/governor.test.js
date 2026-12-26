@@ -105,23 +105,21 @@ test('a slow device comes down quickly to the level it holds, and tries the next
     assert.ok(log.changes[i].t - log.changes[i - 1].t >= GOVERNOR.SETTLE_MS, 'never two changes within the settling time');
   }
   assert.equal(g.settled, 3);
-  // ten minutes more: level 4 is tried after 30 s, then 60, 120, 240... and fails each time
+  // ten minutes more: level 4 is tried once more, after 30 s, fails again, and is then left alone for the flight
   const later = fly(g, device, 600, { changes: [], blanks: 0, frames: 0, t: log.t, longestBlankRun: 0 });
   assert.equal(g.level, 3);
-  const tries = ups(later);
-  assert.ok(tries.length >= 3 && tries.length <= 5, `${tries.length} tries in ten minutes`);
-  for (let i = 1; i < tries.length; i++) {
-    const gap = tries[i].t - tries[i - 1].t, gapBefore = i > 1 ? tries[i - 1].t - tries[i - 2].t : 0;
-    assert.ok(gap > gapBefore * 1.5, 'each try waits longer than the last');
-  }
-  // a failed try is over within the settling second and one judged second
-  const pairs = later.changes;
-  for (let i = 0; i + 1 < pairs.length; i += 2) {
-    assert.ok(pairs[i].to === 4 && pairs[i + 1].to === 3);
-    assert.ok(pairs[i + 1].t - pairs[i].t <= GOVERNOR.SETTLE_MS + 2 * GOVERNOR.WINDOW_MS, 'back down within two seconds');
-  }
+  assert.deepEqual(later.changes.map(change => change.to), [4, 3], 'one try');
+  assert.ok(later.changes[0].t - log.changes[log.changes.length - 1].t > 30000, 'not within half a minute of its failing');
+  assert.ok(later.changes[1].t - later.changes[0].t <= GOVERNOR.SETTLE_MS + 2 * GOVERNOR.WINDOW_MS, 'back down within two seconds');
   assert.equal(later.blanks, 0, 'and the screen is not timed again');
   assert.equal(g.settled, 3, 'a level on trial is never what is remembered');
+  // a new flight (another mission, lighter perhaps) may try it again: twice, the second time after a longer wait
+  startFlight(g);
+  const next = fly(g, device, 900, { changes: [], blanks: 0, frames: 0, t: later.t, longestBlankRun: 0 });
+  const tries = ups(next);
+  assert.equal(tries.length, 2);
+  assert.ok(tries[1].t - tries[0].t > 110000, `${Math.round((tries[1].t - tries[0].t) / 1000)} s between them`);
+  assert.equal(g.level, 3);
 });
 
 test('a borderline device (one frame in twelve late) is left alone', () => {

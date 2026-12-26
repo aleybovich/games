@@ -13,7 +13,8 @@
 //   - Two failing seconds running (one, when the average is 60% over) and the level goes down one, and the level
 //     left is barred for 30 s, then 60, 120... up to 10 minutes each time it fails again.
 //   - Eight holding seconds running and the next level up is tried, if it is not barred. The three seconds after
-//     that are its trial: one of them not holding and it goes back down, barred as above.
+//     that are its trial: one of them not holding and it goes back down, barred as above. A level that has failed
+//     twice in a flight is not tried again in that flight.
 //   - After any change the next second is not counted. Nor are the first second and a half of a flight, the
 //     frames after the page was away, or one hitch in a second (a tile loading, the garbage collector): the first
 //     frame of over three budgets is set aside, and every further one counts in full.
@@ -49,6 +50,7 @@ export const GOVERNOR = {
   AWAY_MS: 2000,                  // away this long, and what the seconds before it showed is forgotten
   HITCH: 3,                       // a frame over this many budgets is a hitch: the first in a second is set aside
   RETRY_MS: 30000, RETRY_MAX_MS: 600000,
+  FLIGHT_FAILS: 2,                // a level that failed this often in a flight is left alone for the rest of it
   BUSY_WAIT_MS: 3000,             // a step down waits this long at most for the pilot's hands to be free, once for a run of steps
   LOCKED: 0.9,                    // "nearly every frame slow": the share that calls for the frames with nothing drawn
   PROBE_BLANKS: 5,                // frames not drawn; the last four are timed
@@ -93,6 +95,7 @@ export function createGovernor({ levels, level = 0, min = 0, max = levels - 1 })
     probe: new Float64Array(GOVERNOR.PROBE_BLANKS - 1),
     // which levels failed, and until when each is barred
     fails: new Uint8Array(levels), barredUntilMs: new Float64Array(levels),
+    flightFails: new Uint8Array(levels),          // and how often each failed in this flight
     // for the read-out
     verdict: VERDICT.NONE, changes: 0, probes: 0,
     stats: { fps: 0, meanMs: 0, longShare: 0, p50: 0, p95: 0, p99: 0, worstMs: 0, hitches: 0, workMs: 0 },
@@ -142,6 +145,7 @@ function dropProbe(g) {
 
 /** A flight begins: the first frames compile shaders and fill tiles, and say nothing. */
 export function startFlight(g) {
+  g.flightFails.fill(0);
   dropProbe(g);
   forgetRuns(g);
   idle(g, GOVERNOR.START_GRACE_MS);
@@ -206,6 +210,7 @@ function retryMs(fails) {
 function stepDown(g) {
   const left = g.level;
   if (g.fails[left] < 255) g.fails[left]++;
+  if (g.flightFails[left] < 255) g.flightFails[left]++;
   g.barredUntilMs[left] = g.clockMs + retryMs(g.fails[left]);
   g.level = left - 1;
   g.settled = g.level;
@@ -374,7 +379,8 @@ function closeWindow(g, busy) {
     return change;
   }
   const roomy = g.roomyRun >= GOVERNOR.UP_WINDOWS_ROOMY;
-  const up = (g.holdRun >= GOVERNOR.UP_WINDOWS || roomy) && g.level < g.max && !capped(g) && g.clockMs >= g.barredUntilMs[g.level + 1];
+  const up = (g.holdRun >= GOVERNOR.UP_WINDOWS || roomy) && g.level < g.max && !capped(g)
+    && g.clockMs >= g.barredUntilMs[g.level + 1] && g.flightFails[g.level + 1] < GOVERNOR.FLIGHT_FAILS;
   if (up && !busy) return stepUp(g);
   return 0;
 }
