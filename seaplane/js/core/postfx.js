@@ -6,9 +6,12 @@
    Babylon.js's MirrorTexture draws the world as the sea's surface (y = 0) mirrors it. On High it holds the whole scene;
    on Fast, and once the frame budget has shed the mirrored scene (adaptive-resolution.js, rung `reflection`), only the
    aircraft, on a clear ground, which the water lays over the sky it works out by itself. */
+// Sizes in pixels, given to Babylon.js as they are: a size given as a share of the canvas it would round to a power of two.
+function canvasPixels(){return {width:engine.getRenderWidth(true),height:engine.getRenderHeight(true)};}
+function halfOf(s){return {width:Math.max(1,s.width>>1),height:Math.max(1,s.height>>1)};}
 const WATER_MIRROR=(()=>{
   const C=BABYLON.Constants;
-  const texture=new BABYLON.MirrorTexture('waterMirror',{ratio:0.5},scene,false,CAPS.textureHalfFloatRender?C.TEXTURETYPE_HALF_FLOAT:C.TEXTURETYPE_UNSIGNED_BYTE,C.TEXTURE_BILINEAR_SAMPLINGMODE,true);
+  const texture=new BABYLON.MirrorTexture('waterMirror',halfOf(canvasPixels()),scene,false,CAPS.textureHalfFloatRender?C.TEXTURETYPE_HALF_FLOAT:C.TEXTURETYPE_UNSIGNED_BYTE,C.TEXTURE_BILINEAR_SAMPLINGMODE,true);
   texture.mirrorPlane=new BABYLON.Plane(0,-1,0,0);
   texture.clearColor=new BABYLON.Color4(0,0,0,0);
   texture.wrapU=texture.wrapV=BABYLON.Texture.CLAMP_ADDRESSMODE;
@@ -50,6 +53,7 @@ function aircraftMirrorInView(){
 }
 // Once per drawn frame, after the camera is placed: what the mirror draws this frame, if anything.
 function prepareWaterMirror(){
+  sizePicture();
   const share=HQ&&typeof DETAIL!=='undefined'&&DETAIL.reflection?DETAIL.reflection.amount:HQ?1:0;
   WATER_MIRROR.scene=share>0;
   const aircraft=share<=0&&aircraftMirrorInView();
@@ -70,14 +74,22 @@ const PICTURE=(()=>{
   // Fast: three small floats in four bytes, half the memory traffic; High: half floats
   const compact=!HQ&&CAPS.colorBufferFloat;
   const type=compact?C.TEXTURETYPE_UNSIGNED_INT_10F_11F_11F_REV:CAPS.textureHalfFloatRender?C.TEXTURETYPE_HALF_FLOAT:C.TEXTURETYPE_UNSIGNED_BYTE;
-  const target=new BABYLON.RenderTargetTexture('picture',{ratio:1},scene,{generateMipMaps:false,type,format:compact?C.TEXTUREFORMAT_RGB:C.TEXTUREFORMAT_RGBA,
+  const target=new BABYLON.RenderTargetTexture('picture',canvasPixels(),scene,{generateMipMaps:false,type,format:compact?C.TEXTUREFORMAT_RGB:C.TEXTUREFORMAT_RGBA,
     samplingMode:C.TEXTURE_BILINEAR_SAMPLINGMODE,generateDepthBuffer:true,generateStencilBuffer:false});
-  target.samples=Math.min(4,CAPS.maxMSAASamples||1);
+  const samples=target.samples=Math.min(4,CAPS.maxMSAASamples||1);
   target.wrapU=target.wrapV=BABYLON.Texture.CLAMP_ADDRESSMODE;
   target.ignoreCameraViewport=true;
   camera.outputRenderTarget=target;
-  return {target,renderer:new BABYLON.EffectRenderer(engine)};
+  return {target,samples,renderer:new BABYLON.EffectRenderer(engine)};
 })();
+
+// The picture and the mirror follow the canvas (a turned phone, the Resolution setting, the frame budget).
+function sizePicture(){
+  const s=canvasPixels(),t=PICTURE.target;
+  if(t.getRenderWidth()===s.width&&t.getRenderHeight()===s.height)return;
+  t.resize(s);t.samples=PICTURE.samples; // (a new size starts with one)
+  WATER_MIRROR.texture.resize(halfOf(s));
+}
 
 /* Bloom (High): what is far brighter than white (the sun, its glints on the water) spreads a soft light. The picture is
    halved step by step, only the bright part of it from the first step on, and then added up again from the smallest:

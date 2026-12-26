@@ -1,5 +1,5 @@
 'use strict';
-/* js/core/landmark-model.js: the landmarks as plain numbers, pure logic (no DOM, no THREE, no sim; unit-tested in
+/* js/core/landmark-model.js: the landmarks as plain numbers, pure logic (no DOM, no BABYLON, no sim; unit-tested in
    Node). js/core/landmark-sites.js says where a landmark stands (the landmark record); this file lays it out for
    that record and the ground as drawn; js/core/landmark-view.js turns the numbers into meshes.
 

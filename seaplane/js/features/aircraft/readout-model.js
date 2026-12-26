@@ -1,4 +1,4 @@
-// Turns quantities into the short texts the HUD shows. Pure: no DOM, no THREE, no sim.
+// Turns quantities into the short texts the HUD shows. Pure: no DOM, no BABYLON, no sim.
 
 const MINUTES_PER_HOUR = 60;
 const NO_VALUE = '--';

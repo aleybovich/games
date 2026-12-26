@@ -1,5 +1,5 @@
 // The logbook: entries (newest last, capped) and running totals that stay exact when old
-// entries are dropped. Pure: no DOM, no THREE, no sim; the caller supplies the clock.
+// entries are dropped. Pure: no DOM, no BABYLON, no sim; the caller supplies the clock.
 //
 // Every entry is { type, title, detail, time } plus an optional `data` object, so the Logbook
 // tab can show entries of any type, including those other features add through record().

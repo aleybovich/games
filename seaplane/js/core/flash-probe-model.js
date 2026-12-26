@@ -1,6 +1,6 @@
 'use strict';
 /* js/core/flash-probe-model.js: finds a "flash" in a run of coarse pictures of the screen, pure logic (no DOM, no
-   THREE, no sim; unit-tested in Node). Wired into the game by js/core/flash-probe.js, off by default.
+   BABYLON, no sim; unit-tested in Node). Wired into the game by js/core/flash-probe.js, off by default.
 
    A flash is a part of the picture (or all of it) that turns white, turns into one flat colour, or gets much
    brighter or darker, within a moment, stays so for between one frame and FLASH.maxS seconds, and then goes back to

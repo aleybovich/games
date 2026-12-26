@@ -2,7 +2,7 @@
 // marked ok, marginal or bad. The targets are the debrief's own limits (config.js: the flight log's landing grade,
 // the physics, Landing school), scaled with the mass where the physics scales them (speeds-model.js).
 //   a row: { id, label, value, target, status }   status: 'ok' | 'marginal' | 'bad' | 'info' (not judged)
-// Pure: no DOM, no THREE, no sim.
+// Pure: no DOM, no BABYLON, no sim.
 import {
   BANK_SAFE_DEG,
   BANK_SPIRAL_WORST_DEG,

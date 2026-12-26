@@ -1,6 +1,6 @@
 'use strict';
 /* js/core/rewind-history.js: the flight history behind "Rewind 30 s" as a ring of preallocated slots.
-   Pure: no DOM, no THREE, no sim. What a slot holds is up to the caller (makeSlot); the history only
+   Pure: no DOM, no BABYLON, no sim. What a slot holds is up to the caller (makeSlot); the history only
    keeps the slots in time order, reuses the oldest when full and finds the one to go back to.
    Allocation-free after creation. */
 

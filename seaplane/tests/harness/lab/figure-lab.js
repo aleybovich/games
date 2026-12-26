@@ -1,6 +1,6 @@
 // The figure bench (figure-lab.mjs): rows of the work game's people (survivors, the mechanic), each in a pose of
 // js/features/missions/rescue/pose-model.js, in the game's own light. A page module of the running game.
-/* global group, addMesh, Shape, surface, placeCamera */
+/* global group, addMesh, Shape, surface, lin, placeCamera */
 import { applyPose, createFigure } from '../../../js/features/missions/rescue/figure-view.js';
 import { crowdLooks } from '../../../js/features/missions/rescue/look-model.js';
 import {
@@ -25,7 +25,7 @@ const bench = group(null, 'figure-lab');
 bench.position.y = HIGH_M;
 
 function slab(width, height, depth, hex) {
-  const mesh = addMesh(Shape.box(width, height, depth), surface({ color: hex, roughness: 0.9 }), bench, { receive: true });
+  const mesh = addMesh(Shape.box(width, height, depth), surface({ color: lin(hex), roughness: 0.9 }), bench, { receive: true });
   return mesh;
 }
 
@@ -49,7 +49,8 @@ function place(lookIndex, x, y, z, yaw, write) {
 }
 
 function look(x, y, z, distance, height, side = 0) {
-  placeCamera(x + side, HIGH_M + height, z + distance, x, HIGH_M + y, z);
+  // the distances are for a lens of 30 degrees; the game's is 60
+  placeCamera(x + side, HIGH_M + y + (height - y) * 0.46, z + distance * 0.46, x, HIGH_M + y, z);
 }
 
 const SIDE_ON = Math.PI / 2;

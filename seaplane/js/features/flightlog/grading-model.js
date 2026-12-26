@@ -1,5 +1,5 @@
 // Grades a water landing: score 0..100, letter, and one line a pilot can act on.
-// Pure: no DOM, no THREE, no sim.
+// Pure: no DOM, no BABYLON, no sim.
 //
 // facts (all from the touchdown and the seconds after it):
 //   sinkFpm       hardest sink rate at water contact, ft/min, positive down

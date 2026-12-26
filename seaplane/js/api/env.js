@@ -2,7 +2,7 @@
 /* Environment values the core reads and features write (sim.env).
    Defaults reproduce the game exactly as it was before features existed:
    still air, the original swell, the original sun, sky and haze.
-   Pure data: no DOM, no THREE. Colours are linear RGB in 0..1 (may exceed 1 for glow).
+   Pure data: no DOM, no BABYLON. Colours are linear RGB in 0..1 (may exceed 1 for glow).
 
    Everything here is read by the core: wind by the flight physics, sea.swellScale by
    physics and the water shader, the rest of `sea`, `sky` and `fog` by the renderer, which

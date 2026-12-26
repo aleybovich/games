@@ -1,5 +1,5 @@
 'use strict';
-/* js/core/trim-model.js: elevator trim, pure logic (no DOM, no THREE, no sim; unit-tested in Node).
+/* js/core/trim-model.js: elevator trim, pure logic (no DOM, no BABYLON, no sim; unit-tested in Node).
    The trim wheel sets where the elevator rests with the stick centred, i.e. the angle of attack the
    aircraft settles at hands-off, and so the speed it flies hands-off. Its position is -1 (full nose-down)
    .. 0 (take-off) .. +1 (full nose-up). Auto trim plays the pilot who trims off the stick pressure: while

@@ -1,6 +1,6 @@
 'use strict';
 /* js/core/settlement-model.js: what stands at a site besides its cabin and dock, as plain numbers; pure logic (no
-   DOM, no THREE, no sim; unit-tested in Node). A site's kind (js/core/cabin-sites.js) decides:
+   DOM, no BABYLON, no sim; unit-tested in Node). A site's kind (js/core/cabin-sites.js) decides:
      village     houses in red, ochre, white, blue and green on the lots, a white church when there is room, red
                  boathouses at the water's edge either side of the pier, small fishing boats moored along the pier
      lighthouse  the tower on the nearest lot (its lantern glows at dusk, its beam turns at night), a store beside it;

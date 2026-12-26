@@ -1,7 +1,7 @@
 'use strict';
 /* js/core/cabin-sites.js: Where shoreline cabins stand, and what a floatplane needs to know about each.
 
-   Pure search over a terrain height function: no THREE, no DOM, no globals. The same code runs on
+   Pure search over a terrain height function: no BABYLON, no DOM, no globals. The same code runs on
    the main thread, in the terrain worker and in Node tests. The worker receives it as source text
    (createCabinSiteSearch.toString()), which is why everything lives inside one factory function
    and uses nothing from outside it.

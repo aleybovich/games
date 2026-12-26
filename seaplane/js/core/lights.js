@@ -51,6 +51,7 @@ shadowMap.getCustomRenderList=(slice,list)=>{
   const least=(max.x-min.x)/SHADOWS.sizes*SHADOWS.smallestTexels;
   for(let i=0;i<list.length;i++){
     const mesh=list[i];
+    if(mesh.standIn){out.push(mesh);continue;} // (warmup.js)
     if(mesh.getBoundingInfo().boundingSphere.radiusWorld*2<least)continue;
     if(mesh.isInFrustum(_slicePlanes))out.push(mesh);
   }
@@ -59,14 +60,15 @@ shadowMap.getCustomRenderList=(slice,list)=>{
 // The casters that may show a shadow this frame. Once per drawn frame, before the scene is drawn.
 function gatherShadowCasters(){
   const list=shadowMap.renderList,far=SHADOWS.reachM+400,c=camera.position;
-  list.length=0;
+  let n=0; // written by index: a push() onto this list would have Babylon.js work out every material's program again
   for(const mesh of SHADOW_CASTERS){
     if(!mesh.isEnabled()||!mesh.isVisible)continue;
     if(mesh.isWorldMatrixFrozen===false)mesh.computeWorldMatrix();
     const s=mesh.getBoundingInfo().boundingSphere,p=s.centerWorld,reach=far+s.radiusWorld;
     const dx=p.x-c.x,dz=p.z-c.z;
-    if(dx*dx+dz*dz<reach*reach)list.push(mesh);
+    if(dx*dx+dz*dz<reach*reach)list[n++]=mesh;
   }
+  list.length=n;
 }
 // The frame budget's farShadows rung: shadows end closer to the camera, and the hills are drawn into fewer maps.
 function setFarShadows(on){

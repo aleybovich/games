@@ -1,5 +1,5 @@
 'use strict';
-/* js/core/frame-budget-model.js: the frame budget ladder, pure logic (no DOM, no THREE, no sim; unit-tested in Node).
+/* js/core/frame-budget-model.js: the frame budget ladder, pure logic (no DOM, no BABYLON, no sim; unit-tested in Node).
    Browsers say nothing about GPU temperature or clocks, so a slow frame is the signal that the device is throttling
    or simply cannot keep up. When frames run long the game climbs down a ladder: first it sheds details that cost a
    lot and are missed little, one rung at a time, and only after all of them (and only on Adaptive) does it lower the

@@ -1,5 +1,5 @@
 'use strict';
-/* js/core/turbo-model.js: Turbo, the time fast-forward. Pure logic (no DOM, no THREE, no sim; unit-tested in Node).
+/* js/core/turbo-model.js: Turbo, the time fast-forward. Pure logic (no DOM, no BABYLON, no sim; unit-tested in Node).
    Turbo runs several ordinary simulation frames for every frame drawn: the aircraft flies at its real speed,
    only more of the flight passes per real second. Each of those frames is exactly a 1x frame (same input,
    same fixed physics steps, same task update, same events), so physics is unchanged step for step.

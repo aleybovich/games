@@ -1,5 +1,5 @@
 // Leaving cargo behind on the water: when the offer shows and the two-press confirmation.
-// Pure: no DOM, no THREE, no sim.
+// Pure: no DOM, no BABYLON, no sim.
 //
 // The prompt has three phases: 'hidden' (nothing on the action button), 'offered' (first press
 // arms it) and 'armed' (a second press within the confirmation window unloads one step).

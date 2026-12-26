@@ -63,7 +63,7 @@ function turnToward(yaw, goal, step) {
 
 /**
  * A frame: something with a place and a direction that people stand on (the aircraft's floats, the skiff, a dock).
- * x, z: where it is; yaw: its rotation about the vertical (a THREE rotation.y); y: the height of what is stood on at
+ * x, z: where it is; yaw: its rotation about the vertical (a node's rotation.y); y: the height of what is stood on at
  * its origin, rising by `slope` per metre of its own z.
  */
 export function createFrame() {

@@ -50,6 +50,8 @@ void main(){
 }`,
   });
 }
+// What the GPU reads of a particle: its name there, the list it is in, how many numbers.
+const PARTICLE_BUFFERS=[['aPos','pos',3],['aColor','col',3],['aSize','size',1],['aAlpha','alpha',1]];
 class Particles{
   constructor(max,{glows=false,onWater=false,name='particles'}={}){
     this.max=max;this.n=0;
@@ -62,7 +64,8 @@ class Particles{
     // particles that glow (added to what is behind them: embers) keep their colour; the others are lit by the day's light
     const mesh=this.mesh=addMesh(PARTICLE_SHAPE,particleMaterial(name,this,glows,onWater),null,{name,order:PARTICLE_ORDER});
     mesh.alwaysSelectAsActiveMesh=true;mesh.inMirror=false;
-    this.buffers=[['aPos',this.pos,3],['aColor',this.col,3],['aSize',this.size,1],['aAlpha',this.alpha,1]].map(([kind,list,stride])=>{
+    this.buffers=PARTICLE_BUFFERS.map(([kind,field,stride])=>{
+      const list=this[field];
       const buffer=new BABYLON.VertexBuffer(engine,list,kind,{updatable:true,stride,instanced:true,divisor:1});
       mesh.setVerticesBuffer(buffer);return {buffer,list,stride};
     });
@@ -70,6 +73,13 @@ class Particles{
   }
   // As many squares as there are live particles, none at all when there are none.
   showLive(){this.mesh.forcedInstanceCount=this.n;this.mesh.isVisible=this.n>0;}
+  // One particle of no size, for sim.world.warmUp: it goes through this system's own program.
+  standIn(){
+    const mesh=addMesh(PARTICLE_SHAPE,this.mesh.material,null,{name:'standIn'});mesh.inMirror=false;
+    for(const [kind,,stride] of PARTICLE_BUFFERS)mesh.setVerticesBuffer(new BABYLON.VertexBuffer(engine,new Float32Array(stride),kind,{updatable:false,stride,instanced:true,divisor:1}));
+    mesh.forcedInstanceCount=1;
+    return mesh;
+  }
   emit(x,y,z,vx,vy,vz,s0,s1,life,r,g,b,a,grav,drag){
     if(this.n>=this.max)return;const i=this.n++;
     this.pos[i*3]=x;this.pos[i*3+1]=y;this.pos[i*3+2]=z;this.vel[i*3]=vx;this.vel[i*3+1]=vy;this.vel[i*3+2]=vz;

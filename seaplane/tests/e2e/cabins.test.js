@@ -189,9 +189,9 @@ test('trees and boulders are removed from the site and stay exactly where they w
 
 test('windows and the dock lamp light up as daylight falls below 0.5 and are fully lit at 0.2', async () => {
   const glow = await game.evaluate(async () => {
-    /* global cabinGlowLevel, CABIN_GLOW */
+    /* global cabinGlowLevel, CABIN_GLOW, CABIN_GLASS_LIGHT */
     const sim = window.SeaplaneSim;
-    const read = () => ({ emissive: cabinMats.glass.emissiveIntensity, halo: cabinMats.halo.visible, haloOpacity: cabinMats.halo.opacity });
+    const read = () => ({ emissive: cabinMats.glass.emissiveColor.r / CABIN_GLASS_LIGHT.r, halo: cabinMats.halo.alpha });
     const at = async daylight => {
       sim.env.sky.daylight = daylight;
       await sim.debug.renderFrames(2);
@@ -209,9 +209,9 @@ test('windows and the dock lamp light up as daylight falls below 0.5 and are ful
   });
   const expected = [0, 0, 0.5, 1, 1];
   glow.levels.forEach((level, i) => assert.ok(Math.abs(level - expected[i]) < 1e-9, `glow ${level} instead of ${expected[i]}`));
-  assert.deepEqual(glow.day, { emissive: 0, halo: false, haloOpacity: 0 }, 'dark windows in the default daylight');
-  assert.ok(glow.dusk.emissive > 0 && glow.dusk.emissive < glow.full && glow.dusk.halo, 'half lit at dusk');
-  assert.equal(glow.night.emissive, glow.full, 'fully lit when dark');
+  assert.deepEqual(glow.day, { emissive: 0, halo: 0 }, 'dark windows in the default daylight');
+  assert.ok(glow.dusk.emissive > 0 && glow.dusk.emissive < glow.full && glow.dusk.halo > 0, 'half lit at dusk');
+  assert.ok(Math.abs(glow.night.emissive - glow.full) < 1e-6, 'fully lit when dark');
   assert.deepEqual(glow.dayAgain, glow.day, 'and dark again in the morning');
 });
 

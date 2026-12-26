@@ -261,7 +261,7 @@ function bootPicture(t0,done){
   applyEnv(0);followWithWater(RENDER_POSE.pos);placeViewForFrame(0);
   const waiting=runWarmUp();
   drawWorld();
-  if((waiting>0||!scene.isReady(true))&&performance.now()-t0<BOOT_PICTURE_MAX_MS){setTimeout(bootPicture,30,t0,done);return;}
+  if((waiting||!scene.isReady(true))&&performance.now()-t0<BOOT_PICTURE_MAX_MS){setTimeout(bootPicture,30,t0,done);return;}
   done();
 }
 resize();resetPlane(START.x,START.z,START.heading);updateFlapsUI();

@@ -1,6 +1,6 @@
 'use strict';
 /* js/core/marker-place-model.js: where a HUD marker of a place in the world goes on the screen: the yellow target
-   marker and the second mark (js/core/hud.js). Pure logic (no DOM, no THREE, no sim; unit-tested in Node).
+   marker and the second mark (js/core/hud.js). Pure logic (no DOM, no BABYLON, no sim; unit-tested in Node).
 
    A target in view gets a pin whose stem ends on it. A target out of view (off the screen, within edgePx of its edge,
    or behind the camera) gets an arrow on the line from the screen's middle toward it, as far out as the screen

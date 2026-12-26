@@ -26,7 +26,7 @@ function report() {
   const objective = document.getElementById('obj').hidden ? null : text('obj-s');
   const { named, isMesh, shown } = window.sceneTools;
   const [palletMesh] = named('cargo-pallet');
-  const pallet = palletMesh && palletMesh.getAbsolutePosition();
+  const pallet = palletMesh ? palletMesh.getAbsolutePosition() : null;
   return {
     job: career.job(),
     money: career.money(),

@@ -1,5 +1,5 @@
 'use strict';
-/* js/core/dock-model.js: The wooden docks as plain numbers, pure logic (no DOM, no THREE, no sim; unit-tested in Node).
+/* js/core/dock-model.js: The wooden docks as plain numbers, pure logic (no DOM, no BABYLON, no sim; unit-tested in Node).
    One look for every dock in the game: the dock below each shoreline cabin (js/core/cabin-view.js), the home dock
    on the shore by the start (js/core/home-site.js) and the supply-run docks (sim.world.addDock). A layout is a list of parts:
      { kind: 'box', x0, x1, y0, y1, z0, z1, tone, yaw?, roll? }   a box, turned about its centre (yaw about y, roll about z)

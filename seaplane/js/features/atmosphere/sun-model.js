@@ -1,4 +1,4 @@
-// Where the sun and the moon stand at an hour of the game clock. Pure: no DOM, no THREE, no sim.
+// Where the sun and the moon stand at an hour of the game clock. Pure: no DOM, no BABYLON, no sim.
 //
 // The sun travels a tilted circle around a pole, as the real one does. The circle is built from
 // two things: the direction of the sun at noon (the core's default sun, so that noon is the

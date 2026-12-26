@@ -1,5 +1,5 @@
 // Loads the game's real terrain function and the cabin site search into the test process.
-// Both are classic browser scripts without any DOM or THREE use of their own; util.js (their
+// Both are classic browser scripts without any DOM or BABYLON use of their own; util.js (their
 // only dependency: clamp, smooth, the random generator) needs a stub for one media query.
 import { loadClassicScripts } from './load-classic.js';
 
