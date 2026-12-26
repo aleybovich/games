@@ -5,7 +5,7 @@
 // A kind of building (model/town.js KIND, here by its name) can be several shapes: house kinds hold several
 // models, one picked by the building's own number; a block of flats is a shape for each length and each number of
 // storeys. Pure.
-import { partsOf, boundsOf } from './parts.js';
+import { partsOf, boundsOf, cornersOfPart } from './parts.js';
 import { hullOfParts, farBoxesOfParts, skirtsOf } from './parts-hull.js';
 import * as villageHomes from './buildings/village-homes.js';
 import * as townHomes from './buildings/town-homes.js';
@@ -101,7 +101,7 @@ const SLAB_WASH = [[0xd2cbb7, 0xd9d4cc, 0xdccfb4, 0xc9cfc9], [], [0x457983, 0x8a
 for (const sections of [1, ...SLAB_SECTIONS]) {
   shape(`slab/${sections}`, {
     kind: 'slab', build: townHomes.build, options: { type: 'panel', sections }, lights: FLATS_LIGHTS,
-    rooms: { ...townHomes.roomsOf('panel'), halfX: 14 * sections },
+    rooms: { ...townHomes.roomsOf('panel'), halfX: 14 * sections, endBayM: 2 * townHomes.roomsOf('panel').halfZ },
     washes: townHomes.washesOf('panel'), washTo: SLAB_WASH, paints: townHomes.BALCONY_PAINTS, paintTo: [...townHomes.BALCONY_PAINTS, 0xb9b3a3],
   });
 }
@@ -112,7 +112,7 @@ for (let floors = TOWER_STOREYS; floors >= TOWER_STOREYS - 4; floors--) {
   });
 }
 shape('newbuild/0', {
-  kind: 'newbuild', build: townHomes.build, options: { type: 'newbuild' }, lights: FLATS_LIGHTS, rooms: { ...townHomes.roomsOf('newbuild'), halfX: 10 },
+  kind: 'newbuild', build: townHomes.build, options: { type: 'newbuild' }, lights: FLATS_LIGHTS, rooms: { ...townHomes.roomsOf('newbuild'), halfX: 10, endBayM: townHomes.roomsOf('newbuild').halfZ / 2 },
   washes: townHomes.washesOf('newbuild'), washTo: [[0xebe6db, 0xe6e0d0, 0xdfe5e6, 0xebe6db], [], []],
 });
 
@@ -134,6 +134,12 @@ export function shapeOf(kind, own, long, sink) {
   if (kind === 'tower') return index.get(`tower/${TOWER_STOREYS - Math.min(sink, 4)}`);
   return index.get(`${kind}/0`);
 }
+// The kinds that are not yet drawn as their models: the bay-built ones, which are to be put together bay by bay to
+// any length. Until then the game draws their plain shapes (engine/scenery-town.js) and flies among those shapes'
+// own solids (model/town-hull.js); their shapes above are ready and held to their hulls by the tests.
+const NOT_YET = new Set(['oldRow', 'oldCorner', 'khrush', 'slab', 'tower']);
+/** True for a kind (by its name) that the game draws as its model. */
+export const modelled = kind => !NOT_YET.has(kind);
 /** True when the building is built as the mirror image of its shape (left and right changed over). */
 export const mirrored = (shapeAt, own) => SHAPES[shapeAt].mirrors && pickOf(own, 2, 2) === 1;
 /** Which of its shape's washes a building has, for the wall, the roof or the trim (group 0..2): 0..WASHES-1. */
@@ -160,15 +166,56 @@ function facts(at) {
   const turn = s => (s[0] === 1
     ? [1, -s[1] + entry.at[0], -s[2] + entry.at[1], s[3], s[4], s[5], 0, '']
     : [0, -s[4] + entry.at[0], s[2], -s[6] + entry.at[1], -s[1] + entry.at[0], s[5], -s[3] + entry.at[1], '']);
-  const b = boundsOf(list);
+  const b = boundsOf(list), far = farBoxesOfParts(list);
   known = {
     hull: hullOfParts(list).map(turn),
-    far: farBoxesOfParts(list).map(f => [-f[0] + entry.at[0], -f[1] + entry.at[1], f[2], f[3], f[4]]),
+    far: far.map(f => [-f[0] + entry.at[0], -f[1] + entry.at[1], f[2], f[3], f[4]]),
+    farColours: far.map((f, k) => wallColour(entry, list, k === 0 ? null : f, far[0][4] * FAR_PART_FROM)),
     bounds: [-b[3] + entry.at[0], b[1], -b[5] + entry.at[1], -b[0] + entry.at[0], b[4], -b[2] + entry.at[1]],
   };
   made.set(at, known);
   return known;
 }
+/** How much upright face a part has, in square metres: its walls, not its lid or its floor. */
+function uprightArea(part) {
+  if (part.shape === 'box') return 2 * (part.size[0] + part.size[2]) * part.size[1];
+  if (part.shape === 'cyl') return 2 * Math.PI * part.radius * Math.abs(part.to[1] - part.from[1]);
+  // a flat face: its area (half the cross products round it), less the share that looks up or down
+  const p = part.points;
+  let nx = 0, ny = 0, nz = 0;
+  for (let k = 1; k + 1 < p.length; k++) {
+    const ux = p[k][0] - p[0][0], uy = p[k][1] - p[0][1], uz = p[k][2] - p[0][2];
+    const wx = p[k + 1][0] - p[0][0], wy = p[k + 1][1] - p[0][1], wz = p[k + 1][2] - p[0][2];
+    nx += uy * wz - uz * wy; ny += uz * wx - ux * wz; nz += ux * wy - uy * wx;
+  }
+  return Math.hypot(nx, nz) / 2;
+}
+/**
+ * The colour most of a shape's walls are: of its parts tagged 'body', the colour with the most upright face; the
+ * colours of one wash count together and stand as the wash's first (a wall hung with panels is the panels' wash).
+ * box: only the parts whose middle stands over this far box ([x, z, halfX, halfZ, top]) and higher than fromY (a
+ * stack, a dome); null: all of them. 0 if there is none.
+ */
+function wallColour(entry, list, box, fromY) {
+  const area = new Map();
+  for (const part of list) {
+    if (part.tag !== 'body') continue;
+    if (box) {
+      const corners = cornersOfPart(part);
+      let x = 0, y = 0, z = 0;
+      for (const p of corners) { x += p[0] / corners.length; y += p[1] / corners.length; z += p[2] / corners.length; }
+      if (y < fromY || Math.abs(x - box[0]) > box[2] + 0.5 || Math.abs(z - box[1]) > box[3] + 0.5) continue;
+    }
+    const group = entry.washes.findIndex(colours => colours.includes(part.colour));
+    const colour = group >= 0 && entry.washTo[group] && entry.washTo[group].length ? entry.washTo[group][0] : part.colour;
+    area.set(colour, (area.get(colour) || 0) + uprightArea(part));
+  }
+  let best = 0, most = 0;
+  for (const [colour, a] of area) if (a > most) { most = a; best = colour; }
+  return best;
+}
+const FAR_PART_FROM = 0.75;           // a far box that stands on the first takes its colour from what is above this share of the first's top
+
 function defaultRooms(at) {
   const b = facts(at).bounds;
   return { halfX: (b[3] - b[0]) / 2, halfZ: (b[5] - b[2]) / 2, bayM: 3, storeyM: 3, plinthM: 0 };
@@ -182,9 +229,36 @@ export const hullOfShape = at => facts(at).hull;
 export const boundsOfShape = at => facts(at).bounds;
 /** A kind's boxes on the skyline, from the body of its first shape: [[x, z, halfX, halfZ, top], ...] (none for a low thing). */
 export function farOf(kind) {
-  const at = kind === 'khrush' ? index.get(`khrush/1/${panelBlock.STOREYS}`) : kind === 'slab' ? index.get('slab/1') : shapeOf(kind, 0, 1, 0);
-  return facts(at).far;
+  return facts(farShape(kind)).far;
 }
+/** The shape a kind is on the skyline: one section of a block of flats (the far box is stretched to its length), the first model of anything else. */
+function farShape(kind) {
+  return kind === 'khrush' ? index.get(`khrush/1/${panelBlock.STOREYS}`) : kind === 'slab' ? index.get('slab/1') : shapeOf(kind, 0, 1, 0);
+}
+/** Where the windows of a kind's far shape are (model/parts.js roomOf): the far box draws its own by the same rule. */
+export const roomsOf = kind => ruleOfShape(farShape(kind)).rooms;
+const channels = colour => [(colour >> 16) & 255, (colour >> 8) & 255, colour & 255];
+/**
+ * The colour of a kind's far box `part` (farOf's order) for the building with its own number `own`, as the eye
+ * sees it: [r, g, b], each 0..255. It is the colour of the walls the box stands for, in the wash this building has.
+ */
+export function farColourOf(kind, part, own, out = [0, 0, 0]) {
+  const at = farShape(kind), entry = SHAPES[at], colours = facts(at).farColours;
+  let colour = colours[Math.min(part, colours.length - 1)] || colours[0] || 0x808080;
+  const group = entry.washTo.findIndex(to => to && to[0] === colour);
+  if (group >= 0) colour = entry.washTo[group][washOf(own, group) % entry.washTo[group].length];
+  const c = channels(colour);
+  out[0] = c[0]; out[1] = c[1]; out[2] = c[2];
+  return out;
+}
+/** The colours the walls of a kind can be washed, as the eye sees them: [[r, g, b], ...] (its model's own if it has no washes). */
+export function wallsOf(kind) {
+  const at = farShape(kind), entry = SHAPES[at];
+  const base = facts(at).farColours[0] || wallColour(entry, partsOfShape(at), null, 0);
+  const group = entry.washTo.findIndex(to => to && to[0] === base);
+  return (group >= 0 ? entry.washTo[group] : [base]).map(channels);
+}
+
 /** The ground a kind's walls take, whichever of its shapes is built, either way round: [halfX, halfZ, z of its middle]. */
 export function groundOf(kind) {
   let x = 0, z0 = Infinity, z1 = -Infinity;

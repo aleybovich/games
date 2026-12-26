@@ -22,6 +22,7 @@ const GROUND_M = 0.02;                // a face that looks down from no higher t
 const PROBE_M = 0.004;                // "just outside a face": this far along its normal
 const SIDES = 8;                      // a round bar has this many sides
 const BUCKET_M = 2;                   // boxes are filed along x in strips of this width, to find a face's neighbours fast
+const MOST_AGAINST = 24;               // a face is asked about no more neighbours than this
 
 /** A parts list being written: what a module's build() is handed. list: the parts so far. */
 export function makeAdd() {
@@ -177,6 +178,8 @@ function buried(strips, self, axis, at, dir, a0, a1, b0, b1) {
       // one neighbour over the whole face: the usual case
       if (b[ia] <= a0 && b[ia + 3] >= a1 && b[ib] <= b0 && b[ib + 3] >= b1) return true;
       rects.push(b[ia], b[ia + 3], b[ib], b[ib + 3]);
+      // (a face with that many things against it is a whole wall with its windows: it shows between them)
+      if (rects.length > 4 * MOST_AGAINST) return false;
     }
   }
   if (rects.length < 8) return false;
@@ -214,7 +217,7 @@ export function roomOf(x, y, z, rooms) {
   let from = 0;
   if (onLong) from = z > 0 ? x + rooms.halfX : rooms.halfX - x;
   else from = x > 0 ? rooms.halfZ - z : z + rooms.halfZ;
-  return [Math.max(0, Math.floor(from / rooms.bayM)), storey];
+  return [Math.max(0, Math.floor(from / (onLong ? rooms.bayM : rooms.endBayM || rooms.bayM))), storey];
 }
 
 /**

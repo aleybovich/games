@@ -226,7 +226,8 @@ function makeField(skip = null) {
  */
 export function skirtsOf(list) {
   const out = [];
-  const onGround = (y0, y1) => y0 <= 0.05 && y0 > FOOT_M / 2 && y1 >= 1;
+  // (a tower's foot can be a low ring of its own: half a metre of wall standing on the ground is a wall)
+  const onGround = (y0, y1) => y0 <= 0.05 && y0 > FOOT_M / 2 && y1 >= 0.5;
   for (let at = 0; at < list.length; at++) {
     const part = list[at];
     if (part.tag !== 'body') continue;

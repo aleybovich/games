@@ -1,11 +1,15 @@
 // The materials of everything that stands on the ground: one small shader lit exactly like the terrain (the same
 // sun, sky light, cloud shadows and haze), with windows drawn on walls, and a second one for lamps seen from afar.
+// A building model (scenery-parts.js) has the same light and its own way in: every part comes in the colour it was
+// made in, and the shader gives each building its wash, paints its balcony fronts and lights its glass.
 import { THREE } from './three.js';
 import { ENV_GLSL, CLOUD_GLSL, envUniform } from './env.js';
 import { SHADOW_CASTER_M } from '../model/shadow-fit.js';
 import { textures } from './textures.js';
 import { SHADOW_GLSL, shadowUniforms } from './shadow.js';
-import { CELL_RAND_GLSL, TOWN_VERTEX_HEAD, TOWN_VERTEX_TINT, TOWN_VERTEX_BODY, TOWN_FRAGMENT_HEAD, TOWN_FRAGMENT_BODY, TOWN_FRAGMENT_GILT } from './scenery-facade.js';
+import { CELL_RAND_GLSL, SEEDS, SEED_STEP, NEAR_DRAWN_IN_M, TOWN_VERTEX_HEAD, TOWN_VERTEX_TINT, TOWN_VERTEX_BODY, TOWN_FRAGMENT_HEAD, TOWN_FRAGMENT_BODY, TOWN_FRAGMENT_GILT } from './scenery-facade.js';
+import { GROUP } from '../model/parts.js';
+import { WASHES, PAINTS } from '../model/buildings.js';
 
 const LAMP_MIN_ANGLE = 0.0042;      // a lamp never looks smaller than this (radians, half its glow): about 2.5 pixels at 720p
 const LAMP_FAR_FADE_M = 26000;      // lamps are gone by here
@@ -72,6 +76,63 @@ ${TOWN_VERTEX_BODY}
   gl_Position=projectionMatrix*viewMatrix*world;
 }`;
 
+const WASH_SLOTS = (GROUP.paint - GROUP.wash) * WASHES;
+// Salts of the numbers a building model draws from its own number: one for a balcony's paint (the windows' are
+// scenery-facade.js's, so a model and its far box light the same rooms).
+const PAINT_SALT = 5 * SEEDS;
+
+// A building model (scenery-parts.js). Each instance: a matrix that may mirror it (x scale -1) and squash it (a
+// ruin); a colour that carries no colour: red is how much light its paint keeps (soot), green its own number
+// times SEED_STEP, blue its washes (the wall's pick, 4 times the roof's, 16 times the trim's).
+const PARTS_VERTEX = /* glsl */`
+attribute vec4 aColor;     // rgb: the colour the part was made in, as the eye sees it; alpha: what it is (model/parts.js GROUP) / 255
+attribute vec2 aRoom;      // glass and painted fronts: the bay and the storey of the room behind
+uniform vec4 uFade;
+uniform vec3 uShape;
+uniform vec3 uWash[${WASH_SLOTS}];
+uniform vec3 uPaint[${PAINTS}];
+varying vec3 vWorld;
+varying vec3 vNormal;
+varying vec3 vColor;
+varying vec2 vExtra;       // x: 1 unless burnt out, y: unused
+flat varying vec3 vRoom;   // bay, storey, 1 on glass
+flat varying float vSeed;  // the building's own number: a whole number and a half
+${ENV_GLSL}
+${CELL_RAND_GLSL}
+void main(){
+  vec3 p=position;
+  vec3 origin=(modelMatrix*vec4(instanceMatrix[3].xyz,1.0)).xyz;
+  float d=distance(origin.xz,EYE.xz);
+  float k=1.0-clamp((d-uFade.z)/(uFade.w-uFade.z),0.0,1.0);
+  k=k*k*(3.0-2.0*k);
+  // going under the horizon it is pressed down and drawn in a little, to stay inside the far box that takes over
+  p.y*=k;
+  p.xz-=clamp(p.xz,-${NEAR_DRAWN_IN_M.toFixed(1)},${NEAR_DRAWN_IN_M.toFixed(1)})*(1.0-smoothstep(0.90,0.98,k));
+  float own=floor(instanceColor.g/${SEED_STEP.toFixed(1)});
+  float group=floor(aColor.a*255.0+0.5);
+  vec3 c=aColor.rgb*aColor.rgb;
+  if(group>${(GROUP.wash - 0.5).toFixed(1)}&&group<${(GROUP.paint - 0.5).toFixed(1)}){
+    float turn=group<${(GROUP.wash + 0.5).toFixed(1)}?1.0:group<${(GROUP.wash + 1.5).toFixed(1)}?${WASHES.toFixed(1)}:${(WASHES * WASHES).toFixed(1)};
+    float pick=mod(floor(instanceColor.b/turn+0.01),${WASHES.toFixed(1)});
+    c*=uWash[int(group-${GROUP.wash.toFixed(1)})*${WASHES}+int(pick)];
+  }else if(group>${(GROUP.paint - 0.5).toFixed(1)}&&group<${(GROUP.paint + 0.5).toFixed(1)}){
+    c=uPaint[int(cellRand(aRoom,own+${PAINT_SALT.toFixed(1)})*${(PAINTS - 0.001).toFixed(3)})];
+  }
+  float kept=instanceColor.r;
+  vec3 m0=instanceMatrix[0].xyz;
+  vec3 m1=instanceMatrix[1].xyz;
+  vec3 m2=instanceMatrix[2].xyz;
+  vec3 n=m0*(normal.x/max(dot(m0,m0),1e-6))+m1*(normal.y/max(dot(m1,m1),1e-6))+m2*(normal.z/max(dot(m2,m2),1e-6));
+  vec4 world=modelMatrix*(instanceMatrix*vec4(p,1.0));
+  vNormal=normalize((modelMatrix*vec4(n,0.0)).xyz);
+  vWorld=world.xyz;
+  vColor=c*kept;
+  vExtra=vec2(step(0.5,kept),0.0);
+  vRoom=vec3(aRoom,step(${(GROUP.glass - 0.5).toFixed(1)},group));
+  vSeed=own+0.5;
+  gl_Position=projectionMatrix*viewMatrix*world;
+}`;
+
 // The same shapes drawn from the sun for the shadow picture: where each point stands and nothing else. It repeats
 // VERTEX's shrinking and swaying, but takes no notice of a layer's growing in: the near trees throw the shadows
 // of the close ones too.
@@ -118,6 +179,11 @@ ${CELL_RAND_GLSL}float line(float d,float halfWidth,float px){return 1.0-smooths
 #ifdef FACADE
 ${TOWN_FRAGMENT_HEAD}
 #endif
+#ifdef PARTS
+uniform vec4 uParts;       // x: this shape's lit windows by night, against the usual share
+flat varying vec3 vRoom;
+flat varying float vSeed;
+#endif
 void main(){
   vec3 N=normalize(vNormal);
 #ifdef DOUBLE_SIDED
@@ -127,6 +193,27 @@ void main(){
   vec3 glow=vColor*vExtra.x;
   vec3 V=normalize(EYE-vWorld);
   float shine=0.0;
+#ifdef PARTS
+  // a model is built both ways round (some stand as their mirror image) and its roofs are single sheets: the
+  // side that faces the eye is the one that is lit
+  if(dot(N,V)<0.0)N=-N;
+  glow=vec3(0.0);
+  if(vRoom.z>0.5){
+    // glass: curtains in some rooms, and by night a light behind some, the same rooms the far box lights
+    // (scenery-facade.js: the same numbers from the same bay, storey and building)
+    float seed=floor(vSeed);
+    float h=cellRand(vRoom.xy,seed);
+    float h2=cellRand(vRoom.xy,seed+${SEEDS.toFixed(1)});
+    float own=cellRand(vec2(0.0),seed+${(3 * SEEDS).toFixed(1)});
+    base=mix(base,vec3(0.17,0.16,0.13)*vExtra.x+base*(1.0-vExtra.x),step(0.74,h2)*0.55);
+    shine=vExtra.x;
+    float litShare=clamp(uLook.y*uParts.x*(0.5+1.2*own),0.0,0.95);
+    float lit=step(1.0-litShare,h)*NIGHT*vExtra.x;
+    vec3 lamp=mix(vec3(1.0,0.58,0.26),vec3(1.0,0.80,0.52),h2);
+    lamp=mix(lamp,vec3(0.66,0.80,1.0),step(0.90,h2));
+    glow=lamp*lit*uLook.z*(0.45+0.55*cellRand(vRoom.xy,seed+${(4 * SEEDS).toFixed(1)}));
+  }
+#endif
 #ifdef FACADE
 ${TOWN_FRAGMENT_BODY}
 #endif
@@ -183,11 +270,13 @@ ${TOWN_FRAGMENT_BODY}
   float nl=max((dot(N,SUN_DIR)+uLook.x)/(1.0+uLook.x),0.0);
   vec3 light=SUN_COL*nl*sunlit+AMB_SKY*(0.55+0.45*N.y)+AMB_GROUND;
   vec3 col=base*light+glow;
-#ifdef FACADE
+#if defined(FACADE)||defined(PARTS)
   // glass shows the sky, and the low sun flashes in it
   vec3 R=reflect(-V,N);
   R.y=abs(R.y);
   col+=shine*(skyBase(R)*0.10+SUN_COL*sunlit*pow(max(dot(R,SUN_DIR),0.0),60.0)*0.8);
+#endif
+#ifdef FACADE
 ${TOWN_FRAGMENT_GILT}
 #endif
   col=applyHaze(col,vWorld);
@@ -197,7 +286,9 @@ ${TOWN_FRAGMENT_GILT}
 /**
  * A scenery material. options: { facade, apron, doubleSided, fade: [in0, in1, out0, out1] metres, sinkOnly,
  * swayM, wrap, litShare, litPower, polygonOffset, apronBox: [halfW, halfL, steel, ring], town (the instances are
- * town buildings: scenery-facade.js), skyline (they are the far view's plain boxes) }.
+ * town buildings: scenery-facade.js), skyline (they are the far view's plain boxes), parts (the geometry is a
+ * building model: scenery-parts.js; with look: its shapeLook, and depth: the shadow material of another such
+ * material to share) }.
  * Its `userData.depth` is the material the same shapes are drawn with into the shadow picture.
  */
 export function makeSceneryMaterial(options = {}) {
@@ -208,6 +299,7 @@ export function makeSceneryMaterial(options = {}) {
   if (options.doubleSided) defines.DOUBLE_SIDED = 1;
   if (options.town) defines.TOWN = 1;
   if (options.skyline) defines.SKYLINE = 1;
+  if (options.parts) defines.PARTS = 1;
   const fade = options.fade || [-2, -1, 1e8, 2e8];
   const uniforms = {
     uEnv: envUniform(),
@@ -218,14 +310,20 @@ export function makeSceneryMaterial(options = {}) {
     ...shadowUniforms,
   };
   if (options.apron) uniforms.uApron = { value: new THREE.Vector4(...options.apronBox) };
+  if (options.parts) {
+    const look = options.look;
+    uniforms.uWash = { value: look.wash };
+    uniforms.uPaint = { value: look.paint };
+    uniforms.uParts = { value: new THREE.Vector4(look.lights, 0, 0, 0) };
+  }
   const material = new THREE.ShaderMaterial({
-    defines, uniforms, vertexShader: VERTEX, fragmentShader: FRAGMENT,
-    side: options.doubleSided ? THREE.DoubleSide : THREE.FrontSide,
+    defines, uniforms, vertexShader: options.parts ? PARTS_VERTEX : VERTEX, fragmentShader: FRAGMENT,
+    side: options.doubleSided || options.parts ? THREE.DoubleSide : THREE.FrontSide,
   });
   // walls and roofs are single sheets: both their sides are drawn into the shadow picture, or a roof seen from the
   // sun would throw none. A crown is a closed lump: its far side is enough, and its near side cannot shade itself.
-  if (options.facade) material.shadowSide = THREE.DoubleSide;
-  material.userData.depth = new THREE.ShaderMaterial({
+  if (options.facade || options.parts) material.shadowSide = THREE.DoubleSide;
+  material.userData.depth = options.depth || new THREE.ShaderMaterial({
     uniforms: { uEnv: uniforms.uEnv, uFade: uniforms.uFade, uShape: uniforms.uShape }, vertexShader: DEPTH_VERTEX, fragmentShader: DEPTH_FRAGMENT,
   });
   if (options.polygonOffset) {
