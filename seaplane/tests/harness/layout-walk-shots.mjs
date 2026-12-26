@@ -79,16 +79,14 @@ function startScene([kind, spec]) {
  * middle of the dock head, so the shore is at -z), `upM` above the head, looking at (lookX, lookZ), 0.6 m above it.
  */
 function aimAt([spec, camX, camZ, upM, lookX, lookZ]) {
-  /* global camera */
+  /* global placeCamera */
   const out = { x: Math.cos(spec.waterAngle), z: Math.sin(spec.waterAngle) };
   const along = { x: Math.sin(spec.waterAngle), z: -Math.cos(spec.waterAngle) }; // the cabin's model +x
   const at = (x, z) => ({ x: spec.dockX + along.x * x + out.x * z, z: spec.dockZ + along.z * x + out.z * z });
   const eye = at(camX, camZ);
   const look = at(lookX, lookZ);
   window.__camHold = true;
-  camera.up.set(0, 1, 0);
-  camera.position.set(eye.x, spec.deckY + upM, eye.z);
-  camera.lookAt(look.x, spec.deckY + 0.6, look.z);
+  placeCamera(eye.x, spec.deckY + upM, eye.z, look.x, spec.deckY + 0.6, look.z);
 }
 
 /* ---------- node side ---------- */

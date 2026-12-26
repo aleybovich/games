@@ -26,13 +26,16 @@ const NOTICE = `/*! Babylon.js ${BABYLON_VERSION} (https://www.babylonjs.com), t
 seaplane/tools/build-babylon.mjs. Copyright the Babylon.js authors. Licensed under the Apache License, Version 2.0:
 js/vendor/babylon-LICENSE.md. */`;
 
-function install() {
-  const marker = path.join(WORK_DIR, 'node_modules', '@babylonjs', 'core', 'package.json');
-  if (fs.existsSync(marker) && JSON.parse(fs.readFileSync(marker, 'utf8')).version === BABYLON_VERSION) return;
+/** The folder of the unpacked @babylonjs/core package, downloaded on first use (tests take its engine without a GPU). */
+export function ensureBabylonPackage() {
+  const folder = path.join(WORK_DIR, 'node_modules', '@babylonjs', 'core');
+  const marker = path.join(folder, 'package.json');
+  if (fs.existsSync(marker) && JSON.parse(fs.readFileSync(marker, 'utf8')).version === BABYLON_VERSION) return folder;
   fs.mkdirSync(WORK_DIR, { recursive: true });
   fs.writeFileSync(path.join(WORK_DIR, 'package.json'), '{"private":true}\n');
   execFileSync('npm', ['install', '--no-audit', '--no-fund', '--save-exact',
-    `@babylonjs/core@${BABYLON_VERSION}`, `esbuild@${ESBUILD_VERSION}`], { cwd: WORK_DIR, stdio: 'inherit' });
+    `@babylonjs/core@${BABYLON_VERSION}`, `esbuild@${ESBUILD_VERSION}`], { cwd: WORK_DIR, stdio: 'pipe' });
+  return folder;
 }
 
 /** Leaves the WebGPU shaders out: each such module keeps its export, with an empty shader. */
@@ -47,7 +50,7 @@ const withoutWgsl = {
 };
 
 export async function buildBabylon() {
-  install();
+  ensureBabylonPackage();
   const esbuild = createRequire(path.join(WORK_DIR, 'package.json'))('esbuild');
   const result = await esbuild.build({
     entryPoints: [path.join(TOOLS_DIR, 'babylon', 'entry.mjs')],

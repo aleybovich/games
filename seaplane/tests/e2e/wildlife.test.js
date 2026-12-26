@@ -15,7 +15,7 @@ after(() => game && game.close());
 function census() {
   const sim = window.SeaplaneSim;
   const service = sim.service('wildlife');
-  const named = name => sim.world.scene.children.filter(child => child.name === name).length;
+  const named = name => window.sceneTools.named(name).length;
   return {
     counts: service.counts(),
     vessels: service.vessels(),
@@ -127,10 +127,10 @@ test('a ferry crosses on its route with its model, wake and lights', async () =>
     const start = service.vessels().find(vessel => vessel.id === id);
     sim.debug.advance(20);
     const later = service.vessels().find(vessel => vessel.id === id);
-    const group = sim.world.scene.children.find(child => child.name === 'wildlife:ferry');
-    const sprites = group ? group.children.filter(child => child.isSprite).length : 0;
+    const [ferry] = window.sceneTools.named('wildlife:ferry');
+    const sprites = ferry ? ferry.getChildren().filter(window.sceneTools.isSprite).length : 0;
     service.remove(id);
-    return { start, later, hasModel: !!group, sprites, gone: !sim.world.scene.children.includes(group) };
+    return { start, later, hasModel: !!ferry, sprites, gone: ferry.isDisposed() };
   });
   assert.equal(seen.start.kind, 'ferry');
   assert.ok(Math.abs(seen.start.headingDeg - 90) < 1, 'heading east');
@@ -152,13 +152,13 @@ test('a whale surfaces, blows and dives; it is drawn only while it is up', async
     for (let i = 0; i < 160; i++) {
       sim.debug.advance(0.25);
       const whale = service.whales().find(item => item.id === id);
-      const mine = name => sim.world.scene.children.find(child => child.name === name && child.userData.entityId === id);
+      const mine = name => window.sceneTools.named(name).find(node => node.metadata && node.metadata.entityId === id);
       const model = mine('wildlife:whale');
       const blow = mine('wildlife:blow');
-      frames.push({ surfaced: whale.surfaced, drawn: model.visible, blowing: blow.visible, y: model.position.y });
+      frames.push({ surfaced: whale.surfaced, drawn: model.isEnabled(), blowing: blow.isEnabled(), y: model.position.y });
     }
     service.remove(id);
-    const left = sim.world.scene.children.filter(child => child.userData.entityId === id);
+    const left = sim.world.scene.meshes.filter(node => node.metadata && node.metadata.entityId === id);
     return { frames, left: left.length };
   });
   const { frames } = seen;
@@ -178,8 +178,8 @@ test('gulls wheel over the water and an eagle soars, drawn as instances that go 
     const service = sim.service('wildlife');
     const gullsId = service.spawn('gulls', { x: 200, z: -300, count: 4 });
     const eagleId = service.spawn('eagle', { x: -300, z: 200, floorM: 0 });
-    const meshes = sim.world.scene.children.filter(child => child.name === 'wildlife:birds');
-    const drawn = () => meshes.reduce((sum, mesh) => sum + mesh.count, 0);
+    const meshes = window.sceneTools.named('wildlife:birds');
+    const drawn = () => meshes.reduce((sum, mesh) => sum + mesh.birds, 0);
     const where = () => {
       const flock = service.birds().find(item => item.id === gullsId);
       return { x: flock.x, y: flock.y, z: flock.z };
@@ -188,9 +188,9 @@ test('gulls wheel over the water and an eagle soars, drawn as instances that go 
     for (let i = 0; i < 20; i++) {
       sim.debug.advance(0.5);
       const point = { x: 0, y: 0, z: 0 };
-      const first = meshes.find(mesh => mesh.count > 0);
+      const first = meshes.find(mesh => mesh.birds > 0);
       if (first) {
-        const m = first.instanceMatrix.array;
+        const m = first.instances.matrices;
         point.x = m[12];
         point.y = m[13];
         point.z = m[14];

@@ -1,5 +1,5 @@
-// Provides local copies of the libraries the game loads from a CDN, for tests: three.js, and the two QR
-// libraries of the export and import (ARCHITECTURE 4.27).
+// Provides local copies of the libraries the game loads from a CDN, for tests: the two QR libraries of the export and
+// import (ARCHITECTURE 4.27). Babylon.js is one of the game's own files (js/vendor) and needs no copy.
 // Tests cannot rely on the network, so the harness serves the same files from unpacked npm tarballs kept in a
 // git-ignored cache directory. A tarball is fetched once with `npm pack`.
 import { execFileSync } from 'node:child_process';
@@ -7,18 +7,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-/** The version the game loads: the one in the import map of index.html and in LIBS of both service workers. */
-export const THREE_VERSION = '0.188.0';
 const TESTS_DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const CACHE_DIR = path.join(TESTS_DIR, '.cache');
 /** The QR libraries: the npm package, its version, and the file of it that the CDN serves (minified there). */
 const QR_MAKER = { name: 'qrcode-generator', version: '2.0.4', file: path.join('dist', 'qrcode.js') };
 const QR_READER = { name: 'jsqr', version: '1.4.0', file: path.join('dist', 'jsQR.js') };
-
-/** Returns the path of the unpacked `three` package, downloading it on first use. */
-export function ensureThree() {
-  return ensurePackage('three', THREE_VERSION, path.join('build', 'three.module.js'));
-}
 
 /** The files of the two QR libraries, downloading them on first use: { maker, reader } (paths). */
 export function ensureQrLibraries() {

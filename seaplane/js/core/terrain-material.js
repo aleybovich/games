@@ -52,6 +52,8 @@ normalW=perturbH(vPositionW,normalW,tHgt,tBump);normalW=perturbH(vPositionW,norm
 terrainRoughness=tRough;
 }`;
 const terrainMat=surface({name:'terrain',roughness:0.9,env:0.5});
+// Grass and broken stone hardly mirror the sun: a full sheen would sparkle white on every far slope seen against it.
+terrainMat.metallicF0Factor=0.45;
 addSurfaceShader(terrainMat,{
   name:'Terrain',defines:{TERRAIN:true},attributes:['splat'],
   textures:{tGrass:()=>TT.grass,tForest:()=>TT.forest,tRock:()=>TT.rock,tSand:()=>TT.sand,tPebble:()=>TT.pebble,tSnow:()=>TT.snow,tCanopy:()=>TT.canopy},

@@ -50,7 +50,7 @@ function parseArgs(argv) {
 
 /** Page side: the camera looking at a place from over the water; the aircraft parked out of the picture. */
 async function lookAtPlace([type, cx, cz, view]) {
-  /* global camera, terrainHeight, ENV_MAP */
+  /* global placeCamera, terrainHeight, ENV_MAP */
   const sim = window.SeaplaneSim;
   const place = type === 'site' ? await sim.world.cabinInChunk(cx, cz) : sim.world.landmarkInChunk(cx, cz);
   if (!place) return null;
@@ -97,9 +97,7 @@ async function lookAtPlace([type, cx, cz, view]) {
   sim.debug.reset({ x: x + Math.cos(best) * (d + 60), z: z + Math.sin(best) * (d + 60), headingDeg: 0, y: view.frames ? 1600 : 900, speed: view.frames ? 55 : 0 });
   await sim.debug.renderFrames(view.hours > 20 ? 40 : 14);
   window.__camHold = true;
-  camera.up.set(0, 1, 0);
-  camera.position.set(camX, camY, camZ);
-  camera.lookAt(x, y, z);
+  placeCamera(camX, camY, camZ, x, y, z);
   return { kind: place.kind, x: Math.round(place.x), z: Math.round(place.z), cam: [Math.round(camX), Math.round(camY), Math.round(camZ)] };
 }
 

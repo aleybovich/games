@@ -18,7 +18,7 @@ async function launch(quality) {
 /** Page side: draws a frame (so anything registered late is warmed up) and counts the compiled programs. */
 async function programsNow() {
   await window.SeaplaneSim.debug.renderFrames(1);
-  return renderer.info.programs.length;
+  return window.sceneTools.programs();
 }
 
 /** Page side: puts one of every kind of wildlife just ahead of the aircraft and draws a few frames. */
@@ -36,7 +36,7 @@ async function meetTheWildlife() {
   service.spawn('eagle', { x: x + 30, z: z - 60, floorM: 0 });
   sim.debug.advance(1);
   await sim.debug.renderFrames(3);
-  return { programs: renderer.info.programs.length, vessels: service.vessels().length, whales: service.whales().length };
+  return { programs: window.sceneTools.programs(), vessels: service.vessels().length, whales: service.whales().length };
 }
 
 for (const quality of ['low', 'high']) {
@@ -77,15 +77,14 @@ async function streamNewTerrain() {
 /** Page side: turns the camera round in place and counts the geometries sent to the GPU meanwhile. */
 function turnAround() {
   window.__camHold = true;
-  const before = renderer.info.memory.geometries;
+  const before = window.sceneTools.uploads();
   for (let k = 1; k <= 12; k++) {
     const a = k * Math.PI / 6;
-    camera.position.set(st.pos.x - Math.sin(a) * 15, st.pos.y + 4, st.pos.z + Math.cos(a) * 15);
-    camera.lookAt(st.pos.x + Math.sin(a) * 100, st.pos.y - 20, st.pos.z - Math.cos(a) * 100);
+    placeCamera(st.pos.x - Math.sin(a) * 15, st.pos.y + 4, st.pos.z + Math.cos(a) * 15, st.pos.x + Math.sin(a) * 100, st.pos.y - 20, st.pos.z - Math.cos(a) * 100);
     renderFrame(1 / 60);
   }
   window.__camHold = false;
-  return renderer.info.memory.geometries - before;
+  return window.sceneTools.uploads() - before;
 }
 
 test('new terrain joins a few chunks a frame, nearest first, and is on the GPU before it is seen', async () => {
@@ -115,8 +114,8 @@ function frameTimesToResolution() {
   const full = PIXEL_RATIO;
   const settled = feed(1000 / 60, 3);
   const slow = feed(30, 60);
-  const drawing = renderer.getPixelRatio();
-  const reflection = reflRT ? reflRT.width : null;
+  const drawing = 1 / engine.getHardwareScalingLevel();
+  const reflection = WATER_MIRROR.texture.getRenderWidth();
   const expectedReflection = Math.round(canvas.width * 0.5);
   const back = feed(1000 / 60, 120);
   const pauses = feed(400, 5); // pauses (tab hidden, loading) do not count
@@ -142,7 +141,7 @@ test('on Adaptive the resolution steps down while frames run long, not below the
   assert.equal(r.slow.ratio, r.floor, 'to the floor and not below');
   assert.ok(r.floor >= 1.1, `the floor on High is crisp: ${r.floor}`);
   assert.equal(r.drawing, r.slow.ratio, 'the renderer draws at the new ratio');
-  if (r.reflection !== null) assert.equal(r.reflection, r.expectedReflection, 'the reflection follows');
+  assert.ok(Math.abs(r.reflection - r.expectedReflection) <= 1, `the reflection follows: ${r.reflection}, ${r.expectedReflection}`);
   assert.equal(r.back.ratio, r.full, 'back to full once frames are quick');
   assert.equal(r.back.level, 0);
   assert.equal(r.pauses.ratio, r.full, 'long pauses do not lower it');

@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import { cameraArgs, removeFilm, writeFilm } from '../harness/fake-camera.mjs';
 import { launchGame } from '../harness/game.mjs';
-import { ensureQrLibraries } from '../harness/three-cache.mjs';
+import { ensureQrLibraries } from '../harness/library-cache.mjs';
 import {
   APP_LEVEL, DEVICE_SETTING_KEYS, FRAME, LOGBOOK, RULE_SETTING_KEYS, WORDS,
 } from '../../js/features/devicemove/config.js';

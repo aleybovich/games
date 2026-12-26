@@ -33,17 +33,10 @@ function report() {
   };
   /** The slip without the wall clock's time it was written at. */
   const slipOf = slip => slip && { jobId: slip.jobId, title: slip.title, lines: slip.lines, totalUsd: slip.totalUsd };
-  let pieces = 0;
-  let pallets = 0;
-  let people = 0;
-  scene.traverse(object => { /* global scene */
-    const shown = object.visible && object.parent && object.parent.visible;
-    if (object.parent && object.parent.name === 'cargo' && shown) {
-      if (object.name === 'cargo-pallet') pallets++;
-      else pieces++;
-    }
-    if (object.name === 'rescue-person' && shown) people++;
-  });
+  const { named, shown } = window.sceneTools;
+  const pallets = named('cargo-pallet').filter(shown).length;
+  const pieces = named('cargo').flatMap(cargo => cargo.getChildren()).filter(shown).length - pallets;
+  const people = named('rescue-person').filter(shown).length;
   const job = career.job();
   return {
     note: part('w') ? [part('w'), part('n')].filter(Boolean).join(' · ') : null,

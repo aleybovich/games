@@ -25,14 +25,13 @@ function budgetNow() {
     level: frameBudget.state.level,
     mode: frameBudget.mode,
     ratio: renderPixelRatio,
-    drawing: renderer.getPixelRatio(),
-    reflOn: waterUniforms.uReflOn.value,
-    foamFade: foam.mat.uniforms.uFade.value,
-    foamVisible: foam.points.visible,
-    bloomStrength: bloom ? bloom.strength : null,
-    bloomEnabled: bloom ? bloom.enabled : null,
+    drawing: 1 / engine.getHardwareScalingLevel(),
+    mirroredScene: DETAIL.reflection ? DETAIL.reflection.amount : null,
+    foamFade: foam.fade,
+    foamVisible: foam.mesh.isEnabled(),
+    bloomStrength: BLOOM ? BLOOM.shown : null,
     envMapInterval: ENV_MAP.minIntervalS,
-    farShadowsEvery: CSM_LAZY.farEvery,
+    farShadows: SHADOWS.far,
     shed: frameBudget.details.filter(d => d.target === 0).map(d => d.id),
   };
 }
@@ -74,11 +73,11 @@ test('when frames run slow, details are shed before the resolution, and everythi
   });
   const bottom = down.rungs[down.rungs.length - 1];
   assert.deepEqual(bottom.shed, ['envMapRate', 'farShadows', 'wakeFoam', 'bloom', 'reflection'], 'every detail, in order');
-  assert.equal(bottom.farShadowsEvery, 3, 'far shadow cascades every third frame');
-  assert.equal(bottom.reflOn, 0, 'the reflection faded out');
+  assert.equal(bottom.farShadows, false, 'the shadows reach less far');
+  assert.equal(bottom.mirroredScene, 0, 'the mirrored scene faded out');
   assert.equal(bottom.foamFade, 0, 'the wake foam faded out');
   assert.equal(bottom.foamVisible, false);
-  assert.equal(bottom.bloomEnabled, false, 'bloom off');
+  assert.equal(bottom.bloomStrength, 0, 'bloom off');
   assert.equal(bottom.envMapInterval, start.envMapInterval * 4);
   assert.ok(bottom.ratio >= 1.1, `the floor on High stays crisp: ${bottom.ratio}`);
   const up = await game.evaluate(walkUp);
@@ -128,7 +127,7 @@ test('Adaptive is the default on Fast; the Resolution setting is a menu option',
 /** Page side: draws one frame without moving time and returns a hash of the picture. */
 function drawAndHash() {
   renderFrame(0);
-  const gl = renderer.getContext();
+  const gl = engine._gl;
   const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
   const px = new Uint8Array(w * h * 4);
   gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
@@ -157,17 +156,13 @@ test('level 0 draws exactly the default picture, before and after a trip down th
 /** Page side: the sizes of everything that follows the pixel ratio, at every level of the ladder on Adaptive. */
 function targetsAtEveryLevel() {
   const targets = () => {
-  const fxaaRes = fxaa.material.uniforms.resolution.value;
   return {
     ratio: renderPixelRatio,
     canvas: [canvas.width, canvas.height],
     css: [canvas.clientWidth, canvas.clientHeight],
-    composer: [composer.renderTarget1.width, composer.renderTarget1.height, composer.renderTarget2.width, composer.renderTarget2.height],
-    fxaa: [Math.round(1 / fxaaRes.x), Math.round(1 / fxaaRes.y)],
-    bloomBright: [bloom.renderTargetBright.width, bloom.renderTargetBright.height],
-    reflection: [reflRT.width, reflRT.height],
-    pointScale: spray.mat.uniforms.uScale.value,
-    expectedPointScale: canvas.height / (2 * Math.tan(camera.fov * Math.PI / 360)),
+    picture: [PICTURE.target.getRenderWidth(), PICTURE.target.getRenderHeight()],
+    bloomBright: [BLOOM.maps[0].down.width, BLOOM.maps[0].down.height],
+    mirror: [WATER_MIRROR.texture.getRenderWidth(), WATER_MIRROR.texture.getRenderHeight()],
   };
   };
   setResolutionMode('adaptive');
@@ -181,7 +176,7 @@ function targetsAtEveryLevel() {
   return out;
 }
 
-test('render targets and FXAA follow every ratio change, in whole pixels', async () => {
+test('render targets follow every ratio change, in whole pixels', async () => {
   const game = await launch();
   const levels = await game.evaluate(targetsAtEveryLevel);
   const ratios = new Set(levels.map(l => l.ratio));
@@ -190,11 +185,9 @@ test('render targets and FXAA follow every ratio change, in whole pixels', async
     const [w, h] = l.canvas;
     assert.deepEqual(l.css, [SMALL.width, SMALL.height]);
     assert.equal(w, Math.floor(SMALL.width * l.ratio), `canvas width at ${l.ratio}`);
-    assert.deepEqual(l.composer, [w, h, w, h], 'the composer targets are the canvas size');
-    assert.deepEqual(l.fxaa, [w, h], 'FXAA samples whole texels of that size');
-    assert.deepEqual(l.bloomBright, [Math.round(w / 2), Math.round(h / 2)], 'bloom follows');
-    assert.deepEqual(l.reflection, [Math.round(w / 2), Math.round(h / 2)], 'the reflection follows');
-    assert.ok(Math.abs(l.pointScale - l.expectedPointScale) < 1e-6, 'particle sizes follow');
+    assert.deepEqual(l.picture, [w, h], 'the picture is drawn at the canvas size');
+    assert.deepEqual(l.bloomBright, [w >> 1, h >> 1], 'bloom follows');
+    assert.ok(Math.abs(l.mirror[0] - w / 2) <= 1 && Math.abs(l.mirror[1] - h / 2) <= 1, `the water's mirror follows: ${l.mirror}`);
   }
   game.assertNoErrors();
 });

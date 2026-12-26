@@ -73,14 +73,12 @@ function status() {
  * between the deck's edge and the float (out: m from the head's middle toward the water; side: along the head).
  */
 function aim([close, deck, out, side, up]) {
-  /* global camera */
+  /* global placeCamera */
   window.__camHold = close;
   if (!close) return;
   const ux = Math.cos(deck.waterAngle);
   const uz = Math.sin(deck.waterAngle);
-  camera.up.set(0, 1, 0);
-  camera.position.set(deck.dockX + ux * out - uz * side, up, deck.dockZ + uz * out + ux * side);
-  camera.lookAt(deck.dockX + ux * 1.6, 0.9, deck.dockZ + uz * 1.6);
+  placeCamera(deck.dockX + ux * out - uz * side, up, deck.dockZ + uz * out + ux * side, deck.dockX + ux * 1.6, 0.9, deck.dockZ + uz * 1.6);
 }
 
 /* ---------- node side ---------- */

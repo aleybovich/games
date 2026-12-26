@@ -122,6 +122,7 @@ const rockShape=(()=>{const g=Shape.icoBall(1,HQ?3:2),p=g.positions;const n=make
   for(let i=0;i<p.length;i+=3){const v=new Vec3(p[i],p[i+1],p[i+2]);const k=1+0.28*n(v.x*1.3+v.z*0.7,v.y*1.3)+0.12*n(v.x*3.1,v.z*3.1+v.y);v.multiplyScalar(k);v.y*=0.62;p[i]=v.x;p[i+1]=v.y;p[i+2]=v.z;}
   return HQ?g.smooth().weld():g.flat();})();
 const rockMat=surface({name:'rock',roughness:0.9,env:0.5});
+rockMat.metallicF0Factor=0.3;
 // The boulders' shader: rock texture by world position on three sides. Shared with the sea stacks' material
 // (js/core/landmark-view.js).
 const ROCK_SHADER={

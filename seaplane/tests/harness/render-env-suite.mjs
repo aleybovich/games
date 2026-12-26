@@ -105,28 +105,24 @@ export function renderingSuite(quality) {
       game.assertNoErrors();
     });
 
-    test('a material created later, with its own shader hook, reads the same uniform block', async () => {
+    test('a material created later, by hand, takes the haze and reads the same uniform block', async () => {
       const shared = await game.evaluate(async () => {
-        /* global THREE, renderer, ENV_BLOCK, st */
+        /* global BABYLON, addMesh, Shape, st, scene, ENV_NAME */
         const sim = window.SeaplaneSim;
-        const material = new THREE.MeshStandardMaterial({ color: 0xff0000 });
-        let hookRan = false;
-        material.onBeforeCompile = () => {
-          hookRan = true;
-        };
-        const plain = new THREE.MeshLambertMaterial({ color: 0x00ff00 });
-        const a = sim.world.add(new THREE.Mesh(new THREE.BoxGeometry(4, 4, 4), material));
-        const b = sim.world.add(new THREE.Mesh(new THREE.BoxGeometry(4, 4, 4), plain));
-        a.position.copy(st.pos).add(new THREE.Vector3(0, 6, 0));
-        b.position.copy(st.pos).add(new THREE.Vector3(0, 12, 0));
-        await sim.debug.renderFrames(1);
-        const blockOf = m => renderer.properties.get(m).uniforms.uEnv.value;
-        const result = { hookRan, standard: blockOf(material) === ENV_BLOCK, lambert: blockOf(plain) === ENV_BLOCK };
-        sim.world.scene.remove(a);
-        sim.world.scene.remove(b);
+        const made = [new BABYLON.PBRMaterial('byHand', scene), new BABYLON.StandardMaterial('byHand', scene)].map((material, i) => {
+          const mesh = addMesh(Shape.box(4, 4, 4), material);
+          mesh.position.set(st.pos.x, st.pos.y + 6 * (i + 1), st.pos.z);
+          return mesh;
+        });
+        for (let i = 0; i < 50 && !made.every(mesh => mesh.isReady(true)); i++) await sim.debug.renderFrames(1);
+        const result = made.map(mesh => {
+          const source = mesh.subMeshes[0].effect.fragmentSourceCode;
+          return { haze: source.includes('applyHaze'), block: /uniform\s+(?:EnvBlock|\w*[Ee]nv\w*)/.test(source) };
+        });
+        made.forEach(mesh => mesh.dispose(false, true));
         return result;
       });
-      assert.deepEqual(shared, { hookRan: true, standard: true, lambert: true });
+      assert.deepEqual(shared, [{ haze: true, block: true }, { haze: true, block: true }]);
       game.assertNoErrors();
     });
 

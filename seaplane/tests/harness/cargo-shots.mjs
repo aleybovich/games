@@ -55,16 +55,12 @@ function parkAt([x, z, headingDeg]) {
  * aside and `upM` up; or the chase camera.
  */
 function aim([close, awayM, upM, sideM]) {
-  /* global camera, scene */
+  /* global placeCamera */
   window.__camHold = close;
   if (!close) return true;
-  let pallet = null;
-  scene.traverse(object => {
-    if (object.name === 'cargo-pallet' && object.parent && object.parent.visible) pallet = object;
-  });
+  const pallet = window.sceneTools.named('cargo-pallet').filter(window.sceneTools.shown).pop();
   if (!pallet) return false;
-  const at = new THREE.Vector3();
-  pallet.getWorldPosition(at);
+  const at = pallet.getAbsolutePosition();
   const plane = window.SeaplaneSim.plane.pos;
   const dx = at.x - plane.x;
   const dz = at.z - plane.z;
@@ -72,9 +68,7 @@ function aim([close, awayM, upM, sideM]) {
   const ux = dx / length;
   const uz = dz / length;
   const mid = { x: (at.x + plane.x) / 2, y: at.y + 0.7, z: (at.z + plane.z) / 2 };
-  camera.up.set(0, 1, 0);
-  camera.position.set(at.x + ux * awayM - uz * sideM, at.y + upM, at.z + uz * awayM + ux * sideM);
-  camera.lookAt(mid.x, mid.y, mid.z);
+  placeCamera(at.x + ux * awayM - uz * sideM, at.y + upM, at.z + uz * awayM + ux * sideM, mid.x, mid.y, mid.z);
   return true;
 }
 

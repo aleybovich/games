@@ -34,32 +34,32 @@ test('the berth is a place a floatplane can sit: afloat, upright, not aground', 
 
 test('a loaded chunk carries its cabin record and a model: the full one near, the far one on coarse chunks', async () => {
   const seen = await game.evaluate(([cx, cz]) => {
-    /* global chunks, chunkKey, CABIN_MODEL_MIN_SEGS, cabinMats, THREE */
+    /* global chunks, chunkKey, CABIN_MODEL_MIN_SEGS, cabinMats, castsShadow */
     const sim = window.SeaplaneSim;
-    const modelOf = rec => rec.group.children.find(child => child.isGroup) || null;
+    const { modelOn, isMesh, isSprite } = window.sceneTools;
     const loaded = [];
     for (const rec of chunks.values()) {
-      if (rec.cabin) loaded.push({ cx: rec.cx, cz: rec.cz, segs: rec.lod.segs, hasModel: !!modelOf(rec), far: !!(modelOf(rec) && modelOf(rec).userData.far) });
+      if (rec.cabin) loaded.push({ cx: rec.cx, cz: rec.cz, segs: rec.lod.segs, hasModel: !!modelOn(rec), far: !!(modelOn(rec) && modelOn(rec).metadata.far) });
     }
     const rec = chunks.get(chunkKey(cx, cz));
-    const model = modelOf(rec);
-    const meshes = model.children.filter(child => child.isMesh);
+    const model = modelOn(rec);
+    const meshes = model.getChildren().filter(isMesh);
     const timber = meshes.find(mesh => mesh.material === cabinMats.timber);
-    timber.geometry.computeBoundingBox();
-    const box = timber.geometry.boundingBox;
+    const box = timber.getBoundingInfo().boundingBox;
+    const turn = model.rotation.y;
     return {
       loaded,
       minSegs: CABIN_MODEL_MIN_SEGS,
       record: rec.cabin,
       listed: sim.world.cabins().filter(c => c.cx === cx && c.cz === cz),
       materials: meshes.map(mesh => Object.keys(cabinMats).find(name => cabinMats[name] === mesh.material)),
-      sprites: model.children.filter(child => child.isSprite).length,
-      shadows: meshes.every(mesh => mesh.castShadow && mesh.receiveShadow),
-      position: model.position.toArray(),
-      chunkOrigin: rec.group.position.toArray(),
+      sprites: model.getChildren().filter(isSprite).length,
+      shadows: meshes.every(mesh => castsShadow(mesh) && mesh.receiveShadows),
+      position: model.position.asArray(),
+      chunkOrigin: rec.group.position.asArray(),
       // model space: +z runs along the dock, y is height above the sea
-      timberBox: { minY: box.min.y, maxY: box.max.y, minZ: box.min.z, maxZ: box.max.z },
-      facesWater: new THREE.Vector3(0, 0, 1).applyQuaternion(model.quaternion).toArray(),
+      timberBox: { minY: box.minimum.y, maxY: box.maximum.y, minZ: box.minimum.z, maxZ: box.maximum.z },
+      facesWater: [Math.sin(turn), 0, Math.cos(turn)],
     };
   }, CABIN_CHUNK);
 

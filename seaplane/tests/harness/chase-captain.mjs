@@ -32,7 +32,7 @@ function sitesSave(ids) {
 /* ---------------- page side ---------------- */
 
 function tools() {
-  /* global camera, CHASE, setMap, setMapRadius, drawMap, MAP, recentreMapCamera */
+  /* global placeCamera, CHASE, setMap, setMapRadius, drawMap, MAP, recentreMapCamera */
   const sim = window.SeaplaneSim;
   const D2R = Math.PI / 180;
   const T = window.captainTools = {};
@@ -101,17 +101,14 @@ function tools() {
     const fx = (a.x - p.x) / d;
     const fz = (a.z - p.z) / d;
     window.__camHold = true;
-    camera.up.set(0, 1, 0);
-    camera.position.set(p.x - fx * backM - fz * 18, p.y + 9, p.z - fz * backM + fx * 18); // behind and to the left
-    camera.lookAt(a.x, a.y || 2, a.z);
-    camera.updateMatrixWorld(true);
+    placeCamera(p.x - fx * backM - fz * 18, p.y + 9, p.z - fz * backM + fx * 18, a.x, a.y || 2, a.z); // behind and to the left
     await sim.debug.renderFrames(3);
     if (radiusM) setMapRadius(radiusM);
     drawMap();
     const mk = document.getElementById('mk3');
     const r = mk.getBoundingClientRect();
     const w = T.world();
-    const v = w ? new window.THREE.Vector3(w.x, w.y, w.z).project(camera) : null;
+    const v = w ? window.sceneTools.project(w.x, w.y, w.z) : null;
     return {
       marker: mk.hidden ? null : { footX: (r.left + r.right) / 2, footY: r.bottom, edge: mk.classList.contains('edge'), text: mk.textContent.trim() },
       aircraftOnScreen: v ? { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight } : null,

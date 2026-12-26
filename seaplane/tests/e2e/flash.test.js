@@ -105,7 +105,7 @@ test('the flash log finds a flash, writes its line and keeps it', async () => {
 
 /** Page side: loses the WebGL context, draws a frame, gets the context back, draws again. */
 async function loseAndRestoreContext() {
-  const lose = renderer.getContext().getExtension('WEBGL_lose_context');
+  const lose = engine._gl.getExtension('WEBGL_lose_context');
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
   const event = name => new Promise((resolve, reject) => {
     canvas.addEventListener(name, resolve, { once: true });

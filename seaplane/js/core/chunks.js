@@ -199,7 +199,7 @@ function terrainMesh(d,parent){
   let t=CHUNK_TRIANGLES.get(d.n);
   if(!t){const indices=chunkIndices(d.n);t={indices,buffer:engine.createIndexBuffer(indices)};CHUNK_TRIANGLES.set(d.n,t);} // kept for good
   const V=BABYLON.VertexBuffer,count=d.pos.length/3;
-  const mesh=new BABYLON.Mesh('terrain'+(++nodeCount),scene),g=new BABYLON.Geometry('terrain'+nodeCount,scene,null,false,null);
+  const mesh=new BABYLON.Mesh('terrain',scene),g=new BABYLON.Geometry(BABYLON.Geometry.RandomId(),scene,null,false,null);
   g.setVerticesBuffer(new V(engine,d.pos,'position',{stride:3}),count);
   g.setVerticesBuffer(new V(engine,d.nor,'normal',{stride:3}),count);
   g.setVerticesBuffer(new V(engine,d.spl,'splat',{stride:4,type:V.UNSIGNED_BYTE,normalized:true}),count);

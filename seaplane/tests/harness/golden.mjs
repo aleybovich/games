@@ -61,12 +61,12 @@ export const SCENARIOS = [
  * Must be passed to `page.evaluate` together with the scenario and timing constants.
  */
 export function replayOnRawGlobals([scenario, frameDt, stepsPerFrame, sampleEvery]) {
-  /* global st, ctrl, input, resetPlane, placeAirborne, readInput, physicsStep, planeView, autopilot:writable, events:writable, THREE */
+  /* global st, ctrl, input, resetPlane, placeAirborne, readInput, physicsStep, planeView, autopilot:writable, events:writable, Vec3 */
   const D2R = Math.PI / 180;
   const start = scenario.start;
   resetPlane(start.x, start.z, start.headingDeg * D2R);
   if (start.airborne) {
-    placeAirborne(new THREE.Vector3(start.x, start.y, start.z), start.headingDeg * D2R, start.speed);
+    placeAirborne(new Vec3(start.x, start.y, start.z), start.headingDeg * D2R, start.speed);
   }
   // The original reset functions leave the derived read-outs (speeds, attitude angles) stale until the
   // first physics step; define them, so a replay does not depend on whatever flew before it.

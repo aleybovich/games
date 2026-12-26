@@ -24,10 +24,9 @@ function report() {
   const career = sim.service('career');
   const text = id => (document.getElementById(id).hidden ? null : document.getElementById(id).textContent);
   const objective = document.getElementById('obj').hidden ? null : text('obj-s');
-  let pallet = null;
-  scene.traverse(object => { /* global scene */
-    if (object.name === 'cargo-pallet' && object.parent && object.parent.parent) pallet = object.getWorldPosition(new THREE.Vector3());
-  });
+  const { named, isMesh, shown } = window.sceneTools;
+  const [palletMesh] = named('cargo-pallet');
+  const pallet = palletMesh && palletMesh.getAbsolutePosition();
   return {
     job: career.job(),
     money: career.money(),
@@ -43,11 +42,7 @@ function report() {
   };
 
   function countPieces() {
-    let shown = 0;
-    scene.traverse(object => {
-      if (object.parent && object.parent.name === 'cargo' && object.name !== 'cargo-pallet' && object.visible && object.parent.visible) shown++;
-    });
-    return shown;
+    return named('cargo').flatMap(cargo => cargo.getChildren()).filter(piece => isMesh(piece) && piece !== palletMesh && shown(piece)).length;
   }
 }
 

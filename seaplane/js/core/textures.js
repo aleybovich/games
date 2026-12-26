@@ -15,8 +15,9 @@ vec3 voro(vec2 uv,float per){vec2 p=uv*per;vec2 i=floor(p),f=fract(p);float d1=8
 `;
 /* Every generated texture is one of Babylon.js's procedural textures: a shader drawn once into a texture, and again by
    itself should the browser take the graphics context away and give it back. */
+let genCount=0;
 function genTex(size,body){
-  const name='gen'+(++nodeCount);
+  const name='gen'+(++genCount);
   BABYLON.ShaderStore.ShadersStore[name+'FragmentShader']=GEN_LIB+body;
   const t=new BABYLON.ProceduralTexture(name,size,name,scene,null,true,false);
   t.refreshRate=BABYLON.RenderTargetTexture.REFRESHRATE_RENDER_ONCE;

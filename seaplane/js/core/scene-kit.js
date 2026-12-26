@@ -240,17 +240,16 @@ function hoseFrames(pts){
 /* ---- nodes and meshes ---- */
 // A sprite keeps to its place on the node that carries it, whichever way that node is turned.
 BABYLON.TransformNode.BillboardUseParentOrientation=true;
-let nodeCount=0;
 // An empty node: a group its children move with. parent: another node, or none (the world).
 function group(parent=null,name='group'){
-  const g=new BABYLON.TransformNode(name+(++nodeCount),scene);
+  const g=new BABYLON.TransformNode(name,scene);
   if(parent)g.parent=parent;
   return g;
 }
 /* A mesh of a shape. options: { name, cast, receive (both false when left out), updatable (its points will change),
    order (among see-through meshes: lower is drawn first) }. */
 function addMesh(shape,material,parent=null,options={}){
-  const m=new BABYLON.Mesh((options.name||'mesh')+(++nodeCount),scene);
+  const m=new BABYLON.Mesh((options.name||'mesh'),scene);
   shape.applyToMesh(m,!!options.updatable);
   m.material=material;
   if(parent)m.parent=parent;
@@ -262,7 +261,7 @@ function addMesh(shape,material,parent=null,options={}){
 }
 // A mesh that shows the geometry of another (the points are on the GPU once).
 function sameGeometry(from,material=from.material,parent=null,options={}){
-  const m=new BABYLON.Mesh((options.name||'mesh')+(++nodeCount),scene);
+  const m=new BABYLON.Mesh((options.name||'mesh'),scene);
   from.geometry.applyToMesh(m);
   m.material=material;m.isPickable=false;
   if(parent)m.parent=parent;
@@ -366,14 +365,14 @@ function setInstances(mesh,matrices,colors,{fixed=true,bounds=null}={}){
 /* A mesh on the same points as another, with room for instances of its own. (Meshes that share a geometry share its
    instances too; here only the points' buffers on the GPU are shared.) */
 function borrowPoints(from,material,parent=null,options={}){
-  const src=from.geometry,g=new BABYLON.Geometry('borrowed'+(++nodeCount),scene,null,false,null);
+  const src=from.geometry,g=new BABYLON.Geometry(BABYLON.Geometry.RandomId(),scene,null,false,null);
   for(const kind of src.getVerticesDataKinds()){
     const b=src.getVertexBuffer(kind);
     if(b.getIsInstanced())continue;
     g.setVerticesBuffer(new BABYLON.VertexBuffer(engine,b._buffer,kind,{useBytes:true,stride:b.byteStride,offset:b.byteOffset,size:b.getSize(),type:b.type,normalized:b.normalized}),src.getTotalVertices());
   }
   shareIndices(g,src.getIndexBuffer(),src.getIndices(),src.getTotalVertices());
-  const m=new BABYLON.Mesh((options.name||'mesh')+(++nodeCount),scene);
+  const m=new BABYLON.Mesh((options.name||'mesh'),scene);
   g.applyToMesh(m);
   m.material=material;m.isPickable=false;
   if(parent)m.parent=parent;
@@ -398,7 +397,7 @@ function freezeNode(node){
 /* options: { linear: the canvas holds numbers, not colours as they look; anisotropy; mips (true); repeat }. Call
    texture.update() after drawing on the canvas again. */
 function canvasTexture(canvasEl,{linear=false,anisotropy=1,mips=true,repeat=false,name='canvas'}={}){
-  const t=new BABYLON.DynamicTexture(name+(++nodeCount),canvasEl,{scene,generateMipMaps:mips,samplingMode:mips?BABYLON.Texture.TRILINEAR_SAMPLINGMODE:BABYLON.Texture.BILINEAR_SAMPLINGMODE});
+  const t=new BABYLON.DynamicTexture(name,canvasEl,{scene,generateMipMaps:mips,samplingMode:mips?BABYLON.Texture.TRILINEAR_SAMPLINGMODE:BABYLON.Texture.BILINEAR_SAMPLINGMODE});
   t.gammaSpace=!linear;t.hasAlpha=true;t.anisotropicFilteringLevel=anisotropy;
   t.wrapU=t.wrapV=repeat?BABYLON.Texture.WRAP_ADDRESSMODE:BABYLON.Texture.CLAMP_ADDRESSMODE;
   t.update(true);
@@ -441,7 +440,7 @@ function makeCanvas(w,h=w){const c=document.createElement('canvas');c.width=w;c.
      twoSided, coat (clear coat 0..1), coatRoughness, cloud (false: no cloud shadows), haze (false: no haze).
    unlit(): shows its colour and texture as they are. glow(): the same, added to what is behind it, writing no depth. */
 function surface(o={}){
-  const m=new BABYLON.PBRMaterial((o.name||'surface')+(++nodeCount),scene);
+  const m=new BABYLON.PBRMaterial((o.name||'surface'),scene);
   m.albedoColor=o.color==null?new BABYLON.Color3(1,1,1):asColor(o.color);
   m.metallic=o.metalness||0;m.roughness=o.roughness==null?1:o.roughness;
   if(o.map){m.albedoTexture=o.map;}
@@ -453,7 +452,7 @@ function surface(o={}){
   return m;
 }
 function unlit(o={}){
-  const m=new BABYLON.PBRMaterial((o.name||'unlit')+(++nodeCount),scene);
+  const m=new BABYLON.PBRMaterial((o.name||'unlit'),scene);
   m.unlit=true;m.metallic=0;m.roughness=1;
   m.albedoColor=o.color==null?new BABYLON.Color3(1,1,1):asColor(o.color);
   if(o.map)m.albedoTexture=o.map;
