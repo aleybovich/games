@@ -6,7 +6,7 @@ import { HELI, SOLID, FLIGHT } from './config.js';
 import { clamp } from './rng.js';
 import { worldOf, lotKey, TALLEST_M } from './world.js';
 import { RUIN_SHARE } from './town-hull.js';
-import { ballTouches, discTouches, planDistance, holds, HARD, CROWN } from './solids.js';
+import { ballTouches, discTouches, planDistance, holds, before, HARD, CROWN } from './solids.js';
 
 // ---- the helicopter's shape: balls along the fuselage and the tail, and the rotor's disc. Each ball is
 // [metres ahead of the rotor mast, metres above the helicopter's own height (heli.y), radius].
@@ -59,22 +59,36 @@ export function heliContact(state, map) {
   // without working the towns out
   if (y - ground > HIGH_AGL_M && world.topIn(state, x, z, REACH_M, y - ground - HIGH_SLACK_M) < y - 8) return contact;
   world.near(state, x, z, REACH_M, found, true);
+  return contactAmong(found, heli);
+}
+/**
+ * heliContact's verdict on a list of solids, whatever order they come in: of everything the helicopter touches,
+ * a wall, a stem or leaves at speed outranks a roof under the wheels, and a roof outranks leaves brushed slowly;
+ * among equals the one whose middle is nearest the mast is the one that was hit, and of two as near, the one
+ * that comes first in the solids' own order (solids.js: before).
+ */
+export function contactAmong(solids, heli) {
+  contact.what = NONE; contact.solid = null;
+  const x = heli.x, y = heli.y, z = heli.z;
   const fast = Math.hypot(heli.speed, heli.vs) > SOLID.CROWN_CRASH_MS;
-  let leaves = null;
-  for (let i = 0; i < found.length; i++) {
-    const s = found[i];
+  let best = null, bestRank = 0, bestAway = 0;
+  for (let i = 0; i < solids.length; i++) {
+    const s = solids[i];
     if (s.y0 > y + 6 || s.y1 < y - 4) continue;
     if (!shapeTouches(s, x, y, z, heli.yaw, heli.pitch, heli.roll)) continue;
-    if (s.soft === CROWN && !fast && !deepIn(s, x, y, z)) { leaves = leaves || s; continue; }
-    if (s.soft === HARD && roofUnder(s, heli)) {
-      const gentle = -heli.vs <= SOLID.ROOF_SINK_MS && Math.abs(heli.speed) <= SOLID.ROOF_SPEED_MS;
-      contact.top = s.y1;
-      return verdict(gentle ? BUMP : CRASH, s, x, y, z, s.what);
-    }
-    return verdict(CRASH, s, x, y, z, s.what);
+    const rank = s.soft === CROWN && !fast && !deepIn(s, x, y, z) ? 1 : s.soft === HARD && roofUnder(s, heli) ? 2 : 3;
+    const away = (s.x - x) * (s.x - x) + (s.z - z) * (s.z - z);
+    if (best && (rank < bestRank || (rank === bestRank && (away > bestAway || (away === bestAway && !before(s, best)))))) continue;
+    best = s; bestRank = rank; bestAway = away;
   }
-  if (leaves) return verdict(STRIKE, leaves, x, y, z, leaves.what);
-  return contact;
+  if (!best) return contact;
+  if (bestRank === 1) return verdict(STRIKE, best, x, y, z, best.what);
+  if (bestRank === 2) {
+    const gentle = -heli.vs <= SOLID.ROOF_SINK_MS && Math.abs(heli.speed) <= SOLID.ROOF_SPEED_MS;
+    contact.top = best.y1;
+    return verdict(gentle ? BUMP : CRASH, best, x, y, z, best.what);
+  }
+  return verdict(CRASH, best, x, y, z, best.what);
 }
 /** True when the fuselage has sunk SOLID.WOOD_DEEP_M into a crown: more leaves over it than a rotor cuts through. */
 const deepIn = (s, x, y, z) => y - BELLY_M < s.y1 - SOLID.WOOD_DEEP_M && Math.hypot(s.x - x, s.z - z) < s.r;
@@ -264,8 +278,13 @@ export function blastSolids(state, map, x, y, z, reachM, ownKg = 0, fireM = 0) {
     const s = found[i];
     if (!s.own || y > s.y1 + reachM || y < s.y0 - reachM) continue;
     if (planDistance(s, x, z) > (s.own.tree ? reachM * 0.5 : reachM)) continue;
-    if (s.own.asset) landmark = landmark || s;
-    else struck[n++] = s;
+    if (s.own.asset) landmark = landmark && before(landmark, s) ? landmark : s;
+    else {
+      // (kept in the solids' own order: the lists in the state must not depend on how the world found them)
+      let k = n++;
+      for (; k > 0 && before(s, struck[k - 1]); k--) struck[k] = struck[k - 1];
+      struck[k] = s;
+    }
   }
   for (let i = 0; i < n; i++) { wreck(state, struck[i]); struck[i] = null; }
   if (landmark && ownKg > 0) ownFireOn(state, landmark, ownKg, x, y, z, fireM);
@@ -487,7 +506,7 @@ export function lookAhead(state, map) {
   const bladesLow = ROTOR_UP_M - ROTOR_HALF_THICK_M - lean - spare, narrow = BODY_HALF_M + spare;
   const climb = HELI.MAX_CLIMB_MS * (heli.hp >= FLIGHT.DAMAGED_HP ? 1 : FLIGHT.DAMAGED_SHARE + (1 - FLIGHT.DAMAGED_SHARE) * Math.max(0, heli.hp) / FLIGHT.DAMAGED_HP);
   const give = SOLID.TREE_CLIMB_MS;
-  let first = Infinity;
+  let first = Infinity, named = null;
   for (let k = 0; k < chords; k++) {
     const ax = way.x[k], az = way.z[k], bx = way.x[k + 1], bz = way.z[k + 1];
     world.near(state, (ax + bx) / 2, (az + bz) / 2, Math.hypot(bx - ax, bz - az) / 2 + wide, found, true);
@@ -512,12 +531,13 @@ export function lookAhead(state, map) {
         }
         if (low > s.y1) continue;
       } else if (low > s.y1 || Math.max(yIn, yOut) + over < s.y0) continue;
-      if (!calls || tIn >= first) continue;
+      if (!calls || tIn > first || (tIn === first && named && !before(s, named))) continue;
       if (s.y1 < Math.min(yIn, yOut) + bladesLow && !sweeps(s, ax, az, bx, bz, narrow)) continue;
       const need = s.y1 - (yIn - under);
       const time = slow ? SOLID.WARN_SLOW_S : clamp(SOLID.WARN_REACT_S + CLIMB_LAG_S + need / climb, SOLID.WARN_S, SOLID.WARN_MOST_S);
       if (tIn > time) continue;
       first = tIn;
+      named = s;
       ahead.what = s.what;
     }
   }

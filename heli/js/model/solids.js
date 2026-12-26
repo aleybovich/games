@@ -35,6 +35,17 @@ function nearestInPlan(s, px, pz) {
   return near;
 }
 /** How far a point is from a solid in plan, metres (0 over it). */
+/**
+ * True when solid a comes before solid b in the one order that does not depend on how either was found: by where
+ * it stands (x, then z), then by its foot and its top. The world hands solids over in the order its caches
+ * happened to be filled; wherever one of several has to be picked, or their order is kept, this decides.
+ */
+export function before(a, b) {
+  if (a.x !== b.x) return a.x < b.x;
+  if (a.z !== b.z) return a.z < b.z;
+  if (a.y0 !== b.y0) return a.y0 < b.y0;
+  return a.y1 < b.y1;
+}
 export function planDistance(s, px, pz) {
   return nearestInPlan(s, px, pz).d;
 }

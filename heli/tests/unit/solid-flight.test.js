@@ -8,8 +8,8 @@ import { idle, airborne, run, ofType } from './sim-helpers.mjs';
 import { createSim, stepSim } from '../../js/model/sim.js';
 import { MISSIONS } from '../../js/model/missions.js';
 import { HELI, SOLID, STEP_S } from '../../js/model/config.js';
-import { shapeTouches, solidLine, heliContact, obstacleAhead } from '../../js/model/obstacles.js';
-import { CROWN, TRUNK, HARD } from '../../js/model/solids.js';
+import { shapeTouches, solidLine, heliContact, contactAmong, obstacleAhead } from '../../js/model/obstacles.js';
+import { CROWN, TRUNK, HARD, before } from '../../js/model/solids.js';
 import { KIND } from '../../js/model/town.js';
 import { TOWNS, BASES } from '../../js/model/places.js';
 import { BLOCK_M, gridU, gridV, worldX, worldZ } from '../../js/model/streets.js';
@@ -371,6 +371,45 @@ function findFree(x, z) {
   }
   return null;
 }
+
+test('what the helicopter hit does not depend on the order the world found things in', () => {
+  // along Odesa's street lines, low: wherever the helicopter touches more than one thing, every order of the same
+  // things gives the same verdict and the same thing hit
+  const state = quietSim();
+  const heli = state.heli;
+  heli.landed = false;
+  const turn = world.streets.turnAt(odesa.x, odesa.z);
+  const u0 = Math.round(gridU(turn, odesa.x, odesa.z) / BLOCK_M), v0 = gridV(turn, odesa.x, odesa.z);
+  let seed = 5, several = 0, kinds = new Set();
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let line = -3; line <= 3; line++) for (let d = -1500; d < 1500; d += 7) {
+    const u = (u0 + line) * BLOCK_M + (line % 2 ? 9 : -6);
+    heli.x = worldX(turn, u, v0 + d); heli.z = worldZ(turn, u, v0 + d);
+    heli.yaw = (d * 0.37) % (Math.PI * 2); heli.speed = 12; heli.vs = -1; heli.pitch = 0; heli.roll = 0;
+    heli.y = map.heightAt(heli.x, heli.z) + HELI.GEAR_HEIGHT_M + 4 + ((d / 7) % 5) * 3;
+    world.near(state, heli.x, heli.z, 13, found, true);
+    const list = found.slice();
+    const touching = list.filter(one => one.y0 <= heli.y + 6 && one.y1 >= heli.y - 4 && shapeTouches(one, heli.x, heli.y, heli.z, heli.yaw, 0, 0));
+    if (touching.length < 2) continue;
+    several++;
+    const first = contactAmong(list, heli), what = first.what, solid = first.solid;
+    kinds.add(what);
+    for (let k = 0; k < 6; k++) {
+      const mixed = k === 0 ? list.slice().reverse() : list.slice().sort(() => random() - 0.5);
+      const again = contactAmong(mixed, heli);
+      assert.equal(again.what, what);
+      assert.equal(again.solid, solid, `the same thing was hit at ${Math.round(heli.x)}, ${Math.round(heli.z)}`);
+    }
+    // a wall or a stem outranks leaves brushed slowly
+    if (touching.some(one => one.soft !== CROWN)) assert.notEqual(what, 2, 'with a wall or a stem touched it is no rotor strike');
+  }
+  assert.ok(several > 40, `there were places with several things touched at once (${several})`);
+  assert.ok(kinds.has(1) && kinds.has(2), 'crashes and rotor strikes among them');
+  // the order the solids keep among themselves is a whole one
+  world.near(state, odesa.x, odesa.z, 120, found, true);
+  const sorted = found.slice().sort((a, b) => (before(a, b) ? -1 : before(b, a) ? 1 : 0));
+  for (let i = 1; i < sorted.length; i++) assert.ok(before(sorted[i - 1], sorted[i]) && !before(sorted[i], sorted[i - 1]), 'no two solids are equal in it');
+});
 
 test('the auto-land comes down on every pad from every side without touching a hangar, a mast or a tree', () => {
   for (const base of BASES) {

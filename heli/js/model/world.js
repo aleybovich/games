@@ -12,7 +12,7 @@ import { createTown, KIND } from './town.js';
 import { hullSolids } from './town-hull.js';
 import { createPlants, makeBatch, TREE_REACH, TREE_TOP, TREE_CROWN_FOOT, TREE_STEM, TREE_SUNK_M } from './plants.js';
 import { layoutBase, layoutAsset, layoutRuins, layoutCrossings } from './sites.js';
-import { roundSolid, lineEnters, CROWN, TRUNK } from './solids.js';
+import { roundSolid, lineEnters, before, CROWN, TRUNK } from './solids.js';
 import { TOWNS, ASSETS, BASES, LANDMARKS } from './places.js';
 
 export const CELL_M = 64;             // solids are filed under squares of this size
@@ -250,7 +250,9 @@ export function createWorld(map, { streets = null, bases = BASES, assets = ASSET
   }
 
   /**
-   * Every solid that reaches into the circle of radius r about (x, z), into `out` (emptied first). trees: single
+   * Every solid that reaches into the circle of radius r about (x, z), into `out` (emptied first), in no order
+   * that means anything (it is the order the ground happened to be worked out in: whoever picks one of them, or
+   * keeps their order, goes by solids.js: before). trees: single
    * trees too (their stems and crowns, in a wood as anywhere). state: the simulation's, or null for
    * the world as it stood before anything burnt.
    */
@@ -383,7 +385,7 @@ export function createWorld(map, { streets = null, bases = BASES, assets = ASSET
           if (s.when === stamp) continue;
           s.when = stamp;
           const at = lineEnters(s, ax, ay, az, bx, by, bz);
-          if (at >= 0 && at < hit.t) { hit.t = at; hit.solid = s; }
+          if (at >= 0 && (at < hit.t || (at === hit.t && hit.solid && before(s, hit.solid)))) { hit.t = at; hit.solid = s; }
         }
       }
       // a hit in this square or an earlier one is the first: later squares only hold later hits
