@@ -1,7 +1,7 @@
 // Pictures of real frames, drawn by a real browser (browser.mjs says how and what it needs). The real-time loop is
 // stopped before its first frame and every frame is asked for, so two runs of the same steps draw the same pictures.
 //   node tests/harness/browser-shot.mjs <out folder> <steps.json> [--desktop] [--w 402] [--h 750] [--dpr 2]
-//                                       [--quality high|low] [--game <folder>]
+//                                       [--quality auto|high|low] [--game <folder>]
 // steps.json is a list of steps, run in order. places.steps.json is one: the title, the pad and three places with
 // the HUD, twelve places without it, the same at night, dusk, noon and dawn, and effects. A step may have:
 //   start: "missionId"   starts that mission, with the clocks and the random numbers at zero

@@ -2,7 +2,7 @@
 // Settings. It says how fast frames come, how the governor of the picture judges them, and what every lever of the
 // picture is at now, so a player can read the numbers out. Written twice a second, and nothing at all while off.
 import { game } from '../game/state.js';
-import { budgetMs, capped, VERDICT } from '../model/governor.js';
+import { GOVERNOR, budgetMs, capped } from '../model/governor.js';
 import { levelWords } from '../model/quality-levels.js';
 import { el } from './dom.js';
 
@@ -13,6 +13,8 @@ let box = null, wait = 0, shown = false;
 
 const one = value => value.toFixed(1);
 const whole = value => String(Math.round(value));
+/** A percentile: frames are counted up to a length, and longer ones only as "longer". */
+const upTo = value => (value >= GOVERNOR.HIST_MS ? `${GOVERNOR.HIST_MS}+` : whole(value));
 
 function lines() {
   const { ladder, governor, preference } = game.picture;
@@ -21,11 +23,12 @@ function lines() {
   const screen = governor.capMs > 0 ? `${capped(governor) ? 'capped ' : ''}${one(governor.capMs)} ms` : 'not timed';
   return [
     `${whole(stats.fps)} fps · ${one(stats.meanMs)} ms · work ${one(stats.workMs)} ms`,
-    `5 s: half ${whole(stats.p50)} · 95% ${whole(stats.p95)} · 99% ${whole(stats.p99)} · worst ${whole(stats.worstMs)} ms`,
+    `50% ${upTo(stats.p50)} · 95% ${upTo(stats.p95)} · 99% ${upTo(stats.p99)} · max ${whole(stats.worstMs)} ms`,
     `late ${whole(stats.lateShare * 100)}% · hitches ${stats.hitches} · ${state}`,
     `level ${governor.level + 1}/${ladder.length} ${preference} · changes ${governor.changes} · blanks ${governor.probes}`,
     levelWords(ladder[governor.level]),
-    `budget ${one(budgetMs(governor))} ms · screen ${screen} · ${Math.round(innerWidth)}×${Math.round(innerHeight)} @${window.devicePixelRatio || 1}`,
+    `budget ${one(budgetMs(governor))} ms · screen ${screen}`,
+    `${Math.round(innerWidth)}×${Math.round(innerHeight)} @${window.devicePixelRatio || 1} · built ${game.picture.build}`,
   ].join('\n');
 }
 

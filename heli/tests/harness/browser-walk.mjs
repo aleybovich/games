@@ -4,7 +4,7 @@
 // button on a phone, the pause menu, a change of graphics quality in flight, the map, the rewind, a seek in the
 // replay, taking over, and back to the title. It checks that each screen came up and each control did its work,
 // saves a picture of each screen, and fails when the page logged an error or a warning.
-//   node tests/harness/browser-walk.mjs <out folder> [--desktop] [--w 402] [--h 750] [--dpr 2] [--quality high|low]
+//   node tests/harness/browser-walk.mjs <out folder> [--desktop] [--w 402] [--h 750] [--dpr 2] [--quality auto|high|low]
 // The real-time loop is stopped: the walk asks for every frame, so it takes the same course on a slow machine.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -25,7 +25,18 @@ let shots = 0;
 const frames = count => page.evaluate(([n, dt]) => { for (let i = 0; i < n; i++) globalThis.ShahedHunter.frameOnce(dt); }, [count, FRAME_S]);
 const mode = () => page.evaluate(() => globalThis.ShahedHunter.game.mode);
 const paused = () => page.evaluate(() => globalThis.ShahedHunter.game.paused);
-const quality = () => page.evaluate(() => globalThis.ShahedHunter.gfx.quality);
+const quality = () => page.evaluate(() => globalThis.ShahedHunter.game.settings.quality);
+/** The level of the picture in use, the range the Graphics setting allows, and what the engine's levers are at. */
+const picture = () => page.evaluate(() => {
+  const { game, gfx } = globalThis.ShahedHunter;
+  const { governor, ladder } = game.picture;
+  const level = ladder[governor.level];
+  return {
+    step: governor.level, min: governor.min, max: governor.max, top: ladder.length - 1,
+    wanted: { ratio: Math.min(level.ratio, gfx.deviceRatio), shadowMap: level.shadows.mapSize, fxaa: level.fxaa },
+    set: { ratio: gfx.dpr, shadowMap: level.shadows.mapSize && gfx.sunLight.shadow.mapSize.x, fxaa: gfx.fxaa.enabled },
+  };
+});
 const shown = selector => page.evaluate(sel => !document.querySelector(sel).hidden, selector);
 /** Presses a button the way the device does: a finger on the phone, the mouse on the desktop. */
 const press = target => {
@@ -143,17 +154,22 @@ try {
     await shot('flight-after-firing');
   }
 
-  // pause, a change of quality in flight (the post-processing chain is built again), the map
+  // pause, a change of Graphics in flight (the level moves into the new range and every lever follows), the map
   await press('#bMenu');
   assert.ok(await shown('#menu') && await paused(), 'paused');
   await shot('pause');
   await press(named('#mnFoot', 'Settings'));
   const before = await quality();
-  const other = before === 'high' ? 'Low' : 'High';
-  await press(named('#menu', other));
-  assert.equal(await quality(), other.toLowerCase());
-  await shot('settings-quality-' + other.toLowerCase());
-  await press(named('#menu', before === 'high' ? 'High' : 'Low'));
+  for (const other of ['High', 'Low']) {
+    await press(named('#menu', other));
+    assert.equal(await quality(), other.toLowerCase());
+    const now = await picture();
+    assert.ok(now.step >= now.min && now.step <= now.max, 'the level is inside the range of ' + other);
+    assert.ok(other === 'High' ? now.max === now.top && now.min > 0 : now.min === 0 && now.max < now.top, 'and the range is the right end of the ladder');
+    assert.deepEqual(now.set, now.wanted, 'the pixel ratio, the shadows and the smoothed edges are what the level says');
+    await shot('settings-quality-' + other.toLowerCase());
+  }
+  await press(named('#menu', before[0].toUpperCase() + before.slice(1)));
   assert.equal(await quality(), before);
   await press(named('#mnFoot', 'Done'));
   await press(named('#menu', 'Map'));

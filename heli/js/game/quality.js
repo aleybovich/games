@@ -64,9 +64,9 @@ export function initQuality(found = {}) {
   if (saved && saved.ceiling && saved.step === step) barLevel(governor, step + 1, GOVERNOR.RETRY_MS * 2);
   kept = step;
   keptCeiling = !!(saved && saved.ceiling);
-  game.picture = { ladder, governor, preference };
   // the ground's grid and the trees are built once, for the level the game starts at
   gfx.quality = ladder[step].build;
+  game.picture = { ladder, governor, preference, build: gfx.quality };
   applyLevel();
 }
 

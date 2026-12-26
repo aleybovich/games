@@ -74,6 +74,7 @@ export function createGovernor({ levels, level = 0, min = 0, max = levels - 1 })
     // what the seconds before it were
     failRun: 0, holdRun: 0, roomyRun: 0, quickRun: 0, hitchRun: 0, gapRun: 0, downWaitMs: 0,
     idleMs: 0,                    // frames are not counted while this runs down
+    usualMs: 0,                   // the average frame of the last judged second
     trialLeft: 0,
     // the frames with nothing drawn
     probeStep: 0, probeAtMs: 0, sure: false, verify: false, capCheckAtMs: 0,
@@ -285,6 +286,7 @@ function learnScreen(g) {
 /** A second is over: what it was, and what follows from it. Returns the change of level. */
 function closeWindow(g, busy) {
   const lateShare = g.late / g.n, mean = g.sumMs / g.n;
+  g.usualMs = mean;
   keepStats(g);
   if (learnScreen(g)) {
     g.verdict = VERDICT.NONE;
@@ -350,7 +352,7 @@ function closeWindow(g, busy) {
  */
 export function governorFrame(g, dtMs, busy) {
   if (!(dtMs > 0)) return 0;
-  if (dtMs >= GOVERNOR.GAP_MS) {
+  if (dtMs >= Math.max(GOVERNOR.GAP_MS, g.usualMs * GOVERNOR.HITCH)) {
     // once or twice it is the page having been away; again and again it is a picture drawn at four frames a second
     if (++g.gapRun < GOVERNOR.HITCH_RUN) { comeBack(g); return 0; }
     g.idleMs = 0;
