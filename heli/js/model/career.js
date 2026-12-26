@@ -41,6 +41,8 @@ export const totalKills = career => Object.values(career.kills).reduce((sum, n) 
  *                                         low holds the light picture phones always had; high keeps to the top levels and
  *                                         builds the full scenery (model/quality-levels.js: boundsFor, buildFor)
  *   perf        true: the frame rate read-out is shown
+ *   plants      'detailed' | 'plain'      detailed: the designer's trees, flowers and crops; plain: the game's own trees
+ *                                         and painted fields as they always were, and no flowers or crop plants
  *   threats     'off' | 'easy' | 'real'   enemy air defence and armed drones
  *   fuel        'off' | 'game' | 'real'   off: never runs out; game: three times life's burn; real: life's burn
  *   aim         'full' | 'light'          full: the gun and the lock pick the target for you
@@ -49,8 +51,9 @@ export const totalKills = career => Object.values(career.kills).reduce((sum, n) 
  *   v           the version these were saved by (missing: 1)
  */
 export const SETTINGS_VERSION = 2;
-export const DEFAULT_SETTINGS = { v: SETTINGS_VERSION, sound: true, quality: 'auto', perf: false, threats: 'easy', fuel: 'game', aim: 'full', invert: false, leftHand: false, hourOverride: -1 };
+export const DEFAULT_SETTINGS = { v: SETTINGS_VERSION, sound: true, quality: 'auto', perf: false, plants: 'detailed', threats: 'easy', fuel: 'game', aim: 'full', invert: false, leftHand: false, hourOverride: -1 };
 const QUALITIES = ['auto', 'high', 'low'];
+const PLANTS = ['detailed', 'plain'];
 /**
  * Version 1 had no Auto, and saved 'low' on a touch screen and 'high' elsewhere whether the player had chosen it or
  * not. The other one of the two can only have been chosen, and is kept; the device's own default becomes Auto.
@@ -66,6 +69,7 @@ export function loadSettings(storage, touch) {
   if (saved.v === undefined) fromVersion1(saved, touch);
   const settings = { ...DEFAULT_SETTINGS, ...saved, v: SETTINGS_VERSION };
   if (!QUALITIES.includes(settings.quality)) settings.quality = DEFAULT_SETTINGS.quality;
+  if (!PLANTS.includes(settings.plants)) settings.plants = DEFAULT_SETTINGS.plants;
   return settings;
 }
 export function saveSettings(storage, settings) {

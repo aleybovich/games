@@ -3,10 +3,17 @@
 // unit tall so that an instance's scale is the tree's height. The town's buildings are in scenery-town.js.
 import { THREE } from './three.js';
 import { makeRandom } from '../model/rng.js';
-import { TREE, TREE_HALF_WIDTH } from '../model/plants.js';
 
-// which tree is which, and how wide each kind's crown is, are the model's: the simulation hits the same trees
-export { TREE, TREE_HALF_WIDTH };
+// The trees built here are the plain ones: the game's own four shapes, drawn when Plants is set to Plain in place of
+// the designer's six (scenery-flora.js). The simulation's trees are the designer's whichever is drawn (model/
+// trees.js), so a plain tree is stood as tall and as wide as the tree it stands in for (scenery-plant.js: asPlain).
+export const PLAIN_TREE = { poplar: 0, acacia: 1, oak: 2, pine: 3 };
+/** Half the crown's width as a share of the height: how wide the far form is drawn. */
+export const TREE_HALF_WIDTH = [0.13, 0.33, 0.37, 0.25];
+/** How far a plain crown's furthest leaf is from the stem, and where its crown begins, as shares of the height. */
+export const PLAIN_TREE_REACH = [0.14, 0.44, 0.46, 0.33];
+export const PLAIN_TREE_CROWN_FOOT = [0.14, 0.47, 0.33, 0.61];
+export const PLAIN_TREE_TOP = 1.03;   // and how far over its nominal height its top leaf stands
 
 /** A colour as the terrain shader writes it: display values squared. */
 export const lin = (r, g, b) => [r * r, g * g, b * b];

@@ -4,6 +4,14 @@
 // (world.js): every tree is a stem and a crown, in a wood as anywhere, and the same trees whatever the quality. No
 // drawing here: each function fills a batch of plain numbers. The same tile always gives the same batch. Pure.
 //
+// Which kind of tree stands where goes by the land (the six kinds and their sizes: trees.js). Poplars line the field
+// belts and the roads, a belt or a stretch of road mostly one kind, with birches and oaks for the rest. A wood is
+// oak and birch, in stands of one or the other and mixed between them (STAND_M across, ragged), with a stand of
+// spruce here and there; the planted woods on the sands of the left bank are spruce and birch. By the water, on
+// the river banks, round the ponds and out in the delta's reeds, the trees are willows. A village's gardens are
+// apple trees, with an orchard on a block at its edge here and there; a town's yards are birch, oak and poplar,
+// spruces stand round a church, a school or a house of culture, and a street's row is one kind for its length.
+//
 // Inside a wood three trees in five are marked as ones the far view can do without (batch.spare): the light
 // scenery draws those only near the eye, where the helicopter can meet them, and the wood beyond is a wood still.
 //
@@ -15,18 +23,12 @@ import { ROAD_HALF_M, RAIL_BED_HALF_M, ROADSIDE_M, roadsideStands } from './road
 import { nextRandom, smoothstep, clamp } from './rng.js';
 import { lonToX, latToZ } from './geo.js';
 import { BLOCK_M, ROADWAY_HALF_M, gridU, gridV, worldX, worldZ } from './streets.js';
-import { SHORE } from './ground.js';
+import { SHORE, noiseAt } from './ground.js';
+import { KIND, ZONE } from './town.js';
+import { TREE, TREE_HALF_WIDTH, TREE_REACH, TREE_TOP, TREE_MOST_H, TREE_CROWN_FOOT, TREE_STEM, treeHeight } from './trees.js';
 
-export const TREE = { poplar: 0, acacia: 1, oak: 2, pine: 3 };
-/** Half the crown's width as a share of the height: how wide the far form is drawn. */
-export const TREE_HALF_WIDTH = [0.13, 0.33, 0.37, 0.25];
-/** How far the crown's furthest leaf is from the stem, as a share of the height: the crown the simulation hits. */
-export const TREE_REACH = [0.14, 0.44, 0.46, 0.33];
-export const TREE_TOP = 1.03;         // and how far over its nominal height its top leaf stands
-export const TREE_MOST_H = 20;        // no tree's nominal height is more than this (the tallest pine of a wood)
-/** Where each kind's crown begins, and how thick its stem is at the foot, as shares of the height. */
-export const TREE_CROWN_FOOT = [0.14, 0.47, 0.33, 0.61];
-export const TREE_STEM = [0.020, 0.024, 0.032, 0.024];
+// which tree is which, and the solid each kind is, are measured from the drawn shapes (trees.js)
+export { TREE, TREE_HALF_WIDTH, TREE_REACH, TREE_TOP, TREE_MOST_H, TREE_CROWN_FOOT, TREE_STEM };
 export const TREE_SUNK_M = 0.2;       // a tree's foot is this far under the ground
 export const WOOD_STEP_M = 14;        // the trees of a wood stand on a grid of this size
 export const LANE_HALF_M = 10;        // no leaf within this of the middle of a road or a railway (the rotor is 17.3 m across)
@@ -48,6 +50,13 @@ const BELT_REACH_M = 7;               // a belt's trees stand up to this far fro
 const ROADSIDE_STEP_M = 7;            // roadside trees stand about this far apart
 const ROADSIDE_SPREAD_M = 2.5;        // and up to this far either side of their line
 const ROAD_AIR = 1.6;                 // a thing that needs `margin` metres of air keeps this many times that from a carriageway
+const STAND_M = 112;                  // a wood is stands of one kind of tree about this far across
+const STAND_RAGGED_M = 90;            // whose edges wander by up to this
+const BANK_FROM = 0.04, BANK_TO = 0.30;           // the map's water share round a tree from which some, and then all, are willows
+const ORCHARDS = 0.22;                // the share of a village's thinly built blocks that are an orchard
+const ORCHARD_BUILT_MOST = 0.42;      // "thinly built": the map's built-up share at the block's middle is under this
+const ORCHARD_ROWS = 3;               // an orchard has this many trees a side in each yard
+const TOWN_TALL = 0.6;                // a tree in a town grows to this much of its kind's range of heights
 // the Dnipro and its estuary as a line (lon, lat): south of it are the left-bank sands with their pine plantations
 const RIVER_LINE = [[31.40, 46.59], [32.30, 46.56], [32.62, 46.60], [33.37, 46.75], [33.60, 46.80]].map(p => [lonToX(p[0]), latToZ(p[1])]);
 
@@ -122,7 +131,8 @@ export function createPlants({ map, ground, streets, town, onSite, gone = null }
   function belt(batch, d, cu, cv, alongV, every, widen, x0, z0, x1, z1) {
     seed.seed = (Math.imul(cu, 73856093) ^ Math.imul(cv, 19349663) ^ Math.imul(d.id, 83492791) ^ (alongV ? 0x5bd1e995 : 0x2545f491)) | 0;
     const style = nextRandom(seed);
-    const main = style < 0.42 ? TREE.acacia : style < 0.74 ? TREE.poplar : TREE.oak;
+    // a belt is mostly one kind: poplars as a rule, or birches, or oaks
+    const main = style < 0.62 ? TREE.poplar : style < 0.80 ? TREE.birch : TREE.oak;
     const length = alongV ? d.blockV : d.blockU;
     let t = nextRandom(seed) * 5, side = nextRandom(seed) < 0.5 ? 1 : -1, gap = 0, count = 0;
     while (t < length) {
@@ -145,9 +155,8 @@ export function createPlants({ map, ground, streets, town, onSite, gone = null }
       // the block ends where the next district begins
       if (districtAt(x, z, here).ci !== d.ci || here.cj !== d.cj || here.seamM < SEAM_HALF_M + 5) continue;
       if (map.coverAt(COVER.crop, x, z) < BELT_MIN_CROP || wetAt(x, z) > SHORE || builtAt(x, z) > TOWN_MIN_PAINT || keptOut(x, z, 6)) continue;
-      const kind = pick < 0.80 ? main : pick < 0.90 ? TREE.oak : TREE.acacia;
-      const h = kind === TREE.poplar ? 12 + 5 * tall : 9 + 5 * tall;
-      tree(batch, kind, x, z, h, (0.85 + 0.35 * a) * widen, turn, a, b, 0, 0, widen);
+      const kind = pick < 0.88 ? main : pick < 0.94 ? TREE.oak : TREE.birch;
+      tree(batch, kind, x, z, treeHeight(kind, tall), (0.90 + 0.22 * a) * widen, turn, a, b, 0, 0, widen);
     }
   }
   /** Every belt tree that stands in the box: for each district that reaches into it, the belts of its blocks there. */
@@ -198,13 +207,13 @@ export function createPlants({ map, ground, streets, town, onSite, gone = null }
           const a = (h1 & 255) / 255, b = ((h1 >>> 8) & 255) / 255, tall = ((h1 >>> 16) & 255) / 255, pick = (h1 >>> 24) / 255;
           if ((h2 & 255) < 20) continue;                      // a tree that died
           const s = along - from + (((h2 >>> 8) & 255) / 255 - 0.5) * 5;
-          // the stretch's own kind of tree: poplars in a row, acacias, or walnuts and oaks
+          // the stretch's own kind of tree: poplars in a row as a rule, or birches, or oaks
           const style = (ihash(line * 2 + side + 2001, Math.floor(along / 260)) & 255) / 255;
-          const main = style < 0.36 ? TREE.poplar : style < 0.72 ? TREE.acacia : TREE.oak;
-          const kind = pick < 0.85 ? main : pick < 0.93 ? TREE.oak : TREE.acacia;
-          const h = kind === TREE.poplar ? 13 + 6 * tall : 8 + 5 * tall;
+          const main = style < 0.64 ? TREE.poplar : style < 0.84 ? TREE.birch : TREE.oak;
+          const kind = pick < 0.90 ? main : pick < 0.95 ? TREE.oak : TREE.birch;
+          const h = treeHeight(kind, tall);
           // a broad tree stands as far back from the lane as its crown reaches
-          const reach = TREE_REACH[kind] * (0.85 + 0.35 * a) * h;
+          const reach = TREE_REACH[kind] * (0.90 + 0.22 * a) * h;
           const off = (side ? 1 : -1) * Math.max(LANE_HALF_M + reach, ROADSIDE_M + (((h2 >>> 16) & 255) / 255 - 0.5) * 2 * ROADSIDE_SPREAD_M);
           // (left of the line's direction is the side the shader calls 1)
           const x = roads.x0[p] + ux * s - uz * off, z = roads.z0[p] + uz * s + ux * off;
@@ -213,10 +222,31 @@ export function createPlants({ map, ground, streets, town, onSite, gone = null }
           // where two lines meet, or a bridge begins, the trees give way
           if (!roads.clear(x, z, Math.max(ROADSIDE_M - ROADSIDE_SPREAD_M - 1.5, LANE_HALF_M + reach - 0.05), Math.max(RAIL_BED_HALF_M + 6, LANE_HALF_M + reach - 0.05))) continue;
           if (onSite(x, z, 6)) continue;
-          tree(batch, kind, x, z, h, (0.85 + 0.35 * a) * widen, b * Math.PI * 2, a, b * 0.9, 0, 0, 0);
+          tree(batch, kind, x, z, h, (0.90 + 0.22 * a) * widen, b * Math.PI * 2, a, b * 0.9, 0, 0, 0);
         }
       }
     }
+  }
+
+  /** True for a tree by the water: the nearer the bank, the more of them (`roll`: the tree's own number, 0..1). */
+  const onBank = (x, z, roll) => roll < smoothstep(BANK_FROM, BANK_TO, map.coverAt(COVER.water, x, z));
+  /**
+   * The kind of a tree of a wood. The wood is stands STAND_M across with ragged edges: of oak, of birch, a few of
+   * spruce, and mixed between them; on the sands of the left bank, spruce and birch. `pick`: the tree's own number.
+   */
+  function woodKind(x, z, pick) {
+    const sx = Math.floor((x + (noiseAt(x, z, 260, 1) - 0.5) * 2 * STAND_RAGGED_M) / STAND_M);
+    const sz = Math.floor((z + (noiseAt(x, z, 260, 2) - 0.5) * 2 * STAND_RAGGED_M) / STAND_M);
+    const stand = cellHash(sx, sz, 71);
+    if (onLeftBank(x, z)) {
+      if (stand < 0.42) return pick < 0.93 ? TREE.spruce : TREE.birch;
+      if (stand < 0.76) return pick < 0.90 ? TREE.birch : TREE.spruce;
+      return pick < 0.45 ? TREE.birch : pick < 0.80 ? TREE.spruce : TREE.oak;
+    }
+    if (stand < 0.30) return pick < 0.92 ? TREE.oak : TREE.birch;
+    if (stand < 0.52) return pick < 0.92 ? TREE.birch : TREE.oak;
+    if (stand < 0.57) return pick < 0.90 ? TREE.spruce : TREE.birch;
+    return pick < 0.55 ? TREE.oak : TREE.birch;
   }
 
   // ---- woods: a jittered grid, kept where the shader paints canopy; thicker where the map says more trees
@@ -234,14 +264,11 @@ export function createPlants({ map, ground, streets, town, onSite, gone = null }
     const pick = cellHash(i, j, 4), tall = cellHash(i, j, 5), a = cellHash(i, j, 6);
     const marsh = map.coverAt(COVER.wetland, x, z);
     one.x = x; one.z = z; one.a = a; one.b = cellHash(i, j, 7);
-    one.kind = pick < 0.62 ? TREE.oak : pick < 0.92 ? TREE.acacia : TREE.poplar;
-    one.h = 10 + 8 * tall; one.wide = 0.95 + 0.35 * a; one.pale = 0;
-    if (cellHash(i, j, 8) < marsh * 0.9) {
-      // willow and alder by the water: low, broad and grey-green
-      one.kind = TREE.oak; one.h = 7 + 5 * tall; one.wide = 1.35 + 0.3 * a; one.pale = 0.5;
-    } else if (onLeftBank(x, z) && pick < 0.85) {
-      one.kind = TREE.pine; one.h = 12 + 8 * tall; one.wide = 0.9 + 0.3 * a;
-    }
+    one.kind = woodKind(x, z, pick);
+    one.pale = 0;
+    // willows by the water and in the marsh: low, broad and grey-green
+    if (cellHash(i, j, 8) < marsh * 0.9 || onBank(x, z, cellHash(i, j, 10))) { one.kind = TREE.willow; one.pale = 0.5; }
+    one.h = treeHeight(one.kind, tall); one.wide = 0.90 + 0.22 * a;
     // a road through a wood is a cutting as wide as the lane and the crowns beside it
     return !inLane(x, z, TREE_REACH[one.kind] * one.wide * one.h);
   }
@@ -315,13 +342,28 @@ export function createPlants({ map, ground, streets, town, onSite, gone = null }
         const x = (i + cellHash(i, j, 42)) * MARSH_STEP_M, z = (j + cellHash(i, j, 43)) * MARSH_STEP_M;
         if (map.coverAt(COVER.wetland, x, z) < 0.5 || wetAt(x, z) > SHORE - 0.08 || keptOut(x, z, 6)) continue;
         const a = cellHash(i, j, 44);
-        tree(batch, TREE.oak, x, z, 5 + 5 * a, (1.3 + 0.4 * cellHash(i, j, 45)) * widen, a * 6.28, a, 0.3, 0.55, 0, widen);
+        tree(batch, TREE.willow, x, z, treeHeight(TREE.willow, a), (0.90 + 0.22 * cellHash(i, j, 45)) * widen, a * 6.28, a, 0.3, 0.55, 0, widen);
       }
     }
   }
 
-  // ---- the trees of the towns, laid out on the street grid as the buildings are: fruit trees and walnuts in the
-  // yards and gardens of every block, a row along most pavements
+  // ---- the trees of the towns, laid out on the street grid as the buildings are: apple trees in the gardens of a
+  // village and an orchard on a block at its edge, birches, oaks and poplars in a town's yards, spruces round a
+  // church, a school or a house of culture, and a row of one kind along most pavements
+  /** What a block is for its trees: its zone (town.js: ZONE), or -1 where a church, a school or a house of culture stands in it. */
+  function blockGround(turn, bu, bv) {
+    const rec = town.blockAt(turn, bu, bv);
+    for (let i = 0; i < rec.n; i++) if (rec.kind[i] === KIND.church || rec.kind[i] === KIND.school || rec.kind[i] === KIND.culture || rec.kind[i] === KIND.cathedral) return -1;
+    return rec.zone;
+  }
+  /** The kind of a tree in a yard of such a block. `pick`: the tree's own number. */
+  function yardKind(ground, pick) {
+    if (ground === -1) return pick < 0.55 ? TREE.spruce : pick < 0.85 ? TREE.birch : TREE.oak;
+    if (ground === ZONE.village || ground === ZONE.suburb) return pick < 0.70 ? TREE.apple : pick < 0.80 ? TREE.birch : pick < 0.92 ? TREE.oak : pick < 0.96 ? TREE.poplar : TREE.spruce;
+    if (ground === ZONE.industry) return pick < 0.55 ? TREE.poplar : pick < 0.85 ? TREE.birch : TREE.oak;
+    if (ground === ZONE.old || ground === ZONE.centre) return pick < 0.45 ? TREE.oak : pick < 0.68 ? TREE.birch : pick < 0.84 ? TREE.poplar : pick < 0.93 ? TREE.apple : TREE.spruce;
+    return pick < 0.36 ? TREE.birch : pick < 0.62 ? TREE.oak : pick < 0.82 ? TREE.poplar : pick < 0.92 ? TREE.spruce : TREE.apple;
+  }
   function townTree(batch, turn, u, v, wallM, kind, h, wide, a, b, x0, z0, x1, z1, widen) {
     const x = worldX(turn, u, v), z = worldZ(turn, u, v);
     if (x < x0 || x >= x1 || z < z0 || z >= z1) return;
@@ -342,11 +384,23 @@ export function createPlants({ map, ground, streets, town, onSite, gone = null }
         if ((((cu + cv) % every) + every) % every !== 0) continue;
         const roll = cellHash(cu, cv, salt + 11);
         const count = roll < 0.68 ? 0 : roll < 0.94 ? 1 : 2;
-        for (let k = 0; k < count; k++) {
+        const bu = Math.floor(cu / YARDS_A_BLOCK), bv = Math.floor(cv / YARDS_A_BLOCK);
+        const ground = blockGround(turn, bu, bv);
+        // an orchard: a village block at the edge of the built-up land, apple trees in rows across its yards
+        const orchard = ground === ZONE.village && cellHash(bu, bv, salt + 12) < ORCHARDS
+          && map.coverAt(COVER.built, worldX(turn, (bu + 0.5) * BLOCK_M, (bv + 0.5) * BLOCK_M), worldZ(turn, (bu + 0.5) * BLOCK_M, (bv + 0.5) * BLOCK_M)) < ORCHARD_BUILT_MOST;
+        if (orchard) {
+          for (let k = 0; k < ORCHARD_ROWS * ORCHARD_ROWS; k++) {
+            const a = cellHash(cu, cv, salt + 80 + k), b = cellHash(cu, cv, salt + 90 + k);
+            const u = (cu + ((k % ORCHARD_ROWS) + 0.5 + (a - 0.5) * 0.16) / ORCHARD_ROWS) * YARD_M, v = (cv + (Math.floor(k / ORCHARD_ROWS) + 0.5 + (b - 0.5) * 0.16) / ORCHARD_ROWS) * YARD_M;
+            if (b < 0.07 || k % every !== 0) continue;          // a gap where one died; from far away every other one
+            townTree(batch, turn, u, v, TREE_OFF_WALL_M, TREE.apple, treeHeight(TREE.apple, 0.2 + 0.6 * a), (0.90 + 0.22 * b) * widen, a, b, x0, z0, x1, z1, widen);
+          }
+        }
+        for (let k = 0; k < (orchard ? 0 : count); k++) {
           const pick = cellHash(cu, cv, salt + 40 + k), a = cellHash(cu, cv, salt + 50 + k), b = cellHash(cu, cv, salt + 30 + k);
-          const kind = pick < 0.10 ? TREE.poplar : pick < 0.42 ? TREE.acacia : TREE.oak;
-          const h = kind === TREE.poplar ? 11 + 5 * a : kind === TREE.acacia ? 6 + 4 * a : 4 + 3.5 * a;
-          townTree(batch, turn, (cu + 0.1 + 0.8 * cellHash(cu, cv, salt + 20 + k)) * YARD_M, (cv + 0.1 + 0.8 * b) * YARD_M, TREE_OFF_WALL_M, kind, h, (0.95 + 0.3 * b) * widen, a, b, x0, z0, x1, z1, widen);
+          const kind = yardKind(ground, pick);
+          townTree(batch, turn, (cu + 0.1 + 0.8 * cellHash(cu, cv, salt + 20 + k)) * YARD_M, (cv + 0.1 + 0.8 * b) * YARD_M, TREE_OFF_WALL_M, kind, treeHeight(kind, TOWN_TALL * a), (0.90 + 0.22 * b) * widen, a, b, x0, z0, x1, z1, widen);
         }
         // the cells along a block's edge have the pavement: a street's trees are all of one kind, about one a cell
         const inU = ((cu % YARDS_A_BLOCK) + YARDS_A_BLOCK) % YARDS_A_BLOCK, inV = ((cv % YARDS_A_BLOCK) + YARDS_A_BLOCK) % YARDS_A_BLOCK;
@@ -357,9 +411,9 @@ export function createPlants({ map, ground, streets, town, onSite, gone = null }
           const edge = ((alongU ? cv : cu) + (side & 1)) * YARD_M + (side & 1 ? -STREET_TREE_M : STREET_TREE_M);
           const spot = ((alongU ? cu : cv) + 0.5 + (cellHash(cu, cv, salt + 64 + side) - 0.5) * 0.4) * YARD_M;
           const street = cellHash(Math.round(edge / BLOCK_M), alongU ? 1 : 2, salt + 70), a = cellHash(cu, cv, salt + 68 + side);
-          const kind = street < 0.25 ? TREE.poplar : street < 0.65 ? TREE.acacia : TREE.oak;
-          const h = kind === TREE.poplar ? 12 + 4 * a : 7 + 3.5 * a;
-          townTree(batch, turn, alongU ? spot : edge, alongU ? edge : spot, STREET_TREE_OFF_WALL_M, kind, h, (0.9 + 0.25 * a) * widen, a, a, x0, z0, x1, z1, widen);
+          // one kind for the length of a street: poplars, birches, oaks, now and then spruces
+          const kind = street < 0.30 ? TREE.poplar : street < 0.60 ? TREE.birch : street < 0.93 ? TREE.oak : TREE.spruce;
+          townTree(batch, turn, alongU ? spot : edge, alongU ? edge : spot, STREET_TREE_OFF_WALL_M, kind, treeHeight(kind, TOWN_TALL * a), (0.90 + 0.22 * a) * widen, a, a, x0, z0, x1, z1, widen);
         }
       }
     }
