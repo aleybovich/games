@@ -66,7 +66,7 @@ function assetOfGoal(state, ent) {
 
 // ---- strike drones ----------------------------------------------------------------------------------------------
 
-const hasRearCamera = ent => ent.kind === 'geran2' || ent.kind === 'geran2armed';
+export const hasRearCamera = ent => ent.kind === 'geran2' || ent.kind === 'geran2armed';
 
 /** True when the helicopter sits behind this drone within `rangeM` and `coneRad` of its tail. */
 function hunterBehind(ent, heli, rangeM, coneRad) {

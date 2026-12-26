@@ -11,7 +11,7 @@
 // the first pass found there; a close-up is cropped round what its picture names the same way. A callout whose
 // thing the HUD did not draw is left out and reported (`missing`), so a check can see that a mark went away.
 import { paintHud, leadPoint } from './hud.js';
-import { flightLayout } from '../model/hud-layout.js';
+import { flightLayout, arrowPlace } from '../model/hud-layout.js';
 import { rocketImpactPoint, rocketAirShot, entityById } from '../model/weapons.js';
 import { STICK } from '../model/stick.js';
 import { SCENES, INSTRUMENTS, stage, farPoint } from './help-scenes.js';
@@ -27,6 +27,8 @@ const CROP_PAD_PX = 30;              // room round what a close-up shows, for th
 const NEAR_PX = 17;                  // a mark belongs to a point when its middle is this near
 const WORDS_GAP_PX = 16;             // words belong to a mark when they are this near it
 const ARROW_WORDS_GAP_PX = 36;       // an arrow's words stand further from it
+const ARROW_SIZE_PX = 12, ARROW_MAX_PX = 40;       // about what an arrow to something out of view measures, and the most
+const ARROW_ASIDE_PX = 40;           // how far from its own place another arrow can have pushed it
 const BADGE_R = 10.5;
 const STICK_KNOB_PX = 21;
 const KEY_OF = { gun: 'SPACE', msl: 'M', rkt: 'G', flr: 'X' };
@@ -222,20 +224,25 @@ function wordsBox(view, at) {
   }
   return { x: box.x, y: box.y, w: box.w, h: box.h };
 }
-/** The arrow to a thing that is out of view: the small filled shape on the line from the helicopter toward it. */
+/**
+ * The arrow to a thing that is out of view: the small filled dart nearest the place the layout gives such an arrow
+ * (model/hud-layout.js: arrowPlace, the rule the HUD itself places it by; an arrow painted before it may have made
+ * it stand a little aside).
+ */
 function arrowBox(view, at) {
-  const point = view.points[at.arrow], heli = view.layout.heli;
+  const point = view.points[at.arrow];
   if (!point) return null;
   view.project(point.x, point.y, point.z, P);
-  const cx = heli.x + heli.w / 2, cy = heli.y + heli.h / 2, turn = P.behind ? -1 : 1;
-  const dx = (P.x - cx) * turn, dy = (P.y - cy) * turn, length = Math.hypot(dx, dy) || 1;
-  const found = view.marks.filter(m => {
-    if (m.kind !== 'fill' || m.w > 40 || m.h > 40) return false;
-    const c = middle(m), along = ((c.x - cx) * dx + (c.y - cy) * dy) / length;
-    const off = Math.abs((c.x - cx) * dy - (c.y - cy) * dx) / length;
-    return along > heli.w / 4 && off < 10;
-  });
-  return found.length ? { ...union(found) } : null;
+  const want = arrowPlace(view.layout, P, ARROW_SIZE_PX, [], {});
+  let best = null, nearest = ARROW_ASIDE_PX;
+  for (const m of view.marks) {
+    if (m.kind !== 'fill' || m.w > ARROW_MAX_PX || m.h > ARROW_MAX_PX) continue;
+    const c = middle(m), away = Math.hypot(c.x - want.x, c.y - want.y);
+    if (away >= nearest) continue;
+    nearest = away;
+    best = m;
+  }
+  return best ? { x: best.x, y: best.y, w: best.w, h: best.h } : null;
 }
 function stickBox(view) {
   const input = view.game.input, reach = STICK.REACH_PX;
@@ -503,18 +510,19 @@ function liftButton(g, b, up) {
   g.fillStyle = colours().green;
   g.fill();
 }
-/** Every button the page lays over the HUD, on its box from the layout. */
-function paintControls(g, layout, game) {
-  flatButton(g, layout, layout.bView, 'VIEW', 'V', false);
-  flatButton(g, layout, layout.bMenu, 'MENU', 'Esc', layout.touch);
+/** Every button the page lays over the HUD, on its box from the layout, but those named in `hidden`. */
+function paintControls(g, layout, game, hidden = []) {
+  const shown = name => layout[name] && !hidden.includes(name);
+  if (shown('bView')) flatButton(g, layout, layout.bView, 'VIEW', 'V', false);
+  if (shown('bMenu')) flatButton(g, layout, layout.bMenu, 'MENU', 'Esc', layout.touch);
   const context = CONTEXT[game.context];
-  if (context && layout.ctx) flatButton(g, layout, layout.ctx, context[0], context[1], false);
-  if (layout.liftUp) liftButton(g, layout.liftUp, true);
-  if (layout.liftDown) liftButton(g, layout.liftDown, false);
+  if (context && shown('ctx')) flatButton(g, layout, layout.ctx, context[0], context[1], false);
+  if (shown('liftUp')) liftButton(g, layout.liftUp, true);
+  if (shown('liftDown')) liftButton(g, layout.liftDown, false);
   const state = thumbState(game);
   for (const name of ['tgt', 'flr', 'rkt', 'msl', 'gun']) {
     const b = layout[name];
-    if (b) thumbButton(g, name, state[name], b.x + b.w / 2, b.y + b.h / 2, b.w / 2);
+    if (shown(name)) thumbButton(g, name, state[name], b.x + b.w / 2, b.y + b.h / 2, b.w / 2);
   }
 }
 
@@ -762,15 +770,49 @@ function paintHudNow(g, view) {
     painting = false;
   }
 }
-function paintScene(g, view) {
+/** The staged moment as the flight screen shows it. `hidden` names the instruments and buttons to leave out. */
+function paintScene(g, view, hidden) {
   g.save();
   paintWorld(g, view);
   if (view.game.view !== 'cockpit') paintHelicopter(g, view.layout);
   g.restore();
-  paintHudNow(g, view);
   g.save();
-  paintControls(g, view.layout, view.game);
+  for (const name of hidden) keepOut(g, view.layout[name]);
+  paintHudNow(g, view);
   g.restore();
+  g.save();
+  paintControls(g, view.layout, view.game, hidden);
+  g.restore();
+}
+const CUT_PAD_PX = 5;                // the outline of an instrument's figures reaches this far out of its box
+const FAR_PX = 1e5;                  // further than any picture reaches
+/** The names of the layout's boxes that a picture is about: what it is cropped round and what its callouts name. */
+function boxesNamed(picture) {
+  const places = (picture.focus || []).concat(picture.callouts.map(callout => callout.at));
+  return places.flatMap(at => at.box || []);
+}
+/**
+ * A close-up shows an instrument whole or not at all: the names of those that the picture's edge cuts through and
+ * that the picture is not about (half a number in a corner only asks what it is). `seen` is the part of the flight
+ * screen the close-up shows; `subject` what the picture is cropped round: an instrument's place that a mark of the
+ * subject stands on (LOCK, on a small phone, in the empty row of warnings) is not one of them.
+ */
+function cutOff(view, picture, seen, subject) {
+  const kept = boxesNamed(picture);
+  return INSTRUMENTS.filter(name => {
+    const box = view.layout[name];
+    if (!box || kept.includes(name)) return false;
+    const inside = overlap(box, seen);
+    if (inside === 0 || inside > box.w * box.h - 1) return false;
+    return !subject.some(thing => overlap(box, thing) > 0);
+  });
+}
+/** Keeps whatever is painted next out of a box (and the outline of its figures round it). */
+function keepOut(g, box) {
+  g.beginPath();
+  g.rect(-FAR_PX, -FAR_PX, FAR_PX * 2, FAR_PX * 2);
+  g.rect(box.x - CUT_PAD_PX, box.y - CUT_PAD_PX, box.w + CUT_PAD_PX * 2, box.h + CUT_PAD_PX * 2);
+  g.clip('evenodd');
 }
 const CROP_TRIES = 8;
 /**
@@ -821,17 +863,18 @@ export function pictureHeight(picture, wide, screen, most) {
  *   picture  from ui/help-pages.js: { scene, frame 'screen' or a close-up's zoom, tall and focus, press, callouts }
  *   screen   { W, H }: the window the HUD is painted for (helpScreen)
  *   touch, leftHand   whose flight screen it is
+ *   safe     the screen's own insets (a notch, the home bar), as the flight's layout has them: { top, right, bottom, left }
  *   most     the tallest a close-up may be: what the help can show at once
  * Returns { missing }: the numbers of the callouts whose thing the HUD did not draw (none, when all is well).
  */
-export function paintHelpPicture(canvas, picture, { wide, screen, touch, leftHand, most }) {
+export function paintHelpPicture(canvas, picture, { wide, screen, touch, leftHand, safe, most }) {
   const tall = pictureHeight(picture, wide, screen, most);
   const ratio = Math.min(window.devicePixelRatio || 1, MAX_RATIO);
   canvas.width = Math.round(wide * ratio);
   canvas.height = Math.round(tall * ratio);
   canvas.style.height = tall + 'px';
   const g = canvas.getContext('2d');
-  const layout = flightLayout({ W: screen.W, H: screen.H, touch, leftHand });
+  const layout = flightLayout({ W: screen.W, H: screen.H, safe, touch, leftHand });
   const view = { layout, ...stage(SCENES[picture.scene], layout), marks: [] };
 
   // first the HUD alone, noting what it draws where
@@ -848,11 +891,13 @@ export function paintHelpPicture(canvas, picture, { wide, screen, touch, leftHan
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.clearRect(0, 0, canvas.width, canvas.height);
   g.setTransform(ratio * crop.zoom, 0, 0, ratio * crop.zoom, -crop.x * crop.zoom * ratio, -crop.y * crop.zoom * ratio);
-  paintScene(g, view);
+  const focus = (picture.focus || []).map(at => find(view, at)).filter(Boolean);
+  const hidden = picture.frame === 'screen' ? [] : cutOff(view, picture, { x: crop.x, y: crop.y, w: wide / crop.zoom, h: tall / crop.zoom }, focus);
+  paintScene(g, view, hidden);
 
   // and the callouts over it, in the canvas's own pixels
   g.setTransform(ratio, 0, 0, ratio, 0, 0);
-  const subject = (picture.focus || []).map(at => find(view, at)).filter(Boolean).map(onCanvas);
+  const subject = focus.map(onCanvas);
   const drawn = view.marks.concat(controls.marks).map(onCanvas);
   const press = picture.press ? paintPress(g, view, picture.press, subject, drawn, wide, tall) : null;
   if (press) drawn.push({ ...press, kind: 'text' });       // its number stands beside it, not on its word

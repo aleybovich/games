@@ -90,9 +90,9 @@ function fillScenery(x, y, z) {
 
 const FIRST_FLIGHT = IS_TOUCH
   ? ['Hold ▲ to lift off. Then put a thumb anywhere on the view: push up to go faster, sideways to turn.',
-    'The gun aims itself at the marked target: close in and hold Gun.']
+    'The gun aims itself at the marked target. No red bracket? Tap Tgt first. Then close in and hold Gun.']
   : ['Hold R to lift off. W speeds up, S slows down, A and D turn. Or drag anywhere on the view with the mouse.',
-    'The gun aims itself at the marked target: close in and hold Space.'];
+    'The gun aims itself at the marked target. No red bracket? Press T first. Then close in and hold Space.'];
 /** The hint about rockets says what the aim help in use makes true: the ring on a drone is part of the full help. */
 function rocketHint() {
   if (game.settings.aim !== 'full') return 'Rockets fly straight along the nose with Light aim help: keep them for ground targets.';
