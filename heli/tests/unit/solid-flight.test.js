@@ -12,6 +12,7 @@ import { shapeTouches, solidLine, heliContact, obstacleAhead } from '../../js/mo
 import { CROWN, TRUNK, HARD } from '../../js/model/solids.js';
 import { KIND } from '../../js/model/town.js';
 import { TOWNS, BASES } from '../../js/model/places.js';
+import { clamp } from '../../js/model/rng.js';
 
 const found = [];
 
@@ -26,7 +27,7 @@ test('every base and every mission start: nothing solid is inside the parked hel
         assert.equal(shapeTouches(s, base.x, y + up, base.z, yaw + turn, 0, 0), false, `${base.name}: ${s.what} is in the way ${up} m up`);
       }
     }
-    assert.equal(world.woodTopAt(base.x, base.z), 0, `${base.name}: no wood over the pad`);
+    assert.equal(world.leavesTopAt(null, base.x, base.z), 0, `${base.name}: no leaves over the pad`);
   }
   // each mission as it starts: sit two seconds, climb half a minute, come back down onto the pad
   for (const mission of MISSIONS) {
@@ -139,14 +140,17 @@ test('a tree: brushing its crown slowly is a rotor strike that costs hull; at sp
   assert.equal(over.heli.hp, HELI.HP);
 });
 
-test("a wood's canopy counts as crown: slow into the leaves is a strike, deep or fast is a crash", () => {
+test('a wood is its trees: slow into the leaves is a strike that says so, going on down or fast is a crash; over the tops is free', () => {
   const kherson = TOWNS.find(t => t.name === 'Kherson');
   let spot = null;
   for (let x = kherson.x; x < kherson.x + 16000 && !spot; x += 97) for (let z = kherson.z + 6000; z < kherson.z + 14000 && !spot; z += 97) {
-    if ([0, 20, -20].every(d => world.woodTopAt(x + d, z) > 0 && world.woodTopAt(x, z + d) > 0)) spot = { x, z };
+    if ([0, 20, -20].every(d => world.leavesTopAt(null, x + d, z) > 0 && world.leavesTopAt(null, x, z + d) > 0)) spot = { x, z };
   }
   assert.ok(spot, 'found closed wood');
-  const top = map.heightAt(spot.x, spot.z) + world.woodTopAt(spot.x, spot.z);
+  // the tallest crown the helicopter could touch from over the spot
+  world.near(null, spot.x, spot.z, 30, found, true);
+  const top = Math.max(...found.map(s => s.y1));
+  assert.ok(found.some(s => s.what === 'the trees'), 'its trees are "the trees"');
   const descend = lift => {
     const state = quietSim();
     const heli = airborne(state, map, { x: spot.x, z: spot.z, agl: 0, speed: 0 });
@@ -161,6 +165,14 @@ test("a wood's canopy counts as crown: slow into the leaves is a strike, deep or
   const down = descend(-1);
   assert.equal(down.heli.alive, false, 'going on down into the wood is not');
   assert.equal(solidLine(down.heli), 'You flew into the trees.');
+  // across the wood just over its tallest tree, fast: nothing
+  const over = quietSim();
+  const heli = airborne(over, map, { x: spot.x - 200, z: spot.z, agl: 0, speed: 40, yaw: Math.PI / 2 });
+  world.near(null, spot.x, spot.z, 230, found, true);
+  heli.y = Math.max(...found.filter(s => Math.abs(s.z - spot.z) < 30).map(s => s.y1)) + 2.5;
+  const y = heli.y;
+  run(over, map, 9, input => { input.lift = clamp((y - heli.y) / 3, -1, 1); });
+  assert.equal(heli.hp, HELI.HP, 'a pass two and a half metres over the tallest crown costs nothing');
 });
 
 test('a flat roof: settling gently is a rough bump and up again, coming down hard or flying in at roof height is a crash', () => {

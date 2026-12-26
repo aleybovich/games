@@ -1,8 +1,11 @@
 // Where every tree stands: worked out from the map and the same hash table and noise the terrain shader paints with,
 // so a tree stands on its painted shelterbelt and a wood on its painted canopy. The picture plants its tiles from
 // these rules (engine/scenery-plant.js) and the simulation asks the same rules what the helicopter can hit
-// (world.js): a single tree is a stem and a crown, a wood is one canopy. No drawing here: each function fills a batch
-// of plain numbers. The same tile always gives the same batch. Pure.
+// (world.js): every tree is a stem and a crown, in a wood as anywhere, and the same trees whatever the quality. No
+// drawing here: each function fills a batch of plain numbers. The same tile always gives the same batch. Pure.
+//
+// A road or a railway is a lane: no leaf of any tree comes within LANE_HALF_M of its middle line, so a helicopter
+// that keeps to the middle of a road has air for its rotor at any height.
 import { COVER } from './mapdata.js';
 import { TILE_M, SEAM_HALF_M, ihash, cellHash, districtAt, districtOf, toU, toV, toX, toZ, beltOnLowU, beltOnLowV } from './pattern.js';
 import { ROAD_HALF_M, RAIL_BED_HALF_M, ROADSIDE_M, roadsideStands } from './roads.js';
@@ -21,9 +24,8 @@ export const TREE_TOP = 1.03;         // and how far over its nominal height its
 export const TREE_CROWN_FOOT = [0.14, 0.47, 0.33, 0.61];
 export const TREE_STEM = [0.020, 0.024, 0.032, 0.024];
 export const TREE_SUNK_M = 0.2;       // a tree's foot is this far under the ground
-export const WOOD_STEP_M = 14;        // the trees of a wood stand on a grid of this size, and its canopy is squares of it
-export const WOOD_TOP_M = 19;         // no tree of a wood stands taller than this (a pine: PINE_TOP_M)
-export const PINE_TOP_M = 21;
+export const WOOD_STEP_M = 14;        // the trees of a wood stand on a grid of this size
+export const LANE_HALF_M = 10;        // no leaf within this of the middle of a road or a railway (the rotor is 17.3 m across)
 const WOOD_MEMORY = 40000;            // squares of woodland remembered as having a tree or not
 const CLOSED_WOOD = 5;                // a tree with trees in this many of the eight squares round it stands in closed wood
 const BELT_MIN_CROP = 0.40;           // the shader fades belts out between 0.3 and 0.5 of cropland
@@ -66,7 +68,7 @@ function onLeftBank(x, z) {
 }
 
 /**
- * createPlants({ map, ground, streets, town, onSite }) -> { nearTrees, farTrees, inWood, woodTopAt, keptOut }.
+ * createPlants({ map, ground, streets, town, onSite }) -> { nearTrees, farTrees, keptOut }.
  * ground: the painted masks (ground.js); streets, town: the towns' grid and model (their trees stand in the yards
  * and along the pavements; null where there are no towns); onSite(x, z, marginM): true on the ground a base or a
  * landmark keeps clear. gone(x, z), when given, is true for a tree that has been felled: it is not planted.
@@ -92,9 +94,15 @@ export function createPlants({ map, ground, streets, town, onSite, gone = null }
     batch.r[i] = r; batch.g[i] = g; batch.b[i] = b;
     batch.n = i + 1;
   }
-  /** One tree. `a` and `b` are two random numbers that pick its shade: most a little off the mean, a few gone yellow. */
-  function tree(batch, kind, x, z, h, wide, turn, a, b, pale, wood = 0) {
+  /** True when a crown that reaches `reachM` from a stem at (x, z) would hang into the lane of a road or a railway. */
+  const inLane = (x, z, reachM) => roads !== null && !roads.clear(x, z, LANE_HALF_M + reachM, LANE_HALF_M + reachM);
+  /**
+   * One tree. `a` and `b` are two random numbers that pick its shade: most a little off the mean, a few gone yellow.
+   * widen: how much wider than it stands it is being drawn (the far forms); 0 when the caller has seen to the lane.
+   */
+  function tree(batch, kind, x, z, h, wide, turn, a, b, pale, wood = 0, widen = 1) {
     if (gone && gone(x, z)) return;
+    if (widen > 0 && inLane(x, z, TREE_REACH[kind] * wide / widen * h)) return;
     const bright = 0.80 + 0.40 * a;
     const dry = b > 0.88 ? 1 : 0;
     const r = bright * (0.92 + 0.22 * b + 0.30 * dry + 0.45 * pale);
@@ -134,7 +142,7 @@ export function createPlants({ map, ground, streets, town, onSite, gone = null }
       if (map.coverAt(COVER.crop, x, z) < BELT_MIN_CROP || wetAt(x, z) > SHORE || builtAt(x, z) > TOWN_MIN_PAINT || keptOut(x, z, 6)) continue;
       const kind = pick < 0.80 ? main : pick < 0.90 ? TREE.oak : TREE.acacia;
       const h = kind === TREE.poplar ? 12 + 5 * tall : 9 + 5 * tall;
-      tree(batch, kind, x, z, h, (0.85 + 0.35 * a) * widen, turn, a, b, 0);
+      tree(batch, kind, x, z, h, (0.85 + 0.35 * a) * widen, turn, a, b, 0, 0, widen);
     }
   }
   /** Every belt tree that stands in the box: for each district that reaches into it, the belts of its blocks there. */
@@ -185,20 +193,22 @@ export function createPlants({ map, ground, streets, town, onSite, gone = null }
           const a = (h1 & 255) / 255, b = ((h1 >>> 8) & 255) / 255, tall = ((h1 >>> 16) & 255) / 255, pick = (h1 >>> 24) / 255;
           if ((h2 & 255) < 20) continue;                      // a tree that died
           const s = along - from + (((h2 >>> 8) & 255) / 255 - 0.5) * 5;
-          const off = (side ? 1 : -1) * (ROADSIDE_M + (((h2 >>> 16) & 255) / 255 - 0.5) * 2 * ROADSIDE_SPREAD_M);
-          // (left of the line's direction is the side the shader calls 1)
-          const x = roads.x0[p] + ux * s - uz * off, z = roads.z0[p] + uz * s + ux * off;
-          if (x < x0 || x >= x1 || z < z0 || z >= z1) continue;
-          if (wetAt(x, z) > SHORE || builtAt(x, z) > TOWN_MIN_PAINT) continue;
-          // where two lines meet, or a bridge begins, the trees give way
-          if (!roads.clear(x, z, ROADSIDE_M - ROADSIDE_SPREAD_M - 1.5, RAIL_BED_HALF_M + 6)) continue;
-          if (onSite(x, z, 6)) continue;
           // the stretch's own kind of tree: poplars in a row, acacias, or walnuts and oaks
           const style = (ihash(line * 2 + side + 2001, Math.floor(along / 260)) & 255) / 255;
           const main = style < 0.36 ? TREE.poplar : style < 0.72 ? TREE.acacia : TREE.oak;
           const kind = pick < 0.85 ? main : pick < 0.93 ? TREE.oak : TREE.acacia;
           const h = kind === TREE.poplar ? 13 + 6 * tall : 8 + 5 * tall;
-          tree(batch, kind, x, z, h, (0.85 + 0.35 * a) * widen, b * Math.PI * 2, a, b * 0.9, 0);
+          // a broad tree stands as far back from the lane as its crown reaches
+          const reach = TREE_REACH[kind] * (0.85 + 0.35 * a) * h;
+          const off = (side ? 1 : -1) * Math.max(LANE_HALF_M + reach, ROADSIDE_M + (((h2 >>> 16) & 255) / 255 - 0.5) * 2 * ROADSIDE_SPREAD_M);
+          // (left of the line's direction is the side the shader calls 1)
+          const x = roads.x0[p] + ux * s - uz * off, z = roads.z0[p] + uz * s + ux * off;
+          if (x < x0 || x >= x1 || z < z0 || z >= z1) continue;
+          if (wetAt(x, z) > SHORE || builtAt(x, z) > TOWN_MIN_PAINT) continue;
+          // where two lines meet, or a bridge begins, the trees give way
+          if (!roads.clear(x, z, Math.max(ROADSIDE_M - ROADSIDE_SPREAD_M - 1.5, LANE_HALF_M + reach - 0.05), Math.max(RAIL_BED_HALF_M + 6, LANE_HALF_M + reach - 0.05))) continue;
+          if (onSite(x, z, 6)) continue;
+          tree(batch, kind, x, z, h, (0.85 + 0.35 * a) * widen, b * Math.PI * 2, a, b * 0.9, 0, 0, 0);
         }
       }
     }
@@ -227,11 +237,12 @@ export function createPlants({ map, ground, streets, town, onSite, gone = null }
     } else if (onLeftBank(x, z) && pick < 0.85) {
       one.kind = TREE.pine; one.h = 12 + 8 * tall; one.wide = 0.9 + 0.3 * a;
     }
-    return true;
+    // a road through a wood is a cutting as wide as the lane and the crowns beside it
+    return !inLane(x, z, TREE_REACH[one.kind] * one.wide * one.h);
   }
-  // ---- a wood as the simulation has it. A tree with trees in most of the squares round it stands in closed wood;
-  // closed wood is one canopy, over every square that holds such a tree or is next to one (no crown reaches
-  // further). The other trees of the grid (a wood's ragged edge, a copse) are single trees like any belt's.
+  // ---- A tree with trees in most of the squares round it stands in closed wood (the batch marks it: wood[i]);
+  // the other trees of the grid are a wood's ragged edge, or a copse. All of them are trees like any other: the
+  // simulation has each one's stem and crown, and the picture draws each one, whatever the quality.
   const hasTree = new Map(), standing = new Map();
   const squareKey = (i, j) => (i + 524288) * 1048576 + (j + 524288);
   function treeIn(i, j) {
@@ -260,36 +271,25 @@ export function createPlants({ map, ground, streets, town, onSite, gone = null }
     }
     return what;
   }
-  /** True under the canopy of a closed wood. */
-  function inWood(x, z) {
-    const i = Math.floor(x / WOOD_STEP_M), j = Math.floor(z / WOOD_STEP_M);
-    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) if (standsIn(i + di, j + dj) === 2) return true;
-    return false;
-  }
-  /** How tall the canopy of a wood stands at a point (whether or not there is wood there). */
-  const woodTopAt = (x, z) => (onLeftBank(x, z) ? PINE_TOP_M : WOOD_TOP_M);
-
   /**
-   * The trees of the woods in the box. Close up (clump 0) they stand on one grid of WOOD_STEP_M whatever the
-   * quality. A stepM coarser than that thins the closed wood to every other square, chequered, so that no part of
-   * the canopy is left without a drawn tree near it; single trees are never thinned, nor is anything the
-   * simulation has as a stem and a crown. closed: false leaves the closed wood out altogether (the simulation's
-   * way of asking: to it closed wood is its canopy). From far away (clump > 0) a wood is clumps on a grid of its own.
+   * The trees of the woods in the box. Close up (clump 0) every one of them, on the grid of WOOD_STEP_M: what is
+   * drawn is what the helicopter meets, so nothing is thinned. From far away (clump > 0) a wood is clumps on a
+   * grid of stepM.
    */
-  function woods(batch, x0, z0, x1, z1, stepM, clump, closed = true) {
-    const grid = clump > 0 ? stepM : WOOD_STEP_M, thin = clump === 0 && stepM > WOOD_STEP_M;
+  function woods(batch, x0, z0, x1, z1, stepM, clump) {
+    const grid = clump > 0 ? stepM : WOOD_STEP_M;
     const i1 = Math.ceil(x1 / grid), j1 = Math.ceil(z1 / grid);
     for (let j = Math.ceil(z0 / grid); j < j1; j++) {
       for (let i = Math.ceil(x0 / grid); i < i1; i++) {
         let dense = 1;
         if (clump === 0) {
           const what = standsIn(i, j);
-          if (what === 0 || (what === 2 && (!closed || (thin && ((i + j) & 1))))) continue;
+          if (what === 0) continue;
           dense = what === 2 ? 1 : 0;
         }
         if (!woodTree(i, j, grid)) continue;
         const wide = clump > 0 ? clump * stepM / (one.h * TREE_HALF_WIDTH[one.kind]) : one.wide;
-        tree(batch, one.kind, one.x, one.z, one.h, wide, cellHash(i, j, 9) * Math.PI * 2, one.a, one.b, one.pale, dense);
+        tree(batch, one.kind, one.x, one.z, one.h, wide, cellHash(i, j, 9) * Math.PI * 2, one.a, one.b, one.pale, dense, 0);
       }
     }
   }
@@ -303,19 +303,19 @@ export function createPlants({ map, ground, streets, town, onSite, gone = null }
         const x = (i + cellHash(i, j, 42)) * MARSH_STEP_M, z = (j + cellHash(i, j, 43)) * MARSH_STEP_M;
         if (map.coverAt(COVER.wetland, x, z) < 0.5 || wetAt(x, z) > SHORE - 0.08 || keptOut(x, z, 6)) continue;
         const a = cellHash(i, j, 44);
-        tree(batch, TREE.oak, x, z, 5 + 5 * a, (1.3 + 0.4 * cellHash(i, j, 45)) * widen, a * 6.28, a, 0.3, 0.55);
+        tree(batch, TREE.oak, x, z, 5 + 5 * a, (1.3 + 0.4 * cellHash(i, j, 45)) * widen, a * 6.28, a, 0.3, 0.55, 0, widen);
       }
     }
   }
 
   // ---- the trees of the towns, laid out on the street grid as the buildings are: fruit trees and walnuts in the
   // yards and gardens of every block, a row along most pavements
-  function townTree(batch, turn, u, v, wallM, kind, h, wide, a, b, x0, z0, x1, z1) {
+  function townTree(batch, turn, u, v, wallM, kind, h, wide, a, b, x0, z0, x1, z1, widen) {
     const x = worldX(turn, u, v), z = worldZ(turn, u, v);
     if (x < x0 || x >= x1 || z < z0 || z >= z1) return;
     if (map.coverAt(COVER.built, x, z) < 0.12 || builtAt(x, z) < TOWN_MIN_PAINT) return;
     if (wetAt(x, z) > SHORE || keptOut(x, z, 6) || town.occupied(x, z, wallM, ROADWAY_HALF_M)) return;
-    tree(batch, kind, x, z, h, wide, a * 6.28, a, b * 0.8, 0);
+    tree(batch, kind, x, z, h, wide, a * 6.28, a, b * 0.8, 0, 0, widen);
   }
   function yards(batch, x0, z0, x1, z1, every, widen) {
     if (!streets || !town) return;
@@ -334,7 +334,7 @@ export function createPlants({ map, ground, streets, town, onSite, gone = null }
           const pick = cellHash(cu, cv, salt + 40 + k), a = cellHash(cu, cv, salt + 50 + k), b = cellHash(cu, cv, salt + 30 + k);
           const kind = pick < 0.10 ? TREE.poplar : pick < 0.42 ? TREE.acacia : TREE.oak;
           const h = kind === TREE.poplar ? 11 + 5 * a : kind === TREE.acacia ? 6 + 4 * a : 4 + 3.5 * a;
-          townTree(batch, turn, (cu + 0.1 + 0.8 * cellHash(cu, cv, salt + 20 + k)) * YARD_M, (cv + 0.1 + 0.8 * b) * YARD_M, TREE_OFF_WALL_M, kind, h, (0.95 + 0.3 * b) * widen, a, b, x0, z0, x1, z1);
+          townTree(batch, turn, (cu + 0.1 + 0.8 * cellHash(cu, cv, salt + 20 + k)) * YARD_M, (cv + 0.1 + 0.8 * b) * YARD_M, TREE_OFF_WALL_M, kind, h, (0.95 + 0.3 * b) * widen, a, b, x0, z0, x1, z1, widen);
         }
         // the cells along a block's edge have the pavement: a street's trees are all of one kind, about one a cell
         const inU = ((cu % YARDS_A_BLOCK) + YARDS_A_BLOCK) % YARDS_A_BLOCK, inV = ((cv % YARDS_A_BLOCK) + YARDS_A_BLOCK) % YARDS_A_BLOCK;
@@ -347,23 +347,22 @@ export function createPlants({ map, ground, streets, town, onSite, gone = null }
           const street = cellHash(Math.round(edge / BLOCK_M), alongU ? 1 : 2, salt + 70), a = cellHash(cu, cv, salt + 68 + side);
           const kind = street < 0.25 ? TREE.poplar : street < 0.65 ? TREE.acacia : TREE.oak;
           const h = kind === TREE.poplar ? 12 + 4 * a : 7 + 3.5 * a;
-          townTree(batch, turn, alongU ? spot : edge, alongU ? edge : spot, STREET_TREE_OFF_WALL_M, kind, h, (0.9 + 0.25 * a) * widen, a, a, x0, z0, x1, z1);
+          townTree(batch, turn, alongU ? spot : edge, alongU ? edge : spot, STREET_TREE_OFF_WALL_M, kind, h, (0.9 + 0.25 * a) * widen, a, a, x0, z0, x1, z1, widen);
         }
       }
     }
   }
 
   /**
-   * The trees of tile (cx, cz) as they stand: belts, roadsides, woods, yards, marsh. woodStepM: how far apart the
-   * trees of a closed wood are drawn (the picture's choice; 0 leaves the closed wood out, which is how the
-   * simulation asks: to it closed wood is its canopy). In the batch, wood[i] is 1 for a tree of closed wood.
+   * The trees of tile (cx, cz) as they stand: belts, roadsides, woods, yards, marsh. The picture draws every one
+   * and the simulation has every one as a stem and a crown. In the batch, wood[i] is 1 for a tree of closed wood.
    */
-  function nearTrees(cx, cz, woodStepM, batch) {
+  function nearTrees(cx, cz, batch) {
     batch.n = 0;
     const x0 = cx * TILE_M, z0 = cz * TILE_M;
     belts(batch, x0, z0, x0 + TILE_M, z0 + TILE_M, 1, 1);
     roadsides(batch, x0, z0, x0 + TILE_M, z0 + TILE_M, 1, 1);
-    woods(batch, x0, z0, x0 + TILE_M, z0 + TILE_M, woodStepM || WOOD_STEP_M, 0, woodStepM > 0);
+    woods(batch, x0, z0, x0 + TILE_M, z0 + TILE_M, WOOD_STEP_M, 0);
     yards(batch, x0, z0, x0 + TILE_M, z0 + TILE_M, 1, 1);
     marshTrees(batch, x0, z0, x0 + TILE_M, z0 + TILE_M, 1);
     return batch;
@@ -379,5 +378,5 @@ export function createPlants({ map, ground, streets, town, onSite, gone = null }
     marshTrees(batch, x0, z0, x0 + size, z0 + size, 1.3);
     return batch;
   }
-  return { nearTrees, farTrees, inWood, woodTopAt, keptOut };
+  return { nearTrees, farTrees, keptOut };
 }

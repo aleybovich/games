@@ -5,35 +5,37 @@
 //     solids on, and every lot of the simulation is drawn; the drawn building's corners (its shape as the scenery
 //     places it) lie within HULL_TOLERANCE_M of that lot's solids, and the solids' top within it of the highest
 //     corner;
-//   - single trees (belts, roadsides, yards, streets, marsh): the same trees both ways, crown and height within
-//     TREE_TOLERANCE_M, whatever the quality;
-//   - woods: on either quality every drawn tree of closed wood stands wholly inside the canopy the simulation has,
-//     and the canopy is nowhere further than WOOD_GAP_M from a drawn tree (inside closed wood the simulation has
-//     the canopy, not the trees: the spaces between them count as leaves); the trees of a wood's ragged edge are
-//     single trees, the same on every quality;
-//   - bases, landmarks and bridges: the simulation's solids are the layout's that the scenery draws
-//     (solid-shapes.test.js holds each layout's drawing to them).
+//   - trees (belts, roadsides, yards, streets, marsh, and every tree of a wood): the same trees both ways, crown
+//     and height within TREE_TOLERANCE_M. The planter is not told the quality: every setting draws these trees;
+//   - leaves: over woods and fields, the leaves the simulation has over a point are a drawn crown over that point,
+//     no higher than it, and where no crown is drawn there are none (nothing kills in clear air);
+//   - roads and railways: along their middle lines no tree reaches the rotor at any height;
+//   - bases, landmarks and bridges: what the scenery draws of each (the engine's shapes of the planter's own
+//     layouts) against the solids the simulation's world answers with there.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { useThreeInNode } from '../harness/three-cache.mjs';
 import { realMap } from './real-map.mjs';
-import { cornersOf } from './solid-check.mjs';
+import { cornersOf, cornersOutside, topsInAir, brief, OPEN_TOLERANCE_M } from './solid-check.mjs';
+import { quietSim } from './solid-find.mjs';
+import { heliContact } from '../../js/model/obstacles.js';
+import { HALF_W_M, HALF_H_M } from '../../js/model/geo.js';
+import { HELI } from '../../js/model/config.js';
 import { TILE_M } from '../../js/model/pattern.js';
 import { SPEC, KIND_COUNT } from '../../js/model/town.js';
 import { HULL_TOLERANCE_M, NOT_SOLID_BELOW_M } from '../../js/model/town-hull.js';
 import { holds, CROWN } from '../../js/model/solids.js';
 import { createStreets } from '../../js/model/streets.js';
 import { worldOf, lotKey } from '../../js/model/world.js';
-import { TREE_REACH, TREE_TOP, TREE_SUNK_M, WOOD_STEP_M } from '../../js/model/plants.js';
+import { TREE_REACH, TREE_TOP, TREE_SUNK_M, LANE_HALF_M } from '../../js/model/plants.js';
 import { TOWNS, BASES, ASSETS } from '../../js/model/places.js';
 
 useThreeInNode();
 const { createPlanter, makeBatch } = await import('../../js/engine/scenery-plant.js');
 const { buildingGeometries } = await import('../../js/engine/scenery-town.js');
+const { siteShape } = await import('../../js/engine/scenery-sites.js');
 
 const TREE_TOLERANCE_M = 0.5;
-const WOOD_GAP_M = 45;                // no point of a wood's canopy is further than this from a drawn tree of it, on the coarsest quality
-const WOOD_STEPS = [14, 19];          // scenery.js: how far apart a wood's trees stand on high and on low
 const CITY_HALF_M = 7000;             // a city is looked at over a square this far each way from its middle
 
 const map = await realMap();
@@ -107,129 +109,161 @@ function findTile(x, z, reachTiles, passes) {
   }
   return null;
 }
-const count = (tx, tz, step) => {
-  planter.nearTrees(tx, tz, step, batch);
+const count = (tx, tz) => {
+  planter.nearTrees(tx, tz, batch);
   let wood = 0;
   for (let i = 0; i < batch.n; i++) wood += batch.wood[i];
   return { wood, single: batch.n - wood };
 };
+/** The trees the picture draws on a tile: [x, z, crown reach, top (world metres)] each. */
+const drawnOn = new Map();
+function drawnTrees(tx, tz) {
+  const key = tx + ':' + tz;
+  if (!drawnOn.has(key)) {
+    planter.nearTrees(tx, tz, batch);
+    const list = [];
+    // scenery.js: a tree's shape is one unit tall, scaled (wide * h, h, wide * h), its foot TREE_SUNK_M under the ground
+    for (let i = 0; i < batch.n; i++) list.push([batch.x[i], batch.z[i], TREE_REACH[batch.kind[i]] * batch.wide[i] * batch.h[i], batch.y[i] + TREE_SUNK_M + TREE_TOP * batch.h[i]]);
+    drawnOn.set(key, list);
+  }
+  return drawnOn.get(key);
+}
 
-/** One tile's single trees, drawn against solid: the numbers that disagree. allDrawn: the keys of every single tree drawn round about. */
-function treesAgree(tx, tz, allDrawn) {
+/** One tile's trees, drawn against solid: the numbers that disagree. */
+function treesAgree(tx, tz) {
   const found = [], bad = { notSolid: 0, notDrawn: 0, wrongSize: 0 };
   const x0 = tx * TILE_M, z0 = tz * TILE_M;
-  let single = 0;
-  for (const step of WOOD_STEPS) {
-    planter.nearTrees(tx, tz, step, batch);
-    for (let i = 0; i < batch.n; i++) {
-      if (batch.wood[i]) continue;
-      if (step === WOOD_STEPS[0]) single++;
-      const x = batch.x[i], z = batch.z[i], key = lotKey(x, z);
-      sim.near(null, x, z, 0.5, found, true);
-      const crown = found.find(s => s.soft === CROWN && s.own.tree === key && Math.hypot(s.x - x, s.z - z) < 0.01);
-      if (!crown) { bad.notSolid++; continue; }
-      // scenery.js: a tree's shape is one unit tall, scaled (wide * h, h, wide * h), its foot TREE_SUNK_M under the ground
-      const reach = TREE_REACH[batch.kind[i]] * batch.wide[i] * batch.h[i], top = batch.y[i] + TREE_SUNK_M + TREE_TOP * batch.h[i];
-      if (Math.abs(crown.r - reach) > TREE_TOLERANCE_M || Math.abs(crown.y1 - top) > TREE_TOLERANCE_M) bad.wrongSize++;
-    }
+  const drawn = drawnTrees(tx, tz), keys = new Set();
+  // (a tree of a wood belongs to the tile its square of the grid lies in, and may stand just over the line)
+  for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) for (const t of drawnTrees(tx + i, tz + j)) keys.add(lotKey(t[0], t[1]));
+  for (const [x, z, reach, top] of drawn) {
+    const key = lotKey(x, z);
+    sim.near(null, x, z, 0.5, found, true);
+    const crown = found.find(s => s.soft === CROWN && s.own.tree === key && Math.hypot(s.x - x, s.z - z) < 0.01);
+    if (!crown) { bad.notSolid++; continue; }
+    if (Math.abs(crown.r - reach) > TREE_TOLERANCE_M || Math.abs(crown.y1 - top) > TREE_TOLERANCE_M) bad.wrongSize++;
   }
   // the simulation's trees of the tile: every crown whose stem stands in it
   sim.near(null, x0 + TILE_M / 2, z0 + TILE_M / 2, TILE_M, found, true);
   for (const s of found) {
     if (s.soft !== CROWN || s.x < x0 || s.x >= x0 + TILE_M || s.z < z0 || s.z >= z0 + TILE_M) continue;
-    if (!allDrawn.has(s.own.tree)) bad.notDrawn++;
+    if (!keys.has(s.own.tree)) bad.notDrawn++;
   }
-  return { single, bad };
+  return { trees: drawn.length, bad };
 }
 
-test('single trees: a belt, a village, a city street and a wood\'s edge have the same trees in the picture and in the simulation', () => {
-  const kherson = TOWNS.find(t => t.name === 'Kherson'), mykolaiv = TOWNS.find(t => t.name === 'Mykolaiv');
-  const places = {
-    'a belt in the fields': findTile(mykolaiv.x, mykolaiv.z - 14000, 20, (tx, tz) => { const n = count(tx, tz, 14); return n.single > 40 && n.wood === 0 && !sim.town.occupied((tx + 0.5) * TILE_M, (tz + 0.5) * TILE_M, 200); }),
-    'a city street': findTile(kherson.x, kherson.z, 6, (tx, tz) => count(tx, tz, 14).single > 30),
-    'a village': findTile(mykolaiv.x + 16000, mykolaiv.z - 9000, 30, (tx, tz) => { planter.buildings(tx * TILE_M, tz * TILE_M, (tx + 1) * TILE_M, (tz + 1) * TILE_M, batch); return batch.n > 20 && count(tx, tz, 14).single > 20; }),
-    'a wood\'s edge': findTile(kherson.x + 6000, kherson.z + 9000, 40, (tx, tz) => { const n = count(tx, tz, 14); return n.wood > 60 && n.wood < 500 && n.single > 20; }),
-  };
-  for (const [name, tile] of Object.entries(places)) {
+const kherson = TOWNS.find(t => t.name === 'Kherson'), mykolaiv = TOWNS.find(t => t.name === 'Mykolaiv');
+const treePlaces = () => ({
+  'a belt in the fields': findTile(mykolaiv.x, mykolaiv.z - 14000, 20, (tx, tz) => { const n = count(tx, tz); return n.single > 40 && n.wood === 0 && !sim.town.occupied((tx + 0.5) * TILE_M, (tz + 0.5) * TILE_M, 200); }),
+  'a city street': findTile(kherson.x, kherson.z, 6, (tx, tz) => count(tx, tz).single > 30),
+  'a village': findTile(mykolaiv.x + 16000, mykolaiv.z - 9000, 30, (tx, tz) => { planter.buildings(tx * TILE_M, tz * TILE_M, (tx + 1) * TILE_M, (tz + 1) * TILE_M, batch); return batch.n > 20 && count(tx, tz).single > 20; }),
+  'a wood\'s edge': findTile(kherson.x + 6000, kherson.z + 9000, 40, (tx, tz) => { const n = count(tx, tz); return n.wood > 60 && n.wood < 500 && n.single > 20; }),
+  'deep in a wood': findTile(kherson.x + 6000, kherson.z + 9000, 60, (tx, tz) => count(tx, tz).wood > 500),
+});
+
+test('trees: a belt, a village, a city street, a wood\'s edge and deep wood have the same trees in the picture and in the simulation', () => {
+  for (const [name, tile] of Object.entries(treePlaces())) {
     assert.ok(tile, `found ${name} to look at`);
-    // every single tree drawn on the tile, the eight round it and the ring round those, on either quality (a
-    // tree of a wood's edge belongs to the tile its square of the grid lies in, and may stand just over the line)
-    const allDrawn = new Set();
-    for (const step of WOOD_STEPS) {
-      for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) {
-        planter.nearTrees(tile[0] + i, tile[1] + j, step, batch);
-        for (let k = 0; k < batch.n; k++) if (!batch.wood[k]) allDrawn.add(lotKey(batch.x[k], batch.z[k]));
-      }
-    }
-    let single = 0;
+    let trees = 0;
     const bad = { notSolid: 0, notDrawn: 0, wrongSize: 0 };
     for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
-      const got = treesAgree(tile[0] + i, tile[1] + j, allDrawn);
-      single += got.single;
+      const got = treesAgree(tile[0] + i, tile[1] + j);
+      trees += got.trees;
       for (const k of Object.keys(bad)) bad[k] += got.bad[k];
     }
-    assert.ok(single > 20, `${name}: there are trees to look at (${single})`);
-    assert.deepEqual(bad, { notSolid: 0, notDrawn: 0, wrongSize: 0 }, `${name}: of ${single} single trees`);
+    assert.ok(trees > 20, `${name}: there are trees to look at (${trees})`);
+    assert.deepEqual(bad, { notSolid: 0, notDrawn: 0, wrongSize: 0 }, `${name}: of ${trees} trees`);
   }
 });
 
-test('woods: every drawn tree of a wood stands inside the canopy, and the canopy is never far from a drawn tree', () => {
-  const kherson = TOWNS.find(t => t.name === 'Kherson');
-  // a wood's edge: a tile with a good many wood trees that is not all wood (the pine plantations south of the Dnipro)
-  const edge = findTile(kherson.x + 6000, kherson.z + 9000, 40, (tx, tz) => {
-    const n = count(tx, tz, 14).wood;
-    return n > 60 && n < 500;
-  });
-  assert.ok(edge, 'found a wood edge to look at');
-  let trees = 0, outside = 0, overTop = 0, cells = 0, bare = 0, worstGap = 0;
-  for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
-    const tx = edge[0] + i, tz = edge[1] + j;
-    for (const step of WOOD_STEPS) {
-      planter.nearTrees(tx, tz, step, batch);
-      for (let k = 0; k < batch.n; k++) {
-        if (!batch.wood[k]) continue;
-        trees++;
-        const x = batch.x[k], z = batch.z[k], reach = TREE_REACH[batch.kind[k]] * batch.wide[k] * batch.h[k];
-        const tops = [[0, 0], [reach, 0], [-reach, 0], [0, reach], [0, -reach]].map(([dx, dz]) => sim.woodTopAt(x + dx, z + dz));
-        if (tops.some(top => top === 0)) outside++;
-        else if (batch.y[k] + TREE_SUNK_M + TREE_TOP * batch.h[k] > map.heightAt(x, z) + tops[0] + HULL_TOLERANCE_M) overTop++;
+test('leaves: what the simulation has over a point is a drawn crown over that point, and no higher; where none is drawn there is none', () => {
+  let seed = 7;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  let under = 0;
+  for (const [name, tile] of Object.entries(treePlaces())) {
+    let points = 0, leaves = 0, inAir = 0, tooHigh = 0, missed = 0;
+    for (let n = 0; n < 1500; n++) {
+      const x = (tile[0] + random()) * TILE_M, z = (tile[1] + random()) * TILE_M;
+      const top = sim.leavesTopAt(null, x, z);
+      // the tallest drawn crown over the point, on the tile and the eight round it
+      let drawn = -Infinity;
+      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+        for (const t of drawnTrees(Math.floor(x / TILE_M) + i, Math.floor(z / TILE_M) + j)) if (Math.hypot(t[0] - x, t[1] - z) <= t[2] && t[3] > drawn) drawn = t[3];
+      }
+      points++;
+      if (top === 0) { if (drawn > -Infinity) missed++; continue; }
+      leaves++;
+      if (drawn === -Infinity) inAir++;
+      else if (map.heightAt(x, z) + top > drawn + TREE_TOLERANCE_M) tooHigh++;
+    }
+    under += leaves;
+    assert.ok(!/wood/.test(name) || leaves > 100, `${name}: there are leaves to look at (${leaves} of ${points} points)`);
+    assert.deepEqual({ inAir, tooHigh, missed }, { inAir: 0, tooHigh: 0, missed: 0 }, `${name}: of ${leaves} points under leaves`);
+  }
+  assert.ok(under > 500, `(${under} points under leaves in all)`);
+});
+
+test('roads and railways are lanes: along the middle line no tree reaches the helicopter, low or high', () => {
+  const state = quietSim();
+  const heli = state.heli, roads = map.roads;
+  heli.landed = false;
+  let km = 0, rails = 0, inTrees = 0, closest = Infinity;
+  const found = [], hits = {};
+  // every 9th piece of line, a point every 10 m, the helicopter along the line and nose down as it flies at speed
+  for (let p = 0; p < roads.count; p += 9) {
+    const dx = roads.x1[p] - roads.x0[p], dz = roads.z1[p] - roads.z0[p], length = Math.hypot(dx, dz);
+    heli.yaw = (Math.atan2(dx, -dz) + Math.PI * 2) % (Math.PI * 2);
+    heli.pitch = -0.1; heli.roll = 0; heli.vs = 0; heli.speed = 25;
+    // (the tail swings out of the lane where a line bends sharply: a helicopter's length from each end is left out)
+    for (let d = 15; d < length - 15; d += 10) {
+      heli.x = roads.x0[p] + dx * d / length; heli.z = roads.z0[p] + dz * d / length;
+      if (Math.abs(heli.x) > HALF_W_M - 40 || Math.abs(heli.z) > HALF_H_M - 40) continue;
+      km += 0.01;
+      rails += roads.rail[p] * 0.01;
+      sim.near(null, heli.x, heli.z, LANE_HALF_M + 12, found, true);
+      for (const s of found) if (s.soft === CROWN) closest = Math.min(closest, Math.hypot(s.x - heli.x, s.z - heli.z) - s.r);
+      for (const agl of [6, 10, 16, 24]) {
+        heli.agl = agl;
+        heli.y = map.heightAt(heli.x, heli.z) + HELI.GEAR_HEIGHT_M + agl;
+        const met = heliContact(state, map);
+        if (met.what && met.solid && met.solid.own && met.solid.own.tree) { inTrees++; hits[met.cause] = (hits[met.cause] || 0) + 1; }
       }
     }
   }
-  // the canopy the other way, on the coarsest quality: the middle tile's cells against the drawn trees of it and its neighbours
-  const drawn = [];
-  for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
-    planter.nearTrees(edge[0] + i, edge[1] + j, WOOD_STEPS[1], batch);
-    for (let k = 0; k < batch.n; k++) drawn.push([batch.x[k], batch.z[k]]);
-  }
-  for (let z = edge[1] * TILE_M + WOOD_STEP_M / 2; z < (edge[1] + 1) * TILE_M; z += WOOD_STEP_M) {
-    for (let x = edge[0] * TILE_M + WOOD_STEP_M / 2; x < (edge[0] + 1) * TILE_M; x += WOOD_STEP_M) {
-      if (sim.woodTopAt(x, z) === 0) continue;
-      cells++;
-      let gap = Infinity;
-      for (const [tx, tz] of drawn) gap = Math.min(gap, Math.hypot(tx - x, tz - z));
-      worstGap = Math.max(worstGap, gap);
-      if (gap > WOOD_GAP_M) bare++;
-    }
-  }
-  assert.ok(trees > 100 && cells > 20, `there is a wood to look at (${trees} trees, ${cells} squares of canopy)`);
-  assert.deepEqual({ outside, overTop, bare }, { outside: 0, overTop: 0, bare: 0 },
-    `of ${trees} drawn wood trees ${outside} reach outside the canopy and ${overTop} stand over it; of ${cells} squares of canopy ${bare} have no drawn tree within ${WOOD_GAP_M} m (worst ${Math.round(worstGap)} m)`);
+  assert.ok(km > 60 && rails > 15, `there are roads and railways to fly along (${km.toFixed(0)} km, ${rails.toFixed(0)} of them railway)`);
+  assert.equal(inTrees, 0, `${inTrees} points of ${km.toFixed(0)} km are in the trees: ${JSON.stringify(hits)}`);
+  assert.ok(closest >= LANE_HALF_M - 0.1, `no leaf within ${LANE_HALF_M} m of a middle line (the nearest: ${closest.toFixed(1)} m)`);
+  assert.ok(LANE_HALF_M >= HELI.ROTOR_RADIUS_M + 1, 'and the lane is wider than the rotor');
 });
 
-test('bases, landmarks and bridges: the simulation has the very solids the scenery draws from', () => {
+test('bases, landmarks and bridges: what the scenery draws of each stands in the solids the simulation answers with', () => {
   const found = [];
-  const sites = planter.world.sites, mine = sim.sites;
-  assert.equal(sites, mine, 'the picture and the simulation hold the same layouts of the map');
-  let solids = 0;
-  for (const layout of [...mine.bases, ...mine.assets, ...mine.ruins, ...mine.crossings].filter(Boolean)) {
-    for (const solid of layout.solids) {
-      sim.near(null, solid.x, solid.z, 1, found);
-      assert.ok(found.includes(solid), `${layout.kind}: ${solid.what} is in the world at ${Math.round(solid.x)}, ${Math.round(solid.z)}`);
-      solids++;
+  // the picture's own layouts (the planter's world), drawn by the engine as the scenery draws them
+  const drawnSites = planter.world.sites;
+  const layouts = [...drawnSites.bases, ...drawnSites.assets, ...drawnSites.ruins, ...drawnSites.crossings].filter(Boolean);
+  assert.equal(drawnSites.bases.length, BASES.length);
+  assert.equal(drawnSites.assets.filter(Boolean).length, ASSETS.length);
+  let parts = 0;
+  for (const layout of layouts) {
+    const { p, index } = cornersOf(siteShape(layout, [], false).build());
+    const place = (x, y, z) => [x + layout.x, y + layout.y, z + layout.z];
+    const floor = layout.kind === 'bridge' ? () => layout.y + NOT_SOLID_BELOW_M : (x, z) => map.heightAt(x, z) + NOT_SOLID_BELOW_M;
+    // what the simulation's world answers with wherever the picture has a part of the site
+    const there = new Set();
+    for (const part of layout.solids) {
+      sim.near(null, part.x, part.z, 1, found);
+      for (const s of found) there.add(s);
     }
+    const solids = [...there];
+    parts += solids.length;
+    const name = `${layout.kind} at ${Math.round(layout.x)}, ${Math.round(layout.z)}`;
+    const out = cornersOutside(p, solids, HULL_TOLERANCE_M, floor, place);
+    assert.equal(out.length, 0, `${name}: drawn corners outside the simulation's solids: ${brief(out)}`);
+    // and the other way: nothing of the site's that the simulation has stands where nothing is drawn
+    const own = solids.filter(s => layout.solids.includes(s));
+    assert.equal(own.length, layout.solids.length, `${name}: every part of it is in the simulation's world`);
+    const air = topsInAir(p, index, own, s => (s.open ? OPEN_TOLERANCE_M : HULL_TOLERANCE_M), floor, place);
+    assert.equal(air.length, 0, `${name}: the simulation's solids with nothing drawn there: ${brief(air)}`);
   }
-  assert.ok(solids > 2000, `(${solids} solids)`);
-  assert.equal(mine.bases.length, BASES.length);
-  assert.equal(mine.assets.filter(Boolean).length, ASSETS.length);
+  assert.ok(layouts.length > 60 && parts > 2000, `(${layouts.length} sites, ${parts} solids)`);
 });

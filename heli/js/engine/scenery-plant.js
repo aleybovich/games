@@ -93,8 +93,8 @@ export function createPlanter(map, streets) {
   }
 
   /** The trees of tile (cx, cz) as they stand (model/plants.js), less the felled. */
-  function nearTrees(cx, cz, woodStepM, batch) {
-    plants.nearTrees(cx, cz, woodStepM, batch);
+  function nearTrees(cx, cz, batch) {
+    plants.nearTrees(cx, cz, batch);
     return felled.size ? thin(batch) : batch;
   }
   /** The same land from far away over `blocks` x `blocks` tiles: every other belt tree, a wood as clumps. */

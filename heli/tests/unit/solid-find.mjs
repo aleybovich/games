@@ -58,7 +58,7 @@ export function runAt(block, far, up) {
     clear = clear && !found.some(s => s.y1 > y - 6);
     world.near(null, (x + block.x) / 2, (z + block.z) / 2, far / 2 + 12, found, true);
     const off = s => Math.abs((s.x - x) * Math.cos(a) - (s.z - z) * Math.sin(a));
-    const trees = found.some(s => s.soft !== HARD && s.y1 > y - 3 && off(s) < 12 + s.r) || [0.25, 0.5, 0.75].some(t => world.woodTopAt(x + (block.x - x) * t, z + (block.z - z) * t) > 0);
+    const trees = found.some(s => s.soft !== HARD && s.y1 > y - 3 && off(s) < 12 + s.r);
     if (clear && !trees) return { x, z, y, yaw: Math.atan2(block.x - x, -(block.z - z)) };
   }
   return null;
@@ -73,7 +73,7 @@ export function findTree(x, z, clearM = 30) {
       const crowns = found.filter(s => s.soft === CROWN && s.y1 - s.y0 > 5);
       for (const crown of crowns) {
         world.near(null, crown.x, crown.z, clearM, found, true);
-        if (found.every(s => s.own === crown.own) && world.woodTopAt(crown.x, crown.z) === 0) return { crown, stem: found.find(s => s.soft === TRUNK) };
+        if (found.every(s => s.own === crown.own)) return { crown, stem: found.find(s => s.soft === TRUNK) };
       }
     }
   }

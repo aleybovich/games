@@ -16,8 +16,8 @@ import { shadowArea, shadesArea } from './shadow.js';
 
 // ranges in metres from the eye; wood steps are how far apart trees stand inside a wood, near and far form
 const QUALITY = {
-  high: { closeM: 190, nearM: 900, farM: 3000, townM: 1200, skylineM: 5200, woodStepM: 14, farWoodStepM: 28 },
-  low: { closeM: 0, nearM: 500, farM: 1600, townM: 700, skylineM: 2600, woodStepM: 19, farWoodStepM: 38 },
+  high: { closeM: 190, nearM: 900, farM: 3000, townM: 1200, skylineM: 5200, farWoodStepM: 28 },
+  low: { closeM: 0, nearM: 500, farM: 1600, townM: 700, skylineM: 2600, farWoodStepM: 38 },
 };
 const FADE_FROM = 0.85;               // a layer's things shrink away over the last 15% of its range
 const HANDOVER_FROM = 0.80, HANDOVER_TO = 0.93;   // the coarser form grows in over this stretch of the finer one's range
@@ -161,7 +161,7 @@ function fillFromBatch(tile, pools, form) {
 }
 
 function fillNearTrees(tile) {
-  planter.nearTrees(tile.cx, tile.cz, spec.woodStepM, batch);
+  planter.nearTrees(tile.cx, tile.cz, batch);
   fillFromBatch(tile, tile.layer.pools, FORM.tree);
 }
 function fillFarTrees(tile) {

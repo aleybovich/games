@@ -179,12 +179,14 @@ export function createWorld(map, { streets = null, bases = BASES, assets = ASSET
     const key = cellKey(ci, cj);
     if (grownTiles.has(key)) return;
     grownTiles.add(key);
-    plants.nearTrees(ci, cj, 0, batch);
+    plants.nearTrees(ci, cj, batch);
     for (let i = 0; i < batch.n; i++) {
       const kind = batch.kind[i], h = batch.h[i], x = batch.x[i], z = batch.z[i], y = batch.y[i] + TREE_SUNK_M;
       const own = { tree: lotKey(x, z), x, y, z };
-      const stem = roundSolid(x, z, Math.max(STEM_LEAST_M, TREE_STEM[kind] * h), y - 1, y + TREE_CROWN_FOOT[kind] * h, 'a tree', TRUNK);
-      const crown = roundSolid(x, z, TREE_REACH[kind] * batch.wide[i] * h, y + TREE_CROWN_FOOT[kind] * h, y + TREE_TOP * h, 'a tree', CROWN);
+      // (a tree of closed wood is "the trees" to the crew and the debrief)
+      const what = batch.wood[i] ? 'the trees' : 'a tree';
+      const stem = roundSolid(x, z, Math.max(STEM_LEAST_M, TREE_STEM[kind] * h), y - 1, y + TREE_CROWN_FOOT[kind] * h, what, TRUNK);
+      const crown = roundSolid(x, z, TREE_REACH[kind] * batch.wide[i] * h, y + TREE_CROWN_FOOT[kind] * h, y + TREE_TOP * h, what, CROWN);
       stem.own = crown.own = own;
       stem.piece = crown.piece = key;
       file(grown, stem); file(grown, crown);
@@ -249,7 +251,7 @@ export function createWorld(map, { streets = null, bases = BASES, assets = ASSET
 
   /**
    * Every solid that reaches into the circle of radius r about (x, z), into `out` (emptied first). trees: single
-   * trees too (their stems and crowns); woods are asked for with woodTopAt. state: the simulation's, or null for
+   * trees too (their stems and crowns, in a wood as anywhere). state: the simulation's, or null for
    * the world as it stood before anything burnt.
    */
   function near(state, x, z, r, out, trees = false) {
@@ -289,10 +291,13 @@ export function createWorld(map, { streets = null, bases = BASES, assets = ASSET
     return false;
   }
 
-  /** How tall a wood's canopy stands over the ground at a point: 0 where there is no wood. */
-  function woodTopAt(x, z) {
-    if (map.coverAt(COVER.trees, x, z) < 0.1) return 0;
-    return plants.inWood(x, z) ? plants.woodTopAt(x, z) : 0;
+  const over = [];
+  /** How high over the ground at (x, z) the leaves above that point reach: 0 where no crown is overhead. */
+  function leavesTopAt(state, x, z) {
+    near(state, x, z, 0, over, true);
+    let top = -Infinity;
+    for (let i = 0; i < over.length; i++) if (over[i].soft === CROWN && over[i].y1 > top) top = over[i].y1;
+    return top === -Infinity ? 0 : Math.max(0, top - map.heightAt(x, z));
   }
 
   let tallOnes = null;
@@ -400,7 +405,7 @@ export function createWorld(map, { streets = null, bases = BASES, assets = ASSET
     return out;
   }
 
-  return { map, ground, streets, town, plants, sites, keepOut, onSite, near, topIn, firstHit, woodTopAt, lotSolids, warm, tall, KIND };
+  return { map, ground, streets, town, plants, sites, keepOut, onSite, near, topIn, firstHit, leavesTopAt, lotSolids, warm, tall, KIND };
 }
 
 const worlds = new WeakMap();

@@ -43,8 +43,8 @@ export function shapeTouches(s, x, y, z, yaw, pitch, roll) {
 
 /**
  * What the helicopter is touching now: contact.what is NONE, CRASH (a wall, a mast, a span, a stem, leaves at
- * speed, deep in a wood), BUMP (wheels gently on a flat roof) or STRIKE (blades in leaves, slowly). A hard thing
- * outranks leaves. Nothing is changed here: flight.js acts on the verdict.
+ * speed, the fuselage deep in a crown), BUMP (wheels gently on a flat roof) or STRIKE (blades in leaves, slowly).
+ * A hard thing outranks leaves. Nothing is changed here: flight.js acts on the verdict.
  */
 export function heliContact(state, map) {
   const heli = state.heli;
@@ -63,7 +63,7 @@ export function heliContact(state, map) {
     const s = found[i];
     if (s.y0 > y + 6 || s.y1 < y - 4) continue;
     if (!shapeTouches(s, x, y, z, heli.yaw, heli.pitch, heli.roll)) continue;
-    if (s.soft === CROWN && !fast) { leaves = leaves || s; continue; }
+    if (s.soft === CROWN && !fast && !deepIn(s, x, y, z)) { leaves = leaves || s; continue; }
     if (s.soft === HARD && roofUnder(s, heli)) {
       const gentle = -heli.vs <= SOLID.ROOF_SINK_MS && Math.abs(heli.speed) <= SOLID.ROOF_SPEED_MS;
       contact.top = s.y1;
@@ -71,41 +71,17 @@ export function heliContact(state, map) {
     }
     return verdict(CRASH, s, x, y, z, s.what);
   }
-  // a wood's canopy: the blades or the belly in the leaves
-  const wood = woodOver(world, map, heli, ground);
-  if (wood > 0) {
-    if (fast || wood >= SOLID.WOOD_DEEP_M) return verdict(CRASH, null, x, y, z, 'the trees');
-    return verdict(STRIKE, null, x, y, z, 'the trees');
-  }
-  if (leaves) return verdict(STRIKE, leaves, x, y, z, 'a tree');
+  if (leaves) return verdict(STRIKE, leaves, x, y, z, leaves.what);
   return contact;
 }
+/** True when the fuselage has sunk SOLID.WOOD_DEEP_M into a crown: more leaves over it than a rotor cuts through. */
+const deepIn = (s, x, y, z) => y - BELLY_M < s.y1 - SOLID.WOOD_DEEP_M && Math.hypot(s.x - x, s.z - z) < s.r;
 
 /** True when the helicopter's wheels are coming down onto the flat top of a solid, not flying into its side. */
 function roofUnder(s, heli) {
   if (s.open || Math.min(s.hx, s.hz) < SOLID.ROOF_LEAST_M) return false;
   if (heli.y - HELI.GEAR_HEIGHT_M < s.y1 - SOLID.ROOF_BAND_M) return false;
   return planDistance(s, heli.x, heli.z) < 0.5;
-}
-
-const RIM = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]];
-/**
- * How far the helicopter's belly is under the canopy of a wood: 0 when it is clear of the wood, a hair when only
- * the blades are in the leaves.
- */
-function woodOver(world, map, heli, ground) {
-  if (heli.y - ground > 40) return 0;
-  const fx = Math.sin(heli.yaw), fz = -Math.cos(heli.yaw), R = HELI.ROTOR_RADIUS_M;
-  let deep = 0;
-  for (let i = 0; i < RIM.length; i++) {
-    const px = heli.x + (fx * RIM[i][0] - fz * RIM[i][1]) * R, pz = heli.z + (fz * RIM[i][0] + fx * RIM[i][1]) * R;
-    const top = world.woodTopAt(px, pz);
-    if (top === 0) continue;
-    const topY = map.heightAt(px, pz) + top;
-    if (i === 0 && topY - (heli.y - BELLY_M) > deep) deep = topY - (heli.y - BELLY_M);
-    if (deep === 0 && heli.y + ROTOR_UP_M - ROTOR_HALF_THICK_M < topY) deep = 0.01;
-  }
-  return deep;
 }
 
 // ---- what the thing that was hit is left as. Ruined lots and felled trees are lists in the state, each with a
@@ -157,7 +133,7 @@ export function wreck(state, solid, strikeAsset = null) {
 /** The debrief's line for a helicopter lost to a solid thing, or '' when it was lost to something else. */
 export function solidLine(heli) {
   if (heli.cause !== 'solid') return '';
-  return heli.causeWhat === 'the trees' ? 'You flew into the trees.' : 'You flew into ' + (heli.causeWhat || 'something solid') + '.';
+  return 'You flew into ' + (heli.causeWhat || 'something solid') + '.';
 }
 
 /**
@@ -236,15 +212,15 @@ export function clearSight(state, map, ax, ay, az, bx, by, bz) {
 }
 
 /**
- * How high the treetops stand over the ground under the helicopter: the canopy of the wood it is over, or the
- * tallest tree within SOLID.TREETOPS_M of it; 0 in the open. Leaves are clutter as the ground is, so air defence
+ * How high the treetops stand over the ground under the helicopter: the tallest tree within SOLID.TREETOPS_M of
+ * it; 0 in the open. Leaves are clutter as the ground is, so air defence
  * counts its floor from there (a helicopter made to climb over a belt of trees is not thereby in plain sight).
  */
 export function treetops(state, map) {
   const heli = state.heli;
   if (heli.agl > SOLID.TREETOPS_BELOW_AGL_M) return 0;
   const world = worldOf(map), ground = map.heightAt(heli.x, heli.z);
-  let top = world.woodTopAt(heli.x, heli.z);
+  let top = 0;
   world.near(state, heli.x, heli.z, SOLID.TREETOPS_M, found, true);
   for (let i = 0; i < found.length; i++) if (found[i].soft === CROWN && found[i].y1 - ground > top) top = found[i].y1 - ground;
   return top;
@@ -354,17 +330,8 @@ export function obstacleAhead(state, map) {
     first = t0;
     what = s.what;
   }
-  // the canopy of a wood
-  for (let k = 1; k <= WOOD_LOOKS; k++) {
-    const t = k / WOOD_LOOKS;
-    if (t >= first) break;
-    const px = heli.x + fx * reach * t, pz = heli.z + fz * reach * t;
-    const top = world.woodTopAt(px, pz);
-    if (top > 0 && heli.y + rise * t - under < map.heightAt(px, pz) + top) { what = 'the trees'; break; }
-  }
   return what;
 }
-const WOOD_LOOKS = 8;
 
 /**
  * How high over the ground under it the helicopter must be to pass SOLID.AUTOLAND_OVER_M over everything that
@@ -380,11 +347,6 @@ export function clearAgl(state, map, tx, tz) {
   let top = -Infinity;
   for (let i = 0; i < found.length; i++) if (found[i].y1 > top) top = found[i].y1;
   const ground = map.heightAt(heli.x, heli.z);
-  for (const t of [0, 0.5, 1]) {
-    const px = heli.x + dx / range * look * t, pz = heli.z + dz / range * look * t;
-    const wood = world.woodTopAt(px, pz);
-    if (wood > 0) top = Math.max(top, map.heightAt(px, pz) + wood);
-  }
   return top === -Infinity ? 0 : Math.max(0, top - ground + SOLID.AUTOLAND_OVER_M);
 }
 export { lotKey };

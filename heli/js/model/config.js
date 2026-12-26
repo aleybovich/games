@@ -329,7 +329,7 @@ export const SOLID = {
   STRIKE_DAMAGE_PER_S: 9,        // and this much for every second the blades stay in the leaves
   STRIKE_DRAG_PER_S: 0.5,        // the leaves take this share of the speed a second
   STRIKE_AGAIN_S: 1.5,           // a strike is a new one (the first-touch cost, the call) after this long clear of leaves
-  WOOD_DEEP_M: 5,                // the fuselage this far under a wood's canopy is among the trunks: a crash
+  WOOD_DEEP_M: 5,                // the fuselage this far down inside a crown has more leaves over it than a rotor cuts: a crash
   ROOF_SINK_MS: 2.5,             // settling onto a flat roof no faster than this, and no faster over it than
   ROOF_SPEED_MS: 6,              // this, is a rough bump; anything more is a crash
   ROOF_DAMAGE: 12,               // what the bump costs
