@@ -356,9 +356,13 @@ export const SOLID = {
   SHOT_RUIN_M: 5,                // (a rocket or a missile: what it burns out round where it lands)
   WRECK_RUIN_M: 6,               // (an aircraft shot down)
   SPAWN_CLEAR_M: 10,             // a unit is not stood nearer a wall than this
-  DRONE_LOOK_S: 4,               // an aircraft keeps above what stands on its path this far ahead
-  DRONE_OVER_M: 25,              // by this much
-  DRONE_LOOK_M: 45,              // half the width of the path it looks along
+  DRONE_LOOK_S: 6,               // an enemy aircraft keeps above the roofs on its way this far ahead,
+  DRONE_FAR_S: 30,               // and above what stands taller than roofs (a mast, a tall chimney) this far ahead,
+  DRONE_OVER_M: 15,              // by this much,
+  DRONE_LOOK_M: 45,              // looking this far to either side of its way
+  DRONE_SWING: 0.2,              // (and for the tall things this much further for each metre ahead: it weaves),
+  DRONE_LOOK_EVERY_S: 0.25,      // this often
+  DIVE_ANYWAY_M: 150,            // a strike drone whose line to its mark is not clear of walls dives all the same this close
   AUTOLAND_OVER_M: 12,           // the auto-land keeps this far over whatever stands under its approach
   AUTOLAND_LOOK_M: 60,           // looking this far round and ahead
 };

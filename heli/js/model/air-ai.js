@@ -3,7 +3,9 @@
 import { AIR, DRONE, DRONE_FLIGHT, KA52, BASE, DEFENCE, SOLID } from './config.js';
 import { clamp, angleDelta, approach } from './rng.js';
 import { hurtHeli, launchAtHeli, enemyGun, headingOf } from './weapons.js';
-import { clearSight, hitAsset, blastSolids, ruinReachM } from './obstacles.js';
+import { clearSight, hitAsset, blastSolids, ruinReachM, topOnWay, overTheRoofs, wallOnWay, wreck } from './obstacles.js';
+import { killEntity } from './weapons.js';
+import { TALLEST_M } from './world.js';
 
 const G_MS2 = 9.81;
 const TWO_PI = Math.PI * 2;
@@ -18,12 +20,32 @@ function turnToward(ent, heading, rate, dt) {
   ent.yaw = (ent.yaw + step + TWO_PI) % TWO_PI;
   ent.roll = follow(ent.roll, clamp(Math.atan(step / dt * ent.speed / G_MS2), -1.1, 1.1), 3, dt);
 }
-/** Holds `altM` over the ground, which is followed smoothly rather than bump for bump. Returns the climb rate. */
-function climbTo(ent, map, altM, climbMs, dt) {
+/**
+ * What an aircraft must keep above (world metres) to pass over what stands on its way, or NOTHING_M. Looked up a
+ * few times a second; the look along the roofs reaches out a little further each time, so that no single step
+ * has a long new stretch of town to work out.
+ */
+function overTheWay(state, map, ent, dt) {
+  const ai = ent.ai;
+  ai.wayT = (ai.wayT || 0) - dt;
+  if (ai.wayT > 0) return ai.over;
+  ai.wayT = SOLID.DRONE_LOOK_EVERY_S;
+  ai.wayS = overTheRoofs(map, ent.x, ent.y, ent.z) ? 0 : Math.min(SOLID.DRONE_LOOK_S, (ai.wayS || 0) + SOLID.DRONE_LOOK_EVERY_S * 2);
+  const top = topOnWay(state, map, ent.x, ent.y, ent.z, ent.yaw, ent.speed * ai.wayS, ent.speed * SOLID.DRONE_FAR_S);
+  ai.over = top === -Infinity ? NOTHING_M : top + SOLID.DRONE_OVER_M;
+  return ai.over;
+}
+const NOTHING_M = -1e6;
+/**
+ * Holds `altM` over the ground, which is followed smoothly rather than bump for bump, and higher where a roof, a
+ * mast or a chimney stands on the way. Returns the climb rate.
+ */
+function climbTo(state, ent, map, altM, climbMs, dt) {
   const ai = ent.ai;
   const ground = map.heightAt(ent.x, ent.z);
   ai.gnd = ai.gnd === undefined ? ground : follow(ai.gnd, ground, DRONE_FLIGHT.TERRAIN_FOLLOW_PER_S, dt);
-  const rate = clamp((Math.max(ai.gnd, ground) + altM - ent.y) * DRONE_FLIGHT.ALT_GAIN_PER_S, -climbMs, climbMs);
+  const want = Math.max(Math.max(ai.gnd, ground) + altM, overTheWay(state, map, ent, dt));
+  const rate = clamp((want - ent.y) * DRONE_FLIGHT.ALT_GAIN_PER_S, -climbMs, climbMs);
   return rate;
 }
 /** Ground that rises faster than an aircraft climbs never swallows it. */
@@ -88,20 +110,25 @@ function stepRearMissile(state, ent, dt) {
   launchAtHeli(state, 'r60ru', ent, 0.5);
   state.events.push({ type: 'radio', from: 'wing', urgent: true, text: 'That drone just fired a missile at us! Flares!' });
 }
-/** Something reached the ground at the end of its dive: the blast, and the asset's loss if it was on its mark. */
-function strikeHome(state, map, ent, spec) {
+/**
+ * Something reached the ground at the end of its dive, or flew into a wall (`solid`): the blast, and the asset's
+ * loss if it was on its mark.
+ */
+function strikeHome(state, map, ent, spec, solid = null) {
   const heli = state.heli;
   ent.alive = false;
   ent.ai.mode = 'gone';
   const lancet = ent.kind === 'lancet';
   const reach = lancet ? DRONE_FLIGHT.LANCET_BLAST_M : DRONE.BLAST_M_PER_KG_ROOT * Math.sqrt(spec.warheadKg);
-  const kind = map.isWater(ent.x, ent.z) ? 'water' : 'ground';
+  const kind = !solid && map.isWater(ent.x, ent.z) ? 'water' : 'ground';
   state.events.push({ type: 'explode', x: ent.x, y: ent.y, z: ent.z, size: Math.max(5, reach * 0.4), kind });
   const distance = Math.hypot(heli.x - ent.x, heli.y - ent.y, heli.z - ent.z);
   if (reach > 0 && distance < reach) {
     hurtHeli(state, (lancet ? DRONE_FLIGHT.LANCET_DAMAGE : DRONE.BLAST_DAMAGE) * (1 - 0.6 * distance / reach), 'blast');
   }
-  const onMark = Math.hypot(ent.ai.gx - ent.x, ent.ai.gz - ent.z) < DRONE_FLIGHT.ASSET_HIT_M;
+  const intoMark = Boolean(solid && solid.own && solid.own.asset && solid.own.asset === ent.goalAsset);
+  const onMark = intoMark || Math.hypot(ent.ai.gx - ent.x, ent.ai.gz - ent.z) < DRONE_FLIGHT.ASSET_HIT_M;
+  if (solid) wreck(state, solid);
   const asset = onMark ? assetOfGoal(state, ent) : null;
   state.events.push({ type: 'impact', asset: onMark ? ent.goalAsset : '', x: ent.x, y: ent.y, z: ent.z });
   // the houses it came down among burn, whatever it was sent for
@@ -154,7 +181,24 @@ function stepHunt(state, map, ent, spec, dt) {
   }
   const inward = clamp((range - DRONE_FLIGHT.LANCET_ORBIT_M) / DRONE_FLIGHT.LANCET_ORBIT_M, -0.7, 0.7);
   turnToward(ent, headingOf(dx, dz) - Math.PI / 2 + inward * Math.PI / 2, DRONE_FLIGHT.EVADE_TURN_RAD_S, dt);
-  flyOn(ent, climbTo(ent, map, ai.alt, DRONE_FLIGHT.CLIMB_MS, dt), dt);
+  flyOn(ent, climbTo(state, ent, map, ai.alt, DRONE_FLIGHT.CLIMB_MS, dt), dt);
+}
+/**
+ * True when a strike drone may nose over: nothing but its own mark stands on the straight line down to it. Until
+ * then it flies on level, over the roofs; right over the mark it dives whatever stands there.
+ */
+function wayDownClear(state, map, ent, goalRange, dt) {
+  if (goalRange < SOLID.DIVE_ANYWAY_M) return true;
+  const ai = ent.ai;
+  ai.downT = (ai.downT || 0) - dt;
+  if (ai.downT > 0) return false;
+  ai.downT = SOLID.DRONE_LOOK_EVERY_S;
+  const gy = map.heightAt(ai.gx, ai.gz) + 2;
+  const hit = wallOnWay(state, map, ent.x, ent.y, ent.z, ai.gx, gy, ai.gz);
+  if (!hit) return true;
+  if (hit.solid.own && hit.solid.own.asset && hit.solid.own.asset === ent.goalAsset) return true;
+  // (what stands hard by the mark is the mark, as far as the blast goes)
+  return (1 - hit.t) * goalRange < DRONE_FLIGHT.ASSET_HIT_M * 0.5;
 }
 function stepStrikeDrone(state, map, ent, spec, dt) {
   const ai = ent.ai, heli = state.heli;
@@ -175,7 +219,7 @@ function stepStrikeDrone(state, map, ent, spec, dt) {
     ai.t2 = DRONE_FLIGHT.LANCET_LOITER_S;
     return;
   }
-  if (goalRange < DRONE.DIVE_START_M) {
+  if (goalRange < DRONE.DIVE_START_M && wayDownClear(state, map, ent, goalRange, dt)) {
     startDive(ent, false);
     return;
   }
@@ -186,7 +230,7 @@ function stepStrikeDrone(state, map, ent, spec, dt) {
   const alt = ai.evade ? Math.max(DRONE_FLIGHT.EVADE_MIN_ALT_M, ai.alt - DRONE_FLIGHT.EVADE_DROP_M) : ai.alt;
   ent.speed = approach(ent.speed, spec.speedMs, DRONE_FLIGHT.DIVE_ACCEL_MS2 * dt);
   turnToward(ent, heading, ai.evade ? DRONE_FLIGHT.EVADE_TURN_RAD_S : DRONE_FLIGHT.TURN_RAD_S, dt);
-  flyOn(ent, climbTo(ent, map, alt, DRONE_FLIGHT.CLIMB_MS, dt), dt);
+  flyOn(ent, climbTo(state, ent, map, alt, DRONE_FLIGHT.CLIMB_MS, dt), dt);
   keepClear(ent, map, DRONE_FLIGHT.LEAST_AGL_M);
   if (spec.rearMissile) stepRearMissile(state, ent, dt);
 }
@@ -235,7 +279,7 @@ function stepSpotter(state, map, ent, spec, dt) {
       }
     }
   }
-  flyOn(ent, climbTo(ent, map, ai.alt, DRONE_FLIGHT.CLIMB_MS, dt), dt);
+  flyOn(ent, climbTo(state, ent, map, ai.alt, DRONE_FLIGHT.CLIMB_MS, dt), dt);
 }
 
 // ---- the Ka-52 --------------------------------------------------------------------------------------------------
@@ -310,7 +354,7 @@ function stepGunship(state, map, ent, spec, dt) {
     if (point) turnToward(ent, headingOf(point.x - ent.x, point.z - ent.z), KA52.TURN_RAD_S, dt);
     if (ai.sees && ai.t2 <= 0 && state.options.threats !== 'off') ai.mode = 'attack';
   }
-  flyOn(ent, climbTo(ent, map, agl, KA52.CLIMB_MS, dt), dt);
+  flyOn(ent, climbTo(state, ent, map, agl, KA52.CLIMB_MS, dt), dt);
   keepClear(ent, map, KA52.MIN_AGL_M * 0.5);
 }
 
@@ -322,8 +366,30 @@ export function stepAir(state, map, dt) {
     if (!ent.alive || ent.cls !== 'air') continue;
     const spec = AIR[ent.kind];
     ent.ai.t += dt;
+    const fromX = ent.x, fromY = ent.y, fromZ = ent.z;
     if (spec.gunship) stepGunship(state, map, ent, spec, dt);
     else if (spec.spotter) stepSpotter(state, map, ent, spec, dt);
     else stepStrikeDrone(state, map, ent, spec, dt);
+    if (ent.alive) meetWall(state, map, ent, spec, fromX, fromY, fromZ);
   }
+}
+/**
+ * An aircraft that has flown into a wall this step is destroyed there: a drone or a missile goes off against it
+ * (and counts as through if the wall is its mark's), a helicopter or a spotter comes down as one shot down does.
+ */
+function meetWall(state, map, ent, spec, fromX, fromY, fromZ) {
+  if (ent.y - map.heightAt(ent.x, ent.z) > TALLEST_M + 20) return;
+  const hit = wallOnWay(state, map, fromX, fromY, fromZ, ent.x, ent.y, ent.z);
+  if (!hit) return;
+  const solid = hit.solid;
+  ent.x = fromX + (ent.x - fromX) * hit.t;
+  ent.y = fromY + (ent.y - fromY) * hit.t;
+  ent.z = fromZ + (ent.z - fromZ) * hit.t;
+  state.events.push({ type: 'airdown', id: ent.id, kind: ent.kind, what: solid.what, x: ent.x, y: ent.y, z: ent.z });
+  if (spec.gunship || spec.spotter) {
+    wreck(state, solid);
+    killEntity(state, ent, 'wall');
+    return;
+  }
+  strikeHome(state, map, ent, spec, solid);
 }

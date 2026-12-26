@@ -295,6 +295,27 @@ export function createWorld(map, { streets = null, bases = BASES, assets = ASSET
     return plants.inWood(x, z) ? plants.woodTopAt(x, z) : 0;
   }
 
+  let tallOnes = null;
+  /**
+   * Everything that stands higher than a town's roofs (a television tower, a tall chimney, a cooling tower), as it
+   * stood before anything was destroyed: the solids themselves, found once. For planning a way far ahead.
+   */
+  function tall() {
+    if (tallOnes) return tallOnes;
+    tallOnes = [];
+    const seen = [];
+    const add = s => { if (s.y1 - map.heightAt(s.x, s.z) > TOWN_TOP_M) tallOnes.push(s); };
+    for (const list of [sites.bases, sites.assets, sites.ruins, sites.crossings]) {
+      for (const site of list) if (site) site.solids.forEach(add);
+    }
+    for (let i = 0; i < landmarks.length; i++) {
+      if (landmarks[i].kind !== 'mast') continue;
+      near(null, landmarks[i].x, landmarks[i].z, MAST_REACH_M, seen);
+      seen.forEach(add);
+    }
+    return tallOnes;
+  }
+
   const found = [];
   /**
    * The top (world metres) of the tallest wall, mast or span that reaches into the circle, or -Infinity when
@@ -379,7 +400,7 @@ export function createWorld(map, { streets = null, bases = BASES, assets = ASSET
     return out;
   }
 
-  return { map, ground, streets, town, plants, sites, keepOut, onSite, near, topIn, firstHit, woodTopAt, lotSolids, warm, KIND };
+  return { map, ground, streets, town, plants, sites, keepOut, onSite, near, topIn, firstHit, woodTopAt, lotSolids, warm, tall, KIND };
 }
 
 const worlds = new WeakMap();

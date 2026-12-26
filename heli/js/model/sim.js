@@ -53,8 +53,10 @@ export function createSim(map, missionId, options = {}) {
   heli.autoTarget = state.options.aim === 'full';
   setupMission(state, map, missionId);
   sweepAll(state, map);
-  // the world of solid things is made, and the ground round the pad worked out, before the first step is flown
+  // the world of solid things is made, and the ground round the pad and the list of what stands taller than
+  // roofs worked out, before the first step is flown
   worldOf(map).near(state, heli.x, heli.z, 100, [], true);
+  worldOf(map).tall();
   return state;
 }
 

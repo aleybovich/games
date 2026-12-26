@@ -156,3 +156,81 @@ test('what has burnt and fallen is in the state: a rewind takes it back, a repla
   assert.equal(back.ruins.list.length, 0);
   assert.equal(lotKey(block.x, block.z), lot);
 });
+
+// ---- enemy aircraft
+
+/** Flies an enemy aircraft for `seconds`, the helicopter far away: { events, least: its least height over (x, z) while within `nearM` of it }. */
+function flyEnemy(state, ent, seconds, x, z, nearM) {
+  let least = Infinity;
+  const events = [];
+  for (let i = 0; i < seconds / STEP_S && ent.alive; i++) {
+    stepSim(state, map, idle(), STEP_S);
+    events.push(...state.events);
+    state.events.length = 0;
+    if (Math.hypot(ent.x - x, ent.z - z) < nearM) least = Math.min(least, ent.y);
+  }
+  return { events, least };
+}
+const farAway = state => airborne(state, map, { x: block.x + 9000, z: block.z + 9000, agl: 400 });
+
+test('a cruise missile and a low drone on a way that crosses a block climb over it and come back down', () => {
+  for (const kind of ['kh101', 'geran2']) {
+    const state = quietSim();
+    farAway(state);
+    // from 1.6 km out along the clear run, holding 18 m over the ground
+    const dx = Math.sin(from.yaw), dz = -Math.cos(from.yaw);
+    const ent = addEnemy(state, map, kind, block.x - dx * 1600, block.z - dz * 1600, { up: 18, yaw: from.yaw });
+    assert.ok(map.heightAt(block.x, block.z) + 18 < block.top - 8, 'the height it holds over the ground is well under the roof');
+    const { events, least } = flyEnemy(state, ent, 1900 / ent.speed, block.x, block.z, 30);
+    assert.equal(ent.alive, true, `${kind} got past (${ofType(events, 'airdown').map(e => e.what)})`);
+    assert.ok(least > block.top + 3, `${kind} passed ${(least - block.top).toFixed(1)} m over the roof`);
+    assert.ok(least < block.top + 3 * SOLID.DRONE_OVER_M, 'and no higher than it had to');
+  }
+});
+
+test('nothing flies through a television tower: the way over it is planned from far off', () => {
+  const mast = world.tall().reduce((a, b) => (b.y1 - map.heightAt(b.x, b.z) > a.y1 - map.heightAt(a.x, a.z) ? b : a));
+  assert.ok(mast.y1 - map.heightAt(mast.x, mast.z) > 150, 'found a tower');
+  for (const kind of ['kh101', 'geran2']) {
+    const state = quietSim();
+    airborne(state, map, { x: mast.x + 9000, z: mast.z + 9000, agl: 400 });
+    const ent = addEnemy(state, map, kind, mast.x, mast.z + 6000, { up: 70, yaw: 0 });
+    const { events, least } = flyEnemy(state, ent, 6500 / ent.speed, mast.x, mast.z, 40);
+    assert.equal(ent.alive, true, `${kind} got past (${ofType(events, 'airdown').map(e => e.what)})`);
+    assert.ok(least > mast.y1, `${kind} passed over the top`);
+  }
+});
+
+test('an aircraft that does touch a wall is destroyed there, and a warhead burns the building', () => {
+  const state = quietSim();
+  farAway(state);
+  // too close to climb over: 60 m from the wall, at the height of the fifth floor
+  const dx = Math.sin(from.yaw), dz = -Math.cos(from.yaw);
+  const ent = addEnemy(state, map, 'geran2', block.x - dx * 60, block.z - dz * 60, { up: 14, yaw: from.yaw });
+  const leaks = state.leaks;
+  const { events } = flyEnemy(state, ent, 4, block.x, block.z, 100);
+  assert.equal(ent.alive, false);
+  const down = ofType(events, 'airdown');
+  assert.equal(down.length, 1);
+  assert.equal(down[0].what, 'a nine-storey block');
+  assert.ok(Math.hypot(ent.x - block.x, ent.z - block.z) < 45, 'it ended at the wall');
+  assert.ok(state.ruins.list.some(ruin => ruin.lot === lot), 'and the block burnt out');
+  assert.equal(state.leaks, leaks, 'a drone that dies on a house on its way has not got through');
+  assert.equal(Object.keys(state.kills).length, 0, 'nor is it a kill for the helicopter');
+});
+
+test('a drone that dives into the landmark it was sent for has got through, whichever of its walls it meets', () => {
+  const state = quietSim();
+  const index = state.assets.findIndex((one, i) => world.sites.assets[i] && world.sites.assets[i].solids.length > 3);
+  const asset = state.assets[index];
+  airborne(state, map, { x: asset.x + 9000, z: asset.z + 9000, agl: 400 });
+  const ent = addEnemy(state, map, 'geran2', asset.x, asset.z + 2500, { up: 300, yaw: 0 });
+  ent.goalAsset = asset.id;
+  ent.ai.gx = asset.x; ent.ai.gz = asset.z;
+  const hp = asset.hp;
+  const { events } = flyEnemy(state, ent, 70, asset.x, asset.z, 300);
+  assert.equal(ent.alive, false);
+  assert.equal(asset.hp, hp - 1, `${asset.name} was hit`);
+  assert.equal(state.leaks, 1);
+  assert.equal(ofType(events, 'impact')[0].asset, asset.id);
+});

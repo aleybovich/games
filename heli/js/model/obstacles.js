@@ -250,6 +250,33 @@ export function treetops(state, map) {
   return top;
 }
 
+/**
+ * The top (world metres) of the tallest thing an aircraft at (x, y, z) flying along `yaw` would pass within
+ * SOLID.DRONE_LOOK_M of: roofs and walls for nearM ahead (asked only when it flies low enough to meet one),
+ * masts and tall chimneys for farM. -Infinity when its way is clear. Trees do not count.
+ */
+export function topOnWay(state, map, x, y, z, yaw, nearM, farM) {
+  const world = worldOf(map);
+  const fx = Math.sin(yaw), fz = -Math.cos(yaw), wide = SOLID.DRONE_LOOK_M;
+  let top = -Infinity;
+  const tall = world.tall();
+  for (let i = 0; i < tall.length; i++) {
+    // (an aircraft weaves as it flies: far ahead its way is a fan, not a line)
+    const s = tall[i], rx = s.x - x, rz = s.z - z, along = rx * fx + rz * fz;
+    if (s.y1 <= top || along < -wide - s.r || along > farM + s.r) continue;
+    if (Math.abs(rx * fz - rz * fx) - s.r <= wide + SOLID.DRONE_SWING * Math.max(0, along)) top = s.y1;
+  }
+  if (y - map.heightAt(x, z) > HIGH_AGL_M) return top;
+  // circles down the way that between them cover its whole width
+  for (let d = 0; d <= nearM; d += wide * 1.5) {
+    world.near(state, x + fx * d, z + fz * d, wide * 1.25, found, false);
+    for (let i = 0; i < found.length; i++) if (found[i].y1 > top) top = found[i].y1;
+  }
+  return top;
+}
+/** True when an aircraft this high over its ground can meet nothing but a mast or a tall chimney. */
+export const overTheRoofs = (map, x, y, z) => y - map.heightAt(x, z) > HIGH_AGL_M;
+
 // ---- looking ahead
 
 /**
