@@ -31,6 +31,7 @@ export const GOVERNOR = {
   WINDOW_MS: 1000,                // frames are judged this much flying at a time
   MIN_FRAMES: 8,                  // and never fewer than this many
   HOLD_MEAN: 1.05, FAIL_MEAN: 1.15,         // the average frame, in budgets
+  NEAR_REFRESH: 0.2,              // a refresh this share of itself short of the budget still counts as reaching it
   LONG: 1.9,                      // a frame is long from this many budgets (two refreshes at 60 Hz: 33 ms, and no
                                   // clock is so uneven as to make a 17 ms frame look like one)
   HOLD_LONG: 0.05, FAIL_LONG: 0.15,         // the share of long frames
@@ -56,6 +57,7 @@ export const GOVERNOR = {
   PROBE_BLANKS: 5,                // frames not drawn; the last four are timed
   PROBE_EVERY_MS: 20000,
   PROBE_SETTLE_MS: 500,
+  PROBE_NEAR: 0.125,              // a reading this near 1/60 s is a 60 Hz screen read through an uneven clock
   CAPPED: 1.2,                    // the screen is "capped" when its frame time is over this many 1/60 s
   CAP_RECHECK_MS: 180000,         // a capped screen is timed again this often, in case the cap has gone
   CAP_RELIEF: 2,                  // levels given up at once when a cap comes on a screen that had held 60
@@ -115,12 +117,14 @@ export function budgetMs(g) {
 }
 /**
  * The frame time that still counts as on time: the budget, or on a faster screen the first of its refreshes at or
- * after the budget (22 ms on a 90 Hz screen, whose frames are 11 or 22 ms long and never 17).
+ * after the budget (22 ms on a 90 Hz screen, whose frames are 11 or 22 ms long and never 17). A reading of the
+ * screen is a few per cent out (a clock in whole milliseconds reads 60 Hz as 16 and 120 Hz as 8), so a refresh
+ * counts as reaching the budget from a fifth of a refresh short of it: 16 is one refresh, never two.
  */
 function onTimeMs(g) {
   const budget = budgetMs(g);
-  if (g.capMs <= 0 || g.capMs >= budget * 0.97) return budget;
-  return Math.ceil(budget * 0.97 / g.capMs) * g.capMs;
+  if (g.capMs <= 0) return budget;
+  return Math.max(budget, Math.ceil(budget / g.capMs - GOVERNOR.NEAR_REFRESH) * g.capMs);
 }
 /** True while the screen itself gives fewer frames than the target: nothing can be learned about room to spare. */
 export function capped(g) {
@@ -143,9 +147,16 @@ function dropProbe(g) {
   g.blank = false;
 }
 
-/** A flight begins: the first frames compile shaders and fill tiles, and say nothing. */
+/**
+ * A flight begins: the first frames compile shaders and fill tiles, and say nothing. What the last flight read of
+ * the screen is not carried into this one unchecked: a cap is timed again in the first second, and any other
+ * reading is dropped (60 Hz until the frames show otherwise, which takes a faster screen two seconds).
+ */
 export function startFlight(g) {
   g.flightFails.fill(0);
+  g.sure = false;
+  g.verify = capped(g);
+  if (!g.verify) { g.capMs = 0; g.probeAtMs = g.clockMs; }
   dropProbe(g);
   forgetRuns(g);
   idle(g, GOVERNOR.START_GRACE_MS);
@@ -232,7 +243,10 @@ function startProbe(g) {
   g.blank = true;
   g.probes++;
 }
-/** The second shortest of the timed frames: one early or one late frame does not decide. */
+/**
+ * The middle of the timed frames (the mean of the second and third of the four): one late frame does not decide,
+ * and a clock that stamps one frame early stamps the next one long. A reading within an eighth of 1/60 s is 60 Hz.
+ */
 function probeResult(g) {
   const p = g.probe;
   for (let i = 1; i < p.length; i++) {
@@ -241,7 +255,8 @@ function probeResult(g) {
     for (; j >= 0 && p[j] > v; j--) p[j + 1] = p[j];
     p[j + 1] = v;
   }
-  return p[1];
+  const ms = (p[1] + p[2]) / 2;
+  return Math.abs(ms - GOVERNOR.TARGET_MS) <= GOVERNOR.TARGET_MS * GOVERNOR.PROBE_NEAR ? GOVERNOR.TARGET_MS : ms;
 }
 /**
  * One frame of the probe: the first interval still carries the last drawn frame; the next four are timed.
@@ -254,7 +269,9 @@ function probeFrame(g, dtMs) {
   // faster with nothing drawn: the picture is the limit, and this is what the screen can do. No faster: this is all
   // the screen gives (or the game's own sums take), and budgetMs makes it the budget
   const wasCapped = capped(g);
-  g.capMs = probeResult(g);
+  const read = probeResult(g), fast = GOVERNOR.TARGET_MS * (1 - GOVERNOR.PROBE_NEAR);
+  // a screen already known to be faster than 60 Hz was read from seconds of frames: four more only confirm it
+  if (!(g.capMs > 0 && g.capMs < fast && read < fast)) g.capMs = read;
   g.sure = true;
   g.capCheckAtMs = g.clockMs + GOVERNOR.CAP_RECHECK_MS;
   dropProbe(g);
@@ -308,11 +325,14 @@ function keepStats(g) {
 }
 
 /**
- * Frames clearly shorter than the screen was believed to give, two seconds running: the screen is faster than that.
+ * Frames clearly shorter than the screen was believed to give, and their average too, two seconds running: the
+ * screen is faster than that.
  * Returns true when the belief changed (the second just counted was counted against the old one).
  */
 function learnScreen(g) {
-  if (g.quick < g.n * GOVERNOR.QUICK_SHARE) { g.quickRun = 0; return false; }
+  // (the average too: an uneven clock makes some frames of any screen look short, and the next ones long)
+  const quick = g.quick >= g.n * GOVERNOR.QUICK_SHARE && g.sumMs / g.n < (g.capMs || GOVERNOR.TARGET_MS) * GOVERNOR.QUICK;
+  if (!quick) { g.quickRun = 0; return false; }
   if (++g.quickRun < GOVERNOR.QUICK_WINDOWS) return false;
   g.capMs = g.quickSumMs / g.quick;
   g.quickRun = 0;

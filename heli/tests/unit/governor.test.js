@@ -75,6 +75,25 @@ function unevenClock(period, sd, seed) {
     return dt;
   };
 }
+/**
+ * For feed(): a device shown on a screen of `period`, read by a clock in whole milliseconds that stamps each frame
+ * up to `jitter` ms late. cost(level, t) is the ms a frame takes to draw; a frame not drawn takes 1.
+ */
+function stamped(cost, { period = HZ60, jitter = 0, seed = 1 } = {}) {
+  const random = seeded(seed);
+  let t = 0, last = 0;
+  return (i, g) => {
+    for (;;) {
+      const work = g.blank ? 1 : cost(g.level, t);
+      t += Math.max(1, Math.ceil(work / period - 1e-9)) * period;
+      const stamp = Math.round(t + random() * jitter);
+      if (stamp <= last) continue;
+      const dt = stamp - last;
+      last = stamp;
+      return dt;
+    }
+  };
+}
 /** A device whose picture takes `base` ms at level 0 and `step` ms more for every level. */
 const linear = (base, step) => level => base + step * level;
 
@@ -338,6 +357,71 @@ test('a cap that comes on in flight (heat, power saving) takes two levels off on
   feed(high, () => 17, 30);
   feed(high, () => 33, 60);
   assert.equal(high.level, 7);
+});
+
+test('a clock in whole milliseconds does not make 30 a second count as on time', () => {
+  // twenty light seconds, then levels 4 and over take 20 ms: 30 a second on a 60 Hz screen, 40 on a 120 Hz one.
+  // The frames with nothing drawn read 16 or 17 ms (8 or 9), never 16.7: 16 is one refresh, not a half of two
+  const heavy = (level, t) => (t > 20000 && level >= 4 ? 20 : 6);
+  for (const period of [HZ60, HZ120]) {
+    for (const jitter of [0, 2, 5]) {
+      for (let seed = 1; seed <= 40; seed++) {
+        const g = createGovernor({ levels: LEVELS, level: 5, max: 5 });
+        const log = feed(g, stamped(heavy, { period, jitter, seed }), 50);
+        const where = `${Math.round(1000 / period)} Hz, jitter ${jitter}, seed ${seed}`;
+        assert.equal(g.level, 3, `${where}: down to the level that holds`);
+        assert.equal(log.blanks, GOVERNOR.PROBE_BLANKS, `${where}: one look at the screen`);
+        assert.ok(!capped(g) && budgetMs(g) < 19, `${where}: the budget is still 1/60 s (${budgetMs(g).toFixed(1)} ms)`);
+      }
+    }
+  }
+});
+
+test('heat that comes after a level was proven brings it back down, through a clock in whole milliseconds', () => {
+  // level 6 takes 16.2 ms and is climbed to and proven; from 120 s every frame takes a third more, and only
+  // level 2 still fits (15.2 ms)
+  const hot = (level, t) => (9 + 1.2 * level) * (t < 120000 ? 1 : 1.33);
+  for (const jitter of [0, 5]) {
+    for (let seed = 1; seed <= 20; seed++) {
+      const g = createGovernor({ levels: LEVELS, level: 3 });
+      const next = stamped(hot, { jitter, seed });
+      feed(g, next, 120);
+      assert.equal(g.level, 6, `jitter ${jitter}, seed ${seed}: climbed`);
+      feed(g, next, 30);
+      assert.equal(g.level, 2, `jitter ${jitter}, seed ${seed}: back down within half a minute`);
+      const after = feed(g, next, 60);
+      assert.ok(after.realFps > 57, `jitter ${jitter}, seed ${seed}: ${after.realFps.toFixed(1)} frames a second after it`);
+    }
+  }
+});
+
+test('what one flight read of the screen is not believed in the next without a second look', () => {
+  // a screen capped at 30 in one flight and not in the next: timed again in the first seconds, and free to climb
+  const g = createGovernor({ levels: LEVELS, level: 5 });
+  fly(g, { capMs: HZ30, cost: () => 8 }, 30);
+  assert.ok(capped(g));
+  startFlight(g);
+  assert.ok(capped(g), 'still believed until it has been looked at');
+  let log = fly(g, { cost: level => (level > 5 ? 25 : 8) }, 5);
+  assert.ok(!capped(g), 'looked at again, and found gone');
+  assert.equal(log.blanks, GOVERNOR.PROBE_BLANKS);
+  assert.equal(g.level, 5);
+  // and a cap that is still there costs the one look and nothing else
+  const still = createGovernor({ levels: LEVELS, level: 5 });
+  fly(still, { capMs: HZ30, cost: () => 8 }, 30);
+  startFlight(still);
+  log = fly(still, { capMs: HZ30, cost: () => 8 }, 30);
+  assert.ok(capped(still));
+  assert.equal(log.blanks, GOVERNOR.PROBE_BLANKS);
+  assert.equal(log.changes.length, 0);
+  // any other reading is dropped: a 90 Hz screen is 60 Hz again until its frames show otherwise
+  const fast = createGovernor({ levels: LEVELS, level: 5, max: 5 });
+  fly(fast, { refreshMs: HZ90, cost: () => 8 }, 10);
+  assert.ok(budgetMs(fast) === HZ60 && fast.capMs > 0 && fast.capMs < 12);
+  startFlight(fast);
+  assert.equal(fast.capMs, 0);
+  fly(fast, { refreshMs: HZ90, cost: () => 8 }, 5);
+  assert.ok(fast.capMs > 0 && fast.capMs < 12, 'learnt again from two seconds of frames');
 });
 
 test('120 Hz: 60 is plenty', () => {
