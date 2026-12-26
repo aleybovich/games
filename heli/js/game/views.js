@@ -4,6 +4,8 @@
 import { gfx } from '../engine/gfx.js';
 import { makeModel, animateModel, wreckOf, setKillMarks } from '../engine/models.js';
 import { trailShots, trailWreck, burnAt, smoulderAt, damageSmoke, rotorWash } from '../engine/fx.js';
+import { setWaterWash } from '../engine/water.js';
+import { boatWake } from '../engine/wake.js';
 import { totalKills } from '../model/career.js';
 import { game } from './state.js';
 
@@ -11,6 +13,8 @@ const DRAW_RANGE_M = 16000;           // beyond this an aircraft is far less tha
 const GROUND_RANGE_M = 9000;
 const SMOKE_BELOW_HP = 55;
 const WASH_BELOW_AGL_M = 22;
+const WAKE_SEEN_M = 9000;                     // a boat's wake is drawn out to here
+const WASH_SLOW_MS = 14, WASH_FAST_MS = 32;   // the rotor marks the water under it in a hover; at speed the wash is left behind
 const RUIN_FLAMES_S = 120, RUIN_SMOKE_S = 420;   // a burnt-out building burns this long and smokes this long
 const RUIN_FIRES = 5, RUIN_SEEN_M = 6000;        // the newest few, within this of the eye
 const FIRE_FLAMES_S = 240, FIRE_SMOKE_S = 1200;  // a landmark that was hit burns this long and smokes this long (model: state.fires)
@@ -83,6 +87,9 @@ function drawHero(heli, dt, moving) {
   pose3.turretYaw = heli.turretYaw;
   pose3.turretPitch = heli.turretPitch;
   animateModel(hero, dt, pose3);
+  // (the water's shader draws the mark, and weakens it with height itself)
+  const pace = Math.abs(heli.speed);
+  setWaterWash(heli.alive ? Math.max(0, heli.rotor - 0.4) / 0.6 * Math.min(1, Math.max(0, (WASH_FAST_MS - pace) / (WASH_FAST_MS - WASH_SLOW_MS))) : 0);
   if (!moving) return;
   const vx = Math.sin(heli.yaw) * heli.speed, vz = -Math.cos(heli.yaw) * heli.speed;
   if (!heli.alive) {
@@ -121,6 +128,7 @@ function drawEntity(ent, dt, eye, moving) {
       burnAt(ent.x, ent.y + 0.5, ent.z, BURN_SIZE_M[ent.kind] || 3, dt);
     }
   }
+  if (ent.kind === 'boat' && ent.alive && distance < WAKE_SEEN_M) boatWake(ent.x, game.map.heightAt(ent.x, ent.z), ent.z, ent.yaw, ent.speed || 0);
   view.x = ent.x;
   view.y = ent.y;
   view.z = ent.z;

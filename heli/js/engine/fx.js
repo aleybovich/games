@@ -7,6 +7,7 @@ import { THREE } from './three.js';
 import { gfx, LIGHT_UNITS } from './gfx.js';
 import { env, ENV_GLSL, envUniform } from './env.js';
 import { FLARE } from '../model/config.js';
+import { initWake, updateWake, clearWake, splashMark } from './wake.js';
 import {
   initParticles, emitFire, emitSmoke, emitSmokeStreak, setSmokeLight, stepParticlesFromFx, clearParticles,
 } from './particles.js';
@@ -215,6 +216,7 @@ export function initFx(mapData = null) {
   if (tracers) { map = mapData || map; return; }
   map = mapData;
   initParticles();
+  initWake();
   const additive = { blending: THREE.AdditiveBlending, transparent: true, depthWrite: false };
   tracers = instancedQuads(TRACER_COUNT, 12, ['t0', 't1', 't2'], new THREE.ShaderMaterial({
     uniforms: { uNow: { value: 0 }, uEnv: envUniform() },
@@ -288,6 +290,11 @@ function addTracer(x, y, z, tx, ty, tz, headStartS, color, length) {
   d[j + 8] = color[0]; d[j + 9] = color[1]; d[j + 10] = color[2]; d[j + 11] = length;
 }
 
+/** The height of the water at x z, for what is laid on it (y: what the caller took it for, without a map). */
+function waterAt(x, y, z) {
+  return map ? map.heightAt(x, z) : y;
+}
+
 function surfaceKind(x, y, z) {
   if (!map) return 0;
   if (y - map.heightAt(x, z) > SURFACE_NEAR_M) return 0;
@@ -341,6 +348,7 @@ function strike(hit) {
     return;
   }
   const splash = hit.kind === IMPACT_SPLASH;
+  if (splash) splashMark(x, waterAt(x, y, z), z, hit.big ? 1.1 : 0.7);
   for (let i = 0; i < 4; i++) {
     randomUp(1.4);
     const speed = between(6, splash ? 20 : 13);
@@ -447,6 +455,7 @@ function explodeGround(x, y, z, size) {
 }
 
 function explodeWater(x, y, z, size) {
+  splashMark(x, waterAt(x, y, z), z, size);
   flash(x, y + size * 0.3, z, size * 1.2, 0.08, 9, 8, 6.5, 1);
   // the plume: a white column thrown straight up that falls back as rain
   for (let i = 0; i < 26; i++) {
@@ -895,6 +904,7 @@ export function updateFx(dt, time = 0) {
   uploadQuads();
   glows.count = 0;     // wreck and fire glows added before the next updateFx belong to the next frame
   stepParticlesFromFx(dt);
+  updateWake(dt);
 }
 
 /** Puts everything out: a new mission, or a jump back in time. */
@@ -914,4 +924,5 @@ export function clearFx() {
   light.intensity = 0;
   setSmokeLight(0, 0, 0, 0, 1, 1, 1);
   clearParticles();
+  clearWake();
 }
