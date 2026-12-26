@@ -28,7 +28,11 @@ export { HOUSE_BACK_M };
  * height (it can be built with fewer), and its boxes on the skyline, each [x, z, halfX, halfZ, top, sinks] with
  * `sinks` true for the ones that get lower with fewer storeys.
  * A kind that is drawn as a model (model/buildings.js) has what its model says asked of the model, the first
- * time it is wanted: a house's solid ground (lot), the boxes of the skyline (tall).
+ * time it is wanted: a house's solid ground (lot), the boxes of the skyline (tall; bays: of a kind that is built
+ * bay by bay, whose boxes get lower with fewer storeys and whose first is as long as the building).
+ * A building's record says how it differs from its kind: `sink` storeys fewer, `long` times as long, `deep`
+ * times as deep (model/buildings.js standOf makes the building of that: so many bays, so many storeys, the rest
+ * a stretch).
  */
 export const SPEC = [
   { name: 'gable', halfX: LOT_HALF_W, halfZ: LOT_HALF_D, lot: true, storeys: 1, storeyM: 3.3 },
@@ -37,9 +41,9 @@ export const SPEC = [
   { name: 'cottage', halfX: LOT_HALF_W, halfZ: LOT_HALF_D, lot: true, storeys: 2, storeyM: 2.88 },
   { name: 'oldRow', halfX: 11.5, halfZ: 6, storeys: 4, storeyM: 3.7 },
   { name: 'oldCorner', halfX: 11.5, halfZ: 11.5, storeys: 4, storeyM: 3.7 },
-  { name: 'khrush', halfX: 32, halfZ: 6, storeys: 5, storeyM: 2.9, far: [[0, 0, 32, 6, 15.4, true]] },
-  { name: 'slab', halfX: 33, halfZ: 6.2, storeys: 9, storeyM: 2.9, far: [[0, 0, 33, 6.2, 26.9, true]] },
-  { name: 'tower', halfX: 11, halfZ: 11, storeys: 16, storeyM: 2.9, far: [[0, 0, 9.5, 9.5, 47.2, true], [0, 0, 3, 3, 50.4, true]] },
+  { name: 'khrush', halfX: 32, halfZ: 6.8, storeys: 5, storeyM: 2.8, bays: true },
+  { name: 'slab', halfX: 33, halfZ: 7.5, storeys: 9, storeyM: 2.8, bays: true },
+  { name: 'tower', halfX: 11, halfZ: 11, storeys: 16, storeyM: 2.875, bays: true },
   { name: 'school', halfX: 27, halfZ: 16, storeys: 3, storeyM: 3.6, tall: true },
   { name: 'shop', halfX: 15, halfZ: 8, storeys: 1, storeyM: 4.6 },
   { name: 'market', halfX: 15, halfZ: 12, storeys: 1, storeyM: 4 },
@@ -71,6 +75,7 @@ function later(entry, name, make) {
 for (const entry of SPEC) {
   if (entry.lot) later(entry, 'solid', () => groundOf(entry.name));
   if (entry.tall) later(entry, 'far', () => farOf(entry.name).map(box => [...box, false]));
+  if (entry.bays) later(entry, 'far', () => farOf(entry.name, entry.halfX).map(box => [...box, true]));
 }
 /** The storeys a building keeps: its kind's, less the ones it is built without. */
 export const storeysOf = (kind, sink) => SPEC[kind].storeys - sink;
@@ -123,7 +128,7 @@ function makeRecord() {
     key: -1, turn: 0, bu: 0, bv: 0, x: 0, z: 0, zone: ZONE.none, n: 0, tallOnly: false,
     kind: new Uint8Array(MAX_PER_BLOCK), sink: new Uint8Array(MAX_PER_BLOCK), q: new Uint8Array(MAX_PER_BLOCK),
     x_: new Float64Array(MAX_PER_BLOCK), z_: new Float64Array(MAX_PER_BLOCK),
-    y: f32(), yaw: f32(), long: f32(), roll: f32(),
+    y: f32(), yaw: f32(), long: f32(), deep: f32().fill(1), roll: f32(),
     lu: f32(), lv: f32(), hu: f32(), hv: f32(),           // the ground it takes, in the block's own frame
     su: f32(), sv: f32(), shu: f32(), shv: f32(),         // its solid part, the same way
   };
@@ -278,7 +283,7 @@ export function createTown({ map, streets, towns = [], assets = [], landmarks = 
     const y = standable(rec, x, z, Math.cos(yaw), Math.sin(yaw), hx, hz, bodyX, bodyZ, bodyAt);
     if (y !== y) return false;
     rec.kind[i] = kind; rec.sink[i] = sink; rec.q[i] = q;
-    rec.x_[i] = x; rec.z_[i] = z; rec.y[i] = y; rec.yaw[i] = yaw; rec.long[i] = long; rec.roll[i] = roll;
+    rec.x_[i] = x; rec.z_[i] = z; rec.y[i] = y; rec.yaw[i] = yaw; rec.long[i] = long; rec.deep[i] = 1; rec.roll[i] = roll;
     rec.lu[i] = lu; rec.lv[i] = lv; rec.hu[i] = hu; rec.hv[i] = hv;
     // the solid part sits toward the front: turn that offset with the building
     rec.su[i] = lu + (q === 1 ? -bodyAt : q === 3 ? bodyAt : 0);
@@ -592,9 +597,9 @@ export function createTown({ map, streets, towns = [], assets = [], landmarks = 
       const cos = Math.cos(rec.yaw[i]), sin = Math.sin(rec.yaw[i]);
       for (let b = 0; b < spec.far.length; b++) {
         const box = spec.far[b];
-        const lx = box[0] * rec.long[i], lz = box[1];
+        const lx = box[0] * rec.long[i], lz = box[1] * rec.deep[i];
         const top = box[4] - (box[5] ? rec.sink[i] * spec.storeyM : 0);
-        sink(rec, i, x + lx * cos + lz * sin, z - lx * sin + lz * cos, rec.yaw[i], box[2] * (b === 0 ? rec.long[i] : 1), box[3], top, b);
+        sink(rec, i, x + lx * cos + lz * sin, z - lx * sin + lz * cos, rec.yaw[i], box[2] * (b === 0 ? rec.long[i] : 1), box[3] * (b === 0 ? rec.deep[i] : 1), top, b);
       }
     }
     if (!old) return;

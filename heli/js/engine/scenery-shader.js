@@ -7,7 +7,7 @@ import { ENV_GLSL, CLOUD_GLSL, envUniform } from './env.js';
 import { SHADOW_CASTER_M } from '../model/shadow-fit.js';
 import { textures } from './textures.js';
 import { SHADOW_GLSL, shadowUniforms } from './shadow.js';
-import { CELL_RAND_GLSL, SEEDS, SEED_STEP, NEAR_DRAWN_IN_M, TOWN_VERTEX_HEAD, TOWN_VERTEX_TINT, TOWN_VERTEX_BODY, TOWN_FRAGMENT_HEAD, TOWN_FRAGMENT_BODY, TOWN_FRAGMENT_GILT } from './scenery-facade.js';
+import { CELL_RAND_GLSL, SEEDS, SEED_STEP, STOREY_STEP, BAY_STEP, BAYS_STEP, NEAR_DRAWN_IN_M, TOWN_VERTEX_HEAD, TOWN_VERTEX_TINT, TOWN_VERTEX_BODY, TOWN_FRAGMENT_HEAD, TOWN_FRAGMENT_BODY, TOWN_FRAGMENT_GILT } from './scenery-facade.js';
 import { GROUP } from '../model/parts.js';
 import { WASHES, PAINTS } from '../model/buildings.js';
 
@@ -81,12 +81,29 @@ const WASH_SLOTS = (GROUP.paint - GROUP.wash) * WASHES;
 // scenery-facade.js's, so a model and its far box light the same rooms).
 const PAINT_SALT = 5 * SEEDS;
 
-// A building model (scenery-parts.js). Each instance: a matrix that may mirror it (x scale -1) and squash it (a
-// ruin); a colour that carries no colour: red is how much light its paint keeps (soot), green its own number
-// times SEED_STEP, blue its washes (the wall's pick, 4 times the roof's, 16 times the trim's).
+// A building model (scenery-parts.js). Each instance: a matrix that may mirror it (x scale -1), stretch it and
+// squash it (a ruin), and whose last row is no matrix's: it says where this strip of the building stands in the
+// building, along it and up (a building put together bay by bay is many instances with one place and one turn);
+// and a colour that carries no colour (scenery-facade.js STOREY_STEP).
+const PARTS_PLACE = /* glsl */`
+  vec3 p=position;
+  mat4 im=instanceMatrix;
+  p.xy+=vec2(im[0].w,im[1].w);
+  im[0].w=0.0;
+  im[1].w=0.0;
+  im[2].w=0.0;
+  vec3 origin=(modelMatrix*vec4(im[3].xyz,1.0)).xyz;
+  float d=distance(origin.xz,EYE.xz);
+  float k=1.0-clamp((d-uFade.z)/(uFade.w-uFade.z),0.0,1.0);
+  k=k*k*(3.0-2.0*k);
+  // going under the horizon it is pressed down and drawn in a little, to stay inside the far box that takes over
+  p.y*=k;
+  p.xz-=clamp(p.xz,-${NEAR_DRAWN_IN_M.toFixed(1)},${NEAR_DRAWN_IN_M.toFixed(1)})*(1.0-smoothstep(0.90,0.98,k));
+  vec4 world=modelMatrix*(im*vec4(p,1.0));
+`;
 const PARTS_VERTEX = /* glsl */`
 attribute vec4 aColor;     // rgb: the colour the part was made in, as the eye sees it; alpha: what it is (model/parts.js GROUP) / 255
-attribute vec2 aRoom;      // glass and painted fronts: the bay and the storey of the room behind
+attribute vec2 aRoom;      // glass and painted fronts: the bay and the storey of the room behind (a strip's bay: 0, or -1 on the back wall)
 uniform vec4 uFade;
 uniform vec3 uShape;
 uniform vec3 uWash[${WASH_SLOTS}];
@@ -100,36 +117,43 @@ flat varying float vSeed;  // the building's own number: a whole number and a ha
 ${ENV_GLSL}
 ${CELL_RAND_GLSL}
 void main(){
-  vec3 p=position;
-  vec3 origin=(modelMatrix*vec4(instanceMatrix[3].xyz,1.0)).xyz;
-  float d=distance(origin.xz,EYE.xz);
-  float k=1.0-clamp((d-uFade.z)/(uFade.w-uFade.z),0.0,1.0);
-  k=k*k*(3.0-2.0*k);
-  // going under the horizon it is pressed down and drawn in a little, to stay inside the far box that takes over
-  p.y*=k;
-  p.xz-=clamp(p.xz,-${NEAR_DRAWN_IN_M.toFixed(1)},${NEAR_DRAWN_IN_M.toFixed(1)})*(1.0-smoothstep(0.90,0.98,k));
+${PARTS_PLACE}
   float own=floor(instanceColor.g/${SEED_STEP.toFixed(1)});
+  float storey=floor(instanceColor.r/${STOREY_STEP.toFixed(1)});
+  float kept=instanceColor.r-storey*${STOREY_STEP.toFixed(1)};
+  float bays=floor(instanceColor.b/${BAYS_STEP.toFixed(1)});
+  float bay=floor((instanceColor.b-bays*${BAYS_STEP.toFixed(1)})/${BAY_STEP.toFixed(1)});
+  float washes=instanceColor.b-bays*${BAYS_STEP.toFixed(1)}-bay*${BAY_STEP.toFixed(1)};
+  // the room behind: a strip's own bay and storey, and where the strip stands (on the back wall the bays are
+  // counted from the other end, as the far box counts them)
+  vec2 room=vec2(aRoom.x<-0.5?bays+aRoom.x-bay:aRoom.x+bay,aRoom.y+storey);
   float group=floor(aColor.a*255.0+0.5);
   vec3 c=aColor.rgb*aColor.rgb;
   if(group>${(GROUP.wash - 0.5).toFixed(1)}&&group<${(GROUP.paint - 0.5).toFixed(1)}){
     float turn=group<${(GROUP.wash + 0.5).toFixed(1)}?1.0:group<${(GROUP.wash + 1.5).toFixed(1)}?${WASHES.toFixed(1)}:${(WASHES * WASHES).toFixed(1)};
-    float pick=mod(floor(instanceColor.b/turn+0.01),${WASHES.toFixed(1)});
+    float pick=mod(floor(washes/turn+0.01),${WASHES.toFixed(1)});
     c*=uWash[int(group-${GROUP.wash.toFixed(1)})*${WASHES}+int(pick)];
   }else if(group>${(GROUP.paint - 0.5).toFixed(1)}&&group<${(GROUP.paint + 0.5).toFixed(1)}){
-    c=uPaint[int(cellRand(aRoom,own+${PAINT_SALT.toFixed(1)})*${(PAINTS - 0.001).toFixed(3)})];
+    c=uPaint[int(cellRand(room,own+${PAINT_SALT.toFixed(1)})*${(PAINTS - 0.001).toFixed(3)})];
   }
-  float kept=instanceColor.r;
-  vec3 m0=instanceMatrix[0].xyz;
-  vec3 m1=instanceMatrix[1].xyz;
-  vec3 m2=instanceMatrix[2].xyz;
+  vec3 m0=im[0].xyz;
+  vec3 m1=im[1].xyz;
+  vec3 m2=im[2].xyz;
   vec3 n=m0*(normal.x/max(dot(m0,m0),1e-6))+m1*(normal.y/max(dot(m1,m1),1e-6))+m2*(normal.z/max(dot(m2,m2),1e-6));
-  vec4 world=modelMatrix*(instanceMatrix*vec4(p,1.0));
   vNormal=normalize((modelMatrix*vec4(n,0.0)).xyz);
   vWorld=world.xyz;
   vColor=c*kept;
   vExtra=vec2(step(0.5,kept),0.0);
-  vRoom=vec3(aRoom,step(${(GROUP.glass - 0.5).toFixed(1)},group));
+  vRoom=vec3(room,step(${(GROUP.glass - 0.5).toFixed(1)},group));
   vSeed=own+0.5;
+  gl_Position=projectionMatrix*viewMatrix*world;
+}`;
+// The same for the shadow picture.
+const PARTS_DEPTH_VERTEX = /* glsl */`
+uniform vec4 uFade;
+${ENV_GLSL}
+void main(){
+${PARTS_PLACE}
   gl_Position=projectionMatrix*viewMatrix*world;
 }`;
 
@@ -324,7 +348,7 @@ export function makeSceneryMaterial(options = {}) {
   // sun would throw none. A crown is a closed lump: its far side is enough, and its near side cannot shade itself.
   if (options.facade || options.parts) material.shadowSide = THREE.DoubleSide;
   material.userData.depth = options.depth || new THREE.ShaderMaterial({
-    uniforms: { uEnv: uniforms.uEnv, uFade: uniforms.uFade, uShape: uniforms.uShape }, vertexShader: DEPTH_VERTEX, fragmentShader: DEPTH_FRAGMENT,
+    uniforms: { uEnv: uniforms.uEnv, uFade: uniforms.uFade, uShape: uniforms.uShape }, vertexShader: options.parts ? PARTS_DEPTH_VERTEX : DEPTH_VERTEX, fragmentShader: DEPTH_FRAGMENT,
   });
   if (options.polygonOffset) {
     material.polygonOffset = true;
