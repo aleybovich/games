@@ -26,7 +26,8 @@ import { createPlanter, makeBatch } from './scenery-plant.js';
 import { drawSite } from './scenery-sites.js';
 import { shadowArea, shadesArea } from './shadow.js';
 import { makeFloraMaterial, treeGeometries, treeHulls, crownLump, treeSlot, treeVariant, makeRing, updateRing, switchRing } from './scenery-flora.js';
-import { setGroundPlants } from './terrain.js';
+import { createCropScenery, CROP_TILE_M } from './scenery-crops.js';
+import { setGroundCropRange, setGroundPlants } from './terrain.js';
 import { TREE_KINDS as FLORA_KINDS, TREE_HALF_WIDTH as FLORA_HALF_WIDTH, TREE_LEAF_COLOUR } from '../model/trees.js';
 
 // ranges in metres from the eye; the wood step is how far apart the clumps of a wood's far form stand. spareM: the
@@ -35,9 +36,10 @@ import { TREE_KINDS as FLORA_KINDS, TREE_HALF_WIDTH as FLORA_HALF_WIDTH, TREE_LE
 // The designer's trees: fineM, their fine parts are drawn this near the eye; bodyM, their distant form (the body)
 // this near; from there to nearM each tree is its hull (a spare one its lump), and beyond nearM a wood is clumps, on a
 // grid of clumpStepM of their own: closer than the plain trees' and wide enough to close up.
+// cropM: a field's plants are drawn this near the eye, wholeM: and this near as the designer has them (scenery-crops.js).
 const QUALITY = {
-  high: { closeM: 190, nearM: 900, farM: 3000, townM: 1200, skylineM: 5200, farWoodStepM: 28, spareM: 0, fineM: 110, bodyM: 400, clumpStepM: 26 },
-  low: { closeM: 0, nearM: 500, farM: 1600, townM: 700, skylineM: 2600, farWoodStepM: 38, spareM: 250, fineM: 80, bodyM: 250, clumpStepM: 27 },
+  high: { closeM: 190, nearM: 900, farM: 3000, townM: 1200, skylineM: 5200, farWoodStepM: 28, spareM: 0, fineM: 110, bodyM: 400, clumpStepM: 26, cropM: 120, wholeM: 36 },
+  low: { closeM: 0, nearM: 500, farM: 1600, townM: 700, skylineM: 2600, farWoodStepM: 38, spareM: 250, fineM: 80, bodyM: 250, clumpStepM: 27, cropM: 90, wholeM: 29 },
 };
 const FADE_FROM = 0.85;               // a layer's things shrink away over the last 15% of its range
 const HANDOVER_FROM = 0.80, HANDOVER_TO = 0.93;   // the coarser form grows in over this stretch of the finer one's range
@@ -56,6 +58,7 @@ const FAR_BLOCKS = 2;                 // a far tile is this many near tiles a si
 const SPARE_TILES = 2;                // a near tile is this many tiles of spare trees a side: small ones, so that little more stands
                                       // filled than is in range (smaller still, and each would be draw calls of its own for a few trees)
 const SPARE_AHEAD_M = 60, SPARE_KEEP_M = 60;       // which are quick to fill, so filled and dropped close to their range
+const CROP_AHEAD_M = 45, CROP_KEEP_M = 30;
 const TREE_KINDS = 4;
 const MOST_KINDS = 96;                // no layer has more kinds of thing than this (the town's: every shape of every model, and every plain shape)
 const WINDOWS_LIT = 0.20, WINDOW_LIGHT = 0.55;    // by night: the share of a town's windows with a light on, and how bright
@@ -84,6 +87,7 @@ let map = null, planter = null, spec = null, batch = null;
 let floraOn = true;                   // Plants: Detailed (the designer's trees) or Plain (the game's own)
 let treeLayers = null, plainLayers = null, floraLayers = null;      // the tree layers in use, and each set once it has been built
 let bodyRing = null, fineRing = null;  // the designer's trees round the eye: their bodies, and nearer the fine parts of the same trees
+let crops = null, cropLayer = null;   // the plants of the fields, and the layer their tiles are in
 let detailed = true;                  // town buildings as the owner's models (false: as the plain shapes)
 const layers = [];
 const queue = [];                     // tiles waiting to be filled
@@ -297,7 +301,7 @@ function fillFarFlora(tile) {
 // worked out once, one a frame at the most), all of them: the spare trees of a wood too.
 const keptTiles = [];
 // which way the eye looks, level (a unit vector), and how far to either side the view shows (as a cosine); all: every way
-const view = { x: 0, z: 0, cos: -1, half: Math.PI, all: true, yaw: 0 };
+const view = { x: 0, z: 0, cos: -1, half: Math.PI, all: true, yaw: 0, down: Math.PI / 2 };     // (down: how far under level its lowest line looks, radians)
 let keptRound = 0, keptThisFrame = false;
 /** The kept trees of tile (cx, cz), or else the kept tile to give up for them: the one asked for longest ago. */
 function keptTile(cx, cz) {
@@ -309,7 +313,7 @@ function keptTile(cx, cz) {
   }
   return oldest;
 }
-function staleRings() { bodyRing.stale = fineRing.stale = true; }
+function staleRings() { bodyRing.stale = fineRing.stale = true; if (crops) crops.stale(); }
 /** Forgets the kept trees: what stands has changed. */
 function forgetTrees() {
   for (let i = 0; i < keptTiles.length; i++) keptTiles[i].used = -1;
@@ -330,6 +334,8 @@ function lookRound() {
     if (length < 0.05) all = true;
     else cos = Math.min(cos, (cx * fx + cz * fz) / (length * level));
   }
+  view.down = Math.PI / 2;
+  if (!all) view.down = Math.min(Math.PI / 2, Math.atan2(m[9], level) + camera.fov * Math.PI / 360);
   const half = all ? Math.PI : Math.acos(Math.max(-1, cos)) + VIEW_MARGIN;
   if (half >= Math.PI) all = true;
   const yaw = all ? 0 : Math.atan2(fx, -fz);
@@ -465,6 +471,17 @@ function useTrees() {
   if (floraOn) treeLayers = floraLayers || (floraLayers = buildFloraTrees());
   else treeLayers = plainLayers || (plainLayers = buildPlainTrees());
   layers.push(...treeLayers);
+  if (floraOn && !cropLayer) {
+    crops = createCropScenery({ scene: gfx.scene, map, planter, makePool, acquire, sendFilled, rangeM: spec.cropM, wholeM: spec.wholeM, view });
+    cropLayer = makeLayer('crops', CROP_TILE_M, spec.cropM, crops.pools, crops.fill, false, false, CROP_AHEAD_M, CROP_KEEP_M);
+  }
+  if (cropLayer) {
+    const at = layers.indexOf(cropLayer);
+    if (floraOn && at < 0) layers.push(cropLayer);
+    if (!floraOn && at >= 0) { for (const tile of cropLayer.tiles.values()) dropTile(tile); layers.splice(at, 1); }
+    crops.setOn(floraOn);
+    if (!floraOn) setGroundCropRange(0);
+  }
   if (bodyRing) { switchRing(bodyRing, floraOn); switchRing(fineRing, floraOn); }
   lastX = Infinity;
 }
@@ -524,12 +541,18 @@ function tileDistance(layer, cx, cz, x, z) {
   return Math.hypot(dx, dz);
 }
 
+/** Adds a filled tile to the numbers for the report, or takes it out (sign -1); the plants of the fields are counted by themselves. */
+function count(tile, sign) {
+  if (tile.layer === cropLayer) return;
+  if (tile.layer.isTrees) stats.trees += sign * tile.instances; else stats.buildings += sign * tile.instances;
+  stats.triangles += sign * tile.triangles;
+}
+
 function emptyTile(tile) {
   for (let i = 0; i < tile.meshes.length; i++) release(tile.meshes[i]);
   tile.meshes.length = 0;
   if (tile.filled) {
-    if (tile.layer.isTrees) stats.trees -= tile.instances; else stats.buildings -= tile.instances;
-    stats.triangles -= tile.triangles;
+    count(tile, -1);
   }
   tile.instances = 0;
   tile.triangles = 0;
@@ -609,8 +632,7 @@ function fillTile(tile) {
   tile.layer.fill(tile);
   tile.filled = true;
   flagCaster(tile);
-  if (tile.layer.isTrees) stats.trees += tile.instances; else stats.buildings += tile.instances;
-  stats.triangles += tile.triangles;
+  count(tile, 1);
 }
 
 /** Empties every tile so the land is planted again (the keep-clear circles round bases and landmarks changed). */
@@ -706,6 +728,10 @@ export function updateScenery(eyeX, eyeY, eyeZ) {
     updateRing(bodyRing, eyeX, ground, eyeZ);
     updateRing(fineRing, eyeX, ground, eyeZ);
     rings = bodyRing.stale || fineRing.stale ? 1 : 0;
+  }
+  if (crops && floraOn) {
+    const ground = map.heightAt(eyeX, eyeZ);
+    setGroundCropRange(crops.update(eyeX, eyeZ, ground, eyeY - ground, cropLayer.tiles));
   }
   // the circle of shadows swings with the view as well as moving with the eye
   // (written as "not still close", so a place that is not a number, once, cannot stop the picking for good)
@@ -818,6 +844,9 @@ export function sceneryStats() {
   stats.ringTrees = bodyRing ? bodyRing.instances : 0;
   stats.ringTriangles = bodyRing ? bodyRing.triangles + fineRing.triangles : 0;
   stats.fineTrees = fineRing ? fineRing.instances : 0;
+  stats.cropPlants = crops ? crops.stats.plants : 0;
+  stats.cropTriangles = crops ? crops.stats.triangles + crops.ring.triangles : 0;
+  stats.wholePlants = crops ? crops.ring.instances : 0;
   stats.siteTriangles = siteTriangles;
   stats.tiles = tiles;
   stats.queued = queue.length;
