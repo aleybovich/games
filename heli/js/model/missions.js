@@ -6,7 +6,8 @@
 //   state.mission = { id, t, phase 'fly' | 'home' | 'over', objectives: [{ text, done, failed }], result '' | 'won' | 'lost',
 //                     reason, spawnIndex, defended: [asset ids], flags: {} }
 // A sortie is won when every objective is done, and the last of them is always "land at an open base".
-import { AIR, GROUND, SPAWN, FLIGHT, KA52 } from './config.js';
+import { AIR, GROUND, SPAWN, FLIGHT, KA52, SOLID } from './config.js';
+import { worldOf } from './world.js';
 import { newEntity } from './state.js';
 import { place } from './geo.js';
 import { ASSETS, BASES, ENTRIES } from './places.js';
@@ -103,6 +104,11 @@ export const missionById = id => MISSIONS.find(mission => mission.id === id) || 
  * The nearest point to (x, z) that is water or land as asked, and (when `occupied` is not null) on the asked side
  * of the front. Searched in rings; the same every time. If nothing fits nearby the asked point is used.
  */
+const walls = [];
+function standsClear(map, x, z) {
+  worldOf(map).near(null, x, z, SOLID.SPAWN_CLEAR_M, walls);
+  return walls.length === 0;
+}
 export function settle(map, x, z, water, occupied) {
   for (let ring = 0; ring * SPAWN.SETTLE_STEP_M <= SPAWN.SETTLE_MAX_M; ring++) {
     const count = Math.max(1, ring * 8);
@@ -111,6 +117,7 @@ export function settle(map, x, z, water, occupied) {
       const px = x + Math.sin(angle) * ring * SPAWN.SETTLE_STEP_M, pz = z - Math.cos(angle) * ring * SPAWN.SETTLE_STEP_M;
       if (map.isWater(px, pz) !== water) continue;
       if (occupied !== null && map.isOccupied(px, pz) !== occupied) continue;
+      if (!water && !standsClear(map, px, pz)) continue;       // not in a house, nor hard against its wall
       return { x: px, z: pz };
     }
   }

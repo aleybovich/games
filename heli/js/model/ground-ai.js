@@ -9,6 +9,7 @@
 import { GROUND, SAM, DEFENCE } from './config.js';
 import { clamp, angleDelta } from './rng.js';
 import { launchAtHeli, enemyGun, headingOf } from './weapons.js';
+import { clearSight } from './obstacles.js';
 
 const TWO_PI = Math.PI * 2;
 const TURN_RAD_S = 0.9;
@@ -60,7 +61,8 @@ function stepSam(state, ent, spec, range, sees, easy, dt) {
   const radar = spec.sam === 'radar';
   const kind = radar ? SAM.radar : SAM.ir;
   const reach = spec.rangeM * (easy ? DEFENCE.EASY_RANGE_FACTOR : 1);
-  const above = heli.agl >= spec.minAglM;
+  // (over a wood the floor is counted from the treetops: leaves are clutter as the ground is)
+  const above = heli.agl - heli.canopy >= spec.minAglM;
   ent.reload = Math.max(0, ent.reload - dt);
   if (radar && sees && above && range <= spec.radarM && heli.warn.radar < 1) heli.warn.radar = 1;
   const holds = sees && above && range <= reach && ent.missiles > 0;
@@ -88,7 +90,7 @@ function stepDefence(state, map, ent, spec, easy, dt) {
     return;
   }
   const eyeM = spec.sam === 'radar' ? SAM.RADAR_MAST_M : DEFENCE.IR_SEEKER_UP_M;
-  const sees = map.lineOfSight(ent.x, ent.y + eyeM, ent.z, heli.x, heli.y, heli.z);
+  const sees = clearSight(state, map, ent.x, ent.y + eyeM, ent.z, heli.x, heli.y, heli.z);
   if (spec.sam) stepSam(state, ent, spec, range, sees, easy, dt);
   if (spec.gunRangeM && sees && range <= spec.gunRangeM && !heli.landed) {
     enemyGun(state, ent, spec.gunRangeM, easy ? DEFENCE.EASY_GUN_FACTOR : 1, dt);

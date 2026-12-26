@@ -1183,7 +1183,7 @@ const pillWidth = {};
 function paintWarnings(L, game, sim, time) {
   const heli = sim.heli, warn = heli.warn || NO_WARN;
   active.length = 0;
-  if (heli.alive && !heli.landed && !heli.landing && (heli.pullUp || sinkingIntoGround(heli, game.map))) active.push('pullup');
+  if (heli.alive && !heli.landed && !heli.landing && (heli.pullUp || heli.obstacle || sinkingIntoGround(heli, game.map))) active.push('pullup');
   if (warn.missiles > 0) active.push('missile');
   if (warn.radar > 1) active.push('lock');
   else if (warn.radar > 0) active.push('radar');

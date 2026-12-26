@@ -27,6 +27,7 @@ const SKYLINE_FROM = 0.76, SKYLINE_TO = 0.87;     // the far boxes grow in over 
 const TOWN_FADE_FROM = 0.88;                      // and the buildings go down over the rest of it
 const LOAD_AHEAD_M = 140;             // a tile is filled this far before any of it could show
 const KEEP_BEYOND_M = 260;            // and kept this much farther, so wobbling on a border does nothing
+const EDGE_M = 16;                    // a tree is looked for in the tiles this far round it
 const RESCAN_M = 30;                  // the eye must move this far before the tiles are looked over again
 const RECAST_M = 25;                  // and the circle of shadows this far before its casters are picked again
 const TREE_SHADE_M = 18, TOWN_SHADE_M = 64, SITE_SHADE_M = 60;     // the tallest of each: how long a shadow it can throw
@@ -428,6 +429,51 @@ export function setAssets(lost = []) {
     assetSites.push(site);
   });
   addSites(assetSites);
+}
+
+// ---- what the fighting has changed: burnt-out lots, felled trees, lost landmarks
+
+const shownRuins = new Map(), shownFelled = new Map(), stale = new Set();
+let ruinsMark = 0, felledMark = 0, lostShown = '';
+
+/** Marks for refilling the filled tiles of the town layers (or the tree layers) that a thing at (x, z) is drawn in. */
+function staleAt(x, z, trees) {
+  for (const layer of layers) {
+    if (layer.isTrees !== trees) continue;
+    // (a tree of a wood's lattice may stand just over the line from the tile that plants it)
+    for (let k = 0; k < (trees ? 4 : 1); k++) {
+      const px = x + (trees ? (k & 1 ? EDGE_M : -EDGE_M) : 0), pz = z + (trees ? (k & 2 ? EDGE_M : -EDGE_M) : 0);
+      const tile = layer.tiles.get(tileKey(Math.floor(px / layer.tileM), Math.floor(pz / layer.tileM)));
+      if (tile && tile.filled) stale.add(tile);
+    }
+  }
+}
+/** Brings one list (the state's { mark, list }) to the planter and marks the tiles of whatever came or went. */
+function follow(kept, shown, keyOf, set, trees) {
+  const list = kept ? kept.list : [];
+  const now = new Map();
+  for (let i = 0; i < list.length; i++) now.set(list[i][keyOf], list[i]);
+  for (const [key, entry] of now) if (!shown.has(key)) staleAt(entry.x, entry.z, trees);
+  for (const [key, entry] of shown) if (!now.has(key)) staleAt(entry.x, entry.z, trees);
+  shown.clear();
+  for (const [key, entry] of now) shown.set(key, entry);
+  set(now.keys());
+}
+/**
+ * Shows the land as the state (or a replay's pose) has it: the lots that have burnt out drawn low and black, the
+ * felled trees gone, a lost landmark as its wreck. Costs nothing while nothing has changed; a change refills the
+ * few tiles it stands in at once. A state without these lists (the title's) has none.
+ */
+export function sceneryFollows(state) {
+  const ruins = state.ruins ? state.ruins.mark : 0, felled = state.felled ? state.felled.mark : 0;
+  if (ruins !== ruinsMark) { ruinsMark = ruins; follow(state.ruins, shownRuins, 'lot', planter.setRuins, false); }
+  if (felled !== felledMark) { felledMark = felled; follow(state.felled, shownFelled, 'tree', planter.setFelled, true); }
+  for (const tile of stale) { emptyTile(tile); fillTile(tile); }
+  stale.clear();
+  let lost = '';
+  const assets = state.assets || [];
+  for (let i = 0; i < assets.length; i++) if (assets[i].hp <= 0) lost += assets[i].id + ' ';
+  if (lost !== lostShown) { lostShown = lost; setAssets(lost.split(' ')); }
 }
 
 /** Counts for the report: what stands now. drawCalls counts meshes switched on, before the camera culls any. */

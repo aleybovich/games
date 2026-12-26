@@ -39,7 +39,10 @@ export function newHeli() {
     //   strikeT        seconds since the blades were last in leaves. strikeDmg: the hull that strike has yet to cost.
     //   bumpT          seconds since the wheels last met a roof.
     //   obstacle       what the flight path meets within three seconds, or ''. lookT, calledT: the clocks of that look and its call.
-    causeWhat: '', strikeT: 99, strikeDmg: 0, bumpT: 99, obstacle: '', lookT: 0, calledT: 99,
+    //   canopy         how high the treetops stand over the ground under the helicopter, over a wood or beside
+    //                  trees (0 in the open): air defence counts its floor from there.
+    //   said, saidT    what the crew last called in words, and when (the tone sounds every time).
+    causeWhat: '', strikeT: 99, strikeDmg: 0, bumpT: 99, obstacle: '', lookT: 0, calledT: 99, canopy: 0, said: '', saidT: -99,
   };
 }
 
@@ -94,7 +97,7 @@ export function newState(seed = 1) {
     leaks: 0,           // drones that reached what they came for
     // what the fighting has changed on the ground (model/obstacles.js: wreck). Each is { mark, list }: the mark
     // changes whenever the list does, so the world's solids and the scenery's tiles know when they are stale.
-    ruins: { mark: 0, list: [] },     // lots burnt out: { lot (world.js: lotKey), x, y, z, t }
+    ruins: { mark: 0, list: [] },     // lots burnt out: { lot (world.js: lotKey), x, y, z, h: what is left stands this high, t: when }
     felled: { mark: 0, list: [] },    // trees brought down: { tree, x, y, z }
   };
 }

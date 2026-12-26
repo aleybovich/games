@@ -110,7 +110,7 @@ test('poses between snapshots lie between them, and angles turn the short way', 
     assert.ok(off < 0.05, 'yaw off by ' + off);
   }
   const pose = poseAt(history, 1);
-  assert.deepEqual(Object.keys(pose).sort(), ['ents', 'flares', 'heli', 'shots', 't']);
+  assert.deepEqual(Object.keys(pose).sort(), ['assets', 'ents', 'felled', 'flares', 'heli', 'ruins', 'shots', 't']);
 });
 
 test('a replay pose carries every entity, shot and flare that was there', () => {

@@ -735,6 +735,49 @@ export function burnAt(x, y, z, size, dt) {
   addGlow(x, y + size * 0.4, z, size * 2.2, 10 * between(0.7, 1.1), 4.2, 1);
 }
 
+/**
+ * A building that has burnt out: call every frame while it smokes. power 1 when it has just been hit, falling to
+ * 0 as it burns out; flames while they last.
+ */
+export function smoulderAt(x, y, z, size, power, flames, dt) {
+  burn(x, y, z, size, dt, flames, power);
+  if (flames) addGlow(x, y + size * 0.4, z, size * 2.2, 10 * between(0.7, 1.1), 4.2, 1);
+}
+
+/** Leaves and twigs thrown out of a tree the blades have gone through, or that has come down. */
+function leaves(x, y, z, count, speed) {
+  for (let i = 0; i < count; i++) {
+    randomDirection();
+    const v = speed * between(0.4, 1);
+    // the green of them, falling, and the dust and bark that hangs a moment
+    emitFire(x + ux * 2, y + uy * 1.5, z + uz * 2, ux * v, uy * v * 0.6 + 3, uz * v, between(0.18, 0.4), between(1.2, 2.6), 0.5, 0.9, 0.16, 1.4, 0, GRAVITY_MS2 * 0.5);
+    if (i % 3 === 0) emitSmoke(x + ux * 2, y + uy, z + uz * 2, ux * v * 0.5, uy * v * 0.3 + 1, uz * v * 0.5, between(1.2, 2.4), between(1.2, 2.4), between(0.3, 0.42), 0.45, 1.6, 1.2, 0.3, 0, 1);
+  }
+}
+/** A building coming down on itself: dust rolling out from its foot and going up, and pieces thrown. */
+function collapse(e) {
+  const size = 10;
+  for (let i = 0; i < 34; i++) {
+    const turn = random() * Math.PI * 2, speed = size * between(0.8, 2.6);
+    emitSmoke(e.x + Math.cos(turn) * size, e.y + between(1, 8), e.z + Math.sin(turn) * size, Math.cos(turn) * speed, between(0.5, 4), Math.sin(turn) * speed,
+      size * between(0.5, 0.9), between(4, 8), between(0.3, 0.45), 0.6, 1.6, size * 0.2, 0.8, 0, 1);
+  }
+  for (let i = 0; i < 12; i++) {
+    randomUp(0.5);
+    const speed = between(4, 14);
+    emitSmoke(e.x + ux * size, e.y + 6 + uy * 6, e.z + uz * size, ux * speed, uy * speed + 3, uz * speed, size * between(0.7, 1.1), between(6, 10), between(0.06, 0.16), 0.8, 1.2, size * 0.2, between(2, 4.5), 0.9, 0, 2.4);
+  }
+  throwDebris(e.x, e.y + 5, e.z, 6, 10, 28, true);
+}
+/** The wheels on a roof: grit kicked up from under them. */
+function roofDust(e) {
+  for (let i = 0; i < 14; i++) {
+    const turn = random() * Math.PI * 2, speed = between(3, 9);
+    emitSmoke(e.x + Math.cos(turn) * 2, e.y + 0.3, e.z + Math.sin(turn) * 2, Math.cos(turn) * speed, between(0.3, 1.5), Math.sin(turn) * speed, between(1.2, 2.2), between(1.2, 2.2), between(0.32, 0.44), 0.5, 2, 1.2, 0.3, 0, 1);
+  }
+  sparks(e.x, e.y + 0.3, e.z, 6, 6, 18, true);
+}
+
 /** The damaged helicopter's smoke: thin and grey at `amount` 0.2, thick and black with flame at 1. */
 export function damageSmoke(x, y, z, vx, vy, vz, amount, dt) {
   if (amount <= 0.02) return;
@@ -797,6 +840,10 @@ export function simEvent(event) {
   else if (event.type === 'explode') explode(event);
   else if (event.type === 'flare') throwFlare(event);
   else if (event.type === 'launch') launch(event);
+  else if (event.type === 'ruin') collapse(event);
+  else if (event.type === 'rotorstrike') leaves(event.x, event.y, event.z, 26, 16);
+  else if (event.type === 'felled') leaves(event.x, event.y + 6, event.z, 40, 11);
+  else if (event.type === 'bump') roofDust(event);
 }
 
 function updateLight(dt, flare) {

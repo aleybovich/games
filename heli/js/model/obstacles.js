@@ -4,7 +4,8 @@
 // answer comes from the state and the map, never from what has been drawn.
 import { HELI, SOLID } from './config.js';
 import { worldOf, lotKey, TALLEST_M } from './world.js';
-import { ballTouches, discTouches, lineEnters, planDistance, HARD, CROWN, TRUNK } from './solids.js';
+import { RUIN_SHARE } from './town-hull.js';
+import { ballTouches, discTouches, planDistance, holds, HARD, CROWN } from './solids.js';
 
 // ---- the helicopter's shape: balls along the fuselage and the tail, and the rotor's disc. Each ball is
 // [metres ahead of the rotor mast, metres above the helicopter's own height (heli.y), radius].
@@ -15,6 +16,7 @@ export const BODY = [
 export const ROTOR_UP_M = 1.82;       // the disc's middle over heli.y
 export const ROTOR_HALF_THICK_M = 0.3;
 const BELLY_M = 1.5;                  // the fuselage's underside under heli.y
+const HIGH_AGL_M = 95, HIGH_SLACK_M = 20;   // above this over the ground (less the slack, for ground that rises) no roof or tree is in question
 const REACH_M = 13;                   // nothing of the helicopter is further than this from heli.x, heli.z
 const found = [];
 
@@ -51,6 +53,9 @@ export function heliContact(state, map) {
   if (heli.y - ground > TALLEST_M + 10) return contact;
   const world = worldOf(map);
   const x = heli.x, y = heli.y, z = heli.z;
+  // well over the roofs and the trees only a mast, a chimney or a cooling tower reaches: the world looks those up
+  // without working the towns out
+  if (y - ground > HIGH_AGL_M && world.topIn(state, x, z, REACH_M, y - ground - HIGH_SLACK_M) < y - 8) return contact;
   world.near(state, x, z, REACH_M, found, true);
   const fast = Math.hypot(heli.speed, heli.vs) > SOLID.CROWN_CRASH_MS;
   let leaves = null;
@@ -129,7 +134,9 @@ export function wreck(state, solid, strikeAsset = null) {
   const own = solid ? solid.own : null;
   if (!own) return '';
   if (own.lot) {
-    if (addTo(state, 'ruins', { lot: own.lot, x: own.x, y: own.y, z: own.z, t: state.t }, 'lot', SOLID.RUINS_KEPT)) {
+    // (h: how high what is left of it stands, where its fire is seen)
+    const h = Math.max(3, (solid.y1 - own.y) * RUIN_SHARE);
+    if (addTo(state, 'ruins', { lot: own.lot, x: own.x, y: own.y, z: own.z, h, t: state.t }, 'lot', SOLID.RUINS_KEPT)) {
       state.events.push({ type: 'ruin', x: own.x, y: own.y, z: own.z, what: solid.what });
     }
     return 'lot';
@@ -169,42 +176,168 @@ export function hitAsset(state, id, hp) {
   return null;
 }
 
+/**
+ * A warhead went off at (x, y, z): every building with a wall within `reachM` of it burns out, and a tree that
+ * close falls. (A landmark is not hurt here: what costs it is a drone on its mark, model/air-ai.js.)
+ */
+export function blastSolids(state, map, x, y, z, reachM) {
+  if (y - map.heightAt(x, z) > TALLEST_M + reachM) return;
+  const world = worldOf(map);
+  world.near(state, x, z, reachM, found, true);
+  // (wreck changes the lists the world answers from, so what it found is gone over first)
+  let n = 0;
+  for (let i = 0; i < found.length; i++) {
+    const s = found[i];
+    if (!s.own || s.own.asset || y > s.y1 + reachM || y < s.y0 - reachM) continue;
+    if (planDistance(s, x, z) <= (s.own.tree ? reachM * 0.5 : reachM)) struck[n++] = s;
+  }
+  for (let i = 0; i < n; i++) { wreck(state, struck[i]); struck[i] = null; }
+}
+const struck = [];
+/** How far a warhead of `kg` burns buildings out round where it went off. */
+export const ruinReachM = kg => Math.min(SOLID.RUIN_MOST_M, SOLID.RUIN_LEAST_M + Math.sqrt(Math.max(0, kg)));
+
+// ---- walls in the way
+
+/**
+ * The first wall on the straight way from a to b: { t: the share of the way, solid } (the world's own object: use
+ * it before asking again), or null. Leaves do not count.
+ */
+export function wallOnWay(state, map, ax, ay, az, bx, by, bz) {
+  return worldOf(map).firstHit(state, ax, ay, az, bx, by, bz);
+}
+/**
+ * True when neither the ground nor a wall stands between the helicopter's end of a line and the other. Walls
+ * count within SOLID.SIGHT_M of the helicopter (a wall hides what is behind it from close by; kilometres off it is
+ * a speck that hides nothing worth the looking), and a wall that the far end itself stands in or against does not
+ * hide it.
+ */
+export function clearSight(state, map, ax, ay, az, bx, by, bz) {
+  if (!map.lineOfSight(ax, ay, az, bx, by, bz)) return false;
+  const heli = state.heli;
+  // from the helicopter's end outward
+  const flip = Math.abs(bx - heli.x) + Math.abs(bz - heli.z) < Math.abs(ax - heli.x) + Math.abs(az - heli.z);
+  const x0 = flip ? bx : ax, y0 = flip ? by : ay, z0 = flip ? bz : az;
+  const x1 = flip ? ax : bx, y1 = flip ? ay : by, z1 = flip ? az : bz;
+  const range = Math.hypot(x1 - x0, z1 - z0);
+  let share = range > SOLID.SIGHT_M ? SOLID.SIGHT_M / range : 1;
+  // nothing stands higher than TALLEST_M over the ground: a line that climbs is only looked along while it is low
+  const low = Math.min(y0, y1) - Math.min(map.heightAt(x0, z0), map.heightAt(x1, z1));
+  if (low > TALLEST_M + SOLID.GROUND_SWELL_M) return true;
+  const rise = Math.abs(y1 - y0);
+  if (rise > 1) share = Math.min(share, Math.max(0, (TALLEST_M + SOLID.GROUND_SWELL_M - low) / rise));
+  if (y1 < y0 && share < 1) {
+    // (the low end is the far one: look along the low part from there)
+    const hit = worldOf(map).firstHit(state, x1, y1, z1, x1 + (x0 - x1) * share, y1 + (y0 - y1) * share, z1 + (z0 - z1) * share);
+    return !hit || holds(hit.solid, x1, y1, z1, SOLID.AGAINST_M);
+  }
+  const hit = worldOf(map).firstHit(state, x0, y0, z0, x0 + (x1 - x0) * share, y0 + (y1 - y0) * share, z0 + (z1 - z0) * share);
+  return !hit || holds(hit.solid, x1, y1, z1, SOLID.AGAINST_M);
+}
+
+/**
+ * How high the treetops stand over the ground under the helicopter: the canopy of the wood it is over, or the
+ * tallest tree within SOLID.TREETOPS_M of it; 0 in the open. Leaves are clutter as the ground is, so air defence
+ * counts its floor from there (a helicopter made to climb over a belt of trees is not thereby in plain sight).
+ */
+export function treetops(state, map) {
+  const heli = state.heli;
+  if (heli.agl > SOLID.TREETOPS_BELOW_AGL_M) return 0;
+  const world = worldOf(map), ground = map.heightAt(heli.x, heli.z);
+  let top = world.woodTopAt(heli.x, heli.z);
+  world.near(state, heli.x, heli.z, SOLID.TREETOPS_M, found, true);
+  for (let i = 0; i < found.length; i++) if (found[i].soft === CROWN && found[i].y1 - ground > top) top = found[i].y1 - ground;
+  return top;
+}
+
 // ---- looking ahead
 
 /**
- * What the helicopter's path meets within SOLID.WARN_S at the speed and climb it has now: the name of the thing
- * ('a nine-storey block', 'a tree', 'the trees'), or '' when the way is clear.
+ * Where along the straight way from (ax, az) to (bx, bz) something `wide` metres to either side first comes within
+ * reach of a solid, as a share of the way: sweep.in (and sweep.out, where it is clear of it again). False when it
+ * passes clear. In plan only: the caller holds the heights against each other.
+ */
+function sweeps(s, ax, az, bx, bz, wide) {
+  const dx = bx - ax, dz = bz - az;
+  if (s.round) {
+    // the nearest the middle line comes to the solid's axis
+    const length2 = dx * dx + dz * dz || 1e-9, reach = s.r + wide;
+    const along = ((s.x - ax) * dx + (s.z - az) * dz) / length2;
+    const px = ax + dx * along - s.x, pz = az + dz * along - s.z;
+    const off2 = px * px + pz * pz;
+    if (off2 > reach * reach) return false;
+    const half = Math.sqrt((reach * reach - off2) / length2);
+    sweep.in = along - half; sweep.out = along + half;
+  } else {
+    // in the box's own axes, against the box grown by the width
+    const rx = ax - s.x, rz = az - s.z;
+    const lx = rx * s.cos - rz * s.sin, lz = rx * s.sin + rz * s.cos;
+    const mx = dx * s.cos - dz * s.sin, mz = dx * s.sin + dz * s.cos;
+    let t0 = -Infinity, t1 = Infinity;
+    for (let axis = 0; axis < 2; axis++) {
+      const from = axis ? lz : lx, move = axis ? mz : mx, half = (axis ? s.hz : s.hx) + wide;
+      if (Math.abs(move) < 1e-9) {
+        if (Math.abs(from) > half) return false;
+        continue;
+      }
+      const a = (-half - from) / move, b = (half - from) / move;
+      t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b));
+    }
+    if (t0 > t1) return false;
+    sweep.in = t0; sweep.out = t1;
+  }
+  return sweep.out >= 0 && sweep.in <= 1;
+}
+const sweep = { in: 0, out: 0 };
+
+/**
+ * What the helicopter meets within SOLID.WARN_S if it flies on as it flies now (its heading, its speed, its climb):
+ * the name of the thing ('a nine-storey block', 'a tree', 'the trees'), or '' when the way is clear. The whole
+ * helicopter is swept along the way: the width of its rotor, from its belly to its blades, with a little to spare.
  */
 export function obstacleAhead(state, map) {
   const heli = state.heli;
   const speed = heli.speed;
   if (speed < SOLID.WARN_MIN_MS) return '';
   const ground = map.heightAt(heli.x, heli.z);
-  if (heli.y - ground > TALLEST_M + 10) return '';
+  if (heli.y - ground > TALLEST_M + 10 + Math.max(0, -heli.vs) * SOLID.WARN_S) return '';
   const world = worldOf(map);
   const fx = Math.sin(heli.yaw), fz = -Math.cos(heli.yaw), reach = speed * SOLID.WARN_S;
-  const bx = heli.x + fx * reach, bz = heli.z + fz * reach;
+  const bx = heli.x + fx * reach, bz = heli.z + fz * reach, rise = heli.vs * SOLID.WARN_S;
+  const wide = HELI.ROTOR_RADIUS_M + SOLID.WARN_SPARE_M;
+  const lowest = heli.y + Math.min(0, rise);
+  if (lowest - ground > HIGH_AGL_M && world.topIn(state, (heli.x + bx) / 2, (heli.z + bz) / 2, reach / 2 + wide, lowest - ground - HIGH_SLACK_M) < lowest - 8) return '';
+  // how far under and over its own height the helicopter reaches as it is tilted now (nose down, the nose is low
+  // and the blades' front edge too; their back edge is high)
+  const tilt = Math.sin(heli.pitch), lean = HELI.ROTOR_RADIUS_M * Math.max(Math.abs(tilt), Math.abs(Math.sin(heli.roll)));
+  let under = ROTOR_HALF_THICK_M - ROTOR_UP_M + lean;
+  for (let i = 0; i < BODY.length; i++) under = Math.max(under, BODY[i][2] - BODY[i][1] - BODY[i][0] * tilt);
+  under += SOLID.WARN_SPARE_M;
+  const over = ROTOR_UP_M + lean + SOLID.WARN_SPARE_M;
   let what = '', first = 2;
-  // two lines: the rotor's height and the belly's (a wall is met by either; a roof passed close under by neither)
-  for (const up of [ROTOR_UP_M, -BELLY_M]) {
-    const hit = world.firstHit(state, heli.x, heli.y + up, heli.z, bx, heli.y + up + heli.vs * SOLID.WARN_S, bz);
-    if (hit && hit.t < first) { first = hit.t; what = hit.solid.what; }
-  }
-  // single trees along the way, and the canopy of a wood
-  world.near(state, (heli.x + bx) / 2, (heli.z + bz) / 2, reach / 2 + HELI.ROTOR_RADIUS_M, found, true);
+  world.near(state, (heli.x + bx) / 2, (heli.z + bz) / 2, reach / 2 + wide, found, true);
   for (let i = 0; i < found.length; i++) {
     const s = found[i];
-    if (s.soft === HARD) continue;
-    const at = lineEnters(s, heli.x, heli.y, heli.z, bx, heli.y + heli.vs * SOLID.WARN_S, bz);
-    if (at >= 0 && at < first) { first = at; what = 'a tree'; }
+    if (!sweeps(s, heli.x, heli.z, bx, bz, wide)) continue;
+    const t0 = Math.max(0, sweep.in), t1 = Math.min(1, sweep.out);
+    if (t0 >= first) continue;
+    // the helicopter's heights while it is abreast of the thing, against the thing's
+    const y0 = heli.y + rise * t0, y1 = heli.y + rise * t1;
+    if (Math.min(y0, y1) - under > s.y1 || Math.max(y0, y1) + over < s.y0) continue;
+    first = t0;
+    what = s.what;
   }
-  for (let k = 1; k <= 3 && what === ''; k++) {
-    const t = k / 3, px = heli.x + fx * reach * t, pz = heli.z + fz * reach * t;
+  // the canopy of a wood
+  for (let k = 1; k <= WOOD_LOOKS; k++) {
+    const t = k / WOOD_LOOKS;
+    if (t >= first) break;
+    const px = heli.x + fx * reach * t, pz = heli.z + fz * reach * t;
     const top = world.woodTopAt(px, pz);
-    if (top > 0 && heli.y - BELLY_M + heli.vs * SOLID.WARN_S * t < map.heightAt(px, pz) + top) what = 'the trees';
+    if (top > 0 && heli.y + rise * t - under < map.heightAt(px, pz) + top) { what = 'the trees'; break; }
   }
   return what;
 }
+const WOOD_LOOKS = 8;
 
 /**
  * How high over the ground under it the helicopter must be to pass SOLID.AUTOLAND_OVER_M over everything that

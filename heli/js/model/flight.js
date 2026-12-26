@@ -9,7 +9,8 @@ import { HELI, LOAD, BASE, FLIGHT, AUTOLAND, SOLID } from './config.js';
 import { HALF_W_M, HALF_H_M } from './geo.js';
 import { clamp, lerp, angleDelta } from './rng.js';
 import { hurtHeli, headingOf } from './weapons.js';
-import { heliContact, wreck, hitAsset, obstacleAhead, clearAgl, CRASH, STRIKE, BUMP } from './obstacles.js';
+import { worldOf } from './world.js';
+import { heliContact, wreck, hitAsset, obstacleAhead, clearAgl, treetops, CRASH, STRIKE, BUMP } from './obstacles.js';
 
 const TWO_PI = Math.PI * 2;
 const DEG = Math.PI / 180;
@@ -75,6 +76,11 @@ function meetSolids(state, map, dt) {
   const heli = state.heli;
   heli.strikeT += dt;
   heli.bumpT += dt;
+  // (the ground ahead is got ready a piece a step, so that crossing into new ground costs no single step much)
+  if (heli.agl < WARM_BELOW_AGL_M) {
+    const fx = Math.sin(heli.yaw) * heli.speed * WARM_AHEAD_S, fz = -Math.cos(heli.yaw) * heli.speed * WARM_AHEAD_S;
+    worldOf(map).warm(heli.x, heli.z, heli.x + fx, heli.z + fz, true);
+  }
   const met = heliContact(state, map);
   if (met.what === CRASH) {
     heli.causeWhat = met.cause;
@@ -115,6 +121,7 @@ function meetSolids(state, map, dt) {
   }
   return false;
 }
+const WARM_BELOW_AGL_M = 160, WARM_AHEAD_S = 5;   // see meetSolids
 const STRIKE_LUMP = 3.5;              // a strike's damage is dealt in lumps of this, so each is one blow and one burst of leaves
 
 /** The obstacle call: the path as flown meets something within SOLID.WARN_S. heli.obstacle names it while it does. */
@@ -124,11 +131,19 @@ function watchAhead(state, map, dt) {
   heli.calledT += dt;
   if (heli.lookT < SOLID.WARN_EVERY_S) return;
   heli.lookT = 0;
+  heli.canopy = treetops(state, map);
   const what = heli.landing ? '' : obstacleAhead(state, map);
-  if (what && (heli.calledT > SOLID.WARN_AGAIN_S || (!heli.obstacle && heli.calledT > 1.5))) {
+  // called when something new comes up, and again while it stays ahead; the tone every time, the words when they
+  // have not just been said (low over the fields there is a belt of trees every few hundred metres)
+  const fresh = what !== heli.said || !heli.obstacle;
+  if (what && (heli.calledT > SOLID.WARN_AGAIN_S || (fresh && heli.calledT > SOLID.WARN_NEW_S))) {
     heli.calledT = 0;
     state.events.push({ type: 'warn', kind: 'pullup' });
-    state.events.push({ type: 'radio', from: 'crew', urgent: true, text: 'Obstacle ahead: ' + what + '. Pull up!' });
+    if (what !== heli.said || state.t - heli.saidT > SOLID.WARN_WORDS_S) {
+      heli.saidT = state.t;
+      state.events.push({ type: 'radio', from: 'crew', urgent: true, text: 'Obstacle ahead: ' + what + '. Pull up!' });
+    }
+    heli.said = what;
   }
   heli.obstacle = what;
 }

@@ -337,13 +337,25 @@ export const SOLID = {
   ROOF_LEAST_M: 3,               // a top narrower than twice this is not a roof (a chimney, an aerial)
   ROOF_BAND_M: 1.0,              // the wheels are "on" a roof within this of its top
   WARN_S: 3,                     // an obstacle is called when the flight path meets it within this long
+  WARN_SPARE_M: 1.5,             // with this much to spare round the helicopter
   WARN_MIN_MS: 10,               // (not below this speed: hovering among things is the pilot's business)
   WARN_EVERY_S: 0.1,             // how often the path is looked along
-  WARN_AGAIN_S: 5,               // the same call is not repeated sooner than this
+  WARN_AGAIN_S: 5,               // the call for a thing that stays ahead is not repeated sooner than this
+  WARN_NEW_S: 1,                 // and a new thing is not called sooner than this after the last call
+  WARN_WORDS_S: 20,              // nor the same thing named in words sooner than this (the tone sounds each time)
+  TREETOPS_M: 35,                // trees within this are clutter to a radar: its floor is counted from their tops
+  TREETOPS_BELOW_AGL_M: 80,      // (asked only this low)
   HEAVY_HIT_HP: 1,               // what a helicopter flying into a landmark costs it: one heavy hit, as a drone's
   RUINS_KEPT: 60,                // burnt-out lots remembered (the oldest is rebuilt when there are more)
   FELLED_KEPT: 120,              // and felled trees
-  SIGHT_M: 3000,                 // walls hide and stop things within this of the helicopter (see obstacles.js)
+  SIGHT_M: 3000,                 // a wall hides what is behind it within this of the helicopter (see obstacles.js)
+  GROUND_SWELL_M: 60,            // (how much the ground may rise along such a line: above that and the tallest mast, nothing is asked)
+  AGAINST_M: 4,                  // a unit this close to a wall is not hidden by that wall
+  RUIN_LEAST_M: 4,               // a warhead burns out the buildings within this of it, and a metre more for the
+  RUIN_MOST_M: 15,               // square root of each kilogram it carries, up to this
+  SHOT_RUIN_M: 5,                // (a rocket or a missile: what it burns out round where it lands)
+  WRECK_RUIN_M: 6,               // (an aircraft shot down)
+  SPAWN_CLEAR_M: 10,             // a unit is not stood nearer a wall than this
   DRONE_LOOK_S: 4,               // an aircraft keeps above what stands on its path this far ahead
   DRONE_OVER_M: 25,              // by this much
   DRONE_LOOK_M: 45,              // half the width of the path it looks along

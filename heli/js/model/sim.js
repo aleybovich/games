@@ -4,6 +4,7 @@
 //
 // Also here: the small read-only helpers the screens need (the map, the HUD), so that they never reach into
 // the rules themselves.
+import { worldOf } from './world.js';
 import { HELI, QUIET_RANGE_M } from './config.js';
 import { newState } from './state.js';
 import { BASES, ASSETS } from './places.js';
@@ -52,6 +53,8 @@ export function createSim(map, missionId, options = {}) {
   heli.autoTarget = state.options.aim === 'full';
   setupMission(state, map, missionId);
   sweepAll(state, map);
+  // the world of solid things is made, and the ground round the pad worked out, before the first step is flown
+  worldOf(map).near(state, heli.x, heli.z, 100, [], true);
   return state;
 }
 

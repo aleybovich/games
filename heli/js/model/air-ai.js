@@ -1,8 +1,9 @@
 // Enemy aircraft: strike drones and cruise missiles flying their routes and diving on what they came for, the
 // armed Geran's rear-facing missile, Lancets hunting a base, the Orlan that calls a missile strike, and the Ka-52. Pure.
-import { AIR, DRONE, DRONE_FLIGHT, KA52, BASE, DEFENCE } from './config.js';
+import { AIR, DRONE, DRONE_FLIGHT, KA52, BASE, DEFENCE, SOLID } from './config.js';
 import { clamp, angleDelta, approach } from './rng.js';
 import { hurtHeli, launchAtHeli, enemyGun, headingOf } from './weapons.js';
+import { clearSight, hitAsset, blastSolids, ruinReachM } from './obstacles.js';
 
 const G_MS2 = 9.81;
 const TWO_PI = Math.PI * 2;
@@ -103,8 +104,10 @@ function strikeHome(state, map, ent, spec) {
   const onMark = Math.hypot(ent.ai.gx - ent.x, ent.ai.gz - ent.z) < DRONE_FLIGHT.ASSET_HIT_M;
   const asset = onMark ? assetOfGoal(state, ent) : null;
   state.events.push({ type: 'impact', asset: onMark ? ent.goalAsset : '', x: ent.x, y: ent.y, z: ent.z });
+  // the houses it came down among burn, whatever it was sent for
+  if (spec.warheadKg > 0) blastSolids(state, map, ent.x, ent.y, ent.z, ruinReachM(spec.warheadKg));
   if (!asset || spec.warheadKg <= 0) return;
-  asset.hp = Math.max(0, asset.hp - 1);
+  hitAsset(state, asset.id, SOLID.HEAVY_HIT_HP);
   state.leaks += 1;
   for (let i = 0; i < state.groups.length; i++) if (state.groups[i].id === ent.group) state.groups[i].leaked += 1;
   state.events.push({ type: 'radio', from: 'control', text: 'Control: one got through to ' + asset.name + '.' });
@@ -262,7 +265,7 @@ function gunshipLooks(state, map, ent, range, dt) {
   ai.lookT = (ai.lookT || 0) - dt;
   if (ai.lookT > 0) return;
   ai.lookT = KA52.LOOK_EVERY_S;
-  ai.sees = heli.alive && range < KA52.DETECT_M && map.lineOfSight(ent.x, ent.y, ent.z, heli.x, heli.y, heli.z);
+  ai.sees = heli.alive && range < KA52.DETECT_M && clearSight(state, map, ent.x, ent.y, ent.z, heli.x, heli.y, heli.z);
 }
 function gunshipAttack(state, map, ent, spec, range, dt) {
   const ai = ent.ai, heli = state.heli;

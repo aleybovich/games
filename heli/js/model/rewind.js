@@ -92,7 +92,7 @@ function shotPose(a, b, share, ahead) {
   return pose;
 }
 /**
- * What to draw at simulation time t: { t, heli, ents, shots, flares }, interpolated between the two snapshots
+ * What to draw at simulation time t: { t, heli, ents, shots, flares, ruins, felled, assets }, interpolated between the two snapshots
  * round t (angles the short way round). Only what drawing needs; it is not a state to fly on from.
  */
 export function poseAt(history, t) {
@@ -105,6 +105,10 @@ export function poseAt(history, t) {
   const share = gap > 0 ? Math.min(1, Math.max(0, (t - from.time) / gap)) : 0;
   const ahead = share * gap;
   const pose = { t: from.time + ahead, heli: heliPose(from.state.heli, to.state.heli, share), ents: [], shots: [], flares: [] };
+  // the land as it stood then: what had burnt, what had fallen, which landmarks were left (the scenery follows these)
+  pose.ruins = from.state.ruins;
+  pose.felled = from.state.felled;
+  pose.assets = from.state.assets;
   for (const ent of from.state.ents) {
     const later = to.byId.get(ent.id);
     if (later || share < 0.5) pose.ents.push(entPose(ent, later || ent, share));
