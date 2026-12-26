@@ -19,7 +19,7 @@ import { useThreeInNode } from '../harness/three-cache.mjs';
 import { realMap } from './real-map.mjs';
 import { cornersOf, cornersOutside, topsInAir, brief, OPEN_TOLERANCE_M } from './solid-check.mjs';
 import { quietSim } from './solid-find.mjs';
-import { createSim, MISSIONS } from '../../js/model/sim.js';
+import { createSim, readySortie, MISSIONS } from '../../js/model/sim.js';
 import { heliContact } from '../../js/model/obstacles.js';
 import { HALF_W_M, HALF_H_M } from '../../js/model/geo.js';
 import { HELI } from '../../js/model/config.js';
@@ -28,7 +28,7 @@ import { SPEC, KIND_COUNT } from '../../js/model/town.js';
 import { HULL_TOLERANCE_M, NOT_SOLID_BELOW_M } from '../../js/model/town-hull.js';
 import { holds, CROWN } from '../../js/model/solids.js';
 import { createStreets } from '../../js/model/streets.js';
-import { worldOf, lotKey } from '../../js/model/world.js';
+import { worldOf, createWorld, lotKey } from '../../js/model/world.js';
 import { TREE_REACH, TREE_TOP, TREE_SUNK_M, LANE_HALF_M, TREE_MOST_H, WOOD_STEP_M } from '../../js/model/plants.js';
 import { TOWNS, BASES, ASSETS } from '../../js/model/places.js';
 
@@ -386,5 +386,32 @@ test('a burnt-out block is burnt out on the far skyline too: as low as the simul
   assert.ok(left < standing, 'the simulation has it lower too');
   const box = after.find((one, i) => one.h !== whole[i].h && Math.hypot(one.x - tall.x, one.z - tall.z) < 1);
   assert.ok(box && Math.abs(lot.y + box.h - left) < 8, `the box stands ${(lot.y + (box ? box.h : 0) - left).toFixed(1)} m off what is left`);
+});
+
+test('the ground of a sortie can be made ready a piece at a time while the briefing is read: starting then waits for nothing, and nothing is changed by it', () => {
+  // a world of its own, so that nothing is ready yet
+  const fresh = createWorld(map);
+  const state = createSim(map, 'odesa-night', { seed: 4, ready: false });
+  const heli = state.heli, port = state.assets.find(asset => asset.id === 'odesa-port');
+  let calls = 0, pieces = 0;
+  for (; calls < 2000; calls++) {
+    const made = fresh.prepare(heli.x, heli.z, port.x, port.z, 2);
+    assert.ok(made <= 2, 'never more in a call than was asked for');
+    pieces += made;
+    if (made < 2) break;
+  }
+  assert.ok(pieces > 10 && calls >= pieces / 2 - 1, `it took its time over it (${pieces} pieces in ${calls + 1} calls)`);
+  assert.equal(fresh.prepare(heli.x, heli.z, port.x, port.z), 0, 'and then all of it was ready');
+  // the game's way of doing it, a piece a call, for every mission: afterwards a sortie that starts has its ground
+  for (const mission of MISSIONS) {
+    let guard = 0;
+    while (readySortie(map, mission.id, 1) > 0) assert.ok(++guard < 2000, mission.id);
+    const started = createSim(map, mission.id, { seed: 9, ready: false });
+    const before = sim.kept();
+    for (let k = 0; k < 8; k++) sim.near(started, started.heli.x + Math.sin(k) * 700, started.heli.z + Math.cos(k) * 700, 60, [], true);
+    assert.deepEqual(sim.kept(), before, `${mission.id}: the ground within 700 m of the pad was ready`);
+    // and a sortie is the same sortie whichever way its ground was made ready
+    assert.deepEqual(JSON.parse(JSON.stringify(started)), JSON.parse(JSON.stringify(createSim(map, mission.id, { seed: 9 }))), mission.id);
+  }
 });
 

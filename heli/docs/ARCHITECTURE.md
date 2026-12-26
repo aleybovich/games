@@ -378,9 +378,14 @@ time something low comes near and kept; with no more room the eighth asked about
 helicopter's contact test takes a few µs a step low over a city and the look ahead some tens of
 µs, ten times a second (measured in Node; the test prints it). Working out a new piece is 0.3 to
 1 ms as a rule and up to 8 ms, so `world.warm` does one piece a step, 7 s ahead of a low
-helicopter, instead of all of them on arrival, and `createSim` has `world.prepare` work out the
-ground round the pad and along the first of the way out before the first step (20 to 160 ms of
-the loading screen's time).
+helicopter, instead of all of them on arrival. The ground a sortie starts over (round the pad and
+along the first of the way out: `world.prepare`) is ready before its first step. `createSim` sees
+to that by itself (tens of milliseconds); the game does not let it: the simulation's world and
+its list of tall things are made on the loading screen (`sim.js: readyWorld`, a tenth of a
+second), a mission's ground a few milliseconds a frame while its briefing is read (`flow.js:
+readyGround` calling `readySortie`), and Fly then starts in about a millisecond (`createSim` with
+`ready: false`). Tapped before the ground is done, the rest is worked out over the first frames
+of the flight.
 
 ## 6. The bus
 

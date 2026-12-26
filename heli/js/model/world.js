@@ -325,19 +325,20 @@ export function createWorld(map, { streets = null, bases = BASES, assets = ASSET
   /**
    * Before a sortie, while the game is still loading: works out the ground round the start (x, z) and along the
    * first of the way to (ax, az), buildings and trees, so that the first minute of flying finds it ready and the
-   * code that works it out has been run. Changes no answer. Returns how many pieces it worked out.
+   * code that works it out has been run. Changes no answer. Returns how many pieces it worked out: at most `most`
+   * a call, so that a caller with a frame to keep can do it a little at a time (less than `most`: all is ready).
    */
-  function prepare(x, z, ax, az) {
+  function prepare(x, z, ax, az, most = Infinity) {
     const far = Math.hypot(ax - x, az - z), leg = Math.min(far, READY_LEG_M);
     const ux = far > 1 ? (ax - x) / far : 0, uz = far > 1 ? (az - z) / far : 0;
     // (never more than half of what is kept: what is worked out here must not push itself out again)
     const made = [0, 0];
-    const cell = (which, grid, done, need, most, sizeM, reachM, px, pz) => {
+    const cell = (which, grid, done, need, kept, sizeM, reachM, px, pz) => {
       const ci = Math.floor(px / sizeM), cj = Math.floor(pz / sizeM), key = cellKey(ci, cj);
       // (what is there already counts as asked for now, or the room for the rest would be made of it)
       if (done.has(key)) { done.set(key, stamp); return; }
-      if (made[which] >= most >> 1) return;
-      makeRoom(grid, done, most, sizeM, reachM);
+      if (made[which] >= kept >> 1 || made[0] + made[1] >= most) return;
+      makeRoom(grid, done, kept, sizeM, reachM);
       need(ci, cj);
       made[which]++;
     };
