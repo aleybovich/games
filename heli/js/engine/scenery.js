@@ -21,7 +21,7 @@ import { WOOD_STEP_M } from '../model/plants.js';
 import { makeSceneryMaterial } from './scenery-shader.js';
 import { treeGeometry, farTreeGeometry, TREE_FAR_COLOR, TREE_HALF_WIDTH } from './scenery-geo.js';
 import { buildingGeometries } from './scenery-town.js';
-import { shapeGeometry, shapeLook, shapeCount, lookOf } from './scenery-parts.js';
+import { shapeGeometry, shadeGeometry, shapeLook, shapeCount, lookOf } from './scenery-parts.js';
 import { createPlanter, makeBatch, MODEL_FROM } from './scenery-plant.js';
 import { createModelRing } from './scenery-near.js';
 import { bodyGeometry } from './scenery-bodies.js';
@@ -39,15 +39,15 @@ import { TREE_KINDS as FLORA_KINDS, TREE_HALF_WIDTH as FLORA_HALF_WIDTH, TREE_LE
 // The designer's trees: fineM, their fine parts are drawn this near the eye; bodyM, their distant form (the body)
 // this near; from there to nearM each tree is its hull (a spare one its lump), and beyond nearM a wood is clumps, on a
 // grid of clumpStepM of their own: closer than the plain trees' and wide enough to close up.
-// modelsM: the town's buildings are the owner's models this near (thousands of triangles each, tens of thousands for a
-// big block: the first thing to turn down; scenery-near.js); beyond, and for the shadows, each is a plain body in the
-// same colours as far as bodiesM, and the tall and the big ones as far as skylineM. townM: with Buildings: Plain,
+// modelsM: the town's buildings are the owner's models this near (scenery-near.js), or as near as MODELS_NEAR_M with
+// Settings > Detail distance: Near (setDetailDistance); beyond, each is a plain body in the same colours as far as bodiesM, and the tall and the big ones as far as skylineM. townM: with Buildings: Plain,
 // their plain shapes are drawn this near.
 // cropM: a field's plants are drawn this near the eye, wholeM: and this near as the designer has them (scenery-crops.js).
 const QUALITY = {
-  high: { closeM: 190, nearM: 900, farM: 3000, townM: 1200, modelsM: 450, bodiesM: 1900, skylineM: 5200, farWoodStepM: 28, spareM: 0, fineM: 110, bodyM: 400, clumpStepM: 26, cropM: 120, wholeM: 36 },
-  low: { closeM: 0, nearM: 500, farM: 1600, townM: 700, modelsM: 250, bodiesM: 1200, skylineM: 2600, farWoodStepM: 38, spareM: 250, fineM: 80, bodyM: 250, clumpStepM: 27, cropM: 90, wholeM: 29 },
+  high: { closeM: 190, nearM: 900, farM: 3000, townM: 1200, modelsM: 1200, bodiesM: 1900, skylineM: 5200, farWoodStepM: 28, spareM: 0, fineM: 110, bodyM: 400, clumpStepM: 26, cropM: 120, wholeM: 36 },
+  low: { closeM: 0, nearM: 500, farM: 1600, townM: 700, modelsM: 700, bodiesM: 1200, skylineM: 2600, farWoodStepM: 38, spareM: 250, fineM: 80, bodyM: 250, clumpStepM: 27, cropM: 90, wholeM: 29 },
 };
+const MODELS_NEAR_M = 250;             // Settings > Detail distance: Near
 const FADE_FROM = 0.85;               // a layer's things shrink away over the last 15% of its range
 const HANDOVER_FROM = 0.80, HANDOVER_TO = 0.93;   // the coarser form grows in over this stretch of the finer one's range
 // A building and its far box are the same walls: the box is full height (inside the building, out of sight) before
@@ -94,6 +94,7 @@ let floraOn = true;                   // Plants: Detailed (the designer's trees)
 let treeLayers = null, plainLayers = null, floraLayers = null;      // the tree layers in use, and each set once it has been built
 let bodyRing = null, fineRing = null;  // the designer's trees round the eye: their bodies, and nearer the fine parts of the same trees
 let crops = null, cropLayer = null;   // the plants of the fields, and the layer their tiles are in
+let farDetail = true;                 // Detail distance: Far (as far as spec.modelsM) or Near
 let detailed = true;                  // town buildings as the owner's models (false: as the plain shapes)
 const layers = [];
 const queue = [];                     // tiles waiting to be filled
@@ -499,8 +500,8 @@ function buildLayers() {
   const walls = makeSceneryMaterial({ facade: true, town: true, sinkOnly: true, ...lit, fade: [-2, -1, townM * TOWN_FADE_FROM, townM] });
   const pools = buildingGeometries().map(geometry => makePool(geometry, walls, TILE_M)), body = bodyGeometry();
   if (pools.length !== MODEL_FROM) throw new Error('the plain shapes are not one a kind');
-  layers.push(makeLayer('town', TILE_M, townM, pools, fillTown, false, false));
-  modelRing = createModelRing({ scene: gfx.scene, planter, batch, geometryOf: shapeGeometry, materialOf: modelMaterial, rangeM: spec.modelsM });
+  layers.push(makeLayer('town', TILE_M, townM, pools, fillTown, false, true));
+  modelRing = createModelRing({ scene: gfx.scene, planter, batch, geometryOf: shapeGeometry, materialOf: modelMaterial, shadeOf: shadeGeometry, rangeM: modelsReach() });
   modelRing.show(detailed);
   bodyLook = makeSceneryMaterial({ facade: true, skyline: true, bodies: true, sinkOnly: true, ...lit, fade: [0, 1, bodiesM * TOWN_FADE_FROM, bodiesM] });
   handOver();
@@ -512,8 +513,9 @@ function buildLayers() {
 
 let modelRing = null, bodyLook = null, modelDepth = null;
 /** The bodies grow in where what is drawn near the eye goes down: the models, or with Buildings: Plain the plain shapes. */
+const modelsReach = () => (farDetail ? spec.modelsM : Math.min(spec.modelsM, MODELS_NEAR_M));
 function handOver() {
-  const nearM = detailed ? spec.modelsM : spec.townM, fade = bodyLook.uniforms.uFade.value;
+  const nearM = detailed ? modelsReach() : spec.townM, fade = bodyLook.uniforms.uFade.value;
   fade.x = nearM * SKYLINE_FROM; fade.y = nearM * SKYLINE_TO;
 }
 /** The models have a material for each look (a kind's washes and paints), all of one program. */
@@ -521,7 +523,7 @@ const modelMaterials = new Map();
 function modelMaterial(at) {
   let material = modelMaterials.get(lookOf(at));
   if (!material) {
-    const fade = [-2, -1, spec.modelsM * TOWN_FADE_FROM, spec.modelsM];
+    const fade = [-2, -1, modelsReach() * TOWN_FADE_FROM, modelsReach()];
     material = makeSceneryMaterial({ parts: true, sinkOnly: true, litShare: WINDOWS_LIT, litPower: WINDOW_LIGHT, fade, look: shapeLook(at), depth: modelDepth });
     modelDepth = material.userData.depth;
     modelMaterials.set(lookOf(at), material);
@@ -538,8 +540,19 @@ let toReady = null;
 export function readyTowns() {
   if (!detailed) return false;
   if (!toReady) toReady = usualShapes();
-  if (toReady.length) shapeGeometry(toReady.pop());
+  if (toReady.length) { const at = toReady.pop(); shapeGeometry(at); shadeGeometry(at); }
   return toReady.length > 0;
+}
+
+/** The Detail distance setting, 'far' or 'near': how far off the buildings are the owner's models. Works from the next frame on. */
+export function setDetailDistance(distance) {
+  const far = distance !== 'near';
+  if (far === farDetail) return;
+  farDetail = far;
+  const reachM = modelsReach();
+  for (const material of modelMaterials.values()) { const fade = material.uniforms.uFade.value; fade.z = reachM * TOWN_FADE_FROM; fade.w = reachM; }
+  modelRing.setRange(reachM);
+  handOver();
 }
 
 /**
@@ -718,11 +731,12 @@ function addSites(list) {
 /**
  * Builds the pools and materials. quality: 'high' | 'low'; detailedBuildings: the town's buildings are the owner's models, not the plain
  * shapes (setBuildingDetail changes it later); plants: the Plants setting, 'detailed' or 'plain' (setPlants
- * changes it later). Nothing stands anywhere until updateScenery runs.
+ * changes it later); detailDistance: 'far' or 'near' (setDetailDistance). Nothing stands anywhere until updateScenery runs.
  */
-export function initScenery(mapData, quality, detailedBuildings = true, plants = 'detailed') {
+export function initScenery(mapData, quality, detailedBuildings = true, plants = 'detailed', detailDistance = 'far') {
   map = mapData;
   detailed = detailedBuildings;
+  farDetail = detailDistance !== 'near';
   spec = QUALITY[quality] || QUALITY.high;
   floraOn = plants !== 'plain';
   batch = makeBatch(BATCH_CAPACITY);

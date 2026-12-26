@@ -4,10 +4,11 @@
 // one draw call wherever they stand. The ground is kept in small cells: the first time a cell comes near, the
 // planter says what stands in it and its instances are worked out once, sorted by shape. When the eye has moved
 // a step or the view has turned, the ring is filled again by copying whole runs of numbers out of the cells the
-// view shows. Nothing here throws a shadow: the plain bodies that stand for the same buildings farther off do
-// (scenery-bodies.js), whose fourteen triangles make the same shadow.
+// view shows. The shadow picture has a set of its own, filled the same way from the cells that can shade the ground
+// that has shadows (also those behind the eye), of the same models less what is too thin to shade anything.
 import { THREE } from './three.js';
 import { MODEL_FROM } from './scenery-plant.js';
+import { shadowArea, shadesArea } from './shadow.js';
 
 const CELL_M = 110;
 const REACH_M = 60;                   // a building reaches no farther than this over the edge of the cell its middle is in, as a rule (a longer one is long: it is still seen by the rest of it)
@@ -15,6 +16,9 @@ const STEP_M = 24;                    // the ring is filled again when the eye h
 const AHEAD_M = 90;                   // cells are worked out this far before they can show
 const KEPT = 520;                     // and this many are kept
 const ALL_ROUND_M = 70;               // what is this near is in the ring wherever the eye looks
+const SPARE_TURN = 0.12;              // the view's half as scenery.js gives it has this much more to spare (radians) than cells need: they reach over the edge as it is
+const RECAST_M = 25;                  // the shadows' set is filled again when their circle has moved this far
+const SHADE_M = 64;                   // the tallest building: how long a shadow it can throw
 const LEAST = 32;                     // instances a shape's mesh has room for at first
 
 const grown = (Type, old, need) => {
@@ -24,16 +28,19 @@ const grown = (Type, old, need) => {
 };
 
 /**
- * createModelRing({ scene, planter, batch, geometryOf(shape), materialOf(shape), rangeM }) -> { update, forget, show, stats }.
+ * createModelRing({ scene, planter, batch, geometryOf(shape), materialOf(shape), shadeOf(shape), rangeM }) ->
+ *   { update, forget, show, setRange, stats }. shadeOf: the shape's geometry for the shadow picture.
  *   update(x, z, view, budgetMs): every frame; view: { all, yaw, half } (scenery.js lookRound). Returns how many
  *     cells in range still wait to be worked out.
  *   forget(x, z): what stands at that place has changed (no place: everything has). show(on): the ring or nothing.
- *   stats: { instances, triangles, calls, cells }.
+ *   setRange(metres): how far off the models are drawn, from the next frame on.
+ *   stats: { instances, triangles, calls, cells, shadeTriangles, shadeCalls }.
  */
-export function createModelRing({ scene, planter, batch, geometryOf, materialOf, rangeM }) {
-  const cells = new Map(), spare = [], shapes = [], used = [];
-  const stats = { instances: 0, triangles: 0, calls: 0, cells: 0 };
-  const seen = [];
+export function createModelRing({ scene, planter, batch, geometryOf, materialOf, shadeOf, rangeM }) {
+  const cells = new Map(), spare = [], used = [];
+  const stats = { instances: 0, triangles: 0, calls: 0, cells: 0, shadeTriangles: 0, shadeCalls: 0 };
+  const seen = [], shading = [], drawn = [], shades = [];      // the cells of each set, and its meshes by shape
+  const cast = { live: false, x: Infinity, z: Infinity };      // where the circle of shadows was when their set was last filled
   let count = new Int32Array(512), at = new Int32Array(512);
   let on = true, stale = true, lastX = Infinity, lastZ = Infinity, lastYaw = 0, lastHalf = 0, round = 0, since = 0;
   const keyOf = (cx, cz) => (cx + 32768) * 65536 + cz + 32768;
@@ -80,21 +87,29 @@ export function createModelRing({ scene, planter, batch, geometryOf, materialOf,
 
   // ---- the ring
 
-  function meshOf(shape, need) {
+  function meshOf(shapes, shape, need) {
     let one = shapes[shape];
     if (one && one.room >= need) return one;
     let room = one ? one.room : LEAST;
     while (room < need) room *= 2;
     if (one) { scene.remove(one.mesh); one.mesh.dispose(); }
-    const geometry = geometryOf(shape), mesh = new THREE.InstancedMesh(geometry, materialOf(shape), room);
+    const shade = shapes === shades, geometry = shade ? shadeOf(shape) : geometryOf(shape), look = materialOf(shape);
+    const mesh = new THREE.InstancedMesh(geometry, shade ? look.userData.depth : look, room);
     mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(room * 3), 3);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
     mesh.matrixAutoUpdate = false;
     mesh.frustumCulled = false;
-    mesh.castShadow = false;
-    scene.add(mesh);
+    mesh.castShadow = shade;
     one = shapes[shape] = { mesh, room, n: 0, triangles: geometry.userData.triangles };
+    if (shade) {
+      // drawn into the shadow picture alone: anywhere else it is a mesh of no instances
+      const mine = one;
+      mesh.customDepthMaterial = look.userData.depth;
+      mesh.onBeforeShadow = () => { mesh.count = mine.n; };
+      mesh.onAfterShadow = () => { mesh.count = 0; };
+    }
+    scene.add(mesh);
     return one;
   }
   const distance = (cx, cz, x, z) => Math.hypot(Math.max(cx * CELL_M - x, 0, x - (cx + 1) * CELL_M), Math.max(cz * CELL_M - z, 0, z - (cz + 1) * CELL_M));
@@ -104,37 +119,39 @@ export function createModelRing({ scene, planter, batch, geometryOf, materialOf,
     if (d <= r) return true;
     let off = Math.abs(Math.atan2(dx, -dz) - view.yaw);
     if (off > Math.PI) off = 2 * Math.PI - off;
-    return off < view.half + Math.asin(r / d);
+    return off < view.half - SPARE_TURN + Math.asin(r / d);
   }
-  function fill(x, z) {
+  /** Fills one set (its meshes by shape) from its cells, the eye at (x, z); returns how many triangles it is. */
+  function fill(shapes, from, x, z) {
     // the meshes stand at a whole kilometre near the eye, so that an instance's own numbers stay small
     const ox = Math.round(x / 1000) * 1000, oz = Math.round(z / 1000) * 1000;
     for (let s = 0; s < shapes.length; s++) if (shapes[s]) shapes[s].n = 0;
     used.length = 0;
-    for (const cell of seen) for (let k = 0; k < cell.kinds; k++) {
+    for (const cell of from) for (let k = 0; k < cell.kinds; k++) {
       const shape = cell.runs[k * 2];
       if (shape >= count.length) continue;
       if (count[shape] === 0) used.push(shape);
       count[shape] += cell.runs[k * 2 + 1];
     }
-    stats.instances = stats.triangles = 0; stats.calls = used.length;
+    let instances = 0, triangles = 0;
+    const calls = used.length;
     for (const shape of used) {
-      const one = meshOf(shape, count[shape]);
+      const one = meshOf(shapes, shape, count[shape]);
       one.mesh.position.set(ox, 0, oz);
       one.mesh.updateMatrix();
-      stats.instances += count[shape];
-      stats.triangles += count[shape] * one.triangles;
+      instances += count[shape];
+      triangles += count[shape] * one.triangles;
       count[shape] = 0;
     }
-    for (const cell of seen) {
+    for (const cell of from) {
       const mx = cell.x - ox, mz = cell.z - oz;
-      for (let k = 0, from = 0; k < cell.kinds; k++) {
+      for (let k = 0, first = 0; k < cell.kinds; k++) {
         const n = cell.runs[k * 2 + 1], one = shapes[cell.runs[k * 2]], m = one.mesh.instanceMatrix.array, c = one.mesh.instanceColor.array;
-        for (let i = from * 16, o = one.n * 16, end = (from + n) * 16; i < end; i++) m[o++] = cell.m[i];
-        for (let i = from * 3, o = one.n * 3, end = (from + n) * 3; i < end; i++) c[o++] = cell.c[i];
+        for (let i = first * 16, o = one.n * 16, end = (first + n) * 16; i < end; i++) m[o++] = cell.m[i];
+        for (let i = first * 3, o = one.n * 3, end = (first + n) * 3; i < end; i++) c[o++] = cell.c[i];
         for (let i = 0, o = one.n * 16 + 12; i < n; i++, o += 16) { m[o] += mx; m[o + 2] += mz; }
         one.n += n;
-        from += n;
+        first += n;
       }
     }
     for (let s = 0; s < shapes.length; s++) {
@@ -142,40 +159,47 @@ export function createModelRing({ scene, planter, batch, geometryOf, materialOf,
       if (!one) continue;
       one.mesh.visible = one.n > 0;
       if (one.n === 0) continue;
-      one.mesh.count = one.n;
+      one.mesh.count = shapes === shades ? 0 : one.n;
       for (const [attribute, size] of [[one.mesh.instanceMatrix, 16], [one.mesh.instanceColor, 3]]) {
         attribute.clearUpdateRanges();
         attribute.addUpdateRange(0, one.n * size);
         attribute.needsUpdate = true;
       }
     }
+    if (shapes === shades) { stats.shadeTriangles = triangles; stats.shadeCalls = calls; } else { stats.instances = instances; stats.triangles = triangles; stats.calls = calls; }
   }
 
   function update(x, z, view, budgetMs) {
     if (!on || !(x === x && z === z)) return 0;
     const moved = !(Math.abs(x - lastX) < STEP_M && Math.abs(z - lastZ) < STEP_M);
-    if (!moved && !stale && view.yaw === lastYaw && view.half === lastHalf) return 0;
+    const recast = cast.live !== shadowArea.live || (shadowArea.live && !(Math.abs(shadowArea.x - cast.x) <= RECAST_M && Math.abs(shadowArea.z - cast.z) <= RECAST_M));
+    if (!moved && !stale && !recast && view.yaw === lastYaw && view.half === lastHalf) return 0;
     since++;
     round++;
     const reach = rangeM + STEP_M, start = performance.now();
     const cx0 = Math.floor(x / CELL_M), cz0 = Math.floor(z / CELL_M), most = Math.ceil((reach + AHEAD_M) / CELL_M);
     let missing = 0, unseen = 0;
-    seen.length = 0;
+    seen.length = shading.length = 0;
     // from the middle outward, first what the view shows: what there is time for is worked out, the rest next frame
     for (let r = 0; r <= most; r++) for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i += Math.abs(j) === r ? 1 : 2 * r || 1) {
       const cx = cx0 + i, cz = cz0 + j, d = distance(cx, cz, x, z);
       if (d > reach + AHEAD_M) continue;
-      const wanted = d <= reach && shows(cx, cz, x, z, view);
+      const shown = d <= reach && shows(cx, cz, x, z, view);
+      const casts = d <= reach && shadowArea.live && shadesArea((cx + 0.5) * CELL_M, (cz + 0.5) * CELL_M, CELL_M * 0.7072 + RECAST_M, SHADE_M), wanted = shown || casts;
       let cell = cells.get(keyOf(cx, cz));
       if (!cell && (wanted || missing === 0) && performance.now() - start < budgetMs) cell = make(cx, cz);
       if (!cell) { if (wanted) missing++; else unseen++; continue; }
       cell.used = round;
-      if (wanted && cell.n > 0) seen.push(cell);
+      if (cell.n === 0) continue;
+      if (shown) seen.push(cell);
+      if (casts) shading.push(cell);
     }
     // (while cells are still being worked out the ring is filled now and then, not every time one is ready)
     if (missing === 0 || since > 8) {
-      fill(x, z);
+      fill(drawn, seen, x, z);
+      fill(shades, shading, x, z);
       since = 0;
+      cast.live = shadowArea.live; cast.x = shadowArea.x; cast.z = shadowArea.z;
       lastX = x; lastZ = z; lastYaw = view.yaw; lastHalf = view.half;
     }
     stale = missing + unseen > 0;
@@ -195,7 +219,8 @@ export function createModelRing({ scene, planter, batch, geometryOf, materialOf,
     on = visible;
     stale = true;
     lastX = Infinity;
-    if (!on) for (const one of shapes) if (one) one.mesh.visible = false;
+    if (!on) for (const one of [...drawn, ...shades]) if (one) one.mesh.visible = false;
   }
-  return { update, forget, show, stats };
+  function setRange(metres) { rangeM = metres; stale = true; }
+  return { update, forget, show, setRange, stats };
 }

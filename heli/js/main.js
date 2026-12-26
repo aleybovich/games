@@ -7,7 +7,7 @@ import { setCloudDetail } from './engine/clouds.js';
 import * as terrain from './engine/terrain.js';
 import { setWaterDetail } from './engine/water.js';
 import { initSky } from './engine/sky.js';
-import { initScenery, setBases, setAssets, updateScenery, setBuildingDetail, readyTowns } from './engine/scenery.js';
+import { initScenery, setBases, setAssets, updateScenery, setBuildingDetail, setDetailDistance, readyTowns } from './engine/scenery.js';
 import { buildModels, MODEL_KINDS } from './engine/models.js';
 import { initFx } from './engine/fx.js';
 import { createMapData } from './model/mapdata.js';
@@ -134,7 +134,7 @@ async function boot() {
       initTextures(); terrain.initTerrain(game.map, gfx.quality, game.map.streets); initSky();
     }],
     ['Building the towns', () => {
-      initScenery(game.map, gfx.quality, game.settings.buildings !== 'plain', game.settings.plants);
+      initScenery(game.map, gfx.quality, game.settings.buildings !== 'plain', game.settings.plants, game.settings.detail);
       setBases();
       setAssets();
       // (and the simulation's own towns: its world is made here, not when the first sortie starts)
@@ -159,7 +159,7 @@ async function boot() {
   paintKillMarks();
   on('firstflight', () => [...FIRST_FLIGHT, rocketHint()].forEach(text => msg(text)));
   // Settings > Buildings changes what the towns are drawn with at once (the other settings have their own listeners)
-  on('settings', () => setBuildingDetail(game.settings.buildings !== 'plain'));
+  on('settings', () => { setBuildingDetail(game.settings.buildings !== 'plain'); setDetailDistance(game.settings.detail); });
   // embedded somewhere (a preview frame, an app shell): there is no games page above this one to go back to
   let framed = true;
   try { framed = window.top !== window.self; } catch (error) { framed = true; }

@@ -214,10 +214,12 @@ void main(){
   vec3 origin=(modelMatrix*vec4(instanceMatrix[3].xyz,1.0)).xyz;
   float d=distance(origin.xz,EYE.xz);
 #ifdef BODIES
-  float grown=1.0;
+  float grown=clamp((d-uFade.x)/(uFade.y-uFade.x),0.0,1.0);       // (nearer than that its model throws the shadow)
 ${BODY_PLACE}
+#else
+  float grown=1.0;
 #endif
-  float k=1.0-clamp((d-uFade.z)/(uFade.w-uFade.z),0.0,1.0);
+  float k=grown*(1.0-clamp((d-uFade.z)/(uFade.w-uFade.z),0.0,1.0));
   k=k*k*(3.0-2.0*k);
   p*=mix(vec3(k),vec3(1.0,k,1.0),uShape.x);
   float gust=sin(TIME*1.7+origin.x*0.13+origin.z*0.17)+0.5*sin(TIME*3.1+origin.z*0.31);
