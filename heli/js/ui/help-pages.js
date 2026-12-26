@@ -177,11 +177,11 @@ function marksPage(touch) {
       { head: 'Out of view' },
       {
         picture: {
-          scene: 'arrows', zoom: 1.6, tall: 0.78, label: 'Arrows round the helicopter pointing at a target and a nav point that are out of view',
+          scene: 'arrows', zoom: 1.6, tall: 0.78, label: 'Arrows beside the helicopter: a red one pointing down and left at a target behind, a blue one pointing right at a nav point',
           focus: [{ box: ['heli'] }, { arrow: 'drone', words: true }, { arrow: 'base', words: true }],
           callouts: [
-            { at: { arrow: 'drone' }, name: 'Your target', text: 'A red arrow with its name and distance: your target is that way. Turn toward the arrow until the bracket comes into view.' },
-            { at: { arrow: 'base' }, name: 'Nav point', text: 'A blue arrow with the distance: the point you are steering to is that way.' },
+            { at: { arrow: 'drone' }, name: 'Your target', text: 'A red arrow with its name and distance, beside the helicopter: it points the way to turn. An arrow that points down means the target is behind you: turn to the side it leans to, which is the shorter way round, until the bracket comes into view.' },
+            { at: { arrow: 'base' }, name: 'Nav point', text: 'A blue arrow with the distance: the point you are steering to, by the same rule.' },
           ],
         },
       },

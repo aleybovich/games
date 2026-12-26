@@ -11,7 +11,7 @@
 // the first pass found there; a close-up is cropped round what its picture names the same way. A callout whose
 // thing the HUD did not draw is left out and reported (`missing`), so a check can see that a mark went away.
 import { paintHud, leadPoint } from './hud.js';
-import { flightLayout } from '../model/hud-layout.js';
+import { flightLayout, arrowPlace } from '../model/hud-layout.js';
 import { rocketImpactPoint, rocketAirShot, entityById } from '../model/weapons.js';
 import { STICK } from '../model/stick.js';
 import { SCENES, INSTRUMENTS, stage, farPoint } from './help-scenes.js';
@@ -27,6 +27,8 @@ const CROP_PAD_PX = 30;              // room round what a close-up shows, for th
 const NEAR_PX = 17;                  // a mark belongs to a point when its middle is this near
 const WORDS_GAP_PX = 16;             // words belong to a mark when they are this near it
 const ARROW_WORDS_GAP_PX = 36;       // an arrow's words stand further from it
+const ARROW_SIZE_PX = 12, ARROW_MAX_PX = 40;       // about what an arrow to something out of view measures, and the most
+const ARROW_ASIDE_PX = 40;           // how far from its own place another arrow can have pushed it
 const BADGE_R = 10.5;
 const STICK_KNOB_PX = 21;
 const KEY_OF = { gun: 'SPACE', msl: 'M', rkt: 'G', flr: 'X' };
@@ -222,20 +224,25 @@ function wordsBox(view, at) {
   }
   return { x: box.x, y: box.y, w: box.w, h: box.h };
 }
-/** The arrow to a thing that is out of view: the small filled shape on the line from the helicopter toward it. */
+/**
+ * The arrow to a thing that is out of view: the small filled dart nearest the place the layout gives such an arrow
+ * (model/hud-layout.js: arrowPlace, the rule the HUD itself places it by; an arrow painted before it may have made
+ * it stand a little aside).
+ */
 function arrowBox(view, at) {
-  const point = view.points[at.arrow], heli = view.layout.heli;
+  const point = view.points[at.arrow];
   if (!point) return null;
   view.project(point.x, point.y, point.z, P);
-  const cx = heli.x + heli.w / 2, cy = heli.y + heli.h / 2, turn = P.behind ? -1 : 1;
-  const dx = (P.x - cx) * turn, dy = (P.y - cy) * turn, length = Math.hypot(dx, dy) || 1;
-  const found = view.marks.filter(m => {
-    if (m.kind !== 'fill' || m.w > 40 || m.h > 40) return false;
-    const c = middle(m), along = ((c.x - cx) * dx + (c.y - cy) * dy) / length;
-    const off = Math.abs((c.x - cx) * dy - (c.y - cy) * dx) / length;
-    return along > heli.w / 4 && off < 10;
-  });
-  return found.length ? { ...union(found) } : null;
+  const want = arrowPlace(view.layout, P, ARROW_SIZE_PX, [], {});
+  let best = null, nearest = ARROW_ASIDE_PX;
+  for (const m of view.marks) {
+    if (m.kind !== 'fill' || m.w > ARROW_MAX_PX || m.h > ARROW_MAX_PX) continue;
+    const c = middle(m), away = Math.hypot(c.x - want.x, c.y - want.y);
+    if (away >= nearest) continue;
+    nearest = away;
+    best = m;
+  }
+  return best ? { x: best.x, y: best.y, w: best.w, h: best.h } : null;
 }
 function stickBox(view) {
   const input = view.game.input, reach = STICK.REACH_PX;
