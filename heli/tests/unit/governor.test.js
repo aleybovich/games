@@ -141,12 +141,42 @@ test('a slow device comes down quickly to the level it holds, and tries the next
   assert.equal(g.level, 3);
 });
 
-test('a borderline device (one frame in twelve late) is left alone', () => {
+test('a borderline device (one frame in thirty late) is left alone', () => {
   const random = seeded(7);
-  const g = createGovernor({ levels: LEVELS, level: 5 });
-  const log = fly(g, { cost: () => (random() < 0.08 ? 20 : 10) }, 120);
+  const g = createGovernor({ levels: LEVELS, level: 5, max: 5 });
+  const log = fly(g, { cost: () => (random() < 0.033 ? 20 : 10) }, 300);
   assert.equal(log.changes.length, 0);
   assert.equal(log.blanks, 0);
+});
+
+test('never quite smooth is not left for ever: ten seconds over 1.05 budgets and the level goes down one', () => {
+  // at level 5 and over every ninth frame is late: 54 a second, and no second of it holds or fails
+  let frames = 0;
+  const ninth = level => (level >= 5 && ++frames % 9 === 0 ? 20 : 10);
+  const g = createGovernor({ levels: LEVELS, level: 6, max: 6, base: 3 });
+  let log = fly(g, { cost: ninth }, 45);
+  assert.deepEqual(log.changes.map(change => change.to), [5, 4]);
+  assert.ok(log.changes[0].t >= GOVERNOR.START_GRACE_MS + GOVERNOR.GREY_WINDOWS * GOVERNOR.WINDOW_MS - 50, 'not before ten seconds of it');
+  assert.ok(log.changes[1].t - log.changes[0].t >= GOVERNOR.GREY_WINDOWS * GOVERNOR.WINDOW_MS, 'nor the next step');
+  assert.equal(g.settled, 4);
+  assert.equal(log.blanks, 0);
+  // the level given up is barred like one that failed: tried once more after half a minute, then left for the flight
+  log = fly(g, { cost: ninth }, 600, { changes: [], blanks: 0, frames: 0, t: log.t, longestBlankRun: 0 });
+  assert.deepEqual(log.changes.map(change => change.to), [5, 4]);
+  // every level like that: down to the base level and no further by this rule (under it go the ground and the clouds)
+  const all = createGovernor({ levels: LEVELS, level: 5, max: 5, base: 3 });
+  log = fly(all, { cost: () => (++frames % 9 === 0 ? 20 : 10) }, 300);
+  assert.equal(all.level, 3);
+  assert.equal(downs(log).length, 2);
+  // a share of long frames that an uneven clock makes, with the average at 60, is not it
+  const uneven = createGovernor({ levels: LEVELS, level: 5, max: 5, base: 3 });
+  log = feed(uneven, unevenClock(HZ60, 5, 4), 300);
+  assert.equal(log.changes.length, 0);
+  // and a screen capped at 30 is not it either
+  const cap = createGovernor({ levels: LEVELS, level: 5, max: 5, base: 3 });
+  log = fly(cap, { capMs: HZ30, cost: () => (++frames % 9 === 0 ? 40 : 10) }, 120);
+  assert.ok(capped(cap));
+  assert.equal(log.changes.length, 0);
 });
 
 test('a device that drops one frame in four comes down, and does not flap', () => {
@@ -204,8 +234,8 @@ test('real slowness is seen through an uneven clock as soon as through an even o
   const times = [];
   for (const sd of [0, 3]) {
     const g = createGovernor({ levels: LEVELS, level: 7 });
-    const random = seeded(77), clock = unevenClock(0, sd, 78);
-    const log = feed(g, (i, gov) => (gov.level > 3 && random() < 0.25 ? 2 : 1) * HZ60 + (sd ? clock() : 0), 60);
+    const random = seeded(77), clock = unevenClock(HZ60, sd, 78);
+    const log = feed(g, (i, gov) => (gov.level > 3 && random() < 0.25 ? HZ60 : 0) + (sd ? clock() : HZ60), 60);
     assert.equal(g.level, 3, `stamps ${sd} ms off`);
     const down = log.changes.filter(change => change.to <= 3)[0];
     times.push(down.t / 1000);
@@ -453,18 +483,20 @@ test('120 Hz: 60 is plenty', () => {
   assert.equal(slow.level, 4);
 });
 
-test('90 Hz: frames of 11 and 22 ms that average under 18 hold; 45 a second neither holds nor fails', () => {
+test('90 Hz: frames of 11 and 22 ms that average under 18 hold; 45 a second does not fail, and goes down slowly', () => {
   const random = seeded(3);
   const mixed = createGovernor({ levels: LEVELS, level: 5, max: 5 });
   let log = fly(mixed, { refreshMs: HZ90, cost: () => (random() < 0.5 ? 13 : 9) }, 60);
   assert.equal(log.changes.length, 0);
   assert.equal(mixed.verdict, VERDICT.HOLD);
-  const locked = createGovernor({ levels: LEVELS, level: 5 });
-  // seen to be a 90 Hz screen first, then every frame takes two refreshes
+  const locked = createGovernor({ levels: LEVELS, level: 5, base: 3 });
+  // seen to be a 90 Hz screen first, then every frame takes two refreshes: no second of it fails (22 ms is the
+  // first refresh after 16.7), but it is not 60 either, and after ten seconds of it a level is given up
   fly(locked, { refreshMs: HZ90, cost: () => 9 }, 5);
   log = fly(locked, { refreshMs: HZ90, cost: () => 14 }, 60, { changes: [], blanks: 0, frames: 0, t: 5000, longestBlankRun: 0 });
-  assert.equal(downs(log).length, 0);
-  assert.equal(ups(log).length, 0);
+  assert.deepEqual(log.changes.map(change => change.to), [4, 3], 'down to the base level');
+  assert.ok(log.changes[0].t - 5000 >= GOVERNOR.GREY_WINDOWS * GOVERNOR.WINDOW_MS - 50);
+  assert.equal(log.blanks, 0);
   assert.equal(locked.verdict, VERDICT.GREY);
 });
 

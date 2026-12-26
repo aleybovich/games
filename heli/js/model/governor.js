@@ -7,11 +7,14 @@
 //     longer. What is judged is how many frames came in the time that passed (their average length), which no
 //     unevenness in the clock can change: a frame stamped 3 ms late makes the next one 3 ms short. A second HOLDS
 //     when the average is within 5% of the budget (three frames dropped of sixty); it FAILS when it is 15% over;
-//     between the two it is neither, and nothing changes. On a screen faster than 60 Hz an average can hide
+//     between the two it is neither. On a screen faster than 60 Hz an average can hide
 //     stutter, so the LONG frames are counted too, those of nearly two budgets or more: over 5% of them and the
 //     second does not hold, over 15% and it fails.
 //   - Two failing seconds running (one, when the average is 60% over) and the level goes down one, and the level
 //     left is barred for 30 s, then 60, 120... up to 10 minutes each time it fails again.
+//   - Ten seconds running that do not fail and still average over 1.05 budgets (57 frames a second: never quite
+//     smooth) and the level goes down one as well, barred the same way: but not under the base level, which only
+//     failing frames can take it below, and not on a capped screen.
 //   - Eight holding seconds running and the next level up is tried, if it is not barred. The three seconds after
 //     that are its trial: one of them not holding and it goes back down, barred as above. A level that has failed
 //     twice in a flight is not tried again in that flight.
@@ -38,6 +41,7 @@ export const GOVERNOR = {
   SLOW: 1.25,                     // a frame over this many budgets was not on time (only to tell a capped screen: LOCKED)
   BAD_MEAN: 1.6,                  // one second like this is enough to go down
   FAIL_WINDOWS: 2,
+  GREY_WINDOWS: 10,               // seconds running that average over HOLD_MEAN without failing, and the level goes down too
   UP_WINDOWS: 8,                  // holding seconds before the next level is tried
   UP_WINDOWS_ROOMY: 4,            // when a fast screen shows there is room (the average under ROOMY of the budget)
   ROOMY: 0.7,
@@ -89,7 +93,7 @@ export function createGovernor({ levels, level = 0, min = 0, max = levels - 1, b
     allN: 0, allMs: 0,            // every frame of it, the hitch set aside too (the read-out's frames a second)
     forgiven: false,              // its one hitch has been set aside
     // what the seconds before it were
-    failRun: 0, holdRun: 0, roomyRun: 0, quickRun: 0, gapRun: 0, downWaitMs: 0,
+    failRun: 0, holdRun: 0, roomyRun: 0, greyRun: 0, quickRun: 0, gapRun: 0, downWaitMs: 0,
     idleMs: 0,                    // frames are not counted while this runs down
     usualMs: 0,                   // the average frame of the last judged second
     trialLeft: 0,
@@ -138,7 +142,7 @@ function clearWindow(g) {
   g.allN = 0; g.allMs = 0; g.forgiven = false;
 }
 function forgetRuns(g) {
-  g.failRun = 0; g.holdRun = 0; g.roomyRun = 0; g.quickRun = 0; g.downWaitMs = 0;
+  g.failRun = 0; g.holdRun = 0; g.roomyRun = 0; g.greyRun = 0; g.quickRun = 0; g.downWaitMs = 0;
 }
 function idle(g, ms) {
   clearWindow(g);
@@ -385,7 +389,10 @@ function closeWindow(g, busy) {
     }
     return stepDown(g);
   }
-  const down = verdict === VERDICT.BAD || g.failRun >= GOVERNOR.FAIL_WINDOWS;
+  // never quite smooth is judged by the average alone: a share of long frames can be an uneven clock's doing
+  g.greyRun = !capped(g) && mean > budgetMs(g) * GOVERNOR.HOLD_MEAN ? g.greyRun + 1 : 0;
+  const tired = g.greyRun >= GOVERNOR.GREY_WINDOWS && g.level > g.base;
+  const down = verdict === VERDICT.BAD || g.failRun >= GOVERNOR.FAIL_WINDOWS || tired;
   if (down) {
     // nothing lighter to go to: timing the screen would stop the picture for five frames and change nothing
     if (g.level <= g.min) return 0;
