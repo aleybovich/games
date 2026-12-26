@@ -4,16 +4,19 @@
 //
 // The rule, in the order it is applied:
 //   - Frames are judged a second at a time. The budget is 1/60 s, or the screen's own frame time where that is
-//     longer. A frame is LATE when it took over a quarter more than the budget (on a 60 or 120 Hz screen: it
-//     missed the refresh after its budget). A second HOLDS when at most 5% of its frames were late and their
-//     average is within 8% of the budget; it FAILS when over 15% were late or the average is 15% over; between the
-//     two it is neither, and nothing changes.
+//     longer. What is judged is how many frames came in the time that passed (their average length), which no
+//     unevenness in the clock can change: a frame stamped 3 ms late makes the next one 3 ms short. A second HOLDS
+//     when the average is within 5% of the budget (three frames dropped of sixty); it FAILS when it is 15% over;
+//     between the two it is neither, and nothing changes. On a screen faster than 60 Hz an average can hide
+//     stutter, so the LONG frames are counted too, those of nearly two budgets or more: over 5% of them and the
+//     second does not hold, over 15% and it fails.
 //   - Two failing seconds running (one, when the average is 60% over) and the level goes down one, and the level
 //     left is barred for 30 s, then 60, 120... up to 10 minutes each time it fails again.
 //   - Eight holding seconds running and the next level up is tried, if it is not barred. The three seconds after
 //     that are its trial: one of them not holding and it goes back down, barred as above.
-//   - After any change the next second is not counted. Nor are a single long frame (a tile loading, the garbage
-//     collector), the first second and a half of a flight, or the frames after the page was away.
+//   - After any change the next second is not counted. Nor are the first second and a half of a flight, the
+//     frames after the page was away, or one hitch in a second (a tile loading, the garbage collector): the first
+//     frame of over three budgets is set aside, and every further one counts in full.
 //   - A screen that gives its frames at 30 a second (an iPhone saving power, a throttled frame) looks exactly like a
 //     picture that is too heavy, and no lighter level would help. So before the first step down, when nearly every
 //     frame is late, the governor asks for five frames with nothing drawn and times them: if they come no faster,
@@ -24,9 +27,11 @@ export const GOVERNOR = {
   TARGET_MS: 1000 / 60,
   WINDOW_MS: 1000,                // frames are judged this much flying at a time
   MIN_FRAMES: 8,                  // and never fewer than this many
-  LATE: 1.25,                     // a frame is late over this many budgets
-  HOLD_LATE: 0.05, HOLD_MEAN: 1.08,
-  FAIL_LATE: 0.15, FAIL_MEAN: 1.15,
+  HOLD_MEAN: 1.05, FAIL_MEAN: 1.15,         // the average frame, in budgets
+  LONG: 1.9,                      // a frame is long from this many budgets (two refreshes at 60 Hz: 33 ms, and no
+                                  // clock is so uneven as to make a 17 ms frame look like one)
+  HOLD_LONG: 0.05, FAIL_LONG: 0.15,         // the share of long frames
+  SLOW: 1.25,                     // a frame over this many budgets was not on time (only to tell a capped screen: LOCKED)
   BAD_MEAN: 1.6,                  // one second like this is enough to go down
   FAIL_WINDOWS: 2,
   UP_WINDOWS: 8,                  // holding seconds before the next level is tried
@@ -36,13 +41,14 @@ export const GOVERNOR = {
   SETTLE_MS: 1000,                // not counted after a change of level
   START_GRACE_MS: 1500,           // not counted at the start of a flight (shaders, the first tiles)
   RESUME_GRACE_MS: 500,           // nor after a pause
-  GAP_MS: 250,                    // a frame this long is the page having been away, not a slow frame (unless they keep coming)
+  GAP_MS: 500,                    // a frame this long is the page having been away, not a slow frame (unless they keep coming)
+  GAP_RUN: 3,                     // the third such frame in a row is slowness after all
   GAP_GRACE_MS: 1000,
-  HITCH: 3,                       // a frame over this many budgets is a hitch and set aside...
-  HITCH_RUN: 3,                   // ...unless it is the third in a row: that is slowness
+  AWAY_MS: 2000,                  // away this long, and what the seconds before it showed is forgotten
+  HITCH: 3,                       // a frame over this many budgets is a hitch: the first in a second is set aside
   RETRY_MS: 30000, RETRY_MAX_MS: 600000,
   BUSY_WAIT_MS: 3000,             // a step down waits this long at most for the pilot's hands to be free
-  LOCKED: 0.9,                    // "nearly every frame late": the share that calls for the frames with nothing drawn
+  LOCKED: 0.9,                    // "nearly every frame slow": the share that calls for the frames with nothing drawn
   PROBE_BLANKS: 5,                // frames not drawn; the last four are timed
   PROBE_EVERY_MS: 20000,
   PROBE_SETTLE_MS: 500,
@@ -70,9 +76,11 @@ export function createGovernor({ levels, level = 0, min = 0, max = levels - 1 })
     capMs: 0,                     // what a frame takes with nothing drawn: the screen's refresh or its cap (0: not known, 60 Hz assumed)
     clockMs: 0,                   // flying time counted so far
     // the second being judged
-    n: 0, sumMs: 0, late: 0, quick: 0, quickSumMs: 0,
+    n: 0, sumMs: 0, long: 0, slow: 0, quick: 0, quickSumMs: 0,
+    allN: 0, allMs: 0,            // every frame of it, the hitch set aside too (the read-out's frames a second)
+    forgiven: false,              // its one hitch has been set aside
     // what the seconds before it were
-    failRun: 0, holdRun: 0, roomyRun: 0, quickRun: 0, hitchRun: 0, gapRun: 0, downWaitMs: 0,
+    failRun: 0, holdRun: 0, roomyRun: 0, quickRun: 0, gapRun: 0, downWaitMs: 0,
     idleMs: 0,                    // frames are not counted while this runs down
     usualMs: 0,                   // the average frame of the last judged second
     trialLeft: 0,
@@ -83,7 +91,7 @@ export function createGovernor({ levels, level = 0, min = 0, max = levels - 1 })
     fails: new Uint8Array(levels), barredUntilMs: new Float64Array(levels),
     // for the read-out
     verdict: VERDICT.NONE, changes: 0, probes: 0,
-    stats: { fps: 0, meanMs: 0, lateShare: 0, p50: 0, p95: 0, p99: 0, worstMs: 0, hitches: 0, workMs: 0 },
+    stats: { fps: 0, meanMs: 0, longShare: 0, p50: 0, p95: 0, p99: 0, worstMs: 0, hitches: 0, workMs: 0 },
     hist: new Uint16Array(GOVERNOR.HIST_MS), histN: 0, histWindows: 0, histWorstMs: 0, histHitches: 0,
   };
   g.level = clampLevel(g, level);
@@ -113,14 +121,14 @@ export function capped(g) {
 }
 
 function clearWindow(g) {
-  g.n = 0; g.sumMs = 0; g.late = 0; g.quick = 0; g.quickSumMs = 0;
+  g.n = 0; g.sumMs = 0; g.long = 0; g.slow = 0; g.quick = 0; g.quickSumMs = 0;
+  g.allN = 0; g.allMs = 0; g.forgiven = false;
 }
 function forgetRuns(g) {
-  g.failRun = 0; g.holdRun = 0; g.roomyRun = 0; g.quickRun = 0; g.hitchRun = 0; g.downWaitMs = 0;
+  g.failRun = 0; g.holdRun = 0; g.roomyRun = 0; g.quickRun = 0; g.downWaitMs = 0;
 }
 function idle(g, ms) {
   clearWindow(g);
-  g.hitchRun = 0;
   g.idleMs = Math.max(g.idleMs, ms);
 }
 function dropProbe(g) {
@@ -139,11 +147,15 @@ export function resumeFlight(g) {
   dropProbe(g);
   idle(g, GOVERNOR.RESUME_GRACE_MS);
 }
-/** The page was away (another app, a hidden tab): what was true of the screen may not be any more. */
-function comeBack(g) {
+/**
+ * The page was away for `awayMs` (another app, a hidden tab, a stall): the frames just after it say nothing, and
+ * after a long absence what was true of the screen and of the picture may not be any more.
+ */
+function comeBack(g, awayMs) {
   dropProbe(g);
-  forgetRuns(g);
   idle(g, GOVERNOR.GAP_GRACE_MS);
+  if (awayMs < GOVERNOR.AWAY_MS) return;
+  forgetRuns(g);
   g.sure = false;
   g.verify = capped(g);
 }
@@ -241,10 +253,10 @@ function probeFrame(g, dtMs) {
 
 function judge(g) {
   const budget = budgetMs(g), onTime = onTimeMs(g);
-  const mean = g.sumMs / g.n, lateShare = g.late / g.n;
+  const mean = g.sumMs / g.n, longShare = g.long / g.n;
   if (mean > onTime * GOVERNOR.BAD_MEAN) return VERDICT.BAD;
-  if (lateShare > GOVERNOR.FAIL_LATE || mean > onTime * GOVERNOR.FAIL_MEAN) return VERDICT.FAIL;
-  if (lateShare <= GOVERNOR.HOLD_LATE && mean <= budget * GOVERNOR.HOLD_MEAN) return VERDICT.HOLD;
+  if (longShare > GOVERNOR.FAIL_LONG || mean > onTime * GOVERNOR.FAIL_MEAN) return VERDICT.FAIL;
+  if (longShare <= GOVERNOR.HOLD_LONG && mean <= budget * GOVERNOR.HOLD_MEAN) return VERDICT.HOLD;
   return VERDICT.GREY;
 }
 
@@ -258,9 +270,10 @@ function percentile(hist, total, share) {
 }
 function keepStats(g) {
   const stats = g.stats;
-  stats.meanMs = g.sumMs / g.n;
+  // of everything that passed, the hitch set aside too: what the eye got
+  stats.meanMs = g.allMs / g.allN;
   stats.fps = 1000 / stats.meanMs;
-  stats.lateShare = g.late / g.n;
+  stats.longShare = (g.long + g.allN - g.n) / g.allN;
   if (++g.histWindows < GOVERNOR.STATS_WINDOWS) return;
   stats.p50 = percentile(g.hist, g.histN, 0.5);
   stats.p95 = percentile(g.hist, g.histN, 0.95);
@@ -285,7 +298,7 @@ function learnScreen(g) {
 
 /** A second is over: what it was, and what follows from it. Returns the change of level. */
 function closeWindow(g, busy) {
-  const lateShare = g.late / g.n, mean = g.sumMs / g.n;
+  const slowShare = g.slow / g.n, mean = g.sumMs / g.n;
   g.usualMs = mean;
   keepStats(g);
   if (learnScreen(g)) {
@@ -326,8 +339,8 @@ function closeWindow(g, busy) {
   }
   const down = verdict === VERDICT.BAD || g.failRun >= GOVERNOR.FAIL_WINDOWS;
   if (down) {
-    // is it the picture at all? Nearly every frame late is also what a capped screen looks like
-    if (lateShare >= GOVERNOR.LOCKED && !g.sure && g.clockMs >= g.probeAtMs) {
+    // is it the picture at all? Nearly every frame slow is also what a capped screen looks like
+    if (slowShare >= GOVERNOR.LOCKED && !g.sure && g.clockMs >= g.probeAtMs) {
       startProbe(g);
       return 0;
     }
@@ -353,29 +366,31 @@ function closeWindow(g, busy) {
 export function governorFrame(g, dtMs, busy) {
   if (!(dtMs > 0)) return 0;
   if (dtMs >= Math.max(GOVERNOR.GAP_MS, g.usualMs * GOVERNOR.HITCH)) {
-    // once or twice it is the page having been away; again and again it is a picture drawn at four frames a second
-    if (++g.gapRun < GOVERNOR.HITCH_RUN) { comeBack(g); return 0; }
+    // once or twice it is the page having been away; again and again it is a picture drawn at a frame a second
+    if (++g.gapRun < GOVERNOR.GAP_RUN) { comeBack(g, dtMs); return 0; }
     g.idleMs = 0;
   } else {
     g.gapRun = 0;
   }
   if (g.probeStep > 0) { probeFrame(g, dtMs); return 0; }
   if (g.idleMs > 0) { g.idleMs -= dtMs; return 0; }
-  const budget = budgetMs(g);
-  // the read-out counts every frame, hitches too
+  const budget = budgetMs(g), onTime = onTimeMs(g);
+  // the read-out counts every frame
   g.hist[dtMs < GOVERNOR.HIST_MS ? dtMs | 0 : GOVERNOR.HIST_MS - 1]++;
   g.histN++;
   if (dtMs > g.histWorstMs) g.histWorstMs = dtMs;
+  g.clockMs += dtMs;
+  g.allN++;
+  g.allMs += dtMs;
   if (dtMs > budget * GOVERNOR.HITCH) {
     g.histHitches++;
-    if (++g.hitchRun < GOVERNOR.HITCH_RUN) return 0;
-  } else {
-    g.hitchRun = 0;
+    // one in a second is a tile or the garbage collector; the second, and every one after it, is the picture
+    if (!g.forgiven) { g.forgiven = true; return 0; }
   }
-  g.clockMs += dtMs;
   g.n++;
   g.sumMs += dtMs;
-  if (dtMs > onTimeMs(g) * GOVERNOR.LATE) g.late++;
+  if (dtMs >= onTime * GOVERNOR.LONG) g.long++;
+  if (dtMs > onTime * GOVERNOR.SLOW) g.slow++;
   if (dtMs < (g.capMs || GOVERNOR.TARGET_MS) * GOVERNOR.QUICK) { g.quick++; g.quickSumMs += dtMs; }
   if (g.sumMs < GOVERNOR.WINDOW_MS || g.n < GOVERNOR.MIN_FRAMES) return 0;
   return closeWindow(g, busy);

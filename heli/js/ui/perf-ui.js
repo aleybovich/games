@@ -24,7 +24,7 @@ function lines() {
   return [
     `${whole(stats.fps)} fps · ${one(stats.meanMs)} ms · work ${one(stats.workMs)} ms`,
     `50% ${upTo(stats.p50)} · 95% ${upTo(stats.p95)} · 99% ${upTo(stats.p99)} · max ${whole(stats.worstMs)} ms`,
-    `late ${whole(stats.lateShare * 100)}% · hitches ${stats.hitches} · ${state}`,
+    `late ${whole(stats.longShare * 100)}% · hitches ${stats.hitches} · ${state}`,
     `level ${governor.level + 1}/${ladder.length} ${preference} · changes ${governor.changes} · blanks ${governor.probes}`,
     levelWords(ladder[governor.level]),
     `budget ${one(budgetMs(governor))} ms · screen ${screen}`,
