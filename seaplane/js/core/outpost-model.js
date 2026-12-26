@@ -1,6 +1,6 @@
 'use strict';
 /* js/core/outpost-model.js: how an outpost (a cabin site, js/core/cabin-sites.js) looks, as plain numbers; pure logic
-   (no DOM, no THREE, no sim; unit-tested in Node). The record says what stands there (`house`, `houseSide`, `dock`);
+   (no DOM, no BABYLON, no sim; unit-tested in Node). The record says what stands there (`house`, `houseSide`, `dock`);
    this file says how it looks, by a hash of the site, so the same outpost always looks the same:
      cabin       the small cabin: a hip, gable or sod roof
      twostorey   a larger house of two floors under a gable

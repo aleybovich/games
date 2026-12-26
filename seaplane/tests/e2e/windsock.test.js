@@ -46,11 +46,8 @@ async function flyInWind([spec, seconds]) {
 
 /** Page-side: how far the sock part of the test's own windsock reaches sideways and downward, in metres. */
 function sockReach() {
-  /* global THREE */
-  const object = window.__testSock.object;
-  object.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(object.getObjectByName('windsock-sock'));
-  return { acrossM: Math.max(box.max.x - box.min.x, box.max.z - box.min.z), downM: box.max.y - box.min.y };
+  const { min, max } = window.sceneTools.box(window.__testSock.object.getChildren().find(node => node.name === 'windsock-sock'));
+  return { acrossM: Math.max(max[0] - min[0], max[2] - min[2]), downM: max[1] - min[1] };
 }
 
 const turnBetween = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
@@ -63,13 +60,7 @@ test('with the wind off (the default) the windsock is not shown', async () => {
   assert.equal(seen.socks.filter(sock => sock.floating).length, 1, 'the one beside the start');
   assert.ok(seen.socks.every(sock => sock.shown === false));
   assert.equal(seen.socks[0].shown, false);
-  const drawn = await game.evaluate(name => {
-    let visible = 0;
-    window.SeaplaneSim.world.scene.traverseVisible(object => {
-      if (object.name === name) visible++;
-    });
-    return visible;
-  }, SOCK_NAME);
+  const drawn = await game.evaluate(name => window.sceneTools.named(name).filter(window.sceneTools.shown).length, SOCK_NAME);
   assert.equal(drawn, 0, 'nothing of it is drawn');
 });
 
@@ -134,15 +125,15 @@ test('a floating windsock rides the swell; one on a post stands where it was put
       floatingHeights,
       waveHeights,
       ashoreY: ashore.object.position.y,
-      ashoreTilt: Math.abs(ashore.object.rotation.x) + Math.abs(ashore.object.rotation.z),
+      ashoreTilt: 1 - ashore.object.getDirection(BABYLON.Vector3.Up()).y,
       ashoreListed: listed.find(sock => sock.x === 500),
       count: listed.length,
-      inScene: ashore.object.parent === sim.world.scene,
+      inScene: !ashore.object.isDisposed(),
     };
     ashore.remove();
     ashore.remove(); // twice is harmless
     result.countAfter = wind.windsocks().length;
-    result.inSceneAfter = ashore.object.parent === sim.world.scene;
+    result.inSceneAfter = !ashore.object.isDisposed();
     return result;
   });
   for (let i = 0; i < seen.floatingHeights.length; i++) {
@@ -161,13 +152,13 @@ test('a floating windsock rides the swell; one on a post stands where it was put
 });
 
 test('switching the wind off hides every windsock, switching it on shows them again', async () => {
-  const visibleNow = () => window.__testSock.object.visible;
+  const visibleNow = () => window.__testSock.object.isEnabled();
   assert.equal(await game.evaluate(clickWindLevel, 'Off'), 'off');
   assert.equal(await game.evaluate(visibleNow), false);
   assert.ok((await game.evaluate(readSocks)).socks.every(sock => sock.shown === false));
   const added = await game.evaluate(() => {
     const handle = window.SeaplaneSim.service('wind').addWindsock({ x: -200, z: -700 });
-    const visible = handle.object.visible;
+    const visible = handle.object.isEnabled();
     handle.remove();
     return visible;
   });

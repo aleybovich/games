@@ -1,5 +1,5 @@
 'use strict';
-/* js/core/map-panel-model.js: the size and place of the nav map's panel, pure logic (no DOM, no THREE, no sim;
+/* js/core/map-panel-model.js: the size and place of the nav map's panel, pure logic (no DOM, no BABYLON, no sim;
    unit-tested in Node). Boxes are { l, t, r, b } in CSS px. The pilot resizes the panel by a grip (a corner or a
    side); this file says what box that gives, inside the screen's safe area and never smaller than the title bar
    needs, how a box is brought back inside after the screen turned or shrank, and how the sizes the pilot chose

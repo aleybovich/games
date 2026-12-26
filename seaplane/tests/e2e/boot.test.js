@@ -2,7 +2,7 @@
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { launchGame } from '../harness/game.mjs';
-import { THREE_VERSION } from '../harness/three-cache.mjs';
+import { BABYLON_VERSION } from '../../tools/build-babylon.mjs';
 
 let game;
 before(async () => {
@@ -15,9 +15,9 @@ test('the menu comes up and nothing was logged as an error', async () => {
     mode: window.SeaplaneSim.mode(),
     menuShown: !document.getElementById('menu').hidden,
     hudHidden: document.getElementById('hud').hidden,
-    three: window.THREE.REVISION,
+    babylon: window.BABYLON.Engine.Version,
   }));
-  assert.deepEqual(state, { mode: 'menu', menuShown: true, hudHidden: true, three: THREE_VERSION.split('.')[1] });
+  assert.deepEqual(state, { mode: 'menu', menuShown: true, hudHidden: true, babylon: BABYLON_VERSION });
   game.assertNoErrors();
 });
 
@@ -53,7 +53,7 @@ test('window.SeaplaneSim exposes the documented API', async () => {
     assert.ok(shape.debug.includes(fn), `sim.debug.${fn}`);
   }
   for (const member of ['heightAt', 'waveAt', 'findWater', 'findShoreWater', 'findLand', 'addBuoy', 'addDock',
-    'addRing', 'addFire', 'addGate', 'track', 'add', 'prepObj', 'scene', 'cabins', 'cabinInChunk', 'chunkSize', 'home',
+    'addRing', 'addFire', 'addGate', 'track', 'warmUp', 'scene', 'cabins', 'cabinInChunk', 'chunkSize', 'home',
     'boatFoam', 'boatSpray']) {
     assert.ok(shape.world.includes(member), `sim.world.${member}`);
   }

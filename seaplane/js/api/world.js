@@ -59,17 +59,9 @@
   }
 
   Object.assign(ctx.world, {
-    /** Adds an object to the scene for good (ctx.world.track() objects are removed when the task ends). */
-    add: function (object) {
-      scene.add(object);
-      prepObj(object);
-      return object;
-    },
-    /** Makes an object's materials receive the cascaded sun shadows; call it for anything added to the scene directly. */
-    prepObj: prepObj,
     /**
-     * Registers a stand-in of a model that will appear later (a throwaway object using its real materials): it is
-     * drawn once off screen, behind the loading screen or at the next frame, so its shaders never compile mid-flight.
+     * Registers a stand-in of a model that will appear later (a throwaway node with its real materials): its shader
+     * programs are made behind the loading screen or in the next frames, so the model never pops up late (warmup.js).
      */
     warmUp: addWarmUpObject,
     /** Wind shelter 0..1 at (x, z) for a wind blowing toward (windDirX, windDirZ): the rule the water shader draws. */

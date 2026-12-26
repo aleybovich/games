@@ -1,5 +1,5 @@
 // How a windsock stands in the wind: which way it points, how it swings to the wind and wags in it. Pure: no
-// THREE, no sim. Angles are radians. How its cloth lies is windsock-cloth-model.js.
+// BABYLON, no sim. Angles are radians. How its cloth lies is windsock-cloth-model.js.
 import { KT_PER_MS, WINDSOCK } from './config.js';
 
 const RAD_PER_DEG = Math.PI / 180;
@@ -15,7 +15,7 @@ export function speedKtOf(x, z) {
 }
 
 /**
- * Rotation about the vertical (as THREE's rotation.y) that points an object's local +x where
+ * Rotation about the vertical (as a node's rotation.y) that points an object's local +x where
  * the air is going: (x, z) is the air velocity in world axes.
  */
 export function yawDownwind(x, z) {

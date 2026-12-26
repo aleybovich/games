@@ -1,5 +1,5 @@
 'use strict';
-/* js/core/map-view-model.js: what the nav map looks at, pure logic (no DOM, no THREE, no sim; unit-tested in Node).
+/* js/core/map-view-model.js: what the nav map looks at, pure logic (no DOM, no BABYLON, no sim; unit-tested in Node).
    The map camera: its radius (centre to the nearer edge, metres: the map may be wider than high or higher than
    wide), its centre and rotation. While it follows the aircraft the centre is the aircraft and the map is
    heading-up; a pan or a zoom about a point away from the centre lets go: the camera then stays where it was put,

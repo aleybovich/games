@@ -24,30 +24,24 @@ async function launch(options) {
 function drawCost(group) {
   let calls = 0;
   let vertices = 0;
-  group.traverse(o => {
-    if (o.isMesh || o.isSprite) calls++;
-    if (o.isMesh) vertices += o.geometry.attributes.position.count;
-  });
+  const { under, isMesh, isSprite, points } = window.sceneTools;
+  for (const node of under(group)) {
+    if (isMesh(node) || isSprite(node)) calls++;
+    if (isMesh(node)) vertices += points(node);
+  }
   return { calls, vertices };
 }
 
 /** Page side: a cabin's dock as drawn, sampled by rays from above along its walk (dockWalk), and its cost. */
 async function cabinDockSeen([cx, cz, drawCostSrc]) {
-  /* global chunks, chunkKey, THREE */
+  /* global chunks, chunkKey */
   const cost = new Function(`return ${drawCostSrc}`)();
   const sim = window.SeaplaneSim;
   const r = await sim.world.cabinInChunk(cx, cz);
   sim.debug.reset({ x: r.berthX, z: r.berthZ, headingDeg: (r.approachHeadingDeg + 180) % 360 });
   await sim.debug.renderFrames(2); // the terrain streams in first
-  const model = chunks.get(chunkKey(cx, cz)).group.children.find(child => child.isGroup);
-  model.updateMatrixWorld(true);
-  const meshes = [];
-  model.traverse(o => { if (o.isMesh) meshes.push(o); });
-  const down = (x, z) => {
-    const ray = new THREE.Raycaster(new THREE.Vector3(x, 30, z), new THREE.Vector3(0, -1, 0));
-    const hit = ray.intersectObjects(meshes)[0];
-    return hit ? hit.point.y : null;
-  };
+  const model = window.sceneTools.modelOn(chunks.get(chunkKey(cx, cz)));
+  const down = (x, z) => window.sceneTools.heightAt(model, x, z);
   // across the dock head, and halfway along every level leg of the walk on the pier
   const d = { x: Math.cos(r.waterAngle), z: Math.sin(r.waterAngle) };
   const legs = [];
@@ -61,7 +55,7 @@ async function cabinDockSeen([cx, cz, drawCostSrc]) {
     headSide: down(r.dockX - d.z * 3, r.dockZ + d.x * 3),
     legs,
     berth: down(r.berthX, r.berthZ),
-    layers: model.layers.mask,
+    layers: Math.max(...window.sceneTools.under(model).map(node => node.layerMask || 0)),
     cabin: cost(model),
   };
 }
@@ -88,7 +82,7 @@ test('every cabin berth has its dock: deck at the record\'s height under the doc
   assert.ok(seen.legs.length >= 3, `the L's legs: ${seen.legs.length}`);
   for (const leg of seen.legs) assert.ok(Math.abs(leg.at - leg.y) < 0.02, `the pier along the walk at ${leg.at} m`);
   assert.equal(seen.berth, null, 'nothing of the dock stands in the berth');
-  assert.equal(seen.layers, 1, 'the dock is on the layer the camera draws');
+  assert.equal(seen.layers, 0x0fffffff, 'the dock is on the layer the camera draws');
   assert.ok(seen.cabin.calls <= DRAW_CALLS_PER_DOCK, `cabin and dock: ${seen.cabin.calls} draw calls`);
   // the home dock: the pier's four, and its pontoon and gangway, which ride the waves on their own
   assert.ok(others.home.calls <= DRAW_CALLS_PER_DOCK + 2, `home dock: ${others.home.calls} draw calls`);
@@ -113,17 +107,13 @@ test('every cabin berth has its dock: deck at the record\'s height under the doc
 
 /** Page side: the home dock as drawn, sampled by rays from above, and the trees and boulders of the chunk it is in. */
 async function homeDockSeen() {
-  /* global HOME_DOCK, HOME_PLAN, START, homeToWorld, buildChunkData, CH, THREE, st */
+  /* global HOME_DOCK, HOME_PLAN, START, homeToWorld, buildChunkData, CH, st */
   const sim = window.SeaplaneSim;
   await sim.startTask('free');
   await sim.debug.renderFrames(2);
-  HOME_DOCK.group.updateMatrixWorld(true);
-  const meshes = [];
-  HOME_DOCK.group.traverse(o => { if (o.isMesh) meshes.push(o); });
   const down = (x, z) => {
     const p = homeToWorld(START, x, z);
-    const hit = new THREE.Raycaster(new THREE.Vector3(p.x, 30, p.z), new THREE.Vector3(0, -1, 0)).intersectObjects(meshes)[0];
-    return hit ? hit.point.y : null;
+    return window.sceneTools.heightAt(HOME_DOCK.group, p.x, p.z);
   };
   const P = HOME_PLAN;
   const cx = Math.floor(START.x / CH.size), cz = Math.floor(START.z / CH.size);
@@ -180,12 +170,12 @@ test('home is a dock on the shore: the pier from the pontoon beside the aircraft
  * between the wing's chord line (and the fin top) and any solid under it.
  */
 async function takeOffFromHome([seed, flaps, yaw, seconds]) {
-  /* global collectDockSolids, playerShape, dockProbeDepth */
+  /* global collectDockSolids, playerShape, dockProbeDepth, Vec3 */
   const sim = window.SeaplaneSim;
   await sim.startTask('free', { seed });
   const home = sim.world.home;
   const solids = [], way = { nx: 0, nz: 0 };
-  const v = new THREE.Vector3();
+  const v = new Vec3();
   let deepest = 0, leastRoom = Infinity, rotated = false, solidsNear = 0;
   sim.debug.setPilot((dt, plane) => {
     if (plane.kt > 55) rotated = true;
@@ -234,7 +224,7 @@ test('a full-power take-off from the home berth never touches the pontoon, the g
 /** Page side: draws a frame and counts the compiled programs. */
 async function programsNow() {
   await window.SeaplaneSim.debug.renderFrames(1);
-  return renderer.info.programs.length;
+  return window.sceneTools.programs();
 }
 
 /** Page side: flies to a cabin far from home, waits for its model (full or far) and looks at its dock. */
@@ -244,15 +234,13 @@ async function meetFarDocks() {
   const r = sites[0];
   const h = r.approachHeadingDeg * Math.PI / 180;
   sim.debug.reset({ x: r.berthX - Math.sin(h) * 120, z: r.berthZ + Math.cos(h) * 120, headingDeg: r.approachHeadingDeg });
-  const modelOf = () => {
-    const rec = chunks.get(chunkKey(r.cx, r.cz));
-    return rec && rec.group.children.find(child => child.isGroup);
-  };
+  const { modelOn } = window.sceneTools;
+  const modelOf = () => modelOn(chunks.get(chunkKey(r.cx, r.cz)));
   for (let i = 0; i < 60 && !(modelOf() && pending.size === 0 && chunkArrivalsWaiting() === 0); i++) await sim.debug.renderFrames(1);
   await sim.debug.renderFrames(2);
   let farModels = 0;
-  for (const rec of chunks.values()) if (rec.group.children.some(child => child.isGroup && child.userData.far)) farModels++;
-  return { programs: renderer.info.programs.length, model: !!modelOf(), farModels };
+  for (const rec of chunks.values()) if (modelOn(rec) && modelOn(rec).metadata.far) farModels++;
+  return { programs: window.sceneTools.programs(), model: !!modelOf(), farModels };
 }
 
 for (const quality of ['low', 'high']) {

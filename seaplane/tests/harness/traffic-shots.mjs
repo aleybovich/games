@@ -40,15 +40,13 @@ function flyPlayer([heightM, headingDeg, throttle]) {
 
 /** Holds the camera at (x, y, z) looking at (tx, ty, tz); null hands it back to the game. */
 function holdCamera(at) {
-  /* global camera */
+  /* global placeCamera */
   if (!at) {
     window.__camHold = false;
     return;
   }
   window.__camHold = true;
-  camera.up.set(0, 1, 0);
-  camera.position.set(at[0], at[1], at[2]);
-  camera.lookAt(at[3], at[4], at[5]);
+  placeCamera(at[0], at[1], at[2], at[3], at[4], at[5]);
 }
 
 /** A camera beside aircraft `id`: `back` metres behind it, `right` to its right, `up` above. */

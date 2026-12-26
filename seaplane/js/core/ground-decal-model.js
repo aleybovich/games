@@ -1,6 +1,6 @@
 'use strict';
 /* js/core/ground-decal-model.js: a mark laid on the ground (the drop replay's burnt ground and wet patch,
-   drop-replay-view.js), pure logic (no DOM, no THREE; unit-tested in Node).
+   drop-replay-view.js), pure logic (no DOM, no BABYLON; unit-tested in Node).
    The terrain is drawn as a grid of `step` metres, aligned on the world's axes (a chunk's grid, chunks.js), whose
    vertices have the terrain's height; each cell is cut into two triangles along its (i+1, j)-(i, j+1) diagonal. The
    terrain's own height between the vertices differs from what is drawn by up to a metre on rough ground, so a mark

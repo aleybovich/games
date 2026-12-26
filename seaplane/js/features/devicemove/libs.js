@@ -7,7 +7,7 @@ const loading = new Map();
 function addScript(url) {
   return new Promise((resolve, reject) => {
     const script = document.createElement('script');
-    // a plain tag, as index.html loads three.js: the service worker's saved copy answers it offline
+    // a plain tag: the service worker's saved copy answers it offline
     script.src = url;
     script.onload = () => resolve();
     script.onerror = () => {

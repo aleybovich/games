@@ -33,7 +33,7 @@ function berthPoseFor(berth,airframe){
 const PLACEMENT_WATCH=createPlacementWatch();
 const PLACEMENT_WORLD={solids:[],count:0,afloat:placementAfloat};
 const _placedFacts={x:0,z:0,onWater:true,crashed:false,throttle:0},_placedPose={x:0,z:0,headingDeg:0},_placedAt={x:0,z:0};
-const _placedUp=new THREE.Vector3(0,1,0);
+const _placedUp=new Vec3(0,1,0);
 
 // The aircraft has just been put where it is: watched until the pilot moves it.
 function watchPlacement(){

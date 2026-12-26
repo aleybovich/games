@@ -4,9 +4,8 @@
 // gull flaps in bursts and glides between them; an eagle mostly soars. Wings bank with the turn.
 // Model space here: the beak toward +x, the right wing toward +z, one metre of span.
 import { BOAT_GULLS } from './config.js';
-import { addBox, addQuad, addTriangle, buildGeometry, createKit, createPaintMaterial, linearColor } from './geometry-kit.js';
+import { addBox, addQuad, addTriangle, buildShape, createKit, createPaintMaterial } from './geometry-kit.js';
 
-const THREE = globalThis.THREE;
 
 const PAINT = {
   body: 0xf1f0ea,
@@ -103,10 +102,10 @@ function addWing(kit, colors, side, pose) {
 function buildBird(pose) {
   const s = SHAPE;
   const colors = {
-    body: linearColor(PAINT.body),
-    wing: linearColor(PAINT.wing),
-    tip: linearColor(PAINT.tip),
-    beak: linearColor(PAINT.beak),
+    body: lin(PAINT.body),
+    wing: lin(PAINT.wing),
+    tip: lin(PAINT.tip),
+    beak: lin(PAINT.beak),
   };
   const kit = createKit();
   addBox(kit, colors.body, s.bodyBack, s.bodyFront, -s.bodyHalf, s.bodyHalf, -s.bodyHalf, s.bodyHalf);
@@ -115,7 +114,17 @@ function buildBird(pose) {
   addPanel(kit, colors.body, [s.bodyBack, 0, -s.bodyHalf], [s.bodyBack, 0, s.bodyHalf], [s.tailBack, 0, s.tailHalf], [s.tailBack, 0, -s.tailHalf]);
   addWing(kit, colors, 1, pose);
   addWing(kit, colors, -1, pose);
-  return buildGeometry(kit);
+  return buildShape(kit);
+}
+
+const NOWHERE = { min: { x: -1, y: -1, z: -1 }, max: { x: 1, y: 1, z: 1 } };
+
+/** Draws the first `count` instances of a mesh of birds. */
+function show(mesh, count) {
+  mesh.birds = count;
+  mesh.setEnabled(count > 0);
+  if (count > 0) mesh.thinInstanceCount = count;
+  return mesh;
 }
 
 function fract(value) {
@@ -128,27 +137,17 @@ function fract(value) {
  * update(clockS) draws every bird of every flock the model is stepping (flock.active).
  */
 export function createBirdViews(options) {
-  const world = options.world;
   const capacity = options.capacity;
   const material = createPaintMaterial();
   const meshes = POSES.map(pose => {
-    const mesh = new THREE.InstancedMesh(buildBird(pose), material, capacity);
-    mesh.name = 'wildlife:birds';
-    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    // the first setColorAt sizes the colour buffer by the count, so it comes before count = 0
-    mesh.setColorAt(0, linearColor(TINT.gull));
-    mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
-    mesh.count = 0;
-    // instances spread far from the mesh's origin: its own bounds say nothing about them
-    mesh.frustumCulled = false;
-    mesh.castShadow = options.quality !== 'fast';
-    world.add(mesh);
-    return mesh;
+    const mesh = addMesh(buildBird(pose), material, null, { name: 'wildlife:birds', cast: options.quality !== 'fast' });
+    setInstances(mesh, new Float32Array(capacity * 16), new Float32Array(capacity * 4).fill(1), { fixed: false, bounds: NOWHERE });
+    mesh.alwaysSelectAsActiveMesh = true; // the birds are far from the mesh's own place
+    return show(mesh, 0);
   });
-  const tints = { gull: linearColor(TINT.gull), eagle: linearColor(TINT.eagle) };
+  const tints = { gull: lin(TINT.gull), eagle: lin(TINT.eagle) };
   const shown = new Set();
-  const place = new THREE.Object3D();
-  place.rotation.order = 'YXZ';
+  const turn = new BABYLON.Quaternion();
 
   function add(flock) {
     shown.add(flock);
@@ -157,7 +156,7 @@ export function createBirdViews(options) {
   function remove(flock) {
     shown.delete(flock);
     // with nothing left (the setting turned Off), no further update clears the last frame's birds
-    if (shown.size === 0) meshes.forEach(mesh => (mesh.count = 0));
+    if (shown.size === 0) meshes.forEach(mesh => show(mesh, 0));
   }
 
   function poseOf(flock, i, clockS) {
@@ -171,15 +170,15 @@ export function createBirdViews(options) {
 
   function drawBird(flock, i, clockS) {
     const mesh = meshes[poseOf(flock, i, clockS)];
-    if (mesh.count >= capacity) return;
-    place.position.set(flock.homeX + flock.x[i], flock.homeY + flock.y[i], flock.homeZ + flock.z[i]);
-    place.rotation.set(flock.bank[i], -flock.course[i], 0);
+    if (mesh.birds >= capacity) return;
+    BABYLON.Quaternion.RotationYawPitchRollToRef(-flock.course[i], flock.bank[i], 0, turn);
     const span = flock.config.wingSpanM;
-    place.scale.set(span, span, span);
-    place.updateMatrix();
-    mesh.setMatrixAt(mesh.count, place.matrix);
-    mesh.setColorAt(mesh.count, tints[flock.species] || tints.gull);
-    mesh.count++;
+    writeInstance(
+      mesh.instances.matrices, mesh.birds, flock.homeX + flock.x[i], flock.homeY + flock.y[i], flock.homeZ + flock.z[i],
+      turn.x, turn.y, turn.z, turn.w, span, span, span,
+    );
+    (tints[flock.species] || tints.gull).toArray(mesh.instances.colors, mesh.birds * 4);
+    mesh.birds++;
   }
 
   // the clock of the frame being drawn, so drawFlock can be handed to forEach as it is
@@ -192,19 +191,29 @@ export function createBirdViews(options) {
 
   function update(clockS) {
     drawClockS = clockS;
-    for (let i = 0; i < meshes.length; i++) meshes[i].count = 0;
+    for (const mesh of meshes) mesh.birds = 0;
     shown.forEach(drawFlock);
-    for (let i = 0; i < meshes.length; i++) {
-      meshes[i].instanceMatrix.needsUpdate = true;
-      meshes[i].instanceColor.needsUpdate = true;
+    for (const mesh of meshes) {
+      show(mesh, mesh.birds);
+      if (mesh.birds === 0) continue;
+      mesh.thinInstanceBufferUpdated('matrix');
+      mesh.thinInstanceBufferUpdated('color');
     }
   }
 
-  function count() {
-    return meshes.reduce((sum, mesh) => sum + mesh.count, 0);
+  /** A bird that is never shown, for sim.world.warmUp. */
+  function warmUpObjects() {
+    const mesh = addMesh(buildBird(POSES[0]), material, null, { name: 'wildlife:birds', cast: options.quality !== 'fast' });
+    const { matrices } = setInstances(mesh, new Float32Array(16), new Float32Array(4).fill(1), { fixed: true, bounds: NOWHERE }).instances;
+    writeInstance(matrices, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1);
+    return [mesh];
   }
 
-  return { add, remove, update, count };
+  function count() {
+    return meshes.reduce((sum, mesh) => sum + mesh.birds, 0);
+  }
+
+  return { add, remove, update, count, warmUpObjects };
 }
 
 /** Birds the view must be able to draw at once for the given caps (flocks of gulls, boat gulls, an eagle). */

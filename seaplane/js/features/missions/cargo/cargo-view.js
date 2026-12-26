@@ -1,6 +1,6 @@
 // Freight at a dock in the world: the four dock hands (crowd-view.js figures in work clothes), the pallet and the
 // pieces (piece-view.js), drawn where crew-model.js has them. This file gives the model the world it needs (the
-// waves, the aircraft) and copies places onto meshes; it decides nothing. update() allocates nothing. THREE only.
+// waves, the aircraft) and copies places onto meshes; it decides nothing. update() allocates nothing.
 import { RESCUE } from '../config.js';
 import { craftConfigOf } from '../shared/craft-config.js';
 import { createCrowdView } from '../rescue/crowd-view.js';
@@ -11,7 +11,7 @@ import {
   createCrew, crewAtWork, crewClear, crewWaitsForFloat, crewWantsEngineStopped, crewWantsMooring, finishCrew, pieceAt, piecesToGo,
   startCrew, stepCrew,
 } from './crew-model.js';
-import { palletGeometry, pieceGeometry } from './piece-view.js';
+import { palletShape, pieceShape } from './piece-view.js';
 import { kindOf, palletSize, palletSpot } from './stack-model.js';
 
 const MAX_STEP_S = 0.25;
@@ -40,18 +40,16 @@ export const DOCKHAND_LOOKS = Object.freeze([
   }),
 ]);
 
-/** The meshes of the load: one per piece, the geometry of each kind shared. */
-function createPieces(count, kinds, shadows) {
-  const geometries = new Map();
-  const meshes = [];
-  for (let i = 0; i < count; i++) {
+/** The meshes of the load on `parent`: one per piece, the geometry of each kind shared. */
+function createPieces(count, kinds, shadows, parent) {
+  const ofKind = new Map();
+  return Array.from({ length: count }, (_, i) => {
     const kind = kindOf(kinds, i);
-    if (!geometries.has(kind)) geometries.set(kind, pieceGeometry(kind));
-    const mesh = paintMesh(geometries.get(kind), shadows);
-    mesh.visible = false;
-    meshes.push(mesh);
-  }
-  return { meshes, dispose: () => geometries.forEach(geometry => geometry.dispose()) };
+    const first = ofKind.get(kind);
+    if (first) return sameGeometry(first, first.material, parent, { cast: shadows, receive: true });
+    ofKind.set(kind, paintMesh(pieceShape(kind), shadows, parent, 'cargo-piece'));
+    return ofKind.get(kind);
+  });
 }
 
 /**
@@ -68,13 +66,9 @@ export function createCargoView(sim, spec) {
   const crew = createCrew({ count: spec.count, kinds: spec.kinds, mode: spec.mode, deck: spec.deck, rand: spec.rand, waveAt, cfg: craftConfigOf(sim) });
   const party = crew.party;
   const crowd = createCrowdView(sim, party, spec.rand, DOCKHAND_LOOKS);
-  const pieces = createPieces(spec.count, spec.kinds, shadows);
-  const palletShape = palletGeometry(palletSize(spec.count, spec.kinds));
-  const pallet = paintMesh(palletShape, shadows);
-  const root = new THREE.Group();
-  root.name = 'cargo';
-  pallet.name = 'cargo-pallet';
-  root.add(pallet, ...pieces.meshes);
+  const root = group(null, 'cargo');
+  const pallet = paintMesh(palletShape(palletSize(spec.count, spec.kinds)), shadows, root, 'cargo-pallet');
+  const pieces = createPieces(spec.count, spec.kinds, shadows, root);
   const craft = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, speed: 0, onWater: false };
   const env = { waveAt, timeS: 0, plane: craft, wind: null };
   const place = { x: 0, y: 0, z: 0, yaw: 0 };
@@ -103,12 +97,13 @@ export function createCargoView(sim, spec) {
   }
 
   function showPieces() {
-    for (let i = 0; i < pieces.meshes.length; i++) {
-      const mesh = pieces.meshes[i];
-      mesh.visible = pieceAt(crew, i, place);
-      if (!mesh.visible) continue;
+    for (let i = 0; i < pieces.length; i++) {
+      const mesh = pieces[i];
+      const shown = pieceAt(crew, i, place);
+      mesh.setEnabled(shown);
+      if (!shown) continue;
       mesh.position.set(place.x, place.y, place.z);
-      mesh.rotation.set(0, place.yaw, 0);
+      mesh.rotation.y = place.yaw;
     }
   }
 
@@ -124,8 +119,8 @@ export function createCargoView(sim, spec) {
   /** The hands, the pallet and the pieces where the model has them (nothing while the aircraft is far off). */
   function draw() {
     const near = party.planeAwayM < RESCUE.PEOPLE_VISIBLE_M;
-    crowd.object.visible = near;
-    root.visible = near;
+    crowd.object.setEnabled(near);
+    root.setEnabled(near);
     if (!near) return;
     crowd.update();
     showPallet();
@@ -141,10 +136,8 @@ export function createCargoView(sim, spec) {
   }
 
   function dispose() {
-    if (root.parent) root.parent.remove(root);
     crowd.dispose();
-    pieces.dispose();
-    palletShape.dispose();
+    removeNode(root);
   }
 
   return {

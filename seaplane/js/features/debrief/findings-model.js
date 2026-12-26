@@ -2,7 +2,7 @@
 // A finding is { id, weight, text, also, safe, tip }: weight 0..2 says how far past the safe value it went
 // (1: as bad as the flight log's worst), text is the measured value, also the figures that go with it
 // (speed, angle, sink: "at 84 kt, nose 1° up"), safe what it should have been, tip one practical correction. Every function takes the facts (facts-model.js) and returns a
-// finding or null when that thing was fine. Pure: no DOM, no THREE, no sim.
+// finding or null when that thing was fine. Pure: no DOM, no BABYLON, no sim.
 import {
   APPROACH_POWER_SHARE,
   APPROACH_SINK_FPM,

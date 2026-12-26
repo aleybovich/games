@@ -518,7 +518,6 @@ async function markerAt(over) {
     .map(el => el.getBoundingClientRect()).filter(r => r.width && r.height);
   const objective = document.getElementById('obj').getBoundingClientRect();
   const heading = sim.plane.heading * Math.PI / 180;
-  const v = new THREE.Vector3();
   const EDGE_PX = 70; // the marker turns into an edge arrow within 60 px of the screen's edge (hud.js)
   const mk = document.getElementById('mk');
   const w = (mk.offsetWidth || 40) / 2 + 6, h = (mk.offsetHeight || 52) + 6; // the pin and its distance, a little more
@@ -535,7 +534,7 @@ async function markerAt(over) {
     const x = sim.plane.pos.x + Math.sin(heading) * d;
     const z = sim.plane.pos.z - Math.cos(heading) * d;
     for (let y = 0; y <= 2000 && !chosen; y += 10) {
-      v.set(x, y === 0 ? 3 : y, z).project(camera); // a target on the water (y 0) is drawn 3 m up
+      const v = window.sceneTools.project(x, y === 0 ? 3 : y, z); // a target on the water (y 0) is drawn 3 m up
       const sx = (v.x * 0.5 + 0.5) * innerWidth;
       if (wanted(pinBox(sx, (-v.y * 0.5 + 0.5) * innerHeight))) {
         chosen = { x, y, z };
@@ -675,10 +674,9 @@ async function toastLayout(message) {
   const p = sim.plane.pos;
   const h = sim.plane.heading * Math.PI / 180;
   const fx = Math.sin(h), fz = -Math.cos(h), rx = Math.cos(h), rz = Math.sin(h);
-  const v = new THREE.Vector3();
   const aircraft = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
   for (const along of [-6, 5]) for (const across of [-7.5, 7.5]) for (const up of [-2.5, 2.5]) {
-    v.set(p.x + fx * along + rx * across, p.y + up, p.z + fz * along + rz * across).project(camera);
+    const v = window.sceneTools.project(p.x + fx * along + rx * across, p.y + up, p.z + fz * along + rz * across);
     const sx = (v.x * 0.5 + 0.5) * innerWidth, sy = (-v.y * 0.5 + 0.5) * innerHeight;
     aircraft.left = Math.min(aircraft.left, sx); aircraft.right = Math.max(aircraft.right, sx);
     aircraft.top = Math.min(aircraft.top, sy); aircraft.bottom = Math.max(aircraft.bottom, sy);

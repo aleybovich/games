@@ -28,8 +28,7 @@ const LANDMARK_FX={
 /* ---- materials ---- */
 // Falling water: white streaks of uneven strength with gaps between them, soft toward both edges; repeats along v.
 function waterfallTexture(){
-  const W=64,H=256,c=document.createElement('canvas');
-  c.width=W;c.height=H;
+  const W=64,H=256,c=makeCanvas(W,H);
   const g=c.getContext('2d'),rnd=mulberry32(4711);
   g.clearRect(0,0,W,H);
   for(let i=0;i<110;i++){
@@ -53,118 +52,78 @@ function waterfallTexture(){
   edges.addColorStop(1,'rgba(0,0,0,0)');
   g.fillStyle=edges;
   g.fillRect(0,0,W,H);
-  const t=new THREE.CanvasTexture(c);
-  t.colorSpace=THREE.SRGBColorSpace;
-  t.wrapT=THREE.RepeatWrapping;
+  const t=canvasTexture(c,{name:'waterfall'});
+  t.wrapV=BABYLON.Texture.WRAP_ADDRESSMODE;t.vOffset=0.001;
   return t;
 }
 // The beam: bright at the lamp, gone at its far end (v runs along it).
 function beamTexture(){
-  const c=document.createElement('canvas');
-  c.width=4;c.height=64;
+  const c=makeCanvas(4,64);
   const g=c.getContext('2d'),fade=g.createLinearGradient(0,0,0,64);
   fade.addColorStop(0,'rgba(255,244,214,0)');
   fade.addColorStop(1,'rgba(255,244,214,1)');
   g.fillStyle=fade;
   g.fillRect(0,0,4,64);
-  return new THREE.CanvasTexture(c);
+  return canvasTexture(c,{linear:true,name:'beam'});
 }
 const landmarkMats={
-  ice:new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.62,metalness:0}),
-  spring:new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.16,metalness:0}),
+  ice:surface({name:'ice',roughness:0.62}),
+  spring:surface({name:'spring',roughness:0.16}),
   // what lies on the ground: a spring's mineral terraces, the shingle under a wreck
-  ground:new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.95,metalness:0}),
+  ground:surface({name:'shingle',roughness:0.95}),
   // the sea stacks: the boulders' rock, darkened and tinted by vertex colour (wet at the waterline, bedded above)
-  rock:new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:0.92,metalness:0,envMapIntensity:0.5}),
-  fall:new THREE.MeshStandardMaterial({map:waterfallTexture(),color:0xc9d6df,transparent:true,depthWrite:false,roughness:0.55,metalness:0}),
-  beam:new THREE.MeshBasicMaterial({map:beamTexture(),transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide,fog:false,opacity:0}),
-  // one of these per lighthouse (cloned: each flashes by itself); the same program for all
-  flash:new THREE.SpriteMaterial({map:cabinMats.halo.map,blending:THREE.AdditiveBlending,depthWrite:false,transparent:true,fog:true,opacity:0}),
+  rock:surface({name:'stack',roughness:0.92,env:0.5}),
+  fall:surface({name:'waterfall',map:waterfallTexture(),color:0xc9d6df,seeThrough:true,depthWrite:false,roughness:0.55}),
+  beam:glow({name:'beam',map:beamTexture(),haze:false,opacity:0}),
 };
-landmarkMats.rock.onBeforeCompile=rockShaderHook;
-landmarkMats.rock.customProgramCacheKey=()=>'landmark-rock';
-[landmarkMats.ice,landmarkMats.spring,landmarkMats.ground,landmarkMats.rock,landmarkMats.fall].forEach(prepMat);
-// every program a landmark draws with is compiled while the game loads
-addWarmUpMaterials([landmarkMats.ice,landmarkMats.spring,landmarkMats.ground,landmarkMats.rock,landmarkMats.fall,landmarkMats.beam,landmarkMats.flash]);
+addSurfaceShader(landmarkMats.rock,ROCK_SHADER);
+// one of these per lighthouse (each flashes by itself); the same program for all
+function flashMaterial(){return glow({name:'flash',map:cabinMats.halo.albedoTexture,opacity:0});}
+// every program a landmark draws with is made while the game loads
+addWarmUpMaterials(Object.values(landmarkMats));
 // What a pilot has struck who flies into a landmark (the crash reason: "Struck rocks", "Wingtip struck the wreck").
 const LANDMARK_STRUCK={lighthouse:'the lighthouse',stacks:'rocks',glacier:'ice',wreck:'the wreck',cannery:'the cannery'};
 
-/* ---- numbers to geometry ---- */
-// A geometry from a surface of js/core/landmark-model.js: indexed with smooth normals, or, faceted, every triangle
-// flat (rock and ice are angular).
-function surfaceGeometry(surface,faceted){
-  const g=new THREE.BufferGeometry();
-  g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(surface.positions),3));
-  g.setAttribute('color',new THREE.BufferAttribute(new Float32Array(surface.colors),3));
-  if(surface.uvs)g.setAttribute('uv',new THREE.BufferAttribute(new Float32Array(surface.uvs),2));
-  g.setIndex(surface.positions.length/3>65535?new THREE.BufferAttribute(new Uint32Array(surface.indices),1):new THREE.BufferAttribute(new Uint16Array(surface.indices),1));
-  if(!faceted){
-    g.computeVertexNormals();
-    g.computeBoundingSphere();
-    return g;
-  }
-  const flat=g.toNonIndexed();
-  g.dispose();
-  flat.computeVertexNormals();
-  flat.computeBoundingSphere();
-  return flat;
+/* ---- numbers to shape ---- */
+// The shape of a surface of js/core/landmark-model.js: with smooth normals, or, faceted, every triangle flat (rock and
+// ice are angular).
+function surfaceShape(surface,faceted){
+  const s=Shape.of(surface.positions,surface.indices,{colors:surface.colors,uvs:surface.uvs});
+  return faceted?s.flat():s;
 }
-function landmarkMesh(built,geometry,material,castShadow){
-  const mesh=new THREE.Mesh(geometry,material);
-  mesh.castShadow=!!castShadow;
-  mesh.receiveShadow=true;
-  built.group.add(mesh);
-  built.geometries.push(geometry);
-  return mesh;
+function landmarkMesh(built,shape,material,cast,order){
+  return addMesh(shape,material,built.group,{name:'landmark',cast:!!cast,receive:true,order});
 }
 // The meshes of a structure layout: what is built (timber and shell, roof, glass), solid, with its beacons lit.
 function addLandmarkStructure(built,layout,detail,what){
   const timber=layout.timber.concat(layout.shell);
-  if(timber.length)landmarkMesh(built,dockGeometry(timber),cabinMats.timber,detail);
-  if(layout.roof.length)landmarkMesh(built,dockGeometry(layout.roof),cabinMats.roof,detail);
-  if(layout.glass.length)landmarkMesh(built,dockGeometry(layout.glass),cabinMats.glass,false);
+  if(timber.length)landmarkMesh(built,dockShape(timber),cabinMats.timber,detail);
+  if(layout.roof.length)landmarkMesh(built,dockShape(layout.roof),cabinMats.roof,detail);
+  if(layout.glass.length)landmarkMesh(built,dockShape(layout.glass),cabinMats.glass,false);
   for(const solid of layout.solids)registerDockSolids(built.group,{timber:[solid]},what);
   for(const beacon of layout.beacons)addBeaconLight(built.group,beacon);
 }
 
 /* ---- the lighthouse's light ---- */
 const BEACONS=[]; // { group, turn, flash, x, y, z (in its group) }: every lighthouse lamp built and not yet gone
-const BEAM_GEOMETRY=(()=>{
-  const F=LANDMARK_FX,one=new THREE.CylinderGeometry(F.beamEndRadiusM,0.5,F.beamLengthM,10,1,true);
-  one.rotateZ(Math.PI/2);            // along x: the lamp end at +x before the move
-  one.translate(-F.beamLengthM/2,0,0);
-  const other=one.clone();
-  other.rotateY(Math.PI);
-  const merged=new THREE.BufferGeometry(),count=one.attributes.position.count;
-  for(const name of ['position','normal','uv']){
-    const size=one.attributes[name].itemSize,data=new Float32Array(count*2*size);
-    data.set(one.attributes[name].array,0);
-    data.set(other.attributes[name].array,count*size);
-    merged.setAttribute(name,new THREE.BufferAttribute(data,size));
-  }
-  const index=[];
-  for(const offset of [0,count])for(let i=0;i<one.index.count;i++)index.push(one.index.array[i]+offset);
-  merged.setIndex(index);
-  one.dispose();other.dispose();
-  return merged;
+const BEAM_SHAPE=(()=>{
+  const F=LANDMARK_FX,one=Shape.tube(F.beamEndRadiusM,0.5,F.beamLengthM,10,{open:true});
+  one.rotateZ(Math.PI/2).translate(-F.beamLengthM/2,0,0); // along x, the lamp end at the lamp
+  return Shape.merge([one,one.copy().rotateY(Math.PI)]);
 })();
+let BEAM_MESH=null; // the beams share its geometry
 // Puts a lighthouse's light on the beacon of a structure layout (js/core/structure-model.js): two beams that turn
 // and a glow that flashes as a beam sweeps past the eye. Dark by day; it comes on with the cabin windows.
 function addBeaconLight(group,beacon){
-  const turn=new THREE.Mesh(BEAM_GEOMETRY,landmarkMats.beam);
-  turn.position.set(beacon.x,beacon.y,beacon.z);
-  turn.renderOrder=4;
-  const flash=new THREE.Sprite(landmarkMats.flash.clone());
-  flash.position.copy(turn.position);
-  flash.renderOrder=4;
-  group.add(turn);
-  group.add(flash);
+  if(!BEAM_MESH)BEAM_MESH=patternMesh(BEAM_SHAPE,landmarkMats.beam);
+  const turn=placeNode(sameGeometry(BEAM_MESH,landmarkMats.beam,group,{name:'beam',order:4}),beacon);
+  const flash=placeNode(sprite(flashMaterial(),group,{name:'flash',order:4}),beacon);
   BEACONS.push({group,turn,flash,phase:(beacon.x*0.37+beacon.z*0.11)%6.28});
 }
-const _beaconAt=new THREE.Vector3();
+const _beaconAt=new Vec3();
 // How bright the lamp looks from the camera with its beams along `angle` (world, about y): 1 as one points at the eye.
 function beaconFlash(entry,angle){
-  entry.flash.getWorldPosition(_beaconAt);
+  worldPointOf(entry.flash,0,0,0,_beaconAt);
   const dx=camera.position.x-_beaconAt.x,dz=camera.position.z-_beaconAt.z,d=Math.hypot(dx,dz)||1;
   // the beams lie along the turned x axis: (cos, 0, -sin)
   const along=Math.abs(dx/d*Math.cos(angle)-dz/d*Math.sin(angle));
@@ -173,32 +132,26 @@ function beaconFlash(entry,angle){
 // Once per drawn frame: turns every lighthouse's beams and sets its glow. Lamps whose chunk has gone are forgotten.
 function updateBeacons(){
   const F=LANDMARK_FX,level=cabinGlowShown;
-  landmarkMats.beam.opacity=level*F.beamOpacity;
-  landmarkMats.beam.visible=level>0;
+  setOpacity(landmarkMats.beam,level*F.beamOpacity);
   for(let i=BEACONS.length-1;i>=0;i--){
     const entry=BEACONS[i];
-    if(!landmarkInScene(entry.group)){
-      entry.flash.material.dispose();
+    if(entry.group.isDisposed()){
       BEACONS.splice(i,1);
       continue;
     }
-    if(level<=0){entry.flash.visible=false;continue;}
-    const angle=U.uTime.value*F.beamTurnRadS+entry.phase;
+    entry.flash.setEnabled(level>0);entry.turn.setEnabled(level>0);
+    if(level<=0)continue;
+    const angle=SHADER_CLOCK.timeS*F.beamTurnRadS+entry.phase;
     // the group may be turned (a cabin site): the beams keep turning at the same rate whatever it is
     entry.turn.rotation.y=angle;
     const flash=beaconFlash(entry,angle+landmarkWorldYaw(entry.group));
-    entry.flash.visible=true;
-    entry.flash.material.opacity=level*(0.55+0.45*flash);
-    entry.flash.scale.setScalar(F.haloBaseM+(F.haloFlashM-F.haloBaseM)*flash);
+    setOpacity(entry.flash.material,level*(0.55+0.45*flash));
+    scaleNode(entry.flash,F.haloBaseM+(F.haloFlashM-F.haloBaseM)*flash);
   }
-}
-function landmarkInScene(object){
-  for(let o=object;o;o=o.parent)if(o===scene)return true;
-  return false;
 }
 function landmarkWorldYaw(object){
   let yaw=0;
-  for(let o=object;o&&o!==scene;o=o.parent)yaw+=o.rotation.y;
+  for(let o=object;o;o=o.parent)yaw+=o.rotation.y;
   return yaw;
 }
 
@@ -240,7 +193,7 @@ function emitLandmarkParticles(dt){
 SIM.on('frame',emitLandmarkParticles);
 // Once per drawn frame: the streaks run down the waterfalls (one texture for all of them), the lights turn.
 function updateLandmarks(){
-  landmarkMats.fall.map.offset.y=(U.uTime.value*LANDMARK_FX.fallSpeedMs/LANDMARK_LOOK.fallUvM)%1;
+  landmarkMats.fall.albedoTexture.vOffset=(SHADER_CLOCK.timeS*LANDMARK_FX.fallSpeedMs/LANDMARK_LOOK.fallUvM)%1+0.001; // never 0: an unmoved texture has a shader program of its own
   updateBeacons();
 }
 SIM.on('render',updateLandmarks);
@@ -261,35 +214,35 @@ const LANDMARK_BUILDERS={
   },
   stacks(built,landmark){
     const surfaces=stacksSurfaces(landmark);
-    landmarkMesh(built,surfaceGeometry(surfaces.rock,true),landmarkMats.rock,true);
-    landmarkMesh(built,surfaceGeometry(surfaces.grass),landmarkMats.ground,false);
+    landmarkMesh(built,surfaceShape(surfaces.rock,true),landmarkMats.rock,true);
+    landmarkMesh(built,surfaceShape(surfaces.grass),landmarkMats.ground,false);
     for(const solid of stacksSolids(landmark))registerDockSolids(built.group,{timber:[solid]},LANDMARK_STRUCK.stacks);
   },
   waterfall(built,landmark,ground,detail,rec){
     const fall=waterfallSurface(landmark,ground);
-    landmarkMesh(built,surfaceGeometry(fall.surface),landmarkMats.fall,false).renderOrder=2;
+    landmarkMesh(built,surfaceShape(fall.surface),landmarkMats.fall,false,2);
     const F=LANDMARK_FX,x=landmark.x,z=landmark.z;
     addLandmarkEmitter(rec,'mist',F.mistPerS,x+fall.foot.x,fall.foot.y,z+fall.foot.z);
     addLandmarkEmitter(rec,'veil',F.veilPerS,x+fall.lip.x,fall.lip.y,z+fall.lip.z,x+fall.foot.x,fall.foot.y+6,z+fall.foot.z);
   },
   glacier(built,landmark,ground,detail){
-    landmarkMesh(built,surfaceGeometry(glacierSurface(landmark,ground),true),landmarkMats.ice,false);
-    landmarkMesh(built,surfaceGeometry(glacierRubbleSurface(landmark,ground),true),landmarkMats.ground,false);
+    landmarkMesh(built,surfaceShape(glacierSurface(landmark,ground),true),landmarkMats.ice,false);
+    landmarkMesh(built,surfaceShape(glacierRubbleSurface(landmark,ground),true),landmarkMats.ground,false);
     const bergs=layoutIcebergs(landmark);
     if(!bergs.shell.length)return;
-    landmarkMesh(built,dockGeometry(bergs.shell),landmarkMats.ice,detail);
+    landmarkMesh(built,dockShape(bergs.shell),landmarkMats.ice,detail);
     for(const solid of bergs.solids)registerDockSolids(built.group,{timber:[solid]},LANDMARK_STRUCK.glacier);
   },
   hotspring(built,landmark,ground,detail,rec){
     const spring=hotSpringSurface(landmark,ground);
-    landmarkMesh(built,surfaceGeometry(spring.mineral),landmarkMats.ground,false);
-    landmarkMesh(built,surfaceGeometry(spring.water),landmarkMats.spring,false);
+    landmarkMesh(built,surfaceShape(spring.mineral),landmarkMats.ground,false);
+    landmarkMesh(built,surfaceShape(spring.water),landmarkMats.spring,false);
     spring.steam.forEach(p=>addLandmarkEmitter(rec,'steam',LANDMARK_FX.steamPerS*p.r/landmark.radiusM,landmark.x+p.x,p.y,landmark.z+p.z,p.r));
   },
   wreck(built,landmark,ground,detail){
     turnLikeSite(built.group,landmark);
     const beach=siteGround(landmark,(x,z)=>ground(x-landmark.x,z-landmark.z),landmark.x,landmark.z);
-    landmarkMesh(built,surfaceGeometry(beachSurface(beach,landmark.lengthM*1.5,landmark.lengthM*0.62)),landmarkMats.ground,false);
+    landmarkMesh(built,surfaceShape(beachSurface(beach,landmark.lengthM*1.5,landmark.lengthM*0.62)),landmarkMats.ground,false);
     addLandmarkStructure(built,layoutWreck(landmark,beach,detail),detail,LANDMARK_STRUCK.wreck);
   },
   cannery(built,landmark,ground,detail){
@@ -303,11 +256,11 @@ const LANDMARK_BUILDERS={
 /**
  * The model of one landmark. landmark: its record; groundAt(x, z): the ground as drawn at a world position;
  * detail: false for the far level of detail; rec: the chunk it belongs to (its mist and steam go when the chunk
- * does). Returns { group, geometries, origin: { x, z } }: place the group at origin (y = 0) in the world.
+ * does). Returns { group, origin: { x, z } }: place the group at origin (y = 0) in the world.
  */
 function buildLandmark(landmark,groundAt,detail,rec){
-  const built={group:new THREE.Group(),geometries:[],origin:{x:landmark.x,z:landmark.z}};
-  built.group.userData.far=!detail;
+  const built={group:group(null,'landmark'),origin:{x:landmark.x,z:landmark.z}};
+  built.group.metadata={far:!detail};
   const ground=(x,z)=>groundAt(landmark.x+x,landmark.z+z);
   LANDMARK_BUILDERS[landmark.kind](built,landmark,ground,detail,rec);
   return built;

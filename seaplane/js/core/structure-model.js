@@ -1,5 +1,5 @@
 'use strict';
-/* js/core/structure-model.js: buildings, towers and boats as plain numbers, pure logic (no DOM, no THREE, no sim;
+/* js/core/structure-model.js: buildings, towers and boats as plain numbers, pure logic (no DOM, no BABYLON, no sim;
    unit-tested in Node). The kit that js/core/settlement-model.js (villages, lighthouse stations, camps, huts, the
    anchored fishing boat) and js/core/landmark-model.js (the lighthouse, the wreck, the cannery) are laid out with.
 
@@ -143,7 +143,7 @@ function turnPoint(p,cos,sin,x,y,z){
   p[1]+=y;
   p[2]=z-px*sin+pz*cos;
 }
-// Turns the parts list[from..] by yaw about the origin's y axis (as THREE's rotation.y), then moves them by x, y, z.
+// Turns the parts list[from..] by yaw about the origin's y axis (as a node's rotation.y), then moves them by x, y, z.
 function moveStructureParts(list,from,x,y,z,yaw){
   const cos=Math.cos(yaw||0),sin=Math.sin(yaw||0);
   for(let i=from;i<list.length;i++){

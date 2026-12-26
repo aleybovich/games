@@ -1,5 +1,5 @@
 'use strict';
-/* js/core/water-drop-model.js: the water bomber's drop, pure logic (no DOM, no THREE, no sim; unit-tested in Node).
+/* js/core/water-drop-model.js: the water bomber's drop, pure logic (no DOM, no BABYLON, no sim; unit-tested in Node).
    One model answers both "where is the water now" (what is drawn) and "where does it land, and on how much of the
    fire" (what is scored), so the two cannot disagree.
 

@@ -1,5 +1,5 @@
 'use strict';
-/* js/core/orbit-cam-model.js: looking around the aircraft, pure logic (no DOM, no THREE, no sim; unit-tested in Node).
+/* js/core/orbit-cam-model.js: looking around the aircraft, pure logic (no DOM, no BABYLON, no sim; unit-tested in Node).
    The pilot drags on the 3D view (two fingers with the touch stick, one finger with tilt, the mouse on a desktop):
    the chase or wide camera swings around the aircraft, all the way round sideways (yaw), and up or down (pitch, a
    change of its elevation above the aircraft, kept between level and 80°: never under, never over the top).

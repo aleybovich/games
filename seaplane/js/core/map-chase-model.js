@@ -1,5 +1,5 @@
 'use strict';
-/* js/core/map-chase-model.js: the other aircraft on the nav map and the chase, pure logic (no DOM, no THREE, no sim;
+/* js/core/map-chase-model.js: the other aircraft on the nav map and the chase, pure logic (no DOM, no BABYLON, no sim;
    unit-tested in Node). Where an aircraft's mark is on the map (on its place, or a tick on the rim when it is off the
    map), which mark a tap picks, and the words: the two lines in the map panel and the note when a chase ends by
    itself. The list of aircraft and the chase itself: js/api/map-aircraft.js. Drawn and wired by js/core/map-chase.js.

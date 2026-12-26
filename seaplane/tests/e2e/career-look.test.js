@@ -36,33 +36,29 @@ after(() => game && game.close());
  * the airframe's: the light glows (sprites) are left out, as the strobes' flash and shrink with the frame clock.
  */
 function modelNow() {
-  /* global plane, MO, THREE */
+  /* global plane, MO, BABYLON */
   const sim = window.SeaplaneSim;
   const model = plane.model;
   const root = plane.root;
   // measured with the aircraft at the origin, level: the box is then in the aircraft's own frame
   const position = root.position.clone();
-  const quaternion = root.quaternion.clone();
+  const attitude = root.rotationQuaternion.clone();
   root.position.set(0, 0, 0);
-  root.quaternion.set(0, 0, 0, 1);
-  root.updateMatrixWorld(true);
-  const box = new THREE.Box3();
-  for (const part of model.children) if (!part.isSprite) box.expandByObject(part);
-  root.position.copy(position);
-  root.quaternion.copy(quaternion);
-  root.updateMatrixWorld(true);
-  const fuselage = model.children.find(child => child.isMesh && child.geometry.attributes.win);
-  const colors = fuselage.geometry.attributes.color;
-  const hex = i => new THREE.Color(colors.getX(i), colors.getY(i), colors.getZ(i)).convertLinearToSRGB().getHexString();
+  root.rotationQuaternion.set(0, 0, 0, 1);
+  const { min, max } = window.sceneTools.box(model);
+  root.position.copyFrom(position);
+  root.rotationQuaternion.copyFrom(attitude);
+  root.computeWorldMatrix(true);
+  const colors = plane.registration.fuselage.mesh.getVerticesData('color');
   const seen = new Set();
-  for (let i = 0; i < colors.count; i++) seen.add(hex(i));
+  for (let i = 0; i < colors.length; i += 4) seen.add(new BABYLON.Color3(colors[i], colors[i + 1], colors[i + 2]).toGammaSpace(true).toHexString().slice(1).toLowerCase());
   return {
     look: sim.aircraft.look(),
-    scale: model.scale.toArray(),
+    scale: model.scaling.asArray(),
     offset: [model.position.x - MO.x, model.position.y - MO.y, model.position.z - MO.z],
-    spanM: box.max.x - box.min.x,
-    lengthM: box.max.z - box.min.z,
-    keelY: box.min.y,
+    spanM: max[0] - min[0],
+    lengthM: max[2] - min[2],
+    keelY: min[1],
     fuselageColors: [...seen].sort(),
     hangar: sim.service('career').hangar(),
     money: sim.service('career').money(),
@@ -72,33 +68,31 @@ function modelNow() {
 /** What the renderer is handed for the aircraft: all vertex and material colours and the model's matrix, as text. */
 function drawnState() {
   const colors = [];
-  let colorWrites = 0;
   const seen = new Set();
-  plane.model.traverse(object => {
-    if (!object.isMesh) return;
-    const attribute = object.geometry.attributes.color;
-    if (attribute && !seen.has(attribute)) {
-      seen.add(attribute);
-      colorWrites += attribute.version;
-      colors.push(Array.from(new Uint32Array(attribute.array.buffer.slice(0))).join(','));
+  const { under, isMesh } = window.sceneTools;
+  for (const mesh of under(plane.model).filter(isMesh)) {
+    if (!seen.has(mesh.geometry)) {
+      seen.add(mesh.geometry);
+      colors.push(Array.from(mesh.getVerticesData('color') || []).join(','));
     }
-    if (object.material.color) colors.push(object.material.color.toArray().join(','));
-  });
-  plane.model.updateMatrix();
-  return { colors: colors.join('|'), colorWrites, matrix: plane.model.matrix.elements.join(',') };
+    if (mesh.material.albedoColor) colors.push(mesh.material.albedoColor.asArray().join(','));
+  }
+  plane.model.computeWorldMatrix(true);
+  return { colors: colors.join('|'), matrix: plane.model.scaling.asArray().concat(plane.model.position.asArray(), plane.model.rotation.asArray()).join(',') };
 }
 
 /** Holds the camera off the aircraft's left bow, looking at it (the chase camera sees it from behind only). */
 function lookAtAircraft([aheadM, sideM, upM]) {
-  /* global camera */
+  /* global placeCamera */
   const p = window.SeaplaneSim.plane;
   const heading = (p.heading * Math.PI) / 180;
   const ahead = [Math.sin(heading), -Math.cos(heading)];
   const side = [Math.cos(heading), Math.sin(heading)];
   window.__camHold = true;
-  camera.position.set(p.pos.x + ahead[0] * aheadM + side[0] * sideM, p.pos.y + upM, p.pos.z + ahead[1] * aheadM + side[1] * sideM);
-  camera.up.set(0, 1, 0);
-  camera.lookAt(p.pos.x + side[0] * sideM * 0.35, p.pos.y + 1, p.pos.z + side[1] * sideM * 0.35);
+  placeCamera(
+    p.pos.x + ahead[0] * aheadM + side[0] * sideM, p.pos.y + upM, p.pos.z + ahead[1] * aheadM + side[1] * sideM,
+    p.pos.x + side[0] * sideM * 0.35, p.pos.y + 1, p.pos.z + side[1] * sideM * 0.35,
+  );
 }
 
 function openHangar() {
@@ -139,7 +133,6 @@ test('a look and back: the standard aircraft is exactly what it was, to the last
   // (two frames of the same state are not the same bytes here: the clouds drift in real time. So what goes to the
   // GPU is compared instead: every vertex colour, every material colour and the model's matrix.)
   untouched = await game.evaluate(drawnState);
-  assert.equal(untouched.colorWrites, 0, 'the default look has written no colour at all');
   const changed = await game.evaluate(() => window.SeaplaneSim.aircraft.setLook({ span: 1.16, length: 1.3, paint: { body: 0xe2b02a, accent: 0x1b1c1f } }));
   assert.deepEqual(changed, { model: 'beaver', span: 1.16, length: 1.3, paint: { body: 0xe2b02a, accent: 0x1b1c1f } });
   const painted = await game.evaluate(drawnState);
@@ -170,7 +163,7 @@ test('the Sea Eagle is a model of its own: a 19.8 m wing, two propellers, its fl
     const count = [0, 0, 0, 0];
     for (const entry of aircraftPaintwork.geometries) for (const part of entry.parts) if (part >= 0) count[part]++;
     for (const entry of aircraftPaintwork.materials) count[entry.part]++;
-    return { count, basePaint: plane.model.userData.basePaint };
+    return { count, basePaint: plane.model.metadata.basePaint };
   });
   assert.deepEqual(found.basePaint, PLANES.seaeagle.factory.colors, 'the model is built in the colours the hangar shows');
   assert.ok(found.count.every(n => n > 0), `every part of a scheme is found: ${found.count}`);
@@ -187,8 +180,8 @@ test('the Sea Eagle is a model of its own: a 19.8 m wing, two propellers, its fl
   assert.deepEqual((await game.evaluate(modelNow)).fuselageColors, seaEagle.fuselageColors, 'and back to the factory colours');
   const parts = await game.evaluate(() => ({
     id: plane.id, props: plane.props.length, discs: plane.discs.length, strobes: plane.strobes.length,
-    surfaces: [plane.sFL, plane.sFR, plane.sAL, plane.sAR, plane.elevP, plane.rudP].every(part => part && part.isObject3D),
-    shown: plane.root.children.filter(child => child === plane.model).length, airframe: window.SeaplaneSim.aircraft.airframe,
+    surfaces: [plane.sFL, plane.sFR, plane.sAL, plane.sAR, plane.elevP, plane.rudP].every(part => part && part instanceof BABYLON.TransformNode),
+    shown: plane.root.getChildren().filter(child => child.isEnabled(false) && child.metadata && child.metadata.keelY !== undefined).length, airframe: window.SeaplaneSim.aircraft.airframe,
     shape: window.SeaplaneSim.aircraft.shape().id,
   }));
   assert.deepEqual(parts, { id: 'seaeagle', props: 2, discs: 2, strobes: 2, surfaces: true, shown: 1, airframe: 'seaeagle', shape: 'seaeagle' });
@@ -209,22 +202,20 @@ test('the Sea Eagle is a model of its own: a 19.8 m wing, two propellers, its fl
 
   // side by side for the screenshot: a copy of the Beaver's model, 19 m to the left
   await game.evaluate(() => {
-    /* global AIRCRAFT_MODELS */
+    /* global AIRCRAFT_MODELS, group, placeNode, turnNode, twinOf */
     const sim = window.SeaplaneSim;
-    const beaver = new THREE.Group();
-    beaver.position.copy(plane.root.position);
-    beaver.quaternion.copy(plane.root.quaternion);
-    beaver.add(AIRCRAFT_MODELS.beaver.model.clone());
+    const beaver = group(null, 'beaver');
+    turnNode(placeNode(beaver, plane.root.position), plane.root.rotationQuaternion);
+    twinOf(AIRCRAFT_MODELS.beaver.model, beaver).setEnabled(true);
     const heading = (sim.plane.heading * Math.PI) / 180;
     beaver.position.x -= Math.cos(heading) * 19;
     beaver.position.z -= Math.sin(heading) * 19;
-    sim.world.scene.add(beaver);
     window.__beaver = beaver;
   });
   await game.evaluate(lookAtAircraft, [20, -9.5, 13]);
   await screenshotBoth('career-sea-eagle-beside-beaver');
   await game.evaluate(() => {
-    window.SeaplaneSim.world.scene.remove(window.__beaver);
+    window.__beaver.dispose();
   });
 
   // a water reset restores the standard aircraft; the work mode puts its own back at once

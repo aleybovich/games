@@ -1,5 +1,5 @@
 // Measures one flight from lift-off to its end: time in the air, distance over the ground and
-// the highest point. Pure: no DOM, no THREE, no sim.
+// the highest point. Pure: no DOM, no BABYLON, no sim.
 
 export function createFlightTracker() {
   let active = false;

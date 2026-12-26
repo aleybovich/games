@@ -84,7 +84,7 @@ function applySea(sea) {
 /** Puts the aircraft where the scene says, the sun behind it (so the chase camera sees its shadow ahead); `model` is the
  *  type flown ('beaver' or 'seaeagle'; a reset puts the task's own back, so it is fitted after each). */
 async function placeScene([scene, cam, model = 'beaver']) {
-  /* global st, START, terrainHeight, camMode:writable, camInit:writable, forgetPreviousPose, ENV_STATE, U */
+  /* global st, START, terrainHeight, camMode:writable, camInit:writable, forgetPreviousPose, ENV_STATE, SHADER_CLOCK, Vec3, Quat */
   const sim = window.SeaplaneSim;
   if (window.__shotHighSun) {
     // a summer noon: the sun 55 degrees up, where the game's midday sun stands (sim.env is read every frame)
@@ -137,9 +137,9 @@ async function placeScene([scene, cam, model = 'beaver']) {
     fit();
     // the attitude: heading, then pitch, then bank (right wing down), as the aircraft's own axes
     const D = Math.PI / 180, h = pose.headingDeg * D;
-    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -h);
-    q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), pitchDeg * D));
-    q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -bankDeg * D));
+    const q = new Quat().setFromAxisAngle(new Vec3(0, 1, 0), -h);
+    q.multiply(new Quat().setFromAxisAngle(new Vec3(1, 0, 0), pitchDeg * D));
+    q.multiply(new Quat().setFromAxisAngle(new Vec3(0, 0, 1), -bankDeg * D));
     st.q.copy(q);
     st.rpm = 0.8;
     forgetPreviousPose();
@@ -147,23 +147,19 @@ async function placeScene([scene, cam, model = 'beaver']) {
   camMode = cam === 'wide' ? 2 : 0;
   camInit = false;
   await sim.debug.renderFrames(6);
-  U.uTime.value = 100;
-  U.uCloudShift.value.set(-500, -180);
+  Object.assign(SHADER_CLOCK, { timeS: 100, cloudX: -500, cloudZ: -180 });
   await sim.debug.renderFrames(2);
 }
 
 /** Frame time and draw calls of the next frames, as drawn (software GL: only the proportions mean anything). */
 async function measureFrames(count) {
-  /* global renderer */
+  /* global scene, engine */
   const sim = window.SeaplaneSim;
   await sim.debug.renderFrames(2);
-  renderer.info.autoReset = false;
-  renderer.info.reset();
   const t0 = performance.now();
   await sim.debug.renderFrames(count);
   const ms = (performance.now() - t0) / count;
-  const calls = renderer.info.render.calls / count, triangles = renderer.info.render.triangles / count;
-  renderer.info.autoReset = true;
+  const calls = engine._drawCalls.current, triangles = scene.getActiveIndices() / 3;
   return { ms: Math.round(ms * 10) / 10, calls: Math.round(calls), triangles: Math.round(triangles) };
 }
 

@@ -37,13 +37,13 @@ function copyFields(names,from,to){
 function createFlightSlot(){
   const slot={
     st:fieldsObject(REWIND_ST_FIELDS),
-    pos:new THREE.Vector3(),vel:new THREE.Vector3(),q:new THREE.Quaternion(),w:new THREE.Vector3(),wind:new THREE.Vector3(),
+    pos:new Vec3(),vel:new Vec3(),q:new Quat(),w:new Vec3(),wind:new Vec3(),
     touch:fieldsObject(REWIND_TOUCH_FIELDS),hasTouch:false,
     liftoff:fieldsObject(REWIND_LIFTOFF_FIELDS),hasLiftoff:false,
     ctrl:{pitch:0,roll:0,yaw:0},
     trim:createTrimState(),
     taskTime:0,
-    camPos:new THREE.Vector3(),camLook:new THREE.Vector3(),camInit:false,
+    camPos:new Vec3(),camLook:new Vec3(),camInit:false,
     parts:rewindParts.map(part=>part.create()), // one per registered state, in the same order
   };
   flightSlots.push(slot);

@@ -1,4 +1,4 @@
-// Engine failures and fuel starvation. Pure: no DOM, no THREE, no sim.
+// Engine failures and fuel starvation. Pure: no DOM, no BABYLON, no sim.
 // `engine` is the { running, powerScale } object the flight physics reads (sim.aircraft.engine);
 // `state` remembers why this feature stopped it, so that it restarts only what it stopped itself.
 import { ENGINE_REASON_DEFAULT, ENGINE_REASON_FUEL, ENGINE_REASON_PILOT } from './config.js';

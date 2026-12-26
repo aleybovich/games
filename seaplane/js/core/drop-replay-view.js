@@ -37,14 +37,14 @@ const DROP_REPLAY_LOOK={
 // The wet ground: darker, in uneven damp patches, soft at its edge (the patch's alpha; its colour is the material's).
 // A stain like the burnt ground (burn-scar-view.js).
 function wetGroundTexture(){
-  const S=128,c=document.createElement('canvas');c.width=c.height=S;const k=c.getContext('2d'),r=mulberry32(41);
+  const S=128,c=makeCanvas(S),k=c.getContext('2d'),r=mulberry32(41);
   for(let i=0;i<220;i++){const a=r()*Math.PI*2,d=S*0.42*Math.sqrt(r()),x=S/2+Math.cos(a)*d,y=S/2+Math.sin(a)*d,rad=5+r()*10;
     const g=k.createRadialGradient(x,y,0,x,y,rad);g.addColorStop(0,'rgba(255,255,255,'+(0.3+r()*0.35).toFixed(2)+')');g.addColorStop(1,'rgba(255,255,255,0)');
     k.fillStyle=g;k.fillRect(x-rad,y-rad,rad*2,rad*2);}
-  return new THREE.CanvasTexture(c);
+  return canvasTexture(c,{linear:true,name:'wetGround'});
 }
-const replayWetMat=stainMaterial(wetGroundTexture(),new THREE.Color(0.5,0.53,0.56));
-addWarmUpMaterials([replayWetMat]);
+const replayWetMat=stainMaterial('wetGround',wetGroundTexture(),{r:0.5,g:0.53,b:0.56});
+addWarmUpObject(addMesh(Shape.plane(1,1),replayWetMat));
 
 /* ---- the replay playing ---- */
 const dr={
@@ -54,7 +54,7 @@ const dr={
   cloud:null,pass:null,passProp:null,wet:null,gap:null,black:null,captioned:false,swapped:false,scarShown:false,
   wetCells:[],
   passAt:{x:0,y:0,z:0,turn:0},
-  q0:new THREE.Quaternion(),q1:new THREE.Quaternion(),
+  q0:new Quat(),q1:new Quat(),q:new Quat(),
 };
 function replayGround(x,z){return Math.max(0,terrainHeight(x,z));}
 
@@ -87,7 +87,7 @@ function beginDropReplay(from){
   spray.airX=o.release.ax;spray.airZ=o.release.az; // the mist drifts with the air the water fell through (put back at the end)
   dr.q0.fromArray(o.plane.q);dr.q1.copy(st.q);
   dr.pass=buildReplayPlane();
-  replayWetMat.opacity=0;
+  replayWetMat.stain=0;
   dr.wet=addGroundMark(o.impact.x,o.impact.z,o.impact.trackX,o.impact.trackZ,WATER_DROP_CFG.footHalfLengthM,WATER_DROP_CFG.footHalfWidthM,replayWetMat,1);
   dr.gap=dr.plan.kind==='miss'?buildReplayGap(dr.handle.layer,Math.round(o.verdict.miss.distM)+' m'):null;
   dr.black=buildReplayBlack(dr.handle.layer); // last: over the line across a miss
@@ -134,10 +134,10 @@ function endDropReplay(reason){
   const o=dr.opts,f=o&&o.fire;
   swapReplayWorld(false);
   showHeldBurnScar(); // skipped before the water landed: the scar the drop left all the same
-  if(dr.pass){scene.remove(dr.pass);dr.pass=null;dr.passProp=null;} // its geometry and materials are the aircraft's own
+  if(dr.pass){removeNode(dr.pass);dr.pass=null;dr.passProp=null;} // its geometry and materials are the aircraft's own
   removeGroundMark(dr.wet);dr.wet=null;
   dr.gap=null;dr.black=null;dr.cloud=null;
-  if(f){delete f.shown;f.glow.scale.set(DROP_REPLAY_LOOK.baseGlow[0],DROP_REPLAY_LOOK.baseGlow[1],1);}
+  if(f){delete f.shown;f.glow.scaling.set(DROP_REPLAY_LOOK.baseGlow[0],DROP_REPLAY_LOOK.baseGlow[1],1);}
   dr.plan=null;dr.opts=null;dr.handle=null;
   if(o&&o.onEnd)o.onEnd(reason);
 }
@@ -147,8 +147,8 @@ function endDropReplay(reason){
 function swapReplayWorld(on){
   if(on===dr.swapped)return;
   dr.swapped=on;
-  plane.root.visible=!on;
-  if(dr.pass)dr.pass.visible=on;
+  plane.root.setEnabled(!on);
+  if(dr.pass)dr.pass.setEnabled(on);
   if(dr.opts)showReplayBurntGround(dr.opts.fire,on);
 }
 
@@ -163,26 +163,17 @@ function buildReplayBlack(layer){
 
 // A copy of the aircraft with its own materials (nothing new to compile), flown along the pass.
 function buildReplayPlane(){
-  const g=plane.root.clone();
-  dr.passProp=plane.props.map(prop=>cloneCounterpart(plane.root,g,prop)).filter(Boolean);
-  g.visible=false;
-  scene.add(g);
+  const twins=new Map(),g=twinOf(plane.root,null,twins);
+  dr.passProp=plane.props.map(prop=>twins.get(prop));
+  g.setEnabled(false);
   return g;
-}
-// The object in a copy (made by clone()) that is `obj` in the original.
-function cloneCounterpart(root,copy,obj){
-  const path=[];
-  for(let o=obj;o&&o!==root;o=o.parent)path.unshift(o.parent.children.indexOf(o));
-  let c=copy;
-  for(const i of path)c=c&&c.children[i];
-  return c||null;
 }
 
 function placeReplayPlane(s,moved){
-  const g=dr.pass;if(!g||!g.visible)return;
+  const g=dr.pass;if(!g||!g.isEnabled())return;
   const p=replayGhostAt(dr.plan.ghost,s,dr.passAt);
   g.position.set(p.x,p.y,p.z);
-  g.quaternion.copy(dr.q0).slerp(dr.q1,p.turn);
+  turnNode(g,dr.q.copy(dr.q0).slerp(dr.q1,p.turn));
   if(dr.passProp)for(const prop of dr.passProp)prop.rotation.z+=st.rpm*95*moved;
 }
 
@@ -203,7 +194,7 @@ function showReplayFire(moved){
   const flame=fs.wetFlame*cover+fs.dryFlame*(1-cover);
   f.shown=flame;
   const k=0.3+0.7*Math.min(1,flame);
-  f.glow.scale.set(L.baseGlow[0]*k,L.baseGlow[1]*k,1);
+  f.glow.scaling.set(L.baseGlow[0]*k,L.baseGlow[1]*k,1);
   // flames: a point of the fire flares as strongly as its part burns
   for(let n=replayCount('flame',L.flamePerS,moved);n>0;n--){
     const c=replayCell(cells),strength=c.wet?fs.wetFlame:fs.dryFlame;
@@ -220,7 +211,7 @@ function showReplayFire(moved){
     for(let n=replayCount('smoulder',L.smoulderPerS*fs.smoulder*Math.max(0.3,cover),moved);n>0;n--)emitReplaySmoulder(replayCell(dr.wetCells));
   }
   if(plan.kind!=='miss'&&dr.s>plan.impact.t){thinReplaySmoke(plan.kind,cover,moved);quenchReplayFlames(plan.kind,moved);}
-  if(dr.wet)replayWetMat.opacity=fs.wetGround;
+  if(dr.wet)replayWetMat.stain=fs.wetGround;
 }
 function replayDryCell(){
   const cells=dr.plan.cells;
@@ -307,7 +298,7 @@ function buildReplayGap(layer,text){
   const label=document.createElement('div');label.className='cine-gap-l';label.textContent=text;
   layer.append(svg,label);
   svg.style.opacity='0';label.style.opacity='0';
-  return {svg,line,ends,label,a:new THREE.Vector3(),b:new THREE.Vector3()};
+  return {svg,line,ends,label,a:new Vec3(),b:new Vec3()};
 }
 
 // After every drawn frame: the line follows the scene on screen.
@@ -315,7 +306,7 @@ function placeReplayGap(){
   const gap=dr.gap,plan=dr.plan;if(!gap||!plan)return;
   const show=replayStep(0,0.4,dr.s-plan.impact.t-DROP_REPLAY_LOOK.gapAfterS)*(dr.clockS<plan.timeline.outAtS?1:0);
   const imp=plan.impact,f=plan.fire;
-  const a=gap.a.set(imp.x,replayGround(imp.x,imp.z)+3,imp.z).project(camera),b=gap.b.set(f.x,f.y+3,f.z).project(camera);
+  const a=camera.project(gap.a.set(imp.x,replayGround(imp.x,imp.z)+3,imp.z),gap.a),b=camera.project(gap.b.set(f.x,f.y+3,f.z),gap.b);
   const visible=show>0&&a.z<1&&b.z<1;
   gap.svg.style.opacity=gap.label.style.opacity=visible?show.toFixed(2):'0';
   if(!visible)return;

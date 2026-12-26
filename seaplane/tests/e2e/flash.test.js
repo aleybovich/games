@@ -60,7 +60,7 @@ test('flying across a chunk border, the water does not flash', async () => {
   const chunkBefore = await game.evaluate(() => HM.cx);
   await watch.fly(3, { framesPerDraw: 6 });
   const { hits, trace } = await watch.report();
-  const now = await game.evaluate(() => ({ chunk: HM.cx, x: window.SeaplaneSim.plane.pos.x, origin: waterUniforms.uHM.value.x, wanted: HM.ox }));
+  const now = await game.evaluate(() => ({ chunk: HM.cx, x: window.SeaplaneSim.plane.pos.x, origin: WATER.heightMap.x, wanted: HM.ox }));
   assert.equal(now.chunk, chunkBefore + 1, `the aircraft crossed into the next chunk (x = ${now.x.toFixed(0)} m)`);
   assert.equal(now.origin, now.wanted, 'the shader has the new origin');
   assert.deepEqual(hits.map(h => h.line), [], 'no flash');
@@ -79,9 +79,9 @@ test('the flash log finds a flash, writes its line and keeps it', async () => {
   const watch = await watchFlashes(game);
   for (let i = 0; i < 6; i++) await watch.draw(0.1);
   // the fault that was fixed, made by hand: the height map's origin a chunk off for 0.3 s
-  await game.evaluate(() => { waterUniforms.uHM.value.x += 1000; });
+  await game.evaluate(() => { WATER.heightMap.x += 1000; });
   for (let i = 0; i < 3; i++) await watch.draw(0.1);
-  await game.evaluate(() => { waterUniforms.uHM.value.x -= 1000; });
+  await game.evaluate(() => { WATER.heightMap.x -= 1000; });
   for (let i = 0; i < 6; i++) await watch.draw(0.1);
   const { hits } = await watch.report();
   assert.equal(hits.length, 1, 'one flash');
@@ -105,7 +105,7 @@ test('the flash log finds a flash, writes its line and keeps it', async () => {
 
 /** Page side: loses the WebGL context, draws a frame, gets the context back, draws again. */
 async function loseAndRestoreContext() {
-  const lose = renderer.getContext().getExtension('WEBGL_lose_context');
+  const lose = engine._gl.getExtension('WEBGL_lose_context');
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
   const event = name => new Promise((resolve, reject) => {
     canvas.addEventListener(name, resolve, { once: true });

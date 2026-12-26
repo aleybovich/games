@@ -1,5 +1,5 @@
 'use strict';
-/* js/core/frame-budget-model.js: the frame budget ladder, pure logic (no DOM, no THREE, no sim; unit-tested in Node).
+/* js/core/frame-budget-model.js: the frame budget ladder, pure logic (no DOM, no BABYLON, no sim; unit-tested in Node).
    Browsers say nothing about GPU temperature or clocks, so a slow frame is the signal that the device is throttling
    or simply cannot keep up. When frames run long the game climbs down a ladder: first it sheds details that cost a
    lot and are missed little, one rung at a time, and only after all of them (and only on Adaptive) does it lower the
@@ -26,7 +26,7 @@ function defaultFrameBudgetConfig(){
     // ('cascades', High).
     details:[
       {id:'envMapRate',label:'sky map rate',needs:null},       // environment map baked a quarter as often
-      {id:'farShadows',label:'far shadows',needs:'cascades'},  // far shadow cascades redrawn every third frame
+      {id:'farShadows',label:'far shadows',needs:'cascades'},  // shadows end closer to the camera
       {id:'wakeFoam',label:'wake foam',needs:null},            // the foam sprites of the wake fade out
       {id:'bloom',label:'bloom',needs:'post'},                 // the glow around bright light fades out
       {id:'reflection',label:'reflection',needs:'post'},       // the water mirrors the sky only (no second scene pass)

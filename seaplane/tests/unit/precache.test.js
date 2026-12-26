@@ -11,7 +11,7 @@ import {
   formatList, hashFiles, hasConflictMarkers, listGameFiles, listHubFilesOfGame, localFilesNamedIn, replaceRegion,
   replaceVersion, resolveVersionConflicts, toUrls,
 } from '../../tools/gen-precache.mjs';
-import { ensureThree, THREE_VERSION } from '../harness/three-cache.mjs';
+import { BABYLON_VERSION, VENDOR_FILE } from '../../tools/build-babylon.mjs';
 
 const GAME_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const TOOL = path.join(GAME_DIR, 'tools', 'gen-precache.mjs');
@@ -53,39 +53,15 @@ test('every local file index.html loads is in the game service worker list', () 
   assert.ok(core.has('./') && core.has('./index.html'));
 });
 
-/** What a module imports: the specifiers of its import and export statements. */
-function importsOf(source) {
-  return [...source.matchAll(/(?:import|export)\s[^'"]*?from\s*['"]([^'"]+)['"]|import\s*['"]([^'"]+)['"]/g)].map(m => m[1] || m[2]);
-}
-
-test('three.js: one version everywhere, and both service workers save every file of it the page loads', () => {
-  // the import map of index.html says where 'three' and its add-ons come from
-  const map = JSON.parse(read('index.html').match(/<script type="importmap">([\s\S]*?)<\/script>/)[1]).imports;
-  const base = `https://cdn.jsdelivr.net/npm/three@${THREE_VERSION}/`;
-  assert.deepEqual(map, { three: base + 'build/three.module.js', 'three/addons/': base + 'examples/jsm/' });
-  // every file js/core/three-global.js imports, and the files those import, as the browser resolves them
-  const packageDir = ensureThree(), urls = new Set();
-  const resolve = (specifier, from) => {
-    if (specifier === 'three') return map.three;
-    if (specifier.startsWith('three/addons/')) return map['three/addons/'] + specifier.slice('three/addons/'.length);
-    assert.match(specifier, /^\.\.?\//, `${specifier} in ${from}`);
-    return new URL(specifier, from).href;
-  };
-  const walk = url => {
-    if (urls.has(url)) return;
-    urls.add(url);
-    assert.ok(url.startsWith(base), url);
-    for (const specifier of importsOf(fs.readFileSync(path.join(packageDir, url.slice(base.length)), 'utf8'))) walk(resolve(specifier, url));
-  };
-  for (const specifier of importsOf(read('js/core/three-global.js'))) walk(resolve(specifier, 'three-global.js'));
-  assert.ok(urls.size >= 10 && urls.has(base + 'build/three.core.js'), [...urls].join(' '));
-  for (const file of ['sw.js', path.join('..', 'sw.js')]) {
-    const body = read(file).match(/const LIBS = \[([\s\S]*?)\];/)[1];
-    const saved = [...body.matchAll(/"([^"]+)"/g)].map(match => match[1]).filter(url => url.includes('/three@' + THREE_VERSION + '/'));
-    assert.deepEqual(saved.sort(), [...urls].sort(), `${file}: LIBS holds three.js's files, no more and no less`);
-  }
-  // the game's own worker saves no other three.js
-  assert.doesNotMatch(read('sw.js').match(/const LIBS = \[([\s\S]*?)\];/)[1].replaceAll('/three@' + THREE_VERSION + '/', ''), /three@|three\.js\//);
+test('Babylon.js: the packed file of the pinned version is what the page loads and what both service workers save', () => {
+  const vendor = path.relative(GAME_DIR, VENDOR_FILE).split(path.sep).join('/');
+  assert.ok(vendor.includes(BABYLON_VERSION) && fs.existsSync(VENDOR_FILE), vendor);
+  const loaded = [...read('index.html').matchAll(/src="([^"]*(?:babylon|three)[^"]*)"/g)].map(match => match[1]);
+  assert.deepEqual(loaded, [vendor], 'one 3D library, the game\'s own file');
+  assert.match(fs.readFileSync(VENDOR_FILE, 'utf8').slice(0, 400), new RegExp(`Babylon\\.js ${BABYLON_VERSION.replaceAll('.', '\\.')} `));
+  assert.ok(listIn(read('sw.js'), 'CORE').includes('./' + vendor));
+  assert.ok(listIn(fs.readFileSync(path.join(GAME_DIR, '..', 'sw.js'), 'utf8'), 'GAMES_FILES').includes('./seaplane/' + vendor));
+  assert.doesNotMatch(read('sw.js').match(/const LIBS = \[([\s\S]*?)\];/)[1], /three|babylon/, 'no 3D library from a CDN');
 });
 
 test('the hub saves every game file plus the cover pictures', () => {

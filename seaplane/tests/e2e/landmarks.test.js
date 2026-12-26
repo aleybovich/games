@@ -18,23 +18,23 @@ after(() => game && game.close());
 
 /** Page side: the aircraft high over a landmark (so it is not found by the way), its chunk loaded and drawn. */
 async function visitLandmark([cx, cz]) {
-  /* global chunks, chunkKey, renderer */
+  /* global chunks, chunkKey */
   const sim = window.SeaplaneSim;
   const record = sim.world.landmarkInChunk(cx, cz);
   if (!record) return null;
   sim.debug.reset({ x: record.x + 30, z: record.z + 30, headingDeg: 0, y: 5000, speed: 50 });
   await sim.debug.renderFrames(2);
   const rec = chunks.get(chunkKey(cx, cz));
-  const model = rec && rec.group.children.find(child => child.isGroup);
-  const meshes = [];
-  if (model) model.traverse(o => { if (o.isMesh) meshes.push(o.geometry.attributes.position.count); });
+  const { modelOn, under, isMesh, points } = window.sceneTools;
+  const model = modelOn(rec);
+  const meshes = model ? under(model).filter(isMesh).map(points) : [];
   return {
     record,
     loaded: sim.world.landmarks().some(l => l.id === record.id),
     onChunk: !!(rec && rec.landmark && rec.landmark.id === record.id),
     meshes,
     solids: sim.world.docksNear(record.x, record.z, 150),
-    programs: renderer.info.programs.length,
+    programs: window.sceneTools.programs(),
   };
 }
 
@@ -42,7 +42,7 @@ test('every kind of landmark is in the world near enough to fly to, each with a 
   const programsAtHome = await game.evaluate(async () => {
     const sim = window.SeaplaneSim;
     await sim.debug.renderFrames(3);
-    return renderer.info.programs.length;
+    return window.sceneTools.programs();
   });
   for (const [kind, chunk] of Object.entries(LANDMARKS)) {
     const seen = await game.evaluate(visitLandmark, chunk);
@@ -110,11 +110,11 @@ test('the lighthouse is dark by day and turns its light at night', async () => {
     const look = async hours => {
       atmosphere.setTime(hours);
       await sim.debug.renderFrames(3);
-      const lit = BEACONS.filter(entry => entry.flash.visible);
+      const lit = BEACONS.filter(entry => entry.flash.isEnabled());
       const turnA = BEACONS.length ? BEACONS[0].turn.rotation.y : 0;
       sim.debug.advance(1);
       await sim.debug.renderFrames(1);
-      return { opacity: landmarkMats.beam.opacity, lit: lit.length, turned: BEACONS.length ? BEACONS[0].turn.rotation.y - turnA : 0, programs: renderer.info.programs.length };
+      return { opacity: landmarkMats.beam.alpha, lit: lit.length, turned: BEACONS.length ? BEACONS[0].turn.rotation.y - turnA : 0, programs: window.sceneTools.programs() };
     };
     const day = await look(13);
     const night = await look(23.5);
@@ -266,7 +266,7 @@ test('a village has houses on its lots, all solid, and a berth a floatplane can 
     const village = await sim.world.cabinInChunk(cx, cz);
     sim.debug.reset({ x: village.berthX, z: village.berthZ, headingDeg: village.berthHeadingDeg }); // moored as the career leaves it (a nose-out pose puts the float sterns inside the deck skirt)
     await sim.debug.renderFrames(2);
-    const programs = renderer.info.programs.length;
+    const programs = window.sceneTools.programs();
     sim.debug.advance(6);
     const p = sim.plane;
     const solidAt = lot => sim.world.docksNear(lot.x, lot.z, 6).length;
@@ -322,12 +322,12 @@ test('the other settlements are what their chunks say, each with a model that co
   for (const [kind, chunk] of Object.entries(SITES)) {
     const seen = await game.evaluate(async ([cx, cz]) => {
       const sim = window.SeaplaneSim;
-      const before = renderer.info.programs.length;
+      const before = window.sceneTools.programs();
       const site = await sim.world.cabinInChunk(cx, cz);
       sim.debug.reset({ x: site.berthX, z: site.berthZ, headingDeg: (site.approachHeadingDeg + 180) % 360 });
       await sim.debug.renderFrames(2);
       const rec = chunks.get(chunkKey(cx, cz));
-      return { kind: site.kind, model: !!rec.group.children.find(child => child.isGroup), before, after: renderer.info.programs.length };
+      return { kind: site.kind, model: !!window.sceneTools.modelOn(rec), before, after: window.sceneTools.programs() };
     }, chunk);
     assert.equal(seen.kind, kind);
     assert.ok(seen.model, `${kind}: a model`);

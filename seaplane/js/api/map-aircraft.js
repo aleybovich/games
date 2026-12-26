@@ -1,6 +1,6 @@
 'use strict';
 /* The other aircraft the nav map knows of (sim.map.addAircraft), and the one the pilot chases (sim.map.chase).
-   Pure: no DOM, no THREE. Features that put aircraft on the map (the traffic, the work game's company) each give a
+   Pure: no DOM, no BABYLON. Features that put aircraft on the map (the traffic, the work game's company) each give a
    list of plain entries, read whenever the map or the HUD needs them; the core does the rest: a tap on one on the
    map picks it, a marker follows it in the 3D view, a line in the map panel tells how far and how fast
    (js/core/map-chase.js). The chase belongs to the flight (cleared at task end) and is not saved. After a rewind it

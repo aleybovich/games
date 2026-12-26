@@ -12,6 +12,7 @@
 // harness freezes the real-time loop from the start and tests fast-forward the
 // simulation with `advance()`. Rendering is switched on only for screenshots.
 import { installFireTask } from './fire-task.mjs';
+import { installSceneTools } from './scene-tools.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -82,6 +83,7 @@ export class Game {
     }, storage);
     await this.context.addInitScript(freezeFromTheStart);
     await this.context.addInitScript(installFireTask);
+    await this.context.addInitScript(installSceneTools);
     this.page = await this.context.newPage();
     this.watchErrors(this.page);
   }

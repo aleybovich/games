@@ -1,5 +1,5 @@
 // Sea state for the Waves setting: how high the swell is, how rippled and how white the
-// water, for each level, and how the sea follows the wind in Real. Pure: no DOM, no THREE, no sim.
+// water, for each level, and how the sea follows the wind in Real. Pure: no DOM, no BABYLON, no sim.
 // The values are those of sim.env.sea (swellScale, chop, whitecaps, windDirX, windDirZ).
 import { CALM_BELOW_KT, LEVEL_EASY, LEVEL_OFF, LEVEL_REAL, SEA } from './config.js';
 import { pickBand } from './conditions-model.js';

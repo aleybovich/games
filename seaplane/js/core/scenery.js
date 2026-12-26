@@ -3,7 +3,7 @@
    trees near a point for the physics (treesNear: the aircraft cannot fly through them). */
 /* ---- trees: layered branch cards (near), low-poly (far) ---- */
 function treeAtlas(){
-  const S=512,c=document.createElement('canvas');c.width=c.height=S;const x=c.getContext('2d');const r=mulberry32(77);
+  const S=512,c=makeCanvas(S),x=c.getContext('2d');const r=mulberry32(77);
   // branch spray (top-left 256x256): stem from bottom to top with needle tufts
   const spray=(ox,oy,w,h)=>{x.save();x.translate(ox,oy);
     for(let pass=0;pass<2;pass++){
@@ -35,7 +35,7 @@ function treeAtlas(){
       x.beginPath();x.moveTo(px,py);x.lineTo(px+s*(4+r()*6),py+3+r()*6);x.stroke();}}
   x.fillStyle='#2d2418';x.fillRect(124,470,8,42);
   x.restore();
-  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;return t;
+  return canvasTexture(c,{anisotropy:4,name:'trees'});
 }
 const ATLAS=treeAtlas();
 const uvR=(x0,y0,w,h)=>({u0:x0/512,u1:(x0+w)/512,v0:1-(y0+h)/512,v1:1-y0/512});
@@ -43,9 +43,8 @@ const UV_BRANCH=uvR(0,0,256,256),UV_LEAF=uvR(0,256,256,228),UV_SIL=uvR(256,0,256
 function cardGeo(builder){const pos=[],nor=[],uv=[],idx=[];
   const quad=(a,b,c,d,r,center)=>{const i0=pos.length/3;[a,b,c,d].forEach(v=>{pos.push(v.x,v.y,v.z);const n=v.clone().sub(center);n.y=n.y*0.6+0.35;n.normalize();nor.push(n.x,n.y,n.z);});
     uv.push(r.u0,r.v0,r.u1,r.v0,r.u1,r.v1,r.u0,r.v1);idx.push(i0,i0+1,i0+2,i0,i0+2,i0+3);};
-  builder(quad);const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(nor,3));
-  g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setIndex(idx);g.computeBoundingSphere();return g;}
-const V3=(x,y,z)=>new THREE.Vector3(x,y,z);
+  builder(quad);return Shape.of(pos,idx,{normals:nor,uvs:uv});}
+const V3=(x,y,z)=>new Vec3(x,y,z);
 const coniferCards=cardGeo(quad=>{const r=mulberry32(5);
   // trunk (4 sides)
   for(let s=0;s<4;s++){const a=s/4*Math.PI*2,b=(s+1)/4*Math.PI*2;const w0=0.016,w1=0.005;
@@ -61,8 +60,6 @@ const coniferCards=cardGeo(quad=>{const r=mulberry32(5);
   // leader
   quad(V3(-0.04,0.86,0),V3(0.04,0.86,0),V3(0.03,1.02,0),V3(-0.03,1.02,0),UV_BRANCH,V3(0,0.9,0));
 });
-// uv on the branch card runs base(v0)->tip(v1): rotate the quad uv so the stem goes from base to tip
-(function(){const uv=coniferCards.attributes.uv;for(let i=0;i<uv.count;i+=4){/* quads use u across, v along: default order fits */}})();
 const decidCards=cardGeo(quad=>{const r=mulberry32(9);
   for(let s=0;s<4;s++){const a=s/4*Math.PI*2,b=(s+1)/4*Math.PI*2;const w0=0.03,w1=0.012;
     quad(V3(Math.cos(a)*w0,0,Math.sin(a)*w0),V3(Math.cos(b)*w0,0,Math.sin(b)*w0),V3(Math.cos(b)*w1,0.6,Math.sin(b)*w1),V3(Math.cos(a)*w1,0.6,Math.sin(a)*w1),UV_BARK,V3(0,0.3,0));}
@@ -70,59 +67,76 @@ const decidCards=cardGeo(quad=>{const r=mulberry32(9);
   const CC=V3(0,0.60,0);
   [[0,0.64,0,0.20,8],[0.14,0.52,0.05,0.15,5],[-0.12,0.54,-0.10,0.15,5],[0.03,0.84,-0.02,0.13,5],[-0.05,0.58,0.15,0.14,5]].forEach(([cx,cy,cz,cr,nq])=>{const C=V3(cx,cy,cz);
     for(let i=0;i<nq;i++){const u=r()*2-1,a=r()*Math.PI*2;const n=V3(Math.sqrt(1-u*u)*Math.cos(a),u*0.7,Math.sqrt(1-u*u)*Math.sin(a)).normalize();
-      const p=C.clone().addScaledVector(n,cr*(0.70+r()*0.30));const t1=V3(-n.z,0,n.x).normalize();const t2=new THREE.Vector3().crossVectors(n,t1).normalize();const s=cr*(0.80+r()*0.30);
+      const p=C.clone().addScaledVector(n,cr*(0.70+r()*0.30));const t1=V3(-n.z,0,n.x).normalize();const t2=new Vec3().crossVectors(n,t1).normalize();const s=cr*(0.80+r()*0.30);
       quad(p.clone().addScaledVector(t1,-s).addScaledVector(t2,-s),p.clone().addScaledVector(t1,s).addScaledVector(t2,-s),p.clone().addScaledVector(t1,s).addScaledVector(t2,s),p.clone().addScaledVector(t1,-s).addScaledVector(t2,s),UV_LEAF,CC);}});
 });
 // far trees: two open cones, 12 triangles, so whole hillsides of forest stay cheap
-const coneGeo=(()=>{const f1=lin(0x1b3018),f2=lin(0x223d1e);
-  const a=new THREE.ConeGeometry(0.25,0.62,6,1,true);a.translate(0,0.37,0);const b=new THREE.ConeGeometry(0.16,0.52,6,1,true);b.translate(0,0.74,0);
-  return mergeGeos([[a,f1],[b,f2]]);})();
-function mergeGeos(list){
-  let n=0;list.forEach(([g])=>{n+=(g.index?g.toNonIndexed():g).attributes.position.count;});
-  const pos=new Float32Array(n*3),nor=new Float32Array(n*3),col=new Float32Array(n*3);let o=0;
-  list.forEach(([g,c])=>{const ng=g.index?g.toNonIndexed():g;ng.computeVertexNormals();const p=ng.attributes.position,nn=ng.attributes.normal;
-    for(let i=0;i<p.count;i++){pos[o*3]=p.getX(i);pos[o*3+1]=p.getY(i);pos[o*3+2]=p.getZ(i);nor[o*3]=nn.getX(i);nor[o*3+1]=nn.getY(i);nor[o*3+2]=nn.getZ(i);col[o*3]=c.r;col[o*3+1]=c.g;col[o*3+2]=c.b;o++;}});
-  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(pos,3));g.setAttribute('normal',new THREE.BufferAttribute(nor,3));g.setAttribute('color',new THREE.BufferAttribute(col,3));return g;
-}
-const TREE_WIND=`#include <begin_vertex>
-#ifdef USE_INSTANCING
-vec3 ip=instanceMatrix[3].xyz;
+const coneShape=Shape.merge([Shape.cone(0.25,0.62,6,{open:true}).translate(0,0.37,0).flat().paint(lin(0x1b3018)),
+  Shape.cone(0.16,0.52,6,{open:true}).translate(0,0.74,0).flat().paint(lin(0x223d1e))]);
+/* What the shader does to every tree: it sways a little, the higher the more; its lower half is darker; light shines
+   through it; it hardly mirrors the sun. world3: the tree's own place on its chunk (Babylon.js's name for the last
+   column of an instance's matrix). */
+const TREE_SHADER={
+  name:'Tree',defines:{TREE:true},uniforms:{uTreeTime:[1,()=>SHADER_CLOCK.timeS]},
+  vertex:{DEFINITIONS:'varying float vTreeH;\n',UPDATE_POSITION:`
+#if defined(INSTANCES) || defined(THIN_INSTANCES)
+vec3 ip=world3.xyz;
 #else
 vec3 ip=vec3(0.0);
 #endif
-float sw=sin(uTime*1.1+ip.x*0.05+ip.z*0.07)*0.012+sin(uTime*2.3+ip.z*0.11+ip.x*0.03)*0.005;
-transformed.x+=sw*transformed.y*transformed.y;transformed.z+=sw*0.7*transformed.y*transformed.y;vTreeH=transformed.y;`;
-function treeHook(cards){return sh=>{sh.uniforms.tNoise=U.tNoise;sh.uniforms.uTime=U.uTime;sh.uniforms.uCloudShift=U.uCloudShift;
-  sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nuniform float uTime;varying float vTreeH;').replace('#include <begin_vertex>',TREE_WIND);
-  sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying float vTreeH;\n'+FOG_GLSL+CLOUD_GLSL)
-    .replace('#include <normal_fragment_begin>','float faceDirection=1.0;vec3 normal=normalize(vNormal);vec3 nonPerturbedNormal=normal;')
-    .replace('#include <color_fragment>','#include <color_fragment>\ndiffuseColor.rgb*=mix(0.45,1.0,smoothstep(0.0,0.75,vTreeH));')
-    .replace('#include <lights_fragment_end>','#include <lights_fragment_end>\n{float cs=cloudShadow(vFogWorld);reflectedLight.directDiffuse*=cs;reflectedLight.directSpecular*=cs*0.08;reflectedLight.indirectSpecular*=0.15;reflectedLight.indirectDiffuse+=diffuseColor.rgb*0.06*cs*ENV_LIGHT;}');};}
-const TREE_ALPHA_CUT=0.42;
-const treeMat=new THREE.MeshStandardMaterial({map:ATLAS,alphaTest:TREE_ALPHA_CUT,side:THREE.DoubleSide,roughness:0.86,metalness:0,envMapIntensity:0.45});
-// the cards' edges: hashed alpha test where it is on (js/core/alpha-hash.js), the plain cut where not
-{const hook=treeHook(true);treeMat.onBeforeCompile=sh=>{hook(sh);alphaHashHook(sh);};}
-treeMat.customProgramCacheKey=()=>'treecards';useAlphaHash(treeMat,TREE_ALPHA_CUT);prepMat(treeMat);
-// The cards' shadows keep the plain cut. three.js copies the drawn material's alphaTest (0 while the hash is on) onto
-// a custom depth material each time it is used, so the cut is written into its shader.
-const treeDepth=new THREE.MeshDepthMaterial({map:ATLAS,alphaTest:TREE_ALPHA_CUT,side:THREE.DoubleSide});
-treeDepth.onBeforeCompile=sh=>{sh.fragmentShader=sh.fragmentShader.replace('#include <alphatest_fragment>','if(diffuseColor.a<'+TREE_ALPHA_CUT.toFixed(3)+')discard;');};
-treeDepth.customProgramCacheKey=()=>'treedepth';
-const coneMat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.9,metalness:0,envMapIntensity:0.4});
-coneMat.onBeforeCompile=treeHook(false);coneMat.customProgramCacheKey=()=>'treecones';prepMat(coneMat);
+float sw=sin(uTreeTime*1.1+ip.x*0.05+ip.z*0.07)*0.012+sin(uTreeTime*2.3+ip.z*0.11+ip.x*0.03)*0.005;
+positionUpdated.x+=sw*positionUpdated.y*positionUpdated.y;positionUpdated.z+=sw*0.7*positionUpdated.y*positionUpdated.y;vTreeH=positionUpdated.y;
+`},
+  fragment:{DEFINITIONS:'varying float vTreeH;\n',
+    BEFORE_LIGHTS:'surfaceAlbedo*=mix(0.45,1.0,smoothstep(0.0,0.75,vTreeH));\n',
+    BEFORE_FINALCOLORCOMPOSITION:'finalDiffuse+=surfaceAlbedo*0.06*worldSun*ENV_LIGHT;\n'},
+};
+/* The cards' edges are cut where the picture's alpha falls through TREE_CUT. How much of a pixel lies inside the cut is
+   handed to the GPU's multisampling (alpha to coverage), so the edges are as smooth as a solid thing's and nothing has
+   to be sorted; and the alpha is raised as the picture is drawn smaller, where needles and gaps average out, so that a
+   distant tree keeps its body instead of thinning out to its trunk. */
+const TREE_CUT=0.42;
+const treeMat=surface({name:'treeCards',map:ATLAS,alphaCut:TREE_CUT*0.8,twoSided:true,roughness:0.86,env:0.45});
+treeMat.twoSidedLighting=false; // lit as a round crown, whichever side of a card is seen
+treeMat.metallicF0Factor=0.12;
+addSurfaceShader(treeMat,Object.assign({},TREE_SHADER,{fragment:Object.assign({},TREE_SHADER.fragment,{
+  DEFINITIONS:TREE_SHADER.fragment.DEFINITIONS+'float treeAlpha=1.0;\n',
+  UPDATE_ALBEDO:`{
+  vec2 texel=vAlbedoUV*512.0,dx=dFdx(texel),dy=dFdy(texel);
+  float level=max(0.5*log2(max(dot(dx,dx),dot(dy,dy))),0.0);
+  alpha=min(alpha*(1.0+level*0.25),1.0);
+  treeAlpha=clamp((alpha-${TREE_CUT.toFixed(3)})/max(fwidth(alpha),0.0001)+0.5,0.0,1.0);
+}
+`,
+  BEFORE_FRAGCOLOR:'finalColor.a=treeAlpha;\n'})}));
+{ // alpha to coverage while these are drawn, and only then
+  const done=treeMat.unbind;
+  treeMat.onBindObservable.add(()=>engine.setAlphaToCoverage(true));
+  treeMat.unbind=function(){engine.setAlphaToCoverage(false);done.call(this);};
+}
+const coneMat=surface({name:'treeCones',roughness:0.9,env:0.4});
+coneMat.metallicF0Factor=0.12;
+addSurfaceShader(coneMat,TREE_SHADER);
 // boulders
-const rockGeo=(()=>{const g=new THREE.IcosahedronGeometry(1,2);const p=g.attributes.position;const n=makeNoise(31);
-  for(let i=0;i<p.count;i++){const v=new THREE.Vector3(p.getX(i),p.getY(i),p.getZ(i));const k=1+0.28*n(v.x*1.3+v.z*0.7,v.y*1.3)+0.12*n(v.x*3.1,v.z*3.1+v.y);v.multiplyScalar(k);v.y*=0.62;p.setXYZ(i,v.x,v.y,v.z);}
-  g.computeVertexNormals();return g;})();
-const rockMat=new THREE.MeshStandardMaterial({color:0xffffff,roughness:0.9,metalness:0,envMapIntensity:0.5});
-// The boulders' shader: rock texture by world position on three sides, cloud shadows. Shared with the sea stacks'
-// material (js/core/landmark-view.js).
-const rockShaderHook=sh=>{sh.uniforms.tRock={value:TT.rock};sh.uniforms.tNoise=U.tNoise;sh.uniforms.uTime=U.uTime;sh.uniforms.uCloudShift=U.uCloudShift;
-  sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\n'+FOG_GLSL+CLOUD_GLSL+`uniform sampler2D tRock;
-vec4 triRockR(vec3 P,vec3 N,float s){vec3 w=pow(abs(N),vec3(4.0));w/=dot(w,vec3(1.0));return texture2D(tRock,P.zy*s)*w.x+texture2D(tRock,P.xz*s)*w.y+texture2D(tRock,P.xy*s)*w.z;}`)
-    .replace('#include <map_fragment>','vec3 rwn=inverseTransformDirection(normalize(vNormal),viewMatrix);vec4 rk=triRockR(vFogWorld,rwn,0.22);diffuseColor.rgb*=rk.rgb*1.25*mix(0.5,1.0,smoothstep(-0.5,1.5,vFogWorld.y));')
-    .replace('#include <lights_fragment_end>','#include <lights_fragment_end>\n{float cs=cloudShadow(vFogWorld);reflectedLight.directDiffuse*=cs;reflectedLight.directSpecular*=cs;}');};
-rockMat.onBeforeCompile=rockShaderHook;rockMat.customProgramCacheKey=()=>'rocks';prepMat(rockMat);
+const rockShape=(()=>{const g=Shape.icoBall(1,HQ?3:2),p=g.positions;const n=makeNoise(31);
+  for(let i=0;i<p.length;i+=3){const v=new Vec3(p[i],p[i+1],p[i+2]);const k=1+0.28*n(v.x*1.3+v.z*0.7,v.y*1.3)+0.12*n(v.x*3.1,v.z*3.1+v.y);v.multiplyScalar(k);v.y*=0.62;p[i]=v.x;p[i+1]=v.y;p[i+2]=v.z;}
+  return HQ?g.smooth().weld():g.flat();})();
+const rockMat=surface({name:'rock',roughness:0.9,env:0.5});
+rockMat.metallicF0Factor=0.3;
+// The boulders' shader: rock texture by world position on three sides. Shared with the sea stacks' material
+// (js/core/landmark-view.js).
+const ROCK_SHADER={
+  name:'Rock',defines:{ROCK:true},textures:{tRock:()=>TT.rock},
+  fragment:{DEFINITIONS:`uniform sampler2D tRock;
+vec4 triRockR(vec3 P,vec3 N,float s){vec3 w=pow(abs(N),vec3(4.0));w/=dot(w,vec3(1.0));return texture2D(tRock,P.zy*s)*w.x+texture2D(tRock,P.xz*s)*w.y+texture2D(tRock,P.xy*s)*w.z;}
+`,BEFORE_LIGHTS:`{vec3 at=vPositionW+ENV_EYE;surfaceAlbedo*=triRockR(at,normalW,0.22).rgb*1.25*mix(0.5,1.0,smoothstep(-0.5,1.5,at.y));}
+`},
+};
+addSurfaceShader(rockMat,ROCK_SHADER);
+
+/* The shapes every chunk's trees and boulders are drawn with: hidden meshes whose points the chunks borrow. */
+const SCENERY=Object.fromEntries(Object.entries({conifer:[coniferCards,treeMat],broadleaf:[decidCards,treeMat],cone:[coneShape,coneMat],rock:[rockShape,rockMat]})
+  .map(([name,[shape,material]])=>{const m=addMesh(shape,material,null,{name});m.setEnabled(false);return [name,m];}));
 
 /* ---- the trees near a point: the ones drawn are the ones the aircraft can hit (js/core/tree-collision-model.js) ----
    Every loaded chunk with trees gets a grid of them when it arrives (chunk:add) and loses it when it goes. */

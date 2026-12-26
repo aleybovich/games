@@ -1,6 +1,6 @@
 // What the record of the last seconds says about a crash: the moment of impact plus a few figures from the
 // seconds before it (stall warnings, the steepest bank, the final approach, the ground below).
-// Pure: no DOM, no THREE, no sim. Samples are those of record-model.js.
+// Pure: no DOM, no BABYLON, no sim. Samples are those of record-model.js.
 import {
   APPROACH_FROM_S,
   APPROACH_MIN_SAMPLES,

@@ -8,7 +8,7 @@
 // committed or not, plus untracked files. The rules, by the changed path (inside seaplane/ unless said):
 //   tests/e2e/x.test.js        that file
 //   tests/harness/x.mjs        the files that import it (directly or through another harness module);
-//                              game.mjs, routes.mjs and three-cache.mjs: every file
+//                              game.mjs, routes.mjs and library-cache.mjs: every file
 //   tests/fixtures/golden.json golden.test.js
 //   js/core, js/api (classic scripts)
 //                              the files named after it (trim-model.js: trim.test.js; renderer files: render-env-*;
@@ -32,7 +32,7 @@ const GAME_NAME = path.basename(GAME_DIR);
 const E2E_DIR = path.join(GAME_DIR, 'tests', 'e2e');
 const HARNESS_DIR = path.join(GAME_DIR, 'tests', 'harness');
 const SMOKE = ['boot.test.js', 'golden.test.js'];
-const EVERYTHING_HARNESS = new Set(['game.mjs', 'routes.mjs', 'three-cache.mjs']);
+const EVERYTHING_HARNESS = new Set(['game.mjs', 'routes.mjs', 'library-cache.mjs']);
 const EVERYTHING_FEATURES = new Set(['index.js', 'loader.js']);
 // Classic scripts whose tests are not named after them.
 const ALSO = {

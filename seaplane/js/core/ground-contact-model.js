@@ -1,5 +1,5 @@
 'use strict';
-/* js/core/ground-contact-model.js: a float touching the ground, pure logic (no DOM, no THREE, no sim; unit-tested in
+/* js/core/ground-contact-model.js: a float touching the ground, pure logic (no DOM, no BABYLON, no sim; unit-tested in
    Node). Used by physicsStep (js/core/physics.js) for every float point at or below the ground: a beach, the bottom
    of shallow water, a meadow.
 

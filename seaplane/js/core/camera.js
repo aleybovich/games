@@ -2,7 +2,7 @@
 /* js/core/camera.js: Chase, wide and menu-orbit cameras, and the pilot looking around (ORBIT_CAM, js/core/orbit-cam.js).
    camMode (menu.js): 0 chase, 2 wide. 1 was a cabin view, removed; a saved 1 reads as chase (session-model.js). */
 /* ------------------------------ camera -------------------------------- */
-const camPos=new THREE.Vector3(),camLook=new THREE.Vector3();let camInit=false;
+const camPos=new Vec3(),camLook=new Vec3();let camInit=false;
 let orbitA=START.heading+2; // the menu first looks back from the water ahead of the aircraft: the home dock and the shore behind it
 const CHASE_CAM={followRate:5,crashedFollowRate:1.2,lookRate:10}; // 1/s: how fast the camera and its aim point ease
 
@@ -38,7 +38,7 @@ SIM.on('reset',()=>{camInit=false;});
    and the ground. Its aim turns with it and moves onto the aircraft as the view turns away from behind. Drawn frames
    only: the eased camera (camPos, camLook) is left as it is, so Reset view's ease back lands exactly on the chase camera.
    Places the camera's position and fills ORBIT_AIM; returns how far it is turned (0..1). */
-const ORBIT_OFFSET=[0,0,0],ORBIT_AIM=new THREE.Vector3(),ORBIT_PIVOT=new THREE.Vector3();
+const ORBIT_OFFSET=[0,0,0],ORBIT_AIM=new Vec3(),ORBIT_PIVOT=new Vec3();
 function orbitOutsideCamera(pose){
   const o=ORBIT_CAM,cfg=ORBIT_CAM_CFG,p=pose.pos;
   orbitOffset(camPos.x-p.x,camPos.y-p.y,camPos.z-p.z,o.yaw,o.pitch,cfg,ORBIT_OFFSET);
@@ -58,15 +58,15 @@ function updateCamera(dt){
   if(cinematicCamera(camera))return; // a cinematic (cinematic.js) has the camera
   const pose=RENDER_POSE;
   if(mode==='menu'||mode==='loading'){orbitA+=dt*0.08;const r=aircraftViewDistances().menuOrbitM;camPos.set(pose.pos.x+Math.sin(orbitA)*r,pose.pos.y+3.2,pose.pos.z+Math.cos(orbitA)*r);
-    camera.position.copy(camPos);camera.up.set(0,1,0);camera.lookAt(pose.pos.x-2,pose.pos.y+1.2,pose.pos.z);camInit=false;return;}
+    placeNode(camera,camPos);camera.setUp(0,1,0);camera.lookAt(pose.pos.x-2,pose.pos.y+1.2,pose.pos.z);camInit=false;return;}
   const turned=stepOrbitCam(dt);
   if(!camInit)stepChaseCamera(0); // moved (a reset, a new view) with no simulation frame since: jump there
   const amount=turned?orbitOutsideCamera(pose):0;
-  if(!turned)camera.position.copy(camPos);
+  if(!turned)placeNode(camera,camPos);
   // leans a little with the bank seen from behind; not when looking from the side or the front
-  const upB=_ww.set(0,1,0).lerp(_tmp.set(0,1,0).applyQuaternion(pose.q),0.18*(1-amount)).normalize();camera.up.copy(upB);
+  const upB=_ww.set(0,1,0).lerp(_tmp.set(0,1,0).applyQuaternion(pose.q),0.18*(1-amount)).normalize();camera.setUp(upB);
   camera.lookAt(turned?ORBIT_AIM:camLook);
   // a rough engine shakes the picture a little (sim.aircraft.engine.roughness: picture and sound only)
   const rough=SIM.aircraft.engine.roughness||0;
-  if(rough&&st.rpm>0.1){camera.rotateZ(rough*0.004*Math.sin(pose.time*31));camera.rotateX(rough*0.0025*Math.sin(pose.time*47+1));}
+  if(rough&&st.rpm>0.1)camera.nudge(rough*0.004*Math.sin(pose.time*31),rough*0.0025*Math.sin(pose.time*47+1));
 }

@@ -5,8 +5,7 @@
 
 import { LIGHTS, MODEL } from './config.js';
 
-const THREE = globalThis.THREE;
-const GLOW_PX = 64;
+const GLOW_LOOK = [[0, 'rgba(255,255,255,1)'], [0.2, 'rgba(255,255,255,0.45)'], [0.45, 'rgba(255,255,255,0.06)'], [1, 'rgba(255,255,255,0)']];
 const D2R = Math.PI / 180;
 const WING_Y = 1.08 + 7.3 * Math.tan(1.6 * D2R);
 
@@ -34,27 +33,9 @@ const SEA_EAGLE_PLACES = [
 
 const PLACES = { beaver: BEAVER_PLACES, seaeagle: SEA_EAGLE_PLACES };
 
-function glowTexture() {
-  const canvas = document.createElement('canvas');
-  canvas.width = GLOW_PX;
-  canvas.height = GLOW_PX;
-  const g = canvas.getContext('2d');
-  const mid = GLOW_PX / 2;
-  const fade = g.createRadialGradient(mid, mid, 0, mid, mid, mid);
-  fade.addColorStop(0, 'rgba(255,255,255,1)');
-  fade.addColorStop(0.2, 'rgba(255,255,255,0.55)');
-  fade.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = fade;
-  g.fillRect(0, 0, GLOW_PX, GLOW_PX);
-  return new THREE.CanvasTexture(canvas);
-}
-
 /** Shared light materials (one per colour). */
 export function createLightMaterials() {
-  const map = glowTexture();
-  const make = (r, g, b) => new THREE.SpriteMaterial({
-    map, color: new THREE.Color(r, g, b), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: true,
-  });
+  const make = (r, g, b) => glow({ name: 'trafficLight', map: softDot(GLOW_LOOK), color: { r, g, b } });
   return {
     red: make(4, 0.2, 0.15),
     green: make(0.15, 3.4, 0.5),
@@ -67,15 +48,13 @@ export function createLightMaterials() {
 /** The lights of one light model, added to `parent` (its root, the physics' centre): { sprites, update }. */
 export function addLights(parent, materials, look) {
   const sprites = (PLACES[look.model] || BEAVER_PLACES).map(place => {
-    const s = new THREE.Sprite(materials[place.colour]);
+    const s = sprite(materials[place.colour], parent, { order: 4, name: 'trafficLight' });
     s.position.set(
       MODEL.OFFSET[0] + place.at[0] * look.span,
       MODEL.OFFSET[1] + MODEL.KEEL_Y * (1 - look.span) + place.at[1] * look.span,
       MODEL.OFFSET[2] + place.at[2] * look.length,
     );
-    s.userData.place = place;
-    s.renderOrder = 4;
-    parent.add(s);
+    s.metadata = place;
     return s;
   });
 
@@ -89,24 +68,24 @@ export function addLights(parent, materials, look) {
     const beat = Math.max(0, Math.sin(timeS * 5.5)) ** 8;
     const km = distanceM / 1000;
     for (const s of sprites) {
-      const place = s.userData.place;
+      const place = s.metadata;
       // far away a light keeps a few pixels: a nav light MIN_SIZE_PER_KM_M across per km, a flash half as big again
       const grow = Math.max(1, (km * LIGHTS.MIN_SIZE_PER_KM_M * (place.kind === 'nav' ? 1 : 1.5)) / place.size);
       if (place.kind === 'strobe') {
-        s.visible = flash;
-        s.scale.setScalar(place.size * grow);
+        s.setEnabled(flash);
+        scaleNode(s, place.size * grow);
       } else if (place.kind === 'beacon') {
-        s.visible = beat > 0.05;
-        s.scale.setScalar(place.size * (0.3 + beat) * Math.max(1, grow * dark));
+        s.setEnabled(beat > 0.05);
+        scaleNode(s, place.size * (0.3 + beat) * Math.max(1, grow * dark));
       } else {
-        s.visible = dark > 0.15 || distanceM < 600;
-        s.scale.setScalar(place.size * Math.max(1, grow * dark));
+        s.setEnabled(dark > 0.15 || distanceM < 600);
+        scaleNode(s, place.size * Math.max(1, grow * dark));
       }
     }
   }
 
   function setShown(on) {
-    for (const s of sprites) if (!on) s.visible = false;
+    for (const s of sprites) if (!on) s.setEnabled(false);
   }
 
   return { sprites, update, setShown };

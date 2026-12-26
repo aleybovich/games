@@ -6,7 +6,7 @@
 // heading: "Why: too fast and steep on final"; the first line belongs to the main cause. atImpact (targets-model.js),
 // timeline (timeline-model.js) and recipe (recipe-model.js) are always there. A crash whose reason is not known
 // gets no made-up cause: no lines, the facts at impact, the timeline and a general recipe.
-// Pure: no DOM, no THREE, no sim.
+// Pure: no DOM, no BABYLON, no sim.
 import {
   DIVE_PITCH_DEG,
   DIVE_SINK_FPM,

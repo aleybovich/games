@@ -129,13 +129,12 @@ async function playUntil(wanted) {
 function wreckOnTheWater(at) {
   const sim = window.SeaplaneSim;
   const heading = at.headingDeg * Math.PI / 180;
-  const group = new window.THREE.Group();
-  group.position.set(at.x + Math.sin(heading) * 45, 0, at.z - Math.cos(heading) * 45);
-  sim.world.add(group);
-  const wall = sim.world.addSolid(group, [{ x0: -15, x1: 15, y0: -2, y1: 8, z0: -15, z1: 15 }], { what: 'a test wall' });
+  const wreck = window.group(null, 'wreck');
+  wreck.position.set(at.x + Math.sin(heading) * 45, 0, at.z - Math.cos(heading) * 45);
+  const wall = sim.world.addSolid(wreck, [{ x0: -15, x1: 15, y0: -2, y1: 8, z0: -15, z1: 15 }], { what: 'a test wall' });
   for (let i = 0; i < 80 && !window.told.lost.length; i++) sim.debug.advance(0.25);
   wall.remove();
-  group.parent.remove(group);
+  wreck.dispose();
   return window.told.lost.length;
 }
 

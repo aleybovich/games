@@ -1,5 +1,5 @@
 // The aircraft's systems as one object: load, fuel and engine working on the values the flight
-// physics reads. Pure: no DOM, no THREE, no sim. `aircraft` is the plain values object
+// physics reads. Pure: no DOM, no BABYLON, no sim. `aircraft` is the plain values object
 // { emptyMassKg, payloadKg, fuelKg, fuelCapacityKg, engine: { running, powerScale }, totalMassKg() }
 // (sim.aircraft in the game, a stand-in in the unit tests). It stays the single source of truth:
 // whatever writes it directly is picked up on the next reconcile().

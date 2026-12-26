@@ -87,7 +87,7 @@ test('Off: nothing is due and what flies is gone', async () => {
   const seen = await game.evaluate(() => ({
     active: window.SeaplaneSim.service('traffic').active(),
     list: window.SeaplaneSim.service('traffic').list().length,
-    drawn: window.SeaplaneSim.world.scene.children.filter(c => c.name === 'traffic:aircraft').length,
+    drawn: window.sceneTools.named('traffic:aircraft').length,
   }));
   assert.deepEqual(seen, { active: false, list: 0, drawn: 0 });
 });
@@ -112,28 +112,25 @@ test('a pass cruises along its route at its height and speed, on the flight mode
   const moved = Math.hypot(samples[29].x - plan.place.x, samples[29].z - plan.place.z);
   const cruiseM = cruiseKt / 1.94384 * 60;
   assert.ok(moved > cruiseM * 0.82 && moved < cruiseM * 1.09, `about the cruise for a minute (${Math.round(cruiseM)} m): ${moved} m`);
-  const drawn = await game.evaluate(() => window.SeaplaneSim.world.scene.children.filter(c => c.name === 'traffic:aircraft').length);
+  const drawn = await game.evaluate(() => window.sceneTools.named('traffic:aircraft').length);
   assert.equal(drawn, 1);
   game.assertNoErrors();
 });
 
-/** Page side: a hash of the pixels of every texture on the player's aircraft model, by texture. */
+/** Page side: a hash of the pixels of every texture on the player's aircraft model that was drawn on a canvas, by texture. */
 function playerTextureHashes() {
   /* global plane */
-  const seen = new Set();
+  const { under, isMesh } = window.sceneTools;
+  const textures = new Set(under(plane.root).filter(isMesh).flatMap(mesh => [mesh.material.albedoTexture, mesh.material.bumpTexture]));
   const hashes = [];
-  plane.root.traverse(o => {
-    if (!o.isMesh) return;
-    for (const key of ['map', 'bumpMap']) {
-      const t = o.material[key];
-      if (!t || seen.has(t)) continue;
-      seen.add(t);
-      const d = t.image.getContext('2d').getImageData(0, 0, t.image.width, t.image.height).data;
-      let h = 2166136261;
-      for (let i = 0; i < d.length; i += 3) h = Math.imul(h ^ d[i], 16777619);
-      hashes.push(h >>> 0);
-    }
-  });
+  for (const texture of textures) {
+    if (!texture || !texture.getContext) continue;
+    const { width, height } = texture.getSize();
+    const d = texture.getContext().getImageData(0, 0, width, height).data;
+    let h = 2166136261;
+    for (let i = 0; i < d.length; i += 3) h = Math.imul(h ^ d[i], 16777619);
+    hashes.push(h >>> 0);
+  }
   return hashes;
 }
 
@@ -142,7 +139,7 @@ test('every aircraft wears a registration of its own, never the player\'s; the p
   await game.evaluate(chooseSetting, 'Off');
   const before = await game.evaluate(playerTextureHashes);
   await game.evaluate(() => window.SeaplaneSim.debug.renderFrames(1));
-  const texturesBefore = await game.evaluate(() => renderer.info.memory.textures); /* global renderer */
+  const texturesBefore = await game.evaluate(() => window.sceneTools.textures());
   const seen = await game.evaluate(() => {
     const sim = window.SeaplaneSim;
     const p = sim.plane.pos;
@@ -156,18 +153,17 @@ test('every aircraft wears a registration of its own, never the player\'s; the p
     }
     sim.debug.advance(0.1);
     // the copies drawn: their own fuselage and wing materials and textures, not the player's
-    const playerMaps = new Set();
-    plane.root.traverse(o => { if (o.isMesh && o.material.map) playerMaps.add(o.material.map); });
-    const lettered = [];
-    sim.world.scene.traverse(o => {
-      if (o.isMesh && o.material.customProgramCacheKey && /-reg$/.test(o.material.customProgramCacheKey())) lettered.push(o.material);
-    });
+    const { under, isMesh, named } = window.sceneTools;
+    const player = [plane.registration.fuselage, plane.registration.wing].map(part => part.mesh.material);
+    const playerMaps = new Set(player.map(m => m.albedoTexture));
+    const lettered = named('traffic:aircraft').flatMap(under).filter(isMesh).map(mesh => mesh.material)
+      .filter(m => player.some(own => own.name === m.name) && !player.includes(m));
     return {
       list: svc.list().map(a => ({ registration: a.registration, near: a.near })),
       player: sim.aircraft.registration(),
       lettered: lettered.length,
       materials: new Set(lettered).size,
-      onPlayerMaps: lettered.every(m => playerMaps.has(m.map)),
+      onPlayerMaps: lettered.every(m => playerMaps.has(m.albedoTexture)),
       bytes: aircraftCopyLetteringBytes(), /* global aircraftCopyLetteringBytes */
     };
   });
@@ -182,7 +178,7 @@ test('every aircraft wears a registration of its own, never the player\'s; the p
   assert.equal(seen.materials, 4, 'each copy its own fuselage and wing material');
   assert.equal(seen.onPlayerMaps, true, 'on the player\'s own textures: no full-size texture is made again');
   await game.evaluate(() => window.SeaplaneSim.debug.renderFrames(1)); // their shaders compile and draw
-  const textures = await game.evaluate(() => renderer.info.memory.textures);
+  const textures = await game.evaluate(() => window.sceneTools.textures());
   assert.ok(textures - texturesBefore <= 3, `one clean atlas for all and one small letters texture each: +${textures - texturesBefore}`);
   const extraMb = (seen.bytes.shared + 2 * seen.bytes.eachCopy) / 1048576;
   assert.ok(extraMb < 8, `the lettering of two copies costs ${extraMb.toFixed(1)} MB on the GPU`);

@@ -83,12 +83,10 @@ async function parkAtCabin(floating) {
 
 /** Page side: the camera held looking at (x, y, z) from distanceM along the direction (dx, dy, dz). */
 function holdCamera([x, y, z, dx, dy, dz, distanceM]) {
-  /* global camera */
+  /* global placeCamera, camera */
   const length = Math.hypot(dx, dy, dz);
   window.__camHold = true;
-  camera.up.set(0, 1, 0);
-  camera.position.set(x + (dx / length) * distanceM, y + (dy / length) * distanceM, z + (dz / length) * distanceM);
-  camera.lookAt(x, y, z);
+  placeCamera(x + (dx / length) * distanceM, y + (dy / length) * distanceM, z + (dz / length) * distanceM, x, y, z);
   return camera.aspect;
 }
 

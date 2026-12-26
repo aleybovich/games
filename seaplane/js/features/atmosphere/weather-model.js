@@ -1,6 +1,6 @@
 // Weather: what clear, haze, overcast and fog do to the clear sky of the hour, how one kind
 // blends into the next, how far one can see, and the roll of the Changing weather.
-// Pure: no DOM, no THREE, no sim. Nothing in the per-frame functions allocates.
+// Pure: no DOM, no BABYLON, no sim. Nothing in the per-frame functions allocates.
 
 /** The numbers a weather is made of (see WEATHER in config.js). A blend of two weathers is a blend of these. */
 export const MIX_FIELDS = [

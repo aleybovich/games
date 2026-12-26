@@ -1,5 +1,5 @@
 // The last seconds of the flight, a few samples a second, in a ring of preallocated samples (nothing is
-// allocated while recording). Pure: no DOM, no THREE, no sim.
+// allocated while recording). Pure: no DOM, no BABYLON, no sim.
 //
 // A sample (units in the names; angles in degrees, nose-up and right wing down positive):
 //   t           simulation time, s

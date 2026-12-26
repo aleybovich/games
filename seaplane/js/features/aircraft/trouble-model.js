@@ -1,4 +1,4 @@
-// Trouble with the aircraft: a rough engine and a fuel leak. Pure: no DOM, no THREE, no sim.
+// Trouble with the aircraft: a rough engine and a fuel leak. Pure: no DOM, no BABYLON, no sim.
 // A rough engine has lost about a third of its power and runs unevenly; it clears after half a minute on the water
 // at idle or stopped; flown on for some minutes it stops, and starts again after that half minute on the water. A
 // fuel leak multiplies the fuel flow while the engine runs; an engine stopped on the water with a leak is not

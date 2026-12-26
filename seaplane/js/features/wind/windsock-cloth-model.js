@@ -1,5 +1,5 @@
 // The windsock's cloth as numbers: one continuous tube from the hoop to the tail, as a row of rings. Pure: no
-// THREE, no sim, and nothing allocated per pose (poseCloth writes into rings made once by createClothRings).
+// BABYLON, no sim, and nothing allocated per pose (poseCloth writes into rings made once by createClothRings).
 //
 // The sock's own axes: the hoop's centre at the origin, +x downwind, +y up, +z across. Every ring is an ellipse
 // round its centre (cx, cy, cz) in the plane spanned by its normal N = (nx, ny, 0) and the z axis; its tangent

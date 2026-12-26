@@ -192,20 +192,18 @@ async function targetSeen({ backM, altM, turnDeg = 0, lookAt = false, hudBoxes }
   sim.debug.reset({ x: t.x - Math.sin(way) * backM, y: altM, z: t.z + Math.cos(way) * backM, headingDeg: way * 180 / Math.PI, speed: 40 });
   const p = sim.plane.pos, look = way + turnDeg * Math.PI / 180;
   window.__camHold = true;
-  /* global camera, THREE */
-  camera.position.set(p.x - Math.sin(look) * 12, p.y + 3, p.z + Math.cos(look) * 12);
-  camera.up.set(0, 1, 0);
-  if (lookAt) camera.lookAt(t.x, t.y || 3, t.z);
-  else camera.lookAt(p.x + Math.sin(look) * 1000, p.y + 3, p.z - Math.cos(look) * 1000);
-  camera.updateMatrixWorld();
+  /* global camera, placeCamera, Vec3 */
+  const eye = [p.x - Math.sin(look) * 12, p.y + 3, p.z + Math.cos(look) * 12];
+  if (lookAt) placeCamera(...eye, t.x, t.y || 3, t.z);
+  else placeCamera(...eye, p.x + Math.sin(look) * 1000, p.y + 3, p.z - Math.cos(look) * 1000);
   await sim.debug.renderFrames(3);
-  const target = new THREE.Vector3(t.x, t.y || 3, t.z).applyMatrix4(camera.matrixWorldInverse);
+  const target = camera.toEye(new Vec3(t.x, t.y || 3, t.z), new Vec3());
   const mk = document.getElementById('mk');
   const r = mk.getBoundingClientRect();
   const box = { l: r.left, t: r.top, r: r.right, b: r.bottom };
   const covers = [...document.querySelectorAll(hudBoxes)].map(node => ({ id: node.id || node.className, b: node.getBoundingClientRect() }))
     .filter(({ b }) => b.width && b.height && b.left < box.r && b.right > box.l && b.top < box.b && b.bottom > box.t).map(({ id }) => id);
-  const on = new THREE.Vector3(t.x, t.y || 3, t.z).project(camera);
+  const on = window.sceneTools.project(t.x, t.y || 3, t.z);
   return {
     label: t.label, box, covers, viewport: { w: innerWidth, h: innerHeight },
     hidden: mk.hidden, edge: mk.classList.contains('edge'), underHud: mk.classList.contains('under-hud'),
