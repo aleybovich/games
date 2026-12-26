@@ -16,8 +16,9 @@ const CLOUD_DEPTH_M = 700;                  // from the heaped clouds' bases to 
 const SUN_POWER = 3.0;
 const MOON_POWER = 0.16;
 const DUSK_LIFT = 0.7;
+const CLOSED_DECK = 0.5;              // of a mood's overcast: from here up the sky is closed
 // of the sun's full power: below this its shadows cannot be told from the dusk, nor through a sky that is all
-// cloud (the overcast weather lets a twentieth through), and the shadow picture is not drawn
+// cloud, and the shadow picture is not drawn
 const SHADOWS_ABOVE = 0.08;
 const DAY_EXPOSURE = 0.62, NIGHT_EXPOSURE = 4.2;
 const MIST_DENSITY = 0.0011;                // mist at sea level, per metre: a few kilometres of view inside it
@@ -54,6 +55,7 @@ export const env = {
   mood: moodOf(DEFAULT_MOOD),
   cloudBaseM: CLOUD_ALT_M, highCloud: 0, overcast: 0, starlight: 1,
   mistDensity: 0, mistFalloff: MIST_FALLOFF,
+  cloudFog: 0,                              // per metre: the cloud the eye itself is in (engine/clouds.js sets it)
   moonDir: MOON_DIR, moonShow: 0,
   sunDisc: new THREE.Color(),               // the sun's own disc, as bright as it is seen
   cloudLightDir: new THREE.Vector3(0, 1, 0), cloudLight: new THREE.Color(),    // the key light two kilometres up
@@ -140,7 +142,8 @@ export function setHour(hour) {
   const sunPower = SUN_POWER * smoothstep(-0.05, 0.14, s) * mood.sun;
   const moonPower = MOON_POWER * smoothstep(-0.06, -0.16, s) * mood.sun;
   env.moonShow = smoothstep(0.10, -0.08, s) * (1 - mood.overcast);
-  env.sunUp = sunPower >= moonPower && sunPower > SUN_POWER * SHADOWS_ABOVE;
+  // (under a closed deck the light comes from the whole sky: what little sun gets through throws no shadow)
+  env.sunUp = sunPower >= moonPower && sunPower > SUN_POWER * SHADOWS_ABOVE && mood.overcast < CLOSED_DECK;
   if (sunPower >= moonPower) {
     const warm = smoothstep(0.0, 0.34, s);
     env.sunDir.copy(sun);
@@ -176,7 +179,7 @@ export function writeEnv(eye) {
   b[32] = env.cloudShift.x; b[33] = env.cloudShift.y; b[34] = env.cloudBaseM + CLOUD_DEPTH_M; b[35] = 0;
   b[36] = env.glow.r; b[37] = env.glow.g; b[38] = env.glow.b; b[39] = 0;
   b[40] = env.realSunDir.x; b[41] = env.realSunDir.y; b[42] = env.realSunDir.z; b[43] = 0;
-  b[44] = env.mistDensity; b[45] = env.mistFalloff; b[46] = 0; b[47] = 0;
+  b[44] = env.mistDensity; b[45] = env.mistFalloff; b[46] = env.cloudFog; b[47] = 1 - env.overcast;
 }
 
 export function stepEnv(dt) {
@@ -208,6 +211,9 @@ uniform vec4 uEnv[${ENV_SLOTS}];
 #define REAL_SUN uEnv[10].xyz
 #define MIST_DENSITY uEnv[11].x
 #define MIST_FALLOFF uEnv[11].y
+#define CLOUD_FOG uEnv[11].z
+#define SUN_SHOWS uEnv[11].w
+#define CLOUD_FOG_REACH 1500.0
 vec3 skyBase(vec3 d){
   float h=clamp(d.y,0.0,1.0);
   vec3 c=mix(SKY_HORIZON,SKY_ZENITH,1.0-exp(-h*3.4));
@@ -229,7 +235,9 @@ float hazeAmount(vec3 wp){
   float dy=MIST_FALLOFF*(yb-ya);
   float near=exp(-MIST_FALLOFF*ya);
   thick+=MIST_DENSITY*(abs(dy)<0.001?near:(near-exp(-MIST_FALLOFF*yb))/dy);
-  return 1.0-exp(-thick*length(v));
+  // and the cloud the eye is in, if it is in one: it ends a little way off, so what is far is seen through that much of it
+  float span=length(v);
+  return 1.0-exp(-thick*span-CLOUD_FOG*min(span,CLOUD_FOG_REACH));
 }
 vec3 applyHaze(vec3 col,vec3 wp){
   return mix(col,hazeColor(normalize(wp-EYE)),hazeAmount(wp));

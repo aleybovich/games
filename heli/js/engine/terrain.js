@@ -434,7 +434,7 @@ void main(){
     vec3 Hh=normalize(V+SUN_DIR);
     // the glitter path; the moon's is fainter than its light would make it, or the night exposure burns it white
     float glint=(pow(max(dot(Nw,Hh),0.0),260.0)*9.0+pow(max(dot(Nw,Hh),0.0),40.0)*0.25)*mix(1.0,0.22,NIGHT);
-    vec3 sea=mix(body,refl,fres)+SUN_COL*glint*sunlit;
+    vec3 sea=mix(body,refl,fres)+SUN_COL*glint*sunlit*SUN_SHOWS;
     // a line of foam where waves meet the shore
     float lap=(1.0-smoothstep(0.5,0.5+wEdge*2.0+0.035,w))*smoothstep(0.35,0.75,wa.r+0.25*sin(TIME*0.7+wc.r*20.0));
     sea=mix(sea,vec3(0.85)*(AMB_SKY*1.6+SUN_COL*0.6*sunlit),lap*0.55*nearK);
