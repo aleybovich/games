@@ -228,6 +228,7 @@ const BACK_MIN_M = 0.45;              // and that is at least this wide, or four
 const BACK_LEAST_M = 0.2;             // a surface narrower than this has nothing lying on it
 const SAME_COLOUR = 0.6;              // a part of its surface's own colour is told from it by the light alone: it counts as this much of its width
 const RING_MOST_M = 0.2;              // a ring wider than this is a wall with a window in it
+const APART_M = 0.012;                // two faces over one another are drawn at least this far apart
 const RING_COVER = 0.45;              // a board with this much of its front covered by a smaller one (a pane in its frame) shows as a ring
 
 /** How narrow a flat piece is: its area over its longest edge, or that edge if it is the shorter. */
@@ -302,6 +303,23 @@ function overSheet(points, n, x, y, z, margin) {
     sign = Math.sign(side);
   }
   return true;
+}
+/**
+ * How far a side of a square-on box is to be drawn out so that it does not lie in the very plane of a bigger side of
+ * another part of another colour (two faces in one plane are a flicker of both): 0 as a rule.
+ */
+function liftOf(surfaces, self, axis, dir, at, mid, area) {
+  const cell = surfaces.get(Math.floor(mid[0] / BUCKET_M) * 4096 + Math.floor(mid[1] / BUCKET_M));
+  if (!cell) return 0;
+  let lift = 0;
+  for (let k = 0; k < cell.length; k++) {
+    const s = cell[k];
+    if (s.axis !== axis || s.dir !== dir || s.part === self || s.part.colour === self.colour) continue;
+    const over = (at - s.at) * dir;
+    if (over < -1e-4 || over >= APART_M || mid[s.i] < s.i0 || mid[s.i] > s.i1 || mid[s.j] < s.j0 || mid[s.j] > s.j1) continue;
+    if ((s.i1 - s.i0) * (s.j1 - s.j0) > area * 1.001) lift = Math.max(lift, APART_M - over);
+  }
+  return lift;
 }
 /** The nearest surface behind a point `at` (the middle of a narrow face `narrow` wide, of the part `self`), or null. */
 function surfaceBehind(surfaces, self, at, narrow) {
@@ -519,6 +537,12 @@ export function meshOf(list, rule = {}) {
   function side(axis, dir, points) {
     const n = SQUARE[axis * 2 + (dir > 0 ? 1 : 0)];
     sideFades(axis, dir, n);
+    const b = self.filed, i = (axis + 1) % 3, j = (axis + 2) % 3;
+    for (let k = 0; k < 3; k++) middle[k] = (b[k] + b[k + 3]) / 2;
+    const at = b[dir > 0 ? axis + 3 : axis];
+    middle[axis] = at;
+    const lift = liftOf(surfaces, self, axis, dir, at, middle, (b[i + 3] - b[i]) * (b[j + 3] - b[j]));
+    if (lift > 0) for (const p of points) p[axis] += dir * lift;
     write(points, n);
   }
   function write(points, n) {
