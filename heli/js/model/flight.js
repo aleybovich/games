@@ -127,7 +127,7 @@ function meetSolids(state, map, lift, dt) {
   }
   return false;
 }
-const WARM_BELOW_AGL_M = 160, WARM_AHEAD_S = 5;   // see meetSolids
+const WARM_BELOW_AGL_M = 160, WARM_AHEAD_S = 7;   // see meetSolids (a second further than the look ahead reaches)
 const STRIKE_LUMP = 3.5;              // a strike's damage is dealt in lumps of this, so each is one blow and one burst of leaves
 
 /** The obstacle call: the path as flown meets something within SOLID.WARN_S. heli.obstacle names it while it does. */

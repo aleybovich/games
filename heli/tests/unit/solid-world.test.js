@@ -18,6 +18,7 @@ import { useThreeInNode } from '../harness/three-cache.mjs';
 import { realMap } from './real-map.mjs';
 import { cornersOf, cornersOutside, topsInAir, brief, OPEN_TOLERANCE_M } from './solid-check.mjs';
 import { quietSim } from './solid-find.mjs';
+import { createSim, MISSIONS } from '../../js/model/sim.js';
 import { heliContact } from '../../js/model/obstacles.js';
 import { HALF_W_M, HALF_H_M } from '../../js/model/geo.js';
 import { HELI } from '../../js/model/config.js';
@@ -267,3 +268,43 @@ test('bases, landmarks and bridges: what the scenery draws of each stands in the
   }
   assert.ok(layouts.length > 60 && parts > 2000, `(${layouts.length} sites, ${parts} solids)`);
 });
+
+test('the world keeps what was asked about last: with no more room the longest unasked pieces go, a few at a time, and come back the same', () => {
+  const town = TOWNS.find(t => t.name === 'Odesa');
+  const out = [];
+  const shape = list => list.map(s => [s.what, s.x.toFixed(2), s.z.toFixed(2), s.y0.toFixed(2), s.y1.toFixed(2), s.soft].join(' ')).sort();
+  const first = shape(sim.near(null, town.x, town.z, 150, out, true));
+  assert.ok(first.length > 20, 'there is a town to ask about');
+  // far more ground than is kept, asked about a piece at a time, coming back to the first place at the end
+  const limits = sim.kept();
+  let least = Infinity, asked = 0;
+  for (let j = -9; j <= 9; j++) for (let i = -9; i <= 9; i++) {
+    sim.near(null, town.x + i * TILE_M, town.z + j * TILE_M, 30, out, true);
+    asked++;
+    const now = sim.kept();
+    // (room is made before a question, and one question may need a few pieces)
+    assert.ok(now.chunks <= limits.mostChunks + 9 && now.tiles <= limits.mostTiles + 9, 'never more than there is room for');
+    if (asked > limits.mostChunks) least = Math.min(least, now.chunks / limits.mostChunks, now.tiles / limits.mostTiles);
+  }
+  assert.ok(asked > limits.mostChunks * 1.3, `more was asked about than is kept (${asked})`);
+  assert.ok(least > 0.8, `the caches were never emptied: at their lowest ${(least * 100).toFixed(0)}% full`);
+  // the place asked about just now is still there: asking again works nothing out
+  const before = sim.kept();
+  sim.near(null, town.x + 9 * TILE_M, town.z + 9 * TILE_M, 30, out, true);
+  assert.deepEqual(sim.kept(), before);
+  // and the first place, long gone, comes back as it was
+  assert.deepEqual(shape(sim.near(null, town.x, town.z, 150, out, true)), first);
+});
+
+test('before the first step of a sortie the ground round the start and along the first of the way out is worked out', () => {
+  for (const mission of MISSIONS) {
+    const state = createSim(map, mission.id, { seed: 2 });
+    const heli = state.heli;
+    assert.equal(sim.prepare(heli.x, heli.z, heli.x, heli.z), 0, `${mission.id}: nothing is left to work out round the pad`);
+    // a kilometre round the pad no question finds new ground
+    const ready = sim.kept();
+    for (let k = 0; k < 8; k++) sim.near(state, heli.x + Math.sin(k) * 700, heli.z + Math.cos(k) * 700, 60, [], true);
+    assert.deepEqual(sim.kept(), ready, `${mission.id}: the ground within 700 m of the pad was ready`);
+  }
+});
+

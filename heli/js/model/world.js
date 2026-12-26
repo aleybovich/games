@@ -25,6 +25,7 @@ export const TALLEST_M = 200;         // and nothing at all higher than this
 const MAST_REACH_M = 400;             // a television tower stands within this of where the map says it does
 const STEM_LEAST_M = 0.3;             // a stem's radius, however slight the tree
 const TREE_BATCH = 6000;
+const READY_ROUND_M = 880, READY_LEG_M = 3500;   // before a sortie the ground is worked out this far round the start and along the first leg
 const WARM_TREES_M = 30;               // trees are made ready this far round the way ahead
 const TREE_EDGE_M = 16;               // a tree may stand this far over the line from the tile that plants it
 
@@ -110,8 +111,10 @@ export function createWorld(map, { streets = null, bases = BASES, assets = ASSET
   fileFixed();
 
   // ---- towns and trees: worked out a piece of ground at a time, kept while there is room
-  const built = new Map(), builtChunks = new Set();
-  const grown = new Map(), grownTiles = new Set();
+  // (builtChunks and grownTiles: which pieces are worked out, each with the stamp of the question that last
+  // needed it, so that when there is no more room the ones longest unasked go)
+  const built = new Map(), builtChunks = new Map();
+  const grown = new Map(), grownTiles = new Map();
   const batch = makeBatch(TREE_BATCH);
   let chunkRuins = false;
   function addBuilding(rec, i) {
@@ -139,6 +142,30 @@ export function createWorld(map, { streets = null, bases = BASES, assets = ASSET
     }
   }
   /**
+   * Makes room when as many pieces are worked out as are kept: the ones no question has needed for longest go, a
+   * few at a time. Never the lot at once: that was a whole town to work out again in the middle of a flight.
+   */
+  function makeRoom(grid, done, most, sizeM, reachM) {
+    if (done.size < most) return;
+    oldest.length = 0;
+    for (const [key, asked] of done) oldest.push(asked, key);
+    const count = Math.max(4, most >> 3);
+    for (let n = 0; n < count; n++) {
+      // (the least of what is left, and of two asked for at once the lower key: a few passes over a short list,
+      // and only when the cache is full)
+      let least = -1;
+      for (let i = 0; i < oldest.length; i += 2) {
+        if (oldest[i] < 0) continue;
+        if (least < 0 || oldest[i] < oldest[least] || (oldest[i] === oldest[least] && oldest[i + 1] < oldest[least + 1])) least = i;
+      }
+      if (least < 0) break;
+      const key = oldest[least + 1];
+      oldest[least] = -1;
+      drop(grid, done, Math.floor(key / 65536) - 32768, key % 65536 - 32768, sizeM, reachM);
+    }
+  }
+  const oldest = [];
+  /**
    * Brings a set of keys (lotKey: a whole-metre place) to what a state's list now holds, and drops the pieces of
    * ground in which anything came or went. A place within edgeM of a border counts for both sides of it.
    */
@@ -159,8 +186,9 @@ export function createWorld(map, { streets = null, bases = BASES, assets = ASSET
   }
   function needChunk(ci, cj) {
     const key = cellKey(ci, cj);
-    if (builtChunks.has(key)) return;
-    builtChunks.add(key);
+    const asked = builtChunks.get(key);
+    if (asked !== undefined) { if (asked !== stamp) builtChunks.set(key, stamp); return; }
+    builtChunks.set(key, stamp);
     piece = key;
     chunkRuins = ruined.size > 0;
     town.buildingsIn(ci * CHUNK_M, cj * CHUNK_M, (ci + 1) * CHUNK_M, (cj + 1) * CHUNK_M, addBuilding);
@@ -169,7 +197,7 @@ export function createWorld(map, { streets = null, bases = BASES, assets = ASSET
   function needBuildings(x0, z0, x1, z1) {
     if (!town) return;
     // (room is made before the asking, never in the middle of it)
-    if (builtChunks.size >= MOST_CHUNKS) { built.clear(); builtChunks.clear(); }
+    makeRoom(built, builtChunks, MOST_CHUNKS, CHUNK_M, BUILDING_REACH_M);
     const i1 = Math.floor((x1 + BUILDING_REACH_M) / CHUNK_M), j1 = Math.floor((z1 + BUILDING_REACH_M) / CHUNK_M);
     for (let j = Math.floor((z0 - BUILDING_REACH_M) / CHUNK_M); j <= j1; j++) {
       for (let i = Math.floor((x0 - BUILDING_REACH_M) / CHUNK_M); i <= i1; i++) needChunk(i, j);
@@ -177,8 +205,9 @@ export function createWorld(map, { streets = null, bases = BASES, assets = ASSET
   }
   function needTile(ci, cj) {
     const key = cellKey(ci, cj);
-    if (grownTiles.has(key)) return;
-    grownTiles.add(key);
+    const asked = grownTiles.get(key);
+    if (asked !== undefined) { if (asked !== stamp) grownTiles.set(key, stamp); return; }
+    grownTiles.set(key, stamp);
     plants.nearTrees(ci, cj, batch);
     for (let i = 0; i < batch.n; i++) {
       const kind = batch.kind[i], h = batch.h[i], x = batch.x[i], z = batch.z[i], y = batch.y[i] + TREE_SUNK_M;
@@ -193,7 +222,7 @@ export function createWorld(map, { streets = null, bases = BASES, assets = ASSET
     }
   }
   function needTrees(x0, z0, x1, z1) {
-    if (grownTiles.size >= MOST_TREE_TILES) { grown.clear(); grownTiles.clear(); }
+    makeRoom(grown, grownTiles, MOST_TREE_TILES, TILE_M, TREE_REACH_M);
     const i1 = Math.floor((x1 + TREE_REACH_M) / TILE_M), j1 = Math.floor((z1 + TREE_REACH_M) / TILE_M);
     for (let j = Math.floor((z0 - TREE_REACH_M) / TILE_M); j <= j1; j++) {
       for (let i = Math.floor((x0 - TREE_REACH_M) / TILE_M); i <= i1; i++) needTile(i, j);
@@ -282,16 +311,53 @@ export function createWorld(map, { streets = null, bases = BASES, assets = ASSET
       for (let c = 0; c < 4; c++) {
         if (town) {
           const ci = Math.floor((px + (c & 1 ? BUILDING_REACH_M : -BUILDING_REACH_M)) / CHUNK_M), cj = Math.floor((pz + (c & 2 ? BUILDING_REACH_M : -BUILDING_REACH_M)) / CHUNK_M);
-          if (!builtChunks.has(cellKey(ci, cj)) && builtChunks.size < MOST_CHUNKS) { needChunk(ci, cj); return true; }
+          if (!builtChunks.has(cellKey(ci, cj))) { makeRoom(built, builtChunks, MOST_CHUNKS, CHUNK_M, BUILDING_REACH_M); needChunk(ci, cj); return true; }
         }
         if (trees) {
           const ci = Math.floor((px + (c & 1 ? WARM_TREES_M : -WARM_TREES_M)) / TILE_M), cj = Math.floor((pz + (c & 2 ? WARM_TREES_M : -WARM_TREES_M)) / TILE_M);
-          if (!grownTiles.has(cellKey(ci, cj)) && grownTiles.size < MOST_TREE_TILES) { needTile(ci, cj); return true; }
+          if (!grownTiles.has(cellKey(ci, cj))) { makeRoom(grown, grownTiles, MOST_TREE_TILES, TILE_M, TREE_REACH_M); needTile(ci, cj); return true; }
         }
       }
     }
     return false;
   }
+
+  /**
+   * Before a sortie, while the game is still loading: works out the ground round the start (x, z) and along the
+   * first of the way to (ax, az), buildings and trees, so that the first minute of flying finds it ready and the
+   * code that works it out has been run. Changes no answer. Returns how many pieces it worked out.
+   */
+  function prepare(x, z, ax, az) {
+    const far = Math.hypot(ax - x, az - z), leg = Math.min(far, READY_LEG_M);
+    const ux = far > 1 ? (ax - x) / far : 0, uz = far > 1 ? (az - z) / far : 0;
+    // (never more than half of what is kept: what is worked out here must not push itself out again)
+    const made = [0, 0];
+    const cell = (which, grid, done, need, most, sizeM, reachM, px, pz) => {
+      const ci = Math.floor(px / sizeM), cj = Math.floor(pz / sizeM), key = cellKey(ci, cj);
+      // (what is there already counts as asked for now, or the room for the rest would be made of it)
+      if (done.has(key)) { done.set(key, stamp); return; }
+      if (made[which] >= most >> 1) return;
+      makeRoom(grid, done, most, sizeM, reachM);
+      need(ci, cj);
+      made[which]++;
+    };
+    stamp++;
+    const square = (px, pz, half) => {
+      for (let dz = -half; dz <= half; dz += TILE_M) for (let dx = -half; dx <= half; dx += TILE_M) {
+        if (town) cell(0, built, builtChunks, needChunk, MOST_CHUNKS, CHUNK_M, BUILDING_REACH_M, px + dx, pz + dz);
+        cell(1, grown, grownTiles, needTile, MOST_TREE_TILES, TILE_M, TREE_REACH_M, px + dx, pz + dz);
+      }
+    };
+    square(x, z, READY_ROUND_M);
+    // (along the way: the pieces the line itself crosses and the ones beside it)
+    for (let along = READY_ROUND_M; along <= leg; along += TILE_M / 2) {
+      for (let side = -1; side <= 1; side += 2) square(x + ux * along - uz * side * TILE_M / 2, z + uz * along + ux * side * TILE_M / 2, 0);
+    }
+    return made[0] + made[1];
+  }
+
+  /** How many pieces of ground are worked out now, and how many are kept at most: { chunks, tiles, mostChunks, mostTiles }. */
+  const kept = () => ({ chunks: builtChunks.size, tiles: grownTiles.size, mostChunks: MOST_CHUNKS, mostTiles: MOST_TREE_TILES });
 
   const over = [];
   /** How high over the ground at (x, z) the leaves above that point reach: 0 where no crown is overhead. */
@@ -407,7 +473,7 @@ export function createWorld(map, { streets = null, bases = BASES, assets = ASSET
     return out;
   }
 
-  return { map, ground, streets, town, plants, sites, keepOut, onSite, near, topIn, firstHit, leavesTopAt, lotSolids, warm, tall, KIND };
+  return { map, ground, streets, town, plants, sites, keepOut, onSite, near, topIn, firstHit, leavesTopAt, lotSolids, warm, prepare, kept, tall, KIND };
 }
 
 const worlds = new WeakMap();
