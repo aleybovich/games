@@ -258,9 +258,9 @@ export function wallOnWay(state, map, ax, ay, az, bx, by, bz) {
 }
 /**
  * True when neither the ground nor a wall stands between the helicopter's end of a line and the other. Walls
- * count within SOLID.SIGHT_M of the helicopter (a wall hides what is behind it from close by; kilometres off it is
- * a speck that hides nothing worth the looking), and a wall that the far end itself stands in or against does not
- * hide it.
+ * count within SOLID.SIGHT_M of either end: a wall hides what is behind it from close by, and whoever is close
+ * behind it from what is far off (in the kilometres between it is a speck that hides nothing worth the looking).
+ * A wall that the far end itself stands in or against does not hide it.
  */
 export function clearSight(state, map, ax, ay, az, bx, by, bz) {
   if (!map.lineOfSight(ax, ay, az, bx, by, bz)) return false;
@@ -269,20 +269,27 @@ export function clearSight(state, map, ax, ay, az, bx, by, bz) {
   const flip = Math.abs(bx - heli.x) + Math.abs(bz - heli.z) < Math.abs(ax - heli.x) + Math.abs(az - heli.z);
   const x0 = flip ? bx : ax, y0 = flip ? by : ay, z0 = flip ? bz : az;
   const x1 = flip ? ax : bx, y1 = flip ? ay : by, z1 = flip ? az : bz;
-  const range = Math.hypot(x1 - x0, z1 - z0);
-  let share = range > SOLID.SIGHT_M ? SOLID.SIGHT_M / range : 1;
   // nothing stands higher than TALLEST_M over the ground: a line that climbs is only looked along while it is low
+  // (from `from` to `to`, as shares of the way)
+  const ceiling = TALLEST_M + SOLID.GROUND_SWELL_M;
   const low = Math.min(y0, y1) - Math.min(map.heightAt(x0, z0), map.heightAt(x1, z1));
-  if (low > TALLEST_M + SOLID.GROUND_SWELL_M) return true;
+  if (low > ceiling) return true;
   const rise = Math.abs(y1 - y0);
-  if (rise > 1) share = Math.min(share, Math.max(0, (TALLEST_M + SOLID.GROUND_SWELL_M - low) / rise));
-  if (y1 < y0 && share < 1) {
-    // (the low end is the far one: look along the low part from there)
-    const hit = worldOf(map).firstHit(state, x1, y1, z1, x1 + (x0 - x1) * share, y1 + (y0 - y1) * share, z1 + (z0 - z1) * share);
-    return !hit || holds(hit.solid, x1, y1, z1, SOLID.AGAINST_M);
-  }
-  const hit = worldOf(map).firstHit(state, x0, y0, z0, x0 + (x1 - x0) * share, y0 + (y1 - y0) * share, z0 + (z1 - z0) * share);
-  return !hit || holds(hit.solid, x1, y1, z1, SOLID.AGAINST_M);
+  const lowShare = rise > 1 ? Math.min(1, (ceiling - low) / rise) : 1;
+  const from = y1 < y0 ? 1 - lowShare : 0, to = y1 < y0 ? 1 : lowShare;
+  // the stretch by the helicopter, and the stretch by the far end: one look where they meet, else two
+  const range = Math.hypot(x1 - x0, z1 - z0);
+  const reach = range > SOLID.SIGHT_M ? SOLID.SIGHT_M / range : 1;
+  if (reach >= 0.5) return !wallBetween(state, map, x0, y0, z0, x1, y1, z1, from, to);
+  return !wallBetween(state, map, x0, y0, z0, x1, y1, z1, from, Math.min(to, reach))
+    && !wallBetween(state, map, x0, y0, z0, x1, y1, z1, Math.max(from, 1 - reach), to);
+}
+/** A wall on the line from 0 to 1 between the shares `from` and `to` of it that does not hold the far end. */
+function wallBetween(state, map, x0, y0, z0, x1, y1, z1, from, to) {
+  if (to <= from) return false;
+  const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
+  const hit = worldOf(map).firstHit(state, x0 + dx * from, y0 + dy * from, z0 + dz * from, x0 + dx * to, y0 + dy * to, z0 + dz * to);
+  return Boolean(hit) && !holds(hit.solid, x1, y1, z1, SOLID.AGAINST_M);
 }
 
 /**

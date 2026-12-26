@@ -3,11 +3,11 @@
 // flown into takes a heavy hit, and all of it is in the state: it rewinds, and the same flight gives it twice.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { map, world, quietSim, findBuilding, runAt, odesa } from './solid-find.mjs';
+import { map, world, quietSim, findBuilding, runAt, odesa, mykolaiv } from './solid-find.mjs';
 import { airborne, addEnemy, run, ofType, idle } from './sim-helpers.mjs';
 import { stepSim, createSim } from '../../js/model/sim.js';
 import { killEntity } from '../../js/model/weapons.js';
-import { GROUND, HELI, SOLID, STEP_S, ROCKET, LOAD } from '../../js/model/config.js';
+import { GROUND, HELI, SOLID, STEP_S, ROCKET, LOAD, SAM } from '../../js/model/config.js';
 import { clamp } from '../../js/model/rng.js';
 import { clearSight, blastSolids, ruinReachM, hitAsset, solidLine } from '../../js/model/obstacles.js';
 import { createHistory, record, restore, poseAt } from '../../js/model/rewind.js';
@@ -82,6 +82,52 @@ test('a unit behind a block cannot be seen, locked or shot through it, and canno
   open.heli.y += up;
   run(open.state, map, 9, (input, s, i) => { input.fireGun = true; if (i === 30) input.cmd.push('target'); });
   assert.ok(seen.hp < GROUND.zu23.hp || open.heli.hp < HELI.HP, 'with no wall between, the fight is on');
+});
+
+test('a block hides whoever is close behind it from far away as well: 5 km and 12 km off, a low eye and a radar mast, both ways', () => {
+  const blocks = [];
+  for (const town of [odesa, mykolaiv]) {
+    const seen = new Set();
+    for (let k = 0; k < 40 && blocks.length < 40; k++) {
+      const one = findBuilding(town, [KIND.slab, KIND.tower], 5000, b => !seen.has(b.x + ':' + b.z) && b.top - b.y > 14);
+      if (!one) break;
+      seen.add(one.x + ':' + one.z);
+      blocks.push(one);
+    }
+  }
+  assert.ok(blocks.length >= 20, `found blocks to hide behind (${blocks.length})`);
+  const state = quietSim();
+  const heli = airborne(state, map, { x: 0, z: 0, agl: 9 });
+  for (const far of [5000, 12000]) for (const eye of [5, SAM.RADAR_MAST_M]) {
+    let cases = 0, hidden = 0, hiddenBack = 0, farHidden = 0, farCases = 0;
+    for (const one of blocks) for (let q = 0; q < 8; q++) {
+      // hovering 9 m up, 15 m behind the block's widest solid, the eye straight beyond it
+      const wall = one.solids.reduce((a, b) => (b.r > a.r ? b : a));
+      const turn = q * Math.PI / 4 + 0.3, ux = Math.sin(turn), uz = -Math.cos(turn);
+      heli.x = wall.x - ux * (wall.r + 15); heli.z = wall.z - uz * (wall.r + 15);
+      heli.y = map.heightAt(heli.x, heli.z) + HELI.GEAR_HEIGHT_M + 9;
+      const ex = heli.x + ux * far, ez = heli.z + uz * far, ey = map.heightAt(ex, ez) + eye;
+      if (!map.lineOfSight(heli.x, heli.y, heli.z, ex, ey, ez)) continue;
+      // (the block really is in the way: the line meets it beside the helicopter)
+      const share = (2 * wall.r + 30) / far;
+      if (!world.firstHit(state, heli.x, heli.y, heli.z, heli.x + ux * far * share, heli.y + (ey - heli.y) * share, heli.z + uz * far * share)) continue;
+      cases++;
+      if (!clearSight(state, map, heli.x, heli.y, heli.z, ex, ey, ez)) hidden++;
+      if (!clearSight(state, map, ex, ey, ez, heli.x, heli.y, heli.z)) hiddenBack++;
+      // and the other way about: the helicopter far off and higher, the eye 15 m behind the block and not against it
+      const hx = heli.x, hy = heli.y, hz = heli.z;
+      heli.x = ex; heli.z = ez; heli.y = map.heightAt(ex, ez) + 60;
+      if (map.lineOfSight(heli.x, heli.y, heli.z, hx, hy, hz)
+        && world.firstHit(state, hx, hy, hz, hx + ux * far * share, hy + (heli.y - hy) * share, hz + uz * far * share)) {
+        farCases++;
+        if (!clearSight(state, map, heli.x, heli.y, heli.z, hx, hy, hz)) farHidden++;
+      }
+    }
+    assert.ok(cases >= 20, `${far} m, eye ${eye} m: there are cases (${cases})`);
+    assert.equal(hidden, cases, `${far} m, eye ${eye} m: hidden in ${hidden} of ${cases}`);
+    assert.equal(hiddenBack, cases, `${far} m, eye ${eye} m: and the same asked from the other end`);
+    assert.equal(farHidden, farCases, `${far} m: what stands behind a block far from the helicopter is hidden too (${farHidden} of ${farCases})`);
+  }
 });
 
 test('an aircraft shot down over a block burns the block it falls on', () => {
