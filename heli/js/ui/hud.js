@@ -72,7 +72,7 @@ const asHeading = v => (v < 10 ? '00' : v < 100 ? '0' : '') + v;
 const asLitres = v => v + ' L';
 const asMinutes = v => v + ' MIN';
 const asAsl = v => 'ASL ' + v + ' M';
-const asAlt = v => 'ALT ' + v + ' m';
+const asHeight = v => v + ' m up';
 const asScore = v => v.toLocaleString('en-US') + ' PTS';
 const asEta = s => (s >= 60 ? Math.floor(s / 60) + ' min ' : '') + (s % 60) + ' s';
 const asReplay = tenths => 'REPLAY ' + (tenths < 0 ? '−' : '') + (Math.abs(tenths) / 10).toFixed(1) + ' s';
@@ -543,11 +543,11 @@ export function leadPoint(heli, e) {
 
 const targetInfo = { entity: null, distance: 0, closing: 0, onView: false };
 /**
- * The selected target, and everything there is to say about it, on the target itself: its bracket, name, range and
- * (where there is room) closing speed and height beside it, the missile lock closing on it and LOCK under it, the
+ * The selected target, and everything there is to say about it, on the target itself: its bracket, name, range,
+ * (where there is room) closing speed, and an aircraft's height above the ground beside it, the missile lock closing on it and LOCK under it, the
  * gun's lead circle. Out of view it is an arrow with its name and range. With no target nothing is drawn.
  */
-function paintTarget(L, sim, project, time) {
+function paintTarget(L, sim, map, project, time) {
   const heli = sim.heli, ents = sim.ents;
   targetInfo.entity = null;
   if (!heli.targetId) return;
@@ -633,7 +633,7 @@ function paintTarget(L, sim, project, time) {
   }
   const leadX = Q.x, leadY = Q.y;
 
-  // name and numbers beside the box, on the side with more room (a small screen has the name and the range only).
+  // name and numbers beside the box, on the side with more room (a small screen leaves the closing speed out).
   // Where that place is taken (the helicopter, the speed, the height, the scope, the line of words) they move: to
   // the other side, over the box, under it, and for a target right on the helicopter to beside the helicopter
   let rightSide = x >= L.centre.x ? x < L.W - 150 : x < 150;        // away from the middle, where the nose mark is
@@ -643,7 +643,8 @@ function paintTarget(L, sim, project, time) {
   }
   const name = entityName(e.kind);
   const row = 12 * labelZoom, wide = Math.max(wordsWidth(L.compact ? 9 : 11), wordsWidth(name.length) * 1.12);
-  const tall = row * (L.compact ? 2.4 : 4.4);
+  const flies = e.cls === 'air', lines = (L.compact ? 2 : 3) + (flies ? 1 : 0);
+  const tall = row * (lines + 0.4);
   claim(x - reach, y - reach, reach * 2, reach * 2);
   if (leadOn) reserve(leadX - LEAD_KEEP_PX, leadY - LEAD_KEEP_PX, LEAD_KEEP_PX * 2, LEAD_KEEP_PX * 2);     // no words on the gun's circle
   const heliBox = L.heli, onHeli = x + reach > heliBox.x && x - reach < heliBox.x + heliBox.w && y + reach > heliBox.y && y - reach < heliBox.y + heliBox.h;
@@ -655,9 +656,11 @@ function paintTarget(L, sim, project, time) {
     const tx = align === 'left' ? nameLeft : align === 'right' ? nameLeft + wide : nameLeft + wide / 2, ty = nameTop + row;
     label(name, tx, ty, color, F.label, align);
     label(memo(0, distanceKey(distance), asDistance), tx, ty + row * 1.08, C.ink, F.mono, align);
-    if (!L.compact) {
-      label(memo(1, Math.round(targetInfo.closing * KMH / 5) * 5, asClosing), tx, ty + row * 2.08, C.ink, F.note, align);
-      label(memo(2, Math.round(Math.max(0, e.y) / 10) * 10, asAlt), tx, ty + row * 3, C.ink, F.note, align);
+    if (!L.compact) label(memo(1, Math.round(targetInfo.closing * KMH / 5) * 5, asClosing), tx, ty + row * 2.08, C.ink, F.note, align);
+    if (flies) {
+      // over what is under it, like the helicopter's own height; the sea counts as ground, not its bed
+      const up = Math.max(0, e.y - Math.max(0, map && map.heightAt ? map.heightAt(e.x, e.z) : 0)), step = up < 200 ? 5 : 10;
+      label(memo(2, Math.round(up / step) * step, asHeight), tx, ty + row * (lines - 0.92), C.ink, F.note, align);
     }
   }
 
@@ -1414,7 +1417,7 @@ export function paintHud(context, layout, game, project, time) {
     if (noteShows(heli)) reserveBox(L.note);
     noseAt(L, heli, project);
     reserve(R.x - 20, R.y - 12, 40, 20);                 // the nose mark: the target is often right beside it
-    paintTarget(L, sim, project, time);
+    paintTarget(L, sim, game.map, project, time);
     if (game.nav) paintNav(L, sim, game.nav, game.map, project);
     paintContacts(L, sim, project);
     paintBases(L, sim, game.nav, project);
