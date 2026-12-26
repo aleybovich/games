@@ -4,10 +4,11 @@
 // the ground as the shader paints it, and its answer becomes instances. No drawing here: each function fills a
 // batch of plain numbers that scenery.js turns into instances. The same tile always gives the same batch.
 import { COVER } from '../model/mapdata.js';
-import { TILE_M, PLOT_M, SEAM_HALF_M, hashAt, ihash, cellHash, districtAt, districtOf, toU, toV, toX, toZ, beltOnLowU, beltOnLowV } from '../model/pattern.js';
+import { TILE_M, SEAM_HALF_M, hashAt, ihash, cellHash, districtAt, districtOf, toU, toV, toX, toZ, beltOnLowU, beltOnLowV } from '../model/pattern.js';
 import { ROAD_HALF_M, RAIL_BED_HALF_M, ROADSIDE_M, roadsideStands } from '../model/roads.js';
 import { nextRandom, smoothstep, clamp } from '../model/rng.js';
 import { lonToX, latToZ } from '../model/geo.js';
+import { BLOCK_M, ROADWAY_HALF_M, gridU, gridV, worldX, worldZ } from '../model/streets.js';
 import { createTown, KIND, SPEC } from '../model/town.js';
 import { TOWNS, ASSETS, LANDMARKS } from '../model/places.js';
 import { TREE, TREE_HALF_WIDTH } from './scenery-geo.js';
@@ -20,7 +21,11 @@ const BELT_MIN_CROP = 0.40;           // the shader fades belts out between 0.3 
 const WOOD_MIN_PAINT = 0.60;          // a wood tree needs this much painted canopy under it
 const TOWN_MIN_PAINT = 0.50;          // and a yard tree this much painted town
 const TREE_OFF_WALL_M = 2.5;          // a yard tree stands this far from any wall
-const ROADWAY_HALF_M = 3.5;           // and not in a street's roadway (its pavement is a fine place for one)
+const YARDS_A_BLOCK = 4;              // a block of streets is this many yards a side: a tree or two in each
+const YARD_M = BLOCK_M / YARDS_A_BLOCK;
+const STREET_TREE_M = 4.8;            // a street's trees stand this far from its middle line: on the pavement
+const STREET_TREE_OFF_WALL_M = 0.8;   // and may stand this close to a house front
+const STREET_TREES = 0.30;            // the share of the pavement's places that have a tree
 const FAR_FOOT_M = 1;                 // a far box starts this far under the ground
 const SALT_ROW = 77;
 const MARSH_STEP_M = 58;              // lone willows in the reed beds stand about this far apart
@@ -306,25 +311,45 @@ export function createPlanter(map, noise, streets) {
     return batch;
   }
 
-  // ---- the trees of the yards: fruit trees and walnuts behind every house, a poplar here and there
+  // ---- the trees of the towns, laid out on the street grid as the buildings are: fruit trees and walnuts in the
+  // yards and gardens of every block, a row along most pavements
+  function townTree(batch, turn, u, v, wallM, kind, h, wide, a, b, x0, z0, x1, z1) {
+    const x = worldX(turn, u, v), z = worldZ(turn, u, v);
+    if (x < x0 || x >= x1 || z < z0 || z >= z1) return;
+    if (map.coverAt(COVER.built, x, z) < 0.12 || builtAt(x, z) < TOWN_MIN_PAINT) return;
+    if (wetAt(x, z) > SHORE || keptOut(x, z, 6) || town.occupied(x, z, wallM, ROADWAY_HALF_M)) return;
+    tree(batch, kind, x, z, h, wide, a * 6.28, a, b * 0.8, 0);
+  }
   function yards(batch, x0, z0, x1, z1, every, widen) {
-    const px1 = Math.ceil(x1 / PLOT_M - 0.5), pz1 = Math.ceil(z1 / PLOT_M - 0.5);
-    for (let pz = Math.ceil(z0 / PLOT_M - 0.5); pz < pz1; pz++) {
-      for (let px = Math.ceil(x0 / PLOT_M - 0.5); px < px1; px++) {
-        const mx = (px + 0.5) * PLOT_M, mz = (pz + 0.5) * PLOT_M;
-        if (map.coverAt(COVER.built, mx, mz) < 0.12 || builtAt(mx, mz) < TOWN_MIN_PAINT) continue;
-        const roll = cellHash(px, pz, 11);
-        const count = roll < 0.30 ? 0 : roll < 0.78 ? 1 : 2;
+    // (a tile lies inside one quarter of streets: one grid for all of it)
+    const turn = streets.turnAt((x0 + x1) / 2, (z0 + z1) / 2);
+    const ua = gridU(turn, x0, z0), ub = gridU(turn, x1, z0), uc = gridU(turn, x0, z1), ud = gridU(turn, x1, z1);
+    const va = gridV(turn, x0, z0), vb = gridV(turn, x1, z0), vc = gridV(turn, x0, z1), vd = gridV(turn, x1, z1);
+    const cu1 = Math.floor(Math.max(ua, ub, uc, ud) / YARD_M), cv1 = Math.floor(Math.max(va, vb, vc, vd) / YARD_M);
+    const salt = turn * 100;
+    for (let cv = Math.floor(Math.min(va, vb, vc, vd) / YARD_M); cv <= cv1; cv++) {
+      for (let cu = Math.floor(Math.min(ua, ub, uc, ud) / YARD_M); cu <= cu1; cu++) {
+        if ((((cu + cv) % every) + every) % every !== 0) continue;
+        const roll = cellHash(cu, cv, salt + 11);
+        const count = roll < 0.68 ? 0 : roll < 0.94 ? 1 : 2;
         for (let k = 0; k < count; k++) {
-          if ((px + pz + k) % every !== 0) continue;
-          const u = cellHash(px, pz, 20 + k), v = cellHash(px, pz, 30 + k);
-          const x = (px + 0.14 + 0.72 * u) * PLOT_M;
-          const z = (pz + (k === 0 ? 0.09 + 0.08 * v : 0.83 + 0.08 * v)) * PLOT_M;
-          if (wetAt(x, z) > SHORE || keptOut(x, z, 6) || town.occupied(x, z, TREE_OFF_WALL_M, ROADWAY_HALF_M)) continue;
-          const pick = cellHash(px, pz, 40 + k), a = cellHash(px, pz, 50 + k);
+          const pick = cellHash(cu, cv, salt + 40 + k), a = cellHash(cu, cv, salt + 50 + k), b = cellHash(cu, cv, salt + 30 + k);
           const kind = pick < 0.10 ? TREE.poplar : pick < 0.42 ? TREE.acacia : TREE.oak;
           const h = kind === TREE.poplar ? 11 + 5 * a : kind === TREE.acacia ? 6 + 4 * a : 4 + 3.5 * a;
-          tree(batch, kind, x, z, h, (0.95 + 0.3 * v) * widen, u * 6.28, a, v * 0.8, 0);
+          townTree(batch, turn, (cu + 0.1 + 0.8 * cellHash(cu, cv, salt + 20 + k)) * YARD_M, (cv + 0.1 + 0.8 * b) * YARD_M, TREE_OFF_WALL_M, kind, h, (0.95 + 0.3 * b) * widen, a, b, x0, z0, x1, z1);
+        }
+        // the cells along a block's edge have the pavement: a street's trees are all of one kind, about one a cell
+        const inU = ((cu % YARDS_A_BLOCK) + YARDS_A_BLOCK) % YARDS_A_BLOCK, inV = ((cv % YARDS_A_BLOCK) + YARDS_A_BLOCK) % YARDS_A_BLOCK;
+        for (let side = 0; side < 4; side++) {
+          const alongU = side < 2;                              // sides 0 and 1: the streets that run along u
+          if ((alongU ? inV : inU) !== (side & 1 ? YARDS_A_BLOCK - 1 : 0)) continue;
+          if (cellHash(cu, cv, salt + 60 + side) > STREET_TREES) continue;
+          const edge = ((alongU ? cv : cu) + (side & 1)) * YARD_M + (side & 1 ? -STREET_TREE_M : STREET_TREE_M);
+          const spot = ((alongU ? cu : cv) + 0.5 + (cellHash(cu, cv, salt + 64 + side) - 0.5) * 0.4) * YARD_M;
+          const street = cellHash(Math.round(edge / BLOCK_M), alongU ? 1 : 2, salt + 70), a = cellHash(cu, cv, salt + 68 + side);
+          const kind = street < 0.25 ? TREE.poplar : street < 0.65 ? TREE.acacia : TREE.oak;
+          const h = kind === TREE.poplar ? 12 + 4 * a : 7 + 3.5 * a;
+          townTree(batch, turn, alongU ? spot : edge, alongU ? edge : spot, STREET_TREE_OFF_WALL_M, kind, h, (0.9 + 0.25 * a) * widen, a, a, x0, z0, x1, z1);
         }
       }
     }

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { xToLon, zToLat } from '../../js/model/geo.js';
 import {
-  QUARTER_M, BLOCK_M, TURN_STEPS, TURN_RAD, gridU, gridV, worldX, worldZ, blockOf, streetDistance, createStreets,
+  QUARTER_M, BLOCK_M, STREET_M, ROADWAY_HALF_M, TURN_STEPS, TURN_RAD, gridU, gridV, worldX, worldZ, blockOf, streetDistance, createStreets,
 } from '../../js/model/streets.js';
 
 const near = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) <= eps, `${a} is not within ${eps} of ${b}`);
@@ -37,6 +37,10 @@ test('blocks are counted from the origin and streets run along their edges', () 
   near(streetDistance(BLOCK_M / 2), BLOCK_M / 2);
   near(streetDistance(BLOCK_M * 3 + 5), 5);
   near(streetDistance(-5), 5);
+});
+
+test('a street has a roadway narrower than the gap between its house lines, and a block is wider than both', () => {
+  assert.ok(ROADWAY_HALF_M * 2 < STREET_M && STREET_M < BLOCK_M / 4);
 });
 
 test('every point of a quarter has the same direction, and it is a whole step', () => {

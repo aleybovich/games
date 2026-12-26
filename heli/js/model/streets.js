@@ -9,6 +9,7 @@ import { cellHash } from './pattern.js';
 export const QUARTER_M = 880;         // one direction of streets per square of this size (two blocks of fields)
 export const BLOCK_M = 104;           // street to street: four building plots
 export const STREET_M = 12;           // house line to house line across a street
+export const ROADWAY_HALF_M = 3.5;    // half the asphalt between its two pavements
 export const TURN_STEPS = 6;          // a grid is turned by a whole number of these steps: 0, 15 ... 75 degrees
 export const TURN_RAD = Math.PI / 2 / TURN_STEPS;
 const REGION_QUARTERS = 3;            // quarters share a direction in squares of this many (a named town: all of it)

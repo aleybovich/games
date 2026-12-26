@@ -20,7 +20,7 @@ heli/
   js/model/                pure rules: no DOM, no three.js. Unit-tested in Node
     geo.js                 the map box, the grid, latitude/longitude to world metres
     mapdata.js             the map as numbers: heightAt, coverAt, isWater, isOccupied, lineOfSight
-    pattern.js             the ground pattern (districts, their fields, shelterbelts, plots) shared by shader and scenery
+    pattern.js             the ground pattern (districts, their fields, shelterbelts) shared by shader and scenery
     streets.js             the street grid of every town: one direction per quarter, taken from the main roads
     town.js                what stands in each block of that grid: the kinds of building, zones, far boxes
     places.js              real towns, things to defend, bases, enemy sites, where waves come in
@@ -397,8 +397,8 @@ screen. Under solid water none of the land is worked out (`if(water<0.999)` roun
 to the road paint). Beyond 2.5 km the fine looks (the 5 to 9 m noise, both detail looks) are replaced by their
 means, fading over the 700 m before. And `terrain.js: setGroundDetail(level)` sets a uniform, with no
 recompiling: 1 is everything, 0 is the lite ground, without the finest noise, the second detail look, the
-combine's bands, the clouds' finest pattern (`cloudFieldCoarse`) and the furrows' own shading. The town plots
-and lamps are worked out only where there is a town (`if(built>0.0)`). A look taken inside such a branch cannot
+combine's bands, the clouds' finest pattern (`cloudFieldCoarse`) and the furrows' own shading. The towns' streets
+and lamps (see Towns below) are worked out only where there is a town (`if(built>0.0)`). A look taken inside such a branch cannot
 leave the choice of the picture's copy to the chip (it chooses by comparing with the next pixel, which may not
 have come the same way), so the footprint is measured before the branch and handed to `lookIn`, which reads one
 named copy (`textureLod`); for the detail picture it reads up to 1.5 times sharper along a long thin footprint,
@@ -425,21 +425,30 @@ eighty-odd of them cost nothing at the start. Two lines do end at a bank, becaus
 the real line has land: the road along the spit at Zatoka (9 km) and the railway across the bay beside Odesa
 port (7 km). The two named bridges stand on the road's own crossing: the
 Varvarivskyi bridge (its place in `places.js` is that crossing) and the ruin at Antonivka. The planter keeps
-every tree and house off the lines (`keptOut` asks `roads.clear`), and stands a line of trees beside most
+every tree off the lines (`keptOut` asks `roads.clear`), the town model every building (`roadClear`, the same table), and stands a line of trees beside most
 stretches of road and railway (`roadsideStands`: stretches of 260 m, each side its own, each stretch one kind of
 tree); the shader paints the same stretches' undergrowth and, far off, their shadow.
 
 ### Towns
 
-A town is a rule, not data, in two pure files that the scenery asks and the ground may ask too.
+A town is a rule, not data, in two pure files. `main.js` makes the street grid once
+(`createStreets(lines, TOWNS)`) and hands it to the ground, which paints the streets, and to the
+scenery, which stands the buildings and the trees along them.
 
 `model/streets.js` cuts the land into quarters of 880 m. Each has one direction of streets, a
 whole number of 15° steps (`turnAt`): a named village or town takes it from its main road, other
 quarters share one in squares of three by three, from the nearest main road or else by chance.
 Inside a quarter the streets are a square grid of 104 m blocks, measured from the map's origin
 (`gridU`, `gridV`), so neighbours with the same direction share one unbroken grid.
-`turnBytes()` gives every quarter's direction as one byte, for a shader that wants to draw the
-same streets.
+`turnBytes()` gives every quarter's direction as one byte; `terrain.js` holds them as a small
+picture read by whole-number address (`tTurns`) and, where there is a town (`if(built>0.0)`),
+paints the same grid: a roadway of asphalt (`ROADWAY_HALF_M` either side of the line), pavement out
+to the house line (`STREET_M`), yards inside the blocks, each by how much of the pixel it covers
+along the grid's own two axes, and from far away a grey-brown wash. The six directions are written
+into the shader as (cosine, sine) constants: the grid is measured from the map's origin, where a
+chip's own cosine would be metres off. By night a lamp stands every 26 m on the kerb of every
+street, the sides in turn, a street's lamps all sodium or all white; the ground's detail setting
+changes none of this (the streets are what makes a town read).
 
 `model/town.js` says what stands in a block. `zoneAt` picks the block's kind from the built-up
 share round it, the named town it belongs to and how far from its middle, the railway, a port or
@@ -451,11 +460,16 @@ tower or boiler house takes one block per square of its own size, and a named to
 at set places. `places.js` `LANDMARKS` puts a cathedral, a theatre, a main station and a television
 tower in each city: a landmark has the block it falls in to itself, and old streets round a
 cathedral or theatre. `put` refuses anything that overlaps, is not on painted town, stands in water, on
-a main road or railway, on a base or landmark, or on ground too steep. `SPEC` holds each kind's
+a base or landmark, on ground too steep, or within the verge of a road or a railway anywhere along
+its length (`ground.roadClear`: the roads' own table, `map.roads.clear`, so it is the road as painted,
+corners rounded, that a wall keeps off; the streets' own copy of the lines only gives the grid its
+direction and says where the railway's industry is). `SPEC` holds each kind's
 footprint, storeys and far boxes. Blocks are worked out when asked for and kept in a small table
 of records (typed arrays made once), so filling a tile allocates nothing.
 
-`scenery-plant.js` asks `buildingsIn` for a tile and `skylineIn` for a far tile;
+`scenery-plant.js` asks `buildingsIn` for a tile and `skylineIn` for a far tile, and lays the
+town's trees on the same grid (`yards`: a tree or two in each 26 m yard of a block, a row of one
+kind along most pavements, none on a wall or in a roadway);
 `scenery-town.js` holds the shapes, in `KIND` order, each on y = 0 with its front toward −z. A
 shape models only what changes a silhouette. Every face carries a style number (`aStyle`,
 `STYLE` in `scenery-facade.js`) and window coordinates (bays across, storeys up); the wall shader
@@ -465,7 +479,8 @@ lights some rooms at night. A building with fewer storeys is the same shape stoo
 count of sunk storeys rides in the instance colour's red (`SINK_STEP` per storey) so the shader
 still counts window rows from the ground. Beyond the buildings' range the `skyline` layer draws
 the tall ones (and each street side of an old block) as plain boxes with the same wall pattern,
-one instanced box kind in tiles of 880 m.
+one instanced box kind in tiles of 880 m. The buildings throw and take the sun's shadows; the
+skyline's boxes are too far to throw any.
 
 Models (`models.js`) are built in code from a small toolkit, nose along −z. `makeModel(kind)`
 returns a `THREE.Group` whose `userData.parts` names what moves (`rotor`, `tailRotor`, `turret`,

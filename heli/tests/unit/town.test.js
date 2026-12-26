@@ -24,8 +24,9 @@ function fakeMap(built, water = () => false) {
 const within = (cx, cz, radius) => (x, z) => (Math.hypot(x - cx, z - cz) < radius ? 1 : 0);
 
 /** A town model on a fake land, and all of it that stands in the square of `halfM` round (cx, cz). */
-function build({ built, water, towns = [], lines = null, assets = [], landmarks = [], keptOut = null }, cx, cz, halfM) {
+function build({ built, water, towns = [], lines = null, roads = null, assets = [], landmarks = [], keptOut = null }, cx, cz, halfM) {
   const map = fakeMap(built, water);
+  if (roads) map.roads = roads;
   const streets = createStreets(lines, towns);
   const ground = keptOut && {
     built: (x, z) => map.coverAt(COVER.built, x, z), wet: (x, z) => map.coverAt(COVER.water, x, z), forest: () => 0, keptOut,
@@ -167,6 +168,28 @@ test('industry stands along the railway, and nothing stands on the track or on a
     const across = Math.min(b.hu, b.hv);
     assert.ok(streets.roadDistance(b.x, b.z, 400) >= across + ROAD_VERGE_M - 0.5, `${SPEC[b.kind].name} on the road`);
     assert.ok(streets.railDistance(b.x, b.z, 400) >= across + RAIL_VERGE_M - 0.5, `${SPEC[b.kind].name} on the rails`);
+  }
+});
+
+test('with the roads as the ground paints them, no wall or fence reaches a road\'s verge or a railway\'s', () => {
+  // a road with a corner in it: the ground rounds the corner, and it is the rounded road the buildings keep off
+  const lines = {
+    roads: [[...line(CITY.x - 3000, CITY.z + 700, CITY.x + 400, CITY.z + 700), ...line(CITY.x + 400, CITY.z + 700, CITY.x + 1800, CITY.z - 2500).slice(1)]],
+    rails: [line(CITY.x - 900, CITY.z - 3000, CITY.x - 900, CITY.z + 3000)],
+  };
+  const roads = createRoads(lines);
+  const { list } = city({ lines, roads });
+  assert.ok(list.length > 1000);
+  const probe = {};
+  for (const b of list) {
+    const spec = SPEC[b.kind], hx = spec.halfX * b.long, hz = spec.halfZ, cos = Math.cos(b.yaw), sin = Math.sin(b.yaw);
+    for (let lx = -hx; lx <= hx; lx += hx / 4) {
+      for (const lz of [-hz, 0, hz]) {
+        roads.near(b.x + lx * cos + lz * sin, b.z - lx * sin + lz * cos, probe);
+        assert.ok(probe.road >= ROAD_VERGE_M - 0.5, `${spec.name} ${probe.road.toFixed(1)} m from a road's middle`);
+        assert.ok(probe.rail >= RAIL_VERGE_M - 0.5, `${spec.name} ${probe.rail.toFixed(1)} m from a railway's middle`);
+      }
+    }
   }
 });
 
