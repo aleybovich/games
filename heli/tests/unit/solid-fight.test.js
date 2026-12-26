@@ -7,7 +7,7 @@ import { map, world, quietSim, findBuilding, findTree, runAt, odesa, mykolaiv } 
 import { airborne, addEnemy, run, ofType, idle } from './sim-helpers.mjs';
 import { stepSim, createSim, MISSIONS } from '../../js/model/sim.js';
 import { killEntity } from '../../js/model/weapons.js';
-import { GROUND, HELI, SOLID, STEP_S, ROCKET, LOAD, SAM, TARGET } from '../../js/model/config.js';
+import { GROUND, HELI, SOLID, STEP_S, ROCKET, LOAD, SAM, TARGET, AIR, DRONE_FLIGHT } from '../../js/model/config.js';
 import { clamp } from '../../js/model/rng.js';
 import { clearSight, blastSolids, ruinReachM, hitAsset, solidLine, treeScreen } from '../../js/model/obstacles.js';
 import { createHistory, record, restore, poseAt } from '../../js/model/rewind.js';
@@ -453,15 +453,40 @@ function flyEnemy(state, ent, seconds, x, z, nearM) {
   return { events, least };
 }
 const farAway = state => airborne(state, map, { x: block.x + 9000, z: block.z + 9000, agl: 400 });
+const WAY_IN_M = 1600, HOLD_M = 18;
+/**
+ * True when an aircraft started WAY_IN_M out on the run at a block, HOLD_M over the ground, can fly that way in:
+ * nothing but the block stands on it higher than the fastest of them could have climbed by then (it sees what is
+ * ahead a little further each look, so of the time to a thing a third is gone before it is seen). A run is known
+ * clear only over its last 300 m; a tower in the first seconds of a flight begun under its roof is nothing an
+ * aircraft can climb over, and nothing a sortie starts one at.
+ */
+function flyableWayIn(one, run) {
+  const dx = Math.sin(run.yaw), dz = -Math.cos(run.yaw), speed = AIR.kh101.speedMs, wide = SOLID.DRONE_LOOK_M;
+  const startY = map.heightAt(one.x - dx * WAY_IN_M, one.z - dz * WAY_IN_M) + HOLD_M;
+  for (let d = 0; d < WAY_IN_M - 150; d += wide) {
+    const x = one.x - dx * (WAY_IN_M - d), z = one.z - dz * (WAY_IN_M - d);
+    const top = world.topIn(null, x, z, wide * 1.5);
+    if (top + SOLID.DRONE_OVER_M - startY > DRONE_FLIGHT.CLIMB_MS * d / speed * 2 / 3) return false;
+  }
+  return true;
+}
 
 test('a cruise missile and a low drone on a way that crosses a block climb over it and come back down', () => {
+  // a nine-storey block with a clear run at it, and a way in to that run that can be flown
+  let from = null;
+  const block = findBuilding(odesa, [KIND.slab], 5000, one => {
+    from = runAt(one, 300, 14);
+    return from && flyableWayIn(one, from);
+  });
+  assert.ok(block && from, 'found a nine-storey block with a way in to it');
   for (const kind of ['kh101', 'geran2']) {
     const state = quietSim();
     farAway(state);
     // from 1.6 km out along the clear run, holding 18 m over the ground
     const dx = Math.sin(from.yaw), dz = -Math.cos(from.yaw);
-    const ent = addEnemy(state, map, kind, block.x - dx * 1600, block.z - dz * 1600, { up: 18, yaw: from.yaw });
-    assert.ok(map.heightAt(block.x, block.z) + 18 < block.top - 8, 'the height it holds over the ground is well under the roof');
+    const ent = addEnemy(state, map, kind, block.x - dx * WAY_IN_M, block.z - dz * WAY_IN_M, { up: HOLD_M, yaw: from.yaw });
+    assert.ok(map.heightAt(block.x, block.z) + HOLD_M < block.top - 8, 'the height it holds over the ground is well under the roof');
     const { events, least } = flyEnemy(state, ent, 1900 / ent.speed, block.x, block.z, 30);
     assert.equal(ent.alive, true, `${kind} got past (${ofType(events, 'airdown').map(e => e.what)})`);
     assert.ok(least > block.top + 3, `${kind} passed ${(least - block.top).toFixed(1)} m over the roof`);

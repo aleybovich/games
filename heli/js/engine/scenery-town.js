@@ -3,11 +3,19 @@
 // few metres under the ground so a slope shows no daylight. Only what changes a silhouette is modelled: windows,
 // balconies and doors are drawn by the wall shader (scenery-facade.js) from each face's style. Also here: the
 // plain box that stands in for a tall building far away, and the colours an instance can have.
+// These are the plain shapes: what Settings > Buildings: Plain draws, and what a kind is drawn as until it is
+// drawn as its model (model/buildings.js modelled). The houses keep the place in their lot they were made for.
 import { makeShape, lin, scaled, PLAIN, TINTED } from './scenery-geo.js';
 import { STYLE, farGrid } from './scenery-facade.js';
 import { KIND, KIND_COUNT, SPEC } from '../model/town.js';
 
 const FOOT_M = -3;
+/**
+ * A kind with a model and no plain shape of its own is drawn, where the plain shapes are, as another kind's:
+ * that kind's shape stretched to its length (halfX: half the length the shape was made to) and stood lower by
+ * `sunk` of its storeys (storeyM).
+ */
+export const PLAIN_SIZE = { [KIND.newbuild]: { halfX: 33, storeyM: 2.9, sunk: 3 } };
 const WHITE = [1, 1, 1];
 const PALETTE = [0, 1, 0];            // a wall that takes the house palette: each house its own wash (the shader's)
 const HALF_TINT = [0.5, 0, 0];
@@ -72,7 +80,7 @@ function onion(shape, cx, cz, y0, r, sides, cross) {
 
 // ---- a village lot: a fence along the street and down one side (the neighbour's is the other), the house behind it
 
-const HOUSE_Z = SPEC[KIND.gable].solid[2];          // the house's middle from the lot's
+const HOUSE_Z = -13;                               // the house's middle from the lot's, as these shapes were made
 const HOUSE_WINDOWS = [2.5, 2.9];
 
 function lotFence(shape) {
@@ -585,6 +593,7 @@ export function buildingGeometries() {
   made[KIND.works] = works(); made[KIND.warehouse] = warehouse(); made[KIND.boiler] = boiler(); made[KIND.elevator] = elevator();
   made[KIND.waterTower] = waterTower();
   made[KIND.cathedral] = cathedral(); made[KIND.theatre] = theatre(); made[KIND.station] = station(); made[KIND.mast] = mast();
+  made[KIND.newbuild] = made[KIND.slab];
   if (made.length !== KIND_COUNT) throw new Error('a kind of building has no shape');
   return made;
 }
@@ -616,7 +625,7 @@ const NONE = [WHITE];
 const COLOURS = [];
 COLOURS[KIND.gable] = ROOFS; COLOURS[KIND.hip] = ROOFS; COLOURS[KIND.wing] = ROOFS; COLOURS[KIND.cottage] = ROOFS.slice(3);
 COLOURS[KIND.oldRow] = STUCCO; COLOURS[KIND.oldCorner] = STUCCO;
-COLOURS[KIND.khrush] = FIVE; COLOURS[KIND.slab] = PANEL; COLOURS[KIND.tower] = PANEL;
+COLOURS[KIND.khrush] = FIVE; COLOURS[KIND.slab] = PANEL; COLOURS[KIND.tower] = PANEL; COLOURS[KIND.newbuild] = PANEL;
 COLOURS[KIND.school] = PUBLIC; COLOURS[KIND.culture] = PUBLIC; COLOURS[KIND.shop] = SIGNS; COLOURS[KIND.market] = NONE;
 COLOURS[KIND.garages] = BRICKS; COLOURS[KIND.church] = CHURCHES; COLOURS[KIND.works] = WORKS; COLOURS[KIND.warehouse] = SHEET;
 COLOURS[KIND.cathedral] = CHURCHES; COLOURS[KIND.theatre] = PUBLIC; COLOURS[KIND.station] = PUBLIC; COLOURS[KIND.mast] = [lin(0.84, 0.52, 0.47)];

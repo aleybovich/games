@@ -3,16 +3,21 @@
 // bases and landmarks keep clear (model/sites.js), all held by one world (model/world.js) that is the picture's own:
 // the simulation flies in another made by the same rules, so what is drawn here is what can be hit there. Here each
 // building gets its colour and its place in a batch of plain numbers that scenery.js turns into instances. The
-// same tile always gives the same batch.
+// same tile always gives the same batch. A building is put in the batch one of two ways: as the shape of its model
+// (model/buildings.js: which shape, mirrored or not, its washes), or as the plain shape of its kind
+// (scenery-town.js), which is what Settings > Buildings: Plain draws and what a kind without a drawn model is.
 import { cellHash } from '../model/pattern.js';
 import { KIND, SPEC } from '../model/town.js';
-import { RUIN_SHARE } from '../model/town-hull.js';
+import { RUIN_SHARE, shapeOfBuilding, mirroredBuilding, isModel } from '../model/town-hull.js';
+import { ownNumber, washOf, farColourOf, WASHES, SHAPES } from '../model/buildings.js';
 import { makeBatch, TREE, TREE_REACH, TREE_TOP, TREE_HALF_WIDTH } from '../model/plants.js';
 import { createWorld, lotKey } from '../model/world.js';
-import { buildingColor, farPartColor, farGridOf } from './scenery-town.js';
-import { SINK_STEP, SEED_STEP, SEEDS, GRID_STEP, FAR_FOOT_M } from './scenery-facade.js';
+import { buildingColor, farPartColor, farGridOf, PLAIN_SIZE } from './scenery-town.js';
+import { SINK_STEP, SEED_STEP, GRID_STEP, FAR_FOOT_M } from './scenery-facade.js';
 import { PLAIN_TREE, PLAIN_TREE_REACH, PLAIN_TREE_TOP, TREE_HALF_WIDTH as PLAIN_HALF_WIDTH } from './scenery-geo.js';
 
+/** In a batch of buildings a `kind` under this is a model's shape; from this on, the plain shape of kind (kind - PLAIN_FROM). */
+export const PLAIN_FROM = SHAPES.length;
 const FAR_INSET_M = 0.3;              // a far box is this much smaller all round than the building: no wall of one lies in a wall of the other
 const FAR_INSET_MOST = 0.2;           // but a slender one gives up no more than this share of its width
 const SALT_ROW = 77;
@@ -30,7 +35,7 @@ export { makeBatch, cellHash };
  * layouts of the bases, landmarks and bridges that scenery-sites.js draws.
  */
 export function createPlanter(map, streets) {
-  const colour = [0, 0, 0];
+  const colour = [0, 0, 0], shown = [0, 0, 0];
   const felled = new Set(), ruined = new Set();
   const world = createWorld(map, { streets });
   const town = world.town;
@@ -46,28 +51,50 @@ export function createPlanter(map, streets) {
   }
 
   // ---- towns: the model says what stands where; here each building gets its colour and its place in the batch
-  let filling = null;
+  let filling = null, models = true;
   /** A building's own number, 0..SEEDS-1, from where it stands: its near shape and its far box get the same one. */
-  function seedAt(x, z) {
-    const s = x * 0.0731 + z * 0.1173;
-    return Math.floor((s - Math.floor(s)) * SEEDS);
-  }
+  const seedAt = ownNumber;
   const inset = half => Math.max(half - FAR_INSET_M, half * (1 - FAR_INSET_MOST));
+  /** A colour of the models ([r, g, b] as the eye sees it, 0..255) as the light the shaders reckon in, into `colour`. */
+  function lightOf(shown) {
+    colour[0] = shown[0] * shown[0] / 65025; colour[1] = shown[1] * shown[1] / 65025; colour[2] = shown[2] * shown[2] / 65025;
+  }
+  /**
+   * A building as its model: `kind` in the batch is its shape (model/buildings.js SHAPES), wide is -1 for one built
+   * as its mirror image, and its colour is no colour (scenery-shader.js PARTS_VERTEX): how much light its paint
+   * keeps, its own number, its washes. A burnt-out one is the same shape squashed to what the simulation has left
+   * standing, and blackened.
+   */
+  function addModel(rec, i, burnt) {
+    const own = seedAt(rec.x_[i], rec.z_[i]), shapeAt = shapeOfBuilding(rec, i);
+    const washes = washOf(own, 0) + WASHES * washOf(own, 1) + WASHES * WASHES * washOf(own, 2);
+    put(filling, shapeAt, rec.x_[i], rec.y[i], rec.z_[i], burnt ? RUIN_SHARE : 1, mirroredBuilding(rec, i, shapeAt) ? -1 : 1, rec.yaw[i],
+      burnt ? SOOT : 1, SEED_STEP * own + SEED_STEP / 2, washes, 1);
+  }
   function addBuilding(rec, i) {
-    const kind = rec.kind[i], sunk = rec.sink[i];
-    buildingColor(kind, rec.roll[i], colour);
+    const kind = rec.kind[i];
     const burnt = ruined.size > 0 && ruined.has(lotKey(rec.x_[i], rec.z_[i]));
+    if (models && isModel(kind)) { addModel(rec, i, burnt); return; }
+    // the plain shape of its kind (in the batch after all the models' shapes): for fewer storeys the same shape
+    // stood lower, and the shader told by how many (scenery-facade.js); the building's number rides in the green;
+    // a burnt-out one is the same shape squashed to what the simulation has left standing, and blackened
+    const plain = PLAIN_SIZE[kind];
+    const sunk = rec.sink[i] + (plain ? plain.sunk : 0), storeyM = plain ? plain.storeyM : SPEC[kind].storeyM;
+    const long = plain ? SPEC[kind].halfX * rec.long[i] / plain.halfX : rec.long[i];
+    buildingColor(kind, rec.roll[i], colour);
     const tone = burnt ? SOOT : 1;
-    // fewer storeys: the same shape stood lower, and the shader told by how many (scenery-facade.js); the
-    // building's number rides in the green; a burnt-out one is the same shape squashed to what the simulation has
-    // left standing, and blackened
-    put(filling, kind, rec.x_[i], rec.y[i] - sunk * SPEC[kind].storeyM * (burnt ? RUIN_SHARE : 1), rec.z_[i], burnt ? RUIN_SHARE : 1, rec.long[i], rec.yaw[i],
+    put(filling, PLAIN_FROM + kind, rec.x_[i], rec.y[i] - sunk * storeyM * (burnt ? RUIN_SHARE : 1), rec.z_[i], burnt ? RUIN_SHARE : 1, long, rec.yaw[i],
       colour[0] * tone + SINK_STEP * sunk, colour[1] * tone + SEED_STEP * seedAt(rec.x_[i], rec.z_[i]), colour[2] * tone, 1);
   }
-  /** Every building whose middle lies in the box (one tile). In the batch: wide stretches its length. */
-  function buildings(x0, z0, x1, z1, batch) {
+  /**
+   * Every building whose middle lies in the box (one tile). In the batch `kind` says what to draw it with: under
+   * PLAIN_FROM the shape of a model, from PLAIN_FROM on the plain shape of kind (kind - PLAIN_FROM), wide
+   * stretching its length. detailed: the kinds that are drawn as models are; else every building is its plain shape.
+   */
+  function buildings(x0, z0, x1, z1, batch, detailed = true) {
     batch.n = 0;
     filling = batch;
+    models = detailed;
     town.buildingsIn(x0, z0, x1, z1, addBuilding);
     return batch;
   }
@@ -79,23 +106,29 @@ export function createPlanter(map, streets) {
       y = map.heightAt(x, z);
       seed = seedAt(x, z);
     } else {
-      if (part === 0 || rec.kind[i] === KIND.elevator || rec.kind[i] === KIND.tower || rec.kind[i] === KIND.mast) buildingColor(rec.kind[i], rec.roll[i], colour);
-      else farPartColor(rec.kind[i], colour);
-      y = rec.y[i];
+      const kind = rec.kind[i];
       // the building's own number, and for a block of flats its own windows: the box shows what the building shows
       seed = seedAt(rec.x_[i], rec.z_[i]);
+      if (models && isModel(kind)) lightOf(farColourOf(SPEC[kind].name, part, seed, shown));
+      else if (part === 0 || kind === KIND.elevator || kind === KIND.tower || kind === KIND.mast) buildingColor(kind, rec.roll[i], colour);
+      else farPartColor(kind, colour);
+      y = rec.y[i];
       // a burnt-out building is on the skyline what it is close by: as low as the simulation has left it, black,
       // and no window lit (a row of old houses is one box for many lots, and stays)
       if (ruined.size > 0 && ruined.has(lotKey(rec.x_[i], rec.z_[i]))) { tone = SOOT; share = RUIN_SHARE; }
-      else if (part === 0) grid = farGridOf(rec.kind[i]);
+      else if (part === 0) grid = farGridOf(kind);
     }
     put(filling, 0, x, y - FAR_FOOT_M, z, (top - FAR_INSET_M) * share + FAR_FOOT_M, inset(halfX), yaw,
       colour[0] * tone, colour[1] * tone + SEED_STEP * seed, colour[2] * tone + GRID_STEP * grid, inset(halfZ));
   }
-  /** The far view of the same towns: a box for each tall building in the box of ground (one quarter of streets). */
-  function skyline(x0, z0, x1, z1, batch) {
+  /**
+   * The far view of the same towns: a box for each tall building in the box of ground (one quarter of streets),
+   * coloured and windowed as the near shapes are (detailed: the models; else the plain shapes).
+   */
+  function skyline(x0, z0, x1, z1, batch, detailed = true) {
     batch.n = 0;
     filling = batch;
+    models = detailed;
     town.skylineIn(x0, z0, x1, z1, addFarBox);
     return batch;
   }

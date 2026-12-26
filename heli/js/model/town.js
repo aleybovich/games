@@ -9,49 +9,69 @@ import { cellHash } from './pattern.js';
 import { clamp } from './rng.js';
 import { BLOCK_M, STREET_M, TURN_RAD, gridU, gridV, worldX, worldZ, blockOf, streetDistance } from './streets.js';
 import { ROAD_VERGE_M, RAIL_VERGE_M } from './roads.js';
+import { HOUSE_BACK_M, farOf, groundOf } from './buildings.js';
 
 export const KIND = {
   gable: 0, hip: 1, wing: 2, cottage: 3, oldRow: 4, oldCorner: 5, khrush: 6, slab: 7, tower: 8, school: 9,
   shop: 10, market: 11, garages: 12, church: 13, culture: 14, works: 15, warehouse: 16, boiler: 17, elevator: 18, waterTower: 19,
   cathedral: 20, theatre: 21, station: 22, mast: 23,      // landmarks: one of a kind, at set places (places.js LANDMARKS)
+  newbuild: 24,           // a new block of flats (no layout here stands one yet)
 };
-export const KIND_COUNT = 24;
+export const KIND_COUNT = 25;
 export const ZONE = { none: 0, village: 1, suburb: 2, old: 3, centre: 4, flats5: 5, flats9: 6, industry: 7 };
 
-const LOT_HALF_W = 11.5, LOT_HALF_D = 22;     // a house's lot: 23 m of street, 44 m deep, the house 6 m behind its fence
-const HOUSE_BACK_M = -13;                     // the house's middle, from the lot's middle toward the street
+const LOT_HALF_W = 11.5, LOT_HALF_D = 22;     // a house's lot: 23 m of street, 44 m deep, the house behind its fence (buildings.js HOUSE_BACK_M)
+export { HOUSE_BACK_M };
 /**
  * Each kind: the ground it takes (halfX along its length, halfZ across, metres; its front faces its own -z), the
  * part of that a tree cannot stand on (solid: [halfX, halfZ, z of its middle]), how many storeys it has and their
- * height (it can be built with fewer), and its boxes on the skyline, each [x, z, halfX, halfZ, top] with `sinks`
- * true for the ones that get lower with fewer storeys.
+ * height (it can be built with fewer), and its boxes on the skyline, each [x, z, halfX, halfZ, top, sinks] with
+ * `sinks` true for the ones that get lower with fewer storeys.
+ * A kind that is drawn as a model (model/buildings.js) has what its model says asked of the model, the first
+ * time it is wanted: a house's solid ground (lot), the boxes of the skyline (tall).
  */
 export const SPEC = [
-  { name: 'gable', halfX: LOT_HALF_W, halfZ: LOT_HALF_D, solid: [5.6, 4.2, HOUSE_BACK_M], storeys: 1, storeyM: 2.9 },
-  { name: 'hip', halfX: LOT_HALF_W, halfZ: LOT_HALF_D, solid: [5.2, 4.6, HOUSE_BACK_M], storeys: 1, storeyM: 2.9 },
-  { name: 'wing', halfX: LOT_HALF_W, halfZ: LOT_HALF_D, solid: [5.6, 6.2, HOUSE_BACK_M + 1.5], storeys: 1, storeyM: 2.9 },
-  { name: 'cottage', halfX: LOT_HALF_W, halfZ: LOT_HALF_D, solid: [6.6, 5.2, HOUSE_BACK_M], storeys: 2, storeyM: 3.0 },
+  { name: 'gable', halfX: LOT_HALF_W, halfZ: LOT_HALF_D, lot: true, storeys: 1, storeyM: 3.3 },
+  { name: 'hip', halfX: LOT_HALF_W, halfZ: LOT_HALF_D, lot: true, storeys: 1, storeyM: 3.3 },
+  { name: 'wing', halfX: LOT_HALF_W, halfZ: LOT_HALF_D, lot: true, storeys: 1, storeyM: 3.1 },
+  { name: 'cottage', halfX: LOT_HALF_W, halfZ: LOT_HALF_D, lot: true, storeys: 2, storeyM: 2.88 },
   { name: 'oldRow', halfX: 11.5, halfZ: 6, storeys: 4, storeyM: 3.7 },
   { name: 'oldCorner', halfX: 11.5, halfZ: 11.5, storeys: 4, storeyM: 3.7 },
   { name: 'khrush', halfX: 32, halfZ: 6, storeys: 5, storeyM: 2.9, far: [[0, 0, 32, 6, 15.4, true]] },
   { name: 'slab', halfX: 33, halfZ: 6.2, storeys: 9, storeyM: 2.9, far: [[0, 0, 33, 6.2, 26.9, true]] },
   { name: 'tower', halfX: 11, halfZ: 11, storeys: 16, storeyM: 2.9, far: [[0, 0, 9.5, 9.5, 47.2, true], [0, 0, 3, 3, 50.4, true]] },
-  { name: 'school', halfX: 27, halfZ: 16, storeys: 3, storeyM: 3.6, far: [[0, 0, 27, 6, 11.2, false]] },
+  { name: 'school', halfX: 27, halfZ: 16, storeys: 3, storeyM: 3.6, tall: true },
   { name: 'shop', halfX: 15, halfZ: 8, storeys: 1, storeyM: 4.6 },
   { name: 'market', halfX: 15, halfZ: 12, storeys: 1, storeyM: 4 },
   { name: 'garages', halfX: 20, halfZ: 6.5, storeys: 1, storeyM: 2.8 },
-  { name: 'church', halfX: 9, halfZ: 14, storeys: 1, storeyM: 12, far: [[0, 2, 6.5, 9, 13, false], [0, 2, 3.2, 3.2, 27, false], [0, -10.5, 2.6, 2.6, 31, false]] },
-  { name: 'culture', halfX: 14, halfZ: 10, storeys: 2, storeyM: 5, far: [[0, 0, 14, 8, 11, false]] },
-  { name: 'works', halfX: 32, halfZ: 20, storeys: 1, storeyM: 6, far: [[-3, 0, 27, 18, 11, false], [28.5, -15, 1.7, 1.7, 38, false]] },
-  { name: 'warehouse', halfX: 24, halfZ: 9, storeys: 1, storeyM: 6, far: [[0, 0, 24, 9, 8.5, false]] },
-  { name: 'boiler', halfX: 9, halfZ: 7, storeys: 1, storeyM: 5, far: [[-2, 0, 6.5, 6, 9.5, false], [6.4, -3.5, 1.8, 1.8, 46, false]] },
-  { name: 'elevator', halfX: 22, halfZ: 7, storeys: 1, storeyM: 6, far: [[-4.5, 0, 17, 6.5, 30, false], [17.5, 0, 4.3, 5.5, 43, false]] },
-  { name: 'waterTower', halfX: 2.6, halfZ: 2.6, storeys: 1, storeyM: 3, far: [[0, 0, 1.6, 1.6, 21, false]] },
-  { name: 'cathedral', halfX: 17, halfZ: 30, storeys: 1, storeyM: 9, far: [[0, 5, 14, 17, 21, false], [0, 5, 6.5, 6.5, 45, false], [0, -21, 4.5, 4.5, 64, false]] },
-  { name: 'theatre', halfX: 24, halfZ: 27, storeys: 3, storeyM: 5.5, far: [[0, 2, 19, 21, 17, false], [0, 4, 12, 12, 27, false]] },
-  { name: 'station', halfX: 42, halfZ: 13, storeys: 2, storeyM: 5.5, far: [[0, 0, 42, 10, 12, false], [0, 0, 8.5, 8.5, 31, false]] },
-  { name: 'mast', halfX: 12, halfZ: 12, storeys: 1, storeyM: 3, far: [[0, 0, 4.5, 4.5, 70, false], [0, 0, 2.2, 2.2, 150, false], [0, 0, 0.8, 0.8, 196, false]] },
+  { name: 'church', halfX: 9, halfZ: 14, storeys: 1, storeyM: 12, tall: true },
+  { name: 'culture', halfX: 14, halfZ: 10, storeys: 2, storeyM: 5, tall: true },
+  { name: 'works', halfX: 32, halfZ: 20, storeys: 1, storeyM: 6, tall: true },
+  { name: 'warehouse', halfX: 24, halfZ: 9, storeys: 1, storeyM: 6, tall: true },
+  { name: 'boiler', halfX: 9, halfZ: 7, storeys: 1, storeyM: 5, tall: true },
+  { name: 'elevator', halfX: 22, halfZ: 7, storeys: 1, storeyM: 6, tall: true },
+  { name: 'waterTower', halfX: 2.6, halfZ: 2.6, storeys: 1, storeyM: 3, tall: true },
+  { name: 'cathedral', halfX: 17, halfZ: 30, storeys: 1, storeyM: 9, tall: true },
+  { name: 'theatre', halfX: 24, halfZ: 27, storeys: 3, storeyM: 5.5, tall: true },
+  { name: 'station', halfX: 42, halfZ: 13, storeys: 2, storeyM: 5.5, tall: true },
+  { name: 'mast', halfX: 12, halfZ: 12, storeys: 1, storeyM: 3, tall: true },
+  { name: 'newbuild', halfX: 10.5, halfZ: 8, storeys: 6, storeyM: 3.1, tall: true },
 ];
+/** Gives an entry a value that is worked out the first time it is read. */
+function later(entry, name, make) {
+  Object.defineProperty(entry, name, {
+    enumerable: true, configurable: true,
+    get() {
+      const value = make();
+      Object.defineProperty(entry, name, { value, enumerable: true });
+      return value;
+    },
+  });
+}
+for (const entry of SPEC) {
+  if (entry.lot) later(entry, 'solid', () => groundOf(entry.name));
+  if (entry.tall) later(entry, 'far', () => farOf(entry.name).map(box => [...box, false]));
+}
 /** The storeys a building keeps: its kind's, less the ones it is built without. */
 export const storeysOf = (kind, sink) => SPEC[kind].storeys - sink;
 
