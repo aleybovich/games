@@ -7,7 +7,7 @@ import { setCloudDetail } from './engine/clouds.js';
 import * as terrain from './engine/terrain.js';
 import { setWaterDetail } from './engine/water.js';
 import { initSky } from './engine/sky.js';
-import { initScenery, setBases, setAssets, updateScenery, setBuildingDetail } from './engine/scenery.js';
+import { initScenery, setBases, setAssets, updateScenery, setBuildingDetail, readyTowns } from './engine/scenery.js';
 import { buildModels, MODEL_KINDS } from './engine/models.js';
 import { initFx } from './engine/fx.js';
 import { createMapData } from './model/mapdata.js';
@@ -82,12 +82,14 @@ async function loadMap() {
 
 /** Lets the page paint the progress line between two pieces of building. */
 const breathe = () => new Promise(resolve => setTimeout(resolve, 0));
+/** Runs the steps of the loading screen. A step that returns a function has more to do: it is called, a breath apart, until it returns false. */
 async function build(steps) {
   for (let i = 0; i < steps.length; i++) {
     const [text, run] = steps[i];
     setLoading(PICTURES_SHARE + (1 - PICTURES_SHARE) * i / steps.length, text);
     await breathe();
-    run();
+    const more = run();
+    while (typeof more === 'function' && more()) await breathe();
   }
 }
 
@@ -136,6 +138,7 @@ async function boot() {
       // (and the simulation's own towns: its world is made here, not when the first sortie starts)
       readyWorld(game.map);
     }],
+    ['Raising the houses', () => readyTowns],
     ['Rolling out the helicopter', () => { buildModels(); initViews(); }],
     ['Loading the weapons', () => { initFx(game.map); warmViews(MODEL_KINDS.filter(kind => !WARM_KINDS_LATER.has(kind))); }],
     ['Drawing the chart', () => initMap()],
