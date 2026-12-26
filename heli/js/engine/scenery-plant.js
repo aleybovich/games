@@ -20,7 +20,7 @@ const SOOT = 0.16;                    // a burnt-out building's walls keep this 
 export { makeBatch, cellHash };
 
 /**
- * createPlanter(map, streets) -> { nearTrees, farTrees, buildings, skyline, setRuins, setFelled, world }.
+ * createPlanter(map, streets) -> { nearTrees, spareTrees, farTrees, buildings, skyline, setRuins, setFelled, world }.
  * streets is the towns' street grid (model/streets.js), the one the ground paints from. world.sites holds the
  * layouts of the bases, landmarks and bridges that scenery-sites.js draws.
  */
@@ -95,23 +95,32 @@ export function createPlanter(map, streets) {
     return batch;
   }
 
-  /** The trees of tile (cx, cz) as they stand (model/plants.js), less the felled. */
-  function nearTrees(cx, cz, batch) {
+  /**
+   * The trees of tile (cx, cz) as they stand (model/plants.js), less the felled. withoutSpare: less the spare
+   * trees of the woods as well, which spareTrees then draws near the eye.
+   */
+  function nearTrees(cx, cz, batch, withoutSpare = false) {
     plants.nearTrees(cx, cz, batch);
-    return felled.size ? thin(batch) : batch;
+    return felled.size || withoutSpare ? thin(batch, withoutSpare) : batch;
+  }
+  /** The spare trees of the woods in a box of ground, less the felled: with a tile's other trees, all of them. */
+  function spareTrees(x0, z0, x1, z1, batch) {
+    plants.spareTrees(x0, z0, x1, z1, batch);
+    return felled.size ? thin(batch, false) : batch;
   }
   /** The same land from far away over `blocks` x `blocks` tiles: every other belt tree, a wood as clumps. */
   function farTrees(cx, cz, blocks, woodStepM, batch) {
     plants.farTrees(cx, cz, blocks, woodStepM, batch);
     return felled.size ? thin(batch) : batch;
   }
-  /** Takes the felled trees out of a batch. */
-  function thin(batch) {
+  /** Takes the felled trees out of a batch, and the spare ones when asked. */
+  function thin(batch, withoutSpare) {
     let n = 0;
     for (let i = 0; i < batch.n; i++) {
-      if (felled.has(lotKey(batch.x[i], batch.z[i]))) continue;
+      if (withoutSpare && batch.spare[i]) continue;
+      if (felled.size && felled.has(lotKey(batch.x[i], batch.z[i]))) continue;
       if (n !== i) {
-        batch.kind[n] = batch.kind[i]; batch.wood[n] = batch.wood[i]; batch.x[n] = batch.x[i]; batch.y[n] = batch.y[i]; batch.z[n] = batch.z[i];
+        batch.kind[n] = batch.kind[i]; batch.wood[n] = batch.wood[i]; batch.spare[n] = batch.spare[i]; batch.x[n] = batch.x[i]; batch.y[n] = batch.y[i]; batch.z[n] = batch.z[i];
         batch.h[n] = batch.h[i]; batch.wide[n] = batch.wide[i]; batch.deep[n] = batch.deep[i]; batch.turn[n] = batch.turn[i];
         batch.r[n] = batch.r[i]; batch.g[n] = batch.g[i]; batch.b[n] = batch.b[i];
       }
@@ -123,5 +132,5 @@ export function createPlanter(map, streets) {
   /** Which lots have burnt out, which trees have been felled: lists of keys (model/world.js: lotKey), as the simulation's state has them. */
   function setRuins(keys) { ruined.clear(); for (const key of keys) ruined.add(key); }
   function setFelled(keys) { felled.clear(); for (const key of keys) felled.add(key); }
-  return { nearTrees, farTrees, buildings, skyline, setRuins, setFelled, world, town, streets, forestAt: world.ground.forestAt, builtAt: world.ground.builtAt, wetAt: world.ground.wetAt };
+  return { nearTrees, spareTrees, farTrees, buildings, skyline, setRuins, setFelled, world, town, streets, forestAt: world.ground.forestAt, builtAt: world.ground.builtAt, wetAt: world.ground.wetAt };
 }

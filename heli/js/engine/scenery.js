@@ -14,10 +14,12 @@ import { createPlanter, makeBatch } from './scenery-plant.js';
 import { drawSite } from './scenery-sites.js';
 import { shadowArea, shadesArea } from './shadow.js';
 
-// ranges in metres from the eye; wood steps are how far apart trees stand inside a wood, near and far form
+// ranges in metres from the eye; the wood step is how far apart the clumps of a wood's far form stand. spareM: the
+// trees a wood can spare from far away (model/plants.js: three in five of those among trees) are drawn only this near,
+// which is where the helicopter can meet one within a few seconds; 0 draws them as far as the others.
 const QUALITY = {
-  high: { closeM: 190, nearM: 900, farM: 3000, townM: 1200, skylineM: 5200, farWoodStepM: 28 },
-  low: { closeM: 0, nearM: 500, farM: 1600, townM: 700, skylineM: 2600, farWoodStepM: 38 },
+  high: { closeM: 190, nearM: 900, farM: 3000, townM: 1200, skylineM: 5200, farWoodStepM: 28, spareM: 0 },
+  low: { closeM: 0, nearM: 500, farM: 1600, townM: 700, skylineM: 2600, farWoodStepM: 38, spareM: 250 },
 };
 const FADE_FROM = 0.85;               // a layer's things shrink away over the last 15% of its range
 const HANDOVER_FROM = 0.80, HANDOVER_TO = 0.93;   // the coarser form grows in over this stretch of the finer one's range
@@ -33,6 +35,9 @@ const RECAST_M = 25;                  // and the circle of shadows this far befo
 const TREE_SHADE_M = 18, TOWN_SHADE_M = 64, SITE_SHADE_M = 60;     // the tallest of each: how long a shadow it can throw
 const FRAME_BUDGET_MS = 2;            // filling stops for this frame once it has taken this long
 const FAR_BLOCKS = 2;                 // a far tile is this many near tiles a side
+const SPARE_TILES = 2;                // a near tile is this many tiles of spare trees a side: small ones, so that little more stands
+                                      // filled than is in range (smaller still, and each would be draw calls of its own for a few trees)
+const SPARE_AHEAD_M = 60, SPARE_KEEP_M = 60;       // which are quick to fill, so filled and dropped close to their range
 const TREE_KINDS = 4;
 const MOST_KINDS = 32;                // no layer has more kinds of thing than this
 const WINDOWS_LIT = 0.20, WINDOW_LIGHT = 0.55;    // by night: the share of a town's windows with a light on, and how bright
@@ -161,7 +166,13 @@ function fillFromBatch(tile, pools, form) {
 }
 
 function fillNearTrees(tile) {
-  planter.nearTrees(tile.cx, tile.cz, batch);
+  // (with a layer of spare trees, the layers that reach further leave them to it)
+  planter.nearTrees(tile.cx, tile.cz, batch, spec.spareM > 0);
+  fillFromBatch(tile, tile.layer.pools, FORM.tree);
+}
+function fillSpareTrees(tile) {
+  const size = tile.layer.tileM;
+  planter.spareTrees(tile.cx * size, tile.cz * size, (tile.cx + 1) * size, (tile.cz + 1) * size, batch);
   fillFromBatch(tile, tile.layer.pools, FORM.tree);
 }
 function fillFarTrees(tile) {
@@ -181,9 +192,12 @@ function fillSkyline(tile) {
 
 // ---- layers and their tiles
 
-/** casts: the layer's things throw shadows (one form of a tree does, not all three). */
-function makeLayer(name, tileM, rangeM, pools, fill, isTrees, casts) {
-  return { name, tileM, rangeM, pools, fill, isTrees, casts, tiles: new Map() };
+/**
+ * casts: the layer's things throw shadows (one form of a tree does, not all three). aheadM: a tile is filled this
+ * far before any of it could show; keepM: and kept this much farther, so wobbling on a border does nothing.
+ */
+function makeLayer(name, tileM, rangeM, pools, fill, isTrees, casts, aheadM = LOAD_AHEAD_M, keepM = KEEP_BEYOND_M) {
+  return { name, tileM, rangeM, pools, fill, isTrees, casts, aheadM, keepM, tiles: new Map() };
 }
 
 function buildLayers() {
@@ -200,6 +214,14 @@ function buildLayers() {
   const nearPools = [];
   for (let k = 0; k < TREE_KINDS; k++) nearPools.push(makePool(treeGeometry(k, false), near, TILE_M));
   layers.push(makeLayer('near', TILE_M, nearM, nearPools, fillNearTrees, true, true));
+  if (spec.spareM > 0) {
+    // the same trees in the same form, which simply stop sooner: a wood near the eye has every tree it has
+    const spare = makeSceneryMaterial({ ...leaves, fade: [-2, -1, spec.spareM * FADE_FROM, spec.spareM] });
+    const sparePools = [], spareTileM = TILE_M / SPARE_TILES;
+    for (let k = 0; k < TREE_KINDS; k++) sparePools.push(makePool(treeGeometry(k, false), spare, spareTileM));
+    // (they throw no shadow of their own: each stands among trees whose shadows lie on the same ground)
+    layers.push(makeLayer('spare', spareTileM, spec.spareM, sparePools, fillSpareTrees, true, false, SPARE_AHEAD_M, SPARE_KEEP_M));
+  }
   const far = makeSceneryMaterial({ wrap: 0.35, fade: [nearM * HANDOVER_FROM, nearM * HANDOVER_TO, farM * FADE_FROM, farM] });
   layers.push(makeLayer('far', TILE_M * FAR_BLOCKS, farM, [makePool(farTreeGeometry(), far, TILE_M * FAR_BLOCKS)], fillFarTrees, true, false));
   const lit = { litShare: WINDOWS_LIT, litPower: WINDOW_LIGHT };
@@ -249,7 +271,7 @@ function dropTile(tile) {
 
 /** Queues the tiles of a layer that have come within reach and drops the ones left behind. */
 function scanLayer(layer, x, z) {
-  const reach = layer.rangeM + LOAD_AHEAD_M;
+  const reach = layer.rangeM + layer.aheadM;
   const size = layer.tileM;
   const cx1 = Math.floor((x + reach) / size), cz1 = Math.floor((z + reach) / size);
   for (let cz = Math.floor((z - reach) / size); cz <= cz1; cz++) {
@@ -264,7 +286,7 @@ function scanLayer(layer, x, z) {
     }
   }
   for (const tile of layer.tiles.values()) {
-    if (tileDistance(layer, tile.cx, tile.cz, x, z) > reach + KEEP_BEYOND_M) dropTile(tile);
+    if (tileDistance(layer, tile.cx, tile.cz, x, z) > reach + layer.keepM) dropTile(tile);
   }
 }
 

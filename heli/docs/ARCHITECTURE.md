@@ -284,8 +284,11 @@ A solid (`solids.js`) is a box or a round from one height to another, with a nam
 - hangars, masts, fuel tanks, cranes, silos, cooling towers, pylons (no wires), bridges (deck and
   piers; under a span is open), television towers, and the wreck of a landmark that has been lost;
 - every tree, a wood's as much as a belt's: a stem and a crown, the drawn tree to half a metre.
-  There is no canopy over a wood apart from its trees' crowns, and every quality setting draws
-  the trees the simulation has (`world.leavesTopAt` is the top of the crowns over a point);
+  There is no canopy over a wood apart from its trees' crowns (`world.leavesTopAt` is the top of
+  the crowns over a point), and every quality setting draws the trees the simulation has where the
+  helicopter can meet them: the light scenery draws three in five of the trees that stand among
+  trees (`batch.spare`) only within 250 m of the eye (`scenery.js: spareM`), so a wood far off
+  costs what it did when it was drawn thinner everywhere;
 - a road or a railway is a lane: no leaf comes within `plants.js: LANE_HALF_M` (10 m) of its middle
   line, so a helicopter may follow one at any height.
 
