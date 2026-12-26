@@ -10,7 +10,7 @@ export const game = {
   missionId: null,
   settings: null,           // model/career.js: DEFAULT_SETTINGS
   career: null,             // model/career.js: newCareer()
-  picture: null,            // game/quality.js: { ladder, governor, preference, build }: the levels of the picture and the one in use
+  picture: null,            // game/quality.js: { ladder, governor, preference, build, next, heavy, died, lasting }: the picture's levels, the one in use, the scenery
   fast: false,              // time runs four times as fast (a long quiet leg)
   view: 'chase',            // chase | cockpit
   nav: null,                // { x, z, name }: where the HUD's steering arrow points (a base or a contact picked on the map), or null

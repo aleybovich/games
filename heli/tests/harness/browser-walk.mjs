@@ -33,6 +33,8 @@ const picture = () => page.evaluate(() => {
   const level = ladder[governor.level];
   return {
     step: governor.level, min: governor.min, max: governor.max, top: ladder.length - 1,
+    // the scenery that is built, the one the setting means, and whether the menu says that they differ
+    build: game.picture.build, next: game.picture.next, saysNextStart: document.querySelector('#menu').textContent.includes('next start'),
     wanted: { ratio: Math.min(level.ratio, gfx.deviceRatio), shadowMap: level.shadows.mapSize, fxaa: level.fxaa },
     set: { ratio: gfx.dpr, shadowMap: level.shadows.mapSize && gfx.sunLight.shadow.mapSize.x, fxaa: gfx.fxaa.enabled },
   };
@@ -165,7 +167,10 @@ try {
     assert.equal(await quality(), other.toLowerCase());
     const now = await picture();
     assert.ok(now.step >= now.min && now.step <= now.max, 'the level is inside the range of ' + other);
-    assert.ok(other === 'High' ? now.max === now.top && now.min > 0 : now.min === 0 && now.max < now.top, 'and the range is the right end of the ladder');
+    assert.ok(other === 'High' ? now.max === now.top && now.min > 0 : now.min === now.max && now.min > 0 && now.max < now.top,
+      'High is the top levels; Low is one level, the light picture, held');
+    assert.equal(now.next, other === 'High' ? 'high' : 'low', 'the scenery the setting means');
+    assert.equal(now.saysNextStart, now.next !== now.build, 'and the menu says so where it can only change at the next start');
     assert.deepEqual(now.set, now.wanted, 'the pixel ratio, the shadows and the smoothed edges are what the level says');
     await shot('settings-quality-' + other.toLowerCase());
   }
