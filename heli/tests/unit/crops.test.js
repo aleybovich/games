@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { realMap } from './real-map.mjs';
 import { createWorld } from '../../js/model/world.js';
 import { makeBatch } from '../../js/model/plants.js';
-import { createCrops, cropOf, CROPS, CROPS_GLSL, FIELD_PLANTS, PLANT } from '../../js/model/crops.js';
+import { createCrops, cropOf, CROPS, CROPS_GLSL, FIELD_PLANTS } from '../../js/model/crops.js';
 import { latToZ, lonToX } from '../../js/model/geo.js';
 
 const map = await realMap(), world = createWorld(map);
@@ -23,7 +23,7 @@ test('every field has a crop, each in about its share, and a circle under a spri
 
 test('the same ground always grows the same plants, each in a field of its own crop, none on a road or under a tree belt', () => {
   const a = makeBatch(6000), b = makeBatch(6000), one = make(), two = make(), field = {}, kinds = new Set();
-  let plants = 0, most = 0;
+  let plants = 0, flowers = 0, most = 0;
   for (let j = 0; j < 40; j += 3) {
     for (let i = 0; i < 90; i += 3) {
       one.plantsIn((X0 + i) * SIZE, (Z0 + j) * SIZE, SIZE, a);
@@ -32,6 +32,7 @@ test('the same ground always grows the same plants, each in a field of its own c
       most = Math.max(most, a.n);
       for (let k = 0; k < a.n; k += 7) {
         assert.equal(a.x[k], b.x[k]);
+        if (a.kind[k] >= FIELD_PLANTS) { assert.ok(map.roads.clear(a.x[k], a.z[k], 6, 4), 'a flower on a road'); flowers++; continue; }
         kinds.add(a.kind[k]);
         plants++;
         const there = one.fieldAt(a.x[k], a.z[k], field);
@@ -40,6 +41,7 @@ test('the same ground always grows the same plants, each in a field of its own c
       }
     }
   }
-  assert.ok(plants > 5000 && kinds.size === Object.keys(PLANT).length, `${plants} plants of ${kinds.size} kinds`);
-  assert.ok(most < 4000, `${most} plants in a tile`);
+  assert.ok(plants > 5000 && kinds.size === FIELD_PLANTS, `${plants} plants of ${kinds.size} kinds`);
+  assert.ok(flowers > 100, `${flowers} clumps of flowers`);
+  assert.ok(most < 3900, `${most} plants in a tile`);
 });
