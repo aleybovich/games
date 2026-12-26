@@ -373,7 +373,7 @@ const deltaBoats = {
     // could neither see nor be seen)
     spawnUnit(state, map, { kind: 'strela', ...at(46.5098, 32.5317), headingDeg: 330 });
     spawnUnit(state, map, { kind: 'manpads', ...at(46.5314, 32.5713), headingDeg: 0 });
-    spawnUnit(state, map, { kind: 'manpads', ...at(46.5332, 32.6276), headingDeg: 0 });
+    spawnUnit(state, map, { kind: 'manpads', ...at(46.5320, 32.6286), headingDeg: 0 });
     spawnUnit(state, map, { kind: 'zu23', ...at(46.5327, 32.5557), headingDeg: 340 });
     spawnBoats(state, map, BOATS_WEST, 3);
   },
@@ -435,7 +435,9 @@ const kinburn = {
   },
 };
 
-const ROAD = [at(46.7195, 33.1534), at(46.7078, 33.0749), at(46.7033, 32.9964), at(46.6970, 32.9703), at(46.6745, 32.9179), at(46.6475, 32.8722), at(46.6250, 32.8198), at(46.6052, 32.7675), at(46.6000, 32.7400)];
+// (it bends round the villages: no truck drives through a house)
+const ROAD = [at(46.7195, 33.1534), at(46.7078, 33.0749), at(46.7033, 32.9964), at(46.6968, 32.9799), at(46.6970, 32.9703), at(46.6745, 32.9179), at(46.6726, 32.8790), at(46.6475, 32.8722), at(46.6308, 32.8348), at(46.6250, 32.8198),
+  at(46.6160, 32.8031), at(46.6052, 32.7675), at(46.6000, 32.7400)];
 const CONVOY = ['btr', 'truck', 'truck', 'truck', 'pantsir', 'truck', 'truck', 'truck', 'btr'];
 const CONVOY_PATROL = [at(46.6970, 33.0487), at(46.6250, 32.8656), at(46.5800, 32.8918), at(46.6520, 33.1011)];
 const TRUCKS_NEEDED = 5;

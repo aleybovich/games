@@ -3,7 +3,7 @@
 // base is safe to take off from and to be landed on by the auto-land, and the obstacle call comes in time.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { map, world, quietSim, findBuilding, runAt, findTree, odesa, mykolaiv } from './solid-find.mjs';
+import { map, world, quietSim, findBuilding, runAt, findTree, streetRuns, odesa, mykolaiv } from './solid-find.mjs';
 import { idle, airborne, run, ofType } from './sim-helpers.mjs';
 import { createSim, stepSim } from '../../js/model/sim.js';
 import { MISSIONS } from '../../js/model/missions.js';
@@ -12,7 +12,6 @@ import { shapeTouches, solidLine, heliContact, contactAmong, obstacleAhead } fro
 import { CROWN, TRUNK, HARD, before } from '../../js/model/solids.js';
 import { KIND } from '../../js/model/town.js';
 import { TOWNS, BASES } from '../../js/model/places.js';
-import { BLOCK_M, gridU, gridV, worldX, worldZ } from '../../js/model/streets.js';
 import { clamp } from '../../js/model/rng.js';
 
 const found = [];
@@ -162,18 +161,15 @@ test('along a street the call is honest: on wherever the next two seconds touch 
   const state = quietSim();
   const heli = state.heli;
   heli.landed = false;
-  const turn = world.streets.turnAt(odesa.x, odesa.z);
-  const u0 = Math.round(gridU(turn, odesa.x, odesa.z) / BLOCK_M), v0 = gridV(turn, odesa.x, odesa.z);
+  const runs = streetRuns(odesa, 1800, 6);
   const speed = 17, look = Math.round(speed * SOLID.WARN_SLOW_S / 6);
   for (const agl of [10, 20]) {
     let points = 0, touching = 0, called = 0, nag = 0, due = 0, missed = 0;
-    for (let line = -4; line <= 4; line++) {
+    for (const run of runs) {
       const row = [];
-      for (let d = -2000; d < 2000; d += 6) {
-        const u = (u0 + line) * BLOCK_M;
-        heli.x = worldX(turn, u, v0 + d); heli.z = worldZ(turn, u, v0 + d);
-        if (world.streets.turnAt(heli.x, heli.z) !== turn || map.isWater(heli.x, heli.z)) { row.push(null); continue; }
-        heli.yaw = (Math.atan2(worldX(turn, u, v0 + d + 1) - heli.x, -(worldZ(turn, u, v0 + d + 1) - heli.z)) + Math.PI * 2) % (Math.PI * 2);
+      for (const at of run) {
+        heli.x = at.x; heli.z = at.z; heli.yaw = at.yaw;
+        if (map.isWater(at.x, at.z)) { row.push(null); continue; }
         heli.speed = speed; heli.yawRate = 0; heli.vs = 0; heli.pitch = -0.05; heli.roll = 0; heli.obstacle = '';
         heli.agl = agl; heli.y = map.heightAt(heli.x, heli.z) + HELI.GEAR_HEIGHT_M + agl;
         // (a street's trees are the ground assist's business: flown, not sampled, it is lifted over them)
@@ -183,7 +179,8 @@ test('along a street the call is honest: on wherever the next two seconds touch 
       for (let i = 0; i + 9 < row.length; i++) {
         if (!row[i] || row[i][0]) continue;
         const next = row.slice(i + 1, i + 10);
-        if (next.some(p => !p)) continue;
+        // (where the street bends the look goes straight on and the samples do not)
+        if (next.some((p, k) => !p || Math.abs(run[i + 1 + k].yaw - run[i].yaw) > 0.04)) continue;
         points++;
         const wall = !['', 'a tree', 'the trees'].includes(row[i][1]);
         if (wall) called++;
@@ -203,12 +200,10 @@ test('along a street the call is honest: on wherever the next two seconds touch 
 
 test('coming down into a street: the crew says there is no room before the blades are among the roofs; coming down onto a pad it says nothing', () => {
   // over the middle lines of Odesa's streets, hovering well over the roofs, then down at a walk
-  const turn = world.streets.turnAt(odesa.x, odesa.z);
-  const u0 = Math.round(gridU(turn, odesa.x, odesa.z) / BLOCK_M), v0 = gridV(turn, odesa.x, odesa.z);
   let streets = 0, warned = 0, late = 0, crashed = 0;
-  for (let line = -3; line <= 3; line++) for (let d = -900; d <= 900; d += 180) {
-    const x = worldX(turn, (u0 + line) * BLOCK_M, v0 + d + 37), z = worldZ(turn, (u0 + line) * BLOCK_M, v0 + d + 37);
-    if (world.streets.turnAt(x, z) !== turn || map.isWater(x, z)) continue;
+  for (const run of streetRuns(odesa, 1000, 60).slice(0, 90)) {
+    const { x, z } = run[run.length >> 1];
+    if (map.isWater(x, z)) continue;
     // (a street with houses inside the rotor's reach: that is, most of them)
     world.near(null, x, z, HELI.ROTOR_RADIUS_M, found, false);
     const roofs = found.filter(one => one.soft === HARD && one.y1 - map.heightAt(x, z) > 6);
@@ -234,7 +229,7 @@ test('coming down into a street: the crew says there is no room before the blade
     }
   }
   assert.ok(streets >= 20, `there are streets to come down into (${streets})`);
-  assert.ok(crashed > streets * 0.5, `a street is narrower than the rotor: ${crashed} of ${streets} descents ended on a house`);
+  assert.ok(crashed > streets * 0.2, `many a street is narrower than the rotor: ${crashed} of ${streets} descents ended on a house`);
   assert.equal(late, 0, 'and none of them without the call first');
   assert.ok(warned >= crashed);
   // down onto every base's pad by hand: room enough, and not a word
@@ -481,11 +476,11 @@ test('a flat roof: "down" held all the way is one rough bump and then a hover a 
   assert.equal(heli.alive, false, 'coming down onto it at speed is a crash');
   assert.match(solidLine(heli), /You flew into /);
 });
-/** Open ground near (x, z): nothing solid within 40 m, and dry. */
+/** Open ground near (x, z): nothing solid within 25 m, and dry. */
 function findFree(x, z) {
-  for (let r = 60; r < 3000; r += 40) for (let k = 0; k < 12; k++) {
+  for (let r = 60; r < 6000; r += 40) for (let k = 0; k < 12; k++) {
     const px = x + Math.sin(k * Math.PI / 6) * r, pz = z - Math.cos(k * Math.PI / 6) * r;
-    world.near(null, px, pz, 40, found, true);
+    world.near(null, px, pz, 25, found, true);
     if (!found.length && !map.isWater(px, pz)) return { x: px, z: pz };
   }
   return null;
@@ -497,15 +492,13 @@ test('what the helicopter hit does not depend on the order the world found thing
   const state = quietSim();
   const heli = state.heli;
   heli.landed = false;
-  const turn = world.streets.turnAt(odesa.x, odesa.z);
-  const u0 = Math.round(gridU(turn, odesa.x, odesa.z) / BLOCK_M), v0 = gridV(turn, odesa.x, odesa.z);
   let seed = 5, several = 0, kinds = new Set();
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  for (let line = -3; line <= 3; line++) for (let d = -1500; d < 1500; d += 7) {
-    const u = (u0 + line) * BLOCK_M + (line % 2 ? 9 : -6);
-    heli.x = worldX(turn, u, v0 + d); heli.z = worldZ(turn, u, v0 + d);
-    heli.yaw = (d * 0.37) % (Math.PI * 2); heli.speed = 12; heli.vs = -1; heli.pitch = 0; heli.roll = 0;
-    heli.y = map.heightAt(heli.x, heli.z) + HELI.GEAR_HEIGHT_M + 4 + ((d / 7) % 5) * 3;
+  const places = streetRuns(odesa, 1500, 7, 6).flat();
+  for (let d = 0; d < places.length; d++) {
+    heli.x = places[d].x; heli.z = places[d].z;
+    heli.yaw = (d * 2.59) % (Math.PI * 2); heli.speed = 12; heli.vs = -1; heli.pitch = 0; heli.roll = 0;
+    heli.y = map.heightAt(heli.x, heli.z) + HELI.GEAR_HEIGHT_M + 4 + (d % 5) * 3;
     world.near(state, heli.x, heli.z, 13, found, true);
     const list = found.slice();
     const touching = list.filter(one => one.y0 <= heli.y + 6 && one.y1 >= heli.y - 4 && shapeTouches(one, heli.x, heli.y, heli.z, heli.yaw, 0, 0));

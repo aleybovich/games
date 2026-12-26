@@ -79,6 +79,31 @@ export function findTree(x, z, clearM = 30) {
   }
   return null;
 }
+/**
+ * Runs along the real streets within `reachM` of a point: each a list of { x, z, yaw } every `stepM` metres along one
+ * line of the map, `aside` metres to its right, long enough to be flown along.
+ */
+export function streetRuns(town, reachM, stepM, aside = 0, leastM = 150) {
+  const data = map.towns, corner = {}, runs = [];
+  for (let slot = 0; slot < data.tiles; slot++) {
+    const x0 = (data.colOf[slot] + 0.5) * data.tileM, z0 = (data.rowOf[slot] + 0.5) * data.tileM;
+    if (Math.max(Math.abs(x0 - town.x), Math.abs(z0 - town.z)) > reachM) continue;
+    let run = [], ax = 0, az = 0, along = 0, next = 0;
+    const end = () => { if (run.length * stepM >= leastM) runs.push(run); run = []; along = next = 0; };
+    for (let k = 0, n = data.cornersOf(slot); k < n; k++) {
+      data.corner(slot, k, corner);
+      if (corner.cls !== 0) end();
+      else {
+        const length = Math.hypot(corner.x - ax, corner.z - az), ux = (corner.x - ax) / length, uz = (corner.z - az) / length;
+        for (; length > 0 && next < along + length; next += stepM) run.push({ x: ax + ux * (next - along) - uz * aside, z: az + uz * (next - along) + ux * aside, yaw: (Math.atan2(ux, -uz) + Math.PI * 2) % (Math.PI * 2) });
+        along += length;
+      }
+      ax = corner.x; az = corner.z;
+    }
+    end();
+  }
+  return runs;
+}
 export const odesa = TOWNS.find(t => t.name === 'Odesa');
 export const mykolaiv = TOWNS.find(t => t.name === 'Mykolaiv');
 

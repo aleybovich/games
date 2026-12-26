@@ -58,6 +58,8 @@ function makeRecord(most) {
   };
 }
 
+const COLUMNS = ['kind', 'sink', 'look', 'floors', 'bays', 'ruled', 'x_', 'z_', 'y', 'yaw', 'long', 'deep', 'roll', 'bx', 'bz', 'byaw', 'w', 'd', 'eave', 'rise'];
+
 /**
  * createOsmTown({ map, data, streets, land, landmarks }) -> { buildingsIn, skylineIn, occupied, reset, tileAt }.
  * data: model/osm-data.js; streets: model/osm-streets.js; land: { built, wet, forest, keptOut(x, z, marginM),
@@ -389,6 +391,7 @@ export function createOsmTown({ map, data, streets, land, landmarks = [] }) {
     stand(one, false);
     for (let i = first; i < rec.n; i++) rec.ruled[i] = 1;
   }
+  const taken = new Set();
   function fill(col, row) {
     rec.n = 0; rec.filed = 0; rec.col = col; rec.row = row;
     rec.head.fill(-1);
@@ -410,6 +413,15 @@ export function createOsmTown({ map, data, streets, land, landmarks = [] }) {
         stand(one, oldNear !== null && Math.hypot(oldNear.x - one.x, oldNear.z - one.z) < oldNear.r);
       }
       lots.lotsIn(col, row, addLot);
+    }
+    // (a building is known by its middle to a metre, model/world.js lotKey: of two drawn on top of each other one stays)
+    taken.clear();
+    for (let i = 0; i < rec.n; i++) {
+      const key = Math.round(rec.x_[i]) * 1048576 + Math.round(rec.z_[i]);
+      if (!taken.has(key)) { taken.add(key); continue; }
+      rec.n--;
+      if (i < rec.n) for (const name of COLUMNS) rec[name][i] = rec[name][rec.n];
+      i--;
     }
     for (let i = 0; i < rec.n; i++) file(i);
   }

@@ -342,8 +342,10 @@ export function createWorld(map, { bases = BASES, assets = ASSETS, landmarks = L
     };
     stamp++;
     const square = (px, pz, half) => {
+      // (a building reaches farther than a tree: one more tile of them all round a square)
+      const wide = half > 0 ? half + CHUNK_M : 0;
+      if (town) for (let dz = -wide; dz <= wide; dz += CHUNK_M) for (let dx = -wide; dx <= wide; dx += CHUNK_M) cell(0, built, builtChunks, needChunk, MOST_CHUNKS, CHUNK_M, BUILDING_REACH_M, px + dx, pz + dz);
       for (let dz = -half; dz <= half; dz += TILE_M) for (let dx = -half; dx <= half; dx += TILE_M) {
-        if (town) cell(0, built, builtChunks, needChunk, MOST_CHUNKS, CHUNK_M, BUILDING_REACH_M, px + dx, pz + dz);
         cell(1, grown, grownTiles, needTile, MOST_TREE_TILES, TILE_M, TREE_REACH_M, px + dx, pz + dz);
       }
     };

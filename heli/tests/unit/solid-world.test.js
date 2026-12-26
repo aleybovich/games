@@ -26,13 +26,14 @@ import { HELI } from '../../js/model/config.js';
 import { TILE_M } from '../../js/model/pattern.js';
 import { HULL_TOLERANCE_M, NOT_SOLID_BELOW_M } from '../../js/model/town-hull.js';
 import { holds, CROWN } from '../../js/model/solids.js';
-import { createStreets } from '../../js/model/streets.js';
 import { worldOf, createWorld, lotKey } from '../../js/model/world.js';
 import { TREE_REACH, TREE_TOP, TREE_SUNK_M, LANE_HALF_M, TREE_MOST_H, WOOD_STEP_M } from '../../js/model/plants.js';
 import { TOWNS, BASES, ASSETS } from '../../js/model/places.js';
 
 useThreeInNode();
-const { createPlanter, makeBatch, MODEL_FROM } = await import('../../js/engine/scenery-plant.js');
+const { bodyOf } = await import('../../js/engine/scenery-bodies.js');
+const { FAR_FOOT_M } = await import('../../js/engine/scenery-facade.js');
+const { createPlanter, makeBatch, MODEL_FROM, NEAR } = await import('../../js/engine/scenery-plant.js');
 const { shapeGeometry } = await import('../../js/engine/scenery-parts.js');
 const { buildingGeometries } = await import('../../js/engine/scenery-town.js');
 const plainShapes = buildingGeometries();
@@ -43,7 +44,7 @@ const CITY_HALF_M = 7000;             // a city is looked at over a square this 
 
 const map = await realMap();
 const sim = worldOf(map);
-const planter = createPlanter(map, createStreets(map.lines, TOWNS));
+const planter = createPlanter(map);
 const batch = makeBatch(24000);
 
 /** A few corners of a drawn shape that say where it stands: the furthest each way, and the highest. */
@@ -70,7 +71,9 @@ function townsAgree(name, x0, z0, x1, z1) {
       lots.clear();
       tops.clear();
       sim.town.buildingsIn(ax, az, ax + TILE_M, az + TILE_M, (rec, i) => lots.add(lotKey(rec.x_[i], rec.z_[i])));
-      planter.buildings(ax, az, ax + TILE_M, az + TILE_M, batch);
+      // (the scenery draws them as three lots of models and, below, the plain bodies)
+      for (const fill of [() => planter.buildings(ax, az, ax + TILE_M, az + TILE_M, batch), ...Object.values(NEAR).map(group => () => planter.homes(ax, az, ax + TILE_M, az + TILE_M, batch, group))]) {
+      fill();
       assert.ok(batch.n < batch.capacity, 'the batch holds a tile');
       // (a building put together bay by bay is an entry for each of its strips, all at its own place)
       for (let i = 0; i < batch.n; i++) {
@@ -94,6 +97,24 @@ function townsAgree(name, x0, z0, x1, z1) {
           for (let k = 0; k < found.length && !held; k++) held = holds(found[k], wx, wy, wz, tol);
           seen.out = seen.out || !held;
           seen.top = Math.max(seen.top, wy);
+        }
+      }
+      }
+      // a plain body: a box to its eaves and a ridge along its length (scenery-bodies.js); not the ones that only
+      // stand for a model farther off, nor a fence, which is no solid
+      planter.bodies(ax, az, ax + TILE_M, az + TILE_M, batch);
+      for (let i = 0; i < batch.n; i++) {
+        const body = bodyOf(batch.b[i]), x = batch.x[i], z = batch.z[i], eave = batch.y[i] + batch.h[i];
+        if (body.waits || batch.h[i] - FAR_FOOT_M <= NOT_SOLID_BELOW_M) continue;
+        drawn++;
+        const lot = lotKey(x, z);
+        if (!lots.delete(lot)) { notSolid++; continue; }
+        sim.lotSolids(null, x, z, found);
+        const cos = Math.cos(batch.turn[i]), sin = Math.sin(batch.turn[i]), seen = { top: eave + body.riseM, out: false, x, z };
+        tops.set(lot, seen);
+        for (const [lx, y, lz] of [[-1, eave, -1], [1, eave, -1], [-1, eave, 1], [1, eave, 1], [-1, seen.top, 0], [1, seen.top, 0]]) {
+          const wx = x + lx * batch.wide[i] * cos + lz * batch.deep[i] * sin, wz = z - lx * batch.wide[i] * sin + lz * batch.deep[i] * cos;
+          seen.out = seen.out || !found.some(solid => holds(solid, wx, y, wz, HULL_TOLERANCE_M));
         }
       }
       for (const seen of tops.values()) {
@@ -388,7 +409,8 @@ test('a burnt-out block is burnt out on the far skyline too: as low as the simul
   const out = [];
   const tall = whole.slice().sort((a, b) => b.h - a.h).find(box => sim.near(null, box.x, box.z, 2, out).some(s => s.own && s.own.lot));
   assert.ok(tall, 'found a tall building on the skyline');
-  const lot = out.find(s => s.own && s.own.lot).own;
+  // (houses stand wall to wall: of the lots within reach, the one that is as tall as the box)
+  const lot = out.filter(s => s.own && s.own.lot).reduce((a, b) => (a.y1 > b.y1 ? a : b)).own;
   const standing = Math.max(...sim.lotSolids(null, lot.x, lot.z, []).map(s => s.y1));
   planter.setRuins([lot.lot]);
   const after = boxes();

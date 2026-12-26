@@ -73,6 +73,13 @@ export function bodyCode(look, riseM, roof, waits) {
   return MARK + (waits ? WAITS : 0) + look + LOOKS * Math.min(RISES - 1, Math.round(riseM / RISE_STEP_M)) + LOOKS * RISES * roof;
 }
 
+/** What a batch's blue says of a plain body: { look, riseM, waits }, or null when it is none. */
+export function bodyOf(blue) {
+  const code = Math.floor(blue / GRID_STEP) - MARK;
+  if (code < 0) return null;
+  return { look: code % LOOKS, riseM: Math.floor(code / LOOKS) % RISES * RISE_STEP_M, waits: code >= WAITS };
+}
+
 // ---- the geometry
 
 /** Two wide, one high, two deep, on y = 0; the ridge's corners are at y = 2 and the shader puts them where they belong. */
