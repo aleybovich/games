@@ -318,3 +318,35 @@ export const CONTROL = {
 export const SPAWN = { SETTLE_STEP_M: 125, SETTLE_MAX_M: 2500, FORMATION_M: 260, COLUMN_M: 70 };
 
 export const QUIET_RANGE_M = 10000;    // "time x4" is offered only while no known enemy is nearer than this
+
+/**
+ * Solid things (model/world.js says what stands where; model/obstacles.js what touching it does). A wall, a mast, a
+ * span or a tree's stem ends the flight; leaves are forgiving when brushed slowly.
+ */
+export const SOLID = {
+  CROWN_CRASH_MS: 18,            // into a tree's crown faster than this (65 km/h) is a crash; slower is a rotor strike
+  STRIKE_DAMAGE: 6,              // a rotor strike costs this much hull at the first touch
+  STRIKE_DAMAGE_PER_S: 9,        // and this much for every second the blades stay in the leaves
+  STRIKE_DRAG_PER_S: 0.5,        // the leaves take this share of the speed a second
+  STRIKE_AGAIN_S: 1.5,           // a strike is a new one (the first-touch cost, the call) after this long clear of leaves
+  WOOD_DEEP_M: 5,                // the fuselage this far under a wood's canopy is among the trunks: a crash
+  ROOF_SINK_MS: 2.5,             // settling onto a flat roof no faster than this, and no faster over it than
+  ROOF_SPEED_MS: 6,              // this, is a rough bump; anything more is a crash
+  ROOF_DAMAGE: 12,               // what the bump costs
+  ROOF_BOUNCE_MS: 3,             // and how fast the helicopter is thrown back up
+  ROOF_LEAST_M: 3,               // a top narrower than twice this is not a roof (a chimney, an aerial)
+  ROOF_BAND_M: 1.0,              // the wheels are "on" a roof within this of its top
+  WARN_S: 3,                     // an obstacle is called when the flight path meets it within this long
+  WARN_MIN_MS: 10,               // (not below this speed: hovering among things is the pilot's business)
+  WARN_EVERY_S: 0.1,             // how often the path is looked along
+  WARN_AGAIN_S: 5,               // the same call is not repeated sooner than this
+  HEAVY_HIT_HP: 1,               // what a helicopter flying into a landmark costs it: one heavy hit, as a drone's
+  RUINS_KEPT: 60,                // burnt-out lots remembered (the oldest is rebuilt when there are more)
+  FELLED_KEPT: 120,              // and felled trees
+  SIGHT_M: 3000,                 // walls hide and stop things within this of the helicopter (see obstacles.js)
+  DRONE_LOOK_S: 4,               // an aircraft keeps above what stands on its path this far ahead
+  DRONE_OVER_M: 25,              // by this much
+  DRONE_LOOK_M: 45,              // half the width of the path it looks along
+  AUTOLAND_OVER_M: 12,           // the auto-land keeps this far over whatever stands under its approach
+  AUTOLAND_LOOK_M: 60,           // looking this far round and ahead
+};
