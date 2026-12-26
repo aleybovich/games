@@ -30,6 +30,10 @@ heli/
     parts-hull.js          a parts list's solids and far boxes, worked out from its parts
     ground.js              the painted ground as numbers (districts, wood, belts): what the shader paints, for the planter
     plants.js              where every tree stands and how big it is, a wood's trees too; roads and railways as lanes
+    flora/                 the designer's plants as parts lists, as they came (six trees, six flowers, four crops)
+    flora-kit.js           turns such a list into arrays to draw, measures it, fits a hull round it
+    trees.js               the six kinds of tree: their sizes, and each one's stem and crown measured from its shape
+    crops.js               what grows in each field, where its plants and the wild flowers stand; the shader's field colours
     sites.js               bases, landmarks, wrecks and bridges laid out as parts: each part a shape to draw and a solid
     solids.js              a solid thing (a box or a round, from a height to a height) and the questions asked of one
     world.js               what stands where: every solid near a point, on a line, the tallest in a circle (section 5)
@@ -73,6 +77,8 @@ heli/
     scenery-geo.js         the shape kit and the trees; -plant where things stand; -shader their material
     scenery-parts.js       a building model as a geometry, made once a shape; its washes and paints
     scenery-town.js        the plain buildings (Settings > Buildings: Plain), and their colours
+    scenery-flora.js       the designer's plants as geometry, their material, the rings that follow the eye
+    scenery-crops.js       the plants of the fields and the wild flowers, close to the eye
     scenery-facade.js      what the wall shader draws on them: windows, balconies, doors, lit rooms (GLSL)
     scenery-sites.js       bases and landmarks
     models.js              every aircraft, vehicle and missile, built in code: the entry (makeModel, animateModel)
@@ -327,16 +333,16 @@ A solid (`solids.js`) is a box or a round from one height to another, with a nam
   piers; under a span is open), television towers, and the wreck of a landmark that has been lost;
 - every tree, a wood's as much as a belt's: a stem and a crown, the drawn tree to half a metre.
   There is no canopy over a wood apart from its trees' crowns (`world.leavesTopAt` is the top of
-  the crowns over a point), and every quality setting draws the trees the simulation has where the
-  helicopter can meet them: the light scenery draws three in five of the trees that stand among
-  trees (`batch.spare`) only within 250 m of the eye (`scenery.js: spareM`), so a wood far off
-  costs what it did when it was drawn thinner everywhere;
+  the crowns over a point). The stem and the crown are measured from the designer's shape
+  (`trees.js`), and every quality setting draws every tree where the helicopter can meet it. With
+  Plants on Plain the light scenery draws a wood's spare trees (`batch.spare`, three in five of
+  those among trees) only within 250 m; on Detailed they are lumps of ten triangles further out;
 - a road or a railway is a lane: no leaf comes within `plants.js: LANE_HALF_M` (10 m) of its middle
   line, so a helicopter may follow one at any height.
 
 Far-off scenery is a simpler picture of the same things (towns as boxes, a wood as its painted
 ground); the solids are always the near, full-size ones. Nothing but the sea, the ground and these
-is solid: fences, parked cars, street lamps and crops are not.
+is solid: fences, parked cars, street lamps, crops and flowers are not.
 
 **The helicopter** (`obstacles.js: heliContact`, from `flight.js`) is a fuselage, a tail and the
 rotor disc (`HELI.ROTOR_M`), tested each step against the solids within reach; above 95 m over the
@@ -749,6 +755,35 @@ block edges (`beltOnLowU`, `beltOnLowV`), a track runs along every edge, and a s
 divides two districts. The shader does the district's sums per pixel in whole-number GLSL (`PATTERN_GLSL`:
 `ihash` is `pattern.js: ihash` bit for bit), which is why a tree stands on its painted belt. Whether a field is
 cropland at all is asked of the land cover at the field's middle, so a field ends at its own edge.
+
+**Plants** (Settings: Detailed or Plain; `scenery.js: setPlants`, `terrain.js: setGroundPlants`, no recompiling).
+Detailed draws the designer's plants. A tree is, by distance (`scenery.js: QUALITY`, light / full scenery): its
+body and fine parts to 80 / 110 m, its body to 250 / 400, then a hull of about 36 triangles to 500 / 900 m, which also throws
+every tree's shadow; beyond, the far form, a wood as clumps in an oak's colour that close up. A wood is oak with
+groups of birch and a rare spruce (`plants.js: woodKind`), big enough for crowns to touch on the wood's 14 m
+grid; the ground under it is painted as shade out to the last clump, and beyond that as the crowns.
+
+A field's crop goes by its own hash byte (`crops.js: cropOf`): wheat, sunflowers, corn, sugar beet, stubble,
+plough, fallow. One table (`CROPS`) holds each one's share, colour and rows; the shader's text is written out of it
+(`CROPS_GLSL`) and the plants stand on the same rows, so close plants give way to paint of their colour. In
+`scenery-crops.js` small tiles (36.7 m) hold the plants as lumps of 10 to 22 triangles, out to 90 / 120 m. Each
+plant has a number 0..1 (in the fourth place of its matrix's first column) and a tile's list is in the order of
+those numbers, so thinning with distance is drawing fewer of the list. The designer's own sunflowers, corn and beet
+stand to 29 / 36 m while the eye is under 17 m; wheat is tufts throughout. The ranges shrink from an eye height of 24 m to nothing at
+95 m. Wild flowers are clumps in the same tiles, in drifts by a noise: poppies and cornflowers on field edges,
+grass strips and verges, daisies in meadows (`flowersIn`). Plants bend with the weather's wind; none are solid.
+Plain draws the game's own four tree shapes, the old field colours, and no crops or flowers.
+
+What a frame draws, counted by `renderer.info` on the light scenery at 402 x 750 (triangles / draw calls):
+
+| Place | Detailed | Plain |
+|---|---|---|
+| a wood by a town, 40 m up | 824k / 169 | 809k / 149 |
+| a wood on the left bank, 200 m | 349k / 87 | 401k / 90 |
+| fields and belts, 40 m | 207k / 80 | 196k / 71 |
+| a sunflower field, 15 m | 322k / 96 | 187k / 79 |
+| the same, hovering at 3.5 m | 560k / 93 | 179k / 74 |
+| a town, 40 m | 774k / 234 | 804k / 202 |
 
 What the shader paints on that, nearest first: rows and furrows along each strip (and round a circle), whose
 sides catch a low sun; the swaths of the last machine; thin stands with soil showing; the small things of the
