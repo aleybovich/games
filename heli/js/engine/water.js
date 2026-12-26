@@ -411,9 +411,11 @@ vec3 waterAt(vec3 wp,vec2 p,vec3 V,float dist,vec2 wx,vec2 wy,vec2 uv,float w,ve
     float lod=min(lp+uWaterClock.w,5.0);
     float field=textureLod(tNoise,q/${f(CLOUD_FIELD_M[0])},lod-${Math.log2(CLOUD_FIELD_M[0] / CLOUD_FIELD_M[1]).toFixed(3)}).r*${CLOUD_FIELD_WEIGHTS[0]}
       +textureLod(tNoise,q/${f(CLOUD_FIELD_M[1])}+${CLOUD_FIELD_SHIFT},lod).g*${CLOUD_FIELD_WEIGHTS[1]}+${(0.5 * CLOUD_FIELD_WEIGHTS[2]).toFixed(3)};
-    float mirrored=smoothstep(0.80-CLOUD_COVER*0.62,1.05-CLOUD_COVER*0.62,field)*smoothstep(0.03,0.16,up);
+    // (coming in gently where the mirror begins: a step there is a torn edge across dark water)
+    float begins=smoothstep(0.03,0.05,fres);
+    float mirrored=smoothstep(0.80-CLOUD_COVER*0.62,1.05-CLOUD_COVER*0.62,field)*smoothstep(0.03,0.16,up)*begins;
     refl=mix(refl,AMB_SKY*1.15+SKY_HORIZON*0.30+SUN_COL*0.17,mirrored*0.8);
-    refl*=1.0-0.15*cloud;
+    refl*=1.0-mix(0.35,0.15,begins)*cloud;
   }else{
     refl*=1.0-0.35*cloud;
   }
@@ -425,7 +427,7 @@ vec3 waterAt(vec3 wp,vec2 p,vec3 V,float dist,vec2 wx,vec2 wy,vec2 uv,float w,ve
   // ---- the water's own colour: deep and dark far from a shore, light and green (or brown, up a river) over the
   // shallows, the bottom showing at the very edge
   float riverK=smoothstep(0.45,0.95,inland),limanK=smoothstep(0.05,0.5,inland);
-  vec3 deepCol=mix(mix(lin(vec3(0.06,0.29,0.33)),lin(vec3(0.12,0.29,0.25)),limanK),lin(vec3(0.21,0.25,0.16)),riverK);
+  vec3 deepCol=mix(mix(lin(vec3(0.08,0.24,0.33)),lin(vec3(0.12,0.29,0.25)),limanK),lin(vec3(0.21,0.25,0.16)),riverK);
   vec3 shoalCol=mix(mix(lin(vec3(0.21,0.43,0.43)),lin(vec3(0.29,0.45,0.34)),limanK),lin(vec3(0.43,0.42,0.26)),riverK);
   float depth;
   if(rich){
@@ -473,7 +475,7 @@ vec3 waterAt(vec3 wp,vec2 p,vec3 V,float dist,vec2 wx,vec2 wy,vec2 uv,float w,ve
     float town=textureLod(tCover1,uv+toward*0.3,0.5).b*0.6+textureLod(tCover1,uv+toward,2.0).b*0.4;
     if(town>0.01){
       // each lamp's streak has its own place round the eye, and the waves break it up; far off they run together
-      float streak=textureLod(tNoise,vec2(atan(beyond.y,beyond.x+1e-3)*2.6,dist*0.00013),lp+1.0).g;
+      float streak=textureLod(tNoise,vec2(atan(beyond.y,beyond.x+1e-3)*2.54648,dist*0.00013),lp+1.0).g;
       float lights=town*mix(0.25+1.3*smoothstep(0.32,0.78,streak),0.6,smoothstep(700.0,3500.0,dist))*(0.15+1.7*smoothstep(0.40,0.72,wA.r))*(0.25+0.75*smoothstep(0.02,0.4,fres));
       // brightest under the lamps, fading out over the water
       lights*=1.5/(1.0+shoreM*0.008);

@@ -44,7 +44,7 @@ void main(){
   vWorld=vec3(at.x,m0.y+${LIFT_M.toFixed(2)},at.y);
   vQ=position.xy;
   vSet=vec3(k,m1.w,m2.z);
-  vGrain=(at-uWaveFrom)/17.0;
+  vGrain=(at-uWaveFrom)/16.0;
   gl_Position=(age<0.0||k>=1.0)?vec4(2.0,2.0,2.0,1.0):projectionMatrix*viewMatrix*vec4(vWorld,1.0);
 }`;
 

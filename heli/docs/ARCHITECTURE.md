@@ -546,7 +546,7 @@ other (the measure itself is good to about three), which the governor's rule abo
 allows for. What the clouds' lever (`clouds.js: setCloudDetail`) saves goes with how much cloud is in view, and
 what the water's (`water.js: setWaterDetail`, in the ground's column: the two go together) with how much water:
 about a fifth of the frame over open sea or along a wide river. A full screen of open sea with everything on
-costs about nine tenths of a full screen of fields, and is held under it: the land is the dearer of the two.
+costs about as much as a full screen of fields looking straight down, and well under it at a flying angle: the land is the dearer of the two.
 
 A device gets the levels as it can show them (`buildLadder`): the ratio is never over the screen's own or over
 2, there is no glow without a float picture, a lever its module does not have (`OPTIONAL_LEVERS`) is at its top
