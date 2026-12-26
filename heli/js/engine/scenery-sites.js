@@ -612,10 +612,11 @@ function bridge(map, crossing, look) {
   const keepOut = [];
   if (!look.open) for (let s = -half; s <= half; s += 30) keepOut.push({ x: mx + ux * s, z: mz + uz * s, r: 26 });
   const site = finishSite(frame, shape, lamps, [], keepOut);
-  // a small bridge is not drawn from as far off as a great one
-  site.rangeM = Math.min(22000, Math.max(5000, span * 25));
+  site.rangeM = bridgeRangeM(span);
   return site;
 }
+/** A small bridge is not drawn from as far off as a great one. */
+const bridgeRangeM = spanM => Math.min(22000, Math.max(5000, spanM * 25));
 
 // where the roads and railways cross water (model/roads.js), worked out once for a map
 const crossingsOf = new WeakMap();
@@ -636,17 +637,22 @@ const RUIN_AT = place(46.672, 32.720);          // the Antonivka bridge
 const RUIN_REACH_M = 6000, ASSET_REACH_M = 2500;
 
 /**
- * A plain low bridge wherever a road or a railway crosses water, so that none ends at a bank. The crossings the
- * named bridges stand on are left to them.
+ * A plain low bridge wherever a road or a railway crosses water, so that a line does not end at a bank. There
+ * are some eighty of them, so none is built here: the answer is a list of { x, z, rangeM, build() }, and
+ * scenery.js calls build() (which returns the site) when the eye first comes within rangeM of one. The
+ * crossings the named bridges stand on are left to them.
  */
-export function buildCrossings(map) {
+export function planCrossings(map) {
   const named = new Set([roadCrossingNear(map, RUIN_AT.x, RUIN_AT.z, RUIN_REACH_M)]);
   for (const asset of ASSETS) if (asset.kind === 'bridge') named.add(roadCrossingNear(map, asset.x, asset.z, ASSET_REACH_M));
   const out = [];
   for (const c of crossings(map)) {
     if (named.has(c)) continue;
     const deckM = Math.min(9, 2.5 + c.lengthM / 130);
-    out.push(bridge(map, c, { deckM, rampM: Math.max(30, deckM * 10), widthM: c.rail ? 6.4 : 11, rail: c.rail, open: true }));
+    out.push({
+      x: (c.ax + c.bx) / 2, z: (c.az + c.bz) / 2, rangeM: bridgeRangeM(Math.hypot(c.bx - c.ax, c.bz - c.az)),
+      build: () => bridge(map, c, { deckM, rampM: Math.max(30, deckM * 10), widthM: c.rail ? 6.4 : 11, rail: c.rail, open: true }),
+    });
   }
   return out;
 }

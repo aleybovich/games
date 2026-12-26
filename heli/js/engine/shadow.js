@@ -120,6 +120,8 @@ export function updateShadows() {
   camera.getWorldDirection(forward);
   const ahead = state.rangeM * FOCUS_AHEAD;
   const fx = eye.x + forward.x * ahead, fz = eye.z + forward.z * ahead;
+  // a camera that is nowhere for a frame (a frame of no length can do that) leaves the picture where it was
+  if (!Number.isFinite(fx + fz)) return;
   fitShadowBox(box, env.sunDir, fx, state.map.heightAt(fx, fz), fz, state.rangeM, state.mapSize);
   light.target.position.set(box.x, box.y, box.z);
   light.position.set(box.x + env.sunDir.x * box.towardM, box.y + env.sunDir.y * box.towardM, box.z + env.sunDir.z * box.towardM);

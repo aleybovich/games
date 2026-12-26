@@ -59,15 +59,17 @@ async function loadPixels(url) {
 async function loadMap() {
   const pictures = {};
   let done = 0;
+  // the roads and railways come down beside the pictures, not after them; a map without them still flies
+  const linesComing = fetch('data/lines.json').then(reply => reply.json()).catch(() => {
+    console.warn('No roads: data/lines.json could not be loaded.');
+    return null;
+  });
   await Promise.all(PICTURES.map(async name => {
     pictures[name] = await loadPixels('data/' + name + '.png');
     done++;
     setLoading(PICTURES_SHARE * done / PICTURES.length, 'Unfolding the map');
   }));
-  // the roads and railways; a map without them still flies
-  let lines = null;
-  try { lines = await (await fetch('data/lines.json')).json(); } catch (error) { console.warn('No roads: data/lines.json could not be loaded.'); }
-  return createMapData(pictures, lines);
+  return createMapData(pictures, await linesComing);
 }
 
 /** Lets the page paint the progress line between two pieces of building. */
