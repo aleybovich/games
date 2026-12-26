@@ -22,12 +22,15 @@ export const LOOK_STOREY_M = [2.4, 2.9, 2.9, 3.7, 3.5, 6, 2.6, 4.2];
 export const LOOK_BAY_M = [3, 3.1, 3.1, 3.3, 3.2, 6.2, 3.3, 3.6];
 
 const KEPT = 14;                      // tiles kept worked out
-const FIT_LEAST = 0.76, FIT_MOST = 1.30;      // a model of set sizes is stretched no further than this
-const HOUSE_LEAST = 0.70, HOUSE_MOST = 1.42;   // but a house, of which the outline is often a guess
-const ROW_LEAST = 0.62, ROW_MOST = 1.6;       // an old house, by whole windows rather than by stretching each
-const FLATS_LEAST = 0.4, FLATS_MOST = 2.4;    // a block of flats: put together bay by bay
+const FIT_LEAST = 0.65, FIT_MOST = 1.35;      // a model of set sizes is stretched no further than this
+const HOUSE_LEAST = 0.54, HOUSE_MOST = 1.50;   // but a house, of which the outline is often a guess
+const KIT = {                         // the kinds put together bay by bay and storey by storey (model/buildings.js KITS): how short and how long one may be, how far its depth is stretched, how many storeys it goes to
+  [KIND.oldRow]: { shortM: 9.5, longM: 74, least: 0.47, most: 1.42, floors: 6 },
+  [KIND.khrush]: { shortM: 11, longM: 150, least: 0.62, most: 1.38, floors: 9 },
+  [KIND.slab]: { shortM: 16, longM: 160, least: 0.62, most: 1.38, floors: 16 },
+};
+const WING_M = 13.5;                  // a building too deep for one row of a kit is rows round a yard, each this deep
 const STREET_KEEPS_M2 = 300;          // a building smaller than this never stands on a street's roadway (a bigger one may bridge a yard's drive)
-const FLATS_DEEP_LEAST_M = 8.5, FLATS_DEEP_MOST_M = 17;
 const SHED_M2 = 34, SHED_SIDE_M = 4.6;        // smaller or narrower than this it is a shed
 const HOUSE_M2 = 260, HOUSE_LONG_M = 24;      // and up to this a house
 const SLOPE_MAX_M = 9, FOOT_UP_MAX_M = 2.5;   // ground this uneven under a building carries none; the foot stands no higher over its lowest corner
@@ -162,6 +165,77 @@ export function createOsmTown({ map, data, streets, land, landmarks = [] }) {
     if (fits(d / 2 / hx, least, most) && fits(w / 2 / hz, least, most)) { model(i, kind, d / 2 / hx, w / 2 / hz, sink, 1); return true; }
     return false;
   }
+  const part = {};
+  /** A piece of outline o as an outline of its own: its middle at (lx, lz) of o's, turned `quarters` quarters more than o, `wide` along its own front. */
+  function pieceOf(o, lx, lz, quarters, wide, deep) {
+    const cos = Math.cos(o.turn), sin = Math.sin(o.turn);
+    part.x = o.x + lx * cos + lz * sin; part.z = o.z - lx * sin + lz * cos;
+    part.turn = o.turn + quarters * Math.PI / 2; part.wide = wide; part.deep = deep;
+    return part;
+  }
+  /**
+   * The outline as one building of a kind with a set size or as several end to end, each stretched no further than
+   * looks right: true when that goes (whether or not the ground then lets it stand).
+   */
+  function chained(o, kind, look, storeyM, share) {
+    const spec = SPEC[kind];
+    for (let turned = 0; turned < 2; turned++) {
+      const along = turned ? o.deep : o.wide, across = turned ? o.wide : o.deep, n = Math.max(1, Math.round(along / 2 / spec.halfX));
+      const long = along / n / 2 / spec.halfX, deep = across / 2 / spec.halfZ;
+      if (!fits(long) || !fits(deep)) continue;
+      for (let k = 0; k < n; k++) {
+        const at = (k + 0.5) / n * along - along / 2;
+        const piece = pieceOf(o, turned ? 0 : at, turned ? at : 0, turned, along / n, across);
+        const i = body(piece, look, 1, share, storeyM);
+        if (i >= 0) model(i, kind, long, deep, 0);
+      }
+      return true;
+    }
+    return false;
+  }
+  /** One row of a kit's bays on an outline, along its front or, where only that goes, along its side. */
+  function rowOn(o, kind, floors, look, share) {
+    const kit = KIT[kind], spec = SPEC[kind];
+    for (let turned = 0; turned < 2; turned++) {
+      const along = turned ? o.deep : o.wide, across = turned ? o.wide : o.deep, deep = across / 2 / spec.halfZ;
+      if (along < kit.shortM || !fits(deep, kit.least, kit.most)) continue;
+      const n = Math.ceil(along / kit.longM);
+      for (let k = 0; k < n; k++) {
+        const at = (k + 0.5) / n * along - along / 2;
+        const i = body(pieceOf(o, turned ? 0 : at, turned ? at : 0, turned, along / n, across), look, floors, share);
+        if (i >= 0) model(i, kind, along / n / 2 / spec.halfX, deep, spec.storeys - floors);
+      }
+      return true;
+    }
+    return false;
+  }
+  const whole = {};
+  /** The outline built of a kit: one row; two back to back; or rows round a yard. False for one too small or too thin. */
+  function kitted(o, kind, floors, look, share) {
+    const deepest = 2 * SPEC[kind].halfZ * KIT[kind].most;
+    floors = Math.min(floors, KIT[kind].floors);
+    if (rowOn(o, kind, floors, look, share)) return true;
+    if (Math.min(o.wide, o.deep) <= deepest) return false;
+    Object.assign(whole, o);
+    const { wide, deep } = whole;
+    if (Math.min(wide, deep) <= 2 * deepest) {
+      // two rows, each half as deep, their fronts looking away from each other
+      const lengthways = wide >= deep, half = Math.min(wide, deep) / 2;
+      for (const side of [-1, 1]) {
+        Object.assign(wing, pieceOf(whole, lengthways ? 0 : side * half / 2, lengthways ? side * half / 2 : 0, lengthways ? 1 + side : -side, Math.max(wide, deep), half));
+        rowOn(wing, kind, floors, look, share);
+      }
+      return true;
+    }
+    for (const side of [-1, 1]) {
+      Object.assign(wing, pieceOf(whole, 0, side * (deep - WING_M) / 2, 1 + side, wide, WING_M));
+      rowOn(wing, kind, floors, look, share);
+      Object.assign(wing, pieceOf(whole, side * (wide - WING_M) / 2, 0, -side, deep - 2 * WING_M, WING_M));
+      rowOn(wing, kind, floors, look, share);
+    }
+    return true;
+  }
+  const wing = {};
 
   // ---- the rule: what an outline is
 
@@ -170,88 +244,97 @@ export function createOsmTown({ map, data, streets, land, landmarks = [] }) {
   function house(o, h, levels) {
     const floors = levels >= 2 ? 2 : 1;
     const i = put(o.x, o.z, o.turn, o.wide, o.deep, LOOK.house, floors, floors * LOOK_STOREY_M[LOOK.house] + 0.3, pitch(o.wide, o.deep, 0.62));
-    if (i < 0) return i;
+    if (i < 0) return;
     const first = Math.floor(h * 4);
     for (let k = 0; k < 4; k++) {
       const kind = HOUSE_KINDS[(first + k) % 4];
       // (the mansard is the one with rooms under its roof: where the map says one storey it is not it)
       if (kind === KIND.cottage ? levels === 1 || (levels === 0 && h > 0.18) : levels >= 2) continue;
-      if (fitted(i, kind, 0, HOUSE_LEAST, HOUSE_MOST)) break;
+      if (fitted(i, kind, 0, HOUSE_LEAST, HOUSE_MOST)) return;
     }
-    return i;
+    if (Math.max(o.wide, o.deep) < 15 || o === wing) return;
+    // too long for one: two under one roof line, end to end
+    rec.n = i;
+    Object.assign(whole, o);
+    const lengthways = whole.wide >= whole.deep, half = Math.max(whole.wide, whole.deep) / 2;
+    for (const side of [-1, 1]) {
+      const at = side * half / 2;
+      Object.assign(wing, pieceOf(whole, lengthways ? at : 0, lengthways ? 0 : at, 0, lengthways ? half : whole.wide, lengthways ? whole.deep : half));
+      house(wing, h, levels);
+    }
   }
   /** A body of `floors` storeys, its roof flat (share 0) or pitched. */
   const body = (o, look, floors, share, extraM = 0.4) => put(o.x, o.z, o.turn, o.wide, o.deep, look, floors, floors * LOOK_STOREY_M[look] + extraM, share ? pitch(o.wide, o.deep, share) : 0);
   function flats(o, h) {
     const long = Math.max(o.wide, o.deep), deep = Math.min(o.wide, o.deep), square = long / deep < 1.5;
     const floors = Math.min(MOST_FLOORS, o.levels) || (square && deep > 15 ? 9 + Math.floor(h * 4) * 2 : long > 62 && deep > 11.5 && h < 0.5 ? 9 : 5);
-    const i = body(o, LOOK.flats, floors, 0, 0.8);
-    if (i < 0) return i;
-    if (square && floors >= 10) {
-      const spec = SPEC[KIND.tower];
-      if (fits(o.wide / 2 / spec.halfX) && fits(o.deep / 2 / spec.halfZ)) model(i, KIND.tower, o.wide / 2 / spec.halfX, o.deep / 2 / spec.halfZ, spec.storeys - floors);
-      return i;
+    if (square && floors >= 9 && deep > 14 && long < 36) {
+      const i = body(o, LOOK.flats, floors, 0, 0.8), spec = SPEC[KIND.tower];
+      if (i >= 0) model(i, KIND.tower, o.wide / 2 / spec.halfX, o.deep / 2 / spec.halfZ, spec.storeys - floors);
+      return;
     }
-    if (deep < FLATS_DEEP_LEAST_M || deep > FLATS_DEEP_MOST_M) return i;
-    const kind = floors > 5 ? KIND.slab : KIND.khrush, spec = SPEC[kind];
-    const lengthways = long / 2 / spec.halfX;
-    if (floors < 4 || floors > 10 || !fits(lengthways, FLATS_LEAST, FLATS_MOST)) return i;
-    model(i, kind, lengthways, Math.min(FIT_MOST, Math.max(FIT_LEAST, deep / 2 / spec.halfZ)), spec.storeys - floors, o.wide >= o.deep ? 0 : 1);
-    return i;
+    if (floors >= 5 && floors <= 7 && h < 0.5 && deep > 11 && long < 28) {
+      const i = body(o, LOOK.flats, floors, 0, 0.8);
+      if (i < 0 || fitted(i, KIND.newbuild, 0)) return;
+      rec.n--;
+    }
+    if (kitted(o, floors > 5 ? KIND.slab : KIND.khrush, floors, LOOK.flats, 0)) return;
+    if (floors <= KIT[KIND.oldRow].floors && kitted(o, KIND.oldRow, floors, LOOK.old, 0.42)) return;
+    body(o, LOOK.flats, floors, 0, 0.8);
   }
   function oldHouse(o, h) {
-    const floors = Math.min(MOST_FLOORS, o.levels) || (h < 0.18 ? 1 : h < 0.62 ? 2 : h < 0.93 ? 3 : 4);
-    const i = body(o, LOOK.old, floors, 0.42);
-    if (i < 0 || floors > 4) return i;
-    const spec = SPEC[KIND.oldRow];
-    if (fits(o.wide / 2 / spec.halfX, ROW_LEAST, ROW_MOST) && fits(o.deep / 2 / spec.halfZ)) model(i, KIND.oldRow, o.wide / 2 / spec.halfX, o.deep / 2 / spec.halfZ, spec.storeys - floors);
-    return i;
+    const small = o.wide * o.deep < 110;
+    const floors = Math.min(MOST_FLOORS, o.levels) || (small ? (h < 0.6 ? 1 : 2) : h < 0.18 ? 1 : h < 0.62 ? 2 : h < 0.93 ? 3 : 4);
+    if (floors > KIT[KIND.oldRow].floors) flats(o, h);
+    else if (!kitted(o, KIND.oldRow, floors, LOOK.old, 0.42)) body(o, small ? LOOK.shed : LOOK.old, floors, 0.42);
   }
   function works(o, h) {
-    const floors = Math.max(1, Math.min(4, o.levels || 1)), i = body(o, LOOK.works, floors, o.deep < 26 && o.wide < 26 || Math.min(o.wide, o.deep) < 20 ? 0.36 : 0.12, floors === 1 ? h * 2 : 0);
-    if (i < 0 || floors > 1) return i;
-    for (const kind of [KIND.works, KIND.warehouse, KIND.boiler]) if ((kind !== KIND.boiler || h < 0.25) && fitted(i, kind)) break;
-    return i;
+    const floors = Math.max(1, Math.min(4, o.levels || 1)), narrow = Math.min(o.wide, o.deep);
+    if (floors === 1) {
+      if (chained(o, KIND.works, LOOK.works, 0.4, 0.12) || chained(o, KIND.warehouse, LOOK.works, 0.4, 0.36)) return;
+      if (h < 0.12 && chained(o, KIND.boiler, LOOK.works, 0.4, 0.36)) return;
+      if (h > 0.5 && narrow < 15 && chained(o, KIND.garages, LOOK.garage, 0.4, 0)) return;
+    } else if (kitted(o, KIND.oldRow, floors, LOOK.old, 0.42)) return;
+    body(o, LOOK.works, floors, narrow < 20 ? 0.36 : 0.12, floors === 1 ? h * 2 : 0);
   }
-  function hall(o, floors, kinds) {
-    const i = body(o, LOOK.hall, Math.min(MOST_FLOORS, o.levels) || floors, Math.min(o.wide, o.deep) < 18 ? 0.34 : 0);
-    if (i >= 0) for (const kind of kinds) if (fitted(i, kind, 0)) break;
-    return i;
+  function hall(o, floors, kinds, share = Math.min(o.wide, o.deep) < 18 ? 0.34 : 0) {
+    floors = Math.min(MOST_FLOORS, o.levels) || floors;
+    for (const kind of kinds) if (Math.abs(SPEC[kind].storeys - floors) <= 1 && chained(o, kind, LOOK.hall, floors * LOOK_STOREY_M[LOOK.hall] - LOOK_STOREY_M[LOOK.hall], share)) return;
+    if (floors > KIT[KIND.oldRow].floors ? kitted(o, KIND.slab, floors, LOOK.flats, 0) : kitted(o, KIND.oldRow, floors, LOOK.old, 0.42)) return;
+    body(o, LOOK.hall, floors, share);
   }
 
   function stand(o, old) {
     const area = o.wide * o.deep, narrow = Math.min(o.wide, o.deep), long = Math.max(o.wide, o.deep), h = cellHash(Math.round(o.x), Math.round(o.z), SALT);
-    if (area < SHED_M2 || narrow < SHED_SIDE_M) return body(o, o.cls === CLASS.garage && long > 12 ? LOOK.garage : LOOK.shed, 1, o.cls === CLASS.garage ? 0 : 0.4, 0.1 + h * 0.5);
+    if (area < SHED_M2 || narrow < SHED_SIDE_M) { body(o, o.cls === CLASS.garage && long > 12 ? LOOK.garage : LOOK.shed, 1, o.cls === CLASS.garage ? 0 : 0.4, 0.1 + h * 0.5); return; }
     switch (o.cls) {
-      case CLASS.garage: {
-        const i = body(o, LOOK.garage, 1, 0);
-        if (i >= 0) fitted(i, KIND.garages);
-        return i;
-      }
-      case CLASS.school: return hall(o, 3, narrow < 14 ? [KIND.school] : []);
-      case CLASS.hospital: return hall(o, 3, []);
-      case CLASS.public: return hall(o, 2, [KIND.culture]);
-      case CLASS.retail: case CLASS.station: {
-        if (o.levels > 1) return hall(o, 2, []);
-        const i = body(o, LOOK.shop, 1, 0);
-        if (i >= 0) for (const kind of [KIND.shop, KIND.market]) if (fitted(i, kind)) break;
-        return i;
-      }
+      case CLASS.garage:
+        if (!chained(o, KIND.garages, LOOK.garage, 0.2, 0)) body(o, area < 60 ? LOOK.shed : LOOK.garage, 1, 0);
+        return;
+      case CLASS.school: hall(o, 3, old ? [] : [KIND.school]); return;
+      case CLASS.hospital: hall(o, 3, old ? [] : [KIND.school]); return;
+      case CLASS.public: hall(o, 2, old ? [] : [KIND.culture, KIND.school]); return;
+      case CLASS.retail: case CLASS.station:
+        if (o.levels > 1 || old) hall(o, 2, []);
+        else if (!chained(o, KIND.shop, LOOK.shop, 0.4, 0) && !chained(o, KIND.market, LOOK.shop, 0.4, 0)) hall(o, 1, []);
+        return;
       case CLASS.church: {
         const i = body(o, LOOK.hall, 1, 0.8, 1.5);
         if (i >= 0) fitted(i, KIND.church);
-        return i;
+        return;
       }
-      case CLASS.industrial: return works(o, h);
-      case CLASS.apartments: return old && o.levels < 5 && long < 40 ? oldHouse(o, h) : o.levels > 0 && o.levels < 4 ? oldHouse(o, h) : flats(o, h);
+      case CLASS.industrial: works(o, h); return;
+      case CLASS.apartments:
+        if ((old && o.levels < 5 && long < 40) || (o.levels > 0 && o.levels < 4)) oldHouse(o, h); else flats(o, h);
+        return;
       default:
     }
-    if (o.levels >= 4) return old && o.levels === 4 ? oldHouse(o, h) : flats(o, h);
-    if (old && area > 90) return oldHouse(o, h);
-    if (area <= HOUSE_M2 && long <= HOUSE_LONG_M) return house(o, h, o.levels);
+    if (o.levels >= 4) { if (old && o.levels === 4) oldHouse(o, h); else flats(o, h); return; }
+    if (old && area > 60) { oldHouse(o, h); return; }
+    if (area <= HOUSE_M2 && long <= HOUSE_LONG_M) { house(o, h, o.levels); return; }
     // untagged and too big for a house: a long narrow one with a town round it is flats, else a farm's or a works' hall
-    if (narrow >= 11 && narrow <= 15.5 && long >= 44 && land.built(o.x, o.z) > 0.9 && map.coverAt(2, o.x, o.z) > 0.55) return flats(o, h);
-    return works(o, h);
+    if (narrow >= 11 && narrow <= 15.5 && long >= 44 && land.built(o.x, o.z) > 0.9 && map.coverAt(2, o.x, o.z) > 0.55) flats(o, h);
+    else works(o, h);
   }
 
   // ---- landmarks: the map's own marks, and places.js LANDMARKS
@@ -302,8 +385,9 @@ export function createOsmTown({ map, data, streets, land, landmarks = [] }) {
   function addLot(x, z, turn, wide, deep, cls) {
     if (here.length && onLandmark(here, x, z, Math.min(wide, deep) / 2)) return;
     one.x = x; one.z = z; one.turn = turn; one.wide = wide; one.deep = deep; one.cls = cls; one.levels = 0; one.row = one.joined = false;
-    const i = stand(one, false);
-    if (i >= 0) rec.ruled[i] = 1;
+    const first = rec.n;
+    stand(one, false);
+    for (let i = first; i < rec.n; i++) rec.ruled[i] = 1;
   }
   function fill(col, row) {
     rec.n = 0; rec.filed = 0; rec.col = col; rec.row = row;

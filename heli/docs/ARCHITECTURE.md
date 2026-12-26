@@ -97,7 +97,7 @@ heli/
     map-ui.js              the tactical map and the HUD's radar scope
   tools/bake-map.py        bakes data/ from open geodata (development)
   tools/bake-towns.py      bakes data/towns.bin, the real buildings and streets, from OpenStreetMap (development)
-  tools/gen-precache.mjs   regenerates the offline file lists
+  tools/gen-precache.mjs   regenerates the offline file lists and js/build.js (the version Settings shows)
   tests/unit/              Node tests of the models (and hud-paint: the real HUD painter against a pen that takes notes)
                            solid-*.test.js hold the picture and the simulation to the same solids, on the real map
                            (real-map.mjs reads it; solid-check.mjs compares shapes; solid-find.mjs finds a block to fly at)

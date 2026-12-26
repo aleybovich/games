@@ -32,7 +32,7 @@ import { TREE_REACH, TREE_TOP, TREE_SUNK_M, LANE_HALF_M, TREE_MOST_H, WOOD_STEP_
 import { TOWNS, BASES, ASSETS } from '../../js/model/places.js';
 
 useThreeInNode();
-const { createPlanter, makeBatch, PLAIN_FROM } = await import('../../js/engine/scenery-plant.js');
+const { createPlanter, makeBatch, MODEL_FROM } = await import('../../js/engine/scenery-plant.js');
 const { shapeGeometry } = await import('../../js/engine/scenery-parts.js');
 const { buildingGeometries } = await import('../../js/engine/scenery-town.js');
 const plainShapes = buildingGeometries();
@@ -44,14 +44,14 @@ const CITY_HALF_M = 7000;             // a city is looked at over a square this 
 const map = await realMap();
 const sim = worldOf(map);
 const planter = createPlanter(map, createStreets(map.lines, TOWNS));
-const batch = makeBatch(12000);
+const batch = makeBatch(24000);
 
 /** A few corners of a drawn shape that say where it stands: the furthest each way, and the highest. */
 const probed = new Map();
 function probesOf(shapeAt) {
   if (probed.has(shapeAt)) return probed.get(shapeAt);
-  // (the batch's kind: a model's shape, or from PLAIN_FROM on the plain shape of a kind)
-  const { p } = cornersOf(shapeAt < PLAIN_FROM ? shapeGeometry(shapeAt) : plainShapes[shapeAt - PLAIN_FROM]);
+  // (the batch's kind: the plain shape of a kind, or from MODEL_FROM on a model's shape)
+  const { p } = cornersOf(shapeAt >= MODEL_FROM ? shapeGeometry(shapeAt - MODEL_FROM) : plainShapes[shapeAt]);
   const picks = new Set();
   const far = score => { let best = 0, top = -Infinity; for (let i = 0; i < p.length; i += 3) { if (p[i + 1] <= NOT_SOLID_BELOW_M) continue; const v = score(p[i], p[i + 1], p[i + 2]); if (v > top) { top = v; best = i; } } picks.add(best); };
   for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) { far((x, y, z) => a * x + b * z); far((x, y, z) => a * x + b * z + y * 0.5); }
@@ -62,34 +62,47 @@ function probesOf(shapeAt) {
 }
 
 function townsAgree(name, x0, z0, x1, z1) {
-  const found = [], lots = new Set();
+  const found = [], lots = new Set(), tops = new Map();
   let drawn = 0, notSolid = 0, notDrawn = 0, astray = 0, tooTall = 0;
   for (let tz = Math.floor(z0 / TILE_M); tz * TILE_M < z1; tz++) {
     for (let tx = Math.floor(x0 / TILE_M); tx * TILE_M < x1; tx++) {
       const ax = tx * TILE_M, az = tz * TILE_M;
       lots.clear();
+      tops.clear();
       sim.town.buildingsIn(ax, az, ax + TILE_M, az + TILE_M, (rec, i) => lots.add(lotKey(rec.x_[i], rec.z_[i])));
       planter.buildings(ax, az, ax + TILE_M, az + TILE_M, batch);
-      drawn += batch.n;
+      assert.ok(batch.n < batch.capacity, 'the batch holds a tile');
+      // (a building put together bay by bay is an entry for each of its strips, all at its own place)
       for (let i = 0; i < batch.n; i++) {
-        const kind = batch.kind[i], x = batch.x[i], y = batch.y[i], z = batch.z[i];
-        if (!lots.delete(lotKey(x, z))) { notDrawn += 0; notSolid++; continue; }
-        sim.lotSolids(null, x, z, found);
-        if (!found.length) { notSolid++; continue; }
-        // scenery.js: an instance is its shape (the batch's kind) scaled (wide: its length, or -1 for a mirrored
-        // model; h; deep), turned, and stood at (x, y, z)
-        const cos = Math.cos(batch.turn[i]), sin = Math.sin(batch.turn[i]), wide = batch.wide[i], tall = batch.h[i];
-        let top = -Infinity, roof = -Infinity, out = false;
-        for (const [px, py, pz] of probesOf(kind)) {
-          const wx = x + px * wide * cos + pz * sin, wy = y + py * tall, wz = z - px * wide * sin + pz * cos;
-          let held = false;
-          for (let k = 0; k < found.length && !held; k++) held = holds(found[k], wx, wy, wz, HULL_TOLERANCE_M);
-          out = out || !held;
-          top = Math.max(top, wy);
+        const kind = batch.kind[i], x = batch.x[i], y = batch.y[i], z = batch.z[i], lot = lotKey(x, z);
+        let seen = tops.get(lot);
+        if (!seen) {
+          drawn++;
+          if (!lots.delete(lot)) { notSolid++; continue; }
+          tops.set(lot, seen = { top: -Infinity, out: false, x, z });
         }
+        sim.lotSolids(null, x, z, found);
+        if (!found.length) { seen.out = true; continue; }
+        // scenery.js: an instance is its shape (the batch's kind), stood in its building (ox, oy), scaled (wide:
+        // its length, negative for a mirrored model; h; deep), turned, and stood at (x, y, z)
+        const cos = Math.cos(batch.turn[i]), sin = Math.sin(batch.turn[i]), wide = batch.wide[i], deep = batch.deep[i], tall = batch.h[i];
+        const tol = HULL_TOLERANCE_M * Math.max(1, Math.abs(wide), deep);
+        for (const [px, py, pz] of probesOf(kind)) {
+          const lx = (px + batch.ox[i]) * wide, lz = pz * deep;
+          const wx = x + lx * cos + lz * sin, wy = y + (py + batch.oy[i]) * tall, wz = z - lx * sin + lz * cos;
+          let held = false;
+          for (let k = 0; k < found.length && !held; k++) held = holds(found[k], wx, wy, wz, tol);
+          seen.out = seen.out || !held;
+          seen.top = Math.max(seen.top, wy);
+        }
+      }
+      for (const seen of tops.values()) {
+        sim.lotSolids(null, seen.x, seen.z, found);
+        if (!found.length) { notSolid++; continue; }
+        let roof = -Infinity;
         for (const s of found) roof = Math.max(roof, s.y1);
-        if (out) astray++;
-        if (roof - top > HULL_TOLERANCE_M) tooTall++;
+        if (seen.out) astray++;
+        if (roof - seen.top > HULL_TOLERANCE_M) tooTall++;
       }
       notDrawn += lots.size;
     }

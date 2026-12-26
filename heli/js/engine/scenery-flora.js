@@ -199,6 +199,26 @@ export function treeHulls() {
   return list;
 }
 
+/**
+ * A tree of closed wood from afar: a crown of ten triangles, one unit tall and one wide to either side (the caller
+ * gives it its kind's width and colour), lighter at the top, dark underneath. No stem: its neighbours hide it.
+ */
+export function crownLump() {
+  const sides = 5, n = sides + 2;
+  const mesh = { vertices: n, triangles: 2 * sides, position: new Float32Array(n * 3), normal: new Float32Array(n * 3), colour: new Float32Array(n * 3), centre: new Float32Array(n * 3), fine: new Uint8Array(n), index: new Uint16Array(sides * 6) };
+  const corner = (i, x, y, z, nx, ny, nz, light) => {
+    mesh.position.set([x, y, z], i * 3); mesh.normal.set([nx, ny, nz], i * 3); mesh.colour.fill(light, i * 3, i * 3 + 3);
+  };
+  corner(0, 0, 1, 0, 0, 1, 0, 1);
+  corner(1, 0, 0.16, 0, 0, -1, 0, 0.30);
+  for (let s = 0; s < sides; s++) {
+    const a = s / sides * Math.PI * 2, x = Math.cos(a), z = Math.sin(a), next = 2 + (s + 1) % sides;
+    corner(2 + s, x * 1.12, 0.56, z * 1.12, x * 0.85, 0.5, z * 0.85, 0.66);
+    mesh.index.set([0, next, 2 + s, 1, 2 + s, next], s * 6);
+  }
+  return geometryOf(mesh);
+}
+
 /** Every kind of tree in every variant, one unit tall: `which` 'body' (the distant form) or 'fine' (what detail adds). */
 export function treeGeometries(which) {
   const list = [];

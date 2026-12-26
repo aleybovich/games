@@ -10,7 +10,7 @@ import { STYLE, FAR_FOOT_M, GRID_STEP } from './scenery-facade.js';
 import { KIND } from '../model/town.js';
 import { LOOK, LOOK_STOREY_M, LOOK_BAY_M } from '../model/osm-town.js';
 import { SHAPES, washOf } from '../model/buildings.js';
-import { shapeOfBuilding } from '../model/town-hull.js';
+import { standOfBuilding } from '../model/town-hull.js';
 import { buildingColor } from './scenery-town.js';
 import { cellHash } from '../model/pattern.js';
 
@@ -53,7 +53,7 @@ export function bodyColour(rec, i, own, asModel, out) {
   const h = rec.roll[i], look = rec.look[i], h2 = cellHash(own, look, 91);
   if (look === LOOK.house) {
     if (asModel) {
-      const entry = SHAPES[shapeOfBuilding(rec, i)], wall = entry.washTo[0], roof = entry.washTo[1];
+      const entry = SHAPES[standOfBuilding(rec, i).shape[0]], wall = entry.washTo[0], roof = entry.washTo[1];
       if (wall && wall.length && roof && roof.length) {
         const c = hex(wall[washOf(own, 0) % wall.length]);
         out[0] = c[0]; out[1] = c[1]; out[2] = c[2];

@@ -30,6 +30,13 @@ const TAR_ROOF = [0.055, 0.055, 0.060];        // scenery-town.js TAR: the flat 
 export function farGrid(baysLong, baysEnd, blankEnds, tarRoof) {
   return baysLong + GRID_END * baysEnd + (blankEnds ? GRID_BLANK : 0) + (tarRoof ? GRID_TAR : 0);
 }
+/**
+ * A building model's instance (scenery-parts.js) carries no colour in its colour: red is how much light its paint
+ * keeps (1, or less for a burnt-out one) + STOREY_STEP times the storey this strip of it starts at; green its own
+ * number as above; blue its washes (under BAY_STEP) + BAY_STEP times the bay this strip is + BAYS_STEP times the
+ * bays the building has. Storey and bay are what its windows count their rooms by, as the far box counts them.
+ */
+export const STOREY_STEP = 2, BAY_STEP = 64, BAYS_STEP = 4096;
 /** The far boxes start this far under the ground (scenery-plant.js puts them there; the shader counts storeys from the ground). */
 export const FAR_FOOT_M = 1;
 export const NEAR_DRAWN_IN_M = 0.6;      // a building going down draws its walls in by this (more than a far box's inset, scenery-plant.js)

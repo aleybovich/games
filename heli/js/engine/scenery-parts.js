@@ -1,9 +1,10 @@
 // The owner's building models as things to draw: each shape of model/buildings.js turned once into one geometry
 // (model/parts.js meshOf does the work: corners, faces, the colour each part was made in, which room a pane of
 // glass lights) and the few numbers its material needs: the washes its walls, roof and trim can take, the paints
-// of its balcony fronts, how many of its windows are lit by night. One geometry and one material a shape, so a
-// tile of town draws each shape that stands in it with one call. Everything a part looks like beyond its colour
-// is the game's: scenery-shader.js lights it like the ground it stands on.
+// of its balcony fronts, how many of its windows are lit by night. One geometry a shape, so a tile of town draws
+// each shape that stands in it with one call; the strips a building is put together from bay by bay are shapes
+// like the others, made when the first such building comes near, and share their kind's look. Everything a part
+// looks like beyond its colour is the game's: scenery-shader.js lights it like the ground it stands on.
 import { THREE } from './three.js';
 import { meshOf, GROUP } from '../model/parts.js';
 import { SHAPES, WASHES, PAINTS, partsOfShape, ruleOfShape, boundsOfShape } from '../model/buildings.js';
@@ -63,4 +64,7 @@ export function shapeLook(at) {
   return { wash, paint, lights: entry.lights };
 }
 
-export const SHAPE_COUNT = SHAPES.length;
+/** How many shapes there are by now (more are made as buildings need them). */
+export const shapeCount = () => SHAPES.length;
+/** Which look a shape has: the shapes with one look share one material. */
+export const lookOf = at => SHAPES[at].look;

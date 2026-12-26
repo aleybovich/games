@@ -37,8 +37,8 @@ export function roomsOf(type) {
 /**
  * The parts of one building. options: { type } one of TOWN_HOMES; { floors } fewer storeys than it was made with;
  * { sections } for 'panel': how many entrances long; for 'townhouse' { halfX, bays } (left out: as made),
- * blankLeft / blankRight: that end (at -x / +x) is a party wall with nothing on it, noRoofEnd: its roof runs on
- * this many metres past its +x end and stops open (another roof takes it over there), corner: true builds it
+ * blankLeft / blankRight: that end (at -x / +x) is a party wall: nothing on it and nothing past it, no eave and no
+ * cornice, so the next house of the row can stand against it; noRoofEnd: its roof runs on this many metres past its +x end and stops open (another roof takes it over there), corner: true builds it
  * round a street corner (see cornerHouse).
  */
 export function build(add, options = {}) {
@@ -60,8 +60,13 @@ export function build(add, options = {}) {
   const B = (x, y, z, w, h, d, c, tag) => add.box(x, y, z, w, h, d, c, tag || (panes.has(c) ? 'glass' : 'fine'));
   const face = (c, ...points) => add.face(c, 'body', ...points);
   const line = (a, b, r, c, round = false) => (round ? add.cyl(a[0], a[1], a[2], b[0], b[1], b[2], r, c, 'fine') : bar(add, a, b, r, c, 'fine'));
-  B(0, -FOOT_M / 2, 0, 2 * X + 0.16, FOOT_M, 2 * Z + 0.16, STONE, 'body');
-  B(0, 0.23, 0, 2 * X + 0.16, 0.46, 2 * Z + 0.16, STONE, 'body');
+  /** A box along the whole house that reaches `past` beyond its walls at either end; at a party wall it ends just inside it. */
+  function along(past, y, z, h, d, c, tag) {
+    const a = -X - (options.blankLeft ? -0.01 : past), b = X + (options.blankRight ? -0.01 : past);
+    B((a + b) / 2, y, z, b - a, h, d, c, tag);
+  }
+  along(0.08, -FOOT_M / 2, 0, FOOT_M, 2 * Z + 0.16, STONE, 'body');
+  along(0.08, 0.23, 0, 0.46, 2 * Z + 0.16, STONE, 'body');
   B(0, (H + 0.44) / 2, 0, 2 * X, H - 0.44, 2 * Z, wall, 'body');
   /** One wall: side false the long ones (s 1: the front), side true the ends. x runs along the wall, z out of it. */
   function facade(side, s) {
@@ -107,8 +112,9 @@ export function build(add, options = {}) {
       for (let f = 0; f < floors; f++) {
         const base = 0.44 + step * f;
         if (id === 1) {
-          b(0, base, 0.09, L * 2 + 0.22, 0.16, 0.27, IVORY);
-          for (const t of S) for (let j = 0; j < 7; j++) b(t * (L - 0.33), base + 0.26 + j * 0.52, 0.09, 0.68, 0.46, 0.25, IVORY);
+          if (side) b(0, base, 0.09, L * 2 + 0.22, 0.16, 0.27, IVORY);
+          else along(0.11, base, s * (Z + 0.09), 0.16, 0.27, IVORY);
+          for (const t of S) for (let j = 0; j < 7; j++) b(t * (L - 0.34), base + 0.26 + j * 0.52, 0.09, 0.68, 0.46, 0.25, IVORY);
         }
         for (let j = 0; j < n; j++) {
           const x = -L + bay * (j + 0.5), front = !side && s === 1;
@@ -178,14 +184,17 @@ export function build(add, options = {}) {
   // a pitched roof with gables, its ridge along the house (across it over the gallery house)
   const swap = id === 3, radius = (swap ? X : Z) + 0.46, length = (swap ? Z : X) + 0.48, rise = ROOF_RISE[id];
   const p = (a, y, b) => (swap ? [b, H + y, a] : [a, H + y, b]);
-  const openEnd = options.noRoofEnd ? length - 0.48 + options.noRoofEnd : length;
+  // (at a party wall the roof ends with the wall, its edging just inside it)
+  const low = options.blankLeft ? -X : -length;
+  const openEnd = options.noRoofEnd ? X + options.noRoofEnd : options.blankRight ? X : length;
+  const edgeAt = t => (t < 0 ? (options.blankLeft ? 0.145 - X : -length) : options.blankRight ? X - 0.145 : length);
   for (const s of S) {
-    face(roof, p(-length, 0, s * radius), p(openEnd, 0, s * radius), p(openEnd, rise, 0), p(-length, rise, 0));
+    face(roof, p(low, 0, s * radius), p(openEnd, 0, s * radius), p(openEnd, rise, 0), p(low, rise, 0));
     const g = s * (length - 0.48);
     if (!(s > 0 && options.noRoofEnd)) face(wall, p(g, 0, -radius), p(g, 0, radius), p(g, rise, 0));
-    for (let a = -length; a <= openEnd; a += id === 3 ? 0.154 : 0.36) line(p(a, 0, s * radius), p(a, rise, 0), 0.052, id === 3 ? 0xca6442 : roof);
-    line(p(-length, 0, s * radius), p(openEnd, 0, s * radius), 0.17, trim);
-    for (const t of S) if (!(t > 0 && options.noRoofEnd)) line(p(t * length, 0, s * radius), p(t * length, rise, 0), 0.145, trim);
+    for (let a = low + (options.blankLeft ? 0.18 : 0); a <= openEnd; a += id === 3 ? 0.154 : 0.36) line(p(a, 0, s * radius), p(a, rise, 0), 0.052, id === 3 ? 0xca6442 : roof);
+    line(p(low, 0, s * radius), p(openEnd, 0, s * radius), 0.17, trim);
+    for (const t of S) if (!(t > 0 && options.noRoofEnd)) line(p(edgeAt(t), 0, s * radius), p(edgeAt(t), rise, 0), 0.145, trim);
     if (swap || id === 4) {
       // a little window in the gable
       const a = g + s * 0.035;
@@ -193,13 +202,13 @@ export function build(add, options = {}) {
       B(...p(a + s * 0.06, 0.85, 0), swap ? 0.62 : 0.05, 0.72, swap ? 0.05 : 0.62, IRON);
     }
   }
-  line(p(-length, rise, 0), p(openEnd, rise, 0), 0.14, roof, true);
+  line(p(low, rise, 0), p(openEnd, rise, 0), 0.14, roof, true);
   B(-1.18, H + rise - 0.48, -0.89, 0.66, 2.17, 0.68, RED, 'body');
   B(-1.18, H + rise + 0.63, -0.89, 0.83, 0.16, 0.83, STONE);
   if (id === 1) {
     // the old town house: a cornice on brackets, and a dormer over every bay
     const n = options.bays || 5, bay = (2 * X) / n;
-    B(0, H, 0, 2 * X + 0.87, 0.44, 2 * Z + 0.87, IVORY, 'body');
+    along(0.435, H, 0, 0.44, 2 * Z + 0.87, IVORY, 'body');
     for (let j = 0; j < n; j++) {
       const x = -X + bay * (j + 0.5);
       B(x, H + 1, 4.11, 1.46, 1.72, 2.28, roof, 'open');
@@ -232,7 +241,10 @@ export function build(add, options = {}) {
   }
 }
 
-export const CORNER_HALF_M = 11.5;    // the corner house takes a square this far each way from its middle
+/** How far the old town house's balconies, steps and door canopy stand out of its walls: the ground it needs before them. */
+export const TOWNHOUSE_OUT_M = 1.8;
+export const TOWNHOUSE_BAYS = 7;      // the house a street's row is made of
+export const CORNER_HALF_M = 10.6;    // the corner house's walls are a square this far each way from its middle
 const CORNER_BAYS = 7, CORNER_WING_BAYS = 4;
 /**
  * The old town house built round a street corner: the same house along the street in front (+z), its end wall's
