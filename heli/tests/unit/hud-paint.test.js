@@ -1,6 +1,6 @@
 // The flight HUD as it is really painted (js/ui/hud.js: paintHud), against a pen that only takes notes: the arrow
-// to something astern says "turn round" however high the thing is, arrows never stand on one spot, and no label is
-// written on a button, whatever the screen.
+// to something astern says "turn round" however high the thing is, arrows never stand on one spot, no label is
+// written on a button, whatever the screen, and over open country one mark stands over the helicopter, not three.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { useThreeInNode } from '../harness/three-cache.mjs';
@@ -14,15 +14,20 @@ const { newState, newEntity, newShot } = await import('../../js/model/state.js')
 const DEG = Math.PI / 180;
 const GROUND_M = 20;
 
-/** A 2D context that draws nothing and remembers the words written and the outlines filled. */
+/** A 2D context that draws nothing and remembers the words written, the outlines filled and the circles drawn (`rings`). */
 function notingPen() {
-  const state = { font: '11px x', textAlign: 'left', fillStyle: '' };
-  const words = [], shapes = [];
-  let path = [];
+  const state = { font: '11px x', textAlign: 'left', fillStyle: '', strokeStyle: '' };
+  const words = [], shapes = [], rings = [];
+  let path = [], round = [];
   const does = {
-    beginPath() { path = []; },
+    beginPath() {
+      path = [];
+      round = [];
+    },
     moveTo(x, y) { path.push([x, y]); },
     lineTo(x, y) { path.push([x, y]); },
+    arc(x, y, r, from, to) { if (Math.abs(to - from) > 6) round.push({ x, y, r }); },
+    stroke() { for (const circle of round) rings.push({ ...circle, color: state.strokeStyle }); },
     fill() { shapes.push({ points: path.slice(), color: state.fillStyle }); },
     measureText: str => ({ width: String(str).length * 6 }),
     fillText(str, x, y) {
@@ -38,15 +43,19 @@ function notingPen() {
     get: (target, name) => (name in does ? does[name] : name in target ? target[name] : () => {}),
     set: (target, name, value) => { target[name] = value; return true; },
   });
-  return { pen, words, shapes };
+  return { pen, words, shapes, rings };
 }
 
-/** The chase camera at rest behind a level helicopter, as game/camera.js aims it: a projection, and its inverse. */
-function camera(heli, layout) {
+/**
+ * The chase camera at rest behind a level helicopter, as game/camera.js aims it: a projection, and its inverse.
+ * With `seat` it is the front seat instead: the eye in the helicopter, looking along its nose.
+ */
+function camera(heli, layout, seat = false) {
   const { W, H } = layout;
   const fov = restFovDeg(W, H), tan = Math.tan(fov * DEG / 2), aspect = W / H;
-  const yaw = heli.yaw, pitch = -chaseLookDown(Math.atan2(CHASE.UP_M, CHASE.BACK_M), fov, layout.heliShare);
-  const eye = { x: heli.x - Math.sin(yaw) * CHASE.BACK_M, y: heli.y + CHASE.UP_M, z: heli.z + Math.cos(yaw) * CHASE.BACK_M };
+  const back = seat ? 0 : CHASE.BACK_M, over = seat ? 0 : CHASE.UP_M;
+  const yaw = heli.yaw, pitch = seat ? heli.pitch : -chaseLookDown(Math.atan2(CHASE.UP_M, CHASE.BACK_M), fov, layout.heliShare);
+  const eye = { x: heli.x - Math.sin(yaw) * back, y: heli.y + over, z: heli.z + Math.cos(yaw) * back };
   const f = { x: Math.sin(yaw) * Math.cos(pitch), y: Math.sin(pitch), z: -Math.cos(yaw) * Math.cos(pitch) };
   const r = { x: Math.cos(yaw), y: 0, z: Math.sin(yaw) };
   const u = { x: r.y * f.z - r.z * f.y, y: r.z * f.x - r.x * f.z, z: r.x * f.y - r.y * f.x };
@@ -195,4 +204,87 @@ test('no label is written on a button or on the helicopter, on the smallest scre
       }
     }
   }
+});
+
+/* ---------- the marks over the helicopter ---------- */
+const GREEN = '#8dff9a', AMBER = '#ffc04d';
+const NOSE_R = 4, PATH_R = 5, PIPPER_R = 11;             // the circle in the nose mark, in the path marker, in the rockets' ring
+/** A helicopter flying over open country, nose a little down and climbing: where its nose points and where it goes differ. */
+function cruise(screen) {
+  const scene = flight(screen);
+  Object.assign(scene.heli, { pitch: -4 * DEG, vs: 5 });
+  scene.game.nav = null;
+  return scene;
+}
+function truck(sim, at) {
+  const e = newEntity(sim.nextId++, 'truck', 'ground', 'ru');
+  Object.assign(e, at, { y: GROUND_M, speed: 0, seen: true, known: true, hp: 30, maxHp: 30 });
+  sim.ents.push(e);
+  return e;
+}
+/** The circles drawn in colour (not their dark edges) that are marks in the view: of the three radii above. */
+function marksIn(rings) {
+  return rings.filter(ring => [NOSE_R, PATH_R, PIPPER_R].includes(ring.r) && !/^rgba\(0,0,0/.test(ring.color));
+}
+const hasRocketRing = noted => marksIn(noted.rings).some(ring => ring.r === PIPPER_R && ring.color === AMBER) && noted.words.some(word => word.str === 'RKT');
+
+test('over open country, seen from outside, one mark stands over the helicopter: the nose mark', () => {
+  for (const screen of [{ W: 402, H: 750, touch: true }, { W: 320, H: 568, touch: true }, { W: 750, H: 402, touch: true }, { W: 1280, H: 720 }]) {
+    const scene = cruise(screen);
+    assert.ok(scene.heli.rockets > 0, 'the pods are full');
+    const noted = paint(scene);
+    const marks = marksIn(noted.rings);
+    assert.equal(marks.length, 1, `${screen.W}x${screen.H}: ${marks.length} marks over the helicopter: ${JSON.stringify(marks)}`);
+    assert.equal(marks[0].r, NOSE_R);
+    assert.equal(marks[0].color, GREEN);
+    assert.ok(!noted.words.some(word => word.str === 'RKT'), 'and no RKT is written in the view');
+  }
+});
+
+test('the front seat keeps the flight-path marker', () => {
+  const scene = cruise({ W: 402, H: 750, touch: true });
+  scene.game.view = 'cockpit';
+  scene.cam = camera(scene.heli, scene.layout, true);
+  const marks = marksIn(paint(scene).rings);
+  const nose = marks.find(ring => ring.r === NOSE_R), path = marks.find(ring => ring.r === PATH_R);
+  assert.ok(nose && path, 'the nose mark and the path marker are both drawn');
+  assert.ok(path.y < nose.y - 9, 'the path marker is over the nose mark: the helicopter is climbing with its nose down');
+  assert.equal(marks.length, 2, 'and nothing else: no rocket ring over open country here either');
+});
+
+test('the rockets\' ring comes up when there is something for it', () => {
+  const screen = { W: 402, H: 750, touch: true };
+  // an enemy vehicle seen ahead and in reach, not marked
+  let scene = cruise(screen);
+  truck(scene.sim, around(scene.heli, 1500, 12, 0));
+  assert.ok(hasRocketRing(paint(scene)), 'a truck ahead brings the ring');
+  // too far for rockets, or behind: nothing
+  for (const [distance, offDeg] of [[6000, 5], [1500, 150], [1500, -90]]) {
+    scene = cruise(screen);
+    truck(scene.sim, around(scene.heli, distance, offDeg, 0));
+    assert.ok(!hasRocketRing(paint(scene)), `a truck ${distance} m away, ${offDeg} degrees off the nose, brings none`);
+  }
+  // an unseen one, and a drone in the air, bring none either
+  scene = cruise(screen);
+  truck(scene.sim, around(scene.heli, 1500, 12, 0)).seen = false;
+  drone(scene.sim, 'geran2', around(scene.heli, 1500, 5, 40));
+  assert.ok(!hasRocketRing(paint(scene)));
+  // a marked target on the ground has the ring wherever it is
+  scene = cruise(screen);
+  scene.heli.targetId = truck(scene.sim, around(scene.heli, 4000, 70, 0)).id;
+  assert.ok(hasRocketRing(paint(scene)), 'a marked truck has the ring');
+  // and a salvo just fired shows where it went, for a few seconds of the flight
+  scene = cruise(screen);
+  assert.ok(!hasRocketRing(paint(scene)));
+  scene.heli.rockets -= 2;
+  assert.ok(hasRocketRing(paint(scene)), 'the ring is up after a salvo');
+  scene.sim.t += 2;
+  assert.ok(hasRocketRing(paint(scene)), 'and still two seconds later');
+  scene.sim.t += 10;
+  assert.ok(!hasRocketRing(paint(scene)), 'and gone again after that');
+  // with the pods empty there is none, whatever is ahead
+  scene = cruise(screen);
+  truck(scene.sim, around(scene.heli, 1500, 12, 0));
+  scene.heli.rockets = 0;
+  assert.ok(!hasRocketRing(paint(scene)));
 });

@@ -7,7 +7,7 @@
 // game and a way to turn a world point into a screen point, so tests/harness/hud-shot.mjs can run it in Node.
 import { THREE } from '../engine/three.js';
 import { gfx, IS_TOUCH } from '../engine/gfx.js';
-import { HELI, GUN, FLARE, FLIGHT, AIR, GROUND } from '../model/config.js';
+import { HELI, GUN, FLARE, FLIGHT, AIR, GROUND, MISSILE } from '../model/config.js';
 import { flightLayout, arrowPlace } from '../model/hud-layout.js';
 import { rocketImpactPoint, rocketAirShot } from '../model/weapons.js';
 import { STICK } from '../model/stick.js';
@@ -286,7 +286,6 @@ function paintLadder(L, heli, project) {
   g.setLineDash(SOLID_LINE);
 }
 
-/** The nose mark, the ring of threat bearings round it, and the flight-path marker. Returns nothing; leaves the nose point in R. */
 /** Where the nose points, on the screen: left in R. */
 function noseAt(L, heli, project) {
   const cp = Math.cos(heli.pitch);
@@ -297,7 +296,12 @@ function noseAt(L, heli, project) {
     R.behind = false;
   }
 }
-function paintNose(L, heli, project, time) {
+/**
+ * The nose mark and, while something threatens, the ring of threat bearings round it. From the front seat (`seat`)
+ * also the flight-path marker; seen from outside the helicopter itself shows where it is going, and a second green
+ * mark over it only asks to be explained. Leaves the nose point in R.
+ */
+function paintNose(L, heli, project, time, seat) {
   noseAt(L, heli, project);
   // -o- : where the nose points
   g.beginPath();
@@ -313,7 +317,7 @@ function paintNose(L, heli, project, time) {
 
   // the flight-path marker: where the helicopter is actually going
   const ground = Math.abs(heli.speed);
-  if (ground > 4 || Math.abs(heli.vs) > 2) {
+  if (seat && (ground > 4 || Math.abs(heli.vs) > 2)) {
     const sign = heli.speed < 0 ? -1 : 1;
     const length = Math.hypot(heli.speed, heli.vs) || 1;
     project(heli.x + Math.sin(heli.yaw) * sign * ground / length * FAR_M, heli.y + heli.vs / length * FAR_M,
@@ -727,16 +731,51 @@ function paintIncoming(L, sim, project, time) {
 }
 
 const PIPPER_WORD_AWAY = [20, 34, 50, 68];      // px from the ring's middle: just clear of the ring, then of a bracket of each size
+const PIPPER_AFTER_SALVO_S = 4;      // the ring stays this long after a salvo: where those rockets went, and the next would
+const PIPPER_AHEAD_RAD = 40 * DEG;   // "ahead": as far off the nose as a turn of a moment brings the ring onto it
+
+// when rockets were last fired, as the HUD saw it (their count went down): the rules keep no clock for a mark
+let salvoSim = null, salvoCount = 0, salvoT = -Infinity;
+/** True for a few seconds of the flight's own clock after a rocket salvo. Asked once in every picture. */
+function salvoJustFired(sim) {
+  const count = sim.heli.rockets;
+  if (salvoSim !== sim) {
+    salvoSim = sim;
+    salvoCount = count;
+    salvoT = -Infinity;
+  }
+  if (count < salvoCount) salvoT = sim.t;
+  salvoCount = count;
+  const since = sim.t - salvoT;
+  return since >= 0 && since <= PIPPER_AFTER_SALVO_S;     // (a rewind takes the clock back before the salvo: not fired)
+}
+/** True while an enemy on the ground or the water has been seen ahead, as near as rockets are thrown onto a target. */
+function groundTargetAhead(sim) {
+  const heli = sim.heli, ents = sim.ents;
+  for (let i = 0; i < ents.length; i++) {
+    const e = ents[i];
+    if (!e.alive || !e.seen || e.side !== 'ru' || e.cls === 'air') continue;
+    const dx = e.x - heli.x, dz = e.z - heli.z;
+    if (Math.hypot(dx, dz) > MISSILE.ROCKET_ASSIST_MAX_M) continue;
+    if (Math.abs(wrapPi(Math.atan2(dx, -dz) - heli.yaw)) <= PIPPER_AHEAD_RAD) return true;
+  }
+  return false;
+}
 /**
- * The rockets' pipper, only while rockets remain: where a salvo fired now would land. With an aircraft marked it is
- * not on the ground at all: it comes up on the aircraft (where the rockets would meet it) while a salvo would be
- * led onto it, and is gone while one would only fly along the nose.
+ * The rockets' pipper, only while rockets remain: where a salvo fired now would land. It is drawn only while it is
+ * of use: something on the ground or the water is marked, or has been seen in reach ahead, or a salvo has just
+ * gone. Over open country with nothing to shoot at there is no ring: one more mark over the helicopter that points
+ * at nothing only asks to be explained. With an aircraft marked it is not on the ground at all: it comes up on the
+ * aircraft (where the rockets would meet it) while a salvo would be led onto it, and is gone while one would only
+ * fly along the nose.
  */
 function paintPipper(L, sim, map, project) {
   const heli = sim.heli;
+  const fired = salvoJustFired(sim);
   if (heli.rockets <= 0 || heli.landed) return;
   const target = targetInfo.entity;
   const air = !!target && target.cls === 'air';
+  if (!target && !fired && !groundTargetAhead(sim)) return;
   const at = air ? rocketAirShot(sim, map) : rocketImpact(sim, map);
   if (!at || at.ok === false) return;
   project(at.x, at.y, at.z, P);
@@ -1349,7 +1388,7 @@ export function paintHud(context, layout, game, project, time) {
     paintContacts(L, sim, project);
     paintBases(L, sim, game.nav, project);
     paintPipper(L, sim, game.map, project);
-    paintNose(L, heli, project, time);
+    paintNose(L, heli, project, time, !outside);
   } else {
     targetInfo.entity = null;
   }

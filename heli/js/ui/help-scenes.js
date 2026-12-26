@@ -5,7 +5,7 @@
 // stays composed when the framing of the flight screen changes; the distances that make a point (inside the gun's
 // reach, where a rocket salvo is led) are taken from the rules, so a picture cannot go on showing what a changed
 // constant no longer allows (tests/unit/help.test.js steps the weapons through every scene). Pure: no DOM.
-import { AAM, AIR, GROUND, GUN, HELI, LOAD, AUTOLAND } from '../model/config.js';
+import { AAM, AIR, GROUND, GUN, HELI, LOAD, AUTOLAND, MISSILE } from '../model/config.js';
 import { newState, newEntity, newShot } from '../model/state.js';
 import { CHASE, restFovDeg, chaseLookDown, isUpright } from '../model/framing.js';
 import { STICK } from '../model/stick.js';
@@ -43,25 +43,27 @@ export const SCENES = {
     context: 'land',
     stick: { x: 0.3, y: 0.6, touchOnly: true },
   },
-  // from the front seat: nose down a little and climbing, so the nose mark and the path marker stand apart
+  // from the front seat (the only view with a path marker): nose down a little and climbing, so the nose mark and
+  // the path marker stand apart
   own: {
     view: 'cockpit',
     heli: { kmh: 200, aglM: 260, climbMs: 4.5, pitchDeg: -4 },
   },
-  // (no rockets left in the pictures that are not about them: their ring would be one more mark to wonder at)
   places: {
-    heli: { kmh: 170, aglM: 120, rockets: 0 },
+    heli: { kmh: 170, aglM: 120 },
     bases: [
       { id: 'pad', name: 'FARP Koblevo', rangeM: 3400, across: 84 },
       { id: 'field', name: 'Kulbakino', rangeM: 7600, across: -150 },
     ],
     nav: 'pad',
   },
+  // (the truck is further off than rockets are thrown: nearer, the rockets' ring would come up, one more mark to
+  // wonder at in a picture that is not about it)
   contacts: {
-    heli: { kmh: 170, aglM: 140, rockets: 0 },
+    heli: { kmh: 170, aglM: 140 },
     things: [
       { id: 'flyer', kind: DRONE, rangeM: 3800, across: -100, above: 26 },
-      { id: 'truck', kind: 'truck', rangeM: 1500, across: -44 },
+      { id: 'truck', kind: 'truck', rangeM: MISSILE.ROCKET_ASSIST_MAX_M * 1.2, across: -44 },
     ],
   },
   // the target has gone past and the nav point is off to the side: arrows on the circle round the helicopter
@@ -85,9 +87,10 @@ export const SCENES = {
     heli: { kmh: 120, aglM: 200, gunHeat: 0.45, firing: true },
     things: [{ id: 'drone', kind: DRONE, rangeM: AAM.MIN_RANGE_M * 0.85, across: -22, above: 40, courseDeg: 90, marked: true }],
   },
-  // nothing marked: the ring is on the ground where a salvo would fall
+  // a truck ahead, not marked: that brings the ring up, on the ground where a salvo would fall, short of the truck
   rocketsGround: {
     heli: { kmh: 170, aglM: 60, pitchDeg: -3.5 },
+    things: [{ id: 'truck', kind: 'truck', rangeM: 1250, across: 40 }],
   },
   // dead astern of a drone and keeping pace, in the middle of the rockets' window: everything is on at once
   rocketsDrone: {
@@ -96,7 +99,7 @@ export const SCENES = {
   },
   // a heat seeker on its way in
   missile: {
-    heli: { kmh: 190, aglM: 110, rockets: 0 },
+    heli: { kmh: 190, aglM: 110 },
     shots: [{ id: 'missile', kind: 'samIr', rangeM: 1700, across: -66, above: -6 }],
   },
   // a thumb (or the mouse) on the stick, pushed forward and a little right

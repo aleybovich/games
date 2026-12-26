@@ -471,10 +471,15 @@ dozen screen sizes for overlaps. Menus and the map are DOM panels and a 2D canva
   thumb-high, up through the gap into the scope's lower edge and down below the button), so a
   thumb that aims for the range and lands high does not open the map and pause the fight. The keys
   (N, Z) and the pause menu's Map button do the same.
-- **The pitch ladder is for the front seat.** In the chase view the helicopter itself shows how it
-  leans; the nose mark, the flight-path marker and the rockets' pipper stay in both views. The
-  pipper (an amber ring, `RKT`) is on the ground where a salvo would fall; with an aircraft marked it
-  is on the aircraft instead, and only while a salvo would be led onto it.
+- **The pitch ladder and the flight-path marker are for the front seat.** In the chase view the
+  helicopter itself shows how it leans and where it goes, and one mark stands over it: the nose
+  mark. (There were three, two green and one amber, with no target anywhere, and the player had to
+  ask what each was.) The rockets' pipper (an amber ring, `RKT`), on the ground where a salvo would
+  fall, is drawn in both views but only while it is of use (`paintPipper`): something on the ground
+  or the water is marked, or has been seen ahead within the rockets' reach
+  (`MISSILE.ROCKET_ASSIST_MAX_M`), or a salvo went in the last few seconds. With an aircraft marked
+  it is on the aircraft instead, and only while a salvo would be led onto it.
+  `tests/unit/hud-paint.test.js` counts the marks.
 
 The three shapes: **upright** (a phone held upright) has one slim band along the top (status, tape,
 View and Menu), the scope under the buttons up in the sky with the line of words beside it and the

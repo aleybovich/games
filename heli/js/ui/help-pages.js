@@ -140,18 +140,19 @@ function marksPage(touch) {
         ],
       },
       { head: 'Your own marks' },
+      { text: 'Seen from outside, one mark is yours: the nose mark, a small green circle with wings, just over the helicopter. The front seat (' + (touch ? '[View]' : '[V]') + ') adds two more.' },
       {
         picture: {
-          scene: 'own', zoom: 1.7, tall: 0.72, label: 'The nose mark, the path marker, the rocket ring and the pitch lines, seen from the front seat',
-          focus: [{ mark: 'nose' }, { mark: 'path' }, { mark: 'ring' }, { rung: 0 }, { rung: 5 }, { rung: -5 }],
+          scene: 'own', zoom: 1.7, tall: 0.72, label: 'From the front seat: the nose mark, the path marker and the pitch lines',
+          focus: [{ mark: 'nose' }, { mark: 'path' }, { rung: 0 }, { rung: 5 }, { rung: -5 }],
           callouts: [
-            { at: { mark: 'nose' }, name: 'Nose mark', text: 'Where the nose points. Missiles and rockets leave along it, so point it at what you mean to hit.' },
-            { at: { mark: 'path' }, name: 'Path marker', text: 'Where the helicopter is really going. Above the horizon you are climbing, below it you are sinking: never let it rest on the ground ahead.' },
-            { at: { mark: 'ring' }, name: 'Rocket ring', text: 'Amber: where rockets fired now would come down. The Weapons page shows how to use it.' },
-            { at: { rung: 0 }, name: 'Horizon and pitch lines', text: 'Only in the front seat (' + (touch ? '[View]' : '[V]') + '). The long line is the horizon; the numbers are degrees above it, and dashed lines are below. From outside you see the helicopter itself lean instead.' },
+            { at: { mark: 'nose' }, name: 'Nose mark', text: 'Where the nose points. A missile locks only while your target is near it, and rockets fly along it unless they are being led onto a drone. So point it at what you mean to hit.' },
+            { at: { mark: 'path' }, name: 'Path marker', text: 'Front seat only. Where the helicopter is really going. Above the horizon you are climbing, below it you are sinking: never let it rest on the ground ahead.' },
+            { at: { rung: 0 }, name: 'Horizon and pitch lines', text: 'Front seat only. The long line is the horizon; the numbers are degrees above it, and dashed lines are below. From outside you see the helicopter itself lean instead.' },
           ],
         },
       },
+      { text: 'One more mark is yours, but only now and then: the amber rocket ring. It comes up when the rockets have something to hit. The Weapons page shows it.' },
       { head: 'Places' },
       {
         picture: {
@@ -266,13 +267,14 @@ function weaponsPage(touch, facts) {
     { text: 'The rounds spread, so twice as far takes four times as long. The gun overheats after {gunBurst} of fire and then stays silent for about {gunCool}. Worth holding the button: inside {gunQuick}, where a drone is down in {gunQuickTime}. Beyond {gunOneBurst} one burst is not enough. Stay more than {blast} away.' },
 
     { head: 'Rockets' },
-    { text: fire.rkt + ' fires {rocketSalvo} rockets. Nothing guides them. They have two uses, and the amber ring shows which one is on.' },
+    { text: fire.rkt + ' fires {rocketSalvo} rockets. Nothing guides them. They have two uses, and the amber ring shows which one is on. The ring is there only when it has something to say: an enemy on the ground or the water is marked or within {rocketGroundMax} ahead, a pair would be led onto your marked drone, or you have just fired.' },
     {
       picture: {
-        scene: 'rocketsGround', zoom: 2.2, tall: 0.6, press: 'rkt', label: 'The amber ring on the ground ahead, below the nose mark',
-        focus: [{ mark: 'ring' }, { mark: 'nose' }, { words: 'RKT' }],
+        scene: 'rocketsGround', zoom: 2.2, tall: 0.6, press: 'rkt', label: 'The amber ring on the ground ahead, below the nose mark and short of a truck',
+        focus: [{ mark: 'ring' }, { mark: 'nose' }, { words: 'RKT' }, { thing: 'truck' }],
         callouts: [
-          { at: { mark: 'ring' }, name: 'The ring on the ground', text: 'Rockets fired now fall here. Fly the ring onto a truck, a boat or a launcher.' },
+          { at: { mark: 'ring' }, name: 'The ring on the ground', text: 'Rockets fired now fall here.' },
+          { at: { thing: 'truck' }, name: 'Something to hit', text: 'A truck, a boat or a launcher. Fly the ring onto it.' },
           { at: { press: true }, name: 'Fire', text: tap + ' ' + fire.rkt + '.' },
         ],
       },
