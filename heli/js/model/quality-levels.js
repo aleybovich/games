@@ -4,7 +4,8 @@
 // Each level up adds what gives the most to the eye for the frame time it costs. Read from the top down it is the
 // order things are given up in: pixels first (the strongest lever by far: the cost of the whole frame goes with
 // their number, and on a phone's fine screen the eye misses them least), then the far and soft shadows and the
-// glow, then the ground's fine detail, then more pixels, and last of all the shadows and the smoothed edges.
+// glow, then more pixels, down to the picture the game always had on a phone (BASE_ID). Only under that go the
+// ground's fine detail, the last pixels, and last of all the shadows and the smoothed edges.
 
 /** The picture is never drawn with more pixels than this for each CSS pixel, however fine the screen. */
 export const MAX_RATIO = 2;
@@ -24,22 +25,29 @@ const FAR_SHADOWS = { mapSize: 2048, rangeM: 900, soft: true };
  *   shadows    for engine/shadow.js: setShadows
  *   bloom      the glow round what is brighter than white (needs a float picture: gfx.hdr)
  *   fxaa       smoothed edges
- *   band       which of the player's preferences the level belongs to: Low keeps to 'low', High to 'high'
  *   build      what is built once at the start and cannot change in flight (the ground's grid, how many trees and
  *              houses stand and how far): the game is built for the level it starts at
  */
 export const LEVELS = [
-  { ratio: 1.0, ground: 0, shadows: NO_SHADOWS, bloom: false, fxaa: false, band: 'low', build: 'low' },
-  { ratio: 1.0, ground: 0, shadows: NEAR_SHADOWS, bloom: false, fxaa: true, band: 'low', build: 'low' },
-  { ratio: 1.15, ground: 0, shadows: HARD_SHADOWS, bloom: false, fxaa: true, band: 'low', build: 'low' },
-  { ratio: 1.3, ground: 0, shadows: HARD_SHADOWS, bloom: false, fxaa: true, band: 'mid', build: 'low' },
-  { ratio: 1.5, ground: 0, shadows: HARD_SHADOWS, bloom: false, fxaa: true, band: 'mid', build: 'low' },
-  { ratio: 1.5, ground: 1, shadows: HARD_SHADOWS, bloom: false, fxaa: true, band: 'mid', build: 'high' },
-  { ratio: 1.5, ground: 1, shadows: SOFT_SHADOWS, bloom: true, fxaa: true, band: 'mid', build: 'high' },
-  { ratio: 1.5, ground: 1, shadows: FAR_SHADOWS, bloom: true, fxaa: true, band: 'high', build: 'high' },
-  { ratio: 1.75, ground: 1, shadows: FAR_SHADOWS, bloom: true, fxaa: true, band: 'high', build: 'high' },
-  { ratio: 2.0, ground: 1, shadows: FAR_SHADOWS, bloom: true, fxaa: true, band: 'high', build: 'high' },
+  { ratio: 1.0, ground: 0, shadows: NO_SHADOWS, bloom: false, fxaa: false, build: 'low' },
+  { ratio: 1.0, ground: 0, shadows: NEAR_SHADOWS, bloom: false, fxaa: true, build: 'low' },
+  { ratio: 1.1, ground: 0, shadows: HARD_SHADOWS, bloom: false, fxaa: true, build: 'low' },
+  { ratio: 1.1, ground: 1, shadows: HARD_SHADOWS, bloom: false, fxaa: true, build: 'low' },
+  { ratio: 1.3, ground: 1, shadows: HARD_SHADOWS, bloom: false, fxaa: true, build: 'low' },
+  { ratio: 1.5, ground: 1, shadows: HARD_SHADOWS, bloom: false, fxaa: true, build: 'high' },
+  { ratio: 1.5, ground: 1, shadows: SOFT_SHADOWS, bloom: true, fxaa: true, build: 'high' },
+  { ratio: 1.5, ground: 1, shadows: FAR_SHADOWS, bloom: true, fxaa: true, build: 'high' },
+  { ratio: 1.75, ground: 1, shadows: FAR_SHADOWS, bloom: true, fxaa: true, build: 'high' },
+  { ratio: 2.0, ground: 1, shadows: FAR_SHADOWS, bloom: true, fxaa: true, build: 'high' },
 ];
+/**
+ * The picture the game had on every phone before there were levels (the old 'low': 1.1 pixels, the whole ground,
+ * hard shadows to 310 m), with smoothed edges added. It is what Low holds, and nothing a phone ran smoothly then is
+ * given up before the picture is down to it.
+ */
+export const BASE_ID = 3;
+/** High keeps to the levels from here up: everything on, and only pixels to give. */
+export const HIGH_FROM_ID = 7;
 
 const sameLevers = (a, b) => a.ratio === b.ratio && a.ground === b.ground && a.shadows === b.shadows && a.bloom === b.bloom && a.fxaa === b.fxaa;
 
@@ -68,17 +76,19 @@ export function stepFor(ladder, id) {
   return step;
 }
 
-/** Where the governor may move for a preference: 'auto' the whole ladder, 'low' and 'high' their own end of it. */
+/**
+ * Where the governor may move for a preference: 'auto' the whole ladder; 'low' the one level the game always had
+ * on a phone, held; 'high' the levels with everything on.
+ */
 export function boundsFor(ladder, preference) {
   const top = ladder.length - 1;
   if (preference === 'low') {
-    let max = 0;
-    for (let i = 0; i <= top; i++) if (ladder[i].band === 'low') max = i;
-    return { min: 0, max };
+    const base = stepFor(ladder, BASE_ID);
+    return { min: base, max: base };
   }
   if (preference === 'high') {
     let min = top;
-    for (let i = top; i >= 0; i--) if (ladder[i].band === 'high') min = i;
+    for (let i = top; i >= 0; i--) if (ladder[i].id >= HIGH_FROM_ID) min = i;
     return { min, max: top };
   }
   return { min: 0, max: top };
@@ -87,10 +97,10 @@ export function boundsFor(ladder, preference) {
 // ---- the first guess
 
 const GUESS = {
-  SOFTWARE: 2, NO_FLOAT: 2,
+  SOFTWARE: BASE_ID, NO_FLOAT: BASE_ID,
   DESKTOP: 9, DESKTOP_FEW_CORES: 7, MANY_CORES: 8,
   // a phone that tells its memory is an Android: the memory and the cores say which kind
-  PHONE_STRONG: 7, PHONE_MID: 5, PHONE_WEAK: 3,
+  PHONE_STRONG: 7, PHONE_MID: 5, PHONE_WEAK: BASE_ID,
   STRONG_GB: 8, STRONG_CORES: 8, MID_GB: 4, MID_CORES: 6,
   // one that does not is an iPhone or iPad (Safari says nothing about memory and little about cores): all of them
   // in use draw well, and the governor has the old ones down in seconds
@@ -131,11 +141,12 @@ export function firstGuess(ladder, hints) {
 
 /**
  * The step to start at. `saved` is what savePicture() kept last time (or null): it counts only for the same
- * ladder and the same preference. Otherwise 'low' and 'high' start at the top of their range and 'auto' at the guess.
+ * ladder and the same preference. Otherwise 'auto' starts at the guess, and 'high' at the top of its range, or on a
+ * phone at the bottom of it (1.5 pixels, as High always was there), from where it climbs if that holds.
  */
 export function startStep(ladder, preference, hints, saved) {
   const { min, max } = boundsFor(ladder, preference);
-  let step = preference === 'auto' ? firstGuess(ladder, hints) : max;
+  let step = preference === 'auto' ? firstGuess(ladder, hints) : hints.touch ? min : max;
   if (saved && saved.key === ladderKey(ladder) && saved.preference === preference && Number.isInteger(saved.step)) step = saved.step;
   return Math.max(min, Math.min(max, step));
 }

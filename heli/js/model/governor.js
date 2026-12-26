@@ -363,12 +363,13 @@ function closeWindow(g, busy) {
   }
   const down = verdict === VERDICT.BAD || g.failRun >= GOVERNOR.FAIL_WINDOWS;
   if (down) {
+    // nothing lighter to go to: timing the screen would stop the picture for five frames and change nothing
+    if (g.level <= g.min) return 0;
     // is it the picture at all? Nearly every frame slow is also what a capped screen looks like
     if (slowShare >= GOVERNOR.LOCKED && !g.sure && g.clockMs >= g.probeAtMs) {
       startProbe(g);
       return 0;
     }
-    if (g.level <= g.min) return 0;
     if (busy && g.downWaitMs < GOVERNOR.BUSY_WAIT_MS) {
       g.downWaitMs += GOVERNOR.WINDOW_MS;
       return 0;

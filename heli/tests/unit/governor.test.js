@@ -437,6 +437,20 @@ test('the range the player allows is kept, and a level held by hand does not mov
   assert.equal(high.level, 7);
 });
 
+test('at the bottom of its range the screen is not stopped to be timed: there is nothing lighter to go to', () => {
+  // Low is one level, held: too slow a device stays on it, and no frame is left undrawn
+  const pinned = createGovernor({ levels: LEVELS, level: 3, min: 3, max: 3 });
+  let log = feed(pinned, () => 33, 120);
+  assert.equal(log.changes.length, 0);
+  assert.equal(log.blanks, 0);
+  assert.equal(pinned.verdict, VERDICT.BAD, 'it still says what it sees');
+  // and a device at the very bottom of the ladder is not stopped again and again
+  const bottom = createGovernor({ levels: LEVELS, level: 1 });
+  log = feed(bottom, (i, g) => (g.blank ? 17 : 33), 120);
+  assert.equal(bottom.level, 0);
+  assert.equal(log.blanks, GOVERNOR.PROBE_BLANKS, 'once, before the one step it had');
+});
+
 test('last time\'s ceiling is not tried in the first minute', () => {
   const g = createGovernor({ levels: LEVELS, level: 4 });
   barLevel(g, 5, 60000);
