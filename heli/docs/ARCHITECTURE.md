@@ -270,7 +270,8 @@ the booked sortie out of the career again and forgets what came after.
 tone map, the weather's cast, vignette, grain) → FXAA (high only). `env.js` holds the sky's state
 for a time of day and a weather, and writes it into `envBlock`, one array every shader reads as
 `uniform vec4 uEnv[12]` (`ENV_GLSL` names the slots and gives `skyBase`, `applyHaze`; slot 11
-holds the mist, its other two numbers are free). `installHaze()` swaps three.js's
+holds the mist, the cloud the eye is in, and `SUN_SHOWS`: how much of the sun's disc a closed deck
+leaves, for anything that mirrors the sun). `installHaze()` swaps three.js's
 fog chunks for the same haze and hands every built-in material the block, so a
 `MeshStandardMaterial` fades into the distance exactly like the ground. Any custom
 `ShaderMaterial` includes `ENV_GLSL`, takes `uEnv: envUniform()` and ends with
@@ -284,11 +285,14 @@ and the row, so the sky, the haze, the lights and the grade cannot disagree: the
 (greys under a closed deck), the key light for the ground, the light the clouds still have when
 the ground has lost the sun (`lightAloft`), the exposure. A new weather is a new row; a new
 number in the rows is read in `setHour`, and a unit test keeps the rows whole and every mission's
-name in the table.
+name in the table, and that what `setHour` makes of every weather through a day stays in bounds
+(`env.sunUp`, which switches the shadow pass on, is false by night and under a closed deck).
 
 - The haze is two layers of the same law (`hazeAmount`): the haze of distance, thinning over
   1,500 m, and mist thinning over 32 m, which therefore lies on the water and the low ground and
-  leaves the steppe standing out of it. Both take the sky's colour toward the horizon.
+  leaves the steppe standing out of it. Both take the sky's colour toward the horizon. A third
+  term is the cloud the eye is in (`env.cloudFog`, set by `clouds.js`): it greys out everything
+  more than a few hundred metres off, at no cost.
 - `sky.js` draws the dome in one pass: the gradient, the sun's disc (bright enough to bloom) with
   a glare that does not need the bloom, the moon, stars, the towns' glow by night
   (`model/places.js`: the four strongest from where the eye is), thin high cloud at 9 km and, in
@@ -296,10 +300,13 @@ name in the table.
   cloud that is flat and out of reach, and two reads of the noise texture each. Everything on the
   dome sinks into the same haze toward the horizon that the ground fades into, so the two meet
   without a seam. A star is drawn round and a pixel and a half wide whatever the screen: one
-  smaller than a pixel flickers as the view turns.
-- `clouds.js` draws the heaped clouds one can fly among: each a handful of puffs, octagons that
-  turn to face the eye, drawn far to near with one texture read each (a generated picture of a
-  lumpy ball: which way its surface faces, how thick it is, how much is there). A puff is shaded
+  smaller than a pixel flickers as the view turns. The dome is drawn at the very back of the
+  view after everything solid (`DOME_ORDER`), so its shader runs only where sky shows, and before
+  the clouds and everything else that is seen through.
+- `clouds.js` draws the heaped clouds one can fly among: each a handful of puffs, eight-sided
+  shapes cut to fit their pictures that turn to face the eye, drawn far to near with one texture
+  read each (a generated picture of a lumpy ball: which way its surface faces, how thick it is,
+  how much is there). A puff is shaded
   mostly as part of its whole cloud (lit on the sun's side and on top, grey underneath, dark
   against the light) and a little as itself, and is cut flat at its cloud's base. Clouds stand
   where the cloud field is thick: `env.js: cloudField` in GLSL, which the ground and the scenery
@@ -308,6 +315,17 @@ name in the table.
   41, 9.7 and 2.3 km: no common multiple, no tiling. The puffs are sorted again when the eye has
   moved 150 m and the field is read again when it has moved 2.5 km. On low quality they are drawn
   out to 24 km instead of 34.
+- What a view of the clouds may cost is bounded wherever the eye is, because a phone pays for
+  every puff over a pixel and an eye in the layer looks along all of them: about four screens of
+  puffs at most on an upright phone (measured: `clouds.js`, "what a view may cost"). The nearer
+  the eye is to the layer, the shorter the clouds are drawn and the more of the far puffs are left
+  out; a puff the eye comes up to is drawn no larger, thins away and is gone before it fills the
+  screen, and the cloud fog above takes its place; with every sort the puffs are counted in
+  twelve directions of the compass, and where a level view would hold more than the budget, puffs
+  are left out that way. A puff that does not show is not drawn (its corners collapse in the vertex
+  shader). All of it is a few uniforms, eased, so nothing pops and nothing is compiled.
+  `setCloudDetail(0..1)` is the lever for whoever watches the frame rate: 0 halves the reach, the
+  puffs and the budget.
 - What a pixel of sky costs in texture reads: two for the high cloud (none in a weather without
   it), two more under a closed deck, two more by night for the stars, and one for each puff over
   it (two to six inside a cloud, none in clear air). There is no marching through the cloud.
