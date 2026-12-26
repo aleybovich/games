@@ -22,6 +22,7 @@ import { makeSceneryMaterial } from './scenery-shader.js';
 import { treeGeometry, farTreeGeometry, TREE_FAR_COLOR, TREE_HALF_WIDTH } from './scenery-geo.js';
 import { buildingGeometries, farBoxGeometry } from './scenery-town.js';
 import { shapeGeometry, shapeLook, shapeCount, lookOf } from './scenery-parts.js';
+import { usualShapes } from '../model/buildings.js';
 import { createPlanter, makeBatch, MODEL_FROM } from './scenery-plant.js';
 import { drawSite } from './scenery-sites.js';
 import { shadowArea, shadesArea } from './shadow.js';
@@ -516,6 +517,19 @@ function moreTownPools(pools) {
     pools.push(makeLazyPool(() => shapeGeometry(at), material, TILE_M));
   }
   return pools;
+}
+
+let toReady = null;
+/**
+ * Makes one more of the models the towns are built of, and says whether there are more to make: the loading screen
+ * calls it until there are none, so that in flight a new kind of building coming near is only drawn, not worked
+ * out. Nothing to do while the towns are drawn plain; whatever was left out is made when it is first needed.
+ */
+export function readyTowns() {
+  if (!detailed) return false;
+  if (!toReady) toReady = usualShapes();
+  if (toReady.length) shapeGeometry(toReady.pop());
+  return toReady.length > 0;
 }
 
 /**

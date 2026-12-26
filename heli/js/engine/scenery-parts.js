@@ -66,6 +66,8 @@ export function shapeLook(at) {
   return { wash, paint, lights: entry.lights };
 }
 
+/** How many geometries have been made by now: in flight, none is as a rule (scenery.js readyTowns). */
+export const geometriesMade = () => made.size;
 /** How many shapes there are by now (more are made as buildings need them). */
 export const shapeCount = () => SHAPES.length;
 /** Which look a shape has: the shapes with one look share one material. */
