@@ -179,30 +179,37 @@ roads and railways as longitude/latitude polylines: the tactical map strokes the
 is built along them (`map.roads`, section 7; the towns' streets, `model/streets.js`). `main.js`
 loads it with the pictures; a map made without it (the offscreen harness) simply has no roads.
 
-`tools/bake-towns.py` writes `towns.bin` from OpenStreetMap regional extracts (Odesa, Mykolaiv and
-Kherson oblasts; the tool's header says where they come from and how to run it): the real towns.
+`tools/bake-towns.py` writes `towns.bin`: the real towns, from OpenStreetMap regional extracts (Odesa,
+Mykolaiv and Kherson oblasts) and, where OpenStreetMap has no outline within 6 m, from Microsoft's
+GlobalMLBuildingFootprints (outlines a machine drew off aerial pictures; none of 30 m² or less is
+taken). The tool's header says where both come from and how to run it, and the layout of the file is
+written beside the code that makes it (`write_towns`); `js/model/osm-data.js` reads it in place.
 One binary file, little-endian, read once; everything in it lies in tiles of 880 m (two of the
 scenery's tiles a side), so whoever asks about a piece of ground reads only that tile's numbers.
 
 | part | what |
 |---|---|
-| header, 40 bytes | `SHT1`; the tile size, columns, rows, the steps a tile's side is cut into (4096); how many tiles, buildings, street corners, marks; the most a tile holds |
-| tile table, 8 bytes a tile that holds anything | the tile's number (row by row from the north-west), how many buildings, how many street corners; a tile's own follow those of the tiles before it |
+| header, 40 bytes | `SHT2`; the tile size, columns, rows, the steps a tile's side is cut into (4096); how many tiles, buildings, small buildings, street corners, marks; the most a tile holds |
+| tile table, 12 bytes a tile that holds anything | the tile's number (row by row from the north-west), how many buildings, small buildings, street corners; a tile's own follow those of the tiles before it |
 | buildings, 8 bytes each | one oriented rectangle: its middle in the tile (0.21 m steps), its turn (512 steps of a full turn: the game's yaw, the front toward the nearest street), its side along the front and its depth (half metres), a class from the map's tags (other, house, apartments, industrial, garage, shed, school, church, retail, public, hospital, station, ruins), its levels where the map says, and three flags: it is another piece of the footprint before it, its footprint has a courtyard, its footprint could not be cut and this is the box round it |
 | street corners, 4 bytes each | the street network as lines cut at the tiles' borders: x and z in the tile, and on a line's first corner its class (1 trunk and primary, 2 secondary, 3 tertiary, 4 unclassified, 5 residential, 6 service and pedestrian ways inside settlements) and whether the map calls it a bridge |
 | marks, 12 bytes each | what the map says stands out: cathedrals and churches, theatres, railway stations, tall masts, water towers, grain elevators, chimneys; a place, a kind, a height where given |
+| small buildings, 5 bytes each | a whole footprint of one rectangle with no side over 34 m and nothing known but its outline (most of the file's buildings, and all that come from the pictures): middle (0.43 m steps), turn (256 steps), two sides in whole metres |
 
 A footprint that fills its smallest enclosing rectangle is that rectangle; an L, a U or a block
 round a courtyard is cut into rectangles that each stand on one of its edges, so an old perimeter
 block is rows round its yard. Nothing under 12 m² is kept. The streets are thinned to 1.5 m with
-every junction kept where it is. The shipped file: 3.9 MB, 284,104 rectangles of 252,152 footprints
-in 12,738 tiles, 24,500 km of streets in 317,723 corners; the busiest tile holds 3,082 rectangles.
-The map is uneven: the cities are drawn house by house, but 45% of the land cover's built-up cells
-have no mapped building (nine in ten of those have a street): the median village has seven.
+every junction kept where it is. The shipped file: 6.6 MB, 869,508 rectangles (673,134 of them
+small) of 256,938 mapped footprints and 548,537 from the pictures, in 13,342 tiles; 24,500 km of
+streets. OpenStreetMap alone leaves 45% of the land cover's built-up cells without a building;
+with the pictures 17% (the pictures have nothing between 32.3 and 33.05 E, Kherson among it).
+**Not finished:** nothing in the game reads the file yet (`osm-streets.js` is a draft), and
+`lines.json` is still Natural Earth's.
 
 Sources and credits: Mapzen/Tilezen terrain tiles (SRTM, GMTED2010, ETOPO1); ESA WorldCover 2021
 (CC BY 4.0); DeepStateMap; Natural Earth; buildings and streets © OpenStreetMap contributors
-(ODbL, extracts of 25 Dec 2026).
+(ODbL, extracts of 25 Dec 2026); more building outlines from Microsoft GlobalMLBuildingFootprints
+(ODbL, release of 3 Feb 2026).
 
 ## 5. The simulation
 
