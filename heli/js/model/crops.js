@@ -9,11 +9,13 @@ import {
 } from './pattern.js';
 import { SHORE, noiseAt } from './ground.js';
 import { smoothstep } from './rng.js';
-import { ROADSIDE_M, ROADSIDE_HALF_M, RAIL_VERGE_M } from './roads.js';
+import { ROAD_HALF_M, ROAD_VERGE_M, ROADSIDE_M, ROADSIDE_HALF_M, RAIL_VERGE_M } from './roads.js';
 
-export const PLANT = { wheat: 0, sunflower: 1, corn: 2, beet: 3 };
+export const PLANT = { wheat: 0, sunflower: 1, corn: 2, beet: 3, poppy: 4, cornflower: 5, daisy: 6 };
 /** How many kinds of field plant there are: the crops whose number is under this have plants, the others are paint only. */
 export const FIELD_PLANTS = 4;
+/** And of everything that grows near the eye: the wild flowers after them, each of them a clump about a metre across. */
+export const PLANT_KINDS = 7;
 /**
  * The crops. share: how many of a hundred fields. colour: what the field is painted, as a screen shows it, 0..1: its plants
  * seen from above with the shade between them. rowM: how far apart its rows are; dark, furrow, bare: how dark the paint is between
@@ -74,6 +76,11 @@ vec4 fieldRows(float crop){
 const CROP_MIN_MAP = 0.44;            // the shader paints a field whole from this much cropland at its middle
 const CROP_MIN_HERE = 0.18;           // and this much under the pixel
 const EAST = Math.PI / 2;             // the turn that has a plant's own z look east
+const FLOWER_STEP_M = 1.5;            // a clump of wild flowers may stand in each square this wide
+const DRIFT_M = [170, 130, 210];      // their drifts: how far the noise that makes them repeats, for poppies, cornflowers, daisies
+const DRIFT_FROM = [0.50, 0.55, 0.54], DRIFT_TO = [0.68, 0.72, 0.74];       // where that noise is under the first none grow, over the second they are thick
+const THICK = [0.80, 0.60, 0.42];     // the share of the squares that have a clump where they are thickest
+const EDGE_IN_M = 3.5;                // poppies and cornflowers grow this far into wheat, stubble and fallow from a field's edge
 const CELL_M = 4;                     // the map is asked once for each square this wide
 const TRACK_M = 2.6;                  // no plant within this of the middle of a track (it is 3.4 m across)
 const MARGIN_M = 0.9;                 // nor within this of the next strip
@@ -216,13 +223,17 @@ export function createCrops({ map, ground, keptOut }) {
   }
 
   /**
-   * Every field plant in the square of ground from (x0, z0), sizeM a side, into `batch`: kind (PLANT), x, y, z,
+   * Every field plant and every clump of wild flowers in the square of ground from (x0, z0), sizeM a side, into `batch`: kind (PLANT), x, y, z,
    * h (its stretch upward against the designer's size) and wide (its stretch sideways), r g b (its shade), turn
    * (radians), deep (0..1: its own number, by which plants thin out with distance).
    */
   function plantsIn(x0, z0, sizeM, batch) {
     batch.n = 0;
-    if (!askCells(x0, z0, sizeM)) return batch;
+    if (askCells(x0, z0, sizeM)) fieldsIn(x0, z0, sizeM, batch);
+    flowersIn(x0, z0, sizeM, batch);
+    return batch;
+  }
+  function fieldsIn(x0, z0, sizeM, batch) {
     box.x0 = x0; box.z0 = z0; box.x1 = x0 + sizeM; box.z1 = z0 + sizeM;
     const known = [];
     for (let k = 0; k < cells.n * cells.n; k++) {
@@ -239,7 +250,62 @@ export function createCrops({ map, ground, keptOut }) {
         }
       }
     }
-    return batch;
+  }
+
+  // ---- wild flowers: poppies and cornflowers in drifts along the edges of fields, the grass strips and the verges, daisies in the meadows
+  const near = {}, edge = {};
+  /** What wild flowers may grow at a point: 0 none, 1 the ones of the edges, 2 the meadow's. */
+  function wildAt(x, z) {
+    if (roads) {
+      roads.near(x, z, near);
+      if (near.road < ROAD_HALF_M + 2 || near.rail < RAIL_VERGE_M - 2) return 0;
+      if (near.road < ROAD_VERGE_M + 1 || near.rail < RAIL_VERGE_M + 2) return 1;
+    }
+    districtAt(x, z, edge);
+    if (map.coverAt(COVER.crop, x, z) < 0.10) return 2;
+    if (edge.seamM < SEAM_HALF_M + 1) return edge.seamM > TRACK_M ? 1 : 0;
+    const u = toU(edge, x, z), v = toV(edge, x, z), cu = Math.floor(u / edge.blockU), cv = Math.floor(v / edge.blockV);
+    // how far past its track, or its belt, each of the block's four sides the point is
+    let least = Infinity;
+    for (let side = 0; side < 4; side++) {
+      const low = side < 2, alongV = (side & 1) === 0;
+      const belt = alongV ? beltOnLowU(edge, cu + (low ? 0 : 1), cv) : beltOnLowV(edge, cu, cv + (low ? 0 : 1));
+      const far = alongV ? (low ? u - cu * edge.blockU : (cu + 1) * edge.blockU - u) : low ? v - cv * edge.blockV : (cv + 1) * edge.blockV - v;
+      const from = belt ? (low ? BELT_HALF_M + 4 + TRACK_M - 0.6 : BELT_HALF_M + 0.4) : TRACK_M - 0.6;
+      if (far < from) return belt && low && far > BELT_HALF_M + 0.3 && far < BELT_HALF_M + 2 ? 1 : 0;
+      least = Math.min(least, far - from);
+    }
+    const strips = edge.pivots ? 1 : 1 + Math.floor(hashAt(cu + edge.saltU, cv + edge.saltV, 1) * 2.99), stackU = hashAt(cu + edge.saltU, cv + edge.saltV, 0) >= 0.5;
+    const t = (stackU ? u / edge.blockU - cu : v / edge.blockV - cv) * strips, strip = Math.min(strips - 1, Math.floor(t)), wide = (stackU ? edge.blockU : edge.blockV) / strips;
+    fieldOf(edge, cu, cv, strip, field);
+    if (!field.grows) return 2;
+    if (edge.pivots) return Math.hypot(u - field.midU, v - field.midV) > PIVOT_RADIUS * edge.blockU ? 2 : 0;
+    if (strip > 0) least = Math.min(least, (t - strip) * wide);
+    if (strip < strips - 1) least = Math.min(least, (strip + 1 - t) * wide);
+    const name = CROPS[field.crop].name;
+    return least < (name === 'wheat' || name === 'stubble' || name === 'fallow' ? EDGE_IN_M : 1) ? 1 : 0;
+  }
+  function flowersIn(x0, z0, sizeM, batch) {
+    const i1 = Math.ceil((x0 + sizeM) / FLOWER_STEP_M), j1 = Math.ceil((z0 + sizeM) / FLOWER_STEP_M);
+    for (let j = Math.ceil(z0 / FLOWER_STEP_M); j < j1; j++) {
+      for (let i = Math.ceil(x0 / FLOWER_STEP_M); i < i1; i++) {
+        const roll = cellHash(i, j, 301), h1 = cellHash(i, j, 302), h2 = cellHash(i, j, 303);
+        const x = (i + 0.4 * h1) * FLOWER_STEP_M, z = (j + 0.4 * h2) * FLOWER_STEP_M;
+        // (the noise is asked first: it rules most squares out)
+        let kinds = 0;
+        for (let k = 0; k < 3; k++) if (roll < THICK[k] * smoothstep(DRIFT_FROM[k], DRIFT_TO[k], noiseAt(x, z, DRIFT_M[k], k))) kinds |= 1 << k;
+        if (!kinds || batch.n >= batch.capacity) continue;
+        const wild = wildAt(x, z), k = wild === 2 ? (kinds & 4 ? 2 : -1) : wild === 1 ? (kinds & 1 ? 0 : kinds & 2 ? 1 : -1) : -1;
+        if (k < 0 || canopyAt(x, z) > 0.3 || builtAt(x, z) > 0.15 || map.coverAt(COVER.wetland, x, z) > 0.2 || map.coverAt(COVER.sand, x, z) > 0.12
+          || wetAt(x, z) > SHORE - 0.12 || keptOut(x, z, 1)) continue;
+        const n = batch.n++, tone = 0.88 + 0.24 * h1;
+        batch.kind[n] = PLANT.poppy + k;
+        batch.x[n] = x; batch.z[n] = z; batch.y[n] = map.heightAt(x, z);
+        batch.h[n] = 0.9 + 0.5 * h2; batch.wide[n] = 0.9 + 0.5 * h1;
+        batch.r[n] = batch.g[n] = batch.b[n] = tone;
+        batch.turn[n] = h1 * 2 * Math.PI; batch.deep[n] = cellHash(i, j, 304);
+      }
+    }
   }
   return { fieldAt, plantsIn };
 }

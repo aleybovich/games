@@ -10,11 +10,14 @@ import { env } from './env.js';
 import { makeFloraMaterial, floraGeometry, meshGeometry, makeRing, updateRing, switchRing } from './scenery-flora.js';
 import { floraColour } from '../model/flora-kit.js';
 import { makeBatch } from '../model/plants.js';
-import { FIELD_PLANTS, PLANT, createCrops } from '../model/crops.js';
+import { PLANT_KINDS, FIELD_PLANTS, PLANT, createCrops } from '../model/crops.js';
 import { TILE_M } from '../model/pattern.js';
 import { build as sunflower } from '../model/flora/sunflower.js';
 import { build as corn } from '../model/flora/corn.js';
 import { build as beet } from '../model/flora/sugar-beet.js';
+import { build as poppy } from '../model/flora/poppy.js';
+import { build as cornflower } from '../model/flora/cornflower.js';
+import { build as daisy } from '../model/flora/daisy.js';
 
 export const CROP_TILE_M = TILE_M / 12;
 const TILE_PLANTS = 4000;             // no tile has more plants than this
@@ -110,6 +113,24 @@ function beetLump() {
   return lump(list);
 }
 
+/** A clump of wild flowers a metre across: blooms of two triangles, a little over life size, over thin leaves. */
+function flowerLump(petals, height, bloomM) {
+  const list = [];
+  for (let k = 0; k < 8; k++) {
+    // (the golden angle spreads them evenly however many there are)
+    const a = k * 2.39996, r = 0.16 + 0.55 * Math.sqrt(k / 8), x = Math.cos(a) * r, z = Math.sin(a) * r, y = height * (0.80 + 0.28 * ((k * 5) % 8) / 8), s = bloomM * (0.85 + 0.3 * ((k * 3) % 8) / 8);
+    const lean = 0.35 * s, c = petals[k % petals.length];
+    const e = [x + s, y - lean * 0.3, z], n = [x, y + lean, z - s], w = [x - s, y - lean * 0.2, z], q = [x, y - lean, z + s];
+    list.push({ p: [e, n, w], c, up: 0.8 }, { p: [e, w, q], c, up: 0.8 });
+  }
+  for (let k = 0; k < 6; k++) {
+    // thin leaves and stalks, in a green near the grass's own
+    const a = k / 6 * Math.PI * 2 + 0.3, x = Math.cos(a), z = Math.sin(a), r = 0.30 + 0.28 * (k % 2), w = 0.07;
+    list.push({ p: [[x * 0.12 + z * w, 0.04, z * 0.12 - x * w], [x * 0.12 - z * w, 0.04, z * 0.12 + x * w], [x * r, height * 0.75, z * r]], c: [0x66743c, 0x66743c, k % 3 ? 0x7f9450 : 0x6d8444], up: 0.9, both: true });
+  }
+  return lump(list);
+}
+
 /**
  * createCropScenery({ scene, map, planter, makePool, acquire, rangeM, wholeM, view }) -> { pools, fill, update, setOn, range, stats }.
  * makePool, acquire: scenery.js's pools of meshes, whose tiles the lumps stand in; rangeM: how far lumps are drawn, wholeM: and the designer's plants;
@@ -118,16 +139,19 @@ function beetLump() {
 export function createCropScenery({ scene, map, planter, makePool, acquire, sendFilled, rangeM, wholeM, view }) {
   const crops = createCrops({ map, ground: planter.world.ground, keptOut: planter.world.plants.keptOut });
   const batch = makeBatch(TILE_PLANTS), order = new Uint16Array(TILE_PLANTS), first = new Int32Array(BUCKETS + 1);
-  const counts = new Int32Array(FIELD_PLANTS), meshes = new Array(FIELD_PLANTS).fill(null);
+  const counts = new Int32Array(PLANT_KINDS), meshes = new Array(PLANT_KINDS).fill(null);
   const small = makeFloraMaterial({ ring: true, fade: [wholeM * 0.62, wholeM * 0.86, 1e8, 2e8] });
-  // (wheat is tufts, a metre of a row each, at every distance: from the eye's height a single stalk is a speck, and the camera never comes lower)
+  // (a clump of flowers stays, with one of the designer's in the middle of it near the eye; and wheat is tufts, a metre of a row each, at every distance: from the eye's height a single stalk is a speck, and the camera never comes lower)
   const sown = makeFloraMaterial({ ring: true });
   const whole = makeFloraMaterial({ ring: true, fade: [-2, -1, wholeM * 0.80, wholeM] });
   const materials = [small, sown, whole];
   const lumps = [];
   lumps[PLANT.wheat] = wheatLump(); lumps[PLANT.sunflower] = sunflowerLump(); lumps[PLANT.corn] = cornLump(); lumps[PLANT.beet] = beetLump();
+  lumps[PLANT.poppy] = flowerLump([0xe02a1c, 0xf04426, 0xc92018], 0.62, 0.17);
+  lumps[PLANT.cornflower] = flowerLump([0x3f5fd0, 0x5474e0, 0x3450b8], 0.55, 0.15);
+  lumps[PLANT.daisy] = flowerLump([0xf4f0e2, 0xfffaf0, 0xf2cf5a], 0.42, 0.13);
   const pools = lumps.map((geometry, k) => {
-    const pool = makePool(geometry, k === PLANT.wheat ? sown : small, CROP_TILE_M);
+    const pool = makePool(geometry, k === PLANT.wheat || k >= FIELD_PLANTS ? sown : small, CROP_TILE_M);
     // (a tile of plants is low and small: most of those round the eye are out of the view)
     pool.sphere = new THREE.Sphere(new THREE.Vector3(0, 1, 0), CROP_TILE_M * 0.7072 + 3);
     return pool;
@@ -146,7 +170,7 @@ export function createCropScenery({ scene, map, planter, makePool, acquire, send
     for (let b = 0; b < BUCKETS; b++) first[b + 1] += first[b];
     for (let i = 0; i < n; i++) order[first[Math.min(BUCKETS - 1, Math.floor(batch.deep[i] * BUCKETS))]++] = i;
     const mx = (tile.cx + 0.5) * CROP_TILE_M, mz = (tile.cz + 0.5) * CROP_TILE_M, my = map.heightAt(mx, mz);
-    for (let k = 0; k < FIELD_PLANTS; k++) {
+    for (let k = 0; k < PLANT_KINDS; k++) {
       meshes[k] = null;
       if (counts[k] === 0) continue;
       const mesh = meshes[k] = acquire(pools[k], counts[k]);
@@ -169,7 +193,7 @@ export function createCropScenery({ scene, map, planter, makePool, acquire, send
       m[q + 12] = batch.x[i] - mx; m[q + 13] = batch.y[i] - my; m[q + 14] = batch.z[i] - mz; m[q + 15] = 1;
       c[at * 3] = batch.r[i]; c[at * 3 + 1] = batch.g[i]; c[at * 3 + 2] = batch.b[i];
     }
-    for (let k = 0; k < FIELD_PLANTS; k++) {
+    for (let k = 0; k < PLANT_KINDS; k++) {
       if (!meshes[k]) continue;
       sendFilled(meshes[k].instanceMatrix, counts[k] * 16);
       sendFilled(meshes[k].instanceColor, counts[k] * 3);
@@ -198,7 +222,7 @@ export function createCropScenery({ scene, map, planter, makePool, acquire, send
     return true;
   }
   // (one mesh a kind; wheat's is never filled)
-  const ring = makeRing(scene, { geometries: [beet, sunflower, corn, beet].map(build => floraGeometry(build, { which: 'body' })), material: whole, capacity: RING_MOST, reachM: wholeM + 1.5 * RING_STEP_M, stepM: RING_STEP_M, fill: fillWhole });
+  const ring = makeRing(scene, { geometries: [beet, sunflower, corn, beet, poppy, cornflower, daisy].map(build => floraGeometry(build, { which: 'body' })), material: whole, capacity: RING_MOST, reachM: wholeM + 1.5 * RING_STEP_M, stepM: RING_STEP_M, fill: fillWhole });
 
   /** Every frame: the eye, how high over the ground it is, and the layer's tiles. Returns how far plants are drawn now, metres. */
   function update(x, z, ground, highM, layerTiles) {
