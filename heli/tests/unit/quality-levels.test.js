@@ -3,7 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  LEVELS, BASE_ID, HIGH_FROM_ID, MAX_RATIO, PICTURE_KEY, buildLadder, stepFor, boundsFor, firstGuess, startStep, ladderKey, loadPicture, savePicture, levelWords,
+  LEVELS, LEVERS, OPTIONAL_LEVERS, BASE_ID, HIGH_FROM_ID, HEAVY_FLOOR_ID, MAX_RATIO, PICTURE_KEY, buildLadder, stepFor, stepFrom, boundsFor, firstGuess,
+  buildFor, planStart, ladderKey, loadPicture, savePicture, keepLevel, levelWords,
 } from '../../js/model/quality-levels.js';
 import { DEFAULT_SETTINGS, SETTINGS_KEY, SETTINGS_VERSION, loadSettings, saveSettings } from '../../js/model/career.js';
 
@@ -11,12 +12,15 @@ const memory = (entries = {}) => {
   const kept = new Map(Object.entries(entries));
   return { getItem: key => (kept.has(key) ? kept.get(key) : null), setItem: (key, value) => { kept.set(key, String(value)); } };
 };
-const PHONE = { ratio: 3, hdr: true, groundLever: true };
-const IPHONE = { touch: true, cores: 4, memoryGb: 0, hdr: true, software: false, width: 402, height: 874 };
-const ANDROID_MID = { touch: true, cores: 8, memoryGb: 4, hdr: true, software: false, width: 393, height: 873 };
+const PHONE = { ratio: 3, hdr: true, levers: OPTIONAL_LEVERS };
+const IPHONE = { touch: true, cores: 4, hdr: true, software: false, width: 402, height: 874 };
+const ANDROID = { touch: true, cores: 8, hdr: true, software: false, width: 393, height: 873 };
+const LAPTOP = { touch: false, cores: 12, hdr: true, software: false, width: 1512, height: 982 };
 const pixels = level => level.ratio * level.ratio;
-/** A rough cost of a level: more of anything is never cheaper. */
-const weight = level => [pixels(level), level.ground, level.shadows.mapSize * (level.shadows.soft ? 2 : 1), level.shadows.rangeM, level.bloom ? 1 : 0, level.fxaa ? 1 : 0];
+/** A rough cost of a level, lever by lever: more of anything is never cheaper. */
+const weight = level => LEVERS.flatMap(name => (name === 'shadows'
+  ? [level.shadows.mapSize * (level.shadows.soft ? 2 : 1), level.shadows.rangeM]
+  : [Number(level[name])]));
 
 test('every level up has at least as much of everything, and more of something', () => {
   for (let id = 1; id < LEVELS.length; id++) {
@@ -39,22 +43,26 @@ test('a phone with a fine screen gets every level; the pixel ratio is the strong
 
 test('a device gets no step that changes nothing for it', () => {
   // a desktop screen with one device pixel a pixel: every ratio is 1
-  const flat = buildLadder({ ratio: 1, hdr: true, groundLever: true });
+  const flat = buildLadder({ ratio: 1, hdr: true, levers: OPTIONAL_LEVERS });
   assert.ok(flat.every(level => level.ratio === 1));
   assert.deepEqual(flat.map(level => level.id), [0, 1, 2, 3, 6, 7]);
   // no float picture: no glow anywhere, and still every step differs from the one under it
-  const plain = buildLadder({ ratio: 3, hdr: false, groundLever: true });
+  const plain = buildLadder({ ratio: 3, hdr: false, levers: OPTIONAL_LEVERS });
   assert.ok(plain.every(level => !level.bloom));
   assert.equal(plain.length, LEVELS.length);
-  // the ground's detail is not a lever yet: the two levels that differ only in it are one
-  const noGround = buildLadder({ ratio: 3, hdr: true, groundLever: false });
+  // a build whose ground has no lever for its detail: every level has all of it, and the two that differ only in
+  // it are one
+  const noGround = buildLadder({ ratio: 3, hdr: true, levers: OPTIONAL_LEVERS.filter(name => name !== 'ground') });
   assert.ok(noGround.every(level => level.ground === 1));
   assert.equal(noGround.length, LEVELS.length - 1);
+  // and with no optional lever at all, each has its top setting everywhere
+  const bare = buildLadder({ ratio: 3, hdr: true });
+  for (const name of OPTIONAL_LEVERS) assert.ok(bare.every(level => level[name] === LEVELS[LEVELS.length - 1][name]), name);
   // a screen finer than 1 but not 2
-  const mid = buildLadder({ ratio: 1.5, hdr: true, groundLever: true });
+  const mid = buildLadder({ ratio: 1.5, hdr: true, levers: OPTIONAL_LEVERS });
   assert.equal(Math.max(...mid.map(level => level.ratio)), 1.5);
-  for (const ladder of [flat, plain, noGround, mid]) {
-    for (let i = 1; i < ladder.length; i++) assert.notDeepEqual({ ...ladder[i], id: 0, build: '' }, { ...ladder[i - 1], id: 0, build: '' });
+  for (const ladder of [flat, plain, noGround, bare, mid]) {
+    for (let i = 1; i < ladder.length; i++) assert.notDeepEqual({ ...ladder[i], id: 0 }, { ...ladder[i - 1], id: 0 });
   }
 });
 
@@ -72,50 +80,109 @@ test('Low is the picture a phone always had, held; High is the levels with every
   // High never gives up the shadows, the glow, the smooth edges or the ground's detail: only pixels, and on a
   // phone it starts where the old High was (1.5 pixels)
   for (let i = HIGH_FROM_ID; i <= 9; i++) assert.ok(ladder[i].bloom && ladder[i].fxaa && ladder[i].ground === 1 && ladder[i].shadows.soft && ladder[i].ratio >= 1.5);
-  assert.equal(ladder[startStep(ladder, 'high', IPHONE, null)].ratio, 1.5);
-  assert.equal(ladder[startStep(ladder, 'high', { ...IPHONE, touch: false }, null)].ratio, 2);
-  const flat = buildLadder({ ratio: 1, hdr: true, groundLever: true });
+  assert.equal(ladder[planStart(ladder, 'high', IPHONE, {}).step].ratio, 1.5);
+  assert.equal(ladder[planStart(ladder, 'high', LAPTOP, {}).step].ratio, 2);
+  const flat = buildLadder({ ratio: 1, hdr: true, levers: OPTIONAL_LEVERS });
   assert.deepEqual(boundsFor(flat, 'high'), { min: 5, max: 5 });
   assert.deepEqual(boundsFor(flat, 'low'), { min: 3, max: 3 });
   // without the ground's lever the level under Low's is the same picture: Low is that one
-  const noGround = buildLadder({ ratio: 3, hdr: true, groundLever: false });
+  const noGround = buildLadder({ ratio: 3, hdr: true, levers: [] });
   assert.equal(noGround[boundsFor(noGround, 'low').max].ratio, 1.1);
 });
 
-test('the first guess is not timid', () => {
+test('a touch device starts at the picture phones always had, with the light scenery; a desktop starts near the top', () => {
   const ladder = buildLadder(PHONE);
   const idOf = hints => ladder[firstGuess(ladder, hints)].id;
-  assert.equal(idOf(IPHONE), 7, 'an iPhone: everything on at 1.5 pixels');
-  assert.equal(idOf(ANDROID_MID), 5, 'a mid-range Android: the ground\'s detail and 1.5 pixels, without the far shadows and the glow');
-  assert.equal(idOf({ ...ANDROID_MID, memoryGb: 8 }), 7, 'a strong Android');
-  assert.equal(idOf({ ...ANDROID_MID, memoryGb: 2, cores: 4 }), 3, 'a weak one');
-  assert.equal(idOf({ ...IPHONE, hdr: false }), BASE_ID, 'no float picture: an old or odd graphics chip');
-  assert.equal(idOf({ ...IPHONE, software: true }), BASE_ID, 'no graphics chip at all');
-  assert.equal(idOf({ touch: false, cores: 12, memoryGb: 8, hdr: true, width: 1512, height: 982 }), 9, 'a laptop with a fine screen');
-  assert.equal(idOf({ touch: false, cores: 4, memoryGb: 8, hdr: true, width: 1280, height: 720 }), 7);
-  // a tablet has four times a phone's pixels to fill: it starts with fewer for each
-  const tablet = firstGuess(ladder, { ...IPHONE, width: 1024, height: 1366 });
-  assert.ok(ladder[tablet].ratio < 1.5 && 1024 * 1366 * pixels(ladder[tablet]) <= 2.5e6);
+  // whatever a phone says about itself: what it is known to run, and from there it climbs
+  for (const hints of [IPHONE, ANDROID, { ...ANDROID, cores: 4 }, { ...IPHONE, width: 1024, height: 1366 }]) {
+    assert.equal(idOf(hints), BASE_ID);
+    assert.equal(buildFor('auto', hints, ''), 'low', 'and never the full scenery unasked');
+    assert.equal(buildFor('auto', hints, 'held'), 'low');
+    const plan = planStart(ladder, 'auto', hints, {});
+    assert.deepEqual(plan, { preference: 'auto', build: 'low', step: BASE_ID, bar: false, heavy: '', died: false });
+  }
+  assert.equal(idOf({ ...LAPTOP, hdr: false }), BASE_ID, 'no float picture: an old or odd graphics chip');
+  assert.equal(idOf({ ...LAPTOP, software: true }), BASE_ID, 'no graphics chip at all');
+  assert.equal(buildFor('auto', { ...LAPTOP, software: true }, ''), 'low');
+  // a desktop is not timid: its chip is strong for its pixels, and a wrong guess is put right in seconds
+  assert.equal(idOf(LAPTOP), 9, 'a laptop with a fine screen');
+  assert.equal(idOf({ ...LAPTOP, cores: 4, width: 1280, height: 720 }), 7);
+  assert.equal(buildFor('auto', LAPTOP, ''), 'high');
+  // a very large window starts with fewer pixels for each of its own
+  const wide = firstGuess(ladder, { ...LAPTOP, width: 2560, height: 1440 });
+  assert.ok(2560 * 1440 * pixels(ladder[wide]) <= 6e6 && ladder[wide].ratio < 2);
   // a big desktop window where every level has the same pixels: no step down helps, so none is taken
-  const flat = buildLadder({ ratio: 1, hdr: true, groundLever: true });
-  assert.equal(firstGuess(flat, { touch: false, cores: 12, hdr: true, width: 3840, height: 2160 }), flat.length - 1);
+  const flat = buildLadder({ ratio: 1, hdr: true, levers: OPTIONAL_LEVERS });
+  assert.equal(firstGuess(flat, { ...LAPTOP, width: 3840, height: 2160 }), flat.length - 1);
+  // the player's word is the player's word
+  assert.equal(buildFor('high', IPHONE, 'failed'), 'high');
+  assert.equal(buildFor('low', LAPTOP, 'held'), 'low');
 });
 
-test('the level settled on is kept for the same ladder and the same preference only', () => {
+test('each scenery keeps its own level: what one showed neither bars nor lowers the start with the other', () => {
   const ladder = buildLadder(PHONE), storage = memory();
-  assert.equal(loadPicture(storage), null);
-  assert.equal(startStep(ladder, 'auto', IPHONE, null), 7);
-  savePicture(storage, ladder, 'auto', 4, true);
+  assert.deepEqual(loadPicture(storage), {});
+  assert.deepEqual(loadPicture(memory({ [PICTURE_KEY]: '{broken' })), {});
+  assert.deepEqual(loadPicture(memory({ [PICTURE_KEY]: '[1]' })), {});
+  const record = loadPicture(storage);
+  // a desktop whose full scenery fell to the bottom level and failed
+  keepLevel(record, ladder, 'high', 0, true);
+  record.heavy = 'failed';
+  savePicture(storage, record);
   const saved = loadPicture(storage);
-  assert.deepEqual(saved, { key: ladderKey(ladder), preference: 'auto', step: 4, ceiling: true });
-  assert.equal(startStep(ladder, 'auto', IPHONE, saved), 4);
-  assert.equal(startStep(ladder, 'low', IPHONE, saved), BASE_ID, 'Low is its one level');
-  assert.equal(startStep(ladder, 'high', IPHONE, saved), 7);
-  assert.equal(startStep(buildLadder({ ...PHONE, groundLever: false }), 'auto', IPHONE, saved), 6, 'another ladder: the guess again');
-  assert.equal(startStep(ladder, 'auto', IPHONE, { ...saved, step: 'x' }), 7);
-  assert.equal(startStep(ladder, 'high', IPHONE, { ...saved, preference: 'high', step: 1 }), 7, 'never outside the range');
-  assert.equal(loadPicture(memory({ [PICTURE_KEY]: '{broken' })), null);
+  assert.deepEqual(saved, { key: ladderKey(ladder), high: { step: 0, ceiling: true }, heavy: 'failed' });
+  // the next start is light, at the guess: not at the bottom, and with nothing barred
+  let plan = planStart(ladder, 'auto', LAPTOP, saved);
+  assert.deepEqual(plan, { preference: 'auto', build: 'low', step: 9, bar: false, heavy: 'failed', died: false });
+  // the level the light scenery settled on is what it starts at from then on, and the step over it waits
+  keepLevel(saved, ladder, 'low', 6, true);
+  plan = planStart(ladder, 'auto', LAPTOP, saved);
+  assert.deepEqual([plan.build, plan.step, plan.bar], ['low', 6, true]);
+  assert.deepEqual(saved.high, { step: 0, ceiling: true }, 'the other scenery\'s level is still there');
+  // High is the full scenery because the player says so, inside its own range whatever was kept
+  plan = planStart(ladder, 'high', LAPTOP, saved);
+  assert.deepEqual([plan.build, plan.step, plan.bar, plan.heavy], ['high', HIGH_FROM_ID, false, 'trying']);
+  // a phone: the light scenery's level, never the full scenery's
+  plan = planStart(ladder, 'auto', IPHONE, { key: ladderKey(ladder), high: { step: 0, ceiling: true }, heavy: 'failed' });
+  assert.deepEqual([plan.build, plan.step, plan.bar], ['low', BASE_ID, false]);
+  plan = planStart(ladder, 'auto', IPHONE, { key: ladderKey(ladder), low: { step: 8, ceiling: false } });
+  assert.deepEqual([plan.build, plan.step, plan.bar], ['low', 8, false]);
+  // Low is its one level whatever was kept
+  assert.equal(planStart(ladder, 'low', IPHONE, { key: ladderKey(ladder), low: { step: 9, ceiling: false } }).step, BASE_ID);
+  // another ladder (another screen): the kept levels do not count, and what is known of the scenery still does
+  const other = buildLadder({ ratio: 1.5, hdr: true, levers: OPTIONAL_LEVERS });
+  plan = planStart(other, 'auto', LAPTOP, saved);
+  assert.deepEqual([plan.build, plan.step, plan.bar], ['low', firstGuess(other, LAPTOP), false]);
+  keepLevel(saved, other, 'low', 2, false);
+  assert.deepEqual(saved, { key: ladderKey(other), low: { step: 2, ceiling: false }, heavy: 'failed' });
+  // nonsense in what was kept is not a level
+  assert.equal(planStart(ladder, 'auto', IPHONE, { key: ladderKey(ladder), low: { step: 'x' } }).step, BASE_ID);
+  assert.equal(planStart(ladder, 'auto', IPHONE, { key: ladderKey(ladder), low: { step: 99 } }).step, 9);
   assert.equal(stepFor(ladder, 99), 9);
+  assert.equal(stepFrom(ladder, HEAVY_FLOOR_ID), HEAVY_FLOOR_ID);
+  assert.equal(stepFrom(ladder, 99), 9);
+});
+
+test('the full scenery is marked before it is built, and a page that was killed with it does not lead back to it', () => {
+  const ladder = buildLadder(PHONE);
+  // a desktop under Auto: tried, and written down as being tried
+  let plan = planStart(ladder, 'auto', LAPTOP, {});
+  assert.deepEqual([plan.build, plan.heavy, plan.died], ['high', 'trying', false]);
+  // the page was never heard of again (killed while loading, or in the first seconds): the mark is still there
+  plan = planStart(ladder, 'auto', LAPTOP, { heavy: 'trying' });
+  assert.deepEqual([plan.build, plan.heavy, plan.died], ['low', 'failed', true]);
+  // and it is never tried again unasked
+  plan = planStart(ladder, 'auto', LAPTOP, { heavy: 'failed' });
+  assert.deepEqual([plan.build, plan.heavy, plan.died], ['low', 'failed', false]);
+  // once it has held it is built without a mark
+  plan = planStart(ladder, 'auto', LAPTOP, { heavy: 'held' });
+  assert.deepEqual([plan.build, plan.heavy], ['high', 'held']);
+  // High on a phone that kills the page: the setting goes back to Auto, or every start would end the same way
+  plan = planStart(ladder, 'high', IPHONE, { heavy: 'trying' });
+  assert.deepEqual(plan, { preference: 'auto', build: 'low', step: BASE_ID, bar: false, heavy: 'failed', died: true });
+  // High chosen again after that is the player's word: tried again, marked again
+  plan = planStart(ladder, 'high', IPHONE, { heavy: 'failed' });
+  assert.deepEqual([plan.preference, plan.build, plan.heavy, plan.died], ['high', 'high', 'trying', false]);
 });
 
 test('a level says what it is in plain words', () => {
@@ -123,6 +190,7 @@ test('a level says what it is in plain words', () => {
   assert.equal(levelWords(ladder[9]), '2× pixels, fine ground, soft shadows to 450 m, glow, smooth edges');
   assert.equal(levelWords(ladder[0]), '1× pixels, plain ground, no shadows, raw edges');
   assert.equal(levelWords(ladder[2]), '1.1× pixels, plain ground, hard shadows to 310 m, smooth edges');
+  assert.equal(levelWords(ladder[BASE_ID]), '1.1× pixels, fine ground, hard shadows to 310 m, smooth edges');
 });
 
 test('Graphics is Auto for everyone who never chose, and old saves load', () => {

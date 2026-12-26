@@ -158,10 +158,10 @@ function changeSetting(key, value) {
   saveSettings(storage, settings);
   if (key === 'sound') audio.setSound(value);
   if (key === 'quality') {
-    // the ground's grid and the scenery are built once, for the level the game starts at: on the title the page
-    // simply starts again; in flight every lever that can move does (game/quality.js), and the rest follow next time
-    if (game.mode === 'title' && typeof location !== 'undefined' && location.reload) location.reload();
-    else setPreference(value);
+    // the scenery is built once, at the start: on the title the page starts again where the setting means another
+    // one; in flight every lever that can move does (game/quality.js), and the scenery follows at the next start
+    const canRestart = game.mode === 'title' && typeof location !== 'undefined' && !!location.reload;
+    if (setPreference(value, canRestart) === 'restart') location.reload();
   }
   if (game.sim && key in game.sim.options) game.sim.options[key] = value;
   emit('settings');

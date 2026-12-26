@@ -1,5 +1,12 @@
-// The levels of the picture, from the lightest to the full one, and which a device starts at. The governor
-// (model/governor.js) moves between them one at a time; game/quality.js hands a level's levers to the engine. Pure.
+// The levels of the picture, from the lightest to the full one, and how a device starts: at which level, and with
+// which scenery. The governor (model/governor.js) moves between the levels one at a time; game/quality.js hands a
+// level's levers to the engine. Pure.
+//
+// Two things make a frame heavy, and they are kept apart. The LEVEL is everything that can change between two
+// frames (pixels, shadows, the glow, the ground's detail): the governor finds it. The SCENERY ("build": 'low' the
+// light one, 'high' the full one with three times the trees and houses and a finer ground grid) is built once at the
+// start and cannot be left in flight, so it is never tried on a guess where a wrong guess costs a whole session:
+// see planStart.
 //
 // Each level up adds what gives the most to the eye for the frame time it costs. Read from the top down it is the
 // order things are given up in: pixels first (the strongest lever by far: the cost of the whole frame goes with
@@ -9,7 +16,7 @@
 
 /** The picture is never drawn with more pixels than this for each CSS pixel, however fine the screen. */
 export const MAX_RATIO = 2;
-export const PICTURE_KEY = 'shahedhunter.picture.v1';
+export const PICTURE_KEY = 'shahedhunter.picture.v2';
 
 // shadows: texels a side of the sun's picture (0: none), the diameter of the ground that has shadows, four looks or one
 const NO_SHADOWS = { mapSize: 0, rangeM: 0, soft: false };
@@ -25,21 +32,26 @@ const FAR_SHADOWS = { mapSize: 2048, rangeM: 900, soft: true };
  *   shadows    for engine/shadow.js: setShadows
  *   bloom      the glow round what is brighter than white (needs a float picture: gfx.hdr)
  *   fxaa       smoothed edges
- *   build      what is built once at the start and cannot change in flight (the ground's grid, how many trees and
- *              houses stand and how far): the game is built for the level it starts at
  */
 export const LEVELS = [
-  { ratio: 1.0, ground: 0, shadows: NO_SHADOWS, bloom: false, fxaa: false, build: 'low' },
-  { ratio: 1.0, ground: 0, shadows: NEAR_SHADOWS, bloom: false, fxaa: true, build: 'low' },
-  { ratio: 1.1, ground: 0, shadows: HARD_SHADOWS, bloom: false, fxaa: true, build: 'low' },
-  { ratio: 1.1, ground: 1, shadows: HARD_SHADOWS, bloom: false, fxaa: true, build: 'low' },
-  { ratio: 1.3, ground: 1, shadows: HARD_SHADOWS, bloom: false, fxaa: true, build: 'low' },
-  { ratio: 1.5, ground: 1, shadows: HARD_SHADOWS, bloom: false, fxaa: true, build: 'high' },
-  { ratio: 1.5, ground: 1, shadows: SOFT_SHADOWS, bloom: true, fxaa: true, build: 'high' },
-  { ratio: 1.5, ground: 1, shadows: FAR_SHADOWS, bloom: true, fxaa: true, build: 'high' },
-  { ratio: 1.75, ground: 1, shadows: FAR_SHADOWS, bloom: true, fxaa: true, build: 'high' },
-  { ratio: 2.0, ground: 1, shadows: FAR_SHADOWS, bloom: true, fxaa: true, build: 'high' },
+  { ratio: 1.0, ground: 0, shadows: NO_SHADOWS, bloom: false, fxaa: false },
+  { ratio: 1.0, ground: 0, shadows: NEAR_SHADOWS, bloom: false, fxaa: true },
+  { ratio: 1.1, ground: 0, shadows: HARD_SHADOWS, bloom: false, fxaa: true },
+  { ratio: 1.1, ground: 1, shadows: HARD_SHADOWS, bloom: false, fxaa: true },
+  { ratio: 1.3, ground: 1, shadows: HARD_SHADOWS, bloom: false, fxaa: true },
+  { ratio: 1.5, ground: 1, shadows: HARD_SHADOWS, bloom: false, fxaa: true },
+  { ratio: 1.5, ground: 1, shadows: SOFT_SHADOWS, bloom: true, fxaa: true },
+  { ratio: 1.5, ground: 1, shadows: FAR_SHADOWS, bloom: true, fxaa: true },
+  { ratio: 1.75, ground: 1, shadows: FAR_SHADOWS, bloom: true, fxaa: true },
+  { ratio: 2.0, ground: 1, shadows: FAR_SHADOWS, bloom: true, fxaa: true },
 ];
+/** Every lever of a level, by its name in LEVELS. */
+export const LEVERS = ['ratio', 'ground', 'shadows', 'bloom', 'fxaa'];
+/**
+ * The levers that belong to a module which may not have them: game/quality.js is handed each as a function of the
+ * same name, and on a device (or in a build) without one every level has the lever's top setting.
+ */
+export const OPTIONAL_LEVERS = ['ground'];
 /**
  * The picture the game had on every phone before there were levels (the old 'low': 1.1 pixels, the whole ground,
  * hard shadows to 310 m), with smoothed edges added. It is what Low holds, and nothing a phone ran smoothly then is
@@ -48,21 +60,29 @@ export const LEVELS = [
 export const BASE_ID = 3;
 /** High keeps to the levels from here up: everything on, and only pixels to give. */
 export const HIGH_FROM_ID = 7;
+/**
+ * The full scenery is worth having only where the picture holds this level with it (1.5 pixels, the whole ground,
+ * hard shadows): a device that cannot is better off with the light scenery and more of everything else.
+ */
+export const HEAVY_FLOOR_ID = 5;
 
-const sameLevers = (a, b) => a.ratio === b.ratio && a.ground === b.ground && a.shadows === b.shadows && a.bloom === b.bloom && a.fxaa === b.fxaa;
+const sameLevers = (a, b) => LEVERS.every(name => a[name] === b[name]);
 
 /**
- * The levels as this device can show them: the ratio no finer than the screen, no glow without a float picture, the
- * ground's detail only where the engine has the lever. A level that comes out the same as the one under it is left
- * out, so every step of the ladder is a step in the picture.
- *   device: { ratio: the screen's devicePixelRatio, hdr, groundLever }
+ * The levels as this device can show them: the ratio no finer than the screen, no glow without a float picture, an
+ * optional lever only where the engine has it. A level that comes out the same as the one under it is left out, so
+ * every step of the ladder is a step in the picture.
+ *   device: { ratio: the screen's devicePixelRatio, hdr, levers: the names of the optional levers there are }
  */
 export function buildLadder(device) {
   const top = Math.min(MAX_RATIO, Math.max(1, device.ratio || 1));
+  const full = LEVELS[LEVELS.length - 1], has = device.levers || [];
   const ladder = [];
   for (let id = 0; id < LEVELS.length; id++) {
-    const row = LEVELS[id];
-    const level = { ...row, id, ratio: Math.min(row.ratio, top), ground: device.groundLever ? row.ground : 1, bloom: row.bloom && !!device.hdr };
+    const level = { ...LEVELS[id], id };
+    level.ratio = Math.min(level.ratio, top);
+    level.bloom = level.bloom && !!device.hdr;
+    for (const name of OPTIONAL_LEVERS) if (!has.includes(name)) level[name] = full[name];
     if (ladder.length && sameLevers(level, ladder[ladder.length - 1])) continue;
     ladder.push(level);
   }
@@ -76,6 +96,12 @@ export function stepFor(ladder, id) {
   return step;
 }
 
+/** The lowest step of the ladder that is no lighter than row `id` of LEVELS (the top step where none is). */
+export function stepFrom(ladder, id) {
+  for (let i = 0; i < ladder.length; i++) if (ladder[i].id >= id) return i;
+  return ladder.length - 1;
+}
+
 /**
  * Where the governor may move for a preference: 'auto' the whole ladder; 'low' the one level the game always had
  * on a phone, held; 'high' the levels with everything on.
@@ -86,82 +112,103 @@ export function boundsFor(ladder, preference) {
     const base = stepFor(ladder, BASE_ID);
     return { min: base, max: base };
   }
-  if (preference === 'high') {
-    let min = top;
-    for (let i = top; i >= 0; i--) if (ladder[i].id >= HIGH_FROM_ID) min = i;
-    return { min, max: top };
-  }
+  if (preference === 'high') return { min: stepFrom(ladder, HIGH_FROM_ID), max: top };
   return { min: 0, max: top };
 }
 
-// ---- the first guess
+// ---- the start
 
 const GUESS = {
-  SOFTWARE: BASE_ID, NO_FLOAT: BASE_ID,
   DESKTOP: 9, DESKTOP_FEW_CORES: 7, MANY_CORES: 8,
-  // a phone that tells its memory is an Android: the memory and the cores say which kind
-  PHONE_STRONG: 7, PHONE_MID: 5, PHONE_WEAK: BASE_ID,
-  STRONG_GB: 8, STRONG_CORES: 8, MID_GB: 4, MID_CORES: 6,
-  // one that does not is an iPhone or iPad (Safari says nothing about memory and little about cores): all of them
-  // in use draw well, and the governor has the old ones down in seconds
-  PHONE_UNKNOWN: 7,
-  // and nobody starts with more pixels than this to fill, whatever the screen
-  TOUCH_PIXELS: 2.5e6, DESKTOP_PIXELS: 6e6,
+  DESKTOP_PIXELS: 6e6,            // and no desktop starts with more pixels than this to fill, whatever the screen
 };
 
-function guessId(hints) {
-  if (hints.software) return GUESS.SOFTWARE;
-  if (!hints.hdr) return GUESS.NO_FLOAT;
-  const cores = hints.cores || 0, gb = hints.memoryGb || 0;
-  if (!hints.touch) return cores >= GUESS.MANY_CORES || cores === 0 ? GUESS.DESKTOP : GUESS.DESKTOP_FEW_CORES;
-  if (gb === 0) return GUESS.PHONE_UNKNOWN;
-  if (gb >= GUESS.STRONG_GB && cores >= GUESS.STRONG_CORES) return GUESS.PHONE_STRONG;
-  if (gb >= GUESS.MID_GB && cores >= GUESS.MID_CORES) return GUESS.PHONE_MID;
-  return GUESS.PHONE_WEAK;
-}
-
 /**
- * The step a device starts at before anything is measured: not the bottom, but what cheap hints say it can
- * probably hold. hints: { touch, cores, memoryGb (0: not told), hdr, software (no graphics chip: drawn by the
- * processor), width, height (the window, CSS pixels) }
+ * The step a device starts at before anything is measured. hints: { touch, cores, hdr, software (no graphics chip:
+ * drawn by the processor), width, height (the window, CSS pixels) }.
+ * A touch device starts at the picture phones always had, whatever it says about itself: it is known to run, a
+ * phone that can do more shows it within a minute (the governor takes a level every nine seconds), and a guess
+ * that is too high costs more than it gains. So does anything without a graphics chip or a float picture. A
+ * desktop starts near the top: its pixels are few for its chip, and a wrong guess there is put right in seconds.
  */
 export function firstGuess(ladder, hints) {
-  const guessed = stepFor(ladder, guessId(hints));
-  const budget = hints.touch ? GUESS.TOUCH_PIXELS : GUESS.DESKTOP_PIXELS;
+  if (hints.touch || hints.software || !hints.hdr) return stepFor(ladder, BASE_ID);
+  const cores = hints.cores || 0;
+  const guessed = stepFor(ladder, cores >= GUESS.MANY_CORES || cores === 0 ? GUESS.DESKTOP : GUESS.DESKTOP_FEW_CORES);
   const pixels = i => (hints.width || 0) * (hints.height || 0) * ladder[i].ratio * ladder[i].ratio;
   // too many pixels for a first guess: down to the highest step with few enough
   let step = guessed;
-  while (step > 0 && pixels(step) > budget) step--;
+  while (step > 0 && pixels(step) > GUESS.DESKTOP_PIXELS) step--;
   // (where no step has few enough, the highest of those with the fewest: fewer cannot be had)
   while (step < guessed && pixels(step + 1) === pixels(step)) step++;
   return step;
 }
 
-// ---- what was settled on last time
+/**
+ * The scenery a preference means on this device. `heavy` is what is known of the full scenery here (planStart).
+ * Low is the light one and High the full one, because the player said so. Auto has the full one only on a desktop
+ * with a graphics chip, and not where it has failed before: on a touch device it is never built unasked, since it
+ * cannot be left in flight and no level of the picture makes up for it.
+ */
+export function buildFor(preference, hints, heavy) {
+  if (preference === 'low') return 'low';
+  if (preference === 'high') return 'high';
+  return hints.touch || hints.software || !hints.hdr || heavy === 'failed' ? 'low' : 'high';
+}
 
 /**
- * The step to start at. `saved` is what savePicture() kept last time (or null): it counts only for the same
- * ladder and the same preference. Otherwise 'auto' starts at the guess, and 'high' at the top of its range, or on a
- * phone at the bottom of it (1.5 pixels, as High always was there), from where it climbs if that holds.
+ * How the game starts: { preference, build, step, bar, heavy, died }.
+ *   saved    what loadPicture() gave: { heavy, key, low: { step, ceiling }, high: { step, ceiling } }
+ *   heavy    what is known of the full scenery on this device, to be written down BEFORE it is built:
+ *            'trying' (it is being built or flown and has not yet held), 'held', 'failed', '' (never tried)
+ *   died     the last page began the full scenery and was never heard of again: it was killed building or drawing
+ *            it. That counts as failed, and a High that leads there is given back to Auto (`preference` says so).
+ *   step     the level settled on last time WITH THIS SCENERY on the same ladder, else the first guess (Auto), the
+ *            one level (Low), or for High the top of its range, on a touch device the bottom of it (1.5 pixels, as
+ *            High always was there; it climbs if that holds)
+ *   bar      the step over it failed last time: it waits before it is tried again
+ * What one scenery showed says nothing about the other: each keeps its own level.
  */
-export function startStep(ladder, preference, hints, saved) {
+export function planStart(ladder, preference, hints, saved) {
+  const record = saved || {};
+  const died = record.heavy === 'trying';
+  let heavy = died ? 'failed' : record.heavy || '';
+  if (died && preference === 'high') preference = 'auto';
+  const build = buildFor(preference, hints, heavy);
+  if (build === 'high' && heavy !== 'held') heavy = 'trying';
   const { min, max } = boundsFor(ladder, preference);
-  let step = preference === 'auto' ? firstGuess(ladder, hints) : hints.touch ? min : max;
-  if (saved && saved.key === ladderKey(ladder) && saved.preference === preference && Number.isInteger(saved.step)) step = saved.step;
-  return Math.max(min, Math.min(max, step));
+  const kept = record.key === ladderKey(ladder) ? record[build] : null;
+  const known = !!kept && Number.isInteger(kept.step) && preference !== 'low';
+  const first = preference === 'auto' ? firstGuess(ladder, hints) : hints.touch ? min : max;
+  const step = Math.max(min, Math.min(max, known ? kept.step : first));
+  return { preference, build, step, bar: known && !!kept.ceiling && kept.step === step, heavy, died };
 }
+
+// ---- what is kept between sessions
 
 /** Two ladders with the same key have the same steps. */
 export function ladderKey(ladder) {
   return ladder.map(level => level.id).join('.') + '@' + ladder[ladder.length - 1].ratio;
 }
 
+/** What was kept: { heavy, key, low, high } (see planStart), or {} when nothing was or it cannot be read. */
 export function loadPicture(storage) {
-  try { return JSON.parse(storage.getItem(PICTURE_KEY)) || null; } catch (error) { return null; }
+  try {
+    const kept = JSON.parse(storage.getItem(PICTURE_KEY));
+    return kept && typeof kept === 'object' && !Array.isArray(kept) ? kept : {};
+  } catch (error) { return {}; }
 }
-/** `ceiling`: the step over this one was tried and failed. */
-export function savePicture(storage, ladder, preference, step, ceiling) {
-  try { storage.setItem(PICTURE_KEY, JSON.stringify({ key: ladderKey(ladder), preference, step, ceiling: !!ceiling })); } catch (error) { /* play on */ }
+export function savePicture(storage, record) {
+  try { storage.setItem(PICTURE_KEY, JSON.stringify(record)); } catch (error) { /* play on */ }
+}
+/**
+ * Writes the level settled on with scenery `build` into `record`. `ceiling`: the step over it was tried and
+ * failed. A record of another ladder (another screen) loses its levels, and keeps what it knows of the scenery.
+ */
+export function keepLevel(record, ladder, build, step, ceiling) {
+  const key = ladderKey(ladder);
+  if (record.key !== key) { record.key = key; delete record.low; delete record.high; }
+  record[build] = { step, ceiling: !!ceiling };
 }
 
 // ---- words
