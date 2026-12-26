@@ -494,6 +494,25 @@ function paintContacts(L, sim, project) {
   }
 }
 
+/** The second helicopter: a small blue bracket and its name, no more, so that nobody takes it for a target. */
+const WING_LABEL_RANGE_M = 9000, WING_NEAR_M = 90;
+function paintWing(L, sim, project) {
+  const wing = sim.wing, heli = sim.heli;
+  if (!wing) return;
+  const distance = Math.hypot(wing.x - heli.x, wing.y - heli.y, wing.z - heli.z);
+  if (distance > WING_LABEL_RANGE_M || distance < WING_NEAR_M) return;
+  project(wing.x, wing.y, wing.z, P);
+  if (!onScreen(P, L, 10)) return;
+  const r = clamp(2600 / distance, 6, 16);
+  g.beginPath();
+  g.moveTo(P.x - r, P.y + r * 0.4);
+  g.lineTo(P.x - r, P.y + r);
+  g.lineTo(P.x + r, P.y + r);
+  g.lineTo(P.x + r, P.y + r * 0.4);
+  stroke(C.blue, 1.3);
+  if (claim(P.x - wordsWidth(2), P.y + r + 2, wordsWidth(4), 11 * labelZoom)) label('TWO', P.x, P.y + r + 4 + 9 * labelZoom, C.blue, F.note, 'center');
+}
+
 /**
  * A place for a target's words by its box (half-size `reach` round x, y): beside it with their top at `top`, on the
  * side asked for first; then over it, under it, and beside it again a little lower or higher.
@@ -1420,6 +1439,7 @@ export function paintHud(context, layout, game, project, time) {
     paintTarget(L, sim, game.map, project, time);
     if (game.nav) paintNav(L, sim, game.nav, game.map, project);
     paintContacts(L, sim, project);
+    paintWing(L, sim, project);
     paintBases(L, sim, game.nav, project);
     paintPipper(L, sim, game.map, project);
     paintNose(L, heli, project, time, !outside);

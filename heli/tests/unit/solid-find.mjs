@@ -13,6 +13,8 @@ const found = [];
 export const quietSim = (options = {}) => {
   const state = createSim(map, 'long-night', { seed: 3, threats: 'real', fuel: 'off', ...options });
   state.mission.flags.nextT = 1e9;
+  state.wing = null;                   // alone, and nobody chats
+  state.talk = null;
   return state;
 };
 

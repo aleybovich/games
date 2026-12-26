@@ -14,6 +14,7 @@ import { game } from './state.js';
 import { on, emit, msg, banner, flash } from './bus.js';
 import { storage } from './storage.js';
 import { audio } from './audio.js';
+import { hush, readyVoice } from './voice.js';
 import { openMap, closeMap, isMapOpen } from '../ui/map-ui.js';
 
 const DEBRIEF_AFTER_LOSS_S = 4;       // long enough to see it come down
@@ -176,6 +177,7 @@ function changeSetting(key, value) {
   settings[key] = value;
   saveSettings(storage, settings);
   if (key === 'sound') audio.setSound(value);
+  if (key === 'sound' || key === 'voice') { if (value) readyVoice(); else hush(); }
   if (key === 'quality') {
     // the scenery is built once, at the start: on the title the page starts again where the setting means another
     // one; in flight every lever that can move does (game/quality.js), and the scenery follows at the next start
@@ -210,7 +212,7 @@ function tellWarning(kind) {
 function onEvent(event) {
   switch (event.type) {
     case 'radio': msg(event.text, 'radio', !!event.urgent); break;
-    case 'kill': msg(`${nameOf(event.kind)} destroyed  +${event.score}`, 'good'); break;
+    case 'kill': if (event.by !== 'wing') msg(`${nameOf(event.kind)} destroyed  +${event.score}`, 'good'); break;
     case 'warn': tellWarning(event.kind); break;
     case 'hit':
       flash('radial-gradient(ellipse at center,rgba(255,60,50,.05) 30%,rgba(255,40,30,.55) 100%)', Math.min(1, 0.45 + event.dmg / 60));
@@ -259,4 +261,6 @@ export function initFlow() {
   on('cmd:nav', point => { game.nav = point || null; });
   on('cmd:setting', changeSetting);
   on('sim', onEvent);
+  on('mode', hush);
+  on('paused', stop => { if (stop) hush(); });
 }

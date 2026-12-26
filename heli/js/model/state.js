@@ -97,6 +97,8 @@ export function newState(seed = 1) {
     options: { threats: 'easy', fuel: 'game', aim: 'full' },   // the settings this sortie was started with
     groups: [],         // waves, for ground control: { id, goal (a name), size, alive, leaked, called, cleared, quiet }
     firstShotT: -1,     // when the player first fired anything, or -1
+    wing: null,         // the second helicopter (model/wingman.js), where a mission has one
+    talk: null,         // who has said what on the radio (model/chatter.js)
     leaks: 0,           // drones that reached what they came for
     // what the fighting has changed on the ground (model/obstacles.js: wreck). Each is { mark, list }: the mark
     // changes whenever the list does, so the world's solids and the scenery's tiles know when they are stale.

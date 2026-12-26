@@ -106,6 +106,12 @@ export function poseAt(history, t) {
   const ahead = share * gap;
   const pose = { t: from.time + ahead, heli: heliPose(from.state.heli, to.state.heli, share), ents: [], shots: [], flares: [] };
   // the land as it stood then: what had burnt, what had fallen, which landmarks were left (the scenery follows these)
+  const wing = from.state.wing, then = to.state.wing;
+  if (wing) {
+    pose.wing = { ...wing };
+    for (const key of ['x', 'y', 'z', 'speed']) pose.wing[key] = lerp(wing[key], (then || wing)[key], share);
+    for (const key of ['yaw', 'pitch', 'roll', 'turretYaw', 'turretPitch']) pose.wing[key] = turn(wing[key], (then || wing)[key], share);
+  }
   pose.ruins = from.state.ruins;
   pose.felled = from.state.felled;
   pose.fires = from.state.fires;

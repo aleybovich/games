@@ -27,6 +27,8 @@ export const idle = () => ({ sx: 0, sy: 0, lift: 0, fireGun: false, cmd: [] });
 export function emptySim(map, options = {}) {
   const state = createSim(map, 'long-night', { seed: 3, threats: 'real', fuel: 'off', ...options });
   state.mission.flags.nextT = 1e9;
+  state.wing = null;                   // alone, and nobody chats
+  state.talk = null;
   return state;
 }
 /** Puts the helicopter in the air: { x, z, agl, yaw, speed }. */

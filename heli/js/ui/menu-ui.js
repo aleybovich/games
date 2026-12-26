@@ -114,6 +114,7 @@ const SETTINGS = [
   { key: 'detail', name: 'Detail distance', note: 'How far off buildings are drawn as full models. Far: 700 m, or 1,200 m with full scenery. Near: 250 m, lighter to draw; past that they are plain walls and roofs in the same colours. Changes at once.', choices: [['far', 'Far'], ['near', 'Near']] },
   { key: 'plants', name: 'Plants', note: 'Detailed: modelled trees, flowers and crops in the fields. Plain: the simple trees and painted fields the game had before, which are lighter to draw. The trees stand in the same places either way. Changes at once: try both with the frame rate read-out on.', choices: [['detailed', 'Detailed'], ['plain', 'Plain']] },
   { key: 'sound', name: 'Sound', choices: [[true, 'On'], [false, 'Off']] },
+  { key: 'voice', name: 'Radio voices', note: 'Control, your wingman and your gunner are read aloud by the voices your device has. Off: their words are only on the screen.', choices: [[true, 'On'], [false, 'Off']] },
   { key: 'threats', name: 'Air defence and armed drones', note: 'Off: nothing shoots back. Easy: shorter reach and more time to react. Real: full ranges.', choices: [['off', 'Off'], ['easy', 'Easy'], ['real', 'Real']] },
   { key: 'fuel', name: 'Fuel', note: 'Off: the tank stays full. Game: burns three times as fast as in life. Real: as in life.', choices: [['off', 'Off'], ['game', 'Game'], ['real', 'Real']] },
   { key: 'aim', name: 'Aim help', note: 'Full: the nearest threat is picked for you and rockets are led onto it. Light: you pick targets yourself and rockets fly straight along the nose.', choices: [['full', 'Full'], ['light', 'Light']] },
@@ -314,6 +315,7 @@ function renderDebrief() {
   const kinds = Object.keys(sim.kills).filter(kind => sim.kills[kind] > 0).sort((a, b) => sim.kills[b] - sim.kills[a]);
   if (!kinds.length) facts.push(fact('Kills', 'none'));
   for (const kind of kinds) facts.push(fact(kindName(kind), '× ' + sim.kills[kind]));
+  if (sim.wing && sim.wing.kills > 0) facts.push(fact('Your wingman', '× ' + sim.wing.kills));
   facts.push(fact('Drones that got through', String(sim.leaks || 0)));
   const missiles = firedOf('r60') + firedOf('shturm'), rockets = firedOf('s8');
   facts.push(fact('Gun rounds fired', fmt(Math.max(0, sim.shotsFired - missiles - rockets))));

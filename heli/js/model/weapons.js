@@ -116,7 +116,11 @@ export function killEntity(state, ent, by) {
   ent.ai.mode = 'wreck';
   // (one that flew into a wall by itself is nobody's kill: no mark, no score, no word of one. air-ai.js says
   // what it flew into with its own event)
-  if (by !== 'wall') {
+  if (by === 'wing') {
+    // (the second helicopter's: its own count, no score of the player's)
+    if (state.wing) state.wing.kills += 1;
+    state.events.push({ type: 'kill', id: ent.id, kind: ent.kind, by, score: 0 });
+  } else if (by !== 'wall') {
     state.kills[ent.kind] = (state.kills[ent.kind] || 0) + 1;
     state.score += spec.score;
     state.events.push({ type: 'kill', id: ent.id, kind: ent.kind, by, score: spec.score });

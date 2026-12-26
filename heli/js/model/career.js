@@ -52,7 +52,7 @@ export const totalKills = career => Object.values(career.kills).reduce((sum, n) 
  *   v           the version these were saved by (missing: 1)
  */
 export const SETTINGS_VERSION = 2;
-export const DEFAULT_SETTINGS = { v: SETTINGS_VERSION, sound: true, quality: 'auto', buildings: 'detailed', detail: 'far', plants: 'detailed', perf: false, threats: 'easy', fuel: 'game', aim: 'full', invert: false, leftHand: false, hourOverride: -1 };
+export const DEFAULT_SETTINGS = { v: SETTINGS_VERSION, sound: true, voice: true, quality: 'auto', buildings: 'detailed', detail: 'far', plants: 'detailed', perf: false, threats: 'easy', fuel: 'game', aim: 'full', invert: false, leftHand: false, hourOverride: -1 };
 const QUALITIES = ['auto', 'high', 'low'];
 const BUILDINGS = ['detailed', 'plain'];      // the town's buildings as the owner's models, or as the plain shapes
 const DETAIL = ['far', 'near'];

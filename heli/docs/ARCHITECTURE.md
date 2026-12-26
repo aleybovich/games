@@ -51,6 +51,9 @@ heli/
     weapons.js             target choice, the gun, missiles, rockets, flares, damage
     weapon-facts.js        what the rules come to for a player: how long the gun needs, where rockets are led (the help's figures)
     air-ai.js              drones, cruise missiles, enemy helicopters
+    wingman.js             the second helicopter, Two: state.wing (not one of state.ents, so nothing aims at it);
+                           which drone it takes, how it flies, shoots, rearms. Own random numbers
+    chatter.js             the small talk on the radio: written lines, picked by what happens (state.talk)
     ground-ai.js           air defence, vehicles, boats
     radar.js               what friendly radar sees, ground control's calls
     missions.js            the missions: who comes from where, objectives, win and loss, the hour and the weather
@@ -100,6 +103,7 @@ heli/
     title.js               what flies behind the title
     flow.js                title, briefing, flight, replay, debrief: what each command does
     audio.js               generated sound (Web Audio, no files)
+    voice.js               the radio read aloud by the device's own voices (speech synthesis; Settings > Radio voices)
   js/ui/                   DOM and 2D canvas only
     dom.js
     messages.js            the flight screen's one line of words (a message at a time), the banner, the flash

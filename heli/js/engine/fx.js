@@ -303,7 +303,7 @@ function surfaceKind(x, y, z) {
 
 /** One burst: a few tracers down slightly different lines, a muzzle flash, and what happens where they end. */
 function gunBurst(e) {
-  const own = e.from === -1;
+  const own = e.from === -1, ours = own || e.from === -2;      // -2: the second helicopter's
   const dx = e.tx - e.x, dy = e.ty - e.y, dz = e.tz - e.z;
   const range = Math.hypot(dx, dy, dz);
   if (range < 1) return;
@@ -314,17 +314,17 @@ function gunBurst(e) {
     lastOwnBurst = clock;
   }
   const scatter = range * BURST_SCATTER;
-  const color = own ? OWN_TRACER : ENEMY_TRACER;
+  const color = ours ? OWN_TRACER : ENEMY_TRACER;
   const count = Math.min(MAX_TRACERS_PER_BURST, Math.max(MIN_TRACERS_PER_BURST, Math.round(gap * TRACERS_PER_S)));
   for (let i = 0; i < count; i++) {
     const headStart = Math.min(gap * i / count, (range * 0.6) / TRACER_MS);
     addTracer(e.x, e.y, e.z, e.tx + spread(scatter), e.ty + spread(scatter), e.tz + spread(scatter), headStart, color, own ? TRACER_LENGTH_M : TRACER_LENGTH_M * 1.25);
   }
   const ax = dx / range, ay = dy / range, az = dz / range;
-  const bore = own ? 1 : 1.7;
+  const bore = ours ? 1 : 1.7;
   flash(e.x + ax * 0.6, e.y + ay * 0.6, e.z + az * 0.6, 1.5 * bore, 0.05, 16, 7.5, 2, 0.5);
   emitFire(e.x + ax, e.y + ay, e.z + az, ax * 40, ay * 40, az * 40, 0.8 * bore, 0.06, 12, 5, 1.2, 6, 6);
-  if (!own) emitSmoke(e.x, e.y + 0.5, e.z, ax * 6, ay * 6 + 1, az * 6, 1.6, 1.6, 0.6, 0.25, 2, 2.5, 0.6);
+  if (!ours) emitSmoke(e.x, e.y + 0.5, e.z, ax * 6, ay * 6 + 1, az * 6, 1.6, 1.6, 0.6, 0.25, 2, 2.5, 0.6);
   const kind = e.hit ? IMPACT_SPARKS : surfaceKind(e.tx, e.ty, e.tz);
   if (!kind) return;
   const hit = claimSlot(impacts);

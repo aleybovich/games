@@ -12,8 +12,10 @@ import { stepFlight, nearestBase, baseById, rangeLeftM } from './flight.js';
 import { stepWeapons, stepShots, stepWrecks, entityById, rocketImpactPoint, warheadReachM, missileFor } from './weapons.js';
 import { stepAir } from './air-ai.js';
 import { stepGround, isAirDefence, defenceRangeM } from './ground-ai.js';
+import { newWing, stepWing } from './wingman.js';
+import { newTalk, stepChatter } from './chatter.js';
 import { stepRadar, sweepAll, bearingDeg, altitudeBand } from './radar.js';
-import { MISSIONS, missionById, setupMission, stepMission } from './missions.js';
+import { MISSIONS, missionById, setupMission, stepMission, hasWing, startsUpM } from './missions.js';
 
 const DEG = Math.PI / 180;
 const THREATS = ['off', 'easy', 'real'];
@@ -67,8 +69,12 @@ export function createSim(map, missionId, options = {}) {
   heli.rotor = 1;
   heli.landed = true;
   heli.baseId = home.id;
+  const up = startsUpM(missionId);
+  if (up) Object.assign(heli, { y: heli.y + up, agl: up, landed: false, baseId: null, speed: HELI.CRUISE_SPEED_MS * 0.8 });
   heli.autoTarget = state.options.aim === 'full';
   setupMission(state, map, missionId);
+  if (hasWing(missionId)) state.wing = newWing(state, map);
+  state.talk = newTalk(state.seed);
   sweepAll(state, map);
   // the world of solid things is made, and the ground round the pad and along the first of the way out, and the
   // list of what stands taller than roofs, worked out before the first step is flown
@@ -107,10 +113,11 @@ export function readySortie(map, missionId, pieces = Infinity) {
 
 /**
  * One step of everything. input: { sx, sy, lift, fireGun, cmd: [] } (game.input); the commands are emptied.
- * Order: the mission's script, the helicopter, its weapons, everything in flight, enemy aircraft, ground and
- * sea units, the radar picture, wrecks.
+ * Order: the mission's script, the helicopter, its weapons, everything in flight, enemy aircraft, the second
+ * helicopter, ground and sea units, the radar picture, wrecks, and what is said about it all.
  */
 export function stepSim(state, map, input, dt) {
+  const from = state.events.length;
   state.t += dt;
   state.hour = (state.hour + dt / 3600) % 24;
   stepMission(state, map, dt);
@@ -118,9 +125,11 @@ export function stepSim(state, map, input, dt) {
   stepWeapons(state, map, input, dt);
   stepShots(state, map, dt);
   stepAir(state, map, dt);
+  stepWing(state, map, dt);
   stepGround(state, map, dt);
   stepRadar(state, map, dt);
   stepWrecks(state, map, dt);
+  stepChatter(state, from, dt);
   input.cmd.length = 0;
 }
 

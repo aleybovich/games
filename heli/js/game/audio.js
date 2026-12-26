@@ -6,6 +6,7 @@
 // suspends the context when the page is hidden; every entry point copes with a context that is not running.
 import { clamp } from '../model/rng.js';
 import { HELI, GUN } from '../model/config.js';
+import { say, readyVoice } from './voice.js';
 
 const MASTER_GAIN = 0.8;
 const SOUND_SPEED_MS = 340;
@@ -70,6 +71,7 @@ export const audio = {
 
   /** Call from a user gesture. Creates the context the first time; after that it only wakes a suspended one. */
   init() {
+    readyVoice();
     if (this.ctx) { this.wake(); return; }
     try {
       const Context = window.AudioContext || window.webkitAudioContext;
@@ -485,8 +487,9 @@ export const audio = {
       case 'launch': this.launch(e); break;
       case 'explode': this.explosion(e); break;
       case 'flare': this.flarePop(); break;
-      case 'radio': this.radio(); break;
+      case 'radio': this.radio(); say(e.text, !!e.urgent); break;
       case 'kill':
+        if (e.by === 'wing') break;                 // (the second helicopter's: not the player's chime)
         this.note(880, 0.16, 0.06, 0.05);
         this.note(1318.5, 0.3, 0.06, 0.15);
         break;

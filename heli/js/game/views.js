@@ -134,6 +134,19 @@ function drawEntity(ent, dt, eye, moving) {
   view.z = ent.z;
 }
 
+/** The second helicopter: the player's own model again. */
+function drawWing(wing, dt, eye) {
+  if (Math.hypot(wing.x - eye.x, wing.z - eye.z) > DRAW_RANGE_M) return;
+  const group = viewOf('wing', 'mi24', false).group;
+  group.position.set(wing.x, wing.y, wing.z);
+  group.rotation.set(wing.pitch, -wing.yaw, -wing.roll, 'YXZ');
+  pose3.rotor = wing.rotor;
+  pose3.prop = 1;
+  pose3.turretYaw = wing.turretYaw;
+  pose3.turretPitch = wing.turretPitch;
+  animateModel(group, dt, pose3);
+}
+
 function drawShot(shot, dt) {
   const view = viewOf(shot.id, shot.kind, false);
   const flat = Math.hypot(shot.vx, shot.vz);
@@ -177,6 +190,7 @@ export function updateViews(pose, dt, time) {
   const eye = gfx.camera.position;
   if (moving) { smokeRuins(pose, dt, eye); smokeFires(pose, dt, eye); }
   for (const ent of pose.ents) drawEntity(ent, dt, eye, moving);
+  if (pose.wing) drawWing(pose.wing, dt, eye);
   for (const shot of pose.shots) drawShot(shot, dt);
   if (moving) trailShots(pose.shots, dt);
   for (const [id, view] of live) {

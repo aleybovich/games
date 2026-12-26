@@ -1,0 +1,145 @@
+// The talk on the radio beside Control's calls: Two (the second helicopter), the player's own gunner, and Control when
+// nothing happens. Lines written here, picked by what is really going on; none claims anything that is not so. Pure.
+//
+// It never talks over a call that matters: a line waits until the radio has been quiet a moment, and one that has
+// waited too long is not said at all. Its random numbers are its own (state.talk.seed).
+import { AIR, CONTROL, TALK } from './config.js';
+import { nextRandom } from './rng.js';
+
+const LINES = {
+  hello: ['Two: holding over the base. Lift when you are ready, I will follow you.', 'Two: airborne and waiting. On your lead.', 'Two: I have you in sight on the pad. Ready when you are.'],
+  joining: ['Two: on your right shoulder.', 'Two: coming back to you.', 'Two: nothing left for me here. Forming up on you.', 'Two: with you.'],
+  taking: ['Two: I will take the {kind} at {km} km. You take the others.', 'Two: going for a {kind}, {km} km out.', 'Two: I have a {kind}. Leave that one to me.', 'Two: breaking off for a {kind}.'],
+  yours: ['Two: that {kind} is yours. Taking another.', 'Two: you are on it. I will find my own.', 'Two: all yours. Breaking away.'],
+  winkill: ['Two: got it. {kind} going down.', 'Two: that is a kill. Burning nicely.', 'Two: {kind} is finished. Number {n} for me.', 'Two: hit, it is falling. Next.'],
+  windecoy: ['Two: that was only a decoy. Down anyway.', 'Two: a decoy. They want our rounds. Down.'],
+  empty: ['Two: I am out of rounds. Going to rearm, back in a few minutes.', 'Two: gun is empty. You have the sky, I am off to the pad.'],
+  back: ['Two: rearmed and climbing. Where do you want me?', 'Two: full again. Coming to you.'],
+  pad: ['Two: the pad is yours, I am clear.', 'Two: moving off, come on in.'],
+  sight: ['Gunner: contact, {kind}, {side}.', 'Gunner: I see one, {side}, a {kind}.', 'Gunner: visual. {kind}, {side}.'],
+  kill: ['Gunner: hit! It is going down.', 'Gunner: that one is finished.', 'Gunner: good kill.', 'Gunner: down. Where is the next one?', 'Gunner: scratch one.'],
+  streak: ['Gunner: {n} now. The ground crew will need more paint.', 'Gunner: that makes {n}. Not a bad night.', 'Gunner: number {n}. Keep going.'],
+  decoy: ['Gunner: only a decoy, that one.', 'Gunner: a Gerbera. Foam and tape, no warhead.'],
+  jet: ['Gunner: we got a jet! Did not think we would.', 'Gunner: a jet down. That was some shot.'],
+  leak: ['Two: one got past us.', 'Gunner: that one got through. Shake it off, next one.', 'Gunner: we missed one. There are more coming.'],
+  hurt: ['Gunner: we are hit! Still flying.', 'Gunner: that hurt. Watch the hull.', 'Two: you are trailing smoke. Careful.'],
+  clear: ['Control: sky is clear for now. More are expected, so stay up if you can.', 'Control: nothing on the screen. Rearm if you need to, the next ones will not be long.', 'Two: quiet. I never like it quiet.'],
+  idle: ['Gunner: gun is ready, belts are full.', 'Two: visibility is good from here.', 'Gunner: my mother thinks I work in an office.', 'Two: when this is over I am sleeping for a week.', 'Gunner: listen for it. They sound like a moped.', 'Control: people down there are in the shelters. Keep it off their roofs.', 'Two: tea when we land. You are buying.', 'Gunner: eyes open. They like to come in low.', 'Control: we are listening to all of the coast tonight.', 'Two: somebody down there just switched off the last light.'],
+  idleday: ['Gunner: gun is ready, belts are full.', 'Two: visibility is good from here.', 'Gunner: my mother thinks I work in an office.', 'Gunner: eyes open. They like to come in low.', 'Two: tea when we land. You are buying.', 'Control: we are listening to all of the coast today.'],
+};
+export function newTalk(seed) {
+  return { seed: (seed * 17 + 5) | 0, quietT: 0, idleT: 0, waiting: null, last: { idleWait: 0 }, told: [], sight: [], hp: 100, leaks: 0, clear: true, hello: false };
+}
+const short = kind => (kind === 'geran2armed' ? 'Geran' : AIR[kind] ? AIR[kind].name : kind);
+/** Any line of the kind but the one said last. */
+function pick(talk, name) {
+  const list = LINES[name];
+  let at = Math.floor(nextRandom(talk) * list.length);
+  if (list.length > 1 && at === talk.last[name]) at = (at + 1) % list.length;
+  talk.last[name] = at;
+  return list[at];
+}
+/** Small talk is told once a sortie: an index not told yet, or -1. */
+function untold(talk, name) {
+  const left = LINES[name].map((line, at) => at).filter(at => !talk.told.includes(at));
+  if (!left.length) return -1;
+  const at = left[Math.floor(nextRandom(talk) * left.length)];
+  talk.told.push(at);
+  return at;
+}
+/** One line waits at a time: a more pressing one takes its place. */
+function want(state, name, press, facts = {}) {
+  const talk = state.talk;
+  if (talk.waiting && talk.waiting.press > press) return;
+  let text = pick(talk, name);
+  if (!state.wing && text.startsWith('Two:')) text = LINES[name].find(line => !line.startsWith('Two:')) || '';
+  if (!text) return;
+  for (const key of Object.keys(facts)) text = text.replace('{' + key + '}', facts[key]);
+  talk.waiting = { text, press, t: 0 };
+}
+function clockSide(state, ent) {
+  const heli = state.heli;
+  const off = Math.atan2(ent.x - heli.x, -(ent.z - heli.z)) - heli.yaw;
+  const hour = ((Math.round(off / (Math.PI / 6)) % 12) + 12) % 12 || 12;
+  return hour + " o'clock";
+}
+const kmTo = (from, ent) => Math.max(1, Math.round(Math.hypot(ent.x - from.x, ent.z - from.z) / 1000));
+
+function wingNews(state) {
+  const wing = state.wing, news = wing && wing.news;
+  if (!news) return;
+  wing.news = null;
+  const ent = state.ents.find(one => one.id === news.id);
+  if (news.what === 'kill') want(state, news.kind === 'gerbera' ? 'windecoy' : 'winkill', 5, { kind: short(news.kind), n: wing.kills });
+  else if (news.what === 'taking') want(state, 'taking', 4, { kind: short(news.kind), km: ent ? kmTo(wing, ent) : 1 });
+  else if (news.what === 'yours') want(state, 'yours', 4, { kind: short(news.kind) });
+  else want(state, news.what, news.what === 'joining' ? 2 : 6);
+}
+function ownNews(state, from) {
+  const talk = state.talk, heli = state.heli;
+  for (let i = from; i < state.events.length; i++) {
+    const event = state.events[i];
+    if (event.type === 'radio') { talk.quietT = 0; talk.idleT = 0; }
+    if (event.type !== 'kill' || event.by === 'wing' || !AIR[event.kind]) continue;
+    let own = 0;
+    for (const kind of Object.keys(state.kills)) if (AIR[kind]) own += state.kills[kind];
+    if (AIR[event.kind].heat === 'jet') want(state, 'jet', 6);
+    else if (event.kind === 'gerbera') want(state, 'decoy', 4);
+    else want(state, own >= 3 && own % 3 === 0 ? 'streak' : 'kill', 5, { n: own });
+  }
+  if (state.leaks > talk.leaks) want(state, 'leak', 3);
+  talk.leaks = state.leaks;
+  if (heli.hp < talk.hp - 12 && heli.alive) want(state, 'hurt', 7);
+  talk.hp = heli.hp;
+}
+/** Once a second: who has come into sight, and whether the sky has just emptied. */
+function lookRound(state) {
+  const talk = state.talk, heli = state.heli;
+  let raiders = 0, near = false;
+  for (const ent of state.ents) {
+    if (!ent.alive || ent.cls !== 'air' || ent.side !== 'ru') continue;
+    raiders += 1;
+    if (!ent.seen || heli.landed) continue;
+    const range = Math.hypot(ent.x - heli.x, ent.y - heli.y, ent.z - heli.z);
+    if (range > CONTROL.EYES_AIR_M * TALK.SIGHT_SHARE) continue;
+    near = true;
+    if (talk.sight.includes(ent.group)) continue;
+    talk.sight.push(ent.group);                    // one call a group
+    want(state, 'sight', 5, { kind: short(ent.kind), side: clockSide(state, ent) });
+  }
+  if (raiders) talk.clear = false;
+  else if (!talk.clear && state.mission.phase === 'fly') { talk.clear = true; want(state, 'clear', 4); }
+  return near;
+}
+/** Runs last in a step; `from`: where this step's events begin in state.events. */
+export function stepChatter(state, from, dt) {
+  const talk = state.talk;
+  if (!talk) return;
+  wingNews(state);
+  ownNews(state, from);
+  if (!state.heli.alive || (state.mission && state.mission.result)) { talk.waiting = null; return; }
+  const second = Math.floor(state.t) !== Math.floor(state.t - dt);
+  const near = second && lookRound(state);
+  if (state.wing && !talk.hello && state.t > TALK.HELLO_S) {
+    talk.hello = true;
+    if (state.wing.mode === 'hold') want(state, 'hello', 4);
+  }
+  talk.quietT += dt;
+  talk.idleT += near ? 0 : dt;
+  if (near) talk.idleT = Math.min(talk.idleT, TALK.IDLE_S / 2);
+  if (talk.idleT > TALK.IDLE_S * (1 + talk.last.idleWait) && !state.heli.landed && !talk.waiting && state.wing) {
+    const name = state.hour > 7 && state.hour < 18 ? 'idleday' : 'idle', at = untold(talk, name);
+    if (at >= 0) talk.waiting = { text: LINES[name][at], press: 1, t: 0 };
+    talk.idleT = 0;
+  }
+  const next = talk.waiting;
+  if (!next) return;
+  next.t += dt;
+  if (talk.quietT >= TALK.GAP_S) {
+    state.events.push({ type: 'radio', from: 'chatter', text: next.text });
+    talk.waiting = null;
+    talk.quietT = 0;
+    talk.idleT = 0;
+    talk.last.idleWait = nextRandom(talk);
+  } else if (next.t > TALK.STALE_S) talk.waiting = null;
+}

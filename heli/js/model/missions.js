@@ -6,7 +6,7 @@
 //   state.mission = { id, t, phase 'fly' | 'home' | 'over', objectives: [{ text, done, failed }], result '' | 'won' | 'lost',
 //                     reason, spawnIndex, defended: [asset ids], flags: {}, pace (every wave's time is multiplied by it) }
 // A sortie is won when every objective is done, and the last of them is always "land at an open base".
-import { AIR, GROUND, SPAWN, VARY, FLIGHT, KA52, SOLID } from './config.js';
+import { AIR, GROUND, SPAWN, VARY, FLIGHT, KA52, SOLID, HURRY } from './config.js';
 import { worldOf } from './world.js';
 import { newEntity } from './state.js';
 import { place } from './geo.js';
@@ -55,7 +55,7 @@ export const MISSIONS = [
     summary: 'Jet-powered Geran-3s at 3,000 m, faster than you. Get in front of them.',
     briefing: [
       'Dawn. Four Geran-3 jet drones are inbound in two pairs at 2,500 to 3,500 metres for the Varvarivskyi bridge and the heat and power plant, with three ordinary Gerans coming up the river underneath them.',
-      'A Geran-3 flies at 450 km/h: you cannot catch one. Climb early, get between it and the city and take it head-on or as it passes. Their jet engines are bright: the R-60 locks from 7 km.',
+      'A Geran-3 flies at 450 km/h: you cannot catch one. You are on patrol at 2,500 metres when they are seen: climb, get between it and the city and take it head-on or as it passes. Their jet engines are bright: the R-60 locks from 7 km.',
       'You have four missiles and there are four jets. Land and rearm between the pairs if you have spent any on the slow ones.',
     ],
   },
@@ -314,7 +314,7 @@ const wavesSpent = (state, script) => state.mission.spawnIndex >= script.waves.l
 /** Objective 0 of a mission against drones: done when the last is gone, failed when more got through than were shot down. */
 function stopRaiders(state, script) {
   if (!wavesSpent(state, script) || countAlive(state, isRaider) > 0) return;
-  let shot = 0;
+  let shot = state.wing ? state.wing.kills : 0;
   for (const kind of Object.keys(state.kills)) if (AIR[kind] && kind !== 'ka52') shot += state.kills[kind];
   const failed = !state.mission.objectives[0].done && state.leaks > shot;
   setObjective(state, 0, !failed, failed);
@@ -330,11 +330,12 @@ const BUH = [at(46.6790, 31.9435), at(46.7599, 31.9173), at(46.8229, 31.9304), a
 /** Which of the two places the first group goes for; the second group takes the other. */
 const firstGoal = state => firstWatch.defended[state.mission.pace < 1 ? 0 : 1];
 const firstWatch = {
+  wing: true,
   defended: ['mykolaiv-port', 'varvarivskyi-bridge'],
   objectives: ['Shoot down the drones before they reach Mykolaiv'],
   waves: [
     { at: 2, run: state => radio(state, 'Control: drones are over the estuary, coming north for Mykolaiv. Take off and steer south.') },
-    { at: 0, run: (state, map) => spawnWave(state, map, { kinds: ['geran2', 'gerbera', 'geran2'], from: ENTRIES.seaSouthEast, via: [ESTUARY, ...BUH], goal: firstGoal(state), alt: 160, startKm: 26 }) },
+    { at: 0, run: (state, map) => spawnWave(state, map, { kinds: ['geran2', 'gerbera', 'geran2'], from: ENTRIES.seaSouthEast, via: [ESTUARY, ...BUH], goal: firstGoal(state), alt: 160, startKm: 17 }) },
     { at: 150, run: (state, map) => spawnWave(state, map, { kinds: ['geran2', 'geran2', 'gerbera'], from: ENTRIES.seaSouthEast, via: [ESTUARY, ...BUH], goal: firstWatch.defended.find(id => id !== firstGoal(state)), alt: 240, startKm: 30 }) },
   ],
   step(state) {
@@ -373,14 +374,15 @@ const SEA_TO_ODESA = [at(46.3551, 31.1652)];
 const SEA_TO_CHORNOMORSK = [at(46.2472, 31.1652)];
 const SEA_TO_PIVDENNYI = [at(46.4451, 31.2960)];
 const odesaNight = {
+  wing: true,
   defended: ['odesa-port', 'chornomorsk-port', 'pivdennyi-port'],
   objectives: ['Shoot down the drones before they reach the ports'],
   waves: [
     { at: 2, run: state => radio(state, 'Control: the first wave is over the sea south-east of Odesa, very low. We will lose them on radar until they are close.') },
-    { at: 0, run: (state, map) => spawnWave(state, map, { kinds: ['geran2', 'geran2', 'gerbera', 'geran2', 'gerbera', 'geran2'], from: ENTRIES.seaSouth, via: SEA_TO_ODESA, goal: 'odesa-port', alt: 45, startKm: 38 }) },
-    { at: 200, run: (state, map) => spawnWave(state, map, { kinds: ['geran2', 'geran2armed', 'geran2', 'gerbera', 'geran2', 'geran2'], from: ENTRIES.seaSouth, via: SEA_TO_CHORNOMORSK, goal: 'chornomorsk-port', alt: 70, startKm: 42 }) },
-    { at: 420, run: (state, map) => spawnWave(state, map, { kinds: ['geran2', 'geran2armed', 'gerbera', 'geran2'], from: ENTRIES.seaSouth, via: SEA_TO_PIVDENNYI, goal: 'pivdennyi-port', alt: 45, startKm: 40 }) },
-    { at: 421, run: (state, map) => spawnWave(state, map, { kinds: ['geran2', 'gerbera', 'geran2'], from: ENTRIES.seaSouth, via: SEA_TO_ODESA, goal: 'odesa-port', alt: 60, startKm: 44 }) },
+    { at: 0, run: (state, map) => spawnWave(state, map, { kinds: ['geran2', 'geran2', 'gerbera', 'geran2', 'gerbera', 'geran2'], from: ENTRIES.seaSouth, via: SEA_TO_ODESA, goal: 'odesa-port', alt: 45, startKm: 18 }) },
+    { at: 200, run: (state, map) => spawnWave(state, map, { kinds: ['geran2', 'geran2armed', 'geran2', 'gerbera', 'geran2', 'geran2'], from: ENTRIES.seaSouth, via: SEA_TO_CHORNOMORSK, goal: 'chornomorsk-port', alt: 70, startKm: 27 }) },
+    { at: 420, run: (state, map) => spawnWave(state, map, { kinds: ['geran2', 'geran2armed', 'gerbera', 'geran2'], from: ENTRIES.seaSouth, via: SEA_TO_PIVDENNYI, goal: 'pivdennyi-port', alt: 45, startKm: 28 }) },
+    { at: 421, run: (state, map) => spawnWave(state, map, { kinds: ['geran2', 'gerbera', 'geran2'], from: ENTRIES.seaSouth, via: SEA_TO_ODESA, goal: 'odesa-port', alt: 60, startKm: 27 }) },
     { at: 424, run: state => radio(state, 'Control: the last wave has split: one part for Pivdennyi, one for Odesa.') },
   ],
   step(state) {
@@ -390,14 +392,16 @@ const odesaNight = {
 
 const JETS_ALT_M = [2500, 3480];       // the briefing's 2,500 to 3,500 m, with room for the slots of the group
 const jets = {
+  wing: true,
+  startsUp: 2500,                      // on patrol already: from the pad it is four minutes of climbing to meet them
   defended: ['varvarivskyi-bridge', 'mykolaiv-power', 'mykolaiv-port'],
   objectives: ['Shoot down the Geran-3 jets and the drones under them'],
   waves: [
-    { at: 2, run: state => radio(state, 'Control: two fast contacts from the south-east at 3,000 metres, and slow ones on the river. Climb now.') },
-    { at: 0, run: (state, map) => spawnWave(state, map, { kinds: ['geran3', 'geran3'], from: ENTRIES.seaSouthEast, goal: 'varvarivskyi-bridge', alt: 3000, altM: JETS_ALT_M, startKm: 62 }) },
+    { at: 2, run: state => radio(state, 'Control: two fast contacts from the south-east at 3,000 metres, and slow ones on the river. Get up to them now.') },
+    { at: 0, run: (state, map) => spawnWave(state, map, { kinds: ['geran3', 'geran3'], from: ENTRIES.seaSouthEast, goal: 'varvarivskyi-bridge', alt: 3000, altM: JETS_ALT_M, startKm: 25 }) },
     { at: 30, run: (state, map) => spawnWave(state, map, { kinds: ['geran2', 'geran2', 'geran2'], from: ENTRIES.seaSouth, via: [ESTUARY, ...BUH], goal: 'mykolaiv-port', alt: 130, startKm: 27 }) },
-    { at: 300, run: (state, map) => spawnWave(state, map, { kinds: ['geran3', 'geran3'], from: ENTRIES.east, goal: 'mykolaiv-power', alt: 2600, altM: JETS_ALT_M, startKm: 64 }) },
-    { at: 304, run: state => radio(state, 'Control: second pair of jets, from the east this time, for the power plant.') },
+    { at: 150, run: (state, map) => spawnWave(state, map, { kinds: ['geran3', 'geran3'], from: ENTRIES.east, goal: 'mykolaiv-power', alt: 2600, altM: JETS_ALT_M, startKm: 40 }) },
+    { at: 154, run: state => radio(state, 'Control: second pair of jets, from the east this time, for the power plant.') },
   ],
   step(state) {
     stopRaiders(state, jets);
@@ -528,9 +532,9 @@ const convoy = {
 const LONG_NIGHT = {
   FIRST_S: 5, GAP_S: 150, GAP_LESS_S: 6, GAP_MIN_S: 80,     // waves come closer together as the night goes on
   SIZE: 3, SIZE_MORE: 0.7, SIZE_MAX: 12,
-  START_KM: 34, START_MORE_KM: 12,
-  REACH_KM: 45, REACH_MORE_KM: 15,                         // early waves go for places near the helicopter, later ones anywhere
-  CHANCE_SPEED_MS: 80, CHANCE_SPARE_S: 60,                 // a wave starts far enough out for the helicopter to get there first
+  START_KM: 19, START_MORE_KM: 8,
+  REACH_KM: 24, REACH_MORE_KM: 15,                         // early waves go for places near the helicopter, later ones anywhere
+  CHANCE_SPEED_MS: 80, CHANCE_SPARE_S: 45,                 // a wave starts far enough out for the helicopter to get there first
   ASSET_HP: 3,                                             // the defences are worn down: three hits destroy a place
   LOST_ASSETS: 3,
 };
@@ -564,6 +568,7 @@ function longNightWave(state, map) {
   flags.nextT = state.mission.t + Math.max(LONG_NIGHT.GAP_MIN_S, LONG_NIGHT.GAP_S - wave * LONG_NIGHT.GAP_LESS_S);
 }
 const longNight = {
+  wing: true,
   endless: true,
   defended: [],
   objectives: ['Hold the coast for as long as you can'],
@@ -602,12 +607,28 @@ export function setupMission(state, map, id) {
     id, t: 0, phase: 'fly', result: '', reason: '', spawnIndex: 0,
     objectives: texts.map(text => ({ text, done: false, failed: false })),
     defended: [...script.defended], flags: {}, pace: between(state, VARY.SOONER, VARY.LATER),
+    sooner: 0,                         // by so many seconds the waves come before their time (hurry)
   };
   if (script.setup) script.setup(state, map);
 }
+/** The missions flown with a second helicopter: those against drones. */
+export const hasWing = id => Boolean(SCRIPTS[id].wing);
+/** How high over the ground a mission finds the helicopter flying, or 0 when it stands on its pad. */
+export const startsUpM = id => SCRIPTS[id].startsUp || 0;
+/** Nothing left in the sky and the player up there waiting: the next wave is on its way already. (On a pad there is time to rearm.) */
+function hurry(state, script) {
+  const mission = state.mission, flags = mission.flags;
+  if (!script.wing || mission.t < 1 || state.heli.landed || !flags.met) return;
+  if (countAlive(state, isRaider) > 0) return;
+  flags.met = false;
+  if (script.endless) flags.nextT = Math.min(flags.nextT, mission.t + HURRY.NEXT_S);
+  else if (mission.spawnIndex < script.waves.length) {
+    mission.sooner = Math.max(mission.sooner, script.waves[mission.spawnIndex].at * mission.pace - mission.t - HURRY.NEXT_S);
+  }
+}
 function runWaves(state, map, script) {
   const mission = state.mission;
-  while (mission.spawnIndex < script.waves.length && script.waves[mission.spawnIndex].at * mission.pace <= mission.t) {
+  while (mission.spawnIndex < script.waves.length && script.waves[mission.spawnIndex].at * mission.pace <= mission.t + mission.sooner) {
     script.waves[mission.spawnIndex].run(state, map);
     mission.spawnIndex += 1;
   }
@@ -661,6 +682,8 @@ export function stepMission(state, map, dt) {
   if (mission.result) return;
   const script = SCRIPTS[mission.id];
   // waves are sorted by time when the scripts are built (see below), so the clock only has to look at the next one
+  if (countAlive(state, isRaider) > 0) mission.flags.met = true;
+  else hurry(state, script);
   runWaves(state, map, script);
   if (commonLoss(state)) return;
   script.step(state, map);

@@ -32,14 +32,15 @@ test('every base and every mission start: nothing solid is inside the parked hel
   // each mission as it starts: sit two seconds, climb half a minute, come back down onto the pad
   for (const mission of MISSIONS) {
     const sim = createSim(map, mission.id, { seed: 5, threats: 'easy', fuel: 'off' });
-    const heli = sim.heli;
+    const heli = sim.heli, startsUp = !heli.landed;
     const events = run(sim, map, 2);
     events.push(...run(sim, map, 14, input => { input.lift = 1; }));
     assert.ok(heli.agl > 40, `${mission.id}: it climbed (${heli.agl})`);
     events.push(...run(sim, map, 60, input => { input.lift = heli.landed ? 0 : -1; }));
     const hurt = events.filter(e => (e.type === 'hit' && ['tree', 'roof', 'ground'].includes(e.by)) || e.type === 'crash' || e.type === 'rotorstrike');
     assert.deepEqual(hurt, [], `${mission.id}: taking off from the pad and settling back hurts nothing`);
-    assert.equal(heli.landed, true, `${mission.id}: and it is back on the pad`);
+    assert.equal(startsUp, mission.id === 'jets', `${mission.id}: only the jets find it on patrol`);
+    if (!startsUp) assert.equal(heli.landed, true, `${mission.id}: and it is back on the pad`);
   }
   assert.ok(state.bases.length === BASES.length);
 });

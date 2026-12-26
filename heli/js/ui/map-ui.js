@@ -740,6 +740,17 @@ function paintTrail(ctx, v, rec) {
   }
   ctx.globalAlpha = 1;
 }
+/** The second helicopter: a small blue arrowhead pointing the way it flies. */
+function wingMark(ctx, x, y, yaw, r) {
+  const sin = Math.sin(yaw), cos = Math.cos(yaw);
+  ctx.beginPath();
+  ctx.moveTo(x + sin * r * 1.3, y - cos * r * 1.3);
+  ctx.lineTo(x - sin * r + cos * r * 0.8, y + cos * r + sin * r * 0.8);
+  ctx.lineTo(x - sin * r - cos * r * 0.8, y + cos * r - sin * r * 0.8);
+  ctx.closePath();
+  ctx.fillStyle = C.blue;
+  ctx.fill();
+}
 function paintContacts(ctx, v, state, time) {
   const ents = state.ents, heli = state.heli;
   const r = v.mPerPx > 220 ? 5 : 6.5;
@@ -767,6 +778,15 @@ function paintContacts(ctx, v, state, time) {
     ctx.fillRect(P.x - 1.2, P.y - 1.2, 2.4, 2.4);
     if (isSelected('air', ent.id) || heli.targetId === ent.id) brackets(ctx, P.x, P.y, r + 5, time);
     addTaken(P.x, P.y, r + 1);
+  }
+  const wing = state.wing;
+  if (wing) {
+    worldToScreen(v, wing.x, wing.z, P);
+    if (onScreen(v, P, 20)) {
+      wingMark(ctx, P.x, P.y, wing.yaw, r);
+      if (v.mPerPx < TAG_ZOOM) addLabel('TWO', wing.x, wing.z, 6, 10, r + 5, C.blue, 600);
+      addTaken(P.x, P.y, r + 1);
+    }
   }
   // the tags, once every mark is down so that no tag covers a mark: the picked contact and the target first
   const tags = v.mPerPx < TAG_ZOOM;
@@ -1294,6 +1314,10 @@ export function paintScope(ctx, box, host, time, bare) {
     ctx.fillText('H', x, y + 0.5);
   }
   ctx.textBaseline = 'alphabetic';
+  if (world.wing) {
+    const dx = world.wing.x - heli.x, dz = world.wing.z - heli.z;
+    if (dx * dx + dz * dz < range * range) wingMark(ctx, cx + (dx * cos + dz * sin) * k, cy - (dx * sin - dz * cos) * k, world.wing.yaw - Math.atan2(sin, cos), 4);
+  }
   // contacts
   const ents = world.ents;
   ctx.lineWidth = 1.5;
