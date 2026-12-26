@@ -3,6 +3,10 @@
 // unit tall so that an instance's scale is the tree's height. The town's buildings are in scenery-town.js.
 import { THREE } from './three.js';
 import { makeRandom } from '../model/rng.js';
+import { TREE, TREE_HALF_WIDTH } from '../model/plants.js';
+
+// which tree is which, and how wide each kind's crown is, are the model's: the simulation hits the same trees
+export { TREE, TREE_HALF_WIDTH };
 
 /** A colour as the terrain shader writes it: display values squared. */
 export const lin = (r, g, b) => [r * r, g * g, b * b];
@@ -238,11 +242,8 @@ export function makeShape() {
 
 // ---- trees -------------------------------------------------------------------------------------------------------
 
-export const TREE = { poplar: 0, acacia: 1, oak: 2, pine: 3 };
 /** What an instance's colour should average for each kind: the far form has no colour of its own. */
 export const TREE_FAR_COLOR = [lin(0.25, 0.37, 0.16), lin(0.33, 0.42, 0.19), lin(0.23, 0.35, 0.15), lin(0.17, 0.30, 0.18)];
-/** Half the crown's width as a share of the height: how wide the far form is drawn. */
-export const TREE_HALF_WIDTH = [0.13, 0.33, 0.37, 0.25];
 
 const BARK = lin(0.34, 0.29, 0.24);
 const PINE_BARK = lin(0.52, 0.33, 0.22);

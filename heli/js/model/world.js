@@ -1,0 +1,334 @@
+// What stands where, for anyone who asks: one world made of the map, the painted ground (ground.js), the bases and
+// landmarks as laid out (sites.js), the towns (town.js, town-hull.js) and the trees (plants.js). The picture builds
+// one to draw from and the simulation another to fly in; both are the same pure rules over the same map, so they
+// agree on every wall without sharing anything that either could disturb. A world answers with solids (solids.js):
+// near a point, on a line, and the tallest thing in a circle. What has burnt or fallen is the simulation's state
+// (state.ruins, state.felled, an asset's hp) and is handed in with each question. Pure.
+import { COVER } from './mapdata.js';
+import { TILE_M } from './pattern.js';
+import { createGround } from './ground.js';
+import { createStreets } from './streets.js';
+import { createTown, KIND } from './town.js';
+import { hullSolids } from './town-hull.js';
+import { createPlants, makeBatch, TREE_REACH, TREE_TOP, TREE_CROWN_FOOT, TREE_STEM, TREE_SUNK_M } from './plants.js';
+import { layoutBase, layoutAsset, layoutRuins, layoutCrossings } from './sites.js';
+import { roundSolid, lineEnters, CROWN, TRUNK } from './solids.js';
+import { TOWNS, ASSETS, BASES, LANDMARKS } from './places.js';
+
+export const CELL_M = 64;             // solids are filed under squares of this size
+const CHUNK_M = TILE_M;               // and the towns are asked for their buildings a tile at a time (a tile lies in one quarter of streets)
+const BUILDING_REACH_M = 96;          // no part of a building is further than this from its middle
+const TREE_REACH_M = 12;              // nor of a single tree
+const MOST_CHUNKS = 240, MOST_TREE_TILES = 80;
+const TOWN_TOP_M = 70;                // nothing in a town but a television tower stands higher than this over its ground
+export const TALLEST_M = 200;         // and nothing at all higher than this
+const MAST_REACH_M = 400;             // a television tower stands within this of where the map says it does
+const STEM_LEAST_M = 0.3;             // a stem's radius, however slight the tree
+const TREE_BATCH = 6000;
+
+const cellKey = (i, j) => (i + 32768) * 65536 + (j + 32768);
+const lotKey = (x, z) => Math.round(x) + ':' + Math.round(z);
+export { lotKey };
+
+/** The layouts of every hand-built place of a map: the same for every world of that map. */
+const laidOut = new WeakMap();
+function sitesOf(map, bases, assets) {
+  const standard = bases === BASES && assets === ASSETS;
+  if (standard && laidOut.has(map)) return laidOut.get(map);
+  const sites = {
+    bases: bases.map(base => layoutBase(map, base)),
+    assets: assets.map(asset => layoutAsset(map, asset, false)),
+    wrecks: assets.map(() => null),
+    ruins: layoutRuins(map),
+    crossings: layoutCrossings(map, assets),
+    wreckOf(i) { return this.wrecks[i] || (this.wrecks[i] = layoutAsset(map, assets[i], true)); },
+  };
+  if (standard) laidOut.set(map, sites);
+  return sites;
+}
+
+/**
+ * createWorld(map, { streets, bases, assets, towns, landmarks }) -> the world. streets: the towns' street grid
+ * (left out: made from map.lines when the map has them; a map with no lines has no towns).
+ */
+export function createWorld(map, { streets = null, bases = BASES, assets = ASSETS, towns = TOWNS, landmarks = LANDMARKS } = {}) {
+  const ground = createGround(map);
+  const roads = map.roads || null;
+  if (!streets && map.lines) streets = createStreets(map.lines, towns);
+  const sites = sitesOf(map, bases, assets);
+  const keepOut = [];
+  for (const list of [sites.bases, sites.assets, sites.ruins, sites.crossings]) {
+    for (const site of list) if (site) keepOut.push(...site.keepOut);
+  }
+  /** True inside the circles the bases and landmarks keep clear. */
+  function onSite(x, z, marginM) {
+    for (let i = 0; i < keepOut.length; i++) {
+      const k = keepOut[i];
+      const dx = x - k.x, dz = z - k.z, r = k.r + marginM;
+      if (dx * dx + dz * dz < r * r) return true;
+    }
+    return false;
+  }
+  // the town model is given the ground as it is painted: a building keeps off the sites as a whole, and off the
+  // roads and railways along its length (the model asks that itself, with the width it needs)
+  const town = streets ? createTown({
+    map, streets, towns, assets, landmarks,
+    ground: { built: ground.builtAt, wet: ground.wetAt, forest: ground.forestAt, keptOut: onSite, roadClear: (x, z, roadM, railM) => !roads || roads.clear(x, z, roadM, railM) },
+  }) : null;
+
+  // ---- what the simulation's state has changed: lots burnt out, trees felled, landmarks destroyed
+  let ruinsMark = 0, felledMark = 0, assetsMark = 0;
+  const ruined = new Set(), felled = new Set();
+  const gone = (x, z) => felled.size > 0 && felled.has(lotKey(x, z));
+  const plants = createPlants({ map, ground, streets, town, onSite, gone });
+
+  // ---- the hand-built places: filed once, each solid under every square it reaches into
+  const fixed = new Map();
+  function file(grid, solid) {
+    const i1 = Math.floor((solid.x + solid.r) / CELL_M), j1 = Math.floor((solid.z + solid.r) / CELL_M);
+    for (let j = Math.floor((solid.z - solid.r) / CELL_M); j <= j1; j++) {
+      for (let i = Math.floor((solid.x - solid.r) / CELL_M); i <= i1; i++) {
+        const key = cellKey(i, j);
+        const list = grid.get(key);
+        if (list) list.push(solid); else grid.set(key, [solid]);
+      }
+    }
+  }
+  function fileFixed() {
+    fixed.clear();
+    for (const list of [sites.bases, sites.ruins, sites.crossings]) {
+      for (const site of list) for (const solid of site.solids) file(fixed, solid);
+    }
+    sites.assets.forEach((site, i) => {
+      if (!site) return;
+      const wrecked = ((assetsMark >> i) & 1) === 1;
+      for (const solid of (wrecked ? sites.wreckOf(i) : site).solids) file(fixed, solid);
+    });
+  }
+  fileFixed();
+
+  // ---- towns and trees: worked out a piece of ground at a time, kept while there is room
+  const built = new Map(), builtChunks = new Set();
+  const grown = new Map(), grownTiles = new Set();
+  const batch = makeBatch(TREE_BATCH);
+  let chunkRuins = false;
+  function addBuilding(rec, i) {
+    const key = lotKey(rec.x_[i], rec.z_[i]);
+    const from = scratch.length = 0;
+    hullSolids(rec, i, scratch, chunkRuins && ruined.has(key), null);
+    const own = { lot: key, x: rec.x_[i], y: rec.y[i], z: rec.z_[i], kind: rec.kind[i] };
+    for (let k = from; k < scratch.length; k++) { scratch[k].own = own; file(built, scratch[k]); }
+  }
+  const scratch = [];
+  function needChunk(ci, cj) {
+    const key = cellKey(ci, cj);
+    if (builtChunks.has(key)) return;
+    builtChunks.add(key);
+    chunkRuins = ruined.size > 0;
+    town.buildingsIn(ci * CHUNK_M, cj * CHUNK_M, (ci + 1) * CHUNK_M, (cj + 1) * CHUNK_M, addBuilding);
+  }
+  /** Has the buildings that could reach into the box worked out. */
+  function needBuildings(x0, z0, x1, z1) {
+    if (!town) return;
+    // (room is made before the asking, never in the middle of it)
+    if (builtChunks.size >= MOST_CHUNKS) { built.clear(); builtChunks.clear(); }
+    const i1 = Math.floor((x1 + BUILDING_REACH_M) / CHUNK_M), j1 = Math.floor((z1 + BUILDING_REACH_M) / CHUNK_M);
+    for (let j = Math.floor((z0 - BUILDING_REACH_M) / CHUNK_M); j <= j1; j++) {
+      for (let i = Math.floor((x0 - BUILDING_REACH_M) / CHUNK_M); i <= i1; i++) needChunk(i, j);
+    }
+  }
+  function needTile(ci, cj) {
+    const key = cellKey(ci, cj);
+    if (grownTiles.has(key)) return;
+    grownTiles.add(key);
+    plants.nearTrees(ci, cj, 0, batch);
+    for (let i = 0; i < batch.n; i++) {
+      const kind = batch.kind[i], h = batch.h[i], x = batch.x[i], z = batch.z[i], y = batch.y[i] + TREE_SUNK_M;
+      const own = { tree: lotKey(x, z), x, y, z };
+      const stem = roundSolid(x, z, Math.max(STEM_LEAST_M, TREE_STEM[kind] * h), y - 1, y + TREE_CROWN_FOOT[kind] * h, 'a tree', TRUNK);
+      const crown = roundSolid(x, z, TREE_REACH[kind] * batch.wide[i] * h, y + TREE_CROWN_FOOT[kind] * h, y + TREE_TOP * h, 'a tree', CROWN);
+      stem.own = crown.own = own;
+      file(grown, stem); file(grown, crown);
+    }
+  }
+  function needTrees(x0, z0, x1, z1) {
+    if (grownTiles.size >= MOST_TREE_TILES) { grown.clear(); grownTiles.clear(); }
+    const i1 = Math.floor((x1 + TREE_REACH_M) / TILE_M), j1 = Math.floor((z1 + TREE_REACH_M) / TILE_M);
+    for (let j = Math.floor((z0 - TREE_REACH_M) / TILE_M); j <= j1; j++) {
+      for (let i = Math.floor((x0 - TREE_REACH_M) / TILE_M); i <= i1; i++) needTile(i, j);
+    }
+  }
+
+  /** Brings the world to the state it is asked about: what has burnt, fallen or been destroyed there. */
+  function meet(state) {
+    const ruins = state ? state.ruins : null, down = state ? state.felled : null;
+    const rm = ruins ? ruins.mark : 0, fm = down ? down.mark : 0;
+    if (rm !== ruinsMark) {
+      ruinsMark = rm;
+      ruined.clear();
+      if (ruins) for (let i = 0; i < ruins.list.length; i++) ruined.add(ruins.list[i].lot);
+      built.clear(); builtChunks.clear();
+    }
+    if (fm !== felledMark) {
+      felledMark = fm;
+      felled.clear();
+      if (down) for (let i = 0; i < down.list.length; i++) felled.add(down.list[i].tree);
+      grown.clear(); grownTiles.clear();
+    }
+    let mark = 0;
+    if (state) {
+      for (let k = 0; k < state.assets.length; k++) {
+        if (state.assets[k].hp > 0) continue;
+        for (let i = 0; i < assets.length; i++) if (assets[i].id === state.assets[k].id) mark |= 1 << i;
+      }
+    }
+    if (mark !== assetsMark) { assetsMark = mark; fileFixed(); }
+  }
+
+  let stamp = 0;
+  function collect(grid, x0, z0, x1, z1, x, z, r, out) {
+    const i1 = Math.floor(x1 / CELL_M), j1 = Math.floor(z1 / CELL_M);
+    for (let j = Math.floor(z0 / CELL_M); j <= j1; j++) {
+      for (let i = Math.floor(x0 / CELL_M); i <= i1; i++) {
+        const list = grid.get(cellKey(i, j));
+        if (!list) continue;
+        for (let k = 0; k < list.length; k++) {
+          const s = list[k];
+          if (s.when === stamp) continue;
+          s.when = stamp;
+          const dx = s.x - x, dz = s.z - z, reach = s.r + r;
+          if (dx * dx + dz * dz <= reach * reach) out.push(s);
+        }
+      }
+    }
+  }
+  /** True where a television tower may stand near: the one thing in a town taller than TOWN_TOP_M. */
+  function mastNear(x, z, r) {
+    for (let i = 0; i < landmarks.length; i++) {
+      const l = landmarks[i];
+      if (l.kind === 'mast' && Math.abs(l.x - x) < MAST_REACH_M + r && Math.abs(l.z - z) < MAST_REACH_M + r) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Every solid that reaches into the circle of radius r about (x, z), into `out` (emptied first). trees: single
+   * trees too (their stems and crowns); woods are asked for with woodTopAt. state: the simulation's, or null for
+   * the world as it stood before anything burnt.
+   */
+  function near(state, x, z, r, out, trees = false) {
+    meet(state);
+    out.length = 0;
+    stamp++;
+    collect(fixed, x - r, z - r, x + r, z + r, x, z, r, out);
+    if (town) {
+      needBuildings(x - r, z - r, x + r, z + r);
+      collect(built, x - r, z - r, x + r, z + r, x, z, r, out);
+    }
+    if (trees) {
+      needTrees(x - r, z - r, x + r, z + r);
+      collect(grown, x - r, z - r, x + r, z + r, x, z, r, out);
+    }
+    return out;
+  }
+
+  /** How tall a wood's canopy stands over the ground at a point: 0 where there is no wood. */
+  function woodTopAt(x, z) {
+    if (map.coverAt(COVER.trees, x, z) < 0.1) return 0;
+    return plants.inWood(x, z) ? plants.woodTopAt(x, z) : 0;
+  }
+
+  const found = [];
+  /**
+   * The top (world metres) of the tallest wall, mast or span that reaches into the circle, or -Infinity when
+   * nothing does. aglM: how high over the ground the asker flies: what cannot reach that high is not looked up.
+   */
+  function topIn(state, x, z, r, aglM = 0) {
+    if (aglM > TALLEST_M) return -Infinity;
+    meet(state);
+    found.length = 0;
+    stamp++;
+    collect(fixed, x - r, z - r, x + r, z + r, x, z, r, found);
+    if (town && (aglM < TOWN_TOP_M || mastNear(x, z, r))) {
+      needBuildings(x - r, z - r, x + r, z + r);
+      collect(built, x - r, z - r, x + r, z + r, x, z, r, found);
+    }
+    let top = -Infinity;
+    for (let i = 0; i < found.length; i++) if (found[i].y1 > top) top = found[i].y1;
+    return top;
+  }
+
+  const hit = { t: 1, solid: null };
+  /**
+   * Where the straight line from a to b first meets a wall: { t: the share of the way, solid }, or null when the
+   * way is clear. Trees do not count: a bullet goes through leaves, and a seeker sees through them. The line is
+   * walked square by square, and the towns are only asked where it runs low enough to meet them.
+   */
+  function firstHit(state, ax, ay, az, bx, by, bz) {
+    meet(state);
+    const dx = bx - ax, dz = bz - az, dy = by - ay;
+    const length = Math.hypot(dx, dz);
+    hit.t = 2; hit.solid = null;
+    stamp++;
+    let i = Math.floor(ax / CELL_M), j = Math.floor(az / CELL_M);
+    const iEnd = Math.floor(bx / CELL_M), jEnd = Math.floor(bz / CELL_M);
+    const si = dx > 0 ? 1 : -1, sj = dz > 0 ? 1 : -1;
+    const ti = Math.abs(dx) > 1e-9 ? CELL_M / Math.abs(dx) : Infinity, tj = Math.abs(dz) > 1e-9 ? CELL_M / Math.abs(dz) : Infinity;
+    let nextI = Math.abs(dx) > 1e-9 ? ((i + (dx > 0 ? 1 : 0)) * CELL_M - ax) / dx : Infinity;
+    let nextJ = Math.abs(dz) > 1e-9 ? ((j + (dz > 0 ? 1 : 0)) * CELL_M - az) / dz : Infinity;
+    let t = 0;
+    for (let guard = Math.ceil(length / CELL_M) * 2 + 4; guard > 0; guard--) {
+      const tOut = Math.min(nextI, nextJ, 1);
+      const key = cellKey(i, j);
+      let list = fixed.get(key);
+      for (let pass = 0; pass < 2; pass++) {
+        if (pass === 1) {
+          list = null;
+          if (!town) break;
+          // the line's lowest point over this square against the ground under its middle
+          const low = Math.min(ay + dy * t, ay + dy * tOut);
+          const cx = (i + 0.5) * CELL_M, cz = (j + 0.5) * CELL_M;
+          const agl = low - map.heightAt(cx, cz);
+          if (agl > TALLEST_M || (agl > TOWN_TOP_M && !mastNear(cx, cz, CELL_M))) break;
+          if (map.coverAt(COVER.built, cx, cz) < 0.02 && !mastNear(cx, cz, CELL_M)) break;
+          needBuildings(i * CELL_M, j * CELL_M, (i + 1) * CELL_M, (j + 1) * CELL_M);
+          list = built.get(key);
+        }
+        if (!list) continue;
+        for (let k = 0; k < list.length; k++) {
+          const s = list[k];
+          if (s.when === stamp) continue;
+          s.when = stamp;
+          const at = lineEnters(s, ax, ay, az, bx, by, bz);
+          if (at >= 0 && at < hit.t) { hit.t = at; hit.solid = s; }
+        }
+      }
+      // a hit in this square or an earlier one is the first: later squares only hold later hits
+      if (hit.solid && hit.t <= tOut) return hit;
+      if (tOut >= 1 || (i === iEnd && j === jEnd)) break;
+      t = tOut;
+      if (nextI < nextJ) { i += si; nextI += ti; } else { j += sj; nextJ += tj; }
+    }
+    return hit.solid ? hit : null;
+  }
+
+  /** The solids of the building on a lot (its key: lotKey of its middle), for the test that holds the picture to them. */
+  function lotSolids(state, x, z, out) {
+    near(state, x, z, BUILDING_REACH_M, out);
+    const key = lotKey(x, z);
+    let n = 0;
+    for (let i = 0; i < out.length; i++) if (out[i].own && out[i].own.lot === key) out[n++] = out[i];
+    out.length = n;
+    return out;
+  }
+
+  return { map, ground, streets, town, plants, sites, keepOut, onSite, near, topIn, firstHit, woodTopAt, lotSolids, KIND };
+}
+
+const worlds = new WeakMap();
+/** The simulation's own world of a map: made the first time it is asked for, and never the picture's. */
+export function worldOf(map) {
+  let world = worlds.get(map);
+  if (!world) { world = createWorld(map); worlds.set(map, world); }
+  return world;
+}

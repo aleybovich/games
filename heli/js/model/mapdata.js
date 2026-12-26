@@ -17,7 +17,8 @@ function channel(pixels, offset) {
 
 /**
  * createMapData({ height, cover1, cover2, aux }, lines) -> the map. Each picture is an RGBA Uint8 array of the grid;
- * lines is data/lines.json as loaded (left out: a map without roads). map.roads is model/roads.js: createRoads.
+ * lines is data/lines.json as loaded (left out: a map without roads). map.roads is model/roads.js: createRoads;
+ * map.lines is kept for whoever lays the towns' streets out of them (model/world.js).
  */
 export function createMapData(pictures, lines = null) {
   const { height, cover1, cover2, aux } = pictures;
@@ -74,5 +75,5 @@ export function createMapData(pictures, lines = null) {
     return true;
   }
 
-  return { h, layers, shoreDepth, pictures, roads: createRoads(lines), heightAt, coverAt, isWater, isOccupied, lineOfSight };
+  return { h, layers, shoreDepth, pictures, lines, roads: createRoads(lines), heightAt, coverAt, isWater, isOccupied, lineOfSight };
 }

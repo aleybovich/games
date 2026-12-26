@@ -6,13 +6,12 @@
 // Things do not pop in or out: the shader shrinks each one into the ground toward the end of its layer's range.
 import { THREE } from './three.js';
 import { gfx } from './gfx.js';
-import { textures } from './textures.js';
 import { TILE_M } from '../model/pattern.js';
 import { makeSceneryMaterial } from './scenery-shader.js';
 import { treeGeometry, farTreeGeometry, TREE_FAR_COLOR, TREE_HALF_WIDTH } from './scenery-geo.js';
 import { buildingGeometries, farBoxGeometry } from './scenery-town.js';
 import { createPlanter, makeBatch } from './scenery-plant.js';
-import { buildBase, buildAsset, buildRuins, planCrossings } from './scenery-sites.js';
+import { drawSite } from './scenery-sites.js';
 import { shadowArea, shadesArea } from './shadow.js';
 
 // ranges in metres from the eye; wood steps are how far apart trees stand inside a wood, near and far form
@@ -48,7 +47,7 @@ const stats = { trees: 0, buildings: 0, drawCalls: 0, triangles: 0, siteTriangle
 const counts = new Int32Array(MOST_KINDS), cursors = new Int32Array(MOST_KINDS);
 const current = new Array(MOST_KINDS).fill(null);
 let lastX = Infinity, lastZ = Infinity;
-let bridgesToBuild = [];              // scenery-sites.js: planCrossings, less the ones already built
+let bridgesToBuild = [];              // the layouts of the plain bridges (model/sites.js), less the ones already built
 const castAt = { live: false, x: 0, z: 0 };     // where the circle of ground with shadows was when the casters were last picked
 let baseSites = [], assetSites = [], ruinSites = null;
 const now = () => performance.now();
@@ -323,7 +322,7 @@ function buildBridge(x, z) {
   for (let i = 0; i < bridgesToBuild.length; i++) {
     const plan = bridgesToBuild[i];
     if (Math.hypot(plan.x - x, plan.z - z) > plan.rangeM) continue;
-    const site = plan.build();
+    const site = drawSite(map, plan);
     for (const mesh of site.solid) gfx.scene.add(mesh);
     sites.push(site);
     bridgesToBuild.splice(i, 1);
@@ -355,10 +354,7 @@ function addSites(list) {
     if (site.lamps) gfx.scene.add(site.lamps);
     sites.push(site);
   }
-  const circles = [];
-  for (const site of sites) circles.push(...site.keepOut);
-  planter.setKeepOut(circles);
-  replant();
+  lastX = Infinity;
 }
 
 // ---- the contract
@@ -371,11 +367,13 @@ export function initScenery(mapData, quality, streets) {
   map = mapData;
   spec = QUALITY[quality] || QUALITY.high;
   batch = makeBatch(BATCH_CAPACITY);
-  planter = createPlanter(map, textures.noise.image.data, streets);
+  planter = createPlanter(map, streets);
   buildLayers();
-  ruinSites = buildRuins(map);
+  // what stands where is the world's (model/world.js): its layouts are drawn here, and the ground they keep clear
+  // was the planter's from the start
+  ruinSites = planter.world.sites.ruins.map(layout => drawSite(map, layout));
   addSites(ruinSites);
-  bridgesToBuild = planCrossings(map);
+  bridgesToBuild = planter.world.sites.crossings.slice();
 }
 
 /**
@@ -404,17 +402,27 @@ export function updateScenery(eyeX, eyeY, eyeZ) {
   return queue.length + built;
 }
 
-/** bases: [{ id, name, kind: 'airbase' | 'farp', x, y, z, headingDeg }]. Builds each once; calling again replaces them. */
-export function setBases(bases) {
+/** Stands the bases the world has (model/places.js: BASES, laid out by model/sites.js). Calling again replaces them. */
+export function setBases() {
   clearSites(baseSites);
-  baseSites = bases.map(base => buildBase(map, base));
+  baseSites = planter.world.sites.bases.map(layout => drawSite(map, layout));
   addSites(baseSites);
 }
 
-/** assets: [{ id, kind: 'port' | 'bridge' | 'power', x, z }]. A landmark at each; calling again replaces them. */
-export function setAssets(assets) {
+/**
+ * Stands the landmarks the world has (model/places.js: ASSETS). lost: the ids of the ones the drones have
+ * destroyed, which are drawn as what is left of them. Calling again replaces them.
+ */
+export function setAssets(lost = []) {
   clearSites(assetSites);
-  assetSites = assets.map(asset => buildAsset(map, asset)).filter(Boolean);
+  const world = planter.world;
+  assetSites = [];
+  world.sites.assets.forEach((layout, i) => {
+    if (!layout) return;
+    const site = drawSite(map, lost.includes(layout.assetId) ? world.sites.wreckOf(i) : layout);
+    site.assetId = layout.assetId;
+    assetSites.push(site);
+  });
   addSites(assetSites);
 }
 
