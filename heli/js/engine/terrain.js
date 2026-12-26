@@ -30,6 +30,7 @@ const LAMP_KERB_M = 4.2;               // and this far from the street's middle 
 const LAMP_GLOW_M2 = 8.1, LAMP_LIGHT_M2 = 6.5;    // a lamp's pool of light: its size, and how much light is in it
 const LAMPS_LIT = 180;                 // of 256 lamps, this many burn
 const STREET_TURNS = TURN_COS_SIN.map(([cos, sin]) => `vec2(${cos},${sin})`).join(',');
+const groundPlants = { value: new THREE.Vector2(1, 1600) };    // the shader's uPlants
 const groundDetail = { value: 1 };     // the shader's uDetail, shared by every ring
 let levelSpec = null;
 const float = v => (Number.isInteger(v) ? v.toFixed(1) : String(v));
@@ -70,6 +71,7 @@ uniform sampler2D tCover1,tCover2,tAux,tNormal,tNoise,tHash,tDetail;
 uniform sampler2D tTurns;   // which way each quarter's streets run: model/streets.js turnBytes, read by whole-number address
 uniform highp usampler2D tRoadCells;
 uniform highp sampler2D tRoadList;
+uniform vec2 uPlants;    // the Plants setting (setGroundPlants): x: 1 with the designer's plants, 0 plain; y: how far off the last trees are drawn, metres
 uniform float uDetail;   // 1: everything; 0: the lite ground (setGroundDetail)
 uniform vec4 uInner;     // the finer ring's kept square: centre x, z, half size (negative: none)
 uniform vec4 uOuter;     // this ring's kept square
@@ -301,6 +303,11 @@ void main(){
   vec3 canopy=mix(lin(vec3(0.20,0.33,0.15)),lin(vec3(0.31,0.42,0.18)),n3.g)*(0.70+0.6*n4.r);
   float forest=smoothstep(0.30,0.52,c1.g+(n2.g-0.5)*0.45);
   float wood=max(forest,belt);
+  // under drawn trees whose crowns touch the ground is in their shade; beyond the last of them the paint is the crowns themselves
+  float drawn=uPlants.x*(1.0-smoothstep(uPlants.y*0.80,uPlants.y,dist));
+  canopy=mix(canopy,mix(lin(vec3(0.17,0.23,0.09)),lin(vec3(0.24,0.31,0.13)),n3.g)*(0.75+0.5*n4.r),drawn*forest);
+  // (the paint of the crowns is their own colour, seen with the shade between them)
+  canopy=mix(canopy,mix(lin(vec3(0.23,0.31,0.14)),lin(vec3(0.29,0.37,0.17)),n3.g)*(0.80+0.4*n4.r),(uPlants.x-drawn)*forest);
   land=mix(land,canopy*mix(1.0,0.8,belt),wood);
 
   // reeds and marsh, sand
@@ -533,7 +540,7 @@ export function initTerrain(map, quality, streets = null) {
   const roads = roadTextures(map.roads);
   initWater();
   const shared = {
-    tRoadCells: { value: roads.cells }, tRoadList: { value: roads.list }, uDetail: groundDetail, tTurns: { value: turnTexture(streets) },
+    tRoadCells: { value: roads.cells }, tRoadList: { value: roads.list }, uDetail: groundDetail, uPlants: groundPlants, tTurns: { value: turnTexture(streets) },
     tHeight: { value: mapTexture(pictures.height, GRID_W, GRID_H, false) },
     tCover1: { value: mapTexture(pictures.cover1, GRID_W, GRID_H, true) },
     tCover2: { value: mapTexture(pictures.cover2, GRID_W, GRID_H, true) },
@@ -562,6 +569,11 @@ export function initTerrain(map, quality, streets = null) {
  */
 export function setGroundDetail(level) {
   groundDetail.value = level > 0 ? 1 : 0;
+}
+
+/** What the ground is painted for: the designer's plants (true: shade under the woods, fields in their crops' colours) out to farM, or the plain ones. */
+export function setGroundPlants(detailed, farM) {
+  groundPlants.value.set(detailed ? 1 : 0, farM);
 }
 
 /** Centres every ring on the camera, each snapped to its own grid so the ground never swims. */

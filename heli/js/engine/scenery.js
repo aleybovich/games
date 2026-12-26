@@ -25,17 +25,19 @@ import { shapeGeometry, shapeLook, SHAPE_COUNT } from './scenery-parts.js';
 import { createPlanter, makeBatch } from './scenery-plant.js';
 import { drawSite } from './scenery-sites.js';
 import { shadowArea, shadesArea } from './shadow.js';
-import { makeFloraMaterial, treeGeometries, treeHulls, treeSlot, treeVariant, makeRing, updateRing, switchRing } from './scenery-flora.js';
+import { makeFloraMaterial, treeGeometries, treeHulls, crownLump, treeSlot, treeVariant, makeRing, updateRing, switchRing } from './scenery-flora.js';
+import { setGroundPlants } from './terrain.js';
 import { TREE_KINDS as FLORA_KINDS, TREE_HALF_WIDTH as FLORA_HALF_WIDTH, TREE_LEAF_COLOUR } from '../model/trees.js';
 
 // ranges in metres from the eye; the wood step is how far apart the clumps of a wood's far form stand. spareM: the
 // trees a wood can spare from far away (model/plants.js: three in five of those among trees) are drawn only this near,
 // which is where the helicopter can meet one within a few seconds; 0 draws them as far as the others.
 // The designer's trees: fineM, their fine parts are drawn this near the eye; bodyM, their distant form (the body)
-// this near; from there to nearM each tree is its far form, and beyond nearM a wood is clumps as it always was.
+// this near; from there to nearM each tree is its hull (a spare one its lump), and beyond nearM a wood is clumps, on a
+// grid of clumpStepM of their own: closer than the plain trees' and wide enough to close up.
 const QUALITY = {
-  high: { closeM: 190, nearM: 900, farM: 3000, townM: 1200, skylineM: 5200, farWoodStepM: 28, spareM: 0, fineM: 110, bodyM: 400 },
-  low: { closeM: 0, nearM: 500, farM: 1600, townM: 700, skylineM: 2600, farWoodStepM: 38, spareM: 250, fineM: 80, bodyM: 250 },
+  high: { closeM: 190, nearM: 900, farM: 3000, townM: 1200, skylineM: 5200, farWoodStepM: 28, spareM: 0, fineM: 110, bodyM: 400, clumpStepM: 26 },
+  low: { closeM: 0, nearM: 500, farM: 1600, townM: 700, skylineM: 2600, farWoodStepM: 38, spareM: 250, fineM: 80, bodyM: 250, clumpStepM: 27 },
 };
 const FADE_FROM = 0.85;               // a layer's things shrink away over the last 15% of its range
 const HANDOVER_FROM = 0.80, HANDOVER_TO = 0.93;   // the coarser form grows in over this stretch of the finer one's range
@@ -72,6 +74,9 @@ const ALL_ROUND_M = 30;               // and every tree this near, wherever the 
 const SHADE_BACK = 0.14;              // a hull throws its tree's shadow from this share of the tree's width behind itself
 const TILE_TREES = 1600;              // no tile has more trees than this
 const TINT_SHARE = 0.5, TINT_LEAST = 0.82, TINT_MOST = 1.18;    // how much of a tree's own shade the designer's colours take
+const KIND_TINT = [[1, 1, 1], [0.92, 0.95, 0.92], [1.70, 0.92, 0.42], [1, 1, 1], [1, 1, 1], [1, 1, 1]];    // a kind's colours against the designer's: a spruce's teal is drawn as a dark green
+const FAR_WOOD_TONE = 0.72;            // a clump of far-off wood is its crowns and the shade between them
+const LUMP_TONE = 1.25;                // a spare tree's lump: the kind's mean leaf, times this at its top
 const FAR_TONE = 1.0;                 // the far form's colour: the kind's mean leaf, times this
 const FLORA_TONE = 1.0;               // the designer's colours as they are
 
@@ -230,17 +235,18 @@ const gentle = c => Math.min(TINT_MOST, Math.max(TINT_LEAST, 1 + (c - 1) * TINT_
 
 /**
  * Turns the batch of trees into instances of the designer's kinds: one pooled mesh for each kind present (pools:
- * one a kind, each tree as it stands). far: the far form instead, one mesh for all, each as wide as its kind's
- * crown and in its kind's mean colour.
+ * one a kind, each tree as it stands; after them one for the lumps that a wood's spare trees are drawn as, in this
+ * layer, a third as many triangles as a hull). far: the far form instead, one mesh for all. A lump and a far form are as wide
+ * as their kind's crown and in its mean colour.
  */
 function fillFlora(tile, pools, far) {
-  const n = batch.n;
+  const n = batch.n, meshes = far ? 1 : FLORA_KINDS + 1;
   if (n === 0) return;
-  counts.fill(0, 0, FLORA_KINDS);
-  for (let i = 0; i < n; i++) counts[far ? 0 : batch.kind[i]]++;
+  counts.fill(0, 0, meshes);
+  for (let i = 0; i < n; i++) counts[far ? 0 : batch.spare[i] ? FLORA_KINDS : batch.kind[i]]++;
   const size = tile.layer.tileM;
   const mx = (tile.cx + 0.5) * size, mz = (tile.cz + 0.5) * size, my = map.heightAt(mx, mz);
-  for (let k = 0; k < (far ? 1 : FLORA_KINDS); k++) {
+  for (let k = 0; k < meshes; k++) {
     current[k] = null;
     cursors[k] = 0;
     if (counts[k] === 0) continue;
@@ -254,23 +260,23 @@ function fillFlora(tile, pools, far) {
     tile.triangles += counts[k] * pool.triangles;
   }
   for (let i = 0; i < n; i++) {
-    const kind = batch.kind[i], k = far ? 0 : kind;
+    const kind = batch.kind[i], k = far ? 0 : batch.spare[i] ? FLORA_KINDS : kind, lump = far || k === FLORA_KINDS;
     const mesh = current[k];
     const at = cursors[k]++;
     const m = mesh.instanceMatrix.array, c = mesh.instanceColor.array;
-    const sy = batch.h[i], sx = batch.wide[i] * sy * (far ? FLORA_HALF_WIDTH[kind] : 1);
+    const sy = batch.h[i], sx = batch.wide[i] * sy * (lump ? FLORA_HALF_WIDTH[kind] : 1);
     const cos = Math.cos(batch.turn[i]), sin = Math.sin(batch.turn[i]);
     const o = at * 16;
     m[o] = cos * sx; m[o + 1] = 0; m[o + 2] = -sin * sx; m[o + 3] = 0;
     m[o + 4] = 0; m[o + 5] = sy; m[o + 6] = 0; m[o + 7] = 0;
     m[o + 8] = sin * sx; m[o + 9] = 0; m[o + 10] = cos * sx; m[o + 11] = 0;
     m[o + 12] = batch.x[i] - mx; m[o + 13] = batch.y[i] - my; m[o + 14] = batch.z[i] - mz; m[o + 15] = 1;
-    const mean = TREE_LEAF_COLOUR[kind], tone = far ? FAR_TONE : 1;
-    c[at * 3] = gentle(batch.r[i]) * (far ? mean[0] * tone : 1);
-    c[at * 3 + 1] = gentle(batch.g[i]) * (far ? mean[1] * tone : 1);
-    c[at * 3 + 2] = gentle(batch.b[i]) * (far ? mean[2] * tone : 1);
+    const mean = TREE_LEAF_COLOUR[kind], tone = far ? (batch.wood[i] ? FAR_WOOD_TONE : FAR_TONE) : LUMP_TONE, tint = KIND_TINT[kind];
+    c[at * 3] = gentle(batch.r[i]) * tint[0] * (lump ? mean[0] * tone : 1);
+    c[at * 3 + 1] = gentle(batch.g[i]) * tint[1] * (lump ? mean[1] * tone : 1);
+    c[at * 3 + 2] = gentle(batch.b[i]) * tint[2] * (lump ? mean[2] * tone : 1);
   }
-  for (let k = 0; k < (far ? 1 : FLORA_KINDS); k++) {
+  for (let k = 0; k < meshes; k++) {
     const mesh = current[k];
     if (!mesh) continue;
     sendFilled(mesh.instanceMatrix, counts[k] * 16);
@@ -278,12 +284,11 @@ function fillFlora(tile, pools, far) {
   }
 }
 function fillMidFlora(tile) {
-  // (with the light scenery a wood's spare trees stand only as far as the rings reach, as they always did)
-  planter.nearTrees(tile.cx, tile.cz, batch, spec.spareM > 0);
+  planter.nearTrees(tile.cx, tile.cz, batch);
   fillFlora(tile, tile.layer.pools, false);
 }
 function fillFarFlora(tile) {
-  planter.farTrees(tile.cx * FAR_BLOCKS, tile.cz * FAR_BLOCKS, FAR_BLOCKS, spec.farWoodStepM, batch);
+  planter.farTrees(tile.cx * FAR_BLOCKS, tile.cz * FAR_BLOCKS, FAR_BLOCKS, spec.clumpStepM, batch);
   fillFlora(tile, tile.layer.pools, true);
 }
 
@@ -358,9 +363,9 @@ function fillTreeRing(ring, x, z) {
       for (let i = 0; i < trees.n; i++) {
         const dx = trees.x[i] - x, dz = trees.z[i] - z, d = Math.hypot(dx, dz);
         if (d > reach) continue;
-        const kind = trees.kind[i], sy = trees.h[i], sx = trees.wide[i] * sy;
+        const kind = trees.kind[i], tint = KIND_TINT[kind], sy = trees.h[i], sx = trees.wide[i] * sy;
         if (!view.all && d > ALL_ROUND_M && dx * view.x + dz * view.z < d * view.cos) continue;
-        ring.put(treeSlot(kind, treeVariant(kind, cx, cz)), trees.x[i], trees.y[i], trees.z[i], sx, sy, sx, trees.turn[i], gentle(trees.r[i]), gentle(trees.g[i]), gentle(trees.b[i]), 0);
+        ring.put(treeSlot(kind, treeVariant(kind, cx, cz)), trees.x[i], trees.y[i], trees.z[i], sx, sy, sx, trees.turn[i], gentle(trees.r[i]) * tint[0], gentle(trees.g[i]) * tint[1], gentle(trees.b[i]) * tint[2], 0);
       }
     }
   }
@@ -434,7 +439,7 @@ function buildFloraTrees() {
   const made = [];
   // (the hulls throw the shadows of all the trees, of those the rings draw as well: a shadow is no finer than a hull)
   const mid = makeFloraMaterial({ swayM: 0.010, tone: FLORA_TONE, fade: [bodyM * HANDOVER_FROM, bodyM * HANDOVER_TO, nearM * FADE_FROM, nearM], shadeNear: true, shadeBack: SHADE_BACK });
-  made.push(makeLayer('mid', TILE_M, nearM, treeHulls().map(geometry => makePool(geometry, mid, TILE_M)), fillMidFlora, true, true));
+  made.push(makeLayer('mid', TILE_M, nearM, [...treeHulls(), crownLump()].map(geometry => makePool(geometry, mid, TILE_M)), fillMidFlora, true, true));
   made.push(makeLayer('far', TILE_M * FAR_BLOCKS, farM, [makePool(farTreeGeometry(), farMaterial(), TILE_M * FAR_BLOCKS)], fillFarFlora, true, false));
   const body = makeFloraMaterial({ swayM: 0.010, tone: FLORA_TONE, fade: [-2, -1, bodyM * FADE_FROM, bodyM] });
   const fine = makeFloraMaterial({ swayM: 0.010, tone: FLORA_TONE, fine: [fineM * FINE_FROM, fineM] });
@@ -456,6 +461,7 @@ function useTrees() {
       layers.splice(layers.indexOf(layer), 1);
     }
   }
+  setGroundPlants(floraOn, spec.farM);
   if (floraOn) treeLayers = floraLayers || (floraLayers = buildFloraTrees());
   else treeLayers = plainLayers || (plainLayers = buildPlainTrees());
   layers.push(...treeLayers);

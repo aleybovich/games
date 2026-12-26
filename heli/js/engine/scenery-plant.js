@@ -10,7 +10,7 @@ import { cellHash } from '../model/pattern.js';
 import { KIND, SPEC } from '../model/town.js';
 import { RUIN_SHARE, shapeOfBuilding, mirroredBuilding, isModel } from '../model/town-hull.js';
 import { ownNumber, washOf, farColourOf, WASHES, SHAPES } from '../model/buildings.js';
-import { makeBatch, TREE, TREE_REACH, TREE_TOP, TREE_HALF_WIDTH } from '../model/plants.js';
+import { makeBatch, TREE, TREE_REACH, TREE_TOP, TREE_HALF_WIDTH, CLUMP_APART, CLUMP_CLOSED } from '../model/plants.js';
 import { createWorld, lotKey } from '../model/world.js';
 import { buildingColor, farPartColor, farGridOf, PLAIN_SIZE } from './scenery-town.js';
 import { SINK_STEP, SEED_STEP, GRID_STEP, FAR_FOOT_M } from './scenery-facade.js';
@@ -150,7 +150,7 @@ export function createPlanter(map, streets) {
   }
   /** The same land from far away over `blocks` x `blocks` tiles: every other belt tree, a wood as clumps. */
   function farTrees(cx, cz, blocks, woodStepM, batch, plain = false) {
-    plants.farTrees(cx, cz, blocks, woodStepM, batch);
+    plants.farTrees(cx, cz, blocks, woodStepM, batch, plain ? CLUMP_APART : CLUMP_CLOSED);
     if (felled.size) thin(batch);
     return plain ? asPlain(batch, true) : batch;
   }
