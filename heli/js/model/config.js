@@ -354,7 +354,18 @@ export const SOLID = {
   WARN_WORDS_S: 20,              // nor the same thing named in words sooner than this (the tone sounds each time)
   TREETOPS_M: 35,                // trees within this are clutter to a radar: its floor is counted from their tops
   TREETOPS_BELOW_AGL_M: 80,      // (asked only this low)
-  HEAVY_HIT_HP: 1,               // what a helicopter flying into a landmark costs it: one heavy hit, as a drone's
+  HEAVY_HIT_HP: 1,               // what a drone on its mark costs a landmark: one heavy hit
+  HEAVY_HIT_KG: 50,              // and the warhead that is: the helicopter's own fire on a landmark counts by weight,
+  OWN_KG: { s8: 3.6, shturm: 5.3, r60: 3, round: 0.05 },   // a rocket's, a missile's, one 12.7 mm round's
+  OWN_FIRE_M: { s8: 6, shturm: 7, r60: 5, round: 3 },      // and lights a fire this wide where it lands
+  CHECK_FIRE_AGAIN_S: 20,        // "Check fire!" is said again after this long without a hit on it
+  CRASH_HP_SHARE: 0.5,           // a helicopter flying into a landmark costs it this share of all it can take (rounded up),
+  CRASH_BLAST_M: 42,             // in an explosion this large,
+  CRASH_FIRE_M: 16,              // and leaves a fire this wide where it went in
+  HIT_FIRE_M: 12,                // a drone on its mark leaves one this wide
+  FIRE_JOIN_M: 20,               // a hit this close to a fire that still burns feeds it,
+  FIRE_MOST_M: 18,               // up to this width
+  FIRES_KEPT: 16,                // fires remembered (the oldest goes out when there are more)
   RUINS_KEPT: 60,                // burnt-out lots remembered (the oldest is rebuilt when there are more)
   FELLED_KEPT: 120,              // and felled trees
   SIGHT_M: 3000,                 // a wall hides what is behind it within this of the helicopter (see obstacles.js)

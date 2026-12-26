@@ -7,12 +7,20 @@ import { map, world, quietSim, findBuilding, runAt, odesa } from './solid-find.m
 import { airborne, addEnemy, run, ofType, idle } from './sim-helpers.mjs';
 import { stepSim, createSim } from '../../js/model/sim.js';
 import { killEntity } from '../../js/model/weapons.js';
-import { GROUND, HELI, SOLID, STEP_S, ROCKET } from '../../js/model/config.js';
-import { clearSight, blastSolids, ruinReachM, hitAsset } from '../../js/model/obstacles.js';
+import { GROUND, HELI, SOLID, STEP_S, ROCKET, LOAD } from '../../js/model/config.js';
+import { clamp } from '../../js/model/rng.js';
+import { clearSight, blastSolids, ruinReachM, hitAsset, solidLine } from '../../js/model/obstacles.js';
 import { createHistory, record, restore, poseAt } from '../../js/model/rewind.js';
 import { lotKey } from '../../js/model/world.js';
 import { KIND } from '../../js/model/town.js';
 
+const ROCKET_LOAD = LOAD.ROCKETS;
+/** A history with this one moment in it. */
+function recordOnce(state) {
+  const history = createHistory();
+  record(history, state);
+  return history;
+}
 const block = findBuilding(odesa, [KIND.slab], 5000, one => runAt(one, 300, 14));
 const from = block && runAt(block, 300, 14);
 const lot = block && block.solids[0].own.lot;
@@ -100,28 +108,117 @@ test('a warhead burns out the buildings within its reach, more of them the bigge
   assert.equal(off.ruins.list.length, 0, 'an air burst high over the roofs burns nothing');
 });
 
-test('flying into a landmark costs it a heavy hit, and a lost landmark stands as its wreck in the world', () => {
-  const state = quietSim();
-  const asset = state.assets.find(one => world.sites.assets[state.assets.indexOf(one)]);
+/** The power plant at Mykolaiv in a sortie that defends it, its tallest solid, and a clear level run at that from the south. */
+function atThePlant(mission = 'jets') {
+  const state = createSim(map, mission, { seed: 3, threats: 'off', fuel: 'off' });
+  state.mission.spawnIndex = 99;
+  const asset = state.assets.find(one => one.id === 'mykolaiv-power');
   const layout = world.sites.assets[state.assets.indexOf(asset)];
-  // its tallest solid: flown at from 200 m out, a little under its top
-  const tall = layout.solids.reduce((a, b) => (b.y1 > a.y1 ? b : a));
-  const heli = airborne(state, map, { x: tall.x, z: tall.z + 200, agl: 0, yaw: 0, speed: 40 });
-  heli.y = Math.max(tall.y1 - 6, tall.y0 + 8);
-  const hp = asset.hp;
-  const events = run(state, map, 8, input => { input.sy = 0.2; });
+  const tall = layout.solids.reduce((a, b) => (b.y1 - b.y0 > a.y1 - a.y0 && !b.round ? b : a), layout.solids.find(one => !one.round));
+  return { state, asset, layout, tall };
+}
+
+test('flying into a power plant: half of all it can take, a large explosion, a fire that lasts, and the debrief says both', () => {
+  const { state, asset, tall } = atThePlant();
+  assert.ok(state.mission.defended.includes(asset.id), 'the sortie defends it');
+  const y = Math.max(tall.y1 - 6, tall.y0 + 8);
+  const heli = airborne(state, map, { x: tall.x, z: tall.z + 260, agl: 0, yaw: 0, speed: 40 });
+  heli.y = y;
+  const full = asset.maxHp;
+  const events = run(state, map, 9, input => { input.sy = 0.2; input.lift = clamp((y - heli.y) / 4, -1, 1); });
   assert.equal(heli.alive, false, 'the helicopter is lost');
   assert.equal(heli.cause, 'solid');
-  assert.equal(asset.hp, hp - SOLID.HEAVY_HIT_HP, `${asset.name} took the hit`);
-  assert.ok(events.some(e => e.type === 'radio' && e.text.includes('Control')));
+  assert.equal(heli.causeAsset, asset.id);
+  assert.equal(asset.hp, full - Math.ceil(full / 2), `${asset.name} lost half of its ${full}`);
+  assert.ok(asset.hp < full - SOLID.HEAVY_HIT_HP, 'which is more than a drone costs it');
+  assert.equal(asset.by, 'crash');
+  // seen: an explosion larger than the helicopter's own, the map's mark, and a fire where it went in
+  const largest = Math.max(...ofType(events, 'explode').map(e => e.size));
+  assert.equal(largest, SOLID.CRASH_BLAST_M);
+  assert.equal(ofType(events, 'impact')[0].asset, asset.id);
+  assert.equal(state.fires.length, 1);
+  assert.ok(Math.hypot(state.fires[0].x - heli.x, state.fires[0].z - heli.z) < 1 && state.fires[0].size === SOLID.CRASH_FIRE_M, 'the fire is where it went in');
+  assert.ok(poseAt(recordOnce(state), state.t).fires.length === 1, 'and a replay shows it');
+  // said: Control on the radio, and the debrief's line
+  assert.ok(events.some(e => e.type === 'radio' && e.text === `Control: a helicopter has gone into ${asset.name}. It is burning.`));
+  assert.equal(solidLine(heli, state.assets), `You flew into ${heli.causeWhat}. It is burning.`);
+  assert.equal(state.mission.result, 'lost');
+  assert.equal(state.mission.reason, 'heli');
+
+  // into one that has already been hit: it is destroyed, stands as its wreck, and the debrief says that
+  const second = atThePlant();
+  hitAsset(second.state, asset.id, full - Math.ceil(full / 2));
+  const again = airborne(second.state, map, { x: tall.x, z: tall.z + 260, agl: 0, yaw: 0, speed: 40 });
+  again.y = y;
+  const more = run(second.state, map, 9, input => { input.sy = 0.2; input.lift = clamp((y - again.y) / 4, -1, 1); });
+  assert.equal(second.asset.hp, 0);
+  assert.equal(ofType(more, 'assetLost').length, 1);
+  assert.equal(solidLine(again, second.state.assets), `You flew into ${again.causeWhat}. It is destroyed.`);
+  assert.ok(more.some(e => e.type === 'radio' && e.text.endsWith('It is destroyed.')));
   // lost: the world answers for this state with the wreck's solids, and for a fresh one with the whole landmark
   const whole = world.near(quietSim(), asset.x, asset.z, 400, []).filter(s => s.own && s.own.asset === asset.id);
+  const wrecked = world.near(second.state, asset.x, asset.z, 400, []).filter(s => s.own && s.own.asset === asset.id);
   const topOf = list => Math.max(...list.map(s => s.y1));
-  hitAsset(state, asset.id, 99);
-  assert.equal(asset.hp, 0);
-  const wrecked = world.near(state, asset.x, asset.z, 400, []).filter(s => s.own && s.own.asset === asset.id);
   assert.ok(wrecked.length > 0 && whole.length > 0);
   assert.ok(topOf(wrecked) < topOf(whole) || wrecked.length < whole.length, 'what is left of it is less than what stood');
+});
+
+test('the helicopter\'s own fire on a power plant: every hit is seen and burns, "Check fire!" at the first, and it wears the plant down to nothing', () => {
+  const { state, asset, tall } = atThePlant();
+  const y = tall.y0 + (tall.y1 - tall.y0) * 0.5 + HELI.GEAR_HEIGHT_M;
+  const hover = () => {
+    const heli = airborne(state, map, { x: tall.x, z: tall.z + 420, agl: 0, yaw: 0, speed: 0 });
+    heli.y = Math.max(y, map.heightAt(heli.x, heli.z) + 12);
+    return heli;
+  };
+  const heli = hover();
+  const full = asset.hp;
+  // one salvo: explosions at the wall, a fire there, the call, and not yet a whole hit
+  const first = run(state, map, 3, (input, sim, i) => { if (i < 2) input.cmd.push('rockets'); input.lift = clamp((heli.y - state.heli.y) / 4, -1, 1); });
+  const fired = ROCKET_LOAD - heli.rockets;
+  assert.ok(fired >= 2, `rockets went (${fired})`);
+  const calls = first.filter(e => e.type === 'radio' && /^Check fire! You are hitting /.test(e.text));
+  assert.equal(calls.length, 1, 'the call came once');
+  assert.ok(calls[0].urgent);
+  assert.ok(ofType(first, 'explode').length >= fired, 'each rocket was seen to go off');
+  assert.ok(state.fires.length >= 1 && state.fires.every(fire => Math.hypot(fire.x - tall.x, fire.z - tall.z) < 200), 'and the plant burns where they hit');
+  assert.ok(Math.abs(asset.wear + (full - asset.hp) - fired * SOLID.OWN_KG.s8 / SOLID.HEAVY_HIT_KG) < 1e-9, 'the damage is the warheads\' weight at a drone\'s rate');
+  // the whole load, and the load again: hits by the weight, and in the end the plant is gone and the sortie with it
+  let events = [];
+  for (let k = 0; k < 6 && asset.hp > 0; k++) {
+    heli.rockets = ROCKET_LOAD;
+    events = events.concat(run(state, map, 14, input => { if (state.mission.result === '') input.cmd.push('rockets'); input.lift = clamp((heli.y - state.heli.y) / 4, -1, 1); }));
+    if (k === 0) assert.equal(full - asset.hp, Math.floor((fired + ROCKET_LOAD) * SOLID.OWN_KG.s8 / SOLID.HEAVY_HIT_KG), 'a whole load of rockets is some heavy hits, not none');
+  }
+  assert.equal(asset.hp, 0, 'enough of them destroy it');
+  assert.equal(asset.by, 'own');
+  assert.ok(events.some(e => e.type === 'radio' && /Your fire is wrecking/.test(e.text)), 'Control said so on the way');
+  assert.ok(ofType(events, 'impact').some(e => e.asset === asset.id), 'the map marked the hits');
+  assert.equal(ofType(events, 'assetLost').length, 1);
+  assert.equal(state.mission.result, 'lost', 'a sortie that defends it is lost');
+  assert.equal(state.mission.reason, 'asset');
+  assert.ok(state.fires.length <= SOLID.FIRES_KEPT);
+
+  // the gun: seen on the wall, the call, and a little wear for every round
+  const gun = atThePlant();
+  const gunner = airborne(gun.state, map, { x: tall.x, z: tall.z + 420, agl: 0, yaw: 0, speed: 0 });
+  gunner.y = Math.max(y, map.heightAt(gunner.x, gunner.z) + 12);
+  const burst = run(gun.state, map, 1.2, input => { input.fireGun = true; input.lift = clamp((gunner.y - gun.state.heli.y) / 4, -1, 1); });
+  assert.ok(ofType(burst, 'gun').some(e => e.hit && Math.hypot(e.tx - tall.x, e.tz - tall.z) < 200), 'the rounds were seen to strike it');
+  assert.equal(burst.filter(e => e.type === 'radio' && /^Check fire!/.test(e.text)).length, 1);
+  assert.ok(gun.asset.wear > 0 && gun.asset.wear < 0.2 && gun.asset.hp === full, `a burst wears it a little (${gun.asset.wear.toFixed(3)} of a hit)`);
+  assert.ok(gun.state.fires.length >= 1);
+
+  // a sortie that does not defend it goes on when it is gone; an enemy's warhead beside it still costs it nothing
+  const other = atThePlant('spotter');
+  assert.ok(!other.state.mission.defended.includes(asset.id));
+  blastSolids(other.state, map, tall.x, tall.y0 + 5, tall.z + tall.hz + 2, 5);
+  assert.equal(other.asset.wear, 0);
+  blastSolids(other.state, map, tall.x, tall.y0 + 5, tall.z + tall.hz + 2, 5, SOLID.HEAVY_HIT_KG * other.asset.hp, 6);
+  assert.equal(other.asset.hp, 0);
+  airborne(other.state, map, { x: tall.x + 3000, z: tall.z, agl: 300 });
+  run(other.state, map, 1);
+  assert.equal(other.state.mission.result, '');
 });
 
 test('what has burnt and fallen is in the state: a rewind takes it back, a replay shows it, the same sortie gives it twice', () => {

@@ -10,7 +10,7 @@ import { HALF_W_M, HALF_H_M } from './geo.js';
 import { clamp, lerp, angleDelta } from './rng.js';
 import { hurtHeli, headingOf } from './weapons.js';
 import { worldOf } from './world.js';
-import { heliContact, wreck, hitAsset, lookAhead, clearAgl, treetops, CRASH, STRIKE, BUMP } from './obstacles.js';
+import { heliContact, heliInto, lookAhead, clearAgl, treetops, CRASH, STRIKE, BUMP } from './obstacles.js';
 
 const TWO_PI = Math.PI * 2;
 const DEG = Math.PI / 180;
@@ -86,9 +86,7 @@ function meetSolids(state, map, dt) {
     heli.causeWhat = met.cause;
     const solid = met.solid;
     crash(state, map, 'solid', true);
-    if (wreck(state, solid, id => hitAsset(state, id, SOLID.HEAVY_HIT_HP)) === 'asset') {
-      state.events.push({ type: 'radio', from: 'control', text: 'Control: a helicopter has gone into ' + met.cause + '.' });
-    }
+    heliInto(state, solid);
     return true;
   }
   if (met.what === BUMP) {
@@ -181,7 +179,7 @@ function stepFalling(state, map, dt) {
   if (met.what === CRASH || met.what === BUMP) {
     const solid = met.solid;
     crash(state, map, heli.cause || 'shot down', true);
-    wreck(state, solid, id => hitAsset(state, id, SOLID.HEAVY_HIT_HP));
+    heliInto(state, solid);
     return;
   }
   if (heli.crashT > FLIGHT.FALL_MAX_S) crash(state, map, heli.cause || 'shot down', true);

@@ -134,7 +134,7 @@ function strikeHome(state, map, ent, spec, solid = null) {
   // the houses it came down among burn, whatever it was sent for
   if (spec.warheadKg > 0) blastSolids(state, map, ent.x, ent.y, ent.z, ruinReachM(spec.warheadKg));
   if (!asset || spec.warheadKg <= 0) return;
-  hitAsset(state, asset.id, SOLID.HEAVY_HIT_HP);
+  hitAsset(state, asset.id, SOLID.HEAVY_HIT_HP, 'enemy', ent.x, ent.y, ent.z);
   state.leaks += 1;
   for (let i = 0; i < state.groups.length; i++) if (state.groups[i].id === ent.group) state.groups[i].leaked += 1;
   state.events.push({ type: 'radio', from: 'control', text: 'Control: one got through to ' + asset.name + '.' });

@@ -237,10 +237,11 @@ const LOST_HELI = {
 function endLine(result, reason) {
   const sim = game.sim;
   if (result === 'won') return ['Mission complete', 'Everything done, and home on the pad.'];
-  if (reason === 'heli') return ['Helicopter lost', (sim && (solidLine(sim.heli) || LOST_HELI[sim.heli.cause])) || 'You were shot down.'];
+  if (reason === 'heli') return ['Helicopter lost', (sim && (solidLine(sim.heli, sim.assets) || LOST_HELI[sim.heli.cause])) || 'You were shot down.'];
   if (reason === 'fuel') return ['Out of fuel', 'The tanks ran dry away from a base.'];
   if (reason === 'asset') {
     const gone = sim && sim.assets.find(asset => asset.hp <= 0);
+    if (gone && gone.by === 'own') return ['Mission failed', 'Your own fire destroyed ' + gone.name + '.'];
     return ['Mission failed', (gone ? gone.name : 'A place you were defending') + ' was destroyed.'];
   }
   if (reason === 'assets') return ['The night is over', 'Three of the places you were guarding are gone.'];

@@ -7,7 +7,7 @@ import {
 } from './config.js';
 import { newShot } from './state.js';
 import { nextRandom, clamp, angleDelta, approach } from './rng.js';
-import { clearSight, wallOnWay, wreck, blastSolids } from './obstacles.js';
+import { clearSight, wallOnWay, wreck, blastSolids, ownFireOn } from './obstacles.js';
 
 const G_MS2 = 9.81;
 const BURST_S = 1 / GUNNERY.BURSTS_PER_S;
@@ -566,13 +566,19 @@ function gunEvent(state, tx, ty, tz, hit) {
   const z = heli.z - Math.cos(heli.yaw) * GUNNERY.MUZZLE_FORWARD_M;
   state.events.push({ type: 'gun', from: -1, x, y: heli.y - GUNNERY.MUZZLE_DOWN_M, z, tx, ty, tz, hit });
 }
+/** A burst that ended in a wall: seen there, and a landmark's wall is the worse for it. */
+function roundsInto(state, wall, rounds, x, y, z) {
+  const own = wall.solid && wall.solid.own;
+  gunEvent(state, x, y, z, Boolean(own && own.asset));
+  ownFireOn(state, wall.solid, rounds * SOLID.OWN_KG.round, x, y, z, SOLID.OWN_FIRE_M.round);
+}
 /** A burst at the tracked target: the turret's error and the spread decide how many rounds strike. */
 function aimedBurst(state, map, ent, rounds) {
   const heli = state.heli;
   // a wall between: the rounds go into it
   const wall = wallOnWay(state, map, heli.x, heli.y, heli.z, ent.x, ent.y, ent.z);
   if (wall) {
-    gunEvent(state, heli.x + (ent.x - heli.x) * wall.t, heli.y + (ent.y - heli.y) * wall.t, heli.z + (ent.z - heli.z) * wall.t, false);
+    roundsInto(state, wall, rounds, heli.x + (ent.x - heli.x) * wall.t, heli.y + (ent.y - heli.y) * wall.t, heli.z + (ent.z - heli.z) * wall.t);
     return;
   }
   const miss = Math.hypot(angleDelta(heli.turretYaw, lead.yaw), heli.turretPitch - lead.pitch);
@@ -630,7 +636,8 @@ function freeBurst(state, map, rounds) {
     reach = along - stride + stride * before / Math.max(1e-6, before + ground - y);
     break;
   }
-  gunEvent(state, heli.x + dirX * reach, heli.y + dirY * reach, heli.z + dirZ * reach, false);
+  if (wall && reach === wallAlong) roundsInto(state, wall, rounds, heli.x + dirX * reach, heli.y + dirY * reach, heli.z + dirZ * reach);
+  else gunEvent(state, heli.x + dirX * reach, heli.y + dirY * reach, heli.z + dirZ * reach, false);
 }
 function stepGun(state, map, input, dt) {
   const heli = state.heli;
@@ -821,7 +828,7 @@ function stepAtgm(state, map, shot, dt) {
   if (shot.y <= map.heightAt(shot.x, shot.z)) {
     endShot(state, shot, ATGM.BLAST_M, surfaceKind(map, shot.x, shot.z));
     blast(state, shot.x, shot.y, shot.z, ATGM.BLAST_M, spec.damage, 'atgm', null);
-    blastSolids(state, map, shot.x, shot.y, shot.z, SOLID.SHOT_RUIN_M);
+    blastSolids(state, map, shot.x, shot.y, shot.z, SOLID.SHOT_RUIN_M, SOLID.OWN_KG.shturm, SOLID.OWN_FIRE_M.shturm);
     return;
   }
   if (shot.t > spec.life) endShot(state, shot, MISSILE.MISS_POP_M, 'air');
@@ -855,7 +862,7 @@ function stepRocket(state, map, shot, dt) {
     shot.y = ground;
     endShot(state, shot, ROCKET.BLAST_M * 0.6, surfaceKind(map, shot.x, shot.z));
     blast(state, shot.x, shot.y, shot.z, ROCKET.BLAST_M, ROCKET.DAMAGE, 'rocket', null);
-    blastSolids(state, map, shot.x, shot.y, shot.z, SOLID.SHOT_RUIN_M);
+    blastSolids(state, map, shot.x, shot.y, shot.z, SOLID.SHOT_RUIN_M, SOLID.OWN_KG.s8, SOLID.OWN_FIRE_M.s8);
     return;
   }
   if (shot.t > ROCKET.LIFE_S) endShot(state, shot, 0, 'air');
@@ -950,7 +957,8 @@ function stepFlares(state, dt) {
 /** Everything in flight moves one step: our missiles and rockets, theirs, and the flares. */
 /**
  * A rocket or a missile that has flown into a wall this step ends there: it goes off against the wall, the
- * building burns out, and (the helicopter's own rockets and Shturm) what stands near takes the blast.
+ * building burns out, and (the helicopter's own rockets and Shturm) what stands near takes the blast. A landmark
+ * hit by the helicopter's own burns there and is worn down (model/obstacles.js: ownFireOn).
  */
 function meetWall(state, map, shot, fromX, fromY, fromZ) {
   const hit = wallOnWay(state, map, fromX, fromY, fromZ, shot.x, shot.y, shot.z);
@@ -969,6 +977,9 @@ function meetWall(state, map, shot, fromX, fromY, fromZ) {
     endShot(state, shot, MISSILE.MISS_POP_M, 'ground');
   }
   wreck(state, solid);
+  // the helicopter's own, on a landmark: it burns there and the kilograms count
+  const kg = SOLID.OWN_KG[shot.kind];
+  if (kg) ownFireOn(state, solid, kg, shot.x, shot.y, shot.z, SOLID.OWN_FIRE_M[shot.kind]);
 }
 export function stepShots(state, map, dt) {
   const shots = state.shots, heli = state.heli;

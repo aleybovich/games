@@ -39,7 +39,7 @@ export function createSim(map, missionId, options = {}) {
     state.bases.push({ id: base.id, name: base.name, kind: base.kind, x: base.x, y: map.heightAt(base.x, base.z), z: base.z, headingDeg: base.headingDeg, closedUntil: 0 });
   }
   for (const asset of ASSETS) {
-    state.assets.push({ id: asset.id, name: asset.name, kind: asset.kind, x: asset.x, y: map.heightAt(asset.x, asset.z), z: asset.z, hp: asset.hp, maxHp: asset.hp });
+    state.assets.push({ id: asset.id, name: asset.name, kind: asset.kind, x: asset.x, y: map.heightAt(asset.x, asset.z), z: asset.z, hp: asset.hp, maxHp: asset.hp, by: '', wear: 0, ownT: -1e9 });
   }
   const heli = state.heli;
   const home = baseById(state, mission.baseId);

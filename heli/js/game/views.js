@@ -13,6 +13,7 @@ const SMOKE_BELOW_HP = 55;
 const WASH_BELOW_AGL_M = 22;
 const RUIN_FLAMES_S = 120, RUIN_SMOKE_S = 420;   // a burnt-out building burns this long and smokes this long
 const RUIN_FIRES = 5, RUIN_SEEN_M = 6000;        // the newest few, within this of the eye
+const FIRE_FLAMES_S = 240, FIRE_SMOKE_S = 1200;  // a landmark that was hit burns this long and smokes this long (model: state.fires)
 const RUIN_FIRE_M = 8;                           // how wide such a fire is
 const BURN_SIZE_M = { depot: 9, tank: 4, tor: 4.5, pantsir: 4.5, boat: 2.5 };
 const PROP_LANDED = 1;
@@ -147,13 +148,26 @@ function smokeRuins(pose, dt, eye) {
   }
 }
 
+/** A landmark burns where it was hit, then smokes for a long while. */
+function smokeFires(pose, dt, eye) {
+  const list = pose.fires;
+  if (!list) return;
+  let lit = 0;
+  for (let i = list.length - 1; i >= 0 && lit < RUIN_FIRES; i--) {
+    const fire = list[i], age = pose.t - fire.t;
+    if (age < 0 || age > FIRE_SMOKE_S || Math.hypot(fire.x - eye.x, fire.z - eye.z) > RUIN_SEEN_M) continue;
+    lit++;
+    smoulderAt(fire.x, fire.y, fire.z, fire.size, 1 - 0.7 * age / FIRE_SMOKE_S, age < FIRE_FLAMES_S, dt);
+  }
+}
+
 export function updateViews(pose, dt, time) {
   stamp++;
   pose3.time = time;
   const moving = dt > 0;
   drawHero(pose.heli, dt, moving);
   const eye = gfx.camera.position;
-  if (moving) smokeRuins(pose, dt, eye);
+  if (moving) { smokeRuins(pose, dt, eye); smokeFires(pose, dt, eye); }
   for (const ent of pose.ents) drawEntity(ent, dt, eye, moving);
   for (const shot of pose.shots) drawShot(shot, dt);
   if (moving) trailShots(pose.shots, dt);

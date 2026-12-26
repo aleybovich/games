@@ -36,13 +36,16 @@ export function newHeli() {
     fuelWarned: false, ammoWarned: false, edgeWarned: false, blastWarned: false,
     // solid things (model/obstacles.js):
     //   causeWhat      what the helicopter flew into, when cause is 'solid' ('a nine-storey block').
+    //   causeAsset     the landmark that was, by its id, or ''.
+    //   treeFloor      the height the ground assist holds the helicopter above for the trees on its way (flight.js
+    //                  floorHeight), from the last look ahead; far below the ground when there are none.
     //   strikeT        seconds since the blades were last in leaves. strikeDmg: the hull that strike has yet to cost.
     //   bumpT          seconds since the wheels last met a roof.
     //   obstacle       what the flight path meets within three seconds, or ''. lookT, calledT: the clocks of that look and its call.
     //   canopy         how high the treetops stand over the ground under the helicopter, over a wood or beside
     //                  trees (0 in the open): air defence counts its floor from there.
     //   said, saidT    what the crew last called in words, and when (the tone sounds every time).
-    causeWhat: '', strikeT: 99, strikeDmg: 0, bumpT: 99, obstacle: '', lookT: 0, calledT: 99, canopy: 0, said: '', saidT: -99, treeFloor: -1e6,
+    causeWhat: '', causeAsset: '', strikeT: 99, strikeDmg: 0, bumpT: 99, obstacle: '', lookT: 0, calledT: 99, canopy: 0, said: '', saidT: -99, treeFloor: -1e6,
   };
 }
 
@@ -85,7 +88,7 @@ export function newState(seed = 1) {
     heli: newHeli(),
     ents: [], shots: [], flares: [],
     bases: [],          // { id, name, kind, x, y, z, headingDeg, closedUntil }
-    assets: [],         // { id, name, kind, x, z, hp, maxHp }
+    assets: [],         // { id, name, kind, x, z, hp, maxHp, by: what last cost it ('enemy' | 'crash' | 'own'), wear and ownT: see obstacles.js ownFireOn }
     mission: null,      // model/missions.js fills it: { id, phase, t, objectives: [{ text, done, failed }], result: '' | 'won' | 'lost', spawnIndex }
     score: 0, kills: {}, shotsFired: 0, hits: 0,
     radar: { sweepT: 0, cursor: 0, vectorT: 0 },   // cursor: which contact is looked at next; vectorT: seconds since control last spoke
@@ -99,5 +102,6 @@ export function newState(seed = 1) {
     // changes whenever the list does, so the world's solids and the scenery's tiles know when they are stale.
     ruins: { mark: 0, list: [] },     // lots burnt out: { lot (world.js: lotKey), x, y, z, h: what is left stands this high, t: when }
     felled: { mark: 0, list: [] },    // trees brought down: { tree, x, y, z }
+    fires: [],          // where a landmark was hit and burns (model/obstacles.js: lightFire): { x, y, z, size (m wide), t: when }
   };
 }

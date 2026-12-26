@@ -132,44 +132,116 @@ export function wreck(state, solid, strikeAsset = null) {
   return '';
 }
 
-/** The debrief's line for a helicopter lost to a solid thing, or '' when it was lost to something else. */
-export function solidLine(heli) {
+/**
+ * The debrief's line for a helicopter lost to a solid thing, or '' when it was lost to something else. With the
+ * state's assets it also says what became of a landmark flown into.
+ */
+export function solidLine(heli, assets = null) {
   if (heli.cause !== 'solid') return '';
-  return 'You flew into ' + (heli.causeWhat || 'something solid') + '.';
+  const line = 'You flew into ' + (heli.causeWhat || 'something solid') + '.';
+  const asset = heli.causeAsset && assets ? assets.find(one => one.id === heli.causeAsset) : null;
+  return asset ? line + (asset.hp > 0 ? ' It is burning.' : ' It is destroyed.') : line;
 }
 
-/**
- * A landmark takes a heavy hit (a drone on its mark, a helicopter flying into it): it loses `hp`, and says so.
- * Returns the asset, or null when the state has none by that id. The missions end the sortie when one is gone.
- */
-export function hitAsset(state, id, hp) {
-  for (let i = 0; i < state.assets.length; i++) {
-    const asset = state.assets[i];
-    if (asset.id !== id) continue;
-    const before = asset.hp;
-    asset.hp = Math.max(0, asset.hp - hp);
-    if (before > 0 && asset.hp <= 0) state.events.push({ type: 'assetLost', asset: id, x: asset.x, z: asset.z });
-    return asset;
-  }
+function assetOf(state, id) {
+  for (let i = 0; i < state.assets.length; i++) if (state.assets[i].id === id) return state.assets[i];
   return null;
+}
+/**
+ * A fire that lasts, where a landmark was hit (the scenery shows state.fires as it shows the burnt-out lots). A
+ * hit beside one that still burns feeds it; the oldest goes when there are more than SOLID.FIRES_KEPT.
+ */
+export function lightFire(state, x, y, z, size) {
+  const fires = state.fires;
+  for (let i = 0; i < fires.length; i++) {
+    const fire = fires[i];
+    if (Math.hypot(fire.x - x, fire.y - y, fire.z - z) > SOLID.FIRE_JOIN_M) continue;
+    fire.size = Math.min(SOLID.FIRE_MOST_M, Math.max(fire.size, size) + 0.5);
+    fire.t = state.t;
+    return;
+  }
+  fires.push({ x, y, z, size, t: state.t });
+  if (fires.length > SOLID.FIRES_KEPT) fires.shift();
+}
+/**
+ * A landmark takes a heavy hit: it loses `hp`, burns where it was hit (when the place is given), and says so when
+ * it is gone. by: 'enemy' (a drone on its mark), 'crash' (the helicopter flew into it) or 'own' (the helicopter's
+ * own fire); the debrief tells them apart. Returns the asset, or null when the state has none by that id. The
+ * missions end the sortie when one they defend is gone.
+ */
+export function hitAsset(state, id, hp, by = 'enemy', x = NaN, y = 0, z = 0, fireM = SOLID.HIT_FIRE_M) {
+  const asset = assetOf(state, id);
+  if (!asset) return null;
+  const before = asset.hp;
+  asset.hp = Math.max(0, asset.hp - hp);
+  if (before > asset.hp) asset.by = by;
+  if (x === x) lightFire(state, x, y, z, fireM);
+  if (before > 0 && asset.hp <= 0) state.events.push({ type: 'assetLost', asset: id, x: asset.x, z: asset.z });
+  return asset;
+}
+/**
+ * The helicopter has flown, or fallen, into a solid: a building burns out, a tree falls, and a landmark takes at
+ * least half of all it can take (model/config.js: CRASH_HP_SHARE), goes up in a large explosion and burns there.
+ * Control says what became of it.
+ */
+export function heliInto(state, solid) {
+  const heli = state.heli;
+  wreck(state, solid, id => {
+    const asset = assetOf(state, id);
+    if (!asset) return;
+    heli.causeAsset = id;
+    const was = asset.hp;
+    hitAsset(state, id, Math.ceil(asset.maxHp * SOLID.CRASH_HP_SHARE), 'crash', heli.x, heli.y - 1.5, heli.z, SOLID.CRASH_FIRE_M);
+    state.events.push({ type: 'explode', x: heli.x, y: heli.y, z: heli.z, size: SOLID.CRASH_BLAST_M, kind: 'ground' });
+    state.events.push({ type: 'impact', asset: id, x: heli.x, y: heli.y, z: heli.z });
+    if (was > 0) {
+      state.events.push({ type: 'radio', from: 'control', urgent: true, text: 'Control: a helicopter has gone into ' + asset.name + '. It is ' + (asset.hp > 0 ? 'burning.' : 'destroyed.') });
+    }
+  });
+}
+/**
+ * The helicopter's own fire on a landmark: `kg` of warhead went off on or beside `solid` at (x, y, z). It burns
+ * there, the crew is told at once, and the kilograms add up to heavy hits at the rate of a drone's warhead
+ * (SOLID.HEAVY_HIT_KG to the hit). Nothing when the solid is no landmark's. fireM: how wide a fire one such hit lights.
+ */
+export function ownFireOn(state, solid, kg, x, y, z, fireM) {
+  const asset = solid && solid.own && solid.own.asset ? assetOf(state, solid.own.asset) : null;
+  if (!asset || asset.hp <= 0) return;
+  if (state.t - asset.ownT > SOLID.CHECK_FIRE_AGAIN_S) {
+    state.events.push({ type: 'radio', from: 'control', urgent: true, text: 'Check fire! You are hitting ' + (solid.what || asset.name) + '!' });
+  }
+  asset.ownT = state.t;
+  lightFire(state, x, y, z, fireM);
+  asset.wear += kg / SOLID.HEAVY_HIT_KG;
+  while (asset.wear >= 1 && asset.hp > 0) {
+    asset.wear -= 1;
+    hitAsset(state, asset.id, SOLID.HEAVY_HIT_HP, 'own');
+    state.events.push({ type: 'impact', asset: asset.id, x, y, z });
+    if (asset.hp > 0) state.events.push({ type: 'radio', from: 'control', urgent: true, text: 'Control: cease fire! Your fire is wrecking ' + asset.name + '.' });
+  }
 }
 
 /**
  * A warhead went off at (x, y, z): every building with a wall within `reachM` of it burns out, and a tree that
- * close falls. (A landmark is not hurt here: what costs it is a drone on its mark, model/air-ai.js.)
+ * close falls. A landmark is not hurt by an enemy's warhead here (what costs it is a drone on its mark,
+ * model/air-ai.js); the helicopter's own is another matter: with `ownKg` and `fireM` given, a landmark that close
+ * takes it (ownFireOn), once however many of its parts are in reach.
  */
-export function blastSolids(state, map, x, y, z, reachM) {
+export function blastSolids(state, map, x, y, z, reachM, ownKg = 0, fireM = 0) {
   if (y - map.heightAt(x, z) > TALLEST_M + reachM) return;
   const world = worldOf(map);
   world.near(state, x, z, reachM, found, true);
   // (wreck changes the lists the world answers from, so what it found is gone over first)
-  let n = 0;
+  let n = 0, landmark = null;
   for (let i = 0; i < found.length; i++) {
     const s = found[i];
-    if (!s.own || s.own.asset || y > s.y1 + reachM || y < s.y0 - reachM) continue;
-    if (planDistance(s, x, z) <= (s.own.tree ? reachM * 0.5 : reachM)) struck[n++] = s;
+    if (!s.own || y > s.y1 + reachM || y < s.y0 - reachM) continue;
+    if (planDistance(s, x, z) > (s.own.tree ? reachM * 0.5 : reachM)) continue;
+    if (s.own.asset) landmark = landmark || s;
+    else struck[n++] = s;
   }
   for (let i = 0; i < n; i++) { wreck(state, struck[i]); struck[i] = null; }
+  if (landmark && ownKg > 0) ownFireOn(state, landmark, ownKg, x, y, z, fireM);
 }
 const struck = [];
 /** How far a warhead of `kg` burns buildings out round where it went off. */
