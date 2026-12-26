@@ -12,8 +12,9 @@ import { BLOCK_M, STREET_M, TURN_RAD, MAIN_ROAD_HALF_M, RAIL_HALF_M, gridU, grid
 export const KIND = {
   gable: 0, hip: 1, wing: 2, cottage: 3, oldRow: 4, oldCorner: 5, khrush: 6, slab: 7, tower: 8, school: 9,
   shop: 10, market: 11, garages: 12, church: 13, culture: 14, works: 15, warehouse: 16, boiler: 17, elevator: 18, waterTower: 19,
+  cathedral: 20, theatre: 21, station: 22, mast: 23,      // landmarks: one of a kind, at set places (places.js LANDMARKS)
 };
-export const KIND_COUNT = 20;
+export const KIND_COUNT = 24;
 export const ZONE = { none: 0, village: 1, suburb: 2, old: 3, centre: 4, flats5: 5, flats9: 6, industry: 7 };
 
 const LOT_HALF_W = 11.5, LOT_HALF_D = 22;     // a house's lot: 23 m of street, 44 m deep, the house 6 m behind its fence
@@ -45,6 +46,10 @@ export const SPEC = [
   { name: 'boiler', halfX: 9, halfZ: 7, storeys: 1, storeyM: 5, far: [[-2, 0, 6.5, 6, 9.5, false], [6.4, -3.5, 1.8, 1.8, 46, false]] },
   { name: 'elevator', halfX: 22, halfZ: 7, storeys: 1, storeyM: 6, far: [[-4.5, 0, 17, 6.5, 30, false], [17.5, 0, 4.3, 5.5, 43, false]] },
   { name: 'waterTower', halfX: 2.6, halfZ: 2.6, storeys: 1, storeyM: 3, far: [[0, 0, 1.6, 1.6, 21, false]] },
+  { name: 'cathedral', halfX: 17, halfZ: 30, storeys: 1, storeyM: 9, far: [[0, 5, 14, 17, 21, false], [0, 5, 6.5, 6.5, 45, false], [0, -21, 4.5, 4.5, 64, false]] },
+  { name: 'theatre', halfX: 24, halfZ: 27, storeys: 3, storeyM: 5.5, far: [[0, 2, 19, 21, 17, false], [0, 4, 12, 12, 27, false]] },
+  { name: 'station', halfX: 42, halfZ: 13, storeys: 2, storeyM: 5.5, far: [[0, 0, 42, 10, 12, false], [0, 0, 8.5, 8.5, 31, false]] },
+  { name: 'mast', halfX: 12, halfZ: 12, storeys: 1, storeyM: 3, far: [[0, 0, 4.5, 4.5, 70, false], [0, 0, 2.2, 2.2, 150, false], [0, 0, 0.8, 0.8, 196, false]] },
 ];
 /** The storeys a building keeps: its kind's, less the ones it is built without. */
 export const storeysOf = (kind, sink) => SPEC[kind].storeys - sink;
@@ -63,6 +68,7 @@ const NOISE_M = 900;                          // the size of a city's districts
 const RAIL_ZONE_M = 200, RAIL_VILLAGE_M = 150, PORT_ZONE_M = 650;
 const TOWN_RADIUS_M = [0, 1800, 3200, 11000]; // by size: how far a named town's rules reach
 const OLD_TOWN_M = [0, 0, 420, 1100];         // by size: the old middle
+const OLD_ROUND_MARK_M = 400;                 // a cathedral or a theatre stands among old streets this far round
 const CENTRE_M = 450;                         // a city's very middle: the tallest of the old town, a tower here and there
 const PANEL_TOWNS = ['Chornomorsk', 'Pivdenne', 'Nova Kakhovka'];   // planned towns: flats nearly to their edges
 // one block in each square of this size holds the thing (salt: its own random numbers)
@@ -99,12 +105,13 @@ function makeRecord() {
 }
 
 /**
- * createTown({ map, streets, towns, assets, ground }) -> { blockAt, buildingsIn, skylineIn, occupied, zoneAt, reset }.
+ * createTown({ map, streets, towns, assets, landmarks, ground }) -> { blockAt, buildingsIn, skylineIn, occupied, zoneAt, reset }.
  * towns: places.js TOWNS; assets: places.js ASSETS (ports and power plants draw industry round them);
+ * landmarks: places.js LANDMARKS ([{ kind, x, z }]: each takes the block it falls in);
  * ground: { built(x, z), wet(x, z), forest(x, z), keptOut(x, z, marginM) } says where the ground is painted as
  * town, where it is water or wood, and where something else already stands. Left out, the map's own shares serve.
  */
-export function createTown({ map, streets, towns = [], assets = [], ground = null }) {
+export function createTown({ map, streets, towns = [], assets = [], landmarks = [], ground = null }) {
   const land = ground || {
     built: (x, z) => clamp((map.coverAt(COVER.built, x, z) - 0.22) / 0.28, 0, 1),
     wet: (x, z) => map.coverAt(COVER.water, x, z),
@@ -118,6 +125,7 @@ export function createTown({ map, streets, towns = [], assets = [], ground = nul
     for (const [feature, dx, dz] of TOWN_FEATURES[town.size] || []) fixed.push({ feature, x: town.x + dx, z: town.z + dz });
   }
   const works = assets.filter(asset => asset.kind === 'port' || asset.kind === 'power');
+  const oldMarks = landmarks.filter(mark => mark.kind === 'cathedral' || mark.kind === 'theatre');
   const info = { dense: 0, rank: 0, townD: Infinity, railD: Infinity, noise: 0, panel: false };
   const has = { church: false, school: false, shop: false, culture: false, market: false, waterTower: false, boiler: false };
 
@@ -164,6 +172,9 @@ export function createTown({ map, streets, towns = [], assets = [], ground = nul
     }
     if (rank === 3) {
       if (d < OLD_TOWN_M[3]) return d < CENTRE_M ? ZONE.centre : ZONE.old;
+      for (const mark of oldMarks) {
+        if (Math.hypot(mark.x - x, mark.z - z) < OLD_ROUND_MARK_M) return ZONE.old;
+      }
       if (dense > 0.5 && districtNoise(x, z, 402) > 0.80) return ZONE.industry;
       const score = dense + 0.30 * (1 - d / 7000) + (info.noise - 0.5) * 0.9;
       if (score > 1.02 && dense > 0.6) return ZONE.flats9;
@@ -271,6 +282,16 @@ export function createTown({ map, streets, towns = [], assets = [], ground = nul
       return streets.turnAt(px, pz) === rec.turn && blockOf(gridU(rec.turn, px, pz)) === rec.bu && blockOf(gridV(rec.turn, px, pz)) === rec.bv;
     }
     return false;
+  }
+
+  /** The kind of the landmark that stands in this block, or -1. */
+  function landmarkOf(rec) {
+    for (let i = 0; i < landmarks.length; i++) {
+      const mark = landmarks[i];
+      if (Math.abs(mark.x - rec.x) > BLOCK_M || Math.abs(mark.z - rec.z) > BLOCK_M) continue;
+      if (blockOf(gridU(rec.turn, mark.x, mark.z)) === rec.bu && blockOf(gridV(rec.turn, mark.x, mark.z)) === rec.bv) return KIND[mark.kind];
+    }
+    return -1;
   }
 
   /** Lots along the two streets, each with a house near its fence; fewer where the town thins out. */
@@ -405,6 +426,9 @@ export function createTown({ map, streets, towns = [], assets = [], ground = nul
     const homes = zone !== ZONE.industry;
     const flats = zone === ZONE.flats5 || zone === ZONE.flats9;
     const r = Math.floor(H(rec, 1) * 4);
+    // a landmark has its block to itself: a square round it, so it is seen whole
+    const mark = landmarks.length ? landmarkOf(rec) : -1;
+    if (mark >= 0 && put(rec, mark, 0, 0, r, 0, 1, H(rec, 9))) return rec;
     if (has.church && homes) put(rec, KIND.church, 0, 0, r, 0, 1, H(rec, 2));
     if (has.school && (flats || zone === ZONE.suburb || zone === ZONE.old)) put(rec, KIND.school, 0, 0, r, 0, 1, H(rec, 3));
     if (has.culture && (zone === ZONE.village || zone === ZONE.suburb || zone === ZONE.old)) put(rec, KIND.culture, 0, 10 - USABLE_M, 0, 0, 1, H(rec, 4));

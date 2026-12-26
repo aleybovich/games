@@ -14,7 +14,7 @@ const HALF_TINT = [0.5, 0, 0];
 const NO_UV = [-1, -1];
 const BRICK = lin(0.45, 0.27, 0.22), TAR = lin(0.26, 0.26, 0.27), SLATE = lin(0.63, 0.63, 0.60), DARK = lin(0.10, 0.10, 0.11);
 const CONCRETE = lin(0.66, 0.65, 0.61), PLANK = lin(0.56, 0.52, 0.45), GLAZING = lin(0.36, 0.43, 0.45);
-const GOLD = lin(0.90, 0.66, 0.20), CHURCH_ROOF = lin(0.22, 0.42, 0.33);
+const GOLD = lin(0.90, 0.66, 0.20), CHURCH_ROOF = lin(0.22, 0.42, 0.33), ZINC = lin(0.44, 0.52, 0.49), STONE = lin(0.90, 0.89, 0.85);
 const LOT_X = SPEC[KIND.gable].halfX, LOT_Z = SPEC[KIND.gable].halfZ;
 
 // ---- roofs
@@ -438,6 +438,121 @@ function waterTower() {
   return shape.build();
 }
 
+// ---- landmarks: one of each in a city, on a square of its own
+
+/** A row of columns along x at depth z under a beam, and a pediment over it when `peakY` is given. */
+function portico(shape, xs, z, topY, depth, peakY) {
+  shape.paint(STYLE.plain);
+  for (const x of xs) shape.tube(x, z, FOOT_M, topY, 0.62, 0.52, 6, STONE);
+  const x0 = xs[0] - 1, x1 = xs[xs.length - 1] + 1;
+  shape.box(x0, topY, z - 0.8, x1, topY + 1.5, z + depth, STONE, { noBottom: false, noTop: !!peakY });
+  if (!peakY) return;
+  const y = topY + 1.5;
+  shape.face([[x1, y, z - 0.8], [x0, y, z - 0.8], [(x0 + x1) / 2, peakY, z - 0.8]], STONE);
+  shape.face([[x0, y, z - 0.8], [x0, y, z + depth], [(x0 + x1) / 2, peakY, z + depth], [(x0 + x1) / 2, peakY, z - 0.8]], ZINC);
+  shape.face([[x1, y, z + depth], [x1, y, z - 0.8], [(x0 + x1) / 2, peakY, z - 0.8], [(x0 + x1) / 2, peakY, z + depth]], scaled(ZINC, 0.9));
+}
+
+/** A city's cathedral: a high white nave under one great gilded dome and four small ones, a bell tower over the door. */
+function cathedral() {
+  const shape = makeShape();
+  shape.paint(STYLE.church);
+  shape.box(-14, FOOT_M, -12, 14, 18, 22, WHITE, { info: TINTED, noTop: true, windows: [3.5, 9] });
+  shape.tube(0, 22, FOOT_M, 14, 7, 7, 10, WHITE, { info: TINTED, windows: [3.5, 9] });            // the apse
+  shape.tube(0, 5, 19.5, 31, 6, 6, 12, WHITE, { info: TINTED, windows: [3.1, 11.5] });           // the great drum
+  shape.box(-4.5, FOOT_M, -25.5, 4.5, 30, -16.5, WHITE, { info: TINTED, noTop: true, windows: [3, 10] });   // the bell tower
+  shape.box(-6, FOOT_M, -16.5, 6, 13, -12, WHITE, { info: TINTED, noTop: true, windows: [3, 6.5] });
+  shape.paint(STYLE.plain);
+  hip(shape, -14, 14, -12, 22, 18, 22, 9, 0.6, CHURCH_ROOF, PLAIN);
+  shape.tube(0, 22, 14, 18, 7, 0.4, 10, CHURCH_ROOF);
+  gable(shape, -6, 6, -16.5, -12, 13, 15.5, 0.3, CHURCH_ROOF, PLAIN, null, null, true);
+  onion(shape, 0, 5, 31, 6.6, 12, true);
+  for (const [x, z] of [[-9.5, -6], [9.5, -6], [9.5, 16], [-9.5, 16]]) {
+    shape.tube(x, z, 18, 25, 2.6, 2.6, 8, WHITE, { info: TINTED });
+    onion(shape, x, z, 25, 3.0, 8, false);
+  }
+  // the tower: eight-sided and open where the bells hang, a cap, a small drum, its own dome
+  shape.tube(0, -21, 30, 44, 4.2, 3.8, 8, scaled(WHITE, 0.96), { info: TINTED });
+  shape.box(-1.3, 32.5, -25.4, 1.3, 41, -16.6, DARK);
+  shape.box(-4.4, 32.5, -22.3, 4.4, 41, -19.7, DARK);
+  shape.tube(0, -21, 44, 47, 4.7, 2.4, 8, CHURCH_ROOF);
+  shape.tube(0, -21, 47, 52, 2.2, 2.2, 8, WHITE, { info: TINTED });
+  onion(shape, 0, -21, 52, 2.7, 8, true);
+  portico(shape, [-3.6, -1.2, 1.2, 3.6], -27.6, 10, 2.1, 13.6);
+  return shape.build();
+}
+
+/** A theatre of the old empire: a round hall under a zinc dome, a columned front, the stage house behind. */
+function theatre() {
+  const shape = makeShape();
+  shape.paint(STYLE.hall);
+  shape.tube(0, 4, FOOT_M, 11, 19, 19, 16, WHITE, { info: TINTED, windows: [3.7, 5.5] });        // the foyers round the hall
+  shape.tube(0, 4, 13, 20, 13, 13, 16, WHITE, { info: TINTED, windows: [3.4, 7] });
+  shape.box(-10, FOOT_M, -23, 10, 17, -12, WHITE, { info: TINTED, noTop: true, windows: [3.3, 5.5] });
+  shape.box(-11, FOOT_M, 14, 11, 23, 25, scaled(WHITE, 0.95), { info: TINTED, top: ZINC, topInfo: PLAIN, windows: [3.6, 5.5] });
+  shape.paint(STYLE.plain);
+  shape.tube(0, 4, 11, 13, 19.4, 13, 16, ZINC);
+  shape.tube(0, 4, 20, 24, 13.4, 8.5, 16, ZINC);
+  shape.tube(0, 4, 24, 26.5, 8.5, 2.2, 16, scaled(ZINC, 1.12));
+  shape.tube(0, 4, 26.5, 29, 1.7, 1.7, 8, STONE);
+  shape.tube(0, 4, 29, 31, 2.0, 0.1, 8, ZINC);
+  gable(shape, -10, 10, -23, -12, 17, 20.5, 0.5, ZINC, PLAIN, WHITE, TINTED, true);
+  portico(shape, [-8.5, -5.1, -1.7, 1.7, 5.1, 8.5], -25, 13, 2, 0);
+  return shape.build();
+}
+
+/** A main railway station: a long hall, a domed pavilion in the middle and one at each end, a platform roof behind. */
+function station() {
+  const shape = makeShape();
+  shape.paint(STYLE.hall);
+  shape.box(-40, FOOT_M, -8, 40, 10.5, 8, WHITE, { info: TINTED, noTop: true, windows: [3.6, 5.5] });
+  shape.box(-9, FOOT_M, -11, 9, 16, 10, WHITE, { info: TINTED, noTop: true, windows: [3, 8] });
+  for (const x of [-36, 36]) shape.box(x - 5.5, FOOT_M, -10.5, x + 5.5, 13, 9.5, WHITE, { info: TINTED, noTop: true, windows: [3.6, 6.5] });
+  shape.paint(STYLE.plain);
+  hip(shape, -40, 40, -8, 8, 10.5, 13.5, 6, 0.5, SLATE, PLAIN);
+  for (const x of [-36, 36]) hip(shape, x - 5.5, x + 5.5, -10.5, 9.5, 13, 17, 5.2, 0.4, ZINC, PLAIN);
+  shape.box(-9.4, 16, -11.4, 9.4, 17, 10.4, STONE, { noBottom: false });
+  shape.tube(0, -0.5, 17, 19.5, 8, 8, 12, WHITE, { info: TINTED });
+  shape.tube(0, -0.5, 19.5, 24, 8.3, 6, 12, ZINC);
+  shape.tube(0, -0.5, 24, 27.5, 6, 2.4, 12, scaled(ZINC, 1.12));
+  shape.tube(0, -0.5, 27.5, 30, 1.4, 1.4, 8, STONE);
+  shape.tube(0, -0.5, 30, 34, 1.5, 0.05, 8, ZINC);
+  shape.face([[-38, 5.2, 8], [38, 5.2, 8], [38, 4.5, 13], [-38, 4.5, 13]], SLATE, PLAIN, null, true);
+  portico(shape, [-6, -2, 2, 6], -12.5, 9, 1.5, 0);
+  return shape.build();
+}
+
+/** A television tower: four steel legs drawing together, braced and banded red and white, an aerial on top. */
+function mast() {
+  const shape = makeShape();
+  const red = lin(0.78, 0.20, 0.14), white = lin(0.90, 0.90, 0.87);
+  const LEVELS = [FOOT_M, 20, 40, 60, 82, 105, 128, 150];
+  const BAR = 0.7;
+  const halfAt = y => (y < 60 ? 10 - 5.2 * Math.max(y, 0) / 60 : 4.8 - 3.0 * (y - 60) / 90);
+  const CORNERS = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+  for (let k = 0; k + 1 < LEVELS.length; k++) {
+    const y0 = LEVELS[k], y1 = LEVELS[k + 1], a = halfAt(y0), b = halfAt(y1);
+    const colour = k % 2 ? white : red;
+    CORNERS.forEach(([sx, sz], c) => {
+      // a leg: two flat bars meeting at the corner
+      shape.face([[sx * a, y0, sz * a], [sx * (a - BAR), y0, sz * a], [sx * (b - BAR), y1, sz * b], [sx * b, y1, sz * b]], colour, PLAIN, null, true);
+      shape.face([[sx * a, y0, sz * a], [sx * a, y0, sz * (a - BAR)], [sx * b, y1, sz * (b - BAR)], [sx * b, y1, sz * b]], colour, PLAIN, null, true);
+      // on each side a ring bar at the top of the stage and one brace across it
+      const [nx, nz] = CORNERS[(c + 1) % 4];
+      shape.face([[sx * b, y1 - BAR, sz * b], [nx * b, y1 - BAR, nz * b], [nx * b, y1, nz * b], [sx * b, y1, sz * b]], colour, PLAIN, null, true);
+      shape.face([[sx * a, Math.max(y0, 0), sz * a], [nx * b, y1 - BAR, nz * b], [nx * b, y1, nz * b], [sx * a, Math.max(y0, 0) + BAR, sz * a]], scaled(colour, 0.9), PLAIN, null, true);
+    });
+  }
+  shape.tube(0, 0, FOOT_M, 150, 0.9, 0.9, 6, scaled(CONCRETE, 0.9));           // the lift
+  shape.box(-2.8, 150, -2.8, 2.8, 152.2, 2.8, scaled(CONCRETE, 0.8), { noBottom: false });
+  shape.tube(0, 0, 152.2, 168, 1.1, 1.1, 6, white);
+  shape.tube(0, 0, 168, 182, 0.8, 0.8, 6, red);
+  shape.tube(0, 0, 182, 196, 0.45, 0.45, 6, white, { cap: true });
+  shape.paint(STYLE.works);
+  shape.box(-5, FOOT_M, -5, 5, 4.5, 5, scaled(CONCRETE, 1.1), { top: TAR, windows: [3.3, 4.5] });
+  return shape.build();
+}
+
 /** The town buildings in the order of model/town.js KIND. */
 export function buildingGeometries() {
   const made = [];
@@ -448,6 +563,7 @@ export function buildingGeometries() {
   made[KIND.church] = church(); made[KIND.culture] = culture();
   made[KIND.works] = works(); made[KIND.warehouse] = warehouse(); made[KIND.boiler] = boiler(); made[KIND.elevator] = elevator();
   made[KIND.waterTower] = waterTower();
+  made[KIND.cathedral] = cathedral(); made[KIND.theatre] = theatre(); made[KIND.station] = station(); made[KIND.mast] = mast();
   if (made.length !== KIND_COUNT) throw new Error('a kind of building has no shape');
   return made;
 }
@@ -482,6 +598,7 @@ COLOURS[KIND.oldRow] = STUCCO; COLOURS[KIND.oldCorner] = STUCCO;
 COLOURS[KIND.khrush] = FIVE; COLOURS[KIND.slab] = PANEL; COLOURS[KIND.tower] = PANEL;
 COLOURS[KIND.school] = PUBLIC; COLOURS[KIND.culture] = PUBLIC; COLOURS[KIND.shop] = SIGNS; COLOURS[KIND.market] = NONE;
 COLOURS[KIND.garages] = BRICKS; COLOURS[KIND.church] = CHURCHES; COLOURS[KIND.works] = WORKS; COLOURS[KIND.warehouse] = SHEET;
+COLOURS[KIND.cathedral] = CHURCHES; COLOURS[KIND.theatre] = PUBLIC; COLOURS[KIND.station] = PUBLIC; COLOURS[KIND.mast] = [lin(0.84, 0.52, 0.47)];
 COLOURS[KIND.boiler] = [lin(0.66, 0.42, 0.33)]; COLOURS[KIND.elevator] = SILO; COLOURS[KIND.waterTower] = TANKS;
 
 /** The colour of one building: `roll` (0..1) picks it from its kind's, a little lighter or darker each time. */
@@ -496,7 +613,7 @@ export function buildingColor(kind, roll, out) {
 const GILDED = lin(0.80, 0.58, 0.16), SOOT = lin(0.50, 0.42, 0.38);
 /** The colour of a part of a building that the far view shows as a box of its own: a dome, a chimney. */
 export function farPartColor(kind, out) {
-  const c = kind === KIND.church ? GILDED : SOOT;
+  const c = kind === KIND.church || kind === KIND.cathedral ? GILDED : kind === KIND.theatre || kind === KIND.station ? ZINC : SOOT;
   out[0] = c[0]; out[1] = c[1]; out[2] = c[2];
   return out;
 }

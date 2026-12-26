@@ -9,7 +9,7 @@ import { nextRandom, smoothstep, clamp } from '../model/rng.js';
 import { lonToX, latToZ } from '../model/geo.js';
 import { createStreets } from '../model/streets.js';
 import { createTown, KIND, SPEC } from '../model/town.js';
-import { TOWNS, ASSETS } from '../model/places.js';
+import { TOWNS, ASSETS, LANDMARKS } from '../model/places.js';
 import { TREE, TREE_HALF_WIDTH } from './scenery-geo.js';
 import { buildingColor, farPartColor } from './scenery-town.js';
 import { SINK_STEP } from './scenery-facade.js';
@@ -90,7 +90,7 @@ export function createPlanter(map, noise, lines = null) {
     return false;
   }
   const streets = createStreets(lines, TOWNS);
-  const town = createTown({ map, streets, towns: TOWNS, assets: ASSETS, ground: { built: builtAt, wet: wetAt, forest: forestAt, keptOut } });
+  const town = createTown({ map, streets, towns: TOWNS, assets: ASSETS, landmarks: LANDMARKS, ground: { built: builtAt, wet: wetAt, forest: forestAt, keptOut } });
 
   /** One thing into the batch. wide scales it along its own x and, unless `deep` is given, along its z too. */
   function put(batch, kind, x, y, z, h, wide, turn, r, g, b, deep = wide) {
@@ -207,7 +207,7 @@ export function createPlanter(map, noise, lines = null) {
       buildingColor(KIND.oldRow, cellHash(rec.bu * 4 + part, rec.bv, SALT_ROW), colour);
       y = map.heightAt(x, z);
     } else {
-      if (part === 0 || rec.kind[i] === KIND.elevator || rec.kind[i] === KIND.tower) buildingColor(rec.kind[i], rec.roll[i], colour);
+      if (part === 0 || rec.kind[i] === KIND.elevator || rec.kind[i] === KIND.tower || rec.kind[i] === KIND.mast) buildingColor(rec.kind[i], rec.roll[i], colour);
       else farPartColor(rec.kind[i], colour);
       y = rec.y[i];
     }

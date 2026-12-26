@@ -1,4 +1,4 @@
-// The real places on the map: towns, the things worth defending, the airfields. Pure data.
+// The real places on the map: towns, their landmarks, the things worth defending, the airfields. Pure data.
 // Coordinates are [latitude, longitude] from public maps, good to a kilometre or two. Who holds a place follows the
 // front of 24 December 2026 (DeepStateMap); the occupied-ground picture in data/aux.png is the authority in play.
 import { place } from './geo.js';
@@ -35,6 +35,23 @@ export const TOWNS = [
 ];
 
 /** What the drones come for. hp is how many hits it stands before the mission is lost over it. */
+/**
+ * What each city is known by from the air, where it stands (to a few hundred metres: placed from memory of the map,
+ * not surveyed). kind names a building of model/town.js; the block of streets it falls in is given over to it.
+ */
+export const LANDMARKS = [
+  { name: 'Odesa opera', kind: 'theatre', ...at(46.4853, 30.7411) },
+  { name: 'Odesa cathedral', kind: 'cathedral', ...at(46.4831, 30.7308) },
+  { name: 'Odesa station', kind: 'station', ...at(46.4677, 30.7405) },
+  { name: 'Odesa television tower', kind: 'mast', ...at(46.4390, 30.7330) },
+  { name: 'Mykolaiv cathedral', kind: 'cathedral', ...at(46.9700, 31.9905) },
+  { name: 'Mykolaiv theatre', kind: 'theatre', ...at(46.9735, 32.0010) },
+  { name: 'Mykolaiv television tower', kind: 'mast', ...at(46.9622, 32.0150) },
+  { name: 'Kherson cathedral', kind: 'cathedral', ...at(46.6381, 32.6205) },
+  { name: 'Kherson station', kind: 'station', ...at(46.6655, 32.6105) },
+  { name: 'Kherson television tower', kind: 'mast', ...at(46.6540, 32.6260) },
+];
+
 export const ASSETS = [
   { id: 'odesa-port', name: 'Odesa port', kind: 'port', hp: 6, ...at(46.4950, 30.7450) },
   { id: 'chornomorsk-port', name: 'Chornomorsk port', kind: 'port', hp: 5, ...at(46.3300, 30.6600) },

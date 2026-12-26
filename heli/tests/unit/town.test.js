@@ -3,7 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { xToLon, zToLat } from '../../js/model/geo.js';
 import { COVER } from '../../js/model/mapdata.js';
-import { QUARTER_M, BLOCK_M, STREET_M, MAIN_ROAD_HALF_M, RAIL_HALF_M, gridU, gridV, createStreets } from '../../js/model/streets.js';
+import {
+  QUARTER_M, BLOCK_M, STREET_M, MAIN_ROAD_HALF_M, RAIL_HALF_M, gridU, gridV, worldX, worldZ, blockOf, createStreets,
+} from '../../js/model/streets.js';
 import { KIND, KIND_COUNT, ZONE, SPEC, storeysOf, createTown } from '../../js/model/town.js';
 
 const USABLE_M = BLOCK_M / 2 - STREET_M / 2;
@@ -21,13 +23,13 @@ function fakeMap(built, water = () => false) {
 const within = (cx, cz, radius) => (x, z) => (Math.hypot(x - cx, z - cz) < radius ? 1 : 0);
 
 /** A town model on a fake land, and all of it that stands in the square of `halfM` round (cx, cz). */
-function build({ built, water, towns = [], lines = null, assets = [], keptOut = null }, cx, cz, halfM) {
+function build({ built, water, towns = [], lines = null, assets = [], landmarks = [], keptOut = null }, cx, cz, halfM) {
   const map = fakeMap(built, water);
   const streets = createStreets(lines, towns);
   const ground = keptOut && {
     built: (x, z) => map.coverAt(COVER.built, x, z), wet: (x, z) => map.coverAt(COVER.water, x, z), forest: () => 0, keptOut,
   };
-  const town = createTown({ map, streets, towns, assets, ground });
+  const town = createTown({ map, streets, towns, assets, landmarks, ground });
   return { map, streets, town, list: collect(town, cx, cz, halfM) };
 }
 /** Every building in the square, tile by tile (tiles of half a quarter, as the engine asks for them). */
@@ -184,6 +186,37 @@ test('nothing stands in water, off the painted town, or where a site keeps the g
   }
   const edge = build({ built: within(CITY.x, CITY.z, 600), towns: [CITY] }, CITY.x, CITY.z, 1500);
   for (const b of edge.list) assert.ok(Math.hypot(b.x - CITY.x, b.z - CITY.z) < 600, 'only on ground painted as town');
+});
+
+test('a landmark has the block it falls in to itself, and a cathedral stands among old streets', () => {
+  // each in the middle of a block that lies in the middle of a quarter, so the whole of it is in one grid
+  const grid = createStreets(null, [CITY]);
+  const blockMiddle = (x, z) => {
+    const qx = (Math.floor(x / QUARTER_M) + 0.5) * QUARTER_M, qz = (Math.floor(z / QUARTER_M) + 0.5) * QUARTER_M;
+    const turn = grid.turnAt(qx, qz);
+    const u = (blockOf(gridU(turn, qx, qz)) + 0.5) * BLOCK_M, v = (blockOf(gridV(turn, qx, qz)) + 0.5) * BLOCK_M;
+    return { x: worldX(turn, u, v), z: worldZ(turn, u, v) };
+  };
+  const mark = { kind: 'cathedral', ...blockMiddle(CITY.x + 1400, CITY.z + 300) };
+  const tower = { kind: 'mast', ...blockMiddle(CITY.x - 1350, CITY.z + 200) };
+  const { list, town } = city({ landmarks: [mark, tower] });
+  for (const [placed, kind] of [[mark, KIND.cathedral], [tower, KIND.mast]]) {
+    const found = list.filter(b => b.kind === kind);
+    assert.equal(found.length, 1, SPEC[kind].name);
+    assert.ok(Math.hypot(found[0].x - placed.x, found[0].z - placed.z) < BLOCK_M, 'in the block of its place');
+    const sharing = list.filter(b => b !== found[0] && b.turn === found[0].turn && b.bu === found[0].bu && b.bv === found[0].bv);
+    assert.equal(sharing.length, 0, 'alone in its block');
+  }
+  // without the cathedral this far out is flats; with it, old houses
+  assert.equal(town.zoneAt(mark.x + 150, mark.z + 150), ZONE.old);
+  assert.notEqual(city().town.zoneAt(mark.x + 150, mark.z + 150), ZONE.old);
+  assert.notEqual(town.zoneAt(tower.x + 150, tower.z + 150), ZONE.old);
+});
+
+test('every landmark of the real map names a kind of building', async () => {
+  const { LANDMARKS } = await import('../../js/model/places.js');
+  assert.ok(LANDMARKS.length >= 6);
+  for (const mark of LANDMARKS) assert.ok(KIND[mark.kind] >= 0 && SPEC[KIND[mark.kind]].far, `${mark.name}: ${mark.kind}`);
 });
 
 test('occupied knows the walls and the roadway, and leaves yards free', () => {

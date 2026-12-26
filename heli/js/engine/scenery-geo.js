@@ -115,18 +115,23 @@ export function makeShape() {
     if (!options.noTop) face([[x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]], options.top || c, options.topInfo || i);
     if (options.noBottom === false) face([[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]], c, i);
   }
-  /** An upright tube from y0 to y1, radius r0 at the foot and r1 at the top. options: { cap, info, colorTop }. */
+  /**
+   * An upright tube from y0 to y1, radius r0 at the foot and r1 at the top. options: { cap, info, colorTop,
+   * windows: [moduleM, storeyM] puts window coordinates round it }.
+   */
   function tube(cx, cz, y0, y1, r0, r1, sides, c, options = {}) {
     const i = options.info || PLAIN;
     const top = options.colorTop || c;
+    const win = options.windows;
     const first = position.length / 3;
     const lean = (r0 - r1) / Math.max(y1 - y0, 0.001);
     for (let s = 0; s <= sides; s++) {
       const a = s / sides * Math.PI * 2;
       const nx = Math.cos(a), nz = Math.sin(a);
       const l = Math.hypot(1, lean);
-      vertex(cx + nx * r0, y0, cz + nz * r0, nx / l, lean / l, nz / l, c, i);
-      vertex(cx + nx * r1, y1, cz + nz * r1, nx / l, lean / l, nz / l, top, i);
+      const u = win ? Math.max(sides, Math.round(Math.PI * 2 * r0 / win[0])) * s / sides : -1;
+      vertex(cx + nx * r0, y0, cz + nz * r0, nx / l, lean / l, nz / l, c, i, u, win ? y0 / win[1] : -1);
+      vertex(cx + nx * r1, y1, cz + nz * r1, nx / l, lean / l, nz / l, top, i, u, win ? y1 / win[1] : -1);
     }
     for (let s = 0; s < sides; s++) {
       const a = first + s * 2;

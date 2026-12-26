@@ -52,7 +52,8 @@ export const TOWN_VERTEX_BODY = /* glsl */`
   // a far box has no windows of its own: they are laid over it by its size, 3.1 m a bay and 2.9 m a storey
   vec3 wide=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
   vUv=vec2(mix(position.z*wide.z,position.x*wide.x,step(0.5,abs(normal.z)))/3.1+200.0,position.y*wide.y/2.9);
-  if(normal.y>0.5)vUv=vec2(-1.0);
+  // none on a roof, nor on what is slender both ways: a chimney, a dome, a mast
+  if(normal.y>0.5||(min(wide.x,wide.z)<5.0&&max(wide.x,wide.z)<7.0))vUv=vec2(-1.0);
 #endif
 #endif
 `;

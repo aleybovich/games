@@ -50,7 +50,7 @@ heli/
     sky.js                 dome, sun, moon, stars, cloud deck
     scenery.js             trees, buildings, bases, landmarks near the camera: tiles, pools, the frame budget
     scenery-geo.js         the shape kit and the trees; -plant where things stand; -shader their material
-    scenery-town.js        the twenty kinds of building as shapes, and their colours
+    scenery-town.js        every kind of building as a shape, landmarks too, and their colours
     scenery-facade.js      what the wall shader draws on them: windows, balconies, doors, lit rooms (GLSL)
     scenery-sites.js       bases and landmarks
     models.js              every aircraft, vehicle and missile, built in code: the entry (makeModel, animateModel)
@@ -309,7 +309,9 @@ five-storey flats, nine-storey flats, industry. Each zone has its layouts (lots 
 behind a fence along the two streets; old houses wall to wall round a courtyard; slabs round a
 yard with garages; sheds and silos). A church, school, shop, market, house of culture, water
 tower or boiler house takes one block per square of its own size, and a named town has its own
-at set places. `put` refuses anything that overlaps, is not on painted town, stands in water, on
+at set places. `places.js` `LANDMARKS` puts a cathedral, a theatre, a main station and a television
+tower in each city: a landmark has the block it falls in to itself, and old streets round a
+cathedral or theatre. `put` refuses anything that overlaps, is not on painted town, stands in water, on
 a main road or railway, on a base or landmark, or on ground too steep. `SPEC` holds each kind's
 footprint, storeys and far boxes. Blocks are worked out when asked for and kept in a small table
 of records (typed arrays made once), so filling a tile allocates nothing.
