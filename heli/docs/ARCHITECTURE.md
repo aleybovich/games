@@ -284,8 +284,11 @@ A solid (`solids.js`) is a box or a round from one height to another, with a nam
 - hangars, masts, fuel tanks, cranes, silos, cooling towers, pylons (no wires), bridges (deck and
   piers; under a span is open), television towers, and the wreck of a landmark that has been lost;
 - every tree, a wood's as much as a belt's: a stem and a crown, the drawn tree to half a metre.
-  There is no canopy over a wood apart from its trees' crowns, and every quality setting draws
-  the trees the simulation has (`world.leavesTopAt` is the top of the crowns over a point);
+  There is no canopy over a wood apart from its trees' crowns (`world.leavesTopAt` is the top of
+  the crowns over a point), and every quality setting draws the trees the simulation has where the
+  helicopter can meet them: the light scenery draws three in five of the trees that stand among
+  trees (`batch.spare`) only within 250 m of the eye (`scenery.js: spareM`), so a wood far off
+  costs what it did when it was drawn thinner everywhere;
 - a road or a railway is a lane: no leaf comes within `plants.js: LANE_HALF_M` (10 m) of its middle
   line, so a helicopter may follow one at any height.
 
@@ -316,8 +319,9 @@ ground only a mast or a chimney is looked for. All numbers are `config.js: SOLID
   call and climb over it (`WARN_S` at the least, `WARN_MOST_S` at the most): `heli.obstacle` (the
   HUD's PULL UP), the `pullup` warning, and the crew names the thing. Below `WARN_SLOW_MS` the
   look is short and has nothing to spare, so a pass that touches nothing is quiet; slow and
-  sinking, the crew says when there is no room under the blades (`lookBelow`: a street is narrower
-  than the rotor).
+  sinking, the crew says when there is no room to go down (`lookBelow`: a wall, a mast or a
+  tree's crown under the blades or beside them on the way it is drifting; a street is narrower
+  than the rotor, and below landing speed with 'down' held the assist no longer lifts over trees).
 - **Trees are the ground assist's business.** The same look hands the tops of the trees ahead to
   the height hold as `heli.treeFloor`; `flight.js: floorHeight` takes them for ground, so a
   helicopter left alone low over the fields climbs over belts and woods and comes back down. A
@@ -374,9 +378,14 @@ time something low comes near and kept; with no more room the eighth asked about
 helicopter's contact test takes a few µs a step low over a city and the look ahead some tens of
 µs, ten times a second (measured in Node; the test prints it). Working out a new piece is 0.3 to
 1 ms as a rule and up to 8 ms, so `world.warm` does one piece a step, 7 s ahead of a low
-helicopter, instead of all of them on arrival, and `createSim` has `world.prepare` work out the
-ground round the pad and along the first of the way out before the first step (20 to 160 ms of
-the loading screen's time).
+helicopter, instead of all of them on arrival. The ground a sortie starts over (round the pad and
+along the first of the way out: `world.prepare`) is ready before its first step. `createSim` sees
+to that by itself (tens of milliseconds); the game does not let it: the simulation's world and
+its list of tall things are made on the loading screen (`sim.js: readyWorld`, a tenth of a
+second), a mission's ground a few milliseconds a frame while its briefing is read (`flow.js:
+readyGround` calling `readySortie`), and Fly then starts in about a millisecond (`createSim` with
+`ready: false`). Tapped before the ground is done, the rest is worked out over the first frames
+of the flight.
 
 ## 6. The bus
 

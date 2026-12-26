@@ -5,7 +5,7 @@ import { clearViews, paintKillMarks } from './views.js';
 import { resetCamera, shakeCamera } from './camera.js';
 import { clearTape, cutTape, easeIn } from './loop.js';
 import { setPreference } from './quality.js';
-import { createSim, quiet } from '../model/sim.js';
+import { createSim, readySortie, quiet } from '../model/sim.js';
 import { createHistory, span, restore, poseAt } from '../model/rewind.js';
 import { recordSortie, saveCareer, saveSettings } from '../model/career.js';
 import { AIR, GROUND } from '../model/config.js';
@@ -18,11 +18,15 @@ import { openMap, closeMap, isMapOpen } from '../ui/map-ui.js';
 const DEBRIEF_AFTER_LOSS_S = 4;       // long enough to see it come down
 const DEBRIEF_AFTER_WIN_S = 2.5;
 const TIPS = 3;
+// The ground a sortie starts over is worked out while its briefing is read, a few milliseconds of each frame (and
+// over the first frames of the flight, if Fly was tapped before it was done): starting never waits for it.
+const READY_BRIEFING_MS = 6, READY_FLIGHT_MS = 2;
 
 let endTimer = -1;
 let careerBefore = null;              // the career as it was before this sortie was booked, for a rewind that undoes it
 let replayFrom = 'flight';            // the screen the replay was opened from
 let mapOverPause = false;
+let readying = '';                    // the mission whose ground is still being worked out
 
 function setMode(mode) {
   game.mode = mode;
@@ -47,7 +51,8 @@ function start(missionId) {
   leaveMap();
   const { threats, fuel, aim } = game.settings;
   game.missionId = missionId;
-  game.sim = createSim(game.map, missionId, { seed: (Math.random() * 1e9) | 0, threats, fuel, aim });
+  game.sim = createSim(game.map, missionId, { seed: (Math.random() * 1e9) | 0, threats, fuel, aim, ready: false });
+  readying = missionId;
   game.history = createHistory();
   game.nav = null;
   game.fast = false;
@@ -66,6 +71,7 @@ function start(missionId) {
 }
 function toTitle() {
   leaveMap();
+  readying = '';
   game.sim = null;
   game.history = null;
   game.nav = null;
@@ -82,8 +88,20 @@ function bookSortie(result) {
   recordSortie(game.career, game.missionId, result === 'won' || game.missionId === 'long-night', game.sim.score, game.sim.kills);
   saveCareer(storage, game.career);
 }
-/** Every frame of a flight: waits a moment after the end of the mission, then shows the debrief. */
+/** Works on the ground of the mission that is being briefed or has just started, for a few milliseconds. */
+function readyGround() {
+  if (!readying || !game.map || (game.mode !== 'briefing' && game.mode !== 'flight')) return;
+  const until = performance.now() + (game.mode === 'briefing' ? READY_BRIEFING_MS : READY_FLIGHT_MS);
+  do {
+    if (readySortie(game.map, readying, 1) === 0) { readying = ''; return; }
+  } while (performance.now() < until);
+}
+/**
+ * Every frame: readies the ground of the mission in hand; in a flight, waits a moment after the end of the
+ * mission, then shows the debrief.
+ */
 export function updateFlow(dt) {
+  readyGround();
   if (game.mode !== 'flight' || game.paused || endTimer < 0) return;
   endTimer -= dt;
   if (endTimer > 0) return;
@@ -215,6 +233,7 @@ function onEvent(event) {
 export function initFlow() {
   on('cmd:brief', id => {
     game.missionId = id;
+    readying = id;
     if (game.mode !== 'briefing') {
       cleanStage();
       setMode('briefing');

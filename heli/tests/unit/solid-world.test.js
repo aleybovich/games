@@ -6,7 +6,8 @@
 //     places it) lie within HULL_TOLERANCE_M of that lot's solids, and the solids' top within it of the highest
 //     corner;
 //   - trees (belts, roadsides, yards, streets, marsh, and every tree of a wood): the same trees both ways, crown
-//     and height within TREE_TOLERANCE_M. The planter is not told the quality: every setting draws these trees;
+//     and height within TREE_TOLERANCE_M. The planter is not told the quality: every setting draws these trees
+//     near the eye (the light one leaves some of a wood's out far away: those and the rest are all of them);
 //   - leaves: over woods and fields, the leaves the simulation has over a point are a drawn crown over that point,
 //     no higher than it, and where no crown is drawn there are none (nothing kills in clear air);
 //   - roads and railways: along their middle lines no tree reaches the rotor at any height;
@@ -18,7 +19,7 @@ import { useThreeInNode } from '../harness/three-cache.mjs';
 import { realMap } from './real-map.mjs';
 import { cornersOf, cornersOutside, topsInAir, brief, OPEN_TOLERANCE_M } from './solid-check.mjs';
 import { quietSim } from './solid-find.mjs';
-import { createSim, MISSIONS } from '../../js/model/sim.js';
+import { createSim, readySortie, MISSIONS } from '../../js/model/sim.js';
 import { heliContact } from '../../js/model/obstacles.js';
 import { HALF_W_M, HALF_H_M } from '../../js/model/geo.js';
 import { HELI } from '../../js/model/config.js';
@@ -27,8 +28,8 @@ import { SPEC, KIND_COUNT } from '../../js/model/town.js';
 import { HULL_TOLERANCE_M, NOT_SOLID_BELOW_M } from '../../js/model/town-hull.js';
 import { holds, CROWN } from '../../js/model/solids.js';
 import { createStreets } from '../../js/model/streets.js';
-import { worldOf, lotKey } from '../../js/model/world.js';
-import { TREE_REACH, TREE_TOP, TREE_SUNK_M, LANE_HALF_M, TREE_MOST_H } from '../../js/model/plants.js';
+import { worldOf, createWorld, lotKey } from '../../js/model/world.js';
+import { TREE_REACH, TREE_TOP, TREE_SUNK_M, LANE_HALF_M, TREE_MOST_H, WOOD_STEP_M } from '../../js/model/plants.js';
 import { TOWNS, BASES, ASSETS } from '../../js/model/places.js';
 
 useThreeInNode();
@@ -177,6 +178,46 @@ test('trees: a belt, a village, a city street, a wood\'s edge and deep wood have
     assert.ok(trees > 20, `${name}: there are trees to look at (${trees})`);
     assert.deepEqual(bad, { notSolid: 0, notDrawn: 0, wrongSize: 0 }, `${name}: of ${trees} trees`);
   }
+});
+
+test('the light scenery: the trees a wood spares from far away and the rest are, together, every tree; only trees among trees are spared', () => {
+  const list = () => { const out = []; for (let i = 0; i < batch.n; i++) out.push(batch.x[i].toFixed(2) + ' ' + batch.z[i].toFixed(2) + ' ' + batch.kind[i] + ' ' + batch.h[i].toFixed(2)); return out; };
+  for (const [name, tile] of Object.entries(treePlaces())) {
+    planter.nearTrees(tile[0], tile[1], batch);
+    const all = list().sort();
+    const at = [];
+    for (let i = 0; i < batch.n; i++) at.push([batch.x[i], batch.z[i]]);
+    planter.nearTrees(tile[0], tile[1], batch, true);
+    const kept = list();
+    // the spare ones are asked for by any box of ground: here the tile as four, as the scenery cuts it
+    const spare = [], half = TILE_M / 2;
+    for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) {
+      const x0 = tile[0] * TILE_M + i * half, z0 = tile[1] * TILE_M + j * half;
+      planter.spareTrees(x0, z0, x0 + half, z0 + half, batch);
+      for (let k = 0; k < batch.n; k++) {
+        // one that is spared stands among trees: a few of the others are within two squares of the wood's grid
+        let round = 0;
+        for (const [x, z] of at) if (Math.hypot(x - batch.x[k], z - batch.z[k]) < 2.6 * WOOD_STEP_M) round++;
+        const inside = Math.min(batch.x[k] - tile[0] * TILE_M, (tile[0] + 1) * TILE_M - batch.x[k], batch.z[k] - tile[1] * TILE_M, (tile[1] + 1) * TILE_M - batch.z[k]) > 2.6 * WOOD_STEP_M;
+        if (inside) assert.ok(round - 1 >= 3, `${name}: a spared tree with ${round - 1} trees round it`);
+      }
+      spare.push(...list());
+    }
+    assert.deepEqual(kept.concat(spare).sort(), all, `${name}: kept and spare are all the trees, each once`);
+    if (name === 'deep in a wood') {
+      // far away a wood is drawn with well under the trees it has, and is a wood still
+      assert.ok(spare.length > all.length * 0.4 && kept.length > all.length * 0.25, `${name}: ${kept.length} kept, ${spare.length} spare`);
+    }
+    if (name === 'a belt in the fields') assert.equal(spare.length, 0, `${name}: nothing is spared outside a wood`);
+  }
+  // a felled tree is not drawn, spare or not
+  const tile = treePlaces()['deep in a wood'];
+  planter.spareTrees(tile[0] * TILE_M, tile[1] * TILE_M, (tile[0] + 0.5) * TILE_M, (tile[1] + 0.5) * TILE_M, batch);
+  const before = batch.n, x = batch.x[0], z = batch.z[0];
+  planter.setFelled([lotKey(x, z)]);
+  planter.spareTrees(tile[0] * TILE_M, tile[1] * TILE_M, (tile[0] + 0.5) * TILE_M, (tile[1] + 0.5) * TILE_M, batch);
+  planter.setFelled([]);
+  assert.equal(batch.n, before - 1);
 });
 
 test('leaves: what the simulation has over a point is a drawn crown over that point, and no higher; where none is drawn there is none', () => {
@@ -345,5 +386,32 @@ test('a burnt-out block is burnt out on the far skyline too: as low as the simul
   assert.ok(left < standing, 'the simulation has it lower too');
   const box = after.find((one, i) => one.h !== whole[i].h && Math.hypot(one.x - tall.x, one.z - tall.z) < 1);
   assert.ok(box && Math.abs(lot.y + box.h - left) < 8, `the box stands ${(lot.y + (box ? box.h : 0) - left).toFixed(1)} m off what is left`);
+});
+
+test('the ground of a sortie can be made ready a piece at a time while the briefing is read: starting then waits for nothing, and nothing is changed by it', () => {
+  // a world of its own, so that nothing is ready yet
+  const fresh = createWorld(map);
+  const state = createSim(map, 'odesa-night', { seed: 4, ready: false });
+  const heli = state.heli, port = state.assets.find(asset => asset.id === 'odesa-port');
+  let calls = 0, pieces = 0;
+  for (; calls < 2000; calls++) {
+    const made = fresh.prepare(heli.x, heli.z, port.x, port.z, 2);
+    assert.ok(made <= 2, 'never more in a call than was asked for');
+    pieces += made;
+    if (made < 2) break;
+  }
+  assert.ok(pieces > 10 && calls >= pieces / 2 - 1, `it took its time over it (${pieces} pieces in ${calls + 1} calls)`);
+  assert.equal(fresh.prepare(heli.x, heli.z, port.x, port.z), 0, 'and then all of it was ready');
+  // the game's way of doing it, a piece a call, for every mission: afterwards a sortie that starts has its ground
+  for (const mission of MISSIONS) {
+    let guard = 0;
+    while (readySortie(map, mission.id, 1) > 0) assert.ok(++guard < 2000, mission.id);
+    const started = createSim(map, mission.id, { seed: 9, ready: false });
+    const before = sim.kept();
+    for (let k = 0; k < 8; k++) sim.near(started, started.heli.x + Math.sin(k) * 700, started.heli.z + Math.cos(k) * 700, 60, [], true);
+    assert.deepEqual(sim.kept(), before, `${mission.id}: the ground within 700 m of the pad was ready`);
+    // and a sortie is the same sortie whichever way its ground was made ready
+    assert.deepEqual(JSON.parse(JSON.stringify(started)), JSON.parse(JSON.stringify(createSim(map, mission.id, { seed: 9 }))), mission.id);
+  }
 });
 

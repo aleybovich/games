@@ -36,6 +36,11 @@ function firstLeg(state) {
 /**
  * A new sortie. options: { seed, threats 'off' | 'easy' | 'real', fuel 'off' | 'game' | 'real', aim 'full' | 'light' }
  * (the settings). The helicopter stands on the mission's base, rotor turning, ready to lift.
+ *
+ * The ground the sortie starts over is worked out here, before the first step (tens of milliseconds, up to a
+ * couple of hundred, the first time a mission is started). A caller with a picture to keep moving has it worked
+ * out a little at a time instead (readySortie, below) and passes `ready: false`: then only the pad's own ground,
+ * which the first step needs, is seen to here.
  */
 export function createSim(map, missionId, options = {}) {
   const mission = missionById(missionId);
@@ -66,13 +71,38 @@ export function createSim(map, missionId, options = {}) {
   setupMission(state, map, missionId);
   sweepAll(state, map);
   // the world of solid things is made, and the ground round the pad and along the first of the way out, and the
-  // list of what stands taller than roofs, worked out before the first step is flown (this is the loading screen's
-  // time, not the flight's)
+  // list of what stands taller than roofs, worked out before the first step is flown
   const world = worldOf(map), lead = firstLeg(state);
-  world.prepare(heli.x, heli.z, lead.x, lead.z);
+  legs.set(missionId, { x: heli.x, z: heli.z, ax: lead.x, az: lead.z });
+  if (options.ready !== false) world.prepare(heli.x, heli.z, lead.x, lead.z);
   world.near(state, heli.x, heli.z, 100, [], true);
   world.tall();
   return state;
+}
+
+/**
+ * The part of that which is the same for every sortie, and the dearest: the simulation's own world of solid things
+ * and its list of what stands taller than roofs (a tenth of a second and more). For the loading screen.
+ */
+export function readyWorld(map) {
+  worldOf(map).tall();
+}
+
+const legs = new Map();               // where each mission starts and first leads, as its last sortie had it
+/**
+ * Works out some of the ground a sortie of this mission starts over (round its pad and along the first of the way
+ * out: world.js prepare), at most `pieces` pieces of it, and returns how many it did: 0 when all of it is ready.
+ * Called a frame at a time while the briefing is read, it leaves a new sortie nothing to wait for. The first call
+ * for a mission makes a sortie and throws it away, to learn where it starts and leads (and to have the world, the
+ * pad and the units' own ground worked out). Changes no answer of the world's.
+ */
+export function readySortie(map, missionId, pieces = Infinity) {
+  if (!legs.has(missionId)) {
+    createSim(map, missionId, { ready: false });
+    return 1;
+  }
+  const leg = legs.get(missionId);
+  return worldOf(map).prepare(leg.x, leg.z, leg.ax, leg.az, pieces);
 }
 
 /**

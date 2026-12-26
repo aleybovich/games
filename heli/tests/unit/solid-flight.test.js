@@ -223,7 +223,7 @@ test('coming down into a street: the crew says there is no room before the blade
       const input = idle();
       input.lift = -0.25;
       stepSim(state, map, input, STEP_S);
-      if (calledAt < 0 && state.events.some(e => e.type === 'radio' && /^No room to go down here: .* is under the blades\.$/.test(e.text))) calledAt = heli.y;
+      if (calledAt < 0 && state.events.some(e => e.type === 'radio' && /^No room to go down here: .* (under|beside) the blades\.$/.test(e.text))) calledAt = heli.y;
       state.events.length = 0;
     }
     if (calledAt >= 0) warned++;
@@ -245,6 +245,58 @@ test('coming down into a street: the crew says there is no room before the blade
     assert.equal(heli.landed, true, `${base.name}: landed`);
     assert.deepEqual(events.filter(e => e.type === 'radio' && /No room|Obstacle/.test(e.text)).map(e => e.text), [], base.name);
   }
+});
+
+test('slow, with "down" held, drifting at a tree: the crew says there is no room before the blades are in the leaves; beside a tree with room it says nothing', () => {
+  const places = [[mykolaiv.x, mykolaiv.z - 12000], [mykolaiv.x + 9000, mykolaiv.z - 15000], [mykolaiv.x - 8000, mykolaiv.z - 9000]];
+  const noRoom = e => e.type === 'radio' && /^No room to go down here: (a tree|the trees) (under|beside) the blades\.$/.test(e.text);
+  /** At 8 m/s (too slow for the tree floor once "down" is held) toward a tree from `away` metres short of its leaves. */
+  const drift = (crown, away, over, heed) => {
+    const state = quietSim();
+    const heli = airborne(state, map, { x: crown.x, z: crown.z + crown.r + HELI.ROTOR_RADIUS_M + away, agl: 0, yaw: 0, speed: 8 });
+    heli.y = crown.y1 + over;
+    let called = -1, met = -1, pill = false;
+    for (let i = 0; i < 60 * 12 && heli.alive && !heli.landed; i++) {
+      const input = idle();
+      input.lift = called >= 0 && heed && state.t - called > 0.6 ? 0 : -1;
+      stepSim(state, map, input, STEP_S);
+      if (called < 0 && state.events.some(noRoom)) { called = state.t; pill = heli.obstacle !== ''; }
+      if (met < 0 && state.events.some(e => e.type === 'rotorstrike' || e.type === 'crash')) met = state.t;
+      state.events.length = 0;
+    }
+    return { heli, called, met, pill };
+  };
+  let trees = 0, metTree = 0;
+  for (const [x, z] of places) {
+    const tree = findTree(x, z);
+    if (!tree) continue;
+    trees++;
+    const { crown } = tree;
+    for (const over of [5, -2]) {
+      // from above its top and from beside it, under its top: held down all the way, it ends in the tree, and was told
+      for (const away of [7, 20]) {
+        const held = drift(crown, away, over, false);
+        // (under the top of a low tree and far enough short of it, it is on the ground before it gets there)
+        if (held.met < 0) { assert.equal(held.heli.landed, true); continue; }
+        metTree++;
+        assert.ok(held.called >= 0 && held.called < held.met, `${over} m over the top, ${away} m short: called (${held.called.toFixed(2)} s) before the leaves (${held.met.toFixed(2)} s)`);
+        assert.equal(held.pill, true, 'and PULL UP shows');
+      }
+      // told with 20 m to go, a pilot over its top who lets go of "down" is lifted over it and touches nothing;
+      // one already under its top and still drifting at it has at the worst a brush
+      const heeded = drift(crown, 20, over, true);
+      assert.ok(heeded.called >= 0 && heeded.heli.alive && heeded.heli.hp >= HELI.HP - (over > 0 ? 0 : SOLID.STRIKE_DAMAGE), `${over} m over the top: letting go at the call (hp ${heeded.heli.hp})`);
+    }
+    // straight down beside the tree, the blades two metres clear of its leaves: room enough, and not a word
+    const state = quietSim();
+    const heli = airborne(state, map, { x: crown.x, z: crown.z + crown.r + HELI.ROTOR_RADIUS_M + 2, agl: 0, yaw: Math.PI / 2, speed: 0 });
+    heli.y = crown.y1 + 6;
+    const events = run(state, map, 40, input => { input.lift = -1; });
+    assert.equal(heli.landed, true, 'landed beside the tree');
+    assert.deepEqual(events.filter(e => e.type === 'radio' && /No room|Obstacle|Rotor/.test(e.text)).map(e => e.text), []);
+  }
+  assert.ok(trees >= 2, `found trees standing alone (${trees})`);
+  assert.ok(metTree >= trees * 3, `held down all the way, most runs end in the tree (${metTree} of ${trees * 4})`);
 });
 
 test('low over the fields the ground assist takes the trees for ground: hands off at the safe floor, a belt is hopped and nothing is called', () => {

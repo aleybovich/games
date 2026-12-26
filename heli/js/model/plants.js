@@ -4,6 +4,9 @@
 // (world.js): every tree is a stem and a crown, in a wood as anywhere, and the same trees whatever the quality. No
 // drawing here: each function fills a batch of plain numbers. The same tile always gives the same batch. Pure.
 //
+// Inside a wood three trees in five are marked as ones the far view can do without (batch.spare): the light
+// scenery draws those only near the eye, where the helicopter can meet them, and the wood beyond is a wood still.
+//
 // A road or a railway is a lane: no leaf of any tree comes within LANE_HALF_M of its middle line, so a helicopter
 // that keeps to the middle of a road has air for its rotor at any height.
 import { COVER } from './mapdata.js';
@@ -29,6 +32,7 @@ export const WOOD_STEP_M = 14;        // the trees of a wood stand on a grid of 
 export const LANE_HALF_M = 10;        // no leaf within this of the middle of a road or a railway (the rotor is 17.3 m across)
 const WOOD_MEMORY = 40000;            // squares of woodland remembered as having a tree or not
 const CLOSED_WOOD = 5;                // a tree with trees in this many of the eight squares round it stands in closed wood
+const AMONG_TREES = 3;                // and with this many it is among trees: from far away one of them is not missed
 const BELT_MIN_CROP = 0.40;           // the shader fades belts out between 0.3 and 0.5 of cropland
 const WOOD_MIN_PAINT = 0.60;          // a wood tree needs this much painted canopy under it
 const TOWN_MIN_PAINT = 0.50;          // and a yard tree this much painted town
@@ -50,7 +54,7 @@ const RIVER_LINE = [[31.40, 46.59], [32.30, 46.56], [32.62, 46.60], [33.37, 46.7
 /** A batch of things to draw: plain arrays, reused for every tile. */
 export function makeBatch(capacity) {
   return {
-    n: 0, capacity, kind: new Uint8Array(capacity), wood: new Uint8Array(capacity),
+    n: 0, capacity, kind: new Uint8Array(capacity), wood: new Uint8Array(capacity), spare: new Uint8Array(capacity),
     x: new Float64Array(capacity), y: new Float32Array(capacity), z: new Float64Array(capacity),
     h: new Float32Array(capacity), wide: new Float32Array(capacity), deep: new Float32Array(capacity), turn: new Float32Array(capacity),
     r: new Float32Array(capacity), g: new Float32Array(capacity), b: new Float32Array(capacity),
@@ -69,7 +73,7 @@ function onLeftBank(x, z) {
 }
 
 /**
- * createPlants({ map, ground, streets, town, onSite }) -> { nearTrees, farTrees, keptOut }.
+ * createPlants({ map, ground, streets, town, onSite }) -> { nearTrees, spareTrees, farTrees, keptOut }.
  * ground: the painted masks (ground.js); streets, town: the towns' grid and model (their trees stand in the yards
  * and along the pavements; null where there are no towns); onSite(x, z, marginM): true on the ground a base or a
  * landmark keeps clear. gone(x, z), when given, is true for a tree that has been felled: it is not planted.
@@ -90,7 +94,7 @@ export function createPlants({ map, ground, streets, town, onSite, gone = null }
   function put(batch, kind, x, y, z, h, wide, turn, r, g, b, deep = wide) {
     const i = batch.n;
     if (i >= batch.capacity) return;
-    batch.kind[i] = kind; batch.wood[i] = 0; batch.x[i] = x; batch.y[i] = y; batch.z[i] = z;
+    batch.kind[i] = kind; batch.wood[i] = 0; batch.spare[i] = 0; batch.x[i] = x; batch.y[i] = y; batch.z[i] = z;
     batch.h[i] = h; batch.wide[i] = wide; batch.deep[i] = deep; batch.turn[i] = turn;
     batch.r[i] = r; batch.g[i] = g; batch.b[i] = b;
     batch.n = i + 1;
@@ -243,7 +247,8 @@ export function createPlants({ map, ground, streets, town, onSite, gone = null }
   }
   // ---- A tree with trees in most of the squares round it stands in closed wood (the batch marks it: wood[i]);
   // the other trees of the grid are a wood's ragged edge, or a copse. All of them are trees like any other: the
-  // simulation has each one's stem and crown, and the picture draws each one, whatever the quality.
+  // simulation has each one's stem and crown, and the picture draws each one where the helicopter can meet it,
+  // whatever the quality.
   const hasTree = new Map(), standing = new Map();
   const squareKey = (i, j) => (i + 524288) * 1048576 + (j + 524288);
   function treeIn(i, j) {
@@ -256,7 +261,9 @@ export function createPlants({ map, ground, streets, town, onSite, gone = null }
     }
     return has;
   }
-  /** What stands in square (i, j) of the wood grid: 0 nothing, 1 a single tree, 2 a tree of closed wood. */
+  /** Two squares in five of the wood's grid, spread evenly: the trees in them are the wood seen from far away. */
+  const keptFar = (i, j) => { const m = ((i + 2 * j) % 5 + 5) % 5; return m === 0 || m === 2; };
+  /** What stands in square (i, j) of the wood grid: 0 nothing; a tree with trees in n of the squares round it, 1 + n. */
   function standsIn(i, j) {
     const key = squareKey(i, j);
     let what = standing.get(key);
@@ -266,7 +273,7 @@ export function createPlants({ map, ground, streets, town, onSite, gone = null }
       if (treeIn(i, j)) {
         let round = 0;
         for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) if ((di || dj) && treeIn(i + di, j + dj)) round++;
-        what = round >= CLOSED_WOOD ? 2 : 1;
+        what = 1 + round;
       }
       standing.set(key, what);
     }
@@ -274,23 +281,27 @@ export function createPlants({ map, ground, streets, town, onSite, gone = null }
   }
   /**
    * The trees of the woods in the box. Close up (clump 0) every one of them, on the grid of WOOD_STEP_M: what is
-   * drawn is what the helicopter meets, so nothing is thinned. From far away (clump > 0) a wood is clumps on a
-   * grid of stepM.
+   * drawn is what the helicopter meets, so nothing is left out; of the trees that stand among trees three in
+   * five are marked spare (onlySpare: those alone). From far away (clump > 0) a wood is clumps on a grid of stepM.
    */
-  function woods(batch, x0, z0, x1, z1, stepM, clump) {
+  function woods(batch, x0, z0, x1, z1, stepM, clump, onlySpare = false) {
     const grid = clump > 0 ? stepM : WOOD_STEP_M;
     const i1 = Math.ceil(x1 / grid), j1 = Math.ceil(z1 / grid);
     for (let j = Math.ceil(z0 / grid); j < j1; j++) {
       for (let i = Math.ceil(x0 / grid); i < i1; i++) {
-        let dense = 1;
+        let dense = 1, spare = false;
         if (clump === 0) {
           const what = standsIn(i, j);
           if (what === 0) continue;
-          dense = what === 2 ? 1 : 0;
+          dense = what > CLOSED_WOOD ? 1 : 0;
+          spare = what > AMONG_TREES && !keptFar(i, j);
+          if (onlySpare && !spare) continue;
         }
         if (!woodTree(i, j, grid)) continue;
         const wide = clump > 0 ? clump * stepM / (one.h * TREE_HALF_WIDTH[one.kind]) : one.wide;
+        const at = batch.n;
         tree(batch, one.kind, one.x, one.z, one.h, wide, cellHash(i, j, 9) * Math.PI * 2, one.a, one.b, one.pale, dense, 0);
+        if (spare && batch.n > at) batch.spare[at] = 1;
       }
     }
   }
@@ -356,7 +367,8 @@ export function createPlants({ map, ground, streets, town, onSite, gone = null }
 
   /**
    * The trees of tile (cx, cz) as they stand: belts, roadsides, woods, yards, marsh. The picture draws every one
-   * and the simulation has every one as a stem and a crown. In the batch, wood[i] is 1 for a tree of closed wood.
+   * and the simulation has every one as a stem and a crown. In the batch, wood[i] is 1 for a tree of closed wood
+   * and spare[i] for one the far view can do without.
    */
   function nearTrees(cx, cz, batch) {
     batch.n = 0;
@@ -366,6 +378,12 @@ export function createPlants({ map, ground, streets, town, onSite, gone = null }
     woods(batch, x0, z0, x0 + TILE_M, z0 + TILE_M, WOOD_STEP_M, 0);
     yards(batch, x0, z0, x0 + TILE_M, z0 + TILE_M, 1, 1);
     marshTrees(batch, x0, z0, x0 + TILE_M, z0 + TILE_M, 1);
+    return batch;
+  }
+  /** The spare trees of the woods in a box of ground (any box: each tree is in one square of the wood's grid). */
+  function spareTrees(x0, z0, x1, z1, batch) {
+    batch.n = 0;
+    woods(batch, x0, z0, x1, z1, WOOD_STEP_M, 0, true);
     return batch;
   }
   /** The same land from far away over `blocks` x `blocks` tiles: every other belt tree, a wood as clumps. */
@@ -379,5 +397,5 @@ export function createPlants({ map, ground, streets, town, onSite, gone = null }
     marshTrees(batch, x0, z0, x0 + size, z0 + size, 1.3);
     return batch;
   }
-  return { nearTrees, farTrees, keptOut };
+  return { nearTrees, spareTrees, farTrees, keptOut };
 }

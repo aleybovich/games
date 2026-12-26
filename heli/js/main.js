@@ -14,6 +14,7 @@ import { createStreets } from './model/streets.js';
 import { GRID_W, GRID_H } from './model/geo.js';
 import { TOWNS } from './model/places.js';
 import { loadCareer, loadSettings } from './model/career.js';
+import { readyWorld } from './model/sim.js';
 import { game } from './game/state.js';
 import { on, msg } from './game/bus.js';
 import { storage } from './game/storage.js';
@@ -131,6 +132,8 @@ async function boot() {
       initScenery(game.map, gfx.quality, streets);
       setBases();
       setAssets();
+      // (and the simulation's own towns: its world is made here, not when the first sortie starts)
+      readyWorld(game.map);
     }],
     ['Rolling out the helicopter', () => { buildModels(); initViews(); }],
     ['Loading the weapons', () => { initFx(game.map); warmViews(MODEL_KINDS.filter(kind => !WARM_KINDS_LATER.has(kind))); }],
