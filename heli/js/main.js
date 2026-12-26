@@ -2,6 +2,7 @@
 // to the game, starts the loop.
 import { gfx, initGfx, applyQuality, IS_TOUCH } from './engine/gfx.js';
 import { initTextures } from './engine/textures.js';
+import { initShadows, setShadows } from './engine/shadow.js';
 import { initTerrain } from './engine/terrain.js';
 import { initSky } from './engine/sky.js';
 import { initScenery, setBases, setAssets, updateScenery } from './engine/scenery.js';
@@ -26,6 +27,7 @@ import { initHud, drawHud, setScopePainter, setMessageProbe, hudLayout } from '.
 import { initMap, paintScope, scopeRangeLabel, mapView } from './ui/map-ui.js';
 import { initInput, updateContext } from './ui/input.js';
 import { initMenu, setLoading, hideLoading, showFatal, showInstall } from './ui/menu-ui.js';
+import { paintingHelp, paintStagedScope } from './ui/help-picture.js';
 import { initPwa } from './pwa.js';
 
 const PICTURES = ['height', 'cover1', 'cover2', 'aux'];
@@ -57,12 +59,17 @@ async function loadPixels(url) {
 async function loadMap() {
   const pictures = {};
   let done = 0;
+  // the roads and railways come down beside the pictures, not after them; a map without them still flies
+  const linesComing = fetch('data/lines.json').then(reply => reply.json()).catch(() => {
+    console.warn('No roads: data/lines.json could not be loaded.');
+    return null;
+  });
   await Promise.all(PICTURES.map(async name => {
     pictures[name] = await loadPixels('data/' + name + '.png');
     done++;
     setLoading(PICTURES_SHARE * done / PICTURES.length, 'Unfolding the map');
   }));
-  return createMapData(pictures);
+  return createMapData(pictures, await linesComing);
 }
 
 /** Lets the page paint the progress line between two pieces of building. */
@@ -83,13 +90,13 @@ function fillScenery(x, y, z) {
 
 const FIRST_FLIGHT = IS_TOUCH
   ? ['Hold ▲ to lift off. Then put a thumb anywhere on the view: push up to go faster, sideways to turn.',
-    'The gun aims itself at the marked target: close in and hold Gun.']
+    'The gun aims itself at the marked target. No red bracket? Tap Tgt first. Then close in and hold Gun.']
   : ['Hold R to lift off. W speeds up, S slows down, A and D turn. Or drag anywhere on the view with the mouse.',
-    'The gun aims itself at the marked target: close in and hold Space.'];
+    'The gun aims itself at the marked target. No red bracket? Press T first. Then close in and hold Space.'];
 /** The hint about rockets says what the aim help in use makes true: the ring on a drone is part of the full help. */
 function rocketHint() {
   if (game.settings.aim !== 'full') return 'Rockets fly straight along the nose with Light aim help: keep them for ground targets.';
-  return 'Rockets: get behind the marked drone, 200 m to 1.2 km. When the amber ring comes up on it, ' + (IS_TOUCH ? 'tap Rkt.' : 'press G.');
+  return 'Rockets: get behind the marked drone, about 500 m to 1.1 km back. When the amber ring holds steady on it, ' + (IS_TOUCH ? 'tap Rkt.' : 'press G.');
 }
 
 async function boot() {
@@ -99,7 +106,11 @@ async function boot() {
   setLoading(0.02, 'Unfolding the map');
   try { game.map = await loadMap(); } catch (error) { console.error(error); showFatal('The map could not be loaded. Check the connection and reload the page.'); return; }
   await build([
-    ['Growing the fields', () => { initTextures(); initTerrain(game.map, gfx.quality); initSky(); }],
+    ['Growing the fields', () => {
+      initShadows(game.map);
+      setShadows(gfx.quality === 'high' ? { mapSize: 2048, rangeM: 900, soft: true } : { mapSize: 1024, rangeM: 620, soft: false });
+      initTextures(); initTerrain(game.map, gfx.quality); initSky();
+    }],
     ['Building the towns', () => {
       initScenery(game.map, gfx.quality);
       setBases(BASES.map(base => ({ ...base, y: game.map.heightAt(base.x, base.z) })));
@@ -112,8 +123,10 @@ async function boot() {
   audio.setSound(game.settings.sound);
   initMessages();
   initHud();
-  setScopePainter(paintScope, scopeRangeLabel);
-  setMessageProbe(messageShowing);
+  // the help paints pictures of made-up moments with the same HUD: those get a scope that keeps no tracks of the
+  // flight, and the objective's line whatever is being said in the flight behind them
+  setScopePainter((ctx, box, host, time, bare) => (paintingHelp() ? paintStagedScope : paintScope)(ctx, box, host, time, bare), scopeRangeLabel);
+  setMessageProbe(() => !paintingHelp() && messageShowing());
   initFlow();
   initMenu();
   initInput($('#gl'));

@@ -5,17 +5,25 @@ import { THREE } from './three.js';
 import { gfx } from './gfx.js';
 import { ENV_GLSL, CLOUD_GLSL, envUniform } from './env.js';
 import { textures, mapTexture } from './textures.js';
+import { SHADOW_GLSL, shadowUniforms } from './shadow.js';
+import { SHADOW_CASTER_M } from '../model/shadow-fit.js';
 import { GRID_W, GRID_H, WORLD_W_M, WORLD_H_M, CELL_X_M, CELL_Z_M } from '../model/geo.js';
 import { HEIGHT_OFFSET_M, HEIGHT_STEPS_PER_M } from '../model/mapdata.js';
-import { FIELD_M, BELT_HALF_M, BELT_WEST_MIN, BELT_NORTH_MIN, PLOT_M, HASH_SIZE } from '../model/pattern.js';
+import {
+  ROAD_GRID_W, ROAD_GRID_H, ROAD_LIST_W, ROAD_REACH_M, ROAD_HALF_M, ROAD_SHOULDER_M, ROAD_VERGE_M, RAIL_BED_HALF_M, RAIL_VERGE_M,
+  RAIL_GAUGE_HALF_M, ROADSIDE_M, ROADSIDE_HALF_M, ROADSIDE_CHUNK_M, ROADSIDE_SHARE, ROADS_GLSL,
+} from '../model/roads.js';
+import { BELT_HALF_M, BELT_WEST_MIN, BELT_NORTH_MIN, BELT_TREE_M, PLOT_M, HASH_SIZE, SEAM_HALF_M, PIVOT_RADIUS, PATTERN_GLSL } from '../model/pattern.js';
 
 const LEVELS = { high: { cells: 128, finestM: 5, count: 10 }, low: { cells: 64, finestM: 10, count: 9 } };
 const MORPH_START_CELLS = 10;     // from this many cells inside a ring's edge its odd vertices slide onto the even ones
 const MORPH_SPAN_CELLS = 6;
 const KEEP_INSIDE_CELLS = 2;      // a ring draws up to this many cells inside its edge; the next ring draws the rest
 const SLOPE_RANGE = 0.6;          // the normal picture holds slopes up to this (rise over run)
+const DETAIL_ROWS_M = 24, DETAIL_WIDE_M = 71;     // the detail picture's size on the ground, laid along the rows and across the country
 
 const meshes = [];
+const groundDetail = { value: 1 };     // the shader's uDetail, shared by every ring
 let levelSpec = null;
 const float = v => (Number.isInteger(v) ? v.toFixed(1) : String(v));
 
@@ -45,30 +53,71 @@ void main(){
 }`;
 
 const FRAGMENT = /* glsl */`
-uniform sampler2D tCover1,tCover2,tAux,tNormal,tNoise,tHash;
+uniform sampler2D tCover1,tCover2,tAux,tNormal,tNoise,tHash,tDetail;
+uniform highp usampler2D tRoadCells;
+uniform highp sampler2D tRoadList;
+uniform float uDetail;   // 1: everything; 0: the lite ground (setGroundDetail)
 uniform vec4 uInner;     // the finer ring's kept square: centre x, z, half size (negative: none)
 uniform vec4 uOuter;     // this ring's kept square
 varying vec3 vWorld;
 ${ENV_GLSL}
 ${CLOUD_GLSL}
+${SHADOW_GLSL}
+${PATTERN_GLSL}
 const vec2 WORLD=vec2(${float(WORLD_W_M)},${float(WORLD_H_M)});
 vec3 lin(vec3 c){return c*c;}
-vec4 H(vec2 cell){return texture2D(tHash,(cell+0.5)/${float(HASH_SIZE)});}
+// the ground is mostly seen at a low angle: the detail picture is read this many times sharper than its footprint's
+// long side asks for, or the small things blur long before they are small (lookIn)
+const float DETAIL_SHARP=1.5;
+${ROADS_GLSL}
+// (the hash picture has one size only: asked for by level, it can be looked at inside any branch)
+vec4 H(vec2 cell){return textureLod(tHash,(cell+0.5)/${float(HASH_SIZE)},0.0);}
 // one noise picture laid down twice, the second time turned and at another size: neither grid of repeats survives
 const mat2 TURN=mat2(0.788,0.616,-0.616,0.788);
 vec4 twice(vec2 p,float a,float b){
   return clamp((texture2D(tNoise,p/a)+texture2D(tNoise,TURN*p/b+0.37)-1.0)*0.72+0.5,0.0,1.0);
 }
-float band(float d){return 1.0-smoothstep(${float(BELT_HALF_M - 2)},${float(BELT_HALF_M + 2)},d);}
+// A look at a picture from inside a branch only some pixels take. There the chip cannot work out how sharp a copy
+// of the picture to read (it does that by comparing with the next pixel, which may not have come this way), so
+// the footprint is handed over: gx and gy are what one pixel right and one pixel down move uv by, size is the
+// picture's side in texels. sharp 1 reads the copy as blurred as the footprint's long side asks for; more reads
+// up to that many times sharper where the footprint is long and thin (ground seen at a low angle).
+vec4 lookIn(sampler2D picture,vec2 uv,vec2 gx,vec2 gy,float size,float sharp){
+  float a=dot(gx,gx),b=dot(gy,gy);
+  return textureLod(picture,uv,0.5*log2(max(max(min(a,b),max(a,b)/(sharp*sharp)),1e-12))+log2(size));
+}
+vec4 twiceIn(vec2 p,float a,float b,vec2 gx,vec2 gy){
+  return clamp((lookIn(tNoise,p/a,gx/a,gy/a,256.0,1.0)+lookIn(tNoise,TURN*p/b+0.37,gx/b,gy/b,256.0,1.0)-1.0)*0.72+0.5,0.0,1.0);
+}
 vec3 cropColor(float h){
-  vec3 c=lin(vec3(0.80,0.71,0.44));                         // wheat stubble
-  c=mix(c,lin(vec3(0.62,0.58,0.26)),step(0.24,h));           // ripe sunflower
-  c=mix(c,lin(vec3(0.33,0.47,0.19)),step(0.42,h));           // maize
-  c=mix(c,lin(vec3(0.27,0.22,0.18)),step(0.58,h));           // ploughed black earth
-  c=mix(c,lin(vec3(0.45,0.55,0.25)),step(0.72,h));           // soya
-  c=mix(c,lin(vec3(0.60,0.60,0.36)),step(0.84,h));           // fallow
-  c=mix(c,lin(vec3(0.86,0.76,0.22)),step(0.95,h));           // sunflower in bloom
+  vec3 c=lin(vec3(0.79,0.71,0.47));                         // wheat stubble
+  c=mix(c,lin(vec3(0.56,0.51,0.28)),step(0.24,h));           // ripe sunflower
+  c=mix(c,lin(vec3(0.41,0.45,0.24)),step(0.42,h));           // maize
+  c=mix(c,lin(vec3(0.26,0.22,0.18)),step(0.58,h));           // ploughed black earth
+  c=mix(c,lin(vec3(0.48,0.50,0.29)),step(0.72,h));           // soya
+  c=mix(c,lin(vec3(0.59,0.58,0.38)),step(0.84,h));           // fallow
+  c=mix(c,lin(vec3(0.78,0.70,0.27)),step(0.96,h));           // sunflower in bloom
   return c;
+}
+// the rows of each crop: x: how far apart (m), y: how dark between them, z: how deep the furrow is to the light,
+// w: how much bare soil shows through a thin stand
+vec4 cropRows(float h){
+  vec4 r=vec4(0.9,0.05,0.10,0.18);                           // stubble: drill rows, straw between
+  r=mix(r,vec4(1.4,0.16,0.20,0.45),step(0.24,h));            // sunflower: wide rows, soil between
+  r=mix(r,vec4(1.4,0.14,0.20,0.30),step(0.42,h));            // maize
+  r=mix(r,vec4(1.8,0.10,0.36,0.00),step(0.58,h));            // plough furrows
+  r=mix(r,vec4(0.9,0.08,0.12,0.25),step(0.72,h));            // soya
+  r=mix(r,vec4(2.6,0.03,0.05,0.60),step(0.84,h));            // fallow: weeds in clumps
+  r=mix(r,vec4(1.4,0.14,0.20,0.20),step(0.96,h));
+  return r;
+}
+// how much of a pixel (px metres wide) a line covers that reaches halfWidth metres either side of where d is 0:
+// a line thinner than a pixel fades instead of flickering
+float cover1(float d,float halfWidth,float px){
+  return clamp((halfWidth-d)/px+0.5,0.0,1.0)-clamp((-halfWidth-d)/px+0.5,0.0,1.0);
+}
+vec4 cover4(vec4 d,float halfWidth,vec4 px){
+  return clamp((halfWidth-d)/px+0.5,0.0,1.0)-clamp((-halfWidth-d)/px+0.5,0.0,1.0);
 }
 void main(){
   vec2 dI=abs(vWorld.xz-uInner.xy);
@@ -87,7 +136,7 @@ void main(){
   vec4 n1=texture2D(tNoise,vWorld.xz/2100.0);
   vec4 n2=twice(vWorld.xz,260.0,410.0);
   vec4 n3=twice(vWorld.xz,31.0,53.0);
-  vec4 n4=twice(vWorld.xz,5.3,8.7);
+  bool full=uDetail>0.5;
 
   // ---- water: the cover picture's water share, with a ragged edge only where it is in doubt
   float doubt=1.0-abs(c1.r-0.5)*2.0;
@@ -95,44 +144,144 @@ void main(){
   float wEdge=max(fwidth(w),0.004);
   float water=smoothstep(0.5-wEdge,0.5+wEdge,w);
 
-  // ---- land colour
-  vec3 grass=mix(lin(vec3(0.50,0.52,0.27)),lin(vec3(0.66,0.61,0.36)),n1.g)*(0.80+0.40*n3.r);
-  // fields: blocks of FIELD_M, each cut into one to three strips, each strip its own crop
-  vec2 fp=vWorld.xz/${float(FIELD_M)};
-  vec2 cell=floor(fp);vec2 f=fract(fp);
+  // ---- what land and water both need. Everything the chip must compare with the next pixel (how much ground a
+  // pixel covers, the looks at pictures with automatic sharpness) is done here, before the branches.
+  vec2 wx=dFdx(vWorld.xz),wy=dFdy(vWorld.xz);
+  float nearK=1.0-smoothstep(300.0,2500.0,dist);
+  vec2 underCloud=vWorld.xz+SUN_DIR.xz/SUN_DIR.y*(CLOUD_ALT-vWorld.y);
+  float cloud;
+  if(full)cloud=cloudField(underCloud);else cloud=cloudFieldCoarse(underCloud);
+  float sunlit=1.0-0.78*cloud;
+  // real shadows near the camera (shadow.js)
+  float cover;
+  sunlit*=sunShadow(vWorld,vec3(0.0,1.0,0.0),0.0,0.03,cover);
+  // beyond them the helicopter still has a shadow: a soft disc under the rotor, sharper the lower it flies. So it
+  // has above the height the shadow picture reaches up to, where the real one stops.
+  vec3 toHeli=HELI_POS-vWorld;
+  float up=dot(toHeli,SUN_DIR);
+  float off=length(toHeli-SUN_DIR*up);
+  float soft=HELI_R+up*0.035;
+  float heliShade=step(0.0,up)*(1.0-smoothstep(soft*0.45,soft*1.15,off))*exp(-max(up,0.0)/900.0);
+  float realHeli=cover*(1.0-smoothstep(${float(SHADOW_CASTER_M * 0.8)},${float(SHADOW_CASTER_M * 0.97)},toHeli.y));
+  sunlit*=1.0-0.72*heliShade*(1.0-realHeli);
+  vec3 col=vec3(0.0);
+
+  // ---- the land. Under solid water none of it is worked out.
+  if(water<0.999){
+  // the small things are looked at only where they can be seen: near, and on the full ground
+  float fine=1.0-smoothstep(1800.0,2500.0,dist);
+  vec4 n4=vec4(0.5);
+  if(full&&fine>0.0)n4=mix(n4,twiceIn(vWorld.xz,5.3,8.7,wx,wy),fine);
+
+  // the pattern of the country (model/pattern.js): the district this pixel lies in, and its block of fields
+  vec2 mid,turn,block,salt;
+  float pivots,seamM;
+  districtAt(vWorld.xz,mid,turn,block,salt,pivots,seamM);
+  vec2 fromD=vWorld.xz-mid;
+  vec2 q=vec2(turn.x*fromD.x+turn.y*fromD.y,-turn.y*fromD.x+turn.x*fromD.y);
+  // how many metres one pixel covers along each of the district's two axes: a line that runs away from the eye
+  // stays sharp to the horizon, one that lies across the view melts into the field first
+  vec2 qx=vec2(turn.x*wx.x+turn.y*wx.y,-turn.y*wx.x+turn.x*wx.y),qy=vec2(turn.x*wy.x+turn.y*wy.y,-turn.y*wy.x+turn.x*wy.y);
+  vec2 px=abs(qx)+abs(qy);
+  px=max(px,vec2(0.02));
+  float pxM=max(px.x,px.y);
+  vec2 fp=q/block;
+  vec2 cell=floor(fp)+salt;vec2 f=fract(fp);
   vec4 hc=H(cell);
-  float alongX=step(0.5,hc.r);
-  float strips=1.0+floor(hc.g*2.99);
-  float t=mix(f.y,f.x,alongX)*strips;
+  // the block is cut into one to three strips, each its own crop; an irrigated block is one circle
+  float stackU=step(0.5,hc.r);
+  float strips=mix(1.0+floor(hc.g*2.99),1.0,pivots);
+  float t=mix(f.y,f.x,stackU)*strips;
   float strip=floor(t);
   vec4 hs=H(cell+vec2(strip*37.0+11.0,strip*17.0+5.0));
-  vec3 crop=cropColor(hs.r)*(0.86+0.28*hs.g);
-  // furrows and tramlines run the length of a strip; they fade out before they could shimmer
-  float across=mix(vWorld.z,vWorld.x,alongX);
-  float rowsM=mix(4.0,11.0,hs.b);
-  float rowPx=fwidth(across)/rowsM;
-  float rows=sin(across*6.2831853/rowsM)*0.5+0.5;
-  crop*=1.0-0.20*rows*(1.0-smoothstep(0.25,0.7,rowPx));
-  crop*=0.90+0.20*n2.g;
-  float stripEdge=min(fract(t),1.0-fract(t))/strips*${float(FIELD_M)};
-  float blockEdge=min(min(f.x,1.0-f.x),min(f.y,1.0-f.y))*${float(FIELD_M)};
-  float track=1.0-smoothstep(1.5,3.5,min(stripEdge,blockEdge));
-  crop=mix(crop,grass*0.85,track*0.8);
-  // far away a field is smaller than a pixel: settle on the average
-  float fieldPx=max(fwidth(fp.x),fwidth(fp.y));
-  crop=mix(crop,lin(vec3(0.63,0.60,0.33))*(0.9+0.2*n1.r),smoothstep(0.35,1.1,fieldPx));
-  vec3 land=mix(grass,crop,smoothstep(0.25,0.6,c2.r));
+  vec2 fromMid=(f-0.5)*block;
+  float ring=length(fromMid);
+  float inCircle=pivots*(1.0-smoothstep(-1.5,1.5,ring-block.x*${float(PIVOT_RADIUS)}));
+  // (under a sprinkler it is green crops: maize or soya, and now and then a circle just ploughed)
+  float kind=mix(hs.r,mix(mix(0.44+0.12*hs.r,0.74+0.08*hs.r,step(0.5,hs.r)),0.62,step(0.86,hs.r)),pivots);
+  // rows run the length of a strip, or round a circle
+  float across=mix(mix(q.y,q.x,stackU),ring,pivots);
+  float along=mix(mix(q.x,q.y,stackU),atan(fromMid.y,fromMid.x)*block.x*0.3,pivots);
+  float pxAcross=mix(mix(px.y,px.x,stackU),pxM,pivots);
+  vec2 rowAxis=mix(mix(vec2(-turn.y,turn.x),turn,stackU),normalize(fromMid.x*turn+fromMid.y*vec2(-turn.y,turn.x)+1e-4),pivots);
+  // the small things: one generated picture laid along the rows, and again across the country at another size
+  // (what one pixel right and one pixel down move the point by, across the rows and along them)
+  vec2 rowX=mix(mix(qx.yx,qx,stackU),vec2(pxM,0.0),pivots),rowY=mix(mix(qy.yx,qy,stackU),vec2(0.0,pxM),pivots);
+  vec4 d1=vec4(0.5),d2=vec4(0.5);
+  if(fine>0.0){
+    d1=mix(d1,lookIn(tDetail,vec2(across,along)/${float(DETAIL_ROWS_M)},rowX/${float(DETAIL_ROWS_M)},rowY/${float(DETAIL_ROWS_M)},256.0,DETAIL_SHARP),fine);
+    if(full)d2=mix(d2,lookIn(tDetail,TURN*vWorld.xz/${float(DETAIL_WIDE_M)}+0.19,wx/${float(DETAIL_WIDE_M)},wy/${float(DETAIL_WIDE_M)},256.0,DETAIL_SHARP),fine);
+  }
 
-  // shelterbelts: tree lines along some block edges (model/pattern.js decides which; the scenery plants them)
-  float beltW=step(${float(BELT_WEST_MIN)},hc.b)*band(f.x*${float(FIELD_M)});
-  float beltE=step(${float(BELT_WEST_MIN)},H(cell+vec2(1.0,0.0)).b)*band((1.0-f.x)*${float(FIELD_M)});
-  float beltN=step(${float(BELT_NORTH_MIN)},hc.a)*band(f.y*${float(FIELD_M)});
-  float beltS=step(${float(BELT_NORTH_MIN)},H(cell+vec2(0.0,1.0)).a)*band((1.0-f.y)*${float(FIELD_M)});
-  float belt=max(max(beltW,beltE),max(beltN,beltS))*smoothstep(0.3,0.5,c2.r)*(1.0-smoothstep(0.5,1.4,fieldPx));
+  // ---- land colour
+  vec3 soil=lin(vec3(0.30,0.25,0.20))*(0.85+0.3*n3.r);
+  vec3 dust=lin(vec3(0.63,0.56,0.43));
+  vec3 grass=mix(lin(vec3(0.47,0.50,0.27)),lin(vec3(0.66,0.61,0.38)),n1.g)*(0.80+0.40*n3.r);
+  // steppe close up: clumps, dry patches where the soil shows
+  grass*=1.0+(d1.r-0.5)*0.55+(d2.b-0.5)*0.45;
+  grass=mix(grass,dust*(0.8+0.4*d1.a),smoothstep(0.60,0.80,d2.b+(d1.r-0.5)*0.35)*0.55);
+  vec4 rowsOf=cropRows(kind);
+  vec3 crop=cropColor(kind)*(0.86+0.28*hs.g)*mix(vec3(1.05,1.0,0.90),vec3(0.96,1.0,1.08),hs.a);
+  // a whole field is cropland or it is not: the land cover is asked at the field's middle, so a field ends at its
+  // own edge and not in a smudge (where there is no cropland at all under the pixel, a town or a wood, it still gives way)
+  vec2 midQ=mix((floor(fp)+mix(vec2(0.5,(strip+0.5)/strips),vec2((strip+0.5)/strips,0.5),stackU))*block,(floor(fp)+0.5)*block,pivots);
+  vec2 midW=mid+vec2(turn.x*midQ.x-turn.y*midQ.y,turn.y*midQ.x+turn.x*midQ.y);
+  float cropMid=textureLod(tCover2,clamp(midW/WORLD+0.5,0.0008,0.9992),0.0).r;
+  float cropland=smoothstep(0.36,0.44,cropMid)*smoothstep(0.06,0.20,c2.r);
+  // the marks of the last pass of the machines: broad swaths, and the rows themselves from close by
+  float swathM=mix(5.0,11.0,hs.b);
+  float swath=sin(across*6.2831853/swathM)*(1.0-smoothstep(0.15,0.45,pxAcross/swathM));
+  float rowWave=across*6.2831853/rowsOf.x;
+  float rowsSeen=1.0-smoothstep(0.15,0.45,pxAcross/rowsOf.x);
+  float row=sin(rowWave)*rowsSeen;
+  crop*=1.0-0.09*swath-rowsOf.y*row*(0.6+0.8*d1.g);
+  // streaks along the rows, blotches across them, bare soil where the stand is thin
+  crop*=0.92+0.16*n2.g+(d1.g-0.5)*0.30+(d2.b-0.5)*0.16;
+  // and the passes of the combine: long bands a header wide, each a little off the next, that show from far off
+  if(full)crop*=0.91+0.18*lookIn(tNoise,vec2(across/190.0,along/2300.0)+hs.rg,rowX/vec2(190.0,2300.0),rowY/vec2(190.0,2300.0),256.0,1.0).a;
+  crop=mix(crop,soil*1.5,(1.0-smoothstep(0.14,0.36,0.5+(d1.g-0.5)*0.9+(d2.b-0.5)*0.7))*rowsOf.w);
+  // damp hollows and dry rises take no notice of whose field they lie in
+  crop*=0.92+0.16*n1.b-0.10*smoothstep(0.62,0.85,n2.a);
+  // the corners an irrigation circle leaves are rough grass; so is the margin between two strips
+  float margin=mix(cover1(min(fract(t),1.0-fract(t))/strips*mix(block.y,block.x,stackU),0.6,pxAcross),1.0-inCircle,pivots);
+  crop=mix(crop,grass*0.9,margin*0.8);
+  // far away a field is smaller than a pixel: settle on the average
+  float fieldPx=max(px.x/block.x,px.y/block.y);
+  crop=mix(crop,lin(vec3(0.61,0.58,0.34))*(0.9+0.2*n1.r),smoothstep(0.35,1.1,fieldPx));
+
+  // shelterbelts stand on some edges of a block (the scenery plants the trees); a track runs along every edge,
+  // beside the belt where there is one; between two districts lies a strip of grass with a track down it
+  vec4 edgeD=vec4(f.x*block.x,(1.0-f.x)*block.x,f.y*block.y,(1.0-f.y)*block.y);
+  vec4 edgePx=vec4(px.x,px.x,px.y,px.y);
+  vec4 hasBelt=vec4(step(${float(BELT_WEST_MIN)},hc.b),step(${float(BELT_WEST_MIN)},H(cell+vec2(1.0,0.0)).b),
+    step(${float(BELT_NORTH_MIN)},hc.a),step(${float(BELT_NORTH_MIN)},H(cell+vec2(0.0,1.0)).a))*(1.0-pivots);
+  float openLand=smoothstep(0.3,0.5,c2.r)*smoothstep(${float(SEAM_HALF_M)},${float(SEAM_HALF_M + 6)},seamM);
+  vec4 belts=hasBelt*cover4(edgeD,${float(BELT_HALF_M)},edgePx);
+  float belt=max(max(belts.x,belts.y),max(belts.z,belts.w))*openLand;
+  // (the block on the far side of a belt paints the track there)
+  vec4 trackD=abs(edgeD-hasBelt*${float(BELT_HALF_M + 4)})+hasBelt*vec4(0.0,1e3,0.0,1e3);
+  vec4 tracks=cover4(trackD,1.7,edgePx);
+  float seamTrack=cover1(seamM,1.7,pxM);
+  float track=max(max(max(tracks.x,tracks.y),max(tracks.z,tracks.w)),seamTrack);
+  // two ruts and the grass between them, from close by
+  float nearest=min(min(min(trackD.x,trackD.y),min(trackD.z,trackD.w)),seamM);
+  float ruts=mix(0.35,smoothstep(0.35,0.65,abs(nearest-0.9)+0.25*d1.r),1.0-smoothstep(0.2,0.6,pxM));
+  vec3 trackCol=mix(dust*(0.85+0.3*d2.r),grass*0.9,ruts*0.5);
+  float seamGrass=cover1(seamM,${float(SEAM_HALF_M)},pxM);
+  crop=mix(crop,grass,seamGrass);
+  vec3 land=mix(grass,crop,cropland);
+  land=mix(land,trackCol,track*smoothstep(0.2,0.4,c2.r)*0.85);
+
+  // the long shadow a belt throws across its field: painted here for the belts too far off for real shadows
+  vec2 sunQ=vec2(turn.x*SUN_DIR.x+turn.y*SUN_DIR.z,-turn.y*SUN_DIR.x+turn.x*SUN_DIR.z)/SUN_DIR.y*${float(BELT_TREE_M)}*(0.75+0.5*n3.g);
+  vec4 reach=min(max(vec4(-sunQ.x,sunQ.x,-sunQ.y,sunQ.y),0.0),vec4(block.xx,block.yy)*0.9);
+  vec4 shadeOf=hasBelt*(1.0-smoothstep(reach*0.7,reach+0.5,edgeD));
+  float beltShade=max(max(shadeOf.x,shadeOf.y),max(shadeOf.z,shadeOf.w))*openLand;
+
   vec3 canopy=mix(lin(vec3(0.20,0.33,0.15)),lin(vec3(0.31,0.42,0.18)),n3.g)*(0.70+0.6*n4.r);
   float forest=smoothstep(0.30,0.52,c1.g+(n2.g-0.5)*0.45);
   float wood=max(forest,belt);
-  land=mix(land,canopy,wood);
+  land=mix(land,canopy*mix(1.0,0.8,belt),wood);
 
   // reeds and marsh, sand
   vec3 reed=mix(lin(vec3(0.52,0.56,0.28)),lin(vec3(0.36,0.45,0.22)),n2.b)*(0.8+0.4*n3.r);
@@ -146,48 +295,121 @@ void main(){
   land=mix(land,mix(sand*0.9,reed*0.8,smoothstep(0.1,0.4,c2.g+c1.g)),shore*0.85);
 
   // towns: plots of roofs and yards between streets; from far away, a grey-brown wash
-  vec2 pp=vWorld.xz/${float(PLOT_M)};
-  vec2 pcell=floor(pp);vec2 pf=fract(pp);
-  vec4 hp=H(pcell);
-  float plotPx=max(fwidth(pp.x),fwidth(pp.y));
-  vec3 roof=mix(lin(vec3(0.62,0.34,0.26)),lin(vec3(0.70,0.69,0.66)),step(0.45,hp.g));
-  roof=mix(roof,lin(vec3(0.33,0.34,0.37)),step(0.8,hp.g));
-  vec2 pd=abs(pf-0.5-(hp.ba-0.5)*0.25);
-  float house=(1.0-smoothstep(0.20,0.26,max(pd.x,pd.y*1.5)))*step(0.35,hp.r);
-  float street=1.0-smoothstep(0.03,0.09,min(min(pf.x,1.0-pf.x)+step(0.5,fract(pcell.y*0.25))*9.0,min(pf.y,1.0-pf.y)+step(0.34,fract(pcell.x/3.0))*9.0));
-  vec3 yard=mix(lin(vec3(0.42,0.48,0.25)),lin(vec3(0.58,0.55,0.46)),n3.b);
-  vec3 townNear=mix(mix(yard,roof,house),lin(vec3(0.34,0.34,0.36)),street);
-  vec3 townFar=lin(vec3(0.56,0.53,0.50))*(0.85+0.3*n2.r);
-  vec3 town=mix(townNear,townFar,smoothstep(0.3,1.0,plotPx));
+  // (and the town's lights by night: one lamp on some plots, a faint glow where plots are smaller than a pixel)
   float built=smoothstep(0.22,0.50,c1.b+(n2.b-0.5)*0.2);
-  land=mix(land,town,built*(1.0-wood*0.6));
+  vec3 lamps=vec3(0.0);
+  if(built>0.0){
+    vec2 pp=vWorld.xz/${float(PLOT_M)};
+    vec2 pcell=floor(pp);vec2 pf=fract(pp);
+    vec4 hp=H(pcell);
+    vec2 plotW=(abs(wx)+abs(wy))/${float(PLOT_M)};
+    float plotPx=max(plotW.x,plotW.y);
+    vec3 roof=mix(lin(vec3(0.62,0.34,0.26)),lin(vec3(0.70,0.69,0.66)),step(0.45,hp.g));
+    roof=mix(roof,lin(vec3(0.33,0.34,0.37)),step(0.8,hp.g));
+    vec2 pd=abs(pf-0.5-(hp.ba-0.5)*0.25);
+    float house=(1.0-smoothstep(0.20,0.26,max(pd.x,pd.y*1.5)))*step(0.35,hp.r);
+    float street=1.0-smoothstep(0.03,0.09,min(min(pf.x,1.0-pf.x)+step(0.5,fract(pcell.y*0.25))*9.0,min(pf.y,1.0-pf.y)+step(0.34,fract(pcell.x/3.0))*9.0));
+    vec3 yard=mix(lin(vec3(0.42,0.48,0.25)),lin(vec3(0.58,0.55,0.46)),n3.b);
+    vec3 townNear=mix(mix(yard,roof,house),lin(vec3(0.34,0.34,0.36)),street);
+    vec3 townFar=lin(vec3(0.56,0.53,0.50))*(0.85+0.3*n2.r);
+    vec3 town=mix(townNear,townFar,smoothstep(0.3,1.0,plotPx));
+    land=mix(land,town,built*(1.0-wood*0.6));
+    float lamp=step(0.72,hp.a)*built;
+    vec2 lo=pf-0.5-(hp.rg-0.5)*0.6;
+    float lampSize=0.012+plotPx*plotPx*0.6;
+    vec3 lampCol=mix(vec3(1.0,0.62,0.28),vec3(0.85,0.92,1.0),step(0.6,hp.b));
+    float glowDot=exp(-dot(lo,lo)/lampSize)*0.012/lampSize;
+    lamps=lampCol*lamp*min(glowDot,4.0)*NIGHT*5.0*(1.0-0.55*ax.b);
+  }
 
-  // ---- light on the land
+  // ---- roads and railways (model/roads.js): painted over whatever they cross, and they end at the water
+  vec3 road,rail;
+  vec2 roadDir,railDir;
+  roadsAt(vWorld.xz,road,roadDir,rail,railDir);
+  float paved=0.0,lineShade=0.0;
+  float dry=1.0-smoothstep(0.42,0.5,w);
+  float lineside=dry*(1.0-smoothstep(0.4,0.6,built));
+  if(abs(rail.x)<${float(ROAD_REACH_M)}){
+    float d=abs(rail.x);
+    vec2 nrm=vec2(-railDir.y,railDir.x);
+    float pxA=max(abs(dot(wx,nrm))+abs(dot(wy,nrm)),0.02),pxL=max(abs(dot(wx,railDir))+abs(dot(wy,railDir)),0.02);
+    // a line of trees on some stretches of either side, as the scenery plants them
+    float side=step(0.0,rail.x);
+    float stands=step(float(ihash(ivec2(int(rail.z)*2+int(side),int(floor(rail.y/${float(ROADSIDE_CHUNK_M)}))))&255u),${float(ROADSIDE_SHARE - 0.5)})*lineside;
+    float trees=stands*cover1(d-${float(ROADSIDE_M)},${float(ROADSIDE_HALF_M)},min(pxA,${float(2 * (ROAD_REACH_M - ROADSIDE_M - ROADSIDE_HALF_M))}));
+    land=mix(land,canopy*0.62,trees);
+    paved=trees;
+    float sunA=-dot(SUN_DIR.xz,nrm)/SUN_DIR.y*${float(BELT_TREE_M)}*(rail.x<0.0?-1.0:1.0);
+    lineShade=max(lineShade,stands*step(0.0,(d-${float(ROADSIDE_M)})*sunA)*(1.0-smoothstep(abs(sunA)*0.7,abs(sunA)+0.5,abs(d-${float(ROADSIDE_M)})))*(1.0-smoothstep(${float(ROAD_REACH_M - 9)},${float(ROAD_REACH_M - 1)},d)));
+    // the bank: rough grass and cinders; then the ballast, its sleepers, and the two rails
+    float bank=cover1(d+(n3.b-0.5)*1.4,${float(RAIL_VERGE_M)},min(pxA,${float(2 * (ROAD_REACH_M - RAIL_VERGE_M))}))*dry;
+    land=mix(land,mix(grass*0.8,soil*1.3,0.35+0.3*d2.g),bank*0.9);
+    float bed=cover1(d+(d2.a-0.5)*0.5,${float(RAIL_BED_HALF_M)},pxA)*dry;
+    vec3 ballast=lin(vec3(0.43,0.40,0.37))*(0.75+0.5*d2.b)*(0.9+0.2*n3.r);
+    float sleeper=cover1(d,1.3,pxA)*mix(0.42,step(fract(rail.y/0.6),0.42),1.0-smoothstep(0.12,0.4,pxL));
+    ballast=mix(ballast,lin(vec3(0.60,0.58,0.54))*(0.85+0.3*d2.r),sleeper*0.8);
+    land=mix(land,ballast,bed);
+    paved=max(paved,bank);
+  }
+  if(abs(road.x)<${float(ROAD_REACH_M)}){
+    float d=abs(road.x);
+    vec2 nrm=vec2(-roadDir.y,roadDir.x);
+    float pxA=max(abs(dot(wx,nrm))+abs(dot(wy,nrm)),0.02),pxL=max(abs(dot(wx,roadDir))+abs(dot(wy,roadDir)),0.02);
+    float side=step(0.0,road.x);
+    float stands=step(float(ihash(ivec2(int(road.z)*2+int(side),int(floor(road.y/${float(ROADSIDE_CHUNK_M)}))))&255u),${float(ROADSIDE_SHARE - 0.5)})*lineside;
+    float trees=stands*cover1(d-${float(ROADSIDE_M)},${float(ROADSIDE_HALF_M)},min(pxA,${float(2 * (ROAD_REACH_M - ROADSIDE_M - ROADSIDE_HALF_M))}));
+    land=mix(land,canopy*0.62,trees);
+    paved=max(paved,trees);
+    float sunA=-dot(SUN_DIR.xz,nrm)/SUN_DIR.y*${float(BELT_TREE_M)}*(road.x<0.0?-1.0:1.0);
+    lineShade=max(lineShade,stands*step(0.0,(d-${float(ROADSIDE_M)})*sunA)*(1.0-smoothstep(abs(sunA)*0.7,abs(sunA)+0.5,abs(d-${float(ROADSIDE_M)})))*(1.0-smoothstep(${float(ROAD_REACH_M - 9)},${float(ROAD_REACH_M - 1)},d)));
+    // the wear of the road runs along it: one look at the detail picture, stretched the way the traffic goes
+    vec2 ruv=vec2(road.x/9.0,road.y/41.0);
+    vec4 worn=lookIn(tDetail,ruv,vec2(dot(wx,nrm)/9.0,dot(wx,roadDir)/41.0),vec2(dot(wy,nrm)/9.0,dot(wy,roadDir)/41.0),256.0,DETAIL_SHARP);
+    // each stretch was laid in its own year
+    float laid=float(ihash(ivec2(int(road.z)+977,int(floor(road.y/340.0))))&255u)/255.0;
+    // in a town the verge is the pavement and the front yards, out to where the houses may stand
+    float vergeM=mix(${float(ROAD_VERGE_M)},19.0,smoothstep(0.3,0.7,built));
+    float verge=cover1(d+(n3.b-0.5)*1.6,vergeM,min(pxA,${float(2 * (ROAD_REACH_M - 19))}))*dry;
+    land=mix(land,mix(mix(grass*0.92,dust,0.10+0.22*d2.g),lin(vec3(0.50,0.48,0.44))*(0.85+0.3*d2.b),smoothstep(0.3,0.7,built)*0.7),verge*0.9);
+    float gravel=cover1(d+(d2.a-0.5)*0.9,${float(ROAD_SHOULDER_M)},pxA)*dry;
+    land=mix(land,lin(vec3(0.58,0.54,0.47))*(0.8+0.4*d2.b),gravel);
+    float asphalt=cover1(d,${float(ROAD_HALF_M)},pxA)*dry;
+    vec3 tar=lin(vec3(0.30,0.30,0.31))*(0.80+0.24*laid)*(0.88+0.24*worn.g)*(0.92+0.16*n3.r);
+    // the wheels polish two paths in each lane; patches and seams show close up
+    float nearRoad=1.0-smoothstep(0.25,0.9,pxA);
+    float wheel=1.0-smoothstep(0.2,0.75,abs(abs(d-${float(ROAD_HALF_M / 2)})-0.9));
+    tar*=1.0+0.13*wheel*nearRoad;
+    tar*=1.0-0.22*smoothstep(0.66,0.74,worn.a+(laid-0.5)*0.2)*nearRoad;
+    // a line at each edge and dashes down the middle, as far as the paint has lasted
+    float paint=smoothstep(0.30,0.55,worn.r+(laid-0.5)*0.6);
+    float edgeLine=cover1(d-${float(ROAD_HALF_M - 0.45)},0.09,pxA);
+    float dash=cover1(d,0.08,pxA)*mix(cover1(abs(mod(road.y,12.0)-6.0),2.0,pxL),0.33,smoothstep(3.0,9.0,pxL));
+    tar=mix(tar,lin(vec3(0.84,0.84,0.80)),min(edgeLine+dash,1.0)*paint*0.8);
+    land=mix(land,tar,asphalt);
+    paved=max(paved,verge);
+  }
+  if(abs(rail.x)<${float(RAIL_GAUGE_HALF_M + 1)}){
+    // the rails lie on top of everything, a level crossing included: rust on the sides, a polished head
+    vec2 nrm=vec2(-railDir.y,railDir.x);
+    float pxA=max(abs(dot(wx,nrm))+abs(dot(wy,nrm)),0.02);
+    float steel=cover1(abs(rail.x)-${float(RAIL_GAUGE_HALF_M)},0.075,pxA)*dry;
+    land=mix(land,mix(lin(vec3(0.33,0.22,0.17)),lin(vec3(0.62,0.62,0.64)),0.55),steel);
+  }
+
+  // light on the land
   vec2 slope=(nr.rg-0.5)*${float(SLOPE_RANGE * 2)};
-  float nearK=1.0-smoothstep(300.0,2500.0,dist);
-  vec3 N=normalize(vec3(-slope.x+(n3.g-0.5)*0.16*nearK+(n4.g-0.5)*0.12*nearK,1.0,-slope.y+(n3.b-0.5)*0.16*nearK+(n4.b-0.5)*0.12*nearK));
-  float cloud=cloudField(vWorld.xz+SUN_DIR.xz/SUN_DIR.y*(CLOUD_ALT-vWorld.y));
-  float sunlit=1.0-0.78*cloud;
-  // the helicopter's own shadow: a soft disc under the rotor, sharper the lower it flies
-  vec3 toHeli=HELI_POS-vWorld;
-  float up=dot(toHeli,SUN_DIR);
-  float off=length(toHeli-SUN_DIR*up);
-  float soft=HELI_R+up*0.035;
-  float heliShade=step(0.0,up)*(1.0-smoothstep(soft*0.45,soft*1.15,off))*exp(-max(up,0.0)/900.0);
-  sunlit*=1.0-0.72*heliShade;
+  // furrows turn their sides to a low sun
+  vec2 furrow=vec2(0.0);
+  if(full)furrow=rowAxis*cos(rowWave)*rowsOf.z*rowsSeen*cropland*(1.0-wood)*(1.0-paved);
+  vec3 N=normalize(vec3(-slope.x+(n3.g-0.5)*0.16*nearK+(n4.g-0.5)*0.12*nearK-furrow.x,1.0,-slope.y+(n3.b-0.5)*0.16*nearK+(n4.b-0.5)*0.12*nearK-furrow.y));
+  // the painted shadows of the belts too far off for real ones
+  float landSun=sunlit*(1.0-0.75*max(beltShade*(1.0-paved),lineShade)*(1.0-cover));
   float nl=max(dot(N,SUN_DIR),0.0);
   // crowns shade one another: a wood is darker than a field under the same sun
-  float canopyShade=mix(1.0,0.62+0.38*n4.a,wood);
-  vec3 light=SUN_COL*nl*sunlit*canopyShade+AMB_SKY*(0.55+0.45*N.y)+AMB_GROUND;
-  vec3 col=land*light;
-
-  // ---- lights of the towns by night: one lamp on some plots, a faint glow where plots are smaller than a pixel
-  float lamp=step(0.72,hp.a)*built;
-  vec2 lo=pf-0.5-(hp.rg-0.5)*0.6;
-  float lampSize=0.012+plotPx*plotPx*0.6;
-  vec3 lampCol=mix(vec3(1.0,0.62,0.28),vec3(0.85,0.92,1.0),step(0.6,hp.b));
-  float glowDot=exp(-dot(lo,lo)/lampSize)*0.012/lampSize;
-  col+=lampCol*lamp*min(glowDot,4.0)*NIGHT*5.0*(1.0-0.55*ax.b);
+  float canopyShade=mix(1.0,0.62+0.38*n4.a,wood*(1.0-paved));
+  vec3 light=SUN_COL*nl*landSun*canopyShade+AMB_SKY*(0.55+0.45*N.y)+AMB_GROUND;
+  col=land*light+lamps;
+  }
 
   // ---- water
   if(water>0.001){
@@ -212,7 +434,7 @@ void main(){
     vec3 Hh=normalize(V+SUN_DIR);
     // the glitter path; the moon's is fainter than its light would make it, or the night exposure burns it white
     float glint=(pow(max(dot(Nw,Hh),0.0),260.0)*9.0+pow(max(dot(Nw,Hh),0.0),40.0)*0.25)*mix(1.0,0.22,NIGHT);
-    vec3 sea=mix(body,refl,fres)+SUN_COL*glint*sunlit;
+    vec3 sea=mix(body,refl,fres)+SUN_COL*glint*sunlit*SUN_SHOWS;
     // a line of foam where waves meet the shore
     float lap=(1.0-smoothstep(0.5,0.5+wEdge*2.0+0.035,w))*smoothstep(0.35,0.75,wa.r+0.25*sin(TIME*0.7+wc.r*20.0));
     sea=mix(sea,vec3(0.85)*(AMB_SKY*1.6+SUN_COL*0.6*sunlit),lap*0.55*nearK);
@@ -261,16 +483,31 @@ function normalBytes(map) {
   return bytes;
 }
 
+/** The roads' table as two pictures the shader reads with whole-number addresses (model/roads.js: ROADS_GLSL). */
+function roadTextures(roads) {
+  const cells = new THREE.DataTexture(roads.cells, ROAD_GRID_W, ROAD_GRID_H, THREE.RGBAIntegerFormat, THREE.UnsignedShortType);
+  cells.internalFormat = 'RGBA16UI';
+  const list = new THREE.DataTexture(roads.list, ROAD_LIST_W, roads.listRows, THREE.RGBAFormat, THREE.FloatType);
+  for (const texture of [cells, list]) {
+    texture.minFilter = texture.magFilter = THREE.NearestFilter;
+    texture.generateMipmaps = false;
+    texture.needsUpdate = true;
+  }
+  return { cells, list };
+}
+
 export function initTerrain(map, quality) {
   levelSpec = LEVELS[quality] || LEVELS.high;
   const pictures = map.pictures;
+  const roads = roadTextures(map.roads);
   const shared = {
+    tRoadCells: { value: roads.cells }, tRoadList: { value: roads.list }, uDetail: groundDetail,
     tHeight: { value: mapTexture(pictures.height, GRID_W, GRID_H, false) },
     tCover1: { value: mapTexture(pictures.cover1, GRID_W, GRID_H, true) },
     tCover2: { value: mapTexture(pictures.cover2, GRID_W, GRID_H, true) },
     tAux: { value: mapTexture(pictures.aux, GRID_W, GRID_H, true) },
     tNormal: { value: mapTexture(normalBytes(map), GRID_W, GRID_H, true) },
-    tNoise: { value: textures.noise }, tHash: { value: textures.hash }, uEnv: envUniform(),
+    tNoise: { value: textures.noise }, tHash: { value: textures.hash }, tDetail: { value: textures.detail }, uEnv: envUniform(), ...shadowUniforms,
   };
   const geometry = ringGeometry(levelSpec.cells);
   for (let level = 0; level < levelSpec.count; level++) {
@@ -284,6 +521,15 @@ export function initTerrain(map, quality) {
     gfx.scene.add(mesh);
     meshes.push(mesh);
   }
+}
+
+/**
+ * How much the ground shader works out for each pixel, without making the shader again. level 1: everything.
+ * level 0, the lite ground for a chip that cannot keep up: no finest noise, no second look at the detail picture,
+ * no combine bands, the cloud shadows without their finest pattern, no furrows turned to the light.
+ */
+export function setGroundDetail(level) {
+  groundDetail.value = level > 0 ? 1 : 0;
 }
 
 /** Centres every ring on the camera, each snapped to its own grid so the ground never swims. */
