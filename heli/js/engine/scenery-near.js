@@ -60,7 +60,7 @@ export function createModelRing({ scene, planter, batch, geometryOf, materialOf,
         if (count[shape]++ === 0) used.push(shape);
       }
       if (!cell.runs || cell.runs.length < used.length * 2) cell.runs = grown(Int32Array, cell.runs, used.length * 2);
-      if (!cell.m || cell.m.length < n * 16) { cell.m = grown(Float32Array, cell.m, n * 16); cell.c = grown(Float32Array, cell.c, n * 3); }
+      if (!cell.m || cell.m.length < n * 16) { cell.m = grown(Float32Array, cell.m, n * 16); cell.c = new Float32Array(cell.m.length / 16 * 3); }      // (as many colours as places: the cell is used again for others)
       let from = 0;
       for (const shape of used) { cell.runs[cell.kinds * 2] = shape; cell.runs[cell.kinds++ * 2 + 1] = count[shape]; at[shape] = from; from += count[shape]; count[shape] = 0; }
       const { m, c } = cell;
