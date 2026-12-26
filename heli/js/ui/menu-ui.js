@@ -283,6 +283,7 @@ function endLine(result, reason) {
   }
   if (reason === 'assets') return ['The night is over', 'Three of the places you were guarding are gone.'];
   if (reason === 'strike') return ['Mission failed', 'The spotter called in a missile strike on the base.'];
+  if (reason === 'through') return ['Mission failed', 'More drones got past you than you shot down.'];
   if (reason === 'boats') return ['Mission failed', 'Too many boats landed their troops.'];
   if (reason === 'convoy') return ['Mission failed', 'The convoy got through.'];
   return ['Mission failed', ''];

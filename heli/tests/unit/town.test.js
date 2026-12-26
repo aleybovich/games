@@ -89,3 +89,18 @@ test('the far view has a box for whatever is tall, and all of them when all are 
   }
   assert.ok(far.size > 100 && far.size <= all.size);
 });
+
+test('a building that stands over the line between two tiles of the towns\' file is in the far view too', () => {
+  const FILE_TILE_M = 880;
+  for (const [name, at] of Object.entries(PLACES)) {
+    let near = 0, far = 0;
+    const x0 = Math.floor(at.x / FILE_TILE_M) * FILE_TILE_M, z0 = Math.floor(at.z / FILE_TILE_M) * FILE_TILE_M;
+    for (let col = -2; col < 3; col++) for (let row = -2; row < 3; row++) {
+      const x = x0 + col * FILE_TILE_M, z = z0 + row * FILE_TILE_M, box = [x, z, x + FILE_TILE_M, z + FILE_TILE_M];
+      world.town.buildingsIn(...box, () => { near++; });
+      world.town.skylineIn(...box, (rec, i, bx, bz, yaw, hx, hz, top, part) => { if (part === 0) far++; }, true);
+    }
+    assert.ok(near > 0);
+    assert.equal(far, near, name);
+  }
+});

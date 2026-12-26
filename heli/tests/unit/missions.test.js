@@ -204,3 +204,20 @@ test('no two flights are alike, the same seed is the same flight, and the script
     if (one.length === other.length) assert.equal(kindsOf(other), kindsOf(one), id + ': the same drones, as the briefing says');
   }
 });
+
+test('a pilot who stays on the ground does not win against drones', () => {
+  for (const id of ['first-watch', 'jets']) for (const seed of [1, 2, 3]) {
+    const state = createSim(coast, id, { seed });
+    const events = run(state, coast, 1500);
+    const end = ofType(events, 'end')[0];
+    assert.ok(end && end.result === 'lost' && ['through', 'asset'].includes(end.reason), `${id}, seed ${seed}: ${JSON.stringify(end)}`);
+  }
+});
+
+test('the jets come as high as the briefing says', () => {
+  for (let seed = 1; seed <= 40; seed++) {
+    const state = createSim(coast, 'jets', { seed });
+    run(state, coast, 0.1);
+    for (const ent of state.ents) if (ent.kind === 'geran3') assert.ok(ent.ai.alt >= 2500 && ent.ai.alt <= 3500, `seed ${seed}: ${ent.ai.alt}`);
+  }
+});

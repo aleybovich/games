@@ -538,7 +538,10 @@ let toReady = null;
  * out. Nothing to do while the towns are drawn plain; whatever was left out is made when it is first needed.
  */
 export function readyTowns() {
-  if (!detailed) return false;
+  return detailed && readyOne();
+}
+let raising = false;                    // the models are being made for a change to Detailed in flight
+function readyOne() {
   if (!toReady) toReady = usualShapes();
   if (toReady.length) { const at = toReady.pop(); shapeGeometry(at); shadeGeometry(at); }
   return toReady.length > 0;
@@ -560,7 +563,11 @@ export function setDetailDistance(distance) {
  * stands them again the other way over the next frames; the far boxes too, whose colours are the near shapes'.
  */
 export function setBuildingDetail(on) {
-  if (on === detailed) return;
+  // (started plain, the models are not made yet: one a frame, and the towns change when they are all there)
+  raising = on && !detailed && (!toReady || toReady.length > 0);
+  if (!raising && on !== detailed) changeBuildings(on);
+}
+function changeBuildings(on) {
   detailed = on;
   modelRing.show(on);
   handOver();
@@ -755,6 +762,7 @@ export function initScenery(mapData, quality, detailedBuildings = true, plants =
  * just made (0: everything in range stands).
  */
 export function updateScenery(eyeX, eyeY, eyeZ) {
+  if (raising && !readyOne()) { raising = false; changeBuildings(true); }
   const rescan = Math.abs(eyeX - lastX) > RESCAN_M || Math.abs(eyeZ - lastZ) > RESCAN_M;
   if (rescan) {
     lastX = eyeX; lastZ = eyeZ;

@@ -458,3 +458,8 @@ test('the ground of a sortie can be made ready a piece at a time while the brief
   }
 });
 
+
+test('without the towns\' file the land is still there to draw, with no buildings on it', () => {
+  const bare = createPlanter({ ...map, towns: null, streets: null }), { x, z } = TOWNS[0];
+  for (const what of ['models', 'buildings', 'bodies', 'skyline']) assert.equal(bare[what](x, z, x + TILE_M, z + TILE_M, batch).n, 0, what);
+});

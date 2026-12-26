@@ -464,26 +464,23 @@ export function createOsmTown({ map, data, streets, land, landmarks = [] }) {
       }
     });
   }
-  /** all: every building, not only what is high or big enough to be seen from far (a box may be no smaller than a tile's quarter here: only whole tiles' own records are read) */
+  /** all: every building, not only what is high or big enough to be seen from far */
   function skylineIn(x0, z0, x1, z1, visit, all = false) {
-    for (let row = Math.floor(z0 / tileM); row <= Math.floor((z1 - 1e-6) / tileM); row++) {
-      for (let col = Math.floor(x0 / tileM); col <= Math.floor((x1 - 1e-6) / tileM); col++) {
-        const r = tileAt(col, row);
-        for (let i = 0; i < r.n; i++) {
-          const kind = r.kind[i], spec = kind === BODY ? null : SPEC[kind];
-          const tall = r.eave[i] >= TALL_M || r.w[i] * r.d[i] >= WIDE_M2 || (spec && spec.far && !spec.lot);
-          if (!tall && !all) continue;
-          if (r.x_[i] < x0 || r.x_[i] >= x1 || r.z_[i] < z0 || r.z_[i] >= z1) continue;
-          if (!spec || !spec.far) { visit(r, i, r.bx[i], r.bz[i], r.byaw[i], r.w[i] / 2, r.d[i] / 2, r.eave[i], 0); continue; }
-          const yaw = r.yaw[i], cos = Math.cos(yaw), sin = Math.sin(yaw);
-          for (let b = 0; b < spec.far.length; b++) {
-            const box = spec.far[b], lx = box[0] * r.long[i], lz = box[1] * r.deep[i];
-            visit(r, i, r.x_[i] + lx * cos + lz * sin, r.z_[i] - lx * sin + lz * cos, yaw, box[2] * (b === 0 ? r.long[i] : 1), box[3] * (b === 0 ? r.deep[i] : 1),
-              box[4] - (box[5] ? r.sink[i] * spec.storeyM : 0), b);
-          }
+    eachIn(x0, z0, x1, z1, r => {
+      for (let i = 0; i < r.n; i++) {
+        const kind = r.kind[i], spec = kind === BODY ? null : SPEC[kind];
+        const tall = r.eave[i] >= TALL_M || r.w[i] * r.d[i] >= WIDE_M2 || (spec && spec.far && !spec.lot);
+        if (!tall && !all) continue;
+        if (r.x_[i] < x0 || r.x_[i] >= x1 || r.z_[i] < z0 || r.z_[i] >= z1) continue;
+        if (!spec || !spec.far) { visit(r, i, r.bx[i], r.bz[i], r.byaw[i], r.w[i] / 2, r.d[i] / 2, r.eave[i], 0); continue; }
+        const yaw = r.yaw[i], cos = Math.cos(yaw), sin = Math.sin(yaw);
+        for (let b = 0; b < spec.far.length; b++) {
+          const box = spec.far[b], lx = box[0] * r.long[i], lz = box[1] * r.deep[i];
+          visit(r, i, r.x_[i] + lx * cos + lz * sin, r.z_[i] - lx * sin + lz * cos, yaw, box[2] * (b === 0 ? r.long[i] : 1), box[3] * (b === 0 ? r.deep[i] : 1),
+            box[4] - (box[5] ? r.sink[i] * spec.storeyM : 0), b);
         }
       }
-    }
+    });
   }
 
   function onBuilding(r, x, z, marginM) {

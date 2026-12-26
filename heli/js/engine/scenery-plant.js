@@ -120,6 +120,7 @@ export function createPlanter(map) {
   function models(x0, z0, x1, z1, batch) {
     batch.n = 0;
     filling = batch;
+    if (!town) return batch;              // the towns' file did not load: the land is flown without them
     detailed = true;
     town.buildingsIn(x0, z0, x1, z1, addBuilding);
     return batch;
@@ -128,6 +129,7 @@ export function createPlanter(map) {
   function buildings(x0, z0, x1, z1, batch) {
     batch.n = 0;
     filling = batch;
+    if (!town) return batch;
     detailed = false;
     town.buildingsIn(x0, z0, x1, z1, addBuilding);
     return batch;
@@ -209,6 +211,7 @@ export function createPlanter(map) {
   function bodies(x0, z0, x1, z1, batch, asModels = true) {
     batch.n = 0;
     filling = batch;
+    if (!town) return batch;
     detailed = asModels;
     near = true;
     town.skylineIn(x0, z0, x1, z1, addFarBox, true);
@@ -218,6 +221,7 @@ export function createPlanter(map) {
   function skyline(x0, z0, x1, z1, batch, asModels = true) {
     batch.n = 0;
     filling = batch;
+    if (!town) return batch;
     detailed = asModels;
     near = false;
     town.skylineIn(x0, z0, x1, z1, addFarBox);

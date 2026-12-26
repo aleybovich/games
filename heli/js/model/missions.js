@@ -11,7 +11,7 @@ import { worldOf } from './world.js';
 import { newEntity } from './state.js';
 import { place } from './geo.js';
 import { ASSETS, BASES, ENTRIES } from './places.js';
-import { nextRandom } from './rng.js';
+import { clamp, nextRandom } from './rng.js';
 
 const KM = 1000;
 const DEG = Math.PI / 180;
@@ -203,7 +203,8 @@ const SHAPES = {
 const SHAPE_NAMES = Object.keys(SHAPES);
 
 /**
- * A wave of drones: { kinds, from, via: [{x, z}], goal, alt, startKm, quiet }. They come from `from` (a point of
+ * A wave of drones: { kinds, from, via: [{x, z}], goal, alt, altM, startKm, quiet }; altM: the least and the most its
+ * height may come out as, where the briefing names it. They come from `from` (a point of
  * ENTRIES) by way of `via` to the goal; the wave is met `startKm` before the goal along that line, as if it had
  * flown the rest already. Each drone gets its own slot in a loose formation. The whole track is pushed to one side by
  * up to VARY.SIDE_M where it starts, less and less toward the goal.
@@ -217,7 +218,8 @@ function spawnWave(state, map, wave) {
   const rightX = Math.cos(yaw), rightZ = Math.sin(yaw);
   const group = addGroup(state, wave.goal.startsWith('base:') ? '' : goal.name, wave.kinds.length, wave.quiet);
   const kinds = shuffled(state, wave.kinds), shape = SHAPES[oneOf(state, SHAPE_NAMES)];
-  const height = wave.alt * between(state, VARY.LOWER, VARY.HIGHER), push = between(state, -VARY.SIDE_M, VARY.SIDE_M);
+  const drawn = wave.alt * between(state, VARY.LOWER, VARY.HIGHER), height = wave.altM ? clamp(drawn, ...wave.altM) : drawn;
+  const push = between(state, -VARY.SIDE_M, VARY.SIDE_M);
   const whole = Math.hypot(goal.x - start.x, goal.z - start.z);
   const pushAt = point => push * Math.min(1, Math.hypot(goal.x - point.x, goal.z - point.z) / whole);
   for (let i = 0; i < kinds.length; i++) {
@@ -309,6 +311,16 @@ function assetsLost(state) {
 }
 const wavesSpent = (state, script) => state.mission.spawnIndex >= script.waves.length;
 
+/** Objective 0 of a mission against drones: done when the last is gone, failed when more got through than were shot down. */
+function stopRaiders(state, script) {
+  if (!wavesSpent(state, script) || countAlive(state, isRaider) > 0) return;
+  let shot = 0;
+  for (const kind of Object.keys(state.kills)) if (AIR[kind] && kind !== 'ka52') shot += state.kills[kind];
+  const failed = !state.mission.objectives[0].done && state.leaks > shot;
+  setObjective(state, 0, !failed, failed);
+  if (failed) endMission(state, 'lost', 'through');
+}
+
 // ---- the scripts ------------------------------------------------------------------------------------------------
 
 // the way up the Southern Buh from the estuary to Mykolaiv
@@ -326,7 +338,7 @@ const firstWatch = {
     { at: 150, run: (state, map) => spawnWave(state, map, { kinds: ['geran2', 'geran2', 'gerbera'], from: ENTRIES.seaSouthEast, via: [ESTUARY, ...BUH], goal: firstWatch.defended.find(id => id !== firstGoal(state)), alt: 240, startKm: 30 }) },
   ],
   step(state) {
-    setObjective(state, 0, wavesSpent(state, firstWatch) && countAlive(state, isRaider) === 0, false);
+    stopRaiders(state, firstWatch);
   },
 };
 
@@ -372,22 +384,23 @@ const odesaNight = {
     { at: 424, run: state => radio(state, 'Control: the last wave has split: one part for Pivdennyi, one for Odesa.') },
   ],
   step(state) {
-    setObjective(state, 0, wavesSpent(state, odesaNight) && countAlive(state, isRaider) === 0, false);
+    stopRaiders(state, odesaNight);
   },
 };
 
+const JETS_ALT_M = [2500, 3480];       // the briefing's 2,500 to 3,500 m, with room for the slots of the group
 const jets = {
   defended: ['varvarivskyi-bridge', 'mykolaiv-power', 'mykolaiv-port'],
   objectives: ['Shoot down the Geran-3 jets and the drones under them'],
   waves: [
     { at: 2, run: state => radio(state, 'Control: two fast contacts from the south-east at 3,000 metres, and slow ones on the river. Climb now.') },
-    { at: 0, run: (state, map) => spawnWave(state, map, { kinds: ['geran3', 'geran3'], from: ENTRIES.seaSouthEast, goal: 'varvarivskyi-bridge', alt: 3000, startKm: 62 }) },
+    { at: 0, run: (state, map) => spawnWave(state, map, { kinds: ['geran3', 'geran3'], from: ENTRIES.seaSouthEast, goal: 'varvarivskyi-bridge', alt: 3000, altM: JETS_ALT_M, startKm: 62 }) },
     { at: 30, run: (state, map) => spawnWave(state, map, { kinds: ['geran2', 'geran2', 'geran2'], from: ENTRIES.seaSouth, via: [ESTUARY, ...BUH], goal: 'mykolaiv-port', alt: 130, startKm: 27 }) },
-    { at: 300, run: (state, map) => spawnWave(state, map, { kinds: ['geran3', 'geran3'], from: ENTRIES.east, goal: 'mykolaiv-power', alt: 2600, startKm: 64 }) },
+    { at: 300, run: (state, map) => spawnWave(state, map, { kinds: ['geran3', 'geran3'], from: ENTRIES.east, goal: 'mykolaiv-power', alt: 2600, altM: JETS_ALT_M, startKm: 64 }) },
     { at: 304, run: state => radio(state, 'Control: second pair of jets, from the east this time, for the power plant.') },
   ],
   step(state) {
-    setObjective(state, 0, wavesSpent(state, jets) && countAlive(state, isRaider) === 0, false);
+    stopRaiders(state, jets);
   },
 };
 
