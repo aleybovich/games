@@ -8,6 +8,7 @@ import { SHADOW_CASTER_M } from '../model/shadow-fit.js';
 import { textures } from './textures.js';
 import { SHADOW_GLSL, shadowUniforms } from './shadow.js';
 import { CELL_RAND_GLSL, SEEDS, SEED_STEP, STOREY_STEP, BAY_STEP, BAYS_STEP, NEAR_DRAWN_IN_M, TOWN_VERTEX_HEAD, TOWN_VERTEX_TINT, TOWN_VERTEX_BODY, TOWN_FRAGMENT_HEAD, TOWN_FRAGMENT_BODY, TOWN_FRAGMENT_GILT } from './scenery-facade.js';
+import { BODY_PLACE, BODY_NORMAL, BODY_VERTEX } from './scenery-bodies.js';
 import { GROUP, NARROW_METRES } from '../model/parts.js';
 import { WASHES, PAINTS } from '../model/buildings.js';
 
@@ -43,7 +44,11 @@ void main(){
 #ifdef USE_INSTANCING
   vec3 origin=(modelMatrix*vec4(instanceMatrix[3].xyz,1.0)).xyz;
   float d=distance(origin.xz,EYE.xz);
-  float k=clamp((d-uFade.x)/(uFade.y-uFade.x),0.0,1.0)*(1.0-clamp((d-uFade.z)/(uFade.w-uFade.z),0.0,1.0));
+  float grown=clamp((d-uFade.x)/(uFade.y-uFade.x),0.0,1.0);
+#ifdef BODIES
+${BODY_PLACE}
+#endif
+  float k=grown*(1.0-clamp((d-uFade.z)/(uFade.w-uFade.z),0.0,1.0));
   k=k*k*(3.0-2.0*k);
   p*=mix(vec3(k),vec3(1.0,k,1.0),uShape.x);
   float s1=fract(origin.x*0.0731+origin.z*0.1173);
@@ -60,6 +65,9 @@ ${TOWN_VERTEX_TINT}
   c*=mix(vec3(1.0),tint,aInfo.x);
 #endif
   c*=mix(vec3(1.0),wall,aInfo.y);
+#ifdef BODIES
+${BODY_NORMAL}
+#endif
   vec3 m0=instanceMatrix[0].xyz;
   vec3 m1=instanceMatrix[1].xyz;
   vec3 m2=instanceMatrix[2].xyz;
@@ -72,6 +80,9 @@ ${TOWN_VERTEX_TINT}
   vec4 world=modelMatrix*local;
 #ifdef HAS_UV
 ${TOWN_VERTEX_BODY}
+#ifdef BODIES
+${BODY_VERTEX}
+#endif
 #endif
   vNormal=normalize((modelMatrix*vec4(n,0.0)).xyz);
   vWorld=world.xyz;
@@ -202,7 +213,13 @@ void main(){
 #ifdef USE_INSTANCING
   vec3 origin=(modelMatrix*vec4(instanceMatrix[3].xyz,1.0)).xyz;
   float d=distance(origin.xz,EYE.xz);
-  float k=1.0-clamp((d-uFade.z)/(uFade.w-uFade.z),0.0,1.0);
+#ifdef BODIES
+  float grown=clamp((d-uFade.x)/(uFade.y-uFade.x),0.0,1.0);       // (nearer than that its model throws the shadow)
+${BODY_PLACE}
+#else
+  float grown=1.0;
+#endif
+  float k=grown*(1.0-clamp((d-uFade.z)/(uFade.w-uFade.z),0.0,1.0));
   k=k*k*(3.0-2.0*k);
   p*=mix(vec3(k),vec3(1.0,k,1.0),uShape.x);
   float gust=sin(TIME*1.7+origin.x*0.13+origin.z*0.17)+0.5*sin(TIME*3.1+origin.z*0.31);
@@ -343,7 +360,8 @@ ${TOWN_FRAGMENT_GILT}
 /**
  * A scenery material. options: { facade, apron, doubleSided, fade: [in0, in1, out0, out1] metres, sinkOnly,
  * swayM, wrap, litShare, litPower, polygonOffset, apronBox: [halfW, halfL, steel, ring], town (the instances are
- * town buildings: scenery-facade.js), skyline (they are the far view's plain boxes), parts (the geometry is a
+ * town buildings: scenery-facade.js), skyline (they are the far view's plain boxes), bodies (with skyline: the geometry is
+ * scenery-bodies.js's and instances may be plain bodies), parts (the geometry is a
  * building model: scenery-parts.js; with look: its shapeLook, and depth: the shadow material of another such
  * material to share) }.
  * Its `userData.depth` is the material the same shapes are drawn with into the shadow picture.
@@ -357,6 +375,7 @@ export function makeSceneryMaterial(options = {}) {
   if (options.town) defines.TOWN = 1;
   if (options.skyline) defines.SKYLINE = 1;
   if (options.parts) defines.PARTS = 1;
+  if (options.bodies) defines.BODIES = 1;
   const fade = options.fade || [-2, -1, 1e8, 2e8];
   const uniforms = {
     uEnv: envUniform(),
@@ -381,7 +400,7 @@ export function makeSceneryMaterial(options = {}) {
   // sun would throw none. A crown is a closed lump: its far side is enough, and its near side cannot shade itself.
   if (options.facade || options.parts) material.shadowSide = THREE.DoubleSide;
   material.userData.depth = options.depth || new THREE.ShaderMaterial({
-    uniforms: { uEnv: uniforms.uEnv, uFade: uniforms.uFade, uShape: uniforms.uShape }, vertexShader: options.parts ? PARTS_DEPTH_VERTEX : DEPTH_VERTEX, fragmentShader: DEPTH_FRAGMENT,
+    defines: options.bodies ? { BODIES: 1 } : {}, uniforms: { uEnv: uniforms.uEnv, uFade: uniforms.uFade, uShape: uniforms.uShape }, vertexShader: options.parts ? PARTS_DEPTH_VERTEX : DEPTH_VERTEX, fragmentShader: DEPTH_FRAGMENT,
   });
   if (options.polygonOffset) {
     material.polygonOffset = true;

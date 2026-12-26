@@ -14,7 +14,7 @@ frame, 12 gotchas.
 heli/
   index.html               markup only: canvases, touch controls, screens, the import map, one <script>
   css/                     base.css (tokens, buttons, panels) flight.css (touch controls) menu.css map.css
-  data/                    the baked map: height.png cover1.png cover2.png aux.png lines.json
+  data/                    the baked map: height.png cover1.png cover2.png aux.png lines.json towns.bin
   js/main.js               entry module: loads the map, builds everything, wires the screens, starts the loop
   js/pwa.js                install prompt and service worker registration (skipped when framed)
   js/model/                pure rules: no DOM, no three.js. Unit-tested in Node
@@ -96,6 +96,7 @@ heli/
     help-picture.js        paints one picture with the HUD's own painter and puts the callouts on what it drew
     map-ui.js              the tactical map and the HUD's radar scope
   tools/bake-map.py        bakes data/ from open geodata (development)
+  tools/bake-towns.py      bakes data/towns.bin, the real buildings and streets, from OpenStreetMap (development)
   tools/gen-precache.mjs   regenerates the offline file lists and js/build.js (the version Settings shows)
   tests/unit/              Node tests of the models (and hud-paint: the real HUD painter against a pen that takes notes)
                            solid-*.test.js hold the picture and the simulation to the same solids, on the real map
@@ -178,8 +179,40 @@ roads and railways as longitude/latitude polylines: the tactical map strokes the
 is built along them (`map.roads`, section 7; the towns' streets, `model/streets.js`). `main.js`
 loads it with the pictures; a map made without it (the offscreen harness) simply has no roads.
 
+`tools/bake-towns.py` writes `towns.bin`: the real towns, from OpenStreetMap regional extracts (Odesa,
+Mykolaiv and Kherson oblasts) and, where OpenStreetMap has no outline within 6 m, from Microsoft's
+GlobalMLBuildingFootprints (outlines a machine drew off aerial pictures; none under 45 m² is
+taken: sheds, and most of what is no building). The tool's header says where both come from and how to run it, and the layout of the file is
+written beside the code that makes it (`write_towns`); `js/model/osm-data.js` reads it in place.
+One binary file, little-endian, read once; everything in it lies in tiles of 880 m (two of the
+scenery's tiles a side), so whoever asks about a piece of ground reads only that tile's numbers.
+
+| part | what |
+|---|---|
+| header, 40 bytes | `SHT2`; the tile size, columns, rows, the steps a tile's side is cut into (4096); how many tiles, buildings, small buildings, street corners, marks; the most a tile holds |
+| tile table, 12 bytes a tile that holds anything | the tile's number (row by row from the north-west), how many buildings, small buildings, street corners; a tile's own follow those of the tiles before it |
+| buildings, 8 bytes each | one oriented rectangle: its middle in the tile (0.21 m steps), its turn (512 steps of a full turn: the game's yaw, the front toward the nearest street), its side along the front and its depth (half metres), a class from the map's tags (other, house, apartments, industrial, garage, shed, school, church, retail, public, hospital, station, ruins), its levels where the map says, and three flags: it is another piece of the footprint before it, its footprint has a courtyard, its footprint could not be cut and this is the box round it |
+| street corners, 4 bytes each | the street network as lines cut at the tiles' borders: x and z in the tile, and on a line's first corner its class (1 trunk and primary, 2 secondary, 3 tertiary, 4 unclassified, 5 residential, 6 service and pedestrian ways inside settlements) and whether the map calls it a bridge |
+| marks, 12 bytes each | what the map says stands out: cathedrals and churches, theatres, railway stations, tall masts, water towers, grain elevators, chimneys; a place, a kind, a height where given |
+| small buildings, 5 bytes each | a whole footprint of one rectangle with no side over 34 m and nothing known but its outline (most of the file's buildings, and all that come from the pictures): middle (0.43 m steps), turn (256 steps), two sides in whole metres |
+
+A footprint that fills its smallest enclosing rectangle is that rectangle; an L, a U or a block
+round a courtyard is cut into rectangles that each stand on one of its edges, so an old perimeter
+block is rows round its yard. Nothing under 12 m² is kept. The streets are thinned to 1.5 m with
+every junction kept where it is. The shipped file: 5.98 MB, 740,025 rectangles (543,651 of them
+small) of 256,938 mapped footprints and 419,054 from the pictures, in 13,236 tiles; 24,500 km of
+streets. OpenStreetMap alone leaves 45% of the land cover's built-up cells without a building;
+with the pictures 17% (the pictures have nothing between 32.3 and 33.05 E, Kherson among it).
+What reads it: `osm-data.js` (the tiles), `osm-streets.js` (the lanes, and how close a point is to one),
+`osm-lots.js` (houses along village streets nobody has drawn), `osm-town.js` (which model stands on which outline;
+what no model fits is a plain body). `engine/street-map.js` paints the lanes on the ground. The picture:
+`engine/scenery-near.js` draws the owner's models in a ring round the eye, as far as Settings > Detail distance says,
+and `engine/scenery-bodies.js` the plain body each building is beyond it. `lines.json` is from the same extracts.
+
 Sources and credits: Mapzen/Tilezen terrain tiles (SRTM, GMTED2010, ETOPO1); ESA WorldCover 2021
-(CC BY 4.0); DeepStateMap; Natural Earth.
+(CC BY 4.0); DeepStateMap; buildings, streets, roads and railways © OpenStreetMap contributors
+(ODbL, extracts of 25 Dec 2026); more building outlines from Microsoft GlobalMLBuildingFootprints
+(ODbL, release of 3 Feb 2026).
 
 ## 5. The simulation
 

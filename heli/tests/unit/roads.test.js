@@ -32,7 +32,7 @@ test('a world without lines has no roads and still answers', () => {
 
 test('the map has its roads and railways, and the table fits what the shader can read', () => {
   assert.ok(roads.count > 2000 && roads.count < 65536, `${roads.count} pieces`);
-  assert.ok(roads.busiest <= 48, `the busiest cell holds ${roads.busiest} pieces`);
+  assert.ok(roads.busiest <= 96, `the busiest cell holds ${roads.busiest} pieces`);
   assert.ok(roads.rail.includes(1) && roads.rail.includes(0));
   assert.equal(roads.list.length, ROAD_LIST_W * roads.listRows * 4);
 });

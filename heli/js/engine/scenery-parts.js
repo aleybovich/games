@@ -6,7 +6,7 @@
 // like the others, made when the first such building comes near, and share their kind's look. Everything a part
 // looks like beyond its colour is the game's: scenery-shader.js lights it like the ground it stands on.
 import { THREE } from './three.js';
-import { meshOf, GROUP } from '../model/parts.js';
+import { meshOf, boundsOf, GROUP } from '../model/parts.js';
 import { SHAPES, WASHES, PAINTS, partsOfShape, ruleOfShape, boundsOfShape } from '../model/buildings.js';
 
 export const WASH_GROUPS = GROUP.paint - GROUP.wash;      // walls, roof, trim
@@ -41,6 +41,28 @@ export function shapeGeometry(at) {
   geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3((b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2), Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]) / 2);
   geometry.userData.triangles = mesh.triangles;
   made.set(at, geometry);
+  return geometry;
+}
+
+const TINY_M = 0.3;                   // less than a texel of any shadow picture (model/quality-levels.js): what is thinner, or stands out by less, shades nothing
+const cast = new Map();
+/** Shape `at` as it is drawn into the shadow picture: the same model, corners only, less the fine parts too small to change a texel: the thin ones (bars, rails) and those that lie on a wall or a roof (sills, mouldings, frames). */
+export function shadeGeometry(at) {
+  let geometry = cast.get(at);
+  if (geometry) return geometry;
+  const thickness = part => (part.shape === 'box' ? [...part.size].sort((a, b) => a - b)[1] : part.shape === 'cyl' ? 2 * part.radius : Infinity);
+  const list = partsOfShape(at), solid = list.filter(part => part.tag !== 'fine').map(part => boundsOf([part]));
+  const liesOn = part => {
+    const b = boundsOf([part]);
+    return solid.some(s => b[0] >= s[0] - TINY_M && b[1] >= s[1] - TINY_M && b[2] >= s[2] - TINY_M && b[3] <= s[3] + TINY_M && b[4] <= s[4] + TINY_M && b[5] <= s[5] + TINY_M);
+  };
+  const mesh = meshOf(list.filter(part => part.tag !== 'fine' || (thickness(part) >= TINY_M && !liesOn(part))), ruleOfShape(at));
+  geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(mesh.position, 3));
+  geometry.setIndex(new THREE.BufferAttribute(mesh.vertices <= SHORT_MOST ? new Uint16Array(mesh.index) : mesh.index, 1));
+  geometry.boundingSphere = shapeGeometry(at).boundingSphere;
+  geometry.userData.triangles = mesh.triangles;
+  cast.set(at, geometry);
   return geometry;
 }
 

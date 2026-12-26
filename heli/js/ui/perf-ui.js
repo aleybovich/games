@@ -30,7 +30,7 @@ function lines() {
     levelWords(ladder[governor.level]),
     `budget ${one(budgetMs(governor))} ms · screen ${screen}`,
     `${Math.round(innerWidth)}×${Math.round(innerHeight)} @${window.devicePixelRatio || 1} · ${SCENERY[picture.build]} scenery${picture.heavy ? ` (full: ${picture.heavy})` : ''}`,
-    `${game.settings.buildings === 'plain' ? 'plain' : 'detailed'} buildings`,
+    `${game.settings.buildings === 'plain' ? 'plain' : `detailed, ${game.settings.detail === 'near' ? 'near' : 'far'},`} buildings`,
   ].join('\n');
 }
 

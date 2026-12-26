@@ -20,8 +20,8 @@ export const ROADSIDE_M = 15;           // the line of trees beside a road or a 
 export const ROADSIDE_HALF_M = 4;       // and is painted this wide either way
 export const ROADSIDE_CHUNK_M = 260;    // the trees come and go in stretches this long
 export const ROADSIDE_SHARE = 160;      // a stretch has trees when its hash byte is below this (of 256)
-const ROAD_BEND_M = 480;                // a road's corners are rounded to about this radius, a railway's wider
-const RAIL_BEND_M = 700;
+const ROAD_BEND_M = 40;                 // a corner is rounded to about this radius, a railway's wider: the lines are the real ones, good to a few metres
+const RAIL_BEND_M = 120;
 const BEND_STEP_RAD = 0.14;             // a bend is drawn as pieces that each turn this much
 const CELL_W_M = WORLD_W_M / ROAD_GRID_W, CELL_H_M = WORLD_H_M / ROAD_GRID_H;
 

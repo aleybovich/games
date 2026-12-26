@@ -7,11 +7,10 @@ import { setCloudDetail } from './engine/clouds.js';
 import * as terrain from './engine/terrain.js';
 import { setWaterDetail } from './engine/water.js';
 import { initSky } from './engine/sky.js';
-import { initScenery, setBases, setAssets, updateScenery, setBuildingDetail, readyTowns } from './engine/scenery.js';
+import { initScenery, setBases, setAssets, updateScenery, setBuildingDetail, setDetailDistance, readyTowns } from './engine/scenery.js';
 import { buildModels, MODEL_KINDS } from './engine/models.js';
 import { initFx } from './engine/fx.js';
 import { createMapData } from './model/mapdata.js';
-import { createStreets } from './model/streets.js';
 import { GRID_W, GRID_H } from './model/geo.js';
 import { TOWNS } from './model/places.js';
 import { loadCareer, loadSettings } from './model/career.js';
@@ -70,14 +69,18 @@ async function loadMap() {
     console.warn('No roads: data/lines.json could not be loaded.');
     return null;
   });
+  // (the towns and their streets: six megabytes, read in place; without them the land is still there)
+  const townsComing = fetch('data/towns.bin').then(reply => { if (!reply.ok) throw new Error(String(reply.status)); return reply.arrayBuffer(); }).catch(() => {
+    console.warn('No towns: data/towns.bin could not be loaded.');
+    return null;
+  });
   await Promise.all(PICTURES.map(async name => {
     pictures[name] = await loadPixels('data/' + name + '.png');
     done++;
     setLoading(PICTURES_SHARE * done / PICTURES.length, 'Unfolding the map');
   }));
-  // the towns' streets follow the same roads: one grid, which the ground paints and the buildings stand in
   const lines = await linesComing;
-  return { map: createMapData(pictures, lines), streets: createStreets(lines, TOWNS) };
+  return createMapData(pictures, lines, await townsComing);
 }
 
 /** Lets the page paint the progress line between two pieces of building. */
@@ -124,15 +127,14 @@ async function boot() {
     gfx.quality = game.picture.build;
   } catch (error) { console.error(error); showFatal(); return; }
   setLoading(0.02, 'Unfolding the map');
-  let streets = null;
-  try { ({ map: game.map, streets } = await loadMap()); } catch (error) { console.error(error); showFatal('The map could not be loaded. Check the connection and reload the page.'); return; }
+  try { game.map = await loadMap(); } catch (error) { console.error(error); showFatal('The map could not be loaded. Check the connection and reload the page.'); return; }
   await build([
     ['Growing the fields', () => {
       initShadows(game.map);
-      initTextures(); terrain.initTerrain(game.map, gfx.quality, streets); initSky();
+      initTextures(); terrain.initTerrain(game.map, gfx.quality, game.map.streets); initSky();
     }],
     ['Building the towns', () => {
-      initScenery(game.map, gfx.quality, streets, game.settings.buildings !== 'plain', game.settings.plants);
+      initScenery(game.map, gfx.quality, game.settings.buildings !== 'plain', game.settings.plants, game.settings.detail);
       setBases();
       setAssets();
       // (and the simulation's own towns: its world is made here, not when the first sortie starts)
@@ -157,7 +159,7 @@ async function boot() {
   paintKillMarks();
   on('firstflight', () => [...FIRST_FLIGHT, rocketHint()].forEach(text => msg(text)));
   // Settings > Buildings changes what the towns are drawn with at once (the other settings have their own listeners)
-  on('settings', () => setBuildingDetail(game.settings.buildings !== 'plain'));
+  on('settings', () => { setBuildingDetail(game.settings.buildings !== 'plain'); setDetailDistance(game.settings.detail); });
   // embedded somewhere (a preview frame, an app shell): there is no games page above this one to go back to
   let framed = true;
   try { framed = window.top !== window.self; } catch (error) { framed = true; }

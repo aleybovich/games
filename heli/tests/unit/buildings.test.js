@@ -14,6 +14,7 @@ import { boxSolid, roundSolid } from '../../js/model/solids.js';
 import { standOfBuilding } from '../../js/model/town-hull.js';
 import { createWorld } from '../../js/model/world.js';
 import { HALF_W_M, HALF_H_M } from '../../js/model/geo.js';
+import { BODY } from '../../js/model/osm-town.js';
 import { realMap } from './real-map.mjs';
 import { cornersOutside, topsInAir, brief } from './solid-check.mjs';
 
@@ -278,6 +279,7 @@ test('the towns of the real map are built of the shapes that are made ready befo
   for (let x = -HALF_W_M; x < HALF_W_M; x += 3 * 440) {
     for (let z = -HALF_H_M; z < HALF_H_M; z += 3 * 440) {
       town.buildingsIn(x, z, x + 440, z + 440, (rec, i) => {
+        if (rec.kind[i] === BODY) return;      // (a plain body: no model fits its outline)
         n++;
         const stand = standOfBuilding(rec, i);
         for (let k = 0; k < stand.n; k++) {

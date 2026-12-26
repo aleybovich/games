@@ -12,6 +12,8 @@ import { KIND_COUNT } from '../model/town.js';
 import { RUIN_SHARE, standOfBuilding } from '../model/town-hull.js';
 import { ownNumber, washOf, farColourOf, WASHES, KITS } from '../model/buildings.js';
 import { makeBatch as makePlantBatch, TREE, TREE_REACH, TREE_TOP, TREE_HALF_WIDTH, CLUMP_APART, CLUMP_CLOSED } from '../model/plants.js';
+import { BODY, LOOK } from '../model/osm-town.js';
+import { bodyColour, bodyCode, profileOf } from './scenery-bodies.js';
 import { createWorld, lotKey } from '../model/world.js';
 import { buildingColor, farPartColor, farGridOf, PLAIN_SIZE, PLAIN_STOREY_M } from './scenery-town.js';
 import { SINK_STEP, SEED_STEP, GRID_STEP, FAR_FOOT_M, STOREY_STEP, BAY_STEP, BAYS_STEP, farGrid } from './scenery-facade.js';
@@ -35,7 +37,8 @@ export function makeBatch(capacity) {
 }
 const FAR_INSET_M = 0.3;              // a far box is this much smaller all round than the building: no wall of one lies in a wall of the other
 const FAR_INSET_MOST = 0.2;           // but a slender one gives up no more than this share of its width
-const SALT_ROW = 77;
+const FENCE_M = 1.35, FENCE_OFF_LANE_M = 1.1;
+const FENCE = [[0.22, 0.44, 0.28], [0.20, 0.38, 0.56], [0.55, 0.45, 0.31], [0.62, 0.60, 0.55], [0.38, 0.29, 0.20], [0.52, 0.24, 0.16]];      // linear: green, blue, bare boards, grey, dark boards, brick
 const SOOT = 0.16;                    // a burnt-out building's walls keep this share of their colour
 // the plain shape that stands in for each kind of tree when Plants is set to Plain (model/trees.js: TREE's order)
 const PLAIN_OF = [];
@@ -45,14 +48,14 @@ PLAIN_OF[TREE.poplar] = PLAIN_TREE.poplar; PLAIN_OF[TREE.willow] = PLAIN_TREE.oa
 export { cellHash };
 
 /**
- * createPlanter(map, streets) -> { nearTrees, spareTrees, farTrees, buildings, skyline, setRuins, setFelled, world }.
- * streets is the towns' street grid (model/streets.js), the one the ground paints from. world.sites holds the
+ * createPlanter(map) -> { nearTrees, spareTrees, farTrees, buildings, models, bodies, skyline, setRuins, setFelled, world }.
+ * world.sites holds the
  * layouts of the bases, landmarks and bridges that scenery-sites.js draws.
  */
-export function createPlanter(map, streets) {
+export function createPlanter(map) {
   const colour = [0, 0, 0], shown = [0, 0, 0];
   const felled = new Set(), ruined = new Set();
-  const world = createWorld(map, { streets });
+  const world = createWorld(map);
   const town = world.town;
   const plants = world.plants;
 
@@ -67,7 +70,7 @@ export function createPlanter(map, streets) {
   }
 
   // ---- towns: the model says what stands where; here each building gets its colour and its place in the batch
-  let filling = null, models = true;
+  let filling = null, detailed = true, near = false;
   /** A building's own number, 0..SEEDS-1, from where it stands: its near shape and its far box get the same one. */
   const seedAt = ownNumber;
   const inset = half => Math.max(half - FAR_INSET_M, half * (1 - FAR_INSET_MOST));
@@ -93,8 +96,10 @@ export function createPlanter(map, streets) {
   }
   function addBuilding(rec, i) {
     const kind = rec.kind[i];
+    if (kind === BODY) return;
     const burnt = ruined.size > 0 && ruined.has(lotKey(rec.x_[i], rec.z_[i]));
-    if (models) { addModel(rec, i, burnt); return; }
+    if (detailed) { addModel(rec, i, burnt); return; }
+    if (bodyInPlain(kind)) return;
     // the plain shape of its kind: for fewer storeys the same shape stood lower, and the shader told by how many
     // (scenery-facade.js); the building's number rides in the green; a burnt-out one is the same shape squashed
     // to what the simulation has left standing, and blackened
@@ -104,19 +109,65 @@ export function createPlanter(map, streets) {
     buildingColor(kind, rec.roll[i], colour);
     const tone = burnt ? SOOT : 1;
     put(filling, kind, rec.x_[i], rec.y[i] - sunk * storeyM * (burnt ? RUIN_SHARE : 1), rec.z_[i], burnt ? RUIN_SHARE : 1, long, rec.yaw[i],
-      colour[0] * tone + SINK_STEP * sunk, colour[1] * tone + SEED_STEP * seedAt(rec.x_[i], rec.z_[i]), colour[2] * tone, 1);
+      colour[0] * tone + SINK_STEP * sunk, colour[1] * tone + SEED_STEP * seedAt(rec.x_[i], rec.z_[i]), colour[2] * tone, rec.deep[i]);
   }
+  /** With Buildings: Plain the houses and the old rows are plain bodies from the eye out: their plain shapes carry a whole lot, or a whole block's end. */
+  const bodyInPlain = kind => SPEC[kind].lot === true || kind === KIND.oldRow || kind === KIND.oldCorner;
   /**
-   * Every building whose middle lies in the box (one tile). In the batch `kind` says what to draw it with: under
-   * MODEL_FROM the plain shape of that kind, wide stretching its length; from MODEL_FROM on a model's shape.
-   * detailed: as its model; else every building is its plain shape.
+   * The buildings whose middle lies in the box as their models: in the batch `kind` is MODEL_FROM and the shape
+   * (scenery-near.js draws them). Those no model fits are not among them (bodies).
    */
-  function buildings(x0, z0, x1, z1, batch, detailed = true) {
+  function models(x0, z0, x1, z1, batch) {
     batch.n = 0;
     filling = batch;
-    models = detailed;
+    detailed = true;
     town.buildingsIn(x0, z0, x1, z1, addBuilding);
     return batch;
+  }
+  /** The same buildings as the plain shapes of their kinds: `kind` is the kind, wide stretches its length. */
+  function buildings(x0, z0, x1, z1, batch) {
+    batch.n = 0;
+    filling = batch;
+    detailed = false;
+    town.buildingsIn(x0, z0, x1, z1, addBuilding);
+    return batch;
+  }
+  /**
+   * Building i as its plain walls and roof (scenery-bodies.js). waits: it grows in only where its layer does (its
+   * model stands there before). A burnt-out one is as low and as black as its model would be.
+   */
+  function putBody(rec, i, waits, asModel, insetM) {
+    const own = seedAt(rec.x_[i], rec.z_[i]), burnt = ruined.size > 0 && ruined.has(lotKey(rec.x_[i], rec.z_[i]));
+    const roof = bodyColour(rec, i, own, asModel, colour), tone = burnt ? SOOT : 1, share = burnt ? RUIN_SHARE : 1;
+    let eave = rec.eave[i], rise = rec.rise[i];
+    if (asModel && rec.kind[i] !== BODY) { profileOf(rec, i, profile); eave = profile.eave; rise = profile.rise; }
+    // the ridge runs along the longer side, which is the shape's own length: turned a quarter if that is the depth
+    const deeper = rec.d[i] > rec.w[i], halfX = (deeper ? rec.d[i] : rec.w[i]) / 2, halfZ = (deeper ? rec.w[i] : rec.d[i]) / 2;
+    const slim = half => (insetM > 0 ? Math.max(half - insetM, half * (1 - FAR_INSET_MOST)) : half);
+    put(filling, 0, rec.bx[i], rec.y[i] - FAR_FOOT_M, rec.bz[i], (eave - insetM) * share + FAR_FOOT_M, slim(halfX), rec.byaw[i] + (deeper ? Math.PI / 2 : 0),
+      colour[0] * tone, colour[1] * tone + SEED_STEP * own, colour[2] * tone + GRID_STEP * bodyCode(rec.look[i], rise * share, roof, waits), slim(halfZ));
+  }
+  const profile = { eave: 0, rise: 0 };
+  const lane = {};
+  /** The fence of a house along its lane, where a lane passes its front: a plain board wall as low as a fence, with nothing solid about it. */
+  function putFence(rec, i) {
+    const own = seedAt(rec.x_[i], rec.z_[i]), pick = cellHash(own, 3, 95);
+    if (!world.streets || pick > 0.78) return;
+    const fx = -Math.sin(rec.byaw[i]), fz = -Math.cos(rec.byaw[i]);
+    for (let ahead = 4; ahead < 26; ahead += 8) {
+      const px = rec.bx[i] + fx * (rec.d[i] / 2 + ahead), pz = rec.bz[i] + fz * (rec.d[i] / 2 + ahead);
+      world.streets.near(px, pz, lane);
+      if (!(lane.cover > -10)) continue;
+      // from the point back toward the house, to a little outside the lane
+      const back = lane.cover + FENCE_OFF_LANE_M, nx = -lane.dz, nz = lane.dx, side = (rec.bx[i] - px) * nx + (rec.bz[i] - pz) * nz < 0 ? -1 : 1;
+      const x = px + nx * side * back, z = pz + nz * side * back, half = Math.min(11, rec.w[i] / 2 + 2 + 4 * pick);
+      if ((x - rec.bx[i]) * fx + (z - rec.bz[i]) * fz < rec.d[i] / 2 + 1) return;
+      const ux = lane.dx * half, uz = lane.dz * half;
+      if (!world.streets.clear(x + ux, z + uz, 0.4) || !world.streets.clear(x - ux, z - uz, 0.4) || !world.streets.clear(x, z, 0.4)) return;
+      const c = FENCE[own % FENCE.length], y = Math.min(map.heightAt(x + ux, z + uz), map.heightAt(x - ux, z - uz));
+      put(filling, 0, x, y - FAR_FOOT_M, z, FENCE_M + FAR_FOOT_M, half, Math.atan2(-lane.dz, lane.dx), c[0], c[1] + SEED_STEP * own, c[2] + GRID_STEP * bodyCode(LOOK.shed, 0, 0, false), 0.06);
+      return;
+    }
   }
   /** The window grid of a building's far box when it is drawn as its model: a kit's bays, as this building has them. */
   function modelGrid(rec, i) {
@@ -127,36 +178,48 @@ export function createPlanter(map, streets) {
   }
   function addFarBox(rec, i, x, z, yaw, halfX, halfZ, top, part) {
     let y = 0, seed = 0, grid = 0, tone = 1, share = 1;
-    if (i < 0) {
-      // a street's row of old houses as one box, in a colour of its own
-      y = map.heightAt(x, z);
-      seed = seedAt(x, z);
-      if (models) lightOf(farColourOf(SPEC[KIND.oldRow].name, 0, seed, shown));
-      else buildingColor(KIND.oldRow, cellHash(rec.bu * 4 + part, rec.bv, SALT_ROW), colour);
-    } else {
-      const kind = rec.kind[i];
+    const kind = rec.kind[i];
+    if (kind === BODY) { putBody(rec, i, !near, false, near ? 0 : FAR_INSET_M); return; }
+    if (bodyInPlain(kind) || !SPEC[kind].far) {
+      const waits = !near || detailed || !bodyInPlain(kind);
+      if (part === 0) putBody(rec, i, waits, detailed, waits ? FAR_INSET_M : 0);
+      if (near && SPEC[kind].lot) putFence(rec, i);
+      return;
+    }
+    {
       // the building's own number, and for a block of flats its own windows: the box shows what the building shows
       seed = seedAt(rec.x_[i], rec.z_[i]);
-      if (models) lightOf(farColourOf(SPEC[kind].name, part, seed, shown));
+      if (detailed) lightOf(farColourOf(SPEC[kind].name, part, seed, shown));
       else if (part === 0 || kind === KIND.elevator || kind === KIND.tower || kind === KIND.mast) buildingColor(kind, rec.roll[i], colour);
       else farPartColor(kind, colour);
       y = rec.y[i];
       // a burnt-out building is on the skyline what it is close by: as low as the simulation has left it, black,
-      // and no window lit (a row of old houses is one box for many lots, and stays)
+      // and no window lit
       if (ruined.size > 0 && ruined.has(lotKey(rec.x_[i], rec.z_[i]))) { tone = SOOT; share = RUIN_SHARE; }
-      else if (part === 0) grid = models ? modelGrid(rec, i) : farGridOf(kind);
+      else if (part === 0) grid = detailed ? modelGrid(rec, i) : farGridOf(kind);
     }
     put(filling, 0, x, y - FAR_FOOT_M, z, (top - FAR_INSET_M) * share + FAR_FOOT_M, inset(halfX), yaw,
       colour[0] * tone, colour[1] * tone + SEED_STEP * seed, colour[2] * tone + GRID_STEP * grid, inset(halfZ));
   }
   /**
-   * The far view of the same towns: a box for each tall building in the box of ground (one quarter of streets),
-   * coloured and windowed as the near shapes are (detailed: the models; else the plain shapes).
+   * What stands for every building of the box beyond its model's range, and throws its shadow within it: a plain
+   * body, or for the tall kinds their far boxes; and the buildings no model fits, which are plain bodies near the
+   * eye too, and the fences of the houses. asModels: in the models' colours (else the plain shapes').
    */
-  function skyline(x0, z0, x1, z1, batch, detailed = true) {
+  function bodies(x0, z0, x1, z1, batch, asModels = true) {
     batch.n = 0;
     filling = batch;
-    models = detailed;
+    detailed = asModels;
+    near = true;
+    town.skylineIn(x0, z0, x1, z1, addFarBox, true);
+    return batch;
+  }
+  /** The far view of the same towns: the same for the tall and the big buildings only. */
+  function skyline(x0, z0, x1, z1, batch, asModels = true) {
+    batch.n = 0;
+    filling = batch;
+    detailed = asModels;
+    near = false;
     town.skylineIn(x0, z0, x1, z1, addFarBox);
     return batch;
   }
@@ -216,5 +279,5 @@ export function createPlanter(map, streets) {
   /** Which lots have burnt out, which trees have been felled: lists of keys (model/world.js: lotKey), as the simulation's state has them. */
   function setRuins(keys) { ruined.clear(); for (const key of keys) ruined.add(key); }
   function setFelled(keys) { felled.clear(); for (const key of keys) felled.add(key); }
-  return { nearTrees, spareTrees, farTrees, buildings, skyline, setRuins, setFelled, world, town, streets, forestAt: world.ground.forestAt, builtAt: world.ground.builtAt, wetAt: world.ground.wetAt };
+  return { nearTrees, spareTrees, farTrees, buildings, skyline, setRuins, setFelled, models, bodies, world, town, forestAt: world.ground.forestAt, builtAt: world.ground.builtAt, wetAt: world.ground.wetAt };
 }

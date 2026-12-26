@@ -74,11 +74,13 @@ test('a unit behind a block cannot be seen, locked or shot through it, and canno
   assert.ok(GROUND.zu23.gunRangeM > 400, '(it was well inside its range)');
   // the same gun on the near side of the block, in plain sight, is hit
   const open = hoverAtBlock();
-  const near = open.beyond(-70);
-  const seen = addEnemy(open.state, map, 'zu23', near.x, near.z);
-  // (from high enough to look down on it over the low houses between)
-  const up = [0, 20, 40, 60, 90].find(more => clearSight(open.state, map, open.heli.x, open.heli.y + more, open.heli.z, seen.x, seen.y + 3, seen.z));
-  assert.ok(up !== undefined, 'found a height to see it from');
+  // (at the first place short of it that is in sight, from as low over the houses between as will do)
+  let seen = null, up = 0;
+  for (const more of [0, 20, 40, 60]) for (const short of [-70, -50, -90, -110, -140, -170]) {
+    const near = open.beyond(short);
+    if (!seen && clearSight(open.state, map, open.heli.x, open.heli.y + more, open.heli.z, near.x, map.heightAt(near.x, near.z) + 1.5, near.z)) { up = more; seen = addEnemy(open.state, map, 'zu23', near.x, near.z); }
+  }
+  assert.ok(seen, 'found a place to see it at');
   open.heli.y += up;
   run(open.state, map, 9, (input, s, i) => { input.fireGun = true; if (i === 30) input.cmd.push('target'); });
   assert.ok(seen.hp < GROUND.zu23.hp || open.heli.hp < HELI.HP, 'with no wall between, the fight is on');

@@ -2,6 +2,8 @@
 // The four pictures in data/ are handed in as RGBA byte arrays (GRID_W x GRID_H), row 0 at the north edge.
 import { GRID_W, GRID_H, WORLD_W_M, WORLD_H_M } from './geo.js';
 import { createRoads } from './roads.js';
+import { createTownData } from './osm-data.js';
+import { createStreets } from './osm-streets.js';
 
 export const HEIGHT_OFFSET_M = 32;
 export const HEIGHT_STEPS_PER_M = 256;
@@ -16,11 +18,13 @@ function channel(pixels, offset) {
 }
 
 /**
- * createMapData({ height, cover1, cover2, aux }, lines) -> the map. Each picture is an RGBA Uint8 array of the grid;
+ * createMapData({ height, cover1, cover2, aux }, lines, towns) -> the map. Each picture is an RGBA Uint8 array of the grid;
  * lines is data/lines.json as loaded (left out: a map without roads). map.roads is model/roads.js: createRoads;
- * map.lines is kept for whoever lays the towns' streets out of them (model/world.js).
+ * map.lines is kept for the tactical map. towns is data/towns.bin as an ArrayBuffer (left out: a map without
+ * towns): map.towns is model/osm-data.js's reader of it, map.streets model/osm-streets.js's streets.
  */
-export function createMapData(pictures, lines = null) {
+export function createMapData(pictures, lines = null, towns = null) {
+  const townData = towns ? createTownData(towns) : null;
   const { height, cover1, cover2, aux } = pictures;
   const h = new Float32Array(GRID_W * GRID_H);
   for (let i = 0, j = 0; i < h.length; i++, j += 4) {
@@ -75,5 +79,5 @@ export function createMapData(pictures, lines = null) {
     return true;
   }
 
-  return { h, layers, shoreDepth, pictures, lines, roads: createRoads(lines), heightAt, coverAt, isWater, isOccupied, lineOfSight };
+  return { h, layers, shoreDepth, pictures, lines, roads: createRoads(lines), towns: townData, streets: townData ? createStreets(townData) : null, heightAt, coverAt, isWater, isOccupied, lineOfSight };
 }

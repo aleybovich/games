@@ -20,19 +20,17 @@ const { initTerrain, updateTerrain } = await import('../../js/engine/terrain.js'
 const { initSky, updateSky } = await import('../../js/engine/sky.js');
 const { createMapData } = await import('../../js/model/mapdata.js');
 const { place } = await import('../../js/model/geo.js');
-const { BASES, ASSETS, TOWNS } = await import('../../js/model/places.js');
-const { createStreets } = await import('../../js/model/streets.js');
+const { BASES, ASSETS } = await import('../../js/model/places.js');
 const { initScenery, updateScenery, setBases, setAssets, sceneryStats } = await import('../../js/engine/scenery.js');
 
 const lines = JSON.parse(fs.readFileSync(new URL('../../data/lines.json', import.meta.url), 'utf8'));
-const map = createMapData(loadPictures(), lines);
-const streets = createStreets(lines, TOWNS);
+const map = createMapData(loadPictures(), lines, new Uint8Array(fs.readFileSync(new URL('../../data/towns.bin', import.meta.url))).buffer);
 initGfx(screen.canvas, { context: screen.gl });
 applyQuality(args.includes('--low') ? 'low' : 'high');
 initTextures();
-initTerrain(map, gfx.quality, streets);
+initTerrain(map, gfx.quality, map.streets);
 initSky();
-initScenery(map, gfx.quality, streets);
+initScenery(map, gfx.quality);
 if (!args.includes('--no-sites')) {
   setBases(BASES.map(base => ({ ...base, y: map.heightAt(base.x, base.z) })));
   setAssets(ASSETS);

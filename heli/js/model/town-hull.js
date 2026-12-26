@@ -7,7 +7,8 @@
 import { KIND, SPEC, storeysOf } from './town.js';
 import { boxSolid, roundSolid } from './solids.js';
 import { standOf, ownNumber } from './buildings.js';
-import { HULL_TOLERANCE_M, NOT_SOLID_BELOW_M } from './parts-hull.js';
+import { HULL_TOLERANCE_M, NOT_SOLID_BELOW_M, FOOT_M as FOOT } from './parts-hull.js';
+import { BODY, LOOK } from './osm-town.js';
 
 export { HULL_TOLERANCE_M, NOT_SOLID_BELOW_M };
 export const RUIN_SHARE = 0.5;        // a burnt-out building stands to this share of its height
@@ -23,6 +24,23 @@ NAME[KIND.school] = 'a school'; NAME[KIND.shop] = 'a shop'; NAME[KIND.market] = 
 NAME[KIND.church] = 'a church'; NAME[KIND.culture] = 'a house of culture'; NAME[KIND.works] = 'a factory'; NAME[KIND.warehouse] = 'a warehouse';
 NAME[KIND.boiler] = 'a boiler house'; NAME[KIND.elevator] = 'a grain elevator'; NAME[KIND.waterTower] = 'a water tower';
 NAME[KIND.cathedral] = 'a cathedral'; NAME[KIND.theatre] = 'a theatre'; NAME[KIND.station] = 'a railway station'; NAME[KIND.mast] = 'a television tower';
+
+/** What the debrief calls a plain body (model/osm-town.js BODY), by what its walls show. */
+export const BODY_NAME = [];
+BODY_NAME[LOOK.shed] = 'a shed'; BODY_NAME[LOOK.house] = HOUSE; BODY_NAME[LOOK.flats] = 'a block of flats'; BODY_NAME[LOOK.old] = OLD_HOUSE;
+BODY_NAME[LOOK.hall] = 'a public building'; BODY_NAME[LOOK.works] = 'a workshop'; BODY_NAME[LOOK.garage] = 'a garage'; BODY_NAME[LOOK.shop] = 'a shop';
+/** The solids of a plain body: its walls, and over them its roof as two steps (engine/scenery-bodies.js draws it). */
+function bodySolids(rec, i, out, tall, own) {
+  const w = rec.w[i] / 2, d = rec.d[i] / 2, eave = rec.eave[i], x = rec.bx[i], z = rec.bz[i], y = rec.y[i], name = BODY_NAME[rec.look[i]];
+  const along = w >= d, yaw = rec.byaw[i];
+  const add = (hx, hz, y0, y1) => { const s = boxSolid(x, z, yaw, hx, hz, y + y0 * tall, y + y1 * tall, name); s.own = own; out.push(s); };
+  add(w, d, FOOT, eave);
+  if (rec.rise[i] < 0.6) return out;
+  const mid = eave + rec.rise[i] * 0.45, top = eave + rec.rise[i];
+  add(along ? w : w * 0.62, along ? d * 0.62 : d, eave, mid);
+  add(along ? w : w * 0.3, along ? d * 0.3 : d, mid, top);
+  return out;
+}
 
 const STAND = {};
 /**
@@ -51,6 +69,7 @@ export function hullSolids(rec, i, out, ruined = false, own = null) {
   const cos = Math.cos(yaw), sin = Math.sin(yaw);
   const tall = ruined ? RUIN_SHARE : 1;
   const x = rec.x_[i], z = rec.z_[i];
+  if (kind === BODY) return bodySolids(rec, i, out, tall, own);
   const stand = standOfBuilding(rec, i), parts = stand.hull;
   const long = stand.sx, deep = stand.sz, y = rec.y[i], name = nameOf(kind, stand.floors);
   const wide = Math.abs(long);
