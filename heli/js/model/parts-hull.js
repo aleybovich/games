@@ -443,3 +443,71 @@ export function farBoxesOfParts(list) {
   }
   return boxes.map(box => box.at);
 }
+
+// ---- a building put together from strips (model/buildings.js): its strips' solids made one building's
+
+const SAME_M = 0.06;                  // two boxes whose sides differ by no more than this are one box cut in two
+
+/** Joins the boxes of a list that are one box cut across `axis` (0: x, 1: y): the same across it, touching along it. */
+function joinAlong(solids, axis) {
+  const lo = axis === 0 ? 1 : 2, hi = lo + 3;
+  const others = [1, 2, 3].filter(k => k !== lo);
+  const boxes = solids.filter(s => s[0] === 0).sort((a, b) => a[lo] - b[lo]);
+  const out = solids.filter(s => s[0] !== 0);
+  const open = [];
+  for (const box of boxes) {
+    const mate = open.find(m => box[lo] <= m[hi] + SAME_M && others.every(k => Math.abs(m[k] - box[k]) < SAME_M && Math.abs(m[k + 3] - box[k + 3]) < SAME_M));
+    if (mate) mate[hi] = Math.max(mate[hi], box[hi]);
+    else open.push(box.slice());
+  }
+  return out.concat(open);
+}
+
+const STACK_SHARE = 0.6;              // what hangs on a wall and reaches this share of its height is a stack (of balconies); lower, a thing by itself (a porch)
+
+/**
+ * The solids of a building put together from strips, from its strips' own solids stood where the strips stand
+ * (the list's frame). across: the axis the strips follow one another along (0: bays side by side, 1: storeys one
+ * on another). Side by side: the walls are one box from under the ground to flatTop (how high the building's flat
+ * roof or cornice lies); the stacks of balconies of a side that are as high as each other are one box from the
+ * first to the last of them, since nothing flies between two stacks; a porch is a box of its own; what stands on the roof is joined where it was
+ * cut. What the walls' box holds anyway is left out.
+ */
+export function fuseSolids(solids, across, flatTop = -Infinity) {
+  let list = solids.map(s => s.slice());
+  let main = null;
+  if (across === 0) {
+    // (the walls: the biggest box there is, and every box that like it stands across the building's middle line)
+    let wallTop = -Infinity, most = 0;
+    for (const s of list) {
+      const size = s[0] === 0 ? (s[4] - s[1]) * (s[5] - s[2]) * (s[6] - s[3]) : 0;
+      if (size > most) { most = size; wallTop = s[5]; }
+    }
+    const rest = [], stacks = [];
+    for (const s of list) {
+      if (s[0] !== 0 || s[2] >= wallTop - 1) { rest.push(s); continue; }
+      let into = null;
+      if (s[3] < 0 && s[6] > 0) into = main || (main = B(Infinity, FOOT_M, Infinity, -Infinity, wallTop, -Infinity));
+      else if (s[5] >= wallTop * STACK_SHARE) {
+        // (the stacks of one side that are as high as each other)
+        into = stacks.find(m => (m[3] >= 0) === (s[3] >= 0) && Math.abs(m[5] - s[5]) < SAME_M && Math.abs(m[2] - s[2]) < 4 * SAME_M);
+        if (!into) stacks.push(into = B(Infinity, s[2], Infinity, -Infinity, s[5], -Infinity));
+        into[2] = Math.min(into[2], s[2]);
+      } else { rest.push(s); continue; }
+      into[1] = Math.min(into[1], s[1]); into[4] = Math.max(into[4], s[4]);
+      into[3] = Math.min(into[3], s[3]); into[6] = Math.max(into[6], s[6]);
+      into[5] = Math.max(into[5], s[5]);
+    }
+    if (main && flatTop > main[5] && flatTop - main[5] < HULL_TOLERANCE_M) main[5] = flatTop;
+    list = joinAlong(rest, 0);
+    list.unshift(...stacks);
+  } else {
+    list = joinAlong(list, 1);
+    for (const s of list) if (s[0] === 0 && (!main || (s[4] - s[1]) * (s[5] - s[2]) * (s[6] - s[3]) > (main[4] - main[1]) * (main[5] - main[2]) * (main[6] - main[3]))) main = s;
+    list = list.filter(s => s !== main);
+  }
+  if (!main) return list;
+  const kept = [main];
+  for (const s of list) if (!cornersOfSolid(s).every(p => outside(main, p[0], p[1], p[2]) <= HELD_M)) kept.push(s);
+  return kept;
+}
