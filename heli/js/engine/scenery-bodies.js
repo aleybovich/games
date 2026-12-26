@@ -27,11 +27,18 @@ const hex = c => [((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 2
 const ROOF = [0x8f928f, 0x9a9c98, 0x7f8383, 0x8b4a38, 0xa0573d, 0x74382f, 0x5d4a40, 0x4c5a55, 0x3f6b57, 0x44617f, 0x6b6f76, 0xb0552f, 0x8d6a4a, 0x55585c, 0xa7a299, 0x6f3b34,
   0x9aa0a2, 0x7c8a92, 0x8a7a6a, 0x6f7c72, 0x47484b, 0x3c3d40, 0x55534f, 0x66635d].map(hex);
 const HOUSE_ROOFS = 16, HALL_ROOFS_AT = 16, HALL_ROOFS = 4, FLAT_AT = 20, FLATS = 4;
-// and after them the ones the models' roofs are washed in
-for (const entry of [...SHAPES, ...Object.values(KITS)]) for (const c of (entry.washTo && entry.washTo[1]) || []) {
-  const one = hex(c);
-  if (ROOF.length < ROOFS && !ROOF.some(had => had.every((v, k) => Math.abs(v - one[k]) < 0.02))) ROOF.push(one);
+// and after them the models' own: the kits' (whole streets of an old town have only those) as they are, then as many
+// of the houses' as there is room for, each time the one least like any that is there
+const apart = (a, b) => Math.hypot(Math.sqrt(a[0]) - Math.sqrt(b[0]), Math.sqrt(a[1]) - Math.sqrt(b[1]), Math.sqrt(a[2]) - Math.sqrt(b[2]));
+const unlike = c => Math.min(...ROOF.map(had => apart(had, c)));
+const roofsOf = entries => entries.flatMap(entry => (entry.washTo && entry.washTo[1]) || []).map(hex);
+for (const c of roofsOf(Object.values(KITS))) if (unlike(c) > 0) ROOF.push(c);
+for (const rest = roofsOf(SHAPES); ROOF.length < ROOFS;) {
+  const c = rest.reduce((a, b) => (unlike(b) > unlike(a) ? b : a));
+  if (unlike(c) < 0.01) break;
+  ROOF.push(c);
 }
+if (ROOF.length > ROOFS) throw new Error('more roofs than a body can name');
 const WALLS = [0xf1ead8, 0xe9dfc4, 0xf4f1e8, 0xd9c49a, 0xc98f66, 0xb5714f, 0xd8d6cf, 0xbfd0d8, 0xe3c9a4, 0xa8a49a, 0xecd9b0, 0xc9b79a].map(hex);
 const SHED_WALLS = [0xb9b2a4, 0xa98465, 0x8f8a82, 0xc9c2b2, 0x9c6a4c, 0x7f8c86].map(hex);
 const pick = (list, h, out) => {
@@ -45,13 +52,15 @@ function roofLike(colour) {
     const c = hex(colour);
     let best = 0, least = Infinity;
     for (let k = 0; k < ROOF.length; k++) {
-      const d = (Math.sqrt(ROOF[k][0]) - Math.sqrt(c[0])) ** 2 + (Math.sqrt(ROOF[k][1]) - Math.sqrt(c[1])) ** 2 + (Math.sqrt(ROOF[k][2]) - Math.sqrt(c[2])) ** 2;
+      const d = apart(ROOF[k], c);
       if (d < least) { least = d; best = k; }
     }
     nearest.set(colour, best);
   }
   return nearest.get(colour);
 }
+/** What colour roof `at` (as bodyColour gives it) is, in light. */
+export const roofColour = at => ROOF[at];
 /** The colour of a body's walls into `out`, and its roof (a place in ROOF). asModel: a house whose model is drawn near by, in that model's colours. */
 export function bodyColour(rec, i, own, asModel, out) {
   const h = rec.roll[i], look = rec.look[i], h2 = cellHash(own, look, 91);
