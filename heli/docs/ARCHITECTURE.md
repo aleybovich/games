@@ -203,11 +203,14 @@ every junction kept where it is. The shipped file: 5.98 MB, 740,025 rectangles (
 small) of 256,938 mapped footprints and 419,054 from the pictures, in 13,236 tiles; 24,500 km of
 streets. OpenStreetMap alone leaves 45% of the land cover's built-up cells without a building;
 with the pictures 17% (the pictures have nothing between 32.3 and 33.05 E, Kherson among it).
-**Not finished:** nothing in the game reads the file yet (`osm-streets.js` is a draft), and
-`lines.json` is still Natural Earth's.
+What reads it: `osm-data.js` (the tiles), `osm-streets.js` (the lanes, and how close a point is to one),
+`osm-lots.js` (houses along village streets nobody has drawn), `osm-town.js` (which model stands on which outline;
+what no model fits is a plain body). `engine/street-map.js` paints the lanes on the ground. The picture:
+`engine/scenery-near.js` draws the owner's models in a ring round the eye, as far as Settings > Detail distance says,
+and `engine/scenery-bodies.js` the plain body each building is beyond it. `lines.json` is from the same extracts.
 
 Sources and credits: Mapzen/Tilezen terrain tiles (SRTM, GMTED2010, ETOPO1); ESA WorldCover 2021
-(CC BY 4.0); DeepStateMap; Natural Earth; buildings and streets © OpenStreetMap contributors
+(CC BY 4.0); DeepStateMap; buildings, streets, roads and railways © OpenStreetMap contributors
 (ODbL, extracts of 25 Dec 2026); more building outlines from Microsoft GlobalMLBuildingFootprints
 (ODbL, release of 3 Feb 2026).
 

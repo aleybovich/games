@@ -174,7 +174,7 @@ function versionRow() {
 // the licences of the map data ask for these words
 const CREDITS = 'Real map: elevation from Mapzen / Tilezen terrain tiles (SRTM, GMTED2010, ETOPO1). Land cover © ESA WorldCover project 2021, '
   + 'contains modified Copernicus Sentinel data (2021) processed by the ESA WorldCover consortium, CC BY 4.0. Front line of 24 December 2026 '
-  + 'from DeepStateMap. Roads and railways from Natural Earth. Where air defence stands is invented for the game.';
+  + 'from DeepStateMap. Buildings, streets, roads and railways © OpenStreetMap contributors, ODbL (openstreetmap.org/copyright); more building outlines from Microsoft Global ML Building Footprints, ODbL. Where air defence stands is invented for the game.';
 
 /* ---------- the #menu panel: pause, and the sheets over it ---------- */
 function setMenu(eyebrow, title, body, foot, wide, help) {
