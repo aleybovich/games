@@ -4,6 +4,12 @@
 // skyline) keeps the tiles within its own range filled, a few a frame, nearest first. A filled tile is one InstancedMesh per kind of
 // thing, taken from a pool and handed back when the tile falls behind, so flying on never builds anything new.
 // Things do not pop in or out: the shader shrinks each one into the ground toward the end of its layer's range.
+//
+// The trees are the designer's six kinds (scenery-flora.js; model/trees.js) while Plants is set to Detailed: rings
+// round the eye hold the nearest as the designer drew them (the distant form, and nearer its fine parts as well), a
+// layer of tiles holds every tree as a lump fitted to that form, and beyond is the far layer as ever.
+// Set to Plain they are the game's own four shapes (scenery-geo.js) in the layers this file always had.
+//
 // Town buildings are drawn one of two ways (Settings > Buildings): Detailed, the owner's models, one geometry for
 // each shape a kind is built in (scenery-parts.js); Plain, the shapes made in code (scenery-town.js), one a kind,
 // which is also what a kind is drawn as until its model is. Both stand where the model says, and the solids the
@@ -11,6 +17,7 @@
 import { THREE } from './three.js';
 import { gfx } from './gfx.js';
 import { TILE_M } from '../model/pattern.js';
+import { WOOD_STEP_M } from '../model/plants.js';
 import { makeSceneryMaterial } from './scenery-shader.js';
 import { treeGeometry, farTreeGeometry, TREE_FAR_COLOR, TREE_HALF_WIDTH } from './scenery-geo.js';
 import { buildingGeometries, farBoxGeometry } from './scenery-town.js';
@@ -18,13 +25,19 @@ import { shapeGeometry, shapeLook, shapeCount, lookOf } from './scenery-parts.js
 import { createPlanter, makeBatch, MODEL_FROM } from './scenery-plant.js';
 import { drawSite } from './scenery-sites.js';
 import { shadowArea, shadesArea } from './shadow.js';
+import { makeFloraMaterial, treeGeometries, treeHulls, crownLump, treeSlot, treeVariant, makeRing, updateRing, switchRing } from './scenery-flora.js';
+import { setGroundPlants } from './terrain.js';
+import { TREE_KINDS as FLORA_KINDS, TREE_HALF_WIDTH as FLORA_HALF_WIDTH, TREE_LEAF_COLOUR } from '../model/trees.js';
 
 // ranges in metres from the eye; the wood step is how far apart the clumps of a wood's far form stand. spareM: the
 // trees a wood can spare from far away (model/plants.js: three in five of those among trees) are drawn only this near,
 // which is where the helicopter can meet one within a few seconds; 0 draws them as far as the others.
+// The designer's trees: fineM, their fine parts are drawn this near the eye; bodyM, their distant form (the body)
+// this near; from there to nearM each tree is its hull (a spare one its lump), and beyond nearM a wood is clumps, on a
+// grid of clumpStepM of their own: closer than the plain trees' and wide enough to close up.
 const QUALITY = {
-  high: { closeM: 190, nearM: 900, farM: 3000, townM: 1200, skylineM: 5200, farWoodStepM: 28, spareM: 0 },
-  low: { closeM: 0, nearM: 500, farM: 1600, townM: 700, skylineM: 2600, farWoodStepM: 38, spareM: 250 },
+  high: { closeM: 190, nearM: 900, farM: 3000, townM: 1200, skylineM: 5200, farWoodStepM: 28, spareM: 0, fineM: 110, bodyM: 400, clumpStepM: 26 },
+  low: { closeM: 0, nearM: 500, farM: 1600, townM: 700, skylineM: 2600, farWoodStepM: 38, spareM: 250, fineM: 80, bodyM: 250, clumpStepM: 27 },
 };
 const FADE_FROM = 0.85;               // a layer's things shrink away over the last 15% of its range
 const HANDOVER_FROM = 0.80, HANDOVER_TO = 0.93;   // the coarser form grows in over this stretch of the finer one's range
@@ -37,7 +50,7 @@ const KEEP_BEYOND_M = 260;            // and kept this much farther, so wobbling
 const EDGE_M = 16;                    // a tree is looked for in the tiles this far round it
 const RESCAN_M = 30;                  // the eye must move this far before the tiles are looked over again
 const RECAST_M = 25;                  // and the circle of shadows this far before its casters are picked again
-const TREE_SHADE_M = 18, TOWN_SHADE_M = 64, SITE_SHADE_M = 60;     // the tallest of each: how long a shadow it can throw
+const TREE_SHADE_M = 22, TOWN_SHADE_M = 64, SITE_SHADE_M = 60;     // the tallest of each: how long a shadow it can throw
 const FRAME_BUDGET_MS = 2;            // filling stops for this frame once it has taken this long
 const FAR_BLOCKS = 2;                 // a far tile is this many near tiles a side
 const SPARE_TILES = 2;                // a near tile is this many tiles of spare trees a side: small ones, so that little more stands
@@ -51,8 +64,25 @@ const SITE_RANGE_M = 22000;           // bases and landmarks are not drawn beyon
 const LAMP_RANGE_M = 27000;
 const FORM = { tree: 0, farTree: 1, building: 2 };
 const SKYLINE_BLOCKS = 2;             // a skyline tile is this many field blocks a side: one quarter of streets
+// ---- the designer's trees
+const FINE_FROM = 0.70;               // a tree's fine parts shrink away over the last 30% of their range
+const RING_STEP_M = 12;               // the rings of trees are filled again when the eye has moved this far
+const RING_TURN = 0.12;               // or the view has turned this far (radians)
+const VIEW_MARGIN = 0.30;             // a ring holds the trees within this (radians) of what the view shows to either side
+const ALL_ROUND_M = 30;               // and every tree this near, wherever the eye looks: a crown reaches into the view
+const SHADE_BACK = 0.14;              // a hull throws its tree's shadow from this share of the tree's width behind itself
+const TILE_TREES = 1600;              // no tile has more trees than this
+const TINT_SHARE = 0.5, TINT_LEAST = 0.82, TINT_MOST = 1.18;    // how much of a tree's own shade the designer's colours take
+const KIND_TINT = [[1, 1, 1], [0.92, 0.95, 0.92], [1.70, 0.92, 0.42], [1, 1, 1], [1, 1, 1], [1, 1, 1]];    // a kind's colours against the designer's: a spruce's teal is drawn as a dark green
+const FAR_WOOD_TONE = 0.72;            // a clump of far-off wood is its crowns and the shade between them
+const LUMP_TONE = 1.25;                // a spare tree's lump: the kind's mean leaf, times this at its top
+const FAR_TONE = 1.0;                 // the far form's colour: the kind's mean leaf, times this
+const FLORA_TONE = 1.0;               // the designer's colours as they are
 
 let map = null, planter = null, spec = null, batch = null;
+let floraOn = true;                   // Plants: Detailed (the designer's trees) or Plain (the game's own)
+let treeLayers = null, plainLayers = null, floraLayers = null;      // the tree layers in use, and each set once it has been built
+let bodyRing = null, fineRing = null;  // the designer's trees round the eye: their bodies, and nearer the fine parts of the same trees
 let detailed = true;                  // town buildings as the owner's models (false: as the plain shapes)
 const layers = [];
 const queue = [];                     // tiles waiting to be filled
@@ -190,17 +220,161 @@ function fillFromBatch(tile, pools, form) {
 
 function fillNearTrees(tile) {
   // (with a layer of spare trees, the layers that reach further leave them to it)
-  planter.nearTrees(tile.cx, tile.cz, batch, spec.spareM > 0);
+  planter.nearTrees(tile.cx, tile.cz, batch, spec.spareM > 0, true);
   fillFromBatch(tile, tile.layer.pools, FORM.tree);
 }
 function fillSpareTrees(tile) {
   const size = tile.layer.tileM;
-  planter.spareTrees(tile.cx * size, tile.cz * size, (tile.cx + 1) * size, (tile.cz + 1) * size, batch);
+  planter.spareTrees(tile.cx * size, tile.cz * size, (tile.cx + 1) * size, (tile.cz + 1) * size, batch, true);
   fillFromBatch(tile, tile.layer.pools, FORM.tree);
 }
 function fillFarTrees(tile) {
-  planter.farTrees(tile.cx * FAR_BLOCKS, tile.cz * FAR_BLOCKS, FAR_BLOCKS, spec.farWoodStepM, batch);
+  planter.farTrees(tile.cx * FAR_BLOCKS, tile.cz * FAR_BLOCKS, FAR_BLOCKS, spec.farWoodStepM, batch, true);
   fillFromBatch(tile, tile.layer.pools, FORM.farTree);
+}
+
+// ---- the designer's trees: a tile's silhouettes, the far form in their colours, the ring of fine parts
+
+/** How much of a tree's own shade (plants.js gives every tree one) the designer's colours take. */
+const gentle = c => Math.min(TINT_MOST, Math.max(TINT_LEAST, 1 + (c - 1) * TINT_SHARE));
+
+/**
+ * Turns the batch of trees into instances of the designer's kinds: one pooled mesh for each kind present (pools:
+ * one a kind, each tree as it stands; after them one for the lumps that a wood's spare trees are drawn as, in this
+ * layer, a third as many triangles as a hull). far: the far form instead, one mesh for all. A lump and a far form are as wide
+ * as their kind's crown and in its mean colour.
+ */
+function fillFlora(tile, pools, far) {
+  const n = batch.n, meshes = far ? 1 : FLORA_KINDS + 1;
+  if (n === 0) return;
+  counts.fill(0, 0, meshes);
+  for (let i = 0; i < n; i++) counts[far ? 0 : batch.spare[i] ? FLORA_KINDS : batch.kind[i]]++;
+  const size = tile.layer.tileM;
+  const mx = (tile.cx + 0.5) * size, mz = (tile.cz + 0.5) * size, my = map.heightAt(mx, mz);
+  for (let k = 0; k < meshes; k++) {
+    current[k] = null;
+    cursors[k] = 0;
+    if (counts[k] === 0) continue;
+    const pool = pools[k];
+    const mesh = acquire(pool, counts[k]);
+    mesh.position.set(mx, my, mz);
+    mesh.updateMatrix();
+    tile.meshes.push(mesh);
+    current[k] = mesh;
+    tile.instances += counts[k];
+    tile.triangles += counts[k] * pool.triangles;
+  }
+  for (let i = 0; i < n; i++) {
+    const kind = batch.kind[i], k = far ? 0 : batch.spare[i] ? FLORA_KINDS : kind, lump = far || k === FLORA_KINDS;
+    const mesh = current[k];
+    const at = cursors[k]++;
+    const m = mesh.instanceMatrix.array, c = mesh.instanceColor.array;
+    const sy = batch.h[i], sx = batch.wide[i] * sy * (lump ? FLORA_HALF_WIDTH[kind] : 1);
+    const cos = Math.cos(batch.turn[i]), sin = Math.sin(batch.turn[i]);
+    const o = at * 16;
+    m[o] = cos * sx; m[o + 1] = 0; m[o + 2] = -sin * sx; m[o + 3] = 0;
+    m[o + 4] = 0; m[o + 5] = sy; m[o + 6] = 0; m[o + 7] = 0;
+    m[o + 8] = sin * sx; m[o + 9] = 0; m[o + 10] = cos * sx; m[o + 11] = 0;
+    m[o + 12] = batch.x[i] - mx; m[o + 13] = batch.y[i] - my; m[o + 14] = batch.z[i] - mz; m[o + 15] = 1;
+    const mean = TREE_LEAF_COLOUR[kind], tone = far ? (batch.wood[i] ? FAR_WOOD_TONE : FAR_TONE) : LUMP_TONE, tint = KIND_TINT[kind];
+    c[at * 3] = gentle(batch.r[i]) * tint[0] * (lump ? mean[0] * tone : 1);
+    c[at * 3 + 1] = gentle(batch.g[i]) * tint[1] * (lump ? mean[1] * tone : 1);
+    c[at * 3 + 2] = gentle(batch.b[i]) * tint[2] * (lump ? mean[2] * tone : 1);
+  }
+  for (let k = 0; k < meshes; k++) {
+    const mesh = current[k];
+    if (!mesh) continue;
+    sendFilled(mesh.instanceMatrix, counts[k] * 16);
+    sendFilled(mesh.instanceColor, counts[k] * 3);
+  }
+}
+function fillMidFlora(tile) {
+  planter.nearTrees(tile.cx, tile.cz, batch);
+  fillFlora(tile, tile.layer.pools, false);
+}
+function fillFarFlora(tile) {
+  planter.farTrees(tile.cx * FAR_BLOCKS, tile.cz * FAR_BLOCKS, FAR_BLOCKS, spec.clumpStepM, batch);
+  fillFlora(tile, tile.layer.pools, true);
+}
+
+// The trees round the eye, for the two rings (the bodies, and nearer the fine parts). A ring asks for every tree
+// within its reach that the view can show; the trees of the few tiles that reach lies in are kept by heart (each
+// worked out once, one a frame at the most), all of them: the spare trees of a wood too.
+const keptTiles = [];
+// which way the eye looks, level (a unit vector), and how far to either side the view shows (as a cosine); all: every way
+const view = { x: 0, z: 0, cos: -1, half: Math.PI, all: true, yaw: 0 };
+let keptRound = 0, keptThisFrame = false;
+/** The kept trees of tile (cx, cz), or else the kept tile to give up for them: the one asked for longest ago. */
+function keptTile(cx, cz) {
+  let oldest = keptTiles[0];
+  for (let i = 0; i < keptTiles.length; i++) {
+    const kept = keptTiles[i];
+    if (kept.used >= 0 && kept.cx === cx && kept.cz === cz) { kept.used = keptRound; return kept; }
+    if (kept.used < oldest.used) oldest = kept;
+  }
+  return oldest;
+}
+function staleRings() { bodyRing.stale = fineRing.stale = true; }
+/** Forgets the kept trees: what stands has changed. */
+function forgetTrees() {
+  for (let i = 0; i < keptTiles.length; i++) keptTiles[i].used = -1;
+  if (bodyRing) staleRings();
+}
+/**
+ * Where the camera looks and how wide, for the rings: the level directions of the view's four corners, and the
+ * widest of them from the level direction of its middle. The rings are filled again when the view has turned.
+ */
+function lookRound() {
+  const camera = gfx.camera, m = camera.matrixWorld.elements;
+  const ty = Math.tan(camera.fov * Math.PI / 360), tx = ty * camera.aspect;
+  const fx = -m[8], fz = -m[10], level = Math.hypot(fx, fz);
+  let cos = 1, all = level < 0.2;
+  for (let corner = 0; corner < 4 && !all; corner++) {
+    const a = corner & 1 ? tx : -tx, b = corner & 2 ? ty : -ty;
+    const cx = fx + a * m[0] + b * m[4], cz = fz + a * m[2] + b * m[6], length = Math.hypot(cx, cz);
+    if (length < 0.05) all = true;
+    else cos = Math.min(cos, (cx * fx + cz * fz) / (length * level));
+  }
+  const half = all ? Math.PI : Math.acos(Math.max(-1, cos)) + VIEW_MARGIN;
+  if (half >= Math.PI) all = true;
+  const yaw = all ? 0 : Math.atan2(fx, -fz);
+  let turned = Math.abs(yaw - view.yaw);
+  if (turned > Math.PI) turned = 2 * Math.PI - turned;
+  if (all === view.all && turned < RING_TURN && Math.abs(half - view.half) < RING_TURN / 2) return;
+  view.all = all; view.yaw = yaw; view.half = half; view.cos = all ? -1 : Math.cos(half);
+  view.x = all ? 0 : fx / level; view.z = all ? 0 : fz / level;
+  staleRings();
+}
+function fillTreeRing(ring, x, z) {
+  keptRound++;
+  const reach = ring.reachM;
+  const cx0 = Math.floor((x - reach - EDGE_M) / TILE_M), cx1 = Math.floor((x + reach + EDGE_M) / TILE_M);
+  const cz0 = Math.floor((z - reach - EDGE_M) / TILE_M), cz1 = Math.floor((z + reach + EDGE_M) / TILE_M);
+  // first every tile is made sure of, one new one a call; only then is anything put into the ring
+  for (let cz = cz0; cz <= cz1; cz++) {
+    for (let cx = cx0; cx <= cx1; cx++) {
+      const kept = keptTile(cx, cz);
+      if (kept.used === keptRound && kept.cx === cx && kept.cz === cz) continue;
+      if (keptThisFrame) { kept.used = Math.min(kept.used, keptRound - 1); return false; }
+      keptThisFrame = true;
+      kept.cx = cx; kept.cz = cz; kept.used = keptRound;
+      planter.nearTrees(cx, cz, kept.batch);
+      return false;
+    }
+  }
+  for (let cz = cz0; cz <= cz1; cz++) {
+    for (let cx = cx0; cx <= cx1; cx++) {
+      const trees = keptTile(cx, cz).batch;
+      for (let i = 0; i < trees.n; i++) {
+        const dx = trees.x[i] - x, dz = trees.z[i] - z, d = Math.hypot(dx, dz);
+        if (d > reach) continue;
+        const kind = trees.kind[i], tint = KIND_TINT[kind], sy = trees.h[i], sx = trees.wide[i] * sy;
+        if (!view.all && d > ALL_ROUND_M && dx * view.x + dz * view.z < d * view.cos) continue;
+        ring.put(treeSlot(kind, treeVariant(kind, cx, cz)), trees.x[i], trees.y[i], trees.z[i], sx, sy, sx, trees.turn[i], gentle(trees.r[i]) * tint[0], gentle(trees.g[i]) * tint[1], gentle(trees.b[i]) * tint[2], 0);
+      }
+    }
+  }
+  return true;
 }
 function fillTown(tile) {
   const x0 = tile.cx * TILE_M, z0 = tile.cz * TILE_M;
@@ -224,30 +398,86 @@ function makeLayer(name, tileM, rangeM, pools, fill, isTrees, casts, aheadM = LO
   return { name, tileM, rangeM, pools, fill, isTrees, casts, aheadM, keepM, tiles: new Map() };
 }
 
-function buildLayers() {
-  const { closeM, nearM, farM, townM, skylineM } = spec;
+/** The plain trees' layers: the game's own shapes, close up (the full scenery), near, a wood's spare ones (the light scenery), far. */
+function buildPlainTrees() {
+  const { closeM, nearM, farM } = spec;
+  const made = [];
   const leaves = { wrap: 0.35, swayM: 0.010 };
   if (closeM > 0) {
     const material = makeSceneryMaterial({ ...leaves, fade: [-2, -1, closeM * FADE_FROM, closeM] });
     const pools = [];
     for (let k = 0; k < TREE_KINDS; k++) pools.push(makePool(treeGeometry(k, true), material, TILE_M));
-    layers.push(makeLayer('close', TILE_M, closeM, pools, fillNearTrees, true, false));
+    made.push(makeLayer('close', TILE_M, closeM, pools, fillNearTrees, true, false));
   }
   const nearIn = closeM > 0 ? [closeM * HANDOVER_FROM, closeM * HANDOVER_TO] : [-2, -1];
   const near = makeSceneryMaterial({ ...leaves, fade: [nearIn[0], nearIn[1], nearM * FADE_FROM, nearM] });
   const nearPools = [];
   for (let k = 0; k < TREE_KINDS; k++) nearPools.push(makePool(treeGeometry(k, false), near, TILE_M));
-  layers.push(makeLayer('near', TILE_M, nearM, nearPools, fillNearTrees, true, true));
+  made.push(makeLayer('near', TILE_M, nearM, nearPools, fillNearTrees, true, true));
   if (spec.spareM > 0) {
     // the same trees in the same form, which simply stop sooner: a wood near the eye has every tree it has
     const spare = makeSceneryMaterial({ ...leaves, fade: [-2, -1, spec.spareM * FADE_FROM, spec.spareM] });
     const sparePools = [], spareTileM = TILE_M / SPARE_TILES;
     for (let k = 0; k < TREE_KINDS; k++) sparePools.push(makePool(treeGeometry(k, false), spare, spareTileM));
     // (they throw no shadow of their own: each stands among trees whose shadows lie on the same ground)
-    layers.push(makeLayer('spare', spareTileM, spec.spareM, sparePools, fillSpareTrees, true, false, SPARE_AHEAD_M, SPARE_KEEP_M));
+    made.push(makeLayer('spare', spareTileM, spec.spareM, sparePools, fillSpareTrees, true, false, SPARE_AHEAD_M, SPARE_KEEP_M));
   }
-  const far = makeSceneryMaterial({ wrap: 0.35, fade: [nearM * HANDOVER_FROM, nearM * HANDOVER_TO, farM * FADE_FROM, farM] });
-  layers.push(makeLayer('far', TILE_M * FAR_BLOCKS, farM, [makePool(farTreeGeometry(), far, TILE_M * FAR_BLOCKS)], fillFarTrees, true, false));
+  made.push(makeLayer('far', TILE_M * FAR_BLOCKS, farM, [makePool(farTreeGeometry(), farMaterial(), TILE_M * FAR_BLOCKS)], fillFarTrees, true, false));
+  return made;
+}
+
+let farForm = null;
+/** The far form's material: the same for the plain trees and the designer's, whose far form it is too. */
+function farMaterial() {
+  const { nearM, farM } = spec;
+  if (!farForm) farForm = makeSceneryMaterial({ wrap: 0.35, fade: [nearM * HANDOVER_FROM, nearM * HANDOVER_TO, farM * FADE_FROM, farM] });
+  return farForm;
+}
+
+/**
+ * The designer's trees. Round the eye, rings: every tree's distant form (its body) out to bodyM, and nearer the
+ * fine parts of the same trees. From there to where the plain near trees end, a layer of tiles with each tree as
+ * its kind's hull (a lump of three dozen triangles fitted to the body); beyond, the far layer as ever (a wood as
+ * clumps), each far form in its kind's own colour and width.
+ */
+function buildFloraTrees() {
+  const { nearM, farM, fineM, bodyM } = spec;
+  const made = [];
+  // (the hulls throw the shadows of all the trees, of those the rings draw as well: a shadow is no finer than a hull)
+  const mid = makeFloraMaterial({ swayM: 0.010, tone: FLORA_TONE, fade: [bodyM * HANDOVER_FROM, bodyM * HANDOVER_TO, nearM * FADE_FROM, nearM], shadeNear: true, shadeBack: SHADE_BACK });
+  made.push(makeLayer('mid', TILE_M, nearM, [...treeHulls(), crownLump()].map(geometry => makePool(geometry, mid, TILE_M)), fillMidFlora, true, true));
+  made.push(makeLayer('far', TILE_M * FAR_BLOCKS, farM, [makePool(farTreeGeometry(), farMaterial(), TILE_M * FAR_BLOCKS)], fillFarFlora, true, false));
+  const body = makeFloraMaterial({ swayM: 0.010, tone: FLORA_TONE, fade: [-2, -1, bodyM * FADE_FROM, bodyM] });
+  const fine = makeFloraMaterial({ swayM: 0.010, tone: FLORA_TONE, fine: [fineM * FINE_FROM, fineM] });
+  // (a ring is filled a step before its trees can show, and every tile its reach can lie in is kept)
+  const reach = bodyM + 1.5 * RING_STEP_M, tiles = Math.ceil(2 * (reach + EDGE_M) / TILE_M) + 1;
+  for (let i = 0; i < tiles * tiles + 2; i++) keptTiles.push({ cx: 0, cz: 0, used: -1, batch: makeBatch(TILE_TREES) });
+  // no more trees of one kind stand in a ring than its squares of a wood's grid
+  const most = radius => Math.ceil(Math.PI * radius * radius / (WOOD_STEP_M * WOOD_STEP_M) * 1.15) + 64;
+  bodyRing = makeRing(gfx.scene, { geometries: treeGeometries('body'), material: body, capacity: most(reach), reachM: reach, stepM: RING_STEP_M, fill: fillTreeRing });
+  fineRing = makeRing(gfx.scene, { geometries: treeGeometries('fine'), material: fine, capacity: most(fineM + 1.5 * RING_STEP_M), reachM: fineM + 1.5 * RING_STEP_M, stepM: RING_STEP_M, fill: fillTreeRing });
+  return made;
+}
+
+/** Puts the tree layers of the Plants setting in use, building them the first time, and plants the land again. */
+function useTrees() {
+  if (treeLayers) {
+    for (const layer of treeLayers) {
+      for (const tile of layer.tiles.values()) dropTile(tile);
+      layers.splice(layers.indexOf(layer), 1);
+    }
+  }
+  setGroundPlants(floraOn, spec.farM);
+  if (floraOn) treeLayers = floraLayers || (floraLayers = buildFloraTrees());
+  else treeLayers = plainLayers || (plainLayers = buildPlainTrees());
+  layers.push(...treeLayers);
+  if (bodyRing) { switchRing(bodyRing, floraOn); switchRing(fineRing, floraOn); }
+  lastX = Infinity;
+}
+
+function buildLayers() {
+  const { townM, skylineM } = spec;
+  useTrees();
   const lit = { litShare: WINDOWS_LIT, litPower: WINDOW_LIGHT };
   layers.push(makeLayer('town', TILE_M, townM, makeTownPools(), fillTown, false, true));
   // the skyline: tall buildings as plain boxes from where the town's own shapes sink away, out to several kilometres
@@ -456,12 +686,14 @@ function addSites(list) {
 /**
  * Builds the pools and materials. quality: 'high' | 'low'; streets: the towns' street grid (model/streets.js: the
  * one the ground paints from); detailedBuildings: the town's buildings are the owner's models, not the plain
- * shapes (setBuildingDetail changes it later). Nothing stands anywhere until updateScenery runs.
+ * shapes (setBuildingDetail changes it later); plants: the Plants setting, 'detailed' or 'plain' (setPlants
+ * changes it later). Nothing stands anywhere until updateScenery runs.
  */
-export function initScenery(mapData, quality, streets, detailedBuildings = true) {
+export function initScenery(mapData, quality, streets, detailedBuildings = true, plants = 'detailed') {
   map = mapData;
   detailed = detailedBuildings;
   spec = QUALITY[quality] || QUALITY.high;
+  floraOn = plants !== 'plain';
   batch = makeBatch(BATCH_CAPACITY);
   planter = createPlanter(map, streets);
   buildLayers();
@@ -484,10 +716,19 @@ export function updateScenery(eyeX, eyeY, eyeZ) {
     for (let i = 0; i < layers.length; i++) scanLayer(layers[i], eyeX, eyeZ);
     showSites(eyeX, eyeZ);
   }
+  let rings = 0;
+  if (bodyRing && floraOn) {
+    lookRound();
+    keptThisFrame = false;
+    const ground = map.heightAt(eyeX, eyeZ);
+    updateRing(bodyRing, eyeX, ground, eyeZ);
+    updateRing(fineRing, eyeX, ground, eyeZ);
+    rings = bodyRing.stale || fineRing.stale ? 1 : 0;
+  }
   // the circle of shadows swings with the view as well as moving with the eye
   // (written as "not still close", so a place that is not a number, once, cannot stop the picking for good)
   if (rescan || castAt.live !== shadowArea.live || !(Math.abs(shadowArea.x - castAt.x) <= RECAST_M && Math.abs(shadowArea.z - castAt.z) <= RECAST_M)) flagCasters();
-  const built = buildBridge(eyeX, eyeZ);
+  const built = buildBridge(eyeX, eyeZ) + rings;
   if (queue.length === 0) return built;
   const start = now();
   do {
@@ -496,6 +737,17 @@ export function updateScenery(eyeX, eyeY, eyeZ) {
     fillTile(tile);
   } while (now() - start < FRAME_BUDGET_MS);
   return queue.length + built;
+}
+
+/**
+ * The Plants setting: 'detailed' draws the designer's trees, 'plain' the game's own shapes as it always drew them.
+ * The trees are the same trees either way (the simulation's: model/plants.js); the land is planted again at once.
+ */
+export function setPlants(plants) {
+  const next = plants !== 'plain';
+  if (next === floraOn) return;
+  floraOn = next;
+  useTrees();
 }
 
 /** Stands the bases the world has (model/places.js: BASES, laid out by model/sites.js). Calling again replaces them. */
@@ -558,7 +810,7 @@ function follow(kept, shown, keyOf, set, trees) {
 export function sceneryFollows(state) {
   const ruins = state.ruins ? state.ruins.mark : 0, felled = state.felled ? state.felled.mark : 0;
   if (ruins !== ruinsMark) { ruinsMark = ruins; follow(state.ruins, shownRuins, 'lot', planter.setRuins, false); }
-  if (felled !== felledMark) { felledMark = felled; follow(state.felled, shownFelled, 'tree', planter.setFelled, true); }
+  if (felled !== felledMark) { felledMark = felled; follow(state.felled, shownFelled, 'tree', planter.setFelled, true); forgetTrees(); }
   for (const tile of stale) { emptyTile(tile); fillTile(tile); }
   stale.clear();
   let lost = '';
@@ -581,6 +833,9 @@ export function sceneryStats() {
     if (site.solid.length && site.solid[0].visible) siteTriangles += site.triangles;
   }
   stats.drawCalls = calls;
+  stats.ringTrees = bodyRing ? bodyRing.instances : 0;
+  stats.ringTriangles = bodyRing ? bodyRing.triangles + fineRing.triangles : 0;
+  stats.fineTrees = fineRing ? fineRing.instances : 0;
   stats.siteTriangles = siteTriangles;
   stats.tiles = tiles;
   stats.queued = queue.length;

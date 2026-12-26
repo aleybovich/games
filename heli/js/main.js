@@ -130,7 +130,7 @@ async function boot() {
       initTextures(); terrain.initTerrain(game.map, gfx.quality, streets); initSky();
     }],
     ['Building the towns', () => {
-      initScenery(game.map, gfx.quality, streets, game.settings.buildings !== 'plain');
+      initScenery(game.map, gfx.quality, streets, game.settings.buildings !== 'plain', game.settings.plants);
       setBases();
       setAssets();
       // (and the simulation's own towns: its world is made here, not when the first sortie starts)

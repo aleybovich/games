@@ -110,6 +110,7 @@ function renderBriefing(id) {
 const SETTINGS = [
   { key: 'quality', name: 'Graphics', note: graphicsNote, choices: [['auto', 'Auto'], ['high', 'High'], ['low', 'Low']] },
   { key: 'buildings', name: 'Buildings', note: 'Detailed: every house and block is a full model. Plain: simple shapes with painted-on windows, lighter to draw. Changes at once; what you can fly into is the same either way.', choices: [['detailed', 'Detailed'], ['plain', 'Plain']] },
+  { key: 'plants', name: 'Plants', note: 'Detailed: modelled trees, flowers and crops in the fields. Plain: the simple trees and painted fields the game had before, which are lighter to draw. The trees stand in the same places either way. Changes at once: try both with the frame rate read-out on.', choices: [['detailed', 'Detailed'], ['plain', 'Plain']] },
   { key: 'sound', name: 'Sound', choices: [[true, 'On'], [false, 'Off']] },
   { key: 'threats', name: 'Air defence and armed drones', note: 'Off: nothing shoots back. Easy: shorter reach and more time to react. Real: full ranges.', choices: [['off', 'Off'], ['easy', 'Easy'], ['real', 'Real']] },
   { key: 'fuel', name: 'Fuel', note: 'Off: the tank stays full. Game: burns three times as fast as in life. Real: as in life.', choices: [['off', 'Off'], ['game', 'Game'], ['real', 'Real']] },

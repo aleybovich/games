@@ -215,7 +215,7 @@ export function createWorld(map, { streets = null, bases = BASES, assets = ASSET
       // (a tree of closed wood is "the trees" to the crew and the debrief)
       const what = batch.wood[i] ? 'the trees' : 'a tree';
       const stem = roundSolid(x, z, Math.max(STEM_LEAST_M, TREE_STEM[kind] * h), y - 1, y + TREE_CROWN_FOOT[kind] * h, what, TRUNK);
-      const crown = roundSolid(x, z, TREE_REACH[kind] * batch.wide[i] * h, y + TREE_CROWN_FOOT[kind] * h, y + TREE_TOP * h, what, CROWN);
+      const crown = roundSolid(x, z, TREE_REACH[kind] * batch.wide[i] * h, y + TREE_CROWN_FOOT[kind] * h, y + TREE_TOP[kind] * h, what, CROWN);
       stem.own = crown.own = own;
       stem.piece = crown.piece = key;
       file(grown, stem); file(grown, crown);

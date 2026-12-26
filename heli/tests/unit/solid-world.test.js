@@ -145,7 +145,7 @@ function drawnTrees(tx, tz) {
     planter.nearTrees(tx, tz, batch);
     const list = [];
     // scenery.js: a tree's shape is one unit tall, scaled (wide * h, h, wide * h), its foot TREE_SUNK_M under the ground
-    for (let i = 0; i < batch.n; i++) list.push([batch.x[i], batch.z[i], TREE_REACH[batch.kind[i]] * batch.wide[i] * batch.h[i], batch.y[i] + TREE_SUNK_M + TREE_TOP * batch.h[i]]);
+    for (let i = 0; i < batch.n; i++) list.push([batch.x[i], batch.z[i], TREE_REACH[batch.kind[i]] * batch.wide[i] * batch.h[i], batch.y[i] + TREE_SUNK_M + TREE_TOP[batch.kind[i]] * batch.h[i]]);
     // (the help tells the pilot how high the trees stand: none is taller than the planter says the tallest is)
     for (let i = 0; i < batch.n; i++) assert.ok(batch.h[i] <= TREE_MOST_H, `a tree ${batch.h[i].toFixed(1)} m tall`);
     drawnOn.set(key, list);
@@ -261,10 +261,12 @@ test('leaves: what the simulation has over a point is a drawn crown over that po
       else if (map.heightAt(x, z) + top > drawn + TREE_TOLERANCE_M) tooHigh++;
     }
     under += leaves;
-    assert.ok(!/wood/.test(name) || leaves > 100, `${name}: there are leaves to look at (${leaves} of ${points} points)`);
+    // (a wood of birches and spruces is narrow crowns with air between them)
+    assert.ok(!/wood/.test(name) || leaves > 40, `${name}: there are leaves to look at (${leaves} of ${points} points)`);
     assert.deepEqual({ inAir, tooHigh, missed }, { inAir: 0, tooHigh: 0, missed: 0 }, `${name}: of ${leaves} points under leaves`);
   }
-  assert.ok(under > 500, `(${under} points under leaves in all)`);
+  // (the six kinds' crowns are narrower than the old shapes' were: fewer of the points fall under one)
+  assert.ok(under > 250, `(${under} points under leaves in all)`);
 });
 
 test('roads and railways are lanes: along the middle line no tree reaches the helicopter, low or high', () => {
