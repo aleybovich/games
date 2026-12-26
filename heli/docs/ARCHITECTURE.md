@@ -14,7 +14,7 @@ frame, 12 gotchas.
 heli/
   index.html               markup only: canvases, touch controls, screens, the import map, one <script>
   css/                     base.css (tokens, buttons, panels) flight.css (touch controls) menu.css map.css
-  data/                    the baked map: height.png cover1.png cover2.png aux.png lines.json
+  data/                    the baked map: height.png cover1.png cover2.png aux.png lines.json towns.bin
   js/main.js               entry module: loads the map, builds everything, wires the screens, starts the loop
   js/pwa.js                install prompt and service worker registration (skipped when framed)
   js/model/                pure rules: no DOM, no three.js. Unit-tested in Node
@@ -96,6 +96,7 @@ heli/
     help-picture.js        paints one picture with the HUD's own painter and puts the callouts on what it drew
     map-ui.js              the tactical map and the HUD's radar scope
   tools/bake-map.py        bakes data/ from open geodata (development)
+  tools/bake-towns.py      bakes data/towns.bin, the real buildings and streets, from OpenStreetMap (development)
   tools/gen-precache.mjs   regenerates the offline file lists
   tests/unit/              Node tests of the models (and hud-paint: the real HUD painter against a pen that takes notes)
                            solid-*.test.js hold the picture and the simulation to the same solids, on the real map
@@ -178,8 +179,30 @@ roads and railways as longitude/latitude polylines: the tactical map strokes the
 is built along them (`map.roads`, section 7; the towns' streets, `model/streets.js`). `main.js`
 loads it with the pictures; a map made without it (the offscreen harness) simply has no roads.
 
+`tools/bake-towns.py` writes `towns.bin` from OpenStreetMap regional extracts (Odesa, Mykolaiv and
+Kherson oblasts; the tool's header says where they come from and how to run it): the real towns.
+One binary file, little-endian, read once; everything in it lies in tiles of 880 m (two of the
+scenery's tiles a side), so whoever asks about a piece of ground reads only that tile's numbers.
+
+| part | what |
+|---|---|
+| header, 40 bytes | `SHT1`; the tile size, columns, rows, the steps a tile's side is cut into (4096); how many tiles, buildings, street corners, marks; the most a tile holds |
+| tile table, 8 bytes a tile that holds anything | the tile's number (row by row from the north-west), how many buildings, how many street corners; a tile's own follow those of the tiles before it |
+| buildings, 8 bytes each | one oriented rectangle: its middle in the tile (0.21 m steps), its turn (512 steps of a full turn: the game's yaw, the front toward the nearest street), its side along the front and its depth (half metres), a class from the map's tags (other, house, apartments, industrial, garage, shed, school, church, retail, public, hospital, station, ruins), its levels where the map says, and three flags: it is another piece of the footprint before it, its footprint has a courtyard, its footprint could not be cut and this is the box round it |
+| street corners, 4 bytes each | the street network as lines cut at the tiles' borders: x and z in the tile, and on a line's first corner its class (1 trunk and primary, 2 secondary, 3 tertiary, 4 unclassified, 5 residential, 6 service and pedestrian ways inside settlements) and whether the map calls it a bridge |
+| marks, 12 bytes each | what the map says stands out: cathedrals and churches, theatres, railway stations, tall masts, water towers, grain elevators, chimneys; a place, a kind, a height where given |
+
+A footprint that fills its smallest enclosing rectangle is that rectangle; an L, a U or a block
+round a courtyard is cut into rectangles that each stand on one of its edges, so an old perimeter
+block is rows round its yard. Nothing under 12 m² is kept. The streets are thinned to 1.5 m with
+every junction kept where it is. The shipped file: 3.9 MB, 284,104 rectangles of 252,152 footprints
+in 12,738 tiles, 24,500 km of streets in 317,723 corners; the busiest tile holds 3,082 rectangles.
+The map is uneven: the cities are drawn house by house, but 45% of the land cover's built-up cells
+have no mapped building (nine in ten of those have a street): the median village has seven.
+
 Sources and credits: Mapzen/Tilezen terrain tiles (SRTM, GMTED2010, ETOPO1); ESA WorldCover 2021
-(CC BY 4.0); DeepStateMap; Natural Earth.
+(CC BY 4.0); DeepStateMap; Natural Earth; buildings and streets © OpenStreetMap contributors
+(ODbL, extracts of 25 Dec 2026).
 
 ## 5. The simulation
 
