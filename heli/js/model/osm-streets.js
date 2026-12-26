@@ -7,9 +7,11 @@
 import { STREET } from './osm-data.js';
 
 export const STREET_CELLS = 16;         // a table's cells: this many a side in each of the data's tiles (55 m)
-export const STREET_REACH_M = 9;        // everything a street paints or is asked about lies within this of its middle line
-export const STREET_MOST = 4096;        // a tile's table lists no more pieces of street than this (the busiest: 2,000)
+export const STREET_REACH_M = 11;       // everything a street paints or is asked about lies within this of its middle line
+export const STREET_MOST = 2048;        // a tile's table lists no more pieces of street than this (the busiest: 1,400)
 export const STREET_STEPS = 4096;       // a tile's side in the list's steps
+export const LAMP_ROUND_M = 52;          // lamps stand every half of this, the sides in turn: a piece knows how far along its street it starts, counted round this
+const PHASES = 32;
 const KEPT = 40;                        // tiles kept worked out
 /**
  * Half the roadway of each class of street, metres: [none, main (lines.json's: not in the tables), secondary,
@@ -39,7 +41,8 @@ export function touchesBox(x0, z0, x1, z1, left, top, right, bottom) {
  *     cells (Uint16, two a cell, STREET_CELLS x STREET_CELLS: where its pieces start in the list, how many),
  *     list (Uint16, four a piece) }. It is the caller's until some KEPT other tiles have been asked for.
  *     A piece: x0, z0, x1, z1 in steps of tile / 4096 from 4096 steps west and north of the tile's corner (so a
- *     neighbour's piece has no negative number), the class in the top two bits of x0 (low) and z0 (high).
+ *     neighbour's piece has no negative number), the class in the top two bits of x0 (low) and z0 (high), and in
+ *     those of x1 (low), z1 and the last of z0 where it starts along its street (LAMP_ROUND_M / 32 a step).
  *   near(x, z, out) -> out { cover: metres inside the edge of the roadway it lies deepest in or nearest to
  *     (negative outside; -Infinity with no street within STREET_REACH_M), d: metres to that street's middle line,
  *     cls, dx, dz: its direction, along: metres from the start of the piece, len: the piece's length,
@@ -63,19 +66,19 @@ export function createStreets(data) {
         const slot = data.slotAt(i, j);
         if (slot < 0) continue;
         const n = data.cornersOf(slot);
-        let cls = 0;
+        let cls = 0, along = 0;
         for (let k = 0; k < n; k++) {
           data.corner(slot, k, b);
-          if (b.cls !== 0) cls = b.cls;
-          else if (cls !== STREET.main) {
+          if (b.cls !== 0) { cls = b.cls; along = 0; } else if (cls !== STREET.main) {
             const ia = Math.max(0, Math.floor((Math.min(a.x, b.x) - STREET_REACH_M - left) / cellM)), ib = Math.min(STREET_CELLS - 1, Math.floor((Math.max(a.x, b.x) + STREET_REACH_M - left) / cellM));
             const ja = Math.max(0, Math.floor((Math.min(a.z, b.z) - STREET_REACH_M - top) / cellM)), jb = Math.min(STREET_CELLS - 1, Math.floor((Math.max(a.z, b.z) + STREET_REACH_M - top) / cellM));
             for (let cj = ja; cj <= jb; cj++) {
               for (let ci = ia; ci <= ib; ci++) {
                 const x = left + ci * cellM - STREET_REACH_M, z = top + cj * cellM - STREET_REACH_M;
-                if (touchesBox(a.x, a.z, b.x, b.z, x, z, x + cellM + 2 * STREET_REACH_M, z + cellM + 2 * STREET_REACH_M)) visitor(cj * STREET_CELLS + ci, a.x - left, a.z - top, b.x - left, b.z - top, cls);
+                if (touchesBox(a.x, a.z, b.x, b.z, x, z, x + cellM + 2 * STREET_REACH_M, z + cellM + 2 * STREET_REACH_M)) visitor(cj * STREET_CELLS + ci, a.x - left, a.z - top, b.x - left, b.z - top, cls, along);
               }
             }
+            along += Math.hypot(b.x - a.x, b.z - a.z);
           }
           a.x = b.x; a.z = b.z;
         }
@@ -85,13 +88,14 @@ export function createStreets(data) {
   const count = cell => { counts[cell]++; };
   let cells = null, list = null;
   const step = v => Math.round(v / stepM) + STREET_STEPS;
-  function write(cell, x0, z0, x1, z1, cls) {
+  function write(cell, x0, z0, x1, z1, cls, along) {
     if (filled[cell] >= counts[cell]) return;
+    const phase = Math.floor(along % LAMP_ROUND_M / LAMP_ROUND_M * PHASES);
     const o = (cells[cell * 2] + filled[cell]++) * 4;
     list[o] = step(x0) | (cls & 3) << 14;
-    list[o + 1] = step(z0) | (cls >> 2) << 14;
-    list[o + 2] = step(x1);
-    list[o + 3] = step(z1);
+    list[o + 1] = step(z0) | (cls >> 2) << 14 | (phase >> 4) << 15;
+    list[o + 2] = step(x1) | (phase & 3) << 14;
+    list[o + 3] = step(z1) | (phase >> 2 & 3) << 14;
   }
   function make(col, row) {
     counts.fill(0);
@@ -132,8 +136,8 @@ export function createStreets(data) {
     const n = tile.cells[cell * 2 + 1], pieces = tile.list;
     const qx = fx * STREET_STEPS + STREET_STEPS, qz = fz * STREET_STEPS + STREET_STEPS;
     for (let o = tile.cells[cell * 2] * 4, end = o + n * 4; o < end; o += 4) {
-      const ax = pieces[o] & 0x3fff, az = pieces[o + 1] & 0x3fff, cls = pieces[o] >>> 14 | pieces[o + 1] >>> 14 << 2;
-      const abx = pieces[o + 2] - ax, abz = pieces[o + 3] - az, apx = qx - ax, apz = qz - az;
+      const ax = pieces[o] & 0x3fff, az = pieces[o + 1] & 0x3fff, cls = pieces[o] >>> 14 | (pieces[o + 1] >>> 14 & 1) << 2;
+      const abx = (pieces[o + 2] & 0x3fff) - ax, abz = (pieces[o + 3] & 0x3fff) - az, apx = qx - ax, apz = qz - az;
       const l2 = Math.max(1, abx * abx + abz * abz);
       let t = (apx * abx + apz * abz) / l2;
       t = t < 0 ? 0 : t > 1 ? 1 : t;
@@ -175,29 +179,32 @@ const glsl = n => (Number.isInteger(n) ? n + '.0' : String(n));
  * `near` for the shader. It needs before it: `uniform highp usampler2D tStreetCells, tStreetList; uniform ivec2
  * uStreetTile;` (engine/street-map.js: a square of `side` tiles round the eye, middle tile uStreetTile, each tile's
  * table in the place its number gives when counted round and round; a tile's list is `listRows` rows of `listW`).
- *   streetAt(p, dir) -> x: metres inside the edge of the roadway the point lies deepest in or nearest to
+ *   streetAt(p, dir, urban) -> x: metres inside the edge of the roadway the point lies deepest in or nearest to
  *   (-1e4: no street near), y: metres to that street's middle line, with a sign (left of its direction is
- *   positive), z: metres along the piece, w: the class; dir: the way the piece runs.
+ *   positive), z: metres along the street, counted round LAMP_ROUND_M, w: the class; dir: the way the piece runs;
+ *   urban: 0 in a village or the country to 1 in a town, whether there is a street near or not.
  */
-export function streetsGlsl({ tileM }, { side, listW, listRows }) {
+export function streetsGlsl({ side, listW, listRows }, tileM) {
   return /* glsl */`
 const float STREET_HALF[7]=float[7](${STREET_HALF_M.map(glsl).join(',')});
-vec4 streetAt(vec2 p,out vec2 dir){
+vec4 streetAt(vec2 p,out vec2 dir,out float urban){
   dir=vec2(1.0,0.0);
+  urban=0.0;
   vec4 best=vec4(-1e4,1e4,0.0,0.0);
   vec2 g=p/${glsl(tileM)};
   ivec2 tile=ivec2(floor(g)),off=abs(tile-uStreetTile);
   if(max(off.x,off.y)>${(side - 1) / 2})return best;
   ivec2 slot=(tile+${side * 100})%${side};
   vec2 f=g-vec2(tile);
-  uvec2 cell=texelFetch(tStreetCells,slot*${STREET_CELLS}+min(ivec2(f*${glsl(STREET_CELLS)}),${STREET_CELLS - 1}),0).rg;
-  int start=(slot.y*${side}+slot.x)*${listW * listRows}+int(cell.x);
+  uvec4 cell=texelFetch(tStreetCells,slot*${STREET_CELLS}+min(ivec2(f*${glsl(STREET_CELLS)}),${STREET_CELLS - 1}),0);
+  urban=float(cell.b)/255.0;
+  int start=(slot.y*${side}+slot.x)*${listW * listRows}+int(cell.r);
   vec2 q=f*${glsl(STREET_STEPS)}+${glsl(STREET_STEPS)};
-  for(uint k=0u;k<cell.y;k++){
+  for(uint k=0u;k<cell.g;k++){
     int i=start+int(k);
     uvec4 s=texelFetch(tStreetList,ivec2(i%${listW},i/${listW}),0);
-    vec2 a=vec2(s.xy&0x3fffu),ab=vec2(s.zw)-a,ap=q-a;
-    uint cls=(s.x>>14u)|((s.y>>14u)<<2u);
+    vec2 a=vec2(s.xy&0x3fffu),ab=vec2(s.zw&0x3fffu)-a,ap=q-a;
+    uint cls=(s.x>>14u)|((s.y>>14u&1u)<<2u);
     float l2=max(1.0,dot(ab,ab));
     float t=clamp(dot(ap,ab)/l2,0.0,1.0);
     float d=length(ap-ab*t)*${glsl(tileM / STREET_STEPS)};
@@ -205,7 +212,8 @@ vec4 streetAt(vec2 p,out vec2 dir){
     if(cover>best.x&&d<=${glsl(STREET_REACH_M)}){
       float l=sqrt(l2);
       dir=ab/l;
-      best=vec4(cover,ab.x*ap.y-ab.y*ap.x<0.0?d:-d,t*l*${glsl(tileM / STREET_STEPS)},float(cls));
+      uint phase=(s.z>>14u)|((s.w>>14u)<<2u)|((s.y>>15u)<<4u);
+      best=vec4(cover,ab.x*ap.y-ab.y*ap.x<0.0?d:-d,float(phase)*${glsl(LAMP_ROUND_M / PHASES)}+t*l*${glsl(tileM / STREET_STEPS)},float(cls));
     }
   }
   return best;

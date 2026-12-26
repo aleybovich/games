@@ -4,20 +4,19 @@
 // agree on every wall without sharing anything that either could disturb. A world answers with solids (solids.js):
 // near a point, on a line, and the tallest thing in a circle. What has burnt or fallen is the simulation's state
 // (state.ruins, state.felled, an asset's hp) and is handed in with each question. Pure.
-import { COVER } from './mapdata.js';
 import { TILE_M } from './pattern.js';
 import { createGround } from './ground.js';
-import { createStreets } from './streets.js';
-import { createTown, KIND } from './town.js';
+import { KIND } from './town.js';
+import { createOsmTown } from './osm-town.js';
 import { hullSolids } from './town-hull.js';
 import { createPlants, makeBatch, TREE_REACH, TREE_TOP, TREE_CROWN_FOOT, TREE_STEM, TREE_SUNK_M } from './plants.js';
 import { layoutBase, layoutAsset, layoutRuins, layoutCrossings } from './sites.js';
 import { roundSolid, lineEnters, before, CROWN, TRUNK } from './solids.js';
-import { TOWNS, ASSETS, BASES, LANDMARKS } from './places.js';
+import { ASSETS, BASES, LANDMARKS } from './places.js';
 
 export const CELL_M = 64;             // solids are filed under squares of this size
-const CHUNK_M = TILE_M;               // and the towns are asked for their buildings a tile at a time (a tile lies in one quarter of streets)
-const BUILDING_REACH_M = 96;          // no part of a building is further than this from its middle
+const CHUNK_M = TILE_M;               // and the towns are asked for their buildings a tile at a time
+const BUILDING_REACH_M = 170;         // no part of a building is further than this from its middle
 const TREE_REACH_M = 12;              // nor of a single tree
 const MOST_CHUNKS = 240, MOST_TREE_TILES = 80;
 const TOWN_TOP_M = 70;                // nothing in a town but a television tower stands higher than this over its ground
@@ -51,13 +50,12 @@ function sitesOf(map, bases, assets) {
 }
 
 /**
- * createWorld(map, { streets, bases, assets, towns, landmarks }) -> the world. streets: the towns' street grid
- * (left out: made from map.lines when the map has them; a map with no lines has no towns).
+ * createWorld(map, { bases, assets, landmarks }) -> the world. A map without map.towns (data/towns.bin) has no towns.
  */
-export function createWorld(map, { streets = null, bases = BASES, assets = ASSETS, towns = TOWNS, landmarks = LANDMARKS } = {}) {
+export function createWorld(map, { bases = BASES, assets = ASSETS, landmarks = LANDMARKS } = {}) {
   const ground = createGround(map);
   const roads = map.roads || null;
-  if (!streets && map.lines) streets = createStreets(map.lines, towns);
+  const streets = map.streets || null;
   const sites = sitesOf(map, bases, assets);
   const keepOut = [];
   for (const list of [sites.bases, sites.assets, sites.ruins, sites.crossings]) {
@@ -74,16 +72,16 @@ export function createWorld(map, { streets = null, bases = BASES, assets = ASSET
   }
   // the town model is given the ground as it is painted: a building keeps off the sites as a whole, and off the
   // roads and railways along its length (the model asks that itself, with the width it needs)
-  const town = streets ? createTown({
-    map, streets, towns, assets, landmarks,
-    ground: { built: ground.builtAt, wet: ground.wetAt, forest: ground.forestAt, keptOut: onSite, roadClear: (x, z, roadM, railM) => !roads || roads.clear(x, z, roadM, railM) },
+  const town = streets ? createOsmTown({
+    map, data: map.towns, streets, landmarks,
+    land: { built: ground.builtAt, wet: ground.wetAt, forest: ground.forestAt, keptOut: onSite, roadClear: (x, z, roadM, railM) => !roads || roads.clear(x, z, roadM, railM) },
   }) : null;
 
   // ---- what the simulation's state has changed: lots burnt out, trees felled, landmarks destroyed
   let ruinsMark = 0, felledMark = 0, assetsMark = 0;
   const ruined = new Set(), felled = new Set();
   const gone = (x, z) => felled.size > 0 && felled.has(lotKey(x, z));
-  const plants = createPlants({ map, ground, streets, town, onSite, gone });
+  const plants = createPlants({ map, ground, town, onSite, gone });
 
   // ---- the hand-built places: filed once, each solid under every square it reaches into
   const fixed = new Map();
@@ -442,7 +440,6 @@ export function createWorld(map, { streets = null, bases = BASES, assets = ASSET
           const cx = (i + 0.5) * CELL_M, cz = (j + 0.5) * CELL_M;
           const agl = low - map.heightAt(cx, cz);
           if (agl > TALLEST_M || (agl > TOWN_TOP_M && !mastNear(cx, cz, CELL_M))) break;
-          if (map.coverAt(COVER.built, cx, cz) < 0.02 && !mastNear(cx, cz, CELL_M)) break;
           needBuildings(i * CELL_M, j * CELL_M, (i + 1) * CELL_M, (j + 1) * CELL_M);
           list = built.get(key);
         }

@@ -23,7 +23,8 @@ import { ROAD_HALF_M, RAIL_BED_HALF_M, ROADSIDE_M, roadsideStands } from './road
 import { nextRandom, smoothstep, clamp } from './rng.js';
 import { lonToX, latToZ } from './geo.js';
 import { TOWNS } from './places.js';
-import { BLOCK_M, ROADWAY_HALF_M, gridU, gridV, worldX, worldZ } from './streets.js';
+import { STREET } from './osm-data.js';
+import { STREET_HALF_M } from './osm-streets.js';
 import { SHORE, noiseAt } from './ground.js';
 import { TREE, TREE_HALF_WIDTH, TREE_REACH, TREE_TOP, TREE_MOST_H, TREE_CROWN_FOOT, TREE_STEM, treeHeight } from './trees.js';
 
@@ -39,9 +40,10 @@ const BELT_MIN_CROP = 0.40;           // the shader fades belts out between 0.3 
 const WOOD_MIN_PAINT = 0.60;          // a wood tree needs this much painted canopy under it
 const TOWN_MIN_PAINT = 0.50;          // and a yard tree this much painted town
 const TREE_OFF_WALL_M = 2.5;          // a yard tree stands this far from any wall
-const YARDS_A_BLOCK = 4;              // a block of streets is this many yards a side: a tree or two in each
-const YARD_M = BLOCK_M / YARDS_A_BLOCK;
-const STREET_TREE_M = 4.8;            // a street's trees stand this far from its middle line: on the pavement
+const YARD_M = 26;                    // the towns' yards are looked over in squares of this size: a tree or two in some
+const STREET_TREE_M = 1.6;            // a street's trees stand this far outside its roadway: on the pavement
+const STREET_TREE_STEP_M = 13;        // and this far apart, where there is one
+const VILLAGE_STREET_TREES = 0.10;
 const STREET_TREE_OFF_WALL_M = 0.8;   // and may stand this close to a house front
 const STREET_TREES = 0.30;            // the share of the pavement's places that have a tree
 const MARSH_STEP_M = 58;              // lone willows in the reed beds stand about this far apart
@@ -84,12 +86,12 @@ function onLeftBank(x, z) {
 }
 
 /**
- * createPlants({ map, ground, streets, town, onSite }) -> { nearTrees, spareTrees, farTrees, keptOut }.
- * ground: the painted masks (ground.js); streets, town: the towns' grid and model (their trees stand in the yards
- * and along the pavements; null where there are no towns); onSite(x, z, marginM): true on the ground a base or a
+ * createPlants({ map, ground, town, onSite }) -> { nearTrees, spareTrees, farTrees, keptOut }.
+ * ground: the painted masks (ground.js); town: the towns' model (their trees stand in the yards and along the
+ * pavements; null where there are no towns); onSite(x, z, marginM): true on the ground a base or a
  * landmark keeps clear. gone(x, z), when given, is true for a tree that has been felled: it is not planted.
  */
-export function createPlants({ map, ground, streets, town, onSite, gone = null }) {
+export function createPlants({ map, ground, town, onSite, gone = null }) {
   const seed = { seed: 1 };
   const district = {}, here = {}, districts = [], pieces = [];
   const roads = map.roads || null;
@@ -350,9 +352,9 @@ export function createPlants({ map, ground, streets, town, onSite, gone = null }
     }
   }
 
-  // ---- the trees of the towns, laid out on the street grid as the buildings are: a tree or two in the yards of
-  // every block, a row of one kind along most pavements. Which kind goes by the land alone (townKind), not by the
-  // grid or by what is built on a lot: apple trees where the building is thin (a village's gardens, a town's edge),
+  // ---- the trees of the towns: a tree or two in the yards and gardens between the real buildings, a row of one
+  // kind along the pavements of most of a town's streets, a few in front of a village's fences. Which kind goes by
+  // the land alone (townKind): apple trees where the building is thin (a village's gardens, a town's edge),
   // birches, oaks and poplars in a town's yards.
   /** The map's built-up share round a point: its own and that of four points TOWN_ROUND_M away. */
   function builtRound(x, z) {
@@ -377,47 +379,59 @@ export function createPlants({ map, ground, streets, town, onSite, gone = null }
   }
   /** How tall a tree of a kind stands in a town (`a`: its own number): young trees, so a street stays a street. */
   const townHeight = (kind, a) => treeHeight(kind, a) * (kind === TREE.apple ? 1 : TOWN_GROWN);
-  /** A tree of a town. kind: its kind, or -1 for the land's own (townKind, by `a`'s neighbour `b`). */
-  function townTree(batch, turn, u, v, wallM, kind, wide, a, b, x0, z0, x1, z1, widen) {
-    const x = worldX(turn, u, v), z = worldZ(turn, u, v);
+  /** A tree of a town at (x, z). kind: its kind, or -1 for the land's own (townKind, by `a`'s neighbour `b`). */
+  function townTree(batch, x, z, wallM, kind, wide, a, b, x0, z0, x1, z1, widen) {
     if (x < x0 || x >= x1 || z < z0 || z >= z1) return;
     if (map.coverAt(COVER.built, x, z) < 0.12 || builtAt(x, z) < TOWN_MIN_PAINT) return;
-    if (wetAt(x, z) > SHORE || keptOut(x, z, 6) || town.occupied(x, z, wallM, ROADWAY_HALF_M)) return;
+    if (wetAt(x, z) > SHORE || keptOut(x, z, 6) || town.occupied(x, z, wallM, 1)) return;
     if (kind < 0) kind = townKind(x, z, (a * 7.31 + b * 3.77) % 1);
     tree(batch, kind, x, z, townHeight(kind, a), wide, a * 6.28, a, b * 0.8, 0, 0, widen);
   }
-  function yards(batch, x0, z0, x1, z1, every, widen) {
-    if (!streets || !town) return;
-    // (a tile lies inside one quarter of streets: one grid for all of it)
-    const turn = streets.turnAt((x0 + x1) / 2, (z0 + z1) / 2);
-    const ua = gridU(turn, x0, z0), ub = gridU(turn, x1, z0), uc = gridU(turn, x0, z1), ud = gridU(turn, x1, z1);
-    const va = gridV(turn, x0, z0), vb = gridV(turn, x1, z0), vc = gridV(turn, x0, z1), vd = gridV(turn, x1, z1);
-    const cu1 = Math.floor(Math.max(ua, ub, uc, ud) / YARD_M), cv1 = Math.floor(Math.max(va, vb, vc, vd) / YARD_M);
-    const salt = turn * 100;
-    for (let cv = Math.floor(Math.min(va, vb, vc, vd) / YARD_M); cv <= cv1; cv++) {
-      for (let cu = Math.floor(Math.min(ua, ub, uc, ud) / YARD_M); cu <= cu1; cu++) {
-        if ((((cu + cv) % every) + every) % every !== 0) continue;
-        const roll = cellHash(cu, cv, salt + 11);
-        const count = roll < 0.68 ? 0 : roll < 0.94 ? 1 : 2;
-        for (let k = 0; k < count; k++) {
-          const a = cellHash(cu, cv, salt + 50 + k), b = cellHash(cu, cv, salt + 30 + k);
-          townTree(batch, turn, (cu + 0.1 + 0.8 * cellHash(cu, cv, salt + 20 + k)) * YARD_M, (cv + 0.1 + 0.8 * b) * YARD_M, TREE_OFF_WALL_M, -1, (0.90 + 0.22 * b) * widen, a, b, x0, z0, x1, z1, widen);
+  const corner = {};
+  /** A street's trees: along both its sides every STREET_TREE_STEP_M, each line of the map a street with a kind of its own. */
+  function streetTrees(batch, x0, z0, x1, z1, every, widen) {
+    const data = map.towns, slot = data.slotAt(Math.floor((x0 + 1) / data.tileM), Math.floor((z0 + 1) / data.tileM));
+    if (slot < 0) return;
+    const urban = inTown((x0 + x1) / 2, (z0 + z1) / 2), share = urban ? STREET_TREES : VILLAGE_STREET_TREES;
+    let ax = 0, az = 0, cls = 0, along = 0, line = 0, kind = 0;
+    for (let k = 0, n = data.cornersOf(slot); k < n; k++) {
+      data.corner(slot, k, corner);
+      if (corner.cls !== 0) {
+        cls = corner.cls; along = 0;
+        line = Math.round(corner.x * 3 + corner.z * 5);
+        const pick = cellHash(line, cls, 670);
+        kind = !urban ? -1 : pick < 0.30 ? TREE.poplar : pick < 0.60 ? TREE.birch : pick < 0.93 ? TREE.oak : TREE.spruce;
+      } else {
+        const length = Math.hypot(corner.x - ax, corner.z - az);
+        if (cls !== STREET.main && cls !== STREET.service && length > 0 && Math.max(ax, corner.x) > x0 - 10 && Math.min(ax, corner.x) < x1 + 10 && Math.max(az, corner.z) > z0 - 10 && Math.min(az, corner.z) < z1 + 10) {
+          const ux = (corner.x - ax) / length, uz = (corner.z - az) / length, off = STREET_HALF_M[cls] + STREET_TREE_M;
+          for (let step = Math.ceil(along / STREET_TREE_STEP_M); step * STREET_TREE_STEP_M < along + length; step++) {
+            if (step % every !== 0) continue;
+            for (let side = -1; side <= 1; side += 2) {
+              if (cellHash(step, line, 672 + side) > share) continue;
+              const a = cellHash(step, line, 676 + side), at = step * STREET_TREE_STEP_M - along;
+              townTree(batch, ax + ux * at - uz * off * side, az + uz * at + ux * off * side, STREET_TREE_OFF_WALL_M, kind, (0.90 + 0.22 * a) * widen, a, a, x0, z0, x1, z1, widen);
+            }
+          }
         }
-        // the cells along a block's edge have the pavement: a street's trees are all of one kind, about one a cell
-        const inU = ((cu % YARDS_A_BLOCK) + YARDS_A_BLOCK) % YARDS_A_BLOCK, inV = ((cv % YARDS_A_BLOCK) + YARDS_A_BLOCK) % YARDS_A_BLOCK;
-        for (let side = 0; side < 4; side++) {
-          const alongU = side < 2;                              // sides 0 and 1: the streets that run along u
-          if ((alongU ? inV : inU) !== (side & 1 ? YARDS_A_BLOCK - 1 : 0)) continue;
-          if (cellHash(cu, cv, salt + 60 + side) > STREET_TREES) continue;
-          const edge = ((alongU ? cv : cu) + (side & 1)) * YARD_M + (side & 1 ? -STREET_TREE_M : STREET_TREE_M);
-          const spot = ((alongU ? cu : cv) + 0.5 + (cellHash(cu, cv, salt + 64 + side) - 0.5) * 0.4) * YARD_M;
-          const street = cellHash(Math.round(edge / BLOCK_M), alongU ? 1 : 2, salt + 70), a = cellHash(cu, cv, salt + 68 + side);
-          // one kind for the length of a street: poplars, birches, oaks, now and then spruces
-          const kind = street < 0.30 ? TREE.poplar : street < 0.60 ? TREE.birch : street < 0.93 ? TREE.oak : TREE.spruce;
-          townTree(batch, turn, alongU ? spot : edge, alongU ? edge : spot, STREET_TREE_OFF_WALL_M, kind, (0.90 + 0.22 * a) * widen, a, a, x0, z0, x1, z1, widen);
+        along += length;
+      }
+      ax = corner.x; az = corner.z;
+    }
+  }
+  function yards(batch, x0, z0, x1, z1, every, widen) {
+    if (!town) return;
+    for (let cv = Math.floor(z0 / YARD_M); cv * YARD_M < z1; cv++) {
+      for (let cu = Math.floor(x0 / YARD_M); cu * YARD_M < x1; cu++) {
+        if ((((cu + cv) % every) + every) % every !== 0) continue;
+        const roll = cellHash(cu, cv, 11), count = roll < 0.55 ? 0 : roll < 0.90 ? 1 : 2;
+        for (let k = 0; k < count; k++) {
+          const a = cellHash(cu, cv, 50 + k), b = cellHash(cu, cv, 30 + k);
+          townTree(batch, (cu + 0.05 + 0.9 * cellHash(cu, cv, 20 + k)) * YARD_M, (cv + 0.05 + 0.9 * b) * YARD_M, TREE_OFF_WALL_M, -1, (0.90 + 0.22 * b) * widen, a, b, x0, z0, x1, z1, widen);
         }
       }
     }
+    streetTrees(batch, x0, z0, x1, z1, every, widen);
   }
 
   /**

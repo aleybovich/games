@@ -8,6 +8,8 @@
 // (scenery-town.js), which is what Settings > Buildings: Plain draws and what a kind without a drawn model is.
 import { cellHash } from '../model/pattern.js';
 import { KIND, SPEC } from '../model/town.js';
+import { BODY } from '../model/osm-town.js';
+import { bodyColour, bodyCode } from './scenery-bodies.js';
 import { RUIN_SHARE, shapeOfBuilding, mirroredBuilding, isModel } from '../model/town-hull.js';
 import { ownNumber, washOf, farColourOf, WASHES, SHAPES } from '../model/buildings.js';
 import { makeBatch, TREE, TREE_REACH, TREE_TOP, TREE_HALF_WIDTH } from '../model/plants.js';
@@ -20,7 +22,6 @@ import { PLAIN_TREE, PLAIN_TREE_REACH, PLAIN_TREE_TOP, TREE_HALF_WIDTH as PLAIN_
 export const PLAIN_FROM = SHAPES.length;
 const FAR_INSET_M = 0.3;              // a far box is this much smaller all round than the building: no wall of one lies in a wall of the other
 const FAR_INSET_MOST = 0.2;           // but a slender one gives up no more than this share of its width
-const SALT_ROW = 77;
 const SOOT = 0.16;                    // a burnt-out building's walls keep this share of their colour
 // the plain shape that stands in for each kind of tree when Plants is set to Plain (model/trees.js: TREE's order)
 const PLAIN_OF = [];
@@ -30,14 +31,14 @@ PLAIN_OF[TREE.poplar] = PLAIN_TREE.poplar; PLAIN_OF[TREE.willow] = PLAIN_TREE.oa
 export { makeBatch, cellHash };
 
 /**
- * createPlanter(map, streets) -> { nearTrees, spareTrees, farTrees, buildings, skyline, setRuins, setFelled, world }.
- * streets is the towns' street grid (model/streets.js), the one the ground paints from. world.sites holds the
+ * createPlanter(map) -> { nearTrees, spareTrees, farTrees, buildings, homes, bodies, skyline, setRuins, setFelled, world }.
+ * world.sites holds the
  * layouts of the bases, landmarks and bridges that scenery-sites.js draws.
  */
-export function createPlanter(map, streets) {
+export function createPlanter(map) {
   const colour = [0, 0, 0], shown = [0, 0, 0];
   const felled = new Set(), ruined = new Set();
-  const world = createWorld(map, { streets });
+  const world = createWorld(map);
   const town = world.town;
   const plants = world.plants;
 
@@ -68,11 +69,15 @@ export function createPlanter(map, streets) {
   function addModel(rec, i, burnt) {
     const own = seedAt(rec.x_[i], rec.z_[i]), shapeAt = shapeOfBuilding(rec, i);
     const washes = washOf(own, 0) + WASHES * washOf(own, 1) + WASHES * WASHES * washOf(own, 2);
-    put(filling, shapeAt, rec.x_[i], rec.y[i], rec.z_[i], burnt ? RUIN_SHARE : 1, mirroredBuilding(rec, i, shapeAt) ? -1 : 1, rec.yaw[i],
-      burnt ? SOOT : 1, SEED_STEP * own + SEED_STEP / 2, washes, 1);
+    put(filling, shapeAt, rec.x_[i], rec.y[i], rec.z_[i], burnt ? RUIN_SHARE : 1, mirroredBuilding(rec, i, shapeAt) ? -rec.long[i] : rec.long[i], rec.yaw[i],
+      burnt ? SOOT : 1, SEED_STEP * own + SEED_STEP / 2, washes, rec.deep[i]);
   }
+  /** True for a house that stands on its lot as one of the house models. */
+  const isHome = kind => kind !== BODY && SPEC[kind].lot === true;
+  let houses = false;
   function addBuilding(rec, i) {
     const kind = rec.kind[i];
+    if (kind === BODY || isHome(kind) !== houses) return;
     const burnt = ruined.size > 0 && ruined.has(lotKey(rec.x_[i], rec.z_[i]));
     if (models && isModel(kind)) { addModel(rec, i, burnt); return; }
     // the plain shape of its kind (in the batch after all the models' shapes): for fewer storeys the same shape
@@ -84,7 +89,7 @@ export function createPlanter(map, streets) {
     buildingColor(kind, rec.roll[i], colour);
     const tone = burnt ? SOOT : 1;
     put(filling, PLAIN_FROM + kind, rec.x_[i], rec.y[i] - sunk * storeyM * (burnt ? RUIN_SHARE : 1), rec.z_[i], burnt ? RUIN_SHARE : 1, long, rec.yaw[i],
-      colour[0] * tone + SINK_STEP * sunk, colour[1] * tone + SEED_STEP * seedAt(rec.x_[i], rec.z_[i]), colour[2] * tone, 1);
+      colour[0] * tone + SINK_STEP * sunk, colour[1] * tone + SEED_STEP * seedAt(rec.x_[i], rec.z_[i]), colour[2] * tone, rec.deep[i]);
   }
   /**
    * Every building whose middle lies in the box (one tile). In the batch `kind` says what to draw it with: under
@@ -94,18 +99,50 @@ export function createPlanter(map, streets) {
   function buildings(x0, z0, x1, z1, batch, detailed = true) {
     batch.n = 0;
     filling = batch;
+    houses = false;
     models = detailed;
     town.buildingsIn(x0, z0, x1, z1, addBuilding);
     return batch;
   }
+  /** The houses of the box as their models (in the batch as buildings gives them). */
+  function homes(x0, z0, x1, z1, batch) {
+    batch.n = 0;
+    filling = batch;
+    houses = models = true;
+    town.buildingsIn(x0, z0, x1, z1, addBuilding);
+    return batch;
+  }
+  /**
+   * Building i as its plain walls and roof (scenery-bodies.js). waits: it grows in only where its layer does (its
+   * model stands there before). A burnt-out one is as low and as black as its model would be.
+   */
+  function putBody(rec, i, waits, asModel, insetM) {
+    const own = seedAt(rec.x_[i], rec.z_[i]), burnt = ruined.size > 0 && ruined.has(lotKey(rec.x_[i], rec.z_[i]));
+    const roof = bodyColour(rec, i, own, asModel, colour), tone = burnt ? SOOT : 1, share = burnt ? RUIN_SHARE : 1;
+    // the ridge runs along the longer side, which is the shape's own length: turned a quarter if that is the depth
+    const deeper = rec.d[i] > rec.w[i], halfX = (deeper ? rec.d[i] : rec.w[i]) / 2, halfZ = (deeper ? rec.w[i] : rec.d[i]) / 2;
+    const slim = half => (insetM > 0 ? Math.max(half - insetM, half * (1 - FAR_INSET_MOST)) : half);
+    put(filling, 0, rec.bx[i], rec.y[i] - FAR_FOOT_M, rec.bz[i], (rec.eave[i] - insetM) * share + FAR_FOOT_M, slim(halfX), rec.byaw[i] + (deeper ? Math.PI / 2 : 0),
+      colour[0] * tone, colour[1] * tone + SEED_STEP * own, colour[2] * tone + GRID_STEP * bodyCode(rec.look[i], rec.rise[i] * share, roof, waits), slim(halfZ));
+  }
+  function addBody(rec, i) {
+    const kind = rec.kind[i];
+    if (kind === BODY) putBody(rec, i, false, false, 0);
+    else if (isHome(kind)) putBody(rec, i, models, models, models ? FAR_INSET_M : 0);
+  }
+  /** Every plain body in the box: the buildings no model fits, and every house as what stands for it beyond its model's range. */
+  function bodies(x0, z0, x1, z1, batch, detailed = true) {
+    batch.n = 0;
+    filling = batch;
+    models = detailed;
+    town.buildingsIn(x0, z0, x1, z1, addBody);
+    return batch;
+  }
   function addFarBox(rec, i, x, z, yaw, halfX, halfZ, top, part) {
     let y = 0, seed = 0, grid = 0, tone = 1, share = 1;
-    if (i < 0) {
-      // a street's row of old houses as one box, in a colour of its own
-      buildingColor(KIND.oldRow, cellHash(rec.bu * 4 + part, rec.bv, SALT_ROW), colour);
-      y = map.heightAt(x, z);
-      seed = seedAt(x, z);
-    } else {
+    const plain = rec.kind[i] === BODY || !SPEC[rec.kind[i]].far;
+    if (plain) { putBody(rec, i, true, false, FAR_INSET_M); return; }
+    {
       const kind = rec.kind[i];
       // the building's own number, and for a block of flats its own windows: the box shows what the building shows
       seed = seedAt(rec.x_[i], rec.z_[i]);
@@ -114,7 +151,7 @@ export function createPlanter(map, streets) {
       else farPartColor(kind, colour);
       y = rec.y[i];
       // a burnt-out building is on the skyline what it is close by: as low as the simulation has left it, black,
-      // and no window lit (a row of old houses is one box for many lots, and stays)
+      // and no window lit
       if (ruined.size > 0 && ruined.has(lotKey(rec.x_[i], rec.z_[i]))) { tone = SOOT; share = RUIN_SHARE; }
       else if (part === 0) grid = farGridOf(kind);
     }
@@ -188,5 +225,5 @@ export function createPlanter(map, streets) {
   /** Which lots have burnt out, which trees have been felled: lists of keys (model/world.js: lotKey), as the simulation's state has them. */
   function setRuins(keys) { ruined.clear(); for (const key of keys) ruined.add(key); }
   function setFelled(keys) { felled.clear(); for (const key of keys) felled.add(key); }
-  return { nearTrees, spareTrees, farTrees, buildings, skyline, setRuins, setFelled, world, town, streets, forestAt: world.ground.forestAt, builtAt: world.ground.builtAt, wetAt: world.ground.wetAt };
+  return { nearTrees, spareTrees, farTrees, buildings, skyline, setRuins, setFelled, homes, bodies, world, town, forestAt: world.ground.forestAt, builtAt: world.ground.builtAt, wetAt: world.ground.wetAt };
 }
