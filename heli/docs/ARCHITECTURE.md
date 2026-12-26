@@ -480,6 +480,12 @@ dozen screen sizes for overlaps. Menus and the map are DOM panels and a 2D canva
   (`MISSILE.ROCKET_ASSIST_MAX_M`), or a salvo went in the last few seconds. With an aircraft marked
   it is on the aircraft instead, and only while a salvo would be led onto it.
   `tests/unit/hud-paint.test.js` counts the marks.
+- **The gun's circle is named.** The small green circle by a marked target (where the turret
+  aims: `leadPoint`) carries the word `GUN`, placed last among the target's words through the same
+  claiming (`nameLead`: dropped where there is no room, never on the side where the lock's words
+  stand), bright in the gun's reach and dim beyond it. With nothing marked nothing of the gun is in
+  the view: the gun then fires along the nose, and the first-flight hint and the help say to mark a
+  target first.
 
 The three shapes: **upright** (a phone held upright) has one slim band along the top (status, tape,
 View and Menu), the scope under the buttons up in the sky with the line of words beside it and the
@@ -513,7 +519,8 @@ flight screen's own painter**, so they change when the HUD does and never need r
   picture (pixels from straight ahead on the horizon) and how far away, with the distances taken
   from the rules (the middle of the rockets' window, inside the gun's reach but too near for a
   missile). `stage(scene, layout)` makes the plain state a flight has (`newState`, entities, shots,
-  bases) and the chase camera at rest as `game/camera.js` aims it (`model/framing.js`), or the front
+  bases) and the chase camera at rest as `game/camera.js` aims it (`model/framing.js`, holding the
+  helicopter at the `layout.heliShare` of the layout the picture is painted with), or the front
   seat. A thing marked `clear` is moved to the nearest place where it stands on no instrument.
 - `ui/help-picture.js: paintHelpPicture` calls `hud.js: paintHud` with that state, the layout from
   `flightLayout` and the scene's `project`. Round it, it paints what the HUD does not: a plain sky
@@ -525,12 +532,17 @@ flight screen's own painter**, so they change when the HUD does and never need r
   notes every stroke, fill and word it draws (`recorder`). A callout names its thing
   (`ui/help-pages.js`: a box of the layout, the mark on a thing of the scene, the nose mark, words
   the HUD wrote, an arrow, the button to press) and its number goes on what the first pass found
-  there; a close-up is cropped round what its picture names (`focus`), sliding off instruments that
-  are not its subject. A callout whose thing was not drawn is left out and listed in the figure's
-  `data-missing`, which is how a check sees that a mark went away.
-- The picture of the whole screen is painted at the HUD's real size for a window of the player's
-  own shape (`helpScreen`); close-ups magnify the player's real window. Touch and keyboard get
-  their own sentences and their own picture (thumb buttons, or the key to press).
+  there (an arrow to something out of view is found by `hud-layout.js: arrowPlace`, the rule the
+  HUD places it by); a close-up is cropped round what its picture names (`focus`), sliding off
+  instruments that are not its subject, and one that the edge still cuts through is painted over
+  (`hideCutOff`). A callout whose thing was not drawn is left out and returned in `missing`:
+  `tests/unit/help-paint.test.js` paints every picture of every page in Node, against a canvas that
+  only keeps its transform, for five windows, both hands and two notched phones, and fails on one.
+- The picture of the whole screen is painted for a window of the player's own shape with the
+  HUD at its real size (`helpScreen`), shown a little smaller on an upright phone so that all of it
+  is seen at once (`wholeScale`); close-ups magnify the player's real window. Both are laid out
+  with the flight's own safe-area insets (`hudLayout().safe`). Touch and keyboard get their own
+  sentences and their own picture (thumb buttons, or the key to press).
 - **No figure is typed into a sentence**: each is `{named}` and filled by `helpFacts()` from
   `config.js` and `model/weapon-facts.js`, which works out what the rules come to (seconds of gun
   fire for a kill at a distance, the distances at which a rocket salvo is led). `help.test.js`
@@ -538,7 +550,9 @@ flight screen's own painter**, so they change when the HUD does and never need r
   a scene the rules do not allow (it steps `stepWeapons` through each: the lock must close where
   the picture shows it closing).
 - Pictures are painted when their page is shown and again on a resize or a turn of the phone;
-  closed, the help listens to nothing and paints nothing.
+  closed, the help listens to nothing, paints nothing and keeps nothing: every canvas is set to
+  0 x 0 when the page turns or the sheet goes (`dropPictures`), so no picture's pixels stay in
+  memory through a flight.
 
 ## 9. Tests and pictures
 

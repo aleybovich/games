@@ -236,19 +236,19 @@ function weaponsPage(touch, facts) {
     {
       picture: {
         scene: 'locking', zoom: 2.3, tall: 0.62, label: 'A marked drone with the missile lock closing on it',
-        focus: [lockOn, { words: 'LOCKING' }, { words: facts.drone.toUpperCase(), near: 'drone', lines: 4 }],
+        focus: [lockOn, { words: 'LOCKING' }, { words: 'GUN', near: 'drone' }, { words: facts.drone.toUpperCase(), near: 'drone', lines: 4 }],
         callouts: [
           { at: onDrone(), name: 'Bracket', text: 'Red corners: this is your target, the one all your weapons look at. With Full aim help (Settings) the nearest threat is picked for you and ' + fire.tgt + ' takes the next; with Light nothing is marked until you press ' + fire.tgt + '.' },
           { at: { words: facts.drone.toUpperCase(), near: 'drone', lines: 4 }, name: 'Name and distance', text: 'What it is and how far away. A wide screen adds how fast you are closing on it, and its height.' },
           { at: lockOn, name: 'Lock closing', text: 'Amber corners closing in, and LOCKING with a percentage: the missile is finding it. Keep your nose near it and wait.' },
-          { at: { mark: 'lead' }, name: 'Gun circle', text: 'The small green circle named GUN is where your gun is aiming. Straight behind a drone it sits on the drone. Dim: too far for the gun.' },
+          { at: { mark: 'lead' }, name: 'Gun circle', text: 'The small green circle, named GUN where there is room for the word, is where your gun is aiming. Straight behind a drone it sits on the drone. Dim: too far for the gun.' },
         ],
       },
     },
     {
       picture: {
         scene: 'locked', zoom: 2.3, tall: 0.62, press: 'msl', label: 'The same drone with the lock closed: a red diamond and the word LOCK',
-        focus: [lockOn, { words: 'LOCK' }, { words: facts.drone.toUpperCase(), near: 'drone', lines: 4 }],
+        focus: [lockOn, { words: 'LOCK' }, { words: 'GUN', near: 'drone' }, { words: facts.drone.toUpperCase(), near: 'drone', lines: 4 }],
         callouts: [
           { at: lockOn, name: 'LOCK', text: 'A red diamond and LOCK: the missile will follow it now.' },
           { at: { press: true }, name: 'Fire', text: tap + ' ' + fire.msl + '.' + (touch ? ' It has a red ring while the lock holds.' : '') },
@@ -268,7 +268,7 @@ function weaponsPage(touch, facts) {
     {
       picture: {
         scene: 'gun', zoom: 2.4, tall: 0.62, press: 'gun', label: 'A drone crossing close in front: its bracket, and ahead of it the gun’s circle',
-        focus: [onDrone(), { mark: 'lead' }, { words: 'IN RANGE' }, { words: facts.drone.toUpperCase(), near: 'drone', lines: 4 }],
+        focus: [onDrone(), { mark: 'lead' }, { words: 'GUN', near: 'drone' }, { words: 'IN RANGE' }, { words: facts.drone.toUpperCase(), near: 'drone', lines: 4 }],
         callouts: [
           { at: onDrone(), name: 'The drone', text: 'The red bracket is the drone itself.' },
           { at: { mark: 'lead' }, name: 'Where the gun points', text: 'The green circle named GUN is ahead of the drone, where it will be when the rounds arrive. The gun aims there by itself. You do not steer to the circle.' },
@@ -303,9 +303,9 @@ function weaponsPage(touch, facts) {
     {
       picture: {
         scene: 'rocketsDrone', zoom: 2.6, tall: 0.66, press: 'rkt', label: 'A drone dead ahead with every mark on it: bracket, diamond, the gun’s circle and the amber rocket ring',
-        focus: [lockOn, { mark: 'ring' }, { words: 'RKT' }, { words: 'LOCK' }, { words: 'IN RANGE' }, { words: facts.drone.toUpperCase(), near: 'drone', lines: 4 }],
+        focus: [lockOn, { mark: 'ring' }, { words: 'RKT' }, { words: 'LOCK' }, { words: 'IN RANGE' }, { words: 'GUN', near: 'drone' }, { words: facts.drone.toUpperCase(), near: 'drone', lines: 4 }],
         callouts: [
-          { at: { mark: 'ring' }, name: 'The ring on a drone', text: 'The amber ring, with RKT beside it, has come up on the drone: a pair fired now is led onto it and will probably bring it down.' },
+          { at: { mark: 'ring' }, name: 'The ring on a drone', text: 'The amber ring has come up on the drone (RKT is written by it where there is room): a pair fired now is led onto it and will probably bring it down.' },
           { at: { press: true }, name: 'Fire', text: tap + ' ' + fire.rkt + '.' + (touch ? ' It is lit amber while the ring is on.' : '') },
           { at: lockOn, name: 'Missile', text: 'The red diamond: the missile is locked too.' },
           { at: { mark: 'lead' }, name: 'Gun', text: 'The green circle: so is the gun. Here any of the three will do.' },

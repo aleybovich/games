@@ -779,6 +779,35 @@ function paintScene(g, view) {
   paintControls(g, view.layout, view.game);
   g.restore();
 }
+const CUT_PAD_PX = 5;                // the outline of an instrument's figures reaches this far out of its box
+/** The names of the layout's boxes that a picture is about: what it is cropped round and what its callouts name. */
+function boxesNamed(picture) {
+  const places = (picture.focus || []).concat(picture.callouts.map(callout => callout.at));
+  return places.flatMap(at => at.box || []);
+}
+/**
+ * A close-up shows an instrument whole or not at all: one that the picture's edge cuts through, and that the picture
+ * is not about, is painted over with the country behind it (half a number in a corner only asks what it is).
+ * `seen` is the part of the flight screen the close-up shows; `subject` what the picture is cropped round: an
+ * instrument's place that a mark of the subject stands on (LOCK, on a small phone, in the empty row of warnings) is
+ * left as it is.
+ */
+function hideCutOff(g, view, picture, seen, subject) {
+  const kept = boxesNamed(picture);
+  for (const name of INSTRUMENTS) {
+    const box = view.layout[name];
+    if (!box || kept.includes(name)) continue;
+    const inside = overlap(box, seen);
+    if (inside === 0 || inside > box.w * box.h - 1) continue;
+    if (subject.some(thing => overlap(box, thing) > 0)) continue;
+    g.save();
+    g.beginPath();
+    g.rect(box.x - CUT_PAD_PX, box.y - CUT_PAD_PX, box.w + CUT_PAD_PX * 2, box.h + CUT_PAD_PX * 2);
+    g.clip();
+    paintWorld(g, view);
+    g.restore();
+  }
+}
 const CROP_TRIES = 8;
 /**
  * The part of the flight screen a close-up shows: all of what the picture names, as large as asked if that fits,
@@ -857,10 +886,12 @@ export function paintHelpPicture(canvas, picture, { wide, screen, touch, leftHan
   g.clearRect(0, 0, canvas.width, canvas.height);
   g.setTransform(ratio * crop.zoom, 0, 0, ratio * crop.zoom, -crop.x * crop.zoom * ratio, -crop.y * crop.zoom * ratio);
   paintScene(g, view);
+  const focus = (picture.focus || []).map(at => find(view, at)).filter(Boolean);
+  if (picture.frame !== 'screen') hideCutOff(g, view, picture, { x: crop.x, y: crop.y, w: wide / crop.zoom, h: tall / crop.zoom }, focus);
 
   // and the callouts over it, in the canvas's own pixels
   g.setTransform(ratio, 0, 0, ratio, 0, 0);
-  const subject = (picture.focus || []).map(at => find(view, at)).filter(Boolean).map(onCanvas);
+  const subject = focus.map(onCanvas);
   const drawn = view.marks.concat(controls.marks).map(onCanvas);
   const press = picture.press ? paintPress(g, view, picture.press, subject, drawn, wide, tall) : null;
   if (press) drawn.push({ ...press, kind: 'text' });       // its number stands beside it, not on its word

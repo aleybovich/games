@@ -645,6 +645,7 @@ function paintTarget(L, sim, project, time) {
   const row = 12 * labelZoom, wide = Math.max(wordsWidth(L.compact ? 9 : 11), wordsWidth(name.length) * 1.12);
   const tall = row * (L.compact ? 2.4 : 4.4);
   claim(x - reach, y - reach, reach * 2, reach * 2);
+  if (leadOn) reserve(leadX - LEAD_KEEP_PX, leadY - LEAD_KEEP_PX, LEAD_KEEP_PX * 2, LEAD_KEEP_PX * 2);     // no words on the gun's circle
   const heliBox = L.heli, onHeli = x + reach > heliBox.x && x - reach < heliBox.x + heliBox.w && y + reach > heliBox.y && y - reach < heliBox.y + heliBox.h;
   const named = spotByBox(L, x, y, reach, wide, tall, y - 4 - row, rightSide) || (onHeli && spotBesideHeli(L, x, y, wide, tall));
   const nameLeft = spot.x, nameTop = spot.y;
@@ -706,6 +707,7 @@ function paintTarget(L, sim, project, time) {
   }
   if (leadOn) nameLead(L, leadX, leadY, inRange ? C.hud : C.dim, lockSide);
 }
+const LEAD_KEEP_PX = 10;             // the gun's circle with its dark edge: the target's words keep off this much round its middle
 const LEAD_BESIDE_PX = 12;           // px from the circle's middle to words beside it
 const LEAD_WORD_AWAY = [12, 22, 36, 52, 70];     // and to words over or under it: just clear of it, then of a bracket and a diamond of each size
 /**
