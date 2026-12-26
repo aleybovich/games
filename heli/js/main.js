@@ -96,7 +96,7 @@ const FIRST_FLIGHT = IS_TOUCH
 /** The hint about rockets says what the aim help in use makes true: the ring on a drone is part of the full help. */
 function rocketHint() {
   if (game.settings.aim !== 'full') return 'Rockets fly straight along the nose with Light aim help: keep them for ground targets.';
-  return 'Rockets: get behind the marked drone, 200 m to 1.2 km. When the amber ring comes up on it, ' + (IS_TOUCH ? 'tap Rkt.' : 'press G.');
+  return 'Rockets: get behind the marked drone, about 500 m to 1.1 km back. When the amber ring holds steady on it, ' + (IS_TOUCH ? 'tap Rkt.' : 'press G.');
 }
 
 async function boot() {
