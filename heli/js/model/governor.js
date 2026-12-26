@@ -15,6 +15,11 @@
 //   - Ten seconds running that do not fail and still average over 1.05 budgets (57 frames a second: never quite
 //     smooth) and the level goes down one as well, barred the same way: but not under the base level, which only
 //     failing frames can take it below, and not on a capped screen.
+//   - Stutter the picture does not cause (the game's own sums, another program, a hot chip) is not cured by a
+//     lighter picture. So when two steps down running have brought no more frames a second (3% at least), and the
+//     frames are not simply all late, the two levels are given back and the level is held for the rest of the
+//     flight, unless the frames then get clearly worse than they were two levels down. A level stepped down to is
+//     only remembered once it has shown itself the better for it.
 //   - Eight holding seconds running and the next level up is tried, if it is not barred. The three seconds after
 //     that are its trial: one of them not holding and it goes back down, barred as above. A level that has failed
 //     twice in a flight is not tried again in that flight.
@@ -41,6 +46,9 @@ export const GOVERNOR = {
   SLOW: 1.25,                     // a frame over this many budgets was not on time (only to tell a capped screen: LOCKED)
   BAD_MEAN: 1.6,                  // one second like this is enough to go down
   FAIL_WINDOWS: 2,
+  FUTILE_STEPS: 2,                // steps down running that must have brought more frames a second,
+  FUTILE_GAIN: 0.03,              // this share more at least (two neighbouring levels can be as little as 5% apart): else they are given back
+  PIN_SLACK: 1.15,                // and the level held, while the average frame stays within this of what it was two levels down
   GREY_WINDOWS: 10,               // seconds running that average over HOLD_MEAN without failing, and the level goes down too
   UP_WINDOWS: 8,                  // holding seconds before the next level is tried
   UP_WINDOWS_ROOMY: 4,            // when a fast screen shows there is room (the average under ROOMY of the budget)
@@ -83,7 +91,7 @@ export function createGovernor({ levels, level = 0, min = 0, max = levels - 1, b
   const g = {
     levels, level, min, max,
     base,                         // the level every device is known to draw: what is given up for a cap stops here
-    settled: level,               // the level to come back to next time: the last one stepped down to, or proven by a trial
+    settled: level,               // the level to come back to next time: the last one stepped down to and the better for it, or proven by a trial
     frozen: false,                // a level forced by hand: it still measures, it never moves
     blank: false,                 // true: the frame about to be drawn must not be (the frames with nothing drawn)
     capMs: 0,                     // what a frame takes with nothing drawn: the screen's refresh or its cap (0: not known, 60 Hz assumed)
@@ -94,6 +102,10 @@ export function createGovernor({ levels, level = 0, min = 0, max = levels - 1, b
     forgiven: false,              // its one hitch has been set aside
     // what the seconds before it were
     failRun: 0, holdRun: 0, roomyRun: 0, greyRun: 0, quickRun: 0, gapRun: 0, downWaitMs: 0,
+    downRun: 0,                   // steps down with no holding second between them,
+    downMs1: 0, downMs2: 0,       // and the average frame that decided the last of them and the one before it
+    pinMs: 0,                     // over 0: the picture is not what makes the frames late, and the level is held (the average two levels down)
+    pinned: false,                // that has been found once in this flight (it is not looked for twice)
     idleMs: 0,                    // frames are not counted while this runs down
     usualMs: 0,                   // the average frame of the last judged second
     trialLeft: 0,
@@ -160,6 +172,7 @@ function dropProbe(g) {
  */
 export function startFlight(g) {
   g.flightFails.fill(0);
+  g.downRun = 0; g.pinMs = 0; g.pinned = false;
   g.sure = false;
   g.verify = capped(g);
   if (!g.verify) { g.capMs = 0; g.probeAtMs = g.clockMs; }
@@ -181,6 +194,7 @@ function comeBack(g, awayMs) {
   idle(g, GOVERNOR.GAP_GRACE_MS);
   if (awayMs < GOVERNOR.AWAY_MS) return;
   forgetRuns(g);
+  g.downRun = 0;
   g.sure = false;
   g.verify = capped(g);
 }
@@ -217,6 +231,7 @@ export function barLevel(g, level, ms) {
 function changed(g) {
   g.changes++;
   g.trialLeft = 0;
+  g.downRun = 0;
   forgetRuns(g);
   dropProbe(g);
   idle(g, GOVERNOR.SETTLE_MS);
@@ -224,15 +239,35 @@ function changed(g) {
 function retryMs(fails) {
   return Math.min(GOVERNOR.RETRY_MAX_MS, GOVERNOR.RETRY_MS * 2 ** Math.max(0, fails - 1));
 }
-function stepDown(g) {
-  const left = g.level;
+/** One level down; `meanMs` is the average frame of the second that decided it. */
+function stepDown(g, meanMs) {
+  const left = g.level, run = g.downRun;
   if (g.fails[left] < 255) g.fails[left]++;
   if (g.flightFails[left] < 255) g.flightFails[left]++;
   g.barredUntilMs[left] = g.clockMs + retryMs(g.fails[left]);
   g.level = left - 1;
-  g.settled = g.level;
   changed(g);
+  g.downRun = run + 1;
+  g.downMs2 = g.downMs1;
+  g.downMs1 = meanMs;
   return -1;
+}
+/**
+ * The last steps down changed nothing: the levels are given back (they did not fail: the frames are late whatever
+ * is drawn) and the level is held. Returns the change of level.
+ */
+function giveBack(g, meanMs) {
+  const before = g.level, to = Math.min(g.max, before + GOVERNOR.FUTILE_STEPS);
+  for (let level = before + 1; level <= to; level++) {
+    if (g.fails[level] > 0) g.fails[level]--;
+    if (g.flightFails[level] > 0) g.flightFails[level]--;
+    g.barredUntilMs[level] = 0;
+  }
+  g.level = to;
+  changed(g);
+  g.pinMs = meanMs;
+  g.pinned = true;
+  return to - before;
 }
 function stepUp(g) {
   g.level++;
@@ -363,7 +398,10 @@ function closeWindow(g, busy) {
   clearWindow(g);
   if (g.frozen) return 0;
   const failing = verdict === VERDICT.FAIL || verdict === VERDICT.BAD;
+  // a level stepped down to that does not fail is the better for it: it is what to come back to
+  if (!failing && g.downRun > 0 && g.trialLeft === 0 && g.level < g.settled) g.settled = g.level;
   if (verdict === VERDICT.HOLD) {
+    g.downRun = 0;
     g.holdRun++;
     g.roomyRun = mean <= budgetMs(g) * GOVERNOR.ROOMY ? g.roomyRun + 1 : 0;
     g.failRun = 0;
@@ -387,13 +425,24 @@ function closeWindow(g, busy) {
       if (--g.trialLeft === 0) g.settled = g.level;
       return 0;
     }
-    return stepDown(g);
+    return stepDown(g, mean);
   }
   // never quite smooth is judged by the average alone: a share of long frames can be an uneven clock's doing
   g.greyRun = !capped(g) && mean > budgetMs(g) * GOVERNOR.HOLD_MEAN ? g.greyRun + 1 : 0;
   const tired = g.greyRun >= GOVERNOR.GREY_WINDOWS && g.level > g.base;
   const down = verdict === VERDICT.BAD || g.failRun >= GOVERNOR.FAIL_WINDOWS || tired;
   if (down) {
+    // held because the picture is not the cause: let go only if the frames are now clearly worse than two levels down
+    if (g.pinMs > 0) {
+      if (mean <= g.pinMs * GOVERNOR.PIN_SLACK) return 0;
+      g.pinMs = 0;
+    }
+    // two steps down and no more frames a second for them (where every frame is late nothing can be told: a
+    // picture half as heavy again as the screen allows comes at 30 a second too, and so does one twice as heavy)
+    const told = g.downRun >= GOVERNOR.FUTILE_STEPS && slowShare < GOVERNOR.LOCKED;
+    if (told && !g.pinned && mean * (1 + GOVERNOR.FUTILE_GAIN) >= g.downMs2) return giveBack(g, mean);
+    // not futile, or the bottom: this level is what is known of the device (after one step alone it is not yet known)
+    if (g.level < g.settled && (g.downRun !== 1 || g.level <= g.min)) g.settled = g.level;
     // nothing lighter to go to: timing the screen would stop the picture for five frames and change nothing
     if (g.level <= g.min) return 0;
     // is it the picture at all? Nearly every frame slow is also what a capped screen looks like
@@ -405,7 +454,7 @@ function closeWindow(g, busy) {
       g.downWaitMs += GOVERNOR.WINDOW_MS;
       return 0;
     }
-    const change = stepDown(g);
+    const change = stepDown(g, mean);
     // in a fight that goes on the wait is served once, not again before every step (a holding second ends it)
     if (busy) g.downWaitMs = GOVERNOR.BUSY_WAIT_MS;
     return change;
@@ -420,7 +469,7 @@ function closeWindow(g, busy) {
 /**
  * One frame while flying: `dtMs` since the frame before it (as the browser gives it, not clamped), `busy` while a
  * change of picture would be felt (the pilot is shooting, locking on, landing). Returns the change of level it
- * decided (-1, 0 or +1; -2 once when a cap comes on); `g.level` has it already. After the call `g.blank` says whether the frame about to be drawn
+ * decided (-1, 0 or +1; -2 once when a cap comes on, +2 when two steps down are given back); `g.level` has it already. After the call `g.blank` says whether the frame about to be drawn
  * should be left out.
  */
 export function governorFrame(g, dtMs, busy) {

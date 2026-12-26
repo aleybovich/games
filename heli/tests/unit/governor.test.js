@@ -230,12 +230,12 @@ test('an uneven clock is not slowness: sixty frames a second hold, however they 
 });
 
 test('real slowness is seen through an uneven clock as soon as through an even one', () => {
-  // a quarter of the frames take two refreshes at level 4 and over
+  // at level 4 a quarter of the frames take two refreshes, and a tenth more of them with every level over it
   const times = [];
   for (const sd of [0, 3]) {
     const g = createGovernor({ levels: LEVELS, level: 7 });
     const random = seeded(77), clock = unevenClock(HZ60, sd, 78);
-    const log = feed(g, (i, gov) => (gov.level > 3 && random() < 0.25 ? HZ60 : 0) + (sd ? clock() : HZ60), 60);
+    const log = feed(g, (i, gov) => (random() < 0.25 + 0.1 * (gov.level - 4) && gov.level > 3 ? HZ60 : 0) + (sd ? clock() : HZ60), 60);
     assert.equal(g.level, 3, `stamps ${sd} ms off`);
     const down = log.changes.filter(change => change.to <= 3)[0];
     times.push(down.t / 1000);
@@ -245,9 +245,10 @@ test('real slowness is seen through an uneven clock as soon as through an even o
 });
 
 test('regular stutter is slowness: only one hitch in a second is forgiven', () => {
-  // every other frame takes three refreshes: 29 frames a second, whatever the short ones look like
+  // every other frame takes three refreshes: 29 frames a second, whatever the short ones look like (every
+  // third frame one level down, every fourth under that: a lighter picture stutters less)
   const g = createGovernor({ levels: LEVELS, level: 7 });
-  let log = feed(g, (i, gov) => (gov.blank ? 17 : gov.level > 2 && i % 2 ? 51 : 17), 60);
+  let log = feed(g, (i, gov) => (!gov.blank && gov.level > 2 && i % (9 - gov.level) === 0 ? 51 : 17), 60);
   assert.equal(g.level, 2, 'down to where it stops');
   assert.ok(log.changes[0].t < 6000, `the first step at ${Math.round(log.changes[0].t)} ms`);
   // the read-out counts all the time that passed
@@ -258,17 +259,72 @@ test('regular stutter is slowness: only one hitch in a second is forgiven', () =
   assert.ok(shown.verdict === VERDICT.BAD || shown.verdict === VERDICT.FAIL);
   // one frame in three
   const third = createGovernor({ levels: LEVELS, level: 7 });
-  feed(third, (i, gov) => (gov.level > 2 && i % 3 === 2 ? 51 : 17), 60);
+  feed(third, (i, gov) => (gov.level > 2 && i % (10 - gov.level) === 0 ? 51 : 17), 60);
   assert.equal(third.level, 2);
-  // a 120 Hz screen whose average is fine and which stutters all the same: one frame in six takes 50 ms
+  // a 120 Hz screen whose average is fine and which stutters all the same: one frame in four takes 50 ms (in
+  // five and in six on the next levels down)
   const fine = createGovernor({ levels: LEVELS, level: 7 });
-  log = feed(fine, (i, gov) => (gov.level > 4 && i % 6 === 5 ? 50 : HZ120), 60);
+  log = feed(fine, (i, gov) => (gov.level > 4 && i % (11 - gov.level) === 0 ? 50 : HZ120), 60);
   assert.ok(fine.level <= 4, `level ${fine.level + 1}`);
   // while one real hitch a second, on a device that otherwise keeps up, changes nothing
   const hitching = createGovernor({ levels: LEVELS, level: 7, max: 7 });
   log = feed(hitching, i => (i % 60 === 59 ? 120 : HZ60), 60);
   assert.equal(log.changes.length, 0);
   assert.equal(hitching.verdict, VERDICT.HOLD);
+});
+
+test('stutter that the picture does not cause is not chased down the ladder: two steps for nothing are given back', () => {
+  // every other frame takes three refreshes at every level: the game's own sums, not the picture
+  const stutter = i => (i % 2 ? 51 : 17);
+  const g = createGovernor({ levels: LEVELS, level: 5, base: 3 });
+  let log = feed(g, stutter, 600);
+  assert.deepEqual(log.changes.map(change => change.to), [4, 3, 5], 'two steps down, and back up to where it was');
+  assert.ok(log.changes[2].t < 10000, `given back after ${Math.round(log.changes[2].t)} ms`);
+  assert.equal(g.settled, 5, 'the lower levels are never what is remembered');
+  assert.equal(g.fails[5] + g.fails[4], 0, 'and no level is marked as failed');
+  assert.equal(log.blanks, 0);
+  // the stutter stops: it climbs as ever
+  log = feed(g, () => HZ60, 30);
+  assert.ok(g.level > 5);
+  // while it is held, frames that get clearly worse than they were two levels down are the picture's after all
+  const worse = createGovernor({ levels: LEVELS, level: 6, base: 3 });
+  log = feed(worse, stutter, 30);
+  assert.equal(worse.level, 6);
+  log = feed(worse, (i, gov) => (gov.level > 4 && !gov.blank ? 51 : 17), 30);
+  assert.equal(worse.level, 4, 'let go, and down to where it holds');
+  // a new flight looks again
+  const again = createGovernor({ levels: LEVELS, level: 5, base: 3 });
+  feed(again, stutter, 30);
+  startFlight(again);
+  log = feed(again, stutter, 30);
+  assert.deepEqual(log.changes.map(change => change.to), [4, 3, 5]);
+  // every frame late says nothing (30 a second is what a picture a little too heavy looks like, and one far too
+  // heavy): that is gone down through, as far as it takes
+  const locked = createGovernor({ levels: LEVELS, level: 8 });
+  fly(locked, { cost: linear(6, 3) }, 20);
+  assert.equal(locked.level, 3);
+  // and a step that did bring frames is kept: 20, 22 and 28 a second, then 60
+  const helped = createGovernor({ levels: LEVELS, level: 6 });
+  const one = [0, 0, 0, 0, 3, 4, 5];           // a frame in so many is on time; the others take three refreshes
+  log = feed(helped, (i, gov) => (one[gov.level] && i % one[gov.level] ? 51 : 17), 30);
+  assert.deepEqual(log.changes.map(change => change.to), [5, 4, 3]);
+  assert.equal(helped.settled, 3);
+});
+
+test('a level stepped down to is remembered once it has shown itself the better for it', () => {
+  // levels 3 and under hold; over that every frame takes two refreshes
+  const g = createGovernor({ levels: LEVELS, level: 6 });
+  const seen = [];
+  feed(g, (i, gov) => { seen.push(gov.settled); return gov.blank || gov.level <= 3 ? HZ60 : 2 * HZ60; }, 20);
+  assert.equal(g.level, 3);
+  assert.equal(g.settled, 3);
+  assert.ok(seen.every((settled, i) => i === 0 || settled <= seen[i - 1]), 'it only comes down');
+  assert.ok(!seen.includes(5), 'one step alone is not yet known to have helped');
+  // at the bottom of the range, still failing: that is what is known of the device
+  const bottom = createGovernor({ levels: LEVELS, level: 1 });
+  feed(bottom, (i, gov) => (gov.blank ? HZ60 : 2 * HZ60), 20);
+  assert.equal(bottom.level, 0);
+  assert.equal(bottom.settled, 0);
 });
 
 test('a stall now and then does not hide a slow picture', () => {
