@@ -16,7 +16,9 @@ const CLOUD_DEPTH_M = 700;                  // from the heaped clouds' bases to 
 const SUN_POWER = 3.0;
 const MOON_POWER = 0.16;
 const DUSK_LIFT = 0.7;
-const SHADOWS_ABOVE = 0.04;           // of the sun's full power: below this its shadows cannot be told from the dusk
+// of the sun's full power: below this its shadows cannot be told from the dusk, nor through a sky that is all
+// cloud (the overcast weather lets a twentieth through), and the shadow picture is not drawn
+const SHADOWS_ABOVE = 0.08;
 const DAY_EXPOSURE = 0.62, NIGHT_EXPOSURE = 4.2;
 const MIST_DENSITY = 0.0011;                // mist at sea level, per metre: a few kilometres of view inside it
 const MIST_FALLOFF = 1 / 32;                // and how fast it thins with height: the steppe stands out of it
