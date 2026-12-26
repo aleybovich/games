@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import {
   formatList, hashFiles, hasConflictMarkers, listGameFiles, listHubFilesOfGame, localFilesNamedIn, replaceRegion,
-  replaceVersion, resolveVersionConflicts, toUrls,
+  replaceVersion, resolveVersionConflicts, stampBuild, toUrls,
 } from '../../tools/gen-precache.mjs';
 import { ensureThree, THREE_VERSION } from '../harness/three-cache.mjs';
 
@@ -157,6 +157,13 @@ test('hashFiles() depends on names and contents, not on the order given', () => 
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('stampBuild() gives new content a new time and leaves the same content alone', () => {
+  const first = stampBuild('', 'abc123', new Date('2026-01-02T03:04:05Z'));
+  assert.match(first, /export const BUILD = \{ id: 'abc123', made: '2026-01-02T03:04Z' \};/);
+  assert.equal(stampBuild(first, 'abc123', new Date('2027-01-01T00:00:00Z')), first);
+  assert.match(stampBuild(first, 'def456', new Date('2027-01-01T00:00:00Z')), /id: 'def456', made: '2027-01-01T00:00Z'/);
 });
 
 test('both service workers are valid JavaScript with no merge-conflict markers', () => {

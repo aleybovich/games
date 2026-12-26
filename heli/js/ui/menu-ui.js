@@ -10,6 +10,7 @@ import { BASES } from '../model/places.js';
 import { span } from '../model/rewind.js';
 import { levelWords } from '../model/quality-levels.js';
 import { solidLine } from '../model/obstacles.js';
+import { BUILD } from '../build.js';
 import { game } from '../game/state.js';
 import { on, emit } from '../game/bus.js';
 import { $, el, fill, fmt, fmtClock } from './dom.js';
@@ -162,6 +163,12 @@ function settingRow(setting) {
   return el('div', 'tog', [el('span', '', words), el('div', 'segs', segs, { role: 'group', 'aria-label': setting.name })]);
 }
 
+/** Which version this is, first in Settings, so a player can tell an update arrived. The time is the device's own. */
+function versionRow() {
+  const made = new Date(BUILD.made).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  return el('p', 'note', `Version of ${made} (${BUILD.id})`, { id: 'setVersion' });
+}
+
 /* ---------- how to fly: ui/help-ui.js builds it ---------- */
 // the licences of the map data ask for these words
 const CREDITS = 'Real map: elevation from Mapzen / Tilezen terrain tiles (SRTM, GMTED2010, ETOPO1). Land cover © ESA WorldCover project 2021, '
@@ -239,7 +246,7 @@ function installBody(help) {
 }
 function renderPage(page) {
   if (page === 'pause') renderPause();
-  else if (page === 'settings') setMenu('Shahed Hunter', 'Settings', SETTINGS.filter(item => IS_TOUCH || !item.touchOnly).map(settingRow), back('Done'));
+  else if (page === 'settings') setMenu('Shahed Hunter', 'Settings', [versionRow(), ...SETTINGS.filter(item => IS_TOUCH || !item.touchOnly).map(settingRow)], back('Done'));
   else if (page === 'howto') setMenu('How to fly', '', helpBody(closeSheet, CREDITS), [], true, true);
   else if (page === 'install' && installHelp) setMenu('Full screen, and with no internet', 'Add to Home Screen', installBody(installHelp), back('Got it'));
 }
