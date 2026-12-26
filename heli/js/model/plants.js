@@ -22,7 +22,6 @@ import { TILE_M, SEAM_HALF_M, ihash, cellHash, districtAt, districtOf, toU, toV,
 import { ROAD_HALF_M, RAIL_BED_HALF_M, ROADSIDE_M, roadsideStands } from './roads.js';
 import { nextRandom, smoothstep, clamp } from './rng.js';
 import { lonToX, latToZ } from './geo.js';
-import { TOWNS } from './places.js';
 import { STREET } from './osm-data.js';
 import { STREET_HALF_M } from './osm-streets.js';
 import { SHORE, noiseAt } from './ground.js';
@@ -57,7 +56,6 @@ const STAND_RAGGED_M = 90;            // whose edges wander by up to this
 const BANK_FROM = 0.04, BANK_TO = 0.30;           // the map's water share round a tree from which some, and then all, are willows
 const TOWN_ROUND_M = 180;             // how built-up the land is round a town's tree is asked this far to each side
 const GARDENS_BELOW = 0.50;           // under this built-up share a town's trees are a garden's: apple trees mostly
-const TOWN_YARDS_M = [0, 0, 2600, 5200];          // how far from the middle of a town and of a city (places.js: size) its yards reach
 const TOWN_GROWN = 0.72;              // a town's trees are young: this much of the height their kind has in the fields
 const WOOD_GROWN = 1.12;              // and a wood's are old: this much taller than in the fields,
 const WOOD_BROAD = [1, 1.32, 1.30, 1.25, 1, 1];   // the slender kinds this much broader too, or a wood on its grid would be a row of poles
@@ -362,13 +360,7 @@ export function createPlants({ map, ground, town, onSite, gone = null }) {
       + map.coverAt(COVER.built, x, z - TOWN_ROUND_M) + map.coverAt(COVER.built, x, z + TOWN_ROUND_M)) / 5;
   }
   /** True inside a town or a city (not a village): where the yards are a town's wherever the building is close. */
-  function inTown(x, z) {
-    for (let i = 0; i < TOWNS.length; i++) {
-      const reach = TOWN_YARDS_M[TOWNS[i].size];
-      if (reach > 0 && Math.abs(TOWNS[i].x - x) < reach && Math.hypot(TOWNS[i].x - x, TOWNS[i].z - z) < reach) return true;
-    }
-    return false;
-  }
+  const inTown = (x, z) => map.streets.urbanAt(x, z) > 0.5;
   /**
    * The kind of a tree in a yard or a garden at (x, z), by the land: a village's are gardens everywhere, a town's
    * where the building is thin. `pick`: the tree's own number.

@@ -36,20 +36,22 @@ export const TOWNS = [
 
 /** What the drones come for. hp is how many hits it stands before the mission is lost over it. */
 /**
- * What each city is known by from the air, where it stands (to a few hundred metres: placed from memory of the map,
- * not surveyed). kind names a building of model/town.js; the block of streets it falls in is given over to it.
+ * What each city is known by from the air, where the map (OpenStreetMap) has it. kind names a building of
+ * model/town.js; model/osm-town.js stands it on the building that is drawn there. Kherson has no television tower
+ * any more.
  */
 export const LANDMARKS = [
-  { name: 'Odesa opera', kind: 'theatre', ...at(46.4853, 30.7411) },
+  { name: 'Odesa opera', kind: 'theatre', ...at(46.48544, 30.74125) },
   { name: 'Odesa cathedral', kind: 'cathedral', ...at(46.4831, 30.7308) },
-  { name: 'Odesa station', kind: 'station', ...at(46.4677, 30.7405) },
-  { name: 'Odesa television tower', kind: 'mast', ...at(46.4390, 30.7330) },
-  { name: 'Mykolaiv cathedral', kind: 'cathedral', ...at(46.9700, 31.9905) },
-  { name: 'Mykolaiv theatre', kind: 'theatre', ...at(46.9735, 32.0010) },
-  { name: 'Mykolaiv television tower', kind: 'mast', ...at(46.9622, 32.0150) },
+  { name: 'Odesa station', kind: 'station', ...at(46.46733, 30.74054) },
+  { name: 'Odesa television tower', kind: 'mast', ...at(46.45003, 30.74126) },
+  { name: 'Mykolaiv cathedral', kind: 'cathedral', ...at(46.97122, 31.99035) },
+  { name: 'Mykolaiv theatre', kind: 'theatre', ...at(46.97529, 31.99208) },
+  { name: 'Mykolaiv station', kind: 'station', ...at(46.93844, 32.06193) },
+  { name: 'Mykolaiv television tower', kind: 'mast', ...at(46.97032, 31.97224) },
   { name: 'Kherson cathedral', kind: 'cathedral', ...at(46.6381, 32.6205) },
-  { name: 'Kherson station', kind: 'station', ...at(46.6655, 32.6105) },
-  { name: 'Kherson television tower', kind: 'mast', ...at(46.6540, 32.6260) },
+  { name: 'Kherson theatre', kind: 'theatre', ...at(46.63356, 32.61262) },
+  { name: 'Kherson station', kind: 'station', ...at(46.65618, 32.60488) },
 ];
 
 export const ASSETS = [

@@ -4,7 +4,8 @@
 // tiles round the eye (engine/street-map.js; streetsGlsl below repeats `near` line for line), and everyone who must
 // keep off a roadway asks `clear`. The trunk and primary roads are not here: they are data/lines.json's, painted and
 // kept clear by model/roads.js. Pure.
-import { STREET } from './osm-data.js';
+import { STREET, CLASS } from './osm-data.js';
+import { TOWNS } from './places.js';
 
 export const STREET_CELLS = 16;         // a table's cells: this many a side in each of the data's tiles (55 m)
 export const STREET_REACH_M = 11;       // everything a street paints or is asked about lies within this of its middle line
@@ -12,6 +13,9 @@ export const STREET_MOST = 2048;        // a tile's table lists no more pieces o
 export const STREET_STEPS = 4096;       // a tile's side in the list's steps
 export const LAMP_ROUND_M = 52;          // lamps stand every half of this, the sides in turn: a piece knows how far along its street it starts, counted round this
 const PHASES = 32;
+const URBAN_M = [0, 0, 800, 3500], URBAN_EDGE_M = 700;      // by size of place (places.js): how far from its middle all is a town's, and how softly that ends
+const TALL_LEVELS = 4, TALL_M2 = 500, TALL_REACH_M = 350, TALL_KEPT = 120;
+const NONE = [];
 const KEPT = 40;                        // tiles kept worked out
 /**
  * Half the roadway of each class of street, metres: [none, main (lines.json's: not in the tables), secondary,
@@ -170,7 +174,45 @@ export function createStreets(data) {
     }
     return true;
   }
-  return { tileM, cols, rows, tileAt, near, clear, boxClear };
+  // ---- how much of a town a place is
+
+  const tall = new Map(), one = {};
+  /** The middles of a tile's blocks of flats and other tall buildings (x, z in turn). */
+  function tallIn(col, row) {
+    const slot = data.slotAt(col, row);
+    if (slot < 0) return NONE;
+    let found = tall.get(slot);
+    if (!found) {
+      found = [];
+      for (let k = 0, n = data.buildingsOf(slot); k < n; k++) {
+        data.building(slot, k, one);
+        if (one.levels >= TALL_LEVELS || (one.cls === CLASS.apartments && one.wide * one.deep > TALL_M2)) found.push(one.x, one.z);
+      }
+      if (tall.size >= TALL_KEPT) tall.delete(tall.keys().next().value);
+      tall.set(slot, found);
+    }
+    return found;
+  }
+  /** 0 in the country and in a village, 1 in a town: in the middle of one, or with several blocks of flats round it. */
+  function urbanAt(x, z) {
+    let urban = 0;
+    for (let i = 0; i < TOWNS.length; i++) {
+      const reach = URBAN_M[TOWNS[i].size];
+      if (reach > 0) urban = Math.max(urban, (reach - Math.hypot(TOWNS[i].x - x, TOWNS[i].z - z)) / URBAN_EDGE_M);
+    }
+    if (urban >= 1) return 1;
+    let near = 0;
+    const col0 = Math.floor((x - TALL_REACH_M) / tileM), col1 = Math.floor((x + TALL_REACH_M) / tileM), row1 = Math.floor((z + TALL_REACH_M) / tileM);
+    for (let row = Math.floor((z - TALL_REACH_M) / tileM); row <= row1; row++) {
+      for (let col = col0; col <= col1; col++) {
+        const at = tallIn(col, row);
+        for (let k = 0; k < at.length; k += 2) near += Math.max(0, 1 - Math.hypot(at[k] - x, at[k + 1] - z) / TALL_REACH_M);
+      }
+    }
+    return Math.min(1, Math.max(0, urban, (near - 0.8) / 1.2));
+  }
+
+  return { tileM, cols, rows, tileAt, near, clear, boxClear, urbanAt };
 }
 
 const glsl = n => (Number.isInteger(n) ? n + '.0' : String(n));

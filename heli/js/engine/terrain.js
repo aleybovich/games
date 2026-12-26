@@ -326,8 +326,8 @@ void main(){
   if(built>0.0){
     vec3 garden=mix(lin(vec3(0.36,0.43,0.23)),lin(vec3(0.52,0.49,0.36)),n3.b);
     // (dug beds, paths and trodden earth in a village's gardens; asphalt and dust in a town's courtyards)
-    garden=mix(garden,soil*1.15,smoothstep(0.56,0.72,n4.g+(d2.b-0.5)*0.3)*0.6);
-    vec3 court=mix(lin(vec3(0.38,0.43,0.27)),lin(vec3(0.55,0.53,0.48)),smoothstep(0.30,0.60,n3.b));
+    garden=mix(garden,soil*1.15,smoothstep(0.45,0.85,n4.g)*0.35);
+    vec3 court=mix(lin(vec3(0.38,0.43,0.27)),lin(vec3(0.55,0.53,0.48)),smoothstep(0.10,0.80,n3.b));
     vec3 yard=mix(garden,court,urban)*(0.88+0.24*d2.r);
     vec3 townFar=lin(mix(vec3(0.50,0.50,0.38),vec3(0.56,0.53,0.50),smoothstep(0.55,0.95,c1.b)))*(0.85+0.3*n2.r);
     vec3 town=mix(townFar,yard,streetsSeen*(1.0-smoothstep(6.0,30.0,max(length(wx),length(wy)))));

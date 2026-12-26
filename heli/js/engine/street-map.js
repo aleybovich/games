@@ -4,13 +4,12 @@
 // a tile or two a frame, each a few hundred numbers. Beyond the square the ground shows a town as a wash.
 import { THREE } from './three.js';
 import { STREET_CELLS, STREET_MOST } from '../model/osm-streets.js';
-import { TOWNS } from '../model/places.js';
 
 /** The square's side in tiles (880 m each) and the list picture's shape: a tile has listRows rows of listW pieces. */
 export const STREET_MAP = { side: 9, listW: 1024, listRows: STREET_MOST / 1024 };
 const { side, listW, listRows } = STREET_MAP;
 const FRAME_BUDGET_MS = 1;
-const URBAN_M = [0, 0, 2400, 6500], URBAN_EDGE_M = 700;      // by size of place: how far its streets are a town's (kerbs, pavements), and how softly that ends
+const LATTICE = 4;                     // how much of a town a tile is, is asked at the corners of this many squares a side and drawn out between them
 
 const cellsW = side * STREET_CELLS;
 let streets = null, cells = null, list = null;
@@ -34,26 +33,23 @@ export function initStreetMap(from) {
   return { tStreetCells: { value: cells }, tStreetList: { value: list }, uStreetTile: { value: middle } };
 }
 
-/** 0 in the country and in villages, 1 in a town. */
-function urbanAt(x, z) {
-  let urban = 0;
-  for (let i = 0; i < TOWNS.length; i++) {
-    const reach = URBAN_M[TOWNS[i].size];
-    if (reach > 0) urban = Math.max(urban, Math.min(1, (reach - Math.hypot(TOWNS[i].x - x, TOWNS[i].z - z)) / URBAN_EDGE_M));
-  }
-  return urban;
+const urban = new Float32Array((LATTICE + 1) * (LATTICE + 1));
+function urbanIn(i, j) {
+  const x = (i + 0.5) / STREET_CELLS * LATTICE, y = (j + 0.5) / STREET_CELLS * LATTICE, a = Math.floor(x), b = Math.floor(y), w = LATTICE + 1;
+  const top = urban[b * w + a] * (1 - x + a) + urban[b * w + a + 1] * (x - a);
+  return top * (1 - y + b) + (urban[b * w + w + a] * (1 - x + a) + urban[b * w + w + a + 1] * (x - a)) * (y - b);
 }
 const round = v => ((v % side) + side) % side;
 function writeTile(col, row) {
   const place = round(row) * side + round(col), tile = streets.tileAt(col, row);
-  const cellM = streets.tileM / STREET_CELLS;
+  for (let j = 0; j <= LATTICE; j++) for (let i = 0; i <= LATTICE; i++) urban[j * (LATTICE + 1) + i] = streets.urbanAt((col + i / LATTICE) * streets.tileM, (row + j / LATTICE) * streets.tileM);
   for (let j = 0; j < STREET_CELLS; j++) {
     let o = ((round(row) * STREET_CELLS + j) * cellsW + round(col) * STREET_CELLS) * 4;
     for (let i = 0; i < STREET_CELLS; i++, o += 4) {
       const c = (j * STREET_CELLS + i) * 2;
       cells.image.data[o] = tile ? tile.cells[c] : 0;
       cells.image.data[o + 1] = tile ? tile.cells[c + 1] : 0;
-      cells.image.data[o + 2] = Math.round(255 * urbanAt(col * streets.tileM + (i + 0.5) * cellM, row * streets.tileM + (j + 0.5) * cellM));
+      cells.image.data[o + 2] = Math.round(255 * urbanIn(i, j));
     }
   }
   cells.needsUpdate = true;

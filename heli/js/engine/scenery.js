@@ -821,9 +821,12 @@ export function sceneryFollows(state) {
 /** Counts for the report: what stands now. drawCalls counts meshes switched on, before the camera culls any. */
 export function sceneryStats() {
   let calls = 0, tiles = 0;
+  stats.byLayer = {};
   for (const layer of layers) {
+    const sum = stats.byLayer[layer.name] = { tiles: layer.tiles.size, instances: 0, triangles: 0, calls: 0 };
     tiles += layer.tiles.size;
-    for (const tile of layer.tiles.values()) calls += tile.meshes.length;
+    for (const tile of layer.tiles.values()) { sum.calls += tile.meshes.length; sum.instances += tile.instances; sum.triangles += tile.triangles; }
+    calls += sum.calls;
   }
   let siteTriangles = 0;
   for (const site of sites) {
