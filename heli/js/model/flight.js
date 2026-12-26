@@ -10,7 +10,7 @@ import { HALF_W_M, HALF_H_M } from './geo.js';
 import { clamp, lerp, angleDelta } from './rng.js';
 import { hurtHeli, headingOf } from './weapons.js';
 import { worldOf } from './world.js';
-import { heliContact, wreck, hitAsset, obstacleAhead, clearAgl, treetops, CRASH, STRIKE, BUMP } from './obstacles.js';
+import { heliContact, wreck, hitAsset, lookAhead, clearAgl, treetops, CRASH, STRIKE, BUMP } from './obstacles.js';
 
 const TWO_PI = Math.PI * 2;
 const DEG = Math.PI / 180;
@@ -132,7 +132,9 @@ function watchAhead(state, map, dt) {
   if (heli.lookT < SOLID.WARN_EVERY_S) return;
   heli.lookT = 0;
   heli.canopy = treetops(state, map);
-  const what = heli.landing ? '' : obstacleAhead(state, map);
+  const seen = lookAhead(state, map);
+  heli.treeFloor = seen.floor;
+  const what = heli.landing ? '' : seen.what;
   // called when something new comes up, and again while it stays ahead; the tone every time, the words when they
   // have not just been said (low over the fields there is a belt of trees every few hundred metres)
   const fresh = what !== heli.said || !heli.obstacle;
@@ -384,7 +386,10 @@ function stepTurn(state, dt) {
   heli.yawRate = follow(heli.yawRate, ask * maxRate, HELI.YAW_RESPONSE_PER_S, dt);
   heli.yaw = (heli.yaw + heli.yawRate * dt + TWO_PI) % TWO_PI;
 }
-/** The height the wheels' owner must keep: the ground under it and the ground it is about to fly over. */
+/**
+ * The height the wheels' owner must keep: the ground under it and the ground it is about to fly over, and the
+ * tops of the trees on its way (heli.treeFloor, from the look ahead), which are ground to it.
+ */
 function floorHeight(heli, map, ground) {
   let floor = ground;
   const dirX = Math.sin(heli.yaw), dirZ = -Math.cos(heli.yaw);
@@ -394,7 +399,7 @@ function floorHeight(heli, map, ground) {
     const ahead = map.heightAt(heli.x + dirX * heli.speed * time, heli.z + dirZ * heli.speed * time) - give * time;
     if (ahead > floor) floor = ahead;
   }
-  return floor + HELI.GEAR_HEIGHT_M + HELI.SAFE_FLOOR_M;
+  return Math.max(floor + HELI.GEAR_HEIGHT_M + HELI.SAFE_FLOOR_M, heli.treeFloor);
 }
 /** The climb or sink asked for, after the engine's limits. */
 function wantedClimb(heli, power) {

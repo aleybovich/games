@@ -12,6 +12,7 @@ import { shapeTouches, solidLine, heliContact, obstacleAhead } from '../../js/mo
 import { CROWN, TRUNK, HARD } from '../../js/model/solids.js';
 import { KIND } from '../../js/model/town.js';
 import { TOWNS, BASES } from '../../js/model/places.js';
+import { BLOCK_M, gridU, gridV, worldX, worldZ } from '../../js/model/streets.js';
 import { clamp } from '../../js/model/rng.js';
 
 const found = [];
@@ -74,7 +75,7 @@ test('flying into a block of flats is a crash that names the block, and the bloc
   assert.ok(call >= 0 && call < end, 'the obstacle was called before the crash');
 });
 
-test('the obstacle call comes about three seconds out, names the thing, and is quiet when the way is clear', () => {
+test('the obstacle call comes in time to climb over the thing, names it, and is quiet when the way is clear', () => {
   const block = findBuilding(odesa, [KIND.slab], 5000, one => runAt(one, 400, 22));
   assert.ok(block, 'found a nine-storey block with a long clear run at it');
   const state = quietSim();
@@ -93,22 +94,143 @@ test('the obstacle call comes about three seconds out, names the thing, and is q
     state.events.length = 0;
   }
   // (measured along the middle line: the rotor's edge meets a wall taken at a slant some metres before the nose does)
-  assert.ok(calledAt > heli.speed * (SOLID.WARN_S - 0.5) && calledAt <= heli.speed * SOLID.WARN_S + 35, `called ${Math.round(calledAt)} m from the wall at ${heli.speed.toFixed(1)} m/s`);
+  assert.ok(calledAt > heli.speed * SOLID.WARN_S && calledAt <= heli.speed * SOLID.WARN_MOST_S + 35, `called ${Math.round(calledAt)} m from the wall at ${heli.speed.toFixed(1)} m/s`);
   assert.equal(heli.obstacle, 'a nine-storey block');
   // high over the same block: nothing to call
   heli.y = block.top + 30;
+  heli.obstacle = '';
   assert.equal(obstacleAhead(state, map), '');
+
+  // a pilot who pulls a second after the call, and keeps pulling while it shows, gets over: at cruise and flat out
+  for (const speed of [45, 75]) {
+    const run2 = from;
+    const sim = quietSim();
+    const pilot = airborne(sim, map, { x: run2.x, z: run2.z, agl: 0, yaw: run2.yaw, speed });
+    pilot.y = run2.y;
+    let since = -1, passed = false;
+    for (let i = 0; i < 60 * 14 && pilot.alive && !passed; i++) {
+      const input = idle();
+      input.sy = pilot.speed < speed ? 0.5 : 0.1;
+      since = pilot.obstacle ? (since < 0 ? i : since) : -1;
+      input.lift = since >= 0 && i - since > 60 ? 1 : since >= 0 ? 0 : clamp((run2.y - pilot.y) / 4, -1, 1);
+      stepSim(sim, map, input, STEP_S);
+      sim.events.length = 0;
+      passed = (pilot.x - block.x) * Math.sin(run2.yaw) - (pilot.z - block.z) * Math.cos(run2.yaw) > 40;
+    }
+    assert.equal(pilot.alive, true, `at ${speed} m/s the call left time to climb over (${pilot.causeWhat})`);
+    assert.ok(passed, 'and it flew on past the block');
+  }
+});
+
+test('in a turn the call follows the arc: a block the turn leads into is called seconds before, though the nose points past it', () => {
+  const speed = 35, rate = 0.22, lead = 4.5;
+  let tried = 0, proved = 0;
+  for (const town of [odesa, mykolaiv]) {
+    const block = findBuilding(town, [KIND.slab], 5000, one => runAt(one, 250, 16));
+    for (let k = 0; k < 16 && proved < 2; k++) {
+      // a turn that, held, brings the helicopter to the block's middle after `lead` seconds, heading `a` there
+      const a = k * Math.PI / 8, yaw = a - rate * lead;
+      const x = block.x + speed / rate * (Math.cos(a) - Math.cos(yaw)), z = block.z + speed / rate * (Math.sin(a) - Math.sin(yaw));
+      const state = quietSim();
+      const heli = airborne(state, map, { x, z, agl: 0, yaw: (yaw + Math.PI * 4) % (Math.PI * 2), speed });
+      heli.y = block.y + 16;
+      heli.yawRate = rate;
+      if (heliContact(state, map).what || obstacleAhead(state, map)) continue;
+      // straight on, the nose points well clear of it
+      const straight = world.firstHit(null, x, heli.y, z, x + Math.sin(yaw) * speed * 6, heli.y, z - Math.cos(yaw) * speed * 6);
+      if (straight) continue;
+      tried++;
+      const sx = rate / Math.min(HELI.MAX_YAW_RATE_HOVER_RAD, HELI.TURN_G_MS2 * Math.tan(HELI.MAX_BANK_RAD) / speed);
+      let since = -1, i = 0;
+      for (; i < 60 * 8 && heli.alive; i++) {
+        const input = idle();
+        input.sx = sx; input.sy = heli.speed < speed ? 0.4 : 0.1;
+        input.lift = clamp((block.y + 16 - heli.y) / 4, -1, 1);
+        stepSim(state, map, input, STEP_S);
+        state.events.length = 0;
+        if (heli.alive) since = heli.obstacle ? (since < 0 ? i : since) : -1;
+      }
+      if (heli.alive || !state.ruins.list.some(ruin => ruin.lot === block.solids[0].own.lot)) continue;
+      proved++;
+      assert.ok(since >= 0 && (i - since) / 60 >= 2.5, `the block was called ${since < 0 ? 0 : ((i - since) / 60).toFixed(1)} s before the turn met it`);
+    }
+  }
+  assert.ok(proved >= 2, `found turns that end in a block to prove it on (${proved} of ${tried} tried)`);
+});
+
+test('along a street the call is honest: on wherever the next two seconds touch something, quiet on a pass that touches nothing', () => {
+  const state = quietSim();
+  const heli = state.heli;
+  heli.landed = false;
+  const turn = world.streets.turnAt(odesa.x, odesa.z);
+  const u0 = Math.round(gridU(turn, odesa.x, odesa.z) / BLOCK_M), v0 = gridV(turn, odesa.x, odesa.z);
+  const speed = 17, look = Math.round(speed * SOLID.WARN_SLOW_S / 6);
+  for (const agl of [10, 20]) {
+    let points = 0, touching = 0, called = 0, nag = 0, due = 0, missed = 0;
+    for (let line = -4; line <= 4; line++) {
+      const row = [];
+      for (let d = -2000; d < 2000; d += 6) {
+        const u = (u0 + line) * BLOCK_M;
+        heli.x = worldX(turn, u, v0 + d); heli.z = worldZ(turn, u, v0 + d);
+        if (world.streets.turnAt(heli.x, heli.z) !== turn || map.isWater(heli.x, heli.z)) { row.push(null); continue; }
+        heli.yaw = (Math.atan2(worldX(turn, u, v0 + d + 1) - heli.x, -(worldZ(turn, u, v0 + d + 1) - heli.z)) + Math.PI * 2) % (Math.PI * 2);
+        heli.speed = speed; heli.yawRate = 0; heli.vs = 0; heli.pitch = -0.05; heli.roll = 0; heli.obstacle = '';
+        heli.agl = agl; heli.y = map.heightAt(heli.x, heli.z) + HELI.GEAR_HEIGHT_M + agl;
+        // (a street's trees are the ground assist's business: flown, not sampled, it is lifted over them)
+        const met = heliContact(state, map);
+        row.push([met.what !== 0 && !(met.solid && met.solid.own && met.solid.own.tree), obstacleAhead(state, map)]);
+      }
+      for (let i = 0; i + 9 < row.length; i++) {
+        if (!row[i] || row[i][0]) continue;
+        const next = row.slice(i + 1, i + 10);
+        if (next.some(p => !p)) continue;
+        points++;
+        const wall = !['', 'a tree', 'the trees'].includes(row[i][1]);
+        if (wall) called++;
+        // a wall touched within the look: the call is due. No wall touched for 54 m: a call of one is a nag
+        if (next.slice(0, look - 1).some(p => p[0])) { due++; if (!row[i][1]) missed++; }
+        if (wall && !next.some(p => p[0])) nag++;
+        if (next[0][0]) touching++;
+      }
+    }
+    assert.ok(points > 1500 && due > 30, `${agl} m: there are streets to fly along (${points} points, the call due at ${due})`);
+    // (the points are sampled at a height over the ground, which rises and falls a little under a level look:
+    // a chimney a hand's breadth into the blades at one point is a hand's breadth under them from the point before)
+    assert.ok(missed <= due * 0.08, `${agl} m: the call was missing at ${missed} of the ${due} points with something to touch in the next ${SOLID.WARN_SLOW_S} s`);
+    assert.ok(nag <= points * 0.06, `${agl} m: the call showed at ${nag} of ${points} points with nothing to touch for 54 m (${called} calls in all)`);
+  }
+});
+
+test('low over the fields the ground assist takes the trees for ground: hands off at the safe floor, a belt is hopped and nothing is called', () => {
+  const tree = findTree(mykolaiv.x, mykolaiv.z - 12000);
+  const { crown } = tree;
+  for (const speed of [15, 45, 75]) {
+    const state = quietSim();
+    // straight at the tree from a kilometre out, wheels at the safe floor
+    const heli = airborne(state, map, { x: crown.x, z: crown.z + 1000, agl: HELI.SAFE_FLOOR_M, yaw: 0, speed });
+    let least = Infinity, calls = 0;
+    const events = run(state, map, 1400 / speed, input => {
+      input.sy = heli.speed < speed ? 0.5 : 0.1;
+      if (Math.hypot(heli.x - crown.x, heli.z - crown.z) < crown.r + HELI.ROTOR_RADIUS_M) least = Math.min(least, heli.y - HELI.GEAR_HEIGHT_M - crown.y1);
+    });
+    calls = events.filter(e => e.type === 'radio' && /Obstacle/.test(e.text)).length;
+    assert.equal(heli.alive, true, `${speed} m/s: it is over the trees (${heli.causeWhat})`);
+    assert.equal(heli.hp, HELI.HP, `${speed} m/s: and untouched`);
+    assert.ok(least > 1 && least < 12, `${speed} m/s: its wheels passed ${least.toFixed(1)} m over the tree`);
+    assert.equal(calls, 0, `${speed} m/s: nothing was called`);
+  }
 });
 
 test('a tree: brushing its crown slowly is a rotor strike that costs hull; at speed, or into its stem, it is a crash and the tree falls', () => {
   const tree = findTree(mykolaiv.x, mykolaiv.z - 12000);
   assert.ok(tree, 'found a tree standing alone');
   const { crown } = tree;
+  // (flown slowly and held down at its height: let alone, the ground assist would lift it over the tree)
   const fly = (speed, y, offset = 0) => {
     const state = quietSim();
     const heli = airborne(state, map, { x: crown.x + offset, z: crown.z + 60, agl: 0, yaw: 0, speed });
     heli.y = y;
-    const events = run(state, map, 60 / Math.max(speed, 1) + 4, input => { input.sy = heli.speed < speed ? 0.3 : 0; });
+    const events = run(state, map, 60 / Math.max(speed, 1) + 4, input => { input.sy = heli.speed < speed ? 0.3 : 0; input.lift = heli.y > y ? -0.4 : 0; });
     return { state, heli, events };
   };
   // slowly, the blade tips through the side of the crown
@@ -119,8 +241,11 @@ test('a tree: brushing its crown slowly is a rotor strike that costs hull; at sp
   assert.ok(slow.events.some(e => e.type === 'radio' && /Rotor strike/.test(e.text) && e.urgent));
   assert.ok(slow.events.filter(e => e.type === 'hit').every(e => e.by === 'tree'));
   assert.equal(slow.state.felled.list.length, 0);
-  // fast: a crash, and the tree is felled
-  const fast = fly(40, crown.y1 - 1.2);
+  // fast: a crash, and the tree is felled (put there: flown at it, the ground assist would have it over the top)
+  const fast = { state: quietSim() };
+  fast.heli = airborne(fast.state, map, { x: crown.x, z: crown.z + crown.r + 6, agl: 0, yaw: 0, speed: 40 });
+  fast.heli.y = crown.y1 - 1.2;
+  run(fast.state, map, 0.2);
   assert.equal(fast.heli.alive, false);
   assert.equal(solidLine(fast.heli), 'You flew into a tree.');
   assert.equal(fast.state.felled.list.length, 1);

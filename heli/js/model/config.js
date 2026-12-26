@@ -336,9 +336,18 @@ export const SOLID = {
   ROOF_BOUNCE_MS: 3,             // and how fast the helicopter is thrown back up
   ROOF_LEAST_M: 3,               // a top narrower than twice this is not a roof (a chimney, an aerial)
   ROOF_BAND_M: 1.0,              // the wheels are "on" a roof within this of its top
-  WARN_S: 3,                     // an obstacle is called when the flight path meets it within this long
+  WARN_S: 3,                     // an obstacle on the way is called no later than this long before it is met,
+  WARN_MOST_S: 6,                // and as much earlier, up to this, as the pilot needs to get over it:
+  WARN_REACT_S: 1.3,             // this long to hear the call and pull, then the climb to its top
   WARN_SPARE_M: 1.5,             // with this much to spare round the helicopter
-  WARN_MIN_MS: 10,               // (not below this speed: hovering among things is the pilot's business)
+  WARN_SLOW_MS: 20,              // below this speed the pilot is among things on purpose: nothing to spare, and the
+  WARN_SLOW_S: 2,                // look is this long
+  WARN_MIN_MS: 10,               // (no call below this speed: hovering among things is the pilot's business)
+  WARN_CHORD_RAD: 0.3,           // in a turn the way is looked along as chords of the arc, each no more of a turn than this
+  FLOOR_LOOK_S: 3.6,             // the ground assist takes the tops of the trees this far ahead for ground,
+  OVER_TREES_M: 3,               // and keeps the wheels this far over them,
+  TREE_CLIMB_MS: 6,              // counting on no more climb than this to get there (it has far more: a tree is a cliff)
+  TREE_BEHIND_M: 3,              // a tree is called when the assist is this far short of the climb it takes
   WARN_EVERY_S: 0.1,             // how often the path is looked along
   WARN_AGAIN_S: 5,               // the call for a thing that stays ahead is not repeated sooner than this
   WARN_NEW_S: 1,                 // and a new thing is not called sooner than this after the last call

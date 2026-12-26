@@ -2,7 +2,8 @@
 // the verdict when it meets a wall, a stem, leaves or a roof, what is left of the thing that was hit (a burnt-out
 // lot, a felled tree, a landmark's damage), and the look along the flight path that calls an obstacle. Pure: every
 // answer comes from the state and the map, never from what has been drawn.
-import { HELI, SOLID } from './config.js';
+import { HELI, SOLID, FLIGHT } from './config.js';
+import { clamp } from './rng.js';
 import { worldOf, lotKey, TALLEST_M } from './world.js';
 import { RUIN_SHARE } from './town-hull.js';
 import { ballTouches, discTouches, planDistance, holds, HARD, CROWN } from './solids.js';
@@ -17,6 +18,7 @@ export const ROTOR_UP_M = 1.82;       // the disc's middle over heli.y
 export const ROTOR_HALF_THICK_M = 0.3;
 const BELLY_M = 1.5;                  // the fuselage's underside under heli.y
 const HIGH_AGL_M = 95, HIGH_SLACK_M = 20;   // above this over the ground (less the slack, for ground that rises) no roof or tree is in question
+const BODY_HALF_M = 1.6;              // half the fuselage's width, at its widest
 const REACH_M = 13;                   // nothing of the helicopter is further than this from heli.x, heli.z
 const found = [];
 
@@ -293,45 +295,112 @@ function sweeps(s, ax, az, bx, bz, wide) {
 }
 const sweep = { in: 0, out: 0 };
 
+const NO_FLOOR = -1e6;
 /**
- * What the helicopter meets within SOLID.WARN_S if it flies on as it flies now (its heading, its speed, its climb):
- * the name of the thing ('a nine-storey block', 'a tree', 'the trees'), or '' when the way is clear. The whole
- * helicopter is swept along the way: the width of its rotor, from its belly to its blades, with a little to spare.
+ * What lookAhead found: `what` is the thing to call ('a nine-storey block', '' when the way is clear), `floor` the
+ * height (world metres) the tops of the trees ahead ask of the ground assist now, NO_FLOOR when there are none.
  */
-export function obstacleAhead(state, map) {
+export const ahead = { what: '', floor: NO_FLOOR };
+const CLIMB_LAG_S = 1 / HELI.CLIMB_RESPONSE_PER_S;
+const way = { x: new Float64Array(8), z: new Float64Array(8) };
+
+/**
+ * The look along the way the helicopter is flying: its speed, its climb and its turn held as they are. The whole
+ * helicopter is swept along that way, an arc when it is turning (as chords short enough to stay inside the arc's
+ * own width): the width of its rotor, from its belly to its blades.
+ *
+ * A wall, a mast or a span is called (ahead.what names it) when it is nearer in time than the pilot needs to get
+ * over it: a moment to react, and the climb to its top at the helicopter's best rate; never later than
+ * SOLID.WARN_S, never earlier than SOLID.WARN_MOST_S. Below SOLID.WARN_SLOW_MS the pilot is among things on
+ * purpose: the look is SOLID.WARN_SLOW_S long and has nothing to spare round the helicopter, so that a pass that
+ * touches nothing is a quiet one.
+ *
+ * Trees are the ground assist's business (flight.js): ahead.floor is the height their tops ask of it, counted on
+ * a climb of SOLID.TREE_CLIMB_MS. A tree is called only when the assist cannot have the helicopter over
+ * it in time, or has no engine to do it with.
+ */
+export function lookAhead(state, map) {
   const heli = state.heli;
+  ahead.what = ''; ahead.floor = NO_FLOOR;
   const speed = heli.speed;
-  if (speed < SOLID.WARN_MIN_MS) return '';
+  if (speed < 1) return ahead;
   const ground = map.heightAt(heli.x, heli.z);
-  if (heli.y - ground > TALLEST_M + 10 + Math.max(0, -heli.vs) * SOLID.WARN_S) return '';
+  const calls = speed >= SOLID.WARN_MIN_MS, slow = speed < SOLID.WARN_SLOW_MS;
+  const floorS = heli.engineOut ? 0 : SOLID.FLOOR_LOOK_S;
+  let horizon = Math.max(floorS, calls ? (slow ? SOLID.WARN_SLOW_S : SOLID.WARN_MOST_S) : 0);
+  if (horizon === 0) return ahead;
+  if (heli.y - ground > TALLEST_M + 10 + Math.max(0, -heli.vs) * horizon) return ahead;
+  // a turn is looked along for a quarter of a circle at most: beyond that it is anyone's guess
+  const turn = heli.yawRate;
+  if (Math.abs(turn) * horizon > Math.PI / 2) horizon = Math.max(Math.min(horizon, SOLID.WARN_S), Math.PI / 2 / Math.abs(turn));
   const world = worldOf(map);
-  const fx = Math.sin(heli.yaw), fz = -Math.cos(heli.yaw), reach = speed * SOLID.WARN_S;
-  const bx = heli.x + fx * reach, bz = heli.z + fz * reach, rise = heli.vs * SOLID.WARN_S;
-  const wide = HELI.ROTOR_RADIUS_M + SOLID.WARN_SPARE_M;
-  const lowest = heli.y + Math.min(0, rise);
-  if (lowest - ground > HIGH_AGL_M && world.topIn(state, (heli.x + bx) / 2, (heli.z + bz) / 2, reach / 2 + wide, lowest - ground - HIGH_SLACK_M) < lowest - 8) return '';
+  const reach = speed * horizon;
+  const spare = slow ? 0 : SOLID.WARN_SPARE_M, wide = HELI.ROTOR_RADIUS_M + spare;
+  // the way as chords: straight, or along the arc of the turn
+  const chords = Math.min(way.x.length - 1, Math.max(1, Math.ceil(Math.abs(turn) * horizon / SOLID.WARN_CHORD_RAD)));
+  for (let k = 0; k <= chords; k++) {
+    const t = horizon * k / chords, a = heli.yaw + turn * t;
+    if (Math.abs(turn) < 1e-3) {
+      way.x[k] = heli.x + Math.sin(heli.yaw) * speed * t; way.z[k] = heli.z - Math.cos(heli.yaw) * speed * t;
+    } else {
+      way.x[k] = heli.x - speed / turn * (Math.cos(a) - Math.cos(heli.yaw)); way.z[k] = heli.z - speed / turn * (Math.sin(a) - Math.sin(heli.yaw));
+    }
+  }
+  // (a thing that has been called stays called until the helicopter would clear it flying level: easing off the
+  // climb half way up must not find it again too late)
+  const vs = heli.obstacle ? Math.min(heli.vs, 0) : heli.vs;
+  const lowest = heli.y + Math.min(0, heli.vs * horizon);
+  if (lowest - ground > HIGH_AGL_M && world.topIn(state, (heli.x + way.x[chords]) / 2, (heli.z + way.z[chords]) / 2, reach / 2 + wide, lowest - ground - HIGH_SLACK_M) < lowest - 8) return ahead;
   // how far under and over its own height the helicopter reaches as it is tilted now (nose down, the nose is low
   // and the blades' front edge too; their back edge is high)
   const tilt = Math.sin(heli.pitch), lean = HELI.ROTOR_RADIUS_M * Math.max(Math.abs(tilt), Math.abs(Math.sin(heli.roll)));
   let under = ROTOR_HALF_THICK_M - ROTOR_UP_M + lean;
   for (let i = 0; i < BODY.length; i++) under = Math.max(under, BODY[i][2] - BODY[i][1] - BODY[i][0] * tilt);
-  under += SOLID.WARN_SPARE_M;
-  const over = ROTOR_UP_M + lean + SOLID.WARN_SPARE_M;
-  let what = '', first = 2;
-  world.near(state, (heli.x + bx) / 2, (heli.z + bz) / 2, reach / 2 + wide, found, true);
-  for (let i = 0; i < found.length; i++) {
-    const s = found[i];
-    if (!sweeps(s, heli.x, heli.z, bx, bz, wide)) continue;
-    const t0 = Math.max(0, sweep.in), t1 = Math.min(1, sweep.out);
-    if (t0 >= first) continue;
-    // the helicopter's heights while it is abreast of the thing, against the thing's
-    const y0 = heli.y + rise * t0, y1 = heli.y + rise * t1;
-    if (Math.min(y0, y1) - under > s.y1 || Math.max(y0, y1) + over < s.y0) continue;
-    first = t0;
-    what = s.what;
+  under += spare;
+  const over = ROTOR_UP_M + lean + spare;
+  // (the blades are wide and high, the fuselage narrow and low: a roof beside the way that the blades pass over is
+  // in the way only of a fuselage that is over it)
+  const bladesLow = ROTOR_UP_M - ROTOR_HALF_THICK_M - lean - spare, narrow = BODY_HALF_M + spare;
+  const climb = HELI.MAX_CLIMB_MS * (heli.hp >= FLIGHT.DAMAGED_HP ? 1 : FLIGHT.DAMAGED_SHARE + (1 - FLIGHT.DAMAGED_SHARE) * Math.max(0, heli.hp) / FLIGHT.DAMAGED_HP);
+  const give = SOLID.TREE_CLIMB_MS;
+  let first = Infinity;
+  for (let k = 0; k < chords; k++) {
+    const ax = way.x[k], az = way.z[k], bx = way.x[k + 1], bz = way.z[k + 1];
+    world.near(state, (ax + bx) / 2, (az + bz) / 2, Math.hypot(bx - ax, bz - az) / 2 + wide, found, true);
+    for (let i = 0; i < found.length; i++) {
+      const s = found[i];
+      if (!sweeps(s, ax, az, bx, bz, wide)) continue;
+      const abreast = k === 0 && sweep.in <= 0;
+      const tIn = horizon * (k + Math.max(0, sweep.in)) / chords, tOut = horizon * (k + Math.min(1, sweep.out)) / chords;
+      // the helicopter's heights while it is abreast of the thing, against the thing's
+      const yIn = heli.y + vs * tIn, yOut = heli.y + vs * tOut;
+      const low = Math.min(yIn, yOut) - under;
+      if (s.soft !== HARD) {
+        // (a stem stands under its crown: the crown speaks for the tree)
+        if (s.soft !== CROWN) continue;
+        // a tree's top is ground to the assist, unless the helicopter is already beside it and under its top
+        const wheels = s.y1 + SOLID.OVER_TREES_M + HELI.GEAR_HEIGHT_M;
+        if (tIn <= floorS && !(abreast && heli.y - BELLY_M < s.y1 - 1)) {
+          const asks = wheels - give * Math.max(0, tIn - SOLID.WARN_EVERY_S);
+          if (asks > ahead.floor) ahead.floor = asks;
+          // and it is called only when the assist is behind: more to climb than it counts on having time for
+          if (wheels - give * tIn - heli.y < SOLID.TREE_BEHIND_M) continue;
+        }
+        if (low > s.y1) continue;
+      } else if (low > s.y1 || Math.max(yIn, yOut) + over < s.y0) continue;
+      if (!calls || tIn >= first) continue;
+      if (s.y1 < Math.min(yIn, yOut) + bladesLow && !sweeps(s, ax, az, bx, bz, narrow)) continue;
+      const need = s.y1 - (yIn - under);
+      const time = slow ? SOLID.WARN_SLOW_S : clamp(SOLID.WARN_REACT_S + CLIMB_LAG_S + need / climb, SOLID.WARN_S, SOLID.WARN_MOST_S);
+      if (tIn > time) continue;
+      first = tIn;
+      ahead.what = s.what;
+    }
   }
-  return what;
+  return ahead;
 }
+/** What the helicopter is about to meet, as lookAhead finds it: the name of the thing, or ''. */
+export const obstacleAhead = (state, map) => lookAhead(state, map).what;
 
 /**
  * How high over the ground under it the helicopter must be to pass SOLID.AUTOLAND_OVER_M over everything that

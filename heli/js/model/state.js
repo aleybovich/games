@@ -42,7 +42,7 @@ export function newHeli() {
     //   canopy         how high the treetops stand over the ground under the helicopter, over a wood or beside
     //                  trees (0 in the open): air defence counts its floor from there.
     //   said, saidT    what the crew last called in words, and when (the tone sounds every time).
-    causeWhat: '', strikeT: 99, strikeDmg: 0, bumpT: 99, obstacle: '', lookT: 0, calledT: 99, canopy: 0, said: '', saidT: -99,
+    causeWhat: '', strikeT: 99, strikeDmg: 0, bumpT: 99, obstacle: '', lookT: 0, calledT: 99, canopy: 0, said: '', saidT: -99, treeFloor: -1e6,
   };
 }
 
