@@ -14,6 +14,27 @@ export const STYLE = {
 export const SINK_STEP = 4;
 /** A building's own number is one of this many whole numbers: every pixel of the building reads exactly the same one. */
 export const SEEDS = 1024;
+/** A town building's and a far box's colour carries that number in its green: green + SEED_STEP for each. */
+export const SEED_STEP = 4;
+/**
+ * A far box that stands for a block of flats carries the block's window grid in its blue, blue + GRID_STEP times
+ * farGrid(...), so that its windows are the near shape's, bay for bay; 0 is a box with windows laid on by its size.
+ */
+export const GRID_STEP = 4;
+const GRID_END = 64, GRID_BLANK = 512, GRID_TAR = 1024;
+const TAR_ROOF = [0.055, 0.055, 0.060];        // scenery-town.js TAR: the flat roof of a block of flats
+/**
+ * baysLong: bays on each long wall (1..63); baysEnd: on each end (1..7); blankEnds: the ends have no windows;
+ * tarRoof: the roof is flat and tarred, not the wall's colour darkened.
+ */
+export function farGrid(baysLong, baysEnd, blankEnds, tarRoof) {
+  return baysLong + GRID_END * baysEnd + (blankEnds ? GRID_BLANK : 0) + (tarRoof ? GRID_TAR : 0);
+}
+/** The far boxes start this far under the ground (scenery-plant.js puts them there; the shader counts storeys from the ground). */
+export const FAR_FOOT_M = 1;
+const NEAR_DRAWN_IN_M = 0.6;      // a building going down draws its walls in by this (more than a far box's inset, scenery-plant.js)
+const FAR_BAY_M = 3.1, FAR_STOREY_M = 2.9;     // the windows laid on a far box that has no grid of its own
+const FLATS_STOREY_M = 2.9;                    // and the storey of every kind of flats (model/town.js SPEC)
 
 /**
  * A number from 0 to 1 for a cell with whole-number coordinates and a whole-number salt, for any fragment shader
@@ -38,15 +59,28 @@ flat varying float vSeed;   // the building's own number: a whole number and a h
 
 /**
  * Vertex shader, before the instance's colour is used: `tint` is that colour, `sunk` (declared before this, 0) the
- * storeys under the ground.
+ * storeys under the ground, `grid` (declared before this, 0) a far box's window grid, `seed` the building's number.
  * A building with fewer storeys than its shape is the same shape stood lower; its windows are counted from the
  * ground all the same.
  */
 export const TOWN_VERTEX_TINT = /* glsl */`
   vec3 tint=instanceColor;
+#if defined(TOWN)||defined(SKYLINE)
+  // the building's own number, the same for its near shape and for its far box
+  float own=floor(tint.g/${SEED_STEP.toFixed(1)});
+  tint.g-=own*${SEED_STEP.toFixed(1)};
+  seed=(own+0.5)/${SEEDS.toFixed(1)};
+#endif
+#ifdef SKYLINE
+  grid=floor(tint.b/${GRID_STEP.toFixed(1)});
+  tint.b-=grid*${GRID_STEP.toFixed(1)};
+#endif
 #ifdef TOWN
   sunk=floor(tint.r/${SINK_STEP.toFixed(1)});
   tint.r-=sunk*${SINK_STEP.toFixed(1)};
+  // while it is pressed down (k: 1 at full height) a building is also drawn in a little: it stays inside its far
+  // box, which shows the same walls, and its roof's edge does not stand out of them on its way up or down
+  p.xz-=clamp(p.xz,-${NEAR_DRAWN_IN_M.toFixed(1)},${NEAR_DRAWN_IN_M.toFixed(1)})*(1.0-smoothstep(0.90,0.98,k));
 #endif
 `;
 
@@ -67,12 +101,29 @@ export const TOWN_VERTEX_BODY = /* glsl */`
     tile=mix(tile,vec3(0.080,0.190,0.130),step(0.93,s2));                        // green paint
     c*=tile;
   }
-  vUv.y-=sunk*step(-0.5,aUv.x);
+  // a building going under the horizon is pressed down (k): its windows stay where they are in the world and the
+  // roof comes down over them, so they are the same windows its far box shows behind it
+  if(aUv.x>-0.5)vUv.y=aUv.y*k-sunk;
 #endif
 #ifdef SKYLINE
-  // a far box has no windows of its own: they are laid over it by its size, 3.1 m a bay and 2.9 m a storey
   vec3 wide=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
-  vUv=vec2(mix(position.z*wide.z,position.x*wide.x,step(0.5,abs(normal.z)))/3.1+200.0,position.y*wide.y/2.9);
+  float up=position.y*k*wide.y-${FAR_FOOT_M.toFixed(1)};       // metres above the ground
+  float lengthways=step(0.5,abs(normal.z));                    // 1: one of the two long walls
+  if(grid>0.5){
+    // the box stands for a block of flats: the block's own bays, numbered from the same corner of each wall as
+    // scenery-geo.js numbers them (0 at the wall's left end, seen from outside)
+    float baysEnd=mod(floor(grid/${GRID_END.toFixed(1)}),${(GRID_BLANK / GRID_END).toFixed(1)});
+    float bays=mix(baysEnd,mod(grid,${GRID_END.toFixed(1)}),lengthways);
+    float across=mix(-position.z*normal.x,position.x*normal.z,lengthways);
+    vUv=vec2((across*0.5+0.5)*bays,up/${FLATS_STOREY_M.toFixed(1)});
+    vStyle=mix(mix(${STYLE.flats.toFixed(1)},${STYLE.blank.toFixed(1)},step(${(GRID_BLANK - 0.5).toFixed(1)},mod(grid,${GRID_TAR.toFixed(1)}))),${STYLE.flats.toFixed(1)},lengthways);
+    // a tarred roof where the building's own shape has just handed over; farther off, where a roof is a line a pixel
+    // high, the wall's colour darkened, which does not speckle the skyline
+    if(grid>${(GRID_TAR - 0.5).toFixed(1)}&&normal.y>0.5)c=mix(vec3(${TAR_ROOF.map(v => v.toFixed(3)).join(',')}),c,smoothstep(uFade.y,uFade.y*2.5,d));
+  }else{
+    // any other far box has no windows of its own: they are laid over it by its size
+    vUv=vec2(mix(position.z*wide.z,position.x*wide.x,lengthways)/${FAR_BAY_M.toFixed(1)}+200.0,up/${FAR_STOREY_M.toFixed(1)});
+  }
   // none on a roof, nor on what is slender both ways: a chimney, a dome, a mast
   if(normal.y>0.5||(min(wide.x,wide.z)<5.0&&max(wide.x,wide.z)<7.0))vUv=vec2(-1.0);
 #endif

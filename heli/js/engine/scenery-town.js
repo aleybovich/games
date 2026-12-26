@@ -4,7 +4,7 @@
 // balconies and doors are drawn by the wall shader (scenery-facade.js) from each face's style. Also here: the
 // plain box that stands in for a tall building far away, and the colours an instance can have.
 import { makeShape, lin, scaled, PLAIN, TINTED } from './scenery-geo.js';
-import { STYLE } from './scenery-facade.js';
+import { STYLE, farGrid } from './scenery-facade.js';
 import { KIND, KIND_COUNT, SPEC } from '../model/town.js';
 
 const FOOT_M = -3;
@@ -210,13 +210,28 @@ function oldCorner() {
 // ---- flats
 
 const STOREY_M = SPEC[KIND.slab].storeyM;
+// The flats are their far boxes with detail added (model/town.js SPEC far): the same walls, and the same bays of
+// windows, which the far box is told (farGridOf) so that no light changes when one form hands over to the other.
+const FLATS_BAY_M = { [KIND.khrush]: 3.2, [KIND.slab]: 3.1, [KIND.tower]: 19 / 6 };
+const FLATS_BLANK_ENDS = { [KIND.khrush]: true, [KIND.slab]: true, [KIND.tower]: false };
+const FLATS_TAR_ROOF = { [KIND.khrush]: false, [KIND.slab]: true, [KIND.tower]: true };
+const baysIn = (lengthM, bayM) => Math.max(1, Math.round(lengthM / bayM));     // as scenery-geo.js's box counts them
+
+/** The window grid a kind's first far box carries (scenery-facade.js farGrid), 0 for a kind that has none of its own. */
+export function farGridOf(kind) {
+  const bayM = FLATS_BAY_M[kind];
+  if (!bayM) return 0;
+  const [, , halfX, halfZ] = SPEC[kind].far[0];
+  return farGrid(baysIn(2 * halfX, bayM), baysIn(2 * halfZ, bayM), FLATS_BLANK_ENDS[kind], FLATS_TAR_ROOF[kind]);
+}
 
 /** A five-storey row of flats in brick or panels, under a low slate roof with its vents. */
 function khrush() {
   const shape = makeShape();
   const top = SPEC[KIND.khrush].storeys * STOREY_M;
+  const [, , hx, hz] = SPEC[KIND.khrush].far[0];
   shape.paint(STYLE.flats);
-  shape.box(-32, FOOT_M, -6, 32, top, 6, WHITE, { info: TINTED, noTop: true, windows: [3.2, STOREY_M], blankEnds: true, endStyle: STYLE.blank });
+  shape.box(-hx, FOOT_M, -hz, hx, top, hz, WHITE, { info: TINTED, noTop: true, windows: [FLATS_BAY_M[KIND.khrush], STOREY_M], blankEnds: true, endStyle: STYLE.blank });
   shape.paint(STYLE.plain);
   hip(shape, -32, 32, -6, 6, top, top + 1.8, 5, 0.6, SLATE, PLAIN);
   for (const x of [-24, -8, 8, 24]) shape.box(x - 0.5, top + 1.0, -0.5, x + 0.5, top + 2.7, 0.5, scaled(SLATE, 0.8));
@@ -227,8 +242,9 @@ function khrush() {
 function slab() {
   const shape = makeShape();
   const top = SPEC[KIND.slab].storeys * STOREY_M + 0.8;
+  const [, , hx, hz] = SPEC[KIND.slab].far[0];
   shape.paint(STYLE.flats);
-  shape.box(-33, FOOT_M, -6.2, 33, top, 6.2, WHITE, { info: TINTED, top: TAR, topInfo: PLAIN, windows: [3.1, STOREY_M], blankEnds: true, endStyle: STYLE.blank });
+  shape.box(-hx, FOOT_M, -hz, hx, top, hz, WHITE, { info: TINTED, top: TAR, topInfo: PLAIN, windows: [FLATS_BAY_M[KIND.slab], STOREY_M], blankEnds: true, endStyle: STYLE.blank });
   shape.paint(STYLE.plain);
   for (const x of [-22, 0, 22]) shape.box(x - 2.6, top, 0.8, x + 2.6, top + 2.7, 5.2, scaled(WHITE, 0.82), { info: TINTED, top: TAR, topInfo: PLAIN });
   shape.box(-13, top, -4, -9, top + 1.1, -2, scaled(TAR, 1.5));
@@ -239,14 +255,19 @@ function slab() {
   return shape.build();
 }
 
-/** A point block of sixteen storeys: a square plan with a bay front and back, the lift room and a mast on top. */
+/**
+ * A point block of sixteen storeys: a square plan with a bay front and back, the lift room and a mast on top.
+ * A bay is the middle four of the wall's six bays of windows brought forward, numbered as the wall numbers them.
+ */
 function tower() {
   const shape = makeShape();
   const storeys = SPEC[KIND.tower].storeys * STOREY_M, top = storeys + 0.8;
+  const [, , half] = SPEC[KIND.tower].far[0];
+  const bayM = FLATS_BAY_M[KIND.tower], bayHalf = half - bayM, out = SPEC[KIND.tower].halfZ;
   shape.paint(STYLE.flats);
-  shape.box(-9.5, FOOT_M, -9.5, 9.5, top, 9.5, WHITE, { info: TINTED, top: TAR, topInfo: PLAIN, windows: [3.17, STOREY_M] });
-  shape.box(-4.75, FOOT_M, -11, 4.75, storeys, -9.5, scaled(WHITE, 0.92), { info: TINTED, top: TAR, topInfo: PLAIN, windows: [3.17, STOREY_M], blank: { zp: true } });
-  shape.box(-4.75, FOOT_M, 9.5, 4.75, storeys, 11, scaled(WHITE, 0.92), { info: TINTED, top: TAR, topInfo: PLAIN, windows: [3.17, STOREY_M], blank: { zn: true } });
+  shape.box(-half, FOOT_M, -half, half, top, half, WHITE, { info: TINTED, top: TAR, topInfo: PLAIN, windows: [bayM, STOREY_M] });
+  shape.box(-bayHalf, FOOT_M, -out, bayHalf, storeys, -half, scaled(WHITE, 0.92), { info: TINTED, top: TAR, topInfo: PLAIN, windows: [bayM, STOREY_M, 1], blank: { zp: true, xp: true, xn: true } });
+  shape.box(-bayHalf, FOOT_M, half, bayHalf, storeys, out, scaled(WHITE, 0.92), { info: TINTED, top: TAR, topInfo: PLAIN, windows: [bayM, STOREY_M, 1], blank: { zn: true, xp: true, xn: true } });
   shape.paint(STYLE.plain);
   shape.box(-3, top, -3, 3, top + 3.2, 3, scaled(WHITE, 0.8), { info: TINTED, top: TAR, topInfo: PLAIN });
   shape.box(-1.2, top + 3.2, -1.2, 1.2, top + 4.4, 1.2, scaled(TAR, 1.4));

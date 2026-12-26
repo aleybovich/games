@@ -500,7 +500,18 @@ blended goes into it, so every pixel of a window, on every chip, gets the same n
 count of sunk storeys rides in the instance colour's red (`SINK_STEP` per storey) so the shader
 still counts window rows from the ground. Beyond the buildings' range the `skyline` layer draws
 the tall ones (and each street side of an old block) as plain boxes with the same wall pattern,
-one instanced box kind in tiles of 880 m. The buildings throw and take the sun's shadows; the
+one instanced box kind in tiles of 880 m. The hand-over is made so that nothing changes in it.
+A far box is 0.3 m smaller all round than its building and is full height (inside the building,
+out of sight) before the building starts to go down (`SKYLINE_FROM`/`SKYLINE_TO`, then
+`TOWN_FADE_FROM`, shares of the buildings' range), so no tower dips on the way. A building going
+down is pressed flat, not shrunk: its windows stay where they are in the world (`vUv.y` follows
+the pressing) and its walls draw in 0.6 m, inside the box. Both forms carry the building's own
+number in the instance colour's green (`SEED_STEP`), worked out from where it stands, and the box
+of a block of flats carries the block's window grid in its blue (`farGrid`: bays on a long wall,
+bays on an end, blank ends, tarred roof), so a block's box shows the block's own windows, bay
+for bay, and the same rooms are lit. The flats' shapes are built from the sizes of their far
+boxes (`SPEC.far`) and from the bay widths `farGridOf` reads, so the two cannot drift apart.
+The other kinds' boxes share only the number: their windows are laid on by size. The buildings throw and take the sun's shadows; the
 skyline's boxes are too far to throw any.
 
 Models (`models.js`) are built in code from a small toolkit, nose along −z. `makeModel(kind)`

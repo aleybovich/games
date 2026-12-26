@@ -32,6 +32,7 @@ void main(){
   vec3 c=aColor;
   float seed=0.0;
   float sunk=0.0;
+  float grid=0.0;
 #ifdef USE_INSTANCING
   vec3 origin=(modelMatrix*vec4(instanceMatrix[3].xyz,1.0)).xyz;
   float d=distance(origin.xz,EYE.xz);
