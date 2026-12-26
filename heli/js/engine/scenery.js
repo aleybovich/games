@@ -62,7 +62,7 @@ const RING_STEP_M = 12;               // the rings of trees are filled again whe
 const RING_TURN = 0.12;               // or the view has turned this far (radians)
 const VIEW_MARGIN = 0.30;             // a ring holds the trees within this (radians) of what the view shows to either side
 const ALL_ROUND_M = 30;               // and every tree this near, wherever the eye looks: a crown reaches into the view
-const SHADE_BACK = 0.9;               // a hull throws its tree's shadow from this share of its own width behind itself
+const SHADE_BACK = 0.14;              // a hull throws its tree's shadow from this share of the tree's width behind itself
 const TILE_TREES = 1600;              // no tile has more trees than this
 const TINT_SHARE = 0.5, TINT_LEAST = 0.82, TINT_MOST = 1.18;    // how much of a tree's own shade the designer's colours take
 const FAR_TONE = 1.0;                 // the far form's colour: the kind's mean leaf, times this

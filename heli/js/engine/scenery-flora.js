@@ -80,7 +80,7 @@ void main(){
 const DEPTH_VERTEX = /* glsl */`
 uniform vec4 uFade;
 uniform vec4 uFine;
-uniform vec2 uShade;       // x: each point is drawn this share of its own distance from the stem further from the sun; y: 1, the shape is whole however near the eye
+uniform vec2 uShade;       // x: the shape is drawn this share of its plant's width further from the sun; y: 1, the shape is whole however near the eye
 ${ENV_GLSL}
 void main(){
   vec3 p=position;
@@ -94,7 +94,7 @@ void main(){
   p.xz+=vec2(0.8,0.6)*gust*uFine.z*p.y*p.y;
   vec4 mv=modelViewMatrix*(instanceMatrix*vec4(p,1.0));
   // (the picture is drawn along the sun's rays: a point moved along them throws the same shadow on the ground)
-  mv.z-=uShade.x*length((instanceMatrix*vec4(p.x,0.0,p.z,0.0)).xz);
+  mv.z-=uShade.x*length(instanceMatrix[0].xyz);
   gl_Position=projectionMatrix*mv;
 }`;
 const DEPTH_FRAGMENT = 'void main(){gl_FragColor=vec4(1.0);}';
@@ -130,9 +130,9 @@ void main(){
  * A material for the designer's plants. options: { fade: [in0, in1, out0, out1] metres from the eye, fine: [from, to]
  * (the fine parts shrink away between these), swayM (a tree's), tone (x on the colours), ring (the plants are a
  * ring's: they thin toward its edge and bend in the wind) }. Its `userData.depth` draws the same plants into the
- * shadow picture; with shadeNear, whole even where `fade` has not yet let them grow in, and with shadeBack each
- * point that share of its distance from the stem further from the sun (a hull that throws the shadow of the tree
- * drawn round it must not shade that tree's sunny side).
+ * shadow picture; with shadeNear, whole even where `fade` has not yet let them grow in, and with shadeBack that
+ * share of the plant's width further from the sun: the same shadow on the ground, and a hull that throws the shadow
+ * of the tree drawn round it does not shade the leaves of that tree's sunny side that lie just inside it.
  */
 export function makeFloraMaterial(options = {}) {
   const fade = options.fade || [-2, -1, 1e8, 2e8], fine = options.fine || [1e8, 2e8];

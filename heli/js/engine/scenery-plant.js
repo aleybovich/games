@@ -130,7 +130,7 @@ export function createPlanter(map, streets) {
   function asPlain(batch, far) {
     for (let i = 0; i < batch.n; i++) {
       const kind = batch.kind[i], plain = PLAIN_OF[kind];
-      const h = batch.h[i] * TREE_TOP[kind] / PLAIN_TREE_TOP;
+      const h = batch.h[i] * TREE_TOP[kind] / PLAIN_TREE_TOP[plain];
       const wide = far ? batch.wide[i] * batch.h[i] * TREE_HALF_WIDTH[kind] / (h * PLAIN_HALF_WIDTH[plain]) : batch.wide[i] * batch.h[i] * TREE_REACH[kind] / (h * PLAIN_TREE_REACH[plain]);
       batch.kind[i] = plain; batch.h[i] = h; batch.wide[i] = wide; batch.deep[i] = wide;
     }

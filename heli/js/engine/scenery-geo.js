@@ -13,7 +13,8 @@ export const TREE_HALF_WIDTH = [0.13, 0.33, 0.37, 0.25];
 /** How far a plain crown's furthest leaf is from the stem, and where its crown begins, as shares of the height. */
 export const PLAIN_TREE_REACH = [0.14, 0.44, 0.46, 0.33];
 export const PLAIN_TREE_CROWN_FOOT = [0.14, 0.47, 0.33, 0.61];
-export const PLAIN_TREE_TOP = 1.03;   // and how far over its nominal height its top leaf stands
+/** How far over (or under) its nominal height each plain shape's top leaf stands. */
+export const PLAIN_TREE_TOP = [1.04, 1.015, 0.96, 1.0];
 
 /** A colour as the terrain shader writes it: display values squared. */
 export const lin = (r, g, b) => [r * r, g * g, b * b];

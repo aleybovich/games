@@ -218,8 +218,12 @@ test('Graphics is Auto for everyone who never chose, and old saves load', () => 
   const old = { sound: false, quality: 'low', threats: 'real', fuel: 'off', aim: 'light', invert: true, leftHand: true, hourOverride: -1 };
   const phone = load(old, true);
   assert.equal(phone.quality, 'auto');
-  assert.deepEqual({ ...phone, quality: 'low', v: undefined, perf: undefined }, { ...old, v: undefined, perf: undefined }, 'everything else is as it was saved');
+  assert.deepEqual({ ...phone, quality: 'low', v: undefined, perf: undefined, plants: undefined }, { ...old, v: undefined, perf: undefined, plants: undefined }, 'everything else is as it was saved');
   assert.equal(phone.perf, false);
+  // Plants came later: a save without it gets the detailed plants, a chosen one is kept, nonsense is the default
+  assert.equal(phone.plants, 'detailed');
+  assert.equal(load({ v: 2, plants: 'plain' }, true).plants, 'plain');
+  assert.equal(load({ v: 2, plants: 'lush' }, true).plants, 'detailed');
   assert.equal(phone.v, SETTINGS_VERSION);
   assert.equal(load({ ...old, quality: 'high' }, false).quality, 'auto');
   // the other one of the two could only be chosen: it is kept

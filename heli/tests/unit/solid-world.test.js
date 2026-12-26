@@ -245,7 +245,8 @@ test('leaves: what the simulation has over a point is a drawn crown over that po
     assert.ok(!/wood/.test(name) || leaves > 40, `${name}: there are leaves to look at (${leaves} of ${points} points)`);
     assert.deepEqual({ inAir, tooHigh, missed }, { inAir: 0, tooHigh: 0, missed: 0 }, `${name}: of ${leaves} points under leaves`);
   }
-  assert.ok(under > 500, `(${under} points under leaves in all)`);
+  // (the six kinds' crowns are narrower than the old shapes' were: fewer of the points fall under one)
+  assert.ok(under > 250, `(${under} points under leaves in all)`);
 });
 
 test('roads and railways are lanes: along the middle line no tree reaches the helicopter, low or high', () => {

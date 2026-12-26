@@ -105,10 +105,10 @@ test('the emitter draws what the designer counted: a body is the full plant less
 
 test('Plants set to Plain: the plain shape stood in for a tree has the tree\'s top and its crown\'s reach', () => {
   // scenery-plant.js: asPlain stands plain shape k for a tree of height h and reach r as (wide', h', wide') with
-  // h' = h / PLAIN_TREE_TOP and wide' = r / (h' * PLAIN_TREE_REACH[k]); the plain shape is one unit tall
+  // h' = h / PLAIN_TREE_TOP[k] and wide' = r / (h' * PLAIN_TREE_REACH[k]); the plain shape is one unit tall
   for (let plain = 0; plain < 4; plain++) {
     for (const fine of [false, true]) {
-      const h = 14, reachM = 5, tall = h / PLAIN_TREE_TOP, wide = reachM / (tall * PLAIN_TREE_REACH[plain]);
+      const h = 14, reachM = 5, tall = h / PLAIN_TREE_TOP[plain], wide = reachM / (tall * PLAIN_TREE_REACH[plain]);
       const { p } = cornersOf(treeGeometry(plain, fine));
       let top = 0, reach = 0, foot = Infinity;
       for (let i = 0; i < p.length; i += 3) {
