@@ -201,11 +201,19 @@ export function createBirdViews(options) {
     }
   }
 
+  /** A bird that is never shown, for sim.world.warmUp. */
+  function warmUpObjects() {
+    const mesh = addMesh(buildBird(POSES[0]), material, null, { name: 'wildlife:birds', cast: options.quality !== 'fast' });
+    const { matrices } = setInstances(mesh, new Float32Array(16), new Float32Array(4).fill(1), { fixed: true, bounds: NOWHERE }).instances;
+    writeInstance(matrices, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1);
+    return [mesh];
+  }
+
   function count() {
     return meshes.reduce((sum, mesh) => sum + mesh.birds, 0);
   }
 
-  return { add, remove, update, count };
+  return { add, remove, update, count, warmUpObjects };
 }
 
 /** Birds the view must be able to draw at once for the given caps (flocks of gulls, boat gulls, an eagle). */

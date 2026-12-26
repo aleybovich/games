@@ -53,7 +53,7 @@ function waterfallTexture(){
   g.fillStyle=edges;
   g.fillRect(0,0,W,H);
   const t=canvasTexture(c,{name:'waterfall'});
-  t.wrapV=BABYLON.Texture.WRAP_ADDRESSMODE;
+  t.wrapV=BABYLON.Texture.WRAP_ADDRESSMODE;t.vOffset=0.001;
   return t;
 }
 // The beam: bright at the lamp, gone at its far end (v runs along it).
@@ -193,7 +193,7 @@ function emitLandmarkParticles(dt){
 SIM.on('frame',emitLandmarkParticles);
 // Once per drawn frame: the streaks run down the waterfalls (one texture for all of them), the lights turn.
 function updateLandmarks(){
-  landmarkMats.fall.albedoTexture.vOffset=(SHADER_CLOCK.timeS*LANDMARK_FX.fallSpeedMs/LANDMARK_LOOK.fallUvM)%1;
+  landmarkMats.fall.albedoTexture.vOffset=(SHADER_CLOCK.timeS*LANDMARK_FX.fallSpeedMs/LANDMARK_LOOK.fallUvM)%1+0.001; // never 0: an unmoved texture has a shader program of its own
   updateBeacons();
 }
 SIM.on('render',updateLandmarks);

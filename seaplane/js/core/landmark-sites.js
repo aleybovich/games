@@ -3,7 +3,7 @@
    coast, a waterfall off a cliff into the fjord, a glacier tongue down a valley into the water, a shipwreck on a
    beach, an abandoned cannery on stilts, a hot spring on a hillside.
 
-   Pure search over a terrain height function: no BABYLON, no DOM, no globals. Like js/core/cabin-sites.js it runs on
+   Pure search over a terrain height function: no THREE, no DOM, no globals. Like js/core/cabin-sites.js it runs on
    the main thread, in the terrain worker (which gets it as source text, createLandmarkSearch.toString()) and in
    Node tests, so everything lives inside one factory and uses nothing from outside it.
 

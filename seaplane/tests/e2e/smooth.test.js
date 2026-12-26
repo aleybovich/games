@@ -114,7 +114,8 @@ function frameTimesToResolution() {
   const full = PIXEL_RATIO;
   const settled = feed(1000 / 60, 3);
   const slow = feed(30, 60);
-  const drawing = 1 / engine.getHardwareScalingLevel();
+  const drawing = engine.getRenderWidth() === Math.floor(innerWidth * renderPixelRatio) ? renderPixelRatio : engine.getRenderWidth() / innerWidth;
+  sizePicture(); // as the next frame does before it draws
   const reflection = WATER_MIRROR.texture.getRenderWidth();
   const expectedReflection = Math.round(canvas.width * 0.5);
   const back = feed(1000 / 60, 120);

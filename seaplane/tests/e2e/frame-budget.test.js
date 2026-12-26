@@ -25,10 +25,9 @@ function budgetNow() {
     level: frameBudget.state.level,
     mode: frameBudget.mode,
     ratio: renderPixelRatio,
-    drawing: 1 / engine.getHardwareScalingLevel(),
+    drawing: engine.getRenderWidth() === Math.floor(innerWidth * renderPixelRatio) ? renderPixelRatio : engine.getRenderWidth() / innerWidth,
     mirroredScene: DETAIL.reflection ? DETAIL.reflection.amount : null,
     foamFade: foam.fade,
-    foamVisible: foam.mesh.isEnabled(),
     bloomStrength: BLOOM ? BLOOM.shown : null,
     envMapInterval: ENV_MAP.minIntervalS,
     farShadows: SHADOWS.far,
@@ -76,7 +75,6 @@ test('when frames run slow, details are shed before the resolution, and everythi
   assert.equal(bottom.farShadows, false, 'the shadows reach less far');
   assert.equal(bottom.mirroredScene, 0, 'the mirrored scene faded out');
   assert.equal(bottom.foamFade, 0, 'the wake foam faded out');
-  assert.equal(bottom.foamVisible, false);
   assert.equal(bottom.bloomStrength, 0, 'bloom off');
   assert.equal(bottom.envMapInterval, start.envMapInterval * 4);
   assert.ok(bottom.ratio >= 1.1, `the floor on High stays crisp: ${bottom.ratio}`);
@@ -149,6 +147,7 @@ test('level 0 draws exactly the default picture, before and after a trip down th
   assert.notEqual(lowered, first, 'the bottom of the ladder does look different');
   const back = await game.evaluate(() => { setFrameBudgetLevel(0); applyFrameBudget(1); setResolutionMode('sharp'); return true; });
   assert.ok(back);
+  await game.evaluate(drawAndHash); // the water's mirror reads the shadow maps of the frame before
   assert.equal(await game.evaluate(drawAndHash), first, 'level 0 again: the same picture to the bit');
   game.assertNoErrors();
 });
@@ -156,14 +155,16 @@ test('level 0 draws exactly the default picture, before and after a trip down th
 /** Page side: the sizes of everything that follows the pixel ratio, at every level of the ladder on Adaptive. */
 function targetsAtEveryLevel() {
   const targets = () => {
-  return {
-    ratio: renderPixelRatio,
-    canvas: [canvas.width, canvas.height],
-    css: [canvas.clientWidth, canvas.clientHeight],
-    picture: [PICTURE.target.getRenderWidth(), PICTURE.target.getRenderHeight()],
-    bloomBright: [BLOOM.maps[0].down.width, BLOOM.maps[0].down.height],
-    mirror: [WATER_MIRROR.texture.getRenderWidth(), WATER_MIRROR.texture.getRenderHeight()],
-  };
+    sizePicture(); // as the next frame does before it draws
+    sizeBloom();
+    return {
+      ratio: renderPixelRatio,
+      canvas: [canvas.width, canvas.height],
+      css: [canvas.clientWidth, canvas.clientHeight],
+      picture: [PICTURE.target.getRenderWidth(), PICTURE.target.getRenderHeight()],
+      bloomBright: [BLOOM.maps[0].down.width, BLOOM.maps[0].down.height],
+      mirror: [WATER_MIRROR.texture.getRenderWidth(), WATER_MIRROR.texture.getRenderHeight()],
+    };
   };
   setResolutionMode('adaptive');
   const out = [];

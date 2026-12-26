@@ -23,7 +23,8 @@ function showStandIns(){
   for(const node of WARM_UP.waiting){
     if(node.isDisposed())continue;
     for(const mesh of meshesUnder(node)){mesh.alwaysSelectAsActiveMesh=true;mesh.standIn=true;}
-    scaleNode(node,WARM_UP.scale);placeNode(node,camera.position);node.setEnabled(true);
+    for(const child of node.getDescendants(false))child.setEnabled(true);
+    node.scaling.scaleInPlace(WARM_UP.scale);placeNode(node,camera.position);node.setEnabled(true);
     WARM_UP.shown.push(node);
   }
   WARM_UP.waiting.length=0;WARM_UP.frames=0;
@@ -37,3 +38,4 @@ function runWarmUp(){
   if(!WARM_UP.shown.length&&WARM_UP.waiting.length)showStandIns();
   return warmUpPending();
 }
+for(const system of [spray,foam,smoke,embers])addWarmUpObject(system.standIn());

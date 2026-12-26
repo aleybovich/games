@@ -72,7 +72,7 @@ class Particles{
     this.showLive();
   }
   // As many squares as there are live particles, none at all when there are none.
-  showLive(){this.mesh.forcedInstanceCount=this.n;this.mesh.isVisible=this.n>0;}
+  showLive(){this.mesh.forcedInstanceCount=this.n;this.mesh.isVisible=this.n>0&&this.fade>0;}
   // One particle of no size, for sim.world.warmUp: it goes through this system's own program.
   standIn(){
     const mesh=addMesh(PARTICLE_SHAPE,this.mesh.material,null,{name:'standIn'});mesh.inMirror=false;

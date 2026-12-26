@@ -1,5 +1,5 @@
 'use strict';
-/* js/core/dock-collision-model.js: the docks as solid things, pure logic (no DOM, no BABYLON, no sim; unit-tested in
+/* js/core/dock-collision-model.js: the docks as solid things, pure logic (no DOM, no THREE, no sim; unit-tested in
    Node). The volumes come from a dock's own layout (js/core/dock-model.js), whatever dock it is: a cabin's, the home
    dock, a supply-run dock. js/core/dock-collision.js keeps the built docks and finds the ones near the aircraft;
    physicsStep (js/core/physics.js) pushes the floats and the fuselage out of them and crashes a wing that hits one.
@@ -9,7 +9,7 @@
      pile's wet and dry lengths into one post. A solid is { kind: 'box', cx, cy, cz, hx, hy, hz, yaw, roll } (a box turned about z by
      roll, then about y by yaw, both about its centre, in the layout's space: a roof plane is rolled) or
      { kind: 'post', x, z, y0, y1, r }.
-   - dockSolidToWorld() places a solid with the dock's place and turn (the same turn as a node's rotation.y).
+   - dockSolidToWorld() places a solid with the dock's place and turn (the same turn as THREE's rotation.y).
    - dockProbeDepth() measures how deep a probe (an upright cylinder: a slice of a float, the cowling, the tail) is
      in a solid, and the way out (level: the dock pushes sideways, never up).
    - dockContactForce() is the contact itself: firm but soft, like a fender (a spring with damping that makes a bump
@@ -116,7 +116,7 @@ function dockSolidsBounds(solids){
   return {x:(x0+x1)/2,z:(z0+z1)/2,r:Math.hypot(x1-x0,z1-z0)/2};
 }
 
-/* Writes solid s of a dock placed at (px, py, pz) and turned by yaw (a node's rotation.y) into out, in world space:
+/* Writes solid s of a dock placed at (px, py, pz) and turned by yaw (THREE's rotation.y) into out, in world space:
    out { kind, cx, cy, cz, hx, hy, hz, cos, sin, rolled, cosRoll, sinRoll, r } (a post: cx, cz its axis, cy and hy its
    height, r its radius). */
 function dockSolidToWorld(s,px,py,pz,yaw,out){

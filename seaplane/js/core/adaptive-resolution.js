@@ -87,7 +87,7 @@ function applyFrameBudget(dt){
   if(far)setFarShadows(far.target!==0); // no fade: the shadows' far end is faint anyway
   // the reflection's amount is read where the mirror is drawn (postfx.js prepareWaterMirror)
   const foamD=DETAIL.wakeFoam;
-  if(foamD)foam.fade=foamD.amount;
+  if(foamD){foam.fade=foamD.amount;foam.showLive();}
   const bl=DETAIL.bloom;
   if(bl&&BLOOM)BLOOM.shown=BLOOM.strength*bl.amount;
 }

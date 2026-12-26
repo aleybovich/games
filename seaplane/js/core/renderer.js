@@ -13,6 +13,7 @@ const canvas=document.getElementById('gl');
      the nearest visible distance farther out (camera.minZ below) to keep far shores steady. */
 const engine=new BABYLON.Engine(canvas,false,{antialias:false,alpha:false,depth:false,stencil:false,powerPreference:'high-performance',
   useNDCHalfZRange:true,useLargeWorldRendering:true,useExactSrgbConversions:true,audioEngine:false,doNotHandleTouchAction:true},false);
+BABYLON.Effect.PersistentMode=true; // a shader program stays when the last thing drawn with it goes: it will be wanted again
 const DEPTH={reversed:engine.isNDCHalfZRange};
 engine.useReverseDepthBuffer=DEPTH.reversed;
 const CAPS=engine.getCaps();

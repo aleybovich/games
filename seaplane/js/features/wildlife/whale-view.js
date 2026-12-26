@@ -211,6 +211,7 @@ export function createWhaleViews(options) {
   /** A whale and its blow that are never shown, for sim.world.warmUp. */
   function warmUpObjects() {
     const view = createWhaleView('humpback', patterns.humpback);
+    view.blow.scaling.set(1, 2, 1); // taller than wide, as every blow is
     return [view.body, view.blow];
   }
 

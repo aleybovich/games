@@ -61,6 +61,7 @@ export { UniformBuffer } from '@babylonjs/core/Materials/uniformBuffer.js';
 export { ImageProcessingConfiguration } from '@babylonjs/core/Materials/imageProcessingConfiguration.js';
 export { ColorCurves } from '@babylonjs/core/Materials/colorCurves.js';
 export { ShaderStore } from '@babylonjs/core/Engines/shaderStore.js';
+export { Effect } from '@babylonjs/core/Materials/effect.js';
 export { EffectRenderer, EffectWrapper } from '@babylonjs/core/Materials/effectRenderer.js';
 export { Constants } from '@babylonjs/core/Engines/constants.js';
 
