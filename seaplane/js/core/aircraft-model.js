@@ -48,7 +48,7 @@ function naca(nPts,cut){const m=0.02,p=0.4,t=0.12;const up=[],lo=[];
 function canvasPair(w,h){const a=makeCanvas(w,h),b=makeCanvas(w,h);
   const ca=a.getContext('2d'),cb=b.getContext('2d');ca.fillStyle='#fff';ca.fillRect(0,0,w,h);cb.fillStyle='rgb(128,128,128)';cb.fillRect(0,0,w,h);return {a,b,ca,cb,w,h};}
 // Their textures: the colours, and the normals of the heights. du, dv: metres the texture spans on the surface.
-const PANEL_DEPTH_M=0.004;  // metres between black and white on a height canvas
+const PANEL_DEPTH_M=0.0025;  // metres between black and white on a height canvas
 function texturesOf(pair,du,dv){const anisotropy=Math.min(8,CAPS.maxAnisotropy||1);
   return {map:canvasTexture(pair.a,{anisotropy,name:'paint'}),normalMap:normalsFromHeights(pair.b,du,dv,PANEL_DEPTH_M,anisotropy)};}
 /* Cuts the windows out of a surface lofted with loftUV: the paint keeps what lies outside them, with a dark frame, the
@@ -324,7 +324,7 @@ function buildPlane(){
 
   // ---------- antennas, lights ----------
   rod(model,new Vec3(0,1.07,0.1),new Vec3(0,1.42,0.35),0.008,dark);
-  rod(model,new Vec3(0,1.08,0.9),new Vec3(0,2.12,5.30),0.004,dark); // the aerial wire to the fin
+  rod(model,new Vec3(0,1.08,0.9),new Vec3(0,2.12,5.30),0.0065,dark); // the aerial wire to the fin: thick enough to stay a line from the chase camera
   // a lamp: a small ball far brighter than white and the glow round it. base: the lamp's own colour
   const mkLightOn=(parent,p,c,size,wide)=>{const base=new BABYLON.Color3(...c);
     const m=placeNode(addMesh(Shape.ball(size,10,8),unlit({name:'lamp',color:base}),parent,{name:'lamp'}),p);
