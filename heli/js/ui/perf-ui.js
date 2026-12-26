@@ -8,6 +8,7 @@ import { el } from './dom.js';
 
 const EVERY_S = 0.5;
 const VERDICT_WORDS = ['measuring', 'holds', 'in between', 'too slow', 'far too slow'];
+const SCENERY = { low: 'light', high: 'full' };
 
 let box = null, wait = 0, shown = false;
 
@@ -17,18 +18,18 @@ const whole = value => String(Math.round(value));
 const upTo = value => (value >= GOVERNOR.HIST_MS - 1 ? `${GOVERNOR.HIST_MS - 1}+` : whole(value));
 
 function lines() {
-  const { ladder, governor, preference } = game.picture;
+  const picture = game.picture, { ladder, governor, preference } = picture;
   const stats = governor.stats;
   const state = governor.frozen ? 'held by hand' : VERDICT_WORDS[governor.verdict];
   const screen = governor.capMs > 0 ? `${capped(governor) ? 'capped ' : ''}${one(governor.capMs)} ms` : 'not timed';
   return [
     `${whole(stats.fps)} fps · ${one(stats.meanMs)} ms · work ${one(stats.workMs)} ms`,
     `50% ${upTo(stats.p50)} · 95% ${upTo(stats.p95)} · 99% ${upTo(stats.p99)} · max ${whole(stats.worstMs)} ms`,
-    `late ${whole(stats.lateShare * 100)}% · hitches ${stats.hitches} · ${state}`,
+    `long ${whole(stats.longShare * 100)}% · hitches ${stats.hitches} · ${state}`,
     `level ${governor.level + 1}/${ladder.length} ${preference} · changes ${governor.changes} · blanks ${governor.probes}`,
     levelWords(ladder[governor.level]),
     `budget ${one(budgetMs(governor))} ms · screen ${screen}`,
-    `${Math.round(innerWidth)}×${Math.round(innerHeight)} @${window.devicePixelRatio || 1} · built ${game.picture.build}`,
+    `${Math.round(innerWidth)}×${Math.round(innerHeight)} @${window.devicePixelRatio || 1} · ${SCENERY[picture.build]} scenery${picture.heavy ? ` (full: ${picture.heavy})` : ''}`,
   ].join('\n');
 }
 

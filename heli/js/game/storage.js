@@ -19,4 +19,7 @@ function memoryStorage() {
   };
 }
 
-export const storage = browserStorage() || memoryStorage();
+const browsers = browserStorage();
+export const storage = browsers || memoryStorage();
+/** False where nothing outlives the page: what is "saved" is gone when it starts again. */
+export const lasting = !!browsers;

@@ -116,13 +116,27 @@ const SETTINGS = [
   { key: 'leftHand', name: 'Buttons', note: 'Which thumb has the weapons. The other one climbs and descends.', touchOnly: true, choices: [[false, 'Right-handed'], [true, 'Left-handed']] },
   { key: 'perf', name: 'Frame rate read-out', note: 'Shows frames a second and what the picture is set to, small, on the flight screen. For telling us how the game runs on your device.', choices: [[false, 'Off'], [true, 'On']] },
 ];
-/** What the Graphics setting does, and the level of the picture in use right now (game/quality.js). */
+const SCENERY_WORDS = { low: 'light scenery', high: 'full scenery' };
+/**
+ * What the Graphics setting does, the level of the picture and the scenery in use right now, and what a change just
+ * made will only do at the next start (game/quality.js keeps game.picture).
+ */
 function graphicsNote() {
-  const words = 'Auto finds the sharpest picture this device draws smoothly, and keeps checking as you fly. High and Low hold it to the top or the bottom of the range.';
+  const words = 'Auto finds the sharpest picture this device draws smoothly, and keeps checking as you fly. '
+    + 'Low holds the light picture this game always had on a phone. '
+    + 'High holds the sharpest ones and builds the full scenery: three times the trees and houses, and they are drawn farther.';
   const picture = game.picture;
   if (!picture) return words;
   const step = picture.governor.level;
-  return `${words} Now: level ${step + 1} of ${picture.ladder.length} (${levelWords(picture.ladder[step])}).`;
+  const said = [words, `Now: level ${step + 1} of ${picture.ladder.length} (${levelWords(picture.ladder[step])}), ${SCENERY_WORDS[picture.build]}.`];
+  if (picture.next !== picture.build) {
+    said.push(picture.lasting
+      ? `The scenery changes at the next start: the ${SCENERY_WORDS[picture.next]} is built then.`
+      : 'The scenery stays as it is: this browser keeps nothing between starts here, so only the picture\'s level changes.');
+  }
+  if (picture.died) said.push('The full scenery did not finish loading last time, so Graphics is back on Auto.');
+  else if (picture.preference === 'auto' && picture.heavy === 'failed') said.push('The full scenery was too much for this device before, so Auto leaves it out. High brings it back.');
+  return said.join(' ');
 }
 const noteOf = setting => (typeof setting.note === 'function' ? setting.note() : setting.note);
 function settingRow(setting) {

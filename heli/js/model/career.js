@@ -38,7 +38,8 @@ export const totalKills = career => Object.values(career.kills).reduce((sum, n) 
 /**
  * Settings. Nothing that makes flying harder is forced on: each danger has its own switch (the repo's rule).
  *   quality     'auto' | 'high' | 'low'   auto: the game finds the level of the picture the device holds (model/governor.js);
- *                                         high and low keep it to the top or the bottom of the levels
+ *                                         low holds the light picture phones always had; high keeps to the top levels and
+ *                                         builds the full scenery (model/quality-levels.js: boundsFor, buildFor)
  *   perf        true: the frame rate read-out is shown
  *   threats     'off' | 'easy' | 'real'   enemy air defence and armed drones
  *   fuel        'off' | 'game' | 'real'   off: never runs out; game: three times life's burn; real: life's burn

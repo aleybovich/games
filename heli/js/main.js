@@ -1,8 +1,9 @@
 // Shahed Hunter: boot. Loads the map, builds the engine and the models behind a progress line, wires the screens
 // to the game, starts the loop.
-import { gfx, initGfx, IS_TOUCH } from './engine/gfx.js';
+import { gfx, initGfx, setPicture, withEveryPass, IS_TOUCH } from './engine/gfx.js';
 import { initTextures } from './engine/textures.js';
-import { initShadows } from './engine/shadow.js';
+import { initShadows, setShadows } from './engine/shadow.js';
+import { setCloudDetail } from './engine/clouds.js';
 import * as terrain from './engine/terrain.js';
 import { initSky } from './engine/sky.js';
 import { initScenery, setBases, setAssets, updateScenery } from './engine/scenery.js';
@@ -107,8 +108,17 @@ function rocketHint() {
 async function boot() {
   game.settings = loadSettings(storage, IS_TOUCH);
   game.career = loadCareer(storage);
-  // the ground's detail is a lever of the picture where terrain.js has it
-  try { initGfx($('#gl')); initQuality({ ground: terrain.setGroundDetail }); } catch (error) { console.error(error); showFatal(); return; }
+  try {
+    initGfx($('#gl'));
+    // how the picture starts, and with which scenery: decided (and written down) before anything is built
+    initQuality({
+      device: { ratio: gfx.deviceRatio, hdr: gfx.hdr, software: gfx.software, touch: IS_TOUCH, cores: navigator.hardwareConcurrency || 0, width: innerWidth, height: innerHeight },
+      // the levers of the picture, each by its name in model/quality-levels.js: LEVELS
+      levers: { picture: setPicture, shadows: setShadows, ground: terrain.setGroundDetail, clouds: setCloudDetail },
+      everyPass: withEveryPass,
+    });
+    gfx.quality = game.picture.build;
+  } catch (error) { console.error(error); showFatal(); return; }
   setLoading(0.02, 'Unfolding the map');
   let streets = null;
   try { ({ map: game.map, streets } = await loadMap()); } catch (error) { console.error(error); showFatal('The map could not be loaded. Check the connection and reload the page.'); return; }

@@ -1,31 +1,30 @@
-// The level of the picture: which one the game starts at, the governor that moves it while the game is flying, and
-// the one place that hands a level's levers to the engine (applyLevel). What a level is: model/quality-levels.js.
-// When it changes: model/governor.js.
-import { gfx, IS_TOUCH, setPicture, withEveryPass } from '../engine/gfx.js';
-import { setShadows } from '../engine/shadow.js';
-import { buildLadder, boundsFor, startStep, loadPicture, savePicture } from '../model/quality-levels.js';
-import { GOVERNOR, createGovernor, governorFrame, startFlight, resumeFlight, setBounds, forceLevel, barLevel } from '../model/governor.js';
+// The level of the picture and the scenery: how the game starts (model/quality-levels.js: planStart), the governor
+// that moves the level while the game is flying (model/governor.js), what is remembered between sessions, and the
+// one place that hands a level's levers to the engine (applyLevel). It knows the engine only by the functions
+// main.js hands it, so all of it runs in a test without a renderer.
+import {
+  OPTIONAL_LEVERS, HEAVY_FLOOR_ID, buildLadder, boundsFor, stepFrom, buildFor, planStart, loadPicture, savePicture, keepLevel,
+} from '../model/quality-levels.js';
+import { GOVERNOR, VERDICT, createGovernor, governorFrame, startFlight, resumeFlight, setBounds, forceLevel, barLevel, capped } from '../model/governor.js';
+import { saveSettings } from '../model/career.js';
 import { game, flying } from './state.js';
-import { storage } from './storage.js';
+import { storage as gameStorage, lasting as gameStorageLasts } from './storage.js';
 
 const WARM_SHADOWS = { mapSize: 512, rangeM: 360, soft: false };    // for the one frame that compiles the shadow pass
 const WORK_SMOOTH = 0.1;              // the read-out's "work" is an average over about ten frames
+const HELD_MS = 30000;                // the full scenery has held when the picture has flown this long with it, at its floor or over
 
-// levers that live in modules which may not have them (yet): each is a function, or null
-const levers = { ground: null };
+let device = null;                    // what the device says about itself (model/quality-levels.js: firstGuess)
+let levers = null;                    // the engine's: { picture, shadows, and each of OPTIONAL_LEVERS there is }
+let everyPass = null;                 // gfx.js: withEveryPass
+let storage = gameStorage;
+let lasting = gameStorageLasts;        // false: what is written is gone when the page starts again
 let ladder = null, governor = null;
+let record = null;                    // what is kept between sessions (model/quality-levels.js: loadPicture)
 let engineBuilt = false;              // the ground and the shadows exist: their levers may be moved
 let flownSim = null, wasFlying = false;
-let kept = -1, keptCeiling = false;   // what was last written to storage
-
-/** What the device says about itself without being measured (model/quality-levels.js: firstGuess). */
-function hints() {
-  const nav = typeof navigator !== 'undefined' ? navigator : {};
-  return {
-    touch: IS_TOUCH, cores: nav.hardwareConcurrency || 0, memoryGb: nav.deviceMemory || 0,
-    hdr: gfx.hdr, software: gfx.software, width: innerWidth, height: innerHeight,
-  };
-}
+let kept = -1, keptCeiling = false;   // the level last written into the record
+let away = false;                     // the page is hidden, and the full scenery's "trying" has been taken back meanwhile
 
 /**
  * The one place a level reaches the engine: every lever, every time, whoever asked (the governor, the player's
@@ -33,40 +32,111 @@ function hints() {
  */
 export function applyLevel() {
   const level = ladder[governor.level];
-  setPicture(level);
+  levers.picture(level);
   if (!engineBuilt) return;
-  setShadows(level.shadows);
-  if (levers.ground) levers.ground(level.ground);
+  levers.shadows(level.shadows);
+  for (const name of OPTIONAL_LEVERS) if (levers[name]) levers[name](level[name]);
 }
 
-function keep() {
-  const ceiling = governor.settled < governor.max && governor.fails[governor.settled + 1] > 0;
-  if (governor.frozen || (governor.settled === kept && ceiling === keptCeiling)) return;
-  kept = governor.settled;
-  keptCeiling = ceiling;
-  savePicture(storage, ladder, game.picture.preference, kept, ceiling);
+const write = () => savePicture(storage, record);
+
+/**
+ * What the full scenery has shown, written down as soon as it is known. Under Auto it has failed when the picture
+ * cannot hold its floor with it (a screen held to 30 says nothing either way); it has held after half a minute of
+ * judged flying at the floor or over, with the last second not failing.
+ */
+function keepScenery() {
+  const picture = game.picture;
+  if (picture.build !== 'high' || governor.frozen) return;
+  const floor = picture.preference === 'auto' ? stepFrom(ladder, HEAVY_FLOOR_ID) : governor.min;
+  let heavy = record.heavy;
+  if (picture.preference === 'auto' && governor.settled < floor && !capped(governor)) heavy = 'failed';
+  else if (heavy === 'trying' && governor.clockMs >= HELD_MS && governor.settled >= floor && governor.verdict !== VERDICT.FAIL && governor.verdict !== VERDICT.BAD) heavy = 'held';
+  if (heavy === record.heavy) return;
+  record.heavy = heavy;
+  picture.heavy = heavy;
+  picture.next = buildFor(picture.preference, device, heavy);
+  write();
 }
 
 /**
- * Right after the renderer is made: works out the levels this device has, picks the one to start at (last time's,
- * or a guess from what the device says about itself) and sets the picture's own levers. `found` holds the levers
- * of other modules where they exist: { ground: terrain.js's setGroundDetail }.
+ * The level settled on, kept for the scenery it was settled with. Not where the player holds one level (Low), and
+ * not while the scenery is not the one the setting means (it changes at the next start): neither says what the
+ * device holds.
  */
-export function initQuality(found = {}) {
-  levers.ground = typeof found.ground === 'function' ? found.ground : null;
-  ladder = buildLadder({ ratio: gfx.deviceRatio, hdr: gfx.hdr, groundLever: !!levers.ground });
-  const preference = game.settings.quality;
-  const saved = loadPicture(storage);
-  const step = startStep(ladder, preference, hints(), saved);
-  const { min, max } = boundsFor(ladder, preference);
-  governor = createGovernor({ levels: ladder.length, level: step, min, max });
+function keepSettled() {
+  const picture = game.picture;
+  if (governor.frozen || governor.min === governor.max || picture.build !== picture.next) return;
+  const ceiling = governor.settled < governor.max && governor.fails[governor.settled + 1] > 0;
+  if (governor.settled === kept && ceiling === keptCeiling) return;
+  kept = governor.settled;
+  keptCeiling = ceiling;
+  keepLevel(record, ladder, picture.build, kept, ceiling);
+  write();
+}
+
+/**
+ * The page is hidden (another app, the tab closed, the page started again): it is leaving in good order, so a full
+ * scenery that has not yet held is not left marked as being tried. A page that is killed never gets here, and its
+ * mark is what the next start finds.
+ */
+export function pageHidden() {
+  if (!record || record.heavy !== 'trying') return;
+  away = true;
+  record.heavy = '';
+  write();
+}
+/** And it is back. */
+export function pageShown() {
+  if (!away) return;
+  away = false;
+  if (record.heavy !== '') return;
+  record.heavy = 'trying';
+  write();
+}
+
+/**
+ * Right after the renderer is made, before anything is built: works out the levels this device has, how the game
+ * starts (model/quality-levels.js: planStart) and sets the picture's own levers.
+ *   found.device     { ratio, hdr, software, touch, cores, width, height }
+ *   found.levers     { picture: gfx.js's setPicture, shadows: shadow.js's setShadows, and the optional ones by name
+ *                    where their module has them (ground: terrain.js's setGroundDetail) }
+ *   found.everyPass  gfx.js's withEveryPass
+ *   found.storage    where to remember, and found.lasting, whether that outlives the page (the game's own unless a
+ *                    test says otherwise)
+ * Afterwards game.picture says what was decided; game.picture.build is the scenery to build.
+ */
+export function initQuality(found) {
+  device = found.device;
+  levers = found.levers;
+  everyPass = found.everyPass;
+  storage = found.storage || gameStorage;
+  lasting = found.storage ? found.lasting !== false : gameStorageLasts;
+  engineBuilt = false; flownSim = null; wasFlying = false; away = false;
+  ladder = buildLadder({ ratio: device.ratio, hdr: device.hdr, levers: OPTIONAL_LEVERS.filter(name => typeof levers[name] === 'function') });
+  record = loadPicture(storage);
+  const plan = planStart(ladder, game.settings.quality, device, record);
+  if (plan.preference !== game.settings.quality) {
+    // High led to a page that was killed: the setting itself goes back to Auto, or the next start would do it again
+    game.settings.quality = plan.preference;
+    saveSettings(storage, game.settings);
+  }
+  // what is known of the full scenery is written down before it is built: if building it kills the page, the next
+  // start knows
+  if (plan.heavy !== (record.heavy || '')) { record.heavy = plan.heavy; write(); }
+  const { min, max } = boundsFor(ladder, plan.preference);
+  governor = createGovernor({ levels: ladder.length, level: plan.step, min, max });
   // the level over last time's was tried then and failed: it waits a while before it is tried again
-  if (saved && saved.ceiling && saved.step === step) barLevel(governor, step + 1, GOVERNOR.RETRY_MS * 2);
-  kept = step;
-  keptCeiling = !!(saved && saved.ceiling);
-  // the ground's grid and the trees are built once, for the level the game starts at
-  gfx.quality = ladder[step].build;
-  game.picture = { ladder, governor, preference, build: gfx.quality };
+  if (plan.bar) barLevel(governor, plan.step + 1, GOVERNOR.RETRY_MS * 2);
+  kept = -1; keptCeiling = false;
+  game.picture = {
+    ladder, governor, preference: plan.preference,
+    build: plan.build,                // the scenery that is built: 'low' the light one, 'high' the full one
+    next: plan.build,                 // the scenery the setting means: what the next start builds
+    heavy: plan.heavy,                // what is known of the full scenery here: '', 'trying', 'held', 'failed'
+    died: plan.died,                  // the last page was killed with the full scenery
+    lasting,                          // false: settings are forgotten when the page starts again
+  };
   applyLevel();
 }
 
@@ -78,19 +148,29 @@ export function initQuality(found = {}) {
 export function warmLevels(draw) {
   engineBuilt = true;
   applyLevel();
-  if (ladder[governor.level].shadows.mapSize === 0) setShadows(WARM_SHADOWS);
-  withEveryPass(draw);
+  if (ladder[governor.level].shadows.mapSize === 0) levers.shadows(WARM_SHADOWS);
+  everyPass(draw);
   applyLevel();
 }
 
-/** The player's Graphics setting changed in flight: the governor keeps to the new range from now on. */
-export function setPreference(preference) {
+/**
+ * The player's Graphics setting changed. Returns 'restart' when the page should start again to build the scenery
+ * the setting means (only where `canRestart`: on the title, with a page that can), else 'now': the governor keeps
+ * to the new range from this frame on, and the scenery, where it differs, changes at the next start.
+ * Where nothing outlives the page (a private window, a frame that is refused storage) it never asks for a new
+ * start: the page would come back having forgotten the setting. The levels change at once, and the scenery stays.
+ */
+export function setPreference(preference, canRestart = false) {
+  const picture = game.picture;
+  picture.preference = preference;
+  picture.next = buildFor(preference, device, record.heavy);
+  if (canRestart && lasting && picture.next !== picture.build) return 'restart';
   const { min, max } = boundsFor(ladder, preference);
-  game.picture.preference = preference;
   setBounds(governor, min, max);
   applyLevel();
   kept = -1;
-  keep();
+  keepSettled();
+  return 'now';
 }
 
 /** Holds one step of the ladder whatever the frame rate (tests, and looking at a level); a negative step lets go. */
@@ -124,6 +204,13 @@ export function paceFrame(elapsedMs, workMs) {
   const stats = governor.stats;
   stats.workMs += (workMs - stats.workMs) * WORK_SMOOTH;
   if (governorFrame(governor, elapsedMs, busy(game.sim)) !== 0) applyLevel();
-  keep();
+  keepScenery();
+  keepSettled();
   return governor.blank;
+}
+
+if (typeof document !== 'undefined' && typeof addEventListener === 'function') {
+  document.addEventListener('visibilitychange', () => (document.visibilityState === 'hidden' ? pageHidden() : pageShown()));
+  addEventListener('pagehide', pageHidden);
+  addEventListener('pageshow', pageShown);
 }
