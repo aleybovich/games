@@ -77,7 +77,7 @@ test('beside a button is within a few px of it; the open view is not', () => {
   }
   assert.ok(!besideButton(PHONE, PHONE.liftUp.x + PHONE.liftUp.w / 2, PHONE.liftUp.y - GLASS.BESIDE_PX - 2, ['ctx']));
   assert.ok(!besideButton(PHONE, 201, 350) && !besideButton(PHONE, 60, 420));
-  assert.ok(!besideButton(flightLayout({ W: 1280, H: 720 }), 1200, 650), 'no buttons there on a desktop');
+  assert.ok(!besideButton(flightLayout({ W: 1280, H: 720 }), 1200, 650, ['ctx']), 'no buttons there on a desktop');
   assert.ok(!besideButton(null, 10, 10));
 });
 

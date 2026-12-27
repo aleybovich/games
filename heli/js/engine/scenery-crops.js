@@ -35,7 +35,7 @@ const BUCKETS = 64;
 // ---- the lumps: each at the designer's own size, metres, so the same stretch fits both forms
 
 /** Lists for meshGeometry from triangles: each { p: three points, c: a colour or one for each corner, up: how much the light sees it as level ground, both }. */
-function lump(triangles) {
+export function lump(triangles) {
   const corners = [];
   for (const { p, c, up = 0.7, both = false } of triangles) {
     const [a, b, d] = p;
@@ -95,7 +95,7 @@ function cornLump() {
 /** A metre of drilled wheat along x: a ragged crest of ears, light on top, the straw darker down both sides. */
 function wheatLump() {
   const crest = [[-0.66, 0.60, 0.16], [-0.30, 1.00, -0.13], [0.12, 0.66, 0.15], [0.56, 0.95, -0.10]], list = [];
-  const ear = [0xe2bb66, 0xc4973f, 0xd9af58], straw = 0x9c7c3a, side = 0.45, low = 0.46;
+  const ear = [0xdcae4c, 0xbd8d34, 0xd2a344], straw = 0x94722f, side = 0.45, low = 0.46;
   for (let k = 0; k < 3; k++) {
     const a = crest[k], b = crest[k + 1], c = ear[k];
     const p = [a[0], low, side], q = [b[0], low, side], r = [a[0], low, -side], t = [b[0], low, -side];
@@ -132,7 +132,7 @@ function flowerLump(petals, height, bloomM) {
 }
 
 /**
- * createCropScenery({ scene, map, planter, makePool, acquire, rangeM, wholeM, view }) -> { pools, fill, update, setOn, range, stats }.
+ * createCropScenery({ scene, map, planter, makePool, acquire, rangeM, wholeM, view }) -> { crops, pools, fill, update, setOn, range, stats }.
  * makePool, acquire: scenery.js's pools of meshes, whose tiles the lumps stand in; rangeM: how far lumps are drawn, wholeM: and the designer's plants;
  * view: which way the eye looks and how wide (scenery.js: lookRound), for the ring: stale() when that has changed.
  */
@@ -259,5 +259,5 @@ export function createCropScenery({ scene, map, planter, makePool, acquire, send
     updateRing(ring, x, ground, z);
     return reach;
   }
-  return { pools, fill, update, ring, stats, setOn(next) { on = next; if (!on) switchRing(ring, false); }, stale() { ring.stale = true; } };
+  return { crops, pools, fill, update, ring, stats, setOn(next) { on = next; if (!on) switchRing(ring, false); }, stale() { ring.stale = true; } };
 }

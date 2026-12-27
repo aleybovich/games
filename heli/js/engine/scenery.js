@@ -30,6 +30,7 @@ import { drawSite } from './scenery-sites.js';
 import { shadowArea, shadesArea } from './shadow.js';
 import { makeFloraMaterial, treeGeometries, treeHulls, crownLump, treeSlot, treeVariant, makeRing, updateRing, switchRing } from './scenery-flora.js';
 import { createCropScenery, CROP_TILE_M } from './scenery-crops.js';
+import { createCanopyScenery } from './scenery-canopy.js';
 import { setGroundCropRange, setGroundPlants } from './terrain.js';
 import { TREE_KINDS as FLORA_KINDS, TREE_HALF_WIDTH as FLORA_HALF_WIDTH, TREE_LEAF_COLOUR } from '../model/trees.js';
 
@@ -42,10 +43,11 @@ import { TREE_KINDS as FLORA_KINDS, TREE_HALF_WIDTH as FLORA_HALF_WIDTH, TREE_LE
 // modelsM: the town's buildings are the owner's models this near (scenery-near.js), or as near as MODELS_NEAR_M with
 // Settings > Detail distance: Near (setDetailDistance); beyond, each is a plain body in the same colours as far as bodiesM, and the tall and the big ones as far as skylineM. townM: with Buildings: Plain,
 // their plain shapes are drawn this near.
-// cropM: a field's plants are drawn this near the eye, wholeM: and this near as the designer has them (scenery-crops.js).
+// cropM: a field's plants are drawn this near the eye, wholeM: and this near as the designer has them (scenery-crops.js);
+// canopyM: and out to here a field of a tall crop stands as a surface at its height (scenery-canopy.js).
 const QUALITY = {
-  high: { closeM: 190, nearM: 900, farM: 3000, townM: 1200, modelsM: 1200, bodiesM: 1900, skylineM: 5200, farWoodStepM: 28, spareM: 0, fineM: 110, bodyM: 400, clumpStepM: 26, cropM: 120, wholeM: 36 },
-  low: { closeM: 0, nearM: 500, farM: 1600, townM: 700, modelsM: 700, bodiesM: 1200, skylineM: 2600, farWoodStepM: 38, spareM: 250, fineM: 80, bodyM: 250, clumpStepM: 27, cropM: 90, wholeM: 29 },
+  high: { closeM: 190, nearM: 900, farM: 3000, townM: 1200, modelsM: 1200, bodiesM: 1900, skylineM: 5200, farWoodStepM: 28, spareM: 0, fineM: 110, bodyM: 400, clumpStepM: 26, cropM: 120, wholeM: 36, canopyM: 1500 },
+  low: { closeM: 0, nearM: 500, farM: 1600, townM: 700, modelsM: 700, bodiesM: 1200, skylineM: 2600, farWoodStepM: 38, spareM: 250, fineM: 80, bodyM: 250, clumpStepM: 27, cropM: 90, wholeM: 29, canopyM: 900 },
 };
 const MODELS_NEAR_M = 250;             // Settings > Detail distance: Near
 const FADE_FROM = 0.85;               // a layer's things shrink away over the last 15% of its range
@@ -93,6 +95,7 @@ let map = null, planter = null, spec = null, batch = null;
 let floraOn = true;                   // Plants: Detailed (the designer's trees) or Plain (the game's own)
 let treeLayers = null, plainLayers = null, floraLayers = null;      // the tree layers in use, and each set once it has been built
 let bodyRing = null, fineRing = null;  // the designer's trees round the eye: their bodies, and nearer the fine parts of the same trees
+let canopy = null;
 let crops = null, cropLayer = null;   // the plants of the fields, and the layer their tiles are in
 let farDetail = true;                 // Detail distance: Far (as far as spec.modelsM) or Near
 let detailed = true;                  // town buildings as the owner's models (false: as the plain shapes)
@@ -482,6 +485,8 @@ function useTrees() {
     crops = createCropScenery({ scene: gfx.scene, map, planter, makePool, acquire, sendFilled, rangeM: spec.cropM, wholeM: spec.wholeM, view });
     cropLayer = makeLayer('crops', CROP_TILE_M, spec.cropM, crops.pools, crops.fill, false, false, CROP_AHEAD_M, CROP_KEEP_M);
   }
+  if (crops && !canopy) canopy = createCanopyScenery({ scene: gfx.scene, map, crops: crops.crops, rangeM: spec.canopyM });
+  if (canopy) canopy.setOn(floraOn);
   if (cropLayer) {
     const at = layers.indexOf(cropLayer);
     if (floraOn && at < 0) layers.push(cropLayer);
@@ -769,14 +774,14 @@ export function updateScenery(eyeX, eyeY, eyeZ) {
     for (let i = 0; i < layers.length; i++) scanLayer(layers[i], eyeX, eyeZ);
     showSites(eyeX, eyeZ);
   }
-  let rings = 0;
+  let rings = canopy && floraOn ? canopy.update(eyeX, eyeZ, map.heightAt(eyeX, eyeZ)) : 0;
   lookRound();
   if (bodyRing && floraOn) {
     keptThisFrame = false;
     const ground = map.heightAt(eyeX, eyeZ);
     updateRing(bodyRing, eyeX, ground, eyeZ);
     updateRing(fineRing, eyeX, ground, eyeZ);
-    rings = bodyRing.stale || fineRing.stale ? 1 : 0;
+    rings += bodyRing.stale || fineRing.stale ? 1 : 0;
   }
   if (crops && floraOn) {
     const ground = map.heightAt(eyeX, eyeZ);
@@ -899,6 +904,8 @@ export function sceneryStats() {
   stats.ringTrees = bodyRing ? bodyRing.instances : 0;
   stats.ringTriangles = bodyRing ? bodyRing.triangles + fineRing.triangles : 0;
   stats.fineTrees = fineRing ? fineRing.instances : 0;
+  stats.canopyTiles = canopy ? canopy.stats.tiles : 0;
+  stats.canopyTriangles = canopy ? canopy.stats.triangles : 0;
   stats.cropPlants = crops ? crops.stats.plants : 0;
   stats.cropTriangles = crops ? crops.stats.triangles + crops.ring.triangles : 0;
   stats.wholePlants = crops ? crops.ring.instances : 0;

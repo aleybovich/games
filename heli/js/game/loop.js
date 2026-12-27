@@ -2,7 +2,7 @@
 import { gfx, syncLights, renderFrame, pixelScale } from '../engine/gfx.js';
 import { env, setHour, setMood, setDark, stepEnv, writeEnv } from '../engine/env.js';
 import { updateShadows } from '../engine/shadow.js';
-import { updateTerrain } from '../engine/terrain.js';
+import { updateTerrain, setTrodden } from '../engine/terrain.js';
 import { updateSky } from '../engine/sky.js';
 import { updateScenery, sceneryFollows } from '../engine/scenery.js';
 import { simEvent, updateFx } from '../engine/fx.js';
@@ -156,6 +156,7 @@ function draw(pose, moved, dt, blank) {
   sceneryFollows(pose);
   updateScenery(eye.x, eye.y, eye.z);
   dimLamps(env.night);
+  setTrodden(pose.ents);
   updateTerrain();
   updateSky();
   env.pixelRad = 1 / pixelScale();

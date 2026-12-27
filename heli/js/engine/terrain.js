@@ -17,7 +17,8 @@ import {
 import { BELT_HALF_M, BELT_WEST_MIN, BELT_NORTH_MIN, BELT_TREE_M, HASH_SIZE, SEAM_HALF_M, PIVOT_RADIUS, PATTERN_GLSL } from '../model/pattern.js';
 import { streetsGlsl, LAMP_ROUND_M, STREET_HALF_M, STREET_PAVEMENT_M } from '../model/osm-streets.js';
 import { STREET_MAP, initStreetMap, updateStreetMap } from './street-map.js';
-import { CROPS_GLSL } from '../model/crops.js';
+import { CROPS, CROPS_GLSL, TRAM_WHEEL_M, TRAM_HALF_M, STUBBLE, BALED, PLANT } from '../model/crops.js';
+import { makeCropAtlas, MEAN } from './crop-atlas.js';
 
 const LEVELS = { high: { cells: 128, finestM: 5, count: 10 }, low: { cells: 64, finestM: 10, count: 9 } };
 const MORPH_START_CELLS = 10;     // from this many cells inside a ring's edge its odd vertices slide onto the even ones
@@ -26,6 +27,9 @@ const KEEP_INSIDE_CELLS = 2;      // a ring draws up to this many cells inside i
 const SLOPE_RANGE = 0.6;          // the normal picture holds slopes up to this (rise over run)
 const DETAIL_ROWS_M = 24, DETAIL_WIDE_M = 71;     // the detail picture's size on the ground, laid along the rows and across the country
 
+const TROD_MOST = 12, TROD_M = 7, TROD_NEAR_M = 1600;      // this many flattened places at the most, this wide, no further from the eye
+const trodden = { value: Array.from({ length: TROD_MOST }, () => new THREE.Vector4()) };
+const FALLOW = CROPS.length - 1;
 const STREET_TILE_M = 880;            // data/towns.bin's tiles
 
 const meshes = [];
@@ -35,6 +39,7 @@ const LAMPS_LIT = 180;                 // of 256 lamps of a main road, this many
 const STREETS_TO_M = 3400;             // beyond this a town is a wash without streets (inside engine/street-map.js's square)
 const groundPlants = { value: new THREE.Vector3(1, 1600, 0) };    // the shader's uPlants
 const groundDetail = { value: 1 };     // the shader's uDetail, shared by every ring
+let shared = null;                     // every ring's uniforms, and the standing crops' (canopyMaterial)
 let levelSpec = null;
 const float = v => (Number.isInteger(v) ? v.toFixed(1) : String(v));
 
@@ -69,6 +74,29 @@ void main(){
   gl_Position=projectionMatrix*viewMatrix*vec4(vWorld,1.0);
 }`;
 
+// The standing crops from the air (model/canopy.js, drawn by scenery-canopy.js): a surface at the crop's height, painted by the
+// same shader as the ground under it. It rises out of the ground where the plants near the eye thin out, and sinks
+// into it again at the end of its range.
+const CANOPY_VERTEX = /* glsl */`
+attribute vec2 aStand;     // 0 at the foot of a side, 1 on top; the crop's height, metres
+uniform vec2 uWaveFrom;
+uniform vec3 uPlants;
+uniform vec4 uCanopy;      // x, y: it sinks into the ground between these distances from the eye, metres; z: how much taller than life it is far off
+varying vec3 vWorld;
+varying vec2 vWave;
+varying vec3 vStand;       // how far up the crop (0..1), how high the crop is here (m), and as a share of its whole height
+${ENV_GLSL}
+void main(){
+  vec3 p=(modelMatrix*vec4(position,1.0)).xyz;
+  float d=distance(p,EYE);
+  float rise=(1.0-smoothstep(uCanopy.x,uCanopy.y,d))*(uPlants.z>1.0?smoothstep(0.25*uPlants.z,0.50*uPlants.z,d):1.0);
+  float high=aStand.y*rise*(1.0+uCanopy.z*smoothstep(150.0,700.0,d));
+  vStand=vec3(aStand.x,high,rise);
+  vWorld=vec3(p.x,p.y+aStand.x*high,p.z);
+  vWave=position.xz+(modelMatrix[3].xz-uWaveFrom);
+  gl_Position=projectionMatrix*(modelViewMatrix*vec4(position.x,position.y+aStand.x*high,position.z,1.0));
+}`;
+
 const FRAGMENT = /* glsl */`
 uniform sampler2D tCover1,tCover2,tAux,tNormal,tNoise,tHash,tDetail;
 uniform highp usampler2D tStreetCells,tStreetList;   // the streets round the eye (engine/street-map.js)
@@ -81,6 +109,12 @@ uniform vec4 uInner;     // the finer ring's kept square: centre x, z, half size
 uniform vec4 uOuter;     // this ring's kept square
 varying vec3 vWorld;
 varying vec2 vWave;
+uniform mediump sampler2DArray tCrops;   // every crop from above (crop-atlas.js)
+uniform float uCropHigh[${CROPS.length}];           // the mean height of each picture
+#ifdef CANOPY
+varying vec3 vStand;
+uniform vec4 uTrod[${TROD_MOST}];     // the crop is flat within z metres of x, y: a vehicle or a crew stands there (setTrodden); z 0: no more of them
+#endif
 ${ENV_GLSL}
 ${CLOUD_GLSL}
 ${SHADOW_GLSL}
@@ -143,11 +177,38 @@ float cover1(float d,float halfWidth,float px){
 vec4 cover4(vec4 d,float halfWidth,vec4 px){
   return clamp((halfWidth-d)/px+0.5,0.0,1.0)-clamp((-halfWidth-d)/px+0.5,0.0,1.0);
 }
+// A crop from above at a place in its field (p: metres across the rows and along them; gx, gy: what a pixel moves it by):
+// its colour as a share of the crop's mean, and how high it stands there. Every eight rows or so the picture is shifted
+// along the rows, and turned end for end, by the stretch's own number: nothing repeats that the eye could catch.
+vec4 cropTexel(float crop,float tile,vec2 p,vec2 gx,vec2 gy){
+  float band=floor(p.x/tile);
+  uint own=ihash(ivec2(int(band),int(crop)+31));
+  vec2 flip=vec2(1.0,(own&256u)>0u?-1.0:1.0);
+  vec4 t=textureGrad(tCrops,vec3((p*flip)/tile+vec2(0.0,float(own&255u)/255.0),crop),gx*flip/tile,gy*flip/tile);
+  return vec4(t.rgb*${float(1 / MEAN)},t.a);
+}
+// How high a crop stands at a place on the district's axes, metres (0 on a track, in a field that has none).
+float standAt(vec2 q,vec2 block,vec2 salt,float pivots,float px){
+  vec2 fp=q/block,cell=floor(fp)+salt,f=fract(fp);
+  vec4 h=H(cell);
+  float stackU=step(0.5,h.r),strips=mix(1.0+floor(h.g*2.99),1.0,pivots),t=mix(f.y,f.x,stackU)*strips,strip=floor(t);
+  float side=pivots>0.5?block.x*${float(PIVOT_RADIUS)}-length((f-0.5)*block)
+    :min(min(min(f.x,1.0-f.x)*block.x,min(f.y,1.0-f.y)*block.y)-2.6,min(fract(t),1.0-fract(t))/strips*mix(block.y,block.x,stackU)-0.9);
+  return fieldStand(cropAt(H(cell+vec2(strip*37.0+11.0,strip*17.0+5.0)).r,pivots)).x*smoothstep(-px,px,side);
+}
 void main(){
+#ifdef CANOPY
+  if(vStand.z<0.04)discard;
+  for(int i=0;i<${TROD_MOST};i++){
+    if(uTrod[i].z<=0.0)break;
+    if(distance(vWorld.xz,uTrod[i].xy)<uTrod[i].z)discard;
+  }
+#else
   vec2 dI=abs(vWorld.xz-uInner.xy);
   if(max(dI.x,dI.y)<uInner.z)discard;
   vec2 dO=abs(vWorld.xz-uOuter.xy);
   if(max(dO.x,dO.y)>uOuter.z)discard;
+#endif
 
   vec2 uv=clamp(vWorld.xz/WORLD+0.5,0.0008,0.9992);
   vec4 c1=texture2D(tCover1,uv);
@@ -167,6 +228,9 @@ void main(){
   float w=c1.r+(n2.r-0.5)*0.26*doubt+(n3.a-0.5)*0.07*doubt;
   float wEdge=max(fwidth(w),0.004);
   float water=smoothstep(0.5-wEdge,0.5+wEdge,w);
+#ifdef CANOPY
+  water=0.0;
+#endif
 
   // ---- what land and water both need. Everything the chip must compare with the next pixel (how much ground a
   // pixel covers, the looks at pictures with automatic sharpness) is done here, before the branches.
@@ -247,13 +311,15 @@ void main(){
   grass=mix(grass,dust*(0.8+0.4*d1.a),smoothstep(0.60,0.80,d2.b+(d1.r-0.5)*0.35)*0.55);
   vec4 rowsOf;
   vec3 crop;
-  float underPlants=0.0;
+  float underPlants=0.0,grown=0.0;
   if(uPlants.x>0.5){
-    float grown=cropAt(hs.r,pivots);
+    grown=cropAt(hs.r,pivots);
     rowsOf=fieldRows(grown);
     crop=fieldColor(grown);
     // where the plants themselves stand the paint between them is the shade they throw
+#ifndef CANOPY
     underPlants=fieldShade(grown)*(1.0-smoothstep(0.35*uPlants.z,uPlants.z+0.01,dist));
+#endif
   }else{
     rowsOf=cropRows(kind);
     crop=cropColor(kind);
@@ -265,23 +331,109 @@ void main(){
   vec2 midW=mid+vec2(turn.x*midQ.x-turn.y*midQ.y,turn.y*midQ.x+turn.x*midQ.y);
   float cropMid=textureLod(tCover2,clamp(midW/WORLD+0.5,0.0008,0.9992),0.0).r;
   float cropland=smoothstep(0.36,0.44,cropMid)*smoothstep(0.06,0.20,c2.r);
+#ifndef CANOPY
+  if(uPlants.x>0.5&&dist<1500.0&&(cropland<0.99||seamM<12.0)){
+    // the tufts and weeds of rough grass one by one: the picture of a fallow field, laid across the country
+    vec4 tufts=cropTexel(${float(FALLOW)},${float(CROPS[FALLOW].tileM)},TURN*vWorld.xz,TURN*wx,TURN*wy);
+    grass*=mix(vec3(1.0),tufts.rgb*(0.85+0.4*tufts.a),0.75*(1.0-smoothstep(900.0,1500.0,dist)));
+  }
+#endif
   // the marks of the last pass of the machines: broad swaths, and the rows themselves from close by
   float swathM=mix(5.0,11.0,hs.b);
   float swath=sin(across*6.2831853/swathM)*(1.0-smoothstep(0.15,0.45,pxAcross/swathM));
   float rowWave=across*6.2831853/rowsOf.x;
   float rowsSeen=1.0-smoothstep(0.15,0.45,pxAcross/rowsOf.x);
   float row=sin(rowWave)*rowsSeen;
-  crop*=1.0-0.09*swath-rowsOf.y*row*(0.6+0.8*d1.g);
-  // streaks along the rows, blotches across them, bare soil where the stand is thin
-  crop*=0.92+0.16*n2.g+(d1.g-0.5)*0.30+(d2.b-0.5)*0.16;
+  float worn=rowsOf.w,combed=1.0;
+  if(uPlants.x>0.5&&cropland>0.0){
+    // the crop itself, from above
+    vec4 stand=fieldStand(grown);
+    // the two axes of the rows in the world, and the same point in metres of the rows (round a circle every stretch of
+    // eight rows is measured along its own middle)
+    vec2 alongAxis=vec2(-rowAxis.y,rowAxis.x);
+    if(stackU<0.5&&pivots<0.5)alongAxis=turn;
+    float alongM=mix(along,atan(fromMid.y,fromMid.x)*(floor(ring/stand.y)+0.5)*stand.y,pivots);
+    vec2 p=vec2(across,alongM);
+    vec2 gx=vec2(dot(wx,rowAxis),dot(wx,alongAxis)),gy=vec2(dot(wy,rowAxis),dot(wy,alongAxis));
+    // how much of the single plants a pixel can still show
+    float told=1.0-smoothstep(0.30,0.95,pxAcross/rowsOf.x);
+    float tramNear=1.0-smoothstep(0.4,3.0,pxAcross);
+    float tram=0.0;
+#ifdef CANOPY
+    float high=vStand.x;
+    // (a side less than a pixel or two high is not told from the top: it would only flicker)
+    float sideSeen=smoothstep(0.8,2.5,vStand.y/(dist*PIXEL_RAD));
+    if(full&&told>0.0&&dist<900.0){
+      // down along the look through the crop to the first plant that stands in its way
+      vec2 run=-vec2(dot(V.xz,rowAxis),dot(V.xz,alongAxis))/max(V.y,0.02)*vStand.y;     // (over the whole height of the crop)
+      float deep=min(0.85,2.6/max(length(run),1e-3));
+      float stepH=deep/${float(8)};
+      float was=high,wasT=1.0,at=high;
+      vec4 tx=vec4(0.0);
+      for(int i=0;i<8;i++){
+        at=high-stepH*float(i);
+        tx=cropTexel(grown,stand.y,p+run*(high-at),gx,gy);
+        if(tx.a>=at||at<=0.0)break;
+        was=at;wasT=tx.a;
+      }
+      // (between the last two looks, where the line of sight and the plants' tops cross)
+      float over=max(was-wasT,1e-3),under=max(tx.a-at,0.0);
+      float meet=tx.a>=at?mix(was,at,over/(over+under)):at;
+      p+=run*(high-meet)*told;
+      // the crop's own edge is ragged: a side is seen through where nothing stands
+      if(vStand.x<0.999&&tx.a<at&&vStand.x>0.45&&sideSeen>0.5)discard;
+    }
+#endif
+    vec4 plant=cropTexel(grown,stand.y,p,gx,gy);
+    float mean=uCropHigh[int(grown+0.5)];
+    // the side of a row toward the sun, and the shade it throws on the next
+    vec2 sunP=vec2(dot(SUN_DIR.xz,rowAxis),dot(SUN_DIR.xz,alongAxis));
+    float low=length(sunP);
+    if(told>0.0){
+      vec4 sunward=cropTexel(grown,stand.y,p+sunP/max(low,0.01)*0.22*rowsOf.x,gx,gy);
+      combed=1.0+clamp((plant.a-sunward.a)*1.5*low*(1.0-0.8*cloud),-0.55,0.75)*told;
+    }
+    combed*=1.0+(plant.a-mean)*0.6*told;
+#ifdef CANOPY
+    // (the look through the crop stops at the tallest and brightest of it: the mean stays the field's own colour)
+    combed*=1.0-stand.w*told;
+#endif
+    if(stand.z>0.0){
+      // the sprayer's wheel tracks: pairs of bare lines the length of the field
+      float off=abs(abs(mod(p.x,stand.z)-stand.z*0.5)-${float(TRAM_WHEEL_M)});
+      tram=cover1(off,${float(TRAM_HALF_M)},max(pxAcross,0.02))*mix(0.55,1.0,tramNear);
+    }
+    // where the straw has been baled its lines are gone
+    if(grown==${float(STUBBLE)}&&hs.b<${float(BALED)})plant.rgb=min(plant.rgb,vec3(1.12));
+    crop*=plant.rgb*(1.0-0.05*swath);
+    // the wind runs over ripe wheat in waves
+    if(grown<0.5&&fine>0.0)crop*=1.0+(lookIn(tNoise,(vWorld.xz-vec2(0.8,0.6)*TIME*5.0)/74.0,wx/74.0,wy/74.0,256.0,1.0).g-0.5)*0.34*fine;
+    crop=mix(crop,soil*0.9,tram*0.75);
+    // thicker here, thinner there; blotches of better and poorer ground
+    crop*=0.90+0.20*n2.g+(d1.g-0.5)*0.14+(d2.b-0.5)*0.14;
+    worn*=grown>5.5?0.9:0.35;
+#ifdef CANOPY
+    // a side of the crop is stalks and shade below, leaves and heads above
+    vec3 stalks=vec3(0.36);
+    if(abs(grown-${float(PLANT.sunflower)})<0.5)stalks=vec3(0.12,0.24,0.20);     // (its yellow is all on top)
+    crop*=mix(vec3(1.0),mix(stalks,vec3(1.0),smoothstep(0.35,0.95,vStand.x)),sideSeen);
+#endif
+  }else{
+    crop*=1.0-0.09*swath-rowsOf.y*row*(0.6+0.8*d1.g);
+    // streaks along the rows, blotches across them, bare soil where the stand is thin
+    crop*=0.92+0.16*n2.g+(d1.g-0.5)*0.30+(d2.b-0.5)*0.16;
+  }
   // and the passes of the combine: long bands a header wide, each a little off the next, that show from far off
   if(full)crop*=0.91+0.18*lookIn(tNoise,vec2(across/190.0,along/2300.0)+hs.rg,rowX/vec2(190.0,2300.0),rowY/vec2(190.0,2300.0),256.0,1.0).a;
-  crop=mix(crop,soil*1.5,(1.0-smoothstep(0.14,0.36,0.5+(d1.g-0.5)*0.9+(d2.b-0.5)*0.7))*rowsOf.w);
+  crop=mix(crop,soil*1.5,(1.0-smoothstep(0.14,0.36,0.5+(d1.g-0.5)*0.9+(d2.b-0.5)*0.7))*worn);
+  crop*=combed;
   // damp hollows and dry rises take no notice of whose field they lie in
   crop*=0.92+0.16*n1.b-0.10*smoothstep(0.62,0.85,n2.a);
   // the corners an irrigation circle leaves are rough grass; so is the margin between two strips
   float margin=mix(cover1(min(fract(t),1.0-fract(t))/strips*mix(block.y,block.x,stackU),0.6,pxAcross),1.0-inCircle,pivots);
-  crop=mix(crop,grass*0.9,margin*0.8);
+#ifndef CANOPY
+  crop=mix(crop,grass*mix(0.9,0.5,uPlants.x*(1.0-pivots)),margin*0.8);
+#endif
   // far away a field is smaller than a pixel: settle on the average
   float fieldPx=max(px.x/block.x,px.y/block.y);
   crop=mix(crop,mix(lin(vec3(0.61,0.58,0.34)),FIELD_MEAN,uPlants.x)*(0.9+0.2*n1.r),smoothstep(0.35,1.1,fieldPx));
@@ -300,12 +452,19 @@ void main(){
   vec4 tracks=cover4(trackD,1.7,edgePx);
   float seamTrack=cover1(seamM,1.7,pxM);
   float track=max(max(max(tracks.x,tracks.y),max(tracks.z,tracks.w)),seamTrack);
+#ifdef CANOPY
+  belt=0.0;track=0.0;
+#endif
   // two ruts and the grass between them, from close by
   float nearest=min(min(min(trackD.x,trackD.y),min(trackD.z,trackD.w)),seamM);
   float ruts=mix(0.35,smoothstep(0.35,0.65,abs(nearest-0.9)+0.25*d1.r),1.0-smoothstep(0.2,0.6,pxM));
   vec3 trackCol=mix(dust*(0.85+0.3*d2.r),grass*0.9,ruts*0.5);
   float seamGrass=cover1(seamM,${float(SEAM_HALF_M)},pxM);
+#ifndef CANOPY
   crop=mix(crop,grass,seamGrass);
+#else
+  cropland=1.0;
+#endif
   vec3 land=mix(grass,crop,cropland);
   land=mix(land,trackCol,track*smoothstep(0.2,0.4,c2.r)*0.85);
 
@@ -317,6 +476,9 @@ void main(){
 
   vec3 canopy=mix(lin(vec3(0.20,0.33,0.15)),lin(vec3(0.31,0.42,0.18)),n3.g)*(0.70+0.6*n4.r);
   float forest=smoothstep(0.30,0.52,c1.g+(n2.g-0.5)*0.45);
+#ifdef CANOPY
+  forest=0.0;
+#endif
   float wood=max(forest,belt);
   // under drawn trees whose crowns touch the ground is in their shade; beyond the last of them the paint is the crowns themselves
   float drawn=uPlants.x*(1.0-smoothstep(uPlants.y*0.80,uPlants.y,dist));
@@ -325,6 +487,9 @@ void main(){
   canopy=mix(canopy,mix(lin(vec3(0.23,0.31,0.14)),lin(vec3(0.29,0.37,0.17)),n3.g)*(0.80+0.4*n4.r),(uPlants.x-drawn)*forest);
   land=mix(land,canopy*mix(1.0,0.8,belt),wood);
 
+  float paved=0.0,lineShade=0.0;
+  vec3 lamps=vec3(0.0);
+#ifndef CANOPY
   // reeds and marsh, sand
   vec3 reed=mix(lin(vec3(0.52,0.56,0.28)),lin(vec3(0.36,0.45,0.22)),n2.b)*(0.8+0.4*n3.r);
   float marsh=smoothstep(0.28,0.55,c2.g+(n2.a-0.5)*0.3)*(1.0-forest);
@@ -339,7 +504,6 @@ void main(){
   // towns: yards and gardens between the houses; from far away, a grey-brown wash. The streets come after the main
   // roads, below
   float built=smoothstep(0.22,0.50,c1.b+(n2.b-0.5)*0.2);
-  vec3 lamps=vec3(0.0);
   vec2 streetDir;
   float urban=0.0;
   vec4 street=vec4(-1e4,1e4,0.0,0.0);
@@ -360,7 +524,7 @@ void main(){
   vec3 road,rail;
   vec2 roadDir,railDir;
   roadsAt(vWorld.xz,road,roadDir,rail,railDir);
-  float paved=0.0,lineShade=0.0,tarred=0.0;
+  float tarred=0.0;
   float dry=1.0-smoothstep(0.42,0.5,w);
   float lineside=dry*(1.0-smoothstep(0.4,0.6,built));
   if(abs(rail.x)<${float(ROAD_REACH_M)}){
@@ -474,15 +638,31 @@ void main(){
 
   // the last metres before the water are wet: sand and mud are darker where the waves reach
   land*=1.0-0.42*smoothstep(0.41,0.5,w);
+#endif
 
   // light on the land
   vec2 slope=(nr.rg-0.5)*${float(SLOPE_RANGE * 2)};
   // furrows turn their sides to a low sun
   vec2 furrow=vec2(0.0);
-  if(full)furrow=rowAxis*cos(rowWave)*rowsOf.z*rowsSeen*cropland*(1.0-wood)*(1.0-paved);
+  if(full&&uPlants.x<0.5)furrow=rowAxis*cos(rowWave)*rowsOf.z*rowsSeen*cropland*(1.0-wood)*(1.0-paved);
   vec3 N=normalize(vec3(-slope.x+(n3.g-0.5)*0.16*nearK+(n4.g-0.5)*0.12*nearK-furrow.x,1.0,-slope.y+(n3.b-0.5)*0.16*nearK+(n4.b-0.5)*0.12*nearK-furrow.y));
   // the painted shadows of the belts too far off for real ones
   float landSun=sunlit*(1.0-0.75*max(beltShade*(1.0-paved),lineShade)*(1.0-cover));
+  if(uPlants.x>0.5&&dist<1300.0&&cropland>0.0){
+    // a tall crop throws its shade on the track, the stubble or the lower crop beside it
+    float edge=min(min(min(edgeD.x,edgeD.y),min(edgeD.z,edgeD.w)),min(fract(t),1.0-fract(t))/strips*mix(block.y,block.x,stackU));
+    if(edge<9.0||pivots>0.5&&abs(ring-block.x*${float(PIVOT_RADIUS)})<7.0){
+      vec2 toSun=vec2(turn.x*SUN_DIR.x+turn.y*SUN_DIR.z,-turn.y*SUN_DIR.x+turn.x*SUN_DIR.z)/SUN_DIR.y;
+      toSun*=min(1.0,4.0/max(length(toSun),1e-3));
+      float base=0.0;
+#ifdef CANOPY
+      base=vStand.x*vStand.y;
+#endif
+      float a=standAt(q+toSun*0.45,block,salt,pivots,pxM)-base,b=standAt(q+toSun*1.1,block,salt,pivots,pxM)-base,c=standAt(q+toSun*1.9,block,salt,pivots,pxM)-base;
+      float shade=max(max(smoothstep(0.3,0.6,a),smoothstep(0.95,1.25,b)),smoothstep(1.75,2.05,c));
+      landSun*=1.0-0.72*shade*(1.0-paved)*(1.0-smoothstep(900.0,1300.0,dist));
+    }
+  }
   float nl=max(dot(N,SUN_DIR),0.0);
   // crowns shade one another: a wood is darker than a field under the same sun
   float canopyShade=mix(1.0,0.62+0.38*n4.a,wood*(1.0-paved));
@@ -492,7 +672,9 @@ void main(){
 
   // ---- water (water.js)
   float mist=0.5;
+#ifndef CANOPY
   if(water>0.001)col=mix(col,waterAt(vWorld,vWave,V,dist,wx,wy,uv,w,nr,n1,n2,n3,sunlit,unshaded,cloud,mist),water);
+#endif
   col=applyHaze(col,vWorld);
   // on a misty morning the mist lies on the water in banks, thicker than over the land
   if(MIST_DENSITY>0.0&&water>0.001){
@@ -564,7 +746,9 @@ export function initTerrain(map, quality, streets = null) {
   const pictures = map.pictures;
   const roads = roadTextures(map.roads);
   initWater();
-  const shared = {
+  const atlas = makeCropAtlas();
+  shared = {
+    tCrops: { value: atlas.texture }, uCropHigh: { value: atlas.meanHigh },
     tRoadCells: { value: roads.cells }, tRoadList: { value: roads.list }, uDetail: groundDetail, uPlants: groundPlants, ...initStreetMap(streets),
     tHeight: { value: mapTexture(pictures.height, GRID_W, GRID_H, false) },
     tCover1: { value: mapTexture(pictures.cover1, GRID_W, GRID_H, true) },
@@ -587,6 +771,11 @@ export function initTerrain(map, quality, streets = null) {
   }
 }
 
+/** The material of the standing crops (scenery-canopy.js): the ground's own, on a surface at the crop's height. `range` is its uCanopy. */
+export function canopyMaterial(range) {
+  return new THREE.ShaderMaterial({ defines: { CANOPY: 1 }, uniforms: { ...shared, uCanopy: { value: range }, uTrod: trodden }, vertexShader: CANOPY_VERTEX, fragmentShader: FRAGMENT, side: THREE.DoubleSide });
+}
+
 /**
  * How much the ground shader works out for each pixel, without making the shader again. level 1: everything.
  * level 0, the lite ground for a chip that cannot keep up: no finest noise, no second look at the detail picture,
@@ -604,6 +793,18 @@ export function setGroundPlants(detailed, farM) {
 /** Every frame: how far from the eye the plants of the fields are drawn now, metres (0: none are). */
 export function setGroundCropRange(m) {
   groundPlants.value.z = m;
+}
+
+/** Every frame: what stands on the ground (the simulation's units) presses the crop flat round itself, so nothing hides in it that did not before. */
+export function setTrodden(units) {
+  const eye = gfx.camera.position;
+  let n = 0;
+  for (let i = 0; i < units.length && n < TROD_MOST; i++) {
+    const unit = units[i];
+    if (unit.cls !== 'ground' || Math.abs(unit.x - eye.x) > TROD_NEAR_M || Math.abs(unit.z - eye.z) > TROD_NEAR_M) continue;
+    trodden.value[n++].set(unit.x, unit.z, TROD_M, 0);
+  }
+  if (n < TROD_MOST) trodden.value[n].z = 0;
 }
 
 /** Centres every ring on the camera, each snapped to its own grid so the ground never swims. */
