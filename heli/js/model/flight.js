@@ -57,6 +57,7 @@ function crash(state, map, cause, inAir) {
   const heli = state.heli;
   heli.alive = false;
   heli.landed = false;
+  heli.auto = null;
   heli.landing = false;
   heli.firing = false;
   heli.speed = 0;
@@ -164,6 +165,7 @@ function watchAhead(state, map, dt) {
 function stepFalling(state, map, dt) {
   const heli = state.heli;
   heli.crashT += dt;
+  heli.auto = null;
   heli.landing = false;
   if (heli.landed) {
     crash(state, map, heli.cause || 'shot down', false);

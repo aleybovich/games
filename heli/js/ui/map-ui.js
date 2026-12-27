@@ -1715,6 +1715,8 @@ function refreshInfo() {
     if (steer.textContent !== steerWord) steer.textContent = steerWord;
     steer.hidden = !world || (steered && !!heli.auto);
     clear.hidden = !steered;
+    const stop = heli && heli.auto ? 'Stop flying there' : 'Clear steering';
+    if (clear.textContent !== stop) clear.textContent = stop;
   }
   const send = el('miWing'), goal = guardGoal();
   if (send) {

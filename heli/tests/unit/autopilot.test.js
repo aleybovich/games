@@ -81,3 +81,25 @@ test('told on the pad, it waits for the lift-off', () => {
   run(state, flat, 25, input => { input.lift = heli.agl < 20 ? 1 : 0; });
   assert.ok(!heli.landed && heli.speed > 20 && heli.agl > AUTOPILOT.LOWEST_M / 2, `${heli.speed} ${heli.agl}`);
 });
+
+test('to a drone far above it climbs from the start, and hands over near its height', () => {
+  const { state, heli, ent } = raid(60000, 0, 6000);
+  ent.y = 2600;
+  ent.route[0].alt = 2600;
+  heli.y = 1500;
+  flyThere(state, { x: ent.x, z: ent.z, ent: ent.id, name: 'high' });
+  let lowest = Infinity;
+  const events = run(state, flat, 520, () => { if (heli.auto) lowest = Math.min(lowest, heli.y); });
+  assert.deepEqual(whats(events), ['contact']);
+  assert.ok(lowest > 1450 && Math.abs(heli.y - ent.y) < 700, `${lowest} ${heli.y} ${ent.y}`);
+});
+
+test('a spotter that circles is never out of reach, and a lost helicopter has no autopilot', () => {
+  const { state, heli, ent } = raid(6000, 40000, 0);
+  ent.kind = 'orlan';
+  assert.equal(interceptPoint(heli, ent, state).ok, true);
+  flyThere(state, { x: ent.x, z: ent.z, ent: ent.id, name: 'Orlan' });
+  heli.crashT = 1;
+  run(state, flat, 0.2);
+  assert.equal(heli.auto, null);
+});

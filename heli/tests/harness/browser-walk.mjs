@@ -23,6 +23,8 @@ const { page } = game;
 let shots = 0;
 
 const frames = count => page.evaluate(([n, dt]) => { for (let i = 0; i < n; i++) globalThis.ShahedHunter.frameOnce(dt); }, [count, FRAME_S]);
+/** Flies on for so many seconds without drawing: a machine without a graphics card is far behind after a hundred frames. */
+const fly = seconds => page.evaluate(s => { for (let i = 0; i < s * 30; i++) globalThis.ShahedHunter.stepGame(1 / 30); }, seconds);
 const mode = () => page.evaluate(() => globalThis.ShahedHunter.game.mode);
 const paused = () => page.evaluate(() => globalThis.ShahedHunter.game.paused);
 const quality = () => page.evaluate(() => globalThis.ShahedHunter.game.settings.quality);
@@ -231,12 +233,13 @@ try {
   // a contact on the map: a tap, "Fly to intercept", the map closes and the helicopter flies there by itself
   await page.evaluate(() => {
     const { game } = globalThis.ShahedHunter, { sim, map } = game, { heli } = sim;
+    globalThis.onPad = JSON.stringify(heli);
     Object.assign(heli, { landed: false, baseId: null, agl: 200, y: map.heightAt(heli.x, heli.z) + 200, speed: 40 });
     game.input.cmd.length = 0;
   });
-  await frames(120);
+  await fly(4);
   await press('#bMapTag');
-  await frames(4);
+  await frames(2);
   const spot = await page.evaluate(async () => {
     const { worldToScreen } = await import('./js/model/map-model.js');
     const { game, mapView } = globalThis.ShahedHunter, at = { x: 0, y: 0 };
@@ -251,11 +254,15 @@ try {
   await shot('map-contact');
   await press('#miSteer');
   assert.ok(!(await shown('#mapov')), 'the map closes');
-  await frames(60);
+  assert.ok(!(await paused()) && !(await shown('#menu')), 'and the game goes on');
+  const from = await page.evaluate(() => globalThis.ShahedHunter.game.sim.t);
+  await fly(3);
+  assert.ok(await page.evaluate(() => globalThis.ShahedHunter.game.sim.t) > from + 2);
   assert.equal(await page.evaluate(() => globalThis.ShahedHunter.game.sim.heli.auto.id), spot.id);
   await shot('autopilot');
   await page.evaluate(() => {
     const { sim } = globalThis.ShahedHunter.game;
+    Object.assign(sim.heli, JSON.parse(globalThis.onPad));       // home again: the night ends on the ground
     sim.assets[0].hp = 1;
     sim.mission.spawnIndex = sim.mission.night.groups.length;
     sim.ents.length = 0;

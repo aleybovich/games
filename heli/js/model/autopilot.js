@@ -1,7 +1,7 @@
 // Flying there by itself: what "Fly there" on the map starts. The helicopter turns for a point, or for where it will
 // meet a drone, keeps clear of everything on the way, and gives the controls back when it is there. Moving the stick
 // takes them back at once; climbing, firing and the rest are the player's all along. Pure: heli.auto is plain data.
-import { AUTOPILOT, HELI } from './config.js';
+import { AIR, AUTOPILOT, HELI } from './config.js';
 import { clamp, angleDelta, lerp } from './rng.js';
 import { headingOf } from './weapons.js';
 import { worldOf } from './world.js';
@@ -29,6 +29,8 @@ export function meetOnRoute(state, ent, speedMs) {
     z = point.z;
     t += legS;
   }
+  // (a spotter circles over what it came for: it is still there later)
+  if (AIR[ent.kind].spotter) return { x: goal.x, z: goal.z, t: Math.hypot(goal.x - heli.x, goal.z - heli.z) / speedMs, ok: true, late: false };
   return { x: goal.x, z: goal.z, t, ok: false, late: true };
 }
 
@@ -85,8 +87,8 @@ export function autoStick(state, map, dt, stick) {
   const dx = auto.x - heli.x, dz = auto.z - heli.z, away = Math.hypot(dx, dz);
   if (away < AUTOPILOT.THERE_M && (!ent || auto.late)) { giveBack(state, 'there'); return; }
   const off = away > 1 ? angleDelta(heli.yaw, headingOf(dx, dz)) : 0;
-  // (near a drone it comes down, or up, to it; before that it keeps the height it had, within reason)
-  const near = ent && Math.hypot(ent.x - heli.x, ent.z - heli.z) < AUTOPILOT.LEVEL_M;
+  // (it climbs to a drone that is higher at once, and comes down to a lower one when near; else it keeps its height, within reason)
+  const near = ent && (ent.y > heli.y || Math.hypot(ent.x - heli.x, ent.z - heli.z) < AUTOPILOT.LEVEL_M);
   const cruise = clamp(heli.agl, AUTOPILOT.CRUISE_AGL_M, AUTOPILOT.HIGH_AGL_M) + map.heightAt(heli.x, heli.z);
   const wantY = Math.max(near ? Math.min(ent.y + AUTOPILOT.OVER_M, HELI.CEILING_M) : cruise, auto.floorY);
   let speed = ent ? HELI.MAX_SPEED_MS : HELI.CRUISE_SPEED_MS;

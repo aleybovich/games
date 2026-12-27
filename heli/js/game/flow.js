@@ -174,6 +174,7 @@ function takeOver() {
   const state = restore(game.history, game.replay.t);
   if (!state) return;
   game.sim = state;
+  state.heli.auto = null;             // who takes over flies
   cutTape(state.t);
   if (careerBefore) {
     game.career = JSON.parse(careerBefore);
@@ -322,7 +323,9 @@ export function initFlow() {
   on('cmd:fly', point => {
     if (game.mode !== 'flight' || !game.sim) return;
     flyThere(game.sim, point);
-    if (point) leaveMap();             // the game waits while the map is open: nothing would seem to happen
+    if (!point) return;
+    leaveMap();                        // the game waits while the map is open: nothing would seem to happen
+    setPaused(false);
   });
   on('cmd:setting', changeSetting);
   on('sim', onEvent);
