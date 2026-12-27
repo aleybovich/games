@@ -36,6 +36,7 @@ heli/
     flora/                 the designer's plants as parts lists, as they came (six trees, six flowers, four crops)
     flora-kit.js           turns such a list into arrays to draw, measures it, fits a hull round it
     trees.js               the six kinds of tree: their sizes, and each one's stem and crown measured from its shape
+    canopy.js              the tall crops as closed surfaces with sides, as the air sees them, and the straw bales
     crops.js               what grows in each field, where its plants and the wild flowers stand; the shader's field colours
     sites.js               bases, landmarks, wrecks and bridges laid out as parts: each part a shape to draw and a solid
     solids.js              a solid thing (a box or a round, from a height to a height) and the questions asked of one
@@ -86,6 +87,8 @@ heli/
     scenery-parts.js       a building model as a geometry, made once a shape; its washes and paints
     scenery-town.js        the plain buildings (Settings > Buildings: Plain), and their colours
     scenery-flora.js       the designer's plants as geometry, their material, the rings that follow the eye
+    crop-atlas.js          every crop from above as a picture: the designer's plants drawn once while the game loads
+    scenery-canopy.js      the tiles of canopy.js, and the bales, out to 1.5 km
     scenery-crops.js       the plants of the fields and the wild flowers, close to the eye
     scenery-near.js        the owner's building models: a ring round the eye, one draw call a shape, and their shadows
     scenery-bodies.js      the plain body a building is beyond that ring, and one that no model fits
@@ -785,6 +788,27 @@ stand to 29 / 36 m while the eye is under 17 m; wheat is tufts throughout. The r
 95 m. Wild flowers are clumps in the same tiles, in drifts by a noise: poppies and cornflowers on field edges,
 grass strips and verges, daisies in meadows (`flowersIn`). Plants bend with the weather's wind; none are solid.
 Plain draws the game's own four tree shapes, the old field colours, and no crops or flowers.
+
+**Standing crops from the air.** The plants above are gone at 95 m, and the player flies at 60 to 300. What a field is from
+there is two things, both on the pattern's own rows, so they agree with the plants to the row.
+
+- *The canopy* (`model/canopy.js`, `engine/scenery-canopy.js`): over each field of wheat, sunflowers, corn or beet lies a
+  surface at the crop's height (`CROPS: canopyM`), in squares of about 13 m along the field's own sides, with a side down to the ground wherever
+  the crop ends. `crops.js: openM` says how far inside open cropland a point is; a square it cuts is cut there, so a crop
+  follows a road or a seam slantwise. Tiles of 440 m are filled one a frame (0.4 ms, 3,000 triangles at the most) out to 1500 m (900 on the light
+  scenery) and sink into the ground over the last fifth. Near a low eye the surface sinks too, between 0.50 and 0.25 of the range of the
+  plants, which stand there instead. It is painted by the ground's own fragment shader with `CANOPY` defined (no water, roads, towns or woods in it), so its
+  colour cannot differ from the paint it gives way to, and it is drawn before the ground, which it hides: a pixel is worked out once, not twice.
+  Vehicles and crews press it flat for 7 m round (`setTrodden`), so nothing hides in a crop that did not before.
+- *The pictures* (`engine/crop-atlas.js`): seven layers of 512 x 512, one a crop. The four standing ones are the designer's own
+  plants stood on their rows and drawn from above once at the start; stubble, plough and fallow are made of noise. Colour is held as a share
+  of the picture's mean, so far off a field is exactly its colour in `CROPS`; the fourth place is the height. With it the shader looks down along the line of sight
+  through the crop to the first plant in the way (eight steps at the most, while a row is wider than a pixel; not on the lite ground),
+  shades each row's far side from the sun, and makes a side ragged. Every picture's width along the rows is shifted by its own number (`ihash`), so
+  nothing repeats.
+
+On top go the sprayer's wheel tracks (`tramM`, where no plant stands either: `onTram`), the wind in the wheat, the shade a tall crop throws on what lies
+beside it (`standAt`), and round bales on six stubble fields of ten. None of it is solid. The ground's program reads 15 pictures; a phone promises 16.
 
 What a frame draws, counted by `renderer.info` on the light scenery at 402 x 750 (triangles / draw calls):
 

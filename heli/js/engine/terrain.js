@@ -27,6 +27,8 @@ const KEEP_INSIDE_CELLS = 2;      // a ring draws up to this many cells inside i
 const SLOPE_RANGE = 0.6;          // the normal picture holds slopes up to this (rise over run)
 const DETAIL_ROWS_M = 24, DETAIL_WIDE_M = 71;     // the detail picture's size on the ground, laid along the rows and across the country
 
+const TROD_MOST = 12, TROD_M = 7, TROD_NEAR_M = 1600;      // this many flattened places at the most, this wide, no further from the eye
+const trodden = { value: Array.from({ length: TROD_MOST }, () => new THREE.Vector4()) };
 const FALLOW = CROPS.length - 1;
 const STREET_TILE_M = 880;            // data/towns.bin's tiles
 
@@ -111,6 +113,7 @@ uniform mediump sampler2DArray tCrops;   // every crop from above (crop-atlas.js
 uniform float uCropHigh[${CROPS.length}];           // the mean height of each picture
 #ifdef CANOPY
 varying vec3 vStand;
+uniform vec4 uTrod[${TROD_MOST}];     // the crop is flat within z metres of x, y: a vehicle or a crew stands there (setTrodden); z 0: no more of them
 #endif
 ${ENV_GLSL}
 ${CLOUD_GLSL}
@@ -196,6 +199,10 @@ float standAt(vec2 q,vec2 block,vec2 salt,float pivots,float px){
 void main(){
 #ifdef CANOPY
   if(vStand.z<0.04)discard;
+  for(int i=0;i<${TROD_MOST};i++){
+    if(uTrod[i].z<=0.0)break;
+    if(distance(vWorld.xz,uTrod[i].xy)<uTrod[i].z)discard;
+  }
 #else
   vec2 dI=abs(vWorld.xz-uInner.xy);
   if(max(dI.x,dI.y)<uInner.z)discard;
@@ -340,7 +347,7 @@ void main(){
   float worn=rowsOf.w,combed=1.0;
   if(uPlants.x>0.5){
     // the crop itself, from above
-    vec3 stand=fieldStand(grown);
+    vec4 stand=fieldStand(grown);
     // the two axes of the rows in the world, and the same point in metres of the rows (round a circle every stretch of
     // eight rows is measured along its own middle)
     vec2 alongAxis=vec2(-rowAxis.y,rowAxis.x);
@@ -387,7 +394,7 @@ void main(){
     combed*=1.0+(plant.a-mean)*0.6*told;
 #ifdef CANOPY
     // (the look through the crop stops at the tallest and brightest of it: the mean stays the field's own colour)
-    combed*=1.0-0.30*told*step(0.0,vStand.x);
+    combed*=1.0-stand.w*told;
 #endif
     if(stand.z>0.0){
       // the sprayer's wheel tracks: pairs of bare lines the length of the field
@@ -764,7 +771,7 @@ export function initTerrain(map, quality, streets = null) {
 
 /** The material of the standing crops (scenery-canopy.js): the ground's own, on a surface at the crop's height. `range` is its uCanopy. */
 export function canopyMaterial(range) {
-  return new THREE.ShaderMaterial({ defines: { CANOPY: 1 }, uniforms: { ...shared, uCanopy: { value: range } }, vertexShader: CANOPY_VERTEX, fragmentShader: FRAGMENT, side: THREE.DoubleSide });
+  return new THREE.ShaderMaterial({ defines: { CANOPY: 1 }, uniforms: { ...shared, uCanopy: { value: range }, uTrod: trodden }, vertexShader: CANOPY_VERTEX, fragmentShader: FRAGMENT, side: THREE.DoubleSide });
 }
 
 /**
@@ -784,6 +791,18 @@ export function setGroundPlants(detailed, farM) {
 /** Every frame: how far from the eye the plants of the fields are drawn now, metres (0: none are). */
 export function setGroundCropRange(m) {
   groundPlants.value.z = m;
+}
+
+/** Every frame: what stands on the ground (the simulation's units) presses the crop flat round itself, so nothing hides in it that did not before. */
+export function setTrodden(units) {
+  const eye = gfx.camera.position;
+  let n = 0;
+  for (let i = 0; i < units.length && n < TROD_MOST; i++) {
+    const unit = units[i];
+    if (unit.cls !== 'ground' || Math.abs(unit.x - eye.x) > TROD_NEAR_M || Math.abs(unit.z - eye.z) > TROD_NEAR_M) continue;
+    trodden.value[n++].set(unit.x, unit.z, TROD_M, 0);
+  }
+  if (n < TROD_MOST) trodden.value[n].z = 0;
 }
 
 /** Centres every ring on the camera, each snapped to its own grid so the ground never swims. */

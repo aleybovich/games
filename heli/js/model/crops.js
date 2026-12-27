@@ -23,16 +23,17 @@ export const PLANT_KINDS = 7;
  * paint is right under the drawn plants. stepM: a plant this often along a row; tall: a plant's height
  * against the designer's, least and most; wide: its width against its height's stretch. canopyM: how high the crop stands as the
  * closed surface it is from the air (canopy.js; 0: it has none); tileM: how wide the picture of it from above is that is laid along
- * its rows (engine/crop-atlas.js), a whole number of rows; tramM: how far apart the sprayer's pairs of wheel tracks are (0: none show).
+ * its rows (engine/crop-atlas.js), a whole number of rows; tramM: how far apart the sprayer's pairs of wheel tracks are (0: none show);
+ * tops: how much brighter than the field's own colour its plants' tops are, all a look along the crop meets close by: taken off there.
  */
 export const CROPS = [
-  { name: 'wheat', share: 25, colour: [0.80, 0.63, 0.29], rowM: 0.9, dark: 0.07, furrow: 0.08, bare: 0.04, shade: 0.12, stepM: 1.1, tall: [0.92, 1.10], wide: 1.0, canopyM: 1.0, tileM: 10.8, tramM: 24 },
-  { name: 'sunflower', share: 24, colour: [0.66, 0.53, 0.17], rowM: 1.4, dark: 0.20, furrow: 0.18, bare: 0.10, shade: 0.45, stepM: 0.62, tall: [0.86, 1.06], wide: 1.25, canopyM: 2.0, tileM: 11.2, tramM: 0 },
-  { name: 'corn', share: 15, colour: [0.28, 0.36, 0.17], rowM: 1.4, dark: 0.18, furrow: 0.20, bare: 0.10, shade: 0.42, stepM: 0.55, tall: [0.90, 1.12], wide: 1.1, canopyM: 2.5, tileM: 11.2, tramM: 0 },
-  { name: 'sugar beet', share: 9, colour: [0.31, 0.43, 0.20], rowM: 1.0, dark: 0.22, furrow: 0.16, bare: 0.25, shade: 0.30, stepM: 0.62, tall: [0.95, 1.25], wide: 1.15, canopyM: 0.55, tileM: 10, tramM: 24 },
-  { name: 'stubble', share: 11, colour: [0.71, 0.61, 0.37], rowM: 0.9, dark: 0.05, furrow: 0.10, bare: 0.18, shade: 0, canopyM: 0, tileM: 14, tramM: 0 },
-  { name: 'plough', share: 8, colour: [0.27, 0.22, 0.17], rowM: 1.8, dark: 0.10, furrow: 0.36, bare: 0, shade: 0, canopyM: 0, tileM: 10.8, tramM: 0 },
-  { name: 'fallow', share: 8, colour: [0.50, 0.49, 0.28], rowM: 2.6, dark: 0.03, furrow: 0.05, bare: 0.60, shade: 0, canopyM: 0, tileM: 20.8, tramM: 0 },
+  { name: 'wheat', share: 25, colour: [0.80, 0.63, 0.29], rowM: 0.9, dark: 0.07, furrow: 0.08, bare: 0.04, shade: 0.12, stepM: 1.1, tall: [0.92, 1.10], wide: 1.0, canopyM: 1.0, tileM: 10.8, tramM: 24, tops: 0.12 },
+  { name: 'sunflower', share: 24, colour: [0.66, 0.53, 0.17], rowM: 1.4, dark: 0.20, furrow: 0.18, bare: 0.10, shade: 0.45, stepM: 0.62, tall: [0.86, 1.06], wide: 1.25, canopyM: 2.0, tileM: 11.2, tramM: 0, tops: 0.3 },
+  { name: 'corn', share: 15, colour: [0.31, 0.41, 0.18], rowM: 1.4, dark: 0.18, furrow: 0.20, bare: 0.10, shade: 0.42, stepM: 0.55, tall: [0.90, 1.12], wide: 1.1, canopyM: 2.5, tileM: 11.2, tramM: 0, tops: 0 },
+  { name: 'sugar beet', share: 9, colour: [0.31, 0.43, 0.20], rowM: 1.0, dark: 0.22, furrow: 0.16, bare: 0.25, shade: 0.30, stepM: 0.62, tall: [0.95, 1.25], wide: 1.15, canopyM: 0.55, tileM: 10, tramM: 24, tops: 0.05 },
+  { name: 'stubble', share: 11, colour: [0.71, 0.61, 0.37], rowM: 0.9, dark: 0.05, furrow: 0.10, bare: 0.18, shade: 0, canopyM: 0, tileM: 14, tramM: 0, tops: 0 },
+  { name: 'plough', share: 8, colour: [0.27, 0.22, 0.17], rowM: 1.8, dark: 0.10, furrow: 0.36, bare: 0, shade: 0, canopyM: 0, tileM: 10.8, tramM: 0, tops: 0 },
+  { name: 'fallow', share: 8, colour: [0.50, 0.49, 0.28], rowM: 2.6, dark: 0.03, furrow: 0.05, bare: 0.60, shade: 0, canopyM: 0, tileM: 20.8, tramM: 0, tops: 0 },
 ];
 /** A pair of wheel tracks: each wheel this far from the pair's middle, and nothing grows within half that width of the wheel's. */
 export const TRAM_WHEEL_M = 0.95, TRAM_HALF_M = 0.32;
@@ -67,7 +68,7 @@ const ladder = (value, type) => CROPS.slice(0, -1).map((crop, k) => `if(crop<${f
 /**
  * GLSL: cropAt(hash, pivots) is cropOf; fieldColor(crop) its paint (as light), fieldRows(crop) its rows (x: how far apart,
  * y: how dark between them, z: how deep the furrow, w: how much bare soil), fieldShade(crop) how much its plants shade the paint under them, fieldStand(crop)
- * how it stands (x: its canopy's height, y: its picture's width on the ground, z: how far apart its wheel tracks are, 0: none); FIELD_MEAN the mean of all fields.
+ * how it stands (x: its canopy's height, y: its picture's width on the ground, z: how far apart its wheel tracks are, 0: none, w: how much brighter its tops are); FIELD_MEAN the mean of all fields.
  */
 export const CROPS_GLSL = /* glsl */`
 const vec3 FIELD_MEAN=vec3(${mean.map(v => v.toFixed(4)).join(',')});
@@ -83,8 +84,8 @@ vec3 fieldColor(float crop){
 float fieldShade(float crop){
   ${ladder(crop => f(crop.shade), 'float')}
 }
-vec3 fieldStand(float crop){
-  ${ladder(crop => [crop.canopyM, crop.tileM, crop.tramM].map(f).join(','), 'vec3')}
+vec4 fieldStand(float crop){
+  ${ladder(crop => [crop.canopyM, crop.tileM, crop.tramM, crop.tops].map(f).join(','), 'vec4')}
 }
 vec4 fieldRows(float crop){
   ${ladder(crop => [crop.rowM, crop.dark, crop.furrow, crop.bare].map(f).join(','), 'vec4')}
