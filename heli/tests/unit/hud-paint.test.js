@@ -373,3 +373,23 @@ test('a marked aircraft says how high it flies over the ground, on every screen;
     assert.deepEqual(heightWords(), []);
   }
 });
+
+test('while the player looks around there is no nose mark but where the nose is, and the threat ring turns with the view', () => {
+  // seen from the right-hand side, looking left
+  const nose = noted => marksIn(noted.rings).filter(ring => ring.r === NOSE_R);
+  const scene = flight({ W: 402, H: 750, touch: true }), { heli, layout } = scene;
+  assert.equal(nose(paint(scene)).length, 1, 'behind the helicopter the nose mark is there');
+  const seen = camera({ ...heli, yaw: heli.yaw - 90 * DEG }, layout);
+  scene.cam = seen;
+  scene.game.look = { yaw: -90 * DEG, pitch: 0 };
+  assert.equal(nose(paint(scene)).length, 0);
+  // a radar straight ahead of the eye, on the helicopter's left: its dart is at the top of the ring
+  heli.warn = { radar: 1, missiles: 0, bearing: heli.yaw - 90 * DEG };
+  const dart = paint(scene).shapes.find(shape => shape.points.length === 3 && shape.color === AMBER);
+  assert.ok(Math.abs(dart.points[0][0] - layout.centre.x) < 1 && dart.points[0][1] < layout.centre.y - 30);
+  heli.warn.radar = 0;
+  const marked = drone(scene.sim, 'geran2', around(heli, 2000, 90, 0));
+  heli.targetId = marked.id;
+  const [arrow, ...more] = arrowsIn(paint(scene).shapes);
+  assert.ok(arrow && !more.length && arrow.dy > 0.95, 'the target behind the eye has an arrow that says turn round, and no bracket');
+});

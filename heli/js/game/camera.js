@@ -4,6 +4,7 @@ import { THREE } from '../engine/three.js';
 import { gfx, baseFov } from '../engine/gfx.js';
 import { clamp, lerp, angleDelta } from '../model/rng.js';
 import { CHASE, chaseHeliShare, chaseLookDown } from '../model/framing.js';
+import { clearLook, isTurned, lookedAside, raisedEye, stepLook } from '../model/look.js';
 import { game } from './state.js';
 import { on } from './bus.js';
 
@@ -32,10 +33,13 @@ const view = { yaw: 0, pitch: 0, back: CHASE_BACK_M, rise: 0, ready: false, shak
 // each time it is worked out; until it has, the lowest place there is
 let heliShare = 0;
 on('layout', layout => { heliShare = layout.heliShare; });
+on('paused', () => clearLook(game.look));           // the menu and the map pause too: the flight goes on with the normal view
 const eye = new THREE.Vector3(), look = new THREE.Vector3();
+const head = new THREE.Quaternion(), headAngles = new THREE.Euler();
 
-/** Forgets where the camera was: the next frame starts right behind the helicopter. */
+/** Forgets where the camera was, and that the player looked around: the next frame starts right behind the helicopter. */
 export function resetCamera() {
+  clearLook(game.look);
   view.ready = false;
   view.shake = 0;
 }
@@ -88,21 +92,24 @@ function chase(heli, dt) {
   const speedShare = clamp(Math.abs(heli.speed) / TOP_SPEED_MS, 0, 1);
   view.back += (CHASE_BACK_M + SPEED_PULLBACK_M * speedShare - view.back) * ease;
   view.rise += (rise - view.rise) * (1 - Math.exp(-dt));          // slowly: the picture must not bob as the speed comes and goes
-  const fx = Math.sin(view.yaw), fz = -Math.cos(view.yaw);
-  const up = CHASE_UP_M + view.rise - Math.min(view.pitch, NOSE_UP_SINK_RAD) * view.back;
-  eye.set(heli.x - fx * view.back, heli.y + up, heli.z - fz * view.back);
+  let back = view.back, up = CHASE_UP_M + view.rise - Math.min(view.pitch, NOSE_UP_SINK_RAD) * view.back;
+  // looking around: the eye swings round the helicopter from where it would be, at the same distance
+  const turned = isTurned(game.look), yaw = view.yaw + game.look.yaw;
+  if (turned) ({ back, up } = raisedEye(back, up, game.look.pitch));
+  const fx = Math.sin(yaw), fz = -Math.cos(yaw);
+  eye.set(heli.x - fx * back, heli.y + up, heli.z - fz * back);
   keepOffGround(eye);
   setFov(baseFov() + SPEED_FOV_DEG * speedShare, fresh ? 0 : dt);
   // the view is aimed so that the helicopter stands where the flight screen keeps a place clear for it, whatever
-  // the field of view and however far back the camera is: the horizon moves, the helicopter does not
-  const drop = Math.atan2(eye.y - heli.y, view.back);
+  // the field of view and however far back the camera is: the horizon moves, the helicopter does not (nor while the player looks round it)
+  const drop = Math.atan2(eye.y - heli.y, back);
   const down = chaseLookDown(drop, gfx.camera.fov, heliShare || chaseHeliShare(innerWidth, innerHeight));
   const flat = Math.cos(down) * CHASE_LOOK_AHEAD_M;
   look.set(eye.x + fx * flat, eye.y - Math.sin(down) * CHASE_LOOK_AHEAD_M, eye.z + fz * flat);
   gfx.camera.position.copy(eye);
   gfx.camera.up.set(0, 1, 0);
   gfx.camera.lookAt(look);
-  gfx.camera.rotateZ(-heli.roll * 0.12);        // the horizon leans a little with the turn
+  gfx.camera.rotateZ(-heli.roll * 0.12 * (turned ? 1 - lookedAside(game.look) : 1));    // the horizon leans a little with the turn, seen from behind
 }
 
 function seat(heli, dt) {
@@ -111,6 +118,7 @@ function seat(heli, dt) {
   camera.rotation.set(heli.pitch, -heli.yaw, -heli.roll, 'YXZ');
   eye.set(0, SEAT_UP_M, -SEAT_FORWARD_M).applyQuaternion(camera.quaternion);
   camera.position.set(heli.x + eye.x, heli.y + eye.y, heli.z + eye.z);
+  if (isTurned(game.look)) camera.quaternion.multiply(head.setFromEuler(headAngles.set(game.look.pitch, -game.look.yaw, 0, 'YXZ')));
   setFov(baseFov() + 4, dt);
 }
 
@@ -163,6 +171,8 @@ function title(heli, dt) {
 
 /** Places the camera for this frame. `pose` is the simulation state, or a replay's pose: anything with heli, ents, shots. */
 export function updateCamera(pose, dt, time) {
+  if (game.mode === 'flight' && pose.heli.alive) stepLook(game.look, dt);
+  else clearLook(game.look);                    // only a pilot looks around: not in the replay, not once the helicopter is lost
   if (game.mode === 'replay') replay(pose, dt);
   else if (game.mode === 'title' || game.mode === 'briefing') title(pose.heli, dt);
   else if (game.view === 'cockpit' && pose.heli.alive) seat(pose.heli, dt);

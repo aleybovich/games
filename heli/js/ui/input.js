@@ -2,13 +2,17 @@
 // on the bus. Nothing else in the game looks at raw input.
 //
 // Easy control is the point of this file: THE STICK IS THE WHOLE VIEW. A thumb (or the mouse, with its button down)
-// gets the stick under it wherever it lands; let go and it is centred. The arrow keys are the same stick.
+// gets the stick under it wherever it lands; let go and it is centred. The arrow keys are the same stick. Two fingers
+// on the view (or the mouse's right button) look around instead, and steer nothing.
 import { IS_TOUCH } from '../engine/gfx.js';
 import { AUTOLAND } from '../model/config.js';
 import { nearestBase } from '../model/flight.js';
 import { quiet } from '../model/sim.js';
 import { rocketAirShot } from '../model/weapons.js';
-import { stickPush } from '../model/stick.js';
+import {
+  createGlass, clearGlass, besideButton, fingerDown, fingerMove, fingerUp, mouseDown, mouseMove, mouseUp,
+} from '../model/glass.js';
+import { dragLook, canEaseBack } from '../model/look.js';
 import { approach } from '../model/rng.js';
 import { game, flying } from '../game/state.js';
 import { on, emit } from '../game/bus.js';
@@ -24,55 +28,71 @@ const REPLAY_KEY_STEP_S = 1;
 
 const held = { gun: false, up: false, down: false };        // the hold buttons on the screen
 const keys = game.input.keys;
-const stick = { pointer: null, type: '', x: 0, y: 0, startX: 0, startY: 0 };
+const glass = createGlass();
+let viewType = '';                   // what landed on the view last: 'touch', 'mouse', 'pen'
+let layout = null;                   // the flight layout (ui/hud.js says so on the bus)
+on('layout', next => { layout = next; });
 const ramp = { x: 0, y: 0 };
 
 function command(name) {
   if (flying() && game.input.cmd.length < MAX_QUEUED_COMMANDS) game.input.cmd.push(name);
 }
 
-/* ---------- the stick ---------- */
-function releaseStick() {
-  stick.pointer = null;
-  stick.x = 0;
-  stick.y = 0;
-  game.input.stick = false;
+/* ---------- the view under the fingers: the stick, and looking around (model/glass.js has the rules) ---------- */
+/** Tells the game who has the stick. A stick let go is let go now: not a frame later, with the last push still on. */
+function showStick() {
+  const input = game.input, { stick } = glass;
+  if (input.stick && stick.id === null) input.sx = input.sy = 0;
+  input.stick = stick.id !== null;
+  if (!input.stick) return;
+  input.stickX = stick.x0;
+  input.stickY = stick.y0;
+  input.knobX = stick.knobX;
+  input.knobY = stick.knobY;
 }
-/** Makes `zone` a place where the stick can be taken hold of. */
-function stickOn(zone) {
-  const input = game.input;
+function clearView() {
+  clearGlass(glass);
+  showStick();
+}
+function turnView(turn) {
+  if (turn && flying()) dragLook(game.look, turn.dx, turn.dy, game.view === 'cockpit');
+}
+/** Makes `zone` a part of the view: a finger there is the stick, two look around; so does the mouse's right button. */
+function viewOn(zone) {
   zone.addEventListener('pointerdown', e => {
     audio.init();
-    if (!flying() || (e.pointerType === 'mouse' && e.button !== 0)) return;
-    // a finger already on the stick keeps it. But a first finger means that no other is on the glass: then the
-    // one we thought was there has gone without the browser saying so
-    if (stick.pointer !== null && !(e.pointerType === 'touch' && e.isPrimary)) return;
+    const mouse = e.pointerType === 'mouse';
+    if (!flying() || (mouse && e.button !== 0 && e.button !== 2)) return;
     if (e.cancelable) e.preventDefault();
-    stick.pointer = e.pointerId;
-    stick.type = e.pointerType;
-    stick.startX = input.stickX = input.knobX = e.clientX;
-    stick.startY = input.stickY = input.knobY = e.clientY;
-    stick.x = 0;
-    stick.y = 0;
-    input.stick = true;
+    if (mouse && e.button === 2) {
+      mouseDown(glass, e.pointerId, e.clientX, e.clientY);
+    } else {
+      viewType = e.pointerType;
+      fingerDown(glass, e.pointerId, e.clientX, e.clientY, {
+        first: e.pointerType === 'touch' && e.isPrimary, beside: !mouse && besideButton(layout, e.clientX, e.clientY),
+      });
+      showStick();
+    }
     try { zone.setPointerCapture(e.pointerId); } catch (error) { /* the finger is already gone */ }
   });
   zone.addEventListener('pointermove', e => {
-    if (e.pointerId !== stick.pointer) return;
-    // model/stick.js: a square rim, small pushes gentle, and a turn that is not dragged dead sideways changes no speed
-    const push = stickPush(e.clientX - stick.startX, e.clientY - stick.startY);
-    input.knobX = stick.startX + push.knobX;
-    input.knobY = stick.startY + push.knobY;
-    stick.x = push.sx;
-    stick.y = push.sy;                               // up the screen is forward
+    turnView(fingerMove(glass, e.pointerId, e.clientX, e.clientY));
+    turnView(mouseMove(glass, e.pointerId, e.clientX, e.clientY));
+    showStick();
   });
-  zone.addEventListener('pointerup', e => {
-    if (e.pointerId !== stick.pointer) return;
-    releaseStick();
-  });
-  const lost = e => { if (e.pointerId === stick.pointer) releaseStick(); };
-  zone.addEventListener('pointercancel', lost);
-  zone.addEventListener('lostpointercapture', lost);
+  const gone = e => {
+    fingerUp(glass, e.pointerId);
+    mouseUp(glass, e.pointerId);
+    showStick();
+  };
+  zone.addEventListener('pointerup', gone);
+  zone.addEventListener('pointercancel', gone);
+  zone.addEventListener('lostpointercapture', gone);
+  // Safari scrolls or zooms the page with two fingers unless it is told not to; pointer events still come
+  const cancel = e => { if (e.cancelable) e.preventDefault(); };
+  zone.addEventListener('touchstart', cancel, { passive: false });
+  zone.addEventListener('touchmove', cancel, { passive: false });
+  zone.addEventListener('contextmenu', cancel);
 }
 
 /* ---------- buttons ---------- */
@@ -141,7 +161,7 @@ function press(button, action) {
 
 function releaseAll() {
   for (const code of Object.keys(keys)) keys[code] = false;
-  releaseStick();
+  clearView();
   for (const release of releases) release();
   held.gun = held.up = held.down = false;
   ramp.x = ramp.y = 0;
@@ -223,8 +243,9 @@ function readControls() {
   ramp.x = rampAxis(ramp.x, (pressed('ArrowRight', 'KeyD') ? 1 : 0) - (pressed('ArrowLeft', 'KeyA') ? 1 : 0), dt);
   ramp.y = rampAxis(ramp.y, (pressed('ArrowUp', 'KeyW') ? 1 : 0) - (pressed('ArrowDown', 'KeyS') ? 1 : 0), dt);
   if (input.stick) {
-    input.sx = stick.x;
-    input.sy = game.settings && game.settings.invert ? -stick.y : stick.y;
+    const { stick } = glass;
+    input.sx = stick.sx;
+    input.sy = game.settings && game.settings.invert ? -stick.sy : stick.sy;      // up the screen is forward
   } else {
     input.sx = ramp.x;
     input.sy = ramp.y;                 // "up" on the keyboard is always faster: only the stick can be inverted
@@ -235,7 +256,7 @@ function readControls() {
 }
 
 // what the page shows now, so that the DOM is touched only when something changes
-const shown = { ui: null, ctx: null, wing: null, done: -1, gun: -1, aam: -1, rkt: -1, flr: -1, heat: -1, locked: null, led: null, alarm: null, hot: null, cover: null };
+const shown = { ui: null, turned: false, ctx: null, wing: null, done: -1, gun: -1, aam: -1, rkt: -1, flr: -1, heat: -1, locked: null, led: null, alarm: null, hot: null, cover: null };
 const HEAT_STEPS = 20;               // the gun button's heat is redrawn in steps of a twentieth
 let contextAction = '';
 let missileKind = 'aam';
@@ -295,6 +316,15 @@ function showWing(sim) {
   $('#bWing').hidden = !order;
   if (order) $('#bWingText').textContent = WING_WORDS[order];
 }
+/** While the player looks around, the View button is the way back to the normal view (game/flow.js: cmd:view). */
+function showView() {
+  const turned = canEaseBack(game.look);
+  if (turned === shown.turned) return;
+  shown.turned = turned;
+  const button = $('#bView');
+  button.classList.toggle('back', turned);
+  button.setAttribute('aria-label', turned ? 'Reset view' : 'View');
+}
 /** From hunting to staying beside the player and back; off a place it guards, back to the player. */
 function toggleWing() {
   const wing = flying() && game.sim.wing;
@@ -345,6 +375,7 @@ export function updateContext() {
   if (!inFlight) return;
   if (game.paused) lastFrameAt = performance.now();
   else readControls();
+  showView();
   showContext(game.sim);
   showWing(game.sim);
   if (IS_TOUCH) showThumbs(game.sim);
@@ -355,9 +386,9 @@ export function initInput(canvas) {
   input.stickX = input.stickY = input.knobX = input.knobY = 0;
   document.body.classList.toggle('touch', IS_TOUCH);
 
-  stickOn(canvas);
-  stickOn($('#stickZone'));
-  canvas.addEventListener('contextmenu', e => e.preventDefault());
+  viewOn(canvas);
+  viewOn($('#stickZone'));
+  for (const type of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(type, e => e.preventDefault(), { passive: false });    // Safari's pinch
   $('#touch').addEventListener('contextmenu', e => e.preventDefault());       // a long press is a hold, not a menu
   hold($('#liftUp'), value => { held.up = value; });
   hold($('#liftDown'), value => { held.down = value; });
@@ -383,7 +414,7 @@ export function initInput(canvas) {
   // every finger is off the glass: nothing is held any more, even if the phone never said a finger was lifted
   const allLifted = e => {
     if (e.touches.length > 0) return;
-    if (stick.type === 'touch') releaseStick();
+    if (viewType === 'touch') clearView();
     for (const release of releases) release();
   };
   addEventListener('touchend', allLifted);

@@ -1,6 +1,6 @@
 // A walk through every screen in a real browser (browser.mjs says how and what it needs), pressing the buttons a
 // player presses: title, how to fly, settings, the mission list, a briefing, take-off and a few seconds of flight,
-// the other cameras, the radar scope and the two small buttons under it (the map, the scope's range), every thumb
+// the other cameras, looking around, the radar scope and the two small buttons under it (the map, the scope's range), every thumb
 // button on a phone, the pause menu, a change of graphics quality in flight, the map, the rewind, a seek in the
 // replay, taking over, and back to the title. It checks that each screen came up and each control did its work,
 // saves a picture of each screen, and fails when the page logged an error or a warning.
@@ -55,6 +55,56 @@ const input = () => page.evaluate(() => ({ lift: globalThis.ShahedHunter.game.in
 const scopeRange = () => page.evaluate(async () => (await import('./js/ui/map-ui.js')).scopeRangeM());
 const finger = { pointerId: 7, pointerType: 'touch', isPrimary: true, bubbles: true, cancelable: true };
 const named = (within, text) => page.locator(within).getByRole('button', { name: text, exact: true });
+/** The push the simulation reads, how far the view is turned, and where the camera stands round the helicopter (0: behind it). */
+const looking = () => page.evaluate(() => {
+  const { game, gfx } = globalThis.ShahedHunter, { heli } = game.sim, eye = gfx.camera.position;
+  const from = Math.atan2(heli.x - eye.x, eye.z - heli.z);
+  return { stick: game.input.stick, sx: game.input.sx, sy: game.input.sy, yaw: game.look.yaw, round: Math.atan2(Math.sin(from - heli.yaw), Math.cos(from - heli.yaw)), auto: !!heli.auto };
+});
+async function lookAround() {
+  await page.evaluate(async () => {
+    const { flyThere } = await import('./js/model/autopilot.js');
+    const { sim, map } = globalThis.ShahedHunter.game, { heli } = sim;
+    globalThis.before = JSON.stringify(heli);
+    Object.assign(heli, { landed: false, baseId: null, agl: 200, y: map.heightAt(heli.x, heli.z) + 200, speed: 40, rotor: 1 });
+    // straight ahead: in a turn the camera trails behind, and the angle below would not be the look's alone
+    flyThere(sim, { x: heli.x + Math.sin(heli.yaw) * 40000, z: heli.z - Math.cos(heli.yaw) * 40000, name: 'far' });
+  });
+  await frames(1);
+  if (options.desktop) {
+    await page.mouse.move(500, 300);
+    await page.mouse.down({ button: 'right' });
+    await page.mouse.move(620, 300, { steps: 4 });
+    await page.mouse.up({ button: 'right' });
+  } else {
+    const touch = await page.context().newCDPSession(page);
+    const send = (type, ...points) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([id, x, y]) => ({ id, x, y })) });
+    await send('touchStart', [1, 150, 330]);
+    assert.ok((await looking()).stick, 'one finger is the stick, at once');
+    await send('touchStart', [1, 150, 330], [2, 250, 330]);
+    const now = await looking();
+    assert.deepEqual([now.stick, now.sx, now.sy], [false, 0, 0], 'the second finger takes it away');
+    for (const x of [40, 80, 120]) await send('touchMove', [1, 150 + x, 330], [2, 250 + x, 330]);
+    await fly(0.5);
+    await send('touchEnd', [1, 270, 330]);                         // the first one lifts, the other goes on dragging
+    await send('touchMove', [2, 180, 250]);
+    await frames(1);
+    const left = await looking();
+    assert.deepEqual([left.stick, left.sx, left.sy], [false, 0, 0], 'the finger left behind steers nothing');
+    await send('touchEnd');
+    await touch.detach();
+  }
+  await frames(1);
+  const turned = await looking();
+  assert.ok(Math.abs(turned.yaw + 1.2) < 0.05 && Math.abs(turned.round + 1.2) < 0.1, `the camera has gone round: ${JSON.stringify(turned)}`);
+  assert.ok(turned.auto, 'the autopilot flew on');
+  await shot('looking-around');
+  await press('#bView');
+  await frames(14);
+  assert.ok(Math.abs((await looking()).round) < 0.1, 'View brings it back behind the helicopter');
+  assert.equal(await page.evaluate(() => globalThis.ShahedHunter.game.view), 'chase', 'and leaves the view as it is');
+  await page.evaluate(() => Object.assign(globalThis.ShahedHunter.game.sim.heli, JSON.parse(globalThis.before)));
+}
 async function shot(name) {
   await frames(2);
   shots++;
@@ -94,6 +144,9 @@ try {
   await press('#bView');
   await shot('flight-next-camera');
   await press('#bView');
+
+  // looking around: two fingers on the view (the right mouse button) turn it and steer nothing, and View brings it back
+  await lookAround();
 
   // the radar scope: a tap on it opens the map, and so does MAP under it; the other small button steps its range
   for (const id of ['#bScope', '#bMapTag']) {

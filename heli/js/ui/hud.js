@@ -11,6 +11,7 @@ import { HELI, GUN, FLARE, FLIGHT, AIR, GROUND, MISSILE } from '../model/config.
 import { flightLayout, arrowPlace } from '../model/hud-layout.js';
 import { rocketImpactPoint, rocketAirShot } from '../model/weapons.js';
 import { STICK } from '../model/stick.js';
+import { isTurned } from '../model/look.js';
 import { game } from '../game/state.js';
 import { on, emit } from '../game/bus.js';
 import { $ } from './dom.js';
@@ -286,34 +287,40 @@ function paintLadder(L, heli, project) {
   g.setLineDash(SOLID_LINE);
 }
 
-/** Where the nose points, on the screen: left in R. */
-function noseAt(L, heli, project) {
+/**
+ * Where the nose points, on the screen: left in R. Out of the picture it is the middle of the view; while the player
+ * looks around (`aside`) that would be a lie, and `behind` says that there is no nose mark to draw.
+ */
+function noseAt(L, heli, project, aside) {
   const cp = Math.cos(heli.pitch);
   project(heli.x + Math.sin(heli.yaw) * cp * FAR_M, heli.y + Math.sin(heli.pitch) * FAR_M, heli.z - Math.cos(heli.yaw) * cp * FAR_M, R);
   if (!onScreen(R, L, 20)) {
     R.x = L.centre.x;
     R.y = L.centre.y;
-    R.behind = false;
+    R.behind = aside;
   }
 }
 /**
  * The nose mark and, while something threatens, the ring of threat bearings round it. From the front seat (`seat`)
  * also the flight-path marker; seen from outside the helicopter itself shows where it is going, and a second green
- * mark over it only asks to be explained. Leaves the nose point in R.
+ * mark over it only asks to be explained. `aside`: how far to the right the player has turned the view to look around,
+ * or null. Leaves the nose point in R.
  */
-function paintNose(L, heli, project, time, seat) {
-  noseAt(L, heli, project);
+function paintNose(L, heli, project, time, seat, aside) {
+  noseAt(L, heli, project, aside !== null);
   // -o- : where the nose points
-  g.beginPath();
-  g.moveTo(R.x - 18, R.y);
-  g.lineTo(R.x - 6, R.y);
-  g.moveTo(R.x + 6, R.y);
-  g.lineTo(R.x + 18, R.y);
-  g.moveTo(R.x, R.y - 6);
-  g.lineTo(R.x, R.y - 11);
-  g.moveTo(R.x + 4, R.y);
-  g.arc(R.x, R.y, 4, 0, TAU);
-  stroke(C.hud, 1.4);
+  if (!R.behind) {
+    g.beginPath();
+    g.moveTo(R.x - 18, R.y);
+    g.lineTo(R.x - 6, R.y);
+    g.moveTo(R.x + 6, R.y);
+    g.lineTo(R.x + 18, R.y);
+    g.moveTo(R.x, R.y - 6);
+    g.lineTo(R.x, R.y - 11);
+    g.moveTo(R.x + 4, R.y);
+    g.arc(R.x, R.y, 4, 0, TAU);
+    stroke(C.hud, 1.4);
+  }
 
   // the flight-path marker: where the helicopter is actually going
   const ground = Math.abs(heli.speed);
@@ -335,12 +342,13 @@ function paintNose(L, heli, project, time, seat) {
     }
   }
 
-  // the warning receiver: a ring round the nose mark with the threat's bearing on it (up is ahead)
+  // the warning receiver: a ring round the nose mark with the threat's bearing on it (up is ahead, or
+  // while the player looks around the way they look: the ring belongs to the view it is drawn in)
   const warn = heli.warn;
   if (warn && (warn.radar > 0 || warn.missiles > 0)) {
     const hot = warn.missiles > 0 || warn.radar > 1;
     const color = hot ? C.red : C.amber;
-    const relative = wrapPi(warn.bearing - heli.yaw) - Math.PI / 2;
+    const relative = wrapPi(warn.bearing - heli.yaw - (aside || 0)) - Math.PI / 2;
     g.beginPath();
     g.setLineDash(RING_DASH);
     g.arc(R.x, R.y, 30, 0, TAU);
@@ -1435,7 +1443,8 @@ export function paintHud(context, layout, game, project, time) {
   paintScope(L, game, time);          // under the marks: a target that flies behind the scope keeps its bracket
   if (heli.alive) {
     const outside = game.view !== 'cockpit';
-    if (!outside) paintLadder(L, heli, project);         // seen from outside, the helicopter itself shows how it leans
+    const turned = !!game.look && isTurned(game.look);
+    if (!outside && !turned) paintLadder(L, heli, project);         // seen from outside, the helicopter itself shows how it leans
     // the instruments' own places first (and the helicopter's), then the marks in order of what matters most
     // (kept whatever overlaps: on a small phone the weapon buttons' boxes do)
     patchCount = 0;
@@ -1447,15 +1456,15 @@ export function paintHud(context, layout, game, project, time) {
     if (outside) reserveBox(L.heli);
     for (let i = 0; i < L.pressed.length; i++) reserveBox(L.pressed[i]);        // what is pressed is no place for words either
     if (noteShows(heli)) reserveBox(L.note);
-    noseAt(L, heli, project);
-    reserve(R.x - 20, R.y - 12, 40, 20);                 // the nose mark: the target is often right beside it
+    noseAt(L, heli, project, turned);
+    if (!R.behind) reserve(R.x - 20, R.y - 12, 40, 20);                 // the nose mark: the target is often right beside it
     paintTarget(L, sim, game.map, project, time);
     if (game.nav) paintNav(L, sim, game.nav, game.map, project);
     paintContacts(L, sim, project);
     paintWing(L, sim, project);
     paintBases(L, sim, game.nav, project);
     paintPipper(L, sim, game.map, project);
-    paintNose(L, heli, project, time, !outside);
+    paintNose(L, heli, project, time, !outside, turned ? game.look.yaw : null);
   } else {
     targetInfo.entity = null;
   }

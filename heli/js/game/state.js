@@ -1,5 +1,7 @@
 // Everything that is true right now outside the simulation: which screen is up, what the player's hands are doing,
 // the settings. The simulation itself is `game.sim` (model/state.js) and never looks at any of this.
+import { createLook } from '../model/look.js';
+
 export const game = {
   mode: 'title',            // title | briefing | flight | replay | debrief
   paused: false,
@@ -16,6 +18,7 @@ export const game = {
   picture: null,            // game/quality.js: { ladder, governor, preference, build, next, heavy, died, lasting }: the picture's levels, the one in use, the scenery
   fast: 0,                  // on a long quiet leg: how many times as fast time runs (4 or 8), or 0
   view: 'chase',            // chase | cockpit
+  look: createLook(),       // model/look.js: how far the player has turned the view to look around
   nav: null,                // { x, z, name }: where the HUD's steering arrow points (a base or a contact picked on the map), or null
   // the controls as the simulation reads them every step (model/sim.js: stepSim)
   input: {

@@ -378,6 +378,9 @@ function flyingPage(touch) {
     {
       sections: [
         ['Speed and turning', 'Let go of the stick and it holds the speed you had. It turns tighter the slower it flies: slow down to come round fast.'],
+        ['Looking around', touch
+          ? 'Put two fingers on the view and drag: the view turns and the stick is off until both are lifted, so nothing is steered. It stays where you leave it; [View], which now shows a round arrow, brings it back.'
+          : 'Hold the right mouse button on the view and drag. The view stays where you leave it; [View] or [V] brings it back.'],
         ['Climb and descend', touch ? 'Hold [▲] or [▼]. It will not sink below {floor}, nor into the trees in its way, unless it is slow enough to land.' : '[R] or [PgUp] climbs, [F] or [PgDn] descends. Let go and it holds the height. It will not sink below {floor}, nor into the trees in its way, unless it is slow enough to land.'],
         ['What is solid', 'Buildings, chimneys, masts, bridges, trees and pylons (no wires hang between them) are solid: fly into one and the helicopter is lost. A landmark you fly into is badly hurt as well, and your own rockets, missiles and gun hurt one as an enemy warhead would.'],
         ['How low is safe', 'Over open country the trees stand up to {treeTop} high. The helicopter lifts itself over the ones in its way and comes back down; when it cannot be over one in time the crew calls it. Nothing lifts it over a building, a mast or a bridge: those are called while there is time to climb over, and the climbing is yours. Over a town stay above the roofs. The rotor is {rotorWide} across and a street is not: there is no flying along one below the roofs, and coming down into one the crew says there is no room.'],

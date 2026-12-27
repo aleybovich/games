@@ -66,6 +66,8 @@ heli/
     install.js             an iPhone's steps for adding the game to the Home Screen
     stick.js               the stick under the thumb: a drag becomes the push the simulation reads
     shadow-fit.js          the box the sun's shadow picture is drawn in: fitted to the ground ahead, moved in whole texels
+    look.js                looking around: how far the view is turned, its limits, the way back
+    glass.js               the fingers on the open view: which one steers, when two look around instead
     framing.js             the field of view for a window, and where the chase camera puts the helicopter on the screen
     hud-layout.js          where everything on the flight screen goes, desktop and phone: round the helicopter, never on it
     map-model.js           the tactical map's projection, zoom, what is drawn and tapped
@@ -1142,6 +1144,24 @@ bigger: a hard turn dragged up to 20 degrees off sideways changes no speed, and 
 not turn. The first 6 px do nothing and small pushes are gentle: half the travel is a third of the
 turn. Lift (▲ ▼) is a pair of buttons under one thumb, the weapons a cluster under the
 other. A mouse drag on the view is the same stick; keys do everything too.
+
+**Two fingers on the view look around**, as in Seaplane (its orbit camera). `model/glass.js` has the
+rules, `model/look.js` the angles (`game.look`), `ui/input.js` feeds them and `game/camera.js` turns
+the picture: nothing of it reaches the simulation, so the autopilot and the landing aid fly on. The
+first finger is the stick at once, with no delay; when a second lands the stick lets go that instant
+and is off until both have lifted, so a finger left behind steers nothing. What the first finger
+pushed before the second landed did count: that is the price of a stick with no delay. Only the open
+view counts: a thumb on a button never makes a look, nor does one that misses a thumb button by up to
+8 px while the other steers (`besideButton`). The mouse looks with its right button (the left is the
+stick). Outside, the eye swings round the helicopter at its distance, all the way round and from level
+to 80 degrees up, never under the ground, and the helicopter keeps its place on the screen; in the
+front seat the head turns, 120 degrees to each side. The view stays where it was put. While it is
+turned the View button shows a round arrow and `cmd:view` eases it back in half a second instead of
+changing the view; `resetCamera()`, a pause (the map and the menu too), a change of screen, the replay and
+the loss of the helicopter clear it at once. The HUD's marks are projected with the camera and stay
+true; the nose mark is left out while the nose is out of the picture, the front seat's pitch ladder
+while the view is turned at all, and the top of the threat ring is the way
+the player looks.
 
 **How to fly** (`ui/help-ui.js`, opened from the title and from the pause menu; a paused flight
 stays paused under it) teaches by picture: the flight screen with every part numbered, the marks in
