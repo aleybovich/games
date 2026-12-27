@@ -17,7 +17,7 @@ import {
 import { BELT_HALF_M, BELT_WEST_MIN, BELT_NORTH_MIN, BELT_TREE_M, HASH_SIZE, SEAM_HALF_M, PIVOT_RADIUS, PATTERN_GLSL } from '../model/pattern.js';
 import { streetsGlsl, LAMP_ROUND_M, STREET_HALF_M, STREET_PAVEMENT_M } from '../model/osm-streets.js';
 import { STREET_MAP, initStreetMap, updateStreetMap } from './street-map.js';
-import { CROPS, CROPS_GLSL, TRAM_WHEEL_M, TRAM_HALF_M } from '../model/crops.js';
+import { CROPS, CROPS_GLSL, TRAM_WHEEL_M, TRAM_HALF_M, STUBBLE, BALED, PLANT } from '../model/crops.js';
 import { makeCropAtlas, MEAN } from './crop-atlas.js';
 
 const LEVELS = { high: { cells: 128, finestM: 5, count: 10 }, low: { cells: 64, finestM: 10, count: 9 } };
@@ -27,6 +27,7 @@ const KEEP_INSIDE_CELLS = 2;      // a ring draws up to this many cells inside i
 const SLOPE_RANGE = 0.6;          // the normal picture holds slopes up to this (rise over run)
 const DETAIL_ROWS_M = 24, DETAIL_WIDE_M = 71;     // the detail picture's size on the ground, laid along the rows and across the country
 
+const FALLOW = CROPS.length - 1;
 const STREET_TILE_M = 880;            // data/towns.bin's tiles
 
 const meshes = [];
@@ -86,7 +87,7 @@ ${ENV_GLSL}
 void main(){
   vec3 p=(modelMatrix*vec4(position,1.0)).xyz;
   float d=distance(p,EYE);
-  float rise=(1.0-smoothstep(uCanopy.x,uCanopy.y,d))*(uPlants.z>1.0?smoothstep(0.40*uPlants.z,0.85*uPlants.z,d):1.0);
+  float rise=(1.0-smoothstep(uCanopy.x,uCanopy.y,d))*(uPlants.z>1.0?smoothstep(0.25*uPlants.z,0.50*uPlants.z,d):1.0);
   float high=aStand.y*rise*(1.0+uCanopy.z*smoothstep(150.0,700.0,d));
   vStand=vec3(aStand.x,high,rise);
   vWorld=vec3(p.x,p.y+aStand.x*high,p.z);
@@ -182,6 +183,15 @@ vec4 cropTexel(float crop,float tile,vec2 p,vec2 gx,vec2 gy){
   vec2 flip=vec2(1.0,(own&256u)>0u?-1.0:1.0);
   vec4 t=textureGrad(tCrops,vec3((p*flip)/tile+vec2(0.0,float(own&255u)/255.0),crop),gx*flip/tile,gy*flip/tile);
   return vec4(t.rgb*${float(1 / MEAN)},t.a);
+}
+// How high a crop stands at a place on the district's axes, metres (0 on a track, in a field that has none).
+float standAt(vec2 q,vec2 block,vec2 salt,float pivots,float px){
+  vec2 fp=q/block,cell=floor(fp)+salt,f=fract(fp);
+  vec4 h=H(cell);
+  float stackU=step(0.5,h.r),strips=mix(1.0+floor(h.g*2.99),1.0,pivots),t=mix(f.y,f.x,stackU)*strips,strip=floor(t);
+  float side=pivots>0.5?block.x*${float(PIVOT_RADIUS)}-length((f-0.5)*block)
+    :min(min(min(f.x,1.0-f.x)*block.x,min(f.y,1.0-f.y)*block.y)-2.6,min(fract(t),1.0-fract(t))/strips*mix(block.y,block.x,stackU)-0.9);
+  return fieldStand(cropAt(H(cell+vec2(strip*37.0+11.0,strip*17.0+5.0)).r,pivots)).x*smoothstep(-px,px,side);
 }
 void main(){
 #ifdef CANOPY
@@ -291,6 +301,13 @@ void main(){
   vec3 grass=mix(lin(vec3(0.47,0.50,0.27)),lin(vec3(0.66,0.61,0.38)),n1.g)*(0.80+0.40*n3.r);
   // steppe close up: clumps, dry patches where the soil shows
   grass*=1.0+(d1.r-0.5)*0.55+(d2.b-0.5)*0.45;
+#ifndef CANOPY
+  if(uPlants.x>0.5&&dist<1500.0){
+    // and its tufts and weeds one by one: the picture of a fallow field, laid across the country
+    vec4 tufts=cropTexel(${float(FALLOW)},${float(CROPS[FALLOW].tileM)},TURN*vWorld.xz,TURN*wx,TURN*wy);
+    grass*=mix(vec3(1.0),tufts.rgb*(0.85+0.4*tufts.a),0.75*(1.0-smoothstep(900.0,1500.0,dist)));
+  }
+#endif
   grass=mix(grass,dust*(0.8+0.4*d1.a),smoothstep(0.60,0.80,d2.b+(d1.r-0.5)*0.35)*0.55);
   vec4 rowsOf;
   vec3 crop;
@@ -337,6 +354,8 @@ void main(){
     float tram=0.0;
 #ifdef CANOPY
     float high=vStand.x;
+    // (a side less than a pixel or two high is not told from the top: it would only flicker)
+    float sideSeen=smoothstep(0.8,2.5,vStand.y/(dist*PIXEL_RAD));
     if(full&&told>0.0&&dist<900.0){
       // down along the look through the crop to the first plant that stands in its way
       vec2 run=-vec2(dot(V.xz,rowAxis),dot(V.xz,alongAxis))/max(V.y,0.02)*vStand.y;     // (over the whole height of the crop)
@@ -355,7 +374,7 @@ void main(){
       float meet=tx.a>=at?mix(was,at,over/(over+under)):at;
       p+=run*(high-meet)*told;
       // the crop's own edge is ragged: a side is seen through where nothing stands
-      if(vStand.x<0.999&&tx.a<at&&vStand.x>0.45)discard;
+      if(vStand.x<0.999&&tx.a<at&&vStand.x>0.45&&sideSeen>0.5)discard;
     }
 #endif
     vec4 plant=cropTexel(grown,stand.y,p,gx,gy);
@@ -365,20 +384,30 @@ void main(){
     float low=length(sunP);
     vec4 sunward=cropTexel(grown,stand.y,p+sunP/max(low,0.01)*0.22*rowsOf.x,gx,gy);
     combed=1.0+clamp((plant.a-sunward.a)*1.5*low*(1.0-0.8*cloud),-0.55,0.75)*told;
-    combed*=1.0+(plant.a-mean)*1.0*told;
+    combed*=1.0+(plant.a-mean)*0.6*told;
+#ifdef CANOPY
+    // (the look through the crop stops at the tallest and brightest of it: the mean stays the field's own colour)
+    combed*=1.0-0.30*told*step(0.0,vStand.x);
+#endif
     if(stand.z>0.0){
       // the sprayer's wheel tracks: pairs of bare lines the length of the field
       float off=abs(abs(mod(p.x,stand.z)-stand.z*0.5)-${float(TRAM_WHEEL_M)});
       tram=cover1(off,${float(TRAM_HALF_M)},max(pxAcross,0.02))*mix(0.55,1.0,tramNear);
     }
+    // where the straw has been baled its lines are gone
+    if(grown==${float(STUBBLE)}&&hs.b<${float(BALED)})plant.rgb=min(plant.rgb,vec3(1.12));
     crop*=plant.rgb*(1.0-0.05*swath);
+    // the wind runs over ripe wheat in waves
+    if(grown<0.5&&fine>0.0)crop*=1.0+(lookIn(tNoise,(vWorld.xz-vec2(0.8,0.6)*TIME*5.0)/74.0,wx/74.0,wy/74.0,256.0,1.0).g-0.5)*0.34*fine;
     crop=mix(crop,soil*0.9,tram*0.75);
     // thicker here, thinner there; blotches of better and poorer ground
     crop*=0.90+0.20*n2.g+(d1.g-0.5)*0.14+(d2.b-0.5)*0.14;
-    worn*=0.35;
+    worn*=grown>5.5?0.9:0.35;
 #ifdef CANOPY
     // a side of the crop is stalks and shade below, leaves and heads above
-    crop*=mix(0.42,1.0,smoothstep(0.0,0.9,vStand.x));
+    vec3 stalks=vec3(0.36);
+    if(abs(grown-${float(PLANT.sunflower)})<0.5)stalks=vec3(0.12,0.24,0.20);     // (its yellow is all on top)
+    crop*=mix(vec3(1.0),mix(stalks,vec3(1.0),smoothstep(0.35,0.95,vStand.x)),sideSeen);
 #endif
   }else{
     crop*=1.0-0.09*swath-rowsOf.y*row*(0.6+0.8*d1.g);
@@ -394,7 +423,7 @@ void main(){
   // the corners an irrigation circle leaves are rough grass; so is the margin between two strips
   float margin=mix(cover1(min(fract(t),1.0-fract(t))/strips*mix(block.y,block.x,stackU),0.6,pxAcross),1.0-inCircle,pivots);
 #ifndef CANOPY
-  crop=mix(crop,grass*0.9,margin*0.8);
+  crop=mix(crop,grass*mix(0.9,0.5,uPlants.x*(1.0-pivots)),margin*0.8);
 #endif
   // far away a field is smaller than a pixel: settle on the average
   float fieldPx=max(px.x/block.x,px.y/block.y);
@@ -610,6 +639,21 @@ void main(){
   vec3 N=normalize(vec3(-slope.x+(n3.g-0.5)*0.16*nearK+(n4.g-0.5)*0.12*nearK-furrow.x,1.0,-slope.y+(n3.b-0.5)*0.16*nearK+(n4.b-0.5)*0.12*nearK-furrow.y));
   // the painted shadows of the belts too far off for real ones
   float landSun=sunlit*(1.0-0.75*max(beltShade*(1.0-paved),lineShade)*(1.0-cover));
+  if(uPlants.x>0.5&&dist<1300.0&&cropland>0.0){
+    // a tall crop throws its shade on the track, the stubble or the lower crop beside it
+    float edge=min(min(min(edgeD.x,edgeD.y),min(edgeD.z,edgeD.w)),min(fract(t),1.0-fract(t))/strips*mix(block.y,block.x,stackU));
+    if(edge<9.0||pivots>0.5&&abs(ring-block.x*${float(PIVOT_RADIUS)})<7.0){
+      vec2 toSun=vec2(turn.x*SUN_DIR.x+turn.y*SUN_DIR.z,-turn.y*SUN_DIR.x+turn.x*SUN_DIR.z)/SUN_DIR.y;
+      toSun*=min(1.0,4.0/max(length(toSun),1e-3));
+      float base=0.0;
+#ifdef CANOPY
+      base=vStand.x*vStand.y;
+#endif
+      float a=standAt(q+toSun*0.45,block,salt,pivots,pxM)-base,b=standAt(q+toSun*1.1,block,salt,pivots,pxM)-base,c=standAt(q+toSun*1.9,block,salt,pivots,pxM)-base;
+      float shade=max(max(smoothstep(0.3,0.6,a),smoothstep(0.95,1.25,b)),smoothstep(1.75,2.05,c));
+      landSun*=1.0-0.72*shade*(1.0-paved)*(1.0-smoothstep(900.0,1300.0,dist));
+    }
+  }
   float nl=max(dot(N,SUN_DIR),0.0);
   // crowns shade one another: a wood is darker than a field under the same sun
   float canopyShade=mix(1.0,0.62+0.38*n4.a,wood*(1.0-paved));

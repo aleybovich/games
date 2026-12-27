@@ -4,6 +4,8 @@
 // high, this is what a field is.
 import { THREE } from './three.js';
 import { canopyMaterial } from './terrain.js';
+import { makeFloraMaterial, makeRing, updateRing, switchRing } from './scenery-flora.js';
+import { lump } from './scenery-crops.js';
 import { createCanopies, makeCanopy } from '../model/canopy.js';
 import { TILE_M } from '../model/pattern.js';
 
@@ -12,6 +14,19 @@ const AHEAD_M = 120, KEEP_M = 200;    // a tile is filled this far before it can
 const SINK_SHARE = 0.80;              // the crops sink into the ground over the last fifth of the range
 const TALLER = 0.25;                  // far off they stand this much taller than life: a crop's edge is only a few pixels there
 const TALLEST_M = 4;
+const BALES_TO_M = 1100, BALE_RING_STEP_M = 70, BALES_DRAWN = 1600;      // straw bales are drawn this near, out of a ring filled again every so many metres
+const BALE_R = 0.95, BALE_HALF_M = 0.85, BALE_SIDES = 10;                // a little over life size
+
+/** A round bale on its side, its axis along x. */
+function baleGeometry() {
+  const list = [], at = (s, x, r = BALE_R) => { const a = (s + 0.5) / BALE_SIDES * Math.PI * 2; return [x, BALE_R * 0.96 + Math.cos(a) * r, Math.sin(a) * r]; };
+  for (let s = 0; s < BALE_SIDES; s++) {
+    const c = s % 2 ? 0xc9a24e : 0xbd9544;
+    list.push({ p: [at(s, -BALE_HALF_M), at(s + 1, -BALE_HALF_M), at(s + 1, BALE_HALF_M)], c, up: 0.1 }, { p: [at(s, -BALE_HALF_M), at(s + 1, BALE_HALF_M), at(s, BALE_HALF_M)], c, up: 0.1 });
+    for (const x of [-BALE_HALF_M, BALE_HALF_M]) list.push({ p: x < 0 ? [[x, BALE_R * 0.96, 0], at(s + 1, x), at(s, x)] : [[x, BALE_R * 0.96, 0], at(s, x), at(s + 1, x)], c: [0x9a7638, 0xcfae62, 0xcfae62], up: 0.1 });
+  }
+  return lump(list);
+}
 
 /** createCanopyScenery({ scene, map, crops, rangeM }) -> { update, setOn, stats }. crops: model/crops.js: createCrops's. */
 export function createCanopyScenery({ scene, map, crops, rangeM }) {
@@ -21,6 +36,9 @@ export function createCanopyScenery({ scene, map, crops, rangeM }) {
   const across = Math.ceil((rangeM + AHEAD_M) / TILE_M);
   const stats = { tiles: 0, triangles: 0, waiting: 0 };
   let on = true;
+  const straw = makeFloraMaterial({ ring: true, fade: [-2, -1, BALES_TO_M * 0.86, BALES_TO_M] });
+  straw.uniforms.uThin.value.set(0, 0, 1e8, 2e8);
+  const bales = makeRing(scene, { geometries: [baleGeometry()], material: straw, capacity: BALES_DRAWN, reachM: BALES_TO_M + BALE_RING_STEP_M, stepM: BALE_RING_STEP_M, fill: layBales, casts: true });
 
   function makeMesh() {
     const lists = makeCanopy(VERTICES_MOST, TRIANGLES_MOST), geometry = new THREE.BufferGeometry();
@@ -55,10 +73,21 @@ export function createCanopyScenery({ scene, map, crops, rangeM }) {
     mesh.visible = lists.triangles > 0;
     return { cx, cz, mesh, triangles: lists.triangles };
   }
+  function layBales(ring, x, z) {
+    for (const { cx, cz, mesh } of tiles.values()) {
+      if (outside(cx, cz, x, z) > ring.reachM) continue;
+      const { bale, bales: n } = mesh.userData.lists, at = mesh.position;
+      for (let i = 0; i < n * 4; i += 4) {
+        const px = at.x + bale[i], pz = at.z + bale[i + 2];
+        if (Math.hypot(px - x, pz - z) < ring.reachM) ring.put(0, px, at.y + bale[i + 1], pz, 1, 1, 1, bale[i + 3], 1, 1, 1);
+      }
+    }
+    return true;
+  }
   const outside = (cx, cz, x, z) => Math.hypot(Math.max(cx * TILE_M - x, 0, x - (cx + 1) * TILE_M), Math.max(cz * TILE_M - z, 0, z - (cz + 1) * TILE_M));
 
   /** Every frame, with the eye's place: gives up what is far behind and fills the nearest missing tile (a millisecond at the most). Returns how many are still missing. */
-  function update(x, z) {
+  function update(x, z, ground) {
     if (!on) return 0;
     for (const [key, tile] of tiles) {
       if (outside(tile.cx, tile.cz, x, z) < rangeM + KEEP_M) continue;
@@ -81,8 +110,11 @@ export function createCanopyScenery({ scene, map, crops, rangeM }) {
       const tile = fillTile(bx, bz);
       tiles.set(keyOf(bx, bz), tile);
       stats.triangles += tile.triangles;
+      if (tile.mesh.userData.lists.bales > 0) bales.stale = true;
       missing--;
     }
+    // (laid out once the ground round the eye is known, not again for every tile of it)
+    if (missing === 0) updateRing(bales, x, ground, z);
     stats.tiles = tiles.size; stats.waiting = missing;
     return missing;
   }
@@ -90,6 +122,7 @@ export function createCanopyScenery({ scene, map, crops, rangeM }) {
   /** On with the designer's plants, off with the plain ones (scenery.js: setPlants). */
   function setOn(next) {
     on = next;
+    switchRing(bales, on);
     for (const tile of tiles.values()) tile.mesh.visible = on && tile.triangles > 0;
   }
   return { update, setOn, stats };

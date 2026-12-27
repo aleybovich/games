@@ -135,8 +135,8 @@ function paintBare(kind) {
       if (kind === 4) {
         // stubble: drill rows of cut straw a span apart, earth and chaff between; and the combine's windrow, a thick line of loose straw
         const drill = 0.5 + 0.5 * Math.cos(u * 56 * 2 * Math.PI), off = Math.abs(u - 0.5 - 0.02 * (run(x, y) - 0.5)) * 14;
-        const row = (1 - smooth(0.62, 1.05, off + (speck - 0.5) * 0.7 + (clod - 0.5) * 0.6)), light = 0.26 + 0.20 * drill * (0.5 + long(x, y)) + 0.16 * speck - 0.10 * smooth(0.5, 0.8, wide(x, y));
-        const l = light + row * (0.24 + 0.34 * speck);
+        const row = (1 - smooth(0.45, 1.0, off + (speck - 0.5) * 0.9 + (clod - 0.5) * 1.1)) * (0.55 + 0.45 * smooth(0.25, 0.5, run(x, y))), light = 0.26 + 0.20 * drill * (0.5 + long(x, y)) + 0.16 * speck - 0.10 * smooth(0.5, 0.8, wide(x, y));
+        const l = light + row * (0.10 + 0.26 * speck);
         put(i, l, l * (0.80 + 0.03 * row), l * (0.40 + 0.06 * row), 0.10 + 0.12 * drill * speck + row * (0.45 + 0.35 * speck));
       } else if (kind === 5) {
         // plough: ridges turned over, clods along them, the wet side dark

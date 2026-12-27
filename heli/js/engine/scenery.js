@@ -774,7 +774,7 @@ export function updateScenery(eyeX, eyeY, eyeZ) {
     for (let i = 0; i < layers.length; i++) scanLayer(layers[i], eyeX, eyeZ);
     showSites(eyeX, eyeZ);
   }
-  let rings = canopy && floraOn ? canopy.update(eyeX, eyeZ) : 0;
+  let rings = canopy && floraOn ? canopy.update(eyeX, eyeZ, map.heightAt(eyeX, eyeZ)) : 0;
   lookRound();
   if (bodyRing && floraOn) {
     keptThisFrame = false;

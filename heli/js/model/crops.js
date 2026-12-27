@@ -27,12 +27,12 @@ export const PLANT_KINDS = 7;
  */
 export const CROPS = [
   { name: 'wheat', share: 25, colour: [0.80, 0.63, 0.29], rowM: 0.9, dark: 0.07, furrow: 0.08, bare: 0.04, shade: 0.12, stepM: 1.1, tall: [0.92, 1.10], wide: 1.0, canopyM: 1.0, tileM: 10.8, tramM: 24 },
-  { name: 'sunflower', share: 24, colour: [0.62, 0.55, 0.13], rowM: 1.4, dark: 0.20, furrow: 0.18, bare: 0.10, shade: 0.45, stepM: 0.62, tall: [0.86, 1.06], wide: 1.25, canopyM: 2.0, tileM: 11.2, tramM: 0 },
-  { name: 'corn', share: 15, colour: [0.32, 0.42, 0.17], rowM: 1.4, dark: 0.18, furrow: 0.20, bare: 0.10, shade: 0.42, stepM: 0.55, tall: [0.90, 1.12], wide: 1.1, canopyM: 2.5, tileM: 11.2, tramM: 0 },
-  { name: 'sugar beet', share: 9, colour: [0.33, 0.47, 0.19], rowM: 1.0, dark: 0.22, furrow: 0.16, bare: 0.25, shade: 0.30, stepM: 0.62, tall: [0.95, 1.25], wide: 1.15, canopyM: 0.55, tileM: 10, tramM: 24 },
-  { name: 'stubble', share: 11, colour: [0.74, 0.65, 0.42], rowM: 0.9, dark: 0.05, furrow: 0.10, bare: 0.18, shade: 0, canopyM: 0, tileM: 14, tramM: 0 },
+  { name: 'sunflower', share: 24, colour: [0.66, 0.53, 0.17], rowM: 1.4, dark: 0.20, furrow: 0.18, bare: 0.10, shade: 0.45, stepM: 0.62, tall: [0.86, 1.06], wide: 1.25, canopyM: 2.0, tileM: 11.2, tramM: 0 },
+  { name: 'corn', share: 15, colour: [0.28, 0.36, 0.17], rowM: 1.4, dark: 0.18, furrow: 0.20, bare: 0.10, shade: 0.42, stepM: 0.55, tall: [0.90, 1.12], wide: 1.1, canopyM: 2.5, tileM: 11.2, tramM: 0 },
+  { name: 'sugar beet', share: 9, colour: [0.31, 0.43, 0.20], rowM: 1.0, dark: 0.22, furrow: 0.16, bare: 0.25, shade: 0.30, stepM: 0.62, tall: [0.95, 1.25], wide: 1.15, canopyM: 0.55, tileM: 10, tramM: 24 },
+  { name: 'stubble', share: 11, colour: [0.71, 0.61, 0.37], rowM: 0.9, dark: 0.05, furrow: 0.10, bare: 0.18, shade: 0, canopyM: 0, tileM: 14, tramM: 0 },
   { name: 'plough', share: 8, colour: [0.27, 0.22, 0.17], rowM: 1.8, dark: 0.10, furrow: 0.36, bare: 0, shade: 0, canopyM: 0, tileM: 10.8, tramM: 0 },
-  { name: 'fallow', share: 8, colour: [0.54, 0.54, 0.33], rowM: 2.6, dark: 0.03, furrow: 0.05, bare: 0.60, shade: 0, canopyM: 0, tileM: 20.8, tramM: 0 },
+  { name: 'fallow', share: 8, colour: [0.50, 0.49, 0.28], rowM: 2.6, dark: 0.03, furrow: 0.05, bare: 0.60, shade: 0, canopyM: 0, tileM: 20.8, tramM: 0 },
 ];
 /** A pair of wheel tracks: each wheel this far from the pair's middle, and nothing grows within half that width of the wheel's. */
 export const TRAM_WHEEL_M = 0.95, TRAM_HALF_M = 0.32;
@@ -43,6 +43,9 @@ export function onTram(crop, across) {
   const from = Math.abs(across - (Math.floor(across / every) + 0.5) * every);
   return Math.abs(from - TRAM_WHEEL_M) < TRAM_HALF_M;
 }
+/** The straw of a stubble field whose own number (the blue of its hash) is under this has been baled; on the others it lies in lines yet. */
+export const BALED = 0.62;
+export const STUBBLE = 4;
 const PLOUGH = 5;
 // a field's hash byte is under CROP_TO[crop] and not under the one before; half a step off the bytes, so that no rounding can matter
 const CROP_TO = [];
@@ -122,7 +125,7 @@ export function createCrops({ map, ground, keptOut }) {
   /**
    * The field (cu, cv, strip) of district d into `out`: crop (a number into CROPS), grows (false: the map has no
    * cropland at its middle, it is steppe), pivot, alongV (its rows run along v), lo and hi (the strip's two long sides,
-   * on the axis across its rows), bu and bv (the block's low corner), tone, warm (its own shade, as the shader has it).
+   * on the axis across its rows), baled (its straw is in bales, if it is stubble), bu and bv (the block's low corner), tone, warm (its own shade, as the shader has it).
    */
   function fieldOf(d, cu, cv, strip, out) {
     const hu = cu + d.saltU, hv = cv + d.saltV;
@@ -140,6 +143,7 @@ export function createCrops({ map, ground, keptOut }) {
     out.grows = map.coverAt(COVER.crop, toX(d, mu, mv), toZ(d, mu, mv)) >= CROP_MIN_MAP;
     out.tone = 0.86 + 0.28 * hashAt(su, sv, 1);
     out.warm = hashAt(su, sv, 3);
+    out.baled = hashAt(su, sv, 2) < BALED;
     return out;
   }
   /** The field a point lies in, or null where there is none (steppe, a seam between districts, an irrigated block's corner). out.district is its district. */
