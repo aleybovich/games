@@ -181,7 +181,21 @@ export const FLIGHT = {
   EDGE_TURN_M: 900,              // and here the helicopter is turned back toward the middle
   EDGE_STOP_M: 60,
   STILL_BEFORE_SERVICE_S: 1.5,
-  NO_FUEL_END_S: 3,              // standing with dry tanks away from an open base this long ends the sortie
+  NO_FUEL_END_S: 3,              // standing with dry tanks behind the enemy's front this long ends the sortie (elsewhere a truck comes: TANKER)
+};
+
+/** The fuel truck that comes to a helicopter standing dry in a field (model/tanker.js). */
+export const TANKER = {
+  CALL_AFTER_S: 1.5,             // standing dry this long calls it (the ground round about is worked out meanwhile)
+  RUN_M: 240, GONE_M: 330,       // it comes from this far, and is gone when it is this far off again
+  SPEED_MS: 11.5, BRAKE_MS2: 1.9, PULL_MS2: 1.4,
+  BEND_R_M: 18,                  // its turning circle, of the middle of the rear axles
+  TANK_SHARE: 0.4,               // what it gives: this share of a full tank ...
+  REACH_SHARE: 1.35, SPARE_L: 120,   // ... or what the nearest open base takes, so much more and this on top
+  FLOW_S: 22, FLOW_MOST_S: 32,   // and it runs this long (a bigger load runs faster, up to the longer time)
+  LEAST_L: 90,                   // "enough" is heard once this much is in: less would not lift for long
+  CLEAR_M: 4.6,                  // the helicopter lifts when the driver is this far from its middle line
+  AGAIN_M: 500,                  // a second landing this far from a truck still at work gets a new one
 };
 
 /** 'land': the automatic approach to the nearest open pad. */
